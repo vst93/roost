@@ -30,6 +30,13 @@ const (
 	EventToolCall      EventType = "tool_call"
 	EventToolResult    EventType = "tool_result"
 	EventSessionMeta   EventType = "session_meta"
+	// EventStatus is a turn boundary an adapter's native log records
+	// (started / finished / aborted). Codex emits these from
+	// task_started/task_complete/turn_aborted (M5-C1).
+	EventStatus EventType = "status"
+	// EventMeta is adapter metadata that is not part of the conversation:
+	// token counts, context window. Codex emits these from token_count.
+	EventMeta EventType = "meta"
 	// EventTurnResult and EventError are the write-side terminal envelopes
 	// (M1-H): a headless turn ends with one result frame carrying the exit code
 	// and token counts, or with an error frame.

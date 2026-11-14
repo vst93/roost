@@ -1,13 +1,14 @@
 // Command roostd is the roost hub daemon. In M0-H it exposed the read-only
 // Hermes adapter; M1-H added the write side (send); M4-H1 adds `serve`, the
 // minimal HTTP/SSE face that Web (WASM) and mobile clients need — the browser
-// cannot read state.db at all (docs/M3-H1.md §3.1).
+// cannot read state.db at all (docs/M3-H1.md §3.1). M5-C1 adds the second
+// adapter (codex): rollout JSONL for reading, `codex exec --json` for sending.
 //
-//	roostd sessions   --agent hermes --json [--limit N] [--include-background] [--db PATH]
-//	roostd transcript --agent hermes --id ID --json [--since-id N] [--limit N] [--db PATH]
+//	roostd sessions   --agent hermes|codex --json [--limit N] [--include-background] [--db PATH]
+//	roostd transcript --agent hermes|codex --id ID --json [--since-id N] [--limit N] [--db PATH]
 //	roostd search     --agent hermes --q KW --json [--limit N] [--db PATH]
-//	roostd send       --agent hermes --id ID|--new [--cwd DIR] --text T [--json|--stream] [--timeout D]
-//	roostd serve      [--listen 127.0.0.1:7799] [--token|--token-file] [--allow-origin O] [--allow-non-loopback]
+//	roostd send       --agent hermes|codex --id ID|--new [--cwd DIR] --text T [--json|--stream] [--timeout D]
+//	roostd serve      --agent hermes|codex [--listen 127.0.0.1:7799] [--token|--token-file] [--allow-origin O] [--allow-non-loopback]
 package main
 
 import (
@@ -25,13 +26,14 @@ import (
 	"time"
 
 	"github.com/vst93/roost/internal/agent"
+	"github.com/vst93/roost/internal/agent/codex"
 	"github.com/vst93/roost/internal/agent/hermes"
 	"github.com/vst93/roost/internal/hub"
 	"github.com/vst93/roost/internal/proto"
 )
 
 // version is reported by /healthz and printed in the serve banner.
-const version = "0.4.0-m4h1"
+const version = "0.5.0-m5c1"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -69,21 +71,25 @@ func run(args []string) error {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `roostd — roost hub (M1-H: read side + headless send)
+	fmt.Fprint(os.Stderr, `roostd — roost hub (read side + headless send; hermes | codex)
 
-  roostd sessions   --agent hermes --json [--limit N] [--include-background] [--db PATH]
-  roostd transcript --agent hermes --id ID --json [--since-id N] [--limit N] [--db PATH]
+  roostd sessions   --agent hermes|codex --json [--limit N] [--include-background] [--db PATH]
+  roostd transcript --agent hermes|codex --id ID --json [--since-id N] [--limit N] [--db PATH]
   roostd search     --agent hermes --q KW --json [--limit N] [--db PATH]
-  roostd send       --agent hermes --id ID --text T [--json|--stream] [--timeout 300s]
-  roostd send       --agent hermes --new [--cwd DIR] --text T [--json|--stream] [--source L]
-  roostd serve      [--listen 127.0.0.1:7799] [--allow-non-loopback] [--allow-origin O]...
-                    [--token T | --token-file PATH] [--db PATH] [--send-timeout 10m]
+  roostd send       --agent hermes|codex --id ID --text T [--json|--stream] [--timeout 300s]
+  roostd send       --agent hermes|codex --new [--cwd DIR] --text T [--json|--stream] [--source L]
+  roostd serve      --agent hermes|codex [--listen 127.0.0.1:7799] [--allow-non-loopback]
+                    [--allow-origin O]... [--token T | --token-file PATH] [--db PATH]
+                    [--send-timeout 10m]
 
---db defaults to ~/.hermes/state.db (opened read-only). --id and --new are
-mutually exclusive, and --cwd only applies to --new.
+--agent defaults to hermes; codex reads ~/.codex/sessions (rollout JSONL) and
+drives 'codex exec --json'. --db only applies to hermes (default
+~/.hermes/state.db, opened read-only); --hermes-bin / --codex-bin override the
+child executable (codex also honors $CODEX_BIN). --id and --new are mutually
+exclusive, and --cwd only applies to --new.
 --json prints one event array; --stream prints JSONL, one native frame per line.
 Neither prints the final answer as text. The new session id is reported on
-stderr as "session_id: <id> (via <frame|stderr|state.db>)".
+stderr as "session_id: <id> (via <frame|stderr|state.db|request|sessions>)".
 
 serve binds loopback only unless --allow-non-loopback is passed, requires a
 bearer token on every endpoint except /healthz, and emits no CORS headers
@@ -102,12 +108,14 @@ type commonFlags struct {
 }
 
 func (c *commonFlags) register(fs *flag.FlagSet) {
-	fs.StringVar(&c.agent, "agent", hermes.AgentName, "agent adapter to use")
+	fs.StringVar(&c.agent, "agent", hermes.AgentName, "agent adapter: hermes|codex")
 	fs.BoolVar(&c.json, "json", false, "emit JSON (currently the only format)")
-	fs.StringVar(&c.db, "db", "", "path to Hermes state.db (default ~/.hermes/state.db)")
+	fs.StringVar(&c.db, "db", "", "path to Hermes state.db (hermes only; default ~/.hermes/state.db)")
 }
 
-// openAdapter constructs the requested adapter. Only Hermes exists in M0-H.
+// openAdapter constructs the requested adapter and returns its close hook.
+// The two adapters are deliberately constructed the same way and used through
+// the agent.Adapter interface only: nothing downstream knows which one it got.
 func openAdapter(name, dbPath string) (agent.Adapter, func() error, error) {
 	switch name {
 	case "", hermes.AgentName:
@@ -116,8 +124,16 @@ func openAdapter(name, dbPath string) (agent.Adapter, func() error, error) {
 			return nil, nil, err
 		}
 		return a, a.Close, nil
+	case codex.AgentName:
+		// Codex has no database: --db is ignored, and the read side is
+		// ~/.codex/sessions (or $CODEX_HOME/sessions).
+		a, err := codex.Open("")
+		if err != nil {
+			return nil, nil, err
+		}
+		return a, a.Close, nil
 	default:
-		return nil, nil, fmt.Errorf("unknown agent %q (known: %s)", name, hermes.AgentName)
+		return nil, nil, fmt.Errorf("unknown agent %q (known: %s, %s)", name, hermes.AgentName, codex.AgentName)
 	}
 }
 
@@ -206,6 +222,9 @@ func cmdSearch(ctx context.Context, args []string) error {
 		return err
 	}
 	defer closeFn()
+	if a.Capabilities()&agent.CapSearch == 0 {
+		return fmt.Errorf("search: agent %q does not support search", a.Name())
+	}
 
 	hits, err := a.Search(ctx, query, agent.SearchOptions{Limit: limit})
 	if err != nil {
@@ -229,6 +248,7 @@ func cmdSend(ctx context.Context, args []string) error {
 		stream   bool
 		timeout  time.Duration
 		hermesEx string
+		codexEx  string
 	)
 	cf.register(fs)
 	fs.StringVar(&id, "id", "", "session id to send to (mutually exclusive with --new)")
@@ -239,6 +259,7 @@ func cmdSend(ctx context.Context, args []string) error {
 	fs.BoolVar(&stream, "stream", false, "emit JSONL: one event per native frame, as it arrives")
 	fs.DurationVar(&timeout, "timeout", hermes.DefaultTimeout, "hard limit for the whole turn; the process group is killed on expiry")
 	fs.StringVar(&hermesEx, "hermes-bin", "", "hermes executable (default: hermes on PATH)")
+	fs.StringVar(&codexEx, "codex-bin", "", "codex executable (default: $CODEX_BIN, then codex on PATH)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -263,6 +284,9 @@ func cmdSend(ctx context.Context, args []string) error {
 	defer closeFn()
 	if h, ok := a.(*hermes.Adapter); ok && hermesEx != "" {
 		h.BinPath = hermesEx
+	}
+	if c, ok := a.(*codex.Adapter); ok && codexEx != "" {
+		c.BinPath = codexEx
 	}
 
 	req := agent.SendRequest{
@@ -323,8 +347,8 @@ func cmdServe(ctx context.Context, args []string) error {
 	fs.Var(&origins, "allow-origin", "allow this CORS origin, repeatable (default: CORS off)")
 	fs.StringVar(&tokenFlag, "token", "", "bearer token (default: --token-file, then $ROOST_TOKEN, then ~/.config/roost/token)")
 	fs.StringVar(&tokenFile, "token-file", "", "read the bearer token from this file")
-	fs.StringVar(&dbPath, "db", "", "path to Hermes state.db (default ~/.hermes/state.db, opened read-only)")
-	fs.StringVar(&agentName, "agent", hermes.AgentName, "agent adapter to serve")
+	fs.StringVar(&dbPath, "db", "", "path to Hermes state.db (hermes only; default ~/.hermes/state.db, read-only)")
+	fs.StringVar(&agentName, "agent", hermes.AgentName, "agent adapter to serve: hermes|codex")
 	fs.DurationVar(&sendTimeout, "send-timeout", hub.DefaultSendTimeout, "default bound for one synchronous send")
 	fs.DurationVar(&heartbeat, "heartbeat", hub.DefaultHeartbeat, "SSE heartbeat interval")
 	if err := fs.Parse(args); err != nil {
@@ -350,12 +374,10 @@ func cmdServe(ctx context.Context, args []string) error {
 		return err
 	}
 	defer closeFn()
-	h, ok := a.(*hermes.Adapter)
-	if !ok {
-		return fmt.Errorf("serve: adapter %T cannot be served", a)
-	}
 
-	backend := hubBackend{a: h}
+	// Any agent.Adapter can be served: the hub talks to the three interfaces,
+	// not to a concrete adapter, so adding codex did not change the endpoints.
+	backend := hubBackend{a: a}
 	handler, err := hub.New(hub.Backend{Sessions: backend, Transcript: backend, Sender: backend}, hub.Options{
 		Token:          tok.Value,
 		AllowedOrigins: origins,
@@ -382,7 +404,10 @@ func cmdServe(ctx context.Context, args []string) error {
 			fmt.Fprintln(os.Stderr, "warning: "+warn)
 		}
 	}
-	fmt.Fprintf(os.Stderr, "db:      %s (read-only)\n", h.Path())
+	fmt.Fprintf(os.Stderr, "agent:   %s (%s)\n", a.Name(), a.Capabilities())
+	if p, ok := a.(interface{ Path() string }); ok {
+		fmt.Fprintf(os.Stderr, "source:  %s (read-only)\n", p.Path())
+	}
 	if len(origins) == 0 {
 		fmt.Fprintln(os.Stderr, "cors:    off (no --allow-origin)")
 	} else {
@@ -423,7 +448,7 @@ func cmdServe(ctx context.Context, args []string) error {
 // the only place that translates Hermes' error vocabulary into the hub's
 // status-code sentinels. The hub package stays free of Hermes types; this is
 // the assembly point main.go is allowed to be.
-type hubBackend struct{ a *hermes.Adapter }
+type hubBackend struct{ a agent.Adapter }
 
 func (b hubBackend) List(ctx context.Context, opt agent.ListOptions) ([]proto.Session, error) {
 	return b.a.List(ctx, opt)
@@ -447,6 +472,10 @@ func classifyUpstream(err error) error {
 	}
 	var chatErr *hermes.ChatError
 	if errors.As(err, &chatErr) && chatErr.TimedOut {
+		return fmt.Errorf("%w: %v", hub.ErrTimeout, err)
+	}
+	var execErr *codex.ExecError
+	if errors.As(err, &execErr) && execErr.TimedOut {
 		return fmt.Errorf("%w: %v", hub.ErrTimeout, err)
 	}
 	if strings.Contains(err.Error(), "unknown session") {

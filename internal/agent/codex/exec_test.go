@@ -1,0 +1,312 @@
+package codex
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/vst93/roost/internal/agent"
+	"github.com/vst93/roost/internal/proto"
+)
+
+// fakeBin points CODEX_BIN at testdata/fake-codex.sh. The adapter must honor
+// the env var, because that is how these tests (and any probe) replace the real
+// CLI without touching the real one.
+func fakeBin(t *testing.T) string {
+	t.Helper()
+	abs, err := filepath.Abs(filepath.Join("testdata", "fake-codex.sh"))
+	if err != nil {
+		t.Fatalf("abs: %v", err)
+	}
+	if _, err := os.Stat(abs); err != nil {
+		t.Fatalf("fake codex missing: %v", err)
+	}
+	t.Setenv("CODEX_BIN", abs)
+	return abs
+}
+
+func newSendAdapter(t *testing.T) *Adapter {
+	t.Helper()
+	a, _ := newTestAdapter(t)
+	return a
+}
+
+func TestSendNewSession(t *testing.T) {
+	argvFile := filepath.Join(t.TempDir(), "argv")
+	fakeBin(t)
+	t.Setenv("FAKE_CODEX_MODE", "new")
+	t.Setenv("FAKE_CODEX_ARGV_FILE", argvFile)
+
+	a := newSendAdapter(t)
+	res, err := a.Send(context.Background(), agent.SendRequest{
+		New:  true,
+		Cwd:  "/tmp/roost-probe",
+		Text: "reply with exactly: CODEX-OK",
+	})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if res.SessionID != "11111111-2222-3333-4444-555555555555" {
+		t.Fatalf("session id = %q", res.SessionID)
+	}
+	if res.SessionFrom != "frame" {
+		t.Fatalf("session_from = %q, want frame", res.SessionFrom)
+	}
+	if res.Text != "CODEX-OK" {
+		t.Fatalf("text = %q, want CODEX-OK", res.Text)
+	}
+	if res.ExitCode != 0 {
+		t.Fatalf("exit code = %d", res.ExitCode)
+	}
+
+	// The event stream carries the answer and the terminal envelope.
+	var sawText, sawResult bool
+	for _, ev := range res.Events {
+		switch ev.Type {
+		case proto.EventAssistantText:
+			sawText = ev.Text == "CODEX-OK"
+		case proto.EventTurnResult:
+			sawResult = true
+			if ev.Tokens == nil || ev.Tokens.Input != 10 || ev.Tokens.Output != 2 || ev.Tokens.Total != 12 {
+				t.Fatalf("tokens = %+v", ev.Tokens)
+			}
+			if ev.Tokens.CacheRead != 4 {
+				t.Fatalf("cache read = %d, want 4", ev.Tokens.CacheRead)
+			}
+		}
+	}
+	if !sawText || !sawResult {
+		t.Fatalf("events = %+v, want an assistant_text and a result", res.Events)
+	}
+
+	argv, err := os.ReadFile(argvFile)
+	if err != nil {
+		t.Fatalf("read argv: %v", err)
+	}
+	want := []string{"exec", "--json", "--skip-git-repo-check", "-C", "/tmp/roost-probe", "--", "reply with exactly: CODEX-OK"}
+	if got := strings.Split(strings.TrimSpace(string(argv)), "\n"); strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("argv = %q, want %q", got, want)
+	}
+}
+
+func TestSendResume(t *testing.T) {
+	argvFile := filepath.Join(t.TempDir(), "argv")
+	fakeBin(t)
+	t.Setenv("FAKE_CODEX_MODE", "resume")
+	t.Setenv("FAKE_CODEX_ARGV_FILE", argvFile)
+
+	a := newSendAdapter(t)
+	const id = "22222222-3333-4444-5555-666666666666"
+	res, err := a.Send(context.Background(), agent.SendRequest{SessionID: id, Text: "again"})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if res.SessionID != id {
+		t.Fatalf("session id = %q, want %q", res.SessionID, id)
+	}
+	if res.Text != "RESUMED-OK" {
+		t.Fatalf("text = %q", res.Text)
+	}
+	argv, err := os.ReadFile(argvFile)
+	if err != nil {
+		t.Fatalf("read argv: %v", err)
+	}
+	want := []string{"exec", "resume", id, "--json", "--skip-git-repo-check", "--", "again"}
+	if got := strings.Split(strings.TrimSpace(string(argv)), "\n"); strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("argv = %q, want %q", got, want)
+	}
+}
+
+func TestSendRejectsAmbiguousRequests(t *testing.T) {
+	fakeBin(t)
+	a := newSendAdapter(t)
+	cases := []agent.SendRequest{
+		{New: true, SessionID: "x", Text: "hi"},
+		{Text: "hi"},
+		{SessionID: "x", Cwd: "/tmp", Text: "hi"},
+		{New: true, Text: "   "},
+	}
+	for _, req := range cases {
+		if _, err := a.Send(context.Background(), req); err == nil {
+			t.Fatalf("Send(%+v) succeeded, want a validation error", req)
+		}
+	}
+}
+
+func TestSendTimeoutKillsProcessGroup(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	fakeBin(t)
+	t.Setenv("FAKE_CODEX_MODE", "timeout")
+	t.Setenv("FAKE_CODEX_CHILD_PID_FILE", pidFile)
+
+	a := newSendAdapter(t)
+	started := time.Now()
+	res, err := a.Send(context.Background(), agent.SendRequest{
+		New:     true,
+		Text:    "hang",
+		Timeout: 700 * time.Millisecond,
+	})
+	elapsed := time.Since(started)
+
+	var execErr *ExecError
+	if !errors.As(err, &execErr) || !execErr.TimedOut {
+		t.Fatalf("err = %v, want a timed-out ExecError", err)
+	}
+	if elapsed > 10*time.Second {
+		t.Fatalf("Send took %s, want the child killed promptly", elapsed)
+	}
+	if res == nil || res.SessionID != "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" {
+		t.Fatalf("result = %+v, want the thread id reported before the timeout", res)
+	}
+
+	// The grandchild (the `sleep 300` the fake script started) must be gone:
+	// killing only the leader would leave it running.
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatalf("child pid file: %v", err)
+	}
+	pid := 0
+	for _, r := range strings.TrimSpace(string(raw)) {
+		if r < '0' || r > '9' {
+			t.Fatalf("child pid file = %q", string(raw))
+		}
+		pid = pid*10 + int(r-'0')
+	}
+	if pid <= 0 {
+		t.Fatalf("child pid = %d", pid)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		err := syscall.Kill(pid, 0)
+		if errors.Is(err, syscall.ESRCH) {
+			return // killed with the process group
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("child pid %d is still alive after the timeout; the process group was not killed", pid)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func TestSendStderrInError(t *testing.T) {
+	fakeBin(t)
+	t.Setenv("FAKE_CODEX_MODE", "stderr")
+
+	a := newSendAdapter(t)
+	_, err := a.Send(context.Background(), agent.SendRequest{New: true, Text: "boom"})
+	if err == nil {
+		t.Fatalf("Send succeeded, want an error")
+	}
+	var execErr *ExecError
+	if !errors.As(err, &execErr) {
+		t.Fatalf("err = %v, want *ExecError", err)
+	}
+	if execErr.ExitCode != 3 {
+		t.Fatalf("exit code = %d, want 3", execErr.ExitCode)
+	}
+	if !strings.Contains(err.Error(), "provider rejected the request") {
+		t.Fatalf("error = %q, want the stderr text", err.Error())
+	}
+	if !strings.Contains(err.Error(), "stderr:") {
+		t.Fatalf("error = %q, want a stderr section", err.Error())
+	}
+}
+
+func TestSendResolvesSessionWithoutThreadFrame(t *testing.T) {
+	a, root := newTestAdapter(t)
+	fakeBin(t)
+	t.Setenv("FAKE_CODEX_MODE", "nothread")
+	t.Setenv("FAKE_CODEX_SESSION_DIR", root)
+	cwd := t.TempDir()
+
+	res, err := a.Send(context.Background(), agent.SendRequest{New: true, Cwd: cwd, Text: "hi"})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if res.SessionID != "44444444-5555-6666-7777-888888888888" {
+		t.Fatalf("session id = %q, want the rollout's id", res.SessionID)
+	}
+	if res.SessionFrom != "sessions" {
+		t.Fatalf("session_from = %q, want sessions", res.SessionFrom)
+	}
+}
+
+func TestSendToolFramesDoNotDuplicate(t *testing.T) {
+	fakeBin(t)
+	t.Setenv("FAKE_CODEX_MODE", "tools")
+
+	a := newSendAdapter(t)
+	res, err := a.Send(context.Background(), agent.SendRequest{New: true, Text: "ls"})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	var got []proto.EventType
+	for _, ev := range res.Events {
+		got = append(got, ev.Type)
+	}
+	want := []proto.EventType{
+		proto.EventSessionMeta, // thread.started
+		proto.EventStatus,      // turn.started
+		proto.EventToolCall,    // item.started
+		proto.EventToolResult,  // item.completed for the same item id
+		proto.EventAssistantText,
+		proto.EventTurnResult,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("events = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("event %d = %q, want %q (all: %v)", i, got[i], want[i], got)
+		}
+	}
+	if res.Text != "done" {
+		t.Fatalf("text = %q", res.Text)
+	}
+}
+
+func TestSendStreamsEvents(t *testing.T) {
+	fakeBin(t)
+	t.Setenv("FAKE_CODEX_MODE", "new")
+	a := newSendAdapter(t)
+	var streamed []proto.EventType
+	res, err := a.Send(context.Background(), agent.SendRequest{
+		New:  true,
+		Text: "hi",
+		OnEvent: func(ev proto.SendEvent) error {
+			streamed = append(streamed, ev.Type)
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if len(streamed) != len(res.Events) {
+		t.Fatalf("streamed %d events, result has %d", len(streamed), len(res.Events))
+	}
+}
+
+func TestSendAbortsOnStreamError(t *testing.T) {
+	fakeBin(t)
+	t.Setenv("FAKE_CODEX_MODE", "timeout")
+	a := newSendAdapter(t)
+	stop := errors.New("client went away")
+	started := time.Now()
+	_, err := a.Send(context.Background(), agent.SendRequest{
+		New:     true,
+		Text:    "hang",
+		Timeout: 30 * time.Second,
+		OnEvent: func(ev proto.SendEvent) error { return stop },
+	})
+	if !errors.Is(err, stop) {
+		t.Fatalf("err = %v, want the OnEvent error", err)
+	}
+	if time.Since(started) > 10*time.Second {
+		t.Fatalf("Send did not kill the child after the stream error")
+	}
+}
