@@ -226,5 +226,6 @@ roost/
 | **M0-H** | Hermes 只读适配器：`sessions` / `transcript` / `search`（state.db `mode=ro`） | `900a564` | 194 条非后台会话、3058 全量；transcript 183 事件；FTS 命中 50；写入被拒（单测） |
 | **M1-H** | 发消息 / 新建会话：`hermes chat --format stream-json` 子进程 + 帧解析 | `15243c6` | 新建会话 → `OK`；同会话追加 → `AGAIN`，state.db 消息 2→4；超时杀进程组；`--id/--new` 互斥 |
 | **M3-H1** | Asuka 最小 UI（只读）：会话列表 + transcript 折叠工具行 | 见本节提交 | `go build`/`vet`/`test` 全绿；`asuka build linux|web` 成功；Xvfb 下真实数据 194 会话、点选后 transcript 渲染（截图验证） |
+| **M3-H2** | UI 输入框：`Send`/`Cancel`/`New session`，增量帧合并，错误不丢输入 | 见本节提交 | Xvfb+xdotool 真点一次：新建会话 → 输入 → Send（`Sending…`、Send 禁用）→ 助手回 `UI-OK`，composer 复位；13 个 uitest + 真模型 opt-in 用例 |
 
 **M3-H1 的架构修正**：Web(WASM) 端读不了 `state.db`（驱动无 js/wasm 构建），所以 §1.4 的「Web 端零成本兜底」不成立；Web 与移动端一样**必须经 hub**。这反过来加强了 D1：hub 不是可选优化，而是 Web/移动的唯一数据来源。

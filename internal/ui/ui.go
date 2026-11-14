@@ -176,6 +176,92 @@ func Muted(ev proto.Event) bool {
 	return ev.Type == proto.EventThinking
 }
 
+// Mergeable reports whether adjacent events of this type are one bubble: the
+// prose kinds a backend streams incrementally. Hermes sends one reply as several
+// frames — "AG" then "AIN" for "AGAIN" (docs/M1-H.md §1.2, measured) — so a
+// transcript that rendered each frame as its own bubble would read as two
+// replies. Tool events are never merged: each call and result is its own line.
+func Mergeable(t proto.EventType) bool {
+	return t == proto.EventAssistantText || t == proto.EventThinking
+}
+
+// AppendEvent adds ev to a filtered, merged transcript, joining it to the last
+// bubble when both are the same kind of streamed prose from the same role. It
+// never mutates evs: the returned slice is new (with room to append into).
+func AppendEvent(evs []proto.Event, ev proto.Event) []proto.Event {
+	if n := len(evs); n > 0 {
+		last := evs[n-1]
+		if Mergeable(ev.Type) && last.Type == ev.Type && last.Role == ev.Role {
+			joined := make([]proto.Event, n, n+1)
+			copy(joined, evs)
+			joined[n-1].Text += ev.Text
+			if !ev.Timestamp.IsZero() {
+				joined[n-1].Timestamp = ev.Timestamp
+			}
+			return joined
+		}
+	}
+	return append(evs[:len(evs):len(evs)], ev)
+}
+
+// MergeEvents folds runs of adjacent streamed prose into one event each: the
+// same rule AppendEvent applies one event at a time, over a whole transcript.
+func MergeEvents(evs []proto.Event) []proto.Event {
+	out := make([]proto.Event, 0, len(evs))
+	for _, ev := range evs {
+		out = AppendEvent(out, ev)
+	}
+	return out
+}
+
+// CorrectLastText replaces the text of the last assistant bubble with text: a
+// headless turn's terminal result frame carries the whole reply, which is more
+// authoritative than what its incremental frames assembled (docs/M1-H.md §1.2).
+// It is a no-op when there is no assistant bubble or text is empty.
+func CorrectLastText(evs []proto.Event, text string) []proto.Event {
+	if text == "" {
+		return evs
+	}
+	for i := len(evs) - 1; i >= 0; i-- {
+		if evs[i].Type != proto.EventAssistantText {
+			continue
+		}
+		if evs[i].Text == text {
+			return evs
+		}
+		out := make([]proto.Event, len(evs))
+		copy(out, evs)
+		out[i].Text = text
+		return out
+	}
+	return evs
+}
+
+// FromSendEvent maps one event of a headless turn onto the transcript's Event,
+// so a running turn can be shown while it runs. The terminal envelopes
+// (session_meta, result, error) are not transcript lines: ok is false for them,
+// and the caller reports them its own way.
+func FromSendEvent(ev proto.SendEvent) (proto.Event, bool) {
+	out := proto.Event{
+		ID:        int64(ev.Seq),
+		Type:      ev.Type,
+		Text:      ev.Text,
+		ToolName:  ev.ToolName,
+		Timestamp: ev.Timestamp,
+	}
+	switch ev.Type {
+	case proto.EventAssistantText, proto.EventThinking:
+		out.Role = "assistant"
+	case proto.EventUserMessage:
+		out.Role = "user"
+	case proto.EventToolCall, proto.EventToolResult:
+		// no role: the fold line names the tool
+	default:
+		return proto.Event{}, false
+	}
+	return out, true
+}
+
 // PreviewText cuts text to max runes (not bytes, so CJK is not split) and marks
 // the cut with "…". max <= 0 means no cut.
 func PreviewText(text string, max int) string {

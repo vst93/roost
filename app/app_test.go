@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/egoist/asuka/ops"
 	"github.com/egoist/asuka/ui"
 	"github.com/egoist/asuka/uitest"
 
@@ -21,6 +24,41 @@ type fakeSource struct {
 	transcript map[string][]proto.Event
 	listErr    error
 	trErr      error
+
+	// M3-H2's write side. send is the fake turn; nil means a turn that answers
+	// "ok" in the session it was given. log records what it was asked (from the
+	// sending goroutine, hence the mutex inside sendLog).
+	send func(ctx context.Context, req SendRequest) (SendResult, error)
+	log  *sendLog
+}
+
+// sendLog is what the fake turn was asked, safe to read from the test's
+// goroutine while a turn runs.
+type sendLog struct {
+	mu   sync.Mutex
+	reqs []SendRequest
+}
+
+func (l *sendLog) add(r SendRequest) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.reqs = append(l.reqs, r)
+}
+
+func (l *sendLog) all() []SendRequest {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]SendRequest(nil), l.reqs...)
+}
+
+func (f fakeSource) Send(ctx context.Context, req SendRequest) (SendResult, error) {
+	if f.log != nil {
+		f.log.add(req)
+	}
+	if f.send != nil {
+		return f.send(ctx, req)
+	}
+	return SendResult{SessionID: req.SessionID, Text: "ok"}, nil
 }
 
 func (f fakeSource) Sessions(context.Context) ([]proto.Session, error) {
@@ -145,4 +183,355 @@ func TestAppErrorsDoNotCrash(t *testing.T) {
 	a.WaitFor("2 sessions")
 	a.Tap("Fix the build")
 	a.WaitFor(`hermes: unknown session "s1"`)
+}
+
+// fieldText is the composer field's text as the widget holds it (not what a
+// transcript row happens to say).
+func fieldText(t *testing.T, a *uitest.App) string {
+	t.Helper()
+	return a.Get(placeholder).String(ops.PropTextFieldValue)
+}
+
+// TestAppSendTurn is the M3-H2 send contract: type, press Send, see Sending…
+// with the buttons in their sending state, and after the turn the field is empty
+// and the fake was asked for exactly (sessionID, text).
+func TestAppSendTurn(t *testing.T) {
+	log := &sendLog{}
+	release := make(chan struct{})
+	src := fixture()
+	src.log = log
+	src.send = func(_ context.Context, req SendRequest) (SendResult, error) {
+		<-release // hold the turn open so the sending state can be inspected
+		return SendResult{SessionID: req.SessionID, Text: "OK"}, nil
+	}
+
+	a := uitest.Mount(t, func() ui.Node { return AppWith(src) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("2 sessions")
+	a.Tap("Fix the build")
+	a.WaitFor("why is it red")
+	a.Expect(sendLabel, cancelLabel, placeholder)
+
+	a.Type(placeholder, "reply with exactly: OK")
+	a.Tap(sendLabel)
+
+	// ② while the turn runs: Sending… shows, Send and the field are disabled,
+	// Cancel is not, and the text is still there (and editable in the widget's
+	// value, so nothing is lost if the turn fails).
+	a.Expect(sendingLabel)
+	if !a.Disabled(sendLabel) {
+		t.Error("Send is enabled while a turn is running")
+	}
+	if a.Disabled(cancelLabel) {
+		t.Error("Cancel is disabled while a turn is running")
+	}
+	if got := fieldText(t, a); got != "reply with exactly: OK" {
+		t.Errorf("field during the turn = %q, want the text still in it", got)
+	}
+
+	close(release)
+	a.WaitGone(sendingLabel)
+
+	// ① the fake got exactly (sessionID, text).
+	reqs := log.all()
+	if len(reqs) != 1 {
+		t.Fatalf("the source was asked for %d turns, want 1", len(reqs))
+	}
+	if reqs[0].SessionID != "s1" || reqs[0].Text != "reply with exactly: OK" || reqs[0].New {
+		t.Errorf("turn = %+v, want s1 / %q / not new", reqs[0], "reply with exactly: OK")
+	}
+
+	// Success empties the field and hands the buttons back.
+	if got := fieldText(t, a); got != "" {
+		t.Errorf("field after the turn = %q, want empty", got)
+	}
+	if a.Disabled(sendLabel) {
+		t.Error("Send is still disabled after the turn")
+	}
+	a.Expect("why is it red") // the re-read transcript is on screen
+}
+
+// TestAppSendWithShortcut: Cmd/Ctrl+Enter sends too, from the field.
+func TestAppSendWithShortcut(t *testing.T) {
+	log := &sendLog{}
+	src := fixture()
+	src.log = log
+
+	a := uitest.Mount(t, func() ui.Node { return AppWith(src) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("2 sessions")
+	a.Tap("Fix the build")
+	a.WaitFor("why is it red")
+
+	a.Type(placeholder, "hi")
+	if !a.Key("primary+enter") {
+		t.Fatal("the composer did not take Cmd/Ctrl+Enter")
+	}
+	a.WaitGone(sendingLabel)
+
+	reqs := log.all()
+	if len(reqs) != 1 || reqs[0].Text != "hi" {
+		t.Fatalf("turns = %+v, want one with text \"hi\"", reqs)
+	}
+}
+
+// TestAppSendFailure: a failed turn shows its reason above the field and keeps
+// the text, so the retry costs one click and no typing.
+func TestAppSendFailure(t *testing.T) {
+	src := fixture()
+	src.send = func(context.Context, SendRequest) (SendResult, error) {
+		return SendResult{}, errors.New("hermes: chat exited 1: boom")
+	}
+
+	a := uitest.Mount(t, func() ui.Node { return AppWith(src) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("2 sessions")
+	a.Tap("Fix the build")
+	a.WaitFor("why is it red")
+
+	a.Type(placeholder, "reply with exactly: OK")
+	a.Tap(sendLabel)
+	a.WaitFor("hermes: chat exited 1: boom")
+	a.WaitGone(sendingLabel)
+
+	if got := fieldText(t, a); got != "reply with exactly: OK" {
+		t.Errorf("field after a failed turn = %q, want the text kept", got)
+	}
+	if a.Disabled(sendLabel) {
+		t.Error("Send is disabled after a failed turn: it cannot be retried")
+	}
+}
+
+// TestAppCancelSend: Cancel is usable while sending, and the turn's context is
+// cancelled (the fake observes it), which is what kills the child process.
+func TestAppCancelSend(t *testing.T) {
+	started := make(chan struct{}, 1)
+	ctxDone := make(chan error, 1)
+	src := fixture()
+	src.send = func(ctx context.Context, _ SendRequest) (SendResult, error) {
+		started <- struct{}{}
+		<-ctx.Done()
+		ctxDone <- ctx.Err()
+		return SendResult{}, ctx.Err()
+	}
+
+	a := uitest.Mount(t, func() ui.Node { return AppWith(src) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("2 sessions")
+	a.Tap("Fix the build")
+	a.WaitFor("why is it red")
+
+	a.Type(placeholder, "slow question")
+	a.Tap(sendLabel)
+	<-started
+	a.Expect(sendingLabel)
+	a.Tap(cancelLabel)
+	a.WaitFor(cancelledText)
+	a.WaitGone(sendingLabel)
+
+	if err := <-ctxDone; !errors.Is(err, context.Canceled) {
+		t.Errorf("the turn's context ended with %v, want context.Canceled", err)
+	}
+	if got := fieldText(t, a); got != "slow question" {
+		t.Errorf("field after Cancel = %q, want the text kept", got)
+	}
+	if a.Disabled(sendLabel) {
+		t.Error("Send is disabled after Cancel")
+	}
+}
+
+// TestAppMergesIncrementalFrames is ④: one reply arrives as several
+// assistant_text frames ("AG" + "AIN", as Hermes really sends it) and must read
+// as one bubble, "AGAIN".
+func TestAppMergesIncrementalFrames(t *testing.T) {
+	src := fixture()
+	src.transcript["s1"] = []proto.Event{
+		{ID: 1, Type: proto.EventUserMessage, Text: "reply with exactly: AGAIN"},
+		{ID: 2, Type: proto.EventAssistantText, Text: "AG"},
+		{ID: 3, Type: proto.EventAssistantText, Text: "AIN"},
+	}
+
+	a := uitest.Mount(t, func() ui.Node { return AppWith(src) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("2 sessions")
+	a.Tap("Fix the build")
+	a.WaitFor("AGAIN")
+	a.ExpectNo("AG", "AIN") // not two bubbles
+}
+
+// TestAppLiveFramesMerge is the same rule on the live path: frames a running
+// turn streams are merged as they arrive, before any re-read.
+func TestAppLiveFramesMerge(t *testing.T) {
+	release := make(chan struct{})
+	src := fixture()
+	src.send = func(_ context.Context, req SendRequest) (SendResult, error) {
+		for _, part := range []string{"AG", "AIN"} {
+			if err := req.OnEvent(proto.SendEvent{Type: proto.EventAssistantText, Text: part}); err != nil {
+				return SendResult{}, err
+			}
+		}
+		<-release
+		return SendResult{SessionID: req.SessionID, Text: "AGAIN"}, nil
+	}
+
+	a := uitest.Mount(t, func() ui.Node { return AppWith(src) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("2 sessions")
+	a.Tap("Fix the build")
+	a.WaitFor("why is it red")
+
+	a.Type(placeholder, "reply with exactly: AGAIN")
+	a.Tap(sendLabel)
+	a.WaitFor("AGAIN")      // both frames, one bubble, while the turn still runs
+	a.ExpectNo("AG", "AIN") // and not one bubble per frame
+	a.Expect(sendingLabel)
+	close(release)
+	a.WaitGone(sendingLabel)
+}
+
+// TestAppComposerNeedsSession is ⑤: with nothing selected the composer is there
+// but unusable, and Pick a session still says what to do.
+func TestAppComposerNeedsSession(t *testing.T) {
+	a := uitest.Mount(t, func() ui.Node { return AppWith(fixture()) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("2 sessions")
+	a.Expect("Pick a session", sendLabel, cancelLabel, placeholder)
+
+	for _, text := range []string{sendLabel, cancelLabel, placeholder} {
+		if !a.Disabled(text) {
+			t.Errorf("%q is enabled with no session selected", text)
+		}
+	}
+
+	// Selecting one hands the composer over.
+	a.Tap("Fix the build")
+	a.WaitFor("why is it red")
+	if a.Disabled(sendLabel) || a.Disabled(placeholder) {
+		t.Error("the composer is still disabled after selecting a session")
+	}
+	if !a.Disabled(cancelLabel) {
+		t.Error("Cancel is enabled with no turn running")
+	}
+}
+
+// TestAppNewSession: New session clears the transcript and enables the composer;
+// its first Send creates a session in $HOME, and the app switches to the id the
+// turn reports.
+func TestAppNewSession(t *testing.T) {
+	log := &sendLog{}
+	src := fixture()
+	src.log = log
+	src.send = func(_ context.Context, req SendRequest) (SendResult, error) {
+		return SendResult{SessionID: "s9", Text: "hello"}, nil
+	}
+
+	a := uitest.Mount(t, func() ui.Node { return AppWith(src) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("2 sessions")
+	a.Tap("Fix the build")
+	a.WaitFor("why is it red")
+
+	a.Tap(newLabel)
+	a.WaitGone("why is it red")
+	a.Expect(newTitle)
+
+	a.Type(placeholder, "first turn")
+	a.Tap(sendLabel)
+	a.WaitGone(sendingLabel)
+
+	reqs := log.all()
+	if len(reqs) != 1 {
+		t.Fatalf("the source was asked for %d turns, want 1", len(reqs))
+	}
+	if !reqs[0].New || reqs[0].SessionID != "" {
+		t.Errorf("turn = %+v, want New with no session id", reqs[0])
+	}
+	if want := homeDir(); reqs[0].Cwd != want {
+		t.Errorf("new session cwd = %q, want %q", reqs[0].Cwd, want)
+	}
+	a.Expect("s9") // the header follows the session the turn created
+}
+
+// TestRealHermesSend proves the app's write path against the real adapter: the
+// exact call the composer makes (Source.Send → internal/agent/hermes.Send),
+// with --new in /tmp/roost-probe so no existing session — and no session the
+// user is working in — is touched. Opt-in, like TestRealHermesStartup.
+func TestRealHermesSend(t *testing.T) {
+	if os.Getenv("ROOST_REAL_SEND") == "" {
+		t.Skip("set ROOST_REAL_SEND=1 to run one real headless turn in /tmp/roost-probe")
+	}
+	var streamed []proto.SendEvent
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	res, err := newSource().Send(ctx, SendRequest{
+		New:  true,
+		Cwd:  "/tmp/roost-probe",
+		Text: "reply with exactly: OK",
+		OnEvent: func(ev proto.SendEvent) error {
+			streamed = append(streamed, ev)
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if res.SessionID == "" {
+		t.Error("the turn reported no session id")
+	}
+	if !strings.Contains(res.Text, "OK") {
+		t.Errorf("reply = %q, want it to contain OK", res.Text)
+	}
+	t.Logf("session %s, %d streamed events, reply %q", res.SessionID, len(streamed), res.Text)
+}
+
+// TestAppLiveDoesNotGlue: the turn's streamed frames are a run of their own. The
+// transcript's last assistant bubble is a different message, so "OK" must not
+// become "fixed itOK".
+func TestAppLiveDoesNotGlue(t *testing.T) {
+	release := make(chan struct{})
+	src := fixture() // s1 ends with the assistant's "fixed it"
+	src.send = func(_ context.Context, req SendRequest) (SendResult, error) {
+		if err := req.OnEvent(proto.SendEvent{Type: proto.EventAssistantText, Text: "OK"}); err != nil {
+			return SendResult{}, err
+		}
+		<-release
+		return SendResult{SessionID: req.SessionID, Text: "OK"}, nil
+	}
+
+	a := uitest.Mount(t, func() ui.Node { return AppWith(src) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("2 sessions")
+	a.Tap("Fix the build")
+	a.WaitFor("why is it red")
+
+	a.Type(placeholder, "hi")
+	a.Tap(sendLabel)
+	a.WaitFor("OK")
+	a.Expect("fixed it") // its own bubble, not "fixed itOK"
+	a.Expect(sendingLabel)
+	close(release)
+	a.WaitGone(sendingLabel)
+}
+
+// TestAppTurnDoesNotLeakIntoAnotherSession: navigating away while a turn runs
+// keeps that turn's frames out of the session the reader moved to.
+func TestAppTurnDoesNotLeakIntoAnotherSession(t *testing.T) {
+	release := make(chan struct{})
+	src := fixture()
+	src.transcript["s2"] = []proto.Event{{ID: 1, Type: proto.EventUserMessage, Text: "other session"}}
+	src.send = func(_ context.Context, req SendRequest) (SendResult, error) {
+		<-release
+		if err := req.OnEvent(proto.SendEvent{Type: proto.EventAssistantText, Text: "LATE ANSWER"}); err != nil {
+			return SendResult{}, err
+		}
+		return SendResult{SessionID: req.SessionID, Text: "LATE ANSWER"}, nil
+	}
+
+	a := uitest.Mount(t, func() ui.Node { return AppWith(src) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("2 sessions")
+	a.Tap("Fix the build")
+	a.WaitFor("why is it red")
+
+	a.Type(placeholder, "hi")
+	a.Tap(sendLabel)
+	a.Expect(sendingLabel)
+
+	a.Tap("(untitled)") // move to another session mid-turn
+	a.WaitFor("other session")
+	close(release)
+	a.WaitGone(sendingLabel)
+
+	a.ExpectNo("LATE ANSWER") // the turn belongs to s1, not to what is on screen
+	a.Expect("other session")
 }

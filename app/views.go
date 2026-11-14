@@ -12,14 +12,20 @@ import (
 	rui "github.com/vst93/roost/internal/ui"
 )
 
-// sessionsPane is the left column: Refresh, the count, and the session list.
+// sessionsPane is the left column: Refresh and New session, the count, and the
+// session list.
 func sessionsPane(s *state) ui.Node {
 	return ui.Column(ui.Style{Width: ui.Pt(340), Gap: 8, Padding: ui.Symmetric(10, 12)},
 		ui.Row(ui.Style{Gap: 8, Align: ui.AlignCenter},
-			ui.Button(ui.ButtonProps{Title: ui.Val("Refresh"), OnPress: func() { s.loadSessions() }}),
-			ui.Text(signal.Func(func() string { return rui.CountLabel(len(s.sessions.Get())) }),
-				ui.Style{Font: fonts.Caption, Color: colors.SecondaryLabel, Lines: 1}),
+			ui.Button(ui.ButtonProps{Title: ui.Val(refreshLabel), OnPress: func() { s.loadSessions() }}),
+			ui.Button(ui.ButtonProps{
+				Title:    ui.Val(newLabel),
+				OnPress:  func() { s.newSession() },
+				Disabled: s.sending,
+			}),
 		),
+		ui.Text(signal.Func(func() string { return rui.CountLabel(len(s.sessions.Get())) }),
+			ui.Style{Font: fonts.Caption, Color: colors.SecondaryLabel, Lines: 1}),
 		ui.Show(s.loading, func() ui.Node {
 			return ui.Text(ui.Val("Loading…"), ui.Style{Font: fonts.Caption, Color: colors.SecondaryLabel})
 		}),
@@ -61,14 +67,25 @@ func divider() ui.Node {
 	return ui.View(ui.ViewProps{Style: ui.Style{Width: ui.Pt(1), Background: colors.Separator}})
 }
 
-// transcriptPane is the right column: the empty state, the error, or the events.
+// transcriptPane is the right column: the empty state, the transcript, and the
+// composer under both.
 func transcriptPane(s *state) ui.Node {
+	hasTarget := signal.Func(func() bool { return s.canCompose() })
 	return ui.Column(ui.Style{Grow: 1},
-		ui.Show(signal.Func(func() bool { return s.selected.Get() == "" }), func() ui.Node {
+		ui.Show(signal.Func(func() bool { return !s.canCompose() }), func() ui.Node {
 			return ui.View(ui.ViewProps{Style: ui.Style{Grow: 1, Justify: ui.JustifyCenter, Align: ui.AlignCenter}},
 				ui.Text(ui.Val("Pick a session"), ui.Style{Font: fonts.Body, Color: colors.SecondaryLabel}))
 		}),
-		ui.Show(signal.Func(func() bool { return s.selected.Get() != "" }), func() ui.Node {
+		ui.Show(hasTarget, func() ui.Node {
+			// The list node is kept so a turn's answer can scroll into view.
+			s.trList = ui.List(ui.ListProps{
+				Appearance: ui.ListBare,
+				Style:      ui.Style{Grow: 1},
+				// AnchorBottom: a chat's list. It opens at its last row and stays
+				// there as rows are added, so an answer that arrives scrolls into
+				// view by itself.
+				Anchor: ui.AnchorBottom,
+			}, s.rows, func(r row) int { return r.Idx }, transcriptRow(s))
 			return ui.Column(ui.Style{Grow: 1, Padding: ui.Symmetric(10, 14), Gap: 6},
 				ui.Text(signal.Func(func() string { return s.selectedTitle() }),
 					ui.Style{Font: fonts.Headline, Lines: 1}),
@@ -78,13 +95,73 @@ func transcriptPane(s *state) ui.Node {
 				ui.Show(signal.Func(func() bool { return s.trErr.Get() != "" }), func() ui.Node {
 					return ui.Text(s.trErr, ui.Style{Font: fonts.Caption, Color: colors.Red, Lines: 4})
 				}),
-				ui.List(ui.ListProps{
-					Appearance: ui.ListBare,
-					Style:      ui.Style{Grow: 1},
-				}, s.rows, func(r row) int { return r.Idx }, transcriptRow(s)),
+				s.trList,
 			)
 		}),
+		composer(s),
 	)
+}
+
+// composer is the input under the transcript: the turn's error (or the notice
+// that it was cancelled), a multi-line field, Send and Cancel, and Sending…
+// while a turn runs. Cmd/Ctrl+Enter sends too (the KeyMap sits on the composer,
+// so the key reaches it from the field inside).
+func composer(s *state) ui.Node {
+	return ui.View(ui.ViewProps{
+		Keys: ui.KeyMap{ui.Cmd("enter"): func() { s.send() }},
+		Style: ui.Style{
+			Padding:     ui.Symmetric(8, 14),
+			Gap:         6,
+			BorderWidth: 1,
+			BorderColor: colors.Separator,
+			Align:       ui.AlignStretch,
+		},
+	},
+		ui.Show(signal.Func(func() bool { return s.sendErr.Get() != "" }), func() ui.Node {
+			return ui.Text(s.sendErr, ui.Style{Font: fonts.Caption, Color: colors.Red, Lines: 4})
+		}),
+		ui.TextField(ui.TextFieldProps{
+			Value:       s.draft,
+			Placeholder: ui.Val(placeholder),
+			Multiline:   true,
+			ReturnKey:   ui.ReturnSend,
+			Disabled:    s.composerDisabled(),
+			Style:       ui.Style{Lines: 4, MinHeight: ui.Pt(56)},
+		}),
+		ui.Row(ui.Style{Gap: 8, Align: ui.AlignCenter},
+			ui.Button(ui.ButtonProps{
+				Title:    ui.Val(sendLabel),
+				OnPress:  func() { s.send() },
+				Disabled: s.sendDisabled(),
+			}),
+			ui.Button(ui.ButtonProps{
+				Title:    ui.Val(cancelLabel),
+				OnPress:  func() { s.cancelSend() },
+				Disabled: s.cancelDisabled(),
+			}),
+			ui.Show(s.sending, func() ui.Node {
+				return ui.Text(ui.Val(sendingLabel),
+					ui.Style{Font: fonts.Caption, Color: colors.SecondaryLabel, Lines: 1})
+			}),
+		),
+	)
+}
+
+// composerDisabled is the field's state: no target (nothing selected and no new
+// session being composed), or a turn in flight. A sending turn keeps the text
+// visible but not editable, so the user can still copy it.
+func (s *state) composerDisabled() signal.Accessor[bool] {
+	return signal.Func(func() bool { return s.sending.Get() || !s.canCompose() })
+}
+
+// sendDisabled gates Send: no target, or a turn already running.
+func (s *state) sendDisabled() signal.Accessor[bool] {
+	return signal.Func(func() bool { return s.sending.Get() || !s.canCompose() })
+}
+
+// cancelDisabled gates Cancel: only a running turn can be cancelled.
+func (s *state) cancelDisabled() signal.Accessor[bool] {
+	return signal.Func(func() bool { return !s.sending.Get() })
 }
 
 // transcriptRow renders one event: prose, or a tool line folded to one row.
@@ -131,8 +208,12 @@ func proseRow(item signal.Accessor[row]) ui.Node {
 	}))
 }
 
-// selectedTitle is the transcript header: the selected session's title.
+// selectedTitle is the transcript header: the selected session's title, or the
+// new-session draft's.
 func (s *state) selectedTitle() string {
+	if s.newDraft.Get() {
+		return newTitle
+	}
 	id := s.selected.Get()
 	for _, sess := range s.sessions.Get() {
 		if sess.ID == id {

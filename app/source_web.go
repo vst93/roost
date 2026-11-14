@@ -30,3 +30,9 @@ func (webSource) Sessions(context.Context) ([]proto.Session, error) {
 func (webSource) Transcript(context.Context, string) ([]proto.Event, error) {
 	return nil, errWebNoDatabase
 }
+
+// Send fails the same way: a browser has no way to spawn `hermes chat`, so the
+// web build's composer shows the error instead of pretending to send.
+func (webSource) Send(context.Context, SendRequest) (SendResult, error) {
+	return SendResult{}, errWebNoDatabase
+}

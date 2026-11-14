@@ -64,3 +64,30 @@ func (h *hermesSource) Transcript(ctx context.Context, id string) ([]proto.Event
 	events, _, err := a.Transcript(ctx, id, agent.Cursor{}, 0)
 	return events, err
 }
+
+// Send drives one headless turn through the M1-H adapter: the same `hermes chat`
+// child process roostd send uses, with its timeout, its source-label ladder and
+// its process-group kill. The turn's context is the UI's: cancelling it (the
+// Cancel button) kills the child, and the adapter reports a ChatError.
+func (h *hermesSource) Send(ctx context.Context, req SendRequest) (SendResult, error) {
+	a, err := h.adapter()
+	if err != nil {
+		return SendResult{}, err
+	}
+	res, err := a.Send(ctx, agent.SendRequest{
+		SessionID: req.SessionID,
+		New:       req.New,
+		Cwd:       req.Cwd,
+		Text:      req.Text,
+		OnEvent:   req.OnEvent,
+	})
+	if err != nil {
+		// A turn that died still leaves a session behind; report the id it got so
+		// the UI can keep pointing at it.
+		if res == nil {
+			return SendResult{}, err
+		}
+		return SendResult{SessionID: res.SessionID, Text: res.Text}, err
+	}
+	return SendResult{SessionID: res.SessionID, Text: res.Text}, nil
+}

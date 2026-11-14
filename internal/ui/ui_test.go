@@ -188,3 +188,109 @@ func TestEventText(t *testing.T) {
 		t.Errorf("tool text = %d runes, want %d", len([]rune(got)), ToolPreviewRunes+1)
 	}
 }
+
+// TestMergeEvents is M3-H2's incremental-text rule: one reply that arrives as
+// several assistant_text frames ("AG" + "AIN") is one bubble, "AGAIN".
+func TestMergeEvents(t *testing.T) {
+	ag := proto.Event{ID: 2, Role: "assistant", Type: proto.EventAssistantText, Text: "AG"}
+	ain := proto.Event{ID: 3, Role: "assistant", Type: proto.EventAssistantText, Text: "AIN"}
+	merged := MergeEvents([]proto.Event{ag, ain})
+	if len(merged) != 1 {
+		t.Fatalf("two incremental frames merged into %d bubbles, want 1", len(merged))
+	}
+	if merged[0].Text != "AGAIN" {
+		t.Errorf("merged text = %q, want %q", merged[0].Text, "AGAIN")
+	}
+
+	// A tool call between two text frames is its own line and ends the run.
+	tool := proto.Event{ID: 4, Type: proto.EventToolCall, ToolName: "shell", Text: "ls"}
+	split := MergeEvents([]proto.Event{ag, tool, ain})
+	if len(split) != 3 {
+		t.Fatalf("frames split by a tool call merged into %d events, want 3", len(split))
+	}
+
+	// Different roles never merge, and neither do non-prose kinds.
+	user := proto.Event{ID: 5, Role: "user", Type: proto.EventUserMessage, Text: "AG"}
+	if got := MergeEvents([]proto.Event{user, ag}); len(got) != 2 {
+		t.Errorf("a user line and an assistant line merged into %d events, want 2", len(got))
+	}
+	if got := MergeEvents([]proto.Event{tool, tool}); len(got) != 2 {
+		t.Errorf("two tool calls merged into %d events, want 2", len(got))
+	}
+
+	// Empty in, empty out.
+	if got := MergeEvents(nil); len(got) != 0 {
+		t.Errorf("MergeEvents(nil) = %v, want empty", got)
+	}
+}
+
+// TestAppendEvent checks the incremental append: it joins only a matching run
+// and never writes through the caller's slice.
+func TestAppendEvent(t *testing.T) {
+	base := MergeEvents([]proto.Event{{Role: "assistant", Type: proto.EventAssistantText, Text: "AG"}})
+	out := AppendEvent(base, proto.Event{Role: "assistant", Type: proto.EventAssistantText, Text: "AIN"})
+	if len(out) != 1 || out[0].Text != "AGAIN" {
+		t.Fatalf("append = %v, want one AGAIN bubble", out)
+	}
+	if base[0].Text != "AG" {
+		t.Errorf("the caller's slice was modified: %q", base[0].Text)
+	}
+
+	// A thinking block after assistant text is its own bubble.
+	out = AppendEvent(out, proto.Event{Role: "assistant", Type: proto.EventThinking, Text: "hmm"})
+	if len(out) != 2 || out[1].Text != "hmm" {
+		t.Fatalf("append of thinking = %v, want two bubbles", out)
+	}
+}
+
+// TestCorrectLastText: the terminal result frame's text corrects the last
+// assistant bubble, and only that.
+func TestCorrectLastText(t *testing.T) {
+	evs := []proto.Event{
+		{Role: "assistant", Type: proto.EventAssistantText, Text: "AG"},
+		{Role: "assistant", Type: proto.EventAssistantText, Text: "AIN"},
+	}
+	got := CorrectLastText(evs, "AGAIN")
+	if len(got) != 2 || got[1].Text != "AGAIN" || got[0].Text != "AG" {
+		t.Fatalf("corrected = %v, want the last bubble to be AGAIN", got)
+	}
+	if evs[1].Text != "AIN" {
+		t.Error("CorrectLastText modified the caller's slice")
+	}
+	// No assistant bubble, or no text: nothing to do.
+	if got := CorrectLastText(nil, "AGAIN"); len(got) != 0 {
+		t.Errorf("CorrectLastText(nil) = %v, want empty", got)
+	}
+	if got := CorrectLastText(evs, ""); len(got) != 2 || got[1].Text != "AIN" {
+		t.Error("an empty correction must change nothing")
+	}
+}
+
+// TestFromSendEvent: a turn's streamed events become transcript events; its
+// terminal envelopes do not.
+func TestFromSendEvent(t *testing.T) {
+	cases := []struct {
+		in   proto.SendEvent
+		ok   bool
+		role string
+	}{
+		{proto.SendEvent{Type: proto.EventAssistantText, Text: "AG"}, true, "assistant"},
+		{proto.SendEvent{Type: proto.EventThinking, Text: "hmm"}, true, "assistant"},
+		{proto.SendEvent{Type: proto.EventUserMessage, Text: "hi"}, true, "user"},
+		{proto.SendEvent{Type: proto.EventToolCall, ToolName: "shell"}, true, ""},
+		{proto.SendEvent{Type: proto.EventToolResult, ToolName: "shell"}, true, ""},
+		{proto.SendEvent{Type: proto.EventSessionMeta}, false, ""},
+		{proto.SendEvent{Type: proto.EventTurnResult, Text: "OK"}, false, ""},
+		{proto.SendEvent{Type: proto.EventError}, false, ""},
+	}
+	for _, c := range cases {
+		got, ok := FromSendEvent(c.in)
+		if ok != c.ok {
+			t.Errorf("FromSendEvent(%s) ok = %v, want %v", c.in.Type, ok, c.ok)
+			continue
+		}
+		if ok && got.Role != c.role {
+			t.Errorf("FromSendEvent(%s) role = %q, want %q", c.in.Type, got.Role, c.role)
+		}
+	}
+}
