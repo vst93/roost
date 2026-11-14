@@ -1,0 +1,107 @@
+#!/bin/sh
+# Fake `hermes chat` for roost's unit tests: emits the same JSONL protocol as
+# `hermes chat -q … --format stream-json` (Hermes 0.23.1, hermes_cli/stream_json.py).
+# No model, no network, no writes to ~/.hermes.
+#
+# The query text picks the scenario, so a test drives it exactly like the real
+# binary: roostd send --text ok|unknown|fail|slow|no-id|stderr-id|source-reject
+#
+# Optional env:
+#   FAKE_HERMES_ARGS  append the received argv (one line per invocation)
+#   FAKE_PID_FILE     write $$ before the slow scenario's sleep
+query=""
+source=""
+prev=""
+for arg in "$@"; do
+    case "$arg" in
+        --query=*) query="${arg#--query=}" ;;
+        --source=*) source="${arg#--source=}" ;;
+    esac
+    if [ "$prev" = "-q" ] || [ "$prev" = "--query" ]; then query="$arg"; fi
+    if [ "$prev" = "--source" ]; then source="$arg"; fi
+    prev="$arg"
+done
+
+if [ -n "$FAKE_HERMES_ARGS" ]; then
+    printf '%s\n' "$*" >> "$FAKE_HERMES_ARGS"
+fi
+
+emit() { printf '%s\n' "$1"; }
+ts=1794631530449
+init='{"type": "system", "subtype": "init", "model": "fake-model", "session_id": "", "timestamp": 1794631530449}'
+result() { # $1=session id  $2=exit code  $3=text  [$4=error]
+    if [ -n "$4" ]; then
+        printf '{"type": "result", "session_id": "%s", "exit_code": %s, "text": "%s", "tokens": {"input": 10, "output": 2, "total": 12, "cache_read": 0, "cache_write": 0}, "duration_ms": 7, "error": "%s", "timestamp": 1794631530455}\n' "$1" "$2" "$3" "$4"
+    else
+        printf '{"type": "result", "session_id": "%s", "exit_code": %s, "text": "%s", "tokens": {"input": 10, "output": 2, "total": 12, "cache_read": 0, "cache_write": 0}, "duration_ms": 7, "timestamp": 1794631530455}\n' "$1" "$2" "$3"
+    fi
+}
+ok_frames() { # $1=session id
+    emit "$init"
+    emit '{"type": "text", "text": "O", "timestamp": 1794631530450}'
+    emit '{"type": "text", "text": "K", "timestamp": 1794631530451}'
+    emit '{"type": "tool_use", "name": "shell", "tool_call_id": "c1", "input": {"cmd": "echo hi"}, "timestamp": 1794631530452}'
+    emit '{"type": "tool_result", "name": "shell", "tool_call_id": "c1", "output": "hi", "is_error": false, "duration_ms": 3, "timestamp": 1794631530453}'
+    result "$1" 0 "OK"
+    printf 'session_id: %s\n' "$1" >&2
+}
+
+case "$query" in
+    unknown)
+        emit "$init"
+        emit '{"type": "telemetry", "future_field": {"a": 1}, "timestamp": 1794631530450}'
+        emit 'not json at all'
+        emit '{"type": "text", "text": "OK", "timestamp": 1794631530451}'
+        result fake-session-unknown 0 "OK"
+        printf 'session_id: fake-session-unknown\n' >&2
+        exit 0
+        ;;
+    fail)
+        emit "$init"
+        emit 'Error: boom from the backend'
+        result "" 1 "" "boom from the backend"
+        printf 'session_id: \n' >&2
+        exit 1
+        ;;
+    slow)
+        emit "$init"
+        if [ -n "$FAKE_PID_FILE" ]; then printf '%s\n' "$$" > "$FAKE_PID_FILE"; fi
+        sleep 30
+        result fake-session-slow 0 "too late"
+        exit 0
+        ;;
+    no-id)
+        # No id in the frames and none on stderr: forces the state.db lookup.
+        emit "$init"
+        emit '{"type": "text", "text": "OK", "timestamp": 1794631530451}'
+        result "" 0 "OK"
+        printf 'session_id: \n' >&2
+        exit 0
+        ;;
+    stderr-id)
+        emit "$init"
+        emit '{"type": "text", "text": "OK", "timestamp": 1794631530451}'
+        result "" 0 "OK"
+        printf 'session_id: fake-stderr-id\n' >&2
+        exit 0
+        ;;
+    source-reject)
+        # Mirrors the real gateway: only its own creation labels are accepted.
+        case "$source" in
+            ""|tool|cli|oneshot|tui|gui|acp)
+                ok_frames fake-session-tool
+                exit 0
+                ;;
+            *)
+                emit "$init"
+                result "" 1 "" "Gateway does not support source '$source'"
+                printf "Error: Gateway does not support source '%s'\n" "$source" >&2
+                exit 1
+                ;;
+        esac
+        ;;
+    *)
+        ok_frames fake-session-1
+        exit 0
+        ;;
+esac

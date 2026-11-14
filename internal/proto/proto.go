@@ -30,6 +30,11 @@ const (
 	EventToolCall      EventType = "tool_call"
 	EventToolResult    EventType = "tool_result"
 	EventSessionMeta   EventType = "session_meta"
+	// EventTurnResult and EventError are the write-side terminal envelopes
+	// (M1-H): a headless turn ends with one result frame carrying the exit code
+	// and token counts, or with an error frame.
+	EventTurnResult EventType = "result"
+	EventError      EventType = "error"
 )
 
 // Session is one agent conversation as listed in a sidebar.
@@ -64,6 +69,39 @@ type Event struct {
 	Text      string    `json:"text"`
 	ToolName  string    `json:"tool_name"`
 	Timestamp time.Time `json:"timestamp"`
+}
+
+// Tokens is the token accounting a headless turn reports in its terminal frame.
+// Zero values mean "not reported", never "zero cost".
+type Tokens struct {
+	Input      int `json:"input"`
+	Output     int `json:"output"`
+	Total      int `json:"total"`
+	CacheRead  int `json:"cache_read"`
+	CacheWrite int `json:"cache_write"`
+}
+
+// SendEvent is one event from a headless turn (M1-H write side). It is Event
+// plus the fields only the terminal envelope has (exit code, error, tokens,
+// duration) and the native frame type it came from, so a client can show both
+// the normalized view and the raw provenance.
+//
+// Frame is the adapter's native frame name (for Hermes: system/text/tool_use/
+// tool_result/result). Unknown native frames never reach here: they are ignored
+// by the frame parser rather than guessed at.
+type SendEvent struct {
+	Seq        int       `json:"seq"`
+	Type       EventType `json:"type"`
+	Frame      string    `json:"frame"`
+	SessionID  string    `json:"session_id,omitempty"`
+	Text       string    `json:"text,omitempty"`
+	ToolName   string    `json:"tool_name,omitempty"`
+	IsError    bool      `json:"is_error,omitempty"`
+	ExitCode   *int      `json:"exit_code,omitempty"`
+	Error      string    `json:"error,omitempty"`
+	Tokens     *Tokens   `json:"tokens,omitempty"`
+	DurationMS int64     `json:"duration_ms,omitempty"`
+	Timestamp  time.Time `json:"timestamp"`
 }
 
 // SearchHit is one full-text result.

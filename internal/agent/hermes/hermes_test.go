@@ -427,7 +427,9 @@ func TestReadOnly(t *testing.T) {
 	}
 }
 
-// TestCapabilities pins the declared capability surface for M0-H.
+// TestCapabilities pins the declared capability surface. M0-H had no write
+// side; M1-H adds Send/Resume/New and nothing else — capabilities that are not
+// really implemented (watch/interrupt/approve/kill) stay undeclared.
 func TestCapabilities(t *testing.T) {
 	path := newTestStore(t)
 	a, err := Open(path)
@@ -436,14 +438,16 @@ func TestCapabilities(t *testing.T) {
 	}
 	defer a.Close()
 	caps := a.Capabilities()
-	for _, want := range []agent.Cap{agent.CapList, agent.CapRead, agent.CapUsage} {
+	for _, want := range []agent.Cap{agent.CapList, agent.CapRead, agent.CapUsage,
+		agent.CapSend, agent.CapResume, agent.CapNew} {
 		if caps&want == 0 {
 			t.Errorf("capability %v missing from %v", want, caps)
 		}
 	}
-	for _, absent := range []agent.Cap{agent.CapSend, agent.CapApprove, agent.CapKill} {
+	for _, absent := range []agent.Cap{agent.CapWatch, agent.CapInterrupt, agent.CapApprove,
+		agent.CapKill, agent.CapRename, agent.CapAttach} {
 		if caps&absent != 0 {
-			t.Errorf("capability %v should not be declared in M0-H (%v)", absent, caps)
+			t.Errorf("capability %v should not be declared: not implemented (%v)", absent, caps)
 		}
 	}
 }

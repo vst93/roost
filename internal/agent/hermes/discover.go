@@ -19,9 +19,14 @@ const workingWindow = 5 * time.Minute
 // Name implements agent.Adapter.
 func (a *Adapter) Name() string { return AgentName }
 
-// Capabilities implements agent.Adapter. Only the read surface exists today.
+// Capabilities implements agent.Adapter. The read surface (M0-H) plus the
+// headless write surface (M1-H): Send drives `hermes chat`, which can both
+// resume an existing session and create a new one, so CapSend/CapResume/CapNew
+// are all genuinely honored. Watch/Interrupt/Approve are still absent: this
+// transport has no live event stream and no approval channel.
 func (a *Adapter) Capabilities() agent.Cap {
-	c := agent.CapList | agent.CapRead | agent.CapUsage
+	c := agent.CapList | agent.CapRead | agent.CapUsage |
+		agent.CapSend | agent.CapResume | agent.CapNew
 	if a.hasFTS {
 		c |= agent.CapSearch
 	}

@@ -1,12 +1,16 @@
-// Package hermes is the read-only Hermes adapter: it reads the machine-level
-// session store at ~/.hermes/state.db (SQLite) and maps it onto proto types.
+// Package hermes is the Hermes adapter. M0-H is the read side: it reads the
+// machine-level session store at ~/.hermes/state.db (SQLite) and maps it onto
+// proto types. M1-H adds the write side (chat.go): it drives `hermes chat
+// --format stream-json` as a child process to send a message or start a session.
 //
-// Hard rules for this package (M0-H):
+// Hard rules for this package:
 //   - the database is opened with mode=ro (+ PRAGMA query_only); nothing is
-//     ever written to Hermes state;
+//     ever written to Hermes state — the write side goes through Hermes' own
+//     headless CLI, never through SQL;
 //   - only tables/columns that were actually observed are used, and an
 //     unrecognized schema produces an explicit error instead of a guess;
-//   - no global file scans, no network, no process spawn.
+//   - no global file scans, no network, and no long-lived process: each turn is
+//     one short child process with a bounded timeout.
 package hermes
 
 import (
@@ -61,11 +65,16 @@ var requiredColumns = map[string][]string{
 	},
 }
 
-// Adapter is the read-only Hermes adapter.
+// Adapter is the Hermes adapter: a read-only state.db handle plus a headless
+// chat driver.
 type Adapter struct {
 	path   string
 	db     *sql.DB
 	hasFTS bool // messages_fts (external-content FTS5) is present and usable
+
+	// BinPath is the hermes executable used by Send. Empty means look up
+	// "hermes" on PATH at call time; tests point it at a fake script.
+	BinPath string
 }
 
 // Open opens the Hermes state store read-only and validates its schema.

@@ -1,11 +1,12 @@
 // Package agent defines the adapter contract: capabilities plus the read
-// surface implemented so far (List / Transcript / Search). Write-side methods
-// from PLAN.md §3 (Send, Interrupt, Approve, Kill, Rename, New) land in later
-// milestones and are intentionally absent until an adapter can honor them.
+// surface (List / Transcript / Search) and, from M1-H on, the write surface
+// (Send). Interrupt/Approve/Kill/Rename land in later milestones and are
+// intentionally absent until an adapter can honor them.
 package agent
 
 import (
 	"context"
+	"time"
 
 	"github.com/vst93/roost/internal/proto"
 )
@@ -82,7 +83,46 @@ type SearchOptions struct {
 	Limit int
 }
 
-// Adapter is the read surface implemented in M0-H.
+// SendRequest is one headless turn: to an existing session (SessionID set) or
+// to a new one (New true). The two are mutually exclusive; adapters must reject
+// a request that sets both or neither, and must reject Cwd unless New is set.
+type SendRequest struct {
+	// SessionID resumes an existing session.
+	SessionID string
+	// New starts a new session instead of resuming one.
+	New bool
+	// Cwd is the working directory a new session is created in (New only).
+	Cwd string
+	// Text is the user turn. Required.
+	Text string
+	// Source is the session-source label for a new session. Adapters whose
+	// backend rejects the label may fall back; they report what they used in
+	// SendResult.SessionFrom / the returned events.
+	Source string
+	// Timeout bounds the whole turn, process included. Zero means adapter
+	// default. On expiry the adapter must kill the child process group.
+	Timeout time.Duration
+	// OnEvent, when set, receives each event as it arrives (live streaming).
+	// An error from it aborts the turn.
+	OnEvent func(proto.SendEvent) error
+}
+
+// SendResult is the outcome of one headless turn.
+//
+// SessionFrom says where SessionID came from ("frame", "stderr", "state.db",
+// "request") — the M1-H spec requires the recovery path to be explicit rather
+// than silently guessed.
+type SendResult struct {
+	SessionID   string
+	SessionFrom string
+	Events      []proto.SendEvent
+	Text        string
+	ExitCode    int
+	Duration    time.Duration
+}
+
+// Adapter is the surface roost drives an agent through. Capabilities() gates
+// what a caller may use; a method that cannot be honored is not declared.
 type Adapter interface {
 	// Name is the stable adapter id used on the CLI (--agent <name>).
 	Name() string
@@ -94,4 +134,6 @@ type Adapter interface {
 	Transcript(ctx context.Context, id string, cur Cursor, limit int) ([]proto.Event, Cursor, error)
 	// Search performs full-text search and returns hits, newest first.
 	Search(ctx context.Context, query string, opt SearchOptions) ([]proto.SearchHit, error)
+	// Send runs one headless turn against an existing or a new session.
+	Send(ctx context.Context, req SendRequest) (*SendResult, error)
 }

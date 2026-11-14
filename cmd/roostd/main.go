@@ -1,10 +1,11 @@
-// Command roostd is the roost hub daemon. In M0-H it only exposes the
-// read-only Hermes adapter through three subcommands; the daemon, HTTP/SSE
+// Command roostd is the roost hub daemon. In M0-H it exposed the read-only
+// Hermes adapter; M1-H adds the write side (send). The daemon, HTTP/SSE
 // transport and client UI land in later milestones.
 //
 //	roostd sessions   --agent hermes --json [--limit N] [--include-background] [--db PATH]
 //	roostd transcript --agent hermes --id ID --json [--since-id N] [--limit N] [--db PATH]
 //	roostd search     --agent hermes --q KW --json [--limit N] [--db PATH]
+//	roostd send       --agent hermes --id ID|--new [--cwd DIR] --text T [--json|--stream] [--timeout D]
 package main
 
 import (
@@ -14,9 +15,11 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/vst93/roost/internal/agent"
 	"github.com/vst93/roost/internal/agent/hermes"
+	"github.com/vst93/roost/internal/proto"
 )
 
 func main() {
@@ -41,6 +44,8 @@ func run(args []string) error {
 		return cmdTranscript(ctx, rest)
 	case "search":
 		return cmdSearch(ctx, rest)
+	case "send":
+		return cmdSend(ctx, rest)
 	case "-h", "--help", "help":
 		usage()
 		return nil
@@ -51,14 +56,19 @@ func run(args []string) error {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `roostd — roost hub (M0-H read-only slice)
+	fmt.Fprint(os.Stderr, `roostd — roost hub (M1-H: read side + headless send)
 
   roostd sessions   --agent hermes --json [--limit N] [--include-background] [--db PATH]
   roostd transcript --agent hermes --id ID --json [--since-id N] [--limit N] [--db PATH]
   roostd search     --agent hermes --q KW --json [--limit N] [--db PATH]
+  roostd send       --agent hermes --id ID --text T [--json|--stream] [--timeout 300s]
+  roostd send       --agent hermes --new [--cwd DIR] --text T [--json|--stream] [--source L]
 
---db defaults to ~/.hermes/state.db (opened read-only). --json is the only
-supported output format in this milestone.
+--db defaults to ~/.hermes/state.db (opened read-only). --id and --new are
+mutually exclusive, and --cwd only applies to --new.
+--json prints one event array; --stream prints JSONL, one native frame per line.
+Neither prints the final answer as text. The new session id is reported on
+stderr as "session_id: <id> (via <frame|stderr|state.db>)".
 `)
 }
 
@@ -180,4 +190,91 @@ func cmdSearch(ctx context.Context, args []string) error {
 		return err
 	}
 	return emit(hits)
+}
+
+// cmdSend is the write side: one headless turn, either resumed (--id) or new
+// (--new). It never touches the user's interactive sessions unless they pass
+// that session's id, and it always runs a bounded child process.
+func cmdSend(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("send", flag.ContinueOnError)
+	var (
+		cf       commonFlags
+		id       string
+		text     string
+		cwd      string
+		source   string
+		newSess  bool
+		stream   bool
+		timeout  time.Duration
+		hermesEx string
+	)
+	cf.register(fs)
+	fs.StringVar(&id, "id", "", "session id to send to (mutually exclusive with --new)")
+	fs.BoolVar(&newSess, "new", false, "start a new session instead of resuming one")
+	fs.StringVar(&cwd, "cwd", "", "working directory for --new")
+	fs.StringVar(&text, "text", "", "message text (required)")
+	fs.StringVar(&source, "source", hermes.DefaultSource, "session source label for --new (roost falls back if the gateway refuses it)")
+	fs.BoolVar(&stream, "stream", false, "emit JSONL: one event per native frame, as it arrives")
+	fs.DurationVar(&timeout, "timeout", hermes.DefaultTimeout, "hard limit for the whole turn; the process group is killed on expiry")
+	fs.StringVar(&hermesEx, "hermes-bin", "", "hermes executable (default: hermes on PATH)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	// The flag-level check duplicates the adapter's own validation on purpose:
+	// the CLI should fail before opening a database, and the adapter must still
+	// refuse an ambiguous request when called as a library.
+	switch {
+	case newSess && id != "":
+		return errors.New("send: --id and --new are mutually exclusive")
+	case !newSess && id == "":
+		return errors.New("send: one of --id or --new is required")
+	case !newSess && cwd != "":
+		return errors.New("send: --cwd only applies to --new")
+	case text == "":
+		return errors.New("send: --text is required")
+	}
+
+	a, closeFn, err := openAdapter(cf.agent, cf.db)
+	if err != nil {
+		return err
+	}
+	defer closeFn()
+	if h, ok := a.(*hermes.Adapter); ok && hermesEx != "" {
+		h.BinPath = hermesEx
+	}
+
+	req := agent.SendRequest{
+		SessionID: id,
+		New:       newSess,
+		Cwd:       cwd,
+		Text:      text,
+		Source:    source,
+		Timeout:   timeout,
+	}
+	if stream {
+		req.OnEvent = func(ev proto.SendEvent) error {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetEscapeHTML(false)
+			return enc.Encode(ev)
+		}
+	}
+
+	res, err := a.Send(ctx, req)
+	if res != nil && res.SessionID != "" {
+		fmt.Fprintf(os.Stderr, "session_id: %s (via %s)\n", res.SessionID, res.SessionFrom)
+	}
+	if err != nil {
+		return err
+	}
+	switch {
+	case stream:
+		// frames already went out one per line
+	case cf.json:
+		if err := emit(res.Events); err != nil {
+			return err
+		}
+	default:
+		fmt.Println(res.Text)
+	}
+	return nil
 }
