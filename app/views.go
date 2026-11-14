@@ -140,9 +140,80 @@ func emptyState(title, hint string) ui.Node {
 
 // ── the left pane ──────────────────────────────────────────────────────────
 
+// sideItem is one row of the session list: a group's header, or a session.
+//
+// The list is a flat list of these rather than a List with sections: a row is a
+// row, so a header is a row the list recycles like any other (and the order the
+// sidebar shows is the order of this slice, nothing else).
+type sideItem struct {
+	// group is the header's title; "" for a session.
+	group string
+	sess  proto.Session
+}
+
+// key is the list's recycling key: a header keeps its place as long as its
+// group is on screen, and a session is keyed by its id, so a status change
+// reorders rows without losing the selected one or the scroll position.
+func (it sideItem) key() string {
+	if it.group != "" {
+		return "group:" + it.group
+	}
+	return "session:" + it.sess.ID
+}
+
+// sessionGroups is the sidebar's grouping, in the order Alma and Codex put it
+// (M3-H5 §3): what waits on a human, then what works, then what finished, then
+// everything else. Idle and Unknown are one group — neither is an action — and a
+// session whose status the source cannot tell lands there too (PLAN.md D2).
+var sessionGroups = []struct {
+	title    string
+	statuses []proto.Status
+}{
+	{"Needs you", []proto.Status{proto.StatusBlocked}},
+	{"Working", []proto.Status{proto.StatusWorking}},
+	{"Done", []proto.Status{proto.StatusDone}},
+	{"Idle", []proto.Status{proto.StatusIdle, proto.StatusUnknown}},
+}
+
+// groupOf is the title of the group a status belongs to.
+func groupOf(status proto.Status) string {
+	for _, g := range sessionGroups {
+		for _, s := range g.statuses {
+			if status == s {
+				return g.title
+			}
+		}
+	}
+	return sessionGroups[len(sessionGroups)-1].title // an empty or unknown status
+}
+
+// sideRows groups the sessions: each non-empty group is a header row followed
+// by its sessions, in the list's own order (the source's, most recent activity
+// first), so grouping never reorders within a group. An empty group has no
+// header: nothing to say about it.
+func sideRows(sessions []proto.Session) []sideItem {
+	out := make([]sideItem, 0, len(sessions)+len(sessionGroups))
+	for _, g := range sessionGroups {
+		var in []sideItem
+		for _, sess := range sessions {
+			if groupOf(sess.Status) == g.title {
+				in = append(in, sideItem{sess: sess})
+			}
+		}
+		if len(in) == 0 {
+			continue // an empty group: no header
+		}
+		out = append(out, sideItem{group: g.title})
+		out = append(out, in...)
+	}
+	return out
+}
+
 // sessionsPane is the left column: Refresh and New session, then the session
-// list. It is 264 points wide, on the panel step, closed by a 1px rule.
+// list, grouped (M3-H5 §3). It is 264 points wide, on the panel step, closed by
+// a 1px rule.
 func sessionsPane(s *state) ui.Node {
+	rows := signal.Func(func() []sideItem { return sideRows(s.sessions.Get()) })
 	return ui.Column(ui.Style{
 		Width:      ui.Pt(sidebarWidth),
 		Background: theme.Panel,
@@ -162,7 +233,31 @@ func sessionsPane(s *state) ui.Node {
 		ui.List(ui.ListProps{
 			Appearance: ui.ListBare,
 			Style:      ui.Style{Grow: 1},
-		}, s.sessions, func(sess proto.Session) string { return sess.ID }, sessionRow(s)),
+		}, rows, sideItem.key, sideRow(s)),
+	)
+}
+
+// sideRow draws one row of the sidebar: a group's header, or a session.
+func sideRow(s *state) func(item signal.Accessor[sideItem], _ signal.Accessor[int]) ui.Node {
+	return func(item signal.Accessor[sideItem], _ signal.Accessor[int]) ui.Node {
+		header := signal.Func(func() bool { return item.Get().group != "" })
+		return ui.Show(header,
+			func() ui.Node { return groupHeader(item) },
+			func() ui.Node {
+				return sessionRow(s, signal.Func(func() proto.Session { return item.Get().sess }))
+			})
+	}
+}
+
+// groupHeader is a group's title: 11px in the tertiary color, on the left, 12
+// above and 4 below (M3-H5 §3). It is a row, not a rule: the group is said in
+// words, and the rows under it are the same rows as before.
+func groupHeader(item signal.Accessor[sideItem]) ui.Node {
+	return ui.View(ui.ViewProps{Style: ui.Style{
+		Padding: ui.Edges{Top: space3, Bottom: space1},
+	}},
+		ui.Text(signal.Func(func() string { return item.Get().group }),
+			ui.Style{Font: fontMeta, Color: theme.Text3, Lines: 1}),
 	)
 }
 
@@ -172,53 +267,51 @@ func sessionsPane(s *state) ui.Node {
 // The bar is 44 points tall — the row's height less 4 above and below, so it
 // reads as a bar inset in the row, not as a full-height edge — and radius 1, a
 // rounded end rather than a cut one.
-func sessionRow(s *state) func(item signal.Accessor[proto.Session], _ signal.Accessor[int]) ui.Node {
-	return func(item signal.Accessor[proto.Session], _ signal.Accessor[int]) ui.Node {
-		selected := signal.Func(func() bool { return s.selected.Get() == item.Get().ID })
-		fill := hoverFill()
-		return ui.View(ui.ViewProps{
-			OnPress: func() { s.selectSession(item.Get().ID) },
-			Style: ui.StyleFunc(func() ui.Style {
-				st := ui.Style{
-					Height:       ui.Pt(sessionRowHeight),
-					Padding:      ui.Symmetric(space2, space3),
-					Gap:          lineGap,
-					CornerRadius: radiusRow,
-					Hovered:      fill,
-				}
-				if selected.Get() {
-					st.Background = theme.Selected
-				}
-				return st
+func sessionRow(s *state, item signal.Accessor[proto.Session]) ui.Node {
+	selected := signal.Func(func() bool { return s.selected.Get() == item.Get().ID })
+	fill := hoverFill()
+	return ui.View(ui.ViewProps{
+		OnPress: func() { s.selectSession(item.Get().ID) },
+		Style: ui.StyleFunc(func() ui.Style {
+			st := ui.Style{
+				Height:       ui.Pt(sessionRowHeight),
+				Padding:      ui.Symmetric(space2, space3),
+				Gap:          lineGap,
+				CornerRadius: radiusRow,
+				Hovered:      fill,
+			}
+			if selected.Get() {
+				st.Background = theme.Selected
+			}
+			return st
+		}),
+	},
+		ui.Show(selected, func() ui.Node {
+			return ui.View(ui.ViewProps{Style: ui.Style{
+				Absolute:     true,
+				Left:         ui.Pt(0),
+				Top:          ui.Pt(space1),
+				Bottom:       ui.Pt(space1),
+				Width:        ui.Pt(selectionBarWidth),
+				CornerRadius: radiusBar,
+				Background:   theme.Accent,
+			}})
+		}),
+		ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
+			ui.Text(signal.Func(func() string { return rui.SessionTitle(item.Get()) }),
+				ui.Style{Font: fontTitle, Color: theme.Text, Lines: 1, Grow: 1}),
+			dot(func() proto.Status { return item.Get().Status }),
+		),
+		ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
+			ui.Text(signal.Func(func() string { return rui.SessionMeta(item.Get(), time.Now()) }),
+				ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1}),
+			// D0 rule 8: say which sessions roost does not own, on the row
+			// itself, after the time (docs/M2-D0.md §3).
+			ui.Show(signal.Func(func() bool { return rui.External(item.Get()) }), func() ui.Node {
+				return externalChip()
 			}),
-		},
-			ui.Show(selected, func() ui.Node {
-				return ui.View(ui.ViewProps{Style: ui.Style{
-					Absolute:     true,
-					Left:         ui.Pt(0),
-					Top:          ui.Pt(space1),
-					Bottom:       ui.Pt(space1),
-					Width:        ui.Pt(selectionBarWidth),
-					CornerRadius: radiusBar,
-					Background:   theme.Accent,
-				}})
-			}),
-			ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
-				ui.Text(signal.Func(func() string { return rui.SessionTitle(item.Get()) }),
-					ui.Style{Font: fontTitle, Color: theme.Text, Lines: 1, Grow: 1}),
-				dot(func() proto.Status { return item.Get().Status }),
-			),
-			ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
-				ui.Text(signal.Func(func() string { return rui.SessionMeta(item.Get(), time.Now()) }),
-					ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1}),
-				// D0 rule 8: say which sessions roost does not own, on the row
-				// itself, after the time (docs/M2-D0.md §3).
-				ui.Show(signal.Func(func() bool { return rui.External(item.Get()) }), func() ui.Node {
-					return externalChip()
-				}),
-			),
-		)
-	}
+		),
+	)
 }
 
 // ── the right pane ─────────────────────────────────────────────────────────
@@ -441,46 +534,58 @@ func cancelButton(s *state) ui.Node {
 
 // sendButton is the single filled control: a 32×32 circle (radius 999, so it
 // is round at any size), the accent color, and an icon rather than a word — ↑
-// to send, ■ while a turn runs (§4). Label is what assistive technology (and a
-// text-driven click) calls it, so the circle is still "Send".
+// to send, ■ while a turn runs (§4).
+//
+// It is a pressable View rather than a ui.Button because a platform button
+// cannot be 32 points wide on Linux: GTK gives a button 16 points of padding and
+// 1 of border on each side, so 34 is its least width, and a 32-wide GtkButton
+// hands its label -2 — `attempt to allocate GtkLabel … width -2`
+// (docs/M3-H5.md §1). A pressable View is still a button to a screen reader
+// (Asuka makes one of it), and Label is its name: "Send" is what a screen reader
+// and the automation call it, while the glyph is what is drawn.
 //
 // Disabled — no target, or a turn already running — it is the hover step with a
-// tertiary glyph: there, and doing nothing. Armed — an external session waiting
-// for its second press (M2-D0) — it is the working color: the same circle, in
-// the one color that means "not yet, look at me".
+// tertiary glyph: there, and doing nothing (send() is the guard, not the
+// platform's sensitivity). Armed — an external session waiting for its second
+// press (M2-D0) — it is the working color: the same circle, in the one color
+// that means "not yet, look at me".
 func sendButton(s *state) ui.Node {
-	return ui.Button(ui.ButtonProps{
-		Title: signal.Func(func() string {
-			if s.sending.Get() {
-				return stopIcon
-			}
-			return sendIcon
-		}),
-		Label:    ui.Val(sendLabel),
-		OnPress:  func() { s.send() },
-		Disabled: s.sendDisabled(),
-		Variant:  ui.ButtonPlain, // our fill, not the platform's
+	glyph := signal.Func(func() string {
+		if s.sending.Get() {
+			return stopIcon
+		}
+		return sendIcon
+	})
+	return ui.View(ui.ViewProps{
+		OnPress: func() { s.send() },
+		Label:   ui.Val(sendLabel),
 		Style: ui.StyleFunc(func() ui.Style {
 			st := ui.Style{
 				Width:        ui.Pt(sendButtonSize),
 				Height:       ui.Pt(sendButtonSize),
 				CornerRadius: radiusPill,
 				Padding:      ui.All(0),
-				Font:         fontIcon,
 				Background:   theme.Accent,
-				Color:        theme.OnAccent,
+				Align:        ui.AlignCenter,
+				Justify:      ui.JustifyCenter,
 				Shrink:       ui.NoShrink,
 			}
 			if s.sendDisabled().Get() {
 				st.Background = theme.Hover
-				st.Color = theme.Text3
 			} else if s.armed() {
 				st.Background = theme.Working
-				st.Color = theme.OnAccent
 			}
 			return st
 		}),
-	})
+	},
+		ui.Text(glyph, ui.StyleFunc(func() ui.Style {
+			st := ui.Style{Font: fontIcon, Color: theme.OnAccent, Lines: 1}
+			if s.sendDisabled().Get() {
+				st.Color = theme.Text3
+			}
+			return st
+		})),
+	)
 }
 
 // composerDisabled is the field's state: no target (nothing selected and no new

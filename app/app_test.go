@@ -106,6 +106,20 @@ func absFrame(v *fake.View) [4]float32 {
 	return f
 }
 
+// sendInert reports whether pressing the send circle asks the source for
+// nothing.
+//
+// The circle is a pressable View, not a platform button (docs/M3-H5.md §1: a
+// GtkButton cannot be 32 points wide), so there is no `Disabled` prop to ask —
+// what gates it is send() itself, and whether a press starts a turn is exactly
+// that fact, seen from the user's side.
+func sendInert(t *testing.T, a *uitest.App, log *sendLog) bool {
+	t.Helper()
+	before := len(log.all())
+	a.Tap(sendLabel)
+	return len(log.all()) == before
+}
+
 // TestAppExternalChip is the row's half of §3: a session roost does not own says
 // so, in the row, after the time — and a session it does own does not.
 func TestAppExternalChip(t *testing.T) {
@@ -384,12 +398,16 @@ func TestAppSendTurn(t *testing.T) {
 	a.Type(placeholder, "reply with exactly: OK")
 	a.Tap(sendLabel)
 
-	// ② while the turn runs: Sending… shows, Send and the field are disabled,
-	// Cancel is not, and the text is still there (and editable in the widget's
-	// value, so nothing is lost if the turn fails).
+	// ② while the turn runs: Sending… shows, the field is disabled, Cancel is
+	// not, the circle is inert (a second press starts no second turn), and the
+	// text is still there (and editable in the widget's value, so nothing is
+	// lost if the turn fails).
 	a.Expect(sendingLabel)
-	if !a.Disabled(sendLabel) {
-		t.Error("Send is enabled while a turn is running")
+	if !a.Disabled(placeholder) {
+		t.Error("the field is editable while a turn is running")
+	}
+	if !sendInert(t, a, log) {
+		t.Error("Send started a second turn while one was running")
 	}
 	if a.Disabled(cancelLabel) {
 		t.Error("Cancel is disabled while a turn is running")
@@ -410,12 +428,12 @@ func TestAppSendTurn(t *testing.T) {
 		t.Errorf("turn = %+v, want s1 / %q / not new", reqs[0], "reply with exactly: OK")
 	}
 
-	// Success empties the field and hands the buttons back.
+	// Success empties the field and hands the composer back.
 	if got := fieldText(t, a); got != "" {
 		t.Errorf("field after the turn = %q, want empty", got)
 	}
-	if a.Disabled(sendLabel) {
-		t.Error("Send is still disabled after the turn")
+	if a.Disabled(placeholder) {
+		t.Error("the field is still disabled after the turn")
 	}
 	a.Expect("why is it red") // the re-read transcript is on screen
 }
@@ -464,8 +482,8 @@ func TestAppSendFailure(t *testing.T) {
 	if got := fieldText(t, a); got != "reply with exactly: OK" {
 		t.Errorf("field after a failed turn = %q, want the text kept", got)
 	}
-	if a.Disabled(sendLabel) {
-		t.Error("Send is disabled after a failed turn: it cannot be retried")
+	if a.Disabled(placeholder) {
+		t.Error("the field is disabled after a failed turn: it cannot be retried")
 	}
 }
 
@@ -501,8 +519,8 @@ func TestAppCancelSend(t *testing.T) {
 	if got := fieldText(t, a); got != "slow question" {
 		t.Errorf("field after Cancel = %q, want the text kept", got)
 	}
-	if a.Disabled(sendLabel) {
-		t.Error("Send is disabled after Cancel")
+	if a.Disabled(placeholder) {
+		t.Error("the field is disabled after Cancel")
 	}
 }
 
@@ -556,20 +574,26 @@ func TestAppLiveFramesMerge(t *testing.T) {
 // TestAppComposerNeedsSession is ⑤: with nothing selected the composer is there
 // but unusable, and Pick a session still says what to do.
 func TestAppComposerNeedsSession(t *testing.T) {
-	a := uitest.Mount(t, func() ui.Node { return AppWith(fixture()) }, uitest.Platform(ui.PlatformMacOS))
+	log := &sendLog{}
+	src := fixture()
+	src.log = log
+	a := uitest.Mount(t, func() ui.Node { return AppWith(src) }, uitest.Platform(ui.PlatformMacOS))
 	a.WaitFor("2 sessions")
 	a.Expect("Pick a session", sendLabel, cancelLabel, placeholder)
 
-	for _, text := range []string{sendLabel, cancelLabel, placeholder} {
+	for _, text := range []string{cancelLabel, placeholder} {
 		if !a.Disabled(text) {
 			t.Errorf("%q is enabled with no session selected", text)
 		}
+	}
+	if !sendInert(t, a, log) {
+		t.Error("Send asked for a turn with no session selected")
 	}
 
 	// Selecting one hands the composer over.
 	a.Tap("Fix the build")
 	a.WaitFor("why is it red")
-	if a.Disabled(sendLabel) || a.Disabled(placeholder) {
+	if a.Disabled(placeholder) {
 		t.Error("the composer is still disabled after selecting a session")
 	}
 	if !a.Disabled(cancelLabel) {

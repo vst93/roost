@@ -99,7 +99,7 @@ func TestAppWebNeedsHub(t *testing.T) {
 		t.Errorf("notice at %v, want it in the main area below the hub bar", emptyFrame)
 	}
 	a.ExpectNo(pickText)
-	if !a.Disabled(placeholder) || !a.Disabled(sendLabel) {
+	if !a.Disabled(placeholder) {
 		t.Error("the composer is usable with no hub configured")
 	}
 }

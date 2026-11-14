@@ -33,6 +33,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/asuka/app"
@@ -182,7 +183,22 @@ type state struct {
 	// turnTarget is the session the running turn belongs to ("" for a new one),
 	// so its frames land in that session's view and nowhere else.
 	turnTarget string
+
+	// M3-H5: the hub's push feed (live.go). It runs only when the Source is a
+	// hub; saving another hub replaces it, and the window's end stops it.
+	liveMu     sync.Mutex
+	liveCancel context.CancelFunc
+	liveDone   chan struct{}
+	liveFeed   *liveFeed
+	// liveGen is the feed's generation, bumped whenever one stops: a frame the
+	// old feed had already posted must not land in the new hub's list.
+	liveGen int
 }
+
+// liveWindow is the state whose feed a quit must stop (main's OnQuit handler).
+// One window, one state: this is how "closing the window closes the connection"
+// is said without threading the state through the app package.
+var liveWindow atomic.Pointer[state]
 
 // App is the root component: this build's Source (desktop: state.db, or the hub
 // when ROOST_HUB is set; web: the hub, with its settings panel).
@@ -192,8 +208,13 @@ func App() ui.Node { return newApp(defaultConfig()) }
 // fixed Source has nothing to configure.
 func AppWith(src Source) ui.Node { return newApp(appConfig{src: src}) }
 
-// newApp builds the app over a config (config.go).
-func newApp(cfg appConfig) ui.Node {
+// newApp builds the app over a config (config.go): one state, and its view.
+func newApp(cfg appConfig) ui.Node { return newState(cfg).view() }
+
+// newState is a window's state: its signals, the first list load, and — in hub
+// mode — the push feed. It is made once, because a component runs once; a test
+// makes one itself to read the state it mounts.
+func newState(cfg appConfig) *state {
 	s := &state{
 		sessions:    signal.NewFunc([]proto.Session(nil), nil),
 		loading:     signal.New(false),
@@ -217,7 +238,17 @@ func newApp(cfg appConfig) ui.Node {
 		channel:     signal.New(""),
 	}
 	s.applyConfig(cfg)
+	liveWindow.Store(s)
+	// M3-H5: the feed belongs to the window's life. Asuka disposes the root when
+	// the window goes (uitest does the same at the end of a test), and this is
+	// what closes the connection with it.
+	signal.OnCleanup(s.stopLive)
 	s.loadSessions()
+	return s
+}
+
+// view is the root component over a state.
+func (s *state) view() ui.Node {
 	// The window's own size decides the two responsive rules (§3): the
 	// transcript stops centring below 900, and the sidebar can be toggled away
 	// below 700.
@@ -246,6 +277,9 @@ func (s *state) applyConfig(cfg appConfig) {
 	s.hubToken.Set(cfg.hub.Token)
 	s.connected.Set(cfg.src != nil)
 	s.channel.Set(channelTag(cfg.src, cfg.channel, cfg.hub.URL))
+	// M3-H5: hub mode listens to the hub's events from the first load on; the
+	// direct read starts nothing (live.go).
+	s.startLive()
 }
 
 // source is the Source in use, nil when the web build has no hub yet.
@@ -264,6 +298,14 @@ func (s *state) setSource(src Source) {
 }
 
 func main() {
+	// A window that quits closes its hub connection before the process goes,
+	// rather than leaving the hub to notice the socket: the feed is the window's,
+	// and the window is ending.
+	app.OnQuit(func(*app.QuitEvent) {
+		if s := liveWindow.Load(); s != nil {
+			s.stopLive()
+		}
+	})
 	app.RunWindow(ui.WindowOptions{
 		Title:    ui.Val("roost"),
 		Width:    1100,
@@ -676,6 +718,9 @@ func (s *state) saveHub() {
 	s.setSource(src)
 	s.connected.Set(src != nil)
 	s.channel.Set(channelLabel(channelHub, cfg.URL))
+	// The old hub's feed goes with the old hub: one connection at a time, and it
+	// is always the hub the window is showing.
+	s.startLive()
 
 	// Drop what belonged to the previous hub, and make any in-flight load's
 	// result stale.
