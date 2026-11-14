@@ -83,6 +83,9 @@ const (
 	// It is deliberately not "New session": that is the button's text, and a
 	// window with the same text twice is ambiguous to a text-driven click.
 	newTitle = "New session in ~"
+	// M2-D0's confirmation line: an external session (one roost did not create)
+	// takes a second press, and this says why nothing went out the first time.
+	externalConfirmText = "External session — press Send again to confirm."
 )
 
 // The send circle's glyphs: ↑ to send, ■ while a turn runs. It draws no word —
@@ -99,6 +102,17 @@ const (
 type row struct {
 	Idx int
 	Ev  proto.Event
+}
+
+// confirmState is an armed send into an external session: which session, and the
+// exact text that was in the field when Send was pressed the first time.
+//
+// It is compared against the current selection and the current draft, so any
+// input change or a switch of session disarms it without anyone having to
+// remember to reset it (see state.armed).
+type confirmState struct {
+	SessionID string
+	Text      string
 }
 
 // state is the app's signals. It is made once, in newApp, because a component
@@ -141,6 +155,15 @@ type state struct {
 	// M3-H3: the sidebar in a narrow window (below 700 points it can be
 	// toggled away, so the transcript keeps the room). Presentation only.
 	sidebarOpen *signal.Signal[bool]
+
+	// M2-D0: the external-session confirmation (docs/M2-D0.md §3). A session
+	// roost does not own — the user's own GUI, Feishu, a TUI — is written to only
+	// on a second press; the first one arms the button and says why.
+	confirm *signal.Signal[confirmState]
+
+	// M2-D0: the header's channel tag (channel.go): "local · state.db",
+	// "hub · host:port", "local · herdr" (D0 rule 8).
+	channel *signal.Signal[string]
 
 	// Main-thread-only state. The transcript is kept as events, not rows, so a
 	// streamed frame can be merged into the bubble before it (MergeEvents); rows
@@ -190,6 +213,8 @@ func newApp(cfg appConfig) ui.Node {
 		hubOpen:     signal.New(false),
 		hubErr:      signal.New(""),
 		connected:   signal.New(false),
+		confirm:     signal.New(confirmState{}),
+		channel:     signal.New(""),
 	}
 	s.applyConfig(cfg)
 	s.loadSessions()
@@ -220,6 +245,7 @@ func (s *state) applyConfig(cfg appConfig) {
 	s.hubURL.Set(cfg.hub.URL)
 	s.hubToken.Set(cfg.hub.Token)
 	s.connected.Set(cfg.src != nil)
+	s.channel.Set(channelTag(cfg.src, cfg.channel, cfg.hub.URL))
 }
 
 // source is the Source in use, nil when the web build has no hub yet.
@@ -296,6 +322,7 @@ func (s *state) selectSession(id string) {
 	s.newDraft.Set(false)
 	s.open.Set(map[int]bool{})
 	s.trErr.Set("")
+	s.clearConfirm() // an armed send belongs to the session it was armed on
 	s.evs = nil
 	s.live = 0
 	s.setRows()
@@ -393,6 +420,11 @@ func (s *state) canCompose() bool {
 //
 // Nothing here blocks. The field keeps its text until the turn succeeds, so a
 // failure never costs the user what they typed.
+//
+// An external session (rui.External: the user's own GUI, Feishu, a TUI) takes two
+// presses: the first arms the button and explains, the second sends. roost did
+// not create those sessions and must not write into one on a stray click
+// (docs/PRINCIPLES.md rule 8).
 func (s *state) send() {
 	if s.sending.Peek() {
 		return
@@ -405,6 +437,12 @@ func (s *state) send() {
 	if text == "" || !s.canCompose() {
 		return
 	}
+	if sess, ok := s.selectedSession(); ok && rui.External(sess) && !s.armedText(text) {
+		// First press: arm, do not send.
+		s.confirm.Set(confirmState{SessionID: sess.ID, Text: text})
+		return
+	}
+	s.clearConfirm()
 	req := SendRequest{SessionID: s.selected.Peek(), Text: text}
 	if s.newDraft.Peek() {
 		req = SendRequest{New: true, Cwd: s.newSessionCwd(), Text: text}
@@ -494,6 +532,7 @@ func (s *state) cancelSend() {
 		s.cancel = nil
 	}
 	s.sending.Set(false)
+	s.clearConfirm()
 	s.sendErr.Set(cancelledText)
 }
 
@@ -510,9 +549,44 @@ func (s *state) newSession() {
 	s.trErr.Set("")
 	s.sendErr.Set("")
 	s.draft.Set("")
+	s.clearConfirm()
 	s.evs = nil
 	s.live = 0
 	s.setRows()
+}
+
+// armed reports whether the composer is waiting for a second press: an external
+// session is selected and the field still holds exactly the text the first press
+// was armed with. Typing, clearing the field or switching session disarms it by
+// itself; Esc does it explicitly (clearConfirm).
+//
+// It reads three signals, so call it inside signal.Func in a view (the send
+// circle's color and the notice line both do).
+func (s *state) armed() bool {
+	c := s.confirm.Get()
+	if c.SessionID == "" {
+		return false
+	}
+	sess, ok := s.selectedSession()
+	return ok && sess.ID == c.SessionID && rui.External(sess) && c.Text == strings.TrimSpace(s.draft.Get())
+}
+
+// armedText is armed for the text send is about to send, without subscribing
+// (send runs on the main thread, outside any render).
+func (s *state) armedText(text string) bool {
+	c := s.confirm.Peek()
+	if c.SessionID == "" || c.SessionID != s.selected.Peek() {
+		return false
+	}
+	return c.Text == text
+}
+
+// clearConfirm disarms the external-send confirmation: Esc, a session switch, a
+// new draft, a hub switch and a finished send all call it.
+func (s *state) clearConfirm() {
+	if s.confirm.Peek().SessionID != "" {
+		s.confirm.Set(confirmState{})
+	}
 }
 
 // toggle folds or unfolds one tool line.
@@ -601,6 +675,7 @@ func (s *state) saveHub() {
 	s.hubOpen.Set(false)
 	s.setSource(src)
 	s.connected.Set(src != nil)
+	s.channel.Set(channelLabel(channelHub, cfg.URL))
 
 	// Drop what belonged to the previous hub, and make any in-flight load's
 	// result stale.
@@ -611,6 +686,7 @@ func (s *state) saveHub() {
 	s.open.Set(map[int]bool{})
 	s.trErr.Set("")
 	s.sendErr.Set("")
+	s.clearConfirm()
 	s.evs = nil
 	s.live = 0
 	s.setRows()

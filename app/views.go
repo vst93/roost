@@ -93,6 +93,21 @@ func pill(text signal.Accessor[string]) ui.Node {
 	)
 }
 
+// externalChip is the row's mark for a session roost did not create: 11px
+// tertiary text in a capsule of hover fill, after the meta line's time. Same
+// shape as a pill, one step quieter — it is a fact about the row, not a control.
+func externalChip() ui.Node {
+	return ui.View(ui.ViewProps{Style: ui.Style{
+		Padding:      ui.Symmetric(0, space1),
+		CornerRadius: radiusPill,
+		Background:   theme.Hover,
+		Align:        ui.AlignCenter,
+		Shrink:       ui.NoShrink,
+	}},
+		ui.Text(ui.Val(rui.ExternalLabel), ui.Style{Font: fontMeta, Color: theme.Text3, Lines: 1}),
+	)
+}
+
 // dot is a session's status: a 6px circle in one of the four status tokens.
 func dot(status func() proto.Status) ui.Node {
 	return ui.View(ui.ViewProps{Style: ui.StyleFunc(func() ui.Style {
@@ -193,8 +208,15 @@ func sessionRow(s *state) func(item signal.Accessor[proto.Session], _ signal.Acc
 					ui.Style{Font: fontTitle, Color: theme.Text, Lines: 1, Grow: 1}),
 				dot(func() proto.Status { return item.Get().Status }),
 			),
-			ui.Text(signal.Func(func() string { return rui.SessionMeta(item.Get(), time.Now()) }),
-				ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1}),
+			ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
+				ui.Text(signal.Func(func() string { return rui.SessionMeta(item.Get(), time.Now()) }),
+					ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1}),
+				// D0 rule 8: say which sessions roost does not own, on the row
+				// itself, after the time (docs/M2-D0.md §3).
+				ui.Show(signal.Func(func() bool { return rui.External(item.Get()) }), func() ui.Node {
+					return externalChip()
+				}),
+			),
 		)
 	}
 }
@@ -218,6 +240,11 @@ func header(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 			}),
 			ui.Text(signal.Func(func() string { return s.selectedTitle() }),
 				ui.Style{Font: fontHeader, Color: theme.Text, Lines: 1, Grow: 1}),
+			// D0 rule 8: which channel this window is on, left of the count. A
+			// fact, not a control: 11px tertiary, no press target.
+			ui.Show(signal.Func(func() bool { return s.channel.Get() != "" }), func() ui.Node {
+				return ui.Text(s.channel, ui.Style{Font: fontMeta, Color: theme.Text3, Lines: 1, Shrink: ui.NoShrink})
+			}),
 			ui.Text(signal.Func(func() string { return rui.CountLabel(len(s.sessions.Get())) }),
 				ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1, Shrink: ui.NoShrink}),
 			ui.Show(ui.Val(s.hubPanel), func() ui.Node {
@@ -321,14 +348,18 @@ func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 }
 
 // composer is the input under the transcript: the turn's error (or the notice
-// that it was cancelled), a borderless multi-line field on the elevated step, a
-// chip, and the one filled control — the send circle (§4). Cmd/Ctrl+Enter sends
-// too (the KeyMap sits on the composer, so the key reaches it from the field
-// inside). Its 12-point padding is what puts the circle 12 from the container's
-// bottom and right edges.
+// that it was cancelled), the external-session confirmation, a borderless
+// multi-line field on the elevated step, a chip, and the one filled control —
+// the send circle (§4). Cmd/Ctrl+Enter sends too, and Esc disarms a confirmation
+// (the KeyMap sits on the composer, so the key reaches it from the field inside).
+// Its 12-point padding is what puts the circle 12 from the container's bottom
+// and right edges.
 func composer(s *state) ui.Node {
 	return ui.View(ui.ViewProps{
-		Keys: ui.KeyMap{ui.Cmd("enter"): func() { s.send() }},
+		Keys: ui.KeyMap{
+			ui.Cmd("enter"): func() { s.send() },
+			{Key: "escape"}: func() { s.clearConfirm() },
+		},
 		Style: ui.Style{
 			Margin:       ui.All(space4),
 			Padding:      ui.Symmetric(space3, space3),
@@ -343,6 +374,12 @@ func composer(s *state) ui.Node {
 	},
 		ui.Show(signal.Func(func() bool { return s.sendErr.Get() != "" }), func() ui.Node {
 			return ui.Text(s.sendErr, ui.Style{Font: fontMeta, Color: theme.Blocked, Lines: 4})
+		}),
+		// M2-D0: an external session takes a second press, and this is the line
+		// that says so — 12px, working color, gone the moment anything changes.
+		ui.Show(signal.Func(func() bool { return s.armed() }), func() ui.Node {
+			return ui.Text(ui.Val(externalConfirmText),
+				ui.Style{Font: fontNotice, Color: theme.Working, Lines: 2})
 		}),
 		ui.TextField(ui.TextFieldProps{
 			Value:       s.draft,
@@ -408,7 +445,9 @@ func cancelButton(s *state) ui.Node {
 // text-driven click) calls it, so the circle is still "Send".
 //
 // Disabled — no target, or a turn already running — it is the hover step with a
-// tertiary glyph: there, and doing nothing.
+// tertiary glyph: there, and doing nothing. Armed — an external session waiting
+// for its second press (M2-D0) — it is the working color: the same circle, in
+// the one color that means "not yet, look at me".
 func sendButton(s *state) ui.Node {
 	return ui.Button(ui.ButtonProps{
 		Title: signal.Func(func() string {
@@ -435,6 +474,9 @@ func sendButton(s *state) ui.Node {
 			if s.sendDisabled().Get() {
 				st.Background = theme.Hover
 				st.Color = theme.Text3
+			} else if s.armed() {
+				st.Background = theme.Working
+				st.Color = theme.OnAccent
 			}
 			return st
 		}),

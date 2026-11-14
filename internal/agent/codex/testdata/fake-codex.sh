@@ -5,14 +5,15 @@
 # / item.completed / turn.completed) and never touches the network or ~/.codex.
 #
 # Knobs (environment):
-#   FAKE_CODEX_MODE          new (default) | resume | timeout | stderr | tools | nothread
+#   FAKE_CODEX_MODE          new (default) | resume | timeout | stderr | tools | nothread | nonGit | notice
 #   FAKE_CODEX_SESSION_DIR   when set (nothread mode), a rollout is written there
 #   FAKE_CODEX_ARGV_FILE     when set, the argv is written there, one per line
 #   FAKE_CODEX_CHILD_PID_FILE when set (timeout mode), the sleep child's pid
 #
-# The real CLI is invoked as:
-#   codex exec --json --skip-git-repo-check [-C DIR] -- TEXT
-#   codex exec resume ID --json --skip-git-repo-check -- TEXT
+# The real CLI is invoked as (docs/M2-D0.md §1: --skip-git-repo-check is not
+# added unless the request asks for it):
+#   codex exec --json [--skip-git-repo-check] [-C DIR] -- TEXT
+#   codex exec resume ID --json [--skip-git-repo-check] -- TEXT
 set -u
 
 mode="${FAKE_CODEX_MODE:-new}"
@@ -53,6 +54,23 @@ case "$mode" in
   stderr)
     printf 'fake codex exploded: provider rejected the request\n' >&2
     exit 3
+    ;;
+  nonGit)
+    # What codex-cli 0.167.1 really does outside a git repository when roost did
+    # not pass --skip-git-repo-check: nothing on stdout, this on stderr, exit 1.
+    # (Verbatim from the D0 probe in /tmp/roost-probe.)
+    printf 'Reading additional input from stdin...\n' >&2
+    printf 'Not inside a trusted directory and --skip-git-repo-check was not specified.\n' >&2
+    exit 1
+    ;;
+  notice)
+    # A turn that exits 0 but carries an error item: codex reports non-fatal
+    # notices this way. It must surface as a meta warning, never as an error.
+    printf '{"type":"thread.started","thread_id":"55555555-6666-7777-8888-999999999999"}\n'
+    printf '{"type":"turn.started"}\n'
+    printf '{"type":"item.completed","item":{"id":"item_1","type":"error","message":"Model metadata for `gpt-5` not found"}}\n'
+    printf '{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"NOTICED"}}\n'
+    printf '{"type":"turn.completed","usage":{"input_tokens":7,"output_tokens":1}}\n'
     ;;
   nothread)
     # A turn that never prints thread.started but does create a rollout: the

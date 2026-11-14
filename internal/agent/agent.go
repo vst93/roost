@@ -102,6 +102,13 @@ type SendRequest struct {
 	// Timeout bounds the whole turn, process included. Zero means adapter
 	// default. On expiry the adapter must kill the child process group.
 	Timeout time.Duration
+	// AllowNonGit lets the adapter pass the agent's own flag that relaxes its
+	// rule about running outside a git repository (for codex:
+	// --skip-git-repo-check). It is false by default and only a person can set
+	// it: roost never widens an agent's safety boundary on its own, and when the
+	// agent refuses, its own words are what the user reads
+	// (docs/PRINCIPLES.md rule 4).
+	AllowNonGit bool
 	// OnEvent, when set, receives each event as it arrives (live streaming).
 	// An error from it aborts the turn.
 	OnEvent func(proto.SendEvent) error

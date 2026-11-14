@@ -22,12 +22,21 @@ func TestAppOverHub(t *testing.T) {
 	a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{src: src}) }, uitest.Platform(ui.PlatformMacOS))
 	a.WaitFor("2 sessions")
 	a.Expect("Fix the build", "Ship it")
+	// D0 rule 8 / §4: the header names the channel this window is on.
+	a.Expect(hubLabelPrefix + src.addr())
 
 	a.Tap("Fix the build")
 	a.WaitFor("why is it red")
 	a.Expect("fixed it")
 
 	a.Type(placeholder, "reply with exactly: OK")
+	a.Tap(sendLabel)
+	// s1 came from the GUI, so roost does not own it: the first press arms and
+	// says why, the second one sends (docs/M2-D0.md §3).
+	a.Expect(externalConfirmText)
+	if n := len(backend.turns()); n != 0 {
+		t.Fatalf("the first press sent %d turns, want none", n)
+	}
 	a.Tap(sendLabel)
 	a.WaitGone(sendingLabel)
 	// The re-read that follows a turn is the authority: the hub's transcript for

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/asuka/host/fake"
 	"github.com/egoist/asuka/ops"
 	"github.com/egoist/asuka/ui"
 	"github.com/egoist/asuka/uitest"
@@ -76,7 +77,10 @@ func fixture() fakeSource {
 	at := time.Now().Add(-4 * time.Minute)
 	return fakeSource{
 		sessions: []proto.Session{
-			{ID: "s1", Agent: "hermes", Title: "Fix the build", Source: "gui", UpdatedAt: &at, Status: proto.StatusDone},
+			// s1 is a session roost created itself (the Hermes adapter labels those
+			// "roost"): one press sends. s2 came from Feishu, which roost does not
+			// own: it is external (docs/M2-D0.md §3).
+			{ID: "s1", Agent: "hermes", Title: "Fix the build", Source: "roost", UpdatedAt: &at, Status: proto.StatusDone},
 			{ID: "s2", Agent: "hermes", Title: "", Source: "feishu", UpdatedAt: &at, Status: proto.StatusUnknown},
 		},
 		transcript: map[string][]proto.Event{
@@ -88,6 +92,172 @@ func fixture() fakeSource {
 				{ID: 5, Type: proto.EventAssistantText, Text: "fixed it", Timestamp: at},
 			},
 		},
+	}
+}
+
+// absFrame is v's frame in the window's coordinates: the host's frames are
+// relative to the parent, and a row's second line is several levels down.
+func absFrame(v *fake.View) [4]float32 {
+	f := v.Frame
+	for p := v.Parent; p != nil; p = p.Parent {
+		f[0] += p.Frame[0]
+		f[1] += p.Frame[1]
+	}
+	return f
+}
+
+// TestAppExternalChip is the row's half of §3: a session roost does not own says
+// so, in the row, after the time — and a session it does own does not.
+func TestAppExternalChip(t *testing.T) {
+	a := uitest.Mount(t, func() ui.Node { return AppWith(fixture()) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("2 sessions")
+	a.Expect(rui.ExternalLabel) // s2 is from Feishu
+
+	// The chip is on the row's second line (below its title) and inside the
+	// 264-point sidebar: the row's 52 points did not have to grow for it.
+	chip := absFrame(a.Get(rui.ExternalLabel))
+	title := absFrame(a.Get("(untitled)"))
+	if chip[1] <= title[1] {
+		t.Errorf("chip at y=%v, want it on the second line (title at y=%v)", chip[1], title[1])
+	}
+	if chip[0]+chip[2] > sidebarWidth {
+		t.Errorf("chip ends at x=%v, want it inside the %d-point sidebar", chip[0]+chip[2], sidebarWidth)
+	}
+	if chip[3] > sessionRowHeight {
+		t.Errorf("chip is %v tall, want it inside the %d-point row", chip[3], sessionRowHeight)
+	}
+
+	only := fixture()
+	only.sessions = only.sessions[:1] // s1, which roost created
+	a = uitest.Mount(t, func() ui.Node { return AppWith(only) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("1 session")
+	a.ExpectNo(rui.ExternalLabel)
+}
+
+// externalFixture is the app on an external session (s2, from Feishu) with a
+// transcript of its own, plus a log of the turns that were asked for.
+func externalFixture(t *testing.T) (fakeSource, *sendLog) {
+	t.Helper()
+	log := &sendLog{}
+	src := fixture()
+	src.log = log
+	src.transcript["s2"] = []proto.Event{{ID: 1, Type: proto.EventUserMessage, Text: "from feishu"}}
+	return src, log
+}
+
+// TestAppExternalSendNeedsConfirmation is §3: the first Send on an external
+// session only arms the button (and says why); the second one sends, once.
+func TestAppExternalSendNeedsConfirmation(t *testing.T) {
+	src, log := externalFixture(t)
+	a := uitest.Mount(t, func() ui.Node { return AppWith(src) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("2 sessions")
+	a.Tap("(untitled)")
+	a.WaitFor("from feishu")
+
+	a.Type(placeholder, "hello there")
+	a.Tap(sendLabel)
+	a.Expect(externalConfirmText)
+	if n := len(log.all()); n != 0 {
+		t.Fatalf("the first press sent %d turns, want none", n)
+	}
+	a.ExpectNo(sendingLabel)
+
+	a.Tap(sendLabel)
+	a.WaitGone(sendingLabel)
+	a.ExpectNo(externalConfirmText)
+	reqs := log.all()
+	if len(reqs) != 1 {
+		t.Fatalf("the source was asked for %d turns, want 1", len(reqs))
+	}
+	if reqs[0].SessionID != "s2" || reqs[0].Text != "hello there" || reqs[0].New {
+		t.Errorf("turn = %+v, want s2 / %q / not new", reqs[0], "hello there")
+	}
+}
+
+// TestAppExternalConfirmResets is §3's other half: typing, Esc and switching
+// session all disarm the confirmation, and none of them sends anything.
+func TestAppExternalConfirmResets(t *testing.T) {
+	src, log := externalFixture(t)
+	a := uitest.Mount(t, func() ui.Node { return AppWith(src) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("2 sessions")
+	a.Tap("(untitled)")
+	a.WaitFor("from feishu")
+	a.Type(placeholder, "hello")
+
+	// ① typing again disarms it.
+	a.Tap(sendLabel)
+	a.Expect(externalConfirmText)
+	a.Type(placeholder, "hello!")
+	a.ExpectNo(externalConfirmText)
+
+	// ② Esc disarms it.
+	a.Tap(sendLabel)
+	a.Expect(externalConfirmText)
+	if !a.Key("escape") {
+		t.Fatal("the composer did not take Escape")
+	}
+	a.ExpectNo(externalConfirmText)
+
+	// ③ switching session disarms it, and coming back does not re-arm it.
+	a.Tap(sendLabel)
+	a.Expect(externalConfirmText)
+	a.Tap("Fix the build")
+	a.WaitFor("why is it red")
+	a.ExpectNo(externalConfirmText)
+	a.Tap("(untitled)")
+	a.WaitFor("from feishu")
+	a.ExpectNo(externalConfirmText)
+
+	if n := len(log.all()); n != 0 {
+		t.Fatalf("the source was asked for %d turns, want none", n)
+	}
+}
+
+// TestAppChannelTag is §4: the header says which channel the window is on, and
+// a source-less window says nothing rather than guessing.
+func TestAppChannelTag(t *testing.T) {
+	src := fixture()
+	a := uitest.Mount(t, func() ui.Node {
+		return newApp(appConfig{src: src, channel: channelDirectDB})
+	}, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("2 sessions")
+	a.Expect(localStateDBLabel)
+
+	a = uitest.Mount(t, func() ui.Node {
+		return newApp(appConfig{src: src, channel: channelDirectHerdr})
+	}, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("2 sessions")
+	a.Expect(localHerdrLabel)
+
+	a = uitest.Mount(t, func() ui.Node { return AppWith(src) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("2 sessions")
+	a.ExpectNo(localStateDBLabel, localHerdrLabel, hubLabelPrefix)
+}
+
+// TestChannelLabel is the three values §4 names, in one place.
+func TestChannelLabel(t *testing.T) {
+	cases := []struct {
+		kind channelKind
+		url  string
+		want string
+	}{
+		{channelDirectDB, "", "local · state.db"},
+		{channelDirectHerdr, "", "local · herdr"},
+		{channelHub, "127.0.0.1:7799", "hub · 127.0.0.1:7799"},
+		{channelHub, "http://192.168.1.9:7799/", "hub · 192.168.1.9:7799"},
+		{channelNone, "", ""},
+	}
+	for _, c := range cases {
+		if got := channelLabel(c.kind, c.url); got != c.want {
+			t.Errorf("channelLabel(%v, %q) = %q, want %q", c.kind, c.url, got, c.want)
+		}
+	}
+	// A config that names no channel is read off its Source.
+	if got := channelTag(&hermesSource{}, channelNone, ""); got != localStateDBLabel {
+		t.Errorf("channelTag(hermesSource) = %q, want %q", got, localStateDBLabel)
+	}
+	if got := channelTag(newHTTPSource(hubConfig{URL: "http://127.0.0.1:7799", Token: "t"}), channelNone, ""); got != "hub · 127.0.0.1:7799" {
+		t.Errorf("channelTag(httpSource) = %q, want hub · 127.0.0.1:7799", got)
 	}
 }
 

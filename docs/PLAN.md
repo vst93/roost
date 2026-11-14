@@ -245,5 +245,6 @@ roost/
 | **M4-H2** | app 接 HTTP 源：桌面 `ROOST_HUB` 可选、Web 必需；`Hub/Token/Save` 面板（localStorage） | 见本节提交 | 桌面 `source=http` + 194 会话；**Web 端真实浏览器**：填 hub+token → 195 会话 → 点开 transcript（CORS 生效）；`go test -race ./app/` 过 |
 | **M5-C1** | Codex 适配器：`sessions/transcript/send/resume`，`--agent codex` 贯穿 CLI 与 hub | 见本节提交 | 200 会话（425 个 rollout，默认上限）；transcript 映射 status/user/assistant/meta，developer 跳过；`send --new` → `CODEX-VERIFY`，resume 同一 id；`serve --agent codex` → 200 会话 + transcript |
 | **M6-H1** | herdr TUI 只读适配器：`agent list` 列表/状态 + 按 `agent_session` 路由读 transcript（pi jsonl / codex rollout），未知才退到 pane 原文 | 见本节提交 | 1 个 pane agent（`w3B:p1` / `herdr:pi` / `done`）；transcript 1455 事件（user 8 / assistant 196 / tool_result 1251），**无 TUI 边框字符**；hub 同源；收尾 `herdr agent list` 状态未变（D0） |
+| **M2-D0** | 无感原则落地：codex 不再默认 `--skip-git-repo-check`（改 `--allow-non-git`）、非致命警告降级 `meta`、外部会话 chip + 二次确认、header 通道标签 | 见本节提交 | 默认 argv 无该 flag、`--dry-run` 对比通过；codex 拒绝原文透出；5 个 UI 用例（external chip / 二次确认 / 重置 / 通道）全绿；`local · state.db` 可见 |
 
 **M3-H1 的架构修正**：Web(WASM) 端读不了 `state.db`（驱动无 js/wasm 构建），所以 §1.4 的「Web 端零成本兜底」不成立；Web 与移动端一样**必须经 hub**。这反过来加强了 D1：hub 不是可选优化，而是 Web/移动的唯一数据来源。

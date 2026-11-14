@@ -175,6 +175,9 @@ var (
 	fontTitle   = fonts.System(13).Weighted(fonts.Semibold) // a session row's title
 	fontHeader  = fonts.System(13).Weighted(fonts.Medium)   // the header's title
 	fontButton  = fonts.System(13).Weighted(fonts.Medium)
+	// fontNotice is D0's confirmation line (docs/M2-D0.md §3): 12px, one size
+	// under the UI step, for a sentence that is a state, not body copy.
+	fontNotice = fonts.System(12)
 	// fontIcon is the one glyph that is not a word: the arrow (send) or the
 	// square (stop) in the 32pt circle. A size above the button's, so the
 	// character reads as an icon rather than as a letter (§4).

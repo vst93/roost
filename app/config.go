@@ -26,6 +26,10 @@ type appConfig struct {
 	// directory (the desktop rule); the web build returns "" so the hub's
 	// adapter picks its own, because a browser has no $HOME.
 	newCwd func() string
+	// channel is where src's data comes from, for the header's tag (channel.go).
+	// channelNone means "ask the Source": channelTag reads it from the Source
+	// when the config does not say.
+	channel channelKind
 }
 
 // webConfig is the web build's wiring, written without build tags so a host
@@ -52,6 +56,7 @@ func webConfig(getenv func(string) string, store hubKV) appConfig {
 	}
 	if cfg.configured() {
 		c.src = newHTTPSource(cfg)
+		c.channel = channelHub
 	}
 	return c
 }

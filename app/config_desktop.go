@@ -13,7 +13,16 @@ import "os"
 // hub on another machine without a different code path.
 func defaultConfig() appConfig {
 	cfg := resolveHubConfig(os.Getenv, nil)
-	return appConfig{src: desktopSource(cfg), hub: cfg}
+	return appConfig{src: desktopSource(cfg), hub: cfg, channel: desktopChannel(cfg)}
+}
+
+// desktopChannel is the header's tag for this build's channel (channel.go): a
+// hub when ROOST_HUB names one, else the direct read of state.db.
+func desktopChannel(cfg hubConfig) channelKind {
+	if cfg.URL != "" {
+		return channelHub
+	}
+	return channelDirectDB
 }
 
 // desktopSource is the desktop selection rule, factored out so a test can prove

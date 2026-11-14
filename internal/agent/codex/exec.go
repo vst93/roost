@@ -33,15 +33,23 @@ const (
 	maxFrameBytes = 4 << 20
 )
 
-// ExecError is a failed headless turn: what the process did, why, and the head
-// of its stderr. Callers show it as one honest line instead of "exit status 1".
+// ExecError is a failed headless turn: what the process did, why, and its
+// stderr. Callers show it as one honest block instead of "exit status 1".
 type ExecError struct {
 	ExitCode int
 	Reason   string
 	Stderr   string
 	TimedOut bool
+	// Note is roost's own line, printed after the agent's stderr. It says what
+	// roost did or did not do; it never paraphrases, shortens or replaces what
+	// the agent said (docs/PRINCIPLES.md rule 4).
+	Note string
 }
 
+// Error renders the failure. The child's stderr is appended verbatim — a
+// refusal codex wrote itself is the user's to read, and rewriting it into
+// roost's advice would be roost deciding for them (D0). It is bounded already
+// (stderrTailLimit), so nothing here has to truncate it.
 func (e *ExecError) Error() string {
 	var b strings.Builder
 	b.WriteString("codex: exec ")
@@ -53,39 +61,62 @@ func (e *ExecError) Error() string {
 	if e.Reason != "" {
 		b.WriteString(": " + truncateRunes(e.Reason, 400))
 	}
-	if tail := cleanStderr(e.Stderr); tail != "" {
-		// The spec asks for the first 300 characters of stderr: enough to see
-		// the provider/auth error, short enough for one log line.
-		b.WriteString(" (stderr: " + truncateRunes(tail, 300) + ")")
+	if raw := strings.TrimRight(e.Stderr, "\r\n"); strings.TrimSpace(raw) != "" {
+		b.WriteString("\nstderr:\n" + raw)
+	}
+	if e.Note != "" {
+		b.WriteString("\n" + e.Note)
 	}
 	return b.String()
 }
 
-// cleanStderr flattens codex' stderr to one line. codex always prints
-// "Reading additional input from stdin..." when stdin is not a TTY (roost
-// always gives it /dev/null), which is noise, not a diagnostic.
-func cleanStderr(s string) string {
-	var out []string
+// stdinNoise is what codex prints when stdin is not a TTY. roost always gives
+// the child /dev/null, so this line is roost's own artifact, not a diagnostic:
+// it must not turn a clean turn into a failed one.
+const stdinNoise = "Reading additional input from stdin..."
+
+// stderrHasDiagnostic reports whether the child said anything on stderr other
+// than that noise line.
+func stderrHasDiagnostic(s string) bool {
 	for _, line := range strings.Split(s, "\n") {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || trimmed == "Reading additional input from stdin..." {
+		if trimmed == "" || trimmed == stdinNoise {
 			continue
 		}
-		out = append(out, trimmed)
+		return true
 	}
-	return strings.Join(out, "; ")
+	return false
+}
+
+// nonGitNote is roost's own line under codex' refusal to run in a directory it
+// does not consider a git repository. It states what roost does not do; it does
+// not tell the user how to get around codex' rule, because that is codex' call
+// and the user's, not roost's.
+func nonGitNote(stderr string) string {
+	lower := strings.ToLower(stderr)
+	if !strings.Contains(lower, "skip-git-repo-check") &&
+		!strings.Contains(lower, "not inside a trusted directory") &&
+		!strings.Contains(lower, "not a git repository") {
+		return ""
+	}
+	return "roost: the refusal above is codex' own and is shown unchanged. " +
+		"roost never adds --skip-git-repo-check on its own; it passes it only when you ask for it explicitly."
 }
 
 // Send implements agent.Adapter: one `codex exec --json` child process.
 //
-// The command shape (verified on codex-cli 0.167.1, docs/M5-C1.md §2):
+// The command shape (verified on codex-cli 0.167.1, docs/M5-C1.md §2, revised by
+// docs/M2-D0.md §1):
 //
-//	new:    codex exec --json --skip-git-repo-check [-C DIR] -- TEXT
-//	resume: codex exec resume ID --json --skip-git-repo-check -- TEXT
+//	new:    codex exec --json [--skip-git-repo-check] [-C DIR] -- TEXT
+//	resume: codex exec resume ID --json [--skip-git-repo-check] -- TEXT
 //
-// --skip-git-repo-check is always passed: roost runs turns in directories that
-// are not git repositories (the probe is /tmp/roost-probe) and codex refuses to
-// start there otherwise.
+// --json only changes the output format, so it is always passed. The bracketed
+// flag relaxes codex' own safety rule about running outside a git repository, so
+// it is passed only when the request asks for it (roostd send --allow-non-git):
+// roost does not widen an agent's safety boundary by itself. Without it codex
+// refuses in a non-git directory, and its refusal is shown to the user verbatim
+// (docs/PRINCIPLES.md rule 4).
 func (a *Adapter) Send(ctx context.Context, req agent.SendRequest) (*agent.SendResult, error) {
 	if err := validateSendRequest(req); err != nil {
 		return nil, err
@@ -140,13 +171,7 @@ type execUsage struct {
 
 // runTurn executes one child process and folds its frames into a SendResult.
 func (a *Adapter) runTurn(ctx context.Context, req agent.SendRequest, timeout time.Duration) (*agent.SendResult, error) {
-	bin := a.BinPath
-	if bin == "" {
-		bin = strings.TrimSpace(os.Getenv("CODEX_BIN"))
-	}
-	if bin == "" {
-		bin = codexBin
-	}
+	bin := a.bin()
 	args := execArgs(req)
 
 	started := time.Now()
@@ -186,6 +211,7 @@ func (a *Adapter) runTurn(ctx context.Context, req agent.SendRequest, timeout ti
 		turnFail  string
 		emitErr   error
 		noise     []string
+		answered  bool                    // the turn produced assistant text
 		emitted   = make(map[string]bool) // item id -> an event already went out
 	)
 	scanner := bufio.NewScanner(stdout)
@@ -232,6 +258,7 @@ func (a *Adapter) runTurn(ctx context.Context, req agent.SendRequest, timeout ti
 		seq++
 		if ev.Type == proto.EventAssistantText && ev.Text != "" {
 			lastText = ev.Text
+			answered = true
 		}
 		res.Events = append(res.Events, ev)
 		if req.OnEvent != nil {
@@ -250,6 +277,7 @@ func (a *Adapter) runTurn(ctx context.Context, req agent.SendRequest, timeout ti
 	if cmd.ProcessState != nil {
 		exitCode = cmd.ProcessState.ExitCode()
 	}
+	stderrText := stderr.String()
 	res.ExitCode = exitCode
 	res.Text = lastText
 
@@ -257,23 +285,64 @@ func (a *Adapter) runTurn(ctx context.Context, req agent.SendRequest, timeout ti
 	// created its thread still leaves a resumable session behind.
 	res.SessionID, res.SessionFrom = a.resolveSessionID(ctx, req, sessionID, started)
 
+	// One error event per failed turn, and none for a turn that exited 0: codex
+	// reports non-fatal notices ("Model metadata for … not found") as error
+	// items while still exiting 0, and those are warnings — execItemEvent maps
+	// them to meta. What is left is a real failure: a non-zero exit, or a child
+	// that left a diagnostic on stderr and answered nothing
+	// (docs/M2-D0.md §2).
+	if emitErr == nil && turnFail == "" && (exitCode != 0 || (!answered && stderrHasDiagnostic(stderrText))) {
+		text := strings.TrimSpace(stderrText)
+		switch {
+		case ctx.Err() == context.DeadlineExceeded:
+			text = fmt.Sprintf("codex: no answer within %s; the process group was killed", timeout)
+		case !stderrHasDiagnostic(text):
+			text = fmt.Sprintf("codex: exec exited %d", exitCode)
+		}
+		code := exitCode
+		ev := proto.SendEvent{
+			Seq:       seq,
+			Type:      proto.EventError,
+			Frame:     "exec.exit",
+			IsError:   true,
+			Text:      text,
+			ExitCode:  &code,
+			Timestamp: time.Now().UTC(),
+		}
+		seq++
+		res.Events = append(res.Events, ev)
+		if req.OnEvent != nil {
+			emitErr = req.OnEvent(ev)
+		}
+	}
+
 	switch {
 	case ctx.Err() == context.DeadlineExceeded:
 		return res, &ExecError{
 			ExitCode: exitCode,
 			TimedOut: true,
 			Reason:   fmt.Sprintf("no answer within %s; the process group was killed", timeout),
-			Stderr:   stderr.String(),
+			Stderr:   stderrText,
 		}
 	case emitErr != nil:
 		return res, emitErr
 	case scanErr != nil:
 		return res, fmt.Errorf("codex: exec: read stdout: %w", scanErr)
 	case turnFail != "":
-		return res, &ExecError{ExitCode: max(exitCode, 1), Reason: turnFail, Stderr: stderr.String()}
+		return res, &ExecError{
+			ExitCode: max(exitCode, 1),
+			Reason:   turnFail,
+			Stderr:   stderrText,
+			Note:     nonGitNote(stderrText),
+		}
 	case exitCode != 0:
 		reason := strings.Join(noise, " | ")
-		return res, &ExecError{ExitCode: exitCode, Reason: reason, Stderr: stderr.String()}
+		return res, &ExecError{
+			ExitCode: exitCode,
+			Reason:   reason,
+			Stderr:   stderrText,
+			Note:     nonGitNote(stderrText),
+		}
 	case !turnDone:
 		// codex guarantees one terminal turn event; without it we cannot say
 		// what happened, so do not report success.
@@ -286,16 +355,43 @@ func (a *Adapter) runTurn(ctx context.Context, req agent.SendRequest, timeout ti
 
 // execArgs builds the child's argument vector. Everything after "--" is the
 // prompt, so a message that starts with "-" is never mistaken for a flag.
+//
+// --json only changes the output format and is always passed.
+// --skip-git-repo-check relaxes codex' own safety rule about running outside a
+// git repository, so it is passed only when req.AllowNonGit says the user asked
+// for it: roost does not widen an agent's safety boundary by itself
+// (docs/PRINCIPLES.md rule 4).
 func execArgs(req agent.SendRequest) []string {
 	args := []string{"exec"}
 	if !req.New {
 		args = append(args, "resume", req.SessionID)
 	}
-	args = append(args, "--json", "--skip-git-repo-check")
+	args = append(args, "--json")
+	if req.AllowNonGit {
+		args = append(args, "--skip-git-repo-check")
+	}
 	if req.New && req.Cwd != "" {
 		args = append(args, "-C", req.Cwd)
 	}
 	return append(args, "--", req.Text)
+}
+
+// Command is the child command line a request would run, without running it
+// (roostd send --dry-run). It is the audit surface for D0 rule 4: a person can
+// see exactly what roost would add to their agent's own command line.
+func (a *Adapter) Command(req agent.SendRequest) []string {
+	return append([]string{a.bin()}, execArgs(req)...)
+}
+
+// bin is the codex executable: Adapter.BinPath, then $CODEX_BIN, then PATH.
+func (a *Adapter) bin() string {
+	if a.BinPath != "" {
+		return a.BinPath
+	}
+	if env := strings.TrimSpace(os.Getenv("CODEX_BIN")); env != "" {
+		return env
+	}
+	return codexBin
 }
 
 // runDir is the child's working directory: --cwd for a new session, inherited
@@ -337,6 +433,8 @@ func execEvent(seq int, frame execFrame) (proto.SendEvent, bool) {
 		}
 		return ev, true
 	case "turn.failed":
+		// The agent's own terminal failure: this one is an error, and the exit
+		// code will agree with it.
 		ev.Type = proto.EventError
 		ev.IsError = true
 		ev.Error = errorMessage(frame.Error)
@@ -348,12 +446,11 @@ func execEvent(seq int, frame execFrame) (proto.SendEvent, bool) {
 		ev.ExitCode = &one
 		return ev, true
 	case "error":
-		// Transport-level notices ("Reconnecting... 1/5"). They are surfaced
-		// but never terminal: turn.failed / the exit code decide the outcome.
-		ev.Type = proto.EventError
-		ev.IsError = true
-		ev.Error = frame.Message
-		ev.Text = frame.Message
+		// Transport-level notices ("Reconnecting... 1/5"). They are not the
+		// turn's outcome — turn.failed and the exit code decide that — so they
+		// are a warning, never an error (docs/M2-D0.md §2).
+		ev.Type = proto.EventMeta
+		ev.Text = warningText(frame.Message)
 		return ev, true
 	case "item.started", "item.updated", "item.completed":
 		if frame.Item == nil {
@@ -383,10 +480,14 @@ func execItemEvent(ev proto.SendEvent, item rawItem) (proto.SendEvent, bool) {
 	case "reasoning":
 		return ev, false // dropped on purpose (docs/M5-C1.md §6)
 	case "error":
-		ev.Type = proto.EventError
-		ev.IsError = true
-		ev.Error = item.Message
-		ev.Text = item.Message
+		// An item carrying error text is not necessarily a failed turn: codex
+		// reports non-fatal notices this way ("Model metadata for … not found")
+		// and still exits 0. The exit code decides what the turn was
+		// (docs/M2-D0.md §2), so the notice is a warning — a meta event, its text
+		// kept — and the one error event of a failed turn is added by runTurn.
+		ev.Type = proto.EventMeta
+		ev.IsError = false
+		ev.Text = warningText(item.Message)
 		return ev, true
 	case "command_execution":
 		ev.Type = proto.EventToolCall
@@ -417,6 +518,15 @@ func execItemEvent(ev proto.SendEvent, item rawItem) (proto.SendEvent, bool) {
 	ev.ToolName = item.Type
 	ev.Text = truncateRunes(completedSummaryText(item), maxToolText)
 	return ev, true
+}
+
+// warningText is a non-fatal notice's text, marked as one so a client can tell
+// it from the agent's answer without looking at the frame it came from.
+func warningText(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "warning: codex reported a problem with no text"
+	}
+	return "warning: " + s
 }
 
 // completedSummaryText is the text body of a non-command item.

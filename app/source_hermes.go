@@ -58,6 +58,10 @@ func (h *hermesSource) Sessions(ctx context.Context) ([]proto.Session, error) {
 	return a.List(ctx, agent.ListOptions{})
 }
 
+// ChannelKind implements localChannel (channel.go): this Source reads
+// ~/.hermes/state.db on this machine, with no hub in between.
+func (h *hermesSource) ChannelKind() channelKind { return channelDirectDB }
+
 func (h *hermesSource) Transcript(ctx context.Context, id string) ([]proto.Event, error) {
 	a, err := h.adapter()
 	if err != nil {

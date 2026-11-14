@@ -105,6 +105,24 @@ func SessionMeta(s proto.Session, now time.Time) string {
 	}, " · ")
 }
 
+// ExternalLabel is the chip a session row shows for an external session.
+const ExternalLabel = "external"
+
+// External reports whether a session belongs to something roost did not create
+// and does not own: the user's own desktop GUI, a Feishu chat, a TUI. Writing to
+// one changes a session the user is living in, so the UI marks it and asks for a
+// second press before sending (docs/PRINCIPLES.md rule 8, docs/M2-D0.md §3).
+//
+// The list is a closed one on purpose: a source roost has not seen is not
+// external by guess, and a session roost created itself ("roost") is never one.
+func External(s proto.Session) bool {
+	switch strings.ToLower(strings.TrimSpace(s.Source)) {
+	case "feishu", "gui", "tui":
+		return true
+	}
+	return false
+}
+
 // SessionChip is the composer's chip: which agent the turn goes to and which
 // source it came from, as "hermes · gui".
 func SessionChip(s proto.Session) string {

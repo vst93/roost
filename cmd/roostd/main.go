@@ -8,6 +8,7 @@
 //	roostd transcript --agent hermes|codex|herdr --id ID --json [--since-id N] [--limit N] [--db PATH]
 //	roostd search     --agent hermes --q KW --json [--limit N] [--db PATH]
 //	roostd send       --agent hermes|codex --id ID|--new [--cwd DIR] --text T [--json|--stream] [--timeout D]
+//	                  [--allow-non-git] [--dry-run]
 //	roostd serve      --agent hermes|codex|herdr [--listen 127.0.0.1:7799] [--token|--token-file] [--allow-origin O] [--allow-non-loopback]
 //
 // M6-H1 adds the herdr TUI adapter: discovery + status from `herdr agent list`,
@@ -84,6 +85,7 @@ func usage() {
   roostd search     --agent hermes --q KW --json [--limit N] [--db PATH]
   roostd send       --agent hermes|codex --id ID --text T [--json|--stream] [--timeout 300s]
   roostd send       --agent hermes|codex --new [--cwd DIR] --text T [--json|--stream] [--source L]
+  roostd send       --agent codex ... [--allow-non-git] [--dry-run]
   roostd serve      --agent hermes|codex|herdr [--listen 127.0.0.1:7799] [--allow-non-loopback]
                     [--allow-origin O]... [--token T | --token-file PATH] [--db PATH]
                     [--send-timeout 10m]
@@ -100,6 +102,12 @@ exclusive, and --cwd only applies to --new.
 --json prints one event array; --stream prints JSONL, one native frame per line.
 Neither prints the final answer as text. The new session id is reported on
 stderr as "session_id: <id> (via <frame|stderr|state.db|request|sessions>)".
+
+roost never adds an agent flag that relaxes its own safety rules. codex refuses
+to run outside a git repository, and that refusal is shown verbatim; --allow-non-git
+is the only way to make roost pass codex --skip-git-repo-check, and it is off by
+default. --dry-run prints the child command line instead of running it, so what
+roost would add to the agent's own command line is visible before it runs.
 
 serve binds loopback only unless --allow-non-loopback is passed, requires a
 bearer token on every endpoint except /healthz, and emits no CORS headers
@@ -265,6 +273,8 @@ func cmdSend(ctx context.Context, args []string) error {
 		newSess  bool
 		stream   bool
 		timeout  time.Duration
+		allowGit bool
+		dryRun   bool
 		hermesEx string
 		codexEx  string
 	)
@@ -276,6 +286,8 @@ func cmdSend(ctx context.Context, args []string) error {
 	fs.StringVar(&source, "source", hermes.DefaultSource, "session source label for --new (roost falls back if the gateway refuses it)")
 	fs.BoolVar(&stream, "stream", false, "emit JSONL: one event per native frame, as it arrives")
 	fs.DurationVar(&timeout, "timeout", hermes.DefaultTimeout, "hard limit for the whole turn; the process group is killed on expiry")
+	fs.BoolVar(&allowGit, "allow-non-git", false, "pass codex --skip-git-repo-check (off by default: roost never relaxes an agent's own safety check)")
+	fs.BoolVar(&dryRun, "dry-run", false, "print the child command line instead of running it")
 	fs.StringVar(&hermesEx, "hermes-bin", "", "hermes executable (default: hermes on PATH)")
 	fs.StringVar(&codexEx, "codex-bin", "", "codex executable (default: $CODEX_BIN, then codex on PATH)")
 	if err := fs.Parse(args); err != nil {
@@ -315,12 +327,23 @@ func cmdSend(ctx context.Context, args []string) error {
 	}
 
 	req := agent.SendRequest{
-		SessionID: id,
-		New:       newSess,
-		Cwd:       cwd,
-		Text:      text,
-		Source:    source,
-		Timeout:   timeout,
+		SessionID:   id,
+		New:         newSess,
+		Cwd:         cwd,
+		Text:        text,
+		Source:      source,
+		Timeout:     timeout,
+		AllowNonGit: allowGit,
+	}
+	if dryRun {
+		// Nothing runs: the point is to see what roost would add to the agent's
+		// own command line (D0 rule 4).
+		argv, ok := commandLine(a, req)
+		if !ok {
+			return fmt.Errorf("send: --dry-run: agent %q does not expose a command line", a.Name())
+		}
+		fmt.Println(strings.Join(argv, " "))
+		return nil
 	}
 	if stream {
 		req.OnEvent = func(ev proto.SendEvent) error {
@@ -348,6 +371,21 @@ func cmdSend(ctx context.Context, args []string) error {
 		fmt.Println(res.Text)
 	}
 	return nil
+}
+
+// dryRunner is an adapter that can say what child command line a request would
+// run, without running it (send --dry-run).
+type dryRunner interface {
+	Command(agent.SendRequest) []string
+}
+
+// commandLine is the argv a request would run, when the adapter can say.
+func commandLine(a agent.Adapter, req agent.SendRequest) ([]string, bool) {
+	r, ok := a.(dryRunner)
+	if !ok {
+		return nil, false
+	}
+	return r.Command(req), true
 }
 
 // --- serve: the HTTP/SSE hub ---------------------------------------------
