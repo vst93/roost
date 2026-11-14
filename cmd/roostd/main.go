@@ -4,11 +4,16 @@
 // cannot read state.db at all (docs/M3-H1.md §3.1). M5-C1 adds the second
 // adapter (codex): rollout JSONL for reading, `codex exec --json` for sending.
 //
-//	roostd sessions   --agent hermes|codex --json [--limit N] [--include-background] [--db PATH]
-//	roostd transcript --agent hermes|codex --id ID --json [--since-id N] [--limit N] [--db PATH]
+//	roostd sessions   --agent hermes|codex|herdr --json [--limit N] [--include-background] [--db PATH]
+//	roostd transcript --agent hermes|codex|herdr --id ID --json [--since-id N] [--limit N] [--db PATH]
 //	roostd search     --agent hermes --q KW --json [--limit N] [--db PATH]
 //	roostd send       --agent hermes|codex --id ID|--new [--cwd DIR] --text T [--json|--stream] [--timeout D]
-//	roostd serve      --agent hermes|codex [--listen 127.0.0.1:7799] [--token|--token-file] [--allow-origin O] [--allow-non-loopback]
+//	roostd serve      --agent hermes|codex|herdr [--listen 127.0.0.1:7799] [--token|--token-file] [--allow-origin O] [--allow-non-loopback]
+//
+// M6-H1 adds the herdr TUI adapter: discovery + status from `herdr agent list`,
+// transcripts routed to the pane's own session file, and a screen-scrape
+// fallback for agents roost does not understand. It is read-only on purpose:
+// `send --agent herdr` is refused before any command runs.
 package main
 
 import (
@@ -27,13 +32,14 @@ import (
 
 	"github.com/vst93/roost/internal/agent"
 	"github.com/vst93/roost/internal/agent/codex"
+	"github.com/vst93/roost/internal/agent/herdr"
 	"github.com/vst93/roost/internal/agent/hermes"
 	"github.com/vst93/roost/internal/hub"
 	"github.com/vst93/roost/internal/proto"
 )
 
 // version is reported by /healthz and printed in the serve banner.
-const version = "0.5.0-m5c1"
+const version = "0.6.0-m6h1"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -71,19 +77,23 @@ func run(args []string) error {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `roostd — roost hub (read side + headless send; hermes | codex)
+	fmt.Fprint(os.Stderr, `roostd — roost hub (read side + headless send; hermes | codex | herdr)
 
-  roostd sessions   --agent hermes|codex --json [--limit N] [--include-background] [--db PATH]
-  roostd transcript --agent hermes|codex --id ID --json [--since-id N] [--limit N] [--db PATH]
+  roostd sessions   --agent hermes|codex|herdr --json [--limit N] [--include-background] [--db PATH]
+  roostd transcript --agent hermes|codex|herdr --id ID --json [--since-id N] [--limit N] [--db PATH]
   roostd search     --agent hermes --q KW --json [--limit N] [--db PATH]
   roostd send       --agent hermes|codex --id ID --text T [--json|--stream] [--timeout 300s]
   roostd send       --agent hermes|codex --new [--cwd DIR] --text T [--json|--stream] [--source L]
-  roostd serve      --agent hermes|codex [--listen 127.0.0.1:7799] [--allow-non-loopback]
+  roostd serve      --agent hermes|codex|herdr [--listen 127.0.0.1:7799] [--allow-non-loopback]
                     [--allow-origin O]... [--token T | --token-file PATH] [--db PATH]
                     [--send-timeout 10m]
 
 --agent defaults to hermes; codex reads ~/.codex/sessions (rollout JSONL) and
-drives 'codex exec --json'. --db only applies to hermes (default
+drives 'codex exec --json'; herdr is the read-only TUI adapter (M6-H1): panes
+and status come from 'herdr agent list', transcripts from the pane's own session
+file (herdr:pi, herdr:codex), and any other agent falls back to scraping the
+pane with 'herdr agent read' (TUI text, prefixed "[pane] "). herdr has no send:
+'send --agent herdr' fails without running any command. --db only applies to hermes (default
 ~/.hermes/state.db, opened read-only); --hermes-bin / --codex-bin override the
 child executable (codex also honors $CODEX_BIN). --id and --new are mutually
 exclusive, and --cwd only applies to --new.
@@ -108,7 +118,7 @@ type commonFlags struct {
 }
 
 func (c *commonFlags) register(fs *flag.FlagSet) {
-	fs.StringVar(&c.agent, "agent", hermes.AgentName, "agent adapter: hermes|codex")
+	fs.StringVar(&c.agent, "agent", hermes.AgentName, "agent adapter: hermes|codex|herdr")
 	fs.BoolVar(&c.json, "json", false, "emit JSON (currently the only format)")
 	fs.StringVar(&c.db, "db", "", "path to Hermes state.db (hermes only; default ~/.hermes/state.db)")
 }
@@ -132,8 +142,16 @@ func openAdapter(name, dbPath string) (agent.Adapter, func() error, error) {
 			return nil, nil, err
 		}
 		return a, a.Close, nil
+	case herdr.AgentName:
+		// herdr has no database either: its state is behind its own server, and
+		// the read side is the CLI ($HERDR_BIN overrides the executable).
+		a, err := herdr.Open("")
+		if err != nil {
+			return nil, nil, err
+		}
+		return a, a.Close, nil
 	default:
-		return nil, nil, fmt.Errorf("unknown agent %q (known: %s, %s)", name, hermes.AgentName, codex.AgentName)
+		return nil, nil, fmt.Errorf("unknown agent %q (known: %s, %s, %s)", name, hermes.AgentName, codex.AgentName, herdr.AgentName)
 	}
 }
 
@@ -282,6 +300,13 @@ func cmdSend(ctx context.Context, args []string) error {
 		return err
 	}
 	defer closeFn()
+	// Gate on the capability, not on the adapter type: an adapter that does not
+	// declare send must fail here, before it runs anything. For herdr that is
+	// the whole point — writing to a pane would type into the user's live TUI.
+	if a.Capabilities()&agent.CapSend == 0 {
+		return fmt.Errorf("send: agent %q does not support send in this milestone (capabilities: %s); "+
+			"the herdr adapter is read-only — drive the pane in its own terminal", a.Name(), a.Capabilities())
+	}
 	if h, ok := a.(*hermes.Adapter); ok && hermesEx != "" {
 		h.BinPath = hermesEx
 	}
@@ -348,7 +373,7 @@ func cmdServe(ctx context.Context, args []string) error {
 	fs.StringVar(&tokenFlag, "token", "", "bearer token (default: --token-file, then $ROOST_TOKEN, then ~/.config/roost/token)")
 	fs.StringVar(&tokenFile, "token-file", "", "read the bearer token from this file")
 	fs.StringVar(&dbPath, "db", "", "path to Hermes state.db (hermes only; default ~/.hermes/state.db, read-only)")
-	fs.StringVar(&agentName, "agent", hermes.AgentName, "agent adapter to serve: hermes|codex")
+	fs.StringVar(&agentName, "agent", hermes.AgentName, "agent adapter to serve: hermes|codex|herdr")
 	fs.DurationVar(&sendTimeout, "send-timeout", hub.DefaultSendTimeout, "default bound for one synchronous send")
 	fs.DurationVar(&heartbeat, "heartbeat", hub.DefaultHeartbeat, "SSE heartbeat interval")
 	if err := fs.Parse(args); err != nil {
