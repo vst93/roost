@@ -37,8 +37,8 @@ type SendResult struct {
 // Source is the data the UI needs: the read surface (Sessions / Transcript) and,
 // from M3-H2 on, the write surface (Send). The Asuka view layer talks to this
 // and nothing else, so the app can be mounted in a test with a fake (see
-// app_test.go), and the desktop build reads state.db while the web build does
-// not have to (source_web.go).
+// app_test.go), and the desktop build talks to the local service while the web
+// build goes through a hub (source_web.go).
 //
 // Every method blocks (it hits the disk or spawns a process), so callers must
 // run them off the main thread and ui.Post the result back (docs/data.md).

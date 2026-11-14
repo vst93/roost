@@ -232,10 +232,10 @@ func TestAppExternalConfirmResets(t *testing.T) {
 func TestAppChannelTag(t *testing.T) {
 	src := fixture()
 	a := uitest.Mount(t, func() ui.Node {
-		return newApp(appConfig{src: src, channel: channelDirectDB})
+		return newApp(appConfig{src: src, channel: channelDirectHermes})
 	}, uitest.Platform(ui.PlatformMacOS))
 	a.WaitFor("2 sessions")
-	a.Expect(localStateDBLabel)
+	a.Expect(localHermesLabel)
 
 	a = uitest.Mount(t, func() ui.Node {
 		return newApp(appConfig{src: src, channel: channelDirectHerdr})
@@ -245,7 +245,7 @@ func TestAppChannelTag(t *testing.T) {
 
 	a = uitest.Mount(t, func() ui.Node { return AppWith(src) }, uitest.Platform(ui.PlatformMacOS))
 	a.WaitFor("2 sessions")
-	a.ExpectNo(localStateDBLabel, localHerdrLabel, hubLabelPrefix)
+	a.ExpectNo(localHermesLabel, localHerdrLabel, hubLabelPrefix)
 }
 
 // TestChannelLabel is the three values §4 names, in one place.
@@ -255,7 +255,7 @@ func TestChannelLabel(t *testing.T) {
 		url  string
 		want string
 	}{
-		{channelDirectDB, "", "local · state.db"},
+		{channelDirectHermes, "", "local · hermes"},
 		{channelDirectHerdr, "", "local · herdr"},
 		{channelHub, "127.0.0.1:7799", "hub · 127.0.0.1:7799"},
 		{channelHub, "http://192.168.1.9:7799/", "hub · 192.168.1.9:7799"},
@@ -267,8 +267,8 @@ func TestChannelLabel(t *testing.T) {
 		}
 	}
 	// A config that names no channel is read off its Source.
-	if got := channelTag(&hermesSource{}, channelNone, ""); got != localStateDBLabel {
-		t.Errorf("channelTag(hermesSource) = %q, want %q", got, localStateDBLabel)
+	if got := channelTag(&hermesSource{}, channelNone, ""); got != localHermesLabel {
+		t.Errorf("channelTag(hermesSource) = %q, want %q", got, localHermesLabel)
 	}
 	if got := channelTag(newHTTPSource(hubConfig{URL: "http://127.0.0.1:7799", Token: "t"}), channelNone, ""); got != "hub · 127.0.0.1:7799" {
 		t.Errorf("channelTag(httpSource) = %q, want hub · 127.0.0.1:7799", got)
@@ -301,11 +301,11 @@ func TestAppListAndTranscript(t *testing.T) {
 
 // TestRealHermesStartup mounts the real App (the real hermesSource) in the fake
 // host: no window, no display, no screenshot, but the exact startup path, so the
-// "roost: loaded N sessions" log is the app's own. Opt-in, because it reads
-// ~/.hermes/state.db; `go test ./...` stays hermetic without ROOST_REAL_DB=1.
+// "roost: loaded N sessions" log is the app's own. Opt-in, because it needs a
+// running `hermes serve`; `go test ./...` stays hermetic without ROOST_REAL_DB=1.
 func TestRealHermesStartup(t *testing.T) {
 	if os.Getenv("ROOST_REAL_DB") == "" {
-		t.Skip("set ROOST_REAL_DB=1 to read ~/.hermes/state.db")
+		t.Skip("set ROOST_REAL_DB=1 with a running `hermes serve` to read the real session list")
 	}
 	// Read the same list the app will read, to know what it must show.
 	src := newSource()
@@ -316,7 +316,7 @@ func TestRealHermesStartup(t *testing.T) {
 		t.Fatalf("Sessions: %v", err)
 	}
 	if len(sessions) == 0 {
-		t.Fatal("no sessions in ~/.hermes/state.db")
+		t.Fatal("the Hermes service listed no sessions")
 	}
 
 	a := uitest.Mount(t, App, uitest.Platform(ui.PlatformMacOS))
@@ -326,7 +326,7 @@ func TestRealHermesStartup(t *testing.T) {
 	a.Expect(count) // "194 sessions"
 	t.Logf("count text on screen: %s", count)
 
-	// Open the first session: the transcript path against the real database.
+	// Open the first session: the transcript path against the real service.
 	title := rui.SessionTitle(sessions[0])
 	a.Tap(title)
 	a.WaitGone("Loading…")

@@ -14,7 +14,7 @@ package main
 // reconnect with exponential backoff, and two callbacks — one per session
 // status, one for "the feed came back, re-read everything".
 //
-// It runs only when the Source is a hub (an *httpSource): the direct state.db
+// It runs only when the Source is a hub (an *httpSource): the direct local
 // read has no feed, and a test's fake Source has none either (D0: the window
 // talks to the hub the user configured, and to nothing else).
 
@@ -299,7 +299,7 @@ func oneLine(s string) string {
 // ── the window's side ──────────────────────────────────────────────────────
 
 // startLive connects the window to its hub's feed, replacing one already
-// running. A Source with no feed — the direct state.db read, a test's fake —
+// running. A Source with no feed — the local service read, a test's fake —
 // starts nothing: the window talks to the hub the user configured, and to no
 // other process (D0).
 //

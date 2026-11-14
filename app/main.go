@@ -4,11 +4,11 @@
 //
 // Where the data comes from is the build's choice (M4-H2, source.go / config.go):
 //
-//   - the desktop build reads ~/.hermes/state.db directly, opened read-only —
+//   - the desktop build talks to the Hermes service on this machine directly —
 //     every milestone before M4-H2 — unless ROOST_HUB is set, in which case it
 //     speaks the hub's HTTP API instead;
 //   - the web build always speaks the hub's HTTP API (docs/M4-H1.md), because a
-//     browser cannot open state.db at all (docs/M3-H1.md §3.1). It has a Hub
+//     browser cannot reach a loopback service (docs/M3-H1.md §3.1). It has a Hub
 //     panel (top right) that stores the URL and token in localStorage.
 //
 // Left: the sessions. Right: the selected session's transcript and, under it,
@@ -162,7 +162,7 @@ type state struct {
 	// on a second press; the first one arms the button and says why.
 	confirm *signal.Signal[confirmState]
 
-	// M2-D0: the header's channel tag (channel.go): "local · state.db",
+	// M2-D0: the header's channel tag (channel.go): "local · hermes",
 	// "hub · host:port", "local · herdr" (D0 rule 8).
 	channel *signal.Signal[string]
 
@@ -200,7 +200,7 @@ type state struct {
 // is said without threading the state through the app package.
 var liveWindow atomic.Pointer[state]
 
-// App is the root component: this build's Source (desktop: state.db, or the hub
+// App is the root component: this build's Source (desktop: the local service, or the hub
 // when ROOST_HUB is set; web: the hub, with its settings panel).
 func App() ui.Node { return newApp(defaultConfig()) }
 

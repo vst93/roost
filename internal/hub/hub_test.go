@@ -767,3 +767,40 @@ func TestNewRejectsIncompleteBackend(t *testing.T) {
 		t.Error("empty token was accepted")
 	}
 }
+
+// TestUnavailableService is M7-H1's onboarding failure seen from the hub: the
+// agent's own service is not running, so the answer is 503 with a hint, not a
+// blanket 502. A client shows the hint; the user runs it; nothing degrades
+// silently (docs/PRINCIPLES.md rule 9).
+func TestUnavailableService(t *testing.T) {
+	hint := "start it with: HERMES_DASHBOARD_SESSION_TOKEN='<token>' hermes serve --skip-build"
+	f := &fakeAdapter{listErr: &UnavailableError{
+		Err:  errors.New("hermes: cannot reach http://127.0.0.1:9120: connection refused"),
+		Hint: hint,
+	}}
+	s := newServer(t, f, Options{})
+
+	rec := request(t, s, http.MethodGet, "/api/v1/sessions", testToken, "", nil)
+	wantStatus(t, rec, http.StatusServiceUnavailable)
+	wantCode(t, rec, CodeUnavailable)
+	if !strings.Contains(rec.Body.String(), "hermes serve") {
+		t.Errorf("body lost the hint: %s", rec.Body.String())
+	}
+
+	var env struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+			Hint    string `json:"hint"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("body is not JSON: %v", err)
+	}
+	if env.Error.Hint != hint {
+		t.Errorf("hint = %q, want %q", env.Error.Hint, hint)
+	}
+	if !strings.Contains(env.Error.Message, "connection refused") {
+		t.Errorf("message = %q, want the transport's own words", env.Error.Message)
+	}
+}

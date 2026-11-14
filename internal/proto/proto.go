@@ -80,6 +80,11 @@ type Event struct {
 	// omitted for transcript events, where the id is already in the URL, and
 	// present on the SSE feed, which carries many sessions on one channel.
 	SessionID string `json:"session_id,omitempty"`
+	// RequestID names the pending service request a `status` event stands for
+	// (M7-H1). Hermes' approval/clarify arrive as server→client JSON-RPC
+	// requests that must be answered by id; the id rides along so a client can
+	// answer exactly the request it rendered instead of guessing.
+	RequestID string `json:"request_id,omitempty"`
 }
 
 // Tokens is the token accounting a headless turn reports in its terminal frame.
@@ -113,6 +118,9 @@ type SendEvent struct {
 	Tokens     *Tokens   `json:"tokens,omitempty"`
 	DurationMS int64     `json:"duration_ms,omitempty"`
 	Timestamp  time.Time `json:"timestamp"`
+	// RequestID is set on an `approval`/`clarify` status event (M7-H1): the
+	// service request id an approval answer must carry.
+	RequestID string `json:"request_id,omitempty"`
 }
 
 // SearchHit is one full-text result.

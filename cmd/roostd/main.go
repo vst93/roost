@@ -1,16 +1,20 @@
-// Command roostd is the roost hub daemon. In M0-H it exposed the read-only
-// Hermes adapter; M1-H added the write side (send); M4-H1 adds `serve`, the
-// minimal HTTP/SSE face that Web (WASM) and mobile clients need — the browser
-// cannot read state.db at all (docs/M3-H1.md §3.1). M5-C1 adds the second
-// adapter (codex): rollout JSONL for reading, `codex exec --json` for sending.
+// Command roostd is the roost hub daemon. M0-H exposed a read-only Hermes
+// adapter; M1-H added the write side (send); M4-H1 added `serve`, the minimal
+// HTTP/SSE face that Web (WASM) and mobile clients need; M5-C1 added the codex
+// adapter (rollout JSONL for reading, `codex exec --json` for sending).
 //
-//	roostd sessions   --agent hermes|codex|herdr --json [--limit N] [--include-background] [--db PATH]
-//	roostd transcript --agent hermes|codex|herdr --id ID --json [--since-id N] [--limit N] [--db PATH]
-//	roostd search     --agent hermes --q KW --json [--limit N] [--db PATH]
+// M7-H1 replaces the Hermes transport: no child process and no SQLite any more,
+// only `hermes serve`'s REST surface and its JSON-RPC WebSocket (docs/M7-H1.md).
+//
+//	roostd connect    --agent hermes [--hermes-url U] [--hermes-token T]
+//	roostd sessions   --agent hermes|codex|herdr --json [--limit N] [--include-background]
+//	roostd transcript --agent hermes|codex|herdr --id ID --json [--since-id N] [--limit N]
+//	roostd search     --agent hermes --q KW --json [--limit N]
 //	roostd send       --agent hermes|codex --id ID|--new [--cwd DIR] --text T [--json|--stream] [--timeout D]
 //	                  [--allow-non-git] [--dry-run]
 //	roostd send       --agent herdr --id PANE --text T --probe-workspace WS [--json|--stream]
 //	roostd serve      --agent hermes|codex|herdr [--listen 127.0.0.1:7799] [--token|--token-file] [--allow-origin O] [--allow-non-loopback]
+//	                  [--hermes-url U] [--hermes-token T]
 //
 // M6-H1 adds the herdr TUI adapter: discovery + status from `herdr agent list`,
 // transcripts routed to the pane's own session file, and a screen-scrape
@@ -45,12 +49,13 @@ import (
 	"github.com/vst93/roost/internal/agent/codex"
 	"github.com/vst93/roost/internal/agent/herdr"
 	"github.com/vst93/roost/internal/agent/hermes"
+	hermesapi "github.com/vst93/roost/internal/hermes"
 	"github.com/vst93/roost/internal/hub"
 	"github.com/vst93/roost/internal/proto"
 )
 
 // version is reported by /healthz and printed in the serve banner.
-const version = "0.8.0-m6h3"
+const version = "0.9.0-m7h1"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -68,6 +73,8 @@ func run(args []string) error {
 	ctx := context.Background()
 
 	switch cmd {
+	case "connect":
+		return cmdConnect(ctx, rest)
 	case "sessions":
 		return cmdSessions(ctx, rest)
 	case "transcript":
@@ -88,34 +95,44 @@ func run(args []string) error {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `roostd — roost hub (read side + headless send; hermes | codex | herdr)
+	fmt.Fprint(os.Stderr, `roostd — roost hub (hermes over its service API | codex | herdr)
 
-  roostd sessions   --agent hermes|codex|herdr --json [--limit N] [--include-background] [--db PATH]
-  roostd transcript --agent hermes|codex|herdr --id ID --json [--since-id N] [--limit N] [--db PATH]
-  roostd search     --agent hermes --q KW --json [--limit N] [--db PATH]
+  roostd connect    --agent hermes [--hermes-url U] [--hermes-token T] [--json]
+  roostd sessions   --agent hermes|codex|herdr --json [--limit N] [--include-background]
+  roostd transcript --agent hermes|codex|herdr --id ID --json [--since-id N] [--limit N]
+  roostd search     --agent hermes --q KW --json [--limit N]
   roostd send       --agent hermes|codex --id ID --text T [--json|--stream] [--timeout 300s]
   roostd send       --agent hermes|codex --new [--cwd DIR] --text T [--json|--stream] [--source L]
   roostd send       --agent codex ... [--allow-non-git] [--dry-run]
   roostd send       --agent herdr --id PANE --text T --probe-workspace WS [--json|--stream]
                     [--timeout 300s]
   roostd serve      --agent hermes|codex|herdr [--listen 127.0.0.1:7799] [--allow-non-loopback]
-                    [--allow-origin O]... [--token T | --token-file PATH] [--db PATH]
-                    [--send-timeout 10m]
+                    [--allow-origin O]... [--token T | --token-file PATH] [--send-timeout 10m]
+                    [--hermes-url U] [--hermes-token T]
 
---agent defaults to hermes; codex reads ~/.codex/sessions (rollout JSONL) and
-drives 'codex exec --json'; herdr is the TUI adapter: panes and status come from
-herdr's own socket API (agent.list), transcripts from the pane's own session file
-(herdr:pi, herdr:codex), and any other agent falls back to reading the pane's
-screen (TUI text, prefixed "[pane] "). When the socket is unavailable — no path,
-a GUI launch without the environment, no server — herdr is driven through the CLI
-instead ('herdr agent list' / 'herdr agent read'); every herdr command prints
-which channel it used on stderr. --db only applies to hermes (default
-~/.hermes/state.db, opened read-only); --hermes-bin / --codex-bin override the
-child executable (codex also honors $CODEX_BIN). --id and --new are mutually
-exclusive, and --cwd only applies to --new.
---json prints one event array; --stream prints JSONL, one native frame per line.
-Neither prints the final answer as text. The new session id is reported on
-stderr as "session_id: <id> (via <frame|stderr|state.db|request|sessions>)".
+--agent defaults to hermes. The Hermes adapter talks to a running "hermes serve"
+over its official interface only — REST for reads, JSON-RPC over /api/ws for
+turns, events, interrupts and approvals. It never opens the agent's private
+SQLite session store and there is no read-only fallback (docs/PRINCIPLES.md
+rule 9): when the service is not there, the command fails and prints the one line
+that starts it.
+
+The endpoint is resolved as: --hermes-url/--hermes-token, then
+$ROOST_HERMES_URL/$ROOST_HERMES_TOKEN, then ~/.config/roost/settings.json
+({"hermes":{"url":…,"token":…}}, mode 0600), then http://127.0.0.1:9119.
+
+codex reads ~/.codex/sessions (rollout JSONL) and drives 'codex exec --json';
+herdr is the TUI adapter: panes and status come from herdr's own socket API
+(agent.list), transcripts from the pane's own session file (herdr:pi,
+herdr:codex), and any other agent falls back to reading the pane's screen (TUI
+text, prefixed "[pane] "). When the socket is unavailable — no path, a GUI launch
+without the environment, no server — herdr is driven through the CLI instead
+('herdr agent list' / 'herdr agent read'); every herdr command prints which
+channel it used on stderr. --codex-bin overrides the codex executable (codex
+also honors $CODEX_BIN). --id and --new are mutually exclusive, and --cwd only
+applies to --new. --json prints one event array; --stream prints JSONL, one
+native frame per line. Neither prints the final answer as text. The new session
+id is reported on stderr as "session_id: <id> (via <ws|request|frame|stderr>)".
 
 roost never adds an agent flag that relaxes its own safety rules. codex refuses
 to run outside a git repository, and that refusal is shown verbatim; --allow-non-git
@@ -135,9 +152,8 @@ serve --agent herdr also subscribes to herdr's event stream (events.subscribe:
 pane.agent_status_changed, pane.closed, pane.agent_detected, pane.created). The
 banner prints "events: subscribed (N methods)" only after herdr acknowledged the
 subscription, and GET /api/v1/events then pushes one "event:"/"data:" frame per
-event next to the 15s ": ping" heartbeat. A dropped socket is re-subscribed with
-exponential backoff (capped at 30s), and the stream says so with a meta
-"resubscribed" event. The subscription is read-only: it never types into a pane.
+event next to the 15s ": ping" heartbeat. serve --agent hermes subscribes to the
+gateway's JSON-RPC event stream the same way.
 
 serve binds loopback only unless --allow-non-loopback is passed, requires a
 bearer token on every endpoint except /healthz, and emits no CORS headers
@@ -148,33 +164,45 @@ the token.
 `)
 }
 
-// defaultFlags registers the flags every subcommand shares.
+// commonFlags registers the flags every subcommand shares.
 type commonFlags struct {
-	agent string
-	json  bool
-	db    string
+	agent       string
+	json        bool
+	hermesURL   string
+	hermesToken string
 }
 
 func (c *commonFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&c.agent, "agent", hermes.AgentName, "agent adapter: hermes|codex|herdr")
 	fs.BoolVar(&c.json, "json", false, "emit JSON (currently the only format)")
-	fs.StringVar(&c.db, "db", "", "path to Hermes state.db (hermes only; default ~/.hermes/state.db)")
+	fs.StringVar(&c.hermesURL, "hermes-url", "", "Hermes service base URL (default $ROOST_HERMES_URL, then ~/.config/roost/settings.json, then http://127.0.0.1:9119)")
+	fs.StringVar(&c.hermesToken, "hermes-token", "", "Hermes dashboard session token (default $ROOST_HERMES_TOKEN, then ~/.config/roost/settings.json)")
+}
+
+// hermesConfig resolves the service endpoint from the flags, the environment
+// and roost's own settings file (internal/hermes/config.go owns the order).
+func (c commonFlags) hermesConfig() (hermesapi.Config, error) {
+	return hermesapi.LoadConfig(c.hermesURL, c.hermesToken)
 }
 
 // openAdapter constructs the requested adapter and returns its close hook.
-// The two adapters are deliberately constructed the same way and used through
-// the agent.Adapter interface only: nothing downstream knows which one it got.
-func openAdapter(name, dbPath string) (agent.Adapter, func() error, error) {
+// The adapters are deliberately constructed the same way and used through the
+// agent.Adapter interface only: nothing downstream knows which one it got.
+//
+// The Hermes adapter needs a service endpoint and nothing else: no path, no
+// database. Codex and herdr keep their own "Open(path)" shapes and ignore the
+// endpoint.
+func openAdapter(name string, hcfg hermesapi.Config) (agent.Adapter, func() error, error) {
 	switch name {
 	case "", hermes.AgentName:
-		a, err := hermes.Open(dbPath)
+		a, err := hermes.Open(hcfg)
 		if err != nil {
 			return nil, nil, err
 		}
 		return a, a.Close, nil
 	case codex.AgentName:
-		// Codex has no database: --db is ignored, and the read side is
-		// ~/.codex/sessions (or $CODEX_HOME/sessions).
+		// Codex has no database: the read side is ~/.codex/sessions (or
+		// $CODEX_HOME/sessions).
 		a, err := codex.Open("")
 		if err != nil {
 			return nil, nil, err
@@ -193,10 +221,140 @@ func openAdapter(name, dbPath string) (agent.Adapter, func() error, error) {
 	}
 }
 
+// openFor builds the adapter named by the shared flags. Only the Hermes adapter
+// consults the endpoint, so codex/herdr runs do not read a Hermes settings file
+// (and cannot fail because one is malformed).
+func openFor(cf commonFlags) (agent.Adapter, func() error, error) {
+	var hcfg hermesapi.Config
+	if cf.agent == "" || cf.agent == hermes.AgentName {
+		cfg, err := cf.hermesConfig()
+		if err != nil {
+			return nil, nil, err
+		}
+		hcfg = cfg
+	}
+	return openAdapter(cf.agent, hcfg)
+}
+
+// hintOf returns the "start it with …" guidance an adapter carries, if any.
+func hintOf(a agent.Adapter) string {
+	if h, ok := a.(interface{ Hint() string }); ok {
+		return h.Hint()
+	}
+	return ""
+}
+
+// withHint turns "the agent's service is not running" into a message a person
+// can act on: the transport's own words, then one line to copy. Every CLI
+// subcommand goes through it, so no path degrades silently.
+func withHint(a agent.Adapter, err error) error {
+	if err == nil {
+		return nil
+	}
+	hint := hintOf(a)
+	if hint == "" || strings.Contains(err.Error(), hint) {
+		return err
+	}
+	return fmt.Errorf("%w\nhint: %s", err, hint)
+}
+
 func emit(v any) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetEscapeHTML(false)
 	return enc.Encode(v)
+}
+
+// cmdConnect is the M7-H1 onboarding step: it asks the service three questions
+// (is it up, does it want a token, how many sessions does it have) and prints
+// the answers. When it cannot reach the service it prints the one command that
+// starts it and exits non-zero — roost never silently degrades to reading
+// somebody else's database (docs/PRINCIPLES.md rule 9).
+func cmdConnect(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("connect", flag.ContinueOnError)
+	var cf commonFlags
+	cf.register(fs)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if cf.agent != "" && cf.agent != hermes.AgentName {
+		return fmt.Errorf("connect: only --agent %s is supported (codex and herdr have no service to connect to)",
+			hermes.AgentName)
+	}
+
+	cfg, err := cf.hermesConfig()
+	if err != nil {
+		return err
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	client := hermesapi.NewREST(cfg)
+	defer client.Close()
+	health, err := client.Health(probeCtx)
+	if err != nil {
+		return fmt.Errorf("%w\nhint: %s", err, hermesapi.Hint(cfg))
+	}
+
+	a, closeFn, err := openAdapter(hermes.AgentName, cfg)
+	if err != nil {
+		return err
+	}
+	defer closeFn()
+	adapter := a.(*hermes.Adapter)
+
+	// The session count comes from the same list the sidebar uses, so "connected"
+	// means "the thing roost will actually render works", not just "the port is
+	// open".
+	sessions, listErr := adapter.List(probeCtx, agent.ListOptions{})
+	total, countErr := adapter.Count(probeCtx, false)
+	if countErr != nil {
+		total = len(sessions)
+	}
+
+	// A token that is not accepted is a different failure from a service that is
+	// down: say which one it is.
+	if listErr != nil {
+		if hermesapi.IsUnauthorized(listErr) {
+			return fmt.Errorf("%w\nhint: the token was refused. Start the service with a known token "+
+				"(HERMES_DASHBOARD_SESSION_TOKEN=… hermes serve --skip-build) and pass the same value "+
+				"to --hermes-token / $ROOST_HERMES_TOKEN / ~/.config/roost/settings.json", listErr)
+		}
+		return fmt.Errorf("%w\nhint: %s", listErr, hermesapi.Hint(cfg))
+	}
+
+	if cf.json {
+		return emit(struct {
+			OK           bool   `json:"ok"`
+			URL          string `json:"url"`
+			URLSource    string `json:"url_source"`
+			TokenSource  string `json:"token_source"`
+			Version      string `json:"version"`
+			AuthRequired bool   `json:"auth_required"`
+			Sessions     int    `json:"sessions"`
+			Listed       int    `json:"listed"`
+		}{
+			OK:           health.OK,
+			URL:          cfg.URL,
+			URLSource:    cfg.URLSource,
+			TokenSource:  cfg.TokenSource,
+			Version:      health.Version,
+			AuthRequired: health.AuthRequired,
+			Sessions:     total,
+			Listed:       len(sessions),
+		})
+	}
+
+	fmt.Printf("hermes:  %s (%s)\n", cfg.URL, cfg.URLSource)
+	fmt.Printf("ok:      %v\n", health.OK)
+	if health.Version != "" {
+		fmt.Printf("version: %s\n", health.Version)
+	}
+	fmt.Printf("auth:    %v (token from %s)\n", health.AuthRequired, cfg.TokenSource)
+	fmt.Printf("sessions: %d (foreground; %d in this page)\n", total, len(sessions))
+	if warn := hermesapi.SettingsPermWarning(cfg.SettingsPath); warn != "" {
+		fmt.Fprintf(os.Stderr, "warning: %s\n", warn)
+	}
+	return nil
 }
 
 func cmdSessions(ctx context.Context, args []string) error {
@@ -212,7 +370,7 @@ func cmdSessions(ctx context.Context, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	a, closeFn, err := openAdapter(cf.agent, cf.db)
+	a, closeFn, err := openFor(cf)
 	if err != nil {
 		return err
 	}
@@ -221,7 +379,7 @@ func cmdSessions(ctx context.Context, args []string) error {
 	sessions, err := a.List(ctx, agent.ListOptions{Limit: limit, IncludeBackground: background})
 	reportChannel(a)
 	if err != nil {
-		return err
+		return withHint(a, err)
 	}
 	// Adapters always return a non-nil slice, so this encodes as [] not null.
 	return emit(sessions)
@@ -231,6 +389,12 @@ func cmdSessions(ctx context.Context, args []string) error {
 // stays exactly the adapter's data; D0 rule 8 wants the channel visible, and
 // stderr is where a diagnostic belongs.
 func reportChannel(a agent.Adapter) {
+	if h, ok := a.(*hermes.Adapter); ok {
+		// M7-H1: the Hermes channel is a service, not a file. Saying which one
+		// is the whole point of D0 rule 8 ("which channel am I on?").
+		fmt.Fprintf(os.Stderr, "hermes: channel service %s\n", h.Endpoint())
+		return
+	}
 	h, ok := a.(*herdr.Adapter)
 	if !ok {
 		return
@@ -260,7 +424,7 @@ func cmdTranscript(ctx context.Context, args []string) error {
 	if id == "" {
 		return errors.New("transcript: --id is required")
 	}
-	a, closeFn, err := openAdapter(cf.agent, cf.db)
+	a, closeFn, err := openFor(cf)
 	if err != nil {
 		return err
 	}
@@ -269,7 +433,7 @@ func cmdTranscript(ctx context.Context, args []string) error {
 	events, _, err := a.Transcript(ctx, id, agent.Cursor{SinceID: sinceID}, limit)
 	reportChannel(a)
 	if err != nil {
-		return err
+		return withHint(a, err)
 	}
 	return emit(events)
 }
@@ -290,7 +454,7 @@ func cmdSearch(ctx context.Context, args []string) error {
 	if query == "" {
 		return errors.New("search: --q is required")
 	}
-	a, closeFn, err := openAdapter(cf.agent, cf.db)
+	a, closeFn, err := openFor(cf)
 	if err != nil {
 		return err
 	}
@@ -301,7 +465,7 @@ func cmdSearch(ctx context.Context, args []string) error {
 
 	hits, err := a.Search(ctx, query, agent.SearchOptions{Limit: limit})
 	if err != nil {
-		return err
+		return withHint(a, err)
 	}
 	return emit(hits)
 }
@@ -323,7 +487,6 @@ func cmdSend(ctx context.Context, args []string) error {
 		allowGit bool
 		dryRun   bool
 		probeWS  string
-		hermesEx string
 		codexEx  string
 	)
 	cf.register(fs)
@@ -337,7 +500,6 @@ func cmdSend(ctx context.Context, args []string) error {
 	fs.BoolVar(&allowGit, "allow-non-git", false, "pass codex --skip-git-repo-check (off by default: roost never relaxes an agent's own safety check)")
 	fs.BoolVar(&dryRun, "dry-run", false, "print the child command line instead of running it")
 	fs.StringVar(&probeWS, "probe-workspace", "", "herdr only: the workspace id whose panes roost may type into (required for --agent herdr)")
-	fs.StringVar(&hermesEx, "hermes-bin", "", "hermes executable (default: hermes on PATH)")
 	fs.StringVar(&codexEx, "codex-bin", "", "codex executable (default: $CODEX_BIN, then codex on PATH)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -364,7 +526,7 @@ func cmdSend(ctx context.Context, args []string) error {
 			"workspace you are working in is never a target (docs/PRINCIPLES.md rule 6)")
 	}
 
-	a, closeFn, err := openAdapter(cf.agent, cf.db)
+	a, closeFn, err := openFor(cf)
 	if err != nil {
 		return err
 	}
@@ -377,9 +539,6 @@ func cmdSend(ctx context.Context, args []string) error {
 	}
 	if h, ok := a.(*herdr.Adapter); ok {
 		h.ProbeWorkspace = probeWS
-	}
-	if h, ok := a.(*hermes.Adapter); ok && hermesEx != "" {
-		h.BinPath = hermesEx
 	}
 	if c, ok := a.(*codex.Adapter); ok && codexEx != "" {
 		c.BinPath = codexEx
@@ -418,7 +577,7 @@ func cmdSend(ctx context.Context, args []string) error {
 		fmt.Fprintf(os.Stderr, "session_id: %s (via %s)\n", res.SessionID, res.SessionFrom)
 	}
 	if err != nil {
-		return err
+		return withHint(a, err)
 	}
 	switch {
 	case stream:
@@ -460,7 +619,8 @@ func cmdServe(ctx context.Context, args []string) error {
 		origins     stringList
 		tokenFlag   string
 		tokenFile   string
-		dbPath      string
+		hermesURL   string
+		hermesToken string
 		agentName   string
 		sendTimeout time.Duration
 		heartbeat   time.Duration
@@ -470,7 +630,8 @@ func cmdServe(ctx context.Context, args []string) error {
 	fs.Var(&origins, "allow-origin", "allow this CORS origin, repeatable (default: CORS off)")
 	fs.StringVar(&tokenFlag, "token", "", "bearer token (default: --token-file, then $ROOST_TOKEN, then ~/.config/roost/token)")
 	fs.StringVar(&tokenFile, "token-file", "", "read the bearer token from this file")
-	fs.StringVar(&dbPath, "db", "", "path to Hermes state.db (hermes only; default ~/.hermes/state.db, read-only)")
+	fs.StringVar(&hermesURL, "hermes-url", "", "Hermes service base URL (default $ROOST_HERMES_URL, then ~/.config/roost/settings.json, then http://127.0.0.1:9119)")
+	fs.StringVar(&hermesToken, "hermes-token", "", "Hermes dashboard session token (default $ROOST_HERMES_TOKEN, then ~/.config/roost/settings.json)")
 	fs.StringVar(&agentName, "agent", hermes.AgentName, "agent adapter to serve: hermes|codex|herdr")
 	fs.DurationVar(&sendTimeout, "send-timeout", hub.DefaultSendTimeout, "default bound for one synchronous send")
 	fs.DurationVar(&heartbeat, "heartbeat", hub.DefaultHeartbeat, "SSE heartbeat interval")
@@ -481,7 +642,7 @@ func cmdServe(ctx context.Context, args []string) error {
 		return fmt.Errorf("serve: unexpected arguments %q", fs.Args())
 	}
 
-	// Refuse a remote bind before touching the database: a hub on 0.0.0.0 is a
+	// Refuse a remote bind before opening anything: a hub on 0.0.0.0 is a
 	// remote-control port, and D6 says that must be a deliberate act.
 	if err := checkListen(listen, allowRemote); err != nil {
 		return err
@@ -492,7 +653,15 @@ func cmdServe(ctx context.Context, args []string) error {
 		return err
 	}
 
-	a, closeFn, err := openAdapter(agentName, dbPath)
+	hcfg := hermesapi.Config{}
+	if agentName == hermes.AgentName {
+		cfg, err := hermesapi.LoadConfig(hermesURL, hermesToken)
+		if err != nil {
+			return err
+		}
+		hcfg = cfg
+	}
+	a, closeFn, err := openAdapter(agentName, hcfg)
 	if err != nil {
 		return err
 	}
@@ -518,6 +687,15 @@ func cmdServe(ctx context.Context, args []string) error {
 		} else {
 			hb.Watch = backend
 			eventsLine = fmt.Sprintf("subscribed (%d methods)", n)
+		}
+	}
+	if a.Capabilities()&agent.CapWatch != 0 {
+		if _, ok := a.(*herdr.Adapter); !ok {
+			// M7-H1: the Hermes adapter watches the gateway's JSON-RPC event
+			// stream. The subscription itself starts on the first SSE client, so
+			// a hub with no viewer opens no socket.
+			hb.Watch = backend
+			eventsLine = "on demand (json-rpc /api/ws; subscribes when a client attaches)"
 		}
 	}
 
@@ -549,6 +727,33 @@ func cmdServe(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintf(os.Stderr, "agent:   %s (%s)\n", a.Name(), a.Capabilities())
 	fmt.Fprintf(os.Stderr, "events:  %s\n", eventsLine)
+	if h, ok := a.(*hermes.Adapter); ok {
+		cfg := h.Config()
+		fmt.Fprintf(os.Stderr, "hermes:  %s (%s)\n", cfg.URL, cfg.URLSource)
+		if cfg.TokenSource == "none" {
+			// No token is a working configuration only on a service started
+			// without one; say so instead of letting the first 401 explain it.
+			fmt.Fprintln(os.Stderr, "warning: no Hermes token configured; if the service requires one, "+
+				"set --hermes-token / $ROOST_HERMES_TOKEN / ~/.config/roost/settings.json")
+		}
+		if warn := hermesapi.SettingsPermWarning(cfg.SettingsPath); warn != "" {
+			fmt.Fprintln(os.Stderr, "warning: "+warn)
+		}
+		// A hub must start even when the service is down (the UI then shows the
+		// 503 and its hint), but the operator should not have to guess.
+		probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		health, herr := h.Health(probeCtx)
+		cancel()
+		switch {
+		case herr != nil:
+			fmt.Fprintf(os.Stderr, "service: unreachable (%v)\n", herr)
+			fmt.Fprintf(os.Stderr, "hint:    %s\n", h.Hint())
+		case health.OK:
+			fmt.Fprintf(os.Stderr, "service: ok (version %s, auth_required %v)\n", health.Version, health.AuthRequired)
+		default:
+			fmt.Fprintln(os.Stderr, "service: answered /api/health with ok=false")
+		}
+	}
 	if h, ok := a.(*herdr.Adapter); ok {
 		// Discovery only: no request is made here, and the answer is the same
 		// string a call would report afterwards.
@@ -610,17 +815,18 @@ func cmdServe(ctx context.Context, args []string) error {
 type hubBackend struct{ a agent.Adapter }
 
 func (b hubBackend) List(ctx context.Context, opt agent.ListOptions) ([]proto.Session, error) {
-	return b.a.List(ctx, opt)
+	sessions, err := b.a.List(ctx, opt)
+	return sessions, classifyUpstream(b.a, err)
 }
 
 func (b hubBackend) Transcript(ctx context.Context, id string, cur agent.Cursor, limit int) ([]proto.Event, agent.Cursor, error) {
 	events, next, err := b.a.Transcript(ctx, id, cur, limit)
-	return events, next, classifyUpstream(err)
+	return events, next, classifyUpstream(b.a, err)
 }
 
 func (b hubBackend) Send(ctx context.Context, req agent.SendRequest) (*agent.SendResult, error) {
 	res, err := b.a.Send(ctx, req)
-	return res, classifyUpstream(err)
+	return res, classifyUpstream(b.a, err)
 }
 
 // Watch is the push feed (M6-H3). Only an adapter that declares CapWatch is
@@ -637,14 +843,19 @@ func (b hubBackend) Watch(ctx context.Context) (<-chan proto.Event, error) {
 }
 
 // classifyUpstream maps adapter errors onto hub sentinels so the HTTP layer can
-// answer 404/400/504 instead of a blanket 502.
-func classifyUpstream(err error) error {
+// answer 404/400/503/504 instead of a blanket 502.
+func classifyUpstream(a agent.Adapter, err error) error {
 	if err == nil {
 		return nil
 	}
-	var chatErr *hermes.ChatError
-	if errors.As(err, &chatErr) && chatErr.TimedOut {
+	var turnTimeout *hermes.TimeoutError
+	if errors.As(err, &turnTimeout) {
 		return fmt.Errorf("%w: %v", hub.ErrTimeout, err)
+	}
+	if hermesapi.IsUnreachable(err) {
+		// 503 + hint: the service is not running, and the client gets the one
+		// line that starts it instead of a bare "502".
+		return &hub.UnavailableError{Err: err, Hint: hintOf(a)}
 	}
 	var execErr *codex.ExecError
 	if errors.As(err, &execErr) && execErr.TimedOut {

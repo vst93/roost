@@ -1,7 +1,7 @@
 // Package hub is the roost HTTP hub: the network face that lets Web (WASM) and
 // mobile clients reach adapters that only exist on the machine. The browser
-// cannot read ~/.hermes/state.db (modernc.org/sqlite has no js/wasm build — see
-// docs/M3-H1.md §3.1), so every read the Web client does comes through here.
+// cannot talk to an agent's local service directly (no loopback socket, no
+// token), so every read the Web client does comes through here.
 //
 // The hub knows nothing about a specific agent. Its whole backend surface is
 // three narrow interfaces (SessionsLister / TranscriptReader / Sender) that
@@ -83,12 +83,32 @@ var (
 	ErrTimeout = errors.New("timed out")
 )
 
+// UnavailableError is "the agent's own service is not running" (M7-H1): the
+// agent is fine, roost is fine, the thing in between is not. It is its own type
+// because it carries the hint a client shows the user — one copyable command —
+// and because 503 is the honest status for it (docs/PRINCIPLES.md rule 9).
+type UnavailableError struct {
+	Err  error
+	Hint string
+}
+
+func (e *UnavailableError) Error() string {
+	if e.Err == nil {
+		return "service unavailable"
+	}
+	return e.Err.Error()
+}
+
+func (e *UnavailableError) Unwrap() error { return e.Err }
+
 // Error codes used in the {"error":{"code","message"}} envelope.
 const (
 	CodeUnauthorized = "unauthorized"
 	CodeNotFound     = "not_found"
 	CodeBadRequest   = "bad_request"
 	CodeUpstream     = "upstream_error"
+	// CodeUnavailable is "the agent's service is not running" (503).
+	CodeUnavailable = "service_unavailable"
 )
 
 // Defaults for the two tunables that have a spec-mandated value.
@@ -594,8 +614,14 @@ func oneLine(s string) string {
 // --- error + body helpers -------------------------------------------------
 
 // fail maps an adapter error to the spec's status codes: 404 not_found,
-// 400 bad_request, 504 on timeout, 502 for everything else.
+// 400 bad_request, 503 service_unavailable (with a hint), 504 on timeout, 502
+// for everything else.
 func (s *Server) fail(w http.ResponseWriter, err error) {
+	var unavailable *UnavailableError
+	if errors.As(err, &unavailable) {
+		writeErrorHint(w, http.StatusServiceUnavailable, CodeUnavailable, err.Error(), unavailable.Hint)
+		return
+	}
 	switch {
 	case errors.Is(err, ErrNotFound):
 		writeError(w, http.StatusNotFound, CodeNotFound, err.Error())
@@ -614,6 +640,10 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 type errorBody struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Hint is the one thing the user can do about it (M7-H1: "start it with:
+	// HERMES_DASHBOARD_SESSION_TOKEN=… hermes serve --skip-build"). Omitted when
+	// there is nothing actionable to say.
+	Hint string `json:"hint,omitempty"`
 }
 
 type errorEnvelope struct {
@@ -622,6 +652,11 @@ type errorEnvelope struct {
 
 func writeError(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, errorEnvelope{Error: errorBody{Code: code, Message: message}})
+}
+
+// writeErrorHint is writeError with the actionable hint attached.
+func writeErrorHint(w http.ResponseWriter, status int, code, message, hint string) {
+	writeJSON(w, status, errorEnvelope{Error: errorBody{Code: code, Message: message, Hint: hint}})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

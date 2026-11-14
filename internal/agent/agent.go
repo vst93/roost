@@ -116,9 +116,10 @@ type SendRequest struct {
 
 // SendResult is the outcome of one headless turn.
 //
-// SessionFrom says where SessionID came from ("frame", "stderr", "state.db",
-// "request") — the M1-H spec requires the recovery path to be explicit rather
-// than silently guessed.
+// SessionFrom says where SessionID came from ("ws" for a service session, and
+// "frame"/"stderr"/"request" for the adapters that drive a child process) — the
+// M1-H spec requires the recovery path to be explicit rather than silently
+// guessed.
 type SendResult struct {
 	SessionID   string
 	SessionFrom string

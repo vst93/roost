@@ -36,7 +36,7 @@ const (
 )
 
 // httpSource is the Source over the hub's HTTP API (docs/M4-H1.md §2). It is
-// the only Source the web build has (a browser cannot open state.db, M3-H1
+// the only Source the web build has (a browser cannot open a local service, M3-H1
 // §3.1) and the desktop build's opt-in one (ROOST_HUB).
 //
 // Every method blocks on the network, so the app calls them off the main

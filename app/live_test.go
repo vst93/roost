@@ -31,8 +31,8 @@ type liveHub struct {
 	script func(w http.ResponseWriter, fl http.Flusher, r *http.Request, n int)
 
 	mu       sync.Mutex
-	reads    int // GET /api/v1/sessions
-	streams  int // GET /api/v1/events
+	reads    int           // GET /api/v1/sessions
+	streams  int           // GET /api/v1/events
 	opened   chan struct{} // one token per stream that opened
 	finished chan struct{} // one token per stream whose request ended
 }

@@ -3,7 +3,8 @@
 //
 // It deliberately depends on nothing but internal/proto: no UI toolkit, no
 // database. That keeps the rules unit-testable without a device, a window or
-// state.db (see ui_test.go), and lets a future non-Asuka frontend reuse them.
+// the Hermes service (see ui_test.go), and lets a future non-Asuka frontend
+// reuse them.
 package ui
 
 import (

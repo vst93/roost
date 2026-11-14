@@ -7,7 +7,7 @@ package main
 //
 // The three channels roost has today:
 //
-//	local · state.db   the desktop's read-only direct read of ~/.hermes/state.db
+//	local · hermes     the desktop's own connection to `hermes serve` on this machine
 //	hub · host:port    a roostd hub over HTTP (desktop with ROOST_HUB, or the web)
 //	local · herdr      the herdr adapter read directly, with no hub in between
 
@@ -23,8 +23,10 @@ const (
 	// channelNone is "no source at all": the web build's first run, before a hub
 	// is set. It shows no tag rather than a guess.
 	channelNone channelKind = iota
-	// channelDirectDB is the desktop's direct read of ~/.hermes/state.db.
-	channelDirectDB
+	// channelDirectHermes is the desktop's direct connection to the Hermes
+	// service on this machine (REST + WS, no roost hub in between). It was
+	// "local · hermes" since M7-H1 deleted the database path.
+	channelDirectHermes
 	// channelDirectHerdr is the herdr TUI adapter, read directly (no hub). No
 	// build selects it yet — the herdr adapter is CLI-only (M6-H1) — and the
 	// value exists so the tag is right the day one does.
@@ -37,17 +39,17 @@ const (
 // means the window is reading this machine itself, "hub" means a daemon on some
 // machine answered.
 const (
-	localStateDBLabel = "local · state.db"
-	localHerdrLabel   = "local · herdr"
-	hubLabelPrefix    = "hub · "
+	localHermesLabel = "local · hermes"
+	localHerdrLabel  = "local · herdr"
+	hubLabelPrefix   = "hub · "
 )
 
-// channelLabel is the header's tag for a channel: "local · state.db",
+// channelLabel is the header's tag for a channel: "local · hermes",
 // "local · herdr", "hub · 127.0.0.1:7799", or "" when there is no source yet.
 func channelLabel(kind channelKind, hubURL string) string {
 	switch kind {
-	case channelDirectDB:
-		return localStateDBLabel
+	case channelDirectHermes:
+		return localHermesLabel
 	case channelDirectHerdr:
 		return localHerdrLabel
 	case channelHub:

@@ -9,43 +9,54 @@ import (
 
 	"github.com/vst93/roost/internal/agent"
 	"github.com/vst93/roost/internal/agent/hermes"
+	hermesapi "github.com/vst93/roost/internal/hermes"
 	"github.com/vst93/roost/internal/proto"
 )
 
-// newSource is the M0-H read-only Source over ~/.hermes/state.db, as-is. The
-// app itself now picks its source in config_desktop.go (ROOST_HUB decides); this
-// constructor is what the opt-in tests use to read the real database directly.
+// newSource is the desktop Source with no hub in between (M7-H1): it talks
+// straight to the `hermes serve` on this machine, over the same REST + WS
+// transport roostd uses. The app itself picks its source in config_desktop.go
+// (ROOST_HUB decides); this constructor is what the opt-in test uses.
 //
-// The web build never has it: modernc.org/sqlite (pure Go, no cgo) still has no
-// js/wasm support, so a browser cannot open the file at all. That is a real
-// M3-H1 finding, recorded in docs/M3-H1.md §3.1, and it is why the web build is
-// HTTP-only (source_web.go).
+// M7-H1 deleted the direct read of Hermes' SQLite store this used to be
+// (docs/PRINCIPLES.md rule 9). The web build never had it and stays HTTP-only
+// (source_web.go), because a browser cannot reach a loopback service.
 func newSource() Source { return &hermesSource{} }
 
-// hermesSource keeps one adapter open for the app's lifetime; the adapter is
-// read-only (mode=ro + query_only) and single-connection, so concurrent
-// List/Transcript calls serialize instead of racing.
+// hermesSource keeps one adapter open for the app's lifetime: the adapter owns
+// one supervised WebSocket, so Send/List/Transcript share it instead of
+// reconnecting per click.
 type hermesSource struct {
-	path string // "" means hermes.DefaultDBPath
+	cfg *hermesapi.Config // nil means "resolve from flags/env/settings on first use"
 
 	mu sync.Mutex
 	a  *hermes.Adapter
 }
 
-// adapter opens the database on first use. Opening validates the schema, which
-// reads the file, so it must not happen on the main thread.
+// adapter opens the connection on first use. Resolving the config reads
+// roost's own settings file, so it must not happen on the main thread.
 func (h *hermesSource) adapter() (*hermes.Adapter, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.a != nil {
 		return h.a, nil
 	}
-	a, err := hermes.Open(h.path)
+	cfg := hermesapi.Config{}
+	if h.cfg != nil {
+		cfg = *h.cfg
+	} else {
+		resolved, err := hermesapi.LoadConfig("", "")
+		if err != nil {
+			return nil, err
+		}
+		cfg = resolved
+	}
+	a, err := hermes.Open(cfg)
 	if err != nil {
 		return nil, err
 	}
 	h.a = a
-	log.Printf("roost: hermes state.db = %s (read-only)", a.Path())
+	log.Printf("roost: hermes service = %s (%s)", a.Endpoint(), cfg.URLSource)
 	return a, nil
 }
 
@@ -54,13 +65,13 @@ func (h *hermesSource) Sessions(ctx context.Context) ([]proto.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Default listing: foreground sources only, newest activity first (M0-H).
+	// Default listing: foreground sources only, newest activity first.
 	return a.List(ctx, agent.ListOptions{})
 }
 
-// ChannelKind implements localChannel (channel.go): this Source reads
-// ~/.hermes/state.db on this machine, with no hub in between.
-func (h *hermesSource) ChannelKind() channelKind { return channelDirectDB }
+// ChannelKind implements localChannel (channel.go): this Source talks to the
+// Hermes service on this machine, with no roost hub in between.
+func (h *hermesSource) ChannelKind() channelKind { return channelDirectHermes }
 
 func (h *hermesSource) Transcript(ctx context.Context, id string) ([]proto.Event, error) {
 	a, err := h.adapter()
@@ -71,10 +82,9 @@ func (h *hermesSource) Transcript(ctx context.Context, id string) ([]proto.Event
 	return events, err
 }
 
-// Send drives one headless turn through the M1-H adapter: the same `hermes chat`
-// child process roostd send uses, with its timeout, its source-label ladder and
-// its process-group kill. The turn's context is the UI's: cancelling it (the
-// Cancel button) kills the child, and the adapter reports a ChatError.
+// Send runs one turn through the service (session.resume/create +
+// prompt.submit). The turn's context is the UI's: cancelling it (the Cancel
+// button) interrupts the turn in the gateway instead of killing a child process.
 func (h *hermesSource) Send(ctx context.Context, req SendRequest) (SendResult, error) {
 	a, err := h.adapter()
 	if err != nil {
@@ -88,8 +98,8 @@ func (h *hermesSource) Send(ctx context.Context, req SendRequest) (SendResult, e
 		OnEvent:   req.OnEvent,
 	})
 	if err != nil {
-		// A turn that died still leaves a session behind; report the id it got so
-		// the UI can keep pointing at it.
+		// A turn that failed still names the session it ran in; report the id so
+		// the UI keeps pointing at it.
 		if res == nil {
 			return SendResult{}, err
 		}
