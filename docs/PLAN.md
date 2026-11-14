@@ -59,6 +59,17 @@
 
 ## 2. 架构决策
 
+### D7 Hermes 接入 = 官方服务接口优先（2026-11-14 用户追问后修正）
+
+`state.db` 直读**降级为回退**。正路：`hermes serve` 的 `GET /api/sessions`、`GET /api/sessions/{id}/messages` + `/api/ws` 的 JSON-RPC（`session.resume` / `prompt.submit` / `session.interrupt` / `approval` / `clarify`）。
+
+理由（详见 `docs/HERMES-API.md`）：
+- DB 是内部 schema，升级即碎；官方客户端（Desktop / 手机 app / dashboard）全走服务接口。
+- **审批、clarify、中断、流式增量只存在于 WS 运行时**，DB 里没有——这正是我们之前"做不了审批"的根因。
+- 写侧不必每次拉起 `hermes chat` 子进程。
+
+落地顺序：设置页（连接配置）→ Hermes adapter v2（REST+WS）→ DB 只保留"服务未起时离线查看"。
+
 ### D0 无感原则（最高优先级，2026-11-14 用户追加）
 
 roost 是**观察与遥控层**，不是 agent 的宿主：装上、用上、关掉，都不许让人感觉到它改动了什么。
