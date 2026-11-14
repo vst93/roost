@@ -54,6 +54,9 @@ const queryTimeout = 20 * time.Second
 // adds the web build's hub panel, whose four words are fixed the same way.
 // M3-H3 adds the words its restyle needed — a code block's label, Copy, the
 // sidebar toggle and the two empty-state hints — and changes none of the above.
+// M3-H4 keeps the words too but stops painting one: sendLabel is now the send
+// circle's accessibility name (what a text-driven click still finds), and the
+// circle draws sendIcon instead — see the glyphs below.
 const (
 	refreshLabel  = "Refresh"
 	newLabel      = "New session"
@@ -80,6 +83,14 @@ const (
 	// It is deliberately not "New session": that is the button's text, and a
 	// window with the same text twice is ambiguous to a text-driven click.
 	newTitle = "New session in ~"
+)
+
+// The send circle's glyphs: ↑ to send, ■ while a turn runs. It draws no word —
+// sendLabel above is its accessibility name. Both are text characters, not
+// emoji and not a symbol name (§4).
+const (
+	sendIcon = "↑"
+	stopIcon = "■"
 )
 
 // row is one transcript line as the list holds it. Idx is the position in the

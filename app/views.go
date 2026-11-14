@@ -153,6 +153,10 @@ func sessionsPane(s *state) ui.Node {
 
 // sessionRow is one row: 52 points, two lines, a 6px status dot, and a 2px bar
 // at the start of the selected one (§4). No card, no outline: a fill only.
+//
+// The bar is 44 points tall — the row's height less 4 above and below, so it
+// reads as a bar inset in the row, not as a full-height edge — and radius 1, a
+// rounded end rather than a cut one.
 func sessionRow(s *state) func(item signal.Accessor[proto.Session], _ signal.Accessor[int]) ui.Node {
 	return func(item signal.Accessor[proto.Session], _ signal.Accessor[int]) ui.Node {
 		selected := signal.Func(func() bool { return s.selected.Get() == item.Get().ID })
@@ -177,8 +181,8 @@ func sessionRow(s *state) func(item signal.Accessor[proto.Session], _ signal.Acc
 				return ui.View(ui.ViewProps{Style: ui.Style{
 					Absolute:     true,
 					Left:         ui.Pt(0),
-					Top:          ui.Pt(space2),
-					Bottom:       ui.Pt(space2),
+					Top:          ui.Pt(space1),
+					Bottom:       ui.Pt(space1),
 					Width:        ui.Pt(selectionBarWidth),
 					CornerRadius: radiusBar,
 					Background:   theme.Accent,
@@ -318,14 +322,16 @@ func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 
 // composer is the input under the transcript: the turn's error (or the notice
 // that it was cancelled), a borderless multi-line field on the elevated step, a
-// chip, and the one filled control — Send (§4). Cmd/Ctrl+Enter sends too (the
-// KeyMap sits on the composer, so the key reaches it from the field inside).
+// chip, and the one filled control — the send circle (§4). Cmd/Ctrl+Enter sends
+// too (the KeyMap sits on the composer, so the key reaches it from the field
+// inside). Its 12-point padding is what puts the circle 12 from the container's
+// bottom and right edges.
 func composer(s *state) ui.Node {
 	return ui.View(ui.ViewProps{
 		Keys: ui.KeyMap{ui.Cmd("enter"): func() { s.send() }},
 		Style: ui.Style{
 			Margin:       ui.All(space4),
-			Padding:      ui.Symmetric(space3, space4),
+			Padding:      ui.Symmetric(space3, space3),
 			Gap:          space2,
 			MinHeight:    ui.Pt(composerMinHeight),
 			Background:   theme.Elevated,
@@ -396,21 +402,32 @@ func cancelButton(s *state) ui.Node {
 	})
 }
 
-// sendButton is the single filled control: 32 points tall, fully rounded, in
-// the accent color, and on the hover step with tertiary text while it is
-// disabled (§4).
+// sendButton is the single filled control: a 32×32 circle (radius 999, so it
+// is round at any size), the accent color, and an icon rather than a word — ↑
+// to send, ■ while a turn runs (§4). Label is what assistive technology (and a
+// text-driven click) calls it, so the circle is still "Send".
+//
+// Disabled — no target, or a turn already running — it is the hover step with a
+// tertiary glyph: there, and doing nothing.
 func sendButton(s *state) ui.Node {
 	return ui.Button(ui.ButtonProps{
-		Title:    ui.Val(sendLabel),
+		Title: signal.Func(func() string {
+			if s.sending.Get() {
+				return stopIcon
+			}
+			return sendIcon
+		}),
+		Label:    ui.Val(sendLabel),
 		OnPress:  func() { s.send() },
 		Disabled: s.sendDisabled(),
 		Variant:  ui.ButtonPlain, // our fill, not the platform's
 		Style: ui.StyleFunc(func() ui.Style {
 			st := ui.Style{
+				Width:        ui.Pt(sendButtonSize),
 				Height:       ui.Pt(sendButtonSize),
-				CornerRadius: sendButtonSize / 2,
-				Padding:      ui.Symmetric(0, space3),
-				Font:         fontButton,
+				CornerRadius: radiusPill,
+				Padding:      ui.All(0),
+				Font:         fontIcon,
 				Background:   theme.Accent,
 				Color:        theme.OnAccent,
 				Shrink:       ui.NoShrink,
@@ -470,7 +487,9 @@ func transcriptRow(s *state) func(item signal.Accessor[row], _ signal.Accessor[i
 
 // toolRow is a tool call or result: one monospaced line ("▸ web_search") in the
 // tertiary color that brightens under the pointer, opening to the first 500
-// characters of its text in a rounded code block (§4).
+// characters of its text in a rounded code block (§4). The line has no
+// horizontal padding, so its ▸ sits on the same left edge as the prose above
+// it; only the press target's vertical padding is kept.
 func toolRow(s *state, item signal.Accessor[row]) ui.Node {
 	hover := ui.NewInteraction()
 	open := signal.Func(func() bool { return s.open.Get()[item.Get().Idx] })
@@ -479,7 +498,7 @@ func toolRow(s *state, item signal.Accessor[row]) ui.Node {
 			OnPress:     func() { s.toggle(item.Get().Idx) },
 			Interaction: hover,
 			Style: ui.Style{
-				Padding:      ui.Symmetric(toolPadV, space1),
+				Padding:      ui.Symmetric(toolPadV, 0),
 				CornerRadius: radiusRow,
 				Hovered:      hoverFill(),
 			},

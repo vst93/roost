@@ -175,7 +175,11 @@ var (
 	fontTitle   = fonts.System(13).Weighted(fonts.Semibold) // a session row's title
 	fontHeader  = fonts.System(13).Weighted(fonts.Medium)   // the header's title
 	fontButton  = fonts.System(13).Weighted(fonts.Medium)
-	fontMono    = fonts.Custom("monospace", fonts.System(12.5))
+	// fontIcon is the one glyph that is not a word: the arrow (send) or the
+	// square (stop) in the 32pt circle. A size above the button's, so the
+	// character reads as an icon rather than as a letter (§4).
+	fontIcon = fonts.System(15).Weighted(fonts.Medium)
+	fontMono = fonts.Custom("monospace", fonts.System(12.5))
 )
 
 // statusColor is a status as the dot that shows it: the four status tokens,
