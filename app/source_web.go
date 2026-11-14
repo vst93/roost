@@ -2,37 +2,17 @@
 
 package main
 
-import (
-	"context"
-	"errors"
+import "os"
 
-	"github.com/vst93/roost/internal/proto"
-)
-
-// errWebNoDatabase is what the browser build shows: it cannot read the local
-// state.db, so it needs the hub's HTTP/SSE source (M4). Saying so beats an empty
-// list that looks like "no sessions".
-var errWebNoDatabase = errors.New(
-	"web build: a browser cannot open ~/.hermes/state.db " +
-		"(modernc.org/sqlite has no js/wasm build); the web UI needs the roostd " +
-		"HTTP source, which lands in M4")
-
-// newSource is the web Source: a placeholder that reports the limitation
-// instead of pretending to have data. The desktop build uses source_hermes.go.
-func newSource() Source { return webSource{} }
-
-type webSource struct{}
-
-func (webSource) Sessions(context.Context) ([]proto.Session, error) {
-	return nil, errWebNoDatabase
-}
-
-func (webSource) Transcript(context.Context, string) ([]proto.Event, error) {
-	return nil, errWebNoDatabase
-}
-
-// Send fails the same way: a browser has no way to spawn `hermes chat`, so the
-// web build's composer shows the error instead of pretending to send.
-func (webSource) Send(context.Context, SendRequest) (SendResult, error) {
-	return SendResult{}, errWebNoDatabase
-}
+// defaultConfig is the web build: always the hub, never the database.
+//
+// A browser cannot open ~/.hermes/state.db — modernc.org/sqlite has no js/wasm
+// build (docs/M3-H1.md §3.1) — so there is no direct path to fall back to. The
+// old web source reported that limitation as an error; from M4-H2 the same
+// situation is a state the app can leave: with no hub configured the main area
+// says "Set a hub to continue" and the Hub panel takes a URL and a token.
+//
+// The hub comes from ROOST_HUB / ROOST_TOKEN when the page was built or run
+// with them, else from localStorage (roost.hub / roost.token), which is what
+// the panel saves (hubstore_js.go).
+func defaultConfig() appConfig { return webConfig(os.Getenv, webStore()) }

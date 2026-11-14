@@ -12,12 +12,14 @@ import (
 	"github.com/vst93/roost/internal/proto"
 )
 
-// newSource is the desktop/mobile Source: the M0-H read-only adapter over
-// ~/.hermes/state.db.
+// newSource is the M0-H read-only Source over ~/.hermes/state.db, as-is. The
+// app itself now picks its source in config_desktop.go (ROOST_HUB decides); this
+// constructor is what the opt-in tests use to read the real database directly.
 //
-// The web build uses source_web.go instead: modernc.org/sqlite (pure Go, no cgo)
-// still has no js/wasm support, so a browser cannot open the file at all. That
-// is a real M3-H1 finding, recorded in docs/M3-H1.md.
+// The web build never has it: modernc.org/sqlite (pure Go, no cgo) still has no
+// js/wasm support, so a browser cannot open the file at all. That is a real
+// M3-H1 finding, recorded in docs/M3-H1.md §3.1, and it is why the web build is
+// HTTP-only (source_web.go).
 func newSource() Source { return &hermesSource{} }
 
 // hermesSource keeps one adapter open for the app's lifetime; the adapter is

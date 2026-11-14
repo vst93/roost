@@ -1,0 +1,283 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/vst93/roost/internal/proto"
+)
+
+// The HTTP source's two clocks (M4-H2 spec):
+//
+//   - a read (sessions, transcript) is bounded at 10 s: it is a database query
+//     on the hub's machine, and a hub that cannot answer in ten seconds is
+//     broken, not busy;
+//   - a send is bounded at 11 minutes, one minute past the hub's own 10-minute
+//     default (hub.DefaultSendTimeout). The client must never be the thing that
+//     cuts a turn off: the hub's timeout is the one the agent's process group
+//     gets, so the client's is only a backstop for a hub that died mid-turn.
+const (
+	hubReadTimeout = 10 * time.Second
+	hubSendTimeout = 11 * time.Minute
+	// hubMaxBody caps a decoded response. A 194-session list is ~100 KB and a
+	// long transcript a few MB; 64 MB is "not a roost hub" territory.
+	hubMaxBody = 64 << 20
+	// hubMaxErrBody caps the error envelope read for a failed request.
+	hubMaxErrBody = 4 << 10
+)
+
+// httpSource is the Source over the hub's HTTP API (docs/M4-H1.md §2). It is
+// the only Source the web build has (a browser cannot open state.db, M3-H1
+// §3.1) and the desktop build's opt-in one (ROOST_HUB).
+//
+// Every method blocks on the network, so the app calls them off the main
+// thread and posts the result back, exactly as it does for the direct adapter.
+type httpSource struct {
+	base   string // no trailing slash
+	token  string
+	client *http.Client
+}
+
+// newHTTPSource is the hub-backed Source for a config. The caller has already
+// resolved the config (hubconfig.go); an empty URL is a programming error there,
+// not a runtime state here.
+func newHTTPSource(cfg hubConfig) *httpSource {
+	base := normalizeHubURL(cfg.URL)
+	log.Printf("roost: source=http hub=%s", base)
+	return &httpSource{
+		base:  base,
+		token: strings.TrimSpace(cfg.Token),
+		// No Client.Timeout: each request carries its own context deadline, so
+		// a slow turn is not cut off by a shared clock.
+		client: &http.Client{},
+	}
+}
+
+// Sessions lists the hub's sessions. include_background is left at the hub's
+// default (false), which is the same foreground view the direct adapter shows.
+func (h *httpSource) Sessions(ctx context.Context) ([]proto.Session, error) {
+	ctx, cancel := context.WithTimeout(ctx, hubReadTimeout)
+	defer cancel()
+	var resp struct {
+		Sessions []proto.Session `json:"sessions"`
+		Count    int             `json:"count"`
+	}
+	if err := h.do(ctx, http.MethodGet, "/api/v1/sessions", nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Sessions, nil
+}
+
+// Transcript reads one session's whole transcript (the hub's cursor defaults to
+// 0 = from the start).
+func (h *httpSource) Transcript(ctx context.Context, id string) ([]proto.Event, error) {
+	ctx, cancel := context.WithTimeout(ctx, hubReadTimeout)
+	defer cancel()
+	var resp struct {
+		Events     []proto.Event `json:"events"`
+		NextCursor int64         `json:"next_cursor"`
+	}
+	path := "/api/v1/sessions/" + url.PathEscape(id) + "/transcript"
+	if err := h.do(ctx, http.MethodGet, path, nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Events, nil
+}
+
+// Send runs one turn: POST /api/v1/sessions for a new session, POST
+// …/{id}/send to resume one.
+//
+// The hub answers a turn synchronously, so the turn's events arrive in one
+// batch: OnEvent is called for each of them after the response lands, not as
+// they are produced. That is the hub's shape in M4-H1 (no event stream yet);
+// the composer therefore shows the answer when the turn ends, and the re-read
+// that follows is still the authority.
+func (h *httpSource) Send(ctx context.Context, req SendRequest) (SendResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, hubSendTimeout)
+	defer cancel()
+
+	var (
+		method = http.MethodPost
+		path   string
+		body   any
+	)
+	if req.New {
+		path = "/api/v1/sessions"
+		body = struct {
+			Cwd  string `json:"cwd"`
+			Text string `json:"text"`
+		}{Cwd: req.Cwd, Text: req.Text}
+	} else {
+		if strings.TrimSpace(req.SessionID) == "" {
+			return SendResult{}, errors.New("hub: no session to send to")
+		}
+		path = "/api/v1/sessions/" + url.PathEscape(req.SessionID) + "/send"
+		body = struct {
+			Text string `json:"text"`
+		}{Text: req.Text}
+	}
+
+	var resp struct {
+		SessionID string            `json:"session_id"`
+		Events    []proto.SendEvent `json:"events"`
+	}
+	if err := h.do(ctx, method, path, body, &resp); err != nil {
+		return SendResult{}, err
+	}
+
+	// Hand the turn's frames to the UI in the order the hub reported them.
+	if req.OnEvent != nil {
+		for _, ev := range resp.Events {
+			if err := req.OnEvent(ev); err != nil {
+				break
+			}
+		}
+	}
+	if resp.SessionID == "" {
+		return SendResult{}, errors.New("hub: the turn returned no session id")
+	}
+	return SendResult{SessionID: resp.SessionID, Text: turnText(resp.Events)}, nil
+}
+
+// turnText is the turn's whole reply: the terminal result frame's text when it
+// has one, else the assistant_text frames joined. Same rule as the direct
+// adapter (internal/agent/hermes/chat.go), so the two sources read alike.
+func turnText(events []proto.SendEvent) string {
+	var text strings.Builder
+	result := ""
+	for _, ev := range events {
+		switch ev.Type {
+		case proto.EventTurnResult:
+			if ev.Text != "" {
+				result = ev.Text
+			}
+		case proto.EventAssistantText:
+			text.WriteString(ev.Text)
+		}
+	}
+	if result != "" {
+		return result
+	}
+	return text.String()
+}
+
+// do performs one request and decodes its JSON body into out (nil: no body
+// expected). Every failure is translated into a sentence a person can act on:
+// the raw Go error of a dial failure ("dial tcp 127.0.0.1:7799: connect:
+// connection refused") is not something a UI should show.
+func (h *httpSource) do(ctx context.Context, method, path string, body, out any) error {
+	var reader io.Reader
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return fmt.Errorf("hub: cannot encode the request: %v", err)
+		}
+		reader = bytes.NewReader(encoded)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, h.base+path, reader)
+	if err != nil {
+		return fmt.Errorf("hub unreachable: %s", h.addr())
+	}
+	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if h.token != "" {
+		req.Header.Set("Authorization", "Bearer "+h.token)
+	}
+
+	resp, err := h.client.Do(req)
+	if err != nil {
+		return h.transportError(ctx, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return h.statusError(resp)
+	}
+	if out == nil {
+		return nil
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, hubMaxBody)).Decode(out); err != nil {
+		return fmt.Errorf("hub: %s %s did not answer with roost JSON (%v)", method, path, err)
+	}
+	return nil
+}
+
+// transportError names the two transport failures a person can act on: the hub
+// is not there, or it did not answer in time. Anything else keeps its Go text,
+// because guessing would hide a real cause (a bad certificate, a proxy).
+func (h *httpSource) transportError(ctx context.Context, err error) error {
+	// A cancelled turn is the Cancel button, not a hub failure: pass the
+	// context's own error through so the caller can tell them apart.
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		switch {
+		case errors.Is(ctxErr, context.Canceled):
+			return ctxErr
+		case errors.Is(ctxErr, context.DeadlineExceeded):
+			return fmt.Errorf("hub did not answer in time: %s", h.addr())
+		}
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return fmt.Errorf("hub unreachable: %s", h.addr())
+	}
+	return fmt.Errorf("hub unreachable: %s (%v)", h.addr(), err)
+}
+
+// statusError turns the hub's {"error":{"code","message"}} envelope into one
+// short sentence (docs/M4-H1.md §4). 401 has its own words because it is the
+// mistake a person actually makes (a stale or wrong token).
+func (h *httpSource) statusError(resp *http.Response) error {
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, hubMaxErrBody))
+	var envelope struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(body, &envelope)
+	message := strings.TrimSpace(envelope.Error.Message)
+
+	switch resp.StatusCode {
+	case http.StatusUnauthorized:
+		return errors.New("hub rejected the token")
+	case http.StatusNotFound:
+		if message == "" {
+			return errors.New("hub: no such session")
+		}
+		return fmt.Errorf("hub: %s", message)
+	case http.StatusBadRequest:
+		if message == "" {
+			return errors.New("hub rejected the request")
+		}
+		return fmt.Errorf("hub rejected the request: %s", message)
+	case http.StatusGatewayTimeout:
+		return errors.New("hub timed out waiting for the agent")
+	case http.StatusForbidden:
+		return errors.New("hub refused the request")
+	}
+	if message == "" {
+		return fmt.Errorf("hub: %s", resp.Status)
+	}
+	return fmt.Errorf("hub failed (%s): %s", resp.Status, message)
+}
+
+// addr is the hub's host:port, for error sentences: a URL with a token in it
+// must never be echoed, and the host is what a person needs to check anyway.
+func (h *httpSource) addr() string {
+	u, err := url.Parse(h.base)
+	if err != nil || u.Host == "" {
+		return h.base
+	}
+	return u.Host
+}

@@ -1,0 +1,261 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/vst93/roost/internal/agent"
+	"github.com/vst93/roost/internal/hub"
+	"github.com/vst93/roost/internal/proto"
+)
+
+// hubFake is the hub's backend in these tests: no database, no child process,
+// no model. It is one value for all three hub interfaces, like the hub's own
+// tests use (internal/hub/hub_test.go).
+type hubFake struct {
+	sessions []proto.Session
+	events   map[string][]proto.Event
+	// sendErr makes a turn fail, so the client's error mapping can be checked
+	// against a real hub response rather than a made-up one.
+	sendErr error
+
+	mu   sync.Mutex
+	sent []agent.SendRequest
+}
+
+func (f *hubFake) List(context.Context, agent.ListOptions) ([]proto.Session, error) {
+	return f.sessions, nil
+}
+
+func (f *hubFake) Transcript(_ context.Context, id string, cur agent.Cursor, _ int) ([]proto.Event, agent.Cursor, error) {
+	events, ok := f.events[id]
+	if !ok {
+		return nil, cur, hub.ErrNotFound
+	}
+	next := cur
+	if len(events) > 0 {
+		next.SinceID = events[len(events)-1].ID
+	}
+	return events, next, nil
+}
+
+func (f *hubFake) Send(_ context.Context, req agent.SendRequest) (*agent.SendResult, error) {
+	f.mu.Lock()
+	f.sent = append(f.sent, req)
+	f.mu.Unlock()
+	if f.sendErr != nil {
+		return nil, f.sendErr
+	}
+	id := req.SessionID
+	if req.New {
+		id = "hub-new-session"
+	}
+	return &agent.SendResult{
+		SessionID: id,
+		Text:      "OK",
+		Events: []proto.SendEvent{
+			{Type: proto.EventAssistantText, Frame: "text", Text: "OK"},
+			{Type: proto.EventTurnResult, Frame: "result", Text: "OK"},
+		},
+	}, nil
+}
+
+func (f *hubFake) turns() []agent.SendRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]agent.SendRequest(nil), f.sent...)
+}
+
+// hubFixture is the fake backend the app tests read: two sessions, one with a
+// transcript.
+func hubFixture() *hubFake {
+	at := time.Now().Add(-3 * time.Minute)
+	return &hubFake{
+		sessions: []proto.Session{
+			{ID: "s1", Agent: "hermes", Title: "Fix the build", Source: "gui", UpdatedAt: &at, Status: proto.StatusDone},
+			{ID: "s2", Agent: "hermes", Title: "Ship it", Source: "tool", UpdatedAt: &at, Status: proto.StatusIdle},
+		},
+		events: map[string][]proto.Event{
+			"s1": {
+				{ID: 1, Type: proto.EventUserMessage, Role: "user", Text: "why is it red", Timestamp: at},
+				{ID: 2, Type: proto.EventAssistantText, Role: "assistant", Text: "fixed it", Timestamp: at},
+			},
+		},
+	}
+}
+
+// newHubServer serves the real hub (internal/hub) over httptest with a fake
+// backend: the client speaks the real endpoint shapes, and nothing leaves the
+// process.
+func newHubServer(t *testing.T, backend *hubFake, token string) *httptest.Server {
+	t.Helper()
+	srv, err := hub.New(
+		hub.Backend{Sessions: backend, Transcript: backend, Sender: backend},
+		hub.Options{Token: token, Version: "test"},
+	)
+	if err != nil {
+		t.Fatalf("hub.New: %v", err)
+	}
+	server := httptest.NewServer(srv)
+	t.Cleanup(server.Close)
+	return server
+}
+
+// TestHTTPSourceReads is ①: sessions and transcript come back as proto values.
+func TestHTTPSourceReads(t *testing.T) {
+	backend := hubFixture()
+	server := newHubServer(t, backend, "tok")
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	sessions, err := src.Sessions(ctx)
+	if err != nil {
+		t.Fatalf("Sessions: %v", err)
+	}
+	if len(sessions) != 2 || sessions[0].ID != "s1" || sessions[0].Title != "Fix the build" {
+		t.Fatalf("sessions = %+v, want the hub's two", sessions)
+	}
+	if sessions[0].Status != proto.StatusDone || sessions[0].UpdatedAt == nil {
+		t.Errorf("session = %+v, want its status and timestamp decoded", sessions[0])
+	}
+
+	events, err := src.Transcript(ctx, "s1")
+	if err != nil {
+		t.Fatalf("Transcript: %v", err)
+	}
+	if len(events) != 2 || events[1].Text != "fixed it" || events[1].Type != proto.EventAssistantText {
+		t.Fatalf("events = %+v, want the hub's two", events)
+	}
+
+	if _, err := src.Transcript(ctx, "nope"); err == nil {
+		t.Error("Transcript of an unknown session succeeded, want an error")
+	}
+}
+
+// TestHTTPSourceSend is ①'s write half: a resume and a new session, with the
+// turn's events delivered through OnEvent and its text taken from the result
+// frame.
+func TestHTTPSourceSend(t *testing.T) {
+	backend := hubFixture()
+	server := newHubServer(t, backend, "tok")
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+
+	var streamed []proto.SendEvent
+	res, err := src.Send(context.Background(), SendRequest{
+		SessionID: "s1",
+		Text:      "reply with exactly: OK",
+		OnEvent:   func(ev proto.SendEvent) error { streamed = append(streamed, ev); return nil },
+	})
+	if err != nil {
+		t.Fatalf("Send (resume): %v", err)
+	}
+	if res.SessionID != "s1" || res.Text != "OK" {
+		t.Errorf("resume = %+v, want s1 / OK", res)
+	}
+	if len(streamed) != 2 || streamed[1].Type != proto.EventTurnResult {
+		t.Errorf("streamed = %+v, want the turn's two frames", streamed)
+	}
+
+	res, err = src.Send(context.Background(), SendRequest{New: true, Cwd: "/tmp/roost-probe", Text: "hi"})
+	if err != nil {
+		t.Fatalf("Send (new): %v", err)
+	}
+	if res.SessionID != "hub-new-session" || res.Text != "OK" {
+		t.Errorf("new = %+v, want the id the hub created", res)
+	}
+
+	turns := backend.turns()
+	if len(turns) != 2 {
+		t.Fatalf("the hub ran %d turns, want 2", len(turns))
+	}
+	if turns[0].SessionID != "s1" || turns[0].New || turns[0].Text != "reply with exactly: OK" {
+		t.Errorf("resume turn = %+v", turns[0])
+	}
+	if !turns[1].New || turns[1].Cwd != "/tmp/roost-probe" || turns[1].Text != "hi" {
+		t.Errorf("new turn = %+v, want New in /tmp/roost-probe", turns[1])
+	}
+}
+
+// TestHTTPSourceSendError is the hub's own error envelope reaching the client as
+// a sentence: 502 keeps the hub's message (the project's rule is to report the
+// failure as it is).
+func TestHTTPSourceSendError(t *testing.T) {
+	backend := hubFixture()
+	backend.sendErr = errors.New("hermes: chat exited 1: boom")
+	server := newHubServer(t, backend, "tok")
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+
+	_, err := src.Send(context.Background(), SendRequest{SessionID: "s1", Text: "hi"})
+	if err == nil {
+		t.Fatal("Send succeeded, want the hub's failure")
+	}
+	if !strings.Contains(err.Error(), "hermes: chat exited 1: boom") {
+		t.Errorf("error = %q, want the hub's message in it", err)
+	}
+}
+
+// TestHTTPSourceUnauthorized is ②: a wrong token is one clear sentence, not a
+// status code.
+func TestHTTPSourceUnauthorized(t *testing.T) {
+	server := newHubServer(t, hubFixture(), "tok")
+
+	for _, token := range []string{"wrong", ""} {
+		src := newHTTPSource(hubConfig{URL: server.URL, Token: token})
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		sessions, err := src.Sessions(ctx)
+		cancel()
+		if err == nil {
+			t.Fatalf("token %q: Sessions succeeded, want 401", token)
+		}
+		if got := err.Error(); got != "hub rejected the token" {
+			t.Errorf("token %q: error = %q, want %q", token, got, "hub rejected the token")
+		}
+		if sessions != nil {
+			t.Errorf("token %q: sessions = %+v, want nil", token, sessions)
+		}
+	}
+}
+
+// TestHTTPSourceUnreachable is ③: nothing listening is "hub unreachable: addr".
+func TestHTTPSourceUnreachable(t *testing.T) {
+	// A port that was open a moment ago and is closed now: the kernel refuses
+	// the connection instead of the test waiting on a timeout.
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	addr := listener.Addr().String()
+	_ = listener.Close()
+
+	src := newHTTPSource(hubConfig{URL: "http://" + addr, Token: "tok"})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_, err = src.Sessions(ctx)
+	if err == nil {
+		t.Fatal("Sessions succeeded against a closed port")
+	}
+	if got := err.Error(); got != "hub unreachable: "+addr {
+		t.Errorf("error = %q, want %q", got, "hub unreachable: "+addr)
+	}
+}
+
+// TestHTTPSourceCancelIsNotAHubFailure: the Cancel button's context ends a turn
+// with context.Canceled, so the app can say "Cancelled." instead of blaming the
+// hub.
+func TestHTTPSourceCancelIsNotAHubFailure(t *testing.T) {
+	src := newHTTPSource(hubConfig{URL: "http://127.0.0.1:1", Token: "tok"})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := src.Sessions(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("error = %v, want context.Canceled", err)
+	}
+}

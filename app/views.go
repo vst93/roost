@@ -62,6 +62,59 @@ func sessionRow(s *state) func(item signal.Accessor[proto.Session], _ signal.Acc
 	}
 }
 
+// hubBar is the top strip: on the web, a Hub button at the right that opens the
+// settings panel (Hub URL, Token, Save); on the desktop, nothing at all (its
+// hub comes from ROOST_HUB, and an empty view costs no height).
+func hubBar(s *state) ui.Node {
+	if !s.hubPanel {
+		return ui.View(ui.ViewProps{Style: ui.Style{Height: ui.Pt(0)}})
+	}
+	return ui.Column(ui.Style{Padding: ui.Symmetric(6, 12), Gap: 6},
+		ui.Row(ui.Style{Gap: 8, Align: ui.AlignCenter, Justify: ui.JustifyEnd},
+			ui.Button(ui.ButtonProps{Title: ui.Val(hubLabel), OnPress: func() { s.toggleHub() }}),
+		),
+		ui.Show(s.hubOpen, func() ui.Node { return hubPanel(s) }),
+	)
+}
+
+// hubPanel is the hub settings: where the hub is, the token that unlocks it, and
+// Save. Saving stores both (localStorage on the web) and reconnects at once, so
+// the session list under it is the new hub's.
+func hubPanel(s *state) ui.Node {
+	return ui.View(ui.ViewProps{
+		Keys: ui.KeyMap{ui.Cmd("enter"): func() { s.saveHub() }},
+		Style: ui.Style{
+			Padding:      ui.Symmetric(10, 12),
+			Gap:          6,
+			Background:   colors.SecondaryBackground,
+			CornerRadius: 8,
+		},
+	},
+		ui.TextField(ui.TextFieldProps{
+			Value:          s.hubURL,
+			Placeholder:    ui.Val(hubURLLabel),
+			Autocorrect:    ui.AutocorrectNo,
+			Autocapitalize: ui.CapitalizeNone,
+			Style:          ui.Style{Lines: 1},
+		}),
+		ui.TextField(ui.TextFieldProps{
+			Value:          s.hubToken,
+			Placeholder:    ui.Val(hubTokenLabel),
+			Secure:         true,
+			Autocorrect:    ui.AutocorrectNo,
+			Autocapitalize: ui.CapitalizeNone,
+			OnSubmit:       func() { s.saveHub() },
+			Style:          ui.Style{Lines: 1},
+		}),
+		ui.Row(ui.Style{Gap: 8, Align: ui.AlignCenter},
+			ui.Button(ui.ButtonProps{Title: ui.Val(saveLabel), OnPress: func() { s.saveHub() }}),
+			ui.Show(signal.Func(func() bool { return s.hubErr.Get() != "" }), func() ui.Node {
+				return ui.Text(s.hubErr, ui.Style{Font: fonts.Caption, Color: colors.Red, Lines: 2})
+			}),
+		),
+	)
+}
+
 // divider is the hairline between the panes.
 func divider() ui.Node {
 	return ui.View(ui.ViewProps{Style: ui.Style{Width: ui.Pt(1), Background: colors.Separator}})
@@ -72,9 +125,15 @@ func divider() ui.Node {
 func transcriptPane(s *state) ui.Node {
 	hasTarget := signal.Func(func() bool { return s.canCompose() })
 	return ui.Column(ui.Style{Grow: 1},
-		ui.Show(signal.Func(func() bool { return !s.canCompose() }), func() ui.Node {
+		// The web build with no hub yet: say what to do, not nothing. This is the
+		// state M3-H1 could only report as an error (docs/M3-H1.md §3.1).
+		ui.Show(signal.Func(func() bool { return !s.connected.Get() }), func() ui.Node {
 			return ui.View(ui.ViewProps{Style: ui.Style{Grow: 1, Justify: ui.JustifyCenter, Align: ui.AlignCenter}},
-				ui.Text(ui.Val("Pick a session"), ui.Style{Font: fonts.Body, Color: colors.SecondaryLabel}))
+				ui.Text(ui.Val(hubNeededText), ui.Style{Font: fonts.Body, Color: colors.SecondaryLabel}))
+		}),
+		ui.Show(signal.Func(func() bool { return s.connected.Get() && !s.canCompose() }), func() ui.Node {
+			return ui.View(ui.ViewProps{Style: ui.Style{Grow: 1, Justify: ui.JustifyCenter, Align: ui.AlignCenter}},
+				ui.Text(ui.Val(pickText), ui.Style{Font: fonts.Body, Color: colors.SecondaryLabel}))
 		}),
 		ui.Show(hasTarget, func() ui.Node {
 			// The list node is kept so a turn's answer can scroll into view.

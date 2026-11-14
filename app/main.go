@@ -1,6 +1,15 @@
-// Command roost is the roost client (M3-H2): a two-pane Asuka app that reads the
-// Hermes sessions from ~/.hermes/state.db (opened read-only) and, from this
-// milestone on, sends one user turn through the M1-H headless channel.
+// Command roost is the roost client: a two-pane Asuka app that lists the agent's
+// sessions, shows a transcript, and sends one user turn through the M1-H
+// headless channel (M3-H2).
+//
+// Where the data comes from is the build's choice (M4-H2, source.go / config.go):
+//
+//   - the desktop build reads ~/.hermes/state.db directly, opened read-only —
+//     every milestone before M4-H2 — unless ROOST_HUB is set, in which case it
+//     speaks the hub's HTTP API instead;
+//   - the web build always speaks the hub's HTTP API (docs/M4-H1.md), because a
+//     browser cannot open state.db at all (docs/M3-H1.md §3.1). It has a Hub
+//     panel (top right) that stores the URL and token in localStorage.
 //
 // Left: the sessions. Right: the selected session's transcript and, under it,
 // the composer (a multi-line field, Send, Cancel). Send runs in a goroutine and
@@ -18,6 +27,7 @@ import (
 	"maps"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/asuka/app"
@@ -35,7 +45,8 @@ import (
 const queryTimeout = 20 * time.Second
 
 // The UI's words. The M3-H2 spec fixes them, because the coordinator drives the
-// window with text-based automation (xdotool): changing one breaks that.
+// window with text-based automation (xdotool): changing one breaks that. M4-H2
+// adds the web build's hub panel, whose four words are fixed the same way.
 const (
 	refreshLabel  = "Refresh"
 	newLabel      = "New session"
@@ -44,6 +55,13 @@ const (
 	placeholder   = "Message the agent…"
 	sendingLabel  = "Sending…"
 	cancelledText = "Cancelled."
+	// The hub panel (web): the button, its two fields, its Save.
+	hubLabel      = "Hub"
+	hubURLLabel   = "Hub URL"
+	hubTokenLabel = "Token"
+	saveLabel     = "Save"
+	hubNeededText = "Set a hub to continue"
+	pickText      = "Pick a session"
 	// newTitle is the transcript header while a new session is being composed.
 	// It is deliberately not "New session": that is the button's text, and a
 	// window with the same text twice is ambiguous to a text-driven click.
@@ -58,10 +76,26 @@ type row struct {
 	Ev  proto.Event
 }
 
-// state is the app's signals. It is made once, in AppWith, because a component
+// state is the app's signals. It is made once, in newApp, because a component
 // runs once: everything after that is signals.
 type state struct {
-	src Source
+	// src is the Source in use. It is replaced at runtime by the web build's
+	// hub panel (Save), so it is read under a lock: the loaders read it from
+	// their goroutines while the main thread may swap it.
+	src   Source
+	srcMu sync.RWMutex
+
+	// M4-H2: the hub settings (web only; the desktop build's hub is the
+	// environment's, so its panel is off).
+	hubPanel  bool
+	connect   func(hubConfig) (Source, error)
+	save      func(hubConfig) error
+	newCwd    func() string
+	hubURL    *signal.Signal[string]
+	hubToken  *signal.Signal[string]
+	hubOpen   *signal.Signal[bool]
+	hubErr    *signal.Signal[string]
+	connected *signal.Signal[bool] // there is a Source: a hub, or the direct read
 
 	sessions *signal.Signal[[]proto.Session]
 	loading  *signal.Signal[bool]
@@ -90,18 +124,25 @@ type state struct {
 	trList ui.Node // the transcript list, for ScrollToEnd
 	cancel context.CancelFunc
 	turn   int // the in-flight turn's generation: stale posts are dropped
+	// listGen is the session-list generation: a load started before a hub was
+	// saved must not overwrite the list the new hub loaded.
+	listGen int
 	// turnTarget is the session the running turn belongs to ("" for a new one),
 	// so its frames land in that session's view and nowhere else.
 	turnTarget string
 }
 
-// App is the root component: the Hermes source, as the app runs.
-func App() ui.Node { return AppWith(newSource()) }
+// App is the root component: this build's Source (desktop: state.db, or the hub
+// when ROOST_HUB is set; web: the hub, with its settings panel).
+func App() ui.Node { return newApp(defaultConfig()) }
 
-// AppWith is App over any Source; tests pass a fake.
-func AppWith(src Source) ui.Node {
+// AppWith is App over any Source; tests pass a fake. It has no hub panel: a
+// fixed Source has nothing to configure.
+func AppWith(src Source) ui.Node { return newApp(appConfig{src: src}) }
+
+// newApp builds the app over a config (config.go).
+func newApp(cfg appConfig) ui.Node {
 	s := &state{
-		src:       src,
 		sessions:  signal.NewFunc([]proto.Session(nil), nil),
 		loading:   signal.New(false),
 		listErr:   signal.New(""),
@@ -114,15 +155,52 @@ func AppWith(src Source) ui.Node {
 		sending:   signal.New(false),
 		sendErr:   signal.New(""),
 		newDraft:  signal.New(false),
+		hubURL:    signal.New(""),
+		hubToken:  signal.New(""),
+		hubOpen:   signal.New(false),
+		hubErr:    signal.New(""),
+		connected: signal.New(false),
 	}
+	s.applyConfig(cfg)
 	s.loadSessions()
 	return ui.SafeArea(ui.Style{Grow: 1},
-		ui.Row(ui.Style{Grow: 1},
-			sessionsPane(s),
-			divider(),
-			transcriptPane(s),
+		ui.Column(ui.Style{Grow: 1},
+			hubBar(s),
+			ui.Row(ui.Style{Grow: 1},
+				sessionsPane(s),
+				divider(),
+				transcriptPane(s),
+			),
 		),
 	)
+}
+
+// applyConfig installs a config's Source and hub settings. It runs on the main
+// thread, before the first load.
+func (s *state) applyConfig(cfg appConfig) {
+	s.setSource(cfg.src)
+	s.hubPanel = cfg.hubPanel
+	s.connect = cfg.connect
+	s.save = cfg.save
+	s.newCwd = cfg.newCwd
+	s.hubURL.Set(cfg.hub.URL)
+	s.hubToken.Set(cfg.hub.Token)
+	s.connected.Set(cfg.src != nil)
+}
+
+// source is the Source in use, nil when the web build has no hub yet.
+func (s *state) source() Source {
+	s.srcMu.RLock()
+	defer s.srcMu.RUnlock()
+	return s.src
+}
+
+// setSource swaps the Source. The main thread only; a loader that read the old
+// one keeps using it (its result is dropped by listGen).
+func (s *state) setSource(src Source) {
+	s.srcMu.Lock()
+	s.src = src
+	s.srcMu.Unlock()
 }
 
 func main() {
@@ -140,17 +218,30 @@ func (s *state) loadSessions() {
 	if s.loading.Peek() {
 		return
 	}
+	src := s.source()
+	if src == nil {
+		// No hub yet (the web build's first run). That is a state, not an error:
+		// the main area says "Set a hub to continue" and the Hub panel is how
+		// out of it.
+		s.sessions.Set(nil)
+		s.listErr.Set("")
+		return
+	}
+	gen := s.listGen
 	s.loading.Set(true)
 	s.listErr.Set("")
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
 		defer cancel()
-		sessions, err := s.src.Sessions(ctx)
+		sessions, err := src.Sessions(ctx)
 		if err == nil {
 			// The M3-H1 acceptance log: how many sessions the app saw.
 			log.Printf("roost: loaded %d sessions", len(sessions))
 		}
 		ui.Post(func() {
+			if gen != s.listGen {
+				return // a hub was saved while this read ran: its list wins
+			}
 			s.loading.Set(false)
 			if err != nil {
 				s.listErr.Set(err.Error())
@@ -182,11 +273,15 @@ func (s *state) selectSession(id string) {
 // screen until then (a send's live bubbles stay visible while the authoritative
 // read is on its way).
 func (s *state) fetchTranscript(id string) {
+	src := s.source()
+	if src == nil {
+		return
+	}
 	s.trLoading.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
 		defer cancel()
-		events, err := s.src.Transcript(ctx, id)
+		events, err := src.Transcript(ctx, id)
 		ui.Post(func() {
 			// A second click may have landed while this one read; keep the newer
 			// selection's data and drop this result.
@@ -256,7 +351,7 @@ func (s *state) scrollToEnd() {
 // and only a Get subscribes them to the two signals (a Peek inside an accessor
 // tracks nothing, so the composer would never re-enable).
 func (s *state) canCompose() bool {
-	return s.selected.Get() != "" || s.newDraft.Get()
+	return s.connected.Get() && (s.selected.Get() != "" || s.newDraft.Get())
 }
 
 // send starts one turn: the field's text to the selected session, or to a new
@@ -268,13 +363,17 @@ func (s *state) send() {
 	if s.sending.Peek() {
 		return
 	}
+	src := s.source()
+	if src == nil {
+		return
+	}
 	text := strings.TrimSpace(s.draft.Peek())
 	if text == "" || !s.canCompose() {
 		return
 	}
 	req := SendRequest{SessionID: s.selected.Peek(), Text: text}
 	if s.newDraft.Peek() {
-		req = SendRequest{New: true, Cwd: homeDir(), Text: text}
+		req = SendRequest{New: true, Cwd: s.newSessionCwd(), Text: text}
 	}
 
 	s.turn++
@@ -312,7 +411,7 @@ func (s *state) send() {
 	}
 
 	go func() {
-		res, err := s.src.Send(ctx, req)
+		res, err := src.Send(ctx, req)
 		ui.Post(func() {
 			cancel()
 			if s.turn != turn {
@@ -399,4 +498,72 @@ func homeDir() string {
 		return h
 	}
 	return "."
+}
+
+// newSessionCwd is where a new session is created: the user's home on the
+// desktop, and nothing on the web, where the hub's own adapter picks (a browser
+// has no home directory to speak of).
+func (s *state) newSessionCwd() string {
+	if s.newCwd != nil {
+		return s.newCwd()
+	}
+	return homeDir()
+}
+
+// toggleHub opens or closes the settings panel.
+func (s *state) toggleHub() {
+	s.hubOpen.Set(!s.hubOpen.Peek())
+}
+
+// saveHub applies the panel's values: remember them, build the Source they
+// name, and reload the list from it. It runs on the main thread and only sets
+// signals; the load itself is a goroutine (loadSessions).
+//
+// A save that cannot reach the hub still succeeds here: the address is stored,
+// the list load reports "hub unreachable: …", and the user can fix the typo in
+// the panel instead of losing what they typed.
+func (s *state) saveHub() {
+	cfg := hubConfig{
+		URL:   normalizeHubURL(s.hubURL.Peek()),
+		Token: strings.TrimSpace(s.hubToken.Peek()),
+	}
+	if !cfg.configured() {
+		s.hubErr.Set(errHubIncomplete.Error())
+		return
+	}
+	var src Source
+	if s.connect != nil {
+		built, err := s.connect(cfg)
+		if err != nil {
+			s.hubErr.Set(err.Error())
+			return
+		}
+		src = built
+	}
+	if s.save != nil {
+		if err := s.save(cfg); err != nil {
+			// The hub works for this run; only the memory of it is lost, so this
+			// is a log line, not a modal.
+			log.Printf("roost: could not save the hub settings: %v", err)
+		}
+	}
+	s.hubURL.Set(cfg.URL)
+	s.hubErr.Set("")
+	s.hubOpen.Set(false)
+	s.setSource(src)
+	s.connected.Set(src != nil)
+
+	// Drop what belonged to the previous hub, and make any in-flight load's
+	// result stale.
+	s.listGen++
+	s.loading.Set(false)
+	s.selected.Set("")
+	s.newDraft.Set(false)
+	s.open.Set(map[int]bool{})
+	s.trErr.Set("")
+	s.sendErr.Set("")
+	s.evs = nil
+	s.live = 0
+	s.setRows()
+	s.loadSessions()
 }
