@@ -53,7 +53,7 @@
 - 硬约束与风险：
   1. **移动端不能 fork 进程、连不了别人机器的 unix socket** → 移动端只能是网络客户端。Go 的 `x/crypto/ssh` 是纯 Go，所以「手机直连 SSH 跑 `herdr` CLI」技术上可行（keinstn/drover 已这么做：Flutter、无服务端），但它拿不到常驻子进程／事件订阅／推送 —— 见 D1。
   2. iOS 构建/签名离开 Mac 做不了 → 后置，或用 macOS CI runner。
-  3. Asuka 极新、API 会变、社区极小、无先例 → 必须做**接口隔离**（UI 层薄），并保留 Web 端作为零成本兜底前端。
+  3. Asuka 极新、API 会变、社区极小、无先例 → 必须做**接口隔离**（UI 层薄）。⚠️ **Web 端不能直读 `state.db`**（`modernc.org/sqlite` 没有 js/wasm 构建，M3-H1 实测报错）→ Web 端必须走 hub 的网络源，不能当「零成本兜底」。
 
 ---
 
@@ -197,7 +197,7 @@ roost/
 
 - ✅ **名称**：`roost`（roostd / roost / repo vst93/roost / dev.vst93.roost）。
 - ✅ **有 Mac 可用** → iOS 走真机/模拟器本地构建，不必依赖 CI runner（但 Linux 上仍只能开发 Android/桌面/Web）。
-- ⏸ **下一步**：等 M0 任务书（hub 只读 + Asuka 桌面/Web 显示会话与 transcript）。
+- 🔄 **进度**：见 §10（M0-H / M1-H / M3-H1 已落地）。
 
 ---
 
@@ -216,3 +216,15 @@ roost/
 **部分保留意见（D1）**：评审建议「直连优先、hub 可选」。本稿采纳其**可达性**部分（远端优先 SSH 隧道 / Tailscale，不自研中继；移动端可降级为直连 SSH 跑 CLI 看会话），但不接受「hub 可选」—— 常驻 headless 子进程（`codex app-server`、`pi --mode rpc`）、事件订阅、推送、离线续传都只能活在 hub 里。结论：**hub 是唯一实现，但不能为它自造一套网络层。**
 
 **仍未验证、留待 M0 实证的**：herdr-core（本机未装）与 TUI 是否真不互通；dsh 的全部接入面（本机未装）；Alma 现状（本轮未上网复核）；`done` 语义在各 client 间的一致性。
+
+---
+
+## 10. 实施进度（每段都已 push，判据均为协调方自己复跑）
+
+| 阶段 | 内容 | 提交 | 已验证 |
+|---|---|---|---|
+| **M0-H** | Hermes 只读适配器：`sessions` / `transcript` / `search`（state.db `mode=ro`） | `900a564` | 194 条非后台会话、3058 全量；transcript 183 事件；FTS 命中 50；写入被拒（单测） |
+| **M1-H** | 发消息 / 新建会话：`hermes chat --format stream-json` 子进程 + 帧解析 | `15243c6` | 新建会话 → `OK`；同会话追加 → `AGAIN`，state.db 消息 2→4；超时杀进程组；`--id/--new` 互斥 |
+| **M3-H1** | Asuka 最小 UI（只读）：会话列表 + transcript 折叠工具行 | 见本节提交 | `go build`/`vet`/`test` 全绿；`asuka build linux|web` 成功；Xvfb 下真实数据 194 会话、点选后 transcript 渲染（截图验证） |
+
+**M3-H1 的架构修正**：Web(WASM) 端读不了 `state.db`（驱动无 js/wasm 构建），所以 §1.4 的「Web 端零成本兜底」不成立；Web 与移动端一样**必须经 hub**。这反过来加强了 D1：hub 不是可选优化，而是 Web/移动的唯一数据来源。

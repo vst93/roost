@@ -1,0 +1,158 @@
+package main
+
+import (
+	"time"
+
+	"github.com/egoist/asuka/colors"
+	"github.com/egoist/asuka/fonts"
+	"github.com/egoist/asuka/signal"
+	"github.com/egoist/asuka/ui"
+
+	"github.com/vst93/roost/internal/proto"
+	rui "github.com/vst93/roost/internal/ui"
+)
+
+// sessionsPane is the left column: Refresh, the count, and the session list.
+func sessionsPane(s *state) ui.Node {
+	return ui.Column(ui.Style{Width: ui.Pt(340), Gap: 8, Padding: ui.Symmetric(10, 12)},
+		ui.Row(ui.Style{Gap: 8, Align: ui.AlignCenter},
+			ui.Button(ui.ButtonProps{Title: ui.Val("Refresh"), OnPress: func() { s.loadSessions() }}),
+			ui.Text(signal.Func(func() string { return rui.CountLabel(len(s.sessions.Get())) }),
+				ui.Style{Font: fonts.Caption, Color: colors.SecondaryLabel, Lines: 1}),
+		),
+		ui.Show(s.loading, func() ui.Node {
+			return ui.Text(ui.Val("Loading…"), ui.Style{Font: fonts.Caption, Color: colors.SecondaryLabel})
+		}),
+		ui.Show(signal.Func(func() bool { return s.listErr.Get() != "" }), func() ui.Node {
+			return ui.Text(s.listErr, ui.Style{Font: fonts.Caption, Color: colors.Red, Lines: 4})
+		}),
+		ui.List(ui.ListProps{
+			Appearance: ui.ListBare,
+			Style:      ui.Style{Grow: 1},
+		}, s.sessions, func(sess proto.Session) string { return sess.ID }, sessionRow(s)),
+	)
+}
+
+// sessionRow is one list row: title, then "source · relative time · status".
+func sessionRow(s *state) func(item signal.Accessor[proto.Session], _ signal.Accessor[int]) ui.Node {
+	return func(item signal.Accessor[proto.Session], _ signal.Accessor[int]) ui.Node {
+		return ui.View(ui.ViewProps{
+			OnPress: func() { s.selectSession(item.Get().ID) },
+			Style: ui.StyleFunc(func() ui.Style {
+				style := ui.Style{Padding: ui.Symmetric(8, 10), Gap: 2, CornerRadius: 8}
+				if s.selected.Get() == item.Get().ID {
+					style.Background = colors.SecondaryBackground
+				}
+				return style
+			}),
+		},
+			ui.Text(signal.Func(func() string { return rui.SessionTitle(item.Get()) }),
+				ui.Style{Font: fonts.Headline, Lines: 1}),
+			ui.Text(signal.Func(func() string { return rui.SessionSubtitle(item.Get(), time.Now()) }),
+				ui.StyleFunc(func() ui.Style {
+					return ui.Style{Font: fonts.Caption, Color: toneColor(rui.StatusTone(item.Get().Status)), Lines: 1}
+				})),
+		)
+	}
+}
+
+// divider is the hairline between the panes.
+func divider() ui.Node {
+	return ui.View(ui.ViewProps{Style: ui.Style{Width: ui.Pt(1), Background: colors.Separator}})
+}
+
+// transcriptPane is the right column: the empty state, the error, or the events.
+func transcriptPane(s *state) ui.Node {
+	return ui.Column(ui.Style{Grow: 1},
+		ui.Show(signal.Func(func() bool { return s.selected.Get() == "" }), func() ui.Node {
+			return ui.View(ui.ViewProps{Style: ui.Style{Grow: 1, Justify: ui.JustifyCenter, Align: ui.AlignCenter}},
+				ui.Text(ui.Val("Pick a session"), ui.Style{Font: fonts.Body, Color: colors.SecondaryLabel}))
+		}),
+		ui.Show(signal.Func(func() bool { return s.selected.Get() != "" }), func() ui.Node {
+			return ui.Column(ui.Style{Grow: 1, Padding: ui.Symmetric(10, 14), Gap: 6},
+				ui.Text(signal.Func(func() string { return s.selectedTitle() }),
+					ui.Style{Font: fonts.Headline, Lines: 1}),
+				ui.Show(s.trLoading, func() ui.Node {
+					return ui.Text(ui.Val("Loading…"), ui.Style{Font: fonts.Caption, Color: colors.SecondaryLabel})
+				}),
+				ui.Show(signal.Func(func() bool { return s.trErr.Get() != "" }), func() ui.Node {
+					return ui.Text(s.trErr, ui.Style{Font: fonts.Caption, Color: colors.Red, Lines: 4})
+				}),
+				ui.List(ui.ListProps{
+					Appearance: ui.ListBare,
+					Style:      ui.Style{Grow: 1},
+				}, s.rows, func(r row) int { return r.Idx }, transcriptRow(s)),
+			)
+		}),
+	)
+}
+
+// transcriptRow renders one event: prose, or a tool line folded to one row.
+func transcriptRow(s *state) func(item signal.Accessor[row], _ signal.Accessor[int]) ui.Node {
+	return func(item signal.Accessor[row], _ signal.Accessor[int]) ui.Node {
+		ev := func() proto.Event { return item.Get().Ev }
+		return ui.View(ui.ViewProps{Style: ui.Style{Padding: ui.Symmetric(6, 0), Gap: 2}},
+			// "You" / "Assistant" / "thinking"; tool lines have no author line.
+			ui.Show(signal.Func(func() bool { return rui.Author(ev()) != "" }), func() ui.Node {
+				return ui.Text(signal.Func(func() string { return rui.Author(ev()) }),
+					ui.Style{Font: fonts.Caption.Weighted(fonts.Semibold), Color: colors.SecondaryLabel})
+			}),
+			ui.Show(signal.Func(func() bool { return rui.Foldable(ev()) }),
+				func() ui.Node { return toolRow(s, item) },
+				func() ui.Node { return proseRow(item) }),
+		)
+	}
+}
+
+// toolRow is a tool call or result: one line ("▸ web_search") that opens to the
+// first 500 characters of its text.
+func toolRow(s *state, item signal.Accessor[row]) ui.Node {
+	return ui.View(ui.ViewProps{
+		OnPress: func() { s.toggle(item.Get().Idx) },
+		Style:   ui.Style{Padding: ui.Symmetric(2, 0), Gap: 4},
+	},
+		ui.Text(signal.Func(func() string {
+			return rui.FoldLabel(item.Get().Ev, s.open.Get()[item.Get().Idx])
+		}), ui.Style{Font: fonts.Callout, Color: colors.Accent, Lines: 1}),
+		ui.Show(signal.Func(func() bool { return s.open.Get()[item.Get().Idx] }), func() ui.Node {
+			return ui.Text(signal.Func(func() string { return rui.EventText(item.Get().Ev) }),
+				ui.Style{Font: fonts.Footnote, Color: colors.SecondaryLabel})
+		}),
+	)
+}
+
+// proseRow is a message's or a thinking block's text; thinking is de-emphasized.
+func proseRow(item signal.Accessor[row]) ui.Node {
+	return ui.Text(signal.Func(func() string { return item.Get().Ev.Text }), ui.StyleFunc(func() ui.Style {
+		if rui.Muted(item.Get().Ev) {
+			return ui.Style{Font: fonts.Callout, Color: colors.SecondaryLabel}
+		}
+		return ui.Style{Font: fonts.Body}
+	}))
+}
+
+// selectedTitle is the transcript header: the selected session's title.
+func (s *state) selectedTitle() string {
+	id := s.selected.Get()
+	for _, sess := range s.sessions.Get() {
+		if sess.ID == id {
+			return rui.SessionTitle(sess)
+		}
+	}
+	return id
+}
+
+// toneColor maps the toolkit-free Tone of internal/ui onto Asuka's semantic
+// colors (which follow the platform's dark mode and accent).
+func toneColor(t rui.Tone) ui.Color {
+	switch t {
+	case rui.TonePositive:
+		return colors.Green
+	case rui.ToneAccent:
+		return colors.Accent
+	case rui.ToneWarn:
+		return colors.Orange
+	default:
+		return colors.SecondaryLabel
+	}
+}
