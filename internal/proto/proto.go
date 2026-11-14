@@ -76,6 +76,10 @@ type Event struct {
 	Text      string    `json:"text"`
 	ToolName  string    `json:"tool_name"`
 	Timestamp time.Time `json:"timestamp"`
+	// SessionID names the session a pushed event is about (M6-H3). It is
+	// omitted for transcript events, where the id is already in the URL, and
+	// present on the SSE feed, which carries many sessions on one channel.
+	SessionID string `json:"session_id,omitempty"`
 }
 
 // Tokens is the token accounting a headless turn reports in its terminal frame.

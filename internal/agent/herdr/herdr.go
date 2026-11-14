@@ -86,6 +86,17 @@ type Adapter struct {
 	sockEnd    sock.Endpoint
 	sockErr    error
 	channel    string
+
+	// Watch state (M6-H3). wmu guards everything below and the status cache;
+	// it is separate from mu so a fan-out never waits on socket discovery.
+	wmu      sync.Mutex
+	wctx     context.Context
+	wstop    context.CancelFunc
+	wsubs    map[chan proto.Event]struct{}
+	wstarted bool
+	werr     error
+	wseen    map[string]int
+	status   map[string]statusCache
 }
 
 // Open resolves the herdr executable. Unlike the file-based adapters there is
@@ -111,9 +122,10 @@ func Open(binPath string) (*Adapter, error) {
 // Name implements agent.Adapter.
 func (a *Adapter) Name() string { return AgentName }
 
-// Close implements agent.Adapter: it drops the socket connections this adapter
-// opened. Nothing else is held between calls.
+// Close implements agent.Adapter: it ends the event subscription and drops the
+// socket connections this adapter opened. Nothing else is held between calls.
 func (a *Adapter) Close() error {
+	a.stopWatch()
 	a.mu.Lock()
 	client := a.sockClient
 	a.mu.Unlock()
@@ -123,11 +135,12 @@ func (a *Adapter) Close() error {
 	return nil
 }
 
-// Capabilities implements agent.Adapter. List and read come from herdr; send is
-// the one write this adapter declares, and it is gated twice: by the adapter
-// (ProbeWorkspace) and by the CLI flag that sets it.
+// Capabilities implements agent.Adapter. List and read come from herdr; watch is
+// the socket's push channel (M6-H3), which is a real subscription, not a poll.
+// Send is the one write this adapter declares, and it is gated twice: by the
+// adapter (ProbeWorkspace) and by the CLI flag that sets it.
 func (a *Adapter) Capabilities() agent.Cap {
-	return agent.CapList | agent.CapRead | agent.CapSend
+	return agent.CapList | agent.CapRead | agent.CapWatch | agent.CapSend
 }
 
 // Search implements agent.Adapter by refusing: the capability is not declared,

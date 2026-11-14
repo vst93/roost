@@ -247,5 +247,6 @@ roost/
 | **M6-H1** | herdr TUI 只读适配器：`agent list` 列表/状态 + 按 `agent_session` 路由读 transcript（pi jsonl / codex rollout），未知才退到 pane 原文 | 见本节提交 | 1 个 pane agent（`w3B:p1` / `herdr:pi` / `done`）；transcript 1455 事件（user 8 / assistant 196 / tool_result 1251），**无 TUI 边框字符**；hub 同源；收尾 `herdr agent list` 状态未变（D0） |
 | **M2-D0** | 无感原则落地：codex 不再默认 `--skip-git-repo-check`（改 `--allow-non-git`）、非致命警告降级 `meta`、外部会话 chip + 二次确认、header 通道标签 | 见本节提交 | 默认 argv 无该 flag、`--dry-run` 对比通过；codex 拒绝原文透出；5 个 UI 用例（external chip / 二次确认 / 重置 / 通道）全绿；`local · state.db` 可见 |
 | **M6-H2** | herdr 走 socket：JSON-RPC（字符串 id、换行分隔）、socket 发现（含登录 shell 兜底）、CLI 回退、`agent.prompt` 发送（四道闸） | 见本节提交 | socket 通道与 `herdr agent list` 逐字段一致；`HERDR_SOCKET_PATH=/nonexistent` 自动退 CLI；探针 workspace `w3E` 发送 → pane 第 21 行恰好 `HERDR-OK`；对 `w3B:p1` 硬拒；清理后 workspace 3 个、agent 1 个、`completion_seq` 74 未变 |
+| **M6-H3** | herdr 事件订阅 → 真 SSE：`pane.agent_status_changed` 映射 `status`、状态缓存进 `List()`、断线重连发 `resubscribed`；hub `/events` 转发真事件 + 心跳 | 见本节提交 | banner `events: subscribed (4 methods)`；18s `curl -N` 收到 **真实 `status` 事件 `unknown→done`（w3B:p1）**；`sessions` 同步为 `done`；只发过 `agent.list` + `events.subscribe`（只读代理证据） |
 
 **M3-H1 的架构修正**：Web(WASM) 端读不了 `state.db`（驱动无 js/wasm 构建），所以 §1.4 的「Web 端零成本兜底」不成立；Web 与移动端一样**必须经 hub**。这反过来加强了 D1：hub 不是可选优化，而是 Web/移动的唯一数据来源。

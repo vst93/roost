@@ -272,7 +272,11 @@ func (c *Client) release(cn *conn) {
 	c.mu.Unlock()
 }
 
-func (c *Client) dial(ctx context.Context) (*conn, error) {
+// dialRaw opens one socket without starting a reader goroutine. It is what
+// both the pooled request path and the streaming subscriber (subscribe.go) use:
+// a subscription must read every frame itself, so it cannot share the id-routed
+// reader of a pooled conn.
+func (c *Client) dialRaw(ctx context.Context) (net.Conn, error) {
 	if runtime.GOOS == "windows" {
 		// Named pipes need golang.org/x/sys, and this package is stdlib-only on
 		// purpose (D0: no new dependency for a transport that has a CLI
@@ -293,6 +297,14 @@ func (c *Client) dial(ctx context.Context) (*conn, error) {
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: dial %s: %v", ErrUnavailable, path, err)
+	}
+	return nc, nil
+}
+
+func (c *Client) dial(ctx context.Context) (*conn, error) {
+	nc, err := c.dialRaw(ctx)
+	if err != nil {
+		return nil, err
 	}
 	cn := &conn{
 		nc:      nc,

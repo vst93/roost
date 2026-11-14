@@ -85,7 +85,13 @@ func (a *Adapter) List(ctx context.Context, opt agent.ListOptions) ([]proto.Sess
 		if e.PaneID == "" {
 			continue // unroutable: without a pane id nothing can be read later
 		}
-		out = append(out, e.session())
+		s := e.session()
+		// A pushed status is fresher than this list answer (herdr emits the
+		// event from the same state the list reads, so a disagreement means the
+		// list answer was already in flight). The list seeds the cache for the
+		// next event's "from" only when the push has nothing for that pane.
+		s.Status = a.mergeStatus(e.PaneID, s.Status)
+		out = append(out, s)
 		if limit > 0 && len(out) >= limit {
 			break
 		}

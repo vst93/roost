@@ -34,10 +34,14 @@ import (
 
 // Backend is the adapter surface the hub drives. Each field may be satisfied by
 // the same value; tests often use one fake for all three.
+//
+// Watch is optional (M6-H3): nil means the adapter has no push channel and
+// /api/v1/events stays a heartbeat, exactly as it was before the feed existed.
 type Backend struct {
 	Sessions   SessionsLister
 	Transcript TranscriptReader
 	Sender     Sender
+	Watch      Watcher
 }
 
 // SessionsLister lists sessions (GET /api/v1/sessions, GET /healthz).
@@ -54,6 +58,17 @@ type TranscriptReader interface {
 // Sender runs one headless turn (POST /api/v1/sessions, POST .../send).
 type Sender interface {
 	Send(ctx context.Context, req agent.SendRequest) (*agent.SendResult, error)
+}
+
+// Watcher is the push feed behind GET /api/v1/events: one channel of events,
+// already mapped to proto, closed when ctx is done.
+//
+// The hub does not care how the events are produced (a herdr subscription, a
+// poll folded into a channel, a fake in a test). It only requires that
+// cancelling ctx ends the producer: a disconnected SSE client must not leave a
+// goroutine behind (docs/PRINCIPLES.md rule 8).
+type Watcher interface {
+	Watch(ctx context.Context) (<-chan proto.Event, error)
 }
 
 // Errors an adapter can wrap to steer the HTTP status code. Anything else is
@@ -483,11 +498,24 @@ func (s *Server) writeSendResult(w http.ResponseWriter, status int, res *agent.S
 	writeJSON(w, status, sendResponse{SessionID: res.SessionID, Events: events})
 }
 
-// handleEvents is the SSE endpoint. M4-H1 ships the transport, not the feed: it
-// sends a comment heartbeat every Heartbeat (and one immediately, so a client
-// sees liveness without waiting 15 s) and nothing else. Real events arrive in a
-// later milestone; the format is deliberately the final one so clients do not
-// have to change.
+// handleEvents is the SSE endpoint: the push feed when the adapter has one
+// (M6-H3), a heartbeat-only stream when it does not.
+//
+// Wire format (unchanged since M4-H1, so a client written then still works):
+//
+//	: roost hub events
+//	: ping
+//	event: status
+//	data: {"type":"status","session_id":"w3B:p1","text":"idle→working", …}
+//
+// The comment line is a heartbeat: `: ping` every Heartbeat (15 s by default)
+// and one immediately, so a client knows the stream is alive without waiting
+// for the first event. Comments are ignored by EventSource and by curl -N shows
+// them, which is exactly what an operator wants while debugging.
+//
+// The producer is bound to r.Context(), so a client that disconnects cancels
+// the subscription and every goroutine behind it. The handler itself returns on
+// the same signal; nothing is left running.
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -501,7 +529,23 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Accel-Buffering", "no") // nginx: do not buffer the stream
 	w.WriteHeader(http.StatusOK)
 
-	if _, err := io.WriteString(w, ": roost hub events (M4-H1: heartbeat only, no live feed yet)\n\n"); err != nil {
+	// Subscribe before the preamble is written, so the first real event cannot
+	// slip between "headers sent" and "watch started".
+	var events <-chan proto.Event
+	header := ": roost hub events (heartbeat only: this adapter has no push feed)\n\n"
+	if s.backend.Watch != nil {
+		ch, err := s.backend.Watch.Watch(r.Context())
+		if err != nil {
+			// A feed that cannot start is not a broken hub: the stream stays
+			// useful as a heartbeat and the reason is visible in the stream.
+			header = ": watch unavailable: " + oneLine(err.Error()) + "\n\n"
+		} else {
+			events = ch
+			header = ": roost hub events\n\n"
+		}
+	}
+
+	if _, err := io.WriteString(w, header); err != nil {
 		return
 	}
 	if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
@@ -520,8 +564,31 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			flusher.Flush()
+		case ev, ok := <-events:
+			if !ok {
+				// The producer ended (adapter closed). Say so and stop rather
+				// than holding the connection open with no feed behind it.
+				_, _ = io.WriteString(w, ": watch closed\n\n")
+				flusher.Flush()
+				return
+			}
+			payload, err := json.Marshal(ev)
+			if err != nil {
+				continue // an event that cannot be encoded is not sendable
+			}
+			frame := "event: " + oneLine(string(ev.Type)) + "\ndata: " + string(payload) + "\n\n"
+			if _, err := io.WriteString(w, frame); err != nil {
+				return
+			}
+			flusher.Flush()
 		}
 	}
+}
+
+// oneLine makes a value safe for one SSE field: a newline inside `event:` or
+// `data:` would split the frame.
+func oneLine(s string) string {
+	return strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
 }
 
 // --- error + body helpers -------------------------------------------------

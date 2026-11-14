@@ -20,6 +20,11 @@
 // and one gated write, `agent.prompt`. The write is refused unless
 // --probe-workspace names the workspace the pane lives in, so roost can never
 // type into the pane a person is working in.
+//
+// M6-H3 turns the socket's push side on: `events.subscribe`. With --agent herdr
+// the hub subscribes at startup (pane.agent_status_changed, pane.closed,
+// pane.agent_detected, pane.created) and /api/v1/events becomes a real SSE feed
+// instead of a heartbeat. Nothing is written to herdr: a subscription reads.
 package main
 
 import (
@@ -45,7 +50,7 @@ import (
 )
 
 // version is reported by /healthz and printed in the serve banner.
-const version = "0.7.0-m6h2"
+const version = "0.8.0-m6h3"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -125,6 +130,14 @@ nothing to it. Because the pane is a live terminal, it is refused unless
 pane's workspace_id against it, from herdr's own answer). A pane in a workspace
 the person is working in is never a target, and --new is not supported: roost
 does not start agents in herdr.
+
+serve --agent herdr also subscribes to herdr's event stream (events.subscribe:
+pane.agent_status_changed, pane.closed, pane.agent_detected, pane.created). The
+banner prints "events: subscribed (N methods)" only after herdr acknowledged the
+subscription, and GET /api/v1/events then pushes one "event:"/"data:" frame per
+event next to the 15s ": ping" heartbeat. A dropped socket is re-subscribed with
+exponential backoff (capped at 30s), and the stream says so with a meta
+"resubscribed" event. The subscription is read-only: it never types into a pane.
 
 serve binds loopback only unless --allow-non-loopback is passed, requires a
 bearer token on every endpoint except /healthz, and emits no CORS headers
@@ -488,7 +501,27 @@ func cmdServe(ctx context.Context, args []string) error {
 	// Any agent.Adapter can be served: the hub talks to the three interfaces,
 	// not to a concrete adapter, so adding codex did not change the endpoints.
 	backend := hubBackend{a: a}
-	handler, err := hub.New(hub.Backend{Sessions: backend, Transcript: backend, Sender: backend}, hub.Options{
+	hb := hub.Backend{Sessions: backend, Transcript: backend, Sender: backend}
+
+	// M6-H3: --agent herdr turns the push feed on by itself. There is no flag
+	// for it, because a subscription is read-only and the whole point is that a
+	// client does not have to poll. The subscription is started here, before the
+	// banner, so the banner reports what herdr actually acknowledged rather than
+	// what roost intends to do.
+	eventsLine := "off (this adapter has no push feed)"
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
+	if h, ok := a.(*herdr.Adapter); ok {
+		n, werr := h.StartWatch(watchCtx)
+		if werr != nil {
+			eventsLine = "unavailable (" + werr.Error() + ")"
+		} else {
+			hb.Watch = backend
+			eventsLine = fmt.Sprintf("subscribed (%d methods)", n)
+		}
+	}
+
+	handler, err := hub.New(hb, hub.Options{
 		Token:          tok.Value,
 		AllowedOrigins: origins,
 		Version:        version,
@@ -515,6 +548,7 @@ func cmdServe(ctx context.Context, args []string) error {
 		}
 	}
 	fmt.Fprintf(os.Stderr, "agent:   %s (%s)\n", a.Name(), a.Capabilities())
+	fmt.Fprintf(os.Stderr, "events:  %s\n", eventsLine)
 	if h, ok := a.(*herdr.Adapter); ok {
 		// Discovery only: no request is made here, and the answer is the same
 		// string a call would report afterwards.
@@ -533,9 +567,16 @@ func cmdServe(ctx context.Context, args []string) error {
 		fmt.Fprintln(os.Stderr, "WARNING: traffic is plain HTTP and the bearer token is the only protection; use an SSH tunnel or Tailscale instead.")
 	}
 
+	// Every request context derives from baseCtx, so shutdown can end the live
+	// SSE streams instead of waiting for them: Shutdown alone does not cancel a
+	// request, and an attached curl -N would hold the process for the whole
+	// shutdown grace period (docs/PRINCIPLES.md rule 7: clean exit).
+	baseCtx, cancelBase := context.WithCancel(context.Background())
+	defer cancelBase()
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 15 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return baseCtx },
 	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
@@ -550,6 +591,9 @@ func cmdServe(ctx context.Context, args []string) error {
 		return fmt.Errorf("serve: %w", err)
 	case <-sigCtx.Done():
 		fmt.Fprintln(os.Stderr, "roostd serve: shutting down")
+		// End the SSE streams (and their subscriptions) first; then Shutdown
+		// only has to wait for ordinary requests.
+		cancelBase()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
@@ -577,6 +621,19 @@ func (b hubBackend) Transcript(ctx context.Context, id string, cur agent.Cursor,
 func (b hubBackend) Send(ctx context.Context, req agent.SendRequest) (*agent.SendResult, error) {
 	res, err := b.a.Send(ctx, req)
 	return res, classifyUpstream(err)
+}
+
+// Watch is the push feed (M6-H3). Only an adapter that declares CapWatch is
+// handed to the hub as a Watcher, so this method is never called for one that
+// cannot push; the type assertion keeps the hub package free of adapter types.
+func (b hubBackend) Watch(ctx context.Context) (<-chan proto.Event, error) {
+	w, ok := b.a.(interface {
+		Watch(context.Context) (<-chan proto.Event, error)
+	})
+	if !ok {
+		return nil, fmt.Errorf("hub: agent %q has no push feed", b.a.Name())
+	}
+	return w.Watch(ctx)
 }
 
 // classifyUpstream maps adapter errors onto hub sentinels so the HTTP layer can
