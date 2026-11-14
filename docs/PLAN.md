@@ -13,17 +13,16 @@
 
 | 组件 | 是什么 | 接口 |
 |---|---|---|
-| **Herdr TUI** | 终端里的原版，自带后台 server（本机已装 0.9.5） | unix socket `~/.config/herdr/herdr.sock`（`srw-------`）+ `herdr` CLI 的 JSON 子命令；`herdr api schema` 可导出协议 JSON Schema（本机 `protocol 22`，118 个 Params 定义，含 `EventsSubscribeParams` / `AgentPromptParams` / `AgentReadParams` / `PaneSendKeysParams` / `PaneOutputMatchedEvent` …） |
+| **Herdr TUI** | 终端里的原版，自带后台 server（本机已装 0.9.5） | unix socket `~/.config/herdr/herdr.sock`（`srw-------`）+ `herdr` CLI 的 JSON 子命令；`herdr api schema` 可导出协议 JSON Schema（本机 `protocol 22`；`schemas.request.$defs` **118** 条、其中 78 条以 `Params` 结尾，方法 **102** 个；含 `EventsSubscribeParams` / `AgentPromptParams` / `AgentReadParams` / `PaneSendKeysParams` / `PaneOutputMatchedEvent` …） |
 | **herdr-core (`hc`)** | headless 运行时，Herdr app 的底座（本机**未安装**） | OpenRPC（`hc schema` / `rpc.discover`），`hc connect` 把协议走 stdin/stdout（可穿 SSH），terminal 流采用 credit 流控，事件订阅 `event` 通知 |
 | **Herdr app** | 官方原生桌面客户端 | 仅作参考实现，不是我们的依赖 |
 
 关键事实（herdr.dev FAQ / eesel.ai / redock.dev）：
 - TUI 与 core 是**两套独立运行时，agent 不互通**（同一台机上 `herdr server` 与 `hc serve` 各跑各的）。所以「接入 herdr tui 和 herdr core」= **两个 adapter**，不能二选一。
-- 状态来自程序自己：**OSC 7501**（Program Status Protocol），herdr 不抓屏猜。一行即可上报：
-  `printf '\e]7501;state=blocked:app=my-agent\e\\'`
-- herdr 内置 agent integration：`herdr integration install pi|codex|claude|dsh?|kimi|opencode|cursor|grok|qwen|hermes|…`（本机 0.9.5 列表已含 pi / codex / claude / copilot / devin / droid / kimi / opencode / kilo / hermes / qodercli / qwen / letta / cursor / mastracode / antigravity-cli / grok）。
+- 状态的来源有两条（**TUI 0.9.5 实测**）：① **屏幕检测** —— `herdr agent read --source detection` 的底缓冲快照（`agent list` 里有 `screen_detection_skipped` 字段）；② **agent 自报** —— `pane.report_agent` / `pane.report_agent_session`（带 `state` + `source`）。**TUI 二进制里没有 OSC 7501**（`strings herdr | grep 7501` 命中 8 处全是符号哈希）；**OSC 7501 是 herdr-core 的状态协议**（herdr.dev/core 与 herdr-core README）。所以「不抓屏猜」对 TUI 不成立、对 core 成立。
+- herdr 内置 agent integration（0.9.5 共 **18 项**）：pi / omp / claude / codex / copilot / devin / droid / kimi / opencode / kilo / hermes / qodercli / qwen / letta / cursor / mastracode / antigravity-cli / grok。**不含 dsh** —— dsh 只能走 generic pane 兜底。
 - 跨机：`herdr machine add` + `herdr --machine <label> …`，把远端她的 workspace/pane/agent 拉进同一个列表（API 转发，要求远端 server 已在跑且协议兼容）。
-- 极佳的接入锚点：`herdr agent list` 直接给每个 agent 的 `agent_session`（本机实测 pi 会话给的是 session jsonl 的绝对路径）、`agent_status`（idle/working/blocked/done/unknown）、`cwd`、`terminal_id`、`pane_id`。
+- 好用的接入锚点，但**只覆盖跑在 herdr pane 里的 agent**（本机只有 2 个 pi；不在 herdr 里启动的 codex/claude 不会出现）：`herdr agent list` 给 `agent_session`（`kind` 可能是 `path` 也可能是 `id`，不能假定总是文件路径）、`agent_status`、`cwd`、`terminal_id`、`pane_id`。**会话发现必须另有文件扫描兜底**。另注：`PaneAgentState` 只有 idle/working/blocked/unknown 四态，`done` 是「客户端已看过」的语义（herdr skill 明确各 client 可能不一致）。
 - 生态已经很挤：Alma、Moshi、Redock、hergo、herdrup、contr、driga、jun、omaterm、herdr-bar、drover×3…（见 awesome-mygo-apps 清单）。**我们的差异点必须清晰，名字也不要再往「牛/牧」这个语义场里挤。**
 
 ### 1.2 竞品基线：Alma（alma.now）
@@ -36,8 +35,8 @@
 
 | agent | 会话发现 | 读 transcript | 交互（发消息/审批） | 续接/派生 | 备注 |
 |---|---|---|---|---|---|
-| **codex** | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`（type: `session_meta`/`event_msg`/`response_item`/`world_state`），另有 `goals_1.sqlite`、`logs_2.sqlite`、`app-server-control.sock` | 直接解析 rollout jsonl | `codex app-server`（JSON-RPC；`generate-json-schema` / `generate-ts` 可生成客户端绑定，官方就是给 GUI 用的）、`codex exec --json`（JSONL 事件流）、`codex queue`（给已有会话排队消息） | `codex resume --last|<id>`、`fork`、`archive/unarchive/delete`、`migrate-rollouts` | app-server 有 daemon + remote-control（为 SSH 场景准备） |
-| **claude code** | `~/.claude/projects/<slug>/<uuid>.jsonl`；`claude agents --json` 列后台会话 | 解析 jsonl | **双向流**：`--output-format stream-json --input-format stream-json`（+`--include-partial-messages`）；后台会话 `claude attach/logs/stop/rm` | `--resume` / `--continue` / `--fork-session` | `--bg` 起后台会话并回 id，最贴近「无终端」交互 |
+| **codex** | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`（type: `session_meta`/`event_msg`/`response_item`/`world_state`），另有 `goals_1.sqlite`、`logs_2.sqlite`、`queue_1.sqlite`、`state_5.sqlite`、`thread_history_1.sqlite`、`session_index.jsonl`、`app-server-control/app-server-control.sock`（symlink）；root 另有 `codex agents`（会话命令中心） | 直接解析 rollout jsonl | `codex app-server`（JSON-RPC；`generate-json-schema` / `generate-ts` 可生成客户端绑定，官方就是给 GUI 用的）、`codex exec --json`（JSONL 事件流）、`codex queue`（给已有会话排队消息） | `codex resume --last|<id>`、`fork`、`archive/unarchive/delete`、`migrate-rollouts` | app-server 有 daemon + remote-control（为 SSH 场景准备） |
+| **claude code** | ⚠️ **必须运行时探测**：本机实测 `~/.claude/projects/*/` 下**只有 `memory/`、0 个 jsonl**；真实 transcript 在 `~/.claude/transcripts/ses_*.jsonl`，索引在 `~/.claude/history.jsonl`（`sessionId`+`project`+`display`+`timestamp`）；`claude agents --json` 列后台会话 | 解析 jsonl | **双向流**：`--output-format stream-json --input-format stream-json`（+`--include-partial-messages`）；后台会话 `claude attach/logs/stop/rm` | `--resume` / `--continue` / `--fork-session` | `--bg` 起后台会话并回 id，最贴近「无终端」交互 |
 | **dsh** | `$DSH_HOME/sessions`（按项目分组）；另 `dsh web` 起本地 Web UI `http://127.0.0.1:3080`（= 已有 HTTP 服务面） | 解析会话存储 / 借 `dsh web` | `dsh -p`（headless）、插件（Cordis）体系；社区已有 dsh-code / dsh-cli 等 TUI 包 | `--resume` / `--continue` / `--profile` | **开发者预览期，明确会 breaking**，必须 pin 版本 + 能力探测 |
 | **pi** | `~/.pi/agent/sessions/<slug>/<ts>_<uuid>.jsonl` | 事件溯源 jsonl（`session`/`model_change`/`message`… 带 `parentId` 形成树） | `pi --mode rpc`（stdio JSON-RPC 流）/ `--mode json` | `--session` / `--continue` / `--fork` / `--export`(→HTML) | 树形事件 = 天然支持 fork / 回滚 / 分支视图 |
 | **未知 agent（兜底）** | 无 | — | `herdr agent read` 抓屏 + `herdr agent send-keys` / `prompt` | — | 任何终端程序都能当 pane 用，这是覆盖面兜底 |
@@ -46,11 +45,11 @@
 
 ### 1.4 Asuka 可行性（开发机 = Linux / CachyOS）
 
-- Asuka v0.1.0，建库 2026-10-29，22★，MIT（egoist）。同一份 Go 跑六端：iOS(UIKit) / Android(Material3) / macOS(AppKit) / Windows(Win32) / Linux(GTK4+libadwaita) / Web(DOM)，signal 细粒度更新，`asuka dev` 热重载，`asuka build` 出 `.ipa` / `.aab` / macOS app / Windows exe / Linux tar.gz+Flatpak / 静态站。
-- 我们需要的底座它都有：`net/http`（HTTP/SSE 客户端）、`asuka/sdk/secure`（Keychain/Keystore）、`asuka/sdk/sqlite`、`asuka/sdk/notify` + `push`（APNs/FCM）、`asuka/sdk/background` + `periodic`、**native package**（Swift/Kotlin/JS/Go，用于平台独占 API）。
+- Asuka **v0.1.0（2026-11-13 发布，即本规划前一天）**，建库 2026-10-29，**84★**（2026-11-14 `gh api` 实测），MIT（egoist），`go 1.26.0`，依赖 `purego`（无 cgo）。同一份 Go 跑六端：iOS(UIKit) / Android(Material3) / macOS(AppKit) / Windows(Win32) / Linux(GTK4+libadwaita) / Web(DOM)，signal 细粒度更新，`asuka dev` 热重载，`asuka build` 出 `.ipa` / `.aab` / macOS app / Windows exe / Linux tar.gz+Flatpak / 静态站。
+- 我们需要的底座它都有：`net/http`（HTTP/SSE 客户端）、`asuka/sdk/secure`（Keychain/Keystore）、`asuka/sdk/sqlite`、`asuka/sdk/notify` + `push`（iOS=APNs / Android=FCM / **Web=Web Push**；**Linux 与 Windows 上 `push.Register` 直接失败** —— 开发机测不了推送）、`asuka/sdk/background` + `periodic`（Web 上 `periodic` 不存在；桌面/iOS 是 best-effort，不会为任务拉起 app）、**native package**（Swift/Kotlin/JS/Go，用于平台独占 API）。
 - 本机环境核对：Go **1.26.3** ✅（Asuka 要 1.26+）；**gtk4 4.22 + libadwaita 1.9** ✅（Linux 桌面端可直接跑）；`asuka` CLI 未安装（`go install github.com/egoist/asuka/cmd/asuka@latest`）；Android SDK/NDK、JDK 未安装；**iOS 必须在 Mac + Xcode 构建**（当前是 Linux）。
 - 硬约束与风险：
-  1. **移动端不能 fork 进程、连不了别人机器的 unix socket** → 移动端只能是网络客户端，必须有 hub。
+  1. **移动端不能 fork 进程、连不了别人机器的 unix socket** → 移动端只能是网络客户端。Go 的 `x/crypto/ssh` 是纯 Go，所以「手机直连 SSH 跑 `herdr` CLI」技术上可行（keinstn/drover 已这么做：Flutter、无服务端），但它拿不到常驻子进程／事件订阅／推送 —— 见 D1。
   2. iOS 构建/签名离开 Mac 做不了 → 后置，或用 macOS CI runner。
   3. Asuka 极新、API 会变、社区极小、无先例 → 必须做**接口隔离**（UI 层薄），并保留 Web 端作为零成本兜底前端。
 
@@ -62,25 +61,25 @@
         ┌──────────────── clients：Asuka 一套 Go 代码，六端 ────────────────┐
         │   iOS · Android · macOS · Windows · Linux · Web(WASM)            │
         └───────────────────────────┬──────────────────────────────────────┘
-        JSON-RPC 2.0 + 单向事件流（HTTP/SSE，可选 WS）
-        本地：unix socket / named pipe / 127.0.0.1     远端：SSH 隧道 / LAN TLS+token /（后置）relay
+        JSON-RPC 2.0 + 事件流（SSE `GET /events` + POST；Web 端无 WS）
+        本地：unix socket / named pipe / 127.0.0.1     远端：SSH 隧道（直穿或穿到 hub）/ LAN TLS+token /（后置）relay
         ┌───────────────────────────┴──────────────────────────────────────┐
         │  roostd —— 每台开发机一个 Go hub（桌面端由 app 自动拉起/复用）        │
         │  ┌─────────────── herdr 模块 ───────────────┬── agent 模块 ─────────┐│
         │  │ TUI socket(proto 22) + herdr CLI(JSON)   │ codex  adapter        ││
         │  │ hc OpenRPC / hc connect(stdio, 穿 SSH)   │ claude adapter        ││
-        │  │ OSC 7501 状态、machine 转发               │ dsh    adapter        ││
+        │  │ 检测+自报状态、machine 转发              │ dsh    adapter        ││
         │  │ pane read / send-keys（通用兜底）         │ pi     adapter        ││
         │  └──────────────────────────────────────────┴ generic(pane) adapter ┘│
         └─────────────────────────────────────────────────────────────────────┘
 ```
 
-**D1 · 必须有常驻 hub**：桌面端 app 自动拉起/复用本机 hub（也可直连 unix socket），移动端通过网络连 hub。理由：移动端不能 spawn 进程；且 adapter 只写一份，六端共享。
-**D2 · 状态模型直接采纳 herdr 五态**（idle / working / blocked / done / unknown）并与 **OSC 7501** 对齐 —— 将来任何 agent 只要上报 7501，我们的客户端自动有状态，无需新增适配。
-**D3 · 传输 = JSON-RPC 2.0 + 事件流**（SSE 优先，WS 可选）——形状与 herdr-core OpenRPC、codex app-server 对齐，纯 Go 无 cgo，方便 Web 端。
+**D1 · hub 是不可替代的实现，但「够到 hub」的方式降级为直连优先**（评审后修订 2026-11-14）：adapter（常驻 headless 子进程、事件订阅、会话文件解析、推送）只写在 hub 里，六端共享 —— 这一点不变；变的是**可达性**：桌面端直连本地 socket 或由 app 拉起；远端优先 `ssh -L` / Tailscale 直穿，**不自研中继**；移动端「直连 SSH 跑 CLI」只作为**没有 hub 时的降级模式**（能看能发，但没有推送/事件订阅）。即「hub 必须有，但不必自己造一套网络层」；relay 仍是 M5 可选。
+**D2 · 状态模型采纳 herdr 的 `AgentStatus` 五态**（idle / working / blocked / done / unknown）—— 但 `done` 只是「客户端已看过」的语义，**不等于任务完成**；拿不准一律 `unknown`，不瞎猜。TUI 侧状态来自屏幕检测 + agent 自报；core 侧将来可吃 OSC 7501。
+**D3 · 传输 = JSON-RPC 2.0 + 事件流（SSE `GET /events` + POST），不承诺 WebSocket**：Go 的 `net/http` 在 js/wasm 下只是浏览器的 `fetch`（响应体流式、请求体不流式、`net` 是假网络），做不了 WS；确有需要时用 Asuka 的 JS native 模块包一层。WASM 跨源必须由 hub 发 CORS 头（或同源）。形状与 herdr-core OpenRPC、codex app-server 对齐。
 **D4 · adapter 能力分级**（见 §3）：能力缺失即自动降级到 generic pane 通道，保证「任何 agent 至少能看能敲」。
 **D5 · hub 同时自带浏览器 UI**：既是移动/陌生平台兜底，也是开发期在 Linux 上验证功能的面，Asuka 出问题也不会归零。
-**D6 · 安全**：hub 默认只绑 127.0.0.1 / unix socket；配对 token 存平台 secure storage；远端 TLS + 指纹校验；E2E 中继后置到 M5。
+**D6 · 安全 + 推送拓扑**：hub 默认只绑 127.0.0.1 / unix socket；配对 token 存平台 secure storage；远端 TLS + 指纹校验；E2E 中继后置到 M5。推送由 **hub 出站**发 APNs（`.p8`）/ FCM —— hub 需持服务账号，且设备要能反向连到 hub 取正文；**推送只做「提醒 + 跳转」，不做增量同步**。Linux/Windows 测不了推送，M4 必须在 Android/Web 上验。
 
 ---
 
@@ -99,7 +98,8 @@ type Session struct {
 type Cap uint32
 const (
     CapList Cap = 1 << iota; CapRead; CapWatch; CapSend
-    CapInterrupt; CapApprove; CapResume; CapNew; CapTerminal
+    CapInterrupt; CapKill; CapApprove; CapResume; CapNew; CapTerminal
+    CapModel; CapPermission; CapAttach; CapUsage; CapRename; CapArchive
 )
 
 type Adapter interface {
@@ -109,13 +109,17 @@ type Adapter interface {
     Transcript(ctx context.Context, id string, cur Cursor) ([]Event, Cursor, error) // 增量
     Send(ctx context.Context, id, text string) error
     Interrupt(ctx context.Context, id string) error
-    Resolve(ctx context.Context, id string, choice int) error // 审批/选项
+    Approve(ctx context.Context, id string, d Decision) error // allow-once / allow-session / deny / plan
+    Kill(ctx context.Context, id string) error                // 结束会话进程（≠ Interrupt）
+    Rename(ctx context.Context, id, title string) error
     New(ctx context.Context, opt NewOpt) (Session, error)
 }
 ```
 
 - 每个 adapter 内部两通道：**headless**（`codex exec --json` / `claude stream-json` / `pi --mode rpc` / `dsh -p`）与 **pane**（`herdr agent read|send-keys`）。
 - 统一事件模型（各家的流都归一到这几种）：`user_message` / `assistant_text` / `thinking` / `tool_call` / `tool_result` / `diff` / `approval_request` / `status_change` / `error` / `usage`。
+- `NewOpt{Agent, Cwd, Model, PermissionMode, Prompt, Worktree}`，与 `herdr agent start --kind/--pane/-- <args>` 对齐（原稿只有 `NewOpt` 占位、无字段）。
+- 能力矩阵补齐（评审补缺）：附件/图片、模型切换、权限模式、usage/cost、subagent 视图、cwd/worktree 归属、Kill、归档/删除/重命名、队列消息、会话搜索；`CapWatch` = 订阅（事件流），不是轮询。
 - 版本与能力探测：启动时读各 agent `--version` 与 herdr `protocol`（本机 22），落在 `internal/agent/<name>/compat.go`，不兼容时报「已知不支持」而不是静默失败。
 
 ---
@@ -192,3 +196,21 @@ roost/
 - ✅ **名称**：`roost`（roostd / roost / repo vst93/roost / dev.vst93.roost）。
 - ✅ **有 Mac 可用** → iOS 走真机/模拟器本地构建，不必依赖 CI runner（但 Linux 上仍只能开发 Android/桌面/Web）。
 - ⏸ **下一步**：等 M0 任务书（hub 只读 + Asuka 桌面/Web 显示会话与 transcript）。
+
+---
+
+## 9. 评审记录（2026-11-14 · pi @ magpie/group/dsv41）
+
+完整报告见 [`docs/REVIEW.md`](REVIEW.md)（200 行，含逐条「命令 → 实测」）。协调方复核后的结论：
+
+**被推翻的两条事实**（已直接改在本文件里，且我逐条自验过）：
+1. **OSC 7501 不属于 herdr TUI。** TUI 0.9.5 的状态来自屏幕检测（`agent read --source detection`）+ agent 自报（`pane.report_agent`）；`strings herdr | grep 7501` 命中 8 处，全是 Rust 符号哈希，无协议串。OSC 7501 是 **herdr-core** 的状态协议 —— 原稿把 core 的能力写到了 TUI 头上。
+2. **claude 的会话文件不在 `~/.claude/projects/<slug>/<uuid>.jsonl`。** 本机实测该目录下只有 `memory/`、0 个 jsonl；真实 transcript 在 `~/.claude/transcripts/ses_*.jsonl`，索引在 `~/.claude/history.jsonl`。适配器必须**运行时探测多候选路径**，不能写死。
+
+**被修正的口径**：`herdr api schema` = 118 条 `request.$defs`（78 条 `*Params`）+ 102 个方法；`herdr integration` 18 项且**不含 dsh**；`herdr agent list` **只覆盖 herdr pane 内的 agent**，不能当会话发现全集；cli `codex agents` 已存在；Asuka 现为 **84★ / v0.1.0 发布于 2026-11-13**（规划前一天）。
+
+**被采纳的架构修订**：D3 删掉「WS 可选」（Go 的 wasm `net/http` 只有 fetch，做不了 WebSocket，跨源还要 CORS 头）；D6 补推送拓扑（hub 出站发 APNs/FCM、推送只做提醒+跳转、开发机 Linux 测不了推送）；§3 能力矩阵补 `Kill / Model / Permission / Attach / Usage / Rename / Archive` 并给出 `NewOpt` 字段。
+
+**部分保留意见（D1）**：评审建议「直连优先、hub 可选」。本稿采纳其**可达性**部分（远端优先 SSH 隧道 / Tailscale，不自研中继；移动端可降级为直连 SSH 跑 CLI 看会话），但不接受「hub 可选」—— 常驻 headless 子进程（`codex app-server`、`pi --mode rpc`）、事件订阅、推送、离线续传都只能活在 hub 里。结论：**hub 是唯一实现，但不能为它自造一套网络层。**
+
+**仍未验证、留待 M0 实证的**：herdr-core（本机未装）与 TUI 是否真不互通；dsh 的全部接入面（本机未装）；Alma 现状（本轮未上网复核）；`done` 语义在各 client 间的一致性。
