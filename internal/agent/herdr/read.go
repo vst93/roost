@@ -12,6 +12,7 @@ import (
 
 	"github.com/vst93/roost/internal/agent"
 	"github.com/vst93/roost/internal/agent/codex"
+	sock "github.com/vst93/roost/internal/herdr"
 	"github.com/vst93/roost/internal/proto"
 )
 
@@ -236,9 +237,10 @@ func piContentText(raw json.RawMessage) string {
 
 // --- pane screen fallback ------------------------------------------------
 
-// transcriptScreen is the last-resort channel: `herdr agent read <pane>
-// --source recent --lines 200 --format text` returns the terminal as text, TUI
-// borders included. It is honest about what it is:
+// transcriptScreen is the last-resort channel: `agent.read` (socket) or
+// `herdr agent read <pane> --source recent --lines 200 --format text` (CLI)
+// returns the terminal as text, TUI borders included. It is honest about what
+// it is:
 //
 //   - one event, prefixed "[pane] ", type assistant_text: there is no message
 //     boundary, no role and no timestamp in a screen dump, so inventing any
@@ -252,14 +254,11 @@ func (a *Adapter) transcriptScreen(ctx context.Context, pane string, cur agent.C
 	if cur.SinceID >= 1 {
 		return []proto.Event{}, cur, nil // snapshot already delivered
 	}
-	out, err := a.run(ctx, "agent", "read", pane,
-		"--source", "recent",
-		"--lines", fmt.Sprint(screenLines),
-		"--format", "text")
+	text, err := a.readPane(ctx, pane, screenLines)
 	if err != nil {
 		return nil, cur, err
 	}
-	text := strings.TrimRight(string(out), "\n")
+	text = strings.TrimRight(text, "\n")
 	next := agent.Cursor{SinceID: 1}
 	if strings.TrimSpace(text) == "" {
 		return []proto.Event{}, next, nil
@@ -271,4 +270,42 @@ func (a *Adapter) transcriptScreen(ctx context.Context, pane string, cur agent.C
 		Text: screenPrefix + text,
 	}
 	return []proto.Event{ev}, next, nil
+}
+
+// readPane returns the pane's recent terminal text: `agent.read` on the socket,
+// or the CLI equivalent when the socket is unavailable. Both produce the same
+// text (the CLI calls the same method).
+func (a *Adapter) readPane(ctx context.Context, pane string, lines int) (string, error) {
+	var text string
+	err := a.socketOrCLI(ctx,
+		func(c *sock.Client, ep sock.Endpoint) error {
+			var res struct {
+				Read struct {
+					Text string `json:"text"`
+				} `json:"read"`
+			}
+			params := map[string]any{
+				"target": pane,
+				"source": "recent",
+				"lines":  lines,
+				"format": "text",
+			}
+			if err := c.Call(ctx, "agent.read", params, &res); err != nil {
+				return err
+			}
+			text = res.Read.Text
+			return nil
+		},
+		func(env []string) error {
+			out, err := a.runEnv(ctx, env, "agent", "read", pane,
+				"--source", "recent",
+				"--lines", fmt.Sprint(lines),
+				"--format", "text")
+			if err != nil {
+				return err
+			}
+			text = string(out)
+			return nil
+		})
+	return text, err
 }

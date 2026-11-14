@@ -9,12 +9,17 @@
 //	roostd search     --agent hermes --q KW --json [--limit N] [--db PATH]
 //	roostd send       --agent hermes|codex --id ID|--new [--cwd DIR] --text T [--json|--stream] [--timeout D]
 //	                  [--allow-non-git] [--dry-run]
+//	roostd send       --agent herdr --id PANE --text T --probe-workspace WS [--json|--stream]
 //	roostd serve      --agent hermes|codex|herdr [--listen 127.0.0.1:7799] [--token|--token-file] [--allow-origin O] [--allow-non-loopback]
 //
 // M6-H1 adds the herdr TUI adapter: discovery + status from `herdr agent list`,
 // transcripts routed to the pane's own session file, and a screen-scrape
-// fallback for agents roost does not understand. It is read-only on purpose:
-// `send --agent herdr` is refused before any command runs.
+// fallback for agents roost does not understand.
+//
+// M6-H2 puts herdr's own socket in front of the CLI: `agent.list`, `agent.read`
+// and one gated write, `agent.prompt`. The write is refused unless
+// --probe-workspace names the workspace the pane lives in, so roost can never
+// type into the pane a person is working in.
 package main
 
 import (
@@ -40,7 +45,7 @@ import (
 )
 
 // version is reported by /healthz and printed in the serve banner.
-const version = "0.6.0-m6h1"
+const version = "0.7.0-m6h2"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -86,16 +91,20 @@ func usage() {
   roostd send       --agent hermes|codex --id ID --text T [--json|--stream] [--timeout 300s]
   roostd send       --agent hermes|codex --new [--cwd DIR] --text T [--json|--stream] [--source L]
   roostd send       --agent codex ... [--allow-non-git] [--dry-run]
+  roostd send       --agent herdr --id PANE --text T --probe-workspace WS [--json|--stream]
+                    [--timeout 300s]
   roostd serve      --agent hermes|codex|herdr [--listen 127.0.0.1:7799] [--allow-non-loopback]
                     [--allow-origin O]... [--token T | --token-file PATH] [--db PATH]
                     [--send-timeout 10m]
 
 --agent defaults to hermes; codex reads ~/.codex/sessions (rollout JSONL) and
-drives 'codex exec --json'; herdr is the read-only TUI adapter (M6-H1): panes
-and status come from 'herdr agent list', transcripts from the pane's own session
-file (herdr:pi, herdr:codex), and any other agent falls back to scraping the
-pane with 'herdr agent read' (TUI text, prefixed "[pane] "). herdr has no send:
-'send --agent herdr' fails without running any command. --db only applies to hermes (default
+drives 'codex exec --json'; herdr is the TUI adapter: panes and status come from
+herdr's own socket API (agent.list), transcripts from the pane's own session file
+(herdr:pi, herdr:codex), and any other agent falls back to reading the pane's
+screen (TUI text, prefixed "[pane] "). When the socket is unavailable — no path,
+a GUI launch without the environment, no server — herdr is driven through the CLI
+instead ('herdr agent list' / 'herdr agent read'); every herdr command prints
+which channel it used on stderr. --db only applies to hermes (default
 ~/.hermes/state.db, opened read-only); --hermes-bin / --codex-bin override the
 child executable (codex also honors $CODEX_BIN). --id and --new are mutually
 exclusive, and --cwd only applies to --new.
@@ -108,6 +117,14 @@ to run outside a git repository, and that refusal is shown verbatim; --allow-non
 is the only way to make roost pass codex --skip-git-repo-check, and it is off by
 default. --dry-run prints the child command line instead of running it, so what
 roost would add to the agent's own command line is visible before it runs.
+
+'send --agent herdr' types text into a pane, exactly as if the person had typed
+it: herdr's agent.prompt submits the text and presses enter, and roost adds
+nothing to it. Because the pane is a live terminal, it is refused unless
+--probe-workspace names the workspace the pane belongs to (roost checks the
+pane's workspace_id against it, from herdr's own answer). A pane in a workspace
+the person is working in is never a target, and --new is not supported: roost
+does not start agents in herdr.
 
 serve binds loopback only unless --allow-non-loopback is passed, requires a
 bearer token on every endpoint except /healthz, and emits no CORS headers
@@ -189,11 +206,27 @@ func cmdSessions(ctx context.Context, args []string) error {
 	defer closeFn()
 
 	sessions, err := a.List(ctx, agent.ListOptions{Limit: limit, IncludeBackground: background})
+	reportChannel(a)
 	if err != nil {
 		return err
 	}
 	// Adapters always return a non-nil slice, so this encodes as [] not null.
 	return emit(sessions)
+}
+
+// reportChannel says, on stderr, which transport answered. The JSON on stdout
+// stays exactly the adapter's data; D0 rule 8 wants the channel visible, and
+// stderr is where a diagnostic belongs.
+func reportChannel(a agent.Adapter) {
+	h, ok := a.(*herdr.Adapter)
+	if !ok {
+		return
+	}
+	// "unresolved" means the call refused before it touched any transport, so
+	// there is no channel to report (the error already says why).
+	if ch := h.Channel(); ch != "unresolved" {
+		fmt.Fprintf(os.Stderr, "herdr: channel %s\n", ch)
+	}
 }
 
 func cmdTranscript(ctx context.Context, args []string) error {
@@ -221,6 +254,7 @@ func cmdTranscript(ctx context.Context, args []string) error {
 	defer closeFn()
 
 	events, _, err := a.Transcript(ctx, id, agent.Cursor{SinceID: sinceID}, limit)
+	reportChannel(a)
 	if err != nil {
 		return err
 	}
@@ -275,6 +309,7 @@ func cmdSend(ctx context.Context, args []string) error {
 		timeout  time.Duration
 		allowGit bool
 		dryRun   bool
+		probeWS  string
 		hermesEx string
 		codexEx  string
 	)
@@ -288,6 +323,7 @@ func cmdSend(ctx context.Context, args []string) error {
 	fs.DurationVar(&timeout, "timeout", hermes.DefaultTimeout, "hard limit for the whole turn; the process group is killed on expiry")
 	fs.BoolVar(&allowGit, "allow-non-git", false, "pass codex --skip-git-repo-check (off by default: roost never relaxes an agent's own safety check)")
 	fs.BoolVar(&dryRun, "dry-run", false, "print the child command line instead of running it")
+	fs.StringVar(&probeWS, "probe-workspace", "", "herdr only: the workspace id whose panes roost may type into (required for --agent herdr)")
 	fs.StringVar(&hermesEx, "hermes-bin", "", "hermes executable (default: hermes on PATH)")
 	fs.StringVar(&codexEx, "codex-bin", "", "codex executable (default: $CODEX_BIN, then codex on PATH)")
 	if err := fs.Parse(args); err != nil {
@@ -306,6 +342,14 @@ func cmdSend(ctx context.Context, args []string) error {
 	case text == "":
 		return errors.New("send: --text is required")
 	}
+	// herdr types into a live pane, so the workspace that may be typed into has
+	// to be named before anything is opened. Refusing here (not in the adapter)
+	// means a mistaken invocation runs no herdr command at all.
+	if cf.agent == herdr.AgentName && strings.TrimSpace(probeWS) == "" {
+		return errors.New("send: --agent herdr requires --probe-workspace <workspace_id>: " +
+			"roost only types into a pane inside a workspace created for a test, and a pane in the " +
+			"workspace you are working in is never a target (docs/PRINCIPLES.md rule 6)")
+	}
 
 	a, closeFn, err := openAdapter(cf.agent, cf.db)
 	if err != nil {
@@ -316,8 +360,10 @@ func cmdSend(ctx context.Context, args []string) error {
 	// declare send must fail here, before it runs anything. For herdr that is
 	// the whole point — writing to a pane would type into the user's live TUI.
 	if a.Capabilities()&agent.CapSend == 0 {
-		return fmt.Errorf("send: agent %q does not support send in this milestone (capabilities: %s); "+
-			"the herdr adapter is read-only — drive the pane in its own terminal", a.Name(), a.Capabilities())
+		return fmt.Errorf("send: agent %q does not support send (capabilities: %s)", a.Name(), a.Capabilities())
+	}
+	if h, ok := a.(*herdr.Adapter); ok {
+		h.ProbeWorkspace = probeWS
 	}
 	if h, ok := a.(*hermes.Adapter); ok && hermesEx != "" {
 		h.BinPath = hermesEx
@@ -354,6 +400,7 @@ func cmdSend(ctx context.Context, args []string) error {
 	}
 
 	res, err := a.Send(ctx, req)
+	reportChannel(a)
 	if res != nil && res.SessionID != "" {
 		fmt.Fprintf(os.Stderr, "session_id: %s (via %s)\n", res.SessionID, res.SessionFrom)
 	}
@@ -468,6 +515,11 @@ func cmdServe(ctx context.Context, args []string) error {
 		}
 	}
 	fmt.Fprintf(os.Stderr, "agent:   %s (%s)\n", a.Name(), a.Capabilities())
+	if h, ok := a.(*herdr.Adapter); ok {
+		// Discovery only: no request is made here, and the answer is the same
+		// string a call would report afterwards.
+		fmt.Fprintf(os.Stderr, "channel: %s\n", h.Transport(ctx))
+	}
 	if p, ok := a.(interface{ Path() string }); ok {
 		fmt.Fprintf(os.Stderr, "source:  %s (read-only)\n", p.Path())
 	}

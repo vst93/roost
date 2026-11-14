@@ -1,22 +1,32 @@
-// Package herdr is the herdr TUI adapter (M6-H1). It is deliberately the
-// thinnest adapter in roost: herdr is a discovery + routing layer, not an agent
-// protocol (docs/PLAN.md D2/D5).
+// Package herdr is the herdr TUI adapter. It is deliberately the thinnest
+// adapter in roost: herdr is a discovery + routing layer, not an agent protocol
+// (docs/PLAN.md D2/D5).
 //
-//   - discovery: `herdr agent list` says which panes hold an agent, what that
-//     agent is (pi / codex / claude / …), where its own session file is
+//   - discovery: herdr says which panes hold an agent, what that agent is
+//     (pi / codex / claude / …), where its own session file is
 //     (`agent_session`), its cwd and its status;
 //   - routing: when `agent_session` is a file path whose source names an agent
 //     roost already understands (herdr:pi, herdr:codex), the transcript comes
 //     from that agent's own log — never from the terminal;
 //   - fallback: only for an agent roost does not know (or a session ref that is
-//     not a path) does this adapter scrape the pane with `herdr agent read`.
-//     That text carries TUI borders and is a last resort, not a source of truth.
+//     not a path) does this adapter scrape the pane. That text carries TUI
+//     borders and is a last resort, not a source of truth.
+//
+// Two channels (M6-H2). Since M6-H2 the adapter talks to herdr's own socket API
+// first (internal/herdr: `agent.list`, `agent.read`, `agent.prompt`) and only
+// falls back to the CLI (`herdr agent list` / `herdr agent read`) when the
+// socket is unavailable — no path, a GUI launch without the environment, a
+// server that is not running. Both channels return the same payload (the CLI is
+// a thin client of the same API), so the mapping below is shared. Channel()
+// reports which one answered; the CLI prints it on every herdr command.
 //
 // Hard rules for this package:
-//   - READ ONLY. The only herdr invocations are `herdr agent list` and
-//     `herdr agent read`. There is no prompt / send-keys / pane close / split /
-//     workspace command anywhere in this package: the user is working in that
-//     TUI, and typing into it would be destructive.
+//   - READ ONLY, except for one narrowly gated write: `agent.prompt` against a
+//     pane inside the probe workspace the caller named with --probe-workspace.
+//     Send() refuses before any I/O when that is not set, and refuses again when
+//     the pane's workspace_id does not match. The user's own pane is never a
+//     target (docs/PRINCIPLES.md rule 6: no keystrokes into a live pane the user
+//     is working in).
 //   - no writes outside the adapters' own files: this package writes nothing at
 //     all (it only opens session files read-only);
 //   - session files are streamed line by line, so a 28 MB pi session is fine;
@@ -31,8 +41,11 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/vst93/roost/internal/agent"
+	sock "github.com/vst93/roost/internal/herdr"
 	"github.com/vst93/roost/internal/proto"
 )
 
@@ -42,6 +55,11 @@ const AgentName = "herdr"
 // herdrBin is looked up on PATH when Adapter.BinPath and $HERDR_BIN are empty.
 const herdrBin = "herdr"
 
+// DefaultPromptTimeout bounds one `agent.prompt` turn. It matches the hermes
+// adapter's default: five minutes, which is a long agent turn and still shorter
+// than a person's patience.
+const DefaultPromptTimeout = 5 * time.Minute
+
 // Session sources this adapter routes natively. Anything else falls back to the
 // pane screen (read.go).
 const (
@@ -49,18 +67,33 @@ const (
 	codexSource = "herdr:codex"
 )
 
-// Adapter is the herdr TUI adapter: discovery through `herdr agent list`,
-// transcripts through the agent's own session file, pane scraping only as a
-// last resort.
+// Adapter is the herdr TUI adapter: discovery through herdr's socket API (CLI
+// as fallback), transcripts through the agent's own session file, pane scraping
+// only as a last resort.
 type Adapter struct {
-	// BinPath is the herdr executable. Empty means $HERDR_BIN, then "herdr" on
-	// PATH. Tests point it at testdata/fake-herdr.sh.
+	// BinPath is the herdr executable, used when the socket is unavailable.
+	// Empty means $HERDR_BIN, then "herdr" on PATH. Tests point it at
+	// testdata/fake-herdr.sh.
 	BinPath string
+
+	// ProbeWorkspace is the only workspace Send may type into. Empty means Send
+	// refuses: there is no "default" workspace for roost to write to.
+	ProbeWorkspace string
+
+	mu         sync.Mutex
+	sockTried  bool
+	sockClient *sock.Client
+	sockEnd    sock.Endpoint
+	sockErr    error
+	channel    string
 }
 
 // Open resolves the herdr executable. Unlike the file-based adapters there is
 // no directory to validate: herdr's state lives behind its own server, so the
-// only thing to check early is that the CLI can be run at all.
+// only thing to check early is that the CLI can be run at all. The CLI stays a
+// requirement even when the socket works: it is the fallback channel, and a
+// missing binary is a broken install worth failing on now rather than at the
+// first socket hiccup.
 func Open(binPath string) (*Adapter, error) {
 	a := &Adapter{BinPath: strings.TrimSpace(binPath)}
 	if a.BinPath == "" {
@@ -78,27 +111,142 @@ func Open(binPath string) (*Adapter, error) {
 // Name implements agent.Adapter.
 func (a *Adapter) Name() string { return AgentName }
 
-// Close implements agent.Adapter. Nothing is held open between calls: every
-// call runs one short-lived herdr child and reads one file.
-func (a *Adapter) Close() error { return nil }
+// Close implements agent.Adapter: it drops the socket connections this adapter
+// opened. Nothing else is held between calls.
+func (a *Adapter) Close() error {
+	a.mu.Lock()
+	client := a.sockClient
+	a.mu.Unlock()
+	if client != nil {
+		return client.Close()
+	}
+	return nil
+}
 
-// Capabilities implements agent.Adapter. M6-H1 is the read-only milestone:
-// discovery, status and transcript. Send / New / Resume are deliberately not
-// declared — the only way to talk to a pane in this milestone would be
-// `herdr agent prompt`/`send-keys`, which types into the user's live terminal.
-func (a *Adapter) Capabilities() agent.Cap { return agent.CapList | agent.CapRead }
-
-// Send implements agent.Adapter by refusing. It returns before running any
-// command: nothing in this package may touch the pane's input stream.
-func (a *Adapter) Send(ctx context.Context, req agent.SendRequest) (*agent.SendResult, error) {
-	return nil, errors.New("herdr: send is not supported in this milestone (M6-H1 is read-only: list / status / transcript); " +
-		"writing to a herdr pane would type into the user's live terminal")
+// Capabilities implements agent.Adapter. List and read come from herdr; send is
+// the one write this adapter declares, and it is gated twice: by the adapter
+// (ProbeWorkspace) and by the CLI flag that sets it.
+func (a *Adapter) Capabilities() agent.Cap {
+	return agent.CapList | agent.CapRead | agent.CapSend
 }
 
 // Search implements agent.Adapter by refusing: the capability is not declared,
 // and an empty hit list would read as "no matches" instead of "unsupported".
 func (a *Adapter) Search(ctx context.Context, query string, opt agent.SearchOptions) ([]proto.SearchHit, error) {
 	return nil, errors.New("herdr: search is not supported (Capabilities has no search bit)")
+}
+
+// Channel reports which transport answered the last call, in a form a person
+// can read in a log:
+//
+//	socket /home/tar/.config/herdr/herdr.sock (HERDR_SOCKET_PATH)
+//	cli /home/tar/.local/bin/herdr (socket unavailable: …)
+//
+// "unresolved" means no call has been made yet.
+func (a *Adapter) Channel() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.channel == "" {
+		return "unresolved"
+	}
+	return a.channel
+}
+
+func (a *Adapter) setChannel(s string) {
+	a.mu.Lock()
+	a.channel = s
+	a.mu.Unlock()
+}
+
+// Transport reports which channel a call would use right now, without making
+// one: it resolves discovery only. The serve banner prints it so an operator
+// knows which path a hub will take before the first request arrives.
+func (a *Adapter) Transport(ctx context.Context) string {
+	if _, ep, err := a.socket(ctx); err == nil {
+		return "socket " + ep.String()
+	} else {
+		return "cli " + a.bin() + " (" + err.Error() + ")"
+	}
+}
+
+// socket resolves the socket transport once per adapter. The error is kept so
+// every later call reports the same reason instead of re-probing a login shell.
+func (a *Adapter) socket(ctx context.Context) (*sock.Client, sock.Endpoint, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.sockTried {
+		if a.sockErr != nil {
+			return nil, sock.Endpoint{}, a.sockErr
+		}
+		return a.sockClient, a.sockEnd, nil
+	}
+	a.sockTried = true
+	ep, err := sock.Discover(ctx)
+	if err != nil {
+		a.sockErr = err
+		return nil, sock.Endpoint{}, err
+	}
+	a.sockClient = sock.NewClient(ep.Path)
+	a.sockEnd = ep
+	return a.sockClient, ep, nil
+}
+
+// socketOrCLI runs the socket call first and, only when the socket is
+// unavailable, the CLI call. An error the server itself returned is *not* a
+// reason to fall back: the CLI talks to the same server and would fail the same
+// way, so the caller sees herdr's own words.
+//
+// overCLI receives the environment the child should get (nil = inherit); see
+// cliEnv for the single case where it is not inherited.
+func (a *Adapter) socketOrCLI(ctx context.Context, overSocket func(*sock.Client, sock.Endpoint) error, overCLI func(env []string) error) error {
+	client, ep, err := a.socket(ctx)
+	if err == nil {
+		err = overSocket(client, ep)
+		if err == nil {
+			a.setChannel("socket " + ep.String())
+			return nil
+		}
+		if !errors.Is(err, sock.ErrUnavailable) {
+			a.setChannel("socket " + ep.String())
+			return err
+		}
+		a.setChannel("cli " + a.bin() + " (socket " + ep.Path + " unavailable: " + err.Error() + a.cliEnvNote(ep) + ")")
+		return overCLI(a.cliEnv(ep))
+	}
+	a.setChannel("cli " + a.bin() + " (" + err.Error() + ")")
+	return overCLI(nil)
+}
+
+// cliEnv is the environment for a CLI fallback. It is nil (inherit) in every
+// case but one: an environment variable named a socket that does not exist.
+// Handing herdr's own client a path that is not there reproduces the exact
+// failure roost just had, so that variable is dropped for that one child and
+// herdr's own default discovery applies. Nothing is ever added, and no other
+// variable is touched — roost does not rewrite a user's environment, it only
+// declines to pass on a value it just proved wrong.
+func (a *Adapter) cliEnv(ep sock.Endpoint) []string {
+	if !ep.Explicit || !ep.Missing {
+		return nil
+	}
+	drop := map[string]bool{sock.EnvSocketPath: true, sock.EnvSocket: true, sock.EnvSession: true}
+	inherited := os.Environ()
+	env := make([]string, 0, len(inherited))
+	for _, kv := range inherited {
+		name, _, _ := strings.Cut(kv, "=")
+		if drop[name] {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return env
+}
+
+// cliEnvNote says, in the channel line, why the child's environment differs.
+func (a *Adapter) cliEnvNote(ep sock.Endpoint) string {
+	if !ep.Explicit || !ep.Missing {
+		return ""
+	}
+	return "; dropped " + ep.Source + " for the CLI (that path does not exist)"
 }
 
 // bin resolves the executable at call time, so $HERDR_BIN set after Open still
@@ -116,8 +264,14 @@ func (a *Adapter) bin() string {
 // run executes one read-only herdr subcommand and returns its stdout. The child
 // gets no stdin (a nil Stdin is /dev/null) and is killed by ctx on expiry.
 func (a *Adapter) run(ctx context.Context, args ...string) ([]byte, error) {
+	return a.runEnv(ctx, nil, args...)
+}
+
+// runEnv is run with an explicit environment; nil means inherit.
+func (a *Adapter) runEnv(ctx context.Context, env []string, args ...string) ([]byte, error) {
 	bin := a.bin()
 	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Env = env
 	var stdout bytes.Buffer
 	var stderr limitedBuffer
 	stderr.limit = 4 << 10

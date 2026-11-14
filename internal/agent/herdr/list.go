@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/vst93/roost/internal/agent"
+	sock "github.com/vst93/roost/internal/herdr"
 	"github.com/vst93/roost/internal/proto"
 )
 
@@ -22,6 +23,14 @@ type listEnvelope struct {
 		Agents []agentEntry `json:"agents"`
 		Type   string       `json:"type"`
 	} `json:"result"`
+}
+
+// listResult is the payload of `agent.list` on the socket. It is the same
+// object the CLI prints inside its envelope (minus the envelope), which is why
+// the field names match listEnvelope.Result exactly.
+type listResult struct {
+	Agents []agentEntry `json:"agents"`
+	Type   string       `json:"type"`
 }
 
 // sessionRef is agent_session: where the agent's own session lives. kind is
@@ -84,12 +93,42 @@ func (a *Adapter) List(ctx context.Context, opt agent.ListOptions) ([]proto.Sess
 	return out, nil
 }
 
-// listAgents runs `herdr agent list` and returns the raw entries.
+// listAgents asks herdr which panes hold an agent. The socket is the primary
+// channel (M6-H2); the CLI is used only when the socket is unavailable, and
+// Channel() says which one answered.
 func (a *Adapter) listAgents(ctx context.Context) ([]agentEntry, error) {
-	out, err := a.run(ctx, "agent", "list")
+	var entries []agentEntry
+	err := a.socketOrCLI(ctx,
+		func(c *sock.Client, ep sock.Endpoint) error {
+			var res listResult
+			if err := c.Call(ctx, "agent.list", struct{}{}, &res); err != nil {
+				return err
+			}
+			entries = res.Agents
+			return nil
+		},
+		func(env []string) error {
+			out, err := a.runEnv(ctx, env, "agent", "list")
+			if err != nil {
+				return err
+			}
+			parsed, err := parseListCLI(out)
+			if err != nil {
+				return err
+			}
+			entries = parsed
+			return nil
+		})
 	if err != nil {
 		return nil, err
 	}
+	return entries, nil
+}
+
+// parseListCLI decodes the CLI envelope. It is a separate function so the
+// socket route and the CLI route stay visibly different: the socket has no
+// envelope to check, the CLI does.
+func parseListCLI(out []byte) ([]agentEntry, error) {
 	var env listEnvelope
 	if err := json.Unmarshal(out, &env); err != nil {
 		return nil, fmt.Errorf("herdr: agent list: unparseable output: %w (got %q)", err, truncateRunes(strings.TrimSpace(string(out)), 200))

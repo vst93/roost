@@ -17,8 +17,13 @@ import (
 // newTestAdapter points the adapter at testdata/fake-herdr.sh. Nothing here
 // touches a real herdr: the fake answers `agent list` / `agent read` from files
 // and refuses every other subcommand.
+//
+// $HERDR_SOCKET_PATH is pinned to a path that does not exist, so these tests
+// exercise the CLI channel deterministically even on a machine whose herdr
+// server is running (the socket tests live in socket_test.go).
 func newTestAdapter(t *testing.T) *Adapter {
 	t.Helper()
+	t.Setenv("HERDR_SOCKET_PATH", filepath.Join(t.TempDir(), "no-such-herdr.sock"))
 	bin, err := filepath.Abs("testdata/fake-herdr.sh")
 	if err != nil {
 		t.Fatalf("abs fake-herdr: %v", err)
@@ -422,20 +427,22 @@ func TestTranscriptUnknownPane(t *testing.T) {
 
 // --- ⑥ send is refused before any command runs ---------------------------
 
-func TestSendRefused(t *testing.T) {
+// Without --probe-workspace there is no workspace roost may type into, so Send
+// refuses before running anything at all.
+func TestSendRefusedWithoutProbeWorkspace(t *testing.T) {
 	a := newTestAdapter(t)
 	calls := filepath.Join(t.TempDir(), "calls")
 	t.Setenv("FAKE_HERDR_CALLS", calls)
 
 	res, err := a.Send(context.Background(), agent.SendRequest{SessionID: "w3B:p1", Text: "hello"})
 	if err == nil {
-		t.Fatal("Send must be refused in M6-H1")
+		t.Fatal("Send must be refused without a probe workspace")
 	}
 	if res != nil {
 		t.Fatalf("Send must not return a result, got %+v", res)
 	}
-	if !strings.Contains(err.Error(), "not supported") {
-		t.Fatalf("error should say it is unsupported, got %v", err)
+	if !strings.Contains(err.Error(), "probe workspace") {
+		t.Fatalf("error should name the missing probe workspace, got %v", err)
 	}
 	if _, statErr := os.Stat(calls); statErr == nil {
 		raw, _ := os.ReadFile(calls)
@@ -443,15 +450,46 @@ func TestSendRefused(t *testing.T) {
 	}
 }
 
+// A pane outside the probe workspace is refused even when the caller names a
+// probe workspace: the check is against herdr's own workspace_id.
+func TestSendRefusesForeignWorkspace(t *testing.T) {
+	a := newTestAdapter(t)
+	a.ProbeWorkspace = "wPROBE"
+	calls := filepath.Join(t.TempDir(), "calls")
+	t.Setenv("FAKE_HERDR_CALLS", calls)
+	pointList(t, listJSON(realPiEntry)) // w3B:p1 lives in workspace w3B
+
+	_, err := a.Send(context.Background(), agent.SendRequest{SessionID: "w3B:p1", Text: "hello"})
+	if err == nil {
+		t.Fatal("Send must refuse a pane outside the probe workspace")
+	}
+	if !strings.Contains(err.Error(), "w3B") || !strings.Contains(err.Error(), "wPROBE") {
+		t.Fatalf("error should name both workspaces, got %v", err)
+	}
+	// It read the agent list (to learn the pane's workspace) and stopped there:
+	// no prompt, no keystroke.
+	raw, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatalf("read call log: %v", err)
+	}
+	if strings.Contains(string(raw), "prompt") {
+		t.Fatalf("a prompt reached the CLI:\n%s", raw)
+	}
+}
+
 func TestCapabilities(t *testing.T) {
 	a := newTestAdapter(t)
 	caps := a.Capabilities()
-	if caps&agent.CapList == 0 || caps&agent.CapRead == 0 {
-		t.Fatalf("herdr must be list+read, got %s", caps)
+	for _, bit := range []agent.Cap{agent.CapList, agent.CapRead, agent.CapSend} {
+		if caps&bit == 0 {
+			t.Fatalf("herdr must declare %s, got %s", bit, caps)
+		}
 	}
-	for _, bit := range []agent.Cap{agent.CapSend, agent.CapNew, agent.CapResume} {
+	// Send is the only write; starting/resuming sessions is not something roost
+	// does to a TUI (it would create panes in the user's workspace).
+	for _, bit := range []agent.Cap{agent.CapNew, agent.CapResume, agent.CapKill, agent.CapInterrupt} {
 		if caps&bit != 0 {
-			t.Fatalf("herdr must not declare %s (M6-H1 is read-only), got %s", bit, caps)
+			t.Fatalf("herdr must not declare %s, got %s", bit, caps)
 		}
 	}
 	if _, err := a.Search(context.Background(), "x", agent.SearchOptions{}); err == nil {
