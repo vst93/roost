@@ -85,6 +85,14 @@ func (a *Adapter) Transcript(ctx context.Context, id string, cur agent.Cursor, l
 	if err != nil {
 		return nil, cur, err
 	}
+	return TranscriptFile(ctx, path, cur, limit)
+}
+
+// TranscriptFile reads a rollout by file path, with exactly the same mapping as
+// Transcript. It exists for the herdr adapter (M6-H1), which resolves a pane's
+// agent_session (kind=path, source=herdr:codex) to a rollout path: routing by
+// path keeps the codex line mapping in one place instead of copying it.
+func TranscriptFile(ctx context.Context, path string, cur agent.Cursor, limit int) ([]proto.Event, agent.Cursor, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, cur, fmt.Errorf("codex: open %s: %w", path, err)
