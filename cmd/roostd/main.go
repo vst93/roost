@@ -1,11 +1,13 @@
 // Command roostd is the roost hub daemon. In M0-H it exposed the read-only
-// Hermes adapter; M1-H adds the write side (send). The daemon, HTTP/SSE
-// transport and client UI land in later milestones.
+// Hermes adapter; M1-H added the write side (send); M4-H1 adds `serve`, the
+// minimal HTTP/SSE face that Web (WASM) and mobile clients need — the browser
+// cannot read state.db at all (docs/M3-H1.md §3.1).
 //
 //	roostd sessions   --agent hermes --json [--limit N] [--include-background] [--db PATH]
 //	roostd transcript --agent hermes --id ID --json [--since-id N] [--limit N] [--db PATH]
 //	roostd search     --agent hermes --q KW --json [--limit N] [--db PATH]
 //	roostd send       --agent hermes --id ID|--new [--cwd DIR] --text T [--json|--stream] [--timeout D]
+//	roostd serve      [--listen 127.0.0.1:7799] [--token|--token-file] [--allow-origin O] [--allow-non-loopback]
 package main
 
 import (
@@ -14,13 +16,22 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
+	"os/signal"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/vst93/roost/internal/agent"
 	"github.com/vst93/roost/internal/agent/hermes"
+	"github.com/vst93/roost/internal/hub"
 	"github.com/vst93/roost/internal/proto"
 )
+
+// version is reported by /healthz and printed in the serve banner.
+const version = "0.4.0-m4h1"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -46,6 +57,8 @@ func run(args []string) error {
 		return cmdSearch(ctx, rest)
 	case "send":
 		return cmdSend(ctx, rest)
+	case "serve":
+		return cmdServe(ctx, rest)
 	case "-h", "--help", "help":
 		usage()
 		return nil
@@ -63,12 +76,21 @@ func usage() {
   roostd search     --agent hermes --q KW --json [--limit N] [--db PATH]
   roostd send       --agent hermes --id ID --text T [--json|--stream] [--timeout 300s]
   roostd send       --agent hermes --new [--cwd DIR] --text T [--json|--stream] [--source L]
+  roostd serve      [--listen 127.0.0.1:7799] [--allow-non-loopback] [--allow-origin O]...
+                    [--token T | --token-file PATH] [--db PATH] [--send-timeout 10m]
 
 --db defaults to ~/.hermes/state.db (opened read-only). --id and --new are
 mutually exclusive, and --cwd only applies to --new.
 --json prints one event array; --stream prints JSONL, one native frame per line.
 Neither prints the final answer as text. The new session id is reported on
 stderr as "session_id: <id> (via <frame|stderr|state.db>)".
+
+serve binds loopback only unless --allow-non-loopback is passed, requires a
+bearer token on every endpoint except /healthz, and emits no CORS headers
+unless --allow-origin is given. The token precedence is
+--token > --token-file > $ROOST_TOKEN > ~/.config/roost/token (auto-generated
+with mode 0600 on first run). The startup banner prints where the token is, not
+the token.
 `)
 }
 
@@ -276,5 +298,211 @@ func cmdSend(ctx context.Context, args []string) error {
 	default:
 		fmt.Println(res.Text)
 	}
+	return nil
+}
+
+// --- serve: the HTTP/SSE hub ---------------------------------------------
+
+// cmdServe starts the hub. Everything security-relevant is a flag default, not
+// a hope: loopback bind, token required, CORS off.
+func cmdServe(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	var (
+		listen      string
+		allowRemote bool
+		origins     stringList
+		tokenFlag   string
+		tokenFile   string
+		dbPath      string
+		agentName   string
+		sendTimeout time.Duration
+		heartbeat   time.Duration
+	)
+	fs.StringVar(&listen, "listen", "127.0.0.1:7799", "TCP address to bind (loopback only unless --allow-non-loopback)")
+	fs.BoolVar(&allowRemote, "allow-non-loopback", false, "allow binding a non-loopback address (the bearer token is then the only protection)")
+	fs.Var(&origins, "allow-origin", "allow this CORS origin, repeatable (default: CORS off)")
+	fs.StringVar(&tokenFlag, "token", "", "bearer token (default: --token-file, then $ROOST_TOKEN, then ~/.config/roost/token)")
+	fs.StringVar(&tokenFile, "token-file", "", "read the bearer token from this file")
+	fs.StringVar(&dbPath, "db", "", "path to Hermes state.db (default ~/.hermes/state.db, opened read-only)")
+	fs.StringVar(&agentName, "agent", hermes.AgentName, "agent adapter to serve")
+	fs.DurationVar(&sendTimeout, "send-timeout", hub.DefaultSendTimeout, "default bound for one synchronous send")
+	fs.DurationVar(&heartbeat, "heartbeat", hub.DefaultHeartbeat, "SSE heartbeat interval")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("serve: unexpected arguments %q", fs.Args())
+	}
+
+	// Refuse a remote bind before touching the database: a hub on 0.0.0.0 is a
+	// remote-control port, and D6 says that must be a deliberate act.
+	if err := checkListen(listen, allowRemote); err != nil {
+		return err
+	}
+
+	tok, err := hub.ResolveToken(tokenFlag, tokenFile)
+	if err != nil {
+		return err
+	}
+
+	a, closeFn, err := openAdapter(agentName, dbPath)
+	if err != nil {
+		return err
+	}
+	defer closeFn()
+	h, ok := a.(*hermes.Adapter)
+	if !ok {
+		return fmt.Errorf("serve: adapter %T cannot be served", a)
+	}
+
+	backend := hubBackend{a: h}
+	handler, err := hub.New(hub.Backend{Sessions: backend, Transcript: backend, Sender: backend}, hub.Options{
+		Token:          tok.Value,
+		AllowedOrigins: origins,
+		Version:        version,
+		SendTimeout:    sendTimeout,
+		Heartbeat:      heartbeat,
+	})
+	if err != nil {
+		return err
+	}
+
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		return fmt.Errorf("serve: %w", err)
+	}
+
+	fmt.Fprintf(os.Stderr, "roostd serve %s\n", version)
+	fmt.Fprintf(os.Stderr, "listen:  http://%s\n", ln.Addr())
+	// Only the source is printed. A token in a terminal scrollback or a log
+	// file is a leaked token.
+	fmt.Fprintf(os.Stderr, "token:   %s\n", tok.Source)
+	if tok.Path != "" {
+		if warn := hub.PermWarning(tok.Path); warn != "" {
+			fmt.Fprintln(os.Stderr, "warning: "+warn)
+		}
+	}
+	fmt.Fprintf(os.Stderr, "db:      %s (read-only)\n", h.Path())
+	if len(origins) == 0 {
+		fmt.Fprintln(os.Stderr, "cors:    off (no --allow-origin)")
+	} else {
+		fmt.Fprintf(os.Stderr, "cors:    %s\n", strings.Join(origins, ", "))
+	}
+	if !isLoopbackHost(listen) {
+		fmt.Fprintln(os.Stderr, "WARNING: bound to a non-loopback address (--allow-non-loopback).")
+		fmt.Fprintln(os.Stderr, "WARNING: traffic is plain HTTP and the bearer token is the only protection; use an SSH tunnel or Tailscale instead.")
+	}
+
+	srv := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 15 * time.Second,
+	}
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.Serve(ln) }()
+
+	sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	select {
+	case err := <-serveErr:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return fmt.Errorf("serve: %w", err)
+	case <-sigCtx.Done():
+		fmt.Fprintln(os.Stderr, "roostd serve: shutting down")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			return fmt.Errorf("serve: shutdown: %w", err)
+		}
+		return nil
+	}
+}
+
+// hubBackend adapts the Hermes adapter to the hub's three interfaces, and is
+// the only place that translates Hermes' error vocabulary into the hub's
+// status-code sentinels. The hub package stays free of Hermes types; this is
+// the assembly point main.go is allowed to be.
+type hubBackend struct{ a *hermes.Adapter }
+
+func (b hubBackend) List(ctx context.Context, opt agent.ListOptions) ([]proto.Session, error) {
+	return b.a.List(ctx, opt)
+}
+
+func (b hubBackend) Transcript(ctx context.Context, id string, cur agent.Cursor, limit int) ([]proto.Event, agent.Cursor, error) {
+	events, next, err := b.a.Transcript(ctx, id, cur, limit)
+	return events, next, classifyUpstream(err)
+}
+
+func (b hubBackend) Send(ctx context.Context, req agent.SendRequest) (*agent.SendResult, error) {
+	res, err := b.a.Send(ctx, req)
+	return res, classifyUpstream(err)
+}
+
+// classifyUpstream maps adapter errors onto hub sentinels so the HTTP layer can
+// answer 404/400/504 instead of a blanket 502.
+func classifyUpstream(err error) error {
+	if err == nil {
+		return nil
+	}
+	var chatErr *hermes.ChatError
+	if errors.As(err, &chatErr) && chatErr.TimedOut {
+		return fmt.Errorf("%w: %v", hub.ErrTimeout, err)
+	}
+	if strings.Contains(err.Error(), "unknown session") {
+		return fmt.Errorf("%w: %v", hub.ErrNotFound, err)
+	}
+	return err
+}
+
+// checkListen enforces the loopback default (PLAN.md D6).
+func checkListen(addr string, allowNonLoopback bool) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("--listen %q: %w", addr, err)
+	}
+	if port == "" {
+		return fmt.Errorf("--listen %q: missing port", addr)
+	}
+	if host == "" {
+		// ":7799" is every interface, i.e. exactly what the default forbids.
+		if !allowNonLoopback {
+			return fmt.Errorf("--listen %q binds every interface; refusing without --allow-non-loopback", addr)
+		}
+		return nil
+	}
+	if isLoopbackHost(addr) {
+		return nil
+	}
+	if allowNonLoopback {
+		return nil
+	}
+	return fmt.Errorf("--listen %q is not a loopback address; refusing to expose a remote-control port. "+
+		"Pass --allow-non-loopback to override (the bearer token is then the only protection, over plain HTTP)", addr)
+}
+
+func isLoopbackHost(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil || host == "" {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// stringList collects a repeatable flag.
+type stringList []string
+
+func (s *stringList) String() string { return strings.Join(*s, ",") }
+
+func (s *stringList) Set(v string) error {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return errors.New("origin must not be empty")
+	}
+	*s = append(*s, v)
 	return nil
 }

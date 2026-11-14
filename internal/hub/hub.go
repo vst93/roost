@@ -1,0 +1,621 @@
+// Package hub is the roost HTTP hub: the network face that lets Web (WASM) and
+// mobile clients reach adapters that only exist on the machine. The browser
+// cannot read ~/.hermes/state.db (modernc.org/sqlite has no js/wasm build — see
+// docs/M3-H1.md §3.1), so every read the Web client does comes through here.
+//
+// The hub knows nothing about a specific agent. Its whole backend surface is
+// three narrow interfaces (SessionsLister / TranscriptReader / Sender) that
+// main.go satisfies with the Hermes adapter and tests satisfy with fakes. The
+// package therefore imports internal/agent (the contract) and internal/proto
+// (the wire shapes), never internal/agent/hermes.
+//
+// Transport (PLAN.md §2, D3): JSON over HTTP with SSE for the event stream. No
+// WebSocket, because Go's net/http on js/wasm cannot speak it. Security (D6):
+// loopback by default, bearer token required on everything except /healthz, and
+// CORS off unless an origin is explicitly allowed.
+package hub
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/vst93/roost/internal/agent"
+	"github.com/vst93/roost/internal/proto"
+)
+
+// Backend is the adapter surface the hub drives. Each field may be satisfied by
+// the same value; tests often use one fake for all three.
+type Backend struct {
+	Sessions   SessionsLister
+	Transcript TranscriptReader
+	Sender     Sender
+}
+
+// SessionsLister lists sessions (GET /api/v1/sessions, GET /healthz).
+type SessionsLister interface {
+	List(ctx context.Context, opt agent.ListOptions) ([]proto.Session, error)
+}
+
+// TranscriptReader reads a transcript incrementally
+// (GET /api/v1/sessions/{id}/transcript).
+type TranscriptReader interface {
+	Transcript(ctx context.Context, id string, cur agent.Cursor, limit int) ([]proto.Event, agent.Cursor, error)
+}
+
+// Sender runs one headless turn (POST /api/v1/sessions, POST .../send).
+type Sender interface {
+	Send(ctx context.Context, req agent.SendRequest) (*agent.SendResult, error)
+}
+
+// Errors an adapter can wrap to steer the HTTP status code. Anything else is
+// reported as 502 upstream_error, because "the agent failed" and "roost is
+// broken" are different things and a client should not have to parse prose.
+var (
+	// ErrNotFound marks an unknown session (404).
+	ErrNotFound = errors.New("not found")
+	// ErrBadRequest marks a request the adapter itself refuses (400).
+	ErrBadRequest = errors.New("bad request")
+	// ErrTimeout marks a turn that ran out of time (504).
+	ErrTimeout = errors.New("timed out")
+)
+
+// Error codes used in the {"error":{"code","message"}} envelope.
+const (
+	CodeUnauthorized = "unauthorized"
+	CodeNotFound     = "not_found"
+	CodeBadRequest   = "bad_request"
+	CodeUpstream     = "upstream_error"
+)
+
+// Defaults for the two tunables that have a spec-mandated value.
+const (
+	// DefaultSendTimeout bounds a synchronous send (the spec's 600000 ms).
+	DefaultSendTimeout = 600 * time.Second
+	// DefaultHeartbeat is the SSE comment interval (the spec's 15 s).
+	DefaultHeartbeat = 15 * time.Second
+)
+
+// Options configures a Server.
+type Options struct {
+	// Token is the bearer token clients must present. Required.
+	Token string
+	// AllowedOrigins is the CORS allow-list. Empty means CORS is off: no
+	// Access-Control-* headers are ever emitted (the spec's default).
+	AllowedOrigins []string
+	// Version is reported by /healthz.
+	Version string
+	// SendTimeout bounds POST .../send when the caller gives no timeout_ms.
+	SendTimeout time.Duration
+	// Heartbeat is the SSE ping interval.
+	Heartbeat time.Duration
+	// Now is the clock, for tests. Nil means time.Now.
+	Now func() time.Time
+}
+
+// Server implements http.Handler for the roost HTTP API.
+type Server struct {
+	backend     Backend
+	token       string
+	origins     map[string]bool
+	allowAny    bool // --allow-origin '*' was passed
+	version     string
+	sendTimeout time.Duration
+	heartbeat   time.Duration
+	now         func() time.Time
+}
+
+// New validates the backend and options and returns a ready handler.
+func New(backend Backend, opt Options) (*Server, error) {
+	switch {
+	case backend.Sessions == nil:
+		return nil, errors.New("hub: SessionsLister is required")
+	case backend.Transcript == nil:
+		return nil, errors.New("hub: TranscriptReader is required")
+	case backend.Sender == nil:
+		return nil, errors.New("hub: Sender is required")
+	case opt.Token == "":
+		// Refusing an empty token is the whole point of D6: an unauthenticated
+		// hub on a LAN is an open remote-control port.
+		return nil, errors.New("hub: token is required")
+	}
+	s := &Server{
+		backend:     backend,
+		token:       opt.Token,
+		origins:     make(map[string]bool, len(opt.AllowedOrigins)),
+		version:     opt.Version,
+		sendTimeout: opt.SendTimeout,
+		heartbeat:   opt.Heartbeat,
+		now:         opt.Now,
+	}
+	for _, o := range opt.AllowedOrigins {
+		o = strings.TrimSpace(o)
+		if o == "" {
+			continue
+		}
+		if o == "*" {
+			s.allowAny = true
+			continue
+		}
+		s.origins[o] = true
+	}
+	if s.version == "" {
+		s.version = "dev"
+	}
+	if s.sendTimeout <= 0 {
+		s.sendTimeout = DefaultSendTimeout
+	}
+	if s.heartbeat <= 0 {
+		s.heartbeat = DefaultHeartbeat
+	}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	return s, nil
+}
+
+// ServeHTTP routes the /api/v1 surface. It parses the path itself instead of
+// using http.ServeMux, because ServeMux cleans paths: "/api/v1/sessions/.." is
+// answered with a 301 redirect, while the spec requires a 400 and a session id
+// is never allowed to be a dot segment.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// CORS preflight first: a browser never sends Authorization on OPTIONS.
+	if s.applyCORS(w, r) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	segs, ok := splitPath(r.URL.EscapedPath())
+	if !ok {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "malformed path")
+		return
+	}
+
+	// /healthz is the only unauthenticated endpoint (liveness probes).
+	if len(segs) == 1 && segs[0] == "healthz" {
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, "GET")
+			return
+		}
+		s.handleHealth(w, r)
+		return
+	}
+
+	if !s.authorized(r) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="roost"`)
+		writeError(w, http.StatusUnauthorized, CodeUnauthorized, "missing or invalid bearer token")
+		return
+	}
+
+	isAPI := len(segs) >= 3 && segs[0] == "api" && segs[1] == "v1"
+	if !isAPI {
+		writeError(w, http.StatusNotFound, CodeNotFound, "no such endpoint")
+		return
+	}
+
+	switch {
+	case len(segs) == 3 && segs[2] == "sessions":
+		switch r.Method {
+		case http.MethodGet:
+			s.handleListSessions(w, r)
+		case http.MethodPost:
+			s.handleCreateSession(w, r)
+		default:
+			methodNotAllowed(w, "GET, POST")
+		}
+	case len(segs) == 3 && segs[2] == "events":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, "GET")
+			return
+		}
+		s.handleEvents(w, r)
+	case len(segs) == 5 && segs[2] == "sessions" && segs[4] == "transcript":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, "GET")
+			return
+		}
+		s.handleTranscript(w, r, segs[3])
+	case len(segs) == 5 && segs[2] == "sessions" && segs[4] == "send":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, "POST")
+			return
+		}
+		s.handleSend(w, r, segs[3])
+	default:
+		writeError(w, http.StatusNotFound, CodeNotFound, "no such endpoint")
+	}
+}
+
+// splitPath turns an escaped URL path into decoded segments. It rejects empty,
+// "." and ".." segments and any segment that decodes to a separator, which is
+// what stops an id from escaping its route (".." → 400, not a redirect).
+func splitPath(escaped string) ([]string, bool) {
+	if !strings.HasPrefix(escaped, "/") {
+		return nil, false
+	}
+	trimmed := strings.TrimPrefix(escaped, "/")
+	if trimmed == "" {
+		return nil, true
+	}
+	trimmed = strings.TrimSuffix(trimmed, "/")
+	if trimmed == "" {
+		return nil, true
+	}
+	raw := strings.Split(trimmed, "/")
+	out := make([]string, len(raw))
+	for i, part := range raw {
+		dec, err := url.PathUnescape(part)
+		if err != nil {
+			return nil, false
+		}
+		switch {
+		case dec == "":
+			return nil, false
+		case dec == "." || dec == "..":
+			return nil, false
+		case strings.ContainsAny(dec, "/\\"):
+			// %2F inside an id would otherwise smuggle a path separator past
+			// the segment split.
+			return nil, false
+		case strings.ContainsRune(dec, 0):
+			return nil, false
+		}
+		out[i] = dec
+	}
+	return out, true
+}
+
+// authorized checks the bearer token in constant time. The SSE endpoint also
+// accepts ?token= because the browser EventSource API cannot set headers; every
+// other endpoint is header-only.
+func (s *Server) authorized(r *http.Request) bool {
+	got := bearerToken(r.Header.Get("Authorization"))
+	if got == "" && isEventsPath(r.URL.EscapedPath()) {
+		got = r.URL.Query().Get("token")
+	}
+	if got == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) == 1
+}
+
+func isEventsPath(escaped string) bool {
+	segs, ok := splitPath(escaped)
+	return ok && len(segs) == 3 && segs[0] == "api" && segs[1] == "v1" && segs[2] == "events"
+}
+
+func bearerToken(header string) string {
+	const prefix = "bearer "
+	if len(header) < len(prefix) || !strings.EqualFold(header[:len(prefix)], prefix) {
+		return ""
+	}
+	return strings.TrimSpace(header[len(prefix):])
+}
+
+// applyCORS emits Access-Control-* headers only for an allowed origin and
+// reports whether the request was a preflight. With no --allow-origin the hub
+// emits no CORS headers at all (not even Vary), which is the spec's default.
+func (s *Server) applyCORS(w http.ResponseWriter, r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin != "" && (s.allowAny || s.origins[origin]) {
+		h := w.Header()
+		h.Add("Vary", "Origin")
+		if s.allowAny {
+			h.Set("Access-Control-Allow-Origin", "*")
+		} else {
+			h.Set("Access-Control-Allow-Origin", origin)
+		}
+		h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		h.Set("Access-Control-Max-Age", "600")
+	}
+	return r.Method == http.MethodOptions
+}
+
+// --- handlers -------------------------------------------------------------
+
+type sessionsResponse struct {
+	Sessions []proto.Session `json:"sessions"`
+	Count    int             `json:"count"`
+}
+
+type transcriptResponse struct {
+	Events     []proto.Event `json:"events"`
+	NextCursor int64         `json:"next_cursor"`
+}
+
+type sendResponse struct {
+	SessionID string            `json:"session_id"`
+	Events    []proto.SendEvent `json:"events"`
+}
+
+type healthResponse struct {
+	OK       bool   `json:"ok"`
+	Version  string `json:"version"`
+	Sessions int    `json:"sessions"`
+	// SessionsError is present only when the session count could not be read;
+	// the process is still alive, so ok stays true.
+	SessionsError string `json:"sessions_error,omitempty"`
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	resp := healthResponse{OK: true, Version: s.version}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	sessions, err := s.backend.Sessions.List(ctx, agent.ListOptions{Limit: 0})
+	if err != nil {
+		resp.SessionsError = err.Error()
+	} else {
+		resp.Sessions = len(sessions)
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	includeBackground, err := queryBool(q, "include_background", false)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
+		return
+	}
+	limit, err := queryInt(q, "limit", 0, 0)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
+		return
+	}
+	sessions, err := s.backend.Sessions.List(r.Context(), agent.ListOptions{
+		Limit:             limit,
+		IncludeBackground: includeBackground,
+	})
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if sessions == nil {
+		sessions = []proto.Session{}
+	}
+	writeJSON(w, http.StatusOK, sessionsResponse{Sessions: sessions, Count: len(sessions)})
+}
+
+func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request, id string) {
+	q := r.URL.Query()
+	sinceID, err := queryInt64(q, "since_id", 0, 0)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
+		return
+	}
+	limit, err := queryInt(q, "limit", 0, 0)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
+		return
+	}
+	events, next, err := s.backend.Transcript.Transcript(r.Context(), id, agent.Cursor{SinceID: sinceID}, limit)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if events == nil {
+		events = []proto.Event{}
+	}
+	writeJSON(w, http.StatusOK, transcriptResponse{Events: events, NextCursor: next.SinceID})
+}
+
+func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, id string) {
+	var body struct {
+		Text string `json:"text"`
+	}
+	if err := decodeBody(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
+		return
+	}
+	if strings.TrimSpace(body.Text) == "" {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "text is required")
+		return
+	}
+	timeoutMS, err := queryInt(r.URL.Query(), "timeout_ms", int(s.sendTimeout/time.Millisecond), 1)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
+		return
+	}
+	timeout := time.Duration(timeoutMS) * time.Millisecond
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+
+	res, err := s.backend.Sender.Send(ctx, agent.SendRequest{
+		SessionID: id,
+		Text:      body.Text,
+		Timeout:   timeout,
+	})
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.writeSendResult(w, http.StatusOK, res)
+}
+
+func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Cwd  string `json:"cwd"`
+		Text string `json:"text"`
+	}
+	if err := decodeBody(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
+		return
+	}
+	if strings.TrimSpace(body.Text) == "" {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "text is required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), s.sendTimeout)
+	defer cancel()
+
+	res, err := s.backend.Sender.Send(ctx, agent.SendRequest{
+		New:     true,
+		Cwd:     body.Cwd,
+		Text:    body.Text,
+		Timeout: s.sendTimeout,
+	})
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.writeSendResult(w, http.StatusCreated, res)
+}
+
+func (s *Server) writeSendResult(w http.ResponseWriter, status int, res *agent.SendResult) {
+	if res == nil || res.SessionID == "" {
+		// A turn that produced no session id cannot be continued, so it is an
+		// upstream failure rather than a success with a missing field.
+		writeError(w, http.StatusBadGateway, CodeUpstream, "upstream returned no session id")
+		return
+	}
+	events := res.Events
+	if events == nil {
+		events = []proto.SendEvent{}
+	}
+	writeJSON(w, status, sendResponse{SessionID: res.SessionID, Events: events})
+}
+
+// handleEvents is the SSE endpoint. M4-H1 ships the transport, not the feed: it
+// sends a comment heartbeat every Heartbeat (and one immediately, so a client
+// sees liveness without waiting 15 s) and nothing else. Real events arrive in a
+// later milestone; the format is deliberately the final one so clients do not
+// have to change.
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, CodeUpstream, "streaming unsupported by this server")
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Connection", "keep-alive")
+	h.Set("X-Accel-Buffering", "no") // nginx: do not buffer the stream
+	w.WriteHeader(http.StatusOK)
+
+	if _, err := io.WriteString(w, ": roost hub events (M4-H1: heartbeat only, no live feed yet)\n\n"); err != nil {
+		return
+	}
+	if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+		return
+	}
+	flusher.Flush()
+
+	ticker := time.NewTicker(s.heartbeat)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
+}
+
+// --- error + body helpers -------------------------------------------------
+
+// fail maps an adapter error to the spec's status codes: 404 not_found,
+// 400 bad_request, 504 on timeout, 502 for everything else.
+func (s *Server) fail(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ErrNotFound):
+		writeError(w, http.StatusNotFound, CodeNotFound, err.Error())
+	case errors.Is(err, ErrBadRequest):
+		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
+	case errors.Is(err, ErrTimeout), errors.Is(err, context.DeadlineExceeded):
+		writeError(w, http.StatusGatewayTimeout, CodeUpstream, err.Error())
+	case errors.Is(err, context.Canceled):
+		// The client hung up; nothing useful to send.
+		writeError(w, http.StatusGatewayTimeout, CodeUpstream, "client canceled the request")
+	default:
+		writeError(w, http.StatusBadGateway, CodeUpstream, err.Error())
+	}
+}
+
+type errorBody struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type errorEnvelope struct {
+	Error errorBody `json:"error"`
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, errorEnvelope{Error: errorBody{Code: code, Message: message}})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	h := w.Header()
+	h.Set("Content-Type", "application/json; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+}
+
+func methodNotAllowed(w http.ResponseWriter, allow string) {
+	w.Header().Set("Allow", allow)
+	writeError(w, http.StatusMethodNotAllowed, CodeBadRequest, "method not allowed")
+}
+
+func decodeBody(r *http.Request, v any) error {
+	if r.Body == nil {
+		return errors.New("request body is required")
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("invalid JSON body: %v", err)
+	}
+	return nil
+}
+
+func queryInt(q url.Values, key string, def, min int) (int, error) {
+	raw := q.Get(key)
+	if raw == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < min {
+		return 0, fmt.Errorf("%s must be an integer >= %d", key, min)
+	}
+	return n, nil
+}
+
+func queryInt64(q url.Values, key string, def int64, min int64) (int64, error) {
+	raw := q.Get(key)
+	if raw == "" {
+		return def, nil
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || n < min {
+		return 0, fmt.Errorf("%s must be an integer >= %d", key, min)
+	}
+	return n, nil
+}
+
+func queryBool(q url.Values, key string, def bool) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(q.Get(key))) {
+	case "":
+		return def, nil
+	case "1", "true":
+		return true, nil
+	case "0", "false":
+		return false, nil
+	default:
+		return false, fmt.Errorf("%s must be 0 or 1", key)
+	}
+}
