@@ -43,6 +43,8 @@
 
 结论：**每家的最优交互通道是"官方 JSON/JSON-RPC 流"，不是抓屏**；而 herdr 的 pane 通道作为统一兜底。
 
+**Hermes 先做（2026-11-14 决定）**：它是接入成本最低的一家 —— ① `hermes serve` 就是给客户端的 JSON-RPC/WebSocket 后端（还带 `--ssh-session-token-file`）；② 磁盘 `~/.hermes/state.db` 的 `sessions`/`messages` + FTS5 可零鉴权只读；③ `herdr integration install hermes` 现成给状态。完整方案与 M0-H 任务书见 [`docs/HERMES.md`](HERMES.md)。
+
 ### 1.4 Asuka 可行性（开发机 = Linux / CachyOS）
 
 - Asuka **v0.1.0（2026-11-13 发布，即本规划前一天）**，建库 2026-10-29，**84★**（2026-11-14 `gh api` 实测），MIT（egoist），`go 1.26.0`，依赖 `purego`（无 cgo）。同一份 Go 跑六端：iOS(UIKit) / Android(Material3) / macOS(AppKit) / Windows(Win32) / Linux(GTK4+libadwaita) / Web(DOM)，signal 细粒度更新，`asuka dev` 热重载，`asuka build` 出 `.ipa` / `.aab` / macOS app / Windows exe / Linux tar.gz+Flatpak / 静态站。
