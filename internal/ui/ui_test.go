@@ -294,3 +294,33 @@ func TestFromSendEvent(t *testing.T) {
 		}
 	}
 }
+
+// TestSessionMeta is the M3-H3 row line: source, age, message count. The status
+// is no longer in it — the row's dot carries it (docs/M3-H3.md §2).
+func TestSessionMeta(t *testing.T) {
+	now := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
+	at := now.Add(-4 * time.Minute)
+	got := SessionMeta(proto.Session{Source: "gui", UpdatedAt: &at, MessageCount: 12, Status: proto.StatusWorking}, now)
+	if want := "gui · 4m ago · 12 msgs"; got != want {
+		t.Errorf("SessionMeta = %q, want %q", got, want)
+	}
+	// One message is "1 msg", not "1 msgs".
+	if got := SessionMeta(proto.Session{Source: "gui", MessageCount: 1}, now); got != "gui · — · 1 msg" {
+		t.Errorf("SessionMeta with one message = %q", got)
+	}
+	// No timestamp, no source, no count: still three fields, no panic.
+	if got := SessionMeta(proto.Session{}, now); got != "? · — · 0 msgs" {
+		t.Errorf("empty SessionMeta = %q", got)
+	}
+}
+
+// TestSessionChip is the composer's chip: the agent the turn goes to and the
+// source it came from.
+func TestSessionChip(t *testing.T) {
+	if got := SessionChip(proto.Session{Agent: "hermes", Source: "gui"}); got != "hermes · gui" {
+		t.Errorf("SessionChip = %q, want %q", got, "hermes · gui")
+	}
+	if got := SessionChip(proto.Session{}); got != "? · ?" {
+		t.Errorf("empty SessionChip = %q, want %q", got, "? · ?")
+	}
+}

@@ -19,6 +19,11 @@
 // Thread discipline (docs/data.md, "Both wait, so do them in a goroutine"):
 // every List/Transcript/Send call runs in a goroutine and hands its result back
 // with ui.Post.
+//
+// The look is M3-H3's (docs/M3-H3.md): the tokens in app/theme.go, the two panes
+// of docs/DESIGN.md §3, and the components of §4. Nothing in that restyle
+// changes what this file does — the signals, the goroutines and the words the
+// automation clicks are the same.
 package main
 
 import (
@@ -47,6 +52,8 @@ const queryTimeout = 20 * time.Second
 // The UI's words. The M3-H2 spec fixes them, because the coordinator drives the
 // window with text-based automation (xdotool): changing one breaks that. M4-H2
 // adds the web build's hub panel, whose four words are fixed the same way.
+// M3-H3 adds the words its restyle needed — a code block's label, Copy, the
+// sidebar toggle and the two empty-state hints — and changes none of the above.
 const (
 	refreshLabel  = "Refresh"
 	newLabel      = "New session"
@@ -61,7 +68,14 @@ const (
 	hubTokenLabel = "Token"
 	saveLabel     = "Save"
 	hubNeededText = "Set a hub to continue"
+	hubNeededHint = "Point roost at your hub, then Save."
 	pickText      = "Pick a session"
+	pickHint      = "Choose one on the left."
+	// The restyle's own words: the code block's small label and its Copy
+	// button, and the sidebar's toggle in a narrow window.
+	codeLabel    = "output"
+	copyLabel    = "Copy"
+	sidebarLabel = "Sessions"
 	// newTitle is the transcript header while a new session is being composed.
 	// It is deliberately not "New session": that is the button's text, and a
 	// window with the same text twice is ambiguous to a text-driven click.
@@ -113,6 +127,10 @@ type state struct {
 	sendErr  *signal.Signal[string] // the turn's failure, shown above the field
 	newDraft *signal.Signal[bool]   // composing a new session: no id yet
 
+	// M3-H3: the sidebar in a narrow window (below 700 points it can be
+	// toggled away, so the transcript keeps the room). Presentation only.
+	sidebarOpen *signal.Signal[bool]
+
 	// Main-thread-only state. The transcript is kept as events, not rows, so a
 	// streamed frame can be merged into the bubble before it (MergeEvents); rows
 	// are derived from it.
@@ -143,33 +161,38 @@ func AppWith(src Source) ui.Node { return newApp(appConfig{src: src}) }
 // newApp builds the app over a config (config.go).
 func newApp(cfg appConfig) ui.Node {
 	s := &state{
-		sessions:  signal.NewFunc([]proto.Session(nil), nil),
-		loading:   signal.New(false),
-		listErr:   signal.New(""),
-		selected:  signal.New(""),
-		rows:      signal.NewFunc([]row(nil), nil),
-		trLoading: signal.New(false),
-		trErr:     signal.New(""),
-		open:      signal.NewFunc(map[int]bool{}, nil),
-		draft:     signal.New(""),
-		sending:   signal.New(false),
-		sendErr:   signal.New(""),
-		newDraft:  signal.New(false),
-		hubURL:    signal.New(""),
-		hubToken:  signal.New(""),
-		hubOpen:   signal.New(false),
-		hubErr:    signal.New(""),
-		connected: signal.New(false),
+		sessions:    signal.NewFunc([]proto.Session(nil), nil),
+		loading:     signal.New(false),
+		listErr:     signal.New(""),
+		selected:    signal.New(""),
+		rows:        signal.NewFunc([]row(nil), nil),
+		trLoading:   signal.New(false),
+		trErr:       signal.New(""),
+		open:        signal.NewFunc(map[int]bool{}, nil),
+		draft:       signal.New(""),
+		sending:     signal.New(false),
+		sendErr:     signal.New(""),
+		newDraft:    signal.New(false),
+		sidebarOpen: signal.New(true),
+		hubURL:      signal.New(""),
+		hubToken:    signal.New(""),
+		hubOpen:     signal.New(false),
+		hubErr:      signal.New(""),
+		connected:   signal.New(false),
 	}
 	s.applyConfig(cfg)
 	s.loadSessions()
+	// The window's own size decides the two responsive rules (§3): the
+	// transcript stops centring below 900, and the sidebar can be toggled away
+	// below 700.
+	env := ui.UseEnvironment()
+	sidebar := s.sidebarShown(env)
 	return ui.SafeArea(ui.Style{Grow: 1},
-		ui.Column(ui.Style{Grow: 1},
-			hubBar(s),
+		ui.Column(ui.Style{Grow: 1, Background: theme.Bg},
 			ui.Row(ui.Style{Grow: 1},
-				sessionsPane(s),
-				divider(),
-				transcriptPane(s),
+				ui.Show(sidebar, func() ui.Node { return sessionsPane(s) }),
+				ui.Show(sidebar, func() ui.Node { return edge() }),
+				transcriptPane(s, env),
 			),
 		),
 	)
@@ -207,7 +230,7 @@ func main() {
 	app.RunWindow(ui.WindowOptions{
 		Title:    ui.Val("roost"),
 		Width:    1100,
-		Height:   760,
+		Height:   800,
 		MinWidth: 640, MinHeight: 420,
 	}, App)
 }
@@ -513,6 +536,21 @@ func (s *state) newSessionCwd() string {
 // toggleHub opens or closes the settings panel.
 func (s *state) toggleHub() {
 	s.hubOpen.Set(!s.hubOpen.Peek())
+}
+
+// sidebarShown reports whether the session column is on screen: always in a
+// window wide enough for both panes, and in a narrow one unless the reader put
+// it away (the header's toggle).
+func (s *state) sidebarShown(env signal.Accessor[ui.Environment]) signal.Accessor[bool] {
+	return signal.Func(func() bool {
+		return env.Get().Width >= phoneWindow || s.sidebarOpen.Get()
+	})
+}
+
+// toggleSidebar shows or hides the session column. It is a layout switch, not a
+// change to what the app shows or sends.
+func (s *state) toggleSidebar() {
+	s.sidebarOpen.Set(!s.sidebarOpen.Peek())
 }
 
 // saveHub applies the panel's values: remember them, build the Source they

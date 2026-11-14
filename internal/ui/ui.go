@@ -82,6 +82,39 @@ func SessionSubtitle(s proto.Session, now time.Time) string {
 	}, " · ")
 }
 
+// MessageCountLabel is how many messages a session has, short: "12 msgs".
+func MessageCountLabel(n int) string {
+	if n == 1 {
+		return "1 msg"
+	}
+	return fmt.Sprintf("%d msgs", n)
+}
+
+// SessionMeta is a session row's second line since M3-H3: "source · relative
+// time · message count". The status moved out of the line and into the row's
+// dot, which carries a color, so the words it needed are gone.
+func SessionMeta(s proto.Session, now time.Time) string {
+	var at time.Time
+	if s.UpdatedAt != nil {
+		at = *s.UpdatedAt
+	}
+	return strings.Join([]string{
+		SessionSource(s),
+		RelativeTime(at, now),
+		MessageCountLabel(s.MessageCount),
+	}, " · ")
+}
+
+// SessionChip is the composer's chip: which agent the turn goes to and which
+// source it came from, as "hermes · gui".
+func SessionChip(s proto.Session) string {
+	agent := strings.TrimSpace(s.Agent)
+	if agent == "" {
+		agent = "?"
+	}
+	return agent + " · " + SessionSource(s)
+}
+
 // CountLabel is the list's header count: "194 sessions", "1 session".
 func CountLabel(n int) string {
 	if n == 1 {

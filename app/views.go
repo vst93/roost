@@ -1,10 +1,15 @@
 package main
 
+// The views: two panes, the header above the transcript, and the composer
+// under it (docs/DESIGN.md §3–§4).
+//
+// Nothing here spells out a color, a radius or a size: those are tokens in
+// app/theme.go. What a view does — which signals it reads, what a press
+// calls — is the same as before this milestone.
+
 import (
 	"time"
 
-	"github.com/egoist/asuka/colors"
-	"github.com/egoist/asuka/fonts"
 	"github.com/egoist/asuka/signal"
 	"github.com/egoist/asuka/ui"
 
@@ -12,25 +17,132 @@ import (
 	rui "github.com/vst93/roost/internal/ui"
 )
 
-// sessionsPane is the left column: Refresh and New session, the count, and the
-// session list.
-func sessionsPane(s *state) ui.Node {
-	return ui.Column(ui.Style{Width: ui.Pt(340), Gap: 8, Padding: ui.Symmetric(10, 12)},
-		ui.Row(ui.Style{Gap: 8, Align: ui.AlignCenter},
-			ui.Button(ui.ButtonProps{Title: ui.Val(refreshLabel), OnPress: func() { s.loadSessions() }}),
-			ui.Button(ui.ButtonProps{
-				Title:    ui.Val(newLabel),
-				OnPress:  func() { s.newSession() },
-				Disabled: s.sending,
-			}),
+// ── the pieces every view is made of ───────────────────────────────────────
+
+// hairline is a 1px rule: the only divider this design has. Layering is
+// bg → panel → elevated, never a shadow (§1).
+func hairline() ui.Node {
+	return ui.View(ui.ViewProps{Style: ui.Style{Height: ui.Pt(hairlineWidth), Background: theme.Hairline}})
+}
+
+// edge is the 1px rule between the sidebar and the transcript.
+func edge() ui.Node {
+	return ui.View(ui.ViewProps{Style: ui.Style{Width: ui.Pt(hairlineWidth), Background: theme.Hairline}})
+}
+
+// hoverFill is a view's fill under the pointer. One pointer per view, made
+// where the view is made: a style that changes shape on every render would
+// restyle for nothing.
+func hoverFill() *ui.Style { return &ui.Style{Background: theme.Hover} }
+
+// ghostButton is the quiet button: no border, no fill, the secondary text
+// color, and a fill only while the pointer is over it (§4).
+//
+// It is a View with a Text in it, not a ui.Button: a Button keeps the
+// platform's look — the browser's and GTK's blue link/button chrome, which is
+// exactly the "default style" this milestone removes. The text stays a Text so
+// a text-driven click (and the coordinator's automation) still finds it by its
+// word.
+func ghostButton(label signal.Accessor[string], onPress func(), disabled signal.Accessor[bool]) ui.Node {
+	fill := hoverFill()
+	return ui.View(ui.ViewProps{
+		OnPress: onPress,
+		Style: ui.Style{
+			Padding:      ui.Symmetric(ghostPadV, ghostPadH),
+			CornerRadius: radiusRow,
+			Align:        ui.AlignCenter,
+			Hovered:      fill,
+		},
+	},
+		ui.Text(label, ui.StyleFunc(func() ui.Style {
+			st := ui.Style{Font: fontButton, Color: theme.Text2, Lines: 1}
+			if disabled != nil && disabled.Get() {
+				st.Color = theme.Text3 // it is there, it does nothing
+			}
+			return st
+		})),
+	)
+}
+
+// quietButton is the same look on a real platform button: a plain variant, the
+// secondary text color, no fill of its own (the platform adds its hover). The
+// Hub button is one, because the header's right corner is where the web's
+// automation finds it and a ui.Button is what keeps that corner's geometry.
+func quietButton(label string, onPress func()) ui.Node {
+	return ui.Button(ui.ButtonProps{
+		Title:   ui.Val(label),
+		OnPress: onPress,
+		Variant: ui.ButtonPlain,
+		Style: ui.Style{
+			Padding: ui.Symmetric(ghostPadV, ghostPadH),
+			Font:    fontButton,
+			Color:   theme.Text2,
+		},
+	})
+}
+
+// pill is a chip: a capsule of hover fill with 11px secondary text (§4).
+func pill(text signal.Accessor[string]) ui.Node {
+	return ui.View(ui.ViewProps{Style: ui.Style{
+		Padding:      ui.Symmetric(space1, space2),
+		CornerRadius: radiusPill,
+		Background:   theme.Hover,
+		Align:        ui.AlignCenter,
+	}},
+		ui.Text(text, ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1}),
+	)
+}
+
+// dot is a session's status: a 6px circle in one of the four status tokens.
+func dot(status func() proto.Status) ui.Node {
+	return ui.View(ui.ViewProps{Style: ui.StyleFunc(func() ui.Style {
+		return ui.Style{
+			Width:        ui.Pt(statusDotSize),
+			Height:       ui.Pt(statusDotSize),
+			CornerRadius: radiusDot,
+			Background:   statusColor(status()),
+			Shrink:       ui.NoShrink,
+		}
+	})})
+}
+
+// emptyState is the main area with nothing in it: a 34px line and one hint
+// under it, centred, with the window's own gray behind it (§4).
+func emptyState(title, hint string) ui.Node {
+	return ui.View(ui.ViewProps{Style: ui.Style{
+		Grow:     1,
+		Align:    ui.AlignCenter,
+		Justify:  ui.JustifyCenter,
+		Padding:  ui.All(space6),
+		MinWidth: ui.Pt(0),
+	}},
+		ui.Column(ui.Style{Gap: space3, Align: ui.AlignCenter},
+			ui.Text(ui.Val(title), ui.Style{Font: fontDisplay, Color: theme.Text, TextAlign: ui.TextCenter}),
+			ui.Text(ui.Val(hint), ui.Style{Font: fontUI, Color: theme.Text2, TextAlign: ui.TextCenter}),
 		),
-		ui.Text(signal.Func(func() string { return rui.CountLabel(len(s.sessions.Get())) }),
-			ui.Style{Font: fonts.Caption, Color: colors.SecondaryLabel, Lines: 1}),
+	)
+}
+
+// ── the left pane ──────────────────────────────────────────────────────────
+
+// sessionsPane is the left column: Refresh and New session, then the session
+// list. It is 264 points wide, on the panel step, closed by a 1px rule.
+func sessionsPane(s *state) ui.Node {
+	return ui.Column(ui.Style{
+		Width:      ui.Pt(sidebarWidth),
+		Background: theme.Panel,
+		Padding:    ui.Symmetric(space3, space3),
+		Gap:        space2,
+	},
+		ui.Row(ui.Style{Gap: space1, Align: ui.AlignCenter},
+			ghostButton(ui.Val(refreshLabel), func() { s.loadSessions() }, nil),
+			ghostButton(ui.Val(newLabel), func() { s.newSession() }, s.sending),
+		),
 		ui.Show(s.loading, func() ui.Node {
-			return ui.Text(ui.Val("Loading…"), ui.Style{Font: fonts.Caption, Color: colors.SecondaryLabel})
+			return ui.Text(ui.Val("Loading…"), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1, Padding: ui.Symmetric(0, space1)})
 		}),
 		ui.Show(signal.Func(func() bool { return s.listErr.Get() != "" }), func() ui.Node {
-			return ui.Text(s.listErr, ui.Style{Font: fonts.Caption, Color: colors.Red, Lines: 4})
+			return ui.Text(s.listErr, ui.Style{Font: fontMeta, Color: theme.Blocked, Lines: 4, Padding: ui.Symmetric(0, space1)})
 		}),
 		ui.List(ui.ListProps{
 			Appearance: ui.ListBare,
@@ -39,41 +151,76 @@ func sessionsPane(s *state) ui.Node {
 	)
 }
 
-// sessionRow is one list row: title, then "source · relative time · status".
+// sessionRow is one row: 52 points, two lines, a 6px status dot, and a 2px bar
+// at the start of the selected one (§4). No card, no outline: a fill only.
 func sessionRow(s *state) func(item signal.Accessor[proto.Session], _ signal.Accessor[int]) ui.Node {
 	return func(item signal.Accessor[proto.Session], _ signal.Accessor[int]) ui.Node {
+		selected := signal.Func(func() bool { return s.selected.Get() == item.Get().ID })
+		fill := hoverFill()
 		return ui.View(ui.ViewProps{
 			OnPress: func() { s.selectSession(item.Get().ID) },
 			Style: ui.StyleFunc(func() ui.Style {
-				style := ui.Style{Padding: ui.Symmetric(8, 10), Gap: 2, CornerRadius: 8}
-				if s.selected.Get() == item.Get().ID {
-					style.Background = colors.SecondaryBackground
+				st := ui.Style{
+					Height:       ui.Pt(sessionRowHeight),
+					Padding:      ui.Symmetric(space2, space3),
+					Gap:          lineGap,
+					CornerRadius: radiusRow,
+					Hovered:      fill,
 				}
-				return style
+				if selected.Get() {
+					st.Background = theme.Selected
+				}
+				return st
 			}),
 		},
-			ui.Text(signal.Func(func() string { return rui.SessionTitle(item.Get()) }),
-				ui.Style{Font: fonts.Headline, Lines: 1}),
-			ui.Text(signal.Func(func() string { return rui.SessionSubtitle(item.Get(), time.Now()) }),
-				ui.StyleFunc(func() ui.Style {
-					return ui.Style{Font: fonts.Caption, Color: toneColor(rui.StatusTone(item.Get().Status)), Lines: 1}
-				})),
+			ui.Show(selected, func() ui.Node {
+				return ui.View(ui.ViewProps{Style: ui.Style{
+					Absolute:     true,
+					Left:         ui.Pt(0),
+					Top:          ui.Pt(space2),
+					Bottom:       ui.Pt(space2),
+					Width:        ui.Pt(selectionBarWidth),
+					CornerRadius: radiusBar,
+					Background:   theme.Accent,
+				}})
+			}),
+			ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
+				ui.Text(signal.Func(func() string { return rui.SessionTitle(item.Get()) }),
+					ui.Style{Font: fontTitle, Color: theme.Text, Lines: 1, Grow: 1}),
+				dot(func() proto.Status { return item.Get().Status }),
+			),
+			ui.Text(signal.Func(func() string { return rui.SessionMeta(item.Get(), time.Now()) }),
+				ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1}),
 		)
 	}
 }
 
-// hubBar is the top strip: on the web, a Hub button at the right that opens the
-// settings panel (Hub URL, Token, Save); on the desktop, nothing at all (its
-// hub comes from ROOST_HUB, and an empty view costs no height).
-func hubBar(s *state) ui.Node {
-	if !s.hubPanel {
-		return ui.View(ui.ViewProps{Style: ui.Style{Height: ui.Pt(0)}})
-	}
-	return ui.Column(ui.Style{Padding: ui.Symmetric(6, 12), Gap: 6},
-		ui.Row(ui.Style{Gap: 8, Align: ui.AlignCenter, Justify: ui.JustifyEnd},
-			ui.Button(ui.ButtonProps{Title: ui.Val(hubLabel), OnPress: func() { s.toggleHub() }}),
+// ── the right pane ─────────────────────────────────────────────────────────
+
+// header is the transcript's 44px strip: the session's title, the count, and
+// the two things that are not the transcript — the web's Hub panel and, in a
+// narrow window, the sidebar's toggle. It ends in a 1px rule.
+func header(s *state, env signal.Accessor[ui.Environment]) ui.Node {
+	narrow := signal.Func(func() bool { return env.Get().Width < phoneWindow })
+	return ui.Column(ui.Style{Gap: 0},
+		ui.Row(ui.Style{
+			Height:  ui.Pt(headerHeight),
+			Padding: ui.Symmetric(0, space4),
+			Gap:     space2,
+			Align:   ui.AlignCenter,
+		},
+			ui.Show(narrow, func() ui.Node {
+				return ghostButton(ui.Val(sidebarLabel), func() { s.toggleSidebar() }, nil)
+			}),
+			ui.Text(signal.Func(func() string { return s.selectedTitle() }),
+				ui.Style{Font: fontHeader, Color: theme.Text, Lines: 1, Grow: 1}),
+			ui.Text(signal.Func(func() string { return rui.CountLabel(len(s.sessions.Get())) }),
+				ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1, Shrink: ui.NoShrink}),
+			ui.Show(ui.Val(s.hubPanel), func() ui.Node {
+				return quietButton(hubLabel, func() { s.toggleHub() })
+			}),
 		),
-		ui.Show(s.hubOpen, func() ui.Node { return hubPanel(s) }),
+		hairline(),
 	)
 }
 
@@ -84,10 +231,13 @@ func hubPanel(s *state) ui.Node {
 	return ui.View(ui.ViewProps{
 		Keys: ui.KeyMap{ui.Cmd("enter"): func() { s.saveHub() }},
 		Style: ui.Style{
-			Padding:      ui.Symmetric(10, 12),
-			Gap:          6,
-			Background:   colors.SecondaryBackground,
-			CornerRadius: 8,
+			Margin:       ui.Edges{Top: space3, Right: space4, Left: space4},
+			Padding:      ui.Symmetric(space3, space3),
+			Gap:          space2,
+			Background:   theme.Elevated,
+			CornerRadius: radiusRow,
+			BorderWidth:  hairlineWidth,
+			BorderColor:  theme.Hairline,
 		},
 	},
 		ui.TextField(ui.TextFieldProps{
@@ -95,7 +245,7 @@ func hubPanel(s *state) ui.Node {
 			Placeholder:    ui.Val(hubURLLabel),
 			Autocorrect:    ui.AutocorrectNo,
 			Autocapitalize: ui.CapitalizeNone,
-			Style:          ui.Style{Lines: 1},
+			Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text},
 		}),
 		ui.TextField(ui.TextFieldProps{
 			Value:          s.hubToken,
@@ -104,36 +254,33 @@ func hubPanel(s *state) ui.Node {
 			Autocorrect:    ui.AutocorrectNo,
 			Autocapitalize: ui.CapitalizeNone,
 			OnSubmit:       func() { s.saveHub() },
-			Style:          ui.Style{Lines: 1},
+			Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text},
 		}),
-		ui.Row(ui.Style{Gap: 8, Align: ui.AlignCenter},
-			ui.Button(ui.ButtonProps{Title: ui.Val(saveLabel), OnPress: func() { s.saveHub() }}),
+		ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
+			ghostButton(ui.Val(saveLabel), func() { s.saveHub() }, nil),
 			ui.Show(signal.Func(func() bool { return s.hubErr.Get() != "" }), func() ui.Node {
-				return ui.Text(s.hubErr, ui.Style{Font: fonts.Caption, Color: colors.Red, Lines: 2})
+				return ui.Text(s.hubErr, ui.Style{Font: fontMeta, Color: theme.Blocked, Lines: 2, Grow: 1})
 			}),
 		),
 	)
 }
 
-// divider is the hairline between the panes.
-func divider() ui.Node {
-	return ui.View(ui.ViewProps{Style: ui.Style{Width: ui.Pt(1), Background: colors.Separator}})
-}
-
-// transcriptPane is the right column: the empty state, the transcript, and the
-// composer under both.
-func transcriptPane(s *state) ui.Node {
+// transcriptPane is the right column: the header, the empty state or the
+// transcript, and the composer under both.
+func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 	hasTarget := signal.Func(func() bool { return s.canCompose() })
 	return ui.Column(ui.Style{Grow: 1},
+		header(s, env),
+		ui.Show(ui.Val(s.hubPanel), func() ui.Node {
+			return ui.Show(s.hubOpen, func() ui.Node { return hubPanel(s) })
+		}),
 		// The web build with no hub yet: say what to do, not nothing. This is the
 		// state M3-H1 could only report as an error (docs/M3-H1.md §3.1).
 		ui.Show(signal.Func(func() bool { return !s.connected.Get() }), func() ui.Node {
-			return ui.View(ui.ViewProps{Style: ui.Style{Grow: 1, Justify: ui.JustifyCenter, Align: ui.AlignCenter}},
-				ui.Text(ui.Val(hubNeededText), ui.Style{Font: fonts.Body, Color: colors.SecondaryLabel}))
+			return emptyState(hubNeededText, hubNeededHint)
 		}),
 		ui.Show(signal.Func(func() bool { return s.connected.Get() && !s.canCompose() }), func() ui.Node {
-			return ui.View(ui.ViewProps{Style: ui.Style{Grow: 1, Justify: ui.JustifyCenter, Align: ui.AlignCenter}},
-				ui.Text(ui.Val(pickText), ui.Style{Font: fonts.Body, Color: colors.SecondaryLabel}))
+			return emptyState(pickText, pickHint)
 		}),
 		ui.Show(hasTarget, func() ui.Node {
 			// The list node is kept so a turn's answer can scroll into view.
@@ -145,16 +292,24 @@ func transcriptPane(s *state) ui.Node {
 				// view by itself.
 				Anchor: ui.AnchorBottom,
 			}, s.rows, func(r row) int { return r.Idx }, transcriptRow(s))
-			return ui.Column(ui.Style{Grow: 1, Padding: ui.Symmetric(10, 14), Gap: 6},
-				ui.Text(signal.Func(func() string { return s.selectedTitle() }),
-					ui.Style{Font: fonts.Headline, Lines: 1}),
-				ui.Show(s.trLoading, func() ui.Node {
-					return ui.Text(ui.Val("Loading…"), ui.Style{Font: fonts.Caption, Color: colors.SecondaryLabel})
+			// The reading column: 760 at most, centred; the whole width in a
+			// narrow window (§3).
+			return ui.Row(ui.Style{Grow: 1, Justify: ui.JustifyCenter},
+				ui.Column(ui.StyleFunc(func() ui.Style {
+					st := ui.Style{Grow: 1, Padding: ui.Symmetric(0, space4), Gap: space1}
+					if env.Get().Width >= wideWindow {
+						st.MaxWidth = ui.Pt(transcriptMaxWidth)
+					}
+					return st
 				}),
-				ui.Show(signal.Func(func() bool { return s.trErr.Get() != "" }), func() ui.Node {
-					return ui.Text(s.trErr, ui.Style{Font: fonts.Caption, Color: colors.Red, Lines: 4})
-				}),
-				s.trList,
+					ui.Show(s.trLoading, func() ui.Node {
+						return ui.Text(ui.Val("Loading…"), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1})
+					}),
+					ui.Show(signal.Func(func() bool { return s.trErr.Get() != "" }), func() ui.Node {
+						return ui.Text(s.trErr, ui.Style{Font: fontMeta, Color: theme.Blocked, Lines: 4})
+					}),
+					s.trList,
+				),
 			)
 		}),
 		composer(s),
@@ -162,48 +317,111 @@ func transcriptPane(s *state) ui.Node {
 }
 
 // composer is the input under the transcript: the turn's error (or the notice
-// that it was cancelled), a multi-line field, Send and Cancel, and Sending…
-// while a turn runs. Cmd/Ctrl+Enter sends too (the KeyMap sits on the composer,
-// so the key reaches it from the field inside).
+// that it was cancelled), a borderless multi-line field on the elevated step, a
+// chip, and the one filled control — Send (§4). Cmd/Ctrl+Enter sends too (the
+// KeyMap sits on the composer, so the key reaches it from the field inside).
 func composer(s *state) ui.Node {
 	return ui.View(ui.ViewProps{
 		Keys: ui.KeyMap{ui.Cmd("enter"): func() { s.send() }},
 		Style: ui.Style{
-			Padding:     ui.Symmetric(8, 14),
-			Gap:         6,
-			BorderWidth: 1,
-			BorderColor: colors.Separator,
-			Align:       ui.AlignStretch,
+			Margin:       ui.All(space4),
+			Padding:      ui.Symmetric(space3, space4),
+			Gap:          space2,
+			MinHeight:    ui.Pt(composerMinHeight),
+			Background:   theme.Elevated,
+			CornerRadius: radiusComposer,
+			BorderWidth:  hairlineWidth,
+			BorderColor:  theme.Hairline,
+			Align:        ui.AlignStretch,
 		},
 	},
 		ui.Show(signal.Func(func() bool { return s.sendErr.Get() != "" }), func() ui.Node {
-			return ui.Text(s.sendErr, ui.Style{Font: fonts.Caption, Color: colors.Red, Lines: 4})
+			return ui.Text(s.sendErr, ui.Style{Font: fontMeta, Color: theme.Blocked, Lines: 4})
 		}),
 		ui.TextField(ui.TextFieldProps{
 			Value:       s.draft,
 			Placeholder: ui.Val(placeholder),
 			Multiline:   true,
+			Plain:       true, // no border, no fill: the composer's own box is the field's
 			ReturnKey:   ui.ReturnSend,
 			Disabled:    s.composerDisabled(),
-			Style:       ui.Style{Lines: 4, MinHeight: ui.Pt(56)},
+			Style: ui.Style{
+				Grow:      1,
+				Lines:     8,
+				MinHeight: ui.Pt(fieldMinHeight),
+				Font:      fontBody,
+				Color:     theme.Text,
+			},
 		}),
-		ui.Row(ui.Style{Gap: 8, Align: ui.AlignCenter},
-			ui.Button(ui.ButtonProps{
-				Title:    ui.Val(sendLabel),
-				OnPress:  func() { s.send() },
-				Disabled: s.sendDisabled(),
-			}),
-			ui.Button(ui.ButtonProps{
-				Title:    ui.Val(cancelLabel),
-				OnPress:  func() { s.cancelSend() },
-				Disabled: s.cancelDisabled(),
-			}),
+		ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
+			composerChip(s),
+			ui.View(ui.ViewProps{Style: ui.Style{Grow: 1}}),
 			ui.Show(s.sending, func() ui.Node {
 				return ui.Text(ui.Val(sendingLabel),
-					ui.Style{Font: fonts.Caption, Color: colors.SecondaryLabel, Lines: 1})
+					ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1})
 			}),
+			cancelButton(s),
+			sendButton(s),
 		),
 	)
+}
+
+// composerChip is the "agent · source" chip of the session being written to;
+// a new session has none yet, so it shows nothing.
+func composerChip(s *state) ui.Node {
+	return ui.Show(signal.Func(func() bool {
+		_, ok := s.selectedSession()
+		return ok
+	}), func() ui.Node {
+		sess, _ := s.selectedSession()
+		return pill(ui.Val(rui.SessionChip(sess)))
+	})
+}
+
+// cancelButton stops the running turn. It stays on screen while nothing runs
+// (disabled) rather than appearing and disappearing: the composer's controls
+// keep their places.
+func cancelButton(s *state) ui.Node {
+	return ui.Button(ui.ButtonProps{
+		Title:    ui.Val(cancelLabel),
+		OnPress:  func() { s.cancelSend() },
+		Disabled: s.cancelDisabled(),
+		Variant:  ui.ButtonPlain,
+		Style: ui.Style{
+			Height:  ui.Pt(sendButtonSize),
+			Padding: ui.Symmetric(0, space2),
+			Font:    fontButton,
+			Color:   theme.Text2,
+		},
+	})
+}
+
+// sendButton is the single filled control: 32 points tall, fully rounded, in
+// the accent color, and on the hover step with tertiary text while it is
+// disabled (§4).
+func sendButton(s *state) ui.Node {
+	return ui.Button(ui.ButtonProps{
+		Title:    ui.Val(sendLabel),
+		OnPress:  func() { s.send() },
+		Disabled: s.sendDisabled(),
+		Variant:  ui.ButtonPlain, // our fill, not the platform's
+		Style: ui.StyleFunc(func() ui.Style {
+			st := ui.Style{
+				Height:       ui.Pt(sendButtonSize),
+				CornerRadius: sendButtonSize / 2,
+				Padding:      ui.Symmetric(0, space3),
+				Font:         fontButton,
+				Background:   theme.Accent,
+				Color:        theme.OnAccent,
+				Shrink:       ui.NoShrink,
+			}
+			if s.sendDisabled().Get() {
+				st.Background = theme.Hover
+				st.Color = theme.Text3
+			}
+			return st
+		}),
+	})
 }
 
 // composerDisabled is the field's state: no target (nothing selected and no new
@@ -223,15 +441,25 @@ func (s *state) cancelDisabled() signal.Accessor[bool] {
 	return signal.Func(func() bool { return !s.sending.Get() })
 }
 
+// ── the transcript ─────────────────────────────────────────────────────────
+
 // transcriptRow renders one event: prose, or a tool line folded to one row.
+// Blocks are separated by space, never by a rule; a new question gets more of
+// it (§4).
 func transcriptRow(s *state) func(item signal.Accessor[row], _ signal.Accessor[int]) ui.Node {
 	return func(item signal.Accessor[row], _ signal.Accessor[int]) ui.Node {
 		ev := func() proto.Event { return item.Get().Ev }
-		return ui.View(ui.ViewProps{Style: ui.Style{Padding: ui.Symmetric(6, 0), Gap: 2}},
+		return ui.View(ui.ViewProps{Style: ui.StyleFunc(func() ui.Style {
+			st := ui.Style{Padding: ui.Edges{Top: blockGap, Bottom: blockGap}, Gap: space1}
+			if ev().Type == proto.EventUserMessage {
+				st.Padding.Top = space5 // a new round
+			}
+			return st
+		})},
 			// "You" / "Assistant" / "thinking"; tool lines have no author line.
 			ui.Show(signal.Func(func() bool { return rui.Author(ev()) != "" }), func() ui.Node {
 				return ui.Text(signal.Func(func() string { return rui.Author(ev()) }),
-					ui.Style{Font: fonts.Caption.Weighted(fonts.Semibold), Color: colors.SecondaryLabel})
+					ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1})
 			}),
 			ui.Show(signal.Func(func() bool { return rui.Foldable(ev()) }),
 				func() ui.Node { return toolRow(s, item) },
@@ -240,31 +468,77 @@ func transcriptRow(s *state) func(item signal.Accessor[row], _ signal.Accessor[i
 	}
 }
 
-// toolRow is a tool call or result: one line ("▸ web_search") that opens to the
-// first 500 characters of its text.
+// toolRow is a tool call or result: one monospaced line ("▸ web_search") in the
+// tertiary color that brightens under the pointer, opening to the first 500
+// characters of its text in a rounded code block (§4).
 func toolRow(s *state, item signal.Accessor[row]) ui.Node {
-	return ui.View(ui.ViewProps{
-		OnPress: func() { s.toggle(item.Get().Idx) },
-		Style:   ui.Style{Padding: ui.Symmetric(2, 0), Gap: 4},
-	},
-		ui.Text(signal.Func(func() string {
-			return rui.FoldLabel(item.Get().Ev, s.open.Get()[item.Get().Idx])
-		}), ui.Style{Font: fonts.Callout, Color: colors.Accent, Lines: 1}),
-		ui.Show(signal.Func(func() bool { return s.open.Get()[item.Get().Idx] }), func() ui.Node {
-			return ui.Text(signal.Func(func() string { return rui.EventText(item.Get().Ev) }),
-				ui.Style{Font: fonts.Footnote, Color: colors.SecondaryLabel})
-		}),
+	hover := ui.NewInteraction()
+	open := signal.Func(func() bool { return s.open.Get()[item.Get().Idx] })
+	return ui.Column(ui.Style{Gap: space1},
+		ui.View(ui.ViewProps{
+			OnPress:     func() { s.toggle(item.Get().Idx) },
+			Interaction: hover,
+			Style: ui.Style{
+				Padding:      ui.Symmetric(toolPadV, space1),
+				CornerRadius: radiusRow,
+				Hovered:      hoverFill(),
+			},
+		},
+			ui.Text(signal.Func(func() string {
+				return rui.FoldLabel(item.Get().Ev, s.open.Get()[item.Get().Idx])
+			}), ui.Style{Font: fontMono, Color: theme.Text3, Lines: 1}.
+				When(hover.Hovered, ui.Style{Color: theme.Text2})),
+		),
+		ui.Show(open, func() ui.Node { return codeBlock(item) }),
 	)
 }
 
-// proseRow is a message's or a thinking block's text; thinking is de-emphasized.
+// codeBlock is an unfolded tool line: the elevated step, radius 12, a small
+// label and a Copy button over it, and the text in the monospaced face —
+// scrolling inside itself past 320 points.
+func codeBlock(item signal.Accessor[row]) ui.Node {
+	ev := func() proto.Event { return item.Get().Ev }
+	return ui.View(ui.ViewProps{Style: ui.Style{
+		Background:   theme.Elevated,
+		CornerRadius: radiusCode,
+		Padding:      ui.All(space3),
+		Gap:          space2,
+	}},
+		ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
+			ui.Text(ui.Val(codeLabel), ui.Style{Font: fontMeta, Color: theme.Text3, Lines: 1, Grow: 1}),
+			ghostButton(ui.Val(copyLabel), func() { ui.Copy(rui.EventText(ev())) }, nil),
+		),
+		ui.Scroll(ui.ScrollProps{Style: ui.Style{MaxHeight: ui.Pt(codeMaxHeight)}},
+			ui.Text(signal.Func(func() string { return rui.EventText(ev()) }),
+				ui.Style{Font: fontMono, Color: theme.Text2}),
+		),
+	)
+}
+
+// proseRow is a message's or a thinking block's text: 15px body, and thinking
+// is 13px tertiary, indented 12 (§4).
 func proseRow(item signal.Accessor[row]) ui.Node {
-	return ui.Text(signal.Func(func() string { return item.Get().Ev.Text }), ui.StyleFunc(func() ui.Style {
-		if rui.Muted(item.Get().Ev) {
-			return ui.Style{Font: fonts.Callout, Color: colors.SecondaryLabel}
+	ev := func() proto.Event { return item.Get().Ev }
+	return ui.Text(signal.Func(func() string { return ev().Text }), ui.StyleFunc(func() ui.Style {
+		if rui.Muted(ev()) {
+			return ui.Style{Font: fontUI, Color: theme.Text3, Padding: ui.Edges{Start: space3}}
 		}
-		return ui.Style{Font: fonts.Body}
+		return ui.Style{Font: fontBody, Color: theme.Text}
 	}))
+}
+
+// ── state the views read ───────────────────────────────────────────────────
+
+// selectedSession is the session the transcript and the composer chip belong
+// to, if one is selected. Read it in a signal.Func (it reads two signals).
+func (s *state) selectedSession() (proto.Session, bool) {
+	id := s.selected.Get()
+	for _, sess := range s.sessions.Get() {
+		if sess.ID == id {
+			return sess, true
+		}
+	}
+	return proto.Session{}, false
 }
 
 // selectedTitle is the transcript header: the selected session's title, or the
@@ -273,26 +547,8 @@ func (s *state) selectedTitle() string {
 	if s.newDraft.Get() {
 		return newTitle
 	}
-	id := s.selected.Get()
-	for _, sess := range s.sessions.Get() {
-		if sess.ID == id {
-			return rui.SessionTitle(sess)
-		}
+	if sess, ok := s.selectedSession(); ok {
+		return rui.SessionTitle(sess)
 	}
-	return id
-}
-
-// toneColor maps the toolkit-free Tone of internal/ui onto Asuka's semantic
-// colors (which follow the platform's dark mode and accent).
-func toneColor(t rui.Tone) ui.Color {
-	switch t {
-	case rui.TonePositive:
-		return colors.Green
-	case rui.ToneAccent:
-		return colors.Accent
-	case rui.ToneWarn:
-		return colors.Orange
-	default:
-		return colors.SecondaryLabel
-	}
+	return s.selected.Get()
 }
