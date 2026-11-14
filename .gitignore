@@ -1,0 +1,28 @@
+# Build output
+/dist/
+/build/
+/bin/
+*.exe
+*.aab
+*.ipa
+*.app
+
+# Go
+*.test
+*.out
+vendor/
+
+# Asuka
+asuka/<digest>/
+.generated/
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Local runtime state
+*.sock
+*.log
