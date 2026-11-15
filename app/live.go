@@ -78,9 +78,13 @@ type liveFeed struct {
 	// Stats, for the report and for a log line when something is off. The feed
 	// has its own goroutine, so they are read under mu.
 	mu       sync.Mutex
-	connects int // connections that opened
-	ignored  int // frames of a type or shape this client does nothing with
+	connects int    // connections that opened
+	ignored  int    // frames of a type or shape this client does nothing with
 	lastErr  string
+	// lastID is the id of the newest frame this client has seen, sent back as
+	// Last-Event-ID so a reconnect resumes instead of re-reading (M17-H8).
+	// Only the feed's own goroutine touches it.
+	lastID string
 }
 
 // newLiveFeed is the feed for a hub: the same base and token the HTTP source
@@ -146,6 +150,12 @@ func (f *liveFeed) stream(ctx context.Context) (frames int, err error) {
 	if f.token != "" {
 		req.Header.Set("Authorization", "Bearer "+f.token)
 	}
+	// Resume: the hub replays the frames after this id. A hub too old to know
+	// the header ignores it and sends a fresh stream, which is what happened
+	// before this existed.
+	if f.lastID != "" {
+		req.Header.Set("Last-Event-ID", f.lastID)
+	}
 
 	resp, err := f.client.Do(req)
 	if err != nil {
@@ -191,6 +201,16 @@ func (f *liveFeed) stream(ctx context.Context) (frames int, err error) {
 				data = append(data, '\n') // SSE: several data lines are one value
 			}
 			data = append(data, d...)
+		case strings.HasPrefix(line, "id:"):
+			// The resume point. Kept as text: the hub owns the id space, and an
+			// id this client cannot read is still one it must not lose.
+			if id := strings.TrimSpace(strings.TrimPrefix(line, "id:")); id != "" {
+				f.lastID = id
+			}
+		case strings.HasPrefix(line, "retry:"):
+			// The hub's reconnect hint. This feed has its own backoff (1 s → 30 s,
+			// liveBackoffMin/Max), which the app can see and tune; the hint is
+			// accepted on the wire and deliberately not obeyed.
 		}
 	}
 	if err := sc.Err(); err != nil {

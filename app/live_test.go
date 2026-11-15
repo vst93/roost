@@ -241,6 +241,65 @@ func TestLiveFeedReconnects(t *testing.T) {
 	}
 }
 
+// writeSSEid writes one frame with an id line, the shape a hub that supports
+// resumption sends (M17-H8).
+func writeSSEid(w http.ResponseWriter, fl http.Flusher, id, event, data string) {
+	fmt.Fprintf(w, "id: %s\nevent: %s\ndata: %s\n\n", id, event, data)
+	fl.Flush()
+}
+
+// TestLiveFeedResumesFromLastID: the ids on the wire are what the next
+// connection asks for, and the replayed frame lands as a normal event. This is
+// the client half of M17-H8 — without it the hub's ring would only ever be read
+// by curl.
+func TestLiveFeedResumesFromLastID(t *testing.T) {
+	fastBackoff(t)
+	statuses := make(chan string, 4)
+	lastIDs := make(chan string, 4)
+
+	hub := newLiveHub(t, nil, func(w http.ResponseWriter, fl http.Flusher, r *http.Request, n int) {
+		lastIDs <- r.Header.Get("Last-Event-ID")
+		switch n {
+		case 1:
+			writeSSEid(w, fl, "7", "status", `{"type":"status","session_id":"s1","text":"idle→working"}`)
+			return // the hub hangs up: the client reconnects
+		default:
+			// What the hub replays for a client that asked from 7.
+			writeSSEid(w, fl, "8", "status", `{"type":"status","session_id":"s1","text":"working→done"}`)
+			<-r.Context().Done()
+		}
+	})
+	feed := newLiveFeed(hub.URL, "tok", liveHandlers{
+		Status: func(ev proto.Event) { statuses <- ev.Text },
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); feed.run(ctx) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	for _, want := range []string{"idle→working", "working→done"} {
+		select {
+		case got := <-statuses:
+			if got != want {
+				t.Fatalf("status = %q, want %q", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no status %q arrived", want)
+		}
+	}
+
+	// First connection: no id yet. Second: the newest id it saw.
+	if got := <-lastIDs; got != "" {
+		t.Fatalf("first connection sent Last-Event-ID %q, want none", got)
+	}
+	if got := <-lastIDs; got != "7" {
+		t.Fatalf("reconnect sent Last-Event-ID %q, want 7", got)
+	}
+}
+
 // TestAppLiveStatusUpdatesInPlace is the point of the round at the UI level: a
 // pushed status moves that session's dot, without the list being read again and
 // without the selected session or its transcript being disturbed.
