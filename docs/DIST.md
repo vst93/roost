@@ -47,11 +47,13 @@ $ go install github.com/egoist/asuka/cmd/asuka@v0.1.1
 ./scripts/dist.sh windows --arch arm64 # 原生 arm64
 ```
 
-产物：
+产物（**2026-11-15 在 HEAD 上重出**，见 §8 —— 旧文档写的 13,347,328 是 13:40 那次的数字，代码变了）：
 
 ```
-dist/windows-amd64/roost.exe            13,347,328 bytes  PE32+ GUI x86-64
-dist/roost-windows-amd64.zip             5,415,470 bytes
+dist/windows-amd64/roost.exe            14,389,248 bytes  PE32+ GUI x86-64
+dist/roost-windows-amd64.zip             5,770,547 bytes
+dist/windows-arm64/roost.exe            13,035,520 bytes  PE32+ GUI ARM64
+dist/roost-windows-arm64.zip             5,127,882 bytes
 ```
 
 安装：解压到任意目录，双击 `roost.exe`。**不需要安装器**（Asuka 的 Windows 应用是「一个文件夹就是应用」）。
@@ -81,7 +83,8 @@ dist/roost-windows-amd64.zip             5,415,470 bytes
 ./scripts/dist.sh mac --unsigned
 ```
 
-产物：`dist/mac/roost.app`（21 MB，`lipo -info` 实测 `x86_64 arm64`）。
+产物：`dist/mac/roost.app`（23 MB；可执行文件 23,270,114 bytes，`lipo -info` 实测
+`x86_64 arm64`，`./scripts/dist.sh verify` 会再读一次 fat 头确认这两个架构都在）。
 
 安装：`cp -r dist/mac/roost.app /Applications/`。
 
@@ -297,6 +300,37 @@ Expand-Archive roostd-0.0.1-windows-amd64.zip -DestinationPath "$env:LOCALAPPDAT
 
 版本号来自 `app/asuka.json`，构建时用 `-X main.version=` 打进去；`/healthz` 的 `version`、
 `serve` 横幅、`roostd version` 三处是同一个值。`-trimpath` 保证二进制里没有构建机的路径。
+
+## 8. 产物自检 —— 别再信手抄的数字
+
+文档里的字节数是某一次构建后手抄的，而下一次构建没人回头改它：`M42-D5` 重建时就发现
+Windows 那段比实际小了 1 MB。所以现在的判据是**读文件**，不是读文档：
+
+```bash
+./scripts/dist.sh verify          # 等价 python3 scripts/verify-dist.py
+```
+
+它只读、不构建、不写任何文件，检查的都是「这个产物到底是不是我们说的那个东西」：
+
+| 产物 | 检查 |
+|---|---|
+| `mac/roost.app` | `Info.plist` 的 `CFBundleIdentifier`/`CFBundleExecutable`/图标；可执行文件是 fat Mach-O 且**同时**含 `arm64` 与 `x86_64`；`AppIcon.icns` 的魔数、头部声明长度与实际字节一致、条目数 > 0 |
+| `windows-{amd64,arm64}/roost.exe` | `MZ` + `PE\0\0`、PE32+ 可选头、**COFF machine 与该目录的架构一致**、subsystem = GUI(2)；zip 里确有 `roost.exe` |
+| `android/roost-<ver>.apk` | `AndroidManifest.xml`、`classes.dex`、`assets/www/index.html` 在包内，且那个 `.wasm` > 1 MB（真的 web 构建，不是占位） |
+| `web/index.html` + `*.wasm` | wasm 在、且 > 1 MB |
+| `roostd/*` | 六个目标各自：ELF machine / Mach-O arch / PE machine 与目录相符，`roostd.exe` 是 console(3)；六个压缩包存在；`SHA256SUMS` 逐个重算 |
+
+退出码即结论：`58/58 checks passed` 是退出 0，任何一条 FAIL 退出 1。**缺产物也算 FAIL** ——
+它是发布闸门，不是「有就看看」：先 `./scripts/dist.sh roostd mac --unsigned windows` 之类跑齐，再 verify。
+
+**判据有牙**（`M42-D5` 实测）：把 arm64 的 `roost.exe` 冒充进 `windows-amd64/` → 
+`FAIL windows/amd64: COFF machine = x86-64 (got arm64)`；把 icns 魔数改成 `XXXX` → 
+`FAIL mac: AppIcon.icns is a real icon — 54543 bytes, header says 0, 0 entries`；
+往一个 `roostd` tar 包尾追加 1 字节 → `FAIL roostd: … MISMATCH: linux-amd64/…`。
+
+它读不了的东西也照实说：APK 的 AndroidManifest 是二进制 XML，本脚本不解析权限位
+（`INTERNET` 由 asuka 库 manifest 给，见 [`M8-3`](M8-3.md)）；签名状态（mac 的 codesign、
+Windows 的 Authenticode、APK 的 v2/v3 签名）不在检查范围内，需要真平台上的工具。
 
 已知坑：
 

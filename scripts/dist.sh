@@ -9,6 +9,7 @@
 #   ./scripts/dist.sh web          # a static site in app/dist/web
 #   ./scripts/dist.sh android      # the installable .apk — needs the Android SDK (see apk.sh)
 #   ./scripts/dist.sh aab          # a Play upload bundle — needs the NDK *and* an upload key
+#   ./scripts/dist.sh verify       # read what is in dist/ and say what it really is
 #
 # Flags: --out <dir>   where artifacts land (default: dist/)
 #        --arch <arch> amd64 or arm64, for windows and linux
@@ -30,7 +31,7 @@ unsigned=0
 shimdir=""
 unsigned_built=0
 
-usage() { sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -239,6 +240,15 @@ build_web() {
 # "one command gives me something installable" into "one command dies asking
 # for a keystore" (docs/M35-D4.md). Now each artifact has its own verb and
 # `android` is always the one that installs.
+# verify reads the artifacts and checks the claims docs/DIST.md makes about
+# them: a fat Mach-O that really carries both architectures, a PE whose COFF
+# machine matches its directory, an APK whose assets hold the web build, six
+# roostd archives that match SHA256SUMS. It builds nothing, so it is cheap
+# enough to run after every build — and it is why the doc no longer drifts.
+verify() {
+	exec python3 "$repo/scripts/verify-dist.py" --out "$out"
+}
+
 build_android() {
 	if [ -z "${ANDROID_HOME:-}${ANDROID_SDK_ROOT:-}" ]; then
 		die "no Android SDK: install Android Studio, or export ANDROID_HOME (see docs/DIST.md)"
@@ -312,6 +322,7 @@ mac) precheck && build_mac ;;
 linux) precheck && build_linux ;;
 web) build_web ;;
 android) precheck && build_android ;;
+verify) verify ;;
 aab) precheck && build_aab ;;
 roostd) precheck && build_roostd ;;
 *)
