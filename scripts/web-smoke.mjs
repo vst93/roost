@@ -10,6 +10,14 @@
 // adapter; then the multi-agent and search sections run. The agents must be
 // local and read-only (codex jsonl, claude transcripts) — D0 rule 5.
 //
+// `--fake-hub` swaps the agent for scripts/fakehub: the real hub with a scripted
+// backend that has a blocked turn and a working session. That is the only way to
+// reach the approval panel, the clarify form and the Stop button in a browser —
+// a pending approval is a turn standing still, which no real agent does on
+// demand — and those three shipped with uitest-only proof (M21-A1, M24-A2,
+// M25-I1). The fixture is in scripts/, not in cmd/roostd: nothing in the shipped
+// binary can open it.
+//
 // It writes nothing durable: the hub gets an explicit --token (so no
 // ~/.config/roost/token), the browser profile is throwaway, and the backend is
 // read-only (`--agent codex` reads jsonl, never a database — D0 rule 5).
@@ -52,6 +60,7 @@ const agents = arg('agents', agent)
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);
+const fakeHub = argv.includes('--fake-hub');
 const token = `smoke-${process.pid}`;
 const origin = `http://127.0.0.1:${webPort}`;
 
@@ -105,22 +114,22 @@ function serve(root) {
 let tmpDir = '';
 function startHub() {
   tmpDir = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'roost-smoke-'));
-  const bin = path.join(tmpDir, 'roostd');
-  const build = spawn('go', ['build', '-o', bin, './cmd/roostd'], { cwd: repo, stdio: 'inherit' });
+  const bin = path.join(tmpDir, fakeHub ? 'fakehub' : 'roostd');
+  const pkg = fakeHub ? './scripts/fakehub' : './cmd/roostd';
+  const build = spawn('go', ['build', '-o', bin, pkg], { cwd: repo, stdio: 'inherit' });
   return new Promise((resolve, reject) => {
     build.on('exit', (code) => {
-      if (code !== 0) return reject(new Error(`go build ./cmd/roostd exited ${code}`));
-      const child = spawn(
-        bin,
-        [
-          'serve',
-          ...agents.flatMap((a) => ['--agent', a]),
-          '--listen', `127.0.0.1:${hubPort}`,
-          '--token', token,
-          '--allow-origin', origin,
-        ],
-        { stdio: ['ignore', 'pipe', 'pipe'] },
-      );
+      if (code !== 0) return reject(new Error(`go build ${pkg} exited ${code}`));
+      const args = fakeHub
+        ? ['--listen', `127.0.0.1:${hubPort}`, '--token', token, '--allow-origin', origin]
+        : [
+            'serve',
+            ...agents.flatMap((a) => ['--agent', a]),
+            '--listen', `127.0.0.1:${hubPort}`,
+            '--token', token,
+            '--allow-origin', origin,
+          ];
+      const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
       const out = [];
       child.stdout.on('data', (d) => out.push(String(d)));
       child.stderr.on('data', (d) => out.push(String(d)));
@@ -223,6 +232,18 @@ async function pressAgent(page, name) {
   }, name);
 }
 
+// waitGone is waitForText's opposite: the screen stopped saying something. It is
+// how a re-read is proven — a panel whose request was answered has to leave on
+// the app's own refetch, not on the press.
+async function waitGone(page, re, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!re.test(await bodyText(page))) return true;
+    await page.waitForTimeout(150);
+  }
+  return false;
+}
+
 async function waitForText(page, re, timeoutMs = 15000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -296,9 +317,9 @@ try {
   }
 
   // --- the hub's answer, through CORS, in the browser ---
-  const sessions = await waitForText(page, /[1-9]\d* sessions/, 20000);
+  const sessions = await waitForText(page, /[1-9]\d* sessions?/, 20000);
   const text = await bodyText(page);
-  log(sessions, 'sessions arrived over the hub (CORS + bearer)', (text.match(/(\d+) sessions/) || ['?'])[0]);
+  log(sessions, 'sessions arrived over the hub (CORS + bearer)', (text.match(/(\d+) sessions?/) || ['?'])[0]);
   log(!/Set a hub to continue/.test(text), 'connect guidance is gone after Save');
 
   // --- pick a session: the transcript comes from the same real hub ---
@@ -341,13 +362,105 @@ try {
     seen.filter((r) => /\/transcript/.test(r.url)).map((r) => r.status).join(','),
   );
 
+  // --- the blocked turn: approval panel, clarify form, Stop (--fake-hub) ---
+  // M21-A1, M24-A2 and M25-I1 all shipped with uitest-only proof, because
+  // reaching these controls needs an agent that is actually blocked or actually
+  // working — a pending approval is a turn standing still, which no real agent
+  // does on demand. scripts/fakehub is the *real* hub in front of a scripted
+  // backend, so the routes, CORS, bearer check and SSE framing below are the
+  // shipped ones; only "what the agent says" is scripted. The assertions are on
+  // the wire (GET /__fake/state), not on the pixels: a screenshot of a pressed
+  // button proves less than the body the hub received.
+  if (fakeHub) {
+    const fakeState = async () => (await fetch(`http://127.0.0.1:${hubPort}/__fake/state`)).json();
+    const callSeen = async (kind, timeoutMs = 10000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        const hit = (await fakeState()).calls.find((c) => c.kind === kind);
+        if (hit) return hit;
+        await page.waitForTimeout(150);
+      }
+      return null;
+    };
+
+    log(await waitForText(page, /Waiting for you/), 'the blocked turn reaches the panel');
+    let t = await bodyText(page);
+    log(/approval: run: make deploy-staging/.test(t), "the panel repeats the agent's own words for what it is blocked on");
+    log(/2 more waiting/.test(t), 'the other pending requests are counted, not hidden');
+    log(/approval · req-approval/.test(t), 'the request id a person carries to the CLI is on screen');
+    log(
+      /roost cannot answer this one/.test(t),
+      'a request with no choices says so instead of inventing a value',
+    );
+    log(
+      ['once', 'session', 'always', 'deny'].every((c) => t.includes(c)),
+      'all four service choices are shown in the service\'s own words',
+    );
+
+    // One press, one choice, the service's own token.
+    await press(page, 'once');
+    const approved = await callSeen('approve');
+    log(
+      approved?.id === 'req-approval' && approved?.choice === 'once',
+      'pressing a choice posted that choice to that request id',
+      approved ? `${approved.id} ← ${approved.choice}` : 'no call reached the agent',
+    );
+    log(
+      await waitGone(page, /approval · req-approval/),
+      'the answered request left the panel on the app\'s own re-read',
+    );
+
+    // A clarify is one field per question, answered by question id.
+    const fields = page.getByPlaceholder('your answer');
+    log((await fields.count()) === 2, 'a clarify gets one field per question', `${await fields.count()} fields`);
+    if ((await fields.count()) === 2) {
+      await fields.nth(0).fill('main');
+      await fields.nth(1).fill('origin');
+      await press(page, 'Answer');
+      const answered = await callSeen('answer');
+      const map = answered?.answers || {};
+      log(
+        answered?.id === 'req-clarify' && map['q-branch'] === 'main' && map['q-remote'] === 'origin',
+        'the answer map carries the question ids, not the labels',
+        answered ? JSON.stringify(map) : 'no call reached the agent',
+      );
+      log(await waitGone(page, /clarify · req-clarify/), 'the answered clarify left the panel');
+    }
+
+    // Stop is offered only for a session that is actually working, and the
+    // status afterwards is re-read rather than painted locally.
+    // ghostButton renders its word in .asuka-button-title, not .asuka-text.
+    const stopBtn = page.locator('.asuka-text, .asuka-button-title', { hasText: /^Stop$/ });
+    log((await stopBtn.count()) > 0, 'Stop is offered for a working session');
+    await press(page, 'Stop');
+    const stopped = await callSeen('interrupt');
+    log(stopped?.id === 'fx-1', 'Stop asked the hub to interrupt that session', stopped ? stopped.id : 'no call reached the agent');
+    // The browser's response event lands after the server finished, so wait for
+    // it rather than sampling `seen` at the instant the call was recorded.
+    let interrupted = false;
+    for (const until = Date.now() + 10000; Date.now() < until; ) {
+      if (seen.some((r) => r.url.includes('/sessions/fx-1/interrupt') && r.status === 200)) {
+        interrupted = true;
+        break;
+      }
+      await page.waitForTimeout(150);
+    }
+    log(
+      interrupted,
+      'the interrupt went through the hub (200)',
+      seen.filter((r) => r.url.includes('/interrupt')).map((r) => r.status).join(',') || 'no response seen',
+    );
+    log(await waitGone(page, /^Stop$/m), 'Stop went away once the session was no longer working');
+    log((await fakeState()).status === 'done', 'the agent\'s own status is what the screen followed');
+  }
+
   // --- the hub's other adapters, and the search field, driven for real ------
   // M20-H11 (agent switch) and M23-S2 (search) shipped with uitest-only proof.
   // The browser adds what a fake host cannot: the prefixed paths through CORS,
   // the field's Enter key, and the 501 the hub answers for an adapter with no
   // index. A hub started with one --agent skips this section.
   if (agents.length > 1) {
-    const codexCount = (text.match(/(\d+) sessions/) || [])[1] || '';
+    const codexCount = (text.match(/(\d+) sessions?/) || [])[1] || '';
     const primary = agents[0];
     const other = agents[agents.length - 1];
 
@@ -376,7 +489,7 @@ try {
     let otherCount = '';
     const untilList = Date.now() + 20000;
     while (Date.now() < untilList) {
-      const m = (await bodyText(page)).match(/(\d+) sessions/);
+      const m = (await bodyText(page)).match(/(\d+) sessions?/);
       if (m && m[1] !== codexCount) {
         otherCount = m[1];
         break;
@@ -444,7 +557,7 @@ try {
     let backCount = '';
     const untilBC = Date.now() + 20000;
     while (Date.now() < untilBC) {
-      const m = (await bodyText(page)).match(/(\d+) sessions/);
+      const m = (await bodyText(page)).match(/(\d+) sessions?/);
       if (m && m[1] === codexCount) {
         backCount = m[1];
         break;

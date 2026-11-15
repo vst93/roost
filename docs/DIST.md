@@ -203,6 +203,25 @@ wasm 首帧、会话列表（200 条真 codex 会话）、`/api/v1/events` 200�
 依赖：`npm i -g playwright` + `npx playwright install chromium`（本机已有）。
 它**不写任何持久状态**（显式 `--token`、临时浏览器 profile），后端只读 jsonl，符合 D0。
 
+### 5.2 审批 / clarify / Stop（`--fake-hub`，M32-B3）
+
+```bash
+NODE_PATH=/usr/lib/node_modules node scripts/web-smoke.mjs --fake-hub
+```
+
+这三处（`M21-A1` 审批面板、`M24-A2` clarify 表单、`M25-I1` Stop）此前只有 uitest 的假 host
+证据，因为浏览器里按到它们需要一个**真的卡住 / 真的在跑**的 agent，而待审批就是一个站着不动的
+turn——没有真 agent 会按需这样。`scripts/fakehub` 把「agent 说什么」脚本化，其它全是真的：
+
+- 真的 `internal/hub`：路由、Bearer、CORS、SSE 帧、400/404/501 都是出厂实现；
+- 脚本 backend：一个 `working` 会话、`once/session/always/deny` 的审批、两个问题的 clarify、
+  一个没有 choices 的 sudo、答过的 id 回 404、服务没给的 choice 回 400；
+- `GET /__fake/state` 吐「收到了什么」，断言落在**线上**（POST 的 body）而不是像素上。
+
+`--fake-hub` 是 fixture：**出厂 `roostd` 里没有这个 adapter，也没有任何 flag 能开**——
+D0 规则 5 不允许「假数据看起来像真数据」的任何一条路径。它与 `--agents` 同时给时 fixture 赢
+（未做互斥校验，见 `docs/M32-B3.md` 盲区 4）。
+
 ## 6. 本轮为此改的代码
 
 | 文件 | 原因 |
