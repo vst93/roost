@@ -146,46 +146,43 @@ func TestAuthorAndMuted(t *testing.T) {
 	}
 }
 
-func TestPreviewText(t *testing.T) {
-	if got := PreviewText("short", ToolPreviewRunes); got != "short" {
-		t.Errorf("short text changed: %q", got)
+// TestEventText is M66-B10: an unfolded row shows the whole text, for prose and
+// for a tool body alike. Until M66 the tool branch stopped at 500 runes and
+// appended "…", so a block the person had deliberately opened was still a
+// preview — and Copy copied the cut text with the ellipsis in it.
+func TestEventText(t *testing.T) {
+	long := strings.Repeat("x", 5000) + "TAIL"
+	for _, typ := range []proto.EventType{proto.EventAssistantText, proto.EventToolResult, proto.EventToolCall} {
+		if got := EventText(proto.Event{Type: typ, Text: long}); got != long {
+			t.Errorf("EventText(%s) = %d runes, want the whole %d", typ, len([]rune(got)), len([]rune(long)))
+		}
 	}
-	// Exactly the limit: no cut, no ellipsis.
-	exact := strings.Repeat("a", ToolPreviewRunes)
-	if got := PreviewText(exact, ToolPreviewRunes); got != exact {
-		t.Errorf("exact-length text changed: len %d", len([]rune(got)))
-	}
-	// One past: cut, marked, and still ToolPreviewRunes + 1 runes.
-	long := strings.Repeat("b", ToolPreviewRunes+10)
-	got := PreviewText(long, ToolPreviewRunes)
-	if n := len([]rune(got)); n != ToolPreviewRunes+1 {
-		t.Errorf("truncated length = %d, want %d", n, ToolPreviewRunes+1)
-	}
-	if !strings.HasSuffix(got, "…") {
-		t.Error("truncated text should end with …")
-	}
-	// Runes, not bytes: 600 CJK characters are 600 runes, and none is split.
+	// Runes, not bytes: a CJK body must come through unsplit and unshortened.
 	cjk := strings.Repeat("会", 600)
-	got = PreviewText(cjk, ToolPreviewRunes)
-	if n := len([]rune(got)); n != ToolPreviewRunes+1 {
-		t.Errorf("CJK truncated length = %d runes, want %d", n, ToolPreviewRunes+1)
-	}
-	if strings.ContainsRune(got, '\uFFFD') {
-		t.Error("CJK preview split a rune")
-	}
-	// max <= 0: no cut.
-	if got := PreviewText(long, 0); got != long {
-		t.Error("max <= 0 must not cut")
+	if got := EventText(proto.Event{Type: proto.EventToolResult, Text: cjk}); got != cjk {
+		t.Errorf("CJK tool text = %d runes, want 600", len([]rune(got)))
 	}
 }
 
-func TestEventText(t *testing.T) {
-	long := strings.Repeat("x", 900)
-	if got := EventText(proto.Event{Type: proto.EventAssistantText, Text: long}); got != long {
-		t.Error("prose must not be truncated")
+// TestCodeHeading counts characters and says so: the block a tool body lands in
+// scrolls inside itself, so the number in its heading is the only thing that
+// tells a full body from a cut one.
+func TestCodeHeading(t *testing.T) {
+	cases := []struct {
+		text string
+		want string
+	}{
+		{"", "output · 0 chars"},
+		{"abc", "output · 3 chars"},
+		{strings.Repeat("a", 999), "output · 999 chars"},
+		{strings.Repeat("a", 1000), "output · 1,000 chars"},
+		{strings.Repeat("b", 46196), "output · 46,196 chars"},
+		{strings.Repeat("会", 1234567), "output · 1,234,567 chars"},
 	}
-	if got := EventText(proto.Event{Type: proto.EventToolResult, Text: long}); len([]rune(got)) != ToolPreviewRunes+1 {
-		t.Errorf("tool text = %d runes, want %d", len([]rune(got)), ToolPreviewRunes+1)
+	for _, c := range cases {
+		if got := CodeHeading(proto.Event{Type: proto.EventToolResult, Text: c.text}); got != c.want {
+			t.Errorf("CodeHeading(%d runes) = %q, want %q", len([]rune(c.text)), got, c.want)
+		}
 	}
 }
 

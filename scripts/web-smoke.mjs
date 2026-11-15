@@ -617,6 +617,31 @@ try {
     seen.filter((r) => /\/transcript/.test(r.url)).map((r) => r.status).join(','),
   );
 
+  // --- a long tool body is the whole body (M66-B10) -------------------------
+  // The fixture's third row is a 6,611-rune tool result and its last eleven
+  // characters ("FX-TAIL-END") appear nowhere else. Folded the row is one line
+  // and the body is not on the page; opened, the block must carry every
+  // character. Until this round it stopped at 500 runes with "…", so the tail
+  // was unreachable at any scroll position — and the same row's Copy button
+  // copied that cut.
+  if (fakeHub) {
+    log(!(await bodyText(page)).includes('FX-TAIL-END'), 'a folded tool body keeps its text off the page');
+    const opened = await pressFold(page);
+    log(opened, 'the tool row opened');
+    let whole = false;
+    let heading = false;
+    const until = Date.now() + 8000;
+    while (Date.now() < until) {
+      const text = await bodyText(page);
+      whole = text.includes('FX-TAIL-END');
+      heading = /output · 6,611 chars/.test(text);
+      if (whole && heading) break;
+      await page.waitForTimeout(150);
+    }
+    log(whole, 'the unfolded block holds the whole body, tail included');
+    log(heading, 'the heading states the body size in characters', 'wanted "output · 6,611 chars"');
+  }
+
   // --- the full-output switch ---
   // M57-H29: the plain read is the adapter's own and cuts a tool body (4000 runes
   // on Codex/Claude/herdr); the switch asks for the hub's second read, expand=1.

@@ -83,6 +83,9 @@ const (
 	// primaryName is the hub's PrimaryName: the bare /api/v1/* paths serve it.
 	primaryName = "fake"
 	sessionID   = "fx-1"
+	// longTail ends the fixture's 6,611-rune tool body. Nothing else in the
+	// fixture says it, so the browser finding it means the whole body arrived.
+	longTail = "FX-TAIL-END"
 	// secondSessionID belongs to the mounted agent; it differs from sessionID so
 	// a cross-fed status is visible in the session list, not only in the panel.
 	secondSessionID = "fx-2"
@@ -188,11 +191,18 @@ func (f *fixture) Transcript(id string, cur agent.Cursor) ([]proto.Event, agent.
 	if id != f.id {
 		return nil, cur, hub.ErrNotFound
 	}
+	// M66-B10: the third row is a tool result long enough to have been cut by the
+	// window's old 500-rune preview (it was, until this round — the whole body
+	// now reaches the block). The tail is the fixture's own end marker: a
+	// browser assertion can look for it and no scroll position before the fix
+	// could have had it.
+	long := strings.Repeat("0123456789\n", 600) + longTail
 	ev := []proto.Event{
 		{ID: 1, Role: "user", Type: proto.EventUserMessage, Text: f.sessions[0].Title},
 		{ID: 2, Role: "assistant", Type: proto.EventAssistantText, Text: "waiting on you"},
+		{ID: 3, Role: "assistant", Type: proto.EventToolResult, ToolName: "terminal", Text: long},
 	}
-	return ev, agent.Cursor{SinceID: 2}, nil
+	return ev, agent.Cursor{SinceID: 3}, nil
 }
 
 func (f *fixture) Send() (*agent.SendResult, error) {

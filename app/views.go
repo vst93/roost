@@ -761,10 +761,12 @@ func transcriptRow(s *state) func(item signal.Accessor[row], _ signal.Accessor[i
 }
 
 // toolRow is a tool call or result: one monospaced line ("▸ web_search") in the
-// tertiary color that brightens under the pointer, opening to the first 500
-// characters of its text in a rounded code block (§4). The line has no
-// horizontal padding, so its ▸ sits on the same left edge as the prose above
-// it; only the press target's vertical padding is kept.
+// tertiary color that brightens under the pointer, opening to its whole text in
+// a rounded code block (§4). It used to open to the first 500 characters
+// (M66-B10): a block the person had deliberately unfolded still ended in "…",
+// and Copy copied that cut. The line has no horizontal padding, so its ▸ sits
+// on the same left edge as the prose above it; only the press target's vertical
+// padding is kept.
 func toolRow(s *state, item signal.Accessor[row]) ui.Node {
 	hover := ui.NewInteraction()
 	open := signal.Func(func() bool { return s.open.Get()[item.Get().Idx] })
@@ -787,9 +789,13 @@ func toolRow(s *state, item signal.Accessor[row]) ui.Node {
 	)
 }
 
-// codeBlock is an unfolded tool line: the elevated step, radius 12, a small
-// label and a Copy button over it, and the text in the monospaced face —
-// scrolling inside itself past 320 points.
+// codeBlock is an unfolded tool line: the elevated step, radius 12, a heading
+// and a Copy button over it, and the text in the monospaced face — scrolling
+// inside itself past 320 points.
+//
+// The heading carries the body's character count (M66-B10) because the block
+// scrolls: a 46 KB body that continues past the fold and a body that was cut
+// after one screen look identical, and the count is what separates them.
 func codeBlock(item signal.Accessor[row]) ui.Node {
 	ev := func() proto.Event { return item.Get().Ev }
 	return ui.View(ui.ViewProps{Style: ui.Style{
@@ -799,7 +805,8 @@ func codeBlock(item signal.Accessor[row]) ui.Node {
 		Gap:          space2,
 	}},
 		ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
-			ui.Text(ui.Val(codeLabel), ui.Style{Font: fontMeta, Color: theme.Text3, Lines: 1, Grow: 1}),
+			ui.Text(signal.Func(func() string { return rui.CodeHeading(ev()) }),
+				ui.Style{Font: fontMeta, Color: theme.Text3, Lines: 1, Grow: 1}),
 			ghostButton(ui.Val(copyLabel), func() { ui.Copy(rui.EventText(ev())) }, nil),
 		),
 		ui.Scroll(ui.ScrollProps{Style: ui.Style{MaxHeight: ui.Pt(codeMaxHeight)}},

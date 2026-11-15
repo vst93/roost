@@ -9,6 +9,7 @@ package ui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,9 +19,8 @@ import (
 // Untitled is what a session without a title shows in the list.
 const Untitled = "(untitled)"
 
-// ToolPreviewRunes is how much of a tool call's or result's text an expanded
-// row shows. The M3-H1 spec fixes it at 500.
-const ToolPreviewRunes = 500
+// CodeLabel heads an unfolded tool body.
+const CodeLabel = "output"
 
 // SessionTitle is a session row's first line.
 func SessionTitle(s proto.Session) string {
@@ -314,24 +314,49 @@ func FromSendEvent(ev proto.SendEvent) (proto.Event, bool) {
 	return out, true
 }
 
-// PreviewText cuts text to max runes (not bytes, so CJK is not split) and marks
-// the cut with "…". max <= 0 means no cut.
-func PreviewText(text string, max int) string {
-	if max <= 0 {
-		return text
-	}
-	r := []rune(text)
-	if len(r) <= max {
-		return text
-	}
-	return strings.TrimRight(string(r[:max]), "\n") + "…"
+// EventText is what an unfolded row shows: the whole text the event carries,
+// cut nowhere.
+//
+// Until M66 the tool branch kept its first 500 runes and appended "…", which
+// made an unfolded block a preview of a preview: the Codex, Claude and herdr
+// adapters already cut a tool body at 4000 runes and the transcript header's
+// "Full output" (M57-H29) lifts exactly that cut — yet the block the person had
+// just opened still stopped at 500, with a "…" that the same row's Copy button
+// copied verbatim. 500 is a session-row rule; a block someone deliberately
+// unfolded is not a row (docs/M66-B10.md).
+func EventText(ev proto.Event) string { return ev.Text }
+
+// CodeHeading is the small line above an unfolded tool body: the label and the
+// body's real character count. The count is the part that matters — the block
+// scrolls inside itself, so a body that continues past the fold looks exactly
+// like a body that was cut, and this number is how a person tells them apart.
+func CodeHeading(ev proto.Event) string {
+	return CodeLabel + " · " + grouped(countRunes(ev.Text)) + " chars"
 }
 
-// EventText is what an expanded event shows: the whole text for prose, its first
-// ToolPreviewRunes for a tool line.
-func EventText(ev proto.Event) string {
-	if Foldable(ev) {
-		return PreviewText(ev.Text, ToolPreviewRunes)
+// countRunes counts characters, not bytes: a CJK body must not read as three
+// times its length.
+func countRunes(s string) int { return len([]rune(s)) }
+
+// grouped writes a non-negative integer with thousands separators: 46196 →
+// "46,196".
+func grouped(n int) string {
+	if n < 0 {
+		return "-" + grouped(-n)
 	}
-	return ev.Text
+	s := strconv.Itoa(n)
+	if len(s) <= 3 {
+		return s
+	}
+	var b strings.Builder
+	lead := len(s) % 3
+	if lead == 0 {
+		lead = 3
+	}
+	b.WriteString(s[:lead])
+	for i := lead; i < len(s); i += 3 {
+		b.WriteString(",")
+		b.WriteString(s[i : i+3])
+	}
+	return b.String()
 }

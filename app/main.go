@@ -152,9 +152,10 @@ const (
 	hubNeededHint = "Point roost at your hub, then Save."
 	pickText      = "Pick a session"
 	pickHint      = "Choose one on the left."
-	// The restyle's own words: the code block's small label and its Copy
-	// button, and the sidebar's toggle in a narrow window.
-	codeLabel    = "output"
+	// The restyle's own words: the code block's Copy button is here; its heading
+	// ("output · N chars") is rui.CodeHeading, because the count is a fact about
+	// the event, not a caption. sidebarLabel is the sidebar's toggle in a narrow
+	// window.
 	copyLabel    = "Copy"
 	sidebarLabel = "Sessions"
 	// newTitle is the transcript header while a new session is being composed.
