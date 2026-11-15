@@ -144,8 +144,14 @@ func TestAppSwitchesAgent(t *testing.T) {
 	a.Tap("Fix the build")
 	a.WaitFor("why is it red")
 
+	// Text typed for the primary must not survive the switch: it would be one
+	// press away from being sent to another agent.
+	a.Type(placeholder, "meant for codex")
 	a.Tap("herdr")
 	a.WaitFor("herdr session")
+	if got := fieldText(t, a); got != "" {
+		t.Errorf("the field after switching agent = %q, want empty", got)
+	}
 	a.Expect("1 session")
 	a.ExpectNo("Fix the build", "Ship it", "why is it red")
 

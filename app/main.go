@@ -993,6 +993,9 @@ func (s *state) switchTo(src Source, kind channelKind, url string) {
 	s.open.Set(map[int]bool{})
 	s.trErr.Set("")
 	s.sendErr.Set("")
+	// Text typed for the old channel must not be one press away from the new
+	// one: a message written for codex is not a message for herdr (M20-H11).
+	s.draft.Set("")
 	s.clearConfirm()
 	s.evs = nil
 	s.live = 0
