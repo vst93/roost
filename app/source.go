@@ -122,3 +122,22 @@ type Interrupter interface {
 	// anything.
 	Interrupt(ctx context.Context, sessionID string) error
 }
+
+// Expander is the optional half of a Source that can re-read one transcript
+// with the tool bodies the plain read cut — the hub's `expand=1`, which
+// `roostd transcript --expand` has had since M11-C3.
+//
+// The plain read is bounded on purpose (the Codex, Claude and herdr adapters cut
+// a tool result at 4000 runes): a build log can be megabytes, and a sidebar
+// reader does not want it. But the window already draws a fold for every tool
+// line, and a fold that opens onto a prefix ending in "…" is a lie — this is the
+// read that makes the opened body the whole body.
+//
+// A separate interface, like Searcher and Interrupter: a source whose adapter
+// never truncates (the direct Hermes channel) leaves it out, and the window
+// shows no switch over it.
+type Expander interface {
+	// TranscriptExpanded is Transcript with the adapter's own truncation lifted.
+	// It is the same read otherwise: same ids, same order, same cursor.
+	TranscriptExpanded(ctx context.Context, id string) ([]proto.Event, error)
+}

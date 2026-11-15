@@ -463,6 +463,41 @@ try {
     seen.filter((r) => /\/transcript/.test(r.url)).map((r) => r.status).join(','),
   );
 
+  // --- the full-output switch (--fake-hub) ---
+  // M57-H29: the plain read is the adapter's own and cuts a tool body (4000 runes
+  // on Codex/Claude/herdr); the switch asks for the hub's second read, expand=1.
+  // The fixture ignores expand (its transcript is short), so what this proves is
+  // the wire, in the built bundle, in a browser: the click made the client ask
+  // for the untruncated read. Pressing it again asks for the plain one back.
+  if (fakeHub) {
+    const hasSwitch = await waitForText(page, /Full output/, 10000);
+    log(hasSwitch, 'the transcript header offers the full-output switch');
+    let mark = seen.length;
+    await press(page, 'Full output');
+    const askExpanded = async () => {
+      const until = Date.now() + 10000;
+      while (Date.now() < until) {
+        const hit = seen.slice(mark).some((r) => /\/transcript\?expand=1/.test(r.url) && r.status === 200);
+        if (hit) return true;
+        await page.waitForTimeout(120);
+      }
+      return false;
+    };
+    const expanded = await askExpanded();
+    log(expanded, 'the switch re-read the transcript with expand=1', seen.slice(mark).filter((r) => r.url.includes('/transcript')).map((r) => `${r.status} ${r.url.replace(/.*api\/v1/, '')}`).join(' | '));
+
+    mark = seen.length;
+    await press(page, 'Full output');
+    let back = false;
+    const deadlineBack = Date.now() + 10000;
+    while (Date.now() < deadlineBack) {
+      back = seen.slice(mark).some((r) => /\/transcript(\?[^ ]*)?$/.test(r.url) && !r.url.includes('expand=1') && r.status === 200);
+      if (back) break;
+      await page.waitForTimeout(120);
+    }
+    log(back, 'pressing it again asks for the plain read back');
+  }
+
   // --- the blocked turn: approval panel, clarify form, Stop (--fake-hub) ---
   // M21-A1, M24-A2 and M25-I1 all shipped with uitest-only proof, because
   // reaching these controls needs an agent that is actually blocked or actually

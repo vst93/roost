@@ -161,6 +161,10 @@ const (
 	// It is deliberately not "New session": that is the button's text, and a
 	// window with the same text twice is ambiguous to a text-driven click.
 	newTitle = "New session in ~"
+	// M57-H29: the transcript header's switch for the untruncated read. It is an
+	// action ("ask for more"), not a state, because whether there is more is the
+	// adapter's fact: a hub too old for expand=1 answers the same trimmed read.
+	fullOutputLabel = "Full output"
 	// M2-D0's confirmation line: an external session (one roost did not create)
 	// takes a second press, and this says why nothing went out the first time.
 	externalConfirmText = "External session — press Send again to confirm."
@@ -246,6 +250,12 @@ type state struct {
 	trLoading *signal.Signal[bool]
 	trErr     *signal.Signal[string]
 	open      *signal.Signal[map[int]bool] // which tool rows are unfolded
+	// M57-H29: the transcript header's "Full output" switch (source.go's
+	// Expander). trExpand is the switch itself: on means the next read asks for
+	// the untruncated bodies. canExpand is a fact about the source, set in
+	// setSource — a channel whose adapter never truncates gets no switch.
+	trExpand  *signal.Signal[bool]
+	canExpand *signal.Signal[bool]
 
 	// M3-H2: the composer and the turn it runs.
 	draft    *signal.Signal[string] // the field's text; the widget owns it, we clear it
@@ -414,6 +424,8 @@ func newState(cfg appConfig) *state {
 		trLoading:    signal.New(false),
 		trErr:        signal.New(""),
 		open:         signal.NewFunc(map[int]bool{}, nil),
+		trExpand:     signal.New(false),
+		canExpand:    signal.New(false),
 		draft:        signal.New(""),
 		sending:      signal.New(false),
 		sendErr:      signal.New(""),
@@ -547,6 +559,14 @@ func (s *state) setSource(src Source) {
 		s.interruptCapable.Set(canInterrupt)
 		s.interruptOff.Set(false)
 	}
+	// M57-H29: and for "Full output" — only a channel with a second, untruncated
+	// read (the hub's expand=1) gets the switch, and it starts off (the read a
+	// person sees by default is the trimmed one).
+	if s.canExpand != nil {
+		_, canExpand := src.(Expander)
+		s.canExpand.Set(canExpand)
+		s.trExpand.Set(false)
+	}
 }
 
 func main() {
@@ -641,6 +661,7 @@ func (s *state) failLoad(err error) {
 	s.selected.Set("")
 	s.newDraft.Set(false)
 	s.open.Set(map[int]bool{})
+	s.trExpand.Set(false)
 	s.trErr.Set("")
 	s.evs = nil
 	s.live = 0
@@ -693,6 +714,7 @@ func (s *state) selectSession(id string) {
 	s.selected.Set(id)
 	s.newDraft.Set(false)
 	s.open.Set(map[int]bool{})
+	s.trExpand.Set(false)
 	s.trErr.Set("")
 	s.clearConfirm() // an armed send belongs to the session it was armed on
 	s.evs = nil
@@ -714,7 +736,17 @@ func (s *state) fetchTranscript(id string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
 		defer cancel()
-		events, err := src.Transcript(ctx, id)
+		// M57-H29: the switch decides which read. Only a channel that implements
+		// Expander can be asked for the untruncated bodies, and only over one is
+		// the switch drawn — the fallback covers a switch that was on when the
+		// channel changed under it.
+		read := src.Transcript
+		if s.trExpand.Peek() {
+			if ex, ok := src.(Expander); ok {
+				read = ex.TranscriptExpanded
+			}
+		}
+		events, err := read(ctx, id)
 		ui.Post(func() {
 			// A second click may have landed while this one read; keep the newer
 			// selection's data and drop this result.
@@ -921,6 +953,7 @@ func (s *state) newSession() {
 	s.selected.Set("")
 	s.newDraft.Set(true)
 	s.open.Set(map[int]bool{})
+	s.trExpand.Set(false)
 	s.trErr.Set("")
 	s.sendErr.Set("")
 	s.draft.Set("")
@@ -972,6 +1005,23 @@ func (s *state) toggle(idx int) {
 	}
 	m[idx] = !m[idx]
 	s.open.Set(m)
+}
+
+// toggleExpand turns the transcript's "Full output" switch over and re-reads the
+// selected session, so the folds already on screen open onto the whole body
+// instead of a prefix that ends in "…" (M57-H29). It re-reads instead of
+// patching the rows because expand is a property of the read, not of the view:
+// the trimmed text the adapter sent is all the window has, and it cannot put
+// back what was never sent.
+//
+// A new draft has no session to re-read yet, so the switch only flips and the
+// first load of the new session carries it.
+func (s *state) toggleExpand() {
+	v := !s.trExpand.Peek()
+	s.trExpand.Set(v)
+	if id := s.selected.Peek(); id != "" {
+		s.fetchTranscript(id)
+	}
 }
 
 // homeDir is where New session creates its session: the user's home, as the
@@ -1133,6 +1183,7 @@ func (s *state) switchTo(src Source, kind channelKind, url string) {
 	s.selected.Set("")
 	s.newDraft.Set(false)
 	s.open.Set(map[int]bool{})
+	s.trExpand.Set(false)
 	s.trErr.Set("")
 	s.sendErr.Set("")
 	// Text typed for the old channel must not be one press away from the new

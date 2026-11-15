@@ -425,6 +425,31 @@ func header(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 					},
 				})
 			}),
+			// M57-H29: ask for the read with the tool bodies the plain one cuts.
+			// Shown only over a channel that has that second read (source.go's
+			// Expander) and only once a session is picked, because it is a fact
+			// about this transcript. Filled while it is on, so which read is on
+			// screen is visible without pressing it again.
+			ui.Show(signal.Func(func() bool { return s.canExpand.Get() && s.selected.Get() != "" }), func() ui.Node {
+				return ui.Button(ui.ButtonProps{
+					Title:   ui.Val(fullOutputLabel),
+					OnPress: func() { s.toggleExpand() },
+					Variant: ui.ButtonPlain,
+					Style: ui.StyleFunc(func() ui.Style {
+						st := ui.Style{
+							Height:  ui.Pt(sendButtonSize),
+							Padding: ui.Symmetric(0, space2),
+							Font:    fontButton,
+							Color:   theme.Text2,
+						}
+						if s.trExpand.Get() {
+							st.Color = theme.Text
+							st.Background = theme.Selected
+						}
+						return st
+					}),
+				})
+			}),
 			// D0 rule 8: which channel this window is on, left of the count. A
 			// fact, not a control: 11px tertiary, no press target. M3-H6 §4:
 			// the tag names the address; M16-H7 makes the suffix say which

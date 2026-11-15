@@ -1,0 +1,122 @@
+package main
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/asuka/ui"
+	"github.com/egoist/asuka/uitest"
+	"github.com/vst93/roost/internal/proto"
+)
+
+// M57-H29: the transcript header's "Full output" switch.
+//
+// The plain read is the adapter's own, and the Codex, Claude and herdr adapters
+// cut a tool body at 4000 runes. The switch asks for the hub's second read
+// (expand=1). The two fake reads answer different bodies on purpose: a test that
+// only checked the rendering could not tell which request produced it.
+
+// readLog records the transcript reads the window asked for, from the reading
+// goroutine.
+type readLog struct {
+	mu       sync.Mutex
+	ids      []string
+	expanded []bool
+}
+
+func (l *readLog) add(id string, expand bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.ids = append(l.ids, id)
+	l.expanded = append(l.expanded, expand)
+}
+
+func (l *readLog) last() (id string, expanded, ok bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.ids) == 0 {
+		return "", false, false
+	}
+	return l.ids[len(l.ids)-1], l.expanded[len(l.expanded)-1], true
+}
+
+// expandSource is a fakeSource with the hub's second read behind an Expander.
+type expandSource struct {
+	fakeSource
+	full map[string][]proto.Event
+	log  *readLog
+}
+
+func (e expandSource) Transcript(_ context.Context, id string) ([]proto.Event, error) {
+	e.log.add(id, false)
+	return e.transcript[id], nil
+}
+
+func (e expandSource) TranscriptExpanded(_ context.Context, id string) ([]proto.Event, error) {
+	e.log.add(id, true)
+	return e.full[id], nil
+}
+
+const (
+	cutBody  = "build log: the first line…"
+	fullBody = "build log: the first line, and the second line the cut removed (and more)"
+)
+
+func expandFixture(log *readLog) Source {
+	at := time.Now()
+	return expandSource{
+		fakeSource: fakeSource{
+			sessions: []proto.Session{
+				{ID: "s1", Agent: "codex", Title: "Long build", Source: "roost", UpdatedAt: &at, Status: proto.StatusDone},
+			},
+			transcript: map[string][]proto.Event{
+				"s1": {{ID: 1, Type: proto.EventToolResult, Role: "tool", ToolName: "bash", Text: cutBody, Timestamp: at}},
+			},
+		},
+		log: log,
+		full: map[string][]proto.Event{
+			"s1": {{ID: 1, Type: proto.EventToolResult, Role: "tool", ToolName: "bash", Text: fullBody, Timestamp: at}},
+		},
+	}
+}
+
+func TestAppFullOutputReReadsExpanded(t *testing.T) {
+	log := &readLog{}
+	a := uitest.Mount(t, func() ui.Node { return AppWith(expandFixture(log)) }, uitest.Platform(ui.PlatformMacOS))
+
+	a.WaitFor("1 session")
+	// The switch is about a transcript, so it is not there before one is picked.
+	a.ExpectNo("Full output")
+
+	a.Tap("Long build")
+	a.WaitFor("▸ bash")
+	a.Expect("Full output")
+
+	// Unfold the row to see the body the plain read sent, cut.
+	a.Tap("▸ bash")
+	a.Expect("▾ bash", cutBody)
+	a.ExpectNo(fullBody)
+
+	a.Tap("Full output")
+	a.WaitFor(fullBody)
+	a.Expect("▾ bash")
+	a.ExpectNo(cutBody)
+
+	id, expanded, ok := log.last()
+	if !ok || id != "s1" || !expanded {
+		t.Fatalf("last read = %q expanded=%v (ok=%v), want s1 expanded", id, expanded, ok)
+	}
+}
+
+// TestAppFullOutputAbsentWithoutSecondRead: the switch is drawn only over a
+// source that has the second read. A plain fakeSource (no Expander) gets no
+// control that cannot work.
+func TestAppFullOutputAbsentWithoutSecondRead(t *testing.T) {
+	a := uitest.Mount(t, func() ui.Node { return AppWith(fixture()) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("2 sessions")
+	a.Tap("Fix the build")
+	a.WaitFor("why is it red")
+	a.ExpectNo("Full output")
+}

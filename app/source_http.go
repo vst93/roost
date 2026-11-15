@@ -157,6 +157,20 @@ func (h *httpSource) Sessions(ctx context.Context) ([]proto.Session, error) {
 // Transcript reads one session's whole transcript (the hub's cursor defaults to
 // 0 = from the start).
 func (h *httpSource) Transcript(ctx context.Context, id string) ([]proto.Event, error) {
+	return h.transcript(ctx, id, false)
+}
+
+// TranscriptExpanded implements Expander: the same read with expand=1, which
+// the hub passes to the adapter's agent.Cursor.Expand (hub.go handleTranscript,
+// M11-C3) so the Codex, Claude and herdr adapters hand over the tool bodies they
+// otherwise cut at 4000 runes. A hub too old for the query ignores it and
+// answers the same trimmed read — which is why the window's switch says "ask for
+// more", never "there is more".
+func (h *httpSource) TranscriptExpanded(ctx context.Context, id string) ([]proto.Event, error) {
+	return h.transcript(ctx, id, true)
+}
+
+func (h *httpSource) transcript(ctx context.Context, id string, expand bool) ([]proto.Event, error) {
 	ctx, cancel := context.WithTimeout(ctx, hubReadTimeout)
 	defer cancel()
 	var resp struct {
@@ -164,6 +178,9 @@ func (h *httpSource) Transcript(ctx context.Context, id string) ([]proto.Event, 
 		NextCursor int64         `json:"next_cursor"`
 	}
 	path := h.apiRoot() + "/sessions/" + url.PathEscape(id) + "/transcript"
+	if expand {
+		path += "?expand=1"
+	}
 	if err := h.do(ctx, http.MethodGet, path, nil, &resp); err != nil {
 		return nil, err
 	}

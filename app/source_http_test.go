@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +23,12 @@ import (
 type hubFake struct {
 	sessions []proto.Session
 	events   map[string][]proto.Event
+	// M57-H29: expanded is what the adapter answers when the read carries
+	// agent.Cursor.Expand (the hub's expand=1). expands records every read's
+	// Expand value, in order, so a test can prove the client asked for the
+	// untruncated one and not just that the body came back longer.
+	expanded map[string][]proto.Event
+	expands  []bool
 	// sendErr makes a turn fail, so the client's error mapping can be checked
 	// against a real hub response rather than a made-up one.
 	sendErr error
@@ -66,7 +73,16 @@ func (f *hubFake) List(context.Context, agent.ListOptions) ([]proto.Session, err
 }
 
 func (f *hubFake) Transcript(_ context.Context, id string, cur agent.Cursor, _ int) ([]proto.Event, agent.Cursor, error) {
-	events, ok := f.events[id]
+	f.mu.Lock()
+	f.expands = append(f.expands, cur.Expand)
+	f.mu.Unlock()
+	base := f.events
+	if cur.Expand {
+		if e, ok := f.expanded[id]; ok {
+			base = map[string][]proto.Event{id: e}
+		}
+	}
+	events, ok := base[id]
 	if !ok {
 		return nil, cur, hub.ErrNotFound
 	}
@@ -124,6 +140,13 @@ func (f *hubFake) stopped() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.interrupts...)
+}
+
+// expandCalls is every transcript read's agent.Cursor.Expand, in order.
+func (f *hubFake) expandCalls() []bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]bool(nil), f.expands...)
 }
 
 func (f *hubFake) asked() []string {
@@ -213,6 +236,46 @@ func TestHTTPSourceReads(t *testing.T) {
 
 	if _, err := src.Transcript(ctx, "nope"); err == nil {
 		t.Error("Transcript of an unknown session succeeded, want an error")
+	}
+}
+
+// TestHTTPSourceExpandedAsksForTheUntruncatedRead is M57-H29: the hub's second
+// read is expand=1, and it is a different request, not a different decoder — so
+// the assertion is on the Expand the adapter behind the hub was asked, next to
+// the longer body it answered with.
+func TestHTTPSourceExpandedAsksForTheUntruncatedRead(t *testing.T) {
+	at := time.Now()
+	backend := &hubFake{
+		sessions: []proto.Session{{ID: "s1", Agent: "codex", Title: "Long build", Source: "cli", UpdatedAt: &at}},
+		events: map[string][]proto.Event{
+			"s1": {{ID: 1, Type: proto.EventToolResult, Role: "tool", ToolName: "bash", Text: "first line…"}},
+		},
+		expanded: map[string][]proto.Event{
+			"s1": {{ID: 1, Type: proto.EventToolResult, Role: "tool", ToolName: "bash", Text: "first line\nsecond line"}},
+		},
+	}
+	server := newHubServer(t, backend, "tok")
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	trimmed, err := src.Transcript(ctx, "s1")
+	if err != nil {
+		t.Fatalf("Transcript: %v", err)
+	}
+	if len(trimmed) != 1 || !strings.HasSuffix(trimmed[0].Text, "…") {
+		t.Fatalf("trimmed = %+v, want the adapter's cut body", trimmed)
+	}
+	full, err := src.TranscriptExpanded(ctx, "s1")
+	if err != nil {
+		t.Fatalf("TranscriptExpanded: %v", err)
+	}
+	if len(full) != 1 || full[0].Text != "first line\nsecond line" {
+		t.Fatalf("expanded = %+v, want the whole body", full)
+	}
+	if got := backend.expandCalls(); !reflect.DeepEqual(got, []bool{false, true}) {
+		t.Errorf("adapter Expand values = %v, want [false true]", got)
 	}
 }
 
