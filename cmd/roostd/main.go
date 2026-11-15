@@ -242,7 +242,7 @@ func openAdapter(name string, hcfg hermesapi.Config) (agent.Adapter, func() erro
 		return a, a.Close, nil
 	case claude.AgentName:
 		// Claude Code has no service either: the read side is ~/.claude
-		// (history.jsonl + transcripts/), read-only, no send.
+		// (history.jsonl + transcripts/ + projects/), read-only, no send.
 		a, err := claude.Open("")
 		if err != nil {
 			return nil, nil, err
