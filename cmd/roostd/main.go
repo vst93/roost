@@ -17,7 +17,7 @@
 //	roostd approve    --hub URL --id REQ --choice once|session|always|deny
 //	roostd approve    --hub URL --id REQ --answer qid=text [--answer …]
 //	roostd interrupt  --agent hermes --id SESSION
-//	roostd serve      --agent hermes|codex|herdr [--listen 127.0.0.1:7799] [--token|--token-file] [--allow-origin O] [--allow-non-loopback]
+//	roostd serve      --agent hermes|codex|herdr|claude [--agent …] [--listen 127.0.0.1:7799] [--token|--token-file] [--allow-origin O] [--allow-non-loopback]
 //	                  [--hermes-url U] [--hermes-token T]
 //
 // M6-H1 adds the herdr TUI adapter: discovery + status from `herdr agent list`,
@@ -127,11 +127,14 @@ func usage() {
   roostd approve    --hub http://127.0.0.1:7799 --id REQ --answer qid=text [--answer qid2=text2]
   roostd interrupt  --agent hermes --id SESSION [--hermes-url U] [--hermes-token T]
   roostd token      rotate --hub http://127.0.0.1:7799 [--token T]
-  roostd serve      --agent hermes|codex|herdr|claude [--listen 127.0.0.1:7799] [--allow-non-loopback]
-                    [--allow-origin O]... [--token T | --token-file PATH] [--send-timeout 10m]
-                    [--hermes-url U] [--hermes-token T]
+  roostd serve      --agent hermes|codex|herdr|claude [--agent …] [--listen 127.0.0.1:7799]
+                    [--token|--token-file] [--allow-origin O]... [--allow-non-loopback]
+                    [--send-timeout 10m] [--hermes-url U] [--hermes-token T]
 
---agent defaults to hermes. The Hermes adapter talks to a running "hermes serve"
+--agent may be repeated (or comma separated); the first name is the primary agent
+and answers the bare /api/v1/* paths, the rest are mounted at
+/api/v1/agents/<name>/… and listed by GET /api/v1/agents. It defaults to
+hermes. The Hermes adapter talks to a running "hermes serve"
 over its official interface only — REST for reads, JSON-RPC over /api/ws for
 turns, events, interrupts and approvals. It never opens the agent's private
 SQLite session store and there is no read-only fallback (docs/PRINCIPLES.md
@@ -907,7 +910,7 @@ func cmdServe(ctx context.Context, args []string) error {
 		tokenFile   string
 		hermesURL   string
 		hermesToken string
-		agentName   string
+		agentList   multiAgent
 		sendTimeout time.Duration
 		heartbeat   time.Duration
 		rotateGrace time.Duration
@@ -919,7 +922,7 @@ func cmdServe(ctx context.Context, args []string) error {
 	fs.StringVar(&tokenFile, "token-file", "", "read the bearer token from this file")
 	fs.StringVar(&hermesURL, "hermes-url", "", "Hermes service base URL (default $ROOST_HERMES_URL, then ~/.config/roost/settings.json, then http://127.0.0.1:9119)")
 	fs.StringVar(&hermesToken, "hermes-token", "", "Hermes dashboard session token (default $ROOST_HERMES_TOKEN, then ~/.config/roost/settings.json)")
-	fs.StringVar(&agentName, "agent", hermes.AgentName, "agent adapter to serve: hermes|codex|herdr")
+	fs.Var(&agentList, "agent", "agents to serve, repeatable or comma separated: hermes|codex|herdr|claude (the first one is the primary: it answers the bare /api/v1/* paths)")
 	fs.DurationVar(&sendTimeout, "send-timeout", hub.DefaultSendTimeout, "default bound for one synchronous send")
 	fs.DurationVar(&heartbeat, "heartbeat", hub.DefaultHeartbeat, "SSE heartbeat interval")
 	fs.DurationVar(&rotateGrace, "rotate-grace", hub.DefaultRotateGrace, "how long the replaced token keeps working after a rotation (0 = no grace)")
@@ -951,63 +954,70 @@ func cmdServe(ctx context.Context, args []string) error {
 		return err
 	}
 
+	// M19-H10: --agent is repeatable. The first name is the primary agent (the
+	// bare /api/v1/* paths keep answering with it, so one-agent hubs and every
+	// existing client are unchanged); the rest are mounted at
+	// /api/v1/agents/{name}/… and listed by GET /api/v1/agents.
+	names := agentList
+	if len(names) == 0 {
+		names = multiAgent{hermes.AgentName}
+	}
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		if seen[name] {
+			return fmt.Errorf("serve: --agent %s given twice", name)
+		}
+		seen[name] = true
+	}
+
+	// Hermes is the only adapter with an endpoint to resolve; resolving it once
+	// means `--agent hermes --agent herdr` reads the settings file once.
 	hcfg := hermesapi.Config{}
-	if agentName == hermes.AgentName {
+	if seen[hermes.AgentName] {
 		cfg, err := hermesapi.LoadConfig(hermesURL, hermesToken)
 		if err != nil {
 			return err
 		}
 		hcfg = cfg
 	}
-	a, closeFn, err := openAdapter(agentName, hcfg)
-	if err != nil {
-		return err
+
+	opened := make([]servedAgent, 0, len(names))
+	var closers []func() error
+	defer func() {
+		for i := len(closers) - 1; i >= 0; i-- {
+			_ = closers[i]()
+		}
+	}()
+	for _, name := range names {
+		a, closeFn, err := openAdapter(name, hcfg)
+		if err != nil {
+			return err
+		}
+		closers = append(closers, closeFn)
+		opened = append(opened, servedAgent{name: name, a: a})
 	}
-	defer closeFn()
 
 	// Any agent.Adapter can be served: the hub talks to the three interfaces,
 	// not to a concrete adapter, so adding codex did not change the endpoints.
-	backend := hubBackend{a: a}
-	hb := hub.Backend{Sessions: backend, Transcript: backend, Sender: backend}
-
-	// M6-H3: --agent herdr turns the push feed on by itself. There is no flag
-	// for it, because a subscription is read-only and the whole point is that a
-	// client does not have to poll. The subscription is started here, before the
-	// banner, so the banner reports what herdr actually acknowledged rather than
-	// what roost intends to do.
-	eventsLine := "off (this adapter has no push feed)"
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	defer stopWatch()
-	if h, ok := a.(*herdr.Adapter); ok {
-		n, werr := h.StartWatch(watchCtx)
-		if werr != nil {
-			eventsLine = "unavailable (" + werr.Error() + ")"
-		} else {
-			hb.Watch = backend
-			eventsLine = fmt.Sprintf("subscribed (%d methods)", n)
-		}
-	}
-	// M7-H2: approvals and interrupts are the two writes that only exist at
-	// runtime. Capability is advertised, but the wiring is a type assertion: an
-	// adapter that cannot do it leaves the field nil and the hub answers 501.
-	if appr, ok := a.(agent.Approver); ok {
-		hb.Approvals = appr
-	}
-	if intr, ok := a.(agent.Interrupter); ok {
-		hb.Interrupter = intr
-	}
 
-	if a.Capabilities()&agent.CapWatch != 0 {
-		if _, ok := a.(*herdr.Adapter); !ok {
-			// M7-H1: the Hermes adapter watches the gateway's JSON-RPC event
-			// stream. The subscription itself starts on the first SSE client, so
-			// a hub with no viewer opens no socket.
-			hb.Watch = backend
-			eventsLine = "on demand (json-rpc /api/ws; subscribes when a client attaches)"
-		}
+	var (
+		mounted  = make(map[string]hub.Backend, len(opened)-1)
+		eventsLn []string
+	)
+	hb, line := servedBackend(watchCtx, opened[0].a)
+	eventsLn = append(eventsLn, opened[0].name+": "+line)
+	for _, o := range opened[1:] {
+		b, l := servedBackend(watchCtx, o.a)
+		mounted[o.name] = b
+		eventsLn = append(eventsLn, o.name+": "+l)
 	}
+	eventsLine := strings.Join(eventsLn, " · ")
 
 	handler, err := hub.New(hb, hub.Options{
+		PrimaryName:    opened[0].name,
+		Agents:         mounted,
 		Token:          tok.Value,
 		AllowedOrigins: origins,
 		Version:        version,
@@ -1049,14 +1059,35 @@ func cmdServe(ctx context.Context, args []string) error {
 	} else {
 		fmt.Fprintf(os.Stderr, "rotate:  POST /api/v1/token/rotate (in-memory only: no token file to write)\n")
 	}
-	fmt.Fprintf(os.Stderr, "agent:   %s (%s)\n", a.Name(), a.Capabilities())
-	fmt.Fprintf(os.Stderr, "events:  %s\n", eventsLine)
-	if hb.Approvals != nil {
-		fmt.Fprintf(os.Stderr, "approvals: on (/api/v1/approvals; POST answers, nothing is approved by roost)\n")
-	} else {
-		fmt.Fprintf(os.Stderr, "approvals: unsupported by %s (/api/v1/approvals answers 501)\n", a.Name())
+	var apprOn, apprOff []string
+	for _, o := range opened {
+		if _, ok := o.a.(agent.Approver); ok {
+			apprOn = append(apprOn, o.name)
+		} else {
+			apprOff = append(apprOff, o.name)
+		}
 	}
-	if h, ok := a.(*hermes.Adapter); ok {
+	caps := make([]string, 0, len(opened))
+	for _, o := range opened {
+		caps = append(caps, fmt.Sprintf("%s (%s)", o.name, o.a.Capabilities()))
+	}
+	fmt.Fprintf(os.Stderr, "agent:   %s\n", strings.Join(caps, ", "))
+	fmt.Fprintf(os.Stderr, "events:  %s\n", eventsLine)
+	if len(apprOn) > 0 {
+		fmt.Fprintf(os.Stderr, "approvals: on for %s (/api/v1/approvals; POST answers, nothing is approved by roost)\n", strings.Join(apprOn, ", "))
+	}
+	if len(apprOff) > 0 {
+		fmt.Fprintf(os.Stderr, "approvals: unsupported by %s (/api/v1/approvals answers 501)\n", strings.Join(apprOff, ", "))
+	}
+	// The primary keeps the bare paths; every other agent is reached by name.
+	for _, o := range opened[1:] {
+		fmt.Fprintf(os.Stderr, "mounted: %s at /api/v1/agents/%s/… (GET /api/v1/agents lists every agent)\n", o.name, o.name)
+	}
+	for _, o := range opened {
+		h, ok := o.a.(*hermes.Adapter)
+		if !ok {
+			continue
+		}
 		cfg := h.Config()
 		fmt.Fprintf(os.Stderr, "hermes:  %s (%s)\n", cfg.URL, cfg.URLSource)
 		if cfg.TokenSource == "none" {
@@ -1083,13 +1114,17 @@ func cmdServe(ctx context.Context, args []string) error {
 			fmt.Fprintln(os.Stderr, "service: answered /api/health with ok=false")
 		}
 	}
-	if h, ok := a.(*herdr.Adapter); ok {
-		// Discovery only: no request is made here, and the answer is the same
-		// string a call would report afterwards.
-		fmt.Fprintf(os.Stderr, "channel: %s\n", h.Transport(ctx))
+	for _, o := range opened {
+		if h, ok := o.a.(*herdr.Adapter); ok {
+			// Discovery only: no request is made here, and the answer is the same
+			// string a call would report afterwards.
+			fmt.Fprintf(os.Stderr, "channel: %s\n", h.Transport(ctx))
+		}
 	}
-	if p, ok := a.(interface{ Path() string }); ok {
-		fmt.Fprintf(os.Stderr, "source:  %s (read-only)\n", p.Path())
+	for _, o := range opened {
+		if p, ok := o.a.(interface{ Path() string }); ok {
+			fmt.Fprintf(os.Stderr, "source:  %s (read-only)\n", p.Path())
+		}
 	}
 	if len(origins) == 0 {
 		fmt.Fprintln(os.Stderr, "cors:    off (no --allow-origin)")
@@ -1141,6 +1176,73 @@ func cmdServe(ctx context.Context, args []string) error {
 // the only place that translates Hermes' error vocabulary into the hub's
 // status-code sentinels. The hub package stays free of Hermes types; this is
 // the assembly point main.go is allowed to be.
+// servedAgent is one adapter opened for `serve`, paired with the name the
+// operator used: that name is what appears in the URL and in the banner.
+type servedAgent struct {
+	name string
+	a    agent.Adapter
+}
+
+// servedBackend wires one adapter into the hub surface and reports what the
+// push feed actually did.
+//
+// M6-H3: --agent herdr turns the push feed on by itself; there is no flag for
+// it, because a subscription is read-only and the whole point is that a client
+// does not have to poll. The subscription is started here, before the banner, so
+// the banner reports what herdr acknowledged rather than what roost intends.
+func servedBackend(watchCtx context.Context, a agent.Adapter) (hub.Backend, string) {
+	backend := hubBackend{a: a}
+	hb := hub.Backend{Sessions: backend, Transcript: backend, Sender: backend}
+
+	eventsLine := "off (this adapter has no push feed)"
+	if h, ok := a.(*herdr.Adapter); ok {
+		n, werr := h.StartWatch(watchCtx)
+		if werr != nil {
+			eventsLine = "unavailable (" + werr.Error() + ")"
+		} else {
+			hb.Watch = backend
+			eventsLine = fmt.Sprintf("subscribed (%d methods)", n)
+		}
+	}
+	// M7-H2: approvals and interrupts are the two writes that only exist at
+	// runtime. Capability is advertised, but the wiring is a type assertion: an
+	// adapter that cannot do it leaves the field nil and the hub answers 501.
+	if appr, ok := a.(agent.Approver); ok {
+		hb.Approvals = appr
+	}
+	if intr, ok := a.(agent.Interrupter); ok {
+		hb.Interrupter = intr
+	}
+	if a.Capabilities()&agent.CapWatch != 0 {
+		if _, ok := a.(*herdr.Adapter); !ok {
+			// M7-H1: the Hermes adapter watches the gateway's JSON-RPC event
+			// stream. The subscription itself starts on the first SSE client, so
+			// a hub with no viewer opens no socket.
+			hb.Watch = backend
+			eventsLine = "on demand (json-rpc /api/ws; subscribes when a client attaches)"
+		}
+	}
+	return hb, eventsLine
+}
+
+// multiAgent collects --agent values: "serve --agent hermes --agent herdr" and
+// "serve --agent hermes,herdr" mean the same thing. Order matters, because the
+// first name is the primary agent.
+type multiAgent []string
+
+func (m *multiAgent) String() string { return strings.Join(*m, ",") }
+
+func (m *multiAgent) Set(v string) error {
+	for _, part := range strings.Split(v, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			return errors.New("agent must not be empty")
+		}
+		*m = append(*m, part)
+	}
+	return nil
+}
+
 type hubBackend struct{ a agent.Adapter }
 
 func (b hubBackend) List(ctx context.Context, opt agent.ListOptions) ([]proto.Session, error) {

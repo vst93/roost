@@ -23,6 +23,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -197,11 +198,33 @@ type Options struct {
 	// resume without a hole. Zero means DefaultLinger; a negative value stops
 	// the producer at once.
 	Linger time.Duration
+	// Agents are extra adapters served beside the primary one under
+	// /api/v1/agents/{name}/… (M19-H10). The primary backend (the one passed to
+	// New) keeps the bare /api/v1/* paths, so a one-agent hub is exactly what it
+	// was. Each mounted agent gets its own event feed and its own cursor space;
+	// the bearer token is shared, because one hub is one door.
+	Agents map[string]Backend
+	// PrimaryName names the agent served at the bare paths, so GET
+	// /api/v1/agents can say which one that is and a client can reach it either
+	// way (/api/v1/sessions and /api/v1/agents/hermes/sessions). Empty keeps the
+	// bare paths anonymous, which is what a one-fake test wants.
+	PrimaryName string
+}
+
+// surface is one served adapter: its backend and its own event feed. A hub with
+// one agent has exactly one surface and it is the primary, mounted at the bare
+// paths.
+type surface struct {
+	name    string // "" for the primary agent: it is not under /agents/{name}
+	backend Backend
+	feed    *feed
 }
 
 // Server implements http.Handler for the roost HTTP API.
 type Server struct {
-	backend      Backend
+	primary      *surface
+	agents       map[string]*surface
+	agentOrder   []string
 	tokens       *tokenRing
 	tokenGrace   time.Duration
 	persistToken func(token string) error
@@ -216,22 +239,68 @@ type Server struct {
 	retry        time.Duration
 }
 
-// New validates the backend and options and returns a ready handler.
-func New(backend Backend, opt Options) (*Server, error) {
+// validateBackend refuses a backend that cannot answer the three reads/writes
+// every agent must answer. prefix is "" for the primary so the message keeps its
+// historical wording.
+func validateBackend(prefix string, backend Backend) error {
 	switch {
 	case backend.Sessions == nil:
-		return nil, errors.New("hub: SessionsLister is required")
+		return fmt.Errorf("hub: %sSessionsLister is required", prefix)
 	case backend.Transcript == nil:
-		return nil, errors.New("hub: TranscriptReader is required")
+		return fmt.Errorf("hub: %sTranscriptReader is required", prefix)
 	case backend.Sender == nil:
-		return nil, errors.New("hub: Sender is required")
-	case opt.Token == "":
+		return fmt.Errorf("hub: %sSender is required", prefix)
+	}
+	return nil
+}
+
+// agentNameOK accepts what a URL segment can carry and a person can type: lower
+// case letters, digits, '-' and '_', 1 to 32 of them. It refuses the two names
+// the path itself uses as segments, because /api/v1/agents/agents/sessions would
+// otherwise be a hub serving an agent called "agents" — legal but a trap.
+func agentNameOK(name string) bool {
+	if name == "" || len(name) > 32 || name == "agents" {
+		return false
+	}
+	for i, c := range name {
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
+		case (c == '-' || c == '_') && i > 0:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// New validates the backend and options and returns a ready handler.
+func New(backend Backend, opt Options) (*Server, error) {
+	if err := validateBackend("", backend); err != nil {
+		return nil, err
+	}
+	if opt.Token == "" {
 		// Refusing an empty token is the whole point of D6: an unauthenticated
 		// hub on a LAN is an open remote-control port.
 		return nil, errors.New("hub: token is required")
 	}
+	for name, b := range opt.Agents {
+		if !agentNameOK(name) {
+			return nil, fmt.Errorf("hub: agent name %q is not a URL-safe name (lower case letters, digits, '-' and '_', at most 32)", name)
+		}
+		if err := validateBackend("agent "+name+": ", b); err != nil {
+			return nil, err
+		}
+	}
+	if opt.PrimaryName != "" {
+		if !agentNameOK(opt.PrimaryName) {
+			return nil, fmt.Errorf("hub: primary agent name %q is not a URL-safe name (lower case letters, digits, '-' and '_', at most 32)", opt.PrimaryName)
+		}
+		if _, clash := opt.Agents[opt.PrimaryName]; clash {
+			return nil, fmt.Errorf("hub: agent %q is both the primary and a mounted agent", opt.PrimaryName)
+		}
+	}
 	s := &Server{
-		backend:      backend,
+		agents:       make(map[string]*surface, len(opt.Agents)),
 		tokens:       newTokenRing(opt.Token),
 		tokenGrace:   opt.TokenGrace,
 		persistToken: opt.PersistToken,
@@ -272,16 +341,39 @@ func New(backend Backend, opt Options) (*Server, error) {
 	case linger < 0:
 		linger = 0 // explicit "stop the feed as soon as the last client leaves"
 	}
-	if opt.Replay == 0 {
-		s.feed = newFeed(backend.Watch, DefaultReplay, linger)
-	} else {
-		s.feed = newFeed(backend.Watch, opt.Replay, linger)
+	replay := opt.Replay
+	if replay == 0 {
+		replay = DefaultReplay
+	}
+	s.primary = newSurface(opt.PrimaryName, backend, replay, linger)
+	// A stable order makes GET /api/v1/agents the same list twice in a row.
+	s.agentOrder = make([]string, 0, len(opt.Agents))
+	for name := range opt.Agents {
+		s.agentOrder = append(s.agentOrder, name)
+	}
+	sort.Strings(s.agentOrder)
+	for _, name := range s.agentOrder {
+		s.agents[name] = newSurface(name, opt.Agents[name], replay, linger)
 	}
 	s.retry = opt.Retry
 	if s.retry <= 0 {
 		s.retry = DefaultRetry
 	}
 	return s, nil
+}
+
+func (s *Server) surfaceFor(name string) (*surface, bool) {
+	if sv, ok := s.agents[name]; ok {
+		return sv, true
+	}
+	if s.primary.name != "" && s.primary.name == name {
+		return s.primary, true
+	}
+	return nil, false
+}
+
+func newSurface(name string, b Backend, replay int, linger time.Duration) *surface {
+	return &surface{name: name, backend: b, feed: newFeed(b.Watch, replay, linger)}
 }
 
 // ServeHTTP routes the /api/v1 surface. It parses the path itself instead of
@@ -322,13 +414,42 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// /api/v1/agents names the adapters this hub serves; /api/v1/agents/{name}/…
+	// is that agent's own /api/v1/… (M19-H10). Rewriting the segments rather than
+	// duplicating the switch is what keeps one- and many-agent hubs identical
+	// below this line.
+	sv := s.primary
+	if segs[2] == "agents" {
+		if len(segs) == 3 {
+			if r.Method != http.MethodGet {
+				methodNotAllowed(w, "GET")
+				return
+			}
+			s.handleAgents(w, r)
+			return
+		}
+		mounted, ok := s.surfaceFor(segs[3])
+		if !ok {
+			writeError(w, http.StatusNotFound, CodeNotFound, "no such agent")
+			return
+		}
+		if len(segs) == 4 {
+			// /api/v1/agents/{name} on its own is not an endpoint: the
+			// agent's surface is named by what follows.
+			writeError(w, http.StatusNotFound, CodeNotFound, "no such endpoint")
+			return
+		}
+		sv = mounted
+		segs = append([]string{"api", "v1"}, segs[4:]...)
+	}
+
 	switch {
 	case len(segs) == 3 && segs[2] == "sessions":
 		switch r.Method {
 		case http.MethodGet:
-			s.handleListSessions(w, r)
+			s.handleListSessions(w, r, sv)
 		case http.MethodPost:
-			s.handleCreateSession(w, r)
+			s.handleCreateSession(w, r, sv)
 		default:
 			methodNotAllowed(w, "GET, POST")
 		}
@@ -337,19 +458,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			methodNotAllowed(w, "GET")
 			return
 		}
-		s.handleEvents(w, r)
+		s.handleEvents(w, r, sv)
 	case len(segs) == 5 && segs[2] == "sessions" && segs[4] == "transcript":
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, "GET")
 			return
 		}
-		s.handleTranscript(w, r, segs[3])
+		s.handleTranscript(w, r, sv, segs[3])
 	case len(segs) == 5 && segs[2] == "sessions" && segs[4] == "interrupt":
 		if r.Method != http.MethodPost {
 			methodNotAllowed(w, "POST")
 			return
 		}
-		s.handleInterrupt(w, r, segs[3])
+		s.handleInterrupt(w, r, sv, segs[3])
 	case len(segs) == 4 && segs[2] == "token" && segs[3] == "rotate":
 		if r.Method != http.MethodPost {
 			methodNotAllowed(w, "POST")
@@ -361,19 +482,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			methodNotAllowed(w, "GET")
 			return
 		}
-		s.handleApprovals(w, r)
+		s.handleApprovals(w, r, sv)
 	case len(segs) == 4 && segs[2] == "approvals":
 		if r.Method != http.MethodPost {
 			methodNotAllowed(w, "POST")
 			return
 		}
-		s.handleApprovalAnswer(w, r, segs[3])
+		s.handleApprovalAnswer(w, r, sv, segs[3])
 	case len(segs) == 5 && segs[2] == "sessions" && segs[4] == "send":
 		if r.Method != http.MethodPost {
 			methodNotAllowed(w, "POST")
 			return
 		}
-		s.handleSend(w, r, segs[3])
+		s.handleSend(w, r, sv, segs[3])
 	default:
 		writeError(w, http.StatusNotFound, CodeNotFound, "no such endpoint")
 	}
@@ -435,7 +556,18 @@ func (s *Server) authorized(r *http.Request) bool {
 
 func isEventsPath(escaped string) bool {
 	segs, ok := splitPath(escaped)
-	return ok && len(segs) == 3 && segs[0] == "api" && segs[1] == "v1" && segs[2] == "events"
+	if !ok {
+		return false
+	}
+	switch {
+	case len(segs) == 3 && segs[0] == "api" && segs[1] == "v1":
+		return segs[2] == "events"
+	case len(segs) == 5 && segs[0] == "api" && segs[1] == "v1" && segs[2] == "agents":
+		// A mounted agent's stream takes ?token= for the same reason the
+		// primary one does: EventSource cannot set a header.
+		return segs[4] == "events"
+	}
+	return false
 }
 
 func bearerToken(header string) string {
@@ -504,7 +636,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	resp := healthResponse{OK: true, Version: s.version}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	sessions, err := s.backend.Sessions.List(ctx, agent.ListOptions{Limit: 0})
+	sessions, err := s.primary.backend.Sessions.List(ctx, agent.ListOptions{Limit: 0})
 	if err != nil {
 		resp.SessionsError = err.Error()
 	} else {
@@ -513,7 +645,48 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
+// agentsResponse is the body of GET /api/v1/agents: the adapters this hub
+// serves and what each can actually do (M19-H10). A client reads the same names
+// it is about to put in /api/v1/agents/{name}/…, and one that cannot send or
+// watch is marked so instead of failing later.
+type agentsResponse struct {
+	Agents []agentInfo `json:"agents"`
+	Count  int         `json:"count"`
+	// Primary is the agent served at the bare /api/v1/* paths (empty when the
+	// caller did not name it, as in a test with a fake backend).
+	Primary string `json:"primary"`
+}
+
+type agentInfo struct {
+	Name      string `json:"name"`
+	Primary   bool   `json:"primary"`
+	Send      bool   `json:"send"`
+	Watch     bool   `json:"watch"`
+	Approvals bool   `json:"approvals"`
+	Interrupt bool   `json:"interrupt"`
+}
+
+func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
+	list := make([]agentInfo, 0, len(s.agents)+1)
+	list = append(list, infoOf(s.primary, true))
+	for _, name := range s.agentOrder {
+		list = append(list, infoOf(s.agents[name], false))
+	}
+	writeJSON(w, http.StatusOK, agentsResponse{Agents: list, Count: len(list), Primary: s.primary.name})
+}
+
+func infoOf(sv *surface, primary bool) agentInfo {
+	return agentInfo{
+		Name:      sv.name,
+		Primary:   primary,
+		Send:      sv.backend.Sender != nil,
+		Watch:     sv.backend.Watch != nil,
+		Approvals: sv.backend.Approvals != nil,
+		Interrupt: sv.backend.Interrupter != nil,
+	}
+}
+
+func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request, sv *surface) {
 	q := r.URL.Query()
 	includeBackground, err := queryBool(q, "include_background", false)
 	if err != nil {
@@ -525,7 +698,7 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
 		return
 	}
-	sessions, err := s.backend.Sessions.List(r.Context(), agent.ListOptions{
+	sessions, err := sv.backend.Sessions.List(r.Context(), agent.ListOptions{
 		Limit:             limit,
 		IncludeBackground: includeBackground,
 	})
@@ -539,7 +712,7 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, sessionsResponse{Sessions: sessions, Count: len(sessions)})
 }
 
-func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request, id string) {
+func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request, sv *surface, id string) {
 	q := r.URL.Query()
 	sinceID, err := queryInt64(q, "since_id", 0, 0)
 	if err != nil {
@@ -558,7 +731,7 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request, id str
 		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
 		return
 	}
-	events, next, err := s.backend.Transcript.Transcript(r.Context(), id, agent.Cursor{SinceID: sinceID, Expand: expand}, limit)
+	events, next, err := sv.backend.Transcript.Transcript(r.Context(), id, agent.Cursor{SinceID: sinceID, Expand: expand}, limit)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -569,7 +742,7 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request, id str
 	writeJSON(w, http.StatusOK, transcriptResponse{Events: events, NextCursor: next.SinceID})
 }
 
-func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, id string) {
+func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, sv *surface, id string) {
 	var body struct {
 		Text string `json:"text"`
 	}
@@ -590,7 +763,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, id string) {
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 
-	res, err := s.backend.Sender.Send(ctx, agent.SendRequest{
+	res, err := sv.backend.Sender.Send(ctx, agent.SendRequest{
 		SessionID: id,
 		Text:      body.Text,
 		Timeout:   timeout,
@@ -602,7 +775,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, id string) {
 	s.writeSendResult(w, http.StatusOK, res)
 }
 
-func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request, sv *surface) {
 	var body struct {
 		Cwd  string `json:"cwd"`
 		Text string `json:"text"`
@@ -618,7 +791,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), s.sendTimeout)
 	defer cancel()
 
-	res, err := s.backend.Sender.Send(ctx, agent.SendRequest{
+	res, err := sv.backend.Sender.Send(ctx, agent.SendRequest{
 		New:     true,
 		Cwd:     body.Cwd,
 		Text:    body.Text,
@@ -643,12 +816,12 @@ type approvalsResponse struct {
 // handleApprovals lists what the agent is blocked on. It reads the adapter's
 // local map: no request goes to the service, so an empty answer does not mean
 // "the service is down".
-func (s *Server) handleApprovals(w http.ResponseWriter, r *http.Request) {
-	if s.backend.Approvals == nil {
+func (s *Server) handleApprovals(w http.ResponseWriter, r *http.Request, sv *surface) {
+	if sv.backend.Approvals == nil {
 		writeError(w, http.StatusNotImplemented, CodeUnsupported, "this adapter does not surface pending approvals")
 		return
 	}
-	list := s.backend.Approvals.Pending()
+	list := sv.backend.Approvals.Pending()
 	if list == nil {
 		list = []proto.Approval{}
 	}
@@ -659,8 +832,8 @@ func (s *Server) handleApprovals(w http.ResponseWriter, r *http.Request) {
 // {"choice":"once"} (approval) or {"answers":{"q1":"…"}} (clarify); sending
 // both is refused rather than guessed at, because answering an approval with a
 // clarify payload silently denies the command.
-func (s *Server) handleApprovalAnswer(w http.ResponseWriter, r *http.Request, id string) {
-	if s.backend.Approvals == nil {
+func (s *Server) handleApprovalAnswer(w http.ResponseWriter, r *http.Request, sv *surface, id string) {
+	if sv.backend.Approvals == nil {
 		writeError(w, http.StatusNotImplemented, CodeUnsupported, "this adapter cannot answer approvals")
 		return
 	}
@@ -682,9 +855,9 @@ func (s *Server) handleApprovalAnswer(w http.ResponseWriter, r *http.Request, id
 	}
 	var err error
 	if body.Choice != "" {
-		err = s.backend.Approvals.Approve(id, body.Choice)
+		err = sv.backend.Approvals.Approve(id, body.Choice)
 	} else {
-		err = s.backend.Approvals.Answer(id, body.Answers)
+		err = sv.backend.Approvals.Answer(id, body.Answers)
 	}
 	if err != nil {
 		s.fail(w, err)
@@ -695,14 +868,14 @@ func (s *Server) handleApprovalAnswer(w http.ResponseWriter, r *http.Request, id
 
 // handleInterrupt stops the running turn. It is the one write that does not
 // carry text: the point is to make the agent stop, not to say something.
-func (s *Server) handleInterrupt(w http.ResponseWriter, r *http.Request, id string) {
-	if s.backend.Interrupter == nil {
+func (s *Server) handleInterrupt(w http.ResponseWriter, r *http.Request, sv *surface, id string) {
+	if sv.backend.Interrupter == nil {
 		writeError(w, http.StatusNotImplemented, CodeUnsupported, "this adapter cannot interrupt a turn")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	if err := s.backend.Interrupter.Interrupt(ctx, id); err != nil {
+	if err := sv.backend.Interrupter.Interrupt(ctx, id); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -748,7 +921,7 @@ func (s *Server) writeSendResult(w http.ResponseWriter, status int, res *agent.S
 // The client is bound to r.Context(), so one that disconnects is unsubscribed
 // and, when it was the last one, the upstream subscription is cancelled with
 // it: nothing is left running (docs/PRINCIPLES.md rule 8).
-func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, sv *surface) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, CodeUpstream, "streaming unsupported by this server")
@@ -766,7 +939,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	// computed against the same point in the stream the client will see.
 	lastID := resumeID(r.Header.Get("Last-Event-ID"), r.URL.Query().Get("last_id"))
 	header := ": roost hub events\n\n"
-	sub, err := s.feed.subscribe(lastID)
+	sub, err := sv.feed.subscribe(lastID)
 	if err != nil {
 		// A feed that cannot start is not a broken hub: the stream stays
 		// useful as a heartbeat and the reason is visible in the stream.

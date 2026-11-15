@@ -262,3 +262,39 @@ func TestTokenRotateCLI(t *testing.T) {
 		t.Errorf("bare token err = %v, want it to name the actions", err)
 	}
 }
+
+// TestServeAgentFlagIsRepeatable covers the flag shape of M19-H10: one hub can
+// serve several adapters, written either as repeated flags or one comma list.
+func TestServeAgentFlagIsRepeatable(t *testing.T) {
+	var m multiAgent
+	for _, v := range []string{"hermes,herdr", "codex"} {
+		if err := m.Set(v); err != nil {
+			t.Fatalf("Set(%q): %v", v, err)
+		}
+	}
+	want := []string{"hermes", "herdr", "codex"}
+	if len(m) != len(want) {
+		t.Fatalf("agents = %v, want %v", []string(m), want)
+	}
+	for i, name := range want {
+		if m[i] != name {
+			t.Fatalf("agents = %v, want %v", []string(m), want)
+		}
+	}
+	if err := m.Set(" , "); err == nil {
+		t.Error("an empty agent name was accepted")
+	}
+	if got := m.String(); got != "hermes,herdr,codex" {
+		t.Errorf("String() = %q", got)
+	}
+}
+
+func TestServeRefusesDuplicateAgent(t *testing.T) {
+	// Two surfaces with one name would make /api/v1/agents/{name} ambiguous, so
+	// the command refuses before opening anything.
+	err := run([]string{"serve", "--agent", "codex", "--token", "t",
+		"--agent", "codex", "--listen", "127.0.0.1:0"})
+	if err == nil || !strings.Contains(err.Error(), "given twice") {
+		t.Fatalf("err = %v, want a duplicate-agent refusal", err)
+	}
+}
