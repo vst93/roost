@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -203,6 +204,12 @@ func TestConnectGuideNotes(t *testing.T) {
 	hub := guideFor(channelHub, "127.0.0.1:7799", connUnauthorized)
 	if hub.Title != connectHubTitle || hub.Note != connectHubUnauthorized || hub.Command != hubStartCommand {
 		t.Errorf("hub/unauthorized guide = %+v", hub)
+	}
+	// M16-H7: a rejected hub token is the state token rotation (M15-H6) leaves a
+	// window in, so the note has to name the fix, not just the symptom. The file
+	// it names is the one `roostd serve` reads and rotation rewrites.
+	if !strings.Contains(hub.Note, "~/.config/roost/token") {
+		t.Errorf("hub/unauthorized note = %q, want the token file named", hub.Note)
 	}
 	if got := guideFor(channelHub, "127.0.0.1:7799", connUnreachable); got.Note != "" {
 		t.Errorf("hub/unreachable note = %q, want none", got.Note)

@@ -102,7 +102,7 @@ const (
 	connectHermesUnauthorized = "The service is up but rejected the token."
 	connectHubTitle           = "Connect to a hub"
 	connectHubLine            = "roost reads sessions through a hub, never the agent's database."
-	connectHubUnauthorized    = "The hub is up but rejected the token."
+	connectHubUnauthorized    = "The hub is up but rejected the token. If it was just rotated, paste the new one — that is ~/.config/roost/token on the machine running the hub."
 
 	hubNeededText = "Set a hub to continue"
 	hubNeededHint = "Point roost at your hub, then Save."
