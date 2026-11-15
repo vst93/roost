@@ -126,6 +126,19 @@ func (h *hermesSource) Send(ctx context.Context, req SendRequest) (SendResult, e
 	return SendResult{SessionID: res.SessionID, Text: res.Text}, nil
 }
 
+// Interrupt stops the turn a session is running in the service (M25-I1's
+// direct half): the same call `roostd interrupt` makes, and the one the
+// composer's Cancel cannot make for a turn this window never started — the
+// user's own terminal or Feishu has the agent busy, and there is no local
+// child process to cancel. The agent keeps its process; it is asked to stop.
+func (h *hermesSource) Interrupt(ctx context.Context, sessionID string) error {
+	a, err := h.adapter()
+	if err != nil {
+		return err
+	}
+	return a.Interrupt(ctx, sessionID)
+}
+
 // Approvals lists what the service is blocked on (M21-A1's direct half): the
 // adapter's own pending map, the same one `roostd approvals --hub …` reads
 // through a hub. Without this the desktop build could see a task waiting for a

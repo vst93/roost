@@ -41,6 +41,13 @@ type hubFake struct {
 	hits       []proto.SearchHit
 	searchErr  error
 	searches   []string // "query|limit"
+	// M25-I1: interruptable puts an Interrupter behind the hub (a hermes-shaped
+	// adapter). false leaves hub.Backend.Interrupter nil, so /interrupt answers
+	// 501 like a hub over codex does. interrupts records each id the adapter was
+	// actually asked to stop.
+	interruptable bool
+	interruptErr  error
+	interrupts    []string
 
 	mu   sync.Mutex
 	sent []agent.SendRequest
@@ -96,6 +103,20 @@ func (f *hubFake) Search(_ context.Context, query string, opt agent.SearchOption
 	return f.hits, nil
 }
 
+func (f *hubFake) Interrupt(_ context.Context, id string) error {
+	f.mu.Lock()
+	f.interrupts = append(f.interrupts, id)
+	f.mu.Unlock()
+	return f.interruptErr
+}
+
+// stopped is what the adapter was asked to interrupt, in order.
+func (f *hubFake) stopped() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.interrupts...)
+}
+
 func (f *hubFake) asked() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -137,6 +158,9 @@ func newHubServer(t *testing.T, backend *hubFake, token string) *httptest.Server
 	}
 	if backend.searchable {
 		b.Searcher = backend
+	}
+	if backend.interruptable {
+		b.Interrupter = backend
 	}
 	srv, err := hub.New(b, hub.Options{Token: token, Version: "test"})
 	if err != nil {

@@ -249,6 +249,28 @@ func (h *httpSource) Search(ctx context.Context, query string, limit int) ([]pro
 	return resp.Hits, nil
 }
 
+// Interrupt stops the turn a session is running: POST
+// /api/v1/sessions/{id}/interrupt. Mounted agents go to
+// /api/v1/agents/{name}/sessions/{id}/interrupt like every other path
+// (apiRoot), so the button works whichever agent the window is reading.
+//
+// The hub answers 501 when its adapter cannot interrupt, which statusError
+// reports as errUnsupported: a fact about the backend, not a failure to retry.
+// The window stops offering the button on it rather than showing a red line
+// that will never clear.
+func (h *httpSource) Interrupt(ctx context.Context, sessionID string) error {
+	id := strings.TrimSpace(sessionID)
+	if id == "" {
+		return errors.New("hub: no session to stop")
+	}
+	// An interrupt is one RPC to the service, not a turn: it gets the read
+	// clock, not the send one.
+	ctx, cancel := context.WithTimeout(ctx, hubReadTimeout)
+	defer cancel()
+	path := h.apiRoot() + "/sessions/" + url.PathEscape(id) + "/interrupt"
+	return h.do(ctx, http.MethodPost, path, nil, nil)
+}
+
 // Send runs one turn: POST /api/v1/sessions for a new session, POST
 // …/{id}/send to resume one.
 //

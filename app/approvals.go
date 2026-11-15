@@ -417,7 +417,10 @@ func clarifyFields(s *state, item signal.Accessor[proto.Approval]) ui.Node {
 					return q.Get().ID
 				}), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 3}),
 				ui.TextField(ui.TextFieldProps{
-					Value:       s.clarifyField(requestID.Get(), q.Get().ID),
+					// Both are read once to build this field and never again (the
+					// field's own signal is what changes): signal.Untrack says so
+					// to asuka's vet, which otherwise calls it a missed dependency.
+					Value:       s.clarifyField(signal.Untrack(requestID.Get), signal.Untrack(q.Get).ID),
 					Placeholder: ui.Val(clarifyPlaceholder),
 					Plain:       true,
 					OnSubmit:    func() { s.answerClarify(requestID.Get(), questions.Get()) },

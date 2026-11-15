@@ -256,6 +256,16 @@ type state struct {
 	// request never leaves text behind for the next one with its id.
 	clarify map[string]*signal.Signal[string]
 
+	// M25-I1: stopping a turn this window did not start (interrupt.go).
+	// interruptCapable is a fact about the source (set in setSource, the same
+	// way searchable is): a channel whose adapter has no turn to interrupt gets
+	// no button. interruptOff is the adapter's own 501, which takes the button
+	// away for good on that channel; interrupting greys it while the ask is in
+	// flight.
+	interruptCapable *signal.Signal[bool]
+	interruptOff     *signal.Signal[bool]
+	interrupting     *signal.Signal[bool]
+
 	// M22-S1: the search field (search.go). searchable is whether this channel
 	// can search at all — a fact about the source, set in setSource, not about a
 	// query. searchOff is the adapter's own 501 (a hub over Codex or Claude has no
@@ -399,6 +409,10 @@ func newState(cfg appConfig) *state {
 		searchOff:    signal.New(false),
 		searchRan:    signal.New(false),
 		searchable:   signal.New(false),
+
+		interruptCapable: signal.New(false),
+		interruptOff:     signal.New(false),
+		interrupting:     signal.New(false),
 	}
 	s.applyConfig(cfg)
 	liveWindow.Store(s)
@@ -481,6 +495,13 @@ func (s *state) setSource(src Source) {
 		_, canSearch := src.(Searcher)
 		s.searchable.Set(canSearch)
 		s.searchOff.Set(false)
+	}
+	// M25-I1: same rule for Stop — a channel that cannot interrupt gets no
+	// button, and the answer a previous channel gave about it does not carry over.
+	if s.interruptCapable != nil {
+		_, canInterrupt := src.(Interrupter)
+		s.interruptCapable.Set(canInterrupt)
+		s.interruptOff.Set(false)
 	}
 }
 

@@ -406,6 +406,25 @@ func header(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 			}),
 			ui.Text(signal.Func(func() string { return s.selectedTitle() }),
 				ui.Style{Font: fontHeader, Color: theme.Text, Lines: 1, Grow: 1}),
+			// M25-I1: stop the turn the selected session is running. It is here,
+			// under the title of that session, because it is a fact about this
+			// session and not about the draft in the composer. Shown only while
+			// there is a turn to stop on a channel that can stop one
+			// (interrupt.go); greyed while the ask is in flight.
+			ui.Show(s.stopShown(), func() ui.Node {
+				return ui.Button(ui.ButtonProps{
+					Title:    ui.Val(stopLabel),
+					OnPress:  func() { s.interruptSelected() },
+					Disabled: s.stopDisabled(),
+					Variant:  ui.ButtonPlain,
+					Style: ui.Style{
+						Height:  ui.Pt(sendButtonSize),
+						Padding: ui.Symmetric(0, space2),
+						Font:    fontButton,
+						Color:   theme.Text2,
+					},
+				})
+			}),
 			// D0 rule 8: which channel this window is on, left of the count. A
 			// fact, not a control: 11px tertiary, no press target. M3-H6 §4:
 			// the tag names the address; M16-H7 makes the suffix say which

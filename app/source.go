@@ -99,3 +99,26 @@ type Answerer interface {
 	// Approval.Questions must be present: the service waits for all of them.
 	Answer(ctx context.Context, requestID string, answers map[string]string) error
 }
+
+// Interrupter is the optional half of a Source that can stop the turn a session
+// is running right now — the client's side of the hub's
+// POST /api/v1/sessions/{id}/interrupt (docs/M7-H2.md), which `roostd
+// interrupt` has had since then.
+//
+// It is the one write that makes a running turn stop without saying anything.
+// roost needs it because the interesting case is the turn it did not start: the
+// user's own terminal or Feishu has the agent busy, and the composer's Cancel
+// has no local turn to cancel. The session's process is the agent's, so this
+// only ever asks the service to interrupt it — it never signals a pid
+// (docs/PRINCIPLES.md rule 6).
+//
+// A separate interface, like Searcher and Approver: Codex, Claude and herdr
+// have no turn to interrupt, and the hub over them answers 501 instead of
+// pretending. The window asks whether the source implements this before it
+// draws the button.
+type Interrupter interface {
+	// Interrupt stops the turn sessionID is running. A backend that cannot
+	// interrupt returns errUnsupported; roost does not fall back to killing
+	// anything.
+	Interrupt(ctx context.Context, sessionID string) error
+}
