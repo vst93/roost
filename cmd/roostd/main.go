@@ -849,7 +849,7 @@ func cmdServe(ctx context.Context, args []string) error {
 	)
 	fs.StringVar(&listen, "listen", "127.0.0.1:7799", "TCP address to bind (loopback only unless --allow-non-loopback)")
 	fs.BoolVar(&allowRemote, "allow-non-loopback", false, "allow binding a non-loopback address (the bearer token is then the only protection)")
-	fs.Var(&origins, "allow-origin", "allow this CORS origin, repeatable (default: CORS off)")
+	fs.Var(&origins, "allow-origin", "allow this CORS origin, repeatable, canonicalised and validated at start-up (default: CORS off)")
 	fs.StringVar(&tokenFlag, "token", "", "bearer token (default: --token-file, then $ROOST_TOKEN, then ~/.config/roost/token)")
 	fs.StringVar(&tokenFile, "token-file", "", "read the bearer token from this file")
 	fs.StringVar(&hermesURL, "hermes-url", "", "Hermes service base URL (default $ROOST_HERMES_URL, then ~/.config/roost/settings.json, then http://127.0.0.1:9119)")

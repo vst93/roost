@@ -147,7 +147,10 @@ type Options struct {
 	// Token is the bearer token clients must present. Required.
 	Token string
 	// AllowedOrigins is the CORS allow-list. Empty means CORS is off: no
-	// Access-Control-* headers are ever emitted (the spec's default).
+	// Access-Control-* headers are ever emitted (the spec's default). Entries
+	// are canonicalised and validated by New: a value that a browser could
+	// never send (no scheme, a path, "null") is an error, not a rule that
+	// silently matches nothing.
 	AllowedOrigins []string
 	// Version is reported by /healthz.
 	Version string
@@ -194,17 +197,11 @@ func New(backend Backend, opt Options) (*Server, error) {
 		heartbeat:   opt.Heartbeat,
 		now:         opt.Now,
 	}
-	for _, o := range opt.AllowedOrigins {
-		o = strings.TrimSpace(o)
-		if o == "" {
-			continue
-		}
-		if o == "*" {
-			s.allowAny = true
-			continue
-		}
-		s.origins[o] = true
+	origins, allowAny, err := parseOrigins(opt.AllowedOrigins)
+	if err != nil {
+		return nil, fmt.Errorf("hub: %w", err)
 	}
+	s.origins, s.allowAny = origins, allowAny
 	if s.version == "" {
 		s.version = "dev"
 	}
@@ -380,7 +377,15 @@ func bearerToken(header string) string {
 // emits no CORS headers at all (not even Vary), which is the spec's default.
 func (s *Server) applyCORS(w http.ResponseWriter, r *http.Request) bool {
 	origin := r.Header.Get("Origin")
-	if origin != "" && (s.allowAny || s.origins[origin]) {
+	allowed := false
+	if origin != "" {
+		if s.allowAny {
+			allowed = true
+		} else if c, err := canonicalOrigin(origin); err == nil && s.origins[c] {
+			allowed, origin = true, c
+		}
+	}
+	if allowed {
 		h := w.Header()
 		h.Add("Vary", "Origin")
 		if s.allowAny {
