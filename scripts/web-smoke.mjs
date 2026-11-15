@@ -1,9 +1,14 @@
 // web-smoke.mjs drives the *built* Web bundle in a real headless browser — the
 // one thing `asuka build -p web` cannot prove and `go test ./app/` (fake host)
-// never touches. It answers a single question: does dist/web load, reach a real
-// `roostd serve` through the settings panel, and render sessions + a transcript?
+// never touches. It answers: does dist/web load, reach a real `roostd serve`
+// through the settings panel, render sessions + a transcript, switch between
+// the hub's agents, and say the honest thing when an adapter has no index?
 //
 //   NODE_PATH=/usr/lib/node_modules node scripts/web-smoke.mjs [--web-dir DIR]
+//
+// `--agents codex,claude` (default `codex`) starts the hub with more than one
+// adapter; then the multi-agent and search sections run. The agents must be
+// local and read-only (codex jsonl, claude transcripts) — D0 rule 5.
 //
 // It writes nothing durable: the hub gets an explicit --token (so no
 // ~/.config/roost/token), the browser profile is throwaway, and the backend is
@@ -41,6 +46,12 @@ const webDir = path.resolve(arg('web-dir', path.join(repo, 'app/dist/web')));
 const webPort = Number(arg('port', 8479));
 const hubPort = Number(arg('hub-port', webPort + 1));
 const agent = arg('agent', 'codex');
+// One hub, several adapters: the bare paths stay the first one (the primary),
+// the rest hang off /api/v1/agents/{name}. Commas and repeats both work.
+const agents = arg('agents', agent)
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
 const token = `smoke-${process.pid}`;
 const origin = `http://127.0.0.1:${webPort}`;
 
@@ -103,7 +114,7 @@ function startHub() {
         bin,
         [
           'serve',
-          '--agent', agent,
+          ...agents.flatMap((a) => ['--agent', a]),
           '--listen', `127.0.0.1:${hubPort}`,
           '--token', token,
           '--allow-origin', origin,
@@ -174,7 +185,42 @@ async function pressRow(page) {
       return t;
     }
     return '';
-  }, ['Refresh', 'New session', 'Settings', '↑', 'Done', 'Send', 'Cancel', 'Save', 'Test connection']);
+  }, [
+    'Refresh', 'New session', 'Settings', '↑', 'Done', 'Send', 'Cancel', 'Save',
+    'Test connection',
+    // With more than one adapter the sidebar's Agent rows come first, and they
+    // are pressable too: a row picker that grabbed one would switch agents
+    // instead of opening a session.
+    ...(agents.length > 1 ? agents : []),
+  ]);
+}
+
+// pressAgent presses the sidebar row of one hub adapter. It insists on the
+// pressable ancestor, so transcript text that merely says "claude" cannot pass
+// as the row and make a no-op look like a switch.
+async function pressAgent(page, name) {
+  return page.evaluate((wanted) => {
+    const els = [...document.querySelectorAll('.asuka-text')];
+    // More than one element can say the name (an adapter row, and possibly a
+    // transcript line). Only a pressable ancestor is the row, so keep looking
+    // instead of failing on the first bare text.
+    for (const el of els) {
+      if (el.textContent.trim() !== wanted || el.getBoundingClientRect().width <= 0) continue;
+      const target = el.closest('div[role=button]');
+      if (!target) continue;
+      const r = target.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      const at = {
+        bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, button: 0,
+        pointerType: 'mouse', clientX: r.left + r.width / 2, clientY: r.top + r.height / 2,
+      };
+      target.dispatchEvent(new PointerEvent('pointerdown', at));
+      target.dispatchEvent(new PointerEvent('pointerup', at));
+      target.dispatchEvent(new MouseEvent('click', at));
+      return true;
+    }
+    return false;
+  }, name);
 }
 
 async function waitForText(page, re, timeoutMs = 15000) {
@@ -294,6 +340,123 @@ try {
     'transcript fetched from the hub (200)',
     seen.filter((r) => /\/transcript/.test(r.url)).map((r) => r.status).join(','),
   );
+
+  // --- the hub's other adapters, and the search field, driven for real ------
+  // M20-H11 (agent switch) and M23-S2 (search) shipped with uitest-only proof.
+  // The browser adds what a fake host cannot: the prefixed paths through CORS,
+  // the field's Enter key, and the 501 the hub answers for an adapter with no
+  // index. A hub started with one --agent skips this section.
+  if (agents.length > 1) {
+    const codexCount = (text.match(/(\d+) sessions/) || [])[1] || '';
+    const primary = agents[0];
+    const other = agents[agents.length - 1];
+
+    const row = await pressAgent(page, other);
+    log(row, `the sidebar offers the hub's other agent (${other}) as a row`);
+
+    // The switch is real only if that agent's own prefix was read.
+    let switched = false;
+    if (row) {
+      const until = Date.now() + 20000;
+      while (Date.now() < until) {
+        if (seen.some((r) => r.status === 200 && r.url.includes(`/api/v1/agents/${other}/sessions`))) {
+          switched = true;
+          break;
+        }
+        await page.waitForTimeout(150);
+      }
+    }
+    log(
+      switched,
+      `switching agent read ${other} over its own prefix (200)`,
+      seen.filter((r) => r.url.includes(`/agents/${other}/`)).map((r) => `${r.status} ${r.url.replace(/.*agents\//, '')}`).slice(-3).join(' | '),
+    );
+
+    // And the list on screen is that agent's, not the old count over new data.
+    let otherCount = '';
+    const untilList = Date.now() + 20000;
+    while (Date.now() < untilList) {
+      const m = (await bodyText(page)).match(/(\d+) sessions/);
+      if (m && m[1] !== codexCount) {
+        otherCount = m[1];
+        break;
+      }
+      await page.waitForTimeout(150);
+    }
+    log(otherCount !== '', `the other agent's sessions replaced the list`, `${primary}=${codexCount} ${other}=${otherCount || '?'}`);
+    log(
+      seen.some((r) => r.status === 200 && r.url.includes(`/api/v1/agents/${other}/events`)),
+      'the live stream reopened on the other agent',
+    );
+
+    // A transcript on the prefixed path: the same CORS + bearer route as the
+    // bare one, but through a name.
+    if (switched) {
+      await page.waitForTimeout(500);
+      const markT = seen.length;
+      const rowT = await pressRow(page);
+      let transcript = false;
+      const untilT = Date.now() + 20000;
+      while (Date.now() < untilT) {
+        if (seen.slice(markT).some((r) => r.status === 200 && r.url.includes(`/agents/${other}/`) && r.url.includes('/transcript'))) {
+          transcript = true;
+          break;
+        }
+        await page.waitForTimeout(150);
+      }
+      log(transcript, `a ${other} session opens over its own prefix`, rowT.slice(0, 40));
+    }
+
+    // The search field is offered (httpSource implements Searcher) and the hub
+    // answers 501 for an adapter with no index. The window must say the fact,
+    // once, and leave the field inert — not show an error to retry.
+    const field = page.getByPlaceholder(/Search the agent/);
+    const hasField = (await field.count()) > 0;
+    log(hasField, 'the search field is offered on a hub channel');
+    if (hasField) {
+      const markS = seen.length;
+      await field.fill('build');
+      await field.press('Enter');
+      const said = await waitForText(page, /This channel has no search index\./);
+      log(said, 'no index is said in the UI\'s own words (501 is an answer)');
+      const asked = seen.slice(markS).find((r) => r.url.includes(`/api/v1/agents/${other}/search`));
+      log(asked?.status === 501, 'the field asked that agent\'s own index', asked ? `HTTP ${asked.status}` : 'no request seen');
+      log(await field.isDisabled(), 'the field stays in place but inert');
+    }
+
+    // Switching back proves the switch is reversible. The app asks for the
+    // primary by name (`/agents/codex/…`), which the hub serves too — the bare
+    // paths are only the no-name default, not a different agent.
+    const markB = seen.length;
+    const back = await pressAgent(page, primary);
+    let reback = false;
+    if (back) {
+      const untilB = Date.now() + 20000;
+      while (Date.now() < untilB) {
+        if (seen.slice(markB).some((r) => r.status === 200 && /\/api\/v1\/(agents\/\w+\/)?sessions$/.test(r.url))) {
+          reback = true;
+          break;
+        }
+        await page.waitForTimeout(150);
+      }
+    }
+    log(reback, `switching back to ${primary} read its sessions again`);
+    let backCount = '';
+    const untilBC = Date.now() + 20000;
+    while (Date.now() < untilBC) {
+      const m = (await bodyText(page)).match(/(\d+) sessions/);
+      if (m && m[1] === codexCount) {
+        backCount = m[1];
+        break;
+      }
+      await page.waitForTimeout(150);
+    }
+    log(backCount !== '', `the primary's list is back`, `${primary}=${backCount || '?'}`);
+    if (process.env.SMOKE_DEBUG) {
+      console.log('--- api traffic:', seen.filter((r) => r.url.includes('/api/v1')).map((r) => `${r.status} ${r.url.replace(/.*api\/v1/, '/api/v1')}`).join(' | '));
+      console.log('--- body tail:', (await bodyText(page)).slice(-600).replace(/\n/g, ' | '));
+    }
+  }
 
   log(pageErrors.length === 0, 'no uncaught page errors', pageErrors.slice(0, 2).join(' | '));
   const unexpected = responses.filter((r) => r.status !== 501);
