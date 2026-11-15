@@ -29,6 +29,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"net/url"
 	"strings"
 
@@ -137,6 +138,16 @@ func connStateOfErr(err error) connState {
 	if hermesapi.IsUnauthorized(err) {
 		return connUnauthorized
 	}
+	// A hermes answer with a gateway status is an answer, not a closed port.
+	// internal/hermes.IsUnreachable (below) folds 502/503/504 into "nothing is
+	// listening", which is the right advice for the CLI's one-line hint but the
+	// wrong verdict for the window: connStateOfStatus calls the very same statuses
+	// connFailed, so the direct channel and the hub channel would disagree about
+	// one answer. The typed status wins over the coarser predicate.
+	var he *hermesapi.HTTPError
+	if errors.As(err, &he) && gatewayStatus(he.Status) {
+		return connFailed
+	}
 	if hermesapi.IsUnreachable(err) {
 		return connUnreachable
 	}
@@ -160,6 +171,17 @@ func connStateOfErr(err error) connState {
 		return connUnreachable
 	}
 	return connFailed
+}
+
+// gatewayStatus reports the statuses that mean "the thing that answered is a
+// proxy or a hub, and what it fronts failed": 502, 503, 504. It is the same set
+// connStateOfStatus refuses to call connUnreachable.
+func gatewayStatus(status int) bool {
+	switch status {
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
 }
 
 // isTransportFailure reports a failure below HTTP: no connection was made

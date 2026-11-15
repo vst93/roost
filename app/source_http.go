@@ -242,6 +242,30 @@ type unauthorizedError struct{ addr string }
 
 func (e *unauthorizedError) Error() string { return "hub rejected the token" }
 
+// unavailableError is "the hub answered, and the agent's own service behind it
+// is not running" — the hub's 503 service_unavailable (M7-H1). The hub is up, so
+// neither "start the hub" nor "fix the token" is true advice: the verdict stays
+// connFailed and the sentence carries the one thing that helps, the copyable
+// command the hub handed over (docs/PRINCIPLES.md rule 9). Before this type the
+// hint was parsed and dropped, leaving the window saying "unavailable" with no
+// advice at all.
+type unavailableError struct {
+	addr    string
+	message string
+	hint    string
+}
+
+func (e *unavailableError) Error() string {
+	msg := e.message
+	if msg == "" {
+		msg = "the agent's service behind the hub is not running"
+	}
+	if e.hint != "" {
+		msg += " — " + e.hint
+	}
+	return msg
+}
+
 // transportError names the two transport failures a person can act on: the hub
 // is not there, or it did not answer in time. Anything else keeps its Go text,
 // because guessing would hide a real cause (a bad certificate, a proxy).
@@ -274,16 +298,26 @@ func (h *httpSource) statusError(resp *http.Response) error {
 		Error struct {
 			Code    string `json:"code"`
 			Message string `json:"message"`
+			Hint    string `json:"hint"`
 		} `json:"error"`
 	}
 	_ = json.Unmarshal(body, &envelope)
 	message := strings.TrimSpace(envelope.Error.Message)
+	hint := strings.TrimSpace(envelope.Error.Hint)
 
 	// The status and the body together decide which failure this is: the hub
 	// answers 401 with {"error":{"code":"unauthenticated",…}}, and a proxy in
 	// front of it may turn that into a 403 that still says so.
 	if connStateOfStatus(resp.StatusCode, body) == connUnauthorized {
 		return &unauthorizedError{addr: h.addr()}
+	}
+
+	// The agent behind the hub, not the hub, is what is missing. Keeping the
+	// hub's hint is the whole point of the 503 (roostd serve's own reply carries
+	// "start it with: hermes serve"); the verdict is still connFailed because the
+	// hub did answer (conn.go).
+	if resp.StatusCode == http.StatusServiceUnavailable {
+		return &unavailableError{addr: h.addr(), message: message, hint: hint}
 	}
 
 	switch resp.StatusCode {

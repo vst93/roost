@@ -24,12 +24,18 @@ type hubFake struct {
 	// sendErr makes a turn fail, so the client's error mapping can be checked
 	// against a real hub response rather than a made-up one.
 	sendErr error
+	// listErr is the same trick for the read side: the only way to get the real
+	// hub to answer 503 with a hint is to have the backend say so.
+	listErr error
 
 	mu   sync.Mutex
 	sent []agent.SendRequest
 }
 
 func (f *hubFake) List(context.Context, agent.ListOptions) ([]proto.Session, error) {
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
 	return f.sessions, nil
 }
 
@@ -257,5 +263,40 @@ func TestHTTPSourceCancelIsNotAHubFailure(t *testing.T) {
 	cancel()
 	if _, err := src.Sessions(ctx); !errors.Is(err, context.Canceled) {
 		t.Errorf("error = %v, want context.Canceled", err)
+	}
+}
+
+// TestHTTPSourceUnavailableKeepsItsHint is the asymmetry this round closes, from
+// the hub's side: a 503 service_unavailable means the hub is up and the agent's
+// own service is not. The verdict is failed (the hub answered, so "start the
+// hub" would be wrong advice), and the hint the hub handed over — the copyable
+// command that fixes it — has to survive to the window; dropping it left the
+// error line saying "unavailable" with nothing to do about it.
+func TestHTTPSourceUnavailableKeepsItsHint(t *testing.T) {
+	backend := hubFixture()
+	backend.listErr = &hub.UnavailableError{
+		Err:  errors.New("hermes: cannot reach http://127.0.0.1:9119"),
+		Hint: "start it with: hermes serve",
+	}
+	server := newHubServer(t, backend, "tok")
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err := src.Sessions(ctx)
+	if err == nil {
+		t.Fatal("Sessions succeeded, want the hub's 503")
+	}
+	for _, want := range []string{"hermes: cannot reach", "start it with: hermes serve"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %q, want %q in it", err, want)
+		}
+	}
+	var ue *unavailableError
+	if !errors.As(err, &ue) {
+		t.Fatalf("error = %T, want *unavailableError", err)
+	}
+	if got := connStateOfErr(err); got != connFailed {
+		t.Errorf("connStateOfErr(503) = %v, want failed", got)
 	}
 }

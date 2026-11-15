@@ -11,6 +11,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -22,6 +23,7 @@ import (
 	"github.com/egoist/asuka/uitest"
 
 	hermesapi "github.com/vst93/roost/internal/hermes"
+	"github.com/vst93/roost/internal/hub"
 )
 
 // connStateOfGET is one real GET, classified: the request half of the state
@@ -204,4 +206,74 @@ func TestConnectGuideNotes(t *testing.T) {
 	if got := guideFor(channelHub, "127.0.0.1:7799", connUnreachable); got.Note != "" {
 		t.Errorf("hub/unreachable note = %q, want none", got.Note)
 	}
+}
+
+// TestConnStateOfErrGatewayIsFailed is the asymmetry conn.go's own comment
+// promised and did not deliver: connStateOfStatus calls a 502/503/504 failed
+// ("the thing that answered is a hub or a proxy, and it is telling roost why the
+// agent behind it failed"), while internal/hermes.IsUnreachable folds the same
+// statuses into "nothing is listening". The typed status now wins, so one answer
+// gets one verdict whichever channel it came through.
+func TestConnStateOfErrGatewayIsFailed(t *testing.T) {
+	for _, status := range []int{
+		http.StatusBadGateway,
+		http.StatusServiceUnavailable,
+		http.StatusGatewayTimeout,
+	} {
+		err := &hermesapi.HTTPError{Method: http.MethodGet, Path: "/api/sessions", Status: status}
+		if got := connStateOfErr(err); got != connFailed {
+			t.Errorf("hermes %d = %v, want failed", status, got)
+		}
+		if got := connStateOfStatus(status, nil); got != connFailed {
+			t.Errorf("status %d = %v, want failed", status, got)
+		}
+	}
+	// The verdicts that must not have moved: a refused dial is still unreachable
+	// (IsUnreachable's own *UnreachableError), and 401 is still the token.
+	if got := connStateOfErr(&hermesapi.UnreachableError{URL: "http://127.0.0.1:9119"}); got != connUnreachable {
+		t.Errorf("refused dial = %v, want unreachable", got)
+	}
+	if got := connStateOfErr(&hermesapi.HTTPError{Status: http.StatusUnauthorized}); got != connUnauthorized {
+		t.Errorf("401 = %v, want unauthorized", got)
+	}
+}
+
+// TestAppShowsUpstreamFailureAsAFailure is the direct channel's 502: the service
+// answered badly, so the window must not claim "nothing is there" and must not
+// hand over the start command — that would send a person to restart a service
+// that is already answering. Its own sentence stays in the list's error line.
+func TestAppShowsUpstreamFailureAsAFailure(t *testing.T) {
+	src := fixture()
+	src.listErr = &hermesapi.HTTPError{
+		Method: http.MethodGet, Path: "/api/sessions",
+		Status: http.StatusBadGateway, Detail: "upstream chat exited 1",
+	}
+
+	a := uitest.Mount(t, func() ui.Node {
+		return newApp(appConfig{src: src, channel: channelDirectHermes, endpoint: "http://127.0.0.1:9119"})
+	}, uitest.Platform(ui.PlatformMacOS))
+
+	// Has() matches a whole node's text, so the assertion is the sentence itself.
+	a.WaitFor("hermes: GET /api/sessions: HTTP 502: upstream chat exited 1")
+	a.ExpectNo(connectHermesTitle, hermesStartCommand("http://127.0.0.1:9119"))
+}
+
+// TestAppShowsHubUnavailableWithTheHubsHint: the hub is up, the agent behind it
+// is not. The error line keeps the hub's own hint, and there is no connect
+// guidance — the address and the token are both fine.
+func TestAppShowsHubUnavailableWithTheHubsHint(t *testing.T) {
+	backend := hubFixture()
+	backend.listErr = &hub.UnavailableError{
+		Err:  errors.New("hermes: cannot reach http://127.0.0.1:9119"),
+		Hint: "start it with: hermes serve",
+	}
+	server := newHubServer(t, backend, "tok")
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+
+	a := uitest.Mount(t, func() ui.Node {
+		return newApp(appConfig{src: src, channel: channelHub, endpoint: server.URL})
+	}, uitest.Platform(ui.PlatformMacOS))
+
+	a.WaitFor("hermes: cannot reach http://127.0.0.1:9119 — start it with: hermes serve")
+	a.ExpectNo(connectHubTitle, hubStartCommand)
 }

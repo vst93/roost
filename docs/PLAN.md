@@ -275,4 +275,6 @@ roost/
 
 | **M8-1** | asuka v0.1.0 → v0.1.1（任务书最高优先级）：依赖升级**零源码改动**（`app`/`ui`/`ops`/`signal`/`uitest` 无破坏性变化，改用增量 API）；新 `scripts/asuka-cli.sh` 绕过上游 CLI 的 Linux 断裂（`internal/devtunnel` 用 `syscall.SO_REUSEPORT`，linux 无此常量）；`app/asuka.json` 补 `linux` 段 AppStream 元数据（`name/id/version` 未动）；`dist.sh` 在 `asuka` 不在 PATH 时回落到 GOBIN | 见本节提交 | 门禁 11 包全绿、`state.db` 0、`-race ./app/` ok；四 GOOS（windows/amd64、darwin/arm64、linux/arm64、js/wasm）交叉编译全过；`asuka build -p linux` → tar.gz 5,323,356 B + Flatpak 清单（补元数据后「software centers 要 fields」提示消失、metainfo 合法），`-p web` → wasm 14,376,692 B + `_redirects`/`_headers`；`-p android` **起得了构建**，停在「no Android NDK」（本机 SDK 有 build-tools 35 / platform-35，无 `ndk/`）。详见 [`docs/M8-1.md`](M8-1.md) |
 
+| **M12-H4** | 通道判定一致性（盲区 2/3）：`connStateOfErr` 先用 `*hermesapi.HTTPError` 的 502/503/504 判 `failed`（此前被 `IsUnreachable` 抢先折成 `unreachable`，直连与 hub 同答不同判）；`source_http` 解析并保留 hub 503 的 `hint`（新 `*unavailableError`），错误行从此带着可复制命令 | 见本节提交 | 4 个新用例（网关三码同判 + 反向保护、直连 502 不弹引导、真 hub 503 带 hint、窗口显示 hint 且无 hub 引导）；门禁 11 包全绿、`state.db` 0、`-race ./app/` ok；真 `roostd serve` 指向死端口 → 503 `service_unavailable` + `hint`（实测 body） |
+
 **M3-H1 的架构修正**：Web(WASM) 端读不了 `state.db`（驱动无 js/wasm 构建），所以 §1.4 的「Web 端零成本兜底」不成立；Web 与移动端一样**必须经 hub**。这反过来加强了 D1：hub 不是可选优化，而是 Web/移动的唯一数据来源。
