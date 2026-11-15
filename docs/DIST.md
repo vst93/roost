@@ -141,9 +141,26 @@ loopback**：WebView 从 `127.0.0.1:47810` 加载页面，端口是写死的（�
 | `javac -source 8` 对着 `android.jar` 编不过 lambda（`LambdaMetafactory` 不在里面） | bootclasspath 加 `build-tools/*/core-lambda-stubs.jar` |
 | 没有 launcher icon 的 APK 能装但很难看 | `res/mipmap-anydpi-v26/ic_launcher.xml` 自适应图标（琥珀底 + 栖木线条） |
 
-**Play Store 的 `.aab` 仍然没有**：`asuka build -p android` 走 gomobile，需要 NDK
-（`sdkmanager "ndk;27.0.12077973"`）+ Gradle + 正式 keystore，本机没有 NDK，
-`./scripts/dist.sh android` 在没有 NDK 时会明确说一句然后改出 APK，不假装出过 aab。
+### 4.1 `asuka build -p android` 的 `.aab`（2026-11-15 起真的出得来，见 [`M8-3`](M8-3.md)）
+
+```bash
+# 前置：NDK 27.2.12479018（scripts/android-cgo-probe.sh 先自检 3 个 ABI）、JDK 17、ANDROID_HOME
+keytool -genkeypair -keystore /tmp/roost-dev.jks -storepass <pw> -keypass <pw> \
+  -alias upload -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=roost dev"
+cd app && ANDROID_HOME=$HOME/opt/android-sdk JAVA_HOME=$HOME/opt/jdk17 \
+  ASUKA_KEYSTORE=/tmp/roost-dev.jks ASUKA_KEY_ALIAS=upload \
+  ASUKA_KEYSTORE_PASSWORD=<pw> ASUKA_KEY_PASSWORD=<pw> \
+  asuka build -p android
+```
+
+- 冷缓存要 ~28 分钟（`built in 1681s`）：Gradle wrapper + AGP + Kotlin + R8 一共几百 MB，
+  **Gradle 的 JVM 不认 `http_proxy` 环境变量**，要代理时加
+  `GRADLE_OPTS='-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7890 -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=7890'`。
+- 产物：`app/dist/roost.aab`（28.9 MB，`arm64-v8a`/`armeabi-v7a`/`x86_64` 三个 `libasuka.so`）+ `roost-mapping.txt`（44.9 MB）。
+  `jarsigner -verify` 过（自签证书 → 一条预期内的 PKIX 警告）。
+- ⚠️ **这个包现在连不上 hub**：`bundleRelease` 的 merged manifest 里没有 `usesCleartextTraffic`
+  （asuka 只在 `src/debug` 开），而 roost 的通道是明文 `http://`。详见 [`M8-3`](M8-3.md) §4。
+- 要装到设备上还得先 `bundletool build-apks --bundle=roost.aab --output=…apks`（AAB 不能直接 `adb install`）。
 
 **本轮没在真机上跑过**（无设备、无模拟器），只验到：`apksigner verify` 通过（v2/v3）、
 `aapt2 dump badging` 的包名/版本/权限/图标正确、资产服务器 31 条 JVM 测试全绿。
