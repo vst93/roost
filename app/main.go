@@ -251,6 +251,18 @@ type state struct {
 	answering  *signal.Signal[string]
 	answerErr  *signal.Signal[string]
 
+	// M22-S1: the search field (search.go). searchable is whether this channel
+	// can search at all — a fact about the source, set in setSource, not about a
+	// query. searchOff is the adapter's own 501 (a hub over Codex or Claude has no
+	// index): the field stays where it is, inert, with the reason under it.
+	searchQuery *signal.Signal[string]
+	searchRows  *signal.Signal[[]searchRow]
+	searching   *signal.Signal[bool]
+	searchErr   *signal.Signal[string]
+	searchOff   *signal.Signal[bool]
+	searchRan   *signal.Signal[bool] // a query is on screen: results, not sessions
+	searchable  *signal.Signal[bool]
+
 	// Main-thread-only state. The transcript is kept as events, not rows, so a
 	// streamed frame can be merged into the bubble before it (MergeEvents); rows
 	// are derived from it.
@@ -274,6 +286,9 @@ type state struct {
 	// turnTarget is the session the running turn belongs to ("" for a new one),
 	// so its frames land in that session's view and nowhere else.
 	turnTarget string
+	// searchGen is the search's generation: a Clear, another query or another
+	// endpoint makes an in-flight answer stale (search.go).
+	searchGen int
 
 	// M3-H5: the hub's push feed (live.go). It runs only when the Source is a
 	// hub; saving another hub replaces it, and the window's end stops it.
@@ -371,6 +386,13 @@ func newState(cfg appConfig) *state {
 		pendingOff:   signal.New(false),
 		answering:    signal.New(""),
 		answerErr:    signal.New(""),
+		searchQuery:  signal.New(""),
+		searchRows:   signal.NewFunc([]searchRow(nil), sameSearchRows),
+		searching:    signal.New(false),
+		searchErr:    signal.New(""),
+		searchOff:    signal.New(false),
+		searchRan:    signal.New(false),
+		searchable:   signal.New(false),
 	}
 	s.applyConfig(cfg)
 	liveWindow.Store(s)
@@ -447,6 +469,13 @@ func (s *state) setSource(src Source) {
 	s.srcMu.Lock()
 	s.src = src
 	s.srcMu.Unlock()
+	// M22-S1: whether the field exists is decided here, once per source, because
+	// a control that cannot work should not be offered (search.go).
+	if s.searchable != nil {
+		_, canSearch := src.(Searcher)
+		s.searchable.Set(canSearch)
+		s.searchOff.Set(false)
+	}
 }
 
 func main() {
@@ -1027,6 +1056,9 @@ func (s *state) switchTo(src Source, kind channelKind, url string) {
 	s.pendingOff.Set(false)
 	s.answering.Set("")
 	s.answerErr.Set("")
+	// A query was asked of the old endpoint's index; its hits are not the new
+	// endpoint's answers (M22-S1).
+	s.clearSearch()
 	s.settingsOpen.Set(false)
 	s.agentName.Set(httpSourceAgent(src))
 	s.loadSessions()

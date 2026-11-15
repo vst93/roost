@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http/httptest"
 	"strings"
@@ -31,6 +32,15 @@ type hubFake struct {
 	// adapter behind the hub has no server→client requests, so /approvals answers
 	// 501, which is what a codex/claude/herdr hub really does).
 	approvals *approvalFake
+	// M22-S1: searchable puts an index behind the hub (a hermes-shaped adapter);
+	// false leaves hub.Backend.Searcher nil, so /search answers 501 like a hub
+	// over codex really does. hits is what the index answers, and searches records
+	// each query the adapter was actually asked — the point being that the client
+	// sends what the field says and nothing else.
+	searchable bool
+	hits       []proto.SearchHit
+	searchErr  error
+	searches   []string // "query|limit"
 
 	mu   sync.Mutex
 	sent []agent.SendRequest
@@ -76,6 +86,22 @@ func (f *hubFake) Send(_ context.Context, req agent.SendRequest) (*agent.SendRes
 	}, nil
 }
 
+func (f *hubFake) Search(_ context.Context, query string, opt agent.SearchOptions) ([]proto.SearchHit, error) {
+	f.mu.Lock()
+	f.searches = append(f.searches, fmt.Sprintf("%s|%d", query, opt.Limit))
+	f.mu.Unlock()
+	if f.searchErr != nil {
+		return nil, f.searchErr
+	}
+	return f.hits, nil
+}
+
+func (f *hubFake) asked() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.searches...)
+}
+
 func (f *hubFake) turns() []agent.SendRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -108,6 +134,9 @@ func newHubServer(t *testing.T, backend *hubFake, token string) *httptest.Server
 	b := hub.Backend{Sessions: backend, Transcript: backend, Sender: backend}
 	if backend.approvals != nil {
 		b.Approvals = backend.approvals
+	}
+	if backend.searchable {
+		b.Searcher = backend
 	}
 	srv, err := hub.New(b, hub.Options{Token: token, Version: "test"})
 	if err != nil {

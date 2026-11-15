@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -200,6 +201,34 @@ func (h *httpSource) Approve(ctx context.Context, requestID, choice string) erro
 	return h.do(ctx, http.MethodPost, path, struct {
 		Choice string `json:"choice"`
 	}{Choice: choice}, nil)
+}
+
+// Search asks the hub's agent for its own index's hits: GET
+// /api/v1/search?q=…&limit=… (mounted agents go to
+// /api/v1/agents/{name}/search, the same path rewrite as everything else).
+//
+// The hub answers 501 when the adapter behind it has no index (Codex, Claude),
+// which statusError turns into errUnsupported: the window says so once and keeps
+// the field out of the way, rather than showing a red line that will never clear.
+func (h *httpSource) Search(ctx context.Context, query string, limit int) ([]proto.SearchHit, error) {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return nil, nil // nothing asked, nothing to say; the hub would 400
+	}
+	ctx, cancel := context.WithTimeout(ctx, hubReadTimeout)
+	defer cancel()
+	values := url.Values{"q": {q}}
+	if limit > 0 {
+		values.Set("limit", strconv.Itoa(limit))
+	}
+	var resp struct {
+		Hits  []proto.SearchHit `json:"hits"`
+		Count int               `json:"count"`
+	}
+	if err := h.do(ctx, http.MethodGet, h.apiRoot()+"/search?"+values.Encode(), nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Hits, nil
 }
 
 // Send runs one turn: POST /api/v1/sessions for a new session, POST

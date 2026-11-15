@@ -87,6 +87,19 @@ func (h *hermesSource) Transcript(ctx context.Context, id string) ([]proto.Event
 	return events, err
 }
 
+// Search asks Hermes' own index (M22-S1's direct half): the same adapter call
+// `roostd search` makes, with the source filter left to the adapter. The app's
+// field does not filter by source yet, so only query and limit cross over. It
+// makes the desktop build searchable without a hub in between, which is what
+// the field would otherwise be missing on this channel.
+func (h *hermesSource) Search(ctx context.Context, query string, limit int) ([]proto.SearchHit, error) {
+	a, err := h.adapter()
+	if err != nil {
+		return nil, err
+	}
+	return a.Search(ctx, query, agent.SearchOptions{Limit: limit})
+}
+
 // Send runs one turn through the service (session.resume/create +
 // prompt.submit). The turn's context is the UI's: cancelling it (the Cancel
 // button) interrupts the turn in the gateway instead of killing a child process.

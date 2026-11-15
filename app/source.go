@@ -48,6 +48,24 @@ type Source interface {
 	Send(ctx context.Context, req SendRequest) (SendResult, error)
 }
 
+// Searcher is the optional half of a Source that has a full-text index to ask
+// — the client's side of docs/M22-S1.md, where the hub grew /api/v1/search.
+//
+// It is a separate interface, not a method on Source, for the same reason as
+// Approver: an adapter without an index (Codex, Claude) has no search to offer,
+// and a hub over one answers 501. A window that drew a search field over those
+// would be drawing a control that can only fail, so the field asks whether the
+// source implements this before it exists at all.
+//
+// Search blocks on the network, so the app calls it off the main thread and
+// posts the result back (docs/data.md).
+type Searcher interface {
+	// Search asks the backend's own index for query. limit <= 0 means "the
+	// backend's default". An empty result list is a fact (nothing matched); a
+	// backend that cannot search returns errUnsupported instead.
+	Search(ctx context.Context, query string, limit int) ([]proto.SearchHit, error)
+}
+
 // Approver is the optional half of a Source that can show what the agent is
 // blocked on and answer it — the client's side of docs/M7-H2.md, where the hub
 // grew /api/v1/approvals.

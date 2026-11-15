@@ -213,20 +213,30 @@ func sessionsPane(s *state) ui.Node {
 		ui.Row(ui.Style{Gap: space1, Align: ui.AlignCenter},
 			ghostButton(ui.Val(settingsLabel), func() { s.openSettings() }, nil),
 		),
+		// M22-S1: the field asks the agent's own index. It exists only over a
+		// channel that can search, and while a query is on screen the results
+		// replace the session list below (search.go).
+		searchField(s),
 		// M20-H11: which of the hub's agents the list below belongs to. Above
 		// the list, because it is what the list is list of. Absent for a hub
 		// with one adapter, and for every direct (non-hub) source.
 		agentsSection(s),
-		ui.Show(s.loading, func() ui.Node {
-			return ui.Text(ui.Val("Loading…"), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1, Padding: ui.Symmetric(0, space1)})
+		ui.Show(s.searchRan, func() ui.Node {
+			return searchResults(s)
+		}, func() ui.Node {
+			return ui.Column(ui.Style{Gap: space1, Grow: 1},
+				ui.Show(s.loading, func() ui.Node {
+					return ui.Text(ui.Val("Loading…"), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1, Padding: ui.Symmetric(0, space1)})
+				}),
+				ui.Show(signal.Func(func() bool { return s.listErr.Get() != "" }), func() ui.Node {
+					return ui.Text(s.listErr, ui.Style{Font: fontMeta, Color: theme.Blocked, Lines: 4, Padding: ui.Symmetric(0, space1)})
+				}),
+				ui.List(ui.ListProps{
+					Appearance: ui.ListBare,
+					Style:      ui.Style{Grow: 1},
+				}, rows, sideItem.key, sideRow(s)),
+			)
 		}),
-		ui.Show(signal.Func(func() bool { return s.listErr.Get() != "" }), func() ui.Node {
-			return ui.Text(s.listErr, ui.Style{Font: fontMeta, Color: theme.Blocked, Lines: 4, Padding: ui.Symmetric(0, space1)})
-		}),
-		ui.List(ui.ListProps{
-			Appearance: ui.ListBare,
-			Style:      ui.Style{Grow: 1},
-		}, rows, sideItem.key, sideRow(s)),
 	)
 }
 
