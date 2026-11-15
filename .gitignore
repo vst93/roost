@@ -29,3 +29,7 @@ Thumbs.db
 
 # Asuka build output
 /app/dist/
+
+# pi runtime files
+.pi-lock
+.pi/
