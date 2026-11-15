@@ -2,7 +2,7 @@
 # hermes-smoke.sh — prove the Hermes adapter against a real, token-authenticated
 # `hermes serve`, not against a fake.
 #
-#   ./scripts/hermes-smoke.sh               # everything, including one real turn
+#   ./scripts/hermes-smoke.sh               # everything, including real turns
 #   ./scripts/hermes-smoke.sh --skip-turn   # read paths only (no model call)
 #
 # Why a *second* instance: the machine's own `hermes serve` on 9119 answers 401
@@ -80,8 +80,9 @@ if [ -z "$token" ]; then
 fi
 url="http://127.0.0.1:$port"
 
-echo "hermes-smoke: building roostd into the temp dir"
-if ! (cd "$repo" && go build -o "$tmp/roostd" ./cmd/roostd); then
+echo "hermes-smoke: building roostd and the replay probe into the temp dir"
+if ! (cd "$repo" && go build -o "$tmp/roostd" ./cmd/roostd &&
+                 go build -o "$tmp/events-since" ./scripts/events-since); then
   echo "hermes-smoke: go build failed" >&2
   exit 1
 fi
@@ -251,6 +252,36 @@ else
   fi
 fi
 wait "$send_pid" 2>/dev/null
+
+# 7. replay: `session.events.since` across a real drop (M44-H16). The adapter's
+#    reconnect branch (internal/agent/hermes onConnectHandshake) had unit-test
+#    evidence only, because a one-shot CLI cannot drop its own socket mid-turn.
+#    The probe keeps two sockets in one process: it submits a turn that runs
+#    `sleep 10; echo <marker>` — the marker is produced *while disconnected* —
+#    then asks for the events it missed and checks the marker came back.
+#    Exit 3 means the service truthfully refused the gap (`truncated`), which is
+#    the branch that makes the adapter fall back to a resume; that is a skip.
+if [ "$skip_turn" = 1 ]; then
+  skipf "replay: needs a real turn (--skip-turn)"
+else
+  rep_out=$("$tmp/events-since" --url "$url" --token "$token" --gap 12s --timeout 150s 2>&1)
+  rep_rc=$?
+  case "$rep_rc" in
+    0)
+      ok "replay: $(printf '%s' "$rep_out" | grep -m1 'session.events.since →' | sed 's/^ok   //')"
+      ok "replay: the marker produced during the outage came back — $(printf '%s' "$rep_out" | grep -m1 '^events-since: PASS' | sed 's/^events-since: PASS //')"
+      ;;
+    3)
+      skipf "replay: $(printf '%s' "$rep_out" | grep -m1 '^TRUNCATED' | cut -c11-)"
+      ;;
+    4)
+      skipf "replay: $(printf '%s' "$rep_out" | grep -m1 '^PREMISE' | cut -c9-)"
+      ;;
+    *)
+      bad "replay: $(printf '%s' "$rep_out" | tail -2 | tr '\n' ' ')"
+      ;;
+  esac
+fi
 
 echo "hermes-smoke: $pass ok, $fail failed, $skip skipped"
 [ "$fail" = 0 ] || exit 1
