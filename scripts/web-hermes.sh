@@ -12,6 +12,9 @@
 #                                            # in the browser (implies --skip-turn)
 #   ./scripts/web-hermes.sh --approval-allow # same card, answered with `once`: the
 #                                            # command must really run
+#   ./scripts/web-hermes.sh --clarify-scan   # make a real clarify card and answer it
+#                                            # in the browser (skips honestly when the
+#                                            # model does not ask)
 #
 # Why: `M51-H23`/`M52-H24`/`M55-H27` proved the four-step PKCE login from unit
 # tests and from the CLI, and `M53-H25`/`M54-H26` drove the panel in a browser —
@@ -47,6 +50,7 @@ two_agents=0
 turn=1
 approval=0
 allow=0
+clarify=0
 port=""
 web_port="${WEB_PORT:-8589}"
 hub_port="${HUB_PORT:-8590}"
@@ -66,6 +70,10 @@ while [ $# -gt 0 ]; do
     # the command run. "A refuse is respected" says nothing about whether the
     # card releases anything, and the released path has never been in a browser.
     --approval-allow) allow=1; approval=1; turn=0 ;;
+    # The third card (M69-B12): a clarify cannot be forced by a command, so the
+    # prompt asks the model to use the tool and a run where it does not ask is a
+    # skip, not a pass. Still a real turn, so the marker turn is skipped.
+    --clarify-scan) clarify=1; turn=0 ;;
     --port) shift; port=${1:-} ;;
     --web-port) shift; web_port=${1:-} ;;
     --hub-port) shift; hub_port=${1:-} ;;
@@ -80,9 +88,11 @@ log="$tmp/serve.log"
 smoke_log="$tmp/smoke.log"
 pass=0
 fail=0
+skip=0
 
 ok()  { pass=$((pass + 1)); printf '  ok   %s\n' "$*"; }
 bad() { fail=$((fail + 1)); printf '  FAIL %s\n' "$*"; }
+skipf(){ skip=$((skip + 1)); printf '  skip %s\n' "$*"; }
 
 cleanup() {
   if [ "$keep" = 0 ]; then
@@ -207,6 +217,7 @@ else
   approval_flag=""
   [ "$approval" = 1 ] && approval_flag=--approval-scan
   [ "$allow" = 1 ] && approval_flag=--approval-allow
+  [ "$clarify" = 1 ] && approval_flag=--clarify-scan
   if env -u ROOST_HERMES_URL -u ROOST_HERMES_TOKEN \
         ROOST_HERMES_AUTH=password \
         ROOST_HERMES_USERNAME="$user" \
@@ -267,6 +278,25 @@ else
       bad "the browser's approval card: $(grep -m3 '^FAIL' "$smoke_log" | tr '\n' ' ')"
     fi
   fi
+  if [ "$clarify" = 1 ]; then
+    reached=$(grep -c 'a real clarify request reached the panel' "$smoke_log")
+    answered=$(grep -c 'pressing Answer posted the answers to that request id' "$smoke_log")
+    qids=$(grep -c "the answer map is keyed by the service's own question ids" "$smoke_log")
+    tag=$(grep -c 'the tag typed into the card reached the turn' "$smoke_log")
+    gone=$(grep -c 'the answered clarify left the panel' "$smoke_log")
+    if [ "$reached" -eq 0 ] && grep -q 'the model did not ask a question this run' "$smoke_log"; then
+      skipf "the clarify card: the model did not ask a question this run (the agent decides; rerun to retry)"
+    else
+      printf '     card reached: %s · answers posted: %s · qids: %s · tag back: %s · card gone: %s\n' \
+        "$reached" "$answered" "$qids" "$tag" "$gone"
+      if [ "$reached" -ge 1 ] && [ "$answered" -ge 1 ] && [ "$qids" -ge 1 ] \
+         && [ "$tag" -ge 1 ] && [ "$gone" -ge 1 ] && ! grep -q '^FAIL' "$smoke_log"; then
+        ok "a real clarify card was answered in the browser and the answers reached the turn"
+      else
+        bad "the browser's clarify card: $(grep -m3 '^FAIL' "$smoke_log" | tr '\n' ' ')"
+      fi
+    fi
+  fi
   if grep -qE '^ok +the hub adopted the account \+ password mode' "$smoke_log"; then
     ok "the hub's banner reports the account mode the login used"
   else
@@ -317,6 +347,6 @@ else
   fi
 fi
 
-echo "web-hermes: $pass ok, $fail failed"
+echo "web-hermes: $pass ok, $fail failed, $skip skipped"
 [ "$fail" = 0 ] && echo "WEB_HERMES=PASS" || echo "WEB_HERMES=FAIL"
 [ "$fail" = 0 ] || exit 1

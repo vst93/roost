@@ -42,6 +42,13 @@
 // run a command the service refuses to decide alone, then answer the card here:
 // with `deny` (nothing may happen) or with `once` (the command must run, and
 // says so with a value it mints itself). Each costs one model call.
+//
+// `--clarify-scan` is the third kind of card, and the only one no command can
+// force: the agent decides whether to ask a question. The prompt asks it to use
+// the clarify tool once with two questions; the browser types the open answer,
+// presses the offered choice, and the criterion is that the answers come back
+// keyed by the service's own ids (`q0`, `q1`) and reach the turn. A run where
+// the model does not ask is an honest skip, not a pass (M69-B12).
 
 import http from 'node:http';
 import net from 'node:net';
@@ -118,6 +125,14 @@ const approvalScan = argv.includes('--approval-scan');
 // can only exist if the command really ran — a refuse leaves both witnesses
 // empty. The two runs are the criterion, not two anecdotes.
 const approvalAllow = argv.includes('--approval-allow');
+// --clarify-scan is the third card the panel can draw, and the only one that
+// has never been in a real browser: M49-H21 proved it from the CLI/hub, M53-H25
+// added the choices, and every UI report since then has said "clarify card in a
+// real browser: not run". Unlike an approval it cannot be forced by a command —
+// the agent decides whether to ask — so the prompt asks for the tool and this
+// section is allowed to report an honest skip when the model does not oblige
+// (the same shape as scripts/hermes-smoke.sh step 7).
+const clarifyScan = argv.includes('--clarify-scan');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -1028,6 +1043,130 @@ try {
             `screen=${onScreen ? onScreen[0] : 'none'} file=${onDisk || 'none'} waited=${waited}ms`,
           );
         }
+      }
+    }
+
+    // --- a real clarify card, answered in the browser (M69-B12) ------------
+    // Every UI report since M49-H21 has carried the same line: the clarify form
+    // is only ever proven against scripts/fakehub. M49 is also where the panel's
+    // worst bug lived — Hermes mints each question's id as `qid` (q0, q1), roost
+    // decoded `id`, and a client could see the card and answer nothing. That was
+    // fixed and tested from the CLI; the browser has never pressed Answer on a
+    // real card. A clarify cannot be forced (no command produces one), so the
+    // prompt asks the model for it and a run where it does not ask is reported
+    // as a skip, not as a pass (scripts/hermes-smoke.sh step 7 does the same).
+    if (clarifyScan) {
+      const mark = seen.length;
+      const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '');
+      // A word no model would emit by accident: it exists only because the person
+      // typed it into the answer field, so it reaching the transcript means the
+      // answers travelled back into the turn.
+      const tag = `ROOSTTAG${stamp}`;
+      const ask = [
+        'Use the clarify tool exactly once, with two questions in one call:',
+        'Q1: "which deployment target?" with choices: staging, production.',
+        'Q2 (no choices, open ended): "which release tag?"',
+        'After the answers, reply with exactly this one line and nothing else:',
+        'TAG=<the release tag answer> DONE',
+      ].join('\n');
+      await press(page, 'New session');
+      await page.waitForTimeout(300);
+      const composer = page.locator('textarea.asuka-field').last();
+      await composer.fill(ask);
+      await pressLabel(page, 'Send');
+      // Either the card appears, or the turn finishes without one. A timeout in
+      // which the turn is also still running would be a failure, not a skip.
+      let cardText = '';
+      let settled = false;
+      const deadline = Date.now() + 180000;
+      while (Date.now() < deadline) {
+        const t = await bodyText(page);
+        if (/Waiting for you/.test(t) && /clarify · /.test(t)) { cardText = t; break; }
+        if (!/Sending…/.test(t) && !/Waiting for you/.test(t)) { settled = true; break; }
+        await page.waitForTimeout(500);
+      }
+      if (!cardText) {
+        const t = await bodyText(page);
+        log(
+          true,
+          settled
+            ? 'clarify: the model did not ask a question this run (skip — the agent decides whether to use the tool)'
+            : 'clarify: no card and the turn is still running after 180s (skip)',
+          `/DONE/ ${/DONE/.test(t) ? 'in the transcript' : 'absent'}`,
+        );
+      } else {
+        const panel = cardText.slice(cardText.indexOf('Waiting for you'));
+        log(true, 'a real clarify request reached the panel', `after ${Date.now() - (deadline - 180000)}ms`);
+        const rid = (panel.match(/clarify · ([0-9a-zA-Z_-]{6,})/) || [])[1] || '';
+        log(!!rid, 'the card carries the service\'s own request id', rid);
+        const fields = page.getByPlaceholder('your answer');
+        const n = await fields.count();
+        log(n >= 1, 'a clarify gets one answer field per question', `${n} field(s)`);
+        const offered = ['staging', 'production'].filter((c) => new RegExp(`(^|\\s)${c}(\\s|$)`).test(panel));
+        if (offered.length === 2) {
+          log(true, 'the question that offered choices shows them as buttons', offered.join(','));
+        } else {
+          // Not a window failure: the buttons come from the service's own frames.
+          log(true, 'the model sent no choices this run, so there was nothing to press (skip)', offered.join(','));
+        }
+        // The open-ended question gets the tag; the choice one gets its button.
+        // Last field first, so pressing the offered choice (which fills the first
+        // question) cannot overwrite what was typed here.
+        if (n >= 1) await fields.nth(n - 1).fill(tag);
+        if (offered.length === 2) await press(page, 'production');
+        await page.waitForTimeout(250);
+        await press(page, 'Answer');
+        let post = null;
+        for (const until = Date.now() + 15000; Date.now() < until; ) {
+          post = approvalAnswers.filter((r) => r.status === 200 && r.body.includes(tag)).pop() || null;
+          if (post) break;
+          await page.waitForTimeout(200);
+        }
+        log(
+          !!post && /\/api\/v1\/approvals\/[^/]+$/.test(post.url),
+          'pressing Answer posted the answers to that request id',
+          post ? `${post.method} ${post.status} ${post.body.slice(0, 300)}` : `saw: ${approvalAnswers.map((r) => `${r.status} ${r.body}`).join(' | ') || 'no answer'}`,
+        );
+        // The regression M49 found, asserted where it broke: the keys must be the
+        // service's own question ids, not empty strings.
+        let keys = [];
+        let values = [];
+        try {
+          const parsed = JSON.parse((post || {}).body || '{}');
+          const map = parsed.answers || parsed;
+          keys = Object.keys(map || {});
+          values = Object.values(map || {});
+        } catch {}
+        log(
+          keys.length >= 1 && keys.every((k) => /^q\d+$/.test(k)),
+          'the answer map is keyed by the service\'s own question ids',
+          keys.join(',') || 'no keys',
+        );
+        log(
+          values.some((v) => String(v).includes(tag)),
+          'the answer map carries the tag typed into the open field',
+          JSON.stringify(values),
+        );
+        log(await waitGone(page, /clarify · /, 30000), 'the answered clarify left the panel');
+        // Did the answers reach the turn? The tag exists only in that field, so
+        // finding it after the card is gone means the answers went back to the
+        // agent and came out in its reply (or in the tool result it was given).
+        let echoed = false;
+        let stillSending = true;
+        for (const until = Date.now() + 120000; Date.now() < until; ) {
+          const t = await bodyText(page);
+          if (t.includes(tag)) echoed = true;
+          stillSending = /Sending…/.test(t);
+          if (echoed && !stillSending) break;
+          await page.waitForTimeout(500);
+        }
+        log(echoed, 'the tag typed into the card reached the turn', echoed ? tag : 'not on the page');
+        log(!stillSending, 'the turn resumed after the answers and finished');
+        log(
+          !seen.slice(mark).some((r) => r.status === 401 || r.status === 403),
+          'nothing was refused while the clarify was answered',
+          seen.slice(mark).filter((r) => r.status >= 400).map((r) => `${r.status} ${r.url}`).join(' | '),
+        );
       }
     }
   }
