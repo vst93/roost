@@ -65,6 +65,23 @@ type Backend struct {
 	// envelope's hint. Nil means the hub adds nothing, which is the case for
 	// every adapter with no credential of its own (codex, claude, herdr).
 	AuthHinter AuthHinter
+	// Expander is optional the same way (M60-B9). The hub always forwards
+	// expand=1 to the adapter's read, but whether that second read returns
+	// anything the plain one cut is a fact only the adapter knows: Codex,
+	// Claude and herdr bound a tool body at 4000 runes, Hermes never cuts.
+	// A client that offers a "full output" switch needs this answer to avoid
+	// offering one that can only re-read the same text. Nil means "unknown",
+	// and every client must keep what it did before rather than hide a control
+	// on a hub too old to say.
+	Expander Expander
+}
+
+// Expander reports whether this backend's transcript read truncates long tool
+// bodies (agent.CapExpand). It is an interface rather than a bool so the hub
+// keeps its "a backend that cannot be asked does not answer" shape, and so a
+// backend built by hand in a test says nothing until it means it.
+type Expander interface {
+	ExpandsTranscript() bool
 }
 
 // AuthHinter explains a refused credential (401/403) in the backend's own words.
@@ -724,6 +741,12 @@ type agentInfo struct {
 	Approvals bool   `json:"approvals"`
 	Interrupt bool   `json:"interrupt"`
 	Search    bool   `json:"search"`
+	// Expand: this adapter's reads cut long tool bodies, so expand=1 is a
+	// second, different read rather than the same one twice (M60-B9). Always
+	// written (true or false): a hub that answers /api/v1/agents says what it
+	// knows, and the absence of the key is what a client reads as "this hub is
+	// older than the question".
+	Expand *bool `json:"expand"`
 }
 
 func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
@@ -736,6 +759,13 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 }
 
 func infoOf(sv *surface, primary bool) agentInfo {
+	expand := false
+	if e, ok := sv.backend.Expander.(Expander); ok {
+		expand = e.ExpandsTranscript()
+	}
+	// A pointer, not a bool: false is an answer ("this adapter never cuts"),
+	// nil would be silence, and the two mean different things to a client.
+	cut := expand
 	return agentInfo{
 		Name:      sv.name,
 		Primary:   primary,
@@ -744,6 +774,7 @@ func infoOf(sv *surface, primary bool) agentInfo {
 		Approvals: sv.backend.Approvals != nil,
 		Interrupt: sv.backend.Interrupter != nil,
 		Search:    sv.backend.Searcher != nil,
+		Expand:    &cut,
 	}
 }
 

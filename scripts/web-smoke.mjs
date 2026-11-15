@@ -475,15 +475,21 @@ try {
     seen.filter((r) => /\/transcript/.test(r.url)).map((r) => r.status).join(','),
   );
 
-  // --- the full-output switch (--fake-hub) ---
+  // --- the full-output switch ---
   // M57-H29: the plain read is the adapter's own and cuts a tool body (4000 runes
   // on Codex/Claude/herdr); the switch asks for the hub's second read, expand=1.
-  // The fixture ignores expand (its transcript is short), so what this proves is
-  // the wire, in the built bundle, in a browser: the click made the client ask
-  // for the untruncated read. Pressing it again asks for the plain one back.
-  if (fakeHub) {
+  //
+  // M60-B9: it is offered only where that second read means something, and the
+  // hub says which adapters those are in /api/v1/agents ("expand"). The fixture
+  // is a Hermes-shaped backend that never cuts, so the browser must not see the
+  // switch there; the default run is codex, whose 4000-rune cut is real, so the
+  // click can be checked against a real transcript read.
+  if (fakeHub || hermesURL) {
+    const hasSwitch = await waitForText(page, /Full output/, 4000);
+    log(!hasSwitch, 'a channel that never cuts tool text is not offered the switch', hermesURL ? 'real hermes' : 'hermes-shaped backend');
+  } else {
     const hasSwitch = await waitForText(page, /Full output/, 10000);
-    log(hasSwitch, 'the transcript header offers the full-output switch');
+    log(hasSwitch, 'the transcript header offers the full-output switch over a channel that cuts');
     let mark = seen.length;
     await press(page, 'Full output');
     const askExpanded = async () => {

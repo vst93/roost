@@ -110,6 +110,40 @@ func TestAppFullOutputReReadsExpanded(t *testing.T) {
 	}
 }
 
+// TestAppFullOutputFollowsTheHubsAnswer (M60-B9): the switch asks the hub for
+// a second read, and the hub reports per agent whether its adapter cuts tool
+// bodies at all. Over a channel that never cuts — Hermes — the plain read is
+// already whole, so "Full output" would do nothing but re-read it. The switch is
+// absent there and present over a codex-shaped one, with the same client code
+// and the same endpoint: only /api/v1/agents' "expand" bit differs.
+func TestAppFullOutputFollowsTheHubsAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		expand bool
+		want   bool
+	}{
+		{name: "a channel that cuts tool bodies", expand: true, want: true},
+		{name: "a channel whose read is already whole", expand: false, want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := hubFixture()
+			backend.cutsToolText = tc.expand
+			server := newHubServer(t, backend, "tok")
+			src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+			a := uitest.Mount(t, func() ui.Node { return AppWith(src) }, uitest.Platform(ui.PlatformMacOS))
+
+			a.WaitFor("2 sessions")
+			a.Tap("Fix the build")
+			a.WaitFor("why is it red")
+			if tc.want {
+				a.Expect("Full output")
+				return
+			}
+			a.ExpectNo("Full output")
+		})
+	}
+}
+
 // TestAppFullOutputAbsentWithoutSecondRead: the switch is drawn only over a
 // source that has the second read. A plain fakeSource (no Expander) gets no
 // control that cannot work.

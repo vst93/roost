@@ -137,6 +137,53 @@ func TestAgentsListReportsCapabilities(t *testing.T) {
 	}
 }
 
+// expandAdapter is a backend that answers the one fact /api/v1/agents cannot
+// derive from an interface: does its own transcript read cut long tool bodies?
+type expandAdapter struct {
+	*fakeAdapter
+	expands bool
+}
+
+func (e *expandAdapter) ExpandsTranscript() bool { return e.expands }
+
+// TestAgentsListSaysWhichReadsCutToolBodies (M60-B9): the window offers a "full
+// output" switch only over a channel whose plain read truncates. That is the
+// adapter's fact, so the hub must carry it per agent: a codex-shaped agent on
+// one surface and a hermes-shaped one on another have different answers.
+func TestAgentsListSaysWhichReadsCutToolBodies(t *testing.T) {
+	cuts := &expandAdapter{fakeAdapter: &fakeAdapter{sessions: []proto.Session{{ID: "a"}}}, expands: true}
+	whole := &expandAdapter{fakeAdapter: &fakeAdapter{sessions: []proto.Session{{ID: "b"}}}}
+	unknown := &fakeAdapter{sessions: []proto.Session{{ID: "c"}}}
+
+	s, err := New(
+		Backend{Sessions: cuts, Transcript: cuts, Sender: cuts, Expander: cuts},
+		Options{Token: testToken, PrimaryName: "codex", Agents: map[string]Backend{
+			"hermes": {Sessions: whole, Transcript: whole, Sender: whole, Expander: whole},
+			"herdr":  {Sessions: unknown, Transcript: unknown, Sender: unknown},
+		}},
+	)
+	if err != nil {
+		t.Fatalf("hub.New: %v", err)
+	}
+
+	rec := request(t, s, http.MethodGet, "/api/v1/agents", testToken, "", nil)
+	wantStatus(t, rec, http.StatusOK)
+	var body agentsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("body is not JSON: %v", err)
+	}
+	want := map[string]bool{"codex": true, "hermes": false, "herdr": false}
+	if len(body.Agents) != len(want) {
+		t.Fatalf("agents = %+v", body.Agents)
+	}
+	for _, a := range body.Agents {
+		exp, ok := want[a.Name]
+		if !ok || a.Expand == nil || *a.Expand != exp {
+			t.Errorf("%s expand = %v, want %v (body %s)", a.Name, a.Expand, exp, rec.Body.String())
+		}
+	}
+}
+
 func TestMountedAgentApprovalsDoNotLeakToThePrimary(t *testing.T) {
 	primary := &approvalAdapter{fakeAdapter: &fakeAdapter{}}
 	mounted := &approvalAdapter{

@@ -60,9 +60,44 @@ type hubFake struct {
 	// is the sentence it hands the hub; "" means it has nothing to add, and the
 	// hub is left without the optional interface entirely.
 	authHint string
+	// M60-B9: cutsToolText is what the backend answers to hub.Expander — its
+	// read cuts long tool bodies, so the hub's expand=1 is a different read.
+	// False is the Hermes shape and also what newHubServer leaves unwired, so a
+	// client cannot mistake "not asked" for "no".
+	cutsToolText bool
 
 	mu   sync.Mutex
 	sent []agent.SendRequest
+}
+
+// ExpandsTranscript implements hub.Expander: this fake is wired as one only
+// when the test set expands (M60-B9).
+func (f *hubFake) ExpandsTranscript() bool { return f.cutsToolText }
+
+// TestSameAgentsTreatsEqualAnswersAsOne (M60-B9): Expand is a pointer so that
+// silence ("this hub predates the question") stays distinguishable from "no".
+// Two answers that carry the same value must still compare equal, or every
+// /agents poll would rebuild the sidebar for nothing.
+func TestSameAgentsTreatsEqualAnswersAsOne(t *testing.T) {
+	yes, yes2, no := true, true, false
+	if !sameAgents(
+		[]hubAgent{{Name: "codex", Primary: true, Expand: &yes}},
+		[]hubAgent{{Name: "codex", Primary: true, Expand: &yes2}},
+	) {
+		t.Fatal("two agents saying the same thing are the same agent")
+	}
+	if sameAgents(
+		[]hubAgent{{Name: "codex", Expand: &yes}},
+		[]hubAgent{{Name: "codex", Expand: &no}},
+	) {
+		t.Fatal("true and false are different answers")
+	}
+	if sameAgents(
+		[]hubAgent{{Name: "codex", Expand: &yes}},
+		[]hubAgent{{Name: "codex"}}, // an older hub: the key is absent
+	) {
+		t.Fatal("silence is not the same answer as yes")
+	}
 }
 
 func (f *hubFake) List(context.Context, agent.ListOptions) ([]proto.Session, error) {
@@ -199,6 +234,9 @@ func newHubServer(t *testing.T, backend *hubFake, token string) *httptest.Server
 	}
 	if backend.interruptable {
 		b.Interrupter = backend
+	}
+	if backend.cutsToolText {
+		b.Expander = backend
 	}
 	srv, err := hub.New(b, hub.Options{Token: token, Version: "test"})
 	if err != nil {

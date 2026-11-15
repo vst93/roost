@@ -101,6 +101,11 @@ type hubAgent struct {
 	Watch     bool   `json:"watch"`
 	Approvals bool   `json:"approvals"`
 	Interrupt bool   `json:"interrupt"`
+	// Expand: the adapter behind this hub cuts long tool bodies, so the hub's
+	// expand=1 is a second, whole read (M60-B9). Nil is silence, not "no": a
+	// hub built before the field existed omits it, and the window must keep the
+	// switch it always offered rather than hide a control on an unknown answer.
+	Expand *bool `json:"expand"`
 }
 
 // key is the row's identity in the sidebar (views.go), not the agent's name in
@@ -588,7 +593,15 @@ func sameAgents(a, b []hubAgent) bool {
 		return false
 	}
 	for i := range a {
-		if a[i] != b[i] {
+		// Expand is a pointer (nil = the hub did not say), so the structs are
+		// not comparable field for field: two equal answers must be one answer.
+		if a[i].Name != b[i].Name || a[i].Primary != b[i].Primary ||
+			a[i].Send != b[i].Send || a[i].Watch != b[i].Watch ||
+			a[i].Approvals != b[i].Approvals || a[i].Interrupt != b[i].Interrupt {
+			return false
+		}
+		ax, bx := a[i].Expand, b[i].Expand
+		if (ax == nil) != (bx == nil) || (ax != nil && *ax != *bx) {
 			return false
 		}
 	}

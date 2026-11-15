@@ -430,7 +430,11 @@ func header(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 			// Expander) and only once a session is picked, because it is a fact
 			// about this transcript. Filled while it is on, so which read is on
 			// screen is visible without pressing it again.
-			ui.Show(signal.Func(func() bool { return s.canExpand.Get() && s.selected.Get() != "" }), func() ui.Node {
+			// M60-B9: and only while the channel says its own read cuts something —
+			// a hub over Hermes never does, and the hub reports that per adapter.
+			ui.Show(signal.Func(func() bool {
+				return s.canExpand.Get() && s.expandsToolText() && s.selected.Get() != ""
+			}), func() ui.Node {
 				return ui.Button(ui.ButtonProps{
 					Title:   ui.Val(fullOutputLabel),
 					OnPress: func() { s.toggleExpand() },

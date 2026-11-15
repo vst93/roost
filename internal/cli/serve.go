@@ -339,6 +339,14 @@ func servedBackend(watchCtx context.Context, a agent.Adapter) (hub.Backend, stri
 	if rep, ok := a.(agent.Replier); ok {
 		hb.Replier = rep
 	}
+	// M60-B9: whether this channel cuts long tool bodies (and so whether its
+	// expand=1 is a different read) is the adapter's fact, advertised as
+	// CapExpand. Only an adapter that says yes is wired, so the hub's
+	// /api/v1/agents reports "expand": false for a Hermes channel — the window
+	// then stops offering a switch that could only re-read the same text.
+	if a.Capabilities()&agent.CapExpand != 0 {
+		hb.Expander = backend
+	}
 	// M22-S1: search is gated on the capability bit, not on the method existing.
 	// Every adapter has Search on its Adapter interface (the CLI's `search` calls
 	// it), but codex and claude answer with "not supported" — a hub that wired
@@ -402,6 +410,12 @@ func (b hubBackend) Transcript(ctx context.Context, id string, cur agent.Cursor,
 func (b hubBackend) Send(ctx context.Context, req agent.SendRequest) (*agent.SendResult, error) {
 	res, err := b.a.Send(ctx, req)
 	return res, classifyUpstream(b.a, err)
+}
+
+// ExpandsTranscript reports the adapter's CapExpand bit (M60-B9): its reads cut
+// tool bodies, so the hub's expand=1 asks for a different, whole one.
+func (b hubBackend) ExpandsTranscript() bool {
+	return b.a.Capabilities()&agent.CapExpand != 0
 }
 
 // Watch is the push feed (M6-H3). Only an adapter that declares CapWatch is

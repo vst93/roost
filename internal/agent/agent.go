@@ -38,6 +38,12 @@ const (
 	CapRename
 	CapArchive
 	CapSearch
+	// CapExpand says the adapter's own read cuts long tool bodies and returns
+	// them whole when Cursor.Expand is set (M11-C3). It is a fact about
+	// truncation, not about the wire: the hub always forwards expand=1, but a
+	// client over an adapter without this bit would be offering a switch that
+	// can only re-read the same trimmed text (M60-B9).
+	CapExpand
 )
 
 // String renders a capability set as a compact list, for diagnostics.
@@ -51,7 +57,7 @@ func (c Cap) String() string {
 		{CapApprove, "approve"}, {CapResume, "resume"}, {CapNew, "new"},
 		{CapTerminal, "terminal"}, {CapModel, "model"}, {CapPermission, "permission"},
 		{CapAttach, "attach"}, {CapUsage, "usage"}, {CapRename, "rename"},
-		{CapArchive, "archive"}, {CapSearch, "search"},
+		{CapArchive, "archive"}, {CapSearch, "search"}, {CapExpand, "expand"},
 	}
 	out := ""
 	for _, n := range names {

@@ -1274,6 +1274,35 @@ func (s *state) selectAgent(name string) {
 	s.switchTo(next, s.curKind, s.curURL)
 }
 
+// expandsToolText reports whether the channel in use says its reads cut long
+// tool bodies (M60-B9). Only then does "Full output" mean anything: over a
+// Hermes channel the plain read is already whole, and the switch could do
+// nothing but re-read the same text.
+//
+// Unknown answers keep the old behaviour. A direct channel decides by its own
+// read (only the hub has the second one), and a hub that never answered
+// /api/v1/agents — the endpoint is not part of the connect verdict, so an old
+// hub 404s it — must not lose a control it may well honour.
+func (s *state) expandsToolText() bool {
+	src, ok := s.source().(*httpSource)
+	if !ok || src == nil {
+		return true
+	}
+	list := s.agents.Get()
+	if len(list) == 0 {
+		return true
+	}
+	for _, a := range list {
+		if (src.agent != "" && src.agent == a.Name) || (src.agent == "" && a.Primary) {
+			if a.Expand == nil {
+				return true // the hub answered, but not this question
+			}
+			return *a.Expand
+		}
+	}
+	return true
+}
+
 // agentCurrent reports whether a hub agent is the one this window reads: the
 // named one, or the primary while no name has been chosen (a hub that names its
 // primary calls it "codex", and the chosen name is "" until someone picks).

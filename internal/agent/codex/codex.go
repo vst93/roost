@@ -83,7 +83,7 @@ func (a *Adapter) Close() error { return nil }
 // per turn but there is no per-session cost rollup), and the approval /
 // interrupt / kill surface (exec is one-shot; interrupting it is a timeout).
 func (a *Adapter) Capabilities() agent.Cap {
-	return agent.CapList | agent.CapRead |
+	return agent.CapList | agent.CapRead | agent.CapExpand |
 		agent.CapSend | agent.CapResume | agent.CapNew
 }
 

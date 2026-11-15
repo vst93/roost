@@ -352,8 +352,10 @@ func TestUnsupportedSurfaceIsHonest(t *testing.T) {
 	a, _ := fixture(t, nil, map[string][]string{"ses_a.jsonl": {`{"type":"user","content":"x"}`}})
 
 	caps := a.Capabilities()
-	if caps != agent.CapList|agent.CapRead {
-		t.Fatalf("capabilities must be list|read only, got %v", caps)
+	// M60-B9: expand joined the set — Claude Code's transcript cuts a tool body
+	// at 4000 runes, so its read can be asked for the whole one. Still no send.
+	if caps != agent.CapList|agent.CapRead|agent.CapExpand {
+		t.Fatalf("capabilities must be list|read|expand, got %v", caps)
 	}
 	if _, err := a.Search(context.Background(), "x", agent.SearchOptions{}); err == nil ||
 		!strings.Contains(err.Error(), "not supported") {

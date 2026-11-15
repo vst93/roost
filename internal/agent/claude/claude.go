@@ -123,7 +123,7 @@ func (a *Adapter) Close() error { return nil }
 // may read and no runtime channel roost may drive, so the set is deliberately
 // list + read and nothing more.
 func (a *Adapter) Capabilities() agent.Cap {
-	return agent.CapList | agent.CapRead
+	return agent.CapList | agent.CapRead | agent.CapExpand
 }
 
 // Search implements agent.Adapter by refusing: the capability is not declared,

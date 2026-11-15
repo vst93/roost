@@ -140,7 +140,7 @@ func (a *Adapter) Close() error {
 // Send is the one write this adapter declares, and it is gated twice: by the
 // adapter (ProbeWorkspace) and by the CLI flag that sets it.
 func (a *Adapter) Capabilities() agent.Cap {
-	return agent.CapList | agent.CapRead | agent.CapWatch | agent.CapSend
+	return agent.CapList | agent.CapRead | agent.CapExpand | agent.CapWatch | agent.CapSend
 }
 
 // Search implements agent.Adapter by refusing: the capability is not declared,
