@@ -33,10 +33,10 @@ func newAgentHubServer(t *testing.T, primary *hubFake, primaryName, token string
 	t.Helper()
 	agents := make(map[string]hub.Backend, len(mounted))
 	for name, fake := range mounted {
-		agents[name] = hub.Backend{Sessions: fake, Transcript: fake, Sender: fake}
+		agents[name] = agentBackend(fake)
 	}
 	srv, err := hub.New(
-		hub.Backend{Sessions: primary, Transcript: primary, Sender: primary},
+		agentBackend(primary),
 		hub.Options{Token: token, Version: "test", PrimaryName: primaryName, Agents: agents},
 	)
 	if err != nil {
@@ -45,6 +45,24 @@ func newAgentHubServer(t *testing.T, primary *hubFake, primaryName, token string
 	server := httptest.NewServer(srv)
 	t.Cleanup(server.Close)
 	return server
+}
+
+// agentBackend is what a hubFake offers the hub. The capability bits are wired
+// the way internal/cli does it (a type assertion per capability), so a test can
+// give two agents *different* answers — which is the only way the per-agent
+// half of a capability can be observed (M60-B9: "/api/v1/agents" is per agent).
+func agentBackend(f *hubFake) hub.Backend {
+	b := hub.Backend{Sessions: f, Transcript: f, Sender: f}
+	if f.interruptable {
+		b.Interrupter = f
+	}
+	if f.searchable {
+		b.Searcher = f
+	}
+	if f.cutsToolText {
+		b.Expander = f
+	}
+	return b
 }
 
 // mountedFixture is a second adapter with one session of its own, so a swapped

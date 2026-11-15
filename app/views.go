@@ -433,7 +433,17 @@ func header(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 			// M60-B9: and only while the channel says its own read cuts something —
 			// a hub over Hermes never does, and the hub reports that per adapter.
 			ui.Show(signal.Func(func() bool {
-				return s.canExpand.Get() && s.expandsToolText() && s.selected.Get() != ""
+				// Read every input before combining them. `a && b()` skips the
+				// reads after the first false, and this framework treats a signal
+				// it did not read as one it does not listen to — so on a channel
+				// whose read does not cut, the window stopped listening to the
+				// selection, and switching back to a cutting channel left the
+				// switch gone for good (M61-H31; without this the new uitest
+				// fails every time).
+				canExpand := s.canExpand.Get()
+				cuts := s.expandsToolText()
+				picked := s.selected.Get() != ""
+				return canExpand && cuts && picked
 			}), func() ui.Node {
 				return ui.Button(ui.ButtonProps{
 					Title:   ui.Val(fullOutputLabel),

@@ -6,6 +6,7 @@
 #   ./scripts/web-hermes.sh --build      # rebuild the web bundle first
 #   ./scripts/web-hermes.sh --keep       # leave the instance and the bundle alone
 #   ./scripts/web-hermes.sh --skip-browser # only stand the gated instance up
+#   ./scripts/web-hermes.sh --two-agents # one hub: local codex + the gated hermes
 #
 # Why: `M51-H23`/`M52-H24`/`M55-H27` proved the four-step PKCE login from unit
 # tests and from the CLI, and `M53-H25`/`M54-H26` drove the panel in a browser —
@@ -32,6 +33,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 build=0
 keep=0
 skip_browser=0
+two_agents=0
 port=""
 web_port="${WEB_PORT:-8589}"
 hub_port="${HUB_PORT:-8590}"
@@ -41,6 +43,7 @@ while [ $# -gt 0 ]; do
     --build) build=1 ;;
     --keep) keep=1 ;;
     --skip-browser) skip_browser=1 ;;
+    --two-agents) two_agents=1 ;;
     --port) shift; port=${1:-} ;;
     --web-port) shift; web_port=${1:-} ;;
     --hub-port) shift; hub_port=${1:-} ;;
@@ -168,13 +171,20 @@ else
   #    it stays out of `ps`; the hub logs in once and shares that one session
   #    between REST and the feed.
   echo "web-hermes: driving the built bundle in headless Chromium"
+  # --two-agents puts a local codex adapter and the gated Hermes on one hub. The
+  # two disagree about "expand" (codex cuts tool bodies at 4000 runes, Hermes
+  # never does), which is the only way a browser can see that the client asks
+  # the *agent* and not the window (M60-B9 §6.2). codex is first, so it is the
+  # primary and the bare paths stay the local adapter's.
+  smoke_agents=hermes
+  [ "$two_agents" = 1 ] && smoke_agents=codex,hermes
   if env -u ROOST_HERMES_URL -u ROOST_HERMES_TOKEN \
         ROOST_HERMES_AUTH=password \
         ROOST_HERMES_USERNAME="$user" \
         ROOST_HERMES_PASSWORD="$password" \
         NODE_PATH=/usr/lib/node_modules \
         node "$repo/scripts/web-smoke.mjs" \
-          --agents hermes \
+          --agents "$smoke_agents" \
           --hermes-url "$url" \
           --web-dir "$web_dir" \
           --port "$web_port" \
@@ -182,6 +192,8 @@ else
     ok "browser smoke passed against the gated instance ($(grep -c '^ok  ' "$smoke_log") ok)"
   else
     bad "browser smoke against the gated instance: $(grep -m3 '^FAIL' "$smoke_log" | tr '\n' ' ')"
+    # The first FAIL is the headline; the tail is why (which requests were made).
+    sed -n '1,200p' "$smoke_log" | tail -n 20 | sed 's/^/     | /'
   fi
   # The lines this run is responsible for: the account mode, and the fact that
   # nothing was refused after the login.
@@ -189,6 +201,22 @@ else
     ok "the hub's banner reports the account mode the login used"
   else
     bad "the hub never reported the account mode: $(grep -m2 '^FAIL' "$smoke_log" | tr '\n' ' ')"
+  fi
+  # The per-agent half (M60-B9): one window, two adapters that disagree about
+  # whether their read cuts tool text. Only the cutting one offers the switch,
+  # and pressing it there asks that agent's expand read.
+  if [ "$two_agents" = 1 ]; then
+    no_switch=$(grep -c 'the switch is not offered on hermes' "$smoke_log")
+    back_switch=$(grep -c 'the switch is back on codex' "$smoke_log")
+    asked_expand=$(grep -c "asked that agent's expand read" "$smoke_log")
+    printf '     switch on hermes: %s · back on codex: %s · expand read: %s\n' \
+      "$no_switch" "$back_switch" "$asked_expand"
+    if [ "$no_switch" -ge 1 ] && [ "$back_switch" -ge 1 ] && [ "$asked_expand" -ge 1 ] \
+       && ! grep -q '^FAIL' "$smoke_log"; then
+      ok "the switch followed the agent, not the window (codex has it, hermes does not)"
+    else
+      bad "the per-agent switch: $(grep -m3 '^FAIL' "$smoke_log" | tr '\n' ' ')"
+    fi
   fi
 fi
 

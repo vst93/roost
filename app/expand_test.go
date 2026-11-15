@@ -154,3 +154,43 @@ func TestAppFullOutputAbsentWithoutSecondRead(t *testing.T) {
 	a.WaitFor("why is it red")
 	a.ExpectNo("Full output")
 }
+
+// TestAppFullOutputFollowsTheAgentNotTheWindow (M61-H31): M60-B9 made the switch
+// a fact the hub reports per agent. The unit test above proves the client reads
+// that answer; this proves the window keeps asking the right agent after a
+// switch — one hub whose two adapters disagree, one window pressing through
+// codex → hermes → codex. The failure it exists to catch is a switch that
+// latches: the hub's answer for the agent that was current when the window
+// started, reapplied to everyone.
+func TestAppFullOutputFollowsTheAgentNotTheWindow(t *testing.T) {
+	primary := hubFixture()
+	primary.cutsToolText = true // codex-shaped: its plain read cuts tool bodies
+	mounted := mountedFixture()
+	mounted.cutsToolText = false // hermes-shaped: the plain read is already whole
+	server := newAgentHubServer(t, primary, "codex", "tok", map[string]*hubFake{"hermes": mounted})
+
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+	a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{src: src}) }, uitest.Platform(ui.PlatformMacOS))
+
+	a.WaitFor("2 sessions")
+	a.WaitFor(agentsLabel)
+	a.Tap("Fix the build")
+	a.WaitFor("why is it red")
+	a.Expect("Full output")
+
+	// The agent that never cuts: no switch, even though the same window offered
+	// one a moment ago on the other adapter.
+	a.Tap("hermes")
+	a.WaitFor("1 session")
+	a.Tap("herdr session")
+	a.WaitFor("from herdr")
+	a.ExpectNo("Full output")
+
+	// And back. The switch is a property of the channel, not of the window: it
+	// returns with the channel, without a reload or a reconnect.
+	a.Tap("codex")
+	a.WaitFor("2 sessions")
+	a.Tap("Fix the build")
+	a.WaitFor("why is it red")
+	a.Expect("Full output")
+}
