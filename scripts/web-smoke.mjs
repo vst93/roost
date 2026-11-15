@@ -525,10 +525,6 @@ try {
     log(/2 more waiting/.test(t), 'the other pending requests are counted, not hidden');
     log(/approval · req-approval/.test(t), 'the request id a person carries to the CLI is on screen');
     log(
-      /roost cannot answer this one/.test(t),
-      'a request with no choices says so instead of inventing a value',
-    );
-    log(
       ['once', 'session', 'always', 'deny'].every((c) => t.includes(c)),
       'all four service choices are shown in the service\'s own words',
     );
@@ -545,6 +541,26 @@ try {
       await waitGone(page, /approval · req-approval/),
       'the answered request left the panel on the app\'s own re-read',
     );
+
+    // A sudo prompt (M58-H30): no choices and no questions, but one masked
+    // value. This card used to be a dead end saying "roost cannot answer this
+    // one"; now it carries the command, a masked field and Reply, and the press
+    // posts {"value": …} — the shape Hermes' `_ask` bridge reads.
+    t = await bodyText(page);
+    log(/sudo: sudo systemctl restart nginx/.test(t), 'a sudo prompt shows the command it is blocked on');
+    log(!/roost cannot answer this one/.test(t), 'the sudo prompt is no longer a dead card');
+    const valueField = page.getByPlaceholder('value');
+    log((await valueField.count()) === 1, 'a sudo prompt gets one masked field', `${await valueField.count()} field(s)`);
+    await valueField.fill('smoke-secret');
+    await page.waitForTimeout(250);
+    await press(page, 'Reply');
+    const replied = await callSeen('reply');
+    log(
+      replied?.id === 'req-sudo' && replied?.value === 'smoke-secret',
+      'pressing Reply posted the value to that request id',
+      replied ? `${replied.id} ← ${replied.value}` : 'no call reached the agent',
+    );
+    log(await waitGone(page, /sudo · req-sudo/), 'the answered sudo prompt left the panel');
 
     // A clarify: an offered question gets buttons, an open one gets a field,
     // and every question is answered by id. The press on a single-select choice

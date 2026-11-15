@@ -344,6 +344,7 @@ func TestServedBackendWiresTheCredentialHint(t *testing.T) {
 type fakeAgent struct {
 	pending  []proto.Approval
 	answered []string
+	replied  []string
 }
 
 func (f *fakeAgent) List(context.Context, agent.ListOptions) ([]proto.Session, error) {
@@ -370,11 +371,17 @@ func (f *fakeAgent) Answer(requestID string, answers map[string]string) error {
 	return nil
 }
 
+// Reply is the one-string answer a sudo/secret prompt takes (M58-H30).
+func (f *fakeAgent) Reply(requestID, value string) error {
+	f.replied = append(f.replied, requestID+":"+value)
+	return nil
+}
+
 // backendOf fills in the hub's optional capability struct: the three mandatory
 // surfaces plus Approver, which is what makes the approvals endpoints 200 here
 // instead of 501.
 func backendOf(f *fakeAgent) hub.Backend {
-	return hub.Backend{Sessions: f, Transcript: f, Sender: f, Approvals: f}
+	return hub.Backend{Sessions: f, Transcript: f, Sender: f, Approvals: f, Replier: f}
 }
 
 // twoAgentHub serves `codex` at the bare paths and `herdr` mounted, which is how
@@ -482,6 +489,39 @@ func TestApprovalsReachTheMountedAgent(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "no such agent") {
 		t.Fatalf("unknown agent err = %v, want the hub's \"no such agent\"", err)
+	}
+}
+
+// TestApproveSendsAValue is M58-H30 in the CLI: a sudo/secret prompt has no
+// choices and no question ids, so `--choice`/`--answer` could not answer it —
+// `--value` sends the one string the service reads. The three flags are
+// mutually exclusive, and each one lands in its own field on the wire.
+func TestApproveSendsAValue(t *testing.T) {
+	a := &fakeAgent{pending: []proto.Approval{{RequestID: "sudo-1", Kind: "sudo", WantsValue: true}}}
+	ts := twoAgentHub(t, a, &fakeAgent{})
+
+	if _, err := captureStdout(t, func() error {
+		return Run([]string{"approve", "--hub", ts.URL, "--token", "tok",
+			"--id", "sudo-1", "--value", "hunter2"})
+	}); err != nil {
+		t.Fatalf("approve --value: %v", err)
+	}
+	if len(a.replied) != 1 || a.replied[0] != "sudo-1:hunter2" {
+		t.Fatalf("replied = %v, want one sudo-1:hunter2", a.replied)
+	}
+	if len(a.answered) != 0 {
+		t.Fatalf("a value answer was counted as a clarify: %v", a.answered)
+	}
+
+	// Two answers in one command is refused before any round trip.
+	if _, err := captureStdout(t, func() error {
+		return Run([]string{"approve", "--hub", ts.URL, "--token", "tok",
+			"--id", "sudo-1", "--value", "hunter2", "--choice", "once"})
+	}); err == nil {
+		t.Fatal("approve with both --value and --choice succeeded, want a local refusal")
+	}
+	if len(a.replied) != 1 {
+		t.Fatalf("the refused command still sent a value: %v", a.replied)
 	}
 }
 

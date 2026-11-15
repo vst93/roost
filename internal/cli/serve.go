@@ -335,6 +335,12 @@ func servedBackend(watchCtx context.Context, a agent.Adapter) (hub.Backend, stri
 	if intr, ok := a.(agent.Interrupter); ok {
 		hb.Interrupter = intr
 	}
+	// M58-H30: a sudo/secret prompt's answer is one string, not a choice or a
+	// question map. Same type-assertion wiring: the adapters that do not know
+	// this shape leave the field nil and the hub answers 501.
+	if rep, ok := a.(agent.Replier); ok {
+		hb.Replier = rep
+	}
 	// M22-S1: search is gated on the capability bit, not on the method existing.
 	// Every adapter has Search on its Adapter interface (the CLI's `search` calls
 	// it), but codex and claude answer with "not supported" — a hub that wired

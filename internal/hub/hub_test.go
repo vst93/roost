@@ -843,6 +843,7 @@ type approvalAdapter struct {
 	intrErr   error
 	approved  []string
 	answered  []map[string]string
+	replied   []string // "id=value" for a sudo/secret answer (M58-H30)
 	interrupt []string
 }
 
@@ -872,9 +873,18 @@ func (a *approvalAdapter) Interrupt(ctx context.Context, id string) error {
 	return nil
 }
 
+// Reply is the one-string answer (M58-H30): a sudo password or a secret value.
+func (a *approvalAdapter) Reply(id, value string) error {
+	if a.apprErr != nil {
+		return a.apprErr
+	}
+	a.replied = append(a.replied, id+"="+value)
+	return nil
+}
+
 func newApprovalServer(t *testing.T, a *approvalAdapter) *Server {
 	t.Helper()
-	s, err := New(Backend{Sessions: a, Transcript: a, Sender: a, Approvals: a, Interrupter: a}, Options{Token: testToken})
+	s, err := New(Backend{Sessions: a, Transcript: a, Sender: a, Approvals: a, Replier: a, Interrupter: a}, Options{Token: testToken})
 	if err != nil {
 		t.Fatalf("hub.New: %v", err)
 	}
@@ -927,6 +937,38 @@ func TestApprovalAnswer(t *testing.T) {
 		if len(a.answered) != 1 || a.answered[0]["q1"] != "postgres" {
 			t.Errorf("answered = %v", a.answered)
 		}
+	})
+
+	t.Run("value", func(t *testing.T) {
+		rec := request(t, s, http.MethodPost, "/api/v1/approvals/sudo-1", testToken, `{"value":"hunter2"}`, nil)
+		wantStatus(t, rec, http.StatusOK)
+		if len(a.replied) != 1 || a.replied[0] != "sudo-1=hunter2" {
+			t.Errorf("replied = %v", a.replied)
+		}
+	})
+
+	t.Run("empty value is refused", func(t *testing.T) {
+		rec := request(t, s, http.MethodPost, "/api/v1/approvals/sudo-1", testToken, `{"value":""}`, nil)
+		wantStatus(t, rec, http.StatusBadRequest)
+		wantCode(t, rec, CodeBadRequest)
+	})
+
+	t.Run("value and choice is refused", func(t *testing.T) {
+		rec := request(t, s, http.MethodPost, "/api/v1/approvals/appr-1", testToken, `{"choice":"once","value":"x"}`, nil)
+		wantStatus(t, rec, http.StatusBadRequest)
+		wantCode(t, rec, CodeBadRequest)
+	})
+
+	t.Run("value without a replier is 501", func(t *testing.T) {
+		// Approvals wired, Replier left nil: exactly what a hub over a non-hermes
+		// adapter looks like. The endpoint must say so rather than 500.
+		plain, err := New(Backend{Sessions: a, Transcript: a, Sender: a, Approvals: a}, Options{Token: testToken})
+		if err != nil {
+			t.Fatalf("hub.New: %v", err)
+		}
+		rec := request(t, plain, http.MethodPost, "/api/v1/approvals/sudo-1", testToken, `{"value":"x"}`, nil)
+		wantStatus(t, rec, http.StatusNotImplemented)
+		wantCode(t, rec, CodeUnsupported)
 	})
 
 	t.Run("both is refused", func(t *testing.T) {

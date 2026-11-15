@@ -174,6 +174,15 @@ func (h *hermesSource) Answer(ctx context.Context, requestID string, answers map
 	return hinted(a, a.Answer(requestID, answers))
 }
 
+// Reply answers a sudo/secret prompt with the one string it asked for (M58-H30).
+func (h *hermesSource) Reply(ctx context.Context, requestID, value string) error {
+	a, err := h.adapter()
+	if err != nil {
+		return err
+	}
+	return hinted(a, a.Reply(requestID, value))
+}
+
 // hinted attaches the adapter's explanation of a *refused credential* to the
 // error the window shows (M30-H13, M26-H12's blind spot 3).
 //

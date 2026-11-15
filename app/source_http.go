@@ -238,6 +238,24 @@ func (h *httpSource) Answer(ctx context.Context, requestID string, answers map[s
 	}{Answers: answers}, nil)
 }
 
+// Reply answers a sudo/secret prompt: POST /api/v1/approvals/{id} with
+// {"value": "…"} — the third shape the same path takes (M58-H30). The value is
+// never logged: it is a password or a secret, and the hub forwards it verbatim.
+func (h *httpSource) Reply(ctx context.Context, requestID, value string) error {
+	if strings.TrimSpace(requestID) == "" {
+		return errors.New("hub: no request id to answer")
+	}
+	if value == "" {
+		return errors.New("hub: no value to send")
+	}
+	ctx, cancel := context.WithTimeout(ctx, hubReadTimeout)
+	defer cancel()
+	path := h.apiRoot() + "/approvals/" + url.PathEscape(requestID)
+	return h.do(ctx, http.MethodPost, path, struct {
+		Value string `json:"value"`
+	}{Value: value}, nil)
+}
+
 // Search asks the hub's agent for its own index's hits: GET
 // /api/v1/search?q=…&limit=… (mounted agents go to
 // /api/v1/agents/{name}/search, the same path rewrite as everything else).

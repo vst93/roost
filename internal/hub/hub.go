@@ -47,6 +47,10 @@ type Backend struct {
 	// instead of pretending success.
 	Approvals   Approver
 	Interrupter Interrupter
+	// Replier is optional the same way: it answers a request whose answer is one
+	// string (a sudo password or a secret), which has neither choices nor a
+	// question id. Only the Hermes adapter sets it; nil answers 501.
+	Replier Replier
 	// Searcher is optional the same way (M22-S1): an adapter without indexed
 	// text (codex, claude) leaves it nil and /api/v1/search answers 501. The
 	// hub does not emulate search over the transcript it can read: a filtered
@@ -101,6 +105,15 @@ type Approver interface {
 // (POST /api/v1/sessions/{id}/interrupt).
 type Interrupter interface {
 	Interrupt(ctx context.Context, sessionID string) error
+}
+
+// Replier answers a request whose answer is one string — a sudo password or a
+// secret value (Hermes' `_ask`: the service reads {"value": …}). It is separate
+// from Approver for the same reason Interrupter is: an adapter that only knows
+// choices must not grow a method it cannot honour. A backend that leaves it nil
+// answers 501 to a value answer.
+type Replier interface {
+	Reply(requestID, value string) error
 }
 
 // Searcher is full-text search over the agent's own index
@@ -929,10 +942,11 @@ func (s *Server) handleApprovals(w http.ResponseWriter, r *http.Request, sv *sur
 	writeJSON(w, http.StatusOK, approvalsResponse{Approvals: list, Count: len(list)})
 }
 
-// handleApprovalAnswer answers one pending request. The body is either
-// {"choice":"once"} (approval) or {"answers":{"q1":"…"}} (clarify); sending
-// both is refused rather than guessed at, because answering an approval with a
-// clarify payload silently denies the command.
+// handleApprovalAnswer answers one pending request. The body is exactly one of
+// {"choice":"once"} (approval), {"answers":{"q1":"…"}} (clarify) or
+// {"value":"…"} (a sudo/secret prompt); sending more than one is refused rather
+// than guessed at, because answering an approval with a clarify payload
+// silently denies the command.
 func (s *Server) handleApprovalAnswer(w http.ResponseWriter, r *http.Request, sv *surface, id string) {
 	if sv.backend.Approvals == nil {
 		writeError(w, http.StatusNotImplemented, CodeUnsupported, "this adapter cannot answer approvals")
@@ -941,23 +955,48 @@ func (s *Server) handleApprovalAnswer(w http.ResponseWriter, r *http.Request, sv
 	var body struct {
 		Choice  string            `json:"choice"`
 		Answers map[string]string `json:"answers"`
+		Value   *string           `json:"value"`
 	}
 	if err := decodeBody(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
 		return
 	}
+	set := 0
+	if body.Choice != "" {
+		set++
+	}
+	if len(body.Answers) > 0 {
+		set++
+	}
+	if body.Value != nil {
+		set++
+	}
 	switch {
-	case body.Choice == "" && len(body.Answers) == 0:
-		writeError(w, http.StatusBadRequest, CodeBadRequest, "choice (approval) or answers (clarify) is required")
+	case set == 0:
+		writeError(w, http.StatusBadRequest, CodeBadRequest,
+			"one of choice (approval), answers (clarify) or value (sudo/secret) is required")
 		return
-	case body.Choice != "" && len(body.Answers) > 0:
-		writeError(w, http.StatusBadRequest, CodeBadRequest, "choice and answers are mutually exclusive")
+	case set > 1:
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "choice, answers and value are mutually exclusive")
 		return
 	}
 	var err error
-	if body.Choice != "" {
+	switch {
+	case body.Choice != "":
 		err = sv.backend.Approvals.Approve(id, body.Choice)
-	} else {
+	case body.Value != nil:
+		if sv.backend.Replier == nil {
+			writeError(w, http.StatusNotImplemented, CodeUnsupported, "this adapter cannot answer a value request")
+			return
+		}
+		// An empty value already means "skip" on the wire; a client that sends it
+		// is answering nothing, so it is a bad request rather than a silent skip.
+		if *body.Value == "" {
+			writeError(w, http.StatusBadRequest, CodeBadRequest, "value is empty")
+			return
+		}
+		err = sv.backend.Replier.Reply(id, *body.Value)
+	default:
 		err = sv.backend.Approvals.Answer(id, body.Answers)
 	}
 	if err != nil {

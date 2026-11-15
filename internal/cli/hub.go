@@ -65,6 +65,7 @@ func cmdApprove(ctx context.Context, args []string) error {
 		id        string
 		choice    string
 		answer    stringList
+		value     string
 	)
 	fs.StringVar(&hubURL, "hub", "", "hub base URL, e.g. http://127.0.0.1:7799 (required)")
 	fs.StringVar(&token, "token", "", "hub bearer token (default: $ROOST_HUB_TOKEN)")
@@ -72,23 +73,37 @@ func cmdApprove(ctx context.Context, args []string) error {
 	fs.StringVar(&id, "id", "", "request id from `roostd approvals` (required)")
 	fs.StringVar(&choice, "choice", "", "approval choice, e.g. once|session|always|deny")
 	fs.Var(&answer, "answer", "clarify answer as qid=text, repeatable")
+	fs.StringVar(&value, "value", "", "value for a sudo/secret prompt (mutually exclusive with --choice/--answer)")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	set := 0
+	if choice != "" {
+		set++
+	}
+	if len(answer) > 0 {
+		set++
+	}
+	if value != "" {
+		set++
 	}
 	switch {
 	case hubURL == "":
 		return errors.New("approve: --hub is required: only the hub holding the agent connection can answer a pending request")
 	case id == "":
 		return errors.New("approve: --id is required")
-	case choice == "" && len(answer) == 0:
-		return errors.New("approve: --choice (approval) or --answer (clarify) is required")
-	case choice != "" && len(answer) > 0:
-		return errors.New("approve: --choice and --answer are mutually exclusive")
+	case set == 0:
+		return errors.New("approve: one of --choice (approval), --answer (clarify) or --value (sudo/secret) is required")
+	case set > 1:
+		return errors.New("approve: --choice, --answer and --value are mutually exclusive")
 	}
 	payload := map[string]any{}
-	if choice != "" {
+	switch {
+	case choice != "":
 		payload["choice"] = choice
-	} else {
+	case value != "":
+		payload["value"] = value
+	default:
 		answers := make(map[string]string, len(answer))
 		for _, kv := range answer {
 			k, v, ok := strings.Cut(kv, "=")

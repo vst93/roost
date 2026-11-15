@@ -100,6 +100,22 @@ type Answerer interface {
 	Answer(ctx context.Context, requestID string, answers map[string]string) error
 }
 
+// Replier is the third half of the approvals panel (M58-H30): a request whose
+// answer is one string rather than a choice or a question map — Hermes' `sudo`
+// and `secret` prompts (Approval.WantsValue). It is a separate interface, not a
+// fourth method on Approver, for the same reason Answerer is separate: a source
+// can list and choose without being able to carry a value back.
+//
+// The panel gates the field on Approval.WantsValue, not on this interface:
+// only a request the adapter marked as value-shaped ever shows one, so a hub
+// over an adapter that has no such request never draws a field that would 501.
+type Replier interface {
+	// Reply answers a pending sudo/secret request with the one string it asked
+	// for. An empty value is refused by the hub (it means "skip" on the wire), so
+	// the panel never sends blank.
+	Reply(ctx context.Context, requestID, value string) error
+}
+
 // Interrupter is the optional half of a Source that can stop the turn a session
 // is running right now — the client's side of the hub's
 // POST /api/v1/sessions/{id}/interrupt (docs/M7-H2.md), which `roostd

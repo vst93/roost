@@ -187,6 +187,9 @@ func newHubServer(t *testing.T, backend *hubFake, token string) *httptest.Server
 	b := hub.Backend{Sessions: backend, Transcript: backend, Sender: backend}
 	if backend.approvals != nil {
 		b.Approvals = backend.approvals
+		// M58-H30: the same fake also answers a one-string request (sudo/secret),
+		// so a hub over it serves the value shape the window's masked field uses.
+		b.Replier = backend.approvals
 	}
 	if backend.authHint != "" {
 		b.AuthHinter = backend

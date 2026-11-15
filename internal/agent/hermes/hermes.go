@@ -464,6 +464,13 @@ func (a *Adapter) Answer(requestID string, answers map[string]string) error {
 	return a.answer(requestID, map[string]any{"answers": answers})
 }
 
+// Reply answers a pending request whose answer is one string — a sudo password
+// or a secret value (M58-H30). Hermes' `_ask` bridge reads {"value": …}; the
+// probe that roost surfaced but could not answer before was exactly this one.
+func (a *Adapter) Reply(requestID, value string) error {
+	return a.answer(requestID, map[string]any{"value": value})
+}
+
 // clarifyQuestion is one entry of a clarify request's `questions` array, with
 // the wire's own field name for its id.
 //
@@ -562,8 +569,9 @@ func (a *Adapter) Pending() []proto.Approval {
 }
 
 // digestRequest turns a server request into the one line a human needs. A
-// method roost cannot answer (sudo, secret, vault.*) keeps an empty Choices so
-// callers say "answer this in the agent's own window" instead of guessing.
+// request whose answer is one string (sudo, secret) is marked WantsValue so a
+// client offers a masked field instead of "open the agent's window"; anything
+// else roost cannot answer keeps empty Choices so callers say so honestly.
 func digestRequest(req hermes.Request, storedID string) proto.Approval {
 	out := proto.Approval{
 		RequestID: req.ID,
@@ -604,6 +612,28 @@ func digestRequest(req hermes.Request, storedID string) proto.Approval {
 			out.Questions = append(out.Questions, proto.Question{
 				ID: id, Question: q.Question, Choices: q.Choices, MultiSelect: q.MultiSelect,
 			})
+		}
+	case "sudo", "secret":
+		// The two `_ask` prompts that want one string (tui_gateway/server.py
+		// `_ask` reads {"value": …}). They are not approvals (nothing to choose)
+		// and not clarifies (no per-question id), so they get their own shape:
+		// a line a person reads and one masked value to type. The adapter's
+		// params are the service's own (sudo: command; secret: prompt + env).
+		var p struct {
+			Command string `json:"command"`
+			Prompt  string `json:"prompt"`
+			EnvVar  string `json:"env_var"`
+		}
+		_ = json.Unmarshal(req.Params, &p)
+		out.WantsValue = true
+		switch req.Method {
+		case "sudo":
+			out.Prompt = p.Command
+		case "secret":
+			out.Prompt = p.Prompt
+			if p.EnvVar != "" {
+				out.Prompt = strings.TrimSpace(out.Prompt + " (" + p.EnvVar + ")")
+			}
 		}
 	}
 	return out

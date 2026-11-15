@@ -20,6 +20,7 @@
 //	roostd approvals  --hub URL [--token T]
 //	roostd approve    --hub URL --id REQ --choice once|session|always|deny
 //	roostd approve    --hub URL --id REQ --answer qid=text [--answer …]
+//	roostd approve    --hub URL --id REQ --value SECRET  (sudo/secret prompts)
 //	roostd interrupt  --agent hermes --id SESSION [--hermes-url U] [--hermes-token T]
 //	roostd interrupt  --hub URL [--token T] [--agent NAME] --id SESSION
 //	roostd serve      --agent hermes|codex|herdr|claude [--agent …] [--listen 127.0.0.1:7799] [--token|--token-file] [--allow-origin O] [--allow-non-loopback]
@@ -128,6 +129,7 @@ func usage() {
   roostd approvals  --hub http://127.0.0.1:7799 [--token T] [--agent NAME]
   roostd approve    --hub http://127.0.0.1:7799 [--agent NAME] --id REQ --choice once|session|always|deny
   roostd approve    --hub http://127.0.0.1:7799 [--agent NAME] --id REQ --answer qid=text [--answer qid2=text2]
+  roostd approve    --hub http://127.0.0.1:7799 [--agent NAME] --id REQ --value SECRET  (sudo/secret)
   roostd interrupt  --agent hermes --id SESSION [--hermes-url U] [--hermes-token T]
   roostd interrupt  --hub http://127.0.0.1:7799 [--token T] [--agent NAME] --id SESSION
   roostd token      rotate --hub http://127.0.0.1:7799 [--token T]

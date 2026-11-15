@@ -53,10 +53,11 @@ import (
 // these: the panel's POST body is the contract M24-A2 landed, and a screenshot
 // of a button that was pressed proves less.
 type call struct {
-	Kind    string            `json:"kind"` // approve | answer | interrupt
+	Kind    string            `json:"kind"` // approve | answer | reply | interrupt
 	ID      string            `json:"id"`
 	Choice  string            `json:"choice,omitempty"`
 	Answers map[string]string `json:"answers,omitempty"`
+	Value   string            `json:"value,omitempty"` // reply: the sudo/secret value (M58-H30)
 	At      time.Time         `json:"at"`
 }
 
@@ -141,13 +142,15 @@ func newPrimary() *fixture {
 			Since: now,
 		},
 		{
-			// No choices and no questions: the honest answer is "open the
-			// agent's own window", never an invented value.
-			RequestID: sudoID,
-			SessionID: sessionID,
-			Kind:      "sudo",
-			Prompt:    "sudo systemctl restart nginx",
-			Since:     now,
+			// No choices and no questions: one masked value (M58-H30). Before
+			// WantsValue existed this card could only say "open the agent's own
+			// window"; now the window can carry the string back.
+			RequestID:  sudoID,
+			SessionID:  sessionID,
+			Kind:       "sudo",
+			Prompt:     "sudo systemctl restart nginx",
+			WantsValue: true,
+			Since:      now,
 		},
 	}
 	return f
@@ -237,6 +240,24 @@ func (f *fixture) Answer(requestID string, answers map[string]string) error {
 			return hub.ErrBadRequest
 		}
 		f.record(call{Kind: "answer", ID: requestID, Answers: answers})
+		f.drop(requestID)
+		return nil
+	}
+	return agent.ErrNoRequest
+}
+
+// Reply answers a sudo/secret prompt with the one string it asked for (M58-H30).
+func (f *fixture) Reply(requestID, value string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, a := range f.pending {
+		if a.RequestID != requestID {
+			continue
+		}
+		if !a.WantsValue {
+			return hub.ErrBadRequest
+		}
+		f.record(call{Kind: "reply", ID: requestID, Value: value})
 		f.drop(requestID)
 		return nil
 	}
@@ -422,6 +443,8 @@ func (b backend) Answer(requestID string, answers map[string]string) error {
 	return b.f.Answer(requestID, answers)
 }
 
+func (b backend) Reply(requestID, value string) error { return b.f.Reply(requestID, value) }
+
 func (b backend) Interrupt(ctx context.Context, sessionID string) error {
 	return b.f.Interrupt(ctx, sessionID)
 }
@@ -439,6 +462,7 @@ func (b backend) hubBackend() hub.Backend {
 		Transcript:  b,
 		Sender:      b,
 		Approvals:   b,
+		Replier:     b,
 		Interrupter: b,
 		Watch:       b,
 	}

@@ -3,6 +3,7 @@ package hermes
 import (
 	"encoding/json"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/vst93/roost/internal/hermes"
@@ -229,8 +230,29 @@ func approvalEvent(req hermes.Request, storedID string) (proto.SendEvent, bool) 
 			ev.Text += ": " + qs[0].Question
 		}
 		return ev, true
+	case "sudo", "secret":
+		// M58-H30: the prompt a person reads before typing the value. Same params
+		// as digestRequest (sudo: command; secret: prompt + env); the value itself
+		// is only ever sent back, never echoed here.
+		var p struct {
+			Command string `json:"command"`
+			Prompt  string `json:"prompt"`
+			EnvVar  string `json:"env_var"`
+		}
+		_ = json.Unmarshal(req.Params, &p)
+		ev.Type = proto.EventStatus
+		switch req.Method {
+		case "sudo":
+			ev.Text = "sudo: " + p.Command
+		case "secret":
+			ev.Text = "secret: " + p.Prompt
+			if p.EnvVar != "" {
+				ev.Text = strings.TrimSpace(ev.Text + " (" + p.EnvVar + ")")
+			}
+		}
+		return ev, true
 	default:
-		// sudo/secret/vault.* need a value roost cannot invent; surfacing them
+		// vault.*/GUI bridges need a shape roost does not know; surfacing them
 		// as a status line is honest, and the request is declined below.
 		ev.Type = proto.EventStatus
 		ev.Text = req.Method + ": roost cannot answer this request yet"

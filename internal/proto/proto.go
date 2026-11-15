@@ -143,9 +143,14 @@ type Approval struct {
 	// Prompt is the one line a human needs: the command, or the question.
 	Prompt string `json:"prompt,omitempty"`
 	// Choices is the answer set the service offered (approval only). An empty
-	// list means roost cannot answer it (sudo, secret) and the UI must say so
-	// rather than invent a value.
+	// list with WantsValue false means roost cannot answer it and the UI must
+	// say so rather than invent a value.
 	Choices []string `json:"choices,omitempty"`
+	// WantsValue marks a request whose answer is one string rather than a
+	// choice: Hermes' `sudo` and `secret` prompts, whose bridge (`_ask`) reads
+	// {"value": …}. With it set, the UI offers a masked field; an empty
+	// Choices plus WantsValue false is still "open the agent's own window".
+	WantsValue bool `json:"wants_value,omitempty"`
 	// Questions is what a clarify is asking (clarify only): the ids an answer
 	// must carry and the text a person reads. Without the ids a client can see
 	// the question but not answer it — which is exactly what roost could do

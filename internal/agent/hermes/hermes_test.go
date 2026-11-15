@@ -357,6 +357,65 @@ func TestApprovalSurfacedAndAnswered(t *testing.T) {
 	}
 }
 
+// TestSudoRequestWantsValueAndIsReplied is M58-H30: a sudo prompt is not an
+// approval (nothing to choose) and not a clarify (no question id) — the
+// service's `_ask` reads {"value": …}. roost marks it WantsValue, keeps the
+// command as the line a person reads, and Reply sends exactly that shape.
+func TestSudoRequestWantsValueAndIsReplied(t *testing.T) {
+	f := newFakeService(t)
+	answered := make(chan map[string]any, 1)
+	f.hooks.onPrompt = func(c *fakeConn, sessionID, _ string) {
+		c.send(map[string]any{
+			"jsonrpc": "2.0", "id": "srq-7", "method": "sudo",
+			"params": map[string]any{
+				"session_id": sessionID,
+				"command":    "sudo -S systemctl restart roost",
+			},
+		})
+		if frame := c.read(); frame != nil {
+			answered <- frame
+		}
+		c.event("message.complete", sessionID, 7, map[string]any{"text": "done"})
+	}
+	a := f.open(t)
+
+	go func() {
+		_, _ = a.Send(context.Background(), agent.SendRequest{New: true, Text: "restart it"})
+	}()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for len(a.Pending()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	got := a.Pending()
+	if len(got) != 1 {
+		t.Fatalf("Pending() = %+v, want the one sudo request", got)
+	}
+	p := got[0]
+	if !p.WantsValue || p.Kind != "sudo" {
+		t.Fatalf("pending = %+v, want Kind=sudo WantsValue", p)
+	}
+	if p.Prompt != "sudo -S systemctl restart roost" {
+		t.Errorf("prompt = %q, want the command", p.Prompt)
+	}
+	if len(p.Choices) != 0 {
+		t.Errorf("choices = %v, want none (there is nothing to choose)", p.Choices)
+	}
+
+	if err := a.Reply(p.RequestID, "hunter2"); err != nil {
+		t.Fatalf("Reply: %v", err)
+	}
+	select {
+	case frame := <-answered:
+		result, _ := frame["result"].(map[string]any)
+		if result["value"] != "hunter2" {
+			t.Errorf("answer = %v, want {value:hunter2}", frame)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the value never reached the gateway")
+	}
+}
+
 // TestClarifyCarriesQuestionIDsAndIsAnswered: a clarify is not a yes/no — the
 // service asks questions with ids and expects {qid: text}. roost must keep the
 // ids (a client that only saw the words could not answer, M24-A2) and send the

@@ -25,7 +25,37 @@ type approvalFake struct {
 	// typed is what a clarify answer carried, one entry per answer call. The
 	// question ids are the service's, so the test asserts the map, not its text.
 	typed    []map[string]string
+	replied  []string // "id=value" for a sudo/secret answer (M58-H30)
 	failWith error
+}
+
+// Reply is the sudo/secret half (M58-H30): the one string, kept whole so a test
+// can prove the window sent the typed secret and nothing else.
+func (f *approvalFake) Reply(requestID, value string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failWith != nil {
+		return f.failWith
+	}
+	for i, a := range f.pending {
+		if a.RequestID != requestID {
+			continue
+		}
+		if !a.WantsValue {
+			return fmt.Errorf("replied to a %s that does not want a value", a.Kind)
+		}
+		f.pending = append(f.pending[:i], f.pending[i+1:]...)
+		f.replied = append(f.replied, requestID+"="+value)
+		return nil
+	}
+	return fmt.Errorf("%w: %s", agent.ErrNoRequest, requestID)
+}
+
+// replies is what value answers carried so far.
+func (f *approvalFake) replies() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.replied...)
 }
 
 func (f *approvalFake) Pending() []proto.Approval {
@@ -158,6 +188,62 @@ func TestHTTPSourceApprovals(t *testing.T) {
 	}
 }
 
+// sudoFixture is a hermes-shaped backend blocked on a sudo prompt: no choices,
+// no questions — one masked value, which is what M58-H30 made answerable.
+func sudoFixture() *hubFake {
+	b := hubFixture()
+	b.approvals = &approvalFake{pending: []proto.Approval{{
+		RequestID:  "sudo-9",
+		SessionID:  "s1",
+		Kind:       "sudo",
+		Prompt:     "/usr/bin/systemctl restart roost",
+		WantsValue: true,
+	}}}
+	return b
+}
+
+// TestHTTPSourceReplySendsValue is M58-H30 at the wire: a sudo prompt comes back
+// marked WantsValue, Reply posts {"value": …}, and the next read is empty because
+// the hub's pending request is gone. An empty value is refused before the
+// network: on the wire an empty value already means "skip".
+func TestHTTPSourceReplySendsValue(t *testing.T) {
+	backend := sudoFixture()
+	server := newHubServer(t, backend, "tok")
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	list, err := src.Approvals(ctx)
+	if err != nil {
+		t.Fatalf("Approvals: %v", err)
+	}
+	if len(list) != 1 || list[0].Kind != "sudo" || !list[0].WantsValue {
+		t.Fatalf("approvals = %+v, want one sudo request that wants a value", list)
+	}
+	if list[0].Prompt != "/usr/bin/systemctl restart roost" {
+		t.Fatalf("prompt = %q, want the sudo command", list[0].Prompt)
+	}
+
+	if err := src.Reply(ctx, "sudo-9", "hunter2"); err != nil {
+		t.Fatalf("Reply: %v", err)
+	}
+	if got := backend.approvals.replies(); len(got) != 1 || got[0] != "sudo-9=hunter2" {
+		t.Fatalf("replies = %v, want one sudo-9=hunter2", got)
+	}
+	list, err = src.Approvals(ctx)
+	if err != nil {
+		t.Fatalf("Approvals after the reply: %v", err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("approvals after the reply = %+v, want none", list)
+	}
+
+	if err := src.Reply(ctx, "sudo-9", ""); err == nil {
+		t.Fatal("Reply with an empty value succeeded, want a refusal (empty means skip on the wire)")
+	}
+}
+
 // TestAppShowsApprovalAndAnswers is the panel's whole reason to exist: a blocked
 // turn is visible in the window, and pressing one of the service's choices is
 // what unblocks it. The press is the only thing that answers (D0 rule 6): until
@@ -180,6 +266,32 @@ func TestAppShowsApprovalAndAnswers(t *testing.T) {
 		t.Fatalf("answered = %v, want one answer appr-7=once", got)
 	}
 	// No red line: a good answer leaves nothing behind.
+	a.ExpectNo(approvalAnswerFailed)
+}
+
+// TestAppSudoPromptTakesMaskedValue is M58-H30 in the window: a sudo prompt has
+// no choices and no questions, so before this it was a dead card. Now it carries
+// the command, one masked box and a Reply button, and pressing Reply sends the
+// typed value and nothing else.
+func TestAppSudoPromptTakesMaskedValue(t *testing.T) {
+	backend := sudoFixture()
+	server := newHubServer(t, backend, "tok")
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+
+	a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{src: src}) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor(approvalsTitle)
+	a.Expect("sudo: /usr/bin/systemctl restart roost", approvalValuePlaceholder, approvalReplyLabel)
+	a.ExpectNo(approvalCannotAnswer)
+	if got := backend.approvals.replies(); len(got) != 0 {
+		t.Fatalf("replied %v before any press, want none", got)
+	}
+
+	a.Type(approvalValuePlaceholder, "hunter2")
+	a.Tap(approvalReplyLabel)
+	a.WaitGone(approvalsTitle)
+	if got := backend.approvals.replies(); len(got) != 1 || got[0] != "sudo-9=hunter2" {
+		t.Fatalf("replies = %v, want one sudo-9=hunter2", got)
+	}
 	a.ExpectNo(approvalAnswerFailed)
 }
 

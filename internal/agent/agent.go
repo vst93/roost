@@ -98,6 +98,21 @@ type Approver interface {
 	Answer(requestID string, answers map[string]string) error
 }
 
+// Replier is the third human-in-the-loop answer, next to Approver's choice and
+// question map: a request whose answer is one string. Hermes' `sudo` and
+// `secret` prompts are the ones that exist (`tui_gateway/server.py` `_ask`
+// reads {"value": …}); they are not approvals (there is nothing to choose) and
+// not clarifies (there is no per-question id).
+//
+// It is a separate interface, not a fourth method on Approver, for the same
+// reason Interrupter is: an adapter that only knows choices must not grow a
+// method it cannot honour. The hub lists it as an optional backend capability.
+type Replier interface {
+	// Reply answers a pending request with the one string it asked for. An empty
+	// value means "skip" on the wire, so callers must send real text.
+	Reply(requestID, value string) error
+}
+
 // Cursor is an incremental read position. Zero value means "from the start".
 type Cursor struct {
 	SinceID int64

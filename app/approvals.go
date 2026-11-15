@@ -28,9 +28,10 @@ import (
 //   - answering is a write, and D0 rule 6 says roost only writes when the user
 //     says so: nothing here answers by itself, and no default choice is ever
 //     pre-selected;
-//   - a request roost cannot answer (sudo, secret, a clarify over a channel that
-//     cannot carry free text) is shown as a fact with the id, not as a button
-//     that would silently deny it.
+//   - a request roost cannot answer (a vault.*/GUI bridge, or a clarify over a
+//     channel that cannot carry free text) is shown as a fact with the id, not
+//     as a button that would silently deny it. A sudo/secret prompt is answered
+//     here with a masked field (M58-H30): its wire shape is one string.
 
 const (
 	// approvalsTitle is the panel's one heading. It says the state, not the
@@ -38,10 +39,19 @@ const (
 	// the panel is on screen.
 	approvalsTitle = "Waiting for you"
 
-	// approvalCannotAnswer is what a request with no choices says instead of
-	// buttons. `roostd approve` cannot answer those either (the adapter declines
-	// them), so pointing at the CLI here would be a lie.
+	// approvalCannotAnswer is what a request with nothing to answer says instead
+	// of controls. `roostd approve` cannot answer those either, so pointing at
+	// the CLI here would be a lie.
 	approvalCannotAnswer = "roost cannot answer this one — open the agent's own window."
+
+	// approvalValuePlaceholder names the masked box a sudo/secret prompt gets. It
+	// is not the value: without it an empty line in a card is just an empty line.
+	approvalValuePlaceholder = "value"
+
+	// approvalReplyLabel sends a sudo/secret value. Not "Answer": that is the
+	// clarify button's word, and a screen with two of them makes a text-driven
+	// press a coin toss.
+	approvalReplyLabel = "Reply"
 
 	// approvalAnswerFailed prefixes the sentence a refused answer leaves behind.
 	approvalAnswerFailed = "the answer did not go through"
@@ -155,6 +165,38 @@ func (s *state) answerClarify(requestID string, questions []proto.Question) {
 	s.answerWith(requestID, func(ctx context.Context) error {
 		return ans.Answer(ctx, requestID, answers)
 	})
+}
+
+// answerReply sends the one string a sudo/secret prompt asked for.
+//
+// It is the third write in this file and the only one that carries a secret:
+// the value goes to the hub (or the direct adapter) and nowhere else. Nothing
+// here logs it, and the field is masked. An empty box is "do nothing", never
+// "skip" — an empty value already means skip on the wire, so sending it would
+// be answering nothing while looking like an answer.
+func (s *state) answerReply(requestID, value string) {
+	if requestID == "" || strings.TrimSpace(value) == "" {
+		return
+	}
+	rep, ok := s.source().(Replier)
+	if !ok {
+		return
+	}
+	s.answerWith(requestID, func(ctx context.Context) error {
+		return rep.Reply(ctx, requestID, value)
+	})
+}
+
+// replyField is a sudo/secret prompt's value, created on first render and kept
+// only while its request is pending: a secret typed for one request must not
+// survive into the next one that reuses the id.
+func (s *state) replyField(requestID string) *signal.Signal[string] {
+	if f, ok := s.replyValue[requestID]; ok {
+		return f
+	}
+	f := signal.New("")
+	s.replyValue[requestID] = f
+	return f
 }
 
 // answerWith is the one write both answers share: one at a time, nothing
@@ -324,6 +366,13 @@ func (s *state) keepClarify(list []proto.Approval) {
 			delete(s.clarifyPicks, k)
 		}
 	}
+	// A sudo/secret value is keyed by the request itself and must not outlive it:
+	// the box going away is the only sign the secret was accepted.
+	for k := range s.replyValue {
+		if !live[k] {
+			delete(s.replyValue, k)
+		}
+	}
 }
 
 // sameApprovals is the equality a []proto.Approval signal needs: re-publishing an
@@ -335,6 +384,7 @@ func sameApprovals(a, b []proto.Approval) bool {
 	for i := range a {
 		if a[i].RequestID != b[i].RequestID || a[i].Kind != b[i].Kind ||
 			a[i].Prompt != b[i].Prompt || a[i].SessionID != b[i].SessionID ||
+			a[i].WantsValue != b[i].WantsValue ||
 			len(a[i].Choices) != len(b[i].Choices) ||
 			len(a[i].Questions) != len(b[i].Questions) {
 			return false
@@ -434,6 +484,7 @@ func approvalRow(s *state) func(item signal.Accessor[proto.Approval], _ signal.A
 		})
 		choices := signal.Func(func() []string { return item.Get().Choices })
 		id := signal.Func(func() string { return item.Get().RequestID })
+		wantsValue := signal.Func(func() bool { return item.Get().WantsValue })
 		// A clarify is answerable only when the questions carry ids (the wire's
 		// half) *and* this channel can send free text back (the source's half).
 		// Either one missing is the same fact on screen: open the agent's window.
@@ -456,7 +507,13 @@ func approvalRow(s *state) func(item signal.Accessor[proto.Approval], _ signal.A
 				)
 			}),
 			ui.Show(answerable, func() ui.Node { return clarifyFields(s, item) }),
-			ui.Show(signal.Func(func() bool { return len(choices.Get()) == 0 && !answerable.Get() }), func() ui.Node {
+			// A sudo/secret prompt (M58-H30): one masked value, one button. Its
+			// answer is a single string, so there is nothing to choose and no
+			// question id to fill — exactly the shape WantsValue names.
+			ui.Show(wantsValue, func() ui.Node { return replyField(s, item) }),
+			ui.Show(signal.Func(func() bool {
+				return len(choices.Get()) == 0 && !answerable.Get() && !wantsValue.Get()
+			}), func() ui.Node {
 				return ui.Text(ui.Val(approvalCannotAnswer), ui.Style{
 					Font: fontMeta, Color: theme.Text2, Lines: 2,
 				})
@@ -500,6 +557,35 @@ func approvalChoice(s *state, requestID signal.Accessor[string]) func(choice sig
 			})),
 		)
 	}
+}
+
+// replyField is a sudo/secret prompt's one masked input and the button that
+// sends it. The field is masked (a sudo password or a secret is a password), it
+// never sends while empty, and a press goes through answerWith so nothing is
+// auto-sent and the card goes away when the hub says the request is gone.
+func replyField(s *state, item signal.Accessor[proto.Approval]) ui.Node {
+	requestID := signal.Func(func() string { return item.Get().RequestID })
+	value := signal.Func(func() string { return s.replyField(requestID.Get()).Get() })
+	busy := signal.Func(func() bool { return s.answering.Get() == requestID.Get() })
+	return ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
+		ui.TextField(ui.TextFieldProps{
+			// Built once from the current id; the field's own signal is what changes.
+			Value:       s.replyField(signal.Untrack(requestID.Get)),
+			Placeholder: ui.Val(approvalValuePlaceholder),
+			Secure:      true,
+			Plain:       true,
+			OnSubmit: func() {
+				s.answerReply(requestID.Get(), s.replyField(requestID.Get()).Get())
+			},
+			Disabled: busy,
+			Style:    ui.Style{Grow: 1, Lines: 1, Font: fontUI, Color: theme.Text},
+		}),
+		ghostButton(ui.Val(approvalReplyLabel), func() {
+			s.answerReply(requestID.Get(), s.replyField(requestID.Get()).Get())
+		}, signal.Func(func() bool {
+			return strings.TrimSpace(value.Get()) == "" || busy.Get()
+		})),
+	)
 }
 
 // clarifyFields is a clarify's questions, one field each, and the one button that
