@@ -176,7 +176,7 @@ type state struct {
 	connected     *signal.Signal[bool] // there is a Source: a hub, or the direct read
 	// M3-H6 §3: the channel's verdict (conn.go). ok / unauthorized /
 	// unreachable decide the main area; while it is unavailable the tag says
-	// (offline) and the count is not shown.
+	// (offline) or (token) (M16-H7) and the count is not shown.
 	conn  *signal.Signal[connState]
 	guide *signal.Signal[connectGuide]
 

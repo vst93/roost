@@ -51,10 +51,10 @@ const (
 )
 
 // unavailable reports whether the channel cannot be read at all, and therefore
-// whether the main area shows the connect guidance instead of a list and the
-// header's tag says (offline). Both "nothing is there" and "it will not take my
-// token" are unusable channels; they differ in what the guidance says, not in
-// whether it shows.
+// whether the main area shows the connect guidance instead of a list. Both
+// "nothing is there" and "it will not take my token" are unusable channels; they
+// differ in what the guidance says and in the header's suffix (channel.go's
+// stateTag: "(offline)" vs "(token)"), not in whether the guidance shows.
 func (st connState) unavailable() bool {
 	return st == connUnauthorized || st == connUnreachable
 }

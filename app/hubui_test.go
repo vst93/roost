@@ -57,7 +57,8 @@ func TestAppOverHub(t *testing.T) {
 // TestAppShowsHubTokenRejection is ② at the UI level: a wrong token is not an
 // empty list. The hub is up and refused the token, so the main area is the
 // connect guidance with its own second sentence (M3-H6 §3) — no "0 sessions",
-// no "Pick a session".
+// no "Pick a session" — and, since M16-H7, the header says (token) instead of
+// (offline): the hub answered, it is not the address that is wrong.
 func TestAppShowsHubTokenRejection(t *testing.T) {
 	server := newHubServer(t, hubFixture(), "tok")
 	src := newHTTPSource(hubConfig{URL: server.URL, Token: "stale"})
@@ -65,7 +66,8 @@ func TestAppShowsHubTokenRejection(t *testing.T) {
 	a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{src: src}) }, uitest.Platform(ui.PlatformMacOS))
 	a.WaitFor(connectHubTitle)
 	a.Expect(connectHubLine, connectHubUnauthorized, hubStartCommand, openSettingsLabel, retryLabel)
-	a.ExpectNo("0 sessions", pickText)
+	a.Expect("hub · " + endpointAddr(server.URL) + tokenSuffix)
+	a.ExpectNo("0 sessions", pickText, offlineSuffix)
 }
 
 // TestAppShowsHubUnreachable is ③ at the UI level, in M3-H6's shape: no hub

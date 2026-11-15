@@ -289,12 +289,25 @@ func TestChannelLabel(t *testing.T) {
 	if got := channelTag(&hermesSource{}, channelNone, "http://127.0.0.1:9119"); got != hermesLabelPrefix+"127.0.0.1:9119" {
 		t.Errorf("channelTag(hermesSource) = %q, want hermes · 127.0.0.1:9119", got)
 	}
-	// M3-H6 §4: a tag that says the endpoint is not answering.
-	if got := offlineTag(channelLabel(channelHub, "127.0.0.1:7799")); got != "hub · 127.0.0.1:7799 (offline)" {
-		t.Errorf("offlineTag = %q, want the hub tag with (offline)", got)
+	// M3-H6 §4 / M16-H7: the suffix says which failure it is. Nothing answering
+	// is (offline); a service that answered and refused the token is (token),
+	// because it is up and a paste fixes it. ok and failed keep the plain tag.
+	hubTag := channelLabel(channelHub, "127.0.0.1:7799")
+	for _, c := range []struct {
+		state connState
+		want  string
+	}{
+		{connUnreachable, hubTag + " (offline)"},
+		{connUnauthorized, hubTag + " (token)"},
+		{connOK, hubTag},
+		{connFailed, hubTag},
+	} {
+		if got := stateTag(hubTag, c.state); got != c.want {
+			t.Errorf("stateTag(%v) = %q, want %q", c.state, got, c.want)
+		}
 	}
-	if got := offlineTag(""); got != "" {
-		t.Errorf("offlineTag(\"\") = %q, want empty", got)
+	if got := stateTag("", connUnreachable); got != "" {
+		t.Errorf("stateTag(\"\") = %q, want empty", got)
 	}
 	if got := channelTag(newHTTPSource(hubConfig{URL: "http://127.0.0.1:7799", Token: "t"}), channelNone, ""); got != "hub · 127.0.0.1:7799" {
 		t.Errorf("channelTag(httpSource) = %q, want hub · 127.0.0.1:7799", got)

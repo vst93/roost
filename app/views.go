@@ -311,11 +311,7 @@ func sessionRow(s *state, item signal.Accessor[proto.Session]) ui.Node {
 func header(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 	narrow := signal.Func(func() bool { return env.Get().Width < phoneWindow })
 	tag := signal.Func(func() string {
-		label := s.channel.Get()
-		if s.conn.Get().unavailable() {
-			return offlineTag(label)
-		}
-		return label
+		return stateTag(s.channel.Get(), s.conn.Get())
 	})
 	return ui.Column(ui.Style{Gap: 0},
 		ui.Row(ui.Style{
@@ -331,7 +327,9 @@ func header(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 				ui.Style{Font: fontHeader, Color: theme.Text, Lines: 1, Grow: 1}),
 			// D0 rule 8: which channel this window is on, left of the count. A
 			// fact, not a control: 11px tertiary, no press target. M3-H6 §4:
-			// the tag names the address, and says (offline) when nothing answers.
+			// the tag names the address; M16-H7 makes the suffix say which
+			// failure it is — (offline) for nothing answering, (token) for a
+			// refused token.
 			ui.Show(signal.Func(func() bool { return tag.Get() != "" }), func() ui.Node {
 				return ui.Text(tag, ui.Style{Font: fontMeta, Color: theme.Text3, Lines: 1, Shrink: ui.NoShrink})
 			}),

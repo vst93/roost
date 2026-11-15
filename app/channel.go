@@ -5,7 +5,7 @@ package main
 // as one read-only 11px tag, left of the session count; nothing about it is
 // clickable, because it is a fact, not a control.
 //
-// The tags roost has today (M3-H6 fixed the wording, and added "(offline)"):
+// The tags roost has today (M3-H6 fixed the wording; M16-H7 split the suffix):
 //
 //	hermes · 127.0.0.1:9119    the desktop's own connection to `hermes serve`
 //	hub · 127.0.0.1:7799       a roostd hub over HTTP (desktop, or the web)
@@ -45,12 +45,19 @@ const (
 	hermesLabelPrefix = "hermes · "
 	localHerdrLabel   = "local · herdr"
 	hubLabelPrefix    = "hub · "
-	// offlineSuffix is what the tag adds when the channel cannot be used
-	// (M3-H6 §4): nothing answered at that address, or it answered and refused
-	// the token. It is a suffix, not a second tag: the channel is the same one,
-	// it is just not working. The guidance in the main area is what says which of
-	// the two it is (conn.go).
+	// The two suffixes a tag can carry (M3-H6 §4, split in M16-H7). They are
+	// suffixes, not second tags: the channel is the same one, it is just not
+	// working. Which suffix depends on the verdict in conn.go, because the two
+	// failures have different fixes and "(offline)" for a refused token was a
+	// claim roost cannot make: the service is right there, answering.
+	//
+	//	offlineSuffix  nothing answered at that address (start it, check the port)
+	//	tokenSuffix    it answered and refused the token (paste the right one)
+	//
+	// (offline) has been read as "roost cannot reach anything" since M3-H6, so it
+	// keeps that meaning alone; the refusal gets its own word.
 	offlineSuffix = " (offline)"
+	tokenSuffix   = " (token)"
 )
 
 // channelLabel is the header's tag for a channel: "hermes · 127.0.0.1:9119",
@@ -89,13 +96,21 @@ func channelTag(src Source, kind channelKind, url string) string {
 	return channelLabel(kind, url)
 }
 
-// offlineTag is the tag with "(offline)" on it, for a channel that cannot be
-// used: an unreachable endpoint, or one that refused the token.
-func offlineTag(tag string) string {
+// stateTag is the header's tag for a channel's verdict (conn.go): unchanged
+// while it works, "(offline)" when nothing answered, "(token)" when it answered
+// and refused the token. connFailed keeps the plain tag — the list's error line
+// already carries that answer's own words, and the service did reply.
+func stateTag(tag string, st connState) string {
 	if tag == "" {
 		return ""
 	}
-	return tag + offlineSuffix
+	switch st {
+	case connUnreachable:
+		return tag + offlineSuffix
+	case connUnauthorized:
+		return tag + tokenSuffix
+	}
+	return tag
 }
 
 // localChannel is a Source that reads this machine directly and can say which

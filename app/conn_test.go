@@ -152,7 +152,8 @@ func TestConnStateOfStatusKeepsUnavailableTogether(t *testing.T) {
 // TestAppShowsHermesUnauthorized is the direct channel's 401 (M3-H6 §3): the
 // same guidance as an unreachable service, plus the sentence that says the
 // address is right and the token is not — and no "0 sessions", because roost
-// never read a list.
+// never read a list. M16-H7: the header says (token), not (offline), because the
+// service answered.
 func TestAppShowsHermesUnauthorized(t *testing.T) {
 	src := fixture()
 	// The error internal/hermes returns for a 401: a typed one, so the verdict
@@ -169,8 +170,8 @@ func TestAppShowsHermesUnauthorized(t *testing.T) {
 	a.WaitFor(connectHermesTitle)
 	a.Expect(connectHermesLine, connectHermesUnauthorized)
 	a.Expect(hermesStartCommand("http://127.0.0.1:9119"), openSettingsLabel, retryLabel)
-	a.Expect("hermes · 127.0.0.1:9119 (offline)")
-	a.ExpectNo("0 sessions", pickText)
+	a.Expect("hermes · 127.0.0.1:9119 (token)")
+	a.ExpectNo("0 sessions", pickText, offlineSuffix)
 }
 
 // TestAppShowsEmptyHubAsZero is the other half of the rule: an empty list that
@@ -186,7 +187,7 @@ func TestAppShowsEmptyHubAsZero(t *testing.T) {
 
 	a.WaitFor("0 sessions")
 	a.Expect(pickText)
-	a.ExpectNo(connectHubTitle, offlineSuffix)
+	a.ExpectNo(connectHubTitle, offlineSuffix, tokenSuffix)
 }
 
 // TestConnectGuideNotes: only an unauthorized answer gets the second sentence,
