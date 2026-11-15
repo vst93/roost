@@ -92,6 +92,11 @@ func hermesSection(s *state) ui.Node {
 			OnSubmit:       func() { s.saveHermes() },
 			Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text, Grow: 1},
 		})),
+		// M50-H22: what the token unlocks, in the words of the two mechanisms the
+		// service publishes. A remote dashboard (https://…) is not a special
+		// case any more — it takes the same session token — and the account +
+		// password login is named as not-yet, so nobody goes looking for it.
+		ui.Text(ui.Val(hermesAuthNote), ui.Style{Font: fontNotice, Color: theme.Text2}),
 		sectionActions(func() { s.testHermes() }, func() { s.saveHermes() }),
 		probeLine(s.hermesProbe),
 	)

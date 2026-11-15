@@ -118,16 +118,27 @@ type pendingRequest struct {
 // Open validates the endpoint and builds the adapter. It does not connect: a
 // hub must start (and answer /healthz) even while `hermes serve` is down, and
 // the first call reports the outage with its hint.
+//
+// A remote endpoint is not refused here (M50-H22): a dashboard reachable over
+// https accepts the same session token over `Authorization: Bearer`, and the
+// WebSocket gets a one-shot ticket from /api/auth/ws-ticket (docs/HERMES-API.md
+// §3). What roost still cannot do is the account + password login, and *that*
+// is what a refusal says — once, with the setting that changes it.
 func Open(cfg hermes.Config) (*Adapter, error) {
 	if cfg.URL == "" {
 		return nil, errors.New("hermes: no service URL configured")
 	}
-	if !cfg.IsLoopback() {
-		// Non-loopback needs the password + PKCE flow (docs/HERMES-API.md §3),
-		// which roost does not implement. Saying so beats a mysterious 401.
-		return nil, fmt.Errorf("hermes: %s is not a loopback address; the token mode only works on the "+
-			"machine running `hermes serve`. Remote endpoints need the password/ticket flow, which roost "+
-			"does not implement yet (docs/HERMES-API.md §3)", cfg.URL)
+	mode := cfg.AuthMode
+	if mode == "" {
+		mode = hermes.AuthAuto
+	}
+	if mode == hermes.AuthPassword {
+		// Refused up front, in one sentence, instead of a mysterious 401 later.
+		// The account + password flow (PKCE, four routes) is the next milestone;
+		// the deployment session token works over https today.
+		return nil, fmt.Errorf("hermes: auth mode %q (account + password) is not implemented yet — "+
+			"use the deployment session token for now: settings → Authentication → Token, and paste the "+
+			"value the instance was started with (HERMES_DASHBOARD_SESSION_TOKEN=…)", mode)
 	}
 	a := &Adapter{
 		cfg:          cfg,

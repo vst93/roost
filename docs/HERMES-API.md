@@ -22,19 +22,54 @@ M0-H 直接以 `mode=ro` 打开 `~/.hermes/state.db` 读 `sessions` / `messages`
 | 端口 | 9119（默认，loopback） | 8642 |
 | REST | `/api/*` | `/v1/*` + 部分 `/api/*` |
 | 实时 | **JSON-RPC 2.0 over WS `/api/ws`**（tui_gateway） | SSE（`POST /v1/runs` → `GET /v1/runs/{id}/events`） |
-| 鉴权 | loopback token；非 loopback 走 basic auth + PKCE → Bearer | `Authorization: Bearer <API_SERVER_KEY>` |
+| 鉴权 | 部署 session token（loopback 旧 header / 远端 Bearer）；也支持 basic auth + PKCE（见 §3） | `Authorization: Bearer <API_SERVER_KEY>` |
 | 覆盖 | 会话、聊天流、审批、命令、模型、工具、技能、MCP、profile、cron | 会话列表/transcript、runs、模型/技能/工具集、jobs |
 
 roost 先接**后端 `hermes serve`**（信息最全，官方手机 app 同款），`hermes gateway` 后置。
 
-## 3. 鉴权（本机已确认）
+## 3. 鉴权（2026-11-16 实测，含远端）
 
-- **Token 模式**（仅 loopback 对端）：固定 token 启动 `HERMES_DASHBOARD_SESSION_TOKEN=<secret> hermes serve`
-  - REST：`X-Hermes-Session-Token: <token>`
-  - WS：`/api/ws?token=<token>`
-  - token 也可能在 `~/.hermes/dashboard-token.txt`；loopback 的 `GET /` 会把它嵌进 `window.__HERMES_SESSION_TOKEN__`（可"自动探测"）
-- **密码模式**（非 loopback）：`dashboard.basic_auth` + PKCE（`/auth/native/authorize` → `/auth/password-login` → `/auth/native/token` → Bearer），WS 用 `/api/auth/ws-ticket` 换一次性 ticket。
-- `GET /api/health` 公开，返回 `{ok, auth_required}`；`GET /api/status` 免鉴权给版本与 `auth_required`。
+两个机制，同一个服务面。`GET /api/status` 免鉴权，用 `auth_providers` 公布本实例接受哪些。
+
+### 3.1 token 模式（loopback 与远端都可用）
+
+`HERMES_DASHBOARD_SESSION_TOKEN=<secret> hermes serve` 起的实例。
+
+| 通道 | loopback | 远端（gated / dashboard 之后） |
+|---|---|---|
+| REST | `X-Hermes-Session-Token: <token>` | `Authorization: Bearer <token>` |
+| WS | `ws://…/api/ws?token=<token>` | `wss://…/api/ws?ticket=<ticket>`（先换 ticket） |
+
+远端实测（`https://her.meimingzi.top`，hermes 0.23.1）：
+
+- `GET /api/status` → 200 `{"auth_required":true,"auth_providers":["basic","session-token"],"auth_flows":["cookie","native_pkce"]}`
+- `GET /api/sessions` 带 `Authorization: Bearer <token>` → 200；`Bearer wrong` → 401
+  `{"error":"session_expired","reason":"invalid_or_expired_session","login_url":"/login"}`
+- 旧 header `X-Hermes-Session-Token` 在 gated 中间件**也**认（实测 200），但 Bearer 是正路
+- `POST /api/auth/ws-ticket` 带 Bearer → 200 `{"ticket":"…","ttl_seconds":30}`
+- `wss://…/api/ws?ticket=<ticket>` → **101**（握手成功，之后照常 `gateway.ready`）
+
+roost 的取法（`internal/hermes/rest.go` 的 `Authorize`、`ws.go` 的 `Dial`）：
+loopback 发旧 header、远端发 Bearer（各发一个，不并发）；WS 先 `?token=`，若 401/403
+则 `POST /api/auth/ws-ticket` 再 `?ticket=` 重连一次。
+
+### 3.2 账号密码模式（远端，roost 下一里程碑）
+
+`dashboard.basic_auth` 里的账号密码，程序化走 PKCE，不需要浏览器：
+
+1. `GET /auth/native/authorize?provider=basic&code_challenge=<S256>&code_challenge_method=S256&redirect_uri=http://127.0.0.1:<free>/cb&state=<s>`
+   → 200 登录页 + `Set-Cookie`（**必须带 cookie jar**）
+2. `POST /auth/password-login`（同一 cookie jar）`{"provider":"basic","username":…,"password":…,"next":""}`
+   → `{"ok":true,"next":"http://127.0.0.1:<free>/cb?code=<gw_code>&state=<s>"}`；
+   错凭据 401 `{"detail":"Invalid credentials"}`；每 IP 10 次/60s，超限 429
+3. `POST /auth/native/token` `{"code":<gw_code>,"code_verifier":<verifier>}`
+   → `{access_token, refresh_token, token_type:"Bearer", expires_at, provider, user_id}`
+4. 续期 `POST /auth/native/refresh {"refresh_token":…,"provider":"basic"}`；401 `session_expired` 才重登
+
+拿到 access_token 后与 §3.1 完全相同（REST 用 Bearer，WS 换 ticket）。**不要**把密码登录
+得到的 token 塞进 `?token=`。
+
+来源：`hermes_cli/dashboard_auth/routes.py` + 2026-11-16 对 `https://her.meimingzi.top` 实测。
 
 ## 4. REST 面（本机 0.23.1 源码核对）
 

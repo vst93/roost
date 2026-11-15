@@ -761,15 +761,33 @@ func TestUnreachableCarriesHint(t *testing.T) {
 	}
 }
 
-// TestOpenRejectsNonLoopback: the token mode only works on this machine, and
-// saying so beats a mysterious 401 from a remote dashboard.
-func TestOpenRejectsNonLoopback(t *testing.T) {
-	_, err := Open(hermes.Config{URL: "http://192.168.1.9:9119", Token: "t"})
-	if err == nil {
-		t.Fatal("Open accepted a non-loopback endpoint")
+// TestOpenAcceptsRemote: a remote dashboard is not refused any more (M50-H22).
+// The token travels as `Authorization: Bearer` there, and the WebSocket asks for
+// a one-shot ticket — both are the service's own documented shapes, so there is
+// nothing left to refuse at construction time.
+func TestOpenAcceptsRemote(t *testing.T) {
+	a, err := Open(hermes.Config{URL: "http://192.168.1.9:9119", Token: "t"})
+	if err != nil {
+		t.Fatalf("Open refused a remote endpoint: %v", err)
 	}
-	if !strings.Contains(err.Error(), "loopback") {
-		t.Errorf("err = %v, want it to explain the loopback requirement", err)
+	defer a.Close()
+	if got := a.Endpoint(); got != "http://192.168.1.9:9119" {
+		t.Errorf("Endpoint() = %q, want the configured URL", got)
+	}
+}
+
+// TestOpenRefusesPasswordModeUntilImplemented: the account + password flow is
+// the next milestone. A config that asks for it gets one sentence naming the
+// setting and the way that works today — not a mysterious 401 from the service.
+func TestOpenRefusesPasswordModeUntilImplemented(t *testing.T) {
+	_, err := Open(hermes.Config{URL: "https://her.hermes.example", AuthMode: hermes.AuthPassword})
+	if err == nil {
+		t.Fatal("Open accepted auth mode password, which has no implementation")
+	}
+	for _, want := range []string{"not implemented yet", "session token", "Authentication"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want it to mention %q", err, want)
+		}
 	}
 }
 

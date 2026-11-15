@@ -34,7 +34,45 @@ const DefaultURL = "http://127.0.0.1:9119"
 const (
 	URLEnv   = "ROOST_HERMES_URL"
 	TokenEnv = "ROOST_HERMES_TOKEN"
+	// AuthEnv selects the credential mechanism (M50-H22). It exists because the
+	// CLI has no --hermes-auth flag on purpose: the flag set is compared
+	// byte-for-byte against older builds (docs/M41-C7.md), and a mode is a
+	// setting, not a per-invocation choice.
+	AuthEnv = "ROOST_HERMES_AUTH"
 )
+
+// The credential mechanisms roost knows. A Hermes instance publishes which ones
+// it accepts on the public `GET /api/status` (`auth_providers`); the two that
+// matter here are `session-token` (a fixed token the deployment was started
+// with) and `basic` (an account + password login).
+const (
+	// AuthAuto lets the service decide: the token is tried first, and when the
+	// instance only offers an interactive login the failure explains that
+	// instead of complaining about a loopback address.
+	AuthAuto = "auto"
+	// AuthToken is the deployment session token. It is the only mode a
+	// non-loopback endpoint can use without a human typing a password.
+	AuthToken = "token"
+	// AuthPassword is the account + password (PKCE) flow. Named here so a
+	// settings file written for the next milestone is understood and refused
+	// with a sentence, instead of being silently treated as a token.
+	AuthPassword = "password"
+)
+
+// NormalizeAuthMode maps what a person (or a settings file) wrote onto one of
+// the three modes. The aliases are the provider names the service itself uses,
+// so a value copied out of `/api/status` is understood.
+func NormalizeAuthMode(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", AuthAuto:
+		return AuthAuto, nil
+	case AuthToken, "session-token", "session_token":
+		return AuthToken, nil
+	case AuthPassword, "basic", "account", "password-login":
+		return AuthPassword, nil
+	}
+	return "", fmt.Errorf("unknown auth mode %q (want %s, %s or %s)", raw, AuthToken, AuthPassword, AuthAuto)
+}
 
 // SettingsRelPath is where roost's own settings live, relative to the user
 // config dir (~/.config on Linux, ~/Library/Application Support on macOS,
@@ -48,8 +86,14 @@ type Config struct {
 	URL   string
 	Token string
 
-	URLSource   string // "--hermes-url", "env ROOST_HERMES_URL", "settings <path>", "default"
-	TokenSource string // "--hermes-token", "env ROOST_HERMES_TOKEN", "settings <path>", "none"
+	// AuthMode is one of AuthAuto/AuthToken/AuthPassword ("" means auto). It
+	// only changes *how* a credential is sent and what a refusal says: the
+	// transport is the same REST + JSON-RPC surface either way.
+	AuthMode string
+
+	URLSource      string // "--hermes-url", "env ROOST_HERMES_URL", "settings <path>", "default"
+	TokenSource    string // "--hermes-token", "env ROOST_HERMES_TOKEN", "settings <path>", "none"
+	AuthModeSource string // "env ROOST_HERMES_AUTH", "settings <path>", "default"
 
 	// SettingsPath is the settings file that was consulted ("" when the user
 	// config dir could not be resolved).
@@ -113,6 +157,22 @@ func LoadConfigFrom(flagURL, flagToken string, getenv func(string) string, setti
 	default:
 		cfg.TokenSource = "none"
 	}
+
+	// The auth mode is a setting, never a flag (see AuthEnv).
+	rawMode := ""
+	switch {
+	case strings.TrimSpace(getenv(AuthEnv)) != "":
+		rawMode, cfg.AuthModeSource = getenv(AuthEnv), "env "+AuthEnv
+	case settings.Auth() != "":
+		rawMode, cfg.AuthModeSource = settings.Auth(), "settings "+settingsPath
+	default:
+		cfg.AuthModeSource = "default"
+	}
+	mode, err := NormalizeAuthMode(rawMode)
+	if err != nil {
+		return Config{}, fmt.Errorf("hermes: %s: %w", cfg.AuthModeSource, err)
+	}
+	cfg.AuthMode = mode
 	return cfg, nil
 }
 
@@ -160,9 +220,10 @@ func (c Config) Port() string {
 	return "80"
 }
 
-// IsLoopback reports whether the endpoint is on this machine. A non-loopback
-// service needs a password/ticket flow (docs/HERMES-API.md §3), which roost
-// does not implement yet, so the adapter says so instead of failing obscurely.
+// IsLoopback reports whether the endpoint is on this machine. It decides *how*
+// the token travels (docs/HERMES-API.md §3): a loopback instance accepts the
+// legacy `X-Hermes-Session-Token` header, a remote one is behind the dashboard
+// gate and wants `Authorization: Bearer` plus a one-shot WebSocket ticket.
 func (c Config) IsLoopback() bool {
 	u, err := url.Parse(c.URL)
 	if err != nil {
@@ -185,9 +246,11 @@ type settingsFile struct {
 	Hermes struct {
 		URL   string `json:"url"`
 		Token string `json:"token"`
+		Auth  string `json:"auth"`
 	} `json:"hermes"`
 	HermesURL   string `json:"hermes_url"`
 	HermesToken string `json:"hermes_token"`
+	HermesAuth  string `json:"hermes_auth"`
 }
 
 func (s settingsFile) URL() string {
@@ -202,6 +265,13 @@ func (s settingsFile) Token() string {
 		return v
 	}
 	return strings.TrimSpace(s.HermesToken)
+}
+
+func (s settingsFile) Auth() string {
+	if v := strings.TrimSpace(s.Hermes.Auth); v != "" {
+		return v
+	}
+	return strings.TrimSpace(s.HermesAuth)
 }
 
 // readSettings reads the settings file. A missing file is not an error (that is

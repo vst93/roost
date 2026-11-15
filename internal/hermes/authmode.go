@@ -92,12 +92,30 @@ func TokenModeCommand(cfg Config) (command, url string) {
 		"http://127.0.0.1:" + port
 }
 
+// AuthProviders renders /api/status' `auth_providers` for a human: the list the
+// service itself publishes, or "" when it published none.
+func AuthProviders(st Status) string {
+	if len(st.AuthProviders) == 0 {
+		return ""
+	}
+	return strings.Join(st.AuthProviders, ", ")
+}
+
 // UnauthorizedHint explains a 401/403 with the service's own facts. ok is false
 // when the service said nothing better than "refused" — a hint that cannot be
 // acted on is worse than none (docs/PRINCIPLES.md rule 9).
 //
 // It does two public reads at most (the status endpoint, and nothing else): the
 // refusal body is already in err.
+//
+// Three cases, and the third one is the whole point of M50-H22:
+//
+//  1. an interactive-login instance with no token configured → the session
+//     token is the way in, and the hint hands over the command that starts a
+//     token-mode instance beside it;
+//  2. a token was sent and refused → say what the token must be;
+//  3. a token was sent to a *remote* endpoint and refused → the same advice, but
+//     it must not pretend the loopback rule applies (that was the old wall).
 func (c *REST) UnauthorizedHint(ctx context.Context, cfg Config, err error) (string, bool) {
 	if !IsUnauthorized(err) {
 		return "", false
@@ -123,8 +141,8 @@ func (c *REST) UnauthorizedHint(ctx context.Context, cfg Config, err error) (str
 		cmd, url := TokenModeCommand(cfg)
 		facts := "this service wants an interactive login"
 		var detail []string
-		if stErr == nil && len(st.AuthProviders) > 0 {
-			detail = append(detail, "auth_providers: "+strings.Join(st.AuthProviders, ", "))
+		if p := AuthProviders(st); p != "" {
+			detail = append(detail, "auth_providers: "+p)
 		}
 		if refusal.LoginURL != "" {
 			detail = append(detail, "login_url: "+refusal.LoginURL)
@@ -132,15 +150,34 @@ func (c *REST) UnauthorizedHint(ctx context.Context, cfg Config, err error) (str
 		if len(detail) > 0 {
 			facts += " (" + strings.Join(detail, " · ") + ")"
 		}
-		return fmt.Sprintf("%s, and no token is configured — roost only speaks the loopback session "+
-			"token, which such an instance never hands out. The session token works on its own, so "+
-			"start a second instance next to it: %s  then point roost at it: --hermes-url %s "+
-			"--hermes-token '<same token>'", facts, cmd, url), true
+		return fmt.Sprintf("%s, and no token is configured. Two ways in: paste the deployment's session "+
+			"token (settings → Authentication → Token; the instance was started with "+
+			"HERMES_DASHBOARD_SESSION_TOKEN=…), or start a second instance next to this one: %s  then "+
+			"point roost at it: --hermes-url %s --hermes-token '<same token>'", facts, cmd, url), true
 	}
 	if sentToken {
-		return "the token was refused. It must be the value the service was started with " +
-			"(HERMES_DASHBOARD_SESSION_TOKEN=… hermes serve --skip-build); pass the same value to " +
-			"--hermes-token / $ROOST_HERMES_TOKEN / ~/.config/roost/settings.json", true
+		where := "the token was refused. It must be the value the service was started with " +
+			"(HERMES_DASHBOARD_SESSION_TOKEN=… hermes serve --skip-build)"
+		if !cfg.IsLoopback() {
+			where = fmt.Sprintf("the token was refused by %s. A remote dashboard takes the same deployment "+
+				"session token, sent as `Authorization: Bearer`; check that the value matches the one the "+
+				"instance was started with (HERMES_DASHBOARD_SESSION_TOKEN=…)", cfg.URL)
+		}
+		var detail []string
+		if p := AuthProviders(st); p != "" {
+			detail = append(detail, "auth_providers: "+p)
+		}
+		if refusal.Reason != "" {
+			detail = append(detail, "reason: "+refusal.Reason)
+		}
+		if len(detail) > 0 {
+			where += " (" + strings.Join(detail, " · ") + ")"
+		}
+		if interactive {
+			where += "; this instance also accepts an account + password login, which roost cannot drive yet " +
+				"(settings → Authentication → Token for now)"
+		}
+		return where + ". Paste it in settings → Hermes → Token, or pass --hermes-token / $ROOST_HERMES_TOKEN", true
 	}
 	return "", false
 }

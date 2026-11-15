@@ -99,6 +99,15 @@ const (
 	openSettingsLabel = "Open settings"
 	retryLabel        = "Retry"
 
+	// M50-H22: the sentence under the Hermes token field. Two mechanisms, said
+	// plainly, because the token field is the only one the panel has: a local
+	// instance and a remote dashboard both take the deployment session token
+	// (the remote one over Bearer, which roost chooses by itself), and the
+	// account + password login is named as not-yet so nobody hunts for a field
+	// that is not there.
+	hermesAuthNote = "Token works locally and remotely: a remote dashboard takes the same " +
+		"deployment session token. Account + password login: next release."
+
 	// The connect guidance (M3-H6 §3): what the main area says when nothing
 	// answered. The command under it is the copyable one from settings.go, and
 	// the two buttons are the two ways out. The last two are the second sentence

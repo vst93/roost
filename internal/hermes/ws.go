@@ -169,19 +169,20 @@ type Conn struct {
 // and starts the read and heartbeat loops. Events that arrive before Begin are
 // held in a backlog so a caller can resume its sessions first.
 func Dial(ctx context.Context, cfg Config, h Handlers) (*Conn, error) {
-	wsURL, err := wsURL(cfg)
-	if err != nil {
-		return nil, err
+	conn, resp, err := dialWS(ctx, cfg, "token", cfg.Token)
+	if err != nil && needsTicket(resp, err) {
+		// The gated dashboard refuses `?token=` on some deployments and hands
+		// out one-shot tickets instead (docs/HERMES-API.md §3). Asking for one
+		// is the documented path, so a 401 here is not a dead end.
+		ticket, tErr := NewREST(cfg).Ticket(ctx)
+		if tErr != nil {
+			// The ticket endpoint's own refusal is the more useful error: it
+			// says whether the token was wrong (401) or the route is missing
+			// (404, an instance without the gate).
+			return nil, tErr
+		}
+		conn, resp, err = dialWS(ctx, cfg, "ticket", ticket.Ticket)
 	}
-	header := http.Header{}
-	if cfg.Token != "" {
-		header.Set("X-Hermes-Session-Token", cfg.Token)
-	}
-	opts, err := dialOptions(header)
-	if err != nil {
-		return nil, err
-	}
-	conn, resp, err := websocket.Dial(ctx, wsURL, opts)
 	if err != nil {
 		if resp != nil {
 			return nil, &UnreachableError{URL: cfg.URL, Err: fmt.Errorf("%v (HTTP %d)", err, resp.StatusCode)}
@@ -207,9 +208,49 @@ func Dial(ctx context.Context, cfg Config, h Handlers) (*Conn, error) {
 	return c, nil
 }
 
-// wsURL turns the http(s) base into the ws(s) endpoint with the token in the
-// query string, which is the form the gateway documents (`/api/ws?token=…`).
-func wsURL(cfg Config) (string, error) {
+// needsTicket reports whether a failed handshake is the gate refusing a query
+// token, which is the one case a ticket can fix. 401 is the HTTP answer (and
+// the only one websocket.Dial reports, as "got 401"); 4401 is the WebSocket
+// close code the gateway uses for the same refusal.
+func needsTicket(resp *http.Response, err error) bool {
+	if resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
+		return true
+	}
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "401") || strings.Contains(msg, "403")
+}
+
+// dialWS performs one handshake attempt with the credential in the query under
+// param (`token` or `ticket`). The token also rides in a header, which is what a
+// loopback instance reads; a browser cannot set headers, but roost is never a
+// browser here (wsopts_js.go refuses that case outright).
+func dialWS(ctx context.Context, cfg Config, param, value string) (*websocket.Conn, *http.Response, error) {
+	wsURL, err := wsURL(cfg, param, value)
+	if err != nil {
+		return nil, nil, err
+	}
+	header := http.Header{}
+	if cfg.Token != "" {
+		if cfg.IsLoopback() {
+			header.Set("X-Hermes-Session-Token", cfg.Token)
+		} else {
+			header.Set("Authorization", "Bearer "+cfg.Token)
+		}
+	}
+	opts, err := dialOptions(header)
+	if err != nil {
+		return nil, nil, err
+	}
+	return websocket.Dial(ctx, wsURL, opts)
+}
+
+// wsURL turns the http(s) base into the ws(s) endpoint. The credential is in the
+// query string under the name the gateway documents: `?token=` for the session
+// token, `?ticket=` for the one-shot ticket from /api/auth/ws-ticket.
+func wsURL(cfg Config, param, value string) (string, error) {
 	u, err := url.Parse(cfg.URL)
 	if err != nil {
 		return "", fmt.Errorf("hermes: parse %q: %w", cfg.URL, err)
@@ -223,9 +264,9 @@ func wsURL(cfg Config) (string, error) {
 		return "", fmt.Errorf("hermes: unsupported scheme %q", u.Scheme)
 	}
 	u.Path = strings.TrimSuffix(u.Path, "/") + "/api/ws"
-	if cfg.Token != "" {
+	if param != "" && value != "" {
 		q := u.Query()
-		q.Set("token", cfg.Token)
+		q.Set(param, value)
 		u.RawQuery = q.Encode()
 	}
 	return u.String(), nil

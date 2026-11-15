@@ -84,6 +84,7 @@ func cmdConnect(ctx context.Context, args []string) error {
 			URL          string `json:"url"`
 			URLSource    string `json:"url_source"`
 			TokenSource  string `json:"token_source"`
+			Credential   string `json:"credential"`
 			Version      string `json:"version"`
 			AuthRequired bool   `json:"auth_required"`
 			Sessions     int    `json:"sessions"`
@@ -93,6 +94,7 @@ func cmdConnect(ctx context.Context, args []string) error {
 			URL:          cfg.URL,
 			URLSource:    cfg.URLSource,
 			TokenSource:  cfg.TokenSource,
+			Credential:   hermesapi.CredentialKind(cfg),
 			Version:      health.Version,
 			AuthRequired: health.AuthRequired,
 			Sessions:     total,
@@ -106,6 +108,11 @@ func cmdConnect(ctx context.Context, args []string) error {
 		fmt.Printf("version: %s\n", health.Version)
 	}
 	fmt.Printf("auth:    %v (token from %s)\n", health.AuthRequired, cfg.TokenSource)
+	// M50-H22: which credential mechanism this endpoint actually uses. The
+	// value is a description, never the token; a remote dashboard and a local
+	// instance take the same secret over different headers, and that difference
+	// is the one thing that explains a 401 from one but not the other.
+	fmt.Printf("sent:    %s\n", hermesapi.CredentialKind(cfg))
 	fmt.Printf("sessions: %d (foreground; %d in this page)\n", total, len(sessions))
 	if warn := hermesapi.SettingsPermWarning(cfg.SettingsPath); warn != "" {
 		fmt.Fprintf(os.Stderr, "warning: %s\n", warn)

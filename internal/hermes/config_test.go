@@ -186,3 +186,67 @@ func TestIsLoopback(t *testing.T) {
 		}
 	}
 }
+
+// TestAuthMode: the mode is a setting (env or roost's own file), never a flag —
+// the CLI's flag set is compared byte-for-byte against older builds
+// (docs/M41-C7.md), so a new flag would break that check for a value that is
+// chosen once, not per invocation.
+func TestAuthMode(t *testing.T) {
+	t.Run("defaults to auto", func(t *testing.T) {
+		cfg, err := LoadConfigFrom("", "", env(nil), filepath.Join(t.TempDir(), "absent.json"))
+		if err != nil {
+			t.Fatalf("LoadConfigFrom: %v", err)
+		}
+		if cfg.AuthMode != AuthAuto || cfg.AuthModeSource != "default" {
+			t.Errorf("mode = %q (%s), want auto (default)", cfg.AuthMode, cfg.AuthModeSource)
+		}
+	})
+
+	t.Run("settings", func(t *testing.T) {
+		path := writeSettings(t, `{"hermes":{"url":"https://her.example.test","token":"t","auth":"token"}}`, 0o600)
+		cfg, err := LoadConfigFrom("", "", env(nil), path)
+		if err != nil {
+			t.Fatalf("LoadConfigFrom: %v", err)
+		}
+		if cfg.AuthMode != AuthToken || !strings.HasPrefix(cfg.AuthModeSource, "settings ") {
+			t.Errorf("mode = %q (%s), want token from the settings file", cfg.AuthMode, cfg.AuthModeSource)
+		}
+	})
+
+	t.Run("env beats settings", func(t *testing.T) {
+		path := writeSettings(t, `{"hermes":{"auth":"password"}}`, 0o600)
+		cfg, err := LoadConfigFrom("", "", env(map[string]string{AuthEnv: "token"}), path)
+		if err != nil {
+			t.Fatalf("LoadConfigFrom: %v", err)
+		}
+		if cfg.AuthMode != AuthToken || cfg.AuthModeSource != "env "+AuthEnv {
+			t.Errorf("mode = %q (%s), want the environment's", cfg.AuthMode, cfg.AuthModeSource)
+		}
+	})
+
+	t.Run("provider names are understood", func(t *testing.T) {
+		// A value copied out of /api/status' auth_providers must not be a typo.
+		for _, tc := range []struct{ in, want string }{
+			{"session-token", AuthToken},
+			{"basic", AuthPassword},
+			{"password-login", AuthPassword},
+			{"AUTO", AuthAuto},
+		} {
+			got, err := NormalizeAuthMode(tc.in)
+			if err != nil || got != tc.want {
+				t.Errorf("NormalizeAuthMode(%q) = %q, %v; want %q", tc.in, got, err, tc.want)
+			}
+		}
+	})
+
+	t.Run("an unknown mode is an error, not a guess", func(t *testing.T) {
+		path := writeSettings(t, `{"hermes":{"auth":"kerberos"}}`, 0o600)
+		_, err := LoadConfigFrom("", "", env(nil), path)
+		if err == nil || !strings.Contains(err.Error(), "unknown auth mode") {
+			t.Fatalf("err = %v, want a complaint naming the setting", err)
+		}
+		if !strings.Contains(err.Error(), "kerberos") {
+			t.Errorf("err = %v, want the offending value quoted", err)
+		}
+	})
+}

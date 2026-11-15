@@ -65,6 +65,12 @@ func (r probeResult) message() string {
 // testHermes is the Hermes section's Test connection. It goes through the same
 // REST client roostd uses (internal/hermes), so the panel cannot disagree with
 // the command line about what the service answered.
+//
+// Three requests, and the third one is the point (M50-H22): `/api/status` is
+// public and lists the `auth_providers` the instance accepts. That is what turns
+// "the token was refused" into "this instance wants an account + password", and
+// what lets the panel say which mechanism roost actually used instead of leaving
+// the user to guess why a remote dashboard answered 200 for someone else.
 func testHermes(ctx context.Context, c endpoint) probeResult {
 	cfg := hermesapi.Config{URL: c.URL, Token: c.Token}
 	rest := hermesapi.NewREST(cfg)
@@ -78,16 +84,64 @@ func testHermes(ctx context.Context, c endpoint) probeResult {
 	if err != nil {
 		return hermesFailed(c, err)
 	}
+	// Status is public, so a failure here is not the user's problem: an older
+	// gateway without the route simply gets no providers line.
+	status, statusErr := rest.Status(ctx)
 	_, total, err := rest.SessionsPage(ctx, 1, nil)
 	if err != nil {
-		return hermesFailed(c, err)
+		return hermesFailedWith(c, cfg, status, err)
 	}
-	return probeResult{OK: true, Text: probeOK(health.Version, total)}
+	return probeResult{OK: true, Text: hermesOK(health.Version, total, cfg, status, statusErr == nil)}
+}
+
+// hermesOK is the success line: what answered, how many sessions it has, which
+// credentials it accepts, and which one roost sent.
+func hermesOK(version string, sessions int, cfg hermesapi.Config, st hermesapi.Status, haveStatus bool) string {
+	line := probeOK(version, sessions)
+	if haveStatus {
+		if p := hermesapi.AuthProviders(st); p != "" {
+			line += " · providers: " + p
+		}
+	}
+	line += " · sent: " + credentialShort(cfg)
+	return line
+}
+
+// credentialShort names the mechanism without the long parenthetical
+// hermesapi.CredentialKind carries for a CLI banner.
+func credentialShort(cfg hermesapi.Config) string {
+	switch {
+	case cfg.Token == "":
+		return "no credential"
+	case cfg.IsLoopback():
+		return "session token (local header)"
+	default:
+		return "session token (Bearer)"
+	}
 }
 
 // hermesFailed is the Hermes section's failure: one sentence, and the command
 // that starts the service on the port the field names.
 func hermesFailed(c endpoint, err error) probeResult {
+	return hermesFailedWith(c, hermesapi.Config{URL: c.URL, Token: c.Token}, hermesapi.Status{}, err)
+}
+
+// hermesFailedWith is hermesFailed with the service's own facts in hand, so a
+// refused credential gets the explanation that matches *this* instance
+// (internal/hermes/authmode.go) instead of the start-it command.
+func hermesFailedWith(c endpoint, cfg hermesapi.Config, st hermesapi.Status, err error) probeResult {
+	if hermesapi.IsUnauthorized(err) {
+		// The adapter's own words: providers, login page, and the fix that fits
+		// (a token, or the account + password login roost cannot drive yet).
+		rest := hermesapi.NewREST(cfg)
+		defer rest.Close()
+		rest.SetTimeout(probeTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+		defer cancel()
+		if hint, ok := rest.UnauthorizedHint(ctx, cfg, err); ok {
+			return probeResult{Text: hint}
+		}
+	}
 	return probeResult{Text: hermesReason(c.URL, err), Command: hermesStartCommand(c.URL)}
 }
 

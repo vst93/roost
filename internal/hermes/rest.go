@@ -20,7 +20,11 @@ import (
 type REST struct {
 	base  string
 	token string
-	hc    *http.Client
+	// loopback decides how the token travels (M50-H22): a local instance takes
+	// the legacy `X-Hermes-Session-Token` header it always took, a remote one
+	// sits behind the dashboard gate and wants `Authorization: Bearer`.
+	loopback bool
+	hc       *http.Client
 	// timeout bounds one request when the caller's context has no deadline.
 	timeout time.Duration
 }
@@ -34,9 +38,10 @@ const DefaultRESTTimeout = 20 * time.Second
 // retried behind the user's back).
 func NewREST(cfg Config) *REST {
 	return &REST{
-		base:    cfg.URL,
-		token:   cfg.Token,
-		timeout: DefaultRESTTimeout,
+		base:     cfg.URL,
+		token:    cfg.Token,
+		loopback: cfg.IsLoopback(),
+		timeout:  DefaultRESTTimeout,
 		hc: &http.Client{
 			Transport: &http.Transport{
 				Proxy:               nil, // never route an agent's traffic through anything
@@ -47,7 +52,41 @@ func NewREST(cfg Config) *REST {
 	}
 }
 
-// SetTimeout overrides the per-request bound (tests use a short one).
+// Authorize adds the credential to one request. Two shapes, decided by the
+// endpoint and nothing else (docs/HERMES-API.md §3):
+//
+//	loopback  X-Hermes-Session-Token: <token>   the header the local dashboard
+//	                                            has always accepted
+//	remote    Authorization: Bearer <token>     the dashboard gate's own scheme
+//
+// Sending the legacy header to a remote instance is what used to happen, and a
+// gated deployment rejects it on most routes; sending Bearer to a loopback one
+// happens to work on 0.23.1 but is not the documented local shape, so each
+// endpoint gets exactly one.
+func (c *REST) Authorize(req *http.Request) {
+	if c.token == "" {
+		return
+	}
+	if c.loopback {
+		req.Header.Set("X-Hermes-Session-Token", c.token)
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+}
+
+// CredentialKind names, for a settings panel and a CLI banner, which mechanism
+// this endpoint actually uses. It never contains the token itself.
+func CredentialKind(cfg Config) string {
+	switch {
+	case cfg.Token == "":
+		return "none"
+	case cfg.IsLoopback():
+		return "session token (X-Hermes-Session-Token, loopback)"
+	default:
+		return "session token (Authorization: Bearer, remote)"
+	}
+}
+
 func (c *REST) SetTimeout(d time.Duration) {
 	if d > 0 {
 		c.timeout = d
@@ -319,10 +358,7 @@ func (c *REST) get(ctx context.Context, path string, q url.Values, out any) erro
 		return fmt.Errorf("hermes: build %s: %w", path, err)
 	}
 	req.Header.Set("Accept", "application/json")
-	if c.token != "" {
-		// Header name fixed by the service (docs/HERMES-API.md §3).
-		req.Header.Set("X-Hermes-Session-Token", c.token)
-	}
+	c.Authorize(req)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -356,6 +392,76 @@ func (c *REST) get(ctx context.Context, path string, q url.Values, out any) erro
 		return fmt.Errorf("hermes: GET %s: decode: %w (body: %s)", path, err, truncateBody(body, 300))
 	}
 	return nil
+}
+
+// WSTicket is one short-lived credential for the WebSocket, from
+// `POST /api/auth/ws-ticket` (docs/HERMES-API.md §3, verified against the
+// remote dashboard on 2026-11-16: 200 `{ticket, ttl_seconds:30}`).
+//
+// Why a ticket exists at all: a browser cannot put a header on a WebSocket
+// handshake, and a long-lived token in a URL ends up in access logs and
+// `Referer`. The ticket is the service's own answer to that, so roost uses it
+// instead of building a `?token=` URL out of an account credential.
+type WSTicket struct {
+	Ticket     string `json:"ticket"`
+	TTLSeconds int    `json:"ttl_seconds"`
+}
+
+// Ticket implements POST /api/auth/ws-ticket with the token as Bearer.
+// It always sends Bearer, on loopback too: this route is part of the dashboard
+// gate, and the gate speaks Bearer (the legacy header is accepted there as a
+// courtesy, not as the documented shape).
+func (c *REST) Ticket(ctx context.Context) (WSTicket, error) {
+	var out WSTicket
+	if c.base == "" {
+		return out, errors.New("hermes: no base URL configured")
+	}
+	if _, ok := ctx.Deadline(); !ok && c.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.timeout)
+		defer cancel()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/auth/ws-ticket", nil)
+	if err != nil {
+		return out, fmt.Errorf("hermes: build ws-ticket request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return out, fmt.Errorf("hermes: POST /api/auth/ws-ticket: %w", ctx.Err())
+		}
+		var ne net.Error
+		if errors.As(err, &ne) || isDialError(err) {
+			return out, &UnreachableError{URL: c.base, Err: err}
+		}
+		return out, fmt.Errorf("hermes: POST /api/auth/ws-ticket: %w", err)
+	}
+	defer resp.Body.Close()
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if readErr != nil {
+		return out, fmt.Errorf("hermes: POST /api/auth/ws-ticket: read body: %w", readErr)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return out, &HTTPError{
+			Method: http.MethodPost,
+			Path:   "/api/auth/ws-ticket",
+			Status: resp.StatusCode,
+			Body:   truncateBody(body, 300),
+			Detail: detailOf(body),
+		}
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return out, fmt.Errorf("hermes: POST /api/auth/ws-ticket: decode: %w (body: %s)", err, truncateBody(body, 300))
+	}
+	if out.Ticket == "" {
+		return out, fmt.Errorf("hermes: POST /api/auth/ws-ticket: the service answered without a ticket (body: %s)",
+			truncateBody(body, 300))
+	}
+	return out, nil
 }
 
 // isDialError reports a transport-level failure (refused, unreachable, DNS)
