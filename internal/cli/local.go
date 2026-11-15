@@ -116,14 +116,22 @@ func cmdSessions(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("sessions", flag.ContinueOnError)
 	var (
 		cf         commonFlags
+		hf         hubFlags
 		limit      int
 		background bool
 	)
 	cf.register(fs)
+	hf.register(fs)
 	fs.IntVar(&limit, "limit", 0, "maximum sessions (0 = all)")
 	fs.BoolVar(&background, "include-background", false, "also list cron/subagent sessions")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if hf.url != "" {
+		if err := localOnly(fs, "sessions", "hermes-url", "hermes-token"); err != nil {
+			return err
+		}
+		return sessionsViaHub(ctx, hf, hubAgentName(fs, cf), "sessions", limit, background)
 	}
 	a, closeFn, err := openFor(cf)
 	if err != nil {
@@ -164,12 +172,14 @@ func cmdTranscript(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("transcript", flag.ContinueOnError)
 	var (
 		cf      commonFlags
+		hf      hubFlags
 		id      string
 		sinceID int64
 		limit   int
 		expand  bool
 	)
 	cf.register(fs)
+	hf.register(fs)
 	fs.StringVar(&id, "id", "", "session id (required)")
 	fs.Int64Var(&sinceID, "since-id", 0, "resume after this messages.id cursor")
 	fs.IntVar(&limit, "limit", 0, "maximum message rows (0 = all)")
@@ -179,6 +189,12 @@ func cmdTranscript(ctx context.Context, args []string) error {
 	}
 	if id == "" {
 		return errors.New("transcript: --id is required")
+	}
+	if hf.url != "" {
+		if err := localOnly(fs, "transcript", "hermes-url", "hermes-token"); err != nil {
+			return err
+		}
+		return transcriptViaHub(ctx, hf, hubAgentName(fs, cf), "transcript", id, sinceID, limit, expand)
 	}
 	a, closeFn, err := openFor(cf)
 	if err != nil {
@@ -234,6 +250,7 @@ func cmdSend(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("send", flag.ContinueOnError)
 	var (
 		cf       commonFlags
+		hf       hubFlags
 		id       string
 		text     string
 		cwd      string
@@ -247,6 +264,7 @@ func cmdSend(ctx context.Context, args []string) error {
 		codexEx  string
 	)
 	cf.register(fs)
+	hf.register(fs)
 	fs.StringVar(&id, "id", "", "session id to send to (mutually exclusive with --new)")
 	fs.BoolVar(&newSess, "new", false, "start a new session instead of resuming one")
 	fs.StringVar(&cwd, "cwd", "", "working directory for --new")
@@ -273,6 +291,23 @@ func cmdSend(ctx context.Context, args []string) error {
 		return errors.New("send: --cwd only applies to --new")
 	case text == "":
 		return errors.New("send: --text is required")
+	}
+	// --hub runs the turn in the hub process, so the flags that describe a local
+	// child process or a local pane are refused instead of ignored: a `--dry-run`
+	// that printed nothing would look like a command line that ran.
+	if hf.url != "" {
+		if err := localOnly(fs, "send", "hermes-url", "hermes-token", "source", "allow-non-git", "dry-run", "probe-workspace", "codex-bin"); err != nil {
+			return err
+		}
+		return sendViaHub(ctx, hf, hubAgentName(fs, cf), "send", sendVia{
+			id:         id,
+			newSession: newSess,
+			text:       text,
+			cwd:        cwd,
+			timeout:    timeout,
+			stream:     stream,
+			jsonOut:    cf.json,
+		})
 	}
 	// herdr types into a live pane, so the workspace that may be typed into has
 	// to be named before anything is opened. Refusing here (not in the adapter)

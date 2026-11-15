@@ -110,6 +110,11 @@ func usage() {
   roostd connect    --agent hermes [--hermes-url U] [--hermes-token T] [--json]
   roostd sessions   --agent hermes|codex|herdr|claude --json [--limit N] [--include-background]
   roostd transcript --agent hermes|codex|herdr|claude --id ID --json [--since-id N] [--limit N] [--expand]
+  roostd sessions   --hub http://127.0.0.1:7799 [--token T] [--agent NAME] [--limit N] [--include-background]
+  roostd transcript --hub http://127.0.0.1:7799 [--token T] [--agent NAME] --id ID [--since-id N]
+                    [--limit N] [--expand]
+  roostd send       --hub http://127.0.0.1:7799 [--token T] [--agent NAME] --id ID --text T [--json]
+  roostd send       --hub http://127.0.0.1:7799 [--token T] [--agent NAME] --new [--cwd DIR] --text T [--json]
   roostd search     --agent hermes --q KW --json [--limit N] [--source L]
   roostd send       --agent hermes|codex --id ID --text T [--json|--stream] [--timeout 300s]
   roostd send       --agent hermes|codex --new [--cwd DIR] --text T [--json|--stream] [--source L]
@@ -137,11 +142,21 @@ SQLite session store and there is no read-only fallback (docs/PRINCIPLES.md
 rule 9): when the service is not there, the command fails and prints the one line
 that starts it.
 
+--hub reads through a running hub instead of this machine's agent files, which
+is what makes the CLI usable from a laptop that has no agent installed: sessions,
+transcript and send then answer about the machine serving the hub, with the same
+JSON on stdout as the local path (the hub's envelope is unwrapped, so a script
+keeps working). --agent NAME names which of the hub's agents is meant and
+defaults to its primary. The flags that describe something local are refused with
+--hub rather than ignored: --hermes-url/--hermes-token, and for send also
+--stream, --dry-run, --allow-non-git, --source, --probe-workspace, --codex-bin.
+
 There are two different --agent flags: on the commands that read an agent
 directly it picks the local adapter (hermes|codex|herdr|claude); on the commands
 that talk to a hub (agents|approvals|approve) it picks which of the hub's agents
 the command is about — empty means the primary one, and GET /api/v1/agents says
-which names exist.
+which names exist. sessions/transcript/send take the hub meaning when --hub is
+given and the local one otherwise.
 
 The endpoint is resolved as: --hermes-url/--hermes-token, then
 $ROOST_HERMES_URL/$ROOST_HERMES_TOKEN, then ~/.config/roost/settings.json

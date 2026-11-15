@@ -238,6 +238,16 @@ func hubToken(flagValue string) string {
 // body. A hub error is returned with its code/message/hint intact: the point of
 // the hub envelope is that a client does not have to invent prose for a 503.
 func hubCall(ctx context.Context, base, token, method, path string, in any) ([]byte, error) {
+	return hubCallTimeout(ctx, base, token, method, path, in, 30*time.Second)
+}
+
+// hubCallTimeout is hubCall with the caller's own client deadline. Only the
+// commands that wait for an agent turn pass one: a send is bounded by
+// --timeout, and a 30 s client timeout would cut every real turn short.
+func hubCallTimeout(ctx context.Context, base, token, method, path string, in any, timeout time.Duration) ([]byte, error) {
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
 	u, err := url.Parse(base)
 	if err != nil {
 		return nil, fmt.Errorf("hub: bad --hub URL: %w", err)
@@ -245,7 +255,14 @@ func hubCall(ctx context.Context, base, token, method, path string, in any) ([]b
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, fmt.Errorf("hub: --hub must be http(s), got %q", u.Scheme)
 	}
-	u.Path = strings.TrimRight(u.Path, "/") + path
+	// A path may carry its query ("?limit=3"): the query belongs in
+	// RawQuery, not in Path, or the hub sees one long percent-encoded segment
+	// and answers 404.
+	rel, raw, _ := strings.Cut(path, "?")
+	u.Path = strings.TrimRight(u.Path, "/") + rel
+	if raw != "" {
+		u.RawQuery = raw
+	}
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
@@ -264,7 +281,7 @@ func hubCall(ctx context.Context, base, token, method, path string, in any) ([]b
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := &http.Client{Timeout: timeout}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("hub: %w", err)
