@@ -213,6 +213,10 @@ func sessionsPane(s *state) ui.Node {
 		ui.Row(ui.Style{Gap: space1, Align: ui.AlignCenter},
 			ghostButton(ui.Val(settingsLabel), func() { s.openSettings() }, nil),
 		),
+		// M20-H11: which of the hub's agents the list below belongs to. Above
+		// the list, because it is what the list is list of. Absent for a hub
+		// with one adapter, and for every direct (non-hub) source.
+		agentsSection(s),
 		ui.Show(s.loading, func() ui.Node {
 			return ui.Text(ui.Val("Loading…"), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1, Padding: ui.Symmetric(0, space1)})
 		}),
@@ -224,6 +228,73 @@ func sessionsPane(s *state) ui.Node {
 			Style:      ui.Style{Grow: 1},
 		}, rows, sideItem.key, sideRow(s)),
 	)
+}
+
+// agentsSection is the hub's adapters in the sidebar (M20-H11): one row per
+// agent the hub said it serves, the one this window reads in body text and a
+// filled dot, the others in metadata gray.
+//
+// It does not exist when there is nothing to choose: one adapter (the only kind
+// a direct source has), or a hub that did not answer GET /api/v1/agents. A
+// switch with one position would be a control that does nothing, and D0 rule 8
+// is about saying which channel you are on, not about decorating it.
+func agentsSection(s *state) ui.Node {
+	items := signal.Func(func() []hubAgent { return s.agents.Get() })
+	return ui.Show(signal.Func(func() bool { return len(s.agents.Get()) > 1 }), func() ui.Node {
+		return ui.Column(ui.Style{Gap: space1},
+			ui.Text(ui.Val(agentsLabel), ui.Style{
+				Font: fontMeta, Color: theme.Text3, Lines: 1, Padding: ui.Symmetric(0, space1),
+			}),
+			// The list's height follows the number of agents: a hub has as many
+			// as it was started with, and they are all shown (no scrolling inside
+			// a section this small).
+			ui.List(ui.ListProps{
+				Appearance: ui.ListBare,
+				Style: ui.StyleFunc(func() ui.Style {
+					return ui.Style{Height: ui.Pt(agentRowHeight * float32(len(s.agents.Get())))}
+				}),
+			}, items, func(a hubAgent) string { return a.key() }, agentRow(s)),
+		)
+	})
+}
+
+// agentRow is one adapter: its name, a dot when it is the one being read, and a
+// press that switches to it (main.go's selectAgent).
+func agentRow(s *state) func(item signal.Accessor[hubAgent], _ signal.Accessor[int]) ui.Node {
+	return func(item signal.Accessor[hubAgent], _ signal.Accessor[int]) ui.Node {
+		current := signal.Func(func() bool { return s.agentCurrent(item.Get()) })
+		return ui.View(ui.ViewProps{
+			OnPress: func() { s.selectAgent(item.Get().Name) },
+			Style: ui.Style{
+				Height:       ui.Pt(agentRowHeight),
+				Padding:      ui.Symmetric(0, space1),
+				Gap:          space1,
+				Align:        ui.AlignCenter,
+				CornerRadius: radiusRow,
+				Hovered:      hoverFill(),
+			},
+		},
+			ui.View(ui.ViewProps{Style: ui.StyleFunc(func() ui.Style {
+				st := ui.Style{
+					Width:        ui.Pt(statusDotSize),
+					Height:       ui.Pt(statusDotSize),
+					CornerRadius: radiusDot,
+					Shrink:       ui.NoShrink,
+				}
+				if current.Get() {
+					st.Background = theme.Text
+				}
+				return st
+			})}),
+			ui.Text(signal.Func(func() string { return item.Get().label() }), ui.StyleFunc(func() ui.Style {
+				st := ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1}
+				if current.Get() {
+					st.Color = theme.Text
+				}
+				return st
+			})),
+		)
+	}
 }
 
 // sideRow draws one row of the sidebar: a group's header, or a session.

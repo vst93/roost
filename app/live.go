@@ -67,10 +67,15 @@ type liveHandlers struct {
 // liveFeed is one hub's event stream: it connects, reads frames, and
 // reconnects until its context ends.
 type liveFeed struct {
-	base   string // no trailing slash
-	token  string
-	client *http.Client
-	on     liveHandlers
+	base  string // no trailing slash
+	token string
+	// apiRoot is where this feed's events live: /api/v1 for the primary agent,
+	// /api/v1/agents/{name} for one mounted beside it (M20-H11). A feed belongs
+	// to one agent for its whole life — switching agents replaces the feed —
+	// so a mounted agent's status frames cannot land on the primary's rows.
+	apiRoot string
+	client  *http.Client
+	on      liveHandlers
 	// min and max are the backoff's bounds (liveBackoffMin/Max; a test sets
 	// them to milliseconds).
 	min, max time.Duration
@@ -78,8 +83,8 @@ type liveFeed struct {
 	// Stats, for the report and for a log line when something is off. The feed
 	// has its own goroutine, so they are read under mu.
 	mu       sync.Mutex
-	connects int    // connections that opened
-	ignored  int    // frames of a type or shape this client does nothing with
+	connects int // connections that opened
+	ignored  int // frames of a type or shape this client does nothing with
 	lastErr  string
 	// lastID is the id of the newest frame this client has seen, sent back as
 	// Last-Event-ID so a reconnect resumes instead of re-reading (M17-H8).
@@ -89,14 +94,18 @@ type liveFeed struct {
 
 // newLiveFeed is the feed for a hub: the same base and token the HTTP source
 // uses, so there is one place a hub is addressed.
-func newLiveFeed(base, token string, on liveHandlers) *liveFeed {
+func newLiveFeed(base, token, apiRoot string, on liveHandlers) *liveFeed {
+	if apiRoot == "" {
+		apiRoot = "/api/v1"
+	}
 	return &liveFeed{
-		base:   base,
-		token:  strings.TrimSpace(token),
-		client: &http.Client{}, // no Client.Timeout: the stream is open-ended
-		on:     on,
-		min:    liveBackoffMin,
-		max:    liveBackoffMax,
+		base:    base,
+		token:   strings.TrimSpace(token),
+		apiRoot: apiRoot,
+		client:  &http.Client{}, // no Client.Timeout: the stream is open-ended
+		on:      on,
+		min:     liveBackoffMin,
+		max:     liveBackoffMax,
 	}
 }
 
@@ -141,7 +150,7 @@ func (f *liveFeed) run(ctx context.Context) {
 // how many complete frames it carried, which is what tells a working connection
 // from one that was refused (0 frames, an error at once).
 func (f *liveFeed) stream(ctx context.Context) (frames int, err error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.base+"/api/v1/events", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.base+f.apiRoot+"/events", nil)
 	if err != nil {
 		return 0, err
 	}
@@ -334,7 +343,7 @@ func (s *state) startLive() {
 	}
 	gen := s.liveGen
 	ctx, cancel := context.WithCancel(context.Background())
-	feed := newLiveFeed(src.base, src.token, liveHandlers{
+	feed := newLiveFeed(src.base, src.token, src.apiRoot(), liveHandlers{
 		Status: func(ev proto.Event) {
 			// The feed's goroutine: the signal is written on the main thread.
 			ui.Post(func() {
@@ -355,7 +364,7 @@ func (s *state) startLive() {
 	s.liveMu.Lock()
 	s.liveCancel, s.liveDone, s.liveFeed = cancel, done, feed
 	s.liveMu.Unlock()
-	log.Printf("roost: live events %s/api/v1/events", src.base)
+	log.Printf("roost: live events %s%s/events", src.base, src.apiRoot())
 	go func() {
 		defer close(done)
 		feed.run(ctx)

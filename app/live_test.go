@@ -153,7 +153,7 @@ func TestLiveFeedReadsFrames(t *testing.T) {
 		writeSSE(w, fl, "meta", `{"type":"meta","text":"resubscribed"}`)
 		<-release
 	})
-	feed := newLiveFeed(hub.URL, "tok", liveHandlers{
+	feed := newLiveFeed(hub.URL, "tok", "/api/v1", liveHandlers{
 		Status:  func(ev proto.Event) { statuses <- ev },
 		Refresh: func() { refreshes <- struct{}{} },
 	})
@@ -208,7 +208,7 @@ func TestLiveFeedReconnects(t *testing.T) {
 			<-r.Context().Done() // stay open until the test ends
 		}
 	})
-	feed := newLiveFeed(hub.URL, "tok", liveHandlers{
+	feed := newLiveFeed(hub.URL, "tok", "/api/v1", liveHandlers{
 		Status:  func(ev proto.Event) { statuses <- ev.Text },
 		Refresh: func() { refreshes <- struct{}{} },
 	})
@@ -269,7 +269,7 @@ func TestLiveFeedResumesFromLastID(t *testing.T) {
 			<-r.Context().Done()
 		}
 	})
-	feed := newLiveFeed(hub.URL, "tok", liveHandlers{
+	feed := newLiveFeed(hub.URL, "tok", "/api/v1", liveHandlers{
 		Status: func(ev proto.Event) { statuses <- ev.Text },
 	})
 	ctx, cancel := context.WithCancel(context.Background())

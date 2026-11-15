@@ -45,6 +45,12 @@ type httpSource struct {
 	base   string // no trailing slash
 	token  string
 	client *http.Client
+	// agent is which of the hub's adapters this source reads (M20-H11). Empty
+	// is the primary one, served at the bare /api/v1/* paths; a mounted agent
+	// is served under /api/v1/agents/{agent}/* (M19-H10). It is set by
+	// forAgent and never mutated in place: one Source is one view of one hub,
+	// and the window replaces it instead of pointing it at another agent.
+	agent string
 }
 
 // newHTTPSource is the hub-backed Source for a config. The caller has already
@@ -62,6 +68,76 @@ func newHTTPSource(cfg hubConfig) *httpSource {
 	}
 }
 
+// apiRoot is the prefix every data path hangs off: the bare API for the primary
+// agent, or /api/v1/agents/{name} for one mounted beside it. The hub routes both
+// through the same handler, so nothing else about a source changes with it.
+func (h *httpSource) apiRoot() string {
+	if h.agent == "" {
+		return "/api/v1"
+	}
+	return "/api/v1/agents/" + url.PathEscape(h.agent)
+}
+
+// forAgent is this hub read as one of its agents: same address, same token,
+// same client, a different set of sessions. "" is the primary agent.
+//
+// It returns a copy so the live feed, which holds the source's base and prefix,
+// cannot end up pointed at another agent mid-stream: a switch makes a new feed.
+func (h *httpSource) forAgent(name string) *httpSource {
+	next := *h
+	next.agent = strings.TrimSpace(name)
+	return &next
+}
+
+// hubAgent is one adapter a hub serves, as GET /api/v1/agents reports it
+// (M19-H10). The capability bits are what the hub says the adapter can do; the
+// window only needs the name and who is primary today, but reading the whole
+// shape keeps the client honest about what it ignores.
+type hubAgent struct {
+	Name      string `json:"name"`
+	Primary   bool   `json:"primary"`
+	Send      bool   `json:"send"`
+	Watch     bool   `json:"watch"`
+	Approvals bool   `json:"approvals"`
+	Interrupt bool   `json:"interrupt"`
+}
+
+// key is the row's identity in the sidebar (views.go), not the agent's name in
+// the protocol: the primary agent may have no name, and an empty key would make
+// every unnamed row the same row.
+func (a hubAgent) key() string {
+	if a.Name == "" {
+		return "primary"
+	}
+	return a.Name
+}
+
+// label is what the sidebar shows for the agent: the hub's name, or the absence
+// of one said out loud (defaultAgentLabel).
+func (a hubAgent) label() string {
+	if a.Name == "" {
+		return defaultAgentLabel
+	}
+	return a.Name
+}
+
+// Agents asks the hub which adapters it serves. It is not part of the connect
+// verdict: a hub too old to have /api/v1/agents answers 404 and the window keeps
+// its single primary view, which is exactly what such a hub has.
+func (h *httpSource) Agents(ctx context.Context) ([]hubAgent, error) {
+	ctx, cancel := context.WithTimeout(ctx, hubReadTimeout)
+	defer cancel()
+	var resp struct {
+		Agents  []hubAgent `json:"agents"`
+		Count   int        `json:"count"`
+		Primary string     `json:"primary"`
+	}
+	if err := h.do(ctx, http.MethodGet, "/api/v1/agents", nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Agents, nil
+}
+
 // Sessions lists the hub's sessions. include_background is left at the hub's
 // default (false), which is the same foreground view the direct adapter shows.
 func (h *httpSource) Sessions(ctx context.Context) ([]proto.Session, error) {
@@ -71,7 +147,7 @@ func (h *httpSource) Sessions(ctx context.Context) ([]proto.Session, error) {
 		Sessions []proto.Session `json:"sessions"`
 		Count    int             `json:"count"`
 	}
-	if err := h.do(ctx, http.MethodGet, "/api/v1/sessions", nil, &resp); err != nil {
+	if err := h.do(ctx, http.MethodGet, h.apiRoot()+"/sessions", nil, &resp); err != nil {
 		return nil, err
 	}
 	return resp.Sessions, nil
@@ -86,7 +162,7 @@ func (h *httpSource) Transcript(ctx context.Context, id string) ([]proto.Event, 
 		Events     []proto.Event `json:"events"`
 		NextCursor int64         `json:"next_cursor"`
 	}
-	path := "/api/v1/sessions/" + url.PathEscape(id) + "/transcript"
+	path := h.apiRoot() + "/sessions/" + url.PathEscape(id) + "/transcript"
 	if err := h.do(ctx, http.MethodGet, path, nil, &resp); err != nil {
 		return nil, err
 	}
@@ -111,7 +187,7 @@ func (h *httpSource) Send(ctx context.Context, req SendRequest) (SendResult, err
 		body   any
 	)
 	if req.New {
-		path = "/api/v1/sessions"
+		path = h.apiRoot() + "/sessions"
 		body = struct {
 			Cwd  string `json:"cwd"`
 			Text string `json:"text"`
@@ -120,7 +196,7 @@ func (h *httpSource) Send(ctx context.Context, req SendRequest) (SendResult, err
 		if strings.TrimSpace(req.SessionID) == "" {
 			return SendResult{}, errors.New("hub: no session to send to")
 		}
-		path = "/api/v1/sessions/" + url.PathEscape(req.SessionID) + "/send"
+		path = h.apiRoot() + "/sessions/" + url.PathEscape(req.SessionID) + "/send"
 		body = struct {
 			Text string `json:"text"`
 		}{Text: req.Text}
@@ -348,4 +424,20 @@ func (h *httpSource) addr() string {
 		return h.base
 	}
 	return u.Host
+}
+
+// sameAgents is the equality a []hubAgent signal needs (signal.NewFunc): two
+// lists are the same list when every agent is the same agent, field for field.
+// It exists because a slice is not comparable, and re-publishing an identical
+// agent list would rebuild the sidebar's agent rows for nothing.
+func sameAgents(a, b []hubAgent) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }

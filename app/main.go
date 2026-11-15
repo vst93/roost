@@ -71,6 +71,13 @@ const (
 	// The settings panel (M3-H6): the button that opens it, its two sections'
 	// fields and actions, and its Done. The web build has the Hub section only.
 	settingsLabel = "Settings"
+	// M20-H11: the sidebar's agent section. "Agent" is the heading; the rows are
+	// the hub's own names for them. defaultAgentLabel is what a row says when the
+	// hub did not name its primary agent (a hub started without --agent beside
+	// mounted ones, and the test fakes); it is not a name roost invented for an
+	// agent, it is the absence of one said out loud.
+	agentsLabel       = "Agent"
+	defaultAgentLabel = "default"
 	// The sections' visible headings.
 	hermesLabel = "Hermes"
 	hubLabel    = "Hub"
@@ -226,6 +233,14 @@ type state struct {
 	// "hub · host:port", "local · herdr" (D0 rule 8).
 	channel *signal.Signal[string]
 
+	// M20-H11: which agent of the hub this window reads. agents is what the hub
+	// said it serves (GET /api/v1/agents); a hub with one adapter, or one too old
+	// to answer, leaves it empty and the window shows no selector at all. agentName
+	// is the chosen one: "" is the primary agent, whose data lives at the bare
+	// /api/v1/* paths.
+	agents    *signal.Signal[[]hubAgent]
+	agentName *signal.Signal[string]
+
 	// Main-thread-only state. The transcript is kept as events, not rows, so a
 	// streamed frame can be merged into the bubble before it (MergeEvents); rows
 	// are derived from it.
@@ -340,6 +355,8 @@ func newState(cfg appConfig) *state {
 		tokenHint:    signal.New(hubTokenHint{}),
 		confirm:      signal.New(confirmState{}),
 		channel:      signal.New(""),
+		agents:       signal.NewFunc([]hubAgent(nil), sameAgents),
+		agentName:    signal.New(""),
 	}
 	s.applyConfig(cfg)
 	liveWindow.Store(s)
@@ -398,6 +415,9 @@ func (s *state) applyConfig(cfg appConfig) {
 	// M3-H5: hub mode listens to the hub's events from the first load on; the
 	// direct read starts nothing (live.go).
 	s.startLive()
+	// M20-H11: and asks which adapters the hub serves. Nothing waits for the
+	// answer: a hub that does not answer it still lists its primary's sessions.
+	s.loadAgents()
 }
 
 // source is the Source in use, nil when the web build has no hub yet.
@@ -978,7 +998,80 @@ func (s *state) switchTo(src Source, kind channelKind, url string) {
 	s.live = 0
 	s.setRows()
 	s.settingsOpen.Set(false)
+	s.agentName.Set(httpSourceAgent(src))
 	s.loadSessions()
+	s.loadAgents()
+}
+
+// httpSourceAgent is the agent a source reads: the named one, or "" for the
+// primary — and "" for every source that is not a hub, because the direct ones
+// have exactly one backend and no names to choose between.
+func httpSourceAgent(src Source) string {
+	if hub, ok := src.(*httpSource); ok && hub != nil {
+		return hub.agent
+	}
+	return ""
+}
+
+// loadAgents asks the hub which adapters it serves (M20-H11).
+//
+// It is deliberately not part of the connect verdict: the answer describes the
+// hub, and a hub that lists sessions but not agents (one built before M19-H10)
+// is a working hub with one agent, not a broken channel. So a failure here is a
+// log line and no selector, never the connect guidance.
+func (s *state) loadAgents() {
+	src, ok := s.source().(*httpSource)
+	if !ok || src == nil {
+		s.agents.Set(nil)
+		return
+	}
+	gen := s.listGen
+	go func() {
+		list, err := src.Agents(context.Background())
+		ui.Post(func() {
+			// Another endpoint answered first: its list is the one on screen, and
+			// this one's names belong to a hub the window has left.
+			if s.listGen != gen || s.source() != src {
+				return
+			}
+			if err != nil {
+				log.Printf("roost: the hub did not list its agents: %v", err)
+				s.agents.Set(nil)
+				return
+			}
+			s.agents.Set(list)
+		})
+	}()
+}
+
+// selectAgent reads another of the hub's adapters: the same address and token,
+// a different set of sessions. Nothing is saved — the hub's agent list is a
+// startup flag on the hub, and remembering a choice here would only let the
+// window start on an agent the hub no longer serves.
+//
+// The switch goes through switchTo, so the old agent's feed, selection,
+// transcript and in-flight turn results go with the old agent.
+func (s *state) selectAgent(name string) {
+	src, ok := s.source().(*httpSource)
+	if !ok || src == nil {
+		return
+	}
+	next := src.forAgent(name)
+	if next.agent == src.agent {
+		return
+	}
+	log.Printf("roost: hub agent %q", next.agent)
+	s.switchTo(next, s.curKind, s.curURL)
+}
+
+// agentCurrent reports whether a hub agent is the one this window reads: the
+// named one, or the primary while no name has been chosen (a hub that names its
+// primary calls it "codex", and the chosen name is "" until someone picks).
+func (s *state) agentCurrent(a hubAgent) bool {
+	if name := s.agentName.Get(); name != "" {
+		return name == a.Name
+	}
+	return a.Primary
 }
 
 // persist writes the settings in use. A failure is a log line, not a modal: the

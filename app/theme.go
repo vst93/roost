@@ -140,6 +140,11 @@ const (
 	ghostPadH      = 10
 	fieldMinHeight = 48
 
+	// agentRowHeight is one row of the sidebar's agent section (M20-H11): a
+	// single line, denser than a session row, because it is a switch rather
+	// than a list to read.
+	agentRowHeight = 22
+
 	// M3-H6: the settings form's label column (so the two sections' fields line
 	// up), and the width the connect guidance's command block may take. Both are
 	// layout numbers, not new steps of the ramp: they do not appear in
