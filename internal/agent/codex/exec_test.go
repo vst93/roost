@@ -42,9 +42,16 @@ func TestSendNewSession(t *testing.T) {
 	t.Setenv("FAKE_CODEX_ARGV_FILE", argvFile)
 
 	a := newSendAdapter(t)
+	// A directory that exists on *this* machine only: /tmp/roost-probe used to
+	// be hardcoded here, and because it happens to exist on the developer's box
+	// the test passed there while failing on a clean checkout (CI: `codex: start
+	// …/fake-codex.sh: fork/exec …: no such file or directory` — exec reports a
+	// missing cmd.Dir exactly like a missing binary). t.TempDir() is the
+	// directory the test itself owns, so the turn can be started anywhere.
+	cwd := t.TempDir()
 	res, err := a.Send(context.Background(), agent.SendRequest{
 		New:  true,
-		Cwd:  "/tmp/roost-probe",
+		Cwd:  cwd,
 		Text: "reply with exactly: CODEX-OK",
 	})
 	if err != nil {
@@ -89,7 +96,7 @@ func TestSendNewSession(t *testing.T) {
 	}
 	// No --skip-git-repo-check: it relaxes codex' own safety rule, and roost
 	// does not add it unless the request asks for it (docs/M2-D0.md §1).
-	want := []string{"exec", "--json", "-C", "/tmp/roost-probe", "--", "reply with exactly: CODEX-OK"}
+	want := []string{"exec", "--json", "-C", cwd, "--", "reply with exactly: CODEX-OK"}
 	if got := strings.Split(strings.TrimSpace(string(argv)), "\n"); strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("argv = %q, want %q", got, want)
 	}
@@ -104,9 +111,10 @@ func TestSendAllowNonGitAddsTheFlag(t *testing.T) {
 	t.Setenv("FAKE_CODEX_ARGV_FILE", argvFile)
 
 	a := newSendAdapter(t)
+	cwd := t.TempDir()
 	if _, err := a.Send(context.Background(), agent.SendRequest{
 		New:         true,
-		Cwd:         "/tmp/roost-probe",
+		Cwd:         cwd,
 		Text:        "hi",
 		AllowNonGit: true,
 	}); err != nil {
@@ -116,7 +124,7 @@ func TestSendAllowNonGitAddsTheFlag(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read argv: %v", err)
 	}
-	want := []string{"exec", "--json", "--skip-git-repo-check", "-C", "/tmp/roost-probe", "--", "hi"}
+	want := []string{"exec", "--json", "--skip-git-repo-check", "-C", cwd, "--", "hi"}
 	if got := strings.Split(strings.TrimSpace(string(argv)), "\n"); strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("argv = %q, want %q", got, want)
 	}
