@@ -495,6 +495,12 @@ try {
 
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  // Copy is a real clipboard write (ui.Copy → ops.CmdCopy → the web host's
+  // navigator.clipboard.writeText). Without the grant the read back below is
+  // refused by the browser, not by roost, so ask once here (M67-B11).
+  try {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  } catch {}
   const pageErrors = [];
   const consoleErrors = [];
   // The reset section takes the browser's sockets away on purpose; Chromium
@@ -640,6 +646,36 @@ try {
     }
     log(whole, 'the unfolded block holds the whole body, tail included');
     log(heading, 'the heading states the body size in characters', 'wanted "output · 6,611 chars"');
+
+    // --- Copy is that same body, and the clipboard is where it lands (M67-B11) ---
+    // M66-B10 closed the report's second blind spot only by construction (display
+    // and Copy share EventText). Here the browser settles it: press the block's
+    // Copy and read the clipboard back. The claim is "the body on the page is the
+    // body on the clipboard, whole" — not "some text got copied".
+    const bodyOnPage = await page.evaluate(() => {
+      const el = [...document.querySelectorAll('.asuka-text')].find(
+        (e) => e.textContent.includes('FX-TAIL-END') && e.getBoundingClientRect().width > 0,
+      );
+      return el ? el.textContent : '';
+    });
+    await press(page, 'Copy');
+    let clip = '';
+    const untilClip = Date.now() + 4000;
+    while (Date.now() < untilClip) {
+      try {
+        clip = await page.evaluate(() => navigator.clipboard.readText());
+      } catch {
+        clip = '';
+      }
+      if (clip) break;
+      await page.waitForTimeout(100);
+    }
+    log(
+      bodyOnPage.length > 0 && clip === bodyOnPage,
+      'Copy puts the whole body on the clipboard',
+      `${clip.length} chars copied, ${bodyOnPage.length} chars on the page`,
+    );
+    log(/FX-TAIL-END$/.test(clip), 'the copied text ends where the body ends', JSON.stringify(clip.slice(-24)));
   }
 
   // --- the full-output switch ---
