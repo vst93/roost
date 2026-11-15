@@ -199,19 +199,35 @@ func (f *feed) oldestLocked() uint64 {
 func (f *feed) unsubscribe(key uint64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if _, ok := f.subs[key]; !ok {
+		return
+	}
+	f.dropLocked(key)
+	f.idleLocked()
+}
+
+// dropLocked removes one subscriber and closes its channel. Callers hold f.mu,
+// which is what makes closing safe against a concurrent publish.
+func (f *feed) dropLocked(key uint64) {
 	ch, ok := f.subs[key]
 	if !ok {
 		return
 	}
 	delete(f.subs, key)
 	close(ch)
-	if len(f.subs) == 0 && f.started {
-		switch {
-		case f.linger <= 0:
-			f.stopLocked()
-		case f.timer == nil:
-			f.timer = time.AfterFunc(f.linger, f.expire)
-		}
+}
+
+// idleLocked schedules (or performs) the producer shutdown once the last client
+// is gone.
+func (f *feed) idleLocked() {
+	if len(f.subs) > 0 || !f.started {
+		return
+	}
+	switch {
+	case f.linger <= 0:
+		f.stopLocked()
+	case f.timer == nil:
+		f.timer = time.AfterFunc(f.linger, f.expire)
 	}
 }
 
@@ -264,8 +280,18 @@ func (f *feed) produce(ctx context.Context, ch <-chan proto.Event) {
 // publish assigns an id, appends to the ring, and fans out. A subscriber whose
 // queue is full is dropped rather than allowed to stall the others: its client
 // reconnects and resumes from the ring.
+//
+// The fanout happens under f.mu on purpose. Sending is non-blocking (a full
+// queue is a drop, not a wait), so the lock is held for a few instructions; but
+// closing a subscriber's channel is what makes this safe. If the sends ran
+// outside the lock, a client disconnecting in that window (handler defer →
+// unsubscribe → close(ch)) would race with `ch <- fr` and the process would die
+// with "send on closed channel" — one SSE client leaving at the wrong moment
+// taking the hub down with it. Publisher and closer now share the lock.
 func (f *feed) publish(fr frame) {
 	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	f.newest++
 	fr.id = f.newest
 	if f.keep > 0 {
@@ -274,23 +300,18 @@ func (f *feed) publish(fr frame) {
 			f.ring = append(f.ring[:0], f.ring[len(f.ring)-f.keep:]...)
 		}
 	}
-	type send struct {
-		key uint64
-		ch  chan frame
-	}
-	targets := make([]send, 0, len(f.subs))
 	for key, ch := range f.subs {
-		targets = append(targets, send{key: key, ch: ch})
-	}
-	f.mu.Unlock()
-
-	for _, t := range targets {
 		select {
-		case t.ch <- fr:
+		case ch <- fr:
 		default:
-			f.unsubscribe(t.key)
+			// Deleting from the map while ranging it is defined, and the close
+			// happens inside the same critical section as the send above.
+			f.dropLocked(key)
 		}
 	}
+	// A drop can empty the subscriber set; the producer then owes the same
+	// linger-then-stop that an ordinary disconnect gets.
+	f.idleLocked()
 }
 
 // finish closes every subscriber when the producer ends, so each handler writes
