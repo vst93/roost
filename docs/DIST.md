@@ -47,13 +47,17 @@ $ go install github.com/egoist/asuka/cmd/asuka@v0.1.1
 ./scripts/dist.sh windows --arch arm64 # 原生 arm64
 ```
 
-产物（**2026-11-15 在 HEAD 上重出**，见 §8 —— 旧文档写的 13,347,328 是 13:40 那次的数字，代码变了）：
+产物（**2026-11-16 06:13 在 HEAD 上重出**，见 §8 —— 旧文档写的 13,347,328 是 11-15 13:40 那次的数字）：
 
 ```
-dist/windows-amd64/roost.exe            14,389,248 bytes  PE32+ GUI x86-64
-dist/roost-windows-amd64.zip             5,770,547 bytes
-dist/windows-arm64/roost.exe            13,035,520 bytes  PE32+ GUI ARM64
-dist/roost-windows-arm64.zip             5,127,882 bytes
+dist/windows-amd64/roost.exe            14,608,896 bytes  PE32+ GUI x86-64
+dist/roost-windows-amd64.zip             5,843,084 bytes
+dist/windows-arm64/roost.exe            13,211,648 bytes  PE32+ GUI ARM64
+dist/roost-windows-arm64.zip             5,189,506 bytes
+
+**两个 arch 是两次调用**（`--arch` 只影响 windows/linux，不给就是 amd64）：只跑
+`./scripts/dist.sh windows` 会让上一次的 arm64 zip 留在 `dist/` 里继续发 —— 它是**旧代码**。
+`verify` 现在会把这种「旧包」判 FAIL（§8.1）。
 ```
 
 安装：解压到任意目录，双击 `roost.exe`。**不需要安装器**（Asuka 的 Windows 应用是「一个文件夹就是应用」）。
@@ -83,7 +87,7 @@ dist/roost-windows-arm64.zip             5,127,882 bytes
 ./scripts/dist.sh mac --unsigned
 ```
 
-产物：`dist/mac/roost.app`（23 MB；可执行文件 23,270,114 bytes，`lipo -info` 实测
+产物：`dist/mac/roost.app`（23 MB；可执行文件 23,651,682 bytes，`lipo -info` 实测
 `x86_64 arm64`，`./scripts/dist.sh verify` 会再读一次 fat 头确认这两个架构都在）。
 
 安装：`cp -r dist/mac/roost.app /Applications/`。
@@ -119,7 +123,7 @@ export ANDROID_HOME=$HOME/opt/android-sdk   # 或 ANDROID_SDK_ROOT；需要 plat
 adb install -r dist/android/roost-0.0.1.apk
 ```
 
-产物：`dist/android/roost-0.0.1.apk`（3.7 MB，无原生代码 → **一个 APK 通吃所有 ABI**），
+产物：`dist/android/roost-0.0.1.apk`（4.0 MB / 4,143,547 bytes，无原生代码 → **一个 APK 通吃所有 ABI**），
 v2/v3 签名（**用 `build/apk/roost-debug.keystore` 的临时 key，不是上架用的**）。
 
 它是**一个 WebView 套壳 + 自带资产服务器**（`docs/M9-D2.md`）：APK 里装的就是 `dist/web` 那套
@@ -200,7 +204,8 @@ adb emu kill
 
 ```bash
 ./scripts/dist.sh linux   # dist/linux/roost-0.0.1-linux-amd64.tar.gz + Flatpak manifest
-./scripts/dist.sh web     # dist/web（wasm 14 MB / gz 3.6 MB + index.html + sw.js）
+./scripts/dist.sh web     # dist/web（wasm 15,331,023 bytes + index.html + sw.js）
+./scripts/dist.sh --arch arm64 linux   # 第二个 arch 要再跑一次（§2 同一个原因）
 ```
 
 Linux 安装：`tar -xzf roost-0.0.1-linux-amd64.tar.gz --strip-components=1 -C ~/.local`
@@ -276,11 +281,11 @@ Web 构建和 `dist/android` 的 APK 都只是壳：它们的唯一数据来源�
 
 | 产物 | 大小 | 说明 |
 |---|---|---|
-| `linux-amd64/roostd` + `.tar.gz` | 7.6 MB / 3.2 MB | ELF x86-64，静态链接、已 strip |
-| `linux-arm64/…` | 7.0 MB / 2.9 MB | ELF aarch64 |
-| `darwin-amd64/…` `darwin-arm64/…` | 7.7 / 7.2 MB | Mach-O（Intel / Apple Silicon），**未签名** |
-| `windows-amd64/roostd.exe` + `.zip` | 7.8 MB / 3.2 MB | PE32+ console |
-| `windows-arm64/…` | 7.1 MB / 2.9 MB | PE32+ ARM64 |
+| `linux-amd64/roostd` + `.tar.gz` | 7.8 MB / 3.2 MB | ELF x86-64，静态链接、已 strip |
+| `linux-arm64/…` | 7.1 MB / 2.9 MB | ELF aarch64 |
+| `darwin-amd64/…` `darwin-arm64/…` | 7.9 / 7.3 MB | Mach-O（Intel / Apple Silicon），**未签名** |
+| `windows-amd64/roostd.exe` + `.zip` | 8.0 MB / 3.3 MB | PE32+ console |
+| `windows-arm64/…` | 7.2 MB / 2.9 MB | PE32+ ARM64 |
 | `SHA256SUMS` | — | `sha256sum -c` 直接可用 |
 
 安装（装到哪由你决定，脚本不碰 `~/.local` 之外的任何东西）：
@@ -320,8 +325,38 @@ Windows 那段比实际小了 1 MB。所以现在的判据是**读文件**，不
 | `web/index.html` + `*.wasm` | wasm 在、且 > 1 MB |
 | `roostd/*` | 六个目标各自：ELF machine / Mach-O arch / PE machine 与目录相符，`roostd.exe` 是 console(3)；六个压缩包存在；`SHA256SUMS` 逐个重算 |
 
-退出码即结论：`58/58 checks passed` 是退出 0，任何一条 FAIL 退出 1。**缺产物也算 FAIL** ——
+退出码即结论：`74/74 checks passed` 是退出 0，任何一条 FAIL 退出 1。**缺产物也算 FAIL** ——
 它是发布闸门，不是「有就看看」：先 `./scripts/dist.sh roostd mac --unsigned windows` 之类跑齐，再 verify。
+### 8.1 新鲜度：这是**当前代码**的包吗？
+
+上面每一条都在问「这个文件是什么」，没有一条在问「它是不是这次的构建」。于是 `M68-D6` 之前
+`dist/` 里同时躺着**正确描述自己**的旧包：Windows `.exe`、`.app`、APK 都停在 11-15 22:4x，
+而窗口在 11-16 凌晨又改了九次 —— 身份检查 58/58 全绿，用户装到的却是三轮前的界面。
+
+现在 `verify`（同一脚本，`--no-freshness` 可关）先算一次「最新源码」再逐个产物对比：
+
+- **什么算源码**：会被编译进二进制的文件 —— `app/`、`internal/`、`cmd/` 下的 `.go`（`_test.go` **不算**）、
+  `go.mod`、`go.sum`、`app/asuka.json`（版本/包名/图标/keystore）。构建脚本不算：改一句
+  `scripts/apk.sh` 的注释不会改变 APK。
+- **产物什么时候算建好**：文件本身；目录（`.app`、`web/`、`roostd/<target>/`）取里面**最新**的那个文件
+  —— 那才是二进制 / `.wasm` 落地的时间。
+- **APK 另问一句**：它内嵌 `dist/web`，所以还要「apk 不早于它内嵌的 web 包」（Go 源码全新 ≠ wasm 全新）。
+
+输出是人话，带可复制的下一步：
+
+```
+freshness: the newest source is app/views.go — 11-16 06:05
+FAIL windows/arm64 zip: built 11-15 22:43 — 7.4 h BEHIND app/views.go (11-16 06:05). Rebuild: ./scripts/dist.sh windows
+```
+
+**判据有牙**（M68-D6 实测）：重建前的 `dist/` 在这套判据下有 16 条 FAIL（每个产物一条 + APK↔web 那条；首跑时还没单列 linux/arm64，实测 15 条）；重建后 74/74 绿；
+`touch app/main.go` 再跑 → 15 条 FAIL 且点名 `app/main.go`（`- 0.0 h BEHIND`），还原 mtime 后回到 74/74。
+它抓到的第一件真事不是假设：`dist.sh windows` / `linux` **默认只出一个 arch**，另一个 arch 的旧包会留在原地（§2）。
+
+已知局限（诚实写在这里）：① 比的是 **mtime**，所以 `git clone` 出来的树（mtime = 检出时间）
+会把任何包判成旧包 —— 这是保守方向，用 `--no-freshness` 关掉即可；② 它不覆盖：`go.sum` 指向的依赖内容
+（改 `go.mod` 会触发，只换模块缓存不会）、编译器版本、`CGO` / 构建旗标。
+
 
 **判据有牙**（`M42-D5` 实测）：把 arm64 的 `roost.exe` 冒充进 `windows-amd64/` → 
 `FAIL windows/amd64: COFF machine = x86-64 (got arm64)`；把 icns 魔数改成 `XXXX` → 

@@ -23,6 +23,7 @@ import os
 import plistlib
 import struct
 import sys
+import time
 import zipfile
 
 CPU_ARM64 = 0x0100000C
@@ -117,6 +118,106 @@ def elf_machine(path):
 
 
 # --- per-platform ---------------------------------------------------------
+
+
+# Freshness (M68-D6): every check above answers "what is this file?", none
+# answered "is this file the current build?". A release build re-runs the build
+# only for the platform it cares about, so dist/ quietly held a Windows .exe and
+# an APK from three rounds before the window's last nine commits — all of them
+# describing themselves correctly (PE32+, real wasm inside) and all of them
+# shipping a UI the user no longer has. The fix is a single question with an
+# exact answer: is the artifact newer than the newest thing that goes into it?
+#
+# What goes into a binary: the Go sources that are compiled (tests are not),
+# go.mod/go.sum, and app/asuka.json (version, bundle id, icon, keystore). The
+# build scripts are not: a comment in scripts/apk.sh does not change the APK.
+SOURCE_FILES = ("go.mod", "go.sum", os.path.join("app", "asuka.json"))
+SOURCE_ROOTS = ("app", "internal", "cmd")
+
+
+def newest_source(repo):
+    """The newest file that ends up inside a build, as (mtime, relative path)."""
+    newest = None
+    for name in SOURCE_FILES:
+        p = os.path.join(repo, name)
+        if os.path.isfile(p):
+            m = os.path.getmtime(p)
+            if newest is None or m > newest[0]:
+                newest = (m, name)
+    for root in SOURCE_ROOTS:
+        for dirpath, _, filenames in os.walk(os.path.join(repo, root)):
+            for f in filenames:
+                if not f.endswith(".go") or f.endswith("_test.go"):
+                    continue
+                p = os.path.join(dirpath, f)
+                m = os.path.getmtime(p)
+                if newest is None or m > newest[0]:
+                    newest = (m, os.path.relpath(p, repo))
+    return newest
+
+
+def built_at(path):
+    """When the artifact was built. A directory (.app, web/, roostd/<target>/)
+    is as new as the newest file inside it — the binary, the .wasm, the plist."""
+    if not os.path.isdir(path):
+        return os.path.getmtime(path)
+    newest = 0.0
+    for dirpath, _, filenames in os.walk(path):
+        for f in filenames:
+            newest = max(newest, os.path.getmtime(os.path.join(dirpath, f)))
+    return newest
+
+
+def stamp(mtime):
+    return time.strftime("%m-%d %H:%M", time.localtime(mtime))
+
+
+def verify_freshness(out, repo, version):
+    src = newest_source(repo)
+    if src is None:
+        note("freshness: no sources under %s — nothing to compare" % repo)
+        return
+    src_mtime, src_name = src
+    note("")
+    note("freshness: the newest source is %s — %s" % (src_name, stamp(src_mtime)))
+
+    def current(label, path, verb):
+        if not os.path.exists(path):
+            note("freshness %s: not built (./scripts/dist.sh %s) — skipped" % (label, verb))
+            return
+        was = built_at(path)
+        if was >= src_mtime:
+            check(True, "%s: built from these sources (built %s, source %s)" % (
+                label, stamp(was), src_name))
+            return
+        check(False, "%s: built %s — %.1f h BEHIND %s (%s). Rebuild: ./scripts/dist.sh %s" % (
+            label, stamp(was), (src_mtime - was) / 3600.0, src_name, stamp(src_mtime), verb))
+
+    current("mac", os.path.join(out, "mac", "roost.app"), "mac")
+    for arch in ("amd64", "arm64"):
+        current("windows/%s" % arch,
+                os.path.join(out, "windows-%s" % arch, "roost.exe"), "windows")
+        current("windows/%s zip" % arch,
+                os.path.join(out, "roost-windows-%s.zip" % arch), "windows")
+    current("linux", os.path.join(out, "linux"), "linux")
+    current("linux/arm64", os.path.join(out, "linux-arm64"), "--arch arm64 linux")
+    current("web", os.path.join(out, "web"), "web")
+    apk = os.path.join(out, "android", "roost-%s.apk" % version)
+    current("android", apk, "android")
+    for osname in ("linux", "darwin", "windows"):
+        for arch in ("amd64", "arm64"):
+            d = os.path.join(out, "roostd", "%s-%s" % (osname, arch))
+            current("roostd %s/%s" % (osname, arch), d, "roostd")
+
+    # The APK is not built from the sources alone: it carries the web bundle as
+    # its assets, so an APK newer than every Go file can still ship last week's
+    # wasm. Ask the embedding question separately — it is a different answer.
+    web = os.path.join(out, "web")
+    if os.path.isdir(web) and os.path.isfile(apk):
+        bundle, apk_at = built_at(web), built_at(apk)
+        check(apk_at >= bundle,
+              "android: the apk is no older than the web bundle it embeds (apk %s, web %s)" % (
+                  stamp(apk_at), stamp(bundle)))
 
 
 def verify_mac(out):
@@ -300,12 +401,19 @@ def main():
     ap.add_argument("--out", default=os.path.join(os.path.dirname(
         os.path.dirname(os.path.abspath(__file__))), "dist"))
     ap.add_argument("--no-manifest", action="store_true")
+    ap.add_argument("--no-freshness", action="store_true",
+                    help="skip the 'is this the current build?' check (it compares "
+                         "against the sources in this repo, so it only means "
+                         "something for a build made here)")
     args = ap.parse_args()
     out = os.path.abspath(args.out)
 
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     with open(os.path.join(repo, "app", "asuka.json")) as f:
         version = json.load(f)["version"]
+
+    if not args.no_freshness:
+        verify_freshness(out, repo, version)
 
     verify_mac(out)
     verify_windows(out, "amd64")

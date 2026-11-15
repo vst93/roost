@@ -33,3 +33,7 @@ Thumbs.db
 # pi runtime files
 .pi-lock
 .pi/
+
+# Python bytecode (scripts/verify-dist.py, scripts/icns.py)
+__pycache__/
+*.pyc

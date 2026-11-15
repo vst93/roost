@@ -243,8 +243,11 @@ build_web() {
 # verify reads the artifacts and checks the claims docs/DIST.md makes about
 # them: a fat Mach-O that really carries both architectures, a PE whose COFF
 # machine matches its directory, an APK whose assets hold the web build, six
-# roostd archives that match SHA256SUMS. It builds nothing, so it is cheap
-# enough to run after every build — and it is why the doc no longer drifts.
+# roostd archives that match SHA256SUMS. It also answers the question the
+# others cannot — is this the *current* build? — by comparing each artifact
+# against the newest source that goes into it (docs/DIST.md §8.1). It builds
+# nothing, so it is cheap enough to run after every build — and it is why the
+# doc no longer drifts.
 verify() {
 	exec python3 "$repo/scripts/verify-dist.py" --out "$out"
 }
