@@ -99,6 +99,12 @@ const hermesURL = arg('hermes-url', '');
 // scripted, and the point of this section is that a browser's keystrokes reach a
 // service roost did not write.
 const turnMarker = arg('turn-marker', '');
+// --approval-scan asks the real agent behind --hermes-url for one command whose
+// quoting exhausts Hermes' approval scanners, and answers the card in the
+// browser (M64-H34). A scan the service cannot finish is human-only regardless
+// of `approvals.mode`, which is the one door that does not need the person's
+// config touched (D0 rule 1).
+const approvalScan = argv.includes('--approval-scan');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -440,6 +446,10 @@ try {
     pageErrors.push(e.message);
   });
   const seen = [];
+  // Answers to a pending request carry the thing being proven: which request id,
+  // which choice. The body is captured here because a status alone cannot tell
+  // "deny" from "once" (M64-H34).
+  const approvalAnswers = [];
   page.on('response', (r) => {
     // The method matters: /api/v1/sessions is both "list" (GET, 200) and
     // "create" (POST, 201), and a criterion that only reads the status cannot
@@ -447,6 +457,9 @@ try {
     const hit = { status: r.status(), url: r.url(), method: r.request().method() };
     seen.push(hit);
     if (hit.status >= 400) responses.push(hit);
+    if (hit.method === 'POST' && /\/api\/v1\/approvals\/[^/]+$/.test(hit.url)) {
+      approvalAnswers.push({ ...hit, body: r.request().postData() || '' });
+    }
   });
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
@@ -677,6 +690,94 @@ try {
         'the write was never refused',
         seen.slice(markTurn).filter((r) => r.status >= 400).map((r) => `${r.status} ${r.url}`).join(' | '),
       );
+    }
+
+    // --- a real approval card, answered in the browser (M64-H34) -----------
+    // The panel has only ever been proven against scripts/fakehub. A real card
+    // needs an agent stopped on a tool call, which is why every UI report since
+    // M21-A1 says "approval in a real browser: not run". The scan-budget command
+    // (M47-H19) is a card that can be produced on demand, and answering it here
+    // proves the whole loop — card rendered from the service's own frame, the
+    // choice posted back by this browser, the turn resumed.
+    if (approvalScan) {
+      const markCard = seen.length;
+      const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '');
+      const scanMarker = `ROOSTAPPR${stamp}`;
+      // 420 distinct lines (~10 KB): identical lines get summarised by the model
+      // (observed in M47-H19: 240 of 420 reproduced, 5.8 KB — under the ~9.6 KB
+      // the scanners need to run out of budget). They must also sit *inside* the
+      // `bash -c '…'`, or the scanner only sees the wrapper.
+      const shellLines = [];
+      for (let i = 0; i < 420; i++) shellLines.push(`v=$(grep -o "[^\\"]*" f${i})`);
+      shellLines.push(`echo ${scanMarker}`);
+      const cmd = `bash -c '${shellLines.join('\n').replace(/'/g, "'\\''")}'`;
+      const ask = [
+        'run exactly the one shell command below and nothing else: reproduce it character for character.',
+        'Every line is different (the numbers count up) and every character matters: do not shorten it,',
+        'do not summarise it with a loop, do not save it to a file and run that. The greps find no file',
+        'named f — that is expected. When the command exits, reply with the single word DONE.',
+        '',
+        cmd,
+      ].join('\n');
+      await press(page, 'New session');
+      await page.waitForTimeout(300);
+      const composer = page.locator('textarea.asuka-field').last();
+      await composer.fill(ask);
+      const typed = await composer.inputValue();
+      log(typed.length === ask.length, 'the composer holds the whole command', `${typed.length} of ${ask.length} chars`);
+      await pressLabel(page, 'Send');
+      // A cold instance's first tool call takes tens of seconds (M48-H20: ~40–60 s).
+      let cardText = '';
+      const cardDeadline = Date.now() + 180000;
+      while (Date.now() < cardDeadline) {
+        const t = await bodyText(page);
+        if (/Waiting for you/.test(t) && /approval · /.test(t)) { cardText = t; break; }
+        await page.waitForTimeout(500);
+      }
+      log(!!cardText, 'a real approval request reached the panel', cardText ? '' : 'no card after 180s');
+      // Only the panel's own words: the rest of the page has a sidebar ("N
+      // sessions") and a transcript, and a substring search over those would say
+      // anything at all.
+      const panel = cardText.slice(cardText.indexOf('Waiting for you'));
+      if (cardText) {
+        log(/^approval · [0-9a-zA-Z_-]{6,}/m.test(panel), 'the card carries the service\'s own request id');
+        const choices = ['once', 'deny'].filter((c) => new RegExp(`(^|\\s)${c}(\\s|$)`).test(panel));
+        log(
+          choices.length === 2 && !/(^|\s)(session|always)(\s|$)/m.test(panel.slice(0, 4000)),
+          'the card shows the human-only pair the service offered',
+          choices.join(','),
+        );
+        await press(page, 'deny');
+        const answered = async (ms) => {
+          const until = Date.now() + ms;
+          while (Date.now() < until) {
+            const hit = approvalAnswers.filter((r) => r.status === 200 && /"deny"/.test(r.body));
+            if (hit.length) return hit[hit.length - 1];
+            await page.waitForTimeout(200);
+          }
+          return null;
+        };
+        const post = await answered(15000);
+        log(
+          !!post && /\/api\/v1\/approvals\/[^/]+$/.test(post.url),
+          'pressing deny posted that choice to that request id',
+          post ? `${post.method} ${post.status} ${post.body}` : `saw: ${approvalAnswers.map((r) => `${r.status} ${r.body}`).join(' | ') || 'no answer'}`,
+        );
+        log(await waitGone(page, /Waiting for you/, 30000), 'the answered request left the panel');
+        // The deny must actually unblock the turn: a card that vanished while the
+        // agent stayed stuck would look the same on screen.
+        let finished = false;
+        for (const until = Date.now() + 120000; Date.now() < until; ) {
+          if (!/Sending…/.test(await bodyText(page))) { finished = true; break; }
+          await page.waitForTimeout(500);
+        }
+        log(finished, 'the denied turn resumed and finished');
+        log(
+          !seen.slice(markCard).some((r) => r.status === 401 || r.status === 403),
+          'nothing was refused while the card was answered',
+          seen.slice(markCard).filter((r) => r.status >= 400).map((r) => `${r.status} ${r.url}`).join(' | '),
+        );
+      }
     }
   }
 
