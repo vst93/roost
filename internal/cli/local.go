@@ -213,11 +213,13 @@ func cmdSearch(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("search", flag.ContinueOnError)
 	var (
 		cf     commonFlags
+		hf     hubFlags
 		query  string
 		limit  int
 		source string
 	)
 	cf.register(fs)
+	hf.register(fs)
 	fs.StringVar(&query, "q", "", "search keyword (required)")
 	fs.IntVar(&limit, "limit", hermes.DefaultSearchLimit, "maximum hits")
 	fs.StringVar(&source, "source", "", "keep only hits from this session source (e.g. cli, feishu)")
@@ -226,6 +228,15 @@ func cmdSearch(ctx context.Context, args []string) error {
 	}
 	if query == "" {
 		return errors.New("search: --q is required")
+	}
+	if hf.url != "" {
+		// --source is not refused here: the hub passes it through to the agent's
+		// own adapter, where the filtering already happens (M13-C4), so it means
+		// the same thing on both sides.
+		if err := localOnly(fs, "search", "hermes-url", "hermes-token"); err != nil {
+			return err
+		}
+		return searchViaHub(ctx, hf, hubAgentName(fs, cf), "search", query, limit, source)
 	}
 	a, closeFn, err := openFor(cf)
 	if err != nil {

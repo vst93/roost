@@ -1,9 +1,10 @@
 package cli
 
 // The read and write commands that can go through a hub instead of reading this
-// machine's own agent files (M39-C6).
+// machine's own agent files (M39-C6, M40-C1: search was the last read command
+// the hub already served and the CLI could not reach through it).
 //
-// Until now `sessions` / `transcript` / `send` constructed an adapter in this
+// Until M39-C6 `sessions` / `transcript` / `send` constructed an adapter in this
 // process: that only ever answers about *this* machine, so a person sitting on
 // laptop B could not look at the agents on machine A unless the app happened to
 // be open there, and the hub — the thing built for exactly that — was reachable
@@ -156,6 +157,50 @@ func transcriptViaHub(ctx context.Context, hf hubFlags, name, cmd, id string, si
 	}
 	fmt.Fprintf(os.Stderr, "hub: channel service %s\n", strings.TrimRight(hf.url, "/"))
 	return emit(v.Events)
+}
+
+// searchViaHub is `roostd search --hub`: the agent's own index, queried on the
+// machine serving the hub, printed as the same bare hit array the local path
+// prints.
+//
+// `--source` travels with the query instead of being applied here, because the
+// filter already lives inside the adapter (M13-C4: the service has no source
+// parameter, so the adapter over-fetches and cuts). Filtering on this side as
+// well would only shrink the window the adapter was told to ask for.
+//
+// A hub whose agent has no index answers 501 `unsupported`; that error surfaces
+// as an error, never as `[]`, so "nothing matched" stays distinguishable from
+// "this channel cannot search" (the same distinction the app draws with
+// errUnsupported).
+func searchViaHub(ctx context.Context, hf hubFlags, name, cmd, query string, limit int, source string) error {
+	prefix, err := hubPrefix(name, cmd)
+	if err != nil {
+		return err
+	}
+	// limit is always sent: the CLI's default (20) is what the hub would default
+	// to anyway, and sending it keeps `--limit 0` ("the adapter's own default")
+	// meaning the same thing on both sides instead of being replaced by 20.
+	q := url.Values{}
+	q.Set("q", query)
+	q.Set("limit", fmt.Sprint(limit))
+	if source != "" {
+		q.Set("source", source)
+	}
+	body, err := hubCall(ctx, hf.url, hubToken(hf.token), http.MethodGet, prefix+"/search?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	var v struct {
+		Hits []proto.SearchHit `json:"hits"`
+	}
+	if err := json.Unmarshal(body, &v); err != nil {
+		return fmt.Errorf("%s: hub returned non-JSON: %w", cmd, err)
+	}
+	if v.Hits == nil {
+		v.Hits = []proto.SearchHit{}
+	}
+	fmt.Fprintf(os.Stderr, "hub: channel service %s\n", strings.TrimRight(hf.url, "/"))
+	return emit(v.Hits)
 }
 
 // sendViaHub runs one turn on the hub's agent. The turn runs in the hub

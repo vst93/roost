@@ -12,14 +12,15 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"os"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/vst93/roost/internal/agent"
+	"github.com/vst93/roost/internal/agent/hermes"
 	"github.com/vst93/roost/internal/hub"
 	"github.com/vst93/roost/internal/proto"
 )
@@ -61,6 +62,16 @@ type readBackend struct {
 	sendRes   *agent.SendResult
 	sends     int
 	requests  int
+
+	// search (M40-C1): what the hub was asked to search for, and what it answers.
+	hits     []proto.SearchHit
+	searches []cliSearchCall
+}
+
+// cliSearchCall is one Search invocation as the adapter behind the hub saw it.
+type cliSearchCall struct {
+	Query string
+	Opt   agent.SearchOptions
 }
 
 func (b *readBackend) List(_ context.Context, opt agent.ListOptions) ([]proto.Session, error) {
@@ -95,6 +106,17 @@ func (b *readBackend) Send(_ context.Context, req agent.SendRequest) (*agent.Sen
 	return b.sendRes, nil
 }
 
+// Search is the Backend.Searcher half. A readBackend that is put in a hub
+// without this field being wired still 501s, which is what the no-index test
+// relies on: a type that can search is not the same as an endpoint that can.
+func (b *readBackend) Search(_ context.Context, query string, opt agent.SearchOptions) ([]proto.SearchHit, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.requests++
+	b.searches = append(b.searches, cliSearchCall{Query: query, Opt: opt})
+	return b.hits, nil
+}
+
 // newTestServer puts a real hub on a real socket: the CLI builds its own HTTP
 // client, so an in-process handler call would prove less than this does.
 func newTestServer(t *testing.T, h http.Handler) string {
@@ -106,12 +128,24 @@ func newTestServer(t *testing.T, h http.Handler) string {
 
 func oneHub(t *testing.T, b *readBackend) string {
 	t.Helper()
-	srv, err := hub.New(hub.Backend{Sessions: b, Transcript: b, Sender: b}, hub.Options{Token: "tok"})
+	return hubWith(t, hub.Backend{Sessions: b, Transcript: b, Sender: b})
+}
+
+// hubWith is oneHub with an arbitrary backend, so a test can decide which
+// optional capabilities the hub's agent has (search, and the absence of it).
+func hubWith(t *testing.T, bk hub.Backend) string {
+	t.Helper()
+	srv, err := hub.New(bk, hub.Options{Token: "tok"})
 	if err != nil {
 		t.Fatalf("hub.New: %v", err)
 	}
-	ts := newTestServer(t, srv)
-	return ts
+	return newTestServer(t, srv)
+}
+
+// oneSearchHub wires the same backend as read/write and search.
+func oneSearchHub(t *testing.T, b *readBackend) string {
+	t.Helper()
+	return hubWith(t, hub.Backend{Sessions: b, Transcript: b, Sender: b, Searcher: b})
 }
 
 // TestSessionsViaHubIsTheLocalShape: the point of unwrapping the hub's envelope
@@ -368,5 +402,167 @@ func TestAnswerTextMatchesTheHermesRule(t *testing.T) {
 	}
 	if got := answerText(nil); got != "" {
 		t.Fatalf("no frames = %q, want empty", got)
+	}
+}
+
+// --- search --hub (M40-C1) ------------------------------------------------
+
+// TestSearchViaHubIsTheLocalShape: `roostd search --hub` must print the same
+// bare hit array the local path prints, and the query, the limit and --source
+// must all reach the adapter behind the hub. --source in particular is *not*
+// filtered twice: the hub hands it to the adapter, which is where M13-C4 puts
+// the filter (the service has no source parameter).
+func TestSearchViaHubIsTheLocalShape(t *testing.T) {
+	b := &readBackend{hits: []proto.SearchHit{
+		{SessionID: "s1", MessageID: 4, Role: "user", Source: "feishu", Snippet: "hello world"},
+	}}
+	url := oneSearchHub(t, b)
+
+	out, err := captureStdout(t, func() error {
+		_, inner := captureStderr(t, func() error {
+			return Run([]string{"search", "--hub", url, "--token", "tok",
+				"--q", "hello", "--limit", "3", "--source", "feishu"})
+		})
+		return inner
+	})
+	if err != nil {
+		t.Fatalf("search --hub: %v", err)
+	}
+	if !strings.HasPrefix(out, "[") {
+		t.Fatalf("stdout is not a bare hit array: %s", out)
+	}
+	var got []proto.SearchHit
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("stdout is not JSON: %v %s", err, out)
+	}
+	if len(got) != 1 || got[0].SessionID != "s1" || got[0].Source != "feishu" {
+		t.Fatalf("hits = %+v, want the hub's one hit", got)
+	}
+	b.mu.Lock()
+	calls := append([]cliSearchCall(nil), b.searches...)
+	b.mu.Unlock()
+	if len(calls) != 1 {
+		t.Fatalf("the adapter was searched %d times, want 1", len(calls))
+	}
+	if calls[0].Query != "hello" || calls[0].Opt.Limit != 3 || calls[0].Opt.Source != "feishu" {
+		t.Fatalf("adapter saw %+v, want hello/3/feishu", calls[0])
+	}
+}
+
+// TestSearchViaHubDefaultLimitMatchesTheLocalDefault: the CLI's default limit
+// (20) is what the hub would default to anyway, and it is sent explicitly so
+// that `--limit 0` keeps meaning "the adapter's own default" on both sides
+// instead of silently becoming 20.
+func TestSearchViaHubDefaultLimitMatchesTheLocalDefault(t *testing.T) {
+	b := &readBackend{}
+	url := oneSearchHub(t, b)
+
+	for _, tc := range []struct {
+		name string
+		args []string
+		want int
+	}{
+		{"default", nil, hermes.DefaultSearchLimit},
+		{"zero stays zero", []string{"--limit", "0"}, 0},
+	} {
+		args := append([]string{"search", "--hub", url, "--token", "tok", "--q", "x"}, tc.args...)
+		if _, err := captureStdout(t, func() error {
+			_, inner := captureStderr(t, func() error { return Run(args) })
+			return inner
+		}); err != nil {
+			t.Fatalf("%s: search --hub: %v", tc.name, err)
+		}
+	}
+	b.mu.Lock()
+	calls := append([]cliSearchCall(nil), b.searches...)
+	b.mu.Unlock()
+	if len(calls) != 2 {
+		t.Fatalf("the adapter was searched %d times, want 2", len(calls))
+	}
+	if calls[0].Opt.Limit != hermes.DefaultSearchLimit {
+		t.Fatalf("default limit reached the adapter as %d, want %d", calls[0].Opt.Limit, hermes.DefaultSearchLimit)
+	}
+	if calls[1].Opt.Limit != 0 {
+		t.Fatalf("--limit 0 reached the adapter as %d, want 0 (the adapter's own default)", calls[1].Opt.Limit)
+	}
+}
+
+// TestSearchViaHubNoIndexIsAnErrorNotAnEmptyList: an agent with no index (codex,
+// claude) makes the hub answer 501 unsupported. Printing `[]` there would say
+// "nothing matched" about a question that was never asked.
+func TestSearchViaHubNoIndexIsAnErrorNotAnEmptyList(t *testing.T) {
+	b := &readBackend{}
+	url := oneHub(t, b) // no Searcher wired
+
+	out, err := captureStdout(t, func() error {
+		_, inner := captureStderr(t, func() error {
+			return Run([]string{"search", "--hub", url, "--token", "tok", "--q", "hello"})
+		})
+		return inner
+	})
+	if err == nil {
+		t.Fatalf("search against a hub with no index succeeded; want the hub's 501")
+	}
+	if !strings.Contains(err.Error(), "unsupported") || !strings.Contains(err.Error(), "does not support search") {
+		t.Fatalf("err = %v, want the hub's unsupported message", err)
+	}
+	if out != "" {
+		t.Fatalf("refused search printed %q; an unsupported channel is not an empty result", out)
+	}
+	b.mu.Lock()
+	requests := b.requests
+	b.mu.Unlock()
+	if requests != 0 {
+		t.Fatalf("a 501 reached the adapter anyway (%d requests)", requests)
+	}
+}
+
+// TestSearchViaHubRefusesTheHermesEndpointFlags: --hermes-url names a service
+// this process would talk to, which is exactly what --hub replaces.
+func TestSearchViaHubRefusesTheHermesEndpointFlags(t *testing.T) {
+	b := &readBackend{}
+	url := oneSearchHub(t, b)
+
+	out, err := captureStdout(t, func() error {
+		_, inner := captureStderr(t, func() error {
+			return Run([]string{"search", "--hub", url, "--q", "hello",
+				"--hermes-url", "http://127.0.0.1:9411"})
+		})
+		return inner
+	})
+	if err == nil || !strings.Contains(err.Error(), "--hermes-url") {
+		t.Fatalf("err = %v, want a refusal naming --hermes-url", err)
+	}
+	if out != "" {
+		t.Fatalf("refused search printed %q", out)
+	}
+	b.mu.Lock()
+	requests := b.requests
+	b.mu.Unlock()
+	if requests != 0 {
+		t.Fatalf("a refused command reached the hub (%d requests)", requests)
+	}
+}
+
+// TestSearchViaHubNeedsAQuery: --q is required before anything is opened, so a
+// missing keyword never turns into "search everything".
+func TestSearchViaHubNeedsAQuery(t *testing.T) {
+	b := &readBackend{}
+	url := oneSearchHub(t, b)
+
+	_, err := captureStdout(t, func() error {
+		_, inner := captureStderr(t, func() error {
+			return Run([]string{"search", "--hub", url, "--token", "tok"})
+		})
+		return inner
+	})
+	if err == nil || !strings.Contains(err.Error(), "--q is required") {
+		t.Fatalf("err = %v, want the --q required error", err)
+	}
+	b.mu.Lock()
+	requests := b.requests
+	b.mu.Unlock()
+	if requests != 0 {
+		t.Fatalf("a query-less search reached the hub (%d requests)", requests)
 	}
 }
