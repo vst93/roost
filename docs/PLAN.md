@@ -271,4 +271,6 @@ roost/
 
 | **M10-C2** | 适配器·Claude Code（只读）：`internal/agent/claude`（`history.jsonl` + `transcripts/*.jsonl` 合并、行号游标、torn 行跳过）、`--agent claude` 贯穿 CLI 与 serve；`Send`/`Search` 明确拒绝、状态恒 `unknown` | 见本节提交 | 10 个新用例（合并/排序/去重/limit、block 展开、增量游标、torn 行、路径穿越、只读前后 size+mtime 全等、无 transcript 的诚实报错）；真机 `~/.claude`：21 行会话、`transcript ses_…` 1 事件、history-only id 退出码 1 且报「history 只记输入」；`serve --agent claude` → healthz 200 / 带 token 200 / 无 token 401；读前后 `stat` diff 为空；`state.db` 0。详见 [`docs/M10-C2.md`](M10-C2.md) |
 
+| **M11-C3** | 适配器完整性·`--expand`：`agent.Cursor.Expand`（读选项骑在游标上，不动游标位置）；codex 与 claude 的工具正文在此前被 4000/2000 rune 截断，现在可选返回全文（`cut`/`truncateRunes` 一处开关）；CLI `roostd transcript --expand`、hub `GET /sessions/{id}/transcript?expand=1`（`=maybe` → 400）；hermes 本来不截断，无变化 | 见本节提交 | Go 门禁 11 包全绿、`state.db` 0；新用例 3 条（codex/claude 断言 bounded 正好 `max+1` rune 且带 `…`、expand 全文不再带 `…`、游标不变；hub 断言 `expand=1` 落到 `Cursor.Expand`、`expand=maybe` → 400）；真数据 `~/.codex` 会话 `01a1c78a…`：9055 → 16651 rune（`01a1c772…`：9055 → 13935）；hub 7817 实测 200/16651、无 token 401、`expand=maybe` 400；claude 真跑只读（读前后 `stat` diff 空）。详见 [`docs/M11-C3.md`](M11-C3.md) |
+
 **M3-H1 的架构修正**：Web(WASM) 端读不了 `state.db`（驱动无 js/wasm 构建），所以 §1.4 的「Web 端零成本兜底」不成立；Web 与移动端一样**必须经 hub**。这反过来加强了 D1：hub 不是可选优化，而是 Web/移动的唯一数据来源。

@@ -84,7 +84,7 @@ func (a *Adapter) Transcript(ctx context.Context, id string, cur agent.Cursor, l
 		if err := json.Unmarshal(raw, &ev); err != nil {
 			return nil // torn line: skip, do not invent an event
 		}
-		for _, e := range expand(int64(line), ev) {
+		for _, e := range expand(int64(line), ev, cur.Expand) {
 			out = append(out, e)
 			next.SinceID = e.ID
 			if len(out) >= limit {
@@ -119,8 +119,10 @@ func (a *Adapter) noTranscript(id, path string) error {
 		id, path, known, a.transcripts)
 }
 
-// expand maps one transcript line to zero or more normalized events.
-func expand(id int64, ev rawEvent) []proto.Event {
+// expand maps one transcript line to zero or more normalized events. full
+// skips the display bound on tool bodies (agent.Cursor.Expand); it is named
+// full rather than expand so it cannot be confused with this function.
+func expand(id int64, ev rawEvent, full bool) []proto.Event {
 	ts := parseStamp(ev.Timestamp)
 	role := ev.Role
 	if role == "" {
@@ -164,12 +166,12 @@ func expand(id int64, ev rawEvent) []proto.Event {
 		case "tool_use":
 			out = append(out, proto.Event{
 				ID: id, Role: role, Type: proto.EventToolCall,
-				ToolName: b.Name, Text: truncate(string(b.Input), maxToolText), Timestamp: ts,
+				ToolName: b.Name, Text: cut(string(b.Input), maxToolText, full), Timestamp: ts,
 			})
 		case "tool_result":
 			out = append(out, proto.Event{
 				ID: id, Role: role, Type: proto.EventToolResult,
-				Text: truncate(resultText(b.Content), maxToolText), Timestamp: ts,
+				Text: cut(resultText(b.Content), maxToolText, full), Timestamp: ts,
 			})
 		default:
 			// Unknown block type: skipped rather than flattened into a text
@@ -283,6 +285,16 @@ func resultText(raw json.RawMessage) string {
 		b.WriteString(bl.Text)
 	}
 	return b.String()
+}
+
+// cut applies the display bound to a tool body unless full is set (M11-C3).
+// The line was already parsed in full, so this only decides how much of it a
+// reader has to scroll through.
+func cut(s string, n int, full bool) string {
+	if full {
+		return s
+	}
+	return truncate(s, n)
 }
 
 // truncate cuts s to n runes and marks the cut.

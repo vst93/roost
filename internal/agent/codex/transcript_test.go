@@ -144,6 +144,48 @@ func TestTranscriptUnknownSession(t *testing.T) {
 	}
 }
 
+// M11-C3: --expand is the same read with the display bound off. The cursor
+// must not move differently, otherwise a client could not resume after asking
+// for more text than it normally sees.
+func TestTranscriptExpandKeepsFullToolText(t *testing.T) {
+	a, root := newTestAdapter(t)
+	now := time.Now()
+	id := "dddddddd-0000-0000-0000-000000000004"
+	huge := strings.Repeat("x", maxToolText+500)
+	writeRollout(t, root, now, id, []string{
+		metaLine(id, "/tmp", "codex_exec", "user", now),
+		eventMsg(`{"type":"item_completed","item":{"type":"CommandExecution","id":"exec-1","command":["bash","-lc","cat big"],"aggregated_output":"`+huge+`","exit_code":0}}`, now),
+	})
+
+	bounded, cur, err := a.Transcript(context.Background(), id, agent.Cursor{}, 0)
+	if err != nil {
+		t.Fatalf("Transcript: %v", err)
+	}
+	if len(bounded) != 1 {
+		t.Fatalf("got %d events, want 1", len(bounded))
+	}
+	if n := len([]rune(bounded[0].Text)); n != maxToolText+1 {
+		t.Fatalf("bounded text is %d runes, want maxToolText+1 (%d) with the … mark", n, maxToolText+1)
+	}
+
+	full, cur2, err := a.Transcript(context.Background(), id, agent.Cursor{Expand: true}, 0)
+	if err != nil {
+		t.Fatalf("Transcript expand: %v", err)
+	}
+	if len(full) != 1 {
+		t.Fatalf("expand returned %d events, want 1", len(full))
+	}
+	if !strings.Contains(full[0].Text, huge) {
+		t.Fatalf("expand text lost the body: %d runes, want it to contain all %d", len([]rune(full[0].Text)), len(huge))
+	}
+	if strings.HasSuffix(full[0].Text, "…") {
+		t.Fatal("expand text still ends with the truncation mark")
+	}
+	if cur2.SinceID != cur.SinceID {
+		t.Fatalf("expand moved the cursor: %d vs %d", cur2.SinceID, cur.SinceID)
+	}
+}
+
 func TestTranscriptToolTextTruncated(t *testing.T) {
 	a, root := newTestAdapter(t)
 	now := time.Now()

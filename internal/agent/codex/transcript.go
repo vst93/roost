@@ -115,7 +115,7 @@ func TranscriptFile(ctx context.Context, path string, cur agent.Cursor, limit in
 					return nil, cur, err
 				}
 			}
-			out = append(out, mapLine(ordinal, line)...)
+			out = append(out, mapLine(ordinal, line, cur.Expand)...)
 			next.SinceID = ordinal
 			if limit > 0 && len(out) >= limit {
 				// Stop reading but keep the cursor at the last line consumed;
@@ -134,8 +134,9 @@ func TranscriptFile(ctx context.Context, path string, cur agent.Cursor, limit in
 	return out, next, nil
 }
 
-// mapLine maps one rollout line to zero or more events.
-func mapLine(ordinal int64, raw []byte) []proto.Event {
+// mapLine maps one rollout line to zero or more events. full asks for
+// untruncated tool bodies (agent.Cursor.Expand).
+func mapLine(ordinal int64, raw []byte, full bool) []proto.Event {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" {
 		return nil
@@ -159,7 +160,7 @@ func mapLine(ordinal int64, raw []byte) []proto.Event {
 		if err := json.Unmarshal(env.Payload, &item); err != nil {
 			return nil
 		}
-		return responseItem(item, ts, emit)
+		return responseItem(item, ts, emit, full)
 	case "event_msg":
 		var ev struct {
 			Type     string          `json:"type"`
@@ -177,7 +178,7 @@ func mapLine(ordinal int64, raw []byte) []proto.Event {
 			if ev.Item == nil {
 				return nil
 			}
-			ev2, ok := completedItem(*ev.Item, ts)
+			ev2, ok := completedItem(*ev.Item, ts, full)
 			if !ok {
 				return nil
 			}
@@ -211,7 +212,7 @@ func mapLine(ordinal int64, raw []byte) []proto.Event {
 }
 
 // responseItem maps one response_item payload.
-func responseItem(item rawItem, ts time.Time, emit func(proto.Event) []proto.Event) []proto.Event {
+func responseItem(item rawItem, ts time.Time, emit func(proto.Event) []proto.Event, full bool) []proto.Event {
 	switch item.Type {
 	case "message":
 		switch item.Role {
@@ -238,7 +239,7 @@ func responseItem(item rawItem, ts time.Time, emit func(proto.Event) []proto.Eve
 	case "additional_tools":
 		return nil
 	case "custom_tool_call", "function_call", "local_shell_call", "mcp_tool_call", "web_search_call":
-		name, text := toolCallSummary(item)
+		name, text := toolCallSummary(item, full)
 		return emit(proto.Event{Role: "assistant", Type: proto.EventToolCall, ToolName: name, Text: text})
 	case "custom_tool_call_output", "function_call_output", "local_shell_call_output":
 		// Deliberately skipped: codex records every tool completion twice, once
@@ -256,7 +257,7 @@ func responseItem(item rawItem, ts time.Time, emit func(proto.Event) []proto.Eve
 // skipped because the same content already arrived as a response_item.message
 // (rendering both would double every line); tool items are the tool_result
 // channel.
-func completedItem(item rawItem, ts time.Time) (proto.Event, bool) {
+func completedItem(item rawItem, ts time.Time, full bool) (proto.Event, bool) {
 	switch item.Type {
 	case "UserMessage", "AgentMessage", "Reasoning", "ContextCompaction":
 		return proto.Event{}, false
@@ -265,26 +266,27 @@ func completedItem(item rawItem, ts time.Time) (proto.Event, bool) {
 	if name == "" && text == "" {
 		return proto.Event{}, false
 	}
-	return proto.Event{Role: "tool", Type: proto.EventToolResult, ToolName: name, Text: truncateRunes(text, maxToolText), Timestamp: ts}, true
+	return proto.Event{Role: "tool", Type: proto.EventToolResult, ToolName: name, Text: cut(text, maxToolText, full), Timestamp: ts}, true
 }
 
 // toolCallSummary turns a tool-call payload into (name, argument summary).
-func toolCallSummary(item rawItem) (string, string) {
+// full skips the display bound on the arguments (agent.Cursor.Expand).
+func toolCallSummary(item rawItem, full bool) (string, string) {
 	switch item.Type {
 	case "local_shell_call":
 		args := string(item.Action)
 		if args == "" || args == "null" {
 			args = strings.Join(item.Command, " ")
 		}
-		return "local_shell", truncateRunes(args, maxToolArgs)
+		return "local_shell", cut(args, maxToolArgs, full)
 	case "mcp_tool_call":
 		name := item.Tool
 		if item.Server != "" {
 			name = item.Server + "." + item.Tool
 		}
-		return name, truncateRunes(rawOrString(item.Arguments), maxToolArgs)
+		return name, cut(rawOrString(item.Arguments), maxToolArgs, full)
 	case "web_search_call":
-		return "web_search", truncateRunes(item.Query, maxToolArgs)
+		return "web_search", cut(item.Query, maxToolArgs, full)
 	}
 	name := item.Name
 	if name == "" {
@@ -294,7 +296,7 @@ func toolCallSummary(item rawItem) (string, string) {
 	if args == "" {
 		args = rawOrString(item.Arguments)
 	}
-	return name, truncateRunes(args, maxToolArgs)
+	return name, cut(args, maxToolArgs, full)
 }
 
 // completedSummary turns a completed tool item into (name, result summary).
@@ -428,6 +430,16 @@ func errorMessage(raw json.RawMessage) string {
 		return ""
 	}
 	return e.Message
+}
+
+// cut applies the display bound to a tool body unless full is set (M11-C3).
+// The bound is a rendering convenience, not a limit on what roost reads: the
+// whole payload is already parsed before this is called.
+func cut(s string, n int, full bool) string {
+	if full {
+		return s
+	}
+	return truncateRunes(s, n)
 }
 
 // truncateRunes cuts s to n runes and marks the cut.

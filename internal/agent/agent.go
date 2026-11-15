@@ -101,6 +101,12 @@ type Approver interface {
 // Cursor is an incremental read position. Zero value means "from the start".
 type Cursor struct {
 	SinceID int64
+	// Expand asks for untruncated tool bodies (M11-C3). Adapters that bound
+	// tool text for display return the whole native payload when it is set;
+	// it is a read option that rides on the cursor because it shares the call.
+	// It never moves the cursor: asking for more text cannot change what the
+	// next read has to resume after.
+	Expand bool
 }
 
 // ListOptions controls session listing.

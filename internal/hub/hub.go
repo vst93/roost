@@ -472,7 +472,14 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request, id str
 		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
 		return
 	}
-	events, next, err := s.backend.Transcript.Transcript(r.Context(), id, agent.Cursor{SinceID: sinceID}, limit)
+	// expand=1 asks for untruncated tool bodies (M11-C3). It is the same
+	// read, only more of it, so it cannot change the cursor.
+	expand, err := queryBool(q, "expand", false)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
+		return
+	}
+	events, next, err := s.backend.Transcript.Transcript(r.Context(), id, agent.Cursor{SinceID: sinceID, Expand: expand}, limit)
 	if err != nil {
 		s.fail(w, err)
 		return

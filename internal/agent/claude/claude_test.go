@@ -286,6 +286,44 @@ func TestTranscriptLimitAndTornLines(t *testing.T) {
 	}
 }
 
+// M11-C3: the display bound is a rendering choice, not a limit on what roost
+// reads, so --expand returns the whole tool body and keeps the cursor identical.
+func TestTranscriptExpandKeepsFullToolText(t *testing.T) {
+	huge := strings.Repeat("y", maxToolText+500)
+	a, _ := fixture(t, nil, map[string][]string{"ses_b.jsonl": {
+		`{"type":"assistant","timestamp":"2026-10-19T17:42:00Z","content":[{"type":"tool_use","name":"Bash","input":{"command":"cat big"}},{"type":"tool_result","content":"` + huge + `"}]}`,
+	}})
+
+	bounded, cur, err := a.Transcript(context.Background(), "ses_b", agent.Cursor{}, 0)
+	if err != nil {
+		t.Fatalf("Transcript: %v", err)
+	}
+	if len(bounded) != 2 {
+		t.Fatalf("got %d events, want 2", len(bounded))
+	}
+	if n := len([]rune(bounded[1].Text)); n != maxToolText+1 {
+		t.Fatalf("bounded tool_result is %d runes, want maxToolText+1 (%d)", n, maxToolText+1)
+	}
+
+	full, cur2, err := a.Transcript(context.Background(), "ses_b", agent.Cursor{Expand: true}, 0)
+	if err != nil {
+		t.Fatalf("Transcript expand: %v", err)
+	}
+	if len(full) != 2 {
+		t.Fatalf("expand returned %d events, want 2", len(full))
+	}
+	if full[1].Text != huge {
+		t.Fatalf("expand tool_result is %d runes, want the whole %d-rune body", len([]rune(full[1].Text)), len(huge))
+	}
+	// The tool_use body is short, so expand must not change it at all.
+	if full[0].Text != bounded[0].Text {
+		t.Fatalf("expand changed a short body: %q vs %q", full[0].Text, bounded[0].Text)
+	}
+	if cur2.SinceID != cur.SinceID {
+		t.Fatalf("expand moved the cursor: %d vs %d", cur2.SinceID, cur.SinceID)
+	}
+}
+
 func TestTranscriptUnknownSessionSaysWhy(t *testing.T) {
 	a, _ := fixture(t, []string{hist("s-1", "hi", "/p", 1000)},
 		map[string][]string{"ses_a.jsonl": {`{"type":"user","content":"x"}`}})

@@ -314,6 +314,17 @@ func TestTranscript(t *testing.T) {
 		t.Errorf("adapter call = %+v, want id=s1 since=7 limit=50", call)
 	}
 
+	// expand=1 must reach the adapter as Cursor.Expand, and it must not be
+	// mistaken for a cursor position (M11-C3).
+	rec = request(t, s, http.MethodGet, "/api/v1/sessions/s1/transcript?since_id=7&expand=1", testToken, "", nil)
+	wantStatus(t, rec, http.StatusOK)
+	f.mu.Lock()
+	call = f.transcripts[len(f.transcripts)-1]
+	f.mu.Unlock()
+	if !call.Cursor.Expand || call.Cursor.SinceID != 7 {
+		t.Errorf("expand call = %+v, want expand=true since=7", call.Cursor)
+	}
+
 	// limit must actually reach the adapter.
 	rec = request(t, s, http.MethodGet, "/api/v1/sessions/s1/transcript?limit=1", testToken, "", nil)
 	wantStatus(t, rec, http.StatusOK)
@@ -474,6 +485,7 @@ func TestBadRequests(t *testing.T) {
 		{"encoded slash id", http.MethodGet, "/api/v1/sessions/a%2Fb/transcript", "", http.StatusBadRequest, CodeBadRequest},
 		{"bad limit", http.MethodGet, "/api/v1/sessions?limit=-1", "", http.StatusBadRequest, CodeBadRequest},
 		{"bad since_id", http.MethodGet, "/api/v1/sessions/s1/transcript?since_id=abc", "", http.StatusBadRequest, CodeBadRequest},
+		{"bad expand", http.MethodGet, "/api/v1/sessions/s1/transcript?expand=maybe", "", http.StatusBadRequest, CodeBadRequest},
 		{"bad include_background", http.MethodGet, "/api/v1/sessions?include_background=maybe", "", http.StatusBadRequest, CodeBadRequest},
 		{"bad timeout", http.MethodPost, "/api/v1/sessions/s1/send?timeout_ms=0", `{"text":"x"}`, http.StatusBadRequest, CodeBadRequest},
 		{"unknown session", http.MethodGet, "/api/v1/sessions/ghost/transcript", "", http.StatusNotFound, CodeNotFound},

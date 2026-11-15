@@ -8,7 +8,7 @@
 //
 //	roostd connect    --agent hermes [--hermes-url U] [--hermes-token T]
 //	roostd sessions   --agent hermes|codex|herdr --json [--limit N] [--include-background]
-//	roostd transcript --agent hermes|codex|herdr --id ID --json [--since-id N] [--limit N]
+//	roostd transcript --agent hermes|codex|herdr|claude --id ID --json [--since-id N] [--limit N] [--expand]
 //	roostd search     --agent hermes --q KW --json [--limit N]
 //	roostd send       --agent hermes|codex --id ID|--new [--cwd DIR] --text T [--json|--stream] [--timeout D]
 //	                  [--allow-non-git] [--dry-run]
@@ -113,7 +113,7 @@ func usage() {
 
   roostd connect    --agent hermes [--hermes-url U] [--hermes-token T] [--json]
   roostd sessions   --agent hermes|codex|herdr|claude --json [--limit N] [--include-background]
-  roostd transcript --agent hermes|codex|herdr|claude --id ID --json [--since-id N] [--limit N]
+  roostd transcript --agent hermes|codex|herdr|claude --id ID --json [--since-id N] [--limit N] [--expand]
   roostd search     --agent hermes --q KW --json [--limit N]
   roostd send       --agent hermes|codex --id ID --text T [--json|--stream] [--timeout 300s]
   roostd send       --agent hermes|codex --new [--cwd DIR] --text T [--json|--stream] [--source L]
@@ -447,11 +447,13 @@ func cmdTranscript(ctx context.Context, args []string) error {
 		id      string
 		sinceID int64
 		limit   int
+		expand  bool
 	)
 	cf.register(fs)
 	fs.StringVar(&id, "id", "", "session id (required)")
 	fs.Int64Var(&sinceID, "since-id", 0, "resume after this messages.id cursor")
 	fs.IntVar(&limit, "limit", 0, "maximum message rows (0 = all)")
+	fs.BoolVar(&expand, "expand", false, "return full tool bodies instead of the display prefix")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -464,7 +466,7 @@ func cmdTranscript(ctx context.Context, args []string) error {
 	}
 	defer closeFn()
 
-	events, _, err := a.Transcript(ctx, id, agent.Cursor{SinceID: sinceID}, limit)
+	events, _, err := a.Transcript(ctx, id, agent.Cursor{SinceID: sinceID, Expand: expand}, limit)
 	reportChannel(a)
 	if err != nil {
 		return withHint(a, err)
