@@ -18,12 +18,17 @@
 // GET /__fake/state reports what it was asked (choices, answers, interrupts) so
 // the browser test can assert on the wire rather than only on the pixels. That
 // endpoint is a fixture: loopback only, no token, and roostd never serves it.
+//
+// POST /__fake/emit is the fixture's other half (M33-B4): it makes the agent
+// speak first. Until it existed the hub's /events was heartbeat-only here, so a
+// pushed frame — the whole point of the feed — had no browser evidence at all.
 package main
 
 import (
 	"context"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -54,6 +59,10 @@ type fixture struct {
 	pending  []proto.Approval
 	status   proto.Status
 	sessions []proto.Session
+	// subs are the live feed subscribers (hub.Watcher): one buffered channel per
+	// subscription, removed and closed when its context ends. Guarded by mu, so
+	// a publish can never race a close.
+	subs map[chan proto.Event]bool
 }
 
 const (
@@ -68,7 +77,7 @@ const (
 
 func newFixture() *fixture {
 	now := time.Now()
-	f := &fixture{status: proto.StatusWorking}
+	f := &fixture{status: proto.StatusWorking, subs: map[chan proto.Event]bool{}}
 	f.sessions = []proto.Session{{
 		ID:           sessionID,
 		Agent:        "fake",
@@ -215,6 +224,114 @@ func (f *fixture) Interrupt(_ context.Context, sessionIDArg string) error {
 	return nil
 }
 
+// Watch is the hub's push feed (hub.Watcher). The hub subscribes once per feed
+// and passes the canned channel straight to its own fan-out, so all this needs
+// to be is honest about two things: it only ever sends frames emit() produced,
+// and cancelling ctx closes the channel — a disconnected browser must not leave
+// a subscriber behind (docs/PRINCIPLES.md rule 8).
+func (f *fixture) Watch(ctx context.Context) (<-chan proto.Event, error) {
+	ch := make(chan proto.Event, 16)
+	f.mu.Lock()
+	f.subs[ch] = true
+	f.mu.Unlock()
+	go func() {
+		<-ctx.Done()
+		f.mu.Lock()
+		delete(f.subs, ch)
+		close(ch)
+		f.mu.Unlock()
+	}()
+	return ch, nil
+}
+
+// emitRequest is one scripted push. Two shapes cover what the app does with a
+// frame it did not ask for, which is the entire reason the feed exists:
+//
+//   - what=status   the agent's turn moved; a row's group has to follow it;
+//   - what=blocked  a request landed while the window was idle; the frame's
+//     request id is the app's only cue to read /approvals (app/live.go's
+//     applyLiveStatus → loadApprovals, no timer anywhere).
+type emitRequest struct {
+	What      string `json:"what"`       // status | blocked
+	SessionID string `json:"session_id"` // default: the fixture's one session
+	Status    string `json:"status"`     // status: idle | working | blocked | done
+	RequestID string `json:"request_id"` // blocked: the id an answer must carry
+	Prompt    string `json:"prompt"`     // blocked: what the agent is blocked on
+}
+
+// emit pushes one frame and reports how many subscribers it reached. A retried
+// emit must not double the panel, so a request id that is already pending is
+// re-announced rather than added again.
+func (f *fixture) emit(req emitRequest) (proto.Event, int, error) {
+	id := req.SessionID
+	if id == "" {
+		id = sessionID
+	}
+	if id != sessionID {
+		return proto.Event{}, 0, fmt.Errorf("no session %q (this fixture has one: %s)", id, sessionID)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	from := f.status
+	var ev proto.Event
+	switch req.What {
+	case "status":
+		to := proto.Status(strings.ToLower(req.Status))
+		switch to {
+		case proto.StatusIdle, proto.StatusWorking, proto.StatusBlocked, proto.StatusDone:
+		default:
+			return proto.Event{}, 0, fmt.Errorf("status %q is not one of idle|working|blocked|done", req.Status)
+		}
+		f.status = to
+		ev = proto.Event{
+			Type:      proto.EventStatus,
+			SessionID: id,
+			Text:      string(from) + "→" + string(to),
+			Timestamp: time.Now(),
+		}
+	case "blocked":
+		if req.RequestID == "" {
+			return proto.Event{}, 0, fmt.Errorf("blocked needs a request_id")
+		}
+		known := false
+		for _, a := range f.pending {
+			if a.RequestID == req.RequestID {
+				known = true
+				break
+			}
+		}
+		if !known {
+			f.pending = append(f.pending, proto.Approval{
+				RequestID: req.RequestID,
+				SessionID: id,
+				Kind:      "approval",
+				Prompt:    req.Prompt,
+				Choices:   []string{"once", "deny"},
+				Since:     time.Now(),
+			})
+		}
+		f.status = proto.StatusBlocked
+		ev = proto.Event{
+			Type:      proto.EventStatus,
+			SessionID: id,
+			Text:      string(from) + "→blocked",
+			RequestID: req.RequestID,
+			Timestamp: time.Now(),
+		}
+	default:
+		return proto.Event{}, 0, fmt.Errorf("what must be status or blocked, not %q", req.What)
+	}
+	// Non-blocking: a subscriber that is not reading is the hub's problem, not
+	// the agent's, and a fixture must not deadlock on one.
+	for ch := range f.subs {
+		select {
+		case ch <- ev:
+		default:
+		}
+	}
+	return ev, len(f.subs), nil
+}
+
 // backend is one value satisfying every hub interface (sessions, transcript,
 // send, approvals, interrupt): the fixture is one agent, so splitting it into
 // five types would only make the scripted facts harder to read.
@@ -244,6 +361,10 @@ func (b backend) Interrupt(ctx context.Context, sessionID string) error {
 	return b.f.Interrupt(ctx, sessionID)
 }
 
+func (b backend) Watch(ctx context.Context) (<-chan proto.Event, error) {
+	return b.f.Watch(ctx)
+}
+
 func main() {
 	listen := flag.String("listen", "127.0.0.1:8480", "loopback address to serve on")
 	token := flag.String("token", "", "bearer token clients must present (required)")
@@ -271,19 +392,41 @@ func main() {
 		Sender:      b,
 		Approvals:   b,
 		Interrupter: b,
+		Watch:       b,
 	}, opt)
 	if err != nil {
 		log.Fatalf("fakehub: %v", err)
 	}
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /__fake/emit", func(w http.ResponseWriter, r *http.Request) {
+		var req emitRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, `{"error":"body is not JSON"}`, http.StatusBadRequest)
+			return
+		}
+		ev, subs, err := f.emit(req)
+		if err != nil {
+			http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		_ = json.NewEncoder(w).Encode(struct {
+			Emitted     proto.Event `json:"emitted"`
+			Subscribers int         `json:"subscribers"`
+		}{ev, subs})
+	})
 	mux.HandleFunc("GET /__fake/state", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		state := struct {
 			Calls   []call           `json:"calls"`
 			Pending []proto.Approval `json:"pending"`
 			Status  proto.Status     `json:"status"`
-		}{Calls: append([]call{}, f.calls...), Status: f.status}
+			// Subscribers is how many feeds the fixture is pushing to: the smoke
+			// asserts it is non-zero before it believes a push went anywhere.
+			Subscribers int `json:"subscribers"`
+		}{Calls: append([]call{}, f.calls...), Status: f.status, Subscribers: len(f.subs)}
 		for _, a := range f.pending {
 			state.Pending = append(state.Pending, a)
 		}

@@ -253,6 +253,19 @@ async function waitForText(page, re, timeoutMs = 15000) {
   return false;
 }
 
+// hasLine asks whether the screen says one thing on a line of its own. The
+// sidebar's group headers are exactly that, and a substring match would let
+// "Done" pass on the settings panel's button.
+async function hasLine(page, word, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const lines = (await bodyText(page)).split('\n').map((l) => l.trim());
+    if (lines.includes(word)) return true;
+    await page.waitForTimeout(150);
+  }
+  return false;
+}
+
 if (!fs.existsSync(path.join(webDir, 'index.html'))) {
   console.error(`no web build at ${webDir} — run ./scripts/dist.sh web first`);
   process.exit(2);
@@ -452,6 +465,60 @@ try {
     );
     log(await waitGone(page, /^Stop$/m), 'Stop went away once the session was no longer working');
     log((await fakeState()).status === 'done', 'the agent\'s own status is what the screen followed');
+
+    // --- frames the browser did not ask for -------------------------------
+    // The feed's whole point is that the agent speaks first, and until now the
+    // fixture had no hub.Watcher: /events was heartbeat-only, so a pushed frame
+    // had *no* browser evidence (M3-H5 proved it against a fake herdr socket on
+    // a desktop window; app/live.go has Go-level tests). Two reactions are what
+    // the app does with one, and both are asserted here: a row's group follows
+    // the status, and a frame carrying a request id is the app's only cue to
+    // read /approvals (no timer anywhere in the app).
+    const post = async (p, body) =>
+      (
+        await fetch(`http://127.0.0.1:${hubPort}${p}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      ).json();
+    const sessionReads = () => seen.filter((r) => /\/sessions$/.test(r.url)).length;
+
+    // A push is only a push if nothing asked: count the list reads around it.
+    const readsBefore = sessionReads();
+    const moved = await post('/__fake/emit', { what: 'status', status: 'idle' });
+    log(moved.subscribers > 0, 'the browser is subscribed to the feed', `${moved.subscribers} subscriber(s)`);
+    log(await hasLine(page, 'Idle'), 'a pushed status moved the row to Idle');
+    log(!(await hasLine(page, 'Done', 1000)), '...and out of Done, with nothing clicked');
+    log(
+      sessionReads() === readsBefore,
+      'that was the feed, not a poll: no session list was read',
+      `${sessionReads()} read(s) total`,
+    );
+
+    // The second reaction: a request that lands while the window is idle.
+    const markA = seen.length;
+    const late = await post('/__fake/emit', {
+      what: 'blocked',
+      request_id: 'req-late',
+      prompt: 'approve: restart the staging database',
+    });
+    log(late.subscribers > 0, 'a blocked frame goes to the subscribed window', `${late.subscribers} subscriber(s)`);
+    log(await waitForText(page, /approval · req-late/), 'a request pushed on the feed reached the panel');
+    log(await waitForText(page, /restart the staging database/), "with the agent's own words for what it wants");
+    let askedApprovals = false;
+    for (const until = Date.now() + 10000; Date.now() < until; ) {
+      if (seen.slice(markA).some((r) => r.status === 200 && /\/approvals$/.test(r.url))) {
+        askedApprovals = true;
+        break;
+      }
+      await page.waitForTimeout(150);
+    }
+    log(askedApprovals, 'the panel asked /approvals because the frame carried a request id');
+    log(
+      (await fakeState()).pending.some((p) => p.request_id === 'req-late'),
+      'the request is the agent\'s, not painted by the client',
+    );
   }
 
   // --- the hub's other adapters, and the search field, driven for real ------
