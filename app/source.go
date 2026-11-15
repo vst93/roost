@@ -47,3 +47,25 @@ type Source interface {
 	Transcript(ctx context.Context, id string) ([]proto.Event, error)
 	Send(ctx context.Context, req SendRequest) (SendResult, error)
 }
+
+// Approver is the optional half of a Source that can show what the agent is
+// blocked on and answer it — the client's side of docs/M7-H2.md, where the hub
+// grew /api/v1/approvals.
+//
+// It is a separate interface, not a method on Source, because not every backend
+// can do it: the Codex, Claude and herdr adapters have no server→client request
+// at all, and a hub over them answers 501. A window that shows the panel for
+// those adapters would be showing a control that cannot work, so the panel asks
+// whether the source implements this before it draws anything.
+//
+// Both methods block on the network, so the app calls them off the main thread
+// and posts the result back (docs/data.md).
+type Approver interface {
+	// Approvals lists the requests waiting for a human right now. An empty list
+	// is "nothing is blocked", which is a fact; a backend that cannot answer the
+	// question returns errUnsupported instead of an empty list.
+	Approvals(ctx context.Context) ([]proto.Approval, error)
+	// Approve answers one request with one of the choices Approvals listed.
+	// Nothing else is ever sent: roost does not pick a choice for the user.
+	Approve(ctx context.Context, requestID, choice string) error
+}

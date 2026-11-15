@@ -241,6 +241,16 @@ type state struct {
 	agents    *signal.Signal[[]hubAgent]
 	agentName *signal.Signal[string]
 
+	// M21-A1: what the agent is blocked on (approvals.go). pendingOff is the
+	// adapter's own "I do not surface approvals" (501): the panel stays away
+	// instead of saying so forever. answering is the request id whose answer is
+	// in flight — it greys that row's choices, and it is what makes a double
+	// click one answer.
+	pending    *signal.Signal[[]proto.Approval]
+	pendingOff *signal.Signal[bool]
+	answering  *signal.Signal[string]
+	answerErr  *signal.Signal[string]
+
 	// Main-thread-only state. The transcript is kept as events, not rows, so a
 	// streamed frame can be merged into the bubble before it (MergeEvents); rows
 	// are derived from it.
@@ -357,6 +367,10 @@ func newState(cfg appConfig) *state {
 		channel:      signal.New(""),
 		agents:       signal.NewFunc([]hubAgent(nil), sameAgents),
 		agentName:    signal.New(""),
+		pending:      signal.NewFunc([]proto.Approval(nil), sameApprovals),
+		pendingOff:   signal.New(false),
+		answering:    signal.New(""),
+		answerErr:    signal.New(""),
 	}
 	s.applyConfig(cfg)
 	liveWindow.Store(s)
@@ -492,6 +506,10 @@ func (s *state) loadSessions() {
 			s.listErr.Set("")
 			s.tokenHint.Set(hubTokenHint{})
 			s.sessions.Set(sessions)
+			// A blocked turn is part of what the list read reports (M21-A1):
+			// nothing is asked of the agent, so this costs one request, not a
+			// timer.
+			s.loadApprovals()
 		})
 	}()
 }
@@ -745,6 +763,9 @@ func (s *state) send() {
 			}
 			s.sending.Set(false)
 			s.cancel = nil
+			// The turn is where a request appears and where it goes away: a hub that
+			// held a blocked approval for this turn answers "not pending" now.
+			s.loadApprovals()
 			if err != nil {
 				// Keep the text and the live bubbles: the user retries with the
 				// same turn, not by retyping it.
@@ -1000,6 +1021,12 @@ func (s *state) switchTo(src Source, kind channelKind, url string) {
 	s.evs = nil
 	s.live = 0
 	s.setRows()
+	// The old endpoint's blocked requests go with it: they are answered by the
+	// hub that holds them, and that hub is no longer the one on screen.
+	s.pending.Set(nil)
+	s.pendingOff.Set(false)
+	s.answering.Set("")
+	s.answerErr.Set("")
 	s.settingsOpen.Set(false)
 	s.agentName.Set(httpSourceAgent(src))
 	s.loadSessions()

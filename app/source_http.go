@@ -169,6 +169,39 @@ func (h *httpSource) Transcript(ctx context.Context, id string) ([]proto.Event, 
 	return resp.Events, nil
 }
 
+// Approvals lists what the hub's agent is blocked on: GET /api/v1/approvals
+// (docs/M7-H2.md). The hub answers 501 when its adapter has no server→client
+// requests, which is reported as errUnsupported: a fact about the backend, not a
+// failure to retry.
+func (h *httpSource) Approvals(ctx context.Context) ([]proto.Approval, error) {
+	ctx, cancel := context.WithTimeout(ctx, hubReadTimeout)
+	defer cancel()
+	var resp struct {
+		Approvals []proto.Approval `json:"approvals"`
+		Count     int              `json:"count"`
+	}
+	if err := h.do(ctx, http.MethodGet, h.apiRoot()+"/approvals", nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Approvals, nil
+}
+
+// Approve answers one pending request: POST /api/v1/approvals/{id} with
+// {"choice": …}. The body carries a choice and nothing else — a clarify's
+// free-text answers need question ids this client cannot see, so they are left
+// to `roostd approve --answer` (approvals.go says so on screen).
+func (h *httpSource) Approve(ctx context.Context, requestID, choice string) error {
+	if strings.TrimSpace(requestID) == "" {
+		return errors.New("hub: no approval id to answer")
+	}
+	ctx, cancel := context.WithTimeout(ctx, hubReadTimeout)
+	defer cancel()
+	path := h.apiRoot() + "/approvals/" + url.PathEscape(requestID)
+	return h.do(ctx, http.MethodPost, path, struct {
+		Choice string `json:"choice"`
+	}{Choice: choice}, nil)
+}
+
 // Send runs one turn: POST /api/v1/sessions for a new session, POST
 // …/{id}/send to resume one.
 //
@@ -394,6 +427,13 @@ func (h *httpSource) statusError(resp *http.Response) error {
 	// hub did answer (conn.go).
 	if resp.StatusCode == http.StatusServiceUnavailable {
 		return &unavailableError{addr: h.addr(), message: message, hint: hint}
+	}
+
+	// A capability answer, not a failure: the adapter behind the hub has no
+	// pending requests to list (Codex, Claude, herdr) or cannot be interrupted.
+	// The window hides the panel on this rather than showing a red line forever.
+	if resp.StatusCode == http.StatusNotImplemented {
+		return errUnsupported
 	}
 
 	switch resp.StatusCode {

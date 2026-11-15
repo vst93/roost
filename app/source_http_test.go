@@ -27,6 +27,10 @@ type hubFake struct {
 	// listErr is the same trick for the read side: the only way to get the real
 	// hub to answer 503 with a hint is to have the backend say so.
 	listErr error
+	// approvals is the hub's agent.Approver behind these tests (nil = the
+	// adapter behind the hub has no server→client requests, so /approvals answers
+	// 501, which is what a codex/claude/herdr hub really does).
+	approvals *approvalFake
 
 	mu   sync.Mutex
 	sent []agent.SendRequest
@@ -101,10 +105,11 @@ func hubFixture() *hubFake {
 // process.
 func newHubServer(t *testing.T, backend *hubFake, token string) *httptest.Server {
 	t.Helper()
-	srv, err := hub.New(
-		hub.Backend{Sessions: backend, Transcript: backend, Sender: backend},
-		hub.Options{Token: token, Version: "test"},
-	)
+	b := hub.Backend{Sessions: backend, Transcript: backend, Sender: backend}
+	if backend.approvals != nil {
+		b.Approvals = backend.approvals
+	}
+	srv, err := hub.New(b, hub.Options{Token: token, Version: "test"})
 	if err != nil {
 		t.Fatalf("hub.New: %v", err)
 	}

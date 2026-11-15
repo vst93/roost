@@ -469,6 +469,10 @@ func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 				),
 			)
 		}),
+		// M21-A1: the blocked turn is answered here, between the transcript and
+		// the composer — the one place a person can act without leaving the
+		// session they are reading.
+		ui.Show(online, func() ui.Node { return approvalsPane(s) }),
 		ui.Show(online, func() ui.Node { return composer(s) }),
 	)
 }

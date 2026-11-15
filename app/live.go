@@ -405,6 +405,13 @@ func (s *state) liveStopped() <-chan struct{} {
 // touched, and the list's rows are keyed by session id, so the row that changed
 // is the only one that is drawn again.
 func (s *state) applyLiveStatus(ev proto.Event) {
+	// A status frame carrying a request id is the agent's own "I am blocked on
+	// you" — hermes' approval/clarify arrive as that status event with the id an
+	// answer must carry (docs/M7-H1.md §3). This is how a request that lands
+	// while the window is idle gets the panel (M21-A1); no timer asks.
+	if ev.RequestID != "" {
+		s.loadApprovals()
+	}
 	status, ok := statusFromEvent(ev)
 	if !ok || ev.SessionID == "" {
 		return

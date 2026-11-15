@@ -1,0 +1,283 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"strings"
+
+	"github.com/egoist/asuka/signal"
+	"github.com/egoist/asuka/ui"
+
+	"github.com/vst93/roost/internal/proto"
+)
+
+// The approvals panel is the client's half of docs/M7-H2.md: the hub has been
+// able to list what the agent is blocked on and answer it since that milestone,
+// and `roostd approvals` / `roostd approve` are the CLI's half. Until this file
+// the window could only watch a blocked agent: the whole point of a remote
+// client — unblocking a turn from the phone — was a terminal away.
+//
+// Three facts shape it:
+//
+//   - the request lives only in the hub's memory (the adapter's pending map), so
+//     the list is read, never cached across a switch: what the panel shows is
+//     what the hub says right now;
+//   - answering is a write, and D0 rule 6 says roost only writes when the user
+//     says so: nothing here answers by itself, and no default choice is ever
+//     pre-selected;
+//   - a request roost cannot answer (sudo, secret, a clarify's question ids) is
+//     shown as a fact with the id, not as a button that would silently deny it.
+
+const (
+	// approvalsTitle is the panel's one heading. It says the state, not the
+	// feature: the agent is blocked *on the person*, which is the whole reason
+	// the panel is on screen.
+	approvalsTitle = "Waiting for you"
+
+	// approvalCannotAnswer is what a request with no choices says instead of
+	// buttons. `roostd approve` cannot answer those either (the adapter declines
+	// them), so pointing at the CLI here would be a lie.
+	approvalCannotAnswer = "roost cannot answer this one — open the agent's own window."
+
+	// approvalAnswerFailed prefixes the sentence a refused answer leaves behind.
+	approvalAnswerFailed = "the answer did not go through"
+
+	// approvalRefreshLabel re-reads the list. It is not the sidebar's "Refresh":
+	// two controls with one word would make a text-driven click a coin toss.
+	approvalRefreshLabel = "Re-read"
+)
+
+// errUnsupported marks "this adapter does not surface approvals" (the hub's 501,
+// docs/M7-H2.md §3): a permanent fact about the backend, not a failure to retry.
+// The panel disappears on it instead of showing a red line forever.
+var errUnsupported = errors.New("this adapter does not surface pending approvals")
+
+// loadApprovals reads what the agent is blocked on, if the source can say.
+//
+// It is called after every list read, after every turn, and when the feed
+// carries a request id — the three moments a pending request can appear or go
+// away. No timer: a window that is not talking to the agent does not ask it
+// anything (M3-H1's rule, kept).
+func (s *state) loadApprovals() {
+	src := s.source()
+	app, ok := src.(Approver)
+	if !ok {
+		// A source with no approval surface (a test's fake, the direct read of an
+		// adapter that has none): no panel, and not an error.
+		s.pending.Set(nil)
+		s.pendingOff.Set(false)
+		return
+	}
+	gen := s.listGen
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+		defer cancel()
+		list, err := app.Approvals(ctx)
+		ui.Post(func() {
+			// A hub was saved, or another agent chosen, while this read ran: its
+			// answer is the one that belongs on screen.
+			if s.listGen != gen || s.source() != src {
+				return
+			}
+			if err != nil {
+				if errors.Is(err, errUnsupported) {
+					s.pendingOff.Set(true)
+					s.pending.Set(nil)
+					return
+				}
+				// A read that failed says nothing about the requests: keep the ones
+				// on screen (they were true a moment ago) and log the failure, which
+				// is what the rest of the window does with a failed refresh.
+				log.Printf("roost: approvals: %v", err)
+				return
+			}
+			s.pendingOff.Set(false)
+			s.pending.Set(list)
+		})
+	}()
+}
+
+// answerApproval answers one request with one of its choices.
+//
+// It is the one write in this file, and it only happens because a person pressed
+// a choice: there is no default, no auto-approve, and a request whose choices
+// this window cannot list is never answered from here.
+func (s *state) answerApproval(requestID, choice string) {
+	if requestID == "" || choice == "" {
+		return
+	}
+	if s.answering.Peek() != "" {
+		return // one at a time: the second press is a double click, not intent
+	}
+	app, ok := s.source().(Approver)
+	if !ok {
+		return
+	}
+	s.answering.Set(requestID)
+	s.answerErr.Set("")
+
+	gen := s.listGen
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), queryTimeout)
+		defer cancel()
+		err := app.Approve(ctx, requestID, choice)
+		ui.Post(func() {
+			if s.listGen != gen {
+				return // the window has left that hub: its answer is not ours to report
+			}
+			s.answering.Set("")
+			if err != nil {
+				s.answerErr.Set(approvalAnswerFailed + ": " + err.Error())
+			} else {
+				s.answerErr.Set("")
+			}
+			// Both ways: a refusal may be "already answered" (the list is stale) and
+			// a success leaves the request gone. Either way the list is re-read.
+			s.loadApprovals()
+		})
+	}()
+}
+
+// sameApprovals is the equality a []proto.Approval signal needs: re-publishing an
+// identical list would rebuild every row for nothing.
+func sameApprovals(a, b []proto.Approval) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].RequestID != b[i].RequestID || a[i].Kind != b[i].Kind ||
+			a[i].Prompt != b[i].Prompt || a[i].SessionID != b[i].SessionID ||
+			len(a[i].Choices) != len(b[i].Choices) {
+			return false
+		}
+		for j := range a[i].Choices {
+			if a[i].Choices[j] != b[i].Choices[j] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// approvalsPane is the strip between the transcript and the composer: the one
+// place a blocked turn is answered without leaving the session on screen.
+//
+// It takes no room when there is nothing pending, and none when the adapter said
+// it does not surface approvals at all (501): a permanent "not supported" line
+// would be a control that never works.
+func approvalsPane(s *state) ui.Node {
+	shown := signal.Func(func() bool {
+		return !s.pendingOff.Get() && len(s.pending.Get()) > 0
+	})
+	return ui.Show(shown, func() ui.Node {
+		return ui.View(ui.ViewProps{Style: ui.Style{
+			Margin:       ui.Edges{Left: space4, Right: space4, Bottom: space2},
+			Padding:      ui.Symmetric(space2, space3),
+			Gap:          space2,
+			Background:   theme.Elevated,
+			CornerRadius: radiusComposer,
+			BorderWidth:  hairlineWidth,
+			// The working color: the one token that means "not yet, look at me"
+			// (the armed send circle uses it for the same reason).
+			BorderColor: theme.Working,
+			Align:       ui.AlignStretch,
+		}},
+			ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
+				ui.Text(ui.Val(approvalsTitle), ui.Style{
+					Font: fontButton, Color: theme.Working, Lines: 1, Shrink: ui.NoShrink,
+				}),
+				ui.Show(signal.Func(func() bool { return len(s.pending.Get()) > 1 }), func() ui.Node {
+					return ui.Text(signal.Func(func() string {
+						return fmt.Sprintf("%d more waiting", len(s.pending.Get())-1)
+					}), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1})
+				}),
+				ui.View(ui.ViewProps{Style: ui.Style{Grow: 1}}),
+				ghostButton(ui.Val(approvalRefreshLabel), func() { s.loadApprovals() }, nil),
+			),
+			ui.For(s.pending, func(a proto.Approval) string { return a.RequestID }, approvalRow(s)),
+			// Two lines, not one sentence: the verdict stays the same words whatever
+			// the hub said, and the hub's own words are under it.
+			ui.Show(signal.Func(func() bool { return s.answerErr.Get() != "" }), func() ui.Node {
+				return ui.Column(ui.Style{Gap: space1},
+					ui.Text(ui.Val(approvalAnswerFailed), ui.Style{
+						Font: fontButton, Color: theme.Blocked, Lines: 1,
+					}),
+					ui.Text(signal.Func(func() string {
+						return strings.TrimPrefix(s.answerErr.Get(), approvalAnswerFailed+": ")
+					}), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 3}),
+				)
+			}),
+		)
+	})
+}
+
+// approvalRow is one pending request: what it is (the command, the question),
+// the choices the service offered, and the id a person needs for the CLI.
+func approvalRow(s *state) func(item signal.Accessor[proto.Approval], _ signal.Accessor[int]) ui.Node {
+	return func(item signal.Accessor[proto.Approval], _ signal.Accessor[int]) ui.Node {
+		prompt := signal.Func(func() string {
+			a := item.Get()
+			if a.Prompt == "" {
+				return a.Kind
+			}
+			return a.Kind + ": " + a.Prompt
+		})
+		choices := signal.Func(func() []string { return item.Get().Choices })
+		id := signal.Func(func() string { return item.Get().RequestID })
+		return ui.Column(ui.Style{Gap: space2},
+			ui.Text(prompt, ui.Style{Font: fontBody, Color: theme.Text, Lines: 3}),
+			// A request with choices is answerable here; one without (sudo, secret,
+			// a clarify's free text) says so and shows the id, which is what a person
+			// carries back to the agent's window.
+			ui.Show(signal.Func(func() bool { return len(choices.Get()) > 0 }), func() ui.Node {
+				return ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
+					ui.For(choices, func(c string) string { return c }, approvalChoice(s, id)),
+				)
+			}),
+			ui.Show(signal.Func(func() bool { return len(choices.Get()) == 0 }), func() ui.Node {
+				return ui.Text(ui.Val(approvalCannotAnswer), ui.Style{
+					Font: fontMeta, Color: theme.Text2, Lines: 2,
+				})
+			}),
+			// The id is what a person carries to the CLI (roostd approve --id …)
+			// when the window is not the place to answer it. The kind says which
+			// flag that takes (--choice for an approval, --answer for a clarify).
+			ui.Text(signal.Func(func() string {
+				return item.Get().Kind + " · " + item.Get().RequestID
+			}), ui.Style{Font: fontMeta, Color: theme.Text3, Lines: 1}),
+		)
+	}
+}
+
+// approvalChoice is one choice button. The word is the service's own token
+// ("once", "session", "always", "deny"): translating it would be roost inventing
+// a policy, and a person comparing this screen with the agent's terminal should
+// see the same four words.
+func approvalChoice(s *state, requestID signal.Accessor[string]) func(choice signal.Accessor[string], _ signal.Accessor[int]) ui.Node {
+	return func(choice signal.Accessor[string], _ signal.Accessor[int]) ui.Node {
+		fill := hoverFill()
+		busy := signal.Func(func() bool { return s.answering.Get() == requestID.Get() })
+		return ui.View(ui.ViewProps{
+			OnPress: func() { s.answerApproval(requestID.Get(), choice.Get()) },
+			Style: ui.Style{
+				Padding:      ui.Symmetric(space1, space2),
+				CornerRadius: radiusRow,
+				BorderWidth:  hairlineWidth,
+				BorderColor:  theme.Hairline,
+				Align:        ui.AlignCenter,
+				Hovered:      fill,
+				Shrink:       ui.NoShrink,
+			},
+		},
+			ui.Text(choice, ui.StyleFunc(func() ui.Style {
+				st := ui.Style{Font: fontButton, Color: theme.Text, Lines: 1}
+				if busy.Get() {
+					st.Color = theme.Text3 // this row's answer is in flight
+				}
+				return st
+			})),
+		)
+	}
+}
