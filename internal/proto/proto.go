@@ -162,6 +162,17 @@ type Approval struct {
 type Question struct {
 	ID       string `json:"id"`
 	Question string `json:"question,omitempty"`
+	// Choices is the answer set the service offered for this question (a
+	// clarify question may carry 1–4, the first often marked recommended).
+	// An empty list is an open question: the person types the answer. The
+	// labels are the service's own words, kept verbatim so a person comparing
+	// this screen with the agent's terminal sees the same options.
+	Choices []string `json:"choices,omitempty"`
+	// MultiSelect says the service wants more than one of Choices. The window
+	// does not offer one-tap buttons for those (an answer is then an encoded
+	// list, not one label — docs/M49-H21.md blind spot 3), so it says so and
+	// keeps a text field instead of pretending a single press is the answer.
+	MultiSelect bool `json:"multi_select,omitempty"`
 }
 
 // SearchHit is one full-text result.

@@ -132,7 +132,7 @@ func newPrimary() *fixture {
 			Kind:      "clarify",
 			Prompt:    "which branch?",
 			Questions: []proto.Question{
-				{ID: "q-branch", Question: "which branch?"},
+				{ID: "q-branch", Question: "which branch?", Choices: []string{"main", "release"}},
 				{ID: "q-remote", Question: "push to which remote?"},
 			},
 			Since: now,

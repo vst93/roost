@@ -376,8 +376,8 @@ func TestClarifyCarriesQuestionIDsAndIsAnswered(t *testing.T) {
 			"params": map[string]any{
 				"session_id": sessionID, "request_id": "clarify-1",
 				"questions": []map[string]any{
-					{"qid": "q-branch", "question": "which branch?"},
-					{"qid": "q-remote", "question": "push to which remote?"},
+					{"qid": "q-branch", "question": "which branch?", "choices": []string{"main", "release"}},
+					{"qid": "q-remote", "question": "push to which remote?", "multi_select": true},
 				},
 			},
 		})
@@ -413,6 +413,14 @@ func TestClarifyCarriesQuestionIDsAndIsAnswered(t *testing.T) {
 	if len(p.Questions) != 2 || p.Questions[0].ID != "q-branch" ||
 		p.Questions[0].Question != "which branch?" || p.Questions[1].ID != "q-remote" {
 		t.Fatalf("questions = %+v, want the service's two ids and words", p.Questions)
+	}
+	// The offered options ride along with the question (M53-H25): dropping them
+	// left a free-text box where the service had already narrowed the answer.
+	if got := p.Questions[0].Choices; len(got) != 2 || got[0] != "main" || got[1] != "release" {
+		t.Fatalf("q-branch choices = %v, want the service's two", got)
+	}
+	if p.Questions[1].MultiSelect != true {
+		t.Fatalf("q-remote multi_select = %v, want true", p.Questions[1].MultiSelect)
 	}
 
 	if err := a.Answer("clarify-1", map[string]string{"q-branch": "main", "q-remote": "origin"}); err != nil {

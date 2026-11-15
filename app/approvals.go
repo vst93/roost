@@ -239,9 +239,25 @@ func sameApprovals(a, b []proto.Approval) bool {
 			}
 		}
 		for j := range a[i].Questions {
-			if a[i].Questions[j] != b[i].Questions[j] {
+			if !sameQuestion(a[i].Questions[j], b[i].Questions[j]) {
 				return false
 			}
+		}
+	}
+	return true
+}
+
+// sameQuestion is the equality proto.Question needs now that it carries a
+// choice list: a slice makes the struct uncomparable, so `==` is out and the
+// fields are walked by hand (and a re-ordered or re-worded list is a change).
+func sameQuestion(a, b proto.Question) bool {
+	if a.ID != b.ID || a.Question != b.Question || a.MultiSelect != b.MultiSelect ||
+		len(a.Choices) != len(b.Choices) {
+		return false
+	}
+	for i := range a.Choices {
+		if a.Choices[i] != b.Choices[i] {
+			return false
 		}
 	}
 	return true
@@ -416,6 +432,20 @@ func clarifyFields(s *state, item signal.Accessor[proto.Approval]) ui.Node {
 					}
 					return q.Get().ID
 				}), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 3}),
+				// A question the service narrowed to options gets buttons, one press
+				// each (M53-H25). The press writes the choice into the same field the
+				// text would go in, so the Answer button's "every field has text" rule
+				// is unchanged and a half answer is still never sent. Multi-select is
+				// deliberately left as a field: a press cannot express "more than one".
+				ui.Show(signal.Func(func() bool {
+					qq := q.Get()
+					return len(qq.Choices) > 0 && !qq.MultiSelect
+				}), func() ui.Node {
+					return ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
+						ui.For(signal.Func(func() []string { return q.Get().Choices }),
+							func(c string) string { return c }, clarifyChoice(s, requestID, q)),
+					)
+				}),
 				ui.TextField(ui.TextFieldProps{
 					// Both are read once to build this field and never again (the
 					// field's own signal is what changes): signal.Untrack says so
@@ -440,4 +470,38 @@ func clarifyFields(s *state, item signal.Accessor[proto.Approval]) ui.Node {
 			}, signal.Func(func() bool { return !ready.Get() || busy.Get() })),
 		),
 	)
+}
+
+// clarifyChoice is one offered answer of a clarify question. It looks like an
+// approval's choice button and behaves like typing the same word into the
+// field below it: the press is a selection, not a send, because the service
+// waits for the whole question set (a partial map would be refused after the
+// turn looked answered). The label is the service's own, kept verbatim.
+func clarifyChoice(s *state, requestID signal.Accessor[string], q signal.Accessor[proto.Question]) func(choice signal.Accessor[string], _ signal.Accessor[int]) ui.Node {
+	return func(choice signal.Accessor[string], _ signal.Accessor[int]) ui.Node {
+		fill := hoverFill()
+		busy := signal.Func(func() bool { return s.answering.Get() == requestID.Get() })
+		return ui.View(ui.ViewProps{
+			OnPress: func() {
+				s.clarifyField(requestID.Get(), q.Get().ID).Set(choice.Get())
+			},
+			Style: ui.Style{
+				Padding:      ui.Symmetric(space1, space2),
+				CornerRadius: radiusRow,
+				BorderWidth:  hairlineWidth,
+				BorderColor:  theme.Hairline,
+				Align:        ui.AlignCenter,
+				Hovered:      fill,
+				Shrink:       ui.NoShrink,
+			},
+		},
+			ui.Text(choice, ui.StyleFunc(func() ui.Style {
+				st := ui.Style{Font: fontButton, Color: theme.Text, Lines: 1}
+				if busy.Get() {
+					st.Color = theme.Text3
+				}
+				return st
+			})),
+		)
+	}
 }

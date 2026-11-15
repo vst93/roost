@@ -255,6 +255,57 @@ func clarifyFixture() *hubFake {
 	return b
 }
 
+// clarifyChoiceFixture is a clarify whose first question the service narrowed
+// to options and whose second is open: the two shapes a real batch mixes
+// (`gateway/session_clarify_batch.py` sends `choices` per question).
+func clarifyChoiceFixture() *hubFake {
+	b := hubFixture()
+	b.approvals = &approvalFake{pending: []proto.Approval{{
+		RequestID: "clarify-c",
+		SessionID: "s1",
+		Kind:      "clarify",
+		Prompt:    "2 questions: which branch?",
+		Questions: []proto.Question{
+			{ID: "q-branch", Question: "which branch?", Choices: []string{"main", "release"}},
+			{ID: "q-remote", Question: "push to which remote?"},
+		},
+	}}}
+	return b
+}
+
+// TestAppClarifyChoicesAreSelectedNotSent is M53-H25's behavior: a question
+// that offered choices shows them as buttons, and pressing one is a selection
+// (it fills that answer) rather than a send — the service waits for the whole
+// question set, so a press alone must leave the panel and the wire alone.
+func TestAppClarifyChoicesAreSelectedNotSent(t *testing.T) {
+	backend := clarifyChoiceFixture()
+	server := newHubServer(t, backend, "tok")
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+
+	a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{src: src}) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor(approvalsTitle)
+	// The offered labels are on screen, in the service's own words, next to the
+	// question they answer.
+	a.Expect("which branch?", "push to which remote?", "main", "release", approvalSendLabel)
+
+	// One press selects; it does not answer while the open question is blank.
+	a.Tap("release")
+	a.WaitFor(approvalsTitle)
+	if got := backend.approvals.clarifyAnswers(); len(got) != 0 {
+		t.Fatalf("answered %v after a choice press, want none: a choice is a selection", got)
+	}
+
+	// The open question still needs text, and the answer map carries the pressed
+	// label under the question id (the press really fed that field).
+	a.Type("push to which remote?", "origin")
+	a.Tap(approvalSendLabel)
+	a.WaitGone(approvalsTitle)
+	sent := backend.approvals.clarifyAnswers()
+	if len(sent) != 1 || sent[0]["q-branch"] != "release" || sent[0]["q-remote"] != "origin" {
+		t.Fatalf("answers = %v, want q-branch=release q-remote=origin", sent)
+	}
+}
+
 // TestHTTPSourceAnswersAClarify is the wire half of M24-A2: the question ids
 // reach the client (proto.Approval.Questions), and the answer goes back as
 // {"answers": {id: text}} — not as a choice, which would deny the command.

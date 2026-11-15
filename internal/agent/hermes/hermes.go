@@ -476,10 +476,17 @@ func (a *Adapter) Answer(requestID string, answers map[string]string) error {
 // card carried `"prompt":"2 questions: …"` and no `questions` at all). `id` is
 // still accepted because it is the field name proto.Question uses and a future
 // Hermes may settle on it; `qid` wins when both are present.
+//
+// `choices` and `multi_select` are the same batch wire's fields
+// (`gateway/session_clarify_batch.py`): a clarify question may offer 1–4
+// options instead of an open answer. They were dropped before, so a person saw
+// a free-text box for a question the service had already narrowed to buttons.
 type clarifyQuestion struct {
-	QID      string `json:"qid"`
-	ID       string `json:"id"`
-	Question string `json:"question"`
+	QID         string   `json:"qid"`
+	ID          string   `json:"id"`
+	Question    string   `json:"question"`
+	Choices     []string `json:"choices"`
+	MultiSelect bool     `json:"multi_select"`
 }
 
 // key is the id an answer must carry, under the name the service gave it.
@@ -594,7 +601,9 @@ func digestRequest(req hermes.Request, storedID string) proto.Approval {
 			if id == "" {
 				continue
 			}
-			out.Questions = append(out.Questions, proto.Question{ID: id, Question: q.Question})
+			out.Questions = append(out.Questions, proto.Question{
+				ID: id, Question: q.Question, Choices: q.Choices, MultiSelect: q.MultiSelect,
+			})
 		}
 	}
 	return out

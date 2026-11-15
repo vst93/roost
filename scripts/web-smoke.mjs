@@ -511,17 +511,29 @@ try {
       'the answered request left the panel on the app\'s own re-read',
     );
 
-    // A clarify is one field per question, answered by question id.
+    // A clarify: an offered question gets buttons, an open one gets a field,
+    // and every question is answered by id. The press on a choice is a
+    // selection, not a send (M53-H25).
     const fields = page.getByPlaceholder('your answer');
     log((await fields.count()) === 2, 'a clarify gets one field per question', `${await fields.count()} fields`);
+    t = await bodyText(page);
+    log(
+      ['main', 'release'].every((c) => t.includes(c)),
+      'a clarify question that offered choices shows them as buttons',
+    );
     if ((await fields.count()) === 2) {
-      await fields.nth(0).fill('main');
+      await press(page, 'release');
+      log(
+        (await fields.nth(0).inputValue()) === 'release',
+        'pressing an offered choice fills that question\'s answer',
+        await fields.nth(0).inputValue(),
+      );
       await fields.nth(1).fill('origin');
       await press(page, 'Answer');
       const answered = await callSeen('answer');
       const map = answered?.answers || {};
       log(
-        answered?.id === 'req-clarify' && map['q-branch'] === 'main' && map['q-remote'] === 'origin',
+        answered?.id === 'req-clarify' && map['q-branch'] === 'release' && map['q-remote'] === 'origin',
         'the answer map carries the question ids, not the labels',
         answered ? JSON.stringify(map) : 'no call reached the agent',
       );

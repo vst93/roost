@@ -161,10 +161,16 @@ hermes-password: 8 ok, 0 failed, 0 skipped
 | C→S | `session.interrupt {session_id}` | 中断当前 turn |
 | C→S | `session.events.since {session_id, last_seen}` | 断线补发 + 重新投递未决的服务端请求 |
 | S→C | `event message.start / reasoning.delta / thinking.delta / tool.generating / tool.start / tool.complete / message.delta / message.interim / session.usage / message.complete` | 流式渲染所需的全部事件；`seq` 每会话单调递增 |
-| S→C 请求 | `approval {session_id, command, choices:[once,session,always,deny]}` | **客户端回 `{choice}`** |
-| S→C 请求 | `clarify {…}` | 回 `{answers:{qid:answer}}` |
+| S→C 请求 | `approval {session_id, request_id, command, choices:[once,session,always,deny]}` | **客户端回 `{choice}`** |
+| S→C 请求 | `clarify {session_id, request_id, questions:[{qid, question, choices?, multi_select?}]}` | 回 `{answers:{qid:answer}}` |
 | S→C 请求 | `sudo` / `secret` / `vault.*` | 回 `{value}` |
 | 心跳 | `gateway.ping`（15s） | — |
+
+**`clarify` 的每一问可以带选项**（`gateway/session_clarify_batch.py` 的 `_QUESTION_KEYS = ("qid",
+"question", "choices", "multi_select")`；`choices` 由 `tools/clarify_tool.py` 装饰、第一项可能带一个
+「推荐」后缀）。roost 在 M53-H25 之前只读 `qid`/`question`，于是一个服务端已经收窄成 1–4 个按钮的问题
+在窗口里只是一个空文本框。现在 `proto.Question` 带 `choices`/`multi_select`：单选且有选项的显示按钮
+（按下=选中，写进同一个答案字段，不是发送），`multi_select` 的仍留文本框并在报告里记为盲区。
 
 **这解释了为什么"审批/中断"在 DB 方案里做不了**：它们根本不在 DB 里。
 
