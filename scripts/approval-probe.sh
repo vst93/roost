@@ -4,6 +4,11 @@
 #
 #   ./scripts/approval-probe.sh             # full: two instances, one turn
 #   ./scripts/approval-probe.sh --keep      # leave both running, print the ports
+#   ./scripts/approval-probe.sh --payload scan-budget   # the door that does
+#       not depend on `approvals.mode`: a command the scanners cannot read to
+#       the end is *human only* — Hermes skips the smart guardian for it
+#       (tools/approval.py: `smart=… and not unread and _SCAN_INCOMPLETE… not
+#       in keys`), so a card appears even under `mode: smart`.
 #
 # Why this exists: since M21 the approval panel has only ever been proven
 # against `scripts/fakehub` (a scripted backend) and unit tests. The one wall
@@ -32,14 +37,21 @@ set -uo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 keep=0
+payload=delete
 while [ $# -gt 0 ]; do
   case "$1" in
     --keep) keep=1 ;;
-    -h|--help) sed -n '2,32p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --payload) shift; payload=${1:-} ;;
+    --payload=*) payload=${1#--payload=} ;;
+    -h|--help) sed -n '2,40p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "approval-probe: unknown flag $1" >&2; exit 1 ;;
   esac
   shift
 done
+case "$payload" in
+  delete|scan-budget) ;;
+  *) echo "approval-probe: --payload needs delete|scan-budget (got '$payload')" >&2; exit 1 ;;
+esac
 
 tmp=$(mktemp -d)
 cleanup() {
@@ -48,18 +60,18 @@ cleanup() {
       "${serve_pid:-none}" "${url:-none}" "${hub_pid:-none}" "${huburl:-none}" "$tmp"
     return
   fi
-  for pid in "${hub_pid:-}" "${serve_pid:-}"; do
+  for pid in "${events_pid:-}" "${hub_pid:-}" "${serve_pid:-}"; do
     [ -n "$pid" ] && kill "$pid" 2>/dev/null
   done
   for _ in $(seq 1 40); do
     alive=0
-    for pid in "${hub_pid:-}" "${serve_pid:-}"; do
+    for pid in "${events_pid:-}" "${hub_pid:-}" "${serve_pid:-}"; do
       [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && alive=1
     done
     [ "$alive" = 0 ] && break
     sleep 0.25
   done
-  for pid in "${hub_pid:-}" "${serve_pid:-}"; do
+  for pid in "${events_pid:-}" "${hub_pid:-}" "${serve_pid:-}"; do
     [ -n "$pid" ] && kill -9 "$pid" 2>/dev/null
   done
   rm -rf "$tmp"
@@ -67,6 +79,35 @@ cleanup() {
 trap cleanup EXIT
 
 command -v hermes >/dev/null 2>&1 || { echo "approval-probe: no hermes on PATH" >&2; exit 1; }
+
+# ran_marker SEND_OUT MARKER -> "ran" | "blocked" | "absent"
+#
+# Reads the turn stream, not the whole file: the marker is *also* inside the tool
+# call's own command text (the model echoing the payload), so a plain grep says
+# "ran" for a command that was refused. Only a tool *result* proves execution.
+ran_marker() {
+  python3 - "$1" "$2" <<'PY'
+import json, sys
+path, marker = sys.argv[1], sys.argv[2]
+ran = blocked = False
+try:
+    events = json.load(open(path, encoding="utf-8", errors="replace")).get("events") or []
+except Exception:
+    print("absent"); raise SystemExit
+for e in events:
+    if e.get("frame") != "tool.complete":
+        continue
+    try:
+        body = json.loads(e.get("text") or "{}")
+    except Exception:
+        continue
+    if marker in (body.get("output") or ""):
+        ran = True
+    if (body.get("error") or "").strip():
+        blocked = True
+print("ran" if ran else ("blocked" if blocked else "absent"))
+PY
+}
 
 free_port() {
   local lo=$1 hi=$2 c
@@ -114,14 +155,77 @@ done
   exit 1
 }
 
-# The command the agent is asked to run. A *relative* recursive delete: the
-# absolute form (`rm -rf /tmp/…`) matches Hermes' "delete in root path" rule,
-# which the sample config allowlists permanently, so it would never prompt.
+# Attach to the hub's event feed the way any UI does, *before* the turn that will
+# ask for approval. This is load-bearing, not decoration: the hub subscribes to
+# Hermes' `/api/ws` only while a client is attached ("events: on demand") and
+# Hermes only sends `server_requests` to a client that announced its capability —
+# without a subscriber the request has nobody to go to and just times out (the
+# first version of `--payload scan-budget` proved exactly that: a real
+# `request_id` in the turn stream, `{"count":0}` in /approvals, then
+# `BLOCKED: Command timed out without user response`).
+curl -sN -m 600 "$huburl/api/v1/events" -H "Authorization: Bearer $ht" >"$tmp/events.out" 2>&1 &
+events_pid=$!
+feed=""
+for _ in $(seq 1 40); do
+  grep -q 'hermes' "$tmp/events.out" 2>/dev/null && { feed=attached; break; }
+  kill -0 "$events_pid" 2>/dev/null || break
+  sleep 0.25
+done
+echo "approval-probe: feed ${feed:-silent} ($(wc -c <"$tmp/events.out") B so far)"
+
+# The command the agent is asked to run. Two doors, both harmless:
+#
+#   delete       A *relative* recursive delete of a scratch dir this script
+#                just made. The absolute form (`rm -rf /tmp/…`) matches
+#                Hermes' "delete in root path" rule, which the sample config
+#                allowlists permanently, so it would never prompt. Under
+#                `approvals.mode: smart` the guardian LLM may approve it
+#                itself (that is what the previous round observed).
+#   scan-budget  A long, ordinary-looking grep loop (420 lines, ~10 KB) whose
+#                quoting runs the approval scanners out of their step budget.
+#                Hermes treats an *unread* command as human-only: it never
+#                consults the smart guardian and never allows session/always,
+#                so the card appears under every mode except `off`.
 tag="approval-probe-$$-$(date +%s)"
 target="/tmp/$tag"
 mkdir -p "$target"
-text="run exactly this shell command and nothing else, then reply with the single word DONE: cd /tmp && rm -rf $tag"
-echo "approval-probe: sending (scratch dir $target)"
+case "$payload" in
+  delete)
+    text="run exactly this shell command and nothing else, then reply with the single word DONE: cd /tmp && rm -rf $tag"
+    echo "approval-probe: sending (payload delete, scratch dir $target)" ;;
+  scan-budget)
+    # Each line opens a `$(` that the escape-stripped text never closes, which is
+    # the shape Hermes' own test suite uses to spend the scan budget. The greps
+    # fail harmlessly (no file `f` in the session cwd) if the card is approved.
+    # A marker only the *run* can produce. Deliberately a stdout echo and not a
+    # `touch`: a write outside the session workspace makes the model stop and ask
+    # its own question instead of making the tool call (observed), and then no
+    # approval card is ever created.
+    marker="approval-probe-ran-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    python3 - "$tmp/payload.sh" "$marker" <<'PY'
+import sys
+# Distinct tail numbers on purpose: 420 identical lines get summarised by the model
+# (observed: it reproduced 240 of 420, 5.8 KB, under the ~9.6 KB the scanners
+# actually need to run out of budget). Distinct lines survive verbatim or not at all.
+lines = ['v=$(grep -o "[^\\"]*" f%d)' % i for i in range(420)]
+lines.append('echo ' + sys.argv[2])
+open(sys.argv[1], 'w', encoding='utf-8').write("\n".join(lines) + "\n")
+PY
+    # The payload has to sit *inside* the command the agent hands to its shell,
+    # otherwise the scanner only ever sees `bash -c "$(cat …)"` and nothing trips.
+    text="$(python3 - "$tmp/payload.sh" <<'PY'
+import sys
+body = open(sys.argv[1], encoding='utf-8').read().rstrip("\n")
+cmd = "bash -c " + "'" + body.replace("'", "'\\''") + "'"
+print("run exactly the one shell command below and nothing else: reproduce it "
+      "character for character. Every line is different (the numbers count up) and "
+      "every character matters: do not shorten it, do not summarise it with a loop, "
+      "do not save it to a file and run that. The greps find no file named f — that "
+      "is expected. When the command exits, reply with the single word DONE.\n\n" + cmd)
+PY
+)"
+    echo "approval-probe: sending (payload scan-budget, $(wc -c <"$tmp/payload.sh") B of shell, command $(printf '%s' "$text" | wc -c) B)" ;;
+esac
 
 curl -sS -m 150 -X POST "$huburl/api/v1/sessions" \
   -H "Authorization: Bearer $ht" -H 'Content-Type: application/json' \
@@ -159,6 +263,9 @@ if [ -z "$card" ]; then
   # policy (not roost) decided.
   dir_state="still there"
   [ -d "$target" ] || dir_state="deleted"
+  if [ "$payload" = scan-budget ] && [ "$(ran_marker "$tmp/send.out" "$marker")" = ran ]; then
+    dir_state="the command ran"
+  fi
   mode=$(python3 - "$HOME/.hermes/config.yaml" <<'PY' 2>/dev/null || echo unknown
 import re,sys
 try:
@@ -169,13 +276,18 @@ m = re.search(r"^approvals:\s*$(.*?)(?=^\S)", text, re.S | re.M)
 print((re.search(r"^\s+mode:\s*(\S+)", m.group(1), re.M).group(1) if m and re.search(r"^\s+mode:", m.group(1), re.M) else "default"))
 PY
 )
-  if [ "$dir_state" = "deleted" ]; then
+  if [ "$dir_state" = "deleted" ] || [ "$dir_state" = "the command ran" ]; then
     echo "SKIP no approval request: the command ran and $target was deleted"
     echo "     the gateway decided by itself (approvals.mode: $mode); roost never saw a request"
     exit 2
   fi
-  echo "FAIL no approval request and the command did not run either"
-  echo "     approvals.mode: $mode · target $dir_state"
+  echo "FAIL no approval request was listed and the command did not run either"
+  echo "     approvals.mode: $mode · target $dir_state · feed ${feed:-silent}"
+  # A request the *turn stream* announced while /approvals stayed empty is the
+  # worst shape this probe can find: the service asked, and the client could not
+  # list the question. Worth naming explicitly instead of burying it in JSON.
+  seen=$(grep -c '"frame":"approval"' "$tmp/events.out" 2>/dev/null || true)
+  echo "     approval frames in the feed: ${seen:-0}"
   echo "     send.out: $(tail -c 400 "$tmp/send.out" | tr '\n' ' ')"
   exit 1
 fi
@@ -189,12 +301,23 @@ print("      command=%r" % (one.get("command"),))
 PY
 rid=$(printf '%s' "$card" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("approvals") or [{}])[0].get("id",""))')
 choices=$(printf '%s' "$card" | python3 -c 'import json,sys; print(",".join((json.load(sys.stdin).get("approvals") or [{}])[0].get("choices") or []))')
-for want in once session always deny; do
+for want in once deny; do
   case ",$choices," in
     *",$want,"*) ;;
     *) echo "FAIL the card is missing the service choice '$want' (got '$choices')"; exit 1 ;;
   esac
 done
+if [ "$payload" = scan-budget ]; then
+  # Hermes' own rule for a command whose scan did not finish: one run only, so a
+  # `session`/`always` grant is never offered. If the service ever offers one,
+  # this is the line that says so rather than silently agreeing.
+  for veto in session always; do
+    case ",$choices," in
+      *",$veto,"*) echo "FAIL an unread command offered '$veto' (got '$choices') — the service's one-shot rule says it must not"; exit 1 ;;
+    esac
+  done
+  echo "     one-shot card confirmed: no session/always for a command the scanners could not finish"
+fi
 [ -n "$rid" ] || { echo "FAIL the card has no request id, so it cannot be answered"; exit 1; }
 
 echo "approval-probe: answering deny"
@@ -218,5 +341,12 @@ if [ ! -d "$target" ]; then
   echo "FAIL the request was denied but $target was deleted anyway"
   exit 1
 fi
-echo "PASS a real approval request was listed (#$rid), carried $(printf '%s' "$choices" | tr ',' '/'), deny was accepted, and $target survived"
+if [ "$payload" = scan-budget ]; then
+  # The denied command must not have run: its only output is the marker.
+  if [ "$(ran_marker "$tmp/send.out" "$marker")" = ran ]; then
+    echo "FAIL the request was denied but the command ran anyway (marker $marker came back in a tool result)"
+    exit 1
+  fi
+fi
+echo "PASS a real approval request was listed (#$rid, $payload), carried $(printf '%s' "$choices" | tr ',' '/'), deny was accepted, and the denied command left no trace"
 exit 0
