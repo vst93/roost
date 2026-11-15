@@ -125,3 +125,33 @@ func (h *hermesSource) Send(ctx context.Context, req SendRequest) (SendResult, e
 	}
 	return SendResult{SessionID: res.SessionID, Text: res.Text}, nil
 }
+
+// Approvals lists what the service is blocked on (M21-A1's direct half): the
+// adapter's own pending map, the same one `roostd approvals --hub …` reads
+// through a hub. Without this the desktop build could see a task waiting for a
+// person and do nothing about it unless a hub was running.
+func (h *hermesSource) Approvals(ctx context.Context) ([]proto.Approval, error) {
+	a, err := h.adapter()
+	if err != nil {
+		return nil, err
+	}
+	return a.Pending(), nil
+}
+
+// Approve answers one pending approval with one of the service's choices.
+func (h *hermesSource) Approve(ctx context.Context, requestID, choice string) error {
+	a, err := h.adapter()
+	if err != nil {
+		return err
+	}
+	return a.Approve(requestID, choice)
+}
+
+// Answer answers a pending clarify with {question id: text}.
+func (h *hermesSource) Answer(ctx context.Context, requestID string, answers map[string]string) error {
+	a, err := h.adapter()
+	if err != nil {
+		return err
+	}
+	return a.Answer(requestID, answers)
+}

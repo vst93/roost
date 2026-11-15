@@ -356,6 +356,75 @@ func TestApprovalSurfacedAndAnswered(t *testing.T) {
 	}
 }
 
+// TestClarifyCarriesQuestionIDsAndIsAnswered: a clarify is not a yes/no — the
+// service asks questions with ids and expects {id: text}. roost must keep the ids
+// (a client that only saw the words could not answer, M24-A2) and send the map.
+func TestClarifyCarriesQuestionIDsAndIsAnswered(t *testing.T) {
+	f := newFakeService(t)
+	answered := make(chan map[string]any, 1)
+	f.hooks.onPrompt = func(c *fakeConn, sessionID, _ string) {
+		c.send(map[string]any{
+			"jsonrpc": "2.0", "id": "srq-9", "method": "clarify",
+			"params": map[string]any{
+				"session_id": sessionID, "request_id": "clarify-1",
+				"questions": []map[string]any{
+					{"id": "q-branch", "question": "which branch?"},
+					{"id": "q-remote", "question": "push to which remote?"},
+				},
+			},
+		})
+		if frame := c.read(); frame != nil {
+			answered <- frame
+		}
+		c.event("message.complete", sessionID, 9, map[string]any{"text": "done"})
+	}
+	a := f.open(t)
+
+	go func() {
+		_, _ = a.Send(context.Background(), agent.SendRequest{New: true, Text: "ship it"})
+	}()
+
+	var pending []proto.Approval
+	deadline := time.Now().Add(5 * time.Second)
+	for len(pending) == 0 && time.Now().Before(deadline) {
+		pending = a.Pending()
+		if len(pending) == 0 {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if len(pending) != 1 {
+		t.Fatalf("Pending() = %d entries, want 1: %+v", len(pending), pending)
+	}
+	p := pending[0]
+	if p.Kind != "clarify" || p.RequestID != "clarify-1" {
+		t.Fatalf("pending = %+v, want the clarify by its service id", p)
+	}
+	if len(p.Choices) != 0 {
+		t.Errorf("choices = %v, want none: a clarify is answered with text", p.Choices)
+	}
+	if len(p.Questions) != 2 || p.Questions[0].ID != "q-branch" ||
+		p.Questions[0].Question != "which branch?" || p.Questions[1].ID != "q-remote" {
+		t.Fatalf("questions = %+v, want the service's two ids and words", p.Questions)
+	}
+
+	if err := a.Answer("clarify-1", map[string]string{"q-branch": "main", "q-remote": "origin"}); err != nil {
+		t.Fatalf("Answer: %v", err)
+	}
+	select {
+	case frame := <-answered:
+		result, _ := frame["result"].(map[string]any)
+		answers, _ := result["answers"].(map[string]any)
+		if answers["q-branch"] != "main" || answers["q-remote"] != "origin" {
+			t.Errorf("answer = %v, want {answers:{q-branch:main,q-remote:origin}}", frame)
+		}
+		if _, both := result["choice"]; both {
+			t.Errorf("answer carried a choice too: %v", frame)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the answer never reached the gateway")
+	}
+}
+
 // TestApprovalDeclinedByDefault: nobody answers in time, so the request is
 // declined — never approved — and the turn still ends.
 func TestApprovalDeclinedByDefault(t *testing.T) {

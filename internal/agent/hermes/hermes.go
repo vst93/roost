@@ -512,6 +512,14 @@ func digestRequest(req hermes.Request, storedID string) proto.Approval {
 		if len(p.Questions) > 0 && p.Questions[0].Question != "" {
 			out.Prompt += ": " + p.Questions[0].Question
 		}
+		// The ids travel with the question: an answer is {id: text}, and a client
+		// that only saw the words could not answer at all (proto.Question).
+		for _, q := range p.Questions {
+			if q.ID == "" {
+				continue
+			}
+			out.Questions = append(out.Questions, proto.Question{ID: q.ID, Question: q.Question})
+		}
 	}
 	return out
 }

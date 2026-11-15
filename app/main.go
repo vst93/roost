@@ -250,6 +250,11 @@ type state struct {
 	pendingOff *signal.Signal[bool]
 	answering  *signal.Signal[string]
 	answerErr  *signal.Signal[string]
+	// M24-A2: a clarify's typed text, one signal per (request, question). It is a
+	// plain map touched only on the main thread (render and press handlers), the
+	// same rule the transcript list follows; keepClarify prunes it so an answered
+	// request never leaves text behind for the next one with its id.
+	clarify map[string]*signal.Signal[string]
 
 	// M22-S1: the search field (search.go). searchable is whether this channel
 	// can search at all — a fact about the source, set in setSource, not about a
@@ -386,6 +391,7 @@ func newState(cfg appConfig) *state {
 		pendingOff:   signal.New(false),
 		answering:    signal.New(""),
 		answerErr:    signal.New(""),
+		clarify:      map[string]*signal.Signal[string]{},
 		searchQuery:  signal.New(""),
 		searchRows:   signal.NewFunc([]searchRow(nil), sameSearchRows),
 		searching:    signal.New(false),

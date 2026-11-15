@@ -146,9 +146,22 @@ type Approval struct {
 	// list means roost cannot answer it (sudo, secret) and the UI must say so
 	// rather than invent a value.
 	Choices []string `json:"choices,omitempty"`
+	// Questions is what a clarify is asking (clarify only): the ids an answer
+	// must carry and the text a person reads. Without the ids a client can see
+	// the question but not answer it — which is exactly what roost could do
+	// before this field existed, so it is the wire's, not a UI detail.
+	Questions []Question `json:"questions,omitempty"`
 	// Since is when roost saw the request, not when the agent asked (the wire
 	// frame carries no timestamp).
 	Since time.Time `json:"since"`
+}
+
+// Question is one of a clarify request's questions. The id is the service's:
+// an answer is sent as {id: text}, so a client that renames or reorders the
+// questions still answers the right one.
+type Question struct {
+	ID       string `json:"id"`
+	Question string `json:"question,omitempty"`
 }
 
 // SearchHit is one full-text result.

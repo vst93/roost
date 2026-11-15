@@ -22,6 +22,9 @@ type approvalFake struct {
 	mu       sync.Mutex
 	pending  []proto.Approval
 	answered []string // "id=choice"
+	// typed is what a clarify answer carried, one entry per answer call. The
+	// question ids are the service's, so the test asserts the map, not its text.
+	typed    []map[string]string
 	failWith error
 }
 
@@ -48,8 +51,39 @@ func (f *approvalFake) Approve(requestID, choice string) error {
 	return fmt.Errorf("%w: %s", agent.ErrNoRequest, requestID)
 }
 
-func (f *approvalFake) Answer(requestID string, _ map[string]string) error {
+// Answer answers a clarify: the same bookkeeping as Approve, with the question
+// map kept whole (a client that dropped a question would show up here).
+func (f *approvalFake) Answer(requestID string, answers map[string]string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failWith != nil {
+		return f.failWith
+	}
+	for i, a := range f.pending {
+		if a.RequestID != requestID {
+			continue
+		}
+		if a.Kind != "clarify" {
+			return fmt.Errorf("answered a %s with answers", a.Kind)
+		}
+		f.pending = append(f.pending[:i], f.pending[i+1:]...)
+		cp := make(map[string]string, len(answers))
+		for k, v := range answers {
+			cp[k] = v
+		}
+		f.typed = append(f.typed, cp)
+		return nil
+	}
 	return fmt.Errorf("%w: %s", agent.ErrNoRequest, requestID)
+}
+
+// clarifyAnswers is what the clarify answers carried so far.
+func (f *approvalFake) clarifyAnswers() []map[string]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]map[string]string, len(f.typed))
+	copy(out, f.typed)
+	return out
 }
 
 func (f *approvalFake) choices() []string {
@@ -201,4 +235,113 @@ func TestAppShowsUnanswerableApproval(t *testing.T) {
 	a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{src: src}) }, uitest.Platform(ui.PlatformMacOS))
 	a.WaitFor(approvalsTitle)
 	a.Expect("clarify: question: which branch?", approvalCannotAnswer, "clarify · clarify-1")
+}
+
+// clarifyFixture is a hub backend whose agent asked a question it needs an
+// answer to: two questions with service ids, no choices (a clarify is not a
+// yes/no).
+func clarifyFixture() *hubFake {
+	b := hubFixture()
+	b.approvals = &approvalFake{pending: []proto.Approval{{
+		RequestID: "clarify-9",
+		SessionID: "s1",
+		Kind:      "clarify",
+		Prompt:    "2 questions: which branch?",
+		Questions: []proto.Question{
+			{ID: "q-branch", Question: "which branch?"},
+			{ID: "q-remote", Question: "push to which remote?"},
+		},
+	}}}
+	return b
+}
+
+// TestHTTPSourceAnswersAClarify is the wire half of M24-A2: the question ids
+// reach the client (proto.Approval.Questions), and the answer goes back as
+// {"answers": {id: text}} — not as a choice, which would deny the command.
+func TestHTTPSourceAnswersAClarify(t *testing.T) {
+	backend := clarifyFixture()
+	server := newHubServer(t, backend, "tok")
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	list, err := src.Approvals(ctx)
+	if err != nil {
+		t.Fatalf("Approvals: %v", err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("approvals = %+v, want the one clarify", list)
+	}
+	got := list[0].Questions
+	if len(got) != 2 || got[0].ID != "q-branch" || got[0].Question != "which branch?" ||
+		got[1].ID != "q-remote" || got[1].Question != "push to which remote?" {
+		t.Fatalf("questions = %+v, want the service's two ids and words", got)
+	}
+	if len(list[0].Choices) != 0 {
+		t.Fatalf("choices = %v, want none: a clarify is not a yes/no", list[0].Choices)
+	}
+
+	if err := src.Answer(ctx, "clarify-9", map[string]string{"q-branch": "main", "q-remote": "origin"}); err != nil {
+		t.Fatalf("Answer: %v", err)
+	}
+	sent := backend.approvals.clarifyAnswers()
+	if len(sent) != 1 || sent[0]["q-branch"] != "main" || sent[0]["q-remote"] != "origin" {
+		t.Fatalf("answers = %v, want both questions by id", sent)
+	}
+	if got := backend.approvals.choices(); len(got) != 0 {
+		t.Fatalf("choices = %v, want none: the answer was text", got)
+	}
+	list, err = src.Approvals(ctx)
+	if err != nil {
+		t.Fatalf("Approvals after the answer: %v", err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("approvals after the answer = %+v, want none", list)
+	}
+
+	// Nothing to send is refused here, not posted: an empty answer map would be a
+	// 400 from the hub, and a wasted round trip is not a thing to report.
+	if err := src.Answer(ctx, "clarify-9", nil); err == nil {
+		t.Fatal("Answer with no answers: want an error")
+	} else if errors.Is(err, errUnsupported) {
+		t.Fatalf("an empty answer reported as unsupported: %v", err)
+	}
+}
+
+// TestAppAnswersAClarify is the panel's other verb: a clarify shows its
+// questions with one field each, Send stays dim until every field has text, and
+// pressing it sends all of them by id. Nothing is sent before the press.
+func TestAppAnswersAClarify(t *testing.T) {
+	backend := clarifyFixture()
+	server := newHubServer(t, backend, "tok")
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+
+	a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{src: src}) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor(approvalsTitle)
+	// The questions are labelled by the service's own words, and there is no
+	// "cannot answer" line: this channel can carry text.
+	a.Expect("which branch?", "push to which remote?", clarifyPlaceholder, approvalSendLabel)
+	a.ExpectNo(approvalCannotAnswer)
+	if got := backend.approvals.clarifyAnswers(); len(got) != 0 {
+		t.Fatalf("answered %v before any press, want none", got)
+	}
+
+	// One field filled is not an answer: pressing Answer sends nothing, and the
+	// panel stays (there is no partial answer to fall back to).
+	a.Type("which branch?", "main")
+	a.Tap(approvalSendLabel)
+	a.WaitFor(approvalsTitle)
+	if got := backend.approvals.clarifyAnswers(); len(got) != 0 {
+		t.Fatalf("answered %v with one field blank, want none", got)
+	}
+
+	a.Type("push to which remote?", "origin")
+	a.Tap(approvalSendLabel)
+	a.WaitGone(approvalsTitle)
+	sent := backend.approvals.clarifyAnswers()
+	if len(sent) != 1 || sent[0]["q-branch"] != "main" || sent[0]["q-remote"] != "origin" {
+		t.Fatalf("answers = %v, want both questions by id", sent)
+	}
+	a.ExpectNo(approvalAnswerFailed)
 }

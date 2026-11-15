@@ -87,3 +87,15 @@ type Approver interface {
 	// Nothing else is ever sent: roost does not pick a choice for the user.
 	Approve(ctx context.Context, requestID, choice string) error
 }
+
+// Answerer is the half of the approvals panel that types rather than chooses:
+// a clarify carries questions with service ids, and the answer is
+// {question id: text} (docs/M7-H2.md §3). It is a separate interface, not a
+// third method on Approver, for the same reason Searcher is separate from
+// Source: a backend can list and choose without being able to carry free text
+// to the agent, and the panel asks before it draws a field.
+type Answerer interface {
+	// Answer answers a pending clarify request. Every question id in
+	// Approval.Questions must be present: the service waits for all of them.
+	Answer(ctx context.Context, requestID string, answers map[string]string) error
+}

@@ -188,9 +188,8 @@ func (h *httpSource) Approvals(ctx context.Context) ([]proto.Approval, error) {
 }
 
 // Approve answers one pending request: POST /api/v1/approvals/{id} with
-// {"choice": …}. The body carries a choice and nothing else — a clarify's
-// free-text answers need question ids this client cannot see, so they are left
-// to `roostd approve --answer` (approvals.go says so on screen).
+// {"choice": …}. A clarify's free text goes through Answer below (the hub takes
+// {"answers": {"q1": "…"}} at the same path).
 func (h *httpSource) Approve(ctx context.Context, requestID, choice string) error {
 	if strings.TrimSpace(requestID) == "" {
 		return errors.New("hub: no approval id to answer")
@@ -201,6 +200,25 @@ func (h *httpSource) Approve(ctx context.Context, requestID, choice string) erro
 	return h.do(ctx, http.MethodPost, path, struct {
 		Choice string `json:"choice"`
 	}{Choice: choice}, nil)
+}
+
+// Answer answers a pending clarify: POST /api/v1/approvals/{id} with
+// {"answers": {question id: text}} — never both keys, which the hub refuses
+// because a body carrying both is a client that does not know what it is
+// answering.
+func (h *httpSource) Answer(ctx context.Context, requestID string, answers map[string]string) error {
+	if strings.TrimSpace(requestID) == "" {
+		return errors.New("hub: no request id to answer")
+	}
+	if len(answers) == 0 {
+		return errors.New("hub: no answers to send")
+	}
+	ctx, cancel := context.WithTimeout(ctx, hubReadTimeout)
+	defer cancel()
+	path := h.apiRoot() + "/approvals/" + url.PathEscape(requestID)
+	return h.do(ctx, http.MethodPost, path, struct {
+		Answers map[string]string `json:"answers"`
+	}{Answers: answers}, nil)
 }
 
 // Search asks the hub's agent for its own index's hits: GET
