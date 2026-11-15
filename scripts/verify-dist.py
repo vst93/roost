@@ -405,6 +405,12 @@ def main():
                     help="skip the 'is this the current build?' check (it compares "
                          "against the sources in this repo, so it only means "
                          "something for a build made here)")
+    ap.add_argument("--skip", action="append", default=[], metavar="PLATFORM",
+                    choices=("mac", "windows", "android", "web", "roostd"),
+                    help="this run did not build that platform (repeatable), so its "
+                         "identity checks cannot pass and must not be reported as "
+                         "FAIL. The skip is printed as its own line. Freshness "
+                         "already skips whatever is absent.")
     args = ap.parse_args()
     out = os.path.abspath(args.out)
 
@@ -415,12 +421,24 @@ def main():
     if not args.no_freshness:
         verify_freshness(out, repo, version)
 
-    verify_mac(out)
-    verify_windows(out, "amd64")
-    verify_windows(out, "arm64")
-    verify_android(out, version)
-    verify_web(out)
-    verify_roostd(out, version)
+    # A platform this run did not build is named out loud, so a shorter check
+    # list can never be mistaken for a full pass (.github/workflows/dist.yml
+    # builds everything except the apk, which needs the Android SDK).
+    skip = set(args.skip)
+    for name in sorted(skip):
+        note("skipped: %s was not built by this run (--skip %s)" % (name, name))
+
+    if "mac" not in skip:
+        verify_mac(out)
+    if "windows" not in skip:
+        verify_windows(out, "amd64")
+        verify_windows(out, "arm64")
+    if "android" not in skip:
+        verify_android(out, version)
+    if "web" not in skip:
+        verify_web(out)
+    if "roostd" not in skip:
+        verify_roostd(out, version)
 
     failed = 0
     for ok, msg in results:

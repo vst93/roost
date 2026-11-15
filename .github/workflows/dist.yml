@@ -1,0 +1,122 @@
+name: dist
+
+# Rebuild every distribution artifact from the commit under test.
+#
+# Why this exists: docs/M68-D6.md found `dist/` holding 11-15 builds while the
+# window had changed nine times since — "58/58 checks passed" was true of a
+# package nobody had rebuilt. scripts/dist.sh rebuilds correctly, but only when
+# a person remembers to run it on one machine. This workflow runs the same
+# script on a clean Linux runner, so "is dist current?" stops depending on
+# someone's shell history.
+#
+# Triggered by hand (`workflow_dispatch`) and by a `v*` tag. Nothing runs on a
+# push to main: five platform builds per commit is a lot of runner minutes for
+# artifacts nobody downloads.
+#
+# D0: the runner is GitHub's, not the user's. No agent config is read or
+# written, no proxy is set, nothing is installed on anyone's machine.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  # The gates docs/PLAN.md asks for, before anything is packaged: a broken
+  # build must not become a downloadable .app.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: build (cgo and pure Go)
+        run: |
+          go build ./...
+          CGO_ENABLED=0 go build ./...
+
+      - name: vet
+        run: go vet ./...
+
+      - name: test
+        run: go test -count=1 ./...
+
+      - name: D0 rule 5 (no agent database is read)
+        run: |
+          n=$(grep -rn "state.db" app internal cmd | wc -l)
+          echo "state.db references: $n"
+          test "$n" -eq 0
+
+  dist:
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: cross-compile precheck (docs/DIST.md §1)
+        run: ./scripts/dist.sh precheck
+
+      - name: asuka CLI (the Linux workaround)
+        run: ./scripts/asuka-cli.sh
+
+      - name: lipo for the universal .app
+        run: |
+          if ! command -v llvm-lipo >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq llvm
+          fi
+          found=$(command -v llvm-lipo || ls /usr/lib/llvm-*/bin/llvm-lipo 2>/dev/null | head -1 || true)
+          echo "llvm-lipo: ${found:-missing}"
+          test -n "$found"
+          sudo ln -sf "$found" /usr/local/bin/llvm-lipo
+
+      - name: roostd + SHA256SUMS (six desktop targets)
+        run: ./scripts/dist.sh roostd
+
+      - name: windows amd64
+        run: ./scripts/dist.sh windows --arch amd64
+
+      - name: windows arm64
+        run: ./scripts/dist.sh windows --arch arm64
+
+      # --unsigned: the ad-hoc signature needs codesign, a macOS tool. The .app
+      # is still assembled, and scripts/verify-dist.py reports it as unsigned.
+      - name: macOS universal .app (unsigned)
+        run: ./scripts/dist.sh mac --unsigned
+
+      - name: linux amd64
+        run: ./scripts/dist.sh linux --arch amd64
+
+      - name: linux arm64
+        run: ./scripts/dist.sh linux --arch arm64
+
+      - name: web site
+        run: ./scripts/dist.sh web
+
+      # Reads the files back, checks every claim docs/DIST.md makes about them,
+      # and checks freshness against this checkout. A stale artifact fails here.
+      # The apk is the one platform this workflow does not build (it needs the
+      # Android SDK, see scripts/apk.sh), so it is named as skipped rather than
+      # silently missing.
+      - name: verify what is actually in dist/
+        run: python3 scripts/verify-dist.py --out dist --skip android
+
+      - name: upload dist/
+        uses: actions/upload-artifact@v4
+        with:
+          name: roost-dist-${{ github.sha }}
+          path: dist/
+          retention-days: 30
