@@ -10,6 +10,8 @@
 #   ./scripts/web-hermes.sh --skip-turn  # skip the one real model turn
 #   ./scripts/web-hermes.sh --approval-scan  # make a real approval card and deny it
 #                                            # in the browser (implies --skip-turn)
+#   ./scripts/web-hermes.sh --approval-allow # same card, answered with `once`: the
+#                                            # command must really run
 #
 # Why: `M51-H23`/`M52-H24`/`M55-H27` proved the four-step PKCE login from unit
 # tests and from the CLI, and `M53-H25`/`M54-H26` drove the panel in a browser —
@@ -44,6 +46,7 @@ skip_browser=0
 two_agents=0
 turn=1
 approval=0
+allow=0
 port=""
 web_port="${WEB_PORT:-8589}"
 hub_port="${HUB_PORT:-8590}"
@@ -59,6 +62,10 @@ while [ $# -gt 0 ]; do
     # refuses to decide alone, answered by pressing deny in the browser. It is a
     # turn too, so the plain marker turn is skipped to keep one model call.
     --approval-scan) approval=1; turn=0 ;;
+    # The other half (M65-H35): the same card answered with the choice that lets
+    # the command run. "A refuse is respected" says nothing about whether the
+    # card releases anything, and the released path has never been in a browser.
+    --approval-allow) allow=1; approval=1; turn=0 ;;
     --port) shift; port=${1:-} ;;
     --web-port) shift; web_port=${1:-} ;;
     --hub-port) shift; hub_port=${1:-} ;;
@@ -199,6 +206,7 @@ else
   [ "$turn" = 1 ] || marker=""
   approval_flag=""
   [ "$approval" = 1 ] && approval_flag=--approval-scan
+  [ "$allow" = 1 ] && approval_flag=--approval-allow
   if env -u ROOST_HERMES_URL -u ROOST_HERMES_TOKEN \
         ROOST_HERMES_AUTH=password \
         ROOST_HERMES_USERNAME="$user" \
@@ -234,14 +242,27 @@ else
   # The card half (M64-H34): a request the service would not decide by itself
   # reached the browser, this browser answered it, and the turn resumed.
   if [ "$approval" = 1 ]; then
+    choice=deny
+    [ "$allow" = 1 ] && choice=once
     reached=$(grep -c '^ok   a real approval request reached the panel' "$smoke_log")
-    denied=$(grep -c '^ok   pressing deny posted that choice to that request id' "$smoke_log")
-    resumed=$(grep -c '^ok   the denied turn resumed and finished' "$smoke_log")
-    printf '     card reached: %s · deny posted: %s · turn resumed: %s\n' \
-      "$reached" "$denied" "$resumed"
+    denied=$(grep -c "^ok   pressing $choice posted that choice to that request id" "$smoke_log")
+    resumed=$(grep -c "^ok   the \\(allowed\\|denied\\) turn resumed and finished" "$smoke_log")
+    if [ "$allow" = 1 ]; then
+      ran=$(grep -c '^ok   the released command really ran' "$smoke_log")
+      same=$(grep -c '^ok   the marker on disk is the marker on screen' "$smoke_log")
+    else
+      ran=$(grep -c '^ok   the refused command never ran' "$smoke_log")
+      same=1
+    fi
+    printf '     card reached: %s · %s posted: %s · turn resumed: %s · execution witness: %s\n' \
+      "$reached" "$choice" "$denied" "$resumed" "$ran"
     if [ "$reached" -ge 1 ] && [ "$denied" -ge 1 ] && [ "$resumed" -ge 1 ] \
-       && ! grep -q '^FAIL' "$smoke_log"; then
-      ok "a real approval card was answered in the browser and the turn resumed"
+       && [ "$ran" -ge 1 ] && [ "$same" -ge 1 ] && ! grep -q '^FAIL' "$smoke_log"; then
+      if [ "$allow" = 1 ]; then
+        ok "a real approval card was answered with once in the browser and the command ran"
+      else
+        ok "a real approval card was answered with deny in the browser and the command never ran"
+      fi
     else
       bad "the browser's approval card: $(grep -m3 '^FAIL' "$smoke_log" | tr '\n' ' ')"
     fi

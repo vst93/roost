@@ -37,6 +37,11 @@
 // (`--turn-marker WORD` is the exception to "read-only": it types one turn into
 // the composer and sends it, which is the only way to prove the browser's write
 // path against a real agent. It costs one model call, so it is opt-in.)
+//
+// `--approval-scan` / `--approval-allow` go one step further and let the agent
+// run a command the service refuses to decide alone, then answer the card here:
+// with `deny` (nothing may happen) or with `once` (the command must run, and
+// says so with a value it mints itself). Each costs one model call.
 
 import http from 'node:http';
 import net from 'node:net';
@@ -105,6 +110,14 @@ const turnMarker = arg('turn-marker', '');
 // of `approvals.mode`, which is the one door that does not need the person's
 // config touched (D0 rule 1).
 const approvalScan = argv.includes('--approval-scan');
+// --approval-allow is the other half of --approval-scan: the same card, but
+// answered with the choice that lets the command run (M65-H35). Until now only
+// the refusing choice had real evidence, and "deny is respected" says nothing
+// about whether answering a card releases anything at all. The command mints a
+// value with the shell and both prints it and writes it to /tmp, so the value
+// can only exist if the command really ran — a refuse leaves both witnesses
+// empty. The two runs are the criterion, not two anecdotes.
+const approvalAllow = argv.includes('--approval-allow');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -243,6 +256,31 @@ async function waitHealthz(timeoutMs = 20000) {
 
 const bodyText = (page) => page.evaluate(() => document.body.innerText);
 
+// hubJSON asks the hub the same question the window asks it, with the same
+// bearer. It is how a failing browser assertion says *which* half failed: a read
+// that never carried the text cannot be a rendering problem (M65-H35).
+function hubJSON(path) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        host: '127.0.0.1',
+        port: hubPort,
+        path,
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+      (res) => {
+        let b = '';
+        res.setEncoding('utf8');
+        res.on('data', (c) => (b += c));
+        res.on('end', () => resolve({ status: res.statusCode, body: b }));
+      },
+    );
+    req.on('error', reject);
+    req.end();
+  });
+}
+
 // press is asuka's own tap: Playwright's mouse click does not wake these
 // pressables (they listen for pointerdown/up with isPrimary), which is why the
 // automation.js on the dev server dispatches the same three events.
@@ -287,6 +325,39 @@ async function pressLabel(page, name) {
     return true;
   }, name);
   if (!hit) throw new Error(`nothing is labelled ${JSON.stringify(name)}`);
+}
+
+// pressFold opens the last folded transcript row: a tool result renders as one
+// pressable line ("▸ terminal") and carries its body only once opened, so
+// "the text is not on the page" and "the row was never there" look alike from
+// a screenshot (M65-H35 §3).
+async function pressFold(page) {  return page.evaluate(() => {
+    const els = [...document.querySelectorAll('.asuka-text')].filter(
+      (e) => e.textContent.trim().startsWith('▸') && e.getBoundingClientRect().width > 0,
+    );
+    const el = els[els.length - 1];
+    if (!el) return false;
+    const target = el.closest('div[role=button]') || el;
+    const r = target.getBoundingClientRect();
+    const at = {
+      bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, button: 0,
+      pointerType: 'mouse', clientX: r.left + r.width / 2, clientY: r.top + r.height / 2,
+    };
+    target.dispatchEvent(new PointerEvent('pointerdown', at));
+    target.dispatchEvent(new PointerEvent('pointerup', at));
+    target.dispatchEvent(new MouseEvent('click', at));
+    return true;
+  });
+}
+
+// foldLabels is the transcript's folded/unfolded tool lines in screen order.
+// A run that does not find its text needs these to say what was there instead.
+async function foldLabels(page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('.asuka-text')]
+      .filter((e) => /^[▸▾] /.test(e.textContent.trim()) && e.getBoundingClientRect().width > 0)
+      .map((e) => e.textContent.trim()),
+  );
 }
 
 // pressRow presses the first sidebar row whose title line is not chrome.
@@ -692,22 +763,36 @@ try {
       );
     }
 
-    // --- a real approval card, answered in the browser (M64-H34) -----------
+    // --- a real approval card, answered in the browser (M64-H34, M65-H35) --
     // The panel has only ever been proven against scripts/fakehub. A real card
     // needs an agent stopped on a tool call, which is why every UI report since
     // M21-A1 says "approval in a real browser: not run". The scan-budget command
     // (M47-H19) is a card that can be produced on demand, and answering it here
     // proves the whole loop — card rendered from the service's own frame, the
     // choice posted back by this browser, the turn resumed.
-    if (approvalScan) {
+    if (approvalScan || approvalAllow) {
       const markCard = seen.length;
       const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '');
       const scanMarker = `ROOSTAPPR${stamp}`;
+      // The allow run's two witnesses. The value is minted by the shell while the
+      // command runs, so the model (which is asked to reproduce the text, not to
+      // evaluate it) and the UI cannot produce it: the marker on the card reads
+      // `<tag>-$(date +%s%N)`, only the executed command prints `<tag>-178…`.
+      const allowTag = `ROOSTONCE${stamp}${process.pid}`;
+      const allowPath = `/tmp/roost-once-${allowTag}`;
+      fs.rmSync(allowPath, { force: true });
       // 420 distinct lines (~10 KB): identical lines get summarised by the model
       // (observed in M47-H19: 240 of 420 reproduced, 5.8 KB — under the ~9.6 KB
       // the scanners need to run out of budget). They must also sit *inside* the
       // `bash -c '…'`, or the scanner only sees the wrapper.
       const shellLines = [];
+      if (approvalAllow) {
+        // First, not last: if the panel cuts a long tool body, the witness is the
+        // part that survives.
+        shellLines.push(
+          `m=${allowTag}-$(date +%s%N); printf '%s\\n' "$m" > ${allowPath}; cat ${allowPath}`,
+        );
+      }
       for (let i = 0; i < 420; i++) shellLines.push(`v=$(grep -o "[^\\"]*" f${i})`);
       shellLines.push(`echo ${scanMarker}`);
       const cmd = `bash -c '${shellLines.join('\n').replace(/'/g, "'\\''")}'`;
@@ -747,11 +832,14 @@ try {
           'the card shows the human-only pair the service offered',
           choices.join(','),
         );
-        await press(page, 'deny');
+        const choice = approvalAllow ? 'once' : 'deny';
+        await press(page, choice);
         const answered = async (ms) => {
           const until = Date.now() + ms;
           while (Date.now() < until) {
-            const hit = approvalAnswers.filter((r) => r.status === 200 && /"deny"/.test(r.body));
+            const hit = approvalAnswers.filter(
+              (r) => r.status === 200 && new RegExp(`"${choice}"`).test(r.body),
+            );
             if (hit.length) return hit[hit.length - 1];
             await page.waitForTimeout(200);
           }
@@ -760,7 +848,7 @@ try {
         const post = await answered(15000);
         log(
           !!post && /\/api\/v1\/approvals\/[^/]+$/.test(post.url),
-          'pressing deny posted that choice to that request id',
+          `pressing ${choice} posted that choice to that request id`,
           post ? `${post.method} ${post.status} ${post.body}` : `saw: ${approvalAnswers.map((r) => `${r.status} ${r.body}`).join(' | ') || 'no answer'}`,
         );
         log(await waitGone(page, /Waiting for you/, 30000), 'the answered request left the panel');
@@ -771,12 +859,114 @@ try {
           if (!/Sending…/.test(await bodyText(page))) { finished = true; break; }
           await page.waitForTimeout(500);
         }
-        log(finished, 'the denied turn resumed and finished');
+        log(finished, `the ${choice === 'once' ? 'allowed' : 'denied'} turn resumed and finished`);
         log(
           !seen.slice(markCard).some((r) => r.status === 401 || r.status === 403),
           'nothing was refused while the card was answered',
           seen.slice(markCard).filter((r) => r.status >= 400).map((r) => `${r.status} ${r.url}`).join(' | '),
         );
+        // Did answering the card release anything? Both directions are asserted
+        // with the same two witnesses, so neither run can pass on its own story:
+        // the marker is minted at run time, printed into the panel and written to
+        // disk. `once` must produce it, a refuse must not.
+        //
+        // Two corrections came out of the first six runs (M65-H35 §3): the panel
+        // re-reads the transcript when the turn ends (not a second earlier), and
+        // a tool body is a *folded* row — its text is not in the page until the
+        // row is opened. Both were my criterion's fault, not the window's.
+        const markerRe = new RegExp(`${allowTag}-(\\d{6,})`);
+        const findMarker = async (ms) => {
+          const started = Date.now();
+          for (;;) {
+            const hit = markerRe.exec(await bodyText(page));
+            if (hit || Date.now() - started >= ms) return { hit, ms: Date.now() - started };
+            await page.waitForTimeout(500);
+          }
+        };
+        // The row exists before its text does: a tool result renders as one
+        // pressable line ("▸ terminal"), which is the design — a turn with 400
+        // lines of output must not swallow the transcript. A turn leaves more
+        // than one of them (the call, the result), so open them one by one and
+        // look after each instead of guessing which line is which.
+        const opened = [];
+        let onScreen = null;
+        const started = Date.now();
+        for (let i = 0; i < 8; i++) {
+          const r = await findMarker(approvalAllow ? 3000 : 2000);
+          if (r.hit) {
+            onScreen = r.hit;
+            break;
+          }
+          const folded = (await foldLabels(page)).filter((l) => l.startsWith('▸'));
+          opened.push(...folded);
+          if (!(await pressFold(page))) break;
+        }
+        const waited = Date.now() - started;
+        if (approvalAllow) {
+          log(
+            opened.length > 0,
+            'the released command is a row in the transcript (folded, as tool bodies are)',
+            opened.join(', ') || 'no folded row',
+          );
+        }
+        let onDisk = '';
+        try {
+          onDisk = fs.readFileSync(allowPath, 'utf8').trim();
+        } catch {
+          onDisk = '';
+        }
+        if (approvalAllow) {
+          log(
+            !!onScreen,
+            'the released command really ran: its own marker is in the transcript',
+            onScreen
+              ? `${onScreen[0]} after ${waited}ms`
+              : `no marker on screen after ${waited}ms (the card was answered, the command did not run)`,
+          );
+          // Which session? The one whose transcript mentions this run's tag —
+          // asked of the hub, not remembered from a captured id (that capture
+          // silently produced nothing three runs in a row).
+          const list = await hubJSON('/api/v1/sessions');
+          let bytes = 0;
+          let readBody = '';
+          let sid = '';
+          try {
+            for (const s of (JSON.parse(list.body).sessions || []).slice(0, 5)) {
+              const tr = await hubJSON(`/api/v1/sessions/${encodeURIComponent(s.id)}/transcript`);
+              if (tr.status === 200 && tr.body.includes(allowTag)) {
+                sid = s.id;
+                bytes = tr.body.length;
+                readBody = tr.body;
+                break;
+              }
+            }
+          } catch {}
+          const inRead = !!sid && markerRe.test(readBody);
+          log(
+            inRead,
+            "the hub's own transcript read carries the marker",
+            `${sid || 'no session carries the run tag'} · ${inRead ? 'present' : 'absent'} · ${bytes} bytes`,
+          );
+          // The window must have asked for the transcript again once the card was
+          // answered: without that read the row above could not exist (no live
+          // frame carries a tool's stored body).
+          const reads = seen.filter(
+            (r) => r.method === 'GET' && /\/transcript(\?|$)/.test(r.url) && r.status === 200,
+          );
+          log(reads.length > 0, 'the window re-read the transcript after the card', `${reads.length} read(s)`);
+          log(
+            !!onDisk && !!onScreen && onDisk === onScreen[0],
+            'the marker on disk is the marker on screen',
+            `file=${onDisk || 'missing'} screen=${onScreen ? onScreen[0] : 'missing'}`,
+          );
+          fs.rmSync(allowPath, { force: true });
+        } else {
+          log(
+            !onScreen && !onDisk,
+            'the refused command never ran: no marker on screen, no file on disk',
+            `screen=${onScreen ? onScreen[0] : 'none'} file=${onDisk || 'none'} waited=${waited}ms`,
+          );
+        }
       }
     }
   }
