@@ -287,11 +287,15 @@ func validateBackend(prefix string, backend Backend) error {
 	return nil
 }
 
-// agentNameOK accepts what a URL segment can carry and a person can type: lower
+// AgentNameOK accepts what a URL segment can carry and a person can type: lower
 // case letters, digits, '-' and '_', 1 to 32 of them. It refuses the two names
 // the path itself uses as segments, because /api/v1/agents/agents/sessions would
 // otherwise be a hub serving an agent called "agents" — legal but a trap.
-func agentNameOK(name string) bool {
+//
+// Exported because a client that builds the mounted path by hand (roostd's
+// --agent) has to refuse exactly what New refuses: two rules that drift apart
+// turn a typo into a 404 from the hub instead of a sentence from the CLI.
+func AgentNameOK(name string) bool {
 	if name == "" || len(name) > 32 || name == "agents" {
 		return false
 	}
@@ -317,7 +321,7 @@ func New(backend Backend, opt Options) (*Server, error) {
 		return nil, errors.New("hub: token is required")
 	}
 	for name, b := range opt.Agents {
-		if !agentNameOK(name) {
+		if !AgentNameOK(name) {
 			return nil, fmt.Errorf("hub: agent name %q is not a URL-safe name (lower case letters, digits, '-' and '_', at most 32)", name)
 		}
 		if err := validateBackend("agent "+name+": ", b); err != nil {
@@ -325,7 +329,7 @@ func New(backend Backend, opt Options) (*Server, error) {
 		}
 	}
 	if opt.PrimaryName != "" {
-		if !agentNameOK(opt.PrimaryName) {
+		if !AgentNameOK(opt.PrimaryName) {
 			return nil, fmt.Errorf("hub: primary agent name %q is not a URL-safe name (lower case letters, digits, '-' and '_', at most 32)", opt.PrimaryName)
 		}
 		if _, clash := opt.Agents[opt.PrimaryName]; clash {

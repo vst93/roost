@@ -11,9 +11,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vst93/roost/internal/agent"
 	"github.com/vst93/roost/internal/agent/codex"
 	hermesagent "github.com/vst93/roost/internal/agent/hermes"
 	hermesapi "github.com/vst93/roost/internal/hermes"
+	"github.com/vst93/roost/internal/hub"
+	"github.com/vst93/roost/internal/proto"
 )
 
 // captureStdout runs fn with os.Stdout redirected, and returns what it printed.
@@ -361,5 +364,222 @@ func TestServedBackendWiresTheCredentialHint(t *testing.T) {
 	hbc, _ := servedBackend(ctx, ca)
 	if hbc.AuthHinter != nil {
 		t.Errorf("codex was given a credential hinter (%T); it has no credential to explain", hbc.AuthHinter)
+	}
+}
+
+// --- hub-side --agent: the mounted agents a CLI could not reach (M34) --------
+
+// fakeAgent is a hub.Backend good enough to start a real hub: the three
+// mandatory surfaces, plus Approver so that approvals/approve have something to
+// route. It records what was answered, because "the request reached this agent"
+// is the only claim these tests make.
+type fakeAgent struct {
+	pending  []proto.Approval
+	answered []string
+}
+
+func (f *fakeAgent) List(context.Context, agent.ListOptions) ([]proto.Session, error) {
+	return nil, nil
+}
+
+func (f *fakeAgent) Transcript(context.Context, string, agent.Cursor, int) ([]proto.Event, agent.Cursor, error) {
+	return nil, agent.Cursor{}, nil
+}
+
+func (f *fakeAgent) Send(context.Context, agent.SendRequest) (*agent.SendResult, error) {
+	return &agent.SendResult{}, nil
+}
+
+func (f *fakeAgent) Pending() []proto.Approval { return f.pending }
+
+func (f *fakeAgent) Approve(requestID, choice string) error {
+	f.answered = append(f.answered, requestID+":"+choice)
+	return nil
+}
+
+func (f *fakeAgent) Answer(requestID string, answers map[string]string) error {
+	f.answered = append(f.answered, requestID+":answers")
+	return nil
+}
+
+// backendOf fills in the hub's optional capability struct: the three mandatory
+// surfaces plus Approver, which is what makes the approvals endpoints 200 here
+// instead of 501.
+func backendOf(f *fakeAgent) hub.Backend {
+	return hub.Backend{Sessions: f, Transcript: f, Sender: f, Approvals: f}
+}
+
+// twoAgentHub serves `codex` at the bare paths and `herdr` mounted, which is how
+// `roostd serve --agent codex --agent herdr` looks from the outside. Each agent
+// has its own pending request, so the tests can tell whose answer came back.
+func twoAgentHub(t *testing.T, primary, extra *fakeAgent) *httptest.Server {
+	t.Helper()
+	srv, err := hub.New(backendOf(primary), hub.Options{
+		Token:       "tok",
+		PrimaryName: "codex",
+		Agents:      map[string]hub.Backend{"herdr": backendOf(extra)},
+	})
+	if err != nil {
+		t.Fatalf("hub.New: %v", err)
+	}
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+// TestAgentsListsWhatTheHubServes covers `roostd agents`: the hub has been able
+// to answer GET /api/v1/agents since M19-H10 and the app has read it since
+// M20-H11, but the CLI had no way to ask — so a person had to remember the
+// `roostd serve` command line to know which --agent names exist.
+func TestAgentsListsWhatTheHubServes(t *testing.T) {
+	primary := &fakeAgent{pending: []proto.Approval{{RequestID: "req-primary", Kind: "approval"}}}
+	extra := &fakeAgent{pending: []proto.Approval{{RequestID: "req-herdr", Kind: "approval"}}}
+	ts := twoAgentHub(t, primary, extra)
+
+	out, err := captureStdout(t, func() error {
+		return run([]string{"agents", "--hub", ts.URL, "--token", "tok"})
+	})
+	if err != nil {
+		t.Fatalf("agents: %v", err)
+	}
+	var got struct {
+		Agents []struct {
+			Name      string `json:"name"`
+			Primary   bool   `json:"primary"`
+			Approvals bool   `json:"approvals"`
+			Send      bool   `json:"send"`
+		} `json:"agents"`
+		Count   int    `json:"count"`
+		Primary string `json:"primary"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("stdout is not JSON: %v %s", err, out)
+	}
+	if got.Count != 2 || got.Primary != "codex" {
+		t.Fatalf("count/primary = %d/%q, want 2/codex (%s)", got.Count, got.Primary, out)
+	}
+	names := map[string]bool{}
+	for _, a := range got.Agents {
+		names[a.Name] = true
+		// Both fakes implement Approver and Sender, so both flags must be true:
+		// capability flags are how a caller knows a command will not 501.
+		if !a.Approvals || !a.Send {
+			t.Errorf("%s capabilities = approvals:%v send:%v, want both true", a.Name, a.Approvals, a.Send)
+		}
+	}
+	if !names["codex"] || !names["herdr"] {
+		t.Fatalf("names = %v, want codex and herdr", names)
+	}
+
+	// No --hub is a usage error that names the fix, not an empty list.
+	if err := run([]string{"agents"}); err == nil || !strings.Contains(err.Error(), "--hub") {
+		t.Errorf("bare agents err = %v, want it to name --hub", err)
+	}
+}
+
+// TestApprovalsReachTheMountedAgent is the bug this round fixes: every hub
+// command used to hard-code /api/v1/*, so on a hub with more than one agent the
+// CLI could only ever see the primary one — and `roostd approve` would answer
+// into the wrong agent's pending map, which is worse than not answering.
+func TestApprovalsReachTheMountedAgent(t *testing.T) {
+	primary := &fakeAgent{pending: []proto.Approval{{RequestID: "req-primary", Kind: "approval"}}}
+	extra := &fakeAgent{pending: []proto.Approval{{RequestID: "req-herdr", Kind: "approval"}}}
+	ts := twoAgentHub(t, primary, extra)
+
+	// Default: the primary agent, exactly as before.
+	out, err := captureStdout(t, func() error {
+		return run([]string{"approvals", "--hub", ts.URL, "--token", "tok"})
+	})
+	if err != nil {
+		t.Fatalf("approvals (primary): %v", err)
+	}
+	if !strings.Contains(out, "req-primary") || strings.Contains(out, "req-herdr") {
+		t.Fatalf("primary approvals = %s, want only req-primary", out)
+	}
+
+	// --agent herdr: the mounted one.
+	out, err = captureStdout(t, func() error {
+		return run([]string{"approvals", "--hub", ts.URL, "--token", "tok", "--agent", "herdr"})
+	})
+	if err != nil {
+		t.Fatalf("approvals --agent herdr: %v", err)
+	}
+	if !strings.Contains(out, "req-herdr") || strings.Contains(out, "req-primary") {
+		t.Fatalf("mounted approvals = %s, want only req-herdr", out)
+	}
+
+	// An agent the hub does not serve is the hub's refusal in the hub's words.
+	_, err = captureStdout(t, func() error {
+		return run([]string{"approvals", "--hub", ts.URL, "--token", "tok", "--agent", "claude"})
+	})
+	if err == nil || !strings.Contains(err.Error(), "no such agent") {
+		t.Fatalf("unknown agent err = %v, want the hub's \"no such agent\"", err)
+	}
+}
+
+// TestApproveAnswersThroughTheMountedAgent is the other half: the answer has to
+// land in the mounted agent's pending map, not the primary's.
+func TestApproveAnswersThroughTheMountedAgent(t *testing.T) {
+	primary := &fakeAgent{pending: []proto.Approval{{RequestID: "req-primary"}}}
+	extra := &fakeAgent{pending: []proto.Approval{{RequestID: "req-herdr"}}}
+	ts := twoAgentHub(t, primary, extra)
+
+	if _, err := captureStdout(t, func() error {
+		return run([]string{"approve", "--hub", ts.URL, "--token", "tok",
+			"--agent", "herdr", "--id", "req-herdr", "--choice", "once"})
+	}); err != nil {
+		t.Fatalf("approve --agent herdr: %v", err)
+	}
+	if len(extra.answered) != 1 || extra.answered[0] != "req-herdr:once" {
+		t.Fatalf("mounted agent answered %v, want [req-herdr:once]", extra.answered)
+	}
+	if len(primary.answered) != 0 {
+		t.Fatalf("primary agent answered %v; the answer went to the wrong agent", primary.answered)
+	}
+
+	// Without --agent the same command answers the primary one, so the flag is
+	// additive rather than a changed default.
+	if _, err := captureStdout(t, func() error {
+		return run([]string{"approve", "--hub", ts.URL, "--token", "tok",
+			"--id", "req-primary", "--answer", "q-branch=main"})
+	}); err != nil {
+		t.Fatalf("approve (primary): %v", err)
+	}
+	if len(primary.answered) != 1 || primary.answered[0] != "req-primary:answers" {
+		t.Fatalf("primary answered %v, want [req-primary:answers]", primary.answered)
+	}
+}
+
+// TestHubAgentNameIsRefusedLocally pins the rule to the hub's own: a name the hub
+// would never serve is a sentence from the CLI, not a 404 after a round trip —
+// and above all not a path the CLI built by escaping its way out of /api/v1.
+func TestHubAgentNameIsRefusedLocally(t *testing.T) {
+	hit := false
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hit = true
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"approvals":[],"count":0}`))
+	}))
+	defer ts.Close()
+
+	for _, name := range []string{"agents", "Herdr", "../admin", "a b", "-x", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"} {
+		_, err := captureStdout(t, func() error {
+			return run([]string{"approvals", "--hub", ts.URL, "--agent", name})
+		})
+		if err == nil || !strings.Contains(err.Error(), "--agent") {
+			t.Errorf("--agent %q err = %v, want a local refusal naming --agent", name, err)
+		}
+	}
+	if hit {
+		t.Fatal("a refused --agent still made a hub request")
+	}
+
+	// The two prefixes the CLI may build: the bare root and one escaped-free
+	// segment, never a path with a slash in the agent's place.
+	for in, want := range map[string]string{"": "/api/v1", "herdr": "/api/v1/agents/herdr"} {
+		got, err := hubPrefix(in, "approvals")
+		if err != nil || got != want {
+			t.Errorf("hubPrefix(%q) = %q, %v; want %q", in, got, err, want)
+		}
 	}
 }

@@ -98,6 +98,8 @@ func run(args []string) error {
 		return cmdSend(ctx, rest)
 	case "approvals":
 		return cmdApprovals(ctx, rest)
+	case "agents":
+		return cmdAgents(ctx, rest)
 	case "approve":
 		return cmdApprove(ctx, rest)
 	case "interrupt":
@@ -130,9 +132,10 @@ func usage() {
   roostd send       --agent codex ... [--allow-non-git] [--dry-run]
   roostd send       --agent herdr --id PANE --text T --probe-workspace WS [--json|--stream]
                     [--timeout 300s]
-  roostd approvals  --hub http://127.0.0.1:7799 [--token T]
-  roostd approve    --hub http://127.0.0.1:7799 --id REQ --choice once|session|always|deny
-  roostd approve    --hub http://127.0.0.1:7799 --id REQ --answer qid=text [--answer qid2=text2]
+  roostd agents     --hub http://127.0.0.1:7799 [--token T]
+  roostd approvals  --hub http://127.0.0.1:7799 [--token T] [--agent NAME]
+  roostd approve    --hub http://127.0.0.1:7799 [--agent NAME] --id REQ --choice once|session|always|deny
+  roostd approve    --hub http://127.0.0.1:7799 [--agent NAME] --id REQ --answer qid=text [--answer qid2=text2]
   roostd interrupt  --agent hermes --id SESSION [--hermes-url U] [--hermes-token T]
   roostd token      rotate --hub http://127.0.0.1:7799 [--token T]
   roostd version    the build's version (also -X main.version at release time)
@@ -149,6 +152,12 @@ turns, events, interrupts and approvals. It never opens the agent's private
 SQLite session store and there is no read-only fallback (docs/PRINCIPLES.md
 rule 9): when the service is not there, the command fails and prints the one line
 that starts it.
+
+There are two different --agent flags: on the commands that read an agent
+directly it picks the local adapter (hermes|codex|herdr|claude); on the commands
+that talk to a hub (agents|approvals|approve) it picks which of the hub's agents
+the command is about — empty means the primary one, and GET /api/v1/agents says
+which names exist.
 
 The endpoint is resolved as: --hermes-url/--hermes-token, then
 $ROOST_HERMES_URL/$ROOST_HERMES_TOKEN, then ~/.config/roost/settings.json
@@ -683,18 +692,24 @@ func commandLine(a agent.Adapter, req agent.SendRequest) ([]string, bool) {
 func cmdApprovals(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("approvals", flag.ContinueOnError)
 	var (
-		hubURL string
-		token  string
+		hubURL    string
+		token     string
+		agentName string
 	)
 	fs.StringVar(&hubURL, "hub", "", "hub base URL, e.g. http://127.0.0.1:7799 (required)")
 	fs.StringVar(&token, "token", "", "hub bearer token (default: $ROOST_HUB_TOKEN)")
+	fs.StringVar(&agentName, "agent", "", "which agent the hub serves (default: its primary; see `roostd agents`)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if hubURL == "" {
 		return errors.New("approvals: --hub is required: the pending request lives in the hub that holds the agent connection (start `roostd serve`, then `roostd approvals --hub http://127.0.0.1:7799`)")
 	}
-	body, err := hubCall(ctx, hubURL, hubToken(token), http.MethodGet, "/api/v1/approvals", nil)
+	prefix, err := hubPrefix(agentName, "approvals")
+	if err != nil {
+		return err
+	}
+	body, err := hubCall(ctx, hubURL, hubToken(token), http.MethodGet, prefix+"/approvals", nil)
 	if err != nil {
 		return err
 	}
@@ -712,14 +727,16 @@ func cmdApprovals(ctx context.Context, args []string) error {
 func cmdApprove(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("approve", flag.ContinueOnError)
 	var (
-		hubURL string
-		token  string
-		id     string
-		choice string
-		answer stringList
+		hubURL    string
+		token     string
+		agentName string
+		id        string
+		choice    string
+		answer    stringList
 	)
 	fs.StringVar(&hubURL, "hub", "", "hub base URL, e.g. http://127.0.0.1:7799 (required)")
 	fs.StringVar(&token, "token", "", "hub bearer token (default: $ROOST_HUB_TOKEN)")
+	fs.StringVar(&agentName, "agent", "", "which agent the hub serves (default: its primary; see `roostd agents`)")
 	fs.StringVar(&id, "id", "", "request id from `roostd approvals` (required)")
 	fs.StringVar(&choice, "choice", "", "approval choice, e.g. once|session|always|deny")
 	fs.Var(&answer, "answer", "clarify answer as qid=text, repeatable")
@@ -750,13 +767,66 @@ func cmdApprove(ctx context.Context, args []string) error {
 		}
 		payload["answers"] = answers
 	}
-	body, err := hubCall(ctx, hubURL, hubToken(token), http.MethodPost, "/api/v1/approvals/"+url.PathEscape(id), payload)
+	prefix, err := hubPrefix(agentName, "approve")
+	if err != nil {
+		return err
+	}
+	body, err := hubCall(ctx, hubURL, hubToken(token), http.MethodPost, prefix+"/approvals/"+url.PathEscape(id), payload)
 	if err != nil {
 		return err
 	}
 	var v any
 	if err := json.Unmarshal(body, &v); err != nil {
 		return fmt.Errorf("approve: hub returned non-JSON: %w", err)
+	}
+	return emit(v)
+}
+
+// hubPrefix is the /api/v1 root of the agent a hub command is about: the bare
+// paths for the hub's primary agent, /api/v1/agents/{name} for a mounted one.
+//
+// Before this, every hub command hard-coded /api/v1/*, so a hub started with
+// `--agent codex --agent hermes` was half-reachable from the CLI: the app could
+// switch agents (M20-H11), the CLI could not, and nothing listed the names to
+// switch to (M19-H10's GET /api/v1/agents had no client). The name is validated
+// here with the hub's own rule (hub.AgentNameOK) instead of being escaped, so a
+// typo is a sentence from the CLI and not a 404 from the hub.
+func hubPrefix(agentName, cmd string) (string, error) {
+	if agentName == "" {
+		return "/api/v1", nil
+	}
+	if !hub.AgentNameOK(agentName) {
+		return "", fmt.Errorf("%s: --agent %q is not a name a hub can serve (lower case letters, digits, '-' and '_', 1-32 chars, not starting with '-' or '_', and not \"agents\")", cmd, agentName)
+	}
+	return "/api/v1/agents/" + agentName, nil
+}
+
+// cmdAgents asks a hub which adapters it serves and what each can do. It is the
+// other half of --agent: without it a person has to remember (or re-read) the
+// `roostd serve` command line to know the names, and the mounted capability
+// flags (send/watch/approvals/interrupt/search) are the difference between a
+// command that works and a 501.
+func cmdAgents(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("agents", flag.ContinueOnError)
+	var (
+		hubURL string
+		token  string
+	)
+	fs.StringVar(&hubURL, "hub", "", "hub base URL, e.g. http://127.0.0.1:7799 (required)")
+	fs.StringVar(&token, "token", "", "hub bearer token (default: $ROOST_HUB_TOKEN)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if hubURL == "" {
+		return errors.New("agents: --hub is required: the list lives in the running hub (start `roostd serve`, then `roostd agents --hub http://127.0.0.1:7799`)")
+	}
+	body, err := hubCall(ctx, hubURL, hubToken(token), http.MethodGet, "/api/v1/agents", nil)
+	if err != nil {
+		return err
+	}
+	var v any
+	if err := json.Unmarshal(body, &v); err != nil {
+		return fmt.Errorf("agents: hub returned non-JSON: %w", err)
 	}
 	return emit(v)
 }
