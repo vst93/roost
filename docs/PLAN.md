@@ -263,4 +263,7 @@ roost/
 | **M3-H5** | 界面吃 SSE（状态就地更新、`resubscribed` 整表刷新）、侧栏按 `Needs you/Working/Done/Idle` 分组、修 32px 圆钮的 GTK 负宽度 | 见本节提交 | 假 herdr socket 推 `working` → 状态点像素 `#6C6C74→#D9A441` 且无 `loaded`（纯推送）；断线重订阅后整表刷新；Xvfb 三次 15s `Gtk-WARNING` 计数 **0**；`-race ./app/` 过 |
 | **M7-H1** | Hermes adapter v2：REST（health/sessions/messages/search）+ WS（resume/prompt.submit/interrupt/approval/clarify）、断线 `events.since` 补发；**删除 `state.db` 直读与 sqlite 依赖**；`connect` 诊断 + 503 hint | 见本节提交 | grep `state.db\|modernc.org/sqlite` 为空；9121 实例 `connect` ok / 0.23.1 / auth true / 207 会话；transcript 386 事件；`send --new` 走 WS 回 `API-VERIFY`（无子进程）；停服后 `connect` 退出 1 并给出启动命令 |
 
+| **M8-D1** | 分发：`scripts/dist.sh`（precheck/windows/mac/linux/web/android）+ `docs/DIST.md`；修可移植性四处（codex 进程组拆 unix/windows/js、hermes WS `dialOptions` 拆 js、app 的 `newHermesSource` 拆 js） | 见本节提交 | precheck 7/7 ok（修前 windows 与 js/wasm 编译不过）；真产出 `roost.exe`(13.3MB PE32+) + zip(5.4MB)、universal `roost.app`(21M, x86_64+arm64, 未签名)、`dist/web`(wasm 14MB)、linux tar.gz(5.1MB)；Android 卡在无 SDK（脚本退出 2） |
+
+
 **M3-H1 的架构修正**：Web(WASM) 端读不了 `state.db`（驱动无 js/wasm 构建），所以 §1.4 的「Web 端零成本兜底」不成立；Web 与移动端一样**必须经 hub**。这反过来加强了 D1：hub 不是可选优化，而是 Web/移动的唯一数据来源。

@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -225,11 +224,7 @@ func TestSendTimeoutKillsProcessGroup(t *testing.T) {
 		t.Fatalf("child pid = %d", pid)
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	for {
-		err := syscall.Kill(pid, 0)
-		if errors.Is(err, syscall.ESRCH) {
-			return // killed with the process group
-		}
+	for procAlive(pid) {
 		if time.Now().After(deadline) {
 			t.Fatalf("child pid %d is still alive after the timeout; the process group was not killed", pid)
 		}

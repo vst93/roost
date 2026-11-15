@@ -177,10 +177,11 @@ func Dial(ctx context.Context, cfg Config, h Handlers) (*Conn, error) {
 	if cfg.Token != "" {
 		header.Set("X-Hermes-Session-Token", cfg.Token)
 	}
-	conn, resp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
-		HTTPHeader:      header,
-		CompressionMode: websocket.CompressionDisabled,
-	})
+	opts, err := dialOptions(header)
+	if err != nil {
+		return nil, err
+	}
+	conn, resp, err := websocket.Dial(ctx, wsURL, opts)
 	if err != nil {
 		if resp != nil {
 			return nil, &UnreachableError{URL: cfg.URL, Err: fmt.Errorf("%v (HTTP %d)", err, resp.StatusCode)}

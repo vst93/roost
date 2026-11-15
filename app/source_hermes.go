@@ -35,6 +35,11 @@ type hermesSource struct {
 
 // adapter opens the connection on first use. Resolving the config reads
 // roost's own settings file, so it must not happen on the main thread.
+// newHermesSource builds the direct-from-Hermes source.
+func newHermesSource(cfg endpoint) (Source, error) {
+	return &hermesSource{cfg: &hermesapi.Config{URL: cfg.URL, Token: cfg.Token}}, nil
+}
+
 func (h *hermesSource) adapter() (*hermes.Adapter, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

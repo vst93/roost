@@ -845,7 +845,11 @@ func (s *state) saveHermes() {
 	s.cur.Hermes = cfg
 	s.persist()
 
-	src := Source(&hermesSource{cfg: &hermesapi.Config{URL: cfg.URL, Token: cfg.Token}})
+	src, err := newHermesSource(cfg)
+	if err != nil {
+		s.hermesProbe.Set(probeResult{Text: err.Error()})
+		return
+	}
 	if s.connectHermes != nil {
 		built, err := s.connectHermes(cfg)
 		if err != nil {

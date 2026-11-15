@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/vst93/roost/internal/agent"
@@ -179,15 +178,12 @@ func (a *Adapter) runTurn(ctx context.Context, req agent.SendRequest, timeout ti
 	// Stdin stays /dev/null (exec's default for a nil Stdin). codex exec reads
 	// stdin when it is not a TTY and would otherwise block on a pipe.
 	cmd.Dir = runDir(req)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setProcGroup(cmd)
 	cmd.Cancel = func() error {
 		if cmd.Process == nil {
 			return nil
 		}
-		// Kill the whole group: codex spawns the sandboxed command as a child,
-		// and an orphan would keep running (and keep writing to the rollout)
-		// after roost gave up.
-		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		return killProcGroup(cmd.Process)
 	}
 	cmd.WaitDelay = 5 * time.Second
 
@@ -264,7 +260,7 @@ func (a *Adapter) runTurn(ctx context.Context, req agent.SendRequest, timeout ti
 		if req.OnEvent != nil {
 			if err := req.OnEvent(ev); err != nil {
 				emitErr = err
-				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				_ = killProcGroup(cmd.Process)
 				break
 			}
 		}
