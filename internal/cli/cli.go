@@ -1,0 +1,316 @@
+// Package cli is roostd's command surface: the subcommand router, the flags
+// every subcommand shares, the two different --agent meanings (a local adapter
+// vs one of a hub's agents), and the assembly of each subcommand.
+//
+// cmd/roostd holds nothing but the exit code and the build stamp; everything a
+// subcommand does is here so that one file never has to be 1,400 lines tall
+// (docs/M36-C1.md).
+//
+// M7-H1 replaces the Hermes transport: no child process and no SQLite any more,
+// only `hermes serve`'s REST surface and its JSON-RPC WebSocket (docs/M7-H1.md).
+//
+//	roostd connect    --agent hermes [--hermes-url U] [--hermes-token T]
+//	roostd sessions   --agent hermes|codex|herdr --json [--limit N] [--include-background]
+//	roostd transcript --agent hermes|codex|herdr|claude --id ID --json [--since-id N] [--limit N] [--expand]
+//	roostd search     --agent hermes --q KW --json [--limit N] [--source L]
+//	roostd send       --agent hermes|codex --id ID|--new [--cwd DIR] --text T [--json|--stream] [--timeout D]
+//	                  [--allow-non-git] [--dry-run]
+//	roostd send       --agent herdr --id PANE --text T --probe-workspace WS [--json|--stream]
+//	roostd approvals  --hub URL [--token T]
+//	roostd approve    --hub URL --id REQ --choice once|session|always|deny
+//	roostd approve    --hub URL --id REQ --answer qid=text [--answer …]
+//	roostd interrupt  --agent hermes --id SESSION
+//	roostd serve      --agent hermes|codex|herdr|claude [--agent …] [--listen 127.0.0.1:7799] [--token|--token-file] [--allow-origin O] [--allow-non-loopback]
+//	                  [--hermes-url U] [--hermes-token T]
+//
+// M6-H1 adds the herdr TUI adapter: discovery + status from `herdr agent list`,
+// transcripts routed to the pane's own session file, and a screen-scrape
+// fallback for agents roost does not understand.
+//
+// M6-H2 puts herdr's own socket in front of the CLI: `agent.list`, `agent.read`
+// and one gated write, `agent.prompt`. The write is refused unless
+// --probe-workspace names the workspace the pane lives in, so roost can never
+// type into the pane a person is working in.
+//
+// M6-H3 turns the socket's push side on: `events.subscribe`. With --agent herdr
+// the hub subscribes at startup (pane.agent_status_changed, pane.closed,
+// pane.agent_detected, pane.created) and /api/v1/events becomes a real SSE feed
+// instead of a heartbeat. Nothing is written to herdr: a subscription reads.
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/vst93/roost/internal/agent"
+	"github.com/vst93/roost/internal/agent/claude"
+	"github.com/vst93/roost/internal/agent/codex"
+	"github.com/vst93/roost/internal/agent/herdr"
+	"github.com/vst93/roost/internal/agent/hermes"
+	hermesapi "github.com/vst93/roost/internal/hermes"
+)
+
+// Version is what `roostd version` prints and what /healthz and the serve
+// banner report. cmd/roostd assigns it from its own `version` var, which is the
+// one scripts/dist.sh stamps with -X main.version.
+var Version = "0.9.0-m7h1"
+
+// Run dispatches one roostd command line.
+func Run(args []string) error {
+	if len(args) == 0 {
+		usage()
+		return errors.New("missing subcommand")
+	}
+	cmd, rest := args[0], args[1:]
+	ctx := context.Background()
+
+	switch cmd {
+	case "connect":
+		return cmdConnect(ctx, rest)
+	case "sessions":
+		return cmdSessions(ctx, rest)
+	case "transcript":
+		return cmdTranscript(ctx, rest)
+	case "search":
+		return cmdSearch(ctx, rest)
+	case "send":
+		return cmdSend(ctx, rest)
+	case "approvals":
+		return cmdApprovals(ctx, rest)
+	case "agents":
+		return cmdAgents(ctx, rest)
+	case "approve":
+		return cmdApprove(ctx, rest)
+	case "interrupt":
+		return cmdInterrupt(ctx, rest)
+	case "token":
+		return cmdToken(ctx, rest)
+	case "serve":
+		return cmdServe(ctx, rest)
+	case "version", "--version":
+		fmt.Println("roostd " + Version)
+		return nil
+	case "-h", "--help", "help":
+		usage()
+		return nil
+	default:
+		usage()
+		return fmt.Errorf("unknown subcommand %q", cmd)
+	}
+}
+
+func usage() {
+	fmt.Fprint(os.Stderr, `roostd — roost hub (hermes over its service API | codex | herdr)
+
+  roostd connect    --agent hermes [--hermes-url U] [--hermes-token T] [--json]
+  roostd sessions   --agent hermes|codex|herdr|claude --json [--limit N] [--include-background]
+  roostd transcript --agent hermes|codex|herdr|claude --id ID --json [--since-id N] [--limit N] [--expand]
+  roostd search     --agent hermes --q KW --json [--limit N] [--source L]
+  roostd send       --agent hermes|codex --id ID --text T [--json|--stream] [--timeout 300s]
+  roostd send       --agent hermes|codex --new [--cwd DIR] --text T [--json|--stream] [--source L]
+  roostd send       --agent codex ... [--allow-non-git] [--dry-run]
+  roostd send       --agent herdr --id PANE --text T --probe-workspace WS [--json|--stream]
+                    [--timeout 300s]
+  roostd agents     --hub http://127.0.0.1:7799 [--token T]
+  roostd approvals  --hub http://127.0.0.1:7799 [--token T] [--agent NAME]
+  roostd approve    --hub http://127.0.0.1:7799 [--agent NAME] --id REQ --choice once|session|always|deny
+  roostd approve    --hub http://127.0.0.1:7799 [--agent NAME] --id REQ --answer qid=text [--answer qid2=text2]
+  roostd interrupt  --agent hermes --id SESSION [--hermes-url U] [--hermes-token T]
+  roostd token      rotate --hub http://127.0.0.1:7799 [--token T]
+  roostd version    the build's version (also -X main.version at release time)
+  roostd serve      --agent hermes|codex|herdr|claude [--agent …] [--listen 127.0.0.1:7799]
+                    [--token|--token-file] [--allow-origin O]... [--allow-non-loopback]
+                    [--send-timeout 10m] [--hermes-url U] [--hermes-token T]
+
+--agent may be repeated (or comma separated); the first name is the primary agent
+and answers the bare /api/v1/* paths, the rest are mounted at
+/api/v1/agents/<name>/… and listed by GET /api/v1/agents. It defaults to
+hermes. The Hermes adapter talks to a running "hermes serve"
+over its official interface only — REST for reads, JSON-RPC over /api/ws for
+turns, events, interrupts and approvals. It never opens the agent's private
+SQLite session store and there is no read-only fallback (docs/PRINCIPLES.md
+rule 9): when the service is not there, the command fails and prints the one line
+that starts it.
+
+There are two different --agent flags: on the commands that read an agent
+directly it picks the local adapter (hermes|codex|herdr|claude); on the commands
+that talk to a hub (agents|approvals|approve) it picks which of the hub's agents
+the command is about — empty means the primary one, and GET /api/v1/agents says
+which names exist.
+
+The endpoint is resolved as: --hermes-url/--hermes-token, then
+$ROOST_HERMES_URL/$ROOST_HERMES_TOKEN, then ~/.config/roost/settings.json
+({"hermes":{"url":…,"token":…}}, mode 0600), then http://127.0.0.1:9119.
+
+claude is read-only: it lists ~/.claude/history.jsonl and ~/.claude/transcripts
+(read-only, streamed, nothing cached) and declares no send surface, because
+Claude Code has no headless stream roost may drive without changing the
+person's configuration. History and transcripts are not joined — history keys
+sessions by uuid, transcripts are named ses_*.jsonl — so the sidebar says which
+source a session came from, and a history-only session's transcript says plainly
+that no transcript was written. $CLAUDE_CONFIG_DIR moves the root.
+
+codex reads ~/.codex/sessions (rollout JSONL) and drives 'codex exec --json';
+herdr is the TUI adapter: panes and status come from herdr's own socket API
+(agent.list), transcripts from the pane's own session file (herdr:pi,
+herdr:codex), and any other agent falls back to reading the pane's screen (TUI
+text, prefixed "[pane] "). When the socket is unavailable — no path, a GUI launch
+without the environment, no server — herdr is driven through the CLI instead
+('herdr agent list' / 'herdr agent read'); every herdr command prints which
+channel it used on stderr. --codex-bin overrides the codex executable (codex
+also honors $CODEX_BIN). --id and --new are mutually exclusive, and --cwd only
+applies to --new. --json prints one event array; --stream prints JSONL, one
+native frame per line. Neither prints the final answer as text. The new session
+id is reported on stderr as "session_id: <id> (via <ws|request|frame|stderr>)".
+
+roost never adds an agent flag that relaxes its own safety rules. codex refuses
+to run outside a git repository, and that refusal is shown verbatim; --allow-non-git
+is the only way to make roost pass codex --skip-git-repo-check, and it is off by
+default. --dry-run prints the child command line instead of running it, so what
+roost would add to the agent's own command line is visible before it runs.
+
+'send --agent herdr' types text into a pane, exactly as if the person had typed
+it: herdr's agent.prompt submits the text and presses enter, and roost adds
+nothing to it. Because the pane is a live terminal, it is refused unless
+--probe-workspace names the workspace the pane belongs to (roost checks the
+pane's workspace_id against it, from herdr's own answer). A pane in a workspace
+the person is working in is never a target, and --new is not supported: roost
+does not start agents in herdr.
+
+serve --agent herdr also subscribes to herdr's event stream (events.subscribe:
+pane.agent_status_changed, pane.closed, pane.agent_detected, pane.created). The
+banner prints "events: subscribed (N methods)" only after herdr acknowledged the
+subscription, and GET /api/v1/events then pushes one "event:"/"data:" frame per
+event next to the 15s ": ping" heartbeat. serve --agent hermes subscribes to the
+gateway's JSON-RPC event stream the same way.
+
+serve binds loopback only unless --allow-non-loopback is passed, requires a
+bearer token on every endpoint except /healthz, and emits no CORS headers
+unless --allow-origin is given. The token precedence is
+--token > --token-file > $ROOST_TOKEN > ~/.config/roost/token (auto-generated
+with mode 0600 on first run). The startup banner prints where the token is, not
+the token.
+`)
+}
+
+type commonFlags struct {
+	agent       string
+	json        bool
+	hermesURL   string
+	hermesToken string
+}
+
+func (c *commonFlags) register(fs *flag.FlagSet) {
+	fs.StringVar(&c.agent, "agent", hermes.AgentName, "agent adapter: hermes|codex|herdr|claude")
+	fs.BoolVar(&c.json, "json", false, "emit JSON (currently the only format)")
+	fs.StringVar(&c.hermesURL, "hermes-url", "", "Hermes service base URL (default $ROOST_HERMES_URL, then ~/.config/roost/settings.json, then http://127.0.0.1:9119)")
+	fs.StringVar(&c.hermesToken, "hermes-token", "", "Hermes dashboard session token (default $ROOST_HERMES_TOKEN, then ~/.config/roost/settings.json)")
+}
+
+// hermesConfig resolves the service endpoint from the flags, the environment
+// and roost's own settings file (internal/hermes/config.go owns the order).
+func (c commonFlags) hermesConfig() (hermesapi.Config, error) {
+	return hermesapi.LoadConfig(c.hermesURL, c.hermesToken)
+}
+
+// openAdapter constructs the requested adapter and returns its close hook.
+// The adapters are deliberately constructed the same way and used through the
+// agent.Adapter interface only: nothing downstream knows which one it got.
+//
+// The Hermes adapter needs a service endpoint and nothing else: no path, no
+// database. Codex and herdr keep their own "Open(path)" shapes and ignore the
+// endpoint.
+func openAdapter(name string, hcfg hermesapi.Config) (agent.Adapter, func() error, error) {
+	switch name {
+	case "", hermes.AgentName:
+		a, err := hermes.Open(hcfg)
+		if err != nil {
+			return nil, nil, err
+		}
+		return a, a.Close, nil
+	case codex.AgentName:
+		// Codex has no database: the read side is ~/.codex/sessions (or
+		// $CODEX_HOME/sessions).
+		a, err := codex.Open("")
+		if err != nil {
+			return nil, nil, err
+		}
+		return a, a.Close, nil
+	case claude.AgentName:
+		// Claude Code has no service either: the read side is ~/.claude
+		// (history.jsonl + transcripts/ + projects/), read-only, no send.
+		a, err := claude.Open("")
+		if err != nil {
+			return nil, nil, err
+		}
+		return a, a.Close, nil
+	case herdr.AgentName:
+		// herdr has no database either: its state is behind its own server, and
+		// the read side is the CLI ($HERDR_BIN overrides the executable).
+		a, err := herdr.Open("")
+		if err != nil {
+			return nil, nil, err
+		}
+		return a, a.Close, nil
+	default:
+		return nil, nil, fmt.Errorf("unknown agent %q (known: %s, %s, %s, %s)", name, hermes.AgentName, codex.AgentName, herdr.AgentName, claude.AgentName)
+	}
+}
+
+// openFor builds the adapter named by the shared flags. Only the Hermes adapter
+// consults the endpoint, so codex/herdr runs do not read a Hermes settings file
+// (and cannot fail because one is malformed).
+func openFor(cf commonFlags) (agent.Adapter, func() error, error) {
+	var hcfg hermesapi.Config
+	if cf.agent == "" || cf.agent == hermes.AgentName {
+		cfg, err := cf.hermesConfig()
+		if err != nil {
+			return nil, nil, err
+		}
+		hcfg = cfg
+	}
+	return openAdapter(cf.agent, hcfg)
+}
+
+// hintOf returns the "start it with …" guidance an adapter carries, if any.
+func hintOf(a agent.Adapter) string {
+	if h, ok := a.(interface{ Hint() string }); ok {
+		return h.Hint()
+	}
+	return ""
+}
+
+// withHint turns "the agent's service is not running" into a message a person
+// can act on: the transport's own words, then one line to copy. Every CLI
+// subcommand goes through it, so no path degrades silently.
+func withHint(a agent.Adapter, err error) error {
+	if err == nil {
+		return nil
+	}
+	// A refused credential is not a dead service. Ask the adapter that knows the
+	// endpoint for the auth story first; it says nothing when it has no better
+	// answer than the generic hint (internal/hermes/authmode.go).
+	if hermesapi.IsUnauthorized(err) {
+		if ah, ok := a.(interface{ AuthHint(error) string }); ok {
+			if hint := ah.AuthHint(err); hint != "" {
+				return fmt.Errorf("%w\nhint: %s", err, hint)
+			}
+		}
+	}
+	hint := hintOf(a)
+	if hint == "" || strings.Contains(err.Error(), hint) {
+		return err
+	}
+	return fmt.Errorf("%w\nhint: %s", err, hint)
+}
+
+func emit(v any) error {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(v)
+}

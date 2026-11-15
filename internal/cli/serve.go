@@ -1,0 +1,508 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/vst93/roost/internal/agent"
+	"github.com/vst93/roost/internal/agent/codex"
+	"github.com/vst93/roost/internal/agent/herdr"
+	"github.com/vst93/roost/internal/agent/hermes"
+	hermesapi "github.com/vst93/roost/internal/hermes"
+	"github.com/vst93/roost/internal/hub"
+	"github.com/vst93/roost/internal/proto"
+)
+
+// --- serve: the HTTP/SSE hub ---
+
+// cmdServe starts the hub. Everything security-relevant is a flag default, not
+// a hope: loopback bind, token required, CORS off.
+func cmdServe(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	var (
+		listen      string
+		allowRemote bool
+		origins     stringList
+		tokenFlag   string
+		tokenFile   string
+		hermesURL   string
+		hermesToken string
+		agentList   multiAgent
+		sendTimeout time.Duration
+		heartbeat   time.Duration
+		rotateGrace time.Duration
+	)
+	fs.StringVar(&listen, "listen", "127.0.0.1:7799", "TCP address to bind (loopback only unless --allow-non-loopback)")
+	fs.BoolVar(&allowRemote, "allow-non-loopback", false, "allow binding a non-loopback address (the bearer token is then the only protection)")
+	fs.Var(&origins, "allow-origin", "allow this CORS origin, repeatable, canonicalised and validated at start-up (default: CORS off)")
+	fs.StringVar(&tokenFlag, "token", "", "bearer token (default: --token-file, then $ROOST_TOKEN, then ~/.config/roost/token)")
+	fs.StringVar(&tokenFile, "token-file", "", "read the bearer token from this file")
+	fs.StringVar(&hermesURL, "hermes-url", "", "Hermes service base URL (default $ROOST_HERMES_URL, then ~/.config/roost/settings.json, then http://127.0.0.1:9119)")
+	fs.StringVar(&hermesToken, "hermes-token", "", "Hermes dashboard session token (default $ROOST_HERMES_TOKEN, then ~/.config/roost/settings.json)")
+	fs.Var(&agentList, "agent", "agents to serve, repeatable or comma separated: hermes|codex|herdr|claude (the first one is the primary: it answers the bare /api/v1/* paths)")
+	fs.DurationVar(&sendTimeout, "send-timeout", hub.DefaultSendTimeout, "default bound for one synchronous send")
+	fs.DurationVar(&heartbeat, "heartbeat", hub.DefaultHeartbeat, "SSE heartbeat interval")
+	fs.DurationVar(&rotateGrace, "rotate-grace", hub.DefaultRotateGrace, "how long the replaced token keeps working after a rotation (0 = no grace)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("serve: unexpected arguments %q", fs.Args())
+	}
+
+	// Refuse a remote bind before opening anything: a hub on 0.0.0.0 is a
+	// remote-control port, and D6 says that must be a deliberate act.
+	if err := checkListen(listen, allowRemote); err != nil {
+		return err
+	}
+	// The hub reads a negative TokenGrace as "no grace window"; a flag value of
+	// 0 from the operator means exactly that, while an omitted flag was already
+	// filled in with the default by flag.DurationVar.
+	rotateOff := rotateGrace == 0
+	if rotateGrace < 0 {
+		return fmt.Errorf("serve: --rotate-grace cannot be negative (0 disables the grace window)")
+	}
+	if rotateOff {
+		rotateGrace = -1
+	}
+
+	tok, err := hub.ResolveToken(tokenFlag, tokenFile)
+	if err != nil {
+		return err
+	}
+
+	// M19-H10: --agent is repeatable. The first name is the primary agent (the
+	// bare /api/v1/* paths keep answering with it, so one-agent hubs and every
+	// existing client are unchanged); the rest are mounted at
+	// /api/v1/agents/{name}/… and listed by GET /api/v1/agents.
+	names := agentList
+	if len(names) == 0 {
+		names = multiAgent{hermes.AgentName}
+	}
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		if seen[name] {
+			return fmt.Errorf("serve: --agent %s given twice", name)
+		}
+		seen[name] = true
+	}
+
+	// Hermes is the only adapter with an endpoint to resolve; resolving it once
+	// means `--agent hermes --agent herdr` reads the settings file once.
+	hcfg := hermesapi.Config{}
+	if seen[hermes.AgentName] {
+		cfg, err := hermesapi.LoadConfig(hermesURL, hermesToken)
+		if err != nil {
+			return err
+		}
+		hcfg = cfg
+	}
+
+	opened := make([]servedAgent, 0, len(names))
+	var closers []func() error
+	defer func() {
+		for i := len(closers) - 1; i >= 0; i-- {
+			_ = closers[i]()
+		}
+	}()
+	for _, name := range names {
+		a, closeFn, err := openAdapter(name, hcfg)
+		if err != nil {
+			return err
+		}
+		closers = append(closers, closeFn)
+		opened = append(opened, servedAgent{name: name, a: a})
+	}
+
+	// Any agent.Adapter can be served: the hub talks to the three interfaces,
+	// not to a concrete adapter, so adding codex did not change the endpoints.
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
+
+	var (
+		mounted  = make(map[string]hub.Backend, len(opened)-1)
+		eventsLn []string
+	)
+	hb, line := servedBackend(watchCtx, opened[0].a)
+	eventsLn = append(eventsLn, opened[0].name+": "+line)
+	for _, o := range opened[1:] {
+		b, l := servedBackend(watchCtx, o.a)
+		mounted[o.name] = b
+		eventsLn = append(eventsLn, o.name+": "+l)
+	}
+	eventsLine := strings.Join(eventsLn, " · ")
+
+	handler, err := hub.New(hb, hub.Options{
+		PrimaryName:    opened[0].name,
+		Agents:         mounted,
+		Token:          tok.Value,
+		AllowedOrigins: origins,
+		Version:        Version,
+		SendTimeout:    sendTimeout,
+		Heartbeat:      heartbeat,
+		TokenGrace:     rotateGrace,
+		PersistToken:   rotatePersister(tok),
+		Logf: func(format string, args ...any) {
+			fmt.Fprintf(os.Stderr, "rotate:  "+format+"\n", args...)
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	graceLabel := rotateGrace.String()
+	if rotateOff {
+		graceLabel = "none (--rotate-grace 0)"
+	}
+	ln, err := net.Listen("tcp", listen)
+	if err != nil {
+		return fmt.Errorf("serve: %w", err)
+	}
+
+	fmt.Fprintf(os.Stderr, "roostd serve %s\n", Version)
+	fmt.Fprintf(os.Stderr, "listen:  http://%s\n", ln.Addr())
+	// Only the source is printed. A token in a terminal scrollback or a log
+	// file is a leaked token.
+	fmt.Fprintf(os.Stderr, "token:   %s\n", tok.Source)
+	if tok.Path != "" {
+		if warn := hub.PermWarning(tok.Path); warn != "" {
+			fmt.Fprintln(os.Stderr, "warning: "+warn)
+		}
+	}
+	// A rotation is only worth having if it survives a restart, so say up
+	// front whether this hub can persist one. Nothing is written here.
+	if tok.Path != "" {
+		fmt.Fprintf(os.Stderr, "rotate:  POST /api/v1/token/rotate (writes %s; previous token valid %s)\n", tok.Path, graceLabel)
+	} else {
+		fmt.Fprintf(os.Stderr, "rotate:  POST /api/v1/token/rotate (in-memory only: no token file to write)\n")
+	}
+	var apprOn, apprOff []string
+	for _, o := range opened {
+		if _, ok := o.a.(agent.Approver); ok {
+			apprOn = append(apprOn, o.name)
+		} else {
+			apprOff = append(apprOff, o.name)
+		}
+	}
+	caps := make([]string, 0, len(opened))
+	for _, o := range opened {
+		caps = append(caps, fmt.Sprintf("%s (%s)", o.name, o.a.Capabilities()))
+	}
+	fmt.Fprintf(os.Stderr, "agent:   %s\n", strings.Join(caps, ", "))
+	fmt.Fprintf(os.Stderr, "events:  %s\n", eventsLine)
+	if len(apprOn) > 0 {
+		fmt.Fprintf(os.Stderr, "approvals: on for %s (/api/v1/approvals; POST answers, nothing is approved by roost)\n", strings.Join(apprOn, ", "))
+	}
+	if len(apprOff) > 0 {
+		fmt.Fprintf(os.Stderr, "approvals: unsupported by %s (/api/v1/approvals answers 501)\n", strings.Join(apprOff, ", "))
+	}
+	// The primary keeps the bare paths; every other agent is reached by name.
+	for _, o := range opened[1:] {
+		fmt.Fprintf(os.Stderr, "mounted: %s at /api/v1/agents/%s/… (GET /api/v1/agents lists every agent)\n", o.name, o.name)
+	}
+	for _, o := range opened {
+		h, ok := o.a.(*hermes.Adapter)
+		if !ok {
+			continue
+		}
+		cfg := h.Config()
+		fmt.Fprintf(os.Stderr, "hermes:  %s (%s)\n", cfg.URL, cfg.URLSource)
+		if cfg.TokenSource == "none" {
+			// No token is a working configuration only on a service started
+			// without one; say so instead of letting the first 401 explain it.
+			fmt.Fprintln(os.Stderr, "warning: no Hermes token configured; if the service requires one, "+
+				"set --hermes-token / $ROOST_HERMES_TOKEN / ~/.config/roost/settings.json")
+		}
+		if warn := hermesapi.SettingsPermWarning(cfg.SettingsPath); warn != "" {
+			fmt.Fprintln(os.Stderr, "warning: "+warn)
+		}
+		// A hub must start even when the service is down (the UI then shows the
+		// 503 and its hint), but the operator should not have to guess.
+		probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		health, herr := h.Health(probeCtx)
+		cancel()
+		switch {
+		case herr != nil:
+			fmt.Fprintf(os.Stderr, "service: unreachable (%v)\n", herr)
+			fmt.Fprintf(os.Stderr, "hint:    %s\n", h.Hint())
+		case health.OK:
+			fmt.Fprintf(os.Stderr, "service: ok (version %s, auth_required %v)\n", health.Version, health.AuthRequired)
+		default:
+			fmt.Fprintln(os.Stderr, "service: answered /api/health with ok=false")
+		}
+	}
+	for _, o := range opened {
+		if h, ok := o.a.(*herdr.Adapter); ok {
+			// Discovery only: no request is made here, and the answer is the same
+			// string a call would report afterwards.
+			fmt.Fprintf(os.Stderr, "channel: %s\n", h.Transport(ctx))
+		}
+	}
+	for _, o := range opened {
+		if p, ok := o.a.(interface{ Path() string }); ok {
+			fmt.Fprintf(os.Stderr, "source:  %s (read-only)\n", p.Path())
+		}
+	}
+	if len(origins) == 0 {
+		fmt.Fprintln(os.Stderr, "cors:    off (no --allow-origin)")
+	} else {
+		fmt.Fprintf(os.Stderr, "cors:    %s\n", strings.Join(origins, ", "))
+	}
+	if !isLoopbackHost(listen) {
+		fmt.Fprintln(os.Stderr, "WARNING: bound to a non-loopback address (--allow-non-loopback).")
+		fmt.Fprintln(os.Stderr, "WARNING: traffic is plain HTTP and the bearer token is the only protection; use an SSH tunnel or Tailscale instead.")
+	}
+
+	// Every request context derives from baseCtx, so shutdown can end the live
+	// SSE streams instead of waiting for them: Shutdown alone does not cancel a
+	// request, and an attached curl -N would hold the process for the whole
+	// shutdown grace period (docs/PRINCIPLES.md rule 7: clean exit).
+	baseCtx, cancelBase := context.WithCancel(context.Background())
+	defer cancelBase()
+	srv := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 15 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return baseCtx },
+	}
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.Serve(ln) }()
+
+	sigCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	select {
+	case err := <-serveErr:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return fmt.Errorf("serve: %w", err)
+	case <-sigCtx.Done():
+		fmt.Fprintln(os.Stderr, "roostd serve: shutting down")
+		// End the SSE streams (and their subscriptions) first; then Shutdown
+		// only has to wait for ordinary requests.
+		cancelBase()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			return fmt.Errorf("serve: shutdown: %w", err)
+		}
+		return nil
+	}
+}
+
+// servedAgent is one adapter opened for `serve`, paired with the name the
+// operator used: that name is what appears in the URL and in the banner.
+type servedAgent struct {
+	name string
+	a    agent.Adapter
+}
+
+// servedBackend wires one adapter into the hub surface and reports what the
+// push feed actually did.
+//
+// M6-H3: --agent herdr turns the push feed on by itself; there is no flag for
+// it, because a subscription is read-only and the whole point is that a client
+// does not have to poll. The subscription is started here, before the banner, so
+// the banner reports what herdr acknowledged rather than what roost intends.
+func servedBackend(watchCtx context.Context, a agent.Adapter) (hub.Backend, string) {
+	backend := hubBackend{a: a}
+	hb := hub.Backend{Sessions: backend, Transcript: backend, Sender: backend}
+
+	eventsLine := "off (this adapter has no push feed)"
+	if h, ok := a.(*herdr.Adapter); ok {
+		n, werr := h.StartWatch(watchCtx)
+		if werr != nil {
+			eventsLine = "unavailable (" + werr.Error() + ")"
+		} else {
+			hb.Watch = backend
+			eventsLine = fmt.Sprintf("subscribed (%d methods)", n)
+		}
+	}
+	// M7-H2: approvals and interrupts are the two writes that only exist at
+	// runtime. Capability is advertised, but the wiring is a type assertion: an
+	// adapter that cannot do it leaves the field nil and the hub answers 501.
+	if appr, ok := a.(agent.Approver); ok {
+		hb.Approvals = appr
+	}
+	if intr, ok := a.(agent.Interrupter); ok {
+		hb.Interrupter = intr
+	}
+	// M22-S1: search is gated on the capability bit, not on the method existing.
+	// Every adapter has Search on its Adapter interface (the CLI's `search` calls
+	// it), but codex and claude answer with "not supported" — a hub that wired
+	// them in would turn that refusal into a 502 and a retry loop instead of the
+	// 501 that says "this agent cannot do it".
+	if a.Capabilities()&agent.CapSearch != 0 {
+		hb.Searcher = a
+	}
+	if a.Capabilities()&agent.CapWatch != 0 {
+		if _, ok := a.(*herdr.Adapter); !ok {
+			// M7-H1: the Hermes adapter watches the gateway's JSON-RPC event
+			// stream. The subscription itself starts on the first SSE client, so
+			// a hub with no viewer opens no socket.
+			hb.Watch = backend
+			eventsLine = "on demand (json-rpc /api/ws; subscribes when a client attaches)"
+		}
+	}
+	// M30-H13: a refused credential is explained in the backend's own words, so
+	// a browser (which can only reach the agent through this hub) reads the same
+	// instruction a person at a terminal gets from `roostd connect`.
+	if h, ok := a.(hub.AuthHinter); ok {
+		hb.AuthHinter = h
+	}
+	return hb, eventsLine
+}
+
+// multiAgent collects --agent values: "serve --agent hermes --agent herdr" and
+// "serve --agent hermes,herdr" mean the same thing. Order matters, because the
+// first name is the primary agent.
+type multiAgent []string
+
+func (m *multiAgent) String() string { return strings.Join(*m, ",") }
+
+func (m *multiAgent) Set(v string) error {
+	for _, part := range strings.Split(v, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			return errors.New("agent must not be empty")
+		}
+		*m = append(*m, part)
+	}
+	return nil
+}
+
+// hubBackend adapts an adapter to the hub's three interfaces, and is the only
+// place that translates the adapter's error vocabulary into the hub's
+// status-code sentinels. The hub package stays free of adapter types; this is
+// the assembly point the CLI is allowed to be.
+type hubBackend struct{ a agent.Adapter }
+
+func (b hubBackend) List(ctx context.Context, opt agent.ListOptions) ([]proto.Session, error) {
+	sessions, err := b.a.List(ctx, opt)
+	return sessions, classifyUpstream(b.a, err)
+}
+
+func (b hubBackend) Transcript(ctx context.Context, id string, cur agent.Cursor, limit int) ([]proto.Event, agent.Cursor, error) {
+	events, next, err := b.a.Transcript(ctx, id, cur, limit)
+	return events, next, classifyUpstream(b.a, err)
+}
+
+func (b hubBackend) Send(ctx context.Context, req agent.SendRequest) (*agent.SendResult, error) {
+	res, err := b.a.Send(ctx, req)
+	return res, classifyUpstream(b.a, err)
+}
+
+// Watch is the push feed (M6-H3). Only an adapter that declares CapWatch is
+// handed to the hub as a Watcher, so this method is never called for one that
+// cannot push; the type assertion keeps the hub package free of adapter types.
+func (b hubBackend) Watch(ctx context.Context) (<-chan proto.Event, error) {
+	w, ok := b.a.(interface {
+		Watch(context.Context) (<-chan proto.Event, error)
+	})
+	if !ok {
+		return nil, fmt.Errorf("hub: agent %q has no push feed", b.a.Name())
+	}
+	return w.Watch(ctx)
+}
+
+// classifyUpstream maps adapter errors onto hub sentinels so the HTTP layer can
+// answer 404/400/503/504 instead of a blanket 502.
+func classifyUpstream(a agent.Adapter, err error) error {
+	if err == nil {
+		return nil
+	}
+	var turnTimeout *hermes.TimeoutError
+	if errors.As(err, &turnTimeout) {
+		return fmt.Errorf("%w: %v", hub.ErrTimeout, err)
+	}
+	if hermesapi.IsUnreachable(err) {
+		// 503 + hint: the service is not running, and the client gets the one
+		// line that starts it instead of a bare "502".
+		return &hub.UnavailableError{Err: err, Hint: hintOf(a)}
+	}
+	var execErr *codex.ExecError
+	if errors.As(err, &execErr) && execErr.TimedOut {
+		return fmt.Errorf("%w: %v", hub.ErrTimeout, err)
+	}
+	if strings.Contains(err.Error(), "unknown session") {
+		return fmt.Errorf("%w: %v", hub.ErrNotFound, err)
+	}
+	return err
+}
+
+// rotatePersister is the hub's persistence hook for a rotated token (M15-H6).
+//
+// nil when the token did not come from a file (--token or $ROOST_TOKEN): there
+// is then nothing to overwrite, and inventing a ~/.config/roost/token behind the
+// operator's back would silently change which credential the next start uses.
+// The hub reports persisted=false in that case instead of pretending.
+//
+// D0: the only file written is the one this hub was already reading, inside
+// roost's own config dir.
+func rotatePersister(tok hub.Token) func(string) error {
+	if tok.Path == "" {
+		return nil
+	}
+	path := tok.Path
+	return func(value string) error { return hub.WriteTokenFile(path, value) }
+}
+
+// checkListen enforces the loopback default (PLAN.md D6).
+func checkListen(addr string, allowNonLoopback bool) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("--listen %q: %w", addr, err)
+	}
+	if port == "" {
+		return fmt.Errorf("--listen %q: missing port", addr)
+	}
+	if host == "" {
+		// ":7799" is every interface, i.e. exactly what the default forbids.
+		if !allowNonLoopback {
+			return fmt.Errorf("--listen %q binds every interface; refusing without --allow-non-loopback", addr)
+		}
+		return nil
+	}
+	if isLoopbackHost(addr) {
+		return nil
+	}
+	if allowNonLoopback {
+		return nil
+	}
+	return fmt.Errorf("--listen %q is not a loopback address; refusing to expose a remote-control port. "+
+		"Pass --allow-non-loopback to override (the bearer token is then the only protection, over plain HTTP)", addr)
+}
+
+func isLoopbackHost(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil || host == "" {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// stringList collects a repeatable flag.
+type stringList []string
+
+func (s *stringList) String() string { return strings.Join(*s, ",") }
+
+func (s *stringList) Set(v string) error {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return errors.New("origin must not be empty")
+	}
+	*s = append(*s, v)
+	return nil
+}
