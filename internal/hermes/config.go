@@ -34,6 +34,14 @@ const DefaultURL = "http://127.0.0.1:9119"
 const (
 	URLEnv   = "ROOST_HERMES_URL"
 	TokenEnv = "ROOST_HERMES_TOKEN"
+	// The account + password flow's two secrets (M51-H23). Env is how a script
+	// logs in without writing a password to a file; settings.json (0600) is how
+	// a desktop remembers it.
+	UsernameEnv = "ROOST_HERMES_USERNAME"
+	PasswordEnv = "ROOST_HERMES_PASSWORD"
+	// RefreshEnv is a refresh token from an earlier login: with one, a restart
+	// renews instead of asking the service for a password again.
+	RefreshEnv = "ROOST_HERMES_REFRESH"
 	// AuthEnv selects the credential mechanism (M50-H22). It exists because the
 	// CLI has no --hermes-auth flag on purpose: the flag set is compared
 	// byte-for-byte against older builds (docs/M41-C7.md), and a mode is a
@@ -53,9 +61,10 @@ const (
 	// AuthToken is the deployment session token. It is the only mode a
 	// non-loopback endpoint can use without a human typing a password.
 	AuthToken = "token"
-	// AuthPassword is the account + password (PKCE) flow. Named here so a
-	// settings file written for the next milestone is understood and refused
-	// with a sentence, instead of being silently treated as a token.
+	// AuthPassword is the account + password (PKCE) flow (M51-H23): the four
+	// native routes in docs/HERMES-API.md §3.2 turn `dashboard.basic_auth`
+	// credentials into a Bearer access token, which is then used exactly like a
+	// deployment session token.
 	AuthPassword = "password"
 )
 
@@ -91,9 +100,22 @@ type Config struct {
 	// transport is the same REST + JSON-RPC surface either way.
 	AuthMode string
 
+	// The account + password credential (AuthMode=password). Username/Password
+	// are only ever sent to /auth/password-login; RefreshToken is what a restart
+	// can reuse instead of the password.
+	Username     string
+	Password     string
+	RefreshToken string
+
+	// Session is the live login for AuthMode=password: one access token, shared
+	// by the REST client and the WebSocket so one endpoint logs in once. nil in
+	// token mode, and filled by Open (or a caller that wants its own lifetime).
+	Session *Session
+
 	URLSource      string // "--hermes-url", "env ROOST_HERMES_URL", "settings <path>", "default"
 	TokenSource    string // "--hermes-token", "env ROOST_HERMES_TOKEN", "settings <path>", "none"
 	AuthModeSource string // "env ROOST_HERMES_AUTH", "settings <path>", "default"
+	AccountSource  string // "env ROOST_HERMES_USERNAME", "settings <path>", "none"
 
 	// SettingsPath is the settings file that was consulted ("" when the user
 	// config dir could not be resolved).
@@ -158,6 +180,28 @@ func LoadConfigFrom(flagURL, flagToken string, getenv func(string) string, setti
 		cfg.TokenSource = "none"
 	}
 
+	// The account + password credential, resolved the same way as the token.
+	switch {
+	case strings.TrimSpace(getenv(UsernameEnv)) != "":
+		cfg.Username, cfg.AccountSource = strings.TrimSpace(getenv(UsernameEnv)), "env "+UsernameEnv
+	case settings.Username() != "":
+		cfg.Username, cfg.AccountSource = settings.Username(), "settings "+settingsPath
+	default:
+		cfg.AccountSource = "none"
+	}
+	switch {
+	case getenv(PasswordEnv) != "":
+		cfg.Password = getenv(PasswordEnv)
+	case settings.Password() != "":
+		cfg.Password = settings.Password()
+	}
+	switch {
+	case strings.TrimSpace(getenv(RefreshEnv)) != "":
+		cfg.RefreshToken = strings.TrimSpace(getenv(RefreshEnv))
+	case settings.RefreshToken() != "":
+		cfg.RefreshToken = settings.RefreshToken()
+	}
+
 	// The auth mode is a setting, never a flag (see AuthEnv).
 	rawMode := ""
 	switch {
@@ -204,6 +248,50 @@ func NormalizeURL(raw string) (string, error) {
 	return u.String(), nil
 }
 
+// EffectiveMode reports the credential mechanism that will actually be used.
+//
+// `auto` means "use what is configured": a session token when there is one,
+// otherwise a complete account + password pair (or a refresh token left by an
+// earlier login). With neither it stays on token mode, so the 401 explanation
+// can name both ways in (internal/hermes/authmode.go).
+func (c Config) EffectiveMode() string {
+	switch c.AuthMode {
+	case AuthPassword:
+		return AuthPassword
+	case AuthToken:
+		return AuthToken
+	}
+	if strings.TrimSpace(c.Token) != "" {
+		return AuthToken
+	}
+	if c.HasPasswordCreds() || strings.TrimSpace(c.RefreshToken) != "" {
+		return AuthPassword
+	}
+	return AuthToken
+}
+
+// Prepare fills in the live login when the effective mode is the account +
+// password one, and clears the token: one endpoint has one credential
+// mechanism, never two at once. The returned Config owns one Session, which the
+// REST client and the WebSocket then share — a caller that calls Prepare twice
+// gets two logins.
+//
+// Callers are the places that build a Config once per connection (the adapter's
+// Open, the settings panel's probe, `roostd connect`). NewREST and Dial
+// deliberately do *not* call it: they use whatever Session the caller handed
+// them.
+func (c Config) Prepare() Config {
+	if c.EffectiveMode() != AuthPassword || c.Session != nil {
+		return c
+	}
+	if !c.HasPasswordCreds() && strings.TrimSpace(c.RefreshToken) == "" {
+		return c // nothing to log in with; Open says so in one sentence
+	}
+	c.Session = NewSession(c)
+	c.Token = ""
+	return c
+}
+
 // Port is the port the endpoint listens on (9119 when the URL omits one), used
 // to build a start command that names the same port the user configured.
 func (c Config) Port() string {
@@ -244,13 +332,18 @@ func (c Config) IsLoopback() bool {
 //	{"hermes_url": "…", "hermes_token": "…"}
 type settingsFile struct {
 	Hermes struct {
-		URL   string `json:"url"`
-		Token string `json:"token"`
-		Auth  string `json:"auth"`
+		URL          string `json:"url"`
+		Token        string `json:"token"`
+		Auth         string `json:"auth"`
+		Username     string `json:"username"`
+		Password     string `json:"password"`
+		RefreshToken string `json:"refresh_token"`
 	} `json:"hermes"`
-	HermesURL   string `json:"hermes_url"`
-	HermesToken string `json:"hermes_token"`
-	HermesAuth  string `json:"hermes_auth"`
+	HermesURL      string `json:"hermes_url"`
+	HermesToken    string `json:"hermes_token"`
+	HermesAuth     string `json:"hermes_auth"`
+	HermesUsername string `json:"hermes_username"`
+	HermesPassword string `json:"hermes_password"`
 }
 
 func (s settingsFile) URL() string {
@@ -272,6 +365,24 @@ func (s settingsFile) Auth() string {
 		return v
 	}
 	return strings.TrimSpace(s.HermesAuth)
+}
+
+func (s settingsFile) Username() string {
+	if v := strings.TrimSpace(s.Hermes.Username); v != "" {
+		return v
+	}
+	return strings.TrimSpace(s.HermesUsername)
+}
+
+func (s settingsFile) Password() string {
+	if s.Hermes.Password != "" {
+		return s.Hermes.Password
+	}
+	return s.HermesPassword
+}
+
+func (s settingsFile) RefreshToken() string {
+	return strings.TrimSpace(s.Hermes.RefreshToken)
 }
 
 // readSettings reads the settings file. A missing file is not an error (that is

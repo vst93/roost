@@ -33,11 +33,22 @@ import (
 	hermesapi "github.com/vst93/roost/internal/hermes"
 )
 
-// endpoint is one service's base URL and the token that unlocks it: the Hermes
-// service on this machine (desktop) or a roostd hub (both builds).
+// endpoint is one service's base URL and the credential that unlocks it: the
+// Hermes service on this machine (desktop) or a roostd hub (both builds).
+//
+// The last three fields are the Hermes account + password login (M51-H23) and are
+// empty for a hub, which only ever takes a token. They live here rather than in a
+// second type because the settings document already has one shape per endpoint,
+// and a hub that ignores them writes nothing (omitempty).
 type endpoint struct {
 	URL   string `json:"url"`
 	Token string `json:"token"`
+	// Auth is the chosen mechanism ("token", "password", or "" = auto).
+	Auth string `json:"auth,omitempty"`
+	// Username/Password are the `dashboard.basic_auth` credentials. The file is
+	// 0600 and this is the only place roost keeps them (D0 rule 1).
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
 }
 
 // hubConfig is a hub's endpoint, under the name the hub code has always used
@@ -73,6 +84,10 @@ func (s *appSettings) normalize() {
 		s.Hermes.URL = hermesapi.DefaultURL
 	}
 	s.Hermes.Token = strings.TrimSpace(s.Hermes.Token)
+	s.Hermes.Auth = strings.TrimSpace(s.Hermes.Auth)
+	s.Hermes.Username = strings.TrimSpace(s.Hermes.Username)
+	// The password is not trimmed: leading and trailing spaces are part of a
+	// password, and a service that accepted them at setup must accept them here.
 	s.Hub.URL = normalizeHubURL(s.Hub.URL)
 	s.Hub.Token = strings.TrimSpace(s.Hub.Token)
 }
@@ -139,6 +154,47 @@ func hermesStartCommand(rawURL string) string {
 		return hermesStartCommandBase + " --port " + port
 	}
 	return hermesStartCommandBase
+}
+
+// The two authentication modes the Hermes section offers, in picker order
+// (M51-H23). The strings are internal/hermes' own, so nothing translates a value
+// on the way to the service.
+const (
+	authModeToken    = hermesapi.AuthToken
+	authModePassword = hermesapi.AuthPassword
+)
+
+// authModeIndex maps a settings value onto the picker's index. "auto" (and
+// anything unknown, which the loader already refused) shows as Token: that is
+// what an endpoint with no explicit choice has always meant, and it keeps a
+// hand-written file from opening the panel on a mode it never selected.
+func authModeIndex(mode string) int {
+	if norm, err := hermesapi.NormalizeAuthMode(mode); err == nil && norm == authModePassword {
+		return 1
+	}
+	return 0
+}
+
+// authModeAt is the inverse: the picker's index as a settings value.
+func authModeAt(i int) string {
+	if i == 1 {
+		return authModePassword
+	}
+	return authModeToken
+}
+
+// hermesConfig is an endpoint as the transport wants it: the URL, the chosen
+// mechanism, and the credential that mechanism needs. It is the one conversion
+// the panel, the desktop source and the probe share, so they cannot disagree
+// about which field is the credential.
+func hermesConfig(c endpoint) hermesapi.Config {
+	return hermesapi.Config{
+		URL:      c.URL,
+		Token:    strings.TrimSpace(c.Token),
+		AuthMode: strings.TrimSpace(c.Auth),
+		Username: strings.TrimSpace(c.Username),
+		Password: c.Password,
+	}
 }
 
 // settingsMode is the mode roost's settings file is written with: it carries

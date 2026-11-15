@@ -53,23 +53,44 @@ roost 的取法（`internal/hermes/rest.go` 的 `Authorize`、`ws.go` 的 `Dial`
 loopback 发旧 header、远端发 Bearer（各发一个，不并发）；WS 先 `?token=`，若 401/403
 则 `POST /api/auth/ws-ticket` 再 `?ticket=` 重连一次。
 
-### 3.2 账号密码模式（远端，roost 下一里程碑）
+### 3.2 账号密码模式（`dashboard.basic_auth`，M51-H23 已实现）
 
-`dashboard.basic_auth` 里的账号密码，程序化走 PKCE，不需要浏览器：
+实例配了 `dashboard.basic_auth` 时，`/api/status` 的 `auth_providers` 里会出现 `basic`。
+roost 程序化走 RFC 8252 的 native PKCE 四步，**不需要浏览器**（`internal/hermes/pkce.go`）：
 
 1. `GET /auth/native/authorize?provider=basic&code_challenge=<S256>&code_challenge_method=S256&redirect_uri=http://127.0.0.1:<free>/cb&state=<s>`
-   → 200 登录页 + `Set-Cookie`（**必须带 cookie jar**）
+   → **302 `/login`** + `Set-Cookie: hermes_session_pkce=…`（**必须带 cookie jar**，
+   pending 授权就是按这个 cookie 存的）。`redirect_uri` 必须是 RFC 8252 canonical loopback
+   （`http://127.0.0.1:<port>/…`，不许 `localhost`、不许 userinfo/片段）；`code_challenge_method`
+   非 `S256` → 400。roost 绑 `127.0.0.1:0` 拿一个空闲端口再关掉，只为拼出这个 URI。
 2. `POST /auth/password-login`（同一 cookie jar）`{"provider":"basic","username":…,"password":…,"next":""}`
    → `{"ok":true,"next":"http://127.0.0.1:<free>/cb?code=<gw_code>&state=<s>"}`；
-   错凭据 401 `{"detail":"Invalid credentials"}`；每 IP 10 次/60s，超限 429
+   错凭据 401 `{"detail":"Invalid credentials"}`（实测，不区分用户名/提供商）；
+   每 IP 10 次/60s，超限 429 `{"detail":"Too many login attempts…"}`；无 `basic` provider → 404。
+   native 路径**不种 session cookie**（cookie 只给浏览器那条路）。
 3. `POST /auth/native/token` `{"code":<gw_code>,"code_verifier":<verifier>}`
-   → `{access_token, refresh_token, token_type:"Bearer", expires_at, provider, user_id}`
-4. 续期 `POST /auth/native/refresh {"refresh_token":…,"provider":"basic"}`；401 `session_expired` 才重登
+   → `{access_token, refresh_token, token_type:"Bearer", expires_at, provider, user_id}`。
+   code 一次性消费（任何失败都是通用 400，不给 verifier oracle）。
+4. 续期 `POST /auth/native/refresh {"refresh_token":…,"provider":"basic"}` → 同 body（轮换）；
+   401 `{"error":"session_expired","detail":"…start a new sign-in."}` 才重登。
 
-拿到 access_token 后与 §3.1 完全相同（REST 用 Bearer，WS 换 ticket）。**不要**把密码登录
-得到的 token 塞进 `?token=`。
+拿到 access_token 后与 §3.1 **完全相同**：REST `Authorization: Bearer`，WS 先
+`POST /api/auth/ws-ticket` 再 `?ticket=`。**绝不**把 access_token 塞进 `?token=` —— 那是
+一个人的登录凭据，会进访问日志。
 
-来源：`hermes_cli/dashboard_auth/routes.py` + 2026-11-16 对 `https://her.meimingzi.top` 实测。
+roost 的实现细节：
+
+| 事 | 做法 | 理由 |
+|---|---|---|
+| cookie jar | `net/http/cookiejar`，第 1、2 步共享 | pending 授权只在 cookie 里 |
+| state | 16 字节随机，从 `next` 里回读比对 | 不匹配的 redirect 属于别的流程 |
+| 提前续期 | 到期前 60s 换 access token | 省一次读，不多一次 401 |
+| 401 重试 | 每个 REST 请求**一次**：`Invalidate()` 后重发 | access token 可能恰好在检查后过期 |
+| 刷新失败 | 只在 401/403 `session_expired` 时重登一次 | 服务不可达时重登没有意义 |
+| 落地 | `~/.config/roost/settings.json`（0600）的 `auth`/`username`/`password` | D0 规则 1，只写 roost 自己的目录 |
+
+来源：`hermes_cli/dashboard_auth/{routes,cookies,native_flow}.py` + 2026-11-16 对
+`https://her.meimingzi.top` 实测（错密码 401、authorize 302 + cookie）。
 
 ## 4. REST 面（本机 0.23.1 源码核对）
 

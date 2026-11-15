@@ -250,3 +250,67 @@ func TestAuthMode(t *testing.T) {
 		}
 	})
 }
+
+// TestAccountCredentialResolution (M51-H23): the account + password pair follows
+// the same precedence as the token — env over the settings file — so a script and
+// a desktop cannot disagree about which login is meant.
+func TestAccountCredentialResolution(t *testing.T) {
+	t.Run("from the settings file", func(t *testing.T) {
+		path := writeSettings(t, `{"hermes":{"url":"https://her.example.test","auth":"password",`+
+			`"username":"alice","password":"hunter2","refresh_token":"rt-1"}}`, 0o600)
+		cfg, err := LoadConfigFrom("", "", env(nil), path)
+		if err != nil {
+			t.Fatalf("LoadConfigFrom: %v", err)
+		}
+		if cfg.AuthMode != AuthPassword {
+			t.Errorf("mode = %q, want password", cfg.AuthMode)
+		}
+		if cfg.Username != "alice" || cfg.Password != "hunter2" {
+			t.Errorf("account = %q/%q, want alice/hunter2", cfg.Username, cfg.Password)
+		}
+		if cfg.RefreshToken != "rt-1" {
+			t.Errorf("refresh = %q, want rt-1", cfg.RefreshToken)
+		}
+		if !strings.HasPrefix(cfg.AccountSource, "settings ") {
+			t.Errorf("account source = %q, want the settings file", cfg.AccountSource)
+		}
+	})
+
+	t.Run("the environment wins", func(t *testing.T) {
+		path := writeSettings(t, `{"hermes":{"username":"alice","password":"from-file"}}`, 0o600)
+		cfg, err := LoadConfigFrom("", "", env(map[string]string{
+			UsernameEnv: "bob",
+			PasswordEnv: "from-env",
+			RefreshEnv:  "rt-env",
+		}), path)
+		if err != nil {
+			t.Fatalf("LoadConfigFrom: %v", err)
+		}
+		if cfg.Username != "bob" || cfg.Password != "from-env" || cfg.RefreshToken != "rt-env" {
+			t.Errorf("account = %q/%q/%q, want the environment's", cfg.Username, cfg.Password, cfg.RefreshToken)
+		}
+		if cfg.AccountSource != "env "+UsernameEnv {
+			t.Errorf("account source = %q, want the environment", cfg.AccountSource)
+		}
+	})
+
+	t.Run("no credential says so", func(t *testing.T) {
+		cfg, err := LoadConfigFrom("", "", env(nil), filepath.Join(t.TempDir(), "absent.json"))
+		if err != nil {
+			t.Fatalf("LoadConfigFrom: %v", err)
+		}
+		if cfg.Username != "" || cfg.Password != "" || cfg.AccountSource != "none" {
+			t.Errorf("account = %q/%q (%s), want none", cfg.Username, cfg.Password, cfg.AccountSource)
+		}
+		if cfg.HasPasswordCreds() {
+			t.Error("HasPasswordCreds reported a credential that is not there")
+		}
+	})
+
+	t.Run("a password alone is not a credential", func(t *testing.T) {
+		cfg := Config{Username: "alice"}
+		if cfg.HasPasswordCreds() {
+			t.Error("HasPasswordCreds accepted a username with no password")
+		}
+	})
+}

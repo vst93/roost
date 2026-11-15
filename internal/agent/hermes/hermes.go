@@ -122,8 +122,8 @@ type pendingRequest struct {
 // A remote endpoint is not refused here (M50-H22): a dashboard reachable over
 // https accepts the same session token over `Authorization: Bearer`, and the
 // WebSocket gets a one-shot ticket from /api/auth/ws-ticket (docs/HERMES-API.md
-// §3). What roost still cannot do is the account + password login, and *that*
-// is what a refusal says — once, with the setting that changes it.
+// §3). Since M51-H23 the account + password login works too: `AuthMode=password`
+// builds one Session and both halves of the transport draw their Bearer from it.
 func Open(cfg hermes.Config) (*Adapter, error) {
 	if cfg.URL == "" {
 		return nil, errors.New("hermes: no service URL configured")
@@ -133,12 +133,19 @@ func Open(cfg hermes.Config) (*Adapter, error) {
 		mode = hermes.AuthAuto
 	}
 	if mode == hermes.AuthPassword {
-		// Refused up front, in one sentence, instead of a mysterious 401 later.
-		// The account + password flow (PKCE, four routes) is the next milestone;
-		// the deployment session token works over https today.
-		return nil, fmt.Errorf("hermes: auth mode %q (account + password) is not implemented yet — "+
-			"use the deployment session token for now: settings → Authentication → Token, and paste the "+
-			"value the instance was started with (HERMES_DASHBOARD_SESSION_TOKEN=…)", mode)
+		if !cfg.HasPasswordCreds() && cfg.RefreshToken == "" {
+			// Refused in one sentence rather than a 401 nobody can read: the
+			// mode was chosen, the credential was not typed.
+			return nil, errors.New("hermes: auth mode \"password\" needs a username and a password " +
+				"(settings → Hermes → Account, or $ROOST_HERMES_USERNAME / $ROOST_HERMES_PASSWORD)")
+		}
+	}
+	// Prepare builds the one Session both halves share, and clears the token
+	// when the effective mode is the account + password one (M51-H23).
+	cfg = cfg.Prepare()
+	if cfg.AuthMode == hermes.AuthPassword && cfg.Session == nil {
+		return nil, errors.New("hermes: auth mode \"password\" needs a username and a password " +
+			"(settings → Hermes → Account, or $ROOST_HERMES_USERNAME / $ROOST_HERMES_PASSWORD)")
 	}
 	a := &Adapter{
 		cfg:          cfg,

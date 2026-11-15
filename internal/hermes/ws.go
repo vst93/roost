@@ -168,7 +168,23 @@ type Conn struct {
 // Dial connects, performs the handshake (gateway.ready → client.capabilities)
 // and starts the read and heartbeat loops. Events that arrive before Begin are
 // held in a backlog so a caller can resume its sessions first.
+//
+// Two credential mechanisms, one upgrade path:
+//
+//	session token (§3.1): `?token=<token>`, and a 401 is retried once with a
+//	                       one-shot ticket
+//	account + password    (§3.2): always a ticket — an access token is a
+//	                       person's login and must never appear in a URL that
+//	                       ends up in an access log
 func Dial(ctx context.Context, cfg Config, h Handlers) (*Conn, error) {
+	if cfg.Session != nil {
+		// The ticket route wants Bearer, and the session mints the Bearer.
+		ticket, err := NewREST(cfg).Ticket(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return dialWith(ctx, cfg, h, "ticket", ticket.Ticket)
+	}
 	conn, resp, err := dialWS(ctx, cfg, "token", cfg.Token)
 	if err != nil && needsTicket(resp, err) {
 		// The gated dashboard refuses `?token=` on some deployments and hands
@@ -189,6 +205,23 @@ func Dial(ctx context.Context, cfg Config, h Handlers) (*Conn, error) {
 		}
 		return nil, &UnreachableError{URL: cfg.URL, Err: err}
 	}
+	return begin(ctx, cfg, h, conn)
+}
+
+// dialWith performs one handshake attempt and wraps the failure.
+func dialWith(ctx context.Context, cfg Config, h Handlers, param, value string) (*Conn, error) {
+	conn, resp, err := dialWS(ctx, cfg, param, value)
+	if err != nil {
+		if resp != nil {
+			return nil, &UnreachableError{URL: cfg.URL, Err: fmt.Errorf("%v (HTTP %d)", err, resp.StatusCode)}
+		}
+		return nil, &UnreachableError{URL: cfg.URL, Err: err}
+	}
+	return begin(ctx, cfg, h, conn)
+}
+
+// begin finishes the handshake on an upgraded socket and starts its loops.
+func begin(ctx context.Context, cfg Config, h Handlers, conn *websocket.Conn) (*Conn, error) {
 	conn.SetReadLimit(DefaultReadLimit)
 
 	c := &Conn{
@@ -227,17 +260,29 @@ func needsTicket(resp *http.Response, err error) bool {
 // param (`token` or `ticket`). The token also rides in a header, which is what a
 // loopback instance reads; a browser cannot set headers, but roost is never a
 // browser here (wsopts_js.go refuses that case outright).
+//
+// A ticket is already a one-shot credential: it gets no header (the header would
+// be the access token again, in the one place the ticket exists to avoid).
 func dialWS(ctx context.Context, cfg Config, param, value string) (*websocket.Conn, *http.Response, error) {
 	wsURL, err := wsURL(cfg, param, value)
 	if err != nil {
 		return nil, nil, err
 	}
 	header := http.Header{}
-	if cfg.Token != "" {
-		if cfg.IsLoopback() {
-			header.Set("X-Hermes-Session-Token", cfg.Token)
-		} else {
-			header.Set("Authorization", "Bearer "+cfg.Token)
+	if param == "token" {
+		if cfg.Session != nil {
+			tok, tErr := cfg.Session.Token(ctx)
+			if tErr != nil {
+				cfg.Session.setLastErr(tErr)
+			} else {
+				header.Set("Authorization", "Bearer "+tok)
+			}
+		} else if cfg.Token != "" {
+			if cfg.IsLoopback() {
+				header.Set("X-Hermes-Session-Token", cfg.Token)
+			} else {
+				header.Set("Authorization", "Bearer "+cfg.Token)
+			}
 		}
 	}
 	opts, err := dialOptions(header)

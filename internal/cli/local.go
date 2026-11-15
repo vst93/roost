@@ -39,6 +39,10 @@ func cmdConnect(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	// One login for the whole command (M51-H23): Prepare builds the session the
+	// REST probe and the adapter then share, so `connect` logs in once even
+	// though it asks the service four questions.
+	cfg = cfg.Prepare()
 	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
@@ -47,6 +51,17 @@ func cmdConnect(ctx context.Context, args []string) error {
 	health, err := client.Health(probeCtx)
 	if err != nil {
 		return fmt.Errorf("%w\nhint: %s", err, hermesapi.Hint(cfg))
+	}
+	// A login that failed is not a 401 to explain: the service never got as far
+	// as refusing a request. Its own sentence (a wrong password, a rate limit)
+	// is the one to print.
+	if cfg.Session != nil {
+		if _, tokErr := cfg.Session.Token(probeCtx); tokErr != nil {
+			if hint := hermesapi.LoginHint(tokErr); hint != "" {
+				return fmt.Errorf("%w\nhint: %s", tokErr, hint)
+			}
+			return tokErr
+		}
 	}
 
 	a, closeFn, err := openAdapter(hermes.AgentName, cfg)
@@ -85,6 +100,7 @@ func cmdConnect(ctx context.Context, args []string) error {
 			URLSource    string `json:"url_source"`
 			TokenSource  string `json:"token_source"`
 			Credential   string `json:"credential"`
+			AuthMode     string `json:"auth_mode"`
 			Version      string `json:"version"`
 			AuthRequired bool   `json:"auth_required"`
 			Sessions     int    `json:"sessions"`
@@ -95,6 +111,7 @@ func cmdConnect(ctx context.Context, args []string) error {
 			URLSource:    cfg.URLSource,
 			TokenSource:  cfg.TokenSource,
 			Credential:   hermesapi.CredentialKind(cfg),
+			AuthMode:     cfg.EffectiveMode(),
 			Version:      health.Version,
 			AuthRequired: health.AuthRequired,
 			Sessions:     total,
@@ -112,7 +129,9 @@ func cmdConnect(ctx context.Context, args []string) error {
 	// value is a description, never the token; a remote dashboard and a local
 	// instance take the same secret over different headers, and that difference
 	// is the one thing that explains a 401 from one but not the other.
-	fmt.Printf("sent:    %s\n", hermesapi.CredentialKind(cfg))
+	// M51-H23 adds the account + password mode, whose four round trips happen
+	// on first use — so the line says which mode, not which header.
+	fmt.Printf("sent:    %s (mode: %s)\n", hermesapi.CredentialKind(cfg), cfg.EffectiveMode())
 	fmt.Printf("sessions: %d (foreground; %d in this page)\n", total, len(sessions))
 	if warn := hermesapi.SettingsPermWarning(cfg.SettingsPath); warn != "" {
 		fmt.Fprintf(os.Stderr, "warning: %s\n", warn)

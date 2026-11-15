@@ -72,7 +72,7 @@ func (r probeResult) message() string {
 // what lets the panel say which mechanism roost actually used instead of leaving
 // the user to guess why a remote dashboard answered 200 for someone else.
 func testHermes(ctx context.Context, c endpoint) probeResult {
-	cfg := hermesapi.Config{URL: c.URL, Token: c.Token}
+	cfg := hermesConfig(c).Prepare()
 	rest := hermesapi.NewREST(cfg)
 	defer rest.Close()
 	rest.SetTimeout(probeTimeout)
@@ -104,6 +104,12 @@ func hermesOK(version string, sessions int, cfg hermesapi.Config, st hermesapi.S
 		}
 	}
 	line += " · sent: " + credentialShort(cfg)
+	// M51-H23: the account + password flow does four round trips before the
+	// first read. Saying so is what turns "it worked" into "it worked without a
+	// token", which is the whole point of the mode.
+	if cfg.Session != nil {
+		line += fmt.Sprintf(" (logged in with the account, %d login(s))", cfg.Session.Logins())
+	}
 	return line
 }
 
@@ -111,6 +117,8 @@ func hermesOK(version string, sessions int, cfg hermesapi.Config, st hermesapi.S
 // hermesapi.CredentialKind carries for a CLI banner.
 func credentialShort(cfg hermesapi.Config) string {
 	switch {
+	case cfg.Session != nil:
+		return "account + password (Bearer)"
 	case cfg.Token == "":
 		return "no credential"
 	case cfg.IsLoopback():
@@ -123,7 +131,7 @@ func credentialShort(cfg hermesapi.Config) string {
 // hermesFailed is the Hermes section's failure: one sentence, and the command
 // that starts the service on the port the field names.
 func hermesFailed(c endpoint, err error) probeResult {
-	return hermesFailedWith(c, hermesapi.Config{URL: c.URL, Token: c.Token}, hermesapi.Status{}, err)
+	return hermesFailedWith(c, hermesConfig(c).Prepare(), hermesapi.Status{}, err)
 }
 
 // hermesFailedWith is hermesFailed with the service's own facts in hand, so a
@@ -132,7 +140,7 @@ func hermesFailed(c endpoint, err error) probeResult {
 func hermesFailedWith(c endpoint, cfg hermesapi.Config, st hermesapi.Status, err error) probeResult {
 	if hermesapi.IsUnauthorized(err) {
 		// The adapter's own words: providers, login page, and the fix that fits
-		// (a token, or the account + password login roost cannot drive yet).
+		// (a token, or the account + password credentials).
 		rest := hermesapi.NewREST(cfg)
 		defer rest.Close()
 		rest.SetTimeout(probeTimeout)
@@ -140,6 +148,15 @@ func hermesFailedWith(c endpoint, cfg hermesapi.Config, st hermesapi.Status, err
 		defer cancel()
 		if hint, ok := rest.UnauthorizedHint(ctx, cfg, err); ok {
 			return probeResult{Text: hint}
+		}
+	}
+	// A login that never got as far as a 401 has its own sentence (a wrong
+	// password, a rate limit, no password provider at all).
+	if cfg.Session != nil {
+		if loginErr := cfg.Session.LastErr(); loginErr != nil {
+			if hint := hermesapi.LoginHint(loginErr); hint != "" {
+				return probeResult{Text: hint}
+			}
 		}
 	}
 	return probeResult{Text: hermesReason(c.URL, err), Command: hermesStartCommand(c.URL)}

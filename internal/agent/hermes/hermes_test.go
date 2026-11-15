@@ -776,18 +776,60 @@ func TestOpenAcceptsRemote(t *testing.T) {
 	}
 }
 
-// TestOpenRefusesPasswordModeUntilImplemented: the account + password flow is
-// the next milestone. A config that asks for it gets one sentence naming the
-// setting and the way that works today — not a mysterious 401 from the service.
-func TestOpenRefusesPasswordModeUntilImplemented(t *testing.T) {
+// TestOpenRefusesPasswordModeWithoutACredential: the mode is understood since
+// M51-H23; what is refused is a config that chose it and typed nothing, in one
+// sentence naming the setting — not a mysterious 401 from the service.
+func TestOpenRefusesPasswordModeWithoutACredential(t *testing.T) {
 	_, err := Open(hermes.Config{URL: "https://her.hermes.example", AuthMode: hermes.AuthPassword})
 	if err == nil {
-		t.Fatal("Open accepted auth mode password, which has no implementation")
+		t.Fatal("Open accepted auth mode password with no username and password")
 	}
-	for _, want := range []string{"not implemented yet", "session token", "Authentication"} {
+	for _, want := range []string{"needs a username and a password", "Hermes → Account"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("err = %v, want it to mention %q", err, want)
 		}
+	}
+}
+
+// TestOpenAcceptsPasswordModeWithCredential: with both fields the adapter is
+// built, the session exists, and no session token is left over (one endpoint,
+// one credential mechanism).
+func TestOpenAcceptsPasswordModeWithCredential(t *testing.T) {
+	a, err := Open(hermes.Config{
+		URL:      "https://her.hermes.example",
+		AuthMode: hermes.AuthPassword,
+		Username: "alice",
+		Password: "hunter2",
+	})
+	if err != nil {
+		t.Fatalf("Open refused a complete password config: %v", err)
+	}
+	defer a.Close()
+	if a.cfg.Session == nil {
+		t.Fatal("Open did not build a session for password mode")
+	}
+	if a.cfg.Token != "" {
+		t.Errorf("token = %q, want it cleared in password mode", a.cfg.Token)
+	}
+	if got := hermes.CredentialKind(a.cfg); !strings.Contains(got, "account + password") {
+		t.Errorf("credential kind = %q, want account + password", got)
+	}
+}
+
+// TestOpenAcceptsPasswordModeWithARefreshToken: a restart may reuse the refresh
+// token alone; the password is then never sent.
+func TestOpenAcceptsPasswordModeWithARefreshToken(t *testing.T) {
+	a, err := Open(hermes.Config{
+		URL:          "https://her.hermes.example",
+		AuthMode:     hermes.AuthPassword,
+		RefreshToken: "rt-1",
+	})
+	if err != nil {
+		t.Fatalf("Open refused a refresh-only password config: %v", err)
+	}
+	defer a.Close()
+	if a.cfg.Session == nil {
+		t.Fatal("Open did not build a session")
 	}
 }
 

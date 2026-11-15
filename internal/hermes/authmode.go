@@ -137,6 +137,29 @@ func (c *REST) UnauthorizedHint(ctx context.Context, cfg Config, err error) (str
 	}
 	sentToken := strings.TrimSpace(cfg.Token) != ""
 
+	// Password mode (M51-H23): the 401 is either the login itself failing (the
+	// session recorded why) or an access token the service no longer honours.
+	// Both have one actionable sentence, and it is not "paste a token".
+	if cfg.Session != nil || cfg.AuthMode == AuthPassword {
+		if cfg.Session != nil {
+			if loginErr := cfg.Session.LastErr(); loginErr != nil {
+				if hint := LoginHint(loginErr); hint != "" {
+					return hint, true
+				}
+			}
+		}
+		msg := "the access token from the account + password login was refused by " + cfg.URL +
+			". roost logs in once per process; if the password changed, update it in settings → " +
+			"Hermes → Account (or $ROOST_HERMES_PASSWORD)."
+		if p := AuthProviders(st); p != "" {
+			msg += " (auth_providers: " + p + ")"
+		}
+		if refusal.Reason != "" {
+			msg += " (reason: " + refusal.Reason + ")"
+		}
+		return msg, true
+	}
+
 	if interactive && !sentToken {
 		cmd, url := TokenModeCommand(cfg)
 		facts := "this service wants an interactive login"

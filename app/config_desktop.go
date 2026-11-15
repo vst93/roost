@@ -102,7 +102,8 @@ func defaultConfig() appConfig {
 		connectHermes: func(c endpoint) (Source, error) {
 			// A fresh source each time: the adapter owns one supervised
 			// connection, and a new endpoint is a new connection.
-			return &hermesSource{cfg: &hermesapi.Config{URL: c.URL, Token: c.Token}}, nil
+			hc := hermesConfig(c)
+			return &hermesSource{cfg: &hc}, nil
 		},
 		connectHub: func(c endpoint) (Source, error) {
 			if !c.configured() {
@@ -144,7 +145,8 @@ func desktopSource(hermes, hub endpoint) Source {
 	if hub.URL == "" {
 		// The local service: no hub, but still an official interface (REST + WS)
 		// and still loopback-only.
-		return &hermesSource{cfg: &hermesapi.Config{URL: hermes.URL, Token: hermes.Token}}
+		hc := hermesConfig(hermes)
+		return &hermesSource{cfg: &hc}
 	}
 	return newHTTPSource(hub)
 }

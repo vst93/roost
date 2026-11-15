@@ -88,8 +88,16 @@ const (
 	hubSectionName    = "Hub settings"
 	hermesURLLabel    = "Hermes URL"
 	// Both sections call their token field Token, as the spec words it; the
-	// section they are in is what tells the two apart.
-	hermesTokenLabel  = "Token"
+	// section they are in is what tells the two apart. The Hermes one says
+	// "Session token" because the picker above it already says "Token" — two
+	// controls with the same word is a screen reader's problem as much as a
+	// test's (M51-H23).
+	hermesTokenLabel = "Session token"
+	// M51-H23: the account + password alternative to the token. The picker is
+	// what chooses between them, and the two field labels are its own words.
+	hermesAuthLabel   = "Authentication"
+	hermesUserLabel   = "Username"
+	hermesPassLabel   = "Password"
 	hubURLLabel       = "Hub URL"
 	hubTokenLabel     = "Token"
 	testLabel         = "Test connection"
@@ -99,14 +107,24 @@ const (
 	openSettingsLabel = "Open settings"
 	retryLabel        = "Retry"
 
-	// M50-H22: the sentence under the Hermes token field. Two mechanisms, said
-	// plainly, because the token field is the only one the panel has: a local
-	// instance and a remote dashboard both take the deployment session token
-	// (the remote one over Bearer, which roost chooses by itself), and the
-	// account + password login is named as not-yet so nobody hunts for a field
-	// that is not there.
-	hermesAuthNote = "Token works locally and remotely: a remote dashboard takes the same " +
-		"deployment session token. Account + password login: next release."
+	// The authentication picker's two segments, in the order the panel shows
+	// them: the deployment token first (it needs no password), the account
+	// second (it is what a `dashboard.basic_auth` instance offers).
+	authModeTokenSegment    = "Token"
+	authModePasswordSegment = "Account + password"
+
+	// M51-H23: the sentence under the credential fields. It replaces M50-H22's
+	// "next release" note now that both mechanisms are here, and it says which
+	// one to pick — the part a person cannot guess from two fields.
+	hermesAuthNote = "Token: the value the instance was started with " +
+		"(HERMES_DASHBOARD_SESSION_TOKEN=…); works locally and on a remote dashboard. " +
+		"Account + password: the dashboard.basic_auth credentials; roost logs in for you and keeps " +
+		"the session token it receives."
+
+	// hermesAuthIncomplete is what Save and Test say when the account mode was
+	// chosen and one field is empty. It is the panel's own sentence, not the
+	// service's: nothing was sent, so nothing was refused.
+	hermesAuthIncomplete = "Account + password needs both a username and a password."
 
 	// The connect guidance (M3-H6 §3): what the main area says when nothing
 	// answered. The command under it is the copyable one from settings.go, and
@@ -195,11 +213,17 @@ type state struct {
 	newCwd        func() string
 	hermesURL     *signal.Signal[string]
 	hermesToken   *signal.Signal[string]
-	hubURL        *signal.Signal[string]
-	hubToken      *signal.Signal[string]
-	hermesProbe   *signal.Signal[probeResult]
-	hubProbe      *signal.Signal[probeResult]
-	connected     *signal.Signal[bool] // there is a Source: a hub, or the direct read
+	// M51-H23: the authentication picker and its two extra fields. The picker's
+	// index is the signal (0 = token, 1 = account + password); hermesAuth holds
+	// the mode string so a settings file that says `auto` keeps saying it.
+	hermesAuth  *signal.Signal[int]
+	hermesUser  *signal.Signal[string]
+	hermesPass  *signal.Signal[string]
+	hubURL      *signal.Signal[string]
+	hubToken    *signal.Signal[string]
+	hermesProbe *signal.Signal[probeResult]
+	hubProbe    *signal.Signal[probeResult]
+	connected   *signal.Signal[bool] // there is a Source: a hub, or the direct read
 	// M3-H6 §3: the channel's verdict (conn.go). ok / unauthorized /
 	// unreachable decide the main area; while it is unavailable the tag says
 	// (offline) or (token) (M16-H7) and the count is not shown.
@@ -394,6 +418,9 @@ func newState(cfg appConfig) *state {
 		settingsOpen: signal.New(false),
 		hermesURL:    signal.New(""),
 		hermesToken:  signal.New(""),
+		hermesAuth:   signal.New(0),
+		hermesUser:   signal.New(""),
+		hermesPass:   signal.New(""),
 		hubURL:       signal.New(""),
 		hubToken:     signal.New(""),
 		hermesProbe:  signal.New(probeResult{}),
@@ -468,6 +495,9 @@ func (s *state) applyConfig(cfg appConfig) {
 	s.settingsPath = cfg.settingsPath
 	s.hermesURL.Set(s.cur.Hermes.URL)
 	s.hermesToken.Set(s.cur.Hermes.Token)
+	s.hermesAuth.Set(authModeIndex(s.cur.Hermes.Auth))
+	s.hermesUser.Set(s.cur.Hermes.Username)
+	s.hermesPass.Set(s.cur.Hermes.Password)
 	s.hubURL.Set(s.cur.Hub.URL)
 	s.hubToken.Set(s.cur.Hub.Token)
 	s.connected.Set(cfg.src != nil)
@@ -987,6 +1017,19 @@ func (s *state) toggleSidebar() {
 	s.sidebarOpen.Set(!s.sidebarOpen.Peek())
 }
 
+// hermesSectionEndpoints is the endpoint the panel's fields currently describe.
+// One place builds it, so Save, Test connection and the picker cannot disagree
+// about which value is the credential (M51-H23).
+func (s *state) hermesSectionEndpoints() endpoint {
+	return endpoint{
+		URL:      normalizeEndpointURL(s.hermesURL.Peek()),
+		Token:    strings.TrimSpace(s.hermesToken.Peek()),
+		Auth:     authModeAt(s.hermesAuth.Peek()),
+		Username: strings.TrimSpace(s.hermesUser.Peek()),
+		Password: s.hermesPass.Peek(),
+	}
+}
+
 // saveHermes applies the Hermes section: remember the endpoint, write the
 // settings file, and reconnect to it — no restart (M3-H6 §2).
 //
@@ -994,6 +1037,9 @@ func (s *state) toggleSidebar() {
 // stored, the list load finds nothing there, and the main area shows the connect
 // guidance with the command that starts it. Losing what the user typed would be
 // worse than a wrong address, and the panel is where they fix it.
+//
+// The credential is checked before it is stored (M51-H23): a chosen mode with no
+// credential is a typo the panel can catch, not a 401 the list has to explain.
 func (s *state) saveHermes() {
 	if !s.showHermes {
 		return
@@ -1004,7 +1050,12 @@ func (s *state) saveHermes() {
 		s.hermesProbe.Set(probeResult{Text: err.Error()})
 		return
 	}
-	cfg := endpoint{URL: norm, Token: strings.TrimSpace(s.hermesToken.Peek())}
+	cfg := s.hermesSectionEndpoints()
+	cfg.URL = norm
+	if cfg.Auth == authModePassword && (cfg.Username == "" || cfg.Password == "") {
+		s.hermesProbe.Set(probeResult{Text: hermesAuthIncomplete})
+		return
+	}
 	s.hermesURL.Set(norm)
 	s.cur.Hermes = cfg
 	s.persist()
@@ -1187,9 +1238,10 @@ func (s *state) persist() {
 // goroutine, the result handed back with ui.Post (the main thread never blocks
 // on the network).
 func (s *state) testHermes() {
-	cfg := endpoint{
-		URL:   normalizeEndpointURL(s.hermesURL.Peek()),
-		Token: strings.TrimSpace(s.hermesToken.Peek()),
+	cfg := s.hermesSectionEndpoints()
+	if cfg.Auth == authModePassword && (cfg.Username == "" || cfg.Password == "") {
+		s.hermesProbe.Set(probeResult{Text: hermesAuthIncomplete})
+		return
 	}
 	s.hermesProbe.Set(probeResult{Testing: true, Text: testingLabel})
 	go func() {

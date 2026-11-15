@@ -38,7 +38,8 @@ type hermesSource struct {
 // roost's own settings file, so it must not happen on the main thread.
 // newHermesSource builds the direct-from-Hermes source.
 func newHermesSource(cfg endpoint) (Source, error) {
-	return &hermesSource{cfg: &hermesapi.Config{URL: cfg.URL, Token: cfg.Token}}, nil
+	hc := hermesConfig(cfg)
+	return &hermesSource{cfg: &hc}, nil
 }
 
 func (h *hermesSource) adapter() (*hermes.Adapter, error) {

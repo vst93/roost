@@ -20,6 +20,10 @@ import (
 type REST struct {
 	base  string
 	token string
+	// session is the account + password login (M51-H23). When it is set the
+	// Bearer credential comes from it, and the token above is ignored: one
+	// endpoint has one credential mechanism, never two at once.
+	session *Session
 	// loopback decides how the token travels (M50-H22): a local instance takes
 	// the legacy `X-Hermes-Session-Token` header it always took, a remote one
 	// sits behind the dashboard gate and wants `Authorization: Bearer`.
@@ -40,6 +44,7 @@ func NewREST(cfg Config) *REST {
 	return &REST{
 		base:     cfg.URL,
 		token:    cfg.Token,
+		session:  cfg.Session,
 		loopback: cfg.IsLoopback(),
 		timeout:  DefaultRESTTimeout,
 		hc: &http.Client{
@@ -63,7 +68,22 @@ func NewREST(cfg Config) *REST {
 // gated deployment rejects it on most routes; sending Bearer to a loopback one
 // happens to work on 0.23.1 but is not the documented local shape, so each
 // endpoint gets exactly one.
+//
+// An account + password login (M51-H23) is always Bearer, on loopback too: the
+// access token is a gate credential, not a deployment token, and the legacy
+// header has no meaning for it.
 func (c *REST) Authorize(req *http.Request) {
+	if c.session != nil {
+		tok, err := c.session.Token(req.Context())
+		if err != nil {
+			// The request goes out unauthenticated and comes back 401; the
+			// login's own error is recorded on the session for the hint.
+			c.session.setLastErr(err)
+			return
+		}
+		req.Header.Set("Authorization", "Bearer "+tok)
+		return
+	}
 	if c.token == "" {
 		return
 	}
@@ -78,6 +98,8 @@ func (c *REST) Authorize(req *http.Request) {
 // this endpoint actually uses. It never contains the token itself.
 func CredentialKind(cfg Config) string {
 	switch {
+	case cfg.Session != nil:
+		return "account + password (Authorization: Bearer)"
 	case cfg.Token == "":
 		return "none"
 	case cfg.IsLoopback():
@@ -340,7 +362,22 @@ func (c *REST) Search(ctx context.Context, query string, limit int) ([]SearchRes
 }
 
 // get performs one authenticated GET and decodes the JSON body into out.
+//
+// In password mode a 401 is retried exactly once with a fresh access token: an
+// access token can expire between the session's own check and the service's
+// validation, and that is not the user's problem to solve by hand. One retry,
+// never a loop — a second 401 is a real refusal.
 func (c *REST) get(ctx context.Context, path string, q url.Values, out any) error {
+	err := c.getOnce(ctx, path, q, out)
+	if c.session == nil || !IsUnauthorized(err) {
+		return err
+	}
+	c.session.Invalidate()
+	return c.getOnce(ctx, path, q, out)
+}
+
+// getOnce is one authenticated GET with no retry.
+func (c *REST) getOnce(ctx context.Context, path string, q url.Values, out any) error {
 	if c.base == "" {
 		return errors.New("hermes: no base URL configured")
 	}
@@ -411,6 +448,10 @@ type WSTicket struct {
 // It always sends Bearer, on loopback too: this route is part of the dashboard
 // gate, and the gate speaks Bearer (the legacy header is accepted there as a
 // courtesy, not as the documented shape).
+//
+// In password mode the Bearer is the session's access token (M51-H23), minted by
+// the four native routes; a ticket is the only way that token ever reaches the
+// WebSocket, because a login in a query string is a login in a log file.
 func (c *REST) Ticket(ctx context.Context) (WSTicket, error) {
 	var out WSTicket
 	if c.base == "" {
@@ -426,7 +467,14 @@ func (c *REST) Ticket(ctx context.Context) (WSTicket, error) {
 		return out, fmt.Errorf("hermes: build ws-ticket request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json")
-	if c.token != "" {
+	if c.session != nil {
+		tok, tErr := c.session.Token(ctx)
+		if tErr != nil {
+			c.session.setLastErr(tErr)
+			return out, tErr
+		}
+		req.Header.Set("Authorization", "Bearer "+tok)
+	} else if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 	resp, err := c.hc.Do(req)

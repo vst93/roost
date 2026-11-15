@@ -66,9 +66,18 @@ func settingsPanel(s *state) ui.Node {
 	)
 }
 
-// hermesSection is the desktop's direct connection: the URL, the token, Test
-// connection and Save.
+// hermesSection is the desktop's direct connection: the URL, the authentication
+// mechanism and its credential, Test connection and Save.
+//
+// The picker exists because a Hermes instance has two ways in and the fields that
+// carry them are different secrets (M51-H23): a deployment session token, or the
+// `dashboard.basic_auth` account. Showing both at once would invite typing a
+// password into a token field, so the panel shows the one that was chosen and
+// keeps the other's value in the settings file.
 func hermesSection(s *state) ui.Node {
+	// Get, not Peek: the picker writes the signal, and this has to re-render
+	// when it does (Peek would freeze the fields on whatever was there first).
+	account := signal.Func(func() bool { return s.hermesAuth.Get() == 1 })
 	return ui.View(ui.ViewProps{
 		Label: ui.Val(hermesSectionName),
 		Keys:  ui.KeyMap{ui.Cmd("enter"): func() { s.saveHermes() }},
@@ -83,19 +92,46 @@ func hermesSection(s *state) ui.Node {
 			OnSubmit:       func() { s.saveHermes() },
 			Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text, Grow: 1},
 		})),
-		fieldRow(hermesTokenLabel, ui.TextField(ui.TextFieldProps{
-			Value:          s.hermesToken,
-			Placeholder:    ui.Val(""),
-			Secure:         true, // never shown in clear: a token is a password
-			Autocorrect:    ui.AutocorrectNo,
-			Autocapitalize: ui.CapitalizeNone,
-			OnSubmit:       func() { s.saveHermes() },
-			Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text, Grow: 1},
+		fieldRow(hermesAuthLabel, ui.Segmented(ui.SegmentedProps{
+			Segments: ui.Val([]string{authModeTokenSegment, authModePasswordSegment}),
+			Selected: s.hermesAuth,
 		})),
-		// M50-H22: what the token unlocks, in the words of the two mechanisms the
-		// service publishes. A remote dashboard (https://…) is not a special
-		// case any more — it takes the same session token — and the account +
-		// password login is named as not-yet, so nobody goes looking for it.
+		// Token mode: the deployment secret.
+		ui.Show(signal.Func(func() bool { return !account.Get() }), func() ui.Node {
+			return fieldRow(hermesTokenLabel, ui.TextField(ui.TextFieldProps{
+				Value:          s.hermesToken,
+				Placeholder:    ui.Val(""),
+				Secure:         true, // never shown in clear: a token is a password
+				Autocorrect:    ui.AutocorrectNo,
+				Autocapitalize: ui.CapitalizeNone,
+				OnSubmit:       func() { s.saveHermes() },
+				Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text, Grow: 1},
+			}))
+		}),
+		// Account mode: the two `dashboard.basic_auth` fields.
+		ui.Show(account, func() ui.Node {
+			return ui.Column(ui.Style{Gap: space2, Align: ui.AlignStretch},
+				fieldRow(hermesUserLabel, ui.TextField(ui.TextFieldProps{
+					Value:          s.hermesUser,
+					Placeholder:    ui.Val(""),
+					Autocorrect:    ui.AutocorrectNo,
+					Autocapitalize: ui.CapitalizeNone,
+					OnSubmit:       func() { s.saveHermes() },
+					Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text, Grow: 1},
+				})),
+				fieldRow(hermesPassLabel, ui.TextField(ui.TextFieldProps{
+					Value:          s.hermesPass,
+					Placeholder:    ui.Val(""),
+					Secure:         true,
+					Autocorrect:    ui.AutocorrectNo,
+					Autocapitalize: ui.CapitalizeNone,
+					OnSubmit:       func() { s.saveHermes() },
+					Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text, Grow: 1},
+				})),
+			)
+		}),
+		// M51-H23: which mechanism to pick, and where each value comes from. The
+		// sentence is the part a person cannot guess from two fields.
 		ui.Text(ui.Val(hermesAuthNote), ui.Style{Font: fontNotice, Color: theme.Text2}),
 		sectionActions(func() { s.testHermes() }, func() { s.saveHermes() }),
 		probeLine(s.hermesProbe),
