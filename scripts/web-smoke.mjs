@@ -91,8 +91,10 @@ function serve(root) {
 }
 
 // --- a real hub, read-only over the agent's own files ---
+let tmpDir = '';
 function startHub() {
-  const bin = path.join(fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'roost-smoke-')), 'roostd');
+  tmpDir = fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'roost-smoke-'));
+  const bin = path.join(tmpDir, 'roostd');
   const build = spawn('go', ['build', '-o', bin, './cmd/roostd'], { cwd: repo, stdio: 'inherit' });
   return new Promise((resolve, reject) => {
     build.on('exit', (code) => {
@@ -309,6 +311,8 @@ try {
   if (browser) await browser.close();
   srv.close();
   hub.child.kill('SIGTERM');
+  // The binary's temp dir goes too: a smoke run must leave nothing behind.
+  if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
 }
 
 console.log(failed === 0 ? 'WEB_SMOKE=PASS' : `WEB_SMOKE=FAIL (${failed})`);
