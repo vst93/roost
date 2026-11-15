@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -206,22 +207,74 @@ func TestAppOneAgentHasNoSelector(t *testing.T) {
 	a.WaitFor("2 sessions")
 	// The selector's absence is only a fact once the hub has answered the agent
 	// list: the section is hidden for a list of one, not for a list not yet read.
-	waitAgentCount(t, s, 1)
+	waitAgentCount(t, a, s, 1)
 	a.WaitFor("2 sessions")
 	a.ExpectNo(agentsLabel, "hermes")
 }
 
 // waitAgentCount waits until the window holds n agents from the hub.
-func waitAgentCount(t *testing.T, s *state, n int) {
+//
+// It has to settle, not sleep (M72-B14): the agent list is posted back with
+// ui.Post, and the fake host runs posted work only when the test settles or
+// waits. A loop of `Peek()` + `Sleep` therefore cannot observe the arrival it
+// is waiting for — it only passed when a previous WaitFor happened to drain the
+// same post, which is exactly the runner flake of M71-D7
+// ("the window holds 0 agents, want 1").
+func waitAgentCount(t *testing.T, a *uitest.App, s *state, n int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if got := len(s.agents.Peek()); got == n {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
+	a.Until("the hub to list its agents", func() bool { return len(s.agents.Peek()) == n })
+}
+
+// TestAppWaitsForADelayedAgentList is that flake made reproducible: the hub
+// answers the sessions read first and the agent list a second later, so the
+// post lands *after* WaitFor("2 sessions") has settled. Without a waiting
+// helper that settles, the agent list is never drained and the window holds no
+// agent however long the test sleeps.
+func TestAppWaitsForADelayedAgentList(t *testing.T) {
+	backend := hubFixture()
+	srv, err := hub.New(
+		hub.Backend{Sessions: backend, Transcript: backend, Sender: backend},
+		hub.Options{Token: "tok", Version: "test", PrimaryName: "hermes"},
+	)
+	if err != nil {
+		t.Fatalf("hub.New: %v", err)
 	}
-	t.Fatalf("the window holds %d agents, want %d", len(s.agents.Peek()), n)
+
+	// The delay is on the hub's side, after the sessions answer, because that
+	// ordering is the whole point: a second is a hundred times the normal
+	// settle time and a fifth of the deadline the broken helper used.
+	const agentListDelay = time.Second
+	var served sync.Once
+	sessionsServed := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/sessions"):
+			defer served.Do(func() { close(sessionsServed) })
+		case strings.HasSuffix(r.URL.Path, "/agents"):
+			select {
+			case <-sessionsServed:
+			case <-r.Context().Done():
+				return
+			}
+			time.Sleep(agentListDelay)
+		}
+		srv.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+	var s *state
+	a := uitest.Mount(t, func() ui.Node { s = newState(appConfig{src: src}); return s.view() },
+		uitest.Platform(ui.PlatformMacOS))
+
+	a.WaitFor("2 sessions")
+	// The list must land late, or this test is not about the defect.
+	if got := len(s.agents.Peek()); got != 0 {
+		t.Fatalf("the agent list was already in before the wait: %d agent(s)", got)
+	}
+	waitAgentCount(t, a, s, 1)
+	a.WaitFor("2 sessions")
+	a.ExpectNo(agentsLabel, "hermes")
 }
 
 // TestAppHubWithoutAgentsEndpoint is the older-hub case: /api/v1/agents answers
