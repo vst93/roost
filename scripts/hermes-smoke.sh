@@ -89,7 +89,14 @@ fi
 roostd="$tmp/roostd"
 
 echo "hermes-smoke: starting a throwaway hermes serve on $url"
-HERMES_DASHBOARD_SESSION_TOKEN="$token" hermes serve --port "$port" --skip-build >"$log" 2>&1 &
+# --isolated, not just a different port: since the multiplexer landed, a host can
+# only be served ONCE, so a second `hermes serve` on any port is refused outright
+# while the user's own `hermes dashboard` (or `serve`) is up — observed here as
+# "Refusing to start: this host is already served by PID 2262624 … You asked for
+# --port 9121". That is the environment, not a roost failure, and the answer is
+# not to stop the user's instance (D0 rule 1): `--isolated` asks for a dedicated
+# server scoped to this throwaway instance, which is exactly what a probe wants.
+HERMES_DASHBOARD_SESSION_TOKEN="$token" hermes serve --port "$port" --isolated --skip-build >"$log" 2>&1 &
 serve_pid=$!
 
 ready=0
@@ -99,7 +106,14 @@ for _ in $(seq 1 240); do
   sleep 0.25
 done
 if [ "$ready" != 1 ]; then
-  bad "hermes serve never became ready in 60s (log: $(tail -c 200 "$log" | tr '\n' ' '))"
+  # Name the environment case as itself rather than as a failure: a host already
+  # served by another instance is neither a roost result nor something this
+  # script may fix by touching the user's process.
+  if grep -q "is already served by" "$log" 2>/dev/null; then
+    bad "hermes serve refused: another instance owns this host even with --isolated: $(grep -m1 -o 'already served by PID [0-9]*' "$log")"
+  else
+    bad "hermes serve never became ready in 60s (log: $(tail -c 200 "$log" | tr '\n' ' '))"
+  fi
   echo "hermes-smoke: FAILED ($pass ok, $fail failed, $skip skipped)"
   exit 1
 fi
@@ -253,7 +267,135 @@ else
 fi
 wait "$send_pid" 2>/dev/null
 
-# 7. replay: `session.events.since` across a real drop (M44-H16). The adapter's
+# 7. clarify through a real hub (M49-H21). Until this round the clarify half of
+#    the protocol had unit-test evidence only, and the reason it stayed that way
+#    is the same wall approval hit: a clarify request exists only while an agent
+#    is *blocked waiting for a human*. A turn that asks one on demand is the
+#    only way to manufacture it, and the agent decides whether to comply — an
+#    answer that never asks is a skip, not a failure.
+#
+#    The bug this step exists for: Hermes mints a question's id as `qid`
+#    (`tools/clarify_tool.py`, copied verbatim by `tui_gateway/server.py`), and
+#    roost decoded `json:"id"`. Every real card therefore carried its words and
+#    dropped its ids — visible, unanswerable. The assertion below is on the ids
+#    reaching the hub's own /approvals, not on the tool result.
+if [ "$skip_turn" = 1 ]; then
+  skipf "clarify: needs a real turn (--skip-turn)"
+else
+  # A hub in front of the same instance: the CLI has no `approvals` verb, so the
+  # only place a clarify card is visible is the hub (which is also what the UI
+  # reads). Free port, killed by cleanup.
+  hubport=""
+  for candidate in $(seq 7921 7960); do
+    port_in_use "$candidate" || { hubport=$candidate; break; }
+  done
+  if [ -z "$hubport" ]; then
+    bad "clarify: no free hub port in 7921-7960"
+  else
+    huburl="http://127.0.0.1:$hubport"
+    htoken=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)
+    "$roostd" serve --agent hermes --hermes-url "$url" --hermes-token "$token" \
+      --listen "127.0.0.1:$hubport" --token "$htoken" >"$tmp/hub.log" 2>&1 &
+    hub_pid=$!
+    hub_up=0
+    for _ in $(seq 1 120); do
+      curl -fsS "$huburl/healthz" >/dev/null 2>&1 && { hub_up=1; break; }
+      kill -0 "$hub_pid" 2>/dev/null || break
+      sleep 0.25
+    done
+    if [ "$hub_up" != 1 ]; then
+      bad "clarify: hub never answered /healthz ($(tail -c 200 "$tmp/hub.log" | tr '\n' ' '))"
+    else
+      # The hub subscribes to Hermes' /api/ws only while a client is attached, and
+      # Hermes sends server requests only to a client that announced
+      # `server_requests` — without a subscriber the clarify has nobody to go to
+      # and times out (exactly what M47-H19 measured for approval).
+      curl -sN -m 240 "$huburl/api/v1/events" -H "Authorization: Bearer $htoken" \
+        >"$tmp/events.out" 2>&1 &
+      events_pid=$!
+      for _ in $(seq 1 40); do
+        grep -q 'hermes' "$tmp/events.out" 2>/dev/null && break
+        sleep 0.25
+      done
+
+      curl -sS -m 200 -X POST "$huburl/api/v1/sessions" \
+        -H "Authorization: Bearer $htoken" -H 'Content-Type: application/json' \
+        -d '{"text":"Use the clarify tool exactly once with two independent questions in one call. Q1: which deployment target? choices: staging, production. Q2 (no choices, open ended): what release tag? After the answers, reply DONE."}' \
+        >"$tmp/clarify-send.out" 2>&1 &
+      clarify_send_pid=$!
+
+      # Poll the way a UI would. 30 x 5s: a cold instance takes ~12s for the
+      # first WS dial and the model then has to decide to call the tool.
+      card=""
+      for _ in $(seq 1 30); do
+        body=$(curl -sS "$huburl/api/v1/approvals" -H "Authorization: Bearer $htoken" 2>/dev/null)
+        n=$(printf '%s' "$body" | python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get("count",0))
+except Exception: print(0)')
+        if [ "${n:-0}" -gt 0 ]; then card=$body; break; fi
+        kill -0 "$clarify_send_pid" 2>/dev/null || { sleep 2; body=$(curl -sS "$huburl/api/v1/approvals" -H "Authorization: Bearer $htoken" 2>/dev/null); n=$(printf '%s' "$body" | python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get("count",0))
+except Exception: print(0)'); [ "${n:-0}" -gt 0 ] && card=$body; break; }
+        sleep 5
+      done
+
+      if [ -z "$card" ]; then
+        skipf "clarify: the model did not ask a question this run (the agent decides whether to use the tool)"
+      else
+        # The whole point: a card a client can *answer* carries ids. Parse the
+        # ids out and answer by them — a card whose questions came back empty is
+        # the exact regression this step guards.
+        verdict=$(printf '%s' "$card" | python3 -c '
+import json,sys
+d = json.load(sys.stdin)
+a = (d.get("approvals") or [{}])[0]
+qs = a.get("questions") or []
+ids = [q.get("id") for q in qs]
+print(a.get("request_id",""), a.get("kind",""), len(qs), ",".join(x or "" for x in ids))
+')
+        rid=$(printf '%s' "$verdict" | awk '{print $1}')
+        kind=$(printf '%s' "$verdict" | awk '{print $2}')
+        nq=$(printf '%s' "$verdict" | awk '{print $3}')
+        ids=$(printf '%s' "$verdict" | awk '{print $4}')
+        if [ "$kind" != "clarify" ] || [ -z "$rid" ]; then
+          bad "clarify: the card is not a clarify (kind=$kind id=$rid)"
+        elif [ "${nq:-0}" -lt 1 ] || printf '%s' "$ids" | grep -q '^,*$'; then
+          # This is the M49-H21 regression, named as itself: the words arrived and
+          # the ids did not, so no client can answer.
+          bad "clarify: the card carried $nq question(s) but no ids (ids='$ids') — a client can see it and cannot answer it"
+        else
+          ok "clarify card $rid: $nq question(s) with ids $ids"
+          # Answer the first question by its own id, whatever the service named it.
+          first_id=$(printf '%s' "$ids" | cut -d, -f1)
+          ans=$(curl -sS -X POST "$huburl/api/v1/approvals/$rid" \
+            -H "Authorization: Bearer $htoken" -H 'Content-Type: application/json' \
+            -d "$(FIRST="$first_id" python3 -c 'import json,os; print(json.dumps({"answers":{os.environ["FIRST"]:"staging"}}))')" \
+            -w ' HTTP %{http_code}' 2>&1)
+          case "$ans" in
+            *"HTTP 200"*) ok "clarify $rid: answered by id ($first_id)" ;;
+            *) bad "clarify $rid: the hub refused the answer: $(printf '%s' "$ans" | tail -c 200)" ;;
+          esac
+          # And it must leave the pending list — an answer that is accepted but
+          # never settles would keep the agent blocked.
+          left=1
+          for _ in $(seq 1 20); do
+            nleft=$(curl -sS "$huburl/api/v1/approvals" -H "Authorization: Bearer $htoken" 2>/dev/null | python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get("count",0))
+except Exception: print(1)')
+            if [ "${nleft:-1}" = 0 ]; then left=0; break; fi
+            sleep 0.5
+          done
+          [ "$left" = 0 ] && ok "clarify $rid: left the pending list" || bad "clarify $rid: still listed after the answer"
+        fi
+      fi
+      kill "$events_pid" 2>/dev/null
+      wait "$clarify_send_pid" 2>/dev/null
+    fi
+    kill "$hub_pid" 2>/dev/null
+  fi
+fi
+
+# 8. replay: `session.events.since` across a real drop (M44-H16). The adapter's
 #    reconnect branch (internal/agent/hermes onConnectHandshake) had unit-test
 #    evidence only, because a one-shot CLI cannot drop its own socket mid-turn.
 #    The probe keeps two sockets in one process: it submits a turn that runs
