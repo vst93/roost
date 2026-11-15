@@ -284,6 +284,9 @@ else
     qids=$(grep -c "the answer map is keyed by the service's own question ids" "$smoke_log")
     tag=$(grep -c 'the tag typed into the card reached the turn' "$smoke_log")
     gone=$(grep -c 'the answered clarify left the panel' "$smoke_log")
+    multi=$(grep -c 'the multi-select answer is the JSON list of the labels on screen' "$smoke_log")
+    parts=$(grep -c 'both picked labels came back in the turn' "$smoke_log")
+    multi_skip=$(grep -c 'the model sent no multi_select question this run' "$smoke_log")
     if [ "$reached" -eq 0 ] && grep -q 'the model did not ask a question this run' "$smoke_log"; then
       skipf "the clarify card: the model did not ask a question this run (the agent decides; rerun to retry)"
     else
@@ -294,6 +297,15 @@ else
         ok "a real clarify card was answered in the browser and the answers reached the turn"
       else
         bad "the browser's clarify card: $(grep -m3 '^FAIL' "$smoke_log" | tr '\n' ' ')"
+      fi
+      # M70-B13: the multi-select question (M54-H26) needs the service to have
+      # been asked for one; the flag is the model's own choice.
+      if [ "$multi" -ge 1 ] && [ "$parts" -ge 1 ]; then
+        ok "the multi-select question was answered with the labels on screen as a JSON list"
+      elif [ "$multi_skip" -ge 1 ]; then
+        skipf "the multi-select question: the model did not set multi_select this run"
+      else
+        bad "the multi-select question: $(grep -m2 'multi-select answer is the JSON list' "$smoke_log" | tr '\n' ' ')"
       fi
     fi
   fi

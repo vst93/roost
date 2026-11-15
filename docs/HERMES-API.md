@@ -171,7 +171,20 @@ hermes-password: 8 ok, 0 failed, 0 skipped
 "question", "choices", "multi_select")`；`choices` 由 `tools/clarify_tool.py` 装饰、第一项可能带一个
 「推荐」后缀）。roost 在 M53-H25 之前只读 `qid`/`question`，于是一个服务端已经收窄成 1–4 个按钮的问题
 在窗口里只是一个空文本框。现在 `proto.Question` 带 `choices`/`multi_select`：单选且有选项的显示按钮
-（按下=选中，写进同一个答案字段，不是发送），`multi_select` 的仍留文本框并在报告里记为盲区。
+（按下=选中，写进同一个答案字段，不是发送），`multi_select` 的是**一组开关**，答案按被选标签的
+服务端顺序编码成 JSON 数组字符串（M54-H26）。
+
+**真机补上的三条事实**（`tools/clarify_tool.py`，M70-B13 在真实例上取证）：
+
+1. `mark_recommended` 给**每个**问题的**第一个**选项加后缀 ` (Recommended)`（≥2 个选项时），所以真卡
+   上写的是 `staging (Recommended)`，不是 `staging`。roost 原样显示、原样回传 —— 答案里就是屏幕上那句话。
+2. 回传的显示文案由服务端**按位置**映射回原始选项（`_result` 里的
+   `back = dict(zip(seen["choices_offered"], entry["choices_offered"]))`），所以带后缀的标签不会污染
+   模型看到的值：真跑里模型收到的是 `src`/`docs`（`PARTS=src+docs` 回到 turn 里为证）。
+3. `multi_select` 只在**同时有 `choices`** 时成立（`bool(item.get("multi_select")) and bool(choices)`）：
+   没有选项的多选等于开放题。
+
+**这解释了为什么"审批/中断"在 DB 方案里做不了**：它们根本不在 DB 里。
 
 **这解释了为什么"审批/中断"在 DB 方案里做不了**：它们根本不在 DB 里。
 

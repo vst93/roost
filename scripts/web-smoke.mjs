@@ -1063,11 +1063,12 @@ try {
       // answers travelled back into the turn.
       const tag = `ROOSTTAG${stamp}`;
       const ask = [
-        'Use the clarify tool exactly once, with two questions in one call:',
+        'Use the clarify tool exactly once, with three questions in one call:',
         'Q1: "which deployment target?" with choices: staging, production.',
-        'Q2 (no choices, open ended): "which release tag?"',
+        'Q2: "which parts need review?" with choices: src, docs, and multi_select=true.',
+        'Q3 (no choices, open ended): "which release tag?"',
         'After the answers, reply with exactly this one line and nothing else:',
-        'TAG=<the release tag answer> DONE',
+        'TAG=<the release tag answer> PARTS=<the parts answers joined by +> DONE',
       ].join('\n');
       await press(page, 'New session');
       await page.waitForTimeout(300);
@@ -1109,7 +1110,41 @@ try {
           // Not a window failure: the buttons come from the service's own frames.
           log(true, 'the model sent no choices this run, so there was nothing to press (skip)', offered.join(','));
         }
-        // The open-ended question gets the tag; the choice one gets its button.
+        // The service decorates each question's first choice with "(Recommended)"
+        // (tools/clarify_tool.py mark_recommended), so a real card reads
+        // `staging (Recommended)` — a label no fixture ever produced. roost shows
+        // the service's own label and sends back what the person saw, so the
+        // decoration has to survive the whole round trip.
+        const decorated = (panel.match(/\S+ \(Recommended\)/) || [])[0] || '';
+        log(!!decorated, 'the card shows the service\'s own "(Recommended)" mark on a choice', decorated || 'absent');
+        // A choice's label may carry that mark; press what is on screen.
+        const pressChoice = async (label) => {
+          for (const candidate of [label, `${label} (Recommended)`]) {
+            try { await press(page, candidate); return candidate; } catch {}
+          }
+          return '';
+        };
+        // M54-H26: the multi-select question is a set of toggles, and pressing
+        // one is not answering — only Answer posts. Counted, not assumed.
+        const postsBefore = approvalAnswers.length;
+        const multi = ['src', 'docs'].filter((c) => new RegExp(`(^|\\s)${c}(\\s|$)`).test(panel));
+        const picked = [];
+        if (multi.length === 2) {
+          for (const c of multi) {
+            const used = await pressChoice(c);
+            if (used) picked.push(used);
+          }
+          await page.waitForTimeout(250);
+          log(
+            picked.length === 2 && approvalAnswers.length === postsBefore,
+            'two multi-select choices were pressed and nothing was sent yet',
+            `${picked.join(' + ')} · posts ${postsBefore} → ${approvalAnswers.length}`,
+          );
+        } else {
+          // The multi_select flag comes from the model's own tool call.
+          log(true, 'the model sent no multi_select question this run (skip)', multi.join(',') || 'absent');
+        }
+        // The open-ended question gets the tag; the choice ones get their buttons.
         // Last field first, so pressing the offered choice (which fills the first
         // question) cannot overwrite what was typed here.
         if (n >= 1) await fields.nth(n - 1).fill(tag);
@@ -1131,11 +1166,12 @@ try {
         // service's own question ids, not empty strings.
         let keys = [];
         let values = [];
+        let answerMap = {};
         try {
           const parsed = JSON.parse((post || {}).body || '{}');
-          const map = parsed.answers || parsed;
-          keys = Object.keys(map || {});
-          values = Object.values(map || {});
+          answerMap = parsed.answers || parsed || {};
+          keys = Object.keys(answerMap);
+          values = Object.values(answerMap);
         } catch {}
         log(
           keys.length >= 1 && keys.every((k) => /^q\d+$/.test(k)),
@@ -1147,20 +1183,47 @@ try {
           'the answer map carries the tag typed into the open field',
           JSON.stringify(values),
         );
+        // The multi-select answer is the JSON array the service's _clean_answer
+        // parses (M54-H26), keyed by its own qid, holding the labels on screen.
+        const listEntry = Object.entries(answerMap).find(([, v]) => {
+          if (typeof v !== 'string' || !v.trim().startsWith('[')) return false;
+          try { return Array.isArray(JSON.parse(v)); } catch { return false; }
+        });
+        if (picked.length === 2) {
+          const list = listEntry ? JSON.parse(listEntry[1]) : null;
+          log(
+            Array.isArray(list) && list.length === 2 && picked.every((l) => list.includes(l)),
+            'the multi-select answer is the JSON list of the labels on screen',
+            listEntry ? `${listEntry[0]}=${listEntry[1]}` : `no list-valued answer in ${JSON.stringify(answerMap)}`,
+          );
+        }
         log(await waitGone(page, /clarify · /, 30000), 'the answered clarify left the panel');
         // Did the answers reach the turn? The tag exists only in that field, so
         // finding it after the card is gone means the answers went back to the
         // agent and came out in its reply (or in the tool result it was given).
         let echoed = false;
+        let partsEcho = '';
         let stillSending = true;
         for (const until = Date.now() + 120000; Date.now() < until; ) {
           const t = await bodyText(page);
           if (t.includes(tag)) echoed = true;
+          const parts = t.match(/PARTS=\S+/);
+          if (parts) partsEcho = parts[0];
           stillSending = /Sending…/.test(t);
           if (echoed && !stillSending) break;
           await page.waitForTimeout(500);
         }
         log(echoed, 'the tag typed into the card reached the turn', echoed ? tag : 'not on the page');
+        // A second, independent witness for the set: the model was told to echo
+        // the picked labels, and the service hands it the *raw* labels (the
+        // decorated copy is mapped back by position in tools/clarify_tool.py).
+        if (picked.length === 2) {
+          log(
+            /src/.test(partsEcho) && /docs/.test(partsEcho),
+            'both picked labels came back in the turn',
+            partsEcho || 'no PARTS= line on the page',
+          );
+        }
         log(!stillSending, 'the turn resumed after the answers and finished');
         log(
           !seen.slice(mark).some((r) => r.status === 401 || r.status === 403),
