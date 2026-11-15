@@ -29,6 +29,11 @@ type appConfig struct {
 	// directory (the desktop rule); the web build returns "" so the hub's
 	// adapter picks its own, because a browser has no $HOME.
 	newCwd func() string
+	// settingsPath is where the settings document lives (the desktop's file
+	// under the user's config dir; "" on the web, which has no disk). The hub's
+	// default token file is its sibling, and that is the file the connect
+	// guidance may offer to take a rejected token from (hubtoken.go, M18-H9).
+	settingsPath string
 	// channel is where src's data comes from, for the header's tag (channel.go).
 	// channelNone means "ask the Source".
 	channel channelKind

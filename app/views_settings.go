@@ -185,6 +185,35 @@ func commandBlock(cmd signal.Accessor[string]) ui.Node {
 	)
 }
 
+// tokenHintBlock is M18-H9's third way out of a rejected hub token: the file
+// `roostd serve` keeps its token in, when this build can read it.
+//
+// Two shapes, never both:
+//
+//	the file holds a different token  a button that adopts it, captioned with the
+//	                                  path it is about to read, so the press is an
+//	                                  informed one
+//	the file holds the refused token   one sentence saying so — no button, because
+//	                                  adopting it again would be the same 401
+//
+// On the web neither appears: hubtoken_js.go finds no file, and a button that
+// cannot work is worse than the sentence that already names the path.
+func tokenHintBlock(s *state) ui.Node {
+	hint := signal.Func(func() hubTokenHint { return s.tokenHint.Get() })
+	caption := signal.Func(func() string { return hubTokenCaptionPre + hint.Get().Path })
+	return ui.Column(ui.Style{Gap: space2, Align: ui.AlignCenter},
+		ui.Show(signal.Func(func() bool { return hint.Get().adoptable() }), func() ui.Node {
+			return ui.Column(ui.Style{Gap: space2, Align: ui.AlignCenter},
+				ghostButton(ui.Val(useHubTokenLabel), func() { s.adoptHubToken() }, nil),
+				ui.Text(caption, ui.Style{Font: fontNotice, Color: theme.Text3, TextAlign: ui.TextCenter, Lines: 1}),
+			)
+		}),
+		ui.Show(signal.Func(func() bool { return hint.Get().stale() }), func() ui.Node {
+			return ui.Text(ui.Val(hubTokenSameNote), ui.Style{Font: fontNotice, Color: theme.Text2, TextAlign: ui.TextCenter})
+		}),
+	)
+}
+
 // connectPane is the main area when the channel is unavailable (M3-H6 §3): the
 // title, the one line that says why roost cannot read the agent's files instead,
 // the command that starts the service, and the two ways out. No list, no count,
@@ -211,6 +240,7 @@ func connectPane(s *state) ui.Node {
 			ui.Show(signal.Func(func() bool { return note.Get() != "" }), func() ui.Node {
 				return ui.Text(note, ui.Style{Font: fontNotice, Color: theme.Text2, TextAlign: ui.TextCenter})
 			}),
+			tokenHintBlock(s),
 			commandBlock(cmd),
 			ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
 				ghostButton(ui.Val(openSettingsLabel), func() { s.openSettings() }, nil),

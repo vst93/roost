@@ -93,11 +93,12 @@ func defaultConfig() appConfig {
 	s.Hub = resolveHubConfig(os.Getenv, store)
 
 	cfg := appConfig{
-		settings:   s,
-		showHermes: true,
-		src:        desktopSource(s.Hermes, s.Hub),
-		channel:    desktopChannel(s.Hub),
-		endpoint:   desktopEndpoint(s.Hermes, s.Hub),
+		settings:     s,
+		showHermes:   true,
+		settingsPath: path,
+		src:          desktopSource(s.Hermes, s.Hub),
+		channel:      desktopChannel(s.Hub),
+		endpoint:     desktopEndpoint(s.Hermes, s.Hub),
 		connectHermes: func(c endpoint) (Source, error) {
 			// A fresh source each time: the adapter owns one supervised
 			// connection, and a new endpoint is a new connection.

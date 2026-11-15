@@ -104,6 +104,16 @@ const (
 	connectHubLine            = "roost reads sessions through a hub, never the agent's database."
 	connectHubUnauthorized    = "The hub is up but rejected the token. If it was just rotated, paste the new one — that is ~/.config/roost/token on the machine running the hub."
 
+	// M18-H9: the third way out of a rejected hub token, when this machine can
+	// read the file `roostd serve` itself keeps it in (hubtoken.go). The button
+	// says what it does; the caption names the file, so pressing it is informed
+	// rather than a leap of faith.
+	useHubTokenLabel   = "Use the hub's token"
+	hubTokenCaptionPre = "read from "
+	// hubTokenSameNote is the case the button must not offer: the file holds the
+	// very token the hub refused, so the hub was started with another one.
+	hubTokenSameNote = "That file holds the token the hub just refused, so the hub is running with a different one — $ROOST_TOKEN, --token or --token-file."
+
 	hubNeededText = "Set a hub to continue"
 	hubNeededHint = "Point roost at your hub, then Save."
 	pickText      = "Pick a session"
@@ -179,6 +189,13 @@ type state struct {
 	// (offline) or (token) (M16-H7) and the count is not shown.
 	conn  *signal.Signal[connState]
 	guide *signal.Signal[connectGuide]
+	// M18-H9: the hub's own token file, read only when the hub answered 401
+	// (failLoad) and only on a build with a disk. tokenHint drives one button and
+	// one sentence in the connect pane; it is empty everywhere else.
+	tokenHint *signal.Signal[hubTokenHint]
+	// settingsPath is where this build's settings live: the hub's token file is
+	// its sibling (hubtoken.go). "" on the web.
+	settingsPath string
 
 	sessions *signal.Signal[[]proto.Session]
 	loading  *signal.Signal[bool]
@@ -320,6 +337,7 @@ func newState(cfg appConfig) *state {
 		connected:    signal.New(false),
 		conn:         signal.New(connOK),
 		guide:        signal.New(connectGuide{}),
+		tokenHint:    signal.New(hubTokenHint{}),
 		confirm:      signal.New(confirmState{}),
 		channel:      signal.New(""),
 	}
@@ -365,6 +383,7 @@ func (s *state) applyConfig(cfg appConfig) {
 	s.connectHub = cfg.connectHub
 	s.saveSettings = cfg.saveSettings
 	s.newCwd = cfg.newCwd
+	s.settingsPath = cfg.settingsPath
 	s.hermesURL.Set(s.cur.Hermes.URL)
 	s.hermesToken.Set(s.cur.Hermes.Token)
 	s.hubURL.Set(s.cur.Hub.URL)
@@ -451,6 +470,7 @@ func (s *state) loadSessions() {
 			}
 			s.conn.Set(connOK)
 			s.listErr.Set("")
+			s.tokenHint.Set(hubTokenHint{})
 			s.sessions.Set(sessions)
 		})
 	}()
@@ -478,6 +498,7 @@ func (s *state) failLoad(err error) {
 		return
 	}
 	s.guide.Set(guideFor(s.curKind, s.curURL, st))
+	s.tokenHint.Set(s.hubTokenHintNow(st))
 	s.sessions.Set(nil)
 	s.selected.Set("")
 	s.newDraft.Set(false)
@@ -486,6 +507,43 @@ func (s *state) failLoad(err error) {
 	s.evs = nil
 	s.live = 0
 	s.setRows()
+}
+
+// hubTokenHintNow answers "can the guidance save this reader a trip?" for the
+// state a load just landed in.
+//
+// Only one state earns a hint: the hub channel, and only when the hub answered
+// 401/403. A direct Hermes endpoint has no token file to read (its token is the
+// environment's, PRINCIPLES rule 1 keeps roost out of it), "nothing answered"
+// has nothing to do with credentials, and a hub that said 500 is a different
+// sentence. Asking in any of those cases would be reading a file for a guess.
+func (s *state) hubTokenHintNow(st connState) hubTokenHint {
+	if s.curKind != channelHub || st != connUnauthorized || s.settingsPath == "" || s.cur.Hub.URL == "" {
+		return hubTokenHint{}
+	}
+	cand, ok := hubTokenFromFile(s.settingsPath)
+	return hubTokenHintFor(s.cur.Hub.Token, cand, ok)
+}
+
+// adoptHubToken is the guidance's third way out (M18-H9): take the token the hub
+// itself wrote, and reconnect with it.
+//
+// The token goes into the panel's field first, so what is on screen is what is
+// about to be used — a Save that silently used something other than the field
+// would make the panel a liar. From there it is the ordinary Save (main.go's
+// saveHub): the same validation, the same settings write (roost's own file, D0
+// rule 1), the same reconnect, the same probe line if it still fails.
+//
+// Nothing happens unless the hint says the file's token is adoptable: not found,
+// or already refused (hint.Same → adopt again would loop), or the window has
+// moved on to another endpoint.
+func (s *state) adoptHubToken() {
+	h := s.tokenHint.Peek()
+	if !h.adoptable() {
+		return
+	}
+	s.hubToken.Set(h.Token)
+	s.saveHub()
 }
 
 // selectSession switches to a session: clear what was on screen, then load its
@@ -899,6 +957,9 @@ func (s *state) switchTo(src Source, kind channelKind, url string) {
 	s.connected.Set(src != nil)
 	s.channel.Set(channelLabel(kind, url))
 	s.conn.Set(connOK)
+	// A hint belonged to the old endpoint's refusal; the new one has its own
+	// answer to give (failLoad asks again if it is another 401).
+	s.tokenHint.Set(hubTokenHint{})
 	// The old endpoint's feed goes with the old endpoint: one connection at a
 	// time, and it is always the one the window is showing.
 	s.startLive()
