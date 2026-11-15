@@ -30,6 +30,11 @@
 # (`refresh_success` with no second `login_success`), and — when the secret is
 # rotated under the channel — a refused refresh (`refresh_failure`) followed by
 # one fresh `login_success` (M55-H27).
+#
+# It also counts refused logins (`login_failure`): a wrong password used to be
+# retried per request (twice per read, because of the 401 retry), which spent the
+# service's 10-logins-per-minute-per-address budget — the one the user's own
+# dashboard login shares. Step 9 asserts one refusal for one read (M56-H28).
 set -uo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -343,6 +348,29 @@ else
     else
       bad "re-login: t2=$t2 logins $logins_before2 → $logins_after2 refresh_failure ${fails_before} → ${fails_after} (hub: $(tail -c 200 "$tmp/hub.log" | tr '\n' ' '))"
     fi
+  fi
+fi
+
+# 9. A refused login is remembered, not repeated per request (M56-H28). One
+#    `sessions` command is one GET plus its 401 retry; before the fix each of
+#    those ran the whole four-step login, so one read with a wrong password
+#    spent two of the service's ten sanctioned attempts. The server's own audit
+#    log is the count: a refused login is a `login_failure` line (with the
+#    address, because there is no session to name yet) either way.
+if [ -z "${url:-}" ]; then
+  skipf "one refusal per read (needs the running instance)"
+else
+  fails_before3=$(audit_event_count login_failure)
+  burst_out=$(env ROOST_HERMES_AUTH=password ROOST_HERMES_USERNAME="$user" \
+    ROOST_HERMES_PASSWORD="${password}-wrong" "$roostd" sessions --limit 1 --hermes-url "$url" 2>&1)
+  burst_exit=$?
+  fails_after3=$(audit_event_count login_failure)
+  new_fails=$(( fails_after3 - fails_before3 ))
+  if [ "$burst_exit" != 0 ] && [ "$new_fails" = 1 ] &&
+     printf '%s' "$burst_out" | grep -q "refused that username and password"; then
+    ok "refused login: one read cost one login_failure ($fails_before3 → $fails_after3), and the hint still names the account"
+  else
+    bad "refused login: exit=$burst_exit new login_failure=$new_fails (${fails_before3} → ${fails_after3}): $(printf '%s' "$burst_out" | tail -c 300 | tr '\n' ' ')"
   fi
 fi
 

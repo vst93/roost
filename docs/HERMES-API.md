@@ -86,6 +86,7 @@ roost 的实现细节：
 | state | 16 字节随机，从 `next` 里回读比对 | 不匹配的 redirect 属于别的流程 |
 | 提前续期 | 到期前 60s 换 access token | 省一次读，不多一次 401 |
 | 401 重试 | 每个 REST 请求**一次**：`Invalidate()` 后重发 | access token 可能恰好在检查后过期 |
+| 被拒的登录 | 记 20s 冷却（429 记 60s），冷却期内不再发 `password-login` | 该路由是**每 IP 10 次/60s**，与用户自己的 dashboard 登录同一份预算；没有冷却时一次读要跑 3 次登录（`M56-H28` 实测 3 → 1） |
 | 刷新失败 | 只在 401/403 `session_expired` 时重登一次 | 服务不可达时重登没有意义 |
 | 落地 | `~/.config/roost/settings.json`（0600）的 `auth`/`username`/`password` | D0 规则 1，只写 roost 自己的目录 |
 

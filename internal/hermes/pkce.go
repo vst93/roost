@@ -113,6 +113,29 @@ type AuthTokens struct {
 	UserID       string `json:"user_id"`
 }
 
+// Cool-off windows for a refused password login (see Session.loginErr). Short
+// for "that credential is not accepted", the service's own minute for a rate
+// limit: a burst of reads must not spend the login budget faster than the
+// service's window can refill it.
+const (
+	loginRefusalCoolOff   = 20 * time.Second
+	loginRateLimitCoolOff = 60 * time.Second
+)
+
+// refusalCoolOff is how long a failed login is remembered. Zero means "not a
+// refusal": a service that did not answer is a transport problem, and caching
+// it would keep roost from noticing it came back.
+func refusalCoolOff(err error) time.Duration {
+	var he *HTTPError
+	if !errors.As(err, &he) {
+		return 0
+	}
+	if he.Status == http.StatusTooManyRequests {
+		return loginRateLimitCoolOff
+	}
+	return loginRefusalCoolOff
+}
+
 // Session is one account + password login, kept alive: the access token, the
 // refresh token, and the cookie jar the flow needs between its first two steps.
 //
@@ -137,6 +160,15 @@ type Session struct {
 	// really a failed login can be explained with the login's own words instead
 	// of "the token was refused".
 	lastErr error
+	// loginErr/loginFailedAt/loginCoolOff remember a login the service refused
+	// (M56-H28). Without them, every authenticated request after a wrong password
+	// ran the whole four-step flow again — and `REST.get`'s one 401 retry doubled
+	// that — so a burst of reads spent Hermes' 10-logins-per-minute-per-address
+	// budget in a second. Refused or not, a password-login POST counts against it,
+	// and the user's own dashboard login shares the same address.
+	loginErr      error
+	loginFailedAt time.Time
+	loginCoolOff  time.Duration
 	// logins counts full logins on this session; a caller that sees it grow
 	// knows a password was typed (by roost) again.
 	logins int
@@ -202,6 +234,14 @@ func (s *Session) Token(ctx context.Context) (string, error) {
 	if s.access != "" && time.Now().Add(refreshLead).Before(s.expiresAt) {
 		return s.access, nil
 	}
+	// A refused login stands until its cool-off is over: the next request asks
+	// the same question with the same answer, and the question is rate-limited.
+	if s.loginErr != nil {
+		if time.Since(s.loginFailedAt) < s.loginCoolOff {
+			return "", s.loginErr
+		}
+		s.loginErr = nil
+	}
 	if s.refresh != "" {
 		tok, err := s.refreshLocked(ctx)
 		if err == nil {
@@ -214,7 +254,13 @@ func (s *Session) Token(ctx context.Context) (string, error) {
 			return "", err
 		}
 	}
-	return s.loginLocked(ctx)
+	tok, err := s.loginLocked(ctx)
+	if err != nil {
+		if cool := refusalCoolOff(err); cool > 0 {
+			s.loginErr, s.loginFailedAt, s.loginCoolOff = err, time.Now(), cool
+		}
+	}
+	return tok, err
 }
 
 // Invalidate drops the cached access token so the next Token() renews it. A
@@ -423,6 +469,8 @@ func (s *Session) adopt(tok AuthTokens) {
 	} else {
 		s.expiresAt = time.Now().Add(refreshLead)
 	}
+	// A token is in hand: whatever was refused before is no longer the answer.
+	s.loginErr = nil
 }
 
 // postJSON posts one JSON object with the session's jar and returns the body of

@@ -58,6 +58,10 @@ type fakeDashboard struct {
 	// tickets counts ws-ticket mints, so a test can prove the WebSocket went
 	// through the ticket route without standing up a real gateway.
 	tickets int
+	// pwAttempts counts every POST to /auth/password-login, accepted or refused.
+	// That route is what the service rate-limits (10 per minute per address), so
+	// a burst of reads must not turn into a burst of attempts (M56-H28).
+	pwAttempts int
 }
 
 func newFakeDashboard(t *testing.T, user, pass string) *fakeDashboard {
@@ -163,6 +167,9 @@ func (f *fakeDashboard) authorize(w http.ResponseWriter, r *http.Request) {
 // passwordLogin checks the credentials and the cookie, then answers with the
 // loopback redirect carrying a one-time code — the shape the real route returns.
 func (f *fakeDashboard) passwordLogin(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	f.pwAttempts++
+	f.mu.Unlock()
 	var body struct {
 		Provider string `json:"provider"`
 		Username string `json:"username"`
@@ -402,6 +409,73 @@ func TestSessionRelogsInWhenTheRefreshTokenIsRefused(t *testing.T) {
 	}
 	if s.Logins() != 2 {
 		t.Errorf("logins = %d, want 2 (one more login after the refusal)", s.Logins())
+	}
+}
+
+// attempts is the number of password-login POSTs the service saw. Every request
+// to it counts against Hermes' 10-per-minute-per-address budget, refused or not.
+func (f *fakeDashboard) attempts() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.pwAttempts
+}
+
+// TestARefusedLoginIsNotRetriedPerRequest: with a wrong password, a burst of
+// reads must cost the service ONE refusal, not one per request. Each read is a
+// get + the 401 retry, so the pre-M56 shape spent two logins per call — eight
+// for these four — and the user's own dashboard login shares that budget.
+func TestARefusedLoginIsNotRetriedPerRequest(t *testing.T) {
+	f := newFakeDashboard(t, "alice", "hunter2")
+	// Prepare is what the adapter's Open does: one Session for the endpoint, the
+	// shape the CLI and the hub actually run.
+	rest := NewREST(passwordConfig(f, "alice", "wrong").Prepare())
+	for i := 0; i < 4; i++ {
+		if _, _, err := rest.SessionsPage(context.Background(), 1, nil); err == nil {
+			t.Fatalf("read %d succeeded with a wrong password", i)
+		}
+	}
+	if got := f.attempts(); got != 1 {
+		t.Errorf("password-login attempts = %d, want 1 (a refused login is remembered, not repeated)", got)
+	}
+}
+
+// TestATransportFailureIsNotRememberedAsARefusal: a service that did not answer
+// is not a credential that was refused. Caching it would keep roost from
+// recovering when the service comes back.
+func TestATransportFailureIsNotRememberedAsARefusal(t *testing.T) {
+	f := newFakeDashboard(t, "alice", "hunter2")
+	s := NewSession(Config{URL: "http://127.0.0.1:1", AuthMode: AuthPassword, Username: "alice", Password: "hunter2"})
+	_, err := s.Token(context.Background())
+	if err == nil {
+		t.Fatal("Token succeeded against a closed port")
+	}
+	if !IsUnreachable(err) {
+		t.Errorf("failure = %v, want an unreachable service", err)
+	}
+	// The service is up now: the very next call must use it.
+	s.base = f.URL
+	if _, err := s.Token(context.Background()); err != nil {
+		t.Fatalf("Token after the service came back: %v", err)
+	}
+}
+
+// TestRefusalCoolOffWindows: a refused credential waits a short window; a rate
+// limit waits the service's own minute. Both are decisions about the error, so
+// they are testable without a clock.
+func TestRefusalCoolOffWindows(t *testing.T) {
+	unauthorized := &HTTPError{Status: http.StatusUnauthorized}
+	limited := &HTTPError{Status: http.StatusTooManyRequests}
+	if got := refusalCoolOff(unauthorized); got != loginRefusalCoolOff {
+		t.Errorf("401 cool-off = %v, want %v", got, loginRefusalCoolOff)
+	}
+	if got := refusalCoolOff(limited); got != loginRateLimitCoolOff {
+		t.Errorf("429 cool-off = %v, want %v", got, loginRateLimitCoolOff)
+	}
+	if got := refusalCoolOff(&UnreachableError{URL: "http://x"}); got != 0 {
+		t.Errorf("unreachable cool-off = %v, want 0 (nothing was refused)", got)
+	}
+	if got := refusalCoolOff(nil); got != 0 {
+		t.Errorf("nil cool-off = %v, want 0", got)
 	}
 }
 
