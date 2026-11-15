@@ -25,6 +25,12 @@
 // POST /__fake/drop (M36-B5) is the third: it ends the watch under every
 // subscriber, so the stream dies the way a real one does and the browser's own
 // reconnect (and the hub's `meta` / `resubscribed` frame) becomes observable.
+//
+// --second-agent NAME mounts a second scripted agent beside the primary one
+// (M37-B6). Both are the *real* hub, each with its own surface and its own
+// event feed; the smoke switches between them and asserts that a frame from the
+// agent the window is not looking at changes nothing on screen. Without the
+// flag the fixture is exactly what it was: one agent, one feed.
 package main
 
 import (
@@ -66,10 +72,20 @@ type fixture struct {
 	// subscription, removed and closed when its context ends. Guarded by mu, so
 	// a publish can never race a close.
 	subs map[chan proto.Event]bool
+	// id is this fixture's one session id. It is a field, not a constant, because
+	// with --second-agent mounted two fixtures are live at once and a frame must
+	// only ever land in the owner's feed and the owner's list.
+	id string
 }
 
 const (
-	sessionID = "fx-1"
+	// primaryName is the hub's PrimaryName: the bare /api/v1/* paths serve it.
+	primaryName = "fake"
+	sessionID   = "fx-1"
+	// secondSessionID belongs to the mounted agent; it differs from sessionID so
+	// a cross-fed status is visible in the session list, not only in the panel.
+	secondSessionID = "fx-2"
+	secondAgentName = "other"
 	// approvalID and clarifyID are what the window must echo back. They are the
 	// service's ids, not roost's: a client that renames them answers the wrong
 	// request.
@@ -78,19 +94,27 @@ const (
 	sudoID     = "req-sudo"
 )
 
-func newFixture() *fixture {
+func newFixture(id, agentName, title string, status proto.Status) *fixture {
 	now := time.Now()
-	f := &fixture{status: proto.StatusWorking, subs: map[chan proto.Event]bool{}}
+	f := &fixture{id: id, status: status, subs: map[chan proto.Event]bool{}}
 	f.sessions = []proto.Session{{
-		ID:           sessionID,
-		Agent:        "fake",
-		Title:        "deploy the staging build",
+		ID:           id,
+		Agent:        agentName,
+		Title:        title,
 		Source:       "cli",
 		Cwd:          "/tmp/roost-fake",
 		MessageCount: 2,
 		UpdatedAt:    &now,
-		Status:       f.status,
+		Status:       status,
 	}}
+	return f
+}
+
+// newPrimary is the agent the rest of the smoke drives: one working session with
+// an approval, a clarify and a sudo prompt waiting.
+func newPrimary() *fixture {
+	f := newFixture(sessionID, primaryName, "deploy the staging build", proto.StatusWorking)
+	now := time.Now()
 	f.pending = []proto.Approval{
 		{
 			RequestID: approvalID,
@@ -155,11 +179,11 @@ func (f *fixture) List() ([]proto.Session, error) {
 }
 
 func (f *fixture) Transcript(id string, cur agent.Cursor) ([]proto.Event, agent.Cursor, error) {
-	if id != sessionID {
+	if id != f.id {
 		return nil, cur, hub.ErrNotFound
 	}
 	ev := []proto.Event{
-		{ID: 1, Role: "user", Type: proto.EventUserMessage, Text: "deploy the staging build"},
+		{ID: 1, Role: "user", Type: proto.EventUserMessage, Text: f.sessions[0].Title},
 		{ID: 2, Role: "assistant", Type: proto.EventAssistantText, Text: "waiting on you"},
 	}
 	return ev, agent.Cursor{SinceID: 2}, nil
@@ -219,7 +243,7 @@ func (f *fixture) Answer(requestID string, answers map[string]string) error {
 func (f *fixture) Interrupt(_ context.Context, sessionIDArg string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if sessionIDArg != sessionID {
+	if sessionIDArg != f.id {
 		return hub.ErrNotFound
 	}
 	f.record(call{Kind: "interrupt", ID: sessionIDArg})
@@ -289,6 +313,7 @@ func (f *fixture) subscribers() int {
 //     request id is the app's only cue to read /approvals (app/live.go's
 //     applyLiveStatus → loadApprovals, no timer anywhere).
 type emitRequest struct {
+	Agent     string `json:"agent"`      // fixture name; default: the primary
 	What      string `json:"what"`       // status | blocked
 	SessionID string `json:"session_id"` // default: the fixture's one session
 	Status    string `json:"status"`     // status: idle | working | blocked | done
@@ -302,10 +327,10 @@ type emitRequest struct {
 func (f *fixture) emit(req emitRequest) (proto.Event, int, error) {
 	id := req.SessionID
 	if id == "" {
-		id = sessionID
+		id = f.id
 	}
-	if id != sessionID {
-		return proto.Event{}, 0, fmt.Errorf("no session %q (this fixture has one: %s)", id, sessionID)
+	if id != f.id {
+		return proto.Event{}, 0, fmt.Errorf("no session %q (%s has one: %s)", id, f.id, f.id)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -402,35 +427,63 @@ func (b backend) Watch(ctx context.Context) (<-chan proto.Event, error) {
 	return b.f.Watch(ctx)
 }
 
-func main() {
-	listen := flag.String("listen", "127.0.0.1:8480", "loopback address to serve on")
-	token := flag.String("token", "", "bearer token clients must present (required)")
-	origin := flag.String("allow-origin", "", "CORS origin to allow, e.g. http://127.0.0.1:8479")
-	flag.Parse()
-
-	if *token == "" {
-		log.Fatal("fakehub: --token is required (the hub refuses an open door)")
-	}
-	f := newFixture()
-
-	opt := hub.Options{
-		Token:       *token,
-		Version:     "fakehub",
-		PrimaryName: "fake",
-		Heartbeat:   2 * time.Second,
-	}
-	if *origin != "" {
-		opt.AllowedOrigins = []string{*origin}
-	}
-	b := backend{f}
-	srv, err := hub.New(hub.Backend{
+// hubBackend is the whole wiring in one place, so the primary and the mounted
+// agent cannot drift apart: both get the fixture's sessions, transcript, send,
+// approvals, interrupt and feed.
+func (b backend) hubBackend() hub.Backend {
+	return hub.Backend{
 		Sessions:    b,
 		Transcript:  b,
 		Sender:      b,
 		Approvals:   b,
 		Interrupter: b,
 		Watch:       b,
-	}, opt)
+	}
+}
+
+func main() {
+	listen := flag.String("listen", "127.0.0.1:8480", "loopback address to serve on")
+	token := flag.String("token", "", "bearer token clients must present (required)")
+	origin := flag.String("allow-origin", "", "CORS origin to allow, e.g. http://127.0.0.1:8479")
+	second := flag.String("second-agent", "", "mount a second scripted agent under this name (default: none)")
+	flag.Parse()
+
+	if *token == "" {
+		log.Fatal("fakehub: --token is required (the hub refuses an open door)")
+	}
+	primary := newPrimary()
+	// fixtures is every scripted agent by name, the primary included. The
+	// handlers take a name (default: primary) so one POST cannot silently drive
+	// the wrong agent — which is the very bug the second agent exists to catch.
+	fixtures := map[string]*fixture{primaryName: primary}
+	mounted := map[string]hub.Backend{}
+	if *second != "" {
+		if !hub.AgentNameOK(*second) {
+			log.Fatalf("fakehub: --second-agent %q is not a URL-safe agent name", *second)
+		}
+		if *second == primaryName {
+			log.Fatalf("fakehub: --second-agent %q would collide with the primary", *second)
+		}
+		// Idle, no pending requests: the panel belongs to whoever the window is
+		// looking at, and a second agent that also had a request waiting would
+		// make "nothing appeared" ambiguous.
+		secondFixture := newFixture(secondSessionID, *second, "the other agent's own work", proto.StatusIdle)
+		fixtures[*second] = secondFixture
+		mounted[*second] = backend{secondFixture}.hubBackend()
+	}
+
+	opt := hub.Options{
+		Token:       *token,
+		Version:     "fakehub",
+		PrimaryName: primaryName,
+		Agents:      mounted,
+		Heartbeat:   2 * time.Second,
+	}
+	if *origin != "" {
+		opt.AllowedOrigins = []string{*origin}
+	}
+	b := backend{primary}
+	srv, err := hub.New(b.hubBackend(), opt)
 	if err != nil {
 		log.Fatalf("fakehub: %v", err)
 	}
@@ -442,6 +495,15 @@ func main() {
 			http.Error(w, `{"error":"body is not JSON"}`, http.StatusBadRequest)
 			return
 		}
+		name := req.Agent
+		if name == "" {
+			name = primaryName
+		}
+		f, ok := fixtures[name]
+		if !ok {
+			http.Error(w, fmt.Sprintf(`{"error":"no agent %q here"}`, name), http.StatusBadRequest)
+			return
+		}
 		ev, subs, err := f.emit(req)
 		if err != nil {
 			http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadRequest)
@@ -450,20 +512,33 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		_ = json.NewEncoder(w).Encode(struct {
+			Agent       string      `json:"agent"`
 			Emitted     proto.Event `json:"emitted"`
 			Subscribers int         `json:"subscribers"`
-		}{ev, subs})
+		}{name, ev, subs})
 	})
 	mux.HandleFunc("POST /__fake/drop", func(w http.ResponseWriter, r *http.Request) {
-		dropped := f.dropWatch()
+		dropped := 0
+		for _, f := range fixtures {
+			dropped += f.dropWatch()
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		_ = json.NewEncoder(w).Encode(struct {
 			Dropped     int `json:"dropped"`
 			Subscribers int `json:"subscribers"`
-		}{dropped, f.subscribers()})
+		}{dropped, primary.subscribers()})
 	})
 	mux.HandleFunc("GET /__fake/state", func(w http.ResponseWriter, r *http.Request) {
+		f := primary
+		if name := r.URL.Query().Get("agent"); name != "" {
+			if want, ok := fixtures[name]; ok {
+				f = want
+			} else {
+				http.Error(w, fmt.Sprintf(`{"error":"no agent %q here"}`, name), http.StatusBadRequest)
+				return
+			}
+		}
 		f.mu.Lock()
 		state := struct {
 			Calls   []call           `json:"calls"`
@@ -486,7 +561,10 @@ func main() {
 	if !strings.HasPrefix(*listen, "127.0.0.1:") && !strings.HasPrefix(*listen, "localhost:") {
 		log.Printf("fakehub: warning: %s is not loopback; this fixture has a token-free /__fake/state", *listen)
 	}
-	log.Printf("fakehub: serving the real hub at http://%s (session %s, 3 pending requests)", *listen, sessionID)
+	log.Printf("fakehub: serving the real hub at http://%s (primary %s/%s, 3 pending requests)", *listen, primaryName, sessionID)
+	if *second != "" {
+		log.Printf("fakehub: mounted agent %s at /api/v1/agents/%s/ (session %s, idle)", *second, *second, secondSessionID)
+	}
 	if err := http.ListenAndServe(*listen, mux); err != nil {
 		log.Fatalf("fakehub: %v", err)
 	}

@@ -18,6 +18,12 @@
 // M25-I1). The fixture is in scripts/, not in cmd/roostd: nothing in the shipped
 // binary can open it.
 //
+// `--fake-hub --fake-hub-second other` mounts a second scripted agent on the
+// same hub: two surfaces, two feeds, one window. The extra section asks which
+// feed a frame belongs to — a status pushed on the agent nobody is looking at
+// must move nothing, and the request that landed while the window was away must
+// come back from the agent's own state, not from the feed (M37-B6).
+//
 // It writes nothing durable: the hub gets an explicit --token (so no
 // ~/.config/roost/token), the browser profile is throwaway, and the backend is
 // read-only (`--agent codex` reads jsonl, never a database — D0 rule 5).
@@ -61,6 +67,15 @@ const agents = arg('agents', agent)
   .map((s) => s.trim())
   .filter(Boolean);
 const fakeHub = argv.includes('--fake-hub');
+// --fake-hub-second NAME mounts a second scripted agent (scripts/fakehub
+// --second-agent): two surfaces, two feeds, one window. It is how the browser
+// can be asked whose feed a frame belongs to (M37-B6).
+const fakeSecond = fakeHub ? arg('fake-hub-second', '') : '';
+// servedAgents is what the hub really serves — the --agents list, or the
+// fixture's primary plus its mounted agent. Sidebar row pickers must skip all
+// of them: they are pressable, so grabbing one switches agents instead of
+// opening a session.
+const servedAgents = fakeHub ? ['fake', ...(fakeSecond ? [fakeSecond] : [])] : agents;
 const token = `smoke-${process.pid}`;
 const origin = `http://127.0.0.1:${webPort}`;
 
@@ -121,7 +136,10 @@ function startHub() {
     build.on('exit', (code) => {
       if (code !== 0) return reject(new Error(`go build ${pkg} exited ${code}`));
       const args = fakeHub
-        ? ['--listen', `127.0.0.1:${hubPort}`, '--token', token, '--allow-origin', origin]
+        ? [
+            '--listen', `127.0.0.1:${hubPort}`, '--token', token, '--allow-origin', origin,
+            ...(fakeSecond ? ['--second-agent', fakeSecond] : []),
+          ]
         : [
             'serve',
             ...agents.flatMap((a) => ['--agent', a]),
@@ -200,7 +218,7 @@ async function pressRow(page) {
     // With more than one adapter the sidebar's Agent rows come first, and they
     // are pressable too: a row picker that grabbed one would switch agents
     // instead of opening a session.
-    ...(agents.length > 1 ? agents : []),
+    ...(servedAgents.length > 1 ? servedAgents : []),
   ]);
 }
 
@@ -571,6 +589,108 @@ try {
     const afterDrop = await post('/__fake/emit', { what: 'status', status: 'idle' });
     log(afterDrop.subscribers > 0, 'the fresh feed is subscribed', `${afterDrop.subscribers} subscriber(s)`);
     log(await hasLine(page, 'Idle'), 'a frame pushed after the reconnect still moves the row');
+
+    // --- two agents, two feeds, one window --------------------------------
+    // M20-H11 gave every served agent its own surface and its own feed. The Go
+    // tests prove the routing; what a browser adds is the client half: when the
+    // window switches agent it must let go of the old feed, and a frame from
+    // the agent nobody is looking at must change nothing on screen — not a row,
+    // not a panel, not an /approvals read. That is the failure this section
+    // exists to catch, and it is the kind that looks fine in a screenshot.
+    if (fakeSecond) {
+      const stateOf = async (name) =>
+        (await fetch(`http://127.0.0.1:${hubPort}/__fake/state?agent=${name}`)).json();
+      const readsOn = (name) => seen.filter((r) => r.url.includes(`/agents/${name}/sessions`)).length;
+      const primaryTitle = 'deploy the staging build';
+      const secondTitle = "the other agent's own work";
+
+      // The switch: the mounted agent's own prefix is read, and its own session
+      // replaces the list.
+      const markA = seen.length;
+      const switched = await pressAgent(page, fakeSecond);
+      log(switched, `the sidebar offers the mounted agent as a row (${fakeSecond})`);
+      let readPrefix = false;
+      for (const until = Date.now() + 20000; Date.now() < until; ) {
+        if (seen.slice(markA).some((r) => r.status === 200 && r.url.includes(`/agents/${fakeSecond}/sessions`))) {
+          readPrefix = true;
+          break;
+        }
+        await page.waitForTimeout(150);
+      }
+      log(readPrefix, `switching read ${fakeSecond}'s own sessions prefix (200)`);
+      let secondOnScreen = false;
+      for (const until = Date.now() + 20000; Date.now() < until; ) {
+        if ((await bodyText(page)).includes(secondTitle)) {
+          secondOnScreen = true;
+          break;
+        }
+        await page.waitForTimeout(150);
+      }
+      log(secondOnScreen, `${fakeSecond}'s session is the one on screen`);
+      log(!(await bodyText(page)).includes(primaryTitle), "the primary agent's session left the list", primaryTitle);
+
+      // A request on the *other* feed. If the window kept both feeds alive, the
+      // panel would appear here — for a request that is not this agent's.
+      const markX = seen.length;
+      const cross = await post('/__fake/emit', {
+        agent: 'fake',
+        what: 'blocked',
+        request_id: 'req-cross',
+        prompt: 'approve: this belongs to the primary agent',
+      });
+      log(cross.agent === 'fake', 'the fixture pushed on the primary agent, not this one');
+      await page.waitForTimeout(2500);
+      const crossText = await bodyText(page);
+      log(!crossText.includes('req-cross'), "the other agent's request did not reach the panel");
+      log(!crossText.includes('this belongs to the primary agent'), '...nor its prompt');
+      log(
+        !seen.slice(markX).some((r) => /\/approvals$/.test(r.url)),
+        '...and caused no /approvals read on this agent',
+        seen.slice(markX).filter((r) => /\/approvals$/.test(r.url)).map((r) => `${r.status} ${r.url}`).join(' | '),
+      );
+
+      // The control, so the three negatives above cannot pass on a dead feed: a
+      // frame on the feed the window *is* on still moves its row.
+      const readsBeforeMine = readsOn(fakeSecond);
+      const mine = await post('/__fake/emit', { agent: fakeSecond, what: 'status', status: 'done' });
+      log(mine.subscribers > 0, `the mounted agent's own feed is subscribed`, `${mine.subscribers} subscriber(s)`);
+      log(await hasLine(page, 'Done'), `a frame on ${fakeSecond}'s feed moved its row to Done`);
+      log(
+        readsOn(fakeSecond) === readsBeforeMine,
+        'that was the feed, not a poll: no session list was read',
+        `${readsOn(fakeSecond)} read(s)`,
+      );
+      log((await stateOf(fakeSecond)).status === 'done', 'the fixture that moved is the mounted one');
+
+      // And back, same asymmetry the other way. The request that landed while
+      // nobody was looking is *not* lost: it is in the agent's own state, so the
+      // full list read on switch brings it back. The feed is an optimisation,
+      // never the record.
+      const markB = seen.length;
+      const back = await pressAgent(page, 'fake');
+      let readBack = false;
+      if (back) {
+        for (const until = Date.now() + 20000; Date.now() < until; ) {
+          if (seen.slice(markB).some((r) => r.status === 200 && /\/api\/v1\/(agents\/fake\/)?sessions$/.test(r.url))) {
+            readBack = true;
+            break;
+          }
+          await page.waitForTimeout(150);
+        }
+      }
+      log(readBack, `switching back read ${'fake'}'s sessions again`);
+      log(await waitForText(page, /approval · req-cross/), 'the request that landed on the unwatched feed is here after the switch');
+      const markY = seen.length;
+      const leaked = await post('/__fake/emit', { agent: fakeSecond, what: 'status', status: 'working' });
+      log(leaked.subscribers >= 0, `a frame was pushed on ${fakeSecond}'s feed while the window is elsewhere`);
+      await page.waitForTimeout(2500);
+      log(!(await hasLine(page, 'Working', 500)), `...and did not move the primary agent's row to Working`);
+      log(
+        readsOn(fakeSecond) === 0 || seen.slice(markY).every((r) => !r.url.includes(`/agents/${fakeSecond}/transcript`)),
+        `nothing was read from ${fakeSecond} after the switch away`,
+        seen.slice(markY).map((r) => `${r.status} ${r.url.replace(/.*api\/v1/, '')}`).join(' | '),
+      );
+    }
   }
 
   // --- the hub's other adapters, and the search field, driven for real ------
