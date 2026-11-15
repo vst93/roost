@@ -412,19 +412,32 @@ func commandLine(a agent.Adapter, req agent.SendRequest) ([]string, bool) {
 
 // cmdInterrupt stops the turn a session is running. It sends no text: the whole
 // point is that the agent stops, and the transcript keeps what it already did.
+//
+// With --hub the stop is delivered to the hub's agent instead of this machine's
+// (M41-C7): the hub has had POST /sessions/{id}/interrupt since M25-I1, so a
+// person watching a remote session in the app could stop it from the UI while
+// the CLI — the only thing that works over ssh — could not.
 func cmdInterrupt(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("interrupt", flag.ContinueOnError)
 	var (
 		cf commonFlags
+		hf hubFlags
 		id string
 	)
 	cf.register(fs)
+	hf.register(fs)
 	fs.StringVar(&id, "id", "", "session id whose turn should stop (required)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if id == "" {
 		return errors.New("interrupt: --id is required")
+	}
+	if hf.url != "" {
+		if err := localOnly(fs, "interrupt", "hermes-url", "hermes-token"); err != nil {
+			return err
+		}
+		return interruptViaHub(ctx, hf, hubAgentName(fs, cf), "interrupt", id)
 	}
 	a, closeFn, err := openFor(cf)
 	if err != nil {

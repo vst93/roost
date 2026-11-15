@@ -20,7 +20,8 @@
 //	roostd approvals  --hub URL [--token T]
 //	roostd approve    --hub URL --id REQ --choice once|session|always|deny
 //	roostd approve    --hub URL --id REQ --answer qid=text [--answer …]
-//	roostd interrupt  --agent hermes --id SESSION
+//	roostd interrupt  --agent hermes --id SESSION [--hermes-url U] [--hermes-token T]
+//	roostd interrupt  --hub URL [--token T] [--agent NAME] --id SESSION
 //	roostd serve      --agent hermes|codex|herdr|claude [--agent …] [--listen 127.0.0.1:7799] [--token|--token-file] [--allow-origin O] [--allow-non-loopback]
 //	                  [--hermes-url U] [--hermes-token T]
 //
@@ -128,6 +129,7 @@ func usage() {
   roostd approve    --hub http://127.0.0.1:7799 [--agent NAME] --id REQ --choice once|session|always|deny
   roostd approve    --hub http://127.0.0.1:7799 [--agent NAME] --id REQ --answer qid=text [--answer qid2=text2]
   roostd interrupt  --agent hermes --id SESSION [--hermes-url U] [--hermes-token T]
+  roostd interrupt  --hub http://127.0.0.1:7799 [--token T] [--agent NAME] --id SESSION
   roostd token      rotate --hub http://127.0.0.1:7799 [--token T]
   roostd version    the build's version (also -X main.version at release time)
   roostd serve      --agent hermes|codex|herdr|claude [--agent …] [--listen 127.0.0.1:7799]
@@ -146,21 +148,22 @@ that starts it.
 
 --hub reads through a running hub instead of this machine's agent files, which
 is what makes the CLI usable from a laptop that has no agent installed: sessions,
-transcript, search and send then answer about the machine serving the hub, with
-the same JSON on stdout as the local path (the hub's envelope is unwrapped, so a
-script keeps working). --agent NAME names which of the hub's agents is meant and
-defaults to its primary. The flags that describe something local are refused with
---hub rather than ignored: --hermes-url/--hermes-token, and for send also
---stream, --dry-run, --allow-non-git, --source, --probe-workspace, --codex-bin.
+transcript, search, send and interrupt then answer about the machine serving the
+hub, with the same JSON on stdout as the local path (the hub's envelope is
+unwrapped, so a script keeps working). --agent NAME names which of the hub's
+agents is meant and defaults to its primary. The flags that describe something
+local are refused with --hub rather than ignored: --hermes-url/--hermes-token,
+and for send also --stream, --dry-run, --allow-non-git, --source,
+--probe-workspace, --codex-bin.
 search's --source is the one --source that survives --hub: it filters inside the
 agent's own adapter, so it means the same thing on either side.
 
 There are two different --agent flags: on the commands that read an agent
 directly it picks the local adapter (hermes|codex|herdr|claude); on the commands
-that talk to a hub (agents|approvals|approve) it picks which of the hub's agents
-the command is about — empty means the primary one, and GET /api/v1/agents says
-which names exist. sessions/transcript/search/send take the hub meaning when
---hub is given and the local one otherwise.
+that talk to a hub (agents|approvals|approve|interrupt) it picks which of the
+hub's agents the command is about — empty means the primary one, and
+GET /api/v1/agents says which names exist. sessions/transcript/search/send/
+interrupt take the hub meaning when --hub is given and the local one otherwise.
 
 The endpoint is resolved as: --hermes-url/--hermes-token, then
 $ROOST_HERMES_URL/$ROOST_HERMES_TOKEN, then ~/.config/roost/settings.json

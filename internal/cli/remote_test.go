@@ -566,3 +566,165 @@ func TestSearchViaHubNeedsAQuery(t *testing.T) {
 		t.Fatalf("a query-less search reached the hub (%d requests)", requests)
 	}
 }
+
+// stopBackend is a hub.Backend whose agent can stop a turn (hermes is the only
+// adapter that can). It records the id the hub's agent was asked to stop, so the
+// test can tell "the CLI reached the hub" from "the hub reached its agent".
+type stopBackend struct {
+	readBackend
+	mu      sync.Mutex
+	stopped []string
+	stopErr error
+}
+
+func (b *stopBackend) Interrupt(_ context.Context, sessionID string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.stopErr != nil {
+		return b.stopErr
+	}
+	b.stopped = append(b.stopped, sessionID)
+	return nil
+}
+
+// interruptHub wires the reads (which every hub requires) plus a backend whose
+// agent can stop a turn.
+func interruptHub(t *testing.T, b *stopBackend) string {
+	t.Helper()
+	return hubWith(t, hub.Backend{
+		Sessions: &b.readBackend, Transcript: &b.readBackend, Sender: &b.readBackend,
+		Interrupter: b,
+	})
+}
+
+// TestInterruptViaHubReachesTheHubsAgent: the stop is delivered to the hub's
+// agent, and stdout is the same object the local path prints — a script that
+// parses `{"ok":true,"session_id":…}` keeps working when pointed at a hub.
+func TestInterruptViaHubReachesTheHubsAgent(t *testing.T) {
+	b := &stopBackend{}
+	url := interruptHub(t, b)
+
+	out, err := captureStdout(t, func() error {
+		_, inner := captureStderr(t, func() error {
+			return Run([]string{"interrupt", "--hub", url, "--token", "tok", "--id", "s-live"})
+		})
+		return inner
+	})
+	if err != nil {
+		t.Fatalf("interrupt --hub: %v", err)
+	}
+	if want := "{\"ok\":true,\"session_id\":\"s-live\"}\n"; out != want {
+		t.Fatalf("stdout = %q, want %q", out, want)
+	}
+	b.mu.Lock()
+	stopped := append([]string(nil), b.stopped...)
+	b.mu.Unlock()
+	if len(stopped) != 1 || stopped[0] != "s-live" {
+		t.Fatalf("the hub's agent was asked to stop %v, want [s-live]", stopped)
+	}
+}
+
+// TestInterruptViaHubSaysWhenTheAgentCannotStop: codex/claude/herdr cannot stop
+// a turn, and the hub answers 501 for them. A stop that did not happen must not
+// print ok — the CLI prints the hub's own words and exits non-zero.
+func TestInterruptViaHubSaysWhenTheAgentCannotStop(t *testing.T) {
+	b := &readBackend{}
+	// No Interrupter: the hub advertises interrupt=false and answers 501.
+	url := oneHub(t, b)
+
+	out, err := captureStdout(t, func() error {
+		_, inner := captureStderr(t, func() error {
+			return Run([]string{"interrupt", "--hub", url, "--token", "tok", "--id", "s1"})
+		})
+		return inner
+	})
+	if err == nil {
+		t.Fatal("a hub that cannot interrupt answered success")
+	}
+	if !strings.Contains(err.Error(), "cannot interrupt") {
+		t.Fatalf("err = %v, want the hub's own reason", err)
+	}
+	if out != "" {
+		t.Fatalf("refused but printed %q", out)
+	}
+}
+
+// TestInterruptViaHubRefusesTheHermesEndpointFlags: --hermes-url names a service
+// this process would talk to, so with --hub it is refused instead of ignored.
+func TestInterruptViaHubRefusesTheHermesEndpointFlags(t *testing.T) {
+	b := &stopBackend{}
+	url := interruptHub(t, b)
+
+	for _, extra := range [][]string{
+		{"--hermes-url", "http://127.0.0.1:9411"},
+		{"--hermes-token", "abc"},
+	} {
+		args := append([]string{"interrupt", "--hub", url, "--token", "tok", "--id", "s1"}, extra...)
+		out, err := captureStdout(t, func() error {
+			_, inner := captureStderr(t, func() error { return Run(args) })
+			return inner
+		})
+		if err == nil || !strings.Contains(err.Error(), extra[0]) {
+			t.Fatalf("%v: err = %v, want a refusal naming the flag", extra, err)
+		}
+		if out != "" {
+			t.Fatalf("%v: refused but printed %q", extra, out)
+		}
+	}
+	// The hub must not have been touched: the flag is refused before the call.
+	b.mu.Lock()
+	stopped := len(b.stopped)
+	b.mu.Unlock()
+	if stopped != 0 {
+		t.Fatalf("a refused command reached the hub's agent (%d stops)", stopped)
+	}
+}
+
+// TestInterruptViaHubNeedsAnID: --id is required before anything is sent, so a
+// missing id never turns into "stop whatever is running".
+func TestInterruptViaHubNeedsAnID(t *testing.T) {
+	b := &stopBackend{}
+	url := interruptHub(t, b)
+
+	_, err := captureStdout(t, func() error {
+		_, inner := captureStderr(t, func() error {
+			return Run([]string{"interrupt", "--hub", url, "--token", "tok"})
+		})
+		return inner
+	})
+	if err == nil || !strings.Contains(err.Error(), "--id is required") {
+		t.Fatalf("err = %v, want the --id required error", err)
+	}
+	b.mu.Lock()
+	stopped := len(b.stopped)
+	b.mu.Unlock()
+	if stopped != 0 {
+		t.Fatalf("an id-less interrupt reached the hub's agent (%d stops)", stopped)
+	}
+}
+
+// TestInterruptViaHubUsesTheHubAgentsName: only an explicit --agent names one of
+// the hub's agents, and that name goes into the path — the id must be stopped on
+// that agent, not on the hub's primary.
+func TestInterruptViaHubUsesTheHubAgentsName(t *testing.T) {
+	b := &stopBackend{}
+	url := interruptHub(t, b)
+
+	_, err := captureStdout(t, func() error {
+		_, inner := captureStderr(t, func() error {
+			return Run([]string{"interrupt", "--hub", url, "--token", "tok", "--agent", "other", "--id", "s1"})
+		})
+		return inner
+	})
+	// A single-agent hub has no mounted agent called "other", so the path was
+	// built with the name (not dropped): the hub says there is no such agent.
+	if err == nil || !strings.Contains(err.Error(), "no such agent") {
+		t.Fatalf("err = %v, want the hub's no-such-agent answer", err)
+	}
+	b.mu.Lock()
+	stopped := len(b.stopped)
+	b.mu.Unlock()
+	if stopped != 0 {
+		t.Fatalf("--agent other interrupted the primary agent (%d stops)", stopped)
+	}
+}

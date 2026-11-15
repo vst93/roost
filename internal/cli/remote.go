@@ -8,12 +8,16 @@ package cli
 // process: that only ever answers about *this* machine, so a person sitting on
 // laptop B could not look at the agents on machine A unless the app happened to
 // be open there, and the hub — the thing built for exactly that — was reachable
-// only by `agents` / `approvals` / `approve` / `token` / `interrupt`.
+// only by `agents` / `approvals` / `approve` / `token`.
 //
 // `--hub` closes that: same commands, same JSON on stdout, the data comes from
 // whatever agent the hub serves. Nothing local is opened, no adapter is built,
 // and no file is touched, so a hub command on a machine with no agents of its
 // own behaves exactly like one on a machine with all of them.
+//
+// M41-C7 brings `interrupt` along, so every command that can act on a session
+// now works against a remote hub; with it gone, a person who could watch a turn
+// in the app still could not stop it over ssh.
 //
 // The output contract is deliberate: a hub answer is unwrapped before it is
 // printed, so `roostd sessions --hub X` and `roostd sessions` print the same
@@ -271,6 +275,39 @@ func sendViaHub(ctx context.Context, hf hubFlags, name, cmd string, req sendVia)
 		}
 	}
 	return nil
+}
+
+// interruptViaHub is `roostd interrupt --hub`: the same stop, delivered to the
+// hub's agent (M41-C7). The hub answers `{ok, session_id}`, and that is exactly
+// the shape the local path prints, so stdout stays the bytes a script already
+// parses (`{"ok":true,"session_id":"…"}`) whether the turn is here or there.
+//
+// A hub whose agent cannot stop a turn answers 501 `unsupported`; that surfaces
+// as the hub's own words ("this adapter cannot interrupt a turn") rather than a
+// silent success — a stop that did not happen must never look like one.
+func interruptViaHub(ctx context.Context, hf hubFlags, name, cmd, id string) error {
+	prefix, err := hubPrefix(name, cmd)
+	if err != nil {
+		return err
+	}
+	path := prefix + "/sessions/" + url.PathEscape(id) + "/interrupt"
+	body, err := hubCall(ctx, hf.url, hubToken(hf.token), http.MethodPost, path, nil)
+	if err != nil {
+		return err
+	}
+	var v struct {
+		OK        bool   `json:"ok"`
+		SessionID string `json:"session_id"`
+	}
+	if err := json.Unmarshal(body, &v); err != nil {
+		return fmt.Errorf("%s: hub returned non-JSON: %w", cmd, err)
+	}
+	if !v.OK {
+		// A 200 without ok would otherwise print a success nobody claimed.
+		return fmt.Errorf("%s: hub answered without ok for session %s", cmd, id)
+	}
+	fmt.Fprintf(os.Stderr, "hub: channel service %s\n", strings.TrimRight(hf.url, "/"))
+	return emit(map[string]any{"ok": true, "session_id": id})
 }
 
 // sendVia is what sendViaHub needs from the parsed `send` flags: no adapter, no
