@@ -382,6 +382,57 @@ func TestAppLiveResubscribedRefreshes(t *testing.T) {
 	}
 }
 
+// TestAppLiveReconnectsAfterSilence: a stream that simply stops talking is dead
+// even though the transport never says so (M38-B7). A half-open connection — a
+// laptop that changed networks, a NAT that dropped the flow — produces no error
+// and no EOF, so without the idle watchdog the feed would sit on it forever and
+// every status dot would freeze. The hub's heartbeat is the only thing that can
+// tell "quiet" from "gone", so its absence has to be a decision this side
+// makes; and the reconnect has to resume from Last-Event-ID, not start over.
+func TestAppLiveReconnectsAfterSilence(t *testing.T) {
+	fastBackoff(t)
+	oldIdle := liveIdle
+	liveIdle = 80 * time.Millisecond
+	t.Cleanup(func() { liveIdle = oldIdle })
+
+	resumed := make(chan string, 8)
+	hub := newLiveHub(t, []proto.Session{
+		{ID: "s1", Agent: "herdr", Title: "Fix the build", Status: proto.StatusIdle},
+	}, func(w http.ResponseWriter, fl http.Flusher, r *http.Request, n int) {
+		resumed <- r.Header.Get("Last-Event-ID")
+		if n == 1 {
+			// One frame with a known id, then silence: no frames and, crucially,
+			// no `: ping` either. That is a connection nobody is on the other end
+			// of, which is what the watchdog exists to notice.
+			_, _ = io.WriteString(w, "id: 7\nevent: status\ndata: {\"type\":\"status\",\"session_id\":\"s1\",\"text\":\"idle→working\"}\n\n")
+			fl.Flush()
+		}
+		<-r.Context().Done()
+	})
+
+	feed := newLiveFeed(hub.URL, "tok", "/api/v1", liveHandlers{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); feed.run(ctx) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	waitFor(t, hub.opened, "the feed's first connection")
+	if got := <-resumed; got != "" {
+		t.Errorf("first connection's Last-Event-ID = %q, want none", got)
+	}
+	// The watchdog (80 ms of silence) plus the backoff has to bring it back.
+	waitFor(t, hub.opened, "a reconnect after the stream went silent")
+	if got := <-resumed; got != "7" {
+		t.Errorf("reconnect's Last-Event-ID = %q, want 7 (resume, not a fresh stream)", got)
+	}
+	if _, streams := hub.counts(); streams < 2 {
+		t.Errorf("event streams served = %d, want at least 2", streams)
+	}
+}
+
 // TestAppLiveStopsWithTheWindow: closing the window closes the connection — the
 // hub sees its request end, and the feed's goroutine is gone (which is what
 // -race and the goroutine count in a long run would notice otherwise).

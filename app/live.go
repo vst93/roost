@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/asuka/ui"
@@ -46,6 +47,28 @@ var (
 	liveBackoffMin = 1 * time.Second
 	liveBackoffMax = 30 * time.Second
 )
+
+// liveIdle is how long one connection may carry nothing at all — not a frame,
+// not even a heartbeat comment — before the window treats it as dead and
+// reconnects (M38-B7).
+//
+// Silence is not an error the transport reports. A half-open connection never
+// produces a read error: a laptop that changed Wi-Fi, a NAT that forgot the
+// flow, a browser tab the OS put to sleep, a cable pulled out on the far side.
+// Without this the feed sat on a socket with nobody on the other end and every
+// status dot froze until the window was restarted — the browser smoke test hit
+// exactly that (Chromium's offline emulation keeps the request pending, so the
+// app never saw an error and never reconnected).
+//
+// The hub sends `: ping` every Heartbeat (15 s by default), so three of them
+// missing is a fact rather than a guess. A hub started with a larger
+// `--heartbeat` is reconnected every liveIdle; that is cheap (the reconnect
+// carries Last-Event-ID, so the hub replays from its ring and the session list
+// is not re-read) and the app has no way to ask a hub for its heartbeat.
+//
+// It is a variable for the same reason as the backoff: a test sets it to
+// milliseconds.
+var liveIdle = 45 * time.Second
 
 // liveMaxFrame caps one line of the stream. A status frame is ~200 bytes; a
 // megabyte is "not a roost hub" territory, and the cap is what keeps a broken
@@ -79,6 +102,9 @@ type liveFeed struct {
 	// min and max are the backoff's bounds (liveBackoffMin/Max; a test sets
 	// them to milliseconds).
 	min, max time.Duration
+	// idle is how long a connection may stay silent before it is presumed dead
+	// (liveIdle; a test sets it to milliseconds).
+	idle time.Duration
 
 	// Stats, for the report and for a log line when something is off. The feed
 	// has its own goroutine, so they are read under mu.
@@ -106,6 +132,7 @@ func newLiveFeed(base, token, apiRoot string, on liveHandlers) *liveFeed {
 		on:      on,
 		min:     liveBackoffMin,
 		max:     liveBackoffMax,
+		idle:    liveIdle,
 	}
 }
 
@@ -150,7 +177,12 @@ func (f *liveFeed) run(ctx context.Context) {
 // how many complete frames it carried, which is what tells a working connection
 // from one that was refused (0 frames, an error at once).
 func (f *liveFeed) stream(ctx context.Context) (frames int, err error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.base+f.apiRoot+"/events", nil)
+	// This connection gets its own cancel: the watchdog below uses it to end a
+	// read that is never going to return, without touching the feed's own ctx
+	// (the goroutine that runs it must survive a dead connection).
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	req, err := http.NewRequestWithContext(sctx, http.MethodGet, f.base+f.apiRoot+"/events", nil)
 	if err != nil {
 		return 0, err
 	}
@@ -181,6 +213,19 @@ func (f *liveFeed) stream(ctx context.Context) (frames int, err error) {
 	f.connects++
 	f.mu.Unlock()
 
+	// The watchdog (M38-B7): a stream that stops talking has to be noticed by
+	// this side, because no transport will notice for us. It is reset by every
+	// line that arrives — heartbeats included, which is why the hub's `: ping`
+	// is not decoration. When it fires, silent is set first so the error this
+	// function returns says "no data" instead of a bare "context canceled".
+	var silent atomic.Bool
+	watchdog := time.AfterFunc(f.idle, func() {
+		silent.Store(true)
+		cancel()              // abort the request
+		_ = resp.Body.Close() // and the body, for a transport that ignores the abort
+	})
+	defer watchdog.Stop()
+
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 0, 4096), liveMaxFrame)
 	var (
@@ -188,6 +233,7 @@ func (f *liveFeed) stream(ctx context.Context) (frames int, err error) {
 		data  []byte
 	)
 	for sc.Scan() {
+		watchdog.Reset(f.idle)
 		line := sc.Text()
 		switch {
 		case line == "":
@@ -223,7 +269,13 @@ func (f *liveFeed) stream(ctx context.Context) (frames int, err error) {
 		}
 	}
 	if err := sc.Err(); err != nil {
+		if silent.Load() {
+			return frames, fmt.Errorf("hub: no data for %s (connection presumed dead)", f.idle)
+		}
 		return frames, err
+	}
+	if silent.Load() {
+		return frames, fmt.Errorf("hub: no data for %s (connection presumed dead)", f.idle)
 	}
 	return frames, io.EOF
 }

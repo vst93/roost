@@ -29,6 +29,7 @@
 // read-only (`--agent codex` reads jsonl, never a database — D0 rule 5).
 
 import http from 'node:http';
+import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -123,6 +124,50 @@ function serve(root) {
     });
   });
   return new Promise((r) => srv.listen(webPort, '127.0.0.1', () => r(srv)));
+}
+
+// --- a socket-level proxy the test can reset --------------------------------
+// A TCP break is the one failure an app cannot read: an RST gives it a failed
+// read and nothing else — no `: watch closed`, no EOF, not a single byte. The
+// browser talks to this proxy, so reset() can destroy every pipe between it and
+// the hub at the socket level (resetAndDestroy = RST) instead of asking either
+// end to close politely.
+function tcpProxy(target) {
+  const sockets = new Set();
+  const server = net.createServer((client) => {
+    const upstream = net.connect(target, '127.0.0.1');
+    for (const s of [client, upstream]) {
+      sockets.add(s);
+      s.on('error', () => {});
+      s.on('close', () => sockets.delete(s));
+    }
+    client.pipe(upstream);
+    upstream.pipe(client);
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      resolve({
+        port: server.address().port,
+        // reset kills what is open now and returns how many sockets it took.
+        reset() {
+          let n = 0;
+          for (const s of [...sockets]) {
+            sockets.delete(s);
+            n++;
+            try {
+              s.resetAndDestroy();
+            } catch {
+              s.destroy();
+            }
+          }
+          return n;
+        },
+        close() {
+          server.close();
+        },
+      });
+    });
+  });
 }
 
 // --- a real hub, read-only over the agent's own files ---
@@ -291,6 +336,11 @@ if (!fs.existsSync(path.join(webDir, 'index.html'))) {
 
 const srv = await serve(webDir);
 const hub = await startHub();
+// The browser talks to the hub through a proxy this test can reset at the socket
+// level. Only the scripted-hub run mounts it: the real-adapter runs (codex,
+// claude) keep one hop less between the window and the hub.
+const proxy = fakeHub ? await tcpProxy(hubPort) : null;
+const browserHub = `http://127.0.0.1:${proxy ? proxy.port : hubPort}`;
 let browser;
 try {
   if (!(await waitHealthz())) {
@@ -303,9 +353,25 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
   const pageErrors = [];
   const consoleErrors = [];
+  // The reset section takes the browser's sockets away on purpose; Chromium
+  // reports every fetch killed that way (including the app's own retries) at
+  // error level. Those lines are the test's own doing, so they are counted apart
+  // instead of being allowed to pass as "the app is broken".
+  const netNoise = [];
+  let brokeSockets = false;
   const appLogs = [];
   const responses = [];
-  page.on('pageerror', (e) => pageErrors.push(e.message));
+  page.on('pageerror', (e) => {
+    // A fetch killed by an RST rejects without a handler on the JS side, and the
+    // browser reports that as an uncaught error even though the app handled it
+    // (app/live.go logs and retries). Same reason as netNoise below: which lines
+    // this run is allowed to create is decided by the run, not by the pattern.
+    if (/^(network error|Failed to fetch|Load failed)/.test(e.message)) {
+      netNoise.push(e.message);
+      return;
+    }
+    pageErrors.push(e.message);
+  });
   const seen = [];
   page.on('response', (r) => {
     const hit = { status: r.status(), url: r.url() };
@@ -323,6 +389,10 @@ try {
       appLogs.push(t);
       return;
     }
+    if (/net::ERR_(INTERNET_DISCONNECTED|CONNECTION_RESET|CONNECTION_CLOSED|EMPTY_RESPONSE|FAILED)/.test(t)) {
+      netNoise.push(t);
+      return;
+    }
     consoleErrors.push(t);
   });
 
@@ -338,7 +408,7 @@ try {
   const tokenField = page.locator('input.asuka-field').nth(1);
   log((await hubField.count()) > 0 && (await tokenField.count()) > 0, 'settings shows Hub URL + Token fields');
 
-  await hubField.fill(`http://127.0.0.1:${hubPort}`);
+  await hubField.fill(browserHub);
   await tokenField.fill(token);
   await press(page, 'Save');
   await page.waitForTimeout(400);
@@ -590,6 +660,127 @@ try {
     log(afterDrop.subscribers > 0, 'the fresh feed is subscribed', `${afterDrop.subscribers} subscriber(s)`);
     log(await hasLine(page, 'Idle'), 'a frame pushed after the reconnect still moves the row');
 
+    // --- the socket under the browser is reset ----------------------------
+    // The section above ended the stream politely: the agent closed its watch,
+    // the hub wrote `: watch closed`, and the hole that left was reported as
+    // `resubscribed`. Two things still had no browser evidence (M36-B5,
+    // M37-B6): a break at the *browser's* end — an RST, so the app gets no
+    // frame and no EOF, only a failed read — and the case where the hub *can*
+    // prove continuity, so the frames that landed while the window was away are
+    // replayed instead of thrown away. Those are two different code paths on
+    // both sides, and the observable difference is one line: a resubscribed
+    // window re-reads the session list, a resumed one must not.
+    const approvalsReads = () => seen.filter((r) => /\/approvals$/.test(r.url)).length;
+    // The request objects let this section read what actually went out (the
+    // resume header) instead of inferring it from the hub's answers.
+    const resumeAttempts = [];
+    const watchRequest = (req) => {
+      if (req.url().includes('/api/v1/events')) resumeAttempts.push(req);
+    };
+    page.on('request', watchRequest);
+
+    const readsBeforeReset = sessionReads();
+    const approvalsBeforeReset = approvalsReads();
+    const eventsBeforeReset = eventsReads();
+
+    log((await fakeState()).subscribers > 0, 'the feed is subscribed before the socket dies');
+    brokeSockets = true;
+    // Ten resets, 200 ms apart: the first kills the open stream and the rest
+    // kill the reconnects, so the blackout is long enough to be real. One reset
+    // alone would leave a sub-second window in which a frame cannot honestly be
+    // called "missed".
+    let resets = 0;
+    for (let i = 0; i < 10; i++) {
+      resets += proxy.reset();
+      if (i === 3) {
+        // The agent side is untouched by the browser's socket: a request lands
+        // and a status follows, both while nobody is reading them. The hub's
+        // ring keeps them (M17-H8) — which is the only reason replaying them is
+        // possible at all.
+        const missedApproval = await post('/__fake/emit', {
+          what: 'blocked',
+          request_id: 'req-socket',
+          prompt: 'approve: rotate the deploy key',
+        });
+        const missedStatus = await post('/__fake/emit', { what: 'status', status: 'done' });
+        log(
+          missedApproval.emitted?.type === 'status' && missedStatus.emitted?.type === 'status',
+          'two frames were produced while the window was not reading',
+          `agent side reached ${missedStatus.subscribers} subscriber(s)`,
+        );
+      }
+      await page.waitForTimeout(200);
+    }
+    log(resets > 0, 'the sockets under the browser were reset, not closed politely', `${resets} socket(s)`);
+    const missedState = await fakeState();
+    log(
+      missedState.status === 'done' && missedState.pending.some((p) => p.request_id === 'req-socket'),
+      'the agent holds both facts itself, not only in a frame that may be lost',
+      `status ${missedState.status}`,
+    );
+
+    // The way back: the app retries on its own (1 s, then 2, 4 …), and the first
+    // attempt that survives is the assertion.
+    const markReset = seen.length;
+    let resumed = false;
+    for (const until = Date.now() + 30000; Date.now() < until; ) {
+      if (seen.slice(markReset).some((r) => r.status === 200 && r.url.includes('/api/v1/events'))) {
+        resumed = true;
+        break;
+      }
+      await page.waitForTimeout(150);
+    }
+    log(
+      resumed,
+      'the window reconnected by itself once the resets stopped',
+      `${eventsBeforeReset} → ${eventsReads()} /events request(s)`,
+    );
+    log((await fakeState()).subscribers > 0, 'the hub has the window back on the feed');
+
+    // It asked to resume rather than to start over: that header is the whole
+    // difference between "give me what I missed" and "start from now".
+    const sent = await Promise.all(
+      resumeAttempts.map((r) => r.allHeaders().then((h) => h['last-event-id'] || '', () => '')),
+    );
+    page.off('request', watchRequest);
+    const resumedIDs = sent.filter((v) => /^\d+$/.test(v.trim()));
+    log(
+      resumedIDs.length > 0,
+      'the reconnect carried Last-Event-ID, so it asked for the gap',
+      resumedIDs.length ? `last-event-id: ${resumedIDs[resumedIDs.length - 1]}` : 'no resume header seen',
+    );
+
+    // The gap was filled, in order: the request that landed during the blackout,
+    // its own words, then the status that followed it.
+    log(
+      await waitForText(page, /approval · req-socket/),
+      'a request that landed during the blackout reached the panel',
+    );
+    log(await waitForText(page, /rotate the deploy key/), "with the agent's own words for it");
+    log(await hasLine(page, 'Done'), 'and the status frame that came after it was applied too');
+
+    // …and the panel went and asked, which is the app acting on a replayed frame
+    // rather than merely painting one.
+    log(
+      approvalsReads() > approvalsBeforeReset,
+      'the replayed frame carried a request id, so the panel read /approvals',
+      `${approvalsBeforeReset} → ${approvalsReads()} read(s)`,
+    );
+
+    // The difference from the sections above, stated as one line: continuity was
+    // proven, so nothing had to be re-read. A window that re-reads here has
+    // thrown away frames the hub was holding for it.
+    log(
+      sessionReads() === readsBeforeReset,
+      'the hub could prove continuity: the session list was NOT re-read',
+      `${readsBeforeReset} → ${sessionReads()} read(s)`,
+    );
+
+    // Control: the resumed connection is a live feed, not a one-off replay.
+    const afterReset = await post('/__fake/emit', { what: 'status', status: 'idle' });
+    log(afterReset.subscribers > 0, 'the resumed feed is subscribed', `${afterReset.subscribers} subscriber(s)`);
+    log(await hasLine(page, 'Idle'), 'a frame pushed after the blackout still moves the row');
+
     // --- two agents, two feeds, one window --------------------------------
     // M20-H11 gave every served agent its own surface and its own feed. The Go
     // tests prove the routing; what a browser adds is the client half: when the
@@ -818,7 +1009,24 @@ try {
     unexpected.slice(0, 3).map((r) => `${r.status} ${r.url}`).join(' | '),
   );
   log(consoleErrors.length === 0, 'no console errors', consoleErrors.slice(0, 2).join(' | '));
-  const badLogs = appLogs.filter((l) => /error|failed|refused|panic/i.test(l));
+  log(
+    netNoise.length === 0 || brokeSockets,
+    'the only network errors were the resets this run created',
+    `${netNoise.length} line(s)`,
+  );
+  // The feed says "(retrying)" whenever a connection dies without a clean end —
+  // which is exactly what the reset section does on purpose. Those lines are
+  // checked as a fact instead: they must not appear unless this run broke a
+  // socket itself.
+  const retryLogs = appLogs.filter((l) => /live events: .*\(retrying\)/.test(l));
+  log(
+    retryLogs.length === 0 || brokeSockets,
+    'the only feed errors were the resets this run created',
+    `${retryLogs.length} line(s)`,
+  );
+  const badLogs = appLogs.filter(
+    (l) => /error|failed|refused|panic/i.test(l) && !/live events: .*\(retrying\)/.test(l),
+  );
   log(badLogs.length === 0, `app log says nothing failed (${appLogs.length} lines)`, badLogs.slice(0, 2).join(' | '));
 } catch (e) {
   log(false, 'smoke run', e.message);
@@ -826,6 +1034,7 @@ try {
   if (browser) await browser.close();
   srv.close();
   hub.child.kill('SIGTERM');
+  if (proxy) proxy.close();
   // The binary's temp dir goes too: a smoke run must leave nothing behind.
   if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
 }
