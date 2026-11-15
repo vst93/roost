@@ -340,6 +340,7 @@ func (c *Conn) Call(ctx context.Context, method string, params any) (json.RawMes
 	if params != nil {
 		req["params"] = params
 	}
+	traceOut("call", method, id)
 	if err := c.writeFrame(req); err != nil {
 		return nil, err
 	}
@@ -458,6 +459,7 @@ func (c *Conn) readLoop() {
 		if err := json.Unmarshal(data, &f); err != nil {
 			continue // not JSON: nothing to dispatch, and never fatal
 		}
+		traceIn(f, len(data))
 		c.dispatch(f)
 	}
 }
@@ -529,11 +531,13 @@ func (c *Conn) answer(req Request) {
 	}
 	resp := map[string]any{"jsonrpc": "2.0", "id": req.ID}
 	if err != nil {
+		traceOut("decline", req.Method, req.ID)
 		resp["error"] = map[string]any{
 			"code":    declineCode,
 			"message": "roost: " + err.Error(),
 		}
 	} else {
+		traceOut("answer", req.Method, req.ID)
 		if result == nil {
 			result = map[string]any{}
 		}

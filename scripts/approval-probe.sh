@@ -24,6 +24,9 @@
 #      success — roost can only show what the service asks it to show.
 #   1  something broke (instance never ready, hub never up, send failed, a card
 #      appeared but the answer was refused)
+#   3  the environment cannot host a throwaway instance: the user's own
+#      `hermes dashboard`/`serve` owns this host, and Hermes refuses a second
+#      one. Not a roost result either way.
 #
 # Exit 2 is the *expected* result on a machine with `approvals.mode: smart` or
 # `off`; it is reported as a skip, never as a pass.
@@ -137,6 +140,15 @@ for _ in $(seq 1 240); do
   sleep 0.25
 done
 [ "$ready" = 1 ] || {
+  # A host can only be served once. If the user's own `hermes dashboard`/`serve`
+  # is up, Hermes refuses a second instance outright — that is the environment,
+  # not a roost failure, and it must not be read as one (D0 rule 1: never touch
+  # the user's instance to make a probe pass).
+  if grep -q "is already served by PID" "$tmp/serve.log" 2>/dev/null; then
+    echo "approval-probe: BLOCKED another hermes owns this host: $(grep -m1 -o 'already served by PID [0-9]*[^.]*' "$tmp/serve.log")"
+    echo "     a second instance cannot start while it runs; this probe never touches yours"
+    exit 3
+  fi
   echo "approval-probe: hermes serve never became ready: $(tail -c 300 "$tmp/serve.log" | tr '\n' ' ')" >&2
   exit 1
 }
@@ -243,7 +255,12 @@ try:
   d = json.load(sys.stdin); print(d.get("count", len(d.get("approvals") or [])))
 except Exception: print(0)')
   if [ "${n:-0}" -gt 0 ]; then card=$body; break; fi
-  kill -0 "$send_pid" 2>/dev/null || [ "$i" -ge 3 ] && {
+  # M48: this used to read ``kill -0 || [ $i -ge 3 ] && { … }``, which shell
+  # parses as ``(kill || i>=3) && …`` — it gave up after ~6 s on every run, and
+  # a cold agent takes far longer than that to reach the tool call. The card
+  # was there; the probe stopped looking. The condition is now "the turn ended
+  # AND we have looked at least a few times", which is what the comment meant.
+  if [ "$i" -ge 3 ] && ! kill -0 "$send_pid" 2>/dev/null; then
     # The turn ended; one more look, then stop waiting.
     body=$(curl -sS "$huburl/api/v1/approvals" -H "Authorization: Bearer $ht" 2>/dev/null)
     n=$(printf '%s' "$body" | python3 -c 'import json,sys
@@ -252,7 +269,7 @@ try:
 except Exception: print(0)')
     [ "${n:-0}" -gt 0 ] && { card=$body; }
     break
-  }
+  fi
   sleep 2
 done
 wait "$send_pid" 2>/dev/null
@@ -296,10 +313,14 @@ python3 - "$card" <<'PY'
 import json,sys
 d = json.loads(sys.argv[1])
 one = (d.get("approvals") or [])[0]
-print("card: id=%s kind=%s choices=%s" % (one.get("id"), one.get("kind"), ",".join(one.get("choices") or [])))
-print("      command=%r" % (one.get("command"),))
+# Field names are proto.Approval's, not Hermes': the hub re-encodes every
+# request as {request_id, kind, prompt, choices}. Reading "id"/"command" (as the
+# first version did) finds nothing on a card that is right there — one of the
+# two reasons M47 could not answer the card it had.
+print("card: id=%s kind=%s choices=%s" % (one.get("request_id"), one.get("kind"), ",".join(one.get("choices") or [])))
+print("      prompt=%r" % ((one.get("prompt") or "")[:120],))
 PY
-rid=$(printf '%s' "$card" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("approvals") or [{}])[0].get("id",""))')
+rid=$(printf '%s' "$card" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("approvals") or [{}])[0].get("request_id",""))')
 choices=$(printf '%s' "$card" | python3 -c 'import json,sys; print(",".join((json.load(sys.stdin).get("approvals") or [{}])[0].get("choices") or []))')
 for want in once deny; do
   case ",$choices," in
