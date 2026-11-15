@@ -269,4 +269,6 @@ roost/
 
 | **M7-H2** | 审批可回答：`proto.Approval` + 可选接口 `Interrupter`/`Approver`；Hermes `Pending()`（去重、带 choices）；hub `/api/v1/approvals`(GET/POST) 与 `/sessions/{id}/interrupt`（无能力 → 501，未知 id → 404，`choice`/`answers` 互斥 400）；CLI `approvals`/`approve` 走 hub、`interrupt` 直连 | 见本节提交 | 11 包测试全绿、`state.db` 0；hermes 用例断言 Pending 1 条/四 choices/答后清空/再答 `ErrNoRequest`；hub 8 用例（含 501/404/400/405）；本机 9119：hub `/approvals` → `{"approvals":[],"count":0}`，bogus id → 404 原文，无 token → 401；另修既有 flake：app `TestAppSendTurn` 加 `waitTurns`（`-count=30` 全过、`-race ./app/` 过，只改测试）；真机端到端批准未跑（需真 turn，见盲区）。详见 [`docs/M7-H2.md`](M7-H2.md) |
 
+| **M10-C2** | 适配器·Claude Code（只读）：`internal/agent/claude`（`history.jsonl` + `transcripts/*.jsonl` 合并、行号游标、torn 行跳过）、`--agent claude` 贯穿 CLI 与 serve；`Send`/`Search` 明确拒绝、状态恒 `unknown` | 见本节提交 | 10 个新用例（合并/排序/去重/limit、block 展开、增量游标、torn 行、路径穿越、只读前后 size+mtime 全等、无 transcript 的诚实报错）；真机 `~/.claude`：21 行会话、`transcript ses_…` 1 事件、history-only id 退出码 1 且报「history 只记输入」；`serve --agent claude` → healthz 200 / 带 token 200 / 无 token 401；读前后 `stat` diff 为空；`state.db` 0。详见 [`docs/M10-C2.md`](M10-C2.md) |
+
 **M3-H1 的架构修正**：Web(WASM) 端读不了 `state.db`（驱动无 js/wasm 构建），所以 §1.4 的「Web 端零成本兜底」不成立；Web 与移动端一样**必须经 hub**。这反过来加强了 D1：hub 不是可选优化，而是 Web/移动的唯一数据来源。

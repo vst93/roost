@@ -53,6 +53,7 @@ import (
 	"time"
 
 	"github.com/vst93/roost/internal/agent"
+	"github.com/vst93/roost/internal/agent/claude"
 	"github.com/vst93/roost/internal/agent/codex"
 	"github.com/vst93/roost/internal/agent/herdr"
 	"github.com/vst93/roost/internal/agent/hermes"
@@ -111,8 +112,8 @@ func usage() {
 	fmt.Fprint(os.Stderr, `roostd — roost hub (hermes over its service API | codex | herdr)
 
   roostd connect    --agent hermes [--hermes-url U] [--hermes-token T] [--json]
-  roostd sessions   --agent hermes|codex|herdr --json [--limit N] [--include-background]
-  roostd transcript --agent hermes|codex|herdr --id ID --json [--since-id N] [--limit N]
+  roostd sessions   --agent hermes|codex|herdr|claude --json [--limit N] [--include-background]
+  roostd transcript --agent hermes|codex|herdr|claude --id ID --json [--since-id N] [--limit N]
   roostd search     --agent hermes --q KW --json [--limit N]
   roostd send       --agent hermes|codex --id ID --text T [--json|--stream] [--timeout 300s]
   roostd send       --agent hermes|codex --new [--cwd DIR] --text T [--json|--stream] [--source L]
@@ -123,7 +124,7 @@ func usage() {
   roostd approve    --hub http://127.0.0.1:7799 --id REQ --choice once|session|always|deny
   roostd approve    --hub http://127.0.0.1:7799 --id REQ --answer qid=text [--answer qid2=text2]
   roostd interrupt  --agent hermes --id SESSION [--hermes-url U] [--hermes-token T]
-  roostd serve      --agent hermes|codex|herdr [--listen 127.0.0.1:7799] [--allow-non-loopback]
+  roostd serve      --agent hermes|codex|herdr|claude [--listen 127.0.0.1:7799] [--allow-non-loopback]
                     [--allow-origin O]... [--token T | --token-file PATH] [--send-timeout 10m]
                     [--hermes-url U] [--hermes-token T]
 
@@ -137,6 +138,14 @@ that starts it.
 The endpoint is resolved as: --hermes-url/--hermes-token, then
 $ROOST_HERMES_URL/$ROOST_HERMES_TOKEN, then ~/.config/roost/settings.json
 ({"hermes":{"url":…,"token":…}}, mode 0600), then http://127.0.0.1:9119.
+
+claude is read-only: it lists ~/.claude/history.jsonl and ~/.claude/transcripts
+(read-only, streamed, nothing cached) and declares no send surface, because
+Claude Code has no headless stream roost may drive without changing the
+person's configuration. History and transcripts are not joined — history keys
+sessions by uuid, transcripts are named ses_*.jsonl — so the sidebar says which
+source a session came from, and a history-only session's transcript says plainly
+that no transcript was written. $CLAUDE_CONFIG_DIR moves the root.
 
 codex reads ~/.codex/sessions (rollout JSONL) and drives 'codex exec --json';
 herdr is the TUI adapter: panes and status come from herdr's own socket API
@@ -190,7 +199,7 @@ type commonFlags struct {
 }
 
 func (c *commonFlags) register(fs *flag.FlagSet) {
-	fs.StringVar(&c.agent, "agent", hermes.AgentName, "agent adapter: hermes|codex|herdr")
+	fs.StringVar(&c.agent, "agent", hermes.AgentName, "agent adapter: hermes|codex|herdr|claude")
 	fs.BoolVar(&c.json, "json", false, "emit JSON (currently the only format)")
 	fs.StringVar(&c.hermesURL, "hermes-url", "", "Hermes service base URL (default $ROOST_HERMES_URL, then ~/.config/roost/settings.json, then http://127.0.0.1:9119)")
 	fs.StringVar(&c.hermesToken, "hermes-token", "", "Hermes dashboard session token (default $ROOST_HERMES_TOKEN, then ~/.config/roost/settings.json)")
@@ -225,6 +234,14 @@ func openAdapter(name string, hcfg hermesapi.Config) (agent.Adapter, func() erro
 			return nil, nil, err
 		}
 		return a, a.Close, nil
+	case claude.AgentName:
+		// Claude Code has no service either: the read side is ~/.claude
+		// (history.jsonl + transcripts/), read-only, no send.
+		a, err := claude.Open("")
+		if err != nil {
+			return nil, nil, err
+		}
+		return a, a.Close, nil
 	case herdr.AgentName:
 		// herdr has no database either: its state is behind its own server, and
 		// the read side is the CLI ($HERDR_BIN overrides the executable).
@@ -234,7 +251,7 @@ func openAdapter(name string, hcfg hermesapi.Config) (agent.Adapter, func() erro
 		}
 		return a, a.Close, nil
 	default:
-		return nil, nil, fmt.Errorf("unknown agent %q (known: %s, %s, %s)", name, hermes.AgentName, codex.AgentName, herdr.AgentName)
+		return nil, nil, fmt.Errorf("unknown agent %q (known: %s, %s, %s, %s)", name, hermes.AgentName, codex.AgentName, herdr.AgentName, claude.AgentName)
 	}
 }
 
