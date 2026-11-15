@@ -64,23 +64,6 @@ func ghostButton(label signal.Accessor[string], onPress func(), disabled signal.
 	)
 }
 
-// quietButton is the same look on a real platform button: a plain variant, the
-// secondary text color, no fill of its own (the platform adds its hover). The
-// Hub button is one, because the header's right corner is where the web's
-// automation finds it and a ui.Button is what keeps that corner's geometry.
-func quietButton(label string, onPress func()) ui.Node {
-	return ui.Button(ui.ButtonProps{
-		Title:   ui.Val(label),
-		OnPress: onPress,
-		Variant: ui.ButtonPlain,
-		Style: ui.Style{
-			Padding: ui.Symmetric(ghostPadV, ghostPadH),
-			Font:    fontButton,
-			Color:   theme.Text2,
-		},
-	})
-}
-
 // pill is a chip: a capsule of hover fill with 11px secondary text (§4).
 func pill(text signal.Accessor[string]) ui.Node {
 	return ui.View(ui.ViewProps{Style: ui.Style{
@@ -224,6 +207,12 @@ func sessionsPane(s *state) ui.Node {
 			ghostButton(ui.Val(refreshLabel), func() { s.loadSessions() }, nil),
 			ghostButton(ui.Val(newLabel), func() { s.newSession() }, s.sending),
 		),
+		// M3-H6 §1: the settings entry is the sidebar's, above the list. It was
+		// the header's "Hub" button; the hub is one of the two endpoints it now
+		// edits, not the whole of it.
+		ui.Row(ui.Style{Gap: space1, Align: ui.AlignCenter},
+			ghostButton(ui.Val(settingsLabel), func() { s.openSettings() }, nil),
+		),
 		ui.Show(s.loading, func() ui.Node {
 			return ui.Text(ui.Val("Loading…"), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1, Padding: ui.Symmetric(0, space1)})
 		}),
@@ -316,11 +305,18 @@ func sessionRow(s *state, item signal.Accessor[proto.Session]) ui.Node {
 
 // ── the right pane ─────────────────────────────────────────────────────────
 
-// header is the transcript's 44px strip: the session's title, the count, and
-// the two things that are not the transcript — the web's Hub panel and, in a
-// narrow window, the sidebar's toggle. It ends in a 1px rule.
+// header is the transcript's 44px strip: the session's title, the channel tag,
+// the count, and — in a narrow window — the sidebar's toggle. It ends in a 1px
+// rule.
 func header(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 	narrow := signal.Func(func() bool { return env.Get().Width < phoneWindow })
+	tag := signal.Func(func() string {
+		label := s.channel.Get()
+		if s.offline.Get() {
+			return offlineTag(label)
+		}
+		return label
+	})
 	return ui.Column(ui.Style{Gap: 0},
 		ui.Row(ui.Style{
 			Height:  ui.Pt(headerHeight),
@@ -334,76 +330,42 @@ func header(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 			ui.Text(signal.Func(func() string { return s.selectedTitle() }),
 				ui.Style{Font: fontHeader, Color: theme.Text, Lines: 1, Grow: 1}),
 			// D0 rule 8: which channel this window is on, left of the count. A
-			// fact, not a control: 11px tertiary, no press target.
-			ui.Show(signal.Func(func() bool { return s.channel.Get() != "" }), func() ui.Node {
-				return ui.Text(s.channel, ui.Style{Font: fontMeta, Color: theme.Text3, Lines: 1, Shrink: ui.NoShrink})
+			// fact, not a control: 11px tertiary, no press target. M3-H6 §4:
+			// the tag names the address, and says (offline) when nothing answers.
+			ui.Show(signal.Func(func() bool { return tag.Get() != "" }), func() ui.Node {
+				return ui.Text(tag, ui.Style{Font: fontMeta, Color: theme.Text3, Lines: 1, Shrink: ui.NoShrink})
 			}),
-			ui.Text(signal.Func(func() string { return rui.CountLabel(len(s.sessions.Get())) }),
-				ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1, Shrink: ui.NoShrink}),
-			ui.Show(ui.Val(s.hubPanel), func() ui.Node {
-				return quietButton(hubLabel, func() { s.toggleHub() })
+			// The count is a fact about the list. While nothing answered there is
+			// no list to count, and "0 sessions" would be a claim roost cannot
+			// make (M3-H6 §3).
+			ui.Show(signal.Func(func() bool { return !s.offline.Get() }), func() ui.Node {
+				return ui.Text(signal.Func(func() string { return rui.CountLabel(len(s.sessions.Get())) }),
+					ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1, Shrink: ui.NoShrink})
 			}),
 		),
 		hairline(),
 	)
 }
 
-// hubPanel is the hub settings: where the hub is, the token that unlocks it, and
-// Save. Saving stores both (localStorage on the web) and reconnects at once, so
-// the session list under it is the new hub's.
-func hubPanel(s *state) ui.Node {
-	return ui.View(ui.ViewProps{
-		Keys: ui.KeyMap{ui.Cmd("enter"): func() { s.saveHub() }},
-		Style: ui.Style{
-			Margin:       ui.Edges{Top: space3, Right: space4, Left: space4},
-			Padding:      ui.Symmetric(space3, space3),
-			Gap:          space2,
-			Background:   theme.Elevated,
-			CornerRadius: radiusRow,
-			BorderWidth:  hairlineWidth,
-			BorderColor:  theme.Hairline,
-		},
-	},
-		ui.TextField(ui.TextFieldProps{
-			Value:          s.hubURL,
-			Placeholder:    ui.Val(hubURLLabel),
-			Autocorrect:    ui.AutocorrectNo,
-			Autocapitalize: ui.CapitalizeNone,
-			Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text},
-		}),
-		ui.TextField(ui.TextFieldProps{
-			Value:          s.hubToken,
-			Placeholder:    ui.Val(hubTokenLabel),
-			Secure:         true,
-			Autocorrect:    ui.AutocorrectNo,
-			Autocapitalize: ui.CapitalizeNone,
-			OnSubmit:       func() { s.saveHub() },
-			Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text},
-		}),
-		ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
-			ghostButton(ui.Val(saveLabel), func() { s.saveHub() }, nil),
-			ui.Show(signal.Func(func() bool { return s.hubErr.Get() != "" }), func() ui.Node {
-				return ui.Text(s.hubErr, ui.Style{Font: fontMeta, Color: theme.Blocked, Lines: 2, Grow: 1})
-			}),
-		),
-	)
-}
-
 // transcriptPane is the right column: the header, the empty state or the
 // transcript, and the composer under both.
 func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
-	hasTarget := signal.Func(func() bool { return s.canCompose() })
+	online := signal.Func(func() bool { return !s.offline.Get() })
+	hasTarget := signal.Func(func() bool { return online.Get() && s.canCompose() })
 	return ui.Column(ui.Style{Grow: 1},
 		header(s, env),
-		ui.Show(ui.Val(s.hubPanel), func() ui.Node {
-			return ui.Show(s.hubOpen, func() ui.Node { return hubPanel(s) })
-		}),
 		// The web build with no hub yet: say what to do, not nothing. This is the
 		// state M3-H1 could only report as an error (docs/M3-H1.md §3.1).
 		ui.Show(signal.Func(func() bool { return !s.connected.Get() }), func() ui.Node {
 			return emptyState(hubNeededText, hubNeededHint)
 		}),
-		ui.Show(signal.Func(func() bool { return s.connected.Get() && !s.canCompose() }), func() ui.Node {
+		// M3-H6 §3: nothing answered at the endpoint. The guidance owns the main
+		// area — no list, no count, no composer under a transcript there is none
+		// of.
+		ui.Show(signal.Func(func() bool { return s.connected.Get() && s.offline.Get() }), func() ui.Node {
+			return connectPane(s)
+		}),
+		ui.Show(signal.Func(func() bool { return s.connected.Get() && online.Get() && !s.canCompose() }), func() ui.Node {
 			return emptyState(pickText, pickHint)
 		}),
 		ui.Show(hasTarget, func() ui.Node {
@@ -436,7 +398,7 @@ func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 				),
 			)
 		}),
-		composer(s),
+		ui.Show(online, func() ui.Node { return composer(s) }),
 	)
 }
 

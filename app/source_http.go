@@ -213,6 +213,17 @@ func (h *httpSource) do(ctx context.Context, method, path string, body, out any)
 	return nil
 }
 
+// unreachableError is "nothing answered at addr": the hub is not there at all.
+//
+// It is a type, not a sentence, because the window tells this failure apart from
+// every other one (M3-H6 §3): an unreachable endpoint shows the connect guidance
+// — the command that starts it and a Retry — while a rejected token or a broken
+// response keeps its own error line in the list. A string match on the message
+// would make that decision depend on wording.
+type unreachableError struct{ addr string }
+
+func (e *unreachableError) Error() string { return "hub unreachable: " + e.addr }
+
 // transportError names the two transport failures a person can act on: the hub
 // is not there, or it did not answer in time. Anything else keeps its Go text,
 // because guessing would hide a real cause (a bad certificate, a proxy).
@@ -229,7 +240,7 @@ func (h *httpSource) transportError(ctx context.Context, err error) error {
 	}
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) {
-		return fmt.Errorf("hub unreachable: %s", h.addr())
+		return &unreachableError{addr: h.addr()}
 	}
 	return fmt.Errorf("hub unreachable: %s (%v)", h.addr(), err)
 }

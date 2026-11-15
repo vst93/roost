@@ -5,25 +5,15 @@ import (
 	"strings"
 )
 
-// hubConfig is where the hub is and the token that unlocks it. It is the one
-// thing the HTTP source needs (docs/M4-H1.md §2) and the one thing the web
-// build's settings panel edits.
-type hubConfig struct {
-	// URL is the hub's base URL, e.g. http://127.0.0.1:7799. Normalized: a
-	// missing scheme becomes http://, one trailing slash is dropped.
-	URL string
-	// Token is the bearer token (docs/M4-H1.md §3.2).
-	Token string
-}
+// hubConfig (settings.go) is where the hub is and the token that unlocks it: the
+// one thing the HTTP source needs (docs/M4-H1.md §2) and one of the two
+// endpoints the settings panel edits. It is an `endpoint`, so the settings file
+// and the hub config are one shape.
 
-// configured reports whether the config can actually reach a hub. A hub with no
-// token answers 401 to everything, so "URL but no token" is not configured: the
-// web build shows its settings panel instead of a list that can never load.
-func (c hubConfig) configured() bool { return c.URL != "" && c.Token != "" }
-
-// hubKV is the browser's localStorage, narrowed to the two keys the hub
-// settings need. The desktop build has no store (nil): its hub comes from the
-// environment, so nothing is persisted behind the user's back.
+// hubKV is a two-key store for the hub settings: localStorage on the web, and —
+// from M3-H6 — roost's own settings file on the desktop (settings_desktop.go).
+// A nil store means "nothing is persisted": a test's fake, or a build whose
+// config dir cannot be resolved.
 type hubKV interface {
 	Get(key string) string
 	Set(key, value string) error

@@ -132,11 +132,11 @@ func TestWebConfigFromStore(t *testing.T) {
 	_ = store.Set(hubTokenKey, "stored-token")
 
 	cfg := webConfig(getenvFrom(nil), store)
-	if !cfg.hubPanel {
-		t.Error("the web build has no hub panel")
+	if cfg.showHermes {
+		t.Error("the web build offers a Hermes section: a browser cannot reach a loopback service")
 	}
-	if cfg.hub.URL != server.URL || cfg.hub.Token != "stored-token" {
-		t.Errorf("panel opens with %+v, want the stored pair", cfg.hub)
+	if cfg.settings.Hub.URL != server.URL || cfg.settings.Hub.Token != "stored-token" {
+		t.Errorf("panel opens with %+v, want the stored pair", cfg.settings.Hub)
 	}
 	src, ok := cfg.src.(*httpSource)
 	if !ok || src == nil {
@@ -165,20 +165,20 @@ func TestWebConfigWithoutHub(t *testing.T) {
 	if cfg.src != nil {
 		t.Errorf("src = %T, want nil with no hub configured", cfg.src)
 	}
-	if !cfg.hubPanel {
-		t.Error("the web build must show its hub panel")
+	if cfg.showHermes {
+		t.Error("the web build offers a Hermes section")
 	}
-	if _, err := cfg.connect(hubConfig{URL: "http://127.0.0.1:7799"}); !errors.Is(err, errHubIncomplete) {
+	if _, err := cfg.connectHub(endpoint{URL: "http://127.0.0.1:7799"}); !errors.Is(err, errHubIncomplete) {
 		t.Errorf("connect without a token = %v, want errHubIncomplete", err)
 	}
-	if _, err := cfg.connect(hubConfig{URL: "http://127.0.0.1:7799", Token: "t"}); err != nil {
+	if _, err := cfg.connectHub(endpoint{URL: "http://127.0.0.1:7799", Token: "t"}); err != nil {
 		t.Errorf("connect with both = %v, want a Source", err)
 	}
 
 	// Saving writes both keys, normalized.
 	store := &fakeStore{}
 	cfg = webConfig(getenvFrom(nil), store)
-	if err := cfg.save(hubConfig{URL: normalizeHubURL("127.0.0.1:7799"), Token: "t"}); err != nil {
+	if err := cfg.saveSettings(appSettings{Hub: endpoint{URL: normalizeHubURL("127.0.0.1:7799"), Token: "t"}}); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	if got := store.all(); got[hubURLKey] != "http://127.0.0.1:7799" || got[hubTokenKey] != "t" {

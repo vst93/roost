@@ -5,14 +5,16 @@ package main
 // as one read-only 11px tag, left of the session count; nothing about it is
 // clickable, because it is a fact, not a control.
 //
-// The three channels roost has today:
+// The tags roost has today (M3-H6 fixed the wording, and added "(offline)"):
 //
-//	local · hermes     the desktop's own connection to `hermes serve` on this machine
-//	hub · host:port    a roostd hub over HTTP (desktop with ROOST_HUB, or the web)
-//	local · herdr      the herdr adapter read directly, with no hub in between
+//	hermes · 127.0.0.1:9119    the desktop's own connection to `hermes serve`
+//	hub · 127.0.0.1:7799       a roostd hub over HTTP (desktop, or the web)
+//	local · herdr              the herdr adapter read directly, no hub between
+//
+// The address is host:port, never the whole URL: a token or a path in it must
+// not end up in a screenshot.
 
 import (
-	"net/url"
 	"strings"
 )
 
@@ -25,7 +27,8 @@ const (
 	channelNone channelKind = iota
 	// channelDirectHermes is the desktop's direct connection to the Hermes
 	// service on this machine (REST + WS, no roost hub in between). It was
-	// "local · hermes" since M7-H1 deleted the database path.
+	// "local · hermes" until M7-H1 deleted the database path; M3-H6 names the
+	// address, because "which Hermes?" is the question a tag answers.
 	channelDirectHermes
 	// channelDirectHerdr is the herdr TUI adapter, read directly (no hub). No
 	// build selects it yet — the herdr adapter is CLI-only (M6-H1) — and the
@@ -35,25 +38,33 @@ const (
 	channelHub
 )
 
-// The tag's fixed words. They are not translated and not abbreviated: "local"
-// means the window is reading this machine itself, "hub" means a daemon on some
+// The tag's fixed words. They are not translated and not abbreviated: "hermes"
+// means the window reads that service itself, "hub" means a daemon on some
 // machine answered.
 const (
-	localHermesLabel = "local · hermes"
-	localHerdrLabel  = "local · herdr"
-	hubLabelPrefix   = "hub · "
+	hermesLabelPrefix = "hermes · "
+	localHerdrLabel   = "local · herdr"
+	hubLabelPrefix    = "hub · "
+	// offlineSuffix is what the tag adds when nothing answered at that address
+	// (M3-H6 §4). It is a suffix, not a second tag: the channel is the same one,
+	// it is just not answering.
+	offlineSuffix = " (offline)"
 )
 
-// channelLabel is the header's tag for a channel: "local · hermes",
-// "local · herdr", "hub · 127.0.0.1:7799", or "" when there is no source yet.
-func channelLabel(kind channelKind, hubURL string) string {
+// channelLabel is the header's tag for a channel: "hermes · 127.0.0.1:9119",
+// "hub · 127.0.0.1:7799", "local · herdr", or "" when there is no source yet.
+// The URL it is given is the endpoint's: only its host:port is shown.
+func channelLabel(kind channelKind, url string) string {
 	switch kind {
 	case channelDirectHermes:
-		return localHermesLabel
+		if addr := endpointAddr(url); addr != "" {
+			return hermesLabelPrefix + addr
+		}
+		return strings.TrimSuffix(hermesLabelPrefix, " · ")
 	case channelDirectHerdr:
 		return localHerdrLabel
 	case channelHub:
-		if addr := hubAddr(hubURL); addr != "" {
+		if addr := endpointAddr(url); addr != "" {
 			return hubLabelPrefix + addr
 		}
 		return strings.TrimSuffix(hubLabelPrefix, " · ")
@@ -64,16 +75,24 @@ func channelLabel(kind channelKind, hubURL string) string {
 // channelTag is channelLabel for a config plus its Source: a config that names
 // no channel still gets the right tag from the Source it was handed (a test's
 // fake source names none and shows nothing, which is honest).
-func channelTag(src Source, kind channelKind, hubURL string) string {
+func channelTag(src Source, kind channelKind, url string) string {
 	if kind == channelNone {
 		kind = sourceChannel(src)
 	}
-	if kind == channelHub && hubURL == "" {
+	if url == "" {
 		if h, ok := src.(*httpSource); ok {
-			hubURL = h.base
+			url = h.base
 		}
 	}
-	return channelLabel(kind, hubURL)
+	return channelLabel(kind, url)
+}
+
+// offlineTag is the tag with "(offline)" on it, for a source nothing answered at.
+func offlineTag(tag string) string {
+	if tag == "" {
+		return ""
+	}
+	return tag + offlineSuffix
 }
 
 // localChannel is a Source that reads this machine directly and can say which
@@ -95,14 +114,4 @@ func sourceChannel(src Source) channelKind {
 		return s.ChannelKind()
 	}
 	return channelNone
-}
-
-// hubAddr is a hub URL's host:port: what a person needs to check when the tag
-// looks wrong. A token or a path in the URL is never echoed.
-func hubAddr(raw string) string {
-	u, err := url.Parse(normalizeHubURL(raw))
-	if err != nil || u.Host == "" {
-		return ""
-	}
-	return u.Host
 }

@@ -1,0 +1,213 @@
+package main
+
+// The settings panel (M3-H6 §1–§2) and the main area's connect guidance (§3).
+//
+// The panel is an Asuka sheet — the platform's own modal: an AdwDialog on Linux,
+// a sheet window on a Mac, a modal <dialog> in a browser (docs/navigation.md
+// §Sheets). It is chosen over a popover because it is a form, not a bubble
+// pointing at something, and over an inline panel because the endpoint a window
+// reads from is not a detail of one pane: it is the window's.
+//
+// Two sections, in the order a person meets them:
+//
+//	Hermes   the service the desktop reads directly (desktop builds only)
+//	Hub      the roostd hub both builds can read
+//
+// Each has its own Test connection and Save, because each is a separate
+// connection with its own failure: a hub can be up while the Hermes behind it is
+// down, and a Save of one must not be a Save of the other.
+//
+// The words are the spec's (main.go's constants); nothing here spells out a
+// color, a radius or a size — those are tokens in theme.go.
+
+import (
+	"github.com/egoist/asuka/signal"
+	"github.com/egoist/asuka/ui"
+)
+
+// The two URL fields' placeholders: the address each service listens on by
+// default, shown as an example rather than as a value (the label beside it says
+// what the field is for). The token fields have none — a label is enough, and a
+// hint in a password field reads as a password.
+const (
+	hermesExampleURL = "http://127.0.0.1:9119"
+	hubExampleURL    = "http://127.0.0.1:7799"
+)
+
+// settingsSheet is the sheet node. It takes no space where it is declared.
+func settingsSheet(s *state) ui.Node {
+	return ui.Sheet(ui.SheetProps{
+		Open: s.settingsOpen,
+		// Large: a form of two sections does not fit half a window, and a sheet
+		// the reader has to drag open every time is a worse one.
+		Detents: ui.DetentLarge,
+		Content: func() ui.Node { return settingsPanel(s) },
+	})
+}
+
+// settingsPanel is the sheet's content: its title row, a hairline, and the
+// sections (scrolling if the window is short).
+func settingsPanel(s *state) ui.Node {
+	return ui.View(ui.ViewProps{Style: ui.Style{Grow: 1, Background: theme.Panel}},
+		ui.Column(ui.Style{Grow: 1, Padding: ui.Symmetric(space4, space5), Gap: space3},
+			ui.Row(ui.Style{Align: ui.AlignCenter, Gap: space2},
+				ui.Text(ui.Val(settingsLabel),
+					ui.Style{Font: fontHeader, Color: theme.Text, Lines: 1, Grow: 1}),
+				ghostButton(ui.Val(doneLabel), func() { s.closeSettings() }, nil),
+			),
+			hairline(),
+			ui.Scroll(ui.ScrollProps{Style: ui.Style{Grow: 1}},
+				ui.Column(ui.Style{Gap: space5, Padding: ui.Edges{Top: space2}},
+					ui.Show(ui.Val(s.showHermes), func() ui.Node { return hermesSection(s) }),
+					hubSection(s),
+				),
+			),
+		),
+	)
+}
+
+// hermesSection is the desktop's direct connection: the URL, the token, Test
+// connection and Save.
+func hermesSection(s *state) ui.Node {
+	return ui.View(ui.ViewProps{
+		Label: ui.Val(hermesSectionName),
+		Keys:  ui.KeyMap{ui.Cmd("enter"): func() { s.saveHermes() }},
+		Style: ui.Style{Gap: space2, Align: ui.AlignStretch},
+	},
+		ui.Text(ui.Val(hermesLabel), ui.Style{Font: fontTitle, Color: theme.Text, Lines: 1}),
+		fieldRow(hermesURLLabel, ui.TextField(ui.TextFieldProps{
+			Value:          s.hermesURL,
+			Placeholder:    ui.Val(hermesExampleURL),
+			Autocorrect:    ui.AutocorrectNo,
+			Autocapitalize: ui.CapitalizeNone,
+			OnSubmit:       func() { s.saveHermes() },
+			Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text, Grow: 1},
+		})),
+		fieldRow(hermesTokenLabel, ui.TextField(ui.TextFieldProps{
+			Value:          s.hermesToken,
+			Placeholder:    ui.Val(""),
+			Secure:         true, // never shown in clear: a token is a password
+			Autocorrect:    ui.AutocorrectNo,
+			Autocapitalize: ui.CapitalizeNone,
+			OnSubmit:       func() { s.saveHermes() },
+			Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text, Grow: 1},
+		})),
+		sectionActions(func() { s.testHermes() }, func() { s.saveHermes() }),
+		probeLine(s.hermesProbe),
+	)
+}
+
+// hubSection is the hub: the same two fields, the same two actions.
+func hubSection(s *state) ui.Node {
+	return ui.View(ui.ViewProps{
+		Label: ui.Val(hubSectionName),
+		Keys:  ui.KeyMap{ui.Cmd("enter"): func() { s.saveHub() }},
+		Style: ui.Style{Gap: space2, Align: ui.AlignStretch},
+	},
+		ui.Text(ui.Val(hubLabel), ui.Style{Font: fontTitle, Color: theme.Text, Lines: 1}),
+		fieldRow(hubURLLabel, ui.TextField(ui.TextFieldProps{
+			Value:          s.hubURL,
+			Placeholder:    ui.Val(hubExampleURL),
+			Autocorrect:    ui.AutocorrectNo,
+			Autocapitalize: ui.CapitalizeNone,
+			OnSubmit:       func() { s.saveHub() },
+			Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text, Grow: 1},
+		})),
+		fieldRow(hubTokenLabel, ui.TextField(ui.TextFieldProps{
+			Value:          s.hubToken,
+			Placeholder:    ui.Val(""),
+			Secure:         true,
+			Autocorrect:    ui.AutocorrectNo,
+			Autocapitalize: ui.CapitalizeNone,
+			OnSubmit:       func() { s.saveHub() },
+			Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text, Grow: 1},
+		})),
+		sectionActions(func() { s.testHub() }, func() { s.saveHub() }),
+		probeLine(s.hubProbe),
+	)
+}
+
+// fieldRow is one labelled field: the label at a fixed width, the field filling
+// the rest, so the two sections' fields line up.
+func fieldRow(label string, field ui.Node) ui.Node {
+	return ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
+		ui.Text(ui.Val(label), ui.Style{
+			Font: fontUI, Color: theme.Text2, Lines: 1, Width: ui.Pt(formLabelWidth),
+		}),
+		field,
+	)
+}
+
+// sectionActions is Test connection and Save: the quiet button and the other
+// quiet button. Neither is the window's primary action — the panel is a form,
+// and the one filled control in this design stays the send circle.
+func sectionActions(test, save func()) ui.Node {
+	return ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
+		ghostButton(ui.Val(testLabel), test, nil),
+		ghostButton(ui.Val(saveLabel), save, nil),
+	)
+}
+
+// probeLine is one Test connection's outcome: the "ok · …" line in the secondary
+// color, or the reason in the blocked color with the command that fixes it under
+// it, copyable.
+func probeLine(p *signal.Signal[probeResult]) ui.Node {
+	return ui.Show(signal.Func(func() bool { return p.Get().Text != "" }), func() ui.Node {
+		return ui.Column(ui.Style{Gap: space2, Align: ui.AlignStretch},
+			ui.Text(signal.Func(func() string { return p.Get().Text }), ui.StyleFunc(func() ui.Style {
+				if p.Get().OK {
+					return ui.Style{Font: fontNotice, Color: theme.Text2}
+				}
+				return ui.Style{Font: fontNotice, Color: theme.Blocked}
+			})),
+			ui.Show(signal.Func(func() bool { return p.Get().Command != "" }), func() ui.Node {
+				return commandBlock(signal.Func(func() string { return p.Get().Command }))
+			}),
+		)
+	})
+}
+
+// commandBlock is a copyable one-liner: the elevated step, radius 12, the
+// monospaced face at 12.5, and Copy in its top right corner (DESIGN §4). It is
+// the same block an unfolded tool line draws, for the same reason: a command is
+// something to copy, not to read aloud.
+func commandBlock(cmd signal.Accessor[string]) ui.Node {
+	return ui.View(ui.ViewProps{Style: ui.Style{
+		Background:   theme.Elevated,
+		CornerRadius: radiusCode,
+		Padding:      ui.All(space3),
+		Gap:          space2,
+	}},
+		ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
+			ui.Text(cmd, ui.Style{Font: fontMono, Color: theme.Text2, Lines: 1, Grow: 1}),
+			ghostButton(ui.Val(copyLabel), func() { ui.Copy(cmd.Get()) }, nil),
+		),
+	)
+}
+
+// connectPane is the main area when nothing answered (M3-H6 §3): the title, the
+// one line that says why roost cannot read the agent's files instead, the
+// command that starts the service, and the two ways out. No list, no count, no
+// "0 sessions": roost does not know what is in there, and says so.
+func connectPane(s *state) ui.Node {
+	title := signal.Func(func() string { return s.guide.Get().Title })
+	line := signal.Func(func() string { return s.guide.Get().Line })
+	cmd := signal.Func(func() string { return s.guide.Get().Command })
+	return ui.View(ui.ViewProps{Style: ui.Style{
+		Grow:     1,
+		Align:    ui.AlignCenter,
+		Justify:  ui.JustifyCenter,
+		Padding:  ui.All(space6),
+		MinWidth: ui.Pt(0),
+	}},
+		ui.Column(ui.Style{Gap: space3, Align: ui.AlignCenter, MaxWidth: ui.Pt(connectMaxWidth)},
+			ui.Text(title, ui.Style{Font: fontDisplay, Color: theme.Text, TextAlign: ui.TextCenter}),
+			ui.Text(line, ui.Style{Font: fontNotice, Color: theme.Text2, TextAlign: ui.TextCenter}),
+			commandBlock(cmd),
+			ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
+				ghostButton(ui.Val(openSettingsLabel), func() { s.openSettings() }, nil),
+				ghostButton(ui.Val(retryLabel), func() { s.retry() }, nil),
+			),
+		),
+	)
+}

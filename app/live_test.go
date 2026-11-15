@@ -363,9 +363,10 @@ func TestAppLiveFollowsTheHub(t *testing.T) {
 	})
 
 	cfg := webConfig(getenvFrom(nil), &fakeStore{})
-	cfg.hub = hubConfig{URL: hubA.URL, Token: "tok"}
-	cfg.src = newHTTPSource(cfg.hub)
+	cfg.settings.Hub = endpoint{URL: hubA.URL, Token: "tok"}
+	cfg.src = newHTTPSource(cfg.settings.Hub)
 	cfg.channel = channelHub
+	cfg.endpoint = hubA.URL
 
 	var s *state
 	a := uitest.Mount(t, func() ui.Node {
@@ -376,8 +377,8 @@ func TestAppLiveFollowsTheHub(t *testing.T) {
 	waitFor(t, hubA.opened, "hub A's connection")
 	oldFeed := s.liveStopped()
 
-	// The user points the window at another hub, through the panel.
-	a.Tap(hubLabel)
+	// The user points the window at another hub, through the settings panel.
+	a.Tap(settingsLabel)
 	a.Type(hubURLLabel, hubB.URL)
 	a.Tap(saveLabel)
 

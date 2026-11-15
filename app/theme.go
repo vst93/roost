@@ -139,6 +139,14 @@ const (
 	ghostPadV      = 6
 	ghostPadH      = 10
 	fieldMinHeight = 48
+
+	// M3-H6: the settings form's label column (so the two sections' fields line
+	// up), and the width the connect guidance's command block may take. Both are
+	// layout numbers, not new steps of the ramp: they do not appear in
+	// docs/DESIGN.md, and no color, radius or font size is added by this
+	// milestone.
+	formLabelWidth  = 96
+	connectMaxWidth = 560
 )
 
 // Radii, in points (§2).

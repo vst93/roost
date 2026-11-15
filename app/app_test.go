@@ -232,10 +232,10 @@ func TestAppExternalConfirmResets(t *testing.T) {
 func TestAppChannelTag(t *testing.T) {
 	src := fixture()
 	a := uitest.Mount(t, func() ui.Node {
-		return newApp(appConfig{src: src, channel: channelDirectHermes})
+		return newApp(appConfig{src: src, channel: channelDirectHermes, endpoint: "http://127.0.0.1:9119"})
 	}, uitest.Platform(ui.PlatformMacOS))
 	a.WaitFor("2 sessions")
-	a.Expect(localHermesLabel)
+	a.Expect(hermesLabelPrefix + "127.0.0.1:9119")
 
 	a = uitest.Mount(t, func() ui.Node {
 		return newApp(appConfig{src: src, channel: channelDirectHerdr})
@@ -245,7 +245,7 @@ func TestAppChannelTag(t *testing.T) {
 
 	a = uitest.Mount(t, func() ui.Node { return AppWith(src) }, uitest.Platform(ui.PlatformMacOS))
 	a.WaitFor("2 sessions")
-	a.ExpectNo(localHermesLabel, localHerdrLabel, hubLabelPrefix)
+	a.ExpectNo(hermesLabelPrefix, localHerdrLabel, hubLabelPrefix)
 }
 
 // TestChannelLabel is the three values §4 names, in one place.
@@ -255,7 +255,9 @@ func TestChannelLabel(t *testing.T) {
 		url  string
 		want string
 	}{
-		{channelDirectHermes, "", "local · hermes"},
+		{channelDirectHermes, "http://127.0.0.1:9119", "hermes · 127.0.0.1:9119"},
+		{channelDirectHermes, "127.0.0.1:9122", "hermes · 127.0.0.1:9122"},
+		{channelDirectHermes, "", "hermes"},
 		{channelDirectHerdr, "", "local · herdr"},
 		{channelHub, "127.0.0.1:7799", "hub · 127.0.0.1:7799"},
 		{channelHub, "http://192.168.1.9:7799/", "hub · 192.168.1.9:7799"},
@@ -267,8 +269,15 @@ func TestChannelLabel(t *testing.T) {
 		}
 	}
 	// A config that names no channel is read off its Source.
-	if got := channelTag(&hermesSource{}, channelNone, ""); got != localHermesLabel {
-		t.Errorf("channelTag(hermesSource) = %q, want %q", got, localHermesLabel)
+	if got := channelTag(&hermesSource{}, channelNone, "http://127.0.0.1:9119"); got != hermesLabelPrefix+"127.0.0.1:9119" {
+		t.Errorf("channelTag(hermesSource) = %q, want hermes · 127.0.0.1:9119", got)
+	}
+	// M3-H6 §4: a tag that says the endpoint is not answering.
+	if got := offlineTag(channelLabel(channelHub, "127.0.0.1:7799")); got != "hub · 127.0.0.1:7799 (offline)" {
+		t.Errorf("offlineTag = %q, want the hub tag with (offline)", got)
+	}
+	if got := offlineTag(""); got != "" {
+		t.Errorf("offlineTag(\"\") = %q, want empty", got)
 	}
 	if got := channelTag(newHTTPSource(hubConfig{URL: "http://127.0.0.1:7799", Token: "t"}), channelNone, ""); got != "hub · 127.0.0.1:7799" {
 		t.Errorf("channelTag(httpSource) = %q, want hub · 127.0.0.1:7799", got)

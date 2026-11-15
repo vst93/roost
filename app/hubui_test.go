@@ -65,8 +65,8 @@ func TestAppShowsHubTokenRejection(t *testing.T) {
 	a.Expect("0 sessions")
 }
 
-// TestAppShowsHubUnreachable is ③ at the UI level: no hub process, one sentence
-// naming the address to check.
+// TestAppShowsHubUnreachable is ③ at the UI level, in M3-H6's shape: no hub
+// process, so the main area is the connect guidance — not an empty list.
 func TestAppShowsHubUnreachable(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -76,8 +76,14 @@ func TestAppShowsHubUnreachable(t *testing.T) {
 	_ = listener.Close()
 
 	src := newHTTPSource(hubConfig{URL: "http://" + addr, Token: "tok"})
-	a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{src: src}) }, uitest.Platform(ui.PlatformMacOS))
-	a.WaitFor("hub unreachable: " + addr)
+	a := uitest.Mount(t, func() ui.Node {
+		return newApp(appConfig{src: src, channel: channelHub, endpoint: "http://" + addr})
+	}, uitest.Platform(ui.PlatformMacOS))
+
+	a.WaitFor(connectHubTitle)
+	a.Expect(connectHubLine, hubStartCommand, openSettingsLabel, retryLabel)
+	a.Expect("hub · " + addr + " (offline)")
+	a.ExpectNo("0 sessions")
 }
 
 // TestAppWebNeedsHub is the web build's first run: no source, so the main area
@@ -86,17 +92,17 @@ func TestAppWebNeedsHub(t *testing.T) {
 	cfg := webConfig(getenvFrom(nil), &fakeStore{})
 	a := uitest.Mount(t, func() ui.Node { return newApp(cfg) }, uitest.Platform(ui.PlatformWeb))
 
-	a.Expect("Set a hub to continue", hubLabel, refreshLabel, newLabel)
-	// The Hub button is the top-right corner of the window; the notice is in the
-	// main area, under it and right of the session pane.
-	hubFrame := a.Get(hubLabel).Frame
+	a.Expect("Set a hub to continue", settingsLabel, refreshLabel, newLabel)
+	// M3-H6 §1: the settings entry is at the top of the sidebar, left of the
+	// main area; the notice is in the main area, under the header.
+	settingsFrame := a.Get(settingsLabel).Frame
 	emptyFrame := a.Get(hubNeededText).Frame
 	refreshFrame := a.Get(refreshLabel).Frame
-	if hubFrame[0] < 600 || hubFrame[1] > 60 {
-		t.Errorf("Hub button at %v, want the top right", hubFrame)
+	if settingsFrame[0] > refreshFrame[0]+200 || settingsFrame[1] > refreshFrame[1]+80 {
+		t.Errorf("Settings button at %v, want the sidebar's top", settingsFrame)
 	}
-	if emptyFrame[0] < refreshFrame[0]+300 || emptyFrame[1] < hubFrame[1]+hubFrame[3] {
-		t.Errorf("notice at %v, want it in the main area below the hub bar", emptyFrame)
+	if emptyFrame[0] < refreshFrame[0]+300 || emptyFrame[1] < settingsFrame[1]+settingsFrame[3] {
+		t.Errorf("notice at %v, want it in the main area below the sidebar's top", emptyFrame)
 	}
 	a.ExpectNo(pickText)
 	if !a.Disabled(placeholder) {
@@ -117,11 +123,15 @@ func TestAppWebHubPanelSavesAndReconnects(t *testing.T) {
 	a := uitest.Mount(t, func() ui.Node { return newApp(cfg) }, uitest.Platform(ui.PlatformWeb))
 	a.Expect("Set a hub to continue")
 
-	a.Tap(hubLabel)
-	a.Expect(hubURLLabel, hubTokenLabel, saveLabel)
-	a.Type(hubURLLabel, server.URL) // a bare URL: no scheme, no trailing slash
-	a.Type(hubTokenLabel, "tok")
-	a.Tap(saveLabel)
+	a.Tap(settingsLabel)
+	// The web build's panel is the Hub section only: a browser cannot reach a
+	// loopback service, so there is nothing else to configure.
+	hub := a.In(uitest.Under(a.Get(hubSectionName)))
+	a.Expect(hubURLLabel, hubTokenLabel, saveLabel, testLabel)
+	a.ExpectNo(hermesSectionName)
+	hub.Type(hubURLLabel, server.URL) // a bare URL: no scheme, no trailing slash
+	hub.Type(hubTokenLabel, "tok")
+	hub.Tap(saveLabel)
 
 	a.WaitFor("2 sessions")
 	a.ExpectNo(hubURLLabel) // the panel closed on a successful save
@@ -152,9 +162,10 @@ func TestAppWebHubPanelNeedsBothHalves(t *testing.T) {
 	store := &fakeStore{}
 	a := uitest.Mount(t, func() ui.Node { return newApp(webConfig(getenvFrom(nil), store)) }, uitest.Platform(ui.PlatformWeb))
 
-	a.Tap(hubLabel)
-	a.Type(hubURLLabel, "127.0.0.1:7799")
-	a.Tap(saveLabel)
+	a.Tap(settingsLabel)
+	hub := a.In(uitest.Under(a.Get(hubSectionName)))
+	hub.Type(hubURLLabel, "127.0.0.1:7799")
+	hub.Tap(saveLabel)
 
 	a.WaitFor(errHubIncomplete.Error())
 	a.Expect(hubTokenLabel) // still open, so the token can be typed
@@ -183,20 +194,30 @@ func TestAppWebUsesStoredHubOnStartup(t *testing.T) {
 func TestHubPanelFieldsHoldWhatWasTyped(t *testing.T) {
 	store := &fakeStore{}
 	cfg := webConfig(getenvFrom(nil), store)
-	a := uitest.Mount(t, func() ui.Node { return newApp(cfg) }, uitest.Platform(ui.PlatformWeb))
+	var s *state
+	a := uitest.Mount(t, func() ui.Node { s = newState(cfg); return s.view() }, uitest.Platform(ui.PlatformWeb))
 
-	a.Tap(hubLabel)
-	a.Type(hubURLLabel, "127.0.0.1:7799")
-	a.Type(hubTokenLabel, "tok")
-	if got := a.Get(hubURLLabel).String(ops.PropTextFieldValue); got != "127.0.0.1:7799" {
+	a.Tap(settingsLabel)
+	hub := a.In(uitest.Under(a.Get(hubSectionName)))
+	hub.Type(hubURLLabel, "127.0.0.1:7799")
+	hub.Type(hubTokenLabel, "tok")
+	if got := hub.Get(hubExampleURL).String(ops.PropTextFieldValue); got != "127.0.0.1:7799" {
 		t.Errorf("Hub URL field = %q, want what was typed", got)
 	}
-	a.Tap(saveLabel)
-	a.Tap(hubLabel) // reopen
-	if got := a.Get(hubURLLabel).String(ops.PropTextFieldValue); got != "http://127.0.0.1:7799" {
+	a.Tap(doneLabel)     // the sheet's own close
+	a.Tap(settingsLabel) // reopen
+	hub = a.In(uitest.Under(a.Get(hubSectionName)))
+	if got := hub.Get(hubExampleURL).String(ops.PropTextFieldValue); got != "127.0.0.1:7799" {
+		t.Errorf("Hub URL field after closing = %q, want what was typed", got)
+	}
+	hub.Tap(saveLabel)
+	a.ExpectNo(hubURLLabel) // a successful Save closes the sheet
+	a.Tap(settingsLabel)   // and it opens on what was saved
+	hub = a.In(uitest.Under(a.Get(hubSectionName)))
+	if got := hub.Get(hubExampleURL).String(ops.PropTextFieldValue); got != "http://127.0.0.1:7799" {
 		t.Errorf("Hub URL field after Save = %q, want the normalized value", got)
 	}
-	if got := a.Get(hubTokenLabel).String(ops.PropTextFieldValue); got != "tok" {
+	if got := s.hubToken.Peek(); got != "tok" {
 		t.Errorf("Token field after Save = %q, want the token back", got)
 	}
 }

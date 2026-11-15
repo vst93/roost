@@ -28,6 +28,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"maps"
 	"os"
@@ -40,6 +41,7 @@ import (
 	"github.com/egoist/asuka/signal"
 	"github.com/egoist/asuka/ui"
 
+	hermesapi "github.com/vst93/roost/internal/hermes"
 	"github.com/vst93/roost/internal/proto"
 	rui "github.com/vst93/roost/internal/ui"
 )
@@ -66,11 +68,39 @@ const (
 	placeholder   = "Message the agent…"
 	sendingLabel  = "Sending…"
 	cancelledText = "Cancelled."
-	// The hub panel (web): the button, its two fields, its Save.
-	hubLabel      = "Hub"
-	hubURLLabel   = "Hub URL"
-	hubTokenLabel = "Token"
-	saveLabel     = "Save"
+
+	// The settings panel (M3-H6): the button that opens it, its two sections'
+	// fields and actions, and its Done. The web build has the Hub section only.
+	settingsLabel = "Settings"
+	// The sections' visible headings.
+	hermesLabel = "Hermes"
+	hubLabel    = "Hub"
+	// Their accessibility names. They are not the headings (which would be a
+	// second thing showing the same word): they are how a test — and a screen
+	// reader — names the group a field belongs to.
+	hermesSectionName = "Hermes settings"
+	hubSectionName    = "Hub settings"
+	hermesURLLabel    = "Hermes URL"
+	// Both sections call their token field Token, as the spec words it; the
+	// section they are in is what tells the two apart.
+	hermesTokenLabel  = "Token"
+	hubURLLabel       = "Hub URL"
+	hubTokenLabel     = "Token"
+	testLabel         = "Test connection"
+	saveLabel         = "Save"
+	testingLabel      = "Testing…"
+	doneLabel         = "Done"
+	openSettingsLabel = "Open settings"
+	retryLabel        = "Retry"
+
+	// The connect guidance (M3-H6 §3): what the main area says when nothing
+	// answered. The command under it is the copyable one from settings.go, and
+	// the two buttons are the two ways out.
+	connectHermesTitle = "Connect to Hermes"
+	connectHermesLine  = "roost reads Hermes through its server, never its database."
+	connectHubTitle    = "Connect to a hub"
+	connectHubLine     = "roost reads sessions through a hub, never the agent's database."
+
 	hubNeededText = "Set a hub to continue"
 	hubNeededHint = "Point roost at your hub, then Save."
 	pickText      = "Pick a session"
@@ -125,17 +155,26 @@ type state struct {
 	src   Source
 	srcMu sync.RWMutex
 
-	// M4-H2: the hub settings (web only; the desktop build's hub is the
-	// environment's, so its panel is off).
-	hubPanel  bool
-	connect   func(hubConfig) (Source, error)
-	save      func(hubConfig) error
-	newCwd    func() string
-	hubURL    *signal.Signal[string]
-	hubToken  *signal.Signal[string]
-	hubOpen   *signal.Signal[bool]
-	hubErr    *signal.Signal[string]
-	connected *signal.Signal[bool] // there is a Source: a hub, or the direct read
+	// M4-H2 / M3-H6: the settings panel. It edits two endpoints — the Hermes
+	// service the desktop reads directly, and the hub both builds can read — and
+	// each section can test and save its own (main.go's saveHermes / saveHub).
+	settingsOpen  *signal.Signal[bool]
+	showHermes    bool
+	connectHermes func(endpoint) (Source, error)
+	connectHub    func(endpoint) (Source, error)
+	saveSettings  func(appSettings) error
+	newCwd        func() string
+	hermesURL     *signal.Signal[string]
+	hermesToken   *signal.Signal[string]
+	hubURL        *signal.Signal[string]
+	hubToken      *signal.Signal[string]
+	hermesProbe   *signal.Signal[probeResult]
+	hubProbe      *signal.Signal[probeResult]
+	connected     *signal.Signal[bool] // there is a Source: a hub, or the direct read
+	// M3-H6 §3: nothing answered at the endpoint. The main area shows the
+	// connect guidance instead of a list, and the tag says (offline).
+	offline *signal.Signal[bool]
+	guide   *signal.Signal[connectGuide]
 
 	sessions *signal.Signal[[]proto.Session]
 	loading  *signal.Signal[bool]
@@ -170,6 +209,12 @@ type state struct {
 	// streamed frame can be merged into the bubble before it (MergeEvents); rows
 	// are derived from it.
 	evs []proto.Event
+	// cur is the settings in use: what the last Save wrote, and what a Save of
+	// the other section must not lose. curKind and curURL are the channel that
+	// goes with it, for the tag and for the connect guidance.
+	cur     appSettings
+	curKind channelKind
+	curURL  string
 	// live is where the running turn's own events start in evs. The transcript
 	// loaded before the turn is a different set of messages, so the turn's
 	// streamed frames must never merge into its last bubble.
@@ -200,6 +245,26 @@ type state struct {
 // is said without threading the state through the app package.
 var liveWindow atomic.Pointer[state]
 
+// connectGuide is the main area's words when nothing answered at the endpoint
+// (M3-H6 §3): what to connect to, why roost cannot just read the agent's files,
+// and the one command that starts the service. It is a value, not three signals:
+// the three always change together.
+type connectGuide struct {
+	Title   string
+	Line    string
+	Command string
+}
+
+// guideFor is the guidance for a channel: the Hermes service on this machine, or
+// a hub. Anything else gets the Hermes one — a window with no source at all says
+// "Set a hub to continue" instead of this.
+func guideFor(kind channelKind, url string) connectGuide {
+	if kind == channelHub {
+		return connectGuide{Title: connectHubTitle, Line: connectHubLine, Command: hubStartCommand}
+	}
+	return connectGuide{Title: connectHermesTitle, Line: connectHermesLine, Command: hermesStartCommand(url)}
+}
+
 // App is the root component: this build's Source (desktop: the local service, or the hub
 // when ROOST_HUB is set; web: the hub, with its settings panel).
 func App() ui.Node { return newApp(defaultConfig()) }
@@ -229,13 +294,18 @@ func newState(cfg appConfig) *state {
 		sendErr:     signal.New(""),
 		newDraft:    signal.New(false),
 		sidebarOpen: signal.New(true),
-		hubURL:      signal.New(""),
-		hubToken:    signal.New(""),
-		hubOpen:     signal.New(false),
-		hubErr:      signal.New(""),
-		connected:   signal.New(false),
-		confirm:     signal.New(confirmState{}),
-		channel:     signal.New(""),
+		settingsOpen: signal.New(false),
+		hermesURL:    signal.New(""),
+		hermesToken:  signal.New(""),
+		hubURL:       signal.New(""),
+		hubToken:     signal.New(""),
+		hermesProbe:  signal.New(probeResult{}),
+		hubProbe:     signal.New(probeResult{}),
+		connected:    signal.New(false),
+		offline:      signal.New(false),
+		guide:        signal.New(connectGuide{}),
+		confirm:      signal.New(confirmState{}),
+		channel:      signal.New(""),
 	}
 	s.applyConfig(cfg)
 	liveWindow.Store(s)
@@ -261,22 +331,35 @@ func (s *state) view() ui.Node {
 				ui.Show(sidebar, func() ui.Node { return edge() }),
 				transcriptPane(s, env),
 			),
+			// The settings sheet takes no space where it is declared: it is the
+			// window's, not a pane's (M3-H6 §1).
+			settingsSheet(s),
 		),
 	)
 }
 
-// applyConfig installs a config's Source and hub settings. It runs on the main
+// applyConfig installs a config's Source and settings. It runs on the main
 // thread, before the first load.
 func (s *state) applyConfig(cfg appConfig) {
 	s.setSource(cfg.src)
-	s.hubPanel = cfg.hubPanel
-	s.connect = cfg.connect
-	s.save = cfg.save
+	s.cur = cfg.settings
+	s.cur.normalize()
+	s.showHermes = cfg.showHermes
+	s.connectHermes = cfg.connectHermes
+	s.connectHub = cfg.connectHub
+	s.saveSettings = cfg.saveSettings
 	s.newCwd = cfg.newCwd
-	s.hubURL.Set(cfg.hub.URL)
-	s.hubToken.Set(cfg.hub.Token)
+	s.hermesURL.Set(s.cur.Hermes.URL)
+	s.hermesToken.Set(s.cur.Hermes.Token)
+	s.hubURL.Set(s.cur.Hub.URL)
+	s.hubToken.Set(s.cur.Hub.Token)
 	s.connected.Set(cfg.src != nil)
-	s.channel.Set(channelTag(cfg.src, cfg.channel, cfg.hub.URL))
+	s.curKind = cfg.channel
+	if s.curKind == channelNone {
+		s.curKind = sourceChannel(cfg.src)
+	}
+	s.curURL = cfg.endpoint
+	s.channel.Set(channelTag(cfg.src, cfg.channel, cfg.endpoint))
 	// M3-H5: hub mode listens to the hub's events from the first load on; the
 	// direct read starts nothing (live.go).
 	s.startLive()
@@ -323,10 +406,11 @@ func (s *state) loadSessions() {
 	src := s.source()
 	if src == nil {
 		// No hub yet (the web build's first run). That is a state, not an error:
-		// the main area says "Set a hub to continue" and the Hub panel is how
-		// out of it.
+		// the main area says "Set a hub to continue" and the settings panel is
+		// how out of it.
 		s.sessions.Set(nil)
 		s.listErr.Set("")
+		s.offline.Set(false)
 		return
 	}
 	gen := s.listGen
@@ -346,12 +430,55 @@ func (s *state) loadSessions() {
 			}
 			s.loading.Set(false)
 			if err != nil {
-				s.listErr.Set(err.Error())
+				s.failLoad(err)
 				return
 			}
+			s.offline.Set(false)
+			s.listErr.Set("")
 			s.sessions.Set(sessions)
 		})
 	}()
+}
+
+// failLoad decides what a failed list read means, and it is the one decision
+// M3-H6 §3 is about:
+//
+//   - nothing answered at the endpoint (a refused connection): the main area
+//     shows the connect guidance — the title, the one line, the copyable command,
+//     Open settings and Retry — and the list is emptied. An empty list with
+//     "0 sessions" over it would read as "you have no sessions", which is a lie:
+//     roost does not know, and says so;
+//   - anything else (a rejected token, a 500, a malformed answer) keeps its own
+//     sentence in the list's error line, because the guidance would be wrong:
+//     the service is there, the credentials or the answer are not.
+func (s *state) failLoad(err error) {
+	s.listErr.Set("")
+	if !isOffline(err) {
+		s.listErr.Set(err.Error())
+		return
+	}
+	s.offline.Set(true)
+	s.guide.Set(guideFor(s.curKind, s.curURL))
+	s.sessions.Set(nil)
+	s.selected.Set("")
+	s.newDraft.Set(false)
+	s.open.Set(map[int]bool{})
+	s.trErr.Set("")
+	s.evs = nil
+	s.live = 0
+	s.setRows()
+}
+
+// isOffline reports whether err means "nothing answered at the endpoint".
+func isOffline(err error) bool {
+	if err == nil {
+		return false
+	}
+	if hermesapi.IsUnreachable(err) {
+		return true
+	}
+	var ue *unreachableError
+	return errors.As(err, &ue)
 }
 
 // selectSession switches to a session: clear what was on screen, then load its
@@ -660,9 +787,18 @@ func (s *state) newSessionCwd() string {
 	return homeDir()
 }
 
-// toggleHub opens or closes the settings panel.
-func (s *state) toggleHub() {
-	s.hubOpen.Set(!s.hubOpen.Peek())
+// openSettings opens the settings sheet, and clears the two Test results: a
+// result belongs to the moment it was asked, not to the next time the panel is
+// opened.
+func (s *state) openSettings() {
+	s.hermesProbe.Set(probeResult{})
+	s.hubProbe.Set(probeResult{})
+	s.settingsOpen.Set(true)
+}
+
+// closeSettings closes it (Done, or Escape on a desktop).
+func (s *state) closeSettings() {
+	s.settingsOpen.Set(false)
 }
 
 // sidebarShown reports whether the session column is on screen: always in a
@@ -680,49 +816,83 @@ func (s *state) toggleSidebar() {
 	s.sidebarOpen.Set(!s.sidebarOpen.Peek())
 }
 
-// saveHub applies the panel's values: remember them, build the Source they
-// name, and reload the list from it. It runs on the main thread and only sets
-// signals; the load itself is a goroutine (loadSessions).
+// saveHermes applies the Hermes section: remember the endpoint, write the
+// settings file, and reconnect to it — no restart (M3-H6 §2).
 //
-// A save that cannot reach the hub still succeeds here: the address is stored,
-// the list load reports "hub unreachable: …", and the user can fix the typo in
-// the panel instead of losing what they typed.
-func (s *state) saveHub() {
-	cfg := hubConfig{
-		URL:   normalizeHubURL(s.hubURL.Peek()),
-		Token: strings.TrimSpace(s.hubToken.Peek()),
-	}
-	if !cfg.configured() {
-		s.hubErr.Set(errHubIncomplete.Error())
+// A save that cannot reach the service still succeeds here: the address is
+// stored, the list load finds nothing there, and the main area shows the connect
+// guidance with the command that starts it. Losing what the user typed would be
+// worse than a wrong address, and the panel is where they fix it.
+func (s *state) saveHermes() {
+	if !s.showHermes {
 		return
 	}
-	var src Source
-	if s.connect != nil {
-		built, err := s.connect(cfg)
+	raw := strings.TrimSpace(s.hermesURL.Peek())
+	norm, err := hermesapi.NormalizeURL(raw)
+	if err != nil {
+		s.hermesProbe.Set(probeResult{Text: err.Error()})
+		return
+	}
+	cfg := endpoint{URL: norm, Token: strings.TrimSpace(s.hermesToken.Peek())}
+	s.hermesURL.Set(norm)
+	s.cur.Hermes = cfg
+	s.persist()
+
+	src := Source(&hermesSource{cfg: &hermesapi.Config{URL: cfg.URL, Token: cfg.Token}})
+	if s.connectHermes != nil {
+		built, err := s.connectHermes(cfg)
 		if err != nil {
-			s.hubErr.Set(err.Error())
+			s.hermesProbe.Set(probeResult{Text: err.Error()})
 			return
 		}
 		src = built
 	}
-	if s.save != nil {
-		if err := s.save(cfg); err != nil {
-			// The hub works for this run; only the memory of it is lost, so this
-			// is a log line, not a modal.
-			log.Printf("roost: could not save the hub settings: %v", err)
+	s.hermesProbe.Set(probeResult{})
+	s.switchTo(src, channelDirectHermes, cfg.URL)
+}
+
+// saveHub applies the Hub section: remember it, write it, and switch to the hub
+// it names (the M4-H2 behaviour, moved here from the old Hub button).
+func (s *state) saveHub() {
+	cfg := endpoint{
+		URL:   normalizeHubURL(s.hubURL.Peek()),
+		Token: strings.TrimSpace(s.hubToken.Peek()),
+	}
+	if !cfg.configured() {
+		s.hubProbe.Set(probeResult{Text: errHubIncomplete.Error()})
+		return
+	}
+	var src Source
+	if s.connectHub != nil {
+		built, err := s.connectHub(cfg)
+		if err != nil {
+			s.hubProbe.Set(probeResult{Text: err.Error()})
+			return
 		}
+		src = built
 	}
 	s.hubURL.Set(cfg.URL)
-	s.hubErr.Set("")
-	s.hubOpen.Set(false)
+	s.cur.Hub = cfg
+	s.persist()
+	s.hubProbe.Set(probeResult{})
+	s.switchTo(src, channelHub, cfg.URL)
+}
+
+// switchTo replaces the Source, and everything that belonged to the old one: a
+// saved endpoint is used at once, and the old hub's feed, selection and
+// transcript go with the old endpoint.
+func (s *state) switchTo(src Source, kind channelKind, url string) {
 	s.setSource(src)
+	s.curKind = kind
+	s.curURL = url
 	s.connected.Set(src != nil)
-	s.channel.Set(channelLabel(channelHub, cfg.URL))
-	// The old hub's feed goes with the old hub: one connection at a time, and it
-	// is always the hub the window is showing.
+	s.channel.Set(channelLabel(kind, url))
+	s.offline.Set(false)
+	// The old endpoint's feed goes with the old endpoint: one connection at a
+	// time, and it is always the one the window is showing.
 	s.startLive()
 
-	// Drop what belonged to the previous hub, and make any in-flight load's
+	// Drop what belonged to the previous endpoint, and make any in-flight load's
 	// result stale.
 	s.listGen++
 	s.loading.Set(false)
@@ -735,5 +905,53 @@ func (s *state) saveHub() {
 	s.evs = nil
 	s.live = 0
 	s.setRows()
+	s.settingsOpen.Set(false)
+	s.loadSessions()
+}
+
+// persist writes the settings in use. A failure is a log line, not a modal: the
+// endpoint works for this run, only the memory of it is lost.
+func (s *state) persist() {
+	if s.saveSettings == nil {
+		return
+	}
+	if err := s.saveSettings(s.cur); err != nil {
+		log.Printf("roost: could not save the settings: %v", err)
+	}
+}
+
+// testHermes is the Hermes section's Test connection: two requests in a
+// goroutine, the result handed back with ui.Post (the main thread never blocks
+// on the network).
+func (s *state) testHermes() {
+	cfg := endpoint{
+		URL:   normalizeEndpointURL(s.hermesURL.Peek()),
+		Token: strings.TrimSpace(s.hermesToken.Peek()),
+	}
+	s.hermesProbe.Set(probeResult{Testing: true, Text: testingLabel})
+	go func() {
+		res := testHermes(context.Background(), cfg)
+		ui.Post(func() { s.hermesProbe.Set(res) })
+	}()
+}
+
+// testHub is the Hub section's, the same way.
+func (s *state) testHub() {
+	cfg := endpoint{
+		URL:   normalizeHubURL(s.hubURL.Peek()),
+		Token: strings.TrimSpace(s.hubToken.Peek()),
+	}
+	s.hubProbe.Set(probeResult{Testing: true, Text: testingLabel})
+	go func() {
+		res := testHub(context.Background(), cfg)
+		ui.Post(func() { s.hubProbe.Set(res) })
+	}()
+}
+
+// retry is the connect guidance's Retry: read the list again. The guidance goes
+// while the read is on its way (the sidebar says "Loading…"), and comes back if
+// the endpoint still does not answer.
+func (s *state) retry() {
+	s.offline.Set(false)
 	s.loadSessions()
 }
