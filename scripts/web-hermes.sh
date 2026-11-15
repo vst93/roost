@@ -1,0 +1,224 @@
+#!/usr/bin/env bash
+# web-hermes.sh — drive the built Web bundle in a real browser against a real,
+# password-gated `hermes serve`, with the hub logging in by account + password.
+#
+#   ./scripts/web-hermes.sh              # build the bundle if missing, then run
+#   ./scripts/web-hermes.sh --build      # rebuild the web bundle first
+#   ./scripts/web-hermes.sh --keep       # leave the instance and the bundle alone
+#   ./scripts/web-hermes.sh --skip-browser # only stand the gated instance up
+#
+# Why: `M51-H23`/`M52-H24`/`M55-H27` proved the four-step PKCE login from unit
+# tests and from the CLI, and `M53-H25`/`M54-H26` drove the panel in a browser —
+# but never both at once. Every UI report since M53 carries the same blind spot:
+# "no real Hermes + real browser". This is that run: one throwaway gated server
+# (gate configured by env only, D0 rule 1), the hub holding the account
+# credential, and the browser reading sessions + a transcript through it.
+#
+# The gate is the per-process env of `hermes serve`:
+#
+#   HERMES_DASHBOARD_BASIC_AUTH_USERNAME / _PASSWORD / _SECRET / _TTL_SECONDS
+#
+# so a dedicated server can be started with a throwaway password without writing
+# any config file and without touching a running dashboard. `--isolated` keeps
+# the host multiplexer from refusing the second server.
+#
+# Ground truth for the login is the server's own audit log
+# ($HOME/.hermes/logs/dashboard-auth.log, read here, never written): the four
+# steps roost claims to walk, plus `ws_ticket_minted` — the feed must upgrade
+# with a ticket, not with the access token in a query string.
+set -uo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+build=0
+keep=0
+skip_browser=0
+port=""
+web_port="${WEB_PORT:-8589}"
+hub_port="${HUB_PORT:-8590}"
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --build) build=1 ;;
+    --keep) keep=1 ;;
+    --skip-browser) skip_browser=1 ;;
+    --port) shift; port=${1:-} ;;
+    --web-port) shift; web_port=${1:-} ;;
+    --hub-port) shift; hub_port=${1:-} ;;
+    -h|--help) sed -n '2,30p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    *) echo "web-hermes: unknown flag $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+tmp=$(mktemp -d)
+log="$tmp/serve.log"
+smoke_log="$tmp/smoke.log"
+pass=0
+fail=0
+
+ok()  { pass=$((pass + 1)); printf '  ok   %s\n' "$*"; }
+bad() { fail=$((fail + 1)); printf '  FAIL %s\n' "$*"; }
+
+cleanup() {
+  if [ "$keep" = 0 ]; then
+    if [ -n "${serve_pid:-}" ]; then
+      kill "$serve_pid" 2>/dev/null
+      for _ in $(seq 1 40); do
+        kill -0 "$serve_pid" 2>/dev/null || break
+        sleep 0.25
+      done
+      kill -9 "$serve_pid" 2>/dev/null
+    fi
+    rm -rf "$tmp"
+  else
+    printf 'kept: server pid %s on %s, logs in %s\n' "${serve_pid:-none}" "${url:-}" "$tmp"
+  fi
+}
+trap cleanup EXIT
+
+command -v hermes >/dev/null 2>&1 || { echo "web-hermes: no hermes on PATH" >&2; exit 1; }
+command -v node >/dev/null 2>&1 || { echo "web-hermes: no node on PATH" >&2; exit 1; }
+
+port_in_use() { ss -lnt 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$1\$"; }
+if [ -z "$port" ]; then
+  for candidate in $(seq 9161 9200); do
+    port_in_use "$candidate" || { port=$candidate; break; }
+  done
+fi
+[ -n "$port" ] || { echo "web-hermes: no free port in 9161-9200" >&2; exit 1; }
+for p in "$web_port" "$hub_port"; do
+  port_in_use "$p" && { echo "web-hermes: port $p is busy (use --web-port/--hub-port)" >&2; exit 1; }
+done
+url="http://127.0.0.1:$port"
+
+# Throwaway credentials for a throwaway gate; never the user's.
+user="browser$$"
+password=$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)
+secret=$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 43)
+
+web_dir="$repo/dist/web"
+if [ "$build" = 1 ] || [ ! -f "$web_dir/index.html" ]; then
+  echo "web-hermes: building the web bundle (this is the thing the browser loads)"
+  if ! (cd "$repo" && ./scripts/dist.sh web >"$tmp/dist.log" 2>&1); then
+    bad "web build: $(tail -c 300 "$tmp/dist.log" | tr '\n' ' ')"
+    echo "web-hermes: FAILED ($pass ok, $fail failed)"
+    exit 1
+  fi
+  ok "web bundle built at dist/web"
+else
+  echo "web-hermes: reusing dist/web (--build to rebuild it)"
+fi
+
+echo "web-hermes: starting a password-gated hermes serve on $url (user $user)"
+serve_args=(--port "$port" --isolated --skip-build)
+env_args=(
+  "HERMES_DASHBOARD_BASIC_AUTH_USERNAME=$user"
+  "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=$password"
+  "HERMES_DASHBOARD_BASIC_AUTH_SECRET=$secret"
+  "HERMES_DASHBOARD_BASIC_AUTH_TTL_SECONDS=300"
+)
+env "${env_args[@]}" hermes serve "${serve_args[@]}" >"$log" 2>&1 &
+serve_pid=$!
+
+ready=0
+for _ in $(seq 1 4000); do
+  if grep -q "HERMES_BACKEND_READY" "$log"; then ready=1; break; fi
+  kill -0 "$serve_pid" 2>/dev/null || break
+  sleep 0.25
+done
+if [ "$ready" != 1 ]; then
+  # Name the environment case as itself: another instance owning the host is not
+  # something this script may fix by touching the user's process (D0 rule 1).
+  if grep -q "is already served by" "$log" 2>/dev/null; then
+    bad "hermes serve refused: another instance owns this host even with --isolated: $(grep -m1 -o 'already served by PID [0-9]*' "$log")"
+  else
+    bad "hermes serve never became ready (log: $(tail -c 300 "$log" | tr '\n' ' '))"
+  fi
+  echo "web-hermes: FAILED ($pass ok, $fail failed)"
+  exit 1
+fi
+ok "hermes serve ready on $url (pid $serve_pid)"
+
+# Audit lines for this run only: the log is shared with the user's own instance
+# and with earlier runs, so only what was appended after this server came up is
+# evidence about this run.
+audit_log="$HOME/.hermes/logs/dashboard-auth.log"
+audit_offset=0
+[ -f "$audit_log" ] && audit_offset=$(wc -l < "$audit_log" | tr -d ' ')
+new_lines() { [ -f "$audit_log" ] && tail -n "+$((audit_offset + 1))" "$audit_log" 2>/dev/null; }
+# `native_authorize_start` is written before anyone has authenticated, so it has
+# no user_id; the loopback address is this run's server.
+flow_count() { new_lines | grep -F "\"event\":\"$1\"" | grep -c '"ip":"127.0.0.1"' | tr -d ' '; }
+user_count() { new_lines | grep -F "\"user_id\":\"$user\"" | grep -c "\"event\":\"$1\"" | tr -d ' '; }
+
+# 1. The gate is really engaged and really is the password provider.
+code=$(curl -sS -o "$tmp/status.json" -w '%{http_code}' "$url/api/status")
+providers=$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print(",".join(d.get("auth_providers") or []))' "$tmp/status.json" 2>/dev/null)
+unauth=$(curl -sS -o /dev/null -w '%{http_code}' "$url/api/sessions")
+if [ "$code" = 200 ] && printf '%s' "$providers" | grep -q basic && [ "$unauth" = 401 ]; then
+  ok "gate: /api/status names basic ($providers), /api/sessions answers 401 without a credential"
+else
+  bad "gate: status=$code providers='${providers}' unauth_sessions=$unauth"
+fi
+
+if [ "$skip_browser" = 1 ]; then
+  echo "web-hermes: browser skipped (--skip-browser)"
+else
+  # 2. The browser run. The account credential is passed in the environment so
+  #    it stays out of `ps`; the hub logs in once and shares that one session
+  #    between REST and the feed.
+  echo "web-hermes: driving the built bundle in headless Chromium"
+  if env -u ROOST_HERMES_URL -u ROOST_HERMES_TOKEN \
+        ROOST_HERMES_AUTH=password \
+        ROOST_HERMES_USERNAME="$user" \
+        ROOST_HERMES_PASSWORD="$password" \
+        NODE_PATH=/usr/lib/node_modules \
+        node "$repo/scripts/web-smoke.mjs" \
+          --agents hermes \
+          --hermes-url "$url" \
+          --web-dir "$web_dir" \
+          --port "$web_port" \
+          --hub-port "$hub_port" >"$smoke_log" 2>&1; then
+    ok "browser smoke passed against the gated instance ($(grep -c '^ok  ' "$smoke_log") ok)"
+  else
+    bad "browser smoke against the gated instance: $(grep -m3 '^FAIL' "$smoke_log" | tr '\n' ' ')"
+  fi
+  # The lines this run is responsible for: the account mode, and the fact that
+  # nothing was refused after the login.
+  if grep -qE '^ok +the hub adopted the account \+ password mode' "$smoke_log"; then
+    ok "the hub's banner reports the account mode the login used"
+  else
+    bad "the hub never reported the account mode: $(grep -m2 '^FAIL' "$smoke_log" | tr '\n' ' ')"
+  fi
+fi
+
+# 3. The service's own ledger says the login happened — the four steps and the
+#    ticket the feed upgraded with. The browser cannot fake these.
+steps_ok=1
+for event in native_authorize_start login_success native_token_success ws_ticket_minted; do
+  n=$(flow_count "$event")
+  [ "$n" -ge 1 ] || steps_ok=0
+  printf '     %-24s %s\n' "$event" "$n"
+done
+if [ "$steps_ok" = 1 ]; then
+  ok "the server's ledger shows authorize → login → token → ws ticket for this run"
+else
+  bad "the server's ledger is missing a step (see the counts above)"
+fi
+if [ "$(user_count login_success)" -ge 1 ]; then
+  ok "the login is attributed to this run's throwaway account"
+else
+  bad "no login_success carries this run's user id"
+fi
+
+if [ "$keep" = 1 ]; then
+  printf '\n--- smoke output (kept) ---\n'; tail -n 25 "$smoke_log" 2>/dev/null
+else
+  if [ "$fail" = 0 ]; then
+    printf '\n--- smoke tail ---\n'; tail -n 12 "$smoke_log" 2>/dev/null
+  fi
+fi
+
+echo "web-hermes: $pass ok, $fail failed"
+[ "$fail" = 0 ] && echo "WEB_HERMES=PASS" || echo "WEB_HERMES=FAIL"
+[ "$fail" = 0 ] || exit 1

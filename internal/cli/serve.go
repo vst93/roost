@@ -215,12 +215,10 @@ func cmdServe(ctx context.Context, args []string) error {
 			continue
 		}
 		cfg := h.Config()
-		fmt.Fprintf(os.Stderr, "hermes:  %s (%s)\n", cfg.URL, cfg.URLSource)
-		if cfg.TokenSource == "none" {
-			// No token is a working configuration only on a service started
-			// without one; say so instead of letting the first 401 explain it.
-			fmt.Fprintln(os.Stderr, "warning: no Hermes token configured; if the service requires one, "+
-				"set --hermes-token / $ROOST_HERMES_TOKEN / ~/.config/roost/settings.json")
+		line, warning := hermesBanner(cfg)
+		fmt.Fprintln(os.Stderr, line)
+		if warning != "" {
+			fmt.Fprintln(os.Stderr, "warning: "+warning)
 		}
 		if warn := hermesapi.SettingsPermWarning(cfg.SettingsPath); warn != "" {
 			fmt.Fprintln(os.Stderr, "warning: "+warn)
@@ -511,4 +509,35 @@ func (s *stringList) Set(v string) error {
 	}
 	*s = append(*s, v)
 	return nil
+}
+
+// hermesBanner is the one line `roostd serve` prints for the Hermes endpoint —
+// the URL, where it came from, and the credential mechanism that will really be
+// used — plus the warning that applies when no credential is configured.
+//
+// Naming the mechanism is not cosmetics (M59-B8): before this, a hub logging in
+// with an account said nothing about it *and* warned "no Hermes token
+// configured", which sends the operator to look for a token the endpoint does
+// not use. In token mode the line now also says `auth token`, so the two
+// configurations are distinguishable from the log alone.
+func hermesBanner(cfg hermesapi.Config) (line, warning string) {
+	mode := cfg.EffectiveMode()
+	account := ""
+	if mode == hermesapi.AuthPassword {
+		account = ", account from " + cfg.AccountSource
+		if cfg.TokenSource != "none" {
+			// Prepare() drops the token in password mode; say it out loud so
+			// nobody thinks both credentials are being sent.
+			account += "; the session token is not sent"
+		}
+	}
+	line = fmt.Sprintf("hermes:  %s (%s, auth %s%s)", cfg.URL, cfg.URLSource, mode, account)
+	if cfg.TokenSource == "none" && mode != hermesapi.AuthPassword {
+		// No credential is a working configuration only on a service started
+		// without one; say so instead of letting the first 401 explain it.
+		warning = "no Hermes credential configured; if the service requires one, " +
+			"set --hermes-token / $ROOST_HERMES_TOKEN / ~/.config/roost/settings.json, " +
+			"or the account ($ROOST_HERMES_USERNAME / $ROOST_HERMES_PASSWORD)"
+	}
+	return line, warning
 }

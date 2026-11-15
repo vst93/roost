@@ -24,6 +24,13 @@
 // must move nothing, and the request that landed while the window was away must
 // come back from the agent's own state, not from the feed (M37-B6).
 //
+// `--hermes-url URL` starts the hub over a real Hermes service instead of a
+// local adapter (`--agents hermes --hermes-url …`). The credential is *not* in
+// argv: the hub reads $ROOST_HERMES_USERNAME / $ROOST_HERMES_PASSWORD, so the
+// browser's session list and transcript are the first browser evidence that the
+// account + password mode works end to end (M59-B8). scripts/web-hermes.sh
+// stands up a password-gated instance for exactly this.
+//
 // It writes nothing durable: the hub gets an explicit --token (so no
 // ~/.config/roost/token), the browser profile is throwaway, and the backend is
 // read-only (`--agent codex` reads jsonl, never a database — D0 rule 5).
@@ -79,6 +86,10 @@ const fakeSecond = fakeHub ? arg('fake-hub-second', '') : '';
 const servedAgents = fakeHub ? ['fake', ...(fakeSecond ? [fakeSecond] : [])] : agents;
 const token = `smoke-${process.pid}`;
 const origin = `http://127.0.0.1:${webPort}`;
+// A real Hermes endpoint for the hub to serve (--hermes-url). The credential
+// comes from the environment (ROOST_HERMES_USERNAME/PASSWORD): a password on
+// argv is visible in `ps` to every user on the machine.
+const hermesURL = arg('hermes-url', '');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -191,6 +202,7 @@ function startHub() {
             '--listen', `127.0.0.1:${hubPort}`,
             '--token', token,
             '--allow-origin', origin,
+            ...(hermesURL ? ['--hermes-url', hermesURL] : []),
           ];
       const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
       const out = [];
@@ -496,6 +508,37 @@ try {
       await page.waitForTimeout(120);
     }
     log(back, 'pressing it again asks for the plain read back');
+  }
+
+  // --- a real, password-gated Hermes behind the browser (--hermes-url) ------
+  // Everything above already ran against it: that session list and transcript
+  // *are* this instance's data, fetched by the browser through the hub. What
+  // this section adds is the part the generic flow cannot see — that the hub
+  // reached a gated service with an account (not a token it was told to paste)
+  // and that the feed upgraded with a ticket instead of a person's access token
+  // in a URL (M51-H23 §5.2). The login itself is checked by the caller from the
+  // server's own audit log (scripts/web-hermes.sh).
+  if (hermesURL) {
+    const banner = hub.out.join('');
+    log(
+      /^hermes: .*auth password, account from /m.test(banner),
+      'the hub adopted the account + password mode, not a session token',
+      (banner.match(/^hermes: .*$/m) || [''])[0],
+    );
+    log(
+      !/no Hermes (token|credential) configured/.test(banner),
+      'the hub did not warn about a credential it does not need',
+    );
+    log(
+      seen.some((r) => /\/api\/v1\/sessions$/.test(r.url) && r.status === 200),
+      'the gated instance answered the session read after the login',
+      seen.filter((r) => /\/api\/v1\/sessions$/.test(r.url)).map((r) => `${r.status}`).join(','),
+    );
+    log(
+      !seen.some((r) => r.status === 401 || r.status === 403),
+      'nothing was refused while the browser read the gated instance',
+      seen.filter((r) => r.status === 401 || r.status === 403).map((r) => `${r.status} ${r.url}`).join(' | '),
+    );
   }
 
   // --- the blocked turn: approval panel, clarify form, Stop (--fake-hub) ---
