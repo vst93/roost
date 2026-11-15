@@ -244,7 +244,10 @@ turn——没有真 agent 会按需这样。`scripts/fakehub` 把「agent 说什
 - 真的 `internal/hub`：路由、Bearer、CORS、SSE 帧、400/404/501 都是出厂实现；
 - 脚本 backend：一个 `working` 会话、`once/session/always/deny` 的审批、两个问题的 clarify、
   一个没有 choices 的 sudo、答过的 id 回 404、服务没给的 choice 回 400；
-- `GET /__fake/state` 吐「收到了什么」，断言落在**线上**（POST 的 body）而不是像素上。
+- `GET /__fake/state` 吐「收到了什么」，断言落在**线上**（POST 的 body）而不是像素上；
+- `POST /__fake/emit` 让 agent 先说话（推一帧 status / 一条待批），`POST /__fake/drop`
+  让它的 watch 断掉（模拟 hermes socket 掉了、herdr pane 关了），于是**浏览器自己的重连**
+  与 hub 的 `meta`/`resubscribed` 帧也能被断言（M33-B4、M36-B5）。
 
 `--fake-hub` 是 fixture：**出厂 `roostd` 里没有这个 adapter，也没有任何 flag 能开**——
 D0 规则 5 不允许「假数据看起来像真数据」的任何一条路径。它与 `--agents` 同时给时 fixture 赢

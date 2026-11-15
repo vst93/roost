@@ -519,6 +519,58 @@ try {
       (await fakeState()).pending.some((p) => p.request_id === 'req-late'),
       'the request is the agent\'s, not painted by the client',
     );
+
+    // --- the stream dies, and the browser comes back on its own ------------
+    // M33-B4 left one reaction unproven in a browser: `meta` / `resubscribed`,
+    // the frame the hub sends when a reconnecting client's Last-Event-ID can no
+    // longer be proven contiguous (the producer restarted — a hermes socket that
+    // dropped, a herdr pane that closed). Go-level tests cover the client half
+    // (app/live_test.go TestAppLiveResubscribedRefreshes), but the *browser's*
+    // own reconnect is what this section proves: nothing is clicked, the
+    // connection is closed by the agent, and the window has to notice, come
+    // back, and re-read the world because the hub said continuity was lost.
+    const eventsReads = () => seen.filter((r) => r.url.includes('/api/v1/events')).length;
+    const markB = seen.length;
+    const readsBeforeDrop = sessionReads();
+    const eventsBeforeDrop = eventsReads();
+    const dropped = await post('/__fake/drop', {});
+    log(dropped.dropped > 0, 'the agent dropped its watch under the browser', `${dropped.dropped} subscriber(s) closed`);
+
+    // The window reconnects on its own: a new /events request, no click.
+    let reconnected = false;
+    for (const until = Date.now() + 20000; Date.now() < until; ) {
+      if (seen.slice(markB).some((r) => r.status === 200 && r.url.includes('/api/v1/events'))) {
+        reconnected = true;
+        break;
+      }
+      await page.waitForTimeout(150);
+    }
+    log(reconnected, 'the window reconnected by itself', `${eventsBeforeDrop} → ${eventsReads()} /events request(s)`);
+    log((await fakeState()).subscribers > 0, 'the hub has the window back on the feed');
+
+    // The reason matters: after a producer restart the hub cannot replay, so it
+    // says `resubscribed` — and the window's reaction to that frame is a full
+    // list read (events were missed while it was down). That read is the whole
+    // observable difference between "resumed" and "resubscribed".
+    let reread = false;
+    for (const until = Date.now() + 10000; Date.now() < until; ) {
+      if (sessionReads() > readsBeforeDrop) {
+        reread = true;
+        break;
+      }
+      await page.waitForTimeout(150);
+    }
+    log(
+      reread,
+      'the resubscribed frame made the window re-read the session list',
+      `${readsBeforeDrop} → ${sessionReads()} read(s)`,
+    );
+
+    // And the new connection carries frames: a push after the reconnect moves
+    // the row, which is what all of the above is for.
+    const afterDrop = await post('/__fake/emit', { what: 'status', status: 'idle' });
+    log(afterDrop.subscribers > 0, 'the fresh feed is subscribed', `${afterDrop.subscribers} subscriber(s)`);
+    log(await hasLine(page, 'Idle'), 'a frame pushed after the reconnect still moves the row');
   }
 
   // --- the hub's other adapters, and the search field, driven for real ------

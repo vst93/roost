@@ -22,6 +22,9 @@
 // POST /__fake/emit is the fixture's other half (M33-B4): it makes the agent
 // speak first. Until it existed the hub's /events was heartbeat-only here, so a
 // pushed frame — the whole point of the feed — had no browser evidence at all.
+// POST /__fake/drop (M36-B5) is the third: it ends the watch under every
+// subscriber, so the stream dies the way a real one does and the browser's own
+// reconnect (and the hub's `meta` / `resubscribed` frame) becomes observable.
 package main
 
 import (
@@ -237,11 +240,45 @@ func (f *fixture) Watch(ctx context.Context) (<-chan proto.Event, error) {
 	go func() {
 		<-ctx.Done()
 		f.mu.Lock()
-		delete(f.subs, ch)
-		close(ch)
+		// dropWatch may have closed this one already (it removes it first), so the
+		// close is conditional: closing twice panics, and the hub only ever
+		// needs to see the channel end once.
+		if _, live := f.subs[ch]; live {
+			delete(f.subs, ch)
+			close(ch)
+		}
 		f.mu.Unlock()
 	}()
 	return ch, nil
+}
+
+// dropWatch ends the adapter's watch under every subscriber: each channel is closed
+// and unregistered, exactly what a hermes WebSocket going away or a herdr pane
+// closing looks like from the hub's side. The hub then finishes the feed (it
+// writes `: watch closed` and hangs up), every browser's stream ends, and each
+// one reconnects on its own — with Last-Event-ID, which after a producer restart
+// cannot be proven contiguous, so the reconnect is preceded by the `meta` /
+// `resubscribed` frame that tells the window to re-read the world.
+//
+// This is the only way a browser test can see that frame: no real agent drops
+// its stream on request (M36-B5).
+func (f *fixture) dropWatch() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for ch := range f.subs {
+		delete(f.subs, ch)
+		close(ch)
+		n++
+	}
+	return n
+}
+
+// subscribers is how many feeds the hub currently has open on this fixture.
+func (f *fixture) subscribers() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.subs)
 }
 
 // emitRequest is one scripted push. Two shapes cover what the app does with a
@@ -416,6 +453,15 @@ func main() {
 			Emitted     proto.Event `json:"emitted"`
 			Subscribers int         `json:"subscribers"`
 		}{ev, subs})
+	})
+	mux.HandleFunc("POST /__fake/drop", func(w http.ResponseWriter, r *http.Request) {
+		dropped := f.dropWatch()
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		_ = json.NewEncoder(w).Encode(struct {
+			Dropped     int `json:"dropped"`
+			Subscribers int `json:"subscribers"`
+		}{dropped, f.subscribers()})
 	})
 	mux.HandleFunc("GET /__fake/state", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
