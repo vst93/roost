@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -25,8 +25,15 @@ const (
 	maxToolText = 2000
 )
 
-// rawEvent is one line of a transcript file. Only fields roost renders are
-// declared; a line whose type roost does not know is skipped, never guessed at.
+// rawEvent is one line of a transcript or projects file. Only fields roost
+// renders are declared; a line whose type roost does not know is skipped, never
+// guessed at.
+//
+// The two layouts roost reads agree on type/timestamp/content and differ on the
+// rest: transcripts/ses_*.jsonl carries the turn at the top level, while
+// projects/*.jsonl nests it under "message" and marks sub-agent turns with
+// isSidechain. normalized() hoists one onto the other so expand() has a single
+// shape to read.
 type rawEvent struct {
 	Type      string          `json:"type"`
 	Timestamp string          `json:"timestamp"`
@@ -34,6 +41,39 @@ type rawEvent struct {
 	Content   json.RawMessage `json:"content"`
 	// Name is set on some tool_use lines that carry no content array.
 	Name string `json:"name"`
+	// Message is the projects/ nesting of one turn.
+	Message *messageBody `json:"message"`
+	// IsSidechain marks a sub-agent turn inside a session: it is part of the
+	// file but not of the conversation the person had, so it is skipped.
+	IsSidechain bool `json:"isSidechain"`
+	// Cwd is recorded per turn in projects/ files (history.jsonl already has it).
+	Cwd string `json:"cwd"`
+	// Summary is the title a projects/ file records on its own "summary" line.
+	// It is the file's word for the session, so it is shown as the meta row
+	// rather than dropped as an empty record.
+	Summary string `json:"summary"`
+}
+
+// messageBody is the turn as projects/ files nest it.
+type messageBody struct {
+	Role    string          `json:"role"`
+	Content json.RawMessage `json:"content"`
+}
+
+// normalized lifts message.role/message.content onto the top level. A record
+// that already carries its content at the top level (transcripts/) is returned
+// unchanged, and a "summary" record (no message at all) keeps its empty body.
+func (ev rawEvent) normalized() rawEvent {
+	if ev.Message == nil {
+		return ev
+	}
+	if len(ev.Content) == 0 && len(ev.Message.Content) > 0 {
+		ev.Content = ev.Message.Content
+	}
+	if ev.Role == "" && ev.Message.Role != "" {
+		ev.Role = ev.Message.Role
+	}
+	return ev
 }
 
 // block is one entry of a content array: text, thinking, tool_use or
@@ -58,21 +98,19 @@ func (a *Adapter) Transcript(ctx context.Context, id string, cur agent.Cursor, l
 	if limit <= 0 {
 		limit = DefaultTranscriptLimit
 	}
-	path, err := a.transcriptPath(id)
-	if err != nil {
-		return nil, cur, err
-	}
-	if _, err := os.Stat(path); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, cur, a.noTranscript(id, path)
+	file, ok := a.resolve(id)
+	if !ok {
+		if !safeID(id) {
+			return nil, cur, fmt.Errorf("claude: invalid session id %q", id)
 		}
-		return nil, cur, fmt.Errorf("claude: %s: %w", path, err)
+		return nil, cur, a.noTranscript(id, filepath.Join(a.transcripts, id+".jsonl"))
 	}
+	path := file.path
 
 	out := make([]proto.Event, 0, 64)
 	next := cur
 	line := 0
-	err = forEachLine(ctx, path, func(raw []byte) error {
+	err := forEachLine(ctx, path, func(raw []byte) error {
 		if len(strings.TrimSpace(string(raw))) == 0 {
 			return nil
 		}
@@ -84,7 +122,10 @@ func (a *Adapter) Transcript(ctx context.Context, id string, cur agent.Cursor, l
 		if err := json.Unmarshal(raw, &ev); err != nil {
 			return nil // torn line: skip, do not invent an event
 		}
-		for _, e := range expand(int64(line), ev, cur.Expand) {
+		if ev.IsSidechain {
+			return nil // a sub-agent's turn, not the conversation
+		}
+		for _, e := range expand(int64(line), ev.normalized(), cur.Expand) {
 			out = append(out, e)
 			next.SinceID = e.ID
 			if len(out) >= limit {
@@ -102,21 +143,25 @@ func (a *Adapter) Transcript(ctx context.Context, id string, cur agent.Cursor, l
 // errStopWalk ends the line walk when the caller's limit is reached.
 var errStopWalk = errors.New("claude: stop walk")
 
-// noTranscript explains the honest gap between the two files: history.jsonl
-// records what the person typed, and Claude Code does not write a transcript
-// body for every one of those sessions.
+// noTranscript explains the honest gap between the files: history.jsonl records
+// what the person typed, and neither transcripts/ nor projects/ necessarily has
+// a body for that session.
 func (a *Adapter) noTranscript(id, path string) error {
 	known := 0
-	if entries, err := os.ReadDir(a.transcripts); err == nil {
+	for _, dir := range []string{a.transcripts, a.projects} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
 		for _, e := range entries {
 			if !e.IsDir() && strings.HasSuffix(e.Name(), ".jsonl") {
 				known++
 			}
 		}
 	}
-	return fmt.Errorf("claude: session %q has no transcript: %s does not exist (%d transcript file(s) in %s); "+
+	return fmt.Errorf("claude: session %q has no transcript: %s does not exist and no file of that name is under %s (%d transcript file(s) in %s); "+
 		"history.jsonl records the prompt, not the conversation body — that session is listable and readable-by-id only if Claude Code wrote one",
-		id, path, known, a.transcripts)
+		id, path, a.projects, known, a.transcripts)
 }
 
 // expand maps one transcript line to zero or more normalized events. full
@@ -139,6 +184,9 @@ func expand(id int64, ev rawEvent, full bool) []proto.Event {
 	// Content is either a plain string (history-style record) or an array of
 	// blocks (conversation record).
 	if text, ok := asString(ev.Content); ok || len(ev.Content) == 0 {
+		if text == "" && ev.Summary != "" {
+			text = ev.Summary
+		}
 		return []proto.Event{{ID: id, Role: role, Type: evType, Text: text, ToolName: ev.Name, Timestamp: ts}}
 	}
 	var blocks []block

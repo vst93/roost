@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -43,6 +42,7 @@ type historyEntry struct {
 // sessionScan is what one pass over a transcript file yields for the sidebar.
 type sessionScan struct {
 	title        string
+	cwd          string
 	last         time.Time
 	userCount    int
 	assistCount  int
@@ -53,14 +53,14 @@ type sessionScan struct {
 	transcriptOK bool
 }
 
-// List implements agent.Adapter: history entries and transcript files merged,
-// newest activity first.
+// List implements agent.Adapter: history entries and session files (both
+// layouts) merged, newest activity first.
 //
-// The two sources are not joined: history.jsonl keys sessions by uuid and
-// transcripts are named ses_*.jsonl, and nothing on disk maps one to the other.
-// roost therefore lists both and says which is which in Session.Source rather
-// than inventing a match (docs/PRINCIPLES.md rule 8: the UI must be able to
-// answer "where does this session come from").
+// history.jsonl keys sessions by uuid and projects/<slug>/<uuid>.jsonl uses the
+// same uuid, so those two are one row in practice. transcripts/ses_*.jsonl is
+// named differently and nothing on disk maps it to a history row, so that stays
+// its own row and Session.Source says which is which (docs/PRINCIPLES.md rule 8:
+// the UI must be able to answer "where does this session come from").
 //
 // Status is always Unknown: there is no runtime channel to ask, and deriving
 // "working" from an mtime would be the poll loop rule 7 forbids.
@@ -84,14 +84,14 @@ func (a *Adapter) List(ctx context.Context, opt agent.ListOptions) ([]proto.Sess
 		out = append(out, s)
 	}
 
-	trs, err := a.transcriptSessions(ctx, limit)
+	trs, err := a.fileSessions(ctx, limit)
 	if err != nil {
 		return nil, err
 	}
 	for _, s := range trs {
 		if i, ok := index[s.ID]; ok {
-			// Same id from both sources: keep one row, but let the transcript
-			// supply the counts it knows and history keep the cwd/title.
+			// Same id from two sources: keep one row, but let the file
+			// supply the counts it knows and history keep the title.
 			if s.MessageCount > out[i].MessageCount {
 				out[i].MessageCount = s.MessageCount
 			}
@@ -101,10 +101,13 @@ func (a *Adapter) List(ctx context.Context, opt agent.ListOptions) ([]proto.Sess
 			if out[i].Title == "" {
 				out[i].Title = s.Title
 			}
+			if out[i].Cwd == "" {
+				out[i].Cwd = s.Cwd
+			}
 			if s.UpdatedAt != nil && (out[i].UpdatedAt == nil || s.UpdatedAt.After(*out[i].UpdatedAt)) {
 				out[i].UpdatedAt = s.UpdatedAt
 			}
-			out[i].Source = "history+transcript"
+			out[i].Source = joinSources(out[i].Source, s.Source)
 			continue
 		}
 		index[s.ID] = len(out)
@@ -180,49 +183,29 @@ func (a *Adapter) readHistory(ctx context.Context) ([]proto.Session, error) {
 	return out, nil
 }
 
-// transcriptSessions lists the transcript files, newest mtime first, and scans
-// at most limit of them (a transcript can be megabytes; the sidebar does not
-// need the rest).
-func (a *Adapter) transcriptSessions(ctx context.Context, limit int) ([]proto.Session, error) {
-	entries, err := os.ReadDir(a.transcripts)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
+// fileSessions lists the session files roost can see (transcripts/ and
+// projects/), newest mtime first, and scans at most limit of them: a transcript
+// can be megabytes and the sidebar does not need the rest. History rows already
+// supply a title; a file is scanned anyway for the counts and the cwd, but only
+// within that bound.
+func (a *Adapter) fileSessions(ctx context.Context, limit int) ([]proto.Session, error) {
+	files := a.sessionFiles(ctx)
+	sort.Slice(files, func(i, j int) bool {
+		if !files[i].mod.Equal(files[j].mod) {
+			return files[i].mod.After(files[j].mod)
 		}
-		return nil, fmt.Errorf("claude: read %s: %w", a.transcripts, err)
-	}
-
-	type candidate struct {
-		id  string
-		mod time.Time
-	}
-	cands := make([]candidate, 0, len(entries))
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
-			continue
-		}
-		info, err := e.Info()
-		if err != nil {
-			continue // vanished between ReadDir and Info: not a session
-		}
-		cands = append(cands, candidate{id: strings.TrimSuffix(e.Name(), ".jsonl"), mod: info.ModTime()})
-	}
-	sort.Slice(cands, func(i, j int) bool {
-		if !cands[i].mod.Equal(cands[j].mod) {
-			return cands[i].mod.After(cands[j].mod)
-		}
-		return cands[i].id < cands[j].id
+		return files[i].id < files[j].id
 	})
-	if len(cands) > limit {
-		cands = cands[:limit]
+	if len(files) > limit {
+		files = files[:limit]
 	}
 
-	out := make([]proto.Session, 0, len(cands))
-	for _, c := range cands {
+	out := make([]proto.Session, 0, len(files))
+	for _, f := range files {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		scan, err := a.scanTranscript(ctx, c.id)
+		scan, err := a.scanTranscript(ctx, f)
 		if err != nil {
 			continue // unreadable file: not a listable session
 		}
@@ -231,10 +214,11 @@ func (a *Adapter) transcriptSessions(ctx context.Context, limit int) ([]proto.Se
 			updated = scan.last
 		}
 		out = append(out, proto.Session{
-			ID:            c.id,
+			ID:            f.id,
 			Agent:         AgentName,
 			Title:         scan.title,
-			Source:        "transcript",
+			Source:        f.kind,
+			Cwd:           scan.cwd,
 			MessageCount:  scan.userCount + scan.assistCount,
 			ToolCallCount: scan.toolCount,
 			Status:        proto.StatusUnknown,
@@ -244,29 +228,17 @@ func (a *Adapter) transcriptSessions(ctx context.Context, limit int) ([]proto.Se
 	return out, nil
 }
 
-// transcriptPath resolves a session id to its file, refusing anything that is
-// not a single safe path component.
-func (a *Adapter) transcriptPath(id string) (string, error) {
-	if !safeID(id) {
-		return "", fmt.Errorf("claude: invalid session id %q", id)
-	}
-	return filepath.Join(a.transcripts, id+".jsonl"), nil
-}
-
-// scanTranscript is one read-only pass over a transcript file: first user text
-// (the title), last timestamp, and the counts the sidebar shows.
-func (a *Adapter) scanTranscript(ctx context.Context, id string) (*sessionScan, error) {
-	path, err := a.transcriptPath(id)
-	if err != nil {
-		return nil, err
-	}
-	info, err := os.Stat(path)
+// scanTranscript is one read-only pass over a session file: first user text
+// (the title), the cwd the records carry, last timestamp, and the counts the
+// sidebar shows.
+func (a *Adapter) scanTranscript(ctx context.Context, f sessionFile) (*sessionScan, error) {
+	info, err := os.Stat(f.path)
 	if err != nil {
 		return nil, err
 	}
 	scan := &sessionScan{modTime: info.ModTime(), transcriptOK: true}
 
-	err = forEachLine(ctx, path, func(line []byte) error {
+	err = forEachLine(ctx, f.path, func(line []byte) error {
 		trimmed := strings.TrimSpace(string(line))
 		if trimmed == "" {
 			return nil
@@ -277,11 +249,18 @@ func (a *Adapter) scanTranscript(ctx context.Context, id string) (*sessionScan, 
 			return nil
 		}
 		scan.eventsSeen++
+		if ev.IsSidechain {
+			return nil // a sub-agent's turn: counted as a line, not as the conversation
+		}
+		if scan.cwd == "" {
+			scan.cwd = ev.Cwd
+		}
 		if ts := parseStamp(ev.Timestamp); !ts.IsZero() {
 			if scan.last.IsZero() || ts.After(scan.last) {
 				scan.last = ts
 			}
 		}
+		ev = ev.normalized()
 		switch ev.Type {
 		case "user":
 			scan.userCount++

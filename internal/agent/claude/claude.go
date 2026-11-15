@@ -1,14 +1,17 @@
 // Package claude is the Claude Code adapter (read-only).
 //
-// It is built from the two things Claude Code itself writes under ~/.claude,
+// It is built from the three things Claude Code itself writes under ~/.claude,
 // and from nothing else:
 //
 //	history.jsonl            one line per prompt the person typed:
 //	                         {display, project, sessionId, timestamp(ms)}
 //	transcripts/ses_*.jsonl  one line per conversation event:
 //	                         {type, timestamp(RFC3339), content}
+//	projects/<slug>/*.jsonl  one line per turn, nested under "message" and
+//	                         keyed by the same sessionId as history.jsonl
+//	                         (Claude Code 2.x; see projects.go)
 //
-// Both are read-only here, streamed line by line, and never rewritten:
+// All three are read-only here, streamed line by line, and never rewritten:
 // no file is created, no mtime is touched, no index is cached. An unknown or
 // torn line is skipped rather than fatal, because a live agent may be
 // appending to the file while roost reads it.
@@ -51,10 +54,11 @@ type Adapter struct {
 	root        string
 	history     string
 	transcripts string // <root>/transcripts
+	projects    string // <root>/projects, one directory per working directory
 }
 
-// Open resolves the Claude Code root and checks that at least one of the two
-// sources exists. An empty root means $CLAUDE_CONFIG_DIR, then ~/.claude.
+// Open resolves the Claude Code root and checks that at least one source
+// exists. An empty root means $CLAUDE_CONFIG_DIR, then ~/.claude.
 func Open(root string) (*Adapter, error) {
 	if strings.TrimSpace(root) == "" {
 		if dir := strings.TrimSpace(os.Getenv("CLAUDE_CONFIG_DIR")); dir != "" {
@@ -78,10 +82,11 @@ func Open(root string) (*Adapter, error) {
 		root:        resolved,
 		history:     filepath.Join(resolved, "history.jsonl"),
 		transcripts: filepath.Join(resolved, "transcripts"),
+		projects:    filepath.Join(resolved, projectsSubdir),
 	}
 	if !a.hasSource() {
-		return nil, fmt.Errorf("claude: neither %s nor %s exists: nothing to read (is Claude Code installed under %s?)",
-			a.history, a.transcripts, resolved)
+		return nil, fmt.Errorf("claude: none of %s, %s, %s exists: nothing to read (is Claude Code installed under %s?)",
+			a.history, a.transcripts, a.projects, resolved)
 	}
 	return a, nil
 }
@@ -91,8 +96,10 @@ func (a *Adapter) hasSource() bool {
 	if _, err := os.Stat(a.history); err == nil {
 		return true
 	}
-	if info, err := os.Stat(a.transcripts); err == nil && info.IsDir() {
-		return true
+	for _, dir := range []string{a.transcripts, a.projects} {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			return true
+		}
 	}
 	return false
 }
@@ -105,7 +112,7 @@ func (a *Adapter) Path() string { return a.root }
 
 // Hint is the one line a caller shows when the adapter cannot open at all.
 func (a *Adapter) Hint() string {
-	return "roost reads ~/.claude/history.jsonl and ~/.claude/transcripts read-only; " +
+	return "roost reads ~/.claude/history.jsonl, ~/.claude/transcripts and ~/.claude/projects read-only; " +
 		"set $CLAUDE_CONFIG_DIR if Claude Code lives elsewhere"
 }
 

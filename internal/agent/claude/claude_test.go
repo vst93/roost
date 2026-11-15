@@ -376,3 +376,243 @@ func TestNormalizeStamp(t *testing.T) {
 		t.Fatalf("missing stamp must be zero, got %v", got)
 	}
 }
+
+// projectTurn renders one line of a projects/<slug>/<uuid>.jsonl file, which is
+// how Claude Code 2.x nests a turn: the role and content live under "message",
+// the working directory rides on every record, and a sub-agent turn is marked
+// isSidechain.
+func projectTurn(t *testing.T, typ, role string, content any, cwd string, sidechain bool) string {
+	t.Helper()
+	rec := map[string]any{
+		"type":      typ,
+		"timestamp": "2026-11-15T10:00:00Z",
+		"isSidechain": sidechain,
+		"message":     map[string]any{"role": role, "content": content},
+	}
+	if cwd != "" {
+		rec["cwd"] = cwd
+	}
+	b, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	return string(b)
+}
+
+// projectsFixture writes projects/<slug>/<id>.jsonl under a fresh root.
+func projectsFixture(t *testing.T, slug, id string, lines []string) (*Adapter, string) {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, "projects", slug)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	write(t, filepath.Join(dir, id+".jsonl"), lines)
+	a, err := Open(root)
+	if err != nil {
+		t.Fatalf("Open(%s): %v", root, err)
+	}
+	return a, root
+}
+
+func TestProjectsOnlyRootIsReadable(t *testing.T) {
+	// projects/ alone is a real listing source: no history.jsonl, no transcripts/.
+	a, root := projectsFixture(t, "-home-tar-workspace-roost", "6f1c-uuid", []string{
+		projectTurn(t, "user", "user", "where does this session live?", "/home/tar/workspace/roost", false),
+	})
+	if a.history != filepath.Join(root, "history.jsonl") || a.projects != filepath.Join(root, "projects") {
+		t.Fatalf("paths = %q / %q", a.history, a.projects)
+	}
+
+	got, err := a.List(context.Background(), agent.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("want 1 session from projects/, got %d: %+v", len(got), got)
+	}
+	s := got[0]
+	if s.ID != "6f1c-uuid" || s.Source != "projects" {
+		t.Fatalf("row = %+v", s)
+	}
+	if s.Title != "where does this session live?" {
+		t.Fatalf("title should come from the first user turn, got %q", s.Title)
+	}
+	if s.Cwd != "/home/tar/workspace/roost" {
+		t.Fatalf("cwd should come from the record's own cwd field, got %q", s.Cwd)
+	}
+	if s.MessageCount != 1 || s.Status != proto.StatusUnknown {
+		t.Fatalf("row = %+v", s)
+	}
+}
+
+func TestProjectsTranscriptReadsNestedMessage(t *testing.T) {
+	a, _ := projectsFixture(t, "-home-tar", "abc", []string{
+		projectTurn(t, "user", "user", "run the tests", "/home/tar", false),
+		projectTurn(t, "assistant", "assistant", []any{
+			map[string]any{"type": "text", "text": "running them"},
+			map[string]any{"type": "tool_use", "name": "Bash", "input": map[string]any{"command": "go test ./..."}},
+		}, "/home/tar", false),
+		projectTurn(t, "assistant", "assistant", "sub-agent chatter", "/home/tar", true),
+	})
+
+	evs, cur, err := a.Transcript(context.Background(), "abc", agent.Cursor{}, 0)
+	if err != nil {
+		t.Fatalf("Transcript: %v", err)
+	}
+	if len(evs) != 3 {
+		t.Fatalf("want 3 events (user + text + tool call, sidechain dropped), got %d: %+v", len(evs), evs)
+	}
+	if evs[0].Type != proto.EventUserMessage || evs[0].Text != "run the tests" || evs[0].Role != "user" {
+		t.Fatalf("user event = %+v", evs[0])
+	}
+	if evs[1].Type != proto.EventAssistantText || evs[1].Text != "running them" || evs[1].ID != 2 {
+		t.Fatalf("assistant text = %+v", evs[1])
+	}
+	if evs[2].Type != proto.EventToolCall || evs[2].ToolName != "Bash" || !strings.Contains(evs[2].Text, "go test") {
+		t.Fatalf("tool call = %+v", evs[2])
+	}
+	for _, e := range evs {
+		if strings.Contains(e.Text, "sub-agent chatter") {
+			t.Fatalf("an isSidechain turn must not be shown as the conversation: %+v", e)
+		}
+	}
+	// The cursor is the last line that produced an event: a skipped sidechain
+	// line (and any unknown record) does not move it, so a resume re-reads the
+	// line and skips it again rather than claiming to be past it.
+	if cur.SinceID != 2 {
+		t.Fatalf("cursor should be the last line with an event, got %d", cur.SinceID)
+	}
+
+	// The counts the sidebar shows agree with the conversation, sidechain aside.
+	got, err := a.List(context.Background(), agent.ListOptions{})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("List: %v %+v", err, got)
+	}
+	if got[0].MessageCount != 2 || got[0].ToolCallCount != 1 {
+		t.Fatalf("counts = %+v, want 2 messages and 1 tool call (sidechain excluded)", got[0])
+	}
+}
+
+func TestProjectsAndHistoryJoinOneRow(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "projects", "-home-tar"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(root, "history.jsonl"), []string{
+		hist("same-uuid", "  what   changed?  ", "/home/tar", 1000),
+	})
+	write(t, filepath.Join(root, "projects", "-home-tar", "same-uuid.jsonl"), []string{
+		projectTurn(t, "user", "user", "what changed?", "/home/tar", false),
+		projectTurn(t, "assistant", "assistant", "two files", "/home/tar", false),
+	})
+	a, err := Open(root)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+
+	got, err := a.List(context.Background(), agent.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("the same uuid from history and projects/ is one row, got %d: %+v", len(got), got)
+	}
+	if got[0].Source != "history+projects" {
+		t.Fatalf("source = %q, want history+projects", got[0].Source)
+	}
+	if got[0].MessageCount != 2 || got[0].ToolCallCount != 0 {
+		t.Fatalf("counts should come from the file, got %+v", got[0])
+	}
+	if got[0].Cwd != "/home/tar" || got[0].Title != "what changed?" {
+		t.Fatalf("row = %+v", got[0])
+	}
+
+	// And the history-listed session is readable by id, which was the gap.
+	evs, _, err := a.Transcript(context.Background(), "same-uuid", agent.Cursor{}, 0)
+	if err != nil {
+		t.Fatalf("Transcript of a history row with a projects file: %v", err)
+	}
+	if len(evs) != 2 {
+		t.Fatalf("want 2 events, got %d: %+v", len(evs), evs)
+	}
+}
+
+func TestProjectsDuplicateIdReadsOneRow(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "transcripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "projects", "-home-tar"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := []string{`{"type":"user","timestamp":"2026-11-15T09:00:00Z","content":"old layout"}`}
+	write(t, filepath.Join(root, "transcripts", "dup.jsonl"), old)
+	write(t, filepath.Join(root, "projects", "-home-tar", "dup.jsonl"), []string{
+		projectTurn(t, "user", "user", "new layout", "/home/tar", false),
+	})
+	past := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(root, "transcripts", "dup.jsonl"), past, past); err != nil {
+		t.Fatal(err)
+	}
+	a, err := Open(root)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+
+	got, err := a.List(context.Background(), agent.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("one file name is one session even when both layouts have it, got %d: %+v", len(got), got)
+	}
+	if got[0].Source != "projects" || got[0].Title != "new layout" {
+		t.Fatalf("the newest file should win: %+v", got[0])
+	}
+}
+
+func TestProjectsRejectsPathTraversal(t *testing.T) {
+	a, _ := projectsFixture(t, "-home-tar", "ok-id", []string{
+		projectTurn(t, "user", "user", "hi", "/home/tar", false),
+	})
+	for _, id := range []string{"", "..", "../../etc/passwd", "a/b", "-"} {
+		if _, _, err := a.Transcript(context.Background(), id, agent.Cursor{}, 0); err == nil {
+			t.Fatalf("Transcript(%q) should be refused", id)
+		}
+	}
+	// A hyphen is a legal file-name character and must still resolve.
+	if _, _, err := a.Transcript(context.Background(), "ok-id", agent.Cursor{}, 0); err != nil {
+		t.Fatalf("Transcript(ok-id): %v", err)
+	}
+}
+
+func TestNoTranscriptNamesBothLayouts(t *testing.T) {
+	a, _ := projectsFixture(t, "-home-tar", "present", []string{
+		projectTurn(t, "user", "user", "hi", "/home/tar", false),
+	})
+	_, _, err := a.Transcript(context.Background(), "absent", agent.Cursor{}, 0)
+	if err == nil {
+		t.Fatal("an id with no file must be refused")
+	}
+	if !strings.Contains(err.Error(), "projects") {
+		t.Fatalf("the error should name the projects/ tree too, got %v", err)
+	}
+}
+
+func TestProjectsSummaryLineBecomesTheMetaRow(t *testing.T) {
+	a, _ := projectsFixture(t, "-home-tar", "sum", []string{
+		`{"type":"summary","summary":"Fix the flaky hub test","leafUuid":"x"}`,
+		projectTurn(t, "user", "user", "fix it", "/home/tar", false),
+	})
+	evs, _, err := a.Transcript(context.Background(), "sum", agent.Cursor{}, 0)
+	if err != nil {
+		t.Fatalf("Transcript: %v", err)
+	}
+	if len(evs) != 2 {
+		t.Fatalf("want 2 events, got %d: %+v", len(evs), evs)
+	}
+	if evs[0].Type != proto.EventSessionMeta || evs[0].Text != "Fix the flaky hub test" {
+		t.Fatalf("the summary line should carry its own text, got %+v", evs[0])
+	}
+}
