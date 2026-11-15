@@ -213,16 +213,34 @@ func (h *httpSource) do(ctx context.Context, method, path string, body, out any)
 	return nil
 }
 
-// unreachableError is "nothing answered at addr": the hub is not there at all.
+// unreachableError is "nothing answered at addr": the hub is not there at all,
+// or it did not answer in time (reason).
 //
 // It is a type, not a sentence, because the window tells this failure apart from
 // every other one (M3-H6 §3): an unreachable endpoint shows the connect guidance
 // — the command that starts it and a Retry — while a rejected token or a broken
-// response keeps its own error line in the list. A string match on the message
-// would make that decision depend on wording.
-type unreachableError struct{ addr string }
+// response gets its own answer. A string match on the message would make that
+// decision depend on wording (conn.go, connStateOfErr).
+type unreachableError struct {
+	addr string
+	// reason replaces the default "hub unreachable" when the connection was
+	// made and then timed out: the sentence says which of the two happened.
+	reason string
+}
 
-func (e *unreachableError) Error() string { return "hub unreachable: " + e.addr }
+func (e *unreachableError) Error() string {
+	if e.reason == "" {
+		return "hub unreachable: " + e.addr
+	}
+	return e.reason + ": " + e.addr
+}
+
+// unauthorizedError is "the hub answered, and refused the token". It is a type
+// for the same reason as unreachableError: it is the one failure the guidance
+// describes in its own sentence instead of blaming the address (M3-H6 §3).
+type unauthorizedError struct{ addr string }
+
+func (e *unauthorizedError) Error() string { return "hub rejected the token" }
 
 // transportError names the two transport failures a person can act on: the hub
 // is not there, or it did not answer in time. Anything else keeps its Go text,
@@ -235,7 +253,7 @@ func (h *httpSource) transportError(ctx context.Context, err error) error {
 		case errors.Is(ctxErr, context.Canceled):
 			return ctxErr
 		case errors.Is(ctxErr, context.DeadlineExceeded):
-			return fmt.Errorf("hub did not answer in time: %s", h.addr())
+			return &unreachableError{addr: h.addr(), reason: "hub did not answer in time"}
 		}
 	}
 	var urlErr *url.Error
@@ -247,7 +265,9 @@ func (h *httpSource) transportError(ctx context.Context, err error) error {
 
 // statusError turns the hub's {"error":{"code","message"}} envelope into one
 // short sentence (docs/M4-H1.md §4). 401 has its own words because it is the
-// mistake a person actually makes (a stale or wrong token).
+// mistake a person actually makes (a stale or wrong token), and it is a type so
+// the window can say "the hub is up but rejected the token" instead of showing
+// the start command (conn.go).
 func (h *httpSource) statusError(resp *http.Response) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, hubMaxErrBody))
 	var envelope struct {
@@ -259,9 +279,14 @@ func (h *httpSource) statusError(resp *http.Response) error {
 	_ = json.Unmarshal(body, &envelope)
 	message := strings.TrimSpace(envelope.Error.Message)
 
+	// The status and the body together decide which failure this is: the hub
+	// answers 401 with {"error":{"code":"unauthenticated",…}}, and a proxy in
+	// front of it may turn that into a 403 that still says so.
+	if connStateOfStatus(resp.StatusCode, body) == connUnauthorized {
+		return &unauthorizedError{addr: h.addr()}
+	}
+
 	switch resp.StatusCode {
-	case http.StatusUnauthorized:
-		return errors.New("hub rejected the token")
 	case http.StatusNotFound:
 		if message == "" {
 			return errors.New("hub: no such session")
@@ -274,8 +299,6 @@ func (h *httpSource) statusError(resp *http.Response) error {
 		return fmt.Errorf("hub rejected the request: %s", message)
 	case http.StatusGatewayTimeout:
 		return errors.New("hub timed out waiting for the agent")
-	case http.StatusForbidden:
-		return errors.New("hub refused the request")
 	}
 	if message == "" {
 		return fmt.Errorf("hub: %s", resp.Status)

@@ -1,0 +1,196 @@
+package main
+
+// The channel's verdict (M3-H6 §3): is there a service at that address, and does
+// it accept us?
+//
+// Three of the answers are states a person acts on differently, and the main
+// area says a different thing for each:
+//
+//	connOK            the service answered. The list is the list, even when it
+//	                  is empty — "0 sessions" is then a fact, not a guess.
+//	connUnauthorized  it answered 401/403: the service is up, the token is not
+//	                  accepted. The guidance says so in its own sentence.
+//	connUnreachable   nothing answered (refused, timed out, DNS): the guidance is
+//	                  the command that starts the service, and a Retry.
+//
+// connFailed is the fourth answer, and it exists so the three above stay honest:
+// the service answered something roost cannot use (a 500, a body that is not
+// roost JSON, a refused request). That is not "connect to it" and it is not "the
+// token" — it keeps its own sentence in the list's error line, exactly as before
+// this milestone.
+//
+// Everything here is a decision about an answer, not an I/O call: the verdict is
+// computed from a status code and a body (connStateOfStatus) or from an error a
+// Source already returned (connStateOfErr). That is what makes it testable
+// against an httptest server and a closed listener, with no real 9119 or 7799
+// anywhere (conn_test.go).
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/url"
+	"strings"
+
+	hermesapi "github.com/vst93/roost/internal/hermes"
+)
+
+// connState is one channel's verdict.
+type connState int
+
+const (
+	// connOK is "it answered". The list and the count may be shown.
+	connOK connState = iota
+	// connUnauthorized is "it answered, and refused the token".
+	connUnauthorized
+	// connUnreachable is "nothing answered at that address".
+	connUnreachable
+	// connFailed is "it answered, badly". Its own sentence stays on screen.
+	connFailed
+)
+
+// unavailable reports whether the channel cannot be read at all, and therefore
+// whether the main area shows the connect guidance instead of a list and the
+// header's tag says (offline). Both "nothing is there" and "it will not take my
+// token" are unusable channels; they differ in what the guidance says, not in
+// whether it shows.
+func (st connState) unavailable() bool {
+	return st == connUnauthorized || st == connUnreachable
+}
+
+// String is for test failure messages and logs, never for the screen: the
+// window's words are main.go's constants.
+func (st connState) String() string {
+	switch st {
+	case connOK:
+		return "ok"
+	case connUnauthorized:
+		return "unauthorized"
+	case connUnreachable:
+		return "unreachable"
+	case connFailed:
+		return "failed"
+	}
+	return "unknown"
+}
+
+// connStateOfStatus is the verdict for one HTTP answer. body is what the answer
+// said, as far as it was read; it matters for the services that report a missing
+// token in the body rather than only in the status (Hermes answers 401 with
+// {"error":"unauthenticated"} / {"error":"no_cookie"}, and a proxy in front of it
+// may pass that through as a 403).
+//
+// 502/503/504 are connFailed on purpose: the thing that answered is a hub or a
+// proxy, and it is telling roost why the agent behind it failed ("chat exited
+// 1: …"). Turning that into "nothing is listening, start it" would replace a real
+// cause with wrong advice.
+func connStateOfStatus(status int, body []byte) connState {
+	switch {
+	case status >= 200 && status <= 299:
+		return connOK
+	case status == 401 || status == 403:
+		return connUnauthorized
+	case saysUnauthorized(body):
+		return connUnauthorized
+	}
+	return connFailed
+}
+
+// unauthorizedWords are what a service says when the token, not the service, is
+// the problem. They are matched case-insensitively against the body: a body that
+// says "unauthenticated" is the token's fault whatever status carried it.
+var unauthorizedWords = []string{
+	"unauthenticated",
+	"not authenticated",
+	"unauthorized",
+	"no_cookie",
+	"invalid token",
+	"missing token",
+	"invalid bearer",
+}
+
+// saysUnauthorized reports whether an answer's body blames the credentials.
+func saysUnauthorized(body []byte) bool {
+	if len(body) == 0 {
+		return false
+	}
+	text := strings.ToLower(string(body))
+	for _, word := range unauthorizedWords {
+		if strings.Contains(text, word) {
+			return true
+		}
+	}
+	return false
+}
+
+// connStateOfErr is the verdict for a Source's error (nil is connOK).
+//
+// The typed errors come first, because they are what the adapters already say:
+// internal/hermes wraps a refused dial in *UnreachableError and a 401 in
+// *HTTPError, and source_http has its own pair (unreachableError,
+// unauthorizedError). A string match on the message would make the decision
+// depend on wording, which is why both pairs are types.
+func connStateOfErr(err error) connState {
+	if err == nil {
+		return connOK
+	}
+	if hermesapi.IsUnauthorized(err) {
+		return connUnauthorized
+	}
+	if hermesapi.IsUnreachable(err) {
+		return connUnreachable
+	}
+	var ue *unreachableError
+	if errors.As(err, &ue) {
+		return connUnreachable
+	}
+	var ae *unauthorizedError
+	if errors.As(err, &ae) {
+		return connUnauthorized
+	}
+	// A deadline is "it did not answer", which is the guidance's business; a
+	// cancel is the Cancel button and must not be read as a broken channel.
+	if errors.Is(err, context.DeadlineExceeded) {
+		return connUnreachable
+	}
+	if errors.Is(err, context.Canceled) {
+		return connFailed
+	}
+	if isTransportFailure(err) {
+		return connUnreachable
+	}
+	return connFailed
+}
+
+// isTransportFailure reports a failure below HTTP: no connection was made
+// (refused, unreachable network, DNS) or the one made timed out. Anything else
+// — a decode error, a 500 — is the service answering, so it stays connFailed.
+func isTransportFailure(err error) bool {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return true
+	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) {
+		return true
+	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	for _, needle := range []string{
+		"connection refused",
+		"no such host",
+		"network is unreachable",
+		"no route to host",
+		"i/o timeout",
+		"connection reset by peer",
+		"server misbehaving",
+	} {
+		if strings.Contains(msg, needle) {
+			return true
+		}
+	}
+	return false
+}

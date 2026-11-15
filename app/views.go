@@ -312,7 +312,7 @@ func header(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 	narrow := signal.Func(func() bool { return env.Get().Width < phoneWindow })
 	tag := signal.Func(func() string {
 		label := s.channel.Get()
-		if s.offline.Get() {
+		if s.conn.Get().unavailable() {
 			return offlineTag(label)
 		}
 		return label
@@ -335,10 +335,11 @@ func header(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 			ui.Show(signal.Func(func() bool { return tag.Get() != "" }), func() ui.Node {
 				return ui.Text(tag, ui.Style{Font: fontMeta, Color: theme.Text3, Lines: 1, Shrink: ui.NoShrink})
 			}),
-			// The count is a fact about the list. While nothing answered there is
-			// no list to count, and "0 sessions" would be a claim roost cannot
-			// make (M3-H6 §3).
-			ui.Show(signal.Func(func() bool { return !s.offline.Get() }), func() ui.Node {
+			// The count is a fact about the list. While the channel is unavailable
+			// there is no list to count, and "0 sessions" would be a claim roost
+			// cannot make (M3-H6 §3). An empty list that was actually read still
+			// says 0: that one is a fact.
+			ui.Show(signal.Func(func() bool { return !s.conn.Get().unavailable() }), func() ui.Node {
 				return ui.Text(signal.Func(func() string { return rui.CountLabel(len(s.sessions.Get())) }),
 					ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1, Shrink: ui.NoShrink})
 			}),
@@ -350,7 +351,8 @@ func header(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 // transcriptPane is the right column: the header, the empty state or the
 // transcript, and the composer under both.
 func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
-	online := signal.Func(func() bool { return !s.offline.Get() })
+	unavailable := signal.Func(func() bool { return s.conn.Get().unavailable() })
+	online := signal.Func(func() bool { return !unavailable.Get() })
 	hasTarget := signal.Func(func() bool { return online.Get() && s.canCompose() })
 	return ui.Column(ui.Style{Grow: 1},
 		header(s, env),
@@ -359,10 +361,10 @@ func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 		ui.Show(signal.Func(func() bool { return !s.connected.Get() }), func() ui.Node {
 			return emptyState(hubNeededText, hubNeededHint)
 		}),
-		// M3-H6 §3: nothing answered at the endpoint. The guidance owns the main
-		// area — no list, no count, no composer under a transcript there is none
-		// of.
-		ui.Show(signal.Func(func() bool { return s.connected.Get() && s.offline.Get() }), func() ui.Node {
+		// M3-H6 §3: the channel is unavailable — nothing answered, or the token
+		// was refused. The guidance owns the main area — no list, no count, no
+		// composer under a transcript there is none of.
+		ui.Show(signal.Func(func() bool { return s.connected.Get() && unavailable.Get() }), func() ui.Node {
 			return connectPane(s)
 		}),
 		ui.Show(signal.Func(func() bool { return s.connected.Get() && online.Get() && !s.canCompose() }), func() ui.Node {

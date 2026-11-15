@@ -54,15 +54,18 @@ func TestAppOverHub(t *testing.T) {
 	}
 }
 
-// TestAppShowsHubTokenRejection is ②: a wrong token reaches the screen as a
-// sentence, and the list stays empty instead of pretending.
+// TestAppShowsHubTokenRejection is ② at the UI level: a wrong token is not an
+// empty list. The hub is up and refused the token, so the main area is the
+// connect guidance with its own second sentence (M3-H6 §3) — no "0 sessions",
+// no "Pick a session".
 func TestAppShowsHubTokenRejection(t *testing.T) {
 	server := newHubServer(t, hubFixture(), "tok")
 	src := newHTTPSource(hubConfig{URL: server.URL, Token: "stale"})
 
 	a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{src: src}) }, uitest.Platform(ui.PlatformMacOS))
-	a.WaitFor("hub rejected the token")
-	a.Expect("0 sessions")
+	a.WaitFor(connectHubTitle)
+	a.Expect(connectHubLine, connectHubUnauthorized, hubStartCommand, openSettingsLabel, retryLabel)
+	a.ExpectNo("0 sessions", pickText)
 }
 
 // TestAppShowsHubUnreachable is ③ at the UI level, in M3-H6's shape: no hub
@@ -212,7 +215,7 @@ func TestHubPanelFieldsHoldWhatWasTyped(t *testing.T) {
 	}
 	hub.Tap(saveLabel)
 	a.ExpectNo(hubURLLabel) // a successful Save closes the sheet
-	a.Tap(settingsLabel)   // and it opens on what was saved
+	a.Tap(settingsLabel)    // and it opens on what was saved
 	hub = a.In(uitest.Under(a.Get(hubSectionName)))
 	if got := hub.Get(hubExampleURL).String(ops.PropTextFieldValue); got != "http://127.0.0.1:7799" {
 		t.Errorf("Hub URL field after Save = %q, want the normalized value", got)

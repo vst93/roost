@@ -28,7 +28,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log"
 	"maps"
 	"os"
@@ -95,11 +94,15 @@ const (
 
 	// The connect guidance (M3-H6 §3): what the main area says when nothing
 	// answered. The command under it is the copyable one from settings.go, and
-	// the two buttons are the two ways out.
-	connectHermesTitle = "Connect to Hermes"
-	connectHermesLine  = "roost reads Hermes through its server, never its database."
-	connectHubTitle    = "Connect to a hub"
-	connectHubLine     = "roost reads sessions through a hub, never the agent's database."
+	// the two buttons are the two ways out. The last two are the second sentence
+	// an unauthorized answer gets: the service is up, the token is not accepted —
+	// a different mistake from "there is nothing there", and a different fix.
+	connectHermesTitle        = "Connect to Hermes"
+	connectHermesLine         = "roost reads Hermes through its server, never its database."
+	connectHermesUnauthorized = "The service is up but rejected the token."
+	connectHubTitle           = "Connect to a hub"
+	connectHubLine            = "roost reads sessions through a hub, never the agent's database."
+	connectHubUnauthorized    = "The hub is up but rejected the token."
 
 	hubNeededText = "Set a hub to continue"
 	hubNeededHint = "Point roost at your hub, then Save."
@@ -171,10 +174,11 @@ type state struct {
 	hermesProbe   *signal.Signal[probeResult]
 	hubProbe      *signal.Signal[probeResult]
 	connected     *signal.Signal[bool] // there is a Source: a hub, or the direct read
-	// M3-H6 §3: nothing answered at the endpoint. The main area shows the
-	// connect guidance instead of a list, and the tag says (offline).
-	offline *signal.Signal[bool]
-	guide   *signal.Signal[connectGuide]
+	// M3-H6 §3: the channel's verdict (conn.go). ok / unauthorized /
+	// unreachable decide the main area; while it is unavailable the tag says
+	// (offline) and the count is not shown.
+	conn  *signal.Signal[connState]
+	guide *signal.Signal[connectGuide]
 
 	sessions *signal.Signal[[]proto.Session]
 	loading  *signal.Signal[bool]
@@ -245,24 +249,36 @@ type state struct {
 // is said without threading the state through the app package.
 var liveWindow atomic.Pointer[state]
 
-// connectGuide is the main area's words when nothing answered at the endpoint
+// connectGuide is the main area's words when the channel is unavailable
 // (M3-H6 §3): what to connect to, why roost cannot just read the agent's files,
-// and the one command that starts the service. It is a value, not three signals:
-// the three always change together.
+// the one command that starts the service, and — when the service answered and
+// refused the token — the sentence that says so. It is a value, not four
+// signals: they always change together.
 type connectGuide struct {
-	Title   string
-	Line    string
+	Title string
+	Line  string
+	// Note is the second sentence: only an unauthorized answer has one, because
+	// only then is the address right and the credentials wrong.
+	Note    string
 	Command string
 }
 
-// guideFor is the guidance for a channel: the Hermes service on this machine, or
-// a hub. Anything else gets the Hermes one — a window with no source at all says
-// "Set a hub to continue" instead of this.
-func guideFor(kind channelKind, url string) connectGuide {
+// guideFor is the guidance for a channel in a state: the Hermes service on this
+// machine, or a hub. Anything else gets the Hermes one — a window with no source
+// at all says "Set a hub to continue" instead of this.
+func guideFor(kind channelKind, url string, st connState) connectGuide {
 	if kind == channelHub {
-		return connectGuide{Title: connectHubTitle, Line: connectHubLine, Command: hubStartCommand}
+		g := connectGuide{Title: connectHubTitle, Line: connectHubLine, Command: hubStartCommand}
+		if st == connUnauthorized {
+			g.Note = connectHubUnauthorized
+		}
+		return g
 	}
-	return connectGuide{Title: connectHermesTitle, Line: connectHermesLine, Command: hermesStartCommand(url)}
+	g := connectGuide{Title: connectHermesTitle, Line: connectHermesLine, Command: hermesStartCommand(url)}
+	if st == connUnauthorized {
+		g.Note = connectHermesUnauthorized
+	}
+	return g
 }
 
 // App is the root component: this build's Source (desktop: the local service, or the hub
@@ -281,19 +297,19 @@ func newApp(cfg appConfig) ui.Node { return newState(cfg).view() }
 // makes one itself to read the state it mounts.
 func newState(cfg appConfig) *state {
 	s := &state{
-		sessions:    signal.NewFunc([]proto.Session(nil), nil),
-		loading:     signal.New(false),
-		listErr:     signal.New(""),
-		selected:    signal.New(""),
-		rows:        signal.NewFunc([]row(nil), nil),
-		trLoading:   signal.New(false),
-		trErr:       signal.New(""),
-		open:        signal.NewFunc(map[int]bool{}, nil),
-		draft:       signal.New(""),
-		sending:     signal.New(false),
-		sendErr:     signal.New(""),
-		newDraft:    signal.New(false),
-		sidebarOpen: signal.New(true),
+		sessions:     signal.NewFunc([]proto.Session(nil), nil),
+		loading:      signal.New(false),
+		listErr:      signal.New(""),
+		selected:     signal.New(""),
+		rows:         signal.NewFunc([]row(nil), nil),
+		trLoading:    signal.New(false),
+		trErr:        signal.New(""),
+		open:         signal.NewFunc(map[int]bool{}, nil),
+		draft:        signal.New(""),
+		sending:      signal.New(false),
+		sendErr:      signal.New(""),
+		newDraft:     signal.New(false),
+		sidebarOpen:  signal.New(true),
 		settingsOpen: signal.New(false),
 		hermesURL:    signal.New(""),
 		hermesToken:  signal.New(""),
@@ -302,7 +318,7 @@ func newState(cfg appConfig) *state {
 		hermesProbe:  signal.New(probeResult{}),
 		hubProbe:     signal.New(probeResult{}),
 		connected:    signal.New(false),
-		offline:      signal.New(false),
+		conn:         signal.New(connOK),
 		guide:        signal.New(connectGuide{}),
 		confirm:      signal.New(confirmState{}),
 		channel:      signal.New(""),
@@ -410,7 +426,7 @@ func (s *state) loadSessions() {
 		// how out of it.
 		s.sessions.Set(nil)
 		s.listErr.Set("")
-		s.offline.Set(false)
+		s.conn.Set(connOK)
 		return
 	}
 	gen := s.listGen
@@ -433,7 +449,7 @@ func (s *state) loadSessions() {
 				s.failLoad(err)
 				return
 			}
-			s.offline.Set(false)
+			s.conn.Set(connOK)
 			s.listErr.Set("")
 			s.sessions.Set(sessions)
 		})
@@ -441,24 +457,27 @@ func (s *state) loadSessions() {
 }
 
 // failLoad decides what a failed list read means, and it is the one decision
-// M3-H6 §3 is about:
+// M3-H6 §3 is about (conn.go holds the verdict itself):
 //
-//   - nothing answered at the endpoint (a refused connection): the main area
-//     shows the connect guidance — the title, the one line, the copyable command,
-//     Open settings and Retry — and the list is emptied. An empty list with
-//     "0 sessions" over it would read as "you have no sessions", which is a lie:
-//     roost does not know, and says so;
-//   - anything else (a rejected token, a 500, a malformed answer) keeps its own
-//     sentence in the list's error line, because the guidance would be wrong:
-//     the service is there, the credentials or the answer are not.
+//   - nothing answered at the endpoint (a refused connection, a timeout, a DNS
+//     failure): the main area shows the connect guidance — the title, the one
+//     line, the copyable command, Open settings and Retry — and the list is
+//     emptied. An empty list with "0 sessions" over it would read as "you have
+//     no sessions", which is a lie: roost does not know, and says so;
+//   - the service answered and refused the token (401/403): the same guidance,
+//     plus the sentence that says the address is right and the token is not;
+//   - anything else (a 500, a malformed answer) keeps its own sentence in the
+//     list's error line, because the guidance would be wrong: the service is
+//     there, and it answered.
 func (s *state) failLoad(err error) {
+	st := connStateOfErr(err)
+	s.conn.Set(st)
 	s.listErr.Set("")
-	if !isOffline(err) {
+	if !st.unavailable() {
 		s.listErr.Set(err.Error())
 		return
 	}
-	s.offline.Set(true)
-	s.guide.Set(guideFor(s.curKind, s.curURL))
+	s.guide.Set(guideFor(s.curKind, s.curURL, st))
 	s.sessions.Set(nil)
 	s.selected.Set("")
 	s.newDraft.Set(false)
@@ -467,18 +486,6 @@ func (s *state) failLoad(err error) {
 	s.evs = nil
 	s.live = 0
 	s.setRows()
-}
-
-// isOffline reports whether err means "nothing answered at the endpoint".
-func isOffline(err error) bool {
-	if err == nil {
-		return false
-	}
-	if hermesapi.IsUnreachable(err) {
-		return true
-	}
-	var ue *unreachableError
-	return errors.As(err, &ue)
 }
 
 // selectSession switches to a session: clear what was on screen, then load its
@@ -887,7 +894,7 @@ func (s *state) switchTo(src Source, kind channelKind, url string) {
 	s.curURL = url
 	s.connected.Set(src != nil)
 	s.channel.Set(channelLabel(kind, url))
-	s.offline.Set(false)
+	s.conn.Set(connOK)
 	// The old endpoint's feed goes with the old endpoint: one connection at a
 	// time, and it is always the one the window is showing.
 	s.startLive()
@@ -948,10 +955,10 @@ func (s *state) testHub() {
 	}()
 }
 
-// retry is the connect guidance's Retry: read the list again. The guidance goes
-// while the read is on its way (the sidebar says "Loading…"), and comes back if
-// the endpoint still does not answer.
+// retry is the connect guidance's Retry: read the list again. The guidance stays
+// on screen while the read is on its way (the sidebar says "Loading…"), and is
+// replaced by the list — or by the guidance's next sentence — when the answer
+// lands. Nothing here assumes the endpoint came back.
 func (s *state) retry() {
-	s.offline.Set(false)
 	s.loadSessions()
 }

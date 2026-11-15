@@ -185,13 +185,18 @@ func commandBlock(cmd signal.Accessor[string]) ui.Node {
 	)
 }
 
-// connectPane is the main area when nothing answered (M3-H6 §3): the title, the
-// one line that says why roost cannot read the agent's files instead, the
-// command that starts the service, and the two ways out. No list, no count, no
-// "0 sessions": roost does not know what is in there, and says so.
+// connectPane is the main area when the channel is unavailable (M3-H6 §3): the
+// title, the one line that says why roost cannot read the agent's files instead,
+// the command that starts the service, and the two ways out. No list, no count,
+// no "0 sessions": roost does not know what is in there, and says so.
+//
+// An unauthorized answer gets one more sentence under the first (guide.Note):
+// the address is right and the token is not, which is a different fix — retype
+// the token in Settings, not start another service.
 func connectPane(s *state) ui.Node {
 	title := signal.Func(func() string { return s.guide.Get().Title })
 	line := signal.Func(func() string { return s.guide.Get().Line })
+	note := signal.Func(func() string { return s.guide.Get().Note })
 	cmd := signal.Func(func() string { return s.guide.Get().Command })
 	return ui.View(ui.ViewProps{Style: ui.Style{
 		Grow:     1,
@@ -203,6 +208,9 @@ func connectPane(s *state) ui.Node {
 		ui.Column(ui.Style{Gap: space3, Align: ui.AlignCenter, MaxWidth: ui.Pt(connectMaxWidth)},
 			ui.Text(title, ui.Style{Font: fontDisplay, Color: theme.Text, TextAlign: ui.TextCenter}),
 			ui.Text(line, ui.Style{Font: fontNotice, Color: theme.Text2, TextAlign: ui.TextCenter}),
+			ui.Show(signal.Func(func() bool { return note.Get() != "" }), func() ui.Node {
+				return ui.Text(note, ui.Style{Font: fontNotice, Color: theme.Text2, TextAlign: ui.TextCenter})
+			}),
 			commandBlock(cmd),
 			ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
 				ghostButton(ui.Val(openSettingsLabel), func() { s.openSettings() }, nil),

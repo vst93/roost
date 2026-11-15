@@ -45,9 +45,11 @@ const (
 	hermesLabelPrefix = "hermes · "
 	localHerdrLabel   = "local · herdr"
 	hubLabelPrefix    = "hub · "
-	// offlineSuffix is what the tag adds when nothing answered at that address
-	// (M3-H6 §4). It is a suffix, not a second tag: the channel is the same one,
-	// it is just not answering.
+	// offlineSuffix is what the tag adds when the channel cannot be used
+	// (M3-H6 §4): nothing answered at that address, or it answered and refused
+	// the token. It is a suffix, not a second tag: the channel is the same one,
+	// it is just not working. The guidance in the main area is what says which of
+	// the two it is (conn.go).
 	offlineSuffix = " (offline)"
 )
 
@@ -87,7 +89,8 @@ func channelTag(src Source, kind channelKind, url string) string {
 	return channelLabel(kind, url)
 }
 
-// offlineTag is the tag with "(offline)" on it, for a source nothing answered at.
+// offlineTag is the tag with "(offline)" on it, for a channel that cannot be
+// used: an unreachable endpoint, or one that refused the token.
 func offlineTag(tag string) string {
 	if tag == "" {
 		return ""
