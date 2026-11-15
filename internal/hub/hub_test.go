@@ -39,10 +39,15 @@ type fakeAdapter struct {
 	sendErr    error
 	sendBlock  bool // block until the request context expires
 
+	// search (M22-S1)
+	hits      []proto.SearchHit
+	searchErr error
+
 	// recorded calls
 	listCalls   []agent.ListOptions
 	transcripts []transcriptCall
 	sends       []agent.SendRequest
+	searches    []searchCall
 }
 
 type transcriptCall struct {

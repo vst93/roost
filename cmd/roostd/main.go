@@ -1213,6 +1213,14 @@ func servedBackend(watchCtx context.Context, a agent.Adapter) (hub.Backend, stri
 	if intr, ok := a.(agent.Interrupter); ok {
 		hb.Interrupter = intr
 	}
+	// M22-S1: search is gated on the capability bit, not on the method existing.
+	// Every adapter has Search on its Adapter interface (the CLI's `search` calls
+	// it), but codex and claude answer with "not supported" — a hub that wired
+	// them in would turn that refusal into a 502 and a retry loop instead of the
+	// 501 that says "this agent cannot do it".
+	if a.Capabilities()&agent.CapSearch != 0 {
+		hb.Searcher = a
+	}
 	if a.Capabilities()&agent.CapWatch != 0 {
 		if _, ok := a.(*herdr.Adapter); !ok {
 			// M7-H1: the Hermes adapter watches the gateway's JSON-RPC event

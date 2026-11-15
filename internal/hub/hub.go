@@ -47,6 +47,12 @@ type Backend struct {
 	// instead of pretending success.
 	Approvals   Approver
 	Interrupter Interrupter
+	// Searcher is optional the same way (M22-S1): an adapter without indexed
+	// text (codex, claude) leaves it nil and /api/v1/search answers 501. The
+	// hub does not emulate search over the transcript it can read: a filtered
+	// substring scan would answer a different question than the agent's own
+	// index and call the difference a result.
+	Searcher Searcher
 }
 
 // SessionsLister lists sessions (GET /api/v1/sessions, GET /healthz).
@@ -78,6 +84,16 @@ type Approver interface {
 // (POST /api/v1/sessions/{id}/interrupt).
 type Interrupter interface {
 	Interrupt(ctx context.Context, sessionID string) error
+}
+
+// Searcher is full-text search over the agent's own index
+// (GET /api/v1/search?q=…&limit=…&source=…).
+//
+// The source filter is the adapter's job (agent.SearchOptions.Source): the
+// service has no dependable source parameter, so a hub that re-filtered here
+// would be filtering a window the adapter already cut.
+type Searcher interface {
+	Search(ctx context.Context, query string, opt agent.SearchOptions) ([]proto.SearchHit, error)
 }
 
 // Watcher is the push feed behind GET /api/v1/events: one channel of events,
@@ -477,6 +493,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.handleRotate(w, r)
+	case len(segs) == 3 && segs[2] == "search":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, "GET")
+			return
+		}
+		s.handleSearch(w, r, sv)
 	case len(segs) == 3 && segs[2] == "approvals":
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, "GET")
@@ -664,6 +686,7 @@ type agentInfo struct {
 	Watch     bool   `json:"watch"`
 	Approvals bool   `json:"approvals"`
 	Interrupt bool   `json:"interrupt"`
+	Search    bool   `json:"search"`
 }
 
 func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
@@ -683,6 +706,7 @@ func infoOf(sv *surface, primary bool) agentInfo {
 		Watch:     sv.backend.Watch != nil,
 		Approvals: sv.backend.Approvals != nil,
 		Interrupt: sv.backend.Interrupter != nil,
+		Search:    sv.backend.Searcher != nil,
 	}
 }
 
@@ -802,6 +826,59 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request, sv 
 		return
 	}
 	s.writeSendResult(w, http.StatusCreated, res)
+}
+
+// defaultSearchLimit is what GET /api/v1/search asks for when the client names
+// no limit: the same 20 roostd search uses (hermes.DefaultSearchLimit), spelled
+// here so the hub package does not import an adapter for a number. limit=0 is
+// passed through as "adapter default": the hub does not invent a ceiling the
+// adapter does not have, and it never widens one either.
+const defaultSearchLimit = 20
+
+// searchResponse is the body of GET /api/v1/search. Like approvalsResponse,
+// `hits` is always a list: a hitless search is a real answer, not a null.
+type searchResponse struct {
+	Hits  []proto.SearchHit `json:"hits"`
+	Count int               `json:"count"`
+}
+
+// handleSearch runs the agent's own full-text search (M22-S1: the Web and
+// mobile builds reach the agent only through a hub, so until this endpoint
+// existed search was the one read surface a browser could not have).
+//
+// The query is required and is not trimmed to nothing: "" would be either an
+// error from the service or a match on everything, and both are worse than a
+// 400 that says which parameter is missing. Everything else is the adapter's
+// business — including Source, which is filtered inside the adapter because the
+// service has no parameter for it (see agent.SearchOptions.Source).
+func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request, sv *surface) {
+	if sv.backend.Searcher == nil {
+		writeError(w, http.StatusNotImplemented, CodeUnsupported, "this adapter does not support search")
+		return
+	}
+	q := r.URL.Query()
+	query := strings.TrimSpace(q.Get("q"))
+	if query == "" {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "q is required")
+		return
+	}
+	limit, err := queryInt(q, "limit", defaultSearchLimit, 0)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
+		return
+	}
+	hits, err := sv.backend.Searcher.Search(r.Context(), query, agent.SearchOptions{
+		Limit:  limit,
+		Source: strings.TrimSpace(q.Get("source")),
+	})
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if hits == nil {
+		hits = []proto.SearchHit{}
+	}
+	writeJSON(w, http.StatusOK, searchResponse{Hits: hits, Count: len(hits)})
 }
 
 // approvalsResponse is the body of GET /api/v1/approvals. Count is redundant but
