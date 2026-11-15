@@ -97,6 +97,8 @@ func run(args []string) error {
 		return cmdApprove(ctx, rest)
 	case "interrupt":
 		return cmdInterrupt(ctx, rest)
+	case "token":
+		return cmdToken(ctx, rest)
 	case "serve":
 		return cmdServe(ctx, rest)
 	case "-h", "--help", "help":
@@ -124,6 +126,7 @@ func usage() {
   roostd approve    --hub http://127.0.0.1:7799 --id REQ --choice once|session|always|deny
   roostd approve    --hub http://127.0.0.1:7799 --id REQ --answer qid=text [--answer qid2=text2]
   roostd interrupt  --agent hermes --id SESSION [--hermes-url U] [--hermes-token T]
+  roostd token      rotate --hub http://127.0.0.1:7799 [--token T]
   roostd serve      --agent hermes|codex|herdr|claude [--listen 127.0.0.1:7799] [--allow-non-loopback]
                     [--allow-origin O]... [--token T | --token-file PATH] [--send-timeout 10m]
                     [--hermes-url U] [--hermes-token T]
@@ -734,6 +737,67 @@ func cmdApprove(ctx context.Context, args []string) error {
 	return emit(v)
 }
 
+// cmdToken is the operator's side of token rotation (M15-H6): a hub that has
+// been up for weeks should not have to be restarted to replace a leaked token,
+// and the CLI should not have to read the token file to do it.
+func cmdToken(ctx context.Context, args []string) error {
+	if len(args) == 0 {
+		return errors.New("token: missing action (supported: rotate)")
+	}
+	switch args[0] {
+	case "rotate":
+		return cmdTokenRotate(ctx, args[1:])
+	default:
+		return fmt.Errorf("token: unknown action %q (supported: rotate)", args[0])
+	}
+}
+
+// cmdTokenRotate asks a running hub for a new bearer token and prints it. The
+// new token is printed as JSON (jq -r .token) and the grace window as a note on
+// stderr, so a scripted rotate does not have to parse prose.
+func cmdTokenRotate(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("token rotate", flag.ContinueOnError)
+	var (
+		hubURL string
+		token  string
+	)
+	fs.StringVar(&hubURL, "hub", "", "hub base URL, e.g. http://127.0.0.1:7799 (required)")
+	fs.StringVar(&token, "token", "", "current hub bearer token (default: $ROOST_HUB_TOKEN)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if hubURL == "" {
+		return errors.New("token rotate: --hub is required: only the running hub can mint its successor")
+	}
+	body, err := hubCall(ctx, hubURL, hubToken(token), http.MethodPost, "/api/v1/token/rotate", nil)
+	if err != nil {
+		return err
+	}
+	var v struct {
+		Token              string `json:"token"`
+		PreviousValidUntil string `json:"previous_valid_until"`
+		GraceSeconds       int    `json:"grace_seconds"`
+		Persisted          bool   `json:"persisted"`
+		Note               string `json:"note"`
+	}
+	if err := json.Unmarshal(body, &v); err != nil {
+		return fmt.Errorf("token rotate: hub returned non-JSON: %w", err)
+	}
+	if v.Token == "" {
+		return errors.New("token rotate: hub returned an empty token")
+	}
+	if err := emit(v); err != nil {
+		return err
+	}
+	if v.Note != "" {
+		fmt.Fprintln(os.Stderr, "note: "+v.Note)
+	}
+	if v.PreviousValidUntil != "" {
+		fmt.Fprintf(os.Stderr, "the previous token works until %s; update every client (app: Settings \u2192 Hub) before then\n", v.PreviousValidUntil)
+	}
+	return nil
+}
+
 // hubToken is the bearer token for hub calls: the flag wins, then
 // $ROOST_HUB_TOKEN. It is read from the environment rather than a roost config
 // file because a token in ~/.config/roost is one more secret on disk.
@@ -846,6 +910,7 @@ func cmdServe(ctx context.Context, args []string) error {
 		agentName   string
 		sendTimeout time.Duration
 		heartbeat   time.Duration
+		rotateGrace time.Duration
 	)
 	fs.StringVar(&listen, "listen", "127.0.0.1:7799", "TCP address to bind (loopback only unless --allow-non-loopback)")
 	fs.BoolVar(&allowRemote, "allow-non-loopback", false, "allow binding a non-loopback address (the bearer token is then the only protection)")
@@ -857,6 +922,7 @@ func cmdServe(ctx context.Context, args []string) error {
 	fs.StringVar(&agentName, "agent", hermes.AgentName, "agent adapter to serve: hermes|codex|herdr")
 	fs.DurationVar(&sendTimeout, "send-timeout", hub.DefaultSendTimeout, "default bound for one synchronous send")
 	fs.DurationVar(&heartbeat, "heartbeat", hub.DefaultHeartbeat, "SSE heartbeat interval")
+	fs.DurationVar(&rotateGrace, "rotate-grace", hub.DefaultRotateGrace, "how long the replaced token keeps working after a rotation (0 = no grace)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -868,6 +934,16 @@ func cmdServe(ctx context.Context, args []string) error {
 	// remote-control port, and D6 says that must be a deliberate act.
 	if err := checkListen(listen, allowRemote); err != nil {
 		return err
+	}
+	// The hub reads a negative TokenGrace as "no grace window"; a flag value of
+	// 0 from the operator means exactly that, while an omitted flag was already
+	// filled in with the default by flag.DurationVar.
+	rotateOff := rotateGrace == 0
+	if rotateGrace < 0 {
+		return fmt.Errorf("serve: --rotate-grace cannot be negative (0 disables the grace window)")
+	}
+	if rotateOff {
+		rotateGrace = -1
 	}
 
 	tok, err := hub.ResolveToken(tokenFlag, tokenFile)
@@ -937,11 +1013,20 @@ func cmdServe(ctx context.Context, args []string) error {
 		Version:        version,
 		SendTimeout:    sendTimeout,
 		Heartbeat:      heartbeat,
+		TokenGrace:     rotateGrace,
+		PersistToken:   rotatePersister(tok),
+		Logf: func(format string, args ...any) {
+			fmt.Fprintf(os.Stderr, "rotate:  "+format+"\n", args...)
+		},
 	})
 	if err != nil {
 		return err
 	}
 
+	graceLabel := rotateGrace.String()
+	if rotateOff {
+		graceLabel = "none (--rotate-grace 0)"
+	}
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		return fmt.Errorf("serve: %w", err)
@@ -956,6 +1041,13 @@ func cmdServe(ctx context.Context, args []string) error {
 		if warn := hub.PermWarning(tok.Path); warn != "" {
 			fmt.Fprintln(os.Stderr, "warning: "+warn)
 		}
+	}
+	// A rotation is only worth having if it survives a restart, so say up
+	// front whether this hub can persist one. Nothing is written here.
+	if tok.Path != "" {
+		fmt.Fprintf(os.Stderr, "rotate:  POST /api/v1/token/rotate (writes %s; previous token valid %s)\n", tok.Path, graceLabel)
+	} else {
+		fmt.Fprintf(os.Stderr, "rotate:  POST /api/v1/token/rotate (in-memory only: no token file to write)\n")
 	}
 	fmt.Fprintf(os.Stderr, "agent:   %s (%s)\n", a.Name(), a.Capabilities())
 	fmt.Fprintf(os.Stderr, "events:  %s\n", eventsLine)
@@ -1102,6 +1194,23 @@ func classifyUpstream(a agent.Adapter, err error) error {
 		return fmt.Errorf("%w: %v", hub.ErrNotFound, err)
 	}
 	return err
+}
+
+// rotatePersister is the hub's persistence hook for a rotated token (M15-H6).
+//
+// nil when the token did not come from a file (--token or $ROOST_TOKEN): there
+// is then nothing to overwrite, and inventing a ~/.config/roost/token behind the
+// operator's back would silently change which credential the next start uses.
+// The hub reports persisted=false in that case instead of pretending.
+//
+// D0: the only file written is the one this hub was already reading, inside
+// roost's own config dir.
+func rotatePersister(tok hub.Token) func(string) error {
+	if tok.Path == "" {
+		return nil
+	}
+	path := tok.Path
+	return func(value string) error { return hub.WriteTokenFile(path, value) }
 }
 
 // checkListen enforces the loopback default (PLAN.md D6).

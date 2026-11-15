@@ -65,11 +65,11 @@ func ResolveToken(explicit, filePath string) (Token, error) {
 		return Token{}, err
 	}
 
-	value, err := newToken()
+	value, err := NewToken()
 	if err != nil {
 		return Token{}, err
 	}
-	if err := writeTokenFile(path, value); err != nil {
+	if err := WriteTokenFile(path, value); err != nil {
 		return Token{}, err
 	}
 	return Token{Value: value, Source: "generated file " + path, Path: path, Generated: true}, nil
@@ -129,7 +129,10 @@ func PermWarning(path string) string {
 	return ""
 }
 
-func writeTokenFile(path, value string) error {
+// WriteTokenFile is exported because `serve` wires it into a rotation hook
+// (Options.PersistToken): a rotated token has to survive a restart, otherwise
+// every client would be re-paired for nothing.
+func WriteTokenFile(path, value string) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create token dir %s: %w", dir, err)
@@ -162,8 +165,10 @@ func writeTokenFile(path, value string) error {
 	return nil
 }
 
-// newToken returns 32 random bytes as hex (64 chars).
-func newToken() (string, error) {
+// NewToken returns 32 random bytes as hex (64 chars). It is exported because a
+// rotation mints the replacement inside the hub and only then hands it to the
+// persistence hook.
+func NewToken() (string, error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return "", fmt.Errorf("generate token: %w", err)

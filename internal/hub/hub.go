@@ -17,7 +17,6 @@ package hub
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -132,6 +131,10 @@ const (
 	// CodeUnsupported is "this adapter cannot do that" (501): the endpoint is
 	// real, the backend behind it just has no such capability.
 	CodeUnsupported = "unsupported"
+	// CodeInternal is "roost itself failed" (500): distinct from CodeUpstream,
+	// which blames the agent. Token rotation that cannot persist the new token
+	// is the current case.
+	CodeInternal = "internal_error"
 )
 
 // Defaults for the two tunables that have a spec-mandated value.
@@ -158,20 +161,33 @@ type Options struct {
 	SendTimeout time.Duration
 	// Heartbeat is the SSE ping interval.
 	Heartbeat time.Duration
+	// TokenGrace is how long the replaced token keeps working after a rotation
+	// (POST /api/v1/token/rotate). Zero means DefaultRotateGrace; a negative
+	// value turns the grace window off, so a rotation is immediate.
+	TokenGrace time.Duration
+	// PersistToken writes a rotated token where the next start will find it
+	// (~/.config/roost/token in `serve`). nil means "rotate in memory only":
+	// the response then says persisted=false instead of pretending.
+	PersistToken func(token string) error
+	// Logf, when set, receives one line per rotation. It never sees the token.
+	Logf func(format string, args ...any)
 	// Now is the clock, for tests. Nil means time.Now.
 	Now func() time.Time
 }
 
 // Server implements http.Handler for the roost HTTP API.
 type Server struct {
-	backend     Backend
-	token       string
-	origins     map[string]bool
-	allowAny    bool // --allow-origin '*' was passed
-	version     string
-	sendTimeout time.Duration
-	heartbeat   time.Duration
-	now         func() time.Time
+	backend      Backend
+	tokens       *tokenRing
+	tokenGrace   time.Duration
+	persistToken func(token string) error
+	logf         func(format string, args ...any)
+	origins      map[string]bool
+	allowAny     bool // --allow-origin '*' was passed
+	version      string
+	sendTimeout  time.Duration
+	heartbeat    time.Duration
+	now          func() time.Time
 }
 
 // New validates the backend and options and returns a ready handler.
@@ -189,13 +205,16 @@ func New(backend Backend, opt Options) (*Server, error) {
 		return nil, errors.New("hub: token is required")
 	}
 	s := &Server{
-		backend:     backend,
-		token:       opt.Token,
-		origins:     make(map[string]bool, len(opt.AllowedOrigins)),
-		version:     opt.Version,
-		sendTimeout: opt.SendTimeout,
-		heartbeat:   opt.Heartbeat,
-		now:         opt.Now,
+		backend:      backend,
+		tokens:       newTokenRing(opt.Token),
+		tokenGrace:   opt.TokenGrace,
+		persistToken: opt.PersistToken,
+		logf:         opt.Logf,
+		origins:      make(map[string]bool, len(opt.AllowedOrigins)),
+		version:      opt.Version,
+		sendTimeout:  opt.SendTimeout,
+		heartbeat:    opt.Heartbeat,
+		now:          opt.Now,
 	}
 	origins, allowAny, err := parseOrigins(opt.AllowedOrigins)
 	if err != nil {
@@ -210,6 +229,12 @@ func New(backend Backend, opt Options) (*Server, error) {
 	}
 	if s.heartbeat <= 0 {
 		s.heartbeat = DefaultHeartbeat
+	}
+	switch {
+	case s.tokenGrace == 0:
+		s.tokenGrace = DefaultRotateGrace
+	case s.tokenGrace < 0:
+		s.tokenGrace = 0 // explicit "no grace window"
 	}
 	if s.now == nil {
 		s.now = time.Now
@@ -283,6 +308,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.handleInterrupt(w, r, segs[3])
+	case len(segs) == 4 && segs[2] == "token" && segs[3] == "rotate":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, "POST")
+			return
+		}
+		s.handleRotate(w, r)
 	case len(segs) == 3 && segs[2] == "approvals":
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, "GET")
@@ -356,7 +387,8 @@ func (s *Server) authorized(r *http.Request) bool {
 	if got == "" {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) == 1
+	ok, _ := s.tokens.check(got, s.now())
+	return ok
 }
 
 func isEventsPath(escaped string) bool {

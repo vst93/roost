@@ -203,3 +203,62 @@ func TestSearchSourceFlag(t *testing.T) {
 		t.Fatalf("hits = %+v, want both rows", hits)
 	}
 }
+
+// TestTokenRotateCLI is the M15-H6 operator path: `roostd token rotate` posts to
+// the hub with the current bearer token and prints the new one as JSON, so a
+// script can read it with jq -r .token.
+func TestTokenRotateCLI(t *testing.T) {
+	const current = "old-token"
+	var sawMethod, sawPath, sawAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawMethod, sawPath, sawAuth = r.Method, r.URL.Path, r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"token":"` + strings.Repeat("ab", 32) + `",
+			"previous_valid_until":"2026-11-15T12:05:00Z","grace_seconds":300,"persisted":true}`))
+	}))
+	defer srv.Close()
+
+	out, err := captureStdout(t, func() error {
+		return run([]string{"token", "rotate", "--hub", srv.URL, "--token", current})
+	})
+	if err != nil {
+		t.Fatalf("token rotate: %v", err)
+	}
+	if sawMethod != http.MethodPost || sawPath != "/api/v1/token/rotate" {
+		t.Errorf("hub saw %s %s, want POST /api/v1/token/rotate", sawMethod, sawPath)
+	}
+	if sawAuth != "Bearer "+current {
+		t.Errorf("Authorization = %q, want the current token", sawAuth)
+	}
+	var rot struct {
+		Token              string `json:"token"`
+		PreviousValidUntil string `json:"previous_valid_until"`
+		Persisted          bool   `json:"persisted"`
+	}
+	if err := json.Unmarshal([]byte(out), &rot); err != nil {
+		t.Fatalf("stdout is not JSON: %v %s", err, out)
+	}
+	if len(rot.Token) != 64 || !rot.Persisted || rot.PreviousValidUntil == "" {
+		t.Fatalf("rotation = %+v, want a 64-char persisted token with a grace window", rot)
+	}
+
+	// A hub that refuses the rotation must fail the command (exit 1), with the
+	// hub's own words rather than a generic message.
+	denied := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":{"code":"unauthorized","message":"rotation requires the current token"}}`))
+	}))
+	defer denied.Close()
+	_, err = captureStdout(t, func() error {
+		return run([]string{"token", "rotate", "--hub", denied.URL, "--token", "stale"})
+	})
+	if err == nil || !strings.Contains(err.Error(), "current token") {
+		t.Fatalf("err = %v, want the hub's refusal text", err)
+	}
+
+	// `token` with no action, and `token --hub`, are usage errors, not silence.
+	if err := run([]string{"token"}); err == nil || !strings.Contains(err.Error(), "rotate") {
+		t.Errorf("bare token err = %v, want it to name the actions", err)
+	}
+}
