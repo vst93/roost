@@ -662,8 +662,9 @@ func TestEventsRequiresAuth(t *testing.T) {
 			if !ok {
 				t.Fatal("stream closed before a ping")
 			}
-			if strings.TrimSpace(line) == "" || (strings.HasPrefix(line, ":") && line != ": ping") {
-				continue // blank frame separators and the placeholder comment
+			if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "retry:") ||
+				(strings.HasPrefix(line, ":") && line != ": ping") {
+				continue // blank frame separators, the placeholder comment, the retry hint
 			}
 			if line != ": ping" {
 				t.Fatalf("line = %q, want \": ping\"", line)

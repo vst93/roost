@@ -143,6 +143,16 @@ const (
 	DefaultSendTimeout = 600 * time.Second
 	// DefaultHeartbeat is the SSE comment interval (the spec's 15 s).
 	DefaultHeartbeat = 15 * time.Second
+	// DefaultRetry is how long the stream asks a dropped client to wait before
+	// reconnecting. Three seconds is the point where a restart of `roostd
+	// serve` is picked up quickly without a reconnect storm.
+	DefaultRetry = 3 * time.Second
+	// DefaultLinger keeps the upstream subscription alive for 20 s after its
+	// last client leaves. The app's first reconnect attempt is at 1 s, so a
+	// flapping link resumes from the ring instead of re-reading everything;
+	// 20 s is long enough for a backoff ramp and short enough that a closed
+	// window leaves nothing running.
+	DefaultLinger = 20 * time.Second
 )
 
 // Options configures a Server.
@@ -173,6 +183,20 @@ type Options struct {
 	Logf func(format string, args ...any)
 	// Now is the clock, for tests. Nil means time.Now.
 	Now func() time.Time
+	// Replay is how many recent event frames /api/v1/events keeps so a
+	// reconnecting client can resume instead of re-reading the session list.
+	// Zero means DefaultReplay; a negative value keeps none (ids still flow,
+	// and a resumed stream always says continuity was lost).
+	Replay int
+	// Retry is the hint the stream gives a client for how long to wait before
+	// reconnecting, in milliseconds (the SSE `retry:` field). Zero means
+	// DefaultRetry.
+	Retry time.Duration
+	// Linger is how long the upstream subscription survives after its last
+	// client disconnects, so a client that reconnects within that window can
+	// resume without a hole. Zero means DefaultLinger; a negative value stops
+	// the producer at once.
+	Linger time.Duration
 }
 
 // Server implements http.Handler for the roost HTTP API.
@@ -188,6 +212,8 @@ type Server struct {
 	sendTimeout  time.Duration
 	heartbeat    time.Duration
 	now          func() time.Time
+	feed         *feed
+	retry        time.Duration
 }
 
 // New validates the backend and options and returns a ready handler.
@@ -238,6 +264,22 @@ func New(backend Backend, opt Options) (*Server, error) {
 	}
 	if s.now == nil {
 		s.now = time.Now
+	}
+	linger := opt.Linger
+	switch {
+	case linger == 0:
+		linger = DefaultLinger
+	case linger < 0:
+		linger = 0 // explicit "stop the feed as soon as the last client leaves"
+	}
+	if opt.Replay == 0 {
+		s.feed = newFeed(backend.Watch, DefaultReplay, linger)
+	} else {
+		s.feed = newFeed(backend.Watch, opt.Replay, linger)
+	}
+	s.retry = opt.Retry
+	if s.retry <= 0 {
+		s.retry = DefaultRetry
 	}
 	return s, nil
 }
@@ -682,12 +724,19 @@ func (s *Server) writeSendResult(w http.ResponseWriter, status int, res *agent.S
 }
 
 // handleEvents is the SSE endpoint: the push feed when the adapter has one
-// (M6-H3), a heartbeat-only stream when it does not.
+// (M6-H3), a heartbeat-only stream when it does not. Since M17-H8 it is
+// resumable: every frame carries an id, and a client that reconnects with that
+// id (Last-Event-ID, or ?last_id=) is sent the frames it missed instead of
+// having to re-read the session list.
 //
-// Wire format (unchanged since M4-H1, so a client written then still works):
+// Wire format (the comment lines and the `: ping` heartbeat are unchanged since
+// M4-H1, so a client written then still works; `id:` and `retry:` are new lines
+// that an old client ignores):
 //
 //	: roost hub events
+//	retry: 3000
 //	: ping
+//	id: 7
 //	event: status
 //	data: {"type":"status","session_id":"w3B:p1","text":"idle→working", …}
 //
@@ -696,9 +745,9 @@ func (s *Server) writeSendResult(w http.ResponseWriter, status int, res *agent.S
 // for the first event. Comments are ignored by EventSource and by curl -N shows
 // them, which is exactly what an operator wants while debugging.
 //
-// The producer is bound to r.Context(), so a client that disconnects cancels
-// the subscription and every goroutine behind it. The handler itself returns on
-// the same signal; nothing is left running.
+// The client is bound to r.Context(), so one that disconnects is unsubscribed
+// and, when it was the last one, the upstream subscription is cancelled with
+// it: nothing is left running (docs/PRINCIPLES.md rule 8).
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -713,28 +762,45 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 
 	// Subscribe before the preamble is written, so the first real event cannot
-	// slip between "headers sent" and "watch started".
-	var events <-chan proto.Event
-	header := ": roost hub events (heartbeat only: this adapter has no push feed)\n\n"
-	if s.backend.Watch != nil {
-		ch, err := s.backend.Watch.Watch(r.Context())
-		if err != nil {
-			// A feed that cannot start is not a broken hub: the stream stays
-			// useful as a heartbeat and the reason is visible in the stream.
-			header = ": watch unavailable: " + oneLine(err.Error()) + "\n\n"
-		} else {
-			events = ch
-			header = ": roost hub events\n\n"
-		}
+	// slip between "headers sent" and "watch started", and so the replay is
+	// computed against the same point in the stream the client will see.
+	lastID := resumeID(r.Header.Get("Last-Event-ID"), r.URL.Query().Get("last_id"))
+	header := ": roost hub events\n\n"
+	sub, err := s.feed.subscribe(lastID)
+	if err != nil {
+		// A feed that cannot start is not a broken hub: the stream stays
+		// useful as a heartbeat and the reason is visible in the stream.
+		header = ": watch unavailable: " + oneLine(err.Error()) + "\n\n"
+	} else {
+		defer sub.exit()
 	}
 
 	if _, err := io.WriteString(w, header); err != nil {
 		return
 	}
+	// The reconnect hint applies to this connection: a browser's EventSource
+	// honours it on the next drop.
+	if _, err := io.WriteString(w, "retry: "+strconv.FormatInt(int64(s.retry/time.Millisecond), 10)+"\n\n"); err != nil {
+		return
+	}
+	// The ping goes before the replay, so the preamble is a fixed shape:
+	// comment, retry hint, heartbeat, then frames (replayed ones first).
 	if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
 		return
 	}
+	if sub != nil {
+		for _, fr := range sub.replay {
+			if err := writeFrame(w, fr); err != nil {
+				return
+			}
+		}
+	}
 	flusher.Flush()
+	if sub == nil {
+		// No producer: keep the connection alive with heartbeats only.
+		s.heartbeatOnly(w, r, flusher)
+		return
+	}
 
 	ticker := time.NewTicker(s.heartbeat)
 	defer ticker.Stop()
@@ -747,25 +813,55 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			flusher.Flush()
-		case ev, ok := <-events:
+		case fr, ok := <-sub.ch:
 			if !ok {
-				// The producer ended (adapter closed). Say so and stop rather
-				// than holding the connection open with no feed behind it.
+				// The producer ended (adapter closed, or this client fell
+				// behind and was dropped). Say so and stop rather than
+				// holding the connection open with no feed behind it.
 				_, _ = io.WriteString(w, ": watch closed\n\n")
 				flusher.Flush()
 				return
 			}
-			payload, err := json.Marshal(ev)
-			if err != nil {
-				continue // an event that cannot be encoded is not sendable
-			}
-			frame := "event: " + oneLine(string(ev.Type)) + "\ndata: " + string(payload) + "\n\n"
-			if _, err := io.WriteString(w, frame); err != nil {
+			if err := writeFrame(w, fr); err != nil {
 				return
 			}
 			flusher.Flush()
 		}
 	}
+}
+
+// heartbeatOnly keeps a stream alive when there is no push feed behind it.
+func (s *Server) heartbeatOnly(w io.Writer, r *http.Request, flusher http.Flusher) {
+	ticker := time.NewTicker(s.heartbeat)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
+}
+
+// writeFrame writes one SSE frame with its id, so a client can resume from it.
+func writeFrame(w io.Writer, fr frame) error {
+	var b strings.Builder
+	if fr.id != 0 {
+		b.WriteString("id: ")
+		b.WriteString(strconv.FormatUint(fr.id, 10))
+		b.WriteByte('\n')
+	}
+	b.WriteString("event: ")
+	b.WriteString(fr.typ)
+	b.WriteString("\ndata: ")
+	b.Write(fr.data)
+	b.WriteString("\n\n")
+	_, err := io.WriteString(w, b.String())
+	return err
 }
 
 // oneLine makes a value safe for one SSE field: a newline inside `event:` or

@@ -28,6 +28,9 @@ type fakeWatcher struct {
 	done chan struct{}
 	// ctxDone is closed when Watch saw its context cancelled.
 	ctxDone chan struct{}
+	// doneOnce/ctxOnce make those two signals survive a producer restart.
+	doneOnce sync.Once
+	ctxOnce  sync.Once
 }
 
 func newFakeWatcher() *fakeWatcher {
@@ -48,8 +51,11 @@ func (w *fakeWatcher) Watch(ctx context.Context) (<-chan proto.Event, error) {
 	out := make(chan proto.Event, 8)
 	go func() {
 		defer close(out)
-		defer close(w.done)
-		defer close(w.ctxDone)
+		// The hub restarts the producer when a client comes back after the
+		// linger window (M17-H8), so Watch runs more than once against this
+		// fake; the two signals may only be closed once.
+		defer w.doneOnce.Do(func() { close(w.done) })
+		defer w.ctxOnce.Do(func() { close(w.ctxDone) })
 		for {
 			select {
 			case <-ctx.Done():
@@ -143,8 +149,11 @@ func TestEventsForwardsWatch(t *testing.T) {
 	if got := nextLine(t, lines, 2*time.Second); got != ": roost hub events" {
 		t.Fatalf("first line = %q", got)
 	}
+	if got := nextLine(t, lines, 2*time.Second); got != "retry: 3000" {
+		t.Fatalf("second line = %q, want the reconnect hint (M17-H8)", got)
+	}
 	if got := nextLine(t, lines, 2*time.Second); got != ": ping" {
-		t.Fatalf("second line = %q, want the immediate heartbeat", got)
+		t.Fatalf("third line = %q, want the immediate heartbeat", got)
 	}
 
 	w.feed <- proto.Event{
@@ -153,6 +162,9 @@ func TestEventsForwardsWatch(t *testing.T) {
 		Text:      "idle→working",
 	}
 
+	if got := nextLine(t, lines, 2*time.Second); got != "id: 1" {
+		t.Fatalf("id line = %q, want the first frame's id (M17-H8)", got)
+	}
 	if got := nextLine(t, lines, 2*time.Second); got != "event: status" {
 		t.Fatalf("event line = %q", got)
 	}
@@ -194,15 +206,21 @@ func TestEventsFramePerEvent(t *testing.T) {
 	w.feed <- proto.Event{Type: proto.EventMeta, SessionID: "w3B:p1", Text: "pane closed"}
 	w.feed <- proto.Event{Type: proto.EventMeta, Text: "resubscribed"}
 
-	// Skip the preamble comment and the immediate ping.
-	for i := 0; i < 2; i++ {
+	// Skip the preamble comment, the retry hint and the immediate ping.
+	for i := 0; i < 3; i++ {
 		nextLine(t, lines, 2*time.Second)
+	}
+	if got := nextLine(t, lines, 2*time.Second); got != "id: 1" {
+		t.Fatalf("first id = %q", got)
 	}
 	if got := nextLine(t, lines, 2*time.Second); got != "event: meta" {
 		t.Fatalf("first event = %q", got)
 	}
 	if got := nextLine(t, lines, 2*time.Second); !strings.Contains(got, "pane closed") {
 		t.Fatalf("first data = %q", got)
+	}
+	if got := nextLine(t, lines, 2*time.Second); got != "id: 2" {
+		t.Fatalf("second id = %q", got)
 	}
 	if got := nextLine(t, lines, 2*time.Second); got != "event: meta" {
 		t.Fatalf("second event = %q", got)
@@ -234,8 +252,11 @@ func TestEventsWatchErrorKeepsHeartbeat(t *testing.T) {
 	if got := nextLine(t, lines, 2*time.Second); !strings.Contains(got, "watch unavailable") {
 		t.Fatalf("first line = %q", got)
 	}
+	if got := nextLine(t, lines, 2*time.Second); got != "retry: 3000" {
+		t.Fatalf("second line = %q, want the reconnect hint", got)
+	}
 	if got := nextLine(t, lines, 2*time.Second); got != ": ping" {
-		t.Fatalf("second line = %q", got)
+		t.Fatalf("third line = %q", got)
 	}
 }
 
@@ -248,7 +269,10 @@ func (e errString) Error() string { return string(e) }
 
 func TestEventsClientDisconnectStopsWatcher(t *testing.T) {
 	w := newFakeWatcher()
-	srv := newWatchServer(t, w, Options{Heartbeat: 50 * time.Millisecond})
+	// Linger: -1 is the "stop at once" setting (M17-H8 made the default 20 s of
+	// grace so a reconnecting client can resume; this test is about the case
+	// where nobody comes back).
+	srv := newWatchServer(t, w, Options{Heartbeat: 50 * time.Millisecond, Linger: -1})
 
 	before := runtime.NumGoroutine()
 
