@@ -1251,6 +1251,12 @@ func servedBackend(watchCtx context.Context, a agent.Adapter) (hub.Backend, stri
 			eventsLine = "on demand (json-rpc /api/ws; subscribes when a client attaches)"
 		}
 	}
+	// M30-H13: a refused credential is explained in the backend's own words, so
+	// a browser (which can only reach the agent through this hub) reads the same
+	// instruction a person at a terminal gets from `roostd connect`.
+	if h, ok := a.(hub.AuthHinter); ok {
+		hb.AuthHinter = h
+	}
 	return hb, eventsLine
 }
 

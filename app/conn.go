@@ -91,6 +91,14 @@ func connStateOfStatus(status int, body []byte) connState {
 		return connOK
 	case status == 401 || status == 403:
 		return connUnauthorized
+	case gatewayStatus(status):
+		// M30-H13: a gateway status is an answer about the thing *behind* it, and
+		// a hub quotes the agent's refusal verbatim in that body ("HTTP 401:
+		// Unauthorized (body: {\"error\":\"unauthenticated\"})"). Matching words
+		// here called that a rejected hub token and offered "Use the hub's token"
+		// — a fix that cannot work, for a credential problem roost cannot even
+		// see from the browser. The status decides.
+		return connFailed
 	case saysUnauthorized(body):
 		return connUnauthorized
 	}

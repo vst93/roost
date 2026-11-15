@@ -519,8 +519,17 @@ func (h *httpSource) statusError(resp *http.Response) error {
 	case http.StatusGatewayTimeout:
 		return errors.New("hub timed out waiting for the agent")
 	}
+	// Everything else is an upstream failure — 502 for an agent error, and the
+	// only actionable part of the answer may be the hint the hub forwarded
+	// (M30-H13: a refused credential in the backend's own words, e.g. "this
+	// service wants an interactive login … start a second instance"). Without
+	// it the line reads "HTTP 401: Unauthorized" and stops there, while
+	// `roostd connect` on the same machine says what to do.
 	if message == "" {
-		return fmt.Errorf("hub: %s", resp.Status)
+		message = resp.Status
+	}
+	if hint != "" {
+		return fmt.Errorf("hub failed (%s): %s — %s", resp.Status, message, hint)
 	}
 	return fmt.Errorf("hub failed (%s): %s", resp.Status, message)
 }

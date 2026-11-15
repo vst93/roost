@@ -43,6 +43,11 @@ type fakeAdapter struct {
 	hits      []proto.SearchHit
 	searchErr error
 
+	// hint (M30-H13): what AuthHint answers, and who it was asked about
+	authHint  string
+	hintCalls int
+	hintErrs  []error
+
 	// recorded calls
 	listCalls   []agent.ListOptions
 	transcripts []transcriptCall

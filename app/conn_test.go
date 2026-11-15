@@ -285,3 +285,50 @@ func TestAppShowsHubUnavailableWithTheHubsHint(t *testing.T) {
 	a.WaitFor("hermes: cannot reach http://127.0.0.1:9119 — start it with: hermes serve")
 	a.ExpectNo(connectHubTitle, hubStartCommand)
 }
+
+// TestConnStateGatewayBodyIsNotATokenProblem is the bug this round found while
+// wiring the hub's hint through (M30-H13): a hub answers 502 for an agent error
+// and quotes the agent's own 401 verbatim in the body. Matching words in a body
+// at *any* status turned that into "the hub refused your token" and offered
+// "Use the hub's token", a fix that cannot work — the credential the agent
+// refused is not the credential this window holds.
+func TestConnStateGatewayBodyIsNotATokenProblem(t *testing.T) {
+	quoted := []byte(`{"error":{"code":"upstream_error","message":"HTTP 401: Unauthorized (body: {\"error\":\"unauthenticated\",\"reason\":\"no_cookie\"})","hint":"this service wants an interactive login"}}`)
+	for _, status := range []int{http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout} {
+		if got := connStateOfStatus(status, quoted); got != connFailed {
+			t.Errorf("status %d quoting a 401 = %v, want failed", status, got)
+		}
+	}
+	// The case the word match exists for must not have moved: a proxy in front of
+	// the agent passes the refusal through with a status of its own.
+	if got := connStateOfStatus(http.StatusForbidden, quoted); got != connUnauthorized {
+		t.Errorf("403 with an unauthenticated body = %v, want unauthorized", got)
+	}
+	if got := connStateOfStatus(http.StatusBadRequest, []byte(`{"error":"no_cookie"}`)); got != connUnauthorized {
+		t.Errorf("400 with no_cookie = %v, want unauthorized", got)
+	}
+}
+
+// TestAppShowsUpstreamRefusalWithTheHubsHint is the window's half of M26-H12's
+// blind spot 2: the browser (or any hub channel) gets the agent's refusal plus
+// the hub's forwarded instruction, and no hub-token guidance — this window's
+// token was accepted, the hub answered.
+func TestAppShowsUpstreamRefusalWithTheHubsHint(t *testing.T) {
+	backend := hubFixture()
+	backend.listErr = errors.New(`HTTP 401: Unauthorized (body: {"error":"unauthenticated","reason":"no_cookie","login_url":"/login"})`)
+	backend.authHint = "this service wants an interactive login (auth_providers: basic) — " +
+		"start a second instance: HERMES_DASHBOARD_SESSION_TOKEN='<token>' hermes serve --port 9120 --skip-build"
+	server := newHubServer(t, backend, "tok")
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+
+	a := uitest.Mount(t, func() ui.Node {
+		return newApp(appConfig{src: src, channel: channelHub, endpoint: server.URL})
+	}, uitest.Platform(ui.PlatformMacOS))
+
+	// Has() matches a whole node's text, so the assertion is the error line
+	// itself: the adapter's refusal, then the hub's forwarded instruction.
+	a.WaitFor(`hub failed (502 Bad Gateway): HTTP 401: Unauthorized (body: {"error":"unauthenticated","reason":"no_cookie","login_url":"/login"}) — ` +
+		"this service wants an interactive login (auth_providers: basic) — " +
+		"start a second instance: HERMES_DASHBOARD_SESSION_TOKEN='<token>' hermes serve --port 9120 --skip-build")
+	a.ExpectNo(connectHubTitle, useHubTokenLabel, hubStartCommand)
+}

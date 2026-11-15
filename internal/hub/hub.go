@@ -53,6 +53,23 @@ type Backend struct {
 	// substring scan would answer a different question than the agent's own
 	// index and call the difference a result.
 	Searcher Searcher
+	// AuthHinter is optional the same way (M26-H12's blind spot 2). A 401 from
+	// the agent's service means two different things — "this instance wants a
+	// browser login, so there is no token for you to send" versus "the token you
+	// sent is wrong" — with two different fixes. A backend that can tell them
+	// apart says so here, and the hub forwards the sentence it gets in the
+	// envelope's hint. Nil means the hub adds nothing, which is the case for
+	// every adapter with no credential of its own (codex, claude, herdr).
+	AuthHinter AuthHinter
+}
+
+// AuthHinter explains a refused credential (401/403) in the backend's own words.
+// The answer is one copyable instruction or "", never a guess: an adapter that
+// cannot tell the two cases apart returns "" rather than picking one
+// (docs/PRINCIPLES.md rule 9). It may read the service (Hermes' public
+// /api/status) and must bounded that read itself.
+type AuthHinter interface {
+	AuthHint(err error) string
 }
 
 // SessionsLister lists sessions (GET /api/v1/sessions, GET /healthz).
@@ -730,7 +747,7 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request, sv *
 		IncludeBackground: includeBackground,
 	})
 	if err != nil {
-		s.fail(w, err)
+		s.fail(w, sv, err)
 		return
 	}
 	if sessions == nil {
@@ -760,7 +777,7 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request, sv *su
 	}
 	events, next, err := sv.backend.Transcript.Transcript(r.Context(), id, agent.Cursor{SinceID: sinceID, Expand: expand}, limit)
 	if err != nil {
-		s.fail(w, err)
+		s.fail(w, sv, err)
 		return
 	}
 	if events == nil {
@@ -796,7 +813,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, sv *surface,
 		Timeout:   timeout,
 	})
 	if err != nil {
-		s.fail(w, err)
+		s.fail(w, sv, err)
 		return
 	}
 	s.writeSendResult(w, http.StatusOK, res)
@@ -825,7 +842,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request, sv 
 		Timeout: s.sendTimeout,
 	})
 	if err != nil {
-		s.fail(w, err)
+		s.fail(w, sv, err)
 		return
 	}
 	s.writeSendResult(w, http.StatusCreated, res)
@@ -875,7 +892,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request, sv *surfac
 		Source: strings.TrimSpace(q.Get("source")),
 	})
 	if err != nil {
-		s.fail(w, err)
+		s.fail(w, sv, err)
 		return
 	}
 	if hits == nil {
@@ -940,7 +957,7 @@ func (s *Server) handleApprovalAnswer(w http.ResponseWriter, r *http.Request, sv
 		err = sv.backend.Approvals.Answer(id, body.Answers)
 	}
 	if err != nil {
-		s.fail(w, err)
+		s.fail(w, sv, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "request_id": id})
@@ -956,7 +973,7 @@ func (s *Server) handleInterrupt(w http.ResponseWriter, r *http.Request, sv *sur
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	if err := sv.backend.Interrupter.Interrupt(ctx, id); err != nil {
-		s.fail(w, err)
+		s.fail(w, sv, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session_id": id})
@@ -1128,7 +1145,11 @@ func oneLine(s string) string {
 // fail maps an adapter error to the spec's status codes: 404 not_found,
 // 400 bad_request, 503 service_unavailable (with a hint), 504 on timeout, 502
 // for everything else.
-func (s *Server) fail(w http.ResponseWriter, err error) {
+//
+// sv is the surface whose backend produced the error: only it can explain a
+// refused credential, and only the primary agent's own words are true when two
+// agents are mounted (M19-H10).
+func (s *Server) fail(w http.ResponseWriter, sv *surface, err error) {
 	var unavailable *UnavailableError
 	if errors.As(err, &unavailable) {
 		writeErrorHint(w, http.StatusServiceUnavailable, CodeUnavailable, err.Error(), unavailable.Hint)
@@ -1147,8 +1168,23 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		// The client hung up; nothing useful to send.
 		writeError(w, http.StatusGatewayTimeout, CodeUpstream, "client canceled the request")
 	default:
-		writeError(w, http.StatusBadGateway, CodeUpstream, err.Error())
+		// An upstream 401 stays a 502 on purpose. 401 from *this* server means
+		// "your hub token was refused", and clients act on that (M18-H9 offers
+		// "Use the hub's token"): turning a refused agent credential into a hub
+		// 401 would make the window offer a fix that cannot work. What travels
+		// instead is the backend's own explanation, as the envelope's hint.
+		writeErrorHint(w, http.StatusBadGateway, CodeUpstream, err.Error(), authHint(sv, err))
 	}
+}
+
+// authHint asks the backend to explain a refused credential. A backend without
+// anything to say returns "" and the hint field is omitted, so the envelope
+// looks exactly as it did before this existed (M30-H13).
+func authHint(sv *surface, err error) string {
+	if sv == nil || sv.backend.AuthHinter == nil {
+		return ""
+	}
+	return strings.TrimSpace(sv.backend.AuthHinter.AuthHint(err))
 }
 
 type errorBody struct {

@@ -10,6 +10,10 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/vst93/roost/internal/agent/codex"
+	hermesagent "github.com/vst93/roost/internal/agent/hermes"
+	hermesapi "github.com/vst93/roost/internal/hermes"
 )
 
 // captureStdout runs fn with os.Stdout redirected, and returns what it printed.
@@ -328,5 +332,34 @@ func TestVersionIsStampedAtLinkTime(t *testing.T) {
 	}
 	if !strings.Contains(out, "9.9.9-stamped") {
 		t.Fatalf("version is not overridable at build time: %q", out)
+	}
+}
+
+// TestServedBackendWiresTheCredentialHint is the wiring half of M30-H13: the
+// hub can only forward an agent's explanation of a refused credential if
+// `serve` handed it the value that can produce one. Hermes can (it reads the
+// service's public /api/status); codex and claude have no credential of their
+// own to explain, so their backend stays without it and their 502s keep the
+// envelope they had.
+func TestServedBackendWiresTheCredentialHint(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	ha, err := hermesagent.Open(hermesapi.Config{URL: "http://127.0.0.1:9120"})
+	if err != nil {
+		t.Fatalf("hermes.Open: %v", err)
+	}
+	hb, _ := servedBackend(ctx, ha)
+	if hb.AuthHinter == nil {
+		t.Fatal("serve did not wire the hermes adapter's hint: a browser would read the bare 401")
+	}
+
+	ca, err := codex.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("codex.Open: %v", err)
+	}
+	hbc, _ := servedBackend(ctx, ca)
+	if hbc.AuthHinter != nil {
+		t.Errorf("codex was given a credential hinter (%T); it has no credential to explain", hbc.AuthHinter)
 	}
 }

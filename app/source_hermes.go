@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"log"
+	"strings"
 	"sync"
 
 	"github.com/vst93/roost/internal/agent"
@@ -71,7 +72,8 @@ func (h *hermesSource) Sessions(ctx context.Context) ([]proto.Session, error) {
 		return nil, err
 	}
 	// Default listing: foreground sources only, newest activity first.
-	return a.List(ctx, agent.ListOptions{})
+	sessions, err := a.List(ctx, agent.ListOptions{})
+	return sessions, hinted(a, err)
 }
 
 // ChannelKind implements localChannel (channel.go): this Source talks to the
@@ -84,7 +86,7 @@ func (h *hermesSource) Transcript(ctx context.Context, id string) ([]proto.Event
 		return nil, err
 	}
 	events, _, err := a.Transcript(ctx, id, agent.Cursor{}, 0)
-	return events, err
+	return events, hinted(a, err)
 }
 
 // Search asks Hermes' own index (M22-S1's direct half): the same adapter call
@@ -97,7 +99,8 @@ func (h *hermesSource) Search(ctx context.Context, query string, limit int) ([]p
 	if err != nil {
 		return nil, err
 	}
-	return a.Search(ctx, query, agent.SearchOptions{Limit: limit})
+	hits, err := a.Search(ctx, query, agent.SearchOptions{Limit: limit})
+	return hits, hinted(a, err)
 }
 
 // Send runs one turn through the service (session.resume/create +
@@ -116,6 +119,7 @@ func (h *hermesSource) Send(ctx context.Context, req SendRequest) (SendResult, e
 		OnEvent:   req.OnEvent,
 	})
 	if err != nil {
+		err = hinted(a, err)
 		// A turn that failed still names the session it ran in; report the id so
 		// the UI keeps pointing at it.
 		if res == nil {
@@ -136,7 +140,7 @@ func (h *hermesSource) Interrupt(ctx context.Context, sessionID string) error {
 	if err != nil {
 		return err
 	}
-	return a.Interrupt(ctx, sessionID)
+	return hinted(a, a.Interrupt(ctx, sessionID))
 }
 
 // Approvals lists what the service is blocked on (M21-A1's direct half): the
@@ -157,7 +161,7 @@ func (h *hermesSource) Approve(ctx context.Context, requestID, choice string) er
 	if err != nil {
 		return err
 	}
-	return a.Approve(requestID, choice)
+	return hinted(a, a.Approve(requestID, choice))
 }
 
 // Answer answers a pending clarify with {question id: text}.
@@ -166,5 +170,40 @@ func (h *hermesSource) Answer(ctx context.Context, requestID string, answers map
 	if err != nil {
 		return err
 	}
-	return a.Answer(requestID, answers)
+	return hinted(a, a.Answer(requestID, answers))
 }
+
+// hinted attaches the adapter's explanation of a *refused credential* to the
+// error the window shows (M30-H13, M26-H12's blind spot 3).
+//
+// A 401 from the service is two different problems with two different fixes —
+// "this instance wants a browser login, so there is no token to send" versus
+// "the token you sent is wrong" — and only the adapter can tell them apart
+// (internal/hermes/authmode.go reads the service's own /api/status). The CLI
+// has printed that sentence since M26-H12; the desktop build, which shows the
+// adapter's error verbatim, printed "HTTP 401" and stopped.
+//
+// It is a wrapper rather than a rewrite: the original error stays wrapped, so
+// errors.As/Is and the connection verdict (conn.go) see exactly what they saw
+// before. An adapter with nothing to say returns the error untouched, which is
+// every non-401 failure (roost never invents a cause — PRINCIPLES.md rule 9).
+func hinted(a *hermes.Adapter, err error) error {
+	if a == nil || err == nil {
+		return err
+	}
+	hint := strings.TrimSpace(a.AuthHint(err))
+	if hint == "" {
+		return err
+	}
+	return &hintedError{err: err, hint: hint}
+}
+
+// hintedError is "the adapter's error, plus the one thing a person can do".
+type hintedError struct {
+	err  error
+	hint string
+}
+
+func (e *hintedError) Error() string { return e.err.Error() + " — " + e.hint }
+
+func (e *hintedError) Unwrap() error { return e.err }

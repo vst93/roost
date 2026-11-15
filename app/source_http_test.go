@@ -48,6 +48,11 @@ type hubFake struct {
 	interruptable bool
 	interruptErr  error
 	interrupts    []string
+	// M30-H13: refusesUnauthorized is an adapter that can explain its own 401
+	// (Hermes can: /api/status says whether it wants a browser login). authHint
+	// is the sentence it hands the hub; "" means it has nothing to add, and the
+	// hub is left without the optional interface entirely.
+	authHint string
 
 	mu   sync.Mutex
 	sent []agent.SendRequest
@@ -103,6 +108,10 @@ func (f *hubFake) Search(_ context.Context, query string, opt agent.SearchOption
 	return f.hits, nil
 }
 
+// AuthHint is the adapter's explanation of a refused credential, forwarded by
+// the hub as the envelope's hint.
+func (f *hubFake) AuthHint(error) string { return f.authHint }
+
 func (f *hubFake) Interrupt(_ context.Context, id string) error {
 	f.mu.Lock()
 	f.interrupts = append(f.interrupts, id)
@@ -155,6 +164,9 @@ func newHubServer(t *testing.T, backend *hubFake, token string) *httptest.Server
 	b := hub.Backend{Sessions: backend, Transcript: backend, Sender: backend}
 	if backend.approvals != nil {
 		b.Approvals = backend.approvals
+	}
+	if backend.authHint != "" {
+		b.AuthHinter = backend
 	}
 	if backend.searchable {
 		b.Searcher = backend
@@ -356,5 +368,41 @@ func TestHTTPSourceUnavailableKeepsItsHint(t *testing.T) {
 	}
 	if got := connStateOfErr(err); got != connFailed {
 		t.Errorf("connStateOfErr(503) = %v, want failed", got)
+	}
+}
+
+// TestHTTPSourceUpstreamRefusalKeepsItsHint is M26-H12's blind spot 2 closed
+// from the client's side: a browser (and any window on a hub channel) can only
+// reach the agent through the hub, so the hub's forwarded sentence is the only
+// guidance it will ever get for a refused credential. Before this round the hint
+// was parsed and dropped for everything but the 503, so the window showed
+// "hub failed (502 Bad Gateway): HTTP 401: Unauthorized" and stopped.
+func TestHTTPSourceUpstreamRefusalKeepsItsHint(t *testing.T) {
+	backend := hubFixture()
+	backend.listErr = errors.New(`HTTP 401: Unauthorized (body: {"error":"unauthenticated","reason":"no_cookie","login_url":"/login"})`)
+	backend.authHint = "this service wants an interactive login (auth_providers: basic · login_url: /login) — " +
+		"start a second instance: HERMES_DASHBOARD_SESSION_TOKEN='<token>' hermes serve --port 9120 --skip-build"
+	server := newHubServer(t, backend, "tok")
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err := src.Sessions(ctx)
+	if err == nil {
+		t.Fatal("Sessions succeeded, want the hub's 502")
+	}
+	for _, want := range []string{"HTTP 401", "interactive login", "hermes serve --port 9120"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %q, want %q in it", err, want)
+		}
+	}
+	// The verdict must not change: the hub answered, and it is not a rejected
+	// hub token (that is the one thing 401 from the hub itself means).
+	if got := connStateOfErr(err); got != connFailed {
+		t.Errorf("connStateOfErr(502 with hint) = %v, want failed", got)
+	}
+	var ue *unauthorizedError
+	if errors.As(err, &ue) {
+		t.Errorf("error = %T, want plain upstream failure (a 401 from the agent is not a hub token rejection)", err)
 	}
 }
