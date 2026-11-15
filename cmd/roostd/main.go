@@ -291,6 +291,16 @@ func withHint(a agent.Adapter, err error) error {
 	if err == nil {
 		return nil
 	}
+	// A refused credential is not a dead service. Ask the adapter that knows the
+	// endpoint for the auth story first; it says nothing when it has no better
+	// answer than the generic hint (internal/hermes/authmode.go).
+	if hermesapi.IsUnauthorized(err) {
+		if ah, ok := a.(interface{ AuthHint(error) string }); ok {
+			if hint := ah.AuthHint(err); hint != "" {
+				return fmt.Errorf("%w\nhint: %s", err, hint)
+			}
+		}
+	}
 	hint := hintOf(a)
 	if hint == "" || strings.Contains(err.Error(), hint) {
 		return err
@@ -352,12 +362,14 @@ func cmdConnect(ctx context.Context, args []string) error {
 	}
 
 	// A token that is not accepted is a different failure from a service that is
-	// down: say which one it is.
+	// down: say which one it is. Both sub-cases of 401 (an interactive-login
+	// instance with no token to send, and a wrong token) come from the service's
+	// own public facts — see internal/hermes/authmode.go.
 	if listErr != nil {
 		if hermesapi.IsUnauthorized(listErr) {
-			return fmt.Errorf("%w\nhint: the token was refused. Start the service with a known token "+
-				"(HERMES_DASHBOARD_SESSION_TOKEN=… hermes serve --skip-build) and pass the same value "+
-				"to --hermes-token / $ROOST_HERMES_TOKEN / ~/.config/roost/settings.json", listErr)
+			if hint := adapter.AuthHint(listErr); hint != "" {
+				return fmt.Errorf("%w\nhint: %s", listErr, hint)
+			}
 		}
 		return fmt.Errorf("%w\nhint: %s", listErr, hermesapi.Hint(cfg))
 	}

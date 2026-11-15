@@ -183,6 +183,28 @@ func (a *Adapter) Health(ctx context.Context) (hermes.Health, error) {
 // Hint is the guidance printed with an unreachable service.
 func (a *Adapter) Hint() string { return hermes.Hint(a.cfg) }
 
+// AuthHint is the guidance printed with a *refused* credential (401/403). It is
+// not Hint: the service is up and answering, and the two possible causes — an
+// interactive-login instance with no token to send, or a wrong token — have
+// different fixes. The facts come from the service's public /api/status, so the
+// call is bounded and cannot block a shutdown.
+func (a *Adapter) AuthHint(err error) string {
+	if err == nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), authHintTimeout)
+	defer cancel()
+	hint, ok := a.rest.UnauthorizedHint(ctx, a.cfg, err)
+	if !ok {
+		return ""
+	}
+	return hint
+}
+
+// authHintTimeout bounds the one public read behind AuthHint. It is short
+// because it runs while reporting an error the user is already waiting for.
+const authHintTimeout = 3 * time.Second
+
 // --- connection -----------------------------------------------------------
 
 // connect starts the supervisor on first use and returns it. Every method that
