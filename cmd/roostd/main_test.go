@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net"
@@ -140,5 +141,65 @@ func TestConnectRefusedTokenSaysSo(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "token was refused") {
 		t.Errorf("error = %v, want it to name the token as the problem", err)
+	}
+}
+
+// TestSearchSourceFlag: the CLI passes --source down to the adapter and the
+// JSON it prints carries each hit's source, so a filtered list is auditable
+// from the terminal instead of silently shorter.
+func TestSearchSourceFlag(t *testing.T) {
+	var sawQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/sessions/search" {
+			http.NotFound(w, r)
+			return
+		}
+		sawQuery = r.URL.Query().Get("q")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"results":[
+			{"session_id":"cli-1","id":"cli-1","snippet":"…roost…","role":"user","source":"cli"},
+			{"session_id":"fs-1","id":"fs-1","snippet":"…roost…","role":"user","source":"feishu"}
+		]}`))
+	}))
+	defer srv.Close()
+
+	out, err := captureStdout(t, func() error {
+		return cmdSearch(context.Background(), []string{
+			"--q", "roost", "--source", "feishu",
+			"--hermes-url", srv.URL, "--json",
+		})
+	})
+	if err != nil {
+		t.Fatalf("cmdSearch: %v", err)
+	}
+	if sawQuery != "roost" {
+		t.Errorf("service saw q=%q, want roost", sawQuery)
+	}
+	var hits []struct {
+		SessionID string `json:"session_id"`
+		Source    string `json:"source"`
+	}
+	if err := json.Unmarshal([]byte(out), &hits); err != nil {
+		t.Fatalf("stdout is not JSON: %v %s", err, out)
+	}
+	if len(hits) != 1 || hits[0].SessionID != "fs-1" || hits[0].Source != "feishu" {
+		t.Fatalf("hits = %+v, want only the feishu row", hits)
+	}
+
+	// Without the flag both rows come back and each still names its source.
+	out, err = captureStdout(t, func() error {
+		return cmdSearch(context.Background(), []string{
+			"--q", "roost", "--hermes-url", srv.URL, "--json",
+		})
+	})
+	if err != nil {
+		t.Fatalf("cmdSearch (unfiltered): %v", err)
+	}
+	hits = nil
+	if err := json.Unmarshal([]byte(out), &hits); err != nil {
+		t.Fatalf("stdout is not JSON: %v %s", err, out)
+	}
+	if len(hits) != 2 {
+		t.Fatalf("hits = %+v, want both rows", hits)
 	}
 }

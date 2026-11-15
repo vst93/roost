@@ -791,3 +791,112 @@ func TestHTTPErrorIsReportedVerbatim(t *testing.T) {
 		}
 	}
 }
+
+// TestSearchSourceFilter: SearchOptions.Source keeps only hits whose session
+// source matches, case-insensitively, and every hit reports its source so a
+// caller can tell a filtered list from an unfiltered one. The filter runs in
+// the adapter (the service has no reliable source parameter), so the returned
+// slice is cut to Limit after filtering.
+func TestSearchSourceFilter(t *testing.T) {
+	rows := []map[string]any{
+		{"session_id": "s1", "id": "s1", "snippet": "…roost…", "role": "user", "source": "feishu"},
+		{"session_id": "s2", "id": "s2", "snippet": "…roost…", "role": "user", "source": "cli"},
+		{"session_id": "s3", "id": "s3", "snippet": "…roost…", "role": "tool", "source": "cron"},
+		{"session_id": "s4", "id": "s4", "snippet": "…roost…", "role": "tool", "source": "FEISHU"},
+	}
+
+	t.Run("no filter keeps every hit and reports the source", func(t *testing.T) {
+		f := newFakeService(t)
+		f.results = rows
+		hits, err := f.open(t).Search(context.Background(), "roost", agent.SearchOptions{Limit: 10})
+		if err != nil {
+			t.Fatalf("Search: %v", err)
+		}
+		want := []string{"feishu", "cli", "cron", "FEISHU"}
+		if len(hits) != len(want) {
+			t.Fatalf("hits = %d, want %d", len(hits), len(want))
+		}
+		for i, w := range want {
+			if hits[i].Source != w {
+				t.Errorf("hits[%d].Source = %q, want %q", i, hits[i].Source, w)
+			}
+		}
+	})
+
+	t.Run("filter is case-insensitive", func(t *testing.T) {
+		f := newFakeService(t)
+		f.results = rows
+		hits, err := f.open(t).Search(context.Background(), "roost",
+			agent.SearchOptions{Limit: 10, Source: "feishu"})
+		if err != nil {
+			t.Fatalf("Search: %v", err)
+		}
+		if len(hits) != 2 {
+			t.Fatalf("hits = %+v, want the two feishu/FEISHU rows", hits)
+		}
+		for _, h := range hits {
+			if !strings.EqualFold(h.Source, "feishu") {
+				t.Errorf("kept session %q from source %q", h.SessionID, h.Source)
+			}
+		}
+	})
+
+	t.Run("an unmatched filter is empty, not an error", func(t *testing.T) {
+		f := newFakeService(t)
+		f.results = rows
+		hits, err := f.open(t).Search(context.Background(), "roost",
+			agent.SearchOptions{Limit: 10, Source: "hermes-ui"})
+		if err != nil {
+			t.Fatalf("Search: %v", err)
+		}
+		if len(hits) != 0 {
+			t.Fatalf("hits = %+v, want none", hits)
+		}
+	})
+
+	t.Run("limit applies after filtering", func(t *testing.T) {
+		f := newFakeService(t)
+		f.results = rows
+		hits, err := f.open(t).Search(context.Background(), "roost",
+			agent.SearchOptions{Limit: 1, Source: "feishu"})
+		if err != nil {
+			t.Fatalf("Search: %v", err)
+		}
+		if len(hits) != 1 {
+			t.Fatalf("hits = %d, want 1", len(hits))
+		}
+	})
+}
+
+// TestSearchSourceFilterWindow: a filtered query asks the service for a wider
+// page (the filter drops rows in the adapter, so a narrow page would lose
+// matches the caller never saw), while an unfiltered query asks for exactly
+// Limit. The ceiling keeps a silly limit from becoming a silly request.
+func TestSearchSourceFilterWindow(t *testing.T) {
+	cases := []struct {
+		name  string
+		opt   agent.SearchOptions
+		wantQ string
+	}{
+		{"unfiltered asks for limit", agent.SearchOptions{Limit: 5}, "5"},
+		{"filtered asks for limit x window", agent.SearchOptions{Limit: 5, Source: "cli"}, "20"},
+		{"filtered is capped", agent.SearchOptions{Limit: 2000, Source: "cli"}, "500"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFakeService(t)
+			if _, err := f.open(t).Search(context.Background(), "roost", c.opt); err != nil {
+				t.Fatalf("Search: %v", err)
+			}
+			f.mu.Lock()
+			q := f.searchQuery
+			f.mu.Unlock()
+			if got := q.Get("limit"); got != c.wantQ {
+				t.Errorf("service saw limit=%q, want %q", got, c.wantQ)
+			}
+			if got := q.Get("q"); got != "roost" {
+				t.Errorf("service saw q=%q, want roost", got)
+			}
+		})
+	}
+}

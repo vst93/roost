@@ -121,6 +121,16 @@ type ListOptions struct {
 // SearchOptions controls full-text search.
 type SearchOptions struct {
 	Limit int
+	// Source keeps only hits whose session source label matches
+	// (case-insensitive, e.g. "feishu" or "cli"). Empty means no filtering.
+	//
+	// The filter is applied by the adapter, not by the backend: the service's
+	// search endpoint has no source parameter we can rely on, so an adapter
+	// asks for a wider window and cuts it down here. That keeps the contract
+	// honest — a filtered call may return fewer than Limit hits — instead of
+	// pretending the backend already filtered. An adapter that cannot tell a
+	// hit's source must report that rather than silently ignore the field.
+	Source string
 }
 
 // SendRequest is one headless turn: to an existing session (SessionID set) or

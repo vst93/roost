@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/vst93/roost/internal/agent"
@@ -25,6 +26,15 @@ const workingWindow = 5 * time.Minute
 
 // DefaultSearchLimit matches the CLI default.
 const DefaultSearchLimit = 50
+
+// sourceFilterWindow and sourceFilterCeiling bound the over-fetch used when
+// SearchOptions.Source is set: ask for limit*sourceFilterWindow rows (never more
+// than sourceFilterCeiling) so a filter does not usually empty a page that a
+// different source had filled. Both are memory-side only — one JSON body.
+const (
+	sourceFilterWindow  = 4
+	sourceFilterCeiling = 500
+)
 
 // List implements agent.Adapter: GET /api/sessions?order=recent.
 //
@@ -176,12 +186,27 @@ func (a *Adapter) Search(ctx context.Context, query string, opt agent.SearchOpti
 	if limit <= 0 {
 		limit = DefaultSearchLimit
 	}
-	rows, err := a.rest.Search(ctx, query, limit)
+	// The source filter runs here, not on the service: the search endpoint has
+	// no source parameter we can rely on. Asking for a wider window keeps a
+	// filtered query from returning nothing just because the first page
+	// happened to be a different source; the result is still cut to Limit, so
+	// the only thing sacrificed is an exact "there are no more hits" claim.
+	fetch := limit
+	if opt.Source != "" {
+		fetch = limit * sourceFilterWindow
+		if fetch > sourceFilterCeiling {
+			fetch = sourceFilterCeiling
+		}
+	}
+	rows, err := a.rest.Search(ctx, query, fetch)
 	if err != nil {
 		return nil, a.wrap(err)
 	}
 	out := make([]proto.SearchHit, 0, len(rows))
 	for _, r := range rows {
+		if opt.Source != "" && !strings.EqualFold(r.Source, opt.Source) {
+			continue
+		}
 		sid := r.SessionID
 		if sid == "" {
 			sid = r.ID
@@ -196,9 +221,13 @@ func (a *Adapter) Search(ctx context.Context, query string, opt agent.SearchOpti
 			SessionID: sid,
 			MessageID: 0,
 			Role:      r.Role,
+			Source:    r.Source,
 			Snippet:   r.Snippet,
 			Timestamp: floatToTime(ts),
 		})
+		if len(out) == limit {
+			break
+		}
 	}
 	return out, nil
 }

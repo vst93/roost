@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +34,10 @@ type fakeService struct {
 	sessions []map[string]any // REST session rows
 	messages map[string][]map[string]any
 	results  []map[string]any
+
+	// searchQuery records the query string of the last search call so a test
+	// can assert what the adapter asked the service for (limit, filters).
+	searchQuery url.Values
 
 	hooks wsHooks
 }
@@ -98,6 +103,7 @@ func (f *fakeService) route(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/sessions/search":
 		f.mu.Lock()
 		res := f.results
+		f.searchQuery = r.URL.Query()
 		f.mu.Unlock()
 		writeJSON(w, map[string]any{"results": res})
 	case strings.HasPrefix(r.URL.Path, "/api/sessions/") && strings.HasSuffix(r.URL.Path, "/messages"):

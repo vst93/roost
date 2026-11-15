@@ -153,9 +153,13 @@ type Approval struct {
 
 // SearchHit is one full-text result.
 type SearchHit struct {
-	SessionID string    `json:"session_id"`
-	MessageID int64     `json:"message_id"`
-	Role      string    `json:"role"`
+	SessionID string `json:"session_id"`
+	MessageID int64  `json:"message_id"`
+	Role      string `json:"role"`
+	// Source is the session's source label ("cli", "feishu", …) so a result
+	// list can be told apart and filtered. Omitted when the backend does not
+	// report one — an empty string is "unknown", never a guess.
+	Source    string    `json:"source,omitempty"`
 	Snippet   string    `json:"snippet"`
 	Timestamp time.Time `json:"timestamp"`
 }

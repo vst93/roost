@@ -9,7 +9,7 @@
 //	roostd connect    --agent hermes [--hermes-url U] [--hermes-token T]
 //	roostd sessions   --agent hermes|codex|herdr --json [--limit N] [--include-background]
 //	roostd transcript --agent hermes|codex|herdr|claude --id ID --json [--since-id N] [--limit N] [--expand]
-//	roostd search     --agent hermes --q KW --json [--limit N]
+//	roostd search     --agent hermes --q KW --json [--limit N] [--source L]
 //	roostd send       --agent hermes|codex --id ID|--new [--cwd DIR] --text T [--json|--stream] [--timeout D]
 //	                  [--allow-non-git] [--dry-run]
 //	roostd send       --agent herdr --id PANE --text T --probe-workspace WS [--json|--stream]
@@ -114,7 +114,7 @@ func usage() {
   roostd connect    --agent hermes [--hermes-url U] [--hermes-token T] [--json]
   roostd sessions   --agent hermes|codex|herdr|claude --json [--limit N] [--include-background]
   roostd transcript --agent hermes|codex|herdr|claude --id ID --json [--since-id N] [--limit N] [--expand]
-  roostd search     --agent hermes --q KW --json [--limit N]
+  roostd search     --agent hermes --q KW --json [--limit N] [--source L]
   roostd send       --agent hermes|codex --id ID --text T [--json|--stream] [--timeout 300s]
   roostd send       --agent hermes|codex --new [--cwd DIR] --text T [--json|--stream] [--source L]
   roostd send       --agent codex ... [--allow-non-git] [--dry-run]
@@ -477,13 +477,15 @@ func cmdTranscript(ctx context.Context, args []string) error {
 func cmdSearch(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("search", flag.ContinueOnError)
 	var (
-		cf    commonFlags
-		query string
-		limit int
+		cf     commonFlags
+		query  string
+		limit  int
+		source string
 	)
 	cf.register(fs)
 	fs.StringVar(&query, "q", "", "search keyword (required)")
 	fs.IntVar(&limit, "limit", hermes.DefaultSearchLimit, "maximum hits")
+	fs.StringVar(&source, "source", "", "keep only hits from this session source (e.g. cli, feishu)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -499,7 +501,7 @@ func cmdSearch(ctx context.Context, args []string) error {
 		return fmt.Errorf("search: agent %q does not support search", a.Name())
 	}
 
-	hits, err := a.Search(ctx, query, agent.SearchOptions{Limit: limit})
+	hits, err := a.Search(ctx, query, agent.SearchOptions{Limit: limit, Source: source})
 	if err != nil {
 		return withHint(a, err)
 	}
