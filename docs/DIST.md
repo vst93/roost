@@ -175,7 +175,24 @@ cd app && ANDROID_HOME=$HOME/opt/android-sdk JAVA_HOME=$HOME/opt/jdk17 \
 Linux 安装：`tar -xzf roost-0.0.1-linux-amd64.tar.gz --strip-components=1 -C ~/.local`
 （需 GTK 4.14 / libadwaita 1.5+）。
 
-Web：把 `dist/web` 交给任何静态服务器（需要 COOP/COEP 头，`_headers` 已带）。
+Web：把 `dist/web` 交给任何静态服务器。`_headers` 带 COOP/COEP；实测产物里
+`SharedArrayBuffer` 0 处，**不带这两个头也能跑**（M27-B1 §5 的静态服务器就没带）。
+
+### 5.1 真浏览器 smoke（出包之后唯一能证明它跑得起来的一步）
+
+```bash
+./scripts/dist.sh web
+NODE_PATH=/usr/lib/node_modules node scripts/web-smoke.mjs
+# 等价：node scripts/web-smoke.mjs   （脚本自己会去 /usr/lib/node_modules 找 playwright）
+```
+
+它起一个静态服务器 + 一个真 `roostd serve --agent codex --token … --allow-origin …`，
+用 headless Chromium 点 Settings → 填 Hub URL/Token → Save → 点会话，断言：
+wasm 首帧、会话列表（200 条真 codex 会话）、`/api/v1/events` 200、transcript 200、
+零 pageerror、零意外 4xx/5xx（501 = 能力答复，允许）。最后一行是 `WEB_SMOKE=PASS`/`FAIL`。
+
+依赖：`npm i -g playwright` + `npx playwright install chromium`（本机已有）。
+它**不写任何持久状态**（显式 `--token`、临时浏览器 profile），后端只读 jsonl，符合 D0。
 
 ## 6. 本轮为此改的代码
 

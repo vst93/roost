@@ -548,8 +548,12 @@ func TestCORS(t *testing.T) {
 		if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "http://localhost:5173" {
 			t.Errorf("Access-Control-Allow-Origin = %q", got)
 		}
-		if got := rec.Header().Get("Access-Control-Allow-Headers"); !strings.Contains(got, "Authorization") {
-			t.Errorf("Access-Control-Allow-Headers = %q, want Authorization", got)
+		// The headers the app actually sends on each surface must all be
+		// granted, or the browser blocks the request before it leaves.
+		for _, want := range []string{"Authorization", "Content-Type", "Cache-Control", "Last-Event-ID"} {
+			if got := rec.Header().Get("Access-Control-Allow-Headers"); !strings.Contains(got, want) {
+				t.Errorf("Access-Control-Allow-Headers = %q, want %s", got, want)
+			}
 		}
 
 		// A different origin gets nothing.

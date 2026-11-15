@@ -622,7 +622,10 @@ func (s *Server) applyCORS(w http.ResponseWriter, r *http.Request) bool {
 			h.Set("Access-Control-Allow-Origin", origin)
 		}
 		h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		// Cache-Control and Last-Event-ID are what app/live.go sends on the SSE
+		// stream; neither is CORS-safelisted, so leaving them off makes every
+		// browser preflight fail and the Web build silently lose live updates.
+		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Cache-Control, Last-Event-ID")
 		h.Set("Access-Control-Max-Age", "600")
 	}
 	return r.Method == http.MethodOptions

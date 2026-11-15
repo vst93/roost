@@ -1,0 +1,315 @@
+// web-smoke.mjs drives the *built* Web bundle in a real headless browser — the
+// one thing `asuka build -p web` cannot prove and `go test ./app/` (fake host)
+// never touches. It answers a single question: does dist/web load, reach a real
+// `roostd serve` through the settings panel, and render sessions + a transcript?
+//
+//   NODE_PATH=/usr/lib/node_modules node scripts/web-smoke.mjs [--web-dir DIR]
+//
+// It writes nothing durable: the hub gets an explicit --token (so no
+// ~/.config/roost/token), the browser profile is throwaway, and the backend is
+// read-only (`--agent codex` reads jsonl, never a database — D0 rule 5).
+
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+// playwright is installed globally on this machine (npm -g), and ESM does not
+// honour NODE_PATH; fall back to the global path before giving up.
+let chromium;
+try {
+  const m = await import('playwright');
+  chromium = m.chromium ?? m.default?.chromium;
+} catch {
+  const m = await import('/usr/lib/node_modules/playwright/index.js');
+  chromium = m.chromium ?? m.default?.chromium;
+}
+if (!chromium) {
+  console.error('playwright not found — npm i -g playwright (or set it up in node_modules)');
+  process.exit(2);
+}
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repo = path.resolve(here, '..');
+const argv = process.argv.slice(2);
+const arg = (name, fallback) => {
+  const i = argv.indexOf(`--${name}`);
+  return i >= 0 && argv[i + 1] ? argv[i + 1] : fallback;
+};
+
+const webDir = path.resolve(arg('web-dir', path.join(repo, 'app/dist/web')));
+const webPort = Number(arg('port', 8479));
+const hubPort = Number(arg('hub-port', webPort + 1));
+const agent = arg('agent', 'codex');
+const token = `smoke-${process.pid}`;
+const origin = `http://127.0.0.1:${webPort}`;
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+  '.gz': 'application/gzip',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+};
+
+let failed = 0;
+const log = (ok, what, detail = '') => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${detail ? ` — ${detail}` : ''}`);
+  if (!ok) failed++;
+};
+
+// --- a static server, because a wasm bundle has to be fetched, not opened ---
+function serve(root) {
+  const srv = http.createServer((req, res) => {
+    let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (p.endsWith('/')) p += 'index.html';
+    const rel = path.normalize(p).replace(/^(\.\.[/\\])+/, '');
+    const f = path.join(root, rel);
+    if (!f.startsWith(root)) {
+      res.writeHead(403);
+      return res.end('forbidden');
+    }
+    fs.readFile(f, (e, b) => {
+      if (e) {
+        res.writeHead(404);
+        return res.end('not found');
+      }
+      res.writeHead(200, {
+        'Content-Type': MIME[path.extname(f)] || 'application/octet-stream',
+        'Cache-Control': 'no-cache',
+      });
+      res.end(b);
+    });
+  });
+  return new Promise((r) => srv.listen(webPort, '127.0.0.1', () => r(srv)));
+}
+
+// --- a real hub, read-only over the agent's own files ---
+function startHub() {
+  const bin = path.join(fs.mkdtempSync(path.join(process.env.TMPDIR || '/tmp', 'roost-smoke-')), 'roostd');
+  const build = spawn('go', ['build', '-o', bin, './cmd/roostd'], { cwd: repo, stdio: 'inherit' });
+  return new Promise((resolve, reject) => {
+    build.on('exit', (code) => {
+      if (code !== 0) return reject(new Error(`go build ./cmd/roostd exited ${code}`));
+      const child = spawn(
+        bin,
+        [
+          'serve',
+          '--agent', agent,
+          '--listen', `127.0.0.1:${hubPort}`,
+          '--token', token,
+          '--allow-origin', origin,
+        ],
+        { stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      const out = [];
+      child.stdout.on('data', (d) => out.push(String(d)));
+      child.stderr.on('data', (d) => out.push(String(d)));
+      resolve({ child, out });
+    });
+    build.on('error', reject);
+  });
+}
+
+async function waitHealthz(timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${hubPort}/healthz`);
+      if (r.ok) return true;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return false;
+}
+
+const bodyText = (page) => page.evaluate(() => document.body.innerText);
+
+// press is asuka's own tap: Playwright's mouse click does not wake these
+// pressables (they listen for pointerdown/up with isPrimary), which is why the
+// automation.js on the dev server dispatches the same three events.
+async function press(page, text) {
+  const hit = await page.evaluate((wanted) => {
+    const els = [...document.querySelectorAll('.asuka-text, .asuka-bar-title, .asuka-sidebar-item span, .asuka-button-title')];
+    const el = els.find((e) => e.textContent.trim() === wanted && e.getBoundingClientRect().width > 0);
+    if (!el) return false;
+    const target = el.closest('div[role=button], button, a[href]') || el;
+    const r = target.getBoundingClientRect();
+    const at = {
+      bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, button: 0,
+      pointerType: 'mouse', clientX: r.left + r.width / 2, clientY: r.top + r.height / 2,
+    };
+    target.dispatchEvent(new PointerEvent('pointerdown', at));
+    target.dispatchEvent(new PointerEvent('pointerup', at));
+    target.dispatchEvent(new MouseEvent('click', at));
+    return true;
+  }, text);
+  if (!hit) throw new Error(`nothing shows ${JSON.stringify(text)}`);
+}
+
+// pressRow presses the first sidebar row whose title line is not chrome.
+async function pressRow(page) {
+  return page.evaluate((chromeLabels) => {
+    const chrome = new Set(chromeLabels);
+    for (const el of document.querySelectorAll('div[role=button]')) {
+      const t = el.textContent.trim().split('\n')[0].trim();
+      if (!t || chrome.has(t)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      const at = {
+        bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, button: 0,
+        pointerType: 'mouse', clientX: r.left + r.width / 2, clientY: r.top + r.height / 2,
+      };
+      el.dispatchEvent(new PointerEvent('pointerdown', at));
+      el.dispatchEvent(new PointerEvent('pointerup', at));
+      el.dispatchEvent(new MouseEvent('click', at));
+      return t;
+    }
+    return '';
+  }, ['Refresh', 'New session', 'Settings', '↑', 'Done', 'Send', 'Cancel', 'Save', 'Test connection']);
+}
+
+async function waitForText(page, re, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (re.test(await bodyText(page))) return true;
+    await page.waitForTimeout(150);
+  }
+  return false;
+}
+
+if (!fs.existsSync(path.join(webDir, 'index.html'))) {
+  console.error(`no web build at ${webDir} — run ./scripts/dist.sh web first`);
+  process.exit(2);
+}
+
+const srv = await serve(webDir);
+const hub = await startHub();
+let browser;
+try {
+  if (!(await waitHealthz())) {
+    log(false, 'hub answers /healthz', hub.out.join('').slice(-400));
+    throw new Error('hub never came up');
+  }
+  log(true, 'hub answers /healthz', `127.0.0.1:${hubPort}`);
+
+  browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  const pageErrors = [];
+  const consoleErrors = [];
+  const appLogs = [];
+  const responses = [];
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+  const seen = [];
+  page.on('response', (r) => {
+    const hit = { status: r.status(), url: r.url() };
+    seen.push(hit);
+    if (hit.status >= 400) responses.push(hit);
+  });
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    const t = m.text();
+    // A 501 is the hub saying "this agent has no such capability" — an answer.
+    if (/status of 501/.test(t)) return;
+    // Go's log writes to stderr, which the browser reports as an error-level
+    // console line. Those are the app saying where it connected, not failures.
+    if (/^\d{4}\/\d\d\/\d\d .*\broost: /.test(t)) {
+      appLogs.push(t);
+      return;
+    }
+    consoleErrors.push(t);
+  });
+
+  await page.goto(origin + '/', { waitUntil: 'load' });
+  // The wasm module compiles and the first frame lands; the connect guidance is
+  // the signal that the UI (not just the page) is alive.
+  const alive = await waitForText(page, /Set a hub to continue/, 25000);
+  log(alive, 'wasm app rendered its first frame', alive ? '' : (await bodyText(page)).slice(0, 200));
+
+  // --- the settings panel's Hub section, driven as a user would ---
+  await press(page, 'Settings');
+  const hubField = page.locator('input.asuka-field').nth(0);
+  const tokenField = page.locator('input.asuka-field').nth(1);
+  log((await hubField.count()) > 0 && (await tokenField.count()) > 0, 'settings shows Hub URL + Token fields');
+
+  await hubField.fill(`http://127.0.0.1:${hubPort}`);
+  await tokenField.fill(token);
+  await press(page, 'Save');
+  await page.waitForTimeout(400);
+  // Save may close the panel on its own; Done is only there if it did not.
+  if (await page.locator('.asuka-text', { hasText: /^Done$/ }).count()) {
+    await press(page, 'Done').catch(() => {});
+  }
+
+  // --- the hub's answer, through CORS, in the browser ---
+  const sessions = await waitForText(page, /[1-9]\d* sessions/, 20000);
+  const text = await bodyText(page);
+  log(sessions, 'sessions arrived over the hub (CORS + bearer)', (text.match(/(\d+) sessions/) || ['?'])[0]);
+  log(!/Set a hub to continue/.test(text), 'connect guidance is gone after Save');
+
+  // --- pick a session: the transcript comes from the same real hub ---
+  await page.waitForTimeout(800);
+  const clickedText = await pressRow(page);
+  if (process.env.SMOKE_DEBUG) console.log('--- clicked row:', clickedText);
+  log(clickedText !== '', 'a session row was clickable', clickedText.slice(0, 60));
+
+  let gone = false;
+  const deadline = Date.now() + 10000;
+  while (clickedText && Date.now() < deadline) {
+    if (!/Pick a session/.test(await bodyText(page))) {
+      gone = true;
+      break;
+    }
+    await page.waitForTimeout(150);
+  }
+  log(gone, 'transcript replaced the empty picker');
+  // The transcript read is in flight the moment the picker goes; wait for the
+  // hub's answer instead of sampling `seen` too early.
+  {
+    const until = Date.now() + 15000;
+    while (Date.now() < until && !seen.some((r) => /\/transcript/.test(r.url))) {
+      await page.waitForTimeout(150);
+    }
+  }
+  if (process.env.SMOKE_DEBUG) {
+    console.log('--- after click urls:', seen.filter((r) => r.url.includes('/api/v1')).map((r) => `${r.status} ${r.url.replace(/.*api\/v1/, '/api/v1')}`).join(' | '));
+    console.log('--- body tail:', (await bodyText(page)).slice(-500).replace(/\n/g, ' | '));
+  }
+  // Prove both streams reached the hub, not just that the DOM changed.
+  log(
+    seen.some((r) => r.url.includes('/api/v1/events') && r.status === 200),
+    'live SSE stream opened (200 on /api/v1/events)',
+    seen.filter((r) => r.url.includes('/events')).map((r) => r.status).join(','),
+  );
+  log(
+    seen.some((r) => /\/transcript/.test(r.url) && r.status === 200),
+    'transcript fetched from the hub (200)',
+    seen.filter((r) => /\/transcript/.test(r.url)).map((r) => r.status).join(','),
+  );
+
+  log(pageErrors.length === 0, 'no uncaught page errors', pageErrors.slice(0, 2).join(' | '));
+  const unexpected = responses.filter((r) => r.status !== 501);
+  log(
+    unexpected.length === 0,
+    `only capability answers (501) were refused (${responses.length} of them)`,
+    unexpected.slice(0, 3).map((r) => `${r.status} ${r.url}`).join(' | '),
+  );
+  log(consoleErrors.length === 0, 'no console errors', consoleErrors.slice(0, 2).join(' | '));
+  const badLogs = appLogs.filter((l) => /error|failed|refused|panic/i.test(l));
+  log(badLogs.length === 0, `app log says nothing failed (${appLogs.length} lines)`, badLogs.slice(0, 2).join(' | '));
+} catch (e) {
+  log(false, 'smoke run', e.message);
+} finally {
+  if (browser) await browser.close();
+  srv.close();
+  hub.child.kill('SIGTERM');
+}
+
+console.log(failed === 0 ? 'WEB_SMOKE=PASS' : `WEB_SMOKE=FAIL (${failed})`);
+process.exit(failed === 0 ? 0 : 1);
