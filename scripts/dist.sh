@@ -6,7 +6,7 @@
 #   ./scripts/dist.sh mac          # a universal .app (arm64 + x86_64)
 #   ./scripts/dist.sh linux        # the .tar.gz and the Flatpak manifest
 #   ./scripts/dist.sh web          # a static site in app/dist/web
-#   ./scripts/dist.sh android      # an .aab/.apk — needs the Android SDK
+#   ./scripts/dist.sh android      # an .apk — needs the Android SDK (no NDK: see apk.sh)
 #
 # Flags: --out <dir>   where artifacts land (default: dist/)
 #        --arch <arch> amd64 or arm64, for windows and linux
@@ -210,6 +210,15 @@ build_web() {
 build_android() {
 	if [ -z "${ANDROID_HOME:-}${ANDROID_SDK_ROOT:-}" ]; then
 		die "no Android SDK: install Android Studio, or export ANDROID_HOME (see docs/DIST.md)"
+	fi
+	# asuka's android target is a Play .aab through gomobile, which needs the
+	# NDK. Without one (the common case for a Linux box with just the SDK),
+	# fall through to the WebView APK: it is the mobile client either way, and
+	# it is the one that can be installed (docs/M9-D2.md).
+	if [ ! -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/ndk" ]; then
+		say "no NDK under the SDK: building the WebView APK (scripts/apk.sh)"
+		say "the Play .aab needs the NDK: sdkmanager 'ndk;27.0.12077973'"
+		exec "$repo/scripts/apk.sh"
 	fi
 	build android
 	say "android:"

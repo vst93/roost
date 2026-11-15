@@ -265,5 +265,6 @@ roost/
 
 | **M8-D1** | 分发：`scripts/dist.sh`（precheck/windows/mac/linux/web/android）+ `docs/DIST.md`；修可移植性四处（codex 进程组拆 unix/windows/js、hermes WS `dialOptions` 拆 js、app 的 `newHermesSource` 拆 js） | 见本节提交 | precheck 7/7 ok（修前 windows 与 js/wasm 编译不过）；真产出 `roost.exe`(13.3MB PE32+) + zip(5.4MB)、universal `roost.app`(21M, x86_64+arm64, 未签名)、`dist/web`(wasm 14MB)、linux tar.gz(5.1MB)；Android 卡在无 SDK（脚本退出 2） |
 
+| **M9-D2** | 分发·Android：`mobile/android/`（WebView 外壳 + 纯 Java `127.0.0.1:47810` 资产服务器 + 自适应图标）+ `scripts/apk.sh`（javac→d8→aapt2→zipalign→apksigner，零 Gradle/零 NDK）；`dist.sh android` 在无 NDK 时改出 APK | 见本节提交 | 资产服务器 **31/31** JVM 测试（真 socket、真 `dist/web`：`application/wasm`、长度、HEAD、COOP/COEP、6 种 traversal、POST 405）；`dist/android/roost-0.0.1.apk` **3.7 MB**，`apksigner verify` v2+v3 通过，badging 的包名/版本/权限/图标/launcher 全对；Go 门禁 11 包 ok、`state.db` 0；**真机未启动过**（无设备/模拟器）。详见 [`docs/M9-D2.md`](M9-D2.md) |
 
 **M3-H1 的架构修正**：Web(WASM) 端读不了 `state.db`（驱动无 js/wasm 构建），所以 §1.4 的「Web 端零成本兜底」不成立；Web 与移动端一样**必须经 hub**。这反过来加强了 D1：hub 不是可选优化，而是 Web/移动的唯一数据来源。

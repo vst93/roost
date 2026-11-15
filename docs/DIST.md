@@ -73,19 +73,54 @@ dist/roost-windows-amd64.zip             5,415,470 bytes
    （或用 `codesign --force --deep -s - /Applications/roost.app`）。
 4. **本里程碑未在真 Mac 上跑过**，只在此 Linux 上产出了 bundle 并用 `lipo -info` 证明了双架构。
 
-## 3. Android（`.aab` / 模拟器）
+## 3. Android（`.apk`，可直接 adb install）
 
 ```bash
-export ANDROID_HOME=$HOME/Android/Sdk   # 或 ANDROID_SDK_ROOT
-./scripts/dist.sh android
+export ANDROID_HOME=$HOME/opt/android-sdk   # 或 ANDROID_SDK_ROOT；需要 platforms/android-35 + build-tools/35.0.1
+./scripts/dist.sh android                   # 没有 NDK 就走 WebView APK（见下）
+./scripts/apk.sh                            # 等价，单独跑
+./scripts/apk.sh test                       # 只跑资产服务器的 JVM 测试（对着 dist/web）
+adb install -r dist/android/roost-0.0.1.apk
 ```
 
-**本轮卡住**：本机没有 Android SDK（`asuka: no Android SDK: install Android Studio or set ANDROID_HOME`）。
-`android/arm64` 的 Go 编译是通过的，缺的是 SDK/NDK 与签名 keystore。脚本在这种情况下**直接退出 2**，
-不编造产物。
+产物：`dist/android/roost-0.0.1.apk`（3.7 MB，无原生代码 → **一个 APK 通吃所有 ABI**），
+v2/v3 签名（**用 `build/apk/roost-debug.keystore` 的临时 key，不是上架用的**）。
 
-要出包需要（未实测，按官方文档列出）：Android Studio（→ SDK + NDK）→ `sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973"`
-→ 一个 keystore → `asuka build -p android`。签名的 `.aab` 才能上 Google Play。
+它是**一个 WebView 套壳 + 自带资产服务器**（`docs/M9-D2.md`）：APK 里装的就是 `dist/web` 那套
+wasm，由一个纯 Java 的 `127.0.0.1:47810` 静态服务器喂给 WebView。原因：浏览器的直连路径不存在
+（`app/source_hermes_js.go`），而 `shouldInterceptRequest` 托管不了 service worker、也没有
+`application/wasm` 这类可控响应头。所以手机端和 Web 端一样**必须经 hub**。
+
+手机上看不到桌面的 `127.0.0.1`，所以要：
+
+```bash
+# 桌面机（显式开非 loopback —— D6：这是遥控端口，必须手开）
+roostd serve --listen 0.0.0.0:7799 --allow-non-loopback \
+  --allow-origin http://127.0.0.1:47810
+```
+
+然后在 App 右上角的 Hub 面板填 `http://<桌面机 LAN IP>:7799` + token。
+`--allow-origin` 必须写 `http://127.0.0.1:47810`，因为**手机侧的 origin 是手机自己的
+loopback**：WebView 从 `127.0.0.1:47810` 加载页面，端口是写死的（被占用才退到随机端口，
+那时 origin 变了，`--allow-origin` 要跟着改 —— 日志里 `Log.i("roost", "serving …")` 会打印实际地址）。
+
+已知坑（都写进了代码注释）：
+
+| 坑 | 处理 |
+|---|---|
+| `ERR_CLEARTEXT_NOT_PERMITTED` —— targetSdk ≥ 28 默认禁明文 http，而 LAN hub 就是 http | manifest `android:usesCleartextTraffic="true"` |
+| targetSdk 35 强制 edge-to-edge，内容钻到状态栏/导航栏下面 | `setOnApplyWindowInsetsListener` 把 system bars 变成 padding |
+| WebView 没有 `application/wasm` MIME 就拒绝编译 wasm | 资产的 `Content-Type` 由 `AssetServer` 按扩展名给 |
+| 静态站那套 `.gz` / `_headers` 在 APK 里纯属浪费 | 打包前删掉，APK 7.4 MB → 3.7 MB |
+| `javac -source 8` 对着 `android.jar` 编不过 lambda（`LambdaMetafactory` 不在里面） | bootclasspath 加 `build-tools/*/core-lambda-stubs.jar` |
+| 没有 launcher icon 的 APK 能装但很难看 | `res/mipmap-anydpi-v26/ic_launcher.xml` 自适应图标（琥珀底 + 栖木线条） |
+
+**Play Store 的 `.aab` 仍然没有**：`asuka build -p android` 走 gomobile，需要 NDK
+（`sdkmanager "ndk;27.0.12077973"`）+ Gradle + 正式 keystore，本机没有 NDK，
+`./scripts/dist.sh android` 在没有 NDK 时会明确说一句然后改出 APK，不假装出过 aab。
+
+**本轮没在真机上跑过**（无设备、无模拟器），只验到：`apksigner verify` 通过（v2/v3）、
+`aapt2 dump badging` 的包名/版本/权限/图标正确、资产服务器 31 条 JVM 测试全绿。
 
 ## 4. Linux / Web（顺带验证）
 
