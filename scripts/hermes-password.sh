@@ -2,8 +2,8 @@
 # hermes-password.sh — prove the account + password mode (native PKCE) against a
 # real, password-gated `hermes serve`, not against a fake.
 #
-#   ./scripts/hermes-password.sh                # login, REST, WS turn, refresh
-#   ./scripts/hermes-password.sh --skip-turn    # read paths + refresh, no model call
+#   ./scripts/hermes-password.sh                # login, REST, WS turn, refresh, re-login
+#   ./scripts/hermes-password.sh --skip-turn    # read paths + refresh + re-login, no model call
 #   ./scripts/hermes-password.sh --home DIR     # reuse a prepared HERMES_HOME
 #
 # Why this exists: `M51-H23` shipped `AuthMode=password` (authorize →
@@ -27,7 +27,9 @@
 # (`native_authorize_start` → `login_success` → `native_code_issued` →
 # `native_token_success`), the ticket the WS upgrade used (`ws_ticket_minted`) and
 # whether a long-lived channel refreshed instead of logging in again
-# (`refresh_success` with no second `login_success`).
+# (`refresh_success` with no second `login_success`), and — when the secret is
+# rotated under the channel — a refused refresh (`refresh_failure`) followed by
+# one fresh `login_success` (M55-H27).
 set -uo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -150,6 +152,10 @@ audit_offset=0
 new_lines() { [ -f "$audit_log" ] && tail -n "+$((audit_offset + 1))" "$audit_log" 2>/dev/null; }
 audit() { new_lines | grep -F "\"user_id\":\"$user\""; }
 audit_count() { audit | grep -c "\"event\":\"$1\"" | tr -d ' '; }
+# A refused refresh is logged without a user_id (there is no session to name),
+# so it is matched by its event and the loopback address instead — our server is
+# the only thing on 127.0.0.1 in this run.
+audit_event_count() { new_lines | grep -F "\"event\":\"$1\"" | grep -c '"ip":"127.0.0.1"' | tr -d ' '; }
 # `native_authorize_start` is written before anyone has authenticated, so it
 # carries a provider and no user_id — it still belongs to this run's flow.
 audit_flow() {
@@ -281,6 +287,62 @@ else
     ok "refresh: read at t0 200, after ${wait_s}s still 200, server rotated the refresh token ($refreshes refresh_success, logins $logins_before → $logins_after)"
   else
     bad "refresh: hub_up=$hub_up t0=$t0 t1=$t1 refresh_success=${refreshes:-0} logins $logins_before → $logins_after (hub: $(tail -c 200 "$tmp/hub.log" | tr '\n' ' '))"
+  fi
+fi
+
+# 8. Refresh refused → roost signs in again (M51-H23 §5.2 / M52-H24 §5.2).
+#    The password provider HMAC-signs its tokens with a key derived from
+#    dashboard.basic_auth.secret, so restarting the instance with a NEW secret
+#    invalidates the access and refresh tokens the hub is holding — precisely
+#    "the deployment rotated its secret". The next read must still succeed:
+#    the 401 makes roost refresh, the refresh is refused with session_expired,
+#    and the branch that had only unit tests signs in once more. `--skip-turn`
+#    still runs this; it needs step 7's hub.
+if [ -z "${huburl:-}" ] || [ "${hub_up:-0}" != 1 ]; then
+  skipf "re-login after a refused refresh (needs the hub from step 7)"
+else
+  kill "$serve_pid" 2>/dev/null
+  for _ in $(seq 1 80); do
+    kill -0 "$serve_pid" 2>/dev/null || break
+    sleep 0.25
+  done
+  kill -9 "$serve_pid" 2>/dev/null
+  for _ in $(seq 1 80); do
+    port_in_use "$port" || break
+    sleep 0.25
+  done
+
+  secret2=$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 43)
+  env_args=(
+    "HERMES_DASHBOARD_BASIC_AUTH_USERNAME=$user"
+    "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=$password"
+    "HERMES_DASHBOARD_BASIC_AUTH_SECRET=$secret2"
+    "HERMES_DASHBOARD_BASIC_AUTH_TTL_SECONDS=$ttl"
+  )
+  if [ -n "$home" ]; then env_args+=("HERMES_HOME=$home"); fi
+  : >"$log"
+  env "${env_args[@]}" hermes serve --port "$port" --isolated --skip-build >"$log" 2>&1 &
+  serve_pid=$!
+  ready2=0
+  for _ in $(seq 1 4000); do
+    if grep -q "HERMES_BACKEND_READY" "$log"; then ready2=1; break; fi
+    kill -0 "$serve_pid" 2>/dev/null || break
+    sleep 0.25
+  done
+  if [ "$ready2" != 1 ]; then
+    bad "restart with a new secret never became ready (log: $(tail -c 200 "$log" | tr '\n' ' '))"
+  else
+    logins_before2=$(audit_count login_success)
+    fails_before=$(audit_event_count refresh_failure)
+    t2=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $htoken" \
+      "$huburl/api/v1/sessions?limit=2")
+    logins_after2=$(audit_count login_success)
+    fails_after=$(audit_event_count refresh_failure)
+    if [ "$t2" = 200 ] && [ "$logins_after2" -gt "$logins_before2" ] && [ "$fails_after" -gt "$fails_before" ]; then
+      ok "re-login: a read is still $t2 after the secret rotated; the refused refresh (${fails_before}→${fails_after}) forced one new login (${logins_before2}→${logins_after2})"
+    else
+      bad "re-login: t2=$t2 logins $logins_before2 → $logins_after2 refresh_failure ${fails_before} → ${fails_after} (hub: $(tail -c 200 "$tmp/hub.log" | tr '\n' ' '))"
+    fi
   fi
 fi
 
