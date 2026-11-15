@@ -220,17 +220,13 @@ func approvalEvent(req hermes.Request, storedID string) (proto.SendEvent, bool) 
 		ev.Text = "approval: " + cmd
 		return ev, true
 	case "clarify":
-		var p struct {
-			Questions []struct {
-				ID       string `json:"id"`
-				Question string `json:"question"`
-			} `json:"questions"`
-		}
-		_ = json.Unmarshal(req.Params, &p)
+		// Same wire field as digestRequest: Hermes calls a question's id `qid`,
+		// and reading `id` here would count every question as id-less (M49-H21).
+		qs := clarifyQuestions(req.Params)
 		ev.Type = proto.EventStatus
-		ev.Text = "clarify: " + plural(len(p.Questions), "question")
-		if len(p.Questions) > 0 && p.Questions[0].Question != "" {
-			ev.Text += ": " + p.Questions[0].Question
+		ev.Text = "clarify: " + plural(len(qs), "question")
+		if len(qs) > 0 && qs[0].Question != "" {
+			ev.Text += ": " + qs[0].Question
 		}
 		return ev, true
 	default:

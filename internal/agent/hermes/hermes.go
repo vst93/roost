@@ -446,6 +446,46 @@ func (a *Adapter) Answer(requestID string, answers map[string]string) error {
 	return a.answer(requestID, map[string]any{"answers": answers})
 }
 
+// clarifyQuestion is one entry of a clarify request's `questions` array, with
+// the wire's own field name for its id.
+//
+// Why this exists as a named type with two tags: Hermes' clarify tool mints
+// `qid` (`tools/clarify_tool.py` → `f"q{index}"`, and `tui_gateway/server.py`
+// copies it verbatim into the frame). roost read `id` and so decoded every
+// question as `{ID:"", Question:"…"}` — the words showed up on the card and
+// the id was dropped, which is exactly the state in which a client can see the
+// question but cannot answer it (found by M49-H21 against a real instance: the
+// card carried `"prompt":"2 questions: …"` and no `questions` at all). `id` is
+// still accepted because it is the field name proto.Question uses and a future
+// Hermes may settle on it; `qid` wins when both are present.
+type clarifyQuestion struct {
+	QID      string `json:"qid"`
+	ID       string `json:"id"`
+	Question string `json:"question"`
+}
+
+// key is the id an answer must carry, under the name the service gave it.
+func (q clarifyQuestion) key() string {
+	if q.QID != "" {
+		return q.QID
+	}
+	return q.ID
+}
+
+// clarifyQuestions decodes a clarify request's params. It never fails: a request
+// whose shape we do not recognise still gets its prompt line, and an empty
+// result is honest (no ids → no answer button).
+func clarifyQuestions(params json.RawMessage) []clarifyQuestion {
+	var p struct {
+		Questions []clarifyQuestion `json:"questions"`
+	}
+	if len(params) == 0 {
+		return nil
+	}
+	_ = json.Unmarshal(params, &p)
+	return p.Questions
+}
+
 // requestIDOf reads the service-side id an approval/clarify request carries in
 // its params ("" when the request has none, e.g. sudo).
 func requestIDOf(params json.RawMessage) string {
@@ -523,24 +563,20 @@ func digestRequest(req hermes.Request, storedID string) proto.Approval {
 		}
 		out.Choices = p.Choices
 	case "clarify":
-		var p struct {
-			Questions []struct {
-				ID       string `json:"id"`
-				Question string `json:"question"`
-			} `json:"questions"`
+		qs := clarifyQuestions(req.Params)
+		out.Prompt = plural(len(qs), "question")
+		if len(qs) > 0 && qs[0].Question != "" {
+			out.Prompt += ": " + qs[0].Question
 		}
-		_ = json.Unmarshal(req.Params, &p)
-		out.Prompt = plural(len(p.Questions), "question")
-		if len(p.Questions) > 0 && p.Questions[0].Question != "" {
-			out.Prompt += ": " + p.Questions[0].Question
-		}
-		// The ids travel with the question: an answer is {id: text}, and a client
-		// that only saw the words could not answer at all (proto.Question).
-		for _, q := range p.Questions {
-			if q.ID == "" {
+		// The ids travel with the question: an answer is {qid: text}, and a
+		// client that only saw the words could not answer at all
+		// (proto.Question).
+		for _, q := range qs {
+			id := q.key()
+			if id == "" {
 				continue
 			}
-			out.Questions = append(out.Questions, proto.Question{ID: q.ID, Question: q.Question})
+			out.Questions = append(out.Questions, proto.Question{ID: id, Question: q.Question})
 		}
 	}
 	return out

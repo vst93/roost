@@ -2,6 +2,7 @@ package hermes
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -357,8 +358,15 @@ func TestApprovalSurfacedAndAnswered(t *testing.T) {
 }
 
 // TestClarifyCarriesQuestionIDsAndIsAnswered: a clarify is not a yes/no — the
-// service asks questions with ids and expects {id: text}. roost must keep the ids
-// (a client that only saw the words could not answer, M24-A2) and send the map.
+// service asks questions with ids and expects {qid: text}. roost must keep the
+// ids (a client that only saw the words could not answer, M24-A2) and send the
+// map.
+//
+// The frames here use the wire field name Hermes actually sends (`qid`, minted
+// by `tools/clarify_tool.py` as `q<index>`). The first version of this test
+// built its frames with `id`, so it passed while every real card lost its ids
+// (M49-H21). A test that invents its own field name proves nothing about the
+// service.
 func TestClarifyCarriesQuestionIDsAndIsAnswered(t *testing.T) {
 	f := newFakeService(t)
 	answered := make(chan map[string]any, 1)
@@ -368,8 +376,8 @@ func TestClarifyCarriesQuestionIDsAndIsAnswered(t *testing.T) {
 			"params": map[string]any{
 				"session_id": sessionID, "request_id": "clarify-1",
 				"questions": []map[string]any{
-					{"id": "q-branch", "question": "which branch?"},
-					{"id": "q-remote", "question": "push to which remote?"},
+					{"qid": "q-branch", "question": "which branch?"},
+					{"qid": "q-remote", "question": "push to which remote?"},
 				},
 			},
 		})
@@ -422,6 +430,35 @@ func TestClarifyCarriesQuestionIDsAndIsAnswered(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the answer never reached the gateway")
+	}
+}
+
+// TestClarifyWireFieldIsQid pins the field name itself, not just the outcome:
+// Hermes mints `qid` and roost read `id`, so every real clarify card arrived
+// with its question ids dropped (M49-H21, found against a live instance). A
+// frame with only `qid` must still produce answerable questions, and one with
+// only `id` must too — the second is what proto.Question calls the field, and a
+// future Hermes may adopt it.
+func TestClarifyWireFieldIsQid(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		field string
+	}{
+		{"the service's field", "qid"},
+		{"the proto field", "id"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			params := json.RawMessage(`{"request_id":"r-1","questions":[{"` + tc.field + `":"q0","question":"which branch?"}]}`)
+			got := clarifyQuestions(params)
+			if len(got) != 1 || got[0].key() != "q0" || got[0].Question != "which branch?" {
+				t.Fatalf("clarifyQuestions(%s) = %+v, want one question keyed q0", tc.field, got)
+			}
+			// And the card a client reads must carry that id.
+			d := digestRequest(hermes.Request{ID: "srq-1", Method: "clarify", Params: params}, "s-1")
+			if len(d.Questions) != 1 || d.Questions[0].ID != "q0" {
+				t.Fatalf("digest.Questions = %+v, want the id q0 (a card without it cannot be answered)", d.Questions)
+			}
+		})
 	}
 }
 
