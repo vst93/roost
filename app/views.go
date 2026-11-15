@@ -490,7 +490,13 @@ func header(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 	unavailable := signal.Func(func() bool { return s.conn.Get().unavailable() })
 	online := signal.Func(func() bool { return !unavailable.Get() })
-	hasTarget := signal.Func(func() bool { return online.Get() && s.canCompose() })
+	// Every input is read before they are combined: a Get skipped by && leaves
+	// that signal unwatched for the rest of this run (app/reads_test.go).
+	hasTarget := signal.Func(func() bool {
+		up := online.Get()
+		composable := s.canCompose()
+		return up && composable
+	})
 	return ui.Column(ui.Style{Grow: 1},
 		header(s, env),
 		// The web build with no hub yet: say what to do, not nothing. This is the
@@ -501,10 +507,19 @@ func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 		// M3-H6 §3: the channel is unavailable — nothing answered, or the token
 		// was refused. The guidance owns the main area — no list, no count, no
 		// composer under a transcript there is none of.
-		ui.Show(signal.Func(func() bool { return s.connected.Get() && unavailable.Get() }), func() ui.Node {
+		ui.Show(signal.Func(func() bool {
+			connected := s.connected.Get()
+			down := unavailable.Get()
+			return connected && down
+		}), func() ui.Node {
 			return connectPane(s)
 		}),
-		ui.Show(signal.Func(func() bool { return s.connected.Get() && online.Get() && !s.canCompose() }), func() ui.Node {
+		ui.Show(signal.Func(func() bool {
+			connected := s.connected.Get()
+			up := online.Get()
+			composable := s.canCompose()
+			return connected && up && !composable
+		}), func() ui.Node {
 			return emptyState(pickText, pickHint)
 		}),
 		ui.Show(hasTarget, func() ui.Node {
@@ -697,12 +712,20 @@ func sendButton(s *state) ui.Node {
 // session being composed), or a turn in flight. A sending turn keeps the text
 // visible but not editable, so the user can still copy it.
 func (s *state) composerDisabled() signal.Accessor[bool] {
-	return signal.Func(func() bool { return s.sending.Get() || !s.canCompose() })
+	return signal.Func(func() bool {
+		sending := s.sending.Get()
+		composable := s.canCompose()
+		return sending || !composable
+	})
 }
 
 // sendDisabled gates Send: no target, or a turn already running.
 func (s *state) sendDisabled() signal.Accessor[bool] {
-	return signal.Func(func() bool { return s.sending.Get() || !s.canCompose() })
+	return signal.Func(func() bool {
+		sending := s.sending.Get()
+		composable := s.canCompose()
+		return sending || !composable
+	})
 }
 
 // cancelDisabled gates Cancel: only a running turn can be cancelled.

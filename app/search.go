@@ -212,7 +212,10 @@ func searchResults(s *state) ui.Node {
 				ui.Style{Font: fontMeta, Color: theme.Blocked, Lines: 4, Padding: ui.Symmetric(0, space1)})
 		}),
 		ui.Show(signal.Func(func() bool {
-			return !s.searching.Get() && s.searchErr.Get() == "" && len(s.searchRows.Get()) == 0
+			searching := s.searching.Get()
+			err := s.searchErr.Get()
+			hits := len(s.searchRows.Get())
+			return !searching && err == "" && hits == 0
 		}), func() ui.Node {
 			return ui.Text(ui.Val(searchNoHitsText),
 				ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1, Padding: ui.Symmetric(0, space1)})

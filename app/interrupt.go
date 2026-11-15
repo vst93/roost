@@ -51,14 +51,13 @@ const (
 // true).
 func (s *state) stopShown() signal.Accessor[bool] {
 	return signal.Func(func() bool {
-		if !s.interruptCapable.Get() || s.interruptOff.Get() {
-			return false
-		}
-		if s.conn.Get().unavailable() {
-			return false
-		}
+		// Each input is read before the answer is decided: the early returns
+		// this used to have left the later signals unwatched (app/reads_test.go).
+		capable := s.interruptCapable.Get()
+		off := s.interruptOff.Get()
+		down := s.conn.Get().unavailable()
 		sess, ok := s.selectedSession()
-		return ok && sess.Status == proto.StatusWorking
+		return capable && !off && !down && ok && sess.Status == proto.StatusWorking
 	})
 }
 

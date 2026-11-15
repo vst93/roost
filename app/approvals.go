@@ -427,7 +427,9 @@ func sameQuestion(a, b proto.Question) bool {
 // would be a control that never works.
 func approvalsPane(s *state) ui.Node {
 	shown := signal.Func(func() bool {
-		return !s.pendingOff.Get() && len(s.pending.Get()) > 0
+		off := s.pendingOff.Get()
+		pending := len(s.pending.Get())
+		return !off && pending > 0
 	})
 	return ui.Show(shown, func() ui.Node {
 		return ui.View(ui.ViewProps{Style: ui.Style{
@@ -512,7 +514,10 @@ func approvalRow(s *state) func(item signal.Accessor[proto.Approval], _ signal.A
 			// question id to fill — exactly the shape WantsValue names.
 			ui.Show(wantsValue, func() ui.Node { return replyField(s, item) }),
 			ui.Show(signal.Func(func() bool {
-				return len(choices.Get()) == 0 && !answerable.Get() && !wantsValue.Get()
+				offered := len(choices.Get())
+				canAnswer := answerable.Get()
+				wantsText := wantsValue.Get()
+				return offered == 0 && !canAnswer && !wantsText
 			}), func() ui.Node {
 				return ui.Text(ui.Val(approvalCannotAnswer), ui.Style{
 					Font: fontMeta, Color: theme.Text2, Lines: 2,
@@ -583,7 +588,9 @@ func replyField(s *state, item signal.Accessor[proto.Approval]) ui.Node {
 		ghostButton(ui.Val(approvalReplyLabel), func() {
 			s.answerReply(requestID.Get(), s.replyField(requestID.Get()).Get())
 		}, signal.Func(func() bool {
-			return strings.TrimSpace(value.Get()) == "" || busy.Get()
+			empty := strings.TrimSpace(value.Get()) == ""
+			inflight := busy.Get()
+			return empty || inflight
 		})),
 	)
 }
@@ -603,8 +610,15 @@ func clarifyFields(s *state, item signal.Accessor[proto.Approval]) ui.Node {
 		if len(a.Questions) == 0 {
 			return false
 		}
+		// Read every field before deciding: returning at the first empty one
+		// would leave the fields after it unwatched, so filling the last answer
+		// would not re-enable the button (app/reads_test.go).
+		filled := make([]bool, 0, len(a.Questions))
 		for _, q := range a.Questions {
-			if s.clarifyAnswer(a.RequestID, q) == "" {
+			filled = append(filled, s.clarifyAnswer(a.RequestID, q) != "")
+		}
+		for _, ok := range filled {
+			if !ok {
 				return false
 			}
 		}
@@ -619,10 +633,11 @@ func clarifyFields(s *state, item signal.Accessor[proto.Approval]) ui.Node {
 			// answer against, and inventing a sentence would be roost talking.
 			return ui.Column(ui.Style{Gap: space1},
 				ui.Text(signal.Func(func() string {
-					if q.Get().Question != "" {
-						return q.Get().Question
+					q := q.Get()
+					if q.Question != "" {
+						return q.Question
 					}
-					return q.Get().ID
+					return q.ID
 				}), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 3}),
 				// A question the service narrowed to options gets buttons, one press
 				// each. Single-select: the press writes the choice into the field the
@@ -658,7 +673,11 @@ func clarifyFields(s *state, item signal.Accessor[proto.Approval]) ui.Node {
 		ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
 			ghostButton(ui.Val(approvalSendLabel), func() {
 				s.answerClarify(requestID.Get(), questions.Get())
-			}, signal.Func(func() bool { return !ready.Get() || busy.Get() })),
+			}, signal.Func(func() bool {
+				notReady := !ready.Get()
+				inflight := busy.Get()
+				return notReady || inflight
+			})),
 		),
 	)
 }

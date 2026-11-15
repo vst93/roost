@@ -821,7 +821,13 @@ func (s *state) scrollToEnd() {
 // and only a Get subscribes them to the two signals (a Peek inside an accessor
 // tracks nothing, so the composer would never re-enable).
 func (s *state) canCompose() bool {
-	return s.connected.Get() && (s.selected.Get() != "" || s.newDraft.Get())
+	// All three are read before they are combined: `connected && picked` would
+	// leave picked unwatched on a run where the channel is down, and then a
+	// selection made later would not re-enable the composer (app/reads_test.go).
+	connected := s.connected.Get()
+	picked := s.selected.Get() != ""
+	drafting := s.newDraft.Get()
+	return connected && (picked || drafting)
 }
 
 // send starts one turn: the field's text to the selected session, or to a new
@@ -1067,7 +1073,9 @@ func (s *state) closeSettings() {
 // it away (the header's toggle).
 func (s *state) sidebarShown(env signal.Accessor[ui.Environment]) signal.Accessor[bool] {
 	return signal.Func(func() bool {
-		return env.Get().Width >= phoneWindow || s.sidebarOpen.Get()
+		width := env.Get().Width
+		open := s.sidebarOpen.Get()
+		return width >= phoneWindow || open
 	})
 }
 
