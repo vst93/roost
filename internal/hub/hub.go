@@ -42,6 +42,11 @@ type Backend struct {
 	Transcript TranscriptReader
 	Sender     Sender
 	Watch      Watcher
+	// Approvals and Interrupter are optional: an adapter that cannot answer a
+	// blocked agent simply leaves them nil, and the endpoints answer 501
+	// instead of pretending success.
+	Approvals   Approver
+	Interrupter Interrupter
 }
 
 // SessionsLister lists sessions (GET /api/v1/sessions, GET /healthz).
@@ -58,6 +63,21 @@ type TranscriptReader interface {
 // Sender runs one headless turn (POST /api/v1/sessions, POST .../send).
 type Sender interface {
 	Send(ctx context.Context, req agent.SendRequest) (*agent.SendResult, error)
+}
+
+// Approver is the human-in-the-loop surface (GET /api/v1/approvals,
+// POST /api/v1/approvals/{id}). It is the agent's own pending map, so it needs
+// no round trip to the service.
+type Approver interface {
+	Pending() []proto.Approval
+	Approve(requestID, choice string) error
+	Answer(requestID string, answers map[string]string) error
+}
+
+// Interrupter stops the turn a session is running
+// (POST /api/v1/sessions/{id}/interrupt).
+type Interrupter interface {
+	Interrupt(ctx context.Context, sessionID string) error
 }
 
 // Watcher is the push feed behind GET /api/v1/events: one channel of events,
@@ -109,6 +129,9 @@ const (
 	CodeUpstream     = "upstream_error"
 	// CodeUnavailable is "the agent's service is not running" (503).
 	CodeUnavailable = "service_unavailable"
+	// CodeUnsupported is "this adapter cannot do that" (501): the endpoint is
+	// real, the backend behind it just has no such capability.
+	CodeUnsupported = "unsupported"
 )
 
 // Defaults for the two tunables that have a spec-mandated value.
@@ -257,6 +280,24 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.handleTranscript(w, r, segs[3])
+	case len(segs) == 5 && segs[2] == "sessions" && segs[4] == "interrupt":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, "POST")
+			return
+		}
+		s.handleInterrupt(w, r, segs[3])
+	case len(segs) == 3 && segs[2] == "approvals":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, "GET")
+			return
+		}
+		s.handleApprovals(w, r)
+	case len(segs) == 4 && segs[2] == "approvals":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, "POST")
+			return
+		}
+		s.handleApprovalAnswer(w, r, segs[3])
 	case len(segs) == 5 && segs[2] == "sessions" && segs[4] == "send":
 		if r.Method != http.MethodPost {
 			methodNotAllowed(w, "POST")
@@ -504,6 +545,84 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	s.writeSendResult(w, http.StatusCreated, res)
 }
 
+// approvalsResponse is the body of GET /api/v1/approvals. Count is redundant but
+// saves a client a length call, and `approvals` is always a list (never null),
+// because a Web client that has to special-case null is a client that draws
+// "undefined".
+type approvalsResponse struct {
+	Approvals []proto.Approval `json:"approvals"`
+	Count     int              `json:"count"`
+}
+
+// handleApprovals lists what the agent is blocked on. It reads the adapter's
+// local map: no request goes to the service, so an empty answer does not mean
+// "the service is down".
+func (s *Server) handleApprovals(w http.ResponseWriter, r *http.Request) {
+	if s.backend.Approvals == nil {
+		writeError(w, http.StatusNotImplemented, CodeUnsupported, "this adapter does not surface pending approvals")
+		return
+	}
+	list := s.backend.Approvals.Pending()
+	if list == nil {
+		list = []proto.Approval{}
+	}
+	writeJSON(w, http.StatusOK, approvalsResponse{Approvals: list, Count: len(list)})
+}
+
+// handleApprovalAnswer answers one pending request. The body is either
+// {"choice":"once"} (approval) or {"answers":{"q1":"…"}} (clarify); sending
+// both is refused rather than guessed at, because answering an approval with a
+// clarify payload silently denies the command.
+func (s *Server) handleApprovalAnswer(w http.ResponseWriter, r *http.Request, id string) {
+	if s.backend.Approvals == nil {
+		writeError(w, http.StatusNotImplemented, CodeUnsupported, "this adapter cannot answer approvals")
+		return
+	}
+	var body struct {
+		Choice  string            `json:"choice"`
+		Answers map[string]string `json:"answers"`
+	}
+	if err := decodeBody(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
+		return
+	}
+	switch {
+	case body.Choice == "" && len(body.Answers) == 0:
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "choice (approval) or answers (clarify) is required")
+		return
+	case body.Choice != "" && len(body.Answers) > 0:
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "choice and answers are mutually exclusive")
+		return
+	}
+	var err error
+	if body.Choice != "" {
+		err = s.backend.Approvals.Approve(id, body.Choice)
+	} else {
+		err = s.backend.Approvals.Answer(id, body.Answers)
+	}
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "request_id": id})
+}
+
+// handleInterrupt stops the running turn. It is the one write that does not
+// carry text: the point is to make the agent stop, not to say something.
+func (s *Server) handleInterrupt(w http.ResponseWriter, r *http.Request, id string) {
+	if s.backend.Interrupter == nil {
+		writeError(w, http.StatusNotImplemented, CodeUnsupported, "this adapter cannot interrupt a turn")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	if err := s.backend.Interrupter.Interrupt(ctx, id); err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session_id": id})
+}
+
 func (s *Server) writeSendResult(w http.ResponseWriter, status int, res *agent.SendResult) {
 	if res == nil || res.SessionID == "" {
 		// A turn that produced no session id cannot be continued, so it is an
@@ -623,6 +742,8 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		return
 	}
 	switch {
+	case errors.Is(err, agent.ErrNoRequest):
+		writeError(w, http.StatusNotFound, CodeNotFound, err.Error())
 	case errors.Is(err, ErrNotFound):
 		writeError(w, http.StatusNotFound, CodeNotFound, err.Error())
 	case errors.Is(err, ErrBadRequest):

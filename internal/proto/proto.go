@@ -123,6 +123,34 @@ type SendEvent struct {
 	RequestID string `json:"request_id,omitempty"`
 }
 
+// Approval is one server→client request that is waiting for a human: an
+// approval (may I run this command?) or a clarify (a question the agent needs
+// answered). Hermes blocks the agent until it is answered, so this is the one
+// place where roost can *unblock* a turn without sending text.
+//
+// It exists only at runtime (docs/PRINCIPLES.md rule 9): there is no table for
+// it, which is why D0 forbids reading the agent database — the useful half of
+// the protocol is not in there.
+type Approval struct {
+	// RequestID is what an answer must carry: the service id when it has one,
+	// else the JSON-RPC frame id.
+	RequestID string `json:"request_id"`
+	// SessionID is roost (stored) session id, so a UI can show which session
+	// is blocked.
+	SessionID string `json:"session_id,omitempty"`
+	// Kind is the native request method: approval | clarify | sudo | secret …
+	Kind string `json:"kind"`
+	// Prompt is the one line a human needs: the command, or the question.
+	Prompt string `json:"prompt,omitempty"`
+	// Choices is the answer set the service offered (approval only). An empty
+	// list means roost cannot answer it (sudo, secret) and the UI must say so
+	// rather than invent a value.
+	Choices []string `json:"choices,omitempty"`
+	// Since is when roost saw the request, not when the agent asked (the wire
+	// frame carries no timestamp).
+	Since time.Time `json:"since"`
+}
+
 // SearchHit is one full-text result.
 type SearchHit struct {
 	SessionID string    `json:"session_id"`

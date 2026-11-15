@@ -1,12 +1,17 @@
 // Package agent defines the adapter contract: capabilities plus the read
-// surface (List / Transcript / Search) and, from M1-H on, the write surface
-// (Send). Interrupt/Approve/Kill/Rename land in later milestones and are
-// intentionally absent until an adapter can honor them.
+// surface (List / Transcript / Search) and the write surface (Send).
+//
+// Interrupt and Approve are optional interfaces (Interrupter, Approver) rather
+// than methods on Adapter: a read-only adapter must not be forced to grow a
+// method that can only return "unsupported", and a hub can answer 501 for the
+// one capability its backend lacks. Kill/Rename have no adapter yet.
 package agent
 
 import (
 	"context"
 	"time"
+
+	"errors"
 
 	"github.com/vst93/roost/internal/proto"
 )
@@ -62,6 +67,35 @@ func (c Cap) String() string {
 		return "none"
 	}
 	return out
+}
+
+// ErrNoRequest marks an approval/clarify id that is not pending: answered
+// already, timed out, or never existed. The hub maps it to 404 so a client can
+// tell "you typed the wrong id" from "the agent failed".
+var ErrNoRequest = errors.New("no pending request")
+
+// Interrupter stops the turn a session is running. CapInterrupt advertises it;
+// it is a separate interface so read-only adapters are not forced to grow a
+// method that can only return "unsupported".
+type Interrupter interface {
+	Interrupt(ctx context.Context, sessionID string) error
+}
+
+// Approver is the human-in-the-loop surface: list what the agent is blocked on,
+// then answer it. Approve and Answer are deliberately *not* merged: an approval
+// takes one of the service choices, a clarify takes {question id: text}.
+//
+// Nothing here answers on the user behalf — an adapter declines when no answer
+// arrives (docs/PRINCIPLES.md rule 4).
+type Approver interface {
+	// Pending returns the unanswered requests, oldest first. Ids are the ones
+	// Approve/Answer accept.
+	Pending() []proto.Approval
+	// Approve answers an approval request with one of its choices
+	// (once / session / always / deny).
+	Approve(requestID, choice string) error
+	// Answer answers a clarify request with {question id: answer}.
+	Answer(requestID string, answers map[string]string) error
 }
 
 // Cursor is an incremental read position. Zero value means "from the start".

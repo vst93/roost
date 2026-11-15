@@ -804,3 +804,155 @@ func TestUnavailableService(t *testing.T) {
 		t.Errorf("message = %q, want the transport's own words", env.Error.Message)
 	}
 }
+
+// --- approval/interrupt surface (M7-H2) ----------------------------------
+
+// approvalAdapter is fakeAdapter plus the optional human-in-the-loop surface,
+// so the hub tests can exercise it without a fake WebSocket behind it.
+type approvalAdapter struct {
+	*fakeAdapter
+	pending   []proto.Approval
+	apprErr   error
+	intrErr   error
+	approved  []string
+	answered  []map[string]string
+	interrupt []string
+}
+
+func (a *approvalAdapter) Pending() []proto.Approval { return a.pending }
+
+func (a *approvalAdapter) Approve(id, choice string) error {
+	if a.apprErr != nil {
+		return a.apprErr
+	}
+	a.approved = append(a.approved, id+"="+choice)
+	return nil
+}
+
+func (a *approvalAdapter) Answer(id string, answers map[string]string) error {
+	if a.apprErr != nil {
+		return a.apprErr
+	}
+	a.answered = append(a.answered, map[string]string{"id": id, "q1": answers["q1"]})
+	return nil
+}
+
+func (a *approvalAdapter) Interrupt(ctx context.Context, id string) error {
+	if a.intrErr != nil {
+		return a.intrErr
+	}
+	a.interrupt = append(a.interrupt, id)
+	return nil
+}
+
+func newApprovalServer(t *testing.T, a *approvalAdapter) *Server {
+	t.Helper()
+	s, err := New(Backend{Sessions: a, Transcript: a, Sender: a, Approvals: a, Interrupter: a}, Options{Token: testToken})
+	if err != nil {
+		t.Fatalf("hub.New: %v", err)
+	}
+	return s
+}
+
+func TestApprovalsList(t *testing.T) {
+	since := time.Date(2026, 11, 15, 10, 0, 0, 0, time.UTC)
+	a := &approvalAdapter{fakeAdapter: &fakeAdapter{}, pending: []proto.Approval{{
+		RequestID: "appr-1", SessionID: "s1", Kind: "approval",
+		Prompt: "rm -rf /tmp/x", Choices: []string{"once", "deny"}, Since: since,
+	}}}
+	s := newApprovalServer(t, a)
+
+	rec := request(t, s, http.MethodGet, "/api/v1/approvals", testToken, "", nil)
+	wantStatus(t, rec, http.StatusOK)
+	body := decode[approvalsResponse](t, rec)
+	if body.Count != 1 || len(body.Approvals) != 1 {
+		t.Fatalf("body = %+v, want one approval", body)
+	}
+	if got := body.Approvals[0]; got.RequestID != "appr-1" || got.Prompt != "rm -rf /tmp/x" || len(got.Choices) != 2 {
+		t.Errorf("approval = %+v", got)
+	}
+}
+
+func TestApprovalsListEmptyIsAList(t *testing.T) {
+	s := newApprovalServer(t, &approvalAdapter{fakeAdapter: &fakeAdapter{}})
+	rec := request(t, s, http.MethodGet, "/api/v1/approvals", testToken, "", nil)
+	wantStatus(t, rec, http.StatusOK)
+	if !strings.Contains(rec.Body.String(), "\"approvals\":[]") {
+		t.Errorf("empty list = %s, want [] not null", rec.Body.String())
+	}
+}
+
+func TestApprovalAnswer(t *testing.T) {
+	a := &approvalAdapter{fakeAdapter: &fakeAdapter{}}
+	s := newApprovalServer(t, a)
+
+	t.Run("choice", func(t *testing.T) {
+		rec := request(t, s, http.MethodPost, "/api/v1/approvals/appr-1", testToken, `{"choice":"once"}`, nil)
+		wantStatus(t, rec, http.StatusOK)
+		if len(a.approved) != 1 || a.approved[0] != "appr-1=once" {
+			t.Errorf("approved = %v", a.approved)
+		}
+	})
+
+	t.Run("answers", func(t *testing.T) {
+		rec := request(t, s, http.MethodPost, "/api/v1/approvals/clar-1", testToken, `{"answers":{"q1":"postgres"}}`, nil)
+		wantStatus(t, rec, http.StatusOK)
+		if len(a.answered) != 1 || a.answered[0]["q1"] != "postgres" {
+			t.Errorf("answered = %v", a.answered)
+		}
+	})
+
+	t.Run("both is refused", func(t *testing.T) {
+		rec := request(t, s, http.MethodPost, "/api/v1/approvals/appr-1", testToken, `{"choice":"once","answers":{"q1":"x"}}`, nil)
+		wantStatus(t, rec, http.StatusBadRequest)
+		wantCode(t, rec, CodeBadRequest)
+	})
+
+	t.Run("empty is refused", func(t *testing.T) {
+		rec := request(t, s, http.MethodPost, "/api/v1/approvals/appr-1", testToken, `{}`, nil)
+		wantStatus(t, rec, http.StatusBadRequest)
+		wantCode(t, rec, CodeBadRequest)
+	})
+
+	t.Run("unknown id is 404", func(t *testing.T) {
+		a.apprErr = fmt.Errorf("%w: appr-9", agent.ErrNoRequest)
+		defer func() { a.apprErr = nil }()
+		rec := request(t, s, http.MethodPost, "/api/v1/approvals/appr-9", testToken, `{"choice":"deny"}`, nil)
+		wantStatus(t, rec, http.StatusNotFound)
+		wantCode(t, rec, CodeNotFound)
+	})
+
+	t.Run("wrong method", func(t *testing.T) {
+		rec := request(t, s, http.MethodGet, "/api/v1/approvals/appr-1", testToken, "", nil)
+		wantStatus(t, rec, http.StatusMethodNotAllowed)
+	})
+}
+
+func TestInterrupt(t *testing.T) {
+	a := &approvalAdapter{fakeAdapter: &fakeAdapter{}}
+	s := newApprovalServer(t, a)
+	rec := request(t, s, http.MethodPost, "/api/v1/sessions/sess-1/interrupt", testToken, "", nil)
+	wantStatus(t, rec, http.StatusOK)
+	if len(a.interrupt) != 1 || a.interrupt[0] != "sess-1" {
+		t.Errorf("interrupted = %v", a.interrupt)
+	}
+}
+
+// An adapter without the optional surface must say so, not 200 with nothing
+// done: a client that believes it approved a command is worse than an error.
+func TestApprovalsUnsupported(t *testing.T) {
+	f := &fakeAdapter{}
+	s := newServer(t, f, Options{})
+
+	rec := request(t, s, http.MethodGet, "/api/v1/approvals", testToken, "", nil)
+	wantStatus(t, rec, http.StatusNotImplemented)
+	wantCode(t, rec, CodeUnsupported)
+
+	rec = request(t, s, http.MethodPost, "/api/v1/approvals/appr-1", testToken, `{"choice":"once"}`, nil)
+	wantStatus(t, rec, http.StatusNotImplemented)
+	wantCode(t, rec, CodeUnsupported)
+
+	rec = request(t, s, http.MethodPost, "/api/v1/sessions/s1/interrupt", testToken, "", nil)
+	wantStatus(t, rec, http.StatusNotImplemented)
+	wantCode(t, rec, CodeUnsupported)
+}

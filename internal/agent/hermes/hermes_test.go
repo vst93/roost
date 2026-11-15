@@ -318,6 +318,17 @@ func TestApprovalSurfacedAndAnswered(t *testing.T) {
 		t.Errorf("tool = %q, want terminal", approval.ToolName)
 	}
 
+	// M7-H2: Pending() is what a UI lists before it can answer. One request must
+	// appear once (both the frame id and the service id key it) and carry the
+	// command plus the service choices — not just the prose of the status event.
+	pending := a.Pending()
+	if len(pending) != 1 {
+		t.Fatalf("Pending() = %d entries, want 1: %+v", len(pending), pending)
+	}
+	if p := pending[0]; p.RequestID != "appr-1" || p.Kind != "approval" ||
+		p.Prompt != "rm -rf /tmp/roost-probe/x" || len(p.Choices) != 4 {
+		t.Errorf("pending = %+v, want appr-1/approval/command/4 choices", p)
+	}
 	if err := a.Approve("appr-1", "once"); err != nil {
 		t.Fatalf("Approve: %v", err)
 	}
@@ -329,6 +340,19 @@ func TestApprovalSurfacedAndAnswered(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the answer never reached the gateway")
+	}
+
+	// An answered (or invented) id is a 404 for the hub, not a 502: the request
+	// is simply not pending any more.
+	deadlinePending := time.Now().Add(5 * time.Second)
+	for len(a.Pending()) != 0 && time.Now().Before(deadlinePending) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if left := a.Pending(); len(left) != 0 {
+		t.Errorf("Pending() after the answer = %+v, want empty", left)
+	}
+	if err := a.Approve("appr-1", "once"); !errors.Is(err, agent.ErrNoRequest) {
+		t.Errorf("second Approve = %v, want agent.ErrNoRequest", err)
 	}
 }
 

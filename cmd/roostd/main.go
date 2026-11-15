@@ -13,6 +13,10 @@
 //	roostd send       --agent hermes|codex --id ID|--new [--cwd DIR] --text T [--json|--stream] [--timeout D]
 //	                  [--allow-non-git] [--dry-run]
 //	roostd send       --agent herdr --id PANE --text T --probe-workspace WS [--json|--stream]
+//	roostd approvals  --hub URL [--token T]
+//	roostd approve    --hub URL --id REQ --choice once|session|always|deny
+//	roostd approve    --hub URL --id REQ --answer qid=text [--answer …]
+//	roostd interrupt  --agent hermes --id SESSION
 //	roostd serve      --agent hermes|codex|herdr [--listen 127.0.0.1:7799] [--token|--token-file] [--allow-origin O] [--allow-non-loopback]
 //	                  [--hermes-url U] [--hermes-token T]
 //
@@ -32,13 +36,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -83,6 +90,12 @@ func run(args []string) error {
 		return cmdSearch(ctx, rest)
 	case "send":
 		return cmdSend(ctx, rest)
+	case "approvals":
+		return cmdApprovals(ctx, rest)
+	case "approve":
+		return cmdApprove(ctx, rest)
+	case "interrupt":
+		return cmdInterrupt(ctx, rest)
 	case "serve":
 		return cmdServe(ctx, rest)
 	case "-h", "--help", "help":
@@ -106,6 +119,10 @@ func usage() {
   roostd send       --agent codex ... [--allow-non-git] [--dry-run]
   roostd send       --agent herdr --id PANE --text T --probe-workspace WS [--json|--stream]
                     [--timeout 300s]
+  roostd approvals  --hub http://127.0.0.1:7799 [--token T]
+  roostd approve    --hub http://127.0.0.1:7799 --id REQ --choice once|session|always|deny
+  roostd approve    --hub http://127.0.0.1:7799 --id REQ --answer qid=text [--answer qid2=text2]
+  roostd interrupt  --agent hermes --id SESSION [--hermes-url U] [--hermes-token T]
   roostd serve      --agent hermes|codex|herdr [--listen 127.0.0.1:7799] [--allow-non-loopback]
                     [--allow-origin O]... [--token T | --token-file PATH] [--send-timeout 10m]
                     [--hermes-url U] [--hermes-token T]
@@ -611,6 +628,190 @@ func commandLine(a agent.Adapter, req agent.SendRequest) ([]string, bool) {
 
 // cmdServe starts the hub. Everything security-relevant is a flag default, not
 // a hope: loopback bind, token required, CORS off.
+// cmdApprovals lists what the agent is blocked on. It talks to a *hub*, not to
+// an agent directly: a pending approval lives in the process that holds the
+// WebSocket, so a fresh `roostd approve` process can never see one — its own
+// pending map is empty by construction. Explaining that beats a silent "[]".
+func cmdApprovals(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("approvals", flag.ContinueOnError)
+	var (
+		hubURL string
+		token  string
+	)
+	fs.StringVar(&hubURL, "hub", "", "hub base URL, e.g. http://127.0.0.1:7799 (required)")
+	fs.StringVar(&token, "token", "", "hub bearer token (default: $ROOST_HUB_TOKEN)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if hubURL == "" {
+		return errors.New("approvals: --hub is required: the pending request lives in the hub that holds the agent connection (start `roostd serve`, then `roostd approvals --hub http://127.0.0.1:7799`)")
+	}
+	body, err := hubCall(ctx, hubURL, hubToken(token), http.MethodGet, "/api/v1/approvals", nil)
+	if err != nil {
+		return err
+	}
+	var v any
+	if err := json.Unmarshal(body, &v); err != nil {
+		return fmt.Errorf("approvals: hub returned non-JSON: %w", err)
+	}
+	return emit(v)
+}
+
+// cmdApprove answers one pending request through the hub: --choice for an
+// approval (one of the choices `roostd approvals` listed) or --answer qid=text
+// for a clarify. Both at once is refused, because the two payloads are not
+// interchangeable.
+func cmdApprove(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("approve", flag.ContinueOnError)
+	var (
+		hubURL string
+		token  string
+		id     string
+		choice string
+		answer stringList
+	)
+	fs.StringVar(&hubURL, "hub", "", "hub base URL, e.g. http://127.0.0.1:7799 (required)")
+	fs.StringVar(&token, "token", "", "hub bearer token (default: $ROOST_HUB_TOKEN)")
+	fs.StringVar(&id, "id", "", "request id from `roostd approvals` (required)")
+	fs.StringVar(&choice, "choice", "", "approval choice, e.g. once|session|always|deny")
+	fs.Var(&answer, "answer", "clarify answer as qid=text, repeatable")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	switch {
+	case hubURL == "":
+		return errors.New("approve: --hub is required: only the hub holding the agent connection can answer a pending request")
+	case id == "":
+		return errors.New("approve: --id is required")
+	case choice == "" && len(answer) == 0:
+		return errors.New("approve: --choice (approval) or --answer (clarify) is required")
+	case choice != "" && len(answer) > 0:
+		return errors.New("approve: --choice and --answer are mutually exclusive")
+	}
+	payload := map[string]any{}
+	if choice != "" {
+		payload["choice"] = choice
+	} else {
+		answers := make(map[string]string, len(answer))
+		for _, kv := range answer {
+			k, v, ok := strings.Cut(kv, "=")
+			if !ok || k == "" {
+				return fmt.Errorf("approve: --answer %q is not qid=text", kv)
+			}
+			answers[k] = v
+		}
+		payload["answers"] = answers
+	}
+	body, err := hubCall(ctx, hubURL, hubToken(token), http.MethodPost, "/api/v1/approvals/"+url.PathEscape(id), payload)
+	if err != nil {
+		return err
+	}
+	var v any
+	if err := json.Unmarshal(body, &v); err != nil {
+		return fmt.Errorf("approve: hub returned non-JSON: %w", err)
+	}
+	return emit(v)
+}
+
+// hubToken is the bearer token for hub calls: the flag wins, then
+// $ROOST_HUB_TOKEN. It is read from the environment rather than a roost config
+// file because a token in ~/.config/roost is one more secret on disk.
+func hubToken(flagValue string) string {
+	if flagValue != "" {
+		return flagValue
+	}
+	return os.Getenv("ROOST_HUB_TOKEN")
+}
+
+// hubCall performs one authenticated JSON request against a hub and returns the
+// body. A hub error is returned with its code/message/hint intact: the point of
+// the hub envelope is that a client does not have to invent prose for a 503.
+func hubCall(ctx context.Context, base, token, method, path string, in any) ([]byte, error) {
+	u, err := url.Parse(base)
+	if err != nil {
+		return nil, fmt.Errorf("hub: bad --hub URL: %w", err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil, fmt.Errorf("hub: --hub must be http(s), got %q", u.Scheme)
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + path
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return nil, err
+		}
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
+	if err != nil {
+		return nil, err
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("hub: %w", err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var env struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+				Hint    string `json:"hint"`
+			} `json:"error"`
+		}
+		if json.Unmarshal(data, &env) == nil && env.Error.Message != "" {
+			if env.Error.Hint != "" {
+				return nil, fmt.Errorf("hub %s: %s\nhint: %s", env.Error.Code, env.Error.Message, env.Error.Hint)
+			}
+			return nil, fmt.Errorf("hub %s: %s", env.Error.Code, env.Error.Message)
+		}
+		return nil, fmt.Errorf("hub: %s on %s", resp.Status, u.Path)
+	}
+	return data, nil
+}
+
+// cmdInterrupt stops the turn a session is running. It sends no text: the whole
+// point is that the agent stops, and the transcript keeps what it already did.
+func cmdInterrupt(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("interrupt", flag.ContinueOnError)
+	var (
+		cf commonFlags
+		id string
+	)
+	cf.register(fs)
+	fs.StringVar(&id, "id", "", "session id whose turn should stop (required)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if id == "" {
+		return errors.New("interrupt: --id is required")
+	}
+	a, closeFn, err := openFor(cf)
+	if err != nil {
+		return err
+	}
+	defer closeFn()
+	reportChannel(a)
+	intr, ok := a.(agent.Interrupter)
+	if !ok {
+		return fmt.Errorf("agent %s cannot interrupt a turn", a.Name())
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err := intr.Interrupt(ctx, id); err != nil {
+		return withHint(a, err)
+	}
+	return emit(map[string]any{"ok": true, "session_id": id})
+}
 func cmdServe(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	var (
@@ -689,6 +890,16 @@ func cmdServe(ctx context.Context, args []string) error {
 			eventsLine = fmt.Sprintf("subscribed (%d methods)", n)
 		}
 	}
+	// M7-H2: approvals and interrupts are the two writes that only exist at
+	// runtime. Capability is advertised, but the wiring is a type assertion: an
+	// adapter that cannot do it leaves the field nil and the hub answers 501.
+	if appr, ok := a.(agent.Approver); ok {
+		hb.Approvals = appr
+	}
+	if intr, ok := a.(agent.Interrupter); ok {
+		hb.Interrupter = intr
+	}
+
 	if a.Capabilities()&agent.CapWatch != 0 {
 		if _, ok := a.(*herdr.Adapter); !ok {
 			// M7-H1: the Hermes adapter watches the gateway's JSON-RPC event
@@ -727,6 +938,11 @@ func cmdServe(ctx context.Context, args []string) error {
 	}
 	fmt.Fprintf(os.Stderr, "agent:   %s (%s)\n", a.Name(), a.Capabilities())
 	fmt.Fprintf(os.Stderr, "events:  %s\n", eventsLine)
+	if hb.Approvals != nil {
+		fmt.Fprintf(os.Stderr, "approvals: on (/api/v1/approvals; POST answers, nothing is approved by roost)\n")
+	} else {
+		fmt.Fprintf(os.Stderr, "approvals: unsupported by %s (/api/v1/approvals answers 501)\n", a.Name())
+	}
 	if h, ok := a.(*hermes.Adapter); ok {
 		cfg := h.Config()
 		fmt.Fprintf(os.Stderr, "hermes:  %s (%s)\n", cfg.URL, cfg.URLSource)

@@ -113,6 +113,23 @@ func absFrame(v *fake.View) [4]float32 {
 // GtkButton cannot be 32 points wide), so there is no `Disabled` prop to ask —
 // what gates it is send() itself, and whether a press starts a turn is exactly
 // that fact, seen from the user's side.
+
+// waitTurns waits until the fake source has recorded n turns. The record is
+// made on the sending goroutine, not on the main thread, so "the button was
+// pressed" and "the source saw a turn" are two different instants: checking
+// inertness before the first record lands counts the first turn as a second
+// (flaky by construction, M7-H2 found it).
+func waitTurns(t *testing.T, log *sendLog, n int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for len(log.all()) < n {
+		if time.Now().After(deadline) {
+			t.Fatalf("source saw %d turns, want %d", len(log.all()), n)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func sendInert(t *testing.T, a *uitest.App, log *sendLog) bool {
 	t.Helper()
 	before := len(log.all())
@@ -406,6 +423,7 @@ func TestAppSendTurn(t *testing.T) {
 
 	a.Type(placeholder, "reply with exactly: OK")
 	a.Tap(sendLabel)
+	waitTurns(t, log, 1) // the first turn exists before "a second one" can be counted
 
 	// ② while the turn runs: Sending… shows, the field is disabled, Cancel is
 	// not, the circle is inert (a second press starts no second turn), and the

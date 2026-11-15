@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -106,9 +107,12 @@ type sessionState struct {
 }
 
 // pendingRequest is one unanswered server request (approval, clarify, …).
+// digest is the proto view Pending() hands out; it is built once, on arrival,
+// so a caller never re-decodes params and cannot see a half-updated request.
 type pendingRequest struct {
 	request hermes.Request
 	answer  chan any
+	digest  proto.Approval
 }
 
 // Open validates the endpoint and builds the adapter. It does not connect: a
@@ -340,17 +344,18 @@ func (a *Adapter) onEvent(ev hermes.Event) error {
 func (a *Adapter) onRequest(ctx context.Context, req hermes.Request) (any, error) {
 	p := &pendingRequest{request: req, answer: make(chan any, 1)}
 	a.mu.Lock()
+	sess := a.sessions[req.SessionID]
+	storedID := ""
+	if sess != nil {
+		storedID = sess.storedID
+	}
+	p.digest = digestRequest(req, storedID)
 	// Two ids, on purpose: the JSON-RPC frame id (srq-…) is what the answer must
 	// echo, and `params.request_id` is what the service and its UI call the same
 	// request. A caller may use either (the status event carries the latter).
 	a.pending[req.ID] = p
 	if svcID := requestIDOf(req.Params); svcID != "" {
 		a.pending[svcID] = p
-	}
-	sess := a.sessions[req.SessionID]
-	storedID := ""
-	if sess != nil {
-		storedID = sess.storedID
 	}
 	a.mu.Unlock()
 
@@ -439,14 +444,76 @@ func (a *Adapter) answer(requestID string, result any) error {
 	p, ok := a.pending[requestID]
 	a.mu.Unlock()
 	if !ok {
-		return fmt.Errorf("hermes: no pending request %q", requestID)
+		return fmt.Errorf("%w: hermes has no pending request %q (answered, timed out, or a typo)", agent.ErrNoRequest, requestID)
 	}
 	select {
 	case p.answer <- result:
 		return nil
 	default:
-		return fmt.Errorf("hermes: request %q was already answered", requestID)
+		return fmt.Errorf("%w: hermes request %q was already answered", agent.ErrNoRequest, requestID)
 	}
+}
+
+// Pending implements agent.Approver: everything the agent is blocked on right
+// now. It is a read of the adapter's own map, so it works with or without a
+// live socket — with none, the list is simply empty.
+func (a *Adapter) Pending() []proto.Approval {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := make([]proto.Approval, 0, len(a.pending))
+	seen := make(map[*pendingRequest]bool, len(a.pending))
+	for _, p := range a.pending {
+		// Both ids (frame id and service request id) key the same request.
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p.digest)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Since.Before(out[j].Since) })
+	return out
+}
+
+// digestRequest turns a server request into the one line a human needs. A
+// method roost cannot answer (sudo, secret, vault.*) keeps an empty Choices so
+// callers say "answer this in the agent's own window" instead of guessing.
+func digestRequest(req hermes.Request, storedID string) proto.Approval {
+	out := proto.Approval{
+		RequestID: req.ID,
+		SessionID: storedID,
+		Kind:      req.Method,
+		Since:     time.Now().UTC(),
+	}
+	if svcID := requestIDOf(req.Params); svcID != "" {
+		out.RequestID = svcID
+	}
+	switch req.Method {
+	case "approval":
+		var p struct {
+			Command     string   `json:"command"`
+			Description string   `json:"description"`
+			Choices     []string `json:"choices"`
+		}
+		_ = json.Unmarshal(req.Params, &p)
+		out.Prompt = p.Command
+		if out.Prompt == "" {
+			out.Prompt = p.Description
+		}
+		out.Choices = p.Choices
+	case "clarify":
+		var p struct {
+			Questions []struct {
+				ID       string `json:"id"`
+				Question string `json:"question"`
+			} `json:"questions"`
+		}
+		_ = json.Unmarshal(req.Params, &p)
+		out.Prompt = plural(len(p.Questions), "question")
+		if len(p.Questions) > 0 && p.Questions[0].Question != "" {
+			out.Prompt += ": " + p.Questions[0].Question
+		}
+	}
+	return out
 }
 
 // --- sessions -------------------------------------------------------------

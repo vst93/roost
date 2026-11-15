@@ -267,4 +267,6 @@ roost/
 
 | **M9-D2** | 分发·Android：`mobile/android/`（WebView 外壳 + 纯 Java `127.0.0.1:47810` 资产服务器 + 自适应图标）+ `scripts/apk.sh`（javac→d8→aapt2→zipalign→apksigner，零 Gradle/零 NDK）；`dist.sh android` 在无 NDK 时改出 APK | 见本节提交 | 资产服务器 **31/31** JVM 测试（真 socket、真 `dist/web`：`application/wasm`、长度、HEAD、COOP/COEP、6 种 traversal、POST 405）；`dist/android/roost-0.0.1.apk` **3.7 MB**，`apksigner verify` v2+v3 通过，badging 的包名/版本/权限/图标/launcher 全对；Go 门禁 11 包 ok、`state.db` 0；**真机未启动过**（无设备/模拟器）。详见 [`docs/M9-D2.md`](M9-D2.md) |
 
+| **M7-H2** | 审批可回答：`proto.Approval` + 可选接口 `Interrupter`/`Approver`；Hermes `Pending()`（去重、带 choices）；hub `/api/v1/approvals`(GET/POST) 与 `/sessions/{id}/interrupt`（无能力 → 501，未知 id → 404，`choice`/`answers` 互斥 400）；CLI `approvals`/`approve` 走 hub、`interrupt` 直连 | 见本节提交 | 11 包测试全绿、`state.db` 0；hermes 用例断言 Pending 1 条/四 choices/答后清空/再答 `ErrNoRequest`；hub 8 用例（含 501/404/400/405）；本机 9119：hub `/approvals` → `{"approvals":[],"count":0}`，bogus id → 404 原文，无 token → 401；另修既有 flake：app `TestAppSendTurn` 加 `waitTurns`（`-count=30` 全过、`-race ./app/` 过，只改测试）；真机端到端批准未跑（需真 turn，见盲区）。详见 [`docs/M7-H2.md`](M7-H2.md) |
+
 **M3-H1 的架构修正**：Web(WASM) 端读不了 `state.db`（驱动无 js/wasm 构建），所以 §1.4 的「Web 端零成本兜底」不成立；Web 与移动端一样**必须经 hub**。这反过来加强了 D1：hub 不是可选优化，而是 Web/移动的唯一数据来源。
