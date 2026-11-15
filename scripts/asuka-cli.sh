@@ -76,7 +76,16 @@ func listenShared(addr string) (net.Listener, error) {
 GO
 fi
 
+# GOPROXY=off by default: this build must not need the network, and it must not
+# pick up whatever proxy the developer has in the environment (D0 rule 2).
+# The price is that asuka's own build deps (x/tools, x/sys) have to be in the
+# module cache already — locally they are, because someone ran `asuka build`
+# once. On a clean machine (CI) they are not, and `go install` then fails with
+# "module lookup disabled by GOPROXY=off". CI therefore passes the runner's own
+# proxy through this one variable; nothing else changes:
+#
+#   ASUKA_CLI_GOPROXY="$(go env GOPROXY)" ./scripts/asuka-cli.sh
 mkdir -p "$GOBIN"
-GOPROXY=off GOFLAGS=-mod=mod GOBIN="$GOBIN" go install ./cmd/asuka
+GOPROXY="${ASUKA_CLI_GOPROXY:-off}" GOFLAGS=-mod=mod GOBIN="$GOBIN" go install ./cmd/asuka
 # The CLI has no --version (it prints its usage instead), so say what we asked for.
 echo "asuka-cli: installed asuka $VER -> $GOBIN/asuka"
