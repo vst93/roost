@@ -7,6 +7,7 @@
 #   ./scripts/web-hermes.sh --keep       # leave the instance and the bundle alone
 #   ./scripts/web-hermes.sh --skip-browser # only stand the gated instance up
 #   ./scripts/web-hermes.sh --two-agents # one hub: local codex + the gated hermes
+#   ./scripts/web-hermes.sh --skip-turn  # skip the one real model turn
 #
 # Why: `M51-H23`/`M52-H24`/`M55-H27` proved the four-step PKCE login from unit
 # tests and from the CLI, and `M53-H25`/`M54-H26` drove the panel in a browser —
@@ -27,6 +28,11 @@
 # ($HOME/.hermes/logs/dashboard-auth.log, read here, never written): the four
 # steps roost claims to walk, plus `ws_ticket_minted` — the feed must upgrade
 # with a ticket, not with the access token in a query string.
+#
+# M63-H33 adds the write direction: the browser types one turn into the composer
+# and sends it, so the *write* path (POST /api/v1/sessions -> the hub -> the gated
+# service's feed) is proven in a real browser too, not only from the CLI. That
+# one call is a real model turn; --skip-turn drops it.
 set -uo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -34,6 +40,7 @@ build=0
 keep=0
 skip_browser=0
 two_agents=0
+turn=1
 port=""
 web_port="${WEB_PORT:-8589}"
 hub_port="${HUB_PORT:-8590}"
@@ -44,6 +51,7 @@ while [ $# -gt 0 ]; do
     --keep) keep=1 ;;
     --skip-browser) skip_browser=1 ;;
     --two-agents) two_agents=1 ;;
+    --skip-turn) turn=0 ;;
     --port) shift; port=${1:-} ;;
     --web-port) shift; web_port=${1:-} ;;
     --hub-port) shift; hub_port=${1:-} ;;
@@ -178,6 +186,10 @@ else
   # primary and the bare paths stay the local adapter's.
   smoke_agents=hermes
   [ "$two_agents" = 1 ] && smoke_agents=codex,hermes
+  # One real turn, and a word no model would emit by accident: the browser must
+  # show it twice (the question it typed, and the answer the service produced).
+  marker="ROOSTWEB$(date +%H%M%S)"
+  [ "$turn" = 1 ] || marker=""
   if env -u ROOST_HERMES_URL -u ROOST_HERMES_TOKEN \
         ROOST_HERMES_AUTH=password \
         ROOST_HERMES_USERNAME="$user" \
@@ -186,6 +198,7 @@ else
         node "$repo/scripts/web-smoke.mjs" \
           --agents "$smoke_agents" \
           --hermes-url "$url" \
+          --turn-marker "$marker" \
           --web-dir "$web_dir" \
           --port "$web_port" \
           --hub-port "$hub_port" >"$smoke_log" 2>&1; then
@@ -197,6 +210,17 @@ else
   fi
   # The lines this run is responsible for: the account mode, and the fact that
   # nothing was refused after the login.
+  # The write direction (M63-H33): one turn typed into the composer, sent, and
+  # answered — in the browser, through the hub, against the gated instance.
+  if [ "$turn" = 1 ]; then
+    answered=$(grep -c '^ok   the answer came back and landed in the transcript' "$smoke_log")
+    created=$(grep -c '^ok   the browser created the session over POST /api/v1/sessions' "$smoke_log")
+    if [ "$answered" -ge 1 ] && [ "$created" -ge 1 ] && ! grep -q '^FAIL' "$smoke_log"; then
+      ok "a turn typed in the browser was sent and answered by the gated instance ($marker)"
+    else
+      bad "the browser's turn: $(grep -m3 '^FAIL' "$smoke_log" | tr '\n' ' ')"
+    fi
+  fi
   if grep -qE '^ok +the hub adopted the account \+ password mode' "$smoke_log"; then
     ok "the hub's banner reports the account mode the login used"
   else
