@@ -133,7 +133,7 @@ func transcriptPi(ctx context.Context, path string, cur agent.Cursor, limit int)
 					return nil, cur, err
 				}
 			}
-			out = append(out, mapPiLine(ordinal, line)...)
+			out = append(out, mapPiLine(ordinal, line, cur.Expand)...)
 			next.SinceID = ordinal
 			if limit > 0 && len(out) >= limit {
 				out = out[:limit]
@@ -155,7 +155,12 @@ func transcriptPi(ctx context.Context, path string, cur agent.Cursor, limit int)
 // Roles: user -> user_message, assistant -> assistant_text, toolResult ->
 // tool_result. `system` is pi's own prompt (preamble + tools + rules) and is
 // skipped: it is not part of the conversation a client renders.
-func mapPiLine(ordinal int64, raw []byte) []proto.Event {
+//
+// expand (agent.Cursor.Expand, i.e. `transcript --expand`) lifts the display
+// bound on a toolResult body, exactly as the codex route does: without it the
+// same `--expand` flag would work on a herdr pane running codex and silently
+// do nothing on one running pi.
+func mapPiLine(ordinal int64, raw []byte, expand bool) []proto.Event {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" {
 		return nil
@@ -193,12 +198,16 @@ func mapPiLine(ordinal int64, raw []byte) []proto.Event {
 		if name == "" && text == "" {
 			return nil
 		}
+		body := text
+		if !expand {
+			body = truncateRunes(text, maxToolText)
+		}
 		return []proto.Event{{
 			ID:        ordinal,
 			Role:      "tool",
 			Type:      proto.EventToolResult,
 			ToolName:  name,
-			Text:      truncateRunes(text, maxToolText),
+			Text:      body,
 			Timestamp: ts,
 		}}
 	case "system":

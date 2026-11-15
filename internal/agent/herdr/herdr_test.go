@@ -547,3 +547,47 @@ func TestListJSONEncodes(t *testing.T) {
 		t.Fatalf("updated_at must be null: %s", raw)
 	}
 }
+
+// --- ③b pi jsonl + --expand ----------------------------------------------
+
+// TestTranscriptPiExpand checks that agent.Cursor.Expand (the CLI's
+// `transcript --expand`) reaches the pi route. Before M45-H17 it did not: the
+// same flag lifted the display bound on a herdr pane running codex and did
+// nothing on one running pi, because mapPiLine truncated unconditionally.
+func TestTranscriptPiExpand(t *testing.T) {
+	body := strings.Repeat("x", maxToolText+1200)
+	ts := time.Now().Format(time.RFC3339Nano)
+	session := `{"type":"message","id":"m1","timestamp":"` + ts +
+		`","message":{"role":"toolResult","toolCallId":"call_1","toolName":"bash","content":[{"type":"text","text":"` + body + `"}]}}` + "\n"
+
+	a := newTestAdapter(t)
+	path := writeFile(t, "pi-long.jsonl", session)
+	pointList(t, listJSON(agentJSON("pi", "done", "w4:p1", "/tmp", "π", "herdr:pi", "path", path, 1)))
+
+	cut, _, err := a.Transcript(context.Background(), "w4:p1", agent.Cursor{}, 0)
+	if err != nil {
+		t.Fatalf("Transcript: %v", err)
+	}
+	if len(cut) != 1 || cut[0].Type != proto.EventToolResult {
+		t.Fatalf("want one tool_result, got %+v", cut)
+	}
+	wantCut := body[:maxToolText] + "…"
+	if cut[0].Text != wantCut {
+		t.Fatalf("default body = %d runes, want the %d-rune display prefix plus a cut mark (%d runes)",
+			len([]rune(cut[0].Text)), maxToolText, len([]rune(wantCut)))
+	}
+
+	full, _, err := a.Transcript(context.Background(), "w4:p1", agent.Cursor{Expand: true}, 0)
+	if err != nil {
+		t.Fatalf("Transcript(expand): %v", err)
+	}
+	if len(full) != 1 {
+		t.Fatalf("expand: want one tool_result, got %d", len(full))
+	}
+	if full[0].Text != body {
+		t.Fatalf("expand body = %d runes, want the whole %d-rune result", len([]rune(full[0].Text)), len([]rune(body)))
+	}
+	if strings.Contains(full[0].Text, "…") {
+		t.Fatal("expand still carries a cut mark")
+	}
+}
