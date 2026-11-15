@@ -376,3 +376,40 @@ Windows 的 Authenticode、APK 的 v2/v3 签名）不在检查范围内，需要
 | Windows SmartScreen 报未知发布者 | 「更多信息 → 仍要运行」；签名要证书，本轮没有 |
 | `roostd serve` 仍要**手动**启动，分发包里没有 service unit / 自启项 | D0 规则 7，故意如此 |
 | 计划任务/守护进程 | 不在分发范围内；想常驻请自己写 unit，文档不给模板以免变成「默认常驻」 |
+
+## 9. 在 CI 上重建（`.github/workflows/dist.yml`，M71-D7）
+
+§8.1 的新鲜度判据能告诉你「这个包旧了」，但它不会自己把包重建出来 —— `M68-D6` 抓到的真事就是
+「所有包都正确描述自己，只是都停在九轮前」。所以重建这件事现在也交给机器：
+
+```bash
+gh workflow run dist.yml            # 手动触发（main 上任意提交）
+gh run watch                       # 看它跑
+gh run download <run-id> -n roost-dist-<sha>   # 取回 dist/
+git tag v0.x.y && git push origin v0.x.y       # 或者打标签：tag 触发同一条流水线
+```
+
+两个 job：
+
+| job | 做什么 |
+|---|---|
+| `gate` | 门禁原文：`go build ./...` → `CGO_ENABLED=0 go build ./...` → `go vet ./...` → `go test -count=1 ./...` → `grep -rn "state.db" app internal cmd \| wc -l` 必须 0。**不过就不打包** |
+| `dist` | `scripts/dist.sh precheck` → `roostd`（六个桌面目标 + SHA256SUMS）→ `windows --arch amd64` → `windows --arch arm64` → `mac --unsigned` → `linux --arch amd64` → `linux --arch arm64` → `web` → `verify`，然后上传 `dist/` |
+
+在干净 Ubuntu runner 上，`dist.sh` 自己处理了它的三个「macOS 才有」依赖：`lipo` 借 `llvm-lipo`
+（workflow 里装 `llvm` 并软链成 `lipo`）、`iconutil` 借 `scripts/icns.py`（脚本内置）、
+`codesign` 在 `--unsigned` 下用一个 no-op 垫片，并在输出里明确写 `the .app is UNSIGNED`。
+所以 CI 出的 `.app` **没有 ad-hoc 签名**，要发给人就在 Mac 上补一句：
+
+```bash
+codesign --force --deep -s - dist/mac/roost.app
+```
+
+**apk 不在 CI 里**：`scripts/apk.sh` 要 Android SDK（runner 上有，但那条路要 `d8`/`aapt2`/`zipalign`
+三个版本绑定的工具，且要对自己的 keystore 做决定），所以 `verify` 那一步用
+`python3 scripts/verify-dist.py --out dist --skip android` —— `--skip` 会**自己打一行**
+`skipped: android was not built by this run`，短的检查清单不会被误读成完整的通过。
+手动出 APK 仍然是 §4 那一条命令。
+
+为什么不在每次 `push` 上跑：一次是 6 个 `roostd` 目标 + 4 个桌面包 + 一次 wasm 构建，几分钟的 runner
+时间换一个没人下载的包。`workflow_dispatch` + `v*` tag 够了。

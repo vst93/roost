@@ -100,10 +100,15 @@ jobs:
       - name: macOS universal .app (unsigned)
         run: ./scripts/dist.sh mac --unsigned
 
-      - name: linux amd64
-        run: ./scripts/dist.sh linux --arch amd64
+      # No --arch on the first one: scripts/dist.sh names the default build
+      # `dist/linux`, which is the directory scripts/verify-dist.py's freshness
+      # check looks at (with --arch amd64 it would be `dist/linux-amd64` and go
+      # unchecked, as CI run 43772081519's "freshness linux: not built — skipped"
+      # line showed). The arm64 build is `dist/linux-arm64` either way.
+      - name: linux amd64 (dist/linux)
+        run: ./scripts/dist.sh linux
 
-      - name: linux arm64
+      - name: linux arm64 (dist/linux-arm64)
         run: ./scripts/dist.sh linux --arch arm64
 
       - name: web site
