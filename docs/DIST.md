@@ -97,15 +97,22 @@ dist/roost-windows-amd64.zip             5,415,470 bytes
 3. 未签名的 `.app` 一旦带上 `com.apple.quarantine` 属性，Gatekeeper 会拒绝启动。本机拷进去的没有该属性，
    从浏览器下载的会有。给用户的命令：`xattr -dr com.apple.quarantine /Applications/roost.app`
    （或用 `codesign --force --deep -s - /Applications/roost.app`）。
-4. **本里程碑未在真 Mac 上跑过**，只在此 Linux 上产出了 bundle 并用 `lipo -info` 证明了双架构。
+4. **`iconutil` 也是 macOS 的，但图标不能被它卡住。** `app/asuka.json` 现在写了 `"icon": "icon.png"`
+   （Android 那条路要），Asuka 把它转成 `.app` 的 `AppIcon.icns` 靠一次 `iconutil -c icns`；
+   在 Linux 上这会让 mac 构建死在 `exec: "iconutil": not found`。脚本同 `lipo` 的办法：
+   缺 `iconutil` 时把 `scripts/icns.py` 借给它用（同名参数、同样的 PNG-entry .icns 格式）。
+   实测产物：`AppIcon.icns` 54,543 B，7 个条目（`icp4/icp5/icp6/ic07…ic10`，逐个 PNG 负载），
+   `file` 认成 `Mac OS X icon`。
+5. **本里程碑未在真 Mac 上跑过**，只在此 Linux 上产出了 bundle 并用 `lipo -info` 证明了双架构。
 
 ## 4. Android（`.apk`，可直接 adb install）
 
 ```bash
 export ANDROID_HOME=$HOME/opt/android-sdk   # 或 ANDROID_SDK_ROOT；需要 platforms/android-35 + build-tools/35.0.1
-./scripts/dist.sh android                   # 没有 NDK 就走 WebView APK（见下）
+./scripts/dist.sh android                   # 总是 WebView APK（可安装；不需要 NDK/keystore/Gradle）
 ./scripts/apk.sh                            # 等价，单独跑
 ./scripts/apk.sh test                       # 只跑资产服务器的 JVM 测试（对着 dist/web）
+./scripts/dist.sh aab                       # 另一件事：Play 的 .aab（要 NDK + upload key，见 §4.1）
 adb install -r dist/android/roost-0.0.1.apk
 ```
 
@@ -164,6 +171,27 @@ cd app && ANDROID_HOME=$HOME/opt/android-sdk JAVA_HOME=$HOME/opt/jdk17 \
 
 **本轮没在真机上跑过**（无设备、无模拟器），只验到：`apksigner verify` 通过（v2/v3）、
 `aapt2 dump badging` 的包名/版本/权限/图标正确、资产服务器 31 条 JVM 测试全绿。
+
+### 4.2 在模拟器里验（有 `/dev/kvm` 就能跑，2026-11-15 实测，见 [`M35-D4`](M35-D4.md)）
+
+```bash
+sdkmanager --install emulator "system-images;android-35;default;x86_64"
+avdmanager create avd -n roost35 -k "system-images;android-35;default;x86_64" -d pixel_5
+# AVD 落在 $ANDROID_AVD_HOME（这台机器是 ~/.config/.android/avd），emulator 要同一个值
+ANDROID_AVD_HOME=~/.config/.android/avd emulator/emulator -avd roost35 \
+  -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot &
+until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 2; done
+adb install -r dist/android/roost-0.0.1.apk && adb shell am start -n dev.vst93.roost/.MainActivity
+adb logcat -d -s roost:* | tail -2          # I roost: serving the bundled web build at http://127.0.0.1:47810/
+adb forward tcp:47999 tcp:47810             # 从宿主机读回 APK 里那套资产
+curl -sS -D- -o /dev/null http://127.0.0.1:47999/            # 200 text/html, COOP/COEP 在
+adb emu kill
+```
+
+手机 → 桌面 hub 的那段（真 LAN IP、真 CORS）用设备自带 toybox `nc` 验，注意
+`printf … | nc` 会在 stdin EOF 时半关连接，hub 会老实回 `504 client canceled the request`：
+把请求夹在 `{ printf …; sleep 4; } | nc -w 6 <LAN IP> 7799` 里再读响应。
+详见 §4 上面的 hub 命令与 `docs/M35-D4.md` §3.3。
 
 ## 5. Linux / Web（顺带验证）
 

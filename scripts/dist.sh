@@ -7,7 +7,8 @@
 #   ./scripts/dist.sh mac          # a universal .app (arm64 + x86_64)
 #   ./scripts/dist.sh linux        # the .tar.gz and the Flatpak manifest
 #   ./scripts/dist.sh web          # a static site in app/dist/web
-#   ./scripts/dist.sh android      # an .apk — needs the Android SDK (no NDK: see apk.sh)
+#   ./scripts/dist.sh android      # the installable .apk — needs the Android SDK (see apk.sh)
+#   ./scripts/dist.sh aab          # a Play upload bundle — needs the NDK *and* an upload key
 #
 # Flags: --out <dir>   where artifacts land (default: dist/)
 #        --arch <arch> amd64 or arm64, for windows and linux
@@ -145,6 +146,20 @@ build_mac() {
 		ln -sf "$(command -v llvm-lipo)" "$shimdir/lipo"
 		say "no lipo in PATH; lending $(command -v llvm-lipo) the name for this build"
 	fi
+	# iconutil is macOS's too: app/asuka.json names an icon now, and turning
+	# that PNG into the .app's AppIcon.icns is one `iconutil -c icns` call.
+	# Without it a Linux build dies at "iconutil: executable file not found",
+	# so lend it scripts/icns.py: same .icns layout (PNG entries), same
+	# arguments (docs/M35-D4.md).
+	if ! have iconutil && have python3; then
+		if [ -z "$shimdir" ]; then shimdir=$(mktemp -d); fi
+		cat >"$shimdir/iconutil" <<EOF
+#!/bin/sh
+exec python3 "$repo/scripts/icns.py" "\$@"
+EOF
+		chmod +x "$shimdir/iconutil"
+		say "no iconutil in PATH; using scripts/icns.py as one for this build"
+	fi
 	if ! have codesign; then
 		if [ "$unsigned" != 1 ]; then
 			die "no codesign here (it is a macOS tool), so the .app would be unsigned and macOS would refuse it.
@@ -211,21 +226,43 @@ build_web() {
 	rm -rf "$stage"
 }
 
+# Two Android artifacts, and they are not interchangeable:
+#
+#   .apk  the WebView shell (scripts/apk.sh) — a file you can hand someone and
+#         they can install. No NDK, no keystore, no Gradle.
+#   .aab  `asuka build -p android`, a Play upload bundle: gomobile + NDK, and
+#         it must be signed with an upload key, so nobody can install it from a
+#         directory listing. Play-only.
+#
+# `android` used to fall through to the APK only when the SDK had no NDK, so
+# installing an NDK (which v0.1.1's Android support wants) silently turned
+# "one command gives me something installable" into "one command dies asking
+# for a keystore" (docs/M35-D4.md). Now each artifact has its own verb and
+# `android` is always the one that installs.
 build_android() {
 	if [ -z "${ANDROID_HOME:-}${ANDROID_SDK_ROOT:-}" ]; then
 		die "no Android SDK: install Android Studio, or export ANDROID_HOME (see docs/DIST.md)"
 	fi
-	# asuka's android target is a Play .aab through gomobile, which needs the
-	# NDK. Without one (the common case for a Linux box with just the SDK),
-	# fall through to the WebView APK: it is the mobile client either way, and
-	# it is the one that can be installed (docs/M9-D2.md).
-	if [ ! -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/ndk" ]; then
-		say "no NDK under the SDK: building the WebView APK (scripts/apk.sh)"
-		say "the Play .aab needs the NDK: sdkmanager 'ndk;27.0.12077973'"
-		exec "$repo/scripts/apk.sh"
+	say "android: the WebView APK (scripts/apk.sh) — installable, no keystore"
+	say "the Play .aab is a separate build: ./scripts/dist.sh aab"
+	exec "$repo/scripts/apk.sh"
+}
+
+build_aab() {
+	local sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+	if [ -z "$sdk" ]; then
+		die "no Android SDK: install Android Studio, or export ANDROID_HOME (see docs/DIST.md)"
+	fi
+	[ -d "$sdk/ndk" ] || die "the Play .aab needs the NDK: sdkmanager 'ndk;27.0.12077973' (then ANDROID_HOME=$sdk)"
+	if ! grep -q '"keystore"' "$repo/app/asuka.json" 2>/dev/null; then
+		die "the Play .aab must be signed: make an upload key once, then name it in app/asuka.json
+  keytool -genkeypair -v -keystore upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000
+  app/asuka.json: \"android\": {\"keystore\": \"upload.jks\", \"keyAlias\": \"upload\"}
+  ASUKA_KEYSTORE_PASSWORD=... ./scripts/dist.sh aab
+(the installable .apk needs none of this: ./scripts/dist.sh android)"
 	fi
 	build android
-	say "android:"
+	say "android (Play bundle):"
 	find "$stage" -maxdepth 2 -type f -printf '  %-58p %8s bytes\n' | sort
 	rm -rf "$stage"
 }
@@ -275,6 +312,7 @@ mac) precheck && build_mac ;;
 linux) precheck && build_linux ;;
 web) build_web ;;
 android) precheck && build_android ;;
+aab) precheck && build_aab ;;
 roostd) precheck && build_roostd ;;
 *)
 	echo "dist.sh: unknown platform $platform" >&2
