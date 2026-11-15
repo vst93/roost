@@ -92,6 +92,53 @@ roost 的实现细节：
 来源：`hermes_cli/dashboard_auth/{routes,cookies,native_flow}.py` + 2026-11-16 对
 `https://her.meimingzi.top` 实测（错密码 401、authorize 302 + cookie）。
 
+### 3.3 怎么造一台密码门实例（以及服务端的事实在哪）
+
+`M51-H23` 留下的盲区是「成功登录没有真进程证据」，当时记的理由是「本机做不出密码门实例」。
+那个判断是错的：门是**每个进程各自的 env**，不需要写任何配置文件：
+
+```bash
+HERMES_DASHBOARD_BASIC_AUTH_USERNAME=probe \
+HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=<throwaway> \
+HERMES_DASHBOARD_BASIC_AUTH_SECRET=<32+ 随机字节> \
+HERMES_DASHBOARD_BASIC_AUTH_TTL_SECONDS=90 \
+hermes serve --port 9161 --isolated --skip-build      # --isolated 仍然要：一台 host 只服务一次
+```
+
+`--isolated` 用默认 `HERMES_HOME` 时用的是机器自己的模型配置（真 turn 才跑得起来），而**门**只属于
+这一个进程；换 `HERMES_HOME=/tmp/…` 也成立，但那个数据根首次启动要跑一次完整依赖同步
+（`Installing Python dependencies`，M51-H23 卡的就是这一步，十分钟级），跑过一次之后可复用。
+
+服务端自己的账本：`$HERMES_HOME/logs/dashboard-auth.log`（一行一个 JSON，`audit.py` 在写盘前
+**剥掉 token 类字段**）。它不是 roost 的日志，而是「服务看见了什么」的独立证据：
+
+| 事件 | 谁写的 | 说明 |
+|---|---|---|
+| `native_authorize_start` | 第 1 步 | **没有 `user_id`**（此时还没人登录），只有 `provider` |
+| `login_success` / `login_failure` | 第 2 步 | 凭据被接受/拒绝 |
+| `native_code_issued` | 第 2 步尾 | 铸出 funnel code |
+| `native_token_success` / `_failure` | 第 3 步 | code+verifier 换 token |
+| `ws_ticket_minted` | WS 前 | 升级用的是 ticket（说明**没**用 `?token=`） |
+| `refresh_success` / `refresh_failure` | 第 4 步 | 续期轮换 |
+
+`./scripts/hermes-password.sh` 就是按这些事实断言的（2026-11-16，hermes 0.23.1，`ttl 90s`）：
+
+```
+  ok   hermes serve ready on http://127.0.0.1:9161 (pid 2524872, ttl 90s)
+  ok   gate: /api/status 200 (providers: basic · flows: cookie,native_pkce), /api/sessions 401
+  ok   wrong password: exit 1, hint names the setting, the password is not echoed
+  ok   connect: version: 0.23.1 sent: account + password (Authorization: Bearer) (mode: password) sessions: 272
+  ok   sessions --limit 3: first id 20261116_020539_cf5f04
+  ok   server audit: 10 event(s) for probe2524746, four-step flow complete
+  ok   send --new: 20261116_020715_6fcd0f replied OK over a WS ticket (audit: ws_ticket_minted)
+  ok   refresh: read at t0 200, after 42s still 200, server rotated the refresh token (1 refresh_success, logins 4 → 4)
+hermes-password: 8 ok, 0 failed, 0 skipped
+```
+
+两处要点：**错密码的提示里不能出现密码本身**（断言里查了这个）；**续期必须是 refresh 而不是第二次
+登录**（`login_success` 计数在等待前后不变，同时 `refresh_success` ≥ 1）。
+
+
 ## 4. REST 面（本机 0.23.1 源码核对）
 
 | 用途 | 端点 |
