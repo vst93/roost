@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/coder/websocket v1.8.15
-	github.com/egoist/asuka v0.1.0
+	github.com/egoist/asuka v0.1.1
 )
 
 require (

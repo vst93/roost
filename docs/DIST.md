@@ -3,7 +3,33 @@
 > 一条命令出包：`./scripts/dist.sh <platform>`。全部产物落在仓库根的 `dist/`（已 gitignore）。
 > 脚本只做构建：不装东西、不写 `~/.config/roost`、不碰任何 agent 的配置（D0）。
 
-## 0. 预检（每次改代码后先跑这个）
+## 0. 先装 asuka CLI（v0.1.1）
+
+```bash
+./scripts/asuka-cli.sh                 # 默认 v0.1.1，装到 $GOBIN（默认 ~/go/bin）
+GOBIN=/tmp/bin ./scripts/asuka-cli.sh v0.1.1
+```
+
+**为什么不是一个 `go install`**：asuka v0.1.1 的 `internal/devtunnel/listen_unix.go` 挂了
+`//go:build unix` 却用 `syscall.SO_REUSEPORT`，而 Go 的 `syscall` 在 **linux 上没有这个常量**，于是
+
+```
+$ go install github.com/egoist/asuka/cmd/asuka@v0.1.1
+../../go/pkg/mod/github.com/egoist/asuka@v0.1.1/internal/devtunnel/listen_unix.go:19:70: undefined: syscall.SO_REUSEPORT
+```
+
+脚本把模块从 `GOMODCACHE` 拷到临时目录、按 GOOS 拆文件（linux 走 `x/sys/unix`，asuka 本就依赖它），
+再 `go install ./cmd/asuka`。**不改本仓库 `go.mod`、不 vendor、不 replace**，只是让本地有个能跑 `build` 的 CLI。
+库包不受影响：`internal/devtunnel` 只有 CLI 用，`go build ./...` 从来不过这一步。
+
+两个小坑：
+
+1. `asuka --version` **不存在**——它打印 usage 就返回。别写脚本去解析版本。
+2. 模块缓存是冷的时候脚本不设代理（D0 规则 2），按单条命令前缀用一次即可：
+   `http_proxy=http://127.0.0.1:7890 https_proxy=http://127.0.0.1:7890 ./scripts/asuka-cli.sh`。
+   只给小写 `http_proxy` 没用：Go 的 https 请求读的是 `HTTPS_PROXY`/`https_proxy`。
+
+## 1. 预检（每次改代码后先跑这个）
 
 ```bash
 ./scripts/dist.sh precheck
@@ -14,7 +40,7 @@
 
 `android/arm64` 只是编译目标，不是 APK：Asuka 的 Android 包要走 SDK/NDK 与 `gomobile`。
 
-## 1. Windows `.exe`
+## 2. Windows `.exe`
 
 ```bash
 ./scripts/dist.sh windows              # amd64（Windows on Arm 也能跑）
@@ -39,7 +65,7 @@ dist/roost-windows-amd64.zip             5,415,470 bytes
    「Microsoft Edge WebView2 Runtime」（Evergreen）。没装时窗口起不来，也不会有 roost 的报错。
 3. **进程组**：Windows 没有 `kill(-pid)`，`taskkill /T /F /PID` 收子进程树（`internal/agent/codex/proc_windows.go`）。
 
-## 2. macOS `.app`（universal arm64 + x86_64）
+## 3. macOS `.app`（universal arm64 + x86_64）
 
 在 Mac 上（推荐，能签名）：
 
@@ -73,7 +99,7 @@ dist/roost-windows-amd64.zip             5,415,470 bytes
    （或用 `codesign --force --deep -s - /Applications/roost.app`）。
 4. **本里程碑未在真 Mac 上跑过**，只在此 Linux 上产出了 bundle 并用 `lipo -info` 证明了双架构。
 
-## 3. Android（`.apk`，可直接 adb install）
+## 4. Android（`.apk`，可直接 adb install）
 
 ```bash
 export ANDROID_HOME=$HOME/opt/android-sdk   # 或 ANDROID_SDK_ROOT；需要 platforms/android-35 + build-tools/35.0.1
@@ -122,7 +148,7 @@ loopback**：WebView 从 `127.0.0.1:47810` 加载页面，端口是写死的（�
 **本轮没在真机上跑过**（无设备、无模拟器），只验到：`apksigner verify` 通过（v2/v3）、
 `aapt2 dump badging` 的包名/版本/权限/图标正确、资产服务器 31 条 JVM 测试全绿。
 
-## 4. Linux / Web（顺带验证）
+## 5. Linux / Web（顺带验证）
 
 ```bash
 ./scripts/dist.sh linux   # dist/linux/roost-0.0.1-linux-amd64.tar.gz + Flatpak manifest
@@ -134,7 +160,7 @@ Linux 安装：`tar -xzf roost-0.0.1-linux-amd64.tar.gz --strip-components=1 -C 
 
 Web：把 `dist/web` 交给任何静态服务器（需要 COOP/COEP 头，`_headers` 已带）。
 
-## 5. 本轮为此改的代码
+## 6. 本轮为此改的代码
 
 | 文件 | 原因 |
 |---|---|

@@ -18,6 +18,9 @@
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# asuka may be installed by scripts/asuka-cli.sh into GOBIN, which is not
+# always on PATH; this only fixes PATH for this script's own subprocesses.
+command -v asuka >/dev/null 2>&1 || export PATH="${GOBIN:-$HOME/go/bin}:$PATH"
 out="$repo/dist"
 platform=""
 arch=""

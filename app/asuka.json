@@ -2,5 +2,13 @@
   "name": "roost",
   "id": "dev.vst93.roost",
   "version": "0.0.1",
-  "build": 1
+  "build": 1,
+  "linux": {
+    "summary": "Watch and steer your local coding agents",
+    "description": "roost is a read-first client for the coding agents already running on your machine: Hermes, Codex, Claude Code and herdr panes.\n\nIt lists their sessions, shows the transcript as it grows, and sends a message only where the channel is writable. Nothing is installed into the agents, no config is edited, and no database is read: roost runs commands that print, and the agent whose output it cannot get says so.\n\nThe same window is a desktop app, a web build served by roostd, and a mobile shell.",
+    "categories": ["Development", "Utility"],
+    "keywords": ["agent", "hermes", "codex", "claude", "herdr", "transcript", "sessions"],
+    "license": "MIT",
+    "developer": "vst93"
+  }
 }
