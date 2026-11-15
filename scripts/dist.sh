@@ -2,6 +2,7 @@
 # dist.sh — the release artifacts, one platform at a time.
 #
 #   ./scripts/dist.sh precheck     # cross-compile every target (no packaging)
+#   ./scripts/dist.sh roostd       # roostd (the hub + CLI) for every desktop, and SHA256SUMS
 #   ./scripts/dist.sh windows      # a folder with roost.exe (+ .zip)
 #   ./scripts/dist.sh mac          # a universal .app (arm64 + x86_64)
 #   ./scripts/dist.sh linux        # the .tar.gz and the Flatpak manifest
@@ -229,6 +230,43 @@ build_android() {
 	rm -rf "$stage"
 }
 
+build_roostd() {
+	# roostd is the hub and the CLI: the Web build and the phone app are useless
+	# without it, and neither can be produced on a phone. Ship it as a plain Go
+	# binary for every desktop, with the version stamped in (see `roostd version`).
+	local target os arch bin ver sums dst
+	ver=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$repo/app/asuka.json" | head -1)
+	[ -n "$ver" ] || die "no version in app/asuka.json"
+	dst="$out/roostd"
+	rm -rf "$dst"
+	mkdir -p "$dst"
+	for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+		os=${target%/*}
+		arch=${target#*/}
+		bin=roostd
+		[ "$os" = windows ] && bin=roostd.exe
+		mkdir -p "$dst/$os-$arch"
+		# -trimpath: the binary must not carry this machine's paths.
+		# -s -w: no symbol table or DWARF in something people download.
+		(cd "$repo" && CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+			-ldflags "-s -w -X main.version=$ver" -o "$dst/$os-$arch/$bin" ./cmd/roostd) \
+			|| die "roostd $os/$arch failed to build"
+		if [ "$os" = windows ]; then
+			have zip || die "zip is not installed (needed for the windows archive)"
+			(cd "$dst/$os-$arch" && zip -q "roostd-$ver-$os-$arch.zip" "$bin")
+		else
+			(cd "$dst/$os-$arch" && tar -czf "roostd-$ver-$os-$arch.tar.gz" "$bin")
+		fi
+	done
+	sums="$dst/SHA256SUMS"
+	(cd "$dst" && sha256sum -- */*.{tar.gz,zip} >"$sums")
+	say "roostd $ver:"
+	find "$dst" -type f -printf '  %-64p %9s bytes\n' | sort
+	if have file; then
+		file "$dst"/*/roostd* | sed 's/^/  /'
+	fi
+}
+
 mkdir -p "$out"
 case "$platform" in
 "" | precheck) precheck ;;
@@ -237,6 +275,7 @@ mac) precheck && build_mac ;;
 linux) precheck && build_linux ;;
 web) build_web ;;
 android) precheck && build_android ;;
+roostd) precheck && build_roostd ;;
 *)
 	echo "dist.sh: unknown platform $platform" >&2
 	usage >&2

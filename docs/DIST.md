@@ -202,3 +202,49 @@ wasm 首帧、会话列表（200 条真 codex 会话）、`/api/v1/events` 200�
 | `internal/agent/codex/exec.go` / `exec_test.go` | 改调 `setProcGroup` / `killProcGroup` / `procAlive`；测试不再直接用 `syscall` |
 | `internal/hermes/wsopts_{other,js}.go`（新）+ `ws.go` | `websocket.DialOptions` 的 `HTTPHeader`/`CompressionMode` 在浏览器实现里不存在，**Web 编译不过** |
 | `app/source_hermes{,_js}.go` + `main.go` | Web 端不能开直连 Hermes 的 WS（浏览器 WS 不能设头 → 带不了 token）；改为编译期拒绝并提示走 hub |
+
+## 7. `roostd`（hub 与 CLI）—— 手机和 Web 的窗口没有它就没有数据
+
+Web 构建和 `dist/android` 的 APK 都只是壳：它们的唯一数据来源是 `roostd serve`
+（浏览器里连不了 agent 的 unix socket，见 §6 最后一行）。所以 `roostd` 本身也是一个分发物。
+
+```bash
+./scripts/dist.sh roostd        # dist/roostd/{linux,darwin,windows}-{amd64,arm64}/
+```
+
+| 产物 | 大小 | 说明 |
+|---|---|---|
+| `linux-amd64/roostd` + `.tar.gz` | 7.6 MB / 3.2 MB | ELF x86-64，静态链接、已 strip |
+| `linux-arm64/…` | 7.0 MB / 2.9 MB | ELF aarch64 |
+| `darwin-amd64/…` `darwin-arm64/…` | 7.7 / 7.2 MB | Mach-O（Intel / Apple Silicon），**未签名** |
+| `windows-amd64/roostd.exe` + `.zip` | 7.8 MB / 3.2 MB | PE32+ console |
+| `windows-arm64/…` | 7.1 MB / 2.9 MB | PE32+ ARM64 |
+| `SHA256SUMS` | — | `sha256sum -c` 直接可用 |
+
+安装（装到哪由你决定，脚本不碰 `~/.local` 之外的任何东西）：
+
+```bash
+# Linux / macOS：解到用户目录，然后按需放进 PATH
+tar -xzf roostd-0.0.1-linux-amd64.tar.gz -C ~/.local/bin
+roostd version                       # roostd 0.0.1
+
+# 校验
+(cd dist/roostd && sha256sum -c SHA256SUMS)
+
+# Windows（PowerShell）
+Expand-Archive roostd-0.0.1-windows-amd64.zip -DestinationPath "$env:LOCALAPPDATA\roost"
+& "$env:LOCALAPPDATA\roost\roostd.exe" version
+```
+
+版本号来自 `app/asuka.json`，构建时用 `-X main.version=` 打进去；`/healthz` 的 `version`、
+`serve` 横幅、`roostd version` 三处是同一个值。`-trimpath` 保证二进制里没有构建机的路径。
+
+已知坑：
+
+| 坑 | 处理 |
+|---|---|
+| 源码里的 `var version = "0.9.0-m7h1"` 是开发串，只有走 `dist.sh` 才被改成发布版本 | 判断手上的包从哪来：`roostd version` 打印 `0.9.0-m7h1` 就是源码树里 `go build` 的 |
+| macOS 首次运行被 Gatekeeper 拦（未公证） | `xattr -d com.apple.quarantine roostd`，或去「隐私与安全性」放行 |
+| Windows SmartScreen 报未知发布者 | 「更多信息 → 仍要运行」；签名要证书，本轮没有 |
+| `roostd serve` 仍要**手动**启动，分发包里没有 service unit / 自启项 | D0 规则 7，故意如此 |
+| 计划任务/守护进程 | 不在分发范围内；想常驻请自己写 unit，文档不给模板以免变成「默认常驻」 |

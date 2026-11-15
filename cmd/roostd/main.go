@@ -63,7 +63,12 @@ import (
 )
 
 // version is reported by /healthz and printed in the serve banner.
-const version = "0.9.0-m7h1"
+//
+// It is a var, not a const, so a release build can stamp it without editing
+// the source: scripts/dist.sh passes -X main.version=<the app's version>. A
+// downloaded binary that cannot say which build it is makes every bug report
+// start with a round trip.
+var version = "0.9.0-m7h1"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -101,6 +106,9 @@ func run(args []string) error {
 		return cmdToken(ctx, rest)
 	case "serve":
 		return cmdServe(ctx, rest)
+	case "version", "--version":
+		fmt.Println("roostd " + version)
+		return nil
 	case "-h", "--help", "help":
 		usage()
 		return nil
@@ -127,6 +135,7 @@ func usage() {
   roostd approve    --hub http://127.0.0.1:7799 --id REQ --answer qid=text [--answer qid2=text2]
   roostd interrupt  --agent hermes --id SESSION [--hermes-url U] [--hermes-token T]
   roostd token      rotate --hub http://127.0.0.1:7799 [--token T]
+  roostd version    the build's version (also -X main.version at release time)
   roostd serve      --agent hermes|codex|herdr|claude [--agent …] [--listen 127.0.0.1:7799]
                     [--token|--token-file] [--allow-origin O]... [--allow-non-loopback]
                     [--send-timeout 10m] [--hermes-url U] [--hermes-token T]
