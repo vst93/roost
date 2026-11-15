@@ -306,6 +306,65 @@ func TestAppClarifyChoicesAreSelectedNotSent(t *testing.T) {
 	}
 }
 
+// clarifyMultiFixture is a clarify whose first question is multi-select (the
+// service asks for more than one of its options) and whose second is open: the
+// two shapes a real batch mixes.
+func clarifyMultiFixture() *hubFake {
+	b := hubFixture()
+	b.approvals = &approvalFake{pending: []proto.Approval{{
+		RequestID: "clarify-m",
+		SessionID: "s1",
+		Kind:      "clarify",
+		Prompt:    "2 questions: which parts?",
+		Questions: []proto.Question{
+			{ID: "q-parts", Question: "which parts ship?", Choices: []string{"src", "docs", "app"}, MultiSelect: true},
+			{ID: "q-note", Question: "release note?"},
+		},
+	}}}
+	return b
+}
+
+// TestAppClarifyMultiSelectTogglesAndSendsList is M55-H26's behavior: a
+// multi-select question's options are toggle buttons (a second press takes the
+// label back out), the answer is the JSON array the service parses, and the
+// open question in the same batch is still a typed field. Nothing is sent
+// before Answer.
+func TestAppClarifyMultiSelectTogglesAndSendsList(t *testing.T) {
+	backend := clarifyMultiFixture()
+	server := newHubServer(t, backend, "tok")
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+
+	a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{src: src}) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor(approvalsTitle)
+	a.Expect("which parts ship?", "release note?", "src", "docs", "app", approvalSendLabel)
+
+	// Picking two is still a selection, not a send; the non-picked one is not in
+	// the set, and pressing a picked one again takes it back out.
+	a.Tap("src")
+	a.Tap("docs")
+	a.Tap("docs")
+	a.Tap("app")
+	if got := backend.approvals.clarifyAnswers(); len(got) != 0 {
+		t.Fatalf("answered %v after toggling, want none: a press is a selection", got)
+	}
+
+	// The open question still needs text; the answer map carries the picked
+	// labels as the service's JSON list, in the service's own order.
+	a.Type("release note?", "none")
+	a.Tap(approvalSendLabel)
+	a.WaitGone(approvalsTitle)
+	sent := backend.approvals.clarifyAnswers()
+	if len(sent) != 1 {
+		t.Fatalf("answers = %v, want the one clarify answer", sent)
+	}
+	if got := sent[0]["q-parts"]; got != `["src","app"]` {
+		t.Fatalf("q-parts = %q, want the picked labels as a JSON list", got)
+	}
+	if got := sent[0]["q-note"]; got != "none" {
+		t.Fatalf("q-note = %q, want the typed answer", got)
+	}
+}
+
 // TestHTTPSourceAnswersAClarify is the wire half of M24-A2: the question ids
 // reach the client (proto.Approval.Questions), and the answer goes back as
 // {"answers": {id: text}} — not as a choice, which would deny the command.

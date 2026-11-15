@@ -288,6 +288,10 @@ type state struct {
 	// same rule the transcript list follows; keepClarify prunes it so an answered
 	// request never leaves text behind for the next one with its id.
 	clarify map[string]*signal.Signal[string]
+	// M55-H26: a multi-select question's picked labels, keyed the same way. Also
+	// main-thread only and pruned by keepClarify; the answer is sent as the JSON
+	// array the service parses, not as one label.
+	clarifyPicks map[string]*signal.Signal[[]string]
 
 	// M25-I1: stopping a turn this window did not start (interrupt.go).
 	// interruptCapable is a fact about the source (set in setSource, the same
@@ -438,6 +442,7 @@ func newState(cfg appConfig) *state {
 		answering:    signal.New(""),
 		answerErr:    signal.New(""),
 		clarify:      map[string]*signal.Signal[string]{},
+		clarifyPicks: map[string]*signal.Signal[[]string]{},
 		searchQuery:  signal.New(""),
 		searchRows:   signal.NewFunc([]searchRow(nil), sameSearchRows),
 		searching:    signal.New(false),

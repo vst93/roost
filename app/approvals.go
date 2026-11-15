@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -145,7 +146,7 @@ func (s *state) answerClarify(requestID string, questions []proto.Question) {
 	}
 	answers := make(map[string]string, len(questions))
 	for _, q := range questions {
-		v := strings.TrimSpace(s.clarifyField(requestID, q.ID).Peek())
+		v := s.clarifyAnswer(requestID, q)
 		if v == "" {
 			return
 		}
@@ -205,9 +206,109 @@ func (s *state) clarifyField(requestID, questionID string) *signal.Signal[string
 	return f
 }
 
-// keepClarify drops fields whose request is no longer pending: an answered or
-// expired clarify must not leave text behind that a later request with the same
-// id could be answered with.
+// clarifyPick is one multi-select question's picked labels, created on first
+// render and kept while its request is pending — the same lifetime and the same
+// main-thread rule as clarifyField. An empty list is "nothing picked yet",
+// which is not an answer.
+func (s *state) clarifyPick(requestID, questionID string) *signal.Signal[[]string] {
+	k := clarifyKey(requestID, questionID)
+	if f, ok := s.clarifyPicks[k]; ok {
+		return f
+	}
+	f := signal.NewFunc([]string(nil), samePicks)
+	s.clarifyPicks[k] = f
+	return f
+}
+
+// toggleClarifyPick adds the label when it is not picked and removes it when it
+// is: a multi-select press is the same button meaning both "choose" and
+// "unchoose", so the person must be able to look at the button and see which
+// one it is. Order is not the person's pressing order — the answer is a set.
+func (s *state) toggleClarifyPick(requestID, questionID, choice string) {
+	if requestID == "" || questionID == "" || choice == "" {
+		return
+	}
+	sig := s.clarifyPick(requestID, questionID)
+	cur := sig.Get()
+	next := make([]string, 0, len(cur)+1)
+	found := false
+	for _, c := range cur {
+		if c == choice {
+			found = true
+			continue
+		}
+		next = append(next, c)
+	}
+	if !found {
+		next = append(next, choice)
+	}
+	sig.Set(next)
+}
+
+// clarifyAnswer is what one question sends. A single-select or open question is
+// the typed field (the M53-H25 choices write into it). A multi-select one is the
+// picked labels encoded as the JSON array the service's `_clean_answer` parses
+// (`tools/clarify_tool.py`); picks win over the field, which is then the "Other"
+// free-text row, and an empty pick set with no text is "not answered yet".
+// Reading the signals here (not Peek) is deliberate: the Answer button's ready
+// rule is a signal.Func over this, so it must follow what a press changes.
+func (s *state) clarifyAnswer(requestID string, q proto.Question) string {
+	if !q.MultiSelect {
+		return strings.TrimSpace(s.clarifyField(requestID, q.ID).Get())
+	}
+	picks := s.clarifyPick(requestID, q.ID).Get()
+	if len(picks) == 0 {
+		return strings.TrimSpace(s.clarifyField(requestID, q.ID).Get())
+	}
+	// Emit in the service's own order, so the answer reads like the card: walk
+	// the offered choices and keep the picked ones.
+	ordered := make([]string, 0, len(picks))
+	for _, c := range q.Choices {
+		for _, p := range picks {
+			if p == c {
+				ordered = append(ordered, c)
+			}
+		}
+	}
+	for _, p := range picks { // a pick the service did not offer: never drop it
+		if !pickedContains(q.Choices, p) {
+			ordered = append(ordered, p)
+		}
+	}
+	b, err := json.Marshal(ordered)
+	if err != nil {
+		return "" // []string of strings cannot fail to marshal; "nothing" is the safe take
+	}
+	return string(b)
+}
+
+// pickedContains says whether a picked label was one the service offered.
+func pickedContains(choices []string, pick string) bool {
+	for _, c := range choices {
+		if c == pick {
+			return true
+		}
+	}
+	return false
+}
+
+// samePicks is the equality a []string signal needs so re-publishing the same
+// selection does not rebuild the buttons.
+func samePicks(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// keepClarify drops fields and picks whose request is no longer pending: an
+// answered or expired clarify must not leave text or a selection behind that a
+// later request with the same id could be answered with.
 func (s *state) keepClarify(list []proto.Approval) {
 	live := make(map[string]bool, len(list))
 	for _, a := range list {
@@ -216,6 +317,11 @@ func (s *state) keepClarify(list []proto.Approval) {
 	for k := range s.clarify {
 		if i := strings.IndexByte(k, '\x00'); i >= 0 && !live[k[:i]] {
 			delete(s.clarify, k)
+		}
+	}
+	for k := range s.clarifyPicks {
+		if i := strings.IndexByte(k, '\x00'); i >= 0 && !live[k[:i]] {
+			delete(s.clarifyPicks, k)
 		}
 	}
 }
@@ -412,7 +518,7 @@ func clarifyFields(s *state, item signal.Accessor[proto.Approval]) ui.Node {
 			return false
 		}
 		for _, q := range a.Questions {
-			if strings.TrimSpace(s.clarifyField(a.RequestID, q.ID).Get()) == "" {
+			if s.clarifyAnswer(a.RequestID, q) == "" {
 				return false
 			}
 		}
@@ -433,14 +539,13 @@ func clarifyFields(s *state, item signal.Accessor[proto.Approval]) ui.Node {
 					return q.Get().ID
 				}), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 3}),
 				// A question the service narrowed to options gets buttons, one press
-				// each (M53-H25). The press writes the choice into the same field the
+				// each. Single-select: the press writes the choice into the field the
 				// text would go in, so the Answer button's "every field has text" rule
-				// is unchanged and a half answer is still never sent. Multi-select is
-				// deliberately left as a field: a press cannot express "more than one".
-				ui.Show(signal.Func(func() bool {
-					qq := q.Get()
-					return len(qq.Choices) > 0 && !qq.MultiSelect
-				}), func() ui.Node {
+				// is unchanged and a half answer is still never sent. Multi-select
+				// (M55-H26): the press toggles that label in a pick set, and the answer
+				// is the JSON array the service parses; the field below stays as the
+				// "Other" free-text row.
+				ui.Show(signal.Func(func() bool { return len(q.Get().Choices) > 0 }), func() ui.Node {
 					return ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
 						ui.For(signal.Func(func() []string { return q.Get().Choices }),
 							func(c string) string { return c }, clarifyChoice(s, requestID, q)),
@@ -477,23 +582,47 @@ func clarifyFields(s *state, item signal.Accessor[proto.Approval]) ui.Node {
 // field below it: the press is a selection, not a send, because the service
 // waits for the whole question set (a partial map would be refused after the
 // turn looked answered). The label is the service's own, kept verbatim.
+//
+// A multi-select question's button is a toggle: pressing it again takes the
+// label back out, and a picked button is filled so a person can see the set
+// they are about to send (an unfilled button is the only difference, so the
+// words stay the service's).
 func clarifyChoice(s *state, requestID signal.Accessor[string], q signal.Accessor[proto.Question]) func(choice signal.Accessor[string], _ signal.Accessor[int]) ui.Node {
 	return func(choice signal.Accessor[string], _ signal.Accessor[int]) ui.Node {
 		fill := hoverFill()
 		busy := signal.Func(func() bool { return s.answering.Get() == requestID.Get() })
+		picked := signal.Func(func() bool {
+			qq := q.Get()
+			if !qq.MultiSelect {
+				return false
+			}
+			return pickedContains(s.clarifyPick(requestID.Get(), qq.ID).Get(), choice.Get())
+		})
 		return ui.View(ui.ViewProps{
 			OnPress: func() {
-				s.clarifyField(requestID.Get(), q.Get().ID).Set(choice.Get())
+				qq := q.Get()
+				if qq.MultiSelect {
+					s.toggleClarifyPick(requestID.Get(), qq.ID, choice.Get())
+					return
+				}
+				s.clarifyField(requestID.Get(), qq.ID).Set(choice.Get())
 			},
-			Style: ui.Style{
-				Padding:      ui.Symmetric(space1, space2),
-				CornerRadius: radiusRow,
-				BorderWidth:  hairlineWidth,
-				BorderColor:  theme.Hairline,
-				Align:        ui.AlignCenter,
-				Hovered:      fill,
-				Shrink:       ui.NoShrink,
-			},
+			Style: ui.StyleFunc(func() ui.Style {
+				st := ui.Style{
+					Padding:      ui.Symmetric(space1, space2),
+					CornerRadius: radiusRow,
+					BorderWidth:  hairlineWidth,
+					BorderColor:  theme.Hairline,
+					Align:        ui.AlignCenter,
+					Hovered:      fill,
+					Shrink:       ui.NoShrink,
+				}
+				if picked.Get() {
+					st.Background = theme.Selected
+					st.BorderColor = theme.Working
+				}
+				return st
+			}),
 		},
 			ui.Text(choice, ui.StyleFunc(func() ui.Style {
 				st := ui.Style{Font: fontButton, Color: theme.Text, Lines: 1}

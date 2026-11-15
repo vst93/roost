@@ -134,6 +134,9 @@ func newPrimary() *fixture {
 			Questions: []proto.Question{
 				{ID: "q-branch", Question: "which branch?", Choices: []string{"main", "release"}},
 				{ID: "q-remote", Question: "push to which remote?"},
+				// M55-H26: a multi-select question. Its answer is a JSON list of
+				// the picked labels, not one label.
+				{ID: "q-parts", Question: "which parts ship?", Choices: []string{"src", "docs"}, MultiSelect: true},
 			},
 			Since: now,
 		},

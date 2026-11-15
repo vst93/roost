@@ -169,9 +169,9 @@ type Question struct {
 	// this screen with the agent's terminal sees the same options.
 	Choices []string `json:"choices,omitempty"`
 	// MultiSelect says the service wants more than one of Choices. The window
-	// does not offer one-tap buttons for those (an answer is then an encoded
-	// list, not one label — docs/M49-H21.md blind spot 3), so it says so and
-	// keeps a text field instead of pretending a single press is the answer.
+	// offers the choices as toggle buttons and sends the picked labels as the
+	// JSON array the service parses (`tools/clarify_tool.py` `_clean_answer`),
+	// leaving the text field as the "Other" free-text row.
 	MultiSelect bool `json:"multi_select,omitempty"`
 }
 

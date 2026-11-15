@@ -512,16 +512,18 @@ try {
     );
 
     // A clarify: an offered question gets buttons, an open one gets a field,
-    // and every question is answered by id. The press on a choice is a
-    // selection, not a send (M53-H25).
+    // and every question is answered by id. The press on a single-select choice
+    // is a selection, not a send (M53-H25); a multi-select question's buttons
+    // toggle and its answer is a JSON list (M55-H26).
     const fields = page.getByPlaceholder('your answer');
-    log((await fields.count()) === 2, 'a clarify gets one field per question', `${await fields.count()} fields`);
+    log((await fields.count()) === 3, 'a clarify gets one field per question', `${await fields.count()} fields`);
     t = await bodyText(page);
     log(
       ['main', 'release'].every((c) => t.includes(c)),
       'a clarify question that offered choices shows them as buttons',
     );
-    if ((await fields.count()) === 2) {
+    log(['src', 'docs'].every((c) => t.includes(c)), 'a multi-select question shows its options as buttons too');
+    if ((await fields.count()) === 3) {
       await press(page, 'release');
       log(
         (await fields.nth(0).inputValue()) === 'release',
@@ -529,6 +531,13 @@ try {
         await fields.nth(0).inputValue(),
       );
       await fields.nth(1).fill('origin');
+      await press(page, 'src');
+      await press(page, 'docs');
+      log(
+        (await fields.nth(2).inputValue()) === '',
+        'a multi-select press is a pick, not a typed field value',
+        await fields.nth(2).inputValue(),
+      );
       await press(page, 'Answer');
       const answered = await callSeen('answer');
       const map = answered?.answers || {};
@@ -536,6 +545,11 @@ try {
         answered?.id === 'req-clarify' && map['q-branch'] === 'release' && map['q-remote'] === 'origin',
         'the answer map carries the question ids, not the labels',
         answered ? JSON.stringify(map) : 'no call reached the agent',
+      );
+      log(
+        map['q-parts'] === '["src","docs"]',
+        'a multi-select answer is the JSON list of picked labels',
+        JSON.stringify(map['q-parts']),
       );
       log(await waitGone(page, /clarify · req-clarify/), 'the answered clarify left the panel');
     }
