@@ -68,6 +68,8 @@ R1 文档已落库；R2 已删除 Codex 自建进程路径与 `Send` / `Resume` 
 更新 D0 检查并完成变体测试；R3 已按能力位收口只读新建入口。R4 / R5 补齐探针，实机验收仍有缺口，
 见 [POSITIONING.md 的逐项验收清单](POSITIONING.md#实施与验收状态2026-11-17)，各项标明证据轮次、覆盖范围与待验条件；[Codex 只读对拍命令](POSITIONING.md#复跑-codex-只读对拍)固定删除前基线并可独立复跑。Hermes 启动超时先做[无安装预检](POSITIONING.md#hermes-运行环境无安装预检)，不得为验收修改用户安装或反复重试；R10 复用用户指定的既有远端，通过官方 API 在专用新会话完成 send / search / interrupt，保留本地隔离 smoke 缺口。R11 核查确认 herdr-core 独立适配与装配尚未实现，须先补实现再做实机验收；双接入要求保持，不以 TUI 代替 core。定位收口前继续暂停新功能，不重做已交付项。
 
+默认选择补充（[R12](M118-R12.md)）：直连命令与 `serve` 缺省接 Hermes；带 `--hub` 的命令缺省沿用该 hub 的主 agent，显式 `--agent NAME` 选择已挂载连接，不能将「默认 Hermes」理解为覆盖 hub 主 agent 或只读能力限制。
+
 ### D7 Hermes 接入 = 官方服务接口优先（2026-11-14 用户追问后修正）
 
 `state.db` 直读**必须删除**（用户 2026-11-14 追加硬规则：不许读别人的库，没有只读回退）。正路：`hermes serve` 的 `GET /api/sessions`、`GET /api/sessions/{id}/messages` + `/api/ws` 的 JSON-RPC（`session.resume` / `prompt.submit` / `session.interrupt` / `approval` / `clarify`）。
@@ -449,3 +451,4 @@ roost/
 | **M115-R9** | Hermes 无安装预检确认 PM runtime 不可直接复用，保留隔离环境与真 turn 验收缺口 | `git log -1 --format=%h --grep=M115-R9` | 断网 / 根目录只读预检退出 1、临时目录回收；Go 门禁及全量 race 通过、数据库引用 0、代码零改动，见 [M115-R9](M115-R9.md) |
 | **M116-R10** | 既有远端 Hermes 专用新会话完成发送、搜索与真实中断验收 | `git log -1 --format=%h --grep=M116-R10` | 回复 OK、唯一标记命中、terminal 中断 exit 130；Go 门禁及全量 race 通过、数据库引用 0、代码零改动，本地隔离 smoke 等缺口保留，见 [M116-R10](M116-R10.md) |
 | **M117-R11** | 核实 core 独立接入未实现并纠正双运行时已支持的文档暗示 | `git log -1 --format=%h --grep=M117-R11` | 源码装配与 CLI 拒绝输出一致；Go 门禁及全量 race 通过、数据库引用 0、代码零改动，见 [M117-R11](M117-R11.md) |
+| **M118-R12** | 明确默认 Hermes 的适用范围，hub 命令沿用主 agent 与显式选择 | `git log -1 --format=%h --grep=M118-R12` | 既有 hub 路由用例与四项 Go 门禁通过、数据库引用 0、代码零改动，见 [M118-R12](M118-R12.md) |

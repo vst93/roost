@@ -15,7 +15,8 @@ R1 已定稿定位；以下 §1–§3 是持续有效的产品边界，实施与
 
 1. **默认 Agent = Hermes**。完整交互面（发消息 / 审批 / clarify / 中断 / 事件订阅 /
    远端 Token 与账号密码双认证）建在 Hermes 官方 REST + JSON-RPC WS 服务接口上。
-   服务由用户独立运行，roost 负责连接；CLI 未指定 `--agent` 时默认接 Hermes。
+   服务由用户独立运行，roost 负责连接；CLI 直连与 `roostd serve` 未指定 `--agent` 时默认接 Hermes，
+   带 `--hub` 的命令未指定 `--agent` 时沿用该 hub 的主 agent。
 2. **herdr 照旧双接入**。Herdr TUI socket 与 herdr-core（OpenRPC）是两个独立运行时，
    两个都接。pane 里的 agent **可看可回**，经 herdr 自己的 `agent.prompt` / `send-keys`
    遥控已有运行时；必须由用户显式选择目标 pane，并硬校验 workspace。
@@ -24,6 +25,18 @@ R1 已定稿定位；以下 §1–§3 是持续有效的产品边界，实施与
    就经 herdr 写到 pane 里正在运行的那个。保留 Codex 的 `List` / `Read` / `Expand`，
    不再提供直接 `Send` / `Resume` / `New`。pi 目前没有原生适配器，仅经 herdr 接入；
    这里规定接入边界，不承诺新增适配器。
+
+CLI 的默认选择规则如下，显式选择始终决定实际目标：
+
+| 使用方式 | 未指定 `--agent` | 显式选择 |
+|---|---|---|
+| 直连命令（未传 `--hub`） | Hermes | `--agent NAME` 选择本机适配器 |
+| `roostd serve` | 只挂载 Hermes，并以其为主 agent | 重复或逗号分隔的 `--agent` 中，第一个为主 agent |
+| 带 `--hub URL` 的命令 | 该 hub 的主 agent，可以是 Codex 等只读连接 | `--agent NAME` 选择该 hub 已挂载的连接 |
+
+例如，hub 以 `serve --agent codex --agent hermes` 启动时，`sessions --hub URL` 读取 Codex；
+`sessions --hub URL --agent hermes` 才选择该 hub 的 Hermes。主 agent 为只读连接时，
+发送仍按其能力拒绝，不会自动改发 Hermes。选择规则的源码与复跑证据见 [R12](M118-R12.md)。
 
 ## 3. D0 的结构性判据
 
@@ -45,7 +58,7 @@ jsonl 只读且不改 mtime、不注入代理、不替换二进制、不常驻�
 收敛只读能力并加入 D0 检查；[R3](M109-R3.md) 已按能力位禁用只读通道的新建入口。
 这些交付不等于全部实机验收通过，定位收口前继续暂停新功能。
 
-下表逐项对应定位契约的验收要求；证据固定到实际执行轮次，最新门禁与 core 接入核查见 [M117-R11](M117-R11.md)，远端验收见 [M116-R10](M116-R10.md)，本地运行环境预检见 [M115-R9](M115-R9.md)。
+下表逐项对应定位契约的验收要求；证据固定到实际执行轮次，最新 Go 门禁与默认选择核查见 [M118-R12](M118-R12.md)，core 接入核查见 [M117-R11](M117-R11.md)，远端验收见 [M116-R10](M116-R10.md)，本地运行环境预检见 [M115-R9](M115-R9.md)。
 Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收。
 
 | 判据 | 可追溯证据 | 验收范围 / 缺口 |
@@ -55,7 +68,7 @@ Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收�
 | Codex `send:false`，新建与续发均 501、适配器零发送调用 | [真实 Codex 装配用例](../internal/cli/codex_readonly_test.go)；[R8](M114-R8.md) | R8 全量测试通过；同时覆盖本地 CLI 拒绝发送 |
 | Codex sessions / transcript / expand 逐字节不变 | [只读对拍脚本](../scripts/codex-readonly-check.py)；[R2](M108-R2.md)；[R8 复跑](M114-R8.md) | R8 用下方命令对比删除前版本与当前版本，隔离样本的三路输出、内容与 mtime 均保持 |
 | 临时加回 `CapSend` 必须使能力与 501 用例变红 | [R2 变体记录](M108-R2.md) | R2 已验证并还原；另验证了 herdr 允许入口改为启动 Codex 时 D0 变红；R8 未改源码重做 |
-| Go build / 无 CGO build / vet / test、数据库引用 0、race | [R11 门禁](M117-R11.md) | R11 四项 Go 门禁、引用检查与全量 race 通过 |
+| Go build / 无 CGO build / vet / test、数据库引用 0、race | [R12 门禁](M118-R12.md)；[R11 race](M117-R11.md) | R12 四项 Go 门禁与引用检查通过；全量 race 最近在 R11 通过 |
 | `serve --agent hermes --agent herdr` 可启动 | [R2 双接入记录](M108-R2.md) | R2 返回两项且均 `send:true`；启动成功不证明各运行时完整 turn 成功 |
 | Hermes 真 send / search / interrupt | [R10 远端实测](M116-R10.md)；[隔离探针](../scripts/hermes-smoke.sh)；[R9 环境预检](M115-R9.md) | **远端已验**：专用新会话回复 OK，搜索唯一标记命中，运行中的 terminal 被中断并返回 exit 130；**本地隔离 smoke 待验**：R9 确认 PM runtime 缺失或过期，仍须准备隔离环境与模型凭据，不重试原有超时或重做双认证 |
 | herdr TUI 真 list / read / prompt | [显式目标探针](../scripts/herdr-smoke.py)；[R5](M111-R5.md) | list / read 已通过；**prompt 待验**，缺独立测试 workspace / pane，不能向用户工作 pane 发送 |
