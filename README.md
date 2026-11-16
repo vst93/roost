@@ -26,7 +26,7 @@ Like [Alma](https://alma.now), roost brings agent transcripts and herdr workspac
 - **Local or remote, same client.** An optional, explicitly started `roostd serve` hub exposes connections to existing services; it does not run agents. CLI commands using `--hub` default to that hub's primary connection; use `--agent hermes` to select its Hermes connection explicitly.
 - **Self-hosted.** No roost account or mandatory cloud service; authenticate to your own Hermes or hub instance.
 
-**Status:** implemented and under active development. R1–R3 finalized the positioning, removed direct Codex execution, added source / Linux process-tree guards, and disabled New session on read-only channels. R10 verified live Hermes send / search / interrupt against the configured remote service. R11 confirmed that the separate herdr-core connection still needs implementation and acceptance. Local isolated Hermes smoke, herdr TUI prompt, and window review also remain open; new features stay paused. See the [positioning acceptance checklist](docs/POSITIONING.md#实施与验收状态2026-11-17) for evidence, prerequisites and a reproducible Codex history comparison, and [`docs/PLAN.md`](docs/PLAN.md) §10 for delivered milestones.
+**Status:** Hermes and herdr TUI connections are implemented; direct Codex and Claude connections are read-only. Direct Codex execution has been removed. Remote Hermes send / search / interrupt and herdr TUI list / read have been verified. Separate herdr-core support still needs implementation and acceptance; local isolated Hermes smoke, herdr TUI prompt, and window review remain open. New features stay paused until positioning acceptance is complete. See the [acceptance checklist](docs/POSITIONING.md#实施与验收状态2026-11-17) for evidence and remaining checks, and [`docs/PLAN.md`](docs/PLAN.md) §10 for delivered milestones.
 
 ### Shape
 
@@ -56,7 +56,7 @@ A roost is where a flock comes back to — *come home to roost*. The herd metaph
 - **本地和远端是同一个客户端**：可选 hub `roostd serve` 由用户显式启动，连接已有服务，不运行 agent。CLI 带 `--hub` 时默认选择该 hub 的主 agent；显式传 `--agent hermes` 才指定其 Hermes 连接。
 - **自托管**：无需 roost 账号或强制云服务；按自己 Hermes / hub 实例的配置认证。
 
-**状态**：已有实现，持续迭代中。R1–R3 已定稿定位、删除 Codex 直接执行路径、加入源码 / Linux 进程树检查，并按能力位禁用只读通道的新建入口。R10 已在既有远端实测 Hermes send / search / interrupt；R11 确认 herdr-core 独立接入尚需实现与验收。本地隔离 Hermes smoke、herdr TUI prompt 与真窗口复核仍待验，继续暂停新功能。证据、待验条件与可复跑的 Codex 历史对拍命令见[定位验收清单](docs/POSITIONING.md#实施与验收状态2026-11-17)，已交付里程碑见 [`docs/PLAN.md`](docs/PLAN.md) §10。
+**状态**：已接入 Hermes 与 herdr TUI；Codex / Claude 直连只读，Codex 直接执行路径已删除。远端 Hermes send / search / interrupt、herdr TUI list / read 已实测。herdr-core 独立接入尚需实现与验收；本地隔离 Hermes smoke、herdr TUI prompt 与真窗口复核仍待验。定位验收完成前继续暂停新功能。证据与待验条件见[定位验收清单](docs/POSITIONING.md#实施与验收状态2026-11-17)，已交付里程碑见 [`docs/PLAN.md`](docs/PLAN.md) §10。
 
 ### 命名
 

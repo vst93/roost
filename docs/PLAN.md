@@ -1,6 +1,6 @@
 # roost — 默认 Hermes、双接 herdr 的跨平台客户端：调研与实施规划
 
-> 日期：2026-11-17 · 状态：R1–R3 已落地，R4 / R5 已补验收探针，R10 已验远端 Hermes send / search / interrupt；真 herdr TUI 只读已验，R11 确认 core 独立接入尚需实现与验收；本地隔离 smoke、herdr TUI prompt 与真窗口仍待验，继续暂停新功能；已交付见 §10
+> 日期：2026-11-17 · 状态：定位已定稿，Codex 自建进程已删除，只读入口按能力位禁用；远端 Hermes send / search / interrupt 与 herdr TUI list / read 已验。core 独立接入尚需实现与验收；本地隔离 Hermes smoke、herdr TUI prompt 与真窗口仍待验，定位验收完成前继续暂停新功能；证据见 [定位验收清单](POSITIONING.md#实施与验收状态2026-11-17)，已交付见 §10
 > 仓库：`vst93/roost`（私有）· 许可：MIT
 
 **一句话定位**：Alma 那样的客户端，默认接 Hermes，照旧双接 herdr（TUI + core）；只做「看 + 回」，不托管任何 agent，其他 agent 直连只读历史、回复经已有 herdr pane（2026-11-17 定稿，见 [POSITIONING.md](POSITIONING.md)）。
@@ -438,3 +438,4 @@ roost/
 | **M118-R12** | 明确默认 Hermes 的适用范围，hub 命令沿用主 agent 与显式选择 | `git log -1 --format=%h --grep=M118-R12` | 既有 hub 路由用例与四项 Go 门禁通过、数据库引用 0、代码零改动，见 [M118-R12](M118-R12.md) |
 | **M119-R13** | 撤销 PLAN 中强制 hub、headless agent 与自动 pane 回退旧方案 | `git log -1 --format=%h --grep=M119-R13` | 四项 Go 门禁通过、数据库引用 0、代码零改动，历史记录与现行边界分明；见 [M119-R13](M119-R13.md) |
 | **M120-R14** | D0 原则撤销数据库只读许可与 agent 启动旧表述，对齐既定定位 | `git log -1 --format=%h --grep=M120-R14` | 四项 Go 门禁通过、数据库引用 0、代码零改动，八条原则与定位一致；见 [M120-R14](M120-R14.md) |
+| **M121-R15** | README / PLAN 入口直接描述当前能力与待验项，定位记录补齐 R1–R3 提交号 | `git log -1 --format=%h --grep=M121-R15` | 四项 Go 门禁通过、数据库引用 0、代码零改动；未重跑实机验收，见 [M121-R15](M121-R15.md) |
