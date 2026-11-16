@@ -142,6 +142,9 @@ jobs:
           sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
           ls "$sdk/platforms" "$sdk/build-tools"
 
+      - name: Android compiler failures cannot reuse old bytecode
+        run: python3 scripts/test_android_bytecode.py
+
       - name: android APK (installable, no keystore, no NDK)
         run: ./scripts/dist.sh android
 

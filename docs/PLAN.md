@@ -428,3 +428,4 @@ roost/
 | **M103-D13** | macOS 发布包核对 Info.plist 启动程序、应用身份与版本，缺失或错误时拒绝发布 | `git log -1 --format=%h --grep=M103-D13` | 七目标预检、Go 门禁、16 回归全绿；真实包缺 plist 改前 PASS→改后 FAIL，现有 13 资产 PASS，数据库引用 0；见 [M103-D13](M103-D13.md) |
 | **M104-D14** | 发布校验拒绝丢失执行权限的 Linux 桌面包和 Unix CLI | `git log -1 --format=%h --grep=M104-D14` | 七目标预检、Go 门禁、19 回归全绿；真实 CLI 权限损坏改前 PASS→改后 FAIL，现有 13 资产 PASS，数据库引用 0；见 [M104-D14](M104-D14.md) |
 | **M105-D15** | 发布前在四种原生 runner 执行同批 roostd 归档并验证鉴权 hub | `git log -1 --format=%h --grep=M105-D15` | Linux 原生 PASS、错平台归档执行失败；七目标预检与第二次 Go 全门禁通过（首次 UI 偶发失败已记录）、数据库引用 0；见 [M105-D15](M105-D15.md) |
+| **M106-D16** | Android javac/d8 失败立即停止，重建清除旧字节码 | `git log -1 --format=%h --grep=M106-D16` | 七目标预检、Go 门禁、3 条真 SDK 回归及 APK 构建签名校验通过，数据库引用 0；见 [M106-D16](M106-D16.md) |

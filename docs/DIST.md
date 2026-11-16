@@ -119,12 +119,17 @@ export ANDROID_HOME=$HOME/opt/android-sdk   # 或 ANDROID_SDK_ROOT；需要 plat
 ./scripts/dist.sh android                   # 总是 WebView APK（可安装；不需要 NDK/keystore/Gradle）
 ./scripts/apk.sh                            # 等价，单独跑
 ./scripts/apk.sh test                       # 只跑资产服务器的 JVM 测试（对着 dist/web）
+python3 scripts/test_android_bytecode.py    # 真 javac/d8 回归：删除旧 class、编译失败停止、失败后重建
 ./scripts/dist.sh aab                       # 另一件事：Play 的 .aab（要 NDK + upload key，见 §4.1）
 adb install -r dist/android/roost-0.0.1.apk
 ```
 
 产物：`dist/android/roost-0.0.1.apk`（4.0 MB / 4,143,547 bytes，无原生代码 → **一个 APK 通吃所有 ABI**），
 v2/v3 签名（**用 `build/apk/roost-debug.keystore` 的临时 key，不是上架用的**）。
+
+每次编译会清空 `build/apk/classes` 和 `build/apk/dex`；`javac` 或 `d8` 失败立即停止，
+不会沿用旧 bytecode 继续打包。上次成功的 APK 仍可能留在 `dist/android/`，失败后不要把它
+当成本次产物；先修编译错误再重建。上述工具链回归也在 dist CI 的 APK 构建前运行。
 
 平台 jar 取的是 `$ANDROID_HOME/platforms` 里**最高的稳定版**（`android-*-beta3`/`-preview1` 这类
 被 `scripts/apk.sh` 的新 `newest` 过滤掉 —— GitHub runner 镜像里那个 `android-37.2-beta3`

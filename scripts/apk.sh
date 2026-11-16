@@ -134,27 +134,9 @@ run_test "$assets/www" | tail -n 3 | sed 's/^/  /'
 
 # --- 2. Java -> class -> dex ------------------------------------------------
 
-classes="$build/classes"
-mkdir -p "$classes" "$build/dex"
-say "javac"
-# core-lambda-stubs.jar is what makes lambdas work when compiling against
-# android.jar: the platform has java.lang.invoke, but LambdaMetafactory is
-# desugared by d8, so the stub file stands in at compile time.
-log="$build/javac.log"
-if ! javac -source 8 -target 8 -bootclasspath "$androidjar:$btools/core-lambda-stubs.jar" \
-	-d "$classes" \
-	"$src/java/dev/vst93/roost/AssetServer.java" \
-	"$src/java/dev/vst93/roost/MainActivity.java" >"$log" 2>&1; then
-	sed 's/^/  /' "$log"
-	die "javac failed"
-fi
-grep -v 'bootstrap class path\|^警告\|warning: \[options\]\|个警告\|1 warning\|deprecat' "$log" | sed 's/^/  /' || true
-[ -f "$classes/dev/vst93/roost/MainActivity.class" ] || die "javac produced no MainActivity.class"
-
-say "d8"
-mapfile -t classfiles < <(find "$classes" -name '*.class')
-"$d8" --lib "$androidjar" --min-api 26 --output "$build/dex" "${classfiles[@]}" 2>&1 | sed 's/^/  /' || true
-[ -f "$build/dex/classes.dex" ] || die "d8 produced no classes.dex"
+source "$repo/scripts/lib/android-bytecode.sh"
+android_classes "$src/java" "$build" "$androidjar" "$btools"
+android_dex "$build" "$androidjar" "$btools"
 say "classes.dex: $(stat -c %s "$build/dex/classes.dex") bytes"
 
 # --- 3. resources + dex + assets -> apk -------------------------------------
