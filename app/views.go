@@ -205,7 +205,7 @@ func sessionsPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 	},
 		ui.Row(ui.Style{Gap: space1, Align: ui.AlignCenter},
 			ghostButton(ui.Val(refreshLabel), func() { s.loadSessions() }, nil),
-			ghostButton(ui.Val(newLabel), func() { s.newSession() }, s.sending),
+			newSessionButton(s),
 		),
 		// M3-H6 §1: the settings entry is the sidebar's, above the list. It was
 		// the header's "Hub" button; the hub is one of the two endpoints it now
@@ -763,6 +763,27 @@ func sendButton(s *state) ui.Node {
 			return st
 		})),
 	)
+}
+
+// newSessionButton follows the same send capability as the composer. A native
+// disabled control also exposes the unavailable action to accessibility hosts.
+func newSessionButton(s *state) ui.Node {
+	return ui.Button(ui.ButtonProps{
+		Title:   ui.Val(newLabel),
+		OnPress: func() { s.newSession() },
+		Disabled: signal.Func(func() bool {
+			sending := s.sending.Get()
+			off := s.sendOff.Get()
+			return sending || off
+		}),
+		Variant: ui.ButtonPlain,
+		Style: ui.Style{
+			Padding:      ui.Symmetric(ghostPadV, ghostPadH),
+			CornerRadius: radiusRow,
+			Font:         fontButton,
+			Color:        theme.Text2,
+		},
+	})
 }
 
 // composerDisabled is the field's state: no target (nothing selected and no new

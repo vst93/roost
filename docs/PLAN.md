@@ -1,6 +1,6 @@
 # roost — 跨平台 Agent + herdr 管理客户端：调研与实施规划
 
-> 日期：2026-11-17 · 状态：R2 已删 Codex 自建进程路径，实机验收有缺口、UI 收口待 R3；已交付见 §10
+> 日期：2026-11-17 · 状态：R3 已按能力位禁用只读新建入口，真窗口复核与 R2 实机集成缺口待补；已交付见 §10
 > 仓库：`vst93/roost`（私有）· 许可：MIT
 
 **一句话定位**：Alma 那样的客户端，默认接 Hermes，照旧双接 herdr（TUI + core）；只做「看 + 回」，不托管任何 agent，其他 agent 直连只读历史、回复经已有 herdr pane（2026-11-17 定稿，见 [POSITIONING.md](POSITIONING.md)）。
@@ -439,3 +439,4 @@ roost/
 | **M106-D16** | Android javac/d8 失败立即停止，重建清除旧字节码 | `git log -1 --format=%h --grep=M106-D16` | 七目标预检、Go 门禁、3 条真 SDK 回归及 APK 构建签名校验通过，数据库引用 0；见 [M106-D16](M106-D16.md) |
 | **M107-R1** | 定位定稿：默认 Hermes、herdr TUI / core 双接入、不托管 agent | `git log -1 --format=%h --grep=M107-R1` | 仅文档，Go 门禁全绿、数据库引用 0，`internal/` / `app/` / `cmd/` 零改动；见 [M107-R1](M107-R1.md) |
 | **M108-R2** | 删除 Codex 自建宿主、只读能力收敛与 D0 源码 / Linux 进程树门禁 | `git log -1 --format=%h --grep=M108-R2` | 全量 Go / race 通过、只读三路逐字节一致、能力位与 exec 变体均变红；Hermes smoke / herdr prompt 实机缺口见 [M108-R2](M108-R2.md) |
+| **M109-R3** | 只读通道按 send 能力位禁用 New session，拒绝清空历史或创建空草稿 | `git log -1 --format=%h --grep=M109-R3` | Go 门禁、app race、WASM 构建通过，按钮 / 函数两处变体变红，数据库引用 0；待主线 Xvfb 复核，见 [M109-R3](M109-R3.md) |

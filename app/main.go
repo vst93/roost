@@ -1041,11 +1041,11 @@ func (s *state) cancelSend() {
 	s.sendErr.Set(cancelledText)
 }
 
-// newSession starts a draft: no session selected yet, the composer enabled, and
+// newSession starts a draft on a writable channel: no session selected yet, and
 // the first Send creates the session in $HOME (a Hermes session exists only once
 // a turn has run, so there is nothing to select before that).
 func (s *state) newSession() {
-	if s.sending.Peek() {
+	if s.sending.Peek() || s.sendOff.Peek() {
 		return
 	}
 	s.selected.Set("")
