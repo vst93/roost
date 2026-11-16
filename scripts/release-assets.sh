@@ -68,6 +68,13 @@ version=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$repo/app/asuka.json" | 
 [ -n "$version" ] || die "no version in app/asuka.json"
 [ -d "$out" ] || die "no build tree at $out — run scripts/dist.sh first (see docs/DIST.md)"
 
+# Both paths are made absolute before anything uses them: zip_dir changes
+# directory into the bundle it packs, so a relative `--dest release` would be
+# resolved against dist/mac instead of the working directory and fail with
+# `zip I/O error: No such file or directory` (the first real CI release run,
+# M89-D11). `--out dist --dest release` is exactly what the workflow passes.
+out=$(cd "$out" && pwd)
+
 # The tag and the version stamped into the binaries must be the same number: a
 # release called v0.0.2 whose assets say 0.0.1 is a download that lies about
 # itself, and nothing downstream would notice.
@@ -81,6 +88,7 @@ have tar || die "tar is not installed (needed for the web bundle)"
 
 rm -rf "$dest"
 mkdir -p "$dest"
+dest=$(cd "$dest" && pwd)
 missing=0
 note_missing() {
 	say "missing: $*"
