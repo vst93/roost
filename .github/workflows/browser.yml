@@ -40,7 +40,12 @@ permissions:
 
 jobs:
   smoke:
-    runs-on: ubuntu-latest
+    # Pinned on purpose, and the first run is the reason (run 43818265617):
+    # `ubuntu-latest` is Ubuntu 26.04 now, and playwright 1.58.2 answers
+    # "Playwright does not support chromium on ubuntu26.04-x64" before any
+    # browser is installed. 24.04 is a supported target, and pinning also
+    # survives the ubuntu-latest migration the runner image warns about.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -85,7 +90,7 @@ jobs:
 
       # One line per assertion, so the failure reads the same on a laptop.
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && hashFiles('browser-smoke.log') != ''
         with:
           name: browser-smoke-log-${{ github.sha }}
           path: browser-smoke.log
