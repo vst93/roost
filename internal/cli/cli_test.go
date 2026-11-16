@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/vst93/roost/internal/agent"
+	"github.com/vst93/roost/internal/agent/claude"
 	"github.com/vst93/roost/internal/agent/codex"
 	hermesagent "github.com/vst93/roost/internal/agent/hermes"
 	hermesapi "github.com/vst93/roost/internal/hermes"
@@ -332,6 +333,43 @@ func TestServedBackendWiresTheCredentialHint(t *testing.T) {
 	hbc, _ := servedBackend(ctx, ca)
 	if hbc.AuthHinter != nil {
 		t.Errorf("codex was given a credential hinter (%T); it has no credential to explain", hbc.AuthHinter)
+	}
+}
+
+// TestServedBackendSendsOnlyWhereTheAdapterCan (M94-S11): the hub's `send` bit
+// and its 501 both come from this wiring. Every adapter has Send on the
+// interface — claude's only ever refuses — so a `serve --agent claude` that
+// handed the hub that method made the hub answer `send:true` and turn the
+// refusal into a 502. The capability bit is the fact; the method is not.
+func TestServedBackendSendsOnlyWhereTheAdapterCan(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	dir := t.TempDir()
+	// One empty history file is enough to open: this test is about the wiring,
+	// not about what the adapter can read.
+	if err := os.WriteFile(dir+"/history.jsonl", nil, 0o600); err != nil {
+		t.Fatalf("history.jsonl: %v", err)
+	}
+	ca, err := claude.Open(dir)
+	if err != nil {
+		t.Fatalf("claude.Open: %v", err)
+	}
+	hb, _ := servedBackend(ctx, ca)
+	if hb.Sender != nil {
+		t.Fatalf("a read-only claude adapter was wired as the hub's sender (%T): a press would be a 502", hb.Sender)
+	}
+	if ca.Capabilities()&agent.CapSend != 0 {
+		t.Fatalf("claude advertises send (%s): this test's premise is gone", ca.Capabilities())
+	}
+
+	xa, err := codex.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("codex.Open: %v", err)
+	}
+	hbx, _ := servedBackend(ctx, xa)
+	if hbx.Sender == nil {
+		t.Fatal("codex advertises send but was not wired: the hub would refuse a turn it can run")
 	}
 }
 

@@ -40,8 +40,15 @@ import (
 type Backend struct {
 	Sessions   SessionsLister
 	Transcript TranscriptReader
-	Sender     Sender
-	Watch      Watcher
+	// Sender is optional the same way (M94-S11): an adapter that cannot run a
+	// turn of its own (claude is read-only by design: it has a Send method on
+	// the adapter interface only because the CLI's own `send` calls it and gets
+	// the refusal). A hub over it leaves this nil, /api/v1/agents says
+	// `send:false`, and both send endpoints answer 501 instead of forwarding a
+	// refusal as a 502 — which read as "the agent is broken" for a fact that is
+	// permanent and true before anyone presses.
+	Sender Sender
+	Watch  Watcher
 	// Approvals and Interrupter are optional: an adapter that cannot answer a
 	// blocked agent simply leaves them nil, and the endpoints answer 501
 	// instead of pretending success.
@@ -350,17 +357,21 @@ type Server struct {
 	retry        time.Duration
 }
 
-// validateBackend refuses a backend that cannot answer the three reads/writes
-// every agent must answer. prefix is "" for the primary so the message keeps its
-// historical wording.
+// validateBackend refuses a backend that cannot answer the two reads every agent
+// must answer. prefix is "" for the primary so the message keeps its historical
+// wording.
+//
+// Sender is deliberately not required (M94-S11): a read-only adapter is a real
+// agent to observe, and requiring a write it can only refuse would either make
+// `serve --agent claude` impossible or force the CLI to hand the hub a method
+// that can only fail — which is how `send:true` got written about an adapter
+// whose own Capabilities() has no send bit.
 func validateBackend(prefix string, backend Backend) error {
 	switch {
 	case backend.Sessions == nil:
 		return fmt.Errorf("hub: %sSessionsLister is required", prefix)
 	case backend.Transcript == nil:
 		return fmt.Errorf("hub: %sTranscriptReader is required", prefix)
-	case backend.Sender == nil:
-		return fmt.Errorf("hub: %sSender is required", prefix)
 	}
 	return nil
 }
@@ -905,6 +916,14 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request, sv *su
 }
 
 func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, sv *surface, id string) {
+	// A read-only adapter (M94-S11): the answer is the same whatever the body
+	// says, and it must not read as a gateway failure — the adapter is fine, it
+	// just has no turn to run. The CLI's own `send` refuses on the same
+	// capability bit, so both the terminal and the wire say one thing.
+	if sv.backend.Sender == nil {
+		writeError(w, http.StatusNotImplemented, CodeUnsupported, "this adapter cannot send a turn")
+		return
+	}
 	var body struct {
 		Text string `json:"text"`
 	}
@@ -938,6 +957,10 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, sv *surface,
 }
 
 func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request, sv *surface) {
+	if sv.backend.Sender == nil {
+		writeError(w, http.StatusNotImplemented, CodeUnsupported, "this adapter cannot start a turn")
+		return
+	}
 	var body struct {
 		Cwd  string `json:"cwd"`
 		Text string `json:"text"`

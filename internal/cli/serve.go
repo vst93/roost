@@ -360,7 +360,17 @@ func openAgents(names []string, hcfg hermesapi.Config, open func(string, hermesa
 // the banner reports what herdr acknowledged rather than what roost intends.
 func servedBackend(watchCtx context.Context, a agent.Adapter) (hub.Backend, string) {
 	backend := hubBackend{a: a}
-	hb := hub.Backend{Sessions: backend, Transcript: backend, Sender: backend}
+	hb := hub.Backend{Sessions: backend, Transcript: backend}
+	// M94-S11: a turn is gated on the capability bit, not on the method existing.
+	// Every adapter has Send on the interface (the CLI's own `send` calls it and
+	// prints the refusal), so a hub that wired it in unconditionally wrote
+	// `send:true` for claude — an adapter whose Capabilities() deliberately has
+	// no send bit — and turned its refusal into a 502 upstream error. The window
+	// then offered Send on a read-only channel and read the press as "the agent
+	// is broken".
+	if a.Capabilities()&agent.CapSend != 0 {
+		hb.Sender = backend
+	}
 
 	eventsLine := "off (this adapter has no push feed)"
 	if h, ok := a.(*herdr.Adapter); ok {

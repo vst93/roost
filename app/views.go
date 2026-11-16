@@ -630,6 +630,13 @@ func composer(s *state) ui.Node {
 		ui.Show(signal.Func(func() bool { return s.sendErr.Get() != "" }), func() ui.Node {
 			return ui.Text(s.sendErr, ui.Style{Font: fontMeta, Color: theme.Blocked, Lines: 4})
 		}),
+		// M94-S11: the read-only fact, before the press. A hub over an adapter
+		// without a send bit (claude) says `send:false`; an older press-time path
+		// learns it from the 501. Either way the field stays where it is, inert,
+		// and this line says why — not an error to retry.
+		ui.Show(s.sendOff, func() ui.Node {
+			return ui.Text(ui.Val(sendOffText), ui.Style{Font: fontMeta, Color: theme.Text3, Lines: 2})
+		}),
 		// M2-D0: an external session takes a second press, and this is the line
 		// that says so — 12px, working color, gone the moment anything changes.
 		ui.Show(signal.Func(func() bool { return s.armed() }), func() ui.Node {
@@ -751,22 +758,27 @@ func sendButton(s *state) ui.Node {
 }
 
 // composerDisabled is the field's state: no target (nothing selected and no new
-// session being composed), or a turn in flight. A sending turn keeps the text
-// visible but not editable, so the user can still copy it.
+// session being composed), a turn in flight, or a channel that cannot send at
+// all (M94-S11). A sending turn keeps the text visible but not editable, so the
+// user can still copy it.
 func (s *state) composerDisabled() signal.Accessor[bool] {
 	return signal.Func(func() bool {
 		sending := s.sending.Get()
 		composable := s.canCompose()
-		return sending || !composable
+		// Read before it is combined: a short-circuit would stop watching it.
+		off := s.sendOff.Get()
+		return sending || !composable || off
 	})
 }
 
-// sendDisabled gates Send: no target, or a turn already running.
+// sendDisabled gates Send: no target, a channel that cannot send, or a turn
+// already running.
 func (s *state) sendDisabled() signal.Accessor[bool] {
 	return signal.Func(func() bool {
 		sending := s.sending.Get()
 		composable := s.canCompose()
-		return sending || !composable
+		off := s.sendOff.Get()
+		return sending || !composable || off
 	})
 }
 

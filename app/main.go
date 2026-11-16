@@ -28,6 +28,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"maps"
 	"os"
@@ -67,6 +68,11 @@ const (
 	placeholder   = "Message the agent…"
 	sendingLabel  = "Sending…"
 	cancelledText = "Cancelled."
+	// sendOffText is the read-only fact, said where the composer is: this
+	// channel's adapter has no turn to run (M94-S11). It is the sibling of
+	// search.go's searchOffText — same kind of permanence, same inert control,
+	// same reason line underneath.
+	sendOffText = "This channel cannot send a turn."
 
 	// The settings panel (M3-H6): the button that opens it, its two sections'
 	// fields and actions, and its Done. The web build has the Hub section only.
@@ -339,6 +345,14 @@ type state struct {
 	searchRan   *signal.Signal[bool] // a query is on screen: results, not sessions
 	searchable  *signal.Signal[bool]
 
+	// M94-S11: the composer over a channel whose adapter cannot send a turn.
+	// claude is read-only by design (its Capabilities() has no send bit), and a
+	// hub over it writes `send:false` in /api/v1/agents. sendOff is that answer
+	// applied before any press — or, on the older press-time path, the adapter's
+	// 501. The field stays where it is, inert, with the reason under it: the same
+	// shape searchOff has, because it is the same kind of fact.
+	sendOff *signal.Signal[bool]
+
 	// Main-thread-only state. The transcript is kept as events, not rows, so a
 	// streamed frame can be merged into the bubble before it (MergeEvents); rows
 	// are derived from it.
@@ -478,6 +492,8 @@ func newState(cfg appConfig) *state {
 		searchRan:    signal.New(false),
 		searchable:   signal.New(false),
 
+		sendOff: signal.New(false),
+
 		interruptCapable: signal.New(false),
 		interruptOff:     signal.New(false),
 		interrupting:     signal.New(false),
@@ -566,6 +582,12 @@ func (s *state) setSource(src Source) {
 		_, canSearch := src.(Searcher)
 		s.searchable.Set(canSearch)
 		s.searchOff.Set(false)
+	}
+	// M94-S11: a channel switch does not carry the old agent's "cannot send"
+	// over: the answer belongs to the agent, and /api/v1/agents is asked again
+	// (applyAgentCaps).
+	if s.sendOff != nil {
+		s.sendOff.Set(false)
 	}
 	// M25-I1: same rule for Stop — a channel that cannot interrupt gets no
 	// button, and the answer a previous channel gave about it does not carry over.
@@ -870,7 +892,7 @@ func (s *state) send() {
 		return
 	}
 	text := strings.TrimSpace(s.draft.Peek())
-	if text == "" || !s.canCompose() {
+	if text == "" || !s.canCompose() || s.sendOff.Peek() {
 		return
 	}
 	if sess, ok := s.selectedSession(); ok && rui.External(sess) && !s.armedText(text) {
@@ -931,6 +953,14 @@ func (s *state) send() {
 			// held a blocked approval for this turn answers "not pending" now.
 			s.loadApprovals()
 			if err != nil {
+				// The adapter's own refusal (the hub's 501, M94-S11): a permanent
+				// fact about this channel, not a failed turn to retry. The field
+				// goes inert with the reason under it — the shape searchOff has.
+				if errors.Is(err, errUnsupported) {
+					s.sendOff.Set(true)
+					s.sendErr.Set("")
+					return
+				}
 				// Keep the text and the live bubbles: the user retries with the
 				// same turn, not by retyping it.
 				s.sendErr.Set(err.Error())
@@ -1359,10 +1389,12 @@ func (s *state) agentBit(pick func(hubAgent) *bool) (can, known bool) {
 	return false, false
 }
 
-// applyAgentCaps lands the hub's per-agent answer on the two controls whose
+// applyAgentCaps lands the hub's per-agent answer on the controls whose
 // existence depends on it: the search field (drawn over a hub because the hub
-// itself implements Searcher, whatever the agent behind it does) and Stop (same
-// shape).
+// itself implements Searcher, whatever the agent behind it does), Stop (same
+// shape), and the composer (M94-S11: same shape again — the hub answers “can
+// this adapter run a turn”, which is not the same question as “does the hub
+// have a Send method”; every adapter has one, and claude's refuses).
 //
 // Until M91-S8 both learned by press: type a query, get 501, the field goes
 // inert; press Stop, get 501, the button goes away. The hub already said
@@ -1380,6 +1412,11 @@ func (s *state) applyAgentCaps() {
 	if s.interruptCapable != nil {
 		if can, known := s.agentBit(func(a hubAgent) *bool { return a.Interrupt }); known {
 			s.interruptCapable.Set(can)
+		}
+	}
+	if s.sendOff != nil {
+		if can, known := s.agentBit(func(a hubAgent) *bool { return a.Send }); known {
+			s.sendOff.Set(!can)
 		}
 	}
 }

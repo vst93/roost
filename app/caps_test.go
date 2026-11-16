@@ -17,6 +17,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/asuka/ui"
 	"github.com/egoist/asuka/uitest"
@@ -106,6 +107,67 @@ func TestStopFollowsTheHubsInterruptBit(t *testing.T) {
 			a.ExpectNo(stopLabel)
 			if got := backend.stopped(); len(got) != 0 {
 				t.Fatalf("the adapter was asked to stop %v; the hub had already said it cannot", got)
+			}
+		})
+	}
+}
+
+// TestComposerFollowsTheHubsSendBit (M94-S11): the same hub, the same window,
+// only the agent's `send` bit differs. A read-only adapter (claude, whose own
+// Capabilities() has no send bit) must be said to be read-only *before* anyone
+// types: the field is there and inert, the reason is under it, and no turn left
+// the window. A writable one still sends.
+func TestComposerFollowsTheHubsSendBit(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		sendable bool
+	}{
+		{name: "an adapter that can run a turn", sendable: true},
+		{name: "a read-only adapter", sendable: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := hubFixture()
+			backend.sendless = !tc.sendable
+			// Not an external session: this test is about the send capability, and
+			// the two-press confirmation would be a second thing in the way.
+			backend.sessions[0].Source = "roost"
+			srv := newHubServer(t, backend, "tok")
+			src := newHTTPSource(hubConfig{URL: srv.URL, Token: "tok"})
+			a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{src: src}) }, uitest.Platform(ui.PlatformMacOS))
+
+			a.WaitFor("2 sessions")
+			a.Tap("Fix the build")
+			a.WaitFor("why is it red")
+
+			if tc.sendable {
+				a.ExpectNo(sendOffText)
+				if a.Disabled(placeholder) {
+					t.Fatal("the composer is inert over an agent the hub said can send")
+				}
+				a.Type(placeholder, "hello")
+				a.Tap(sendLabel)
+				// The send is a goroutine and the reply bubble is replaced by the
+				// re-read that follows the turn, so the evidence is the turn itself:
+				// poll until the adapter was asked (a DOM wait would race the source).
+				for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+					if len(backend.turns()) > 0 {
+						break
+					}
+				}
+				if got := backend.turns(); len(got) != 1 {
+					t.Fatalf("the turn reached the adapter %d times, want 1 (%+v)", len(got), got)
+				}
+				return
+			}
+
+			// The answer arrives with /api/v1/agents, which is not part of the list's
+			// load: wait for the reason instead of racing it.
+			a.WaitFor(sendOffText)
+			if !a.Disabled(placeholder) {
+				t.Error("the field is usable over a channel the hub said cannot send")
+			}
+			if got := backend.turns(); len(got) != 0 {
+				t.Fatalf("the adapter was asked to run %v; the hub had already said it cannot", got)
 			}
 		})
 	}

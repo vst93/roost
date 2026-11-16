@@ -65,6 +65,11 @@ type hubFake struct {
 	// False is the Hermes shape and also what newHubServer leaves unwired, so a
 	// client cannot mistake "not asked" for "no".
 	cutsToolText bool
+	// M94-S11: sendless leaves hub.Backend.Sender nil, the way
+	// `serve --agent claude` now does for a read-only adapter (its Capabilities()
+	// has no send bit). The hub then writes `send:false` and both send endpoints
+	// answer 501 — the shape the window must read before offering the composer.
+	sendless bool
 
 	mu   sync.Mutex
 	sent []agent.SendRequest
@@ -219,7 +224,10 @@ func hubFixture() *hubFake {
 // process.
 func newHubServer(t *testing.T, backend *hubFake, token string) *httptest.Server {
 	t.Helper()
-	b := hub.Backend{Sessions: backend, Transcript: backend, Sender: backend}
+	b := hub.Backend{Sessions: backend, Transcript: backend}
+	if !backend.sendless {
+		b.Sender = backend
+	}
 	if backend.approvals != nil {
 		b.Approvals = backend.approvals
 		// M58-H30: the same fake also answers a one-string request (sudo/secret),

@@ -53,7 +53,11 @@ func newAgentHubServer(t *testing.T, primary *hubFake, primaryName, token string
 // give two agents *different* answers — which is the only way the per-agent
 // half of a capability can be observed (M60-B9: "/api/v1/agents" is per agent).
 func agentBackend(f *hubFake) hub.Backend {
-	b := hub.Backend{Sessions: f, Transcript: f, Sender: f}
+	b := hub.Backend{Sessions: f, Transcript: f}
+	// M94-S11: Sender is gated the same way internal/cli now gates it.
+	if !f.sendless {
+		b.Sender = f
+	}
 	if f.interruptable {
 		b.Interrupter = f
 	}
