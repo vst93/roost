@@ -45,17 +45,17 @@ jsonl 只读且不改 mtime、不注入代理、不替换二进制、不常驻�
 收敛只读能力并加入 D0 检查；[R3](M109-R3.md) 已按能力位禁用只读通道的新建入口。
 这些交付不等于全部实机验收通过，定位收口前继续暂停新功能。
 
-下表逐项对应定位契约的验收要求；历史证据保留原轮次，本轮复跑范围见 [M113-R7](M113-R7.md)。
+下表逐项对应定位契约的验收要求；证据固定到实际执行轮次，最新复跑范围见 [M114-R8](M114-R8.md)。
 Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收。
 
 | 判据 | 可追溯证据 | 验收范围 / 缺口 |
 |---|---|---|
-| 生产代码不启动 agent 二进制，仅允许两处 herdr 执行入口 | [D0 源码检查](../internal/d0/d0_test.go)；[R2](M108-R2.md) | 覆盖生产 Go 源码；本轮全量测试通过 |
-| roost 真实进程树没有 agent 二进制 | [进程树检查](../internal/d0/process_linux_test.go)；[R2](M108-R2.md) | 本轮全量测试通过；真实行为仅覆盖 Linux Codex hub 的读取与拒绝发送 |
-| Codex `send:false`，新建与续发均 501、适配器零发送调用 | [真实 Codex 装配用例](../internal/cli/codex_readonly_test.go) | 本轮全量测试通过；同时覆盖本地 CLI 拒绝发送 |
-| Codex sessions / transcript / expand 逐字节不变 | [只读对拍脚本](../scripts/codex-readonly-check.py)；[R2](M108-R2.md) | R2 删除前后对拍通过，内容与 mtime 保持；本轮未重跑历史版本对拍 |
-| 临时加回 `CapSend` 必须使能力与 501 用例变红 | [R2 变体记录](M108-R2.md) | R2 已验证并还原；另验证了 herdr 允许入口改为启动 Codex 时 D0 变红，本轮未改源码重做 |
-| Go build / 无 CGO build / vet / test、数据库引用 0、race | [本轮门禁](M113-R7.md)；[R5 race](M111-R5.md) | 本轮四项 Go 门禁与引用检查通过；全量 race 沿用 R5 证据 |
+| 生产代码不启动 agent 二进制，仅允许两处 herdr 执行入口 | [D0 源码检查](../internal/d0/d0_test.go)；[R2](M108-R2.md) | 覆盖生产 Go 源码；R8 全量测试通过 |
+| roost 真实进程树没有 agent 二进制 | [进程树检查](../internal/d0/process_linux_test.go)；[R2](M108-R2.md) | R8 全量测试通过；真实行为仅覆盖 Linux Codex hub 的读取与拒绝发送 |
+| Codex `send:false`，新建与续发均 501、适配器零发送调用 | [真实 Codex 装配用例](../internal/cli/codex_readonly_test.go)；[R8](M114-R8.md) | R8 全量测试通过；同时覆盖本地 CLI 拒绝发送 |
+| Codex sessions / transcript / expand 逐字节不变 | [只读对拍脚本](../scripts/codex-readonly-check.py)；[R2](M108-R2.md)；[R8 复跑](M114-R8.md) | R8 用下方命令对比删除前版本与当前版本，隔离样本的三路输出、内容与 mtime 均保持 |
+| 临时加回 `CapSend` 必须使能力与 501 用例变红 | [R2 变体记录](M108-R2.md) | R2 已验证并还原；另验证了 herdr 允许入口改为启动 Codex 时 D0 变红；R8 未改源码重做 |
+| Go build / 无 CGO build / vet / test、数据库引用 0、race | [R8 门禁](M114-R8.md) | R8 四项 Go 门禁、引用检查与全量 race 通过 |
 | `serve --agent hermes --agent herdr` 可启动 | [R2 双接入记录](M108-R2.md) | R2 返回两项且均 `send:true`；启动成功不证明各运行时完整 turn 成功 |
 | Hermes 真 send / search / interrupt | [隔离探针](../scripts/hermes-smoke.sh)；[R4](M110-R4.md) | **待验**：依赖准备已两次失败，需先具备可用的隔离运行环境与模型凭据；不重做远端双认证 |
 | herdr TUI 真 list / read / prompt | [显式目标探针](../scripts/herdr-smoke.py)；[R5](M111-R5.md) | list / read 已通过；**prompt 待验**，缺独立测试 workspace / pane，不能向用户工作 pane 发送 |
@@ -66,3 +66,31 @@ Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收�
 不得复制或修改用户 `~/.hermes`；herdr 探针保持默认只读，仅对明确选择且已复核 workspace 的
 独立测试 pane 显式传入 `--prompt`，不自动挑选目标或重发。所有待验项有对应实机证据前，
 不把定位收口标为完成，也不领取新功能。
+
+## 复跑 Codex 只读对拍
+
+在仓库根目录用 Bash 执行下面的完整命令；本地须有 Go、Python 3、Git、tar 与提交
+`1530e23`（R1，也是 R2 删除前的基线）。旧版本从 Git 导出到临时目录，当前工作区无需切换版本。
+
+```bash
+(
+  set -euo pipefail
+  positioning_dir=$(mktemp -d /tmp/roost-positioning.XXXXXX)
+  trap 'rm -rf -- "$positioning_dir"' EXIT
+  mkdir "$positioning_dir/before"
+  git archive 1530e23 | tar -x -C "$positioning_dir/before"
+  (
+    cd "$positioning_dir/before"
+    go build -o "$positioning_dir/roostd-before" ./cmd/roostd
+  )
+  go build -o "$positioning_dir/roostd-after" ./cmd/roostd
+  python3 scripts/codex-readonly-check.py \
+    "$positioning_dir/roostd-before" "$positioning_dir/roostd-after"
+)
+```
+
+成功判据是 `sessions` / `transcript` / `expand` 三项均输出 `byte-identical`，最后输出
+`PASS: nonempty reads, expansion, content and mtime preserved`，命令退出 0。
+脚本只读取自己生成的隔离 rollout 样本，验证工具输出折叠 / 展开与内容、mtime 保持；
+它不读取用户历史、不运行 agent，覆盖范围限于这些样本。样本含相对当前时间的时间戳，
+哈希仅用于同次对拍，不作为跨次运行的固定值。R8 已逐字执行此命令，结果见 [报告](M114-R8.md)。
