@@ -1,0 +1,216 @@
+// The hub's other adapters and the search field (--agents a,b): the prefixed
+// paths through CORS, the agent row, and the 501 the hub answers for an adapter
+// with no index. Moved verbatim out of scripts/web-smoke.mjs (M79-S5).
+export async function agents(ctx) {
+const {
+  page, log, seen, responses, netNoise, approvalAnswers, appLogs, pageErrors, consoleErrors,
+  hubCaps, primaryExpands, sessionText,
+  browserHub, token, origin, agents, servedAgents, fakeHub, fakeSecond, hermesURL,
+  turnMarker, approvalScan, approvalAllow, clarifyScan, hub, proxy, hubPort, webPort, repo, webDir,
+  bodyText, waitForText, waitGone, hasLine, press, pressLabel, pressRow, pressAgent,
+  pressFold, foldLabels, hubJSON,
+} = ctx;
+  // --- the hub's other adapters, and the search field, driven for real ------
+  // M20-H11 (agent switch) and M23-S2 (search) shipped with uitest-only proof.
+  // The browser adds what a fake host cannot: the prefixed paths through CORS,
+  // the field's Enter key, and the 501 the hub answers for an adapter with no
+  // index. A hub started with one --agent skips this section.
+  if (agents.length > 1) {
+    const codexCount = (sessionText.match(/(\d+) sessions?/) || [])[1] || '';
+    const primary = agents[0];
+    const other = agents[agents.length - 1];
+
+    const row = await pressAgent(page, other);
+    log(row, `the sidebar offers the hub's other agent (${other}) as a row`);
+
+    // Do the two agents disagree about whether their reads cut tool text? That
+    // is the hub's per-agent answer, and disagreeing is what makes a browser
+    // able to see the dispatch (M60-B9 §6.2).
+    const otherExpands = hubCaps.get(other)?.expand === true;
+    const expandDiffers = hubCaps.size >= 2 && otherExpands !== primaryExpands;
+
+    // The switch is real only if that agent's own prefix was read.
+    let switched = false;
+    if (row) {
+      const until = Date.now() + 20000;
+      while (Date.now() < until) {
+        if (seen.some((r) => r.status === 200 && r.url.includes(`/api/v1/agents/${other}/sessions`))) {
+          switched = true;
+          break;
+        }
+        await page.waitForTimeout(150);
+      }
+    }
+    log(
+      switched,
+      `switching agent read ${other} over its own prefix (200)`,
+      seen.filter((r) => r.url.includes(`/agents/${other}/`)).map((r) => `${r.status} ${r.url.replace(/.*agents\//, '')}`).slice(-3).join(' | '),
+    );
+
+    // And the list on screen is that agent's, not the old count over new data.
+    let otherCount = '';
+    const untilList = Date.now() + 20000;
+    while (Date.now() < untilList) {
+      const m = (await bodyText(page)).match(/(\d+) sessions?/);
+      if (m && m[1] !== codexCount) {
+        otherCount = m[1];
+        break;
+      }
+      await page.waitForTimeout(150);
+    }
+    log(otherCount !== '', `the other agent's sessions replaced the list`, `${primary}=${codexCount} ${other}=${otherCount || '?'}`);
+    log(
+      seen.some((r) => r.status === 200 && r.url.includes(`/api/v1/agents/${other}/events`)),
+      'the live stream reopened on the other agent',
+    );
+
+    // A transcript on the prefixed path: the same CORS + bearer route as the
+    // bare one, but through a name.
+    if (switched) {
+      await page.waitForTimeout(500);
+      const markT = seen.length;
+      const rowT = await pressRow(page);
+      let transcript = false;
+      const untilT = Date.now() + 20000;
+      while (Date.now() < untilT) {
+        if (seen.slice(markT).some((r) => r.status === 200 && r.url.includes(`/agents/${other}/`) && r.url.includes('/transcript'))) {
+          transcript = true;
+          break;
+        }
+        await page.waitForTimeout(150);
+      }
+      log(transcript, `a ${other} session opens over its own prefix`, rowT.slice(0, 40));
+
+      // The switch is a fact about the channel, and this channel never cuts:
+      // with a codex transcript on screen it was there, here it must not be.
+      if (expandDiffers && !otherExpands) {
+        const offered = await waitForText(page, /Full output/, 4000);
+        log(
+          !offered,
+          `the switch is not offered on ${other}, whose read does not cut`,
+          `hub: ${primary}=expand ${primaryExpands}, ${other}=expand ${otherExpands}`,
+        );
+      }
+    }
+
+    // The search field is offered (httpSource implements Searcher), and what the
+    // hub answers for that agent's index is also its own fact (/api/v1/agents
+    // "search"): codex/claude have none, a Hermes channel does. The window must
+    // say the fact in its own words and not show a retryable error either way.
+    const otherSearches = hubCaps.get(other)?.search === true;
+    const field = page.getByPlaceholder(/Search the agent/);
+    const hasField = (await field.count()) > 0;
+    log(hasField, 'the search field is offered on a hub channel');
+    if (hasField && otherSearches) {
+      const markS = seen.length;
+      await field.fill('roost');
+      await field.press('Enter');
+      let asked = null;
+      for (const until = Date.now() + 15000; Date.now() < until; ) {
+        asked = seen.slice(markS).find((r) => r.url.includes(`/api/v1/agents/${other}/search`));
+        if (asked) break;
+        await page.waitForTimeout(150);
+      }
+      log(asked?.status === 200, `the field searched ${other}'s own index`, asked ? `HTTP ${asked.status}` : 'no request seen');
+      log(
+        !/This channel has no search index\./.test(await bodyText(page)),
+        `...and did not claim ${other} has no index`,
+      );
+      log(await field.isEnabled(), 'the field stays usable on a channel that has one');
+    } else if (hasField) {
+      const markS = seen.length;
+      await field.fill('build');
+      await field.press('Enter');
+      const said = await waitForText(page, /This channel has no search index\./);
+      log(said, 'no index is said in the UI\'s own words (501 is an answer)');
+      const asked = seen.slice(markS).find((r) => r.url.includes(`/api/v1/agents/${other}/search`));
+      log(asked?.status === 501, 'the field asked that agent\'s own index', asked ? `HTTP ${asked.status}` : 'no request seen');
+      log(await field.isDisabled(), 'the field stays in place but inert');
+    }
+
+    // Switching back proves the switch is reversible. The app asks for the
+    // primary by name (`/agents/codex/…`), which the hub serves too — the bare
+    // paths are only the no-name default, not a different agent.
+    const markB = seen.length;
+    const back = await pressAgent(page, primary);
+    let reback = false;
+    if (back) {
+      const untilB = Date.now() + 20000;
+      while (Date.now() < untilB) {
+        if (seen.slice(markB).some((r) => r.status === 200 && /\/api\/v1\/(agents\/\w+\/)?sessions$/.test(r.url))) {
+          reback = true;
+          break;
+        }
+        await page.waitForTimeout(150);
+      }
+    }
+    log(reback, `switching back to ${primary} read its sessions again`);
+    let backCount = '';
+    const untilBC = Date.now() + 20000;
+    while (Date.now() < untilBC) {
+      const m = (await bodyText(page)).match(/(\d+) sessions?/);
+      if (m && m[1] === codexCount) {
+        backCount = m[1];
+        break;
+      }
+      await page.waitForTimeout(150);
+    }
+    log(backCount !== '', `the primary's list is back`, `${primary}=${backCount || '?'}`);
+
+    // ...and the switch comes back with it. The same window, the same client
+    // code, one hub answering two different things per agent: the one negative
+    // above and this positive are one fact, so both are asserted only when the
+    // two agents really disagree.
+    if (expandDiffers && primaryExpands) {
+      await page.waitForTimeout(600);
+      const rowP = await pressRow(page);
+      const offered = await waitForText(page, /Full output/, 12000);
+      log(offered, `the switch is back on ${primary}, whose read cuts`, rowP.slice(0, 40));
+      if (!offered) {
+        // The failure this block exists for is a switch that never comes back:
+        // what it needs to say is which agent the window was on and what it
+        // asked for last, not a screenshot.
+        console.log(
+          '--- per-agent traffic:',
+          seen.filter((r) => r.url.includes('/agents')).map((r) => `${r.status} ${r.url.replace(/.*api\/v1/, '')}`).slice(-8).join(' | '),
+        );
+      }
+      if (offered) {
+        const markE = seen.length;
+        await press(page, 'Full output');
+        const prefixed = new RegExp(`/agents/${primary}/sessions/[^/]+/transcript\\?expand=1`);
+        let second = false;
+        for (const until = Date.now() + 15000; Date.now() < until; ) {
+          if (seen.slice(markE).some((r) => r.status === 200 && prefixed.test(r.url))) {
+            second = true;
+            break;
+          }
+          await page.waitForTimeout(150);
+        }
+        log(
+          second,
+          `pressing it on ${primary} asked that agent's expand read`,
+          seen.slice(markE).filter((r) => r.url.includes('/transcript')).map((r) => `${r.status} ${r.url.replace(/.*api\/v1/, '')}`).join(' | '),
+        );
+      }
+    }
+    if (process.env.SMOKE_DEBUG) {
+      console.log('--- api traffic:', seen.filter((r) => r.url.includes('/api/v1')).map((r) => `${r.status} ${r.url.replace(/.*api\/v1/, '/api/v1')}`).join(' | '));
+      console.log('--- body tail:', (await bodyText(page)).slice(-600).replace(/\n/g, ' | '));
+    }
+  }
+
+  log(pageErrors.length === 0, 'no uncaught page errors', pageErrors.slice(0, 2).join(' | '));
+  const unexpected = responses.filter((r) => r.status !== 501);
+  log(
+    unexpected.length === 0,
+    `only capability answers (501) were refused (${responses.length} of them)`,
+    unexpected.slice(0, 3).map((r) => `${r.status} ${r.url}`).join(' | '),
+  );
+  log(consoleErrors.length === 0, 'no console errors', consoleErrors.slice(0, 2).join(' | '));
+  log(
+    netNoise.length === 0 || ctx.flags.brokeSockets,
+    'the only network errors were the resets this run created',
+    `${netNoise.length} line(s)`,
+  );
+}

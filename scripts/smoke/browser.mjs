@@ -1,0 +1,183 @@
+// The generic browser pass: the settings panel's Hub section, the session list,
+// a transcript, the whole tool body, and the "Full output" switch — all against
+// whatever hub the runner started (a real local adapter, or scripts/fakehub).
+// Moved verbatim out of scripts/web-smoke.mjs (M79-S5).
+export async function browser(ctx) {
+const {
+  page, log, seen, responses, netNoise, approvalAnswers, appLogs, pageErrors, consoleErrors,
+  hubCaps, primaryExpands, sessionText,
+  browserHub, token, origin, agents, servedAgents, fakeHub, fakeSecond, hermesURL,
+  turnMarker, approvalScan, approvalAllow, clarifyScan, hub, proxy, hubPort, webPort, repo, webDir,
+  bodyText, waitForText, waitGone, hasLine, press, pressLabel, pressRow, pressAgent,
+  pressFold, foldLabels, hubJSON,
+} = ctx;
+  // --- the settings panel's Hub section, driven as a user would ---
+  await press(page, 'Settings');
+  const hubField = page.locator('input.asuka-field').nth(0);
+  const tokenField = page.locator('input.asuka-field').nth(1);
+  log((await hubField.count()) > 0 && (await tokenField.count()) > 0, 'settings shows Hub URL + Token fields');
+
+  await hubField.fill(browserHub);
+  await tokenField.fill(token);
+  await press(page, 'Save');
+  await page.waitForTimeout(400);
+  // Save may close the panel on its own; Done is only there if it did not.
+  if (await page.locator('.asuka-text', { hasText: /^Done$/ }).count()) {
+    await press(page, 'Done').catch(() => {});
+  }
+
+  // --- the hub's answer, through CORS, in the browser ---
+  const sessions = await waitForText(page, /[1-9]\d* sessions?/, 20000);
+  const text = await bodyText(page);
+  // The agent shard reports "the other agent's sessions replaced the list" against
+  // the count this first read showed, so it travels with the run (M79-S5).
+  ctx.sessionText = text;
+  log(sessions, 'sessions arrived over the hub (CORS + bearer)', (text.match(/(\d+) sessions?/) || ['?'])[0]);
+  log(!/Set a hub to continue/.test(text), 'connect guidance is gone after Save');
+
+  // --- pick a session: the transcript comes from the same real hub ---
+  await page.waitForTimeout(800);
+  const clickedText = await pressRow(page);
+  if (process.env.SMOKE_DEBUG) console.log('--- clicked row:', clickedText);
+  log(clickedText !== '', 'a session row was clickable', clickedText.slice(0, 60));
+
+  let gone = false;
+  const deadline = Date.now() + 10000;
+  while (clickedText && Date.now() < deadline) {
+    if (!/Pick a session/.test(await bodyText(page))) {
+      gone = true;
+      break;
+    }
+    await page.waitForTimeout(150);
+  }
+  log(gone, 'transcript replaced the empty picker');
+  // The transcript read is in flight the moment the picker goes; wait for the
+  // hub's answer instead of sampling `seen` too early.
+  {
+    const until = Date.now() + 15000;
+    while (Date.now() < until && !seen.some((r) => /\/transcript/.test(r.url))) {
+      await page.waitForTimeout(150);
+    }
+  }
+  if (process.env.SMOKE_DEBUG) {
+    console.log('--- after click urls:', seen.filter((r) => r.url.includes('/api/v1')).map((r) => `${r.status} ${r.url.replace(/.*api\/v1/, '/api/v1')}`).join(' | '));
+    console.log('--- body tail:', (await bodyText(page)).slice(-500).replace(/\n/g, ' | '));
+  }
+  // Prove both streams reached the hub, not just that the DOM changed.
+  log(
+    seen.some((r) => r.url.includes('/api/v1/events') && r.status === 200),
+    'live SSE stream opened (200 on /api/v1/events)',
+    seen.filter((r) => r.url.includes('/events')).map((r) => r.status).join(','),
+  );
+  log(
+    seen.some((r) => /\/transcript/.test(r.url) && r.status === 200),
+    'transcript fetched from the hub (200)',
+    seen.filter((r) => /\/transcript/.test(r.url)).map((r) => r.status).join(','),
+  );
+
+  // --- a long tool body is the whole body (M66-B10) -------------------------
+  // The fixture's third row is a 6,611-rune tool result and its last eleven
+  // characters ("FX-TAIL-END") appear nowhere else. Folded the row is one line
+  // and the body is not on the page; opened, the block must carry every
+  // character. Until this round it stopped at 500 runes with "…", so the tail
+  // was unreachable at any scroll position — and the same row's Copy button
+  // copied that cut.
+  if (fakeHub) {
+    log(!(await bodyText(page)).includes('FX-TAIL-END'), 'a folded tool body keeps its text off the page');
+    const opened = await pressFold(page);
+    log(opened, 'the tool row opened');
+    let whole = false;
+    let heading = false;
+    const until = Date.now() + 8000;
+    while (Date.now() < until) {
+      const text = await bodyText(page);
+      whole = text.includes('FX-TAIL-END');
+      heading = /output · 6,611 chars/.test(text);
+      if (whole && heading) break;
+      await page.waitForTimeout(150);
+    }
+    log(whole, 'the unfolded block holds the whole body, tail included');
+    log(heading, 'the heading states the body size in characters', 'wanted "output · 6,611 chars"');
+
+    // --- Copy is that same body, and the clipboard is where it lands (M67-B11) ---
+    // M66-B10 closed the report's second blind spot only by construction (display
+    // and Copy share EventText). Here the browser settles it: press the block's
+    // Copy and read the clipboard back. The claim is "the body on the page is the
+    // body on the clipboard, whole" — not "some text got copied".
+    const bodyOnPage = await page.evaluate(() => {
+      const el = [...document.querySelectorAll('.asuka-text')].find(
+        (e) => e.textContent.includes('FX-TAIL-END') && e.getBoundingClientRect().width > 0,
+      );
+      return el ? el.textContent : '';
+    });
+    await press(page, 'Copy');
+    let clip = '';
+    const untilClip = Date.now() + 4000;
+    while (Date.now() < untilClip) {
+      try {
+        clip = await page.evaluate(() => navigator.clipboard.readText());
+      } catch {
+        clip = '';
+      }
+      if (clip) break;
+      await page.waitForTimeout(100);
+    }
+    log(
+      bodyOnPage.length > 0 && clip === bodyOnPage,
+      'Copy puts the whole body on the clipboard',
+      `${clip.length} chars copied, ${bodyOnPage.length} chars on the page`,
+    );
+    log(/FX-TAIL-END$/.test(clip), 'the copied text ends where the body ends', JSON.stringify(clip.slice(-24)));
+  }
+
+  // --- the full-output switch ---
+  // M57-H29: the plain read is the adapter's own and cuts a tool body (4000 runes
+  // on Codex/Claude/herdr); the switch asks for the hub's second read, expand=1.
+  //
+  // M60-B9: it is offered only where that second read means something, and the
+  // hub says which adapters those are in /api/v1/agents ("expand"). The fixture
+  // is a Hermes-shaped backend that never cuts, so the browser must not see the
+  // switch there; the default run is codex, whose 4000-rune cut is real, so the
+  // click can be checked against a real transcript read.
+  //
+  // Which channel is under the cursor decides, and the hub said so above. A hub
+  // too old to answer /api/v1/agents falls back to the old reasoning: a real
+  // codex/herdr channel cuts, a Hermes one does not.
+  const primaryCuts = hubCaps.size > 0 ? primaryExpands : !(fakeHub || hermesURL);
+  if (!primaryCuts) {
+    const hasSwitch = await waitForText(page, /Full output/, 4000);
+    log(
+      !hasSwitch,
+      'a channel that never cuts tool text is not offered the switch',
+      `${agents[0]} (hub said expand=${hubCaps.get(agents[0])?.expand})`,
+    );
+  } else {
+    const hasSwitch = await waitForText(page, /Full output/, 10000);
+    log(hasSwitch, 'the transcript header offers the full-output switch over a channel that cuts');
+    let mark = seen.length;
+    await press(page, 'Full output');
+    const askExpanded = async () => {
+      const until = Date.now() + 10000;
+      while (Date.now() < until) {
+        const hit = seen.slice(mark).some((r) => /\/transcript\?expand=1/.test(r.url) && r.status === 200);
+        if (hit) return true;
+        await page.waitForTimeout(120);
+      }
+      return false;
+    };
+    const expanded = await askExpanded();
+    log(expanded, 'the switch re-read the transcript with expand=1', seen.slice(mark).filter((r) => r.url.includes('/transcript')).map((r) => `${r.status} ${r.url.replace(/.*api\/v1/, '')}`).join(' | '));
+
+    mark = seen.length;
+    await press(page, 'Full output');
+    let back = false;
+    const deadlineBack = Date.now() + 10000;
+    while (Date.now() < deadlineBack) {
+      back = seen.slice(mark).some((r) => /\/transcript(\?[^ ]*)?$/.test(r.url) && !r.url.includes('expand=1') && r.status === 200);
+      if (back) break;
+      await page.waitForTimeout(120);
+    }
+    log(back, 'pressing it again asks for the plain read back');
+  }
+
+}
