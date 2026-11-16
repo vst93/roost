@@ -34,7 +34,13 @@ sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 [ -d "$sdk" ] || die "ANDROID_HOME=$sdk is not a directory"
 
 newest() { # newest <dir> <glob-prefix>
+	# Preview platform packages sort above the stable ones (the GitHub runner
+	# image carries android-37.2-beta3, and `sort -V` puts it first), which made
+	# the shipping APK depend on which beta the image happened to ship. A beta
+	# jar compiles fine against --target-sdk-version 35, but "the APK was built
+	# with a beta of a platform we do not target" is not a reproducible story.
 	find "$1" -maxdepth 1 -mindepth 1 -type d -name "${2}*" 2>/dev/null |
+		grep -vE -- '-(beta|alpha|preview|rc)[0-9]*$' |
 		sort -V | tail -1
 }
 
