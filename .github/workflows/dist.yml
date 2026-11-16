@@ -49,6 +49,9 @@ jobs:
       - name: test
         run: go test -count=1 ./...
 
+      - name: release architecture regressions
+        run: python3 scripts/test_verify_release.py
+
       - name: D0 rule 5 (no agent database is read)
         run: |
           n=$(grep -rn "state.db" app internal cmd | wc -l)
@@ -183,6 +186,9 @@ jobs:
 
       - name: pack the flat release assets
         run: ./scripts/release-assets.sh --out dist --dest release --tag "$GITHUB_REF_NAME"
+
+      - name: verify the packed assets before upload
+        run: ./scripts/verify-release.sh --dir release --tag "$GITHUB_REF_NAME"
 
       - name: release notes
         run: |

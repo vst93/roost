@@ -495,7 +495,7 @@ manifest；重跑同一个 tag 是 `upload --clobber` + `edit --notes-file`，�
 
 上面所有判据都停在**构建树**上；「一个人从 release 页面下载到的字节」是另一件事。判据是一条命令，
 它把资产真的下载下来，再按 §10 的表逐条核对（资产集合恰好 13+2、`sha256sum -c` 13/13、manifest
-二次记录、mac 可执行位与 fat magic、PE/ELF、apk 的 manifest/dex/assets、web 的 wasm、roostd 六平台）：
+二次记录、mac 可执行位与两种 Mach-O 架构、PE32+/ELF64 的 CPU、apk 的 manifest/dex/assets、web 的 wasm、roostd 六平台）：
 
 ```bash
 ./scripts/verify-release.sh --tag v0.0.1     # gh release download → 全部判据（~90 MB）
@@ -504,6 +504,11 @@ manifest；重跑同一个 tag 是 `upload --clobber` + `edit --notes-file`，�
 
 `--dir` 复用已下载的目录是唯一的省时路径；判 FAIL 时它会打印 release 页面与「哪条命令看构建 job」。
 私有仓库需要先 `gh auth login`。
+
+`M102-D12` 起还需要 Python 3（仅标准库）：下载包里的平台与架构必须与文件名相符；
+universal 必须有不同的 amd64/arm64 切片，切片范围与内部头也必须一致。
+发布流水线在上传前跑同一校验；`python3 scripts/test_verify_release.py` 覆盖哈希正确的错包、
+重复切片与截断头。这是文件格式检查，不能替代真 Mac/Windows 上的启动验收。
 
 `--out` / `--dest` 现在一律转绝对路径：workflow 传的 `--out dist --dest release` 是相对路径，
 而 `zip_dir` 会 `cd` 进 `dist/mac` 再打包 —— `M89-D11` 的第一次真 release 就因此死在

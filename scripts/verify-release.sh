@@ -86,7 +86,7 @@ fi
 have sha256sum || die "sha256sum is not installed"
 have unzip || die "unzip is not installed (needed to look inside zips and the apk)"
 have tar || die "tar is not installed (needed to look inside the bundles)"
-have od || die "od is not installed (needed to read binary magics)"
+have python3 || die "python3 is not installed (needed to verify binary platforms and architectures)"
 
 # The version decides every asset name, so it has to come from the same place
 # release-assets.sh read it: app/asuka.json. A --tag that says otherwise is a
@@ -230,7 +230,14 @@ fi
 work="$dir/.work"
 rm -rf "$work"
 mkdir -p "$work"
-magic() { od -An -tx1 -N4 "$1" | tr -d ' \n'; }
+check_native() {
+	local target=$1 binary=$2 detail
+	if detail=$(python3 "$repo_root/scripts/verify-native.py" "$target" "$binary" 2>&1); then
+		return 0
+	fi
+	bad "$(basename "$binary"): $detail"
+	return 1
+}
 
 # mac: the bundle must unpack, the executable bit must have survived the
 # upload round-trip, and the binary must really hold both architectures.
@@ -244,11 +251,8 @@ if unzip -q "$mac" -d "$work/mac" 2>/dev/null; then
 		bad "the mac executable lost its exec bit in the upload (chmod 0644 nobody can start)"
 	else
 		ok "the mac .app unpacks and its executable is executable"
-		if [ "$(magic "$bin")" = "cafebabe" ] &&
-			[ "$(od -An -tu1 -j4 -N4 "$bin" | awk '{print $1, $2, $3, $4}')" = "0 0 0 2" ]; then
-			ok "the mac binary is a fat Mach-O with 2 architectures (arm64 + x86_64)"
-		else
-			bad "the mac binary is not a 2-architecture fat Mach-O (magic $(magic "$bin"))"
+		if check_native darwin/universal "$bin"; then
+			ok "the mac binary carries distinct arm64 + x86_64 Mach-O slices (headers and bounds agree)"
 		fi
 	fi
 else
@@ -264,10 +268,8 @@ for arch in amd64 arm64; do
 		exe=$(find "$work/win-$arch" -name '*.exe' -type f | head -1)
 		if [ -z "$exe" ]; then
 			bad "the windows/$arch zip has no .exe"
-		elif [ "$(od -An -c -N2 "$exe" | tr -d ' ')" != "MZ" ]; then
-			bad "the windows/$arch .exe is not a PE file"
-		else
-			ok "windows/$arch carries a PE executable ($(basename "$exe"), $(wc -c <"$exe" | tr -d ' ') bytes)"
+		elif check_native "windows/$arch" "$exe"; then
+			ok "windows/$arch carries a matching PE32+ executable ($(basename "$exe"), $(wc -c <"$exe" | tr -d ' ') bytes)"
 		fi
 	else
 		bad "the windows/$arch zip does not open"
@@ -282,10 +284,8 @@ for arch in amd64 arm64; do
 		bin=$(find "$work/linux-$arch" -path '*/bin/roost' -type f | head -1)
 		if [ -z "$bin" ]; then
 			bad "the linux/$arch bundle has no bin/roost"
-		elif [ "$(magic "$bin")" != "7f454c46" ]; then
-			bad "the linux/$arch bin/roost is not an ELF file"
-		else
-			ok "linux/$arch carries an ELF bin/roost"
+		elif check_native "linux/$arch" "$bin"; then
+			ok "linux/$arch carries a matching ELF64 bin/roost"
 		fi
 	else
 		bad "the linux/$arch tar does not open"
@@ -328,13 +328,18 @@ fi
 
 # roostd: six desktops, the hub every other client needs.
 roostd_bad=0
+roostd_ok=0
 for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
 	os=${target%/*}
 	arch=${target#*/}
 	ext=tar.gz
 	[ "$os" = windows ] && ext=zip
 	f="$dir/roostd-$version-$os-$arch.$ext"
-	[ -s "$f" ] || continue
+	if [ ! -s "$f" ]; then
+		roostd_bad=$((roostd_bad + 1))
+		continue
+	fi
+	bin=""
 	if [ "$os" = windows ]; then
 		unzip -q "$f" -d "$work/roostd-$os-$arch" 2>/dev/null &&
 			bin=$(find "$work/roostd-$os-$arch" -name 'roostd*' -type f | head -1)
@@ -345,16 +350,14 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 wi
 	if [ -z "${bin:-}" ]; then
 		bad "roostd $os/$arch archive has no binary"
 		roostd_bad=$((roostd_bad + 1))
-	elif [ "$os" = windows ] && [ "$(od -An -c -N2 "$bin" | tr -d ' ')" != "MZ" ]; then
-		bad "roostd $os/$arch is not a PE file"
+	elif ! check_native "$os/$arch" "$bin"; then
 		roostd_bad=$((roostd_bad + 1))
-	elif [ "$os" != windows ] && [ "$(magic "$bin")" != "7f454c46" ] && [ "$(magic "$bin")" != "cffaedfe" ] && [ "$(magic "$bin")" != "feedfacf" ]; then
-		bad "roostd $os/$arch is not an ELF/Mach-O binary"
-		roostd_bad=$((roostd_bad + 1))
+	else
+		roostd_ok=$((roostd_ok + 1))
 	fi
 	bin=""
 done
-[ "$roostd_bad" -eq 0 ] && ok "roostd: 6/6 desktops open and carry a native binary"
+[ "$roostd_bad" -eq 0 ] && ok "roostd: $roostd_ok/6 desktops match their OS and architecture"
 
 rm -rf "$work"
 
