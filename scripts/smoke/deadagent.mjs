@@ -23,20 +23,33 @@ export async function deadagent(ctx) {
   // first assertion instead of comparing two stale strings.
   let deadError = '';
   let deadCaps = {};
+  let liveCaps = {};
   try {
     const answer = JSON.parse((await hubJSON('/api/v1/agents')).body);
-    const row = (answer.agents || []).find((a) => a.name === fakeDead) || {};
+    const rows = answer.agents || [];
+    const row = rows.find((a) => a.name === fakeDead) || {};
     deadError = row.error || '';
     deadCaps = row;
+    // A live row from the same answer: the witness that the silence below is
+    // about one agent, not a hub that stopped answering capabilities at all.
+    liveCaps = rows.find((a) => a.name !== fakeDead && a.error === undefined) || {};
   } catch {}
   log(deadError !== '', `the hub names ${fakeDead} with the opener's own error`, deadError || '(no /api/v1/agents answer)');
-  // No invented capabilities: a backend that never opened cannot claim search or
-  // expand, and `/agents` must not write `expand` at all (false would be the
-  // claim "this adapter never cuts tool text").
+  // No invented capabilities (M90-S7): a backend that never opened cannot claim
+  // search or expand, and `/agents` writes **none** of the six keys — not even
+  // `false`, which would be the claim "asked and it cannot".
+  const capKeys = ['send', 'watch', 'approvals', 'interrupt', 'search', 'expand'];
+  const claimed = capKeys.filter((k) => Object.prototype.hasOwnProperty.call(deadCaps, k));
+  const liveWrote = capKeys.filter((k) => Object.prototype.hasOwnProperty.call(liveCaps, k));
   log(
-    deadCaps.error !== undefined && deadCaps.search !== true && deadCaps.expand === undefined,
+    deadCaps.error !== undefined && claimed.length === 0,
     `the dead agent claims no capability of its own`,
-    `search=${deadCaps.search} expand=${JSON.stringify(deadCaps.expand)}`,
+    claimed.length ? `claims ${claimed.join(',')}` : `keys=${Object.keys(deadCaps).join(',')}`,
+  );
+  log(
+    liveWrote.length === capKeys.length,
+    `a live agent in the same answer still writes every capability bit`,
+    `wrote ${liveWrote.join(',') || '(none)'}`,
   );
 
   const suffix = ' (unavailable)';

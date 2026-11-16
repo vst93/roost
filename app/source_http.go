@@ -94,13 +94,19 @@ func (h *httpSource) forAgent(name string) *httpSource {
 // (M19-H10). The capability bits are what the hub says the adapter can do; the
 // window only needs the name and who is primary today, but reading the whole
 // shape keeps the client honest about what it ignores.
+//
+// The bits are tri-state (M90-S7): true is an answer, false is an answer, nil is
+// the hub saying it never got to ask (a dead agent, `Error` set). That is why
+// they are pointers — decoding `"send":false` into a plain bool and treating it
+// as "this adapter cannot send" invents a fact the hub never stated.
 type hubAgent struct {
 	Name      string `json:"name"`
 	Primary   bool   `json:"primary"`
-	Send      bool   `json:"send"`
-	Watch     bool   `json:"watch"`
-	Approvals bool   `json:"approvals"`
-	Interrupt bool   `json:"interrupt"`
+	Send      *bool  `json:"send"`
+	Watch     *bool  `json:"watch"`
+	Approvals *bool  `json:"approvals"`
+	Interrupt *bool  `json:"interrupt"`
+	Search    *bool  `json:"search"`
 	// Expand: the adapter behind this hub cuts long tool bodies, so the hub's
 	// expand=1 is a second, whole read (M60-B9). Nil is silence, not "no": a
 	// hub built before the field existed omits it, and the window must keep the
@@ -109,8 +115,9 @@ type hubAgent struct {
 	// Error is why the hub could not open this adapter at all (M85-S6): the
 	// opener's own words, e.g. "claude: config directory …: no such file or
 	// directory". Every endpoint for it answers 503 with the same sentence, and
-	// the capability bits above are all false — which is not "this adapter
-	// cannot send", it is "nobody got to ask it". Empty is the ordinary case.
+	// the capability bits above are **absent** from the hub's answer — which is
+	// not "this adapter cannot send", it is "nobody got to ask it". Empty is the
+	// ordinary case.
 	Error string `json:"error"`
 }
 

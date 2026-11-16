@@ -236,8 +236,14 @@ func TestSearchOnMountedAgent(t *testing.T) {
 	agents := decode[agentsResponse](t, rec)
 	want := map[string]bool{"codex": false, "hermes": true}
 	for _, a := range agents.Agents {
-		if a.Search != want[a.Name] {
-			t.Errorf("agent %q search capability = %v, want %v", a.Name, a.Search, want[a.Name])
+		// The searcher question was asked of every agent that opened, so the
+		// answer is written even when it is no (M90-S7).
+		if a.Search == nil {
+			t.Errorf("agent %q search capability is silent, want a written answer", a.Name)
+			continue
+		}
+		if *a.Search != want[a.Name] {
+			t.Errorf("agent %q search capability = %v, want %v", a.Name, *a.Search, want[a.Name])
 		}
 	}
 }

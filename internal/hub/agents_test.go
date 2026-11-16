@@ -131,8 +131,15 @@ func TestAgentsListReportsCapabilities(t *testing.T) {
 		t.Fatalf("second agent = %+v", body.Agents[1])
 	}
 	for _, a := range body.Agents {
-		if !a.Send || a.Watch || a.Approvals || a.Interrupt {
-			t.Errorf("%s capabilities = %+v, want send only (the fakes have no watch/approvals)", a.Name, a)
+		// An adapter that opened answers every bit (true **or** false): silence
+		// is reserved for the agent nobody could ask (M90-S7).
+		if a.Send == nil || a.Watch == nil || a.Approvals == nil || a.Interrupt == nil || a.Search == nil {
+			t.Errorf("%s capabilities = %+v, want every bit written (nil means nobody asked)", a.Name, a)
+			continue
+		}
+		if !*a.Send || *a.Watch || *a.Approvals || *a.Interrupt {
+			t.Errorf("%s capabilities = send:%v watch:%v approvals:%v interrupt:%v, want send only (the fakes have no watch/approvals)",
+				a.Name, *a.Send, *a.Watch, *a.Approvals, *a.Interrupt)
 		}
 	}
 }

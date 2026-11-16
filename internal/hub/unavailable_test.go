@@ -48,14 +48,35 @@ func TestAnUnavailableAgentIsExplainedNotInvented(t *testing.T) {
 		if !strings.Contains(got.Error, "/nobody/.claude") {
 			t.Fatalf("error = %q, want the opener's own words about the missing directory", got.Error)
 		}
-		// Every flag is false because there is no adapter to ask, not because
-		// the agent cannot do these things. A client must read Error first.
-		if got.Send || got.Watch || got.Approvals || got.Interrupt || got.Search {
-			t.Fatalf("capabilities = send:%v watch:%v approvals:%v interrupt:%v search:%v, want all false next to an error",
-				got.Send, got.Watch, got.Approvals, got.Interrupt, got.Search)
+		// No adapter was ever opened, so nothing was asked: every capability
+		// key is **absent** from the JSON, not written as false (M90-S7). A
+		// plain false is a claim — "asked and it cannot" — about an adapter
+		// that was never constructed.
+		var raw struct {
+			Agents []map[string]json.RawMessage `json:"agents"`
 		}
-		if got.Expand != nil {
-			t.Fatalf("expand = %v, want the key absent: no adapter was ever opened to be asked", *got.Expand)
+		if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+			t.Fatalf("agents body is not JSON: %v", err)
+		}
+		var dead map[string]json.RawMessage
+		for _, a := range raw.Agents {
+			var name string
+			_ = json.Unmarshal(a["name"], &name)
+			if name == "claude" {
+				dead = a
+			}
+		}
+		if dead == nil {
+			t.Fatalf("agents = %s, want the named agent listed even though it could not be opened", rec.Body.String())
+		}
+		for _, key := range []string{"send", "watch", "approvals", "interrupt", "search", "expand"} {
+			if v, ok := dead[key]; ok {
+				t.Errorf("the unavailable agent wrote %q = %s, want the key absent: no adapter was opened to be asked", key, v)
+			}
+		}
+		if got.Send != nil || got.Watch != nil || got.Approvals != nil || got.Interrupt != nil || got.Search != nil {
+			t.Fatalf("capabilities = send:%v watch:%v approvals:%v interrupt:%v search:%v, want all nil next to an error",
+				got.Send, got.Watch, got.Approvals, got.Interrupt, got.Search)
 		}
 	})
 

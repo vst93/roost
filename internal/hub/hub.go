@@ -782,13 +782,19 @@ type agentsResponse struct {
 }
 
 type agentInfo struct {
-	Name      string `json:"name"`
-	Primary   bool   `json:"primary"`
-	Send      bool   `json:"send"`
-	Watch     bool   `json:"watch"`
-	Approvals bool   `json:"approvals"`
-	Interrupt bool   `json:"interrupt"`
-	Search    bool   `json:"search"`
+	Name    string `json:"name"`
+	Primary bool   `json:"primary"`
+	// The capability bits are tri-state on the wire (M90-S7): true is "the hub
+	// asked the adapter and it can", false is "asked and it cannot", and the
+	// key being absent is "nobody got to ask". The third case is the whole
+	// reason they are pointers — an unavailable agent (Error below) has no
+	// adapter behind it, and a plain bool would have written `"send":false`,
+	// which is a claim about an adapter nobody has seen.
+	Send      *bool `json:"send,omitempty"`
+	Watch     *bool `json:"watch,omitempty"`
+	Approvals *bool `json:"approvals,omitempty"`
+	Interrupt *bool `json:"interrupt,omitempty"`
+	Search    *bool `json:"search,omitempty"`
 	// Expand: this adapter's reads cut long tool bodies, so expand=1 is a
 	// second, different read rather than the same one twice (M60-B9). For an
 	// agent that opened it is always written (true or false): a hub that answers
@@ -797,12 +803,15 @@ type agentInfo struct {
 	// it for exactly that reason (M84-C18).
 	Expand *bool `json:"expand,omitempty"`
 	// Error is set when the agent was named but could not be opened (M84-C18).
-	// The capability flags below are then all false **because there is no
-	// adapter to ask**, not because the agent cannot do those things — a client
-	// must read this field first. Expand is omitted in that case: false would
-	// be a claim about an adapter nobody has seen.
+	// An agent with this set carries **no capability key at all** — not one of
+	// them is false, because there is no adapter to ask. A client that reads a
+	// flag before this field sees silence, which is the truth.
 	Error string `json:"error,omitempty"`
 }
+
+// capability is how a bit that *was* asked gets onto the wire: false is an
+// answer and must be written, so the pointer is never nil for an open adapter.
+func capability(v bool) *bool { return &v }
 
 func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 	list := make([]agentInfo, 0, len(s.agents)+1)
@@ -815,8 +824,9 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 
 func infoOf(sv *surface, primary bool) agentInfo {
 	if sv.backend.Err != nil {
-		// The opener's own words, nothing invented: no capability flags, no
-		// expand answer. Every endpoint for this agent answers 503 with it.
+		// The opener's own words, nothing invented: no capability key at all
+		// (not even a false one), no expand answer. Every endpoint for this
+		// agent answers 503 with it.
 		return agentInfo{Name: sv.name, Primary: primary, Error: sv.backend.Err.Error()}
 	}
 	expand := false
@@ -829,11 +839,11 @@ func infoOf(sv *surface, primary bool) agentInfo {
 	return agentInfo{
 		Name:      sv.name,
 		Primary:   primary,
-		Send:      sv.backend.Sender != nil,
-		Watch:     sv.backend.Watch != nil,
-		Approvals: sv.backend.Approvals != nil,
-		Interrupt: sv.backend.Interrupter != nil,
-		Search:    sv.backend.Searcher != nil,
+		Send:      capability(sv.backend.Sender != nil),
+		Watch:     capability(sv.backend.Watch != nil),
+		Approvals: capability(sv.backend.Approvals != nil),
+		Interrupt: capability(sv.backend.Interrupter != nil),
+		Search:    capability(sv.backend.Searcher != nil),
 		Expand:    &cut,
 	}
 }
