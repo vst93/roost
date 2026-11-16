@@ -35,6 +35,14 @@ on:
     branches:
       - main
 
+# Two pushes in a row should not mean two chromiums: the older run is answering
+# a question nobody asks any more. Cancelling it is the same choice `dist.yml`
+# makes by not running on push at all, applied to a job that is cheap enough to
+# run on every commit.
+concurrency:
+  group: browser-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
