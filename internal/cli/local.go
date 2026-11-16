@@ -27,7 +27,7 @@ func cmdConnect(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("connect", flag.ContinueOnError)
 	var cf commonFlags
 	cf.register(fs)
-	if err := fs.Parse(args); err != nil {
+	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
 	if cf.agent != "" && cf.agent != hermes.AgentName {
@@ -150,7 +150,7 @@ func cmdSessions(ctx context.Context, args []string) error {
 	hf.register(fs)
 	fs.IntVar(&limit, "limit", 0, "maximum sessions (0 = all)")
 	fs.BoolVar(&background, "include-background", false, "also list cron/subagent sessions")
-	if err := fs.Parse(args); err != nil {
+	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
 	if hf.url != "" {
@@ -210,7 +210,7 @@ func cmdTranscript(ctx context.Context, args []string) error {
 	fs.Int64Var(&sinceID, "since-id", 0, "resume after this messages.id cursor")
 	fs.IntVar(&limit, "limit", 0, "maximum message rows (0 = all)")
 	fs.BoolVar(&expand, "expand", false, "return full tool bodies instead of the display prefix")
-	if err := fs.Parse(args); err != nil {
+	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
 	if id == "" {
@@ -249,7 +249,7 @@ func cmdSearch(ctx context.Context, args []string) error {
 	fs.StringVar(&query, "q", "", "search keyword (required)")
 	fs.IntVar(&limit, "limit", hermes.DefaultSearchLimit, "maximum hits")
 	fs.StringVar(&source, "source", "", "keep only hits from this session source (e.g. cli, feishu)")
-	if err := fs.Parse(args); err != nil {
+	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
 	if query == "" {
@@ -313,7 +313,7 @@ func cmdSend(ctx context.Context, args []string) error {
 	fs.BoolVar(&dryRun, "dry-run", false, "print the child command line instead of running it")
 	fs.StringVar(&probeWS, "probe-workspace", "", "herdr only: the workspace id whose panes roost may type into (required for --agent herdr)")
 	fs.StringVar(&codexEx, "codex-bin", "", "codex executable (default: $CODEX_BIN, then codex on PATH)")
-	if err := fs.Parse(args); err != nil {
+	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
 	// The flag-level check duplicates the adapter's own validation on purpose:
@@ -453,7 +453,7 @@ func cmdInterrupt(ctx context.Context, args []string) error {
 	cf.register(fs)
 	hf.register(fs)
 	fs.StringVar(&id, "id", "", "session id whose turn should stop (required)")
-	if err := fs.Parse(args); err != nil {
+	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
 	if id == "" {

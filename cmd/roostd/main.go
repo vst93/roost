@@ -23,14 +23,18 @@ import (
 var version = "0.9.0-m7h1"
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	err := run(os.Args[1:])
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "roostd: "+err.Error())
-		os.Exit(1)
+	}
+	if code := cli.ExitCode(err); code != 0 {
+		os.Exit(code)
 	}
 }
 
 // run is the assembly seam: it hands the link-time stamp to internal/cli and
-// returns the same error main prints.
+// returns the same error main prints and turns into an exit code (0 ok, 2 the
+// command line could not be read, 1 it ran and failed — internal/cli/flags.go).
 func run(args []string) error {
 	cli.Version = version
 	return cli.Run(args)

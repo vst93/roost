@@ -52,7 +52,7 @@ func cmdServe(ctx context.Context, args []string) error {
 	fs.DurationVar(&sendTimeout, "send-timeout", hub.DefaultSendTimeout, "default bound for one synchronous send")
 	fs.DurationVar(&heartbeat, "heartbeat", hub.DefaultHeartbeat, "SSE heartbeat interval")
 	fs.DurationVar(&rotateGrace, "rotate-grace", hub.DefaultRotateGrace, "how long the replaced token keeps working after a rotation (0 = no grace)")
-	if err := fs.Parse(args); err != nil {
+	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {

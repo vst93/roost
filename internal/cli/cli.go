@@ -47,6 +47,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -66,8 +67,8 @@ var Version = "0.9.0-m7h1"
 // Run dispatches one roostd command line.
 func Run(args []string) error {
 	if len(args) == 0 {
-		usage()
-		return errors.New("missing subcommand")
+		usage(os.Stderr)
+		return &usageError{errors.New("missing subcommand")}
 	}
 	cmd, rest := args[0], args[1:]
 	ctx := context.Background()
@@ -99,16 +100,20 @@ func Run(args []string) error {
 		fmt.Println("roostd " + Version)
 		return nil
 	case "-h", "--help", "help":
-		usage()
+		// The text is the answer, so it goes to stdout and exits 0 (M81-C17):
+		// `roostd --help | less` used to be empty.
+		usage(os.Stdout)
 		return nil
 	default:
-		usage()
-		return fmt.Errorf("unknown subcommand %q", cmd)
+		usage(os.Stderr)
+		return &usageError{fmt.Errorf("unknown subcommand %q", cmd)}
 	}
 }
 
-func usage() {
-	fmt.Fprint(os.Stderr, `roostd — roost hub (hermes over its service API | codex | herdr)
+// usage writes the long prose help. w is stdout for an explicit help request and
+// stderr for a complaint, so one body serves both.
+func usage(w io.Writer) {
+	fmt.Fprint(w, `roostd — roost hub (hermes over its service API | codex | herdr)
 
   roostd connect    --agent hermes [--hermes-url U] [--hermes-token T] [--json]
   roostd sessions   --agent hermes|codex|herdr|claude --json [--limit N] [--include-background]

@@ -31,7 +31,7 @@ func cmdApprovals(ctx context.Context, args []string) error {
 	fs.StringVar(&hubURL, "hub", "", "hub base URL, e.g. http://127.0.0.1:7799 (required)")
 	fs.StringVar(&token, "token", "", "hub bearer token (default: $ROOST_HUB_TOKEN)")
 	fs.StringVar(&agentName, "agent", "", "which agent the hub serves (default: its primary; see `roostd agents`)")
-	if err := fs.Parse(args); err != nil {
+	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
 	if hubURL == "" {
@@ -74,7 +74,7 @@ func cmdApprove(ctx context.Context, args []string) error {
 	fs.StringVar(&choice, "choice", "", "approval choice, e.g. once|session|always|deny")
 	fs.Var(&answer, "answer", "clarify answer as qid=text, repeatable")
 	fs.StringVar(&value, "value", "", "value for a sudo/secret prompt (mutually exclusive with --choice/--answer)")
-	if err := fs.Parse(args); err != nil {
+	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
 	set := 0
@@ -161,7 +161,7 @@ func cmdAgents(ctx context.Context, args []string) error {
 	)
 	fs.StringVar(&hubURL, "hub", "", "hub base URL, e.g. http://127.0.0.1:7799 (required)")
 	fs.StringVar(&token, "token", "", "hub bearer token (default: $ROOST_HUB_TOKEN)")
-	if err := fs.Parse(args); err != nil {
+	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
 	if hubURL == "" {
@@ -188,8 +188,20 @@ func cmdToken(ctx context.Context, args []string) error {
 	switch args[0] {
 	case "rotate":
 		return cmdTokenRotate(ctx, args[1:])
+	case "-h", "--help", "help":
+		// token has its own action router, so --help used to land in the default
+		// branch and read `token: unknown action "--help"` (M81-C17).
+		fmt.Fprint(os.Stdout, `Usage of token:
+
+  roostd token rotate --hub http://127.0.0.1:7799 [--token T]
+
+rotate replaces the hub's bearer token; the old one keeps working for the
+hub's --rotate-grace window (default 5m). "roostd token rotate --help" lists
+that action's flags.
+`)
+		return nil
 	default:
-		return fmt.Errorf("token: unknown action %q (supported: rotate)", args[0])
+		return &usageError{fmt.Errorf("token: unknown action %q (supported: rotate)", args[0])}
 	}
 }
 
@@ -204,7 +216,7 @@ func cmdTokenRotate(ctx context.Context, args []string) error {
 	)
 	fs.StringVar(&hubURL, "hub", "", "hub base URL, e.g. http://127.0.0.1:7799 (required)")
 	fs.StringVar(&token, "token", "", "current hub bearer token (default: $ROOST_HUB_TOKEN)")
-	if err := fs.Parse(args); err != nil {
+	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
 	if hubURL == "" {
