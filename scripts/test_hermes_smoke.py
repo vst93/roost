@@ -26,7 +26,9 @@ class HermesSmoke(unittest.TestCase):
         (self.original / "sentinel").write_text("unchanged")
         self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ["PATH"],
                         HERMES_HOME=str(self.original), HERMES_PROFILE="user-profile",
-                        SMOKE_TEST_ROOT=str(self.root))
+                        SMOKE_TEST_ROOT=str(self.root), OPENAI_API_KEY="fixture-only-model-key")
+        for name in ("HERMES_RUNTIME_DIR", "HERMES_INSTALL_ROOT", "__HERMES_ACTIVATED"):
+            self.env.pop(name, None)
         self.program("ss", "#!/bin/sh\nexit 0\n")
         self.program("go", '''#!/usr/bin/env python3
 import os, pathlib, shutil, sys
@@ -37,10 +39,18 @@ out.chmod(0o700)
         self.program("hermes", '''#!/usr/bin/env python3
 import json, os, pathlib, subprocess, time
 root = pathlib.Path(os.environ['SMOKE_TEST_ROOT'])
+for name in ('HERMES_RUNTIME_DIR', 'HERMES_INSTALL_ROOT', '__HERMES_ACTIVATED'):
+    inherited = os.environ.get(name)
+    if inherited:
+        # Simulate a runtime writing to inherited installation state. This is
+        # always a fixture directory, never the user's real Hermes installation.
+        assert pathlib.Path(inherited).resolve().is_relative_to(root.resolve())
+        (pathlib.Path(inherited).parent / 'escaped-write').touch()
 child = subprocess.Popen(['sleep', '120'])
 (root / 'runtime.json').write_text(json.dumps({
     'home': os.environ['HERMES_HOME'], 'cwd': os.getcwd(),
-    'profile': os.environ.get('HERMES_PROFILE'), 'child': child.pid}))
+    'profile': os.environ.get('HERMES_PROFILE'), 'child': child.pid,
+    'model_key': os.environ.get('OPENAI_API_KEY')}))
 print('HERMES_BACKEND_READY', flush=True)
 while True: time.sleep(1)
 ''')
@@ -100,6 +110,20 @@ elif cmd == 'send':
         result = self.run_probe("--skip-turn")
         self.assertIn("empty isolated home", result.stdout)
         self.assertIn("0 failed", result.stdout)
+
+    def test_inherited_installation_paths_cannot_escape_temporary_home(self):
+        # setUp cleared these, so each subcase proves one escape route.
+        names = ("HERMES_RUNTIME_DIR", "HERMES_INSTALL_ROOT", "__HERMES_ACTIVATED")
+        for name in names:
+            with self.subTest(variable=name):
+                self.env[name] = str(self.original / "installation-state")
+                try:
+                    self.run_probe("--skip-turn")
+                    state = json.loads((self.root / "runtime.json").read_text())
+                    self.assertEqual(state["model_key"], "fixture-only-model-key")
+                finally:
+                    self.env.pop(name)
+                    (self.original / "escaped-write").unlink(missing_ok=True)
 
     def test_cli_error_with_empty_array_is_failure(self):
         result = self.run_probe("--skip-turn", mode="sessions-error", success=False)

@@ -45,9 +45,12 @@ def main():
         (root / "home").mkdir(mode=0o700)
         (root / "work").mkdir(mode=0o700)
         env = os.environ.copy()
-        # Inherited profile/config overrides must not escape the fresh home.
+        # Profile/config and installation/activation overrides can point outside
+        # HERMES_HOME. Let the CLI resolve its own installation for this run;
+        # never carry a caller's runtime state into the throwaway instance.
         for name in ("HERMES_PROFILE", "HERMES_CONFIG", "HERMES_ENV",
-                     "HERMES_CONFIG_PATH", "HERMES_ENV_PATH"):
+                     "HERMES_CONFIG_PATH", "HERMES_ENV_PATH",
+                     "HERMES_RUNTIME_DIR", "HERMES_INSTALL_ROOT", "__HERMES_ACTIVATED"):
             env.pop(name, None)
         env.update(HERMES_HOME=str(root / "home"), TMPDIR=str(root),
                    PYTHONDONTWRITEBYTECODE="1", PYTHONPYCACHEPREFIX=str(root / "pycache"))

@@ -78,8 +78,11 @@ R1 的原始提交仅含 README、POSITIONING、PLAN 与当轮报告；[M122-R16
 
 ## 实施与验收状态（2026-11-17）
 
-下表逐项对应定位契约的验收要求；证据固定到实际执行轮次，最新 Go 门禁见 [M125-R19](M125-R19.md)，D0 文档同步见 [M120-R14](M120-R14.md)，旧架构撤销记录见 [M119-R13](M119-R13.md)，默认选择核查见 [M118-R12](M118-R12.md)，core 接入核查见 [M117-R11](M117-R11.md)，远端验收见 [M116-R10](M116-R10.md)，本地运行环境预检见 [R17 作用域纠正](M123-R17.md)（修正 [R9](M115-R9.md) 的推论）、[R18 应用依赖抽查](M124-R18.md)与 [R19 失败退出检查](M125-R19.md)。
+下表逐项对应定位契约的验收要求；证据固定到实际执行轮次，最新 Go 门禁见 [M126-R20](M126-R20.md)，D0 文档同步见 [M120-R14](M120-R14.md)，旧架构撤销记录见 [M119-R13](M119-R13.md)，默认选择核查见 [M118-R12](M118-R12.md)，core 接入核查见 [M117-R11](M117-R11.md)，远端验收见 [M116-R10](M116-R10.md)，本地运行环境预检见 [R17 作用域纠正](M123-R17.md)（修正 [R9](M115-R9.md) 的推论）、[R18 应用依赖抽查](M124-R18.md)与 [R19 失败退出检查](M125-R19.md)。
 Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收。
+
+[R20](M126-R20.md) 修复 smoke supervisor 继承安装 / 激活路径的隔离缺口，
+三条路径的失败回归与全部七项探针测试通过；不构成真实服务启动或模型 turn 验收。
 
 | 判据 | 可追溯证据 | 验收范围 / 缺口 |
 |---|---|---|
@@ -88,7 +91,7 @@ Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收�
 | Codex `send:false`，新建与续发均 501、适配器零发送调用 | [真实 Codex 装配用例](../internal/cli/codex_readonly_test.go)；[R8](M114-R8.md) | R8 全量测试通过；同时覆盖本地 CLI 拒绝发送 |
 | Codex sessions / transcript / expand 逐字节不变 | [只读对拍脚本](../scripts/codex-readonly-check.py)；[R2](M108-R2.md)；[R8 复跑](M114-R8.md) | R8 用下方命令对比删除前版本与当前版本，隔离样本的三路输出、内容与 mtime 均保持 |
 | 临时加回 `CapSend` 必须使能力与 501 用例变红 | [R2 变体记录](M108-R2.md) | R2 已验证并还原；另验证了 herdr 允许入口改为启动 Codex 时 D0 变红；R8 未改源码重做 |
-| Go build / 无 CGO build / vet / test、数据库引用 0、race | [R19 门禁](M125-R19.md)；[R11 race](M117-R11.md) | R19 四项 Go 门禁与引用检查通过；全量 race 最近在 R11 通过 |
+| Go build / 无 CGO build / vet / test、数据库引用 0、race | [R20 门禁](M126-R20.md) | R20 四项 Go 门禁、引用检查与全量 race 通过（race 多数包命中缓存） |
 | `serve --agent hermes --agent herdr` 可启动 | [R2 双接入记录](M108-R2.md) | R2 返回两项且均 `send:true`；启动成功不证明各运行时完整 turn 成功 |
 | Hermes 真 send / search / interrupt | [R10 远端实测](M116-R10.md)；[隔离探针](../scripts/hermes-smoke.sh)；[R17 环境作用域检查](M123-R17.md)；[R18 应用依赖抽查](M124-R18.md) | **远端已验**：专用新会话回复 OK，搜索唯一标记命中，运行中的 terminal 被中断并返回 exit 130；**本地隔离 smoke 待验**：R17 / R18 确认临时 home 无 PM 选择与应用环境记录，用户安装的 PM 检查及六项应用依赖导入通过；仍须准备完整隔离环境与模型凭据，不重试原有超时或重做双认证 |
 | herdr TUI 真 list / read / prompt | [显式目标探针](../scripts/herdr-smoke.py)；[R5](M111-R5.md) | list / read 已通过；**prompt 待验**，缺独立测试 workspace / pane，不能向用户工作 pane 发送 |
