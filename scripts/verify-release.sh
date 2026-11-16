@@ -23,8 +23,8 @@
 #   * a platform missing from the release (nine of ten looks complete from outside)
 #   * an asset whose sha256 differs from SHA256SUMS — i.e. the download is not the build
 #   * a SHA256SUMS/manifest row that disagrees with the file next to it
-#   * an archive that opens but does not contain what it claims (a .app with no
-#     executable mode, a thin binary called "universal", a zip with no .exe, an
+#   * an archive that opens but does not contain what it claims (a .app with bad
+#     launch metadata or no exec bit, a thin binary called "universal", a zip with no .exe, an
 #     apk with no manifest, a web bundle with no wasm)
 #   * the incremental-install .idsig / the .aab: not downloads, not shipped
 set -euo pipefail
@@ -239,11 +239,16 @@ check_native() {
 	return 1
 }
 
-# mac: the bundle must unpack, the executable bit must have survived the
-# upload round-trip, and the binary must really hold both architectures.
+# mac: launch metadata must match the release, the executable bit must have
+# survived the upload round-trip, and the binary must hold both architectures.
 mac="$dir/roost-$version-mac-universal.zip"
 if [ -s "$mac" ]; then
 if unzip -q "$mac" -d "$work/mac" 2>/dev/null; then
+	if detail=$(python3 "$repo_root/scripts/verify-macos-bundle.py" "$work/mac/roost.app" 2>&1); then
+		ok "$detail"
+	else
+		bad "$detail"
+	fi
 	bin="$work/mac/roost.app/Contents/MacOS/roost"
 	if [ ! -f "$bin" ]; then
 		bad "the mac zip has no roost.app/Contents/MacOS/roost"

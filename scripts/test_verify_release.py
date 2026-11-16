@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Release header regressions; fixtures are headers, not runnable applications."""
+"""Release regressions; fixtures are headers and metadata, not runnable apps."""
 
 import hashlib
 import importlib.util
 import io
 import json
 from pathlib import Path
+import plistlib
 import struct
 import subprocess
 import tarfile
@@ -18,7 +19,25 @@ SCRIPTS = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("native", SCRIPTS / "verify-native.py")
 native = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(native)
-VERSION = json.loads((SCRIPTS.parent / "app/asuka.json").read_text())["version"]
+CONFIG = json.loads((SCRIPTS.parent / "app/asuka.json").read_text())
+VERSION = CONFIG["version"]
+
+
+def mac_plist(**overrides):
+    values = {
+        "CFBundleExecutable": CONFIG["name"],
+        "CFBundleIdentifier": CONFIG["id"],
+        "CFBundlePackageType": "APPL",
+        "CFBundleShortVersionString": VERSION,
+        "CFBundleVersion": str(CONFIG["build"]),
+    }
+    values.update(overrides)
+    return plistlib.dumps(values)
+
+
+def mac_members(binary=None, plist=None):
+    return {"roost.app/Contents/MacOS/roost": fat() if binary is None else binary,
+            "roost.app/Contents/Info.plist": mac_plist() if plist is None else plist}
 
 
 def macho(arch):
@@ -122,7 +141,7 @@ class ReleaseArchives(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.asset = lambda name: self.root / name.replace("VERSION", VERSION)
         zip_asset(self.asset("roost-VERSION-mac-universal.zip"),
-                  {"roost.app/Contents/MacOS/roost": fat()})
+                  mac_members())
         for arch in ("amd64", "arm64"):
             zip_asset(self.asset(f"roost-VERSION-windows-{arch}.zip"), {"roost.exe": pe(arch)})
             tar_asset(self.asset(f"roost-VERSION-linux-{arch}.tar.gz"), {"app/bin/roost": elf(arch)})
@@ -152,6 +171,51 @@ class ReleaseArchives(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("RELEASE_VERIFY=PASS", result.stdout)
 
+    def test_missing_mac_plist(self):
+        zip_asset(self.asset("roost-VERSION-mac-universal.zip"),
+                  {"roost.app/Contents/MacOS/roost": fat()})
+        self.assert_rejected("Contents/Info.plist is missing")
+
+    def test_unreadable_mac_plist(self):
+        for content in (b"not a plist", b"<?xml version='1.0'?><plist><dict>"):
+            with self.subTest(content=content):
+                zip_asset(self.asset("roost-VERSION-mac-universal.zip"),
+                          mac_members(plist=content))
+                self.assert_rejected("Contents/Info.plist cannot be parsed")
+
+    def test_mac_plist_must_be_a_dictionary(self):
+        zip_asset(self.asset("roost-VERSION-mac-universal.zip"),
+                  mac_members(plist=plistlib.dumps(["roost"])))
+        self.assert_rejected("Info.plist must contain a dictionary")
+
+    def test_mac_plist_contract(self):
+        for key, value in (
+            ("CFBundleExecutable", "missing"),
+            ("CFBundleExecutable", "../roost"),
+            ("CFBundleIdentifier", "dev.other.app"),
+            ("CFBundlePackageType", "BNDL"),
+            ("CFBundleShortVersionString", "99.99.99"),
+            ("CFBundleVersion", "999999"),
+        ):
+            with self.subTest(key=key, value=value):
+                zip_asset(self.asset("roost-VERSION-mac-universal.zip"),
+                          mac_members(plist=mac_plist(**{key: value})))
+                self.assert_rejected(f"Info.plist {key}:")
+
+    def test_mac_plist_missing_executable_key(self):
+        values = plistlib.loads(mac_plist())
+        del values["CFBundleExecutable"]
+        zip_asset(self.asset("roost-VERSION-mac-universal.zip"),
+                  mac_members(plist=plistlib.dumps(values)))
+        self.assert_rejected("Info.plist CFBundleExecutable:")
+
+    def test_binary_mac_plist_passes(self):
+        content = plistlib.dumps(plistlib.loads(mac_plist()), fmt=plistlib.FMT_BINARY)
+        zip_asset(self.asset("roost-VERSION-mac-universal.zip"), mac_members(plist=content))
+        result = self.run_verify()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("RELEASE_VERIFY=PASS", result.stdout)
+
     def test_swapped_windows_app(self):
         zip_asset(self.asset("roost-VERSION-windows-arm64.zip"), {"roost.exe": pe("amd64")})
         self.assert_rejected("expected windows/arm64, found windows/amd64")
@@ -171,7 +235,7 @@ class ReleaseArchives(unittest.TestCase):
     def test_duplicate_universal_slice(self):
         data = bytearray(fat())
         struct.pack_into(">I", data, 28, 0x01000007)
-        zip_asset(self.asset("roost-VERSION-mac-universal.zip"), {"roost.app/Contents/MacOS/roost": data})
+        zip_asset(self.asset("roost-VERSION-mac-universal.zip"), mac_members(binary=data))
         self.assert_rejected("duplicate Mach-O architecture")
 
     def test_missing_roostd_is_not_reported_as_six_successes(self):
