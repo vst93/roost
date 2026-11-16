@@ -80,6 +80,23 @@ func (c Cap) String() string {
 // tell "you typed the wrong id" from "the agent failed".
 var ErrNoRequest = errors.New("no pending request")
 
+// NoBody is "this session is listed, but there is nothing to read": the record
+// that named it exists, the conversation body it should point at does not. It
+// is a fact about the agent's files, not a failure of the thing behind the hub,
+// so the hub answers 404 not_found rather than 502 upstream_error (M92-S9).
+//
+// It is a type rather than a sentinel because the sentence is the value: only
+// the adapter knows which files it checked (Claude Code's history.jsonl vs
+// transcripts/), and that sentence is what a person needs to see verbatim. The
+// hub therefore forwards Msg unchanged, with no status prefix added.
+type NoBody struct {
+	// Msg is what the person reads: it names the session and the files, and it
+	// says why the listing and the body can disagree.
+	Msg string
+}
+
+func (e *NoBody) Error() string { return e.Msg }
+
 // Interrupter stops the turn a session is running. CapInterrupt advertises it;
 // it is a separate interface so read-only adapters are not forced to grow a
 // method that can only return "unsupported".

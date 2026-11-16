@@ -159,9 +159,9 @@ func (a *Adapter) noTranscript(id, path string) error {
 			}
 		}
 	}
-	return fmt.Errorf("claude: session %q has no transcript: %s does not exist and no file of that name is under %s (%d transcript file(s) in %s); "+
+	return &agent.NoBody{Msg: fmt.Sprintf("claude: session %q has no transcript: %s does not exist and no file of that name is under %s (%d transcript file(s) in %s); "+
 		"history.jsonl records the prompt, not the conversation body — that session is listable and readable-by-id only if Claude Code wrote one",
-		id, path, a.projects, known, a.transcripts)
+		id, path, a.projects, known, a.transcripts)}
 }
 
 // expand maps one transcript line to zero or more normalized events. full

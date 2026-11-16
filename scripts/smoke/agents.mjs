@@ -10,6 +10,53 @@ const {
   bodyText, waitForText, waitGone, hasLine, press, pressLabel, pressRow, pressAgent,
   pressFold, foldLabels, hubJSON,
 } = ctx;
+
+  // readableSession returns {id,title} of the first of this agent's listed
+  // sessions the hub can actually read (M92-S9). A listed session may have no
+  // body — Claude Code writes history.jsonl before, and sometimes without, a
+  // transcript — and the hub answers that 404 not_found. One probe per id, so a
+  // long list costs a handful of reads; no title means there is no row to press.
+  async function readableSession(name) {
+    const list = await hubJSON(`/api/v1/agents/${name}/sessions`);
+    if (list.status !== 200) return null;
+    let parsed;
+    try {
+      parsed = JSON.parse(list.body);
+    } catch {
+      return null;
+    }
+    const sessions = Array.isArray(parsed) ? parsed : parsed.sessions || [];
+    for (const s of sessions.slice(0, 8)) {
+      if (!s.id || !s.title) continue;
+      const read = await hubJSON(`/api/v1/agents/${name}/sessions/${encodeURIComponent(s.id)}/transcript?limit=1`);
+      if (read.status === 200) return { id: s.id, title: s.title };
+    }
+    return null;
+  }
+
+  // pressRowTitled presses the row whose title line starts with `title`. The
+  // sidebar cuts long titles, so only the first 16 runes are compared.
+  async function pressRowTitled(page, title) {
+    const want = [...String(title).trim()].slice(0, 16).join('');
+    if (!want) return '';
+    return page.evaluate((want) => {
+      for (const el of document.querySelectorAll('div[role=button]')) {
+        const t = el.textContent.trim().split('\n')[0].trim();
+        if (!t || !t.startsWith(want)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        const at = {
+          bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, button: 0,
+          pointerType: 'mouse', clientX: r.left + r.width / 2, clientY: r.top + r.height / 2,
+        };
+        el.dispatchEvent(new PointerEvent('pointerdown', at));
+        el.dispatchEvent(new PointerEvent('pointerup', at));
+        el.dispatchEvent(new MouseEvent('click', at));
+        return t;
+      }
+      return '';
+    }, want);
+  }
   // --- the hub's other adapters, and the search field, driven for real ------
   // M20-H11 (agent switch) and M23-S2 (search) shipped with uitest-only proof.
   // The browser adds what a fake host cannot: the prefixed paths through CORS,
@@ -65,11 +112,18 @@ const {
     );
 
     // A transcript on the prefixed path: the same CORS + bearer route as the
-    // bare one, but through a name.
+    // bare one, but through a name. M92-S9: a session the adapter *lists* may
+    // have no body at all — Claude Code writes history.jsonl before, and
+    // sometimes without, a transcript, so the hub answers 404 not_found for it
+    // (17 of the 18 sessions in the ~/.claude this was found on). Pressing such
+    // a row here would test that error path, not the prefixed read this block
+    // is about, and its 404 would show up below as an unexpected refusal. Ask
+    // the hub which listed session it can actually read, then press that row.
     if (switched) {
       await page.waitForTimeout(500);
+      const readable = await readableSession(other);
       const markT = seen.length;
-      const rowT = await pressRow(page);
+      const rowT = readable ? await pressRowTitled(page, readable.title) : await pressRow(page);
       let transcript = false;
       const untilT = Date.now() + 20000;
       while (Date.now() < untilT) {
@@ -79,7 +133,11 @@ const {
         }
         await page.waitForTimeout(150);
       }
-      log(transcript, `a ${other} session opens over its own prefix`, rowT.slice(0, 40));
+      log(
+        transcript,
+        `a ${other} session opens over its own prefix`,
+        `${rowT.slice(0, 40)}${readable ? '' : ' (no listed session has a body)'}`,
+      );
 
       // The switch is a fact about the channel, and this channel never cuts:
       // with a codex transcript on screen it was there, here it must not be.

@@ -1304,9 +1304,9 @@ func oneLine(s string) string {
 
 // --- error + body helpers -------------------------------------------------
 
-// fail maps an adapter error to the spec's status codes: 404 not_found,
-// 400 bad_request, 503 service_unavailable (with a hint), 504 on timeout, 502
-// for everything else.
+// fail maps an adapter error to the spec's status codes: 404 not_found (unknown
+// session, or a listed session with no body), 400 bad_request, 503
+// service_unavailable (with a hint), 504 on timeout, 502 for everything else.
 //
 // sv is the surface whose backend produced the error: only it can explain a
 // refused credential, and only the primary agent's own words are true when two
@@ -1330,6 +1330,16 @@ func (s *Server) fail(w http.ResponseWriter, sv *surface, err error) {
 	var unavailable *UnavailableError
 	if errors.As(err, &unavailable) {
 		writeErrorHint(w, http.StatusServiceUnavailable, CodeUnavailable, err.Error(), unavailable.Hint)
+		return
+	}
+	// A listed session with no readable body (Claude Code writes history.jsonl
+	// before — and sometimes without — a transcript) is 404, not 502 (M92-S9).
+	// The adapter's sentence is forwarded byte for byte: it names the files it
+	// checked, and prefixing it with "not found:" would push that off the line a
+	// person reads first.
+	var noBody *agent.NoBody
+	if errors.As(err, &noBody) {
+		writeError(w, http.StatusNotFound, CodeNotFound, err.Error())
 		return
 	}
 	switch {

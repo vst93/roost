@@ -3,6 +3,7 @@ package claude
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -331,6 +332,12 @@ func TestTranscriptUnknownSessionSaysWhy(t *testing.T) {
 	_, _, err := a.Transcript(context.Background(), "s-1", agent.Cursor{}, 0)
 	if err == nil {
 		t.Fatalf("a history-only session has no transcript; the call must say so")
+	}
+	// M92-S9: the *type* is the wire contract — the hub answers 404 not_found
+	// for it instead of 502 upstream_error. A sentence alone cannot carry that.
+	var noBody *agent.NoBody
+	if !errors.As(err, &noBody) {
+		t.Fatalf("error %q is %T, want *agent.NoBody", err, err)
 	}
 	for _, want := range []string{"no transcript", "history.jsonl records the prompt", "1 transcript file(s)"} {
 		if !strings.Contains(err.Error(), want) {

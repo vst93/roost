@@ -525,6 +525,44 @@ func TestUpstreamErrors(t *testing.T) {
 	wantStatus(t, rec, http.StatusNotFound)
 }
 
+// M92-S9: a session the adapter *lists* but cannot read (Claude Code writes
+// history.jsonl before, and sometimes without, a transcript) used to fall into
+// the catch-all — 502 upstream_error, which says the agent failed. The status is
+// the only thing a client branches on, so the type, not the sentence, has to
+// carry the fact; and the sentence itself is forwarded byte for byte (no
+// "not found:" prefix, no "hub failed (404)" wrapper) because it names the
+// files the adapter checked. The 502 case stays for real agent failures, which
+// TestUpstreamErrors above keeps.
+func TestAListedSessionWithNoBodyIsNotFound(t *testing.T) {
+	const sentence = `claude: session "s-1" has no transcript: /home/u/.claude/transcripts/s-1.jsonl does not ` +
+		`exist and no file of that name is under /home/u/.claude/projects (1 transcript file(s) in /home/u/.claude/transcripts); ` +
+		`history.jsonl records the prompt, not the conversation body — that session is listable and readable-by-id only if Claude Code wrote one`
+	f := &fakeAdapter{
+		sessions:      fixtureSessions(),
+		transcriptErr: &agent.NoBody{Msg: sentence},
+	}
+	s := newServer(t, f, Options{})
+
+	rec := request(t, s, http.MethodGet, "/api/v1/sessions/s1/transcript", testToken, "", nil)
+	wantStatus(t, rec, http.StatusNotFound)
+	wantCode(t, rec, CodeNotFound)
+
+	env := decode[errorEnvelope](t, rec)
+	if env.Error.Message != sentence {
+		t.Fatalf("message = %q, want the adapter's sentence verbatim: %q", env.Error.Message, sentence)
+	}
+	if env.Error.Hint != "" {
+		t.Fatalf("hint = %q, want none: there is nothing to fix", env.Error.Hint)
+	}
+
+	// The prefixed route (a named agent) answers the same way: the mapping lives
+	// in fail(), not in one handler.
+	s2 := newServer(t, f, Options{})
+	rec = request(t, s2, http.MethodGet, "/api/v1/agents/hermes/sessions/s1/transcript", testToken, "", nil)
+	wantStatus(t, rec, http.StatusNotFound)
+	wantCode(t, rec, CodeNotFound)
+}
+
 // --- ⑥ CORS ---------------------------------------------------------------
 
 func TestCORS(t *testing.T) {
