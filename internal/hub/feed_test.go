@@ -1,6 +1,9 @@
 package hub
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // TestPublishAndDisconnectShareOneLock pins the fix for a hub-killing panic.
 //
@@ -57,5 +60,48 @@ func TestPublishAndDisconnectShareOneLock(t *testing.T) {
 		}
 	default:
 		t.Fatal("a fresh subscriber got no frame after the storm")
+	}
+}
+
+// TestAStaleProducerCannotTearDownItsSuccessor is the deterministic version of
+// the interleaving that made TestPublishAndDisconnectShareOneLock fail on CI
+// (run 43779091139) with "frame type = \"\"".
+//
+// When the last client leaves, the producer is cancelled; when a new client
+// arrives the feed starts a second producer. The cancelled one is still inside
+// produce() and its adapter channel is closed by the adapter moments later, so
+// it can leave through `ev, ok := <-ch` (!ok) instead of `<-ctx.Done()` — two
+// ready cases in one select, a coin flip. That path called f.finish(), which
+// closes *every* subscriber and stops the feed: the brand-new client's stream
+// died at birth because a dead producer was cleaning up. The window is one
+// scheduling decision wide, which is why the storm test only failed sometimes.
+func TestAStaleProducerCannotTearDownItsSuccessor(t *testing.T) {
+	w := newFakeWatcher()
+	f := newFeed(w, 256, 0)
+
+	for i := 0; i < 300; i++ {
+		first, err := f.subscribe(0)
+		if err != nil {
+			t.Fatalf("subscribe: %v", err)
+		}
+		first.exit() // linger 0: the producer is cancelled right here
+
+		next, err := f.subscribe(0)
+		if err != nil {
+			t.Fatalf("resubscribe: %v", err)
+		}
+		// Let the cancelled producer's channel close and the producer notice.
+		time.Sleep(time.Millisecond)
+
+		f.publish(frame{typ: "status", data: []byte("{}")})
+		select {
+		case fr := <-next.ch:
+			if fr.typ != "status" {
+				t.Fatalf("iteration %d: the successor's stream is dead (frame %#v)", i, fr)
+			}
+		default:
+			t.Fatalf("iteration %d: the successor got no frame", i)
+		}
+		next.exit()
 	}
 }

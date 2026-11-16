@@ -84,6 +84,11 @@ type feed struct {
 	newest  uint64  // id of the newest frame issued; 0 = none yet
 	hole    uint64  // ids <= hole may be missing (the producer restarted)
 	started bool
+	// gen identifies the running producer. Cancelling one and starting the next
+	// is not instantaneous from the old goroutine's point of view, so everything
+	// a producer does on its way out (the last frame, the cleanup) carries the
+	// generation it was started with and is ignored if it is no longer current.
+	gen     uint64
 	subs    map[uint64]chan frame
 	nextSub uint64
 	cancel  context.CancelFunc
@@ -152,7 +157,8 @@ func (f *feed) subscribe(lastID uint64) (*subscription, error) {
 		}
 		f.cancel = cancel
 		f.started = true
-		go f.produce(pctx, ch)
+		f.gen++
+		go f.produce(pctx, ch, f.gen)
 	}
 
 	sub := &subscription{ch: make(chan frame, subCap(f.keep))}
@@ -255,15 +261,19 @@ func (f *feed) stopLocked() {
 	}
 }
 
-// produce turns the adapter's channel into frames until the feed stops.
-func (f *feed) produce(ctx context.Context, ch <-chan proto.Event) {
+// produce turns the adapter's channel into frames until the feed stops. gen is
+// the incarnation that started this goroutine: a producer whose context was
+// cancelled races with its own channel closing (both cases of the select below
+// become ready), so leaving through the closed channel is normal and must not
+// tear down the producer that replaced it.
+func (f *feed) produce(ctx context.Context, ch <-chan proto.Event, gen uint64) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case ev, ok := <-ch:
 			if !ok {
-				f.finish()
+				f.finish(gen)
 				return
 			}
 			// An event that cannot be encoded is not sendable, and dropping it
@@ -272,7 +282,7 @@ func (f *feed) produce(ctx context.Context, ch <-chan proto.Event) {
 			if err != nil {
 				continue
 			}
-			f.publish(frame{typ: oneLine(string(ev.Type)), data: data})
+			f.publishFrom(gen, frame{typ: oneLine(string(ev.Type)), data: data})
 		}
 	}
 }
@@ -291,7 +301,23 @@ func (f *feed) produce(ctx context.Context, ch <-chan proto.Event) {
 func (f *feed) publish(fr frame) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.publishLocked(fr)
+}
 
+// publishFrom is publish on behalf of one producer: a frame that reaches the
+// feed after its producer was cancelled belongs to nobody, and delivering it
+// would put an event from the previous incarnation on the successor's ids.
+func (f *feed) publishFrom(gen uint64, fr frame) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.gen != gen {
+		return
+	}
+	f.publishLocked(fr)
+}
+
+// publishLocked is the fanout itself. Callers hold f.mu (see publish).
+func (f *feed) publishLocked(fr frame) {
 	f.newest++
 	fr.id = f.newest
 	if f.keep > 0 {
@@ -315,10 +341,15 @@ func (f *feed) publish(fr frame) {
 }
 
 // finish closes every subscriber when the producer ends, so each handler writes
-// its `: watch closed` and returns instead of holding a dead stream open.
-func (f *feed) finish() {
+// its `: watch closed` and returns instead of holding a dead stream open. Only
+// the current producer may do it: a cancelled one leaving through its closed
+// channel would otherwise close the stream of the client that just arrived.
+func (f *feed) finish(gen uint64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.gen != gen {
+		return
+	}
 	for key, ch := range f.subs {
 		delete(f.subs, key)
 		close(ch)
