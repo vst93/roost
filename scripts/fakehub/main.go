@@ -31,11 +31,18 @@
 // event feed; the smoke switches between them and asserts that a frame from the
 // agent the window is not looking at changes nothing on screen. Without the
 // flag the fixture is exactly what it was: one agent, one feed.
+//
+// --dead-agent NAME mounts an agent that could not be opened (M87-B19): the real
+// hub.Unavailable with an opener's sentence, which is what a local adapter looks
+// like when its directory is not there. The fixture's job is to keep the one
+// half no test can fake — a backend that answers 503 in its own words — while
+// the browser is asked what the sidebar draws and what the panel says.
 package main
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -93,6 +100,12 @@ const (
 	// approvalID and clarifyID are what the window must echo back. They are the
 	// service's ids, not roost's: a client that renames them answers the wrong
 	// request.
+	// deadReason is the opener's sentence, verbatim — the kind of thing
+	// os.Open says when ~/.claude is not there. The smoke reads it back out of
+	// /api/v1/agents and then looks for that same string on screen, so the
+	// criterion compares the hub's words with the pixels instead of comparing
+	// both with a copy in the test file (M87-B19).
+	deadReason = "open /tmp/roost-fake-home/.claude: no such file or directory"
 	approvalID = "req-approval"
 	clarifyID  = "req-clarify"
 	sudoID     = "req-sudo"
@@ -483,6 +496,7 @@ func main() {
 	token := flag.String("token", "", "bearer token clients must present (required)")
 	origin := flag.String("allow-origin", "", "CORS origin to allow, e.g. http://127.0.0.1:8479")
 	second := flag.String("second-agent", "", "mount a second scripted agent under this name (default: none)")
+	dead := flag.String("dead-agent", "", "mount an agent that could not be opened under this name (default: none)")
 	flag.Parse()
 
 	if *token == "" {
@@ -507,6 +521,17 @@ func main() {
 		secondFixture := newFixture(secondSessionID, *second, "the other agent's own work", proto.StatusIdle)
 		fixtures[*second] = secondFixture
 		mounted[*second] = backend{secondFixture}.hubBackend()
+	}
+	if *dead != "" {
+		if !hub.AgentNameOK(*dead) {
+			log.Fatalf("fakehub: --dead-agent %q is not a URL-safe agent name", *dead)
+		}
+		if *dead == primaryName || *dead == *second {
+			log.Fatalf("fakehub: --dead-agent %q collides with another agent", *dead)
+		}
+		// No fixture: a dead agent has no state to report, and giving it one
+		// would be the fixture inventing the thing under test.
+		mounted[*dead] = hub.Unavailable(errors.New(deadReason))
 	}
 
 	opt := hub.Options{
@@ -601,6 +626,9 @@ func main() {
 	log.Printf("fakehub: serving the real hub at http://%s (primary %s/%s, 3 pending requests)", *listen, primaryName, sessionID)
 	if *second != "" {
 		log.Printf("fakehub: mounted agent %s at /api/v1/agents/%s/ (session %s, idle)", *second, *second, secondSessionID)
+	}
+	if *dead != "" {
+		log.Printf("fakehub: mounted agent %s as unavailable — %s", *dead, deadReason)
 	}
 	if err := http.ListenAndServe(*listen, mux); err != nil {
 		log.Fatalf("fakehub: %v", err)

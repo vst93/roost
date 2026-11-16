@@ -120,6 +120,7 @@ export function makeLib(cfg) {
           ? [
               '--listen', `127.0.0.1:${cfg.hubPort}`, '--token', cfg.token, '--allow-origin', cfg.origin,
               ...(cfg.fakeSecond ? ['--second-agent', cfg.fakeSecond] : []),
+              ...(cfg.fakeDead ? ['--dead-agent', cfg.fakeDead] : []),
             ]
           : [
               'serve',
@@ -283,6 +284,9 @@ export function makeLib(cfg) {
       // are pressable too: a row picker that grabbed one would switch cfg.agents
       // instead of opening a session.
       ...(cfg.servedAgents.length > 1 ? cfg.servedAgents : []),
+      // A dead agent's row carries its reason in the label (M86-B18), so the
+      // name alone would not match and the picker would switch agents instead.
+      ...(cfg.fakeDead ? [`${cfg.fakeDead} (unavailable)`] : []),
     ]);
   }
 

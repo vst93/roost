@@ -66,6 +66,7 @@ import { hermes as hermesPass } from './smoke/hermes.mjs';
 import { hermesCards as hermesCardsPass } from './smoke/hermes-cards.mjs';
 import { panel as panelPass } from './smoke/panel.mjs';
 import { agents as agentsPass } from './smoke/agents.mjs';
+import { deadagent as deadagentPass } from './smoke/deadagent.mjs';
 // playwright is installed globally on this machine (npm -g), and ESM does not
 // honour NODE_PATH; fall back to the global path before giving up.
 let chromium;
@@ -107,11 +108,14 @@ const fakeHub = argv.includes('--fake-hub');
 // --second-agent): two surfaces, two feeds, one window. It is how the browser
 // can be asked whose feed a frame belongs to (M37-B6).
 const fakeSecond = fakeHub ? arg('fake-hub-second', '') : '';
+// --fake-hub-dead NAME mounts an agent that could not be opened (M87-B19): the
+// sidebar row, the 503 and the opener's sentence, all in the browser.
+const fakeDead = fakeHub ? arg('fake-hub-dead', '') : '';
 // servedAgents is what the hub really serves — the --agents list, or the
 // fixture's primary plus its mounted agent. Sidebar row pickers must skip all
 // of them: they are pressable, so grabbing one switches agents instead of
 // opening a session.
-const servedAgents = fakeHub ? ['fake', ...(fakeSecond ? [fakeSecond] : [])] : agents;
+const servedAgents = fakeHub ? ['fake', ...[fakeSecond, fakeDead].filter(Boolean)] : agents;
 const token = `smoke-${process.pid}`;
 const origin = `http://127.0.0.1:${webPort}`;
 // A real Hermes endpoint for the hub to serve (--hermes-url). The credential
@@ -149,7 +153,7 @@ const clarifyScan = argv.includes('--clarify-scan');
 
 // The config the helpers and the shards share. One run, one hub, one token.
 const cfg = {
-  repo, webDir, webPort, hubPort, token, origin, agents, servedAgents, fakeHub, fakeSecond, hermesURL,
+  repo, webDir, webPort, hubPort, token, origin, agents, servedAgents, fakeHub, fakeSecond, fakeDead, hermesURL,
 };
 const { log, failed } = makeLog();
 const lib = makeLib(cfg);
@@ -274,7 +278,7 @@ try {
   const ctx = {
     page, log, seen, responses, netNoise, approvalAnswers, pageErrors, consoleErrors, appLogs,
     hubCaps, primaryExpands, sessionText: '', hub, proxy, browserHub,
-    token, origin, agents, servedAgents, fakeHub, fakeSecond, hermesURL,
+    token, origin, agents, servedAgents, fakeHub, fakeSecond, fakeDead, hermesURL,
     hubPort, webPort, repo, webDir,
     turnMarker, approvalScan, approvalAllow, clarifyScan,
     flags: { brokeSockets: false },
@@ -291,6 +295,7 @@ try {
   await hermesCardsPass(ctx);
   await panelPass(ctx);
   await agentsPass(ctx);
+  await deadagentPass(ctx);
   // The feed says "(retrying)" whenever a connection dies without a clean end —
   // which is exactly what the reset section does on purpose. Those lines are
   // checked as a fact instead: they must not appear unless this run broke a
