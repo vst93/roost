@@ -8,6 +8,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 
+// M96-S13: the suffix the window appends to the channel tag when the hub says
+// the agent behind it has no event subscription (app/channel.go's noPushSuffix).
+// Shards assert it rather than re-deriving the wording.
+export const noPushTag = ' (no push)';
+
 export const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -354,6 +359,7 @@ export function makeLib(cfg) {
   return {
     serve, tcpProxy, startHub, waitHealthz, bodyText, hubJSON, press, pressLabel,
     pressFold, foldLabels, pressRow, pressAgent, waitGone, waitForText, hasLine,
+    noPushTag,
     tmpDir: () => tmpDir,
   };
 }

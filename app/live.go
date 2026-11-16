@@ -393,6 +393,16 @@ func (s *state) startLive() {
 	if !ok || src == nil {
 		return
 	}
+	// M96-S13: a channel the hub said does not push gets no connection. This is
+	// checked here (and not only where the answer lands) so that the rule is one
+	// place: nothing in the window may open a stream an adapter cannot feed. In
+	// practice the answer arrives after the first connect, so the usual path is
+	// applyAgentCaps closing the feed it had already opened — this guard is for
+	// every start that happens later.
+	if s.pushOff != nil && s.pushOff.Peek() {
+		log.Printf("roost: no live events %s%s/events: this channel does not push", src.base, src.apiRoot())
+		return
+	}
 	gen := s.liveGen
 	ctx, cancel := context.WithCancel(context.Background())
 	feed := newLiveFeed(src.base, src.token, src.apiRoot(), liveHandlers{

@@ -71,6 +71,11 @@ type hubFake struct {
 	// has no send bit). The hub then writes `send:false` and both send endpoints
 	// answer 501 — the shape the window must read before offering the composer.
 	sendless bool
+	// M96-S13: pushes puts a hub.Watcher behind the hub, so /api/v1/agents says
+	// `watch:true` and /events has a producer behind it. False is the codex /
+	// claude shape: no subscription channel at all, so the hub's feed can only
+	// carry heartbeats — the window must not sit on it.
+	pushes bool
 
 	mu   sync.Mutex
 	sent []agent.SendRequest
@@ -79,6 +84,19 @@ type hubFake struct {
 // ExpandsTranscript implements hub.Expander: this fake is wired as one only
 // when the test set expands (M60-B9).
 func (f *hubFake) ExpandsTranscript() bool { return f.cutsToolText }
+
+// Watch implements hub.Watcher (M96-S13): an event channel with nothing behind
+// it, which is all these tests need — the question is whether the window
+// subscribes, not what arrives. It ends with the context, so a hub that stops
+// its feed (the last client left) leaves nothing running.
+func (f *hubFake) Watch(ctx context.Context) (<-chan proto.Event, error) {
+	ch := make(chan proto.Event)
+	go func() {
+		<-ctx.Done()
+		close(ch)
+	}()
+	return ch, nil
+}
 
 // TestSameAgentsTreatsEqualAnswersAsOne (M60-B9): Expand is a pointer so that
 // silence ("this hub predates the question") stays distinguishable from "no".
@@ -204,9 +222,16 @@ func (f *hubFake) turns() []agent.SendRequest {
 
 // hubFixture is the fake backend the app tests read: two sessions, one with a
 // transcript.
+//
+// It pushes by default (M96-S13): a hub whose adapter has an event subscription
+// is the hermes/herdr shape, and a window over it keeps its feed. The other
+// shape — no subscription at all, so `watch:false` — is set explicitly by the
+// test that is about it (push_test.go), rather than being every test's default
+// by accident.
 func hubFixture() *hubFake {
 	at := time.Now().Add(-3 * time.Minute)
 	return &hubFake{
+		pushes: true,
 		sessions: []proto.Session{
 			{ID: "s1", Agent: "hermes", Title: "Fix the build", Source: "gui", UpdatedAt: &at, Status: proto.StatusDone},
 			{ID: "s2", Agent: "hermes", Title: "Ship it", Source: "tool", UpdatedAt: &at, Status: proto.StatusIdle},
@@ -240,6 +265,9 @@ func hubHandler(t *testing.T, backend *hubFake, token string) http.Handler {
 	}
 	if backend.searchable {
 		b.Searcher = backend
+	}
+	if backend.pushes {
+		b.Watch = backend
 	}
 	if backend.interruptable {
 		b.Interrupter = backend

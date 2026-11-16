@@ -58,6 +58,14 @@ const (
 	// keeps that meaning alone; the refusal gets its own word.
 	offlineSuffix = " (offline)"
 	tokenSuffix   = " (token)"
+	// noPushSuffix is not a failure: the channel works, it just never pushes
+	// (M96-S13). The hub asked the adapter behind it and it has no event
+	// subscription — codex and claude have none — so statuses on screen are what
+	// the last read said, and Refresh is how they move. It is appended to a
+	// working tag only: an (offline)/(token) tag already says something more
+	// urgent, and the agent list that carries the push bit is asked again the
+	// moment the channel answers.
+	noPushSuffix = " (no push)"
 )
 
 // channelLabel is the header's tag for a channel: "hermes · 127.0.0.1:9119",
@@ -111,6 +119,19 @@ func stateTag(tag string, st connState) string {
 		return tag + tokenSuffix
 	}
 	return tag
+}
+
+// pushTag appends the no-push suffix to a channel's verdict (M96-S13). It takes
+// the tag stateTag already produced, because the two facts stack: "hub ·
+// 127.0.0.1:7799 (no push)" is one channel and one limitation, not two tags.
+//
+// A channel that cannot be read keeps its own suffix alone: the push bit comes
+// from /api/v1/agents, which an offline hub never answered.
+func pushTag(tag string, st connState, pushes bool) string {
+	if tag == "" || pushes || st.unavailable() {
+		return tag
+	}
+	return tag + noPushSuffix
 }
 
 // localChannel is a Source that reads this machine directly and can say which

@@ -362,6 +362,16 @@ type state struct {
 	// shape searchOff has, because it is the same kind of fact.
 	sendOff *signal.Signal[bool]
 
+	// M96-S13: pushOff is "this channel will never push": the hub asked the
+	// adapter behind it and it has no event subscription (codex and claude have
+	// none), so /events could only carry heartbeats. The first connect opens the
+	// stream before that answer lands (an older hub may never give it), so the
+	// answer's job is to close it and to keep any later start from reopening it:
+	// a stream nothing can arrive on is not a subscription, it is a lie with a
+	// socket behind it. The screen says so on the channel tag (channel.go's
+	// pushTag); Refresh is then how the list moves.
+	pushOff *signal.Signal[bool]
+
 	// Main-thread-only state. The transcript is kept as events, not rows, so a
 	// streamed frame can be merged into the bubble before it (MergeEvents); rows
 	// are derived from it.
@@ -502,6 +512,7 @@ func newState(cfg appConfig) *state {
 		searchable:   signal.New(false),
 
 		sendOff: signal.New(false),
+		pushOff: signal.New(false),
 
 		interruptCapable: signal.New(false),
 		interruptOff:     signal.New(false),
@@ -601,6 +612,13 @@ func (s *state) setSource(src Source) {
 	// (applyAgentCaps).
 	if s.sendOff != nil {
 		s.sendOff.Set(false)
+	}
+	// M96-S13: and neither does "this channel never pushes" — it is a fact about
+	// the agent behind the hub, and the new source's /api/v1/agents answers it
+	// again. The feed itself is (re)started by the caller (applyConfig,
+	// switchTo), which runs after this.
+	if s.pushOff != nil {
+		s.pushOff.Set(false)
 	}
 	// M25-I1: same rule for Stop — a channel that cannot interrupt gets no
 	// button, and the answer a previous channel gave about it does not carry over.
@@ -1411,9 +1429,11 @@ func (s *state) agentBit(pick func(hubAgent) *bool) (can, known bool) {
 // applyAgentCaps lands the hub's per-agent answer on the controls whose
 // existence depends on it: the search field (drawn over a hub because the hub
 // itself implements Searcher, whatever the agent behind it does), Stop (same
-// shape), and the composer (M94-S11: same shape again — the hub answers “can
+// shape), the composer (M94-S11: same shape again — the hub answers “can
 // this adapter run a turn”, which is not the same question as “does the hub
-// have a Send method”; every adapter has one, and claude's refuses).
+// have a Send method”; every adapter has one, and claude's refuses), the
+// pending-approvals panel (M95-S12), and the push feed (M96-S13: whether a
+// socket to /events can ever carry anything).
 //
 // Until M91-S8 both learned by press: type a query, get 501, the field goes
 // inert; press Stop, get 501, the button goes away. The hub already said
@@ -1436,6 +1456,22 @@ func (s *state) applyAgentCaps() {
 	if s.sendOff != nil {
 		if can, known := s.agentBit(func(a hubAgent) *bool { return a.Send }); known {
 			s.sendOff.Set(!can)
+		}
+	}
+	// M96-S13: the push feed is the fifth control of this shape, except that its
+	// "press" is a socket that never speaks. `watch:false` means the adapter
+	// behind the hub has no event subscription, so the hub's /events carries
+	// heartbeats and nothing else — the window would sit on it looking alive
+	// while every status on screen froze. So the answer is applied by not
+	// listening: a stream already open is closed, and live.go opens no new one
+	// while this is set.
+	if s.pushOff != nil {
+		if can, known := s.agentBit(func(a hubAgent) *bool { return a.Watch }); known {
+			s.pushOff.Set(!can)
+			if !can {
+				log.Printf("roost: no live events: the hub says this agent has no push feed")
+				s.stopLive()
+			}
 		}
 	}
 	// M95-S12: the pending-approvals panel is the fourth control of this shape,

@@ -411,7 +411,15 @@ func sessionRow(s *state, env signal.Accessor[ui.Environment], item signal.Acces
 func header(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 	narrow := signal.Func(func() bool { return env.Get().Width < phoneWindow })
 	tag := signal.Func(func() string {
-		return stateTag(s.channel.Get(), s.conn.Get())
+		// Two facts, one tag: where the sessions come from and what its verdict
+		// is (M3-H6/M16-H7), then — when the hub said the agent behind it has no
+		// event subscription — that this channel will not move on its own
+		// (M96-S13). Every input is read before they are combined, or this
+		// framework stops listening to the ones an early return skipped.
+		label := s.channel.Get()
+		st := s.conn.Get()
+		pushes := !s.pushOff.Get()
+		return pushTag(stateTag(label, st), st, pushes)
 	})
 	return ui.Column(ui.Style{Gap: 0},
 		ui.Row(ui.Style{

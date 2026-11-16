@@ -4,7 +4,7 @@
 export async function agents(ctx) {
 const {
   page, log, seen, responses, netNoise, approvalAnswers, appLogs, pageErrors, consoleErrors,
-  hubCaps, primaryExpands, sessionText,
+  hubCaps, primaryExpands, sessionText, noPushTag,
   browserHub, token, origin, agents, servedAgents, fakeHub, fakeSecond, hermesURL,
   turnMarker, approvalScan, approvalAllow, clarifyScan, hub, proxy, hubPort, webPort, repo, webDir,
   bodyText, waitForText, waitGone, hasLine, press, pressLabel, pressRow, pressAgent,
@@ -106,10 +106,23 @@ const {
       await page.waitForTimeout(150);
     }
     log(otherCount !== '', `the other agent's sessions replaced the list`, `${primary}=${codexCount} ${other}=${otherCount || '?'}`);
-    log(
-      seen.some((r) => r.status === 200 && r.url.includes(`/api/v1/agents/${other}/events`)),
-      'the live stream reopened on the other agent',
-    );
+    // M96-S13: whether there is a stream to reopen is the other agent's own
+    // answer. codex and claude have no event subscription, so that hub's feed
+    // can only heartbeat — the window closes it and the tag says so. (The
+    // startup connect may still open one before the answer lands; what must not
+    // happen is holding it.)
+    if (hubCaps.get(other)?.watch === true) {
+      log(
+        seen.some((r) => r.status === 200 && r.url.includes(`/api/v1/agents/${other}/events`)),
+        'the live stream reopened on the other agent',
+      );
+    } else {
+      log(
+        (await bodyText(page)).includes(noPushTag),
+        `the tag says ${other} does not push`,
+        `wanted "${noPushTag}"`,
+      );
+    }
 
     // A transcript on the prefixed path: the same CORS + bearer route as the
     // bare one, but through a name. M92-S9: a session the adapter *lists* may

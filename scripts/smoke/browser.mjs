@@ -2,10 +2,11 @@
 // a transcript, the whole tool body, and the "Full output" switch — all against
 // whatever hub the runner started (a real local adapter, or scripts/fakehub).
 // Moved verbatim out of scripts/web-smoke.mjs (M79-S5).
+//
 export async function browser(ctx) {
 const {
   page, log, seen, responses, netNoise, approvalAnswers, appLogs, pageErrors, consoleErrors,
-  hubCaps, primaryExpands, sessionText,
+  hubCaps, primaryExpands, sessionText, noPushTag,
   browserHub, token, origin, agents, servedAgents, fakeHub, fakeSecond, hermesURL,
   turnMarker, approvalScan, approvalAllow, clarifyScan, hub, proxy, hubPort, webPort, repo, webDir,
   bodyText, waitForText, waitGone, hasLine, press, pressLabel, pressRow, pressAgent,
@@ -64,11 +65,34 @@ const {
     console.log('--- body tail:', (await bodyText(page)).slice(-500).replace(/\n/g, ' | '));
   }
   // Prove both streams reached the hub, not just that the DOM changed.
-  log(
-    seen.some((r) => r.url.includes('/api/v1/events') && r.status === 200),
-    'live SSE stream opened (200 on /api/v1/events)',
-    seen.filter((r) => r.url.includes('/events')).map((r) => r.status).join(','),
-  );
+  //
+  // M96-S13: whether the first one *stays* is the hub's answer. `watch` in
+  // /api/v1/agents is per adapter: scripts/fakehub has a watcher behind it,
+  // `serve --agent codex` does not (codex has no event subscription), so that
+  // hub's /events can only carry heartbeats. The window used to hold the socket
+  // open forever and look healthy while every status froze; now it closes it and
+  // says `(no push)` on the channel tag. The startup connect still opens one
+  // stream before the answer lands — that is the honest cost of not making the
+  // feed wait on a question an older hub may never answer.
+  const eventsReads = () => seen.filter((r) => r.url.includes('/api/v1/events')).length;
+  const pushes = hubCaps.get(agents[0])?.watch !== false;
+  if (pushes) {
+    log(
+      seen.some((r) => r.url.includes('/api/v1/events') && r.status === 200),
+      'live SSE stream opened (200 on /api/v1/events)',
+      seen.filter((r) => r.url.includes('/events')).map((r) => r.status).join(','),
+    );
+    log(!(await bodyText(page)).includes(noPushTag), 'the tag claims no limitation — this agent pushes');
+  } else {
+    const before = eventsReads();
+    await page.waitForTimeout(1500);
+    log(
+      eventsReads() === before,
+      'no stream is held open on a channel whose agent has no push feed',
+      `${before} → ${eventsReads()} /events request(s)`,
+    );
+    log((await bodyText(page)).includes(noPushTag), 'the tag says the channel does not push', `wanted "${noPushTag}"`);
+  }
   log(
     seen.some((r) => /\/transcript/.test(r.url) && r.status === 200),
     'transcript fetched from the hub (200)',

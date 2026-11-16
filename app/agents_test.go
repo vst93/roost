@@ -67,14 +67,23 @@ func agentBackend(f *hubFake) hub.Backend {
 	if f.cutsToolText {
 		b.Expander = f
 	}
+	// M96-S13: herdr does have an event subscription, so the mounted adapter in
+	// these tests does too — the window then keeps its feed after the switch.
+	if f.pushes {
+		b.Watch = f
+	}
 	return b
 }
 
+// mountedFixture pushes like the herdr adapter it stands for (M6-H3 gives it a
+// Watch), so switching to it does not silently cost the window its feed.
+//
 // mountedFixture is a second adapter with one session of its own, so a swapped
 // list is recognisable by its contents and not only by its length.
 func mountedFixture() *hubFake {
 	at := time.Now().Add(-time.Minute)
 	return &hubFake{
+		pushes: true,
 		sessions: []proto.Session{
 			{ID: "h1", Agent: "herdr", Title: "herdr session", Source: "tui", UpdatedAt: &at, Status: proto.StatusWorking},
 		},
