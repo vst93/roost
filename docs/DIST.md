@@ -490,3 +490,21 @@ gh release view v0.0.1 --json url,assets     # 13 个资产 + SHA256SUMS + manif
 
 job 会先下载 `dist` job 已 `verify` 过的那份 `dist/`，再跑同一个脚本，release notes 里直接贴
 manifest；重跑同一个 tag 是 `upload --clobber` + `edit --notes-file`，不会因为「release 已存在」失败。
+
+### 10.1 下载回来再验一遍（`M89-D11`）
+
+上面所有判据都停在**构建树**上；「一个人从 release 页面下载到的字节」是另一件事。判据是一条命令，
+它把资产真的下载下来，再按 §10 的表逐条核对（资产集合恰好 13+2、`sha256sum -c` 13/13、manifest
+二次记录、mac 可执行位与 fat magic、PE/ELF、apk 的 manifest/dex/assets、web 的 wasm、roostd 六平台）：
+
+```bash
+./scripts/verify-release.sh --tag v0.0.1     # gh release download → 全部判据（~90 MB）
+./scripts/verify-release.sh --dir release     # 只看磁盘上的目录，声明了就不联网
+```
+
+`--dir` 复用已下载的目录是唯一的省时路径；判 FAIL 时它会打印 release 页面与「哪条命令看构建 job」。
+私有仓库需要先 `gh auth login`。
+
+`--out` / `--dest` 现在一律转绝对路径：workflow 传的 `--out dist --dest release` 是相对路径，
+而 `zip_dir` 会 `cd` 进 `dist/mac` 再打包 —— `M89-D11` 的第一次真 release 就因此死在
+`zip I/O error: No such file or directory`（本机默认走的是绝对路径，所以从没覆盖到）。

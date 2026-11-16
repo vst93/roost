@@ -7,7 +7,7 @@
 #
 # Flags: --tag <tag>     the release to download (private repo: needs `gh auth login`)
 #        --repo <o/r>    repository (default vst93/roost)
-#        --dir <dir>     where the assets live / go (default: a temp dir, removed after)
+#        --dir <dir>     check a directory as-is, no network (default: download to a temp dir)
 #        --keep          keep the downloaded directory and print its path
 #        -h | --help
 #
@@ -77,6 +77,12 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
+# --dir means "the bytes are already here": naming a directory must never quietly
+# turn into a 90 MB download.
+if [ -n "$dir" ]; then
+	download=0
+fi
+
 have sha256sum || die "sha256sum is not installed"
 have unzip || die "unzip is not installed (needed to look inside zips and the apk)"
 have tar || die "tar is not installed (needed to look inside the bundles)"
@@ -131,9 +137,11 @@ if [ "$download" -eq 1 ]; then
 	say "release $tag of $repo → $dir"
 	# The API is the only view of "what is on the release page". A download of a
 	# file whose name we invented would pass every byte check below.
-	if ! gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name' >"$dir/.published"; then
+	if ! gh release view "$tag" --repo "$repo" --json assets,url --jq '.assets[].name' >"$dir/.published"; then
 		die "cannot read release $tag in $repo (gh auth? does the release exist?)"
 	fi
+	release_url=$(gh release view "$tag" --repo "$repo" --json url --jq .url)
+	say "  $release_url"
 	published=$(sort "$dir/.published")
 	want=$(printf '%s\n' "${expected[@]}" "${meta[@]}" | sort)
 	if [ "$published" = "$want" ]; then
@@ -147,6 +155,9 @@ if [ "$download" -eq 1 ]; then
 			! printf '%s\n' "$published" | grep -qxF -- "$n" && bad "missing from the release page: $n"
 		done <<<"$want"
 	fi
+	# ~90 MB for all 13: a download that looks hung for a few minutes is normal,
+	# and a FAIL below has to name the page it came from.
+	say "  downloading $(printf '%s\n' "${expected[@]}" "${meta[@]}" | wc -l | tr -d ' ') files (~90 MB)…"
 	gh release download "$tag" --repo "$repo" --dir "$dir" --clobber >/dev/null ||
 		die "gh release download $tag failed"
 	rm -f "$dir/.published"
@@ -351,7 +362,13 @@ say ""
 if [ "$failures" -eq 0 ]; then
 	say "RELEASE_VERIFY=PASS (${#expected[@]} assets, $tag)"
 else
+	# A failing download is a fact about the release page, not about this
+	# directory: point at the page and at the run that built it.
 	say "RELEASE_VERIFY=FAIL ($failures)"
+	if [ -n "${release_url:-}" ]; then
+		say "  the release page: $release_url"
+		say "  the job that built it: gh run list --workflow dist.yml --limit 1"
+	fi
 fi
 if [ -n "$tmp" ] && [ "$keep" -eq 1 ]; then
 	say "kept: $tmp"
