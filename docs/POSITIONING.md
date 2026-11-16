@@ -78,7 +78,7 @@ R1 的原始提交仅含 README、POSITIONING、PLAN 与当轮报告；[M122-R16
 
 ## 实施与验收状态（2026-11-17）
 
-下表逐项对应定位契约的验收要求；证据固定到实际执行轮次，最新 Go 门禁见 [M124-R18](M124-R18.md)，D0 文档同步见 [M120-R14](M120-R14.md)，旧架构撤销记录见 [M119-R13](M119-R13.md)，默认选择核查见 [M118-R12](M118-R12.md)，core 接入核查见 [M117-R11](M117-R11.md)，远端验收见 [M116-R10](M116-R10.md)，本地运行环境预检见 [R17 作用域纠正](M123-R17.md)（修正 [R9](M115-R9.md) 的推论）与 [R18 应用依赖抽查](M124-R18.md)。
+下表逐项对应定位契约的验收要求；证据固定到实际执行轮次，最新 Go 门禁见 [M125-R19](M125-R19.md)，D0 文档同步见 [M120-R14](M120-R14.md)，旧架构撤销记录见 [M119-R13](M119-R13.md)，默认选择核查见 [M118-R12](M118-R12.md)，core 接入核查见 [M117-R11](M117-R11.md)，远端验收见 [M116-R10](M116-R10.md)，本地运行环境预检见 [R17 作用域纠正](M123-R17.md)（修正 [R9](M115-R9.md) 的推论）、[R18 应用依赖抽查](M124-R18.md)与 [R19 失败退出检查](M125-R19.md)。
 Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收。
 
 | 判据 | 可追溯证据 | 验收范围 / 缺口 |
@@ -88,7 +88,7 @@ Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收�
 | Codex `send:false`，新建与续发均 501、适配器零发送调用 | [真实 Codex 装配用例](../internal/cli/codex_readonly_test.go)；[R8](M114-R8.md) | R8 全量测试通过；同时覆盖本地 CLI 拒绝发送 |
 | Codex sessions / transcript / expand 逐字节不变 | [只读对拍脚本](../scripts/codex-readonly-check.py)；[R2](M108-R2.md)；[R8 复跑](M114-R8.md) | R8 用下方命令对比删除前版本与当前版本，隔离样本的三路输出、内容与 mtime 均保持 |
 | 临时加回 `CapSend` 必须使能力与 501 用例变红 | [R2 变体记录](M108-R2.md) | R2 已验证并还原；另验证了 herdr 允许入口改为启动 Codex 时 D0 变红；R8 未改源码重做 |
-| Go build / 无 CGO build / vet / test、数据库引用 0、race | [R18 门禁](M124-R18.md)；[R11 race](M117-R11.md) | R18 四项 Go 门禁与引用检查通过；全量 race 最近在 R11 通过 |
+| Go build / 无 CGO build / vet / test、数据库引用 0、race | [R19 门禁](M125-R19.md)；[R11 race](M117-R11.md) | R19 四项 Go 门禁与引用检查通过；全量 race 最近在 R11 通过 |
 | `serve --agent hermes --agent herdr` 可启动 | [R2 双接入记录](M108-R2.md) | R2 返回两项且均 `send:true`；启动成功不证明各运行时完整 turn 成功 |
 | Hermes 真 send / search / interrupt | [R10 远端实测](M116-R10.md)；[隔离探针](../scripts/hermes-smoke.sh)；[R17 环境作用域检查](M123-R17.md)；[R18 应用依赖抽查](M124-R18.md) | **远端已验**：专用新会话回复 OK，搜索唯一标记命中，运行中的 terminal 被中断并返回 exit 130；**本地隔离 smoke 待验**：R17 / R18 确认临时 home 无 PM 选择与应用环境记录，用户安装的 PM 检查及六项应用依赖导入通过；仍须准备完整隔离环境与模型凭据，不重试原有超时或重做双认证 |
 | herdr TUI 真 list / read / prompt | [显式目标探针](../scripts/herdr-smoke.py)；[R5](M111-R5.md) | list / read 已通过；**prompt 待验**，缺独立测试 workspace / pane，不能向用户工作 pane 发送 |
@@ -168,17 +168,22 @@ for label, root in (("ACTIVE", active), ("OWNER", owner)):
 record = json.loads((owner / "selected.json").read_text())
 generation = (owner / record["generation"]).resolve()
 assert generation.is_relative_to(owner.resolve())
-print("OWNER_MARKER_EXISTS=" + str((generation / "pm-runtime.json").is_file()))
+marker_exists = (generation / "pm-runtime.json").is_file()
+print("OWNER_MARKER_EXISTS=" + str(marker_exists))
 tools = _toolchain(realize=False)
 print("TOOLCHAIN_RECORDED=" + str(tools is not None))
+inputs_match = False
 if tools:
     identities = (_inputs(project / "pm", tools[1]),
                   _inputs(project / "pm", tools[1], as_spelled=True))
-    print("OWNER_INPUTS_MATCH=" + str(record.get("inputs") in identities))
+    inputs_match = record.get("inputs") in identities
+print("OWNER_INPUTS_MATCH=" + str(inputs_match))
 error = _validate(generation / "bin/python", os.environ.copy())
 print("OWNER_DEPENDENCY_IMPORTS_OK=" + str(not error))
 if error:
     print(error[-600:])
+pm_ok = marker_exists and tools is not None and inputs_match and not error
+print("OWNER_PM_PREFLIGHT_OK=" + str(pm_ok), flush=True)
 owner_state = owner.parent
 active_facts = install_state_dir(project) / "facts.json"
 print("ACTIVE_APP_FACTS_EXIST=" + str(active_facts.is_file()), flush=True)
@@ -202,7 +207,7 @@ raise SystemExit(int(failed))
 result = subprocess.run([str(app / "bin/python"), "-I", "-B", "-c", probe],
                         env=os.environ.copy(), timeout=20)
 print("APP_IMPORT_EXIT=" + str(result.returncode), flush=True)
-raise SystemExit(result.returncode)
+raise SystemExit(int(not pm_ok or result.returncode != 0))
 '''
 with tempfile.TemporaryDirectory(prefix="roost-runtime-scope-") as directory:
     root = Path(directory)
@@ -228,7 +233,9 @@ R17 实跑：`ACTIVE_SELECTION_EXISTS=False`，`OWNER_SELECTION_EXISTS=True`，
 `OWNER_MARKER_EXISTS=True`、`TOOLCHAIN_RECORDED=True`、`OWNER_INPUTS_MATCH=True`、
 `OWNER_DEPENDENCY_IMPORTS_OK=True`，退出 0 且 `TEMP_DIRECTORY_REMOVED=True`。
 R17 的 PM 检查不覆盖应用依赖或模型调用；以上命令在 R18 增加应用环境检查，结果见
-[M124-R18](M124-R18.md)。应用导入失败会返回非零；PM 各项布尔值仍须分别判断。
+[M124-R18](M124-R18.md)。[R19](M125-R19.md) 将退出条件收紧：PM 标记、工具链记录、输入指纹、
+PM 依赖导入与应用导入全部通过才退出 0；PM 任一项失败也返回非零，不能被应用导入成功覆盖。
+临时 home 没有选择记录是预期诊断结果，不作为用户安装失败；本命令仍不证明完整 smoke 通过。
 应用检查只读取用户安装的 `facts.json`，校验所指环境在该安装的 `environments/` 内，
 再用该环境的解释器在断网、只读安装目录下导入列出的六个第三方模块。它不激活 Hermes、
 不获取用户环境的写锁或租约，也不证明全部应用依赖、独立 home 启动或模型 turn 可用。
@@ -236,6 +243,10 @@ R17 的 PM 检查不覆盖应用依赖或模型调用；以上命令在 R18 增�
 R18 实跑：`ACTIVE_APP_FACTS_EXIST=False`、`OWNER_APP_SELECTION_VALID=True`；
 `fastapi` / `uvicorn` / `pydantic` / `httpx` / `websockets` / `openai` 导入均为 `OK`，
 `APP_IMPORT_EXIT=0`、`SCOPE_PREFLIGHT_EXIT=0`、`TEMP_DIRECTORY_REMOVED=True`。
+
+R19 实跑正常环境退出 0；仅在临时命令副本中分别注入 PM 标记缺失、工具链记录缺失、
+指纹不匹配、PM 依赖导入失败，均在应用导入成功时退出 1；另加缺失应用模块也退出 1。
+六次均清理临时目录；未修改用户安装制造故障，详见 [M125-R19](M125-R19.md)。
 
 原 R9 命令确实退出 1，但没有检查用户 home 的 PM 记录；撤销由此推导的「用户安装缺失或过期」
 结论。这也不授权直接复用或修改用户安装：新 home 的应用依赖、写锁和租约隔离仍待准备，
