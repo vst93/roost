@@ -1,6 +1,6 @@
 # roost — 跨平台 Agent + herdr 管理客户端：调研与实施规划
 
-> 日期：2026-11-17 · 状态：R3 已按能力位禁用只读新建入口，真窗口复核与 R2 实机集成缺口待补；已交付见 §10
+> 日期：2026-11-17 · 状态：R1–R3 已落地，R4 / R5 已补验收探针；真 herdr TUI 只读已验，Hermes turn、herdr prompt / core 与真窗口仍待验，继续暂停新功能；已交付见 §10
 > 仓库：`vst93/roost`（私有）· 许可：MIT
 
 **一句话定位**：Alma 那样的客户端，默认接 Hermes，照旧双接 herdr（TUI + core）；只做「看 + 回」，不托管任何 agent，其他 agent 直连只读历史、回复经已有 herdr pane（2026-11-17 定稿，见 [POSITIONING.md](POSITIONING.md)）。
@@ -64,8 +64,9 @@
 [POSITIONING.md](POSITIONING.md) 为定位定稿，优先于本计划的早期草案：Hermes 承担完整交互，
 Herdr TUI socket / herdr-core（OpenRPC）双接入并遥控已有 pane；其他 agent 直连只读历史，
 不由 roost 启动或接管进程。D0 增加结构性判据：源码不得启动 agent 二进制，进程树中也不得出现 agent 二进制。
-R1 仅落库文档；R2 删除 Codex 自建进程路径与 `Send` / `Resume` / `New` 能力，保留 `List` / `Read` / `Expand`，
-更新 D0 检查并做能力位变体测试；R3 收口 UI / CLI 的能力位呈现。定位收口前暂停新功能。
+R1 文档已落库；R2 已删除 Codex 自建进程路径与 `Send` / `Resume` / `New` 能力，保留 `List` / `Read` / `Expand`，
+更新 D0 检查并完成变体测试；R3 已按能力位收口只读新建入口。R4 / R5 补齐探针，实机验收仍有缺口，
+见 [POSITIONING.md 的验收状态](POSITIONING.md#实施与验收状态2026-11-17)。定位收口前继续暂停新功能，不重做已交付项。
 
 ### D7 Hermes 接入 = 官方服务接口优先（2026-11-14 用户追问后修正）
 
@@ -442,3 +443,4 @@ roost/
 | **M109-R3** | 只读通道按 send 能力位禁用 New session，拒绝清空历史或创建空草稿 | `git log -1 --format=%h --grep=M109-R3` | Go 门禁、app race、WASM 构建通过，按钮 / 函数两处变体变红，数据库引用 0；待主线 Xvfb 复核，见 [M109-R3](M109-R3.md) |
 | **M110-R4** | Hermes 验收探针隔离临时 home、统一回收进程并校验空实例 / 失败输出 | `git log -1 --format=%h --grep=M110-R4` | 6 项回归、Go 门禁及全量 race 通过；实机依赖安装 60s 未就绪，验收缺口保留，见 [M110-R4](M110-R4.md) |
 | **M111-R5** | herdr 显式 socket / workspace / pane 验收探针，默认只读、发送单次且复核目标与完成序号 | `git log -1 --format=%h --grep=M111-R5` | 15 项回归、Go 门禁及全量 race 通过；真 socket 只读 PASS，prompt 缺独立目标未验，见 [M111-R5](M111-R5.md) |
+| **M112-R6** | 仅文档同步定位验收状态：R1–R3 已落地，R4 / R5 实机缺口继续保留 | `git log -1 --format=%h --grep=M112-R6` | Go 门禁全绿、数据库引用 0、代码零改动；未重跑实机或 GUI 验收，见 [M112-R6](M112-R6.md) |
