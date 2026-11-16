@@ -3,7 +3,8 @@
 # `hermes serve`, not against a fake.
 #
 #   ./scripts/hermes-smoke.sh               # everything, including real turns
-#   ./scripts/hermes-smoke.sh --skip-turn   # read paths only (no model call)
+#   ./scripts/hermes-smoke.sh --skip-turn   # empty-home reads (no model call)
+#   ./scripts/hermes-smoke.sh --keep        # retain artifacts, stop all processes
 #
 # Why a *second* instance: the machine's own `hermes serve` on 9119 answers 401
 # to everything because it was started for interactive login (M26-H12), so every
@@ -11,24 +12,26 @@
 # instance on a free port with HERMES_DASHBOARD_SESSION_TOKEN set is reachable
 # with a Bearer token, which is exactly what roost needs.
 #
-# Nothing here touches the user's machine:
-#   - the only env var set is for the child process (no config file is written);
-#   - the instance is killed at the end (and the port is checked to be free);
-#   - roostd is built into a temp dir, never installed.
-# The one visible side effect is a real turn: it creates sessions in the same
-# Hermes home the machine-level server uses. That is what roost does by design
-# (send is a roost feature); --skip-turn avoids it entirely.
+# Each run owns a fresh HERMES_HOME and working directory. No user history,
+# config or credentials are copied. Model credentials must be supplied through
+# the environment for real turns. The supervisor stops the entire probe process
+# group on success, failure or signals, then removes the temporary home.
 set -uo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+if [ "${1:-}" != --isolated-child ]; then
+  exec python3 "$repo/scripts/lib/hermes-smoke-runtime.py" "${BASH_SOURCE[0]}" "$@"
+fi
+shift
+tmp=$1
+shift
 skip_turn=0
-keep=0
 port=""
 token=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --skip-turn) skip_turn=1 ;;
-    --keep) keep=1 ;;
+    --keep) : ;; # Artifact retention belongs to the supervisor.
     --port) shift; port=${1:-} ;;
     --token) shift; token=${1:-} ;;
     -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}"; exit 0 ;;
@@ -37,7 +40,6 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-tmp=$(mktemp -d)
 log="$tmp/serve.log"
 pass=0
 fail=0
@@ -48,18 +50,11 @@ bad()  { fail=$((fail + 1)); printf '  FAIL %s\n' "$*"; }
 skipf(){ skip=$((skip + 1)); printf '  skip %s\n' "$*"; }
 
 cleanup() {
-  if [ -n "${serve_pid:-}" ] && [ "$keep" = 0 ]; then
-    kill "$serve_pid" 2>/dev/null
-    for _ in $(seq 1 40); do
-      kill -0 "$serve_pid" 2>/dev/null || break
-      sleep 0.25
-    done
-    kill -9 "$serve_pid" 2>/dev/null
-  fi
-  if [ "$keep" = 1 ]; then
-    printf 'kept: pid %s on %s (token in %s)\n' "${serve_pid:-none}" "${url:-}" "$log"
-  fi
-  rm -rf "$tmp"
+  for pid in "${clarify_send_pid:-}" "${events_pid:-}" "${send_pid:-}" "${hub_pid:-}" "${serve_pid:-}"; do
+    [ -n "$pid" ] && kill "$pid" 2>/dev/null
+  done
+  # The supervisor also stops descendants and removes (or retains) artifacts.
+  return 0
 }
 trap cleanup EXIT
 
@@ -124,41 +119,73 @@ r() { "$roostd" "$@" --hermes-url "$url" --hermes-token "$token"; }
 
 # 1. connect: the same command a user runs first.
 out=$(r connect 2>&1)
-if printf '%s' "$out" | grep -q "auth:    true (token from --hermes-token)"; then
+connect_rc=$?
+if [ "$connect_rc" = 0 ] && printf '%s' "$out" | grep -q "auth:    true (token from --hermes-token)"; then
   ok "connect: $(printf '%s' "$out" | grep -E '^(version|sessions):' | tr '\n' ' ')"
 else
   bad "connect did not report token auth: $(printf '%s' "$out" | tail -c 200 | tr '\n' ' ')"
 fi
 
-# 2. sessions: real rows from the service, no database read (D0 rule 5).
-sessions=$(r sessions --limit 3 2>&1 | tail -c 4000)
-first_id=$(printf '%s' "$sessions" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
-if [ -n "$first_id" ]; then
+# Create our own real history before asserting list/read/search. No seeding of
+# databases or dependence on sessions left by another run.
+q="roost-smoke-$$-$(date +%s)"
+if [ "$skip_turn" = 0 ]; then
+  turn=$(r send --new --source roost --text "$q reply with the single word OK" --timeout 120s 2>&1)
+  turn_rc=$?
+  turn_id=$(printf '%s' "$turn" | grep -o 'session_id: [^ ]*' | head -1 | awk '{print $2}')
+  if [ "$turn_rc" = 0 ] && [ -n "$turn_id" ] && printf '%s' "$turn" | grep -q "OK"; then
+    ok "send --new: $turn_id replied OK"
+  else
+    bad "send --new did not complete a turn: $(printf '%s' "$turn" | tail -c 300 | tr '\n' ' ')"
+    echo "hermes-smoke: $pass ok, $fail failed, $skip skipped"
+    exit 1
+  fi
+fi
+
+# 2. sessions: accept an empty JSON array only in the no-model mode. Errors or
+# malformed JSON must not masquerade as a valid empty home.
+sessions=$(r sessions --limit 3 2>"$tmp/sessions.err")
+sessions_rc=$?
+first_id=$(printf '%s' "$sessions" | python3 -c 'import json,sys
+rows=json.load(sys.stdin)
+assert isinstance(rows,list)
+print(rows[0]["id"] if rows else "")' 2>/dev/null)
+json_rc=$?
+if [ "$sessions_rc" != 0 ] || [ "$json_rc" != 0 ]; then
+  bad "sessions: CLI failure or invalid JSON (exit $sessions_rc/$json_rc)"
+elif [ -n "$first_id" ]; then
   ok "sessions --limit 3: first id $first_id"
+elif [ "$skip_turn" = 1 ]; then
+  ok "sessions --limit 3: empty isolated home"
 else
-  bad "sessions returned no ids (a fresh Hermes home has none): $(printf '%s' "$sessions" | tail -c 200)"
+  bad "sessions: the completed turn is missing"
 fi
 
 # 3. transcript: read the session the list just named.
 if [ -n "$first_id" ]; then
-  events=$(r transcript --id "$first_id" 2>&1 | tail -c 4000)
+  events=$(r transcript --id "$first_id" 2>"$tmp/transcript.err")
+  transcript_rc=$?
   n=$(printf '%s' "$events" | grep -o '"role"' | wc -l | tr -d ' ')
-  if [ "${n:-0}" -gt 0 ]; then
+  if [ "$transcript_rc" = 0 ] && [ "${n:-0}" -gt 0 ]; then
     ok "transcript $first_id: $n event(s)"
   else
     bad "transcript $first_id returned no events: $(printf '%s' "$events" | tail -c 200)"
   fi
 fi
 
-# 4. search: the one read that has never had a real hit in any report (M40-C1).
-q=${SMOKE_QUERY:-roost}
-hits=$(r search --q "$q" --limit 3 2>&1 | tail -c 4000)
+# 4. search must find this run's real prompt; a fresh no-model run has no history.
+hits=$(r search --q "$q" --limit 3 2>"$tmp/search.err")
+search_rc=$?
 n=$(printf '%s' "$hits" | grep -o '"session_id"' | wc -l | tr -d ' ')
-if [ "${n:-0}" -gt 0 ]; then
+if [ "$search_rc" != 0 ] || ! printf '%s' "$hits" | python3 -c 'import json,sys; assert isinstance(json.load(sys.stdin),list)' 2>/dev/null; then
+  bad "search: CLI failure or invalid JSON"
+elif [ "${n:-0}" -gt 0 ]; then
   src=$(printf '%s' "$hits" | grep -o '"source":"[^"]*"' | head -1 | cut -d'"' -f4)
   ok "search '$q': $n hit(s), first source ${src:-unset}"
+elif [ "$skip_turn" = 1 ]; then
+  skipf "transcript/search: no history in the isolated home (--skip-turn)"
 else
-  skipf "search '$q': no hits in this Hermes home (index is the user's own)"
+  bad "search '$q': the completed turn was not found"
 fi
 
 if [ "$skip_turn" = 1 ]; then
@@ -168,13 +195,9 @@ if [ "$skip_turn" = 1 ]; then
   exit 0
 fi
 
-# 5. a real turn: WS send, one reply, the whole way through.
-turn=$(r send --new --source roost --text "reply with the single word OK" --timeout 120s 2>&1)
-turn_id=$(printf '%s' "$turn" | grep -o 'session_id: [^ ]*' | head -1 | awk '{print $2}')
-if [ -n "$turn_id" ] && printf '%s' "$turn" | grep -q "OK"; then
-  ok "send --new: $turn_id replied OK"
-else
-  bad "send --new did not complete a turn: $(printf '%s' "$turn" | tail -c 300 | tr '\n' ' ')"
+if [ "$fail" != 0 ]; then
+  echo "hermes-smoke: $pass ok, $fail failed, $skip skipped"
+  exit 1
 fi
 
 # 6. interrupt: start a turn that parks in a shell command, stop it, and read
@@ -231,7 +254,7 @@ if [ -n "$intr_id" ]; then
 fi
 
 if [ -z "$intr_id" ]; then
-  :
+  bad "interrupt: the turn never acquired a session id"
 elif [ "$tool_seen" != 1 ]; then
   skipf "interrupt: the model answered $intr_id without running a command"
 else

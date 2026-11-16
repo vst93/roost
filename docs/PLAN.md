@@ -440,3 +440,4 @@ roost/
 | **M107-R1** | 定位定稿：默认 Hermes、herdr TUI / core 双接入、不托管 agent | `git log -1 --format=%h --grep=M107-R1` | 仅文档，Go 门禁全绿、数据库引用 0，`internal/` / `app/` / `cmd/` 零改动；见 [M107-R1](M107-R1.md) |
 | **M108-R2** | 删除 Codex 自建宿主、只读能力收敛与 D0 源码 / Linux 进程树门禁 | `git log -1 --format=%h --grep=M108-R2` | 全量 Go / race 通过、只读三路逐字节一致、能力位与 exec 变体均变红；Hermes smoke / herdr prompt 实机缺口见 [M108-R2](M108-R2.md) |
 | **M109-R3** | 只读通道按 send 能力位禁用 New session，拒绝清空历史或创建空草稿 | `git log -1 --format=%h --grep=M109-R3` | Go 门禁、app race、WASM 构建通过，按钮 / 函数两处变体变红，数据库引用 0；待主线 Xvfb 复核，见 [M109-R3](M109-R3.md) |
+| **M110-R4** | Hermes 验收探针隔离临时 home、统一回收进程并校验空实例 / 失败输出 | `git log -1 --format=%h --grep=M110-R4` | 6 项回归、Go 门禁及全量 race 通过；实机依赖安装 60s 未就绪，验收缺口保留，见 [M110-R4](M110-R4.md) |

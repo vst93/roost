@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Own the smoke run's temporary home and POSIX process group, never an agent's home."""
+
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def stop_group(process):
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        process.wait()
+        return
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        process.poll()  # Reap the leader even if a descendant remains.
+        try:
+            os.killpg(process.pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.05)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    process.wait()
+
+
+def interrupted(signum, _frame):
+    raise SystemExit(128 + signum)
+
+
+def main():
+    script, *args = sys.argv[1:]
+    root = Path(tempfile.mkdtemp(prefix="roost-hermes-smoke-"))
+    process = None
+    try:
+        (root / "home").mkdir(mode=0o700)
+        (root / "work").mkdir(mode=0o700)
+        env = os.environ.copy()
+        # Inherited profile/config overrides must not escape the fresh home.
+        for name in ("HERMES_PROFILE", "HERMES_CONFIG", "HERMES_ENV",
+                     "HERMES_CONFIG_PATH", "HERMES_ENV_PATH"):
+            env.pop(name, None)
+        env.update(HERMES_HOME=str(root / "home"), TMPDIR=str(root),
+                   PYTHONDONTWRITEBYTECODE="1", PYTHONPYCACHEPREFIX=str(root / "pycache"))
+        signal.signal(signal.SIGTERM, interrupted)
+        signal.signal(signal.SIGINT, interrupted)
+        process = subprocess.Popen(
+            ["bash", str(Path(script).resolve()), "--isolated-child", str(root), *args],
+            cwd=root / "work", env=env, start_new_session=True)
+        code = process.wait()
+        return code if code >= 0 else 128 - code
+    finally:
+        # A second signal must not interrupt cleanup halfway through.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        if process is not None:
+            stop_group(process)
+        if "--keep" in args:
+            print(f"hermes-smoke: kept artifacts in {root}; all probe processes stopped", flush=True)
+        else:
+            shutil.rmtree(root)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
