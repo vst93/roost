@@ -6,7 +6,7 @@
 #   ./scripts/dist.sh windows      # a folder with roost.exe (+ .zip)
 #   ./scripts/dist.sh mac          # a universal .app (arm64 + x86_64)
 #   ./scripts/dist.sh linux        # the .tar.gz and the Flatpak manifest
-#   ./scripts/dist.sh web          # a static site in app/dist/web
+#   ./scripts/dist.sh web          # a static site in dist/web
 #   ./scripts/dist.sh android      # the installable .apk — needs the Android SDK (see apk.sh)
 #   ./scripts/dist.sh aab          # a Play upload bundle — needs the NDK *and* an upload key
 #   ./scripts/dist.sh verify       # read what is in dist/ and say what it really is

@@ -61,6 +61,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeLib, makeLog } from './smoke/lib.mjs';
 import { browser as browserPass } from './smoke/browser.mjs';
+import { narrow as narrowPass } from './smoke/narrow.mjs';
 import { hermes as hermesPass } from './smoke/hermes.mjs';
 import { hermesCards as hermesCardsPass } from './smoke/hermes-cards.mjs';
 import { panel as panelPass } from './smoke/panel.mjs';
@@ -88,7 +89,10 @@ const arg = (name, fallback) => {
   return i >= 0 && argv[i + 1] ? argv[i + 1] : fallback;
 };
 
-const webDir = path.resolve(arg('web-dir', path.join(repo, 'app/dist/web')));
+// dist/web is what `./scripts/dist.sh web` writes. `app/dist/web` is asuka's own
+// default output dir and is only filled by hand — a run that defaulted there once
+// tested a bundle from before M78 and its narrow-window rules looked absent (M80-B16).
+const webDir = path.resolve(arg('web-dir', path.join(repo, 'dist/web')));
 const webPort = Number(arg('port', 8479));
 const hubPort = Number(arg('hub-port', webPort + 1));
 const agent = arg('agent', 'codex');
@@ -281,6 +285,8 @@ try {
   // then (--hermes-url) the gated gate + feed + one real turn, then its two real
   // cards, then (--fake-hub) the blocked turn, then the other adapters + search.
   await browserPass(ctx);
+  // The one viewport the run's own page never has: a 393-point phone (M80-B16).
+  await narrowPass(ctx);
   await hermesPass(ctx);
   await hermesCardsPass(ctx);
   await panelPass(ctx);
