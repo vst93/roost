@@ -242,7 +242,7 @@ const {
         'Q2: "which parts need review?" with choices: src, docs, and multi_select=true.',
         'Q3 (no choices, open ended): "which release tag?"',
         'After the answers, reply with exactly this one line and nothing else:',
-        'TAG=<the release tag answer> PARTS=<the parts answers joined by +> DONE',
+        'TAG=<the release tag answer> PARTS=<every answer to the parts question, joined by +> DONE',
       ].join('\n');
       await press(page, 'New session');
       await page.waitForTimeout(300);
@@ -318,6 +318,14 @@ const {
           // The multi_select flag comes from the model's own tool call.
           log(true, 'the model sent no multi_select question this run (skip)', multi.join(',') || 'absent');
         }
+        // The field under a multi-select question is the service's own "Other
+        // (type your answer)" row (tools/clarify_tool.py, MAX_CHOICES). Ticking
+        // labels and typing there is *one* answer — M83-B17 fixed roost dropping
+        // the words whenever a pick existed. Second field = second question. No
+        // model cooperation is needed for this one: the assertion is the body the
+        // window posted and the service's 200 for it.
+        const other = picked.length === 2 ? `or-blog-${stamp}` : '';
+        if (other) await fields.nth(1).fill(other);
         // The open-ended question gets the tag; the choice ones get their buttons.
         // Last field first, so pressing the offered choice (which fills the first
         // question) cannot overwrite what was typed here.
@@ -366,9 +374,16 @@ const {
         if (picked.length === 2) {
           const list = listEntry ? JSON.parse(listEntry[1]) : null;
           log(
-            Array.isArray(list) && list.length === 2 && picked.every((l) => list.includes(l)),
+            // At least the picks: since M83-B17 a typed Other row rides along, so
+            // the list is longer than the pick set whenever the person typed.
+            Array.isArray(list) && list.length >= picked.length && picked.every((l) => list.includes(l)),
             'the multi-select answer is the JSON list of the labels on screen',
             listEntry ? `${listEntry[0]}=${listEntry[1]}` : `no list-valued answer in ${JSON.stringify(answerMap)}`,
+          );
+          log(
+            Array.isArray(list) && list.length === picked.length + 1 && list.includes(other),
+            'the words typed under the multi-select question rode along with the picks',
+            list ? JSON.stringify(list) : 'no list-valued answer',
           );
         }
         log(await waitGone(page, /clarify · /, 30000), 'the answered clarify left the panel');
@@ -392,9 +407,15 @@ const {
         // the picked labels, and the service hands it the *raw* labels (the
         // decorated copy is mapped back by position in tools/clarify_tool.py).
         if (picked.length === 2) {
+          // A reply that parrots the instruction's own template (`PARTS=<the …`)
+          // did not echo anything; that is the model not cooperating, not the
+          // window dropping answers — counted as a skip, and shown verbatim.
+          const parroted = /PARTS=<\S*<?$/.test(partsEcho);
           log(
-            /src/.test(partsEcho) && /docs/.test(partsEcho),
-            'both picked labels came back in the turn',
+            parroted || (/src/.test(partsEcho) && /docs/.test(partsEcho)),
+            parroted
+              ? 'the model echoed its instructions instead of the answers (skip — not a window failure)'
+              : 'both picked labels came back in the turn',
             partsEcho || 'no PARTS= line on the page',
           );
         }

@@ -290,8 +290,11 @@ func (s *state) toggleClarifyPick(requestID, questionID, choice string) {
 // clarifyAnswer is what one question sends. A single-select or open question is
 // the typed field (the M53-H25 choices write into it). A multi-select one is the
 // picked labels encoded as the JSON array the service's `_clean_answer` parses
-// (`tools/clarify_tool.py`); picks win over the field, which is then the "Other"
-// free-text row, and an empty pick set with no text is "not answered yet".
+// (`tools/clarify_tool.py`), and the field under it is the service's own "Other"
+// free-text row (MAX_CHOICES note in that file: "the UI always appends an Other"),
+// so typed text there is an answer like a pick and goes in the same list — the
+// service maps the labels it offered back by position and keeps every other
+// string verbatim. An empty pick set with no text is "not answered yet".
 // Reading the signals here (not Peek) is deliberate: the Answer button's ready
 // rule is a signal.Func over this, so it must follow what a press changes.
 func (s *state) clarifyAnswer(requestID string, q proto.Question) string {
@@ -299,12 +302,16 @@ func (s *state) clarifyAnswer(requestID string, q proto.Question) string {
 		return strings.TrimSpace(s.clarifyField(requestID, q.ID).Get())
 	}
 	picks := s.clarifyPick(requestID, q.ID).Get()
+	// Typed text is read even when picks exist: the field is not a decoration
+	// next to the buttons, and dropping what a person typed without saying so is
+	// the one thing this card must never do.
+	other := strings.TrimSpace(s.clarifyField(requestID, q.ID).Get())
 	if len(picks) == 0 {
-		return strings.TrimSpace(s.clarifyField(requestID, q.ID).Get())
+		return other
 	}
 	// Emit in the service's own order, so the answer reads like the card: walk
 	// the offered choices and keep the picked ones.
-	ordered := make([]string, 0, len(picks))
+	ordered := make([]string, 0, len(picks)+1)
 	for _, c := range q.Choices {
 		for _, p := range picks {
 			if p == c {
@@ -313,9 +320,14 @@ func (s *state) clarifyAnswer(requestID string, q proto.Question) string {
 		}
 	}
 	for _, p := range picks { // a pick the service did not offer: never drop it
-		if !pickedContains(q.Choices, p) {
+		if !containsLabel(q.Choices, p) {
 			ordered = append(ordered, p)
 		}
+	}
+	// The typed "Other" answer joins the list, last (that is where the service's
+	// row sits), unless the same words are already a pick.
+	if other != "" && !containsLabel(ordered, other) {
+		ordered = append(ordered, other)
 	}
 	b, err := json.Marshal(ordered)
 	if err != nil {
@@ -324,10 +336,12 @@ func (s *state) clarifyAnswer(requestID string, q proto.Question) string {
 	return string(b)
 }
 
-// pickedContains says whether a picked label was one the service offered.
-func pickedContains(choices []string, pick string) bool {
-	for _, c := range choices {
-		if c == pick {
+// containsLabel says whether label is already in list: used both for "the
+// service offered this label" and "the answer list already says it", so the
+// typed Other row is not sent twice.
+func containsLabel(list []string, label string) bool {
+	for _, c := range list {
+		if c == label {
 			return true
 		}
 	}
@@ -701,7 +715,7 @@ func clarifyChoice(s *state, requestID signal.Accessor[string], q signal.Accesso
 			if !qq.MultiSelect {
 				return false
 			}
-			return pickedContains(s.clarifyPick(requestID.Get(), qq.ID).Get(), choice.Get())
+			return containsLabel(s.clarifyPick(requestID.Get(), qq.ID).Get(), choice.Get())
 		})
 		return ui.View(ui.ViewProps{
 			OnPress: func() {

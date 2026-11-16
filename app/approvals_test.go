@@ -477,6 +477,60 @@ func TestAppClarifyMultiSelectTogglesAndSendsList(t *testing.T) {
 	}
 }
 
+// TestAppClarifyMultiSelectSendsTheTypedOther is the row the service puts under
+// every multi-select question (tools/clarify_tool.py: "the UI always appends an
+// Other (type your answer) row"): picks and typed text are one answer, not two
+// alternatives. M55-H26's rule was "picks win over the field", so a person who
+// ticked src and typed "or blog" had the words dropped without a word of notice.
+func TestAppClarifyMultiSelectSendsTheTypedOther(t *testing.T) {
+	backend := clarifyMultiFixture()
+	server := newHubServer(t, backend, "tok")
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+
+	a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{src: src}) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor(approvalsTitle)
+
+	a.Tap("src")
+	a.Type("which parts ship?", "or blog")
+	a.Type("release note?", "none")
+	a.Tap(approvalSendLabel)
+	a.WaitGone(approvalsTitle)
+
+	sent := backend.approvals.clarifyAnswers()
+	if len(sent) != 1 {
+		t.Fatalf("answers = %v, want the one clarify answer", sent)
+	}
+	if got := sent[0]["q-parts"]; got != `["src","or blog"]` {
+		t.Fatalf("q-parts = %q, want the pick and the typed Other row in one list", got)
+	}
+}
+
+// TestAppClarifyMultiSelectDoesNotRepeatATypedPick is the other side: typing the
+// very word that is already picked must not send it twice — the service would
+// report the same answer twice to the model.
+func TestAppClarifyMultiSelectDoesNotRepeatATypedPick(t *testing.T) {
+	backend := clarifyMultiFixture()
+	server := newHubServer(t, backend, "tok")
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+
+	a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{src: src}) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor(approvalsTitle)
+
+	a.Tap("src")
+	a.Type("which parts ship?", "src")
+	a.Type("release note?", "none")
+	a.Tap(approvalSendLabel)
+	a.WaitGone(approvalsTitle)
+
+	sent := backend.approvals.clarifyAnswers()
+	if len(sent) != 1 {
+		t.Fatalf("answers = %v, want the one clarify answer", sent)
+	}
+	if got := sent[0]["q-parts"]; got != `["src"]` {
+		t.Fatalf("q-parts = %q, want the label once", got)
+	}
+}
+
 // TestHTTPSourceAnswersAClarify is the wire half of M24-A2: the question ids
 // reach the client (proto.Approval.Questions), and the answer goes back as
 // {"answers": {id: text}} — not as a choice, which would deny the command.
