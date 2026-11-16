@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
@@ -219,10 +220,10 @@ func hubFixture() *hubFake {
 	}
 }
 
-// newHubServer serves the real hub (internal/hub) over httptest with a fake
-// backend: the client speaks the real endpoint shapes, and nothing leaves the
-// process.
-func newHubServer(t *testing.T, backend *hubFake, token string) *httptest.Server {
+// hubHandler builds the real hub over a fake backend, unhooked from any socket:
+// newHubServer wraps it, and a test that needs to watch the window's requests
+// (M95-S12 counts the pending-approvals reads) wraps the same handler itself.
+func hubHandler(t *testing.T, backend *hubFake, token string) http.Handler {
 	t.Helper()
 	b := hub.Backend{Sessions: backend, Transcript: backend}
 	if !backend.sendless {
@@ -250,7 +251,15 @@ func newHubServer(t *testing.T, backend *hubFake, token string) *httptest.Server
 	if err != nil {
 		t.Fatalf("hub.New: %v", err)
 	}
-	server := httptest.NewServer(srv)
+	return srv
+}
+
+// newHubServer serves the real hub (internal/hub) over httptest with a fake
+// backend: the client speaks the real endpoint shapes, and nothing leaves the
+// process.
+func newHubServer(t *testing.T, backend *hubFake, token string) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(hubHandler(t, backend, token))
 	t.Cleanup(server.Close)
 	return server
 }

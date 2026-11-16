@@ -82,6 +82,12 @@ var errUnsupported = errors.New("this adapter does not surface pending approvals
 // carries a request id — the three moments a pending request can appear or go
 // away. No timer: a window that is not talking to the agent does not ask it
 // anything (M3-H1's rule, kept).
+//
+// Two answers are already on the wire, so it asks neither (M95-S12): a channel
+// whose pending list is off (the hub said `approvals:false`, or the adapter's own
+// 501 did) is asked nothing, and a hub that has not answered /api/v1/agents yet
+// is asked nothing either — that answer decides whether the ask is worth making,
+// and applyAgentCaps makes it once, when it lands.
 func (s *state) loadApprovals() {
 	src := s.source()
 	app, ok := src.(Approver)
@@ -91,6 +97,13 @@ func (s *state) loadApprovals() {
 		s.pending.Set(nil)
 		s.pendingOff.Set(false)
 		return
+	}
+	if s.pendingOff != nil && s.pendingOff.Peek() {
+		s.pending.Set(nil)
+		return
+	}
+	if _, isHub := src.(*httpSource); isHub && !s.agentsSettled {
+		return // the hub's own answer lands in applyAgentCaps and asks, if worth it
 	}
 	gen := s.listGen
 	go func() {

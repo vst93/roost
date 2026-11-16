@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -312,24 +315,57 @@ func TestAppApprovalAnswerRefused(t *testing.T) {
 }
 
 // TestAppHidesApprovalsWhenUnsupported is the other half of the capability: a
-// hub over an adapter with no server→client requests answers 501, and the window
-// shows no panel at all. A control that never works is worse than no control.
+// hub over an adapter with no server→client requests says `approvals:false` in
+// /api/v1/agents, and the window shows no panel at all — and, since M95-S12, it
+// does not ask either. A control that never works is worse than no control; a
+// request whose answer the hub already gave is worse than both.
 func TestAppHidesApprovalsWhenUnsupported(t *testing.T) {
-	server := newHubServer(t, hubFixture(), "tok")
+	backend := hubFixture()
+	server, approvalsReads := newHubServerCounting(t, backend, "tok", "/approvals", nil)
 	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
 
 	a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{src: src}) }, uitest.Platform(ui.PlatformMacOS))
 	a.WaitFor("2 sessions")
 	a.ExpectNo(approvalsTitle, approvalCannotAnswer)
-	// And it is hidden for the right reason: the hub's 501 was understood as the
-	// adapter's own "I do not surface approvals", not as a failed read that would
-	// be retried on every list load.
 	// Until, not a sleep: the condition is a state bit the panel draws nothing
 	// for, and ui.Post only runs when the harness pumps.
-	a.Until("the 501 to be read as unsupported", func() bool {
+	a.Until("the hub's approvals:false to reach the panel", func() bool {
 		st := liveWindow.Load()
 		return st != nil && st.pendingOff.Peek()
 	})
+	// And no read ever left the window: the hub said this adapter has none, so
+	// there was nothing to ask it one 501 per list load to find out (M95-S12).
+	if got := approvalsReads(); got != 0 {
+		t.Fatalf("the window read /approvals %d time(s) from a hub that said approvals:false, want 0", got)
+	}
+}
+
+// newHubServerCounting serves the same real hub as newHubServer, and counts the
+// requests whose path ends in part — the window's side of a question the hub
+// already answered (M95-S12).
+func newHubServerCounting(t *testing.T, backend *hubFake, token, part string, before func(*http.Request)) (*httptest.Server, func() int) {
+	t.Helper()
+	inner := hubHandler(t, backend, token)
+	var mu sync.Mutex
+	reads := 0
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if before != nil {
+			before(r)
+		}
+		if strings.HasSuffix(r.URL.Path, part) {
+			mu.Lock()
+			reads++
+			mu.Unlock()
+		}
+		inner.ServeHTTP(w, r)
+	})
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	return server, func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return reads
+	}
 }
 
 // TestAppShowsUnanswerableApproval is a request roost cannot answer (sudo, a
@@ -620,4 +656,105 @@ func TestAppAnswersAClarify(t *testing.T) {
 		t.Fatalf("answers = %v, want both questions by id", sent)
 	}
 	a.ExpectNo(approvalAnswerFailed)
+}
+
+// TestApprovalsAreAskedOnlyWhereTheAdapterHasThem (M95-S12): the same hub, the
+// same window, the same turn — only the agent's `approvals` bit differs.
+//
+// codex/claude/herdr have no server→client requests, so their hub says
+// `approvals:false`; until this round the window answered that by asking anyway,
+// once per list load and once per turn, and reading the 501 back as the same
+// fact. An adapter that does have them (hermes) must still be asked, or the
+// panel would never appear.
+//
+// The order of the two startup reads is pinned on purpose: /api/v1/agents is
+// held until the session list has landed. That is the ordering in which the
+// list load's own ask is *deferred* (the answer has not arrived), so the count
+// afterwards has exactly one possible author — the answer itself.
+func TestApprovalsAreAskedOnlyWhereTheAdapterHasThem(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		approvable bool
+		wantReads  int // at least; the exact count is the ask the answer triggers
+	}{
+		{name: "an adapter with server→client requests", approvable: true, wantReads: 1},
+		{name: "an adapter with none", approvable: false, wantReads: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := hubFixture()
+			// Not an external session: this test is about the pending read, not
+			// about the two-press confirmation in front of it.
+			backend.sessions[0].Source = "roost"
+			if tc.approvable {
+				backend.approvals = approvalFixture().approvals
+			}
+			agentsGo := make(chan struct{})
+			srv, reads := newHubServerCounting(t, backend, "tok", "/approvals", func(r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/agents") {
+					<-agentsGo
+				}
+			})
+			src := newHTTPSource(hubConfig{URL: srv.URL, Token: "tok"})
+			a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{src: src}) }, uitest.Platform(ui.PlatformMacOS))
+
+			// The list lands while /agents is still in flight: nothing has been
+			// asked about pending requests at this point.
+			a.WaitFor("2 sessions")
+			if got := reads(); got != 0 {
+				close(agentsGo)
+				t.Fatalf("the window read /approvals %d time(s) before the hub answered whether it should, want 0", got)
+			}
+			close(agentsGo)
+
+			a.Tap("Fix the build")
+			a.WaitFor("why is it red")
+			if tc.approvable {
+				a.WaitFor(approvalsTitle)
+				// The ask was not swallowed: the request on screen is listed, in the
+				// adapter's own words.
+				a.Expect("approval: rm -rf ./build")
+			}
+
+			// A turn is the other moment the window asks — so the answer has to
+			// hold there too, not just on the first list load.
+			a.Type(placeholder, "hello")
+			a.Tap(sendLabel)
+			for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+				if len(backend.turns()) > 0 {
+					break
+				}
+			}
+			if got := len(backend.turns()); got != 1 {
+				t.Fatalf("the turn reached the adapter %d times, want 1", got)
+			}
+			a.Until("the turn to finish", func() bool {
+				st := liveWindow.Load()
+				return st != nil && !st.sending.Peek()
+			})
+			// The turn's own ask, if the window still makes one, leaves right
+			// after the reply. Wait it out — bounded, because this is the one
+			// judgement about something that must not happen.
+			for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+				if tc.approvable && reads() >= tc.wantReads {
+					break
+				}
+				if !tc.approvable && reads() > 0 {
+					break
+				}
+			}
+
+			if got := reads(); got < tc.wantReads {
+				t.Fatalf("the window read /approvals %d time(s) with approvals=%v, want at least %d",
+					got, tc.approvable, tc.wantReads)
+			} else if !tc.approvable && got != 0 {
+				t.Fatalf("the window read /approvals %d time(s) from a hub that said this adapter has none, want 0", got)
+			}
+			if tc.approvable {
+				// And the panel survived the turn's own re-read.
+				a.Expect(approvalsTitle, "once", "deny")
+			} else {
+				a.ExpectNo(approvalsTitle, approvalCannotAnswer)
+			}
+		})
+	}
 }

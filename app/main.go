@@ -297,10 +297,19 @@ type state struct {
 	// /api/v1/* paths.
 	agents    *signal.Signal[[]hubAgent]
 	agentName *signal.Signal[string]
+	// agentsSettled is "/api/v1/agents has answered for the source on screen" —
+	// an answer or a failure, either way the question is over (M95-S12). Until it
+	// is true the window holds the one read whose answer that endpoint already
+	// is (`approvals`, approvals.go): a hub that will say "this adapter has none"
+	// must not get one 501 per list load first. Main-thread only, like every
+	// other field here that is not drawn.
+	agentsSettled bool
 
 	// M21-A1: what the agent is blocked on (approvals.go). pendingOff is the
-	// adapter's own "I do not surface approvals" (501): the panel stays away
-	// instead of saying so forever. answering is the request id whose answer is
+	// adapter's own "I do not surface approvals" — said once, either as the hub's
+	// `approvals:false` in /api/v1/agents (M95-S12) or as its 501 when the window
+	// asked anyway: the panel stays away instead of saying so forever. answering
+	// is the request id whose answer is
 	// in flight — it greys that row's choices, and it is what makes a double
 	// click one answer.
 	pending    *signal.Signal[[]proto.Approval]
@@ -576,6 +585,10 @@ func (s *state) setSource(src Source) {
 	s.srcMu.Lock()
 	s.src = src
 	s.srcMu.Unlock()
+	// M95-S12: a source is a hub the window has not asked anything yet. The
+	// approval bit below stays optimistic until its own answer lands, and the
+	// pending read waits for that answer rather than guessing.
+	s.agentsSettled = false
 	// M22-S1: whether the field exists is decided here, once per source, because
 	// a control that cannot work should not be offered (search.go).
 	if s.searchable != nil {
@@ -1298,6 +1311,7 @@ func (s *state) loadAgents() {
 	src, ok := s.source().(*httpSource)
 	if !ok || src == nil {
 		s.agents.Set(nil)
+		s.agentsSettled = true // nothing to ask: the direct read has one adapter
 		return
 	}
 	gen := s.listGen
@@ -1309,9 +1323,14 @@ func (s *state) loadAgents() {
 			if s.listGen != gen || s.source() != src {
 				return
 			}
+			// Answered, or failed: either way the question is over for this hub
+			// (M95-S12). A hub too old to have /api/v1/agents leaves the bits
+			// unknown, so the controls stay optimistic exactly as before.
+			s.agentsSettled = true
 			if err != nil {
 				log.Printf("roost: the hub did not list its agents: %v", err)
 				s.agents.Set(nil)
+				s.applyAgentCaps()
 				return
 			}
 			s.agents.Set(list)
@@ -1417,6 +1436,21 @@ func (s *state) applyAgentCaps() {
 	if s.sendOff != nil {
 		if can, known := s.agentBit(func(a hubAgent) *bool { return a.Send }); known {
 			s.sendOff.Set(!can)
+		}
+	}
+	// M95-S12: the pending-approvals panel is the fourth control of this shape,
+	// but its "press" is a poll (approvals.go asks after every list load and every
+	// turn, and on a request frame). So the answer is applied twice: as the
+	// panel's off switch, and as the reason not to ask at all. `approvals:true`
+	// asks once here — the first ask was held back until this answer arrived.
+	if s.pendingOff != nil {
+		if can, known := s.agentBit(func(a hubAgent) *bool { return a.Approvals }); known {
+			s.pendingOff.Set(!can)
+			if can {
+				s.loadApprovals()
+			} else {
+				s.pending.Set(nil)
+			}
 		}
 	}
 }
