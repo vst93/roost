@@ -45,7 +45,7 @@ jsonl 只读且不改 mtime、不注入代理、不替换二进制、不常驻�
 收敛只读能力并加入 D0 检查；[R3](M109-R3.md) 已按能力位禁用只读通道的新建入口。
 这些交付不等于全部实机验收通过，定位收口前继续暂停新功能。
 
-下表逐项对应定位契约的验收要求；证据固定到实际执行轮次，最新复跑范围见 [M114-R8](M114-R8.md)。
+下表逐项对应定位契约的验收要求；证据固定到实际执行轮次，最新门禁与运行环境预检见 [M115-R9](M115-R9.md)。
 Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收。
 
 | 判据 | 可追溯证据 | 验收范围 / 缺口 |
@@ -55,9 +55,9 @@ Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收�
 | Codex `send:false`，新建与续发均 501、适配器零发送调用 | [真实 Codex 装配用例](../internal/cli/codex_readonly_test.go)；[R8](M114-R8.md) | R8 全量测试通过；同时覆盖本地 CLI 拒绝发送 |
 | Codex sessions / transcript / expand 逐字节不变 | [只读对拍脚本](../scripts/codex-readonly-check.py)；[R2](M108-R2.md)；[R8 复跑](M114-R8.md) | R8 用下方命令对比删除前版本与当前版本，隔离样本的三路输出、内容与 mtime 均保持 |
 | 临时加回 `CapSend` 必须使能力与 501 用例变红 | [R2 变体记录](M108-R2.md) | R2 已验证并还原；另验证了 herdr 允许入口改为启动 Codex 时 D0 变红；R8 未改源码重做 |
-| Go build / 无 CGO build / vet / test、数据库引用 0、race | [R8 门禁](M114-R8.md) | R8 四项 Go 门禁、引用检查与全量 race 通过 |
+| Go build / 无 CGO build / vet / test、数据库引用 0、race | [R9 门禁](M115-R9.md) | R9 四项 Go 门禁、引用检查与全量 race 通过 |
 | `serve --agent hermes --agent herdr` 可启动 | [R2 双接入记录](M108-R2.md) | R2 返回两项且均 `send:true`；启动成功不证明各运行时完整 turn 成功 |
-| Hermes 真 send / search / interrupt | [隔离探针](../scripts/hermes-smoke.sh)；[R4](M110-R4.md) | **待验**：依赖准备已两次失败，需先具备可用的隔离运行环境与模型凭据；不重做远端双认证 |
+| Hermes 真 send / search / interrupt | [隔离探针](../scripts/hermes-smoke.sh)；[R4](M110-R4.md)；[R9 环境预检](M115-R9.md) | **待验**：R9 禁止自动安装时确认 PM runtime 缺失或过期；先完成[无安装预检](#hermes-运行环境无安装预检)，再准备隔离运行环境与模型凭据，不重试原有超时或重做双认证 |
 | herdr TUI 真 list / read / prompt | [显式目标探针](../scripts/herdr-smoke.py)；[R5](M111-R5.md) | list / read 已通过；**prompt 待验**，缺独立测试 workspace / pane，不能向用户工作 pane 发送 |
 | herdr-core 运行时的双接入边界 | [R5 范围声明](M111-R5.md) | **待验**：现有探针只覆盖 TUI socket，须另备 core 实例、明确测试目标与对应验收记录 |
 | 只读通道按能力位呈现 composer / New session | [R3 行为与变体记录](M109-R3.md) | 行为检查已通过；**真窗口待主线复核**，本执行车道不做 GUI 自动化或截图 |
@@ -94,3 +94,58 @@ Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收�
 脚本只读取自己生成的隔离 rollout 样本，验证工具输出折叠 / 展开与内容、mtime 保持；
 它不读取用户历史、不运行 agent，覆盖范围限于这些样本。样本含相对当前时间的时间戳，
 哈希仅用于同次对拍，不作为跨次运行的固定值。R8 已逐字执行此命令，结果见 [报告](M114-R8.md)。
+
+## Hermes 运行环境无安装预检
+
+R4 的启动超时发生在 Hermes 依赖准备阶段。下面命令检查本机安装的 PM runtime 是否可直接复用，
+不启动服务或 agent，不安装依赖。适用于本轮 Linux 安装路径，需 Python 3 与 `bwrap`；
+它使用 Hermes 内部诊断接口，不是 roost 的运行依赖，Hermes 升级后需重新核对接口与路径。
+整个根目录只读挂载、网络隔离，仅临时目录可写；不复制用户配置、历史或凭据，退出即清理。
+
+```bash
+python3 - <<'PY'
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+with tempfile.TemporaryDirectory(prefix="roost-hermes-preflight-") as directory:
+    root = Path(directory)
+    (root / "home").mkdir(mode=0o700)
+    env = os.environ.copy()
+    for name in ("HERMES_PROFILE", "HERMES_CONFIG", "HERMES_ENV",
+                 "HERMES_CONFIG_PATH", "HERMES_ENV_PATH",
+                 "HERMES_RUNTIME_DIR", "HERMES_INSTALL_ROOT"):
+        env.pop(name, None)
+    env.update(HERMES_HOME=str(root / "home"), TMPDIR=directory,
+               PYTHONDONTWRITEBYTECODE="1",
+               PYTHONPYCACHEPREFIX=str(root / "pycache"))
+    code = '''import sys
+sys.path.insert(0, "/home/tar/.hermes/hermes-agent")
+from pm.runtime import runtime_python
+try:
+    runtime = runtime_python(bootstrap=False)
+except Exception as exc:
+    print(type(exc).__name__ + ": " + str(exc))
+    raise SystemExit(1)
+print("READY:", runtime)
+'''
+    command = [
+        "bwrap", "--ro-bind", "/", "/", "--bind", directory, directory,
+        "--dev", "/dev", "--proc", "/proc", "--unshare-net",
+        "--die-with-parent", "--chdir", directory,
+        "/home/tar/.hermes/tools/python-3.14.9+20261021-linux-x64/bin/python3",
+        "-I", "-B", "-c", code,
+    ]
+    result = subprocess.run(command, env=env, timeout=30)
+    print("HERMES_RUNTIME_PREFLIGHT_EXIT=" + str(result.returncode), flush=True)
+print("TEMP_DIRECTORY_REMOVED=" + str(not root.exists()), flush=True)
+raise SystemExit(result.returncode)
+PY
+```
+
+R9 实跑退出 1：`InstallError: pm-runtime: not installed or outdated and lazy installs are disabled`，
+并确认 `TEMP_DIRECTORY_REMOVED=True`。该错误表示 PM runtime 不可直接复用，不能细分缺失或过期；
+上游附带的 `hermes pm install` 提示**不授权修改用户安装**，本轮未执行安装或第三次启动重试。
+恢复验收需另备完整的隔离运行环境与模型凭据；即使预检输出 `READY`、退出 0，仍须通过
+隔离探针的真实 send / search / interrupt，不能据此标记 Hermes 验收完成。
