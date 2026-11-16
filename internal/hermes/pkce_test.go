@@ -23,6 +23,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -505,6 +507,49 @@ func TestRESTRetriesOnceOn401InPasswordMode(t *testing.T) {
 	}
 }
 
+// refusalStatus is the HTTP status the WebSocket handshake was refused with, or
+// 0 when the error is not a status refusal.
+//
+// Why not strings.Contains(err.Error(), "401"): the message carries the URL, and
+// a fake server on port 40167 makes that substring match a perfectly green dial
+// failure (426). The gate caught it exactly once, on a random port, as
+// "want the ticket route to have accepted the login" for an error that said
+// "got 426" — a criterion that was wrong about the product (M77-D9).
+func refusalStatus(err error) int {
+	if err == nil {
+		return 0
+	}
+	m := refusalStatusRe.FindStringSubmatch(err.Error())
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(m[1])
+	return n
+}
+
+var refusalStatusRe = regexp.MustCompile(`but got (\d{3})\b`)
+
+// TestRefusalStatusIsNotFooledByAPort pins the difference: the whole reason the
+// helper exists is one 100-port window of the ephemeral range.
+func TestRefusalStatusIsNotFooledByAPort(t *testing.T) {
+	cases := []struct {
+		err  string
+		want int
+	}{
+		{"hermes: cannot reach http://127.0.0.1:40167: failed to WebSocket dial: expected handshake response status code 101 but got 426 (HTTP 426)", 426},
+		{"hermes: cannot reach http://127.0.0.1:9119: failed to WebSocket dial: expected handshake response status code 101 but got 401 (HTTP 401)", 401},
+		{"hermes: cannot reach http://127.0.0.1:40167: context deadline exceeded", 0},
+	}
+	for _, c := range cases {
+		if got := refusalStatus(errors.New(c.err)); got != c.want {
+			t.Errorf("refusalStatus(%q) = %d, want %d", c.err, got, c.want)
+		}
+	}
+	if got := refusalStatus(nil); got != 0 {
+		t.Errorf("refusalStatus(nil) = %d, want 0", got)
+	}
+}
+
 // TestDialUsesATicketInPasswordMode: an access token is a login and never goes in
 // a query string, so the WebSocket always goes through the ticket route.
 func TestDialUsesATicketInPasswordMode(t *testing.T) {
@@ -517,7 +562,7 @@ func TestDialUsesATicketInPasswordMode(t *testing.T) {
 	if err == nil {
 		t.Fatal("Dial succeeded against a server with no WebSocket route")
 	}
-	if strings.Contains(err.Error(), "401") {
+	if refusalStatus(err) == 401 {
 		t.Errorf("err = %v, want the ticket route to have accepted the login", err)
 	}
 	f.mu.Lock()
