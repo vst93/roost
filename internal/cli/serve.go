@@ -498,8 +498,15 @@ func classifyUpstream(a agent.Adapter, err error) error {
 	if errors.As(err, &execErr) && execErr.TimedOut {
 		return fmt.Errorf("%w: %v", hub.ErrTimeout, err)
 	}
-	if strings.Contains(err.Error(), "unknown session") {
-		return fmt.Errorf("%w: %v", hub.ErrNotFound, err)
+	// A session id the adapter looked for and did not find is a type, not a
+	// phrase (M93-S10): each adapter searches something different and the
+	// sentence names it, so matching on "unknown session" made the 404 depend on
+	// prose. The upstream cause, if there was one, stays on the value.
+	var noSession *agent.NoSession
+	if errors.As(err, &noSession) {
+		// Two %w, so the sentence and the adapter's cause both survive the wrap
+		// (the text is byte-identical to the single-%v form).
+		return fmt.Errorf("%w: %w", hub.ErrNotFound, err)
 	}
 	return err
 }

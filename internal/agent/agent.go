@@ -97,6 +97,29 @@ type NoBody struct {
 
 func (e *NoBody) Error() string { return e.Msg }
 
+// NoSession is "there is no session with that id": a pane that is gone from the
+// agent list, a rollout file that never existed, a gateway 404. The hub answers
+// 404, not 502 — nothing is broken, the id is just not there (M93-S10).
+//
+// It is a type rather than a phrase because only the adapter knows what it
+// searched (a pane list, a glob, a session table) and the sentence has to name
+// it. Before M93 the hub recognised this case by looking for the substring
+// "unknown session", so an adapter that reworded its message silently turned a
+// 404 into a 502; a type cannot drift.
+type NoSession struct {
+	// Msg is what the person reads, verbatim: it names the id and what was
+	// searched for it.
+	Msg string
+	// Err is the cause the adapter was answering, when there was one (an
+	// upstream HTTP 404, an RPC error). It stays reachable through errors.Is
+	// and errors.As.
+	Err error
+}
+
+func (e *NoSession) Error() string { return e.Msg }
+
+func (e *NoSession) Unwrap() error { return e.Err }
+
 // Interrupter stops the turn a session is running. CapInterrupt advertises it;
 // it is a separate interface so read-only adapters are not forced to grow a
 // method that can only return "unsupported".

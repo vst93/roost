@@ -55,8 +55,9 @@ func (a *Adapter) Transcript(ctx context.Context, id string, cur agent.Cursor, l
 		}
 		return a.route(ctx, e, cur, limit)
 	}
-	// The wording matters: main.go maps "unknown session" onto the hub's 404.
-	return nil, cur, fmt.Errorf("herdr: unknown session %q (no pane with that id in `herdr agent list`)", id)
+	// The sentence is the adapter's (what it searched for the id); the hub keys
+	// on the type, so the wording may be changed freely.
+	return nil, cur, &agent.NoSession{Msg: fmt.Sprintf("herdr: unknown session %q (no pane with that id in `herdr agent list`)", id)}
 }
 
 // route picks the read channel for one pane.

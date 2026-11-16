@@ -3,6 +3,7 @@ package herdr
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -419,9 +420,14 @@ func TestTranscriptUnknownPane(t *testing.T) {
 	if err == nil {
 		t.Fatal("want an error for an unknown pane")
 	}
-	// main.go maps this wording onto the hub's 404.
-	if !strings.Contains(err.Error(), "unknown session") {
-		t.Fatalf("error should say 'unknown session', got %v", err)
+	// The hub keys on the type, so a reworded sentence still answers 404
+	// (M93-S10); the words themselves are still the adapter's.
+	var noSess *agent.NoSession
+	if !errors.As(err, &noSess) {
+		t.Fatalf("Transcript returned %T %v, want *agent.NoSession", err, err)
+	}
+	if want := "herdr: unknown session \"w9:p9\" (no pane with that id in `herdr agent list`)"; err.Error() != want {
+		t.Fatalf("message = %q, want %q", err.Error(), want)
 	}
 }
 

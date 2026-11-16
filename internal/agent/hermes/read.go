@@ -140,7 +140,7 @@ func (a *Adapter) Transcript(ctx context.Context, id string, cur agent.Cursor, l
 	msgs, err := a.rest.Messages(ctx, id, 0, 0)
 	if err != nil {
 		if hermes.IsNotFound(err) {
-			return nil, cur, fmt.Errorf("hermes: unknown session %q: %w", id, err)
+			return nil, cur, &agent.NoSession{Msg: fmt.Sprintf("hermes: unknown session %q: %v", id, err), Err: err}
 		}
 		return nil, cur, a.wrap(err)
 	}

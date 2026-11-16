@@ -62,7 +62,7 @@ func (a *Adapter) Send(ctx context.Context, req agent.SendRequest) (*agent.SendR
 		}
 	}
 	if target == nil {
-		return nil, fmt.Errorf("herdr: unknown session %q (no pane with that id in herdr agent list)", req.SessionID)
+		return nil, &agent.NoSession{Msg: fmt.Sprintf("herdr: unknown session %q (no pane with that id in herdr agent list)", req.SessionID)}
 	}
 	if target.WorkspaceID != probe {
 		return nil, fmt.Errorf("herdr: refusing to prompt pane %q: it is in workspace %q, not the probe workspace %q. "+

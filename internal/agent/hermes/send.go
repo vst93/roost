@@ -75,7 +75,7 @@ func (a *Adapter) Send(ctx context.Context, req agent.SendRequest) (*agent.SendR
 		"text":       req.Text,
 	}, &submit); err != nil {
 		if hermes.IsUnknownSession(err) {
-			return nil, fmt.Errorf("hermes: unknown session %q: %w", req.SessionID, err)
+			return nil, &agent.NoSession{Msg: fmt.Sprintf("hermes: unknown session %q: %v", req.SessionID, err), Err: err}
 		}
 		return nil, a.wrap(err)
 	}
@@ -175,7 +175,7 @@ func (a *Adapter) Interrupt(ctx context.Context, sessionID string) error {
 		var snap snapshot
 		if err := conn.CallInto(ctx, "session.resume", map[string]any{"session_id": sessionID}, &snap); err != nil {
 			if hermes.IsUnknownSession(err) {
-				return fmt.Errorf("hermes: unknown session %q: %w", sessionID, err)
+				return &agent.NoSession{Msg: fmt.Sprintf("hermes: unknown session %q: %v", sessionID, err), Err: err}
 			}
 			return a.wrap(err)
 		}

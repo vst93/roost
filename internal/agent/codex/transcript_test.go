@@ -2,6 +2,7 @@ package codex
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -136,8 +137,15 @@ func TestTranscriptCursorAndLimit(t *testing.T) {
 func TestTranscriptUnknownSession(t *testing.T) {
 	a, _ := newTestAdapter(t)
 	_, _, err := a.Transcript(context.Background(), "ffffffff-0000-0000-0000-000000000000", agent.Cursor{}, 0)
-	if err == nil || !strings.Contains(err.Error(), "unknown session") {
-		t.Fatalf("err = %v, want an unknown-session error (the hub maps it to 404)", err)
+	if err == nil {
+		t.Fatal("Transcript of a missing rollout succeeded")
+	}
+	var noSess *agent.NoSession
+	if !errors.As(err, &noSess) {
+		t.Fatalf("err = %T %v, want *agent.NoSession (the hub maps the type to 404)", err, err)
+	}
+	if want := `codex: unknown session "ffffffff-0000-0000-0000-000000000000"`; err.Error() != want {
+		t.Fatalf("message = %q, want %q", err.Error(), want)
 	}
 	if _, _, err := a.Transcript(context.Background(), "../etc/passwd", agent.Cursor{}, 0); err == nil {
 		t.Fatalf("path traversal in an id must be refused")

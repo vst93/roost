@@ -115,6 +115,12 @@ func TestTranscriptUnknownSession(t *testing.T) {
 	if err == nil {
 		t.Fatal("Transcript of an unknown session succeeded")
 	}
+	// A type, not a phrase: the hub answers 404 for *this* (M93-S10), and the
+	// upstream 404 stays reachable for anyone who wants to know why.
+	var noSess *agent.NoSession
+	if !errors.As(err, &noSess) {
+		t.Fatalf("err = %T %v, want *agent.NoSession", err, err)
+	}
 	if !strings.Contains(err.Error(), "unknown session") {
 		t.Errorf("err = %v, want it to say the session is unknown", err)
 	}
@@ -255,6 +261,10 @@ func TestSendUnknownSession(t *testing.T) {
 	_, err := f.open(t).Send(context.Background(), agent.SendRequest{SessionID: "nope", Text: "hi"})
 	if err == nil {
 		t.Fatal("Send to an unknown session succeeded")
+	}
+	var noSess *agent.NoSession
+	if !errors.As(err, &noSess) {
+		t.Fatalf("err = %T %v, want *agent.NoSession", err, err)
 	}
 	if !strings.Contains(err.Error(), "unknown session") {
 		t.Errorf("err = %v, want it to say the session is unknown", err)

@@ -687,7 +687,7 @@ func (a *Adapter) ensureSession(ctx context.Context, conn *hermes.Conn, req agen
 		err := conn.CallInto(ctx, "session.resume", map[string]any{"session_id": req.SessionID}, &snap)
 		if err != nil {
 			if hermes.IsUnknownSession(err) {
-				return nil, fmt.Errorf("hermes: unknown session %q: %w", req.SessionID, err)
+				return nil, &agent.NoSession{Msg: fmt.Sprintf("hermes: unknown session %q: %v", req.SessionID, err), Err: err}
 			}
 			return nil, err
 		}

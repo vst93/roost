@@ -170,7 +170,7 @@ func (a *Adapter) findSessionFile(id string) (string, error) {
 		return "", fmt.Errorf("codex: glob %s: %w", pattern, err)
 	}
 	if len(matches) == 0 {
-		return "", fmt.Errorf("codex: unknown session %q", id)
+		return "", &agent.NoSession{Msg: fmt.Sprintf("codex: unknown session %q", id)}
 	}
 	// An id is a uuid, so more than one match means a duplicated rollout; take
 	// the newest rather than failing.
