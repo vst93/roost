@@ -40,3 +40,6 @@ Thumbs.db
 # Python bytecode (scripts/verify-dist.py, scripts/icns.py)
 __pycache__/
 *.pyc
+
+# Node (scripts/web-smoke.mjs installs playwright locally; CI does the same)
+node_modules/
