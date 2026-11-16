@@ -208,6 +208,31 @@ adb emu kill
 把请求夹在 `{ printf …; sleep 4; } | nc -w 6 <LAN IP> 7799` 里再读响应。
 详见 §4 上面的 hub 命令与 `docs/M35-D4.md` §3.3。
 
+### 4.3 「装上去能连 hub」的判据（`scripts/android-smoke.mjs`，2026-11-16 起）
+
+上面那些命令证明的是**壳**：页面加载了、资产服务器回 200。它们不回答「App 里填上 hub 地址和
+token，会话真的会出来吗」—— 那条路上有 CORS、有 localStorage、有 wasm 里的 fetch，
+在模拟器里全都不同。一条命令把这段跑完：
+
+```bash
+./scripts/apk.sh                     # 重出 APK（会顺带重出 dist/web）
+node scripts/android-smoke.mjs       # 需要一台已启动的模拟器/真机 + adb
+```
+
+它自己起一台 `roostd serve --agent codex`（**绑宿主机 loopback**、显式 `--token`、`--allow-origin`
+取 WebView 的真实 origin），装 APK、清一次 App 数据、启动、再用 adb 转发 WebView 的 devtools
+socket，直接问页面：设置面板填地址+token → 会话数 → 点一行 → transcript。判据是页面里的
+`Network.responseReceived`（`/api/v1/sessions` 200、`/api/v1/events` 200、`/transcript` 200），
+不是屏幕长什么样。`10.0.2.2` 是模拟器对宿主机 loopback 的别名，所以**不需要** `--allow-non-loopback`，
+也不用把端口开到 LAN。
+
+- 前提：系统镜像是 `userdebug`（模拟器都是）。`MainActivity` 只在 `Build.TYPE != "user"` 时打开
+  `setWebContentsDebuggingEnabled` —— 零售机的 `user` 构建上这扇门是关的（`M77-D9`）。
+- Playwright 挂不上 WebView（`connectOverCDP` 要 browser 级 context 管理），所以脚本自己说 CDP，
+  只用 Node 自带的 `fetch`/`WebSocket`，无依赖。
+- 判据有牙：删掉 hub 的 `--allow-origin`，预检仍 204、真请求被浏览器挡下，`sessions arrived` /
+  `fetched /api/v1/sessions` / `transcript` 三条变红；加回来全绿（`M77-D9` §4）。
+
 ## 5. Linux / Web（顺带验证）
 
 ```bash

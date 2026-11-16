@@ -28,6 +28,10 @@ die() {
 	exit 1
 }
 have() { command -v "$1" >/dev/null 2>&1; }
+# asuka may be installed by scripts/asuka-cli.sh into GOBIN, which is not always
+# on PATH (dist.sh has the same line); this only fixes PATH for this script's own
+# subprocesses, and only makes apk.sh work from a checkout that never exported it.
+command -v asuka >/dev/null 2>&1 || export PATH="${GOBIN:-$HOME/go/bin}:$PATH"
 
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 [ -n "$sdk" ] || die "no Android SDK: export ANDROID_HOME (e.g. ~/opt/android-sdk, see docs/DIST.md)"

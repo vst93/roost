@@ -56,6 +56,16 @@ public class MainActivity extends Activity {
 		Log.i(TAG, "serving the bundled web build at " + base);
 
 		web = new WebView(this);
+		// WebView devtools, for builds that are not a production "user" system
+		// (an emulator image reports userdebug). It is how scripts/android-smoke.mjs
+		// drives the real APK over adb — the only way to see what the WebView is
+		// really doing without a screen — and it is reachable only through adb,
+		// which a release phone does not hand out. On a user build it stays off
+		// (M77-D9).
+		if (!"user".equals(Build.TYPE)) {
+			WebView.setWebContentsDebuggingEnabled(true);
+		}
+
 		WebSettings s = web.getSettings();
 		s.setJavaScriptEnabled(true);
 		s.setDomStorageEnabled(true); // the Hub URL and token live in localStorage
