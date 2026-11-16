@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -319,6 +320,86 @@ func TestLiveFeedResumesFromLastID(t *testing.T) {
 	}
 	if got := <-lastIDs; got != "7" {
 		t.Fatalf("reconnect sent Last-Event-ID %q, want 7", got)
+	}
+}
+
+// TestALostFrameIsNotSkippedByItsOwnID is the reason the resume point is applied
+// when a frame is dispatched, not when its id line arrives.
+//
+// The hub writes one frame as `id: 7\nevent: …\ndata: {…}\n\n` and flushes; a
+// socket reset under the browser can cut that write between the id line and the
+// blank line that ends the frame. A client that stores the id on sight has then
+// moved its resume point past a frame it never delivered — the next connection
+// says "I have 7", the hub replays 8 onwards, and the frame that was cut in
+// half is gone from the screen with nothing to show for it.
+//
+// This is what the WHATWG EventSource parser does (the id is applied when the
+// event is dispatched), and it is what the browser smoke test's socket-reset
+// section was intermittently catching: a request that landed during the blackout
+// never reached the panel (M100-T3).
+func TestALostFrameIsNotSkippedByItsOwnID(t *testing.T) {
+	fastBackoff(t)
+	statuses := make(chan string, 4)
+	var mu sync.Mutex
+	var lastIDs []string
+
+	hub := newLiveHub(t, nil, func(w http.ResponseWriter, fl http.Flusher, r *http.Request, n int) {
+		asked := strings.TrimSpace(r.Header.Get("Last-Event-ID"))
+		mu.Lock()
+		lastIDs = append(lastIDs, asked)
+		mu.Unlock()
+		switch n {
+		case 1:
+			writeSSEid(w, fl, "6", "status", `{"type":"status","session_id":"s1","text":"idle→working"}`)
+			// Frame 7, cut in half by a reset: id line, part of the body, no
+			// blank line, and the connection gone.
+			fmt.Fprint(w, "id: 7\nevent: status\ndata: {\"type\":\"status\",\"session_id\":\"s1\",\"tex")
+			fl.Flush()
+			return
+		}
+		// The real hub replays only what comes *after* the id it was given
+		// ("give me what I missed"), so a client that over-claims gets nothing —
+		// which is how a frame goes missing on screen.
+		switch asked {
+		case "":
+			return // an over-claiming client's first retry, asked from nowhere
+		case "6":
+			writeSSEid(w, fl, "7", "status", `{"type":"status","session_id":"s1","text":"blocked→done"}`)
+		}
+		<-r.Context().Done()
+	})
+	feed := newLiveFeed(hub.URL, "tok", "/api/v1", liveHandlers{
+		Status: func(ev proto.Event) { statuses <- ev.Text },
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); feed.run(ctx) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	for _, want := range []string{"idle→working", "blocked→done"} {
+		select {
+		case got := <-statuses:
+			if got != want {
+				t.Fatalf("status = %q, want %q", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			mu.Lock()
+			asked := append([]string(nil), lastIDs...)
+			mu.Unlock()
+			t.Fatalf("no status %q arrived: the frame cut in half was skipped by its own id (connections asked from %q)", want, asked)
+		}
+	}
+	mu.Lock()
+	asked := append([]string(nil), lastIDs...)
+	mu.Unlock()
+	if len(asked) < 2 || asked[0] != "" {
+		t.Fatalf("first connection sent Last-Event-ID %q, want none (all: %q)", asked[0:min(1, len(asked))], asked)
+	}
+	if asked[1] != "6" {
+		t.Fatalf("reconnect sent Last-Event-ID %q, want 6 (the last frame it actually delivered, not the one it only half-read)", asked[1])
 	}
 }
 

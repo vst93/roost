@@ -231,6 +231,9 @@ func (f *liveFeed) stream(ctx context.Context) (frames int, err error) {
 	var (
 		event string
 		data  []byte
+		// frameID is the id of the frame being read. It becomes f.lastID only
+		// on the blank line that ends the frame (see the "id:" case).
+		frameID string
 	)
 	for sc.Scan() {
 		watchdog.Reset(f.idle)
@@ -239,6 +242,10 @@ func (f *liveFeed) stream(ctx context.Context) (frames int, err error) {
 		case line == "":
 			// A blank line ends the frame. A stream of comments (the hub's
 			// heartbeats) sends none, which is exactly right.
+			if frameID != "" {
+				f.lastID = frameID
+				frameID = ""
+			}
 			if event != "" {
 				f.frame(event, data)
 				frames++
@@ -257,10 +264,18 @@ func (f *liveFeed) stream(ctx context.Context) (frames int, err error) {
 			}
 			data = append(data, d...)
 		case strings.HasPrefix(line, "id:"):
-			// The resume point. Kept as text: the hub owns the id space, and an
-			// id this client cannot read is still one it must not lose.
+			// The resume point, buffered until the frame that carries it is
+			// complete. A frame cut in half — the hub writes `id:` before the
+			// body, and a reset can land between them — must not move the
+			// resume point past itself: the reconnect would say "I have 7",
+			// the hub would replay 8 onwards, and frame 7 would be gone. This
+			// is also what the WHATWG EventSource parser does (the id is
+			// applied when the event is dispatched, M100-T3).
+			//
+			// Kept as text: the hub owns the id space, and an id this client
+			// cannot read is still one it must not lose.
 			if id := strings.TrimSpace(strings.TrimPrefix(line, "id:")); id != "" {
-				f.lastID = id
+				frameID = id
 			}
 		case strings.HasPrefix(line, "retry:"):
 			// The hub's reconnect hint. This feed has its own backoff (1 s → 30 s,
