@@ -3,67 +3,75 @@
 > 用户定的产品底线：**roost 是一个"不打扰"的观察与遥控层**。装上、用上、关掉，都不应该让人感觉到它改动了什么。
 > 任何实现与之冲突时，**以本文件为准**；宁可少一个功能，也不许偷偷改变用户的环境。
 
+2026-11-17 按 [产品定位](POSITIONING.md) 同步：默认 Hermes、herdr TUI / core 双接入，
+只观察与遥控已有运行时，不托管 agent。本文撤销早期允许读取 agent 数据库或启动 agent 的表述。
+
 ## 一句话判据
 
 > 把 roost 卸载/关掉之后，用户的 agent、终端、配置、网络应当**与从没装过 roost 完全一致**。
+
+结构性判据：**生产源码不得启动 agent 二进制，roost 的进程树里也不得出现 agent 二进制。**
+版本探测、会话新建或续接都不能成为例外；Hermes 与 herdr 服务由用户独立运行。
 
 ## 八条硬规则
 
 1. **不改配置**
    不写、不改、不备份式地动：`~/.codex/config.toml`、`~/.claude/*`、`~/.pi/*`、`~/.hermes/*`、`~/.config/herdr/*`、shell rc（`.bashrc`/`.zshrc`）、git config。
-   不安装 herdr integration / 不注册 MCP / 不改 PATH。唯一允许写的目录是 roost 自己的 `~/.config/roost/`（仅 token）。
+   不安装 herdr integration / 不注册 MCP / 不改 PATH。用户目录内只许写 roost 自己的 `~/.config/roost/`（设置与凭据，包括 hub token）；不把凭据写入仓库或日志。
 
 2. **不代理**
-   绝不向 agent 子进程注入 `http_proxy` / `https_proxy` / `ALL_PROXY`，不改 DNS，不接管流量。
+   不启动 agent 子进程，不向任何子进程注入 `http_proxy` / `https_proxy` / `ALL_PROXY`，不改 DNS、不接管流量。
    开发期拉 Go 模块时的代理只加在**单条命令前缀**上，不进代码、不进用户环境。
 
 3. **不替换二进制**
-   不写 wrapper、不做 PATH shim、不 alias。`--codex-bin` 这类开关**只作为测试钩子存在**，不出现在默认路径、不出现在 UI、不写进文档的常规用法。
+   不写 wrapper、不做 PATH shim、不 alias；不提供通过二进制路径开关启动 agent 的旁路。
 
 4. **不改行为参数**
-   不默认追加会改变 agent 安全边界或模型选择的参数：`--skip-git-repo-check`、`--dangerously-*`、`--yolo`、`-c model=…`、`-c model_provider=…`、`--full-auto` 等。
-   agent 用**用户自己的配置**跑。它若因自身规则拒绝，就把原文错误呈现给用户，由用户决定，roost 不"帮忙绕过"。
-   （`--json` / `--format stream-json` 这类**只影响输出格式**的参数可以加。）
+   不改变已有运行时的安全边界或模型选择，不代加 `--skip-git-repo-check`、`--dangerously-*`、`--yolo`、`-c model=…`、`-c model_provider=…`、`--full-auto` 等参数。
+   agent 由用户按自己的配置运行；服务若因自身规则拒绝，就把原文错误呈现给用户，由用户决定。
+   herdr CLI 回退可以使用 `--json` 这类纯输出格式参数，但这不授权启动 agent。
 
-5. **只读优先**
-   状态库与会话文件一律只读打开（`mode=ro` / 不写）；不改 mtime、不建索引、不缓存到用户目录。
-   写只发生在用户点「发送」时，且写的是**该 agent 自己的会话**。
+5. **不读数据库，只读历史**
+   不读任何 agent 的私有数据库或内部表，包括 `~/.hermes/state.db`；没有只读数据库回退。
+   Codex / Claude 直连只读 transcript，jsonl 不改内容或 mtime、不建索引；pi 目前仅经 herdr 接入。
+   Hermes 的读取与交互走用户已运行服务的官方 REST + JSON-RPC WS；其他 agent 的回复走用户显式选择的已有 herdr pane。
+   服务不可用或能力不足时，明确给出状态与连接引导，不静默改读数据库、不自动切换发送通道。
 
 6. **不接管终端**
-   不向用户正在使用的 pane 注入按键、不抢焦点、不改变布局、不开/关 workspace。
-   发消息优先走结构化通道（jsonl / `exec --json` / rpc）；herdr pane 只在**用户明确选择该 pane** 时用 `agent prompt`。
+   不抢焦点、不改变布局、不开/关 workspace，不向未经用户明确选择的 pane 注入按键。
+   herdr 回复必须由用户显式选择已有 pane，并硬校验 workspace，再经 herdr 自己的 `agent.prompt` / `send-keys` 遥控；不自动挑选目标或在能力缺失时转发。
 
 7. **不常驻、不自启**
    客户端可以**只读直接使用**（桌面直读、Web 连 hub），不需要任何后台进程。
    `roostd serve` 是用户显式启动的可选进程：不装 systemd/launchd、不开机自启、不偷偷起轮询。
 
 8. **可退出、可解释**
-   关掉 roost，一切照旧：不留 lock、不留子进程（进程组必须收干净）、不删文件。
-   UI 必须能回答两个问题：**「这条会话是外部会话吗？」**（只读/可写）与**「我现在走的是哪条通道？」**（state.db / exec / pane / hub）。
-
-9. **不碰别人的数据库（2026-11-14 用户追加，硬规则）**
-   不读 `~/.hermes/state.db`，也不读任何 agent 的私有库/内部表结构——**没有例外、没有"只读回退"**。
-   只能通过该 agent 官方提供的服务接口（Hermes：`hermes serve` 的 REST + `/api/ws`；Codex：`codex app-server`；pi：`--mode rpc`）。
-   服务没起或没配置时，**不许静默降级**：直接告诉用户"连不上"，并给出启动/连接引导（一条可复制的命令 + 测试连接按钮）。
-   理由：DB 是内部实现，升级即碎；而且审批、clarify、中断、流式增量只存在于运行时接口。
+   关掉 roost，一切照旧：不留 lock 或 roost 启动的子进程，不删除用户会话文件，不停止用户独立运行的服务。
+   UI 标清**通道、是否可写、是否离线**；通道可以是 Hermes 官方接口、herdr pane、只读历史或 hub，不再展示数据库 / agent exec 为可用路径。
+   composer 与 New session 等入口由能力位决定；只读连接不提供发送、新建或续接暗示。
 
 ## 落地检查（每个 adapter / 每轮 spec 必带）
 
 | # | 检查 | 反例（不许出现） |
 |---|---|---|
 | 1 | 写用户目录？ | 往 `~/.codex` 写配置、往 `~/.hermes` 建表 |
-| 2 | 注入环境变量？ | `cmd.Env = append(os.Environ(), "http_proxy=…")` |
+| 2 | 注入环境变量？ | 向子进程环境追加 `http_proxy=…` |
 | 3 | 默认加行为参数？ | 无条件 `--skip-git-repo-check`、`-c model=…` |
 | 4 | 需要用户改配置才能用？ | "先在 config.toml 里加 provider" |
-| 5 | 向活跃 pane 注入？ | 对 `focused=true` 的 pane `send-keys` |
+| 5 | 目标明确且 workspace 已校验？ | 未显式选择 pane 或 workspace 不符仍发送 |
 | 6 | 常驻/自启？ | 客户端启动即拉一个 daemon |
 | 7 | 能干净退出？ | 留子进程、留锁文件 |
 | 8 | 通道可见？ | UI 不告诉用户消息会发到哪 |
 | 9 | 读了别人的库？ | 打开 `~/.hermes/state.db`、解析别人的 SQLite 表 |
+| 10 | 启动了 agent？ | roost 执行 agent 二进制，包括版本探测、新建与续接 |
 
-## 已知的不合规点（待修）
+## 验证范围与待验项
 
-- `internal/agent/hermes/db.go`：整条直读 `state.db` 的路径**必须删除**（不是不用，是删掉），改为 REST+WS。
-- `internal/agent/codex/exec.go`：**无条件**传 `--skip-git-repo-check`（违反规则 4）。改法：默认不传；只有用户显式 `--allow-non-git` 才传，否则把 codex 的原始拒绝错误透出。
-- 应用层目前没有「外部会话」标记与二次确认（违反规则 8 的可解释性）。计划：`source=feishu/gui` 的活跃会话标灰 + 发送前确认。
-- herdr 发消息尚未实现；实现时必须遵守规则 6（只对用户明确选择的 pane、且优先结构化通道）。
+[D0 源码检查](../internal/d0/d0_test.go)约束生产 Go 代码，进程执行只允许已有 herdr CLI 回退
+与登录 shell 发现 socket 的入口；二者都不得启动 agent。
+[Linux 进程树检查](../internal/d0/process_linux_test.go)覆盖 Codex hub 的读取与拒绝发送；
+不能将这一范围宣称为所有平台、所有运行时的进程验收。
+
+验收证据与缺口统一见 [定位验收清单](POSITIONING.md#实施与验收状态2026-11-17)：
+herdr-core 独立接入尚未实现，本地隔离 Hermes smoke、herdr TUI prompt 与真窗口仍待验。
+已撤销的数据库直读、Codex 自建进程与执行参数开关不属于待恢复功能。
