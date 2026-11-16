@@ -126,6 +126,14 @@ adb install -r dist/android/roost-0.0.1.apk
 产物：`dist/android/roost-0.0.1.apk`（4.0 MB / 4,143,547 bytes，无原生代码 → **一个 APK 通吃所有 ABI**），
 v2/v3 签名（**用 `build/apk/roost-debug.keystore` 的临时 key，不是上架用的**）。
 
+平台 jar 取的是 `$ANDROID_HOME/platforms` 里**最高的稳定版**（`android-*-beta3`/`-preview1` 这类
+被 `scripts/apk.sh` 的新 `newest` 过滤掉 —— GitHub runner 镜像里那个 `android-37.2-beta3`
+就是被这条规则挡下的，见 [`M76-T1`](M76-T1.md)）；目标 SDK 始终是 35。
+
+**升级要 `adb install -r` 失败的话先 `adb uninstall dev.vst93.roost`**：每次 CI 构建都在干净的
+工作区里重新生成一张临时签名 key（`build/` 不入库也不入缓存），同一个包名换 key 后
+`install -r` 会报 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。这是“不上架”的代价，不是缺陷。
+
 它是**一个 WebView 套壳 + 自带资产服务器**（`docs/M9-D2.md`）：APK 里装的就是 `dist/web` 那套
 wasm，由一个纯 Java 的 `127.0.0.1:47810` 静态服务器喂给 WebView。原因：浏览器的直连路径不存在
 （`app/source_hermes_js.go`），而 `shouldInterceptRequest` 托管不了 service worker、也没有
@@ -394,7 +402,7 @@ git tag v0.x.y && git push origin v0.x.y       # 或者打标签：tag 触发同
 | job | 做什么 |
 |---|---|
 | `gate` | 门禁原文：`go build ./...` → `CGO_ENABLED=0 go build ./...` → `go vet ./...` → `go test -count=1 ./...` → `grep -rn "state.db" app internal cmd \| wc -l` 必须 0。**不过就不打包** |
-| `dist` | `scripts/dist.sh precheck` → `roostd`（六个桌面目标 + SHA256SUMS）→ `windows --arch amd64` → `windows --arch arm64` → `mac --unsigned` → `linux --arch amd64` → `linux --arch arm64` → `web` → `verify`，然后上传 `dist/` |
+| `dist` | `scripts/dist.sh precheck` → `roostd`（六个桌面目标 + SHA256SUMS）→ `windows --arch amd64` → `windows --arch arm64` → `mac --unsigned` → `linux --arch amd64` → `linux --arch arm64` → `web` → `android`（APK）→ `verify`，然后上传 `dist/` |
 
 在干净 Ubuntu runner 上，`dist.sh` 自己处理了它的三个「macOS 才有」依赖：`lipo` 借 `llvm-lipo`
 （workflow 里装 `llvm` 并软链成 `lipo`）、`iconutil` 借 `scripts/icns.py`（脚本内置）、
@@ -405,11 +413,15 @@ git tag v0.x.y && git push origin v0.x.y       # 或者打标签：tag 触发同
 codesign --force --deep -s - dist/mac/roost.app
 ```
 
-**apk 不在 CI 里**：`scripts/apk.sh` 要 Android SDK（runner 上有，但那条路要 `d8`/`aapt2`/`zipalign`
-三个版本绑定的工具，且要对自己的 keystore 做决定），所以 `verify` 那一步用
-`python3 scripts/verify-dist.py --out dist --skip android` —— `--skip` 会**自己打一行**
-`skipped: android was not built by this run`，短的检查清单不会被误读成完整的通过。
-手动出 APK 仍然是 §4 那一条命令。
+**apk 现在也在 CI 里**（2026-11-16 起，见 [`M76-T1`](M76-T1.md)）：`scripts/apk.sh` 要的
+`android.jar` + `aapt2`/`d8`/`zipalign`/`apksigner` 由 `android-actions/setup-android@v3` 装，
+平台与 build-tools 的版本**写死在 workflow 里**（`platforms;android-35` + `build-tools;35.0.0`）——
+`scripts/apk.sh` 是按 glob 取最新版的，跟着 runner 镜像的更新节奏走就等于包的内容不可复现。
+签名仍是被丢弃的临时 key（`build/apk/roost-debug.keystore`，D0：不往仓库外写），所以 CI 出的 APK
+**能装不能上架**；上架走 §4.1 的 `.aab`。`verify` 那一步不再传 `--skip android`：
+八个平台都是这一步自己建的，短的检查清单不该再被跳过。
+
+手动出 APK 仍然是 §4 那一条命令（`ANDROID_HOME=… ./scripts/apk.sh`）。
 
 为什么不在每次 `push` 上跑：一次是 6 个 `roostd` 目标 + 4 个桌面包 + 一次 wasm 构建，几分钟的 runner
 时间换一个没人下载的包。`workflow_dispatch` + `v*` tag 够了。
