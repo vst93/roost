@@ -59,6 +59,16 @@ jobs:
         with:
           node-version: "22"
 
+      # asuka v0.1.1 is a module of ours (app/ imports its packages), but
+      # scripts/asuka-cli.sh builds the *CLI* out of the module cache — and a
+      # cold cache has nothing there (run 43818477702: "asuka-cli:
+      # /home/runner/go/pkg/mod/github.com/egoist/asuka@v0.1.1 not in the module
+      # cache"). The dist job never hit this because `dist.sh precheck` before it
+      # builds every GOOS and leaves the cache warm; here the download is made
+      # explicit instead of implied.
+      - name: module cache
+        run: go mod download
+
       # The same workaround the dist job needs: asuka v0.1.1's CLI does not
       # build on Linux (upstream internal/devtunnel, docs/M8-1.md).
       - name: asuka CLI (the Linux workaround)
