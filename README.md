@@ -6,7 +6,7 @@
 
 <div align="center">
 
-A self-hosted, account-free client for your coding agents — and for herdr.
+An Alma-style client with Hermes by default and both herdr runtimes.
 
 **English** · **[中文](#中文)**
 
@@ -18,25 +18,26 @@ A self-hosted, account-free client for your coding agents — and for herdr.
 
 `roost` is where your agents come home to roost.
 
-It puts every coding agent you run — **codex**, **claude code**, **dsh**, **pi**, and anything else that lives in a terminal — plus your **herdr** workspaces, tabs and panes, into one place: who needs you first, as a conversation you can answer, from any device, local or remote.
+Like [Alma](https://alma.now), roost brings agent transcripts and herdr workspaces, tabs and panes into a chat interface: see who needs you, reply, and return to the real terminal. **Hermes is the default agent connection.** roost is an observation and remote-control client; it does not host agents.
 
 - **One binary of UI, six platforms.** macOS, Windows, Linux, Android, iOS and the browser, from one Go codebase ([Asuka](https://asuka.egoist.dev)).
-- **Two things connected, not one.** herdr's TUI and `herdr-core` are separate runtimes that do not share agents, so roost speaks to both.
-- **Official protocols, not screen scraping.** Each agent is driven through its own JSON/JSON-RPC surface (`codex app-server`, `claude --output-format stream-json`, `pi --mode rpc`, `dsh`), with herdr panes as the universal fallback for anything unfamiliar.
-- **Local or remote, same client.** A resident hub on each machine runs your agents; the client reaches it over a local socket, SSH, or your LAN.
-- **Self-hosted.** No account, no cloud, nothing of yours passes through anyone else.
+- **Hermes by default; both herdr runtimes.** Hermes provides messaging, approvals, clarification, interruption, events, and remote Token or username/password authentication. Herdr TUI (socket) and `herdr-core` (OpenRPC) remain separate connections to existing runtimes, with reading and replies through herdr's own `agent.prompt` / `send-keys` after explicit pane selection and workspace validation.
+- **Read-only history for other agents.** Direct Codex and Claude connections render history; replies to those agents go through an existing herdr pane. pi currently connects only through herdr. roost must not launch or take over agent processes.
+- **Local or remote, same client.** An optional, explicitly started `roostd serve` hub exposes connections to existing services; it does not run agents.
+- **Self-hosted.** No roost account or mandatory cloud service; authenticate to your own Hermes or hub instance.
 
-**Status:** planning. There is no code yet — the research and implementation plan live in [`docs/PLAN.md`](docs/PLAN.md).
+**Status:** implemented and under active development. The [product positioning](docs/POSITIONING.md) is finalized in R1 (documentation only); removal of the existing direct Codex execution path and enforcement of the process-tree boundary are scheduled for R2. See [`docs/PLAN.md`](docs/PLAN.md) §10 for delivered milestones.
 
 ### Shape
 
 ```
   clients (Asuka, one Go codebase, six platforms)
-     │  JSON-RPC 2.0 + event stream
+     │  direct desktop connections / optional HTTP + SSE hub
      ▼
-  roostd — hub, one per machine
-     ├── herdr    Herdr TUI socket · herdr CLI · herdr-core (hc / OpenRPC) · OSC 7501 status
-     └── agent    codex · claude code · dsh · pi · generic (herdr pane)
+  roostd — optional, explicitly started hub; no agent hosting
+     ├── Hermes  default · official REST + JSON-RPC WS
+     ├── herdr   Herdr TUI socket · herdr-core (OpenRPC) · existing panes
+     └── history Codex · Claude (read-only boundary; Codex cleanup in R2)
 ```
 
 ### Name
@@ -47,15 +48,15 @@ A roost is where a flock comes back to — *come home to roost*. The herd metaph
 
 `roost` 是你的 agent 归巢的地方。
 
-它把你跑的每一个 coding agent —— **codex**、**claude code**、**dsh**、**pi**，以及任何活在终端里的东西 —— 连同你的 **herdr** 工作区、标签与面板，收进一个界面：谁需要你先处理，以会话的形式读和答，任何设备、本地或远端都能用。
+它是 [Alma](https://alma.now) 那样的客户端：把 agent transcript 与 herdr 工作区、标签和面板收进聊天界面，看清谁需要你、回复会话、随时切回真实终端。**默认接 Hermes**，照旧双接 herdr（TUI + core）；只做「看 + 回」，**不托管任何 agent**。
 
 - **一套 Go 代码，六个平台**：macOS / Windows / Linux / Android / iOS / 浏览器（基于 [Asuka](https://asuka.egoist.dev)）。
-- **要接两套运行时**：herdr TUI 与 `herdr-core` 是互不相通的两个运行时，所以两边都接。
-- **走官方协议，不抓屏**：每个 agent 都用它自己的 JSON / JSON-RPC 通道（`codex app-server`、`claude --output-format stream-json`、`pi --mode rpc`、`dsh`），不认识的 agent 一律降级到 herdr 面板通道兜底。
-- **本地和远端是同一个客户端**：每台机器上常驻一个 hub，客户端通过本地 socket / SSH / 局域网连它。
-- **自托管**：无账号、无云、你的数据不经过第三方。
+- **默认 Hermes，herdr 双接入**：Hermes 承担发消息、审批、clarify、中断、事件与远端 Token / 账号密码双认证。Herdr TUI socket 与 `herdr-core`（OpenRPC）分别连接已有运行时；用户显式选择 pane、硬校验 workspace 后，经 herdr 自己的 `agent.prompt` / `send-keys` 可看可回。
+- **其他 agent 直连只读历史**：Codex / Claude 只做历史渲染；要回复就经 herdr 写到正在运行的 pane。pi 目前仅经 herdr 接入。roost 不启动、不接管 agent 进程。
+- **本地和远端是同一个客户端**：可选 hub `roostd serve` 由用户显式启动，连接已有服务，不运行 agent。
+- **自托管**：无需 roost 账号或强制云服务；按自己 Hermes / hub 实例的配置认证。
 
-**状态**：规划阶段，还没有代码 —— 调研与实施规划见 [`docs/PLAN.md`](docs/PLAN.md)。
+**状态**：已有实现，持续迭代中。[产品定位](docs/POSITIONING.md) 已在 R1 定稿（仅文档）；现存 Codex 直接执行路径的删除与进程树边界检查留到 R2。已交付里程碑见 [`docs/PLAN.md`](docs/PLAN.md) §10。
 
 ### 命名
 

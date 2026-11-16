@@ -1,9 +1,9 @@
 # roost — 跨平台 Agent + herdr 管理客户端：调研与实施规划
 
-> 日期：2026-11-14 · 状态：调研完成，名称已定（`roost`），等 M0 开工
+> 日期：2026-11-17 · 状态：R1 定位定稿，代码收口待 R2；已交付见 §10
 > 仓库：`vst93/roost`（私有）· 许可：MIT
 
-**一句话定位**：一个自托管、无账号的跨平台客户端 —— 把散落在多台机器上的 coding agent 会话（codex / claude code / dsh / pi …）与 herdr 的工作区·标签·面板，统一成「一眼看清谁需要你 + 点一下就能回」的聊天式界面；桌面、手机、Web 用同一套 Go 代码。
+**一句话定位**：Alma 那样的客户端，默认接 Hermes，照旧双接 herdr（TUI + core）；只做「看 + 回」，不托管任何 agent，其他 agent 直连只读历史、回复经已有 herdr pane（2026-11-17 定稿，见 [POSITIONING.md](POSITIONING.md)）。
 
 ---
 
@@ -58,6 +58,14 @@
 ---
 
 ## 2. 架构决策
+
+### D8 定位收口：默认 Hermes + herdr 双接入，不托管 agent（2026-11-17 用户拍板）
+
+[POSITIONING.md](POSITIONING.md) 为定位定稿，优先于本计划的早期草案：Hermes 承担完整交互，
+Herdr TUI socket / herdr-core（OpenRPC）双接入并遥控已有 pane；其他 agent 直连只读历史，
+不由 roost 启动或接管进程。D0 增加结构性判据：源码不得启动 agent 二进制，进程树中也不得出现 agent 二进制。
+R1 仅落库文档；R2 删除 Codex 自建进程路径与 `Send` / `Resume` / `New` 能力，保留 `List` / `Read` / `Expand`，
+更新 D0 检查并做能力位变体测试；R3 收口 UI / CLI 的能力位呈现。定位收口前暂停新功能。
 
 ### D7 Hermes 接入 = 官方服务接口优先（2026-11-14 用户追问后修正）
 
@@ -429,3 +437,4 @@ roost/
 | **M104-D14** | 发布校验拒绝丢失执行权限的 Linux 桌面包和 Unix CLI | `git log -1 --format=%h --grep=M104-D14` | 七目标预检、Go 门禁、19 回归全绿；真实 CLI 权限损坏改前 PASS→改后 FAIL，现有 13 资产 PASS，数据库引用 0；见 [M104-D14](M104-D14.md) |
 | **M105-D15** | 发布前在四种原生 runner 执行同批 roostd 归档并验证鉴权 hub | `git log -1 --format=%h --grep=M105-D15` | Linux 原生 PASS、错平台归档执行失败；七目标预检与第二次 Go 全门禁通过（首次 UI 偶发失败已记录）、数据库引用 0；见 [M105-D15](M105-D15.md) |
 | **M106-D16** | Android javac/d8 失败立即停止，重建清除旧字节码 | `git log -1 --format=%h --grep=M106-D16` | 七目标预检、Go 门禁、3 条真 SDK 回归及 APK 构建签名校验通过，数据库引用 0；见 [M106-D16](M106-D16.md) |
+| **M107-R1** | 定位定稿：默认 Hermes、herdr TUI / core 双接入、不托管 agent | `git log -1 --format=%h --grep=M107-R1` | 仅文档，Go 门禁全绿、数据库引用 0，`internal/` / `app/` / `cmd/` 零改动；见 [M107-R1](M107-R1.md) |

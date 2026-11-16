@@ -1,0 +1,40 @@
+# roost · 产品定位
+
+2026-11-17 用户定稿。本文件优先于 README / PLAN 中的早期架构草案。
+R1 只落库定位；删除 Codex 自建进程路径、收敛能力位和更新 D0 判据在 R2 执行。
+
+## 1. 一句话
+
+**roost = Alma 那样的桌面客户端，但默认接 Hermes，并且照旧双接 herdr（TUI + core）。**
+只做「看 + 回」，**不托管任何 agent**；桌面、Web、移动端沿用同一定位。
+
+对标 [Alma](https://alma.now)（herdr 的 GUI client）：把 agent 的 transcript 渲成 chat，
+按 Needs you / Working / Done 分组，随时切回真实终端，多机可用。
+
+## 2. 三条边界
+
+1. **默认 Agent = Hermes**。完整交互面（发消息 / 审批 / clarify / 中断 / 事件订阅 /
+   远端 Token 与账号密码双认证）建在 Hermes 官方 REST + JSON-RPC WS 服务接口上。
+   服务由用户独立运行，roost 负责连接；CLI 未指定 `--agent` 时默认接 Hermes。
+2. **herdr 照旧双接入**。Herdr TUI socket 与 herdr-core（OpenRPC）是两个独立运行时，
+   两个都接。pane 里的 agent **可看可回**，经 herdr 自己的 `agent.prompt` / `send-keys`
+   遥控已有运行时；必须由用户显式选择目标 pane，并硬校验 workspace。
+3. **不自己代理、不接管 agent 进程**。删除 roost 自己拉起 `codex exec` 的整条路径。
+   其他 agent（codex / claude / pi）的直接接入只做**只读历史渲染**；要回复这些 agent，
+   就经 herdr 写到 pane 里正在运行的那个。保留 Codex 的 `List` / `Read` / `Expand`，
+   不再提供直接 `Send` / `Resume` / `New`。pi 目前没有原生适配器，仅经 herdr 接入；
+   这里规定接入边界，不承诺新增适配器。
+
+## 3. D0 的结构性判据
+
+D0「观察与遥控层，不是宿主」必须有可验证的形式：
+
+> **roost 的进程树里不应该出现任何 agent 二进制。**
+
+R2 在 `internal/d0/d0_test.go` 落地源码与真实进程树两层检查：源码不存在启动 agent
+二进制的 exec 调用，roost 的真实进程树中也没有 agent 二进制。只读历史和通过 Hermes /
+herdr 官方接口遥控已有运行时符合这一边界。
+
+[D0 无感原则](PRINCIPLES.md) 的硬线继续有效：不改 agent / herdr 配置、不读 agent 数据库、
+jsonl 只读且不改 mtime、不注入代理、不替换二进制、不常驻自启；`roostd serve` 由用户显式启动。
+早期文档中允许 roost 启动 agent 子进程的描述不再适用。
