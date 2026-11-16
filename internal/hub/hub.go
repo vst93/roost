@@ -116,7 +116,10 @@ func Unavailable(err error) Backend {
 // deadBackend answers every call with the reason the agent never opened. It
 // implements the three required interfaces so the hub's validation and its
 // handlers stay one shape; the optional ones stay nil, which is why
-// /api/v1/agents must read Backend.Err rather than these methods.
+// /api/v1/agents must read Backend.Err rather than these methods — and why
+// every handler that keys off an optional interface must ask deadAgent first
+// (M85-S6): a nil Approvals means "this adapter has none" only when there was
+// an adapter.
 type deadBackend struct{ err error }
 
 func (d deadBackend) unavailable() error {
@@ -977,6 +980,9 @@ type searchResponse struct {
 // business — including Source, which is filtered inside the adapter because the
 // service has no parameter for it (see agent.SearchOptions.Source).
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request, sv *surface) {
+	if s.deadAgent(w, sv) {
+		return
+	}
 	if sv.backend.Searcher == nil {
 		writeError(w, http.StatusNotImplemented, CodeUnsupported, "this adapter does not support search")
 		return
@@ -1019,6 +1025,9 @@ type approvalsResponse struct {
 // local map: no request goes to the service, so an empty answer does not mean
 // "the service is down".
 func (s *Server) handleApprovals(w http.ResponseWriter, r *http.Request, sv *surface) {
+	if s.deadAgent(w, sv) {
+		return
+	}
 	if sv.backend.Approvals == nil {
 		writeError(w, http.StatusNotImplemented, CodeUnsupported, "this adapter does not surface pending approvals")
 		return
@@ -1036,6 +1045,9 @@ func (s *Server) handleApprovals(w http.ResponseWriter, r *http.Request, sv *sur
 // than guessed at, because answering an approval with a clarify payload
 // silently denies the command.
 func (s *Server) handleApprovalAnswer(w http.ResponseWriter, r *http.Request, sv *surface, id string) {
+	if s.deadAgent(w, sv) {
+		return
+	}
 	if sv.backend.Approvals == nil {
 		writeError(w, http.StatusNotImplemented, CodeUnsupported, "this adapter cannot answer approvals")
 		return
@@ -1097,6 +1109,9 @@ func (s *Server) handleApprovalAnswer(w http.ResponseWriter, r *http.Request, sv
 // handleInterrupt stops the running turn. It is the one write that does not
 // carry text: the point is to make the agent stop, not to say something.
 func (s *Server) handleInterrupt(w http.ResponseWriter, r *http.Request, sv *surface, id string) {
+	if s.deadAgent(w, sv) {
+		return
+	}
 	if sv.backend.Interrupter == nil {
 		writeError(w, http.StatusNotImplemented, CodeUnsupported, "this adapter cannot interrupt a turn")
 		return
@@ -1150,6 +1165,12 @@ func (s *Server) writeSendResult(w http.ResponseWriter, status int, res *agent.S
 // and, when it was the last one, the upstream subscription is cancelled with
 // it: nothing is left running (docs/PRINCIPLES.md rule 8).
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, sv *surface) {
+	// Before any header is written: a dead agent's stream must not open as a
+	// healthy heartbeat. A client reads 200 + ": ping" as "the feed is up" and
+	// would wait forever for events that can never come.
+	if s.deadAgent(w, sv) {
+		return
+	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, CodeUpstream, "streaming unsupported by this server")
@@ -1280,6 +1301,21 @@ func oneLine(s string) string {
 // sv is the surface whose backend produced the error: only it can explain a
 // refused credential, and only the primary agent's own words are true when two
 // agents are mounted (M19-H10).
+// deadAgent answers with the reason a named agent never opened, and reports
+// whether it did. It belongs at the top of every handler that keys off an
+// optional interface (search, approvals, interrupt, events): those otherwise
+// answer 501 "this adapter cannot do that", which claims something about an
+// adapter nobody has, or (for events) a 200 heartbeat that looks healthy.
+// The 503 is the same shape deadBackend gives the required three, so a client
+// sees one answer for one cause no matter which endpoint it asked.
+func (s *Server) deadAgent(w http.ResponseWriter, sv *surface) bool {
+	if sv == nil || sv.backend.Err == nil {
+		return false
+	}
+	s.fail(w, sv, &UnavailableError{Err: sv.backend.Err})
+	return true
+}
+
 func (s *Server) fail(w http.ResponseWriter, sv *surface, err error) {
 	var unavailable *UnavailableError
 	if errors.As(err, &unavailable) {

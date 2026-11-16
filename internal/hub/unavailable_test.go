@@ -1,11 +1,14 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vst93/roost/internal/proto"
 )
@@ -66,6 +69,15 @@ func TestAnUnavailableAgentIsExplainedNotInvented(t *testing.T) {
 			{http.MethodGet, "/api/v1/agents/claude/sessions/s1/transcript", ""},
 			{http.MethodPost, "/api/v1/agents/claude/sessions", `{"text":"hi"}`},
 			{http.MethodPost, "/api/v1/agents/claude/sessions/s1/send", `{"text":"hi"}`},
+			// Search, approvals, interrupt and events key off an optional
+			// interface: without the guard they say "this adapter cannot do
+			// that" (501), or answer 200 with a heartbeat that looks like a
+			// healthy feed. Neither is true of an agent that never opened
+			// (M85-S6).
+			{http.MethodGet, "/api/v1/agents/claude/search?q=hello", ""},
+			{http.MethodGet, "/api/v1/agents/claude/approvals", ""},
+			{http.MethodPost, "/api/v1/agents/claude/approvals/srq-1", `{"choice":"once"}`},
+			{http.MethodPost, "/api/v1/agents/claude/sessions/s1/interrupt", ""},
 		}
 		for _, c := range cases {
 			rec := request(t, s, c.method, c.target, testToken, c.body, nil)
@@ -78,6 +90,42 @@ func TestAnUnavailableAgentIsExplainedNotInvented(t *testing.T) {
 				t.Fatalf("%s %s: message = %q, want the opener's own sentence", c.method, c.target, env.Error.Message)
 			}
 		}
+	})
+
+	t.Run("a dead agent has no stream to open", func(t *testing.T) {
+		// The events handler is the one that would lie without the guard: 200
+		// plus ": ping" is exactly what a healthy feed looks like, so a client
+		// would sit on it forever. Over a real socket: Do returns as soon as the
+		// status line and headers are flushed, which is also why this cannot
+		// hang when the guard is gone.
+		srv := httptest.NewServer(s)
+		defer srv.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/v1/agents/claude/events?token="+testToken, nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("events: %v — a dead agent's stream must answer, not hang", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusServiceUnavailable {
+			t.Fatalf("events status = %d, want 503 (a 200 heartbeat is a healthy feed, and this agent never opened)", resp.StatusCode)
+		}
+		var env errorEnvelope
+		if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
+			t.Fatalf("events body is not the error envelope: %v", err)
+		}
+		if env.Error.Code != CodeUnavailable || !strings.Contains(env.Error.Message, "no such file or directory") {
+			t.Fatalf("events body = %+v, want %s with the opener's sentence", env.Error, CodeUnavailable)
+		}
+	})
+
+	t.Run("an opened adapter still answers for itself", func(t *testing.T) {
+		// The guard must not turn every 501 into a 503: this primary has no
+		// Searcher, so search is genuinely unsupported and still says so.
+		rec := request(t, s, http.MethodGet, "/api/v1/search?q=hello", testToken, "", nil)
+		wantStatus(t, rec, http.StatusNotImplemented)
+		wantCode(t, rec, CodeUnsupported)
 	})
 
 	t.Run("the agents that did open are unaffected", func(t *testing.T) {
