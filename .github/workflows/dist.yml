@@ -154,3 +154,78 @@ jobs:
           name: roost-dist-${{ github.sha }}
           path: dist/
           retention-days: 30
+
+  # A tag turns the verified dist/ into the thing people download (docs/DIST.md
+  # §10). Until this job existed, everything above produced a 30-day Actions
+  # artifact inside a private repo: nothing was installable without a toolchain
+  # and a `gh` login. `workflow_dispatch` deliberately does **not** publish —
+  # the same tree can be rebuilt by hand as often as needed.
+  #
+  # The mapping from build tree to flat asset names lives in
+  # scripts/release-assets.sh, so it is the same one a person runs locally, and
+  # a missing platform fails the run instead of shipping a release that looks
+  # complete from the outside.
+  release:
+    needs: dist
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: the dist/ the dist job verified
+        uses: actions/download-artifact@v4
+        with:
+          name: roost-dist-${{ github.sha }}
+          path: dist
+
+      - name: pack the flat release assets
+        run: ./scripts/release-assets.sh --out dist --dest release --tag "$GITHUB_REF_NAME"
+
+      - name: release notes
+        run: |
+          tag="$GITHUB_REF_NAME"
+          ver="${tag#v}"
+          {
+            echo "roost $ver — ${GITHUB_SHA:0:7}, gates green, \`scripts/verify-dist.py\` passed before packaging."
+            echo
+            echo "| download | what it is |"
+            echo "|---|---|"
+            echo "| \`roost-$ver-mac-universal.zip\` | macOS \`.app\` (arm64 + x86_64). **Unsigned**: see below |"
+            echo "| \`roost-*-windows-*.zip\` | Windows \`roost.exe\` (amd64 / arm64) |"
+            echo "| \`roost-*-linux-*.tar.gz\` | Linux desktop bundle (amd64 / arm64) |"
+            echo "| \`roostd-*.tar.gz\`, \`roostd-*.zip\` | the hub + CLI, six desktops — needed by the Web build and the phone |"
+            echo "| \`roost-*.apk\` | Android, sideload with \`adb install\` (debug key: installs, cannot be published) |"
+            echo "| \`roost-*-web.tar.gz\` | the static site; extract and serve it, it needs a \`roostd serve\` somewhere |"
+            echo "| \`SHA256SUMS\` | check a download: \`sha256sum -c SHA256SUMS\` |"
+            echo
+            echo 'The mac app is built on Linux without codesign (DIST.md §9), so Gatekeeper quarantines it:'
+            echo
+            echo '```'
+            echo 'unzip roost-*-mac-universal.zip && codesign --force --deep -s - roost.app'
+            echo 'xattr -dr com.apple.quarantine roost.app   # or sign it with your own identity'
+            echo '```'
+            echo
+            echo '```'
+            cat release/release-manifest.txt
+            echo '```'
+          } > notes.md
+          cat notes.md
+
+      - name: publish, or update an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release/* --clobber
+            gh release edit "$tag" --notes-file notes.md
+          else
+            gh release create "$tag" release/* \
+              --title "roost $tag" \
+              --verify-tag \
+              --notes-file notes.md
+          fi
+          gh release view "$tag" --json url,assets --jq '.url, (.assets[].name)'

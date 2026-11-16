@@ -422,12 +422,13 @@ gh run download <run-id> -n roost-dist-<sha>   # 取回 dist/
 git tag v0.x.y && git push origin v0.x.y       # 或者打标签：tag 触发同一条流水线
 ```
 
-两个 job：
+三个 job：
 
 | job | 做什么 |
 |---|---|
 | `gate` | 门禁原文：`go build ./...` → `CGO_ENABLED=0 go build ./...` → `go vet ./...` → `go test -count=1 ./...` → `grep -rn "state.db" app internal cmd \| wc -l` 必须 0。**不过就不打包** |
-| `dist` | `scripts/dist.sh precheck` → `roostd`（六个桌面目标 + SHA256SUMS）→ `windows --arch amd64` → `windows --arch arm64` → `mac --unsigned` → `linux --arch amd64` → `linux --arch arm64` → `web` → `android`（APK）→ `verify`，然后上传 `dist/` |
+| `dist` | `scripts/dist.sh precheck` → `roostd`（六个桌面目标 + SHA256SUMS）→ `windows --arch amd64` → `windows --arch arm64` → `mac --unsigned` → `linux`（amd64，落在 `dist/linux`，新鲜度判据看的就是这个目录）→ `linux --arch arm64` → `web` → `android`（APK）→ `verify`，然后上传 `dist/`（30 天） |
+| `release` | **只在打 tag 时**（`if: startsWith(github.ref, 'refs/tags/v')`）：把 `dist/` 打成扁平资产并发布 —— 见 §10 |
 
 在干净 Ubuntu runner 上，`dist.sh` 自己处理了它的三个「macOS 才有」依赖：`lipo` 借 `llvm-lipo`
 （workflow 里装 `llvm` 并软链成 `lipo`）、`iconutil` 借 `scripts/icns.py`（脚本内置）、
@@ -439,9 +440,11 @@ codesign --force --deep -s - dist/mac/roost.app
 ```
 
 **apk 现在也在 CI 里**（2026-11-16 起，见 [`M76-T1`](M76-T1.md)）：`scripts/apk.sh` 要的
-`android.jar` + `aapt2`/`d8`/`zipalign`/`apksigner` 由 `android-actions/setup-android@v3` 装，
+`android.jar` + `aapt2`/`d8`/`zipalign`/`apksigner` 由 runner 镜像**自带**的 `sdkmanager` 装，
 平台与 build-tools 的版本**写死在 workflow 里**（`platforms;android-35` + `build-tools;35.0.0`）——
 `scripts/apk.sh` 是按 glob 取最新版的，跟着 runner 镜像的更新节奏走就等于包的内容不可复现。
+（不再用 `android-actions/setup-android@v3`：它第一步装的 `tools` 包已从 Google 仓库下架，
+action 自己就 exit 1，见那次 run 的日志。）
 签名仍是被丢弃的临时 key（`build/apk/roost-debug.keystore`，D0：不往仓库外写），所以 CI 出的 APK
 **能装不能上架**；上架走 §4.1 的 `.aab`。`verify` 那一步不再传 `--skip android`：
 八个平台都是这一步自己建的，短的检查清单不该再被跳过。
@@ -450,3 +453,40 @@ codesign --force --deep -s - dist/mac/roost.app
 
 为什么不在每次 `push` 上跑：一次是 6 个 `roostd` 目标 + 4 个桌面包 + 一次 wasm 构建，几分钟的 runner
 时间换一个没人下载的包。`workflow_dispatch` + `v*` tag 够了。
+
+## 10. 发布：把 `dist/` 变成一个人能下载的东西（M88-D10）
+
+`dist/` 是构建树，不是下载：`.app` 是目录、`roostd` 是六个目标各自的子目录、`web/` 是站点目录、
+`android/` 里还躺着一个只给 `adb` 用的 `.apk.idsig`。一个 release 要的是**扁平文件**，所以
+中间这一步是一个脚本，同一条命令本地和 CI 都跑：
+
+```bash
+./scripts/release-assets.sh                       # dist/ → release/（默认）
+./scripts/release-assets.sh --tag v0.0.1          # 顺带证明 tag 与 app/asuka.json 的版本一致
+```
+
+产出 13 个资产 + `SHA256SUMS` + `release-manifest.txt`（名 · 字节 · sha256）：
+
+| 资产 | 是什么 |
+|---|---|
+| `roost-<ver>-mac-universal.zip` | macOS `.app`（arm64 + x86_64）—— 由 `dist/mac/roost.app` **打包**，exec 位保留；CI 出的没签名，落地后 `codesign --force --deep -s - roost.app`（§9） |
+| `roost-<ver>-windows-{amd64,arm64}.zip` | Windows `roost.exe` |
+| `roost-<ver>-linux-{amd64,arm64}.tar.gz` | Linux 桌面包（二进制 + `.desktop` + 图标） |
+| `roostd-<ver>-<os>-<arch>.{tar.gz,zip}` | **六个桌面**的 hub + CLI：Web 端与手机没有它就没有数据（§7） |
+| `roost-<ver>.apk` | Android，`adb install` 可装；临时 key 签名，能装不能上架（§4.1 的 `.aab` 才上架） |
+| `roost-<ver>-web.tar.gz` | 静态站点（解开就是 `web/`），要配一台 `roostd serve` |
+| `SHA256SUMS` | `sha256sum -c SHA256SUMS` 逐条核对下载 |
+
+**缺任何一个平台就 `exit 1` 并点名**（包括 `--tag` 与版本号不一致）：一个「九个平台里少了
+Android」的 release 从外面看和完整的一模一样 —— 这正是 §8.1 新鲜度判据的同一种谎。
+
+发布（`dist.yml` 的 `release` job，只在 tag 上跑；`workflow_dispatch` 只出 artifact 不发布）：
+
+```bash
+git tag v0.0.1 && git push origin v0.0.1     # gate → dist → verify → release
+gh run watch                                 # 9 分钟左右
+gh release view v0.0.1 --json url,assets     # 13 个资产 + SHA256SUMS + manifest
+```
+
+job 会先下载 `dist` job 已 `verify` 过的那份 `dist/`，再跑同一个脚本，release notes 里直接贴
+manifest；重跑同一个 tag 是 `upload --clobber` + `edit --notes-file`，不会因为「release 已存在」失败。

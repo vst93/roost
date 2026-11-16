@@ -16,6 +16,9 @@ vendor/
 asuka/<digest>/
 .generated/
 
+# Flat release assets (scripts/release-assets.sh) — packed from dist/, never committed
+/release/
+
 # Editors / OS
 .DS_Store
 Thumbs.db
