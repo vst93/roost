@@ -106,6 +106,28 @@ func waitFor(t *testing.T, ch <-chan struct{}, what string) {
 	}
 }
 
+// waitLive waits for the feed to reach ch, settling the window while it waits.
+// Since M97-S14 the feed opens on the posted answer to /api/v1/agents rather
+// than during mount, so a test that only blocks on a channel never lets that
+// post run — the hub it points at need not even serve the endpoint (a 404 is an
+// answer too, and the feed opens on it).
+func waitLive(t *testing.T, a *uitest.App, ch <-chan struct{}, what string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		select {
+		case <-ch:
+			return
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		a.Settle()
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // fastBackoff shortens the feed's retry clock for a test, and puts it back.
 func fastBackoff(t *testing.T) {
 	t.Helper()
@@ -448,7 +470,7 @@ func TestAppLiveStopsWithTheWindow(t *testing.T) {
 		return s.view()
 	}, uitest.Platform(ui.PlatformMacOS))
 	a.WaitFor("1 session")
-	waitFor(t, hub.opened, "the feed's connection")
+	waitLive(t, a, hub.opened, "the feed's connection")
 	stopped := s.liveStopped()
 
 	a.Root.Dispose() // the window going, as asuka's quit does
@@ -484,7 +506,7 @@ func TestAppLiveFollowsTheHub(t *testing.T) {
 		return s.view()
 	}, uitest.Platform(ui.PlatformWeb))
 	a.WaitFor("From A")
-	waitFor(t, hubA.opened, "hub A's connection")
+	waitLive(t, a, hubA.opened, "hub A's connection")
 	oldFeed := s.liveStopped()
 
 	// The user points the window at another hub, through the settings panel.
@@ -494,7 +516,7 @@ func TestAppLiveFollowsTheHub(t *testing.T) {
 
 	waitFor(t, hubA.finished, "hub A to see its request end")
 	waitFor(t, oldFeed, "the old feed's goroutine to end")
-	waitFor(t, hubB.opened, "hub B's connection")
+	waitLive(t, a, hubB.opened, "hub B's connection")
 	a.WaitFor("From B")
 	if got := s.selected.Peek(); got != "" {
 		t.Errorf("selection after a hub switch = %q, want none", got)

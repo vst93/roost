@@ -395,14 +395,28 @@ func (s *state) startLive() {
 	}
 	// M96-S13: a channel the hub said does not push gets no connection. This is
 	// checked here (and not only where the answer lands) so that the rule is one
-	// place: nothing in the window may open a stream an adapter cannot feed. In
-	// practice the answer arrives after the first connect, so the usual path is
-	// applyAgentCaps closing the feed it had already opened — this guard is for
-	// every start that happens later.
+	// place: nothing in the window may open a stream an adapter cannot feed.
+	// Since M97-S14 the answer is also what lets a feed start at all (below), so
+	// on the startup path this guard is the second half of one decision rather
+	// than a late correction of a stream already opened.
 	if s.pushOff != nil && s.pushOff.Peek() {
+		s.liveWanted = false
 		log.Printf("roost: no live events %s%s/events: this channel does not push", src.base, src.apiRoot())
 		return
 	}
+	// M97-S14: and a feed is not opened until the hub has answered
+	// /api/v1/agents. The answer decides whether there is anything on the other
+	// end of it (the `watch` bit above), so opening first and closing later costs
+	// a request that was knowably pointless. loadAgents runs right after this
+	// start at both call sites, and applyAgentCaps opens the feed when the answer
+	// lands — including when the answer is a failure, which is how a hub older
+	// than M19-H10 keeps its feed.
+	if !s.agentsSettled {
+		s.liveWanted = true
+		log.Printf("roost: live events %s%s/events: waiting for the hub to say which agent it serves", src.base, src.apiRoot())
+		return
+	}
+	s.liveWanted = false
 	gen := s.liveGen
 	ctx, cancel := context.WithCancel(context.Background())
 	feed := newLiveFeed(src.base, src.token, src.apiRoot(), liveHandlers{
@@ -442,6 +456,9 @@ func (s *state) stopLive() {
 	cancel := s.liveCancel
 	s.liveCancel = nil
 	s.liveMu.Unlock()
+	// A feed that was still being held back is not wanted any more either: the
+	// caller is replacing or ending this channel (M97-S14).
+	s.liveWanted = false
 	// A frame the feed already posted is the old feed's: it must not land in the
 	// list a new hub is loading (the same rule as listGen's, for the same
 	// reason).

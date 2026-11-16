@@ -304,6 +304,11 @@ type state struct {
 	// must not get one 501 per list load first. Main-thread only, like every
 	// other field here that is not drawn.
 	agentsSettled bool
+	// liveWanted is a feed that was asked for before that answer arrived: the
+	// window holds the connection instead of opening one it may have to close
+	// (M97-S14). live.go reads it, applyAgentCaps opens the feed once the answer
+	// is in hand. Main-thread only, like everything above it.
+	liveWanted bool
 
 	// M21-A1: what the agent is blocked on (approvals.go). pendingOff is the
 	// adapter's own "I do not surface approvals" — said once, either as the hub's
@@ -1488,6 +1493,17 @@ func (s *state) applyAgentCaps() {
 				s.pending.Set(nil)
 			}
 		}
+	}
+	// M97-S14: the feed that was held back opens now, once, with the answer in
+	// hand. It is the third read this endpoint gates: like the pending panel it
+	// must not be asked before, and unlike it the answer decides whether the
+	// request is made at all — a `watch:false` agent leaves /events unopened
+	// instead of opening a stream to close it. A hub that never answered (an
+	// endpoint older than M19-H10) leaves pushOff alone, and the feed opens
+	// optimistically, exactly as it did before this round.
+	if s.liveWanted && s.agentsSettled && (s.pushOff == nil || !s.pushOff.Peek()) {
+		s.liveWanted = false
+		s.startLive()
 	}
 }
 
