@@ -17,9 +17,16 @@ import (
 //	   so no session token exists for roost to send; or
 //	2. this instance is a token-mode one and the token roost sent is wrong.
 //
-// The fix is different (start a token-mode instance / correct the token), and
-// before this file the CLI printed the "start it with HERMES_DASHBOARD_SESSION_TOKEN=…"
-// hint for both — which on a basic-auth box is advice the user cannot act on.
+// The fix is different (start a token-mode instance / correct the token / log in
+// with the account, M51-H23), and before this file the CLI printed the "start it
+// with HERMES_DASHBOARD_SESSION_TOKEN=…" hint for both — which on a basic-auth
+// box is advice the user cannot act on.
+//
+// M82-H36: the hint used to end a refused-token answer with "account + password
+// login, which roost cannot drive yet" and a no-credential answer with only two
+// ways in. Both were written before the account + password mode existed and were
+// never revisited, so the one place a 401 is explained kept sending people to a
+// token field for a login roost has been able to drive since M51-H23.
 // The facts below come from the service itself (the public `GET /api/status`
 // plus the refusal body's own `reason`/`login_url`), never from a guess.
 
@@ -30,6 +37,22 @@ type Status struct {
 	AuthRequired  bool     `json:"auth_required"`
 	AuthProviders []string `json:"auth_providers"`
 	Version       string   `json:"version"`
+}
+
+// PasswordLogin reports whether the instance offers the *programmatic*
+// account + password login roost implements (M51-H23): POST /auth/password-login
+// with provider "basic", the `dashboard.basic_auth` credentials. It is narrower
+// than InteractiveLogin on purpose — pkce/oauth are browser flows roost cannot
+// drive, and promising them would be the same class of lie this file exists to
+// stop. A hint may only offer the account + password way when this is true.
+func (s Status) PasswordLogin() bool {
+	for _, p := range s.AuthProviders {
+		switch strings.ToLower(strings.TrimSpace(p)) {
+		case "basic", "password":
+			return true
+		}
+	}
+	return false
 }
 
 // InteractiveLogin reports whether any registered provider is a browser/desktop
@@ -110,10 +133,12 @@ func AuthProviders(st Status) string {
 //
 // Three cases, and the third one is the whole point of M50-H22:
 //
-//  1. an interactive-login instance with no token configured → the session
-//     token is the way in, and the hint hands over the command that starts a
+//  1. an interactive-login instance with no token configured → the account +
+//     password login when the instance offers one (roost drives it since
+//     M51-H23), otherwise the session token, plus the command that starts a
 //     token-mode instance beside it;
-//  2. a token was sent and refused → say what the token must be;
+//  2. a token was sent and refused → say what the token must be, and name the
+//     account + password way when the same instance offers it;
 //  3. a token was sent to a *remote* endpoint and refused → the same advice, but
 //     it must not pretend the loopback rule applies (that was the old wall).
 func (c *REST) UnauthorizedHint(ctx context.Context, cfg Config, err error) (string, bool) {
@@ -173,10 +198,23 @@ func (c *REST) UnauthorizedHint(ctx context.Context, cfg Config, err error) (str
 		if len(detail) > 0 {
 			facts += " (" + strings.Join(detail, " · ") + ")"
 		}
-		return fmt.Sprintf("%s, and no token is configured. Two ways in: paste the deployment's session "+
-			"token (settings → Authentication → Token; the instance was started with "+
-			"HERMES_DASHBOARD_SESSION_TOKEN=…), or start a second instance next to this one: %s  then "+
-			"point roost at it: --hermes-url %s --hermes-token '<same token>'", facts, cmd, url), true
+		// The account + password way exists and needs no token at all, so on an
+		// instance that offers it, it is the first thing to try — not the last
+		// resort it became by never being mentioned.
+		ways := "paste the deployment's session token (settings → Hermes → Authentication = Token; " +
+			"the instance was started with HERMES_DASHBOARD_SESSION_TOKEN=…)"
+		lead := "Two ways in"
+		if stErr == nil && st.PasswordLogin() {
+			// One more way, and the only one that needs no secret the user may
+			// not have: the account they log into the dashboard with.
+			ways = "log in with the account: settings → Hermes → Authentication = Account + password " +
+				"(the dashboard.basic_auth credentials), or $ROOST_HERMES_USERNAME / $ROOST_HERMES_PASSWORD — " +
+				"no token needed; or " + ways
+			lead = "Three ways in"
+		}
+		return fmt.Sprintf("%s, and no token is configured. %s: %s, or start a second instance "+
+			"next to this one: %s  then point roost at it: --hermes-url %s --hermes-token '<same token>'",
+			facts, lead, ways, cmd, url), true
 	}
 	if sentToken {
 		where := "the token was refused. It must be the value the service was started with " +
@@ -196,9 +234,17 @@ func (c *REST) UnauthorizedHint(ctx context.Context, cfg Config, err error) (str
 		if len(detail) > 0 {
 			where += " (" + strings.Join(detail, " · ") + ")"
 		}
-		if interactive {
-			where += "; this instance also accepts an account + password login, which roost cannot drive yet " +
-				"(settings → Authentication → Token for now)"
+		if stErr == nil && st.PasswordLogin() {
+			// The same instance takes the dashboard.basic_auth account, and that
+			// path sends no token at all — so "paste the token" is not the only fix.
+			where += "; this instance also accepts an account + password login, which needs no token " +
+				"(settings → Hermes → Authentication = Account + password, or " +
+				"$ROOST_HERMES_USERNAME / $ROOST_HERMES_PASSWORD)"
+		} else if stErr == nil && interactive {
+			// pkce/oauth: a browser flow. Saying "roost can do it" here would be the
+			// same mistake in the other direction. With /api/status unreadable the
+			// provider list is unknown, so the hint does not guess either way.
+			where += "; its other provider is a browser login, which roost cannot drive"
 		}
 		return where + ". Paste it in settings → Hermes → Token, or pass --hermes-token / $ROOST_HERMES_TOKEN", true
 	}

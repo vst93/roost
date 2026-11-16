@@ -61,6 +61,17 @@ func TestAuthHintInteractiveLogin(t *testing.T) {
 	if strings.Contains(hint, "the token was refused") {
 		t.Errorf("no token was sent, so nothing was refused:\n%s", hint)
 	}
+	// M82-H36: "basic" is exactly the provider roost drives by itself, so the
+	// hint must name that way (and first — see the ordering test below).
+	for _, want := range []string{
+		"settings → Hermes → Authentication = Account + password",
+		"$ROOST_HERMES_USERNAME / $ROOST_HERMES_PASSWORD",
+		"Three ways in",
+	} {
+		if !strings.Contains(hint, want) {
+			t.Errorf("the hint does not offer the login roost can drive (%q missing):\n%s", want, hint)
+		}
+	}
 }
 
 // TestAuthHintRefusedToken: a token-mode instance said no because the token was
@@ -99,6 +110,11 @@ func TestAuthHintFromTheRefusalAlone(t *testing.T) {
 	}
 	if strings.Contains(hint, "auth_providers") {
 		t.Errorf("status could not be read, so providers must not be quoted:\n%s", hint)
+	}
+	// M82-H36: the provider list is exactly what decides whether the account +
+	// password way exists, so without it the hint must not offer one either.
+	if strings.Contains(hint, "Account + password") || strings.Contains(hint, "$ROOST_HERMES_USERNAME") {
+		t.Errorf("status could not be read, so no login may be promised:\n%s", hint)
 	}
 }
 
@@ -147,6 +163,123 @@ func TestTokenModeCommandAvoidsTheBusyPort(t *testing.T) {
 		}
 		if !strings.HasPrefix(gotURL, "http://127.0.0.1:") {
 			t.Errorf("url = %q", gotURL)
+		}
+	}
+}
+
+// TestAuthHintPutsTheDrivableLoginFirst: on a box that offers basic auth,
+// "paste a token" is the way that needs a secret the user may not have — the
+// account they log into the dashboard with needs nothing. Ordering is the
+// judgement: the first suggestion is the one people try (M82-H36).
+func TestAuthHintPutsTheDrivableLoginFirst(t *testing.T) {
+	srv := authServer(t, `{"auth_required":true,"auth_providers":["basic","session-token"]}`, noCookieRefusal)
+	cfg := Config{URL: srv.URL}
+	_, err := NewREST(cfg).Sessions(context.Background(), 0, nil)
+	hint, ok := NewREST(cfg).UnauthorizedHint(context.Background(), cfg, err)
+	if !ok {
+		t.Fatal("UnauthorizedHint said nothing about a login-only instance")
+	}
+	account := strings.Index(hint, "Authentication = Account + password")
+	token := strings.Index(hint, "Authentication = Token")
+	if account < 0 || token < 0 {
+		t.Fatalf("both ways must be named (account=%d token=%d):\n%s", account, token, hint)
+	}
+	if account > token {
+		t.Errorf("the account comes after the token (%d > %d):\n%s", account, token, hint)
+	}
+}
+
+// TestAuthHintDoesNotInventAnAccount: a token-only instance has no account the
+// hint could offer. Promising one would send the reader looking for a login that
+// is not registered.
+func TestAuthHintDoesNotInventAnAccount(t *testing.T) {
+	srv := authServer(t, `{"auth_required":true,"auth_providers":["session-token"]}`, noCookieRefusal)
+	cfg := Config{URL: srv.URL}
+	_, err := NewREST(cfg).Sessions(context.Background(), 0, nil)
+	hint, ok := NewREST(cfg).UnauthorizedHint(context.Background(), cfg, err)
+	if !ok {
+		t.Fatal("UnauthorizedHint said nothing")
+	}
+	for _, not := range []string{"Account + password", "$ROOST_HERMES_USERNAME", "Three ways in"} {
+		if strings.Contains(hint, not) {
+			t.Errorf("hint offers %q on a token-only instance:\n%s", not, hint)
+		}
+	}
+	if !strings.Contains(hint, "Authentication = Token") {
+		t.Errorf("hint lost the one way that exists:\n%s", hint)
+	}
+}
+
+// TestAuthHintRefusedTokenAlsoNamesTheAccount: the same instance refuses the
+// token and takes the account. Before M82-H36 the sentence here was "which roost
+// cannot drive yet" — written before the mode existed (M51-H23) and never
+// revisited, so the one place a 401 is explained denied a feature roost has.
+func TestAuthHintRefusedTokenAlsoNamesTheAccount(t *testing.T) {
+	srv := authServer(t, `{"auth_required":true,"auth_providers":["basic","session-token"]}`,
+		`{"error":"unauthenticated","detail":"bad token"}`)
+	cfg := Config{URL: srv.URL, Token: "wrong"}
+	_, err := NewREST(cfg).Sessions(context.Background(), 0, nil)
+	hint, ok := NewREST(cfg).UnauthorizedHint(context.Background(), cfg, err)
+	if !ok {
+		t.Fatal("UnauthorizedHint said nothing about a refused token")
+	}
+	if !strings.Contains(hint, "token was refused") {
+		t.Errorf("hint does not say the token was refused:\n%s", hint)
+	}
+	for _, want := range []string{
+		"also accepts an account + password login, which needs no token",
+		"settings → Hermes → Authentication = Account + password",
+		"$ROOST_HERMES_USERNAME / $ROOST_HERMES_PASSWORD",
+	} {
+		if !strings.Contains(hint, want) {
+			t.Errorf("hint is missing %q:\n%s", want, hint)
+		}
+	}
+	if strings.Contains(hint, "cannot drive") {
+		t.Errorf("hint claims roost cannot drive a login it implements:\n%s", hint)
+	}
+}
+
+// TestAuthHintDoesNotPromiseABrowserFlow: pkce/oauth are browser flows roost
+// genuinely cannot drive. With no drivable account the hint must say so rather
+// than repeat the old over-promise in the other direction.
+func TestAuthHintDoesNotPromiseABrowserFlow(t *testing.T) {
+	srv := authServer(t, `{"auth_required":true,"auth_providers":["pkce","session-token"]}`,
+		`{"error":"unauthenticated","detail":"bad token"}`)
+	cfg := Config{URL: srv.URL, Token: "wrong"}
+	_, err := NewREST(cfg).Sessions(context.Background(), 0, nil)
+	hint, ok := NewREST(cfg).UnauthorizedHint(context.Background(), cfg, err)
+	if !ok {
+		t.Fatal("UnauthorizedHint said nothing about a refused token")
+	}
+	if !strings.Contains(hint, "browser login, which roost cannot drive") {
+		t.Errorf("hint does not name the browser flow it cannot drive:\n%s", hint)
+	}
+	if strings.Contains(hint, "Account + password") || strings.Contains(hint, "$ROOST_HERMES_USERNAME") {
+		t.Errorf("hint offers an account this instance does not register:\n%s", hint)
+	}
+}
+
+// TestPasswordLoginFollowsTheProviderList: the predicate the hint keys on. It
+// has to be narrower than InteractiveLogin — "basic"/"password" are the
+// programmatic login roost posts to, the rest are browsers.
+func TestPasswordLoginFollowsTheProviderList(t *testing.T) {
+	cases := []struct {
+		providers []string
+		want      bool
+	}{
+		{[]string{"basic"}, true},
+		{[]string{"Basic", " session-token "}, true},
+		{[]string{"password"}, true},
+		{[]string{"pkce"}, false},
+		{[]string{"oauth"}, false},
+		{[]string{"session-token"}, false},
+		{nil, false},
+	}
+	for _, c := range cases {
+		st := Status{AuthProviders: c.providers}
+		if got := st.PasswordLogin(); got != c.want {
+			t.Errorf("%v: PasswordLogin = %v, want %v", c.providers, got, c.want)
 		}
 	}
 }
