@@ -119,17 +119,25 @@ jobs:
       # older than the bundle it embeds). docs/M76-T1.md: leaving it out meant
       # the one artifact a phone can install existed only on a developer's
       # machine.
-      - name: android SDK for the APK
-        uses: android-actions/setup-android@v3
-
-      # Pin the two versions scripts/apk.sh picks by glob (`newest`): whatever
-      # the runner image happens to carry would make the build depend on the
-      # image's update schedule.
+      # Not android-actions/setup-android@v3: it begins by installing the `tools`
+      # package, which no longer exists in Google's repository, so the action
+      # itself fails (run 43779375924: "Warning: Failed to find package 'tools'"
+      # then exit 1) before anything is built. The runner image already ships
+      # cmdline-tools, so only the two versions scripts/apk.sh globs for need
+      # installing.
       - name: android SDK packages (platform 35 + build-tools 35)
         run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" >/dev/null
-          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -d "$sdk" || { echo "no Android SDK on this runner (ANDROID_HOME='$sdk')"; exit 1; }
+          if ! command -v sdkmanager >/dev/null; then
+            found=$(find "$sdk/cmdline-tools" -name sdkmanager -type f | sort -V | tail -1)
+            test -n "$found" || { echo "no sdkmanager under $sdk/cmdline-tools"; exit 1; }
+            export PATH="$(dirname "$found"):$PATH"
+          fi
+          sdkmanager --version
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+          ls "$sdk/platforms" "$sdk/build-tools"
 
       - name: android APK (installable, no keystore, no NDK)
         run: ./scripts/dist.sh android
