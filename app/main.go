@@ -152,6 +152,9 @@ const (
 	hubNeededHint = "Point roost at your hub, then Save."
 	pickText      = "Pick a session"
 	pickHint      = "Choose one on the left."
+	// pickHintNarrow says where the list actually is when the window is too
+	// narrow to hold both panes: behind the header's button (M78-B15).
+	pickHintNarrow = "Tap Sessions to pick one."
 	// The restyle's own words: the code block's Copy button is here; its heading
 	// ("output · N chars") is rui.CodeHeading, because the count is a fact about
 	// the event, not a caption. sidebarLabel is the sidebar's toggle in a narrow
@@ -264,8 +267,12 @@ type state struct {
 	sendErr  *signal.Signal[string] // the turn's failure, shown above the field
 	newDraft *signal.Signal[bool]   // composing a new session: no id yet
 
-	// M3-H3: the sidebar in a narrow window (below 700 points it can be
-	// toggled away, so the transcript keeps the room). Presentation only.
+	// M3-H3: the sidebar in a narrow window (below 700 points it is the
+	// reader's to open, so the transcript keeps the room). Presentation only.
+	// It starts away: on a 393-point phone the column is 264 of those points,
+	// and a first screen that is two thirds a list nobody asked for is not a
+	// first screen (docs/M78-B15.md). Wide windows ignore it — sidebarShown
+	// shows the column there either way.
 	sidebarOpen *signal.Signal[bool]
 
 	// M2-D0: the external-session confirmation (docs/M2-D0.md §3). A session
@@ -435,7 +442,7 @@ func newState(cfg appConfig) *state {
 		sending:      signal.New(false),
 		sendErr:      signal.New(""),
 		newDraft:     signal.New(false),
-		sidebarOpen:  signal.New(true),
+		sidebarOpen:  signal.New(false),
 		settingsOpen: signal.New(false),
 		hermesURL:    signal.New(""),
 		hermesToken:  signal.New(""),
@@ -493,7 +500,7 @@ func (s *state) view() ui.Node {
 	return ui.SafeArea(ui.Style{Grow: 1},
 		ui.Column(ui.Style{Grow: 1, Background: theme.Bg},
 			ui.Row(ui.Style{Grow: 1},
-				ui.Show(sidebar, func() ui.Node { return sessionsPane(s) }),
+				ui.Show(sidebar, func() ui.Node { return sessionsPane(s, env) }),
 				ui.Show(sidebar, func() ui.Node { return edge() }),
 				transcriptPane(s, env),
 			),
@@ -713,6 +720,17 @@ func (s *state) adoptHubToken() {
 
 // selectSession switches to a session: clear what was on screen, then load its
 // transcript.
+// pickSession selects a session and, in a window too narrow to hold both panes,
+// puts the list away: picking one is what the list was for, and the transcript
+// it opens is what the reader pressed for (M78-B15). It is a layout change
+// only — the same read, the same selection, the same send target.
+func (s *state) pickSession(id string, env signal.Accessor[ui.Environment]) {
+	s.selectSession(id)
+	if env.Get().Width < phoneWindow {
+		s.sidebarOpen.Set(false)
+	}
+}
+
 func (s *state) selectSession(id string) {
 	if id == "" {
 		return

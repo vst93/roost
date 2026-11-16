@@ -106,7 +106,7 @@ func dot(status func() proto.Status) ui.Node {
 
 // emptyState is the main area with nothing in it: a 34px line and one hint
 // under it, centred, with the window's own gray behind it (§4).
-func emptyState(title, hint string) ui.Node {
+func emptyState(title string, hint signal.Accessor[string]) ui.Node {
 	return ui.View(ui.ViewProps{Style: ui.Style{
 		Grow:     1,
 		Align:    ui.AlignCenter,
@@ -116,7 +116,7 @@ func emptyState(title, hint string) ui.Node {
 	}},
 		ui.Column(ui.Style{Gap: space3, Align: ui.AlignCenter},
 			ui.Text(ui.Val(title), ui.Style{Font: fontDisplay, Color: theme.Text, TextAlign: ui.TextCenter}),
-			ui.Text(ui.Val(hint), ui.Style{Font: fontUI, Color: theme.Text2, TextAlign: ui.TextCenter}),
+			ui.Text(hint, ui.Style{Font: fontUI, Color: theme.Text2, TextAlign: ui.TextCenter}),
 		),
 	)
 }
@@ -195,7 +195,7 @@ func sideRows(sessions []proto.Session) []sideItem {
 // sessionsPane is the left column: Refresh and New session, then the session
 // list, grouped (M3-H5 §3). It is 264 points wide, on the panel step, closed by
 // a 1px rule.
-func sessionsPane(s *state) ui.Node {
+func sessionsPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 	rows := signal.Func(func() []sideItem { return sideRows(s.sessions.Get()) })
 	return ui.Column(ui.Style{
 		Width:      ui.Pt(sidebarWidth),
@@ -222,7 +222,7 @@ func sessionsPane(s *state) ui.Node {
 		// with one adapter, and for every direct (non-hub) source.
 		agentsSection(s),
 		ui.Show(s.searchRan, func() ui.Node {
-			return searchResults(s)
+			return searchResults(s, env)
 		}, func() ui.Node {
 			return ui.Column(ui.Style{Gap: space1, Grow: 1},
 				ui.Show(s.loading, func() ui.Node {
@@ -234,7 +234,7 @@ func sessionsPane(s *state) ui.Node {
 				ui.List(ui.ListProps{
 					Appearance: ui.ListBare,
 					Style:      ui.Style{Grow: 1},
-				}, rows, sideItem.key, sideRow(s)),
+				}, rows, sideItem.key, sideRow(s, env)),
 			)
 		}),
 	)
@@ -308,13 +308,13 @@ func agentRow(s *state) func(item signal.Accessor[hubAgent], _ signal.Accessor[i
 }
 
 // sideRow draws one row of the sidebar: a group's header, or a session.
-func sideRow(s *state) func(item signal.Accessor[sideItem], _ signal.Accessor[int]) ui.Node {
+func sideRow(s *state, env signal.Accessor[ui.Environment]) func(item signal.Accessor[sideItem], _ signal.Accessor[int]) ui.Node {
 	return func(item signal.Accessor[sideItem], _ signal.Accessor[int]) ui.Node {
 		header := signal.Func(func() bool { return item.Get().group != "" })
 		return ui.Show(header,
 			func() ui.Node { return groupHeader(item) },
 			func() ui.Node {
-				return sessionRow(s, signal.Func(func() proto.Session { return item.Get().sess }))
+				return sessionRow(s, env, signal.Func(func() proto.Session { return item.Get().sess }))
 			})
 	}
 }
@@ -337,11 +337,11 @@ func groupHeader(item signal.Accessor[sideItem]) ui.Node {
 // The bar is 44 points tall — the row's height less 4 above and below, so it
 // reads as a bar inset in the row, not as a full-height edge — and radius 1, a
 // rounded end rather than a cut one.
-func sessionRow(s *state, item signal.Accessor[proto.Session]) ui.Node {
+func sessionRow(s *state, env signal.Accessor[ui.Environment], item signal.Accessor[proto.Session]) ui.Node {
 	selected := signal.Func(func() bool { return s.selected.Get() == item.Get().ID })
 	fill := hoverFill()
 	return ui.View(ui.ViewProps{
-		OnPress: func() { s.selectSession(item.Get().ID) },
+		OnPress: func() { s.pickSession(item.Get().ID, env) },
 		Style: ui.StyleFunc(func() ui.Style {
 			st := ui.Style{
 				Height:       ui.Pt(sessionRowHeight),
@@ -502,7 +502,7 @@ func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 		// The web build with no hub yet: say what to do, not nothing. This is the
 		// state M3-H1 could only report as an error (docs/M3-H1.md §3.1).
 		ui.Show(signal.Func(func() bool { return !s.connected.Get() }), func() ui.Node {
-			return emptyState(hubNeededText, hubNeededHint)
+			return emptyState(hubNeededText, ui.Val(hubNeededHint))
 		}),
 		// M3-H6 §3: the channel is unavailable — nothing answered, or the token
 		// was refused. The guidance owns the main area — no list, no count, no
@@ -520,7 +520,17 @@ func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 			composable := s.canCompose()
 			return connected && up && !composable
 		}), func() ui.Node {
-			return emptyState(pickText, pickHint)
+			// The hint names a place, so it has to name the place that exists:
+			// in a narrow window the column is behind the header's button, not
+			// on the left (M78-B15).
+			return emptyState(pickText, signal.Func(func() string {
+				width := env.Get().Width
+				open := s.sidebarOpen.Get()
+				if width >= phoneWindow || open {
+					return pickHint
+				}
+				return pickHintNarrow
+			}))
 		}),
 		ui.Show(hasTarget, func() ui.Node {
 			// The list node is kept so a turn's answer can scroll into view.

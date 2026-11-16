@@ -200,7 +200,7 @@ func searchField(s *state) ui.Node {
 
 // searchResults is the sidebar's list while a query is on screen: hits, newest
 // first as the index reports them, each row a way into its session.
-func searchResults(s *state) ui.Node {
+func searchResults(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 	rows := signal.Func(func() []searchRow { return s.searchRows.Get() })
 	return ui.Column(ui.Style{Gap: space1},
 		ui.Show(s.searching, func() ui.Node {
@@ -223,7 +223,7 @@ func searchResults(s *state) ui.Node {
 		ui.List(ui.ListProps{
 			Appearance: ui.ListBare,
 			Style:      ui.Style{Grow: 1},
-		}, rows, searchRowKey, searchRowView(s)),
+		}, rows, searchRowKey, searchRowView(s, env)),
 	)
 }
 
@@ -233,14 +233,14 @@ func searchRowKey(r searchRow) string { return r.key() }
 // from, in metadata gray. The fill under the pointer is the session row's, and
 // the selected session's hit keeps the selected fill, so the row a person just
 // pressed stays visibly theirs.
-func searchRowView(s *state) func(item signal.Accessor[searchRow], _ signal.Accessor[int]) ui.Node {
+func searchRowView(s *state, env signal.Accessor[ui.Environment]) func(item signal.Accessor[searchRow], _ signal.Accessor[int]) ui.Node {
 	return func(item signal.Accessor[searchRow], _ signal.Accessor[int]) ui.Node {
 		selected := signal.Func(func() bool {
 			return s.selected.Get() == item.Get().Hit.SessionID
 		})
 		fill := hoverFill()
 		return ui.View(ui.ViewProps{
-			OnPress: func() { s.selectSession(item.Get().Hit.SessionID) },
+			OnPress: func() { s.pickSession(item.Get().Hit.SessionID, env) },
 			Style: ui.StyleFunc(func() ui.Style {
 				st := ui.Style{
 					Padding:      ui.Symmetric(space2, space3),

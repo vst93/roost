@@ -381,9 +381,21 @@ try {
   );
 
   // --- one session: the transcript is the same hub again ---
+  // M78-B15: 393 points is less than the 700 the two panes need, so the phone
+  // opens on the transcript and the list is behind the header's button. This is
+  // the device-side half of that rule (app/narrow_test.go is the other).
+  await new Promise((r) => setTimeout(r, 400));
+  const firstScreen = await bodyText(cdp);
+  log(
+    /Tap Sessions to pick one\./.test(firstScreen) && !/New session/.test(firstScreen),
+    'the phone opens on the transcript, with the list behind the header button',
+    firstScreen.includes('Tap Sessions to pick one.') ? 'the hint names the button' : 'no hint seen',
+  );
+  log((await press(cdp, 'Sessions')) && (await waitForText(cdp, /New session/, 8000)), 'the header button brings the list up');
   await new Promise((r) => setTimeout(r, 800));
   const clicked = await pressRow(cdp);
   log(clicked !== '', 'a session row was tap-able', clicked.slice(0, 60));
+  log(!/New session/.test(await bodyText(cdp)), 'picking that row put the list away again');
   let gone = false;
   const deadline = Date.now() + 15000;
   while (clicked && Date.now() < deadline) {
