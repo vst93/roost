@@ -23,9 +23,9 @@
 #   * a platform missing from the release (nine of ten looks complete from outside)
 #   * an asset whose sha256 differs from SHA256SUMS — i.e. the download is not the build
 #   * a SHA256SUMS/manifest row that disagrees with the file next to it
-#   * an archive that opens but does not contain what it claims (a .app with bad
-#     launch metadata or no exec bit, a thin binary called "universal", a zip with no .exe, an
-#     apk with no manifest, a web bundle with no wasm)
+#   * an archive that opens but does not contain what it claims (a Unix binary
+#     with no exec bit, a .app with bad launch metadata, a thin binary called
+#     "universal", a zip with no .exe, an apk with no manifest, a web bundle with no wasm)
 #   * the incremental-install .idsig / the .aab: not downloads, not shipped
 set -euo pipefail
 
@@ -232,6 +232,12 @@ rm -rf "$work"
 mkdir -p "$work"
 check_native() {
 	local target=$1 binary=$2 detail
+	# Valid ELF/Mach-O headers cannot make a 0644 download runnable. Check the
+	# extracted mode before accepting any Unix app or CLI; PE uses no exec bit.
+	if [ "${target%%/*}" != windows ] && [ ! -x "$binary" ]; then
+		bad "$target binary is not executable: $(basename "$binary")"
+		return 1
+	fi
 	if detail=$(python3 "$repo_root/scripts/verify-native.py" "$target" "$binary" 2>&1); then
 		return 0
 	fi

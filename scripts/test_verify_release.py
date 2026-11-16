@@ -69,20 +69,20 @@ def elf(arch):
     return bytes(data)
 
 
-def zip_asset(path, members):
+def zip_asset(path, members, mode=0o755):
     with zipfile.ZipFile(path, "w") as archive:
         for name, content in members.items():
             info = zipfile.ZipInfo(name)
             info.create_system = 3
-            info.external_attr = 0o100755 << 16
+            info.external_attr = (0o100000 | mode) << 16
             archive.writestr(info, content)
 
 
-def tar_asset(path, members):
+def tar_asset(path, members, mode=0o755):
     with tarfile.open(path, "w:gz") as archive:
         for name, content in members.items():
             info = tarfile.TarInfo(name)
-            info.mode, info.size = 0o755, len(content)
+            info.mode, info.size = mode, len(content)
             archive.addfile(info, io.BytesIO(content))
 
 
@@ -165,6 +165,7 @@ class ReleaseArchives(unittest.TestCase):
         self.assertIn("13 rows, bytes and sha256 all agree", result.stdout)
         self.assertIn(message, result.stdout)
         self.assertIn("RELEASE_VERIFY=FAIL", result.stdout)
+        return result
 
     def test_matching_headers_pass(self):
         result = self.run_verify()
@@ -223,6 +224,40 @@ class ReleaseArchives(unittest.TestCase):
     def test_swapped_linux_app(self):
         tar_asset(self.asset("roost-VERSION-linux-amd64.tar.gz"), {"app/bin/roost": elf("arm64")})
         self.assert_rejected("expected linux/amd64, found linux/arm64")
+
+    def test_linux_app_requires_exec_bit(self):
+        for arch in ("amd64", "arm64"):
+            with self.subTest(arch=arch):
+                path = self.asset(f"roost-VERSION-linux-{arch}.tar.gz")
+                members = {"app/bin/roost": elf(arch)}
+                tar_asset(path, members, mode=0o644)
+                try:
+                    self.assert_rejected(f"linux/{arch} binary is not executable: roost")
+                finally:
+                    tar_asset(path, members)
+
+    def test_roostd_requires_exec_bit(self):
+        for system, build in (("linux", elf), ("darwin", macho)):
+            for arch in ("amd64", "arm64"):
+                with self.subTest(system=system, arch=arch):
+                    path = self.asset(f"roostd-VERSION-{system}-{arch}.tar.gz")
+                    members = {"roostd": build(arch)}
+                    tar_asset(path, members, mode=0o644)
+                    try:
+                        result = self.assert_rejected(f"{system}/{arch} binary is not executable: roostd")
+                        self.assertNotIn("roostd: 6/6", result.stdout)
+                    finally:
+                        tar_asset(path, members)
+
+    def test_windows_does_not_require_unix_exec_bit(self):
+        for arch in ("amd64", "arm64"):
+            for name in ("roost", "roostd"):
+                zip_asset(self.asset(f"{name}-VERSION-windows-{arch}.zip"),
+                          {f"{name}.exe": pe(arch)}, mode=0o644)
+        result = self.run_verify()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("roostd: 6/6", result.stdout)
+        self.assertIn("RELEASE_VERIFY=PASS", result.stdout)
 
     def test_roostd_wrong_arch(self):
         tar_asset(self.asset("roostd-VERSION-darwin-arm64.tar.gz"), {"roostd": macho("amd64")})
