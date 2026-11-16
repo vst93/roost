@@ -268,11 +268,27 @@ func agentsSection(s *state) ui.Node {
 	})
 }
 
+// deadAgentSuffix is what a row says when the hub reported that it could not
+// open that adapter (M86-B18). The row stays pressable — the hub keeps a dead
+// agent mounted on purpose, and its 503 carries the reason — but a name that
+// cannot answer should not look like one that can.
+const deadAgentSuffix = " (unavailable)"
+
 // agentRow is one adapter: its name, a dot when it is the one being read, and a
 // press that switches to it (main.go's selectAgent).
 func agentRow(s *state) func(item signal.Accessor[hubAgent], _ signal.Accessor[int]) ui.Node {
 	return func(item signal.Accessor[hubAgent], _ signal.Accessor[int]) ui.Node {
 		current := signal.Func(func() bool { return s.agentCurrent(item.Get()) })
+		// The label and the reason are read once, before anything decides: a
+		// signal.Func that skips a Get stops being re-run for it (M62-H32).
+		text := signal.Func(func() string {
+			a := item.Get()
+			if a.dead() {
+				return a.label() + deadAgentSuffix
+			}
+			return a.label()
+		})
+		dead := signal.Func(func() bool { return item.Get().dead() })
 		return ui.View(ui.ViewProps{
 			OnPress: func() { s.selectAgent(item.Get().Name) },
 			Style: ui.Style{
@@ -296,10 +312,13 @@ func agentRow(s *state) func(item signal.Accessor[hubAgent], _ signal.Accessor[i
 				}
 				return st
 			})}),
-			ui.Text(signal.Func(func() string { return item.Get().label() }), ui.StyleFunc(func() ui.Style {
+			ui.Text(text, ui.StyleFunc(func() ui.Style {
 				st := ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1}
 				if current.Get() {
 					st.Color = theme.Text
+				}
+				if dead.Get() {
+					st.Color = theme.Blocked
 				}
 				return st
 			})),
@@ -476,7 +495,20 @@ func header(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 			// there is no list to count, and "0 sessions" would be a claim roost
 			// cannot make (M3-H6 §3). An empty list that was actually read still
 			// says 0: that one is a fact.
-			ui.Show(signal.Func(func() bool { return !s.conn.Get().unavailable() }), func() ui.Node {
+			//
+			// M86-B18 adds the two cases where an empty list is not a fact: a read
+			// is in flight (a switch starts one, and the previous agent's list went
+			// with the previous agent), or the read failed and left its sentence
+			// below. "0 sessions" over a failure says "you have none" about a
+			// question nobody answered.
+			ui.Show(signal.Func(func() bool {
+				// Every input is read before they are combined (app/reads_test.go).
+				unavailable := s.conn.Get().unavailable()
+				empty := len(s.sessions.Get()) == 0
+				loading := s.loading.Get()
+				failed := s.listErr.Get() != ""
+				return !unavailable && !(empty && (loading || failed))
+			}), func() ui.Node {
 				return ui.Text(signal.Func(func() string { return rui.CountLabel(len(s.sessions.Get())) }),
 					ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1, Shrink: ui.NoShrink})
 			}),

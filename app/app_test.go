@@ -397,7 +397,10 @@ func TestAppErrorsDoNotCrash(t *testing.T) {
 	src := fakeSource{listErr: errors.New("hermes: open: no such file")}
 	a := uitest.Mount(t, func() ui.Node { return AppWith(src) }, uitest.Platform(ui.PlatformMacOS))
 	a.WaitFor("hermes: open: no such file")
-	a.Expect("0 sessions", "Pick a session")
+	// The pick prompt yes, a count no: the read failed, so "0 sessions" would be
+	// a fact about a question nobody answered (M86-B18).
+	a.Expect("Pick a session")
+	a.ExpectNo("0 sessions")
 
 	// A transcript error shows in the right pane.
 	src = fixture()

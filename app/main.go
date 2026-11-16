@@ -1212,6 +1212,12 @@ func (s *state) switchTo(src Source, kind channelKind, url string) {
 	// result stale.
 	s.listGen++
 	s.loading.Set(false)
+	// The list on screen was read from the endpoint being left: under the new
+	// agent's name it is another agent's sessions, and if the new read fails it
+	// would stay there forever (M86-B18 — a hub keeps an agent it could not open
+	// mounted on purpose, so this is a reachable state, not a corner).
+	s.sessions.Set(nil)
+	s.listErr.Set("")
 	s.selected.Set("")
 	s.newDraft.Set(false)
 	s.open.Set(map[int]bool{})

@@ -106,7 +106,18 @@ type hubAgent struct {
 	// hub built before the field existed omits it, and the window must keep the
 	// switch it always offered rather than hide a control on an unknown answer.
 	Expand *bool `json:"expand"`
+	// Error is why the hub could not open this adapter at all (M85-S6): the
+	// opener's own words, e.g. "claude: config directory …: no such file or
+	// directory". Every endpoint for it answers 503 with the same sentence, and
+	// the capability bits above are all false — which is not "this adapter
+	// cannot send", it is "nobody got to ask it". Empty is the ordinary case.
+	Error string `json:"error"`
 }
+
+// dead reports whether the hub said it could not open this adapter. Such an
+// agent is still mounted and still listed (that is the point of M84-C18), so the
+// window must be able to say which row is only a name.
+func (a hubAgent) dead() bool { return a.Error != "" }
 
 // key is the row's identity in the sidebar (views.go), not the agent's name in
 // the protocol: the primary agent may have no name, and an empty key would make
@@ -597,7 +608,10 @@ func sameAgents(a, b []hubAgent) bool {
 		// not comparable field for field: two equal answers must be one answer.
 		if a[i].Name != b[i].Name || a[i].Primary != b[i].Primary ||
 			a[i].Send != b[i].Send || a[i].Watch != b[i].Watch ||
-			a[i].Approvals != b[i].Approvals || a[i].Interrupt != b[i].Interrupt {
+			a[i].Approvals != b[i].Approvals || a[i].Interrupt != b[i].Interrupt ||
+			// The reason is part of the answer: an agent the hub has since
+			// opened (or one that broke) is a different row, not the same one.
+			a[i].Error != b[i].Error {
 			return false
 		}
 		ax, bx := a[i].Expand, b[i].Expand
