@@ -114,13 +114,31 @@ jobs:
       - name: web site
         run: ./scripts/dist.sh web
 
+      # The installable APK is a WebView shell around dist/web, so it comes
+      # after the web build (scripts/verify-dist.py also insists the apk is no
+      # older than the bundle it embeds). docs/M76-T1.md: leaving it out meant
+      # the one artifact a phone can install existed only on a developer's
+      # machine.
+      - name: android SDK for the APK
+        uses: android-actions/setup-android@v3
+
+      # Pin the two versions scripts/apk.sh picks by glob (`newest`): whatever
+      # the runner image happens to carry would make the build depend on the
+      # image's update schedule.
+      - name: android SDK packages (platform 35 + build-tools 35)
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" >/dev/null
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"
+
+      - name: android APK (installable, no keystore, no NDK)
+        run: ./scripts/dist.sh android
+
       # Reads the files back, checks every claim docs/DIST.md makes about them,
       # and checks freshness against this checkout. A stale artifact fails here.
-      # The apk is the one platform this workflow does not build (it needs the
-      # Android SDK, see scripts/apk.sh), so it is named as skipped rather than
-      # silently missing.
+      # Nothing is skipped any more: every platform §4 documents is built above.
       - name: verify what is actually in dist/
-        run: python3 scripts/verify-dist.py --out dist --skip android
+        run: python3 scripts/verify-dist.py --out dist
 
       - name: upload dist/
         uses: actions/upload-artifact@v4
