@@ -78,7 +78,7 @@ R1 的原始提交仅含 README、POSITIONING、PLAN 与当轮报告；[M122-R16
 
 ## 实施与验收状态（2026-11-17）
 
-下表逐项对应定位契约的验收要求；证据固定到实际执行轮次，最新 Go 门禁见 [M122-R16](M122-R16.md)，D0 文档同步见 [M120-R14](M120-R14.md)，旧架构撤销记录见 [M119-R13](M119-R13.md)，默认选择核查见 [M118-R12](M118-R12.md)，core 接入核查见 [M117-R11](M117-R11.md)，远端验收见 [M116-R10](M116-R10.md)，本地运行环境预检见 [M115-R9](M115-R9.md)。
+下表逐项对应定位契约的验收要求；证据固定到实际执行轮次，最新 Go 门禁见 [M123-R17](M123-R17.md)，D0 文档同步见 [M120-R14](M120-R14.md)，旧架构撤销记录见 [M119-R13](M119-R13.md)，默认选择核查见 [M118-R12](M118-R12.md)，core 接入核查见 [M117-R11](M117-R11.md)，远端验收见 [M116-R10](M116-R10.md)，本地运行环境预检见 [R17 作用域纠正](M123-R17.md)（修正 [R9](M115-R9.md) 的推论）。
 Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收。
 
 | 判据 | 可追溯证据 | 验收范围 / 缺口 |
@@ -88,9 +88,9 @@ Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收�
 | Codex `send:false`，新建与续发均 501、适配器零发送调用 | [真实 Codex 装配用例](../internal/cli/codex_readonly_test.go)；[R8](M114-R8.md) | R8 全量测试通过；同时覆盖本地 CLI 拒绝发送 |
 | Codex sessions / transcript / expand 逐字节不变 | [只读对拍脚本](../scripts/codex-readonly-check.py)；[R2](M108-R2.md)；[R8 复跑](M114-R8.md) | R8 用下方命令对比删除前版本与当前版本，隔离样本的三路输出、内容与 mtime 均保持 |
 | 临时加回 `CapSend` 必须使能力与 501 用例变红 | [R2 变体记录](M108-R2.md) | R2 已验证并还原；另验证了 herdr 允许入口改为启动 Codex 时 D0 变红；R8 未改源码重做 |
-| Go build / 无 CGO build / vet / test、数据库引用 0、race | [R16 门禁](M122-R16.md)；[R11 race](M117-R11.md) | R16 四项 Go 门禁与引用检查通过；全量 race 最近在 R11 通过 |
+| Go build / 无 CGO build / vet / test、数据库引用 0、race | [R17 门禁](M123-R17.md)；[R11 race](M117-R11.md) | R17 四项 Go 门禁与引用检查通过；全量 race 最近在 R11 通过 |
 | `serve --agent hermes --agent herdr` 可启动 | [R2 双接入记录](M108-R2.md) | R2 返回两项且均 `send:true`；启动成功不证明各运行时完整 turn 成功 |
-| Hermes 真 send / search / interrupt | [R10 远端实测](M116-R10.md)；[隔离探针](../scripts/hermes-smoke.sh)；[R9 环境预检](M115-R9.md) | **远端已验**：专用新会话回复 OK，搜索唯一标记命中，运行中的 terminal 被中断并返回 exit 130；**本地隔离 smoke 待验**：R9 确认 PM runtime 缺失或过期，仍须准备隔离环境与模型凭据，不重试原有超时或重做双认证 |
+| Hermes 真 send / search / interrupt | [R10 远端实测](M116-R10.md)；[隔离探针](../scripts/hermes-smoke.sh)；[R17 环境作用域检查](M123-R17.md) | **远端已验**：专用新会话回复 OK，搜索唯一标记命中，运行中的 terminal 被中断并返回 exit 130；**本地隔离 smoke 待验**：R17 确认临时 home 的 PM 选择记录为空，用户安装的 PM 指纹与依赖导入通过；仍须准备完整隔离环境与模型凭据，不重试原有超时或重做双认证 |
 | herdr TUI 真 list / read / prompt | [显式目标探针](../scripts/herdr-smoke.py)；[R5](M111-R5.md) | list / read 已通过；**prompt 待验**，缺独立测试 workspace / pane，不能向用户工作 pane 发送 |
 | herdr-core 运行时的双接入边界 | [R11 源码与 CLI 核查](M117-R11.md)；[R5 探针范围](M111-R5.md) | **尚未实现独立 core/OpenRPC 接入**：现有 herdr 适配器仅接 TUI；本地 CLI 拒绝 `herdr-core` / `hc`。须先补 core 适配与装配，再在独立实例验收；本机 PATH 未找到 `hc` |
 | 只读通道按能力位呈现 composer / New session | [R3 行为与变体记录](M109-R3.md) | 行为检查已通过；**真窗口待主线复核**，本执行车道不做 GUI 自动化或截图 |
@@ -134,10 +134,14 @@ herdr 探针保持默认只读，仅对明确选择且已复核 workspace 的
 
 ## Hermes 运行环境无安装预检
 
-R4 的启动超时发生在 Hermes 依赖准备阶段。下面命令检查本机安装的 PM runtime 是否可直接复用，
-不启动服务或 agent，不安装依赖。适用于本轮 Linux 安装路径，需 Python 3 与 `bwrap`；
-它使用 Hermes 内部诊断接口，不是 roost 的运行依赖，Hermes 升级后需重新核对接口与路径。
-整个根目录只读挂载、网络隔离，仅临时目录可写；不复制用户配置、历史或凭据，退出即清理。
+R4 的启动超时发生在依赖准备阶段。**R9 的错误只描述临时 HERMES_HOME，不能据此判定用户
+安装缺失或过期。** PM 将选择记录放在当前 home 的 `installs/<install_key>/pm-runtime`；
+新建 home 没有记录，即使用户安装健康，原命令也会报 `not installed or outdated`。
+
+下面命令分别检查临时 home 与此安装所属 home 的 PM 记录，并核对已有 runtime 的输入指纹与
+依赖导入。适用于本轮 Linux 安装路径，需 Python 3 与 `bwrap`；使用 Hermes 内部诊断接口，
+升级后需重新核对，不是 roost 的运行依赖。根目录只读、断网，仅临时目录可写，退出即清理；
+不调用会获取写锁或租约的 `runtime_python`，不安装、不启动服务，也不复制配置、历史或凭据。
 
 ```bash
 python3 - <<'PY'
@@ -146,27 +150,41 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-with tempfile.TemporaryDirectory(prefix="roost-hermes-preflight-") as directory:
+code = '''import json, os, sys
+from pathlib import Path
+sys.path.insert(0, "/home/tar/.hermes/hermes-agent")
+from pm.environments import install_state_dir, install_key
+from pm.paths import repo_root
+from pm.runtime import _inputs, _validate
+from pm._uv import _toolchain
+project = repo_root()
+active = install_state_dir(project) / "pm-runtime"
+owner = project.parent / "installs" / install_key(project) / "pm-runtime"
+print("ACTIVE_PM_ROOT=" + str(active))
+print("OWNER_PM_ROOT=" + str(owner))
+for label, root in (("ACTIVE", active), ("OWNER", owner)):
+    print(label + "_SELECTION_EXISTS=" + str((root / "selected.json").is_file()))
+record = json.loads((owner / "selected.json").read_text())
+generation = (owner / record["generation"]).resolve()
+assert generation.is_relative_to(owner.resolve())
+print("OWNER_MARKER_EXISTS=" + str((generation / "pm-runtime.json").is_file()))
+tools = _toolchain(realize=False)
+print("TOOLCHAIN_RECORDED=" + str(tools is not None))
+if tools:
+    identities = (_inputs(project / "pm", tools[1]),
+                  _inputs(project / "pm", tools[1], as_spelled=True))
+    print("OWNER_INPUTS_MATCH=" + str(record.get("inputs") in identities))
+error = _validate(generation / "bin/python", os.environ.copy())
+print("OWNER_DEPENDENCY_IMPORTS_OK=" + str(not error))
+if error:
+    print(error[-600:])
+'''
+with tempfile.TemporaryDirectory(prefix="roost-runtime-scope-") as directory:
     root = Path(directory)
     (root / "home").mkdir(mode=0o700)
-    env = os.environ.copy()
-    for name in ("HERMES_PROFILE", "HERMES_CONFIG", "HERMES_ENV",
-                 "HERMES_CONFIG_PATH", "HERMES_ENV_PATH",
-                 "HERMES_RUNTIME_DIR", "HERMES_INSTALL_ROOT"):
-        env.pop(name, None)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
     env.update(HERMES_HOME=str(root / "home"), TMPDIR=directory,
-               PYTHONDONTWRITEBYTECODE="1",
-               PYTHONPYCACHEPREFIX=str(root / "pycache"))
-    code = '''import sys
-sys.path.insert(0, "/home/tar/.hermes/hermes-agent")
-from pm.runtime import runtime_python
-try:
-    runtime = runtime_python(bootstrap=False)
-except Exception as exc:
-    print(type(exc).__name__ + ": " + str(exc))
-    raise SystemExit(1)
-print("READY:", runtime)
-'''
+               PYTHONDONTWRITEBYTECODE="1")
     command = [
         "bwrap", "--ro-bind", "/", "/", "--bind", directory, directory,
         "--dev", "/dev", "--proc", "/proc", "--unshare-net",
@@ -174,15 +192,19 @@ print("READY:", runtime)
         "/home/tar/.hermes/tools/python-3.14.9+20261021-linux-x64/bin/python3",
         "-I", "-B", "-c", code,
     ]
-    result = subprocess.run(command, env=env, timeout=30)
-    print("HERMES_RUNTIME_PREFLIGHT_EXIT=" + str(result.returncode), flush=True)
+    result = subprocess.run(command, env=env, timeout=40)
+    print("SCOPE_PREFLIGHT_EXIT=" + str(result.returncode), flush=True)
 print("TEMP_DIRECTORY_REMOVED=" + str(not root.exists()), flush=True)
 raise SystemExit(result.returncode)
 PY
 ```
 
-R9 实跑退出 1：`InstallError: pm-runtime: not installed or outdated and lazy installs are disabled`，
-并确认 `TEMP_DIRECTORY_REMOVED=True`。该错误表示 PM runtime 不可直接复用，不能细分缺失或过期；
-上游附带的 `hermes pm install` 提示**不授权修改用户安装**，本轮未执行安装或第三次启动重试。
-恢复验收需另备完整的隔离运行环境与模型凭据；即使预检输出 `READY`、退出 0，仍须通过
-隔离探针的真实 send / search / interrupt，不能据此标记 Hermes 验收完成。
+R17 实跑：`ACTIVE_SELECTION_EXISTS=False`，`OWNER_SELECTION_EXISTS=True`，
+`OWNER_MARKER_EXISTS=True`、`TOOLCHAIN_RECORDED=True`、`OWNER_INPUTS_MATCH=True`、
+`OWNER_DEPENDENCY_IMPORTS_OK=True`，退出 0 且 `TEMP_DIRECTORY_REMOVED=True`。
+退出 0 仅表示诊断命令执行成功，各项布尔值须分别判断；PM 检查不覆盖应用依赖或模型调用。
+
+原 R9 命令确实退出 1，但没有检查用户 home 的 PM 记录；撤销由此推导的「用户安装缺失或过期」
+结论。这也不授权直接复用或修改用户安装：新 home 的应用依赖、写锁和租约隔离仍待准备，
+本轮环境未提供模型凭据，未重试启动。恢复验收须在独立环境通过真实 send / search / interrupt；
+不得因 PM 检查通过就把本地 smoke 标为完成。
