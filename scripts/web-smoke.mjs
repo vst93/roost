@@ -67,6 +67,7 @@ import { hermesCards as hermesCardsPass } from './smoke/hermes-cards.mjs';
 import { panel as panelPass } from './smoke/panel.mjs';
 import { agents as agentsPass } from './smoke/agents.mjs';
 import { deadagent as deadagentPass } from './smoke/deadagent.mjs';
+import { cutframe as cutframePass } from './smoke/cutframe.mjs';
 // playwright is installed globally on this machine (npm -g), and ESM does not
 // honour NODE_PATH; fall back to the global path before giving up.
 let chromium;
@@ -294,6 +295,9 @@ try {
   await hermesPass(ctx);
   await hermesCardsPass(ctx);
   await panelPass(ctx);
+  // A frame cut in half at its `id:` line (M101-T4): the one socket shape the
+  // whole-socket reset in panel.mjs cannot produce.
+  await cutframePass(ctx);
   await agentsPass(ctx);
   await deadagentPass(ctx);
   // The feed says "(retrying)" whenever a connection dies without a clean end —
