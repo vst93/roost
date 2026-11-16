@@ -67,8 +67,8 @@ Codex / Claude 直连只读历史，pi 仅经 herdr；不启动表中的 agent �
 [POSITIONING.md](POSITIONING.md) 为定位定稿，优先于本计划的早期草案：Hermes 承担完整交互，
 Herdr TUI socket / herdr-core（OpenRPC）双接入并遥控已有 pane；其他 agent 直连只读历史，
 不由 roost 启动或接管进程。D0 增加结构性判据：源码不得启动 agent 二进制，进程树中也不得出现 agent 二进制。
-R1 文档已落库；R2 已删除 Codex 自建进程路径与 `Send` / `Resume` / `New` 能力，保留 `List` / `Read` / `Expand`，
-更新 D0 检查并完成变体测试；R3 已按能力位收口只读新建入口。R4 / R5 补齐探针，实机验收仍有缺口，
+R1–R3 已交付，提交与范围固定在 [已完成轮次与接续边界](POSITIONING.md#已完成轮次与接续边界)；
+重复收到任务书时从未完成项接续，不重做定位、删除或能力位收口。R4 / R5 补齐探针，实机验收仍有缺口，
 见 [POSITIONING.md 的逐项验收清单](POSITIONING.md#实施与验收状态2026-11-17)，各项标明证据轮次、覆盖范围与待验条件；[Codex 只读对拍命令](POSITIONING.md#复跑-codex-只读对拍)固定删除前基线并可独立复跑。Hermes 启动超时先做[无安装预检](POSITIONING.md#hermes-运行环境无安装预检)，不得为验收修改用户安装或反复重试；R10 复用用户指定的既有远端，通过官方 API 在专用新会话完成 send / search / interrupt，保留本地隔离 smoke 缺口。R11 核查确认 herdr-core 独立适配与装配尚未实现，须先补实现再做实机验收；双接入要求保持，不以 TUI 代替 core。定位收口前继续暂停新功能，不重做已交付项。
 
 默认选择补充（[R12](M118-R12.md)）：直连命令与 `serve` 缺省接 Hermes；带 `--hub` 的命令缺省沿用该 hub 的主 agent，显式 `--agent NAME` 选择已挂载连接，不能将「默认 Hermes」理解为覆盖 hub 主 agent 或只读能力限制。
@@ -439,3 +439,4 @@ roost/
 | **M119-R13** | 撤销 PLAN 中强制 hub、headless agent 与自动 pane 回退旧方案 | `git log -1 --format=%h --grep=M119-R13` | 四项 Go 门禁通过、数据库引用 0、代码零改动，历史记录与现行边界分明；见 [M119-R13](M119-R13.md) |
 | **M120-R14** | D0 原则撤销数据库只读许可与 agent 启动旧表述，对齐既定定位 | `git log -1 --format=%h --grep=M120-R14` | 四项 Go 门禁通过、数据库引用 0、代码零改动，八条原则与定位一致；见 [M120-R14](M120-R14.md) |
 | **M121-R15** | README / PLAN 入口直接描述当前能力与待验项，定位记录补齐 R1–R3 提交号 | `git log -1 --format=%h --grep=M121-R15` | 四项 Go 门禁通过、数据库引用 0、代码零改动；未重跑实机验收，见 [M121-R15](M121-R15.md) |
+| **M122-R16** | 固定 R1–R3 完成边界，重复任务从未完成验收项接续 | `git log -1 --format=%h --grep=M122-R16` | 核对原始提交与当前文档、四项 Go 门禁通过、数据库引用 0、代码零改动；见 [M122-R16](M122-R16.md) |
