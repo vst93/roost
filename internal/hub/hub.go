@@ -74,6 +74,16 @@ type Backend struct {
 	// and every client must keep what it did before rather than hide a control
 	// on a hub too old to say.
 	Expander Expander
+	// Err says this agent was named but could not be opened (M84-C18): the
+	// directory it reads is gone, the binary is missing, its settings will not
+	// parse. It is not an adapter fact like the fields above, it is the absence
+	// of one — so a backend with Err set answers every request with that
+	// explanation (503) and /api/v1/agents reports the error instead of
+	// inventing capabilities. Without it, a hub that kept serving its other
+	// agents had no honest way to list this one: the dead stand-in implements
+	// Sender, and "this agent can send" would be a claim nobody can check.
+	// Build one with Unavailable so the three required interfaces are present.
+	Err error
 }
 
 // Expander reports whether this backend's transcript read truncates long tool
@@ -91,6 +101,41 @@ type Expander interface {
 // /api/status) and must bounded that read itself.
 type AuthHinter interface {
 	AuthHint(err error) string
+}
+
+// Unavailable is the backend of an agent that was named but could not be
+// opened (M84-C18). Every read and write answers 503 service_unavailable with
+// the opener's own words, and /api/v1/agents carries the same sentence, so a
+// hub serving several agents keeps the ones that work and explains the one that
+// does not (docs/PRINCIPLES.md rule 9: no silent degradation).
+func Unavailable(err error) Backend {
+	dead := deadBackend{err: err}
+	return Backend{Sessions: dead, Transcript: dead, Sender: dead, Err: err}
+}
+
+// deadBackend answers every call with the reason the agent never opened. It
+// implements the three required interfaces so the hub's validation and its
+// handlers stay one shape; the optional ones stay nil, which is why
+// /api/v1/agents must read Backend.Err rather than these methods.
+type deadBackend struct{ err error }
+
+func (d deadBackend) unavailable() error {
+	if d.err == nil {
+		return &UnavailableError{Err: errors.New("this agent could not be opened")}
+	}
+	return &UnavailableError{Err: d.err}
+}
+
+func (d deadBackend) List(context.Context, agent.ListOptions) ([]proto.Session, error) {
+	return nil, d.unavailable()
+}
+
+func (d deadBackend) Transcript(context.Context, string, agent.Cursor, int) ([]proto.Event, agent.Cursor, error) {
+	return nil, agent.Cursor{}, d.unavailable()
+}
+
+func (d deadBackend) Send(context.Context, agent.SendRequest) (*agent.SendResult, error) {
+	return nil, d.unavailable()
 }
 
 // SessionsLister lists sessions (GET /api/v1/sessions, GET /healthz).
@@ -742,11 +787,18 @@ type agentInfo struct {
 	Interrupt bool   `json:"interrupt"`
 	Search    bool   `json:"search"`
 	// Expand: this adapter's reads cut long tool bodies, so expand=1 is a
-	// second, different read rather than the same one twice (M60-B9). Always
-	// written (true or false): a hub that answers /api/v1/agents says what it
-	// knows, and the absence of the key is what a client reads as "this hub is
-	// older than the question".
-	Expand *bool `json:"expand"`
+	// second, different read rather than the same one twice (M60-B9). For an
+	// agent that opened it is always written (true or false): a hub that answers
+	// /api/v1/agents says what it knows, and the absence of the key is what a
+	// client reads as "no answer to this question". An unavailable agent omits
+	// it for exactly that reason (M84-C18).
+	Expand *bool `json:"expand,omitempty"`
+	// Error is set when the agent was named but could not be opened (M84-C18).
+	// The capability flags below are then all false **because there is no
+	// adapter to ask**, not because the agent cannot do those things — a client
+	// must read this field first. Expand is omitted in that case: false would
+	// be a claim about an adapter nobody has seen.
+	Error string `json:"error,omitempty"`
 }
 
 func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
@@ -759,6 +811,11 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 }
 
 func infoOf(sv *surface, primary bool) agentInfo {
+	if sv.backend.Err != nil {
+		// The opener's own words, nothing invented: no capability flags, no
+		// expand answer. Every endpoint for this agent answers 503 with it.
+		return agentInfo{Name: sv.name, Primary: primary, Error: sv.backend.Err.Error()}
+	}
 	expand := false
 	if e, ok := sv.backend.Expander.(Expander); ok {
 		expand = e.ExpandsTranscript()

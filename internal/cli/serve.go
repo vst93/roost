@@ -107,21 +107,15 @@ func cmdServe(ctx context.Context, args []string) error {
 		hcfg = cfg
 	}
 
-	opened := make([]servedAgent, 0, len(names))
-	var closers []func() error
+	opened, dead, closers, err := openAgents(names, hcfg, openAdapter)
+	if err != nil {
+		return err
+	}
 	defer func() {
 		for i := len(closers) - 1; i >= 0; i-- {
 			_ = closers[i]()
 		}
 	}()
-	for _, name := range names {
-		a, closeFn, err := openAdapter(name, hcfg)
-		if err != nil {
-			return err
-		}
-		closers = append(closers, closeFn)
-		opened = append(opened, servedAgent{name: name, a: a})
-	}
 
 	// Any agent.Adapter can be served: the hub talks to the three interfaces,
 	// not to a concrete adapter, so adding codex did not change the endpoints.
@@ -138,6 +132,16 @@ func cmdServe(ctx context.Context, args []string) error {
 		b, l := servedBackend(watchCtx, o.a)
 		mounted[o.name] = b
 		eventsLn = append(eventsLn, o.name+": "+l)
+	}
+	// M84-C18: a secondary agent that could not be opened is still mounted, but
+	// as an explanation instead of an adapter. One missing directory must not
+	// turn a hub serving three agents into a process that refuses to start; the
+	// banner says so and every endpoint for that agent answers 503 in the
+	// opener's own words.
+	var deadLn []string
+	for _, d := range dead {
+		mounted[d.name] = hub.Unavailable(d.err)
+		deadLn = append(deadLn, d.name+" ("+d.err.Error()+")")
 	}
 	eventsLine := strings.Join(eventsLn, " · ")
 
@@ -208,6 +212,9 @@ func cmdServe(ctx context.Context, args []string) error {
 	// The primary keeps the bare paths; every other agent is reached by name.
 	for _, o := range opened[1:] {
 		fmt.Fprintf(os.Stderr, "mounted: %s at /api/v1/agents/%s/… (GET /api/v1/agents lists every agent)\n", o.name, o.name)
+	}
+	if len(deadLn) > 0 {
+		fmt.Fprintf(os.Stderr, "unavailable: %s — still mounted, answers 503; every other agent is served\n", strings.Join(deadLn, " · "))
 	}
 	for _, o := range opened {
 		h, ok := o.a.(*hermes.Adapter)
@@ -301,6 +308,47 @@ func cmdServe(ctx context.Context, args []string) error {
 type servedAgent struct {
 	name string
 	a    agent.Adapter
+}
+
+// deadAgent is a named agent whose adapter never opened, with the opener's own
+// words as the reason (M84-C18).
+type deadAgent struct {
+	name string
+	err  error
+}
+
+// openAgents opens the named agents in order. The first name is the primary: the
+// bare /api/v1/* paths answer with it, so a hub that dropped it would answer old
+// clients with an agent they never named — that failure is the whole command's
+// and it names the --agent it came from. A later name that cannot be opened is
+// not fatal: it comes back as a dead entry, which serve mounts as a 503 carrying
+// the same sentence, while the agents that did open are served as usual.
+//
+// open is a parameter so the rule above can be tested without a machine that is
+// missing one particular agent's directory.
+func openAgents(names []string, hcfg hermesapi.Config, open func(string, hermesapi.Config) (agent.Adapter, func() error, error)) (opened []servedAgent, dead []deadAgent, closers []func() error, err error) {
+	opened = make([]servedAgent, 0, len(names))
+	closeAll := func() {
+		for i := len(closers) - 1; i >= 0; i-- {
+			_ = closers[i]()
+		}
+	}
+	for _, name := range names {
+		a, closeFn, oerr := open(name, hcfg)
+		if oerr != nil {
+			if len(opened) == 0 {
+				closeAll()
+				return nil, nil, nil, fmt.Errorf("serve: --agent %s: %w", name, oerr)
+			}
+			dead = append(dead, deadAgent{name: name, err: oerr})
+			continue
+		}
+		if closeFn != nil {
+			closers = append(closers, closeFn)
+		}
+		opened = append(opened, servedAgent{name: name, a: a})
+	}
+	return opened, dead, closers, nil
 }
 
 // servedBackend wires one adapter into the hub surface and reports what the
