@@ -84,6 +84,15 @@ type fixture struct {
 	// with --second-agent mounted two fixtures are live at once and a frame must
 	// only ever land in the owner's feed and the owner's list.
 	id string
+	// indexed is this fixture's own "index": the lines the scripted agent says
+	// it has indexed, so /api/v1/search answers 200 with a hit instead of the
+	// 501 an agent with no index gives (M98-S15). It is deliberately **not**
+	// derived from Transcript: a fixture that answered search by scanning what
+	// it can already read would model exactly the shortcut the hub refuses to
+	// take (hub.Searcher's comment), and the browser assertion that presses the
+	// field would pass over a shape the real adapter never has. Empty means this
+	// agent has no index at all, which is how the primary is mounted.
+	indexed []string
 }
 
 const (
@@ -216,6 +225,35 @@ func (f *fixture) Transcript(id string, cur agent.Cursor) ([]proto.Event, agent.
 		{ID: 3, Role: "assistant", Type: proto.EventToolResult, ToolName: "terminal", Text: long},
 	}
 	return ev, agent.Cursor{SinceID: 3}, nil
+}
+
+// Search is this agent's own index (hub.Searcher, M98-S15). Only a fixture with
+// indexed lines is mounted with a Searcher, so reaching here means there is an
+// index to match against; a query that matches nothing is an empty list, which
+// is the index saying "no", not a failure.
+func (f *fixture) Search(_ context.Context, query string, opt agent.SearchOptions) ([]proto.SearchHit, error) {
+	q := strings.ToLower(strings.TrimSpace(query))
+	now := time.Now()
+	hits := []proto.SearchHit{}
+	for i, line := range f.indexed {
+		if opt.Limit > 0 && len(hits) == opt.Limit {
+			// Limit is the caller's window, applied here because this is where
+			// the index lives (agent.SearchOptions.Limit).
+			break
+		}
+		if q == "" || !strings.Contains(strings.ToLower(line), q) {
+			continue
+		}
+		hits = append(hits, proto.SearchHit{
+			SessionID: f.id,
+			MessageID: int64(i + 1),
+			Role:      "assistant",
+			Source:    "cli",
+			Snippet:   line,
+			Timestamp: now,
+		})
+	}
+	return hits, nil
 }
 
 func (f *fixture) Send() (*agent.SendResult, error) {
@@ -458,6 +496,10 @@ func (b backend) Send(_ context.Context, _ agent.SendRequest) (*agent.SendResult
 	return b.f.Send()
 }
 
+func (b backend) Search(ctx context.Context, query string, opt agent.SearchOptions) ([]proto.SearchHit, error) {
+	return b.f.Search(ctx, query, opt)
+}
+
 func (b backend) Pending() []proto.Approval { return b.f.Pending() }
 
 func (b backend) Approve(requestID, choice string) error { return b.f.Approve(requestID, choice) }
@@ -519,8 +561,22 @@ func main() {
 		// looking at, and a second agent that also had a request waiting would
 		// make "nothing appeared" ambiguous.
 		secondFixture := newFixture(secondSessionID, *second, "the other agent's own work", proto.StatusIdle)
+		// M98-S15: this is the one agent with a scripted index, so the browser's
+		// positive search branch has a subject without a live service. The line
+		// is the fixture's own sentence, not the smoke's query: the assertion
+		// compares what the index returned with what is on screen.
+		secondFixture.indexed = []string{
+			"the other agent's index: roost answered from here",
+			"the other agent's own work, with none of the query in it",
+		}
 		fixtures[*second] = secondFixture
-		mounted[*second] = backend{secondFixture}.hubBackend()
+		sb := backend{secondFixture}
+		hb := sb.hubBackend()
+		// The primary keeps no Searcher: an agent with no index must still be
+		// able to answer 501 in the same run, which is the other half of what
+		// the field does.
+		hb.Searcher = sb
+		mounted[*second] = hb
 	}
 	if *dead != "" {
 		if !hub.AgentNameOK(*dead) {

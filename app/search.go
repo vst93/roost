@@ -202,9 +202,16 @@ func searchField(s *state) ui.Node {
 
 // searchResults is the sidebar's list while a query is on screen: hits, newest
 // first as the index reports them, each row a way into its session.
+//
+// Grow: 1 is not decoration (M98-S15). The sidebar is a column, and this branch
+// replaces the session list that carried `Grow: 1`; without it the column takes
+// its natural height (the few lines above), the inner list is left with no
+// height to draw in, and a real browser shows the field, "Clear search" and
+// **nothing under them** — while the headless uitest still reads the rows out of
+// the tree, because there is no layout engine there to collapse them.
 func searchResults(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 	rows := signal.Func(func() []searchRow { return s.searchRows.Get() })
-	return ui.Column(ui.Style{Gap: space1},
+	return ui.Column(ui.Style{Gap: space1, Grow: 1},
 		ui.Show(s.searching, func() ui.Node {
 			return ui.Text(ui.Val("Searching…"),
 				ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1, Padding: ui.Symmetric(0, space1)})

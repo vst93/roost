@@ -57,15 +57,27 @@ const {
       return '';
     }, want);
   }
+  // escapeRe is the shard's own: two assertions below compare a string the hub
+  // returned with the pixels, and the hub's sentences contain punctuation.
+  const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
   // --- the hub's other adapters, and the search field, driven for real ------
   // M20-H11 (agent switch) and M23-S2 (search) shipped with uitest-only proof.
   // The browser adds what a fake host cannot: the prefixed paths through CORS,
   // the field's Enter key, and the 501 the hub answers for an adapter with no
   // index. A hub started with one --agent skips this section.
-  if (agents.length > 1) {
+  //
+  // M98-S15: the list read here is what the hub really serves, not the --agents
+  // flags. In the fixture mode the flags stay at their default ('codex') while
+  // the hub serves fake/other, so the old `agents.length > 1` skipped this whole
+  // section in the one mode a runner can start without a real agent — the very
+  // section that says whether the search field has an index behind it. Real runs
+  // are unchanged: servedAgents *is* the --agents list there.
+  const list = servedAgents.length ? servedAgents : agents;
+  if (list.length > 1) {
     const codexCount = (sessionText.match(/(\d+) sessions?/) || [])[1] || '';
-    const primary = agents[0];
-    const other = agents[agents.length - 1];
+    const primary = list[0];
+    const other = list[list.length - 1];
 
     const row = await pressAgent(page, other);
     log(row, `the sidebar offers the hub's other agent (${other}) as a row`);
@@ -94,18 +106,24 @@ const {
       seen.filter((r) => r.url.includes(`/agents/${other}/`)).map((r) => `${r.status} ${r.url.replace(/.*agents\//, '')}`).slice(-3).join(' | '),
     );
 
-    // And the list on screen is that agent's, not the old count over new data.
-    let otherCount = '';
-    const untilList = Date.now() + 20000;
-    while (Date.now() < untilList) {
-      const m = (await bodyText(page)).match(/(\d+) sessions?/);
-      if (m && m[1] !== codexCount) {
-        otherCount = m[1];
-        break;
+    // And the list on screen is that agent's, not the old rows over new data.
+    // The count is *not* the criterion: the fixture's two agents own one session
+    // each, so `1 vs 1` could never say "replaced" and this assertion would fail
+    // in the one mode that runs without a real agent (M98-S15). The title is the
+    // fact that changes.
+    const otherTitle = await hubJSON(`/api/v1/agents/${other}/sessions`).then((r) => {
+      try {
+        const parsed = JSON.parse(r.body);
+        const rows = Array.isArray(parsed) ? parsed : parsed.sessions || [];
+        return String(rows[0]?.title || '');
+      } catch {
+        return '';
       }
-      await page.waitForTimeout(150);
-    }
-    log(otherCount !== '', `the other agent's sessions replaced the list`, `${primary}=${codexCount} ${other}=${otherCount || '?'}`);
+    });
+    // The sidebar cuts long titles, so only the first runes are compared.
+    const shortTitle = [...otherTitle.trim()].slice(0, 12).join('');
+    const otherListed = shortTitle ? await waitForText(page, new RegExp(escapeRe(shortTitle)), 20000) : false;
+    log(otherListed, `the other agent's own session replaced the list`, `${other}: ${otherTitle || '(no title in the hub answer)'}`);
     // M96-S13: whether there is a stream to reopen is the other agent's own
     // answer. codex and claude have no event subscription, so that hub's feed
     // can only heartbeat — the window closes it and the tag says so. (The
@@ -188,6 +206,28 @@ const {
         `...and did not claim ${other} has no index`,
       );
       log(await field.isEnabled(), 'the field stays usable on a channel that has one');
+      // M98-S15: a 200 alone only says the route answered. What the index
+      // returned has to be on screen, or the field is a request that ends in
+      // nothing. The snippet is the fixture's own line (it contains the query),
+      // so this compares the index's words with the pixels instead of comparing
+      // both with a copy in this file.
+      if (asked?.status === 200) {
+        const answer = await hubJSON(`/api/v1/agents/${other}/search?q=roost`);
+        let snippet = '';
+        try {
+          const parsed = JSON.parse(answer.body);
+          snippet = String((parsed.hits || [])[0]?.snippet || '').trim();
+        } catch {}
+        // The found line is clipped to two lines in a narrow row, so the
+        // comparison is the snippet's first runes — the part no clip can cut.
+        const shortSnippet = [...snippet].slice(0, 24).join('');
+        const shown = shortSnippet ? await waitForText(page, new RegExp(escapeRe(shortSnippet)), 6000) : false;
+        log(shown, 'the hit the index returned is on screen', snippet || '(the index returned no snippet)');
+        if (!shown) {
+          const same = await hubJSON(asked.url.replace(/^https?:\/\/[^/]+/, ''));
+          console.log('--- search url:', asked.url, '\n--- same answer:', same.status, String(same.body).slice(0, 300), '\n--- search body:', (await bodyText(page)).slice(0, 1800).replace(/\n/g, ' | '));
+        }
+      }
     } else if (hasField) {
       // M91-S8: the hub already answered `search:false` for this agent in
       // /api/v1/agents, so the field is inert *before* anyone types — same
@@ -202,7 +242,7 @@ const {
     }
 
     // Switching back proves the switch is reversible. The app asks for the
-    // primary by name (`/agents/codex/…`), which the hub serves too — the bare
+    // primary by name (`/agents/<primary>/…`), which the hub serves too — the bare
     // paths are only the no-name default, not a different agent.
     const markB = seen.length;
     const back = await pressAgent(page, primary);
