@@ -1,4 +1,4 @@
-# roost — 跨平台 Agent + herdr 管理客户端：调研与实施规划
+# roost — 默认 Hermes、双接 herdr 的跨平台客户端：调研与实施规划
 
 > 日期：2026-11-17 · 状态：R1–R3 已落地，R4 / R5 已补验收探针，R10 已验远端 Hermes send / search / interrupt；真 herdr TUI 只读已验，R11 确认 core 独立接入尚需实现与验收；本地隔离 smoke、herdr TUI prompt 与真窗口仍待验，继续暂停新功能；已交付见 §10
 > 仓库：`vst93/roost`（私有）· 许可：MIT
@@ -31,7 +31,10 @@
 - 做法：直读 Claude Code / Codex / pi 的 transcript 渲染成 chat（工具调用折叠、subagent 一点即达）；侧栏按 **Needs input / Working / Done** 分组；桌面通知 + 手机推送；随时切回真实终端；多机用**配对链接 + 局域网直连 + E2E 加密中继**。
 - 我们的差异：① 开源自托管、无账号、中继可选；② **覆盖 dsh**（DeepSeek Harness）；③ herdr **TUI 与 core 双接入**；④ 六端一套 Go 代码、可自编译。
 
-### 1.3 四类 agent 的接入面（本机实测 + 官方 CLI）
+### 1.3 四类 agent 的接入面（2026-11-14 历史调研）
+
+下表记录上游工具当时提供的能力，不是 roost 的接入授权或实现清单。D8 定稿后，
+Codex / Claude 直连只读历史，pi 仅经 herdr；不启动表中的 agent 命令、不读其数据库。
 
 | agent | 会话发现 | 读 transcript | 交互（发消息/审批） | 续接/派生 | 备注 |
 |---|---|---|---|---|---|
@@ -41,9 +44,9 @@
 | **pi** | `~/.pi/agent/sessions/<slug>/<ts>_<uuid>.jsonl` | 事件溯源 jsonl（`session`/`model_change`/`message`… 带 `parentId` 形成树） | `pi --mode rpc`（stdio JSON-RPC 流）/ `--mode json` | `--session` / `--continue` / `--fork` / `--export`(→HTML) | 树形事件 = 天然支持 fork / 回滚 / 分支视图 |
 | **未知 agent（兜底）** | 无 | — | `herdr agent read` 抓屏 + `herdr agent send-keys` / `prompt` | — | 任何终端程序都能当 pane 用，这是覆盖面兜底 |
 
-结论：**每家的最优交互通道是"官方 JSON/JSON-RPC 流"，不是抓屏**；而 herdr 的 pane 通道作为统一兜底。
+当前接入边界：Hermes 经官方服务接口交互；其他 agent 直连只读历史，回复须由用户显式选择已有 herdr pane 并通过 workspace 校验，不自动切换通道。
 
-**Hermes 先做（2026-11-14 决定）**：它是接入成本最低的一家 —— ① `hermes serve` 就是给客户端的 JSON-RPC/WebSocket 后端（还带 `--ssh-session-token-file`）；② 磁盘 `~/.hermes/state.db` 的 `sessions`/`messages` + FTS5 可零鉴权只读；③ `herdr integration install hermes` 现成给状态。完整方案与 M0-H 任务书见 [`docs/HERMES.md`](HERMES.md)。
+**Hermes 默认接入（2026-11-17 定稿）**：连接用户独立运行的 `hermes serve`，通过官方 REST + JSON-RPC WS 读取、发送、审批、clarify、中断与订阅事件。早期数据库直读和安装 integration 的方案已废止；roost 不修改 Hermes / herdr 配置。接口与认证见 [HERMES-API.md](HERMES-API.md)。
 
 ### 1.4 Asuka 可行性（开发机 = Linux / CachyOS）
 
@@ -70,6 +73,8 @@ R1 文档已落库；R2 已删除 Codex 自建进程路径与 `Send` / `Resume` 
 
 默认选择补充（[R12](M118-R12.md)）：直连命令与 `serve` 缺省接 Hermes；带 `--hub` 的命令缺省沿用该 hub 的主 agent，显式 `--agent NAME` 选择已挂载连接，不能将「默认 Hermes」理解为覆盖 hub 主 agent 或只读能力限制。
 
+旧方案撤销（[R13](M119-R13.md)，2026-11-17）：D1 的强制 hub / app 自动拉起、§3 的 headless agent 子进程与 D4 的能力缺失自动转发 pane 均不再适用。下文架构与适配器边界已同步；§1 调研、§4 早期里程碑、§9 评审和 §10 交付历史只保留可追溯事实，不作为恢复旧执行路径的依据。
+
 ### D7 Hermes 接入 = 官方服务接口优先（2026-11-14 用户追问后修正）
 
 `state.db` 直读**必须删除**（用户 2026-11-14 追加硬规则：不许读别人的库，没有只读回退）。正路：`hermes serve` 的 `GET /api/sessions`、`GET /api/sessions/{id}/messages` + `/api/ws` 的 JSON-RPC（`session.resume` / `prompt.submit` / `session.interrupt` / `approval` / `clarify`）。
@@ -77,7 +82,7 @@ R1 文档已落库；R2 已删除 Codex 自建进程路径与 `Send` / `Resume` 
 理由（详见 `docs/HERMES-API.md`）：
 - DB 是内部 schema，升级即碎；官方客户端（Desktop / 手机 app / dashboard）全走服务接口。
 - **审批、clarify、中断、流式增量只存在于 WS 运行时**，DB 里没有——这正是我们之前"做不了审批"的根因。
-- 写侧不必每次拉起 `hermes chat` 子进程。
+- 写侧通过既有 Hermes 服务接口交互，roost 不拉起 `hermes chat` 子进程。
 
 落地顺序：Hermes adapter v2（REST+WS）+ 删除 DB 读取 → 设置页/连接引导。服务不可达时 UI 必须显式提示并给出启动命令，禁止静默降级。
 
@@ -85,84 +90,61 @@ R1 文档已落库；R2 已删除 Codex 自建进程路径与 `Send` / `Resume` 
 
 roost 是**观察与遥控层**，不是 agent 的宿主：装上、用上、关掉，都不许让人感觉到它改动了什么。
 判据：**卸载 roost 后，用户的 agent / 终端 / 配置 / 网络与从没装过完全一致。**
+结构性判据：**生产源码不启动 agent 二进制，roost 的进程树里也没有 agent 二进制。**
 
 八条硬规则见 `docs/PRINCIPLES.md`：不改配置、不代理、不替换二进制、不改行为参数、只读优先、不接管终端、不常驻不自启、可退出可解释。
 
 对实现的直接影响：
-- 不默认传 `--skip-git-repo-check` / `-c model=…` 这类改变 agent 安全边界或模型选择的参数（只允许 `--json` 这类纯输出格式参数）。
+
+- 不启动 agent 子进程；纯输出格式参数也不能成为启动 agent 的例外。
 - 不注入 `http_proxy`；不写 wrapper / PATH shim。
 - `roostd serve` 必须是用户显式启动的可选进程；客户端要能只读直接用。
 - UI 必须标明「外部会话 / 是否可写」与「当前通道」。
 
 
 ```
-        ┌──────────────── clients：Asuka 一套 Go 代码，六端 ────────────────┐
-        │   iOS · Android · macOS · Windows · Linux · Web(WASM)            │
-        └───────────────────────────┬──────────────────────────────────────┘
-        JSON-RPC 2.0 + 事件流（SSE `GET /events` + POST；Web 端无 WS）
-        本地：unix socket / named pipe / 127.0.0.1     远端：SSH 隧道（直穿或穿到 hub）/ LAN TLS+token /（后置）relay
-        ┌───────────────────────────┴──────────────────────────────────────┐
-        │  roostd —— 每台开发机一个 Go hub（桌面端由 app 自动拉起/复用）        │
-        │  ┌─────────────── herdr 模块 ───────────────┬── agent 模块 ─────────┐│
-        │  │ TUI socket(proto 22) + herdr CLI(JSON)   │ codex  adapter        ││
-        │  │ hc OpenRPC / hc connect(stdio, 穿 SSH)   │ claude adapter        ││
-        │  │ 检测+自报状态、machine 转发              │ dsh    adapter        ││
-        │  │ pane read / send-keys（通用兜底）         │ pi     adapter        ││
-        │  └──────────────────────────────────────────┴ generic(pane) adapter ┘│
-        └─────────────────────────────────────────────────────────────────────┘
+clients：Asuka 一套 Go 代码，桌面 / Web / 移动端
+  │ 桌面可直连；Web 经用户显式启动的可选 hub
+  ▼
+已有服务 / 只读历史（直连与 hub 沿用同一能力边界）
+  ├── Hermes：默认，官方 REST + JSON-RPC WS
+  ├── herdr TUI：已有运行时，显式选 pane + 校验 workspace 后可回
+  ├── herdr-core：独立 OpenRPC 接入是定位要求，尚未实现
+  └── Codex / Claude：只读历史；pi 目前仅经 herdr
+
+roost / roostd 不托管 agent；hub 不由 app 自动拉起。
 ```
 
-**D1 · hub 是不可替代的实现，但「够到 hub」的方式降级为直连优先**（评审后修订 2026-11-14）：adapter（常驻 headless 子进程、事件订阅、会话文件解析、推送）只写在 hub 里，六端共享 —— 这一点不变；变的是**可达性**：桌面端直连本地 socket 或由 app 拉起；远端优先 `ssh -L` / Tailscale 直穿，**不自研中继**；移动端「直连 SSH 跑 CLI」只作为**没有 hub 时的降级模式**（能看能发，但没有推送/事件订阅）。即「hub 必须有，但不必自己造一套网络层」；relay 仍是 M5 可选。
+**D1 · hub 可选，必须由用户显式启动**（按 D8 修订 2026-11-17）：桌面可直连已有服务与只读历史；Web 等客户端可连接 `roostd serve` 提供的 HTTP/SSE 接口。适配器连接已有运行时，不托管 headless agent，不由 app 自动启动 hub。远端最终采用 hub 还是纯 SSH 直连仍未定，不据此新增通道或自动回退。
 **D2 · 状态模型采纳 herdr 的 `AgentStatus` 五态**（idle / working / blocked / done / unknown）—— 但 `done` 只是「客户端已看过」的语义，**不等于任务完成**；拿不准一律 `unknown`，不瞎猜。TUI 侧状态来自屏幕检测 + agent 自报；core 侧将来可吃 OSC 7501。
 **D3 · 传输 = JSON-RPC 2.0 + 事件流（SSE `GET /events` + POST），不承诺 WebSocket**：Go 的 `net/http` 在 js/wasm 下只是浏览器的 `fetch`（响应体流式、请求体不流式、`net` 是假网络），做不了 WS；确有需要时用 Asuka 的 JS native 模块包一层。WASM 跨源必须由 hub 发 CORS 头（或同源）。形状与 herdr-core OpenRPC、codex app-server 对齐。
-**D4 · adapter 能力分级**（见 §3）：能力缺失即自动降级到 generic pane 通道，保证「任何 agent 至少能看能敲」。
+**D4 · adapter 能力分级**（见 §3）：能力缺失时明确拒绝操作，UI 按能力位禁用对应入口；不自动转发到其他 agent 或 pane。用户另行显式选择已有 herdr pane 并通过 workspace 校验后，才可经 herdr 回复。
 **D5 · hub 同时自带浏览器 UI**：既是移动/陌生平台兜底，也是开发期在 Linux 上验证功能的面，Asuka 出问题也不会归零。
 **D6 · 安全 + 推送拓扑**：hub 默认只绑 127.0.0.1 / unix socket；配对 token 存平台 secure storage；远端 TLS + 指纹校验；E2E 中继后置到 M5。推送由 **hub 出站**发 APNs（`.p8`）/ FCM —— hub 需持服务账号，且设备要能反向连到 hub 取正文；**推送只做「提醒 + 跳转」，不做增量同步**。Linux/Windows 测不了推送，M4 必须在 Android/Web 上验。
 
 ---
 
-## 3. Agent 适配器接口（Go 草案）
+## 3. Agent 适配器边界（按 D8 定稿）
 
-```go
-type Status string // idle | working | blocked | done | unknown
+| 连接 | 读取与交互边界 | 实施状态 |
+|---|---|---|
+| Hermes | 连接用户独立运行的官方 REST + JSON-RPC WS 服务，承担完整交互面；不由 roost 启动服务或 agent | 已接入，实机覆盖范围见定位验收清单 |
+| herdr TUI | 读取已有 pane；用户显式选定 pane 且 workspace 校验通过后，经 herdr 自己的接口回复 | 已接入，独立测试 pane 的 prompt 待验 |
+| herdr-core | 独立 OpenRPC 运行时，遵守相同的显式目标与不托管边界 | 定位要求，独立适配与装配尚未实现 |
+| Codex / Claude | 直接读取历史，保留 `List` / `Read` / `Expand`；不提供直接发送、新建或续发 | 已有只读适配器 |
+| pi | 目前仅通过已有 herdr pane 接入 | 无原生适配器，不承诺新增 |
 
-type Session struct {
-    ID, Agent, Title, Cwd string
-    Path      string    // 会话文件（可空）
-    UpdatedAt time.Time
-    Status    Status
-}
-
-type Cap uint32
-const (
-    CapList Cap = 1 << iota; CapRead; CapWatch; CapSend
-    CapInterrupt; CapKill; CapApprove; CapResume; CapNew; CapTerminal
-    CapModel; CapPermission; CapAttach; CapUsage; CapRename; CapArchive
-)
-
-type Adapter interface {
-    Name() string
-    Capabilities() Cap
-    List(ctx context.Context) ([]Session, error)
-    Transcript(ctx context.Context, id string, cur Cursor) ([]Event, Cursor, error) // 增量
-    Send(ctx context.Context, id, text string) error
-    Interrupt(ctx context.Context, id string) error
-    Approve(ctx context.Context, id string, d Decision) error // allow-once / allow-session / deny / plan
-    Kill(ctx context.Context, id string) error                // 结束会话进程（≠ Interrupt）
-    Rename(ctx context.Context, id, title string) error
-    New(ctx context.Context, opt NewOpt) (Session, error)
-}
-```
-
-- 每个 adapter 内部两通道：**headless**（`codex exec --json` / `claude stream-json` / `pi --mode rpc` / `dsh -p`）与 **pane**（`herdr agent read|send-keys`）。
-- 统一事件模型（各家的流都归一到这几种）：`user_message` / `assistant_text` / `thinking` / `tool_call` / `tool_result` / `diff` / `approval_request` / `status_change` / `error` / `usage`。
-- `NewOpt{Agent, Cwd, Model, PermissionMode, Prompt, Worktree}`，与 `herdr agent start --kind/--pane/-- <args>` 对齐（原稿只有 `NewOpt` 占位、无字段）。
-- 能力矩阵补齐（评审补缺）：附件/图片、模型切换、权限模式、usage/cost、subagent 视图、cwd/worktree 归属、Kill、归档/删除/重命名、队列消息、会话搜索；`CapWatch` = 订阅（事件流），不是轮询。
-- 版本与能力探测：启动时读各 agent `--version` 与 herdr `protocol`（本机 22），落在 `internal/agent/<name>/compat.go`，不兼容时报「已知不支持」而不是静默失败。
+CLI、hub 与 UI 均由能力位决定可用操作；只读通道拒绝写入，不启动 agent，也不自动改发另一通道。
+版本探测同样不能启动 agent 二进制；使用已有服务提供的协议和能力信息。
+原 Go 草案中的 headless 通道、进程管理和通过 `herdr agent start` 创建 agent 的方案撤销。
+具体验收及未实现部分以 [POSITIONING.md](POSITIONING.md#实施与验收状态2026-11-17) 为准。
 
 ---
 
-## 4. 里程碑与验收
+## 4. 早期里程碑与验收（2026-11-14 历史规划）
+
+以下保留最初阶段划分，不是当前待办。M2 中直接运行 agent 的路线已由 D8 撤销；
+当前工作仅按定位验收清单收口，未完成收口前不领取这些旧规划中的新功能。
 
 | 阶段 | 内容 | 验收（必须有真实证据） |
 |---|---|---|
@@ -239,6 +221,8 @@ roost/
 
 ## 9. 评审记录（2026-11-14 · pi @ magpie/group/dsv41）
 
+本节仅记录当时结论；涉及强制 hub、headless 子进程、进程管理或自动 pane 回退的建议均已由 D8 撤销。
+
 完整报告见 [`docs/REVIEW.md`](REVIEW.md)（200 行，含逐条「命令 → 实测」）。协调方复核后的结论：
 
 **被推翻的两条事实**（已直接改在本文件里，且我逐条自验过）：
@@ -249,7 +233,7 @@ roost/
 
 **被采纳的架构修订**：D3 删掉「WS 可选」（Go 的 wasm `net/http` 只有 fetch，做不了 WebSocket，跨源还要 CORS 头）；D6 补推送拓扑（hub 出站发 APNs/FCM、推送只做提醒+跳转、开发机 Linux 测不了推送）；§3 能力矩阵补 `Kill / Model / Permission / Attach / Usage / Rename / Archive` 并给出 `NewOpt` 字段。
 
-**部分保留意见（D1）**：评审建议「直连优先、hub 可选」。本稿采纳其**可达性**部分（远端优先 SSH 隧道 / Tailscale，不自研中继；移动端可降级为直连 SSH 跑 CLI 看会话），但不接受「hub 可选」—— 常驻 headless 子进程（`codex app-server`、`pi --mode rpc`）、事件订阅、推送、离线续传都只能活在 hub 里。结论：**hub 是唯一实现，但不能为它自造一套网络层。**
+**当时的 D1 分歧（已撤销）**：评审建议「直连优先、hub 可选」，旧稿曾以 headless 子进程为由坚持强制 hub。2026-11-17 定位禁止托管 agent，D1 现已改为可选、用户显式启动的 hub；旧理由不再适用。
 
 **仍未验证、留待 M0 实证的**：herdr-core（本机未装）与 TUI 是否真不互通；dsh 的全部接入面（本机未装）；Alma 现状（本轮未上网复核）；`done` 语义在各 client 间的一致性。
 
@@ -452,3 +436,4 @@ roost/
 | **M116-R10** | 既有远端 Hermes 专用新会话完成发送、搜索与真实中断验收 | `git log -1 --format=%h --grep=M116-R10` | 回复 OK、唯一标记命中、terminal 中断 exit 130；Go 门禁及全量 race 通过、数据库引用 0、代码零改动，本地隔离 smoke 等缺口保留，见 [M116-R10](M116-R10.md) |
 | **M117-R11** | 核实 core 独立接入未实现并纠正双运行时已支持的文档暗示 | `git log -1 --format=%h --grep=M117-R11` | 源码装配与 CLI 拒绝输出一致；Go 门禁及全量 race 通过、数据库引用 0、代码零改动，见 [M117-R11](M117-R11.md) |
 | **M118-R12** | 明确默认 Hermes 的适用范围，hub 命令沿用主 agent 与显式选择 | `git log -1 --format=%h --grep=M118-R12` | 既有 hub 路由用例与四项 Go 门禁通过、数据库引用 0、代码零改动，见 [M118-R12](M118-R12.md) |
+| **M119-R13** | 撤销 PLAN 中强制 hub、headless agent 与自动 pane 回退旧方案 | `git log -1 --format=%h --grep=M119-R13` | 四项 Go 门禁通过、数据库引用 0、代码零改动，历史记录与现行边界分明；见 [M119-R13](M119-R13.md) |
