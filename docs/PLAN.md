@@ -1,6 +1,6 @@
 # roost — 跨平台 Agent + herdr 管理客户端：调研与实施规划
 
-> 日期：2026-11-17 · 状态：R1–R3 已落地，R4 / R5 已补验收探针，R10 已验远端 Hermes send / search / interrupt；真 herdr TUI 只读已验，本地隔离 smoke、herdr prompt / core 与真窗口仍待验，继续暂停新功能；已交付见 §10
+> 日期：2026-11-17 · 状态：R1–R3 已落地，R4 / R5 已补验收探针，R10 已验远端 Hermes send / search / interrupt；真 herdr TUI 只读已验，R11 确认 core 独立接入尚需实现与验收；本地隔离 smoke、herdr TUI prompt 与真窗口仍待验，继续暂停新功能；已交付见 §10
 > 仓库：`vst93/roost`（私有）· 许可：MIT
 
 **一句话定位**：Alma 那样的客户端，默认接 Hermes，照旧双接 herdr（TUI + core）；只做「看 + 回」，不托管任何 agent，其他 agent 直连只读历史、回复经已有 herdr pane（2026-11-17 定稿，见 [POSITIONING.md](POSITIONING.md)）。
@@ -66,7 +66,7 @@ Herdr TUI socket / herdr-core（OpenRPC）双接入并遥控已有 pane；其他
 不由 roost 启动或接管进程。D0 增加结构性判据：源码不得启动 agent 二进制，进程树中也不得出现 agent 二进制。
 R1 文档已落库；R2 已删除 Codex 自建进程路径与 `Send` / `Resume` / `New` 能力，保留 `List` / `Read` / `Expand`，
 更新 D0 检查并完成变体测试；R3 已按能力位收口只读新建入口。R4 / R5 补齐探针，实机验收仍有缺口，
-见 [POSITIONING.md 的逐项验收清单](POSITIONING.md#实施与验收状态2026-11-17)，各项标明证据轮次、覆盖范围与待验条件；[Codex 只读对拍命令](POSITIONING.md#复跑-codex-只读对拍)固定删除前基线并可独立复跑。Hermes 启动超时先做[无安装预检](POSITIONING.md#hermes-运行环境无安装预检)，不得为验收修改用户安装或反复重试；R10 复用用户指定的既有远端，通过官方 API 在专用新会话完成 send / search / interrupt，保留本地隔离 smoke 缺口。定位收口前继续暂停新功能，不重做已交付项。
+见 [POSITIONING.md 的逐项验收清单](POSITIONING.md#实施与验收状态2026-11-17)，各项标明证据轮次、覆盖范围与待验条件；[Codex 只读对拍命令](POSITIONING.md#复跑-codex-只读对拍)固定删除前基线并可独立复跑。Hermes 启动超时先做[无安装预检](POSITIONING.md#hermes-运行环境无安装预检)，不得为验收修改用户安装或反复重试；R10 复用用户指定的既有远端，通过官方 API 在专用新会话完成 send / search / interrupt，保留本地隔离 smoke 缺口。R11 核查确认 herdr-core 独立适配与装配尚未实现，须先补实现再做实机验收；双接入要求保持，不以 TUI 代替 core。定位收口前继续暂停新功能，不重做已交付项。
 
 ### D7 Hermes 接入 = 官方服务接口优先（2026-11-14 用户追问后修正）
 
@@ -448,3 +448,4 @@ roost/
 | **M114-R8** | 定位验收固定证据轮次并提供删除前基线的 Codex 只读复跑命令 | `git log -1 --format=%h --grep=M114-R8` | 三路输出逐字节一致、内容与 mtime 保持；四项 Go 门禁及全量 race 通过、数据库引用 0、代码零改动，见 [M114-R8](M114-R8.md) |
 | **M115-R9** | Hermes 无安装预检确认 PM runtime 不可直接复用，保留隔离环境与真 turn 验收缺口 | `git log -1 --format=%h --grep=M115-R9` | 断网 / 根目录只读预检退出 1、临时目录回收；Go 门禁及全量 race 通过、数据库引用 0、代码零改动，见 [M115-R9](M115-R9.md) |
 | **M116-R10** | 既有远端 Hermes 专用新会话完成发送、搜索与真实中断验收 | `git log -1 --format=%h --grep=M116-R10` | 回复 OK、唯一标记命中、terminal 中断 exit 130；Go 门禁及全量 race 通过、数据库引用 0、代码零改动，本地隔离 smoke 等缺口保留，见 [M116-R10](M116-R10.md) |
+| **M117-R11** | 核实 core 独立接入未实现并纠正双运行时已支持的文档暗示 | `git log -1 --format=%h --grep=M117-R11` | 源码装配与 CLI 拒绝输出一致；Go 门禁及全量 race 通过、数据库引用 0、代码零改动，见 [M117-R11](M117-R11.md) |
