@@ -158,6 +158,37 @@ jobs:
           path: dist/
           retention-days: 30
 
+  # Execute the very archives built above, not fresh native builds. This also
+  # tests that upload/download preserves the executable inside each tarball.
+  # Desktop UI and Windows/Linux arm64 execution remain separate blind spots.
+  native-cli:
+    needs: dist
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: linux-amd64
+          - runner: macos-15-intel
+            target: darwin-amd64
+          - runner: macos-15
+            target: darwin-arm64
+          - runner: windows-2025
+            target: windows-amd64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: roost-dist-${{ github.sha }}
+          path: dist
+      - name: run packaged CLI and authenticated hub on the native host
+        run: python scripts/smoke-native-cli.py --dist dist/roostd --target ${{ matrix.target }}
+
   # A tag turns the verified dist/ into the thing people download (docs/DIST.md
   # §10). Until this job existed, everything above produced a 30-day Actions
   # artifact inside a private repo: nothing was installable without a toolchain
@@ -169,7 +200,7 @@ jobs:
   # a missing platform fails the run instead of shipping a release that looks
   # complete from the outside.
   release:
-    needs: dist
+    needs: [dist, native-cli]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10

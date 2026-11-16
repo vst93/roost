@@ -422,13 +422,29 @@ gh run download <run-id> -n roost-dist-<sha>   # 取回 dist/
 git tag v0.x.y && git push origin v0.x.y       # 或者打标签：tag 触发同一条流水线
 ```
 
-三个 job：
+四个 job（`native-cli` 有四个原生 runner）：
 
 | job | 做什么 |
 |---|---|
 | `gate` | 门禁原文：`go build ./...` → `CGO_ENABLED=0 go build ./...` → `go vet ./...` → `go test -count=1 ./...` → `grep -rn "state.db" app internal cmd \| wc -l` 必须 0。**不过就不打包** |
 | `dist` | `scripts/dist.sh precheck` → `roostd`（六个桌面目标 + SHA256SUMS）→ `windows --arch amd64` → `windows --arch arm64` → `mac --unsigned` → `linux`（amd64，落在 `dist/linux`，新鲜度判据看的就是这个目录）→ `linux --arch arm64` → `web` → `android`（APK）→ `verify`，然后上传 `dist/`（30 天） |
-| `release` | **只在打 tag 时**（`if: startsWith(github.ref, 'refs/tags/v')`）：把 `dist/` 打成扁平资产并发布 —— 见 §10 |
+| `native-cli` | 下载同批 `dist/`，在 Linux amd64、macOS amd64/arm64、Windows amd64 上校验并解压 `roostd` 归档，执行帮助、退出码、fixture 读接口、鉴权 hub、退出清理；任何一个失败都阻止发布 |
+| `release` | **只在打 tag 且 `dist`、四支 `native-cli` 全通过时**：把 `dist/` 打成扁平资产并发布 —— 见 §10 |
+
+原生探针只需 Python 3，无 GUI、Go 或 agent 安装依赖。下载上面的 Actions artifact 后，在匹配的机器运行：
+
+```bash
+python3 scripts/smoke-native-cli.py --dist dist/roostd --target linux-amd64
+python3 scripts/smoke-native-cli.py --dist dist/roostd --target darwin-amd64
+python3 scripts/smoke-native-cli.py --dist dist/roostd --target darwin-arm64
+# Windows PowerShell：
+python scripts/smoke-native-cli.py --dist dist/roostd --target windows-amd64
+```
+
+每台机器只运行对应的一条；源码 checkout 的版本必须匹配归档版本。脚本在临时目录里放一个明确的
+Claude fixture，以随机 token 显式启动 loopback hub，退出后清理；不会读取用户 agent 配置。
+此项证明 CLI/hub 能执行，GUI 启动、签名、Windows/Linux arm64 原生执行仍未覆盖。
+Windows 探针使用 `TerminateProcess` 收进程，不代表 Ctrl+C 优雅退出已验。
 
 在干净 Ubuntu runner 上，`dist.sh` 自己处理了它的三个「macOS 才有」依赖：`lipo` 借 `llvm-lipo`
 （workflow 里装 `llvm` 并软链成 `lipo`）、`iconutil` 借 `scripts/icns.py`（脚本内置）、

@@ -427,3 +427,4 @@ roost/
 | **M102-D12** | 发布资产核对实际 OS/CPU 与 mac 双架构切片，哈希正确的错包也拒绝；上传前运行校验 | `git log -1 --format=%h --grep=M102-D12` | 七目标预检、Go 门禁、10 回归全绿，GitHub v0.0.1 下载 13 资产 PASS，错架构改前 PASS→改后 FAIL，数据库引用 0；见 [M102-D12](M102-D12.md) |
 | **M103-D13** | macOS 发布包核对 Info.plist 启动程序、应用身份与版本，缺失或错误时拒绝发布 | `git log -1 --format=%h --grep=M103-D13` | 七目标预检、Go 门禁、16 回归全绿；真实包缺 plist 改前 PASS→改后 FAIL，现有 13 资产 PASS，数据库引用 0；见 [M103-D13](M103-D13.md) |
 | **M104-D14** | 发布校验拒绝丢失执行权限的 Linux 桌面包和 Unix CLI | `git log -1 --format=%h --grep=M104-D14` | 七目标预检、Go 门禁、19 回归全绿；真实 CLI 权限损坏改前 PASS→改后 FAIL，现有 13 资产 PASS，数据库引用 0；见 [M104-D14](M104-D14.md) |
+| **M105-D15** | 发布前在四种原生 runner 执行同批 roostd 归档并验证鉴权 hub | `git log -1 --format=%h --grep=M105-D15` | Linux 原生 PASS、错平台归档执行失败；七目标预检与第二次 Go 全门禁通过（首次 UI 偶发失败已记录）、数据库引用 0；见 [M105-D15](M105-D15.md) |
