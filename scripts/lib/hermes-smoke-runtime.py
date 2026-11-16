@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Own the smoke run's temporary home and POSIX process group, never an agent's home."""
+"""Own the probe's temporary home/process group and restrict runtime file writes."""
 
 import os
 from pathlib import Path
@@ -37,7 +37,25 @@ def interrupted(signum, _frame):
     raise SystemExit(128 + signum)
 
 
+def serve(root, port):
+    # A new HERMES_HOME cannot prevent CLI discovery/activation from writing
+    # locks or leases in an existing installation. Enforce the filesystem
+    # boundary for Hermes and its descendants; Go builds remain outside it.
+    sandbox = shutil.which("bwrap")
+    if not sys.platform.startswith("linux") or sandbox is None:
+        print("hermes-smoke: Linux with bwrap is required for read-only runtime isolation",
+              file=sys.stderr)
+        return 2
+    root = Path(root).resolve()
+    os.execv(sandbox, [sandbox, "--ro-bind", "/", "/", "--bind", str(root), str(root),
+                      "--dev", "/dev", "--proc", "/proc", "--die-with-parent",
+                      "--chdir", str(root / "work"), "--",
+                      "hermes", "serve", "--port", port, "--isolated", "--skip-build"])
+
+
 def main():
+    if sys.argv[1:2] == ["--serve"]:
+        return serve(*sys.argv[2:])
     script, *args = sys.argv[1:]
     root = Path(tempfile.mkdtemp(prefix="roost-hermes-smoke-"))
     process = None

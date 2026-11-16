@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -39,6 +40,18 @@ out.chmod(0o700)
         self.program("hermes", '''#!/usr/bin/env python3
 import json, os, pathlib, subprocess, time
 root = pathlib.Path(os.environ['SMOKE_TEST_ROOT'])
+scratch = pathlib.Path(os.environ['HERMES_HOME']).parent
+blocked = []
+if os.environ.get('SMOKE_TEST_MODE') == 'filesystem-writes':
+    for name, operation in (
+        ('create', lambda: (root / 'user-home' / 'escaped-write').write_text('escaped')),
+        ('overwrite', lambda: (root / 'user-home' / 'sentinel').write_text('changed')),
+        ('delete', lambda: (root / 'user-home' / 'sentinel').unlink()),
+    ):
+        try:
+            operation()
+        except OSError as exc:
+            blocked.append([name, exc.errno])
 for name in ('HERMES_RUNTIME_DIR', 'HERMES_INSTALL_ROOT', '__HERMES_ACTIVATED'):
     inherited = os.environ.get(name)
     if inherited:
@@ -47,18 +60,22 @@ for name in ('HERMES_RUNTIME_DIR', 'HERMES_INSTALL_ROOT', '__HERMES_ACTIVATED'):
         assert pathlib.Path(inherited).resolve().is_relative_to(root.resolve())
         (pathlib.Path(inherited).parent / 'escaped-write').touch()
 child = subprocess.Popen(['sleep', '120'])
-(root / 'runtime.json').write_text(json.dumps({
+(scratch / 'runtime.json').write_text(json.dumps({
     'home': os.environ['HERMES_HOME'], 'cwd': os.getcwd(),
     'profile': os.environ.get('HERMES_PROFILE'), 'child': child.pid,
-    'model_key': os.environ.get('OPENAI_API_KEY')}))
+    'model_key': os.environ.get('OPENAI_API_KEY'), 'blocked': blocked,
+    'overrides': {name: os.environ.get(name) for name in
+                  ('HERMES_RUNTIME_DIR', 'HERMES_INSTALL_ROOT', '__HERMES_ACTIVATED')}}))
 print('HERMES_BACKEND_READY', flush=True)
 while True: time.sleep(1)
 ''')
         (self.root / "roostd").write_text('''#!/usr/bin/env python3
-import os, pathlib, sys, time
+import os, pathlib, shutil, sys, time
 mode = os.environ.get('SMOKE_TEST_MODE', '')
 cmd = sys.argv[1]
 if cmd == 'connect':
+    shutil.copyfile(pathlib.Path(os.environ['HERMES_HOME']).parent / 'runtime.json',
+                    pathlib.Path(os.environ['SMOKE_TEST_ROOT']) / 'runtime.json')
     if mode == 'hang':
         (pathlib.Path(os.environ['SMOKE_TEST_ROOT']) / 'connected').touch()
         time.sleep(120)
@@ -121,9 +138,36 @@ elif cmd == 'send':
                     self.run_probe("--skip-turn")
                     state = json.loads((self.root / "runtime.json").read_text())
                     self.assertEqual(state["model_key"], "fixture-only-model-key")
+                    self.assertTrue(all(value is None for value in state["overrides"].values()))
                 finally:
                     self.env.pop(name)
                     (self.original / "escaped-write").unlink(missing_ok=True)
+
+    def test_runtime_cannot_write_outside_temporary_home(self):
+        import errno
+        self.run_probe("--skip-turn", mode="filesystem-writes")
+        state = json.loads((self.root / "runtime.json").read_text())
+        self.assertEqual(state["blocked"], [[name, errno.EROFS]
+                                          for name in ("create", "overwrite", "delete")])
+
+    def test_missing_sandbox_does_not_start_runtime(self):
+        result = subprocess.run(
+            [sys.executable, str(SCRIPTS / "lib/hermes-smoke-runtime.py"),
+             "--serve", str(self.root), "9121"],
+            env=dict(self.env, PATH=str(self.bin)), text=True, capture_output=True, timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("bwrap is required", result.stderr)
+        self.assertFalse((self.root / "runtime.json").exists())
+
+    def test_failed_sandbox_does_not_start_runtime(self):
+        self.program("bwrap", "#!/bin/sh\nprintf 'sandbox unavailable\\n' >&2\nexit 73\n")
+        result = subprocess.run(
+            [sys.executable, str(SCRIPTS / "lib/hermes-smoke-runtime.py"),
+             "--serve", str(self.root), "9121"],
+            env=self.env, text=True, capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 73)
+        self.assertIn("sandbox unavailable", result.stderr)
+        self.assertFalse((self.root / "runtime.json").exists())
 
     def test_cli_error_with_empty_array_is_failure(self):
         result = self.run_probe("--skip-turn", mode="sessions-error", success=False)

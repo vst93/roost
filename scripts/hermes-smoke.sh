@@ -16,6 +16,8 @@
 # config or credentials are copied. Model credentials must be supplied through
 # the environment for real turns. The supervisor stops the entire probe process
 # group on success, failure or signals, then removes the temporary home.
+# Requires Linux + bwrap: Hermes sees a read-only filesystem except for the
+# probe's temporary directory. An unavailable sandbox aborts the runtime launch.
 set -uo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -34,7 +36,7 @@ while [ $# -gt 0 ]; do
     --keep) : ;; # Artifact retention belongs to the supervisor.
     --port) shift; port=${1:-} ;;
     --token) shift; token=${1:-} ;;
-    -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,22p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "hermes-smoke: unknown flag $1" >&2; exit 2 ;;
   esac
   shift
@@ -91,7 +93,8 @@ echo "hermes-smoke: starting a throwaway hermes serve on $url"
 # --port 9121". That is the environment, not a roost failure, and the answer is
 # not to stop the user's instance (D0 rule 1): `--isolated` asks for a dedicated
 # server scoped to this throwaway instance, which is exactly what a probe wants.
-HERMES_DASHBOARD_SESSION_TOKEN="$token" hermes serve --port "$port" --isolated --skip-build >"$log" 2>&1 &
+HERMES_DASHBOARD_SESSION_TOKEN="$token" python3 "$repo/scripts/lib/hermes-smoke-runtime.py" \
+  --serve "$tmp" "$port" >"$log" 2>&1 &
 serve_pid=$!
 
 ready=0
