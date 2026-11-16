@@ -118,14 +118,16 @@ const {
       );
       log(await field.isEnabled(), 'the field stays usable on a channel that has one');
     } else if (hasField) {
+      // M91-S8: the hub already answered `search:false` for this agent in
+      // /api/v1/agents, so the field is inert *before* anyone types — same
+      // words as the 501, minus the round trip. Nothing may be sent, which is
+      // what makes this branch different from the press-time one it replaced.
       const markS = seen.length;
-      await field.fill('build');
-      await field.press('Enter');
       const said = await waitForText(page, /This channel has no search index\./);
-      log(said, 'no index is said in the UI\'s own words (501 is an answer)');
+      log(said, 'no index is said in the UI\'s own words, before a press');
+      log(await field.isDisabled(), 'the field is in place but inert');
       const asked = seen.slice(markS).find((r) => r.url.includes(`/api/v1/agents/${other}/search`));
-      log(asked?.status === 501, 'the field asked that agent\'s own index', asked ? `HTTP ${asked.status}` : 'no request seen');
-      log(await field.isDisabled(), 'the field stays in place but inert');
+      log(!asked, 'the window did not ask an index the hub had already refused', asked ? `HTTP ${asked.status}` : 'no request');
     }
 
     // Switching back proves the switch is reversible. The app asks for the

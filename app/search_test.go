@@ -126,15 +126,18 @@ func TestAppSearchesAndOpensAHit(t *testing.T) {
 	a.Expect(searchPlaceholder)
 }
 
-// TestAppSearchWithoutAnIndex is the hub's 501 reaching the window: the field is
-// there (this channel is a hub) but inert, and the line under it says what is
-// true — no index behind it — instead of "failed, retry".
+// TestAppSearchWithoutAnIndex is the hub's 501 reaching the window over a channel
+// that had no /agents to ask: the field is there (this channel offers Searcher)
+// but inert once the answer lands, and the line under it says what is true — no
+// index behind it — instead of "failed, retry".
+//
+// Over a *hub* this answer now arrives before the press (M91-S8,
+// app/caps_test.go): the hub says `search:false` for the agent. This fixture is
+// the other road to the same state, which the field must still handle.
 func TestAppSearchWithoutAnIndex(t *testing.T) {
-	backend := hubFixture() // searchable: false
-	server := newHubServer(t, backend, "tok")
-	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+	src := unsupportedSearch{fixture()}
 
-	a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{src: src}) }, uitest.Platform(ui.PlatformMacOS))
+	a := uitest.Mount(t, func() ui.Node { return AppWith(src) }, uitest.Platform(ui.PlatformMacOS))
 	a.WaitFor("2 sessions")
 	a.Expect(searchPlaceholder)
 	if a.Disabled(searchPlaceholder) {
@@ -147,11 +150,8 @@ func TestAppSearchWithoutAnIndex(t *testing.T) {
 	if !a.Disabled(searchPlaceholder) {
 		t.Error("the field is still enabled over a channel with no index")
 	}
-	if got := backend.asked(); len(got) != 0 {
-		t.Errorf("the adapter was asked %v; the hub answered 501 without reaching it", got)
-	}
 	// No index is not "no matches": the session list is still the list.
-	a.Expect("Ship it")
+	a.Expect("Fix the build")
 	a.ExpectNo(searchNoHitsText, searchClearLabel)
 }
 
@@ -215,4 +215,13 @@ func TestAppSearchNoMatches(t *testing.T) {
 	a.WaitFor(searchNoHitsText)
 	a.Expect(searchClearLabel)
 	a.ExpectNo("Ship it")
+}
+
+// unsupportedSearch is a channel that offers Searcher and answers the hub's 501
+// shape: the capability is visible to the client, the backend refuses it. It is
+// the direct-channel road to the inert field — no /api/v1/agents to ask first.
+type unsupportedSearch struct{ fakeSource }
+
+func (unsupportedSearch) Search(context.Context, string, int) ([]proto.SearchHit, error) {
+	return nil, errUnsupported
 }

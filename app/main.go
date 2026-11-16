@@ -327,8 +327,10 @@ type state struct {
 
 	// M22-S1: the search field (search.go). searchable is whether this channel
 	// can search at all — a fact about the source, set in setSource, not about a
-	// query. searchOff is the adapter's own 501 (a hub over Codex or Claude has no
-	// index): the field stays where it is, inert, with the reason under it.
+	// query. searchOff is "this agent has no index": either the adapter's own 501
+	// after a press, or the hub's `search:false` for the agent in use, read from
+	// /api/v1/agents before any press (M91-S8). Either way the field stays where
+	// it is, inert, with the reason under it.
 	searchQuery *signal.Signal[string]
 	searchRows  *signal.Signal[[]searchRow]
 	searching   *signal.Signal[bool]
@@ -1283,6 +1285,10 @@ func (s *state) loadAgents() {
 				return
 			}
 			s.agents.Set(list)
+			// M91-S8: the same answer says what the agent can *do*. Reading it here
+			// (and not only after a 501) is what keeps the window from offering a
+			// control the hub has already said cannot work.
+			s.applyAgentCaps()
 		})
 	}()
 }
@@ -1317,23 +1323,65 @@ func (s *state) selectAgent(name string) {
 // /api/v1/agents — the endpoint is not part of the connect verdict, so an old
 // hub 404s it — must not lose a control it may well honour.
 func (s *state) expandsToolText() bool {
+	can, known := s.agentBit(func(a hubAgent) *bool { return a.Expand })
+	if !known {
+		return true // the hub answered, but not this question
+	}
+	return can
+}
+
+// agentBit is what the hub said about one capability of the agent this window
+// reads (M91-S8), and whether it said anything at all.
+//
+// false is an answer — the adapter behind the hub was asked and cannot. known
+// false is silence: a direct channel with no hub to ask, a hub that never
+// answered /api/v1/agents (the endpoint is not part of the connect verdict), or
+// a bit a hub built before the question omits. Silence is never a "no" — the
+// control the window always offered stays, because hiding one on an unknown
+// answer invents a fact (M60-B9's rule for expand, M90-S7's for the wire).
+func (s *state) agentBit(pick func(hubAgent) *bool) (can, known bool) {
 	src, ok := s.source().(*httpSource)
 	if !ok || src == nil {
-		return true
+		return false, false
 	}
 	list := s.agents.Get()
 	if len(list) == 0 {
-		return true
+		return false, false
 	}
 	for _, a := range list {
 		if (src.agent != "" && src.agent == a.Name) || (src.agent == "" && a.Primary) {
-			if a.Expand == nil {
-				return true // the hub answered, but not this question
+			if v := pick(a); v != nil {
+				return *v, true
 			}
-			return *a.Expand
+			return false, false
 		}
 	}
-	return true
+	return false, false
+}
+
+// applyAgentCaps lands the hub's per-agent answer on the two controls whose
+// existence depends on it: the search field (drawn over a hub because the hub
+// itself implements Searcher, whatever the agent behind it does) and Stop (same
+// shape).
+//
+// Until M91-S8 both learned by press: type a query, get 501, the field goes
+// inert; press Stop, get 501, the button goes away. The hub already said
+// `search:false` / `interrupt:false` in /api/v1/agents — a client that ignores
+// that and asks anyway is asking a question it has the answer to.
+//
+// Only an answer is applied. A direct channel, an old hub with no /agents, or a
+// bit the hub omitted leaves the optimistic state setSource wrote alone.
+func (s *state) applyAgentCaps() {
+	if s.searchOff != nil {
+		if can, known := s.agentBit(func(a hubAgent) *bool { return a.Search }); known {
+			s.searchOff.Set(!can)
+		}
+	}
+	if s.interruptCapable != nil {
+		if can, known := s.agentBit(func(a hubAgent) *bool { return a.Interrupt }); known {
+			s.interruptCapable.Set(can)
+		}
+	}
 }
 
 // agentCurrent reports whether a hub agent is the one this window reads: the

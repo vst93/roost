@@ -12,8 +12,10 @@ package main
 //     filtered the loaded transcript would answer a different question and call
 //     the difference a result;
 //   - the field exists only over a source that says it can search (Searcher,
-//     source.go). A hub over Codex or Claude answers 501, and then the field is
-//     disabled with the reason under it — a control that cannot work is worse
+//     source.go). Over a hub the interface is the hub's, not the agent's, so the
+//     agent's own bit decides: `search:false` in /api/v1/agents disables the field
+//     with the reason under it before anyone types (M91-S8); the 501 a press can
+//     still earn lands in the same state. A control that cannot work is worse
 //     than one that says why;
 //   - a hit is a way into a session: pressing one selects that session and is a
 //     read, nothing more. The results stay on screen, so a person can walk the

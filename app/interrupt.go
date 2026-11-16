@@ -24,8 +24,10 @@ import (
 // no such request, and the agent's process is not roost's to signal
 // (docs/PRINCIPLES.md rule 6), so the only honest stop is asking the service to
 // interrupt it. That is what this button does, and it appears only when that
-// question has an answer: the channel implements Interrupter, and the selected
-// session is actually working.
+// question has an answer: the channel implements Interrupter, the hub has not
+// said this agent cannot (`interrupt:false`, M91-S8 — the hub implements the
+// interface for every adapter it mounts), and the selected session is actually
+// working.
 
 const (
 	// stopLabel is the button's name. Not "Cancel": the composer already has
