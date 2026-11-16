@@ -285,19 +285,15 @@ func TestSendViaHubJSONIsTheFrameArray(t *testing.T) {
 	}
 }
 
-// TestSendViaHubRefusesLocalOnlyFlags: --dry-run / --stream / --allow-non-git
-// describe a child process on this machine. With --hub there is none, so a
-// silent no-op would be the worst possible answer.
+// TestSendViaHubRefusesLocalOnlyFlags checks that local connection and pane
+// options are refused before a request reaches the remote hub.
 func TestSendViaHubRefusesLocalOnlyFlags(t *testing.T) {
 	b := &readBackend{sendRes: &agent.SendResult{SessionID: "s9"}}
 	url := oneHub(t, b)
 
 	for _, extra := range [][]string{
-		{"--dry-run"},
 		{"--stream"},
-		{"--allow-non-git"},
 		{"--probe-workspace", "w3E"},
-		{"--codex-bin", "/bin/false"},
 		{"--source", "feishu"},
 		{"--hermes-url", "http://127.0.0.1:9411"},
 	} {

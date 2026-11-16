@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/vst93/roost/internal/agent"
-	"github.com/vst93/roost/internal/agent/codex"
 	"github.com/vst93/roost/internal/agent/herdr"
 	"github.com/vst93/roost/internal/agent/hermes"
 	hermesapi "github.com/vst93/roost/internal/hermes"
@@ -361,14 +360,9 @@ func openAgents(names []string, hcfg hermesapi.Config, open func(string, hermesa
 func servedBackend(watchCtx context.Context, a agent.Adapter) (hub.Backend, string) {
 	backend := hubBackend{a: a}
 	hb := hub.Backend{Sessions: backend, Transcript: backend}
-	// M94-S11: a turn is gated on the capability bit, not on the method existing.
-	// Every adapter has Send on the interface (the CLI's own `send` calls it and
-	// prints the refusal), so a hub that wired it in unconditionally wrote
-	// `send:true` for claude — an adapter whose Capabilities() deliberately has
-	// no send bit — and turned its refusal into a 502 upstream error. The window
-	// then offered Send on a read-only channel and read the press as "the agent
-	// is broken".
-	if a.Capabilities()&agent.CapSend != 0 {
+	// A method alone is insufficient (Claude's stub refuses); a capability bit
+	// without a runtime channel cannot accept turns either.
+	if _, ok := a.(agent.Sender); ok && a.Capabilities()&agent.CapSend != 0 {
 		hb.Sender = backend
 	}
 
@@ -466,7 +460,11 @@ func (b hubBackend) Transcript(ctx context.Context, id string, cur agent.Cursor,
 }
 
 func (b hubBackend) Send(ctx context.Context, req agent.SendRequest) (*agent.SendResult, error) {
-	res, err := b.a.Send(ctx, req)
+	sender, ok := b.a.(agent.Sender)
+	if !ok || b.a.Capabilities()&agent.CapSend == 0 {
+		return nil, fmt.Errorf("agent %q does not support send", b.a.Name())
+	}
+	res, err := sender.Send(ctx, req)
 	return res, classifyUpstream(b.a, err)
 }
 
@@ -503,10 +501,6 @@ func classifyUpstream(a agent.Adapter, err error) error {
 		// 503 + hint: the service is not running, and the client gets the one
 		// line that starts it instead of a bare "502".
 		return &hub.UnavailableError{Err: err, Hint: hintOf(a)}
-	}
-	var execErr *codex.ExecError
-	if errors.As(err, &execErr) && execErr.TimedOut {
-		return fmt.Errorf("%w: %v", hub.ErrTimeout, err)
 	}
 	// A session id the adapter looked for and did not find is a type, not a
 	// phrase (M93-S10): each adapter searches something different and the

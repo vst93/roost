@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/vst93/roost/internal/agent"
-	"github.com/vst93/roost/internal/agent/codex"
 	"github.com/vst93/roost/internal/agent/herdr"
 	"github.com/vst93/roost/internal/agent/hermes"
 	hermesapi "github.com/vst93/roost/internal/hermes"
@@ -286,19 +285,16 @@ func cmdSearch(ctx context.Context, args []string) error {
 func cmdSend(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("send", flag.ContinueOnError)
 	var (
-		cf       commonFlags
-		hf       hubFlags
-		id       string
-		text     string
-		cwd      string
-		source   string
-		newSess  bool
-		stream   bool
-		timeout  time.Duration
-		allowGit bool
-		dryRun   bool
-		probeWS  string
-		codexEx  string
+		cf      commonFlags
+		hf      hubFlags
+		id      string
+		text    string
+		cwd     string
+		source  string
+		newSess bool
+		stream  bool
+		timeout time.Duration
+		probeWS string
 	)
 	cf.register(fs)
 	hf.register(fs)
@@ -308,16 +304,13 @@ func cmdSend(ctx context.Context, args []string) error {
 	fs.StringVar(&text, "text", "", "message text (required)")
 	fs.StringVar(&source, "source", hermes.DefaultSource, "session source label for --new (roost falls back if the gateway refuses it)")
 	fs.BoolVar(&stream, "stream", false, "emit JSONL: one event per native frame, as it arrives")
-	fs.DurationVar(&timeout, "timeout", hermes.DefaultTimeout, "hard limit for the whole turn; the process group is killed on expiry")
-	fs.BoolVar(&allowGit, "allow-non-git", false, "pass codex --skip-git-repo-check (off by default: roost never relaxes an agent's own safety check)")
-	fs.BoolVar(&dryRun, "dry-run", false, "print the child command line instead of running it")
+	fs.DurationVar(&timeout, "timeout", hermes.DefaultTimeout, "hard limit for the remote turn")
 	fs.StringVar(&probeWS, "probe-workspace", "", "herdr only: the workspace id whose panes roost may type into (required for --agent herdr)")
-	fs.StringVar(&codexEx, "codex-bin", "", "codex executable (default: $CODEX_BIN, then codex on PATH)")
 	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
 	// The flag-level check duplicates the adapter's own validation on purpose:
-	// the CLI should fail before opening a database, and the adapter must still
+	// the CLI should fail before opening an adapter, and the adapter must still
 	// refuse an ambiguous request when called as a library.
 	switch {
 	case newSess && id != "":
@@ -329,11 +322,9 @@ func cmdSend(ctx context.Context, args []string) error {
 	case text == "":
 		return errors.New("send: --text is required")
 	}
-	// --hub runs the turn in the hub process, so the flags that describe a local
-	// child process or a local pane are refused instead of ignored: a `--dry-run`
-	// that printed nothing would look like a command line that ran.
+	// With --hub, local connection and pane flags must not be silently ignored.
 	if hf.url != "" {
-		if err := localOnly(fs, "send", "hermes-url", "hermes-token", "source", "allow-non-git", "dry-run", "probe-workspace", "codex-bin"); err != nil {
+		if err := localOnly(fs, "send", "hermes-url", "hermes-token", "source", "probe-workspace"); err != nil {
 			return err
 		}
 		return sendViaHub(ctx, hf, hubAgentName(fs, cf), "send", sendVia{
@@ -366,31 +357,21 @@ func cmdSend(ctx context.Context, args []string) error {
 	if a.Capabilities()&agent.CapSend == 0 {
 		return fmt.Errorf("send: agent %q does not support send (capabilities: %s)", a.Name(), a.Capabilities())
 	}
+	sender, ok := a.(agent.Sender)
+	if !ok {
+		return fmt.Errorf("send: agent %q has no sending channel", a.Name())
+	}
 	if h, ok := a.(*herdr.Adapter); ok {
 		h.ProbeWorkspace = probeWS
 	}
-	if c, ok := a.(*codex.Adapter); ok && codexEx != "" {
-		c.BinPath = codexEx
-	}
 
 	req := agent.SendRequest{
-		SessionID:   id,
-		New:         newSess,
-		Cwd:         cwd,
-		Text:        text,
-		Source:      source,
-		Timeout:     timeout,
-		AllowNonGit: allowGit,
-	}
-	if dryRun {
-		// Nothing runs: the point is to see what roost would add to the agent's
-		// own command line (D0 rule 4).
-		argv, ok := commandLine(a, req)
-		if !ok {
-			return fmt.Errorf("send: --dry-run: agent %q does not expose a command line", a.Name())
-		}
-		fmt.Println(strings.Join(argv, " "))
-		return nil
+		SessionID: id,
+		New:       newSess,
+		Cwd:       cwd,
+		Text:      text,
+		Source:    source,
+		Timeout:   timeout,
 	}
 	if stream {
 		req.OnEvent = func(ev proto.SendEvent) error {
@@ -400,7 +381,7 @@ func cmdSend(ctx context.Context, args []string) error {
 		}
 	}
 
-	res, err := a.Send(ctx, req)
+	res, err := sender.Send(ctx, req)
 	reportChannel(a)
 	if res != nil && res.SessionID != "" {
 		fmt.Fprintf(os.Stderr, "session_id: %s (via %s)\n", res.SessionID, res.SessionFrom)
@@ -419,21 +400,6 @@ func cmdSend(ctx context.Context, args []string) error {
 		fmt.Println(res.Text)
 	}
 	return nil
-}
-
-// dryRunner is an adapter that can say what child command line a request would
-// run, without running it (send --dry-run).
-type dryRunner interface {
-	Command(agent.SendRequest) []string
-}
-
-// commandLine is the argv a request would run, when the adapter can say.
-func commandLine(a agent.Adapter, req agent.SendRequest) ([]string, bool) {
-	r, ok := a.(dryRunner)
-	if !ok {
-		return nil, false
-	}
-	return r.Command(req), true
 }
 
 // cmdInterrupt stops the turn a session is running. It sends no text: the whole

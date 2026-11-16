@@ -1,18 +1,5 @@
-// Package codex is the Codex CLI adapter (M5-C1): the read side reads Codex'
-// own rollout files at ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl, and the
-// write side drives `codex exec --json` as a short-lived child process.
-//
-// Hard rules for this package (same spirit as the Hermes adapter, docs/PLAN.md
-// D2 — every agent goes through its official JSON stream, never screen
-// scraping):
-//   - ~/.codex is read-only here. The only writer is codex itself, when a turn
-//     appends to its own rollout file;
-//   - only ~/.codex/sessions is scanned (never the whole disk, never the
-//     sqlite stores, never config.toml);
-//   - rollout files are streamed line by line; a compacted line can be over
-//     100 KB, so the scanner grows instead of capping;
-//   - no long-lived process: each turn is one `codex exec --json` child with a
-//     bounded timeout, killed by process group on expiry.
+// Package codex renders Codex rollout history without starting an agent.
+// Only the sessions directory is read; configuration and private stores are untouched.
 package codex
 
 import (
@@ -33,18 +20,9 @@ const AgentName = "codex"
 // DefaultSessionsDir is where Codex records its rollouts.
 const DefaultSessionsDir = "~/.codex/sessions"
 
-// codexBin is looked up on PATH when Adapter.BinPath is empty.
-const codexBin = "codex"
-
-// Adapter is the Codex adapter: a read-only view of the rollout directory plus
-// a `codex exec --json` driver.
+// Adapter is a read-only view of the rollout directory.
 type Adapter struct {
-	// dir is the resolved sessions root (…/.codex/sessions).
 	dir string
-
-	// BinPath is the codex executable used by Send. Empty means $CODEX_BIN,
-	// then "codex" on PATH. Tests and probes point it at a fake script.
-	BinPath string
 }
 
 // Open resolves the sessions directory and verifies it exists. An empty dir
@@ -70,21 +48,12 @@ func (a *Adapter) Name() string { return AgentName }
 // Path is the resolved sessions directory (for diagnostics).
 func (a *Adapter) Path() string { return a.dir }
 
-// Close implements agent.Adapter. Nothing is held open between calls: every
-// read opens and closes its own file, and every turn owns its child process.
+// Close implements agent.Adapter. Each read opens and closes its own file.
 func (a *Adapter) Close() error { return nil }
 
-// Capabilities implements agent.Adapter. Codex has a readable rollout log and
-// `codex exec --json` can both resume an existing session and create a new one,
-// so List/Read/Send/Resume/New are genuinely honored.
-//
-// Deliberately absent: Watch (no event subscription without app-server),
-// Search (no full-text index in the rollout tree), Usage (token counts exist
-// per turn but there is no per-session cost rollup), and the approval /
-// interrupt / kill surface (exec is one-shot; interrupting it is a timeout).
+// Capabilities implements agent.Adapter. Replies belong to an existing herdr pane.
 func (a *Adapter) Capabilities() agent.Cap {
-	return agent.CapList | agent.CapRead | agent.CapExpand |
-		agent.CapSend | agent.CapResume | agent.CapNew
+	return agent.CapList | agent.CapRead | agent.CapExpand
 }
 
 // Search implements agent.Adapter by refusing: the capability is not declared,

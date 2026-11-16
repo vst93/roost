@@ -368,8 +368,8 @@ func TestServedBackendSendsOnlyWhereTheAdapterCan(t *testing.T) {
 		t.Fatalf("codex.Open: %v", err)
 	}
 	hbx, _ := servedBackend(ctx, xa)
-	if hbx.Sender == nil {
-		t.Fatal("codex advertises send but was not wired: the hub would refuse a turn it can run")
+	if hbx.Sender != nil {
+		t.Fatal("read-only codex was wired as a sender")
 	}
 }
 

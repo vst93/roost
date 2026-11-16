@@ -26,7 +26,7 @@ Like [Alma](https://alma.now), roost brings agent transcripts and herdr workspac
 - **Local or remote, same client.** An optional, explicitly started `roostd serve` hub exposes connections to existing services; it does not run agents.
 - **Self-hosted.** No roost account or mandatory cloud service; authenticate to your own Hermes or hub instance.
 
-**Status:** implemented and under active development. The [product positioning](docs/POSITIONING.md) is finalized in R1 (documentation only); removal of the existing direct Codex execution path and enforcement of the process-tree boundary are scheduled for R2. See [`docs/PLAN.md`](docs/PLAN.md) §10 for delivered milestones.
+**Status:** implemented and under active development. The [product positioning](docs/POSITIONING.md) is finalized in R1 (documentation only); R2 has removed direct Codex execution and added source / Linux process-tree guards; live integration gaps and R3 UI follow-up are recorded in [M108-R2](docs/M108-R2.md). See [`docs/PLAN.md`](docs/PLAN.md) §10 for delivered milestones.
 
 ### Shape
 
@@ -37,7 +37,7 @@ Like [Alma](https://alma.now), roost brings agent transcripts and herdr workspac
   roostd — optional, explicitly started hub; no agent hosting
      ├── Hermes  default · official REST + JSON-RPC WS
      ├── herdr   Herdr TUI socket · herdr-core (OpenRPC) · existing panes
-     └── history Codex · Claude (read-only boundary; Codex cleanup in R2)
+     └── history Codex · Claude (read-only boundary; Codex execution removed in R2)
 ```
 
 ### Name
@@ -56,7 +56,7 @@ A roost is where a flock comes back to — *come home to roost*. The herd metaph
 - **本地和远端是同一个客户端**：可选 hub `roostd serve` 由用户显式启动，连接已有服务，不运行 agent。
 - **自托管**：无需 roost 账号或强制云服务；按自己 Hermes / hub 实例的配置认证。
 
-**状态**：已有实现，持续迭代中。[产品定位](docs/POSITIONING.md) 已在 R1 定稿（仅文档）；现存 Codex 直接执行路径的删除与进程树边界检查留到 R2。已交付里程碑见 [`docs/PLAN.md`](docs/PLAN.md) §10。
+**状态**：已有实现，持续迭代中。[产品定位](docs/POSITIONING.md) 已在 R1 定稿（仅文档）；R2 已删除 Codex 直接执行路径并加入源码 / Linux 进程树检查；实机验收缺口与 R3 UI 收尾见 [M108-R2](docs/M108-R2.md)。已交付里程碑见 [`docs/PLAN.md`](docs/PLAN.md) §10。
 
 ### 命名
 

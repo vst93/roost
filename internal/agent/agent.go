@@ -210,16 +210,8 @@ type SendRequest struct {
 	// backend rejects the label may fall back; they report what they used in
 	// SendResult.SessionFrom / the returned events.
 	Source string
-	// Timeout bounds the whole turn, process included. Zero means adapter
-	// default. On expiry the adapter must kill the child process group.
+	// Timeout bounds the remote turn. Zero means adapter default.
 	Timeout time.Duration
-	// AllowNonGit lets the adapter pass the agent's own flag that relaxes its
-	// rule about running outside a git repository (for codex:
-	// --skip-git-repo-check). It is false by default and only a person can set
-	// it: roost never widens an agent's safety boundary on its own, and when the
-	// agent refuses, its own words are what the user reads
-	// (docs/PRINCIPLES.md rule 4).
-	AllowNonGit bool
 	// OnEvent, when set, receives each event as it arrives (live streaming).
 	// An error from it aborts the turn.
 	OnEvent func(proto.SendEvent) error
@@ -240,8 +232,13 @@ type SendResult struct {
 	Duration    time.Duration
 }
 
-// Adapter is the surface roost drives an agent through. Capabilities() gates
-// what a caller may use; a method that cannot be honored is not declared.
+// Sender is an optional connection to an existing writable runtime.
+// CapSend gates its use; read-only adapters need not expose a Send method.
+type Sender interface {
+	Send(ctx context.Context, req SendRequest) (*SendResult, error)
+}
+
+// Adapter is the read surface. Capabilities() gates optional runtime interfaces.
 type Adapter interface {
 	// Name is the stable adapter id used on the CLI (--agent <name>).
 	Name() string
@@ -253,6 +250,4 @@ type Adapter interface {
 	Transcript(ctx context.Context, id string, cur Cursor, limit int) ([]proto.Event, Cursor, error)
 	// Search performs full-text search and returns hits, newest first.
 	Search(ctx context.Context, query string, opt SearchOptions) ([]proto.SearchHit, error)
-	// Send runs one headless turn against an existing or a new session.
-	Send(ctx context.Context, req SendRequest) (*SendResult, error)
 }

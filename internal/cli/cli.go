@@ -14,8 +14,7 @@
 //	roostd transcript --agent hermes|codex|herdr|claude --id ID --json [--since-id N] [--limit N] [--expand]
 //	roostd search     --agent hermes --q KW --json [--limit N] [--source L]
 //	roostd search     --hub http://127.0.0.1:7799 [--token T] [--agent NAME] --q KW [--limit N] [--source L]
-//	roostd send       --agent hermes|codex --id ID|--new [--cwd DIR] --text T [--json|--stream] [--timeout D]
-//	                  [--allow-non-git] [--dry-run]
+//	roostd send       --agent hermes --id ID|--new [--cwd DIR] --text T [--json|--stream] [--timeout D]
 //	roostd send       --agent herdr --id PANE --text T --probe-workspace WS [--json|--stream]
 //	roostd approvals  --hub URL [--token T]
 //	roostd approve    --hub URL --id REQ --choice once|session|always|deny
@@ -125,9 +124,8 @@ func usage(w io.Writer) {
   roostd send       --hub http://127.0.0.1:7799 [--token T] [--agent NAME] --new [--cwd DIR] --text T [--json]
   roostd search     --hub http://127.0.0.1:7799 [--token T] [--agent NAME] --q KW [--limit N] [--source L]
   roostd search     --agent hermes --q KW --json [--limit N] [--source L]
-  roostd send       --agent hermes|codex --id ID --text T [--json|--stream] [--timeout 300s]
-  roostd send       --agent hermes|codex --new [--cwd DIR] --text T [--json|--stream] [--source L]
-  roostd send       --agent codex ... [--allow-non-git] [--dry-run]
+  roostd send       --agent hermes --id ID --text T [--json|--stream] [--timeout 300s]
+  roostd send       --agent hermes --new [--cwd DIR] --text T [--json|--stream] [--source L]
   roostd send       --agent herdr --id PANE --text T --probe-workspace WS [--json|--stream]
                     [--timeout 300s]
   roostd agents     --hub http://127.0.0.1:7799 [--token T]
@@ -160,8 +158,7 @@ hub, with the same JSON on stdout as the local path (the hub's envelope is
 unwrapped, so a script keeps working). --agent NAME names which of the hub's
 agents is meant and defaults to its primary. The flags that describe something
 local are refused with --hub rather than ignored: --hermes-url/--hermes-token,
-and for send also --stream, --dry-run, --allow-non-git, --source,
---probe-workspace, --codex-bin.
+and for send also --stream, --source and --probe-workspace.
 search's --source is the one --source that survives --hub: it filters inside the
 agent's own adapter, so it means the same thing on either side.
 
@@ -184,24 +181,19 @@ sessions by uuid, transcripts are named ses_*.jsonl — so the sidebar says whic
 source a session came from, and a history-only session's transcript says plainly
 that no transcript was written. $CLAUDE_CONFIG_DIR moves the root.
 
-codex reads ~/.codex/sessions (rollout JSONL) and drives 'codex exec --json';
+codex only reads ~/.codex/sessions (rollout JSONL); replies go through an existing herdr pane.
 herdr is the TUI adapter: panes and status come from herdr's own socket API
 (agent.list), transcripts from the pane's own session file (herdr:pi,
 herdr:codex), and any other agent falls back to reading the pane's screen (TUI
 text, prefixed "[pane] "). When the socket is unavailable — no path, a GUI launch
 without the environment, no server — herdr is driven through the CLI instead
 ('herdr agent list' / 'herdr agent read'); every herdr command prints which
-channel it used on stderr. --codex-bin overrides the codex executable (codex
-also honors $CODEX_BIN). --id and --new are mutually exclusive, and --cwd only
+channel it used on stderr. --id and --new are mutually exclusive, and --cwd only
 applies to --new. --json prints one event array; --stream prints JSONL, one
 native frame per line. Neither prints the final answer as text. The new session
 id is reported on stderr as "session_id: <id> (via <ws|request|frame|stderr>)".
 
-roost never adds an agent flag that relaxes its own safety rules. codex refuses
-to run outside a git repository, and that refusal is shown verbatim; --allow-non-git
-is the only way to make roost pass codex --skip-git-repo-check, and it is off by
-default. --dry-run prints the child command line instead of running it, so what
-roost would add to the agent's own command line is visible before it runs.
+roost does not start or take over agent processes.
 
 'send --agent herdr' types text into a pane, exactly as if the person had typed
 it: herdr's agent.prompt submits the text and presses enter, and roost adds

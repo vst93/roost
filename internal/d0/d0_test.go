@@ -1,35 +1,14 @@
 // Package d0 is docs/PRINCIPLES.md turned into a test.
 //
-// The promise is "uninstall roost and the user's machine is exactly as it was
-// before". Until now that promise was defended three ways: by a grep someone
-// had to remember to run (the task book's gate: a grep over app/, cmd/ and
-// internal/ for the agent database's file name), by per-adapter tests that only
-// look at their own
-// paths (`claude.TestReadOnly`, `codex.TestNoSkipGitRepoCheckByDefault`), and by
-// review. Nothing looked at the whole tree, so a new adapter could call
-// os.WriteFile on ~/.something-else and every gate would stay green.
-//
-// This file reads every non-test .go file under app/, cmd/ and internal/ and
-// holds the rules that are true today. Each rule fails with the file:line of the
-// thing that broke it, plus what to do about it:
-//
-//	rule 1  the only files that touch the disk are the two that write inside
-//	        ~/.config/roost/ — and they name no other tool's directory
-//	rule 2  nothing sets an environment variable (a child inherits it) and no
-//	        proxy variable is named at all
-//	rule 4  no behaviour-changing agent flag is hardcoded; the one opt-out flag
-//	        that exists is confined to the file whose tests prove it is opt-in
-//	rule 5  no agent database is opened: no sqlite driver is imported, and the
-//	        agent database's file name appears nowhere
-//
-// The rules are deliberately narrow: they parse identifiers and string
-// literals, never comments, so the prose in this codebase may keep explaining
-// why `--skip-git-repo-check` exists at all.
+// The production source scan enforces the filesystem, environment and process
+// boundaries in docs/POSITIONING.md. The runtime process-tree test complements
+// the static guard: roost must never host an agent binary.
 package d0
 
 import (
 	"fmt"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -57,6 +36,7 @@ type tree struct {
 	literals []site   // unquoted string literals (comments are not literals)
 	calls    map[string][]site
 	imports  []site // the import path is `what`
+	launches []site // complete process constructor, including its arguments
 }
 
 // writeAPIs are the ways a Go program puts bytes on disk. Anything that can
@@ -139,6 +119,13 @@ func analyse(t *testing.T) *tree {
 				case *ast.CallExpr:
 					if name := calleeName(v.Fun); name != "" {
 						tr.calls[name] = append(tr.calls[name], site{rel, at(v.Pos()), name})
+						if name == "exec.Command" || name == "exec.CommandContext" {
+							var call strings.Builder
+							if err := format.Node(&call, fset, v); err != nil {
+								t.Fatal(err)
+							}
+							tr.launches = append(tr.launches, site{rel, at(v.Pos()), call.String()})
+						}
 					}
 				case *ast.ImportSpec:
 					if v.Path == nil {
@@ -300,7 +287,7 @@ func TestD0Rule2NoEnvironmentOrProxyInjection(t *testing.T) {
 func TestD0Rule4NoBehaviourChangingFlags(t *testing.T) {
 	tr := analyse(t)
 	for _, lit := range tr.literals {
-		for _, bad := range []string{"--yolo", "--dangerously", "--full-auto", "-c model=", "--model="} {
+		for _, bad := range []string{"--skip-git-repo-check", "--yolo", "--dangerously", "--full-auto", "-c model=", "--model="} {
 			if strings.Contains(lit.what, bad) {
 				t.Errorf("D0 rule 4: %s hardcodes %q — an agent's permissions and model are the user's to set (docs/PRINCIPLES.md rule 4)", lit, bad)
 			}
@@ -308,31 +295,47 @@ func TestD0Rule4NoBehaviourChangingFlags(t *testing.T) {
 	}
 }
 
-// TestD0Rule4TheOneOptOutFlagIsConfinedToItsFile is the other half of rule 4,
-// and it has to tell an argv element from prose: roost's own help text explains
-// `--allow-non-git` by naming the flag it turns into, and a paragraph is not a
-// code path. So the rule looks for the *argv shape* — a literal that is exactly
-// the flag — rather than for the substring. Building it from fragments
-// (fmt.Sprintf("--%s", …)) would slip past this, which is why the behavioural
-// guarantee stays where it belongs: internal/agent/codex's own test asserts the
-// flag is absent unless the caller asked for it.
-func TestD0Rule4TheOneOptOutFlagIsConfinedToItsFile(t *testing.T) {
+// Only the two existing herdr integration files may import process execution.
+// Checking imports also catches aliases, function values and exec.Cmd literals.
+func TestD0NoAgentExecution(t *testing.T) {
 	tr := analyse(t)
-	const flag = "--skip-git-repo-check"
-	const allowed = "internal/agent/codex/exec.go"
-
-	found := 0
-	for _, lit := range tr.literals {
-		if lit.what != flag {
-			continue // prose about the flag, not the flag itself
-		}
-		found++
-		if lit.file != allowed {
-			t.Errorf("D0 rule 4: %s passes %q on an agent's command line; it is legal only in %s, where the caller has to ask for it", lit, flag, allowed)
+	allowed := map[string]bool{
+		"internal/agent/herdr/herdr.go": true,
+		"internal/herdr/discover.go":    true,
+	}
+	for _, imp := range tr.imports {
+		if imp.what == "os/exec" && !allowed[imp.file] {
+			t.Errorf("D0: %s — only herdr CLI fallback and login-shell discovery may execute a process", imp)
 		}
 	}
-	if found == 0 {
-		t.Fatalf("D0 rule 4: %q was found nowhere as an argv element; either the codex adapter stopped using it, or this rule stopped being able to see it", flag)
+	for _, name := range []string{"os.StartProcess", "syscall.StartProcess", "syscall.ForkExec", "syscall.Exec"} {
+		for _, call := range tr.calls[name] {
+			t.Errorf("D0: %s — roost must not start agents", call)
+		}
+	}
+	// Pin the exception count: adding another execution site requires review.
+	var commands []site
+	for _, name := range []string{"exec.Command", "exec.CommandContext"} {
+		commands = append(commands, tr.calls[name]...)
+	}
+	if len(commands) != 2 {
+		t.Errorf("D0: expected exactly two herdr process sites, got %v", commands)
+	}
+	for _, call := range commands {
+		if !allowed[call.file] {
+			t.Errorf("D0: unexpected process execution: %s", call)
+		}
+	}
+	// A replacement in an allowed file is still a violation: neither exception
+	// permits changing the executable to an agent or the shell script to a launcher.
+	want := map[string]string{
+		"internal/agent/herdr/herdr.go": `exec.CommandContext(ctx, bin, args...)`,
+		"internal/herdr/discover.go":    "exec.CommandContext(ctx, shell, \"-lc\", `printf %s \"$HERDR_SOCKET_PATH\"`)",
+	}
+	for _, call := range tr.launches {
+		if call.what != want[call.file] {
+			t.Errorf("D0: unexpected process command: %s", call)
+		}
 	}
 }
 
