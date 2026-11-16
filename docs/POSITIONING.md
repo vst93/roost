@@ -45,9 +45,24 @@ jsonl 只读且不改 mtime、不注入代理、不替换二进制、不常驻�
 收敛只读能力并加入 D0 检查；[R3](M109-R3.md) 已按能力位禁用只读通道的新建入口。
 这些交付不等于全部实机验收通过，定位收口前继续暂停新功能。
 
-- **Hermes**：[R4](M110-R4.md) 已隔离验收探针，实机仍停在依赖准备；send / search /
-  interrupt 尚未完成本次定位验收。不重做已交付的远端 Token / 账号密码认证。
-- **herdr**：[R5](M111-R5.md) 真 TUI socket 的 list / read 已通过；prompt 缺独立测试目标，
-  尚未发送；herdr-core 尚未实机验收。双接入是产品边界，不能据此宣称两套运行时均已验过。
-- **UI 与 D0**：R3 行为检查已通过，真窗口仍待主线复核；R2 真实进程树检查仅覆盖
-  Linux Codex hub，源码检查覆盖全部生产 Go 代码。
+下表逐项对应定位契约的验收要求；历史证据保留原轮次，本轮复跑范围见 [M113-R7](M113-R7.md)。
+Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收。
+
+| 判据 | 可追溯证据 | 验收范围 / 缺口 |
+|---|---|---|
+| 生产代码不启动 agent 二进制，仅允许两处 herdr 执行入口 | [D0 源码检查](../internal/d0/d0_test.go)；[R2](M108-R2.md) | 覆盖生产 Go 源码；本轮全量测试通过 |
+| roost 真实进程树没有 agent 二进制 | [进程树检查](../internal/d0/process_linux_test.go)；[R2](M108-R2.md) | 本轮全量测试通过；真实行为仅覆盖 Linux Codex hub 的读取与拒绝发送 |
+| Codex `send:false`，新建与续发均 501、适配器零发送调用 | [真实 Codex 装配用例](../internal/cli/codex_readonly_test.go) | 本轮全量测试通过；同时覆盖本地 CLI 拒绝发送 |
+| Codex sessions / transcript / expand 逐字节不变 | [只读对拍脚本](../scripts/codex-readonly-check.py)；[R2](M108-R2.md) | R2 删除前后对拍通过，内容与 mtime 保持；本轮未重跑历史版本对拍 |
+| 临时加回 `CapSend` 必须使能力与 501 用例变红 | [R2 变体记录](M108-R2.md) | R2 已验证并还原；另验证了 herdr 允许入口改为启动 Codex 时 D0 变红，本轮未改源码重做 |
+| Go build / 无 CGO build / vet / test、数据库引用 0、race | [本轮门禁](M113-R7.md)；[R5 race](M111-R5.md) | 本轮四项 Go 门禁与引用检查通过；全量 race 沿用 R5 证据 |
+| `serve --agent hermes --agent herdr` 可启动 | [R2 双接入记录](M108-R2.md) | R2 返回两项且均 `send:true`；启动成功不证明各运行时完整 turn 成功 |
+| Hermes 真 send / search / interrupt | [隔离探针](../scripts/hermes-smoke.sh)；[R4](M110-R4.md) | **待验**：依赖准备已两次失败，需先具备可用的隔离运行环境与模型凭据；不重做远端双认证 |
+| herdr TUI 真 list / read / prompt | [显式目标探针](../scripts/herdr-smoke.py)；[R5](M111-R5.md) | list / read 已通过；**prompt 待验**，缺独立测试 workspace / pane，不能向用户工作 pane 发送 |
+| herdr-core 运行时的双接入边界 | [R5 范围声明](M111-R5.md) | **待验**：现有探针只覆盖 TUI socket，须另备 core 实例、明确测试目标与对应验收记录 |
+| 只读通道按能力位呈现 composer / New session | [R3 行为与变体记录](M109-R3.md) | 行为检查已通过；**真窗口待主线复核**，本执行车道不做 GUI 自动化或截图 |
+
+恢复实机验收前须满足上表对应条件。Hermes 探针继续使用独立临时 `HERMES_HOME`，
+不得复制或修改用户 `~/.hermes`；herdr 探针保持默认只读，仅对明确选择且已复核 workspace 的
+独立测试 pane 显式传入 `--prompt`，不自动挑选目标或重发。所有待验项有对应实机证据前，
+不把定位收口标为完成，也不领取新功能。

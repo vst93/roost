@@ -66,7 +66,7 @@ Herdr TUI socket / herdr-core（OpenRPC）双接入并遥控已有 pane；其他
 不由 roost 启动或接管进程。D0 增加结构性判据：源码不得启动 agent 二进制，进程树中也不得出现 agent 二进制。
 R1 文档已落库；R2 已删除 Codex 自建进程路径与 `Send` / `Resume` / `New` 能力，保留 `List` / `Read` / `Expand`，
 更新 D0 检查并完成变体测试；R3 已按能力位收口只读新建入口。R4 / R5 补齐探针，实机验收仍有缺口，
-见 [POSITIONING.md 的验收状态](POSITIONING.md#实施与验收状态2026-11-17)。定位收口前继续暂停新功能，不重做已交付项。
+见 [POSITIONING.md 的逐项验收清单](POSITIONING.md#实施与验收状态2026-11-17)，各项标明证据轮次、覆盖范围与待验条件。定位收口前继续暂停新功能，不重做已交付项。
 
 ### D7 Hermes 接入 = 官方服务接口优先（2026-11-14 用户追问后修正）
 
@@ -444,3 +444,4 @@ roost/
 | **M110-R4** | Hermes 验收探针隔离临时 home、统一回收进程并校验空实例 / 失败输出 | `git log -1 --format=%h --grep=M110-R4` | 6 项回归、Go 门禁及全量 race 通过；实机依赖安装 60s 未就绪，验收缺口保留，见 [M110-R4](M110-R4.md) |
 | **M111-R5** | herdr 显式 socket / workspace / pane 验收探针，默认只读、发送单次且复核目标与完成序号 | `git log -1 --format=%h --grep=M111-R5` | 15 项回归、Go 门禁及全量 race 通过；真 socket 只读 PASS，prompt 缺独立目标未验，见 [M111-R5](M111-R5.md) |
 | **M112-R6** | 仅文档同步定位验收状态：R1–R3 已落地，R4 / R5 实机缺口继续保留 | `git log -1 --format=%h --grep=M112-R6` | Go 门禁全绿、数据库引用 0、代码零改动；未重跑实机或 GUI 验收，见 [M112-R6](M112-R6.md) |
+| **M113-R7** | 定位契约验收逐项关联证据、覆盖范围与待验条件 | `git log -1 --format=%h --grep=M113-R7` | 四项 Go 门禁通过、数据库引用 0、代码零改动；历史实机与变体证据不冒充本轮重跑，见 [M113-R7](M113-R7.md) |
