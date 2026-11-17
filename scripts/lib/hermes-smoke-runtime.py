@@ -79,6 +79,15 @@ def main():
         (root / "home").mkdir(mode=0o700)
         (root / "work").mkdir(mode=0o700)
         env = os.environ.copy()
+        # Optional, explicitly supplied throwaway profile for providers whose
+        # current runtime requires config rather than environment credentials.
+        # Never discover/copy the user's real profile. Config may contain secrets:
+        # restrict permissions and remove it even when --keep retains evidence.
+        probe_config = env.pop("ROOST_SMOKE_CONFIG", "")
+        if probe_config:
+            config = root / "home" / "config.yaml"
+            config.touch(mode=0o600)
+            config.write_bytes(Path(probe_config).read_bytes())
         # Profile/config and installation/activation overrides can point outside
         # HERMES_HOME. Let the CLI resolve its own installation for this run;
         # never carry a caller's runtime state into the throwaway instance.
@@ -101,6 +110,8 @@ def main():
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         if process is not None:
             stop_group(process)
+        if "ROOST_SMOKE_CONFIG" in os.environ:
+            shutil.rmtree(root / "home", ignore_errors=True)
         if "--keep" in args:
             print(f"hermes-smoke: kept artifacts in {root}; all probe processes stopped", flush=True)
         else:

@@ -5,6 +5,8 @@
 #   ./scripts/hermes-smoke.sh               # everything, including real turns
 #   ./scripts/hermes-smoke.sh --skip-turn   # empty-home reads (no model call)
 #   ./scripts/hermes-smoke.sh --keep        # retain artifacts, stop all processes
+#   ./scripts/hermes-smoke.sh --desktop-stop /absolute/roost --keep
+#     Run the real X11 Stop slice against this isolated instance (needs model credentials).
 #   ./scripts/hermes-smoke.sh --runtime-python /absolute/venv/bin/python --skip-turn
 #     Use an existing Hermes venv read-only; disable automatic dependency installs.
 #
@@ -15,8 +17,9 @@
 # with a Bearer token, which is exactly what roost needs.
 #
 # Each run owns a fresh HERMES_HOME and working directory. No user history,
-# config or credentials are copied. Model credentials must be supplied through
-# the environment for real turns. The supervisor stops the entire probe process
+# config or credentials are discovered. Supply model credentials through the
+# environment, or ROOST_SMOKE_CONFIG=/path/to/explicit-throwaway-config.yaml.
+# That temporary profile is deleted even with --keep. The supervisor stops the entire probe process
 # group on success, failure or signals, then removes the temporary home.
 # Requires Linux + bwrap: Hermes sees a read-only filesystem except for the
 # probe's temporary directory. An unavailable sandbox aborts the runtime launch.
@@ -33,12 +36,18 @@ skip_turn=0
 port=""
 token=""
 runtime_python=""
+desktop_stop=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --skip-turn) skip_turn=1 ;;
     --keep) : ;; # Artifact retention belongs to the supervisor.
     --port) shift; port=${1:-} ;;
     --token) shift; token=${1:-} ;;
+    --desktop-stop) shift; desktop_stop=${1:-}
+      if [[ "$desktop_stop" != /* ]] || [ ! -x "$desktop_stop" ]; then
+        echo "hermes-smoke: --desktop-stop requires an absolute executable roost path" >&2
+        exit 2
+      fi ;;
     --runtime-python) shift; runtime_python=${1:-}
       if [[ "$runtime_python" != /* ]] || [ ! -f "$runtime_python" ] || [ ! -x "$runtime_python" ]; then
         echo "hermes-smoke: --runtime-python requires an absolute executable Python path" >&2
@@ -126,6 +135,13 @@ if [ "$ready" != 1 ]; then
   exit 1
 fi
 ok "hermes serve ready on $url (pid $serve_pid)"
+
+if [ -n "$desktop_stop" ]; then
+  ROOST_HERMES_URL="$url" ROOST_HERMES_TOKEN="$token" python3 \
+    "$repo/scripts/smoke/desktop-stop.py" --binary "$desktop_stop" \
+    --roostd "$roostd" --root "$tmp"
+  exit $?
+fi
 
 # r <args...> — run roostd with the instance's endpoint already attached.
 r() { "$roostd" "$@" --hermes-url "$url" --hermes-token "$token"; }

@@ -71,6 +71,14 @@ func (a *Adapter) List(ctx context.Context, opt agent.ListOptions) ([]proto.Sess
 			s.UpdatedAt = &t
 		}
 		s.Status = rowStatus(r, s.UpdatedAt, now)
+		// REST is_active means "recently active", including just-finished
+		// turns. Use the runtime's observed boundary for held sessions so Stop
+		// disappears after completion/interruption instead of lingering 5 min.
+		a.mu.Lock()
+		if live := a.byStored[r.ID]; live != nil && live.turnStatus != "" {
+			s.Status = live.turnStatus
+		}
+		a.mu.Unlock()
 		out = append(out, s)
 	}
 	return out, nil

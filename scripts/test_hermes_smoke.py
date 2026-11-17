@@ -122,7 +122,7 @@ elif cmd == 'send':
         self.assertNotEqual(home, self.original)
         self.assertIsNone(state["profile"])
         self.assertEqual(Path(state["cwd"]).parent, home.parent)
-        self.assertEqual(home.exists(), keep)
+        self.assertEqual(home.exists(), keep and not self.env.get("ROOST_SMOKE_CONFIG"))
         self.assertEqual([p.name for p in self.original.iterdir()], ["sentinel"])
         self.assertEqual((self.original / "sentinel").read_text(), "unchanged")
         # An abstract socket survives directory removal and works across PID
@@ -144,6 +144,20 @@ elif cmd == 'send':
         result = self.run_probe("--skip-turn")
         self.assertIn("empty isolated home", result.stdout)
         self.assertIn("0 failed", result.stdout)
+
+    def test_explicit_probe_profile_is_removed_even_when_evidence_is_kept(self):
+        config = self.root / "probe-config.yaml"
+        config.write_text("model: probe\n")
+        self.env["ROOST_SMOKE_CONFIG"] = str(config)
+        source = (self.bin / "hermes").read_text().replace(
+            "blocked = []", """config = pathlib.Path(os.environ['HERMES_HOME']) / 'config.yaml'
+assert config.read_text() == 'model: probe\\n'
+assert config.stat().st_mode & 0o777 == 0o600
+assert 'ROOST_SMOKE_CONFIG' not in os.environ
+blocked = []""")
+        self.program("hermes", source)
+        self.run_probe("--skip-turn", "--keep")
+        self.assertEqual(config.read_text(), "model: probe\n")
 
     def test_inherited_installation_paths_cannot_escape_temporary_home(self):
         # setUp cleared these, so each subcase proves one escape route.

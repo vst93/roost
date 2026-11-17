@@ -102,6 +102,9 @@ type sessionState struct {
 	storedID  string
 	lastSeq   int64
 	epoch     string
+	// A start/terminal event is stronger evidence than REST's recent-activity
+	// flag. Unknown until this connection observes an actual turn boundary.
+	turnStatus proto.Status
 	// sink receives the mapped events of the turn a Send is currently reading.
 	sink chan proto.SendEvent
 }
@@ -275,6 +278,12 @@ func (a *Adapter) onConnectHandshake(ctx context.Context, conn *hermes.Conn, rec
 		if !reconnected {
 			continue // a fresh connection has no sessions yet
 		}
+		// A disconnected interval can hide a start or completion. Replay may
+		// restore the boundary; an unavailable/truncated replay must not retain
+		// stale idle/working evidence from the previous connection.
+		a.mu.Lock()
+		s.turnStatus = ""
+		a.mu.Unlock()
 		if s.epoch != "" && s.epoch != conn.Epoch() {
 			epochChanged = true
 			// The journal is gone: resume again so the runtime id is valid, and
@@ -354,6 +363,14 @@ func (a *Adapter) onEvent(ev hermes.Event) error {
 	// is non-blocking, so holding it costs nothing.
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if sess != nil {
+		switch ev.Type {
+		case "message.start":
+			sess.turnStatus = proto.StatusWorking
+		case "message.complete":
+			sess.turnStatus = proto.StatusIdle
+		}
+	}
 	if sess != nil && sess.sink != nil {
 		select {
 		case sess.sink <- out:

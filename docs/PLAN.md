@@ -460,3 +460,4 @@ roost/
 | **M140-D24** | APK 签名与校验通过后原子替换，末段失败保留旧包 | `git log -1 --format=%h --grep=M140-D24` | 三个故障分支修复前红；4 项真 SDK 回归、APK 实包、七目标预检与 Go 门禁通过，数据库引用 0；见 [M140-D24](M140-D24.md) |
 | **M141-F1** | 桌面 Hermes 真窗口完成列表、打开、输入发送与两轮回复；修复续聊列表刷新和断连命令 | `git log -1 --format=%h --grep=M141-F1` | Xvfb 实例 `DESKTOP_HERMES_SMOKE=PASS`、侧栏 4 msgs、Copy 实测；Go 门禁及 app race 通过、数据库引用 0，见 [M141-F1](M141-F1.md) |
 | **M142-F2** | 远端 Token 真窗口完成列表与 ok 对话，修复启动认证字段丢失及远端检测超时 | `git log -1 --format=%h --grep=M142-F2` | 最终构建截图与 REST 两条消息一致、账号入口重启保留；Go 门禁全绿、数据库引用 0；OCR 自动探针未通过，见 [M142-F2](M142-F2.md) |
+| **M143-F3** | 真窗口 Stop 停掉 sleep，依据真实 turn 结束事件恢复 Idle 并隐藏 Stop | `git log -1 --format=%h --grep=M143-F3` | sleep 0.17s 退出、REST exit 130、截图 Idle；Go 门禁与 Hermes/app race 通过、数据库引用 0；F3 第 1 轮仅 Stop，见 [M143-F3](M143-F3.md) |
