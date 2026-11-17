@@ -509,8 +509,9 @@ action 自己就 exit 1，见那次 run 的日志。）
 (cd release && shasum -a 256 -c SHA256SUMS)
 ```
 
-这只覆盖打包与清单核对；§10.1 的 `verify-release.sh` 目前仍需要 `sha256sum`。
-实跑范围见 [M137-D21](M137-D21.md)。
+§10.1 的 `verify-release.sh` 同样支持 `shasum -a 256`，解包兼容 BSD tar，
+无需另装 GNU coreutils / GNU tar；仍需 Python 3。打包实跑见 [M137-D21](M137-D21.md)，
+完整校验的工具兼容性与未验范围见 [M138-D22](M138-D22.md)。
 
 产出 13 个资产 + `SHA256SUMS` + `release-manifest.txt`（名 · 字节 · sha256）：
 
@@ -541,7 +542,7 @@ manifest；重跑同一个 tag 是 `upload --clobber` + `edit --notes-file`，�
 ### 10.1 下载回来再验一遍（`M89-D11`）
 
 上面所有判据都停在**构建树**上；「一个人从 release 页面下载到的字节」是另一件事。判据是一条命令，
-它把资产真的下载下来，再按 §10 的表逐条核对（资产集合恰好 13+2、`sha256sum -c` 13/13、manifest
+它把资产真的下载下来，再按 §10 的表逐条核对（资产集合恰好 13+2、SHA-256 清单 13/13、manifest
 二次记录、mac 可执行位与两种 Mach-O 架构、PE32+/ELF64 的 CPU、apk 的 manifest/dex/assets、web 的 wasm、roostd 六平台）：
 
 ```bash

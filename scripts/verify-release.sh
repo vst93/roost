@@ -83,7 +83,14 @@ if [ -n "$dir" ]; then
 	download=0
 fi
 
-have sha256sum || die "sha256sum is not installed"
+# macOS ships shasum and BSD tar; GNU coreutils are optional.
+if have sha256sum; then
+	checksum=(sha256sum)
+elif have shasum; then
+	checksum=(shasum -a 256)
+else
+	die "need sha256sum or shasum to verify the release assets"
+fi
 have unzip || die "unzip is not installed (needed to look inside zips and the apk)"
 have tar || die "tar is not installed (needed to look inside the bundles)"
 have python3 || die "python3 is not installed (needed to verify binary platforms and architectures)"
@@ -182,13 +189,15 @@ done
 [ "$missing" -eq 0 ] && ok "all $(( ${#expected[@]} + ${#meta[@]} )) expected files are present and non-empty"
 
 # --- SHA256SUMS is the contract with a downloader ----------------------
-sums_ok=$(cd "$dir" && sha256sum -c SHA256SUMS 2>/dev/null | grep -c ': OK$' || true)
-sums_bad=$(cd "$dir" && sha256sum -c SHA256SUMS 2>/dev/null | grep -cE ': (FAILED|FAILED open or read)$' || true)
+sums_status=0
+sums_output=$(cd "$dir" && "${checksum[@]}" -c SHA256SUMS 2>&1) || sums_status=$?
+sums_ok=$(printf '%s\n' "$sums_output" | grep -c ': OK$' || true)
+sums_bad=$(printf '%s\n' "$sums_output" | grep -cE ': (FAILED|FAILED open or read)$' || true)
 listed=$(grep -c '^[0-9a-f]\{64\}  ' "$dir/SHA256SUMS" || true)
-if [ "$sums_ok" -eq "${#expected[@]}" ] && [ "$sums_bad" -eq 0 ] && [ "$listed" -eq "${#expected[@]}" ]; then
-	ok "sha256sum -c SHA256SUMS: $sums_ok/$listed lines match the downloaded bytes"
+if [ "$sums_status" -eq 0 ] && [ "$sums_ok" -eq "${#expected[@]}" ] && [ "$sums_bad" -eq 0 ] && [ "$listed" -eq "${#expected[@]}" ]; then
+	ok "${checksum[*]} -c SHA256SUMS: $sums_ok/$listed lines match the downloaded bytes"
 else
-	bad "sha256sum -c SHA256SUMS: $sums_ok ok, $sums_bad failed, $listed listed (want ${#expected[@]})"
+	bad "${checksum[*]} -c SHA256SUMS: $sums_ok ok, $sums_bad failed, $listed listed (exit $sums_status; want ${#expected[@]})"
 fi
 
 # --- the manifest is a second, independent record ----------------------
@@ -206,7 +215,7 @@ while read -r name bytes sha rest; do
 		continue
 	}
 	actual_bytes=$(wc -c <"$dir/$name" | tr -d ' ')
-	actual_sha=$(sha256sum -- "$dir/$name" | awk '{print $1}')
+	actual_sha=$("${checksum[@]}" -- "$dir/$name" | awk '{print $1}')
 	[ "$actual_bytes" = "$bytes" ] || {
 		bad "manifest bytes for $name: $bytes, file has $actual_bytes"
 		manifest_bad=$((manifest_bad + 1))
@@ -291,7 +300,8 @@ done
 for arch in amd64 arm64; do
 	tarf="$dir/roost-$version-linux-$arch.tar.gz"
 	[ -s "$tarf" ] || continue
-	if tar -xzf "$tarf" -C "$work" --one-top-level="linux-$arch" 2>/dev/null; then
+	mkdir -p "$work/linux-$arch"
+	if tar -xzf "$tarf" -C "$work/linux-$arch" 2>/dev/null; then
 		bin=$(find "$work/linux-$arch" -path '*/bin/roost' -type f | head -1)
 		if [ -z "$bin" ]; then
 			bad "the linux/$arch bundle has no bin/roost"
@@ -355,7 +365,8 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 wi
 		unzip -q "$f" -d "$work/roostd-$os-$arch" 2>/dev/null &&
 			bin=$(find "$work/roostd-$os-$arch" -name 'roostd*' -type f | head -1)
 	else
-		tar -xzf "$f" -C "$work" --one-top-level="roostd-$os-$arch" 2>/dev/null &&
+		mkdir -p "$work/roostd-$os-$arch"
+		tar -xzf "$f" -C "$work/roostd-$os-$arch" 2>/dev/null &&
 			bin=$(find "$work/roostd-$os-$arch" -name 'roostd' -type f | head -1)
 	fi
 	if [ -z "${bin:-}" ]; then
