@@ -489,6 +489,10 @@ type unavailableError struct {
 	addr    string
 	message string
 	hint    string
+	// command is the hub's own bare fix (M148-F6): the same thing hint says,
+	// with the sentence taken off, so the window can draw it in a block with a
+	// Copy button. "" when the hub offered only prose.
+	command string
 }
 
 func (e *unavailableError) Error() string {
@@ -535,11 +539,13 @@ func (h *httpSource) statusError(resp *http.Response) error {
 			Code    string `json:"code"`
 			Message string `json:"message"`
 			Hint    string `json:"hint"`
+			Command string `json:"command"`
 		} `json:"error"`
 	}
 	_ = json.Unmarshal(body, &envelope)
 	message := strings.TrimSpace(envelope.Error.Message)
 	hint := strings.TrimSpace(envelope.Error.Hint)
+	command := strings.TrimSpace(envelope.Error.Command)
 
 	// The status and the body together decide which failure this is: the hub
 	// answers 401 with {"error":{"code":"unauthenticated",…}}, and a proxy in
@@ -553,7 +559,7 @@ func (h *httpSource) statusError(resp *http.Response) error {
 	// "start it with: hermes serve"); the verdict is still connFailed because the
 	// hub did answer (conn.go).
 	if resp.StatusCode == http.StatusServiceUnavailable {
-		return &unavailableError{addr: h.addr(), message: message, hint: hint}
+		return &unavailableError{addr: h.addr(), message: message, hint: hint, command: command}
 	}
 
 	// A capability answer, not a failure: the adapter behind the hub has no

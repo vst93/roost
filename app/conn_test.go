@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/asuka/ops"
 	"github.com/egoist/asuka/ui"
 	"github.com/egoist/asuka/uitest"
 
@@ -170,9 +171,12 @@ func TestAppShowsHermesUnauthorized(t *testing.T) {
 
 	a.WaitFor(connectHermesTitle)
 	a.Expect(connectHermesLine, connectHermesUnauthorized)
-	a.Expect(hermesStartCommand("http://127.0.0.1:9119"), openSettingsLabel, retryLabel)
+	a.Expect(openSettingsLabel, retryLabel)
 	a.Expect("hermes · 127.0.0.1:9119 (token)")
-	a.ExpectNo("0 sessions", pickText, offlineSuffix)
+	// M148-F6: the service is up and answered 401, so the command that starts it
+	// is not the fix for this screen. Offering it was advice that could only
+	// waste a trip — the fix is the token, and the panel is where it goes.
+	a.ExpectNo(hermesStartCommand("http://127.0.0.1:9119"), "0 sessions", pickText, offlineSuffix)
 }
 
 // TestAppShowsEmptyHubAsZero is the other half of the rule: an empty list that
@@ -194,16 +198,31 @@ func TestAppShowsEmptyHubAsZero(t *testing.T) {
 // TestConnectGuideNotes: only an unauthorized answer gets the second sentence,
 // and each channel says its own thing.
 func TestConnectGuideNotes(t *testing.T) {
-	hermes := guideFor(channelDirectHermes, "http://127.0.0.1:9119", connUnauthorized)
+	hermes := guideFor(channelDirectHermes, "http://127.0.0.1:9119", connUnauthorized, "/home/u/.config/roost/token")
 	if hermes.Title != connectHermesTitle || hermes.Note != connectHermesUnauthorized {
 		t.Errorf("hermes/unauthorized guide = %+v", hermes)
 	}
-	if got := guideFor(channelDirectHermes, "http://127.0.0.1:9119", connUnreachable); got.Note != "" {
+	if got := guideFor(channelDirectHermes, "http://127.0.0.1:9119", connUnreachable, "/home/u/.config/roost/token"); got.Note != "" {
 		t.Errorf("hermes/unreachable note = %q, want none", got.Note)
 	}
-	hub := guideFor(channelHub, "127.0.0.1:7799", connUnauthorized)
-	if hub.Title != connectHubTitle || hub.Note != connectHubUnauthorized || hub.Command != hubStartCommand {
+	hub := guideFor(channelHub, "127.0.0.1:7799", connUnauthorized, "/home/u/.config/roost/token")
+	if hub.Title != connectHubTitle || hub.Note != connectHubUnauthorized {
 		t.Errorf("hub/unauthorized guide = %+v", hub)
+	}
+	// M148-F6: a hub that answered 401 is up and talking, so the command under
+	// the sentence has to be the fix for the token — reading the file the hub
+	// wrote — and not the command that starts a hub that is already running.
+	if hub.Command != "cat /home/u/.config/roost/token" {
+		t.Errorf("hub/unauthorized command = %q, want the token file", hub.Command)
+	}
+	// A build with no disk (the web) has no file to name and so no command: a
+	// `cat` a browser cannot run is a fix that does nothing.
+	if got := guideFor(channelHub, "127.0.0.1:7799", connUnauthorized, ""); got.Command != "" {
+		t.Errorf("web hub/unauthorized command = %q, want none", got.Command)
+	}
+	// Nothing listening is the one state where starting the hub is the answer.
+	if got := guideFor(channelHub, "127.0.0.1:7799", connUnreachable, "/home/u/.config/roost/token"); got.Command != hubStartCommand {
+		t.Errorf("hub/unreachable command = %q, want %q", got.Command, hubStartCommand)
 	}
 	// M16-H7: a rejected hub token is the state token rotation (M15-H6) leaves a
 	// window in, so the note has to name the fix, not just the symptom. The file
@@ -211,7 +230,7 @@ func TestConnectGuideNotes(t *testing.T) {
 	if !strings.Contains(hub.Note, "~/.config/roost/token") {
 		t.Errorf("hub/unauthorized note = %q, want the token file named", hub.Note)
 	}
-	if got := guideFor(channelHub, "127.0.0.1:7799", connUnreachable); got.Note != "" {
+	if got := guideFor(channelHub, "127.0.0.1:7799", connUnreachable, "/home/u/.config/roost/token"); got.Note != "" {
 		t.Errorf("hub/unreachable note = %q, want none", got.Note)
 	}
 }
@@ -282,8 +301,12 @@ func TestAppShowsHubUnavailableWithTheHubsHint(t *testing.T) {
 		return newApp(appConfig{src: src, channel: channelHub, endpoint: server.URL})
 	}, uitest.Platform(ui.PlatformMacOS))
 
-	a.WaitFor("hermes: cannot reach http://127.0.0.1:9119 — start it with: hermes serve")
-	a.ExpectNo(connectHubTitle, hubStartCommand)
+	// M148-F6: the hub's sentence and its bare command, both in the main area.
+	// The command is what a person pastes; it used to be prose inside the
+	// sidebar's 4-line error label, which nothing could select or copy.
+	a.WaitFor(repairTitle)
+	a.Expect("hermes: cannot reach http://127.0.0.1:9119", "start it with: hermes serve", retryLabel)
+	a.ExpectNo(connectHubTitle, hubStartCommand, pickText, "0 sessions")
 }
 
 // TestConnStateGatewayBodyIsNotATokenProblem is the bug this round found while
@@ -331,4 +354,113 @@ func TestAppShowsUpstreamRefusalWithTheHubsHint(t *testing.T) {
 		"this service wants an interactive login (auth_providers: basic) — " +
 		"start a second instance: HERMES_DASHBOARD_SESSION_TOKEN='<token>' hermes serve --port 9120 --skip-build")
 	a.ExpectNo(connectHubTitle, useHubTokenLabel, hubStartCommand)
+}
+
+// TestAppShowsHubUnavailableWithACopyableCommand is M148-F6 at the UI level, and
+// it is the round's whole point: the hub answered 503 because the agent behind
+// it is not running, and the one actionable part of that answer — the command
+// that starts the missing service — has to be on screen as a command, not as
+// prose inside a 4-line error label nothing can select or copy.
+//
+// The fake backend sends both shapes a real hub can send: the bare command (the
+// hub this round talks to) and prose only (a hub too old to send one). The first
+// draws the block and drops the duplicate sentence; the second keeps the prose,
+// because a fix nobody can see is worse than one nobody can copy.
+func TestAppShowsHubUnavailableWithACopyableCommand(t *testing.T) {
+	backend := hubFixture()
+	backend.listErr = &hub.UnavailableError{
+		Err:     errors.New("hermes: cannot reach http://127.0.0.1:9119"),
+		Hint:    "start it with: hermes serve",
+		Command: "HERMES_DASHBOARD_SESSION_TOKEN='<token>' hermes serve --skip-build",
+	}
+	server := newHubServer(t, backend, "tok")
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+
+	a := uitest.Mount(t, func() ui.Node {
+		return newApp(appConfig{src: src, channel: channelHub, endpoint: server.URL})
+	}, uitest.Platform(ui.PlatformMacOS))
+
+	a.WaitFor(repairTitle)
+	// The hub's own words for the cause, then the bare command in its block.
+	a.Expect("hermes: cannot reach http://127.0.0.1:9119",
+		"HERMES_DASHBOARD_SESSION_TOKEN='<token>' hermes serve --skip-build",
+		copyLabel, retryLabel, openSettingsLabel)
+	// The prose wrapper is not repeated beside the block it wraps.
+	a.ExpectNo("start it with: hermes serve")
+	// This is not a connect problem: the hub is up, the token was accepted.
+	a.ExpectNo(connectHubTitle, connectHubLine, pickText, "0 sessions")
+
+	// The block's Copy button carries the command and nothing else — not the
+	// sentence around it, which is the bug a "copy the whole label" design has.
+	a.Tap(copyLabel)
+	copied := a.Host.Commands(ops.CmdCopy)
+	if len(copied) != 1 {
+		t.Fatalf("Copy sent %d clipboard commands, want 1", len(copied))
+	}
+	if got := string(copied[0].Value.Bytes); got != "HERMES_DASHBOARD_SESSION_TOKEN='<token>' hermes serve --skip-build" {
+		t.Errorf("Copy put %q on the clipboard, want the bare command", got)
+	}
+}
+
+// TestAppShowsHubUnavailableProseOnly: a hub that sends the prose fix and no bare
+// command (every hub before this round) keeps its sentence on screen. Dropping it
+// would leave the reader with a cause and nothing to do about it.
+func TestAppShowsHubUnavailableProseOnly(t *testing.T) {
+	backend := hubFixture()
+	backend.listErr = &hub.UnavailableError{
+		Err:  errors.New("hermes: cannot reach http://127.0.0.1:9119"),
+		Hint: "start it with: hermes serve",
+	}
+	server := newHubServer(t, backend, "tok")
+	src := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})
+
+	a := uitest.Mount(t, func() ui.Node {
+		return newApp(appConfig{src: src, channel: channelHub, endpoint: server.URL})
+	}, uitest.Platform(ui.PlatformMacOS))
+
+	a.WaitFor(repairTitle)
+	a.Expect("start it with: hermes serve")
+	// No block, so no Copy button that would copy an empty string.
+	a.ExpectNo(copyLabel)
+}
+
+// TestHub503IsAnsweredNotUnreachable is the bug this round found with a real hub
+// on the other end, and no unit test could have: `roostd serve` answers 503 with
+// the *upstream's* transport error quoted in the message — "... dial tcp
+// 127.0.0.1:59119: connect: connection refused". connStateOfErr's last resort
+// matches transport words in the text, so the answer was classified
+// connUnreachable, and the window showed "Connect to a hub" with the command that
+// starts the hub: two wrong sentences for a hub that was up and had just told
+// roost exactly what to run.
+//
+// The rule is conn.go's own: a typed answer beats a string match. This pins it
+// with the body a real hub sends, byte for byte.
+func TestHub503IsAnsweredNotUnreachable(t *testing.T) {
+	const body = `{"error":{"code":"service_unavailable",` +
+		`"message":"hermes: cannot reach http://127.0.0.1:59119: Get \"http://127.0.0.1:59119/api/sessions?limit=100\": dial tcp 127.0.0.1:59119: connect: connection refused",` +
+		`"hint":"start it with: HERMES_DASHBOARD_SESSION_TOKEN='<token>' hermes serve --skip-build --port 59119  (then check: curl -s http://127.0.0.1:59119/api/health)",` +
+		`"command":"HERMES_DASHBOARD_SESSION_TOKEN='<token>' hermes serve --skip-build --port 59119"}}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, body)
+	}))
+	defer server.Close()
+
+	_, err := newHTTPSource(hubConfig{URL: server.URL, Token: "tok"}).Sessions(context.Background())
+	if err == nil {
+		t.Fatal("Sessions succeeded, want the hub's 503")
+	}
+	if got := connStateOfErr(err); got != connFailed {
+		t.Errorf("connStateOfErr(real 503) = %v, want failed (the hub answered)", got)
+	}
+	repair := repairHintOf(err)
+	if repair.Command != "HERMES_DASHBOARD_SESSION_TOKEN='<token>' hermes serve --skip-build --port 59119" {
+		t.Errorf("repair command = %q, want the bare line", repair.Command)
+	}
+	// The same error must not be read as a connect problem anywhere else either:
+	// the guidance for it would say "start the hub", and the hub is right there.
+	if st := connStateOfErr(err); st.unavailable() {
+		t.Error("the hub's 503 was treated as an unavailable channel")
+	}
 }

@@ -228,6 +228,11 @@ var (
 type UnavailableError struct {
 	Err  error
 	Hint string
+	// Command is the same fix as Hint, but bare: one line to paste into a
+	// shell, with no sentence around it (M148-F6). A client can render Hint as
+	// prose and Command in a block with a Copy button; a command that is only
+	// prose in a 4-line error label is a fix nobody can copy.
+	Command string
 }
 
 func (e *UnavailableError) Error() string {
@@ -1352,7 +1357,8 @@ func (s *Server) deadAgent(w http.ResponseWriter, sv *surface) bool {
 func (s *Server) fail(w http.ResponseWriter, sv *surface, err error) {
 	var unavailable *UnavailableError
 	if errors.As(err, &unavailable) {
-		writeErrorHint(w, http.StatusServiceUnavailable, CodeUnavailable, err.Error(), unavailable.Hint)
+		writeErrorCommand(w, http.StatusServiceUnavailable, CodeUnavailable,
+			err.Error(), unavailable.Hint, unavailable.Command)
 		return
 	}
 	// A listed session with no readable body (Claude Code writes history.jsonl
@@ -1404,6 +1410,10 @@ type errorBody struct {
 	// HERMES_DASHBOARD_SESSION_TOKEN=… hermes serve --skip-build"). Omitted when
 	// there is nothing actionable to say.
 	Hint string `json:"hint,omitempty"`
+	// Command is that same fix as a bare command line (M148-F6), so a client can
+	// put it in a block with a Copy button instead of only quoting prose. Omitted
+	// when the adapter has no single command to offer.
+	Command string `json:"command,omitempty"`
 }
 
 type errorEnvelope struct {
@@ -1417,6 +1427,15 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 // writeErrorHint is writeError with the actionable hint attached.
 func writeErrorHint(w http.ResponseWriter, status int, code, message, hint string) {
 	writeJSON(w, status, errorEnvelope{Error: errorBody{Code: code, Message: message, Hint: hint}})
+}
+
+// writeErrorCommand is writeErrorHint with the copyable command beside the prose
+// (M148-F6). An empty command is omitted, so an envelope that has no command
+// looks exactly as it did before this existed.
+func writeErrorCommand(w http.ResponseWriter, status int, code, message, hint, command string) {
+	writeJSON(w, status, errorEnvelope{Error: errorBody{
+		Code: code, Message: message, Hint: hint, Command: command,
+	}})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

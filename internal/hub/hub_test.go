@@ -1063,3 +1063,52 @@ func TestApprovalsUnsupported(t *testing.T) {
 	wantStatus(t, rec, http.StatusNotImplemented)
 	wantCode(t, rec, CodeUnsupported)
 }
+
+// TestUnavailableCarriesTheBareCommand is M148-F6 from the hub's side: the
+// envelope has to carry the fix twice — as the sentence a terminal prints, and
+// as the bare command a window draws in a block with a Copy button. Before this
+// the command existed only inside the sentence, so a client could quote it and
+// nothing more.
+//
+// The two fields are also checked apart: a hint with no command (every adapter
+// that has no single line to offer) must not grow an empty `"command":""` key,
+// because "the hub said nothing" and "the hub said an empty command" have to
+// stay distinguishable for a client that draws a block on one and not the other.
+func TestUnavailableCarriesTheBareCommand(t *testing.T) {
+	const bare = "HERMES_DASHBOARD_SESSION_TOKEN='<token>' hermes serve --skip-build --port 9120"
+	f := &fakeAdapter{listErr: &UnavailableError{
+		Err:     errors.New("hermes: cannot reach http://127.0.0.1:9120"),
+		Hint:    "start it with: " + bare + "  (then check: curl -s http://127.0.0.1:9120/api/health)",
+		Command: bare,
+	}}
+	s := newServer(t, f, Options{})
+
+	rec := request(t, s, http.MethodGet, "/api/v1/sessions", testToken, "", nil)
+	wantStatus(t, rec, http.StatusServiceUnavailable)
+	var env struct {
+		Error struct {
+			Hint    string `json:"hint"`
+			Command string `json:"command"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("body is not JSON: %v", err)
+	}
+	if env.Error.Command != bare {
+		t.Errorf("command = %q, want the bare line %q", env.Error.Command, bare)
+	}
+	if !strings.Contains(env.Error.Hint, bare) {
+		t.Errorf("hint = %q, want the same command inside the sentence", env.Error.Hint)
+	}
+
+	// The prose-only shape keeps the key out of the document entirely.
+	f2 := &fakeAdapter{listErr: &UnavailableError{
+		Err:  errors.New("hermes: cannot reach http://127.0.0.1:9120"),
+		Hint: "start it with: hermes serve",
+	}}
+	rec2 := request(t, newServer(t, f2, Options{}), http.MethodGet, "/api/v1/sessions", testToken, "", nil)
+	wantStatus(t, rec2, http.StatusServiceUnavailable)
+	if strings.Contains(rec2.Body.String(), `"command"`) {
+		t.Errorf("prose-only envelope grew a command key: %s", rec2.Body.String())
+	}
+}

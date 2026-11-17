@@ -147,6 +147,21 @@ const (
 	hubStartCommand        = "roostd serve --agent hermes"
 )
 
+// hubTokenCommand is the fix for a hub that answered 401 (M148-F6): read the
+// token the hub itself wrote. It used to show `roostd serve --agent hermes`,
+// which is the fix for "nothing is listening" — advice for a hub that is up and
+// answering, which is the one thing a 401 proves it is doing.
+//
+// path is the token file (hubtoken.go); "" on a build with no disk, and then
+// there is no command: a browser cannot read the hub's file, and printing a
+// `cat` it cannot run would be a fix that does nothing.
+func hubTokenCommand(path string) string {
+	if path == "" {
+		return ""
+	}
+	return "cat " + path
+}
+
 // hermesStartCommand is the command that brings the Hermes service up on the
 // port the endpoint points at.
 func hermesStartCommand(rawURL string) string {

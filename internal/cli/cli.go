@@ -306,6 +306,17 @@ func hintOf(a agent.Adapter) string {
 	return ""
 }
 
+// commandOf returns the same fix as hintOf, but bare: one line to paste, with no
+// "start it with: … (then check: …)" around it (M148-F6). A client that draws
+// the fix in a block with a Copy button needs this one; the prose hint stays for
+// the terminal, where the wrapper is the explanation.
+func commandOf(a agent.Adapter) string {
+	if c, ok := a.(interface{ StartCommand() string }); ok {
+		return c.StartCommand()
+	}
+	return ""
+}
+
 // withHint turns "the agent's service is not running" into a message a person
 // can act on: the transport's own words, then one line to copy. Every CLI
 // subcommand goes through it, so no path degrades silently.

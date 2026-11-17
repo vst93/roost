@@ -32,10 +32,10 @@ const hubTokenFileName = "token"
 // on the hub's side (internal/hub/token.go), so a token that works for `roostd`
 // also works here.
 func hubTokenFromFile(settingsPath string) (hubTokenCandidate, bool) {
-	if settingsPath == "" {
+	path := hubTokenFile(settingsPath)
+	if path == "" {
 		return hubTokenCandidate{}, false
 	}
-	path := filepath.Join(filepath.Dir(settingsPath), hubTokenFileName)
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return hubTokenCandidate{}, false
@@ -49,4 +49,14 @@ func hubTokenFromFile(settingsPath string) (hubTokenCandidate, bool) {
 		return hubTokenCandidate{}, false
 	}
 	return hubTokenCandidate{Path: path, Token: token}, true
+}
+
+// hubTokenFile is the path the hub's token lives at, without reading it: the
+// guidance names it (M148-F6), and a file that is not there yet still has a
+// path worth printing. "" when there is no settings path, i.e. no config dir.
+func hubTokenFile(settingsPath string) string {
+	if settingsPath == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(settingsPath), hubTokenFileName)
 }

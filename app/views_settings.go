@@ -290,3 +290,51 @@ func connectPane(s *state) ui.Node {
 		),
 	)
 }
+
+// repairPane is the main area when the channel answered "the thing behind me is
+// not running" (M148-F6): the hub's own sentence, the command that starts what
+// it could not reach in a block with a Copy button, and the two ways on — fix it
+// on the machine that runs the agent, or point roost somewhere else.
+//
+// It is not the connect guidance. The address is right, the token was accepted,
+// and the hub is up and talking: "Connect to a hub" over this answer would name
+// a problem the reader does not have. Retry is here because the usual next move
+// is running that command in another window and pressing it.
+func repairPane(s *state) ui.Node {
+	text := signal.Func(func() string { return s.repair.Get().Text })
+	cmd := signal.Func(func() string { return s.repair.Get().Command })
+	return ui.View(ui.ViewProps{Style: ui.Style{
+		Grow:     1,
+		Align:    ui.AlignCenter,
+		Justify:  ui.JustifyCenter,
+		Padding:  ui.All(space6),
+		MinWidth: ui.Pt(0),
+	}},
+		ui.Column(ui.Style{Gap: space3, Align: ui.AlignCenter, MaxWidth: ui.Pt(connectMaxWidth)},
+			ui.Text(ui.Val(repairTitle), ui.Style{Font: fontDisplay, Color: theme.Text, TextAlign: ui.TextCenter}),
+			ui.Text(text, ui.Style{Font: fontNotice, Color: theme.Text2, TextAlign: ui.TextCenter}),
+			// No command means the hub offered prose only (an older hub, or a
+			// failure whose cause is not a line to paste): the sentence above is
+			// then the whole answer, and a block with nothing in it would be a
+			// Copy button that copies "".
+			ui.Show(signal.Func(func() bool { return cmd.Get() != "" }), func() ui.Node {
+				return commandBlock(cmd)
+			}),
+			// A hub too old to send the bare command still sent its prose fix, and
+			// dropping it would leave the sentence above with nothing to do about
+			// it. Shown only when there is no block, so the fix appears once.
+			ui.Show(signal.Func(func() bool {
+				hint := s.repair.Get().Hint
+				command := s.repair.Get().Command
+				return command == "" && hint != ""
+			}), func() ui.Node {
+				return ui.Text(signal.Func(func() string { return s.repair.Get().Hint }),
+					ui.Style{Font: fontNotice, Color: theme.Text2, TextAlign: ui.TextCenter})
+			}),
+			ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
+				ghostButton(ui.Val(retryLabel), func() { s.retry() }, nil),
+				ghostButton(ui.Val(openSettingsLabel), func() { s.openSettings() }, nil),
+			),
+		),
+	)
+}

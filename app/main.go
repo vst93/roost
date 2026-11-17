@@ -142,7 +142,12 @@ const (
 	connectHermesUnauthorized = "The service is up but rejected the token."
 	connectHubTitle           = "Connect to a hub"
 	connectHubLine            = "roost reads sessions through a hub, never the agent's database."
-	connectHubUnauthorized    = "The hub is up but rejected the token. If it was just rotated, paste the new one — that is ~/.config/roost/token on the machine running the hub."
+	// M148-F6: the fourth answer's title. It names the fact the 503 reports —
+	// the agent's own service, not the hub and not the token — because the
+	// command under it starts that service, not this one.
+	repairTitle = "The agent's service is not running"
+
+	connectHubUnauthorized = "The hub is up but rejected the token. If it was just rotated, paste the new one — that is ~/.config/roost/token on the machine running the hub."
 
 	// M18-H9: the third way out of a rejected hub token, when this machine can
 	// read the file `roostd serve` itself keeps it in (hubtoken.go). The button
@@ -243,6 +248,12 @@ type state struct {
 	// (offline) or (token) (M16-H7) and the count is not shown.
 	conn  *signal.Signal[connState]
 	guide *signal.Signal[connectGuide]
+	// repair is the fourth answer's fix (M148-F6): the hub answered 503 because
+	// the agent behind it is not running, and it handed over the one command that
+	// starts it. Until this existed that command was only prose inside the
+	// sidebar's 4-line error label — a fix nobody could copy. It is empty in every
+	// other state, including a 502 (whose cause is not a command).
+	repair *signal.Signal[repairHint]
 	// M18-H9: the hub's own token file, read only when the hub answered 401
 	// (failLoad) and only on a build with a disk. tokenHint drives one button and
 	// one sentence in the connect pane; it is empty everywhere else.
@@ -434,20 +445,52 @@ type connectGuide struct {
 	Command string
 }
 
+// repairHint is the fix for a channel that answered "the thing behind me is not
+// running" (M148-F6): the hub's own sentence, and the command that starts what
+// it could not reach.
+//
+// It is separate from connectGuide because it is not a connect problem: the
+// address and the token are both fine, the hub is up and talking. The old
+// behaviour — a 4-line gray sentence in the sidebar's error label — made the one
+// actionable part of that answer unselectable and uncopyable.
+type repairHint struct {
+	// Text is the hub's own words for what is wrong.
+	Text string
+	// Hint is the same fix in prose ("start it with: … (then check: …)"), for a
+	// hub too old to send the bare command. It is shown only when Command is
+	// empty, so the reader never gets the same sentence twice.
+	Hint string
+	// Command is the bare line that starts the missing service. "" when the hub
+	// gave prose only, and then no block is drawn.
+	Command string
+}
+
 // guideFor is the guidance for a channel in a state: the Hermes service on this
 // machine, or a hub. Anything else gets the Hermes one — a window with no source
 // at all says "Set a hub to continue" instead of this.
-func guideFor(kind channelKind, url string, st connState) connectGuide {
+//
+// M148-F6: the command under the sentence is the fix for *this* state, not one
+// command for every failure. A hub that answered 401 is up and talking, so
+// "roostd serve --agent hermes" was advice that could only waste the reader's
+// time; what fixes it is reading the token the hub actually wrote, so that is
+// the command shown. tokenPath is that file (hubtoken.go), "" on a build with no
+// disk — and then there is no command, because there is nothing to read.
+func guideFor(kind channelKind, url string, st connState, tokenPath string) connectGuide {
 	if kind == channelHub {
 		g := connectGuide{Title: connectHubTitle, Line: connectHubLine, Command: hubStartCommand}
 		if st == connUnauthorized {
 			g.Note = connectHubUnauthorized
+			g.Command = hubTokenCommand(tokenPath)
 		}
 		return g
 	}
 	g := connectGuide{Title: connectHermesTitle, Line: connectHermesLine, Command: hermesStartCommand(url)}
 	if st == connUnauthorized {
 		g.Note = connectHermesUnauthorized
+		// The service is up and refused the token: starting it again is not the
+		// fix, and the fix that is (paste the right token) lives in the panel the
+		// button beside this note opens.
+		g.Command = ""
 	}
 	return g
 }
@@ -497,6 +540,7 @@ func newState(cfg appConfig) *state {
 		conn:         signal.New(connOK),
 		guide:        signal.New(connectGuide{}),
 		tokenHint:    signal.New(hubTokenHint{}),
+		repair:       signal.New(repairHint{}),
 		confirm:      signal.New(confirmState{}),
 		channel:      signal.New(""),
 		agents:       signal.NewFunc([]hubAgent(nil), sameAgents),
@@ -697,6 +741,7 @@ func (s *state) loadSessions() {
 			}
 			s.conn.Set(connOK)
 			s.listErr.Set("")
+			s.repair.Set(repairHint{})
 			s.tokenHint.Set(hubTokenHint{})
 			s.sessions.Set(sessions)
 			// A blocked turn is part of what the list read reports (M21-A1):
@@ -726,9 +771,11 @@ func (s *state) failLoad(err error) {
 	s.listErr.Set("")
 	if !st.unavailable() {
 		s.listErr.Set(err.Error())
+		s.repair.Set(repairHintOf(err))
 		return
 	}
-	s.guide.Set(guideFor(s.curKind, s.curURL, st))
+	s.repair.Set(repairHint{})
+	s.guide.Set(guideFor(s.curKind, s.curURL, st, hubTokenPath(s.settingsPath)))
 	s.tokenHint.Set(s.hubTokenHintNow(st))
 	s.sessions.Set(nil)
 	s.selected.Set("")
@@ -1300,6 +1347,7 @@ func (s *state) switchTo(src Source, kind channelKind, url string) {
 	// mounted on purpose, so this is a reachable state, not a corner).
 	s.sessions.Set(nil)
 	s.listErr.Set("")
+	s.repair.Set(repairHint{})
 	s.selected.Set("")
 	s.newDraft.Set(false)
 	s.open.Set(map[int]bool{})

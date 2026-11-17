@@ -77,3 +77,11 @@ func (h hubTokenHint) adoptable() bool { return h.Found && !h.Same && h.Token !=
 // hub was started with something else, and only the machine's owner can know
 // which.
 func (h hubTokenHint) stale() bool { return h.Found && h.Same }
+
+// hubTokenPath is where the hub's default token file lives for this build: the
+// sibling of roost's own settings file (hubtoken_desktop.go). "" on the web,
+// which has no disk to read (hubtoken_js.go) — and then the guidance has no
+// command to show for a rejected token, because there is nothing it could say.
+func hubTokenPath(settingsPath string) string {
+	return hubTokenFile(settingsPath)
+}

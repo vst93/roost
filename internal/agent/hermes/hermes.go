@@ -204,6 +204,12 @@ func (a *Adapter) Health(ctx context.Context) (hermes.Health, error) {
 // Hint is the guidance printed with an unreachable service.
 func (a *Adapter) Hint() string { return hermes.Hint(a.cfg) }
 
+// StartCommand is the bare copyable line that brings this service up, with no
+// sentence around it (M148-F6). Hint wraps the same command in "start it with: …
+// (then check: …)", which is right for a terminal and unreadable as a block the
+// window draws with a Copy button: the reader would copy the wrapper too.
+func (a *Adapter) StartCommand() string { return hermes.StartCommand(a.cfg) }
+
 // AuthHint is the guidance printed with a *refused* credential (401/403). It is
 // not Hint: the service is up and answering, and the two possible causes — an
 // interactive-login instance with no token to send, or a wrong token — have

@@ -553,7 +553,7 @@ func classifyUpstream(a agent.Adapter, err error) error {
 	if hermesapi.IsUnreachable(err) {
 		// 503 + hint: the service is not running, and the client gets the one
 		// line that starts it instead of a bare "502".
-		return &hub.UnavailableError{Err: err, Hint: hintOf(a)}
+		return &hub.UnavailableError{Err: err, Hint: hintOf(a), Command: commandOf(a)}
 	}
 	// A session id the adapter looked for and did not find is a type, not a
 	// phrase (M93-S10): each adapter searches something different and the

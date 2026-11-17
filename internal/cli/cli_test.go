@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -627,5 +628,41 @@ func TestHubAgentNameIsRefusedLocally(t *testing.T) {
 		if err != nil || got != want {
 			t.Errorf("hubPrefix(%q) = %q, %v; want %q", in, got, err, want)
 		}
+	}
+}
+
+// TestCommandOfIsBare is M148-F6's seam on the hub's side: `serve` fills the 503
+// envelope's command from commandOf, and commandOf must answer with the line to
+// paste — not the "start it with: … (then check: …)" wrapper the terminal prints,
+// which a window would put in a Copy block and hand back as a broken command.
+func TestCommandOfIsBare(t *testing.T) {
+	cfg := hermesapi.Config{URL: "http://127.0.0.1:9120"}
+	a, err := hermesagent.Open(cfg)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer a.Close()
+
+	got := commandOf(a)
+	want := "HERMES_DASHBOARD_SESSION_TOKEN='<token>' hermes serve --skip-build --port 9120"
+	if got != want {
+		t.Errorf("commandOf = %q, want %q", got, want)
+	}
+	// And the wrapper stays where it belongs: the prose hint.
+	if hint := hintOf(a); !strings.Contains(hint, want) || hint == want {
+		t.Errorf("hintOf = %q, want the command inside its sentence", hint)
+	}
+	// An adapter with no single command offers none, rather than a guess: a
+	// claude-shaped adapter has files, not a service, so there is no line to run.
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "history.jsonl"), nil, 0o600); err != nil {
+		t.Fatalf("seed claude history: %v", err)
+	}
+	claudeAdapter, err := claude.Open(root)
+	if err != nil {
+		t.Fatalf("open claude: %v", err)
+	}
+	if got := commandOf(claudeAdapter); got != "" {
+		t.Errorf("commandOf(no StartCommand) = %q, want empty", got)
 	}
 }

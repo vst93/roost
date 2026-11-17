@@ -231,7 +231,13 @@ func sessionsPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 				ui.Show(s.loading, func() ui.Node {
 					return ui.Text(ui.Val("Loading…"), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1, Padding: ui.Symmetric(0, space1)})
 				}),
-				ui.Show(signal.Func(func() bool { return s.listErr.Get() != "" }), func() ui.Node {
+				// M148-F6: a failure the main area explains in full (a 503 with
+				// its repair command) is not repeated here as a 4-line label.
+				ui.Show(signal.Func(func() bool {
+					err := s.listErr.Get()
+					explained := s.repair.Get().Text != ""
+					return err != "" && !explained
+				}), func() ui.Node {
 					return ui.Text(s.listErr, ui.Style{Font: fontMeta, Color: theme.Blocked, Lines: 4, Padding: ui.Symmetric(0, space1)})
 				}),
 				ui.List(ui.ListProps{
@@ -566,11 +572,29 @@ func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 		}), func() ui.Node {
 			return connectPane(s)
 		}),
+		// M148-F6: the fourth answer. The hub answered 503 because the agent
+		// behind it is not running — the address and the token are fine, so this
+		// is neither "connect to it" nor "the token". It used to be a 4-line gray
+		// sentence in the sidebar's error label, which made the one actionable
+		// part of the answer (the command that starts the missing service)
+		// unselectable and uncopyable. It gets the main area and a Copy button.
+		ui.Show(signal.Func(func() bool {
+			connected := s.connected.Get()
+			up := online.Get()
+			text := s.repair.Get().Text
+			return connected && up && text != ""
+		}), func() ui.Node {
+			return repairPane(s)
+		}),
 		ui.Show(signal.Func(func() bool {
 			connected := s.connected.Get()
 			up := online.Get()
 			composable := s.canCompose()
-			return connected && up && !composable
+			// Read before combining (app/reads_test.go): the repair pane owns the
+			// main area, and "Pick a session" under it would be a second answer to
+			// the same moment.
+			repairing := s.repair.Get().Text != ""
+			return connected && up && !composable && !repairing
 		}), func() ui.Node {
 			// The hint names a place, so it has to name the place that exists:
 			// in a narrow window the column is behind the header's button, not

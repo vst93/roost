@@ -167,6 +167,18 @@ func connStateOfErr(err error) connState {
 	if errors.As(err, &ae) {
 		return connUnauthorized
 	}
+	// M148-F6: the hub answered 503, and its message quotes the transport error
+	// it hit on the far side ("... dial tcp 127.0.0.1:59119: connect: connection
+	// refused"). The string fallback below (isTransportFailure) matches that
+	// quote and called the answer connUnreachable — so a real hub's 503 has never
+	// reached the window as a 503: the main area said "Connect to a hub" and the
+	// one actionable thing in the answer, the command that starts the missing
+	// service, was never drawn. The type is the fact; the wording is the far
+	// machine's. It is checked before the wording for exactly that reason.
+	var ue2 *unavailableError
+	if errors.As(err, &ue2) {
+		return connFailed
+	}
 	// A deadline is "it did not answer", which is the guidance's business; a
 	// cancel is the Cancel button and must not be read as a broken channel.
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -223,4 +235,25 @@ func isTransportFailure(err error) bool {
 		}
 	}
 	return false
+}
+
+// repairHintOf is the fix for a channel that answered "the thing behind me is not
+// running" (M148-F6): the hub said 503, its body names the cause, and — since
+// this round — carries the bare command that starts the missing service.
+//
+// Only the hub's 503 has one. A 500 or a 502 is an answer whose cause is not a
+// command (the adapter failed, the agent exited), and inventing "start it with …"
+// for those would replace a real cause with wrong advice — the same mistake
+// connStateOfStatus refuses to make by matching words in a gateway body. So the
+// type decides, and everything else is empty.
+func repairHintOf(err error) repairHint {
+	var ue *unavailableError
+	if !errors.As(err, &ue) {
+		return repairHint{}
+	}
+	text := strings.TrimSpace(ue.message)
+	if text == "" {
+		text = "the agent's service behind the hub is not running"
+	}
+	return repairHint{Text: text, Hint: strings.TrimSpace(ue.hint), Command: strings.TrimSpace(ue.command)}
 }

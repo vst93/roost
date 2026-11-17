@@ -15,3 +15,6 @@ package main
 func hubTokenFromFile(settingsPath string) (hubTokenCandidate, bool) {
 	return hubTokenCandidate{}, false
 }
+
+// hubTokenFile is the web build's path: there is no file, so no path to name.
+func hubTokenFile(settingsPath string) string { return "" }

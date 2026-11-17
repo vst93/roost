@@ -63,11 +63,16 @@ func TestAppShowsHubTokenRejection(t *testing.T) {
 	server := newHubServer(t, hubFixture(), "tok")
 	src := newHTTPSource(hubConfig{URL: server.URL, Token: "stale"})
 
-	a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{src: src}) }, uitest.Platform(ui.PlatformMacOS))
+	a := uitest.Mount(t, func() ui.Node {
+		return newApp(appConfig{src: src, settingsPath: "/home/u/.config/roost/settings.json"})
+	}, uitest.Platform(ui.PlatformMacOS))
 	a.WaitFor(connectHubTitle)
-	a.Expect(connectHubLine, connectHubUnauthorized, hubStartCommand, openSettingsLabel, retryLabel)
+	a.Expect(connectHubLine, connectHubUnauthorized, openSettingsLabel, retryLabel)
 	a.Expect("hub · " + endpointAddr(server.URL) + tokenSuffix)
-	a.ExpectNo("0 sessions", pickText, offlineSuffix)
+	// M148-F6: the hub is up and refused the token, so the command shown is the
+	// one that reads the token it wrote — not the one that starts it again.
+	a.Expect("cat " + hubTokenFile("/home/u/.config/roost/settings.json"))
+	a.ExpectNo("0 sessions", pickText, offlineSuffix, hubStartCommand)
 }
 
 // TestAppShowsHubUnreachable is ③ at the UI level, in M3-H6's shape: no hub
