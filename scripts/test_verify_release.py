@@ -5,8 +5,10 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import plistlib
+import shutil
 import struct
 import subprocess
 import tarfile
@@ -278,6 +280,136 @@ class ReleaseArchives(unittest.TestCase):
         result = self.run_verify()
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertNotIn("roostd: 6/6", result.stdout)
+
+
+class ReleasePackaging(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="roost-package-test-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.build = self.root / "build tree"
+        self.dest = self.root / "previous release"
+        self.dest.mkdir()
+        (self.dest / "old.zip").write_bytes(b"previous complete release")
+        (self.dest / "SHA256SUMS").write_bytes(b"previous checksum manifest")
+        self.previous = self.snapshot(self.dest)
+        for name, content in mac_members().items():
+            self.write("mac/" + name, content)
+        self.write("web/app.wasm", b"fixture")
+        self.write("web/asuka/test/app.js", b"fixture")
+        apk = self.write(f"android/roost-{VERSION}.apk", b"")
+        zip_asset(apk, {"AndroidManifest.xml": b"fixture", "classes.dex": b"fixture", "assets/": b""})
+        for arch in ("amd64", "arm64"):
+            zip_asset(self.write(f"roost-windows-{arch}.zip", b""), {"roost.exe": pe(arch)})
+            folder = "linux" if arch == "amd64" else "linux-arm64"
+            tar_asset(self.write(f"{folder}/roost-{VERSION}-linux-{arch}.tar.gz", b""),
+                      {"app/bin/roost": elf(arch)})
+            zip_asset(self.write(f"roostd/windows-{arch}/roostd-{VERSION}-windows-{arch}.zip", b""),
+                      {"roostd.exe": pe(arch)})
+            for system, build in (("linux", elf), ("darwin", macho)):
+                tar_asset(self.write(f"roostd/{system}-{arch}/roostd-{VERSION}-{system}-{arch}.tar.gz", b""),
+                          {"roostd": build(arch)})
+
+    def write(self, name, content):
+        path = self.build / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+        return path
+
+    @staticmethod
+    def snapshot(root):
+        return {str(p.relative_to(root)): (p.read_bytes(), p.stat().st_mtime_ns)
+                for p in root.rglob("*") if p.is_file()}
+
+    def run_pack(self, dest=None, env=None):
+        return subprocess.run(
+            [str(SCRIPTS / "release-assets.sh"), "--out", self.build.name,
+             "--dest", str(dest if dest is not None else self.dest.name)],
+            cwd=self.root, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            timeout=20)
+
+    def assert_preserved(self):
+        self.assertEqual(self.snapshot(self.dest), self.previous)
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()),
+                         sorted([self.build.name, self.dest.name]))
+
+    def test_missing_platform_preserves_previous_release(self):
+        (self.build / f"android/roost-{VERSION}.apk").unlink()
+        result = self.run_pack()
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Android APK", result.stdout)
+        self.assert_preserved()
+
+    def test_failed_first_package_leaves_no_partial_destination(self):
+        (self.build / f"android/roost-{VERSION}.apk").unlink()
+        result = self.run_pack("new release")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertFalse((self.root / "new release").exists())
+        self.assert_preserved()
+
+    def test_compression_failure_preserves_previous_release(self):
+        with tempfile.TemporaryDirectory(prefix="roost-package-tools-") as tools_dir:
+            tool = Path(tools_dir) / "zip"
+            tool.write_text("#!/bin/sh\necho forced-zip-failure >&2\nexit 23\n")
+            tool.chmod(0o755)
+            result = self.run_pack(env={**os.environ, "PATH": tools_dir + os.pathsep + os.environ["PATH"]})
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("forced-zip-failure", result.stdout)
+        self.assert_preserved()
+
+    def test_build_tree_cannot_be_the_destination(self):
+        before = self.snapshot(self.build)
+        result = self.run_pack(self.build.name)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(self.snapshot(self.build), before)
+        self.assert_preserved()
+
+    def test_promotion_failure_restores_previous_release(self):
+        with tempfile.TemporaryDirectory(prefix="roost-package-tools-") as tools_dir:
+            tool = Path(tools_dir) / "mv"
+            tool.write_text('#!/bin/sh\ncase "$1" in */assets) echo forced-promotion-failure >&2; exit 23;; esac\n'
+                            'exec "$ROOST_TEST_REAL_MV" "$@"\n')
+            tool.chmod(0o755)
+            result = self.run_pack(env={**os.environ, "ROOST_TEST_REAL_MV": shutil.which("mv"),
+                                       "PATH": tools_dir + os.pathsep + os.environ["PATH"]})
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("forced-promotion-failure", result.stdout)
+        self.assert_preserved()
+
+    def test_destination_cannot_contain_the_build_tree(self):
+        before = self.snapshot(self.build)
+        result = self.run_pack(".")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(self.snapshot(self.build), before)
+        self.assert_preserved()
+
+    def test_destination_symlink_does_not_replace_its_target(self):
+        alias = self.root / "release alias"
+        alias.symlink_to(self.dest, target_is_directory=True)
+        result = self.run_pack(str(alias) + "/")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertTrue(alias.is_symlink())
+        alias.unlink()
+        self.assert_preserved()
+
+    def test_destination_cannot_be_inside_the_build_tree(self):
+        before = self.snapshot(self.build)
+        result = self.run_pack(self.build / "web")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(self.snapshot(self.build), before)
+        self.assert_preserved()
+
+    def test_success_replaces_old_release_and_verifies(self):
+        result = self.run_pack()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertFalse((self.dest / "old.zip").exists())
+        self.assertEqual(len(list(self.dest.iterdir())), 15)
+        result = subprocess.run([str(SCRIPTS / "verify-release.sh"), "--dir", str(self.dest)],
+                                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("RELEASE_VERIFY=PASS", result.stdout)
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()),
+                         sorted([self.build.name, self.dest.name]))
 
 
 if __name__ == "__main__":

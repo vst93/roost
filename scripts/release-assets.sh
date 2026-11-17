@@ -19,13 +19,15 @@
 # old; the same shape of lie is a release with eight of nine platforms, because
 # from the outside it looks exactly like a complete one. Nothing is skipped:
 # every class below either lands or the script exits non-zero naming it.
+# Packing happens in a sibling staging directory; failures keep the previous
+# release and never expose a partial replacement at --dest.
 #
 # What is deliberately not shipped: `roost-<v>.apk.idsig` (adb incremental-install
 # signature, regenerated at install time), the `.aab` (a Play upload bundle, not
 # something a person installs; DIST.md §4.1), the codex/hermes probe scripts.
 set -euo pipefail
 
-repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 out="$repo/dist"
 dest="$repo/release"
 tag=""
@@ -73,7 +75,7 @@ version=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$repo/app/asuka.json" | 
 # resolved against dist/mac instead of the working directory and fail with
 # `zip I/O error: No such file or directory` (the first real CI release run,
 # M89-D11). `--out dist --dest release` is exactly what the workflow passes.
-out=$(cd "$out" && pwd)
+out=$(cd "$out" && pwd -P)
 
 # The tag and the version stamped into the binaries must be the same number: a
 # release called v0.0.2 whose assets say 0.0.1 is a download that lies about
@@ -85,10 +87,45 @@ fi
 
 have zip || die "zip is not installed (needed for the .app)"
 have tar || die "tar is not installed (needed for the web bundle)"
+have sha256sum || die "sha256sum is not installed (needed for the manifests)"
 
-rm -rf "$dest"
-mkdir -p "$dest"
-dest=$(cd "$dest" && pwd)
+# Resolve aliases before checking overlap, without removing either input or
+# output. In particular, --dest dist used to erase the entire build tree.
+[ -n "$dest" ] || die "--dest must name a directory"
+while [ "$dest" != / ] && [ "${dest%/}" != "$dest" ]; do dest=${dest%/}; done
+[ ! -L "$dest" ] || die "--dest must not be a symbolic link: $dest"
+if [ -e "$dest" ]; then
+	[ -d "$dest" ] || die "--dest is not a directory: $dest"
+	final_dest=$(cd "$dest" && pwd -P)
+else
+	mkdir -p "$(dirname "$dest")"
+	final_dest="$(cd "$(dirname "$dest")" && pwd -P)/$(basename "$dest")"
+fi
+[ "$final_dest" != / ] || die "--dest must not be the filesystem root"
+case "$repo/" in "$final_dest/"*) die "--dest must not contain the repository" ;; esac
+case "$out/" in "$final_dest/"*) die "--dest must not contain the build tree" ;; esac
+case "$final_dest/" in "$out/"*) die "--dest must not be inside the build tree" ;; esac
+
+# Staging and backup share the destination's filesystem so promotion uses
+# renames. EXIT also restores the old directory if the final rename fails.
+transaction=$(mktemp -d "$(dirname "$final_dest")/.roost-release.XXXXXX")
+cleanup() {
+	local status=$?
+	trap - EXIT
+	if [ -d "$transaction/previous" ] && [ ! -e "$final_dest" ] && [ ! -L "$final_dest" ]; then
+		if ! mv "$transaction/previous" "$final_dest"; then
+			echo "release-assets.sh: restore failed; previous release kept at $transaction/previous" >&2
+			exit 1
+		fi
+	fi
+	rm -rf "$transaction"
+	exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+dest="$transaction/assets"
+mkdir "$dest"
 missing=0
 note_missing() {
 	say "missing: $*"
@@ -192,6 +229,13 @@ sha_of() { awk -v n="$1" '$2 == n {print $1}' "$sums"; }
 		printf '%-40s %12s  %s\n' "$name" "$(size "$dest/$name")" "$(sha_of "$name")"
 	done
 } >"$manifest"
+
+if [ -d "$final_dest" ]; then
+	mv "$final_dest" "$transaction/previous"
+fi
+mv "$dest" "$final_dest"
+dest=$final_dest
+sums="$dest/SHA256SUMS"
 
 say "release assets for roost $version (from $out):"
 for name in "${assets[@]}"; do
