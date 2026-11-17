@@ -502,6 +502,16 @@ action 自己就 exit 1，见那次 run 的日志。）
 ./scripts/release-assets.sh --tag v0.0.1          # 顺带证明 tag 与 app/asuka.json 的版本一致
 ```
 
+打包优先使用 `sha256sum`，没有时使用 macOS 自带的 `shasum -a 256`；两者均缺失或
+哈希执行失败会退出并保留上一份发布目录。Mac 可用下面的命令核对下载清单：
+
+```bash
+(cd release && shasum -a 256 -c SHA256SUMS)
+```
+
+这只覆盖打包与清单核对；§10.1 的 `verify-release.sh` 目前仍需要 `sha256sum`。
+实跑范围见 [M137-D21](M137-D21.md)。
+
 产出 13 个资产 + `SHA256SUMS` + `release-manifest.txt`（名 · 字节 · sha256）：
 
 | 资产 | 是什么 |

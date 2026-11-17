@@ -87,7 +87,15 @@ fi
 
 have zip || die "zip is not installed (needed for the .app)"
 have tar || die "tar is not installed (needed for the web bundle)"
-have sha256sum || die "sha256sum is not installed (needed for the manifests)"
+# macOS provides shasum without GNU coreutils. Both commands emit the same
+# SHA256SUMS format; choose once and propagate any hashing failure unchanged.
+if have sha256sum; then
+	checksum=(sha256sum)
+elif have shasum; then
+	checksum=(shasum -a 256)
+else
+	die "need sha256sum or shasum to checksum the release assets"
+fi
 
 # Resolve aliases before checking overlap, without removing either input or
 # output. In particular, --dest dist used to erase the entire build tree.
@@ -217,7 +225,7 @@ while IFS= read -r name; do assets+=("$name"); done < <(cd "$dest" && ls -1 | gr
 size() { wc -c <"$1" | tr -d ' '; }
 (
 	cd "$dest"
-	sha256sum -- "${assets[@]}"
+	"${checksum[@]}" -- "${assets[@]}"
 ) >"$sums"
 
 sha_of() { awk -v n="$1" '$2 == n {print $1}' "$sums"; }

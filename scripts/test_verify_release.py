@@ -333,6 +333,62 @@ class ReleasePackaging(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.root.iterdir()),
                          sorted([self.build.name, self.dest.name]))
 
+    def packaging_tools(self, checksum=None):
+        """Real archive/hash tools, with only the requested checksum on PATH."""
+        temporary = tempfile.TemporaryDirectory(prefix="roost-package-tools-")
+        self.addCleanup(temporary.cleanup)
+        commands = ["bash", "sh", "dirname", "basename", "sed", "head", "zip", "tar",
+                    "gzip", "cp", "mkdir", "mktemp", "chmod", "mv", "rm", "ls", "grep",
+                    "sort", "wc", "tr", "awk"]
+        if checksum:
+            commands.append(checksum)
+        for command in commands:
+            target = shutil.which(command, path=os.defpath) or shutil.which(command)
+            self.assertIsNotNone(target, f"missing test prerequisite: {command}")
+            (Path(temporary.name) / command).symlink_to(target)
+        env = {**os.environ, "PATH": temporary.name}
+        env.pop("BASH_ENV", None)
+        return env
+
+    def test_shasum_only_produces_valid_release_manifests(self):
+        env = self.packaging_tools("shasum")
+        result = self.run_pack(env=env)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertFalse((self.dest / "old.zip").exists())
+        assets = sorted(p for p in self.dest.iterdir()
+                        if p.name not in ("SHA256SUMS", "release-manifest.txt"))
+        self.assertEqual(len(assets), 13)
+        hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in assets}
+        self.assertEqual((self.dest / "SHA256SUMS").read_text(),
+                         "".join(f"{hashes[p.name]}  {p.name}\n" for p in assets))
+        rows = [line.split() for line in
+                (self.dest / "release-manifest.txt").read_text().splitlines()[2:]]
+        self.assertEqual(rows, [[p.name, str(p.stat().st_size), hashes[p.name]] for p in assets])
+        result = subprocess.run(["shasum", "-a", "256", "-c", "SHA256SUMS"],
+                                cwd=self.dest, env=env, text=True, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count(": OK\n"), 13)
+        result = subprocess.run([str(SCRIPTS / "verify-release.sh"), "--dir", str(self.dest)],
+                                text=True, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("RELEASE_VERIFY=PASS", result.stdout)
+
+    def test_missing_checksum_tools_preserves_previous_release(self):
+        result = self.run_pack(env=self.packaging_tools())
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("sha256sum or shasum", result.stdout)
+        self.assert_preserved()
+
+    def test_failed_shasum_preserves_previous_release(self):
+        env = self.packaging_tools()
+        tool = Path(env["PATH"]) / "shasum"
+        tool.write_text("#!/bin/sh\necho forced-shasum-failure >&2\nexit 23\n")
+        tool.chmod(0o755)
+        result = self.run_pack(env=env)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("forced-shasum-failure", result.stdout)
+        self.assert_preserved()
+
     def test_missing_platform_preserves_previous_release(self):
         (self.build / f"android/roost-{VERSION}.apk").unlink()
         result = self.run_pack()
