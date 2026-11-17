@@ -78,7 +78,7 @@ R1 的原始提交仅含 README、POSITIONING、PLAN 与当轮报告；[M122-R16
 
 ## 实施与验收状态（2026-11-17）
 
-下表逐项对应定位契约的验收要求；证据固定到实际执行轮次，最新 Go 门禁见 [M129-R23](M129-R23.md)，D0 文档同步见 [M120-R14](M120-R14.md)，旧架构撤销记录见 [M119-R13](M119-R13.md)，默认选择核查见 [M118-R12](M118-R12.md)，core 接入核查见 [M117-R11](M117-R11.md)，远端验收见 [M116-R10](M116-R10.md)，本地运行环境预检见 [R17 作用域纠正](M123-R17.md)（修正 [R9](M115-R9.md) 的推论）、[R18 应用依赖抽查](M124-R18.md)与 [R19 失败退出检查](M125-R19.md)。
+下表逐项对应定位契约的验收要求；证据固定到实际执行轮次，最新 Go 门禁见 [M130-R24](M130-R24.md)，D0 文档同步见 [M120-R14](M120-R14.md)，旧架构撤销记录见 [M119-R13](M119-R13.md)，默认选择核查见 [M118-R12](M118-R12.md)，core 接入核查见 [M117-R11](M117-R11.md)，远端验收见 [M116-R10](M116-R10.md)，本地运行环境预检见 [R17 作用域纠正](M123-R17.md)（修正 [R9](M115-R9.md) 的推论）、[R18 应用依赖抽查](M124-R18.md)与 [R19 失败退出检查](M125-R19.md)。
 Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收。
 
 [R20](M126-R20.md) 修复 smoke supervisor 继承安装 / 激活路径的隔离缺口，
@@ -93,6 +93,10 @@ Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收�
 关闭 Hermes 自动安装，保留空临时 home。十三项探针测试通过；真实服务已 ready，
 但 connect / sessions / search 因 profile 尚需初始化而失败（`1 ok, 3 failed, 1 skipped`）。
 这是启动阻塞的推进，本地完整 smoke 仍未通过，不替代官方 API 的真实 turn 验收。
+[R24](M130-R24.md) 在断网、只读根目录与独立临时 home 内实测官方 `gateway run`：
+同一个 profile 的 sessions API 由 503 变为 200，roost connect / sessions / search 均退出 0，
+后两项返回空数组；命令见[隔离 profile 初始化复跑](#隔离-profile-初始化复跑)。这仅验证空历史读取，
+connect 的 `auth:false` 不构成 token 鉴权证据，模型 turn 与现有完整 smoke 仍待验。
 
 | 判据 | 可追溯证据 | 验收范围 / 缺口 |
 |---|---|---|
@@ -101,9 +105,9 @@ Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收�
 | Codex `send:false`，新建与续发均 501、适配器零发送调用 | [真实 Codex 装配用例](../internal/cli/codex_readonly_test.go)；[R8](M114-R8.md) | R8 全量测试通过；同时覆盖本地 CLI 拒绝发送 |
 | Codex sessions / transcript / expand 逐字节不变 | [只读对拍脚本](../scripts/codex-readonly-check.py)；[R2](M108-R2.md)；[R8 复跑](M114-R8.md) | R8 用下方命令对比删除前版本与当前版本，隔离样本的三路输出、内容与 mtime 均保持 |
 | 临时加回 `CapSend` 必须使能力与 501 用例变红 | [R2 变体记录](M108-R2.md) | R2 已验证并还原；另验证了 herdr 允许入口改为启动 Codex 时 D0 变红；R8 未改源码重做 |
-| Go build / 无 CGO build / vet / test、数据库引用 0、race | [R23 门禁](M129-R23.md) | R23 四项 Go 门禁、引用检查与全量 race 通过（race 多数包命中缓存） |
+| Go build / 无 CGO build / vet / test、数据库引用 0、race | [R24 门禁](M130-R24.md)；[R23 race](M129-R23.md) | R24 四项 Go 门禁与引用检查通过；全量 race 沿用 R23 证据（多数包命中缓存），R24 未改代码 |
 | `serve --agent hermes --agent herdr` 可启动 | [R2 双接入记录](M108-R2.md) | R2 返回两项且均 `send:true`；启动成功不证明各运行时完整 turn 成功 |
-| Hermes 真 send / search / interrupt | [R10 远端实测](M116-R10.md)；[隔离探针](../scripts/hermes-smoke.sh)；[R23 只读 venv 启动](M129-R23.md) | **远端已验**：专用新会话回复 OK，搜索唯一标记命中，运行中的 terminal 被中断并返回 exit 130；**本地隔离 smoke 待验**：R23 借用只读 venv 后服务 ready，但空 profile 的 connect / sessions / search 仍因初始化要求失败；须核实独立 profile 的官方初始化方式并准备模型凭据，不重做双认证 |
+| Hermes 真 send / search / interrupt | [R10 远端实测](M116-R10.md)；[隔离探针](../scripts/hermes-smoke.sh)；[R24 官方初始化](M130-R24.md) | **远端已验**：专用新会话回复 OK，搜索唯一标记命中，运行中的 terminal 被中断并返回 exit 130；**本地隔离 smoke 待验**：R24 用官方前台 gateway 解除空 profile 初始化阻塞，connect / sessions / search 通过；未验证本地鉴权、模型 turn 或完整 smoke，后续须沿用隔离边界准备独立模型凭据，不重做双认证 |
 | herdr TUI 真 list / read / prompt | [显式目标探针](../scripts/herdr-smoke.py)；[R5](M111-R5.md) | list / read 已通过；**prompt 待验**，缺独立测试 workspace / pane，不能向用户工作 pane 发送 |
 | herdr-core 运行时的双接入边界 | [R11 源码与 CLI 核查](M117-R11.md)；[R5 探针范围](M111-R5.md) | **尚未实现独立 core/OpenRPC 接入**：现有 herdr 适配器仅接 TUI；本地 CLI 拒绝 `herdr-core` / `hc`。须先补 core 适配与装配，再在独立实例验收；本机 PATH 未找到 `hc` |
 | 只读通道按能力位呈现 composer / New session | [R3 行为与变体记录](M109-R3.md) | 行为检查已通过；**真窗口待主线复核**，本执行车道不做 GUI 自动化或截图 |
@@ -268,3 +272,124 @@ R23 在已有只读文件系统与 PID namespace 隔离之上增加显式借用 
 解释器须已能导入 Hermes；不解析 Python 符号链接、不继承安装选择、不复制用户状态，
 并关闭自动安装。该轮真实服务 ready，但 API 返回 profile 初始化要求；准确命令与失败输出见
 [M129-R23](M129-R23.md)。恢复完整验收仍须在独立环境通过真实 send / search / interrupt。
+
+
+## 隔离 profile 初始化复跑
+
+R24 验证的初始化方式是 Hermes 官方前台 `gateway run`，与 `serve` 使用同一个临时
+`HERMES_HOME`；不直接导入存储模块、不读写数据库、不复制用户配置或历史。此命令只用于
+开发验收，不接入 roost 的运行流程；产品仍不启动或托管 agent。
+
+在仓库根目录执行，需 Linux、`bwrap`、Go 和下列已具备 Hermes 的 venv（其他安装需替换
+`runtime`）。沙箱根目录只读，仅本次临时目录可写；网络 namespace 隔离，使用其内部
+loopback 的 9121 端口，不占宿主端口。环境从白名单构造，关闭自动安装；不传入模型或
+消息平台凭据，不发消息。前台子进程先终止并等待，PID namespace 回收余下后代，临时
+目录自动删除。官方 gateway 在空 home 内创建自己的运行状态；roost 只通过 API 读取。
+
+```bash
+python3 - <<'PY'
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+
+runtime = '/home/tar/.hermes/installs/5b081fb6df947975/environments/4bb2ae024fdb468a99ae72a6b165d5cc/venv/bin/python'
+probe = r'''
+import json, os, subprocess, sys, time, urllib.error, urllib.request
+from pathlib import Path
+root, runtime = Path(sys.argv[1]), sys.argv[2]
+base = [runtime, '-I', '-B', '-m', 'hermes_cli.main']
+token = os.environ['HERMES_DASHBOARD_SESSION_TOKEN']
+url = 'http://127.0.0.1:9121'
+children = []
+def start(label, args):
+    with (root / (label + '.log')).open('w') as log:
+        child = subprocess.Popen(base + args, stdout=log, stderr=subprocess.STDOUT)
+    children.append(child)
+    return child
+
+def sessions_status():
+    request = urllib.request.Request(url + '/api/sessions?limit=3', headers={'Authorization': 'Bearer ' + token})
+    try:
+        with urllib.request.urlopen(request, timeout=2) as response:
+            response.read()
+            return response.status
+    except urllib.error.HTTPError as exc:
+        return exc.code
+    except (OSError, TimeoutError):
+        return 0
+
+try:
+    server = start('serve', ['serve', '--isolated', '--skip-build', '--port', '9121'])
+    deadline = time.monotonic() + 60
+    status = 0
+    while time.monotonic() < deadline and server.poll() is None:
+        status = sessions_status()
+        if status:
+            break
+        time.sleep(.25)
+    print('SESSIONS_BEFORE_GATEWAY=' + str(status), flush=True)
+    assert status == 503, 'expected an uninitialized empty profile'
+    gateway = start('gateway', ['gateway', 'run'])
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        status = sessions_status()
+        if status == 200 or gateway.poll() is not None:
+            break
+        time.sleep(.25)
+    print('SESSIONS_AFTER_GATEWAY=' + str(status), flush=True)
+    print('GATEWAY_EXIT=' + str(gateway.poll()), flush=True)
+    assert status == 200, 'official gateway did not initialize the profile'
+    for args in (['connect'], ['sessions', '--limit', '3'], ['search', '--q', 'roost-empty-profile', '--limit', '3']):
+        result = subprocess.run([str(root / 'roostd'), *args, '--hermes-url', url, '--hermes-token', token], capture_output=True, text=True, timeout=20)
+        print('ROOST_' + args[0].upper() + '_EXIT=' + str(result.returncode), flush=True)
+        print((result.stdout + result.stderr).replace(token, '<redacted>')[-1000:], flush=True)
+        assert result.returncode == 0
+        if args[0] != 'connect':
+            assert json.loads(result.stdout) == [], 'expected empty history'
+    print('PASS: official gateway initializes empty-profile API reads; no model turn', flush=True)
+finally:
+    for child in reversed(children):
+        if child.poll() is None:
+            child.terminate()
+    for child in reversed(children):
+        try:
+            child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+    for label in ('gateway', 'serve'):
+        path = root / (label + '.log')
+        if path.exists():
+            print(label.upper() + '_LOG_TAIL=' + path.read_text(errors='replace')[-1200:].replace(token, '<redacted>'), flush=True)
+'''
+with tempfile.TemporaryDirectory(prefix='roost-r24-gateway-') as directory:
+    root = Path(directory)
+    for name in ('home', 'work', 'xdg-config', 'xdg-cache', 'xdg-data', 'xdg-runtime'):
+        (root / name).mkdir(mode=0o700)
+    subprocess.run(['go', 'build', '-o', str(root / 'roostd'), './cmd/roostd'], check=True)
+    env = {'PATH': os.environ['PATH'], 'LANG': 'C.UTF-8',
+           'HERMES_HOME': str(root / 'home'), 'TMPDIR': str(root),
+           'HERMES_DISABLE_LAZY_INSTALLS': '1', 'PYTHONDONTWRITEBYTECODE': '1',
+           'HERMES_DASHBOARD_SESSION_TOKEN': secrets.token_hex(24)}
+    for key, suffix in (('CONFIG_HOME', 'config'), ('CACHE_HOME', 'cache'), ('DATA_HOME', 'data'), ('RUNTIME_DIR', 'runtime')):
+        env['XDG_' + key] = str(root / ('xdg-' + suffix))
+    result = subprocess.run([shutil.which('bwrap') or 'bwrap', '--ro-bind', '/', '/', '--bind', str(root), str(root),
+                             '--unshare-pid', '--unshare-net', '--dev', '/dev', '--proc', '/proc', '--die-with-parent',
+                             '--chdir', str(root / 'work'), '--', sys.executable, '-I', '-B', '-c', probe, str(root), runtime],
+                            env=env, timeout=155)
+    code = result.returncode
+print('TEMP_REMOVED=' + str(not root.exists()))
+raise SystemExit(code)
+PY
+```
+
+R24 实跑退出 0：`SESSIONS_BEFORE_GATEWAY=503` → `SESSIONS_AFTER_GATEWAY=200`，
+`ROOST_CONNECT_EXIT=0`、`ROOST_SESSIONS_EXIT=0`、`ROOST_SEARCH_EXIT=0`，
+sessions / search 均为 `[]`，`TEMP_REMOVED=True`。connect 显示 `auth:false`，
+因此即便传了临时 token 也不能把这次运行算作鉴权验收。没有历史可验证 transcript，
+没有模型 turn 可验证 send / interrupt；这不是 `scripts/hermes-smoke.sh` 全绿记录。
+现有 smoke 还未编排 gateway 初始化，且要求 `auth:true`，不能原样宣称其已通过。
