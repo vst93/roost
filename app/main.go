@@ -1012,8 +1012,10 @@ func (s *state) send() {
 			id := res.SessionID
 			if req.New {
 				s.newDraft.Set(false)
-				s.loadSessions() // the new session belongs in the list
 			}
+			// A resumed turn changes the row's count and activity too. Re-read
+			// after every successful turn, even without a feed notification.
+			s.loadSessions()
 			// Follow the turn only if the reader is still on it: a click made
 			// while the turn ran wins over the turn's own selection.
 			if id != "" && s.selected.Peek() == s.turnTarget {

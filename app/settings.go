@@ -143,7 +143,7 @@ func endpointPort(raw string) string {
 // leak). The port is the one the settings name, so the command starts the
 // service where roost is looking.
 const (
-	hermesStartCommandBase = "HERMES_DASHBOARD_SESSION_TOKEN=<your-token> hermes serve --skip-build"
+	hermesStartCommandBase = "HERMES_DASHBOARD_SESSION_TOKEN='<your-token>' hermes serve --skip-build"
 	hubStartCommand        = "roostd serve --agent hermes"
 )
 
