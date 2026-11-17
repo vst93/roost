@@ -9,7 +9,8 @@ import (
 )
 
 // hcCore is a fake herdr-core with two terminals and the method list a real
-// hc 0.1.21 advertises.
+// hc 0.1.21 advertises. `terminal.read` answers a real screen; a terminal it
+// does not know is a not_found error with hc's own hint.
 func hcCore(t *testing.T) *hctest.Core {
 	t.Helper()
 	return hctest.Start(t, func(method string, params json.RawMessage) (any, *hctest.Error) {
@@ -42,6 +43,25 @@ func hcCore(t *testing.T) *hctest.Core {
 						"status": map[string]any{"state": "blocked", "app": "codex"},
 					},
 				},
+			}, nil
+		case "terminal.read":
+			var p struct {
+				Terminal string `json:"terminal"`
+			}
+			_ = json.Unmarshal(params, &p)
+			if p.Terminal != "t1" && p.Terminal != "t2" {
+				// hc 0.1.21's shape for an unknown terminal (measured).
+				return nil, &hctest.Error{
+					Code: -32000, Message: "no terminal \"" + p.Terminal + "\"",
+					Kind: "not_found", Hint: "see `hc ls --all`",
+				}
+			}
+			// hc 0.1.21's shape (docs/M150-C2.md §2.1).
+			return map[string]any{
+				"text":     "reviewer ready\nno findings yet\n",
+				"complete": true,
+				"how":      "history",
+				"why":      nil,
 			}, nil
 		default:
 			return nil, &hctest.Error{Code: -32601, Message: "unknown method " + method, Kind: "unknown_method"}
@@ -131,8 +151,12 @@ func TestConnectAgentHerdrCore(t *testing.T) {
 	if len(got.Sessions) != 2 {
 		t.Fatalf("sessions = %d, want 2", len(got.Sessions))
 	}
-	if !strings.Contains(got.Notes["read"], "C2") || !strings.Contains(got.Notes["send"], "C3") {
-		t.Fatalf("notes = %v, want the milestones named", got.Notes)
+	// C2 made read real; send is still a named milestone, never a silent gap.
+	if !strings.Contains(got.Notes["read"], "snapshot") {
+		t.Fatalf("notes = %v, want read to say what a screen dump is", got.Notes)
+	}
+	if !strings.Contains(got.Notes["send"], "C3") {
+		t.Fatalf("notes = %v, want send's milestone named", got.Notes)
 	}
 }
 
@@ -155,23 +179,71 @@ func TestHerdrCoreUnavailableNamesTheFix(t *testing.T) {
 	}
 }
 
-// TestHerdrCoreTranscriptRefused: C1 cannot read a terminal. The refusal must
-// name the capability, not send the person to start a core that is running.
-func TestHerdrCoreTranscriptRefused(t *testing.T) {
+// TestHerdrCoreTranscript is the C2 delivery on the CLI: `transcript --agent
+// herdr-core` reads a terminal's screen through `terminal.read`, and the event
+// carries what the text is (a snapshot) instead of an invented role or time.
+func TestHerdrCoreTranscript(t *testing.T) {
+	core := hcCore(t)
+	t.Setenv("HC_SOCKET", core.Path)
+
+	out, err := captureStdout(t, func() error {
+		return Run([]string{"transcript", "--agent", "herdr-core", "--id", "t2", "--json"})
+	})
+	if err != nil {
+		t.Fatalf("transcript --agent herdr-core: %v", err)
+	}
+	var events []struct {
+		ID   int64  `json:"id"`
+		Text string `json:"text"`
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal([]byte(out), &events); err != nil {
+		t.Fatalf("stdout is not JSON: %v %s", err, out)
+	}
+	if len(events) != 1 {
+		t.Fatalf("events = %d, want one snapshot event: %s", len(events), out)
+	}
+	if !strings.Contains(events[0].Text, "reviewer ready") {
+		t.Fatalf("event text %q does not carry the screen", events[0].Text)
+	}
+	if !strings.Contains(events[0].Text, "snapshot") {
+		t.Fatalf("event text %q does not say the text is a snapshot", events[0].Text)
+	}
+	if !strings.Contains(events[0].Text, "terminal t2") {
+		t.Fatalf("event text %q does not name the terminal", events[0].Text)
+	}
+
+	// The cursor saturates: a screen is not a log, so the second read is empty
+	// rather than the same text again (which would duplicate on every poll).
+	out, err = captureStdout(t, func() error {
+		return Run([]string{"transcript", "--agent", "herdr-core", "--id", "t2", "--since-id", "1", "--json"})
+	})
+	if err != nil {
+		t.Fatalf("second transcript: %v", err)
+	}
+	if strings.TrimSpace(out) != "[]" {
+		t.Fatalf("second read = %q, want an empty list", strings.TrimSpace(out))
+	}
+}
+
+// A core that answers "no terminal" is running: the start hint would send the
+// person to fix something that is already up, and the error says what was
+// searched instead (D0 rule 8).
+func TestHerdrCoreReadFailureIsNotAStartProblem(t *testing.T) {
 	core := hcCore(t)
 	t.Setenv("HC_SOCKET", core.Path)
 
 	_, err := captureStdout(t, func() error {
-		return Run([]string{"transcript", "--agent", "herdr-core", "--id", "t1", "--json"})
+		return Run([]string{"transcript", "--agent", "herdr-core", "--id", "t99", "--json"})
 	})
 	if err == nil {
-		t.Fatal("want a refusal, got nil")
-	}
-	if !strings.Contains(err.Error(), "does not support reading") {
-		t.Fatalf("error %q does not say the capability is missing", err)
+		t.Fatal("want the core's refusal, got nil")
 	}
 	if strings.Contains(err.Error(), "hc server start") {
-		t.Fatalf("error %q tells the person to start a core that is running", err)
+		t.Fatalf("error %q tells the person to start a core that answered", err)
+	}
+	if !strings.Contains(err.Error(), "no terminal") || !strings.Contains(err.Error(), "hc ls") {
+		t.Fatalf("error %q does not carry the id and what was searched", err)
 	}
 }
 

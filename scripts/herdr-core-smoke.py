@@ -161,12 +161,16 @@ def main():
             state_word=None is a program that never speaks OSC 7501 at all — the
             case that must map to `unknown`, never to `idle`.
             """
+            # The program prints one line a person could read, so C2's
+            # terminal.read has real screen text to return (a terminal that only
+            # reports status has an empty screen).
             script = os.path.join(work, name + ".sh")
             with open(script, "w") as f:
                 if state_word:
-                    f.write('#!/bin/sh\nprintf "\\033]7501;state=%s:app=roost-smoke\\007"\nsleep 900\n' % state_word)
+                    f.write('#!/bin/sh\nprintf "screen:%s\\n"\nprintf "\\033]7501;state=%s:app=roost-smoke\\007"\nsleep 900\n'
+                            % (name, state_word))
                 else:
-                    f.write('#!/bin/sh\nsleep 900\n')
+                    f.write('#!/bin/sh\nprintf "screen:%s\\n"\nsleep 900\n' % name)
             os.chmod(script, 0o755)
             out = run([hc, "run", "--bg", "--name", name, script], env, cwd=cwd)
             if out.returncode != 0:
@@ -198,6 +202,10 @@ def main():
             {"jsonrpc": "2.0", "id": "r2", "method": "terminal.list", "params": {"all": False}},
             {"jsonrpc": "2.0", "id": "r3", "method": "terminal.get", "params": {"terminal": "build"}},
             {"jsonrpc": "2.0", "id": "r4", "method": "no.such.method", "params": {}},
+            {"jsonrpc": "2.0", "id": "r5", "method": "terminal.read",
+             "params": {"terminal": "build", "lines": 50}},
+            {"jsonrpc": "2.0", "id": "r6", "method": "terminal.read",
+             "params": {"terminal": "no-such-terminal", "lines": 0}},
         ]
         print("\n--- OpenRPC over the core socket (request / response, verbatim) ---")
         for f in frames:
@@ -217,6 +225,18 @@ def main():
         check("an unknown method is a JSON-RPC error with kind",
               by_id["r4"]["error"]["data"]["kind"] == "unknown_method",
               json.dumps(by_id["r4"]["error"])[:160])
+        # C2: the screen plus history, as text, with the core's own verdict on
+        # what that text is (how / complete / why). roost passes these through.
+        read = by_id["r5"]["result"]
+        check("terminal.read answered with the screen text", "screen:build" in read["text"],
+              json.dumps(read)[:200])
+        check("terminal.read says how it was produced", read["how"] in ("screen", "history", "stitched"),
+              str(read.get("how")))
+        check("terminal.read says whether it is complete", read.get("complete") is True,
+              str(read.get("complete")))
+        check("reading a terminal that does not exist is a not_found error",
+              by_id["r6"]["error"]["data"]["kind"] == "not_found",
+              json.dumps(by_id["r6"]["error"])[:160])
 
         # --- 4b. roostd asks the same core --------------------------------
         roostd = os.path.join(work, "roostd")
@@ -236,8 +256,9 @@ def main():
         check("probe reports the core's version", info["version"] == core["version"], info["version"])
         check("probe says list/read/send exist on the core",
               all(info["probe"].values()), json.dumps(info["probe"]))
-        check("probe names the unimplemented milestones",
-              "C2" in info["notes"]["read"] and "C3" in info["notes"]["send"], json.dumps(info["notes"]))
+        check("probe says what a read is, and names send's milestone",
+              "snapshot" in info["notes"]["read"] and "C3" in info["notes"]["send"],
+              json.dumps(info["notes"]))
 
         sessions = run([roostd, "sessions", "--agent", "herdr-core", "--json"], probe_env, cwd=cwd)
         print("\n--- roostd sessions --agent herdr-core --json (stderr shows the channel) ---")
@@ -263,6 +284,35 @@ def main():
         alias = run([roostd, "sessions", "--agent", "hc", "--json"], probe_env, cwd=cwd)
         check("--agent hc is the same adapter", alias.returncode == 0 and alias.stdout == sessions.stdout,
               alias.stderr.strip()[:200])
+
+        # --- 4b1. roostd reads one terminal (C2) --------------------------
+        build_id = rows.get("build", {}).get("id", "")
+        read_out = run([roostd, "transcript", "--agent", "herdr-core", "--id", build_id, "--json"],
+                       probe_env, cwd=cwd)
+        print("\n--- roostd transcript --agent herdr-core --id %s --json ---" % build_id)
+        print(read_out.stdout.strip()[:800])
+        check("transcript exits 0", read_out.returncode == 0,
+              (read_out.stdout or read_out.stderr).strip()[:300])
+        read_events = json.loads(read_out.stdout) if read_out.returncode == 0 else []
+        check("transcript is one event, because a screen has no message boundaries",
+              len(read_events) == 1, str(len(read_events)))
+        body = read_events[0]["text"] if read_events else ""
+        check("the event carries the terminal's screen text", "screen:build" in body,
+              body[:200])
+        check("the event names the terminal and says it is a snapshot",
+              ("terminal %s" % build_id) in body and "snapshot" in body, body.splitlines()[0][:200] if body else "")
+
+        again = run([roostd, "transcript", "--agent", "herdr-core", "--id", build_id,
+                     "--since-id", "1", "--json"], probe_env, cwd=cwd)
+        check("a second read is empty instead of duplicating the screen",
+              again.returncode == 0 and json.loads(again.stdout or "[]") == [],
+              again.stdout.strip()[:120])
+
+        missing = run([roostd, "transcript", "--agent", "herdr-core", "--id", "no-such-terminal",
+                       "--json"], probe_env, cwd=cwd)
+        check("reading an unknown terminal fails instead of answering an empty list",
+              missing.returncode != 0 and "no-such-terminal" in (missing.stdout + missing.stderr),
+              (missing.stdout + missing.stderr).strip()[:200])
 
         # --- 4b2. one real agent turn in a core terminal ------------------
         if real_model:
@@ -365,6 +415,30 @@ def main():
             with urllib.request.urlopen(agents, timeout=10) as resp:
                 names = [a["name"] for a in json.loads(resp.read())["agents"]]
             check("hub advertises the adapter", names == ["herdr-core"], str(names))
+            # C2: a client that asks the hub for a terminal's transcript gets its
+            # screen, not 501. (The hub's agent list has no `read` bit — a read
+            # is not a capability a client is asked to gate on — so the endpoint
+            # answering is the evidence.)
+            body_req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/v1/sessions/{build_id}/transcript",
+                headers={"Authorization": "Bearer " + token},
+            )
+            with urllib.request.urlopen(body_req, timeout=10) as resp:
+                served = json.loads(resp.read())
+            check("hub serves the terminal's screen", any("screen:build" in e["text"] for e in served["events"]),
+                  json.dumps(served)[:200])
+            # A terminal the core does not know is a missing session (404), not a
+            # broken gateway (502): the two make a client do different things.
+            gone_req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/api/v1/sessions/no-such-terminal/transcript",
+                headers={"Authorization": "Bearer " + token},
+            )
+            try:
+                urllib.request.urlopen(gone_req, timeout=10)
+                status = 200
+            except urllib.error.HTTPError as error:
+                status = error.code
+            check("an unknown terminal is 404, not 502", status == 404, str(status))
         finally:
             hub.terminate()
             try:

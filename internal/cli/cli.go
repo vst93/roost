@@ -169,8 +169,9 @@ its own terminals, spoken to over OpenRPC on its own socket
 ($XDG_RUNTIME_DIR/herdr-core/<session>.sock, or $HC_SOCKET). It is a separate
 adapter from the TUI because the two runtimes do not share agents
 (docs/PLAN.md §1.1). --agent hc is the same adapter under the binary's own name.
-This build lists terminals and probes the core (milestone C1); reading a
-terminal (C2) and typing into one (C3) are not implemented and say so. A core
+This build probes the core, lists terminals and reads one (the screen plus
+history, a snapshot rather than a log — milestones C1/C2); typing into one (C3)
+is not implemented and says so. A core
 that is not running fails with the command that starts one — roost never starts
 a core and never writes herdr-core's config.
 
@@ -354,6 +355,13 @@ func withHint(a agent.Adapter, err error) error {
 				return fmt.Errorf("%w\nhint: %s", err, hint)
 			}
 		}
+	}
+	// An adapter that knows which failures its fix covers must be asked: a core
+	// that answered "no terminal" is running, and "start it with hc server
+	// start" would send the person to fix something that is already up (D0
+	// rule 8). Adapters that do not implement this keep the generic behaviour.
+	if ha, ok := a.(interface{ HintApplies(error) bool }); ok && !ha.HintApplies(err) {
+		return err
 	}
 	hint := hintOf(a)
 	if hint == "" || strings.Contains(err.Error(), hint) {

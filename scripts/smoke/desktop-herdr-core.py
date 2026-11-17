@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """C1: drive the real Linux window against a hub that serves herdr-core.
 
-Milestone C1 (docs/M149-C1.md). The window has no adapter of its own: when it
-shows herdr-core it is showing a hub (`roostd serve --agent herdr-core`), which
-in turn speaks OpenRPC to a real `hc serve`. This probe starts all three, and
-checks the two things C1 delivers from the place a person would see them:
+Milestones C1–C2 (docs/M149-C1.md, docs/M150-C2.md). The window has no adapter
+of its own: when it shows herdr-core it is showing a hub (`roostd serve --agent
+herdr-core`), which in turn speaks OpenRPC to a real `hc serve`. This probe
+starts all three, and checks what C1 and C2 deliver from the place a person
+would see them:
 
   1. the sidebar lists the core's terminals, named as the core named them;
-  2. the window says which runtime answered (herdr-core, not herdr).
+  2. the window says which runtime answered (herdr-core, not herdr);
+  3. clicking a terminal shows its screen (C2: `terminal.read`), read out of the
+     real window, not out of the API.
 
 Everything the core and the hub are given lives in a temp tree: the core's
 config, state and runtime dirs are redirected (XDG), so the user's own
@@ -111,6 +114,29 @@ class Window:
              '-colorspace', 'Gray', '-level', '8%,50%', '-resize', '500%', str(crop)], env=self.env)
         return run(['tesseract', str(crop), 'stdout', '--psm', '6'], env=self.env)
 
+    def click(self, image, phrase, sidebar_width=264):
+        """Click the centre of the first word box inside the sidebar.
+
+        The window has no keyboard navigation, so a person selects a session by
+        pressing its row. The row is found by reading it back out of the
+        screenshot (tesseract's word boxes) instead of hard-coding a y: the list
+        is grouped by status, so a fixed coordinate would be a lie the moment a
+        status changes.
+        """
+        wanted = re.sub(r'\W', '', phrase).lower()
+        for word in self.words(image):
+            text = re.sub(r'\W', '', word['text'] or '').lower()
+            if not text or wanted not in text:
+                continue
+            left = int(word['left'])
+            if left >= sidebar_width:
+                continue
+            x = left + int(word['width']) // 2
+            y = int(word['top']) + int(word['height']) // 2
+            run(['xdotool', 'mousemove', str(x), str(y), 'click', '1'], env=self.env)
+            return x, y
+        return None
+
     def see(self, name, phrase, timeout=60):
         wanted = re.sub(r'\W', '', phrase).lower()
 
@@ -163,9 +189,15 @@ def main():
 
         # 2. two real terminals whose programs report their own status
         def pane(name, state_word):
+            # Two lines a person can read *and* an OCR can read back: C2's read
+            # returns this text, and the window probe proves it reached the
+            # screen by finding the words in a screenshot.
             script = os.path.join(scratch, name + '.sh')
             with open(script, 'w') as f:
-                f.write('#!/bin/sh\nprintf "\\033]7501;state=%s:app=roost-window\\007"\nsleep 900\n' % state_word)
+                f.write('#!/bin/sh\nprintf "screen:%s\\n"\n'
+                        'printf "READABLE FROM THE WINDOW\\n"\n'
+                        'printf "\\033]7501;state=%s:app=roost-window\\007"\nsleep 900\n'
+                        % (name, state_word))
             os.chmod(script, 0o755)
             return json.loads(run([str(args.hc), 'run', '--bg', '--name', name, script],
                                   env=core_env, cwd=work))
@@ -250,6 +282,24 @@ def main():
                     if 'herdr-core' not in sidebar:
                         raise SystemExit('the sidebar does not name the runtime: ' + sidebar)
                     print('ok the sidebar names herdr-core on every row', flush=True)
+
+                    # C2: open a terminal. Its screen — the two lines the
+                    # program printed — must be in the window, which means
+                    # terminal.read over OpenRPC, through the hub, into the
+                    # transcript pane.
+                    point = window.click(window.capture('04-core-select'), 'builder')
+                    if point is None:
+                        raise SystemExit('could not find the builder row to click')
+                    print(f'ok clicked the builder row at {point}', flush=True)
+                    window.see('05-core-terminal', 'READABLE FROM THE WINDOW', timeout=90)
+                    body = window.text('06-core-terminal-text')
+                    if 'screen:builder' not in body.replace(' ', '').replace('|', ''):
+                        # OCR drops the colon sometimes; the header is the
+                        # second witness that this is a read, not a scrape.
+                        if 'snapshot' not in body.lower():
+                            raise SystemExit('the transcript pane is not the terminal screen: ' + body[:300])
+                    (args.output / 'terminal-text.txt').write_text(body)
+                    print('ok the transcript pane shows the terminal screen', flush=True)
             finally:
                 stop(xvfb)
         finally:

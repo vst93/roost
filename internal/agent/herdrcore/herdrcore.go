@@ -7,7 +7,8 @@
 // with a mode: internal/agent/herdr talks to the TUI's `agent.*` methods,
 // this one talks to the core's `terminal.*` methods.
 //
-// Scope (milestone C1, docs/M149-C1.md): capability probe + read-only list.
+// Scope (milestones C1–C2, docs/M149-C1.md, docs/M150-C2.md): capability
+// probe, read-only list, and reading a terminal.
 //
 //   - Probe: `hello` answers the core's version, features and method list, and
 //     `server.status` answers its pid and uptime. Both are read-only and are
@@ -16,10 +17,12 @@
 //     A terminal is a *terminal*, not a conversation: the core draws nothing
 //     and keeps no message log, so a session here is a live program plus the
 //     status it reports about itself.
+//   - Read: `terminal.read` returns the screen plus lines of history as text
+//     (read.go). It is a snapshot, not a log, and the event says so.
 //
-// Read and send are later milestones (C2/C3) and are deliberately *not*
-// declared: a capability bit that is not implemented would make a client offer
-// a button that can only fail.
+// Send is a later milestone (C3) and is deliberately *not* declared: a
+// capability bit that is not implemented would make a client offer a button
+// that can only fail.
 //
 // Hard rules (docs/PRINCIPLES.md):
 //   - read-only here: this adapter opens one socket and writes nothing;
@@ -86,23 +89,15 @@ func envSocket() string { return os.Getenv(core.EnvSocket) }
 // Name implements agent.Adapter.
 func (a *Adapter) Name() string { return AgentName }
 
-// Capabilities implements agent.Adapter. C1 declares list only: read and send
-// arrive in later milestones and a client must not be offered them before.
-func (a *Adapter) Capabilities() agent.Cap { return agent.CapList }
+// Capabilities implements agent.Adapter. C2 declares list and read: send and
+// watch arrive in later milestones and a client must not be offered them before.
+func (a *Adapter) Capabilities() agent.Cap { return agent.CapList | agent.CapRead }
 
 // Search is not supported: the core keeps no searchable history of its own (a
 // terminal's screen is a snapshot, not an index), and an empty hit list would
 // read as "no matches" instead of "unsupported".
 func (a *Adapter) Search(ctx context.Context, query string, opt agent.SearchOptions) ([]proto.SearchHit, error) {
 	return nil, errors.New("herdr-core: search is not supported (Capabilities has no search bit)")
-}
-
-// Transcript refuses until C2 lands, with the milestone named: a client asking
-// for the body of a terminal must not get an empty list that looks like "this
-// session said nothing".
-func (a *Adapter) Transcript(ctx context.Context, id string, cur agent.Cursor, limit int) ([]proto.Event, agent.Cursor, error) {
-	return nil, cur, fmt.Errorf("herdr-core: transcript is not implemented yet (milestone C2); "+
-		"this build can list terminals, not read them (%q)", id)
 }
 
 // Hello is the capability probe: version, features and the method list the core
@@ -158,6 +153,11 @@ func (a *Adapter) Hint() string {
 	return "start it with: hc server start (then check: hc server status)"
 }
 
+// HintApplies reports whether that fix is the answer to *this* error. A core
+// that answered "no terminal \"t9\"" is running fine; sending the person to
+// start it would make them fix the wrong thing (D0 rule 8).
+func (a *Adapter) HintApplies(err error) bool { return errors.Is(err, ErrNoCore) }
+
 // StartCommand is the same fix, bare, for a client that draws it in a block with
 // a Copy button (M148-F6).
 func (a *Adapter) StartCommand() string { return "hc server start" }
@@ -199,7 +199,21 @@ func (a *Adapter) call(ctx context.Context, method string, params, out any) erro
 	}
 	err = c.Call(ctx, method, params, out)
 	a.setChannel("socket " + a.end.String())
-	return err
+	return withCoreHint(err)
+}
+
+// withCoreHint keeps the core's own data.hint when it sent one: "no terminal
+// \"t9\"" alone does not say what to do next, and hc's answer ("see `hc ls
+// --all`") does. The core's words, not roost's.
+func withCoreHint(err error) error {
+	if err == nil {
+		return nil
+	}
+	hint := HintOf(err)
+	if hint == "" || strings.Contains(err.Error(), hint) {
+		return err
+	}
+	return fmt.Errorf("%w\nhint: %s", err, hint)
 }
 
 // clientFor resolves discovery once per adapter, so every later call reports

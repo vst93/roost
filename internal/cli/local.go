@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/vst93/roost/internal/agent"
-	coreagent "github.com/vst93/roost/internal/agent/herdrcore"
 	"github.com/vst93/roost/internal/agent/herdr"
+	coreagent "github.com/vst93/roost/internal/agent/herdrcore"
 	"github.com/vst93/roost/internal/agent/hermes"
 	hermesapi "github.com/vst93/roost/internal/hermes"
 	"github.com/vst93/roost/internal/proto"
@@ -141,6 +141,7 @@ func cmdConnect(ctx context.Context, args []string) error {
 	}
 	return nil
 }
+
 // connectCore is the herdr-core capability probe: what version, which features,
 // which methods, how many terminals, and the one command to start a core when
 // none answers.
@@ -202,7 +203,9 @@ func connectCore(ctx context.Context, cf commonFlags) error {
 			},
 			Sessions: sessions,
 			Notes: map[string]string{
-				"read": "not implemented in this build (milestone C2)",
+				// Read is `terminal.read`: the screen plus history, which is a
+				// snapshot of a screen — there is no message log to replay.
+				"read": "terminal.read: screen + 200 lines of history (a snapshot, not a log)",
 				"send": "not implemented in this build (milestone C3)",
 			},
 		})
@@ -216,12 +219,13 @@ func connectCore(ctx context.Context, cf commonFlags) error {
 	for _, s := range sessions {
 		fmt.Printf("  %-10s %-8s %s\n", s.ID, s.Status, s.Title)
 	}
-	fmt.Printf("read:       not implemented in this build (milestone C2)\n")
+	fmt.Printf("read:       terminal.read — screen + 200 lines of history, snapshot (not a log)\n")
 	fmt.Printf("send:       not implemented in this build (milestone C3)\n")
 	return nil
 }
 
-func cmdSessions(ctx context.Context, args []string) error {	fs := flag.NewFlagSet("sessions", flag.ContinueOnError)
+func cmdSessions(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("sessions", flag.ContinueOnError)
 	var (
 		cf         commonFlags
 		hf         hubFlags
@@ -327,7 +331,7 @@ func cmdTranscript(ctx context.Context, args []string) error {
 
 	// A capability that is not declared is refused before any I/O, and it is
 	// not a service that needs starting: the "start it with …" hint would send
-	// the person to fix the wrong thing (herdr-core in C1 can list but not read).
+	// the person to fix the wrong thing (an adapter with list but no read).
 	if a.Capabilities()&agent.CapRead == 0 {
 		return fmt.Errorf("transcript: agent %q does not support reading a transcript yet", a.Name())
 	}

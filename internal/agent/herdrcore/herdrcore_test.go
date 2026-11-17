@@ -207,23 +207,19 @@ func TestListLimitStopsAtLimit(t *testing.T) {
 	}
 }
 
-// C1 declares list only. A client must not be offered read/send before they
-// exist: an undeclared capability is the difference between "no button" and "a
-// button that always fails".
-func TestCapabilitiesAreListOnly(t *testing.T) {
+// C2 declares list and read, and nothing else. An undeclared capability is the
+// difference between "no button" and "a button that always fails"; read_test.go
+// covers the read half.
+func TestCapabilitiesAreListAndRead(t *testing.T) {
 	a, err := Open("/tmp/unused.sock")
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	got := a.Capabilities()
-	if got != agent.CapList {
-		t.Fatalf("capabilities = %s, want list only", got)
+	if got := a.Capabilities(); got != agent.CapList|agent.CapRead {
+		t.Fatalf("capabilities = %s, want list+read", got)
 	}
-	if _, _, err := a.Transcript(context.Background(), "t1", agent.Cursor{}, 0); err == nil {
-		t.Fatal("Transcript: want a refusal, got nil")
-	} else if !strings.Contains(err.Error(), "C2") {
-		t.Fatalf("Transcript refusal %q does not name the milestone", err)
-	}
+	// The core keeps no searchable history of a screen, so search stays refused
+	// rather than answering an empty hit list that reads as "no matches".
 	if _, err := a.Search(context.Background(), "x", agent.SearchOptions{}); err == nil {
 		t.Fatal("Search: want a refusal, got nil")
 	}
