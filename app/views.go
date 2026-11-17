@@ -941,14 +941,19 @@ func codeBlock(item signal.Accessor[row]) ui.Node {
 
 // proseRow is a message's or a thinking block's text: 15px body, and thinking
 // is 13px tertiary, indented 12 (§4).
+//
+// A message is Markdown (S1): it is rendered as blocks, rebuilt when the text
+// changes so a streaming reply typesets as it arrives. Thinking is not: it is
+// the model's own scratch, shown as it wrote it.
 func proseRow(item signal.Accessor[row]) ui.Node {
 	ev := func() proto.Event { return item.Get().Ev }
-	return ui.Text(signal.Func(func() string { return ev().Text }), ui.StyleFunc(func() ui.Style {
-		if rui.Muted(ev()) {
-			return ui.Style{Font: fontUI, Color: theme.Text3, Padding: ui.Edges{Start: space3}}
-		}
-		return ui.Style{Font: fontBody, Color: theme.Text}
-	}))
+	if rui.Muted(ev()) {
+		return ui.Text(signal.Func(func() string { return ev().Text }), ui.Style{
+			Font: fontUI, Color: theme.Text3, Padding: ui.Edges{Start: space3}})
+	}
+	return ui.Dynamic(func() ui.Node {
+		return ui.Column(ui.Style{Gap: space2}, markdownNodes(ev().Text)...)
+	})
 }
 
 // ── state the views read ───────────────────────────────────────────────────
