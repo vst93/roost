@@ -69,7 +69,7 @@ Herdr TUI socket / herdr-core（OpenRPC）双接入并遥控已有 pane；其他
 不由 roost 启动或接管进程。D0 增加结构性判据：源码不得启动 agent 二进制，进程树中也不得出现 agent 二进制。
 R1–R3 已交付，提交与范围固定在 [已完成轮次与接续边界](POSITIONING.md#已完成轮次与接续边界)；
 重复收到任务书时从未完成项接续，不重做定位、删除或能力位收口。R4 / R5 补齐探针，实机验收仍有缺口，
-见 [POSITIONING.md 的逐项验收清单](POSITIONING.md#实施与验收状态2026-11-17)，各项标明证据轮次、覆盖范围与待验条件；[Codex 只读对拍命令](POSITIONING.md#复跑-codex-只读对拍)固定删除前基线并可独立复跑。Hermes 启动超时先做[无安装预检](POSITIONING.md#hermes-运行环境无安装预检)，不得为验收修改用户安装或反复重试；R10 复用用户指定的既有远端，通过官方 API 在专用新会话完成 send / search / interrupt，保留本地隔离 smoke 缺口。R11 核查确认 herdr-core 独立适配与装配尚未实现，须先补实现再做实机验收；双接入要求保持，不以 TUI 代替 core。定位收口前继续暂停新功能，不重做已交付项。
+见 [定位验收清单](M131-R25.md#实施与验收状态2026-11-17)，各项标明证据轮次、覆盖范围与待验条件；[Codex 只读对拍命令](POSITIONING.md#复跑-codex-只读对拍)固定删除前基线并可独立复跑。Hermes 启动超时先做[无安装预检](POSITIONING.md#hermes-运行环境无安装预检)，不得为验收修改用户安装或反复重试；R10 复用用户指定的既有远端，通过官方 API 在专用新会话完成 send / search / interrupt，保留本地隔离 smoke 缺口。R11 核查确认 herdr-core 独立适配与装配尚未实现，须先补实现再做实机验收；双接入要求保持，不以 TUI 代替 core。定位收口前继续暂停新功能，不重做已交付项。
 
 默认选择补充（[R12](M118-R12.md)）：直连命令与 `serve` 缺省接 Hermes；带 `--hub` 的命令缺省沿用该 hub 的主 agent，显式 `--agent NAME` 选择已挂载连接，不能将「默认 Hermes」理解为覆盖 hub 主 agent 或只读能力限制。
 
@@ -137,7 +137,7 @@ roost / roostd 不托管 agent；hub 不由 app 自动拉起。
 CLI、hub 与 UI 均由能力位决定可用操作；只读通道拒绝写入，不启动 agent，也不自动改发另一通道。
 版本探测同样不能启动 agent 二进制；使用已有服务提供的协议和能力信息。
 原 Go 草案中的 headless 通道、进程管理和通过 `herdr agent start` 创建 agent 的方案撤销。
-具体验收及未实现部分以 [POSITIONING.md](POSITIONING.md#实施与验收状态2026-11-17) 为准。
+具体验收及未实现部分以 [定位验收清单](M131-R25.md#实施与验收状态2026-11-17) 为准。
 
 ---
 
@@ -448,3 +448,4 @@ roost/
 | **M128-R22** | Hermes smoke 以 PID namespace 回收另建 session 的后代 | `git log -1 --format=%h --grep=M128-R22` | 逃出进程组回归先红后绿、十一项探针测试与四项 Go 门禁及 race 通过；数据库引用 0，真实隔离启动仍在依赖安装阶段超时，见 [M128-R22](M128-R22.md) |
 | **M129-R23** | Hermes smoke 显式借用只读 venv，关闭自动安装并保持临时 home 隔离 | `git log -1 --format=%h --grep=M129-R23` | 十三项探针测试、四项 Go 门禁与 race 通过，数据库引用 0；真实服务 ready，但空 profile 的 API 初始化仍阻塞，见 [M129-R23](M129-R23.md) |
 | **M130-R24** | 断网只读沙箱验证官方 gateway 初始化空 profile，固化可复制命令 | `git log -1 --format=%h --grep=M130-R24` | API 503→200、connect / sessions / search 退出 0、临时目录清理；四项 Go 门禁通过、数据库引用 0、代码零改动，本地鉴权与完整 smoke 仍待验，见 [M130-R24](M130-R24.md) |
+| **M131-R25** | Claude 直连第一次能搜：`internal/agent/claude/search.go` 扫 `history.jsonl` / `transcripts/*.jsonl` / `projects/*.jsonl` 三个既有只读来源，命中行的 `MessageID` 就是 Transcript 的 1-based 行号，`Source` 复用 List 的词汇（`--source` 同一个词表），`CapSearch` 因此把适配器接到既有 `hub.Searcher`（`serve` 一行未改）；工具参数与结果**不搜**（transcript 里被折叠，报一个读屏看不见的命中等于谎报位置），有判据钉住；不启动进程、不写索引、mtime 不动。同一 commit 把 `POSITIONING.md` 的「实施与验收状态」按任务书搬进本报告并从 POSITIONING 删除（该文档冻结为契约），PLAN / PRINCIPLES 三处旧锚点改指 `M131-R25` | 见本节提交 | `go test ./internal/agent/claude/` 27 passed（新增 8 条）、全量 `./internal/...` 449 passed / 12 包、`go vet ./...` 无输出；真机改前 `search --agent claude --q 模型` → `does not support search` exit 1，改后同一命令返回 `history` 命中一行，`--source projects` → `[]`；`state.db` 0。盲区：大目录未压测、工具正文不覆盖、窗口侧与真 hub 未跑。详见 [`docs/M131-R25.md`](M131-R25.md) |

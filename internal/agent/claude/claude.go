@@ -23,7 +23,10 @@
 //	         declares no send bit and Send refuses instead of shelling out.
 //	Watch    there is no subscription channel on disk; polling mtime would be
 //	         a poll loop roost promises not to run (rule 7).
-//	Search   there is no full-text index and roost will not build one.
+//
+// Search (M131-R25) is a scan of exactly the three files above: there is no
+// full-text index and roost will not build one, so a query reads the same bytes
+// List and Transcript read and reports the line it matched (search.go).
 //
 // The honest consequence: a session listed from history.jsonl may have no
 // transcript at all (Claude Code records the prompt but not every conversation
@@ -39,7 +42,6 @@ import (
 	"strings"
 
 	"github.com/vst93/roost/internal/agent"
-	"github.com/vst93/roost/internal/proto"
 )
 
 // AgentName is the adapter id used with --agent.
@@ -120,16 +122,11 @@ func (a *Adapter) Hint() string {
 func (a *Adapter) Close() error { return nil }
 
 // Capabilities implements agent.Adapter. Claude Code has durable files roost
-// may read and no runtime channel roost may drive, so the set is deliberately
-// list + read and nothing more.
+// may read (list, read, expand, and since M131-R25 search over those files) and
+// no runtime channel roost may drive, so the set is deliberately read-only:
+// there is no send, resume or new-session bit.
 func (a *Adapter) Capabilities() agent.Cap {
-	return agent.CapList | agent.CapRead | agent.CapExpand
-}
-
-// Search implements agent.Adapter by refusing: the capability is not declared,
-// and an empty result would read as "no hits" instead of "unsupported".
-func (a *Adapter) Search(ctx context.Context, query string, opt agent.SearchOptions) ([]proto.SearchHit, error) {
-	return nil, errors.New("claude: search is not supported (Capabilities has no search bit)")
+	return agent.CapList | agent.CapRead | agent.CapExpand | agent.CapSearch
 }
 
 // Send implements agent.Adapter by refusing, for the reason in the package

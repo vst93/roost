@@ -71,55 +71,14 @@ headless agent 子进程与能力缺失自动转发 pane 的旧方案。历史�
 R1 的原始提交仅含 README、POSITIONING、PLAN 与当轮报告；[M122-R16](M122-R16.md)
 核对了提交路径、当前文档及远端进度。无定位差异或新增验收证据时，不再新增只改措辞的定位轮次。
 
+**本文档是契约，不是台账**：定稿后冻结，只有用户改口才动；逐轮的
+「实施 / 验收状态」写进当轮 `docs/M*.md`（当前一份见 [M131-R25](M131-R25.md)），
+不再追加到本文档。
+
 尚未完成的是 core 独立接入、本地隔离 Hermes smoke、herdr TUI prompt 与真窗口复核，
-具体前置条件与已有证据见下表。它们不影响 R1 已交付的事实，也不能因 Go 门禁通过而标成已验。
+具体前置条件与已有证据见当轮报告的验收表。它们不影响 R1 已交付的事实，也不能因 Go 门禁通过而标成已验。
 代码零改动轮次不得补 core 实现；herdr prompt 须有独立测试目标，不能向用户工作 pane 发送；
 真窗口仍交主线复核。本执行车道不做 GUI 自动化或截图，定位收口前继续暂停新功能。
-
-## 实施与验收状态（2026-11-17）
-
-下表逐项对应定位契约的验收要求；证据固定到实际执行轮次，最新 Go 门禁见 [M130-R24](M130-R24.md)，D0 文档同步见 [M120-R14](M120-R14.md)，旧架构撤销记录见 [M119-R13](M119-R13.md)，默认选择核查见 [M118-R12](M118-R12.md)，core 接入核查见 [M117-R11](M117-R11.md)，远端验收见 [M116-R10](M116-R10.md)，本地运行环境预检见 [R17 作用域纠正](M123-R17.md)（修正 [R9](M115-R9.md) 的推论）、[R18 应用依赖抽查](M124-R18.md)与 [R19 失败退出检查](M125-R19.md)。
-Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收。
-
-[R20](M126-R20.md) 修复 smoke supervisor 继承安装 / 激活路径的隔离缺口，
-三条路径的失败回归与全部七项探针测试通过；不构成真实服务启动或模型 turn 验收。
-[R21](M127-R21.md) 将探针启动的 Hermes 及后代置于只读根目录，仅临时目录可写；
-要求 Linux + bwrap，沙箱不可用直接退出。沙箱外创建 / 覆写 / 删除均被拒绝，
-十项探针测试通过；仍需准备独立依赖环境与模型凭据，不计为本地完整 smoke 通过。
-[R22](M128-R22.md) 复现新建 session 的后代逃出进程组，增加 PID namespace 收回整个沙箱进程树；
-十一项探针测试通过，存活检查使用抽象 socket，避免把 namespace 内 PID 当作宿主 PID。
-修复前的一次真实无模型启动仍在依赖安装阶段超时；未调参重试，不计为本地 smoke 通过。
-[R23](M129-R23.md) 增加显式 `--runtime-python`，在同一沙箱内只读借用已有 venv，
-关闭 Hermes 自动安装，保留空临时 home。十三项探针测试通过；真实服务已 ready，
-但 connect / sessions / search 因 profile 尚需初始化而失败（`1 ok, 3 failed, 1 skipped`）。
-这是启动阻塞的推进，本地完整 smoke 仍未通过，不替代官方 API 的真实 turn 验收。
-[R24](M130-R24.md) 在断网、只读根目录与独立临时 home 内实测官方 `gateway run`：
-同一个 profile 的 sessions API 由 503 变为 200，roost connect / sessions / search 均退出 0，
-后两项返回空数组；命令见[隔离 profile 初始化复跑](#隔离-profile-初始化复跑)。这仅验证空历史读取，
-connect 的 `auth:false` 不构成 token 鉴权证据，模型 turn 与现有完整 smoke 仍待验。
-
-| 判据 | 可追溯证据 | 验收范围 / 缺口 |
-|---|---|---|
-| 生产代码不启动 agent 二进制，仅允许两处 herdr 执行入口 | [D0 源码检查](../internal/d0/d0_test.go)；[R2](M108-R2.md) | 覆盖生产 Go 源码；R8 全量测试通过 |
-| roost 真实进程树没有 agent 二进制 | [进程树检查](../internal/d0/process_linux_test.go)；[R2](M108-R2.md) | R8 全量测试通过；真实行为仅覆盖 Linux Codex hub 的读取与拒绝发送 |
-| Codex `send:false`，新建与续发均 501、适配器零发送调用 | [真实 Codex 装配用例](../internal/cli/codex_readonly_test.go)；[R8](M114-R8.md) | R8 全量测试通过；同时覆盖本地 CLI 拒绝发送 |
-| Codex sessions / transcript / expand 逐字节不变 | [只读对拍脚本](../scripts/codex-readonly-check.py)；[R2](M108-R2.md)；[R8 复跑](M114-R8.md) | R8 用下方命令对比删除前版本与当前版本，隔离样本的三路输出、内容与 mtime 均保持 |
-| 临时加回 `CapSend` 必须使能力与 501 用例变红 | [R2 变体记录](M108-R2.md) | R2 已验证并还原；另验证了 herdr 允许入口改为启动 Codex 时 D0 变红；R8 未改源码重做 |
-| Go build / 无 CGO build / vet / test、数据库引用 0、race | [R24 门禁](M130-R24.md)；[R23 race](M129-R23.md) | R24 四项 Go 门禁与引用检查通过；全量 race 沿用 R23 证据（多数包命中缓存），R24 未改代码 |
-| `serve --agent hermes --agent herdr` 可启动 | [R2 双接入记录](M108-R2.md) | R2 返回两项且均 `send:true`；启动成功不证明各运行时完整 turn 成功 |
-| Hermes 真 send / search / interrupt | [R10 远端实测](M116-R10.md)；[隔离探针](../scripts/hermes-smoke.sh)；[R24 官方初始化](M130-R24.md) | **远端已验**：专用新会话回复 OK，搜索唯一标记命中，运行中的 terminal 被中断并返回 exit 130；**本地隔离 smoke 待验**：R24 用官方前台 gateway 解除空 profile 初始化阻塞，connect / sessions / search 通过；未验证本地鉴权、模型 turn 或完整 smoke，后续须沿用隔离边界准备独立模型凭据，不重做双认证 |
-| herdr TUI 真 list / read / prompt | [显式目标探针](../scripts/herdr-smoke.py)；[R5](M111-R5.md) | list / read 已通过；**prompt 待验**，缺独立测试 workspace / pane，不能向用户工作 pane 发送 |
-| herdr-core 运行时的双接入边界 | [R11 源码与 CLI 核查](M117-R11.md)；[R5 探针范围](M111-R5.md) | **尚未实现独立 core/OpenRPC 接入**：现有 herdr 适配器仅接 TUI；本地 CLI 拒绝 `herdr-core` / `hc`。须先补 core 适配与装配，再在独立实例验收；本机 PATH 未找到 `hc` |
-| 只读通道按能力位呈现 composer / New session | [R3 行为与变体记录](M109-R3.md) | 行为检查已通过；**真窗口待主线复核**，本执行车道不做 GUI 自动化或截图 |
-
-双接入是持续有效的产品要求，当前只交付 TUI 接入；core 缺口包含实现与实机验收。
-不能把 `--agent herdr` 的通过结果计为 core 通过，也不能只安装 `hc` 就宣称 roost 已支持 core。
-恢复实机验收前须满足上表对应条件。本地 Hermes 探针继续使用独立临时 `HERMES_HOME`，
-不得复制或修改用户 `~/.hermes`。复用用户指定的既有远端时，通过官方 API 在专用新会话内
-发送与中断，以唯一标记验证搜索，不启动本地 agent；远端通过不代表隔离启动探针通过。
-herdr 探针保持默认只读，仅对明确选择且已复核 workspace 的
-独立测试 pane 显式传入 `--prompt`，不自动挑选目标或重发。所有待验项有对应实机证据前，
-不把定位收口标为完成，也不领取新功能。
 
 ## 复跑 Codex 只读对拍
 

@@ -360,13 +360,13 @@ func TestUnsupportedSurfaceIsHonest(t *testing.T) {
 
 	caps := a.Capabilities()
 	// M60-B9: expand joined the set — Claude Code's transcript cuts a tool body
-	// at 4000 runes, so its read can be asked for the whole one. Still no send.
-	if caps != agent.CapList|agent.CapRead|agent.CapExpand {
-		t.Fatalf("capabilities must be list|read|expand, got %v", caps)
+	// at 4000 runes, so its read can be asked for the whole one. M131-R25:
+	// search joined it too, as a scan of the same read-only files. Still no send.
+	if caps != agent.CapList|agent.CapRead|agent.CapExpand|agent.CapSearch {
+		t.Fatalf("capabilities must be list|read|expand|search, got %v", caps)
 	}
-	if _, err := a.Search(context.Background(), "x", agent.SearchOptions{}); err == nil ||
-		!strings.Contains(err.Error(), "not supported") {
-		t.Fatalf("search must refuse loudly, got %v", err)
+	if caps&(agent.CapSend|agent.CapNew|agent.CapResume) != 0 {
+		t.Fatalf("claude claims a write capability it has no channel for: %v", caps)
 	}
 	if _, err := a.Send(context.Background(), agent.SendRequest{Text: "x"}); err == nil ||
 		!strings.Contains(err.Error(), "read-only") {

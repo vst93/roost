@@ -72,6 +72,6 @@
 [Linux 进程树检查](../internal/d0/process_linux_test.go)覆盖 Codex hub 的读取与拒绝发送；
 不能将这一范围宣称为所有平台、所有运行时的进程验收。
 
-验收证据与缺口统一见 [定位验收清单](POSITIONING.md#实施与验收状态2026-11-17)：
+验收证据与缺口统一见 [定位验收清单](M131-R25.md#实施与验收状态2026-11-17)：
 herdr-core 独立接入尚未实现，本地隔离 Hermes smoke、herdr TUI prompt 与真窗口仍待验。
 已撤销的数据库直读、Codex 自建进程与执行参数开关不属于待恢复功能。
