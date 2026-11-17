@@ -91,16 +91,35 @@ func (a *Adapter) Send(ctx context.Context, req agent.SendRequest) (*agent.SendR
 		Target: target.PaneID,
 		Text:   req.Text,
 		Wait: &promptWait{
-			// "done" is herdr's own end-of-turn state for this agent family; the
-			// same set `herdr agent prompt --wait` defaults to minus idle, so a
-			// prompt that is still being worked on is not reported as finished.
-			Until:     []string{"done"},
+			// The settled set herdr's own `agent prompt --wait` waits for.
+			//
+			// It used to be ["done"] and that made every real send fail: pi and
+			// claude never report `done` — they go working -> idle — and `done` is
+			// a per-client "completion you have not looked at yet" badge, not an
+			// end-of-turn state (herdr skill: "Each TUI client tracks viewed
+			// completions independently"). Waiting only for it meant a prompt
+			// that had been answered 12 s earlier was reported as a 100 s timeout
+			// (measured, M145-F4). All three settled states are listed explicitly
+			// instead of leaving `until` out, so the wire frame says what roost
+			// waits for. `blocked` is settled on purpose: herdr rejects a prompt
+			// sent to an already-blocked agent before any input, so a `blocked`
+			// answer here means this turn asked something, and the screen read
+			// below shows what.
+			Until:     []string{"idle", "done", "blocked"},
 			TimeoutMS: uint64(timeout / time.Millisecond),
 		},
 	}
 	var raw json.RawMessage
 	if err := client.CallOnce(callCtx, "agent.prompt", params, &raw); err != nil {
 		return nil, fmt.Errorf("herdr: agent.prompt %s: %w", target.PaneID, err)
+	}
+	// herdr's answer to agent.prompt carries the agent's own counters. If the
+	// completion sequence did not move, no turn finished: herdr can answer a
+	// settled state that an earlier turn produced (its wait tracks lifecycle
+	// state, not one turn). Reported instead of handing back a screen and
+	// calling it a reply.
+	if err := checkPrompted(raw, target.CompletionSeq); err != nil {
+		return nil, err
 	}
 	elapsed := time.Since(started)
 
@@ -162,6 +181,41 @@ func (a *Adapter) Send(ctx context.Context, req agent.SendRequest) (*agent.SendR
 		return res, err
 	}
 	return res, nil
+}
+
+// promptedResult is herdr's `agent_prompted` payload: the agent as it settled.
+// Only the counter roost verifies is decoded; the rest stays in raw for the
+// result frame.
+type promptedResult struct {
+	Type  string      `json:"type"`
+	Agent *agentEntry `json:"agent"`
+}
+
+// checkPrompted fails when herdr's answer proves no new turn completed. A pane
+// whose completion_seq was absent before the prompt (an agent mid-turn, or one
+// herdr cannot count yet) is not judged: there is nothing to compare, and
+// inventing a failure from a missing counter would refuse a real reply.
+func checkPrompted(raw json.RawMessage, before int) error {
+	var res promptedResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return nil // an answer roost cannot read is reported by the screen read
+	}
+	if res.Agent == nil {
+		return fmt.Errorf("herdr: agent.prompt returned no agent state: no turn can be confirmed. " +
+			"Check the pane before resending")
+	}
+	// A zero counter means herdr is not counting completions for this pane (an
+	// unknown agent, or one it cannot classify). Nothing to compare, so nothing
+	// is claimed.
+	if res.Agent.CompletionSeq == 0 || before == 0 {
+		return nil
+	}
+	if res.Agent.CompletionSeq <= before {
+		return fmt.Errorf("herdr: agent.prompt returned without a completed turn "+
+			"(completion_seq %d, was %d): the text may have been typed without a turn "+
+			"starting. Check the pane before resending", res.Agent.CompletionSeq, before)
+	}
+	return nil
 }
 
 // promptParams is `agent.prompt` (schemas.request.$defs.AgentPromptParams).

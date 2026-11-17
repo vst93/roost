@@ -135,7 +135,9 @@ class HerdrSmoke(unittest.TestCase):
         self.assertEqual(len(self.prompts()), 1)
         self.assertEqual(self.prompts()[0], {
             "target": "probe:p1", "text": prompt,
-            "wait": {"until": ["done"], "timeout_ms": 2000}})
+            # All three settled states: pi and claude never report `done`, so
+            # waiting on it alone made every real send time out (M145-F4).
+            "wait": {"until": ["idle", "done", "blocked"], "timeout_ms": 2000}})
         self.assertNotIn(prompt, result.stdout + result.stderr)
 
     def test_workspace_mismatch_never_sends(self):

@@ -321,8 +321,18 @@ func TestTranscriptScreenOverSocket(t *testing.T) {
 // --- ④ agent.prompt against the probe workspace --------------------------
 
 // promptHarness answers agent.list with one pane in the probe workspace, then
-// agent.prompt, then the screen read that follows the turn.
+// agent.prompt, then the screen read that follows the turn. The prompt answer
+// is herdr 0.9.5's real `agent_prompted` shape (measured, M145-F4): the agent
+// object with its counters advanced, not a bare status.
 func promptHarness(t *testing.T, paneWorkspace string) *fakeSocket {
+	t.Helper()
+	return promptHarnessSeq(t, paneWorkspace, 2)
+}
+
+// promptHarnessSeq is promptHarness with the completion sequence herdr reports
+// after the prompt. The list below reports 1, so anything above 1 is "a turn
+// completed" and 1 or less is "nothing new finished".
+func promptHarnessSeq(t *testing.T, paneWorkspace string, after int) *fakeSocket {
 	t.Helper()
 	return startFakeSocket(t, func(method string, params json.RawMessage) socketReply {
 		switch method {
@@ -335,9 +345,11 @@ func promptHarness(t *testing.T, paneWorkspace string) *fakeSocket {
 			}
 			return socketReply{Result: listResult{Agents: agents, Type: "agent_list"}}
 		case "agent.prompt":
+			var env listEnvelope
+			_ = json.Unmarshal([]byte(listJSON(agentJSON("pi", "idle", "wPR:p1", "/tmp/roost-probe", "π - roost-probe", "herdr:pi", "path", "/tmp/probe.jsonl", after))), &env)
 			return socketReply{Result: map[string]any{
-				"type":   "agent_prompt",
-				"prompt": map[string]any{"target": "wPR:p1", "status": "done"},
+				"type":  "agent_prompted",
+				"agent": env.Result.Agents[0],
 			}}
 		case "agent.read":
 			return socketReply{Result: map[string]any{
@@ -383,7 +395,8 @@ func TestSendPromptsProbePane(t *testing.T) {
 		t.Fatalf("SendResult.Text = %q", res.Text)
 	}
 
-	// The prompt frame: string id, the text verbatim, wait.until=["done"], and a
+	// The prompt frame: string id, the text verbatim, the three settled states
+	// (never `done` alone — pi and claude never report it, M145-F4), and a
 	// five-minute default timeout in milliseconds.
 	var promptFrame string
 	for _, frame := range srv.seen() {
@@ -414,8 +427,8 @@ func TestSendPromptsProbePane(t *testing.T) {
 	if req.Params.Target != "wPR:p1" || req.Params.Text != "reply with exactly: HERDR-OK" {
 		t.Fatalf("prompt params = %+v", req.Params)
 	}
-	if len(req.Params.Wait.Until) != 1 || req.Params.Wait.Until[0] != "done" {
-		t.Fatalf("wait.until = %v, want [done]", req.Params.Wait.Until)
+	if len(req.Params.Wait.Until) != 3 || strings.Join(req.Params.Wait.Until, ",") != "idle,done,blocked" {
+		t.Fatalf("wait.until = %v, want [idle done blocked]", req.Params.Wait.Until)
 	}
 	if req.Params.Wait.TimeoutMS != uint64((5 * time.Minute).Milliseconds()) {
 		t.Fatalf("wait.timeout_ms = %d, want %d", req.Params.Wait.TimeoutMS, (5 * time.Minute).Milliseconds())
@@ -424,6 +437,29 @@ func TestSendPromptsProbePane(t *testing.T) {
 	if _, err := os.Stat(calls); err == nil {
 		raw, _ := os.ReadFile(calls)
 		t.Fatalf("the CLI ran for a send:\n%s", raw)
+	}
+}
+
+// A settled state herdr reports is not proof that a turn ran: its wait tracks
+// lifecycle state, not one turn, so a prompt that never started can come back
+// with the counter an earlier turn left. roost reports that instead of handing
+// the caller the pane screen as if it were a reply.
+func TestSendRejectsUnchangedCompletionSeq(t *testing.T) {
+	srv := promptHarnessSeq(t, "wPROBE", 1) // list said 1, the prompt answer says 1
+	a, _ := newSocketAdapter(t, srv)
+	a.ProbeWorkspace = "wPROBE"
+
+	res, err := a.Send(context.Background(), agent.SendRequest{SessionID: "wPR:p1", Text: "hello"})
+	if err == nil {
+		t.Fatalf("want an error, got %+v", res)
+	}
+	if !strings.Contains(err.Error(), "completed turn") || !strings.Contains(err.Error(), "completion_seq 1") {
+		t.Fatalf("error should name the counter, got %v", err)
+	}
+	for _, method := range srv.methods(t) {
+		if method == "agent.read" {
+			t.Fatalf("the screen was read for a turn that never ran: %v", srv.seen())
+		}
 	}
 }
 
