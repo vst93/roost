@@ -31,6 +31,12 @@ const (
 	// return the same text (or a scrolled one), so the cursor saturates and a
 	// later call returns nothing. Reopening the terminal reads it again.
 	snapshotID = 1
+
+	// screenPrefix marks text read off a terminal so a client can render it as
+	// "what the program printed" instead of as a message the program sent. It is
+	// the same marker the TUI adapter uses: the two channels are different
+	// runtimes, but a scraped screen means the same thing in both.
+	screenPrefix = "[terminal] "
 )
 
 // readResult is `terminal.read` on hc 0.1.21 (docs/M150-C2.md §2.1):
@@ -86,6 +92,20 @@ func (a *Adapter) Transcript(ctx context.Context, id string, cur agent.Cursor, l
 		Text: snapshotHeader(id, res) + "\n" + text,
 	}
 	return []proto.Event{ev}, agent.Cursor{SinceID: snapshotID}, nil
+}
+
+// readScreen is the plain screen (no provenance header) used by Send for the
+// answer to a turn: the send's own events already say where the text came from,
+// so repeating the header inside the body would double it.
+func (a *Adapter) readScreen(ctx context.Context, id string) (string, error) {
+	var res readResult
+	if err := a.call(ctx, "terminal.read", map[string]any{
+		"terminal": id,
+		"lines":    historyLines,
+	}, &res); err != nil {
+		return "", err
+	}
+	return strings.TrimRight(res.Text, "\n"), nil
 }
 
 // snapshotHeader is the one line above the text: which terminal, how the text

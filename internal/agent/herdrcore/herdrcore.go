@@ -63,6 +63,11 @@ type Adapter struct {
 	// Socket overrides discovery (tests point it at a stand-in core).
 	Socket string
 
+	// ProbeWorkspace is the only workspace Send may type into, expressed as the
+	// value of a terminal's `roost-workspace` label (send.go). Empty means Send
+	// refuses: there is no "default" workspace for roost to write to.
+	ProbeWorkspace string
+
 	mu      sync.Mutex
 	client  *core.Client
 	end     core.Endpoint
@@ -89,9 +94,14 @@ func envSocket() string { return os.Getenv(core.EnvSocket) }
 // Name implements agent.Adapter.
 func (a *Adapter) Name() string { return AgentName }
 
-// Capabilities implements agent.Adapter. C2 declares list and read: send and
-// watch arrive in later milestones and a client must not be offered them before.
-func (a *Adapter) Capabilities() agent.Cap { return agent.CapList | agent.CapRead }
+// Capabilities implements agent.Adapter. C3 adds send: it is gated by
+// ProbeWorkspace exactly like the TUI adapter's, and the gate is checked against
+// the core's own terminal.get answer. Watch is still missing — the core's
+// events.subscribe is a later milestone, and a capability bit without a channel
+// would make a client open a stream that never speaks.
+func (a *Adapter) Capabilities() agent.Cap {
+	return agent.CapList | agent.CapRead | agent.CapSend
+}
 
 // Search is not supported: the core keeps no searchable history of its own (a
 // terminal's screen is a snapshot, not an index), and an empty hit list would
@@ -148,7 +158,14 @@ func (h Hello) Supports(method string) bool {
 	return false
 }
 
-// Hint is the one-line fix a person needs when no core answers.
+// Scope reports the write scope in the same words the hub banner uses for the
+// TUI adapter: which workspace may be typed into, and whether writing is on at
+// all (D0 rule 8: a client must be able to answer "can I write, and where?"
+// before it tries).
+func (a *Adapter) Scope() (workspace string, writable bool) {
+	ws := strings.TrimSpace(a.ProbeWorkspace)
+	return ws, ws != ""
+}
 func (a *Adapter) Hint() string {
 	return "start it with: hc server start (then check: hc server status)"
 }

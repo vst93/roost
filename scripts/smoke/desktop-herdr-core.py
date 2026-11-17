@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""C1: drive the real Linux window against a hub that serves herdr-core.
+"""C1–C2: drive the real Linux window against a hub that serves herdr-core.
 
-Milestones C1–C2 (docs/M149-C1.md, docs/M150-C2.md). The window has no adapter
+Milestones C1–C3 (docs/M149-C1.md, docs/M150-C2.md, docs/M151-C3.md). The window has no adapter
 of its own: when it shows herdr-core it is showing a hub (`roostd serve --agent
 herdr-core`), which in turn speaks OpenRPC to a real `hc serve`. This probe
 starts all three, and checks what C1 and C2 deliver from the place a person
@@ -238,9 +238,16 @@ def main():
             agents = api('/api/v1/agents')['agents']
             if len(sessions) != len(panes) or agents[0]['name'] != 'herdr-core':
                 raise SystemExit(f'hub lists {len(sessions)} sessions for {agents}')
+            # C3: the adapter *does* declare send now, but this hub was started
+            # without --herdr-core-probe-workspace, so there is no terminal it may
+            # type into and the hub must report send:false instead of offering a
+            # composer that can only fail (same rule as M146 for the TUI). Watch
+            # is still undeclared: the core's event subscription is a later
+            # milestone.
             if agents[0]['send'] or agents[0]['watch']:
-                raise SystemExit('C1 declares no send/watch, but the hub advertises them: ' + json.dumps(agents))
-            print(f'ok hub lists {len(sessions)} terminals, send/watch false', flush=True)
+                raise SystemExit('no probe workspace was named, but the hub advertises '
+                                 'send/watch: ' + json.dumps(agents))
+            print(f'ok hub lists {len(sessions)} terminals, send/watch false (no probe workspace)', flush=True)
             (args.output / 'hub-proof.json').write_text(json.dumps(
                 {'core': core, 'panes': panes, 'sessions': sessions, 'agents': agents}, indent=2))
 

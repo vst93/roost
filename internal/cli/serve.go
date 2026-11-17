@@ -15,6 +15,7 @@ import (
 
 	"github.com/vst93/roost/internal/agent"
 	"github.com/vst93/roost/internal/agent/herdr"
+	coreagent "github.com/vst93/roost/internal/agent/herdrcore"
 	"github.com/vst93/roost/internal/agent/hermes"
 	hermesapi "github.com/vst93/roost/internal/hermes"
 	"github.com/vst93/roost/internal/hub"
@@ -40,6 +41,7 @@ func cmdServe(ctx context.Context, args []string) error {
 		heartbeat   time.Duration
 		rotateGrace time.Duration
 		probeWS     string
+		coreWS      string
 	)
 	fs.StringVar(&listen, "listen", "127.0.0.1:7799", "TCP address to bind (loopback only unless --allow-non-loopback)")
 	fs.BoolVar(&allowRemote, "allow-non-loopback", false, "allow binding a non-loopback address (the bearer token is then the only protection)")
@@ -53,6 +55,7 @@ func cmdServe(ctx context.Context, args []string) error {
 	fs.DurationVar(&heartbeat, "heartbeat", hub.DefaultHeartbeat, "SSE heartbeat interval")
 	fs.DurationVar(&rotateGrace, "rotate-grace", hub.DefaultRotateGrace, "how long the replaced token keeps working after a rotation (0 = no grace)")
 	fs.StringVar(&probeWS, "herdr-probe-workspace", "", "herdr only: the one workspace id this hub may type into (send is refused without it, and a pane in any other workspace is refused too)")
+	fs.StringVar(&coreWS, "herdr-core-probe-workspace", "", "herdr-core only: the one workspace this hub may type into (matched against the value of a terminal label; send is refused without it)")
 	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
@@ -124,6 +127,13 @@ func cmdServe(ctx context.Context, args []string) error {
 	// "I passed --herdr-probe-workspace and sends still failed" is exactly the
 	// kind of silent no-op roost must not ship.
 	if err := applyProbeWorkspace(opened, probeWS); err != nil {
+		return err
+	}
+	// C3: herdr-core is a different runtime with a different notion of "where":
+	// a core terminal has labels, not a workspace object. The same rule applies
+	// (name the one place writing is allowed, or writing is off), with its own
+	// flag, because one flag naming two runtimes' coordinates would be a lie.
+	if err := applyCoreProbeWorkspace(opened, coreWS); err != nil {
 		return err
 	}
 
@@ -271,6 +281,19 @@ func cmdServe(ctx context.Context, args []string) error {
 		}
 	}
 	for _, o := range opened {
+		if c, ok := o.a.(*coreagent.Adapter); ok {
+			fmt.Fprintf(os.Stderr, "channel: %s (herdr-core)\n", c.Channel())
+			// D0 rule 8, same question as for the TUI: can this channel be
+			// written to, and where?
+			if ws, writable := c.Scope(); writable {
+				fmt.Fprintf(os.Stderr, "write:   terminal.send only into a terminal labelled %s=%s (any other terminal is refused)\n",
+					coreagent.WorkspaceLabel, ws)
+			} else {
+				fmt.Fprintln(os.Stderr, "write:   refused (no --herdr-core-probe-workspace; herdr-core terminals are read-only here)")
+			}
+		}
+	}
+	for _, o := range opened {
 		if p, ok := o.a.(interface{ Path() string }); ok {
 			fmt.Fprintf(os.Stderr, "source:  %s (read-only)\n", p.Path())
 		}
@@ -395,6 +418,29 @@ func applyProbeWorkspace(opened []servedAgent, ws string) error {
 	return nil
 }
 
+// applyCoreProbeWorkspace is applyProbeWorkspace for herdr-core (C3). The
+// workspace is carried as a terminal label, not a herdr workspace id, so it gets
+// its own flag: a person who passed the TUI's workspace id here would otherwise
+// get a hub that silently types nowhere.
+func applyCoreProbeWorkspace(opened []servedAgent, ws string) error {
+	ws = strings.TrimSpace(ws)
+	if ws == "" {
+		return nil
+	}
+	set := 0
+	for _, o := range opened {
+		if c, ok := o.a.(*coreagent.Adapter); ok {
+			c.ProbeWorkspace = ws
+			set++
+		}
+	}
+	if set == 0 {
+		return fmt.Errorf("serve: --herdr-core-probe-workspace %q was given but no herdr-core agent is served "+
+			"(add --agent herdr-core); the flag only scopes herdr-core's write side", ws)
+	}
+	return nil
+}
+
 // servedBackend wires one adapter into the hub surface and reports what the
 // push feed actually did.
 //
@@ -417,6 +463,14 @@ func servedBackend(watchCtx context.Context, a agent.Adapter) (hub.Backend, stri
 	// refusal stays as the second line of defence for any other caller.
 	if h, ok := a.(*herdr.Adapter); ok && strings.TrimSpace(h.ProbeWorkspace) == "" {
 		hb.Sender = nil
+	}
+	// C3: same rule for herdr-core. A hub whose core has no probe workspace
+	// must report `send:false` instead of offering a composer that can only
+	// fail; the adapter's own refusal stays as the second line of defence.
+	if c, ok := a.(*coreagent.Adapter); ok {
+		if _, writable := c.Scope(); !writable {
+			hb.Sender = nil
+		}
 	}
 
 	eventsLine := "off (this adapter has no push feed)"

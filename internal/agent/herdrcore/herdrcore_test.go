@@ -207,16 +207,21 @@ func TestListLimitStopsAtLimit(t *testing.T) {
 	}
 }
 
-// C2 declares list and read, and nothing else. An undeclared capability is the
-// difference between "no button" and "a button that always fails"; read_test.go
-// covers the read half.
-func TestCapabilitiesAreListAndRead(t *testing.T) {
+// C3 declares list, read and send, and nothing else. An undeclared capability is
+// the difference between "no button" and "a button that always fails"; send is
+// declared because it exists, and it stays gated on the probe workspace (see
+// send_test.go). Watch is still undeclared: the core's event subscription is a
+// later milestone.
+func TestCapabilitiesAreListReadAndSend(t *testing.T) {
 	a, err := Open("/tmp/unused.sock")
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if got := a.Capabilities(); got != agent.CapList|agent.CapRead {
-		t.Fatalf("capabilities = %s, want list+read", got)
+	if got := a.Capabilities(); got != agent.CapList|agent.CapRead|agent.CapSend {
+		t.Fatalf("capabilities = %s, want list+read+send", got)
+	}
+	if got := a.Capabilities(); got&agent.CapWatch != 0 {
+		t.Fatalf("capabilities = %s, want watch still undeclared", got)
 	}
 	// The core keeps no searchable history of a screen, so search stays refused
 	// rather than answering an empty hit list that reads as "no matches".

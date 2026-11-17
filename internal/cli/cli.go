@@ -169,11 +169,12 @@ its own terminals, spoken to over OpenRPC on its own socket
 ($XDG_RUNTIME_DIR/herdr-core/<session>.sock, or $HC_SOCKET). It is a separate
 adapter from the TUI because the two runtimes do not share agents
 (docs/PLAN.md §1.1). --agent hc is the same adapter under the binary's own name.
-This build probes the core, lists terminals and reads one (the screen plus
-history, a snapshot rather than a log — milestones C1/C2); typing into one (C3)
-is not implemented and says so. A core
-that is not running fails with the command that starts one — roost never starts
-a core and never writes herdr-core's config.
+This build probes the core, lists terminals, reads one (the screen plus history,
+a snapshot rather than a log — milestones C1/C2) and types into one (C3). The
+write is gated: roost only sends to a terminal whose roost-workspace label
+equals the --probe-workspace value, because a core terminal is a program a person
+is working in. A core that is not running fails with the command that starts one
+— roost never starts a core and never writes herdr-core's config.
 
 There are two different --agent flags: on the commands that read an agent
 directly it picks the local adapter (hermes|codex|herdr|herdr-core|claude); on the commands

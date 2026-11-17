@@ -206,7 +206,12 @@ func connectCore(ctx context.Context, cf commonFlags) error {
 				// Read is `terminal.read`: the screen plus history, which is a
 				// snapshot of a screen — there is no message log to replay.
 				"read": "terminal.read: screen + 200 lines of history (a snapshot, not a log)",
-				"send": "not implemented in this build (milestone C3)",
+				// C3: send exists now, and it is gated on a label the caller had
+				// to put on the terminal. The note says which label, because
+				// "send is supported" without the gate would read as "any
+				// terminal is a target".
+				"send": "terminal.send: paste + enter, waits for the turn; only into a terminal labelled " +
+					coreagent.WorkspaceLabel + "=<workspace> (--probe-workspace)",
 			},
 		})
 	}
@@ -220,7 +225,12 @@ func connectCore(ctx context.Context, cf commonFlags) error {
 		fmt.Printf("  %-10s %-8s %s\n", s.ID, s.Status, s.Title)
 	}
 	fmt.Printf("read:       terminal.read — screen + 200 lines of history, snapshot (not a log)\n")
-	fmt.Printf("send:       not implemented in this build (milestone C3)\n")
+	if ws, writable := core.Scope(); writable {
+		fmt.Printf("send:       terminal.send — only into a terminal labelled %s=%s\n", coreagent.WorkspaceLabel, ws)
+	} else {
+		fmt.Printf("send:       terminal.send exists, but refused here: no --probe-workspace "+
+			"(roost only types into a terminal labelled %s=<workspace>)\n", coreagent.WorkspaceLabel)
+	}
 	return nil
 }
 
@@ -415,7 +425,7 @@ func cmdSend(ctx context.Context, args []string) error {
 	fs.StringVar(&source, "source", hermes.DefaultSource, "session source label for --new (roost falls back if the gateway refuses it)")
 	fs.BoolVar(&stream, "stream", false, "emit JSONL: one event per native frame, as it arrives")
 	fs.DurationVar(&timeout, "timeout", hermes.DefaultTimeout, "hard limit for the remote turn")
-	fs.StringVar(&probeWS, "probe-workspace", "", "herdr only: the workspace id whose panes roost may type into (required for --agent herdr)")
+	fs.StringVar(&probeWS, "probe-workspace", "", "herdr/herdr-core only, required for both: the one workspace roost may type into (herdr: a workspace id; herdr-core: the value of the terminal's roost-workspace label)")
 	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
@@ -447,13 +457,23 @@ func cmdSend(ctx context.Context, args []string) error {
 			jsonOut:    cf.json,
 		})
 	}
-	// herdr types into a live pane, so the workspace that may be typed into has
-	// to be named before anything is opened. Refusing here (not in the adapter)
-	// means a mistaken invocation runs no herdr command at all.
-	if cf.agent == herdr.AgentName && strings.TrimSpace(probeWS) == "" {
-		return errors.New("send: --agent herdr requires --probe-workspace <workspace_id>: " +
-			"roost only types into a pane inside a workspace created for a test, and a pane in the " +
-			"workspace you are working in is never a target (docs/PRINCIPLES.md rule 6)")
+	// herdr (both runtimes) types into a live terminal, so the workspace that may
+	// be typed into has to be named before anything is opened. Refusing here (not
+	// in the adapter) means a mistaken invocation runs no herdr command at all.
+	switch cf.agent {
+	case herdr.AgentName:
+		if strings.TrimSpace(probeWS) == "" {
+			return errors.New("send: --agent herdr requires --probe-workspace <workspace_id>: " +
+				"roost only types into a pane inside a workspace created for a test, and a pane in the " +
+				"workspace you are working in is never a target (docs/PRINCIPLES.md rule 6)")
+		}
+	case coreagent.AgentName, coreagent.AliasName:
+		if strings.TrimSpace(probeWS) == "" {
+			return errors.New("send: --agent herdr-core requires --probe-workspace <workspace>: " +
+				"roost only types into a terminal labelled `" + coreagent.WorkspaceLabel + "=<workspace>` " +
+				"(hc run --label " + coreagent.WorkspaceLabel + "=<workspace> …); a terminal you are working " +
+				"in is never a target (docs/PRINCIPLES.md rule 6)")
+		}
 	}
 
 	a, closeFn, err := openFor(cf)
@@ -471,7 +491,10 @@ func cmdSend(ctx context.Context, args []string) error {
 	if !ok {
 		return fmt.Errorf("send: agent %q has no sending channel", a.Name())
 	}
-	if h, ok := a.(*herdr.Adapter); ok {
+	switch h := a.(type) {
+	case *herdr.Adapter:
+		h.ProbeWorkspace = probeWS
+	case *coreagent.Adapter:
 		h.ProbeWorkspace = probeWS
 	}
 
@@ -493,6 +516,7 @@ func cmdSend(ctx context.Context, args []string) error {
 
 	res, err := sender.Send(ctx, req)
 	reportChannel(a)
+	reportCoreChannel(a)
 	if res != nil && res.SessionID != "" {
 		fmt.Fprintf(os.Stderr, "session_id: %s (via %s)\n", res.SessionID, res.SessionFrom)
 	}

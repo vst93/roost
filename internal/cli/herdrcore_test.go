@@ -1,11 +1,15 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 
+	"github.com/vst93/roost/internal/agent/herdr"
+	coreagent "github.com/vst93/roost/internal/agent/herdrcore"
 	"github.com/vst93/roost/internal/herdrcore/hctest"
+	"github.com/vst93/roost/internal/proto"
 )
 
 // hcCore is a fake herdr-core with two terminals and the method list a real
@@ -42,6 +46,40 @@ func hcCore(t *testing.T) *hctest.Core {
 						"cwd": "/srv/app", "created_ms": 1700000001000,
 						"status": map[string]any{"state": "blocked", "app": "codex"},
 					},
+				},
+			}, nil
+		case "terminal.get":
+			// C3: the workspace check reads the terminal's labels from the core.
+			var p struct {
+				Terminal string `json:"terminal"`
+			}
+			_ = json.Unmarshal(params, &p)
+			if p.Terminal != "t1" && p.Terminal != "t2" {
+				return nil, &hctest.Error{
+					Code: -32000, Message: "no terminal \"" + p.Terminal + "\"",
+					Kind: "not_found", Hint: "see `hc ls --all`",
+				}
+			}
+			labels := map[string]string{}
+			if p.Terminal == "t1" {
+				// t1 is the probe terminal; t2 belongs to the user.
+				labels["roost-workspace"] = "ws-probe"
+			}
+			return map[string]any{
+				"address": p.Terminal, "name": "build", "state": "live", "labels": labels,
+			}, nil
+		case "terminal.send":
+			// hc 0.1.21's SendResult with wait (docs/M151-C3.md §2.1).
+			var p struct {
+				Terminal string `json:"terminal"`
+				Text     string `json:"text"`
+			}
+			_ = json.Unmarshal(params, &p)
+			return map[string]any{
+				"started": true, "status": "idle", "turn": 0,
+				"wait": map[string]any{
+					"terminal": p.Terminal, "ended": true, "reason": "status",
+					"status": "done", "turn": 1, "exit_code": nil,
 				},
 			}, nil
 		case "terminal.read":
@@ -151,12 +189,13 @@ func TestConnectAgentHerdrCore(t *testing.T) {
 	if len(got.Sessions) != 2 {
 		t.Fatalf("sessions = %d, want 2", len(got.Sessions))
 	}
-	// C2 made read real; send is still a named milestone, never a silent gap.
+	// C2 made read real, C3 made send real: the note has to say *how* send is
+	// gated, because "send: supported" alone would read as "any terminal".
 	if !strings.Contains(got.Notes["read"], "snapshot") {
 		t.Fatalf("notes = %v, want read to say what a screen dump is", got.Notes)
 	}
-	if !strings.Contains(got.Notes["send"], "C3") {
-		t.Fatalf("notes = %v, want send's milestone named", got.Notes)
+	if !strings.Contains(got.Notes["send"], "roost-workspace") {
+		t.Fatalf("notes = %v, want send's gate named", got.Notes)
 	}
 }
 
@@ -280,5 +319,138 @@ func TestHerdrCoreIsNotHerdrTUI(t *testing.T) {
 		return Run([]string{"sessions", "--agent", "herdr", "--json"})
 	}); err == nil {
 		t.Fatal("--agent herdr answered with a herdr-core socket present")
+	}
+}
+
+// TestSendAgentHerdrCoreWithoutProbeWorkspaceRefusesBeforeIO is C3's first line:
+// a `send --agent herdr-core` that names no workspace must fail before an
+// adapter is opened, so a mistaken invocation types nothing anywhere.
+func TestSendAgentHerdrCoreWithoutProbeWorkspaceRefusesBeforeIO(t *testing.T) {
+	core := hcCore(t)
+	t.Setenv("HC_SOCKET", core.Path)
+
+	_, err := captureStdout(t, func() error {
+		return Run([]string{"send", "--agent", "herdr-core", "--id", "t1", "--text", "hi"})
+	})
+	if err == nil {
+		t.Fatal("send: want a refusal without --probe-workspace, got nil")
+	}
+	if !strings.Contains(err.Error(), "--probe-workspace") || !strings.Contains(err.Error(), "roost-workspace") {
+		t.Fatalf("err = %v, want the flag and the label named", err)
+	}
+	if frames := core.Frames(); len(frames) != 0 {
+		t.Fatalf("frames = %v, want no I/O before the refusal", frames)
+	}
+}
+
+// TestSendAgentHerdrCoreDeliversOneTurn is C3 on the CLI: the flag reaches the
+// adapter, the workspace check passes for the labelled terminal, and the answer
+// is the program's screen.
+func TestSendAgentHerdrCoreDeliversOneTurn(t *testing.T) {
+	core := hcCore(t)
+	t.Setenv("HC_SOCKET", core.Path)
+
+	out, err := captureStdout(t, func() error {
+		return Run([]string{"send", "--agent", "herdr-core", "--id", "t1", "--text", "2+2?",
+			"--probe-workspace", "ws-probe", "--json"})
+	})
+	if err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	var events []proto.SendEvent
+	if err := json.Unmarshal([]byte(out), &events); err != nil {
+		t.Fatalf("send --json: %v (out=%q)", err, out)
+	}
+	if len(events) != 3 {
+		t.Fatalf("events = %d (%s), want 3", len(events), out)
+	}
+	if events[0].Type != proto.EventUserMessage || events[0].Text != "2+2?" {
+		t.Fatalf("event[0] = %+v, want the typed text", events[0])
+	}
+	if !strings.Contains(events[1].Text, "[terminal] ") {
+		t.Fatalf("event[1].text = %q, want the screen marker", events[1].Text)
+	}
+	// The wire order is the gate: the workspace is read from the core before the
+	// text is typed.
+	var order []string
+	for _, f := range core.Frames() {
+		switch {
+		case strings.Contains(f, "terminal.get"):
+			order = append(order, "get")
+		case strings.Contains(f, "terminal.send"):
+			order = append(order, "send")
+		}
+	}
+	if strings.Join(order, ",") != "get,send" {
+		t.Fatalf("frames = %v, want the workspace checked before the send", order)
+	}
+}
+
+// TestSendAgentHerdrCoreRefusesTheUsersTerminal: the terminal the core reports
+// without the probe label is refused, and nothing is typed into it.
+func TestSendAgentHerdrCoreRefusesTheUsersTerminal(t *testing.T) {
+	core := hcCore(t)
+	t.Setenv("HC_SOCKET", core.Path)
+
+	_, err := captureStdout(t, func() error {
+		return Run([]string{"send", "--agent", "herdr-core", "--id", "t2", "--text", "hi",
+			"--probe-workspace", "ws-probe"})
+	})
+	if err == nil || !strings.Contains(err.Error(), "not the probe workspace") {
+		t.Fatalf("err = %v, want the workspace mismatch named", err)
+	}
+	for _, f := range core.Frames() {
+		if strings.Contains(f, "terminal.send") {
+			t.Fatalf("frames = %v, want no send to the user's terminal", core.Frames())
+		}
+	}
+}
+
+// TestServeHerdrCoreWithoutProbeWorkspaceDoesNotAdvertiseSend is C3's hub half:
+// a hub whose core has no probe workspace must report send:false instead of
+// offering a composer that can only fail (the same rule as M146 for the TUI).
+func TestServeHerdrCoreWithoutProbeWorkspaceDoesNotAdvertiseSend(t *testing.T) {
+	a, err := coreagent.Open("")
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	hb, _ := servedBackend(context.Background(), a)
+	if hb.Sender != nil {
+		t.Fatalf("a hub with no --herdr-core-probe-workspace was wired as a sender (%T)", hb.Sender)
+	}
+
+	if err := applyCoreProbeWorkspace([]servedAgent{{name: "herdr-core", a: a}}, " ws-probe "); err != nil {
+		t.Fatalf("applyCoreProbeWorkspace: %v", err)
+	}
+	hb, _ = servedBackend(context.Background(), a)
+	if hb.Sender == nil {
+		t.Fatal("a hub with --herdr-core-probe-workspace was not wired as a sender")
+	}
+	if ws, writable := a.Scope(); !writable || ws != "ws-probe" {
+		t.Fatalf("Scope = (%q, %v), want the trimmed ws-probe and writable", ws, writable)
+	}
+}
+
+// TestServeRefusesCoreProbeWorkspaceWithoutCore: a flag that would do nothing is
+// refused, not ignored.
+func TestServeRefusesCoreProbeWorkspaceWithoutCore(t *testing.T) {
+	err := applyCoreProbeWorkspace(nil, "ws-probe")
+	if err == nil || !strings.Contains(err.Error(), "no herdr-core agent is served") {
+		t.Fatalf("err = %v, want the flag refused", err)
+	}
+}
+
+// TestServeCoreProbeWorkspaceIsNotTheTUIWorkspace: the two runtimes' flags are
+// not interchangeable, and passing one must not silently scope the other.
+func TestServeCoreProbeWorkspaceIsNotTheTUIWorkspace(t *testing.T) {
+	tui, err := herdr.Open("")
+	if err != nil {
+		t.Fatalf("herdr.Open: %v", err)
+	}
+	if err := applyCoreProbeWorkspace([]servedAgent{{name: "herdr", a: tui}}, "ws-probe"); err == nil {
+		t.Fatal("a herdr TUI adapter was scoped by the herdr-core flag")
+	}
+	if strings.TrimSpace(tui.ProbeWorkspace) != "" {
+		t.Fatalf("tui.ProbeWorkspace = %q, want untouched", tui.ProbeWorkspace)
 	}
 }

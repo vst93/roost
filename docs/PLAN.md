@@ -1,6 +1,6 @@
 # roost — 默认 Hermes、双接 herdr 的跨平台客户端：调研与实施规划
 
-> 日期：2026-11-17 · 状态：定位已定稿，Codex 自建进程已删除，只读入口按能力位禁用；远端 Hermes send / search / interrupt 与 herdr TUI list / read 已验。core 独立接入尚需实现与验收；本地隔离 Hermes smoke、herdr TUI prompt 与真窗口仍待验，定位验收完成前继续暂停新功能；证据见 [定位验收清单](POSITIONING.md#实施与验收状态2026-11-17)，已交付见 §10
+> 日期：2026-11-17 · 状态：定位已定稿，Codex 自建进程已删除，只读入口按能力位禁用；远端 Hermes send / search / interrupt 与 herdr TUI list / read 已验。herdr-core 的探测/列表/读/发已按 C1–C3 交付（真 `hc 0.1.21`），窗口双通道 C4 尚需实现；本地隔离 Hermes smoke、herdr TUI prompt 与真窗口仍待验，定位验收完成前继续暂停新功能；证据见 [定位验收清单](POSITIONING.md#实施与验收状态2026-11-17)，已交付见 §10
 > 仓库：`vst93/roost`（私有）· 许可：MIT
 
 **一句话定位**：Alma 那样的客户端，默认接 Hermes，照旧双接 herdr（TUI + core）；只做「看 + 回」，不托管任何 agent，其他 agent 直连只读历史、回复经已有 herdr pane（2026-11-17 定稿，见 [POSITIONING.md](POSITIONING.md)）。
@@ -69,7 +69,7 @@ Herdr TUI socket / herdr-core（OpenRPC）双接入并遥控已有 pane；其他
 不由 roost 启动或接管进程。D0 增加结构性判据：源码不得启动 agent 二进制，进程树中也不得出现 agent 二进制。
 R1–R3 已交付，提交与范围固定在 [已完成轮次与接续边界](POSITIONING.md#已完成轮次与接续边界)；
 重复收到任务书时从未完成项接续，不重做定位、删除或能力位收口。R4 / R5 补齐探针，实机验收仍有缺口，
-见 [定位验收清单](M131-R25.md#实施与验收状态2026-11-17)，各项标明证据轮次、覆盖范围与待验条件；[Codex 只读对拍命令](POSITIONING.md#复跑-codex-只读对拍)固定删除前基线并可独立复跑。Hermes 启动超时先做[无安装预检](POSITIONING.md#hermes-运行环境无安装预检)，不得为验收修改用户安装或反复重试；R10 复用用户指定的既有远端，通过官方 API 在专用新会话完成 send / search / interrupt，保留本地隔离 smoke 缺口。R11 核查确认 herdr-core 独立适配与装配已在 M149-C1 起步（探测 + 只读列表，真 `hc 0.1.21` 取证），读/发仍待 C2/C3；双接入要求保持，不以 TUI 代替 core。定位收口前继续暂停新功能，不重做已交付项。
+见 [定位验收清单](M131-R25.md#实施与验收状态2026-11-17)，各项标明证据轮次、覆盖范围与待验条件；[Codex 只读对拍命令](POSITIONING.md#复跑-codex-只读对拍)固定删除前基线并可独立复跑。Hermes 启动超时先做[无安装预检](POSITIONING.md#hermes-运行环境无安装预检)，不得为验收修改用户安装或反复重试；R10 复用用户指定的既有远端，通过官方 API 在专用新会话完成 send / search / interrupt，保留本地隔离 smoke 缺口。R11 核查确认 herdr-core 独立适配与装配已在 M149-C1 起步（探测 + 只读列表，真 `hc 0.1.21` 取证），M150-C2 补上读、M151-C3 补上发（`terminal.send` + `roost-workspace` 标签硬校验）；窗口双通道与事件订阅（C4）仍待，双接入要求保持，不以 TUI 代替 core。定位收口前继续暂停新功能，不重做已交付项。
 
 默认选择补充（[R12](M118-R12.md)）：直连命令与 `serve` 缺省接 Hermes；带 `--hub` 的命令缺省沿用该 hub 的主 agent，显式 `--agent NAME` 选择已挂载连接，不能将「默认 Hermes」理解为覆盖 hub 主 agent 或只读能力限制。
 
@@ -109,7 +109,7 @@ clients：Asuka 一套 Go 代码，桌面 / Web / 移动端
 已有服务 / 只读历史（直连与 hub 沿用同一能力边界）
   ├── Hermes：默认，官方 REST + JSON-RPC WS
   ├── herdr TUI：已有运行时，显式选 pane + 校验 workspace 后可回
-  ├── herdr-core：独立 OpenRPC 接入已起步（M149-C1：探测 + 只读列表），读/发未实现
+  ├── herdr-core：独立 OpenRPC 接入（M149-C1 探测 + 列表 / M150-C2 读 / M151-C3 发），窗口双通道（C4）未做
   └── Codex / Claude：只读历史；pi 目前仅经 herdr
 
 roost / roostd 不托管 agent；hub 不由 app 自动拉起。
@@ -130,7 +130,7 @@ roost / roostd 不托管 agent；hub 不由 app 自动拉起。
 |---|---|---|
 | Hermes | 连接用户独立运行的官方 REST + JSON-RPC WS 服务，承担完整交互面；不由 roost 启动服务或 agent | 已接入，实机覆盖范围见定位验收清单 |
 | herdr TUI | 读取已有 pane；用户显式选定 pane 且 workspace 校验通过后，经 herdr 自己的接口回复 | 已接入，独立测试 pane 的 prompt 待验 |
-| herdr-core | 独立 OpenRPC 运行时，遵守相同的显式目标与不托管边界 | 适配器已装配（M149-C1）：能力探测 + 只读列表；读/发待 C2/C3 |
+| herdr-core | 独立 OpenRPC 运行时，遵守相同的显式目标与不托管边界 | 适配器已装配：探测 + 列表（C1）、读（C2）、经 `roost-workspace` 标签校验的发（C3）；窗口双通道与事件订阅（C4）待做 |
 | Codex / Claude | 直接读取历史，保留 `List` / `Read` / `Expand`；不提供直接发送、新建或续发 | 已有只读适配器 |
 | pi | 目前仅通过已有 herdr pane 接入 | 无原生适配器，不承诺新增 |
 
@@ -468,3 +468,4 @@ roost/
 | **M148-F6** | 503 的修法从侧栏一行不可复制的灰字变成主区可复制的命令块：hub 错误信封新增 `command`（裸命令，与 `hint` 的散文并存），401 的命令从「启动 hub」（hub 明明在跑）改成 `cat <token 文件>`，并修掉「真 hub 的 503 body 引用上游 `connection refused` 被字符串兜底误判成 unreachable、导致 503 从未进过窗口」的 bug | `git log -1 --format=%h --grep=M148-F6` | 真 hub + 真 Xvfb + 真 GTK 窗口 ×3 + 真 X11 剪贴板：`DESKTOP_CONNECT_SMOKE=PASS`（503/401/不可达三态 Copy 各得到对应命令，均过 `bash -n`），连跑两次一致；新增 5 条单测、5 个变体全部去牙变红；Go 门禁 12 包全绿、`state.db` 0；F6 第 1 轮，认证切换即时生效与 token 粘贴即连仍欠，见 [M148-F6](M148-F6.md) |
 | **M149-C1** | herdr-core（`hc`）独立接入的第一个切片：`internal/herdrcore` 是 OpenRPC 传输（`$HC_SOCKET` → `$XDG_RUNTIME_DIR/herdr-core/<session>.sock`，一条连接多路复用、按 id 派发、断线重拨、`data.kind`/`data.hint` 保留），`internal/agent/herdrcore` 是适配器（`hello` 能力探测 + `terminal.list` 只读列表 + OSC 7501 → D2 五态，`error`→`blocked`、没报过→`unknown`）；`--agent herdr-core`（别名 `hc`）与 `connect --agent herdr-core` 接上 CLI；`Capabilities()` 只有 `list`，`transcript`/`search` 明确拒绝并点名 C2/C3。这是 F4 的 core 半，与 TUI 半（M145/M146）是两套运行时 | 见本节提交 | 真 `hc 0.1.21`（官方脚本 `HC_INSTALL_DIR=/tmp/roost-hc/bin` 装，未碰 `~/.config/herdr-core`）起真 core：OpenRPC `hello`/`terminal.list`/`terminal.get`/错误帧原文贴出，`roostd connect`/`sessions` 列 6 个真终端且 working/blocked 正确；`HERDR_CORE_SMOKE=PASS 33/33`（含 `--real-model`：`hc run --bg pi` 一轮回 `CORE_OK`，`hc read` 读到）；真 Xvfb 窗口 + 真 hub：`DESKTOP_HERDR_CORE_SMOKE=PASS`，侧栏 OCR 读到 `Needs you/reviewer`、`Working/builder`、每行 `herdr-core`；Go 门禁 678 passed/19 包、`state.db` 0；读/发（C2/C3）与事件订阅仍欠，见 [M149-C1](M149-C1.md) |
 | **M150-C2** | herdr-core 的读：`transcript --agent herdr-core` 走 `terminal.read`，把一个终端的**屏幕 + 200 行历史**作为一条事件交出来，并在事件首行写明来源（`screen`/`history`/`stitched`、`complete`、`why`、`a snapshot, not a log`）——屏幕没有消息边界/角色/时间，编一个就是撒谎；游标在交付后饱和（屏幕不是追加日志，第二次读为空而不是重复），空屏幕不推进游标（程序稍后画出来还能读到）；`Capabilities()` 加 `read`，`send` 仍不声明；core 答 `not_found` 的终端是 `*agent.NoSession`（hub 404 而不是 502），且「core 明明在答」时不再给 `hc server start` 的假修法（`HintApplies`），core 自己的 `data.hint` 保留 | 见本节提交 | 真 `hc 0.1.21` + 真终端：`terminal.read` 请求/响应原文（`{"complete":true,"how":"history","text":"screen:build"}`）、`roostd transcript` 一条事件带屏幕、`--since-id 1` 为空、未知终端 `not_found` 不再附带启动提示；`HERDR_CORE_SMOKE=PASS 45/45`（含 `--real-model` 一轮 `CORE_OK`、hub 的 404 判据、用户 herdr 树零变化）；真 Xvfb 窗口 + 真 hub + 点击侧栏行：`DESKTOP_HERDR_CORE_SMOKE=PASS`，OCR 读到 `[terminal t1 - screen + 200 lines of history - a snapshot, not a log]` 与 `READABLE FROM THE WINDOW`；Go 门禁 687 passed/19 包、`state.db` 0；发（C3）、窗口双通道与实时订阅仍欠，见 [M150-C2](M150-C2.md) |
+| **M151-C3** | herdr-core 的写：`internal/agent/herdrcore/send.go` 走 `terminal.send`（`wait:true` + `timeout`）把一个 prompt 打进一个终端，交三个事件（打进去的文本 / 屏幕 / core 的 turn 判定）；workspace 在 core 里只能是**标签**（core 没有 workspace 对象），所以 `--probe-workspace` 匹配的是终端的 `roost-workspace` 值，校验问 `terminal.get` 而不是客户端手里的列表，没有标签/不在 workspace/已 finished 一律拒且**零字节写入**；`wait.ended=false`（timeout）、`not_started`、`exit` 分别报而不是当成回复；CLI 在开适配器之前就拒无 `--probe-workspace` 的调用，`serve --herdr-core-probe-workspace` 没给就不广告 `send`（同 M146 对 TUI 的规则），`Capabilities()` 加 `send`（仍无 `watch`） | 见本节提交 | 真 `hc 0.1.21` + 真终端：`terminal.send` 请求/响应原文（`wait.ended:true`、`turn:2`）、两条拒（无 flag 零 I/O / 无标签终端）之后 `terminal.read` 逐字节不变、hub `send:false`→`send:true`→POST 真打字；`HERDR_CORE_SMOKE=PASS 62/62`（含 `--real-model`：roostd 把 prompt 打进一个**真 pi 的交互终端**，模型回 `CORE_SEND_OK`，roost 自己再读同一终端读到）；`DESKTOP_HERDR_CORE_SMOKE=PASS`（窗口侧无 probe workspace 时 `send:false`）；Go 门禁 704 passed/19 包、`state.db` 0；窗口双通道与实时订阅（C4）仍欠，见 [M151-C3](M151-C3.md) |

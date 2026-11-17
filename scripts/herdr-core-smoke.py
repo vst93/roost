@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """herdr-core (hc) smoke: prove roost's core adapter against a *real* core.
 
-Milestone C1 (docs/M149-C1.md). What this script does, in order:
+Milestones C1–C3 (docs/M149-C1.md, docs/M150-C2.md, docs/M151-C3.md). What
+this script does, in order:
 
   1. finds `hc` (herdr-core). Nothing is installed by this script: if `hc` is
      missing it prints the official install line and exits 3. Install it into an
@@ -155,7 +156,37 @@ def main():
         print("  core:", json.dumps(core["core"]), "version", core["version"])
 
         # --- 3. real terminals with real 7501 reports ----------------------
-        def pane(name, state_word):
+        def turn_pane(name, label=None):
+            """A real terminal that behaves like a program waiting for a prompt.
+
+            `terminal.send` waits for the turn this send started, and a turn only
+            ends when the program stops working. A program that just sleeps never
+            reports `working`, so the core answers `reason: timeout` — which is
+            the honest answer for it and the wrong fixture for C3. This one reads
+            a line, reports working, runs it, prints the output, reports idle.
+            """
+            script = os.path.join(work, name + ".sh")
+            with open(script, "w") as f:
+                f.write('#!/bin/sh\n'
+                        'printf "screen:{name}\\n"\n'
+                        'printf "\\033]7501;state=idle:app=roost-smoke\\007"\n'
+                        'while IFS= read -r line; do\n'
+                        '  printf "\\033]7501;state=working:app=roost-smoke\\007"\n'
+                        '  out=$(sh -c "$line" 2>&1)\n'
+                        '  printf "%s\\n" "$out"\n'
+                        '  printf "\\033]7501;state=idle:app=roost-smoke\\007"\n'
+                        'done\n'.format(name=name))
+            os.chmod(script, 0o755)
+            argv = [hc, "run", "--bg", "--name", name]
+            if label:
+                argv += ["--label", "roost-workspace=" + label]
+            argv.append(script)
+            out = run(argv, env, cwd=cwd)
+            if out.returncode != 0:
+                return None
+            return json.loads(out.stdout)
+
+        def pane(name, state_word, label=None):
             """A real terminal running a real program.
 
             state_word=None is a program that never speaks OSC 7501 at all — the
@@ -172,7 +203,13 @@ def main():
                 else:
                     f.write('#!/bin/sh\nprintf "screen:%s\\n"\nsleep 900\n' % name)
             os.chmod(script, 0o755)
-            out = run([hc, "run", "--bg", "--name", name, script], env, cwd=cwd)
+            argv = [hc, "run", "--bg", "--name", name]
+            if label:
+                # C3's gate is a label the creator put on the terminal; the core
+                # has no workspace object, so this is the only place it can live.
+                argv += ["--label", "roost-workspace=" + label]
+            argv.append(script)
+            out = run(argv, env, cwd=cwd)
             if out.returncode != 0:
                 return None
             return json.loads(out.stdout)
@@ -256,8 +293,8 @@ def main():
         check("probe reports the core's version", info["version"] == core["version"], info["version"])
         check("probe says list/read/send exist on the core",
               all(info["probe"].values()), json.dumps(info["probe"]))
-        check("probe says what a read is, and names send's milestone",
-              "snapshot" in info["notes"]["read"] and "C3" in info["notes"]["send"],
+        check("probe says what a read is, and how send is gated",
+              "snapshot" in info["notes"]["read"] and "roost-workspace" in info["notes"]["send"],
               json.dumps(info["notes"]))
 
         sessions = run([roostd, "sessions", "--agent", "herdr-core", "--json"], probe_env, cwd=cwd)
@@ -313,6 +350,153 @@ def main():
         check("reading an unknown terminal fails instead of answering an empty list",
               missing.returncode != 0 and "no-such-terminal" in (missing.stdout + missing.stderr),
               (missing.stdout + missing.stderr).strip()[:200])
+
+        # --- 4b1b. C3: sending into a core terminal -----------------------
+        #
+        # The gate is a label: a terminal carries `roost-workspace=<ws>` only if
+        # whoever created it said so (`hc run --label`). Two real terminals are
+        # started for this: one labelled with the probe workspace, one not — the
+        # second stands for "a terminal the user is working in".
+        probe_ws = "ws-roost-c3"
+        labelled = turn_pane("c3probe", label=probe_ws)
+        unlabelled = turn_pane("c3user")
+        check("a labelled and an unlabelled terminal start", all((labelled, unlabelled)),
+              json.dumps([labelled, unlabelled])[:200])
+
+        def screen_of(addr):
+            # rpc() hands back raw lines on purpose (the report prints them
+            # verbatim); a check that only needs the text parses them here.
+            got = rpc(sock, [{"jsonrpc": "2.0", "id": "rd", "method": "terminal.read",
+                              "params": {"terminal": addr, "lines": 20}}])
+            return json.loads(got[0])["result"]["text"]
+
+        if labelled and unlabelled:
+            lab_addr, user_addr = labelled["address"], unlabelled["address"]
+            # The baseline is the *painted* screen: a terminal that has not drawn
+            # anything yet answers "" and would make "the text did not arrive"
+            # trivially true.
+            deadline = time.time() + 20
+            while time.time() < deadline and not screen_of(user_addr).strip():
+                time.sleep(0.5)
+
+            # (a) without the flag, nothing is typed and nothing is dialled.
+            before_user = screen_of(user_addr)
+            no_flag = run([roostd, "send", "--agent", "herdr-core", "--id", user_addr,
+                           "--text", "echo MUST_NOT_APPEAR"], probe_env, cwd=cwd)
+            check("send without --probe-workspace is refused before any I/O",
+                  no_flag.returncode != 0 and "--probe-workspace" in no_flag.stderr,
+                  no_flag.stderr.strip()[:200])
+            after_user = screen_of(user_addr)
+            check("the refused send typed nothing",
+                  "MUST_NOT_APPEAR" not in after_user and after_user == before_user,
+                  json.dumps([before_user[-80:], after_user[-80:]]))
+
+            # (b) the user's terminal is refused even with a valid workspace:
+            # the check is on the core's own labels, not on the caller's claim.
+            wrong = run([roostd, "send", "--agent", "herdr-core", "--id", user_addr,
+                         "--text", "echo MUST_NOT_APPEAR", "--probe-workspace", probe_ws],
+                        probe_env, cwd=cwd)
+            check("sending to a terminal outside the probe workspace is refused",
+                  wrong.returncode != 0 and "not the probe workspace" in wrong.stderr,
+                  wrong.stderr.strip()[:220])
+            after_user2 = screen_of(user_addr)
+            check("the refused send typed nothing either",
+                  "MUST_NOT_APPEAR" not in after_user2 and after_user2 == before_user,
+                  json.dumps([before_user[-80:], after_user2[-80:]]))
+
+            # (c) the labelled terminal gets the text, and the answer is read back.
+            sent = run([roostd, "send", "--agent", "herdr-core", "--id", lab_addr,
+                        "--text", "echo CORE_SEND_OK", "--probe-workspace", probe_ws,
+                        "--timeout", "30s"], probe_env, cwd=cwd, timeout=90)
+            print("\n--- roostd send --agent herdr-core --id %s --probe-workspace %s ---" % (lab_addr, probe_ws))
+            print("stderr: " + sent.stderr.strip()[:400])
+            print("stdout (last 400): " + sent.stdout.strip()[-400:])
+            check("send exits 0", sent.returncode == 0,
+                  (sent.stdout or sent.stderr).strip()[:300])
+            check("the program in the probe terminal printed the answer",
+                  "CORE_SEND_OK" in screen_of(lab_addr),
+                  screen_of(lab_addr)[-200:])
+
+            # (d) the same over the wire, verbatim: the frames the adapter sent.
+            raw_send = rpc(sock, [{"jsonrpc": "2.0", "id": "c3s", "method": "terminal.send",
+                                   "params": {"terminal": lab_addr, "text": "echo RAW_FRAME_OK",
+                                              "wait": True, "timeout": 30}}], settle=60)
+            raw_send = [json.loads(line) for line in raw_send]
+            print("\n→ {\"jsonrpc\":\"2.0\",\"id\":\"c3s\",\"method\":\"terminal.send\","
+                  "\"params\":{\"terminal\":\"%s\",\"text\":\"echo RAW_FRAME_OK\",\"wait\":true,\"timeout\":30}}" % lab_addr)
+            print("← " + json.dumps(raw_send[0])[:400])
+            wire = raw_send[0].get("result", {})
+            check("terminal.send reports the turn it started (wait.ended)",
+                  wire.get("wait", {}).get("ended") is True, json.dumps(wire)[:200])
+            check("the raw frame's text also arrived", "RAW_FRAME_OK" in screen_of(lab_addr),
+                  screen_of(lab_addr)[-160:])
+
+            # (e) the hub side: send:false without the flag, and a real POST
+            # through the hub when it is scoped.
+            hub_token = "smoke-token-c3"
+            hub_port = 7898
+            unscoped = subprocess.Popen(
+                [roostd, "serve", "--agent", "herdr-core", "--listen", f"127.0.0.1:{hub_port}",
+                 "--token", hub_token],
+                env=probe_env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            )
+            try:
+                time.sleep(2)
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{hub_port}/api/v1/agents",
+                    headers={"Authorization": "Bearer " + hub_token},
+                )
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    agents_body = json.loads(resp.read())["agents"]
+                check("a core hub with no probe workspace advertises send:false",
+                      agents_body and agents_body[0].get("send") is False,
+                      json.dumps(agents_body)[:200])
+            finally:
+                unscoped.terminate()
+                try:
+                    unscoped.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    unscoped.kill()
+
+            hub_port2 = 7899
+            scoped = subprocess.Popen(
+                [roostd, "serve", "--agent", "herdr-core", "--listen", f"127.0.0.1:{hub_port2}",
+                 "--token", hub_token, "--herdr-core-probe-workspace", probe_ws],
+                env=probe_env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            )
+            try:
+                time.sleep(2)
+                req = urllib.request.Request(
+                    f"http://127.0.0.1:{hub_port2}/api/v1/agents",
+                    headers={"Authorization": "Bearer " + hub_token},
+                )
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    agents_body = json.loads(resp.read())["agents"]
+                check("a scoped core hub advertises send:true",
+                      agents_body and agents_body[0].get("send") is True,
+                      json.dumps(agents_body)[:200])
+                body = json.dumps({"text": "echo VIA_HUB_OK"}).encode()
+                post = urllib.request.Request(
+                    f"http://127.0.0.1:{hub_port2}/api/v1/sessions/{lab_addr}/send", data=body,
+                    headers={"Authorization": "Bearer " + hub_token, "Content-Type": "application/json"},
+                )
+                try:
+                    with urllib.request.urlopen(post, timeout=90) as resp:
+                        served = json.loads(resp.read())
+                    ok = any("VIA_HUB_OK" in (e.get("text") or "") for e in served.get("events", []))
+                except urllib.error.HTTPError as error:
+                    ok = False
+                    served = {"status": error.code, "body": error.read()[:200].decode(errors="replace")}
+                check("the hub types into the probe terminal and returns the screen",
+                      ok, json.dumps(served)[:250])
+                check("the hub's prompt really reached the program",
+                      "VIA_HUB_OK" in screen_of(lab_addr), screen_of(lab_addr)[-160:])
+            finally:
+                scoped.terminate()
+                try:
+                    scoped.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    scoped.kill()
 
         # --- 4b2. one real agent turn in a core terminal ------------------
         if real_model:
@@ -373,6 +557,46 @@ def main():
                           listed.get(addr, {}).get("status") == "unknown",
                           json.dumps(listed.get(addr, {}).get("status")))
 
+                # C3's own evidence: not a shell echoing a string, but a *real
+                # model* turn that roost typed into a real core terminal. The
+                # terminal is started interactively (no `-p`) so it is waiting
+                # for input, and labelled with the probe workspace so roost's
+                # gate lets it through. roostd sends, the core types, the model
+                # answers, roost reads the screen back.
+                interactive = run([hc, "run", "--bg", "--name", "real-send",
+                                   "--label", "roost-workspace=" + probe_ws,
+                                   pi, "--provider", provider, "--model", model],
+                                  agent_env, cwd=cwd, timeout=60)
+                check("an interactive agent terminal starts for the send",
+                      interactive.returncode == 0, interactive.stdout.strip()[:200])
+                live_addr = json.loads(interactive.stdout).get("address", "") if interactive.returncode == 0 else ""
+                if live_addr:
+                    # Let the TUI paint and settle: a send before the program is
+                    # ready types into a terminal that is still starting up.
+                    time.sleep(10)
+                    typed = run([roostd, "send", "--agent", "herdr-core", "--id", live_addr,
+                                 "--text", "reply with exactly: CORE_SEND_OK",
+                                 "--probe-workspace", probe_ws, "--timeout", "120s"],
+                                probe_env, cwd=cwd, timeout=180)
+                    print("\n--- roostd send into a real model's terminal (%s) ---" % live_addr)
+                    print("stderr: " + typed.stderr.strip()[:300])
+                    print("stdout (last 600): " + typed.stdout.strip()[-600:])
+                    check("roostd types into a real model's terminal", typed.returncode == 0,
+                          (typed.stdout or typed.stderr).strip()[-300:])
+                    answer = ""
+                    deadline = time.time() + 120
+                    while time.time() < deadline:
+                        got = run([hc, "read", live_addr, "--lines", "200"], agent_env, timeout=30)
+                        answer = got.stdout
+                        if "CORE_SEND_OK" in answer:
+                            break
+                        time.sleep(3)
+                    check("the real model answered the prompt roost typed", "CORE_SEND_OK" in answer,
+                          "\n".join(answer.strip().splitlines()[-4:]))
+                    check("roost's own read of the same terminal shows the answer",
+                          "CORE_SEND_OK" in screen_of(live_addr),
+                          screen_of(live_addr)[-200:])
+
         # --- 4c. the two herdr runtimes stay separate ---------------------
         tui = dict(env)
         tui["HERDR_BIN"] = "/bin/false"
@@ -406,8 +630,14 @@ def main():
             )
             with urllib.request.urlopen(req, timeout=10) as resp:
                 body = json.loads(resp.read())
-            check("hub lists the core's terminals", len(body["sessions"]) == len(addrs),
-                  f'{len(body["sessions"])} vs {len(addrs)}')
+            # The C3 terminals were started after `addrs` was captured, so the
+            # comparison is against what the core lists *now*.
+            live_now = json.loads(rpc(sock, [{
+                "jsonrpc": "2.0", "id": "ls2", "method": "terminal.list", "params": {"all": False},
+            }])[0])["result"]["terminals"]
+            check("hub lists the core's terminals",
+                  sorted(s["id"] for s in body["sessions"]) == sorted(t["address"] for t in live_now),
+                  f'{len(body["sessions"])} vs {len(live_now)}')
             agents = urllib.request.Request(
                 f"http://127.0.0.1:{port}/api/v1/agents",
                 headers={"Authorization": "Bearer " + token},
