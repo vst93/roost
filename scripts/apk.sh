@@ -190,20 +190,32 @@ fi
 
 mkdir -p "$out"
 apk="$out/roost-$version.apk"
-rm -f "$apk"
+[ ! -d "$apk" ] || die "APK output is a directory: $apk"
+# Keep the previous release until the new one has passed every check. Staging
+# beside the destination keeps the final rename on the same filesystem.
+apk_stage=$(mktemp -d "$out/.roost-apk-XXXXXX")
+trap 'rm -rf "$apk_stage"' EXIT
+staged_apk="$apk_stage/roost-$version.apk"
 "$apksigner" sign \
 	--ks "$ks" --ks-pass pass:roostandroid --key-pass pass:roostandroid --ks-key-alias roost \
 	--min-sdk-version 26 --max-sdk-version 35 \
-	--out "$apk" "$aligned"
+	--v4-signing-enabled false \
+	--out "$staged_apk" "$aligned"
 
-# --- 5. say what it actually is --------------------------------------------
+# --- 5. check before publishing -------------------------------------------
 
 say "verifying"
-"$apksigner" verify --verbose --print-certs "$apk" 2>&1 | sed -n '1,6p' | sed 's/^/  /'
+"$apksigner" verify --verbose --print-certs "$staged_apk" 2>&1 | sed -n '1,6p' | sed 's/^/  /'
 say "package:"
-"$aapt2" dump badging "$apk" 2>/dev/null | sed -n '1,6p' | sed 's/^/  /'
+"$aapt2" dump badging "$staged_apk" 2>/dev/null | sed -n '1,6p' | sed 's/^/  /'
 say "contents:"
-unzip -l "$apk" | grep -E 'classes.dex|index.html|\.wasm$|AndroidManifest' | sed 's/^/  /'
+unzip -l "$staged_apk" | grep -E 'classes.dex|index.html|\.wasm$|AndroidManifest' | sed 's/^/  /'
+mv -f "$staged_apk" "$apk"
+# v4 is only for incremental installs, not the distributed APK. Remove an old
+# sidecar after success so it cannot claim to describe the replacement APK.
+rm -f "$apk.idsig"
+rm -rf "$apk_stage"
+trap - EXIT
 say "apk: $apk ($(du -h "$apk" | cut -f1), $(stat -c %s "$apk") bytes)"
 say "install (USB debugging on, phone plugged in):"
 say "  adb install -r $(printf '%q' "$apk")"

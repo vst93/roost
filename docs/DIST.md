@@ -148,8 +148,12 @@ APK 的 `versionName` 取自 `app/asuka.json`，`versionCode` 取构建机当天
 没有另设发布序号。构建末尾的 `aapt2 dump badging` 会显示 APK 实际写入的版本，见 [M134-D18](M134-D18.md)。
 
 每次编译会清空 `build/apk/classes` 和 `build/apk/dex`；`javac` 或 `d8` 失败立即停止，
-不会沿用旧 bytecode 继续打包。上次成功的 APK 仍可能留在 `dist/android/`，失败后不要把它
-当成本次产物；先修编译错误再重建。上述工具链回归也在 dist CI 的 APK 构建前运行。
+不会沿用旧 bytecode 继续打包。签名、验签和包信息检查在输出目录内的临时目录完成，
+全部通过后才原子替换最终 APK；这些步骤失败会清理临时目录，保留上次成功 APK 的内容和
+修改时间。失败后不要把旧包当成本次产物。正常安装使用 APK 内的 v2/v3 签名；不再生成
+仅用于增量安装的 v4 `.idsig`，成功替换时删除旧 sidecar，避免与新 APK 不匹配。
+`python3 scripts/test_android_output.py` 使用真 SDK 覆盖成功替换和三个末段失败路径。
+原有 bytecode/版本回归在 dist CI 的 APK 构建前运行，输出保留回归目前需手动运行。
 
 平台 jar 取的是 `$ANDROID_HOME/platforms` 里**最高的稳定版**（`android-*-beta3`/`-preview1` 这类
 被 `scripts/apk.sh` 的新 `newest` 过滤掉 —— GitHub runner 镜像里那个 `android-37.2-beta3`
