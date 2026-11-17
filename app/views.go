@@ -105,8 +105,10 @@ func dot(status func() proto.Status) ui.Node {
 }
 
 // emptyState is the main area with nothing in it: a 34px line and one hint
-// under it, centred, with the window's own gray behind it (§4).
-func emptyState(title string, hint signal.Accessor[string]) ui.Node {
+// under it, centred, with the window's own gray behind it (§4), plus the ways
+// out of that state when it has any: without one, a phone whose session column
+// opens put away has no door into settings at all (M147-F5).
+func emptyState(title string, hint signal.Accessor[string], extra ui.Node) ui.Node {
 	return ui.View(ui.ViewProps{Style: ui.Style{
 		Grow:     1,
 		Align:    ui.AlignCenter,
@@ -117,6 +119,7 @@ func emptyState(title string, hint signal.Accessor[string]) ui.Node {
 		ui.Column(ui.Style{Gap: space3, Align: ui.AlignCenter},
 			ui.Text(ui.Val(title), ui.Style{Font: fontDisplay, Color: theme.Text, TextAlign: ui.TextCenter}),
 			ui.Text(hint, ui.Style{Font: fontUI, Color: theme.Text2, TextAlign: ui.TextCenter}),
+			extra,
 		),
 	)
 }
@@ -541,8 +544,17 @@ func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 		header(s, env),
 		// The web build with no hub yet: say what to do, not nothing. This is the
 		// state M3-H1 could only report as an error (docs/M3-H1.md §3.1).
+		//
+		// M147-F5: and give it a door. On a phone the session column opens put
+		// away (M78-B15), so the sidebar's Settings entry is off-screen and this
+		// notice was the whole screen — a first run on a phone could not reach the
+		// only panel that sets a hub. The button is the same one the connect pane
+		// uses, and it is here rather than only there because "no hub yet" is not
+		// an unavailable channel: there is no address to fail at.
 		ui.Show(signal.Func(func() bool { return !s.connected.Get() }), func() ui.Node {
-			return emptyState(hubNeededText, ui.Val(hubNeededHint))
+			return emptyState(hubNeededText, ui.Val(hubNeededHint), ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
+				ghostButton(ui.Val(openSettingsLabel), func() { s.openSettings() }, nil),
+			))
 		}),
 		// M3-H6 §3: the channel is unavailable — nothing answered, or the token
 		// was refused. The guidance owns the main area — no list, no count, no
@@ -570,7 +582,7 @@ func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 					return pickHint
 				}
 				return pickHintNarrow
-			}))
+			}), ui.Row(ui.Style{}))
 		}),
 		ui.Show(hasTarget, func() ui.Node {
 			// The list node is kept so a turn's answer can scroll into view.

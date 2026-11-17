@@ -121,3 +121,39 @@ func TestAppTheSidebarChoiceSurvivesAResize(t *testing.T) {
 	b.ExpectNo("one", "two", "three", "Done")
 	b.Expect(pickHintNarrow)
 }
+
+// TestAppAPhoneWithNoHubHasADoorToSettings: M147-F5. A first run on a phone has
+// no hub and no session column — the column opens put away (M78-B15) — so the
+// sidebar's Settings entry is off-screen. Before this round the notice was the
+// whole screen: "Set a hub to continue", a line of advice, and nothing that
+// could reach the only panel that sets one. The emulator probe
+// (scripts/android-smoke.mjs) found it; this is the rule it now pins.
+func TestAppAPhoneWithNoHubHasADoorToSettings(t *testing.T) {
+	a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{}) },
+		uitest.Size(phoneWidth, phoneHeight))
+	a.WaitFor(hubNeededText)
+
+	a.ExpectNo(settingsLabel) // the sidebar, and with it its entry, is away
+	a.Expect(openSettingsLabel)
+
+	a.Tap(openSettingsLabel)
+	// The panel is what opened; the notice behind it is still mounted (the sheet
+	// is the window's, not a pane's — views.go: view), so the criterion is the
+	// panel's own fields, not the notice's absence.
+	a.WaitFor(hubURLLabel)
+	a.Expect(hubTokenLabel, saveLabel)
+}
+
+// TestAppAPhoneWithNoSessionStillReachesTheList: the same defect one state over.
+// With a hub but no session picked, a phone showed "Pick a session" and a hint
+// naming the header's button — which is on screen, so that state was fine; the
+// assertion here is that adding a door to the hub notice did not turn this one
+// into a second copy of the same button, or take its hint away.
+func TestAppAPhoneWithNoSessionKeepsItsHint(t *testing.T) {
+	a := uitest.Mount(t, func() ui.Node { return AppWith(narrowSource()) },
+		uitest.Size(phoneWidth, phoneHeight))
+	a.WaitFor(pickText)
+
+	a.Expect(pickHintNarrow, sidebarLabel)
+	a.ExpectNo(openSettingsLabel)
+}

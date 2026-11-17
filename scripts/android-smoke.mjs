@@ -344,10 +344,17 @@ try {
   log(await waitHealthz(), 'a real roostd hub is up on this machine', `127.0.0.1:${hubPort} (the device reaches it as ${hubHost})`);
 
   // --- settings at phone width, driven as a person would ---
-  // 'Settings' is the sidebar's own entry (views.go: sessionsPane). The connect
-  // pane has an "Open settings" too, but on a phone the sidebar is what is on
-  // screen first — and this is the same word the web smoke presses.
-  await press(cdp, 'Settings');
+  // The door is the connect pane's "Open settings", not the sidebar's
+  // "Settings" entry: since M78-B15 a window narrower than phoneWindow opens
+  // with the session column put away, so on a first run (no hub yet) the sidebar
+  // entry is not on screen at all — only the guidance and its two ways out are.
+  const firstRun = await bodyText(cdp);
+  log(
+    /Open settings/.test(firstRun),
+    'the first-run phone offers a way into settings',
+    /Set a hub to continue/.test(firstRun) ? 'guidance + Open settings' : firstRun.slice(0, 80),
+  );
+  log(await press(cdp, 'Open settings'), 'Open settings opens the sheet on the phone');
   let fields = 0;
   for (let i = 0; i < 50 && fields < 2; i++) {
     fields = await cdp.evaluate("document.querySelectorAll('input.asuka-field').length");
@@ -374,10 +381,20 @@ try {
     'the device fetched /api/v1/sessions with 200',
     cdp.responses.filter((r) => r.url.includes('/sessions')).map((r) => r.status).join(',') || 'no response seen',
   );
+  // The feed is gated by the hub's own answer: `--agent codex` has no event
+  // subscription, so the hub advertises watch:false and the app deliberately
+  // opens no stream (M96-S13). Asking for /events here would be asking the
+  // device to do something the window is right not to do. So the criterion is
+  // the pair: the hub's bit, and the stream's presence matching it.
+  const agentsAnswer = await fetch(`http://127.0.0.1:${hubPort}/api/v1/agents`, {
+    headers: { Authorization: `Bearer ${token}` },
+  }).then((r) => r.json());
+  const watch = agentsAnswer?.agents?.[0]?.watch === true;
+  const streams = cdp.responses.filter((r) => r.url.includes('/api/v1/events')).map((r) => r.status);
   log(
-    cdp.responses.some((r) => r.url.includes('/api/v1/events') && r.status === 200),
-    'the device opened the live SSE stream',
-    cdp.responses.filter((r) => r.url.includes('/events')).map((r) => r.status).join(',') || 'no stream seen',
+    watch ? streams.includes(200) : streams.length === 0,
+    watch ? 'the device opened the live SSE stream' : 'no stream, because the hub says this agent never pushes',
+    `watch:${watch} · events:${streams.join(',') || 'none'}`,
   );
 
   // --- one session: the transcript is the same hub again ---
