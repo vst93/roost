@@ -60,10 +60,22 @@ type hubConfig = endpoint
 // window shows the settings panel instead of a list that can never load.
 func (c endpoint) configured() bool { return c.URL != "" && c.Token != "" }
 
-// appSettings is roost's settings document: both endpoints, as saved.
+// uiSettings is the appearance half of roost's settings document (M154-U1): the
+// theme the window opens with. It is a preference, not a connection, and it
+// lives in the same 0600 file so that saving a hub never loses the theme and
+// saving the theme never loses a token.
+type uiSettings struct {
+	// Theme is "black", "white" or "gray". "" means the default (black), which
+	// is also what an unknown word in a hand-edited file reads as.
+	Theme string `json:"theme,omitempty"`
+}
+
+// appSettings is roost's settings document: both endpoints, as saved, and the
+// appearance.
 type appSettings struct {
-	Hermes endpoint `json:"hermes"`
-	Hub    endpoint `json:"hub"`
+	Hermes endpoint   `json:"hermes"`
+	Hub    endpoint   `json:"hub"`
+	UI     uiSettings `json:"ui,omitempty"`
 }
 
 // defaultSettings is the document a first run starts from: the Hermes service on
@@ -90,6 +102,11 @@ func (s *appSettings) normalize() {
 	// password, and a service that accepted them at setup must accept them here.
 	s.Hub.URL = normalizeHubURL(s.Hub.URL)
 	s.Hub.Token = strings.TrimSpace(s.Hub.Token)
+	// The theme stays "" when unset (the default): writing "black" into every
+	// first-run file would say the person chose it.
+	if t := strings.TrimSpace(s.UI.Theme); t != "" {
+		s.UI.Theme = string(themeIDFor(t))
+	}
 }
 
 // normalizeEndpointURL makes a Hermes URL usable: "127.0.0.1:9122" becomes

@@ -55,9 +55,20 @@ type appConfig struct {
 func webConfig(getenv func(string) string, store hubKV) appConfig {
 	cfg := resolveHubConfig(getenv, store)
 	c := appConfig{
-		settings:   appSettings{Hermes: defaultSettings().Hermes, Hub: cfg},
+		settings: appSettings{
+			Hermes: defaultSettings().Hermes,
+			Hub:    cfg,
+			// M154-U1: the browser's saved appearance. The store is the same
+			// localStorage the hub uses; the desktop's is its settings file.
+			UI: uiSettings{Theme: loadStoredTheme(store)},
+		},
 		showHermes: false,
 		saveSettings: func(a appSettings) error {
+			// The theme is the appearance, not the hub: it is saved here too so
+			// that one Save path serves both builds (main.go's effect).
+			if err := storeTheme(store, themeIDFor(a.UI.Theme)); err != nil {
+				return err
+			}
 			return storeHubConfig(store, a.Hub)
 		},
 		connectHub: func(hub endpoint) (Source, error) {

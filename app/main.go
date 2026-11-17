@@ -113,6 +113,17 @@ const (
 	openSettingsLabel = "Open settings"
 	retryLabel        = "Retry"
 
+	// M154-U1: the appearance section of the settings panel. The three segment
+	// words are the themes' names, not their ids ("black"/"white"/"gray" are the
+	// settings file's spelling); they are also what the probe finds by OCR.
+	appearanceLabel       = "Appearance"
+	appearanceSectionName = "Appearance settings"
+	themeBlackSegment     = "Black"
+	themeWhiteSegment     = "White"
+	themeGraySegment      = "Gray"
+	appearanceNote        = "Black, white or gray: the whole window changes now, " +
+		"and the choice is saved in roost's settings file."
+
 	// The authentication picker's two segments, in the order the panel shows
 	// them: the deployment token first (it needs no password), the account
 	// second (it is what a `dashboard.basic_auth` instance offers).
@@ -388,6 +399,11 @@ type state struct {
 	// pushTag); Refresh is then how the list moves.
 	pushOff *signal.Signal[bool]
 
+	// themeSel is the appearance picker's index into themeOrder (M154-U1). The
+	// root view reads it, so the whole tree re-renders when it changes; the
+	// effect beside it writes the choice to the settings file.
+	themeSel *signal.Signal[int]
+
 	// Main-thread-only state. The transcript is kept as events, not rows, so a
 	// streamed frame can be merged into the bubble before it (MergeEvents); rows
 	// are derived from it.
@@ -495,6 +511,10 @@ func guideFor(kind channelKind, url string, st connState, tokenPath string) conn
 	return g
 }
 
+// themeSegments is the appearance picker's row, in themeOrder's order: index i
+// here is themeAt(i).
+var themeSegments = []string{themeBlackSegment, themeWhiteSegment, themeGraySegment}
+
 // App is the root component: this build's Source (desktop: the local service, or the hub
 // when ROOST_HUB is set; web: the hub, with its settings panel).
 func App() ui.Node { return newApp(defaultConfig()) }
@@ -503,8 +523,8 @@ func App() ui.Node { return newApp(defaultConfig()) }
 // fixed Source has nothing to configure.
 func AppWith(src Source) ui.Node { return newApp(appConfig{src: src}) }
 
-// newApp builds the app over a config (config.go): one state, and its view.
-func newApp(cfg appConfig) ui.Node { return newState(cfg).view() }
+// newApp builds the app over a config (config.go): one state, and its root.
+func newApp(cfg appConfig) ui.Node { return newState(cfg).root() }
 
 // newState is a window's state: its signals, the first list load, and — in hub
 // mode — the push feed. It is made once, because a component runs once; a test
@@ -534,6 +554,7 @@ func newState(cfg appConfig) *state {
 		hermesPass:   signal.New(""),
 		hubURL:       signal.New(""),
 		hubToken:     signal.New(""),
+		themeSel:     signal.New(themeIndex(themeBlack)),
 		hermesProbe:  signal.New(probeResult{}),
 		hubProbe:     signal.New(probeResult{}),
 		connected:    signal.New(false),
@@ -568,6 +589,25 @@ func newState(cfg appConfig) *state {
 		interrupting:     signal.New(false),
 	}
 	s.applyConfig(cfg)
+	// M154-U1: the theme picker's value is the saved preference; a change is
+	// written back to the same file the endpoints live in. The render that reads
+	// themeSel derives the palette (view), so this effect only persists the
+	// choice — it never runs on the first render, because applyConfig already
+	// normalized cur.UI.Theme to the same id.
+	signal.Effect(func() {
+		id := themeAt(s.themeSel.Get())
+		if s.cur.UI.Theme == string(id) {
+			return
+		}
+		s.cur.UI.Theme = string(id)
+		if s.saveSettings == nil {
+			// A test's fixed Source: nothing to save the appearance to.
+			return
+		}
+		if err := s.saveSettings(s.cur); err != nil {
+			log.Printf("roost: the theme was not saved: %v", err)
+		}
+	})
 	liveWindow.Store(s)
 	// M3-H5: the feed belongs to the window's life. Asuka disposes the root when
 	// the window goes (uitest does the same at the end of a test), and this is
@@ -577,7 +617,23 @@ func newState(cfg appConfig) *state {
 	return s
 }
 
-// view is the root component over a state.
+// root is the window's node: the view, rebuilt when the theme changes (M154-U1).
+//
+// The palette is a package variable every view reads while it builds, so a
+// switch has to rebuild the tree — that is what ui.Dynamic does when the signal
+// it read changes. One rebuild is a few hundred components: far under the
+// contract's 100ms, and it is what makes the change land in the same frame as
+// the click instead of at the next start. (What a rebuild does reset: the
+// transcript's scroll position, and keyboard focus in the settings sheet. Both
+// are acceptable for an appearance change; the drafts are signals and survive.)
+func (s *state) root() ui.Node {
+	return ui.Dynamic(func() ui.Node {
+		theme = paletteFor(themeAt(s.themeSel.Get()))
+		return s.view()
+	})
+}
+
+// view is the component tree over a state.
 func (s *state) view() ui.Node {
 	// The window's own size decides the two responsive rules (§3): the
 	// transcript stops centring below 900, and the sidebar can be toggled away
@@ -604,6 +660,13 @@ func (s *state) applyConfig(cfg appConfig) {
 	s.setSource(cfg.src)
 	s.cur = cfg.settings
 	s.cur.normalize()
+	// The theme the window opens with: the saved one, applied before the first
+	// component builds so the first frame is already the right palette.
+	theme = paletteFor(themeIDFor(s.cur.UI.Theme))
+	if s.themeSel != nil {
+		s.themeSel.Set(themeIndex(themeIDFor(s.cur.UI.Theme)))
+	}
+	s.cur.UI.Theme = string(themeIDFor(s.cur.UI.Theme))
 	s.showHermes = cfg.showHermes
 	s.connectHermes = cfg.connectHermes
 	s.connectHub = cfg.connectHub

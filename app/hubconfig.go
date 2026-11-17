@@ -24,6 +24,9 @@ type hubKV interface {
 const (
 	hubURLKey   = "roost.hub"
 	hubTokenKey = "roost.token"
+	// M154-U1: the web build's appearance, in the same store. A browser has no
+	// settings file, so the theme lives here beside the hub's two keys.
+	themeKey = "roost.theme"
 )
 
 // errHubIncomplete is the settings panel's Save error: a hub needs both halves.
@@ -71,6 +74,27 @@ func resolveHubConfig(getenv func(string) string, store hubKV) hubConfig {
 	}
 	c.URL = normalizeHubURL(c.URL)
 	return c
+}
+
+// loadStoredTheme reads the web build's saved theme: the store's value, or "" for
+// the default (black). It is the web's counterpart of the desktop's
+// settings.json `ui.theme`.
+func loadStoredTheme(store hubKV) string {
+	if store == nil {
+		return ""
+	}
+	return strings.TrimSpace(store.Get(themeKey))
+}
+
+// storeTheme persists the web build's theme. A nil store is not an error, and
+// so is a browser that refuses localStorage: the theme then holds for the
+// session and is forgotten on the next load, which is worse than a saved one but
+// better than a window that cannot change its look.
+func storeTheme(store hubKV, theme themeID) error {
+	if store == nil {
+		return nil
+	}
+	return store.Set(themeKey, string(theme))
 }
 
 // storeHubConfig persists a config in the store. A nil store is not an error:

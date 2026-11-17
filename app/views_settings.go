@@ -58,11 +58,34 @@ func settingsPanel(s *state) ui.Node {
 			hairline(),
 			ui.Scroll(ui.ScrollProps{Style: ui.Style{Grow: 1}},
 				ui.Column(ui.Style{Gap: space5, Padding: ui.Edges{Top: space2}},
+					themeSection(s),
 					ui.Show(ui.Val(s.showHermes), func() ui.Node { return hermesSection(s) }),
 					hubSection(s),
 				),
 			),
 		),
+	)
+}
+
+// themeSection is the appearance picker (M154-U1): black / white / gray, with
+// one line under it saying what a choice does. The explanation is inline in the
+// section — the contract forbids floating hints, and a tooltip on a segment is
+// unreadable on a touch screen anyway.
+//
+// The picker writes s.themeSel; the root view derives the palette from it (so
+// one render swaps the whole window) and the state's effect saves the choice
+// next to the endpoints in roost's settings file.
+func themeSection(s *state) ui.Node {
+	return ui.View(ui.ViewProps{
+		Label: ui.Val(appearanceSectionName),
+		Style: ui.Style{Gap: space2, Align: ui.AlignStretch},
+	},
+		ui.Text(ui.Val(appearanceLabel), ui.Style{Font: fontTitle, Color: theme.Text, Lines: 1}),
+		ui.Segmented(ui.SegmentedProps{
+			Segments: ui.Val(themeSegments),
+			Selected: s.themeSel,
+		}),
+		ui.Text(ui.Val(appearanceNote), ui.Style{Font: fontNotice, Color: theme.Text2}),
 	)
 }
 
