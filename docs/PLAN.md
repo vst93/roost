@@ -445,3 +445,4 @@ roost/
 | **M125-R19** | Hermes 文档预检的 PM 任一检查失败必须返回非零 | `git log -1 --format=%h --grep=M125-R19` | 正常环境退出 0、五种失败变体退出 1 且临时目录回收；四项 Go 门禁通过、数据库引用 0、代码零改动，见 [M125-R19](M125-R19.md) |
 | **M126-R20** | Hermes smoke 清理继承的安装与激活路径，防止绕开临时 home | `git log -1 --format=%h --grep=M126-R20` | 三种泄漏回归修复前失败、修复后七项探针测试通过；四项 Go 门禁与 race 通过、数据库引用 0，见 [M126-R20](M126-R20.md) |
 | **M127-R21** | Hermes smoke 用 bwrap 限制运行时只能写临时目录，沙箱不可用直接退出 | `git log -1 --format=%h --grep=M127-R21` | 沙箱外写入回归先红后绿、十项探针测试通过；四项 Go 门禁与 race 通过、数据库引用 0，见 [M127-R21](M127-R21.md) |
+| **M128-R22** | Hermes smoke 以 PID namespace 回收另建 session 的后代 | `git log -1 --format=%h --grep=M128-R22` | 逃出进程组回归先红后绿、十一项探针测试与四项 Go 门禁及 race 通过；数据库引用 0，真实隔离启动仍在依赖安装阶段超时，见 [M128-R22](M128-R22.md) |

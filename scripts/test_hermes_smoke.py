@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -38,7 +39,7 @@ shutil.copyfile(pathlib.Path(os.environ['SMOKE_TEST_ROOT']) / 'roostd', out)
 out.chmod(0o700)
 ''')
         self.program("hermes", '''#!/usr/bin/env python3
-import json, os, pathlib, subprocess, time
+import json, os, pathlib, subprocess, sys, time
 root = pathlib.Path(os.environ['SMOKE_TEST_ROOT'])
 scratch = pathlib.Path(os.environ['HERMES_HOME']).parent
 blocked = []
@@ -59,10 +60,18 @@ for name in ('HERMES_RUNTIME_DIR', 'HERMES_INSTALL_ROOT', '__HERMES_ACTIVATED'):
         # always a fixture directory, never the user's real Hermes installation.
         assert pathlib.Path(inherited).resolve().is_relative_to(root.resolve())
         (pathlib.Path(inherited).parent / 'escaped-write').touch()
-child = subprocess.Popen(['sleep', '120'])
+child_name = 'roost-smoke-child-' + root.name
+child_ready = scratch / 'child-ready'
+child_code = "import pathlib, socket, sys; s=socket.socket(socket.AF_UNIX); s.bind(chr(0)+sys.argv[1]); s.listen(); pathlib.Path(sys.argv[2]).touch(); s.accept()[0].close()"
+child = subprocess.Popen([sys.executable, '-B', '-c', child_code, child_name, str(child_ready)],
+                         start_new_session=os.environ.get('SMOKE_TEST_MODE') == 'detached-child')
+deadline = time.monotonic() + 3
+while not child_ready.exists() and time.monotonic() < deadline:
+    time.sleep(0.01)
+assert child_ready.exists(), 'child did not start'
 (scratch / 'runtime.json').write_text(json.dumps({
     'home': os.environ['HERMES_HOME'], 'cwd': os.getcwd(),
-    'profile': os.environ.get('HERMES_PROFILE'), 'child': child.pid,
+    'profile': os.environ.get('HERMES_PROFILE'), 'child_name': child_name,
     'model_key': os.environ.get('OPENAI_API_KEY'), 'blocked': blocked,
     'overrides': {name: os.environ.get(name) for name in
                   ('HERMES_RUNTIME_DIR', 'HERMES_INSTALL_ROOT', '__HERMES_ACTIVATED')}}))
@@ -115,10 +124,17 @@ elif cmd == 'send':
         self.assertEqual(home.exists(), keep)
         self.assertEqual([p.name for p in self.original.iterdir()], ["sentinel"])
         self.assertEqual((self.original / "sentinel").read_text(), "unchanged")
-        # Linux may briefly retain an orphan zombie; it is no longer executing.
-        status = Path(f'/proc/{state["child"]}/stat')
-        if status.exists():
-            self.assertEqual(status.read_text().split(") ", 1)[1][0], "Z")
+        # An abstract socket survives directory removal and works across PID
+        # namespaces. A successful connection proves a live leaked descendant
+        # and also releases that fixture child so a failing test cannot leak it.
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(1)
+            try:
+                client.connect("\0" + state["child_name"])
+            except ConnectionRefusedError:
+                pass
+            else:
+                self.fail("probe descendant survived cleanup")
         if keep:
             import shutil
             shutil.rmtree(home.parent)
@@ -149,6 +165,9 @@ elif cmd == 'send':
         state = json.loads((self.root / "runtime.json").read_text())
         self.assertEqual(state["blocked"], [[name, errno.EROFS]
                                           for name in ("create", "overwrite", "delete")])
+
+    def test_detached_descendant_is_stopped(self):
+        self.run_probe("--skip-turn", mode="detached-child")
 
     def test_missing_sandbox_does_not_start_runtime(self):
         result = subprocess.run(

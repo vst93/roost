@@ -41,6 +41,8 @@ def serve(root, port):
     # A new HERMES_HOME cannot prevent CLI discovery/activation from writing
     # locks or leases in an existing installation. Enforce the filesystem
     # boundary for Hermes and its descendants; Go builds remain outside it.
+    # A PID namespace also contains descendants that create their own session
+    # and escape stop_group(). When the sandbox exits, its entire PID tree dies.
     sandbox = shutil.which("bwrap")
     if not sys.platform.startswith("linux") or sandbox is None:
         print("hermes-smoke: Linux with bwrap is required for read-only runtime isolation",
@@ -48,7 +50,7 @@ def serve(root, port):
         return 2
     root = Path(root).resolve()
     os.execv(sandbox, [sandbox, "--ro-bind", "/", "/", "--bind", str(root), str(root),
-                      "--dev", "/dev", "--proc", "/proc", "--die-with-parent",
+                      "--unshare-pid", "--dev", "/dev", "--proc", "/proc", "--die-with-parent",
                       "--chdir", str(root / "work"), "--",
                       "hermes", "serve", "--port", port, "--isolated", "--skip-build"])
 
