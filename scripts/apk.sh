@@ -142,24 +142,8 @@ say "classes.dex: $(stat -c %s "$build/dex/classes.dex") bytes"
 # --- 3. resources + dex + assets -> apk -------------------------------------
 
 base="$build/base.apk"
-say "aapt2 compile res"
-rm -rf "$build/res"
-mkdir -p "$build/res"
-"$aapt2" compile --dir "$src/res" -o "$build/res.zip"
-
-say "aapt2 link"
-"$aapt2" link \
-	-o "$base" \
-	-I "$androidjar" \
-	--manifest "$src/AndroidManifest.xml" \
-	"$build/res.zip" \
-	-A "$assets" \
-	--min-sdk-version 26 \
-	--target-sdk-version 35 \
-	--version-code "$(date +%Y%m%d)" \
-	--version-name "$version" \
-	--no-version-vectors
-[ -f "$base" ] || die "aapt2 produced no apk"
+source "$repo/scripts/lib/android-resources.sh"
+android_resources "$src" "$build" "$androidjar" "$btools" "$assets" "$version" "$(date +%Y%m%d)"
 
 pad="$build/padded.apk"
 cp "$base" "$pad"

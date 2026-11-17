@@ -119,13 +119,17 @@ export ANDROID_HOME=$HOME/opt/android-sdk   # 或 ANDROID_SDK_ROOT；需要 plat
 ./scripts/dist.sh android                   # 总是 WebView APK（可安装；不需要 NDK/keystore/Gradle）
 ./scripts/apk.sh                            # 等价，单独跑
 ./scripts/apk.sh test                       # 只跑资产服务器的 JVM 测试（对着 dist/web）
-python3 scripts/test_android_bytecode.py    # 真 javac/d8 回归：删除旧 class、编译失败停止、失败后重建
+python3 scripts/test_android_bytecode.py    # 真 SDK 回归：字节码失败处理 + APK 版本码/版本名更新
 ./scripts/dist.sh aab                       # 另一件事：Play 的 .aab（要 NDK + upload key，见 §4.1）
 adb install -r dist/android/roost-0.0.1.apk
 ```
 
 产物：`dist/android/roost-0.0.1.apk`（4.0 MB / 4,143,547 bytes，无原生代码 → **一个 APK 通吃所有 ABI**），
 v2/v3 签名（**用 `build/apk/roost-debug.keystore` 的临时 key，不是上架用的**）。
+
+APK 的 `versionName` 取自 `app/asuka.json`，`versionCode` 取构建机当天日期（`YYYYMMDD`）；
+资源打包使用 `aapt2 --replace-version` 覆盖 manifest 中的默认值。同一天重建沿用同一版本码，
+没有另设发布序号。构建末尾的 `aapt2 dump badging` 会显示 APK 实际写入的版本，见 [M134-D18](M134-D18.md)。
 
 每次编译会清空 `build/apk/classes` 和 `build/apk/dex`；`javac` 或 `d8` 失败立即停止，
 不会沿用旧 bytecode 继续打包。上次成功的 APK 仍可能留在 `dist/android/`，失败后不要把它

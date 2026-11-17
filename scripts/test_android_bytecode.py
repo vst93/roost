@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Real javac/d8 regressions; requires ANDROID_HOME (or ANDROID_SDK_ROOT).
+"""Real javac/d8 and APK metadata regressions; requires an Android SDK.
 
 Run: python3 scripts/test_android_bytecode.py
-All sources and outputs are temporary. No device, GUI or signing key is used.
+Generated sources and outputs are temporary. No device, GUI or signing key is used.
 """
 
 import os
@@ -14,6 +14,8 @@ import unittest
 
 
 HELPER = Path(__file__).resolve().parent / "lib" / "android-bytecode.sh"
+RESOURCES = HELPER.with_name("android-resources.sh")
+ANDROID = HELPER.parents[2] / "mobile" / "android"
 
 
 def newest(directory, pattern):
@@ -27,7 +29,7 @@ def newest(directory, pattern):
     return max(candidates)[1]
 
 
-class AndroidBytecode(unittest.TestCase):
+class AndroidSDK(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
@@ -37,6 +39,8 @@ class AndroidBytecode(unittest.TestCase):
         cls.jar = newest(root / "platforms", r"android-(\d+)") / "android.jar"
         cls.btools = newest(root / "build-tools", r"(\d+)\.(\d+)\.(\d+)")
 
+
+class AndroidBytecode(AndroidSDK):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="roost-bytecode-")
         self.addCleanup(self.temp.cleanup)
@@ -101,6 +105,47 @@ class AndroidBytecode(unittest.TestCase):
         self.assertIn("d8 failed", result.stderr)
         self.run_stage("all")
         self.assertTrue(self.dex.read_bytes().startswith(b"dex\n"))
+
+
+class AndroidMetadata(AndroidSDK):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="roost-apk-metadata-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.build = self.root / "apk output"
+        self.assets = self.root / "web assets"
+        self.assets.mkdir()
+        (self.assets / "index.html").write_text("<title>roost metadata test</title>")
+
+    def package(self, version, code):
+        result = subprocess.run(
+            ["bash", "-eu", "-o", "pipefail", "-c",
+             'source "$1"; shift; android_resources "$@"', "metadata-test",
+             str(RESOURCES), str(ANDROID), str(self.build), str(self.jar),
+             str(self.btools), str(self.assets), version, str(code)],
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        result = subprocess.run(
+            [str(self.btools / "aapt2"), "dump", "badging", str(self.build / "base.apk")],
+            capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        package = result.stdout.splitlines()[0]
+        self.assertIn("name='dev.vst93.roost'", package)
+        self.assertIn("minSdkVersion:'26'", result.stdout)
+        self.assertIn("targetSdkVersion:'35'", result.stdout)
+        return package
+
+    def test_version_code_updates_on_rebuild(self):
+        for code in (20261117, 20261118):
+            with self.subTest(code=code):
+                package = self.package("0.0.1", code)
+                self.assertIn(f"versionCode='{code}'", package)
+
+    def test_version_name_updates_on_rebuild(self):
+        for version in ("0.2.0", "0.3.0-rc.1"):
+            with self.subTest(version=version):
+                package = self.package(version, 20261117)
+                self.assertIn(f"versionName='{version}'", package)
 
 
 if __name__ == "__main__":
