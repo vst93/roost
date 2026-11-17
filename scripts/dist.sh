@@ -11,7 +11,7 @@
 #   ./scripts/dist.sh aab          # a Play upload bundle — needs the NDK *and* an upload key
 #   ./scripts/dist.sh verify       # read what is in dist/ and say what it really is
 #
-# Flags: --out <dir>   where artifacts land (default: dist/)
+# Flags: --out <dir>   relative to caller's directory (default: repo's dist/)
 #        --arch <arch> amd64 or arm64, for windows and linux
 #        --unsigned    mac: build the .app without codesign (sign it on a Mac)
 #
@@ -342,6 +342,9 @@ build_roostd() {
 }
 
 mkdir -p "$out"
+# Builders change directory into app/, the repository, or an archive's input
+# folder. Resolve the caller's output root once so every step uses that root.
+out=$(cd "$out" && pwd -P)
 case "$platform" in
 "" | precheck) precheck ;;
 windows) precheck && build_windows ;;

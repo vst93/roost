@@ -31,6 +31,13 @@ class DistPortability(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="roost-dist-portable-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+        # Keep relative-path regressions inside a disposable checkout: the old
+        # script accidentally wrote build output underneath its own app/.
+        self.repo = self.root / "checkout"
+        (self.repo / "scripts").mkdir(parents=True)
+        (self.repo / "app").mkdir()
+        shutil.copy2(REPO / "scripts/dist.sh", self.repo / "scripts/dist.sh")
+        shutil.copy2(REPO / "app/asuka.json", self.repo / "app/asuka.json")
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.out = self.root / "release output"
@@ -86,14 +93,36 @@ os.execv({actual!r}, [{actual!r}, *sys.argv[1:]])
                         + shlex.quote(body) + ' "$@"\n')
         path.chmod(0o755)
 
-    def build(self, platform):
+    def build(self, platform, out=None):
         result = subprocess.run(
-            [str(REPO / "scripts/dist.sh"), platform, "--out", str(self.out)],
+            [str(self.repo / "scripts/dist.sh"), platform, "--out",
+             str(self.out) if out is None else out],
             cwd=self.root, env=self.env, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, (result.stdout + result.stderr)[-1800:])
         self.assertEqual(result.stderr, "", result.stderr[-1800:])
         self.assertFalse(list(self.out.glob(".stage-*")), "staging directory leaked")
         return result.stdout
+
+    def test_relative_output_from_another_directory(self):
+        expected = {
+            "web": ("web/main.wasm", b"build fixture\n"),
+            "windows": ("windows-amd64/roost.exe", b"build fixture\n"),
+            "linux": ("linux/roost/roost", b"build fixture\n"),
+            "mac": ("mac/roost.app/Contents/MacOS/roost", b"build fixture\n"),
+            "roostd": ("roostd/linux-amd64/roostd", b"CLI fixture\n"),
+        }
+        checkout_files = sorted(self.repo.rglob("*"))
+        for platform, (name, content) in expected.items():
+            with self.subTest(platform=platform):
+                self.build(platform, out=self.out.name)
+                self.assertEqual((self.out / name).read_bytes(), content)
+                self.assertEqual(sorted(self.repo.rglob("*")), checkout_files,
+                                 "output leaked into the checkout")
+                if platform == "windows":
+                    with zipfile.ZipFile(self.out / "roost-windows-amd64.zip") as archive:
+                        self.assertEqual(archive.read("roost.exe"), content)
+                elif platform == "roostd":
+                    self.assert_cli_archives()
 
     def test_web_lists_real_file_sizes(self):
         output = self.build("web")
@@ -120,6 +149,9 @@ os.execv({actual!r}, [{actual!r}, *sys.argv[1:]])
 
     def test_cli_archives_have_valid_shasum_manifest(self):
         self.build("roostd")
+        self.assert_cli_archives()
+
+    def assert_cli_archives(self):
         root = self.out / "roostd"
         lines = (root / "SHA256SUMS").read_text().splitlines()
         self.assertEqual(len(lines), 6)

@@ -3,6 +3,10 @@
 > 一条命令出包：`./scripts/dist.sh <platform>`。全部产物落在仓库根的 `dist/`（已 gitignore）。
 > 脚本只做构建：不装东西、不写 `~/.config/roost`、不碰任何 agent 的配置（D0）。
 
+自定义输出根目录：`./scripts/dist.sh windows --out 'release output'`。
+`--out` 的相对路径统一基于调用者的工作目录，支持空格；省略时仍使用仓库根的 `dist/`。
+例如解压 `release output/roost-windows-amd64.zip` 后运行 `roost.exe`。
+
 ## 0. 先装 asuka CLI（v0.1.1）
 
 ```bash
