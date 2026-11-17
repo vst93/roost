@@ -78,7 +78,7 @@ R1 的原始提交仅含 README、POSITIONING、PLAN 与当轮报告；[M122-R16
 
 ## 实施与验收状态（2026-11-17）
 
-下表逐项对应定位契约的验收要求；证据固定到实际执行轮次，最新 Go 门禁见 [M128-R22](M128-R22.md)，D0 文档同步见 [M120-R14](M120-R14.md)，旧架构撤销记录见 [M119-R13](M119-R13.md)，默认选择核查见 [M118-R12](M118-R12.md)，core 接入核查见 [M117-R11](M117-R11.md)，远端验收见 [M116-R10](M116-R10.md)，本地运行环境预检见 [R17 作用域纠正](M123-R17.md)（修正 [R9](M115-R9.md) 的推论）、[R18 应用依赖抽查](M124-R18.md)与 [R19 失败退出检查](M125-R19.md)。
+下表逐项对应定位契约的验收要求；证据固定到实际执行轮次，最新 Go 门禁见 [M129-R23](M129-R23.md)，D0 文档同步见 [M120-R14](M120-R14.md)，旧架构撤销记录见 [M119-R13](M119-R13.md)，默认选择核查见 [M118-R12](M118-R12.md)，core 接入核查见 [M117-R11](M117-R11.md)，远端验收见 [M116-R10](M116-R10.md)，本地运行环境预检见 [R17 作用域纠正](M123-R17.md)（修正 [R9](M115-R9.md) 的推论）、[R18 应用依赖抽查](M124-R18.md)与 [R19 失败退出检查](M125-R19.md)。
 Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收。
 
 [R20](M126-R20.md) 修复 smoke supervisor 继承安装 / 激活路径的隔离缺口，
@@ -89,6 +89,10 @@ Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收�
 [R22](M128-R22.md) 复现新建 session 的后代逃出进程组，增加 PID namespace 收回整个沙箱进程树；
 十一项探针测试通过，存活检查使用抽象 socket，避免把 namespace 内 PID 当作宿主 PID。
 修复前的一次真实无模型启动仍在依赖安装阶段超时；未调参重试，不计为本地 smoke 通过。
+[R23](M129-R23.md) 增加显式 `--runtime-python`，在同一沙箱内只读借用已有 venv，
+关闭 Hermes 自动安装，保留空临时 home。十三项探针测试通过；真实服务已 ready，
+但 connect / sessions / search 因 profile 尚需初始化而失败（`1 ok, 3 failed, 1 skipped`）。
+这是启动阻塞的推进，本地完整 smoke 仍未通过，不替代官方 API 的真实 turn 验收。
 
 | 判据 | 可追溯证据 | 验收范围 / 缺口 |
 |---|---|---|
@@ -97,9 +101,9 @@ Go 门禁通过不能替代实机验收，TUI 验收也不能替代 core 验收�
 | Codex `send:false`，新建与续发均 501、适配器零发送调用 | [真实 Codex 装配用例](../internal/cli/codex_readonly_test.go)；[R8](M114-R8.md) | R8 全量测试通过；同时覆盖本地 CLI 拒绝发送 |
 | Codex sessions / transcript / expand 逐字节不变 | [只读对拍脚本](../scripts/codex-readonly-check.py)；[R2](M108-R2.md)；[R8 复跑](M114-R8.md) | R8 用下方命令对比删除前版本与当前版本，隔离样本的三路输出、内容与 mtime 均保持 |
 | 临时加回 `CapSend` 必须使能力与 501 用例变红 | [R2 变体记录](M108-R2.md) | R2 已验证并还原；另验证了 herdr 允许入口改为启动 Codex 时 D0 变红；R8 未改源码重做 |
-| Go build / 无 CGO build / vet / test、数据库引用 0、race | [R22 门禁](M128-R22.md) | R22 四项 Go 门禁、引用检查与全量 race 通过（race 多数包命中缓存） |
+| Go build / 无 CGO build / vet / test、数据库引用 0、race | [R23 门禁](M129-R23.md) | R23 四项 Go 门禁、引用检查与全量 race 通过（race 多数包命中缓存） |
 | `serve --agent hermes --agent herdr` 可启动 | [R2 双接入记录](M108-R2.md) | R2 返回两项且均 `send:true`；启动成功不证明各运行时完整 turn 成功 |
-| Hermes 真 send / search / interrupt | [R10 远端实测](M116-R10.md)；[隔离探针](../scripts/hermes-smoke.sh)；[R17 环境作用域检查](M123-R17.md)；[R18 应用依赖抽查](M124-R18.md) | **远端已验**：专用新会话回复 OK，搜索唯一标记命中，运行中的 terminal 被中断并返回 exit 130；**本地隔离 smoke 待验**：R17 / R18 确认临时 home 无 PM 选择与应用环境记录，用户安装的 PM 检查及六项应用依赖导入通过；仍须准备完整隔离环境与模型凭据，不重试原有超时或重做双认证 |
+| Hermes 真 send / search / interrupt | [R10 远端实测](M116-R10.md)；[隔离探针](../scripts/hermes-smoke.sh)；[R23 只读 venv 启动](M129-R23.md) | **远端已验**：专用新会话回复 OK，搜索唯一标记命中，运行中的 terminal 被中断并返回 exit 130；**本地隔离 smoke 待验**：R23 借用只读 venv 后服务 ready，但空 profile 的 connect / sessions / search 仍因初始化要求失败；须核实独立 profile 的官方初始化方式并准备模型凭据，不重做双认证 |
 | herdr TUI 真 list / read / prompt | [显式目标探针](../scripts/herdr-smoke.py)；[R5](M111-R5.md) | list / read 已通过；**prompt 待验**，缺独立测试 workspace / pane，不能向用户工作 pane 发送 |
 | herdr-core 运行时的双接入边界 | [R11 源码与 CLI 核查](M117-R11.md)；[R5 探针范围](M111-R5.md) | **尚未实现独立 core/OpenRPC 接入**：现有 herdr 适配器仅接 TUI；本地 CLI 拒绝 `herdr-core` / `hc`。须先补 core 适配与装配，再在独立实例验收；本机 PATH 未找到 `hc` |
 | 只读通道按能力位呈现 composer / New session | [R3 行为与变体记录](M109-R3.md) | 行为检查已通过；**真窗口待主线复核**，本执行车道不做 GUI 自动化或截图 |
@@ -258,6 +262,9 @@ R19 实跑正常环境退出 0；仅在临时命令副本中分别注入 PM 标�
 六次均清理临时目录；未修改用户安装制造故障，详见 [M125-R19](M125-R19.md)。
 
 原 R9 命令确实退出 1，但没有检查用户 home 的 PM 记录；撤销由此推导的「用户安装缺失或过期」
-结论。这也不授权直接复用或修改用户安装：新 home 的应用依赖、写锁和租约隔离仍待准备，
-本轮环境未提供模型凭据，未重试启动。恢复验收须在独立环境通过真实 send / search / interrupt；
-不得因 PM 检查通过就把本地 smoke 标为完成。
+结论。R17–R19 的预检不授权修改用户安装，也不证明启动成功。
+R23 在已有只读文件系统与 PID namespace 隔离之上增加显式借用 venv 的路径：
+`bash scripts/hermes-smoke.sh --skip-turn --runtime-python /absolute/venv/bin/python`。
+解释器须已能导入 Hermes；不解析 Python 符号链接、不继承安装选择、不复制用户状态，
+并关闭自动安装。该轮真实服务 ready，但 API 返回 profile 初始化要求；准确命令与失败输出见
+[M129-R23](M129-R23.md)。恢复完整验收仍须在独立环境通过真实 send / search / interrupt。

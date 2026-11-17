@@ -37,7 +37,7 @@ def interrupted(signum, _frame):
     raise SystemExit(128 + signum)
 
 
-def serve(root, port):
+def serve(root, port, runtime_python=""):
     # A new HERMES_HOME cannot prevent CLI discovery/activation from writing
     # locks or leases in an existing installation. Enforce the filesystem
     # boundary for Hermes and its descendants; Go builds remain outside it.
@@ -49,10 +49,24 @@ def serve(root, port):
               file=sys.stderr)
         return 2
     root = Path(root).resolve()
+    command = ["hermes"]
+    if runtime_python:
+        # Keep the venv path as spelled: resolving its Python symlink would
+        # select the base interpreter and lose the installed dependencies.
+        python = Path(runtime_python)
+        if not python.is_absolute() or not python.is_file() or not os.access(python, os.X_OK):
+            print("hermes-smoke: --runtime-python requires an absolute executable Python path",
+                  file=sys.stderr)
+            return 2
+        # Explicitly borrow packages, never the installation's mutable state.
+        # Hermes can retain a venv's dependencies with an empty HERMES_HOME;
+        # disabling lazy installs avoids provisioning a fresh PM environment.
+        os.environ["HERMES_DISABLE_LAZY_INSTALLS"] = "1"
+        command = [str(python), "-I", "-B", "-m", "hermes_cli.main"]
     os.execv(sandbox, [sandbox, "--ro-bind", "/", "/", "--bind", str(root), str(root),
                       "--unshare-pid", "--dev", "/dev", "--proc", "/proc", "--die-with-parent",
                       "--chdir", str(root / "work"), "--",
-                      "hermes", "serve", "--port", port, "--isolated", "--skip-build"])
+                      *command, "serve", "--port", port, "--isolated", "--skip-build"])
 
 
 def main():

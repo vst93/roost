@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+import venv
 
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -168,6 +169,43 @@ elif cmd == 'send':
 
     def test_detached_descendant_is_stopped(self):
         self.run_probe("--skip-turn", mode="detached-child")
+
+    def test_explicit_runtime_uses_readonly_venv_without_launcher(self):
+        # A real venv (and Python symlink) catches accidental resolve() to the
+        # base interpreter. Spaces also catch shell splitting of this option.
+        environment = self.root / "existing venv"
+        builder = venv.EnvBuilder(with_pip=False, symlinks=True)
+        builder.create(environment)
+        context = builder.ensure_directories(environment)
+        package = Path(context.lib_path) / "hermes_cli"
+        package.mkdir()
+        (package / "__init__.py").touch()
+        source = (self.bin / "hermes").read_text()
+        source = source.replace("root = pathlib.Path", """assert sys.flags.isolated and sys.dont_write_bytecode
+assert os.environ['HERMES_DISABLE_LAZY_INSTALLS'] == '1'
+assert sys.argv[1:] == ['serve', '--port', '9121', '--isolated', '--skip-build']
+root = pathlib.Path""")
+        (package / "main.py").write_text(source)
+        self.program("hermes", "#!/bin/sh\necho unexpected-launcher >&2\nexit 99\n")
+        self.run_probe("--skip-turn", "--port", "9121", "--runtime-python", context.env_exe,
+                       mode="filesystem-writes")
+        import errno
+        state = json.loads((self.root / "runtime.json").read_text())
+        self.assertEqual(state["blocked"], [[name, errno.EROFS]
+                                          for name in ("create", "overwrite", "delete")])
+        self.assertFalse((package / "__pycache__").exists())
+
+    def test_invalid_explicit_runtime_cannot_fall_back_to_launcher(self):
+        for arguments in ([], ["relative/python"], [str(self.root / "missing-python")]):
+            with self.subTest(arguments=arguments):
+                result = subprocess.run(
+                    ["bash", str(SCRIPTS / "hermes-smoke.sh"), "--skip-turn",
+                     "--runtime-python", *arguments],
+                    env=self.env, text=True, capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("absolute executable Python path", result.stderr)
+                self.assertNotIn("building roostd", result.stdout)
+                self.assertFalse((self.root / "runtime.json").exists())
 
     def test_missing_sandbox_does_not_start_runtime(self):
         result = subprocess.run(

@@ -5,6 +5,8 @@
 #   ./scripts/hermes-smoke.sh               # everything, including real turns
 #   ./scripts/hermes-smoke.sh --skip-turn   # empty-home reads (no model call)
 #   ./scripts/hermes-smoke.sh --keep        # retain artifacts, stop all processes
+#   ./scripts/hermes-smoke.sh --runtime-python /absolute/venv/bin/python --skip-turn
+#     Use an existing Hermes venv read-only; disable automatic dependency installs.
 #
 # Why a *second* instance: the machine's own `hermes serve` on 9119 answers 401
 # to everything because it was started for interactive login (M26-H12), so every
@@ -30,12 +32,18 @@ shift
 skip_turn=0
 port=""
 token=""
+runtime_python=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --skip-turn) skip_turn=1 ;;
     --keep) : ;; # Artifact retention belongs to the supervisor.
     --port) shift; port=${1:-} ;;
     --token) shift; token=${1:-} ;;
+    --runtime-python) shift; runtime_python=${1:-}
+      if [[ "$runtime_python" != /* ]] || [ ! -f "$runtime_python" ] || [ ! -x "$runtime_python" ]; then
+        echo "hermes-smoke: --runtime-python requires an absolute executable Python path" >&2
+        exit 2
+      fi ;;
     -h|--help) sed -n '2,22p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "hermes-smoke: unknown flag $1" >&2; exit 2 ;;
   esac
@@ -60,7 +68,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-command -v hermes >/dev/null 2>&1 || { echo "hermes-smoke: no hermes on PATH" >&2; exit 1; }
+if [ -z "$runtime_python" ]; then
+  command -v hermes >/dev/null 2>&1 || { echo "hermes-smoke: no hermes on PATH" >&2; exit 1; }
+fi
 
 # A free loopback port, so a running machine-level server is never touched.
 port_in_use() { ss -lnt 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$1\$"; }
@@ -94,7 +104,7 @@ echo "hermes-smoke: starting a throwaway hermes serve on $url"
 # not to stop the user's instance (D0 rule 1): `--isolated` asks for a dedicated
 # server scoped to this throwaway instance, which is exactly what a probe wants.
 HERMES_DASHBOARD_SESSION_TOKEN="$token" python3 "$repo/scripts/lib/hermes-smoke-runtime.py" \
-  --serve "$tmp" "$port" >"$log" 2>&1 &
+  --serve "$tmp" "$port" "$runtime_python" >"$log" 2>&1 &
 serve_pid=$!
 
 ready=0
