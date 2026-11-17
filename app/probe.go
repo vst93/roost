@@ -75,9 +75,16 @@ func testHermes(ctx context.Context, c endpoint) probeResult {
 	cfg := hermesConfig(c).Prepare()
 	rest := hermesapi.NewREST(cfg)
 	defer rest.Close()
-	rest.SetTimeout(probeTimeout)
+	// A remote probe makes three HTTPS round trips (and may log in first).
+	// Use the connection's normal REST budget; the local five-second budget
+	// can expire before /sessions even though the remote service is healthy.
+	timeout := probeTimeout
+	if !cfg.IsLoopback() {
+		timeout = hermesapi.DefaultRESTTimeout
+	}
+	rest.SetTimeout(timeout)
 
-	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	health, err := rest.Health(ctx)

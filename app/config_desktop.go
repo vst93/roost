@@ -87,7 +87,10 @@ func defaultConfig() appConfig {
 		log.Printf("roost: %v (opening on the defaults)", err)
 	}
 	if h, err := hermesapi.LoadConfigFrom("", "", os.Getenv, path); err == nil {
-		s.Hermes = endpoint{URL: h.URL, Token: h.Token}
+		s.Hermes = endpoint{
+			URL: h.URL, Token: h.Token, Auth: h.AuthMode,
+			Username: h.Username, Password: h.Password,
+		}
 	}
 	// The hub: $ROOST_HUB/$ROOST_TOKEN, then a link-time default, then the file.
 	s.Hub = resolveHubConfig(os.Getenv, store)
