@@ -108,13 +108,33 @@ build() {
 # find_one <dir> <name> — the single path matching name, or die.
 find_one() {
 	local hit
-	hit=$(find "$1" -name "$2" -print -quit)
+	hit=$(find "$1" -name "$2" -print | sed -n '1p')
 	[ -n "$hit" ] || die "expected $2 under $1 after the build"
 	printf '%s' "$hit"
 }
 
+# BSD find (macOS) has neither GNU -printf nor -quit. Pass paths as arguments
+# so spaces remain intact; wc reads the file itself on both BSD and GNU hosts.
+file_sizes() {
+	find "$@" -exec sh -c '
+		for path do
+			printf "  %-58s %8d bytes\n" "$path" "$(wc -c < "$path")"
+		done
+	' sh {} + | sort
+}
+
 artifacts() { # artifacts <dir> → prints every file, with sizes
-	find "$1" -maxdepth 3 -type f \( -name 'roost*' -o -name '*.tar.gz' -o -name '*.zip' \) -printf '  %-58p %8s bytes\n' | sort
+	file_sizes "$1" -maxdepth 3 -type f \( -name 'roost*' -o -name '*.tar.gz' -o -name '*.zip' \)
+}
+
+sha256_manifest() {
+	if have sha256sum; then
+		sha256sum -- "$@"
+	elif have shasum; then
+		shasum -a 256 -- "$@"
+	else
+		die "need sha256sum or shasum to checksum the roostd archives"
+	fi
 }
 
 build_windows() {
@@ -134,7 +154,7 @@ build_windows() {
 	(cd "$dst" && zip -qr "$zip" .)
 	say "windows/$a:"
 	artifacts "$dst"
-	say "zip: $zip ($(stat -c %s "$zip") bytes)"
+	say "zip: $zip ($(wc -c < "$zip" | tr -d '[:space:]') bytes)"
 	file "$dst/roost.exe" | sed 's/^/  /'
 	rm -rf "$stage"
 }
@@ -227,7 +247,7 @@ build_web() {
 	mkdir -p "$dst"
 	cp -r "$stage/web"/. "$dst"/
 	say "web:"
-	find "$dst" -maxdepth 1 -type f -printf '  %-58p %8s bytes\n' | sort
+	file_sizes "$dst" -maxdepth 1 -type f
 	rm -rf "$stage"
 }
 
@@ -280,7 +300,7 @@ build_aab() {
 	fi
 	build android
 	say "android (Play bundle):"
-	find "$stage" -maxdepth 2 -type f -printf '  %-58p %8s bytes\n' | sort
+	file_sizes "$stage" -maxdepth 2 -type f
 	rm -rf "$stage"
 }
 
@@ -313,9 +333,9 @@ build_roostd() {
 		fi
 	done
 	sums="$dst/SHA256SUMS"
-	(cd "$dst" && sha256sum -- */*.{tar.gz,zip} >"$sums")
+	(cd "$dst" && sha256_manifest */*.{tar.gz,zip} >"$sums")
 	say "roostd $ver:"
-	find "$dst" -type f -printf '  %-64p %9s bytes\n' | sort
+	file_sizes "$dst" -type f
 	if have file; then
 		file "$dst"/*/roostd* | sed 's/^/  /'
 	fi

@@ -75,6 +75,11 @@ dist/roost-windows-arm64.zip             5,189,506 bytes
 
 在 Mac 上（推荐，能签名）：
 
+`dist.sh` 使用通用的 `find` / `wc` 读取产物与字节数；`roostd` 归档校验在没有
+`sha256sum` 时使用 `shasum -a 256`，无需为这些步骤另装 GNU coreutils。
+`python3 scripts/test_dist_portability.py` 在受限 PATH 下验证这部分脚本兼容性；
+这不替代真 Mac 构建、签名和启动验收（见 [M136-D20](M136-D20.md)）。
+
 ```bash
 ./scripts/dist.sh mac
 # 或带签名与公证：
