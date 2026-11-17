@@ -118,14 +118,21 @@ dist/roost-windows-arm64.zip             5,189,506 bytes
 export ANDROID_HOME=$HOME/opt/android-sdk   # 或 ANDROID_SDK_ROOT；需要 platforms/android-35 + build-tools/35.0.1
 ./scripts/dist.sh android                   # 总是 WebView APK（可安装；不需要 NDK/keystore/Gradle）
 ./scripts/apk.sh                            # 等价，单独跑
+./scripts/dist.sh android --out '/tmp/roost release' # APK 在 /tmp/roost release/android/
+./scripts/apk.sh -o '/tmp/roost apk'         # 直接调用时，此目录就是 APK 目录
 ./scripts/apk.sh test                       # 只跑资产服务器的 JVM 测试（对着 dist/web）
 python3 scripts/test_android_bytecode.py    # 真 SDK 回归：字节码失败处理 + APK 版本码/版本名更新
+python3 scripts/test_android_output.py      # 真 SDK 回归：自定义目录、签名、默认产物不变
 ./scripts/dist.sh aab                       # 另一件事：Play 的 .aab（要 NDK + upload key，见 §4.1）
 adb install -r dist/android/roost-0.0.1.apk
 ```
 
 产物：`dist/android/roost-0.0.1.apk`（4.0 MB / 4,143,547 bytes，无原生代码 → **一个 APK 通吃所有 ABI**），
 v2/v3 签名（**用 `build/apk/roost-debug.keystore` 的临时 key，不是上架用的**）。
+
+两个入口的 `--out` / `-o` 都接受绝对路径或相对于调用者工作目录的路径（含空格）；
+`dist.sh` 在该目录下添加 `android/`，`apk.sh` 直接使用该目录。中间文件与签名 key
+仍在仓库 `build/apk/`；省略参数时沿用 `dist/android/`。见 [M135-D19](M135-D19.md)。
 
 APK 的 `versionName` 取自 `app/asuka.json`，`versionCode` 取构建机当天日期（`YYYYMMDD`）；
 资源打包使用 `aapt2 --replace-version` 覆盖 manifest 中的默认值。同一天重建沿用同一版本码，

@@ -6,15 +6,17 @@
 #   ./scripts/apk.sh test       # run the JVM test for the asset server
 #   ./scripts/apk.sh check      # print the toolchain it found, then stop
 #   ./scripts/apk.sh --debug    # also keep the intermediate classes/dex
+#   ./scripts/apk.sh --out DIR  # put the APK in DIR (-o also works)
+#                              relative to the caller's working directory
 #
 # What it does: builds the web bundle (asuka build -p web, the same output
 # ./scripts/dist.sh web produces), compiles two Java files against android.jar,
 # dexes them with d8, packs the bundle into assets/www with aapt2, aligns and
 # signs with a throwaway key. No native code, so one APK serves every ABI.
 #
-# Nothing here installs anything or writes outside the repo: the signing key is
-# generated into the build directory on first use and is never published as
-# anything but a debug key.
+# Nothing here installs anything. Build intermediates and the signing key stay
+# in the repo; --out only chooses where the final APK lands. The key is generated
+# on first use and is never published as anything but a debug key.
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -28,6 +30,35 @@ die() {
 	exit 1
 }
 have() { command -v "$1" >/dev/null 2>&1; }
+
+# Parse output options before looking for a toolchain. Preserve the existing
+# `check` and `test [web-directory]` positional commands.
+debug=0
+args=()
+while [ $# -gt 0 ]; do
+	case "$1" in
+	-o | --out)
+		if [ $# -lt 2 ] || [ -z "$2" ] || [[ "$2" == -* ]]; then
+			printf 'apk.sh: %s requires a directory\n' "$1" >&2
+			exit 2
+		fi
+		out=$2
+		shift 2
+		;;
+	--debug) debug=1; shift ;;
+	-h | --help)
+		sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+		exit 0
+		;;
+	*) args+=("$1"); shift ;;
+	esac
+done
+set -- "${args[@]}"
+case "${1:-}" in
+"" | check | test) ;;
+*) printf 'apk.sh: unknown argument %s\n' "$1" >&2; exit 2 ;;
+esac
+
 # asuka may be installed by scripts/asuka-cli.sh into GOBIN, which is not always
 # on PATH (dist.sh has the same line); this only fixes PATH for this script's own
 # subprocesses, and only makes apk.sh work from a checkout that never exported it.
@@ -68,13 +99,6 @@ have zip || die "no zip"
 
 version=$(sed -n 's/.*"version"[ \t]*:[ \t]*"\([0-9A-Za-z.+-]*\)".*/\1/p' "$repo/app/asuka.json" 2>/dev/null | head -1)
 version=${version:-0.0.1}
-debug=0
-
-for arg in "$@"; do
-	case "$arg" in
-	--debug) debug=1 ;;
-	esac
-done
 
 check() {
 	say "SDK       $sdk"
@@ -182,7 +206,7 @@ say "contents:"
 unzip -l "$apk" | grep -E 'classes.dex|index.html|\.wasm$|AndroidManifest' | sed 's/^/  /'
 say "apk: $apk ($(du -h "$apk" | cut -f1), $(stat -c %s "$apk") bytes)"
 say "install (USB debugging on, phone plugged in):"
-say "  adb install -r $apk"
+say "  adb install -r $(printf '%q' "$apk")"
 say "then point the app's Hub panel at a hub this phone can reach, e.g. on the desk machine:"
 say "  roostd serve --listen 0.0.0.0:7799 --allow-non-loopback \\"
 say "    --allow-origin http://127.0.0.1:47810"

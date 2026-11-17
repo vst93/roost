@@ -36,6 +36,10 @@ usage() { sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 while [ $# -gt 0 ]; do
 	case "$1" in
 	-o | --out)
+		if [ $# -lt 2 ] || [ -z "$2" ] || [[ "$2" == -* ]]; then
+			printf 'dist.sh: %s requires a directory\n' "$1" >&2
+			exit 2
+		fi
 		out=$2
 		shift 2
 		;;
@@ -258,7 +262,7 @@ build_android() {
 	fi
 	say "android: the WebView APK (scripts/apk.sh) — installable, no keystore"
 	say "the Play .aab is a separate build: ./scripts/dist.sh aab"
-	exec "$repo/scripts/apk.sh"
+	exec "$repo/scripts/apk.sh" --out "$out/android"
 }
 
 build_aab() {
