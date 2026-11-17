@@ -7,6 +7,9 @@
 #   ./scripts/hermes-smoke.sh --keep        # retain artifacts, stop all processes
 #   ./scripts/hermes-smoke.sh --desktop-stop /absolute/roost --keep
 #     Run the real X11 Stop slice against this isolated instance (needs model credentials).
+#   ./scripts/hermes-smoke.sh --desktop-approve /absolute/roost --keep
+#     Run the real X11 approval slice: the window is asked to approve a command and
+#     the turn continues (needs model credentials and an approvals.mode that asks).
 #   ./scripts/hermes-smoke.sh --runtime-python /absolute/venv/bin/python --skip-turn
 #     Use an existing Hermes venv read-only; disable automatic dependency installs.
 #
@@ -37,6 +40,7 @@ port=""
 token=""
 runtime_python=""
 desktop_stop=""
+desktop_approve=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --skip-turn) skip_turn=1 ;;
@@ -48,12 +52,17 @@ while [ $# -gt 0 ]; do
         echo "hermes-smoke: --desktop-stop requires an absolute executable roost path" >&2
         exit 2
       fi ;;
+    --desktop-approve) shift; desktop_approve=${1:-}
+      if [[ "$desktop_approve" != /* ]] || [ ! -x "$desktop_approve" ]; then
+        echo "hermes-smoke: --desktop-approve requires an absolute executable roost path" >&2
+        exit 2
+      fi ;;
     --runtime-python) shift; runtime_python=${1:-}
       if [[ "$runtime_python" != /* ]] || [ ! -f "$runtime_python" ] || [ ! -x "$runtime_python" ]; then
         echo "hermes-smoke: --runtime-python requires an absolute executable Python path" >&2
         exit 2
       fi ;;
-    -h|--help) sed -n '2,22p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "hermes-smoke: unknown flag $1" >&2; exit 2 ;;
   esac
   shift
@@ -135,6 +144,13 @@ if [ "$ready" != 1 ]; then
   exit 1
 fi
 ok "hermes serve ready on $url (pid $serve_pid)"
+
+if [ -n "$desktop_approve" ]; then
+  ROOST_HERMES_URL="$url" ROOST_HERMES_TOKEN="$token" python3 \
+    "$repo/scripts/smoke/desktop-approve.py" --binary "$desktop_approve" \
+    --roostd "$roostd" --root "$tmp"
+  exit $?
+fi
 
 if [ -n "$desktop_stop" ]; then
   ROOST_HERMES_URL="$url" ROOST_HERMES_TOKEN="$token" python3 \

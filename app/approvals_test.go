@@ -758,3 +758,106 @@ func TestApprovalsAreAskedOnlyWhereTheAdapterHasThem(t *testing.T) {
 		})
 	}
 }
+
+// turnGateSource is an *httpSource whose turn is held open by the test: the real
+// hub client (its reads, its approvals, its errors) with one door the test can
+// stand in front of. Approvals and Approve still go to the real hub, which is
+// what makes the answer's arrival at the backend mean something.
+type turnGateSource struct {
+	*httpSource
+	turn func(SendRequest) (SendResult, error)
+}
+
+func (g *turnGateSource) Send(_ context.Context, req SendRequest) (SendResult, error) {
+	return g.turn(req)
+}
+
+// TestAppAsksForApprovalWhileTheTurnRuns is the F3 approval slice's client half
+// (M144-F3): a request the agent is blocked on arrives *in the middle of* the
+// turn the window itself started.
+//
+// Every other ask in approvals.go is anchored to a moment that has already
+// finished — a list load, the end of a turn — so a turn that blocks on a
+// dangerous command had nobody to ask: the panel appeared only after the turn
+// ended, which for a blocked turn means after the adapter's own wait ran out and
+// it declined on the person's behalf. The window watched a working turn, then a
+// refusal, and never showed the command.
+//
+// The turn's frames carry it: Hermes surfaces the request as a `status` frame
+// with its request id (internal/agent/hermes/events.go), and the source's
+// OnEvent is the only door those frames come through while the turn runs. So the
+// assertion is on the panel appearing *before* the turn is released, and on the
+// answer reaching the backend — not on the panel being there afterwards.
+func TestAppAsksForApprovalWhileTheTurnRuns(t *testing.T) {
+	backend := hubFixture()
+	backend.sessions[0].Source = "roost"
+	blocked := &approvalFake{pending: []proto.Approval{{
+		RequestID: "appr-live",
+		SessionID: "s1",
+		Kind:      "approval",
+		Prompt:    "rm -rf ./build",
+		Choices:   []string{"once", "session", "always", "deny"},
+	}}}
+	backend.approvals = blocked
+	server := newHubServer(t, backend, "tok")
+	src := &turnGateSource{httpSource: newHTTPSource(hubConfig{URL: server.URL, Token: "tok"})}
+
+	a := uitest.Mount(t, func() ui.Node { return newApp(appConfig{src: src}) }, uitest.Platform(ui.PlatformMacOS))
+	a.WaitFor("2 sessions")
+	a.Tap("Fix the build")
+	a.WaitFor("why is it red")
+	// The fixture's request is on screen from the list load; clear it so that what
+	// the turn shows cannot be the earlier read.
+	blocked.mu.Lock()
+	blocked.pending = nil
+	blocked.mu.Unlock()
+	a.Tap(approvalRefreshLabel)
+	a.WaitGone(approvalsTitle)
+
+	release := make(chan struct{})
+	src.turn = func(req SendRequest) (SendResult, error) {
+		// The service asking, mid-turn: exactly the frame the adapter maps a
+		// blocked turn onto. It must reach the panel while this goroutine is still
+		// inside the turn.
+		blocked.mu.Lock()
+		blocked.pending = []proto.Approval{{
+			RequestID: "appr-live", SessionID: "s1", Kind: "approval",
+			Prompt: "rm -rf ./build", Choices: []string{"once", "session", "always", "deny"},
+		}}
+		blocked.mu.Unlock()
+		if err := req.OnEvent(proto.SendEvent{
+			Type: proto.EventStatus, Frame: "approval", SessionID: "s1",
+			Text: "approval: rm -rf ./build", RequestID: "appr-live",
+		}); err != nil {
+			return SendResult{}, err
+		}
+		<-release // the turn is blocked on the person, as the agent is
+		return SendResult{SessionID: req.SessionID, Text: "done"}, nil
+	}
+
+	a.Type(placeholder, "delete the build dir")
+	a.Tap(sendLabel)
+	// While the turn is still running: the card, its choices and its id.
+	a.WaitFor(approvalsTitle)
+	a.Expect("approval: rm -rf ./build", "once", "deny", "approval · appr-live")
+	if got := blocked.choices(); len(got) != 0 {
+		t.Fatalf("answered %v before any press, want none", got)
+	}
+	a.Tap("once")
+	// The answer is a goroutine (answerWith): until, not a sleep, so the
+	// assertion is on the backend's own record.
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if got := blocked.choices(); len(got) > 0 {
+			break
+		}
+	}
+	if got := blocked.choices(); len(got) != 1 || got[0] != "appr-live=once" {
+		t.Fatalf("answered = %v, want one answer appr-live=once", got)
+	}
+	close(release)
+	a.Until("the turn to finish", func() bool {
+		st := liveWindow.Load()
+		return st != nil && !st.sending.Peek()
+	})
+	a.WaitGone(approvalsTitle)
+}

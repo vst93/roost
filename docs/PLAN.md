@@ -461,3 +461,4 @@ roost/
 | **M141-F1** | 桌面 Hermes 真窗口完成列表、打开、输入发送与两轮回复；修复续聊列表刷新和断连命令 | `git log -1 --format=%h --grep=M141-F1` | Xvfb 实例 `DESKTOP_HERMES_SMOKE=PASS`、侧栏 4 msgs、Copy 实测；Go 门禁及 app race 通过、数据库引用 0，见 [M141-F1](M141-F1.md) |
 | **M142-F2** | 远端 Token 真窗口完成列表与 ok 对话，修复启动认证字段丢失及远端检测超时 | `git log -1 --format=%h --grep=M142-F2` | 最终构建截图与 REST 两条消息一致、账号入口重启保留；Go 门禁全绿、数据库引用 0；OCR 自动探针未通过，见 [M142-F2](M142-F2.md) |
 | **M143-F3** | 真窗口 Stop 停掉 sleep，依据真实 turn 结束事件恢复 Idle 并隐藏 Stop | `git log -1 --format=%h --grep=M143-F3` | sleep 0.17s 退出、REST exit 130、截图 Idle；Go 门禁与 Hermes/app race 通过、数据库引用 0；F3 第 1 轮仅 Stop，见 [M143-F3](M143-F3.md) |
+| **M144-F3** | 真窗口审批：turn 跑着时到达的审批请求现在会显示（此前被 `FromSendEvent` 丢掉，两分钟后自动拒绝） | `git log -1 --format=%h --grep=M144-F3` | 真窗口按 `once` 后 `rm -rf` 真执行、REST `"was approved"` + `DONE`；负对照无卡片且目录未删；Go 门禁 637/16、race app 182、数据库引用 0、smoke 14；F3 第 2 轮，clarify 仍欠，见 [M144-F3](M144-F3.md) |

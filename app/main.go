@@ -961,6 +961,18 @@ func (s *state) send() {
 	req.OnEvent = func(ev proto.SendEvent) error {
 		// This runs on the sending goroutine: hand the work to the main thread.
 		ui.Post(func() {
+			// A request the agent is blocked on arrives *while the turn runs*
+			// (M144-F3): the adapter surfaces it as a `status` frame carrying
+			// its request id, and the service waits on it — two minutes, then
+			// it declines. Nothing else asks during a turn (the panel is read
+			// after a list load and after a turn), so without this line the
+			// person could not approve the command the agent is asking about;
+			// they would watch a blocked turn and then a refusal. It is not
+			// gated on the selection: the request belongs to the source, not to
+			// the row on screen.
+			if ev.RequestID != "" {
+				s.loadApprovals()
+			}
 			// A cancelled turn, or one the reader has navigated away from: its
 			// frames must not land in another session's transcript.
 			if s.turn != turn || s.selected.Peek() != s.turnTarget {
