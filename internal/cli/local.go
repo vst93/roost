@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vst93/roost/internal/agent"
+	coreagent "github.com/vst93/roost/internal/agent/herdrcore"
 	"github.com/vst93/roost/internal/agent/herdr"
 	"github.com/vst93/roost/internal/agent/hermes"
 	hermesapi "github.com/vst93/roost/internal/hermes"
@@ -29,9 +30,12 @@ func cmdConnect(ctx context.Context, args []string) error {
 	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
-	if cf.agent != "" && cf.agent != hermes.AgentName {
-		return fmt.Errorf("connect: only --agent %s is supported (codex and herdr have no service to connect to)",
-			hermes.AgentName)
+	if cf.agent != "" && cf.agent != hermes.AgentName && cf.agent != coreagent.AgentName && cf.agent != coreagent.AliasName {
+		return fmt.Errorf("connect: --agent %s or %s is supported (codex and the herdr TUI have no service to connect to)",
+			hermes.AgentName, coreagent.AgentName)
+	}
+	if cf.agent == coreagent.AgentName || cf.agent == coreagent.AliasName {
+		return connectCore(ctx, cf)
 	}
 
 	cfg, err := cf.hermesConfig()
@@ -137,8 +141,87 @@ func cmdConnect(ctx context.Context, args []string) error {
 	}
 	return nil
 }
-func cmdSessions(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("sessions", flag.ContinueOnError)
+// connectCore is the herdr-core capability probe: what version, which features,
+// which methods, how many terminals, and the one command to start a core when
+// none answers.
+//
+// It is the C1 half of "is this runtime usable at all". Every answer is the
+// core's own word (hello / server.status), so a person can paste this output
+// into a bug report and it means something without roost's interpretation.
+func connectCore(ctx context.Context, cf commonFlags) error {
+	a, closeFn, err := openAdapter(coreagent.AgentName, hermesapi.Config{})
+	if err != nil {
+		return err
+	}
+	defer closeFn()
+	core, ok := a.(*coreagent.Adapter)
+	if !ok {
+		return errors.New("connect: the herdr-core adapter did not open")
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	hello, err := core.Hello(probeCtx)
+	if err != nil {
+		return withHint(a, err)
+	}
+	sessions, listErr := core.List(probeCtx, agent.ListOptions{})
+	if listErr != nil {
+		return withHint(a, listErr)
+	}
+
+	if cf.json {
+		return emit(struct {
+			OK       bool              `json:"ok"`
+			Channel  string            `json:"channel"`
+			Version  string            `json:"version"`
+			CoreID   string            `json:"core_id"`
+			CoreName string            `json:"core_name"`
+			Features []string          `json:"features"`
+			Methods  []string          `json:"methods"`
+			Probe    map[string]bool   `json:"probe"`
+			Sessions []proto.Session   `json:"sessions"`
+			Notes    map[string]string `json:"notes"`
+		}{
+			OK:       true,
+			Channel:  core.Channel(),
+			Version:  hello.Version,
+			CoreID:   hello.CoreID,
+			CoreName: hello.CoreName,
+			Features: hello.Features,
+			Methods:  hello.Methods,
+			// Probe answers "what can this build offer" with the core's own
+			// method list rather than a version table: a version says nothing
+			// about whether `terminal.read` exists.
+			Probe: map[string]bool{
+				"terminal.list":    hello.Supports("terminal.list"),
+				"terminal.read":    hello.Supports("terminal.read"),
+				"terminal.send":    hello.Supports("terminal.send"),
+				"events.subscribe": hello.Supports("events.subscribe"),
+			},
+			Sessions: sessions,
+			Notes: map[string]string{
+				"read": "not implemented in this build (milestone C2)",
+				"send": "not implemented in this build (milestone C3)",
+			},
+		})
+	}
+
+	fmt.Printf("herdr-core: %s\n", core.Channel())
+	fmt.Printf("version:    %s (%s, core id %s)\n", hello.Version, hello.CoreName, hello.CoreID)
+	fmt.Printf("features:   %s\n", strings.Join(hello.Features, ", "))
+	fmt.Printf("methods:    %d (%s)\n", len(hello.Methods), strings.Join(hello.Methods, ", "))
+	fmt.Printf("terminals:  %d\n", len(sessions))
+	for _, s := range sessions {
+		fmt.Printf("  %-10s %-8s %s\n", s.ID, s.Status, s.Title)
+	}
+	fmt.Printf("read:       not implemented in this build (milestone C2)\n")
+	fmt.Printf("send:       not implemented in this build (milestone C3)\n")
+	return nil
+}
+
+func cmdSessions(ctx context.Context, args []string) error {	fs := flag.NewFlagSet("sessions", flag.ContinueOnError)
 	var (
 		cf         commonFlags
 		hf         hubFlags
@@ -166,6 +249,7 @@ func cmdSessions(ctx context.Context, args []string) error {
 
 	sessions, err := a.List(ctx, agent.ListOptions{Limit: limit, IncludeBackground: background})
 	reportChannel(a)
+	reportCoreChannel(a)
 	if err != nil {
 		return withHint(a, err)
 	}
@@ -191,6 +275,20 @@ func reportChannel(a agent.Adapter) {
 	// there is no channel to report (the error already says why).
 	if ch := h.Channel(); ch != "unresolved" {
 		fmt.Fprintf(os.Stderr, "herdr: channel %s\n", ch)
+	}
+}
+
+// reportCoreChannel is reportChannel for the herdr-core adapter: same rule (the
+// JSON on stdout stays the adapter's data; the channel is a stderr diagnostic),
+// different word, because "herdr" alone would hide which of the two runtimes
+// answered (docs/PLAN.md §1.1).
+func reportCoreChannel(a agent.Adapter) {
+	h, ok := a.(*coreagent.Adapter)
+	if !ok {
+		return
+	}
+	if ch := h.Channel(); ch != "unresolved" {
+		fmt.Fprintf(os.Stderr, "herdr-core: channel %s\n", ch)
 	}
 }
 func cmdTranscript(ctx context.Context, args []string) error {
@@ -227,8 +325,16 @@ func cmdTranscript(ctx context.Context, args []string) error {
 	}
 	defer closeFn()
 
+	// A capability that is not declared is refused before any I/O, and it is
+	// not a service that needs starting: the "start it with …" hint would send
+	// the person to fix the wrong thing (herdr-core in C1 can list but not read).
+	if a.Capabilities()&agent.CapRead == 0 {
+		return fmt.Errorf("transcript: agent %q does not support reading a transcript yet", a.Name())
+	}
+
 	events, _, err := a.Transcript(ctx, id, agent.Cursor{SinceID: sinceID, Expand: expand}, limit)
 	reportChannel(a)
+	reportCoreChannel(a)
 	if err != nil {
 		return withHint(a, err)
 	}

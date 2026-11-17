@@ -1,0 +1,239 @@
+// Package herdrcore is the herdr-core (`hc`) adapter: the second half of
+// roost's double attachment to herdr (docs/PLAN.md §1.1, D2).
+//
+// herdr-core is a *different runtime* from the Herdr TUI: its own server, its
+// own terminals, its own agents, and its own status protocol (OSC 7501, spoken
+// by the program itself). roost therefore has two adapters, not one adapter
+// with a mode: internal/agent/herdr talks to the TUI's `agent.*` methods,
+// this one talks to the core's `terminal.*` methods.
+//
+// Scope (milestone C1, docs/M149-C1.md): capability probe + read-only list.
+//
+//   - Probe: `hello` answers the core's version, features and method list, and
+//     `server.status` answers its pid and uptime. Both are read-only and are
+//     what "is there a core, and what can it do" means.
+//   - List: `terminal.list` maps every terminal onto the shared session model.
+//     A terminal is a *terminal*, not a conversation: the core draws nothing
+//     and keeps no message log, so a session here is a live program plus the
+//     status it reports about itself.
+//
+// Read and send are later milestones (C2/C3) and are deliberately *not*
+// declared: a capability bit that is not implemented would make a client offer
+// a button that can only fail.
+//
+// Hard rules (docs/PRINCIPLES.md):
+//   - read-only here: this adapter opens one socket and writes nothing;
+//   - no configuration: roost never writes herdr-core's config
+//     (~/.config/herdr-core) and never starts a core behind the user's back —
+//     the hint names the command instead;
+//   - status is what the program reported (7501), never a screen guess.
+package herdrcore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+
+	"github.com/vst93/roost/internal/agent"
+	core "github.com/vst93/roost/internal/herdrcore"
+	"github.com/vst93/roost/internal/proto"
+)
+
+// AgentName is the adapter id used with --agent.
+const AgentName = "herdr-core"
+
+// AliasName is what herdr-core's own binary is called. `--agent hc` and
+// `--agent herdr-core` name the same adapter; the alias exists because that is
+// the name on the user's PATH and in herdr's own documentation.
+const AliasName = "hc"
+
+// Source is the session source label this adapter reports. It is the same word
+// for every terminal: the core has no per-agent notion, only programs.
+const Source = "herdr-core"
+
+// Adapter is the herdr-core adapter. It holds one socket client for the life of
+// the process; nothing is dialled until the first call.
+type Adapter struct {
+	// Socket overrides discovery (tests point it at a stand-in core).
+	Socket string
+
+	mu      sync.Mutex
+	client  *core.Client
+	end     core.Endpoint
+	chanErr error
+	channel string
+}
+
+// Open resolves the core's socket. Unlike the TUI adapter there is no binary to
+// look for: the transport is the socket, and a core that is not running is a
+// normal state that List reports with the command that starts one (D0 rule 8:
+// say which channel, and what to do about it).
+func Open(socket string) (*Adapter, error) {
+	a := &Adapter{Socket: strings.TrimSpace(socket)}
+	if a.Socket == "" {
+		a.Socket = strings.TrimSpace(envSocket())
+	}
+	return a, nil
+}
+
+// envSocket is a seam for tests; it reads HC_SOCKET through the transport's own
+// constant so the two packages cannot drift.
+func envSocket() string { return os.Getenv(core.EnvSocket) }
+
+// Name implements agent.Adapter.
+func (a *Adapter) Name() string { return AgentName }
+
+// Capabilities implements agent.Adapter. C1 declares list only: read and send
+// arrive in later milestones and a client must not be offered them before.
+func (a *Adapter) Capabilities() agent.Cap { return agent.CapList }
+
+// Search is not supported: the core keeps no searchable history of its own (a
+// terminal's screen is a snapshot, not an index), and an empty hit list would
+// read as "no matches" instead of "unsupported".
+func (a *Adapter) Search(ctx context.Context, query string, opt agent.SearchOptions) ([]proto.SearchHit, error) {
+	return nil, errors.New("herdr-core: search is not supported (Capabilities has no search bit)")
+}
+
+// Transcript refuses until C2 lands, with the milestone named: a client asking
+// for the body of a terminal must not get an empty list that looks like "this
+// session said nothing".
+func (a *Adapter) Transcript(ctx context.Context, id string, cur agent.Cursor, limit int) ([]proto.Event, agent.Cursor, error) {
+	return nil, cur, fmt.Errorf("herdr-core: transcript is not implemented yet (milestone C2); "+
+		"this build can list terminals, not read them (%q)", id)
+}
+
+// Hello is the capability probe: version, features and the method list the core
+// advertises. It is the one call that says "there is a core here, and this is
+// what it can do" without touching a terminal.
+type Hello struct {
+	Version  string   `json:"version"`
+	CoreID   string   `json:"core_id"`
+	CoreName string   `json:"core_name"`
+	Features []string `json:"features"`
+	Methods  []string `json:"methods"`
+	Framed   bool     `json:"framed"`
+}
+
+// Hello implements the probe. It answers the core's own words, unedited.
+func (a *Adapter) Hello(ctx context.Context) (Hello, error) {
+	var res struct {
+		Core struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"core"`
+		Features []string `json:"features"`
+		Methods  []string `json:"methods"`
+		Version  string   `json:"version"`
+		Framed   bool     `json:"framed"`
+	}
+	if err := a.call(ctx, "hello", struct{}{}, &res); err != nil {
+		return Hello{}, err
+	}
+	return Hello{
+		Version:  res.Version,
+		CoreID:   res.Core.ID,
+		CoreName: res.Core.Name,
+		Features: res.Features,
+		Methods:  res.Methods,
+		Framed:   res.Framed,
+	}, nil
+}
+
+// Supports reports whether the core advertises one method. It is how a caller
+// checks a capability before offering it, instead of assuming a version.
+func (h Hello) Supports(method string) bool {
+	for _, m := range h.Methods {
+		if m == method {
+			return true
+		}
+	}
+	return false
+}
+
+// Hint is the one-line fix a person needs when no core answers.
+func (a *Adapter) Hint() string {
+	return "start it with: hc server start (then check: hc server status)"
+}
+
+// StartCommand is the same fix, bare, for a client that draws it in a block with
+// a Copy button (M148-F6).
+func (a *Adapter) StartCommand() string { return "hc server start" }
+
+// Channel reports which socket answered the last call, in a form a person can
+// read in a log.
+func (a *Adapter) Channel() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.channel == "" {
+		return "unresolved"
+	}
+	return a.channel
+}
+
+func (a *Adapter) setChannel(s string) {
+	a.mu.Lock()
+	a.channel = s
+	a.mu.Unlock()
+}
+
+// Close implements agent.Adapter: it drops the socket this adapter opened.
+// Nothing else is held between calls.
+func (a *Adapter) Close() error {
+	a.mu.Lock()
+	c := a.client
+	a.mu.Unlock()
+	if c != nil {
+		return c.Close()
+	}
+	return nil
+}
+
+// call resolves the endpoint once, then performs one request.
+func (a *Adapter) call(ctx context.Context, method string, params, out any) error {
+	c, err := a.clientFor()
+	if err != nil {
+		return err
+	}
+	err = c.Call(ctx, method, params, out)
+	a.setChannel("socket " + a.end.String())
+	return err
+}
+
+// clientFor resolves discovery once per adapter, so every later call reports
+// the same reason instead of re-probing the filesystem.
+func (a *Adapter) clientFor() (*core.Client, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.client != nil {
+		return a.client, nil
+	}
+	if a.chanErr != nil {
+		return nil, a.chanErr
+	}
+	var ep core.Endpoint
+	if a.Socket != "" {
+		ep = core.Endpoint{Path: a.Socket, Source: core.EnvSocket, Explicit: true}
+	} else {
+		found, err := core.Discover()
+		if err != nil {
+			a.chanErr = err
+			return nil, err
+		}
+		ep = found
+	}
+	a.end = ep
+	a.client = core.NewClient(ep.Path)
+	return a.client, nil
+}
+
+// ErrNoCore reports "no core answered". It is the transport's sentinel, exposed
+// so the hub can answer 503 with the start command rather than 502.
+var ErrNoCore = core.ErrUnavailable
+
+// KindOf and HintOf re-export the transport's error readers, so the CLI and the
+// hub can classify a core error without importing the transport package.
+func KindOf(err error) string { return core.KindOf(err) }
+func HintOf(err error) string { return core.HintOf(err) }

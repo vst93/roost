@@ -10,7 +10,7 @@
 // only `hermes serve`'s REST surface and its JSON-RPC WebSocket (docs/M7-H1.md).
 //
 //	roostd connect    --agent hermes [--hermes-url U] [--hermes-token T]
-//	roostd sessions   --agent hermes|codex|herdr --json [--limit N] [--include-background]
+//	roostd sessions   --agent hermes|codex|herdr|herdr-core --json [--limit N] [--include-background]
 //	roostd transcript --agent hermes|codex|herdr|claude --id ID --json [--since-id N] [--limit N] [--expand]
 //	roostd search     --agent hermes --q KW --json [--limit N] [--source L]
 //	roostd search     --hub http://127.0.0.1:7799 [--token T] [--agent NAME] --q KW [--limit N] [--source L]
@@ -54,6 +54,7 @@ import (
 	"github.com/vst93/roost/internal/agent/claude"
 	"github.com/vst93/roost/internal/agent/codex"
 	"github.com/vst93/roost/internal/agent/herdr"
+	coreagent "github.com/vst93/roost/internal/agent/herdrcore"
 	"github.com/vst93/roost/internal/agent/hermes"
 	hermesapi "github.com/vst93/roost/internal/hermes"
 )
@@ -115,8 +116,9 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `roostd — roost hub (hermes over its service API | codex | herdr)
 
   roostd connect    --agent hermes [--hermes-url U] [--hermes-token T] [--json]
-  roostd sessions   --agent hermes|codex|herdr|claude --json [--limit N] [--include-background]
+  roostd sessions   --agent hermes|codex|herdr|herdr-core|claude --json [--limit N] [--include-background]
   roostd transcript --agent hermes|codex|herdr|claude --id ID --json [--since-id N] [--limit N] [--expand]
+  roostd connect    --agent herdr-core [--json]   (capability probe: version, features, methods)
   roostd sessions   --hub http://127.0.0.1:7799 [--token T] [--agent NAME] [--limit N] [--include-background]
   roostd transcript --hub http://127.0.0.1:7799 [--token T] [--agent NAME] --id ID [--since-id N]
                     [--limit N] [--expand]
@@ -137,7 +139,7 @@ func usage(w io.Writer) {
   roostd interrupt  --hub http://127.0.0.1:7799 [--token T] [--agent NAME] --id SESSION
   roostd token      rotate --hub http://127.0.0.1:7799 [--token T]
   roostd version    the build's version (also -X main.version at release time)
-  roostd serve      --agent hermes|codex|herdr|claude [--agent …] [--listen 127.0.0.1:7799]
+  roostd serve      --agent hermes|codex|herdr|herdr-core|claude [--agent …] [--listen 127.0.0.1:7799]
                     [--token|--token-file] [--allow-origin O]... [--allow-non-loopback]
                     [--send-timeout 10m] [--hermes-url U] [--hermes-token T]
 
@@ -162,8 +164,18 @@ and for send also --stream, --source and --probe-workspace.
 search's --source is the one --source that survives --hub: it filters inside the
 agent's own adapter, so it means the same thing on either side.
 
+herdr-core is the *other* herdr runtime (the "hc" binary): a headless core with
+its own terminals, spoken to over OpenRPC on its own socket
+($XDG_RUNTIME_DIR/herdr-core/<session>.sock, or $HC_SOCKET). It is a separate
+adapter from the TUI because the two runtimes do not share agents
+(docs/PLAN.md §1.1). --agent hc is the same adapter under the binary's own name.
+This build lists terminals and probes the core (milestone C1); reading a
+terminal (C2) and typing into one (C3) are not implemented and say so. A core
+that is not running fails with the command that starts one — roost never starts
+a core and never writes herdr-core's config.
+
 There are two different --agent flags: on the commands that read an agent
-directly it picks the local adapter (hermes|codex|herdr|claude); on the commands
+directly it picks the local adapter (hermes|codex|herdr|herdr-core|claude); on the commands
 that talk to a hub (agents|approvals|approve|interrupt) it picks which of the
 hub's agents the command is about — empty means the primary one, and
 GET /api/v1/agents says which names exist. sessions/transcript/search/send/
@@ -227,7 +239,7 @@ type commonFlags struct {
 }
 
 func (c *commonFlags) register(fs *flag.FlagSet) {
-	fs.StringVar(&c.agent, "agent", hermes.AgentName, "agent adapter: hermes|codex|herdr|claude")
+	fs.StringVar(&c.agent, "agent", hermes.AgentName, "agent adapter: hermes|codex|herdr|herdr-core|claude")
 	fs.BoolVar(&c.json, "json", false, "emit JSON (currently the only format)")
 	fs.StringVar(&c.hermesURL, "hermes-url", "", "Hermes service base URL (default $ROOST_HERMES_URL, then ~/.config/roost/settings.json, then http://127.0.0.1:9119)")
 	fs.StringVar(&c.hermesToken, "hermes-token", "", "Hermes dashboard session token (default $ROOST_HERMES_TOKEN, then ~/.config/roost/settings.json)")
@@ -278,8 +290,17 @@ func openAdapter(name string, hcfg hermesapi.Config) (agent.Adapter, func() erro
 			return nil, nil, err
 		}
 		return a, a.Close, nil
+	case coreagent.AgentName, coreagent.AliasName:
+		// herdr-core is a *different* runtime from the TUI (docs/PLAN.md §1.1):
+		// its own server, its own terminals, OpenRPC over its own socket. The
+		// two names are one adapter; "hc" is what the binary is called.
+		a, err := coreagent.Open("")
+		if err != nil {
+			return nil, nil, err
+		}
+		return a, a.Close, nil
 	default:
-		return nil, nil, fmt.Errorf("unknown agent %q (known: %s, %s, %s, %s)", name, hermes.AgentName, codex.AgentName, herdr.AgentName, claude.AgentName)
+		return nil, nil, fmt.Errorf("unknown agent %q (known: %s, %s, %s, %s, %s)", name, hermes.AgentName, codex.AgentName, herdr.AgentName, coreagent.AgentName, claude.AgentName)
 	}
 }
 

@@ -69,7 +69,7 @@ Herdr TUI socket / herdr-core（OpenRPC）双接入并遥控已有 pane；其他
 不由 roost 启动或接管进程。D0 增加结构性判据：源码不得启动 agent 二进制，进程树中也不得出现 agent 二进制。
 R1–R3 已交付，提交与范围固定在 [已完成轮次与接续边界](POSITIONING.md#已完成轮次与接续边界)；
 重复收到任务书时从未完成项接续，不重做定位、删除或能力位收口。R4 / R5 补齐探针，实机验收仍有缺口，
-见 [定位验收清单](M131-R25.md#实施与验收状态2026-11-17)，各项标明证据轮次、覆盖范围与待验条件；[Codex 只读对拍命令](POSITIONING.md#复跑-codex-只读对拍)固定删除前基线并可独立复跑。Hermes 启动超时先做[无安装预检](POSITIONING.md#hermes-运行环境无安装预检)，不得为验收修改用户安装或反复重试；R10 复用用户指定的既有远端，通过官方 API 在专用新会话完成 send / search / interrupt，保留本地隔离 smoke 缺口。R11 核查确认 herdr-core 独立适配与装配尚未实现，须先补实现再做实机验收；双接入要求保持，不以 TUI 代替 core。定位收口前继续暂停新功能，不重做已交付项。
+见 [定位验收清单](M131-R25.md#实施与验收状态2026-11-17)，各项标明证据轮次、覆盖范围与待验条件；[Codex 只读对拍命令](POSITIONING.md#复跑-codex-只读对拍)固定删除前基线并可独立复跑。Hermes 启动超时先做[无安装预检](POSITIONING.md#hermes-运行环境无安装预检)，不得为验收修改用户安装或反复重试；R10 复用用户指定的既有远端，通过官方 API 在专用新会话完成 send / search / interrupt，保留本地隔离 smoke 缺口。R11 核查确认 herdr-core 独立适配与装配已在 M149-C1 起步（探测 + 只读列表，真 `hc 0.1.21` 取证），读/发仍待 C2/C3；双接入要求保持，不以 TUI 代替 core。定位收口前继续暂停新功能，不重做已交付项。
 
 默认选择补充（[R12](M118-R12.md)）：直连命令与 `serve` 缺省接 Hermes；带 `--hub` 的命令缺省沿用该 hub 的主 agent，显式 `--agent NAME` 选择已挂载连接，不能将「默认 Hermes」理解为覆盖 hub 主 agent 或只读能力限制。
 
@@ -109,7 +109,7 @@ clients：Asuka 一套 Go 代码，桌面 / Web / 移动端
 已有服务 / 只读历史（直连与 hub 沿用同一能力边界）
   ├── Hermes：默认，官方 REST + JSON-RPC WS
   ├── herdr TUI：已有运行时，显式选 pane + 校验 workspace 后可回
-  ├── herdr-core：独立 OpenRPC 接入是定位要求，尚未实现
+  ├── herdr-core：独立 OpenRPC 接入已起步（M149-C1：探测 + 只读列表），读/发未实现
   └── Codex / Claude：只读历史；pi 目前仅经 herdr
 
 roost / roostd 不托管 agent；hub 不由 app 自动拉起。
@@ -130,7 +130,7 @@ roost / roostd 不托管 agent；hub 不由 app 自动拉起。
 |---|---|---|
 | Hermes | 连接用户独立运行的官方 REST + JSON-RPC WS 服务，承担完整交互面；不由 roost 启动服务或 agent | 已接入，实机覆盖范围见定位验收清单 |
 | herdr TUI | 读取已有 pane；用户显式选定 pane 且 workspace 校验通过后，经 herdr 自己的接口回复 | 已接入，独立测试 pane 的 prompt 待验 |
-| herdr-core | 独立 OpenRPC 运行时，遵守相同的显式目标与不托管边界 | 定位要求，独立适配与装配尚未实现 |
+| herdr-core | 独立 OpenRPC 运行时，遵守相同的显式目标与不托管边界 | 适配器已装配（M149-C1）：能力探测 + 只读列表；读/发待 C2/C3 |
 | Codex / Claude | 直接读取历史，保留 `List` / `Read` / `Expand`；不提供直接发送、新建或续发 | 已有只读适配器 |
 | pi | 目前仅通过已有 herdr pane 接入 | 无原生适配器，不承诺新增 |
 
@@ -466,3 +466,4 @@ roost/
 | **M146-F4** | 真窗口经 hub 写进 herdr pane：`roostd serve --herdr-probe-workspace` 显式给出唯一可写 workspace，没给就不广告 `send`（此前窗口对 herdr 只能看不能写） | `git log -1 --format=%h --grep=M146-F4` | 真 hub + 真 pi + 真窗口：OCR 列表/transcript/输入/回复四张图，pane 自己的 transcript 里有恰好一条 prompt 与一条回复；错 workspace 502 且文字零到达、无 scope 时 501 + `send:false`；Go 门禁全绿（cli 64）、Python 28 tests OK、数据库引用 0；窗口侧仍看不到 scope，见 [M146-F4](M146-F4.md) |
 | **M147-F5** | 手机上首次运行终于有门：无 hub 时首屏（会话栏默认收起）原本没有任何入口进设置，现在 `Set a hub to continue` 通知里带 `Open settings`；Web 端在真 Chromium 里连真 hub 有了逐屏截图证据 | `git log -1 --format=%h --grep=M147-F5` | 真模拟器 + 真 APK + 真 hub：`ANDROID_SMOKE=PASS`（21 条，修复前 FAIL 10）；真 Chromium：`WEB_EVIDENCE=PASS` 4 张截图（first-run/settings/sessions/transcript）；新增 2 条 uitest（去牙验证过）；Go 门禁全绿 app 184、`web-smoke` 29 ok、`state.db` 0；手机发轮仍欠（codex 无 send 位），见 [M147-F5](M147-F5.md) |
 | **M148-F6** | 503 的修法从侧栏一行不可复制的灰字变成主区可复制的命令块：hub 错误信封新增 `command`（裸命令，与 `hint` 的散文并存），401 的命令从「启动 hub」（hub 明明在跑）改成 `cat <token 文件>`，并修掉「真 hub 的 503 body 引用上游 `connection refused` 被字符串兜底误判成 unreachable、导致 503 从未进过窗口」的 bug | `git log -1 --format=%h --grep=M148-F6` | 真 hub + 真 Xvfb + 真 GTK 窗口 ×3 + 真 X11 剪贴板：`DESKTOP_CONNECT_SMOKE=PASS`（503/401/不可达三态 Copy 各得到对应命令，均过 `bash -n`），连跑两次一致；新增 5 条单测、5 个变体全部去牙变红；Go 门禁 12 包全绿、`state.db` 0；F6 第 1 轮，认证切换即时生效与 token 粘贴即连仍欠，见 [M148-F6](M148-F6.md) |
+| **M149-C1** | herdr-core（`hc`）独立接入的第一个切片：`internal/herdrcore` 是 OpenRPC 传输（`$HC_SOCKET` → `$XDG_RUNTIME_DIR/herdr-core/<session>.sock`，一条连接多路复用、按 id 派发、断线重拨、`data.kind`/`data.hint` 保留），`internal/agent/herdrcore` 是适配器（`hello` 能力探测 + `terminal.list` 只读列表 + OSC 7501 → D2 五态，`error`→`blocked`、没报过→`unknown`）；`--agent herdr-core`（别名 `hc`）与 `connect --agent herdr-core` 接上 CLI；`Capabilities()` 只有 `list`，`transcript`/`search` 明确拒绝并点名 C2/C3。这是 F4 的 core 半，与 TUI 半（M145/M146）是两套运行时 | 见本节提交 | 真 `hc 0.1.21`（官方脚本 `HC_INSTALL_DIR=/tmp/roost-hc/bin` 装，未碰 `~/.config/herdr-core`）起真 core：OpenRPC `hello`/`terminal.list`/`terminal.get`/错误帧原文贴出，`roostd connect`/`sessions` 列 6 个真终端且 working/blocked 正确；`HERDR_CORE_SMOKE=PASS 33/33`（含 `--real-model`：`hc run --bg pi` 一轮回 `CORE_OK`，`hc read` 读到）；真 Xvfb 窗口 + 真 hub：`DESKTOP_HERDR_CORE_SMOKE=PASS`，侧栏 OCR 读到 `Needs you/reviewer`、`Working/builder`、每行 `herdr-core`；Go 门禁 678 passed/19 包、`state.db` 0；读/发（C2/C3）与事件订阅仍欠，见 [M149-C1](M149-C1.md) |
