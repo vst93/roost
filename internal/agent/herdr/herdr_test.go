@@ -302,11 +302,51 @@ func TestTranscriptPiCursorAndLimit(t *testing.T) {
 	}
 }
 
-func TestTranscriptPiMissingFile(t *testing.T) {
+// TestTranscriptPiMissingFileFallsBackToTheScreen is M152-C4: an agent that has
+// just started has a session path and no file (pi writes it on the first turn).
+// Opening that pane used to be an error the window showed as a 502 naming a
+// missing file — "roost is broken" about a pane that is only still starting. The
+// pane exists and its screen is the truth, so the read falls through to it and
+// says where the text came from.
+func TestTranscriptPiMissingFileFallsBackToTheScreen(t *testing.T) {
 	a := newTestAdapter(t)
-	pointList(t, listJSON(agentJSON("pi", "done", "w3B:p1", "/tmp", "π", "herdr:pi", "path", "/nonexistent/pi.jsonl", 1)))
+	pointList(t, listJSON(agentJSON("pi", "idle", "w3B:p1", "/tmp", "π", "herdr:pi", "path", "/nonexistent/pi.jsonl", 1)))
+	t.Setenv("FAKE_HERDR_READ", writeFile(t, "screen.txt", "the pane screen\n"))
+
+	events, next, err := a.Transcript(context.Background(), "w3B:p1", agent.Cursor{}, 0)
+	if err != nil {
+		t.Fatalf("a pane whose session file does not exist yet: %v", err)
+	}
+	if len(events) != 1 || !strings.HasPrefix(events[0].Text, pendingScreenPrefix) {
+		t.Fatalf("events = %+v, want one pending-screen event", events)
+	}
+	if !strings.Contains(events[0].Text, "the pane screen") {
+		t.Fatalf("the screen text is missing: %q", events[0].Text)
+	}
+	// The cursor must NOT advance: the session file is coming, and a saturated
+	// cursor would keep this pane on its startup screen for good.
+	if next.SinceID != 0 {
+		t.Fatalf("cursor = %+v, want it left alone until the file exists", next)
+	}
+
+	// Once pi writes the file, the same read is the real transcript — the pane
+	// is not stuck on its startup screen.
+	path := writeFile(t, "pi.jsonl", piSession(time.Now()))
+	pointList(t, listJSON(agentJSON("pi", "idle", "w3B:p1", "/tmp", "π", "herdr:pi", "path", path, 1)))
+	real, _, err := a.Transcript(context.Background(), "w3B:p1", next, 0)
+	if err != nil {
+		t.Fatalf("Transcript after the file appeared: %v", err)
+	}
+	if len(real) == 0 || strings.HasPrefix(real[0].Text, pendingScreenPrefix) {
+		t.Fatalf("events = %+v, want the session file's messages", real)
+	}
+
+	// A file that exists and cannot be read is a real failure, not a fallback:
+	// the screen would hide a broken session behind "looks fine".
+	dir := t.TempDir()
+	pointList(t, listJSON(agentJSON("pi", "idle", "w3B:p1", "/tmp", "π", "herdr:pi", "path", dir, 1)))
 	if _, _, err := a.Transcript(context.Background(), "w3B:p1", agent.Cursor{}, 0); err == nil {
-		t.Fatal("want an error for a missing session file")
+		t.Fatal("a directory where a session file should be must still be an error")
 	}
 }
 

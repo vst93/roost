@@ -94,6 +94,12 @@ func envSocket() string { return os.Getenv(core.EnvSocket) }
 // Name implements agent.Adapter.
 func (a *Adapter) Name() string { return AgentName }
 
+// Runtime implements agent.RuntimeNamer (M152-C4): this is herdr's headless core,
+// reached over OpenRPC. The TUI socket is the other runtime ("tui"); the two are
+// separate programs, and a hub serving both must be able to say which one this
+// adapter is.
+func (a *Adapter) Runtime() string { return "core" }
+
 // Capabilities implements agent.Adapter. C3 adds send: it is gated by
 // ProbeWorkspace exactly like the TUI adapter's, and the gate is checked against
 // the core's own terminal.get answer. Watch is still missing — the core's

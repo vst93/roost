@@ -66,15 +66,74 @@ func (a *Adapter) route(ctx context.Context, e agentEntry, cur agent.Cursor, lim
 	if ref.Kind == "path" && ref.Value != "" {
 		switch ref.Source {
 		case piSource:
-			return transcriptPi(ctx, ref.Value, cur, limit)
+			if sessionFileExists(ref.Value) {
+				return transcriptPi(ctx, ref.Value, cur, limit)
+			}
+			// The file is not there yet (see sessionFileExists): the pane is up
+			// and its screen is all there is, but the cursor must not advance —
+			// a saturated one would freeze this pane on its startup screen for
+			// good, including after the file appears.
+			return a.transcriptPendingScreen(ctx, e.PaneID, cur, limit)
 		case codexSource:
-			return codex.TranscriptFile(ctx, ref.Value, cur, limit)
+			if sessionFileExists(ref.Value) {
+				return codex.TranscriptFile(ctx, ref.Value, cur, limit)
+			}
+			return a.transcriptPendingScreen(ctx, e.PaneID, cur, limit)
 		}
 		// A path we cannot parse (herdr:claude, herdr:opencode, …) still falls
-		// through: a scraped pane is better than an empty sidebar, and the
-		// event says where it came from.
+		// through: a scraped pane is better than an empty sidebar, and the event
+		// says where it came from. Nothing is coming later that roost could
+		// read, so the snapshot saturates the cursor as it always has.
 	}
 	return a.transcriptScreen(ctx, e.PaneID, cur, limit)
+}
+
+// sessionFileExists reports whether the session file herdr named is there yet.
+//
+// A freshly started agent has a path and no file: pi writes its session jsonl on
+// the first turn, and until then `herdr agent list` reports a path that does not
+// exist. Opening that pane used to be an error — the window showed a 502 naming
+// a missing file, which reads as "roost is broken" about a pane that is simply
+// still starting. The pane is there and its screen is the truth, so the read
+// falls through to the screen instead (M152-C4).
+//
+// Only "not there" falls through. A file that exists and cannot be read is a
+// real failure and is reported as one.
+func sessionFileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil || !os.IsNotExist(err)
+}
+
+// pendingScreenPrefix marks a screen read of a pane whose session file has not
+// been written yet. It says so in the text, because a client cannot tell the two
+// kinds of screen apart from the bytes: "the session file is not there yet" is a
+// different fact from "this agent has no session file".
+const pendingScreenPrefix = "[pane · session file not written yet] "
+
+// transcriptPendingScreen is transcriptScreen for a pane whose session file does
+// not exist yet, and it differs in exactly one way: the cursor does not advance.
+//
+// The screen is a snapshot, not a log, so the ordinary screen route delivers it
+// once and saturates the cursor — there is nothing more to read. That is right
+// for an agent roost cannot parse. It is wrong here: the file is coming, and a
+// saturated cursor would keep this pane showing its startup screen for the rest
+// of its life. So the cursor stays where it was, the client re-reads, and the
+// first read after the file appears is the real transcript.
+func (a *Adapter) transcriptPendingScreen(ctx context.Context, pane string, cur agent.Cursor, limit int) ([]proto.Event, agent.Cursor, error) {
+	text, err := a.readPane(ctx, pane, screenLines)
+	if err != nil {
+		return nil, cur, err
+	}
+	text = strings.TrimRight(text, "\n")
+	if strings.TrimSpace(text) == "" {
+		return []proto.Event{}, cur, nil
+	}
+	return []proto.Event{{
+		ID:   1,
+		Role: "assistant",
+		Type: proto.EventAssistantText,
+		Text: pendingScreenPrefix + text,
+	}}, cur, nil
 }
 
 // --- pi session jsonl ----------------------------------------------------

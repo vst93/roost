@@ -81,6 +81,16 @@ type Backend struct {
 	// and every client must keep what it did before rather than hide a control
 	// on a hub too old to say.
 	Expander Expander
+	// Runtime is the adapter's own word for which runtime it is, when its family
+	// has more than one (M152-C4): "tui" for herdr's socket, "core" for
+	// herdr-core's OpenRPC. Empty means "this adapter is the only runtime of its
+	// kind" (hermes, codex, claude) — not "unknown", so /api/v1/agents omits the
+	// key rather than writing an empty string a client would have to filter.
+	//
+	// It is copied from the adapter by the caller (agent.RuntimeNamer), not
+	// guessed here: a hub that mapped names to runtimes would be inventing a
+	// fact the adapter never stated.
+	Runtime string
 	// Err says this agent was named but could not be opened (M84-C18): the
 	// directory it reads is gone, the binary is missing, its settings will not
 	// parse. It is not an adapter fact like the fields above, it is the absence
@@ -800,6 +810,13 @@ type agentsResponse struct {
 type agentInfo struct {
 	Name    string `json:"name"`
 	Primary bool   `json:"primary"`
+	// Runtime is which runtime of this family answered (M152-C4): "tui" or
+	// "core" for the two herdr runtimes, absent for an adapter that is the only
+	// one of its kind. A client prints it next to the name so a person can tell
+	// `herdr` from `herdr-core` by channel, not by suffix. An unavailable agent
+	// omits it for the same reason it omits the capability bits: nobody got to
+	// ask the adapter.
+	Runtime string `json:"runtime,omitempty"`
 	// The capability bits are tri-state on the wire (M90-S7): true is "the hub
 	// asked the adapter and it can", false is "asked and it cannot", and the
 	// key being absent is "nobody got to ask". The third case is the whole
@@ -855,6 +872,7 @@ func infoOf(sv *surface, primary bool) agentInfo {
 	return agentInfo{
 		Name:      sv.name,
 		Primary:   primary,
+		Runtime:   sv.backend.Runtime,
 		Send:      capability(sv.backend.Sender != nil),
 		Watch:     capability(sv.backend.Watch != nil),
 		Approvals: capability(sv.backend.Approvals != nil),

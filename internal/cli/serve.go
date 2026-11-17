@@ -451,6 +451,14 @@ func applyCoreProbeWorkspace(opened []servedAgent, ws string) error {
 func servedBackend(watchCtx context.Context, a agent.Adapter) (hub.Backend, string) {
 	backend := hubBackend{a: a}
 	hb := hub.Backend{Sessions: backend, Transcript: backend}
+	// M152-C4: the adapter's runtime word goes on the wire untouched. A hub that
+	// serves `herdr` and `herdr-core` at once is serving two different programs,
+	// and a client that lists them has to be able to say which channel a session
+	// goes through. Adapters with one runtime (hermes, codex, claude) say
+	// nothing, and the key is then absent rather than an empty string.
+	if rn, ok := a.(agent.RuntimeNamer); ok {
+		hb.Runtime = rn.Runtime()
+	}
 	// A method alone is insufficient (Claude's stub refuses); a capability bit
 	// without a runtime channel cannot accept turns either.
 	if _, ok := a.(agent.Sender); ok && a.Capabilities()&agent.CapSend != 0 {

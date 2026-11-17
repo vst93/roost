@@ -100,8 +100,14 @@ func (h *httpSource) forAgent(name string) *httpSource {
 // they are pointers — decoding `"send":false` into a plain bool and treating it
 // as "this adapter cannot send" invents a fact the hub never stated.
 type hubAgent struct {
-	Name      string `json:"name"`
-	Primary   bool   `json:"primary"`
+	Name    string `json:"name"`
+	Primary bool   `json:"primary"`
+	// Runtime is which runtime of this agent family answered (M152-C4): "tui"
+	// for herdr's socket, "core" for herdr-core's OpenRPC. Empty for an adapter
+	// that is the only runtime of its kind (hermes, codex, claude), and for a
+	// hub built before the key existed — the row then shows the name alone
+	// rather than a word the hub never said.
+	Runtime   string `json:"runtime"`
 	Send      *bool  `json:"send"`
 	Watch     *bool  `json:"watch"`
 	Approvals *bool  `json:"approvals"`
@@ -137,12 +143,24 @@ func (a hubAgent) key() string {
 }
 
 // label is what the sidebar shows for the agent: the hub's name, or the absence
-// of one said out loud (defaultAgentLabel).
+// of one said out loud (defaultAgentLabel), followed by the runtime when the
+// adapter named one.
+//
+// The runtime word matters only because herdr has two: `herdr` is the TUI's
+// socket and `herdr-core` is the `hc` core, and two rows whose names differ by a
+// suffix are exactly the pair a person must not mix up (D0 rule 8 — a "send" in
+// the wrong one is the wrong program). A hub that serves both says "tui" and
+// "core" next to them; an adapter that is the only one of its kind says
+// nothing and keeps its bare name.
 func (a hubAgent) label() string {
-	if a.Name == "" {
-		return defaultAgentLabel
+	name := a.Name
+	if name == "" {
+		name = defaultAgentLabel
 	}
-	return a.Name
+	if r := strings.TrimSpace(a.Runtime); r != "" {
+		return name + " · " + r
+	}
+	return name
 }
 
 // Agents asks the hub which adapters it serves. It is not part of the connect

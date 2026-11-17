@@ -122,6 +122,11 @@ func Open(binPath string) (*Adapter, error) {
 // Name implements agent.Adapter.
 func (a *Adapter) Name() string { return AgentName }
 
+// Runtime implements agent.RuntimeNamer (M152-C4): this is herdr's TUI runtime,
+// the newline-delimited JSON-RPC socket of the `herdr` program. herdr-core is
+// the other one, and a hub can serve both — so the word is on the wire.
+func (a *Adapter) Runtime() string { return "tui" }
+
 // Close implements agent.Adapter: it ends the event subscription and drops the
 // socket connections this adapter opened. Nothing else is held between calls.
 func (a *Adapter) Close() error {

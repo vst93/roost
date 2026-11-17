@@ -188,14 +188,18 @@ func TestAppSwitchesAgent(t *testing.T) {
 	a.ExpectNo("Fix the build", "Ship it", "why is it red")
 
 	// The channels in play: same hub, same token, and the mounted agent's data.
-	a.Expect(hubLabelPrefix + endpointAddr(server.URL))
+	// M152-C4: the tag names which of the two adapters is on screen, because a
+	// hub serving `herdr` and `herdr-core` is two channels behind one address
+	// and the sidebar that says so is collapsed on a phone.
+	a.Expect(hubLabelPrefix + endpointAddr(server.URL) + agentSeparator + "herdr")
 	a.Tap("herdr session")
 	a.WaitFor("from herdr")
 
-	// Back to the primary: the list is the primary's again.
+	// Back to the primary: the list is the primary's again, and so is the tag.
 	a.Tap("codex")
 	a.WaitFor("2 sessions")
 	a.Expect("Fix the build", "Ship it")
+	a.Expect(hubLabelPrefix + endpointAddr(server.URL) + agentSeparator + "codex")
 }
 
 // TestAppOneAgentHasNoSelector is ④: a hub with one adapter shows no switch. Its

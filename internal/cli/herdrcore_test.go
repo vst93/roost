@@ -454,3 +454,38 @@ func TestServeCoreProbeWorkspaceIsNotTheTUIWorkspace(t *testing.T) {
 		t.Fatalf("tui.ProbeWorkspace = %q, want untouched", tui.ProbeWorkspace)
 	}
 }
+
+// TestServePutsBothHerdrRuntimesOnTheWire is C4's hub half: one hub can serve the
+// TUI's socket and the core at once, and /api/v1/agents must say which runtime
+// each adapter is — the names differ by a suffix, the programs do not share a
+// byte of state, and a client that cannot tell them apart would type into the
+// wrong one (docs/M152-C4.md).
+func TestServePutsBothHerdrRuntimesOnTheWire(t *testing.T) {
+	core, err := coreagent.Open("")
+	if err != nil {
+		t.Fatalf("Open core: %v", err)
+	}
+	tui, err := herdr.Open("/bin/true")
+	if err != nil {
+		t.Fatalf("Open herdr: %v", err)
+	}
+	// The two probe workspaces are different coordinates: a core terminal has a
+	// label, a TUI pane has a workspace id. Naming both is what a dual hub does.
+	if err := applyProbeWorkspace([]servedAgent{{name: "herdr", a: tui}}, "ws-tui"); err != nil {
+		t.Fatalf("applyProbeWorkspace: %v", err)
+	}
+	if err := applyCoreProbeWorkspace([]servedAgent{{name: "herdr-core", a: core}}, "ws-core"); err != nil {
+		t.Fatalf("applyCoreProbeWorkspace: %v", err)
+	}
+
+	hb, _ := servedBackend(context.Background(), tui)
+	hbc, _ := servedBackend(context.Background(), core)
+	if hb.Runtime != "tui" || hbc.Runtime != "core" {
+		t.Fatalf("runtimes = %q / %q, want tui / core", hb.Runtime, hbc.Runtime)
+	}
+	// The word is the adapter's, so it is on the adapter too — one place, and a
+	// hub cannot drift from it.
+	if tui.Runtime() != "tui" || core.Runtime() != "core" {
+		t.Fatalf("adapter runtimes = %q / %q", tui.Runtime(), core.Runtime())
+	}
+}

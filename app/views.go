@@ -423,12 +423,16 @@ func header(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 		// Two facts, one tag: where the sessions come from and what its verdict
 		// is (M3-H6/M16-H7), then — when the hub said the agent behind it has no
 		// event subscription — that this channel will not move on its own
-		// (M96-S13). Every input is read before they are combined, or this
-		// framework stops listening to the ones an early return skipped.
+		// (M96-S13), and when the hub serves more than one adapter, which one
+		// this window is reading (M152-C4). Every input is read before they are
+		// combined, or this framework stops listening to the ones an early
+		// return skipped.
 		label := s.channel.Get()
 		st := s.conn.Get()
 		pushes := !s.pushOff.Get()
-		return pushTag(stateTag(label, st), st, pushes)
+		agents := s.agents.Get()
+		current := s.agentName.Get()
+		return pushTag(stateTag(agentTag(label, agents, current), st), st, pushes)
 	})
 	return ui.Column(ui.Style{Gap: 0},
 		ui.Row(ui.Style{

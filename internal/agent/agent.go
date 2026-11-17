@@ -159,6 +159,28 @@ type Replier interface {
 	Reply(requestID, value string) error
 }
 
+// RuntimeNamer is an optional interface: an adapter that belongs to a family
+// served by more than one runtime says which runtime it is (M152-C4).
+//
+// herdr is the family: `herdr` is the TUI's newline-delimited JSON-RPC socket,
+// `herdr-core` is the `hc` OpenRPC core, and the two are separate programs with
+// separate state. A hub can serve both at once, so a client that lists its
+// agents has to be able to say which one a session goes through — the names
+// differ by a suffix, the channels do not.
+//
+// An adapter that is the only runtime of its family (hermes, codex, claude)
+// leaves this unimplemented; a client then shows no runtime word rather than an
+// invented one (docs/PRINCIPLES.md rule 9).
+//
+// The word is a protocol-level fact, not a label: "tui" and "core" are how the
+// two runtimes are named everywhere in roost's docs, so a client can print it
+// and a person can match it against what they started.
+type RuntimeNamer interface {
+	// Runtime is "tui" or "core" today: lower case, one word, no address
+	// (documents/state belong in the channel, not here).
+	Runtime() string
+}
+
 // Cursor is an incremental read position. Zero value means "from the start".
 type Cursor struct {
 	SinceID int64

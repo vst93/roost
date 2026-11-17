@@ -66,6 +66,10 @@ const (
 	// urgent, and the agent list that carries the push bit is asked again the
 	// moment the channel answers.
 	noPushSuffix = " (no push)"
+	// agentSeparator joins the tag and the adapter's name when a hub serves more
+	// than one (agentTag): the same separator the labels use inside a line, so
+	// "hub · 127.0.0.1:7799 · herdr-core" reads as one tag with three facts.
+	agentSeparator = " · "
 )
 
 // channelLabel is the header's tag for a channel: "hermes · 127.0.0.1:9119",
@@ -132,6 +136,41 @@ func pushTag(tag string, st connState, pushes bool) string {
 		return tag
 	}
 	return tag + noPushSuffix
+}
+
+// agentTag appends which of the hub's adapters this window reads (M152-C4),
+// for the case that has more than one: "hub · 127.0.0.1:7799 · herdr-core".
+//
+// The sidebar's agent rows already say this, but they are one press away and
+// the whole column is hidden on a phone (narrow windows collapse it), so the
+// header is where "which channel is this?" has to be answerable without
+// touching anything — D0 rule 8, and the reason the tag exists at all. The two
+// herdr runtimes are the case that made this necessary: `herdr` and
+// `herdr-core` differ by a suffix in the list and not at all in a screenshot
+// that does not print the name.
+//
+// A hub with one adapter gets the bare tag: there is nothing to choose, and a
+// suffix would be a control-less distinction. So does a source that is not a
+// hub (its agent list is empty by construction) and a tag that names no
+// channel at all.
+func agentTag(tag string, list []hubAgent, current string) string {
+	if tag == "" || len(list) < 2 {
+		return tag
+	}
+	for _, a := range list {
+		if (current != "" && current == a.Name) || (current == "" && a.Primary) {
+			// The name, not label(): the rows carry "herdr · tui" so the
+			// runtime word is one place, next to the name it belongs to. Here
+			// the job is only "which of these adapters", and a four-segment tag
+			// on a phone would eat the session title.
+			name := a.Name
+			if name == "" {
+				name = defaultAgentLabel
+			}
+			return tag + agentSeparator + name
+		}
+	}
+	return tag
 }
 
 // localChannel is a Source that reads this machine directly and can say which

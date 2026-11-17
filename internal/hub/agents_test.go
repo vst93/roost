@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -412,5 +413,51 @@ func TestNewRejectsBadAgentNames(t *testing.T) {
 	// No agents at all is still valid: a one-agent hub is unchanged.
 	if _, err := New(ok(), Options{Token: testToken}); err != nil {
 		t.Fatalf("single-agent hub: %v", err)
+	}
+}
+
+// TestAgentsListNamesTheRuntime is M152-C4 on the wire: a hub that serves both
+// herdr runtimes (the TUI's socket and the `hc` core) is two channels behind one
+// address, and a client can only tell them apart if the hub says which runtime
+// each adapter is. The word is the adapter's own (agent.RuntimeNamer); a hub that
+// derived it from the name would be inventing a fact.
+func TestAgentsListNamesTheRuntime(t *testing.T) {
+	tui := &fakeAdapter{sessions: []proto.Session{{ID: "t1"}}}
+	core := &fakeAdapter{sessions: []proto.Session{{ID: "c1"}}}
+	s, err := New(Backend{Sessions: tui, Transcript: tui, Sender: tui, Runtime: "tui"},
+		Options{Token: testToken, PrimaryName: "herdr", Agents: map[string]Backend{
+			"herdr-core": {Sessions: core, Transcript: core, Sender: core, Runtime: "core"},
+			// An adapter that is the only runtime of its kind says nothing, and
+			// the key is then absent rather than an empty string a client would
+			// have to filter.
+			"claude": {Sessions: core, Transcript: core},
+			// A named agent that could not be opened has no adapter to ask.
+			"codex": Unavailable(errors.New("codex: no sessions directory")),
+		}})
+	if err != nil {
+		t.Fatalf("hub.New: %v", err)
+	}
+	rec := request(t, s, http.MethodGet, "/api/v1/agents", testToken, "", nil)
+	wantStatus(t, rec, http.StatusOK)
+
+	var body struct {
+		Agents []map[string]any `json:"agents"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("body is not JSON: %v", err)
+	}
+	want := map[string]string{"herdr": "tui", "herdr-core": "core"}
+	for _, a := range body.Agents {
+		name, _ := a["name"].(string)
+		got, present := a["runtime"]
+		if exp, ok := want[name]; ok {
+			if !present || got != exp {
+				t.Errorf("%s runtime = %v (present %v), want %q; body %s", name, got, present, exp, rec.Body.String())
+			}
+			continue
+		}
+		if present {
+			t.Errorf("%s carries a runtime %v the adapter never named", name, got)
+		}
 	}
 }
