@@ -39,6 +39,7 @@ func cmdServe(ctx context.Context, args []string) error {
 		sendTimeout time.Duration
 		heartbeat   time.Duration
 		rotateGrace time.Duration
+		probeWS     string
 	)
 	fs.StringVar(&listen, "listen", "127.0.0.1:7799", "TCP address to bind (loopback only unless --allow-non-loopback)")
 	fs.BoolVar(&allowRemote, "allow-non-loopback", false, "allow binding a non-loopback address (the bearer token is then the only protection)")
@@ -51,6 +52,7 @@ func cmdServe(ctx context.Context, args []string) error {
 	fs.DurationVar(&sendTimeout, "send-timeout", hub.DefaultSendTimeout, "default bound for one synchronous send")
 	fs.DurationVar(&heartbeat, "heartbeat", hub.DefaultHeartbeat, "SSE heartbeat interval")
 	fs.DurationVar(&rotateGrace, "rotate-grace", hub.DefaultRotateGrace, "how long the replaced token keeps working after a rotation (0 = no grace)")
+	fs.StringVar(&probeWS, "herdr-probe-workspace", "", "herdr only: the one workspace id this hub may type into (send is refused without it, and a pane in any other workspace is refused too)")
 	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
@@ -115,6 +117,15 @@ func cmdServe(ctx context.Context, args []string) error {
 			_ = closers[i]()
 		}
 	}()
+	// M146-F4: a hub can now reach herdr's write side, but only inside the one
+	// workspace the operator named. The flag is set on the adapter here, before
+	// any request, so no endpoint can be called in a state where the check is
+	// still unset. A flag that would do nothing is refused rather than ignored:
+	// "I passed --herdr-probe-workspace and sends still failed" is exactly the
+	// kind of silent no-op roost must not ship.
+	if err := applyProbeWorkspace(opened, probeWS); err != nil {
+		return err
+	}
 
 	// Any agent.Adapter can be served: the hub talks to the three interfaces,
 	// not to a concrete adapter, so adding codex did not change the endpoints.
@@ -249,6 +260,14 @@ func cmdServe(ctx context.Context, args []string) error {
 			// Discovery only: no request is made here, and the answer is the same
 			// string a call would report afterwards.
 			fmt.Fprintf(os.Stderr, "channel: %s\n", h.Transport(ctx))
+			// D0 rule 8: a client must be able to answer "can this channel be
+			// written to, and where?" before it tries. Empty is the honest
+			// default and says so.
+			if ws := strings.TrimSpace(h.ProbeWorkspace); ws != "" {
+				fmt.Fprintf(os.Stderr, "write:   pane prompts only into workspace %s (any other workspace is refused)\n", ws)
+			} else {
+				fmt.Fprintln(os.Stderr, "write:   refused (no --herdr-probe-workspace; herdr panes are read-only here)")
+			}
 		}
 	}
 	for _, o := range opened {
@@ -350,6 +369,32 @@ func openAgents(names []string, hcfg hermesapi.Config, open func(string, hermesa
 	return opened, dead, closers, nil
 }
 
+// applyProbeWorkspace hands the operator's --herdr-probe-workspace to every
+// opened herdr adapter. Empty is the default and means "this hub does not
+// write": the adapter refuses every send on its own, with its own sentence.
+//
+// The flag names a workspace, not a pane: which pane inside it receives the text
+// is still the request's business, and the adapter re-checks it against herdr's
+// own answer (docs/PRINCIPLES.md rule 6).
+func applyProbeWorkspace(opened []servedAgent, ws string) error {
+	ws = strings.TrimSpace(ws)
+	if ws == "" {
+		return nil
+	}
+	set := 0
+	for _, o := range opened {
+		if h, ok := o.a.(*herdr.Adapter); ok {
+			h.ProbeWorkspace = ws
+			set++
+		}
+	}
+	if set == 0 {
+		return fmt.Errorf("serve: --herdr-probe-workspace %q was given but no herdr agent is served "+
+			"(add --agent herdr); the flag only scopes herdr's write side", ws)
+	}
+	return nil
+}
+
 // servedBackend wires one adapter into the hub surface and reports what the
 // push feed actually did.
 //
@@ -364,6 +409,14 @@ func servedBackend(watchCtx context.Context, a agent.Adapter) (hub.Backend, stri
 	// without a runtime channel cannot accept turns either.
 	if _, ok := a.(agent.Sender); ok && a.Capabilities()&agent.CapSend != 0 {
 		hb.Sender = backend
+	}
+	// M146-F4: herdr's send is gated on a named workspace, so a hub that was
+	// not given one cannot send — and must say so instead of advertising a
+	// composer that can only fail. Unwiring Sender here is what makes
+	// /api/v1/agents report `send:false` for that channel; the adapter's own
+	// refusal stays as the second line of defence for any other caller.
+	if h, ok := a.(*herdr.Adapter); ok && strings.TrimSpace(h.ProbeWorkspace) == "" {
+		hb.Sender = nil
 	}
 
 	eventsLine := "off (this adapter has no push feed)"
