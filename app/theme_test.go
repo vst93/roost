@@ -315,3 +315,35 @@ func (failingStore) Get(string) string        { return "" }
 func (failingStore) Set(string, string) error { return errNoStorage }
 
 var errNoStorage = errors.New("this browser does not allow localStorage")
+
+// TestAppearanceNoteTellsTheTruth: the line under the picker says where the
+// choice is kept, and that is not the same place in both builds — the desktop
+// writes roost's settings file, a browser has only its own storage. A note that
+// named a file the browser cannot write would be the kind of small lie this
+// project keeps out of the UI.
+func TestAppearanceNoteTellsTheTruth(t *testing.T) {
+	t.Cleanup(func() { theme = blackPalette })
+	path := filepath.Join(t.TempDir(), "settings.json")
+	var desktop *state
+	uitest.Mount(t, func() ui.Node {
+		desktop = newState(appConfig{src: fakeSource{}, settingsPath: path})
+		return desktop.root()
+	}, uitest.Platform(ui.PlatformMacOS))
+	if got := desktop.appearanceNote(); got != appearanceNote {
+		t.Fatalf("the desktop's note = %q, want %q", got, appearanceNote)
+	}
+	var web *state
+	uitest.Mount(t, func() ui.Node {
+		web = newState(webConfig(getenvFrom(nil), &fakeStore{}))
+		return web.root()
+	}, uitest.Platform(ui.PlatformWeb))
+	if got := web.appearanceNote(); got != appearanceNoteWeb {
+		t.Fatalf("the browser's note = %q, want %q", got, appearanceNoteWeb)
+	}
+	// And the picker really has one segment per theme, in themeOrder's order:
+	// a fourth palette added to themeOrder without a word would show as a
+	// nameless segment.
+	if len(themeSegments) != len(themeOrder) {
+		t.Fatalf("%d segments for %d themes", len(themeSegments), len(themeOrder))
+	}
+}
