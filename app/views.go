@@ -35,24 +35,67 @@ func edge() ui.Node {
 // restyle for nothing.
 func hoverFill() *ui.Style { return &ui.Style{Background: theme.Hover} }
 
-// ghostButton is the quiet button: no border, no fill, the secondary text
-// color, and a fill only while the pointer is over it (§4).
+// ghostButton is the quiet button at the desktop's shape: no border, no fill,
+// the secondary text color, and a fill only while the pointer is over it (§4).
 //
 // It is a View with a Text in it, not a ui.Button: a Button keeps the
 // platform's look — the browser's and GTK's blue link/button chrome, which is
 // exactly the "default style" this milestone removes. The text stays a Text so
 // a text-driven click (and the coordinator's automation) still finds it by its
 // word.
+//
+// This one reads no window: it is the desktop's shape. A call site inside a
+// component that has a state uses s.ghostButton (below) instead, because the
+// phone's 48-point target and its "no hover" rule are facts about the window,
+// not about the label.
 func ghostButton(label signal.Accessor[string], onPress func(), disabled signal.Accessor[bool]) ui.Node {
-	fill := hoverFill()
-	return ui.View(ui.ViewProps{
-		OnPress: onPress,
-		Style: ui.Style{
+	return quietButton(label, onPress, disabled, ghostPadV, ghostPadH, hoverFill(), 0)
+}
+
+// ghostButtonTouch is the same control measured against the window (mobile.go):
+// a 48-point least edge on a phone, no hover fill there, the desktop's shape
+// elsewhere. Every call site uses this one; ghostButton above is the desktop's
+// shape and exists for the tests that render a single control.
+func ghostButtonTouch(label signal.Accessor[string], onPress func(), disabled signal.Accessor[bool]) ui.Node {
+	return quietButtonTouch(label, onPress, disabled)
+}
+
+// quietButton builds the quiet control at the desktop's shape (ghostButton).
+// The window-aware one is quietButtonTouch.
+func quietButton(label signal.Accessor[string], onPress func(), disabled signal.Accessor[bool], padV, padH float32, hover *ui.Style, least float32) ui.Node {
+	return quietButtonWith(label, onPress, disabled, ui.Style{
+		Padding:      ui.Symmetric(padV, padH),
+		CornerRadius: radiusRow,
+		Align:        ui.AlignCenter,
+		Justify:      ui.JustifyCenter,
+		Hovered:      hover,
+		MinHeight:    minHeight(least),
+	})
+}
+
+// quietButtonTouch is the same control measured against the window: a 48-point
+// least edge on a phone (a floor, not a size — a label that needs more room
+// still gets it) and no hover fill there.
+func quietButtonTouch(label signal.Accessor[string], onPress func(), disabled signal.Accessor[bool]) ui.Node {
+	return quietButtonWith(label, onPress, disabled, ui.StyleFunc(func() ui.Style {
+		e := windowEnv()
+		return ui.Style{
 			Padding:      ui.Symmetric(ghostPadV, ghostPadH),
 			CornerRadius: radiusRow,
 			Align:        ui.AlignCenter,
-			Hovered:      fill,
-		},
+			Justify:      ui.JustifyCenter,
+			Hovered:      hoverFor(e),
+			MinHeight:    minHeight(tapTarget(e, 0)),
+		}
+	}))
+}
+
+// quietButtonWith is the shared body: the press target, and the label that greys
+// out rather than disappearing.
+func quietButtonWith(label signal.Accessor[string], onPress func(), disabled signal.Accessor[bool], style ui.Styler) ui.Node {
+	return ui.View(ui.ViewProps{
+		OnPress: onPress,
+		Style:   style,
 	},
 		ui.Text(label, ui.StyleFunc(func() ui.Style {
 			st := ui.Style{Font: fontButton, Color: theme.Text2, Lines: 1}
@@ -62,6 +105,24 @@ func ghostButton(label signal.Accessor[string], onPress func(), disabled signal.
 			return st
 		})),
 	)
+}
+
+// minHeight is a least height as a style value: 0 means "the content decides",
+// which ui.Pt(0) would not say (0 is a real height).
+func minHeight(v float32) ui.Dim {
+	if v <= 0 {
+		return ui.Dim{}
+	}
+	return ui.Pt(v)
+}
+
+// minWidth is the same for the other axis: a short word in a chip ("src", "ok")
+// is narrower than a thumb, and the contract's 48dp is both edges.
+func minWidth(v float32) ui.Dim {
+	if v <= 0 {
+		return ui.Dim{}
+	}
+	return ui.Pt(v)
 }
 
 // pill is a chip: a capsule of hover fill with 11px secondary text (§4).
@@ -204,24 +265,43 @@ func sideRows(sessions []proto.Session) []sideItem {
 // the pane is the surface and the rows are cards on it.
 func sessionsPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 	rows := signal.Func(func() []sideItem { return sideRows(s.sessions.Get()) })
-	pane := paneFill(theme.Panel)
-	return ui.Column(ui.Style{
-		Width:      ui.Pt(sidebarWidth),
-		Background: pane.Background,
-		Gradient:   pane.Gradient,
-		Material:   pane.Material,
-		Padding:    ui.Symmetric(space3, space3),
-		Gap:        space2,
-	},
+	return ui.Column(ui.StyleFunc(func() ui.Style {
+		e := windowEnv()
+		pane := paneFill(listPaneTint(e))
+		st := ui.Style{
+			Background: pane.Background,
+			Gradient:   pane.Gradient,
+			Material:   pane.Material,
+			Padding:    ui.Symmetric(space3, space3),
+			Gap:        space2,
+		}
+		// The column is 264 points on a desktop; on a phone it is the screen
+		// while it is open (main.go's listOnly), so it takes the width. Its tint
+		// is the phone's elevated step so it reads as a surface over the backdrop
+		// (mobile.go listPaneTint).
+		if isPhone(e) {
+			st.Grow = 1
+		} else {
+			st.Width = ui.Pt(sidebarWidth)
+		}
+		return st
+	}),
 		ui.Row(ui.Style{Gap: space1, Align: ui.AlignCenter},
-			ghostButton(ui.Val(refreshLabel), func() { s.loadSessions() }, nil),
+			// On a phone the column is the screen, so the toggle that put the
+			// transcript away is here, where the reader's thumb is (main.go's
+			// listOnly).
+			ui.Show(signal.Func(func() bool { return isPhone(windowEnv()) }), func() ui.Node {
+				return ghostButtonTouch(ui.Val(sidebarLabel), func() { s.toggleSidebar() }, nil)
+			}),
+			ui.View(ui.ViewProps{Style: ui.Style{Grow: 1}}),
+			ghostButtonTouch(ui.Val(refreshLabel), func() { s.loadSessions() }, nil),
 			newSessionButton(s),
 		),
 		// M3-H6 §1: the settings entry is the sidebar's, above the list. It was
 		// the header's "Hub" button; the hub is one of the two endpoints it now
 		// edits, not the whole of it.
 		ui.Row(ui.Style{Gap: space1, Align: ui.AlignCenter},
-			ghostButton(ui.Val(settingsLabel), func() { s.openSettings() }, nil),
+			ghostButtonTouch(ui.Val(settingsLabel), func() { s.openSettings() }, nil),
 		),
 		// M22-S1: the field asks the agent's own index. It exists only over a
 		// channel that can search, and while a query is on screen the results
@@ -277,7 +357,7 @@ func agentsSection(s *state) ui.Node {
 			ui.List(ui.ListProps{
 				Appearance: ui.ListBare,
 				Style: ui.StyleFunc(func() ui.Style {
-					return ui.Style{Height: ui.Pt(agentRowHeight * float32(len(s.agents.Get())))}
+					return ui.Style{Height: ui.Pt(agentRowHeightNow(windowEnv()) * float32(len(s.agents.Get())))}
 				}),
 			}, items, func(a hubAgent) string { return a.key() }, agentRow(s)),
 		)
@@ -307,14 +387,17 @@ func agentRow(s *state) func(item signal.Accessor[hubAgent], _ signal.Accessor[i
 		dead := signal.Func(func() bool { return item.Get().dead() })
 		return ui.View(ui.ViewProps{
 			OnPress: func() { s.selectAgent(item.Get().Name) },
-			Style: ui.Style{
-				Height:       ui.Pt(agentRowHeight),
-				Padding:      ui.Symmetric(0, space1),
-				Gap:          space1,
-				Align:        ui.AlignCenter,
-				CornerRadius: radiusRow,
-				Hovered:      hoverFill(),
-			},
+			Style: ui.StyleFunc(func() ui.Style {
+				e := windowEnv()
+				return ui.Style{
+					Height:       ui.Pt(agentRowHeightNow(e)),
+					Padding:      ui.Symmetric(0, space1),
+					Gap:          space1,
+					Align:        ui.AlignCenter,
+					CornerRadius: radiusRow,
+					Hovered:      hoverFor(e),
+				}
+			}),
 		},
 			ui.View(ui.ViewProps{Style: ui.StyleFunc(func() ui.Style {
 				st := ui.Style{
@@ -374,16 +457,16 @@ func groupHeader(item signal.Accessor[sideItem]) ui.Node {
 // rounded end rather than a cut one.
 func sessionRow(s *state, env signal.Accessor[ui.Environment], item signal.Accessor[proto.Session]) ui.Node {
 	selected := signal.Func(func() bool { return s.selected.Get() == item.Get().ID })
-	fill := hoverFill()
 	return ui.View(ui.ViewProps{
 		OnPress: func() { s.pickSession(item.Get().ID, env) },
 		Style: ui.StyleFunc(func() ui.Style {
+			e := windowEnv()
 			st := ui.Style{
-				Height:       ui.Pt(sessionRowHeight),
+				Height:       ui.Pt(rowHeightFor(e, sessionRowHeight)),
 				Padding:      ui.Symmetric(space2, space3),
 				Gap:          lineGap,
 				CornerRadius: radiusRow,
-				Hovered:      fill,
+				Hovered:      hoverFor(e),
 			}
 			// M155-U2: the selected row is the one L3 surface in the list —
 			// glass over the pane's tint, not a flat fill, so the row reads as
@@ -447,14 +530,20 @@ func header(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 		return pushTag(stateTag(agentTag(label, agents, current), st), st, pushes)
 	})
 	return ui.Column(ui.Style{Gap: 0},
-		ui.Row(ui.Style{
-			Height:  ui.Pt(headerHeight),
-			Padding: ui.Symmetric(0, space4),
-			Gap:     space2,
-			Align:   ui.AlignCenter,
-		},
+		ui.Row(ui.StyleFunc(func() ui.Style {
+			surface := headerSurface(env.Get())
+			return ui.Style{
+				Height:     ui.Pt(rowHeightFor(env.Get(), headerHeight)),
+				Padding:    ui.Symmetric(0, space4),
+				Gap:        space2,
+				Align:      ui.AlignCenter,
+				Background: surface.Background,
+				Gradient:   surface.Gradient,
+				Material:   surface.Material,
+			}
+		}),
 			ui.Show(narrow, func() ui.Node {
-				return ghostButton(ui.Val(sidebarLabel), func() { s.toggleSidebar() }, nil)
+				return ghostButtonTouch(ui.Val(sidebarLabel), func() { s.toggleSidebar() }, nil)
 			}),
 			ui.Text(signal.Func(func() string { return s.selectedTitle() }),
 				ui.Style{Font: fontHeader, Color: theme.Text, Lines: 1, Grow: 1}),
@@ -575,7 +664,7 @@ func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 		// an unavailable channel: there is no address to fail at.
 		ui.Show(signal.Func(func() bool { return !s.connected.Get() }), func() ui.Node {
 			return emptyState(hubNeededText, ui.Val(hubNeededHint), ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
-				ghostButton(ui.Val(openSettingsLabel), func() { s.openSettings() }, nil),
+				ghostButtonTouch(ui.Val(openSettingsLabel), func() { s.openSettings() }, nil),
 			))
 		}),
 		// M3-H6 §3: the channel is unavailable — nothing answered, or the token
@@ -659,6 +748,9 @@ func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 		// session they are reading.
 		ui.Show(online, func() ui.Node { return approvalsPane(s) }),
 		ui.Show(online, func() ui.Node { return composer(s) }),
+		// U3: the clearance under the main action area (mobile.go). A phone
+		// keeps 96 points free of the system's gesture bar; a desktop keeps none.
+		bottomSpacer(),
 	)
 }
 
@@ -678,19 +770,27 @@ func composer(s *state) ui.Node {
 			ui.Cmd("enter"): func() { s.send() },
 			{Key: "escape"}: func() { s.clearConfirm() },
 		},
-		Style: ui.Style{
-			Margin:       ui.All(space4),
-			Padding:      ui.Symmetric(space3, space3),
-			Gap:          space2,
-			MinHeight:    ui.Pt(composerMinHeight),
-			Background:   card.Background,
-			Gradient:     card.Gradient,
-			Material:     card.Material,
-			CornerRadius: card.CornerRadius,
-			BorderWidth:  card.BorderWidth,
-			BorderColor:  card.BorderColor,
-			Align:        ui.AlignStretch,
-		},
+		Style: ui.StyleFunc(func() ui.Style {
+			return ui.Style{
+				Margin:       composerMargin(windowEnv()),
+				Padding:      ui.Symmetric(space3, space3),
+				Gap:          space2,
+				MinHeight:    ui.Pt(composerMinHeight),
+				Background:   card.Background,
+				Gradient:     card.Gradient,
+				Material:     card.Material,
+				CornerRadius: card.CornerRadius,
+				BorderWidth:  card.BorderWidth,
+				BorderColor:  card.BorderColor,
+				Align:        ui.AlignStretch,
+				// U3: the composer never gives up its content. On a phone its
+				// least height (96) is smaller than what it holds (a 48-point
+				// field, a 48-point button row, 12 of padding each way), and a
+				// flex item that is allowed to shrink settles at its minimum and
+				// lets the field and the send circle hang out of the card.
+				Shrink: ui.NoShrink,
+			}
+		}),
 	},
 		ui.Show(signal.Func(func() bool { return s.sendErr.Get() != "" }), func() ui.Node {
 			return ui.Text(s.sendErr, ui.Style{Font: fontMeta, Color: theme.Blocked, Lines: 4})
@@ -757,12 +857,14 @@ func cancelButton(s *state) ui.Node {
 		OnPress:  func() { s.cancelSend() },
 		Disabled: s.cancelDisabled(),
 		Variant:  ui.ButtonPlain,
-		Style: ui.Style{
-			Height:  ui.Pt(sendButtonSize),
-			Padding: ui.Symmetric(0, space2),
-			Font:    fontButton,
-			Color:   theme.Text2,
-		},
+		Style: ui.StyleFunc(func() ui.Style {
+			return ui.Style{
+				Height:  ui.Pt(touchTarget(windowEnv())),
+				Padding: ui.Symmetric(0, space2),
+				Font:    fontButton,
+				Color:   theme.Text2,
+			}
+		}),
 	})
 }
 
@@ -799,9 +901,10 @@ func sendButton(s *state) ui.Node {
 		Interaction: press,
 		Label:       ui.Val(sendLabel),
 		Style: ui.StyleFunc(func() ui.Style {
+			size := touchTarget(windowEnv())
 			st := ui.Style{
-				Width:        ui.Pt(sendButtonSize),
-				Height:       ui.Pt(sendButtonSize),
+				Width:        ui.Pt(size),
+				Height:       ui.Pt(size),
 				CornerRadius: radiusPill,
 				Padding:      ui.All(0),
 				Background:   theme.Accent,
@@ -842,12 +945,18 @@ func newSessionButton(s *state) ui.Node {
 			return sending || off
 		}),
 		Variant: ui.ButtonPlain,
-		Style: ui.Style{
-			Padding:      ui.Symmetric(ghostPadV, ghostPadH),
-			CornerRadius: radiusRow,
-			Font:         fontButton,
-			Color:        theme.Text2,
-		},
+		Style: ui.StyleFunc(func() ui.Style {
+			e := windowEnv()
+			return ui.Style{
+				Padding:      ui.Symmetric(ghostPadV, ghostPadH),
+				CornerRadius: radiusRow,
+				Font:         fontButton,
+				Color:        theme.Text2,
+				// A platform button sizes itself to its label plus its own
+				// padding: 44 points on a phone, four under the target.
+				MinHeight: minHeight(tapTarget(e, 0)),
+			}
+		}),
 	})
 }
 

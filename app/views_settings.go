@@ -70,7 +70,7 @@ func settingsPanel(s *state) ui.Node {
 				ui.Row(ui.Style{Align: ui.AlignCenter, Gap: space2},
 					ui.Text(ui.Val(settingsLabel),
 						ui.Style{Font: fontHeader, Color: theme.Text, Lines: 1, Grow: 1}),
-					ghostButton(ui.Val(doneLabel), func() { s.closeSettings() }, nil),
+					ghostButtonTouch(ui.Val(doneLabel), func() { s.closeSettings() }, nil),
 				),
 				hairline(),
 				ui.Scroll(ui.ScrollProps{Style: ui.Style{Grow: 1}},
@@ -234,8 +234,8 @@ func fieldRow(label string, field ui.Node) ui.Node {
 // and the one filled control in this design stays the send circle.
 func sectionActions(test, save func()) ui.Node {
 	return ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
-		ghostButton(ui.Val(testLabel), test, nil),
-		ghostButton(ui.Val(saveLabel), save, nil),
+		ghostButtonTouch(ui.Val(testLabel), test, nil),
+		ghostButtonTouch(ui.Val(saveLabel), save, nil),
 	)
 }
 
@@ -276,7 +276,7 @@ func commandBlock(cmd signal.Accessor[string]) ui.Node {
 	}},
 		ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
 			ui.Text(cmd, ui.Style{Font: fontMono, Color: theme.Text2, Lines: 1, Grow: 1}),
-			ghostButton(ui.Val(copyLabel), func() { ui.Copy(cmd.Get()) }, nil),
+			ghostButtonTouch(ui.Val(copyLabel), func() { ui.Copy(cmd.Get()) }, nil),
 		),
 	)
 }
@@ -300,7 +300,7 @@ func tokenHintBlock(s *state) ui.Node {
 	return ui.Column(ui.Style{Gap: space2, Align: ui.AlignCenter},
 		ui.Show(signal.Func(func() bool { return hint.Get().adoptable() }), func() ui.Node {
 			return ui.Column(ui.Style{Gap: space2, Align: ui.AlignCenter},
-				ghostButton(ui.Val(useHubTokenLabel), func() { s.adoptHubToken() }, nil),
+				ghostButtonTouch(ui.Val(useHubTokenLabel), func() { s.adoptHubToken() }, nil),
 				ui.Text(caption, ui.Style{Font: fontNotice, Color: theme.Text3, TextAlign: ui.TextCenter, Lines: 1}),
 			)
 		}),
@@ -339,8 +339,8 @@ func connectPane(s *state) ui.Node {
 			tokenHintBlock(s),
 			commandBlock(cmd),
 			ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
-				ghostButton(ui.Val(openSettingsLabel), func() { s.openSettings() }, nil),
-				ghostButton(ui.Val(retryLabel), func() { s.retry() }, nil),
+				ghostButtonTouch(ui.Val(openSettingsLabel), func() { s.openSettings() }, nil),
+				ghostButtonTouch(ui.Val(retryLabel), func() { s.retry() }, nil),
 			),
 		),
 	)
@@ -387,8 +387,8 @@ func repairPane(s *state) ui.Node {
 					ui.Style{Font: fontNotice, Color: theme.Text2, TextAlign: ui.TextCenter})
 			}),
 			ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
-				ghostButton(ui.Val(retryLabel), func() { s.retry() }, nil),
-				ghostButton(ui.Val(openSettingsLabel), func() { s.openSettings() }, nil),
+				ghostButtonTouch(ui.Val(retryLabel), func() { s.retry() }, nil),
+				ghostButtonTouch(ui.Val(openSettingsLabel), func() { s.openSettings() }, nil),
 			),
 		),
 	)

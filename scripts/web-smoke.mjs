@@ -62,6 +62,7 @@ import { fileURLToPath } from 'node:url';
 import { makeLib, makeLog } from './smoke/lib.mjs';
 import { browser as browserPass } from './smoke/browser.mjs';
 import { narrow as narrowPass } from './smoke/narrow.mjs';
+import { mobile as mobilePass } from './smoke/mobile.mjs';
 import { hermes as hermesPass } from './smoke/hermes.mjs';
 import { hermesCards as hermesCardsPass } from './smoke/hermes-cards.mjs';
 import { panel as panelPass } from './smoke/panel.mjs';
@@ -281,7 +282,7 @@ try {
     hubCaps, primaryExpands, sessionText: '', hub, proxy, browserHub,
     token, origin, agents, servedAgents, fakeHub, fakeSecond, fakeDead, hermesURL,
     hubPort, webPort, repo, webDir,
-    turnMarker, approvalScan, approvalAllow, clarifyScan,
+    turnMarker, approvalScan, approvalAllow, clarifyScan, output: arg('shots', ''),
     flags: { brokeSockets: false },
     ...lib,
   };
@@ -292,6 +293,8 @@ try {
   await browserPass(ctx);
   // The one viewport the run's own page never has: a 393-point phone (M80-B16).
   await narrowPass(ctx);
+  // U3: the phone's touch targets, its backdrop and its hover rule (M156-U3).
+  await mobilePass(ctx);
   await hermesPass(ctx);
   await hermesCardsPass(ctx);
   await panelPass(ctx);

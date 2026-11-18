@@ -633,6 +633,10 @@ func newState(cfg appConfig) *state {
 // transcript's scroll position, and keyboard focus in the settings sheet. Both
 // are acceptable for an appearance change; the drafts are signals and survive.)
 func (s *state) root() ui.Node {
+	// mobile.go reads the window through this (the phone's touch targets, its
+	// safe area, its backdrop). It is set here, beside the theme, because both
+	// are facts about the window the whole tree is built in.
+	env = ui.UseEnvironment()
 	// The one dependency is the theme. The view below is built inside
 	// signal.Untrack so that the hundreds of other signals a build reads (the
 	// list, the draft, the selection) do not become dependencies of this
@@ -655,12 +659,34 @@ func (s *state) view() ui.Node {
 	// below 700.
 	env := ui.UseEnvironment()
 	sidebar := s.sidebarShown(env)
+	// mobile.go: on a phone the column and the transcript are two screens, not
+	// two columns of 393 points — a 264-point list leaves a 129-point reading
+	// column, and the list's own row of buttons wraps its labels into slivers
+	// (measured: "Refresh" at 28×152). The list takes the width while it is
+	// open, and its own header carries the same toggle the transcript's does, so
+	// the press that opens it is also the press that closes it (M78-B15's rule,
+	// drawn as a layout).
+	listOnly := signal.Func(func() bool {
+		open := sidebar.Get()
+		narrow := isPhone(env.Get())
+		return narrow && open
+	})
+	transcriptShown := signal.Func(func() bool { return !listOnly.Get() })
 	return ui.SafeArea(ui.Style{Grow: 1},
-		ui.Column(ui.Style{Grow: 1, Background: theme.Bg},
+		ui.Column(envStyle(func(e ui.Environment) ui.Style {
+			// mobile.go: the phone's backdrop is the panel step, not the near-black
+			// background step (the contract's "不许纯黑底"), and its bottom padding
+			// is the clearance the main action area keeps from the system bar.
+			return ui.Style{Grow: 1, Background: windowBackground(e)}
+		}),
 			ui.Row(ui.Style{Grow: 1},
 				ui.Show(sidebar, func() ui.Node { return sessionsPane(s, env) }),
-				ui.Show(sidebar, func() ui.Node { return edge() }),
-				transcriptPane(s, env),
+				ui.Show(signal.Func(func() bool {
+					open := sidebar.Get()
+					narrow := isPhone(env.Get())
+					return open && !narrow
+				}), func() ui.Node { return edge() }),
+				ui.Show(transcriptShown, func() ui.Node { return transcriptPane(s, env) }),
 			),
 			// The settings sheet takes no space where it is declared: it is the
 			// window's, not a pane's (M3-H6 §1).

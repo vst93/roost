@@ -187,7 +187,7 @@ func searchField(s *state) ui.Node {
 					},
 				}),
 				ui.Show(s.searchRan, func() ui.Node {
-					return ghostButton(ui.Val(searchClearLabel), func() { s.clearSearch() }, nil)
+					return ghostButtonTouch(ui.Val(searchClearLabel), func() { s.clearSearch() }, nil)
 				}),
 			),
 			// The 501 fact: the field is still there and inert, and this line says

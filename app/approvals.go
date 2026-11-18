@@ -464,6 +464,37 @@ func approvalsPane(s *state) ui.Node {
 		// token that means "not yet, look at me".
 		card := cardGlass(theme.Elevated, radiusComposer)
 		card.BorderColor = theme.Working
+		// U3: a phone has 852 points and this card can hold a command, four
+		// choices and a question form — unbounded it pushed the composer out of
+		// the window and over the system bar (measured: the card ended 18 points
+		// from the edge with the 96-point clearance gone). It gets a ceiling and
+		// scrolls inside it, so the one place a person answers a blocked turn
+		// never costs them the place they type.
+		body := func() ui.Node {
+			return ui.Column(ui.Style{Gap: space2, Align: ui.AlignStretch},
+				ui.For(s.pending, func(a proto.Approval) string { return a.RequestID }, approvalRow(s)),
+				ui.Show(signal.Func(func() bool { return s.answerErr.Get() != "" }), func() ui.Node {
+					return ui.Column(ui.Style{Gap: space1},
+						ui.Text(ui.Val(approvalAnswerFailed), ui.Style{
+							Font: fontButton, Color: theme.Blocked, Lines: 1,
+						}),
+						ui.Text(signal.Func(func() string {
+							return strings.TrimPrefix(s.answerErr.Get(), approvalAnswerFailed+": ")
+						}), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 3}),
+					)
+				}),
+			)
+		}
+		content := body()
+		if e := windowEnv(); isPhone(e) {
+			// A height, not a ceiling: Asuka's layout gives a column's auto-height
+			// child its content's size and this card's content is what pushes the
+			// composer off the screen (measured: a 635-point card in an 852-point
+			// window). A fixed box that scrolls inside is the shape that holds.
+			content = ui.Scroll(ui.ScrollProps{
+				Style: ui.Style{Height: ui.Pt(approvalsMaxPhone(e)), Shrink: ui.NoShrink},
+			}, body())
+		}
 		return ui.View(ui.ViewProps{Style: ui.Style{
 			Margin:       ui.Edges{Left: space4, Right: space4, Bottom: space2},
 			Padding:      ui.Symmetric(space2, space3),
@@ -486,21 +517,9 @@ func approvalsPane(s *state) ui.Node {
 					}), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1})
 				}),
 				ui.View(ui.ViewProps{Style: ui.Style{Grow: 1}}),
-				ghostButton(ui.Val(approvalRefreshLabel), func() { s.loadApprovals() }, nil),
+				ghostButtonTouch(ui.Val(approvalRefreshLabel), func() { s.loadApprovals() }, nil),
 			),
-			ui.For(s.pending, func(a proto.Approval) string { return a.RequestID }, approvalRow(s)),
-			// Two lines, not one sentence: the verdict stays the same words whatever
-			// the hub said, and the hub's own words are under it.
-			ui.Show(signal.Func(func() bool { return s.answerErr.Get() != "" }), func() ui.Node {
-				return ui.Column(ui.Style{Gap: space1},
-					ui.Text(ui.Val(approvalAnswerFailed), ui.Style{
-						Font: fontButton, Color: theme.Blocked, Lines: 1,
-					}),
-					ui.Text(signal.Func(func() string {
-						return strings.TrimPrefix(s.answerErr.Get(), approvalAnswerFailed+": ")
-					}), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 3}),
-				)
-			}),
+			content,
 		)
 	})
 }
@@ -571,19 +590,26 @@ func approvalRow(s *state) func(item signal.Accessor[proto.Approval], _ signal.A
 // see the same four words.
 func approvalChoice(s *state, requestID signal.Accessor[string]) func(choice signal.Accessor[string], _ signal.Accessor[int]) ui.Node {
 	return func(choice signal.Accessor[string], _ signal.Accessor[int]) ui.Node {
-		fill := hoverFill()
 		busy := signal.Func(func() bool { return s.answering.Get() == requestID.Get() })
 		return ui.View(ui.ViewProps{
 			OnPress: func() { s.answerApproval(requestID.Get(), choice.Get()) },
-			Style: ui.Style{
-				Padding:      ui.Symmetric(space1, space2),
-				CornerRadius: radiusRow,
-				BorderWidth:  hairlineWidth,
-				BorderColor:  theme.Hairline,
-				Align:        ui.AlignCenter,
-				Hovered:      fill,
-				Shrink:       ui.NoShrink,
-			},
+			Style: ui.StyleFunc(func() ui.Style {
+				// mobile.go: the service's own four words ("once", "deny", …) are
+				// the most consequential press on this screen, and on a phone they
+				// were 28 points tall.
+				e := windowEnv()
+				return ui.Style{
+					Padding:      ui.Symmetric(space1, space2),
+					CornerRadius: radiusRow,
+					BorderWidth:  hairlineWidth,
+					BorderColor:  theme.Hairline,
+					Align:        ui.AlignCenter,
+					Hovered:      hoverFor(e),
+					Shrink:       ui.NoShrink,
+					MinHeight:    minHeight(tapTarget(e, 0)),
+					MinWidth:     minWidth(tapTarget(e, 0)),
+				}
+			}),
 		},
 			ui.Text(choice, ui.StyleFunc(func() ui.Style {
 				st := ui.Style{Font: fontButton, Color: theme.Text, Lines: 1}
@@ -617,7 +643,7 @@ func replyField(s *state, item signal.Accessor[proto.Approval]) ui.Node {
 			Disabled: busy,
 			Style:    ui.Style{Grow: 1, Lines: 1, Font: fontUI, Color: theme.Text},
 		}),
-		ghostButton(ui.Val(approvalReplyLabel), func() {
+		ghostButtonTouch(ui.Val(approvalReplyLabel), func() {
 			s.answerReply(requestID.Get(), s.replyField(requestID.Get()).Get())
 		}, signal.Func(func() bool {
 			empty := strings.TrimSpace(value.Get()) == ""
@@ -703,7 +729,7 @@ func clarifyFields(s *state, item signal.Accessor[proto.Approval]) ui.Node {
 			)
 		}),
 		ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
-			ghostButton(ui.Val(approvalSendLabel), func() {
+			ghostButtonTouch(ui.Val(approvalSendLabel), func() {
 				s.answerClarify(requestID.Get(), questions.Get())
 			}, signal.Func(func() bool {
 				notReady := !ready.Get()
@@ -726,7 +752,6 @@ func clarifyFields(s *state, item signal.Accessor[proto.Approval]) ui.Node {
 // words stay the service's).
 func clarifyChoice(s *state, requestID signal.Accessor[string], q signal.Accessor[proto.Question]) func(choice signal.Accessor[string], _ signal.Accessor[int]) ui.Node {
 	return func(choice signal.Accessor[string], _ signal.Accessor[int]) ui.Node {
-		fill := hoverFill()
 		busy := signal.Func(func() bool { return s.answering.Get() == requestID.Get() })
 		picked := signal.Func(func() bool {
 			qq := q.Get()
@@ -745,14 +770,17 @@ func clarifyChoice(s *state, requestID signal.Accessor[string], q signal.Accesso
 				s.clarifyField(requestID.Get(), qq.ID).Set(choice.Get())
 			},
 			Style: ui.StyleFunc(func() ui.Style {
+				e := windowEnv()
 				st := ui.Style{
 					Padding:      ui.Symmetric(space1, space2),
 					CornerRadius: radiusRow,
 					BorderWidth:  hairlineWidth,
 					BorderColor:  theme.Hairline,
 					Align:        ui.AlignCenter,
-					Hovered:      fill,
+					Hovered:      hoverFor(e),
 					Shrink:       ui.NoShrink,
+					MinHeight:    minHeight(tapTarget(e, 0)),
+					MinWidth:     minWidth(tapTarget(e, 0)),
 				}
 				if picked.Get() {
 					st.Background = theme.Selected
