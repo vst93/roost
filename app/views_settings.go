@@ -48,19 +48,37 @@ func settingsSheet(s *state) ui.Node {
 // settingsPanel is the sheet's content: its title row, a hairline, and the
 // sections (scrolling if the window is short).
 func settingsPanel(s *state) ui.Node {
-	return ui.View(ui.ViewProps{Style: ui.Style{Grow: 1, Background: theme.Panel}},
-		ui.Column(ui.Style{Grow: 1, Padding: ui.Symmetric(space4, space5), Gap: space3},
-			ui.Row(ui.Style{Align: ui.AlignCenter, Gap: space2},
-				ui.Text(ui.Val(settingsLabel),
-					ui.Style{Font: fontHeader, Color: theme.Text, Lines: 1, Grow: 1}),
-				ghostButton(ui.Val(doneLabel), func() { s.closeSettings() }, nil),
-			),
-			hairline(),
-			ui.Scroll(ui.ScrollProps{Style: ui.Style{Grow: 1}},
-				ui.Column(ui.Style{Gap: space5, Padding: ui.Edges{Top: space2}},
-					themeSection(s),
-					ui.Show(ui.Val(s.showHermes), func() ui.Node { return hermesSection(s) }),
-					hubSection(s),
+	// M155-U2: the sheet's body is an L1 pane with its own edges — the panel
+	// step at glassPane's alpha, the contract's radius, a 1px rim.
+	//
+	// The window's own fill is drawn under it, because a glass layer is
+	// translucent: the sheet is a dialog on its own surface, and a translucent
+	// fill with nothing behind it composites to black (the whole panel went dark
+	// the first time, M155-U2 §3).
+	pane := paneGlass(theme.Panel, glassPane.Radius)
+	return ui.View(ui.ViewProps{Style: ui.Style{Grow: 1, Background: theme.Bg}},
+		ui.View(ui.ViewProps{Style: ui.Style{
+			Grow:         1,
+			Background:   pane.Background,
+			Gradient:     pane.Gradient,
+			Material:     pane.Material,
+			CornerRadius: pane.CornerRadius,
+			BorderWidth:  pane.BorderWidth,
+			BorderColor:  pane.BorderColor,
+		}},
+			ui.Column(ui.Style{Grow: 1, Padding: ui.Symmetric(space4, space5), Gap: space3},
+				ui.Row(ui.Style{Align: ui.AlignCenter, Gap: space2},
+					ui.Text(ui.Val(settingsLabel),
+						ui.Style{Font: fontHeader, Color: theme.Text, Lines: 1, Grow: 1}),
+					ghostButton(ui.Val(doneLabel), func() { s.closeSettings() }, nil),
+				),
+				hairline(),
+				ui.Scroll(ui.ScrollProps{Style: ui.Style{Grow: 1}},
+					ui.Column(ui.Style{Gap: space5, Padding: ui.Edges{Top: space2}},
+						themeSection(s),
+						ui.Show(ui.Val(s.showHermes), func() ui.Node { return hermesSection(s) }),
+						hubSection(s),
+					),
 				),
 			),
 		),
@@ -81,10 +99,10 @@ func themeSection(s *state) ui.Node {
 		Style: ui.Style{Gap: space2, Align: ui.AlignStretch},
 	},
 		ui.Text(ui.Val(appearanceLabel), ui.Style{Font: fontTitle, Color: theme.Text, Lines: 1}),
-		ui.Segmented(ui.SegmentedProps{
-			Segments: ui.Val(themeSegments),
-			Selected: s.themeSel,
-		}),
+		// Not ui.Segmented: the platform's control draws its labels in GTK's
+		// color, which on this panel is near-black on near-black (M155-U2 §3).
+		// app/segmented.go is the same control from this design's tokens.
+		segmented(themeSegments, s.themeSel, func(i int) { s.themeSel.Set(i) }),
 		ui.Text(ui.Val(s.appearanceNote()), ui.Style{Font: fontNotice, Color: theme.Text2}),
 	)
 }
@@ -125,10 +143,9 @@ func hermesSection(s *state) ui.Node {
 			OnSubmit:       func() { s.saveHermes() },
 			Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text, Grow: 1},
 		})),
-		fieldRow(hermesAuthLabel, ui.Segmented(ui.SegmentedProps{
-			Segments: ui.Val([]string{authModeTokenSegment, authModePasswordSegment}),
-			Selected: s.hermesAuth,
-		})),
+		fieldRow(hermesAuthLabel, segmented(
+			[]string{authModeTokenSegment, authModePasswordSegment}, s.hermesAuth,
+			func(i int) { s.hermesAuth.Set(i) })),
 		// Token mode: the deployment secret.
 		ui.Show(signal.Func(func() bool { return !account.Get() }), func() ui.Node {
 			return fieldRow(hermesTokenLabel, ui.TextField(ui.TextFieldProps{
@@ -246,9 +263,14 @@ func probeLine(p *signal.Signal[probeResult]) ui.Node {
 // the same block an unfolded tool line draws, for the same reason: a command is
 // something to copy, not to read aloud.
 func commandBlock(cmd signal.Accessor[string]) ui.Node {
+	card := cardGlass(theme.Elevated, radiusCode)
 	return ui.View(ui.ViewProps{Style: ui.Style{
-		Background:   theme.Elevated,
-		CornerRadius: radiusCode,
+		Background:   card.Background,
+		Gradient:     card.Gradient,
+		Material:     card.Material,
+		CornerRadius: card.CornerRadius,
+		BorderWidth:  card.BorderWidth,
+		BorderColor:  card.BorderColor,
 		Padding:      ui.All(space3),
 		Gap:          space2,
 	}},

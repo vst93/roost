@@ -138,17 +138,28 @@ var blackPalette = Palette{
 }
 
 // whitePalette is §2's light column: the same token names.
+//
+// M155-U2 moved the panel and elevated steps apart: a glass layer is the
+// surface's own color at ~0.5–0.6 alpha composited over what is behind it, so
+// two steps that are 5 levels apart (255 / 250) composite into one step — the
+// contract's "白/灰主题下玻璃浅色叠层不能发灰发脏" (§2.2) would fail on the
+// screen even though the raw hexes pass the unit test. The three steps are now
+// 255 / 243 / 237, which stays ≥4 levels apart after compositing
+// (TestGlassSurfacesStep).
 var whitePalette = Palette{
 	Bg:       hex("#FFFFFF"),
-	Panel:    hex("#FAFAFA"),
-	Elevated: hex("#F2F2F2"),
-	Hover:    hex("#EFEFEF"),
-	Selected: hex("#E8E8E8"),
-	Hairline: hex("#E6E6E6"),
+	Panel:    hex("#F3F3F4"),
+	Elevated: hex("#EDEDEE"),
+	Hover:    hex("#E9E9EB"),
+	Selected: hex("#E2E2E5"),
+	Hairline: hex("#DFDFE2"),
 
 	Text:  hex("#111111"),
 	Text2: hex("#5C5C63"),
-	Text3: hex("#8A8A90"),
+	// Text3 is darker than the black theme's for the same reason the steps
+	// moved: on a white surface the tertiary step has to hold 3:1 against the
+	// *composited* card (242), not against pure white (M155-U2).
+	Text3: hex("#84848B"),
 
 	Accent:   hex("#111111"),
 	OnAccent: hex("#FFFFFF"),
@@ -156,7 +167,7 @@ var whitePalette = Palette{
 	Working: hex("#B8791A"),
 	Blocked: hex("#C0392B"),
 	Done:    hex("#2E7D4F"),
-	Unknown: hex("#8A8A90"),
+	Unknown: hex("#84848B"),
 }
 
 // grayPalette is the third theme (M154-U1): a mid-tone neutral. It is not a
@@ -211,6 +222,11 @@ type Glass struct {
 	Radius float32
 	// Highlight is the 1px top edge light on the layer's rim.
 	Highlight ui.Color
+	// Shade is the fall-off at the layer's bottom edge: glass is lit from
+	// above, so its lower half is a shade darker than its tint. It is what
+	// makes a flat translucent fill read as a surface with a thickness
+	// (M155-U2); without it the layer is a tinted rectangle.
+	Shade ui.Color
 	// Noise is the grain overlay's strength, 0..1. It is a token this round:
 	// U2 draws it, because a flat translucent fill with no grain reads as
 	// plastic rather than as glass.
@@ -221,10 +237,92 @@ type Glass struct {
 // just the rim highlight and the refraction gradient a control gets when it is
 // pressed (U2 draws it).
 var (
-	glassPane   = Glass{Material: ui.MaterialThick, Blur: 24, Alpha: 0.62, Radius: 16, Highlight: hex("#FFFFFF2E"), Noise: 0.06}
-	glassCard   = Glass{Material: ui.MaterialThin, Blur: 12, Alpha: 0.50, Radius: 12, Highlight: hex("#FFFFFF2E"), Noise: 0.04}
-	glassLiquid = Glass{Material: 0, Blur: 0, Alpha: 0.72, Radius: 16, Highlight: hex("#FFFFFF2E"), Noise: 0}
+	glassPane   = Glass{Material: ui.MaterialThick, Blur: 24, Alpha: 0.62, Radius: 16, Highlight: hex("#FFFFFF2E"), Shade: hex("#00000026"), Noise: 0.06}
+	glassCard   = Glass{Material: ui.MaterialThin, Blur: 12, Alpha: 0.50, Radius: 12, Highlight: hex("#FFFFFF2E"), Shade: hex("#00000026"), Noise: 0.04}
+	glassLiquid = Glass{Material: 0, Blur: 0, Alpha: 0.72, Radius: 16, Highlight: hex("#FFFFFF4A"), Shade: hex("#00000026"), Noise: 0}
 )
+
+// mixColor is b's color pulled towards a by t (0: b, 1: a), keeping b's alpha:
+// the arithmetic a glass layer's rim and shade are made of. The alpha is kept
+// because a glass layer is translucent by definition — a rim that mixed in an
+// opaque color would also mix in its opacity, and the layer would stop being
+// glass exactly where it is lit. Both colors must be RGBA (every palette token
+// is); a semantic color, which a host resolves itself, is returned as is.
+func mixColor(a, b ui.Color, t float32) ui.Color {
+	ar, ag, ab, _, aok := a.RGBA()
+	br, bg, bb, ba, bok := b.RGBA()
+	if !aok || !bok {
+		return b
+	}
+	mix := func(x, y uint8) uint8 {
+		// t is how much of a is in the result: 0 keeps b, 1 is a.
+		return uint8(float32(y) + (float32(x)-float32(y))*t + 0.5)
+	}
+	return colors.RGBA(mix(ar, br), mix(ag, bg), mix(ab, bb), ba)
+}
+
+// fill is a glass layer's background: a vertical gradient from the rim's light,
+// through the layer's tint, to the shade at its bottom edge (M155-U2).
+//
+// The stops carry alpha (the layer's Alpha), so what is behind the layer shows
+// through — that is the glass. On the web host the same tokens also set the
+// layer's Material, which is what asks the browser for a real backdrop blur
+// (platform/web/src/style.css: 8/14/30px per material); on Linux GTK a material
+// is only a translucent surface, so there the tint is all a person sees and
+// docs/M155-U2.md says so rather than claiming a blur.
+func (g Glass) fill(tint ui.Color) *ui.Gradient {
+	body := tint.Opacity(g.Alpha)
+	rim := mixColor(hex("#FFFFFF"), body, float32(g.Highlight.Alpha())/255)
+	low := body
+	if g.Shade != 0 {
+		low = mixColor(hex("#000000"), body, float32(g.Shade.Alpha())/255)
+	}
+	return &ui.Gradient{
+		Colors:    []ui.Color{rim, body, body, low},
+		Locations: []float32{0, glassRimEnd, 0.6, 1},
+		Start:     ui.Point{X: 0, Y: 0},
+		End:       ui.Point{X: 0, Y: 1},
+	}
+}
+
+// liquidFill is a control's fill: a lit rim at the top and a shade at the
+// bottom, no blur — the "顶缘折射渐变 + 内高光" of §1. Pressed, the rim brightens
+// and the body lifts towards white, which is the "按下时的折射位移" drawn as
+// light (nothing in the layout moves).
+//
+// Both ends are painted, not just the rim, because the one filled control is
+// near-white in this design: a rim that is *lighter* than #EDEDEF has nowhere to
+// go (255 is the ceiling), and a control lit only at the top would read flat.
+// The shade is what makes a light control look like glass too.
+//
+// alpha is how much of the tint shows: 1 for the one filled control (the send
+// circle is the accent, and a translucent accent over a dark window would be a
+// gray disc — the control would stop reading as the filled one), glassLiquid's
+// own alpha for a liquid *surface* like the selected row.
+func liquidFill(g Glass, tint ui.Color, alpha float32, pressed bool) *ui.Gradient {
+	body := tint.Opacity(alpha)
+	top := float32(g.Highlight.Alpha()) / 255
+	if pressed {
+		top = min(top*1.8, 0.75)
+		body = mixColor(hex("#FFFFFF"), body, 0.12)
+	}
+	rim := mixColor(hex("#FFFFFF"), body, top)
+	low := mixColor(hex("#000000"), body, 0.14)
+	return &ui.Gradient{
+		Colors:    []ui.Color{rim, body, body, low},
+		Locations: []float32{0, glassRimEnd, 0.62, 1},
+		Start:     ui.Point{X: 0, Y: 0},
+		End:       ui.Point{X: 0, Y: 1},
+	}
+}
+
+// glassRimEnd is where the rim's light has fallen off to nothing, as a fraction
+// of the layer's height (contract §1: "1px 顶部高光"). It is a fraction because
+// that is what a gradient stop is, and it is this small because the layers are
+// very different heights: 1.5% is about one point on a 130-point composer (the
+// 1px rim the contract asks for) and about twelve on a window-high pane (an
+// edge light, not a glow).
+const glassRimEnd float32 = 0.015
 
 // glassMaskAlpha is the scrim behind a sheet: the contract's 0.72.
 const glassMaskAlpha float32 = 0.72

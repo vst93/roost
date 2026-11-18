@@ -193,7 +193,7 @@ func TestHermesSectionPickerShowsTheChosenFields(t *testing.T) {
 		t.Error("the password field is showing in token mode")
 	}
 
-	hermes.Select(authModePasswordSegment)
+	hermes.Tap(authModePasswordSegment)
 	hermes.Expect(hermesUserLabel, hermesPassLabel)
 	if hermes.Has(hermesTokenLabel) {
 		t.Error("the token field is still showing in account mode")
@@ -202,7 +202,7 @@ func TestHermesSectionPickerShowsTheChosenFields(t *testing.T) {
 		t.Error("the note that explains which mechanism to pick went away")
 	}
 
-	hermes.Select(authModeTokenSegment)
+	hermes.Tap(authModeTokenSegment)
 	hermes.Expect(hermesTokenLabel)
 	if hermes.Has(hermesUserLabel) {
 		t.Error("the username field came back in token mode")
@@ -225,7 +225,7 @@ func TestHermesSectionSavesBothMechanisms(t *testing.T) {
 
 	a.Tap(settingsLabel)
 	hermes := a.In(uitest.Under(a.Get(hermesSectionName)))
-	hermes.Select(authModePasswordSegment)
+	hermes.Tap(authModePasswordSegment)
 	hermes.Type(hermesUserLabel, "alice")
 	hermes.Type(hermesPassLabel, "hunter2")
 	hermes.Tap(saveLabel)
@@ -246,7 +246,7 @@ func TestHermesSectionSavesBothMechanisms(t *testing.T) {
 	// sheet (the window switches channels), so it is reopened here.
 	a.Tap(settingsLabel)
 	hermes = a.In(uitest.Under(a.Get(hermesSectionName)))
-	hermes.Select(authModeTokenSegment)
+	hermes.Tap(authModeTokenSegment)
 	hermes.Type(hermesTokenLabel, "tok-1")
 	hermes.Tap(saveLabel)
 	got = saved[len(saved)-1].Hermes
@@ -273,7 +273,7 @@ func TestHermesSectionRefusesHalfAnAccount(t *testing.T) {
 
 	a.Tap(settingsLabel)
 	hermes := a.In(uitest.Under(a.Get(hermesSectionName)))
-	hermes.Select(authModePasswordSegment)
+	hermes.Tap(authModePasswordSegment)
 	hermes.Type(hermesUserLabel, "alice")
 	hermes.Tap(saveLabel)
 	hermes.Expect(hermesAuthIncomplete)

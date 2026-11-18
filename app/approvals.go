@@ -459,17 +459,22 @@ func approvalsPane(s *state) ui.Node {
 		return !off && pending > 0
 	})
 	return ui.Show(shown, func() ui.Node {
+		// M155-U2: the card a person has to answer is an L2 card like the
+		// composer it sits above, with the working color as its rim — the one
+		// token that means "not yet, look at me".
+		card := cardGlass(theme.Elevated, radiusComposer)
+		card.BorderColor = theme.Working
 		return ui.View(ui.ViewProps{Style: ui.Style{
 			Margin:       ui.Edges{Left: space4, Right: space4, Bottom: space2},
 			Padding:      ui.Symmetric(space2, space3),
 			Gap:          space2,
-			Background:   theme.Elevated,
-			CornerRadius: radiusComposer,
-			BorderWidth:  hairlineWidth,
-			// The working color: the one token that means "not yet, look at me"
-			// (the armed send circle uses it for the same reason).
-			BorderColor: theme.Working,
-			Align:       ui.AlignStretch,
+			Background:   card.Background,
+			Gradient:     card.Gradient,
+			Material:     card.Material,
+			CornerRadius: card.CornerRadius,
+			BorderWidth:  card.BorderWidth,
+			BorderColor:  card.BorderColor,
+			Align:        ui.AlignStretch,
 		}},
 			ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
 				ui.Text(ui.Val(approvalsTitle), ui.Style{

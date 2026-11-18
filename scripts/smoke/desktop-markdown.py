@@ -193,8 +193,11 @@ class Window:
              '+repage', str(column)])
         text = []
         # Bands overlap by more than they step: a line cut in half by a band
-        # edge is read by the next one.
-        step, band = 150, 260
+        # edge is read by the next one. The step is 100 (not 150) because a row
+        # that lands on a band's last few lines is dropped by tesseract's layout
+        # analysis — a table row did, after U2's card insets moved the block two
+        # points down (docs/M155-U2.md §3).
+        step, band = 100, 260
         for y in range(0, max(height - top - band, 0) + step, step):
             part = self.args.output / (self.label + '-' + name + '-band.png')
             run(['convert', str(column), '-crop', str(width - left) + 'x' + str(band) + '+0+'

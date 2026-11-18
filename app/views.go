@@ -198,11 +198,18 @@ func sideRows(sessions []proto.Session) []sideItem {
 // sessionsPane is the left column: Refresh and New session, then the session
 // list, grouped (M3-H5 §3). It is 264 points wide, on the panel step, closed by
 // a 1px rule.
+//
+// M155-U2: the column is the window's L1 pane — the panel step at glassPane's
+// alpha, with the rim light at its top edge. The sessions scroll over it, so
+// the pane is the surface and the rows are cards on it.
 func sessionsPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 	rows := signal.Func(func() []sideItem { return sideRows(s.sessions.Get()) })
+	pane := paneFill(theme.Panel)
 	return ui.Column(ui.Style{
 		Width:      ui.Pt(sidebarWidth),
-		Background: theme.Panel,
+		Background: pane.Background,
+		Gradient:   pane.Gradient,
+		Material:   pane.Material,
 		Padding:    ui.Symmetric(space3, space3),
 		Gap:        space2,
 	},
@@ -378,8 +385,13 @@ func sessionRow(s *state, env signal.Accessor[ui.Environment], item signal.Acces
 				CornerRadius: radiusRow,
 				Hovered:      fill,
 			}
+			// M155-U2: the selected row is the one L3 surface in the list —
+			// glass over the pane's tint, not a flat fill, so the row reads as
+			// sitting *on* the column rather than as a differently colored part
+			// of it.
 			if selected.Get() {
 				st.Background = theme.Selected
+				st.Gradient = liquidFill(glassLiquid, theme.Selected, glassLiquid.Alpha, false)
 			}
 			return st
 		}),
@@ -658,6 +670,9 @@ func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 // Its 12-point padding is what puts the circle 12 from the container's bottom
 // and right edges.
 func composer(s *state) ui.Node {
+	// M155-U2: the composer is the window's one L2 card — the elevated step at
+	// glassCard's alpha over the window, radius 20, a lit top rim.
+	card := cardGlass(theme.Elevated, radiusComposer)
 	return ui.View(ui.ViewProps{
 		Keys: ui.KeyMap{
 			ui.Cmd("enter"): func() { s.send() },
@@ -668,10 +683,12 @@ func composer(s *state) ui.Node {
 			Padding:      ui.Symmetric(space3, space3),
 			Gap:          space2,
 			MinHeight:    ui.Pt(composerMinHeight),
-			Background:   theme.Elevated,
-			CornerRadius: radiusComposer,
-			BorderWidth:  hairlineWidth,
-			BorderColor:  theme.Hairline,
+			Background:   card.Background,
+			Gradient:     card.Gradient,
+			Material:     card.Material,
+			CornerRadius: card.CornerRadius,
+			BorderWidth:  card.BorderWidth,
+			BorderColor:  card.BorderColor,
 			Align:        ui.AlignStretch,
 		},
 	},
@@ -773,9 +790,14 @@ func sendButton(s *state) ui.Node {
 		}
 		return sendIcon
 	})
+	// M155-U2: the one filled control is the L3 layer — a lit rim over the
+	// accent, brighter while the press is down. A disabled circle is the hover
+	// step with no gradient: there, and doing nothing.
+	press := ui.NewInteraction()
 	return ui.View(ui.ViewProps{
-		OnPress: func() { s.send() },
-		Label:   ui.Val(sendLabel),
+		OnPress:     func() { s.send() },
+		Interaction: press,
+		Label:       ui.Val(sendLabel),
 		Style: ui.StyleFunc(func() ui.Style {
 			st := ui.Style{
 				Width:        ui.Pt(sendButtonSize),
@@ -789,9 +811,12 @@ func sendButton(s *state) ui.Node {
 			}
 			if s.sendDisabled().Get() {
 				st.Background = theme.Hover
-			} else if s.armed() {
+				return st
+			}
+			if s.armed() {
 				st.Background = theme.Working
 			}
+			st.Gradient = liquidFill(glassLiquid, st.Background, 1, press.Pressed())
 			return st
 		}),
 	},
@@ -921,9 +946,14 @@ func toolRow(s *state, item signal.Accessor[row]) ui.Node {
 // after one screen look identical, and the count is what separates them.
 func codeBlock(item signal.Accessor[row]) ui.Node {
 	ev := func() proto.Event { return item.Get().Ev }
+	card := cardGlass(theme.Elevated, radiusCode)
 	return ui.View(ui.ViewProps{Style: ui.Style{
-		Background:   theme.Elevated,
-		CornerRadius: radiusCode,
+		Background:   card.Background,
+		Gradient:     card.Gradient,
+		Material:     card.Material,
+		CornerRadius: card.CornerRadius,
+		BorderWidth:  card.BorderWidth,
+		BorderColor:  card.BorderColor,
 		Padding:      ui.All(space3),
 		Gap:          space2,
 	}},

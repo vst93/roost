@@ -388,9 +388,14 @@ func (b mdBlock) node() ui.Node {
 		}
 		return ui.Column(ui.Style{Gap: space1}, rows...)
 	case mdKQuote:
+		card := cardGlass(theme.Panel, radiusRow)
 		return ui.View(ui.ViewProps{Style: ui.Style{
-			Background:   theme.Panel,
-			CornerRadius: radiusRow,
+			Background:   card.Background,
+			Gradient:     card.Gradient,
+			Material:     card.Material,
+			CornerRadius: card.CornerRadius,
+			BorderWidth:  card.BorderWidth,
+			BorderColor:  card.BorderColor,
 			Padding:      ui.All(space3),
 		}},
 			ui.RichText(ui.RichTextProps{
@@ -399,9 +404,14 @@ func (b mdBlock) node() ui.Node {
 			}),
 		)
 	case mdKTable:
+		card := cardGlass(theme.Panel, radiusRow)
 		return ui.View(ui.ViewProps{Style: ui.Style{
-			Background:   theme.Panel,
-			CornerRadius: radiusRow,
+			Background:   card.Background,
+			Gradient:     card.Gradient,
+			Material:     card.Material,
+			CornerRadius: card.CornerRadius,
+			BorderWidth:  card.BorderWidth,
+			BorderColor:  card.BorderColor,
 			Padding:      ui.All(space3),
 		}},
 			ui.Text(ui.Val(mdTableText(b.rows)), ui.Style{Font: fontMono, Color: theme.Text2}),
@@ -445,9 +455,14 @@ func mdCodeBlock(lang, text string) ui.Node {
 	if label == "" {
 		label = "code"
 	}
+	card := cardGlass(theme.Elevated, radiusCode)
 	return ui.View(ui.ViewProps{Style: ui.Style{
-		Background:   theme.Elevated,
-		CornerRadius: radiusCode,
+		Background:   card.Background,
+		Gradient:     card.Gradient,
+		Material:     card.Material,
+		CornerRadius: card.CornerRadius,
+		BorderWidth:  card.BorderWidth,
+		BorderColor:  card.BorderColor,
 		Padding:      ui.All(space3),
 		Gap:          space2,
 	}},

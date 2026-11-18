@@ -189,7 +189,7 @@ func TestThemeSwitchAppliesAndPersists(t *testing.T) {
 	// The explanation is inline under the picker, not a tooltip (contract §5).
 	a.WaitFor(appearanceNote)
 
-	a.Select(themeGraySegment)
+	a.Tap(themeGraySegment)
 	if theme != grayPalette {
 		t.Fatalf("after picking Gray the palette is not gray")
 	}
@@ -240,7 +240,7 @@ func TestThemeSwitchIsFast(t *testing.T) {
 	a.WaitFor(appearanceLabel)
 
 	start := time.Now()
-	a.Select(themeGraySegment)
+	a.Tap(themeGraySegment)
 	elapsed := time.Since(start)
 	if elapsed > 100*time.Millisecond {
 		t.Errorf("the theme switch took %v, want ≤ 100ms", elapsed)
@@ -268,7 +268,7 @@ func TestWebThemePersists(t *testing.T) {
 	a.Settle()
 	a.WaitFor(appearanceLabel)
 
-	a.Select(themeWhiteSegment)
+	a.Tap(themeWhiteSegment)
 	if got := store.Get(themeKey); got != string(themeWhite) {
 		t.Fatalf("stored theme = %q, want %q", got, themeWhite)
 	}
@@ -301,7 +301,7 @@ func TestThemeSaveFailureIsNotFatal(t *testing.T) {
 	}, uitest.Platform(ui.PlatformWeb))
 	s.settingsOpen.Set(true)
 	a.Settle()
-	a.Select(themeGraySegment)
+	a.Tap(themeGraySegment)
 	if theme != grayPalette {
 		t.Fatalf("a refused save also refused the switch")
 	}
