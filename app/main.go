@@ -121,8 +121,14 @@ const (
 	themeBlackSegment     = "Black"
 	themeWhiteSegment     = "White"
 	themeGraySegment      = "Gray"
-	appearanceNote        = "Black, white or gray: the whole window changes now, " +
+	// The note under the picker says where the choice goes, and that depends on
+	// the build: the desktop writes roost's settings file, the browser has only
+	// its own storage. Saying "settings file" in a browser would be a lie about a
+	// file that is not there.
+	appearanceNote = "Black, white or gray: the whole window changes now, " +
 		"and the choice is saved in roost's settings file."
+	appearanceNoteWeb = "Black, white or gray: the whole window changes now, " +
+		"and the choice is saved in this browser."
 
 	// The authentication picker's two segments, in the order the panel shows
 	// them: the deployment token first (it needs no password), the account
@@ -627,9 +633,18 @@ func newState(cfg appConfig) *state {
 // transcript's scroll position, and keyboard focus in the settings sheet. Both
 // are acceptable for an appearance change; the drafts are signals and survive.)
 func (s *state) root() ui.Node {
+	// The one dependency is the theme. The view below is built inside
+	// signal.Untrack so that the hundreds of other signals a build reads (the
+	// list, the draft, the selection) do not become dependencies of this
+	// rebuild: subscribing them would remount the whole tree — and drop a
+	// half-typed message and its focus — every time any of them changed. The
+	// components subscribe to what they show themselves, as before.
+	themeSignal := signal.NewMemo(func() Palette {
+		return paletteFor(themeAt(s.themeSel.Get()))
+	})
 	return ui.Dynamic(func() ui.Node {
-		theme = paletteFor(themeAt(s.themeSel.Get()))
-		return s.view()
+		theme = themeSignal.Get()
+		return signal.Untrack(s.view)
 	})
 }
 

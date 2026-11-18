@@ -85,8 +85,18 @@ func themeSection(s *state) ui.Node {
 			Segments: ui.Val(themeSegments),
 			Selected: s.themeSel,
 		}),
-		ui.Text(ui.Val(appearanceNote), ui.Style{Font: fontNotice, Color: theme.Text2}),
+		ui.Text(ui.Val(s.appearanceNote()), ui.Style{Font: fontNotice, Color: theme.Text2}),
 	)
+}
+
+// appearanceNote is the one line under the picker: what a choice does, and where
+// it is kept. The desktop keeps it in roost's settings file; the web build has no
+// disk (settingsPath is ""), so it says what is true there.
+func (s *state) appearanceNote() string {
+	if s.settingsPath == "" {
+		return appearanceNoteWeb
+	}
+	return appearanceNote
 }
 
 // hermesSection is the desktop's direct connection: the URL, the authentication

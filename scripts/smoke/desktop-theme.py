@@ -210,12 +210,28 @@ def main():
                 white_closed = region_mean(closed, SIDEBAR)
                 print('ok white, sheet closed: sidebar %.4f' % white_closed, flush=True)
 
-                # Narrow: the window's own minimum (main.go's MinWidth).
+                # Narrow: the window's own minimum (main.go's MinWidth). The
+                # screenshot is the window, not the 1280-point screen it sits
+                # on, so the file really is a 640-point layout.
                 desktop.run(['xdotool', 'search', '--name', 'roost', 'windowsize',
                              '640', '900'], env=window.env)
-                time.sleep(0.6)
-                print('ok narrow screenshot %s'
-                      % window.capture('11-white-narrow'), flush=True)
+                time.sleep(0.8)
+                narrow = window.capture('11-white-narrow')
+                geometry = desktop.run(['xdotool', 'search', '--name', 'roost',
+                                        'getwindowgeometry'], env=window.env)
+                sizes = [int(line.split()[1].split('x')[0])
+                         for line in geometry.splitlines()
+                         if line.strip().startswith('Geometry:')
+                         and 'x' in line.split()[1]
+                         and int(line.split()[1].split('x')[0]) > 100]
+                if 640 not in sizes:
+                    raise RuntimeError('the window did not resize to 640 points: '
+                                       + geometry.strip())
+                desktop.run(['convert', str(narrow), '-crop', '640x900+0+0', '+repage',
+                             str(window.args.output / '12-white-narrow-window.png')])
+                print('ok narrow: the window is %d points wide; %s'
+                      % (640, window.args.output / '12-white-narrow-window.png'),
+                      flush=True)
 
             saved = json.loads((cfg / 'roost' / 'settings.json').read_text())
             theme = saved.get('ui', {}).get('theme')
