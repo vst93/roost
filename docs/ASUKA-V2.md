@@ -1,0 +1,316 @@
+# Asuka v0.2 探针结论：能跑，但**不能**直接移植 —— 差在 `asuka/ui` 这一整层没有 Go 等价物
+
+> 本轮（2026-11-19）只做**兼容性探针 + 迁移方案**，没有改 `go.mod`、没有删 `app/`、没有在仓库里新增可执行代码。
+> 探针全部在 `/tmp/asuka-probe-app` 外部完成；唯一进库的文件就是本文。
+
+**第一行结论（按任务书要求）**：**能**在本机跑 v0.2.10（Linux 真窗口 + Xvfb 截图 + Android 模拟器 + 真 Chromium/WASM 都拿到了），
+**差的一步是**：v0.2 取消了 `asuka/ui` 的 Go API，roost `app/` 的 18k 行 Go 必须**改写成 Asuka 语言（`.asuka`）**，
+而不是「升个版本、改几个 import」。所以「适配」= **重写 UI 层**，不是升级依赖。
+
+---
+
+## 0. 一句话事实表
+
+| 事实 | 值 | 怎么验的 |
+|---|---|---|
+| 上游最新版 | **v0.2.10**（2026-11-18） | `go version -m /tmp/asuka-v0210/asuka` |
+| roost 现锁版本 | `github.com/egoist/asuka v0.1.1` | `go.mod`（本轮未改） |
+| v0.2.10 还有 `asuka/ui` 吗 | **没有**（`ui`/`uitest`/`signal`/`fonts`/`host`/`colors`/`app`/`layout`/`mobile`/`native` 目录全不存在） | `ls /home/tar/go/pkg/mod/github.com/egoist/asuka@v0.2.10/{ui,...}` → 7 条 `No such file` |
+| `import "asuka/ui"` 在 v0.2 里 | 编译错误 `unknown-package`：*the asuka/ prefix is retired* | `asuka check --json` 实测（§1.4） |
+| v0.2 应用怎么写 | `app.asuka` + `asuka.toml`，**Asuka 语言**，核心是 C，平台原生控件渲染 | 模板 + `asuka guide`（2045 行） |
+| `asuka/ops` 还在吗 | **还在**，且能单独 `go build`（`ops.DecodeActions` 等仍可用） | `/tmp/asuka-uiprobe` 里 `go run` 打出 `View 64 14 25 Press Hover Copy …` |
+| roost `app/` 规模 | 61 个 `.go`（32 个测试），非测试 **9,333 行** / 测试 8,513 行，共 17,846 行 | `wc -l app/*.go` |
+| 对已删除包的引用 | `ui.*` **1,409** 处 / 37 文件；`uitest.*` 256 / 25；`signal.*` 322 / 9；`fonts.*` 26 / 3；`colors.*` 2 / 1；`app.*` 5 / 1；`host/fake` 2 / 2；`ops.*` 19 / 9（**只有 ops 还活着**） | `git grep -oh` 逐包计数 |
+
+**推论**：这不是「升版本」任务，是「把 9,333 行 Go 的声明式 UI 翻译成 Asuka」的任务；且因为 `uitest` 也没了，
+8,513 行测试断言（`uitest.Mount` / `Expect` / `Tap`）也要换成 Asuka 的 `test` 块 + `asuka test`。
+
+---
+
+## 1. 探针怎么跑起来的（每步都是真命令）
+
+### 1.1 CLI 就位（不覆盖 `~/go/bin/asuka` 的 v0.1.x 线）
+
+```console
+$ go version -m /tmp/asuka-v0210/asuka | head -3
+/tmp/asuka-v0210/asuka: go1.26.3-X:nodwarf5
+	path	github.com/egoist/asuka/cmd/asuka
+	mod	github.com/egoist/asuka	v0.2.10	h1:JjlubSTG3sIpK9jovRfL4U58s25JM76bE52Ljl82i5I=
+```
+
+### 1.2 模板工程 + 第一次真窗口：**gcc 16 会挂，`CC=clang` 才过**
+
+```console
+$ /tmp/asuka-v0210/asuka new /tmp/asuka-probe-app
+asuka: made /tmp/asuka-probe-app
+
+$ cd /tmp/asuka-probe-app && DISPLAY=:97 /tmp/asuka-v0210/asuka dev --once
+asuka: cbuild: std-svg for linux-amd64: cc … -Werror …
+/home/tar/.cache/asuka/std-…/svg/desktop/svg_linux.c:163:33: error: ‘to.r’ may be used uninitialized [-Werror=maybe-uninitialized]
+cc1: all warnings being treated as errors
+```
+
+```console
+$ DISPLAY=:97 CC=clang /tmp/asuka-v0210/asuka dev --once
+asuka: the player built and started in 31.8s
+asuka: linux (desktop) connected
+asuka: running (loaded in 7.0 ms)
+```
+
+- 本机 `gcc (GCC) 16.1.1`、`clang 22.1.5`；GTK **4.22.4** / libadwaita **1.9.1** 都在。
+- **阻断项（可绕过）**：v0.2.10 的 `std/svg` 自带 C 在 gcc 16 下 `-Werror=maybe-uninitialized` 直接失败。
+  绕法：`CC=clang`（上游自己的 web/Android 路径也用 zig/clang，不算歪门）。
+  这条必须写进移植计划，否则 CI 里用 gcc 的机器一个都起不来。
+
+### 1.3 探针应用（444 行 Asuka，真跑 15 项能力）
+
+`/home/tar/.cache/roost-asuka-v2/probe-app.asuka`（副本，便于复核）。
+窗口打开时**真的执行**下面每一项，结果同时画在窗口上、写进 `fs.appDir()/results.txt`：
+
+```console
+$ cat ~/.local/share/com.example.asukaprobeapp/results.txt     # Linux 真窗口跑出来的原文
+PASS std/sqlite: rows=1 · hello from sqlite
+PASS std/command echo: code=0 · probe-ok
+PASS std/command hermes --version: Hermes Agent v0.23.2+1033.g31ce88f (2026.9.24) · upstream 31ce88f8
+PASS std/http GET: status=200 · {"ok": true, "note": "roost-probe", "n": 3}
+PASS std/http SSE: events=3 · tick=0 tick=1 tick=2
+PASS std/websocket: ticket query · sent ping · got echo:ping
+PASS std/sqlite other file: rows=2 · 第一次会话,second
+PASS std/http POST bearer: status=201 · {"ok": true, "echo": "{\"text\":\"ping\"}", "auth": "Bearer probe"}
+PASS hermes REST /api/sessions: status=200 · rows=3 · github-release-watch · Nov 19 12:01 · cron · 2 msgs
+PASS hermes transcript: status=200 · rows=2 · user: [IMPORTANT: You are running as a scheduled cron
+PASS hermes /api/status (no auth): status=200 · {"version":"0.23.2",…}
+PASS hub /api/v1/sessions: status=200 · rows=2 · 检查自动迭代任务项目推进情况 · hermes · 42 msgs
+PASS hub SSE /api/v1/events: status=200 · first line: : roost hub events
+PASS bundled Go helper: {"goos":"","helper":"go","sessions":["s1","s2"]}
+PASS std/command stream+kill: lines=2 · exit=143
+```
+
+**15/15 PASS，全部对着真东西**：真 `hermes 0.23.2`（`127.0.0.1:9119`，token 从 `~/.hermes/secrets/…` 运行时读、不落盘）、
+真 `roostd serve`（本轮临时起的 `:7798`，token `probe-token`）、真 SSE、真 WebSocket、真子进程、真 SQLite（含**别人的库文件按绝对路径只读**）。
+
+### 1.4 反面证据：v0.2 里 `asuka/ui` 真的不存在
+
+```console
+$ ls -d /home/tar/go/pkg/mod/github.com/egoist/asuka@v0.2.10/{ui,uitest,signal,fonts,host,colors,app}
+ls: 无法访问 '…/ui': 没有那个文件或目录        (7 条，全部不存在)
+
+$ cd /tmp/asuka-probe-app && asuka check --json    # 加了 import asuka/ui
+{"code":"unknown-package","file":"app.asuka","range":{"start":{"line":4,…}},
+ "message":"no package asuka/ui",
+ "help":"the asuka/ prefix is retired; the standard library is std/<name>, the platform SDK platform/<name>"}
+```
+
+```console
+$ cd /tmp/asuka-uiprobe && go build ./...      # module 指向 v0.2.10
+probe.go:5:2: no required module provides package github.com/egoist/asuka/ui
+```
+
+**`asuka/ops` 是唯一活下来的 Go 包**（19 处引用、9 个测试文件用它读事件/属性编码）—— 也就是说「事件与属性的二进制编码」没变，
+变的是「谁来画」。
+
+---
+
+## 2. 映射表：roost 现状 → v0.2 等价物
+
+图例：✅ 等价物存在且本机实测通过；🟡 存在但要换写法/有平台差异；❌ 没有等价物；❓ 未验证。
+
+| roost 现状（v0.1.1 Go） | v0.2 等价物 | 判定 | 证据命令 |
+|---|---|---|---|
+| `ui.Node`/`ui.View`/`ui.Row`/`ui.Column`/`ui.Text` 等 1,409 处 | Asuka 语言的组件：`View`/`Row`/`Column`/`Text`/`Button`/`TextField`/`List`/`Scroll`…（`asuka guide` §样式） | ❌ **不是 API 等价，是换语言** | §1.4；`asuka guide` 1569–1700 行 |
+| `ui.Style{Background, CornerRadius, BorderWidth, Opacity}` | `background:`/`radius:`/`border:`/`opacity:` | 🟡 名字与语义都在，写法变 | 探针窗口（截图 3 张） |
+| `ui.Gradient` + `colors.*` | `gradient: Gradient(stops: [Stop(color:…, at:…)])` | ✅ | `probe-linux-scrolled.png` 里那条紫→粉渐变 |
+| `ui.Shadow` | `shadow: Shadow(color:, radius:, y:)` | ✅（`Shadow(...)` 是结构体，不是 `.init`） | 同上，第四个盒子 |
+| **玻璃/磨砂**（roost `app/glass.go` 三层：L1 窗格 / L2 卡片 / L3 液态） | `material: .ultraThin/.thin/.regular/.thick/.bar` + `gradient` + `opacity` | 🟡 **有 material，但 Linux/Android 不模糊** | §2.1 |
+| `signal.New`/`Signal`/`Effect`/`NewMemo` 322 处 | 组件 `state`（读即绑定）+ `let`（派生）+ `effect{}`/`task{}` | 🟡 语义等价（细粒度信号仍在核心），写法完全变 | `asuka guide` 1044–1170 |
+| `asuka/app` 的 `RunWindow`/`OnQuit`（5 处） | `app { Window { … } }`、`on quit(e)`、`window.main()` | 🟡 | `asuka guide` 1759–1800 |
+| `fonts.System/Bold/Medium` 26 处 | `font: .title`/`Font(size:).medium()`；自定义字体放 `assets/fonts/` | ✅ | `docs/layout.md` §Custom fonts |
+| `colors.Hex/RGBA` | 颜色字面量 `#7c3aed`、`#7c3aed80`、语义色 `.accent`/`.label` | ✅ | `asuka guide` 297 |
+| `uitest.Mount/Expect/Tap` 256 处 | Asuka `test "…" { let app = mount(X()); app.tap("…"); app.expect("…") }` + `asuka test` | 🟡 **断言写法换掉**，且 fake host 里 `std/http`/`std/command` 一律 `unsupported` | 探针里的 `test` 块真跑过：`ok 1 test passed in 3.24s`；`asuka test` 输出里 `std/http GET … unsupported: no native code here` |
+| `asuka/host/fake`（2 处测试） | 同上（`asuka test` 自带 fake host） | 🟡 | 同上 |
+| `asuka/ops` 19 处（事件/属性编码） | **不变** | ✅ | `/tmp/asuka-uiprobe` `go run` |
+| **读会话列表**：`internal/hermes` REST `GET /api/sessions` | `std/http` `http.get` + `r.json<T>()` | ✅ 实测 200 / 3 行 | `hermes REST /api/sessions` PASS |
+| **transcript**：`GET /api/sessions/{id}/messages` | `std/http` + 结构体解码（**注意是对象 `{session_id, messages:[…]}`，不是裸数组**） | ✅ 实测 200 / 2 行 | `hermes transcript` PASS（第一版按数组解，真报 `json: 1:1: expected an array`） |
+| **发送**（roost 桌面路径 = hub `POST /api/v1/sessions/{id}/send`；本地直连 = `hermes chat` 子进程） | ① hub 路径：`std/http` `postJSON` + `Authorization: Bearer`；② 直连路径：`std/command` `command.run("hermes", […])` | ✅ 桌面 / ❌ 手机 | 见 §2.2 |
+| **流式回复 / 事件**：hub `SSE /api/v1/events`、Hermes `WS /api/ws` | `http.events(url)`（SSE，`for await e in …`）/ `websocket.connect(url)` | ✅ 两条都实测 | `hub SSE /api/v1/events` PASS、`std/websocket` PASS |
+| **Markdown 渲染**（roost `app/markdown.go` 自己解析核心子集） | `std/markdown`：`markdown.View(text) { streaming: … }`，平台原生富文本 | ✅ **直接替代自研解析器**（标题/粗斜体/行内码/链接/列表/表格/引用都渲染出来） | `probe-web3.png`、`probe-linux-scrolled.png` |
+| **主题 黑/白/灰**（roost `app/theme.go` 三套 token） | ① 语义色（`.background`/`.label`/`.secondaryBackground`）自动跟系统；② `appearance.setColorScheme(.light/.dark/.system)`；③ 自家 token 用 `pub store Theme` + `state` | 🟡 **两档能直接做到，"灰"要自己写一套 token** | `theme-linux-dark.png`（真窗口切到暗色，根底 `#101014`） |
+| **设置页**（roost `app/views_settings.go` 三组 + 逐项说明） | `TextField{bind text:} / Toggle{bind on:} / Segmented(segments:){bind selected:}` + `std/store` 持久化 | ✅ 全部实测（截图 `settings-linux.png`：输入框、secure 输入、开关、三段控件、Save → `saved: http://127.0.0.1:7799 / 0`） | 同上 |
+| **i18n zh/en**（roost 文案表） | `asuka i18n init` / `i18n add zh` + `tr.key()` + `i18n.setLocale("zh")`，**运行时即时生效** | ✅ 实测：点 `zh` 后 `会话` 出现、`i18n.formatNumber(1234567.891)` → `1,234,567.891` | `probe-android-zh.png`、`asuka test` 的 `app.tap("zh"); app.expect("会话")` |
+| **移动端**（roost `app/mobile.go` 48dp/系统栏避让） | 同一份 `.asuka` 直接 `-p android`；`SafeArea`/`environment()` 给安全区 | ✅ Android 真模拟器跑起来（截图）；❌ `std/command` 在手机不可用 | `probe-android.png`、§2.2 |
+| **Web**（roost wasm 版） | `asuka build -p web` → 静态站（WASM + DOM） | ✅ 真 Chromium 跑起来（截图），但 **`std/http` 受浏览器 CORS 约束** | `probe-web3.png`；不配 CORS 时 `Failed to fetch (TypeError 0)` |
+| **hub 二进制随 App 分发**（roost 现在桌面版内嵌 `roostd`） | `asuka.toml` 的 `[bin.<name>]`：`build = ["go","-C","helper","build","-o","{out}","."]`，运行时 `command.bundled(name)` | ✅ **实测可用**（`bundled Go helper` PASS，`{goos}/{goarch}` 占位符按目标替换） | 探针 `helper/`（Go 程序）+ `probe-asuka.toml` |
+| **Herdr TUI / core 的 unix socket**（roost `internal/herdr`） | **没有 unix socket / 原始 TCP 的 std 包** | ❌ 只能用 `std/command` 调 CLI，或写 native package | `grep -o 'std/[a-z]*' stdlib.md` 清单里无 socket |
+
+### 2.1 玻璃：能，但「模糊」只在 iOS / macOS / Windows / Web
+
+这是 roost UI 契约的核心视觉（L1/L2/L3 三层）。v0.2 的 `material` 是**平台原生材质**：
+
+| 平台 | `material: .thin` 的实际效果 | 实测 |
+|---|---|---|
+| Linux（GTK4/libadwaita） | **只画半透明卡片色，不模糊**（`view.c` 注释原文：*GTK can't blur what's behind a view*） | 截图里 `thin`/`thick` 盒子是纯半透明色（1–2 个色阶），`#ffffff40` 是 3 个 |
+| Android | 同上，Material 3 的表面色，不模糊 | `probe-android.png`：`thin`/`thick` 是半透明淡紫 |
+| Web | `backdrop-filter: blur(8/14/20px) saturate(…)` —— **真模糊** | `probe-web3.png`：`thin`/`thick` 盒子明显透出底下的紫→粉渐变 |
+| macOS / iOS / Windows | `NSVisualEffectView` / `UIBlurEffect` / Fluent acrylic —— **真模糊**（本轮没跑 mac/iOS/Windows，标 ❓） | 上游源码 `Props.swift`/`Symbol.swift`/`material.c` |
+
+**结论**：roost 的「液态玻璃 + 磨砂玻璃」在 v0.2 里**桌面 Linux 和 Android 会退化**成半透明色块（和 roost 现在在 Linux 上的处境一样，
+`docs/M155-U2.md` §3 已经写过这一点），Web/macOS/iOS/Windows 反而是升级。要做「真的磨砂」只能：
+① 自绘 `Canvas` + `shader`（v0.2 有 GPU shader 语言，能画模糊近似但拿不到背景像素）；② 写 native package 调平台模糊 API。
+
+### 2.2 发送路径：桌面能，手机断
+
+| 平台 | hub HTTP `POST …/send` | 直连 `command.run("hermes", …)` |
+|---|---|---|
+| Linux/Windows/macOS | ✅（`std/http` + Bearer 实测 201/200） | ✅（`command.run("hermes", ["--version"])` 实测打出 0.23.2） |
+| Android | ✅（`10.0.2.2:7798` 实测 200） | ❌ `CommandError.unsupported`：*an app here can't run other programs* |
+| Web | 🟡 需要 hub 配 `--allow-origin`（实测：不配 → `Failed to fetch (TypeError 0)`；配上 → 200） | ❌ 同 unsupported |
+
+**这条直接决定架构**：v0.2 里手机端**只能**走 hub（或远端 Hermes HTTP），不能像桌面版那样自己起 `hermes chat` 子进程。
+roost 现在的 `--agent hermes` 桌面直连路径在手机上必须消失 —— 这是**产品行为变化**，不只是移植。
+
+### 2.3 顺带撞到的两个真限制（都会影响移植）
+
+1. **`asuka test` 的 fake host 没有 native 代码**：`std/http`/`std/websocket`/`std/command` 在测试里一律
+   `unsupported: no native code here (std/http)`。所以 roost 现在 8,513 行 `uitest` 断言里凡是「喂假 hub」的，
+   在 v0.2 里**不能**靠 fake 网络来测；得用 `command.fake()`（只有 command 有 fake）+ 把网络结果抽成纯函数。
+2. **Hermes dashboard 校验 Host 头**：手机用 `10.0.2.2:9119` 直连本地 hermes → `400 {"detail":"Invalid Host header…"}`。
+   roost 的 hub 没有这个问题（它不看 Host）。也就是说「手机直连 hermes」本来就不可行，必须经 hub —— 和 §2.2 一致。
+
+---
+
+## 3. 分轮移植计划（每轮一个可演示切片）
+
+前提：**新工程 `app2/`（Asuka）与现有 `app/`（Go）并存**，`go.mod` 不动，`roostd` 完全不动。
+v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASUKA_BIN` 指定），避免污染现有构建。
+
+| 轮次 | 切片（能在窗口里看见的东西） | 用到的 v0.2 能力 | 判据（真证据） | 阻断项 |
+|---|---|---|---|---|
+| **R1** | 只读会话列表窗口：连 hub → 列会话 → 点开看 transcript | `std/http` + `std/sqlite`(可选) + `List`/`Scroll`/`screen` | Xvfb 截图里出现真 hub 的会话标题；`asuka test` 一个 test 块绿 | 无（本轮已用探针证明这条路通） |
+| **R2** | 三主题 + 玻璃三层（黑/白/灰、L1/L2/L3） | 语义色 + `Gradient` + `Shadow` + `material` + `appearance.setColorScheme` | 三张截图 + 每层像素色阶计数；**Linux/Android 明确写「不模糊」** | Linux/Android 无真模糊（§2.1） |
+| **R3** | 设置页 + i18n + 持久化 | `TextField`/`Toggle`/`Segmented` + `std/store` + `tr.*` | 截图 + `store` 落盘文件内容 + 切 zh 后文字变化 | 无 |
+| **R4** | 发送一轮（桌面：hub + 直连；手机：只 hub） | `http.postJSON` / `command.run` + `task{}` 流式 | 真 hermes 回一句；手机截图里 **Send 按钮对直连通道置灰并说明原因** | 手机无 `command`（§2.2） |
+| **R5** | Markdown 正文 + 工具行折叠 + 搜索 | `std/markdown` + `List` | 截图对比现在的 `app/markdown.go` 输出 | 无（`std/markdown` 比自研强） |
+| **R6** | 移动端布局（48dp、系统栏避让、两屏导航） | `SafeArea`/`environment()`/`Tabs`/`screen`/`Split` | Android 模拟器截图 | 需真机/模拟器（本机可用，见 §4） |
+| **R7** | Web 构建（hub + `--allow-origin`） | `asuka build -p web` | 真 Chromium 截图 | 必须配 CORS（§2.2） |
+| **R8** | 把 `uitest` 断言搬到 `asuka test`（8,513 行 → Asuka test 块） | `mount/tap/expect` | `asuka test` 全绿；覆盖度对照表 | fake host 无网络（§2.3-1） |
+
+**跨轮阻断项清单**（每轮报告必须复述）：
+
+1. **`asuka/ui` 的 Go API 不存在** —— 所有 `app/*.go` 的 UI 代码不能机械翻译，只能按 Asuka 的声明式写法重写（1,409 处 `ui.*`）。
+2. **Linux/Android 没有真模糊**（`material` 退化为半透明）—— roost 的「液态玻璃」契约在桌面 Linux 上做不到，除非自绘或 native package。
+3. **手机端 `std/command` 不可用** —— 直连 hermes 的发送路径在手机上不存在，必须走 hub。
+4. **`asuka test` 的 fake host 没有网络/子进程** —— 现有「喂假 hub」的测试策略要重做。
+5. **gcc 16 编译不过 `std/svg`** —— CI/开发机必须 `CC=clang`（或等上游修）。
+6. **`asuka/ops` 还在** —— 这是唯一能复用的 Go 包，事件编码层不用重写。
+
+---
+
+## 4. 本机实测覆盖（三端都真跑了）
+
+| 端 | 命令 | 结果 |
+|---|---|---|
+| **Linux 桌面** | `CC=clang asuka dev --once`（Xvfb `:97`）+ `asuka build -p linux` 出包后直接跑 | ✅ 真 GTK 窗口，15/15 PASS；截图 `probe-linux-scrolled.png`、`theme-linux-dark.png`、`settings-linux.png` |
+| **Android** | `asuka build -p android`（.aab，需 keystore）+ `asuka dev -p android -d emulator-5580`（AVD `probe35`，`/dev/kvm` 可用） | ✅ 真模拟器装上并跑起来；`std/http`/`std/websocket` 打到 `10.0.2.2` 全通；截图 `probe-android.png` / `probe-android-zh.png` |
+| **Web** | `asuka build -p web`（**要 zig**：`PATH=/tmp/zig-x86_64-linux-0.15.1:$PATH`）+ 真 Chromium | ✅ WASM 站跑起来；截图 `probe-web3.png`；hub 配了 `--allow-origin` 后 hub 段 200 |
+
+Android 侧的具体结论（`run-as … cat files/results.txt`）：
+
+```
+PASS std/sqlite / std/http GET / std/http SSE / std/websocket / std/http POST bearer / hub /api/v1/sessions / hub SSE
+FAIL std/command echo / hermes --version / bundled Go helper / stream+kill   ← unsupported（预期）
+FAIL std/sqlite other file   ← 别人的库文件按绝对路径打不开（沙箱），预期
+FAIL hermes REST /api/sessions ← 400 Invalid Host header（§2.3-2）
+```
+
+---
+
+## 5. 三种走向的事实依据（不替用户拍板）
+
+### A. 继续移植（重写成 Asuka）
+
+**支持**：
+- 本机三端（Linux 真窗口 / Android 模拟器 / Web 真 Chromium）全部跑通，15/15 能力探针 PASS —— 基础设施不是问题。
+- 数据面几乎一对一：`std/http`（含 SSE/流式）、`std/websocket`、`std/sqlite`（可读外部库文件）、`std/command`（桌面）、`std/store`。
+- `std/markdown` 直接替掉 roost 自研的 1,500 行解析器；`i18n` 原生支持 zh/en + 运行时切换；三主题 + 玻璃有原生 token。
+- `asuka/ops` 还活着，事件/属性编码层零改动。
+- 分发面变大：v0.2 一条命令出 linux/mac/windows/android/web/ios，`[bin]` 还能把 `roostd` 打进桌面 App（本轮实测 Go helper 真跑）。
+
+**代价**：
+- **9,333 行 Go UI + 8,513 行测试要重写**（不是迁移）。1,409 处 `ui.*` 没有 API 对应物。
+- Linux/Android 的玻璃**必然退化**（真模糊只有 web/mac/iOS/Windows）。
+- 手机端失去「自己起 `hermes chat`」的能力（只能走 hub）。
+- 上游 README 自己写着 **alpha / 无 API 稳定性 / 无迁移指南** —— 下一版可能再改一次（v0.1.1 → v0.2 就是整层重写）。
+
+### B. 暂缓，留在 v0.1.1
+
+**支持**：
+- v0.1.1 现在能跑、能发版（v0.0.1 真 release 已在），`app/` 一行不用改。
+- v0.1.1 的 Go API 让「一份代码 + 8,513 行断言 + fake hub 测试」继续有效，而 v0.2 的 fake host 没有网络。
+- v0.2 是 alpha，且刚从「Go UI 库」转向「自有语言」—— 现在押注等于把 9k 行押在一个明确说不保证稳定的 API 上。
+- 本轮证明：**只读 + 发送 + SSE + Markdown + 主题 + i18n + 三端**这些能力，v0.2 全都更强；但**玻璃**这条 roost 的视觉主线在 Linux/Android 上反而更弱。
+
+**代价**：
+- 继续被 v0.1.x 线锁住（`scripts/asuka-cli.sh` 的 Linux 断裂绕过要继续维护）。
+- 移动端/Web 的构建体验不会改善（v0.2 的 Android 一条命令、Web 要 zig 这两点是真提升）。
+
+### C. 换 MyGo
+
+**支持**（上游自己的对比文档 `docs/mygo.md`）：
+- MyGo 是 **Go 程序**：roost 的 9,333 行 Go 里「逻辑 + 数据」能留，只有视图层换。
+- 有**无显示器软件渲染**：snapshot 测试 / 服务器出图（roost 现在靠 Xvfb + xdotool，很脆）。
+- 桌面（Mac/Windows/Linux）今天就有；自绘一套视觉 = roost 的玻璃契约**可以完全自己控制**（不依赖平台 material）。
+- 也能嵌 web view（WebView2/WKWebView/WebKitGTK）—— roost 的 Web 端可以复用同一套前端。
+
+**代价**：
+- **手机端 "coming soon"** —— roost 定位里「三端」直接缺一端（F5 的 Android 判据做不到）。
+- 自绘 = 文本输入、输入法、无障碍、焦点、菜单、滚动全要自己做（MyGo 自己造了一套，roost 得接受它的质量）。
+- 现在 0 行 MyGo 代码，等于从零起一个新客户端。
+
+---
+
+## 6. 复现这份报告（全部命令）
+
+```bash
+# 1. CLI（不覆盖 ~/go/bin/asuka）
+GOBIN=/tmp/asuka-v0210 http_proxy=http://127.0.0.1:7890 go install github.com/egoist/asuka/cmd/asuka@v0.2.10
+go version -m /tmp/asuka-v0210/asuka | head -3
+
+# 2. 探针工程
+/tmp/asuka-v0210/asuka new /tmp/asuka-probe-app
+cp <repo>/…/probe-app.asuka /tmp/asuka-probe-app/app.asuka    # 见 §1.3 的副本
+/tmp/asuka-v0210/asuka i18n init && /tmp/asuka-v0210/asuka i18n add zh
+
+# 3. 夹具（HTTP+SSE :8799、WS :8798，带 CORS）
+python3 fixtures.py &
+
+# 4. 真窗口（Xvfb :97）
+Xvfb :97 -screen 0 1440x900x24 &
+cd /tmp/asuka-probe-app && DISPLAY=:97 CC=clang /tmp/asuka-v0210/asuka dev --once
+DISPLAY=:97 import -window root shot.png
+
+# 5. 出包 + 自截图（release 二进制自己会写 PNG）
+DISPLAY=:97 CC=clang PATH=<zig>:$PATH /tmp/asuka-v0210/asuka build -p linux
+DISPLAY=:97 ASUKA_SNAPSHOT=/tmp/snap.png ASUKA_DUMP=1 ./dist/linux-amd64/asuka-probe-app/bin/asuka-probe-app
+
+# 6. Android（AVD 建在 /home/tar/.cache 下，不碰 ~/.android）
+ANDROID_AVD_HOME=/home/tar/.cache/roost-probe-avd \
+  /home/tar/opt/android-sdk/emulator/emulator -avd probe35 -no-window -no-audio -gpu swiftshader_indirect -port 5580 &
+cd /tmp/asuka-probe-app && PATH=<zig>:$PATH asuka dev -p android -d emulator-5580 --once
+
+# 7. Web（要 zig）
+PATH=<zig>:$PATH asuka build -p web && (cd dist/web && python3 -m http.server 8797)
+# 真 Chromium 截图见 probe-web3.png
+```
+
+探针工程、截图、结果文件都留在 `/home/tar/.cache/roost-asuka-v2/`（不进仓库）。
+
+---
+
+## 7. 已自决（本轮取舍，全部可逆）
+
+1. **不建 `app2/` 骨架**：本轮交付物是「探针 + 方案」，建骨架等于开始 R1，会挤掉报告和证据。可逆。
+2. **探针不放在仓库里**：任务书要求「探针在 /tmp 外部做」，我把副本存到 `/home/tar/.cache/roost-asuka-v2/` 便于复核，仍不进仓库。可逆。
+3. **`CC=clang` 绕过 gcc 16 的 `-Werror`**：没有改上游源码、没有 `-Wno-error`，只是换编译器。可逆。
+4. **Android 用 `--once` + `monkey` 启动，不用 `adb` 注入按键做视觉验收**：只为了拿到「真跑起来」的截图，不冒充交互验收。可逆。
+5. **探针里 `hermes` 段用运行时读 token 文件**（不是硬编码、不是仓库里的值），报告里也只贴了截断的响应头。可逆。
+6. **没有改 `go.mod` / 没有删 `app/` / 没有动 `~/.hermes`、`~/.config/herdr`**：任务书硬约束，逐条遵守。
