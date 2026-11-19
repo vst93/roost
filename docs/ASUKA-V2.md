@@ -1,5 +1,64 @@
 v0.2 探针结论：能在本机跑 + 差正式 UI 移植与逐端验收；不能直接升级 Go UI API。
 
+## 2026-11-20 SQLite 访问边界补证（基线 11ce2b3）
+
+指定任务的模板 `new → dev → Xvfb`、点击截图、能力矩阵和迁移方案已在下文交付并推送。
+本次查看了既有模板截图与日志，不第三次重复同一模板探针、不推进生产移植；
+只补一个影响兼容性判断的缺口：**`std/sqlite` 的 SELECT 能成功，不代表打开数据库没有写副作用**。
+仓库唯一修改仍是本文，所有新探针均在 `/tmp`，`go.mod` 和 `app/` 未改。
+
+证据目录 `$Q=/tmp/roost-asuka-v2-sqlite-20261120-mwl6nw9l`。
+Python 创建三份内容相同、普通 DELETE journal 的合成库，每份只有两条自建会话；
+第四个路径故意不存在。没有读取任何 agent 数据库。新工程与旧 `/tmp/asuka-probe-app` 独立：
+
+```console
+$ /tmp/asuka-v0210/asuka new "$Q/sqlite-app"
+asuka: made /tmp/roost-asuka-v2-sqlite-20261120-mwl6nw9l/sqlite-app
+$ python3 "$Q/runner.py"
+default: rows=2; titles=Synthetic A, Synthetic B
+mode=ro: ERROR sqlite: attempt to write a readonly database (8)
+immutable=1: rows=2; titles=Synthetic A, Synthetic B
+missing mode=ro: ERROR sqlite: unable to open database file (14)
+DONE
+default.db: hash_changed=True; mtime_changed=True; header=[1, 1]->[2, 2]
+readonly.db: hash_changed=False; mtime_changed=False; header=[1, 1]->[1, 1]
+immutable.db: hash_changed=False; mtime_changed=False; header=[1, 1]->[1, 1]
+```
+
+runner 执行 `asuka check --json`（rc=0），用 `Xvfb -displayfd` 分配独立显示，再以
+`CC=clang` 和隔离的 `XDG_CONFIG_HOME` / `XDG_DATA_HOME` 启动
+`dbus-run-session -- /tmp/asuka-v0210/asuka dev "$Q/sqlite-app"`；未安装依赖，子进程环境移除了代理。
+`dev.log` 原文为 `compiled in 5.2 ms`、`the player built and started in 0.4s`、
+`linux (desktop) connected`、`running (loaded in 9.8 ms)`。
+CLI PID 3246339 → 原生 `asuka-host` PID 3246364，真窗口显示全部四项结果：
+[SQLite 边界截图](</tmp/roost-asuka-v2-sqlite-20261120-mwl6nw9l/sqlite-boundary.png>)（已查看）。
+
+| 打开方式（之后只执行 SELECT） | 实测判定 | 证据及适用边界 |
+|---|---|---|
+| `sqlite.open(absolutePath)` | ✅ 查询；❌ 无写副作用 | 默认库 SHA256、mtime 改变，文件头读写版本字节从 `[1,1]` 变 `[2,2]`（WAL） |
+| `sqlite.open("file:…?mode=ro")` | ❌ 本夹具打开失败 | 普通 DELETE journal 库报错误 8；文件未变，不推断已有 WAL 库也必失败 |
+| `sqlite.open("file:…?mode=ro&immutable=1")` | ✅ 静态夹具可读且未变 | 两条内容正确，SHA256/mtime 不变；未验活跃库、并发更新或 WAL 数据，不作活跃会话方案 |
+| 缺失文件 + `mode=ro` | ✅ 明确拒绝 | 错误 14；检查运行中及结束后目录，均未创建该文件 |
+
+来源解释：v0.2.10 的 `std/sqlite/sqlite.asuka:76` 起，`open()` 调用 `openConn` 后主动执行
+`pragma journal_mode = wal` 和 `pragma synchronous = normal`。本次仅验证了上述四条路径；
+即使静态 URI 可读，D0 仍禁止读取 agent 库，迁移中的列表/transcript 继续走官方 API 或 hub。
+`filesystem.json` 保存打开前、查询完成后进程仍在运行时、退出后的哈希/mtime/文件清单；
+连接成功时显式 `close()`，清单均只有三份夹具。`verification.txt` 为 `LIVE_WINDOW_SQLITE_BOUNDARY=PASS`；
+`cleanup.json` 与 `processes-after.txt` 确认自身进程组及 dev 会话已退出，`sha256.json` 保存取证文件摘要。
+DBus/AT-SPI/DRI3 警告仍保留，不把此窗口视为无障碍或 GPU 验收。
+
+**门禁**：`go build ./...` rc=0（1.29s）、`go vet ./...` rc=0（0.19s）、
+`go test -count=1 ./...` rc=0（10.44s）；`rg -n 'state.db' app internal cmd` 无匹配，0 引用。
+完整日志为 `$Q/go-{build,vet,test}.log`、`gates.json`、`d0.log`。
+首次 check 的 `defer db.close()` 语法错误已改为 `defer { db.close() }`，原诊断保留为 `check-first-attempt.log`。
+
+**已自决（可逆）**：复用已完成的模板和平台证据，只补 SQLite 副作用边界；不连接模型、不新增移植轮。
+复跑用 `python3 "$Q/runner.py"`（会重建自身合成夹具）；源码、runner、日志和截图留在 `$Q`，
+`/tmp` 清理后这些附件不再保留。三种方向仍只提供 §5 的事实依据，不代替用户选择。
+
+---
+
 ## 2026-11-20 收口验收（北京时间；基线 ca07fc7）
 
 这份报告、能力矩阵及 R1–R8 探针在开工时已经存在。本次给模板补齐**真窗口点击 Add 后计数从 0 到 1**
@@ -335,7 +394,7 @@ probe.go:5:2: no required module provides package github.com/egoist/asuka/ui
 | `uitest.Mount/Expect/Tap` 256 处 | Asuka `test "…" { let app = mount(X()); app.tap("…"); app.expect("…") }` + `asuka test` | 🟡 **断言写法换掉**，且 fake host 里 `std/http`/`std/command` 一律 `unsupported` | 探针里的 `test` 块真跑过：`ok 1 test passed in 3.24s`；`asuka test` 输出里 `std/http GET … unsupported: no native code here` |
 | `asuka/host/fake`（2 处测试） | 同上（`asuka test` 自带 fake host） | 🟡 | 同上 |
 | `asuka/ops` 19 处（历史计数；事件/属性编码） | 包仍存在，仅动作编码层 | ✅ 包存在；未知：现有调用和操作码的完整兼容性 | 历史 `/tmp/asuka-uiprobe` `go run`；不能由包名存在推出 Go UI 可兼容 |
-| **读 `state.db` 列会话**（能力问题；roost 当前走官方 API，D0 禁读 agent 库） | `std/sqlite` 的 `sqlite.open` + `db.query` | ✅ 合成库查询可行；❌ agent 库直读不属于 roost 方案 | 本轮 `$E/results.txt`：`PASS sqlite synthetic rows=2`；库为 `$E/state.db`；生产源码 0 引用。Android 外部绝对路径受沙箱限制，见 §4 |
+| **读 `state.db` 列会话**（能力问题；roost 当前走官方 API，D0 禁读 agent 库） | `std/sqlite` 的 `sqlite.open` + `db.query` | ✅ 合成库查询；❌ 默认打开并非无写副作用；❌ agent 库直读不属于 roost 方案 | `$E/results.txt`：两行；本次 `python3 "$Q/runner.py"`：默认打开改 WAL/hash/mtime，`mode=ro` 在普通库失败，immutable 静态夹具可读；见本文顶部边界补证。Android 路径限制见 §4 |
 | **读会话列表**：`internal/hermes` REST `GET /api/sessions` | `std/http` `http.get` + `r.json<T>()` | ✅ 实测 200 / 3 行 | `hermes REST /api/sessions` PASS |
 | **transcript**：`GET /api/sessions/{id}/messages` | `std/http` + 结构体解码（**注意是对象 `{session_id, messages:[…]}`，不是裸数组**） | ✅ 实测 200 / 2 行 | `hermes transcript` PASS（第一版按数组解，真报 `json: 1:1: expected an array`） |
 | **发送**：hub HTTP；Hermes 直连为官方 JSON-RPC WS | `std/http` 请求 hub，或 `std/websocket` 实现官方协议；`std/command` 仅桌面进程能力，不是 agent 发送方案 | ✅ 历史 hub 真轮次回读 `PROBE_OK`；未知：v0.2 直连 WS 完整发送/审批/中断迁移 | §1.5 / §3.4；当前实现 `sed -n "18,25p" internal/agent/hermes/send.go`。`postJSON` 默认超时不适合长轮次，改 `http.request(timeout:)`，见 §3.4-1 |
@@ -411,7 +470,7 @@ v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASU
 3. **手机端 `std/command` 不可用** —— 依赖进程的桌面辅助能力不能照搬；发送复用 hub 或官方 HTTP/WS，不启动 agent。
 4. **`asuka test` 的 fake host 没有网络/子进程** —— 现有「喂假 hub」的测试策略要重做。
 5. **gcc 16 编译不过 `std/svg`** —— CI/开发机必须 `CC=clang`（或等上游修）。
-6. **`asuka/ops` 还在** —— 这是唯一能复用的 Go 包，事件编码层不用重写。
+6. **`asuka/ops` 还在** —— 包存在不代表操作码或现有调用完全兼容；事件编码层需单独对拍，不能据此承诺无需改写。
 7. **`grow: 1` 会把固定宽度的兄弟栏压扁**（R1 实测）—— 侧栏 `width: 340` 在 1400pt 窗口里只剩 145pt，
    必须写 `shrink: 0`。这是「声明式布局默认让内容决定尺寸」的直接后果，移植时每个固定栏都要显式加。
 8. **浏览器里没有 `os.env`**（R7 实测）—— `std/os` 是「程序」的（命令行工具的 argv/env/stdin），
@@ -1129,7 +1188,7 @@ FAIL hermes REST /api/sessions ← 400 Invalid Host header（§2.3-2）
 
 **支持**：
 - 历史三端探针（Linux 真窗口 / Android 模拟器 / Web 真 Chromium）跑通，**Linux 侧 18/18** 能力探针 PASS（含真 gateway WS 与真一轮发送）；结论限于被测切片。
-- 数据面几乎一对一：`std/http`（含 SSE/流式）、`std/websocket`、`std/sqlite`（可读外部库文件）、`std/command`（桌面）、`std/store`。
+- 数据面有对应模块：`std/http`（含 SSE/流式）、`std/websocket`、`std/sqlite`（仅自有数据；默认打开有写副作用，见顶部补证）、`std/command`（桌面）、`std/store`；各模块仍须按协议和平台验收。
 - `std/markdown` 已渲染被测子集；`i18n` 有 zh/en 与运行时切换；黑/白/灰需要自有 token，原生 material 不能保证各端真模糊。
 - **四个产品切片已在 v0.2 上真跑通**（R1 列表+transcript、R2 三主题+玻璃、R3 设置页+i18n、R4 发送+气泡），
   累计 15 张真窗口截图，每张都过 OCR 断言。也就是说「roost 的四个主界面在 v0.2 上是什么样」现在有答案，不是推测。
