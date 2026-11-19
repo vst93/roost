@@ -1,21 +1,23 @@
 v0.2 探针结论：能在本机跑 + 差正式 UI 移植与逐端验收；材质、设置存储和认证重定向仍有阻断。
 
 本轮交付为 **Asuka v0.2.10 兼容性探针 + 迁移方案**。`go.mod` 仍为 v0.1.1，
-未修改或删除 `app/`，未启动生产移植。日期：2026-11-20（北京时间），基线：`8a30a31`。
+未修改或删除 `app/`，未启动生产移植。日期：2026-11-20（北京时间），基线：`6d5e84b`。
 仓库已有本报告，本轮只更新此文件；旧 M 报告/PLAN 条款由本轮唯一文件约束覆盖。
 [早期完整报告](https://github.com/vst93/roost/blob/c8cef6e0f4bf2ea6594cd7393f5cca8321a1e599/docs/ASUKA-V2.md)
-保留历史 R1–R8 探针；[上一轮报告](https://github.com/vst93/roost/blob/8a30a31/docs/ASUKA-V2.md)
-保留原生粘贴/认证模式切换及此前证据。它们不能算 roost 产品已经迁移。
-本轮复验必需的原样模板 dev 真窗口，并新增 **Linux release 构建、解包后脱离 dev 与源码运行** 的证据；
-没有重复上一轮输入/认证探针。其他能力明确标注为历史实测，当前产品仍使用 v0.1.1。
+保留历史 R1–R8 探针；[上一轮报告](https://github.com/vst93/roost/blob/6d5e84b/docs/ASUKA-V2.md)
+保留原样模板独立发布及此前证据。它们不能算 roost 产品已经迁移。
+本轮复验必需的原样模板 dev 真窗口，新增 **原生窗口关闭时 HTTP/SSE/WS 连接与宿主进程的退出证据**，
+分别验证 dev 与含网络模块的 Linux release；不重复上一轮空白模板独立发布探针。
+实测连接释放，但 WS 是异常关闭 `1006`，未观察到 task 的 `defer` 标记。其他能力标为历史实测，产品仍使用 v0.1.1。
 
 ## 1. 本轮真跑输出与截图
 
 直接使用 `/tmp/asuka-v0210/asuka`，`go version -m` 显示 `mod github.com/egoist/asuka v0.2.10`。
 `/tmp/asuka-probe-app` 已有历史工程，本轮新建外部目录，避免覆盖。模板源码未修改；没有安装依赖或覆盖旧 CLI。
-复现变量如下（不 export；`$U` 是本轮，其余是历史证据目录）：
+复现变量如下（不 export；`$J` 是本轮，其余是历史证据目录）：
 
 ```sh
+J=/tmp/roost-asuka-v2-close-20261120-i0_8myon
 U=/tmp/roost-asuka-v2-launch-20261120-qqxrltl5
 A=/tmp/asuka-v0210/asuka
 V=/tmp/roost-asuka-v2-input-20261120-4pti3es6
@@ -35,67 +37,49 @@ S=/tmp/roost-asuka-v2-sse-20261120-review
 ```
 
 ```console
-$ /tmp/asuka-v0210/asuka new /tmp/roost-asuka-v2-launch-20261120-qqxrltl5/template
-asuka: made /tmp/roost-asuka-v2-launch-20261120-qqxrltl5/template
-$ python3 /tmp/roost-asuka-v2-launch-20261120-qqxrltl5/runner.py
-ASUKA_CHECK=PASS
-ASUKA_TEST=PASS
+$ /tmp/asuka-v0210/asuka new /tmp/roost-asuka-v2-close-20261120-i0_8myon/template
+asuka: made /tmp/roost-asuka-v2-close-20261120-i0_8myon/template
+$ python3 /tmp/roost-asuka-v2-close-20261120-i0_8myon/runner.py
+ASUKA_CHECK_AND_TEMPLATE_TEST=PASS
 TEMPLATE_DEV_WINDOW_AND_CLICK=PASS
-LINUX_RELEASE_BUILD=PASS
-EXTRACTED_RELEASE_WITHOUT_DEV_OR_SOURCE=PASS
+DEV_WINDOW_CLOSE_RELEASES_CONNECTIONS=PASS
+NETWORK_PROBE_LINUX_RELEASE_BUILD=PASS
+RELEASE_WINDOW_CLOSE_RELEASES_CONNECTIONS=PASS
 PROBE_PROCESSES_CLEANED=PASS
 ```
 
-运行器 rc=0；原样模板的 `asuka test` 输出 `ok 1 test passed`，只作回归。
-真窗口由 `Xvfb -displayfd … -screen 0 1400x1000x24 -nolisten tcp`、openbox 和
-`dbus-run-session -- "$A" dev -p linux "$U/template"` 启动。独立 XDG config/data/cache，
-`CC=clang`、`GDK_BACKEND=x11`、`GSK_RENDERER=cairo`、`GTK_A11Y=none`；移除子进程代理变量。
-`dev-processes.txt` 记录 CLI **3596822** 与原生宿主 **3597452**；`dev.log` 原文：
+运行器 rc=0；`run.log` 还记录每条连接的关闭耗时，整理于 §1.8（原文路径一并列明）。
+`asuka check` 分别检查 template/close-app，原样模板 `asuka test` 输出 `ok 1 test passed in 6.54s`，只作回归。
+真实窗口通过独立 `Xvfb -displayfd … -screen 0 1400x1000x24 -nolisten tcp`、openbox 与
+`dbus-run-session -- "$A" dev -p linux "$J/template"` 启动。
+配置为独立 XDG config/data/cache、`CC=clang`、`GDK_BACKEND=x11`、`GSK_RENDERER=cairo`、`GTK_A11Y=none`；
+子进程移除代理与继承的 ASUKA_* 变量。`template-processes.txt` 记录 CLI **3622212**、宿主 **3623547**。
+`template-dev.log` 原文末段：
 
 ```text
-asuka: template on this computer
-asuka: compiled in 2.3 ms
 asuka: linux (desktop) connected
-asuka: running (loaded in 4.7 ms)
+asuka: running (loaded in 4.9 ms)
 ```
 
-`xdotool` 根据截图中唯一蓝色 Add 按钮的像素区域点击，前后 OCR 断言 `template: 0 → template: 1`。
-已直接查看以下两张截图，均为真实原生窗口；计数相同所以截图 SHA-256 相同，进程记录分别独立取证。
+`xdotool` 根据截图中唯一蓝色 Add 按钮定位点击，前后 OCR 断言 `template: 0 → template: 1`。
+本轮已直接查看三张截图：
 
-- [dev 原样模板点击后](/tmp/roost-asuka-v2-launch-20261120-qqxrltl5/02-dev-clicked.png)
-- [解包后的 release 独立运行并点击](/tmp/roost-asuka-v2-launch-20261120-qqxrltl5/04-release-clicked.png)
+- [原样模板点击后](/tmp/roost-asuka-v2-close-20261120-i0_8myon/02-template-clicked.png)
+- [dev：三条连接同时活动](/tmp/roost-asuka-v2-close-20261120-i0_8myon/dev-active.png)
+- [release：三条连接同时活动](/tmp/roost-asuka-v2-close-20261120-i0_8myon/release-active.png)
 
-### 1.0a 本轮新增：Linux release 不依赖运行中的 dev 或模板源码
+探针源码、运行器、原始输出、六张截图和 SHA-256 清单都在 `$J`；**清理 /tmp 会丢失这些外部产物**，仓库仅更新本报告。
+原样模板未改写；另一个合成应用只访问运行器本地随机端口的 aiohttp 服务，没有 agent、真实 token 或模型。
+没有安装依赖、覆盖旧 CLI 或修改 agent 配置。`cleanup.json` 六个自起进程组最终存活列表均为空。
+portal fallback / DRI3 警告仍存在；X11/Cairo 跑通不能证明 GPU/无障碍通过。
 
-运行器停止 dev 进程组后执行：
+### 1.0a 历史独立发布（本轮未重跑空白模板）
 
-```sh
-CC=clang "$A" build -p linux --out "$U/release" "$U/template"
-```
-
-`build.log` 原文（路径前缀以 `$U` 缩写）：
-
-```text
-asuka: $U/release/linux-amd64/template/bin/template (linux/amd64; it needs GTK 4.14 and libadwaita 1.5 or later)
-asuka: $U/release/linux-amd64/template-1.0-linux-amd64.tar.gz, to install: tar -xzf template-1.0-linux-amd64.tar.gz --strip-components=1 -C ~/.local
-asuka: $U/release/linux-amd64/com.example.template.yml, a Flatpak: flatpak-builder --user --install --force-clean build com.example.template.yml
-asuka: software centers and Flathub want linux.summary, description, license and developer in asuka.toml (the AppStream metainfo's)
-```
-
-这里只解包到 `$U/unpacked`，**未执行安装提示或 Flatpak 构建**。产物含 `bin/template`、
-`share/template/asuka-app.json`、desktop 文件与 AppStream 元数据。
-运行器将 `template/` 暂移为 `source-hidden/`，从解包目录执行
-`dbus-run-session -- "$U/unpacked/template/bin/template"`；进程 **3598271** 再次显示计数 0，点击后为 1。
-随后恢复源码目录。`file.txt` 为 x86-64 ELF；`release-processes.txt` 无 dev CLI。
-这证明本机原样模板能生成可独立运行的 release，**不证明换一台 Linux 即可运行**：GTK/libadwaita 仍有上述版本要求，
-`ldd.txt` 的直接链接列表不能当作所有运行时依赖清单；Flatpak、其他发行版、GPU/无障碍和真实数据模块的 release 均未验。
-
-日志仍有 portal fallback / DRI3 警告；本轮沿用 X11/Cairo，未将软件渲染结果扩为硬件加速或无障碍通过。
-全部探针、日志、原样源码和产物在 `$U`；清理 `/tmp` 会丢失它们，仓库仅保存报告。
-`cleanup.json` 的五个进程组存活列表均为空；没有启动 agent、读取其私库或修改其配置。
-两张点击后截图 SHA-256：`5c73299720452989b3180d82ed1499a1c79349fe561824f4ea577ef6d1e66089`。
-旧 `/home/tar/go/bin/asuka` SHA-256 前后均为 `809e71b3bc42805f4895fa3f339ac846b554c171c55b92d5ef05ff89cd483cf6`；
-`go.mod` 前后均为 `2cc90ba29b96a74d1939e6362c08695590b18e17a8b441e572e61d78ab792170`。
+上一轮 `$U` 已验证 `asuka build -p linux` 的原样计数模板，在 dev 停止且源码移走后，从解包目录独立运行并点击。
+[历史 release 截图](/tmp/roost-asuka-v2-launch-20261120-qqxrltl5/04-release-clicked.png)；
+证据命令 `python3 "$U/runner.py"`，原始输出在 `$U/build.log` / `$U/release-processes.txt` / `$U/ldd.txt`。
+CLI 输出要求 GTK ≥4.14、libadwaita ≥1.5；产物包含 ELF 与 share 资源。
+未执行用户目录安装、Flatpak 或跨发行版验收。本轮另构建带 HTTP/SSE/WS 模块的 release（§1.8），不把这两个范围混称。
 
 ### 1.0 历史 i18n（本轮未重跑）：全量文案可转换，完整性门禁不能直接替换
 
@@ -444,15 +428,79 @@ FINISH:synthetic-valid:200
 Web/Android 输入与任务取消、认证凭据持久化、完整设置页错误修复命令。该探针没有测毫秒级时延；
 截图能看到模式切换生效，不代表满足任何 ≤100ms 性能指标。凭据存储阻断仍按 §4.8 保留。
 
+### 1.8 本轮新增：关窗释放网络连接，但没有正常 WS 关闭与 task 清理的证据
+
+两个真实 Linux 窗口分别是 `dev` 宿主与解包后的 release。运行器开启本地 aiohttp 服务，
+三个组件的 task 分别执行（完整代码在 `$J/close-app/app.asuka`）：
+
+```asuka
+// HTTP：服务端发头与部分 JSON，保持正文未结束。
+let r = try await http.request("GET", url, headers: headers, timeout: 120s)
+// SSE：收到 SSE_READY 后仍保持连接，reconnect 打开。
+for await e in http.events(url, headers: headers, reconnect: true, timeout: 120s) { record(e.data) }
+// WS：双向握手后收到 WS_READY；主动关闭写在 task 的 defer 中。
+let ws = try await websocket.connect(url, headers: headers)
+defer { ws.close(); record("WS_CLOSE_CALLED") }
+try await ws.send("CLIENT_READY")
+for await m in ws.messages {
+  match m {
+    .text(t) => { record(t) }
+    .binary(b) => { record("WS_BINARY") }
+  }
+}
+```
+
+上面为三个 task 的 API 摘录，非可独立编译程序；每个 task 还分别记录 `HTTP_DEFER/SSE_DEFER/WS_DEFER`。
+首轮语法检查曾报 `get has no parameter timeout`，已改为 `http.request("GET", …, timeout: 120s)`；
+失败退出栈在 `$J/run-first.log`；参数诊断来自随后终端 `asuka check`，最终检查通过。
+
+**判据**：三条请求均携带合成 Bearer，服务端已经记录连接；窗口收到 `SSE_READY/WS_READY`；
+继续等待 1.5s，确认全部仍连接且宿主活着，再激活有实际尺寸的窗口，通过 `xdotool key --clearmodifiers alt+F4`
+走窗口管理器关闭，**此时不发送 SIGTERM/SIGKILL**。先观察原生 PID 退出与服务端三条连接断开，
+再清理辅助进程。关闭后一秒内没有新增重连请求。等待和屏幕取证使实际活动时间大于 1.5s；
+这只是单次本地测量，不是时延门禁或性能承诺。
+
+| 运行方式 | 原生 PID | 宿主退出观察耗时 | HTTP / SSE 服务端关闭耗时 | WS 服务端关闭耗时 / code |
+|---|---:|---:|---|---|
+| dev | 3623783 | 0.027s | 0.035s / 0.035s | 0.031s / **1006** |
+| 解包 release | 3624753 | 0.027s | 0.051s / 0.051s | 0.016s / **1006** |
+
+取证：`cat "$J/dev-close.json" "$J/release-close.json" "$J/connections.json"`；
+复现 `python3 "$J/runner.py"`（重跑会覆盖该目录本轮产物）。release 构建与启动为：
+
+```sh
+CC=clang "$A" build -p linux --out "$J/release" "$J/close-app"
+# 由运行器解包到 /tmp；没有安装到用户目录。
+dbus-run-session -- "$J/unpacked/close-app/bin/close-app"
+```
+
+`build.log` 输出 Linux amd64 ELF 与 tar.gz，release 进程记录无 dev CLI。
+窗口关闭后两种启动方式的控制进程均已结束；**辅助 D-Bus/portal 进程由运行器随后统一清理**，
+本轮不声称关窗本身已收净全部辅助进程。六个进程组最终 `alive: []`，记录在 `$J/cleanup.json`。
+
+两个 `$J/{dev,release}-runtime.txt` 都只包含：
+
+```text
+HTTP_PENDING
+SSE_READY
+WS_READY
+```
+
+**结论边界**：✅ 关窗时本机宿主退出、HTTP/SSE/WS 连接释放；❌ 不能依赖本样例的 task `defer`
+在关窗时完成正常 WS close —— 服务端两次均报告 `1006`（异常断线），没有收到正常关闭帧；未观察到任何 defer 标记。
+这不证明 `defer` 在所有组件取消场景都无效，也不证明未来其他版本相同。
+需要服务端确认的 Stop/保存操作应在明确的交互流程里完成，不能仅放进退出回调；断开连接不等于模型停止。
+未知：TLS、真实 hub/Hermes 流、同时退出多个窗口、移动后台/浏览器关闭、异常崩溃与待保存数据的行为。
+
 ## 2. 能力映射：现状 → v0.2 等价物 → 判定 → 证据
 
 ✅ 只针对写明的平台和范围；❌ 表示不兼容/不支持/不允许；未知表示没有对应实测。
-标注「历史」的项目本轮没有重跑，原始记录与复现入口均保留。`$A/$U/$V/$L/$B/$I/$C/$F/$H/$N/$T/$W/$P/$E/$Q/$S` 定义见 §1。
+标注「历史」的项目本轮没有重跑，原始记录与复现入口均保留。`$A/$J/$U/$V/$L/$B/$I/$C/$F/$H/$N/$T/$W/$P/$E/$Q/$S` 定义见 §1。
 
 | roost 现状 | v0.2 等价物 | 判定与范围 | 证据命令 |
 |---|---|---|---|
-| Go `asuka/ui`、`signal`、`app`、`fonts`、`colors` | `.asuka` 组件、`state`、`effect`、`Window`、`Font`、颜色字面量 | ❌ 原 Go API 已移除；✅ 新模板 Linux 可运行，必须改写 UI | `go version -m "$A"`；`"$A" guide`；`cat "$U/dev.log"`；已确认的包缺失不重复探索 |
-| **Linux 发布运行** | `asuka build -p linux`，原生 ELF + share 资源 | ✅ 本轮原样模板 dev、release 均真点击；解包产物在 dev 停止且源码移走后独立运行；未知：其他发行版、真实数据模块 release | `python3 "$U/runner.py"`；`cat "$U/build.log" "$U/release-processes.txt"`；§1.0a |
+| Go `asuka/ui`、`signal`、`app`、`fonts`、`colors` | `.asuka` 组件、`state`、`effect`、`Window`、`Font`、颜色字面量 | ❌ 原 Go API 已移除；✅ 新模板 Linux 可运行，必须改写 UI | `go version -m "$A"`；`"$A" guide`；`cat "$J/template-dev.log"`；已确认的包缺失不重复探索 |
+| **Linux 发布运行** | `asuka build -p linux`，原生 ELF + share 资源 | ✅ 本轮含 HTTP/SSE/WS 的 release 真窗口；✅ 历史原样模板脱离 dev/源码独立运行；未知：其他发行版、真实数据模块 release | `python3 "$J/runner.py"`；`cat "$J/build.log" "$J/release-processes.txt"`；历史 `python3 "$U/runner.py"`；§1.0a/1.8 |
 | `uitest` / `host/fake` | `asuka test` 的 `mount/tap/expect/frameOf/ops` | ✅ 历史 9 条迁移样例、8 条负对照；❌ fake host 无真实网络/子进程；宽屏与状态隔离需另验 | `scripts/asuka-v2-probe.sh r8-test` / `r8-control` / `r8-coverage`；[R8 报告](M167-A11.md) |
 | `asuka/ops` | 包仍在，动作编码层 | ✅ 包存在；未知：操作码/现有调用兼容性，不能由此推导 UI 可复用 | 已确认包事实；历史报告 §2；不是此次 Go UI 升级入口 |
 | **读 state.db 列会话**（能力问题；roost 当前不读 agent 库） | `std/sqlite`，`sqlite.open` / `db.query` | ✅ 历史 `/tmp` 合成库两行；❌ 默认打开会写 WAL；❌ D0 禁止读取 agent 数据库 | `cat "$E/results.txt"`；`python3 "$Q/runner.py"`；`cat "$Q/filesystem.json"` |
@@ -462,6 +510,7 @@ Web/Android 输入与任务取消、认证凭据持久化、完整设置页错�
 | **桌面进程能力** | `std/command` 的 `command.run` | ✅ 历史 Linux 参数/stdin/cwd/env、exit/stderr/错误、直接子进程取消；❌ 后代未终止；❌ 手机/Web unsupported；❌ 不得启动 agent | `python3 "$C/runner.py"`；`cat "$C/results.txt" "$C/cancellation.json"`；`"$A" doc std/command`；§1.4 |
 | **发送**：hub HTTP；Hermes 直连 JSON-RPC WS | `http.request` / `std/websocket` | ✅ 历史 Linux/Web/Android 经 hub 真一轮；✅ 历史 Linux 合成 WS Bearer/ticket 收发；未知：官方 WS 全套认证、发送、审批、中断 | `scripts/asuka-v2-probe.sh r4-shot` / `r7-shot` / `r7-android`；[Linux 回复 42](probes/asuka-v2-r4/03-replied.png)；`python3 "$W/runner.py"`；`cat "$W/requests.json"` |
 | **连接错误与请求退出**：401/不可达/503 提示、离开页面 | `Response.status/ok()`、`catch`、组件 task 生命周期 | ✅ 历史 Linux 200/401/503/损坏 JSON/拒连/1s 超时、Bearer、组件移除取消 GET/POST/正文流；未知：TLS 下取消/上传中/跨端；❌ 取消请求不等于停止模型 | `python3 "$H/runner.py"`；`cat "$H/results.txt" "$H/requests.json"`；`python3 "$B/runner.py"`；§1.2/1.5 |
+| **关窗与连接生命周期**：D0 可退出 | 原生宿主退出、task `defer`、`WebSocket.close` | ✅ 本轮 Linux dev/release 关窗后三条连接释放；❌ 本样例关窗时 WS 为 1006、未观察到 defer 标记；未知：跨端/真实服务/完整进程树的自动清理 | `cat "$J/dev-close.json" "$J/release-close.json" "$J/connections.json"`；§1.8 |
 | **远端 TLS 与认证重定向**：HTTPS/WSS、Bearer/旧 token header | `http.request` / `websocket.connect`，平台证书校验 | ✅ 历史 Linux 公开 HTTPS 200、合成受信 HTTPS/WSS、链/主机名错误拒绝；❌ GET/302 的自定义 token 头跨端口/降级仍转发；未知：跨端/其他重定向类型 | `python3 "$L/runner.py"`；`python3 "$L/postcheck.py"`；`cat "$L/redirects.json"`；§1.6 |
 | **事件**：hub HTTP+SSE，Hermes HTTP+WS | `http.events` / `websocket.connect` | ✅ 历史 Linux WS 有序消息、1000/4401/1006、主动关闭；✅ 历史 Linux 合成 SSE Bearer、续接 ID、多行数据、401；未知：真流式闭环及移动续接 | `cat "$W/results.txt" "$W/requests.json"`；`cat "$S/results.txt" "$S/requests.json"`；`python3 "$S/runner.py"` |
 | **Markdown**：`app/markdown.go` 核心子集 | `markdown.View(text) { streaming: …; on link(url) { … } }` | ✅ 历史 Linux 未闭合粗体/围栏→完成、表格、字面 HTML、链接回调；✅ 历史静态子集对照；未知：完整等价与跨端行为 | `python3 "$P/runner.py"`；`scripts/asuka-v2-probe.sh r5-parity`；`"$A" doc std/markdown` |
@@ -490,11 +539,11 @@ Linux/Android 真模糊需要另验 native package 或自绘方案；macOS/iOS/W
 
 | 轮次 | 一个可演示切片 | 真验收与关键依赖 |
 |---|---|---|
-| R1 | **只读会话列表窗口** | 连用户已运行的 hub，真 GTK 窗口列真实会话；dev 与解包 release 均验（本轮只验空白计数模板）；离线显式报错；不读数据库 |
+| R1 | **只读会话列表窗口** | 连用户已运行的 hub，真 GTK 窗口列真实会话；dev 与解包 release 均验（本轮为计数模板及合成网络样例）；离线显式报错；不读数据库 |
 | R2 | 点开 transcript，渲染 Markdown | 真会话逐条对拍正文/角色，长工具输出可展开；链接、代码与未知语法有明确行为；保留 Go adapter 读取，§1.1 不等于生产 JSONL 解析器迁完 |
 | R3 | 设置页连接闭环 | 内联说明、401/不可达/503 的可复制修法、保存反馈，重启保持；先解决 §4.8 存储阻断；按 §1.2 区分 HTTP 状态和传输错误，并按 §1.6 验证最终 endpoint、证书失败和认证重定向策略；故障时不得显示保存成功；§1.7 的粘贴和模式切换样例须接正式认证并验逐字输入防抖 |
 | R4 | composer 发一句、收一句 | 真 hub + 真模型；失败保留草稿；按 §1.5 区分发送结果未知与未发送，核对远端状态后才重试；继承明确的轮次超时，不依赖 command |
-| R5 | 增量回复与掉线恢复 | 真长回复 + 断网重连，屏幕与最终 transcript 对拍；不重不漏，关闭后连接退出 |
+| R5 | 增量回复与掉线恢复 | 真长回复 + 断网重连，屏幕与最终 transcript 对拍；不重不漏，关闭后连接退出；§1.8 只验证合成连接释放，正常 WS close/完整退出清理需另验 |
 | R6a | 审批 | 真需要审批的 turn，窗口操作后继续；通道/会话归属正确 |
 | R6b | clarify | 真两问澄清，答案提交后同一 turn 继续 |
 | R6c | Stop | 真长 turn 中断，窗口与服务状态一致；不得只取消本地等待 |
@@ -524,7 +573,7 @@ macOS/Windows/iOS 在本机缺真跑证据，需各自平台的独立演示轮�
 6. **测试能力不同**：历史 R8 对当时 199 条测试分类为 126 可搬 / 73 受阻，不是当前测试总量。
    fake host 无网络、`environment()` 固定 390×844、颜色为文本；文件级 state 跨 mount 保留。
    每个切片要有组件内状态隔离和真窗口/网络验收，不能把整套 Go 测试机械翻译。
-7. **构建与平台缺口**：本轮原样模板 Linux dev 与 release 独立运行通过，所需 GTK ≥4.14、libadwaita ≥1.5 来自 CLI 输出，其他发行版/Flatpak 未验。历史 gcc 16 在 std/svg 的 `-Werror` 失败，`CC=clang` 可绕过，本次沿用、未重测 gcc；历史默认渲染黑屏，本轮沿用 X11/Cairo 且关闭无障碍。
+7. **构建与平台缺口**：本轮原样模板 Linux dev 与含网络模块的 release 真窗口通过，历史空白模板独立运行通过，所需 GTK ≥4.14、libadwaita ≥1.5 来自 CLI 输出，其他发行版/Flatpak 未验。历史 gcc 16 在 std/svg 的 `-Werror` 失败，`CC=clang` 可绕过，本次沿用、未重测 gcc；历史默认渲染黑屏，本轮沿用 X11/Cairo 且关闭无障碍。
    Web 构建需相应工具链；macOS/Windows/iOS、跨端 Markdown、休眠恢复、GPU、无障碍和性能均未全面验收。
 8. **设置存储不等价**：Linux `std/store` 在历史探针 `umask 022` 下写明文 `0644`，替换时不保留 `0600`；
    目录不可写仍正常返回，直接在 `flush` 后显示 Saved 会误报成功。默认路径也不是 D0 允许的配置目录。
@@ -547,11 +596,15 @@ macOS/Windows/iOS 在本机缺真跑证据，需各自平台的独立演示轮�
     也不能靠检查最终 `Response.url` 阻止已经发生的转发。R3 要明确 endpoint 与重定向策略并逐端验收；
     该历史探针只用合成 token，未测试当前 Go 客户端是否存在相同行为，见 §1.6。
 
+13. **关窗不能作为已完成协议清理的凭据**：本轮 dev/release 的三条连接释放，但 WS 为 `1006`，
+    未观察到 task defer 标记；不能将需要确认的保存/Stop 仅放进该回调。辅助进程由运行器清理，
+    跨端及真实服务生命周期仍缺证据，见 §1.8。
+
 ## 5. 三种走向的事实依据（不替用户拍板）
 
 | 走向 | 支持它的已知事实 | 成本与未知 |
 |---|---|---|
-| **继续移植** | 本机 v0.2.10 原样模板 dev 与解包 release 均可交互；历史原生粘贴/模式切换正反例通过；历史 HTTPS/WSS 及证书校验、全量 zh/en、command、只读文件、HTTP/WS/SSE、设置、Markdown 有实测；历史 Android/Web 有真一轮；可复用现有 Go hub/adapter | UI 与测试需改写；alpha 不保证稳定；原生材质/文字对比度已实测失败；真玻璃、凭据存储/保存失败反馈、认证重定向、完整设置认证、事件/审批/停止与逐端验收仍缺；桌面 helper 若派生后代须单独保证清理；i18n 须另加严格完整性门禁；POST 结果未知需核对远端状态 |
+| **继续移植** | 本机 v0.2.10 原样模板 dev 可交互；本轮含网络模块的 release 可运行且关窗释放连接；历史原样模板 release 独立交互与原生粘贴/模式切换正反例通过；历史 HTTPS/WSS 及证书校验、全量 zh/en、command、只读文件、HTTP/WS/SSE、设置、Markdown 有实测；历史 Android/Web 有真一轮；可复用现有 Go hub/adapter | UI 与测试需改写；alpha 不保证稳定；原生材质/文字对比度已实测失败；真玻璃、凭据存储/保存失败反馈、认证重定向、完整设置认证、事件/审批/停止与逐端验收仍缺；桌面 helper 若派生后代须单独保证清理；i18n 须另加严格完整性门禁；POST 结果未知需核对远端状态；关窗不能依赖 task defer 完成正常 WS close |
 | **暂缓留 v0.1.1** | 当前产品、Go UI 与既有测试继续可用；本次 build/vet/test 全绿，免立即承担语言重写 | 继续维护旧 CLI Linux 绕过；没有获得 v0.2 构建/语言体系；两版维护成本、稳定性和性能未同条件对拍 |
 | **换 MyGo** | v0.2.10 随包 `docs/mygo.md` 描述 Go、自绘 UI/嵌入 WebView、软件截图渲染，存在复用 Go 数据层的可能 | **未安装、未实跑**；材料将手机列为 coming soon，不代表当前 MyGo 最新状态；浏览器发布、Android、玻璃、输入法、无障碍与成本均未知，不能判更适合 |
 
@@ -560,7 +613,7 @@ MyGo 资料复核：`sed -n '1,85p' /home/tar/go/pkg/mod/github.com/egoist/asuka
 
 ## 6. 门禁与已自决
 
-本次实跑，完整输出在 `$U/go-{build,vet,test}.log`、`$U/go-dbscan.log` 与 `$U/gates.json`：
+本次实跑，完整输出在 `$J/go-{build,vet,test}.log`、`$J/go-dbscan.log` 与 `$J/gates.json`：
 
 ```text
 go build ./...                rc=0
@@ -569,17 +622,21 @@ go test -count=1 ./...         rc=0（15 包 ok，5 包无测试）
 rg -n 'state[.]db' app internal cmd   rc=1（无匹配），引用数 0
 ```
 
-`asuka check`、`asuka test` 对原样模板均 rc=0；没有新增单测，主要证据来自两次真窗口与发布程序的独立进程。
+`asuka check` 对模板与网络样例均 rc=0；原样模板 `asuka test` rc=0。
+主证据为三个真实窗口及服务端连接记录，没有新增仓库单测。
+`go.mod`、`app/` 无修改；旧 CLI SHA-256 `809e71b3bc42805f4895fa3f339ac846b554c171c55b92d5ef05ff89cd483cf6`，
+`go.mod` SHA-256 `2cc90ba29b96a74d1939e6362c08695590b18e17a8b441e572e61d78ab792170`，与上一轮记录一致。
+本轮清单在 `$J/unchanged-hashes.json`，截图校验值在 `$J/sha256.json`。
 
 **已自决（均可逆）**：
 
 - 仓库只更新已有 `docs/ASUKA-V2.md`，唯一文件约束覆盖旧的 M 报告/PLAN 要求；不改 go.mod 或 app。
-  交付含真 dev/release 窗口、截图、外部运行器和产物，不是只读资料的文档轮。
-- 保留能力映射、分轮方案、全部历史失败与三种走向依据，新增发布运行证据；不重复上一轮输入/认证探针，
-  不开始正式移植或排队任务，也不替用户选择框架。
-- 旧 `/tmp/asuka-probe-app` 已有工程，新建隔离目录。复用隔离 CLI，无依赖安装；
+  交付包含外部代码、真 dev/release 窗口与截图，不是只读资料的文档轮。
+- 保留能力映射、分轮方案、全部历史失败与三种走向依据；本轮补网络连接退出证据，
+  不重复上一轮空白模板独立发布探针、不开始产品移植或排队任务、不替用户选择框架。
+- 旧 `/tmp/asuka-probe-app` 已有工程，新建隔离目录；复用隔离 CLI，现成 aiohttp，无依赖安装；
   `.pi-lock` / `.pi/` 忽略规则已满足。Web 构建为可选，本轮未做；旧跨端记录不算本轮重验。
-- release 只构建并在 `/tmp` 解包运行，不安装到用户目录、不改分发脚本；模板没有接任何 agent 或真实服务。
-  D0 的禁读私库继续生效，SQLite 行只保留历史合成库证据。所有自起进程组已清理。
-- 沿用 X11/Cairo 与关闭无障碍的历史配置，本次不重试 gcc/GPU；发布结果仅限本机计数模板。
-  现有数据模块、正式产品发布、安装/升级/卸载和其他平台仍需各自证据。
+- 所有请求只访问本地合成服务；D0 禁读私库继续生效，SQLite 只保留历史合成库结论。
+  release 只在 `/tmp` 构建解包，无用户目录安装，无 agent 进程；自起进程组已统一清理。
+- 沿用 X11/Cairo 与关闭无障碍的历史配置，不重试 gcc/GPU；未追加真实模型对话。
+  关窗的协议清理缺口写入阻断项，现有数据模块、跨端与完整产品的退出流程仍待逐项验证。
