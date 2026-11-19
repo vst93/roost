@@ -3,7 +3,8 @@
 > 本轮（2026-11-19）只做**兼容性探针 + 迁移方案**，没有改 `go.mod`、没有删 `app/`、没有在仓库里新增可执行代码。
 > 探针全部在 `/tmp/asuka-probe-app` 外部完成；唯一进库的文件就是本文。
 
-**第一行结论（按任务书要求）**：**能**在本机跑 v0.2.10（Linux 真窗口 + Xvfb 截图 + Android 模拟器 + 真 Chromium/WASM 都拿到了），
+**第一行结论（按任务书要求）**：**能**在本机跑 v0.2.10（Linux 真窗口 + Xvfb 截图 + Android 模拟器 + 真 Chromium/WASM 都拿到了；
+Linux 侧 18/18 探针 PASS，含**真 gateway WS** 与**真一轮发送 + 回读 `PROBE_OK`**），
 **差的一步是**：v0.2 取消了 `asuka/ui` 的 Go API，roost `app/` 的 18k 行 Go 必须**改写成 Asuka 语言（`.asuka`）**，
 而不是「升个版本、改几个 import」。所以「适配」= **重写 UI 层**，不是升级依赖。
 
@@ -62,7 +63,7 @@ asuka: running (loaded in 7.0 ms)
   绕法：`CC=clang`（上游自己的 web/Android 路径也用 zig/clang，不算歪门）。
   这条必须写进移植计划，否则 CI 里用 gcc 的机器一个都起不来。
 
-### 1.3 探针应用（444 行 Asuka，真跑 15 项能力）
+### 1.3 探针应用（`probe-app.asuka`，两轮共 18 项能力，全部真跑）
 
 `/home/tar/.cache/roost-asuka-v2/probe-app.asuka`（副本，便于复核）。
 窗口打开时**真的执行**下面每一项，结果同时画在窗口上、写进 `fs.appDir()/results.txt`：
@@ -84,10 +85,54 @@ PASS hub /api/v1/sessions: status=200 · rows=2 · 检查自动迭代任务项�
 PASS hub SSE /api/v1/events: status=200 · first line: : roost hub events
 PASS bundled Go helper: {"goos":"","helper":"go","sessions":["s1","s2"]}
 PASS std/command stream+kill: lines=2 · exit=143
+PASS hermes real WS /api/ws: frames=2 · ready=true · capabilities=true
+PASS hub real send POST: status=201 · session=20261119_… · events=13 · status,thinking,thinking,…
+PASS hub real transcript: status=200 · rows=2 · assistant: PROBE_OK
 ```
 
-**15/15 PASS，全部对着真东西**：真 `hermes 0.23.2`（`127.0.0.1:9119`，token 从 `~/.hermes/secrets/…` 运行时读、不落盘）、
+**18/18 PASS，全部对着真东西**：真 `hermes 0.23.2`（`127.0.0.1:9119`，token 从 `~/.hermes/secrets/…` 运行时读、不落盘）、
 真 `roostd serve`（本轮临时起的 `:7798`，token `probe-token`）、真 SSE、真 WebSocket、真子进程、真 SQLite（含**别人的库文件按绝对路径只读**）。
+
+后三条是**第二轮补的**（第一轮的后两条只打到 python fixture，等于没验到「发送」这一行）：它们是
+「看 + 回」这个产品的**写路径**，见 §1.5。
+
+### 1.5 写路径补测（第二轮）：真 gateway WS + 真发送 + 真回复
+
+第一轮里 `std/websocket` 和 `std/http POST bearer` 打的是 `fixtures.py`（本地 echo），**没有碰到 roost 真正用的接口**。
+第二轮把探针加到 18 项，补齐了三条：
+
+```console
+# 17. 真 hermes gateway（不是 fixture）：/api/ws 是 JSON-RPC 2.0 socket，
+#     先发 gateway.ready，再答 client.capabilities。roost 的实时事件就跑这条。
+PASS hermes real WS /api/ws: frames=2 · ready=true · capabilities=true
+
+# 18-19. 真写路径，不起子进程：POST /api/v1/sessions 开一轮，再读 transcript 确认回复。
+#        这是手机 / 浏览器唯一的回话方式（那边没有 std/command）。
+PASS hub real send POST: status=201 · session=20261119_… · events=13
+PASS hub real transcript: status=200 · rows=2 · assistant: PROBE_OK
+```
+
+对应的 curl（探针窗口在跑时同时手工核对，同一台真 hub `:7798` → 真 hermes `:9119`）：
+
+```console
+$ curl -s -X POST -H 'Authorization: Bearer …' -H 'Content-Type: application/json' \
+    -d '{"cwd":"/tmp/roost-probe","text":"reply with exactly: PROBE_OK"}' \
+    http://127.0.0.1:7798/api/v1/sessions
+{"session_id":"20261119_122151_913ef9","events":[{"seq":2,"type":"status","frame":"message.start",…}]}   # 8.6 s，真模型
+
+$ curl -s -H 'Authorization: Bearer …' \
+    http://127.0.0.1:7798/api/v1/sessions/20261119_122151_913ef9/transcript?limit=10
+{"events":[{"role":"user","text":"reply with exactly: PROBE_OK",…},
+           {"role":"assistant","text":"PROBE_OK",…}],"next_cursor":350521}
+```
+
+窗口截图：`probe-linux-realsend.png`（最后两张卡片就是上面两条，`assistant: PROBE_OK`）。
+**这一条把映射表里「发送」从「协议通」提升为「真一轮通」**：v0.2 的 Asuka 语言 + `std/http` 能完整走完
+「开一轮 → 收事件 → 读回回复」，且**不需要 `std/command`** —— 这正是手机、Web 两端赖以回话的路径。
+
+**方法学副产物（写进移植计划）**：`ASUKA_SNAPSHOT=… asuka-probe-app` 会在**出第一张 PNG 后立即退出**，
+所以它只能拍到当时已完成的探针（第一轮 15 项刚好来得及）。要跑完带真模型的一轮，得用 release 二进制
+常驻窗口（`./dist/<plat>/<app>/bin/<app>`，`DISPLAY=:97`）再 `import -window`，不能用 `ASUKA_SNAPSHOT`。
 
 ### 1.4 反面证据：v0.2 里 `asuka/ui` 真的不存在
 
@@ -132,8 +177,8 @@ probe.go:5:2: no required module provides package github.com/egoist/asuka/ui
 | **读 `state.db` 列会话**（roost 现在**不直读**：走 hermes REST，D0 硬线要求 `state.db` 零引用） | `std/sqlite`：`sqlite.open("/abs/path/state.db")` + `exec("select … from sessions")` 直读别人的库文件 | ✅ 能力在（探针按绝对路径打开外部库、读出 2 行中文会话标题）；**但 roost 仍不该读** —— D0 第 5 条不变 | 探针 `std/sqlite other file` PASS（`rows=2 · 第一次会话,second`，库是 `/tmp/asuka-probe-ext.db`，表形状＝`sessions(title)`）；`grep -rn "state.db" app internal cmd \| wc -l` → **0**。**Android 例外**：沙箱打不开绝对路径的外部库（同一探针在模拟器上 FAIL，见 §4），所以「手机直读 state.db」这条路在 v0.2 里也不存在，仍然是「手机上只能经 hub」 |
 | **读会话列表**：`internal/hermes` REST `GET /api/sessions` | `std/http` `http.get` + `r.json<T>()` | ✅ 实测 200 / 3 行 | `hermes REST /api/sessions` PASS |
 | **transcript**：`GET /api/sessions/{id}/messages` | `std/http` + 结构体解码（**注意是对象 `{session_id, messages:[…]}`，不是裸数组**） | ✅ 实测 200 / 2 行 | `hermes transcript` PASS（第一版按数组解，真报 `json: 1:1: expected an array`） |
-| **发送**（roost 桌面路径 = hub `POST /api/v1/sessions/{id}/send`；本地直连 = `hermes chat` 子进程） | ① hub 路径：`std/http` `postJSON` + `Authorization: Bearer`；② 直连路径：`std/command` `command.run("hermes", […])` | ✅ 桌面 / ❌ 手机 | 见 §2.2 |
-| **流式回复 / 事件**：hub `SSE /api/v1/events`、Hermes `WS /api/ws` | `http.events(url)`（SSE，`for await e in …`）/ `websocket.connect(url)` | ✅ 两条都实测 | `hub SSE /api/v1/events` PASS、`std/websocket` PASS |
+| **发送**（roost 桌面路径 = hub `POST /api/v1/sessions/{id}/send`；本地直连 = `hermes chat` 子进程） | ① hub 路径：`std/http` `postJSON` + `Authorization: Bearer`；② 直连路径：`std/command` `command.run("hermes", […])` | ✅ 桌面**真一轮**（201 + 13 事件 + 回读 `PROBE_OK`）/ ❌ 手机只能走 ① | `hub real send POST` + `hub real transcript` PASS（§1.5）；见 §2.2 |
+| **流式回复 / 事件**：hub `SSE /api/v1/events`、Hermes `WS /api/ws` | `http.events(url)`（SSE，`for await e in …`）/ `websocket.connect(url)` | ✅ 两条都实测，**且 WS 打的是真 gateway**（不是 fixture） | `hub SSE /api/v1/events` PASS、`hermes real WS /api/ws` PASS（`gateway.ready` → `client.capabilities`） |
 | **Markdown 渲染**（roost `app/markdown.go` 自己解析核心子集） | `std/markdown`：`markdown.View(text) { streaming: … }`，平台原生富文本 | ✅ **直接替代自研解析器**（标题/粗斜体/行内码/链接/列表/表格/引用都渲染出来） | `probe-web3.png`、`probe-linux-scrolled.png` |
 | **主题 黑/白/灰**（roost `app/theme.go` 三套 token） | ① 语义色（`.background`/`.label`/`.secondaryBackground`）自动跟系统；② `appearance.setColorScheme(.light/.dark/.system)`；③ 自家 token 用 `pub store Theme` + `state` | 🟡 **两档能直接做到，"灰"要自己写一套 token** | `theme-linux-dark.png`（真窗口切到暗色，根底 `#101014`） |
 | **设置页**（roost `app/views_settings.go` 三组 + 逐项说明） | `TextField{bind text:} / Toggle{bind on:} / Segmented(segments:){bind selected:}` + `std/store` 持久化 | ✅ 全部实测（截图 `settings-linux.png`：输入框、secure 输入、开关、三段控件、Save → `saved: http://127.0.0.1:7799 / 0`） | 同上 |
@@ -158,16 +203,18 @@ probe.go:5:2: no required module provides package github.com/egoist/asuka/ui
 `docs/M155-U2.md` §3 已经写过这一点），Web/macOS/iOS/Windows 反而是升级。要做「真的磨砂」只能：
 ① 自绘 `Canvas` + `shader`（v0.2 有 GPU shader 语言，能画模糊近似但拿不到背景像素）；② 写 native package 调平台模糊 API。
 
-### 2.2 发送路径：桌面能，手机断
+### 2.2 发送路径：桌面能（有一轮真证据），手机只能走 hub
 
-| 平台 | hub HTTP `POST …/send` | 直连 `command.run("hermes", …)` |
+| 平台 | hub HTTP `POST /api/v1/sessions`（开一轮） | 直连 `command.run("hermes", …)` |
 |---|---|---|
-| Linux/Windows/macOS | ✅（`std/http` + Bearer 实测 201/200） | ✅（`command.run("hermes", ["--version"])` 实测打出 0.23.2） |
-| Android | ✅（`10.0.2.2:7798` 实测 200） | ❌ `CommandError.unsupported`：*an app here can't run other programs* |
+| Linux | ✅ **真一轮**：201 → 13 个真事件 → transcript 回读到 `PROBE_OK`（§1.5） | ✅（`command.run("hermes", ["--version"])` 实测打出 0.23.2） |
+| Windows/macOS | ❓ 本轮没跑（同一份 `std/http` 代码路径） | ❓ 没跑 |
+| Android | ✅（`10.0.2.2:7798` 实测 200，第一轮） | ❌ `CommandError.unsupported`：*an app here can't run other programs* |
 | Web | 🟡 需要 hub 配 `--allow-origin`（实测：不配 → `Failed to fetch (TypeError 0)`；配上 → 200） | ❌ 同 unsupported |
 
 **这条直接决定架构**：v0.2 里手机端**只能**走 hub（或远端 Hermes HTTP），不能像桌面版那样自己起 `hermes chat` 子进程。
 roost 现在的 `--agent hermes` 桌面直连路径在手机上必须消失 —— 这是**产品行为变化**，不只是移植。
+反过来也是好消息：**回话不依赖子进程**（§1.5 的 201 + `PROBE_OK` 全程无 `std/command`），所以手机上「看 + 回」是完整可做的。
 
 ### 2.3 顺带撞到的两个真限制（都会影响移植）
 
@@ -189,7 +236,7 @@ v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASU
 | **R1** | 只读会话列表窗口：连 hub → 列会话 → 点开看 transcript | `std/http` + `std/sqlite`(可选) + `List`/`Scroll`/`screen` | Xvfb 截图里出现真 hub 的会话标题；`asuka test` 一个 test 块绿 | 无（本轮已用探针证明这条路通） |
 | **R2** | 三主题 + 玻璃三层（黑/白/灰、L1/L2/L3） | 语义色 + `Gradient` + `Shadow` + `material` + `appearance.setColorScheme` | 三张截图 + 每层像素色阶计数；**Linux/Android 明确写「不模糊」** | Linux/Android 无真模糊（§2.1） |
 | **R3** | 设置页 + i18n + 持久化 | `TextField`/`Toggle`/`Segmented` + `std/store` + `tr.*` | 截图 + `store` 落盘文件内容 + 切 zh 后文字变化 | 无 |
-| **R4** | 发送一轮（桌面：hub + 直连；手机：只 hub） | `http.postJSON` / `command.run` + `task{}` 流式 | 真 hermes 回一句；手机截图里 **Send 按钮对直连通道置灰并说明原因** | 手机无 `command`（§2.2） |
+| **R4** | 发送一轮（桌面：hub + 直连；手机：只 hub） | `http.postJSON` / `command.run` + 事件流 | 真 hermes 回一句（**传输层已由 §1.5 的 201 + `PROBE_OK` 证明可行**，R4 要的是窗口里的输入框 + 消息气泡） | 手机无 `command`（§2.2） |
 | **R5** | Markdown 正文 + 工具行折叠 + 搜索 | `std/markdown` + `List` | 截图对比现在的 `app/markdown.go` 输出 | 无（`std/markdown` 比自研强） |
 | **R6** | 移动端布局（48dp、系统栏避让、两屏导航） | `SafeArea`/`environment()`/`Tabs`/`screen`/`Split` | Android 模拟器截图 | 需真机/模拟器（本机可用，见 §4） |
 | **R7** | Web 构建（hub + `--allow-origin`） | `asuka build -p web` | 真 Chromium 截图 | 必须配 CORS（§2.2） |
@@ -210,7 +257,7 @@ v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASU
 
 | 端 | 命令 | 结果 |
 |---|---|---|
-| **Linux 桌面** | `CC=clang asuka dev --once`（Xvfb `:97`）+ `asuka build -p linux` 出包后直接跑 | ✅ 真 GTK 窗口，15/15 PASS；截图 `probe-linux-scrolled.png`、`theme-linux-dark.png`、`settings-linux.png` |
+| **Linux 桌面** | `CC=clang asuka build -p linux` → `./dist/linux-amd64/<app>/bin/<app>`（DISPLAY=:97）+ `import -window` | ✅ 真 GTK 窗口 **18/18 PASS**（含真 hub 发出的一轮）；截图 `probe-linux-scrolled.png`、`probe-linux-realsend.png`、`theme-linux-dark.png`、`settings-linux.png` |
 | **Android** | `asuka build -p android`（.aab，需 keystore）+ `asuka dev -p android -d emulator-5580`（AVD `probe35`，`/dev/kvm` 可用） | ✅ 真模拟器装上并跑起来；`std/http`/`std/websocket` 打到 `10.0.2.2` 全通；截图 `probe-android.png` / `probe-android-zh.png` |
 | **Web** | `asuka build -p web`（**要 zig**：`PATH=/tmp/zig-x86_64-linux-0.15.1:$PATH`）+ 真 Chromium | ✅ WASM 站跑起来；截图 `probe-web3.png`；hub 配了 `--allow-origin` 后 hub 段 200 |
 
@@ -230,7 +277,7 @@ FAIL hermes REST /api/sessions ← 400 Invalid Host header（§2.3-2）
 ### A. 继续移植（重写成 Asuka）
 
 **支持**：
-- 本机三端（Linux 真窗口 / Android 模拟器 / Web 真 Chromium）全部跑通，15/15 能力探针 PASS —— 基础设施不是问题。
+- 本机三端（Linux 真窗口 / Android 模拟器 / Web 真 Chromium）全部跑通，**Linux 侧 18/18** 能力探针 PASS（含真 gateway WS 与真一轮发送）—— 基础设施不是问题。
 - 数据面几乎一对一：`std/http`（含 SSE/流式）、`std/websocket`、`std/sqlite`（可读外部库文件）、`std/command`（桌面）、`std/store`。
 - `std/markdown` 直接替掉 roost 自研的 1,500 行解析器；`i18n` 原生支持 zh/en + 运行时切换；三主题 + 玻璃有原生 token。
 - `asuka/ops` 还活着，事件/属性编码层零改动。
@@ -284,13 +331,23 @@ cp <repo>/…/probe-app.asuka /tmp/asuka-probe-app/app.asuka    # 见 §1.3 的�
 # 3. 夹具（HTTP+SSE :8799、WS :8798，带 CORS）
 python3 fixtures.py &
 
-# 4. 真窗口（Xvfb :97）
-Xvfb :97 -screen 0 1440x900x24 &
-cd /tmp/asuka-probe-app && DISPLAY=:97 CC=clang /tmp/asuka-v0210/asuka dev --once
-DISPLAY=:97 import -window root shot.png
+# 4. 真窗口（Xvfb :97），不带真模型的 15 项得快
+setsid Xvfb :97 -screen 0 1440x1000x24 &
+cd /tmp/asuka-probe-app && CC=clang /tmp/asuka-v0210/asuka check   # 先过编译器
 
-# 5. 出包 + 自截图（release 二进制自己会写 PNG）
-DISPLAY=:97 CC=clang PATH=<zig>:$PATH /tmp/asuka-v0210/asuka build -p linux
+# 4b. 跑完 18 项（含真 hub 一轮）：用 release 二进制常驻窗口，不要用 ASUKA_SNAPSHOT
+DISPLAY=:97 CC=clang /tmp/asuka-v0210/asuka build -p linux
+setsid env DISPLAY=:97 ./dist/linux-amd64/asuka-probe-app/bin/asuka-probe-app &
+# 探针边跑边写 results.txt（每条 add 后落盘），等到出现 hub real transcript：
+cat ~/.local/share/com.example.asukaprobeapp/results.txt
+DISPLAY=:97 import -window "$(DISPLAY=:97 xdotool search --name 'roost 探针' | head -1)" probe-linux-realsend.png
+
+# 4c. 写路径需要真 hub（显式起，用完杀）：
+go build -o /tmp/roostd-probe ./cmd/roostd
+/tmp/roostd-probe serve --agent hermes --listen 127.0.0.1:7798 --token probe-token \
+  --hermes-token "$(cat ~/.hermes/secrets/dashboard-session-token)"
+
+# 5. 自截图（只拍到第一帧，真模型那两项会来不及）
 DISPLAY=:97 ASUKA_SNAPSHOT=/tmp/snap.png ASUKA_DUMP=1 ./dist/linux-amd64/asuka-probe-app/bin/asuka-probe-app
 
 # 6. Android（AVD 建在 /home/tar/.cache 下，不碰 ~/.android）
@@ -315,3 +372,7 @@ PATH=<zig>:$PATH asuka build -p web && (cd dist/web && python3 -m http.server 87
 4. **Android 用 `--once` + `monkey` 启动，不用 `adb` 注入按键做视觉验收**：只为了拿到「真跑起来」的截图，不冒充交互验收。可逆。
 5. **探针里 `hermes` 段用运行时读 token 文件**（不是硬编码、不是仓库里的值），报告里也只贴了截断的响应头。可逆。
 6. **没有改 `go.mod` / 没有删 `app/` / 没有动 `~/.hermes`、`~/.config/herdr`**：任务书硬约束，逐条遵守。
+7. **第二轮把 `std/websocket` / `POST` 从 fixture 换成真接口**：fixture 只能证明「语法会用」，不能证明「roost 的写路径能用」；
+   发一轮真模型（一个 turn）是可接受的探针成本，换来的是一条能当架构依据的证据。可逆（删掉 17–19 三项即回到 15 项）。
+8. **`add()` 里每落一条就写盘**：因为 `ASUKA_SNAPSHOT` 会在第一帧就退，窗口和结果会错位；渐进落盘让「卡在哪一项」可见。
+   两轮都因此定位到过真问题（不是给报告凑字）。可逆。
