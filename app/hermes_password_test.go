@@ -242,10 +242,9 @@ func TestHermesSectionSavesBothMechanisms(t *testing.T) {
 	}
 
 	// Back to token mode: the account stays in the document (so switching back
-	// does not lose it), and the token is what Save records. A Save closes the
-	// sheet (the window switches channels), so it is reopened here.
-	a.Tap(settingsLabel)
-	hermes = a.In(uitest.Under(a.Get(hermesSectionName)))
+	// does not lose it), and the token is what Save records. Since M157-U4 a
+	// successful Save keeps the sheet open and says so, so it is still here.
+	hermes.Expect(savedHermesText)
 	hermes.Tap(authModeTokenSegment)
 	hermes.Type(hermesTokenLabel, "tok-1")
 	hermes.Tap(saveLabel)

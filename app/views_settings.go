@@ -1,6 +1,7 @@
 package main
 
-// The settings panel (M3-H6 §1–§2) and the main area's connect guidance (§3).
+// The settings panel (M3-H6 §1–§2, regrouped and explained in M157-U4) and the
+// main area's connect guidance (§3).
 //
 // The panel is an Asuka sheet — the platform's own modal: an AdwDialog on Linux,
 // a sheet window on a Mac, a modal <dialog> in a browser (docs/navigation.md
@@ -8,17 +9,22 @@ package main
 // pointing at something, and over an inline panel because the endpoint a window
 // reads from is not a detail of one pane: it is the window's.
 //
-// Two sections, in the order a person meets them:
+// U4's shape: three groups, each with an eyebrow, and every field carrying one
+// line under it (settings_help.go) that says what it is for. Nothing floats: a
+// line is a sibling Text in the same column, because the contract forbids
+// popovers and tooltips for explanation (§5) and a touch screen cannot hover one
+// anyway. Order is the order a person meets the questions:
 //
-//	Hermes   the service the desktop reads directly (desktop builds only)
-//	Hub      the roostd hub both builds can read
+//	Connection   the two endpoints (Hermes on the desktop, Hub on both)
+//	Appearance   black / white / gray
+//	About        where the settings live, and which channel is in use
 //
-// Each has its own Test connection and Save, because each is a separate
+// Each endpoint has its own Test connection and Save, because each is a separate
 // connection with its own failure: a hub can be up while the Hermes behind it is
 // down, and a Save of one must not be a Save of the other.
 //
-// The words are the spec's (main.go's constants); nothing here spells out a
-// color, a radius or a size — those are tokens in theme.go.
+// The words are the spec's (main.go's and settings_help.go's constants); nothing
+// here spells out a color, a radius or a size — those are tokens in theme.go.
 
 import (
 	"github.com/egoist/asuka/signal"
@@ -38,7 +44,7 @@ const (
 func settingsSheet(s *state) ui.Node {
 	return ui.Sheet(ui.SheetProps{
 		Open: s.settingsOpen,
-		// Large: a form of two sections does not fit half a window, and a sheet
+		// Large: a form of three groups does not fit half a window, and a sheet
 		// the reader has to drag open every time is a worse one.
 		Detents: ui.DetentLarge,
 		Content: func() ui.Node { return settingsPanel(s) },
@@ -46,7 +52,7 @@ func settingsSheet(s *state) ui.Node {
 }
 
 // settingsPanel is the sheet's content: its title row, a hairline, and the
-// sections (scrolling if the window is short).
+// groups (scrolling if the window is short).
 func settingsPanel(s *state) ui.Node {
 	// M155-U2: the sheet's body is an L1 pane with its own edges — the panel
 	// step at glassPane's alpha, the contract's radius, a 1px rim.
@@ -75,14 +81,67 @@ func settingsPanel(s *state) ui.Node {
 				hairline(),
 				ui.Scroll(ui.ScrollProps{Style: ui.Style{Grow: 1}},
 					ui.Column(ui.Style{Gap: space5, Padding: ui.Edges{Top: space2}},
-						themeSection(s),
-						ui.Show(ui.Val(s.showHermes), func() ui.Node { return hermesSection(s) }),
-						hubSection(s),
+						// Appearance first, and deliberately: it is one row of
+						// three segments, and the Connection group is a five-field
+						// form whose explanation lines make it taller than the
+						// sheet. With the form first, the theme picker was below
+						// the fold on every window — a setting a person cannot see
+						// without scrolling is one they will not find (M157-U4 §2,
+						// caught by the U1 probe going red on the new layout).
+						settingsGroupHeading(groupAppearance, themeSection(s)),
+						settingsGroup(groupConnection, connectionSections(s)...),
+						settingsGroup(groupAbout, aboutSection(s)),
 					),
 				),
 			),
 		),
 	)
+}
+
+// connectionSections is the Connection group's content: the Hermes section on a
+// build that can reach a loopback service (the desktop), the Hub section on
+// every build. The slice is built in one place so the group's shape and the
+// sections inside it cannot disagree about which of them exists.
+func connectionSections(s *state) []ui.Node {
+	if s.showHermes {
+		return []ui.Node{hermesSection(s), hubSection(s)}
+	}
+	return []ui.Node{hubSection(s)}
+}
+
+// settingsGroupHeading is settingsGroup for a group whose only child has no
+// heading of its own: the eyebrow *is* the heading, in the title's face, so the
+// word appears once and a person still knows what the control below it is.
+func settingsGroupHeading(name string, sections ...ui.Node) ui.Node {
+	children := make([]ui.Node, 0, len(sections)+1)
+	children = append(children, ui.Text(ui.Val(name), ui.Style{
+		Font: fontTitle, Color: theme.Text, Lines: 1,
+	}))
+	children = append(children, sections...)
+	return ui.View(ui.ViewProps{
+		Label: ui.Val(name + " group"),
+		Style: ui.Style{Gap: space2, Align: ui.AlignStretch},
+	}, children...)
+}
+
+// settingsGroup is one eyebrow and the sections under it. It is a plain View
+// with a Label, so a screen reader (and a test) can name the group a field
+// belongs to without the eyebrow being a second heading in the same words.
+func settingsGroup(name string, sections ...ui.Node) ui.Node {
+	children := make([]ui.Node, 0, len(sections)+1)
+	// Text2, not Text3: an eyebrow is a heading a person reads, and Text3 is
+	// this palette's *disabled* step (3:1, contract §2.2). The first version of
+	// this line used Text3 and the group's own name was the hardest thing on the
+	// panel to read — the real-window probe could not recognize "Connection"
+	// until it was moved up a step (M157-U4 §2).
+	children = append(children, ui.Text(ui.Val(name), ui.Style{
+		Font: fontMeta, Color: theme.Text2, Lines: 1,
+	}))
+	children = append(children, sections...)
+	return ui.View(ui.ViewProps{
+		Label: ui.Val(name + " group"),
+		Style: ui.Style{Gap: space3, Align: ui.AlignStretch},
+	}, children...)
 }
 
 // themeSection is the appearance picker (M154-U1): black / white / gray, with
@@ -98,7 +157,8 @@ func themeSection(s *state) ui.Node {
 		Label: ui.Val(appearanceSectionName),
 		Style: ui.Style{Gap: space2, Align: ui.AlignStretch},
 	},
-		ui.Text(ui.Val(appearanceLabel), ui.Style{Font: fontTitle, Color: theme.Text, Lines: 1}),
+		// The group's heading above says "Appearance" already; a second one here
+		// would be the same word twice on one screen.
 		// Not ui.Segmented: the platform's control draws its labels in GTK's
 		// color, which on this panel is near-black on near-black (M155-U2 §3).
 		// app/segmented.go is the same control from this design's tokens.
@@ -118,7 +178,9 @@ func (s *state) appearanceNote() string {
 }
 
 // hermesSection is the desktop's direct connection: the URL, the authentication
-// mechanism and its credential, Test connection and Save.
+// mechanism and its credential, Test connection and Save. Every field has its
+// explanation under it (settings_help.go), and the Save's outcome is a line
+// above the buttons rather than a silent close.
 //
 // The picker exists because a Hermes instance has two ways in and the fields that
 // carry them are different secrets (M51-H23): a deployment session token, or the
@@ -135,7 +197,7 @@ func hermesSection(s *state) ui.Node {
 		Style: ui.Style{Gap: space2, Align: ui.AlignStretch},
 	},
 		ui.Text(ui.Val(hermesLabel), ui.Style{Font: fontTitle, Color: theme.Text, Lines: 1}),
-		fieldRow(hermesURLLabel, ui.TextField(ui.TextFieldProps{
+		fieldRow(hermesURLLabel, helpHermesURL, ui.TextField(ui.TextFieldProps{
 			Value:          s.hermesURL,
 			Placeholder:    ui.Val(hermesExampleURL),
 			Autocorrect:    ui.AutocorrectNo,
@@ -143,12 +205,12 @@ func hermesSection(s *state) ui.Node {
 			OnSubmit:       func() { s.saveHermes() },
 			Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text, Grow: 1},
 		})),
-		fieldRow(hermesAuthLabel, segmented(
+		fieldRow(hermesAuthLabel, hermesAuthNote, segmented(
 			[]string{authModeTokenSegment, authModePasswordSegment}, s.hermesAuth,
 			func(i int) { s.hermesAuth.Set(i) })),
 		// Token mode: the deployment secret.
 		ui.Show(signal.Func(func() bool { return !account.Get() }), func() ui.Node {
-			return fieldRow(hermesTokenLabel, ui.TextField(ui.TextFieldProps{
+			return fieldRow(hermesTokenLabel, helpHermesToken, ui.TextField(ui.TextFieldProps{
 				Value:          s.hermesToken,
 				Placeholder:    ui.Val(""),
 				Secure:         true, // never shown in clear: a token is a password
@@ -161,7 +223,7 @@ func hermesSection(s *state) ui.Node {
 		// Account mode: the two `dashboard.basic_auth` fields.
 		ui.Show(account, func() ui.Node {
 			return ui.Column(ui.Style{Gap: space2, Align: ui.AlignStretch},
-				fieldRow(hermesUserLabel, ui.TextField(ui.TextFieldProps{
+				fieldRow(hermesUserLabel, helpHermesAccount, ui.TextField(ui.TextFieldProps{
 					Value:          s.hermesUser,
 					Placeholder:    ui.Val(""),
 					Autocorrect:    ui.AutocorrectNo,
@@ -169,7 +231,7 @@ func hermesSection(s *state) ui.Node {
 					OnSubmit:       func() { s.saveHermes() },
 					Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text, Grow: 1},
 				})),
-				fieldRow(hermesPassLabel, ui.TextField(ui.TextFieldProps{
+				fieldRow(hermesPassLabel, "", ui.TextField(ui.TextFieldProps{
 					Value:          s.hermesPass,
 					Placeholder:    ui.Val(""),
 					Secure:         true,
@@ -180,15 +242,14 @@ func hermesSection(s *state) ui.Node {
 				})),
 			)
 		}),
-		// M51-H23: which mechanism to pick, and where each value comes from. The
-		// sentence is the part a person cannot guess from two fields.
-		ui.Text(ui.Val(hermesAuthNote), ui.Style{Font: fontNotice, Color: theme.Text2}),
 		sectionActions(func() { s.testHermes() }, func() { s.saveHermes() }),
+		savedLine(s.hermesSaved),
 		probeLine(s.hermesProbe),
 	)
 }
 
-// hubSection is the hub: the same two fields, the same two actions.
+// hubSection is the hub: the same two fields, the same two actions, the same
+// one-line explanations.
 func hubSection(s *state) ui.Node {
 	return ui.View(ui.ViewProps{
 		Label: ui.Val(hubSectionName),
@@ -196,7 +257,7 @@ func hubSection(s *state) ui.Node {
 		Style: ui.Style{Gap: space2, Align: ui.AlignStretch},
 	},
 		ui.Text(ui.Val(hubLabel), ui.Style{Font: fontTitle, Color: theme.Text, Lines: 1}),
-		fieldRow(hubURLLabel, ui.TextField(ui.TextFieldProps{
+		fieldRow(hubURLLabel, helpHubURL, ui.TextField(ui.TextFieldProps{
 			Value:          s.hubURL,
 			Placeholder:    ui.Val(hubExampleURL),
 			Autocorrect:    ui.AutocorrectNo,
@@ -204,7 +265,7 @@ func hubSection(s *state) ui.Node {
 			OnSubmit:       func() { s.saveHub() },
 			Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text, Grow: 1},
 		})),
-		fieldRow(hubTokenLabel, ui.TextField(ui.TextFieldProps{
+		fieldRow(hubTokenLabel, helpHubToken, ui.TextField(ui.TextFieldProps{
 			Value:          s.hubToken,
 			Placeholder:    ui.Val(""),
 			Secure:         true,
@@ -214,29 +275,96 @@ func hubSection(s *state) ui.Node {
 			Style:          ui.Style{Lines: 1, Font: fontUI, Color: theme.Text, Grow: 1},
 		})),
 		sectionActions(func() { s.testHub() }, func() { s.saveHub() }),
+		savedLine(s.hubSaved),
 		probeLine(s.hubProbe),
 	)
 }
 
-// fieldRow is one labelled field: the label at a fixed width, the field filling
-// the rest, so the two sections' fields line up.
-func fieldRow(label string, field ui.Node) ui.Node {
+// aboutSection is the third group: what roost does, where this build keeps its
+// settings, and which channel the window is on right now. All three are facts
+// the window already holds — the section exists so a person can read them
+// without a terminal, which is what "a mature product's settings page" means in
+// practice (contract §2.6).
+func aboutSection(s *state) ui.Node {
+	return ui.View(ui.ViewProps{
+		Label: ui.Val(aboutSectionName),
+		Style: ui.Style{Gap: space2, Align: ui.AlignStretch},
+	},
+		ui.Text(ui.Val(helpAboutIntro), ui.Style{Font: fontNotice, Color: theme.Text2}),
+		aboutRow(aboutStoreLabel, signal.Func(func() string {
+			if s.settingsPath == "" {
+				return aboutWebStore
+			}
+			return s.settingsPath
+		})),
+		aboutRow(aboutChannelLabel, signal.Func(func() string {
+			if label := s.channel.Get(); label != "" {
+				return label
+			}
+			return noChannelText
+		})),
+	)
+}
+
+// aboutRow is one read-only fact: its name at the label column's width, its
+// value filling the rest and selectable (a path is something to copy).
+func aboutRow(label string, value signal.Accessor[string]) ui.Node {
 	return ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
 		ui.Text(ui.Val(label), ui.Style{
 			Font: fontUI, Color: theme.Text2, Lines: 1, Width: ui.Pt(formLabelWidth),
 		}),
-		field,
+		ui.Text(value, ui.Style{Font: fontMono, Color: theme.Text, Lines: 2, Grow: 1}),
 	)
 }
 
-// sectionActions is Test connection and Save: the quiet button and the other
-// quiet button. Neither is the window's primary action — the panel is a form,
-// and the one filled control in this design stays the send circle.
+// fieldRow is one labelled field and its explanation: the label at a fixed
+// width, the field filling the rest, so the two sections' fields line up, and
+// one line under both saying what the field is for.
+//
+// The explanation is inside this row's column, not an overlay: it pushes the
+// next field down instead of covering it, and it is read by the same OCR and the
+// same screen reader that read the label (contract §5 — no floating hints).
+// help "" means the row above already explained it (the password of an account
+// pair, where two sentences about one login would be noise).
+func fieldRow(label, help string, field ui.Node) ui.Node {
+	children := []ui.Node{
+		ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
+			ui.Text(ui.Val(label), ui.Style{
+				Font: fontUI, Color: theme.Text2, Lines: 1, Width: ui.Pt(formLabelWidth),
+			}),
+			field,
+		),
+	}
+	if help != "" {
+		// The line sits under the field's own column, aligned with it, so it
+		// reads as that field's sentence rather than as a caption for the form.
+		children = append(children, ui.View(ui.ViewProps{
+			Style: ui.Style{Padding: ui.Edges{Left: formLabelWidth + space2}},
+		}, ui.Text(ui.Val(help), ui.Style{Font: fontNotice, Color: theme.Text2})))
+	}
+	return ui.View(ui.ViewProps{
+		Style: ui.Style{Gap: space1, Align: ui.AlignStretch},
+	}, children...)
+}
+
+// sectionActions is Test connection and Save. The Save's outcome appears above
+// them as a line (probeLine draws the probe's own result; savedLine draws the
+// confirmation a successful Save used to swallow).
 func sectionActions(test, save func()) ui.Node {
 	return ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
 		ghostButtonTouch(ui.Val(testLabel), test, nil),
 		ghostButtonTouch(ui.Val(saveLabel), save, nil),
 	)
+}
+
+// savedLine is the Save confirmation: one line in the secondary color saying the
+// window is on the endpoint that was just saved. It is a signal so it can be
+// cleared the moment the fields change or the sheet is reopened — a "Saved."
+// left over from last time is a claim about the wrong endpoint.
+func savedLine(saved *signal.Signal[string]) ui.Node {
+	return ui.Show(signal.Func(func() bool { return saved.Get() != "" }), func() ui.Node {
+		return ui.Text(saved, ui.Style{Font: fontNotice, Color: theme.Done})
+	})
 }
 
 // probeLine is one Test connection's outcome: the "ok · …" line in the secondary
@@ -275,8 +403,14 @@ func commandBlock(cmd signal.Accessor[string]) ui.Node {
 		Gap:          space2,
 	}},
 		ui.Row(ui.Style{Gap: space2, Align: ui.AlignCenter},
-			ui.Text(cmd, ui.Style{Font: fontMono, Color: theme.Text2, Lines: 1, Grow: 1}),
-			ghostButtonTouch(ui.Val(copyLabel), func() { ui.Copy(cmd.Get()) }, nil),
+			// The command yields, the button does not: on the settings sheet the
+			// block is narrower than the main area, and a long command used to
+			// squeeze Copy down to "C…" — a button whose word is cut is a button
+			// nobody presses (M157-U4 §2, found by the real-window probe: it
+			// clicked where "Copy" was and hit the pane behind the sheet).
+			ui.Text(cmd, ui.Style{Font: fontMono, Color: theme.Text2, Lines: 1, Grow: 1, Shrink: 1}),
+			ui.View(ui.ViewProps{Style: ui.Style{Shrink: ui.NoShrink}},
+				ghostButtonTouch(ui.Val(copyLabel), func() { ui.Copy(cmd.Get()) }, nil)),
 		),
 	)
 }

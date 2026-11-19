@@ -183,9 +183,29 @@ func hermesReason(rawURL string, err error) string {
 	return err.Error()
 }
 
-// testHub is the Hub section's Test connection: /healthz (public) and then one
-// session with the bearer token.
+// testHub is the Hub section's Test connection with no settings path in hand
+// (a build that cannot read the hub's token file).
 func testHub(ctx context.Context, c endpoint) probeResult {
+	return testHubWith(ctx, c, "")
+}
+
+// testHubWith is the Hub section's Test connection: /healthz (public) and then
+// one session with the bearer token. It takes roost's own settings path, which is what
+// makes the 401's fix the *right* one (M157-U4).
+//
+// The two failures the panel can see here have different fixes, and until this
+// round both got "start the hub": a hub that answered 401 is up and talking, so
+// starting it again is advice that can only waste the reader's time — what fixes
+// it is reading the token it wrote (the same rule M148-F6 applied to the main
+// area's guidance). tokenPath is that file; "" on a build with no disk, and then
+// there is no command, because there is nothing to read.
+//
+// The third failure, 503, is the hub saying the agent behind it is not running.
+// Its envelope carries the adapter's own repair command (internal/hub's
+// errorBody.command), which this used to discard: the panel now shows the hub's
+// command rather than a generic one, because the hub is the only party that
+// knows what it could not reach.
+func testHubWith(ctx context.Context, c endpoint, tokenPath string) probeResult {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 
@@ -207,7 +227,7 @@ func testHub(ctx context.Context, c endpoint) probeResult {
 		Count    int               `json:"count"`
 	}
 	if err := probeGet(ctx, hc, base+"/api/v1/sessions?limit=1", c.Token, &page); err != nil {
-		return probeResult{Text: hubReason(addr, err), Command: hubStartCommand}
+		return hubFailure(addr, tokenPath, err)
 	}
 	total := health.Sessions
 	if total == 0 {
@@ -226,12 +246,67 @@ func probeOK(version string, sessions int) string {
 	return fmt.Sprintf("ok · %s · %d sessions", version, sessions)
 }
 
-// probeHTTPError is a non-2xx answer during a Test connection. The status is all
-// the sentence needs: the panel names the hub, the code and the address.
-type probeHTTPError struct{ Status int }
+// probeHTTPError is a non-2xx answer during a Test connection: the status, and
+// whatever the hub's own error envelope said (M157-U4). Before this the body was
+// drained into io.Discard, so a 503's repair command — the one thing a person
+// could act on — was read off the wire and thrown away.
+type probeHTTPError struct {
+	Status int
+	// Code is the envelope's machine word ("service_unavailable", …), "" when
+	// the answer was not roost's own envelope.
+	Code string
+	// Message and Hint are the hub's sentences, kept verbatim: they name the
+	// service it could not reach and the command that starts it.
+	Message string
+	Hint    string
+	// Command is the hub's bare fix (errorBody.command): the line a person
+	// pastes, not prose about it.
+	Command string
+}
 
 func (e *probeHTTPError) Error() string {
 	return fmt.Sprintf("HTTP %d", e.Status)
+}
+
+// hubFailure is the Hub section's answer to a refused read: which state it is in
+// (401 / 503 / nothing listening), and the command that fixes *that* state.
+//
+// The three states are the contract's (§2.6) and each has its own fix:
+//
+//	401  the hub is up and refused the token  → read the token it wrote
+//	503  the hub is up, the agent behind it is not  → the hub's own repair line
+//	—    nothing answered  → start the hub
+//
+// A hub too old to send a bare command still sends prose (hint); the sentence
+// then carries it, so the panel never shows an empty Copy block.
+func hubFailure(addr, tokenPath string, err error) probeResult {
+	var he *probeHTTPError
+	if errors.As(err, &he) {
+		switch {
+		case he.Status == http.StatusUnauthorized || he.Status == http.StatusForbidden:
+			res := probeResult{Text: fmt.Sprintf("the hub at %s rejected the token", addr)}
+			if cmd := hubTokenCommand(tokenPath); cmd != "" {
+				res.Text += " — this is the token it wrote"
+				res.Command = cmd
+			} else {
+				res.Text += " — paste the one it wrote (roostd token rotate rewrites it)"
+			}
+			return res
+		case he.Status == http.StatusServiceUnavailable:
+			res := probeResult{Text: fmt.Sprintf("the hub at %s is up, but the agent behind it is not", addr)}
+			if he.Message != "" {
+				res.Text = fmt.Sprintf("the hub at %s cannot reach its agent: %s", addr, he.Message)
+			}
+			// The hub's command is the fix; its prose is the fallback for a hub
+			// too old to send one.
+			res.Command = he.Command
+			if res.Command == "" && he.Hint != "" {
+				res.Text += " — " + he.Hint
+			}
+			return res
+		}
+	}
+	return probeResult{Text: hubReason(addr, err), Command: hubStartCommand}
 }
 
 // hubReason is the Hub section's sentence for a failed probe.
@@ -267,10 +342,26 @@ func probeGet(ctx context.Context, hc *http.Client, u, token string, out any) er
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		// Drain a little, so the connection can be reused, and keep nothing: the
-		// status is the sentence.
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		return &probeHTTPError{Status: resp.StatusCode}
+		// Read the envelope, not the whole body: a hub's error carries the fix
+		// (code/message/hint/command) and that is what the panel shows. Anything
+		// that is not roost's envelope decodes to zero values, which is the
+		// "the status is all we know" case.
+		var envelope struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+				Hint    string `json:"hint"`
+				Command string `json:"command"`
+			} `json:"error"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, probeMaxBody)).Decode(&envelope)
+		return &probeHTTPError{
+			Status:  resp.StatusCode,
+			Code:    envelope.Error.Code,
+			Message: envelope.Error.Message,
+			Hint:    envelope.Error.Hint,
+			Command: envelope.Error.Command,
+		}
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, probeMaxBody)).Decode(out)
 }

@@ -259,6 +259,13 @@ type state struct {
 	hubToken    *signal.Signal[string]
 	hermesProbe *signal.Signal[probeResult]
 	hubProbe    *signal.Signal[probeResult]
+	// M157-U4: what a successful Save says. Save used to close the sheet and
+	// write nothing on screen, which is the same frame as a Save that did
+	// nothing at all; these two lines are the confirmation (contract §2.6), and
+	// they are cleared when the sheet is opened again — a "Saved." left over
+	// from last time is a claim about the wrong endpoint.
+	hermesSaved *signal.Signal[string]
+	hubSaved    *signal.Signal[string]
 	connected   *signal.Signal[bool] // there is a Source: a hub, or the direct read
 	// M3-H6 §3: the channel's verdict (conn.go). ok / unauthorized /
 	// unreachable decide the main area; while it is unavailable the tag says
@@ -563,6 +570,8 @@ func newState(cfg appConfig) *state {
 		themeSel:     signal.New(themeIndex(themeBlack)),
 		hermesProbe:  signal.New(probeResult{}),
 		hubProbe:     signal.New(probeResult{}),
+		hermesSaved:  signal.New(""),
+		hubSaved:     signal.New(""),
 		connected:    signal.New(false),
 		conn:         signal.New(connOK),
 		guide:        signal.New(connectGuide{}),
@@ -1312,6 +1321,8 @@ func (s *state) newSessionCwd() string {
 func (s *state) openSettings() {
 	s.hermesProbe.Set(probeResult{})
 	s.hubProbe.Set(probeResult{})
+	s.hermesSaved.Set("")
+	s.hubSaved.Set("")
 	s.settingsOpen.Set(true)
 }
 
@@ -1395,6 +1406,11 @@ func (s *state) saveHermes() {
 	}
 	s.hermesProbe.Set(probeResult{})
 	s.switchTo(src, channelDirectHermes, cfg.URL)
+	// The reader is standing in the form they just submitted, so the sheet stays
+	// open and says what happened: the window is already reading the new
+	// endpoint behind it, and Done closes it (M157-U4).
+	s.hermesSaved.Set(savedHermesText)
+	s.settingsOpen.Set(true)
 }
 
 // saveHub applies the Hub section: remember it, write it, and switch to the hub
@@ -1422,6 +1438,8 @@ func (s *state) saveHub() {
 	s.persist()
 	s.hubProbe.Set(probeResult{})
 	s.switchTo(src, channelHub, cfg.URL)
+	s.hubSaved.Set(savedHubText)
+	s.settingsOpen.Set(true)
 }
 
 // switchTo replaces the Source, and everything that belonged to the old one: a
@@ -1718,7 +1736,7 @@ func (s *state) testHub() {
 	}
 	s.hubProbe.Set(probeResult{Testing: true, Text: testingLabel})
 	go func() {
-		res := testHub(context.Background(), cfg)
+		res := testHubWith(context.Background(), cfg, hubTokenPath(s.settingsPath))
 		ui.Post(func() { s.hubProbe.Set(res) })
 	}()
 }

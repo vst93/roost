@@ -144,7 +144,11 @@ func TestAppWebHubPanelSavesAndReconnects(t *testing.T) {
 	hub.Tap(saveLabel)
 
 	a.WaitFor("2 sessions")
-	a.ExpectNo(hubURLLabel) // the panel closed on a successful save
+	// M157-U4: a successful Save keeps the sheet open and says what it did —
+	// closing silently was the same frame as a Save that did nothing.
+	a.Expect(savedHubText)
+	a.Tap(doneLabel)
+	a.WaitGone(hubURLLabel)
 	a.Expect("Pick a session")
 
 	saved := store.all()
@@ -221,8 +225,10 @@ func TestHubPanelFieldsHoldWhatWasTyped(t *testing.T) {
 		t.Errorf("Hub URL field after closing = %q, want what was typed", got)
 	}
 	hub.Tap(saveLabel)
-	a.ExpectNo(hubURLLabel) // a successful Save closes the sheet
-	a.Tap(settingsLabel)    // and it opens on what was saved
+	hub.Expect(savedHubText) // a successful Save says so, in the sheet it saved
+	a.Tap(doneLabel)
+	a.WaitGone(hubURLLabel)
+	a.Tap(settingsLabel) // and it opens on what was saved
 	hub = a.In(uitest.Under(a.Get(hubSectionName)))
 	if got := hub.Get(hubExampleURL).String(ops.PropTextFieldValue); got != "http://127.0.0.1:7799" {
 		t.Errorf("Hub URL field after Save = %q, want the normalized value", got)

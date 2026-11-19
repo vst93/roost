@@ -126,11 +126,16 @@ func TestHermesSectionSaysWhichCredentialsWork(t *testing.T) {
 	hermes := a.In(uitest.Under(a.Get(hermesSectionName)))
 	hermes.Expect(hermesURLLabel, hermesTokenLabel, testLabel, saveLabel)
 	hermes.Expect(hermesAuthNote)
-	// The note is under the token field, not above the URL: it explains the
-	// credential, and the field it explains is the one above it.
-	token := hermes.Get(hermesTokenLabel).Frame
+	// The note is the authentication picker's own line (M157-U4 puts every
+	// field's explanation directly under it): under the picker, above the
+	// credential field it decides.
+	picker := hermes.Get(hermesAuthLabel).Frame
 	note := hermes.Get(hermesAuthNote).Frame
-	if note[1] < token[1] {
-		t.Errorf("the note is at %v, above the token field at %v", note, token)
+	token := hermes.Get(hermesTokenLabel).Frame
+	if note[1] < picker[1] {
+		t.Errorf("the note is at %v, above the picker at %v", note, picker)
+	}
+	if note[1] > token[1] {
+		t.Errorf("the note is at %v, below the token field at %v", note, token)
 	}
 }
