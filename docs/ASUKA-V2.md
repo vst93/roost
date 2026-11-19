@@ -1,13 +1,13 @@
 v0.2 探针结论：能在本机跑 + 差正式 UI 移植与逐端验收；材质、设置存储和认证重定向仍有阻断。
 
 本轮交付为 **Asuka v0.2.10 兼容性探针 + 迁移方案**。`go.mod` 仍为 v0.1.1，
-未修改或删除 `app/`，未启动生产移植。日期：2026-11-20（北京时间），基线：`ba1130c`。
+未修改或删除 `app/`，未启动生产移植。日期：2026-11-20（北京时间），基线：`9f1d2fa`。
 仓库已有本报告，本轮只更新此文件；旧 M 报告/PLAN 条款由本轮唯一文件约束覆盖。
 [早期完整报告](https://github.com/vst93/roost/blob/c8cef6e0f4bf2ea6594cd7393f5cca8321a1e599/docs/ASUKA-V2.md)
-保留历史 R1–R8 探针；[上一轮报告](https://github.com/vst93/roost/blob/ba1130c/docs/ASUKA-V2.md)
-保留 POST 取消及此前证据。它们不能算 roost 产品已经迁移。
-本轮补验此前未知的 **Linux HTTPS/WSS 证书校验与 HTTP 重定向认证头行为**；其余能力沿用历史实测，
-不重复上一轮 POST 取消探针。当前产品仍使用 v0.1.1。
+保留历史 R1–R8 探针；[上一轮报告](https://github.com/vst93/roost/blob/9f1d2fa/docs/ASUKA-V2.md)
+保留 TLS/认证重定向及此前证据。它们不能算 roost 产品已经迁移。
+本轮补验此前未知的 **Linux 原生安全输入框粘贴触发请求、认证模式切换与旧响应隔离**；
+其他能力沿用历史实测，不重复上一轮 TLS 探针。当前产品仍使用 v0.1.1。
 
 ## 1. 本轮真跑输出与截图
 
@@ -16,6 +16,7 @@ v0.2 探针结论：能在本机跑 + 差正式 UI 移植与逐端验收；材�
 复现变量如下（不 export）：
 
 ```sh
+V=/tmp/roost-asuka-v2-input-20261120-4pti3es6
 A=/tmp/asuka-v0210/asuka
 L=/tmp/roost-asuka-v2-tls-20261120-6px67n66
 B=/tmp/roost-asuka-v2-post-20261120-ob0gs9vk
@@ -33,39 +34,44 @@ S=/tmp/roost-asuka-v2-sse-20261120-review
 ```
 
 ```console
-$ /tmp/asuka-v0210/asuka new /tmp/roost-asuka-v2-tls-20261120-6px67n66/template
-asuka: made /tmp/roost-asuka-v2-tls-20261120-6px67n66/template
-$ /tmp/asuka-v0210/asuka new /tmp/roost-asuka-v2-tls-20261120-6px67n66/tls-app
-asuka: made /tmp/roost-asuka-v2-tls-20261120-6px67n66/tls-app
-$ python3 /tmp/roost-asuka-v2-tls-20261120-6px67n66/runner.py
+$ /tmp/asuka-v0210/asuka new /tmp/roost-asuka-v2-input-20261120-4pti3es6/template
+asuka: made /tmp/roost-asuka-v2-input-20261120-4pti3es6/template
+$ /tmp/asuka-v0210/asuka new /tmp/roost-asuka-v2-input-20261120-4pti3es6/input-app
+asuka: made /tmp/roost-asuka-v2-input-20261120-4pti3es6/input-app
+$ python3 /tmp/roost-asuka-v2-input-20261120-4pti3es6/runner.py
 TEMPLATE_DEV_WINDOW_AND_CLICK=PASS
-LOCAL_TRUSTED_HTTPS=PASS
-HTTPS_WSS_BAD_CHAIN_AND_HOSTNAME_REJECTED=PASS
-LOCAL_TRUSTED_WSS_ECHO=PASS
-REDIRECT_HEADER_BEHAVIOR_RECORDED=PASS
-PUBLIC_HERMES_HTTPS_NO_CREDENTIALS=PASS
-HARNESS_CLEANUP_AND_HOST_TRUST_UNCHANGED=PASS
-$ python3 /tmp/roost-asuka-v2-tls-20261120-6px67n66/postcheck.py
-EXACT_REQUEST_COUNTS_AND_SYNTHETIC_HEADERS=PASS
+EMPTY_TOKEN_NO_REQUEST=PASS
+NATIVE_SECURE_PASTE_CONNECTS_WITHOUT_SUBMIT=PASS
+PASTED_REPLACEMENT_USES_NEW_BEARER=PASS
+MODE_CHANGE_CANCELS_OLD_TASK_AND_BLOCKS_TOKEN_TRAFFIC=PASS
+TOKEN_MODE_RESTARTS_WITH_CURRENT_FIELD_VALUE=PASS
+PROBE_PROCESSES_CLEANED=PASS
+$ python3 /tmp/roost-asuka-v2-input-20261120-4pti3es6/postcheck.py
+EXACT_REQUESTS_AND_CANCELLED_CONNECTION=PASS
 SESSION_CLEANUP=PASS
-HOST_TRUST_UNCHANGED=PASS
 ```
 
-运行器 rc=0；起真 `Xvfb -displayfd … -screen 0 1400x1000x24 -nolisten tcp`、openbox、
-`dbus-run-session -- "$A" dev "$L/template"` 与隔离挂载命名空间内的 `dev "$L/tls-app"`。
+最终运行器 rc=0；起真 `Xvfb -displayfd … -screen 0 1400x1000x24 -nolisten tcp`、openbox、
+`dbus-run-session -- "$A" dev "$V/template"` 与 `dev "$V/input-app"`。
 `CC=clang`、`GDK_BACKEND=x11`、`GSK_RENDERER=cairo`、`GTK_A11Y=none`；独立 XDG config/data/cache，
-移除子进程代理环境变量。`tls-dev.log.processes` 记录 CLI **3508727** 与原生宿主 **3508746**；
-日志有 `asuka: linux (desktop) connected`、`asuka: running (loaded in 8.0 ms)`。
-仍有 DBus portal / DRI3 警告和辅助进程监听地址冲突；原生窗口及请求均完成，不据此宣称全部宿主功能通过。
-原样模板点击 Add 后从 `template: 0` 变为 `template: 1`。
+移除子进程代理环境变量。`input-dev.log.processes` 记录 CLI **3534044** 与原生宿主 **3534081**；
+日志有 `asuka: linux (desktop) connected`、`asuka: running`。仍有 portal / DRI3 警告，
+不据此宣称全部宿主功能通过。原样模板点击 Add 后从 `template: 0` 变为 `template: 1`。
 
-- [原样模板真窗口，点击 Add 后为 1](/tmp/roost-asuka-v2-tls-20261120-6px67n66/01-template-clicked.png)
-- [HTTPS/WSS 与重定向结果真窗口](/tmp/roost-asuka-v2-tls-20261120-6px67n66/02-tls-results.png)
+- [原样模板真窗口，点击 Add 后为 1](/tmp/roost-asuka-v2-input-20261120-4pti3es6/01-template-clicked.png)
+- [原生粘贴后 HTTP 200，Submits 仍为 0](/tmp/roost-asuka-v2-input-20261120-4pti3es6/03-pasted-valid.png)
+- [替换为错误 token 后 HTTP 401](/tmp/roost-asuka-v2-input-20261120-4pti3es6/04-pasted-wrong.png)
+- [切模式后旧响应没有覆盖新状态](/tmp/roost-asuka-v2-input-20261120-4pti3es6/07-password-after-late-response.png)
 
-外部工程、运行器、服务端源码、日志和截图在 `$L`；清理 `/tmp` 会丢失它们，仓库只保存本报告。
+外部工程、运行器、服务端源码、日志和截图在 `$V`；清理 `/tmp` 会丢失它们，仓库只保存本报告。
 `cleanup.json` / `session-cleanup.json` 的存活列表均为空；未启动 agent、未读取 agent 数据或修改其配置。
-最终截图 SHA-256：`5a981a6411cb14d297264791957c45612c8ab28174693749c63dee94edc2809d`；
+粘贴截图 SHA-256：`788643de37d6a9543a0b56507e8d18467edac1dc26873c091ec8a9daf76ac7c9`；
 模板截图：`5c73299720452989b3180d82ed1499a1c79349fe561824f4ea577ef6d1e66089`。
+
+**取证失败记录**：第一次 OCR 漏掉模板 Add 的白字；第二次漏掉输入框灰色占位文字，均在操作前停止并清理。
+`first-attempt/`、`second-attempt/` 保留输出。人工查看截图确认控件可见后，模板按唯一蓝色按钮像素定位，
+输入框按本次 1400×1000 截图坐标 `(420,451)` 点击；没有继续调 OCR 参数或把定位失败算成框架失败。
+最终截图已直接查看；其余按钮 OCR 定位成功。坐标仅适用于这份固定尺寸探针，不是可移植的产品测试方案。
 
 ### 1.0 历史 i18n（本轮未重跑）：全量文案可转换，完整性门禁不能直接替换
 
@@ -176,7 +182,7 @@ FS_FINISHED
 没有后续 `CANCEL_RETURNED` / `CANCEL_CAUGHT`。这不等于停止远端模型，Stop 仍要调用 interrupt 并验证真 turn 停止。
 完整原文、第一次 OCR 歧义失败与最终截图见[HTTP 探针报告](https://github.com/vst93/roost/blob/ddd0679a49a07f49ee882d3fe1b37078095f6b90/docs/ASUKA-V2.md)。
 复核：`cat "$H/results.txt" "$H/requests.json"`、`python3 "$H/runner.py"`。
-网络错误含完整 URL，显示前需脱敏；历史 POST 已接收后的取消见 §1.5，本轮 TLS 见 §1.6；上传中取消及跨端行为仍未知。
+网络错误含完整 URL，显示前需脱敏；历史 POST 已接收后的取消见 §1.5，历史 TLS 见 §1.6；上传中取消及跨端行为仍未知。
 
 ### 1.3 保留历史阻断证据（本轮未重跑）
 
@@ -294,7 +300,7 @@ R6c 的 Stop 仍须真正调用通道 interrupt 并验证 turn 停止。合成�
 初次探针用了错误的字符串/bytes 写法（`first-syntax-check.log`）；改用 `json.encode(...).bytes()` 后 check 通过。
 首次窗口 OCR 漏掉蓝色 Add（`first-window-attempt/`）；依据真实截图按钮中心点击后断言计数变化。未改上游。
 
-### 1.6 本轮 TLS / 重定向：证书验证成立，自定义认证头不会随 Bearer 一起剥离
+### 1.6 历史 TLS / 重定向（本轮未重跑）：证书验证成立，自定义认证头不会随 Bearer 一起剥离
 
 `$L/scenario.py` 起真实 Python TLS HTTP 服务与 WSS echo 服务，仅绑定 loopback 随机端口。
 证书由本机 OpenSSL 在 `$L/certs/` 生成，有效证书 SAN 仅含 `localhost`；另一份同名证书由不受信根签发。
@@ -346,7 +352,7 @@ WSS_HOSTNAME:ERROR:wss://127.0.0.1:33185/hostname: Unacceptable TLS certificate 
 `Response.url` 给出最终 URL，但返回时头已经送到目标，事后检查不足以防止转发。
 迁移不得直接复制旧的自定义 token header；应优先使用 Bearer，并在发起请求前确定最终可信 endpoint。
 若产品需要拒绝跨 origin/HTTPS 降级跳转，须先实现可控制的重定向策略；`http.request` 当前公开参数没有此开关。
-不能简单移除旧头就宣称所有路径安全：本轮没有验 query ticket、Cookie、POST/307/308、WSS 重定向或跨端实现。
+不能简单移除旧头就宣称所有路径安全：该历史探针没有验 query ticket、Cookie、POST/307/308、WSS 重定向或跨端实现。
 
 `postcheck.py` 核对初始请求/WSS 的 Bearer 值、四个目标的两种头与每条路径恰好一次；
 dev 日志有重复打印，但 `request-counts.json` 没有重复请求。退出后进程组及独立会话均无存活进程。
@@ -354,16 +360,74 @@ dev 日志有重复打印，但 `request-counts.json` 没有重复请求。退�
 `cat "$L/results.txt" "$L/redirects.json" "$L/trust-unchanged.json"`。
 API 依据：`"$A" doc std/http`、`"$A" doc std/websocket`；
 `std/http/desktop/http.c:37` 调用 `asuka_fetch`，`std/websocket/desktop/websocket.c:762` 创建 libsoup session。
-证书撤销/过期、企业代理、TLS 下取消、移动/Web 证书策略仍未知；本轮未做这些推断。
+证书撤销/过期、企业代理、TLS 下取消、移动/Web 证书策略仍未知；该历史探针未做这些推断。
+
+### 1.7 本轮原生输入：粘贴可驱动请求，模式切换可取消旧任务
+
+`$V/scenario.py` 起 loopback 随机端口 HTTP 服务；`xclip` 在该 Xvfb 的 X11 剪贴板写入合成文本，
+`xdotool` 在真实 `TextField { secure: true; bind text: token }` 上执行 Ctrl+A / Ctrl+V。
+没有在 Asuka 源码里直接给 token 赋探针值，也没有按 Enter 或 Connect。
+探针用 `task(token, mode)` 重启请求、捕获该次值；password 分支只停止 token 通道，**没有实现密码登录**。
+这是框架原语的适配证据，不是 roost F6 已完成或正式设置页已移植。
+
+关键形状（完整程序在 `$V/input-app/app.asuka`）：
+
+```asuka
+task(token, mode) {
+  let captured = token
+  let selected = mode
+  if selected == "password" {
+    status = "Password selected; token request disabled"
+  } else if captured.isEmpty() {
+    status = "Empty token; no request"
+  } else {
+    let r = try await http.request("GET", url,
+      headers: ["Authorization": "Bearer {captured}"], timeout: 15s)
+    status = "HTTP {r.status}: {r.text()}"
+  }
+}
+```
+
+| 真窗口操作 | 服务端/程序证据 | 屏幕结果 |
+|---|---|---|
+| 空 token 启动 | 0 请求 | Empty token; no request |
+| 粘贴 `synthetic-valid` | 恰好一次 `Bearer synthetic-valid`；无 `SUBMIT` 事件 | HTTP 200，15 个掩码字符，Submits: 0 |
+| 全选后粘贴 `synthetic-wrong` | 恰好一次新 Bearer，请求返回 401 | HTTP 401，旧成功状态被替换 |
+| 粘贴 `synthetic-slow` 后切 PasswordMode | 服务端已收到；释放延迟响应时 `connection closed`；程序无该请求的 FINISH/ERROR | Password selected；迟到响应未覆盖 |
+| password 模式下粘贴 valid | 总请求数保持 3 | 仍为 Password selected |
+| 点击 TokenMode | 第 4 个请求使用输入框当前 valid 值 | HTTP 200，Submits: 0 |
+
+`results.txt` 原文：
+
+```text
+EMPTY
+START:synthetic-valid
+FINISH:synthetic-valid:200
+START:synthetic-wrong
+FINISH:synthetic-wrong:401
+START:synthetic-slow
+MODE_PASSWORD
+MODE_PASSWORD
+START:synthetic-valid
+FINISH:synthetic-valid:200
+```
+
+两条 MODE_PASSWORD 是切模式及随后修改字段各触发一次 task；服务端总计四次请求，无重复有效请求。
+慢请求已到服务端，取消不能撤销已接收的业务操作；本探针只有只读 GET。
+`postcheck.py` 精确核对请求顺序、旧连接关闭及没有旧响应写回；不把本地状态更新当远端取消。
+
+**仍未知**：逐字输入的防抖/请求风暴、空白和换行 token 处理、粘贴后焦点保持、输入法、真实 PKCE/refresh、
+Web/Android 输入与任务取消、认证凭据持久化、完整设置页错误修复命令。本轮没有测毫秒级时延；
+截图能看到模式切换生效，不代表满足任何 ≤100ms 性能指标。凭据存储阻断仍按 §4.8 保留。
 
 ## 2. 能力映射：现状 → v0.2 等价物 → 判定 → 证据
 
 ✅ 只针对写明的平台和范围；❌ 表示不兼容/不支持/不允许；未知表示没有对应实测。
-标注「历史」的项目本轮没有重跑，原始记录与复现入口均保留。`$A/$L/$B/$I/$C/$F/$H/$N/$T/$W/$P/$E/$Q/$S` 定义见 §1。
+标注「历史」的项目本轮没有重跑，原始记录与复现入口均保留。`$A/$V/$L/$B/$I/$C/$F/$H/$N/$T/$W/$P/$E/$Q/$S` 定义见 §1。
 
 | roost 现状 | v0.2 等价物 | 判定与范围 | 证据命令 |
 |---|---|---|---|
-| Go `asuka/ui`、`signal`、`app`、`fonts`、`colors` | `.asuka` 组件、`state`、`effect`、`Window`、`Font`、颜色字面量 | ❌ 原 Go API 已移除；✅ 新模板 Linux 可运行，必须改写 UI | `go version -m "$A"`；`"$A" guide`；`cat "$L/template-dev.log"`；已确认的包缺失不重复探索 |
+| Go `asuka/ui`、`signal`、`app`、`fonts`、`colors` | `.asuka` 组件、`state`、`effect`、`Window`、`Font`、颜色字面量 | ❌ 原 Go API 已移除；✅ 新模板 Linux 可运行，必须改写 UI | `go version -m "$A"`；`"$A" guide`；`cat "$V/template-dev.log"`；已确认的包缺失不重复探索 |
 | `uitest` / `host/fake` | `asuka test` 的 `mount/tap/expect/frameOf/ops` | ✅ 历史 9 条迁移样例、8 条负对照；❌ fake host 无真实网络/子进程；宽屏与状态隔离需另验 | `scripts/asuka-v2-probe.sh r8-test` / `r8-control` / `r8-coverage`；[R8 报告](M167-A11.md) |
 | `asuka/ops` | 包仍在，动作编码层 | ✅ 包存在；未知：操作码/现有调用兼容性，不能由此推导 UI 可复用 | 已确认包事实；历史报告 §2；不是此次 Go UI 升级入口 |
 | **读 state.db 列会话**（能力问题；roost 当前不读 agent 库） | `std/sqlite`，`sqlite.open` / `db.query` | ✅ 历史 `/tmp` 合成库两行；❌ 默认打开会写 WAL；❌ D0 禁止读取 agent 数据库 | `cat "$E/results.txt"`；`python3 "$Q/runner.py"`；`cat "$Q/filesystem.json"` |
@@ -373,12 +437,12 @@ API 依据：`"$A" doc std/http`、`"$A" doc std/websocket`；
 | **桌面进程能力** | `std/command` 的 `command.run` | ✅ 历史 Linux 参数/stdin/cwd/env、exit/stderr/错误、直接子进程取消；❌ 后代未终止；❌ 手机/Web unsupported；❌ 不得启动 agent | `python3 "$C/runner.py"`；`cat "$C/results.txt" "$C/cancellation.json"`；`"$A" doc std/command`；§1.4 |
 | **发送**：hub HTTP；Hermes 直连 JSON-RPC WS | `http.request` / `std/websocket` | ✅ 历史 Linux/Web/Android 经 hub 真一轮；✅ 历史 Linux 合成 WS Bearer/ticket 收发；未知：官方 WS 全套认证、发送、审批、中断 | `scripts/asuka-v2-probe.sh r4-shot` / `r7-shot` / `r7-android`；[Linux 回复 42](probes/asuka-v2-r4/03-replied.png)；`python3 "$W/runner.py"`；`cat "$W/requests.json"` |
 | **连接错误与请求退出**：401/不可达/503 提示、离开页面 | `Response.status/ok()`、`catch`、组件 task 生命周期 | ✅ 历史 Linux 200/401/503/损坏 JSON/拒连/1s 超时、Bearer、组件移除取消 GET/POST/正文流；未知：TLS 下取消/上传中/跨端；❌ 取消请求不等于停止模型 | `python3 "$H/runner.py"`；`cat "$H/results.txt" "$H/requests.json"`；`python3 "$B/runner.py"`；§1.2/1.5 |
-| **远端 TLS 与认证重定向**：HTTPS/WSS、Bearer/旧 token header | `http.request` / `websocket.connect`，平台证书校验 | ✅ 本轮 Linux 公开 HTTPS 200、合成受信 HTTPS/WSS、链/主机名错误拒绝；❌ GET/302 的自定义 token 头跨端口/降级仍转发；未知：跨端/其他重定向类型 | `python3 "$L/runner.py"`；`python3 "$L/postcheck.py"`；`cat "$L/redirects.json"`；§1.6 |
+| **远端 TLS 与认证重定向**：HTTPS/WSS、Bearer/旧 token header | `http.request` / `websocket.connect`，平台证书校验 | ✅ 历史 Linux 公开 HTTPS 200、合成受信 HTTPS/WSS、链/主机名错误拒绝；❌ GET/302 的自定义 token 头跨端口/降级仍转发；未知：跨端/其他重定向类型 | `python3 "$L/runner.py"`；`python3 "$L/postcheck.py"`；`cat "$L/redirects.json"`；§1.6 |
 | **事件**：hub HTTP+SSE，Hermes HTTP+WS | `http.events` / `websocket.connect` | ✅ 历史 Linux WS 有序消息、1000/4401/1006、主动关闭；✅ 历史 Linux 合成 SSE Bearer、续接 ID、多行数据、401；未知：真流式闭环及移动续接 | `cat "$W/results.txt" "$W/requests.json"`；`cat "$S/results.txt" "$S/requests.json"`；`python3 "$S/runner.py"` |
 | **Markdown**：`app/markdown.go` 核心子集 | `markdown.View(text) { streaming: …; on link(url) { … } }` | ✅ 历史 Linux 未闭合粗体/围栏→完成、表格、字面 HTML、链接回调；✅ 历史静态子集对照；未知：完整等价与跨端行为 | `python3 "$P/runner.py"`；`scripts/asuka-v2-probe.sh r5-parity`；`"$A" doc std/markdown` |
 | **主题 黑/白/灰** | `appearance.setColorScheme` + 自定义 token/state | ✅ 历史三套颜色与系统主题切换；❌ 历史本机材质/白主题文字对比度未达标；未知：≤100ms/可访问性 | `python3 "$N/runner.py"`；`python3 "$N/pixels.py"`；历史 `scripts/asuka-v2-probe.sh r2-shot` / `r2-test` |
 | **液态/磨砂玻璃** | `material` + gradient/opacity/border/shadow | ✅ 历史容器事件/短点击与显式底色；未知：独立 pressed 外观；❌ 本机纯 material 对比度失败；❌ Linux/Android 无真背景模糊；✅ 历史 Web 模糊；未知：其他平台实机 | `cat "$N/events.txt" "$N/pixels.json"`；§1.3 源码复核命令；历史报告 §2.1 |
-| **设置页**：分组、逐项说明、连接反馈 | `TextField(secure)` / `Toggle` / `Segmented` + `std/store` | ✅ 历史控件/提示，历史 Linux 保存重启；❌ 默认文件权限、失败反馈不满足凭据保存；未知：手机/Web 全页交互、粘贴即连 | `python3 "$T/runner.py"`；`cat "$T/rewritten-store.json" "$T/unwritable-results.txt"`；历史 `scripts/asuka-v2-probe.sh r3-shot` / `r3-test` |
+| **设置页**：分组、逐项说明、连接反馈 | `TextField(secure)` + `task(token, mode)` / `Toggle` / `Segmented` + `std/store` | ✅ 本轮 Linux 真粘贴触发 Bearer、401、新模式隔离旧响应；✅ 历史保存重启；❌ 默认权限/保存反馈；未知：正式认证闭环及跨端 | `python3 "$V/runner.py"` / `python3 "$V/postcheck.py"`，§1.7；历史 `python3 "$T/runner.py"` / `scripts/asuka-v2-probe.sh r3-shot` |
 | **i18n zh/en** | catalogs 编译成 `tr.*`、`i18n.setLocale`；与 roost 设置同步 | ✅ 历史 Linux 两种语言各 149 个文案值及参数对拍、代表性控件切换、复数、语言匹配；❌ 默认缺译/丢参数校验不严格；✅ 历史显式存储重启；未知：全量布局/时延/跨端 | `python3 "$I/runner.py"`；`"$A" i18n check "$I/missing"`；`"$A" check --json "$I/dropped"`；§1.0；历史 `cat "$T/restart-boot-results.txt"` |
 | **移动端**：触控与系统栏避让 | Android 原生控件、`SafeArea` / `environment()` | ✅ 历史 Android 列表→transcript→发送→回复，48dp/安全区探针；未知：iOS、完整产品与全部机型 | `scripts/asuka-v2-probe.sh r6-shot` / `r7-android`；[Android 回复](probes/asuka-v2-r7/12-android-replied.png) |
 | **Web**：浏览器经 hub | `asuka build -p web`，WASM + 原生 DOM | ✅ 历史 Chromium 真一轮与 CORS 拒绝；本轮没构建、没安装 Zig；未知：完整浏览器产品与回归 | `scripts/asuka-v2-probe.sh r7-shot`；[Web 回复](probes/asuka-v2-r7/05-replied.png)；[CORS 拒绝](probes/asuka-v2-r7/06-cors-off.png) |
@@ -403,7 +467,7 @@ Linux/Android 真模糊需要另验 native package 或自绘方案；macOS/iOS/W
 |---|---|---|
 | R1 | **只读会话列表窗口** | 连用户已运行的 hub，真 GTK 窗口列真实会话；离线显式报错；不读数据库 |
 | R2 | 点开 transcript，渲染 Markdown | 真会话逐条对拍正文/角色，长工具输出可展开；链接、代码与未知语法有明确行为；保留 Go adapter 读取，§1.1 不等于生产 JSONL 解析器迁完 |
-| R3 | 设置页连接闭环 | 内联说明、401/不可达/503 的可复制修法、保存反馈，重启保持；先解决 §4.8 存储阻断；按 §1.2 区分 HTTP 状态和传输错误，并按 §1.6 验证最终 endpoint、证书失败和认证重定向策略；故障时不得显示保存成功 |
+| R3 | 设置页连接闭环 | 内联说明、401/不可达/503 的可复制修法、保存反馈，重启保持；先解决 §4.8 存储阻断；按 §1.2 区分 HTTP 状态和传输错误，并按 §1.6 验证最终 endpoint、证书失败和认证重定向策略；故障时不得显示保存成功；§1.7 的粘贴和模式切换样例须接正式认证并验逐字输入防抖 |
 | R4 | composer 发一句、收一句 | 真 hub + 真模型；失败保留草稿；按 §1.5 区分发送结果未知与未发送，核对远端状态后才重试；继承明确的轮次超时，不依赖 command |
 | R5 | 增量回复与掉线恢复 | 真长回复 + 断网重连，屏幕与最终 transcript 对拍；不重不漏，关闭后连接退出 |
 | R6a | 审批 | 真需要审批的 turn，窗口操作后继续；通道/会话归属正确 |
@@ -453,16 +517,16 @@ macOS/Windows/iOS 在本机缺真跑证据，需各自平台的独立演示轮�
     历史全量文字值对拍可复用，但正式 R8 仍需严格 key/参数门禁和布局验收。
     `setLocale("")` 还依赖原生环境反馈；宿主自带 `asuka-locale` 文件，不能与 roost 保存语言出现双重来源冲突，见 §1.0。
 
-12. **重定向与认证头**：本轮证书校验的正反例通过，但 Linux GET/302 会自动跟随 HTTPS→HTTP；
+12. **重定向与认证头**：历史证书校验的正反例通过，但 Linux GET/302 会自动跟随 HTTPS→HTTP；
     Bearer 跨 origin 被剥离，自定义 `X-Hermes-Session-Token` 仍被转发。默认传输不能直接承接旧双头逻辑，
     也不能靠检查最终 `Response.url` 阻止已经发生的转发。R3 要明确 endpoint 与重定向策略并逐端验收；
-    本轮只用合成 token，未测试当前 Go 客户端是否存在相同行为，见 §1.6。
+    该历史探针只用合成 token，未测试当前 Go 客户端是否存在相同行为，见 §1.6。
 
 ## 5. 三种走向的事实依据（不替用户拍板）
 
 | 走向 | 支持它的已知事实 | 成本与未知 |
 |---|---|---|
-| **继续移植** | 本机 v0.2.10 真原生窗口可跑；本轮 HTTPS/WSS 及证书校验正反例通过；历史全量 zh/en、command、只读文件、HTTP/WS/SSE、设置、Markdown 有实测；历史 Android/Web 有真一轮；可复用现有 Go hub/adapter | UI 与测试需改写；alpha 不保证稳定；原生材质/文字对比度已实测失败；真玻璃、凭据存储/保存失败反馈、认证重定向、完整事件/审批/停止与逐端验收仍缺；桌面 helper 若派生后代须单独保证清理；i18n 须另加严格完整性门禁；POST 结果未知需核对远端状态 |
+| **继续移植** | 本机 v0.2.10 真原生窗口可跑；本轮原生粘贴/模式切换正反例通过；历史 HTTPS/WSS 及证书校验、全量 zh/en、command、只读文件、HTTP/WS/SSE、设置、Markdown 有实测；历史 Android/Web 有真一轮；可复用现有 Go hub/adapter | UI 与测试需改写；alpha 不保证稳定；原生材质/文字对比度已实测失败；真玻璃、凭据存储/保存失败反馈、认证重定向、完整设置认证、事件/审批/停止与逐端验收仍缺；桌面 helper 若派生后代须单独保证清理；i18n 须另加严格完整性门禁；POST 结果未知需核对远端状态 |
 | **暂缓留 v0.1.1** | 当前产品、Go UI 与既有测试继续可用；本次 build/vet/test 全绿，免立即承担语言重写 | 继续维护旧 CLI Linux 绕过；没有获得 v0.2 构建/语言体系；两版维护成本、稳定性和性能未同条件对拍 |
 | **换 MyGo** | v0.2.10 随包 `docs/mygo.md` 描述 Go、自绘 UI/嵌入 WebView、软件截图渲染，存在复用 Go 数据层的可能 | **未安装、未实跑**；材料将手机列为 coming soon，不代表当前 MyGo 最新状态；浏览器发布、Android、玻璃、输入法、无障碍与成本均未知，不能判更适合 |
 
@@ -471,7 +535,7 @@ MyGo 资料复核：`sed -n '1,85p' /home/tar/go/pkg/mod/github.com/egoist/asuka
 
 ## 6. 门禁与已自决
 
-本次实跑，完整输出在 `$L/go-{build,vet,test}.log` 与 `$L/gates.json`：
+本次实跑，完整输出在 `$V/go-{build,vet,test}.log` 与 `$V/gates.json`：
 
 ```text
 go build ./...                rc=0
@@ -480,13 +544,17 @@ go test -count=1 ./...         rc=0（15 包 ok，5 包无测试）
 rg -n 'state[.]db' app internal cmd   rc=1（无匹配），引用数 0
 ```
 
+`asuka check --json` 对原样模板和输入探针均 rc=0；没有添加模拟实现的单测，主要证据来自真窗口和 HTTP 记录。
+
 **已自决（均可逆）**：
 
 - 仓库只更新已有 `docs/ASUKA-V2.md`，唯一文件约束覆盖旧的 M 报告/PLAN 要求；不改 go.mod 或 app。
   交付含真 dev 窗口、截图、外部探针源码、HTTP 请求和进程证据，不是只读资料的文档轮。
-- 保留已完成能力和历史失败，补验报告原先未知的 TLS/认证重定向；不重复上一轮 POST 取消，不开始正式移植或排队任务。
+- 保留能力映射、分轮方案、全部历史失败与三种走向依据，补验此前未知的输入/模式切换；不重复 TLS，
+  不开始正式移植或排队任务，也不替用户选择框架。
 - 旧 `/tmp/asuka-probe-app` 已有工程，创建新目录避免覆盖。复用隔离 CLI，无依赖安装；
   `.pi-lock` / `.pi/` 忽略规则已满足。Web 构建为可选，本轮未做；旧跨端记录不算本轮重验。
-- 使用合成 loopback TLS 服务和独立进程的信任命名空间，不改系统信任；公开 Hermes 仅免认证 GET，不读数据库、不发模型请求；不能称为真发送产品闭环。
-- 如实保留材质/存储/后代清理/文案校验失败，新增默认重定向的实测限制；不改上游或放宽 D0，不替用户选择三种走向。
-- 沿用 X11/Cairo；本轮 check 和运行器首次均通过。结论限定 Linux；所有自起进程与服务均已清理，系统证书哈希未变。
+- 只用合成 loopback GET 和该 Xvfb 的剪贴板；没有真实 token、账号密码、agent 流量或用户剪贴板改动。
+  认证模式按钮只验证任务生命周期，不冒充密码登录成功；不持久化合成凭据。
+- 两次定位失败已保留，切换到可解释的图像定位/已查看坐标后完成实测，没有放宽 HTTP 判据。
+  沿用 X11/Cairo，结论限定 Linux；所有自起进程、剪贴板 owner 与服务均已清理。
