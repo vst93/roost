@@ -1,5 +1,64 @@
 v0.2 探针结论：能在本机跑 + 差正式 UI 移植与逐端验收；不能直接升级 Go UI API。
 
+## 2026-11-20 SSE 续接边界复核（基线 f8b309a）
+
+本次交付仍是兼容性探针与方案；已有能力矩阵及 R1–R8 记录保留为历史证据，
+不把它们重新算作生产移植。补齐一个数据通道缺口：**hub 是 HTTP + SSE，Hermes 直连才是 HTTP + WS**。
+连上 SSE 或收到 WS 握手不等于流式回复、审批与 Stop 已迁移。
+
+证据目录 `$S=/tmp/roost-asuka-v2-sse-20261120-review`，全部源码、截图和日志均在仓库外。
+`/tmp/asuka-probe-app` 已有历史工程，本次保留它，在独立路径生成干净模板：
+
+```console
+$ /tmp/asuka-v0210/asuka new /tmp/roost-asuka-v2-sse-20261120-review/template-app
+asuka: made /tmp/roost-asuka-v2-sse-20261120-review/template-app
+$ python3 /tmp/roost-asuka-v2-sse-20261120-review/runner.py
+TEMPLATE_WINDOW=PASS
+event 41: status / first
+event 42: transcript / second
+line
+stream loop exited
+HTTP status: 401
+DONE
+SSE_TRANSPORT=PASS (Bearer, resume ID, multiline, 401)
+```
+
+runner 用 `Xvfb -displayfd` 起独立显示，在隔离的 `XDG_CONFIG_HOME` / `XDG_DATA_HOME` 下执行
+`CC=clang dbus-run-session -- /tmp/asuka-v0210/asuka dev "$S/template-app"`，截图后停止模板，
+再运行 `$S/sse-app`。未安装依赖；去除运行环境的代理变量；未连接 agent、读取其数据库或发模型请求。
+两个 `dev` 日志均有 `linux (desktop) connected` 和 `running`：模板加载 5.1 ms，SSE 探针加载 10 ms。
+SSE 的 CLI PID 3292892 → 原生 `asuka-host` PID 3292923，见 `processes.txt`。
+
+- [本次模板真窗口](</tmp/roost-asuka-v2-sse-20261120-review/template.png>)：原生 GTK 窗口、计数 0、Add 按钮；本次不宣称点击验收。
+- [本次 SSE 真窗口](</tmp/roost-asuka-v2-sse-20261120-review/sse.png>)：两条事件、多行正文、退出循环和 401 均可见；两张截图已查看。
+- `requests.json`：三次实际请求依次为 `/events`（鉴权成功、无续接 ID）、`/events`（鉴权成功、`Last-Event-ID: 41`）、`/denied`（故意错误凭据）。三次均带 `Accept: text/event-stream`。
+- `cleanup.json`：Xvfb 和两个 dev 进程组均 `group_present: false`；fixture HTTP 服务已关闭。`sha256.json` 记录截图与探针摘要。
+
+| 能力 | 本次判定 | 证据与边界 |
+|---|---|---|
+| SSE Bearer + 断线续接 | ✅ Linux 真实原生网络栈 | `http.events(url, headers: […], reconnect: true, timeout: 5s)`；fixture 关闭首连接，第二次请求带 ID 41，屏幕收到 ID 42 |
+| 多行 `data:`、事件类型与 ID | ✅ | `results.txt` 逐字断言 `status/41/first` 与 `transcript/42/second\nline` |
+| 401 错误传播 | ✅，本次采用默认 `reconnect: false` | 进入 `catch http.HTTPError.status(code)`，屏幕显示 401；未把空流当成功 |
+| 真 hub 的增量回复、掉线去重、审批、Stop | 未知：未在本次窗口验证 | fixture 仅证明传输层；需要下表 R4b 的真 hub/模型闭环，不用这个 PASS 替代 |
+| Web / Android 上的 SSE 续接 | 未知：本次未跑 | 历史 Web/Android 的同步发送成功不能替代此项；仍需 CORS、休眠恢复与取消验收 |
+
+复核协议依据：`sed -n '1198,1229p' internal/hub/hub.go`（hub SSE 契约），
+`/tmp/asuka-v0210/asuka doc std/http`（`events` / `HTTPError`）。首次 `check` 因探针作者写了
+`catch …status(let code)` 报语法错；按 guide 改为 `catch …status(code)` 后 `check --json` rc=0，
+保留 `check-first.log`，不算上游兼容性故障。日志有 DRI3 / AT-SPI 警告，GPU 与无障碍未因此获得验收。
+
+**本次门禁**（`$S/gates.json`、`go-{build,vet,test}.log`）：`go build ./...` rc=0（1.13s），
+`go vet ./...` rc=0（0.19s），`go test -count=1 ./...` rc=0（10.24s）；
+`rg -n 'state.db' app internal cmd` 无匹配（退出码 1，0 引用）。
+
+**三种走向的事实依据**：继续移植多了一项 Linux SSE 续接证据，但仍要处理语言重写、玻璃与测试缺口；
+暂缓留 v0.1.1 有本次全绿回归与现有产品可用性的依据；MyGo 本次没有新实测，不能据此判它更适合。
+完整必需能力映射见 §2，分轮方案见 §3，三种走向详见 §5；本报告不替用户选择。
+
+**已自决（可逆）**：唯一仓库改动仍为已有的本文；按本轮唯一交付物约束不另增 M 报告、不改 PLAN，
+不改 `go.mod` / `app/`。用合成 SSE 服务隔离传输问题，明确不作为真实会话证据；
+新增 R4b 仅是待主线程复核的计划。本次不继续 SQLite 探针、不启动生产移植；`/tmp` 证据清理后需重跑。
+
 ## 2026-11-20 SQLite 访问边界补证（基线 11ce2b3）
 
 指定任务的模板 `new → dev → Xvfb`、点击截图、能力矩阵和迁移方案已在下文交付并推送。
@@ -398,7 +457,7 @@ probe.go:5:2: no required module provides package github.com/egoist/asuka/ui
 | **读会话列表**：`internal/hermes` REST `GET /api/sessions` | `std/http` `http.get` + `r.json<T>()` | ✅ 实测 200 / 3 行 | `hermes REST /api/sessions` PASS |
 | **transcript**：`GET /api/sessions/{id}/messages` | `std/http` + 结构体解码（**注意是对象 `{session_id, messages:[…]}`，不是裸数组**） | ✅ 实测 200 / 2 行 | `hermes transcript` PASS（第一版按数组解，真报 `json: 1:1: expected an array`） |
 | **发送**：hub HTTP；Hermes 直连为官方 JSON-RPC WS | `std/http` 请求 hub，或 `std/websocket` 实现官方协议；`std/command` 仅桌面进程能力，不是 agent 发送方案 | ✅ 历史 hub 真轮次回读 `PROBE_OK`；未知：v0.2 直连 WS 完整发送/审批/中断迁移 | §1.5 / §3.4；当前实现 `sed -n "18,25p" internal/agent/hermes/send.go`。`postJSON` 默认超时不适合长轮次，改 `http.request(timeout:)`，见 §3.4-1 |
-| **流式回复 / 事件**：hub `SSE /api/v1/events`、Hermes `WS /api/ws` | `http.events(url)`（SSE，`for await e in …`）/ `websocket.connect(url)` | ✅ 两条都实测，**且 WS 打的是真 gateway**（不是 fixture） | `hub SSE /api/v1/events` PASS、`hermes real WS /api/ws` PASS（`gateway.ready` → `client.capabilities`） |
+| **流式回复 / 事件**：hub `SSE /api/v1/events`、Hermes `WS /api/ws` | `http.events(url)`（SSE，`for await e in …`）/ `websocket.connect(url)` | ✅ 历史 SSE 连接、真实 WS 握手；✅ 本次 Linux 合成 SSE 续接；未知：完整流式产品行为 | 历史 `hub SSE /api/v1/events` PASS、WS `gateway.ready` → `client.capabilities`；`python3 "$S/runner.py"` 验 Bearer、ID 续接、多行事件和 401。不代表真模型增量渲染/去重/取消已完成 |
 | **Markdown 渲染**（`app/markdown.go` 核心子集） | `std/markdown`：`markdown.View(text) { streaming: … }` | ✅ 已测子集；未知：所有语法、流式边界与交互等价性 | 本轮 `capability.png`；历史 §3.7 的逐项对照。不能仅凭截图宣称整套解析器可直接替换 |
 | **主题 黑/白/灰**（roost `app/theme.go` 三套 token） | ① 语义色（`.background`/`.label`/`.secondaryBackground`）自动跟系统；② `appearance.setColorScheme(.light/.dark/.system)`；③ 自家 token 用 `pub store Theme` + `state` | 🟡 **两档能直接做到，"灰"要自己写一套 token** | `theme-linux-dark.png`（真窗口切到暗色，根底 `#101014`） |
 | **设置页**（roost `app/views_settings.go` 三组 + 逐项说明） | `TextField{bind text:} / Toggle{bind on:} / Segmented(segments:){bind selected:}` + `std/store` 持久化 | ✅ 全部实测（截图 `settings-linux.png`：输入框、secure 输入、开关、三段控件、Save → `saved: http://127.0.0.1:7799 / 0`） | 同上 |
@@ -457,7 +516,8 @@ v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASU
 | **R1** | 只读会话列表窗口：连 hub → 列会话 → 点开看 transcript | `std/http` + `List`/`Scroll`/`screen`（无 agent 数据库回退） | Xvfb 截图里出现真 hub 的会话标题；`asuka test` 一个 test 块绿 | 无（**已跑通**，见 §3.1） |
 | **R2** | 三主题 + 玻璃三层（黑/白/灰、L1/L2/L3） | 语义色 + `Gradient` + `Shadow` + `material` + `appearance.setColorScheme` | 三张截图 + 每层像素色阶计数；**Linux/Android 明确写「不模糊」** | Linux/Android 无真模糊（§2.1）；**已跑通**，见 §3.2 |
 | **R3** | 设置页 + i18n + 持久化 + 三态连接 | `TextField`(secure)/`Toggle`/`Segmented` + `std/store` + `tr.*` + `std/http` + `device.copy` | 三态各一张截图 + Copy 后真剪贴板内容 + `store.json` + 切 zh/white 后重开保持 + **删 store 的负对照** | 无（**已跑通**，见 §3.3） |
-| **R4** | 发送一轮（先复用 hub；官方 WS 直连另验） | `http.request(timeout:)` + `json.encode` + 事件流 | 真 hermes 回一句（**传输层已由 §1.5 的 201 + `PROBE_OK` 证明可行**，R4 要的是窗口里的输入框 + 消息气泡） | 手机/Web 采用网络通道（§2.2）；**`http.postJSON` 无 timeout 参数**，60s 默认值掐掉真模型一轮（§3.4-1）；**已跑通**，见 §3.4 |
+| **R4** | 发送一轮（先复用 hub；官方 WS 直连另验） | `http.request(timeout:)` + `json.encode`，等待完整 HTTP 响应 | 真 hermes 回一句（**传输层已由 §1.5 的 201 + `PROBE_OK` 证明可行**，R4 要的是窗口里的输入框 + 消息气泡） | 手机/Web 采用网络通道（§2.2）；**`http.postJSON` 无 timeout 参数**，60s 默认值掐掉真模型一轮（§3.4-1）；**已跑通**，见 §3.4 |
+| **R4b（待派）** | 增量回复与断线恢复：回复逐段出现，重连后不重复、不丢消息 | `http.events(headers:, reconnect:)` + hub 的事件 ID；错误与取消显式处理 | 真 hub + 真模型长回复；中断网络再接，截图与事件日志对拍最终 transcript；401 在界面可见；关闭窗口后连接退出 | 本次仅 Linux fixture 传输通过；事件归并、真实取消、Web/Android 续接仍待验。审批/Stop 另需独立切片，不合并冒充完成 |
 | **R5** | Markdown 正文 + 工具行折叠 + 搜索 | `std/markdown` + `List` | 截图对比现在的 `app/markdown.go` 输出 | 无（**已跑通**，见 §3.7） |
 | **R6** | 移动端布局（48dp、系统栏避让、两屏导航） | `SafeArea`/`environment()`/`Tabs`/`screen`/`Split` | Android 模拟器截图 | 需真机/模拟器（本机可用，见 §4）；**已跑通**，见 §3.6 |
 | **R7** | Web 构建（hub + `--allow-origin`） | `asuka build -p web` | 真 Chromium 截图 | 必须配 CORS（§2.2）；**已跑通**，见 §3.5 |
