@@ -1,7 +1,7 @@
 # Asuka v0.2 探针结论：能跑，但**不能**直接移植 —— 差在 `asuka/ui` 这一整层没有 Go 等价物
 
-> 本轮（2026-11-19）只做**兼容性探针 + 迁移方案**，没有改 `go.mod`、没有删 `app/`、没有在仓库里新增可执行代码。
-> 探针全部在 `/tmp/asuka-probe-app` 外部完成；唯一进库的文件就是本文。
+> 本文是 M158/M159 的探针报告，M160 起补了 **R1 真跑通**（§3.1）：探针源码现在进库（`probes/asuka-v2-r1/`），
+> 构建与截图仍在 `/tmp` 做。`go.mod` 与 `app/` 始终零改动，`app/` 一行没删。
 
 **第一行结论（按任务书要求）**：**能**在本机跑 v0.2.10（Linux 真窗口 + Xvfb 截图 + Android 模拟器 + 真 Chromium/WASM 都拿到了；
 Linux 侧 18/18 探针 PASS，含**真 gateway WS** 与**真一轮发送 + 回读 `PROBE_OK`**），
@@ -233,7 +233,7 @@ v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASU
 
 | 轮次 | 切片（能在窗口里看见的东西） | 用到的 v0.2 能力 | 判据（真证据） | 阻断项 |
 |---|---|---|---|---|
-| **R1** | 只读会话列表窗口：连 hub → 列会话 → 点开看 transcript | `std/http` + `std/sqlite`(可选) + `List`/`Scroll`/`screen` | Xvfb 截图里出现真 hub 的会话标题；`asuka test` 一个 test 块绿 | 无（本轮已用探针证明这条路通） |
+| **R1** | 只读会话列表窗口：连 hub → 列会话 → 点开看 transcript | `std/http` + `std/sqlite`(可选) + `List`/`Scroll`/`screen` | Xvfb 截图里出现真 hub 的会话标题；`asuka test` 一个 test 块绿 | 无（**已跑通**，见 §3.1） |
 | **R2** | 三主题 + 玻璃三层（黑/白/灰、L1/L2/L3） | 语义色 + `Gradient` + `Shadow` + `material` + `appearance.setColorScheme` | 三张截图 + 每层像素色阶计数；**Linux/Android 明确写「不模糊」** | Linux/Android 无真模糊（§2.1） |
 | **R3** | 设置页 + i18n + 持久化 | `TextField`/`Toggle`/`Segmented` + `std/store` + `tr.*` | 截图 + `store` 落盘文件内容 + 切 zh 后文字变化 | 无 |
 | **R4** | 发送一轮（桌面：hub + 直连；手机：只 hub） | `http.postJSON` / `command.run` + 事件流 | 真 hermes 回一句（**传输层已由 §1.5 的 201 + `PROBE_OK` 证明可行**，R4 要的是窗口里的输入框 + 消息气泡） | 手机无 `command`（§2.2） |
@@ -250,6 +250,69 @@ v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASU
 4. **`asuka test` 的 fake host 没有网络/子进程** —— 现有「喂假 hub」的测试策略要重做。
 5. **gcc 16 编译不过 `std/svg`** —— CI/开发机必须 `CC=clang`（或等上游修）。
 6. **`asuka/ops` 还在** —— 这是唯一能复用的 Go 包，事件编码层不用重写。
+7. **`grow: 1` 会把固定宽度的兄弟栏压扁**（R1 实测）—— 侧栏 `width: 340` 在 1400pt 窗口里只剩 145pt，
+   必须写 `shrink: 0`。这是「声明式布局默认让内容决定尺寸」的直接后果，移植时每个固定栏都要显式加。
+
+### 3.1 R1 已经跑通（本轮真证据）
+
+第一轮报告只证明了「能力在」；本轮把 R1 这个切片**真的做出来并在真窗口里跑**了，源码进库
+（`probes/asuka-v2-r1/`），一条命令可复现（`scripts/asuka-v2-probe.sh`）：
+
+```console
+$ ./scripts/asuka-v2-probe.sh up      # 真 roostd hub（→ 真 hermes 0.23.2）+ CC=clang 构建 + 真 GTK 窗口
+display: :97 (already running)
+hub: http://127.0.0.1:7798 (started, log /tmp/roost-asuka-v2-probe/hub.log)
+  agent:   hermes (list,read,watch,send,interrupt,resume,new,usage,search)
+  hermes:  http://127.0.0.1:9119 (--hermes-url, auth token)
+  service: ok (version 0.23.2, auth_required true)
+build: CC=clang asuka build -p linux (gcc 16 fails std/svg's -Werror; docs/ASUKA-V2.md §1.2)
+window: 2097157 (log /tmp/roost-asuka-v2-probe/app.log)
+
+$ ./scripts/asuka-v2-probe.sh shot 01-list
+shot: docs/probes/asuka-v2-r1/01-list.png (1400x900)
+--- OCR ---
+roost - sessions
+real hub 127.0.0.1:7798 → real hermes
+selected: (none)
+40 sessions
+为 ph4 添加 UI UX 重构 skill          hermes · 27 msgs · unknown
+检查自动迭代任务项目推进情况            hermes · 59 msgs · done
+...
+```
+
+五张截图（`docs/probes/asuka-v2-r1/`）：
+
+| 截图 | 里面是什么 | 它证明了什么 |
+|---|---|---|
+| `01-list.png` (1400×900) | 40 个真会话、中文标题、`hermes · n msgs · status` | `std/http` + `load` + `Scroll` + `for … key` 能列真 hub 的会话 |
+| `02-detail-probe-ok.png` | 右侧 `session 20261119_122151_913ef9` / `user - user_message` / `assistant - assistant_text` / `PROBE_OK` | 点一行 → 读 transcript → 按角色分卡片，全在窗口里 |
+| `03-markdown.png` | 一轮真模型回的 `# Probe heading`、`**bold**`、`- one`、表格、`> quoted` | `std/markdown` 把标记吃掉：OCR 读到 `Probe heading` / `bold and italic and code.` / 表格两行 / 引用，**没有任何 `#`、`**`、`|`** |
+| `04-hub-down.png` (1000×700) | `failed: http://127.0.0.1:7791/api/v1/sessions?…` | hub 不在时不是白屏、不是假数据，是带 URL 的真错误 |
+| `05-narrow.png` (393×873) | 侧栏 145→345pt 后仍与正文两栏共存 | 窄窗不崩；`shrink: 0` 前后的差异就是靠这张图定的 |
+
+`03-markdown.png` 的对照物是一轮真模型（`POST /api/v1/sessions` 要求它原样回一段 Markdown，8.6 s 后
+`transcript` 里 `assistant` 就是那段原文），不是手写夹具 —— 也就是说这条链路
+「真 hub → 真模型 → 真窗口渲染」是通的。
+
+**`asuka test`（fake host，无网络）两条绿**：
+
+```console
+$ ./scripts/asuka-v2-probe.sh test
+ok   without native code the list reports why it cannot load
+ok   an injected loader renders rows, and picking one selects it
+ok   2 tests passed in 0.03s
+```
+
+第二条是给 R1 定的测试写法：组件暴露 `prop loader: async fn() throws -> [Session]`，测试注入一个
+纯函数就能断言「列表 → 行 → 选中」整条链 —— 这正是阻断项 4（fake host 无网络）的通用解法，
+可以照搬到 `app2/` 的每一个数据视图。
+
+**R1 顺带撞到的两个真问题**（已修，写进阻断项 7 与 §3.1）：
+
+1. `width: 340` 的侧栏被 `grow: 1` 的正文栏压到 **145pt**（1400pt 窗口里侧栏只剩 1/10）。
+   修法是 `shrink: 0`。这条在 Go/asuka v0.1 的 flex 里不是默认行为，移植时每个固定栏都会踩。
+2. `asuka test` 里 `load` 一定进 `.failed`（`unsupported: no native code here (std/http)`），
+   所以「用假 hub 喂真视图」的旧测试策略在 v0.2 里**必须**改成注入 loader（如上）。
 
 ---
 
@@ -361,6 +424,30 @@ PATH=<zig>:$PATH asuka build -p web && (cd dist/web && python3 -m http.server 87
 ```
 
 探针工程、截图、结果文件都留在 `/home/tar/.cache/roost-asuka-v2/`（不进仓库）。
+
+### 6.1 R1 的复现（本轮起探针源码进库）
+
+`probes/asuka-v2-r1/`（`app.asuka` + `asuka.toml`）与 `scripts/asuka-v2-probe.sh` 是 R1 的可复核形态：
+源码在仓库里，构建与截图在 `/tmp` 里做，`app/` 与 `go.mod` 零改动。
+
+```bash
+# 一条命令跑完整条链（真 hub → 真 hermes → 真窗口）
+ASUKA_BIN=/tmp/asuka-v0210/asuka ./scripts/asuka-v2-probe.sh up
+./scripts/asuka-v2-probe.sh shot 01-list
+./scripts/asuka-v2-probe.sh pick 'PROBE_OK reply'    # 点一行（按 OCR 定位，不假设行高）
+ROOST_PROBE_OPEN=<session id> ./scripts/asuka-v2-probe.sh up   # 直接打开某个会话（中文标题 OCR 不可靠）
+./scripts/asuka-v2-probe.sh test                      # asuka test（fake host）
+./scripts/asuka-v2-probe.sh down                      # 收干净
+
+# 失败态：hub 不在时窗口要说话（不是白屏）
+HUB_PORT=7791 ./scripts/asuka-v2-probe.sh up && ./scripts/asuka-v2-probe.sh shot 04-hub-down
+
+# 行定位器的单测（5 条，含「正文区的同名文字不算行」）
+python3 -m unittest scripts/test_asuka_v2_probe.py -v
+```
+
+脚本的每一条路径都在本机真跑过；`pick` 用的是 OCR 框（`scripts/asuka-v2-probe/locate_row.py`），
+因为行高随标题换行变化，固定行距会点错会话（这是本轮真实踩到的，不是假想）。
 
 ---
 

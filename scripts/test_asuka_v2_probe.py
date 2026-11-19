@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Unit tests for scripts/asuka-v2-probe/locate_row.py (the probe's row locator).
+
+The probe's sidebar rows are as tall as their titles need, so a fixed row pitch
+clicks the wrong session. locate_row.py reads tesseract's TSV boxes instead. These
+tests pin the three cases that made the fixed pitch wrong:
+
+  1. a phrase spread over one OCR line is matched as a phrase (not word-by-word);
+  2. a wrapped title never matches as one line, so the first word is used;
+  3. anything outside the sidebar (the transcript) is never a row.
+
+    python3 -m unittest scripts/test_asuka_v2_probe.py -v
+"""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LOCATOR = os.path.join(HERE, "asuka-v2-probe", "locate_row.py")
+HEADER = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+
+
+def word(left, top, width, height, text, line=1, conf=90):
+    return "5\t1\t0\t0\t%d\t1\t%d\t%d\t%d\t%d\t%d\t%s\n" % (line, left, top, width, height, conf, text)
+
+
+class LocateRow(unittest.TestCase):
+    def run_locator(self, tsv, want, *extra):
+        with tempfile.NamedTemporaryFile("w", suffix=".tsv", delete=False) as f:
+            f.write(HEADER + tsv)
+            path = f.name
+        try:
+            return subprocess.run(
+                [sys.executable, LOCATOR, path, want, *extra],
+                capture_output=True, text=True,
+            )
+        finally:
+            os.unlink(path)
+
+    def test_a_phrase_on_one_line_is_matched_as_a_phrase(self):
+        # "PROBE_OK reply" is one title; its two words are two OCR words.
+        tsv = word(26, 506, 55, 12, "PROBE_OK") + word(97, 506, 40, 12, "reply")
+        r = self.run_locator(tsv, "PROBE_OK reply")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        # left = min, top = min, width = span to the right edge, height = bottom - top
+        self.assertEqual(r.stdout.strip(), "26 506 111 12")
+
+    def test_a_wrapped_title_falls_back_to_its_first_word(self):
+        # A long title wraps: no single OCR line holds the whole phrase.
+        tsv = (word(26, 261, 60, 12, "Reply", line=1)
+               + word(26, 277, 70, 12, "PROBE_OK", line=2)
+               + word(26, 310, 60, 12, "Other", line=3))
+        r = self.run_locator(tsv, "Reply with PROBE_OK")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "26 261 60 12")
+
+    def test_the_transcript_side_is_never_a_row(self):
+        # The same words appear in the transcript (x >= 340); clicking there
+        # would click the message, not the session.
+        tsv = word(400, 506, 55, 12, "PROBE_OK") + word(470, 506, 40, 12, "reply")
+        r = self.run_locator(tsv, "PROBE_OK reply")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stdout.strip(), "")
+
+    def test_sidebar_width_is_configurable(self):
+        # A narrow window shrinks the sidebar; the split is then not at 340.
+        tsv = word(200, 300, 55, 12, "PROBE_OK")
+        self.assertEqual(self.run_locator(tsv, "PROBE_OK").returncode, 0)
+        r = self.run_locator(tsv, "PROBE_OK", "--sidebar-width", "150")
+        self.assertEqual(r.returncode, 1, "x=200 is outside a 150pt sidebar")
+
+    def test_an_unknown_title_exits_nonzero_without_clicking(self):
+        tsv = word(26, 100, 40, 12, "something")
+        r = self.run_locator(tsv, "nothing here")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stdout.strip(), "")
+
+
+if __name__ == "__main__":
+    unittest.main()
