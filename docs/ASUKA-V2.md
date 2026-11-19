@@ -2,8 +2,13 @@
 
 > 本文是 M158/M159 的探针报告，M160 起补了 **R1 真跑通**（§3.1），M161 补了 **R2 真跑通**（§3.2，三主题 +
 > 玻璃三层，含负对照），M162 补了 **R3 真跑通**（§3.3，设置页 + i18n + 持久化 + 三态连接，含删 store 的负对照）；
-> 探针源码现在进库（`probes/asuka-v2-r{1,2,3}/`），构建与截图仍在 `/tmp` 做。
-> `go.mod` 与 `app/` 始终零改动，`app/` 一行没删。
+> M163 补了 **R4 真跑通**（§3.4，打字 → 发送 → 回复落气泡）；M164 补了 **R7**（§3.5，真 Chromium + 真 Android）；
+> M165 补了 **R6**（§3.6，手机 SafeArea / 48dp / 两屏）；M166 补了 **R5 真跑通**（§3.7，Markdown 与
+> `app/markdown.go` 逐项对照 + 工具行折叠 + Copy 逐字节 + 搜索）。
+> 探针源码现在进库（`probes/asuka-v2-r{1,2,3,4,5,6,7}/`），构建与截图仍在 `/tmp` 做。
+> `go.mod` 零改动、`app/` 的生产代码零改动（R5 只加了一个**测试**文件
+> `app/markdown_parity_test.go` + `app/testdata/`：它是「v0.2 的 Markdown vs roost 自己的渲染器」
+> 这条对照的判据来源，见 §3.7），`app/` 一行没删。
 
 **第一行结论（按任务书要求）**：**能**在本机跑 v0.2.10（Linux 真窗口 + Xvfb 截图 + Android 模拟器 + 真 Chromium/WASM 都拿到了；
 Linux 侧 18/18 探针 PASS，含**真 gateway WS** 与**真一轮发送 + 回读 `PROBE_OK`**），
@@ -239,7 +244,7 @@ v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASU
 | **R2** | 三主题 + 玻璃三层（黑/白/灰、L1/L2/L3） | 语义色 + `Gradient` + `Shadow` + `material` + `appearance.setColorScheme` | 三张截图 + 每层像素色阶计数；**Linux/Android 明确写「不模糊」** | Linux/Android 无真模糊（§2.1）；**已跑通**，见 §3.2 |
 | **R3** | 设置页 + i18n + 持久化 + 三态连接 | `TextField`(secure)/`Toggle`/`Segmented` + `std/store` + `tr.*` + `std/http` + `device.copy` | 三态各一张截图 + Copy 后真剪贴板内容 + `store.json` + 切 zh/white 后重开保持 + **删 store 的负对照** | 无（**已跑通**，见 §3.3） |
 | **R4** | 发送一轮（桌面：hub + 直连；手机：只 hub） | `http.request(timeout:)` + `json.encode` + 事件流 | 真 hermes 回一句（**传输层已由 §1.5 的 201 + `PROBE_OK` 证明可行**，R4 要的是窗口里的输入框 + 消息气泡） | 手机无 `command`（§2.2）；**`http.postJSON` 无 timeout 参数**，60s 默认值掐掉真模型一轮（§3.4-1）；**已跑通**，见 §3.4 |
-| **R5** | Markdown 正文 + 工具行折叠 + 搜索 | `std/markdown` + `List` | 截图对比现在的 `app/markdown.go` 输出 | 无（`std/markdown` 比自研强） |
+| **R5** | Markdown 正文 + 工具行折叠 + 搜索 | `std/markdown` + `List` | 截图对比现在的 `app/markdown.go` 输出 | 无（**已跑通**，见 §3.7） |
 | **R6** | 移动端布局（48dp、系统栏避让、两屏导航） | `SafeArea`/`environment()`/`Tabs`/`screen`/`Split` | Android 模拟器截图 | 需真机/模拟器（本机可用，见 §4）；**已跑通**，见 §3.6 |
 | **R7** | Web 构建（hub + `--allow-origin`） | `asuka build -p web` | 真 Chromium 截图 | 必须配 CORS（§2.2）；**已跑通**，见 §3.5 |
 | **R8** | 把 `uitest` 断言搬到 `asuka test`（8,513 行 → Asuka test 块） | `mount/tap/expect` | `asuka test` 全绿；覆盖度对照表 | fake host 无网络（§2.3-1） |
@@ -734,8 +739,101 @@ R6_WIDE=PASS
 3. **`Button` 没有 `on layout`**（它只有 `press`）。量一个按钮的框要在外面套一层不带外观的
    `View` —— 这一层不产生额外原生视图，但它是量尺寸的唯一接缝。
 
-**没做的**：R5（Markdown + 搜索）与 R8（把 `uitest` 搬到 `asuka test`）仍未跑；
+**没做的**：R8（把 `uitest` 搬到 `asuka test`）仍未跑；
 macOS / iOS / Windows 没跑；`SafeArea` 在 Web 上的 `env(safe-area-inset-*)` 没验。
+
+### 3.7 R5 已经跑通：Markdown 正文 + 工具行折叠 + 搜索（本轮真证据）
+
+R1–R4 证的是「读得进来 / 画得出 / 设置页 / 发送」；R5 证的是 roost **右栏**本身：
+正文按 Markdown 渲染、工具行折成一行可展开、搜索走 hub。三面各自有机器判据，没有一条靠看图。
+
+**① Markdown：与 `app/markdown.go` 逐项对照（不是「看起来差不多」）**
+
+对照物是文本，不是像素。`app/testdata/markdown-parity.md` 是同一份文档；
+`go test ./app -run TestMarkdownParityDump` 把它喂给 roost **自己的**渲染器，
+导出上屏的可见文本（`visibleBlocks(parseMarkdown(...))`，S1 那轮的判据函数），
+v0.2 窗口则用 `std/markdown` 渲染同一份文件。`scripts/asuka-v2-probe/md_parity.py`
+按「词序」比对两边：
+
+```console
+$ ./scripts/asuka-v2-probe.sh r5-parity
+oracle: 13 lines from app/markdown.go
+  | Summary
+  | A bold word, an italic one, inline code, gone and a link.
+  | • one thing
+  ...
+  Summary                                                    ok
+  A bold word, an italic one, inline code, gone and a link.  ok (ocr 0.95)
+  • one thing                                                ok
+  • two things                                               ok
+  1. first                                                   ok
+  2. second                                                  ok
+  ☑ done                                                     ok
+  ☐ todo                                                     ok
+  quoted line                                                ok
+  echo hello-from-markdown                                   ok
+  name   value                                               ok
+  ─────  ─────                                               drawing, skipped
+  alpha  1                                                   ok
+  beta   22                                                  ok
+  syntax on screen: none
+parity: every construct roost renders is on the v0.2 screen too
+```
+
+`ok (ocr 0.95)` 那行是容差，不是放水：strikethrough 的 10pt 字被 OCR 读成 `geRe`，
+所以未逐词命中的行再按 difflib 相似度 ≥0.8 复核，且**单独标出**——渲染器真吞掉一个词
+就掉到 `MISSING (closest 0.29)`（下面那条 `beta 22` 第一次就是这么红的，原因是窗口比文档矮，
+表格末行在折线以下，于是加了第二张滚动后的截图）。
+
+**② 工具行折叠：折起来时正文一个字节都不在屏上**
+
+真会话 `20261119_134631_a75c1b26`（49 条事件、37 条可折叠、最大一条 89,581 字符）：
+
+```console
+$ ./scripts/asuka-v2-probe.sh r5-shot
+events: 49
+foldable: 37
+biggest: skill_view 89581
+shot: docs/probes/asuka-v2-r5/01-transcript.png
+ocr: matches /skill_view/
+largest tool body on the wire: skill_view (89581 chars)
+ocr: does not say /success.:\s*true/     ← 折起来时屏上没有正文
+shot: docs/probes/asuka-v2-r5/02-fold-open.png
+ocr: matches /output . 89,581 chars/     ← 点开后是 roost 的标题形状（字符数分组）
+clipboard: 89708 bytes, starts: {"success": true, "name": "design-taste-frontend", …
+clipboard == the wire's body, byte for byte (89581 chars)
+```
+
+最后一行是 Copy 的判据：`device.copy` 把正文放进 X11 剪贴板，`xclip` 从**另一个进程**
+读回来，与 hub 的 transcript 原文**逐字节**相等（89,581 字符 / 89,708 字节，
+不是屏幕上那一屏）。标题里的 `89,581` 与 `internal/ui.CodeHeading` 的分组规则一致。
+
+**③ 搜索：走 hub 的 `/api/v1/search`，失败给 hub 的原话**
+
+```console
+$ ./scripts/asuka-v2-probe.sh r5-shot   # 续
+shot: docs/probes/asuka-v2-r5/03-search.png
+ocr: matches /[0-9]+ hits for ph4/
+shot: docs/probes/asuka-v2-r5/04-search-refused.png
+search failed: GET search - 401: {"error":{"code":"unauthorized","message":"missing or invalid bearer token"}}
+ocr: matches /search failed: GET search . 401/
+```
+
+**本轮撞到并修掉的四个真问题**（都会原样出现在移植里）：
+
+1. **`▸` / `▾` 折箭 OCR 读不出来**（100% 下读成 `*`、`«`、`»`、`7`、`v`，随背景变）。
+   判据不能写「屏上有 ▸」；要么断言名字、要么给 `locate_row.py` 加 `--word`
+   与 `--index`（见 3）。字形是画，名字才是字。
+2. **点一行文字的「中心」会点到旁边的控件**：`output · 89,581 chars   Copy` 是**一行**，
+   按行框点中心点到了标题，剪贴板一直是空的（第一版就这么红的）。`locate_row.py --word`
+   按 OCR 的单词框点，`Copy` 的框是 36×14，点它才对。
+3. **同一个标签在屏上出现多次**：37 条折叠里有 4 条都叫 `skill_view`，点第一条打开的是
+   848 字符那条。`--index N` 按阅读顺序取第 N 个，紧随其后的字符数断言保证点错会立刻红。
+4. **`max()` 按字符串比大小**：`want = max(texts)` 取到的是字典序最大的正文（47,099），
+   不是最长的（89,581），于是「剪贴板 == 线上原文」这条断言红在一个假差异上。要 `key=len`。
+
+**没做的**：Web / Android 上的 R5 没跑（`std/markdown` 三端是同一份 md4c，但没实测）；
+流式（`streaming: writing`）没接 SSE；R8（`uitest` → `asuka test`）仍欠。
 
 ## 4. 本机实测覆盖（三端都真跑了）
 
@@ -748,6 +846,7 @@ macOS / iOS / Windows 没跑；`SafeArea` 在 Web 上的 `env(safe-area-inset-*)
 | **Android（R7，整窗）** | `scripts/asuka-v2-probe.sh r7-android`：真模拟器 + `adb input` | ✅ 同一份源码装上并跑完一轮，`42` 上屏、线上对拍一致（§3.5） |
 | **Android（R6，布局）** | `scripts/asuka-v2-probe.sh r6-android && … r6-shot && … r6-control`：真模拟器 + `uiautomator` 框 + `dumpsys` inset | ✅ `R6_ANDROID=PASS`（composer 下缘 1761 < 手势条 1788、Send 242×132px）、负对照 `R6_CONTROL=PASS`（R7 源码同一判据红 101px）（§3.6） |
 | **Linux（R6，负对照）** | `scripts/asuka-v2-probe.sh r6-wide`：真 GTK 窗口 | ✅ `R6_WIDE=PASS`：同一份源码在宽窗口仍是两栏（§3.6） |
+| **Linux（R5，读面）** | `scripts/asuka-v2-probe.sh r5-shot` / `r5-parity`：真 hub + 真 GTK 窗口 | ✅ 折叠/展开/Copy 逐字节/搜索 200 与 401 四张截图；Markdown 14 行对照 13 ok + 1 drawing、语法零上屏（§3.7） |
 
 Android 侧的具体结论（`run-as … cat files/results.txt`）：
 

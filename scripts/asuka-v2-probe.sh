@@ -22,6 +22,10 @@
 #   scripts/asuka-v2-probe.sh r4       # build the R4 probe (composer + send + reply)
 #   scripts/asuka-v2-probe.sh r4-shot  # real model: type, send, reply as a bubble
 #   scripts/asuka-v2-probe.sh r4-test  # asuka test of the R4 probe
+#   scripts/asuka-v2-probe.sh r5       # build the R5 probe (markdown + fold + search)
+#   scripts/asuka-v2-probe.sh r5-shot  # real hub + real window: fold, Copy, search
+#   scripts/asuka-v2-probe.sh r5-parity # same .md: v0.2 screen vs app/markdown.go
+#   scripts/asuka-v2-probe.sh r5-test  # asuka test of the R5 probe
 #   scripts/asuka-v2-probe.sh r7       # build the R7 probe for the web (needs Zig)
 #   scripts/asuka-v2-probe.sh r7-shot  # real Chromium + real hub + real model, 5 shots
 #   scripts/asuka-v2-probe.sh r7-test  # asuka test of the R7 probe
@@ -375,6 +379,8 @@ cmd_r2_test() {
 # shellcheck source=asuka-v2-probe/r7.sh
 . "$REPO/scripts/asuka-v2-probe/r7.sh"
 . "$REPO/scripts/asuka-v2-probe/r6.sh"
+# shellcheck source=asuka-v2-probe/r5.sh
+. "$REPO/scripts/asuka-v2-probe/r5.sh"
 
 case "${1:-}" in
   up) cmd_up ;;
@@ -387,6 +393,10 @@ case "${1:-}" in
   r4) cmd_r4 ;;
   r4-shot) cmd_r4_shot ;;
   r4-test) cmd_r4_test ;;
+  r5) cmd_r5 ;;
+  r5-shot) cmd_r5_shot ;;
+  r5-parity) cmd_r5_parity ;;
+  r5-test) cmd_r5_test ;;
   r7) cmd_r7 ;;
   r7-shot) cmd_r7_shot ;;
   r7-test) cmd_r7_test ;;
@@ -400,6 +410,6 @@ case "${1:-}" in
   shot) shift; cmd_shot "${1:-window}" ;;
   pick) shift; cmd_pick "${1:-}" ;;
   test) cmd_test ;;
-  down) cmd_down; stop_r2; stop_r3; stop_r4; stop_r7; stop_r6 ;;
+  down) cmd_down; stop_r2; stop_r3; stop_r4; stop_r7; stop_r6; stop_r5 ;;
   *) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
