@@ -1,6 +1,74 @@
 v0.2 探针结论：能在本机跑 + 差正式 UI 移植与逐端验收；不能直接升级 Go UI API。
 
-## 2026-11-19 本轮复核（基线 e052bc1；只交探针与方案）
+## 2026-11-20 收口验收（北京时间；基线 ca07fc7）
+
+这份报告、能力矩阵及 R1–R8 探针在开工时已经存在。本次给模板补齐**真窗口点击 Add 后计数从 0 到 1**
+的证据，保留既有能力与迁移评估，不把历史切片重新申报为本次成果，也不进入生产移植。
+仓库唯一差异为本文；`go.mod` 仍锁 v0.1.1，`app/` 未修改。
+
+本次证据目录为 `/tmp/roost-asuka-v2-20261120-af99y87n`，下面记为 `$V`；
+后文 2026-11-19 复核中的 `$E` 仍指其原证据目录。所有历史数字与 PASS 均只适用于各自记录的版本。
+
+### 本次实跑：模板启动、点击、截图
+
+`/tmp/asuka-probe-app` 已有旧探针，直接 `new` 返回 `is not empty`。将旧目录临时移到 `$V` 保全，
+用指定 CLI 在原路径生成全新模板，再把新模板放入 `$V/template-app` 并恢复旧目录。
+没有安装依赖、覆盖旧 CLI 或修改 agent 配置。实际命令与输出如下（完整输出见 `$V/new.log`、`dev.log`）：
+
+```console
+$ /tmp/asuka-v0210/asuka new /tmp/asuka-probe-app
+asuka: made /tmp/asuka-probe-app
+$ V=/tmp/roost-asuka-v2-20261120-af99y87n
+$ python3 "$V/runner.py"
+READY /tmp/roost-asuka-v2-20261120-af99y87n
+INTERACTION_CAPTURED /tmp/roost-asuka-v2-20261120-af99y87n/template-after.png
+$ cat "$V/dev.log"  # 以下摘录 asuka 状态行，完整警告保留在原文件
+asuka: template-app on this computer
+asuka: compiled in 6.4 ms
+asuka: the player built and started in 0.9s
+asuka: watching for changes (Ctrl-C to stop)
+asuka: linux (desktop) connected
+asuka: running (loaded in 13 ms)
+$ /tmp/asuka-v0210/asuka test "$V/template-app"
+ok   Add counts
+ok   1 test passed in 24.01s
+```
+
+`runner.py` 用 `Xvfb -displayfd` 分配独立显示，去除子进程代理环境，设置 `CC=clang` 和隔离的
+`XDG_CONFIG_HOME` / `XDG_DATA_HOME`，然后执行
+`dbus-run-session -- /tmp/asuka-v0210/asuka dev "$V/template-app"`。
+它等待 `asuka: running`，先截图，再执行 `xdotool mousemove 400 367 click 1`，等一秒再截图，
+最后清理自身进程组。坐标来自本模板 1280×900 的实拍画面，仅适用于这份探针。
+
+- [点击前：计数 0](</tmp/roost-asuka-v2-20261120-af99y87n/template-before.png>)。
+- [点击后：计数 1](</tmp/roost-asuka-v2-20261120-af99y87n/template-after.png>)。
+- 原始进程树 `processes.txt`：CLI PID 2872156 → `asuka-host` PID 2872208；点击退出码 0 见 `interaction.log`。
+- `cleanup.json` 确认本次两个进程组均已退出；`sha256.json` 保存截图、日志与 runner 的摘要。
+
+两张截图均已查看：原生 GTK 窗口、Add 按钮与计数可见。首次手动取点击后截图时，
+runner 的等待时限已结束，`import` 报 `unable to open X server :0`；这一尝试不算交互成功。
+上述有效截图来自把点击与截图纳入同一 runner 生命周期后的完整实跑。
+日志仍有 DBus/AT-SPI、Xvfb DRI3 警告，不能据此认定无障碍或 GPU 验收通过。
+
+### 能力与决策的证据边界
+
+必需的现状映射与证据见 §2（SQLite、transcript、发送、Markdown、主题/玻璃、设置、zh/en、移动端、Web），
+分轮切片及阻断项见 §3，三种走向的事实依据见 §5。SQLite 的 ✅ 仅来自 `/tmp` 自建合成库，
+绝不表示允许读取 agent 的 `state.db`。本次未重跑历史网络/模型、Android/Web 或能力探针；
+`command.run` 桌面可用也不构成 agent 发送方案，手机/Web 的发送仍需 hub HTTP 或经过验证的官方 HTTP/WS。
+Linux/Android 真背景模糊、全量样式与测试迁移仍有缺口，MyGo 仍只有资料依据。
+
+**本次门禁**（原文见 `$V/go-{build,vet,test}.log`、`gates.json`）：
+`go build ./...` rc=0（6.03s），`go vet ./...` rc=0（0.45s），
+`go test -count=1 ./...` rc=0（12.13s）；`rg -n 'state.db' app internal cmd` 无匹配（0 引用）。
+
+**已自决（可逆）**：按本轮唯一交付物限制只更新已有报告，外部运行源码、日志和截图保留在 `/tmp`，
+不另增 M 报告、不改 PLAN、不重做 R1–R8。临时证据被清理后需按 runner 重跑。
+本任务以探针及方案交付收口；后续生产移植需主线程复核后另派，不自动选择继续移植、留 v0.1.1 或换 MyGo。
+
+---
+
+## 2026-11-19 历史复核（基线 e052bc1；只交探针与方案）
 
 开工时本文及 R1–R8 探针已经存在，故保留历史，不再重做整组切片。**本轮只修改本文件**，
 未改 `go.mod`、`app/` 或既有探针；不新增 M 报告、不推进排队功能。
@@ -266,7 +334,7 @@ probe.go:5:2: no required module provides package github.com/egoist/asuka/ui
 | `colors.Hex/RGBA` | 颜色字面量 `#7c3aed`、`#7c3aed80`、语义色 `.accent`/`.label` | ✅ | `asuka guide` 297 |
 | `uitest.Mount/Expect/Tap` 256 处 | Asuka `test "…" { let app = mount(X()); app.tap("…"); app.expect("…") }` + `asuka test` | 🟡 **断言写法换掉**，且 fake host 里 `std/http`/`std/command` 一律 `unsupported` | 探针里的 `test` 块真跑过：`ok 1 test passed in 3.24s`；`asuka test` 输出里 `std/http GET … unsupported: no native code here` |
 | `asuka/host/fake`（2 处测试） | 同上（`asuka test` 自带 fake host） | 🟡 | 同上 |
-| `asuka/ops` 19 处（事件/属性编码） | **不变** | ✅ | `/tmp/asuka-uiprobe` `go run` |
+| `asuka/ops` 19 处（历史计数；事件/属性编码） | 包仍存在，仅动作编码层 | ✅ 包存在；未知：现有调用和操作码的完整兼容性 | 历史 `/tmp/asuka-uiprobe` `go run`；不能由包名存在推出 Go UI 可兼容 |
 | **读 `state.db` 列会话**（能力问题；roost 当前走官方 API，D0 禁读 agent 库） | `std/sqlite` 的 `sqlite.open` + `db.query` | ✅ 合成库查询可行；❌ agent 库直读不属于 roost 方案 | 本轮 `$E/results.txt`：`PASS sqlite synthetic rows=2`；库为 `$E/state.db`；生产源码 0 引用。Android 外部绝对路径受沙箱限制，见 §4 |
 | **读会话列表**：`internal/hermes` REST `GET /api/sessions` | `std/http` `http.get` + `r.json<T>()` | ✅ 实测 200 / 3 行 | `hermes REST /api/sessions` PASS |
 | **transcript**：`GET /api/sessions/{id}/messages` | `std/http` + 结构体解码（**注意是对象 `{session_id, messages:[…]}`，不是裸数组**） | ✅ 实测 200 / 2 行 | `hermes transcript` PASS（第一版按数组解，真报 `json: 1:1: expected an array`） |
@@ -1060,14 +1128,14 @@ FAIL hermes REST /api/sessions ← 400 Invalid Host header（§2.3-2）
 ### A. 继续移植（重写成 Asuka）
 
 **支持**：
-- 本机三端（Linux 真窗口 / Android 模拟器 / Web 真 Chromium）全部跑通，**Linux 侧 18/18** 能力探针 PASS（含真 gateway WS 与真一轮发送）—— 基础设施不是问题。
+- 历史三端探针（Linux 真窗口 / Android 模拟器 / Web 真 Chromium）跑通，**Linux 侧 18/18** 能力探针 PASS（含真 gateway WS 与真一轮发送）；结论限于被测切片。
 - 数据面几乎一对一：`std/http`（含 SSE/流式）、`std/websocket`、`std/sqlite`（可读外部库文件）、`std/command`（桌面）、`std/store`。
 - `std/markdown` 已渲染被测子集；`i18n` 有 zh/en 与运行时切换；黑/白/灰需要自有 token，原生 material 不能保证各端真模糊。
 - **四个产品切片已在 v0.2 上真跑通**（R1 列表+transcript、R2 三主题+玻璃、R3 设置页+i18n、R4 发送+气泡），
   累计 15 张真窗口截图，每张都过 OCR 断言。也就是说「roost 的四个主界面在 v0.2 上是什么样」现在有答案，不是推测。
 - **R7 把「一份源码三端」从推测变成了事实**：同一个窗口（不是能力探针）在真 Chromium 与真 Android 模拟器上
   都跑完了「列表 → 打开 → 打字 → 发送 → 回复」。这证明 v0.2 探针的跨端可行性；v0.1.1 已有 Web/Android 交付，不能据此宣称旧版做不到。
-- `asuka/ops` 还活着，事件/属性编码层零改动。
+- `asuka/ops` 包仍存在，但不能据此认定操作码兼容或减少 UI 改写量。
 - 分发面变大：v0.2 一条命令出 linux/mac/windows/android/web/ios，`[bin]` 还能把 `roostd` 打进桌面 App（本轮实测 Go helper 真跑）。
 
 **代价**：
@@ -1091,7 +1159,7 @@ FAIL hermes REST /api/sessions ← 400 Invalid Host header（§2.3-2）
 
 **代价**：
 - 继续被 v0.1.x 线锁住（`scripts/asuka-cli.sh` 的 Linux 断裂绕过要继续维护）。
-- 移动端/Web 的构建体验不会改善（v0.2 的 Android 一条命令、Web 要 zig 这两点是真提升）。
+- 留在 v0.1.1 不会自动获得 v0.2 的语言与构建流程；尚未对两版构建速度、稳定性或维护成本做同条件比较。
 
 ### C. 换 MyGo
 
