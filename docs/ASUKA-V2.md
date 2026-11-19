@@ -1,6 +1,7 @@
 # Asuka v0.2 探针结论：能跑，但**不能**直接移植 —— 差在 `asuka/ui` 这一整层没有 Go 等价物
 
-> 本文是 M158/M159 的探针报告，M160 起补了 **R1 真跑通**（§3.1）：探针源码现在进库（`probes/asuka-v2-r1/`），
+> 本文是 M158/M159 的探针报告，M160 起补了 **R1 真跑通**（§3.1），M161 补了 **R2 真跑通**（§3.2，三主题 +
+> 玻璃三层，含负对照）；探针源码现在进库（`probes/asuka-v2-r1/`、`probes/asuka-v2-r2/`），
 > 构建与截图仍在 `/tmp` 做。`go.mod` 与 `app/` 始终零改动，`app/` 一行没删。
 
 **第一行结论（按任务书要求）**：**能**在本机跑 v0.2.10（Linux 真窗口 + Xvfb 截图 + Android 模拟器 + 真 Chromium/WASM 都拿到了；
@@ -234,7 +235,7 @@ v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASU
 | 轮次 | 切片（能在窗口里看见的东西） | 用到的 v0.2 能力 | 判据（真证据） | 阻断项 |
 |---|---|---|---|---|
 | **R1** | 只读会话列表窗口：连 hub → 列会话 → 点开看 transcript | `std/http` + `std/sqlite`(可选) + `List`/`Scroll`/`screen` | Xvfb 截图里出现真 hub 的会话标题；`asuka test` 一个 test 块绿 | 无（**已跑通**，见 §3.1） |
-| **R2** | 三主题 + 玻璃三层（黑/白/灰、L1/L2/L3） | 语义色 + `Gradient` + `Shadow` + `material` + `appearance.setColorScheme` | 三张截图 + 每层像素色阶计数；**Linux/Android 明确写「不模糊」** | Linux/Android 无真模糊（§2.1） |
+| **R2** | 三主题 + 玻璃三层（黑/白/灰、L1/L2/L3） | 语义色 + `Gradient` + `Shadow` + `material` + `appearance.setColorScheme` | 三张截图 + 每层像素色阶计数；**Linux/Android 明确写「不模糊」** | Linux/Android 无真模糊（§2.1）；**已跑通**，见 §3.2 |
 | **R3** | 设置页 + i18n + 持久化 | `TextField`/`Toggle`/`Segmented` + `std/store` + `tr.*` | 截图 + `store` 落盘文件内容 + 切 zh 后文字变化 | 无 |
 | **R4** | 发送一轮（桌面：hub + 直连；手机：只 hub） | `http.postJSON` / `command.run` + 事件流 | 真 hermes 回一句（**传输层已由 §1.5 的 201 + `PROBE_OK` 证明可行**，R4 要的是窗口里的输入框 + 消息气泡） | 手机无 `command`（§2.2） |
 | **R5** | Markdown 正文 + 工具行折叠 + 搜索 | `std/markdown` + `List` | 截图对比现在的 `app/markdown.go` 输出 | 无（`std/markdown` 比自研强） |
@@ -313,6 +314,81 @@ ok   2 tests passed in 0.03s
    修法是 `shrink: 0`。这条在 Go/asuka v0.1 的 flex 里不是默认行为，移植时每个固定栏都会踩。
 2. `asuka test` 里 `load` 一定进 `.failed`（`unsupported: no native code here (std/http)`），
    所以「用假 hub 喂真视图」的旧测试策略在 v0.2 里**必须**改成注入 loader（如上）。
+
+### 3.2 R2 已经跑通：三主题 + 玻璃三层（本轮真证据）
+
+R1 证明了「数据能读进来」；R2 证明的是**像素能不能做出来** —— 这是决定「继续移植 / 暂缓 / 换 MyGo」
+最关键的一条，因为 roost 的视觉契约（三套同名 token + L1/L2/L3 玻璃）是它的产品差异点，
+如果 v0.2 画不出来，移植出来的就不是 roost。
+
+探针源码 `probes/asuka-v2-r2/`（`app.asuka` 401 行 + `asuka.toml`），三套色板的**每个 hex 逐字抄自
+`app/theme.go` 的 `blackPalette` / `whitePalette` / `grayPalette`**，三层玻璃的 alpha/圆角/高光/暗角
+逐字抄自 `glassPane` / `glassCard` / `glassLiquid` —— 对比的是「同一套数字在 v0.2 上画出来是什么样」，
+不是我另编一套好看的配色。
+
+```console
+$ ./scripts/asuka-v2-probe.sh r2        # CC=clang asuka build -p linux（真 GTK 窗口）
+$ ./scripts/asuka-v2-probe.sh r2-shot   # 三主题各一张 + 每层色阶计数 + 负对照
+shot: docs/probes/asuka-v2-r2/01-black.png (1400x900)
+  L1 band 20..314 y 145..875 rows=575 steps=11 top=#2c2c2c bottom=#0b0b0d
+  L2 band 1290..1370 y 244..350 rows=106 steps=13 top=#2d2d2e bottom=#0d0d0d
+  L3 band 352..360 y 372..402 rows=30 steps=12 top=#7a7a7a bottom=#adadae
+shot: docs/probes/asuka-v2-r2/02-white.png (1400x900)
+  L1 band 20..314 y 145..875 rows=575 steps=14 top=#fdfdfd bottom=#dcdcdc
+  L2 band 1290..1370 y 244..350 rows=106 steps=10 top=#fbfbfb bottom=#dedede
+  L3 band 352..360 y 372..402 rows=30 steps=13 top=#b5b5b5 bottom=#535353
+shot: docs/probes/asuka-v2-r2/03-gray.png (1400x900)
+  L1 band 20..314 y 145..875 rows=574 steps=12 top=#4a4a4e bottom=#29292c
+  L2 band 1290..1370 y 244..350 rows=106 steps=11 top=#4c4c50 bottom=#2b2b2e
+  L3 band 352..360 y 372..402 rows=30 steps=12 top=#8d8d90 bottom=#bababd
+
+negative control: ROOST_PROBE_FLAT=1 (flat fills, same bands)
+  L1 band 20..314 y 145..875 rows=575 steps=1 top=#0f0f11 bottom=#0f0f11
+  L2 band 1290..1370 y 244..350 rows=106 steps=1 top=#111113 bottom=#111113
+  L3 band 352..360 y 372..402 rows=30 steps=1 top=#aeaeaf bottom=#aeaeaf
+```
+
+**这三行数字的意思是**：`Gradient(stops:)` 在 Linux GTK 上真的逐像素插值（每层 10–14 个色阶，
+不是两个色块拼起来），而把同一份布局换成一块平色（`ROOST_PROBE_FLAT=1`）后每层**只剩 1 阶** ——
+所以「数出很多阶」不是抗锯齿或投影造成的假象，它量的就是渐变本身。这是本轮判据的可信度来源，
+`scripts/test_asuka_v2_glass_steps.py` 把这两条（渐变多阶 / 平色 1 阶）连同「文字不算层」「没有整行
+同色就退出 1 而不是报 0」一起钉死，四个变体都做过去牙验证。
+
+**主题切换是真的**（不是靠环境变量摆拍）：
+
+| 动作 | 结果 |
+|---|---|
+| 真窗口里点 `white` 段 | 根底 `#0b0b0c` → `#ffffff`；`store.json` 变 `{"roost.theme":"\"white\""}` |
+| 再点 `gray` 段 | 根底 → `#2e2e32`；`store.json` → `gray` |
+| 关掉重开（**不给任何环境变量**） | 根底仍是 `#2e2e32` —— 持久化生效 |
+| 三张截图的 token 行（OCR） | black `text #ededef / text2 #a0a0a8 / text3 #6c6c74 / hairline #26262b`；white `#111111 / #5c5c63 / #84848b / #dfdfe2`；gray `#f2f2f5 / #c6c6cd / #9a9aa2 / #4a4a50` |
+
+`asuka test` 3/3 绿（`black · bg #0b0b0c` → 点 `white` → `#ffffff` → 点 `gray` → `#2e2e32`；
+三套色板与 `app/theme.go` 逐值对照；玻璃三层必须是 4 个 stop 且本体半透明）。
+
+**R2 撞到的三个真问题**（都已修，移植时会再遇到）：
+
+1. **`bind selected:` 不驱动应用状态**。`Segmented(["black","white","gray"]) { bind selected: pick }`
+   在真窗口里点了之后段控件动了、`pick` 也变了，但 `themeID` 没变 —— 屏幕上是「选中 white，底色还是黑的」。
+   必须写 `on change(i) { … }`。**这条被 `asuka test` 抓到了**（`selected=1` 但屏上仍是 `black · bg #0b0b0c`），
+   所以 R2 的 test 块不是装饰。roost 设置页现在有三处 `Segmented`（主题、认证方式、平台），
+   移植时每一处都要按这个写法改。
+2. **`setsid` 会让 `$!` 不是应用的 pid**，于是「按 pid 找窗口」永远找不到（`setsid` 在 shell 已经
+   分好进程组时会 fork 一次就退出）。表现为「窗口明明在，脚本说没出现」。
+3. **窗口存在 ≠ 已经画完**。第一版脚本在窗口出现的瞬间截图，三张主题图**字节完全相同**、
+   只有一个标题栏 —— 半绘制帧。现在等 2 秒再截，并用 pid 绑定窗口（否则搜标题会拿到上一个已死进程的窗口）。
+   这条对 R6/R7 的自动截图同样适用。
+
+**R2 的边界（不夸大）**：
+
+- **Linux/Android 仍然不模糊**（§2.1）。这里 10–14 个色阶是 `gradient` 的功劳，**不是** `material` 的：
+  `material: .thick` 在 Linux 上只画半透明卡片色。所以 roost 契约里的「磨砂」在桌面 Linux 上
+  与 v0.1 的处境一样（`docs/M155-U2.md` §3 已写），Web/macOS/iOS/Windows 才是升级。
+- **`Glass.Blur`（24/12/0）在 v0.2 没有落点**：`material` 只有五个命名材质，不收半径数字。
+- **roost 的 `mixColor()`（把 rim/shade 按比例混进本体）没有对应物**：v0.2 的 `Color` 只能
+  `opacity()` 和 `hex()`，不能做 RGBA 算术。所以高光/暗角在两个实现里是两组不同的常量，
+  意图相同、数值不同 —— 这不是「等价移植」，是「重新定这几个值」。
+- **只有 Linux 真跑**。Web/Android 的主题与玻璃没在 R2 验（R7/R6 的活），本轮不声称。
 
 ---
 

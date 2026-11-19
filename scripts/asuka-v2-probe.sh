@@ -2,7 +2,8 @@
 # asuka-v2-probe.sh — rebuild and re-run the Asuka v0.2 R1 probe (docs/ASUKA-V2.md §3).
 #
 # Why this exists: the v0.2 probe lived in /tmp and could not be re-checked by
-# anyone else. This script keeps the probe source in probes/asuka-v2-r1/ and does
+# anyone else. This script keeps the probe source in probes/asuka-v2-r1/ (R1) and
+# probes/asuka-v2-r2/ (R2) and does
 # the whole loop with real processes: a real `roostd serve` in front of a real
 # `hermes serve`, a real GTK window under Xvfb, a real screenshot + OCR.
 #
@@ -12,6 +13,9 @@
 #   scripts/asuka-v2-probe.sh shot     # screenshot + OCR of the window
 #   scripts/asuka-v2-probe.sh pick TEXT # click the session row whose title has TEXT
 #   scripts/asuka-v2-probe.sh test     # asuka test in the throwaway copy
+#   scripts/asuka-v2-probe.sh r2       # build the R2 probe (three themes + glass)
+#   scripts/asuka-v2-probe.sh r2-shot  # three theme shots + per-layer colour steps
+#   scripts/asuka-v2-probe.sh r2-test  # asuka test of the R2 probe
 #   scripts/asuka-v2-probe.sh down     # kill everything this script started
 #
 # Env:
@@ -194,11 +198,166 @@ cmd_down() {
   say "down: stopped $killed process group(s)"
 }
 
+
+# ---- R2: three themes + the three glass layers (docs/ASUKA-V2.md §3.2) ----
+
+R2_DIR="$WORK/r2"
+R2_SHOT_DIR="$REPO/docs/probes/asuka-v2-r2"
+R2_BIN_NAME=roost-asuka-v2-r2
+
+cmd_r2() {
+  need_cli
+  mkdir -p "$WORK" "$R2_SHOT_DIR"
+  ensure_display
+  sync_r2
+
+  say "build: CC=clang asuka build -p linux (gcc 16 fails std/svg's -Werror; docs/ASUKA-V2.md §1.2)"
+  ( cd "$R2_DIR" && DISPLAY="$DISPLAY" CC=clang "$ASUKA_BIN" build -p linux ) >"$WORK/r2-build.log" 2>&1 \
+    || { tail -20 "$WORK/r2-build.log" >&2; die "asuka build failed"; }
+  say "built: $R2_DIR/dist/linux-amd64/$R2_BIN_NAME/bin/$R2_BIN_NAME"
+}
+
+sync_r2() {
+  rm -rf "$R2_DIR"
+  mkdir -p "$WORK"
+  cp -R "$REPO/probes/asuka-v2-r2" "$R2_DIR"
+}
+
+r2_bin() { printf '%s' "$R2_DIR/dist/linux-amd64/$R2_BIN_NAME/bin/$R2_BIN_NAME"; }
+
+# r2_window starts the app for one theme and waits for its window. ROOST_PROBE_FLAT=1
+# is the negative control (the same layout with flat fills instead of gradients).
+r2_window() {
+  local theme="$1" flat="${2:-0}"
+  stop_r2
+  [[ -x "$(r2_bin)" ]] || die "no R2 binary; run 'r2' first"
+  # No setsid here: setsid forks when the shell already put us in a process
+  # group, so $! would be setsid's pid (which exits at once) and not the app's --
+  # r2_win matches the window to the pid, and it would never match.
+  DISPLAY="$DISPLAY" ROOST_PROBE_THEME="$theme" ROOST_PROBE_FLAT="$flat" \
+    "$(r2_bin)" >"$WORK/r2-run-$theme.log" 2>&1 &
+  echo $! >"$WORK/r2.pid"
+  local i
+  for i in $(seq 1 60); do
+    r2_win >/dev/null 2>&1 && break
+    sleep 0.5
+  done
+  r2_win >/dev/null 2>&1 || {
+    tail -5 "$WORK/r2-run-$theme.log" >&2 || true
+    die "the R2 window never appeared for theme $theme"
+  }
+  # The window exists before its first frame is drawn; a screenshot taken in that
+  # gap is a blank one (measured: the whole body came out as the window's colour).
+  sleep 2
+}
+
+# r2_win prints the window of the *process this script started*. Searching by
+# title alone returns the previous run's window too -- its title is the same and
+# X keeps it for a moment after the process is killed -- and a screenshot of a
+# dying window is a half-painted frame. That happened: three themes produced one
+# identical PNG with only the header drawn. So the window must belong to the pid.
+r2_win() {
+  local pid id
+  pid="$(cat "$WORK/r2.pid" 2>/dev/null)" || return 1
+  [[ -n "$pid" ]] || return 1
+  for id in $(DISPLAY="$DISPLAY" xdotool search --name 'roost · Asuka v0.2 R2 probe' 2>/dev/null); do
+    [[ "$(DISPLAY="$DISPLAY" xdotool getwindowpid "$id" 2>/dev/null)" == "$pid" ]] || continue
+    printf '%s' "$id"
+    return 0
+  done
+  return 1
+}
+
+# stop_r2 kills the app and waits for it to be gone: starting the next theme
+# while the last one still holds the display is how the stale window got picked.
+stop_r2() {
+  [[ -r "$WORK/r2.pid" ]] || return 0
+  local pid; pid="$(cat "$WORK/r2.pid")"
+  kill "$pid" 2>/dev/null || true
+  local i
+  for i in $(seq 1 40); do
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.25
+  done
+  kill -9 "$pid" 2>/dev/null || true
+  rm -f "$WORK/r2.pid"
+  sleep 0.5
+}
+
+# The three bands are the three layers, measured where nothing is drawn on them:
+#   L1 the sidebar's inner body  (x 20..314, below its header)
+#   L2 the transcript card's body (its right half, below its own text)
+#   L3 the send circle's face     (x 352..360, the circle's middle, below the glyph)
+#
+# The bands are in the 1400x900 window's pixels. They were located by finding
+# rows whose whole width is one colour (the only rows that are the layer itself),
+# not guessed: the first L3 band pointed at empty window below the circle and
+# measured 1 step in both modes, which would have "passed" the flat control.
+R2_L1_BAND="20 314 145 875"
+R2_L2_BAND="1290 1370 244 350"
+R2_L3_BAND="352 360 372 402"
+
+# steps_of prints one band's line from glass_steps.py.
+steps_of() {
+  local png="$1" band="$2"
+  # shellcheck disable=SC2086
+  python3 "$REPO/scripts/asuka-v2-probe/glass_steps.py" "$png" \
+    --x0 "$(echo "$band" | cut -d' ' -f1)" --x1 "$(echo "$band" | cut -d' ' -f2)" \
+    --y0 "$(echo "$band" | cut -d' ' -f3)" --y1 "$(echo "$band" | cut -d' ' -f4)"
+}
+
+cmd_r2_shot() {
+  local theme id png l1 l2 l3
+  mkdir -p "$R2_SHOT_DIR"
+  for theme in black white gray; do
+    r2_window "$theme" 0
+    id="$(r2_win)" || die "no R2 window for $theme"
+    case $theme in
+      black) png="$R2_SHOT_DIR/01-black.png" ;;
+      white) png="$R2_SHOT_DIR/02-white.png" ;;
+      gray)  png="$R2_SHOT_DIR/03-gray.png" ;;
+    esac
+    DISPLAY="$DISPLAY" import -window "$id" "$png"
+    say "shot: $png ($(identify -format '%wx%h' "$png"))"
+    l1="$(steps_of "$png" "$R2_L1_BAND")"
+    l2="$(steps_of "$png" "$R2_L2_BAND")"
+    l3="$(steps_of "$png" "$R2_L3_BAND")"
+    say "  L1 $l1"
+    say "  L2 $l2"
+    say "  L3 $l3"
+    say "--- OCR (top 14 lines) ---"
+    tesseract "$png" stdout -l "$OCR_LANG" 2>/dev/null | sed '/^$/d' | head -14
+  done
+  stop_r2
+
+  # The negative control: the same window, the same bands, flat fills. If this
+  # still counts many steps then the measurement is not measuring the gradient.
+  say ""
+  say "negative control: ROOST_PROBE_FLAT=1 (flat fills, same bands)"
+  r2_window black 1
+  id="$(r2_win)" || die "no R2 window for the flat control"
+  png="$WORK/r2-flat.png"
+  DISPLAY="$DISPLAY" import -window "$id" "$png"
+  say "  L1 $(steps_of "$png" "$R2_L1_BAND")"
+  say "  L2 $(steps_of "$png" "$R2_L2_BAND")"
+  say "  L3 $(steps_of "$png" "$R2_L3_BAND")"
+  stop_r2
+}
+
+cmd_r2_test() {
+  need_cli
+  sync_r2
+  ( cd "$R2_DIR" && CC=clang "$ASUKA_BIN" test ) 2>&1 | tail -10
+}
+
 case "${1:-}" in
   up) cmd_up ;;
+  r2) cmd_r2 ;;
+  r2-shot) cmd_r2_shot ;;
+  r2-test) cmd_r2_test ;;
   shot) shift; cmd_shot "${1:-window}" ;;
   pick) shift; cmd_pick "${1:-}" ;;
   test) cmd_test ;;
-  down) cmd_down ;;
+  down) cmd_down; stop_r2 ;;
   *) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
