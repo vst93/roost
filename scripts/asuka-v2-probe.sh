@@ -3,7 +3,7 @@
 #
 # Why this exists: the v0.2 probe lived in /tmp and could not be re-checked by
 # anyone else. This script keeps the probe source in probes/asuka-v2-r1/ (R1) and
-# probes/asuka-v2-r2/ (R2), probes/asuka-v2-r3/ (R3) and does
+# probes/asuka-v2-r2/ (R2), probes/asuka-v2-r3/ (R3), probes/asuka-v2-r4/ (R4) and does
 # the whole loop with real processes: a real `roostd serve` in front of a real
 # `hermes serve`, a real GTK window under Xvfb, a real screenshot + OCR.
 #
@@ -19,6 +19,9 @@
 #   scripts/asuka-v2-probe.sh r3       # build the R3 probe (settings + i18n + store)
 #   scripts/asuka-v2-probe.sh r3-shot  # four states + zh/white + restart, real clicks
 #   scripts/asuka-v2-probe.sh r3-test  # asuka test of the R3 probe
+#   scripts/asuka-v2-probe.sh r4       # build the R4 probe (composer + send + reply)
+#   scripts/asuka-v2-probe.sh r4-shot  # real model: type, send, reply as a bubble
+#   scripts/asuka-v2-probe.sh r4-test  # asuka test of the R4 probe
 #   scripts/asuka-v2-probe.sh down     # kill everything this script started
 #
 # Env:
@@ -357,6 +360,8 @@ cmd_r2_test() {
 # face, the same rule scripts/smoke/*.mjs follow.
 # shellcheck source=asuka-v2-probe/r3.sh
 . "$REPO/scripts/asuka-v2-probe/r3.sh"
+# shellcheck source=asuka-v2-probe/r4.sh
+. "$REPO/scripts/asuka-v2-probe/r4.sh"
 
 case "${1:-}" in
   up) cmd_up ;;
@@ -366,9 +371,12 @@ case "${1:-}" in
   r3) cmd_r3 ;;
   r3-shot) cmd_r3_shot ;;
   r3-test) cmd_r3_test ;;
+  r4) cmd_r4 ;;
+  r4-shot) cmd_r4_shot ;;
+  r4-test) cmd_r4_test ;;
   shot) shift; cmd_shot "${1:-window}" ;;
   pick) shift; cmd_pick "${1:-}" ;;
   test) cmd_test ;;
-  down) cmd_down; stop_r2; stop_r3 ;;
+  down) cmd_down; stop_r2; stop_r3; stop_r4 ;;
   *) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

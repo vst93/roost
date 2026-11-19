@@ -179,7 +179,7 @@ probe.go:5:2: no required module provides package github.com/egoist/asuka/ui
 | **读 `state.db` 列会话**（roost 现在**不直读**：走 hermes REST，D0 硬线要求 `state.db` 零引用） | `std/sqlite`：`sqlite.open("/abs/path/state.db")` + `exec("select … from sessions")` 直读别人的库文件 | ✅ 能力在（探针按绝对路径打开外部库、读出 2 行中文会话标题）；**但 roost 仍不该读** —— D0 第 5 条不变 | 探针 `std/sqlite other file` PASS（`rows=2 · 第一次会话,second`，库是 `/tmp/asuka-probe-ext.db`，表形状＝`sessions(title)`）；`grep -rn "state.db" app internal cmd \| wc -l` → **0**。**Android 例外**：沙箱打不开绝对路径的外部库（同一探针在模拟器上 FAIL，见 §4），所以「手机直读 state.db」这条路在 v0.2 里也不存在，仍然是「手机上只能经 hub」 |
 | **读会话列表**：`internal/hermes` REST `GET /api/sessions` | `std/http` `http.get` + `r.json<T>()` | ✅ 实测 200 / 3 行 | `hermes REST /api/sessions` PASS |
 | **transcript**：`GET /api/sessions/{id}/messages` | `std/http` + 结构体解码（**注意是对象 `{session_id, messages:[…]}`，不是裸数组**） | ✅ 实测 200 / 2 行 | `hermes transcript` PASS（第一版按数组解，真报 `json: 1:1: expected an array`） |
-| **发送**（roost 桌面路径 = hub `POST /api/v1/sessions/{id}/send`；本地直连 = `hermes chat` 子进程） | ① hub 路径：`std/http` `postJSON` + `Authorization: Bearer`；② 直连路径：`std/command` `command.run("hermes", […])` | ✅ 桌面**真一轮**（201 + 13 事件 + 回读 `PROBE_OK`）/ ❌ 手机只能走 ① | `hub real send POST` + `hub real transcript` PASS（§1.5）；见 §2.2 |
+| **发送**（roost 桌面路径 = hub `POST /api/v1/sessions/{id}/send`；本地直连 = `hermes chat` 子进程） | ① hub 路径：`std/http` `http.request(..., timeout:)` + `json.encode` + `Authorization: Bearer`；② 直连路径：`std/command` `command.run("hermes", […])` | ✅ 桌面**真一轮**（201 + 13 事件 + 回读 `PROBE_OK`）/ ❌ 手机只能走 ① / ⚠️ **`postJSON` 不能用来发轮次**：它没有 timeout 参数，60s 默认值掐掉真模型一轮（§3.4-1） | `hub real send POST` + `hub real transcript` PASS（§1.5）；**窗口里的输入框 + 气泡**见 §3.4（真模型回 `42`，13.5s） |
 | **流式回复 / 事件**：hub `SSE /api/v1/events`、Hermes `WS /api/ws` | `http.events(url)`（SSE，`for await e in …`）/ `websocket.connect(url)` | ✅ 两条都实测，**且 WS 打的是真 gateway**（不是 fixture） | `hub SSE /api/v1/events` PASS、`hermes real WS /api/ws` PASS（`gateway.ready` → `client.capabilities`） |
 | **Markdown 渲染**（roost `app/markdown.go` 自己解析核心子集） | `std/markdown`：`markdown.View(text) { streaming: … }`，平台原生富文本 | ✅ **直接替代自研解析器**（标题/粗斜体/行内码/链接/列表/表格/引用都渲染出来） | `probe-web3.png`、`probe-linux-scrolled.png` |
 | **主题 黑/白/灰**（roost `app/theme.go` 三套 token） | ① 语义色（`.background`/`.label`/`.secondaryBackground`）自动跟系统；② `appearance.setColorScheme(.light/.dark/.system)`；③ 自家 token 用 `pub store Theme` + `state` | 🟡 **两档能直接做到，"灰"要自己写一套 token** | `theme-linux-dark.png`（真窗口切到暗色，根底 `#101014`） |
@@ -238,7 +238,7 @@ v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASU
 | **R1** | 只读会话列表窗口：连 hub → 列会话 → 点开看 transcript | `std/http` + `std/sqlite`(可选) + `List`/`Scroll`/`screen` | Xvfb 截图里出现真 hub 的会话标题；`asuka test` 一个 test 块绿 | 无（**已跑通**，见 §3.1） |
 | **R2** | 三主题 + 玻璃三层（黑/白/灰、L1/L2/L3） | 语义色 + `Gradient` + `Shadow` + `material` + `appearance.setColorScheme` | 三张截图 + 每层像素色阶计数；**Linux/Android 明确写「不模糊」** | Linux/Android 无真模糊（§2.1）；**已跑通**，见 §3.2 |
 | **R3** | 设置页 + i18n + 持久化 + 三态连接 | `TextField`(secure)/`Toggle`/`Segmented` + `std/store` + `tr.*` + `std/http` + `device.copy` | 三态各一张截图 + Copy 后真剪贴板内容 + `store.json` + 切 zh/white 后重开保持 + **删 store 的负对照** | 无（**已跑通**，见 §3.3） |
-| **R4** | 发送一轮（桌面：hub + 直连；手机：只 hub） | `http.postJSON` / `command.run` + 事件流 | 真 hermes 回一句（**传输层已由 §1.5 的 201 + `PROBE_OK` 证明可行**，R4 要的是窗口里的输入框 + 消息气泡） | 手机无 `command`（§2.2） |
+| **R4** | 发送一轮（桌面：hub + 直连；手机：只 hub） | `http.request(timeout:)` + `json.encode` + 事件流 | 真 hermes 回一句（**传输层已由 §1.5 的 201 + `PROBE_OK` 证明可行**，R4 要的是窗口里的输入框 + 消息气泡） | 手机无 `command`（§2.2）；**`http.postJSON` 无 timeout 参数**，60s 默认值掐掉真模型一轮（§3.4-1）；**已跑通**，见 §3.4 |
 | **R5** | Markdown 正文 + 工具行折叠 + 搜索 | `std/markdown` + `List` | 截图对比现在的 `app/markdown.go` 输出 | 无（`std/markdown` 比自研强） |
 | **R6** | 移动端布局（48dp、系统栏避让、两屏导航） | `SafeArea`/`environment()`/`Tabs`/`screen`/`Split` | Android 模拟器截图 | 需真机/模拟器（本机可用，见 §4） |
 | **R7** | Web 构建（hub + `--allow-origin`） | `asuka build -p web` | 真 Chromium 截图 | 必须配 CORS（§2.2） |
@@ -491,6 +491,80 @@ ok   4 tests passed in 0.02s
 - **`secure: true` 的 TextField 在 Linux 上是 `GtkPasswordEntry`**（上游文档的控件表），
   截图里 token 是掩码 —— 这一条只是「控件在」，没验「粘贴即连」的行为（那是 F6 的活）。
 
+### 3.4 R4 已经跑通：窗口里打字 → 发送 → 回复落在气泡里（本轮真证据）
+
+R1 证明「数据读得进来」、R2「像素画得出」、R3「设置页契约成立」。R4 证的是 roost 的**主干动作**，
+而且走的是**手机与浏览器也能走的那条路**（`std/command` 在那边不存在，见 §2.2）：
+
+```console
+$ scripts/asuka-v2-probe.sh r4        # CC=clang asuka build -p linux
+built: …/r4/dist/linux-amd64/roost-asuka-v2-r4/bin/roost-asuka-v2-r4
+
+$ scripts/asuka-v2-probe.sh r4-shot   # 真 hub :7798 → 真 hermes 0.23.2 + 真 Xvfb + 真 GTK
+session: POST /api/v1/sessions (real hermes)
+session: 20261119_170311_1e7c6e
+transcript before: ['reply with exactly: READY', 'READY']
+```
+
+窗口 800×647，五张截图在 `docs/probes/asuka-v2-r4/`，每张都过 OCR 断言：
+
+| 截图 | 断言（OCR 原文） | 它证明什么 |
+|---|---|---|
+| `01-arrived.png` | `READY` | transcript 经 hub 读进窗口，按角色分卡 |
+| `02-typed.png` | `product of 6 and 7` | **真 XTEST 按键**进了 composer（不是预设 state） |
+| `03-replied.png` | `assistant · assistant_text` / `42` / `sent · hub 200 · reply in 13536 ms` | Return 真的发出去了，回复真的落了地 |
+| `04-refused-read.png` | `cannot read this session: GET transcript → 401: {"error":…"missing or invalid bearer token"}` | 读失败给 hub 原话，不编「连接失败」 |
+| `05-refused-send.png` | `send failed: POST send → 401: …` **且** `this one is refused` 仍在输入框 | 写失败保留草稿 = 可重试 |
+
+`42` 这个数字是刻意选的：prompt 是「the product of 6 and 7」，所以屏上那个 `42` 不可能是 prompt 的回显，
+只能是 agent 说的。**线也自证**：
+
+```console
+transcript after: [('assistant', 'READY'), ('user', 'reply with only the product of 6 and 7'), ('assistant', '42')]
+wire: the hub's transcript has the assistant's 42
+```
+
+`asuka test` 3/3（fake host，无网络）：
+
+```console
+ok   typing and sending puts the reply on screen
+ok   Return sends too, and the composer is cleared when it does
+ok   a refused send keeps the draft and shows the hub's words
+ok   3 tests passed in 0.09s
+```
+
+三条都不是「渲染了就算」：第一条的 fake sender 写一个共享 `var sent`、fake loader 读它 ——
+**如果 send 没接上，第二条断言必红**；第三条断言的是失败原文 + 草稿回填。
+
+**R4 撞到并修掉的三个真问题**（都会原样出现在移植里）：
+
+1. **`http.postJSON` 没有 timeout 参数**。签名是 `postJSON(url, value, headers:)`，走
+   `http.request` 的 **60s 默认值**。真模型这一轮实测 **83s**（curl 对照），于是窗口里出现
+   `套接字/超时 (gio 24)` —— 一个看着像网络故障、其实是超时太短的错误。
+   修法：`http.request("POST", …, body: json.encode(...).bytes(), timeout: 240s)`。
+   **roost 的 `roostd send` 默认超时是 180s**，移植时这个数字不能沿用 std/http 的默认值。
+2. **`effect` 不能写它自己读的 state**（checker 直接报 `effect-writes-what-it-follows`）。
+   第一版用 `effect { if !seeded { msgs = page.value; seeded = true } }` 把 load 的结果搬进 state，
+   编译不过。改成 `let shown = if fresh.isEmpty() { page.value ?? [] } else { fresh }`：
+   派生值用 `let`，只有 send 的回调写 `fresh`。
+3. **只 throw 不 return 的闭包不给推断返回类型**（`missing-return`）。失败路径的假 sender 写成
+   `(id, text) => { throw Error(...) }` 过不了 checker，得提到顶层写成 `async fn refusedSend(...) throws -> int`。
+   同理 `fail(...)` 不是内置函数（`undefined-name`）。
+
+**方法学副产物**：R4 的第一条 OCR 断言写的是 `grep -E "[^0-9]42[^0-9]"`，**在它自己那轮跑挂了** ——
+tesseract 把气泡正文单独成行，`42` 前后什么都没有。这不是正则写错，是「断言的形状和屏上的形状不一致」。
+改成 `scripts/asuka-v2-probe/reply_line.py`（「有没有一行**就是**这个回复」）+ 4 条单测，
+去牙验证过：把 `== want` 换成 `find(want) != -1` 立刻 2 条红。
+
+**R4 的边界**：
+
+- **只有 Linux 真跑**。Web（R7）/ Android（R6）的发送没验；手机端「只走 hub」这条路
+  **协议上已证**（本轮就是纯 HTTP，没有 `std/command`），但没在真模拟器里点过。
+- **没有验流式**：`POST /send` 是同步等一整轮的，窗口在等待期间只显示 `sending…`。
+  roost 的 `app/` 是走 SSE 增量渲染的；v0.2 有 `http.events`（§1.5 已证 SSE 可读），
+  但「边流边渲染」属于 R5 之后的活。
+- **没有验审批 / clarify / Stop**（F3 的活），探针只覆盖「发一句、收一句」。
+
 ---
 
 ## 4. 本机实测覆盖（三端都真跑了）
@@ -520,6 +594,8 @@ FAIL hermes REST /api/sessions ← 400 Invalid Host header（§2.3-2）
 - 本机三端（Linux 真窗口 / Android 模拟器 / Web 真 Chromium）全部跑通，**Linux 侧 18/18** 能力探针 PASS（含真 gateway WS 与真一轮发送）—— 基础设施不是问题。
 - 数据面几乎一对一：`std/http`（含 SSE/流式）、`std/websocket`、`std/sqlite`（可读外部库文件）、`std/command`（桌面）、`std/store`。
 - `std/markdown` 直接替掉 roost 自研的 1,500 行解析器；`i18n` 原生支持 zh/en + 运行时切换；三主题 + 玻璃有原生 token。
+- **四个产品切片已在 v0.2 上真跑通**（R1 列表+transcript、R2 三主题+玻璃、R3 设置页+i18n、R4 发送+气泡），
+  累计 15 张真窗口截图，每张都过 OCR 断言。也就是说「roost 的四个主界面在 v0.2 上是什么样」现在有答案，不是推测。
 - `asuka/ops` 还活着，事件/属性编码层零改动。
 - 分发面变大：v0.2 一条命令出 linux/mac/windows/android/web/ios，`[bin]` 还能把 `roostd` 打进桌面 App（本轮实测 Go helper 真跑）。
 
@@ -640,6 +716,21 @@ ASUKA_BIN=/tmp/asuka-v0210/asuka ./scripts/asuka-v2-probe.sh r3-shot   # 7 张�
 `scripts/asuka-v2-probe/r3.sh`（一条特性面一个文件，同 `scripts/smoke/*.mjs` 的规矩），
 `scripts/asuka-v2-probe.sh` 只做分派。
 
+### 6.3 R4 的复现（窗口里打字 → 发送 → 回复）
+
+```bash
+ASUKA_BIN=/tmp/asuka-v0210/asuka ./scripts/asuka-v2-probe.sh r4        # 构建（CC=clang）
+ASUKA_BIN=/tmp/asuka-v0210/asuka ./scripts/asuka-v2-probe.sh r4-test   # 3 条 test 块
+ASUKA_BIN=/tmp/asuka-v0210/asuka ./scripts/asuka-v2-probe.sh r4-shot   # 5 张截图，全程断言
+./scripts/asuka-v2-probe.sh down
+python3 -m unittest scripts/test_asuka_v2_probe.py                     # locate_row + reply_line，12 条
+```
+
+`r4-shot` 先 `POST /api/v1/sessions` 开一轮真会话拿到 id，再起窗口；打字走 `xdotool type`
+（真 XTEST 按键，不是预设 state），Return 走 `xdotool key`，回复靠轮询截图 + OCR 等。
+`42` 是「6 和 7 的积」——它既不在 prompt 里也不在 composer 里，所以屏上有它只能是 agent 说的；
+`reply_line.py` 断言的是「有一行**就是**这个回复」（这条断言的第一版 `grep` 在它自己那轮跑挂了，见 §3.4）。
+
 ---
 
 ## 7. 已自决（本轮取舍，全部可逆）
@@ -654,3 +745,18 @@ ASUKA_BIN=/tmp/asuka-v0210/asuka ./scripts/asuka-v2-probe.sh r3-shot   # 7 张�
    发一轮真模型（一个 turn）是可接受的探针成本，换来的是一条能当架构依据的证据。可逆（删掉 17–19 三项即回到 15 项）。
 8. **`add()` 里每落一条就写盘**：因为 `ASUKA_SNAPSHOT` 会在第一帧就退，窗口和结果会错位；渐进落盘让「卡在哪一项」可见。
    两轮都因此定位到过真问题（不是给报告凑字）。可逆。
+
+### 7.1 R4 轮的取舍（2026-11-19）
+
+1. **只做「发一句、收一句」，不做流式**：`POST /send` 是同步等整轮的，窗口等待时只显示 `sending…`。
+   要「边流边渲染」得接 `http.events` + hub 的 SSE，那是 R5 之后的活；本轮要证的是
+   「composer → 写路径 → 气泡」这条链成立。可逆（加一段 `for await e in http.events(...)` 即可）。
+2. **打字用 `xdotool type` 而不是预设 `ROOST_PROBE_DRAFT`**：预设 state 只能证明「渲染了一个字符串」，
+   不能证明输入框吃键盘。真 XTEST 按键才配得上「窗口里能打字」。可逆。
+3. **`42` 而不是 `PROBE_R4_OK`**：短、且 prompt 里没有这个数字，所以 OCR 找到它不可能是回显；
+   同时顺手暴露了「断言形状 ≠ 屏上形状」的问题（§3.4 末尾）。可逆。
+4. **失败路径用假 sender（401）而不是真换一个坏 token 起第二个 hub**：第 5 张截图那次确实起了坏 token
+   的窗口（读也 401），但写路径的失败**不需要第二个 hub** —— 同一台 hub、同一个窗口，token 换掉就够了，
+   这是 `r4_window` 的参数，不是新进程。可逆。
+5. **没有把 R4 合进 R1 的探针工程**：R1 的判据是「只读」，加一个 composer 会让它的
+   「无网络时 load 必失败」那条测试的含义变模糊。一个切片一个工程，与 `scripts/smoke/*.mjs` 同规矩。可逆。
