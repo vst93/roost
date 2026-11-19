@@ -1,4 +1,90 @@
-# Asuka v0.2 探针结论：能跑，但**不能**直接移植 —— 差在 `asuka/ui` 这一整层没有 Go 等价物
+v0.2 探针结论：能在本机跑 + 差正式 UI 移植与逐端验收；不能直接升级 Go UI API。
+
+## 2026-11-19 本轮复核（基线 e052bc1；只交探针与方案）
+
+开工时本文及 R1–R8 探针已经存在，故保留历史，不再重做整组切片。**本轮只修改本文件**，
+未改 `go.mod`、`app/` 或既有探针；不新增 M 报告、不推进排队功能。
+以下 §0–6 的数字、截图与“本轮”均属于各自注明的历史轮次，不是本次复跑结果；
+其中行数/测试数是历史快照，不能作为 e052bc1 的现状计数。R1–R8 跑通的是探针，不等于生产移植完成。
+
+**本轮证据目录**：`/tmp/roost-asuka-v2-20261119-orxy2xgp/`（下文简称 `$E`）。
+源码、脚本、日志与截图均留在此目录供复核；`/tmp` 清理后需重跑，未把截图加入仓库。
+
+### 真模板：new → dev → Xvfb 截图
+
+CLI 仍为 `/tmp/asuka-v0210/asuka`，`go version -m` 确认 `github.com/egoist/asuka v0.2.10`。
+没有安装依赖，也没有覆盖 PATH 上的旧 CLI。原 `/tmp/asuka-probe-app` 已存在，先移到本轮目录保全，
+随后执行以下命令；取证后新模板留在 `$E/template-app`，原目录已恢复。
+
+```console
+$ E=/tmp/roost-asuka-v2-20261119-orxy2xgp
+$ /tmp/asuka-v0210/asuka new /tmp/asuka-probe-app
+asuka: made /tmp/asuka-probe-app
+$ Xvfb -displayfd <pipe-fd> -screen 0 1280x900x24 -nolisten tcp
+# 管道分配到 DISPLAY=:0；仅本轮进程使用
+$ DISPLAY=:0 CC=clang XDG_CONFIG_HOME="$E/config" XDG_DATA_HOME="$E/data" \
+    dbus-run-session -- /tmp/asuka-v0210/asuka dev /tmp/asuka-probe-app
+asuka: compiled in 9.1 ms
+asuka: the player built and started in 0.9s
+asuka: watching for changes (Ctrl-C to stop)
+asuka: linux (desktop) connected
+asuka: running (loaded in 21 ms)
+$ DISPLAY=:0 import -window root "$E/template.png"
+# rc=0；1280×900，已查看图像：GTK 窗口、计数 0、Add 按钮
+```
+
+原始输出 `template-dev.log`；真进程 PID：CLI 2759980 → `asuka-host` 2760065。
+截图：[模板](</tmp/roost-asuka-v2-20261119-orxy2xgp/template.png>)，
+SHA256 `4cf07cb7ba8db9fb955f67e62ba44362cb53bed156f67729d30a9145487c9f59`。
+可复跑脚本：`python3 "$E/template-run.py"`（自动分配 X display，结束清理自身进程组）。
+首次截图尝试缺 `xwininfo`，改用已安装的 `xdotool` 后成功；日志保留为 `template-first-attempt.log`。
+DBus/AT-SPI 与 Xvfb DRI3 警告仍在，未据此宣称无障碍或 GPU 加速通过。
+
+### 小能力探针（不连接 agent）
+
+`$E/capability-app/app.asuka` 是本轮独立探针，`asuka check --json` rc=0；
+用同一 CLI 的 `dev` 真进程运行两次。SQLite 数据由 Python 在 `$E/state.db` 创建，
+只有两条合成会话，查询使用 `db.query`；**未读任何 agent 数据库**。
+`command.run` 只调用 `/bin/echo`，不启动 agent。第二次启动原文：
+
+```text
+PASS sqlite synthetic rows=2
+PASS command echo code=0
+PASS store run=2
+PASS i18n en=Settings; zh=设置
+DONE
+```
+
+`first-results.txt` 为 `store run=1`，重启后的 `results.txt` 为 `run=2`，证明同一隔离数据目录的持久化。
+[能力窗口](</tmp/roost-asuka-v2-20261119-orxy2xgp/capability.png>) 显示四条结果、中文“设置”、
+输入框及内联说明，Markdown 标题、粗斜体、链接与列表已渲染；`material: .thin` 仅验证能显示，未测模糊。
+SHA256 `2498f2ab38156091b64b78a28b668a8d5b06e39698ed1cfe6acef8574d3404a0`。
+首次能力截图过早、只有黑底，不计入视觉证据；上述有效截图来自验证持久化的第二次启动。
+复跑：`python3 "$E/capability-run.py"`。`std/{sqlite,command,http,websocket,markdown,i18n,fs,store,storage}`
+文档命令均 rc=0，原文为 `$E/doc-*.md`；文档可读不等于平台运行通过。
+
+### 证据边界与迁移约束
+
+- 会话列表、transcript、发送及 HTTP/SSE/WS：本轮沿用 §1.5、§3.1、§3.4、§3.5 的历史真服务证据，
+  **没有在本轮重发模型请求**。不得把 `/bin/echo`、`hermes --version` 或 HTTP 200 当作发送验收。
+- 当前 Hermes 直连用官方 WS 的 `session.create` / `prompt.submit`，见
+  `internal/agent/hermes/send.go:18`；不是 `hermes chat` 子进程。手机/Web 无 `command`，
+  仍可经 hub HTTP 或另行验证的官方 HTTP/WS 接入；所有平台都遵守 D0，不启动 agent。
+- Linux/Android 原生 `material` 没有已证实的背景模糊；三主题可用自有同名 token，
+  透明色/渐变/描边可保持容器风格，不能冒充液态折射或真正磨砂。自定义 native/shader 方案仍待验证。
+- 设置控件、Markdown、zh/en 有运行证据；全量文案、三主题对比度、切换时延和可访问性仍需逐项验收。
+  Android/Web 本轮未复跑，iOS/macOS/Windows 没有本机真跑证据。
+- MyGo 仅查了 v0.2.10 随包 `docs/mygo.md`，未安装实跑；其移动端、玻璃、输入法与性能不能标 ✅。
+
+**已自决（可逆）**：按本轮唯一交付物限制，只更新已有报告；外部探针留在 `/tmp`，原探针目录恢复。
+保留历史 R1–R8 及三方向比较，修正错误的子进程发送描述与超出证据的结论；不决定移植方向。
+
+**门禁原文摘要**（完整日志 `$E/go-{build,vet,test}.log` / `gates.json`）：
+`go build ./...` rc=0（4.1s）；`go vet ./...` rc=0（0.6s）；
+`go test -count=1 ./...` rc=0（12.4s）；`rg -n 'state.db' app internal cmd` 无匹配（0 引用）。
+没有代码改动，不加平台或并发专项门禁。仓库差异仅本文；`.pi-lock` / `.pi/` 已在 `.gitignore`。
+
+---
 
 > 本文是 M158/M159 的探针报告，M160 起补了 **R1 真跑通**（§3.1），M161 补了 **R2 真跑通**（§3.2，三主题 +
 > 玻璃三层，含负对照），M162 补了 **R3 真跑通**（§3.3，设置页 + i18n + 持久化 + 三态连接，含删 store 的负对照）；
@@ -181,19 +267,19 @@ probe.go:5:2: no required module provides package github.com/egoist/asuka/ui
 | `uitest.Mount/Expect/Tap` 256 处 | Asuka `test "…" { let app = mount(X()); app.tap("…"); app.expect("…") }` + `asuka test` | 🟡 **断言写法换掉**，且 fake host 里 `std/http`/`std/command` 一律 `unsupported` | 探针里的 `test` 块真跑过：`ok 1 test passed in 3.24s`；`asuka test` 输出里 `std/http GET … unsupported: no native code here` |
 | `asuka/host/fake`（2 处测试） | 同上（`asuka test` 自带 fake host） | 🟡 | 同上 |
 | `asuka/ops` 19 处（事件/属性编码） | **不变** | ✅ | `/tmp/asuka-uiprobe` `go run` |
-| **读 `state.db` 列会话**（roost 现在**不直读**：走 hermes REST，D0 硬线要求 `state.db` 零引用） | `std/sqlite`：`sqlite.open("/abs/path/state.db")` + `exec("select … from sessions")` 直读别人的库文件 | ✅ 能力在（探针按绝对路径打开外部库、读出 2 行中文会话标题）；**但 roost 仍不该读** —— D0 第 5 条不变 | 探针 `std/sqlite other file` PASS（`rows=2 · 第一次会话,second`，库是 `/tmp/asuka-probe-ext.db`，表形状＝`sessions(title)`）；`grep -rn "state.db" app internal cmd \| wc -l` → **0**。**Android 例外**：沙箱打不开绝对路径的外部库（同一探针在模拟器上 FAIL，见 §4），所以「手机直读 state.db」这条路在 v0.2 里也不存在，仍然是「手机上只能经 hub」 |
+| **读 `state.db` 列会话**（能力问题；roost 当前走官方 API，D0 禁读 agent 库） | `std/sqlite` 的 `sqlite.open` + `db.query` | ✅ 合成库查询可行；❌ agent 库直读不属于 roost 方案 | 本轮 `$E/results.txt`：`PASS sqlite synthetic rows=2`；库为 `$E/state.db`；生产源码 0 引用。Android 外部绝对路径受沙箱限制，见 §4 |
 | **读会话列表**：`internal/hermes` REST `GET /api/sessions` | `std/http` `http.get` + `r.json<T>()` | ✅ 实测 200 / 3 行 | `hermes REST /api/sessions` PASS |
 | **transcript**：`GET /api/sessions/{id}/messages` | `std/http` + 结构体解码（**注意是对象 `{session_id, messages:[…]}`，不是裸数组**） | ✅ 实测 200 / 2 行 | `hermes transcript` PASS（第一版按数组解，真报 `json: 1:1: expected an array`） |
-| **发送**（roost 桌面路径 = hub `POST /api/v1/sessions/{id}/send`；本地直连 = `hermes chat` 子进程） | ① hub 路径：`std/http` `http.request(..., timeout:)` + `json.encode` + `Authorization: Bearer`；② 直连路径：`std/command` `command.run("hermes", […])` | ✅ 桌面**真一轮**（201 + 13 事件 + 回读 `PROBE_OK`）/ ❌ 手机只能走 ① / ⚠️ **`postJSON` 不能用来发轮次**：它没有 timeout 参数，60s 默认值掐掉真模型一轮（§3.4-1） | `hub real send POST` + `hub real transcript` PASS（§1.5）；**窗口里的输入框 + 气泡**见 §3.4（真模型回 `42`，13.5s） |
+| **发送**：hub HTTP；Hermes 直连为官方 JSON-RPC WS | `std/http` 请求 hub，或 `std/websocket` 实现官方协议；`std/command` 仅桌面进程能力，不是 agent 发送方案 | ✅ 历史 hub 真轮次回读 `PROBE_OK`；未知：v0.2 直连 WS 完整发送/审批/中断迁移 | §1.5 / §3.4；当前实现 `sed -n "18,25p" internal/agent/hermes/send.go`。`postJSON` 默认超时不适合长轮次，改 `http.request(timeout:)`，见 §3.4-1 |
 | **流式回复 / 事件**：hub `SSE /api/v1/events`、Hermes `WS /api/ws` | `http.events(url)`（SSE，`for await e in …`）/ `websocket.connect(url)` | ✅ 两条都实测，**且 WS 打的是真 gateway**（不是 fixture） | `hub SSE /api/v1/events` PASS、`hermes real WS /api/ws` PASS（`gateway.ready` → `client.capabilities`） |
-| **Markdown 渲染**（roost `app/markdown.go` 自己解析核心子集） | `std/markdown`：`markdown.View(text) { streaming: … }`，平台原生富文本 | ✅ **直接替代自研解析器**（标题/粗斜体/行内码/链接/列表/表格/引用都渲染出来） | `probe-web3.png`、`probe-linux-scrolled.png` |
+| **Markdown 渲染**（`app/markdown.go` 核心子集） | `std/markdown`：`markdown.View(text) { streaming: … }` | ✅ 已测子集；未知：所有语法、流式边界与交互等价性 | 本轮 `capability.png`；历史 §3.7 的逐项对照。不能仅凭截图宣称整套解析器可直接替换 |
 | **主题 黑/白/灰**（roost `app/theme.go` 三套 token） | ① 语义色（`.background`/`.label`/`.secondaryBackground`）自动跟系统；② `appearance.setColorScheme(.light/.dark/.system)`；③ 自家 token 用 `pub store Theme` + `state` | 🟡 **两档能直接做到，"灰"要自己写一套 token** | `theme-linux-dark.png`（真窗口切到暗色，根底 `#101014`） |
 | **设置页**（roost `app/views_settings.go` 三组 + 逐项说明） | `TextField{bind text:} / Toggle{bind on:} / Segmented(segments:){bind selected:}` + `std/store` 持久化 | ✅ 全部实测（截图 `settings-linux.png`：输入框、secure 输入、开关、三段控件、Save → `saved: http://127.0.0.1:7799 / 0`） | 同上 |
 | **i18n zh/en**（roost 文案表） | `asuka i18n init` / `i18n add zh` + `tr.key()` + `i18n.setLocale("zh")`，**运行时即时生效** | ✅ 实测：点 `zh` 后 `会话` 出现、`i18n.formatNumber(1234567.891)` → `1,234,567.891` | `probe-android-zh.png`、`asuka test` 的 `app.tap("zh"); app.expect("会话")` |
 | **移动端**（roost `app/mobile.go` 48dp/系统栏避让） | 同一份 `.asuka` 直接 `-p android`；`SafeArea`/`environment()` 给安全区 | ✅ Android 真模拟器跑起来（截图）；❌ `std/command` 在手机不可用 | `probe-android.png`、§2.2 |
 | **Web**（roost wasm 版） | `asuka build -p web` → 静态站（WASM + DOM） | ✅ 真 Chromium 跑起来（截图），但 **`std/http` 受浏览器 CORS 约束** | `probe-web3.png`；不配 CORS 时 `Failed to fetch (TypeError 0)` |
 | **hub 二进制随 App 分发**（roost 现在桌面版内嵌 `roostd`） | `asuka.toml` 的 `[bin.<name>]`：`build = ["go","-C","helper","build","-o","{out}","."]`，运行时 `command.bundled(name)` | ✅ **实测可用**（`bundled Go helper` PASS，`{goos}/{goarch}` 占位符按目标替换） | 探针 `helper/`（Go 程序）+ `probe-asuka.toml` |
-| **Herdr TUI / core 的 unix socket**（roost `internal/herdr`） | **没有 unix socket / 原始 TCP 的 std 包** | ❌ 只能用 `std/command` 调 CLI，或写 native package | `grep -o 'std/[a-z]*' stdlib.md` 清单里无 socket |
+| **Herdr TUI / core 的 unix socket** | Go `roostd` 保留两种协议，由 v0.2 经 hub 接入；客户端直连需另验 native package | ✅ 历史 hub 通道可复用；未知：v0.2 原生 socket 扩展 | `asuka doc std/http`；未发现标准库 Unix socket API 不意味着必须启动 CLI |
 
 ### 2.1 玻璃：能，但「模糊」只在 iOS / macOS / Windows / Web
 
@@ -207,21 +293,21 @@ probe.go:5:2: no required module provides package github.com/egoist/asuka/ui
 | macOS / iOS / Windows | `NSVisualEffectView` / `UIBlurEffect` / Fluent acrylic —— **真模糊**（本轮没跑 mac/iOS/Windows，标 ❓） | 上游源码 `Props.swift`/`Symbol.swift`/`material.c` |
 
 **结论**：roost 的「液态玻璃 + 磨砂玻璃」在 v0.2 里**桌面 Linux 和 Android 会退化**成半透明色块（和 roost 现在在 Linux 上的处境一样，
-`docs/M155-U2.md` §3 已经写过这一点），Web/macOS/iOS/Windows 反而是升级。要做「真的磨砂」只能：
-① 自绘 `Canvas` + `shader`（v0.2 有 GPU shader 语言，能画模糊近似但拿不到背景像素）；② 写 native package 调平台模糊 API。
+`docs/M155-U2.md` §3 已经写过这一点），Web 有模糊截图，macOS/iOS/Windows 只有实现资料。要补足 Linux/Android 真磨砂，可调研：
+① 自绘 `Canvas` + `shader`（v0.2 有 GPU shader 语言，能画模糊近似但拿不到背景像素）；② 写 native package 调平台模糊 API。两者都还没有满足该视觉契约的实测结果。
 
-### 2.2 发送路径：桌面能（有一轮真证据），手机只能走 hub
+### 2.2 发送路径：HTTP/WS 与进程能力分别验收
 
-| 平台 | hub HTTP `POST /api/v1/sessions`（开一轮） | 直连 `command.run("hermes", …)` |
+| 平台 | hub HTTP 发送 | `std/command` 能力与边界 |
 |---|---|---|
-| Linux | ✅ **真一轮**：201 → 13 个真事件 → transcript 回读到 `PROBE_OK`（§1.5） | ✅（`command.run("hermes", ["--version"])` 实测打出 0.23.2） |
-| Windows/macOS | ❓ 本轮没跑（同一份 `std/http` 代码路径） | ❓ 没跑 |
-| Android | ✅（`10.0.2.2:7798` 实测 200，第一轮） | ❌ `CommandError.unsupported`：*an app here can't run other programs* |
-| Web | 🟡 需要 hub 配 `--allow-origin`（实测：不配 → `Failed to fetch (TypeError 0)`；配上 → 200） | ❌ 同 unsupported |
+| Linux | ✅ 历史 §1.5：201 → 13 个事件 → transcript `PROBE_OK`；§3.4：窗口回复 `42` | ✅ 本轮 `/bin/echo` rc=0；不用于启动 agent |
+| Windows/macOS | 未知：未真跑 | 未知：未真跑 |
+| Android | ✅ 历史 §3.5 R7 真模拟器一轮 `42`（早期 GET 200 本身不算发送） | ❌ unsupported；网络发送不依赖 command |
+| Web | ✅ 历史 §3.5 R7 真 Chromium 一轮 `42`；受 CORS 约束 | ❌ unsupported；网络发送不依赖 command |
 
-**这条直接决定架构**：v0.2 里手机端**只能**走 hub（或远端 Hermes HTTP），不能像桌面版那样自己起 `hermes chat` 子进程。
-roost 现在的 `--agent hermes` 桌面直连路径在手机上必须消失 —— 这是**产品行为变化**，不只是移植。
-反过来也是好消息：**回话不依赖子进程**（§1.5 的 201 + `PROBE_OK` 全程无 `std/command`），所以手机上「看 + 回」是完整可做的。
+roost 现有 Hermes 直连本来就走官方 WS，不启动 `hermes chat`。
+v0.2 采用 hub 可以复用 Go 适配器；若要直连官方 HTTP/WS，需要另验认证、事件、审批、中断与断线恢复。
+`command --version` 只证明能启动进程，不能证明发送，更不能成为改变 D0 的依据。
 
 ### 2.3 顺带撞到的两个真限制（都会影响移植）
 
@@ -229,21 +315,22 @@ roost 现在的 `--agent hermes` 桌面直连路径在手机上必须消失 —�
    `unsupported: no native code here (std/http)`。所以 roost 现在 8,513 行 `uitest` 断言里凡是「喂假 hub」的，
    在 v0.2 里**不能**靠 fake 网络来测；得用 `command.fake()`（只有 command 有 fake）+ 把网络结果抽成纯函数。
 2. **Hermes dashboard 校验 Host 头**：手机用 `10.0.2.2:9119` 直连本地 hermes → `400 {"detail":"Invalid Host header…"}`。
-   roost 的 hub 没有这个问题（它不看 Host）。也就是说「手机直连 hermes」本来就不可行，必须经 hub —— 和 §2.2 一致。
+   roost 的 hub 没有这个问题（它不看 Host）。这只证明该实例拒绝 `10.0.2.2` Host，不能推导所有远端官方 HTTP/WS 都不可行；未验证路径标未知。
 
 ---
 
 ## 3. 分轮移植计划（每轮一个可演示切片）
 
-前提：**新工程 `app2/`（Asuka）与现有 `app/`（Go）并存**，`go.mod` 不动，`roostd` 完全不动。
+以下为待主线程复核后再派发的分轮方案，历史“已跑通”仅指探针，不是生产功能完成。
+前提：外部 Asuka 工程与现有 `app/`（Go）并存，`go.mod` 不动，`roostd` 的适配器优先复用。
 v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASUKA_BIN` 指定），避免污染现有构建。
 
 | 轮次 | 切片（能在窗口里看见的东西） | 用到的 v0.2 能力 | 判据（真证据） | 阻断项 |
 |---|---|---|---|---|
-| **R1** | 只读会话列表窗口：连 hub → 列会话 → 点开看 transcript | `std/http` + `std/sqlite`(可选) + `List`/`Scroll`/`screen` | Xvfb 截图里出现真 hub 的会话标题；`asuka test` 一个 test 块绿 | 无（**已跑通**，见 §3.1） |
+| **R1** | 只读会话列表窗口：连 hub → 列会话 → 点开看 transcript | `std/http` + `List`/`Scroll`/`screen`（无 agent 数据库回退） | Xvfb 截图里出现真 hub 的会话标题；`asuka test` 一个 test 块绿 | 无（**已跑通**，见 §3.1） |
 | **R2** | 三主题 + 玻璃三层（黑/白/灰、L1/L2/L3） | 语义色 + `Gradient` + `Shadow` + `material` + `appearance.setColorScheme` | 三张截图 + 每层像素色阶计数；**Linux/Android 明确写「不模糊」** | Linux/Android 无真模糊（§2.1）；**已跑通**，见 §3.2 |
 | **R3** | 设置页 + i18n + 持久化 + 三态连接 | `TextField`(secure)/`Toggle`/`Segmented` + `std/store` + `tr.*` + `std/http` + `device.copy` | 三态各一张截图 + Copy 后真剪贴板内容 + `store.json` + 切 zh/white 后重开保持 + **删 store 的负对照** | 无（**已跑通**，见 §3.3） |
-| **R4** | 发送一轮（桌面：hub + 直连；手机：只 hub） | `http.request(timeout:)` + `json.encode` + 事件流 | 真 hermes 回一句（**传输层已由 §1.5 的 201 + `PROBE_OK` 证明可行**，R4 要的是窗口里的输入框 + 消息气泡） | 手机无 `command`（§2.2）；**`http.postJSON` 无 timeout 参数**，60s 默认值掐掉真模型一轮（§3.4-1）；**已跑通**，见 §3.4 |
+| **R4** | 发送一轮（先复用 hub；官方 WS 直连另验） | `http.request(timeout:)` + `json.encode` + 事件流 | 真 hermes 回一句（**传输层已由 §1.5 的 201 + `PROBE_OK` 证明可行**，R4 要的是窗口里的输入框 + 消息气泡） | 手机/Web 采用网络通道（§2.2）；**`http.postJSON` 无 timeout 参数**，60s 默认值掐掉真模型一轮（§3.4-1）；**已跑通**，见 §3.4 |
 | **R5** | Markdown 正文 + 工具行折叠 + 搜索 | `std/markdown` + `List` | 截图对比现在的 `app/markdown.go` 输出 | 无（**已跑通**，见 §3.7） |
 | **R6** | 移动端布局（48dp、系统栏避让、两屏导航） | `SafeArea`/`environment()`/`Tabs`/`screen`/`Split` | Android 模拟器截图 | 需真机/模拟器（本机可用，见 §4）；**已跑通**，见 §3.6 |
 | **R7** | Web 构建（hub + `--allow-origin`） | `asuka build -p web` | 真 Chromium 截图 | 必须配 CORS（§2.2）；**已跑通**，见 §3.5 |
@@ -253,7 +340,7 @@ v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASU
 
 1. **`asuka/ui` 的 Go API 不存在** —— 所有 `app/*.go` 的 UI 代码不能机械翻译，只能按 Asuka 的声明式写法重写（1,409 处 `ui.*`）。
 2. **Linux/Android 没有真模糊**（`material` 退化为半透明）—— roost 的「液态玻璃」契约在桌面 Linux 上做不到，除非自绘或 native package。
-3. **手机端 `std/command` 不可用** —— 直连 hermes 的发送路径在手机上不存在，必须走 hub。
+3. **手机端 `std/command` 不可用** —— 依赖进程的桌面辅助能力不能照搬；发送复用 hub 或官方 HTTP/WS，不启动 agent。
 4. **`asuka test` 的 fake host 没有网络/子进程** —— 现有「喂假 hub」的测试策略要重做。
 5. **gcc 16 编译不过 `std/svg`** —— CI/开发机必须 `CC=clang`（或等上游修）。
 6. **`asuka/ops` 还在** —— 这是唯一能复用的 Go 包，事件编码层不用重写。
@@ -975,19 +1062,18 @@ FAIL hermes REST /api/sessions ← 400 Invalid Host header（§2.3-2）
 **支持**：
 - 本机三端（Linux 真窗口 / Android 模拟器 / Web 真 Chromium）全部跑通，**Linux 侧 18/18** 能力探针 PASS（含真 gateway WS 与真一轮发送）—— 基础设施不是问题。
 - 数据面几乎一对一：`std/http`（含 SSE/流式）、`std/websocket`、`std/sqlite`（可读外部库文件）、`std/command`（桌面）、`std/store`。
-- `std/markdown` 直接替掉 roost 自研的 1,500 行解析器；`i18n` 原生支持 zh/en + 运行时切换；三主题 + 玻璃有原生 token。
+- `std/markdown` 已渲染被测子集；`i18n` 有 zh/en 与运行时切换；黑/白/灰需要自有 token，原生 material 不能保证各端真模糊。
 - **四个产品切片已在 v0.2 上真跑通**（R1 列表+transcript、R2 三主题+玻璃、R3 设置页+i18n、R4 发送+气泡），
   累计 15 张真窗口截图，每张都过 OCR 断言。也就是说「roost 的四个主界面在 v0.2 上是什么样」现在有答案，不是推测。
 - **R7 把「一份源码三端」从推测变成了事实**：同一个窗口（不是能力探针）在真 Chromium 与真 Android 模拟器上
-  都跑完了「列表 → 打开 → 打字 → 发送 → 回复」。这是 v0.1.1 做不到的事 —— 它的 Web 端要单独写一套，
-  Android 要 Gradle + NDK；v0.2 是两条命令。**移植的收益主要在这里，不在 Linux 桌面。**
+  都跑完了「列表 → 打开 → 打字 → 发送 → 回复」。这证明 v0.2 探针的跨端可行性；v0.1.1 已有 Web/Android 交付，不能据此宣称旧版做不到。
 - `asuka/ops` 还活着，事件/属性编码层零改动。
 - 分发面变大：v0.2 一条命令出 linux/mac/windows/android/web/ios，`[bin]` 还能把 `roostd` 打进桌面 App（本轮实测 Go helper 真跑）。
 
 **代价**：
-- **9,333 行 Go UI + 8,513 行测试要重写**（不是迁移）。1,409 处 `ui.*` 没有 API 对应物。
-- Linux/Android 的玻璃**必然退化**（真模糊只有 web/mac/iOS/Windows）。
-- 手机端失去「自己起 `hermes chat`」的能力（只能走 hub）。
+- **9,333 行 Go UI + 8,513 行测试需评估改写**（不是迁移）。1,409 处 `ui.*` 没有 API 对应物。
+- Linux/Android 原生 `material` 的半透明表现无法证明真模糊；macOS/iOS/Windows 仍缺本机验收。
+- 手机/Web 不能用 `std/command`；发送仍走网络。D0 原本就禁止 roost 启动 agent，不是丢失一项允许的产品能力。
 - 上游 README 自己写着 **alpha / 无 API 稳定性 / 无迁移指南** —— 下一版可能再改一次（v0.1.1 → v0.2 就是整层重写）。
 - **三端不是「零成本」**：R7 实测出三处必须各写一遍的地方 —— 配置来源（浏览器没有 `os.env`）、
   刷新（`load` 不会因为远端变化而重跑）、底部安全区（手势条吃掉 composer 与 Send 的点击）。
@@ -1001,7 +1087,7 @@ FAIL hermes REST /api/sessions ← 400 Invalid Host header（§2.3-2）
   这条在 R7 之后更重了：R7 的两条 `asuka test` 之所以能写，是因为把 `list`/`read`/`send` 抽成了可注入的 prop；
   8,513 行 `uitest` 里没有这个接缝，搬过去等于重写测试而不是搬测试。
 - v0.2 是 alpha，且刚从「Go UI 库」转向「自有语言」—— 现在押注等于把 9k 行押在一个明确说不保证稳定的 API 上。
-- 本轮证明：**只读 + 发送 + SSE + Markdown + 主题 + i18n + 三端**这些能力，v0.2 全都更强；但**玻璃**这条 roost 的视觉主线在 Linux/Android 上反而更弱。
+- 历史证据表明上述能力有可行路径，但没有全面优劣或性能对拍；Linux/Android 真背景模糊仍缺证据。
 
 **代价**：
 - 继续被 v0.1.x 线锁住（`scripts/asuka-cli.sh` 的 Linux 断裂绕过要继续维护）。
@@ -1009,16 +1095,16 @@ FAIL hermes REST /api/sessions ← 400 Invalid Host header（§2.3-2）
 
 ### C. 换 MyGo
 
-**支持**（上游自己的对比文档 `docs/mygo.md`）：
-- MyGo 是 **Go 程序**：roost 的 9,333 行 Go 里「逻辑 + 数据」能留，只有视图层换。
+**资料依据**（Asuka v0.2.10 随包 `docs/mygo.md`，未安装或实测 MyGo；以下不是本机 PASS）：
+- 文档称 MyGo 使用 Go；roost 的 Go 数据层有复用机会，实际 API 兼容和改写工作量未知。
 - 有**无显示器软件渲染**：snapshot 测试 / 服务器出图（roost 现在靠 Xvfb + xdotool，很脆）。
-- 桌面（Mac/Windows/Linux）今天就有；自绘一套视觉 = roost 的玻璃契约**可以完全自己控制**（不依赖平台 material）。
-- 也能嵌 web view（WebView2/WKWebView/WebKitGTK）—— roost 的 Web 端可以复用同一套前端。
+- 文档列出桌面平台与自绘 UI；自绘允许控制外观，但不能由此证明液态玻璃/背景模糊契约达标。
+- 文档列出嵌入 WebView（WebView2/WKWebView/WebKitGTK）；这不等于已验证独立浏览器部署。
 
 **代价**：
-- **手机端 "coming soon"** —— roost 定位里「三端」直接缺一端（F5 的 Android 判据做不到）。
-- 自绘 = 文本输入、输入法、无障碍、焦点、菜单、滚动全要自己做（MyGo 自己造了一套，roost 得接受它的质量）。
-- 现在 0 行 MyGo 代码，等于从零起一个新客户端。
+- 该版本对比文档将手机端列为 "coming soon"；当前 MyGo 发布状态未另查，Android 验收仍无证据。
+- 输入法、无障碍、焦点、菜单与滚动需验证框架实现的质量；不能仅因自绘就判定全部需要 roost 自己实现。
+- 本轮没有 MyGo 探针，无法给出可运行性、复用比例或迁移成本结论。
 
 ---
 
