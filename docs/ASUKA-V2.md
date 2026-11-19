@@ -1,8 +1,9 @@
 # Asuka v0.2 探针结论：能跑，但**不能**直接移植 —— 差在 `asuka/ui` 这一整层没有 Go 等价物
 
 > 本文是 M158/M159 的探针报告，M160 起补了 **R1 真跑通**（§3.1），M161 补了 **R2 真跑通**（§3.2，三主题 +
-> 玻璃三层，含负对照）；探针源码现在进库（`probes/asuka-v2-r1/`、`probes/asuka-v2-r2/`），
-> 构建与截图仍在 `/tmp` 做。`go.mod` 与 `app/` 始终零改动，`app/` 一行没删。
+> 玻璃三层，含负对照），M162 补了 **R3 真跑通**（§3.3，设置页 + i18n + 持久化 + 三态连接，含删 store 的负对照）；
+> 探针源码现在进库（`probes/asuka-v2-r{1,2,3}/`），构建与截图仍在 `/tmp` 做。
+> `go.mod` 与 `app/` 始终零改动，`app/` 一行没删。
 
 **第一行结论（按任务书要求）**：**能**在本机跑 v0.2.10（Linux 真窗口 + Xvfb 截图 + Android 模拟器 + 真 Chromium/WASM 都拿到了；
 Linux 侧 18/18 探针 PASS，含**真 gateway WS** 与**真一轮发送 + 回读 `PROBE_OK`**），
@@ -236,7 +237,7 @@ v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASU
 |---|---|---|---|---|
 | **R1** | 只读会话列表窗口：连 hub → 列会话 → 点开看 transcript | `std/http` + `std/sqlite`(可选) + `List`/`Scroll`/`screen` | Xvfb 截图里出现真 hub 的会话标题；`asuka test` 一个 test 块绿 | 无（**已跑通**，见 §3.1） |
 | **R2** | 三主题 + 玻璃三层（黑/白/灰、L1/L2/L3） | 语义色 + `Gradient` + `Shadow` + `material` + `appearance.setColorScheme` | 三张截图 + 每层像素色阶计数；**Linux/Android 明确写「不模糊」** | Linux/Android 无真模糊（§2.1）；**已跑通**，见 §3.2 |
-| **R3** | 设置页 + i18n + 持久化 | `TextField`/`Toggle`/`Segmented` + `std/store` + `tr.*` | 截图 + `store` 落盘文件内容 + 切 zh 后文字变化 | 无 |
+| **R3** | 设置页 + i18n + 持久化 + 三态连接 | `TextField`(secure)/`Toggle`/`Segmented` + `std/store` + `tr.*` + `std/http` + `device.copy` | 三态各一张截图 + Copy 后真剪贴板内容 + `store.json` + 切 zh/white 后重开保持 + **删 store 的负对照** | 无（**已跑通**，见 §3.3） |
 | **R4** | 发送一轮（桌面：hub + 直连；手机：只 hub） | `http.postJSON` / `command.run` + 事件流 | 真 hermes 回一句（**传输层已由 §1.5 的 201 + `PROBE_OK` 证明可行**，R4 要的是窗口里的输入框 + 消息气泡） | 手机无 `command`（§2.2） |
 | **R5** | Markdown 正文 + 工具行折叠 + 搜索 | `std/markdown` + `List` | 截图对比现在的 `app/markdown.go` 输出 | 无（`std/markdown` 比自研强） |
 | **R6** | 移动端布局（48dp、系统栏避让、两屏导航） | `SafeArea`/`environment()`/`Tabs`/`screen`/`Split` | Android 模拟器截图 | 需真机/模拟器（本机可用，见 §4） |
@@ -390,6 +391,106 @@ negative control: ROOST_PROBE_FLAT=1 (flat fills, same bands)
   意图相同、数值不同 —— 这不是「等价移植」，是「重新定这几个值」。
 - **只有 Linux 真跑**。Web/Android 的主题与玻璃没在 R2 验（R7/R6 的活），本轮不声称。
 
+### 3.3 R3 已经跑通：设置页 + i18n + 持久化 + 三态连接（本轮真证据）
+
+R1 证明「数据能读」，R2 证明「像素能画」，R3 要证明的是**设置页那套契约**能不能在 v0.2 上成立
+（`docs/M157-U4.md` 的判据：三组、逐项说明内联在字段下方、三态各给可复制修法、保存有反馈；
+外加 UI 契约第 5/6 条：三主题 + zh/en 即时切换并持久化）。
+
+源码 `probes/asuka-v2-r3/`（`app.asuka` 385 行 + `locales/{en,zh}.json` 35 条文案），
+三个色板逐字抄 `app/theme.go`，一条命令复现：
+
+```console
+$ ./scripts/asuka-v2-probe.sh r3        # CC=clang asuka build -p linux
+$ ./scripts/asuka-v2-probe.sh r3-shot   # 7 张截图 + 真点击 + 真剪贴板 + 真重启
+$ ./scripts/asuka-v2-probe.sh r3-test   # asuka test（fake host）
+```
+
+**三态（真 hub `:7798` → 真 `hermes 0.23.2`）**，每一态都是窗口里点 `Test connection` 之后截的：
+
+```console
+$ ./scripts/asuka-v2-probe.sh r3-shot | grep -E 'shot|ocr|clipboard|store'
+shot: docs/probes/asuka-v2-r3/01-ok.png (1200x847)
+ocr: matches /answered 200/            ← 真 hub 200，行文 "hub answered 200"
+shot: docs/probes/asuka-v2-r3/02-refused.png
+ocr: matches /refused: 401/            ← 同一个 hub、错 token → 真 401
+clipboard: cat ~/.config/roost/settings.json
+clipboard: matches, and parses (bash -n)   ← Copy 进 X11 剪贴板，xclip 从另一个进程读回
+shot: docs/probes/asuka-v2-r3/03-unreachable.png
+ocr: matches /cannot reach/
+clipboard: roostd serve --listen 127.0.0.1:7799
+clipboard: matches, and parses (bash -n)
+shot: docs/probes/asuka-v2-r3/04-zh.png
+ocr: matches /black [·.-] *zh/
+shot: docs/probes/asuka-v2-r3/05-white-zh.png
+ocr: matches /white [·.-] *zh/
+store.json: {"roost.theme":"\"white\"","roost.locale":"\"zh\"","roost.hub.url":"\"http://127.0.0.1:7798\"",
+             "roost.hub.token":"\"probe-token\"","roost.showHelp":"true"}
+shot: docs/probes/asuka-v2-r3/06-restart-kept.png
+ocr: matches /white [·.-] *zh/         ← 不给任何环境变量重开，仍是 white/zh
+shot: docs/probes/asuka-v2-r3/07-fresh-default.png
+ocr: matches /black [·.-] *en/         ← 负对照：把 store.json 移走再开，回到默认
+```
+
+**这张表里真正重要的三件事**：
+
+1. **三态不是编的**：`401` 是同一个 hub 用错 token 换来的，`cannot reach` 是打到没人监听的 `:7791`。
+   三态的修法各是一条**真命令**，Copy 之后由 `xclip -o -selection clipboard` 从另一个进程读回原文，
+   再 `bash -n` 确认它真能解析 —— 「可复制」是量出来的，不是写在文案里。
+2. **i18n 与主题是同一套状态机**：改 `lang` → `effect` 里 `i18n.setLocale` → 所有 `tr.*` 绑定重读。
+   截图上的仪表行 `black · zh` / `white · zh` 是探针自己的读数，OCR 断言的就是它 —— 只断言段控件
+   的标签会在主题根本没接上时也通过（写这一条时实测过，见下面第 1 条）。
+3. **持久化有负对照**：`06-restart-kept` 证明「不给环境变量也还是 white/zh」，`07-fresh-default`
+   证明「把 `store.json` 移走就回到 black/en」。只有前者的话，「它总是从 white/zh 启动」也能通过。
+
+**像素**（根底色，与 R2 同一量法）：`01-ok`/`04-zh` 是 `#0b0b0c`（blackPalette.bg），
+`05-white-zh`/`06-restart-kept` 是 `#ffffff`（whitePalette.bg）—— 主题切换在真 GTK 窗口里是真的。
+
+**`asuka test` 4/4 绿**（fake host：无网络、无剪贴板）：
+
+```console
+$ ./scripts/asuka-v2-probe.sh r3-test
+ok   switching language changes the screen text at once
+ok   switching theme repaints the palette and the readout agrees
+ok   every field has its explanation under it, and the toggle hides them
+ok   the save row says what happened, and it is not the idle line
+ok   4 tests passed in 0.02s
+```
+
+四条都**去牙验过**（把实现改坏，对应断言必须变红）：
+
+| 去牙改动 | 结果 |
+|---|---|
+| `Segmented` 的 `on change(i) { }`（不再写 theme） | `switching theme…` **红** |
+| `effect` 里去掉 `i18n.setLocale(lang)` | `switching language…` **红** |
+| `Save` 的 `on press { }`（不再置 saved） | `the save row…` **红** |
+| `locate_row.py` 的 loose 归一化删掉 | `test_loose_matching_finds_a_label_ocr_glued_together` **红** |
+
+**R3 撞到的四个真问题**（都写进脚本注释，移植时会再遇到）：
+
+1. **`expect()` 是整串相等，不是包含**。`app.expect("Saved")` 匹配不到
+   `"Saved. Kept in the store, and here after a restart."` —— 这一条让「保存有反馈」这条断言
+   假红了一轮。**推论**：roost 的 8,513 行 `uitest` 断言里凡是「包含」语义的，搬过来都要改写成全串。
+2. **`expect()` 只认屏幕上可见的节点**。第一版把 Save 行放在 `Scroll` 里，内容 1043 点、视口 761 点，
+   Save 在 y=961：点了按钮，断言仍失败。**`app.scrollTo("Save")` 在 fake host 上不移动 `Scroll`**
+   （快照里坐标一个没变）。修法不是换断言，是**改布局**：保存行做成 Scroll 外的固定底栏
+   —— 手机上它本来也该一直够得着。
+3. **10pt 文案的 OCR 不可靠**。`Test connection` 在 100% 截图里被读成 `Testconnection`，
+   按标签点击直接失败（窗口明明显示着它）。两条修法都留了：OCR 读 2× 放大图，
+   `locate_row.py` 加 `--loose`（去掉所有空白再比）。**这条对 roost 的任何「按标签点击」的探针都成立**。
+4. **`store.read` 的默认值不会盖住已存的值**。探针第一版写 `store.read(k, os.env(…))`，
+   第二次运行就永远读不到环境变量了。顺序必须是 `os.env(…) ?? store.read(k, default)`。
+   产品代码里没有这个问题（roost 不靠环境变量配置），但**任何「用环境变量摆拍」的截图脚本都会踩**。
+
+**R3 的边界**：
+
+- **只有 Linux 真跑**。Web / Android 的设置页没验（R7 / R6 的活）。
+- **Test connection 打的是 hub 的 `/api/v1/agents`，不是 hermes 的 `/api/status`**：本轮要验的是
+  「三态 + 可复制修法」这条**界面契约**，不是重做 F6 的连接探测。roost 真正的三态语义
+  （`error.command` 由 hub 自己在信封里给）在 v0.2 里仍然成立，因为它只是读一个 JSON 字段。
+- **`secure: true` 的 TextField 在 Linux 上是 `GtkPasswordEntry`**（上游文档的控件表），
+  截图里 token 是掩码 —— 这一条只是「控件在」，没验「粘贴即连」的行为（那是 F6 的活）。
+
 ---
 
 ## 4. 本机实测覆盖（三端都真跑了）
@@ -518,12 +619,26 @@ ROOST_PROBE_OPEN=<session id> ./scripts/asuka-v2-probe.sh up   # 直接打开某
 # 失败态：hub 不在时窗口要说话（不是白屏）
 HUB_PORT=7791 ./scripts/asuka-v2-probe.sh up && ./scripts/asuka-v2-probe.sh shot 04-hub-down
 
-# 行定位器的单测（5 条，含「正文区的同名文字不算行」）
+# 行定位器的单测（7 条，含「正文区的同名文字不算行」与 R3 的 --loose）
 python3 -m unittest scripts/test_asuka_v2_probe.py -v
 ```
 
 脚本的每一条路径都在本机真跑过；`pick` 用的是 OCR 框（`scripts/asuka-v2-probe/locate_row.py`），
 因为行高随标题换行变化，固定行距会点错会话（这是本轮真实踩到的，不是假想）。
+
+### 6.2 R3 的复现（设置页 + i18n + 持久化）
+
+```bash
+ASUKA_BIN=/tmp/asuka-v0210/asuka ./scripts/asuka-v2-probe.sh r3        # 构建（CC=clang）
+ASUKA_BIN=/tmp/asuka-v0210/asuka ./scripts/asuka-v2-probe.sh r3-test   # 4 条 test 块
+ASUKA_BIN=/tmp/asuka-v0210/asuka ./scripts/asuka-v2-probe.sh r3-shot   # 7 张截图，全程断言
+./scripts/asuka-v2-probe.sh down
+```
+
+`r3-shot` 自己起真 hub（→ 真 hermes）、点按钮、读回 X11 剪贴板、重开窗口、删 store 做负对照；
+任何一条断言不成立就 `die`，不会留下一张「看起来对」的图。R3 的 runner 单独放在
+`scripts/asuka-v2-probe/r3.sh`（一条特性面一个文件，同 `scripts/smoke/*.mjs` 的规矩），
+`scripts/asuka-v2-probe.sh` 只做分派。
 
 ---
 

@@ -71,6 +71,20 @@ class LocateRow(unittest.TestCase):
         r = self.run_locator(tsv, "PROBE_OK", "--sidebar-width", "150")
         self.assertEqual(r.returncode, 1, "x=200 is outside a 150pt sidebar")
 
+    def test_loose_matching_finds_a_label_ocr_glued_together(self):
+        # Measured on the R3 window: 10pt "Test connection" comes back as one
+        # word, "Testconnection", so a click by label failed on a window that
+        # plainly showed it.
+        tsv = word(60, 420, 120, 14, "Testconnection")
+        self.assertEqual(self.run_locator(tsv, "Test connection").returncode, 1)
+        r = self.run_locator(tsv, "Test connection", "--loose")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "60 420 120 14")
+
+    def test_loose_matching_does_not_match_everything(self):
+        tsv = word(60, 420, 120, 14, "Testconnection")
+        self.assertEqual(self.run_locator(tsv, "Copy the fix", "--loose").returncode, 1)
+
     def test_an_unknown_title_exits_nonzero_without_clicking(self):
         tsv = word(26, 100, 40, 12, "something")
         r = self.run_locator(tsv, "nothing here")
