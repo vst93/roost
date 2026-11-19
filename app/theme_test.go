@@ -343,7 +343,7 @@ func TestAppearanceNoteTellsTheTruth(t *testing.T) {
 	// And the picker really has one segment per theme, in themeOrder's order:
 	// a fourth palette added to themeOrder without a word would show as a
 	// nameless segment.
-	if len(themeSegments) != len(themeOrder) {
-		t.Fatalf("%d segments for %d themes", len(themeSegments), len(themeOrder))
+	if len(themeSegments()) != len(themeOrder) {
+		t.Fatalf("%d segments for %d themes", len(themeSegments()), len(themeOrder))
 	}
 }

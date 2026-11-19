@@ -24,6 +24,7 @@ import (
 
 	hermesapi "github.com/vst93/roost/internal/hermes"
 	"github.com/vst93/roost/internal/hub"
+	"github.com/vst93/roost/internal/i18n"
 )
 
 // TestHubTokenFromFile is the reading rule: roost's own token file, newline
@@ -197,7 +198,7 @@ func TestAppOffersHubTokenAfterRotation(t *testing.T) {
 	a := uitest.Mount(t, func() ui.Node { return newApp(cfg) }, uitest.Platform(ui.PlatformMacOS))
 
 	a.WaitFor(connectHubTitle)
-	a.Expect(connectHubUnauthorized, useHubTokenLabel, hubTokenCaptionPre+tokenPath)
+	a.Expect(connectHubUnauthorized, useHubTokenLabel, i18n.Sf(i18n.KeyHubTokenCaption, tokenPath))
 	a.ExpectNo(hubTokenSameNote, "0 sessions")
 	// Nothing was adopted on its own: a credential the user did not choose is a
 	// configuration change behind their back (PRINCIPLES rule 1).

@@ -92,19 +92,29 @@ func quietButtonTouch(label signal.Accessor[string], onPress func(), disabled si
 
 // quietButtonWith is the shared body: the press target, and the label that greys
 // out rather than disappearing.
+//
+// It is a ui.Button, not a View with an OnPress, and that is M169-U5's fix rather
+// than a style choice: on Linux a View with an OnPress has *no AT-SPI action at
+// all* (measured — `get_action_iface()` reports 0 actions, and `do_action(0)`
+// answers "No action with index 0"), so the settings button, Refresh, Copy, Done
+// and every other quiet control could be pressed by a mouse and by nothing else.
+// A screen reader could not press them; neither could this round's probe without
+// guessing coordinates from OCR.
+//
+// ButtonPlain is the variant that keeps this design's look: the platform's
+// button chrome is what M3-H3 removed, and `Variant: ui.ButtonPlain` is how that
+// milestone's own newSessionButton kept its shape while staying a real button.
+// The label is the button's Title (so it is what a screen reader says *and* what
+// a text-driven click finds), and the colour rule for a disabled control stays
+// here.
 func quietButtonWith(label signal.Accessor[string], onPress func(), disabled signal.Accessor[bool], style ui.Styler) ui.Node {
-	return ui.View(ui.ViewProps{
-		OnPress: onPress,
-		Style:   style,
-	},
-		ui.Text(label, ui.StyleFunc(func() ui.Style {
-			st := ui.Style{Font: fontButton, Color: theme.Text2, Lines: 1}
-			if disabled != nil && disabled.Get() {
-				st.Color = theme.Text3 // it is there, it does nothing
-			}
-			return st
-		})),
-	)
+	return ui.Button(ui.ButtonProps{
+		Title:    label,
+		OnPress:  onPress,
+		Disabled: disabled,
+		Variant:  ui.ButtonPlain,
+		Style:    style,
+	})
 }
 
 // minHeight is a least height as a style value: 0 means "the content decides",
@@ -148,7 +158,7 @@ func externalChip() ui.Node {
 		Align:        ui.AlignCenter,
 		Shrink:       ui.NoShrink,
 	}},
-		ui.Text(ui.Val(rui.ExternalLabel), ui.Style{Font: fontMeta, Color: theme.Text3, Lines: 1}),
+		ui.Text(ui.Val(rui.ExternalLabel()), ui.Style{Font: fontMeta, Color: theme.Text3, Lines: 1}),
 	)
 }
 
@@ -212,26 +222,36 @@ func (it sideItem) key() string {
 // (M3-H5 §3): what waits on a human, then what works, then what finished, then
 // everything else. Idle and Unknown are one group — neither is an action — and a
 // session whose status the source cannot tell lands there too (PLAN.md D2).
-var sessionGroups = []struct {
+//
+// The titles are app/copy.go's words, read when this is called (M169-U5): a
+// package-level slice would freeze them at start-up, in whichever language the
+// process happened to start in.
+func sessionGroups() []struct {
 	title    string
 	statuses []proto.Status
-}{
-	{"Needs you", []proto.Status{proto.StatusBlocked}},
-	{"Working", []proto.Status{proto.StatusWorking}},
-	{"Done", []proto.Status{proto.StatusDone}},
-	{"Idle", []proto.Status{proto.StatusIdle, proto.StatusUnknown}},
+} {
+	return []struct {
+		title    string
+		statuses []proto.Status
+	}{
+		{groupBlockedTitle, []proto.Status{proto.StatusBlocked}},
+		{groupWorkingTitle, []proto.Status{proto.StatusWorking}},
+		{groupDoneTitle, []proto.Status{proto.StatusDone}},
+		{groupIdleTitle, []proto.Status{proto.StatusIdle, proto.StatusUnknown}},
+	}
 }
 
 // groupOf is the title of the group a status belongs to.
 func groupOf(status proto.Status) string {
-	for _, g := range sessionGroups {
+	groups := sessionGroups()
+	for _, g := range groups {
 		for _, s := range g.statuses {
 			if status == s {
 				return g.title
 			}
 		}
 	}
-	return sessionGroups[len(sessionGroups)-1].title // an empty or unknown status
+	return groups[len(groups)-1].title // an empty or unknown status
 }
 
 // sideRows groups the sessions: each non-empty group is a header row followed
@@ -239,8 +259,9 @@ func groupOf(status proto.Status) string {
 // first), so grouping never reorders within a group. An empty group has no
 // header: nothing to say about it.
 func sideRows(sessions []proto.Session) []sideItem {
-	out := make([]sideItem, 0, len(sessions)+len(sessionGroups))
-	for _, g := range sessionGroups {
+	groups := sessionGroups()
+	out := make([]sideItem, 0, len(sessions)+len(groups))
+	for _, g := range groups {
 		var in []sideItem
 		for _, sess := range sessions {
 			if groupOf(sess.Status) == g.title {
@@ -316,7 +337,7 @@ func sessionsPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 		}, func() ui.Node {
 			return ui.Column(ui.Style{Gap: space1, Grow: 1},
 				ui.Show(s.loading, func() ui.Node {
-					return ui.Text(ui.Val("Loading…"), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1, Padding: ui.Symmetric(0, space1)})
+					return ui.Text(ui.Val(loadingText), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1, Padding: ui.Symmetric(0, space1)})
 				}),
 				// M148-F6: a failure the main area explains in full (a 503 with
 				// its repair command) is not repeated here as a 4-line label.
@@ -367,8 +388,7 @@ func agentsSection(s *state) ui.Node {
 // deadAgentSuffix is what a row says when the hub reported that it could not
 // open that adapter (M86-B18). The row stays pressable — the hub keeps a dead
 // agent mounted on purpose, and its 503 carries the reason — but a name that
-// cannot answer should not look like one that can.
-const deadAgentSuffix = " (unavailable)"
+// cannot answer should not look like one that can. Its words are app/copy.go's.
 
 // agentRow is one adapter: its name, a dot when it is the one being read, and a
 // press that switches to it (main.go's selectAgent).
@@ -734,7 +754,7 @@ func transcriptPane(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 					return st
 				}),
 					ui.Show(s.trLoading, func() ui.Node {
-						return ui.Text(ui.Val("Loading…"), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1})
+						return ui.Text(ui.Val(loadingText), ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1})
 					}),
 					ui.Show(signal.Func(func() bool { return s.trErr.Get() != "" }), func() ui.Node {
 						return ui.Text(s.trErr, ui.Style{Font: fontMeta, Color: theme.Blocked, Lines: 4})
@@ -805,7 +825,7 @@ func composer(s *state) ui.Node {
 		// M2-D0: an external session takes a second press, and this is the line
 		// that says so — 12px, working color, gone the moment anything changes.
 		ui.Show(signal.Func(func() bool { return s.armed() }), func() ui.Node {
-			return ui.Text(ui.Val(externalConfirmText),
+			return ui.Text(ui.Val(externalConfirmTxt),
 				ui.Style{Font: fontNotice, Color: theme.Working, Lines: 2})
 		}),
 		ui.TextField(ui.TextFieldProps{

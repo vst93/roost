@@ -639,10 +639,19 @@ func TestAppAnswersAClarify(t *testing.T) {
 		t.Fatalf("answered %v before any press, want none", got)
 	}
 
-	// One field filled is not an answer: pressing Answer sends nothing, and the
-	// panel stays (there is no partial answer to fall back to).
+	// One field filled is not an answer: Answer is disabled, so pressing it is
+	// not a press at all, and the panel stays (there is no partial answer to
+	// fall back to).
+	//
+	// Since M169-U5 this control is a real ui.Button rather than a View with an
+	// OnPress, so its disabled state is a fact the platform knows — uitest.Tap
+	// refuses a disabled control outright, which is the behaviour a screen reader
+	// and a mouse both get. The old assertion (tap and watch nothing happen) was
+	// only possible because a View ignored its own Disabled prop.
 	a.Type("which branch?", "main")
-	a.Tap(approvalSendLabel)
+	if !a.Disabled(approvalSendLabel) {
+		t.Fatal("Answer is enabled with one field blank")
+	}
 	a.WaitFor(approvalsTitle)
 	if got := backend.approvals.clarifyAnswers(); len(got) != 0 {
 		t.Fatalf("answered %v with one field blank, want none", got)

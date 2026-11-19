@@ -42,6 +42,7 @@ import (
 	"github.com/egoist/asuka/ui"
 
 	hermesapi "github.com/vst93/roost/internal/hermes"
+	"github.com/vst93/roost/internal/i18n"
 	"github.com/vst93/roost/internal/proto"
 	rui "github.com/vst93/roost/internal/ui"
 )
@@ -52,155 +53,11 @@ import (
 // the Cancel button.
 const queryTimeout = 20 * time.Second
 
-// The UI's words. The M3-H2 spec fixes them, because the coordinator drives the
-// window with text-based automation (xdotool): changing one breaks that. M4-H2
-// adds the web build's hub panel, whose four words are fixed the same way.
-// M3-H3 adds the words its restyle needed — a code block's label, Copy, the
-// sidebar toggle and the two empty-state hints — and changes none of the above.
-// M3-H4 keeps the words too but stops painting one: sendLabel is now the send
-// circle's accessibility name (what a text-driven click still finds), and the
-// circle draws sendIcon instead — see the glyphs below.
-const (
-	refreshLabel  = "Refresh"
-	newLabel      = "New session"
-	sendLabel     = "Send"
-	cancelLabel   = "Cancel"
-	placeholder   = "Message the agent…"
-	sendingLabel  = "Sending…"
-	cancelledText = "Cancelled."
-	// sendOffText is the read-only fact, said where the composer is: this
-	// channel's adapter has no turn to run (M94-S11). It is the sibling of
-	// search.go's searchOffText — same kind of permanence, same inert control,
-	// same reason line underneath.
-	sendOffText = "This channel cannot send a turn."
-
-	// The settings panel (M3-H6): the button that opens it, its two sections'
-	// fields and actions, and its Done. The web build has the Hub section only.
-	settingsLabel = "Settings"
-	// M20-H11: the sidebar's agent section. "Agent" is the heading; the rows are
-	// the hub's own names for them. defaultAgentLabel is what a row says when the
-	// hub did not name its primary agent (a hub started without --agent beside
-	// mounted ones, and the test fakes); it is not a name roost invented for an
-	// agent, it is the absence of one said out loud.
-	agentsLabel       = "Agent"
-	defaultAgentLabel = "default"
-	// The sections' visible headings.
-	hermesLabel = "Hermes"
-	hubLabel    = "Hub"
-	// Their accessibility names. They are not the headings (which would be a
-	// second thing showing the same word): they are how a test — and a screen
-	// reader — names the group a field belongs to.
-	hermesSectionName = "Hermes settings"
-	hubSectionName    = "Hub settings"
-	hermesURLLabel    = "Hermes URL"
-	// Both sections call their token field Token, as the spec words it; the
-	// section they are in is what tells the two apart. The Hermes one says
-	// "Session token" because the picker above it already says "Token" — two
-	// controls with the same word is a screen reader's problem as much as a
-	// test's (M51-H23).
-	hermesTokenLabel = "Session token"
-	// M51-H23: the account + password alternative to the token. The picker is
-	// what chooses between them, and the two field labels are its own words.
-	hermesAuthLabel   = "Authentication"
-	hermesUserLabel   = "Username"
-	hermesPassLabel   = "Password"
-	hubURLLabel       = "Hub URL"
-	hubTokenLabel     = "Token"
-	testLabel         = "Test connection"
-	saveLabel         = "Save"
-	testingLabel      = "Testing…"
-	doneLabel         = "Done"
-	openSettingsLabel = "Open settings"
-	retryLabel        = "Retry"
-
-	// M154-U1: the appearance section of the settings panel. The three segment
-	// words are the themes' names, not their ids ("black"/"white"/"gray" are the
-	// settings file's spelling); they are also what the probe finds by OCR.
-	appearanceLabel       = "Appearance"
-	appearanceSectionName = "Appearance settings"
-	themeBlackSegment     = "Black"
-	themeWhiteSegment     = "White"
-	themeGraySegment      = "Gray"
-	// The note under the picker says where the choice goes, and that depends on
-	// the build: the desktop writes roost's settings file, the browser has only
-	// its own storage. Saying "settings file" in a browser would be a lie about a
-	// file that is not there.
-	appearanceNote = "Black, white or gray: the whole window changes now, " +
-		"and the choice is saved in roost's settings file."
-	appearanceNoteWeb = "Black, white or gray: the whole window changes now, " +
-		"and the choice is saved in this browser."
-
-	// The authentication picker's two segments, in the order the panel shows
-	// them: the deployment token first (it needs no password), the account
-	// second (it is what a `dashboard.basic_auth` instance offers).
-	authModeTokenSegment    = "Token"
-	authModePasswordSegment = "Account + password"
-
-	// M51-H23: the sentence under the credential fields. It replaces M50-H22's
-	// "next release" note now that both mechanisms are here, and it says which
-	// one to pick — the part a person cannot guess from two fields.
-	hermesAuthNote = "Token: the value the instance was started with " +
-		"(HERMES_DASHBOARD_SESSION_TOKEN=…); works locally and on a remote dashboard. " +
-		"Account + password: the dashboard.basic_auth credentials; roost logs in for you and keeps " +
-		"the session token it receives."
-
-	// hermesAuthIncomplete is what Save and Test say when the account mode was
-	// chosen and one field is empty. It is the panel's own sentence, not the
-	// service's: nothing was sent, so nothing was refused.
-	hermesAuthIncomplete = "Account + password needs both a username and a password."
-
-	// The connect guidance (M3-H6 §3): what the main area says when nothing
-	// answered. The command under it is the copyable one from settings.go, and
-	// the two buttons are the two ways out. The last two are the second sentence
-	// an unauthorized answer gets: the service is up, the token is not accepted —
-	// a different mistake from "there is nothing there", and a different fix.
-	connectHermesTitle        = "Connect to Hermes"
-	connectHermesLine         = "roost reads Hermes through its server, never its database."
-	connectHermesUnauthorized = "The service is up but rejected the token."
-	connectHubTitle           = "Connect to a hub"
-	connectHubLine            = "roost reads sessions through a hub, never the agent's database."
-	// M148-F6: the fourth answer's title. It names the fact the 503 reports —
-	// the agent's own service, not the hub and not the token — because the
-	// command under it starts that service, not this one.
-	repairTitle = "The agent's service is not running"
-
-	connectHubUnauthorized = "The hub is up but rejected the token. If it was just rotated, paste the new one — that is ~/.config/roost/token on the machine running the hub."
-
-	// M18-H9: the third way out of a rejected hub token, when this machine can
-	// read the file `roostd serve` itself keeps it in (hubtoken.go). The button
-	// says what it does; the caption names the file, so pressing it is informed
-	// rather than a leap of faith.
-	useHubTokenLabel   = "Use the hub's token"
-	hubTokenCaptionPre = "read from "
-	// hubTokenSameNote is the case the button must not offer: the file holds the
-	// very token the hub refused, so the hub was started with another one.
-	hubTokenSameNote = "That file holds the token the hub just refused, so the hub is running with a different one — $ROOST_TOKEN, --token or --token-file."
-
-	hubNeededText = "Set a hub to continue"
-	hubNeededHint = "Point roost at your hub, then Save."
-	pickText      = "Pick a session"
-	pickHint      = "Choose one on the left."
-	// pickHintNarrow says where the list actually is when the window is too
-	// narrow to hold both panes: behind the header's button (M78-B15).
-	pickHintNarrow = "Tap Sessions to pick one."
-	// The restyle's own words: the code block's Copy button is here; its heading
-	// ("output · N chars") is rui.CodeHeading, because the count is a fact about
-	// the event, not a caption. sidebarLabel is the sidebar's toggle in a narrow
-	// window.
-	copyLabel    = "Copy"
-	sidebarLabel = "Sessions"
-	// newTitle is the transcript header while a new session is being composed.
-	// It is deliberately not "New session": that is the button's text, and a
-	// window with the same text twice is ambiguous to a text-driven click.
-	newTitle = "New session in ~"
-	// M57-H29: the transcript header's switch for the untruncated read. It is an
-	// action ("ask for more"), not a state, because whether there is more is the
-	// adapter's fact: a hub too old for expand=1 answers the same trimmed read.
-	fullOutputLabel = "Full output"
-	// M2-D0's confirmation line: an external session (one roost did not create)
-	// takes a second press, and this says why nothing went out the first time.
-	externalConfirmText = "External session — press Send again to confirm."
-)
+// The UI's words live in app/copy.go (UI contract §2.5, M169-U5): every one of
+// them is a variable filled from internal/i18n's catalogs, so a language switch
+// is a rebuild of the same tree. The names the automation clicks (sendLabel,
+// settingsLabel, …) are unchanged — that was the property that let the copy move
+// without touching the layout, the tests or the probes.
 
 // The send circle's glyphs: ↑ to send, ■ while a turn runs. It draws no word —
 // sendLabel above is its accessibility name. Both are text characters, not
@@ -417,6 +274,19 @@ type state struct {
 	// effect beside it writes the choice to the settings file.
 	themeSel *signal.Signal[int]
 
+	// langSel is the language picker's index into i18n.Locales (M169-U5), the
+	// same shape as themeSel and for the same reason: the root reads it, so a
+	// switch rebuilds the tree with the other catalog's words.
+	//
+	// langBase is the locale the window opened with — the saved preference, or
+	// the environment's when the file has none. The effect beside the picker
+	// saves only when the picker moves *away* from that baseline, because "the
+	// window speaks the environment's language" is not a choice and must not be
+	// written into the file: doing so would pin the window against a $LANG that
+	// says otherwise on the next run.
+	langSel  *signal.Signal[int]
+	langBase i18n.Locale
+
 	// Main-thread-only state. The transcript is kept as events, not rows, so a
 	// streamed frame can be merged into the bubble before it (MergeEvents); rows
 	// are derived from it.
@@ -525,8 +395,11 @@ func guideFor(kind channelKind, url string, st connState, tokenPath string) conn
 }
 
 // themeSegments is the appearance picker's row, in themeOrder's order: index i
-// here is themeAt(i).
-var themeSegments = []string{themeBlackSegment, themeWhiteSegment, themeGraySegment}
+// here is themeAt(i). It is a function because its words are the current
+// language's (M169-U5): a package-level slice would freeze them at start-up.
+func themeSegments() []string {
+	return []string{themeBlackSegment, themeWhiteSegment, themeGraySegment}
+}
 
 // App is the root component: this build's Source (desktop: the local service, or the hub
 // when ROOST_HUB is set; web: the hub, with its settings panel).
@@ -568,6 +441,7 @@ func newState(cfg appConfig) *state {
 		hubURL:       signal.New(""),
 		hubToken:     signal.New(""),
 		themeSel:     signal.New(themeIndex(themeBlack)),
+		langSel:      signal.New(langIndex(i18n.Resolve(cfg.settings.UI.Language))),
 		hermesProbe:  signal.New(probeResult{}),
 		hubProbe:     signal.New(probeResult{}),
 		hermesSaved:  signal.New(""),
@@ -623,6 +497,31 @@ func newState(cfg appConfig) *state {
 			log.Printf("roost: the theme was not saved: %v", err)
 		}
 	})
+	// M169-U5: the language picker's value, saved the same way and to the same
+	// file (ui.language). The first run's value is the environment's, and it is
+	// normalized into cur before this effect runs, so choosing the language the
+	// window already speaks writes nothing.
+	signal.Effect(func() {
+		id := langAt(s.langSel.Get())
+		// Nobody has chosen yet, and the picker still says what the window opened
+		// with: writing that would pin the file against a $LANG that says
+		// otherwise on the next run. Once a choice exists in `cur`, the plain
+		// comparison below is the whole rule — including the case of choosing the
+		// environment's own language back, which is a choice.
+		if s.cur.UI.Language == "" && id == s.langBase {
+			return
+		}
+		if s.cur.UI.Language == string(id) {
+			return
+		}
+		s.cur.UI.Language = string(id)
+		if s.saveSettings == nil {
+			return
+		}
+		if err := s.saveSettings(s.cur); err != nil {
+			log.Printf("roost: the language was not saved: %v", err)
+		}
+	})
 	liveWindow.Store(s)
 	// M3-H5: the feed belongs to the window's life. Asuka disposes the root when
 	// the window goes (uitest does the same at the end of a test), and this is
@@ -652,11 +551,24 @@ func (s *state) root() ui.Node {
 	// rebuild: subscribing them would remount the whole tree — and drop a
 	// half-typed message and its focus — every time any of them changed. The
 	// components subscribe to what they show themselves, as before.
+	// Two dependencies, for the same reason: the theme and the language. Both are
+	// window-level facts the whole tree reads while it builds, and both are
+	// switched from the settings panel with the expectation that the screen
+	// changes *now*. A memo turns each picker's index into the value the views
+	// want (a Palette, a Locale), so the rebuild runs when the picker moves and
+	// not on every render.
 	themeSignal := signal.NewMemo(func() Palette {
 		return paletteFor(themeAt(s.themeSel.Get()))
 	})
+	// M169-U5: the language. loadCopy fills every word app/copy.go declares, so
+	// the tree built below says the new language; the memo's value is the locale
+	// itself, which is what makes a switch to the same language a no-op.
+	langSignal := signal.NewMemo(func() i18n.Locale {
+		return i18n.Locale(langAt(s.langSel.Get()))
+	})
 	return ui.Dynamic(func() ui.Node {
 		theme = themeSignal.Get()
+		loadCopy(langSignal.Get())
 		return signal.Untrack(s.view)
 	})
 }
@@ -717,6 +629,14 @@ func (s *state) applyConfig(cfg appConfig) {
 		s.themeSel.Set(themeIndex(themeIDFor(s.cur.UI.Theme)))
 	}
 	s.cur.UI.Theme = string(themeIDFor(s.cur.UI.Theme))
+	// M169-U5: the language the window opens with — the saved preference, else
+	// the environment's — and the baseline the picker's effect compares against
+	// (see langBase). The file's value is left as it was: "" stays "", because a
+	// first run did not choose.
+	s.langBase = i18n.Resolve(s.cur.UI.Language)
+	if s.langSel != nil {
+		s.langSel.Set(langIndex(s.langBase))
+	}
 	s.showHermes = cfg.showHermes
 	s.connectHermes = cfg.connectHermes
 	s.connectHub = cfg.connectHub
@@ -1421,7 +1341,7 @@ func (s *state) saveHub() {
 		Token: strings.TrimSpace(s.hubToken.Peek()),
 	}
 	if !cfg.configured() {
-		s.hubProbe.Set(probeResult{Text: errHubIncomplete.Error()})
+		s.hubProbe.Set(probeResult{Text: errHubIncomplete().Error()})
 		return
 	}
 	var src Source

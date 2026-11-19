@@ -30,19 +30,10 @@ import (
 // working.
 
 const (
-	// stopLabel is the button's name. Not "Cancel": the composer already has
-	// one, and two controls with one name make a text-driven press a coin toss
-	// (docs/M24-A2.md §4, the same reason `Answer` is not `Send`).
-	stopLabel = "Stop"
 	// interruptTimeout bounds the ask. It is one RPC to the service, not a turn:
 	// the hub's own handler bounds the adapter call at 30 s, so a client that
 	// waits longer is waiting on a dead hub.
 	interruptTimeout = 35 * time.Second
-	// interruptUnsupportedText is what a 501 leaves behind. The hub's own
-	// sentence for it is "this adapter cannot interrupt a turn", which is the
-	// fact; this is the same fact in the window's voice, where there is no
-	// "adapter" to speak of.
-	interruptUnsupportedText = "This channel cannot stop a turn."
 )
 
 // stopShown is whether the Stop button is on screen: the channel can interrupt,
@@ -98,7 +89,7 @@ func (s *state) interruptSelected() {
 				if errors.Is(err, errUnsupported) {
 					// A capability answer: stop offering the button, say it once.
 					s.interruptOff.Set(true)
-					s.sendErr.Set(interruptUnsupportedText)
+					s.sendErr.Set(interruptOffText)
 					return
 				}
 				s.sendErr.Set(err.Error())

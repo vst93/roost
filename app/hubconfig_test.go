@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -168,7 +167,8 @@ func TestWebConfigWithoutHub(t *testing.T) {
 	if cfg.showHermes {
 		t.Error("the web build offers a Hermes section")
 	}
-	if _, err := cfg.connectHub(endpoint{URL: "http://127.0.0.1:7799"}); !errors.Is(err, errHubIncomplete) {
+	if _, err := cfg.connectHub(endpoint{URL: "http://127.0.0.1:7799"}); err == nil ||
+		err.Error() != errHubIncomplete().Error() {
 		t.Errorf("connect without a token = %v, want errHubIncomplete", err)
 	}
 	if _, err := cfg.connectHub(endpoint{URL: "http://127.0.0.1:7799", Token: "t"}); err != nil {

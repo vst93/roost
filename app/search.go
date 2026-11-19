@@ -37,21 +37,6 @@ import (
 )
 
 const (
-	// searchPlaceholder is the field's word and, for text-driven automation, its
-	// name (uitest.Type finds a field by its placeholder). It is not the
-	// composer's placeholder: two fields with one word would make a typed click a
-	// coin toss.
-	searchPlaceholder = "Search the agent's index…"
-	// searchClearLabel takes the sidebar back to the session list. It is a
-	// different word from Refresh: two controls, two jobs.
-	searchClearLabel = "Clear search"
-	// searchOffText is the 501 fact (the adapter behind the channel has no
-	// index). It says what is true and stays away from "failed", which would
-	// invite a retry that cannot help.
-	searchOffText = "This channel has no search index."
-	// searchNoHitsText is an empty result list, which is a fact: the index
-	// answered and matched nothing.
-	searchNoHitsText = "No matches."
 	// searchLimit is what the field asks for: more than one screen of results,
 	// so a person can keep walking, and less than a dump.
 	searchLimit = 30
@@ -213,7 +198,7 @@ func searchResults(s *state, env signal.Accessor[ui.Environment]) ui.Node {
 	rows := signal.Func(func() []searchRow { return s.searchRows.Get() })
 	return ui.Column(ui.Style{Gap: space1, Grow: 1},
 		ui.Show(s.searching, func() ui.Node {
-			return ui.Text(ui.Val("Searching…"),
+			return ui.Text(ui.Val(searchingText),
 				ui.Style{Font: fontMeta, Color: theme.Text2, Lines: 1, Padding: ui.Symmetric(0, space1)})
 		}),
 		ui.Show(signal.Func(func() bool { return s.searchErr.Get() != "" }), func() ui.Node {

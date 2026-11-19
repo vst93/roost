@@ -33,7 +33,7 @@ func TestAppOverHub(t *testing.T) {
 	a.Tap(sendLabel)
 	// s1 came from the GUI, so roost does not own it: the first press arms and
 	// says why, the second one sends (docs/M2-D0.md §3).
-	a.Expect(externalConfirmText)
+	a.Expect(externalConfirmTxt)
 	if n := len(backend.turns()); n != 0 {
 		t.Fatalf("the first press sent %d turns, want none", n)
 	}
@@ -181,7 +181,7 @@ func TestAppWebHubPanelNeedsBothHalves(t *testing.T) {
 	hub.Type(hubURLLabel, "127.0.0.1:7799")
 	hub.Tap(saveLabel)
 
-	a.WaitFor(errHubIncomplete.Error())
+	a.WaitFor(errHubIncomplete().Error())
 	a.Expect(hubTokenLabel) // still open, so the token can be typed
 	if got := store.all(); len(got) != 0 {
 		t.Errorf("store = %v, want nothing saved from an incomplete config", got)

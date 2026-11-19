@@ -8,24 +8,23 @@
 package ui
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/vst93/roost/internal/i18n"
 	"github.com/vst93/roost/internal/proto"
 )
 
-// Untitled is what a session without a title shows in the list.
-const Untitled = "(untitled)"
-
-// CodeLabel heads an unfolded tool body.
-const CodeLabel = "output"
+// Untitled is what a session without a title shows in the list. The words are
+// i18n's (M169-U5): this is a function because the answer depends on the
+// window's language, which is not known at compile time.
+func Untitled() string { return i18n.S(i18n.KeyUntitled) }
 
 // SessionTitle is a session row's first line.
 func SessionTitle(s proto.Session) string {
 	if strings.TrimSpace(s.Title) == "" {
-		return Untitled
+		return Untitled()
 	}
 	return s.Title
 }
@@ -42,10 +41,18 @@ func SessionSource(s proto.Session) string {
 // StatusLabel is the status as the list shows it. An empty or unknown status is
 // "unknown", never a guess (PLAN.md D2).
 func StatusLabel(s proto.Status) string {
-	if s == "" {
-		return string(proto.StatusUnknown)
+	switch s {
+	case proto.StatusBlocked:
+		return i18n.S(i18n.KeyStatusBlocked)
+	case proto.StatusWorking:
+		return i18n.S(i18n.KeyStatusWorking)
+	case proto.StatusDone:
+		return i18n.S(i18n.KeyStatusDone)
+	case proto.StatusIdle:
+		return i18n.S(i18n.KeyStatusIdle)
 	}
-	return string(s)
+	// An empty or unknown status says "unknown", never a guess (PLAN.md D2).
+	return i18n.S(i18n.KeyStatusUnknown)
 }
 
 // RelativeTime formats t against now: "just now", "4m ago", "3h ago", "2d ago",
@@ -53,18 +60,18 @@ func StatusLabel(s proto.Status) string {
 // no activity timestamp) is "—", not 1970.
 func RelativeTime(t time.Time, now time.Time) string {
 	if t.IsZero() {
-		return "—"
+		return i18n.S(i18n.KeyNoTime)
 	}
 	d := now.Sub(t)
 	switch {
 	case d < time.Minute: // includes a timestamp slightly in the future
-		return "just now"
+		return i18n.S(i18n.KeyJustNow)
 	case d < time.Hour:
-		return fmt.Sprintf("%dm ago", int(d.Minutes()))
+		return i18n.Sf(i18n.KeyMinutesAgo, int(d.Minutes()))
 	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh ago", int(d.Hours()))
+		return i18n.Sf(i18n.KeyHoursAgo, int(d.Hours()))
 	case d < 7*24*time.Hour:
-		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
+		return i18n.Sf(i18n.KeyDaysAgo, int(d.Hours()/24))
 	default:
 		return t.Local().Format("2006-01-02")
 	}
@@ -86,9 +93,9 @@ func SessionSubtitle(s proto.Session, now time.Time) string {
 // MessageCountLabel is how many messages a session has, short: "12 msgs".
 func MessageCountLabel(n int) string {
 	if n == 1 {
-		return "1 msg"
+		return i18n.S(i18n.KeyMsgOne)
 	}
-	return fmt.Sprintf("%d msgs", n)
+	return i18n.Sf(i18n.KeyMsgMany, n)
 }
 
 // SessionMeta is a session row's second line since M3-H3: "source · relative
@@ -107,7 +114,7 @@ func SessionMeta(s proto.Session, now time.Time) string {
 }
 
 // ExternalLabel is the chip a session row shows for an external session.
-const ExternalLabel = "external"
+func ExternalLabel() string { return i18n.S(i18n.KeyExternalChip) }
 
 // External reports whether a session belongs to something roost did not create
 // and does not own: the user's own desktop GUI, a Feishu chat, a TUI. Writing to
@@ -137,9 +144,9 @@ func SessionChip(s proto.Session) string {
 // CountLabel is the list's header count: "194 sessions", "1 session".
 func CountLabel(n int) string {
 	if n == 1 {
-		return "1 session"
+		return i18n.S(i18n.KeySessionOne)
 	}
-	return fmt.Sprintf("%d sessions", n)
+	return i18n.Sf(i18n.KeySessionMany, n)
 }
 
 // Tone is a semantic color name. The view layer maps it to a real color, so
@@ -193,11 +200,11 @@ func ToolName(ev proto.Event) string {
 	}
 	switch ev.Type {
 	case proto.EventToolCall:
-		return "tool_call"
+		return i18n.S(i18n.KeyToolCall)
 	case proto.EventToolResult:
-		return "tool_result"
+		return i18n.S(i18n.KeyToolResult)
 	}
-	return "tool"
+	return i18n.S(i18n.KeyToolGeneric)
 }
 
 // FoldLabel is a tool line: "▸ web_search" closed, "▾ web_search" open.
@@ -214,11 +221,11 @@ func FoldLabel(ev proto.Event, expanded bool) string {
 func Author(ev proto.Event) string {
 	switch ev.Type {
 	case proto.EventUserMessage:
-		return "You"
+		return i18n.S(i18n.KeyAuthorYou)
 	case proto.EventAssistantText:
-		return "Assistant"
+		return i18n.S(i18n.KeyAuthorAssistant)
 	case proto.EventThinking:
-		return "thinking"
+		return i18n.S(i18n.KeyAuthorThinking)
 	}
 	return ""
 }
@@ -331,7 +338,7 @@ func EventText(ev proto.Event) string { return ev.Text }
 // scrolls inside itself, so a body that continues past the fold looks exactly
 // like a body that was cut, and this number is how a person tells them apart.
 func CodeHeading(ev proto.Event) string {
-	return CodeLabel + " · " + grouped(countRunes(ev.Text)) + " chars"
+	return i18n.Sf(i18n.KeyCodeHeading, grouped(countRunes(ev.Text)))
 }
 
 // countRunes counts characters, not bytes: a CJK body must not read as three

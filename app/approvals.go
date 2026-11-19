@@ -33,43 +33,10 @@ import (
 //     as a button that would silently deny it. A sudo/secret prompt is answered
 //     here with a masked field (M58-H30): its wire shape is one string.
 
-const (
-	// approvalsTitle is the panel's one heading. It says the state, not the
-	// feature: the agent is blocked *on the person*, which is the whole reason
-	// the panel is on screen.
-	approvalsTitle = "Waiting for you"
-
-	// approvalCannotAnswer is what a request with nothing to answer says instead
-	// of controls. `roostd approve` cannot answer those either, so pointing at
-	// the CLI here would be a lie.
-	approvalCannotAnswer = "roost cannot answer this one — open the agent's own window."
-
-	// approvalValuePlaceholder names the masked box a sudo/secret prompt gets. It
-	// is not the value: without it an empty line in a card is just an empty line.
-	approvalValuePlaceholder = "value"
-
-	// approvalReplyLabel sends a sudo/secret value. Not "Answer": that is the
-	// clarify button's word, and a screen with two of them makes a text-driven
-	// press a coin toss.
-	approvalReplyLabel = "Reply"
-
-	// approvalAnswerFailed prefixes the sentence a refused answer leaves behind.
-	approvalAnswerFailed = "the answer did not go through"
-
-	// approvalRefreshLabel re-reads the list. It is not the sidebar's "Refresh":
-	// two controls with one word would make a text-driven click a coin toss.
-	approvalRefreshLabel = "Re-read"
-
-	// clarifyPlaceholder is what a clarify's field says before it has text. It is
-	// not the answer to a question — the question is above it — it names the box:
-	// without it an empty line in a card is just an empty line.
-	clarifyPlaceholder = "your answer"
-
-	// approvalSendLabel sends a clarify's typed answers. Not "Send": that is the
-	// composer's button, and a screen with two of them makes a text-driven press
-	// a coin toss (the same reason the refresh button says "Re-read").
-	approvalSendLabel = "Answer"
-)
+// The panel's words are app/copy.go's (contract §2.5): approvalsTitle,
+// approvalCannotAnswer, approvalValuePlaceholder, approvalReplyLabel,
+// approvalAnswerFailed, approvalRefreshLabel, clarifyPlaceholder and
+// approvalSendLabel are all filled from internal/i18n's catalogs.
 
 // errUnsupported marks "this adapter does not surface approvals" (the hub's 501,
 // docs/M7-H2.md §3): a permanent fact about the backend, not a failure to retry.

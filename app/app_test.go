@@ -142,11 +142,11 @@ func sendInert(t *testing.T, a *uitest.App, log *sendLog) bool {
 func TestAppExternalChip(t *testing.T) {
 	a := uitest.Mount(t, func() ui.Node { return AppWith(fixture()) }, uitest.Platform(ui.PlatformMacOS))
 	a.WaitFor("2 sessions")
-	a.Expect(rui.ExternalLabel) // s2 is from Feishu
+	a.Expect(rui.ExternalLabel()) // s2 is from Feishu
 
 	// The chip is on the row's second line (below its title) and inside the
 	// 264-point sidebar: the row's 52 points did not have to grow for it.
-	chip := absFrame(a.Get(rui.ExternalLabel))
+	chip := absFrame(a.Get(rui.ExternalLabel()))
 	title := absFrame(a.Get("(untitled)"))
 	if chip[1] <= title[1] {
 		t.Errorf("chip at y=%v, want it on the second line (title at y=%v)", chip[1], title[1])
@@ -162,7 +162,7 @@ func TestAppExternalChip(t *testing.T) {
 	only.sessions = only.sessions[:1] // s1, which roost created
 	a = uitest.Mount(t, func() ui.Node { return AppWith(only) }, uitest.Platform(ui.PlatformMacOS))
 	a.WaitFor("1 session")
-	a.ExpectNo(rui.ExternalLabel)
+	a.ExpectNo(rui.ExternalLabel())
 }
 
 // externalFixture is the app on an external session (s2, from Feishu) with a
@@ -187,7 +187,7 @@ func TestAppExternalSendNeedsConfirmation(t *testing.T) {
 
 	a.Type(placeholder, "hello there")
 	a.Tap(sendLabel)
-	a.Expect(externalConfirmText)
+	a.Expect(externalConfirmTxt)
 	if n := len(log.all()); n != 0 {
 		t.Fatalf("the first press sent %d turns, want none", n)
 	}
@@ -195,7 +195,7 @@ func TestAppExternalSendNeedsConfirmation(t *testing.T) {
 
 	a.Tap(sendLabel)
 	a.WaitGone(sendingLabel)
-	a.ExpectNo(externalConfirmText)
+	a.ExpectNo(externalConfirmTxt)
 	reqs := log.all()
 	if len(reqs) != 1 {
 		t.Fatalf("the source was asked for %d turns, want 1", len(reqs))
@@ -217,27 +217,27 @@ func TestAppExternalConfirmResets(t *testing.T) {
 
 	// ① typing again disarms it.
 	a.Tap(sendLabel)
-	a.Expect(externalConfirmText)
+	a.Expect(externalConfirmTxt)
 	a.Type(placeholder, "hello!")
-	a.ExpectNo(externalConfirmText)
+	a.ExpectNo(externalConfirmTxt)
 
 	// ② Esc disarms it.
 	a.Tap(sendLabel)
-	a.Expect(externalConfirmText)
+	a.Expect(externalConfirmTxt)
 	if !a.Key("escape") {
 		t.Fatal("the composer did not take Escape")
 	}
-	a.ExpectNo(externalConfirmText)
+	a.ExpectNo(externalConfirmTxt)
 
 	// ③ switching session disarms it, and coming back does not re-arm it.
 	a.Tap(sendLabel)
-	a.Expect(externalConfirmText)
+	a.Expect(externalConfirmTxt)
 	a.Tap("Fix the build")
 	a.WaitFor("why is it red")
-	a.ExpectNo(externalConfirmText)
+	a.ExpectNo(externalConfirmTxt)
 	a.Tap("(untitled)")
 	a.WaitFor("from feishu")
-	a.ExpectNo(externalConfirmText)
+	a.ExpectNo(externalConfirmTxt)
 
 	if n := len(log.all()); n != 0 {
 		t.Fatalf("the source was asked for %d turns, want none", n)

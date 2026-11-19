@@ -29,6 +29,8 @@ package main
 import (
 	"github.com/egoist/asuka/signal"
 	"github.com/egoist/asuka/ui"
+
+	"github.com/vst93/roost/internal/i18n"
 )
 
 // The two URL fields' placeholders: the address each service listens on by
@@ -89,6 +91,7 @@ func settingsPanel(s *state) ui.Node {
 						// without scrolling is one they will not find (M157-U4 §2,
 						// caught by the U1 probe going red on the new layout).
 						settingsGroupHeading(groupAppearance, themeSection(s)),
+						settingsGroupHeading(groupLanguage, languageSection(s)),
 						settingsGroup(groupConnection, connectionSections(s)...),
 						settingsGroup(groupAbout, aboutSection(s)),
 					),
@@ -162,9 +165,38 @@ func themeSection(s *state) ui.Node {
 		// Not ui.Segmented: the platform's control draws its labels in GTK's
 		// color, which on this panel is near-black on near-black (M155-U2 §3).
 		// app/segmented.go is the same control from this design's tokens.
-		segmented(themeSegments, s.themeSel, func(i int) { s.themeSel.Set(i) }),
+		segmented(themeSegments(), s.themeSel, func(i int) { s.themeSel.Set(i) }),
 		ui.Text(ui.Val(s.appearanceNote()), ui.Style{Font: fontNotice, Color: theme.Text2}),
 	)
+}
+
+// languageSection is the language picker (M169-U5, contract §2.5): the two
+// catalogs roost ships, with one line under it saying what a choice does. It is
+// the same control as the theme picker (app/segmented.go), because it is the
+// same kind of question — a window-level preference with two or three answers.
+//
+// The two words are each language's own name ("English", "简体中文"), not a
+// translation of the other's: a person looking for their language finds it by
+// reading it, and a window that has just switched to a language the reader does
+// not know still shows a way back.
+func languageSection(s *state) ui.Node {
+	return ui.View(ui.ViewProps{
+		Label: ui.Val(languageSectionName),
+		Style: ui.Style{Gap: space2, Align: ui.AlignStretch},
+	},
+		segmented(langSegments(), s.langSel, func(i int) { s.langSel.Set(i) }),
+		ui.Text(ui.Val(s.languageNote()), ui.Style{Font: fontNotice, Color: theme.Text2}),
+	)
+}
+
+// languageNote is the one line under the picker: what a choice does and where it
+// is kept. The desktop writes roost's settings file; the browser has only its own
+// storage (settingsPath is "").
+func (s *state) languageNote() string {
+	if s.settingsPath == "" {
+		return languageNoteWeb
+	}
+	return languageNote
 }
 
 // appearanceNote is the one line under the picker: what a choice does, and where
@@ -430,7 +462,7 @@ func commandBlock(cmd signal.Accessor[string]) ui.Node {
 // cannot work is worse than the sentence that already names the path.
 func tokenHintBlock(s *state) ui.Node {
 	hint := signal.Func(func() hubTokenHint { return s.tokenHint.Get() })
-	caption := signal.Func(func() string { return hubTokenCaptionPre + hint.Get().Path })
+	caption := signal.Func(func() string { return i18n.Sf(i18n.KeyHubTokenCaption, hint.Get().Path) })
 	return ui.Column(ui.Style{Gap: space2, Align: ui.AlignCenter},
 		ui.Show(signal.Func(func() bool { return hint.Get().adoptable() }), func() ui.Node {
 			return ui.Column(ui.Style{Gap: space2, Align: ui.AlignCenter},

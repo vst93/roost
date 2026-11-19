@@ -14,8 +14,8 @@ func TestSessionTitle(t *testing.T) {
 		want  string
 	}{
 		{"Fix the build", "Fix the build"},
-		{"", Untitled},
-		{"   ", Untitled},
+		{"", Untitled()},
+		{"   ", Untitled()},
 	}
 	for _, c := range cases {
 		if got := SessionTitle(proto.Session{Title: c.title}); got != c.want {

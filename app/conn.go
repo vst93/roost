@@ -34,6 +34,7 @@ import (
 	"strings"
 
 	hermesapi "github.com/vst93/roost/internal/hermes"
+	"github.com/vst93/roost/internal/i18n"
 )
 
 // connState is one channel's verdict.
@@ -253,7 +254,7 @@ func repairHintOf(err error) repairHint {
 	}
 	text := strings.TrimSpace(ue.message)
 	if text == "" {
-		text = "the agent's service behind the hub is not running"
+		text = i18n.S(i18n.KeyRepairAgentDown)
 	}
 	return repairHint{Text: text, Hint: strings.TrimSpace(ue.hint), Command: strings.TrimSpace(ue.command)}
 }

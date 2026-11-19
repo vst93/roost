@@ -31,6 +31,7 @@ import (
 	"time"
 
 	hermesapi "github.com/vst93/roost/internal/hermes"
+	"github.com/vst93/roost/internal/i18n"
 )
 
 // probeTimeout bounds one Test connection. It is two requests to a service on
@@ -115,7 +116,7 @@ func hermesOK(version string, sessions int, cfg hermesapi.Config, st hermesapi.S
 	// first read. Saying so is what turns "it worked" into "it worked without a
 	// token", which is the whole point of the mode.
 	if cfg.Session != nil {
-		line += fmt.Sprintf(" (logged in with the account, %d login(s))", cfg.Session.Logins())
+		line += i18n.Sf(i18n.KeyProbeLoggedIn, cfg.Session.Logins())
 	}
 	return line
 }
@@ -125,13 +126,13 @@ func hermesOK(version string, sessions int, cfg hermesapi.Config, st hermesapi.S
 func credentialShort(cfg hermesapi.Config) string {
 	switch {
 	case cfg.Session != nil:
-		return "account + password (Bearer)"
+		return i18n.S(i18n.KeyProbeCredAccount)
 	case cfg.Token == "":
-		return "no credential"
+		return i18n.S(i18n.KeyProbeCredNone)
 	case cfg.IsLoopback():
-		return "session token (local header)"
+		return i18n.S(i18n.KeyProbeCredLocal)
 	default:
-		return "session token (Bearer)"
+		return i18n.S(i18n.KeyProbeCredBearer)
 	}
 }
 
@@ -176,9 +177,9 @@ func hermesReason(rawURL string, err error) string {
 	addr := endpointAddr(rawURL)
 	switch {
 	case hermesapi.IsUnreachable(err):
-		return fmt.Sprintf("no service is listening at %s", addr)
+		return i18n.Sf(i18n.KeyProbeHermesNoSvc, addr)
 	case hermesapi.IsUnauthorized(err):
-		return fmt.Sprintf("the service at %s rejected the token", addr)
+		return i18n.Sf(i18n.KeyProbeHermesRefused, addr)
 	}
 	return err.Error()
 }
@@ -243,7 +244,7 @@ func probeOK(version string, sessions int) string {
 	if version == "" {
 		version = "unknown"
 	}
-	return fmt.Sprintf("ok · %s · %d sessions", version, sessions)
+	return i18n.Sf(i18n.KeyProbeOK, version, sessions)
 }
 
 // probeHTTPError is a non-2xx answer during a Test connection: the status, and
@@ -284,7 +285,7 @@ func hubFailure(addr, tokenPath string, err error) probeResult {
 	if errors.As(err, &he) {
 		switch {
 		case he.Status == http.StatusUnauthorized || he.Status == http.StatusForbidden:
-			res := probeResult{Text: fmt.Sprintf("the hub at %s rejected the token", addr)}
+			res := probeResult{Text: i18n.Sf(i18n.KeyProbeHubRefused, addr)}
 			if cmd := hubTokenCommand(tokenPath); cmd != "" {
 				res.Text += " — this is the token it wrote"
 				res.Command = cmd
@@ -293,9 +294,9 @@ func hubFailure(addr, tokenPath string, err error) probeResult {
 			}
 			return res
 		case he.Status == http.StatusServiceUnavailable:
-			res := probeResult{Text: fmt.Sprintf("the hub at %s is up, but the agent behind it is not", addr)}
+			res := probeResult{Text: i18n.Sf(i18n.KeyProbeHubAgentDown, addr)}
 			if he.Message != "" {
-				res.Text = fmt.Sprintf("the hub at %s cannot reach its agent: %s", addr, he.Message)
+				res.Text = i18n.Sf(i18n.KeyProbeHubNoAgent, addr, he.Message)
 			}
 			// The hub's command is the fix; its prose is the fallback for a hub
 			// too old to send one.
@@ -314,13 +315,13 @@ func hubReason(addr string, err error) string {
 	var he *probeHTTPError
 	switch {
 	case errors.As(err, &he) && (he.Status == http.StatusUnauthorized || he.Status == http.StatusForbidden):
-		return fmt.Sprintf("the hub at %s rejected the token", addr)
+		return i18n.Sf(i18n.KeyProbeHubRefused, addr)
 	case errors.As(err, &he):
-		return fmt.Sprintf("the hub at %s answered %s", addr, he.Error())
+		return i18n.Sf(i18n.KeyProbeHubAnswered, addr, he.Error())
 	case errors.Is(err, context.DeadlineExceeded):
-		return fmt.Sprintf("the hub at %s did not answer in time", addr)
+		return i18n.Sf(i18n.KeyProbeHubTimeout, addr)
 	}
-	return fmt.Sprintf("no hub is listening at %s", addr)
+	return i18n.Sf(i18n.KeyProbeHubNoService, addr)
 }
 
 // probeMaxBody caps one probe response: a health document and one session row.

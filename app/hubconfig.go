@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"strings"
+
+	"github.com/vst93/roost/internal/i18n"
 )
 
 // hubConfig (settings.go) is where the hub is and the token that unlocks it: the
@@ -30,7 +32,11 @@ const (
 )
 
 // errHubIncomplete is the settings panel's Save error: a hub needs both halves.
-var errHubIncomplete = errors.New("hub: both the URL and the token are required")
+//
+// It is a function, not a package-level var, because its sentence is the
+// window's language (M169-U5): a var would freeze the words at start-up, before
+// the settings file's `ui.language` has been read.
+func errHubIncomplete() error { return errors.New(i18n.S(i18n.KeyHubIncomplete)) }
 
 // linkHubURL and linkHubToken are compile-time defaults, set at build time:
 //

@@ -186,7 +186,7 @@ func TestAppStopTakesTheButtonAwayOnA501(t *testing.T) {
 
 	a.Tap(stopLabel)
 	a.WaitGone(stopLabel)
-	a.Expect(interruptUnsupportedText)
+	a.Expect(interruptOffText)
 	if got := src.asked(); len(got) != 1 {
 		t.Errorf("the source was asked to stop %v, want exactly one press", got)
 	}

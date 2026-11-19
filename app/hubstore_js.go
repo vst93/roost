@@ -5,6 +5,8 @@ package main
 import (
 	"errors"
 	"syscall/js"
+
+	"github.com/vst93/roost/internal/i18n"
 )
 
 // webStore is the browser's localStorage, which is where the web build keeps
@@ -32,7 +34,7 @@ func (localStorage) Get(key string) (value string) {
 func (localStorage) Set(key, value string) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = errors.New("this browser does not allow localStorage")
+			err = errors.New(i18n.S(i18n.KeyBrowserNoStore))
 		}
 	}()
 	js.Global().Get("localStorage").Call("setItem", key, value)

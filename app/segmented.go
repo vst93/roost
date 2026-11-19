@@ -30,9 +30,14 @@ func segmented(words []string, selected signal.Accessor[int], onSelect func(int)
 	for i, word := range words {
 		i, word := i, word
 		on := signal.Func(func() bool { return selected.Get() == i })
-		segments = append(segments, ui.View(ui.ViewProps{
+		// A real button, for the reason views.go's quietButtonWith is one
+		// (M169-U5 §3): a View with an OnPress has no AT-SPI action on Linux, so a
+		// screen reader could read "English" and not press it. ButtonPlain keeps
+		// the design's look — the platform chrome is what M3-H3 removed.
+		segments = append(segments, ui.Button(ui.ButtonProps{
 			OnPress: func() { onSelect(i) },
-			Label:   ui.Val(word),
+			Title:   ui.Val(word),
+			Variant: ui.ButtonPlain,
 			Style: ui.StyleFunc(func() ui.Style {
 				st := ui.Style{
 					Padding:      ui.Symmetric(ghostPadV, ghostPadH),
@@ -50,18 +55,11 @@ func segmented(words []string, selected signal.Accessor[int], onSelect func(int)
 					st.Gradient = liquidFill(glassLiquid, theme.Elevated, glassLiquid.Alpha, false)
 					st.BorderWidth = hairlineWidth
 					st.BorderColor = theme.Hairline
-				}
-				return st
-			}),
-		},
-			ui.Text(ui.Val(word), ui.StyleFunc(func() ui.Style {
-				st := ui.Style{Font: fontButton, Color: theme.Text2, Lines: 1}
-				if on.Get() {
 					st.Color = theme.Text
 				}
 				return st
-			})),
-		))
+			}),
+		}))
 	}
 	// One row, one hairline box around it: the group reads as one control.
 	return ui.View(ui.ViewProps{Style: ui.Style{

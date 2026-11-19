@@ -12,11 +12,12 @@ package main
 // was before roost was installed.
 
 import (
-	"fmt"
+	"errors"
 	"log"
 	"os"
 
 	hermesapi "github.com/vst93/roost/internal/hermes"
+	"github.com/vst93/roost/internal/i18n"
 )
 
 // defaultSettingsPath is ~/.config/roost/settings.json, via os.UserConfigDir.
@@ -110,13 +111,13 @@ func defaultConfig() appConfig {
 		},
 		connectHub: func(c endpoint) (Source, error) {
 			if !c.configured() {
-				return nil, errHubIncomplete
+				return nil, errHubIncomplete()
 			}
 			return newHTTPSource(c), nil
 		},
 		saveSettings: func(a appSettings) error {
 			if path == "" {
-				return fmt.Errorf("settings: no config directory to write to")
+				return errors.New(i18n.S(i18n.KeyNoConfigDirectory))
 			}
 			return saveSettings(path, a)
 		},

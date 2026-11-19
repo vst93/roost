@@ -31,6 +31,7 @@ import (
 	"strings"
 
 	hermesapi "github.com/vst93/roost/internal/hermes"
+	"github.com/vst93/roost/internal/i18n"
 )
 
 // endpoint is one service's base URL and the credential that unlocks it: the
@@ -60,14 +61,19 @@ type hubConfig = endpoint
 // window shows the settings panel instead of a list that can never load.
 func (c endpoint) configured() bool { return c.URL != "" && c.Token != "" }
 
-// uiSettings is the appearance half of roost's settings document (M154-U1): the
-// theme the window opens with. It is a preference, not a connection, and it
-// lives in the same 0600 file so that saving a hub never loses the theme and
-// saving the theme never loses a token.
+// uiSettings is the preference half of roost's settings document: the theme the
+// window opens with (M154-U1) and the language it speaks (M169-U5). Neither is a
+// connection, and both live in the same 0600 file so that saving a hub never
+// loses the appearance and saving the appearance never loses a token.
 type uiSettings struct {
 	// Theme is "black", "white" or "gray". "" means the default (black), which
 	// is also what an unknown word in a hand-edited file reads as.
 	Theme string `json:"theme,omitempty"`
+	// Language is "zh" or "en". "" means "no preference": the window then speaks
+	// the environment's language ($LC_ALL/$LC_MESSAGES/$LANG). It stays "" on a
+	// first run — writing "en" into every new file would claim the person chose
+	// it, and would then pin the window against a $LANG that says zh.
+	Language string `json:"language,omitempty"`
 }
 
 // appSettings is roost's settings document: both endpoints, as saved, and the
@@ -106,6 +112,16 @@ func (s *appSettings) normalize() {
 	// first-run file would say the person chose it.
 	if t := strings.TrimSpace(s.UI.Theme); t != "" {
 		s.UI.Theme = string(themeIDFor(t))
+	}
+	// The language keeps "no preference" as "": an unknown word is the same thing
+	// (the environment answers), and a recognized one is normalized to its
+	// catalog's id so "zh-CN" in a hand-edited file reads back as "zh".
+	if l := strings.TrimSpace(s.UI.Language); l != "" {
+		if id, ok := i18n.Parse(l); ok {
+			s.UI.Language = string(id)
+		} else {
+			s.UI.Language = ""
+		}
 	}
 }
 

@@ -73,7 +73,7 @@ func webConfig(getenv func(string) string, store hubKV) appConfig {
 		},
 		connectHub: func(hub endpoint) (Source, error) {
 			if !hub.configured() {
-				return nil, errHubIncomplete
+				return nil, errHubIncomplete()
 			}
 			return newHTTPSource(hub), nil
 		},

@@ -1,6 +1,7 @@
 package main
 
-// The settings panel's explanations (M157-U4, contract §2.6).
+// The settings panel's explanations (M157-U4, contract §2.6), and where their
+// words now live (M169-U5).
 //
 // Every field gets one line under it saying what it is for and what happens when
 // it is wrong. The line is a *sibling* Text under the field, never a tooltip, a
@@ -8,58 +9,52 @@ package main
 // (and a tooltip is unreadable on a touch screen anyway), so a person reading
 // the form reads the explanation as part of the form.
 //
-// The words live here rather than beside the layout so that U5's i18n pass has
-// one file to turn into a table, and so that "does every field have a line?"
-// is a question a test can answer by reading this file's constants.
+// The words themselves are app/copy.go's, filled from internal/i18n's catalogs —
+// U5's job was to turn this file's constants into a table, and copy.go is that
+// table. What stays here is the part that is not a word:
+//
+//	settingsHelpLines  every explanation line, in the order the panel shows them
+//	                   (the test that asks "does every field have a line?" walks
+//	                   this list against the field rows)
+//
+// A line is named after the field it belongs to, so a missing one is visible as
+// a gap in the list rather than as a field that quietly lost its sentence.
 
-// The group eyebrows: connection / appearance / about (contract §2.6's
-// grouping). Language is U5's section and joins this list then.
-const (
-	groupConnection = "Connection"
-	groupAppearance = "Appearance"
-	groupAbout      = "About"
-)
+// settingsHelpLine is one field's explanation: the key its words come from, and
+// the name the panel's layout uses for the field it explains.
+type settingsHelpLine struct {
+	// field is the label the row shows, so a test can find the row and check the
+	// line is under it.
+	field string
+	// help is the sentence.
+	help string
+}
 
-// The Hermes section's lines. The authentication picker's is the long one
-// (hermesAuthNote in main.go): which mechanism to pick and where each value
-// comes from is the part a person cannot guess from two fields.
-const (
-	helpHermesURL = "The address `hermes serve` is listening on. Leave the port alone " +
-		"unless you started it with --port."
-	helpHermesToken = "The deployment secret the service was started with " +
-		"(HERMES_DASHBOARD_SESSION_TOKEN=…). Pasted, it connects at once."
-	helpHermesAccount = "The dashboard.basic_auth credentials. roost logs in for you and " +
-		"keeps the session token it receives."
-)
+// settingsHelpLines is every explanation line the panel shows, in screen order.
+//
+// The two password fields share a line (the account pair is one login, and two
+// sentences about it would be noise), which is why hermesPassLabel is absent:
+// its explanation is helpHermesAccount, under the username above it.
+func settingsHelpLines() []settingsHelpLine {
+	return []settingsHelpLine{
+		{field: hermesURLLabel, help: helpHermesURL},
+		{field: hermesTokenLabel, help: helpHermesToken},
+		// The account pair's line belongs to the login, not to one of its two
+		// fields: it sits under the username, and the password below it has no
+		// second sentence (two about one login would be noise).
+		{field: hermesUserLabel, help: helpHermesAccount},
+		{field: hubURLLabel, help: helpHubURL},
+		{field: hubTokenLabel, help: helpHubToken},
+	}
+}
 
-// The Hub section's lines.
-const (
-	helpHubURL = "The address `roostd serve` is listening on, on whichever machine runs " +
-		"it. A LAN address works too."
-	helpHubToken = "The hub's bearer token: the file `token` beside roost's settings on " +
-		"the machine running the hub. `roostd token rotate` rewrites it."
-)
-
-// The About section: what roost is, where its settings are, and which channel
-// this window is actually on. All three are facts the window holds, not prose
-// about itself.
-const (
-	helpAboutIntro = "roost reads agents through their own interfaces. It never writes " +
-		"their config, their database or their terminal."
-	aboutStoreLabel   = "Settings file"
-	aboutChannelLabel = "In use"
-	aboutWebStore     = "this browser's storage (a page has no file)"
-	// noChannelText is the About group's answer before a hub is set (the web
-	// build's first run): nothing is being read, and saying so is more useful
-	// than an empty cell.
-	noChannelText    = "nothing yet"
-	aboutSectionName = "About roost"
-)
-
-// The two Save confirmations. A Save that worked used to close the sheet and say
-// nothing, which is the same screen as a Save that did nothing; the sentence
-// says which endpoint the window is on now (contract §2.6).
-const (
-	savedHermesText = "Saved. This window reads this Hermes service now."
-	savedHubText    = "Saved. This window reads this hub now."
-)
+// settingsHelpFor is the sentence under a field, or "" when that field's row
+// carries no line of its own (see the password note above).
+func settingsHelpFor(label string) string {
+	for _, line := range settingsHelpLines() {
+		if line.field == label {
+			return line.help
+		}
+	}
+	return ""
+}
