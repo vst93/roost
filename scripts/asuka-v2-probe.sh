@@ -26,6 +26,12 @@
 #   scripts/asuka-v2-probe.sh r7-shot  # real Chromium + real hub + real model, 5 shots
 #   scripts/asuka-v2-probe.sh r7-test  # asuka test of the R7 probe
 #   scripts/asuka-v2-probe.sh r7-android # real emulator: install, type, send, reply
+#   scripts/asuka-v2-probe.sh r6       # R6: build (wide/desktop branch)
+#   scripts/asuka-v2-probe.sh r6-test  # asuka test of the R6 probe
+#   scripts/asuka-v2-probe.sh r6-android # install R6 on the emulator
+#   scripts/asuka-v2-probe.sh r6-shot  # measure SafeArea / 48dp / gesture bar on it
+#   scripts/asuka-v2-probe.sh r6-wide  # the wide branch is still two columns
+#   scripts/asuka-v2-probe.sh r6-control # negative control: R7's source fails R6's criterion
 #   scripts/asuka-v2-probe.sh down     # kill everything this script started
 #
 # Env:
@@ -368,6 +374,7 @@ cmd_r2_test() {
 . "$REPO/scripts/asuka-v2-probe/r4.sh"
 # shellcheck source=asuka-v2-probe/r7.sh
 . "$REPO/scripts/asuka-v2-probe/r7.sh"
+. "$REPO/scripts/asuka-v2-probe/r6.sh"
 
 case "${1:-}" in
   up) cmd_up ;;
@@ -384,9 +391,15 @@ case "${1:-}" in
   r7-shot) cmd_r7_shot ;;
   r7-test) cmd_r7_test ;;
   r7-android) cmd_r7_android ;;
+  r6) cmd_r6 ;;
+  r6-test) cmd_r6_test ;;
+  r6-android) cmd_r6_android ;;
+  r6-shot) cmd_r6_shot ;;
+  r6-wide) cmd_r6_wide ;;
+  r6-control) cmd_r6_control ;;
   shot) shift; cmd_shot "${1:-window}" ;;
   pick) shift; cmd_pick "${1:-}" ;;
   test) cmd_test ;;
-  down) cmd_down; stop_r2; stop_r3; stop_r4; stop_r7 ;;
+  down) cmd_down; stop_r2; stop_r3; stop_r4; stop_r7; stop_r6 ;;
   *) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

@@ -1,0 +1,13 @@
+# The probe app, as the platforms and the stores know it.
+# Not shipped: this directory exists so the R7 slice in docs/ASUKA-V2.md §3 can be
+# rebuilt and re-run from the repo instead of from someone's /tmp.
+name = "roost-asuka-v2-r6"
+id = "com.example.roostasukaav2r6"
+version = "0.1"
+build = 1
+orientations = ["portrait", "landscape"]
+
+# The hub is not configured here, and on the web it cannot be: a browser has no
+# environment to read (std/os is a program's, not an app's). R7 reads the hub URL
+# and token from std/store — localStorage on the web — which is where roost's own
+# web build keeps its settings. The probe's runner types them into the window.

@@ -240,7 +240,7 @@ v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASU
 | **R3** | 设置页 + i18n + 持久化 + 三态连接 | `TextField`(secure)/`Toggle`/`Segmented` + `std/store` + `tr.*` + `std/http` + `device.copy` | 三态各一张截图 + Copy 后真剪贴板内容 + `store.json` + 切 zh/white 后重开保持 + **删 store 的负对照** | 无（**已跑通**，见 §3.3） |
 | **R4** | 发送一轮（桌面：hub + 直连；手机：只 hub） | `http.request(timeout:)` + `json.encode` + 事件流 | 真 hermes 回一句（**传输层已由 §1.5 的 201 + `PROBE_OK` 证明可行**，R4 要的是窗口里的输入框 + 消息气泡） | 手机无 `command`（§2.2）；**`http.postJSON` 无 timeout 参数**，60s 默认值掐掉真模型一轮（§3.4-1）；**已跑通**，见 §3.4 |
 | **R5** | Markdown 正文 + 工具行折叠 + 搜索 | `std/markdown` + `List` | 截图对比现在的 `app/markdown.go` 输出 | 无（`std/markdown` 比自研强） |
-| **R6** | 移动端布局（48dp、系统栏避让、两屏导航） | `SafeArea`/`environment()`/`Tabs`/`screen`/`Split` | Android 模拟器截图 | 需真机/模拟器（本机可用，见 §4） |
+| **R6** | 移动端布局（48dp、系统栏避让、两屏导航） | `SafeArea`/`environment()`/`Tabs`/`screen`/`Split` | Android 模拟器截图 | 需真机/模拟器（本机可用，见 §4）；**已跑通**，见 §3.6 |
 | **R7** | Web 构建（hub + `--allow-origin`） | `asuka build -p web` | 真 Chromium 截图 | 必须配 CORS（§2.2）；**已跑通**，见 §3.5 |
 | **R8** | 把 `uitest` 断言搬到 `asuka test`（8,513 行 → Asuka test 块） | `mount/tap/expect` | `asuka test` 全绿；覆盖度对照表 | fake host 无网络（§2.3-1） |
 
@@ -265,6 +265,9 @@ v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASU
    y 2185–2309、Send 是 2181–2313，而手势条从约 2250 起。点这两个控件的**中间**（y≈2247）
    会被系统当成「回主屏」：应用直接消失。这不是探针的 bug，是 `SafeArea` 没被用上的结果 ——
    roost 的 U3 契约里「底部主操作区避开系统栏」那一条，在 v0.2 里要靠 `SafeArea` 显式做。
+   **R6 已修并量过**：整屏一层 `SafeArea` 之后 composer 下缘 1761、手势条 1788，且点 Send
+   正中不再回主屏（§3.6）。这条从阻断项降为「已解决」，但**每条新屏都要自己包 SafeArea** ——
+   它不是全局默认，是逐屏的容器。
 
 ### 3.1 R1 已经跑通（本轮真证据）
 
@@ -653,6 +656,87 @@ wire: the hub's transcript has the assistant's 42
 
 ---
 
+### 3.6 R6 已经跑通：手机上的 SafeArea / 48dp / 两屏（本轮真证据）
+
+R7 在真模拟器上跑完了一整轮，然后在报告里写下三条**它没修**的真缺陷，并给 R6 预定了
+一条可量化的判据：
+
+> composer 的下缘必须在手势条之上。
+
+本轮把这条判据**量出来**，不是看一眼截图。数字全部来自手机自己：
+`uiautomator dump` 说每个节点的框在哪，`dumpsys window` 说手势条从哪一行开始，
+`wm density` 说 1dp 是多少像素（440dpi → 48dp = 132px）。
+
+**修之前**（R7 的源码原样装回去，同一个 checker 量）：
+
+```console
+$ ./scripts/asuka-v2-probe.sh r6-control
+density: 440dpi → 48dp = 132px; gesture bar top y=1788
+composer box 591,1765..778,1889 (bottom 1889) vs gesture bar top 1788
+FAIL [composer] its bottom 1889 is below the gesture bar's top 1788 by 101px — the middle of the field is a home gesture
+FAIL [hit target] "http://127.0.0.1:7798" (EditText) is 480x124px, under the 132px (48dp) minimum
+FAIL [hit target] "hub token" (EditText) is 238x124px, under the 132px (48dp) minimum
+R6_CONTROL=PASS (R7's source fails the same criterion, as it must)
+```
+
+**修之后**（`probes/asuka-v2-r6/`，同一台模拟器、同一个 checker）：
+
+```console
+$ ./scripts/asuka-v2-probe.sh r6-shot
+density: 440dpi → 48dp = 132px
+shot: docs/probes/asuka-v2-r6/01-android-list.png
+gesture bar: top edge at y=1788
+opened: a session (tap at 312,1003)
+shot: docs/probes/asuka-v2-r6/01-android-transcript.png
+composer box 33,1629..778,1761 (bottom 1761) vs gesture bar top 1788
+Send box 805,1629..1047,1761 = 242x132px, minimum 132px
+one screen: list=False transcript=True
+R6_LAYOUT=PASS
+tap: Send's centre at 926,1695 (the point that used to be a home gesture)
+still in front after the tap: com.example.roostasukaav2r6
+shot: docs/probes/asuka-v2-r6/02-android-after-tap.png
+R6_ANDROID=PASS
+```
+
+四张截图（`docs/probes/asuka-v2-r6/`）：
+
+| 截图 | 里面是什么 | 它证明了什么 |
+|---|---|---|
+| `01-android-list.png` (1080×1920) | 手机首屏只有会话列表，8 行 | 窄屏是**一屏**，不是 393 点里 264/129 的两栏 |
+| `01-android-transcript.png` | 打开后：返回按钮 + 标题 + 气泡 + composer | 点一行换成正文屏，列表不在屏上了 |
+| `02-android-after-tap.png` | 点了 Send 正中之后仍在应用里 | R7 说「点中间等于回主屏」的那一点，现在是安全区 |
+| `04-android-control-r7.png` | R7 原样源码：composer 压在手势条上 | 负对照，同一判据在旧代码上必须红 |
+
+**桌面是负对照的第二条**：同一份源码在宽窗口里仍然是两栏（`r6-wide` 的 OCR 同时读到
+侧栏的 `msgs` 行与右栏的 `pick a session`）。没有这条，「两屏」会被一个永远单栏的布局
+满足 —— 那是另一个 bug，不是修复。
+
+```console
+$ ./scripts/asuka-v2-probe.sh r6-wide
+shot: docs/probes/asuka-v2-r6/03-linux-wide.png (1000x807)
+wide: the list and the transcript pane are both on screen (two columns)
+R6_WIDE=PASS
+```
+
+`asuka test` 2/2 绿，其中第二条**有牙**：它断言 Send 的实测框（`on layout` 写进 state，
+屏上一行字说出来）。去掉 `minWidth`/`minHeight` 后它读 `hit 56x44`，测试立刻红。
+
+`scripts/test_asuka_v2_r6.py` 10/10：三条规则各有一个「满足」与一个「违反」的夹具
+（违反的那两个就是上面量到的真框），外加「找不到 composer 必须失败」。三条规则逐条
+关掉（`if False`）分别让 1 / 2 / 1 条测试变红 —— 判据不是装饰。
+
+**本轮撞到并修掉的三个真问题**（都会原样出现在移植里）：
+
+1. **`wm density` 的第一行是物理密度，不是覆盖值。** 模拟器是物理 160 / 覆盖 440；
+   读第一行会把 48dp 算成 48px，于是每个控件都「不合格」。判据要读 `Override density`。
+2. **`xdotool search --name` 会找到同一个进程的 1×1 隐藏窗口。** `import -window` 在它
+   上面报 `missing an image filename`（看着像 shell 写错，其实是选错了窗口）。要按面积挑。
+3. **`Button` 没有 `on layout`**（它只有 `press`）。量一个按钮的框要在外面套一层不带外观的
+   `View` —— 这一层不产生额外原生视图，但它是量尺寸的唯一接缝。
+
+**没做的**：R5（Markdown + 搜索）与 R8（把 `uitest` 搬到 `asuka test`）仍未跑；
+macOS / iOS / Windows 没跑；`SafeArea` 在 Web 上的 `env(safe-area-inset-*)` 没验。
+
 ## 4. 本机实测覆盖（三端都真跑了）
 
 | 端 | 命令 | 结果 |
@@ -662,6 +746,8 @@ wire: the hub's transcript has the assistant's 42
 | **Web** | `asuka build -p web`（**要 zig**：`PATH=/tmp/zig-x86_64-linux-0.15.1:$PATH`）+ 真 Chromium | ✅ WASM 站跑起来；截图 `probe-web3.png`；hub 配了 `--allow-origin` 后 hub 段 200 |
 | **Web（R7，整窗）** | `scripts/asuka-v2-probe.sh r7-shot`：真 Chromium 驱动真 hub | ✅ 列表 → transcript → 打字 → 发送 → `42`，含 CORS 负对照与 393×852 窄屏（§3.5） |
 | **Android（R7，整窗）** | `scripts/asuka-v2-probe.sh r7-android`：真模拟器 + `adb input` | ✅ 同一份源码装上并跑完一轮，`42` 上屏、线上对拍一致（§3.5） |
+| **Android（R6，布局）** | `scripts/asuka-v2-probe.sh r6-android && … r6-shot && … r6-control`：真模拟器 + `uiautomator` 框 + `dumpsys` inset | ✅ `R6_ANDROID=PASS`（composer 下缘 1761 < 手势条 1788、Send 242×132px）、负对照 `R6_CONTROL=PASS`（R7 源码同一判据红 101px）（§3.6） |
+| **Linux（R6，负对照）** | `scripts/asuka-v2-probe.sh r6-wide`：真 GTK 窗口 | ✅ `R6_WIDE=PASS`：同一份源码在宽窗口仍是两栏（§3.6） |
 
 Android 侧的具体结论（`run-as … cat files/results.txt`）：
 
@@ -903,3 +989,32 @@ python3 -m unittest scripts/test_asuka_v2_r7.py     # r7-last-turn + r7-field，
 6. **`r7-last-turn.py` 与 `r7-field.py` 单独成文件并写单测**：它们决定 PASS/FAIL，
    内联在 shell 里既难读又难验（本轮就因为在 `python3 -c '…'` 里多了一个撇号而反复坏掉）。
    拆出来之后 9 条单测能钉住「永远返回 0」这种退化。可逆。
+
+### 6.5 R6 的复现（移动端布局）
+
+```bash
+# 0. 一台真模拟器（AVD 在 /tmp 下建，不碰 ~/.android 之外的任何东西）
+ANDROID_AVD_HOME=/tmp/avdhome \
+  /home/tar/opt/android-sdk/emulator/emulator -avd probe35 -no-window -no-audio \
+  -gpu swiftshader_indirect -port 5580 &
+adb wait-for-device
+adb shell wm size 1080x1920 && adb shell wm density 440    # 与 R7 同一块屏
+
+# 1. 单元（fake host，无网络）
+./scripts/asuka-v2-probe.sh r6-test          # asuka test：2/2
+python3 -m unittest scripts/test_asuka_v2_r6.py   # checker：10/10
+
+# 2. 真模拟器：装 → 量 → 点 Send 正中
+./scripts/asuka-v2-probe.sh r6-android
+./scripts/asuka-v2-probe.sh r6-shot         # R6_ANDROID=PASS
+
+# 3. 负对照：R7 的原样源码必须红
+./scripts/asuka-v2-probe.sh r6-control      # R6_CONTROL=PASS
+
+# 4. 桌面负对照：宽窗口仍是两栏
+./scripts/asuka-v2-probe.sh r6-wide         # R6_WIDE=PASS
+```
+
+判据的出处是手机自己：`uiautomator dump` 给框、`dumpsys window` 给手势条、
+`wm density`（**Override** 那一行）给 dp→px。`scripts/asuka-v2-probe/r6-layout.py`
+是这三者到 PASS/FAIL 的唯一转换点，所以它自己有 10 条单测，三条规则逐条关掉都会变红。
