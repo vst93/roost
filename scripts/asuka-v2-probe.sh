@@ -22,6 +22,10 @@
 #   scripts/asuka-v2-probe.sh r4       # build the R4 probe (composer + send + reply)
 #   scripts/asuka-v2-probe.sh r4-shot  # real model: type, send, reply as a bubble
 #   scripts/asuka-v2-probe.sh r4-test  # asuka test of the R4 probe
+#   scripts/asuka-v2-probe.sh r7       # build the R7 probe for the web (needs Zig)
+#   scripts/asuka-v2-probe.sh r7-shot  # real Chromium + real hub + real model, 5 shots
+#   scripts/asuka-v2-probe.sh r7-test  # asuka test of the R7 probe
+#   scripts/asuka-v2-probe.sh r7-android # real emulator: install, type, send, reply
 #   scripts/asuka-v2-probe.sh down     # kill everything this script started
 #
 # Env:
@@ -362,6 +366,8 @@ cmd_r2_test() {
 . "$REPO/scripts/asuka-v2-probe/r3.sh"
 # shellcheck source=asuka-v2-probe/r4.sh
 . "$REPO/scripts/asuka-v2-probe/r4.sh"
+# shellcheck source=asuka-v2-probe/r7.sh
+. "$REPO/scripts/asuka-v2-probe/r7.sh"
 
 case "${1:-}" in
   up) cmd_up ;;
@@ -374,9 +380,13 @@ case "${1:-}" in
   r4) cmd_r4 ;;
   r4-shot) cmd_r4_shot ;;
   r4-test) cmd_r4_test ;;
+  r7) cmd_r7 ;;
+  r7-shot) cmd_r7_shot ;;
+  r7-test) cmd_r7_test ;;
+  r7-android) cmd_r7_android ;;
   shot) shift; cmd_shot "${1:-window}" ;;
   pick) shift; cmd_pick "${1:-}" ;;
   test) cmd_test ;;
-  down) cmd_down; stop_r2; stop_r3; stop_r4 ;;
+  down) cmd_down; stop_r2; stop_r3; stop_r4; stop_r7 ;;
   *) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

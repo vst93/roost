@@ -1,0 +1,398 @@
+// roost · Asuka v0.2 探针 R7（Web：同一个窗口搬进真浏览器）
+//
+// docs/ASUKA-V2.md §3 的 **R7**。R1 证明「数据读得进来」、R2「像素画得出」、
+// R3「设置页 + i18n 的契约成立」、R4「窗口里打字 → 发送 → 回复落在气泡里」——
+// 但**四轮全部只在 Linux GTK 上跑过**。R7 要答的是另一个问题：
+// 同一份 Asuka 源码，`asuka build -p web` 之后在真 Chromium 里还是不是同一个东西？
+//
+// 为什么这条决定走向（§5）：Web 是 roost 定位里三端之一，也是 v0.2 唯一
+// 「一条命令出站」的端。如果 Web 上跑不通，移植的代价要按两端算；跑得通，
+// 才是「一份源码三端」。
+//
+// 与 R4 的差别只有一处，但它是真差别：**浏览器里没有 os.env**。
+// 所以 hub 地址、token、会话 id 全部从 `std/store`（Web 上就是 localStorage）读，
+// 这也是 roost 的 Web 构建自己存设置的方式（`app/settings_web.go` 的 `roost.theme`）。
+// 用户第一次进来没有值 → 屏上给连接表单，连上之后写进 store，刷新还在。
+//
+//   scripts/asuka-v2-probe.sh r7        # CC=clang asuka build -p web（要 zig）
+//   scripts/asuka-v2-probe.sh r7-shot   # 真 Chromium + 真 hub + 真模型，四张截图
+//   scripts/asuka-v2-probe.sh r7-test   # asuka test（fake host，无网络）
+
+import std/http
+import std/markdown
+import std/store
+import std/time
+import std/json
+
+// ---- 线格式：字段名照 internal/hub 的真实响应 ----
+
+struct Session {
+  id: string
+  agent: string
+  title: string
+  message_count: int
+  status: string
+}
+
+struct SessionPage {
+  sessions: [Session]
+  next_cursor: int?
+}
+
+struct Event {
+  id: int
+  role: string
+  type: string
+  text: string
+}
+
+struct Transcript {
+  events: [Event]
+  next_cursor: int?
+}
+
+fn bearer(token: string) -> [string: string] = ["Authorization": "Bearer {token}"]
+
+// 没有 hub URL 时不发请求，直接给一个空的列表 —— 用户还没填，不是错误。
+async fn listGuarded(hub: string, token: string) throws -> [Session] {
+  if hub.trim().isEmpty() { return [] }
+  return try await listSessions(hub, token)
+}
+
+async fn readGuarded(hub: string, token: string, id: string) throws -> [Event] {
+  if hub.trim().isEmpty() || id.isEmpty() { return [] }
+  return try await transcript(hub, token, id)
+}
+
+async fn listSessions(hub: string, token: string) throws -> [Session] {
+  let r = try await http.get("{hub}/api/v1/sessions?limit=20", headers: bearer(token))
+  if !r.ok() { throw Error("GET sessions → {r.status}: {(r.text()).trim().slice(0, 160)}") }
+  let page = try r.json<SessionPage>()
+  return page.sessions
+}
+
+async fn transcript(hub: string, token: string, id: string) throws -> [Event] {
+  let r = try await http.get("{hub}/api/v1/sessions/{id}/transcript?limit=30", headers: bearer(token))
+  if !r.ok() { throw Error("GET transcript → {r.status}: {(r.text()).trim().slice(0, 160)}") }
+  let body = try r.json<Transcript>()
+  return body.events
+}
+
+// `http.postJSON` 没有 timeout 参数（走 60s 默认值），真模型一轮实测 83s 会被掐掉
+// （docs/ASUKA-V2.md §3.4-1）。所以自己编码 body 并显式给 240s。
+async fn sendText(hub: string, token: string, id: string, text: string) throws -> int {
+  let r = try await http.request("POST",
+    "{hub}/api/v1/sessions/{id}/send?timeout_ms=180000",
+    headers: ["Authorization": "Bearer {token}", "Content-Type": "application/json"],
+    body: json.encode(["text": text]).bytes(),
+    timeout: 240s)
+  if !r.ok() { throw Error("POST send → {r.status}: {(r.text()).trim().slice(0, 200)}") }
+  return r.status
+}
+
+component Bubble(e: Event) {
+  let isUser = e.role == "user"
+  View {
+    direction: .column
+    align: .start
+    gap: 4
+    padding: [10, 12]
+    radius: 10
+    width: 100%
+    background: if isUser { .accent.opacity(0.12) } else { .secondaryBackground }
+
+    Text("{e.role} · {e.type}") { font: Font(size: 10); color: .secondaryLabel }
+    markdown.View(e.text) { streaming: false }
+  }
+}
+
+// 失败路径的注入替身（`asuka test` 里用；顶层声明是「只 throw 不 return」的闭包类型要求）。
+async fn refusedSend(hub: string, token: string, id: string, text: string) throws -> int {
+  throw Error("POST send → 401: unauthorized")
+}
+
+component R7 {
+  // ---- 注入点：fake host 没有网络，测试必须能换掉读和写 ----
+  prop list: async fn(string, string) throws -> [Session] = listGuarded
+  prop read: async fn(string, string, string) throws -> [Event] = readGuarded
+  prop send: async fn(string, string, string, string) throws -> int = sendText
+
+  // ---- 配置：浏览器里没有 os.env，所以这就是唯一来源（localStorage） ----
+  state hub = store.read("roost.hub.url", "")
+  state token = store.read("roost.hub.token", "")
+  state session = store.read("roost.session", "")
+  state draft = ""
+  state sending = false
+  state status = "not connected — paste a hub URL and token above"
+  state statusOk = false
+  state editing = true
+  // 回复落在滚动区底部之外 = 用户看不见（本轮实测：DOM 里有 `42`，截图里没有）。
+  // `Scroll` 的 Ref 有 scrollTo(x, y, animated:)，所以发完把列表滚到底。
+  // 给一个远大于内容的 y：各平台都会把它夹到底部。
+  let feed = Ref()
+  let sidebar = Ref()
+
+  effect { store.write("roost.hub.url", hub); store.write("roost.hub.token", token) }
+
+  // 没连上时不发请求：浏览器里一个注定失败的 fetch 会在 console 里留一条
+  // CORS 噪声，掩盖真正的原因（用户第一次打开时 hub 是空的，那不是错误）。
+  // `load` 必须是组件的 let（check 会拦 load-outside-component），所以「连没连上」
+  // 交给 loader 自己判断，而不是写在 if 里。
+  let page = load list(hub, token)
+  let tr = load read(hub, token, session)
+  state fresh: [Event] = []
+  let loaded: [Event] = tr.value ?? []
+  let shown = if fresh.isEmpty() { loaded } else { fresh }
+  let connected = hub.trim().isEmpty() == false
+
+  async fn openSession(id: string) {
+    session = id
+    store.write("roost.session", id)
+    fresh = []
+    editing = false
+  }
+
+  async fn sendNow() {
+    let text = draft.trim()
+    if text.isEmpty() { return }
+    if sending { return }
+    sending = true
+    draft = ""
+    let t0 = time.now()
+    do {
+      let code = try await send(hub, token, session, text)
+      fresh = try await read(hub, token, session)
+      feed.scrollTo(0, 100000, animated: false)
+      let ms = time.now().sub(t0).milliseconds()
+      status = "sent · hub {code} · reply in {ms} ms"
+      statusOk = true
+    } catch e {
+      draft = text
+      status = "send failed: {e.message}"
+      statusOk = false
+    }
+    sending = false
+  }
+
+  Column {
+    width: 100%
+    height: 100%
+
+    // ---- 标题条 ----
+    Row {
+      padding: [10, 14]
+      gap: 10
+      align: .center
+      width: 100%
+      background: .secondaryBackground
+      Text("roost · R7 web probe") { font: .title; grow: 1 }
+      Text("{if connected { hub } else { "no hub" }}") { font: Font(size: 10); color: .secondaryLabel }
+      // 一个会话列表必须能刷新：`load` 只在它读的东西变化时重跑，而新会话在
+      // hub 那边出现并不改变 hub 或 token。没有这个按钮，用户打开窗口后看到的
+      // 就是启动那一刻的列表（本轮实测：runner 新开一轮，手机上的列表里没有它）。
+      Button("Refresh") {
+        variant: .bordered
+        // 刷新后滚到顶：新会话在列表最上面，而 `Scroll` 会保留滚动位置，
+        // 于是「刷新了但看不见新东西」（本轮实测：手机上刷新后最新的那行在视口上方）。
+        on press {
+          page.reload()
+          tr.reload()
+          sidebar.scrollTo(0, 0, animated: false)
+        }
+      }
+    }
+
+    // ---- 连接表单（web 上必须自己能填：没有环境变量可用） ----
+    Row {
+      padding: [8, 14]
+      gap: 8
+      align: .center
+      width: 100%
+      TextField { bind text: hub; placeholder: "http://127.0.0.1:7798"; keyboard: .url; grow: 1 }
+      TextField { bind text: token; placeholder: "hub token"; secure: true; grow: 1 }
+      Button("Connect") { on press { editing = false } }
+    }
+
+    // ---- 正文 ----
+    Row {
+      grow: 1
+      width: 100%
+
+      // 左栏：会话列表（宽 300，必须 shrink: 0，否则被右栏的 grow 压扁）
+      Column {
+        width: 300
+        shrink: 0
+        height: 100%
+        padding: 8
+        gap: 2
+        background: .secondaryBackground
+
+        match page {
+          .pending => Text("loading…") { color: .secondaryLabel }
+          .failed(e) => Text("cannot list: {e.message}") { color: .red; lines: 5 }
+          .ready(ss) => Scroll {
+            ref: sidebar
+            direction: .column
+            gap: 2
+            width: 100%
+            Text("{ss.count()} sessions") { font: Font(size: 10); color: .secondaryLabel }
+            for s in ss key s.id {
+              View {
+                direction: .column
+                align: .start
+                gap: 2
+                padding: [7, 9]
+                radius: 8
+                width: 100%
+                background: if s.id == session { .accent.opacity(0.18) } else { .clear }
+                hovered { background: .secondaryBackground }
+                on press { await openSession(s.id) }
+
+                Text(s.title) { font: Font(size: 12); lines: 1 }
+                Text("{s.agent} · {s.message_count} msgs · {s.status}") {
+                  font: Font(size: 10)
+                  color: .secondaryLabel
+                }
+              }
+            }
+          }
+          _ => Text("paste a hub URL above") { color: .secondaryLabel }
+        }
+      }
+
+      // 右栏：transcript + composer
+      Column {
+        grow: 1
+        height: 100%
+
+        Scroll {
+          ref: feed
+          grow: 1
+          width: 100%
+          padding: 14
+          direction: .column
+          gap: 8
+
+          if session.isEmpty() {
+            Text("pick a session on the left") { color: .secondaryLabel }
+          } else {
+            match tr {
+              .pending => Text("loading…") { color: .secondaryLabel }
+              .failed(e) => Text("cannot read this session: {e.message}") { color: .red; lines: 4 }
+              .ready(_) => for m in shown key m.id { Bubble(m) }
+              _ => Text("")
+            }
+          }
+        }
+
+        Row {
+          padding: [6, 14]
+          width: 100%
+          Text(if sending { "sending… waiting for the agent" } else { status }) {
+            font: Font(size: 11)
+            color: if sending { .orange } else if statusOk { .green } else { .secondaryLabel }
+            lines: 3
+            grow: 1
+          }
+        }
+
+        Row {
+          padding: [10, 12]
+          gap: 10
+          align: .center
+          width: 100%
+          background: .secondaryBackground
+
+          TextField {
+            bind text: draft
+            placeholder: "Message the agent"
+            returnKey: .send
+            on submit { await sendNow() }
+            grow: 1
+          }
+          Button(if sending { "Sending" } else { "Send" }) {
+            disabled: sending || session.isEmpty()
+            on press { await sendNow() }
+          }
+        }
+      }
+    }
+  }
+}
+
+app {
+  Window {
+    title: "roost · Asuka v0.2 R7 web probe"
+    width: 1000
+    height: 760
+    R7()
+  }
+}
+
+// ---- test：fake host（无网络）上验「列表 → 点开 → 打字 → 发送 → 回复」 ----
+//
+// 指针是共享的 `var sent`：send 写它，read 读它 —— 回复只会在真的发出去之后出现。
+// send 没接上，第二条断言必红。
+
+test "picking a session then sending puts the reply on screen" {
+  var sent = ""
+  let fakeList: async fn(string, string) throws -> [Session] = (hub, token) => {
+    return [Session(id: "s1", agent: "hermes", title: "first session", message_count: 3, status: "done")]
+  }
+  let fakeRead: async fn(string, string, string) throws -> [Event] = (hub, token, id) => {
+    if sent.isEmpty() {
+      return [Event(id: 1, role: "user", type: "message", text: "earlier question")]
+    }
+    return [
+      Event(id: 1, role: "user", type: "message", text: "earlier question"),
+      Event(id: 2, role: "user", type: "message", text: sent),
+      Event(id: 3, role: "assistant", type: "message", text: "PROBE_R7_OK"),
+    ]
+  }
+  let fakeSend: async fn(string, string, string, string) throws -> int = (hub, token, id, text) => {
+    sent = text
+    return 200
+  }
+  let app = mount(R7 {
+    list: fakeList
+    read: fakeRead
+    send: fakeSend
+  })
+  app.type("http://127.0.0.1:7798", into: "http://127.0.0.1:7798")
+  app.tap("Connect")
+  await app.idle()
+  app.expect("1 sessions")
+  app.expect("first session")
+  app.tap("first session")
+  await app.idle()
+  app.expect("earlier question")
+  app.type("reply with exactly: PROBE_R7_OK", into: "Message the agent")
+  app.tap("Send")
+  await app.idle()
+  app.expect("PROBE_R7_OK")
+  app.expect("sent · hub 200 · reply in 0 ms")
+}
+
+test "a refused send keeps the draft and shows the hub's words" {
+  let fakeList: async fn(string, string) throws -> [Session] = (hub, token) => {
+    return [Session(id: "s1", agent: "hermes", title: "one", message_count: 1, status: "done")]
+  }
+  let fakeRead: async fn(string, string, string) throws -> [Event] = (hub, token, id) => {
+    return [Event(id: 1, role: "assistant", type: "message", text: "hello")]
+  }
+  let app = mount(R7 {
+    list: fakeList
+    read: fakeRead
+    send: refusedSend
+  })
+  app.type("http://127.0.0.1:7798", into: "http://127.0.0.1:7798")
+  app.tap("Connect")
+  await app.idle()
+  app.tap("one")
+  await app.idle()
+  app.type("this one is refused", into: "Message the agent")
+  app.tap("Send")
+  await app.idle()
+  app.expect("send failed: POST send → 401: unauthorized")
+  app.expect("this one is refused")
+}

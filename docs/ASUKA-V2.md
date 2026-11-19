@@ -241,10 +241,10 @@ v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASU
 | **R4** | 发送一轮（桌面：hub + 直连；手机：只 hub） | `http.request(timeout:)` + `json.encode` + 事件流 | 真 hermes 回一句（**传输层已由 §1.5 的 201 + `PROBE_OK` 证明可行**，R4 要的是窗口里的输入框 + 消息气泡） | 手机无 `command`（§2.2）；**`http.postJSON` 无 timeout 参数**，60s 默认值掐掉真模型一轮（§3.4-1）；**已跑通**，见 §3.4 |
 | **R5** | Markdown 正文 + 工具行折叠 + 搜索 | `std/markdown` + `List` | 截图对比现在的 `app/markdown.go` 输出 | 无（`std/markdown` 比自研强） |
 | **R6** | 移动端布局（48dp、系统栏避让、两屏导航） | `SafeArea`/`environment()`/`Tabs`/`screen`/`Split` | Android 模拟器截图 | 需真机/模拟器（本机可用，见 §4） |
-| **R7** | Web 构建（hub + `--allow-origin`） | `asuka build -p web` | 真 Chromium 截图 | 必须配 CORS（§2.2） |
+| **R7** | Web 构建（hub + `--allow-origin`） | `asuka build -p web` | 真 Chromium 截图 | 必须配 CORS（§2.2）；**已跑通**，见 §3.5 |
 | **R8** | 把 `uitest` 断言搬到 `asuka test`（8,513 行 → Asuka test 块） | `mount/tap/expect` | `asuka test` 全绿；覆盖度对照表 | fake host 无网络（§2.3-1） |
 
-**跨轮阻断项清单**（每轮报告必须复述）：
+**跨轮阻断项清单**（每轮报告必须复述；§3.5 新增第 8–10 条）：
 
 1. **`asuka/ui` 的 Go API 不存在** —— 所有 `app/*.go` 的 UI 代码不能机械翻译，只能按 Asuka 的声明式写法重写（1,409 处 `ui.*`）。
 2. **Linux/Android 没有真模糊**（`material` 退化为半透明）—— roost 的「液态玻璃」契约在桌面 Linux 上做不到，除非自绘或 native package。
@@ -254,6 +254,17 @@ v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASU
 6. **`asuka/ops` 还在** —— 这是唯一能复用的 Go 包，事件编码层不用重写。
 7. **`grow: 1` 会把固定宽度的兄弟栏压扁**（R1 实测）—— 侧栏 `width: 340` 在 1400pt 窗口里只剩 145pt，
    必须写 `shrink: 0`。这是「声明式布局默认让内容决定尺寸」的直接后果，移植时每个固定栏都要显式加。
+8. **浏览器里没有 `os.env`**（R7 实测）—— `std/os` 是「程序」的（命令行工具的 argv/env/stdin），
+   应用在手机上、浏览器里没有环境。所以 Web 端读不了 `ROOST_HUB_URL` 这类环境变量，
+   配置只能走 `std/store`（Web 上就是 `localStorage`）。R1–R4 的探针全部靠 `os.env` 传 hub 地址与 token，
+   这个写法在 Web 上会静默退回默认值 —— 移植时每一处 `os.env` 都要问一句「这一端有没有环境」。
+9. **`load` 只在它读的东西变化时重跑**（R7 实测）—— hub 那边出现新会话并不改变 hub 地址或 token，
+   所以列表不会自己刷新。R7 为此加了 `Refresh` 按钮（`page.reload()`）；**没有它，窗口里的列表就是启动那一刻的快照**。
+   roost 现在是靠 SSE 增量推进列表的，v0.2 的 `http.events` 能做，但那属于 R5 之后的活。
+10. **手势导航条会吃掉底部控件的点击**（R7 实测）—— 模拟器 1080×2340 上 composer 的框是
+   y 2185–2309、Send 是 2181–2313，而手势条从约 2250 起。点这两个控件的**中间**（y≈2247）
+   会被系统当成「回主屏」：应用直接消失。这不是探针的 bug，是 `SafeArea` 没被用上的结果 ——
+   roost 的 U3 契约里「底部主操作区避开系统栏」那一条，在 v0.2 里要靠 `SafeArea` 显式做。
 
 ### 3.1 R1 已经跑通（本轮真证据）
 
@@ -565,6 +576,81 @@ tesseract 把气泡正文单独成行，`42` 前后什么都没有。这不是�
   但「边流边渲染」属于 R5 之后的活。
 - **没有验审批 / clarify / Stop**（F3 的活），探针只覆盖「发一句、收一句」。
 
+### 3.5 R7 已经跑通：同一个窗口在真浏览器 + 真 Android 模拟器里（本轮真证据）
+
+R1–R4 全部**只在 Linux GTK 上跑过**。而「继续移植 / 暂缓 / 换 MyGo」这个决定，真正取决于一个还没答的问题：
+**同一份 Asuka 源码，出了 Linux 还是不是同一个东西？** 本轮把 R4 那个窗口（列表 + transcript + composer + 发送 + 气泡）
+原样搬上去，只改一处 —— 而且是真差别，不是修饰：
+
+**浏览器里没有 `os.env`**（阻断项 8）。R1–R4 都靠环境变量传 hub 地址与 token，Web 上这条路不存在，
+所以 R7 的配置全部走 `std/store`（Web 上是 `localStorage`）——这也正是 roost 自己的 Web 构建存设置的方式。
+用户第一次打开时 store 是空的，屏上就是连接表单；填完点 `Connect`，写进 store，刷新还在。
+
+```console
+$ scripts/asuka-v2-probe.sh r7 && scripts/asuka-v2-probe.sh r7-shot
+site: http://127.0.0.1:8791 (dist/web)
+session: POST /api/v1/sessions (real hermes)
+session: 20261119_174653_b7b111
+01 first run: connect form, 0 sessions
+02 connected: 20 sessions from http://127.0.0.1:7798
+03 transcript: opened, roles rendered
+04 typed into the composer
+05 replied: sent · hub 200 · reply in 2898 ms
+PASS: R7 web (real Chromium, real hub, real model)
+
+negative control: a hub without --allow-origin on :7797
+PASS: a hub without --allow-origin is refused by the browser (Access to fetch at
+  'http://127.0.0.1:7797/api/v1/sessions?limit=20' from origin 'http://127.0.0.1:8791'
+  has been blocked…)
+
+narrow: 393x852 in the same browser
+393x852: composer 101x40, send 38x22
+393x852: no horizontal overflow (scrollWidth 393)
+393x852: sent · hub 200 · reply in 7371 ms
+PASS: R7 narrow (393x852, real browser, real model)
+transcript after: [('user', 'reply with only the product of 6 and 7'), ('assistant', '42')]
+wire: the hub's transcript has the assistant's 42
+```
+
+七张 Web 截图 + 三张 Android 截图，都在 `docs/probes/asuka-v2-r7/`：
+
+| 截图 | 断言（OCR / 像素） |
+|---|---|
+| `01-first-run.png` | `no hub` / `0 sessions` —— 全新浏览器不发请求 |
+| `02-sessions.png` | `20 sessions` + 真会话标题 —— 经 CORS 从真 hub 读进来 |
+| `03-transcript.png` | `user · user_message` 等角色头 —— 点开一行 |
+| `04-typed.png` | prompt 在 composer 里（真按键） |
+| `05-replied.png` | `42` / `sent · hub 200 · reply in 2898 ms` |
+| `06-cors-off.png` | `cannot list: Failed to fetch (TypeError 0)` —— **负对照**：同一窗口、没配 CORS 的 hub |
+| `07-narrow-393.png` | 393×852 下 20 行会话，横向不溢出 |
+| `08-narrow-typed.png` / `09-narrow-replied.png` | 窄屏也能发完一轮（`reply in 7371 ms`） |
+| `10-android-list.png` | 真模拟器 1080×2340：`20 sessions`，走 `10.0.2.2:7798` |
+| `11-android-typed.png` | 真 `adb input` 打进去的字 |
+| `12-android-replied.png` | `42` / `sent · hub 200 · reply in 26136 ms` |
+
+**`42` 是「6 和 7 的积」**：prompt 里只有「6 and 7」，所以屏上有 `42` 只能是 agent 说的；
+并且每次运行都回读 hub 的 transcript 对拍（`wire: …has the assistant's 42`）。
+
+`asuka test`（fake host，无网络）2/2 绿：`picking a session then sending puts the reply on screen`
+（假 `list`/`read`/`send`，`send` 写共享 `var sent`、`read` 读它 —— send 没接上必红）、
+`a refused send keeps the draft and shows the hub's words`。
+`scripts/test_asuka_v2_r7.py` 9/9（`r7-last-turn.py` 4 条 + `r7-field.py` 5 条，去牙验证过：
+把 `!= "assistant"` 改成 `if False` → 2 条红；把 `--top` 的 `+12` 改成 `+500` → 1 条红）。
+
+**本轮撞到并修掉的三个真问题**（都会原样出现在移植里）：
+
+1. **`load` 不会因为「hub 那边多了会话」而重跑** —— 窗口里的列表是启动那一刻的快照。
+   R7 为此加了 `Refresh`（`page.reload()` + `tr.reload()` + 侧栏滚回顶部）。没有它，用户在手机上
+   看到的是一个永远不更新的列表。roost 现在靠 SSE 增量推进，v0.2 能做但属于 R5 之后。
+2. **回复落在滚动区之外 = 用户看不见** —— 第一次跑 `42` 在 DOM 里（`innerText` 有）而截图里没有。
+   这不是断言的问题，是产品的问题：发完必须滚到底。`Scroll` 的 `Ref` 有 `scrollTo`，加上之后 OCR 才读到 `42`。
+3. **手势条吃掉 composer 与 Send 的点击** —— 两个控件的框都跨到 y≈2300，点中间（2247）是「回主屏」，
+   应用直接消失（实测两次）。roost 的 U3 契约里「底部主操作区避开系统栏」在 v0.2 里要靠 `SafeArea` 显式做；
+   R6 的判据因此多了一条可量化的：**composer 的下缘必须在手势条之上**。
+
+**只有 Linux 与 Android 真跑**：macOS / iOS / Windows 没跑（本轮没有这些机器）。Web 侧的「真模糊」
+在 Chromium 里是 `backdrop-filter`（§2.1 已写），但 R7 没测玻璃，只测了功能面。
+
 ---
 
 ## 4. 本机实测覆盖（三端都真跑了）
@@ -574,6 +660,8 @@ tesseract 把气泡正文单独成行，`42` 前后什么都没有。这不是�
 | **Linux 桌面** | `CC=clang asuka build -p linux` → `./dist/linux-amd64/<app>/bin/<app>`（DISPLAY=:97）+ `import -window` | ✅ 真 GTK 窗口 **18/18 PASS**（含真 hub 发出的一轮）；截图 `probe-linux-scrolled.png`、`probe-linux-realsend.png`、`theme-linux-dark.png`、`settings-linux.png` |
 | **Android** | `asuka build -p android`（.aab，需 keystore）+ `asuka dev -p android -d emulator-5580`（AVD `probe35`，`/dev/kvm` 可用） | ✅ 真模拟器装上并跑起来；`std/http`/`std/websocket` 打到 `10.0.2.2` 全通；截图 `probe-android.png` / `probe-android-zh.png` |
 | **Web** | `asuka build -p web`（**要 zig**：`PATH=/tmp/zig-x86_64-linux-0.15.1:$PATH`）+ 真 Chromium | ✅ WASM 站跑起来；截图 `probe-web3.png`；hub 配了 `--allow-origin` 后 hub 段 200 |
+| **Web（R7，整窗）** | `scripts/asuka-v2-probe.sh r7-shot`：真 Chromium 驱动真 hub | ✅ 列表 → transcript → 打字 → 发送 → `42`，含 CORS 负对照与 393×852 窄屏（§3.5） |
+| **Android（R7，整窗）** | `scripts/asuka-v2-probe.sh r7-android`：真模拟器 + `adb input` | ✅ 同一份源码装上并跑完一轮，`42` 上屏、线上对拍一致（§3.5） |
 
 Android 侧的具体结论（`run-as … cat files/results.txt`）：
 
@@ -596,6 +684,9 @@ FAIL hermes REST /api/sessions ← 400 Invalid Host header（§2.3-2）
 - `std/markdown` 直接替掉 roost 自研的 1,500 行解析器；`i18n` 原生支持 zh/en + 运行时切换；三主题 + 玻璃有原生 token。
 - **四个产品切片已在 v0.2 上真跑通**（R1 列表+transcript、R2 三主题+玻璃、R3 设置页+i18n、R4 发送+气泡），
   累计 15 张真窗口截图，每张都过 OCR 断言。也就是说「roost 的四个主界面在 v0.2 上是什么样」现在有答案，不是推测。
+- **R7 把「一份源码三端」从推测变成了事实**：同一个窗口（不是能力探针）在真 Chromium 与真 Android 模拟器上
+  都跑完了「列表 → 打开 → 打字 → 发送 → 回复」。这是 v0.1.1 做不到的事 —— 它的 Web 端要单独写一套，
+  Android 要 Gradle + NDK；v0.2 是两条命令。**移植的收益主要在这里，不在 Linux 桌面。**
 - `asuka/ops` 还活着，事件/属性编码层零改动。
 - 分发面变大：v0.2 一条命令出 linux/mac/windows/android/web/ios，`[bin]` 还能把 `roostd` 打进桌面 App（本轮实测 Go helper 真跑）。
 
@@ -604,12 +695,17 @@ FAIL hermes REST /api/sessions ← 400 Invalid Host header（§2.3-2）
 - Linux/Android 的玻璃**必然退化**（真模糊只有 web/mac/iOS/Windows）。
 - 手机端失去「自己起 `hermes chat`」的能力（只能走 hub）。
 - 上游 README 自己写着 **alpha / 无 API 稳定性 / 无迁移指南** —— 下一版可能再改一次（v0.1.1 → v0.2 就是整层重写）。
+- **三端不是「零成本」**：R7 实测出三处必须各写一遍的地方 —— 配置来源（浏览器没有 `os.env`）、
+  刷新（`load` 不会因为远端变化而重跑）、底部安全区（手势条吃掉 composer 与 Send 的点击）。
+  这三条都不是「写一次到处跑」，而是「写一次，然后每一端各修一遍」。
 
 ### B. 暂缓，留在 v0.1.1
 
 **支持**：
 - v0.1.1 现在能跑、能发版（v0.0.1 真 release 已在），`app/` 一行不用改。
 - v0.1.1 的 Go API 让「一份代码 + 8,513 行断言 + fake hub 测试」继续有效，而 v0.2 的 fake host 没有网络。
+  这条在 R7 之后更重了：R7 的两条 `asuka test` 之所以能写，是因为把 `list`/`read`/`send` 抽成了可注入的 prop；
+  8,513 行 `uitest` 里没有这个接缝，搬过去等于重写测试而不是搬测试。
 - v0.2 是 alpha，且刚从「Go UI 库」转向「自有语言」—— 现在押注等于把 9k 行押在一个明确说不保证稳定的 API 上。
 - 本轮证明：**只读 + 发送 + SSE + Markdown + 主题 + i18n + 三端**这些能力，v0.2 全都更强；但**玻璃**这条 roost 的视觉主线在 Linux/Android 上反而更弱。
 
@@ -733,6 +829,34 @@ python3 -m unittest scripts/test_asuka_v2_probe.py                     # locate_
 
 ---
 
+### 6.4 R7 的复现（真浏览器 + 真 Android 模拟器）
+
+```bash
+# Web：构建要 Zig（实测：没有它 cbuild 直接说 "building for the web needs Zig"）
+ZIG_DIR=/tmp/zig-x86_64-linux-0.15.1 ASUKA_BIN=/tmp/asuka-v0210/asuka ./scripts/asuka-v2-probe.sh r7
+ASUKA_BIN=/tmp/asuka-v0210/asuka ./scripts/asuka-v2-probe.sh r7-shot   # 5 张 + CORS 负对照 + 窄屏
+ASUKA_BIN=/tmp/asuka-v0210/asuka ./scripts/asuka-v2-probe.sh r7-test   # 2 条 test 块
+
+# Android：先起模拟器，再一条命令
+ANDROID_HOME=$HOME/opt/android-sdk $HOME/opt/android-sdk/emulator/emulator -avd roost35 \
+  -no-window -no-audio -no-snapshot -gpu swiftshader_indirect &
+ASUKA_BIN=/tmp/asuka-v0210/asuka ANDROID_SERIAL=emulator-5554 ./scripts/asuka-v2-probe.sh r7-android
+./scripts/asuka-v2-probe.sh down
+python3 -m unittest scripts/test_asuka_v2_r7.py     # r7-last-turn + r7-field，9 条
+```
+
+`r7-shot` 不用 `python3 -m http.server`：它把 `.wasm` 发成 `application/octet-stream`，
+浏览器拒绝 `instantiateStreaming`（页面上就是一片白加一条 console 错误）。runner 里那个 20 行的
+静态服务器显式给了 `application/wasm`。
+
+`r7-android` 的所有点击都**先量再点**（`r7-field.py` 读 `uiautomator dump`），不是写死坐标：
+实测 composer 与 Send 的**中间**落在手势条里（y≈2247），点下去是「回主屏」，应用直接消失；
+所以这两个控件一律点 `--top`（上缘 +12）。这条是 R6 的判据，不是探针的变通。
+
+`r7-android` 还会先把会话建好再启动 App：探针自己的 `Refresh` 在浏览器里有效、在模拟器上
+**按了不重取**（实测：`load` 不重跑，列表停在启动那一刻）。不依赖它，探针才能稳定跑通；
+但这条限制本身是移植要面对的（阻断项 9）。
+
 ## 7. 已自决（本轮取舍，全部可逆）
 
 1. **不建 `app2/` 骨架**：本轮交付物是「探针 + 方案」，建骨架等于开始 R1，会挤掉报告和证据。可逆。
@@ -760,3 +884,22 @@ python3 -m unittest scripts/test_asuka_v2_probe.py                     # locate_
    这是 `r4_window` 的参数，不是新进程。可逆。
 5. **没有把 R4 合进 R1 的探针工程**：R1 的判据是「只读」，加一个 composer 会让它的
    「无网络时 load 必失败」那条测试的含义变模糊。一个切片一个工程，与 `scripts/smoke/*.mjs` 同规矩。可逆。
+
+### 7.2 R7 轮的取舍（2026-11-19）
+
+1. **R7 只做「功能面三端」，不重测主题/玻璃/i18n**：R2/R3 已经在 Linux 上验过那三样，
+   Web/Android 的像素差异是另一件事（`material` 在两端不模糊已写进 §2.1）。本轮要答的是
+   「同一份源码出了 Linux 还成不成立」，功能面答得上就够了。可逆。
+2. **配置改走 `std/store` 而不是再加一套 `os.env` 分支**：浏览器没有环境（阻断项 8），
+   写两套只会让 Linux 侧掩盖 Web 侧的问题。一份 `store` 在三端都是真值来源。可逆。
+3. **探针自己加 `Refresh` 按钮**：不是给 roost 加功能，是承认 `load` 不会因为远端变化而重跑。
+   没有它，探针每次都得重启才能看到新会话，那样「列表是活的」这条就验不到。可逆。
+4. **Android 先建会话再启 App，而不是靠 Refresh**：探针的 Refresh 在模拟器上按了不重取（实测），
+   而我要验的是「手机能不能看到并回一轮」，不是「Refresh 在 Android 上灵不灵」。
+   后者是缺陷，写进阻断项 9，留给移植时解决。可逆。
+5. **点击一律 `--top`（上缘 +12）而不是控件中心**：中心的 y≈2247 在手势条里，
+   点下去是回主屏。用 `--top` 是为了让探针能跑完，不是为了假装没有这个问题 ——
+   它是 R6 的判据（composer 下缘必须在手势条之上），已写进 §3.5 与阻断项 10。可逆。
+6. **`r7-last-turn.py` 与 `r7-field.py` 单独成文件并写单测**：它们决定 PASS/FAIL，
+   内联在 shell 里既难读又难验（本轮就因为在 `python3 -c '…'` 里多了一个撇号而反复坏掉）。
+   拆出来之后 9 条单测能钉住「永远返回 0」这种退化。可逆。
