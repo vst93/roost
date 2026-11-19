@@ -36,6 +36,11 @@
 #   scripts/asuka-v2-probe.sh r6-shot  # measure SafeArea / 48dp / gesture bar on it
 #   scripts/asuka-v2-probe.sh r6-wide  # the wide branch is still two columns
 #   scripts/asuka-v2-probe.sh r6-control # negative control: R7's source fails R6's criterion
+#   scripts/asuka-v2-probe.sh r8         # build the R8 probe (the uitest assertions)
+#   scripts/asuka-v2-probe.sh r8-test    # asuka test: 9 assertions moved from app/*_test.go
+#   scripts/asuka-v2-probe.sh r8-coverage # what of app/ is portable, and what blocks the rest
+#   scripts/asuka-v2-probe.sh r8-control # negative control: 8 breaks, 8 must go red
+#   scripts/asuka-v2-probe.sh r8-shot    # real window: the list, the chip, the Settings door
 #   scripts/asuka-v2-probe.sh down     # kill everything this script started
 #
 # Env:
@@ -381,6 +386,8 @@ cmd_r2_test() {
 . "$REPO/scripts/asuka-v2-probe/r6.sh"
 # shellcheck source=asuka-v2-probe/r5.sh
 . "$REPO/scripts/asuka-v2-probe/r5.sh"
+# shellcheck source=asuka-v2-probe/r8.sh
+. "$REPO/scripts/asuka-v2-probe/r8.sh"
 
 case "${1:-}" in
   up) cmd_up ;;
@@ -407,9 +414,14 @@ case "${1:-}" in
   r6-shot) cmd_r6_shot ;;
   r6-wide) cmd_r6_wide ;;
   r6-control) cmd_r6_control ;;
+  r8) cmd_r8 ;;
+  r8-test) cmd_r8_test ;;
+  r8-coverage) cmd_r8_coverage ;;
+  r8-control) cmd_r8_control ;;
+  r8-shot) cmd_r8_shot ;;
   shot) shift; cmd_shot "${1:-window}" ;;
   pick) shift; cmd_pick "${1:-}" ;;
   test) cmd_test ;;
-  down) cmd_down; stop_r2; stop_r3; stop_r4; stop_r7; stop_r6; stop_r5 ;;
+  down) cmd_down; stop_r2; stop_r3; stop_r4; stop_r7; stop_r6; stop_r5; stop_r8 ;;
   *) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

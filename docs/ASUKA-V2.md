@@ -247,7 +247,7 @@ v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASU
 | **R5** | Markdown 正文 + 工具行折叠 + 搜索 | `std/markdown` + `List` | 截图对比现在的 `app/markdown.go` 输出 | 无（**已跑通**，见 §3.7） |
 | **R6** | 移动端布局（48dp、系统栏避让、两屏导航） | `SafeArea`/`environment()`/`Tabs`/`screen`/`Split` | Android 模拟器截图 | 需真机/模拟器（本机可用，见 §4）；**已跑通**，见 §3.6 |
 | **R7** | Web 构建（hub + `--allow-origin`） | `asuka build -p web` | 真 Chromium 截图 | 必须配 CORS（§2.2）；**已跑通**，见 §3.5 |
-| **R8** | 把 `uitest` 断言搬到 `asuka test`（8,513 行 → Asuka test 块） | `mount/tap/expect` | `asuka test` 全绿；覆盖度对照表 | fake host 无网络（§2.3-1） |
+| **R8** | 把 `uitest` 断言搬到 `asuka test`（199 个测试 → Asuka test 块） | `mount/tap/expect/frameOf/ops` | `asuka test` 9/9 绿 + 8 条负对照全红 + 覆盖度表（126 可搬 / 73 被挡） | fake host 无网络、无尺寸（§3.8） |
 
 **跨轮阻断项清单**（每轮报告必须复述；§3.5 新增第 8–10 条）：
 
@@ -273,6 +273,12 @@ v0.2 的 CLI 不进仓库（用 `scripts/asuka-cli.sh` 同款外部安装 + `ASU
    **R6 已修并量过**：整屏一层 `SafeArea` 之后 composer 下缘 1761、手势条 1788，且点 Send
    正中不再回主屏（§3.6）。这条从阻断项降为「已解决」，但**每条新屏都要自己包 SafeArea** ——
    它不是全局默认，是逐屏的容器。
+11. **`asuka test` 的 `mount` 没有尺寸，且文件级 `state` 跨 `mount` 保留**（R8 实测）——
+    fake host 固定 390×844；`setWindowState` 改的是窗口记录，`environment()` 不变（改了也
+    仍是 390×844）。所以「宽屏/窄屏两分支」在 `asuka test` 里**只测得了一半**：手机那半天然
+    成立，桌面那半要真窗口（`ASUKA_SNAPSHOT`）。另一半是 `state` 隔离：Go 的
+    `uitest.Mount` 每个测试新起一个 app，v0.2 的文件级 `state` 是模块的 —— 移植时第二个
+    测试会**静默**接着第一个的状态跑。修法是把状态放进组件（`component X { state … }`）。
 
 ### 3.1 R1 已经跑通（本轮真证据）
 
@@ -835,6 +841,108 @@ ocr: matches /search failed: GET search . 401/
 **没做的**：Web / Android 上的 R5 没跑（`std/markdown` 三端是同一份 md4c，但没实测）；
 流式（`streaming: writing`）没接 SSE；R8（`uitest` → `asuka test`）仍欠。
 
+### 3.8 R8 已经跑通：`uitest` 断言 → `asuka test`（本轮真证据）
+
+R1–R7 证的是「v0.2 能不能做出 roost 的那些屏」。R8 是最后一块，问的是另一件事：
+
+> `app/` 那 **199 个 Go 测试**（8,578 行、184 处 `uitest.*`）搬得动多少？
+
+这个问题读文档答不了，因为 v0.2 的 `asuka test` 是**另一套原语**。本轮把它量成一张表，
+并把「搬得动」的那一类**真的搬过来跑**。
+
+**① 覆盖度表：数字来自源码，不是估算**
+
+`scripts/asuka-v2-probe/r8-coverage.py` 逐条读 `app/*_test.go` 的函数体（按花括号配对，
+不是按行 —— 夹具里有带 `{}` 的 JSON 字符串），按它调用的原语判定「搬得动 / 被什么挡住」：
+
+```console
+$ ./scripts/asuka-v2-probe.sh r8-coverage
+app/ tests: 199  portable: 126  blocked: 73
+
+blocked, by reason (a reason with N tests is one missing primitive):
+   63  asuka test's fake host has no network
+    8  mount has no size: the fake host is fixed at 390x844
+    2  app.ops() gives colours as text; a colour is not a value to compare
+```
+
+三条阻断项各是一件事，不是三件小事：
+
+| 阻断 | 个数 | 为什么挡 | 能不能绕 |
+|---|---|---|---|
+| fake host 无网络 | 63 | `asuka test` 没有 `httptest`、没有 socket，`newHubServer` 起不来 | **不能绕，只能换判据**：这些测试验的是 wire（信封、401/503、CORS、SSE），在 v0.2 里要挪到 `r5-shot` 那种「真 hub + 真窗口」的壳里，或者挪进 `std/command` 起的程序（桌面有，手机没有） |
+| `mount` 无尺寸 | 8 | fake host 固定 390×844；`setWindowState` 改的是**窗口记录**，`environment()` 仍是 390×844（本轮实测） | 手机那 8 条**恰好**是 390 宽，所以在 v0.2 上反而**天然是手机**；被挡的是「宽屏负对照」那一半（1100 点两栏），它需要真窗口 |
+| 颜色不是值 | 2 | `app.ops()` 把颜色写成 `#2112233ff` 这样的**文本**，能读、能比字面量，但没有 `RGBA()` 那种「合成后」的值 | 渐变三层那 2 条要改成「读 `SetProp Gradient=` 的编码」，能搬，判据会变弱（比的是发出的值，不是合成的结果） |
+
+126 条可搬的里，**62 条只用 `expect/expectNo/waitFor/tap`**，其余靠 `frameOf`（位置断言）、
+`nextTo`（分组）、`pressKey`（Esc 解除确认）、`ops()` 的 `Listen`/`SetFrame`（枚举可点控件）。
+
+**② 真的搬过来跑：9 条，全绿**
+
+`probes/asuka-v2-r8/` 把可搬的那一类里**判据最容易被写虚**的 9 条搬了过来：
+
+```console
+$ ./scripts/asuka-v2-probe.sh r8-test
+ok   the settings groups are named, and each holds its own sections
+ok   every field's explanation is under its field, not over the form
+ok   a Save says what it did, and the line is gone when the panel reopens
+ok   an empty phone screen has a door to the settings
+ok   an external session's first Send only arms, the second sends once
+ok   typing again disarms the confirmation
+ok   a tool row folds to one line, and opens to its body
+ok   every press target on a phone is at least 48 points
+ok   no control listens for hover on the phone layout
+ok   9 tests passed in 0.10s
+R8_TEST=PASS
+```
+
+搬过来的四条原语，各自是 v0.2 里的一次**换写法**（不是换判据）：
+
+| Go（v0.1.x `uitest`） | v0.2 `asuka test` | 判据还在不在 |
+|---|---|---|
+| `a.Get(text).Frame` | `a.frameOf(text)` 返回 `(x,y,w,h)` | 在，且是**绝对**坐标（`uitest` 的 Frame 是相对父的，要自己累加） |
+| `a.In(uitest.Under(a.Get(x)))` | `a.nextTo(label)` | 在，但语义变了：`nextTo` 是「同一行/下面最近的那个控件」，不是「这棵子树」。分组断言要按位置写，不能按容器写 |
+| `a.All(ops.KindView)` + `v.Listens[ops.EventPress]` | 解析 `a.ops()` 的 `Listen <id> Press` / `SetFrame <id> …` | 在，代价是只能拿到日志里有的东西（没有 kind，props 只有被 `SetProp` 过的） |
+| `a.Key("escape")` | `a.pressKey("escape")` 返回 bool | 在 |
+
+**③ 负对照：8 条断言的牙，逐条验过**
+
+一条在坏代码上也绿的测试不叫证据。`r8-control` 把探针复制 8 份、每份只坏一处，
+要求**指定的那条**变红：
+
+```console
+$ ./scripts/asuka-v2-probe.sh r8-control
+CONTROL help-above-field: red on "every field's explanation", as it must be
+CONTROL save-silent: red on "a Save says what it did", as it must be
+CONTROL empty-no-door: red on "an empty phone screen has a door", as it must be
+CONTROL no-confirm: red on "an external session's first Send", as it must be
+CONTROL no-fold: red on "a tool row folds to one line", as it must be
+CONTROL hit-32: red on "every press target on a phone", as it must be
+CONTROL hover-listens: red on "no control listens for hover", as it must be
+CONTROL group-unnamed: red on "the settings groups are named", as it must be
+R8_CONTROL=PASS (8 breaks, 8 red on the intended test)
+```
+
+**这一轮抓到的三个真缺陷，都在探针自己身上**，也都会原样出现在移植里：
+
+1. **文件级 `state` 跨 `mount` 保留** —— 两个 `test` 块不隔离：第一个点了 Settings，第二个
+   一开始就在设置面板里。Go 的 `uitest.Mount` 每次新起一个 app，移植时这条会**静默**把第二个
+   测试变成第一个的续集。修法：把可变状态放进组件里（`component R8 { state … }`）。
+2. **`expect("Open settings")` 是没牙的断言** —— 把 `Button` 换成 `Text` 它也绿。负对照
+   `empty-no-door` 第一次跑就是绿的，抓到的是**断言**的问题，不是被测代码的问题。改成
+   「真的按下去，门后面那件事发生了」。
+3. **`hitMin()` 写成 `match` 之后，`hit-32` 负对照绿了** —— 因为 sed 改的是注释里那个 48。
+   断言量的东西必须和负对照改的东西是同一处，否则「有牙」是错觉。
+
+**④ 真窗口**：`r8-shot` 起真 GTK 窗口，截 `docs/probes/asuka-v2-r8/01-list.png`（1000×807），
+OCR 读到 `2 sessions` / `Fix the build` / `hermes - done` / `(untitled)` / `external` / `Settings`。
+chip 只有 10 点，整窗 OCR 在 100–300% 上读成 `externa`，所以判据用**行区裁切 + 400%** ——
+这一条本身也是「小字判据怎么写」的例子。
+
+**没做的**：126 条里只搬了 9 条（判据最容易被写虚的那 9 条）；其余 117 条是机械翻译，
+留给移植轮。63 条 wire 测试的替代方案只给了方向（真 hub + 真窗口的壳），没写。
+
+---
+
 ## 4. 本机实测覆盖（三端都真跑了）
 
 | 端 | 命令 | 结果 |
@@ -847,6 +955,7 @@ ocr: matches /search failed: GET search . 401/
 | **Android（R6，布局）** | `scripts/asuka-v2-probe.sh r6-android && … r6-shot && … r6-control`：真模拟器 + `uiautomator` 框 + `dumpsys` inset | ✅ `R6_ANDROID=PASS`（composer 下缘 1761 < 手势条 1788、Send 242×132px）、负对照 `R6_CONTROL=PASS`（R7 源码同一判据红 101px）（§3.6） |
 | **Linux（R6，负对照）** | `scripts/asuka-v2-probe.sh r6-wide`：真 GTK 窗口 | ✅ `R6_WIDE=PASS`：同一份源码在宽窗口仍是两栏（§3.6） |
 | **Linux（R5，读面）** | `scripts/asuka-v2-probe.sh r5-shot` / `r5-parity`：真 hub + 真 GTK 窗口 | ✅ 折叠/展开/Copy 逐字节/搜索 200 与 401 四张截图；Markdown 14 行对照 13 ok + 1 drawing、语法零上屏（§3.7） |
+| **Linux（R8，测试迁移）** | `scripts/asuka-v2-probe.sh r8-test` / `r8-control` / `r8-coverage` / `r8-shot`：fake host + 真 GTK 窗口 | ✅ 9/9 绿、8 条负对照全红、覆盖度 199 → 126 可搬 / 73 被挡；截图 `docs/probes/asuka-v2-r8/01-list.png`（§3.8） |
 
 Android 侧的具体结论（`run-as … cat files/results.txt`）：
 
@@ -1088,6 +1197,19 @@ python3 -m unittest scripts/test_asuka_v2_r7.py     # r7-last-turn + r7-field，
 6. **`r7-last-turn.py` 与 `r7-field.py` 单独成文件并写单测**：它们决定 PASS/FAIL，
    内联在 shell 里既难读又难验（本轮就因为在 `python3 -c '…'` 里多了一个撇号而反复坏掉）。
    拆出来之后 9 条单测能钉住「永远返回 0」这种退化。可逆。
+
+### 6.6 R8 的复现（`uitest` → `asuka test`）
+
+```bash
+./scripts/asuka-v2-probe.sh r8-coverage  # 表：199 个测试里哪些搬得动、被什么挡住
+./scripts/asuka-v2-probe.sh r8-test      # 9 条搬过来的断言（fake host，无网络）
+./scripts/asuka-v2-probe.sh r8-control   # 负对照：8 处坏，8 条必须红在预期的那条
+./scripts/asuka-v2-probe.sh r8           # 构建真窗口
+./scripts/asuka-v2-probe.sh r8-shot      # 真 GTK 窗口 + 行区裁切 OCR
+
+# 表的单测（含去牙：同一份夹具加/去阻断项，判定必须翻转）
+python3 -m unittest scripts.test_asuka_v2_r8
+```
 
 ### 6.5 R6 的复现（移动端布局）
 

@@ -1,0 +1,602 @@
+// roost · Asuka v0.2 探针 R8（`uitest` 断言 → `asuka test`）
+//
+// docs/ASUKA-V2.md §3 的 **R8**，R1–R7 之后剩下的最后一块。前七轮证明的是「v0.2
+// 能不能做出 roost 的那些屏」；R8 要答的是另一个问题：
+//
+//   > app/ 那 199 个 Go 测试（8,578 行，184 处 `uitest.*`）搬得动多少？
+//
+// 这个问题读文档答不了。v0.2 的 `asuka test` 是**另一套原语**：没有
+// `uitest.Mount(t, build, uitest.Size(...))`，没有 `a.Get(text).Frame`，没有
+// `a.All(ops.KindView)`，也没有 `httptest`。所以本轮做两件事：
+//
+//   1. `scripts/asuka-v2-probe/r8-coverage.py` 逐条读 `app/*_test.go` 的函数体，
+//      按它调用的原语判定「搬得动 / 被什么挡住」，输出一张表 —— 数字来自源码。
+//   2. 这个工程把**判定为搬得动的那一类**真的搬过来跑：设置页的分组与逐项说明、
+//      Save 的反馈、手机空态的门、外部会话的二次确认、工具行的折叠、48dp 命中区
+//      （用 `ops()` 的 `Listen`/`SetFrame` 自己枚举）。`r8-control` 跑改坏的那份：
+//      每一条都必须变红，否则它没有牙。
+//
+//   scripts/asuka-v2-probe.sh r8         # 构建（真 GTK 窗口）
+//   scripts/asuka-v2-probe.sh r8-test    # asuka test（fake host，无网络）
+//   scripts/asuka-v2-probe.sh r8-control # 负对照：改坏的源码必须红
+//   scripts/asuka-v2-probe.sh r8-shot    # 真窗口截图 + OCR
+//
+// 它**不是** roost 的替代实现：`go.mod` 与 `app/` 零改动。
+//
+// 一条与移植直接相关的事实（本轮实测）：v0.2 的 `state` 若是**文件级**的，它跨
+// `mount` 保留 —— 两个 test 块不隔离。`asuka test` 的 `mount` 给的是新的 fake
+// host，但文件级 state 是模块的。所以本文件把所有可变状态放在 `R8` 组件里，
+// 每个 `mount(R8 {})` 才是干净的。Go 那边 `uitest.Mount` 每次新起一个 app，
+// 移植时这一条会静默把第二个测试变成第一个的续集。
+
+// ---- 被断言的那些字（逐字抄 app/main.go 与 app/settings_help.go） ----
+//
+// 抄而不是 import：v0.2 的测试跑在 Asuka 源码里，Go 的 const 过不来。抄写的风险
+// 是「文案改了、探针还绿」，所以 r8-control 会把依赖文案的断言改坏一次 —— 那样
+// 「抄错了」与「断言没牙」是同一个失败。
+
+let tSettings = "Settings"
+let tDone = "Done"
+let tSave = "Save"
+let tHubSection = "Hub settings"
+let tAboutSection = "About roost"
+let tGroupConnection = "Connection"
+let tGroupAppearance = "Appearance"
+let tGroupAbout = "About"
+let tSavedHub = "Saved. This window reads this hub now."
+let tHubNeeded = "Set a hub to continue"
+let tOpenSettings = "Open settings"
+let tPickSession = "Pick a session"
+let tExternalChip = "external"
+let tExternalConfirm = "External session — press Send again to confirm."
+let tPlaceholder = "Message the agent"
+let tSend = "Send"
+
+// 命中区下限：roost 的 app/mobile.go 里 tapTarget() 就是这条 —— 手机上不足 48
+// 的抬到 48，桌面保留设计值。探针照抄它，所以下面那条「每个可点控件 ≥48」量的是
+// roost 的规则，不是探针自己给自己发的合格证。r8-control 把它改成 32，那条必红。
+fn hitMin() -> float {
+  // roost 的 app/mobile.go: tapTarget() —— 手机上不足 48 的抬到 48。asuka test 的
+  // fake host 就是 390×844 的手机，所以这里只有一个数。r8-control 把它改成 32，
+  // 「每个可点控件 ≥48」必须变红；否则那条断言量的是它自己。
+  return 48
+}
+
+// 每条说明的前半句（app/settings_help.go）。
+let hHubURL = "The address `roostd serve` is listening on"
+let hHubToken = "The hub's bearer token"
+
+// ---- 夹具：与 app/app_test.go 的 fixture() 同形 ----
+
+struct Session {
+  id: string
+  title: string
+  source: string
+  status: string
+  agent: string
+}
+
+struct Msg {
+  role: string
+  kind: string
+  text: string
+  tool: string = ""
+}
+
+let demoSessions = [
+  Session(id: "s1", title: "Fix the build", source: "roost", status: "done", agent: "hermes"),
+  Session(id: "s2", title: "", source: "feishu", status: "unknown", agent: "hermes"),
+]
+
+fn transcriptOf(id: string) -> [Msg] {
+  if id == "s1" {
+    return [
+      Msg(role: "user", kind: "user_message", text: "why is it red"),
+      Msg(role: "assistant", kind: "thinking", text: "look at the log"),
+      Msg(role: "tool", kind: "tool_call", text: r#"{"q":"herdr"}"#, tool: "web_search"),
+      Msg(role: "tool", kind: "tool_result", text: "PROBE_R8_TOOL_BODY", tool: "terminal"),
+      Msg(role: "assistant", kind: "assistant_text", text: "fixed it"),
+    ]
+  }
+  return [Msg(role: "user", kind: "user_message", text: "from feishu")]
+}
+
+// ---- 设置页：三组 + 逐项说明（同级 Text，不是浮层）+ Save 反馈 ----
+
+component Group(eyebrow: string) {
+  prop children: View
+  View {
+    direction: .column
+    align: .start
+    gap: 6
+    width: 100%
+    padding: 10
+    radius: 10
+    label: "{eyebrow} group"
+    background: .secondaryBackground
+    Text(eyebrow) { font: Font(size: 11); color: .secondaryLabel }
+    children
+  }
+}
+
+// Field 是 roost 的「字段 + 它下面那行说明」：说明是**同级**的 Text，不是浮层、
+// 不是 tooltip —— U4 契约 §2.6 的形状，也是本轮要保住的那条。
+component Field(label: string, help: string) {
+  View {
+    direction: .column
+    gap: 2
+    width: 100%
+    Text(label) { font: Font(size: 12) }
+    Text(help) { font: Font(size: 10); color: .secondaryLabel }
+  }
+}
+
+component SettingsPanel(hubURL: string, hubToken: string, saved: string, save: fn(), close: fn()) {
+  Column {
+    gap: 12
+    width: 100%
+    height: 100%
+    padding: 14
+
+    Row {
+      width: 100%
+      align: .center
+      Text(tSettings) { font: .headline; grow: 1 }
+      Button(tDone) { variant: .bordered; minHeight: hitMin(); on press { close() } }
+    }
+
+    Scroll {
+      grow: 1
+      width: 100%
+      direction: .column
+      gap: 10
+
+      Group(tGroupConnection) {
+        View {
+          direction: .column
+          gap: 10
+          width: 100%
+          label: tHubSection
+          Field("Hub URL", hHubURL)
+          TextField { placeholder: "http://127.0.0.1:7799"; text: hubURL; keyboard: .url }
+          Field("Hub token", hHubToken)
+          TextField { placeholder: "token"; text: hubToken; secure: true }
+          Row {
+            gap: 8
+            width: 100%
+            align: .center
+            Button(tSave) { variant: .filled; minHeight: hitMin(); on press { save() } }
+            // Save 的反馈留在表单里：静默关闭与「什么也没做」是同一帧（M157-U4）。
+            if saved != "" {
+              Text(saved) { font: Font(size: 11); color: .accent }
+            }
+          }
+        }
+      }
+
+      Group(tGroupAppearance) {
+        View {
+          direction: .column
+          gap: 6
+          width: 100%
+          Text("Theme") { font: Font(size: 12) }
+          Text("Black, white or gray: the whole window follows it.") {
+            font: Font(size: 10)
+            color: .secondaryLabel
+          }
+        }
+      }
+
+      Group(tGroupAbout) {
+        View {
+          direction: .column
+          gap: 6
+          width: 100%
+          label: tAboutSection
+          Text("roost") { font: Font(size: 12) }
+          Text("Settings: ~/.config/roost/settings.json") {
+            font: Font(size: 10)
+            color: .secondaryLabel
+          }
+        }
+      }
+    }
+  }
+}
+
+// ---- 会话列表 + 正文 ----
+
+component Row1(s: Session, selected: bool, pick: fn()) {
+  View {
+    direction: .column
+    align: .start
+    gap: 2
+    padding: [8, 10]
+    radius: 8
+    width: 100%
+    minHeight: hitMin()
+    background: if selected { .accent.opacity(0.14) } else { .clear }
+    on press { pick() }
+    Text(if s.title == "" { "(untitled)" } else { s.title }) { font: Font(size: 13); lines: 1 }
+    Text("{s.agent} · {s.status}") { font: Font(size: 10); color: .secondaryLabel }
+    // 外部会话的标：roost 没创建的那条（source != "roost"）才带。
+    if s.source != "roost" {
+      View {
+        padding: [0, 6]
+        radius: 8
+        minHeight: 16
+        background: .secondaryBackground
+        Text(tExternalChip) { font: Font(size: 10); color: .secondaryLabel }
+      }
+    }
+  }
+}
+
+component Main(s: Session, openTool: bool, draft: string, armed: bool, back: fn(), toggleTool: fn(), type: fn(string), send: fn()) {
+  Column {
+    gap: 8
+    width: 100%
+    height: 100%
+    padding: 12
+
+    Row {
+      width: 100%
+      align: .center
+      gap: 8
+      Button("Sessions") { variant: .bordered; minHeight: hitMin(); on press { back() } }
+      Text(if s.title == "" { "(untitled)" } else { s.title }) { font: .headline; grow: 1 }
+    }
+
+    Scroll {
+      grow: 1
+      width: 100%
+      direction: .column
+      gap: 6
+
+      for m in transcriptOf(s.id) key m.text {
+        if m.kind == "tool_result" {
+          // 工具行折成一行；点开才是正文（roost 的 toolRow / codeBlock 形状）。
+          View {
+            direction: .column
+            gap: 4
+            width: 100%
+            padding: [6, 8]
+            radius: 8
+            background: .secondaryBackground
+            on press { toggleTool() }
+            Text(if openTool { "▾ {m.tool}" } else { "▸ {m.tool}" }) { font: Font(size: 11) }
+            if openTool {
+              Text("output · {m.text.count()} chars") { font: Font(size: 10); color: .secondaryLabel }
+              Text(m.text) { font: Font(size: 11) }
+            }
+          }
+        } else {
+          View {
+            direction: .column
+            gap: 2
+            width: 100%
+            padding: [6, 8]
+            radius: 8
+            background: if m.role == "user" { .accent.opacity(0.10) } else { .secondaryBackground }
+            Text(m.text) { font: Font(size: 12) }
+          }
+        }
+      }
+    }
+
+    // 外部会话的二次确认：第一下只武装并说明，第二下才发（TestAppExternalSendNeedsConfirmation）。
+    if armed {
+      Text(tExternalConfirm) { font: Font(size: 11); color: .accent }
+    }
+    Row {
+      gap: 8
+      width: 100%
+      align: .center
+      TextField {
+        placeholder: tPlaceholder
+        text: draft
+        returnKey: .send
+        grow: 1
+        on change(v) { type(v) }
+        on submit { send() }
+      }
+      Button(tSend) {
+        variant: .filled
+        minHeight: hitMin()
+        minWidth: hitMin()
+        on press { send() }
+      }
+    }
+  }
+}
+
+// ---- 空态：手机没有 hub 时的那一屏 ----
+
+component Empty(open: fn()) {
+  Column {
+    width: 100%
+    height: 100%
+    align: .center
+    gap: 10
+    padding: 20
+    Text(tHubNeeded) { font: .headline }
+    Text("roostd serve — then paste the token it writes.") {
+      font: Font(size: 11)
+      color: .secondaryLabel
+    }
+    Button(tOpenSettings) { variant: .filled; minHeight: hitMin(); on press { open() } }
+  }
+}
+
+// EmptyHost 包住空态，好让「门真的开了」成为可观察的事实：门一按，面板的那行字
+// 就上屏。只断言「屏上有 Open settings」是没牙的 —— 把 Button 换成 Text 它也绿。
+component EmptyHost {
+  state open: bool = false
+  if open {
+    Text("PANEL OPEN") { font: Font(size: 12) }
+  } else {
+    Empty(open: () => { open = true })
+  }
+}
+
+// ---- 探针本体：所有可变状态都在组件里，于是每个 mount 都是干净的 ----
+
+component R8 {
+  state showSettings: bool = false
+  state saved: string = ""
+  state picked: string = ""
+  state openTool: bool = false
+  state draft: string = ""
+  state armed: bool = false
+  state turns: int = 0
+  state hubURL: string = ""
+  state hubToken: string = ""
+
+  fn pick(id: string) {
+    picked = id
+    armed = false
+  }
+
+  // 外部会话（roost 没创建的那条）第一下只武装；第二下才发一次。
+  fn sendNow() {
+    if draft == "" { return }
+    let s = demoSessions.filter(x => x.id == picked)
+    if s.count() == 1 && s[0].source != "roost" && !armed {
+      armed = true
+      return
+    }
+    armed = false
+    draft = ""
+    turns = turns + 1
+  }
+
+  Column {
+    width: 100%
+    height: 100%
+
+    if showSettings {
+      SettingsPanel(
+        hubURL: hubURL,
+        hubToken: hubToken,
+        saved: saved,
+        save: () => { saved = tSavedHub },
+        close: () => { showSettings = false; saved = "" },
+      )
+    } else if picked == "" {
+      Scroll {
+        grow: 1
+        width: 100%
+        direction: .column
+        gap: 4
+        padding: 10
+        Row {
+          width: 100%
+          align: .center
+          Text("2 sessions") { font: Font(size: 11); color: .secondaryLabel; grow: 1 }
+          Button(tSettings) { variant: .bordered; minHeight: hitMin(); on press { showSettings = true } }
+        }
+        for s in demoSessions key s.id {
+          Row1(s, selected: picked == s.id, pick: () => { pick(s.id) })
+        }
+      }
+    } else {
+      Main(
+        s: demoSessions.filter(x => x.id == picked)[0],
+        openTool: openTool,
+        draft: draft,
+        armed: armed,
+        back: () => { picked = ""; armed = false },
+        toggleTool: () => { openTool = !openTool },
+        type: (v) => { draft = v; armed = false },
+        send: () => { sendNow() },
+      )
+    }
+  }
+}
+
+app {
+  Window {
+    title: "roost · Asuka v0.2 R8 probe"
+    width: 1000
+    height: 760
+    R8()
+  }
+}
+
+// ---- test：fake host（无网络、无子进程）上跑得动的那些断言 ----
+//
+// 每一条都对应 app/ 里一个真测试；注释写它搬自哪个函数。判定「搬得动」的依据
+// 在 scripts/asuka-v2-probe/r8-coverage.py，不是这里说了算。
+
+// 搬自 app/settings_help_test.go: TestSettingsGroupsAreNamed。
+// 三组的眉题都在屏上，且每组只装它自己那几节 —— 分组不是装饰，是屏读器能报出来的事实。
+test "the settings groups are named, and each holds its own sections" {
+  let app = mount(R8 {})
+  app.tap(tSettings)
+  await app.idle()
+  app.expect(tGroupConnection, tGroupAppearance, tGroupAbout)
+  app.expect("{tGroupConnection} group")
+  app.expect("{tGroupAbout} group")
+  // 每组只装自己的东西：Connection 里有 Hub，About 里没有 Hub。
+  app.nextTo("{tGroupConnection} group").expect(tHubSection)
+  app.nextTo("{tGroupAbout} group").expect(tAboutSection)
+  app.nextTo("{tGroupAbout} group").expectNo(tHubSection)
+}
+
+// 搬自 app/settings_help_test.go: TestSettingsPanelExplainsEveryField。
+// 判据是**位置**：说明在字段下面、下一个字段上面，是同一棵布局树里的兄弟，不是
+// 浮层。用 frameOf 量，不用「屏上有这行字」—— 浮层的字也在屏上。
+test "every field's explanation is under its field, not over the form" {
+  let app = mount(R8 {})
+  app.tap(tSettings)
+  await app.idle()
+  app.expect(hHubURL, hHubToken)
+
+  let field = app.frameOf("Hub URL")
+  let help = app.frameOf(hHubURL)
+  let next = app.frameOf("Hub token")
+  expect(help.1 >= field.1 + field.3) // the explanation starts below its field
+  expect(help.1 + help.3 <= next.1)   // and ends above the next field
+}
+
+// 搬自 app/settings_help_test.go: TestSettingsSaveSaysWhatItDid。
+// Save 成功的反馈留在表单里；关掉再打开，那条「Saved.」不该还在（它属于那一次 Save）。
+test "a Save says what it did, and the line is gone when the panel reopens" {
+  let app = mount(R8 {})
+  app.tap(tSettings)
+  await app.idle()
+  app.expectNo(tSavedHub)
+  app.tap(tSave)
+  await app.idle()
+  app.expect(tSavedHub)
+  app.tap(tDone)
+  await app.idle()
+  app.tap(tSettings)
+  await app.idle()
+  app.expectNo(tSavedHub)
+}
+
+// 搬自 app/narrow_test.go: TestAppAPhoneWithNoHubHasADoorToSettings。
+// 手机上没有 hub 时，侧栏（连同它的 Settings 入口）是收起的，所以空态自己必须
+// 有一个门。`asuka test` 的 fake host 就是 390×844，本来就是「手机」。
+test "an empty phone screen has a door to the settings" {
+  // 判据是**能按**，不是「屏上有这行字」：把 Button 换成 Text 时这条必须红
+  // （r8-control 的 empty-no-door 就是这么验的）。所以这里真的按下去，
+  // 并要求门后面那件事真的发生了。
+  let app = mount(EmptyHost {})
+  app.expect(tHubNeeded, tOpenSettings)
+  app.expectNo("PANEL OPEN")
+  app.tap(tOpenSettings)
+  await app.idle()
+  app.expect("PANEL OPEN")
+}
+
+// 搬自 app/app_test.go: TestAppExternalSendNeedsConfirmation。
+// 外部会话的第一下 Send 只武装并说明原因，第二下才真的发一次 —— 且只发一次。
+test "an external session's first Send only arms, the second sends once" {
+  let app = mount(R8 {})
+  app.tap("(untitled)")
+  await app.idle()
+  app.expect("from feishu")
+  app.type("hello there", into: tPlaceholder)
+  app.tap(tSend)
+  await app.idle()
+  app.expect(tExternalConfirm)
+  // 第一下什么也没发：草稿还在，所以第二下才有东西可发。
+  app.expect("hello there")
+  app.tap(tSend)
+  await app.idle()
+  app.expectNo(tExternalConfirm)
+  // 发出去之后草稿清空 —— 这就是「真的发了一次」在屏上的样子。
+  app.expectNo("hello there")
+}
+
+// 搬自 app/app_test.go: TestAppExternalConfirmResets（① 打字解除）。
+// 打字解除武装：确认不能跟着上一句话一直挂着。
+test "typing again disarms the confirmation" {
+  let app = mount(R8 {})
+  app.tap("(untitled)")
+  await app.idle()
+  app.type("hello", into: tPlaceholder)
+  app.tap(tSend)
+  await app.idle()
+  app.expect(tExternalConfirm)
+  app.type("hello!", into: tPlaceholder)
+  await app.idle()
+  app.expectNo(tExternalConfirm)
+}
+
+// 搬自 app/toolbody_test.go: TestAnUnfoldedToolBodyIsTheWholeBody（形状那一半）。
+// 工具行折成一行时正文不在屏上；点开后出现，且标题写着它的字符数。
+test "a tool row folds to one line, and opens to its body" {
+  let app = mount(R8 {})
+  app.tap("Fix the build")
+  await app.idle()
+  app.expect("▸ terminal")
+  app.expectNo("PROBE_R8_TOOL_BODY")
+  app.tap("▸ terminal")
+  await app.idle()
+  app.expect("▾ terminal")
+  app.expect("output · 18 chars")
+  app.expect("PROBE_R8_TOOL_BODY")
+}
+
+// 搬自 app/mobile_test.go: TestPhonePressTargetsAreAtLeast48。
+// v0.2 没有 `a.All(ops.KindView)`，所以「每个可点控件」是从 app.ops() 里数出来的：
+// `Listen <id> Press` 给出可点的 id，`SetFrame <id> …` 给出它的框。形状不同，
+// 断言一样 —— 本轮要证的正是「枚举可以换写法，判据不必换」。
+test "every press target on a phone is at least 48 points" {
+  let app = mount(R8 {})
+  let log = app.ops()
+  let frames = pressTargets(log)
+  print("press targets: {frames}")
+  let small = smallTargets(log, 48)
+  expect(small.count() == 0)
+}
+
+// 搬自 app/mobile_test.go: TestPhoneHasNoHoverFill 的反面。
+// v0.2 的 fake host 上，hover 是 `Listen <id> Hover` 这一行 —— 和 Go 的
+// `v.Listens[ops.EventHover]` 是同一件事，只是从日志里读。
+test "no control listens for hover on the phone layout" {
+  let app = mount(R8 {})
+  let log = app.ops()
+  expect(idsListening(log, "Hover").count() == 0)
+}
+
+// ---- ops() 的解析：v0.2 里「枚举控件」的替代写法 ----
+//
+// app.ops() 是 fake host 的 op 日志，一行一条。可点的视图先 `Listen <id> Press`
+// （或 `Listen <id> Hover`），它的框随后由 `SetFrame <id> x,y WxH` 给出。两件事
+// 都用 id 关联 —— 这就是 a.All(ops.KindView) 的等价物，代价是它只给得出日志里
+// 有的东西（没有 kind、没有 props 的值以外的东西）。
+
+fn idsListening(log: string, event: string) -> [string] {
+  var out: [string] = []
+  for l in log.lines() {
+    if l.hasPrefix("Listen ") && l.hasSuffix(" {event}") {
+      out = out + [l.split(" ")[1]]
+    }
+  }
+  return out
+}
+
+fn pressTargets(log: string) -> [string] {
+  let ids = idsListening(log, "Press")
+  var out: [string] = []
+  for l in log.lines() {
+    if !l.hasPrefix("SetFrame ") { continue }
+    let p = l.split(" ")
+    if ids.contains(p[1]) {
+      let wh = p[3].split("x")
+      out = out + ["{p[1]} {wh[0]}x{wh[1]}"]
+    }
+  }
+  return out
+}
+
+fn smallTargets(log: string, least: float) -> [string] {
+  return pressTargets(log).filter(s => {
+    let wh = s.split(" ")[1].split("x")
+    return wh[0].toFloat()! < least || wh[1].toFloat()! < least
+  })
+}
