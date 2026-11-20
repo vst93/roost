@@ -281,13 +281,41 @@ try:
         composer = p.locator('input.asuka-field').last
         composer.fill('Reply with exactly ' + marker)
         p.locator('button', has_text=re.compile(r'^(Send|发送)$')).first.click()
-        text = wait_text(p, re.escape(marker), seconds=120)
-        hits = len(re.findall(re.escape(marker), text))
-        if hits < 2:
-            failed('A_TURN_SENT_AND_ANSWERED', 'the marker appears {0}x: {1}'.format(
-                hits, text[-400:]))
+        # The turn's own text appears at once (it is the message this page just
+        # sent), so that alone is not the reply. What is asserted is the reply:
+        # the hub's last assistant text — whatever the model chose to say — has
+        # to be on screen. Asserting that the model echoes a marker would be
+        # asserting the model, not this build (measured: a run where it answered
+        # something else is a flake, and a flake is not evidence).
+        text = wait_text(p, re.escape(marker), seconds=60)
+        if marker not in text:
+            p.screenshot(path=str(shots / '03-sent-FAILED.png'))
+            failed('A_TURN_SENT_AND_ANSWERED', 'the turn never appeared: ' + text[-300:])
+        request = urllib.request.Request(
+            'http://127.0.0.1:{0}/api/v1/agents/{1}/sessions/{2}/transcript?limit=0&expand=1'.format(
+                hub_port, target['agent'], target['id']),
+            headers={'Authorization': 'Bearer ' + token})
+        reply = ''
+        deadline = time.time() + 150
+        while time.time() < deadline and not reply:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                now = json.load(response)
+            for e in reversed(now['events']):
+                if e.get('role') == 'assistant' and (e.get('text') or '').strip():
+                    reply = e['text']
+                    break
+            if not reply:
+                p.wait_for_timeout(1000)
+        if not reply:
+            failed('A_TURN_SENT_AND_ANSWERED', 'the hub never recorded an answer')
+        probe_reply = re.sub(r'\s+', ' ', reply.strip())[:30]
+        text = wait_text(p, re.escape(probe_reply), seconds=60)
+        if probe_reply not in re.sub(r'\s+', ' ', text):
+            p.screenshot(path=str(shots / '03-sent-FAILED.png'))
+            failed('A_TURN_SENT_AND_ANSWERED', 'the answer is not on screen: {0!r}'.format(probe_reply))
         p.screenshot(path=str(shots / '03-sent.png'))
-        passed('A_TURN_SENT_AND_ANSWERED', '{0} on screen {1}x'.format(marker, hits))
+        passed('A_TURN_SENT_AND_ANSWERED', '{0} sent, answer {1!r} on screen'.format(
+            marker, probe_reply[:20]))
 
         # The hub's own copy, not just the screen: the turn really happened.
         request = urllib.request.Request(
@@ -297,7 +325,7 @@ try:
         with urllib.request.urlopen(request, timeout=20) as response:
             after = json.load(response)
         said = [e for e in after['events'] if marker in (e.get('text') or '')]
-        if len(after['events']) <= len(transcript['events']) or len(said) < 2:
+        if len(after['events']) <= len(transcript['events']) or not said:
             failed('THE_HUB_RECORDED_THE_TURN',
                    '{0} -> {1} events, {2} carry the marker'.format(
                        len(transcript['events']), len(after['events']), len(said)))
