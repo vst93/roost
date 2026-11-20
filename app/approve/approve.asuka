@@ -1,0 +1,198 @@
+// The approval panel's decisions, with no network and no widgets: what a
+// pending request means, what may be pressed, and what the screen says while it
+// is being answered.
+//
+// Why this is its own file rather than code inside the pane: `asuka test`'s
+// host has no network (docs/ASUKA-V2.md §3), so anything that decides
+// *whether* a button may be pressed has to be provable without a hub. The
+// rules below are the ones a wrong answer would violate:
+//
+//  1. *An answer is one of the service's own labels.* Hermes offers the
+//     choices with the request (`choices: ["once","session","always","deny"]`,
+//     and never `session`/`always` for a command its scanners could not read —
+//     scripts/approval-probe.sh pins that). This file never invents a label and
+//     never sends one the request did not offer.
+//  2. *A request roost cannot answer says so.* Empty choices and no
+//     `wants_value` is "open the agent's own window" — a button there would be
+//     a promise this client cannot keep.
+//  3. *One answer per request.* The second press of a button that already went
+//     out is not a second answer: it would arrive as "already answered" and
+//     read like a failure of the person's action.
+//  4. *The panel is about one conversation.* The hub has one pending map for
+//     every session it serves; a pane showing session A must not offer a
+//     button that answers a request belonging to session B.
+
+import std/json
+
+/// One pending request, as GET /api/v1/approvals returns it
+/// (internal/proto Approval, re-encoded by the hub).
+pub struct Request {
+  request_id: string = ""
+  session_id: string = ""
+  kind: string = ""
+  prompt: string = ""
+  choices: [string] = []
+  wants_value: bool = false
+  since: string = ""
+}
+
+pub struct Page { approvals: [Request]?; count: int? }
+
+/// What this window can do with one request. The three cases are the three
+/// sentences the panel can honestly print.
+pub enum Ask {
+  // A choice the service offered: one button per label.
+  choose(request: Request, labels: [string])
+  // A question whose answer is text (clarify / sudo / secret): the panel has
+  // no field for it yet, and saying so is the whole point of this case.
+  text(request: Request)
+  // Nothing this window can send: the request carries no choices and no value
+  // slot, so the only honest line is "open the agent's own window".
+  open(request: Request)
+}
+
+/// Reads the hub's answer. A body that is not this shape is an error the pane
+/// reports rather than a silently empty list — "no approvals" and "the hub
+/// answered something else" are different facts.
+pub fn parse(body: string) throws -> [Request] {
+  var page = Page(approvals: none, count: none)
+  do { page = try json.decode<Page>(body) }
+  catch { throw Error("invalid_data") }
+  return page.approvals ?? throw Error("invalid_data")
+}
+
+/// The requests belonging to `session`, oldest first (the hub already sorts by
+/// `since`; this keeps that order and drops the rest).
+pub fn forSession(list: [Request], session: string) -> [Request] {
+  var out: [Request] = []
+  for r in list {
+    if r.session_id == session { out.push(r) }
+  }
+  return out
+}
+
+/// What the panel offers for one request (rule 1 and 2 above).
+pub fn ask(r: Request) -> Ask {
+  if r.wants_value { return .text(r) }
+  if r.choices.isEmpty() { return .open(r) }
+  // The service's labels, in the service's order. `session` and `always` are
+  // wider grants than `once`; they are shown as offered, never added.
+  return .choose(r, r.choices)
+}
+
+/// Whether `choice` may be sent for `r`: the service offered it (rule 1).
+pub fn offered(r: Request, choice: string) -> bool {
+  for c in r.choices {
+    if c == choice { return true }
+  }
+  return false
+}
+
+/// One request's state in the panel: what was pressed and how it ended.
+pub struct Progress {
+  // The choice in flight, "" when nothing is.
+  sending: string = ""
+  // The hub's answer once it landed: "" while in flight, else a sentence.
+  done: string = ""
+  failed: string = ""
+}
+
+/// Whether a press should be sent (rule 3): not while one is in flight, not
+/// after one landed, and only for a label the service offered.
+pub fn canPress(r: Request, p: Progress, choice: string) -> bool {
+  if !p.sending.isEmpty() || !p.done.isEmpty() { return false }
+  return offered(r, choice)
+}
+
+/// The panel's one line while nothing is pending. Said as a fact about the
+/// channel, not as an empty state: "the agent is not blocked" is what an empty
+/// list means, and it is good news.
+pub fn emptyLine(kind: string) -> string {
+  if kind.isEmpty() { return "idle" }
+  return "clear"
+}
+
+/// One line naming what is waiting, for a list of several. Singular and plural
+/// are separate sentences rather than "1 request(s)".
+pub fn summary(count: int) -> string {
+  if count <= 0 { return "none" }
+  if count == 1 { return "one" }
+  return "{count}"
+}
+
+// ---- tests: the rules above, each one a case that would be wrong ----
+
+fn req(id: string, session: string, choices: [string], wantsValue: bool = false) -> Request =
+  Request(request_id: id, session_id: session, kind: "approval", prompt: "rm -rf /tmp/x",
+          choices: choices, wants_value: wantsValue, since: "2026-11-20T00:00:00Z")
+
+test "a request offers exactly the labels the service sent, in its order" {
+  let r = req("appr-1", "s", ["once", "deny"])
+  match ask(r) {
+    .choose(_, labels) => {
+      expect(labels.count() == 2)
+      expect(labels[0] == "once")
+      expect(labels[1] == "deny")
+    }
+    _ => expect(false)
+  }
+  // A label the service did not offer is not sendable, even a real protocol
+  // word: an unread command is offered `once`/`deny` only, and `always` there
+  // would grant more than the service allowed (approval-probe pins the wire).
+  expect(offered(r, "once"))
+  expect(!offered(r, "always"))
+  expect(!canPress(r, Progress(), "always"))
+}
+
+test "a request with no choices and no value slot is not answerable here" {
+  match ask(req("appr-2", "s", [])) {
+    .open(r) => expect(r.request_id == "appr-2")
+    _ => expect(false)
+  }
+}
+
+test "a value request is a text question, not a choice" {
+  match ask(req("appr-3", "s", [], wantsValue: true)) {
+    .text(r) => expect(r.kind == "approval")
+    _ => expect(false)
+  }
+}
+
+test "a second press is not a second answer" {
+  let r = req("appr-4", "s", ["once", "deny"])
+  let inflight = Progress(sending: "once")
+  expect(!canPress(r, inflight, "deny"))
+  let landed = Progress(done: "answered once")
+  expect(!canPress(r, landed, "once"))
+  expect(canPress(r, Progress(), "deny"))
+}
+
+test "another conversation's request is not this pane's" {
+  let list = [req("a", "s1", ["once"]), req("b", "s2", ["once"]), req("c", "s1", ["deny"])]
+  let mine = forSession(list, "s1")
+  expect(mine.count() == 2)
+  expect(mine[0].request_id == "a")
+  expect(mine[1].request_id == "c")
+  expect(forSession(list, "nobody").isEmpty())
+}
+
+test "the hub's own body decodes, and a body of another shape is an error" {
+  let body = r#"{"approvals":[{"request_id":"appr-9","session_id":"s","kind":"approval","prompt":"rm -rf /tmp/x","choices":["once","deny"],"since":"2026-11-20T00:00:00Z"}],"count":1}"#
+  let requests = try parse(body)
+  expect(requests.count() == 1)
+  expect(requests[0].request_id == "appr-9")
+  expect(requests[0].choices.count() == 2)
+  // An empty list is a real answer: the agent is not blocked.
+  expect(try parse(r#"{"approvals":[],"count":0}"#).isEmpty())
+  // Not a list at all: the pane must say so rather than draw "nothing waiting".
+  let other = try? parse(r#"{"error":{"code":"unsupported"}}"#)
+  expect(other == none)
+}
+
+test "the empty state is a fact about the channel, and several requests are counted" {
+  expect(emptyLine("") == "idle")
+  expect(emptyLine("approval") == "clear")
+  expect(summary(0) == "none")
+  expect(summary(1) == "one")
+  expect(summary(3) == "3")
+}

@@ -27,4 +27,13 @@ pub native interface Transport {
   // that ends costs at most the frame it was cut in the middle of, and the
   // next call gets that frame again, whole (app/live.asuka).
   async fn events(base: string, token: string, last_id: int, wait_ms: int) -> Response
+  // GET /api/v1/approvals: what the agent is blocked on right now. A read of
+  // the hub's own map, so it never goes upstream and an empty answer does not
+  // mean the service is down (internal/hub handleApprovals).
+  async fn approvals(base: string, token: string) -> Response
+  // POST /api/v1/approvals/{id} {"choice": …}: the one write that unblocks a
+  // turn without sending text. `choice` is one of the service's own labels
+  // (once / session / always / deny); anything else is refused here, before a
+  // request is made, so a typo cannot arrive as a hub 400.
+  async fn approve(base: string, token: string, id: string, choice: string) -> Response
 }

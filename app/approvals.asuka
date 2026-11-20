@@ -1,0 +1,285 @@
+// The approval panel: what the agent is blocked on, in the conversation that is
+// on screen, with the service's own choices as buttons.
+//
+// Why it exists: the hub has had GET /api/v1/approvals and POST
+// /api/v1/approvals/{id} since M7-H2, and the Hermes adapter declines an
+// unanswered request after two minutes (DefaultApprovalWait). Until this file,
+// the Asuka window could only *see* the request as a `status` line in the
+// transcript and could not answer it, so a turn that asked for approval died
+// two minutes later with the person watching it. This is the button.
+//
+// What is decided here (app/approve/approve.asuka holds the rules, with tests;
+// this file is the widgets and the two calls):
+//
+//  * which requests belong to this conversation — the hub's pending map covers
+//    every session it serves, and answering another session's request from this
+//    pane would be a button that acts somewhere else;
+//  * one press per request, and only for a label the service offered;
+//  * a request this window cannot answer says so instead of offering a button
+//    that cannot work;
+//  * the panel is asked again when a turn starts and when the feed says the
+//    agent is blocked — a panel that only refreshes on a button is a panel that
+//    shows a request after the agent already gave up.
+
+import std/json
+import ./approve
+import ./net
+
+/// One answer, over the hub. Injected into the panel so the tests drive it
+/// without a network (`asuka test`'s host has none, docs/ASUKA-V2.md §3).
+pub async fn answer(connection: Connection, id: string, choice: string) throws -> int {
+  if connection.url.isEmpty() || connection.token.isEmpty() { throw Error(tr.idle()) }
+  if id.isEmpty() { throw Error(tr.invalidTarget()) }
+  var response = net.Response(status: 0, body: "")
+  do {
+    let transport = try net.Transport()
+    response = try await transport.approve(connection.url, connection.token, id, choice)
+  } catch e {
+    if e.message == "invalid_url" { throw Error(tr.invalidURL()) }
+    if e.message == "invalid_token" { throw Error(tr.invalidToken()) }
+    if e.message == "invalid_target" { throw Error(tr.invalidTarget()) }
+    // A label outside the protocol's four never reaches the wire (the transport
+    // refuses it), so it is this window's bug and is reported as such rather
+    // than as a hub refusal it did not cause.
+    if e.message == "invalid_choice" { throw Error(tr.approvalFailed(reason: "invalid_choice")) }
+    if e.message == "too_large" { throw Error(tr.large()) }
+    throw Error(tr.network())
+  }
+  if response.status == 200 { return 200 }
+  if response.status == 401 { throw Error(tr.unauthorized()) }
+  if response.status == 404 { throw Error(tr.approvalFailed(reason: "404 · this request is no longer waiting")) }
+  if response.status == 501 { throw Error(tr.approvalForbidden()) }
+  if response.status == 503 { throw Error(tr.unavailable()) }
+  throw Error(tr.approvalFailed(reason: "{response.status}"))
+}
+
+/// One pending request, read over the hub. 501 is not an error here: it is the
+/// hub saying this adapter has no approval surface, which is a fact the panel
+/// prints (the alternative — an empty list — would read as "nothing waiting").
+pub async fn pending(connection: Connection) throws -> [approve.Request] {
+  if connection.url.isEmpty() || connection.token.isEmpty() { throw Error(tr.idle()) }
+  var response = net.Response(status: 0, body: "")
+  do {
+    let transport = try net.Transport()
+    response = try await transport.approvals(connection.url, connection.token)
+  } catch e {
+    if e.message == "invalid_url" { throw Error(tr.invalidURL()) }
+    if e.message == "invalid_token" { throw Error(tr.invalidToken()) }
+    if e.message == "too_large" { throw Error(tr.large()) }
+    throw Error(tr.network())
+  }
+  if response.status == 200 {
+    do { return try approve.parse(response.body) }
+    catch { throw Error(tr.invalidData()) }
+  }
+  if response.status == 401 { throw Error(tr.unauthorized()) }
+  if response.status == 501 { throw Error(tr.approvalForbidden()) }
+  if response.status == 503 { throw Error(tr.unavailable()) }
+  throw Error(tr.httpError(status: "{response.status}"))
+}
+
+/// One request's row: the service's prompt, one button per offered label, and
+/// the sentence that says what happened after a press.
+component ApprovalCard(connection: Connection, request: approve.Request) {
+  // Injected for the same reason as the pane's: no network under `asuka test`.
+  prop answerer: async fn(Connection, string, string) throws -> int = answer
+  state progress = approve.Progress()
+
+  async fn press(choice: string) {
+    if !approve.canPress(request, progress, choice) { return }
+    progress = approve.Progress(sending: choice)
+    do {
+      let _ = try await answerer(connection, request.request_id, choice)
+      progress = approve.Progress(done: choice)
+      return
+    } catch e {
+      progress = approve.Progress(failed: e.message)
+    }
+  }
+
+  Column {
+    width: 100%
+    align: .start
+    gap: 8
+    padding: 14
+    radius: 10
+    background: .secondaryBackground
+    Text(tr.approvalPrompt()) { font: Font(size: 12); color: .secondaryLabel }
+    // The service's own words: the command, or the question. Never rewritten —
+    // a person comparing this with the agent's terminal must see the same text.
+    Selectable { width: 100%; Text(request.prompt) { font: Font(size: 13, family: "DejaVu Sans Mono"); lines: 6 } }
+    Text(tr.eventMeta(role: request.kind, type: request.request_id)) { font: Font(size: 11); color: .secondaryLabel; lines: 2 }
+    match approve.ask(request) {
+      .choose(_, labels) => Row {
+        width: 100%
+        gap: 8
+        wrap: true
+        for label in labels key label {
+          Button(label) {
+            minHeight: 48
+            disabled: !approve.canPress(request, progress, label)
+            on press { await press(label) }
+          }
+        }
+      }
+      .text(_) => Text(tr.approvalCannotAnswer()) { font: Font(size: 12); color: .secondaryLabel; lines: 3 }
+      .open(_) => Text(tr.approvalCannotAnswer()) { font: Font(size: 12); color: .secondaryLabel; lines: 3 }
+    }
+    if !progress.sending.isEmpty() { Text(tr.approvalAnswering(choice: progress.sending)) { font: Font(size: 12); color: .orange } }
+    if !progress.done.isEmpty() { Text(tr.approvalAnswered(choice: progress.done)) { font: Font(size: 12); color: .green } }
+    if !progress.failed.isEmpty() { Text(progress.failed) { font: Font(size: 12); color: .red; lines: 3 } }
+  }
+}
+
+/// The panel above the transcript. It asks the hub for what is pending, keeps
+/// only this conversation's requests, and offers a re-check (the feed's
+/// `blocked` line asks for one too).
+component ApprovalPanel(connection: Connection, session: string) {
+  prop lister: async fn(Connection) throws -> [approve.Request] = pending
+  prop answerer: async fn(Connection, string, string) throws -> int = answer
+  // Bumped by the pane when a turn starts or the feed reports a block: the
+  // panel reads again on its own, so a request never waits for a button.
+  prop version: int
+  state rows: [approve.Request]? = none
+  state others = 0
+  state problem = ""
+  state reads = 0
+
+  task(version, reads) {
+    do {
+      let all = try await lister(connection)
+      let mine = approve.forSession(all, session)
+      others = all.count() - mine.count()
+      rows = mine
+      problem = ""
+    } catch e {
+      // A failed read clears the panel: a stale card under a failure message
+      // reads as the current one, and pressing it answers a request that may
+      // already be gone.
+      rows = none
+      problem = e.message
+    }
+  }
+
+  let list = rows ?? []
+  Column {
+    width: 100%
+    align: .start
+    gap: 10
+    padding: [10, 0]
+    Row {
+      width: 100%
+      align: .center
+      gap: 10
+      wrap: true
+      Text(if list.isEmpty() { tr.approvalWaiting() } else if list.count() == 1 { tr.approvalOne() } else { tr.approvalMany(count: "{list.count()}") }) {
+        grow: 1
+        font: .headline
+      }
+      Button(tr.approvalRefresh()) { minHeight: 48; on press { reads = reads + 1 } }
+    }
+    if !problem.isEmpty() { Text(problem) { font: Font(size: 12); color: .red; lines: 3 } }
+    if rows != none && list.isEmpty() && problem.isEmpty() {
+      Text(tr.approvalClear()) { font: Font(size: 12); color: .secondaryLabel }
+    }
+    for r in list key r.request_id { ApprovalCard(connection, r) { answerer: answerer } }
+    if others > 0 { Text(tr.approvalOtherSession(count: "{others}")) { font: Font(size: 12); color: .secondaryLabel } }
+  }
+}
+
+// ---- tests: the panel's own rules, without a network ----
+
+fn waiting(id: string, session: string, choices: [string], prompt: string = "rm -rf /tmp/x") -> approve.Request =
+  approve.Request(request_id: id, session_id: session, kind: "approval", prompt: prompt,
+                  choices: choices, since: "2026-11-20T00:00:00Z")
+
+test "the panel lists this conversation's requests with the service's labels as buttons" {
+  let app = mount(ApprovalPanel(Connection(url: "http://127.0.0.1:1", token: "t"), "mine") {
+    lister: (_) => [waiting("appr-1", "mine", ["once", "deny"]), waiting("appr-2", "other", ["once"])]
+    answerer: (_, _, _) => 200
+    version: 0
+  })
+  await app.idle()
+  app.expect(tr.approvalOne())
+  app.expect("rm -rf /tmp/x")
+  app.expect("once")
+  app.expect("deny")
+  // The other conversation's request is counted, not offered: a button here
+  // would answer a turn that is not on screen.
+  app.expect(tr.approvalOtherSession(count: "1"))
+  app.expectNo(tr.approvalClear())
+}
+
+test "pressing once sends once, and the button stops taking presses" {
+  var sent: [string] = []
+  let app = mount(ApprovalPanel(Connection(url: "http://127.0.0.1:1", token: "t"), "mine") {
+    lister: (_) => [waiting("appr-3", "mine", ["once", "deny"])]
+    answerer: (_, id, choice) => {
+      sent.push("{id}={choice}")
+      return 200
+    }
+    version: 0
+  })
+  await app.idle()
+  app.tap("once")
+  await app.idle()
+  expect(sent == ["appr-3=once"])
+  app.expect(tr.approvalAnswered(choice: "once"))
+  // A second press is not a second answer: the request is answered, so every
+  // label on it is dead (a live button would send a request the hub answers
+  // "already answered" to, which reads like the press failed).
+  expect(!approve.canPress(waiting("appr-3", "mine", ["once", "deny"]), approve.Progress(done: "once"), "deny"))
+  expect(sent.count() == 1)
+}
+
+test "a refused answer says what the hub said and leaves the other labels usable" {
+  var calls = 0
+  let app = mount(ApprovalPanel(Connection(url: "http://127.0.0.1:1", token: "t"), "mine") {
+    lister: (_) => [waiting("appr-4", "mine", ["once", "deny"])]
+    answerer: (_, _, choice) => {
+      calls += 1
+      if choice == "once" { throw Error(tr.approvalFailed(reason: "404 · this request is no longer waiting")) }
+      return 200
+    }
+    version: 0
+  })
+  await app.idle()
+  app.tap("once")
+  await app.idle()
+  app.expect(tr.approvalFailed(reason: "404 · this request is no longer waiting"))
+  // The failure was about `once`; `deny` was never sent, so it is still a
+  // thing the person can do (a dead panel would leave them stuck).
+  app.tap("deny")
+  await app.idle()
+  app.expect(tr.approvalAnswered(choice: "deny"))
+  expect(calls == 2)
+}
+
+test "a request this window cannot answer says so instead of showing a button" {
+  let app = mount(ApprovalPanel(Connection(url: "http://127.0.0.1:1", token: "t"), "mine") {
+    lister: (_) => [waiting("appr-5", "mine", [], "open the agent's own window?")]
+    answerer: (_, _, _) => 200
+    version: 0
+  })
+  await app.idle()
+  app.expect(tr.approvalCannotAnswer())
+}
+
+test "nothing waiting is said as a fact, and a failed read clears the cards" {
+  var fail = false
+  let app = mount(ApprovalPanel(Connection(url: "http://127.0.0.1:1", token: "t"), "mine") {
+    lister: (_) => {
+      if fail { throw Error(tr.network()) }
+      return []
+    }
+    answerer: (_, _, _) => 200
+    version: 0
+  })
+  await app.idle()
+  app.expect(tr.approvalClear())
+  fail = true
+  app.tap(tr.approvalRefresh())
+  await app.idle()
+  app.expect(tr.network())
+  app.expectNo(tr.approvalClear())
+}

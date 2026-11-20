@@ -110,6 +110,11 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   state reloads = 0
   // What the push feed has told this pane so far (app/live.asuka).
   state stream = live.Reader()
+  // Bumped when the panel should read the hub again: a turn started (the agent
+  // may ask for approval at any point inside it), a `blocked` line arrived, or
+  // the person pressed Check again (app/approvals.asuka keeps its own counter
+  // for that one).
+  state approvalReads = 0
   // The rows to draw: none until the first read lands (a state that follows the
   // document, so a re-read shows its result without a second assignment).
   state rows = events ?? []
@@ -185,6 +190,10 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       }
       failures = 0
       let next = live.apply(stream, live.parse(response.body), target.id)
+      // A request is only answerable while it is pending, and the hub's feed is
+      // how this pane learns one appeared without polling for it: the adapter
+      // publishes the request as a `status` line before it waits.
+      if live.blocked(next) && !live.blocked(stream) { approvalReads = approvalReads + 1 }
       if live.wantsReload(next) {
         // One read per turn end (or per admitted gap), not one per frame.
         stream = live.consumed(next)
@@ -238,6 +247,10 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         grow: 1
         gap: 8
         align: .start
+        // The agent blocks until someone answers: this goes above the feed, so
+        // a turn that is waiting for a person is the first thing on the screen
+        // rather than something below the fold (docs/ASUKA-V2.md R6a).
+        ApprovalPanel(connection, target.id) { version: approvalReads }
         Text(tr.transcriptCount(count: "{rows.count()}", agent: target.agent)) { color: .secondaryLabel }
         if rows.isEmpty() && stream.pending.isEmpty() { Text(tr.emptyTranscript()) }
         Scroll {

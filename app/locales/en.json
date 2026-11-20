@@ -71,5 +71,17 @@
   "channelWritable": "{agent} · can send",
   "channelReadOnly": "{agent} · read only",
   "channelUnknown": "This hub does not list {agent} as writable, so there is no composer here.",
-  "liveStreaming": "writing the reply…"
+  "liveStreaming": "writing the reply…",
+  "approvalWaiting": "Waiting for you",
+  "approvalOne": "1 request waiting",
+  "approvalMany": "{count} requests waiting",
+  "approvalClear": "Nothing is waiting: this agent is not blocked.",
+  "approvalPrompt": "The agent asked:",
+  "approvalCannotAnswer": "roost cannot answer this one — open the agent's own window.",
+  "approvalAnswering": "Answering {choice}…",
+  "approvalAnswered": "Answered {choice}.",
+  "approvalFailed": "The hub refused the answer: {reason}",
+  "approvalRefresh": "Check again",
+  "approvalForbidden": "The hub says it cannot list approvals for this adapter.",
+  "approvalOtherSession": "{count} request(s) waiting on other conversations"
 }

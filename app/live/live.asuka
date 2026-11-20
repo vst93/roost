@@ -55,6 +55,11 @@ pub struct Reader {
   // re-read and compares after: a turn that began while the read was in flight
   // must not have its first deltas thrown away by the read landing.
   frames: int = 0
+  // The agent is blocked on a human: a `status` line that names a pending
+  // approval/clarify. The panel is what answers it (app/approvals.asuka); this
+  // flag is how the pane knows to ask the hub for the request itself, which the
+  // status line only names (docs/ASUKA-V2.md R6a).
+  waiting: bool = false
 }
 
 /// A parsed data line: only what the pane acts on. The hub's proto.Event is
@@ -134,7 +139,12 @@ pub fn apply(reader: Reader, batch: [Frame], session: string) -> Reader {
     if !d.session_id.isEmpty() && d.session_id != session { continue }
     next.frames = next.frames + 1
     if d.type == "status" {
-      // "turn started": the deltas that follow belong to a new turn.
+      // "turn started": the deltas that follow belong to a new turn. A status
+      // line that starts with `approval:`/`clarify:`/`sudo:`/`secret:` is not a
+      // turn start — it is the adapter saying it is blocked until someone
+      // answers (internal/agent/hermes approvalEvent), and the panel has to be
+      // asked for the request that line only names.
+      if blockedText(d.text) { next.waiting = true; continue }
       next.streaming = true
       continue
     }
@@ -146,6 +156,9 @@ pub fn apply(reader: Reader, batch: [Frame], session: string) -> Reader {
     if d.type == "result" {
       next.streaming = false
       next.ended = true
+      // The turn is over, so whatever it was blocked on is not pending any more
+      // (answered, denied, or declined by the adapter's own timeout).
+      next.waiting = false
       continue
     }
     if d.type == "meta" && d.text.contains("resubscribed") {
@@ -166,16 +179,29 @@ pub fn apply(reader: Reader, batch: [Frame], session: string) -> Reader {
 /// is the frame count from before the read; frames that arrived since are kept,
 /// because they belong to a turn the transcript did not have yet.
 pub fn settled(reader: Reader, started: int) -> Reader {
-  if reader.frames != started { return Reader(lastID: reader.lastID, pending: reader.pending, streaming: reader.streaming, ended: reader.ended, gaps: reader.gaps, frames: reader.frames) }
-  return Reader(lastID: reader.lastID, frames: reader.frames)
+  if reader.frames != started { return Reader(lastID: reader.lastID, pending: reader.pending, streaming: reader.streaming, ended: reader.ended, gaps: reader.gaps, frames: reader.frames, waiting: reader.waiting) }
+  // The transcript that just landed cannot say what is still pending: an
+  // approval is answered in the hub, not written into the conversation. So the
+  // flag survives the read, and the panel's own read is what clears it.
+  return Reader(lastID: reader.lastID, frames: reader.frames, waiting: reader.waiting)
 }
 
 /// The reader once a re-read has been asked for: the two "re-read" flags clear,
 /// so one turn does not trigger two reads.
-pub fn consumed(reader: Reader) -> Reader = Reader(lastID: reader.lastID, pending: reader.pending, streaming: reader.streaming, frames: reader.frames)
+pub fn consumed(reader: Reader) -> Reader = Reader(lastID: reader.lastID, pending: reader.pending, streaming: reader.streaming, frames: reader.frames, waiting: reader.waiting)
 
 /// Whether the pane should re-read the transcript now.
 pub fn wantsReload(reader: Reader) -> bool = reader.ended || reader.gaps
+
+/// Whether the agent is blocked on a human. The pane watches this go from false
+/// to true and asks the hub for the request (app/approvals.asuka).
+pub fn blocked(reader: Reader) -> bool = reader.waiting
+
+/// The four shapes an adapter's blocking status line has: the same prefixes
+/// internal/agent/hermes approvalEvent writes. Anything else is a turn line.
+fn blockedText(text: string) -> bool =
+  text.hasPrefix("approval: ") || text.hasPrefix("clarify: ") ||
+  text.hasPrefix("sudo: ") || text.hasPrefix("secret: ")
 
 // ---- test: the parser, the fold, and the two rules that keep them honest ----
 

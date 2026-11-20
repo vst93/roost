@@ -37,4 +37,16 @@ roost_response roost_agents(const char *base, const char *token,
 roost_response roost_events(const char *base, const char *token, long last_id,
                             long wait_ms,
                             bool (*cancelled)(void *), void *context);
+// roost_approvals asks GET <base>/api/v1/approvals: what the agent is blocked
+// on. It reads the hub's own pending map, so it goes nowhere near the service
+// and an empty list is an answer, not a failure.
+roost_response roost_approvals(const char *base, const char *token,
+                              bool (*cancelled)(void *), void *context);
+// roost_approve answers one pending request: POST
+// <base>/api/v1/approvals/{id} {"choice": …}. The choice is checked against
+// the four the protocol defines before any request is made (a fifth label is
+// a client bug, and the hub would answer 400 for it).
+roost_response roost_approve(const char *base, const char *token, const char *id,
+                            const char *choice,
+                            bool (*cancelled)(void *), void *context);
 #endif

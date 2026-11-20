@@ -138,7 +138,7 @@ static char *json_escape(const char *s) {
 
 enum {
     KIND_SESSIONS = 0, KIND_TRANSCRIPT = 1, KIND_HEALTH = 2, KIND_SEND = 3,
-    KIND_AGENTS = 4, KIND_EVENTS = 5,
+    KIND_AGENTS = 4, KIND_EVENTS = 5, KIND_APPROVALS = 6, KIND_APPROVE = 7,
 };
 
 // EVENT_WAIT_MAX_MS bounds one events connection. A batch is a connection, so
@@ -146,8 +146,18 @@ enum {
 #define EVENT_WAIT_MIN_MS 500L
 #define EVENT_WAIT_MAX_MS 60000L
 
+// choice_ok is the protocol's own answer set (internal/agent Approver: once /
+// session / always / deny). A label outside it is a client bug: the hub would
+// answer 400 for it, and this window would then have to explain a status it
+// caused itself.
+static bool choice_ok(const char *choice) {
+    if (!choice) return false;
+    return !strcmp(choice, "once") || !strcmp(choice, "session") ||
+           !strcmp(choice, "always") || !strcmp(choice, "deny");
+}
+
 typedef struct {
-    const char *base, *token, *agent, *id, *text;
+    const char *base, *token, *agent, *id, *text, *choice;
     int kind;
     long timeout_ms;
     long last_id, wait_ms;
@@ -188,6 +198,25 @@ static roost_response exchange(const call_args *q,
         snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/agents", (int)n, path);
     } else if (q->kind == KIND_EVENTS) {
         snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/events", (int)n, path);
+    } else if (q->kind == KIND_APPROVALS) {
+        snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/approvals", (int)n, path);
+    } else if (q->kind == KIND_APPROVE) {
+        // The request id goes in the route, so it is escaped and segment-checked
+        // like any other id: an id that would escape its segment is refused
+        // before a request is made, not after the hub answers 400.
+        result.error = "invalid_target";
+        if (!segment_ok(q->id)) goto done;
+        if (!choice_ok(q->choice)) {
+            result.error = "invalid_choice";
+            goto done;
+        }
+        escaped_id = curl_easy_escape(NULL, q->id, 0);
+        if (!escaped_id) goto done;
+        snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/approvals/%s", (int)n, path, escaped_id);
+        size_t need = strlen(q->choice) + 16;
+        payload = malloc(need);
+        if (!payload) goto done;
+        snprintf(payload, need, "{\"choice\":\"%s\"}", q->choice);
     } else {
         result.error = "invalid_target";
         if (!segment_ok(q->agent) || !segment_ok(q->id)) goto done;
@@ -342,6 +371,18 @@ roost_response roost_events(const char *base, const char *token, long last_id,
                    .last_id = last_id < 0 ? 0 : last_id, .wait_ms = wait_ms};
     if (q.wait_ms < EVENT_WAIT_MIN_MS) q.wait_ms = EVENT_WAIT_MIN_MS;
     if (q.wait_ms > EVENT_WAIT_MAX_MS) q.wait_ms = EVENT_WAIT_MAX_MS;
+    return exchange(&q, cancelled, context);
+}
+roost_response roost_approvals(const char *base, const char *token,
+                              bool (*cancelled)(void *), void *context) {
+    call_args q = {.base = base, .token = token, .kind = KIND_APPROVALS};
+    return exchange(&q, cancelled, context);
+}
+roost_response roost_approve(const char *base, const char *token, const char *id,
+                            const char *choice,
+                            bool (*cancelled)(void *), void *context) {
+    call_args q = {.base = base, .token = token, .id = id, .choice = choice,
+                   .kind = KIND_APPROVE};
     return exchange(&q, cancelled, context);
 }
 roost_response roost_send(const char *base, const char *token,
