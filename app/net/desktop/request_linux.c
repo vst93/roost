@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define BODY_LIMIT (4 * 1024 * 1024)
 // A prompt is a message, not a file: 1 MiB is already far past anything a
@@ -15,13 +16,37 @@
 // against a 60 s default).
 #define SEND_GRACE_MS 15000L
 #define SEND_TIMEOUT_MAX_MS 3600000L
+// EVENT_MIN_MS is the shortest batch: below it a batch is not worth a
+// connection, above it the window is behind a model that writes quickly.
+// 500 ms is the shortest batch: a live turn costs at most two connections a
+// second (the hub keeps its upstream subscription alive between them), and the
+// window is at most half a second behind the text it is showing.
+#define EVENT_MIN_MS 500L
+// EVENT_IDLE_MS ends a batch that carried nothing but heartbeats.
+#define EVENT_IDLE_MS 2000L
 
 static pthread_once_t curl_once = PTHREAD_ONCE_INIT;
 static void init_curl(void) { curl_global_init(CURL_GLOBAL_DEFAULT); }
 typedef struct {
     char *data; size_t size; bool oversized;
+    // events marks a feed batch: it ends at a frame boundary once the minimum
+    // window has passed (EVENT_MIN_MS), instead of waiting out the deadline.
+    // Without that, a turn that writes its answer in one second would still
+    // reach the window a batch later, and "live" would mean "one redraw".
+    bool events, done;
+    long started;
+    // status is the head's code, read as it arrives. An events batch ends at
+    // its deadline, and curl reports that as an error even though the hub
+    // answered 200 long before: without the status the caller cannot tell an
+    // empty stream from a refused one.
+    long status;
     bool (*cancelled)(void *); void *context;
 } transfer;
+static long now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+}
 static size_t receive(char *data, size_t size, size_t count, void *opaque) {
     transfer *t = opaque;
     if (count && size > (BODY_LIMIT - t->size) / count) { t->oversized = true; return 0; }
@@ -32,6 +57,35 @@ static size_t receive(char *data, size_t size, size_t count, void *opaque) {
     memcpy(p + t->size, data, n);
     t->size += n;
     p[t->size] = 0;
+    // A batch ends at a frame boundary, never inside one: the caller parses
+    // whole frames and resumes after the last id it got. It also only ends on a
+    // boundary that follows a `data:` line — the hub's preamble (comment,
+    // retry, ping) ends with a blank line too, and ending there throws away the
+    // replay that is one write behind it (measured: every batch answered with
+    // the 41-byte preamble while a resume was pending, because the connection
+    // setup took longer than the minimum window).
+    if (t->events && t->size > 3 && !memcmp(p + t->size - 2, "\n\n", 2) &&
+        memmem(p, t->size, "data:", 5) && now_ms() - t->started >= EVENT_MIN_MS &&
+        // Two batches in a row that saw nothing means the deadline, not the
+        // boundary, is doing the work: the hub's heartbeat is one write every
+        // 15 s, so waiting for a `data:` line costs a connection that stays
+        // open doing nothing. A connection that carries only pings ends at its
+        // deadline; the caller comes straight back and resumes.
+        (t->size > 64 || now_ms() - t->started >= EVENT_IDLE_MS)) {
+        t->done = true;
+        return 0; // aborts the transfer; what arrived is the answer
+    }
+    return n;
+}
+// head reads the response's status line. Only the last one counts: a 1xx
+// interim answer is not the answer.
+static size_t head(char *data, size_t size, size_t count, void *opaque) {
+    transfer *t = opaque;
+    size_t n = size * count;
+    if (n > 9 && !strncmp(data, "HTTP/", 5)) {
+        char *sp = memchr(data, ' ', n);
+        if (sp) t->status = strtol(sp + 1, NULL, 10);
+    }
     return n;
 }
 static int progress(void *opaque, curl_off_t a, curl_off_t b, curl_off_t c, curl_off_t d) {
@@ -84,13 +138,19 @@ static char *json_escape(const char *s) {
 
 enum {
     KIND_SESSIONS = 0, KIND_TRANSCRIPT = 1, KIND_HEALTH = 2, KIND_SEND = 3,
-    KIND_AGENTS = 4,
+    KIND_AGENTS = 4, KIND_EVENTS = 5,
 };
+
+// EVENT_WAIT_MAX_MS bounds one events connection. A batch is a connection, so
+// the wait is also how long a stop takes to be noticed: seconds, not minutes.
+#define EVENT_WAIT_MIN_MS 500L
+#define EVENT_WAIT_MAX_MS 60000L
 
 typedef struct {
     const char *base, *token, *agent, *id, *text;
     int kind;
     long timeout_ms;
+    long last_id, wait_ms;
 } call_args;
 
 static roost_response exchange(const call_args *q,
@@ -102,7 +162,8 @@ static roost_response exchange(const call_args *q,
     char *escaped_agent = NULL, *escaped_id = NULL, *payload = NULL, *quoted = NULL;
     CURL *curl = NULL;
     struct curl_slist *headers = NULL;
-    transfer t = {.cancelled = cancelled, .context = context};
+    transfer t = {.cancelled = cancelled, .context = context,
+                  .events = q->kind == KIND_EVENTS, .started = now_ms()};
     result.error = "invalid_url";
     if (!url || strlen(q->base) > 8192 || curl_url_set(url, CURLUPART_URL, q->base, 0)) goto done;
     if (has_part(url, CURLUPART_USER) || has_part(url, CURLUPART_PASSWORD) ||
@@ -125,6 +186,8 @@ static roost_response exchange(const call_args *q,
         snprintf(query, sizeof query, "limit=0");
     } else if (q->kind == KIND_AGENTS) {
         snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/agents", (int)n, path);
+    } else if (q->kind == KIND_EVENTS) {
+        snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/events", (int)n, path);
     } else {
         result.error = "invalid_target";
         if (!segment_ok(q->agent) || !segment_ok(q->id)) goto done;
@@ -171,6 +234,16 @@ static roost_response exchange(const call_args *q,
         memset(auth, 0, sizeof auth);
     }
     if (payload) headers = curl_slist_append(headers, "Content-Type: application/json");
+    if (q->kind == KIND_EVENTS) {
+        // The header, not ?last_id=: this client can set one, and a header does
+        // not put the resume point (or anything else) in a URL a proxy logs.
+        headers = curl_slist_append(headers, "Accept: text/event-stream");
+        if (q->last_id > 0) {
+            char since[48];
+            snprintf(since, sizeof since, "Last-Event-ID: %ld", q->last_id);
+            headers = curl_slist_append(headers, since);
+        }
+    }
     result.error = "unreachable";
     curl = curl_easy_init();
     // headers is NULL for /healthz: that request carries no credential.
@@ -181,7 +254,9 @@ static roost_response exchange(const call_args *q,
     curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 3000L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS,
-                     q->kind == KIND_SEND ? q->timeout_ms + SEND_GRACE_MS : 10000L);
+                     q->kind == KIND_SEND ? q->timeout_ms + SEND_GRACE_MS
+                     : q->kind == KIND_EVENTS ? q->wait_ms
+                     : 10000L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     if (payload) {
         curl_easy_setopt(curl, CURLOPT_POST, 1L);
@@ -193,9 +268,33 @@ static roost_response exchange(const call_args *q,
     curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
     curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, progress);
     curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &t);
+    if (q->kind == KIND_EVENTS) {
+        curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, head);
+        curl_easy_setopt(curl, CURLOPT_HEADERDATA, &t);
+    }
     CURLcode code = curl_easy_perform(curl);
     if (code == CURLE_OK) {
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &result.status);
+        result.body = t.data ? t.data : strdup("");
+        t.data = NULL;
+        result.error = result.body ? NULL : "unreachable";
+    } else if ((code == CURLE_OPERATION_TIMEDOUT || (code == CURLE_WRITE_ERROR && t.done)) &&
+               q->kind == KIND_EVENTS && t.status == 200) {
+        // The deadline, or the frame boundary that ended the batch early, is
+        // how a batch ends. What arrived is the answer, and a batch that saw
+        // nothing is an empty one, not a failure.
+        result.status = t.status;
+        result.body = t.data ? t.data : strdup("");
+        t.data = NULL;
+        result.error = result.body ? NULL : "unreachable";
+    } else if (q->kind == KIND_EVENTS && t.status == 200 && t.size > 0 && !t.oversized) {
+        // The connection died mid-stream (a proxy, a hub restart, a network
+        // that went away). What arrived is not lost: every complete frame in it
+        // is a frame the caller would otherwise have to be sent again, and the
+        // one that was cut in half is not in it (the caller resumes after the
+        // last id it got). Reporting this as "unreachable" instead would throw
+        // away the frames and, worse, look like a hub that cannot be reached.
+        result.status = t.status;
         result.body = t.data ? t.data : strdup("");
         t.data = NULL;
         result.error = result.body ? NULL : "unreachable";
@@ -234,6 +333,15 @@ roost_response roost_health(const char *base,
 roost_response roost_agents(const char *base, const char *token,
                            bool (*cancelled)(void *), void *context) {
     call_args q = {.base = base, .token = token, .kind = KIND_AGENTS};
+    return exchange(&q, cancelled, context);
+}
+roost_response roost_events(const char *base, const char *token, long last_id,
+                            long wait_ms,
+                            bool (*cancelled)(void *), void *context) {
+    call_args q = {.base = base, .token = token, .kind = KIND_EVENTS,
+                   .last_id = last_id < 0 ? 0 : last_id, .wait_ms = wait_ms};
+    if (q.wait_ms < EVENT_WAIT_MIN_MS) q.wait_ms = EVENT_WAIT_MIN_MS;
+    if (q.wait_ms > EVENT_WAIT_MAX_MS) q.wait_ms = EVENT_WAIT_MAX_MS;
     return exchange(&q, cancelled, context);
 }
 roost_response roost_send(const char *base, const char *token,

@@ -8,6 +8,7 @@
 typedef struct {
     const char *base, *token, *agent, *id, *text;
     long timeout_ms;
+    long last_id, wait_ms;
     int kind;
     asuka_call *call;
 } request;
@@ -22,6 +23,7 @@ static void run(void *opaque) {
     case 1: r = roost_transcript(q->base, q->token, q->agent, q->id, cancelled, q->call); break;
     case 3: r = roost_send(q->base, q->token, q->agent, q->id, q->text, q->timeout_ms, cancelled, q->call); break;
     case 4: r = roost_agents(q->base, q->token, cancelled, q->call); break;
+    case 5: r = roost_events(q->base, q->token, q->last_id, q->wait_ms, cancelled, q->call); break;
     default: r = roost_sessions(q->base, q->token, cancelled, q->call); break;
     }
     if (r.error) {
@@ -33,6 +35,7 @@ static void run(void *opaque) {
     else if (q->kind == 1) net_Transport_transcript_done(q->call, (net_Response){r.status, r.body});
     else if (q->kind == 3) net_Transport_send_done(q->call, (net_Response){r.status, r.body});
     else if (q->kind == 4) net_Transport_agents_done(q->call, (net_Response){r.status, r.body});
+    else if (q->kind == 5) net_Transport_events_done(q->call, (net_Response){r.status, r.body});
     else net_Transport_sessions_done(q->call, (net_Response){r.status, r.body});
     free(q);
 }
@@ -43,7 +46,7 @@ static void read_hub(net_Transport *self, const char *base, const char *token,
     (void)self;
     request *q = malloc(sizeof *q);
     if (q) {
-        *q = (request){base, token, agent, id, text, timeout_ms, kind, call};
+        *q = (request){base, token, agent, id, text, timeout_ms, 0, 0, kind, call};
         if (asuka_desktop_spawn(run, q)) return;
         free(q);
     }
@@ -71,9 +74,26 @@ static void agents(net_Transport *self, const char *base, const char *token, asu
     read_hub(self, base, token, NULL, NULL, NULL, 0, 4, call);
 }
 
+// events is the one call with two numbers of its own: where the last batch
+// stopped, and how long this one may wait. They ride in the request struct
+// rather than through read_hub's timeout_ms, which is the send's turn budget.
+static void events(net_Transport *self, const char *base, const char *token,
+                   int64_t last_id, int64_t wait_ms, asuka_call *call) {
+    (void)self;
+    request *q = malloc(sizeof *q);
+    if (q) {
+        *q = (request){base, token, NULL, NULL, NULL, 0, (long)last_id, (long)wait_ms, 5, call};
+        if (asuka_desktop_spawn(run, q)) return;
+        free(q);
+    }
+    asuka_error e = {0};
+    asuka_error_failed(&e, "roostnet", 0, "unreachable");
+    asuka_call_fail(call, &e);
+}
+
 static const net_Transport_vtable vt = {
     .sessions = sessions, .transcript = transcript, .health = health, .send = send,
-    .agents = agents,
+    .agents = agents, .events_ = events,
 };
 net_Transport *net_make_Transport(asuka_error *err) {
     net_Transport *t = malloc(sizeof *t);

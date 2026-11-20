@@ -21,4 +21,10 @@ pub native interface Transport {
   // offered, so a channel that cannot take a prompt says so instead of
   // swallowing one (D0 rule 8).
   async fn agents(base: string, token: string) -> Response
+  // GET /api/v1/events (text/event-stream), read for up to `wait_ms` and then
+  // answered with the frames that arrived. One call is one connection: it
+  // asks to resume after `last_id` (the Last-Event-ID header), so a connection
+  // that ends costs at most the frame it was cut in the middle of, and the
+  // next call gets that frame again, whole (app/live.asuka).
+  async fn events(base: string, token: string, last_id: int, wait_ms: int) -> Response
 }

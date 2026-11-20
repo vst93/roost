@@ -70,5 +70,6 @@
   "sendMissing": "这个会话在 hub 上已经不在了。返回并刷新列表。",
   "channelWritable": "{agent} · 可发送",
   "channelReadOnly": "{agent} · 只读",
-  "channelUnknown": "这个 hub 没有把 {agent} 列为可写，所以这里没有输入框。"
+  "channelUnknown": "这个 hub 没有把 {agent} 列为可写，所以这里没有输入框。",
+  "liveStreaming": "正在写回复…"
 }

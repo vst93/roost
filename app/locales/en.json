@@ -70,5 +70,6 @@
   "sendMissing": "This session is no longer on the hub. Go back and refresh the list.",
   "channelWritable": "{agent} · can send",
   "channelReadOnly": "{agent} · read only",
-  "channelUnknown": "This hub does not list {agent} as writable, so there is no composer here."
+  "channelUnknown": "This hub does not list {agent} as writable, so there is no composer here.",
+  "liveStreaming": "writing the reply…"
 }

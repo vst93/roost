@@ -1,0 +1,37 @@
+// One batch of the hub's push feed, over the same transport every other read
+// uses (app/net: no redirects, credentials in a header, a stable error word).
+//
+// A batch is one connection with a deadline. The hub's stream has no end, so a
+// reader that wants to redraw as it goes has three choices: hold one connection
+// and redraw from a callback (the native layer has no such path into the
+// window), read forever and never redraw, or read for a moment and come back
+// with what arrived. The third is what this is, and the cost is one connection
+// every few seconds — cheap because the hub keeps the upstream subscription
+// alive for 20 s after its last client leaves (internal/hub DefaultLinger), so
+// a reader that comes straight back resumes the same producer instead of
+// resubscribing to the agent.
+//
+// The frames are returned verbatim, not decoded: what a frame means is
+// app/live.asuka's business, and that file has tests that need no network.
+
+import ../net
+import ../live
+
+/// How long one batch waits. Long enough that a turn's deltas arrive while it
+/// is open, short enough that the pane is never far behind a stop or a click.
+pub let batchMS = 2500
+
+/// Reads one batch. Returns the raw text: a caller that wants frames parses it
+/// (live.parse). A status other than 200 is returned, not thrown, so the pane
+/// can say what the hub said — a 401 mid-session is a fact, not an exception.
+pub async fn batch(url: string, token: string, lastID: int, waitMS: int = 2500) throws -> net.Response {
+  // The connection arrives as two strings, not as the window's Connection
+  // struct: a package that took the struct would make every package that reads
+  // a hub depend on the file that declares it.
+  // A stable identifier, not a sentence: this package has no catalog of its own
+  // (i18n catalogs are the window's, app/locales), and the caller already knows
+  // what an unconfigured connection means.
+  if url.isEmpty() || token.isEmpty() { throw Error("idle") }
+  let transport = try net.Transport()
+  return try await transport.events(url, token, lastID, waitMS)
+}

@@ -1,6 +1,9 @@
 import std/json
 import std/markdown
 import platform/device
+import ./feed
+import ./live
+import ./net
 
 struct SessionTarget { id: string; agent: string; title: string }
 struct TranscriptEvent {
@@ -95,12 +98,103 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   prop capabilities: async fn(Connection) throws -> [AgentInfo] = agentsOf
   // One turn, injected so the tests run without a hub.
   prop sender: async fn(Connection, SessionTarget, string, int) throws -> int = sendTurn
+  // One batch of the push feed, injected for the same reason: `asuka test` has
+  // no network (docs/ASUKA-V2.md §3).
+  prop batches: async fn(string, string, int, int) throws -> net.Response = feed.batch
   event back()
-  let page = load loader(connection, target)
+  // The transcript, read by a task rather than `load`: a live feed has to ask
+  // for a re-read from outside a load (a turn ended, continuity was lost), and
+  // two mechanisms for one document would be two sources of truth.
+  state events: [TranscriptEvent]? = none
+  state readError = ""
+  state reloads = 0
+  // What the push feed has told this pane so far (app/live.asuka).
+  state stream = live.Reader()
+  // The rows to draw: none until the first read lands (a state that follows the
+  // document, so a re-read shows its result without a second assignment).
+  state rows = events ?? []
   let caps = load capabilities(connection)
+  // A turn's text arrives a few words at a time: the bottom of the feed is
+  // where the reply is, so it stays in view as it grows (M164-A8's rule, now
+  // that the text has no single moment of arrival).
+  // A task, not an effect: the scroll has to happen after the new rows are
+  // laid out, and an effect runs before the frame that draws them (measured:
+  // the settled transcript stayed where the live text had been, so the end of
+  // the answer was below the fold — exactly what this is for).
+  task(events?.count(), stream.pending.count()) {
+    await sleep(60ms)
+    scroller.scrollTo(0, 100000, animated: false)
+  }
   // The feed is scrolled to the bottom once a turn lands: a reply that is in
   // the tree but below the fold is not a reply the person saw (M164-A8).
-  let feed = Ref()
+  let scroller = Ref()
+
+  // Read the transcript. `reloads` is what the refresh button, the composer and
+  // the feed all bump, so there is exactly one read path.
+  task(target.id, reloads) {
+    let started = stream.frames
+    do {
+      let rows = try await loader(connection, target)
+      events = rows
+      readError = ""
+      // The live text is the transcript's now — unless a turn began while this
+      // read was in flight, in which case its first deltas are the only copy on
+      // screen and must stay (app/live.asuka settled).
+      stream = live.settled(stream, started)
+    } catch e {
+      // A failed read removes what was shown: a stale transcript under a
+      // failure message reads as the current one.
+      events = none
+      readError = e.message
+    }
+  }
+
+  // The push feed, for as long as this pane is on screen. It stops with the
+  // pane (a task is cancelled with its owner), so no connection outlives the
+  // conversation it was reading.
+  task(target.id, connection) {
+    // A dropped connection is not a failure to report: it is the case the
+    // resume point exists for. So this retries with a growing pause instead of
+    // giving up, and only a refusal (a status the hub wrote) ends it. A pane
+    // left open on a hub that comes back therefore starts streaming again
+    // without being reopened — and one left open on a hub that is gone costs a
+    // request every few seconds, not a spinner.
+    var failures = 0
+    while true {
+      var response = net.Response(status: 0, body: "")
+      do {
+        // The resume point is read from the state, not from a copy this task
+        // keeps: a re-read that landed while this batch was in flight has
+        // already cleared the live text, and applying onto a stale copy would
+        // put it back.
+        response = try await batches(connection.url, connection.token, stream.lastID, feed.batchMS)
+      } catch e {
+        if e.message == "cancelled" || e.message == "invalid_url" || e.message == "invalid_token" || e.message == "idle" { return }
+        failures = failures + 1
+        // 0.5 s, 1 s, 2 s, then 5 s: a blip costs nothing, a hub that is gone
+        // costs one request every five seconds.
+        let pause = if failures >= 4 { 5s } else if failures == 3 { 2s } else if failures == 2 { 1s } else { 500ms }
+        await sleep(pause)
+        continue
+      }
+      if response.status != 200 {
+        // Refused, redirected or unavailable: the transcript's own read says
+        // what that means in the hub's words, so the live line stops rather
+        // than inventing a sentence for a status it does not own.
+        return
+      }
+      failures = 0
+      let next = live.apply(stream, live.parse(response.body), target.id)
+      if live.wantsReload(next) {
+        // One read per turn end (or per admitted gap), not one per frame.
+        stream = live.consumed(next)
+        reloads = reloads + 1
+      } else {
+        stream = next
+      }
+    }
+  }
+
   Column {
     width: 100%
     grow: 1
@@ -117,35 +211,46 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       Button(tr.refreshTranscript()) {
         minHeight: 48
         on press {
-          page.reload()
+          reloads = reloads + 1
           caps.reload()
         }
       }
     }
     Text(if target.title.isEmpty() { tr.untitled() } else { target.title }) { font: .title; lines: 2 }
     Text(target.id) { font: Font(size: 12); color: .secondaryLabel }
-    match page {
-      .pending => Text(tr.loadingTranscript()) { color: .secondaryLabel }
-      .failed(e) => Column {
+    // What the stream is doing, said in words rather than implied by whether
+    // text happens to be moving: a still screen is either a finished turn or a
+    // hub that is not pushing, and those are different facts (D0 rule 8).
+    if stream.streaming && !stream.pending.isEmpty() { Text(tr.liveStreaming()) { font: Font(size: 12); color: .orange } }
+    if !readError.isEmpty() {
+      Column {
         width: 100%
         align: .start
         gap: 8
         Text(tr.failedTranscript()) { font: .headline; color: .red }
-        Text(e.message)
+        Text(readError)
       }
-      .ready(events) => Column {
+    } else if events == none {
+      Text(tr.loadingTranscript()) { color: .secondaryLabel }
+    } else {
+      Column {
         width: 100%
         grow: 1
         gap: 8
         align: .start
-        Text(tr.transcriptCount(count: "{events.count()}", agent: target.agent)) { color: .secondaryLabel }
-        if events.isEmpty() { Text(tr.emptyTranscript()) }
+        Text(tr.transcriptCount(count: "{rows.count()}", agent: target.agent)) { color: .secondaryLabel }
+        if rows.isEmpty() && stream.pending.isEmpty() { Text(tr.emptyTranscript()) }
         Scroll {
-          ref: feed
+          ref: scroller
           width: 100%
           grow: 1
           direction: .column
-          for (i, e) in events.enumerated() key i { TranscriptRow(e) }
+          for (i, e) in rows.enumerated() key i { TranscriptRow(e) }
+          // The turn in flight, at the end where it will land. It is the
+          // stream's copy, so it is drawn as text arriving rather than as a
+          // transcript row: when the turn ends the pane re-reads the transcript
+          // and this goes (app/live.asuka).
+          if !stream.pending.isEmpty() { LiveRow(stream.pending) }
         }
         // The composer only exists where the hub said a turn can land. When it
         // did not answer at all, that is said in words: a missing box and a
@@ -159,11 +264,13 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
             // itself is the answer, and this says it in words too (D0 rule 8).
             Text(tr.channelWritable(agent: target.agent)) { font: Font(size: 12); color: .secondaryLabel }
             Composer(target) {
-            connection: connection
-            sender: sender
+              connection: connection
+              sender: sender
               on sent(_) {
-                page.reload()
-                feed.scrollTo(0, 100000, animated: false)
+                // A new turn: the transcript is read again, and the feed's own
+                // `result` frame will ask for one more when it ends. The scroll
+                // happens on the next frame, once the rows are laid out.
+                reloads = reloads + 1
               }
             }
           }
@@ -171,6 +278,21 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
           .unknown(reason) => Text(reason) { font: Font(size: 12); color: .secondaryLabel; lines: 3 }
         }
       }
+    }
+  }
+}
+
+/// The reply while it is still being written. Same typography as a transcript
+/// row's prose, one label to say it is not finished.
+component LiveRow(text: string) {
+  Column {
+    width: 100%
+    gap: 6
+    padding: [12, 0]
+    Text(tr.liveStreaming()) { font: Font(size: 12); color: .orange }
+    markdown.View(text) {
+      streaming: true
+      render: b => if b.kind == .code { SourceBlock(b.text, if b.language.isEmpty() { tr.code() } else { b.language }) } else { none }
     }
   }
 }
