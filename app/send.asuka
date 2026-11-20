@@ -20,6 +20,7 @@
 
 import std/json
 import ./net
+import ./theme
 
 struct AgentInfo {
   name: string = ""
@@ -216,7 +217,7 @@ component StopControl(connection: Connection, target: SessionTarget) {
           grow: 1
           lines: 3
           font: Font(size: 12)
-          color: if ok { .green } else { .red }
+          color: if ok { theme.palette.done } else { theme.palette.blocked }
         }
       }
     }
@@ -289,7 +290,7 @@ component Composer(target: SessionTarget) {
           grow: 1
           lines: 3
           font: Font(size: 12)
-          color: if sending { .orange } else if ok { .green } else { .red }
+          color: if sending { theme.palette.working } else if ok { theme.palette.done } else { theme.palette.blocked }
         }
       }
     }

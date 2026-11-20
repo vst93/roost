@@ -96,5 +96,12 @@
   "clarifyFailed": "hub 拒绝了这次回答：{reason}",
   "clarifyPickOne": "选一个，或自己填：",
   "clarifyTypeAnswer": "你的回答",
-  "clarifyRecommended": "推荐"
+  "clarifyRecommended": "推荐",
+  "groupAppearance": "外观",
+  "themeLabel": "主题",
+  "themeHelp": "黑 / 白 / 灰三套。选中即刻整窗生效，并保存到 {file}。",
+  "themeBlack": "黑",
+  "themeWhite": "白",
+  "themeGray": "灰",
+  "themeFailed": "已切换，但没有存盘：{reason}"
 }

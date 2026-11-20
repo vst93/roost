@@ -104,6 +104,17 @@ pub fn withHub(base: Doc, url: string, token: string) -> Doc {
   return Doc(hermes: base.hermes, hub: hub, ui: base.ui)
 }
 
+/// The saved document with the appearance replaced, everything else kept — the
+/// same rule as `withHub`: what this window does not show is written back as it
+/// was read (a theme change must not drop the Hermes endpoint or the account
+/// fields, which roostd reads from this same file).
+pub fn withUi(base: Doc, theme: string, language: string) -> Doc {
+  var ui = base.ui ?? UiSettings()
+  ui.theme = theme
+  ui.language = language
+  return Doc(hermes: base.hermes, hub: base.hub, ui: ui)
+}
+
 /// The hub token file roostd writes on first run: settings.json's directory,
 /// one name over. "" when there is no config directory (then there is no
 /// command to show: a `cat` nobody can run is not a fix).
@@ -143,6 +154,23 @@ test "a file that is not JSON is reported, not silently replaced" {
   let blank = decode("   ")
   expect(blank.problem.isEmpty())
   expect(blank.source.isEmpty())
+}
+
+test "a theme change keeps the endpoints and the account fields" {
+  let raw = r#"{"hermes":{"url":"http://127.0.0.1:9119","token":"h","auth":"password","username":"u"},"hub":{"url":"http://127.0.0.1:7799","token":"t"},"ui":{"theme":"black","language":"zh"}}"#
+  let next = withUi(decode(raw).doc, theme: "white", language: "zh")
+  let text = encode(next)
+  expect(text.contains(r#""theme": "white""#))
+  expect(text.contains(r#""language": "zh""#))
+  expect(text.contains(r#""url": "http://127.0.0.1:7799""#))
+  expect(text.contains(r#""username": "u""#))
+}
+
+test "a document with no ui section gains one, and keeps its endpoints" {
+  let next = withUi(decode(r#"{"hub":{"url":"http://127.0.0.1:7799","token":"t"}}"#).doc, theme: "gray", language: "")
+  let text = encode(next)
+  expect(text.contains(r#""theme": "gray""#))
+  expect(text.contains(r#""token": "t""#))
 }
 
 test "the token command is the hub's own file, one name over from settings" {

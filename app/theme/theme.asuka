@@ -1,0 +1,291 @@
+// The visual language in one place (docs/ASUKA-V2.md R7, contract in
+// docs/M154-U1.md): three palettes that share the same token names, the three
+// glass layers, and the WCAG arithmetic that holds the contrast columns.
+//
+// Before this package the window had no palette of its own: every surface was a
+// semantic color (`.secondaryBackground`, `.secondaryLabel`), which follows the
+// *system's* light or dark — so the app had no black/white/gray of its own and
+// no way to keep a contrast contract. The values are copied verbatim from the
+// Go client's app/theme.go (deleted in M170-R1), so a person comparing the two
+// screens sees the same numbers and the contrast test is the same test.
+//
+// `id` is the value in settings.json's `ui.theme`: renaming one silently resets
+// that user's choice, so the three words are part of the file format.
+
+import std/math
+import ../config
+
+/// One set of color tokens: three surface steps (bg → panel → elevated), three
+/// text steps, and the four status colors. Nothing else may color a view.
+pub struct Palette {
+  bg: Color
+  panel: Color
+  elevated: Color
+  hover: Color
+  selected: Color
+  hairline: Color
+  text: Color
+  text2: Color
+  text3: Color
+  accent: Color
+  onAccent: Color
+  working: Color
+  blocked: Color
+  done: Color
+  unknown: Color
+}
+
+/// One of the three glass layers (contract §2.1): L1 panes, L2 cards, L3 liquid.
+///
+/// Asuka exposes the platform's *named* materials, not a blur radius, and on
+/// Linux GTK a material is only a translucent surface — no blur. So a layer
+/// carries the contract's alpha and radius (which the tint and the corners do
+/// use) and its rim/shade, and the honest limit is written in the round's report
+/// rather than claimed on the screen.
+pub struct Glass {
+  rim: Color
+  shade: Color
+  alpha: float
+  radius: float
+}
+
+pub let blackPalette = Palette(
+  bg: #0B0B0C, panel: #111113, elevated: #17171A,
+  hover: #1C1C20, selected: #232327, hairline: #26262B,
+  text: #EDEDEF, text2: #A0A0A8, text3: #6C6C74,
+  accent: #EDEDEF, onAccent: #0B0B0C,
+  working: #D9A441, blocked: #E06C75, done: #6BAF7B, unknown: #6C6C74,
+)
+
+/// The light column. Its three surface steps are 255 / 243 / 237, not 255 / 250:
+/// a glass layer is its tint at ~0.5 alpha composited over what is behind it, so
+/// two steps five levels apart composite into one and a pane stops reading as a
+/// surface (measured in M155-U2; kept here so that edit cannot come back).
+pub let whitePalette = Palette(
+  bg: #FFFFFF, panel: #F3F3F4, elevated: #EDEDEE,
+  hover: #E9E9EB, selected: #E2E2E5, hairline: #DFDFE2,
+  text: #111111, text2: #5C5C63, text3: #84848B,
+  accent: #111111, onAccent: #FFFFFF,
+  working: #B8791A, blocked: #C0392B, done: #2E7D4F, unknown: #84848B,
+)
+
+/// A mid-tone neutral: its own column, not a dimmed black or a dimmed white.
+pub let grayPalette = Palette(
+  bg: #2E2E32, panel: #35353A, elevated: #3D3D42,
+  hover: #3A3A3F, selected: #43434A, hairline: #4A4A50,
+  text: #F2F2F5, text2: #C6C6CD, text3: #9A9AA2,
+  accent: #F2F2F5, onAccent: #2E2E32,
+  working: #E5B25A, blocked: #FF8A93, done: #86C994, unknown: #9A9AA2,
+)
+
+pub let paneLayer = Glass(rim: #FFFFFF2E, shade: #00000026, alpha: 0.62, radius: 16)
+pub let cardLayer = Glass(rim: #FFFFFF2E, shade: #00000026, alpha: 0.50, radius: 12)
+pub let liquidLayer = Glass(rim: #FFFFFF4A, shade: #00000026, alpha: 0.72, radius: 16)
+
+/// The order the settings picker shows them in: the default first.
+pub let themeOrder = ["black", "white", "gray"]
+
+/// Anything unknown is the default: a hand-edited settings file must not leave
+/// the window with no colors at all.
+pub fn known(raw: string) -> string {
+  let id = raw.trim().lower()
+  for candidate in themeOrder { if candidate == id { return candidate } }
+  return "black"
+}
+
+pub fn paletteFor(id: string) -> Palette {
+  if id == "white" { return whitePalette }
+  if id == "gray" { return grayPalette }
+  return blackPalette
+}
+
+/// The palette the views read. State, not a function of the id, because a
+/// `style` reads it: a style's values are bindings, so the whole window repaints
+/// on one assignment — no restart, no rebuild of the tree.
+pub state id = saved()
+pub state palette = paletteFor(id)
+
+/// What settings.json says, as the window opens. Read once, at the app's start:
+/// a later Save from the settings page goes through `apply` like a click does.
+pub fn saved() -> string {
+  let loaded = config.load()
+  return known(loaded.doc.ui?.theme ?? "")
+}
+
+/// Switch the theme: the screen first, the file second.
+///
+/// Returns "" when the choice is also on disk, and the reason when it is not —
+/// the window keeps the new colors either way (a theme that reverts because a
+/// disk is full would be a lie about what the person just did), and the settings
+/// page prints the reason next to the picker.
+pub fn apply(next: string) -> string {
+  id = known(next)
+  palette = paletteFor(id)
+  do {
+    let loaded = config.load()
+    try config.save(config.withUi(loaded.doc, theme: id, language: loaded.doc.ui?.language ?? ""))
+    return ""
+  } catch e {
+    return e.message
+  }
+}
+
+/// A layer's fill: the rim's light at the top, the tint through the body, the
+/// shade at the bottom edge. A flat translucent fill reads as plastic; the three
+/// stops are what make it read as a surface with a thickness (M155-U2).
+pub fn fill(g: Glass, tint: Color) -> Gradient = Gradient(stops: [
+  Stop(color: g.rim, at: 0),
+  Stop(color: tint.opacity(g.alpha), at: 0.12),
+  Stop(color: tint.opacity(g.alpha), at: 0.86),
+  Stop(color: g.shade, at: 1),
+])
+
+/// The four status colors, and only those: `idle` reads as unknown, because
+/// nothing is happening and the list does not guess (PLAN.md D2).
+pub fn statusColor(s: string) -> Color {
+  if s == "working" { return palette.working }
+  if s == "blocked" { return palette.blocked }
+  if s == "done" { return palette.done }
+  return palette.unknown
+}
+
+// ---- surfaces: the three glass layers as reusable styles ----
+
+/// L1: a window-sized pane (the sidebar, a settings group).
+pub style pane {
+  background: .clear
+  gradient: fill(paneLayer, palette.panel)
+  radius: 16
+  border: 1
+  borderColor: palette.hairline
+}
+
+/// L2: a card or a row (a session, a tool block, an approval card).
+pub style card {
+  background: .clear
+  gradient: fill(cardLayer, palette.elevated)
+  radius: 12
+  border: 1
+  borderColor: palette.hairline
+}
+
+/// The window's own surface. A root that leaves this to the platform is a window
+/// whose background does not follow the theme.
+pub style window { background: palette.bg }
+
+// ---- the contrast columns, measured rather than eyeballed ----
+
+/// WCAG 2.1's contrast ratio, 1:1 to 21:1. The tests below hold the contract's
+/// 主文 ≥ 7:1 / 次文 ≥ 4.5:1 to this function, so a palette edit that dims body
+/// copy fails the build rather than the eyes.
+pub fn contrast(a: Color, b: Color) -> float {
+  let la = luminance(a)
+  let lb = luminance(b)
+  let hi = if la > lb { la } else { lb }
+  let lo = if la > lb { lb } else { la }
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+pub fn luminance(c: Color) -> float {
+  let h = c.hex()
+  return 0.2126 * channel(byteAt(h, 1)) + 0.7152 * channel(byteAt(h, 3)) + 0.0722 * channel(byteAt(h, 5))
+}
+
+fn channel(v: float) -> float {
+  let s = v / 255.0
+  if s <= 0.04045 { return s / 12.92 }
+  return math.pow((s + 0.055) / 1.055, 2.4)
+}
+
+/// Two hex digits of `#rrggbb` as a number. `Color.hex()` is the only way back
+/// out of a Color, so the arithmetic goes through it rather than through
+/// channels this language does not expose.
+fn byteAt(h: string, i: int) -> float {
+  let digits = "0123456789abcdef"
+  let hi = digits.find(h.slice(i, i + 1)) ?? 0
+  let lo = digits.find(h.slice(i + 1, i + 2)) ?? 0
+  return float(hi * 16 + lo)
+}
+
+// ---- tests ----
+
+test "the three palettes are distinct and named as the file format names them" {
+  expect(known("white") == "white")
+  expect(known(" GRAY ") == "gray")
+  // A hand-edited file must not leave the window colorless.
+  expect(known("blue") == "black")
+  expect(known("") == "black")
+}
+
+test "the contract's contrast columns hold for all three themes" {
+  for p in [blackPalette, whitePalette, grayPalette] {
+    let body = contrast(p.text, p.bg)
+    let meta = contrast(p.text2, p.bg)
+    if body < 7.0 { throw Error("body copy is {body}:1, below 7:1") }
+    if meta < 4.5 { throw Error("metadata is {meta}:1, below 4.5:1") }
+  }
+}
+
+test "the white theme's surface steps stay apart after compositing" {
+  // Two steps five levels apart composite into one once a 0.5-alpha layer sits
+  // on top of them (M155-U2). Four levels is the floor that measurement gave.
+  let steps = [whitePalette.bg, whitePalette.panel, whitePalette.elevated]
+  var i = 0
+  while i + 1 < steps.count() {
+    let d = (luminance(steps[i]) - luminance(steps[i + 1])) * 255.0
+    if d < 4.0 { throw Error("white steps {i} and {i + 1} are {d} apart") }
+    i = i + 1
+  }
+}
+
+test "a glass layer keeps its rim, body and shade as separate stops" {
+  let stops = fill(paneLayer, blackPalette.panel)
+  if stops.stops.count() != 4 { throw Error("a pane has {stops.stops.count()} stops, not 4") }
+  // The rim and the shade are the contract's own values.
+  if paneLayer.rim.hex() != "#ffffff2e" { throw Error("rim is {paneLayer.rim.hex()}") }
+  if paneLayer.shade.hex() != "#00000026" { throw Error("shade is {paneLayer.shade.hex()}") }
+  // The body must stay translucent: an opaque body is not glass.
+  let body = blackPalette.panel.opacity(paneLayer.alpha).hex()
+  if body.count() != 9 { throw Error("body {body} is not #rrggbbaa") }
+}
+
+test "the status tokens are the four the list draws, and idle is not one of them" {
+  let app = mount(Harness())
+  await app.idle()
+  // A status the protocol does not have reads as unknown, never as done.
+  expect(statusColor("idle").hex() == blackPalette.unknown.hex())
+  expect(statusColor("working").hex() == blackPalette.working.hex())
+  expect(statusColor("blocked").hex() == blackPalette.blocked.hex())
+  expect(statusColor("done").hex() == blackPalette.done.hex())
+}
+
+test "switching the theme repaints the window, and the styles follow it" {
+  let app = mount(Harness())
+  await app.idle()
+  app.expect("black · #0b0b0c · card #17171a")
+  app.tap("white")
+  await app.idle()
+  app.expect("white · #ffffff · card #ededee")
+  app.tap("gray")
+  await app.idle()
+  app.expect("gray · #2e2e32 · card #3d3d42")
+}
+
+/// The smallest screen that can show a palette change: a themed surface, a card
+/// drawn by the `card` style, and the three words as buttons (the picker's
+/// shape). The card's own color is read off the style's tint, so this test fails
+/// if a style stops following the state.
+component Harness {
+  Column {
+    style: window
+    width: 100%; height: 100%
+    Text("{id} · {palette.bg.hex()} · card {palette.elevated.hex()}") { color: palette.text }
+    Column {
+      style: card
+      width: 100%; height: 40
+    }
+    for name in themeOrder key name {
+      Button(name) { on press { id = name; palette = paletteFor(name) } }
+    }
+  }
+}

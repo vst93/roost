@@ -24,6 +24,7 @@
 import std/json
 import ./approve
 import ./net
+import ./theme
 
 /// One answer, over the hub. Injected into the panel so the tests drive it
 /// without a network (`asuka test`'s host has none, docs/ASUKA-V2.md §3).
@@ -129,7 +130,7 @@ component ClarifyQuestion(index: int, q: approve.Question) {
     gap: 6
     Text("{index + 1}. {q.question}") { font: .headline; lines: 4 }
     if !q.choices.isEmpty() {
-      Text(tr.clarifyPickOne()) { font: Font(size: 12); color: .secondaryLabel }
+      Text(tr.clarifyPickOne()) { font: Font(size: 12); color: theme.palette.text2 }
       Row {
         width: 100%
         gap: 8
@@ -235,7 +236,7 @@ component ClarifyFields(request: approve.Request, questions: [approve.Question])
           grow: 1
           lines: 3
           font: Font(size: 12)
-          color: if ok { .green } else { .red }
+          color: if ok { theme.palette.done } else { theme.palette.blocked }
         }
       }
     }
@@ -276,15 +277,14 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
   Column {
     width: 100%
     align: .start
+    style: theme.card
     gap: 8
     padding: 14
-    radius: 10
-    background: .secondaryBackground
-    Text(tr.approvalPrompt()) { font: Font(size: 12); color: .secondaryLabel }
+    Text(tr.approvalPrompt()) { font: Font(size: 12); color: theme.palette.text2 }
     // The service's own words: the command, or the question. Never rewritten —
     // a person comparing this with the agent's terminal must see the same text.
-    Selectable { width: 100%; Text(request.prompt) { font: Font(size: 13, family: "DejaVu Sans Mono"); lines: 6 } }
-    Text(tr.eventMeta(role: request.kind, type: request.request_id)) { font: Font(size: 11); color: .secondaryLabel; lines: 2 }
+    Selectable { width: 100%; Text(request.prompt) { font: Font(size: 13, family: "DejaVu Sans Mono"); lines: 6; color: theme.palette.text } }
+    Text(tr.eventMeta(role: request.kind, type: request.request_id)) { font: Font(size: 11); color: theme.palette.text2; lines: 2 }
     match approve.ask(request) {
       .choose(_, labels) => Row {
         width: 100%
@@ -302,12 +302,12 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
         answerer: (id, body) => try await clarifier(connection, id, body)
         on answered() { emit answered() }
       }
-      .text(_) => Text(tr.approvalCannotAnswer()) { font: Font(size: 12); color: .secondaryLabel; lines: 3 }
-      .open(_) => Text(tr.approvalCannotAnswer()) { font: Font(size: 12); color: .secondaryLabel; lines: 3 }
+      .text(_) => Text(tr.approvalCannotAnswer()) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+      .open(_) => Text(tr.approvalCannotAnswer()) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
     }
-    if !progress.sending.isEmpty() { Text(tr.approvalAnswering(choice: progress.sending)) { font: Font(size: 12); color: .orange } }
-    if !progress.done.isEmpty() { Text(tr.approvalAnswered(choice: progress.done)) { font: Font(size: 12); color: .green } }
-    if !progress.failed.isEmpty() { Text(progress.failed) { font: Font(size: 12); color: .red; lines: 3 } }
+    if !progress.sending.isEmpty() { Text(tr.approvalAnswering(choice: progress.sending)) { font: Font(size: 12); color: theme.palette.working } }
+    if !progress.done.isEmpty() { Text(tr.approvalAnswered(choice: progress.done)) { font: Font(size: 12); color: theme.palette.done } }
+    if !progress.failed.isEmpty() { Text(progress.failed) { font: Font(size: 12); color: theme.palette.blocked; lines: 3 } }
   }
 }
 
@@ -357,12 +357,13 @@ component ApprovalPanel(connection: Connection, session: string) {
       Text(if list.isEmpty() { tr.approvalWaiting() } else if list.count() == 1 { tr.approvalOne() } else { tr.approvalMany(count: "{list.count()}") }) {
         grow: 1
         font: .headline
+        color: theme.palette.text
       }
       Button(tr.approvalRefresh()) { minHeight: 48; on press { reads = reads + 1 } }
     }
-    if !problem.isEmpty() { Text(problem) { font: Font(size: 12); color: .red; lines: 3 } }
+    if !problem.isEmpty() { Text(problem) { font: Font(size: 12); color: theme.palette.blocked; lines: 3 } }
     if rows != none && list.isEmpty() && problem.isEmpty() {
-      Text(tr.approvalClear()) { font: Font(size: 12); color: .secondaryLabel }
+      Text(tr.approvalClear()) { font: Font(size: 12); color: theme.palette.text2 }
     }
     // The cards are drawn at their full height, with no scroll region and no cap
     // around them: a Scroll *cuts* what does not fit (measured four ways this
@@ -379,7 +380,7 @@ component ApprovalPanel(connection: Connection, session: string) {
         on answered() { reads = reads + 1 }
       }
     }
-    if others > 0 { Text(tr.approvalOtherSession(count: "{others}")) { font: Font(size: 12); color: .secondaryLabel } }
+    if others > 0 { Text(tr.approvalOtherSession(count: "{others}")) { font: Font(size: 12); color: theme.palette.text2 } }
   }
 }
 

@@ -96,5 +96,12 @@
   "clarifyFailed": "The hub refused the answers: {reason}",
   "clarifyPickOne": "Pick one or type your own:",
   "clarifyTypeAnswer": "Your answer",
-  "clarifyRecommended": "recommended"
+  "clarifyRecommended": "recommended",
+  "groupAppearance": "Appearance",
+  "themeLabel": "Theme",
+  "themeHelp": "Black, white or gray. The whole window changes as you pick, and the choice is saved to {file}.",
+  "themeBlack": "Black",
+  "themeWhite": "White",
+  "themeGray": "Gray",
+  "themeFailed": "Shown, but not saved: {reason}"
 }

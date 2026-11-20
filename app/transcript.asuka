@@ -4,6 +4,7 @@ import platform/device
 import ./feed
 import ./live
 import ./net
+import ./theme
 
 struct SessionTarget { id: string; agent: string; title: string }
 struct TranscriptEvent {
@@ -27,14 +28,13 @@ component SourceBlock(text: string, name: string) {
   state copied = false
   Column {
     width: 100%
+    style: theme.card
     gap: 8
     padding: 12
-    background: .secondaryBackground
-    radius: 8
     Row {
       width: 100%
       align: .center
-      Text(tr.output(name: name, count: "{text.count()}")) { grow: 1; color: .secondaryLabel; font: Font(size: 12) }
+      Text(tr.output(name: name, count: "{text.count()}")) { grow: 1; color: theme.palette.text2; font: Font(size: 12) }
       Button(if copied { tr.copied() } else { tr.copy() }) {
         minHeight: 48
         on press { device.copy(text); copied = true }
@@ -44,7 +44,7 @@ component SourceBlock(text: string, name: string) {
       width: 100%
       maxHeight: 260
       direction: .column
-      Selectable { width: 100%; Text(text) { font: Font(size: 13, family: "DejaVu Sans Mono") } }
+      Selectable { width: 100%; Text(text) { font: Font(size: 13, family: "DejaVu Sans Mono"); color: theme.palette.text } }
     }
   }
 }
@@ -69,14 +69,14 @@ component TranscriptRow(e: TranscriptEvent) {
           minHeight: 48
           on press { expanded = !expanded }
         }
-        Text(tr.eventMeta(role: e.role, type: e.type)) { color: .secondaryLabel; font: Font(size: 12) }
+        Text(tr.eventMeta(role: e.role, type: e.type)) { color: theme.palette.text2; font: Font(size: 12) }
       }
       if expanded { SourceBlock(e.text, name) }
     } else {
       Row {
         width: 100%
         align: .center
-        Text(tr.eventMeta(role: e.role, type: e.type)) { grow: 1; font: .headline }
+        Text(tr.eventMeta(role: e.role, type: e.type)) { grow: 1; font: .headline; color: theme.palette.text }
         if prose {
           Button(if source { tr.formatted() } else { tr.raw() }) { minHeight: 48; on press { source = !source } }
         }
@@ -225,22 +225,22 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         }
       }
     }
-    Text(if target.title.isEmpty() { tr.untitled() } else { target.title }) { font: .title; lines: 2 }
-    Text(target.id) { font: Font(size: 12); color: .secondaryLabel }
+    Text(if target.title.isEmpty() { tr.untitled() } else { target.title }) { font: .title; lines: 2; color: theme.palette.text }
+    Text(target.id) { font: Font(size: 12); color: theme.palette.text3 }
     // What the stream is doing, said in words rather than implied by whether
     // text happens to be moving: a still screen is either a finished turn or a
     // hub that is not pushing, and those are different facts (D0 rule 8).
-    if stream.streaming && !stream.pending.isEmpty() { Text(tr.liveStreaming()) { font: Font(size: 12); color: .orange } }
+    if stream.streaming && !stream.pending.isEmpty() { Text(tr.liveStreaming()) { font: Font(size: 12); color: theme.palette.working } }
     if !readError.isEmpty() {
       Column {
         width: 100%
         align: .start
         gap: 8
-        Text(tr.failedTranscript()) { font: .headline; color: .red }
-        Text(readError)
+        Text(tr.failedTranscript()) { font: .headline; color: theme.palette.blocked }
+        Text(readError) { color: theme.palette.text }
       }
     } else if events == none {
-      Text(tr.loadingTranscript()) { color: .secondaryLabel }
+      Text(tr.loadingTranscript()) { color: theme.palette.text2 }
     } else {
       Column {
         width: 100%
@@ -251,8 +251,8 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         // a turn that is waiting for a person is the first thing on the screen
         // rather than something below the fold (docs/ASUKA-V2.md R6a).
         ApprovalPanel(connection, target.id) { version: approvalReads }
-        Text(tr.transcriptCount(count: "{rows.count()}", agent: target.agent)) { color: .secondaryLabel }
-        if rows.isEmpty() && stream.pending.isEmpty() { Text(tr.emptyTranscript()) }
+        Text(tr.transcriptCount(count: "{rows.count()}", agent: target.agent)) { color: theme.palette.text2 }
+        if rows.isEmpty() && stream.pending.isEmpty() { Text(tr.emptyTranscript()) { color: theme.palette.text2 } }
         Scroll {
           ref: scroller
           width: 100%
@@ -275,14 +275,14 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
             gap: 2
             // Which channel, and whether it can take a prompt: the composer
             // itself is the answer, and this says it in words too (D0 rule 8).
-            Text(tr.channelWritable(agent: target.agent)) { font: Font(size: 12); color: .secondaryLabel }
+            Text(tr.channelWritable(agent: target.agent)) { font: Font(size: 12); color: theme.palette.text2 }
             // Stop is offered only while the feed says a turn is running, and
             // only on an adapter the hub says can be interrupted: a button that
             // would 501 is a button that lies about the channel.
             match interruptibleFrom(caps.value ?? [], target.agent) {
               .yes => StopControl(connection, target) { running: stream.streaming }
-              .no => if stream.streaming { Text(tr.stopUnsupported()) { font: Font(size: 12); color: .secondaryLabel; lines: 3 } }
-              .unknown(reason) => if stream.streaming { Text(reason) { font: Font(size: 12); color: .secondaryLabel; lines: 3 } }
+              .no => if stream.streaming { Text(tr.stopUnsupported()) { font: Font(size: 12); color: theme.palette.text2; lines: 3 } }
+              .unknown(reason) => if stream.streaming { Text(reason) { font: Font(size: 12); color: theme.palette.text2; lines: 3 } }
             }
             Composer(target) {
               connection: connection
@@ -295,8 +295,8 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
               }
             }
           }
-          .no => Text(tr.channelReadOnly(agent: target.agent)) { font: Font(size: 12); color: .secondaryLabel }
-          .unknown(reason) => Text(reason) { font: Font(size: 12); color: .secondaryLabel; lines: 3 }
+          .no => Text(tr.channelReadOnly(agent: target.agent)) { font: Font(size: 12); color: theme.palette.text2 }
+          .unknown(reason) => Text(reason) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
         }
       }
     }
@@ -310,7 +310,7 @@ component LiveRow(text: string) {
     width: 100%
     gap: 6
     padding: [12, 0]
-    Text(tr.liveStreaming()) { font: Font(size: 12); color: .orange }
+    Text(tr.liveStreaming()) { font: Font(size: 12); color: theme.palette.working }
     markdown.View(text) {
       streaming: true
       render: b => if b.kind == .code { SourceBlock(b.text, if b.language.isEmpty() { tr.code() } else { b.language }) } else { none }
