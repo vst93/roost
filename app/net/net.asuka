@@ -13,4 +13,12 @@ pub native interface Transport {
   async fn sessions(base: string, token: string) -> Response
   async fn transcript(base: string, token: string, agent: string, id: string) -> Response
   async fn health(base: string) -> Response
+  // One turn, through the hub. The timeout is the turn's own budget and is
+  // part of the request: a client that omits it gets the hub's default and
+  // cannot tell a slow turn from a broken one (M163-A7).
+  async fn send(base: string, token: string, agent: string, id: string, text: string, timeout_ms: int) -> Response
+  // GET /api/v1/agents: what each adapter can do. Read before a composer is
+  // offered, so a channel that cannot take a prompt says so instead of
+  // swallowing one (D0 rule 8).
+  async fn agents(base: string, token: string) -> Response
 }

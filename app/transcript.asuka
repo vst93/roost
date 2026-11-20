@@ -90,8 +90,17 @@ component TranscriptRow(e: TranscriptEvent) {
 
 component TranscriptPane(connection: Connection, target: SessionTarget) {
   prop loader: async fn(Connection, SessionTarget) throws -> [TranscriptEvent] = transcript
+  // What this channel can do, asked of the hub rather than assumed: an adapter
+  // with no send bit gets no composer (app/send.asuka).
+  prop capabilities: async fn(Connection) throws -> [AgentInfo] = agentsOf
+  // One turn, injected so the tests run without a hub.
+  prop sender: async fn(Connection, SessionTarget, string, int) throws -> int = sendTurn
   event back()
   let page = load loader(connection, target)
+  let caps = load capabilities(connection)
+  // The feed is scrolled to the bottom once a turn lands: a reply that is in
+  // the tree but below the fold is not a reply the person saw (M164-A8).
+  let feed = Ref()
   Column {
     width: 100%
     grow: 1
@@ -102,7 +111,16 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       gap: 12
       wrap: true
       Button(tr.back()) { minHeight: 48; on press { emit back() } }
-      Button(tr.refreshTranscript()) { minHeight: 48; on press { page.reload() } }
+      // Refresh re-asks the capabilities too: a hub that started serving a
+      // writable adapter since this pane opened must get a composer without
+      // the person reopening the session.
+      Button(tr.refreshTranscript()) {
+        minHeight: 48
+        on press {
+          page.reload()
+          caps.reload()
+        }
+      }
     }
     Text(if target.title.isEmpty() { tr.untitled() } else { target.title }) { font: .title; lines: 2 }
     Text(target.id) { font: Font(size: 12); color: .secondaryLabel }
@@ -123,10 +141,34 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         Text(tr.transcriptCount(count: "{events.count()}", agent: target.agent)) { color: .secondaryLabel }
         if events.isEmpty() { Text(tr.emptyTranscript()) }
         Scroll {
+          ref: feed
           width: 100%
           grow: 1
           direction: .column
           for (i, e) in events.enumerated() key i { TranscriptRow(e) }
+        }
+        // The composer only exists where the hub said a turn can land. When it
+        // did not answer at all, that is said in words: a missing box and a
+        // "read only" label would both be claims this window cannot support.
+        match writableFrom(caps.value ?? [], target.agent) {
+          .yes => Column {
+            width: 100%
+            align: .start
+            gap: 2
+            // Which channel, and whether it can take a prompt: the composer
+            // itself is the answer, and this says it in words too (D0 rule 8).
+            Text(tr.channelWritable(agent: target.agent)) { font: Font(size: 12); color: .secondaryLabel }
+            Composer(target) {
+            connection: connection
+            sender: sender
+              on sent(_) {
+                page.reload()
+                feed.scrollTo(0, 100000, animated: false)
+              }
+            }
+          }
+          .no => Text(tr.channelReadOnly(agent: target.agent)) { font: Font(size: 12); color: .secondaryLabel }
+          .unknown(reason) => Text(reason) { font: Font(size: 12); color: .secondaryLabel; lines: 3 }
         }
       }
     }
@@ -145,7 +187,10 @@ test "transcript renders Markdown, folds tools and removes stale data on failure
       TranscriptEvent(id: 2, role: "unknown", type: "future_event", text: "FUTURE_BODY"),
     ]
   }
-  let app = mount(TranscriptPane(Connection(url: "", token: ""), SessionTarget(id: "chosen", agent: "hermes", title: "Chosen")) { loader: fake })
+  let app = mount(TranscriptPane(Connection(url: "", token: ""), SessionTarget(id: "chosen", agent: "hermes", title: "Chosen")) {
+    loader: fake
+    capabilities: (_) => [AgentInfo(name: "hermes", primary: true, send: false)]
+  })
   await app.idle()
   app.expect("Summary")
   app.expectNo("## Summary")
@@ -165,4 +210,91 @@ test "transcript renders Markdown, folds tools and removes stale data on failure
   app.tap(tr.refreshTranscript())
   await app.idle()
   app.expect("Summary")
+}
+
+// ---- the composer: only where the hub says a turn can land ----
+
+fn capsCanSend() -> [AgentInfo] = [AgentInfo(name: "hermes", primary: true, send: true)]
+fn capsReadOnly() -> [AgentInfo] = [AgentInfo(name: "hermes", primary: true, send: false)]
+
+test "a channel the hub calls writable gets a composer, and one it calls read only does not" {
+  var caps = capsCanSend()
+  let fake: async fn(Connection, SessionTarget) throws -> [TranscriptEvent] = (_, _) => [
+    TranscriptEvent(id: 1, role: "assistant", type: "assistant_text", text: "hello"),
+  ]
+  let app = mount(TranscriptPane(Connection(url: "", token: ""), SessionTarget(id: "s", agent: "hermes", title: "S")) {
+    loader: fake
+    capabilities: (_) => caps
+    sender: (_, _, _, _) => 200
+  })
+  await app.idle()
+  app.expect(tr.draftPlaceholder())
+  caps = capsReadOnly()
+  app.tap(tr.refreshTranscript())
+  await app.idle()
+  // The line names the adapter, so "no composer" is a statement about this
+  // channel rather than a screen that failed to load.
+  app.expect(tr.channelReadOnly(agent: "hermes"))
+  app.expectNo(tr.draftPlaceholder())
+}
+
+test "an adapter the hub did not describe gets no composer and a reason, not a read-only claim" {
+  let fake: async fn(Connection, SessionTarget) throws -> [TranscriptEvent] = (_, _) => []
+  let app = mount(TranscriptPane(Connection(url: "", token: ""), SessionTarget(id: "s", agent: "herdr", title: "H")) {
+    loader: fake
+    capabilities: (_) => [AgentInfo(name: "hermes", primary: true, send: true)]
+    sender: (_, _, _, _) => 200
+  })
+  await app.idle()
+  app.expectNo(tr.draftPlaceholder())
+  app.expectNo(tr.channelReadOnly(agent: "herdr"))
+  app.expect(tr.channelUnknown(agent: "herdr"))
+}
+
+test "a turn that lands clears the box and reloads the transcript" {
+  var sent = ""
+  var reads = 0
+  let fake: async fn(Connection, SessionTarget) throws -> [TranscriptEvent] = (_, _) => {
+    reads += 1
+    if sent.isEmpty() { return [TranscriptEvent(id: 1, role: "assistant", type: "assistant_text", text: "before")] }
+    return [
+      TranscriptEvent(id: 1, role: "assistant", type: "assistant_text", text: "before"),
+      TranscriptEvent(id: 2, role: "user", type: "user_message", text: sent),
+      TranscriptEvent(id: 3, role: "assistant", type: "assistant_text", text: "REPLY_LANDED"),
+    ]
+  }
+  let app = mount(TranscriptPane(Connection(url: "", token: ""), SessionTarget(id: "s", agent: "hermes", title: "S")) {
+    loader: fake
+    capabilities: (_) => capsCanSend()
+    sender: (_, _, text, _) => {
+      sent = text
+      return 200
+    }
+  })
+  await app.idle()
+  app.type("say REPLY_LANDED", into: tr.draftPlaceholder())
+  app.tap(tr.sendLabel())
+  await app.idle()
+  app.expect("REPLY_LANDED")
+  app.expect(tr.sentOk(code: "200"))
+  expect(reads == 2)
+}
+
+test "a refused turn keeps the text and shows what the hub said" {
+  let fake: async fn(Connection, SessionTarget) throws -> [TranscriptEvent] = (_, _) => [
+    TranscriptEvent(id: 1, role: "assistant", type: "assistant_text", text: "hello"),
+  ]
+  let app = mount(TranscriptPane(Connection(url: "", token: ""), SessionTarget(id: "s", agent: "hermes", title: "S")) {
+    loader: fake
+    capabilities: (_) => capsCanSend()
+    sender: (_, _, _, _) => { throw Error(tr.sendUnsupported()) }
+  })
+  await app.idle()
+  app.type("a prompt that cannot land", into: tr.draftPlaceholder())
+  app.tap(tr.sendLabel())
+  await app.idle()
+  // Retryable: the text is still in the field, and the sentence says which
+  // failure this was instead of "something went wrong".
+  app.expect("a prompt that cannot land")
+  app.expect(tr.sendFailed(reason: tr.sendUnsupported()))
 }

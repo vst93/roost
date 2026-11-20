@@ -1,0 +1,16 @@
+{
+  "agents": [
+    {
+      "name": "codex",
+      "primary": true,
+      "send": false,
+      "watch": false,
+      "approvals": false,
+      "interrupt": false,
+      "search": false,
+      "expand": true
+    }
+  ],
+  "count": 1,
+  "primary": "codex"
+}

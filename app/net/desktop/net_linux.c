@@ -2,14 +2,28 @@
 #include "request.h"
 #include <stdlib.h>
 
-typedef struct { const char *base, *token, *agent, *id; int kind; asuka_call *call; } request;
+// One worker per call. A send waits for a whole turn (minutes), so it must not
+// share a thread with a read — the reads would queue behind it and the window
+// would look frozen while the answer is on its way.
+typedef struct {
+    const char *base, *token, *agent, *id, *text;
+    long timeout_ms;
+    int kind;
+    asuka_call *call;
+} request;
+
 static bool cancelled(void *call) { return asuka_call_cancelled(call); }
+
 static void run(void *opaque) {
     request *q = opaque;
     roost_response r;
-    if (q->kind == 2) r = roost_health(q->base, cancelled, q->call);
-    else if (q->kind == 1) r = roost_transcript(q->base, q->token, q->agent, q->id, cancelled, q->call);
-    else r = roost_sessions(q->base, q->token, cancelled, q->call);
+    switch (q->kind) {
+    case 2: r = roost_health(q->base, cancelled, q->call); break;
+    case 1: r = roost_transcript(q->base, q->token, q->agent, q->id, cancelled, q->call); break;
+    case 3: r = roost_send(q->base, q->token, q->agent, q->id, q->text, q->timeout_ms, cancelled, q->call); break;
+    case 4: r = roost_agents(q->base, q->token, cancelled, q->call); break;
+    default: r = roost_sessions(q->base, q->token, cancelled, q->call); break;
+    }
     if (r.error) {
         asuka_error e = {0};
         if (cancelled(q->call)) asuka_error_cancelled(&e);
@@ -17,14 +31,19 @@ static void run(void *opaque) {
         asuka_call_fail(q->call, &e);
     } else if (q->kind == 2) net_Transport_health_done(q->call, (net_Response){r.status, r.body});
     else if (q->kind == 1) net_Transport_transcript_done(q->call, (net_Response){r.status, r.body});
+    else if (q->kind == 3) net_Transport_send_done(q->call, (net_Response){r.status, r.body});
+    else if (q->kind == 4) net_Transport_agents_done(q->call, (net_Response){r.status, r.body});
     else net_Transport_sessions_done(q->call, (net_Response){r.status, r.body});
     free(q);
 }
-static void read_hub(net_Transport *self, const char *base, const char *token, const char *agent, const char *id, int kind, asuka_call *call) {
+
+static void read_hub(net_Transport *self, const char *base, const char *token,
+                     const char *agent, const char *id, const char *text,
+                     long timeout_ms, int kind, asuka_call *call) {
     (void)self;
     request *q = malloc(sizeof *q);
     if (q) {
-        *q = (request){base, token, agent, id, kind, call};
+        *q = (request){base, token, agent, id, text, timeout_ms, kind, call};
         if (asuka_desktop_spawn(run, q)) return;
         free(q);
     }
@@ -32,16 +51,30 @@ static void read_hub(net_Transport *self, const char *base, const char *token, c
     asuka_error_failed(&e, "roostnet", 0, "unreachable");
     asuka_call_fail(call, &e);
 }
+
 static void sessions(net_Transport *self, const char *base, const char *token, asuka_call *call) {
-    read_hub(self, base, token, NULL, NULL, 0, call);
+    read_hub(self, base, token, NULL, NULL, NULL, 0, 0, call);
 }
 static void transcript(net_Transport *self, const char *base, const char *token, const char *agent, const char *id, asuka_call *call) {
-    read_hub(self, base, token, agent, id, 1, call);
+    read_hub(self, base, token, agent, id, NULL, 0, 1, call);
 }
 static void health(net_Transport *self, const char *base, asuka_call *call) {
-    read_hub(self, base, NULL, NULL, NULL, 2, call);
+    read_hub(self, base, NULL, NULL, NULL, NULL, 0, 2, call);
 }
-static const net_Transport_vtable vt = {.sessions = sessions, .transcript = transcript, .health = health};
+static void send(net_Transport *self, const char *base, const char *token,
+                 const char *agent, const char *id, const char *text,
+                 int64_t timeout_ms, asuka_call *call) {
+    read_hub(self, base, token, agent, id, text, (long)timeout_ms, 3, call);
+}
+
+static void agents(net_Transport *self, const char *base, const char *token, asuka_call *call) {
+    read_hub(self, base, token, NULL, NULL, NULL, 0, 4, call);
+}
+
+static const net_Transport_vtable vt = {
+    .sessions = sessions, .transcript = transcript, .health = health, .send = send,
+    .agents = agents,
+};
 net_Transport *net_make_Transport(asuka_error *err) {
     net_Transport *t = malloc(sizeof *t);
     if (!t) { asuka_error_failed(err, "roostnet", 0, "unreachable"); return NULL; }

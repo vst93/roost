@@ -1,0 +1,197 @@
+// Sending one turn, and whether this channel can take one at all.
+//
+// The path is the one every platform has: POST /api/v1/agents/{agent}/
+// sessions/{id}/send (Bearer). std/command is unavailable on phones and in the
+// browser, so a prompt that is typed in the window must travel over the hub's
+// HTTP — the same route the CLI's own `send` uses.
+//
+// Two things are decided here, and neither is guessed:
+//
+//  1. *Can this channel take a prompt?* GET /api/v1/agents answers per adapter
+//     with a tri-state `send` (internal/hub: true / false / absent, M90-S7).
+//     A read-only adapter gets no composer; an adapter nobody could ask gets a
+//     line saying so. A composer that swallows a prompt is worse than none.
+//  2. *What happened to this turn?* 200 is a finished turn. 401, 404, 501, 503
+//     and 504 each mean a different thing a person acts on differently, and the
+//     hub's own envelope message travels with the one that has it.
+//
+// The draft is not cleared until the hub has answered: a failed send leaves the
+// text where it was, so a retry does not mean retyping it.
+
+import std/json
+import ./net
+
+struct AgentInfo {
+  name: string = ""
+  primary: bool = false
+  // Tri-state on purpose: none is "the hub did not get to ask the adapter",
+  // which is not the same claim as false.
+  send: bool? = none
+  runtime: string = ""
+  error: string = ""
+}
+struct AgentsPage { agents: [AgentInfo]?; count: int? }
+
+/// What this window knows about writing to a channel.
+pub enum Writable {
+  // The hub answered and named this adapter: it can (or cannot) take a turn.
+  yes
+  no
+  // Nobody asked, or the answer did not arrive. A reason travels with it so
+  // the screen says which, instead of implying "read only".
+  unknown(reason: string)
+}
+
+async fn agentsOf(connection: Connection) throws -> [AgentInfo] {
+  if connection.url.isEmpty() || connection.token.isEmpty() { throw Error(tr.idle()) }
+  var response = net.Response(status: 0, body: "")
+  do {
+    let transport = try net.Transport()
+    response = try await transport.agents(connection.url, connection.token)
+  } catch e {
+    if e.message == "invalid_url" { throw Error(tr.invalidURL()) }
+    if e.message == "invalid_token" { throw Error(tr.invalidToken()) }
+    if e.message == "too_large" { throw Error(tr.large()) }
+    throw Error(tr.network())
+  }
+  if response.status == 401 { throw Error(tr.unauthorized()) }
+  if response.status == 503 { throw Error(tr.unavailable()) }
+  if response.status != 200 { throw Error(tr.httpError(status: "{response.status}")) }
+  var page = AgentsPage(agents: none, count: none)
+  do { page = try json.decode<AgentsPage>(response.body) }
+  catch { throw Error(tr.invalidData()) }
+  return page.agents ?? throw Error(tr.invalidData())
+}
+
+/// Whether `name` can take a prompt, from what the hub said about it. An
+/// adapter the hub does not list is not writable: this window has no evidence
+/// that it is, and a composer with no evidence behind it is a guess.
+pub fn writableFrom(list: [AgentInfo], name: string) -> Writable {
+  for a in list {
+    if a.name != name { continue }
+    if !a.error.isEmpty() { return .unknown(reason: a.error) }
+    let can = a.send ?? false
+    return if can { .yes } else { .no }
+  }
+  return .unknown(reason: tr.channelUnknown(agent: name))
+}
+
+struct SendFailureBody { code: string = ""; message: string = ""; hint: string = ""; command: string = "" }
+struct SendFailure { error: SendFailureBody? }
+
+/// The hub's own words for a failed send. A client that invents "something went
+/// wrong" throws away the one sentence written by the side that knows.
+fn hubWords(body: string) -> string {
+  do {
+    let f: SendFailure = try json.decode(body)
+    if let e = f.error {
+      if !e.message.isEmpty() && !e.hint.isEmpty() { return "{e.message} — {e.hint}" }
+      if !e.message.isEmpty() { return e.message }
+    }
+  } catch {}
+  return ""
+}
+
+/// Run one turn. Returns the hub's status code on success (200), and throws a
+/// sentence that names what went wrong otherwise. `timeoutMS` is the turn's
+/// budget and is sent with the request, so the transport's own HTTP deadline is
+/// always longer than the turn it waits for.
+pub async fn sendTurn(connection: Connection, target: SessionTarget, text: string, timeoutMS: int = 180000) throws -> int {
+  if connection.url.isEmpty() || connection.token.isEmpty() { throw Error(tr.idle()) }
+  var response = net.Response(status: 0, body: "")
+  do {
+    let transport = try net.Transport()
+    response = try await transport.send(connection.url, connection.token, target.agent, target.id, text, timeoutMS)
+  } catch e {
+    if e.message == "invalid_url" { throw Error(tr.invalidURL()) }
+    if e.message == "invalid_token" { throw Error(tr.invalidToken()) }
+    if e.message == "invalid_target" { throw Error(tr.invalidTarget()) }
+    if e.message == "invalid_text" { throw Error(tr.sendFailed(reason: tr.invalidTarget())) }
+    if e.message == "too_large" { throw Error(tr.large()) }
+    if e.message == "timeout" { throw Error(tr.sendTimeout()) }
+    if e.message == "cancelled" { throw Error(tr.sendCancelled()) }
+    throw Error(tr.network())
+  }
+  let said = hubWords(response.body)
+  if response.status == 200 { return 200 }
+  if response.status == 401 { throw Error(tr.unauthorized()) }
+  if response.status == 404 { throw Error(tr.sendMissing()) }
+  if response.status == 501 { throw Error(tr.sendUnsupported()) }
+  if response.status == 503 { throw Error(tr.unavailable()) }
+  if response.status == 504 { throw Error(tr.sendTimeout()) }
+  if said.isEmpty() { throw Error(tr.httpError(status: "{response.status}")) }
+  throw Error(tr.sendFailed(reason: "{response.status} · {said}"))
+}
+
+/// The composer. It owns the draft and the in-flight state; the pane that holds
+/// it reloads the transcript and scrolls once a turn is done (event sent).
+component Composer(target: SessionTarget) {
+  event sent(code: int)
+  // Injectable: `asuka test`'s host has no network, so the tests drive this
+  // with a function that records what would have been sent.
+  prop sender: async fn(Connection, SessionTarget, string, int) throws -> int = sendTurn
+  prop connection: Connection
+  state draft = ""
+  state sending = false
+  state status = ""
+  state ok = false
+
+  async fn submit() {
+    let text = draft.trim()
+    if text.isEmpty() { return }
+    if sending { return }
+    sending = true
+    status = ""
+    do {
+      let code = try await sender(connection, target, text, 180000)
+      // Only now is the text the hub's: clearing it earlier means a failed send
+      // loses what the person typed (the draft is put back in the catch below,
+      // which is only honest if it was never cleared).
+      draft = ""
+      status = tr.sentOk(code: "{code}")
+      ok = true
+      sending = false
+      emit sent(code: code)
+      return
+    } catch e {
+      status = tr.sendFailed(reason: e.message)
+      ok = false
+    }
+    sending = false
+  }
+
+  Column {
+    width: 100%
+    align: .start
+    gap: 6
+    padding: [10, 0]
+    TextField {
+      bind text: draft
+      placeholder: tr.draftPlaceholder()
+      returnKey: .send
+      on submit { await submit() }
+      width: 100%
+      minHeight: 44
+    }
+    Row {
+      width: 100%
+      align: .center
+      gap: 10
+      wrap: true
+      Button(if sending { tr.sendingLabel() } else { tr.sendLabel() }) {
+        variant: .filled
+        disabled: sending
+        minHeight: 48
+        on press { await submit() }
+      }
+      if !status.isEmpty() {
+        Text(status) {
+          grow: 1
+          lines: 3
+          font: Font(size: 12)
+          color: if sending { .orange } else if ok { .green } else { .red }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "prompt_on_wire": "reply with exactly: R4_WINDOW_OK",
+  "reply": "R4_WINDOW_OK",
+  "events_before": 2,
+  "events_after": 4
+}
