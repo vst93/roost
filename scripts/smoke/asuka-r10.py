@@ -305,8 +305,15 @@ try:
         # Settings: Save writes this browser's document, and the list keeps it.
         open_settings(p)
         sheet = body(p)
-        if not re.search(r'(Settings file|设置文件)', sheet):
+        # The sheet names where *this build* keeps the document. A browser has no
+        # file and no 0600 mode, and roostd never reads what it saves, so the
+        # desktop's sentence is not just unhelpful here — it is false. Both
+        # halves are asserted: the web words are there, the desktop's are not.
+        if not re.search(r'(Where this browser keeps it|本浏览器的存放处)', sheet):
             failed('SETTINGS_PAGE_IN_THE_BROWSER', sheet[:300])
+        if re.search(r'(Mode 0600|权限 0600)', sheet):
+            failed('SETTINGS_PAGE_IN_THE_BROWSER',
+                   'the web sheet claims a 0600 file: ' + sheet[-300:])
         fill_connection(p, 'http://127.0.0.1:{0}'.format(hub_port), token)
         p.locator('button', has_text=re.compile(r'^(Save|保存)$')).first.click()
         p.wait_for_timeout(1200)

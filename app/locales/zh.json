@@ -109,5 +109,11 @@
   "languageHelp": "英文或中文，只影响本窗口；选择会保存到 {file}，下次启动照旧。",
   "languageEnglish": "English",
   "languageChinese": "简体中文",
-  "languageFailed": "已切换，但没有存盘：{reason}"
+  "languageFailed": "已切换，但没有存盘：{reason}",
+  "settingsFileWeb": "本浏览器的存放处",
+  "settingsFileHelpWeb": "这个构建把文档存在本浏览器里（localStorage，键 roost.settings）。没有文件、没有 0600：同一 origin 上的任何脚本都能读到，roostd 也不读它。",
+  "savedTextWeb": "已保存在本浏览器里，下次打开这个页面会读回。",
+  "themeHelpWeb": "黑 / 白 / 灰三套。选中即刻整窗生效，选择记在本浏览器里。",
+  "languageHelpWeb": "英文或中文，只影响本窗口；选择记在本浏览器里，下次启动照旧。",
+  "settingsStoreWeb": "本浏览器的 localStorage · roost.settings"
 }

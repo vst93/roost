@@ -220,7 +220,12 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
     // picker's words are in the catalog: a segmented control of "black" would be
     // an English word on a Chinese screen.
     Group(tr.groupAppearance()) {
-      Field(tr.themeLabel(), tr.themeHelp(file: if file.isEmpty() { "—" } else { file })) {
+      // Which sentence, not which words: a browser has no settings file and no
+      // 0600 mode, and roostd never reads what it saves. One catalog string for
+      // both builds printed "已保存到 ，roostd 也读同一个文件。" with an empty path
+      // in the browser (measured in scripts/smoke/asuka-r10.py). `@platform` is
+      // resolved at build time, so the other branch is not in this build at all.
+      Field(tr.themeLabel(), if @platform == .web { tr.themeHelpWeb() } else { tr.themeHelp(file: if file.isEmpty() { "—" } else { file }) }) {
         Column {
           width: 100%
           align: .start
@@ -247,7 +252,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
     // group's title says both languages, because at the moment it is read the
     // screen is still in the language being left behind.
     Group(tr.groupLanguage()) {
-      Field(tr.languageLabel(), tr.languageHelp(file: if file.isEmpty() { "—" } else { file })) {
+      Field(tr.languageLabel(), if @platform == .web { tr.languageHelpWeb() } else { tr.languageHelp(file: if file.isEmpty() { "—" } else { file }) }) {
         Column {
           width: 100%
           align: .start
@@ -270,9 +275,11 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
         width: 100%
         align: .start
         gap: 6
-        Text(tr.settingsFile()) { font: Font(size: 12); color: theme.palette.text2 }
-        Text(if file.isEmpty() { "—" } else { file }) { font: Font(size: 12); color: theme.palette.text }
-        Text(tr.settingsFileHelp()) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+        Text(if @platform == .web { tr.settingsFileWeb() } else { tr.settingsFile() }) { font: Font(size: 12); color: theme.palette.text2 }
+        // A browser has no path to print: the storage's own name is the honest
+        // answer, and a "—" in the place a path goes reads as "unknown".
+        Text(if @platform == .web { tr.settingsStoreWeb() } else if file.isEmpty() { "—" } else { file }) { font: Font(size: 12); color: theme.palette.text }
+        Text(if @platform == .web { tr.settingsFileHelpWeb() } else { tr.settingsFileHelp() }) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
         if !problem.isEmpty() {
           Text(tr.settingsBroken(reason: problem)) { font: Font(size: 12); color: theme.palette.blocked; lines: 3 }
         }
@@ -312,7 +319,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
           }
         }
       }
-      Text(if !saveError.isEmpty() { tr.saveFailed(reason: saveError) } else if saved { tr.savedText(file: file) } else { tr.saveIdleText() }) {
+      Text(if !saveError.isEmpty() { tr.saveFailed(reason: saveError) } else if saved { if @platform == .web { tr.savedTextWeb() } else { tr.savedText(file: file) } } else { tr.saveIdleText() }) {
         color: if !saveError.isEmpty() { theme.palette.blocked } else if saved { theme.palette.done } else { theme.palette.text2 }
         lines: 3
         grow: 1
