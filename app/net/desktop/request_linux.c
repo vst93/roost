@@ -60,7 +60,11 @@ static roost_response read_hub(const char *base, const char *token,
     char endpoint[22000];
     if (n > 8192) goto done;
     const char *query = "limit=0";
-    if (id) {
+    if (!token && !agent && !id) {
+        // The public liveness probe: /healthz, no credential.
+        snprintf(endpoint, sizeof endpoint, "%.*s/healthz", (int)n, path);
+        query = NULL;
+    } else if (id) {
         result.error = "invalid_target";
         const char *parts[] = {agent, id};
         for (size_t i = 0; i < 2; i++) {
@@ -77,19 +81,22 @@ static roost_response read_hub(const char *base, const char *token,
     } else snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/sessions", (int)n, path);
     result.error = "invalid_url";
     if (curl_url_set(url, CURLUPART_PATH, endpoint, 0) ||
-        curl_url_set(url, CURLUPART_QUERY, query, 0) ||
+        (query && curl_url_set(url, CURLUPART_QUERY, query, 0)) ||
         curl_url_get(url, CURLUPART_URL, &full, 0)) goto done;
-    result.error = "invalid_token";
-    size_t token_len = strlen(token);
-    if (!token_len || token_len > 8192) goto done;
-    for (size_t i = 0; i < token_len; i++) if ((unsigned char)token[i] <= 32 || (unsigned char)token[i] >= 127) goto done;
-    char auth[8220];
-    snprintf(auth, sizeof auth, "Authorization: Bearer %s", token);
-    headers = curl_slist_append(NULL, auth);
-    memset(auth, 0, sizeof auth);
+    if (token) {
+        result.error = "invalid_token";
+        size_t token_len = strlen(token);
+        if (!token_len || token_len > 8192) goto done;
+        for (size_t i = 0; i < token_len; i++) if ((unsigned char)token[i] <= 32 || (unsigned char)token[i] >= 127) goto done;
+        char auth[8220];
+        snprintf(auth, sizeof auth, "Authorization: Bearer %s", token);
+        headers = curl_slist_append(NULL, auth);
+        memset(auth, 0, sizeof auth);
+    }
     result.error = "unreachable";
     curl = curl_easy_init();
-    if (!curl || !headers) goto done;
+    // headers is NULL for /healthz: that request carries no credential.
+    if (!curl || (token && !headers)) goto done;
     curl_easy_setopt(curl, CURLOPT_URL, full);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
@@ -129,4 +136,8 @@ roost_response roost_transcript(const char *base, const char *token,
                                const char *agent, const char *id,
                                bool (*cancelled)(void *), void *context) {
     return read_hub(base, token, agent, id, cancelled, context);
+}
+roost_response roost_health(const char *base,
+                            bool (*cancelled)(void *), void *context) {
+    return read_hub(base, NULL, NULL, NULL, cancelled, context);
 }

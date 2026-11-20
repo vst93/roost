@@ -1,0 +1,17 @@
+// roost's own settings file, written with mode 0600 (D0 rule 1: the only file
+// roost writes is ~/.config/roost/settings.json, and nobody else may read it).
+//
+// std/store writes 0644 through umask 022 (docs/ASUKA-V2.md §3), so a token kept
+// there would be readable by every user on the machine. This package owns the
+// file instead: it reads and writes the same document roostd reads
+// ({"hermes":{…},"hub":{…}}), creates the directory 0700, and reports the real
+// reason when it cannot write (denied, disk full) instead of claiming "saved".
+
+pub native interface Store {
+  /// The file's text, or "" when there is no file yet. Unreadable is "".
+  fn load() -> string
+  /// Where the file is: ~/.config/roost/settings.json on Linux.
+  fn path() -> string
+  /// Writes text as the whole file, 0600, atomically (a temp file renamed).
+  fn save(text: string) throws
+}

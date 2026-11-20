@@ -1,0 +1,1 @@
+cat /tmp/r3-accept/config/roost/token

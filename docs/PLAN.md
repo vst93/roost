@@ -489,3 +489,4 @@ roost/
 
 | **M170-R1** | Asuka v0.2.10 正式替换旧 Go UI：只读 hub 会话列表、禁止重定向与离线反馈 | `git log -1 --format=%h --grep=M170-R1` | GTK dev + 解包 release 真实 100 会话；Go/Asuka/原生网络门禁通过；见 [M170-R1](M170-R1.md) |
 | **M171-R2** | Asuka 正式正文页：按所选 agent 读取、Markdown、工具折叠与完整复制 | `git log -1 --format=%h --grep=M171-R2` | GTK dev/release 101 事件；90,671 字节复制逐字一致；宽/窄窗、离线与门禁通过，见 [M171-R2](M171-R2.md) |
+| **M172-R3** | Asuka 正式设置页：三组 + 逐项内联说明、Test connection 四态各自给可复制修法、保存写 0600 且保留 roostd 的字段 | `git log -1 --format=%h --grep=M172-R3` | 真 hub ×3 态 + 真 GTK 窗口 10 项 PASS（401 命令由 xclip 读回并过 `bash -n`）；修掉 `/healthz` 无凭据必失败、Save 行被 `grow` 压成 0 高、保存丢 `hermes` 段三个真缺陷；Go 门禁 531 passed/19 包、`state.db` 0；见 [M172-R3](M172-R3.md) |

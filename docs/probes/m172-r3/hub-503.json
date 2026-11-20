@@ -1,0 +1,1 @@
+{"status": 503, "command": "HERMES_DASHBOARD_SESSION_TOKEN='<token>' hermes serve --skip-build --port 1"}

@@ -1,0 +1,260 @@
+// The settings screen (docs/ASUKA-V2.md R3): three groups, one explanation line
+// under every field (inline, never a tooltip or an overlay), and a Test
+// connection that ends in a command the user can copy.
+//
+// The three states are the ones a person acts on differently:
+//
+//	unreachable  nothing answers /healthz        → start the hub
+//	401          the hub answers, the token is not the one it was started with
+//	503          the hub answers, but its agent service is not running
+//
+// A "Saved" line is only printed when the file was really written: app/store
+// throws when it cannot, and the reason is shown instead (docs/M157-U4.md).
+
+import platform/device
+import std/json
+import ../net
+import ../config
+
+/// Where Test connection got to.
+pub enum Probe {
+  idle
+  testing
+  ok(count: int)
+  refused
+  unavailable(command: string)
+  unreachable
+}
+
+component Field(label: string, help: string) {
+  prop children: View
+  Column {
+    width: 100%
+    align: .start
+    gap: 4
+    Text(label) { font: .headline }
+    children
+    Text(help) { font: Font(size: 12); color: .secondaryLabel; lines: 3 }
+  }
+}
+
+component Group(title: string) {
+  prop children: View
+  Column {
+    width: 100%
+    align: .start
+    gap: 12
+    padding: 16
+    radius: 12
+    background: .secondaryBackground
+    Text(title) { font: Font(size: 12); color: .secondaryLabel }
+    children
+  }
+}
+
+// One copyable fix. The command is selectable text; Copy puts it on the system
+// clipboard, so a fix is not a sentence to retype (D0 rule 8: explain, do not
+// leak — the token is never part of a command).
+component Fix(command: string) {
+  state copied = false
+  Row {
+    width: 100%
+    align: .center
+    gap: 8
+    padding: [8, 10]
+    radius: 8
+    background: .secondaryBackground
+    Selectable { grow: 1; Text(command) { font: Font(size: 12, family: "DejaVu Sans Mono") } }
+    Button(if copied { tr.copied() } else { tr.copy() }) {
+      minHeight: 48
+      on press { device.copy(command); copied = true }
+    }
+  }
+}
+
+async fn probeHub(url: string, token: string) throws -> Probe {
+  let transport = try net.Transport()
+  let health = try await transport.health(url)
+  if health.status != 200 { return .unreachable }
+  let page = try await transport.sessions(url, token)
+  if page.status == 401 { return .refused }
+  if page.status == 503 {
+    // The hub's own envelope carries the bare command (M148-F6); when it does
+    // not, the fix is the one roost's README gives.
+    var command = "roostd serve --agent hermes"
+    do {
+      let body: Failure = try json.decode(page.body)
+      if let c = body.error?.command, !c.isEmpty() { command = c }
+    } catch {}
+    return .unavailable(command: command)
+  }
+  if page.status != 200 { return .unreachable }
+  var count = 0
+  do {
+    let body: Page = try json.decode(page.body)
+    count = body.count ?? (body.sessions ?? []).count()
+  } catch { return .unreachable }
+  return .ok(count: count)
+}
+
+struct Failure { error: FailureBody? }
+struct FailureBody { code: string = ""; message: string = ""; hint: string = ""; command: string = "" }
+struct Page { sessions: [Sess]?; count: int? }
+struct Sess { id: string = "" }
+
+pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
+  event done(doc: config.Doc)
+  // The two side effects, injectable so a test drives the screen without a hub
+  // and without writing a file (asuka test's host has neither network nor a
+  // real config directory).
+  prop prober: async fn(string, string) throws -> Probe = probeHub
+  prop saver: fn(config.Doc) throws -> void = config.save
+  // The 401 fix: `cat` the file the hub itself wrote. "" on a build with no
+  // disk (the browser cannot read the hub's file), and then the state says what
+  // happened without offering a command that cannot work.
+  prop tokenFix: string = config.tokenCommand()
+  // The document this screen is editing: Save writes it, Done hands it back to
+  // the list. Save does *not* close the screen — a "Saved" line that disappears
+  // in the same frame as the press is not feedback (M157-U4).
+  state current = doc
+  state url = doc.hub?.url ?? ""
+  state token = doc.hub?.token ?? ""
+  state probe: Probe = .idle
+  state saved = false
+  state saveError = ""
+
+  let file = config.path()
+  let line = match probe {
+    .idle => tr.testIdle()
+    .testing => tr.pending()
+    .ok(count) => tr.testOk(count: "{count}")
+    .refused => tr.testRefused()
+    .unavailable(_) => tr.testUnavailable()
+    .unreachable => tr.testUnreachable()
+  }
+  let command = match probe {
+    .refused => tokenFix
+    .unavailable(c) => c
+    .unreachable => "roostd serve --agent hermes --listen 127.0.0.1:7799"
+    _ => ""
+  }
+  let color: Color = match probe {
+    .ok(_) => Color.green
+    .refused => Color.red
+    .unavailable(_) => Color.orange
+    .unreachable => Color.orange
+    _ => Color.secondaryLabel
+  }
+
+  Column {
+    width: 100%
+    height: 100%
+    gap: 0
+
+    Row {
+      width: 100%
+      align: .center
+      gap: 10
+      padding: [16, 20]
+      shrink: 0
+      Text(tr.settingsTitle()) { font: .largeTitle; grow: 1 }
+      Button(tr.done()) { minHeight: 48; on press { emit done(current) } }
+    }
+
+    // The form scrolls; the Save row does not. A "Saved" line inside the scroll
+    // area is off screen the moment the form is taller than the window — which
+    // it is at 940 points — so the one line that says what happened would never
+    // be read (the same defect M157-U4 found in the Go window).
+    Scroll {
+      width: 100%
+      grow: 1
+      direction: .column
+      padding: 20
+      gap: 14
+
+    Group(tr.groupConnection()) {
+      Column {
+        width: 100%
+        align: .start
+        gap: 14
+
+        Field(tr.url(), tr.urlHelp()) {
+          TextField { bind text: url; placeholder: "http://127.0.0.1:7799"; keyboard: .url; width: 100%; minHeight: 44 }
+        }
+        Field(tr.token(), tr.tokenHelp()) {
+          TextField { bind text: token; secure: true; width: 100%; minHeight: 44 }
+        }
+        Row {
+          width: 100%
+          align: .center
+          gap: 10
+          wrap: true
+          Button(tr.testLabel()) {
+            minHeight: 48
+            on press {
+              probe = .testing
+              do { probe = try await prober(url.trim(), token.trim()) }
+              catch { probe = .unreachable }
+            }
+          }
+          Text(line) { color: color; lines: 2; grow: 1 }
+        }
+        if !command.isEmpty() { Fix(command) }
+      }
+    }
+
+    Group(tr.groupAbout()) {
+      Column {
+        width: 100%
+        align: .start
+        gap: 6
+        Text(tr.settingsFile()) { font: Font(size: 12); color: .secondaryLabel }
+        Text(if file.isEmpty() { "—" } else { file }) { font: Font(size: 12) }
+        Text(tr.settingsFileHelp()) { font: Font(size: 12); color: .secondaryLabel; lines: 3 }
+        if !problem.isEmpty() {
+          Text(tr.settingsBroken(reason: problem)) { font: Font(size: 12); color: .red; lines: 3 }
+        }
+        Text(tr.settingsSource(source: if source.isEmpty() { tr.settingsSourceNone() } else { source })) {
+          font: Font(size: 12)
+          color: .secondaryLabel
+        }
+      }
+    }
+
+    }
+
+    Row {
+      width: 100%
+      align: .center
+      gap: 12
+      wrap: true
+      padding: [12, 20]
+      // shrink: 0 is what keeps this row on screen: the Scroll beside it grows,
+      // and a growing sibling squeezes the rows that did not ask to keep their
+      // size (docs/layout.md). Without it the Save button was laid out at zero
+      // height — the sentence under it stayed, so the screen looked complete.
+      shrink: 0
+      Button(tr.saveLabel()) {
+        variant: .filled
+        minHeight: 48
+        on press {
+          let next = config.withHub(current, url.trim(), token.trim())
+          saveError = ""
+          do {
+            try saver(next)
+            current = next
+            saved = true
+          } catch e {
+            saved = false
+            saveError = e.message
+          }
+        }
+      }
+      Text(if !saveError.isEmpty() { tr.saveFailed(reason: saveError) } else if saved { tr.savedText(file: file) } else { tr.saveIdleText() }) {
+        color: if !saveError.isEmpty() { .red } else if saved { .green } else { .secondaryLabel }
+        lines: 3
+        grow: 1
+      }
+    }
+  }
+}

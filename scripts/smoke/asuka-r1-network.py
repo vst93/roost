@@ -38,6 +38,8 @@ try:
         lib.roost_sessions.argtypes=[c.c_char_p,c.c_char_p,CANCEL,c.c_void_p]
         lib.roost_transcript.restype=Response
         lib.roost_transcript.argtypes=[c.c_char_p,c.c_char_p,c.c_char_p,c.c_char_p,CANCEL,c.c_void_p]
+        lib.roost_health.restype=Response
+        lib.roost_health.argtypes=[c.c_char_p,CANCEL,c.c_void_p]
         libc=c.CDLL(None); libc.free.argtypes=[c.c_void_p]
         base=f'http://127.0.0.1:{server.server_port}'
         def call(url=base,token='synthetic-secret',cancel=lambda _:False):
@@ -61,6 +63,20 @@ try:
             assert call(token=token)[2]=='invalid_token'
         assert not requests
         print('INVALID_INPUT_SENT_NOTHING=PASS')
+        # /healthz is the one request with no credential at all (R3): the hub
+        # answers it before it knows who is asking, and it is what tells
+        # "nothing listening" apart from "the token was refused".
+        def health(url=base):
+            r=lib.roost_health(url.encode(),CANCEL(lambda _:False),None)
+            if r.body: libc.free(r.body)
+            return r.status,r.error.decode() if r.error else None
+        mode='ok'; requests.clear()
+        assert health() == (200,None)
+        assert requests == [('/healthz',None)], requests
+        for url in ['http://example.com','file:///etc/passwd',base+'?token=x']:
+            assert health(url)[1]=='invalid_url'
+        assert len(requests)==1
+        print('HEALTH_HAS_NO_CREDENTIAL_AND_IS_LOOPBACK_OR_HTTPS=PASS')
         def transcript(agent='herdr-core',session='session ?#%中',url=base,cancel=lambda _:False):
             r=lib.roost_transcript(url.encode(),b'synthetic-secret',agent.encode(),session.encode(),CANCEL(cancel),None)
             if r.body: libc.free(r.body)

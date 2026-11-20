@@ -1,0 +1,22 @@
+{
+  "hermes": {
+    "url": "http://127.0.0.1:9119",
+    "token": "REDACTED",
+    "auth": "token",
+    "username": "",
+    "password": "",
+    "refresh_token": ""
+  },
+  "hub": {
+    "url": "http://127.0.0.1:7798",
+    "token": "REDACTED",
+    "auth": "",
+    "username": "",
+    "password": "",
+    "refresh_token": ""
+  },
+  "ui": {
+    "theme": "white",
+    "language": ""
+  }
+}

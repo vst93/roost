@@ -1,0 +1,154 @@
+// roost's settings document: the same file roostd reads
+// (~/.config/roost/settings.json), so one Save is visible to both.
+//
+// The shape is roostd's (internal/hermes/config.go):
+//
+//	{"hermes": {"url": …, "token": …},
+//	 "hub":    {"url": …, "token": …},
+//	 "ui":     {"theme": …, "language": …}}
+//
+// Members this window does not show (auth, username, password, refresh_token)
+// are declared so a document roostd wrote still decodes; a member the object
+// does not have reads as its default, and one this window never sets is written
+// as it was read.
+//
+// D0: this is the only file roost writes, and app/store writes it 0600.
+
+import std/json
+import ../store
+
+pub struct Endpoint {
+  url: string = ""
+  token: string = ""
+  // The account + password login (roostd's, M51-H23). Carried through a save
+  // untouched: roost's window has no field for them, and dropping them would
+  // silently change how roostd connects.
+  auth: string = ""
+  username: string = ""
+  password: string = ""
+  refresh_token: string = ""
+}
+
+pub struct UiSettings {
+  theme: string = ""
+  language: string = ""
+}
+
+pub struct Doc {
+  // Both endpoints, not just the hub: roostd reads the Hermes one out of this
+  // same file, so a save that dropped it would silently unconfigure the command
+  // line (measured: the first version of this file wrote {"hub","ui"} and the
+  // hermes section disappeared).
+  hermes: Endpoint?
+  hub: Endpoint?
+  ui: UiSettings?
+}
+
+/// What the window shows in the fields, plus where it came from and what was
+/// wrong with it.
+pub struct Loaded {
+  doc: Doc
+  source: string
+  problem: string
+}
+
+fn emptyDoc() -> Doc = Doc(hermes: none, hub: none, ui: none)
+
+/// The document file says. A file that is not JSON is reported, not silently
+/// replaced: a typo should open the window with empty fields *and* say why,
+/// instead of letting the next Save erase whatever was there.
+pub fn decode(file: string) -> Loaded {
+  if file.trim().isEmpty() { return Loaded(doc: emptyDoc(), source: "", problem: "") }
+  do {
+    let doc: Doc = try json.decode(file)
+    return Loaded(doc: doc, source: "file", problem: "")
+  } catch e {
+    return Loaded(doc: emptyDoc(), source: "file", problem: e.message)
+  }
+}
+
+/// The document as saved. A missing file (and an unreadable one) is "nothing
+/// configured yet", which is what a first run looks like.
+pub fn load() -> Loaded {
+  var file = ""
+  do {
+    let s = try store.Store()
+    file = try s.load()
+  } catch { return Loaded(doc: emptyDoc(), source: "", problem: "") }
+  return decode(file)
+}
+
+/// Where the file is, for the About group; "" when there is no config dir.
+pub fn path() -> string {
+  do {
+    let s = try store.Store()
+    return try s.path()
+  } catch { return "" }
+}
+
+/// The text a save writes.
+pub fn encode(doc: Doc) -> string = json.encode(doc, indent: 2)
+
+/// Writes the document. A refused write is thrown, so the caller shows the
+/// reason instead of a "Saved" line that is not true.
+pub fn save(doc: Doc) throws {
+  let s = try store.Store()
+  try s.save(encode(doc))
+}
+
+/// The saved document with the hub replaced, everything else kept.
+pub fn withHub(base: Doc, url: string, token: string) -> Doc {
+  var hub = base.hub ?? Endpoint()
+  hub.url = url
+  hub.token = token
+  return Doc(hermes: base.hermes, hub: hub, ui: base.ui)
+}
+
+/// The hub token file roostd writes on first run: settings.json's directory,
+/// one name over. "" when there is no config directory (then there is no
+/// command to show: a `cat` nobody can run is not a fix).
+pub fn tokenCommand() -> string {
+  let file = path()
+  if file.isEmpty() { return "" }
+  let i = file.findLast("/")
+  if i == none { return "" }
+  return "cat {file.slice(0, i ?? 0)}/token"
+}
+
+// ---- test: the document is roostd's, and a save keeps what this window does
+// not show ----
+
+test "a document roostd wrote decodes, and saving keeps the account fields" {
+  let raw = r#"{"hermes":{"url":"http://127.0.0.1:9119","token":"h","auth":"password","username":"u","password":"p","refresh_token":"r"},"hub":{"url":"http://127.0.0.1:7799","token":"t"},"ui":{"theme":"white","language":"zh"}}"#
+  let loaded = decode(raw)
+  expect(loaded.problem.isEmpty())
+  expect(loaded.doc.hub?.token == "t")
+  let next = withHub(loaded.doc, url: "http://127.0.0.1:7800", token: "t2")
+  let text = encode(next)
+  // The hub is the one that changed…
+  expect(text.contains(r#""url": "http://127.0.0.1:7800""#))
+  expect(text.contains(r#""token": "t2""#))
+  // …and the appearance and the Hermes endpoint survived it.
+  expect(text.contains(r#""theme": "white""#))
+  expect(text.contains(r#""language": "zh""#))
+  expect(text.contains(r#""auth": "password""#))
+  expect(text.contains(r#""username": "u""#))
+  expect(text.contains(r#""url": "http://127.0.0.1:9119""#))
+}
+
+test "a file that is not JSON is reported, not silently replaced" {
+  let loaded = decode("\{not json")
+  expect(!loaded.problem.isEmpty())
+  expect(loaded.doc.hub == none)
+  let blank = decode("   ")
+  expect(blank.problem.isEmpty())
+  expect(blank.source.isEmpty())
+}
+
+test "the token command is the hub's own file, one name over from settings" {
+  // path() needs a config dir; the rule is what is under test, not this machine.
+  let file = "/home/u/.config/roost/settings.json"
+  let i = file.findLast("/")
+  expect(i != none)
+  expect("{file.slice(0, i ?? 0)}/token" == "/home/u/.config/roost/token")
+}

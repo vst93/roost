@@ -1,6 +1,8 @@
 import std/json
 import std/os
 import ./net
+import ./config
+import ./views
 
 struct Connection { url: string; token: string }
 struct Session {
@@ -67,10 +69,16 @@ component SessionRow(s: Session) {
 
 component Roost {
   prop loader: async fn(Connection) throws -> [Session] = sessions
-  state draftURL = os.env("ROOST_HUB_URL") ?? "http://127.0.0.1:7777"
-  state draftToken = os.env("ROOST_HUB_TOKEN") ?? ""
+  // The saved document, read once as the window opens. Everything below starts
+  // from it, so a Save in the settings screen is what the list reads next — the
+  // connection is not a second, hand-typed copy of the same values.
+  state loaded = config.load()
+  state doc = loaded.doc
+  state draftURL = os.env("ROOST_HUB_URL") ?? (loaded.doc.hub?.url ?? "http://127.0.0.1:7777")
+  state draftToken = os.env("ROOST_HUB_TOKEN") ?? (loaded.doc.hub?.token ?? "")
   state connection = Connection(url: draftURL, token: draftToken)
   state selected = SessionTarget(id: "", agent: "", title: "")
+  state showSettings = false
   let page = load loader(connection)
 
   Column {
@@ -82,10 +90,25 @@ component Roost {
     Row {
       width: 100%
       align: .center
+      gap: 10
       Text("roost") { font: .largeTitle; grow: 1 }
       Text(tr.channel()) { color: .secondaryLabel }
+      Button(tr.settingsTitle()) {
+        minHeight: 48
+        on press { showSettings = !showSettings }
+      }
     }
-    if !selected.id.isEmpty() {
+    if showSettings {
+      views.SettingsPane(doc, source: loaded.source, problem: loaded.problem) {
+        on done(next) {
+          doc = next
+          draftURL = next.hub?.url ?? ""
+          draftToken = next.hub?.token ?? ""
+          connection = Connection(url: draftURL.trim(), token: draftToken.trim())
+          showSettings = false
+        }
+      }
+    } else if !selected.id.isEmpty() {
       TranscriptPane(connection, selected) { on back { selected = SessionTarget(id: "", agent: "", title: "") } }
     } else {
       Text(tr.subtitle()) { color: .secondaryLabel }
@@ -156,4 +179,90 @@ test "failed refresh removes stale sessions and recovery replaces them" {
   await app.idle()
   app.expect("after")
   app.expectNo(tr.offline())
+}
+
+// ---- test: the three states, the inline help, and a Save that says what
+// happened (fake hub: no network, no file) ----
+
+fn fakeDoc(url: string) -> config.Doc = config.withHub(config.Doc(hermes: none, hub: none, ui: none), url: url, token: "t")
+
+test "each connection field has its explanation under it, and they are on screen" {
+  let app = mount(views.SettingsPane(config.Doc(hermes: none, hub: none, ui: none), source: "", problem: "") {
+    prober: (_, _) => .ok(count: 3)
+    saver: (_) => {}
+  })
+  await app.idle()
+  app.expect(tr.url())
+  app.expect(tr.urlHelp())
+  app.expect(tr.token())
+  app.expect(tr.tokenHelp())
+  app.expect(tr.testIdle())
+}
+
+test "test connection reports each of the three states, and only a failure has a fix" {
+  var state: views.Probe = .ok(count: 12)
+  let app = mount(views.SettingsPane(config.Doc(hermes: none, hub: none, ui: none), source: "", problem: "") {
+    prober: (_, _) => state
+    saver: (_) => {}
+    tokenFix: "cat /home/u/.config/roost/token"
+  })
+  await app.idle()
+  app.tap(tr.testLabel())
+  await app.idle()
+  app.expect(tr.testOk(count: "12"))
+  app.expectNo(tr.copy())
+
+  state = .refused
+  app.tap(tr.testLabel())
+  await app.idle()
+  app.expect(tr.testRefused())
+  app.expect("cat /home/u/.config/roost/token")
+
+  state = .unavailable(command: "roostd serve --agent hermes")
+  app.tap(tr.testLabel())
+  await app.idle()
+  app.expect(tr.testUnavailable())
+  app.expect("roostd serve --agent hermes")
+
+  state = .unreachable
+  app.tap(tr.testLabel())
+  await app.idle()
+  app.expect(tr.testUnreachable())
+  app.expect("roostd serve --agent hermes --listen 127.0.0.1:7799")
+}
+
+test "a save that fails says why, and does not claim it was saved" {
+  let app = mount(views.SettingsPane(config.Doc(hermes: none, hub: none, ui: none), source: "", problem: "") {
+    prober: (_, _) => .ok(count: 1)
+    saver: (_) => { throw Error("/home/u/.config/roost/settings.json: permission denied") }
+  })
+  await app.idle()
+  app.expect(tr.saveIdleText())
+  app.tap(tr.saveLabel())
+  await app.idle()
+  app.expect(tr.saveFailed(reason: "/home/u/.config/roost/settings.json: permission denied"))
+  app.expectNo(tr.savedText(file: "/home/u/.config/roost/settings.json"))
+}
+
+test "a save that works says where, and hands the document back" {
+  var written: config.Doc? = none
+  let app = mount(views.SettingsPane(config.Doc(hermes: none, hub: none, ui: none), source: "", problem: "") {
+    prober: (_, _) => .ok(count: 1)
+    saver: (d) => { written = d }
+  })
+  await app.idle()
+  app.tap(tr.saveLabel())
+  await app.idle()
+  app.expect(tr.savedText(file: config.path()))
+  expect(written != none)
+}
+
+test "a broken settings file is named on screen instead of being replaced" {
+  let app = mount(views.SettingsPane(config.Doc(hermes: none, hub: none, ui: none), source: "file", problem: "unexpected end of JSON") {
+    prober: (_, _) => .ok(count: 1)
+    saver: (_) => {}
+  })
+  await app.idle()
+  app.expect(tr.settingsBroken(reason: "unexpected end of JSON"))
+  app.expect(tr.settingsSource(source: "file"))
 }
