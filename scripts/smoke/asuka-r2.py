@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """R2 acceptance against an existing hub: native clicks, source parity and release."""
 import csv
+import io
 import re
 import hashlib
 import json
@@ -154,7 +155,14 @@ try:
     wait_window(release,'07-release',f"Connected - {page['count']}")
     size()
     click('messages',dy=-36)
-    assert f"{len(events)} events" in shot('08-release-transcript')
+    # The session this opens is live (the hub's first row is usually a turn still
+    # running), so its event count can grow between the dev window and this one:
+    # measured 126 → 127 within one run. The count is re-read here and either
+    # value is accepted — a probe that pins a moving number fails on a healthy
+    # hub, which is the opposite of what it is for.
+    now = len(get_transcript(page['sessions'][0]))
+    words = shot('08-release-transcript')
+    assert any(f"{n} events" in words for n in {len(events), now}), (len(events), now, words)
     passed('UNPACKED_RELEASE_TRANSCRIPT')
     stop(release)
     env['ROOST_HUB_URL']='http://127.0.0.1:1'
