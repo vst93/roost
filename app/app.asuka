@@ -84,6 +84,13 @@ component Roost {
   // connection is not a second, hand-typed copy of the same values.
   state loaded = config.load()
   state doc = loaded.doc
+  // What the connection was last pointed at. A Done that saved nothing must not
+  // move it: the hub can come from ROOST_HUB_URL (a first run, a script), and it
+  // is then not in the file at all — so `next.hub` is none while the window is
+  // plainly connected, and re-pointing the connection at it would drop a working
+  // session to "Offline" (measured in scripts/smoke/asuka-r7.py: the list went
+  // offline the first time this window opened Settings and pressed Done).
+  state savedHub = loaded.doc.hub
   state draftURL = os.env("ROOST_HUB_URL") ?? (loaded.doc.hub?.url ?? "http://127.0.0.1:7777")
   state draftToken = os.env("ROOST_HUB_TOKEN") ?? (loaded.doc.hub?.token ?? "")
   state connection = Connection(url: draftURL, token: draftToken)
@@ -119,9 +126,13 @@ component Roost {
       views.SettingsPane(doc, source: loaded.source, problem: loaded.problem) {
         on done(next) {
           doc = next
-          draftURL = next.hub?.url ?? ""
-          draftToken = next.hub?.token ?? ""
-          connection = Connection(url: draftURL.trim(), token: draftToken.trim())
+          // Only a Save that changed the hub moves the connection.
+          if next.hub != savedHub {
+            savedHub = next.hub
+            draftURL = next.hub?.url ?? ""
+            draftToken = next.hub?.token ?? ""
+            connection = Connection(url: draftURL.trim(), token: draftToken.trim())
+          }
           showSettings = false
         }
       }
