@@ -56,7 +56,21 @@ case "$payload" in
   *) echo "approval-probe: --payload needs delete|scan-budget (got '$payload')" >&2; exit 1 ;;
 esac
 
+# A throwaway HERMES_HOME, not the person's: their own `hermes dashboard` owns
+# this host (Hermes serves one instance per host and refuses a second), and the
+# probe needs a fresh instance with `approvals.mode: ask` to see a card at all.
+# Nothing under ~/.hermes is read or written; the profile is deleted with $tmp.
 tmp=$(mktemp -d)
+mkdir -p "$tmp/home"
+cat >"$tmp/home/config.yaml" <<'YAML'
+approvals:
+  mode: ask
+  timeout: 120
+YAML
+chmod 600 "$tmp/home/config.yaml"
+# Only for the children this script starts. D0 rule 2 is about proxies; this is
+# a home directory for a probe instance, and the person's own stays untouched.
+export HERMES_HOME="$tmp/home"
 cleanup() {
   if [ "$keep" = 1 ]; then
     printf 'kept: hermes pid %s on %s · hub pid %s on %s (tokens in %s)\n' \

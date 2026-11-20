@@ -83,6 +83,10 @@ pub async fn pending(connection: Connection) throws -> [approve.Request] {
 component ApprovalCard(connection: Connection, request: approve.Request) {
   // Injected for the same reason as the pane's: no network under `asuka test`.
   prop answerer: async fn(Connection, string, string) throws -> int = answer
+  // An answer landed: the request is no longer pending in the hub, so the panel
+  // asks again instead of leaving a card that says "Answered" next to the next
+  // request (measured: the card stayed under a turn that had already ended).
+  event answered()
   state progress = approve.Progress()
 
   async fn press(choice: string) {
@@ -91,6 +95,7 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
     do {
       let _ = try await answerer(connection, request.request_id, choice)
       progress = approve.Progress(done: choice)
+      emit answered()
       return
     } catch e {
       progress = approve.Progress(failed: e.message)
@@ -182,7 +187,12 @@ component ApprovalPanel(connection: Connection, session: string) {
     if rows != none && list.isEmpty() && problem.isEmpty() {
       Text(tr.approvalClear()) { font: Font(size: 12); color: .secondaryLabel }
     }
-    for r in list key r.request_id { ApprovalCard(connection, r) { answerer: answerer } }
+    for r in list key r.request_id {
+      ApprovalCard(connection, r) {
+        answerer: answerer
+        on answered() { reads = reads + 1 }
+      }
+    }
     if others > 0 { Text(tr.approvalOtherSession(count: "{others}")) { font: Font(size: 12); color: .secondaryLabel } }
   }
 }
@@ -253,6 +263,32 @@ test "a refused answer says what the hub said and leaves the other labels usable
   await app.idle()
   app.expect(tr.approvalAnswered(choice: "deny"))
   expect(calls == 2)
+}
+
+test "an answer makes the panel read the hub again, so the card does not outlive the request" {
+  var reads = 0
+  var pending = true
+  let app = mount(ApprovalPanel(Connection(url: "http://127.0.0.1:1", token: "t"), "mine") {
+    lister: (_) => {
+      reads += 1
+      return if pending { [waiting("appr-6", "mine", ["once", "deny"])] } else { [] }
+    }
+    answerer: (_, _, _) => {
+      // The hub's own behaviour: an answered request leaves the pending map.
+      pending = false
+      return 200
+    }
+    version: 0
+  })
+  await app.idle()
+  app.expect("rm -rf /tmp/x")
+  app.tap("once")
+  await app.idle()
+  // The card is gone because the hub says so, not because the button hid
+  // itself: `reads` went up and the list came back empty.
+  expect(reads >= 2)
+  app.expectNo("rm -rf /tmp/x")
+  app.expect(tr.approvalClear())
 }
 
 test "a request this window cannot answer says so instead of showing a button" {

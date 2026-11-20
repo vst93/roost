@@ -1,0 +1,13 @@
+{
+  "request_id": "f971cfa7c50748f0a76e5b563f70f229",
+  "session_id": "20261121_014025_23fd83",
+  "kind": "approval",
+  "prompt": "rm -rf roost-r6a-1795196424",
+  "choices": [
+    "once",
+    "session",
+    "always",
+    "deny"
+  ],
+  "since": "2026-11-20T17:42:34.655837134Z"
+}

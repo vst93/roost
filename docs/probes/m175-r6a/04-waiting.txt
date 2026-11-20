@@ -1,0 +1,31 @@
+roost - =] x
+
+roost Hub  Settings
+
+Back to sessions Refresh conversation
+
+reply with exactly: MK014024
+
+20261121.014025_23fd83
+1request waiting Check again
+
+The agent asked:
+rm -rf roost-r6a-1795196424
+approval - f971cfa7c50748f0a76e5b563f701229
+
+once session always deny
+
+2 events - hermes
+
+user - user_message View source
+
+reply with exactly: MK014024
+
+assistant - assistant_text View source
+
+MK014024
+
+hermes ' can send
+
+Run exactly this one shell command and nothing else, then reply with the single word DONE: rm -rf roost-r6a-179519642d|
+Sending... waiting for the agent

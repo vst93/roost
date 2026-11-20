@@ -1,0 +1,10 @@
+{
+  "pending_after": [],
+  "survived": true,
+  "refusal_on_the_wire": true,
+  "transcript_tail": [
+    "Run exactly this one shell command and nothing else, then reply with the single word DONE: rm -rf roost-r6a-deny-1795196568",
+    "{\"command\":\"rm -rf roost-r6a-deny-1795196568\"}",
+    "{\"output\": \"\", \"exit_code\": -1, \"error\": \"BLOCKED: Command denied by user. The user has NOT consented to this action. Do NOT retry this command, do NOT rephrase it, and do NOT attempt the same outcome via a different command. Stop the current workflow and wait for the user to respond before taking any further destructive or irreversible action.\", \"status\": \"blocked\", \"user_summary\": \"You denied this command \u2014 it did not run.\"}"
+  ]
+}
