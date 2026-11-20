@@ -40,6 +40,7 @@ Negative controls, each asserted to go red on the criterion it is meant to hold:
 
 Usage: python3 scripts/smoke/asuka-r10.py
 """
+import io
 import json
 import mimetypes
 import os
@@ -54,6 +55,7 @@ import threading
 import time
 import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from PIL import Image
 
 repo = Path(__file__).resolve().parents[2]
 appdir = Path(os.environ.get('ROOST_R10_APP', str(repo / 'app')))
@@ -325,6 +327,30 @@ try:
             failed('SAVE_WRITES_THIS_BROWSERS_DOCUMENT', 'no Saved line: ' + sheet[-200:])
         p.screenshot(path=str(shots / '04-settings.png'))
         passed('SAVE_WRITES_THIS_BROWSERS_DOCUMENT', 'roost.settings, {0} bytes'.format(len(stored)))
+
+        # The theme picker writes the same document (app/theme's own save), so it
+        # is the second proof that the web store is the browser's — measured by
+        # pixels, not by the file: a black window's body is ~15, a white one ~245.
+        def mean_light(page):
+            data = page.screenshot()
+            from PIL import Image
+            import io as _io
+            im = Image.open(_io.BytesIO(data)).convert('L')
+            px = list(im.getdata())
+            return sum(px) / len(px)
+
+        black = mean_light(p)
+        p.locator('button', has_text=re.compile(r'^(White|白)$')).first.click()
+        p.wait_for_timeout(900)
+        white = mean_light(p)
+        if not (black < 80 and white > 180):
+            failed('THE_THEME_PICKER_WRITES_TOO', 'black={0:.0f} white={1:.0f}'.format(black, white))
+        p.screenshot(path=str(shots / '04b-white-theme.png'))
+        p.locator('button', has_text=re.compile(r'^(Black|黑)$')).first.click()
+        p.wait_for_timeout(700)
+        p.screenshot(path=str(shots / '04c-black-again.png'))
+        passed('THE_THEME_PICKER_WRITES_TOO',
+               'body {0:.0f} -> {1:.0f} -> back'.format(black, white))
 
         # A reload is not a first run: the document is read back.
         p.locator('button', has_text=re.compile(r'^(Done|完成)$')).first.click()
