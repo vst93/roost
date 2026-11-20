@@ -55,4 +55,17 @@ roost_response roost_approve(const char *base, const char *token, const char *id
 // that the turn is already over — the transcript is what says that.
 roost_response roost_interrupt(const char *base, const char *token, const char *id,
                               bool (*cancelled)(void *), void *context);
+// roost_clarify answers a clarify request: POST <base>/api/v1/approvals/{id}
+// {"answers": {qid: text}}. `answers` must already be a JSON object; anything
+// else is refused locally (invalid_answers) rather than sent as a body the hub
+// will reject.
+roost_response roost_clarify(const char *base, const char *token, const char *id,
+                            const char *answers,
+                            bool (*cancelled)(void *), void *context);
+// roost_value answers a sudo/secret prompt: POST <base>/api/v1/approvals/{id}
+// {"value": …}. The value is JSON-escaped here; an empty one is refused
+// (invalid_text), because the service reads an empty value as "skip".
+roost_response roost_value(const char *base, const char *token, const char *id,
+                          const char *text,
+                          bool (*cancelled)(void *), void *context);
 #endif

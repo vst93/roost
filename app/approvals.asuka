@@ -53,6 +53,31 @@ pub async fn answer(connection: Connection, id: string, choice: string) throws -
   throw Error(tr.approvalFailed(reason: "{response.status}"))
 }
 
+/// One clarify answer, over the hub: `{"answers": {qid: text}}`. Injected for
+/// the same reason as `answer`: no network under `asuka test`.
+pub async fn replyClarify(connection: Connection, id: string, answers: string) throws -> int {
+  if connection.url.isEmpty() || connection.token.isEmpty() { throw Error(tr.idle()) }
+  if id.isEmpty() { throw Error(tr.invalidTarget()) }
+  var response = net.Response(status: 0, body: "")
+  do {
+    let transport = try net.Transport()
+    response = try await transport.clarify(connection.url, connection.token, id, answers)
+  } catch e {
+    if e.message == "invalid_url" { throw Error(tr.invalidURL()) }
+    if e.message == "invalid_token" { throw Error(tr.invalidToken()) }
+    if e.message == "invalid_target" { throw Error(tr.invalidTarget()) }
+    if e.message == "invalid_answers" { throw Error(tr.clarifyFailed(reason: "invalid_answers")) }
+    if e.message == "too_large" { throw Error(tr.large()) }
+    throw Error(tr.network())
+  }
+  if response.status == 200 { return 200 }
+  if response.status == 401 { throw Error(tr.unauthorized()) }
+  if response.status == 404 { throw Error(tr.clarifyFailed(reason: "404 · this question is no longer waiting")) }
+  if response.status == 501 { throw Error(tr.approvalForbidden()) }
+  if response.status == 503 { throw Error(tr.unavailable()) }
+  throw Error(tr.clarifyFailed(reason: "{response.status}"))
+}
+
 /// One pending request, read over the hub. 501 is not an error here: it is the
 /// hub saying this adapter has no approval surface, which is a fact the panel
 /// prints (the alternative — an empty list — would read as "nothing waiting").
@@ -76,6 +101,121 @@ pub async fn pending(connection: Connection) throws -> [approve.Request] {
   if response.status == 501 { throw Error(tr.approvalForbidden()) }
   if response.status == 503 { throw Error(tr.unavailable()) }
   throw Error(tr.httpError(status: "{response.status}"))
+}
+
+/// A clarify: one field per question, the service's choices as pick-one rows,
+/// and one Answer button that sends `{"answers": {qid: text}}`.
+///
+/// Why the choices are buttons *and* a text field per question: Hermes' clarify
+/// tool offers up to four labels and always allows a typed "Other"
+/// (`tools/clarify_tool.py`), so a screen that only drew the labels would make
+/// the free-text row unreachable. The label travels verbatim; the service strips
+/// its own "(Recommended)" suffix when it reads the answer.
+component ClarifyFields(request: approve.Request, questions: [approve.Question]) {
+  // (id, JSON body) — the whole body, so the test can read what would be sent.
+  prop answerer: async fn(string, string) throws -> int
+  event answered()
+  state draft = approve.Draft()
+  // One text per question, keyed by the service's id: a TextField binds a state
+  // path, and a map entry is not one (`can't bind this`). The two are kept in
+  // step by `sync`, which is the only writer.
+  state typed: [string: string] = [:]
+  state sending = false
+  state status = ""
+  state ok = false
+
+  /// Copies what the fields hold into the draft the body is built from.
+  fn sync() {
+    var next = approve.Draft()
+    for q in questions {
+      let text = typed[q.id] ?? ""
+      if !text.trim().isEmpty() { next = approve.put(next, q.id, text) }
+    }
+    draft = next
+  }
+
+  async fn submit() {
+    if sending || !approve.sendable(request, draft) { return }
+    sending = true
+    status = ""
+    do {
+      let _ = try await answerer(request.request_id, approve.answerBody(draft))
+      status = tr.clarifyAnswered()
+      ok = true
+      sending = false
+      emit answered()
+      return
+    } catch e {
+      status = e.message
+      ok = false
+    }
+    sending = false
+  }
+
+  Column {
+    width: 100%
+    align: .start
+    gap: 10
+    for (i, q) in questions.enumerated() key q.id {
+      Column {
+        width: 100%
+        align: .start
+        gap: 6
+        Text("{i + 1}. {q.question}") { font: .headline; lines: 4 }
+        if !q.choices.isEmpty() {
+          Text(tr.clarifyPickOne()) { font: Font(size: 12); color: .secondaryLabel }
+          Row {
+            width: 100%
+            gap: 8
+            wrap: true
+            for label in approve.choiceLabels(q) key label {
+              Button(label) {
+                minHeight: 48
+                variant: if approve.picked(draft, q.id) == label { .filled } else { .plain }
+                on press {
+                  typed[q.id] = label
+                  sync()
+                }
+              }
+            }
+          }
+        }
+        // Not `bind`: a map entry is not a state path (only vars, state and
+        // their fields/elements are). The field reports its text and `sync`
+        // records it, which is the same thing one step longer.
+        TextField {
+          text: typed[q.id] ?? ""
+          placeholder: tr.clarifyTypeAnswer()
+          width: 100%
+          minHeight: 44
+          on change(t) {
+            typed[q.id] = t
+            sync()
+          }
+        }
+      }
+    }
+    Row {
+      width: 100%
+      align: .center
+      gap: 10
+      wrap: true
+      Button(if sending { tr.clarifySending() } else { tr.clarifyAnswer() }) {
+        variant: .filled
+        minHeight: 48
+        disabled: sending || !approve.sendable(request, draft)
+        on press { await submit() }
+      }
+      if !status.isEmpty() {
+        Text(status) {
+          grow: 1
+          lines: 3
+          font: Font(size: 12)
+          color: if ok { .green } else { .red }
+        }
+      }
+    }
+  }
 }
 
 /// One request's row: the service's prompt, one button per offered label, and
@@ -126,6 +266,10 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
             on press { await press(label) }
           }
         }
+      }
+      .clarify(_, questions) => ClarifyFields(request, questions) {
+        answerer: (id, body) => try await answerer(connection, id, body)
+        on answered() { emit answered() }
       }
       .text(_) => Text(tr.approvalCannotAnswer()) { font: Font(size: 12); color: .secondaryLabel; lines: 3 }
       .open(_) => Text(tr.approvalCannotAnswer()) { font: Font(size: 12); color: .secondaryLabel; lines: 3 }
@@ -318,4 +462,103 @@ test "nothing waiting is said as a fact, and a failed read clears the cards" {
   await app.idle()
   app.expect(tr.network())
   app.expectNo(tr.approvalClear())
+}
+
+// ---- clarify: the panel's own behaviour, without a network ----
+
+fn asking(id: string, session: string, questions: [approve.Question]) -> approve.Request =
+  approve.Request(request_id: id, session_id: session, kind: "clarify",
+                  prompt: "{questions.count()} questions", questions: questions)
+
+test "a clarify shows one field per question with the service's choices as pick-one rows" {
+  let app = mount(ApprovalPanel(Connection(url: "http://127.0.0.1:1", token: "t"), "mine") {
+    lister: (_) => [asking("c-1", "mine", [
+      approve.Question(id: "q1", question: "which deployment target?", choices: ["staging", "production (Recommended)"]),
+      approve.Question(id: "q2", question: "what release tag?"),
+    ])]
+    answerer: (_, _, _) => 200
+    version: 0
+  })
+  await app.idle()
+  // Both questions, both ids' questions visible, and the service's labels kept
+  // verbatim (including the recommendation, which a person also sees in the
+  // agent's own terminal).
+  // The index is part of the label, and the label is what is on screen: a test
+  // that matched only the question's words would pass on a screen that showed
+  // them in an order nobody could follow.
+  app.expect("1. which deployment target?")
+  app.expect("2. what release tag?")
+  app.expect("staging")
+  app.expect("production (Recommended)")
+  // Nothing answered yet: the Answer button cannot be pressed.
+  app.expect(tr.clarifyAnswer())
+}
+
+test "answering a clarify sends the service's ids, not the question words" {
+  var sent: [string] = []
+  let app = mount(ApprovalPanel(Connection(url: "http://127.0.0.1:1", token: "t"), "mine") {
+    lister: (_) => [asking("c-2", "mine", [
+      approve.Question(id: "q1", question: "which target?", choices: ["staging", "production"]),
+      approve.Question(id: "q2", question: "what tag?"),
+    ])]
+    answerer: (_, id, body) => {
+      sent.push("{id} {body}")
+      return 200
+    }
+    version: 0
+  })
+  await app.idle()
+  app.tap("staging")
+  await app.idle()
+  app.tap(tr.clarifyAnswer())
+  await app.idle()
+  // The picked label went as q1's answer, keyed by the service's id.
+  expect(sent.count() == 1)
+  expect(sent[0] == r#"c-2 {"q1":"staging"}"#)
+  app.expect(tr.clarifyAnswered())
+}
+
+test "a refused clarify keeps the panel usable and says what the hub said" {
+  var calls = 0
+  let app = mount(ApprovalPanel(Connection(url: "http://127.0.0.1:1", token: "t"), "mine") {
+    lister: (_) => [asking("c-3", "mine", [approve.Question(id: "q1", question: "why?")])]
+    answerer: (_, _, _) => {
+      calls += 1
+      throw Error(tr.clarifyFailed(reason: "404 · this question is no longer waiting"))
+    }
+    version: 0
+  })
+  await app.idle()
+  // An open question is answered by typing, which the field reports.
+  app.type("because the build broke", into: tr.clarifyTypeAnswer())
+  await app.idle()
+  app.tap(tr.clarifyAnswer())
+  await app.idle()
+  app.expect(tr.clarifyFailed(reason: "404 · this question is no longer waiting"))
+  expect(calls == 1)
+  // The typed answer is still on screen: a failed send must not lose it.
+  app.expect("because the build broke")
+}
+
+test "a clarify with no answered question cannot be sent" {
+  var calls = 0
+  let app = mount(ApprovalPanel(Connection(url: "http://127.0.0.1:1", token: "t"), "mine") {
+    lister: (_) => [asking("c-4", "mine", [approve.Question(id: "q1", question: "which?", choices: ["a", "b"])])]
+    answerer: (_, _, _) => {
+      calls += 1
+      return 200
+    }
+    version: 0
+  })
+  await app.idle()
+  // Disabled: a body with no answers is a request the hub 400s. Asserted on the
+  // rule rather than by tapping a disabled control (`asuka test` refuses to tap
+  // one, which is the same fact stated by the harness).
+  expect(!approve.sendable(asking("c-4", "mine", [approve.Question(id: "q1", question: "which?")]), approve.Draft()))
+  expect(calls == 0)
+  app.tap("b")
+  await app.idle()
+  app.tap(tr.clarifyAnswer())
+  await app.idle()
+  expect(calls == 1)
 }

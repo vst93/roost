@@ -139,7 +139,7 @@ static char *json_escape(const char *s) {
 enum {
     KIND_SESSIONS = 0, KIND_TRANSCRIPT = 1, KIND_HEALTH = 2, KIND_SEND = 3,
     KIND_AGENTS = 4, KIND_EVENTS = 5, KIND_APPROVALS = 6, KIND_APPROVE = 7,
-    KIND_INTERRUPT = 8,
+    KIND_INTERRUPT = 8, KIND_CLARIFY = 9, KIND_VALUE = 10,
 };
 
 // EVENT_WAIT_MAX_MS bounds one events connection. A batch is a connection, so
@@ -155,6 +155,18 @@ static bool choice_ok(const char *choice) {
     if (!choice) return false;
     return !strcmp(choice, "once") || !strcmp(choice, "session") ||
            !strcmp(choice, "always") || !strcmp(choice, "deny");
+}
+
+// answers_ok is the shape of a clarify body's payload: a JSON object and
+// nothing else. The window builds it (app/approve `answerBody`), and a caller
+// that hands this a list, a string or an empty body is a client bug the hub
+// would answer 400 for.
+static bool answers_ok(const char *answers) {
+    if (!answers) return false;
+    size_t n = strlen(answers);
+    if (n < 3 || n > TEXT_LIMIT) return false;
+    if (answers[0] != '{' || answers[n - 1] != '}') return false;
+    return true;
 }
 
 typedef struct {
@@ -214,6 +226,35 @@ static roost_response exchange(const call_args *q,
         payload = malloc(1);
         if (!payload) goto done;
         payload[0] = 0;
+    } else if (q->kind == KIND_CLARIFY || q->kind == KIND_VALUE) {
+        // Both answer the same route; what differs is the body's key. The id is
+        // segment-checked and escaped like every other id.
+        result.error = "invalid_target";
+        if (!segment_ok(q->id)) goto done;
+        escaped_id = curl_easy_escape(NULL, q->id, 0);
+        if (!escaped_id) goto done;
+        snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/approvals/%s", (int)n, path, escaped_id);
+        if (q->kind == KIND_CLARIFY) {
+            result.error = "invalid_answers";
+            if (!answers_ok(q->text)) goto done;
+            size_t need = strlen(q->text) + 14;
+            payload = malloc(need);
+            if (!payload) goto done;
+            snprintf(payload, need, "{\"answers\":%s}", q->text);
+        } else {
+            // An empty value already means "skip" on the wire (internal/hub
+            // handleApprovalAnswer), so a caller sending one is answering
+            // nothing: refuse it here instead of sending a skip.
+            result.error = "invalid_text";
+            if (!q->text || !*q->text || strlen(q->text) > TEXT_LIMIT) goto done;
+            char *quoted = json_escape(q->text);
+            if (!quoted) goto done;
+            size_t need = strlen(quoted) + 16;
+            payload = malloc(need);
+            if (!payload) { free(quoted); goto done; }
+            snprintf(payload, need, "{\"value\":\"%s\"}", quoted);
+            free(quoted);
+        }
     } else if (q->kind == KIND_APPROVE) {
         // The request id goes in the route, so it is escaped and segment-checked
         // like any other id: an id that would escape its segment is refused
@@ -385,6 +426,20 @@ roost_response roost_events(const char *base, const char *token, long last_id,
                    .last_id = last_id < 0 ? 0 : last_id, .wait_ms = wait_ms};
     if (q.wait_ms < EVENT_WAIT_MIN_MS) q.wait_ms = EVENT_WAIT_MIN_MS;
     if (q.wait_ms > EVENT_WAIT_MAX_MS) q.wait_ms = EVENT_WAIT_MAX_MS;
+    return exchange(&q, cancelled, context);
+}
+roost_response roost_clarify(const char *base, const char *token, const char *id,
+                            const char *answers,
+                            bool (*cancelled)(void *), void *context) {
+    call_args q = {.base = base, .token = token, .id = id, .text = answers,
+                   .kind = KIND_CLARIFY};
+    return exchange(&q, cancelled, context);
+}
+roost_response roost_value(const char *base, const char *token, const char *id,
+                          const char *text,
+                          bool (*cancelled)(void *), void *context) {
+    call_args q = {.base = base, .token = token, .id = id, .text = text,
+                   .kind = KIND_VALUE};
     return exchange(&q, cancelled, context);
 }
 roost_response roost_interrupt(const char *base, const char *token, const char *id,

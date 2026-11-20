@@ -40,4 +40,13 @@ pub native interface Transport {
   // It carries no text on purpose — the point is to make the agent stop, not to
   // say something (internal/hub handleInterrupt).
   async fn interrupt(base: string, token: string, id: string) -> Response
+  // POST /api/v1/approvals/{id} {"answers": {qid: text}}: the clarify answer.
+  // `answers` is a JSON *object* built by the window (app/approve), and the
+  // transport refuses anything that is not one before a request is made — the
+  // hub would answer 400 for a body it cannot read, and this window would then
+  // be explaining a status it caused itself.
+  async fn clarify(base: string, token: string, id: string, answers: string) -> Response
+  // POST /api/v1/approvals/{id} {"value": …}: the one-string prompts (sudo,
+  // secret). The value is escaped here and never echoed into an error.
+  async fn value(base: string, token: string, id: string, text: string) -> Response
 }

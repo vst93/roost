@@ -33,19 +33,36 @@ pub struct Request {
   prompt: string = ""
   choices: [string] = []
   wants_value: bool = false
+  // A clarify's questions, with the ids an answer must carry. Without them a
+  // client can see the question but not answer it.
+  questions: [Question] = []
   since: string = ""
 }
 
 pub struct Page { approvals: [Request]?; count: int? }
+
+/// One clarify question as the hub sends it (internal/proto Question). `id` is
+/// the service's `qid`: an answer is `{qid: text}`, so a client that renames or
+/// reorders the questions still answers the right one.
+pub struct Question {
+  id: string = ""
+  question: string = ""
+  choices: [string] = []
+  multi_select: bool = false
+}
 
 /// What this window can do with one request. The three cases are the three
 /// sentences the panel can honestly print.
 pub enum Ask {
   // A choice the service offered: one button per label.
   choose(request: Request, labels: [string])
-  // A question whose answer is text (clarify / sudo / secret): the panel has
-  // no field for it yet, and saying so is the whole point of this case.
+  // A question whose answer is one string and carries no per-question id
+  // (sudo / secret): the panel has no field for it, and saying so is the whole
+  // point of this case.
   text(request: Request)
+  // A clarify: one field per question, choices offered where the service
+  // offered them, ids carried verbatim so the answer lands on the right one.
+  clarify(request: Request, questions: [Question])
   // Nothing this window can send: the request carries no choices and no value
   // slot, so the only honest line is "open the agent's own window".
   open(request: Request)
@@ -73,6 +90,10 @@ pub fn forSession(list: [Request], session: string) -> [Request] {
 
 /// What the panel offers for one request (rule 1 and 2 above).
 pub fn ask(r: Request) -> Ask {
+  // A clarify is answerable *here*: it carries per-question ids and optional
+  // choices, which is exactly what the panel's fields are for (R6b). A value
+  // prompt (sudo/secret) is one string and is not a clarify — it stays text.
+  if r.kind == "clarify" && !r.questions.isEmpty() { return .clarify(r, r.questions) }
   if r.wants_value { return .text(r) }
   if r.choices.isEmpty() { return .open(r) }
   // The service's labels, in the service's order. `session` and `always` are
@@ -195,4 +216,134 @@ test "the empty state is a fact about the channel, and several requests are coun
   expect(summary(0) == "none")
   expect(summary(1) == "one")
   expect(summary(3) == "3")
+}
+
+// ---- clarify: the answer body, and what a question is worth sending ----
+
+/// A clarify's answer in progress: one text per question id. A question the
+/// person did not answer stays out of the body, so the service's own "skipped"
+/// is what happens — an empty string would read as an answer that says nothing.
+pub struct Draft {
+  answers: [string: string] = [:]
+}
+
+/// What the person picked for one question, if anything.
+pub fn picked(d: Draft, id: string) -> string = d.answers[id] ?? ""
+
+/// Records one answer. The id is the service's, so a rename of the question's
+/// words never moves the answer.
+pub fn put(d: Draft, id: string, text: string) -> Draft {
+  var next = d
+  let trimmed = text.trim()
+  if trimmed.isEmpty() {
+    // Clearing a field removes the answer: sending "" would be "answered with
+    // nothing", which the service reads differently from "skipped".
+    var kept: [string: string] = [:]
+    for k in next.answers.keys() {
+      if k != id { kept[k] = next.answers[k] ?? "" }
+    }
+    next.answers = kept
+    return next
+  }
+  next.answers[id] = trimmed
+  return next
+}
+
+/// Whether the body may be sent: at least one answered question, and every id
+/// it carries is one the service asked (rule 1, applied to questions).
+pub fn sendable(r: Request, d: Draft) -> bool {
+  if d.answers.isEmpty() { return false }
+  for q in r.questions {
+    if d.answers[q.id] != none { continue }
+  }
+  for id in d.answers.keys() {
+    var known = false
+    for q in r.questions {
+      if q.id == id { known = true }
+    }
+    if !known { return false }
+  }
+  return true
+}
+
+/// The `answers` object the hub's route takes, as JSON text. Keys are the
+/// service's ids; values are what the person typed or picked, verbatim.
+pub fn answerBody(d: Draft) -> string {
+  var map: [string: string] = [:]
+  for id in d.answers.keys() {
+    map[id] = d.answers[id] ?? ""
+  }
+  return json.encode(map)
+}
+
+/// The choices a question offers, with the service's own "(Recommended)" label
+/// left on: it is what a person reads in the agent's terminal too, and stripping
+/// it here would make this screen disagree with that one. The *answer* strips it
+/// on the service's side (`strip_recommended`), so the label never travels back.
+pub fn choiceLabels(q: Question) -> [string] = q.choices
+
+test "a clarify is answerable here, a value prompt is not" {
+  let questions = [
+    Question(id: "q1", question: "which target?", choices: ["staging", "production (Recommended)"]),
+    Question(id: "q2", question: "what tag?"),
+  ]
+  let r = Request(request_id: "c-1", session_id: "s", kind: "clarify", prompt: "2 questions",
+                  questions: questions)
+  match ask(r) {
+    .clarify(_, qs) => {
+      expect(qs.count() == 2)
+      expect(qs[0].id == "q1")
+      expect(qs[1].choices.isEmpty())
+    }
+    _ => expect(false)
+  }
+  // The label stays for reading, and the id — not the words — is what an answer
+  // carries.
+  expect(choiceLabels(questions[0])[1] == "production (Recommended)")
+  // sudo/secret: one string, no per-question ids.
+  match ask(Request(request_id: "v-1", session_id: "s", kind: "sudo", prompt: "rm -rf x", wants_value: true)) {
+    .text(_) => expect(true)
+    _ => expect(false)
+  }
+  // A clarify with no ids cannot be answered by id, so it is not answerable.
+  match ask(Request(request_id: "c-2", session_id: "s", kind: "clarify", prompt: "?")) {
+    .open(_) => expect(true)
+    _ => expect(false)
+  }
+}
+
+test "the answer body carries the service's ids and only answered questions" {
+  let r = Request(request_id: "c-1", session_id: "s", kind: "clarify", prompt: "2 questions",
+                  questions: [
+                    Question(id: "q1", question: "which target?", choices: ["staging", "production"]),
+                    Question(id: "q2", question: "what tag?"),
+                  ])
+  var d = Draft()
+  // Nothing answered: not sendable (an empty body is a request the hub 400s).
+  expect(!sendable(r, d))
+  d = put(d, "q1", "staging")
+  expect(sendable(r, d))
+  expect(answerBody(d) == r#"{"q1":"staging"}"#)
+  d = put(d, "q2", "  v1.2.3  ")
+  expect(answerBody(d) == r#"{"q1":"staging","q2":"v1.2.3"}"#)
+  // Clearing one removes it rather than sending "".
+  d = put(d, "q2", "")
+  expect(answerBody(d) == r#"{"q1":"staging"}"#)
+  expect(picked(d, "q2").isEmpty())
+  expect(picked(d, "q1") == "staging")
+  // An id the service never asked is not sendable: it would be an answer to
+  // nothing, and the hub would carry it back as an unknown question.
+  expect(!sendable(r, put(Draft(), "q9", "made up")))
+}
+
+test "an answer with a quote or a newline survives the body" {
+  let r = Request(request_id: "c-1", session_id: "s", kind: "clarify", prompt: "1 question",
+                  questions: [Question(id: "q1", question: "why?")])
+  let d = put(Draft(), "q1", "because \"it\" is\non two lines")
+  let body = answerBody(d)
+  // The body is JSON, so the quote and the newline are escaped rather than
+  // breaking the request — and the decoded value is the text that was typed.
+  let back: [string: string] = try json.decode<[string: string]>(body)
+  expect(back["q1"] == "because \"it\" is\non two lines")
+  expect(sendable(r, d))
 }

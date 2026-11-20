@@ -89,5 +89,12 @@
   "stopOk": "The service accepted the stop. The transcript says when the turn really ended.",
   "stopRefused": "The hub refused the stop: {reason}",
   "stopUnsupported": "This adapter cannot interrupt a turn (the hub says so); open the agent's own window to stop it.",
-  "stopUnconfirmed": "roost cannot stop a turn on this adapter."
+  "stopUnconfirmed": "roost cannot stop a turn on this adapter.",
+  "clarifyAnswer": "Answer",
+  "clarifySending": "Sending your answers…",
+  "clarifyAnswered": "Answers sent.",
+  "clarifyFailed": "The hub refused the answers: {reason}",
+  "clarifyPickOne": "Pick one or type your own:",
+  "clarifyTypeAnswer": "Your answer",
+  "clarifyRecommended": "recommended"
 }

@@ -89,5 +89,12 @@
   "stopOk": "服务已接受停止请求；这一轮什么时候真的结束，以正文为准。",
   "stopRefused": "hub 拒绝了停止请求：{reason}",
   "stopUnsupported": "这个适配器不能中断轮次（hub 说的）；要停请打开 agent 自己的窗口。",
-  "stopUnconfirmed": "roost 在这个适配器上停不了轮次。"
+  "stopUnconfirmed": "roost 在这个适配器上停不了轮次。",
+  "clarifyAnswer": "提交答案",
+  "clarifySending": "正在提交…",
+  "clarifyAnswered": "答案已提交。",
+  "clarifyFailed": "hub 拒绝了这次回答：{reason}",
+  "clarifyPickOne": "选一个，或自己填：",
+  "clarifyTypeAnswer": "你的回答",
+  "clarifyRecommended": "推荐"
 }
