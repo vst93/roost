@@ -153,7 +153,7 @@ J=/tmp/roost-asuka-v2-close-20261120-i0_8myon
 | R7 | 黑/白/灰与容器材质：色板 / 玻璃 / 持久化 ✅ [M178](M178-R7.md)；四态与切换耗时 ⏳ | 三主题主文 ≥7:1、次文 ≥4.5:1（✅ 16.83 / 18.88 / 12.10 与 7.58 / 6.63 / 7.96，测试钉住）、切换并持久化（✅ 当帧重绘 + `ui.theme` + 重启保持，解包 release 同验）。**同控件四态只做了 hover**，pressed / selected / focus 未逐控件补；**切换耗时未单独测**；真玻璃缺口已如实标明（Linux GTK 不模糊）。 |
 | R8 | 全量 zh/en ✅ [M179](M179-R8.md) | 两份目录 110 条一一对应（`asuka-copy.py` 门禁：键集/占位符/中文列真有中文）+ 上屏硬编码扫描（18 条夹具，去牙验证过）；设置页 Appearance 下的语言组，**切换当帧整窗生效**、`ui.language` 落盘、重启保持、首次启动跟随系统且**不写文件**（真 GTK 七项 PASS，含解包 release 双向切换）。**欠**：窄窗两语言、RTL、`zh-Hant` 落格、Web/Android 同源未跑。 |
 | R9 | Android 主流程 | 模拟器连 hub→读→发→回复，48dp、SafeArea、系统栏、恢复连接逐项实测。 |
-| R10 | Web 主流程 | 真浏览器同一闭环，origin/CORS、配置持久化、401、续接；不依赖 os.env。 |
+| R10 | Web 主流程 ✅ [M180](M180-R10.md) | 真 Chromium + 真 hub + 真模型：列表/正文/发送/回复四步逐字对拍（含 hub 侧事件数），`localStorage` 持久化 + 刷新后仍连、401/不可达/地址无效三态、393×852 窄屏、零页面错误（`asuka-r10.py` 15 项 + 3 个负对照）。**欠**：Firefox/Safari、Web 上的增量流式与掉线续接、审批/clarify/Stop 真请求。 |
 
 双接 herdr 的通道标识、显式选择和 workspace 硬校验必须随对应 adapter 保持。
 macOS/Windows/iOS 需各自平台演示轮，不能由 Linux/Android 推断完成。最终替换产品入口前重跑 F1–F6 真证据，并写清未回归范围。
