@@ -83,5 +83,11 @@
   "approvalFailed": "hub 拒绝了这次回答：{reason}",
   "approvalRefresh": "再看一次",
   "approvalForbidden": "hub 说这个适配器不能列待回答的请求。",
-  "approvalOtherSession": "还有 {count} 个请求在别的会话里"
+  "approvalOtherSession": "还有 {count} 个请求在别的会话里",
+  "stopLabel": "停掉这一轮",
+  "stopConfirm": "正在停…",
+  "stopOk": "服务已接受停止请求；这一轮什么时候真的结束，以正文为准。",
+  "stopRefused": "hub 拒绝了停止请求：{reason}",
+  "stopUnsupported": "这个适配器不能中断轮次（hub 说的）；要停请打开 agent 自己的窗口。",
+  "stopUnconfirmed": "roost 在这个适配器上停不了轮次。"
 }

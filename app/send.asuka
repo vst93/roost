@@ -27,6 +27,11 @@ struct AgentInfo {
   // Tri-state on purpose: none is "the hub did not get to ask the adapter",
   // which is not the same claim as false.
   send: bool? = none
+  // Same tri-state, for the other write: whether this adapter can be told to
+  // stop the turn it is running (internal/hub CapInterrupt). A composer without
+  // this bit is a conversation that can be started and not stopped, and saying
+  // so is better than a Stop button that would 501.
+  interrupt: bool? = none
   runtime: string = ""
   error: string = ""
 }
@@ -61,6 +66,18 @@ async fn agentsOf(connection: Connection) throws -> [AgentInfo] {
   do { page = try json.decode<AgentsPage>(response.body) }
   catch { throw Error(tr.invalidData()) }
   return page.agents ?? throw Error(tr.invalidData())
+}
+
+/// Whether `name` can be told to stop. Same three answers as `writableFrom`,
+/// and the same rule: an adapter the hub did not describe gets no Stop button.
+pub fn interruptibleFrom(list: [AgentInfo], name: string) -> Writable {
+  for a in list {
+    if a.name != name { continue }
+    if !a.error.isEmpty() { return .unknown(reason: a.error) }
+    let can = a.interrupt ?? false
+    return if can { .yes } else { .no }
+  }
+  return .unknown(reason: tr.channelUnknown(agent: name))
 }
 
 /// Whether `name` can take a prompt, from what the hub said about it. An
@@ -121,6 +138,89 @@ pub async fn sendTurn(connection: Connection, target: SessionTarget, text: strin
   if response.status == 504 { throw Error(tr.sendTimeout()) }
   if said.isEmpty() { throw Error(tr.httpError(status: "{response.status}")) }
   throw Error(tr.sendFailed(reason: "{response.status} · {said}"))
+}
+
+/// Stop the turn this session is running. Returns the hub's status on success
+/// and a sentence naming what went wrong otherwise; a 200 is the *service
+/// accepting* the stop, not the turn being over (the transcript says that).
+pub async fn stopTurn(connection: Connection, target: SessionTarget) throws -> int {
+  if connection.url.isEmpty() || connection.token.isEmpty() { throw Error(tr.idle()) }
+  if target.id.isEmpty() { throw Error(tr.invalidTarget()) }
+  var response = net.Response(status: 0, body: "")
+  do {
+    let transport = try net.Transport()
+    response = try await transport.interrupt(connection.url, connection.token, target.id)
+  } catch e {
+    if e.message == "invalid_url" { throw Error(tr.invalidURL()) }
+    if e.message == "invalid_token" { throw Error(tr.invalidToken()) }
+    if e.message == "invalid_target" { throw Error(tr.invalidTarget()) }
+    if e.message == "too_large" { throw Error(tr.large()) }
+    throw Error(tr.network())
+  }
+  if response.status == 200 { return 200 }
+  if response.status == 401 { throw Error(tr.unauthorized()) }
+  if response.status == 404 { throw Error(tr.stopRefused(reason: "404 · this session is not known to the hub")) }
+  if response.status == 501 { throw Error(tr.stopUnsupported()) }
+  if response.status == 503 { throw Error(tr.unavailable()) }
+  throw Error(tr.stopRefused(reason: "{response.status}"))
+}
+
+/// The Stop control: one button, and the sentence that says what the hub did
+/// with it. It is a separate component from the composer because a turn can be
+/// running without anything being typed, and because the two writes have
+/// different answers (a send is the turn; a stop is only the request to end it).
+component StopControl(connection: Connection, target: SessionTarget) {
+  // Injectable for the same reason as the composer's: no network under
+  // `asuka test`.
+  prop stopper: async fn(Connection, SessionTarget) throws -> int = stopTurn
+  // Bumped by the pane when a turn starts (`streaming` in app/live.asuka): a
+  // Stop button is only honest while there is something to stop, and the pane
+  // knows that from the feed rather than from a guess about the last send.
+  prop running: bool
+  state stopping = false
+  state status = ""
+  state ok = false
+
+  async fn press() {
+    if stopping { return }
+    stopping = true
+    status = ""
+    do {
+      let _ = try await stopper(connection, target)
+      // "The service accepted it", not "the turn is over": the transcript is
+      // what says when the turn really ended, and this line must not claim it.
+      status = tr.stopOk()
+      ok = true
+      stopping = false
+      return
+    } catch e {
+      status = e.message
+      ok = false
+    }
+    stopping = false
+  }
+
+  if running {
+    Row {
+      width: 100%
+      align: .center
+      gap: 10
+      wrap: true
+      Button(if stopping { tr.stopConfirm() } else { tr.stopLabel() }) {
+        minHeight: 48
+        disabled: stopping
+        on press { await press() }
+      }
+      if !status.isEmpty() {
+        Text(status) {
+          grow: 1
+          lines: 3
+          font: Font(size: 12)
+          color: if ok { .green } else { .red }
+        }
+      }
+    }
+  }
 }
 
 /// The composer. It owns the draft and the in-flight state; the pane that holds
@@ -194,4 +294,72 @@ component Composer(target: SessionTarget) {
       }
     }
   }
+}
+
+// ---- tests: the stop's own answers, and who is offered the button ----
+
+fn capsInterrupt() -> [AgentInfo] = [AgentInfo(name: "hermes", primary: true, send: true, interrupt: true)]
+fn capsNoInterrupt() -> [AgentInfo] = [AgentInfo(name: "hermes", primary: true, send: true, interrupt: false)]
+
+test "stop is offered only where the hub says a turn can be interrupted" {
+  expect(match interruptibleFrom(capsInterrupt(), "hermes") { .yes => true; _ => false })
+  expect(match interruptibleFrom(capsNoInterrupt(), "hermes") { .no => true; _ => false })
+  // An adapter the hub did not describe gets no button and a reason: false
+  // would be a claim about an adapter nobody asked.
+  match interruptibleFrom([], "hermes") {
+    .unknown(reason) => expect(!reason.isEmpty())
+    _ => expect(false)
+  }
+  // A bit the hub did not send is not `true`: a missing key is "nobody asked".
+  let missing = [AgentInfo(name: "hermes", primary: true, send: true)]
+  match interruptibleFrom(missing, "hermes") {
+    .no => expect(true)
+    _ => expect(false)
+  }
+}
+
+test "the stop says the service accepted it, not that the turn is over" {
+  var pressed = 0
+  let app = mount(StopControl(Connection(url: "http://127.0.0.1:1", token: "t"), SessionTarget(id: "s", agent: "hermes", title: "S")) {
+    stopper: (_, target) => {
+      pressed += 1
+      if target.id != "s" { throw Error("wrong target") }
+      return 200
+    }
+    running: true
+  })
+  await app.idle()
+  app.tap(tr.stopLabel())
+  await app.idle()
+  expect(pressed == 1)
+  // The hub's 200 is "I passed the stop on", and the wording has to leave the
+  // end of the turn to the transcript.
+  app.expect(tr.stopOk())
+  // Nothing to stop: no button at all (a Stop on an idle session is a promise
+  // the window cannot keep).
+  let idle = mount(StopControl(Connection(url: "", token: ""), SessionTarget(id: "s", agent: "hermes", title: "S")) {
+    running: false
+  })
+  await idle.idle()
+  idle.expectNo(tr.stopLabel())
+}
+
+test "a refused stop shows the hub's sentence and leaves the button usable" {
+  var calls = 0
+  let app = mount(StopControl(Connection(url: "http://127.0.0.1:1", token: "t"), SessionTarget(id: "s", agent: "hermes", title: "S")) {
+    stopper: (_, _) => {
+      calls += 1
+      throw Error(tr.stopRefused(reason: "503 · the agent connection is unavailable"))
+    }
+    running: true
+  })
+  await app.idle()
+  app.tap(tr.stopLabel())
+  await app.idle()
+  app.expect(tr.stopRefused(reason: "503 · the agent connection is unavailable"))
+  // A failed stop is not a finished one: pressing again is a thing a person can
+  // do, and the button has to still be there.
+  app.tap(tr.stopLabel())
+  await app.idle()
+  expect(calls == 2)
 }

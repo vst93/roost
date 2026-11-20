@@ -276,6 +276,14 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
             // Which channel, and whether it can take a prompt: the composer
             // itself is the answer, and this says it in words too (D0 rule 8).
             Text(tr.channelWritable(agent: target.agent)) { font: Font(size: 12); color: .secondaryLabel }
+            // Stop is offered only while the feed says a turn is running, and
+            // only on an adapter the hub says can be interrupted: a button that
+            // would 501 is a button that lies about the channel.
+            match interruptibleFrom(caps.value ?? [], target.agent) {
+              .yes => StopControl(connection, target) { running: stream.streaming }
+              .no => if stream.streaming { Text(tr.stopUnsupported()) { font: Font(size: 12); color: .secondaryLabel; lines: 3 } }
+              .unknown(reason) => if stream.streaming { Text(reason) { font: Font(size: 12); color: .secondaryLabel; lines: 3 } }
+            }
             Composer(target) {
               connection: connection
               sender: sender

@@ -1,0 +1,35 @@
+roost - =]
+
+roost Hub  Settings
+
+Back to sessions Refresh conversation
+
+reply with exactly: MR020949
+
+20261121.020949_72401%e
+
+Waiting for you Check again
+
+Nothing is waiting: this agent is not blocked
+
+4 events - hermes
+
+user - user_message View source
+
+reply with exactly: MR020949
+
+assistant - assistant_text View source
+MR020949
+user - user_message View source
+
+Run exactly this one shell command and nothing else: sleep 100. When it exits, reply DONE.
+
+assistant - assistant_text View source
+
+Your request was not processed. Send it again if you still want me to carry it out.
+
+hermes - can send
+
+Message this session
+
+a sent - hub 200 - reply loaded below

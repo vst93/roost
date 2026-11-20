@@ -36,4 +36,8 @@ pub native interface Transport {
   // (once / session / always / deny); anything else is refused here, before a
   // request is made, so a typo cannot arrive as a hub 400.
   async fn approve(base: string, token: string, id: string, choice: string) -> Response
+  // POST /api/v1/sessions/{id}/interrupt: stop the turn this session is running.
+  // It carries no text on purpose — the point is to make the agent stop, not to
+  // say something (internal/hub handleInterrupt).
+  async fn interrupt(base: string, token: string, id: string) -> Response
 }

@@ -49,4 +49,10 @@ roost_response roost_approvals(const char *base, const char *token,
 roost_response roost_approve(const char *base, const char *token, const char *id,
                             const char *choice,
                             bool (*cancelled)(void *), void *context);
+// roost_interrupt stops the turn a session is running: POST
+// <base>/api/v1/sessions/{id}/interrupt. No body: this write does not carry
+// text, it makes the agent stop. A 200 means the service accepted the stop, not
+// that the turn is already over — the transcript is what says that.
+roost_response roost_interrupt(const char *base, const char *token, const char *id,
+                              bool (*cancelled)(void *), void *context);
 #endif

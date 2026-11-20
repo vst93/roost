@@ -139,6 +139,7 @@ static char *json_escape(const char *s) {
 enum {
     KIND_SESSIONS = 0, KIND_TRANSCRIPT = 1, KIND_HEALTH = 2, KIND_SEND = 3,
     KIND_AGENTS = 4, KIND_EVENTS = 5, KIND_APPROVALS = 6, KIND_APPROVE = 7,
+    KIND_INTERRUPT = 8,
 };
 
 // EVENT_WAIT_MAX_MS bounds one events connection. A batch is a connection, so
@@ -200,6 +201,19 @@ static roost_response exchange(const call_args *q,
         snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/events", (int)n, path);
     } else if (q->kind == KIND_APPROVALS) {
         snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/approvals", (int)n, path);
+    } else if (q->kind == KIND_INTERRUPT) {
+        // The stop is a write with no body. The hub's route is the session's
+        // own, so the id is segment-checked like every other id.
+        result.error = "invalid_target";
+        if (!segment_ok(q->id)) goto done;
+        escaped_id = curl_easy_escape(NULL, q->id, 0);
+        if (!escaped_id) goto done;
+        snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/sessions/%s/interrupt", (int)n, path, escaped_id);
+        // POST with an empty body: curl only sets POST when it has a payload,
+        // and the hub's route rejects a GET with 405.
+        payload = malloc(1);
+        if (!payload) goto done;
+        payload[0] = 0;
     } else if (q->kind == KIND_APPROVE) {
         // The request id goes in the route, so it is escaped and segment-checked
         // like any other id: an id that would escape its segment is refused
@@ -371,6 +385,11 @@ roost_response roost_events(const char *base, const char *token, long last_id,
                    .last_id = last_id < 0 ? 0 : last_id, .wait_ms = wait_ms};
     if (q.wait_ms < EVENT_WAIT_MIN_MS) q.wait_ms = EVENT_WAIT_MIN_MS;
     if (q.wait_ms > EVENT_WAIT_MAX_MS) q.wait_ms = EVENT_WAIT_MAX_MS;
+    return exchange(&q, cancelled, context);
+}
+roost_response roost_interrupt(const char *base, const char *token, const char *id,
+                              bool (*cancelled)(void *), void *context) {
+    call_args q = {.base = base, .token = token, .id = id, .kind = KIND_INTERRUPT};
     return exchange(&q, cancelled, context);
 }
 roost_response roost_approvals(const char *base, const char *token,

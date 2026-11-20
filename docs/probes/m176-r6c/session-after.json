@@ -1,0 +1,14 @@
+{
+  "id": "20261121_020847_ca1792",
+  "agent": "hermes",
+  "title": "Reply with MK020847",
+  "source": "roost",
+  "cwd": "/tmp/roost-r6c-hermes-BhgWcu/work",
+  "profile": "default",
+  "message_count": 4,
+  "tool_call_count": 0,
+  "updated_at": "2026-11-20T18:08:57.958195447Z",
+  "status": "idle",
+  "cost_usd": 0,
+  "git_branch": ""
+}

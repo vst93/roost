@@ -26,6 +26,7 @@ static void run(void *opaque) {
     case 5: r = roost_events(q->base, q->token, q->last_id, q->wait_ms, cancelled, q->call); break;
     case 6: r = roost_approvals(q->base, q->token, cancelled, q->call); break;
     case 7: r = roost_approve(q->base, q->token, q->id, q->choice, cancelled, q->call); break;
+    case 8: r = roost_interrupt(q->base, q->token, q->id, cancelled, q->call); break;
     default: r = roost_sessions(q->base, q->token, cancelled, q->call); break;
     }
     if (r.error) {
@@ -40,6 +41,7 @@ static void run(void *opaque) {
     else if (q->kind == 5) net_Transport_events_done(q->call, (net_Response){r.status, r.body});
     else if (q->kind == 6) net_Transport_approvals_done(q->call, (net_Response){r.status, r.body});
     else if (q->kind == 7) net_Transport_approve_done(q->call, (net_Response){r.status, r.body});
+    else if (q->kind == 8) net_Transport_interrupt_done(q->call, (net_Response){r.status, r.body});
     else net_Transport_sessions_done(q->call, (net_Response){r.status, r.body});
     free(q);
 }
@@ -116,9 +118,25 @@ static void approve(net_Transport *self, const char *base, const char *token,
     asuka_call_fail(call, &e);
 }
 
+// interrupt carries one string of its own (the session id), like approve.
+static void interrupt(net_Transport *self, const char *base, const char *token,
+                      const char *id, asuka_call *call) {
+    (void)self;
+    request *q = malloc(sizeof *q);
+    if (q) {
+        *q = (request){base, token, NULL, id, NULL, NULL, 0, 0, 0, 8, call};
+        if (asuka_desktop_spawn(run, q)) return;
+        free(q);
+    }
+    asuka_error e = {0};
+    asuka_error_failed(&e, "roostnet", 0, "unreachable");
+    asuka_call_fail(call, &e);
+}
+
 static const net_Transport_vtable vt = {
     .sessions = sessions, .transcript = transcript, .health = health, .send = send,
     .agents = agents, .events_ = events, .approvals = approvals, .approve = approve,
+    .interrupt = interrupt,
 };
 net_Transport *net_make_Transport(asuka_error *err) {
     net_Transport *t = malloc(sizeof *t);

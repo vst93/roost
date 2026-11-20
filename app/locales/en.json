@@ -83,5 +83,11 @@
   "approvalFailed": "The hub refused the answer: {reason}",
   "approvalRefresh": "Check again",
   "approvalForbidden": "The hub says it cannot list approvals for this adapter.",
-  "approvalOtherSession": "{count} request(s) waiting on other conversations"
+  "approvalOtherSession": "{count} request(s) waiting on other conversations",
+  "stopLabel": "Stop the turn",
+  "stopConfirm": "Stopping…",
+  "stopOk": "The service accepted the stop. The transcript says when the turn really ended.",
+  "stopRefused": "The hub refused the stop: {reason}",
+  "stopUnsupported": "This adapter cannot interrupt a turn (the hub says so); open the agent's own window to stop it.",
+  "stopUnconfirmed": "roost cannot stop a turn on this adapter."
 }
