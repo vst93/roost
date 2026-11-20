@@ -1,0 +1,268 @@
+// The net package on the web: the same eleven calls, over fetch, with the same
+// refusals the desktop's C makes before a request is ever sent.
+//
+// The rules are not re-invented here — they are the ones app/net/desktop/
+// request_linux.c enforces, and the window depends on them:
+//
+//  * a base URL is https anywhere, or http only on 127.0.0.1 / [::1]: a token
+//    that travels in a header must not travel in the clear to another host;
+//  * no userinfo, no query, no fragment in the base (they would be joined with
+//    the route, and a `?` in a base silently moves the route into a value);
+//  * redirects are refused, never followed (credentials do not change host);
+//  * a token is printable ASCII and bounded, because a newline in a header is
+//    a request-splitting bug, not a token;
+//  * errors are the stable words the window already maps to sentences:
+//    invalid_url / invalid_token / invalid_target / invalid_text /
+//    invalid_timeout / invalid_choice / invalid_answers / too_large /
+//    unreachable / timeout / cancelled. A sentence invented here would be a
+//    sentence the catalog cannot translate.
+//
+// Two things cannot be the desktop's: `fetch` cannot read a 3xx it refused
+// (a cross-origin redirect answers as an opaque one), so a refused redirect is
+// reported as 302 with an empty body — the app's own `tr.redirect()` sentence —
+// and the browser's CORS answer is reported as "unreachable", which is what it
+// is from the page's side.
+
+const BODY_LIMIT = 4 * 1024 * 1024;
+const TEXT_LIMIT = 1024 * 1024;
+const SEND_GRACE_MS = 15000;
+const SEND_TIMEOUT_MAX_MS = 3600000;
+const EVENT_MIN_MS = 500;
+const EVENT_WAIT_MIN_MS = 500;
+const EVENT_WAIT_MAX_MS = 60000;
+
+// fail is one refusal, as the window reads it.
+//
+// `e.message` is the whole contract: app/app.asuka compares it to "invalid_url",
+// "invalid_token", "unreachable" and so on. A plain `new Error("invalid_url")`
+// arrives with the domain "Error", and the core's status decoder then makes the
+// message `invalid_url (Error 0)` — every specific refusal silently degrades to
+// the generic "hub unreachable" sentence (measured in the R10 probe). An empty
+// name is how a JavaScript error arrives with a message and nothing else.
+function fail(word) {
+  const e = new Error(word);
+  e.name = "";
+  return e;
+}
+
+function segmentOk(part) {
+  if (!part || part.length > 2048) return false;
+  if (part === "." || part === "..") return false;
+  for (const ch of part) {
+    const c = ch.codePointAt(0);
+    if (c < 32 || c === 127 || ch === "/" || ch === "\\") return false;
+  }
+  return true;
+}
+
+function tokenOk(token) {
+  if (!token || token.length > 8192) return false;
+  for (let i = 0; i < token.length; i++) {
+    const c = token.charCodeAt(i);
+    if (c <= 32 || c >= 127) return false;
+  }
+  return true;
+}
+
+// base parses the connection into what a route is joined to, or throws the
+// identifier the window knows.
+function base(raw) {
+  if (!raw || raw.length > 8192) throw fail("invalid_url");
+  let url;
+  try { url = new URL(raw) } catch { throw fail("invalid_url") }
+  if (url.username || url.password || url.search || url.hash) throw fail("invalid_url");
+  const local = url.hostname === "127.0.0.1" || url.hostname === "[::1]" || url.hostname === "::1";
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) throw fail("invalid_url");
+  let path = url.pathname;
+  while (path.length && path.endsWith("/")) path = path.slice(0, -1);
+  return url.origin + path;
+}
+
+function target(agent, id) {
+  if (!segmentOk(agent) || !segmentOk(id)) throw fail("invalid_target");
+  return { agent: encodeURIComponent(agent), id: encodeURIComponent(id) };
+}
+
+function choiceOk(choice) {
+  return choice === "once" || choice === "session" || choice === "always" || choice === "deny";
+}
+
+function answersOk(answers) {
+  if (!answers || answers.length < 3 || answers.length > TEXT_LIMIT) return false;
+  return answers.startsWith("{") && answers.endsWith("}");
+}
+
+// request is one call: a timeout, the caller's cancellation, and the answer's
+// status and text. A redirect is reported as 302 (see the note at the top); a
+// network failure or a CORS refusal is "unreachable"; the deadline is "timeout".
+async function request(signal, method, url, token, body, timeoutMS) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort() }, timeoutMS);
+  const onAbort = () => controller.abort();
+  if (signal) signal.addEventListener("abort", onAbort);
+  const headers = {};
+  if (token) headers["Authorization"] = "Bearer " + token;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  let response;
+  try {
+    response = await fetch(url, {
+      method,
+      headers,
+      body,
+      redirect: "manual",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+  } catch (e) {
+    if (timedOut) throw fail("timeout");
+    if (signal && signal.aborted) throw fail("cancelled");
+    throw fail("unreachable");
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener("abort", onAbort);
+  }
+  if (response.type === "opaqueredirect") return { status: 302, body: "" };
+  const text = await response.text().catch(() => "");
+  if (text.length > BODY_LIMIT) throw fail("too_large");
+  return { status: response.status, body: text };
+}
+
+function sessions(signal, raw, token) {
+  const base_ = base(raw);
+  if (!tokenOk(token)) throw fail("invalid_token");
+  return request(signal, "GET", base_ + "/api/v1/sessions?limit=0", token, undefined, 10000);
+}
+
+function transcript(signal, raw, token, agent, id) {
+  const base_ = base(raw);
+  if (!tokenOk(token)) throw fail("invalid_token");
+  const t = target(agent, id);
+  return request(signal, "GET",
+    base_ + "/api/v1/agents/" + t.agent + "/sessions/" + t.id + "/transcript?limit=0&expand=1",
+    token, undefined, 10000);
+}
+
+function health(signal, raw) {
+  const base_ = base(raw);
+  return request(signal, "GET", base_ + "/healthz", "", undefined, 10000);
+}
+
+function send(signal, raw, token, agent, id, text, timeoutMS) {
+  const base_ = base(raw);
+  if (!tokenOk(token)) throw fail("invalid_token");
+  const t = target(agent, id);
+  if (!text || text.length > TEXT_LIMIT) throw fail("invalid_text");
+  if (!(timeoutMS > 0) || timeoutMS > SEND_TIMEOUT_MAX_MS) throw fail("invalid_timeout");
+  return request(signal, "POST",
+    base_ + "/api/v1/agents/" + t.agent + "/sessions/" + t.id + "/send?timeout_ms=" + timeoutMS,
+    token, JSON.stringify({ text }), timeoutMS + SEND_GRACE_MS);
+}
+
+function agents(signal, raw, token) {
+  const base_ = base(raw);
+  if (!tokenOk(token)) throw fail("invalid_token");
+  return request(signal, "GET", base_ + "/api/v1/agents", token, undefined, 10000);
+}
+
+// events reads one batch of the hub's feed. A batch ends at its deadline, at a
+// frame boundary once the minimum window has passed, or at a connection that
+// dropped — and what arrived is the answer in all three cases (app/live.asuka
+// resumes from the last id it got, and never delivers a frame twice).
+async function events(signal, raw, token, lastID, waitMS) {
+  const base_ = base(raw);
+  if (!tokenOk(token)) throw fail("invalid_token");
+  const wait = Math.min(Math.max(waitMS, EVENT_WAIT_MIN_MS), EVENT_WAIT_MAX_MS);
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  if (signal) signal.addEventListener("abort", onAbort);
+  const timer = setTimeout(() => controller.abort(), wait);
+  const headers = { Authorization: "Bearer " + token, Accept: "text/event-stream", "Cache-Control": "no-cache" };
+  if (lastID > 0) headers["Last-Event-ID"] = String(lastID);
+  const started = Date.now();
+  let status = 0;
+  let text = "";
+  try {
+    const response = await fetch(base_ + "/api/v1/events", {
+      method: "GET", headers, redirect: "manual", cache: "no-store", signal: controller.signal,
+    });
+    if (response.type === "opaqueredirect") return { status: 302, body: "" };
+    status = response.status;
+    if (status !== 200) return { status, body: "" };
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+      if (text.length > BODY_LIMIT) throw fail("too_large");
+      // The desktop's own rule: a batch may end early only at a frame boundary
+      // that follows a `data:` line, and only once the minimum window passed —
+      // the hub's preamble ends with a blank line too, and ending there throws
+      // away the replay one write behind it.
+      if (text.length > 3 && text.endsWith("\n\n") && text.includes("data:") &&
+          Date.now() - started >= EVENT_MIN_MS) break;
+    }
+    text += decoder.decode();
+    return { status, body: text };
+  } catch (e) {
+    if (signal && signal.aborted) throw fail("cancelled");
+    // The deadline (or the reader's own abort) is how a batch ends, and a batch
+    // that saw nothing is an empty one, not a failure. A connection that died
+    // mid-stream keeps what arrived for the same reason.
+    if (status === 200) return { status, body: text };
+    if (e instanceof Error && e.message === "too_large") throw e;
+    throw fail("unreachable");
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener("abort", onAbort);
+    controller.abort();
+  }
+}
+
+function approvals(signal, raw, token) {
+  const base_ = base(raw);
+  if (!tokenOk(token)) throw fail("invalid_token");
+  return request(signal, "GET", base_ + "/api/v1/approvals", token, undefined, 10000);
+}
+
+function approve(signal, raw, token, id, choice) {
+  const base_ = base(raw);
+  if (!tokenOk(token)) throw fail("invalid_token");
+  if (!segmentOk(id)) throw fail("invalid_target");
+  if (!choiceOk(choice)) throw fail("invalid_choice");
+  return request(signal, "POST", base_ + "/api/v1/approvals/" + encodeURIComponent(id),
+    token, JSON.stringify({ choice }), 10000);
+}
+
+function interrupt(signal, raw, token, id) {
+  const base_ = base(raw);
+  if (!tokenOk(token)) throw fail("invalid_token");
+  if (!segmentOk(id)) throw fail("invalid_target");
+  return request(signal, "POST", base_ + "/api/v1/sessions/" + encodeURIComponent(id) + "/interrupt",
+    token, "", 10000);
+}
+
+function clarify(signal, raw, token, id, answers) {
+  const base_ = base(raw);
+  if (!tokenOk(token)) throw fail("invalid_token");
+  if (!segmentOk(id)) throw fail("invalid_target");
+  if (!answersOk(answers)) throw fail("invalid_answers");
+  return request(signal, "POST", base_ + "/api/v1/approvals/" + encodeURIComponent(id),
+    token, '{"answers":' + answers + "}", 10000);
+}
+
+function value(signal, raw, token, id, text) {
+  const base_ = base(raw);
+  if (!tokenOk(token)) throw fail("invalid_token");
+  if (!segmentOk(id)) throw fail("invalid_target");
+  if (!text || text.length > TEXT_LIMIT) throw fail("invalid_text");
+  return request(signal, "POST", base_ + "/api/v1/approvals/" + encodeURIComponent(id),
+    token, JSON.stringify({ value: text }), 10000);
+}
+
+export function makeTransport() {
+  return {
+    sessions, transcript, health, send, agents, events, approvals, approve, interrupt, clarify, value,
+  };
+}
