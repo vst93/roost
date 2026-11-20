@@ -1,0 +1,34 @@
+roost
+
+roost
+
+Back to sessions Refresh conversation
+
+reply with exactly: MRNHQQFN
+
+20261121.033711_48ba40
+
+Waiting for you
+Nothing is waiting: this agent is not blocked
+
+2 events - hermes
+
+user - user_message
+
+reply with exactly: MRNHQQFN
+
+assistant - assistant_text
+
+MRNHQQFN
+
+hermes - can send
+
+Message this session
+
+Hub  Settings
+
+Check again
+
+View source
+
+View source

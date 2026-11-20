@@ -1,0 +1,21 @@
+{
+  "request_id": "srq-c50c82bb6604",
+  "session_id": "20261121_033521_822b3b",
+  "kind": "clarify",
+  "prompt": "2 questions: Which deployment target?",
+  "questions": [
+    {
+      "id": "q0",
+      "question": "Which deployment target?",
+      "choices": [
+        "staging-YSSBGN (Recommended)",
+        "production-YSSBGN"
+      ]
+    },
+    {
+      "id": "q1",
+      "question": "What release tag?"
+    }
+  ],
+  "since": "2026-11-20T19:36:42.607388907Z"
+}

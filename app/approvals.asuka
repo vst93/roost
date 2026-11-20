@@ -103,6 +103,65 @@ pub async fn pending(connection: Connection) throws -> [approve.Request] {
   throw Error(tr.httpError(status: "{response.status}"))
 }
 
+/// One clarify question: its own answer field and, where the service offered
+/// them, its labels as pick-one buttons.
+///
+/// The field owns its text as a `state` of this component and binds it
+/// (`bind text:`). The first version held every answer in the panel's map and
+/// passed `text: map[id]` with an `on change` that wrote it back — which the
+/// fake host accepts and real GTK does not: each keystroke re-rendered the
+/// field from the *old* state value, so the text never appeared (measured: the
+/// probe typed a tag, the field stayed on its placeholder, and the Answer button
+/// stayed disabled because nothing had been answered).
+component ClarifyQuestion(index: int, q: approve.Question) {
+  // (question id, text) — the panel keeps the map, this reports what changed.
+  event changed(id: string, text: string)
+  state text = ""
+
+  fn choose(label: string) {
+    text = label
+    emit changed(q.id, text)
+  }
+
+  Column {
+    width: 100%
+    align: .start
+    gap: 6
+    Text("{index + 1}. {q.question}") { font: .headline; lines: 4 }
+    if !q.choices.isEmpty() {
+      Text(tr.clarifyPickOne()) { font: Font(size: 12); color: .secondaryLabel }
+      Row {
+        width: 100%
+        gap: 8
+        wrap: true
+        for label in approve.choiceLabels(q) key label {
+          Button(label) {
+            minHeight: 48
+            // The picked one is filled, so "which did I choose" is visible
+            // without reading the field below it.
+            variant: if text == label { .filled } else { .plain }
+            on press { choose(label) }
+          }
+        }
+      }
+    }
+    // `text:` + `on change`, not `bind`: with a binding the field reports
+    // nothing back (measured — the parent never heard a keystroke, so the
+    // Answer button stayed disabled while the field showed the text), and this
+    // field has to tell the panel, which is what builds the answer body.
+    TextField {
+      text: text
+      placeholder: tr.clarifyTypeAnswer()
+      width: 100%
+      minHeight: 44
+      on change(t) {
+        text = t
+        emit changed(q.id, t)
+      }
+    }
+  }
+}
+
 /// A clarify: one field per question, the service's choices as pick-one rows,
 /// and one Answer button that sends `{"answers": {qid: text}}`.
 ///
@@ -116,23 +175,9 @@ component ClarifyFields(request: approve.Request, questions: [approve.Question])
   prop answerer: async fn(string, string) throws -> int
   event answered()
   state draft = approve.Draft()
-  // One text per question, keyed by the service's id: a TextField binds a state
-  // path, and a map entry is not one (`can't bind this`). The two are kept in
-  // step by `sync`, which is the only writer.
-  state typed: [string: string] = [:]
   state sending = false
   state status = ""
   state ok = false
-
-  /// Copies what the fields hold into the draft the body is built from.
-  fn sync() {
-    var next = approve.Draft()
-    for q in questions {
-      let text = typed[q.id] ?? ""
-      if !text.trim().isEmpty() { next = approve.put(next, q.id, text) }
-    }
-    draft = next
-  }
 
   async fn submit() {
     if sending || !approve.sendable(request, draft) { return }
@@ -156,42 +201,21 @@ component ClarifyFields(request: approve.Request, questions: [approve.Question])
     width: 100%
     align: .start
     gap: 10
-    for (i, q) in questions.enumerated() key q.id {
-      Column {
-        width: 100%
-        align: .start
-        gap: 6
-        Text("{i + 1}. {q.question}") { font: .headline; lines: 4 }
-        if !q.choices.isEmpty() {
-          Text(tr.clarifyPickOne()) { font: Font(size: 12); color: .secondaryLabel }
-          Row {
-            width: 100%
-            gap: 8
-            wrap: true
-            for label in approve.choiceLabels(q) key label {
-              Button(label) {
-                minHeight: 48
-                variant: if approve.picked(draft, q.id) == label { .filled } else { .plain }
-                on press {
-                  typed[q.id] = label
-                  sync()
-                }
-              }
-            }
-          }
-        }
-        // Not `bind`: a map entry is not a state path (only vars, state and
-        // their fields/elements are). The field reports its text and `sync`
-        // records it, which is the same thing one step longer.
-        TextField {
-          text: typed[q.id] ?? ""
-          placeholder: tr.clarifyTypeAnswer()
-          width: 100%
-          minHeight: 44
-          on change(t) {
-            typed[q.id] = t
-            sync()
-          }
+    // The questions are drawn in full, and the *panel* is what scrolls (the
+    // pane above the transcript). Bounding this region instead is how the Answer
+    // button got clipped three times in a row: the card is header + questions +
+    // button, and a cap anywhere inside it cuts the last one — measured on a
+    // 1100x1000 window with two questions, where the button was not on screen at
+    // all. A clarify can carry up to five questions (`MAX_QUESTIONS` in the
+    // service's tool), so something has to give; it must not be the control that
+    // ends the wait.
+    Column {
+      width: 100%
+      align: .start
+      gap: 10
+      for (i, q) in questions.enumerated() key q.id {
+        ClarifyQuestion(i, q) {
+          on changed(id, text) { draft = approve.put(draft, id, text) }
         }
       }
     }
@@ -222,7 +246,14 @@ component ClarifyFields(request: approve.Request, questions: [approve.Question])
 /// the sentence that says what happened after a press.
 component ApprovalCard(connection: Connection, request: approve.Request) {
   // Injected for the same reason as the pane's: no network under `asuka test`.
+  // Two of them, because the two answers are different bodies on the same route:
+  // a choice (`{"choice": …}`) and a clarify's map (`{"answers": {qid: …}}`).
+  // Wiring the clarify to the choice answerer is exactly what the R6b probe
+  // caught: the body went out as a "choice", the transport refused it locally as
+  // `invalid_choice`, and the agent's questions timed out with the card still on
+  // screen (docs/M177-R6b.md §3).
   prop answerer: async fn(Connection, string, string) throws -> int = answer
+  prop clarifier: async fn(Connection, string, string) throws -> int = replyClarify
   // An answer landed: the request is no longer pending in the hub, so the panel
   // asks again instead of leaving a card that says "Answered" next to the next
   // request (measured: the card stayed under a turn that had already ended).
@@ -268,7 +299,7 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
         }
       }
       .clarify(_, questions) => ClarifyFields(request, questions) {
-        answerer: (id, body) => try await answerer(connection, id, body)
+        answerer: (id, body) => try await clarifier(connection, id, body)
         on answered() { emit answered() }
       }
       .text(_) => Text(tr.approvalCannotAnswer()) { font: Font(size: 12); color: .secondaryLabel; lines: 3 }
@@ -286,6 +317,7 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
 component ApprovalPanel(connection: Connection, session: string) {
   prop lister: async fn(Connection) throws -> [approve.Request] = pending
   prop answerer: async fn(Connection, string, string) throws -> int = answer
+  prop clarifier: async fn(Connection, string, string) throws -> int = replyClarify
   // Bumped by the pane when a turn starts or the feed reports a block: the
   // panel reads again on its own, so a request never waits for a button.
   prop version: int
@@ -316,6 +348,7 @@ component ApprovalPanel(connection: Connection, session: string) {
     align: .start
     gap: 10
     padding: [10, 0]
+
     Row {
       width: 100%
       align: .center
@@ -331,9 +364,18 @@ component ApprovalPanel(connection: Connection, session: string) {
     if rows != none && list.isEmpty() && problem.isEmpty() {
       Text(tr.approvalClear()) { font: Font(size: 12); color: .secondaryLabel }
     }
+    // The cards are drawn at their full height, with no scroll region and no cap
+    // around them: a Scroll *cuts* what does not fit (measured four ways this
+    // round — a cap on the panel, a cap on the questions, a scroll region around
+    // the cards: every one clipped the card's own Answer row, in the fake host as
+    // well as on screen). What gives way instead is the transcript below, whose
+    // Scroll has `grow: 1`; a two-question clarify then leaves the conversation
+    // two rows tall, which is the right trade — the card is what the person has
+    // to act on, and it fits.
     for r in list key r.request_id {
       ApprovalCard(connection, r) {
         answerer: answerer
+        clarifier: clarifier
         on answered() { reads = reads + 1 }
       }
     }
@@ -501,7 +543,7 @@ test "answering a clarify sends the service's ids, not the question words" {
       approve.Question(id: "q1", question: "which target?", choices: ["staging", "production"]),
       approve.Question(id: "q2", question: "what tag?"),
     ])]
-    answerer: (_, id, body) => {
+    clarifier: (_, id, body) => {
       sent.push("{id} {body}")
       return 200
     }
@@ -522,7 +564,7 @@ test "a refused clarify keeps the panel usable and says what the hub said" {
   var calls = 0
   let app = mount(ApprovalPanel(Connection(url: "http://127.0.0.1:1", token: "t"), "mine") {
     lister: (_) => [asking("c-3", "mine", [approve.Question(id: "q1", question: "why?")])]
-    answerer: (_, _, _) => {
+    clarifier: (_, _, _) => {
       calls += 1
       throw Error(tr.clarifyFailed(reason: "404 · this question is no longer waiting"))
     }
@@ -544,7 +586,7 @@ test "a clarify with no answered question cannot be sent" {
   var calls = 0
   let app = mount(ApprovalPanel(Connection(url: "http://127.0.0.1:1", token: "t"), "mine") {
     lister: (_) => [asking("c-4", "mine", [approve.Question(id: "q1", question: "which?", choices: ["a", "b"])])]
-    answerer: (_, _, _) => {
+    clarifier: (_, _, _) => {
       calls += 1
       return 200
     }

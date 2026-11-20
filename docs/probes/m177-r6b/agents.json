@@ -1,0 +1,16 @@
+{
+  "agents": [
+    {
+      "name": "hermes",
+      "primary": true,
+      "send": true,
+      "watch": true,
+      "approvals": true,
+      "interrupt": true,
+      "search": true,
+      "expand": false
+    }
+  ],
+  "count": 1,
+  "primary": "hermes"
+}

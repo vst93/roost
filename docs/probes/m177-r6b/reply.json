@@ -1,0 +1,17 @@
+{
+  "reply": "staging-YSSBGN | vYSSBGN",
+  "answers": [
+    {
+      "id": "q0",
+      "question": "Which deployment target?",
+      "choices": [
+        "staging-YSSBGN (Recommended)",
+        "production-YSSBGN"
+      ]
+    },
+    {
+      "id": "q1",
+      "question": "What release tag?"
+    }
+  ]
+}

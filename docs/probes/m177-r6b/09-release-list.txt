@@ -1,0 +1,37 @@
+roost
+
+roost
+
+Read sessions from your running hub.
+
+Hub address
+
+http://127.0.0.1:42463
+
+Use HTTPS for a remote hub, or http://127.0.0.1:PORT locally. Redirects are refused.
+
+Hub token
+
+The token used to start roostd serve. Kept in memory for this window only.
+
+Connect / Refresh
+
+Sessions
+
+Connected - 2 sessions
+
+reply with exactly: MRNHQQFN
+
+hermes - idle - 2 messages
+/tmp/roost-réb-hermes-OtylWy/work
+2026-11-20T19:37:11.210569381Z
+
+Reply with exactly MKWFEJGN
+
+hermes - idle - 6 messages
+/tmp/roost-réb-hermes-OtylWy/work
+2026-11-20T19:36:37.80231571Z
+
+Hub
+
+Settings
