@@ -1,8 +1,10 @@
+import std/i18n
 import std/json
 import std/os
 import platform/appearance
 import ./net
 import ./config
+import ./locale
 import ./theme
 import ./views
 
@@ -103,6 +105,12 @@ component Roost {
   // or libadwaita's dark chrome sits on a white surface and the two disagree
   // (measured in the R2 probe, docs/M161-A5.md).
   effect { appearance.setColorScheme(if theme.id == "white" { ColorScheme.light } else { ColorScheme.dark }) }
+
+  // The language, the same way: one assignment, and every `tr.*` in a binding
+  // re-reads it, so the whole window changes in the frame the picker was
+  // pressed in. "" is "follow the system" — std/i18n's own matching against
+  // these catalogs (app/locale.asuka decides which of the two it is).
+  effect { i18n.setLocale(locale.id) }
 
   Column {
     style: theme.window
@@ -293,4 +301,64 @@ test "a broken settings file is named on screen instead of being replaced" {
   await app.idle()
   app.expect(tr.settingsBroken(reason: "unexpected end of JSON"))
   app.expect(tr.settingsSource(source: "file"))
+}
+
+// ---- test: the language group (R8) ----
+
+/// The settings sheet plus the one effect the app itself has, so the test drives
+/// the same path a person does: the picker calls `locale.apply` (which sets
+/// `locale.id`), the effect hands it to std/i18n, and every `tr.*` in a binding
+/// re-reads it. Mounting the sheet alone would test a picker that changes a
+/// state nothing listens to.
+component LanguageHarness {
+  effect { i18n.setLocale(locale.id) }
+  Column {
+    style: theme.window
+    width: 100%
+    height: 100%
+    views.SettingsPane(config.Doc(hermes: none, hub: none, ui: none), source: "", problem: "") {
+      prober: (_, _) => .ok(count: 1)
+      saver: (_) => {}
+    }
+  }
+}
+
+test "the language group is on screen with each language's own name, and the switch changes the whole sheet" {
+  let app = mount(LanguageHarness())
+  await app.idle()
+  app.expect(tr.groupLanguage())
+  // Each segment names its language in itself: the bytes are the same in both
+  // catalogs, so a reader who cannot read the language the screen is in still
+  // finds their own.
+  app.expect("English")
+  app.expect("简体中文")
+  // The sheet is in English first (the fake host's language).
+  app.expect("Appearance")
+  app.tap("简体中文")
+  await app.idle()
+  app.expect(tr.groupAppearance())
+  app.expect("外观")
+  app.expectNo("Appearance")
+  // The group's own title says both languages, because at this moment the
+  // reader may not read the one the rest of the sheet is in.
+  app.expect(tr.groupLanguage())
+  // And back: the picker is not a one-way door.
+  app.tap("English")
+  await app.idle()
+  app.expect("Appearance")
+  app.expectNo("外观")
+}
+
+test "a language switch that could not be saved says so where the person pressed" {
+  // The injected switch is the failing half of `locale.apply`: the words change
+  // is the picker's own state, the sentence under it is what the file did.
+  let app = mount(views.SettingsPane(config.Doc(hermes: none, hub: none, ui: none), source: "", problem: "") {
+    prober: (_, _) => .ok(count: 1)
+    saver: (_) => {}
+    langApply: (_) => "/home/u/.config/roost/settings.json: permission denied"
+  })
+  await app.idle()
+  app.tap("简体中文")
+  await app.idle()
+  app.expect(tr.languageFailed(reason: "/home/u/.config/roost/settings.json: permission denied"))
 }

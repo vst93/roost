@@ -1,0 +1,78 @@
+// The language the window speaks (docs/ASUKA-V2.md R8): two catalogs
+// (app/locales/en.json, zh.json), a picker in the settings page, and one rule
+// about what the file means.
+//
+// `ui.language` in settings.json is the *choice*. "" is not a choice — it means
+// "follow the system", and it is what a first run has, so a person who never
+// opened the picker gets their own language (`LANG`, `LANGUAGE`, the platform's
+// preference order) without that language being written into the file and
+// pinning the window forever (M169-U5's rule, kept here).
+//
+// The words themselves are `tr.*` in the app's own files; this package owns
+// which locale is in effect, and `app.asuka`'s single effect hands it to
+// std/i18n — every `tr.*` in a binding follows that, so one assignment is the
+// whole window.
+//
+// Why the state is the choice and not the language: `i18n.locale()` is not
+// resolved when a state initializer runs (measured: it answers `en` while the
+// window is about to be laid out in `zh`), so reading it there would write `en`
+// into the state of a Chinese machine. `i18n.setLocale("")` is the documented
+// "follow the user's languages again", so "" travels through untouched and the
+// host decides.
+
+import std/i18n
+import ../config
+
+/// The languages this build ships catalogs for, in the order the picker shows
+/// them.
+pub let order = ["en", "zh"]
+
+/// Anything else is the system's language again: a hand-edited file must not
+/// leave the window with no words at all.
+pub fn known(raw: string) -> string {
+  let tag = raw.trim().lower()
+  for candidate in order { if tag == candidate { return candidate } }
+  return ""
+}
+
+/// The choice settings.json carries: "en", "zh", or "" for "follow the system".
+pub state id = saved()
+
+/// What settings.json says, without resolving "" — see the note above.
+pub fn saved() -> string = known(config.load().doc.ui?.language ?? "")
+
+/// The language on screen now: the choice, or the one the host picked for "".
+/// A function, not state, so the picker's selected segment follows the host's
+/// answer on a first run (nothing is written, but the right segment is lit).
+pub fn shown() -> string {
+  if !id.isEmpty() { return id }
+  return known(i18n.locale())
+}
+
+/// Switch the language: the screen first, the file second.
+///
+/// Returns "" when the choice is also on disk, and the reason when it is not —
+/// the window keeps the new words either way (a language that reverts because a
+/// disk is full would be a lie about what the person just did), and the settings
+/// page prints the reason under the picker.
+pub fn apply(next: string) -> string {
+  id = known(next)
+  do {
+    let loaded = config.load()
+    try config.save(config.withUi(loaded.doc, theme: loaded.doc.ui?.theme ?? "", language: id))
+    return ""
+  } catch e {
+    return e.message
+  }
+}
+
+// ---- tests ----
+
+test "the two catalogs are the two languages, and anything else is the system's" {
+  expect(known("en") == "en")
+  expect(known(" ZH ") == "zh")
+  // Not a language this build has: follow the host rather than pin it.
+  expect(known("de") == "")
+  expect(known("") == "")
+  expect(order.count() == 2)
+}

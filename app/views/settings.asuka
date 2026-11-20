@@ -15,6 +15,7 @@ import platform/device
 import std/json
 import ../net
 import ../config
+import ../locale
 import ../theme
 
 /// Where Test connection got to.
@@ -113,6 +114,10 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
   // disk (the browser cannot read the hub's file), and then the state says what
   // happened without offering a command that cannot work.
   prop tokenFix: string = config.tokenCommand()
+  // The language switch, injectable like the prober and the saver: `asuka test`
+  // has no config directory, so the real one would always answer "not saved"
+  // and the test would be measuring the fake host rather than this screen.
+  prop langApply: fn(string) -> string = locale.apply
   // The document this screen is editing: Save writes it, Done hands it back to
   // the list. Save does *not* close the screen — a "Saved" line that disappears
   // in the same frame as the press is not feedback (M157-U4).
@@ -149,6 +154,8 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
   // The appearance picker's own sentence: a switch that could not be written to
   // disk says so where the person just pressed, not only in the About group.
   state themeProblem = ""
+  // The same sentence for the language picker, for the same reason.
+  state languageProblem = ""
 
   Column {
     style: theme.window
@@ -226,6 +233,33 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
           }
           if !themeProblem.isEmpty() {
             Text(tr.themeFailed(reason: themeProblem)) { font: Font(size: 12); color: theme.palette.blocked; lines: 3 }
+          }
+        }
+      }
+    }
+
+    // The language, right under the theme: both are properties of this window,
+    // both take effect as they are picked, and both are saved to the same file.
+    // The two segment words are each language's own name — `简体中文` is the
+    // same bytes in both catalogs — so neither is a word the reader has to
+    // translate first (and `i18n.autonym("zh")` is not used: the platform's own
+    // name for it is "中文", which is the wrong name for this catalog). The
+    // group's title says both languages, because at the moment it is read the
+    // screen is still in the language being left behind.
+    Group(tr.groupLanguage()) {
+      Field(tr.languageLabel(), tr.languageHelp(file: if file.isEmpty() { "—" } else { file })) {
+        Column {
+          width: 100%
+          align: .start
+          gap: 6
+          Segmented([tr.languageEnglish(), tr.languageChinese()]) {
+            selected: if locale.shown() == "zh" { 1 } else { 0 }
+            on change(i) {
+              languageProblem = langApply(locale.order.get(i) ?? "en")
+            }
+          }
+          if !languageProblem.isEmpty() {
+            Text(tr.languageFailed(reason: languageProblem)) { font: Font(size: 12); color: theme.palette.blocked; lines: 3 }
           }
         }
       }

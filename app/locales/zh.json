@@ -103,5 +103,11 @@
   "themeBlack": "黑",
   "themeWhite": "白",
   "themeGray": "灰",
-  "themeFailed": "已切换，但没有存盘：{reason}"
+  "themeFailed": "已切换，但没有存盘：{reason}",
+  "groupLanguage": "语言 / Language",
+  "languageLabel": "语言 / Language",
+  "languageHelp": "英文或中文，只影响本窗口；选择会保存到 {file}，下次启动照旧。",
+  "languageEnglish": "English",
+  "languageChinese": "简体中文",
+  "languageFailed": "已切换，但没有存盘：{reason}"
 }

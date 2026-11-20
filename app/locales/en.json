@@ -103,5 +103,11 @@
   "themeBlack": "Black",
   "themeWhite": "White",
   "themeGray": "Gray",
-  "themeFailed": "Shown, but not saved: {reason}"
+  "themeFailed": "Shown, but not saved: {reason}",
+  "groupLanguage": "Language",
+  "languageLabel": "Language",
+  "languageHelp": "English or Chinese, in this window only — the choice is saved to {file} and read back next launch.",
+  "languageEnglish": "English",
+  "languageChinese": "简体中文",
+  "languageFailed": "Shown, but not saved: {reason}"
 }

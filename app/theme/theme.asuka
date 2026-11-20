@@ -279,7 +279,9 @@ component Harness {
   Column {
     style: window
     width: 100%; height: 100%
-    Text("{id} · {palette.bg.hex()} · card {palette.elevated.hex()}") { color: palette.text }
+    // The test harness's own readout, never shipped: the app's root is
+    // app.asuka's Window, and this component exists only for the tests below.
+    Text("{id} · {palette.bg.hex()} · card {palette.elevated.hex()}") { color: palette.text } // copy-gate: fixture
     Column {
       style: card
       width: 100%; height: 40
