@@ -1,26 +1,24 @@
 roost - =] x
 
 roost Hub  Settings
-
 Back to sessions Refresh conversation
+Reply with MK222314
 
-Reply with exact MK220558
-
-20261120_220558_70cb7e
+20261120_222314_ade36e
 writing the reply...
 2 events - hermes
 
 user - user_message View source
 
-reply with exactly: MK220558
+reply with exactly: MK222314
 
 assistant - assistant_text View source
-MK220558
+MK222314
 
 writing the reply...
 12345678910112
 
 hermes ' can send
 
-Count from 1to 400, one number per line, nothing else.|
+Count from 1to 400, one number per line, nothing else.l
 Sending... waiting for the agent

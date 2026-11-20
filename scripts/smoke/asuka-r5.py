@@ -163,6 +163,86 @@ def size(width=1100, height=940):
     time.sleep(.8)
 
 
+def live_evidence(prefix, sid, words_name, final='400'):
+    """Screenshots and the transcript, sampled at the same time, then compared.
+
+    A screenshot plus OCR takes seconds and a model writing 400 lines finishes
+    inside that: sampling screen and transcript in turn missed the window
+    entirely, twice. So frames go to disk as fast as they can while a thread
+    records the transcript, each with a timestamp, and the claim is checked
+    afterwards — a frame that shows the answer while the transcript, at that
+    moment, had none.
+    """
+    # "Fresh" is an assistant event that was not there before this turn — but a
+    # previous turn can add one of its own a moment later (measured: the release
+    # run stopped sampling on the seed turn's late event and never saw the
+    # answer). So the stop condition is the answer itself: an assistant event
+    # that ends with the last number asked for.
+    before = [e.get('text') or '' for e in transcript(base, 'hermes', sid)
+              if e.get('role') == 'assistant' and e.get('text')]
+
+    def fresh_count():
+        now = [e.get('text') or '' for e in transcript(base, 'hermes', sid)
+               if e.get('role') == 'assistant' and e.get('text')]
+        return len(now) - len(before)
+    wire = []
+    watching = threading.Event()
+    watching.set()
+
+    def done():
+        said = [e.get('text') or '' for e in transcript(base, 'hermes', sid)
+                if e.get('role') == 'assistant' and e.get('text')]
+        return any(t.strip().endswith(final) for t in said[len(before):])
+
+    def watch():
+        while watching.is_set():
+            try:
+                wire.append({'t': time.monotonic(), 'fresh': fresh_count(), 'done': done()})
+            except Exception:
+                wire.append({'t': time.monotonic(), 'fresh': -1, 'done': False})
+            time.sleep(.35)
+
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    frames = []
+    wid = window()
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        path = out / f'{prefix}-{len(frames):03d}.png'
+        run(['import', '-window', wid, str(path)], timeout=20)
+        frames.append({'t': time.monotonic(), 'path': path})
+        if any(w['done'] for w in wire):
+            break
+        time.sleep(.25)
+    watching.clear()
+    watcher.join(timeout=5)
+    (out / f'{prefix}-wire.json').write_text(json.dumps(wire, indent=2))
+
+    # The claim is about a moment: the screen showed the answer while the
+    # transcript, at that same moment, had neither the answer nor a piece of it.
+    # Both halves are read off the samples, not assumed from the order of two
+    # calls that take seconds each.
+    first_done = next((w['t'] for w in wire if w['done']), None)
+    assert first_done, ('the transcript never showed the answer', wire[-5:])
+
+    def quiet_at(t):
+        upto = [w for w in wire if w['t'] <= t]
+        return bool(upto) and all(w['fresh'] == 0 and not w['done'] for w in upto)
+
+    for f in [f for f in frames if f['t'] < first_done and quiet_at(f['t'])]:
+        run(['convert', str(f['path']), '-resize', '200%', str(f['path'].with_suffix('.ocr.png'))], timeout=20)
+        words = run(['tesseract', str(f['path'].with_suffix('.ocr.png')), 'stdout', '-l', 'eng', '--psm', '3'],
+                    timeout=25).stdout
+        block = words.split('writing the reply')[-1] if 'writing the reply' in words else ''
+        far = max([int(n) for n in numbers(block)] or [0])
+        if 'writing the reply' in words and far > 0:
+            (out / words_name).write_text(words)
+            run(['cp', str(f['path']), str(out / (prefix + '.png'))])
+            return {'frame': f['path'].name, 'far': far, 'frames': len(frames)}
+    raise AssertionError(('no frame showed the answer before the transcript did',
+                          len(frames), wire[:6]))
+
+
 def wait_text(name, want, timeout=45):
     """Screenshots until `want` is readable: the list renders a moment after the
     hub answers, and a shot taken in between is an empty page, not a failure."""
@@ -410,61 +490,7 @@ try:
     run(['xdotool', 'type', '--delay', '15', prompt])
     run(['xdotool', 'key', 'Return'])
 
-    # What "live" means here, and how it is measured. A screenshot plus an OCR
-    # takes seconds, and a model writing 400 lines finishes inside that: sampling
-    # screen and transcript in turn (the first version) missed the window
-    # entirely, twice. So both are recorded as fast as each can go — frames to
-    # disk, the transcript on a thread — each with a timestamp, and the claim is
-    # checked afterwards: a frame that shows the answer while the transcript, at
-    # that same moment, had none.
-    before_assistant = len([e for e in transcript(base, 'hermes', sid)
-                            if e.get('role') == 'assistant' and e.get('text')])
-    wire = []
-    watching = threading.Event()
-    watching.set()
-
-    def watch_wire():
-        while watching.is_set():
-            try:
-                fresh = len([e for e in transcript(base, 'hermes', sid)
-                             if e.get('role') == 'assistant' and e.get('text')]) - before_assistant
-            except Exception:
-                fresh = -1
-            wire.append({'t': time.monotonic(), 'fresh': fresh})
-            time.sleep(.35)
-
-    watcher = threading.Thread(target=watch_wire, daemon=True)
-    watcher.start()
-    frames = []
-    wid = window()
-    deadline = time.monotonic() + 180
-    while time.monotonic() < deadline:
-        path = out / f'04-live-{len(frames):03d}.png'
-        run(['import', '-window', wid, str(path)], timeout=20)
-        frames.append({'t': time.monotonic(), 'path': path})
-        if any(w['fresh'] > 0 for w in wire):
-            break
-        time.sleep(.25)
-    watching.clear()
-    watcher.join(timeout=5)
-    (out / 'wire-timeline.json').write_text(json.dumps(wire, indent=2))
-
-    first_fresh = next((w['t'] for w in wire if w['fresh'] > 0), None)
-    assert first_fresh, ('the transcript never showed the answer', wire[-5:])
-    evidence = None
-    for f in [f for f in frames if f['t'] < first_fresh]:
-        run(['convert', str(f['path']), '-resize', '200%', str(f['path'].with_suffix('.ocr.png'))], timeout=20)
-        words = run(['tesseract', str(f['path'].with_suffix('.ocr.png')), 'stdout', '-l', 'eng', '--psm', '3'],
-                    timeout=25).stdout
-        block = words.split('writing the reply')[-1] if 'writing the reply' in words else ''
-        far = max([int(n) for n in numbers(block)] or [0])
-        if 'writing the reply' in words and far > 0:
-            evidence = {'frame': f['path'].name, 'far': far, 'wire_fresh_at_that_moment': 0}
-            (out / '04-live-words.txt').write_text(words)
-            run(['cp', str(f['path']), str(out / '04-live.png')])
-            break
-    assert evidence, ('no frame showed the answer before the transcript did',
-                      len(frames), [w for w in wire[:6]])
+    evidence = live_evidence('04-live', sid, '04-live-words.txt')
     passed('LIVE_TEXT_BEFORE_THE_TURN_ENDS')
 
     # ---- the turn ends: the transcript lands, the live copy goes ----
@@ -492,6 +518,28 @@ try:
     assert len(screen) >= len(wire) * 0.6, (len(screen), len(wire))
     passed('TURN_SETTLES_ONCE_NO_DUPLICATE')
 
+    # ---- the unpacked release, outside the repository, streams too ----
+    archive = repo / 'app/dist/linux-amd64/roost-0.2.0-linux-amd64.tar.gz'
+    with tarfile.open(archive) as tar:
+        tar.extractall(out / 'unpacked', filter='data')
+    release_mark = 'MR' + time.strftime('%H%M%S')
+    release_sid = new_session(f'reply with exactly: {release_mark}')['session_id']
+    stop(dev)
+    env['ROOST_HUB_URL'] = base
+    release = start(['dbus-run-session', '--', str(out / 'unpacked/roost/bin/roost')], '05-release', cwd=out)
+    wait_window(release, '05-release', f"Connected - {len(api(base, '/api/v1/sessions?limit=0')['sessions'])}")
+    size()
+    wait_text('06-release-list', release_mark)
+    click(release_mark, word=True, then=2.5)
+    assert 'Message this session' in shot('07-release-session')
+    x, y, w, h = box('Message this session')
+    click_at(x + w // 2, y + h // 2, .5)
+    run(['xdotool', 'type', '--delay', '15', prompt])
+    run(['xdotool', 'key', 'Return'])
+    live_evidence('08-release-live', release_sid, '08-release-live.txt')
+    passed('UNPACKED_RELEASE_STREAMS')
+    stop(release)
+
     # ---- the same turn through a proxy that cuts every connection ----
     stop(dev)
     proxy = CuttingProxy((base.split('//')[1].split(':')[0], int(base.rsplit(':', 1)[1])), after=0.7)
@@ -501,12 +549,12 @@ try:
     cut_mark = 'MC' + time.strftime('%H%M%S')
     cut_sid = new_session(f'reply with exactly: {cut_mark}')['session_id']
     sessions = api(base, '/api/v1/sessions?limit=0')
-    dev = start(['dbus-run-session', '--', cli, 'dev', '-p', 'linux', str(repo / 'app')], '02-dev')
-    wait_window(dev, '02-dev', f"Connected - {sessions['count']}")
+    dev = start(['dbus-run-session', '--', cli, 'dev', '-p', 'linux', str(repo / 'app')], '09-dev')
+    wait_window(dev, '09-dev', f"Connected - {sessions['count']}")
     size()
-    wait_text('06-list', cut_mark)
+    wait_text('09-cut-list', cut_mark)
     click(cut_mark, word=True, then=2.5)
-    assert 'Message this session' in shot('06-cut-session')
+    assert 'Message this session' in shot('10-cut-session')
     x, y, w, h = box('Message this session')
     click_at(x + w // 2, y + h // 2, .5)
     run(['xdotool', 'type', '--delay', '15', prompt])
@@ -520,7 +568,7 @@ try:
     else:
         raise TimeoutError('the turn through the cutting proxy did not finish')
     time.sleep(3)
-    words = shot('07-cut-settled')
+    words = shot('11-cut-settled')
     resumed = proxy.resumed()
     (out / 'cut.json').write_text(json.dumps({
         'connections': proxy.cuts,
@@ -555,10 +603,10 @@ try:
         except Exception:
             time.sleep(.5)
     env['ROOST_HUB_URL'] = quiet
-    dev = start(['dbus-run-session', '--', cli, 'dev', '-p', 'linux', str(repo / 'app')], '03-dev')
-    wait_window(dev, '03-dev', 'Connected - ')
+    dev = start(['dbus-run-session', '--', cli, 'dev', '-p', 'linux', str(repo / 'app')], '13-dev')
+    wait_window(dev, '13-dev', 'Connected - ')
     size()
-    words = shot('08-quiet')
+    words = shot('12-quiet')
     assert 'writing the reply' not in words, words[-400:]
     passed('NO_LIVE_CLAIM_WITHOUT_A_FEED')
 finally:
