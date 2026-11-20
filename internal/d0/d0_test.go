@@ -52,8 +52,8 @@ var writeAPIs = []string{
 
 // wantWriters is the whole allowlist, on purpose: adding a file here is a
 // decision about where roost may leave traces, and the second assertion in
-// TestD0Rule1... checks that these two stay inside roost's own directory.
-var wantWriters = []string{"app/settings.go", "internal/hub/token.go"}
+// TestD0Rule1... checks that these stay inside roost's own directory.
+var wantWriters = []string{"internal/hub/token.go"}
 
 // foreignDirs are the config directories of programs that are not ours. They
 // are read (an adapter has to read the agent's transcripts) but never written.
@@ -192,8 +192,8 @@ func sortedFiles(sites []site) []string {
 // allowlist below is the real state of the code rather than an empty set.
 func TestD0ScannerSeesTheTree(t *testing.T) {
 	tr := analyse(t)
-	if len(tr.files) < 60 {
-		t.Fatalf("d0: parsed only %d non-test .go file(s), expected the 70ish the tree holds — the walker is broken, not the tree", len(tr.files))
+	if len(tr.files) < 50 {
+		t.Fatalf("d0: parsed only %d non-test .go file(s), expected at least 50 hub/CLI files after the Asuka rewrite — the walker is broken, not the tree", len(tr.files))
 	}
 	if len(tr.literals) < 500 {
 		t.Fatalf("d0: found %d string literal(s); the tree holds thousands — unquoting or the walk is broken", len(tr.literals))
@@ -237,7 +237,7 @@ func TestD0Rule1OnlyRoostWritesUnderItsOwnDirectory(t *testing.T) {
 			got, wantWriters, b.String())
 	}
 
-	// The two writers must not name another program's config directory: a path
+	// The writers must not name another program's config directory: a path
 	// built from ~/.claude would pass the call check above and still violate the
 	// rule.
 	for _, lit := range tr.literals {

@@ -1,0 +1,2 @@
+ok   failed refresh removes stale sessions and recovery replaces them
+ok   1 test passed in 0.21s

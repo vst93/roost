@@ -14,13 +14,35 @@ An Alma-style client with Hermes by default; the positioning requires both herdr
 
 ---
 
+## Asuka v0.2.10 · 当前开发入口
+
+`app/` 已重写为 Asuka 语言应用，旧 Go UI 已移除；Go module 只负责 CLI、hub 与适配器。
+当前交付为 **Linux 只读会话列表**：连接用户独立运行的 hub、手动刷新、显示离线/401/503/重定向错误。
+transcript、发送、设置持久化、玻璃材质与其他平台尚未移植。下方旧功能介绍描述的是 hub/CLI 能力，不代表新窗口已支持。
+
+使用 **v0.2.10** CLI（不要使用 PATH 中旧 v0.1 CLI）：
+
+```sh
+CC=clang /tmp/asuka-v0210/asuka dev -p linux app
+CC=clang /tmp/asuka-v0210/asuka build -p linux app
+```
+
+在窗口输入 hub 地址和 token；也可由运行时环境 `ROOST_HUB_URL` / `ROOST_HUB_TOKEN` 提供。
+客户端不启动 hub/agent，不保存 token，不读取旧设置。仅支持 HTTPS 或数字回环 HTTP 地址，拒绝所有重定向。
+Linux 需要 GTK ≥4.14、libadwaita ≥1.5 和 libcurl；本机 Xvfb 验证需 `GDK_BACKEND=x11 GSK_RENDERER=cairo`。
+发布包为 `app/dist/linux-amd64/roost-0.2.0-linux-amd64.tar.gz`，解包后运行 `roost/bin/roost`，无需 CLI 或源码。
+
+回归：`TMPDIR=/tmp go build ./...`、`TMPDIR=/tmp go vet ./...`、`TMPDIR=/tmp go test -count=1 ./...`、
+`asuka check app`、`asuka test app`、`python3 scripts/smoke/asuka-r1-network.py`。
+真窗口验收：给 `ROOST_HUB_URL` / `ROOST_HUB_TOKEN` 后执行 `python3 scripts/smoke/asuka-r1.py`，只连接已有 hub。
+
 ## English
 
 `roost` is where your agents come home to roost.
 
 Like [Alma](https://alma.now), roost brings agent transcripts and herdr workspaces, tabs and panes into a chat interface: see who needs you, reply, and return to the real terminal. **Hermes is the default agent connection.** roost is an observation and remote-control client; it does not host agents.
 
-- **One binary of UI, six platforms.** macOS, Windows, Linux, Android, iOS and the browser, from one Go codebase ([Asuka](https://asuka.egoist.dev)).
+- **Asuka v0.2.10 UI + Go hub.** The rewritten window currently supports a read-only Linux session list; the other client platforms remain to be ported.
 - **Hermes by default; herdr TUI connected.** Hermes provides messaging, approvals, clarification, interruption, events, and remote Token or username/password authentication. The herdr adapter connects to existing TUI runtimes, with reading and replies through herdr's own `agent.prompt` / `send-keys` after explicit pane selection and workspace validation. The positioning also requires a separate `herdr-core` (OpenRPC) connection; that connection is not yet implemented.
 - **Read-only history for other agents.** Direct Codex and Claude connections render history; replies to those agents go through an existing herdr pane. pi currently connects only through herdr. roost must not launch or take over agent processes.
 - **Local or remote, same client.** An optional, explicitly started `roostd serve` hub exposes connections to existing services; it does not run agents. CLI commands using `--hub` default to that hub's primary connection; use `--agent hermes` to select its Hermes connection explicitly.
@@ -31,8 +53,8 @@ Like [Alma](https://alma.now), roost brings agent transcripts and herdr workspac
 ### Shape
 
 ```
-  clients (Asuka, one Go codebase, six platforms)
-     │  direct desktop connections / optional HTTP + SSE hub
+  client (Asuka v0.2.10; Linux read-only R1)
+     │  HTTP to an independently running hub
      ▼
   roostd — optional, explicitly started hub; no agent hosting
      ├── Hermes  default · official REST + JSON-RPC WS
@@ -50,7 +72,7 @@ A roost is where a flock comes back to — *come home to roost*. The herd metaph
 
 它是 [Alma](https://alma.now) 那样的客户端：把 agent transcript 与 herdr 工作区、标签和面板收进聊天界面，看清谁需要你、回复会话、随时切回真实终端。**默认接 Hermes**，定位要求双接 herdr（TUI + core）；只做「看 + 回」，**不托管任何 agent**。
 
-- **一套 Go 代码，六个平台**：macOS / Windows / Linux / Android / iOS / 浏览器（基于 [Asuka](https://asuka.egoist.dev)）。
+- **Asuka v0.2.10 窗口 + Go hub**：新版目前交付 Linux 只读列表，其余客户端平台待移植。
 - **默认 Hermes，已接 herdr TUI**：Hermes 承担发消息、审批、clarify、中断、事件与远端 Token / 账号密码双认证。现有 herdr 适配器连接 TUI 运行时；用户显式选择 pane、硬校验 workspace 后，经 herdr 自己的 `agent.prompt` / `send-keys` 可看可回。定位要求的 `herdr-core`（OpenRPC）独立接入尚未实现。
 - **其他 agent 直连只读历史**：Codex / Claude 只做历史渲染；要回复就经 herdr 写到正在运行的 pane。pi 目前仅经 herdr 接入。roost 不启动、不接管 agent 进程。
 - **本地和远端是同一个客户端**：可选 hub `roostd serve` 由用户显式启动，连接已有服务，不运行 agent。CLI 带 `--hub` 时默认选择该 hub 的主 agent；显式传 `--agent hermes` 才指定其 Hermes 连接。

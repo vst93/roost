@@ -1,0 +1,19 @@
+ok  	github.com/vst93/roost/cmd/roostd	0.018s
+?   	github.com/vst93/roost/internal/agent	[no test files]
+ok  	github.com/vst93/roost/internal/agent/claude	0.167s
+ok  	github.com/vst93/roost/internal/agent/codex	0.031s
+ok  	github.com/vst93/roost/internal/agent/herdr	1.002s
+ok  	github.com/vst93/roost/internal/agent/herdrcore	0.047s
+ok  	github.com/vst93/roost/internal/agent/hermes	4.032s
+ok  	github.com/vst93/roost/internal/cli	0.297s
+ok  	github.com/vst93/roost/internal/d0	1.689s
+ok  	github.com/vst93/roost/internal/herdr	0.475s
+ok  	github.com/vst93/roost/internal/herdrcore	0.065s
+?   	github.com/vst93/roost/internal/herdrcore/hctest	[no test files]
+ok  	github.com/vst93/roost/internal/hermes	9.375s
+ok  	github.com/vst93/roost/internal/hub	0.938s
+ok  	github.com/vst93/roost/internal/i18n	0.006s
+?   	github.com/vst93/roost/internal/proto	[no test files]
+ok  	github.com/vst93/roost/internal/ui	0.043s
+?   	github.com/vst93/roost/scripts/events-since	[no test files]
+?   	github.com/vst93/roost/scripts/fakehub	[no test files]

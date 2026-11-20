@@ -1,0 +1,141 @@
+import std/json
+import std/os
+import ./net
+
+struct Connection { url: string; token: string }
+struct Session {
+  id: string
+  agent: string
+  title: string
+  cwd: string
+  message_count: int
+  updated_at: string
+  status: string
+}
+struct SessionPage { sessions: [Session]?; count: int? }
+
+async fn sessions(connection: Connection) throws -> [Session] {
+  if connection.url.isEmpty() || connection.token.isEmpty() { throw Error(tr.idle()) }
+  var response = net.Response(status: 0, body: "")
+  do {
+    let transport = try net.Transport()
+    response = try await transport.sessions(connection.url, connection.token)
+  } catch e {
+    if e.message == "invalid_url" { throw Error(tr.invalidURL()) }
+    if e.message == "invalid_token" { throw Error(tr.invalidToken()) }
+    if e.message == "too_large" { throw Error(tr.large()) }
+    throw Error(tr.network())
+  }
+  if response.status == 401 { throw Error(tr.unauthorized()) }
+  if response.status == 503 { throw Error(tr.unavailable()) }
+  if response.status >= 300 && response.status < 400 { throw Error(tr.redirect()) }
+  if response.status != 200 { throw Error(tr.httpError(status: "{response.status}")) }
+  var page = SessionPage(sessions: none, count: none)
+  do { page = try json.decode<SessionPage>(response.body) }
+  catch { throw Error(tr.invalidData()) }
+  let rows = page.sessions ?? throw Error(tr.invalidData())
+  if page.count != rows.count() { throw Error(tr.invalidData()) }
+  for s in rows { if s.id.isEmpty() { throw Error(tr.invalidData()) } }
+  return rows
+}
+
+component SessionRow(s: Session) {
+  Column {
+    width: 100%
+    align: .start
+    gap: 5
+    padding: [14, 16]
+    background: .secondaryBackground
+    radius: 10
+    Text(if s.title.isEmpty() { tr.untitled() } else { s.title }) { font: .headline; lines: 2 }
+    Text(tr.metadata(agent: s.agent, status: s.status, count: "{s.message_count}")) { color: .secondaryLabel; font: Font(size: 13) }
+    Text(s.cwd) { color: .secondaryLabel; font: Font(size: 12); lines: 1 }
+    Text(s.updated_at) { color: .secondaryLabel; font: Font(size: 12) }
+  }
+}
+
+component Roost {
+  prop loader: async fn(Connection) throws -> [Session] = sessions
+  state draftURL = os.env("ROOST_HUB_URL") ?? "http://127.0.0.1:7777"
+  state draftToken = os.env("ROOST_HUB_TOKEN") ?? ""
+  state connection = Connection(url: draftURL, token: draftToken)
+  let page = load loader(connection)
+
+  Column {
+    width: 100%
+    height: 100%
+    padding: 24
+    gap: 14
+    align: .start
+    Row {
+      width: 100%
+      align: .center
+      Text("roost") { font: .largeTitle; grow: 1 }
+      Text(tr.channel()) { color: .secondaryLabel }
+    }
+    Text(tr.subtitle()) { color: .secondaryLabel }
+    Text(tr.url()) { font: .headline }
+    TextField { bind text: draftURL; placeholder: "https://hub.example.com"; keyboard: .url; width: 100%; minHeight: 44 }
+    Text(tr.urlHelp()) { font: Font(size: 12); color: .secondaryLabel; lines: 2 }
+    Text(tr.token()) { font: .headline }
+    TextField { bind text: draftToken; secure: true; width: 100%; minHeight: 44 }
+    Text(tr.tokenHelp()) { font: Font(size: 12); color: .secondaryLabel; lines: 2 }
+    Button(tr.connect()) {
+      variant: .filled
+      minHeight: 44
+      on press {
+        let next = Connection(url: draftURL.trim(), token: draftToken.trim())
+        if next == connection { page.reload() } else { connection = next }
+      }
+    }
+    Text(tr.heading()) { font: .title }
+    match page {
+      .pending => Text(tr.pending()) { color: .secondaryLabel }
+      .failed(e) => Column {
+        width: 100%
+        align: .start
+        gap: 8
+        Text(tr.offline()) { font: .headline; color: .red }
+        Text(e.message) { lines: 4 }
+      }
+      .ready(rows) => Column {
+        width: 100%
+        grow: 1
+        gap: 10
+        align: .start
+        Text(tr.connected(count: "{rows.count()}")) { color: .secondaryLabel }
+        if rows.isEmpty() { Text(tr.empty()) }
+        Scroll {
+          width: 100%
+          grow: 1
+          direction: .column
+          gap: 8
+          for s in rows key s.id { SessionRow(s) }
+        }
+      }
+    }
+  }
+}
+app {
+  Window { title: "roost"; width: 900; height: 900; Roost() }
+}
+
+test "failed refresh removes stale sessions and recovery replaces them" {
+  var calls = 0
+  let fake: async fn(Connection) throws -> [Session] = (_) => {
+    calls = calls + 1
+    if calls == 2 { throw Error("unreachable") }
+    return [Session(id: "one", agent: "hermes", title: if calls == 1 { "before" } else { "after" }, cwd: "", message_count: 2, updated_at: "", status: "unknown")]
+  }
+  let app = mount(Roost { loader: fake })
+  await app.idle()
+  app.expect("before")
+  app.tap(tr.connect())
+  await app.idle()
+  app.expect(tr.offline())
+  app.expectNo("before")
+  app.tap(tr.connect())
+  await app.idle()
+  app.expect("after")
+  app.expectNo(tr.offline())
+}

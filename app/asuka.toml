@@ -1,0 +1,6 @@
+# Build with Asuka v0.2.10. The Go module now owns only the hub / CLI.
+name = "roost"
+id = "dev.roost.client"
+version = "0.2.0"
+build = 2
+orientations = ["portrait", "landscape"]

@@ -1,0 +1,9 @@
+// Authenticated reads must never follow redirects. std/http has no such policy.
+pub struct Response {
+  status: int
+  body: string
+}
+
+pub native interface Transport {
+  async fn sessions(base: string, token: string) -> Response
+}
