@@ -14,15 +14,17 @@ struct Session {
 }
 struct SessionPage { sessions: [Session]?; count: int? }
 
-async fn sessions(connection: Connection) throws -> [Session] {
+async fn readBody(connection: Connection, agent: string = "", id: string = "") throws -> string {
   if connection.url.isEmpty() || connection.token.isEmpty() { throw Error(tr.idle()) }
   var response = net.Response(status: 0, body: "")
   do {
     let transport = try net.Transport()
-    response = try await transport.sessions(connection.url, connection.token)
+    if id.isEmpty() { response = try await transport.sessions(connection.url, connection.token) }
+    else { response = try await transport.transcript(connection.url, connection.token, agent, id) }
   } catch e {
     if e.message == "invalid_url" { throw Error(tr.invalidURL()) }
     if e.message == "invalid_token" { throw Error(tr.invalidToken()) }
+    if e.message == "invalid_target" { throw Error(tr.invalidTarget()) }
     if e.message == "too_large" { throw Error(tr.large()) }
     throw Error(tr.network())
   }
@@ -30,8 +32,13 @@ async fn sessions(connection: Connection) throws -> [Session] {
   if response.status == 503 { throw Error(tr.unavailable()) }
   if response.status >= 300 && response.status < 400 { throw Error(tr.redirect()) }
   if response.status != 200 { throw Error(tr.httpError(status: "{response.status}")) }
+  return response.body
+}
+
+async fn sessions(connection: Connection) throws -> [Session] {
+  let body = try await readBody(connection)
   var page = SessionPage(sessions: none, count: none)
-  do { page = try json.decode<SessionPage>(response.body) }
+  do { page = try json.decode<SessionPage>(body) }
   catch { throw Error(tr.invalidData()) }
   let rows = page.sessions ?? throw Error(tr.invalidData())
   if page.count != rows.count() { throw Error(tr.invalidData()) }
@@ -40,6 +47,7 @@ async fn sessions(connection: Connection) throws -> [Session] {
 }
 
 component SessionRow(s: Session) {
+  event open()
   Column {
     width: 100%
     align: .start
@@ -47,7 +55,10 @@ component SessionRow(s: Session) {
     padding: [14, 16]
     background: .secondaryBackground
     radius: 10
-    Text(if s.title.isEmpty() { tr.untitled() } else { s.title }) { font: .headline; lines: 2 }
+    Button(if s.title.isEmpty() { tr.untitled() } else { s.title }) {
+      minHeight: 48
+      on press { emit open() }
+    }
     Text(tr.metadata(agent: s.agent, status: s.status, count: "{s.message_count}")) { color: .secondaryLabel; font: Font(size: 13) }
     Text(s.cwd) { color: .secondaryLabel; font: Font(size: 12); lines: 1 }
     Text(s.updated_at) { color: .secondaryLabel; font: Font(size: 12) }
@@ -59,6 +70,7 @@ component Roost {
   state draftURL = os.env("ROOST_HUB_URL") ?? "http://127.0.0.1:7777"
   state draftToken = os.env("ROOST_HUB_TOKEN") ?? ""
   state connection = Connection(url: draftURL, token: draftToken)
+  state selected = SessionTarget(id: "", agent: "", title: "")
   let page = load loader(connection)
 
   Column {
@@ -73,44 +85,50 @@ component Roost {
       Text("roost") { font: .largeTitle; grow: 1 }
       Text(tr.channel()) { color: .secondaryLabel }
     }
-    Text(tr.subtitle()) { color: .secondaryLabel }
-    Text(tr.url()) { font: .headline }
-    TextField { bind text: draftURL; placeholder: "https://hub.example.com"; keyboard: .url; width: 100%; minHeight: 44 }
-    Text(tr.urlHelp()) { font: Font(size: 12); color: .secondaryLabel; lines: 2 }
-    Text(tr.token()) { font: .headline }
-    TextField { bind text: draftToken; secure: true; width: 100%; minHeight: 44 }
-    Text(tr.tokenHelp()) { font: Font(size: 12); color: .secondaryLabel; lines: 2 }
-    Button(tr.connect()) {
-      variant: .filled
-      minHeight: 44
-      on press {
-        let next = Connection(url: draftURL.trim(), token: draftToken.trim())
-        if next == connection { page.reload() } else { connection = next }
+    if !selected.id.isEmpty() {
+      TranscriptPane(connection, selected) { on back { selected = SessionTarget(id: "", agent: "", title: "") } }
+    } else {
+      Text(tr.subtitle()) { color: .secondaryLabel }
+      Text(tr.url()) { font: .headline }
+      TextField { bind text: draftURL; placeholder: "https://hub.example.com"; keyboard: .url; width: 100%; minHeight: 44 }
+      Text(tr.urlHelp()) { font: Font(size: 12); color: .secondaryLabel; lines: 2 }
+      Text(tr.token()) { font: .headline }
+      TextField { bind text: draftToken; secure: true; width: 100%; minHeight: 44 }
+      Text(tr.tokenHelp()) { font: Font(size: 12); color: .secondaryLabel; lines: 2 }
+      Button(tr.connect()) {
+        variant: .filled
+        minHeight: 44
+        on press {
+          let next = Connection(url: draftURL.trim(), token: draftToken.trim())
+          if next == connection { page.reload() } else { connection = next }
+        }
       }
-    }
-    Text(tr.heading()) { font: .title }
-    match page {
-      .pending => Text(tr.pending()) { color: .secondaryLabel }
-      .failed(e) => Column {
-        width: 100%
-        align: .start
-        gap: 8
-        Text(tr.offline()) { font: .headline; color: .red }
-        Text(e.message) { lines: 4 }
-      }
-      .ready(rows) => Column {
-        width: 100%
-        grow: 1
-        gap: 10
-        align: .start
-        Text(tr.connected(count: "{rows.count()}")) { color: .secondaryLabel }
-        if rows.isEmpty() { Text(tr.empty()) }
-        Scroll {
+      Text(tr.heading()) { font: .title }
+      match page {
+        .pending => Text(tr.pending()) { color: .secondaryLabel }
+        .failed(e) => Column {
+          width: 100%
+          align: .start
+          gap: 8
+          Text(tr.offline()) { font: .headline; color: .red }
+          Text(e.message) { lines: 4 }
+        }
+        .ready(rows) => Column {
           width: 100%
           grow: 1
-          direction: .column
-          gap: 8
-          for s in rows key s.id { SessionRow(s) }
+          gap: 10
+          align: .start
+          Text(tr.connected(count: "{rows.count()}")) { color: .secondaryLabel }
+          if rows.isEmpty() { Text(tr.empty()) }
+          Scroll {
+            width: 100%
+            grow: 1
+            direction: .column
+            gap: 8
+            for s in rows key "{s.agent}:{s.id}" {
+              SessionRow(s) { on open { selected = SessionTarget(id: s.id, agent: s.agent, title: s.title) } }
+            }
+          }
         }
       }
     }

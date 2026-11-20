@@ -1,0 +1,168 @@
+import std/json
+import std/markdown
+import platform/device
+
+struct SessionTarget { id: string; agent: string; title: string }
+struct TranscriptEvent {
+  id: int
+  role: string
+  type: string
+  text: string
+  tool_name: string = ""
+}
+struct TranscriptPage { events: [TranscriptEvent]? }
+
+async fn transcript(connection: Connection, target: SessionTarget) throws -> [TranscriptEvent] {
+  let body = try await readBody(connection, agent: target.agent, id: target.id)
+  var page = TranscriptPage(events: none)
+  do { page = try json.decode<TranscriptPage>(body) }
+  catch { throw Error(tr.invalidTranscript()) }
+  return page.events ?? throw Error(tr.invalidTranscript())
+}
+
+component SourceBlock(text: string, name: string) {
+  state copied = false
+  Column {
+    width: 100%
+    gap: 8
+    padding: 12
+    background: .secondaryBackground
+    radius: 8
+    Row {
+      width: 100%
+      align: .center
+      Text(tr.output(name: name, count: "{text.count()}")) { grow: 1; color: .secondaryLabel; font: Font(size: 12) }
+      Button(if copied { tr.copied() } else { tr.copy() }) {
+        minHeight: 48
+        on press { device.copy(text); copied = true }
+      }
+    }
+    Scroll {
+      width: 100%
+      maxHeight: 260
+      direction: .column
+      Selectable { width: 100%; Text(text) { font: Font(size: 13, family: "DejaVu Sans Mono") } }
+    }
+  }
+}
+
+component TranscriptRow(e: TranscriptEvent) {
+  let foldable = e.type == "tool_call" || e.type == "tool_result"
+  let prose = e.type == "user_message" || e.type == "assistant_text" || e.type == "thinking"
+  let name = if e.tool_name.isEmpty() { e.type } else { e.tool_name }
+  state expanded = false
+  state source = false
+  Column {
+    width: 100%
+    gap: 8
+    padding: [12, 0]
+    if foldable {
+      Row {
+        width: 100%
+        align: .center
+        wrap: true
+        gap: 8
+        Button(if expanded { "▾ {name}" } else { "▸ {name}" }) {
+          minHeight: 48
+          on press { expanded = !expanded }
+        }
+        Text(tr.eventMeta(role: e.role, type: e.type)) { color: .secondaryLabel; font: Font(size: 12) }
+      }
+      if expanded { SourceBlock(e.text, name) }
+    } else {
+      Row {
+        width: 100%
+        align: .center
+        Text(tr.eventMeta(role: e.role, type: e.type)) { grow: 1; font: .headline }
+        if prose {
+          Button(if source { tr.formatted() } else { tr.raw() }) { minHeight: 48; on press { source = !source } }
+        }
+      }
+      if prose && !source {
+        markdown.View(e.text) {
+          streaming: false
+          render: b => if b.kind == .code { SourceBlock(b.text, if b.language.isEmpty() { tr.code() } else { b.language }) } else { none }
+        }
+      } else { SourceBlock(e.text, e.type) }
+    }
+  }
+}
+
+component TranscriptPane(connection: Connection, target: SessionTarget) {
+  prop loader: async fn(Connection, SessionTarget) throws -> [TranscriptEvent] = transcript
+  event back()
+  let page = load loader(connection, target)
+  Column {
+    width: 100%
+    grow: 1
+    gap: 14
+    align: .start
+    Row {
+      width: 100%
+      gap: 12
+      wrap: true
+      Button(tr.back()) { minHeight: 48; on press { emit back() } }
+      Button(tr.refreshTranscript()) { minHeight: 48; on press { page.reload() } }
+    }
+    Text(if target.title.isEmpty() { tr.untitled() } else { target.title }) { font: .title; lines: 2 }
+    Text(target.id) { font: Font(size: 12); color: .secondaryLabel }
+    match page {
+      .pending => Text(tr.loadingTranscript()) { color: .secondaryLabel }
+      .failed(e) => Column {
+        width: 100%
+        align: .start
+        gap: 8
+        Text(tr.failedTranscript()) { font: .headline; color: .red }
+        Text(e.message)
+      }
+      .ready(events) => Column {
+        width: 100%
+        grow: 1
+        gap: 8
+        align: .start
+        Text(tr.transcriptCount(count: "{events.count()}", agent: target.agent)) { color: .secondaryLabel }
+        if events.isEmpty() { Text(tr.emptyTranscript()) }
+        Scroll {
+          width: 100%
+          grow: 1
+          direction: .column
+          for (i, e) in events.enumerated() key i { TranscriptRow(e) }
+        }
+      }
+    }
+  }
+}
+
+test "transcript renders Markdown, folds tools and removes stale data on failure" {
+  var calls = 0
+  let fake: async fn(Connection, SessionTarget) throws -> [TranscriptEvent] = (_, target) => {
+    calls += 1
+    if target.agent != "hermes" || target.id != "chosen" { throw Error("wrong target") }
+    if calls == 2 { throw Error("401") }
+    return [
+      TranscriptEvent(id: 1, role: "assistant", type: "assistant_text", text: "## Summary"),
+      TranscriptEvent(id: 2, role: "tool", type: "tool_result", text: "COMPLETE_TOOL_BODY", tool_name: "terminal"),
+      TranscriptEvent(id: 2, role: "unknown", type: "future_event", text: "FUTURE_BODY"),
+    ]
+  }
+  let app = mount(TranscriptPane(Connection(url: "", token: ""), SessionTarget(id: "chosen", agent: "hermes", title: "Chosen")) { loader: fake })
+  await app.idle()
+  app.expect("Summary")
+  app.expectNo("## Summary")
+  app.expectNo("COMPLETE_TOOL_BODY")
+  app.expect("FUTURE_BODY")
+  app.tap("▸ terminal")
+  await app.idle()
+  app.expect("COMPLETE_TOOL_BODY")
+  app.tap(tr.raw())
+  await app.idle()
+  app.expect("## Summary")
+  app.tap(tr.refreshTranscript())
+  await app.idle()
+  app.expect(tr.failedTranscript())
+  app.expectNo("COMPLETE_TOOL_BODY")
+  app.expectNo("Summary")
+  app.tap(tr.refreshTranscript())
+  await app.idle()
+  app.expect("Summary")
+}

@@ -35,12 +35,14 @@ static bool has_part(CURLU *url, CURLUPart part) {
     curl_free(s);
     return found;
 }
-roost_response roost_sessions(const char *base, const char *token,
+static roost_response read_hub(const char *base, const char *token,
+                             const char *agent, const char *id,
                              bool (*cancelled)(void *), void *context) {
     pthread_once(&curl_once, init_curl);
     roost_response result = {0};
     CURLU *url = curl_url();
     char *scheme = NULL, *host = NULL, *path = NULL, *full = NULL;
+    char *escaped_agent = NULL, *escaped_id = NULL;
     CURL *curl = NULL;
     struct curl_slist *headers = NULL;
     transfer t = {.cancelled = cancelled, .context = context};
@@ -55,11 +57,25 @@ roost_response roost_sessions(const char *base, const char *token,
     if (strcmp(scheme, "https") && (strcmp(scheme, "http") || !local)) goto done;
     size_t n = strlen(path);
     while (n && path[n - 1] == '/') n--;
-    char endpoint[8300];
+    char endpoint[22000];
     if (n > 8192) goto done;
-    snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/sessions", (int)n, path);
-    char query[80];
-    snprintf(query, sizeof query, "limit=0");
+    const char *query = "limit=0";
+    if (id) {
+        result.error = "invalid_target";
+        const char *parts[] = {agent, id};
+        for (size_t i = 0; i < 2; i++) {
+            const char *part = parts[i];
+            if (!part || !*part || strlen(part) > 2048 || !strcmp(part, ".") || !strcmp(part, "..")) goto done;
+            for (const unsigned char *c = (const unsigned char *)part; *c; c++)
+                if (*c < 32 || *c == 127 || *c == '/' || *c == '\\') goto done;
+        }
+        escaped_agent = curl_easy_escape(NULL, agent, 0);
+        escaped_id = curl_easy_escape(NULL, id, 0);
+        if (!escaped_agent || !escaped_id) goto done;
+        snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/agents/%s/sessions/%s/transcript", (int)n, path, escaped_agent, escaped_id);
+        query = "limit=0&expand=1";
+    } else snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/sessions", (int)n, path);
+    result.error = "invalid_url";
     if (curl_url_set(url, CURLUPART_PATH, endpoint, 0) ||
         curl_url_set(url, CURLUPART_QUERY, query, 0) ||
         curl_url_get(url, CURLUPART_URL, &full, 0)) goto done;
@@ -99,7 +115,18 @@ roost_response roost_sessions(const char *base, const char *token,
     free(t.data);
     if (curl) curl_easy_cleanup(curl);
     curl_slist_free_all(headers);
+    curl_free(escaped_agent); curl_free(escaped_id);
     curl_free(full); curl_free(scheme); curl_free(host); curl_free(path);
     if (url) curl_url_cleanup(url);
     return result;
+}
+
+roost_response roost_sessions(const char *base, const char *token,
+                             bool (*cancelled)(void *), void *context) {
+    return read_hub(base, token, NULL, NULL, cancelled, context);
+}
+roost_response roost_transcript(const char *base, const char *token,
+                               const char *agent, const char *id,
+                               bool (*cancelled)(void *), void *context) {
+    return read_hub(base, token, agent, id, cancelled, context);
 }

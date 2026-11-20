@@ -17,8 +17,8 @@ An Alma-style client with Hermes by default; the positioning requires both herdr
 ## Asuka v0.2.10 · 当前开发入口
 
 `app/` 已重写为 Asuka 语言应用，旧 Go UI 已移除；Go module 只负责 CLI、hub 与适配器。
-当前交付为 **Linux 只读会话列表**：连接用户独立运行的 hub、手动刷新、显示离线/401/503/重定向错误。
-transcript、发送、设置持久化、玻璃材质与其他平台尚未移植。下方旧功能介绍描述的是 hub/CLI 能力，不代表新窗口已支持。
+当前交付为 **Linux 只读会话列表与正文**：连接用户独立运行的 hub，点会话标题查看 Markdown、展开工具输出、复制完整原文；支持手动刷新及离线/401/503/重定向错误。
+发送、设置持久化、玻璃材质与其他平台尚未移植。下方旧功能介绍描述的是 hub/CLI 能力，不代表新窗口已支持。
 
 使用 **v0.2.10** CLI（不要使用 PATH 中旧 v0.1 CLI）：
 
@@ -34,7 +34,8 @@ Linux 需要 GTK ≥4.14、libadwaita ≥1.5 和 libcurl；本机 Xvfb 验证需
 
 回归：`TMPDIR=/tmp go build ./...`、`TMPDIR=/tmp go vet ./...`、`TMPDIR=/tmp go test -count=1 ./...`、
 `asuka check app`、`asuka test app`、`python3 scripts/smoke/asuka-r1-network.py`。
-真窗口验收：给 `ROOST_HUB_URL` / `ROOST_HUB_TOKEN` 后执行 `python3 scripts/smoke/asuka-r1.py`，只连接已有 hub。
+正文使用 CommonMark/GFM；未知语法可切换原文查看，代码块与工具内容可完整复制。链接按系统默认应用打开，当前没有 Mermaid/数学公式渲染。单次响应上限 4 MiB，超限显式报错。
+真窗口验收：给 `ROOST_HUB_URL` / `ROOST_HUB_TOKEN` 后执行 `python3 scripts/smoke/asuka-r1.py`，只连接已有 hub。正文验收脚本为 `scripts/smoke/asuka-r2.py`，使用已有真实 Markdown 会话。
 
 ## English
 
@@ -42,7 +43,7 @@ Linux 需要 GTK ≥4.14、libadwaita ≥1.5 和 libcurl；本机 Xvfb 验证需
 
 Like [Alma](https://alma.now), roost brings agent transcripts and herdr workspaces, tabs and panes into a chat interface: see who needs you, reply, and return to the real terminal. **Hermes is the default agent connection.** roost is an observation and remote-control client; it does not host agents.
 
-- **Asuka v0.2.10 UI + Go hub.** The rewritten window currently supports a read-only Linux session list; the other client platforms remain to be ported.
+- **Asuka v0.2.10 UI + Go hub.** The rewritten window currently supports a read-only Linux session list and Markdown transcripts; the other client platforms remain to be ported.
 - **Hermes by default; herdr TUI connected.** Hermes provides messaging, approvals, clarification, interruption, events, and remote Token or username/password authentication. The herdr adapter connects to existing TUI runtimes, with reading and replies through herdr's own `agent.prompt` / `send-keys` after explicit pane selection and workspace validation. The positioning also requires a separate `herdr-core` (OpenRPC) connection; that connection is not yet implemented.
 - **Read-only history for other agents.** Direct Codex and Claude connections render history; replies to those agents go through an existing herdr pane. pi currently connects only through herdr. roost must not launch or take over agent processes.
 - **Local or remote, same client.** An optional, explicitly started `roostd serve` hub exposes connections to existing services; it does not run agents. CLI commands using `--hub` default to that hub's primary connection; use `--agent hermes` to select its Hermes connection explicitly.
@@ -72,7 +73,7 @@ A roost is where a flock comes back to — *come home to roost*. The herd metaph
 
 它是 [Alma](https://alma.now) 那样的客户端：把 agent transcript 与 herdr 工作区、标签和面板收进聊天界面，看清谁需要你、回复会话、随时切回真实终端。**默认接 Hermes**，定位要求双接 herdr（TUI + core）；只做「看 + 回」，**不托管任何 agent**。
 
-- **Asuka v0.2.10 窗口 + Go hub**：新版目前交付 Linux 只读列表，其余客户端平台待移植。
+- **Asuka v0.2.10 窗口 + Go hub**：新版目前交付 Linux 只读列表与 Markdown 正文，其余客户端平台待移植。
 - **默认 Hermes，已接 herdr TUI**：Hermes 承担发消息、审批、clarify、中断、事件与远端 Token / 账号密码双认证。现有 herdr 适配器连接 TUI 运行时；用户显式选择 pane、硬校验 workspace 后，经 herdr 自己的 `agent.prompt` / `send-keys` 可看可回。定位要求的 `herdr-core`（OpenRPC）独立接入尚未实现。
 - **其他 agent 直连只读历史**：Codex / Claude 只做历史渲染；要回复就经 herdr 写到正在运行的 pane。pi 目前仅经 herdr 接入。roost 不启动、不接管 agent 进程。
 - **本地和远端是同一个客户端**：可选 hub `roostd serve` 由用户显式启动，连接已有服务，不运行 agent。CLI 带 `--hub` 时默认选择该 hub 的主 agent；显式传 `--agent hermes` 才指定其 Hermes 连接。

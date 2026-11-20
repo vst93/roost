@@ -36,6 +36,8 @@ try:
         subprocess.run(['clang','-shared','-fPIC','-Wall','-Wextra','-Werror','-o',str(libpath),str(root/'app/net/desktop/request_linux.c'),'-lcurl','-lpthread'],check=True)
         lib=c.CDLL(str(libpath)); lib.roost_sessions.restype=Response
         lib.roost_sessions.argtypes=[c.c_char_p,c.c_char_p,CANCEL,c.c_void_p]
+        lib.roost_transcript.restype=Response
+        lib.roost_transcript.argtypes=[c.c_char_p,c.c_char_p,c.c_char_p,c.c_char_p,CANCEL,c.c_void_p]
         libc=c.CDLL(None); libc.free.argtypes=[c.c_void_p]
         base=f'http://127.0.0.1:{server.server_port}'
         def call(url=base,token='synthetic-secret',cancel=lambda _:False):
@@ -59,9 +61,29 @@ try:
             assert call(token=token)[2]=='invalid_token'
         assert not requests
         print('INVALID_INPUT_SENT_NOTHING=PASS')
+        def transcript(agent='herdr-core',session='session ?#%中',url=base,cancel=lambda _:False):
+            r=lib.roost_transcript(url.encode(),b'synthetic-secret',agent.encode(),session.encode(),CANCEL(cancel),None)
+            if r.body: libc.free(r.body)
+            return r.status,r.error.decode() if r.error else None
+        mode='ok'; requests.clear()
+        assert transcript(url=base+'/roost/') == (200,None)
+        assert requests == [('/roost/api/v1/agents/herdr-core/sessions/session%20%3F%23%25%E4%B8%AD/transcript?limit=0&expand=1','Bearer synthetic-secret')]
+        requests.clear()
+        for bad in ['', '.', '..', '../elsewhere', 'a/b', 'a\\b', 'a\n']:
+            assert transcript(session=bad)[1] == 'invalid_target'
+            assert transcript(agent=bad)[1] == 'invalid_target'
+        assert not requests
+        mode='redirect'
+        assert transcript()[0] == 302 and len(requests)==1
+        mode='401'; assert transcript()[0] == 401
+        mode='large'; assert transcript()[1] == 'too_large'
+        print('TRANSCRIPT_TARGET_ENCODING_AND_BOUNDARIES=PASS')
         mode='slow'
         start=time.monotonic()
         assert call(cancel=lambda _:time.monotonic()-start>.15)[2]=='cancelled'
+        assert time.monotonic()-start<2
+        start=time.monotonic()
+        assert transcript(cancel=lambda _:time.monotonic()-start>.15)[1]=='cancelled'
         assert time.monotonic()-start<2
         print('READ_CANCELLATION=PASS')
 finally:

@@ -6,4 +6,5 @@ pub struct Response {
 
 pub native interface Transport {
   async fn sessions(base: string, token: string) -> Response
+  async fn transcript(base: string, token: string, agent: string, id: string) -> Response
 }
