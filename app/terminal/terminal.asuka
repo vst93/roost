@@ -134,6 +134,16 @@ pub fn join(parts: [string]) -> string {
 /// take over).
 pub let pollMS = 2000
 
+/// How long to wait before reading the screen again after a keystroke.
+///
+/// A keystroke's own answer is the screen as it was when the runtime took the
+/// input, and a full-screen program paints on its own clock: measured on pi's
+/// TUI, `pane.send_input` answered before the echo of the line had been drawn,
+/// so the view replaced a good screen with one a frame *older* than what the
+/// person just did. One settle read fixes it, and it is short enough that a
+/// person who typed and looked up does not see the gap.
+pub let settleMS = 700
+
 /// Whether the screen on display is current. Three states because a person can
 /// do something different about each: a live screen needs nothing, a paused one
 /// is waiting for them, and a stale one means the last read failed and what is
@@ -275,6 +285,15 @@ test "the poll is a reading pace, not a spin" {
   // open terminal view per second and a half at the very fastest.
   expect(pollMS >= 1500)
   expect(pollMS <= 5000)
+}
+
+test "the settle read after a keystroke is shorter than a poll" {
+  // The settle read exists because a keystroke's own answer is a frame the
+  // program may not have repainted yet. It is a correction, not a second poll:
+  // longer than a poll would be indistinguishable from following, and zero
+  // would be the frame this exists to skip (measured on pi's TUI).
+  expect(settleMS > 0)
+  expect(settleMS < pollMS)
 }
 
 test "a whole read earns no caveat at all" {

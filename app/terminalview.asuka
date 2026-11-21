@@ -75,6 +75,16 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   state draft = ""
   state typing = false
   state keysError = ""
+  // Bumped whenever the view should put the bottom of the screen in view: once
+  // when it opens, and after every keystroke. The bottom is where a program
+  // puts its prompt, so the top of a 200-line read is the one part of a
+  // terminal nobody is looking at (measured in M211-U7: the view opened at the
+  // top of the pane's scrollback, so a line typed into it landed off screen).
+  //
+  // Not bumped by the poll: a screen that redraws every second would drag a
+  // person away from the line of scrollback they were reading, and reading back
+  // is a thing a terminal view exists for.
+  state scrolls = 0
 
   // One keystroke call: `text` and `keys` land together, which is the runtime's
   // own shape (herdr `pane.send_input`), so a line and its Enter cannot arrive
@@ -89,7 +99,18 @@ component TerminalView(connection: Connection, target: SessionTarget) {
       failures = 0
       readError = ""
       if !text.isEmpty() { draft = "" }
+      // A person who just typed is looking at the prompt, so the answer to their
+      // keystroke is put in view even if they had scrolled away.
+      scrolls = scrolls + 1
       typing = false
+      // The answer above is the screen as the runtime took the input, which for
+      // a full-screen program is a frame it has not repainted yet (measured on
+      // pi's TUI: the echo of the line was missing from it). One read after the
+      // program has had a moment is what makes the view show what the person
+      // did, and it is the *keystroke's* read, not the poll: it happens whether
+      // following is on or off.
+      await sleep(terminal.settleMS * 1ms)
+      reloads = reloads + 1
       return
     } catch e {
       // The hub's 501 is a fact about the channel, not a failed attempt: a
@@ -128,6 +149,16 @@ component TerminalView(connection: Connection, target: SessionTarget) {
       reloads = reloads + 1
     }
   }
+
+  // Put the bottom of the screen in view: after the first read lands, and after
+  // a keystroke. A task rather than an effect, for the reason the transcript's
+  // scroll is one: the scroll has to happen after the new text is laid out, and
+  // an effect runs before the frame that draws it.
+  task(target.id, scrolls) {
+    await sleep(60ms)
+    scroller.scrollTo(0, 100000, animated: false)
+  }
+  let scroller = Ref()
 
   let status = terminal.follow(paused, failures)
   let statusWord = match status {
@@ -245,6 +276,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
             Text(tr.terminalEmpty()) { color: theme.palette.text2 }
           } else {
             Scroll {
+              ref: scroller
               width: 100%
               grow: 1
               direction: .column
@@ -476,11 +508,18 @@ test "a channel with no keystroke path draws no typing row" {
 test "typing a line sends it with its Enter and shows the screen that came back" {
   var typed = ""
   var keys: [string] = []
+  var reads = 0
   let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
                                SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")) {
     interval: 0
     canType: true
-    read: (_, _, _, _, _) => drawn(1)
+    // The first read is the screen this view opened on; every read after a
+    // keystroke answers the line the program echoed, which is what a person
+    // should end up looking at (see `settleMS`).
+    read: (_, _, _, _, _) => {
+      reads = reads + 1
+      return if reads == 1 { drawn(1) } else { terminal.ScreenText(text: "ECHOED_LINE", lines: 3) }
+    }
     typeInto: (_, _, text, k) => {
       typed = text
       keys = k
@@ -495,23 +534,32 @@ test "typing a line sends it with its Enter and shows the screen that came back"
   // `send` is the wrong path and two calls would leave a half-typed line.
   expect(typed == "ls -la")
   expect(keys == ["enter"])
-  // The answer is the screen after the keys landed, so the view shows what it
-  // did without waiting a poll.
-  app.expect("AFTER_KEYS")
+  // What is on screen is the *settled* read, not the keystroke's immediate
+  // answer: the runtime answers before a full-screen program has repainted, so
+  // the immediate answer can be a frame older than the person's own typing
+  // (measured on pi's TUI, M211-U7). The immediate answer is still what the
+  // view shows until that read lands — that is the whole point of assigning it.
+  app.expect("ECHOED_LINE")
+  app.expectNo("AFTER_KEYS")
+  expect(reads >= 2)
 }
 
 test "a named key goes in on its own" {
   var typed = "untouched"
   var keys: [string] = []
+  var reads = 0
   let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
                                SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")) {
     interval: 0
     canType: true
-    read: (_, _, _, _, _) => drawn(1)
+    read: (_, _, _, _, _) => {
+      reads = reads + 1
+      return if reads == 1 { drawn(1) } else { terminal.ScreenText(text: "STOPPED", lines: 3) }
+    }
     typeInto: (_, _, text, k) => {
       typed = text
       keys = k
-      return terminal.ScreenText(text: "STOPPED", lines: 3)
+      return terminal.ScreenText(text: "KEYS_ACKED", lines: 3)
     }
   })
   await app.idle()
@@ -521,7 +569,10 @@ test "a named key goes in on its own" {
   // would type a character nobody asked for.
   expect(typed.isEmpty())
   expect(keys == ["ctrl+c"])
+  // Same settle rule as a typed line: the screen on display is the read that
+  // followed the keystroke, not the keystroke's own immediate answer.
   app.expect("STOPPED")
+  expect(reads >= 2)
 }
 
 test "a keystroke that does not land keeps what was typed and says why" {
