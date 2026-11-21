@@ -108,6 +108,20 @@ def shot(name):
     return words
 
 
+def wheel(x, y, clicks, up=False):
+    """Scroll the sheet: it is taller than the window now that it has five
+    groups, and a group below the fold cannot be read off a screenshot. `up`
+    scrolls back: the form's own fields are at the top, and a probe that left the
+    sheet scrolled cannot type into them (measured: `Hub token` was above the
+    fold and the next step clicked a session row behind the sheet)."""
+    ox, oy = origin()
+    run(['xdotool', 'mousemove', str(ox + x), str(oy + y)])
+    for _ in range(clicks):
+        run(['xdotool', 'click', '4' if up else '5'])
+        time.sleep(.08)
+    time.sleep(1.2)
+
+
 def tsv():
     wid = window()
     assert wid, 'no roost window'
@@ -180,6 +194,10 @@ def filled_button():
 def click(want, index=0, word=False, then=.8):
     x, y, w, h = word_box(want, index) if word else box(want, index=index)
     ox, oy = origin()
+    # The window is raised first: a press on an unfocused GTK window activates it
+    # and the *button* does not see the click (measured on this screen: `Copy`
+    # stayed `Copy` and the X11 clipboard stayed empty).
+    run(['xdotool', 'windowactivate', '--sync', window()])
     run(['xdotool', 'mousemove', str(ox + x + w // 2), str(oy + y + h // 2), 'click', '1'])
     time.sleep(then)
 
@@ -216,7 +234,28 @@ def flat(text):
     return ''.join(text.replace('_', '').split())
 
 
-def press(label, expect, name, timeout=12):
+def topmost(want):
+    """The box of the highest word `want` on the screen.
+
+    `Test` is on this screen twice since M183-R12: the Connection group's button,
+    and the Hermes group's "No Test button here" sentence. The button is always
+    the higher one — it is in the group above — so "the topmost" is the button,
+    without the probe having to know where either group is.
+    """
+    data = tsv().read_text().splitlines()[1:]
+    hits = []
+    for row in data:
+        c = row.split('\t')
+        if len(c) < 12:
+            continue
+        if c[11].strip().strip('.,:;()').lower() != want.lower():
+            continue
+        hits.append([int(c[6]), int(c[7]), int(c[8]), int(c[9])])
+    assert hits, want
+    return min(hits, key=lambda h: h[1])
+
+
+def press(label, expect, name, timeout=12, tabs=1):
     """Press a button and wait for the screen to say what the press did.
 
     A press is asynchronous (the probe is a real HTTP round trip), so the check
@@ -224,7 +263,23 @@ def press(label, expect, name, timeout=12):
     taken mid-flight shows the previous state and would be reported as a wrong
     answer rather than a slow one.
     """
-    click(label, word=True, then=.3)
+    if label == 'Test':
+        # The keyboard, not a click: `Test connection` is drawn as one button
+        # whose label merges with the state line beside it (`Testconnection
+        # cannot reach the hub` in one OCR row, measured), and the same screen
+        # has a second `Test` in the Hermes group's "No Test button here". A
+        # click aimed at either lands on a sentence. Tab moves from the field the
+        # caller just typed into to the button (`tabs` says how many fields are
+        # between them: from the token field it is one, from the address field
+        # two), and Return presses it — the path a person without a mouse takes.
+        run(['xdotool', 'windowactivate', '--sync', window()])
+        for _ in range(tabs):
+            run(['xdotool', 'key', '--clearmodifiers', 'Tab'])
+            time.sleep(.2)
+        run(['xdotool', 'key', '--clearmodifiers', 'Return'])
+        time.sleep(.3)
+    else:
+        click(label, word=True, then=.3)
     deadline = time.monotonic() + timeout
     words = ''
     while time.monotonic() < deadline:
@@ -254,9 +309,15 @@ def wait_window(proc, name, expected):
     raise TimeoutError(name)
 
 
-def size(width=1000, height=940):
+def size(width=1000, height=1180):
     """One window size for every shot: the app opens 900x900, and a screenshot of
-    a window whose help lines wrapped differently is not comparable across runs."""
+    a window whose help lines wrapped differently is not comparable across runs.
+
+    Taller than the 940 this probe used until M183-R12: the sheet gained the
+    Hermes group and is now ~1150 points of form, so at 940 the bottom of it (and
+    the Save row) was below the window's edge — measured, and the reason the
+    503 step's press missed its button. The Xvfb screen is taller than the window
+    for the same reason: a window cannot be resized past its display."""
     wid = window()
     run(['xdotool', 'windowsize', wid, str(width), str(height), 'windowmove', wid, '40', '20',
          'windowactivate', '--sync', wid])
@@ -281,7 +342,7 @@ def clipboard():
 
 try:
     rd, wr = os.pipe()
-    start(['Xvfb', '-displayfd', str(wr), '-screen', '0', '1280x1000x24', '-nolisten', 'tcp'], 'xvfb', pass_fds=(wr,))
+    start(['Xvfb', '-displayfd', str(wr), '-screen', '0', '1280x1280x24', '-nolisten', 'tcp'], 'xvfb', pass_fds=(wr,))
     os.close(wr)
     assert select.select([rd], [], [], 10)[0]
     env['DISPLAY'] = ':' + os.read(rd, 32).decode().strip()
@@ -346,18 +407,42 @@ try:
     # ---- the settings screen: groups, help under each field ----
     click('Settings', word=True, then=1.5)
     words = shot('02-settings')
-    assert 'Connection' in words and 'About' in words, words
+    # The sheet grew a group in M183-R12 (Hermes, below Connection), so the last
+    # group is no longer on screen at the top of the form — it is one scroll
+    # down. What this asserts is unchanged: every group exists, and every field
+    # has its explanation line under it, in the form.
+    assert 'Connection' in words, words
     assert 'Use HTTPS for a remote hub' in words, words
     assert 'The token used to start roostd serve' in words, words
+    # Twelve notches: the form is five groups tall now (Connection, Hermes,
+    # Appearance, Language, About) and six only reached Appearance.
+    wheel(550, 600, 12)
+    words = shot('02b-settings-scrolled')
+    assert 'About' in words, words
     assert 'settings.json' in words, words
     passed('SETTINGS_GROUPS_AND_INLINE_HELP')
+    # Back to the top: the next steps type into Connection's fields.
+    wheel(550, 400, 14, up=True)
 
     # ---- 401: the hub is up, the token is not the one it was started with ----
     type_field('Hub token', 'not-the-token')
-    words = press('Test', 'refused', '03-refused')
+    # `refused` alone is not a signal: the address help line above says
+    # "Redirects are refused.", so waiting for that word returned before the hub
+    # had answered (measured in M183-R12: the screenshot said "Connecting…").
+    # The wait is for the state line's own words.
+    words = press('Test', 'not the one it was started with', '03-refused')
     assert 'refused' in words, words
     assert 'the token is not the one it was started with' in words, words
-    click('Copy', then=1.2)
+    # The exact word, not the line: `box(..., --loose)` returns the whole run
+    # `cat /tmp/…/token Copy`, whose centre is in the middle of the command text
+    # and not on the button (measured in M183-R12: the press landed on the
+    # sentence, `Copy` never became `Copied`, and the clipboard stayed empty).
+    click('Copy', word=True, then=1.2)
+    # The button's own word is the proof the press landed: `Copy` becomes
+    # `Copied`. Reading the clipboard without it is reading a board the press may
+    # never have written to (measured: an empty clipboard and a screenshot that
+    # still said `Copy` — the press went somewhere else).
+    shot('03b-copied')
     got = clipboard()
     want = f'cat {config}/roost/token'
     assert got == want, (got, want)
@@ -367,12 +452,15 @@ try:
 
     # ---- unreachable: nothing listens there ----
     type_field('Hub address', 'http://127.0.0.1:1')
-    words = press('Test', 'cannot reach the hub', '04-unreachable')
+    words = press('Test', 'cannot reach the hub', '04-unreachable', tabs=2)
     assert 'cannot reach the hub' in words, words
     assert 'roostd serve --agent hermes --listen 127.0.0.1:7799' in words, words
     passed('UNREACHABLE_WITH_START_COMMAND')
 
     # ---- 503: the hub answers, its agent service does not ----
+    # The form is scrolled back to the top before typing: the Copy above made the
+    # fix block taller, and a field below the fold cannot be typed into.
+    wheel(550, 400, 14, up=True)
     type_field('Hub address', f'http://127.0.0.1:{dead_port}')
     type_field('Hub token', dead_token)
     words = press('Test', 'its agent service is not answering', '05-unavailable')
@@ -381,6 +469,7 @@ try:
     passed('UNAVAILABLE_503_WITH_HUB_COMMAND')
 
     # ---- a save that works: the file, its mode, and the list it reloads ----
+    wheel(550, 400, 14, up=True)
     type_field('Hub address', hub)
     type_field('Hub token', token)
     click('Save', then=2.5)
@@ -432,7 +521,12 @@ try:
     size()
     click('Settings', word=True, then=1.5)
     words = shot('10-release-settings')
-    assert 'Connection' in words and 'settings.json' in words, words
+    # `Connection` is the first group and `settings.json` is in the last one: the
+    # sheet is five groups tall since M183-R12, so the two are one scroll apart.
+    assert 'Connection' in words, words
+    wheel(550, 600, 12)
+    words = shot('10b-release-settings-scrolled')
+    assert 'settings.json' in words, words
     passed('UNPACKED_RELEASE_SETTINGS')
     stop(release)
 finally:

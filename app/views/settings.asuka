@@ -133,6 +133,23 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
   state current = doc
   state url = doc.hub?.url ?? ""
   state token = doc.hub?.token ?? ""
+  // The Hermes endpoint: roostd's half of this same file. The window itself
+  // never speaks to Hermes — the hub does — so these fields are written for
+  // roostd, and the screen says so (see the group's help lines). They exist
+  // because roostd's own refusals point here: `roostd connect` prints
+  // "settings → Hermes → Authentication = Account + password", and before this
+  // round there was no such group, so the sentence was a dead end.
+  state hermesURL = doc.hermes?.url ?? ""
+  state hermesToken = doc.hermes?.token ?? ""
+  state hermesAuth = config.authMode(doc.hermes?.auth ?? "")
+  state hermesUser = doc.hermes?.username ?? ""
+  state hermesPassword = doc.hermes?.password ?? ""
+  // The command that tests this group, built from the fields as they are typed
+  // (so a remote endpoint gets its own address, not the loopback default). It is
+  // a `roostd` invocation and not a request from this window: the window is on
+  // the wrong side of the hub to ask Hermes anything, and a button here that
+  // claimed otherwise would be testing the hub instead.
+  let hermesTest = if hermesURL.trim().isEmpty() { "" } else { "roostd connect --agent hermes --hermes-url {hermesURL.trim()}" }
   state probe: Probe = .idle
   state saved = false
   state saveError = ""
@@ -166,10 +183,16 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
   // The same sentence for the language picker, for the same reason.
   state languageProblem = ""
 
+  // `grow`, not `height: 100%`: the sheet is drawn under the window's own
+  // header row, and 100% of the *parent's* height is 48 points more than the
+  // space left below that row. The Save row then sat past the window's bottom
+  // edge — measured in scripts/smoke/asuka-r12.py, where the filled button's
+  // lowest pixels were at y=1073 of a 1080-point window and pressing it did
+  // nothing. `grow` is the space that is actually left.
   Column {
     style: theme.window
     width: 100%
-    height: 100%
+    grow: 1
     gap: 0
 
     Row {
@@ -225,6 +248,54 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
           Text(line) { color: color; lines: 2; grow: 1 }
         }
         if !command.isEmpty() { Fix(command) }
+      }
+    }
+
+    // The Hermes endpoint, in its own group because it answers a different
+    // question: the hub above is what *this window* reads, and Hermes here is
+    // what *roostd* starts a turn on. Two endpoints, two lifetimes, and a Save
+    // that wrote one as the other would point roostd at the wrong service.
+    Group(tr.groupHermes()) {
+      Column {
+        width: 100%
+        align: .start
+        gap: 14
+        Text(tr.hermesIntro()) { font: Font(size: 12); color: theme.palette.text2; lines: 4 }
+        Field(tr.hermesURL(), tr.hermesURLHelp()) {
+          TextField { bind text: hermesURL; placeholder: "http://127.0.0.1:9119"; keyboard: .url; width: 100%; minHeight: theme.hitMin() }
+        }
+        // The mode first, then only the credential that mode uses: three fields
+        // for one connection would ask a person to work out which two matter.
+        Field(tr.hermesAuth(), tr.hermesAuthHelp()) {
+          Column {
+            width: 100%
+            align: .start
+            gap: 6
+            Segmented([tr.hermesAuthAuto(), tr.hermesAuthToken(), tr.hermesAuthPassword()]) {
+              selected: if hermesAuth == "token" { 1 } else if hermesAuth == "password" { 2 } else { 0 }
+              on change(i) { hermesAuth = config.authMode(config.authOrder.get(i) ?? "auto") }
+            }
+          }
+        }
+        if hermesAuth == "password" {
+          Field(tr.hermesUsername(), tr.hermesUsernameHelp()) {
+            TextField { bind text: hermesUser; autocapitalize: .off; autocorrect: .no; width: 100%; minHeight: theme.hitMin() }
+          }
+          Field(tr.hermesPassword(), tr.hermesPasswordHelp()) {
+            TextField { bind text: hermesPassword; secure: true; width: 100%; minHeight: theme.hitMin() }
+          }
+        } else {
+          Field(tr.hermesToken(), if hermesAuth == "token" { tr.hermesTokenHelp() } else { tr.hermesTokenHelpAuto() }) {
+            TextField { bind text: hermesToken; secure: true; width: 100%; minHeight: theme.hitMin() }
+          }
+        }
+        // The one thing this group cannot do, said where the button would be:
+        // a "Test" here would have to go through roostd, and roostd's own
+        // `roostd connect --agent hermes` is the honest test (it is what prints
+        // the login hint this group exists to answer). It is a copyable command
+        // like every other fix on this screen, not a sentence about one.
+        Text(tr.hermesNotTested()) { font: Font(size: 12); color: theme.palette.text3; lines: 3 }
+        if !hermesTest.isEmpty() { Fix(hermesTest) }
       }
     }
 
@@ -320,7 +391,9 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
         variant: .filled
         minHeight: 48
         on press {
-          let next = config.withHub(current, url.trim(), token.trim())
+          let withHub = config.withHub(current, url.trim(), token.trim())
+          let next = config.withHermes(withHub, url: hermesURL.trim(), token: hermesToken.trim(),
+                                       auth: hermesAuth, username: hermesUser, password: hermesPassword)
           saveError = ""
           do {
             try saver(next)

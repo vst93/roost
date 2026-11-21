@@ -162,6 +162,17 @@ def region_ocr(box, name, scale=6, psm='6'):
     return words, rows
 
 
+def wheel(x, y, clicks, up=False):
+    """Scroll the settings sheet: it is taller than the window (five groups since
+    M183-R12), and a group below the fold is not on a screenshot."""
+    ox, oy = origin()
+    run(['xdotool', 'mousemove', str(ox + x), str(oy + y)])
+    for _ in range(clicks):
+        run(['xdotool', 'click', '4' if up else '5'])
+        time.sleep(.08)
+    time.sleep(1.2)
+
+
 def picker_band(band, name):
     """The theme picker's band, found by shape; the click is a third of it.
 
@@ -377,15 +388,29 @@ try:
     click('Settings', 1.6)
     shot('03-settings-black')
     words, rows = region_ocr((40, 260, 1080, 980), '03-settings-rows', scale=3)
+    # The Appearance group moved down when M183-R12 added the Hermes group above
+    # it, so the probe scrolls to it rather than assuming it is in the first
+    # screenful: the band below is a *fixed* pair of y values, and a group that
+    # moved would leave it measuring the Hermes group's own picker.
+    if 'Appearance' not in words:
+        wheel(550, 500, 8)
+        shot('03-settings-black')
+        words, rows = region_ocr((40, 260, 1080, 980), '03-settings-rows', scale=3)
     assert 'Appearance' in words, words[-1200:]
     assert 'Theme' in words, words[-1200:]
-    band = (560, 780)
+    # The picker's band is found under the Theme label, not at a fixed y: the
+    # Appearance group moved down when M183-R12 added the Hermes group above it,
+    # and a fixed band then measured the *Language* picker (measured: the probe
+    # clicked a third of it and the window stayed black while settings.json said
+    # `ui.language` had changed).
+    theme_label = [r for r in rows if re.sub(r'\s', '', r['text']).upper() == 'THEME']
+    assert theme_label, ('no Theme label', [r['text'] for r in rows][:40])
+    band = (theme_label[0]['y'] + 4, theme_label[0]['y'] + 140)
     seg_y, seg_left, seg_right = picker_band(band, '03-picker')
     # The explanation line is *under* the picker, not a tooltip: the contract
     # forbids an overlay. So the sentence under the band is located, and its top
     # has to be below the band.
-    label = [r for r in rows if re.sub(r'\s', '', r['text']).upper() == 'THEME']
-    assert label, 'no Theme label'
+    label = theme_label
     help_rows = [r for r in rows if r['y'] > seg_y + 4 and len(r['text']) > 12]
     assert help_rows, 'no explanation line under the picker'
     help_top = min(r['y'] for r in help_rows)
@@ -558,7 +583,17 @@ try:
     assert release_black < 0.12, ('the release is not black', release_black)
     click('Settings', 1.6)
     shot('12-release-settings')
-    band = (560, 780)
+    # The same scroll-and-locate as the dev window: the Appearance group is below
+    # the Hermes group since M183-R12, and a fixed band measured the wrong picker
+    # (the release then stayed black while the probe claimed to have clicked it).
+    words, rows = region_ocr((40, 260, 1080, 980), '12-release-rows', scale=3)
+    if 'Appearance' not in words:
+        wheel(550, 500, 8)
+        shot('12-release-settings')
+        words, rows = region_ocr((40, 260, 1080, 980), '12-release-rows', scale=3)
+    theme_label = [r for r in rows if re.sub(r'\s', '', r['text']).upper() == 'THEME']
+    assert theme_label, ('no Theme label in the release', words[-600:])
+    band = (theme_label[0]['y'] + 4, theme_label[0]['y'] + 140)
     click_segment(1, band, '13-release-picker')
     measure('13-release-white')
     release_white = mean(PAGE)

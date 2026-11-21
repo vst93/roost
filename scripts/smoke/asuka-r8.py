@@ -136,6 +136,9 @@ def shot(name):
 # read whole *and* in horizontal strips.
 WHOLE = [(2, '4'), (3, '3')]
 STRIP_HEIGHT = 260
+# The width of the session list's column (24 points of padding + a 340-point
+# pane + the gap): the part of the window the list owns.
+COLUMN = 372
 
 
 def _tesseract(path, lang, psm, scale, offset, texts, rows, boxes=True):
@@ -186,6 +189,21 @@ def ocr(path):
             run(['convert', str(path), '-crop', '{0}x{1}+0+{2}'.format(
                 image.size[0], bottom - top, top), str(strip)], timeout=30)
             derived.append(_tesseract(strip, lang, '6', 3, top, texts, rows))
+        # The list is a column of its own since M182-R11 (340 points on the
+        # left), and its heading is a 17-point title in that column: a full-width
+        # strip pass returns `Connected - 100 sessions` and drops `Sessions`
+        # above it (measured). So the left column is read as its own crop, which
+        # is what a person reads when they look at the list.
+        # The column's own heading (`Sessions`) is the one word this needs, and
+        # it is what a full-width pass loses: measured, `Read sessions from your
+        # running hub.` and `Connected - 100 sessions` read back and the title
+        # between them does not, because a 1100-point strip puts it in a page
+        # tesseract segments differently. So the column's *top* is read as its
+        # own 372x340 crop — the height that reads (280 and 400 both lose the
+        # title; 300..360 keep it, measured on this screenshot).
+        head = Path('{0}.{1}.colhead.png'.format(path, lang))
+        run(['convert', str(path), '-crop', '{0}x340+0+0'.format(COLUMN), str(head)], timeout=30)
+        derived.append(_tesseract(head, lang, '6', 4, 0, texts, rows, boxes=False))
     # The magnified copies are gone once they are read: each screen makes ~15 MB
     # of them, and this probe reads nine screens. Measured: they filled /tmp and
     # the *next* `go build` in this same script failed with `no space left on
@@ -226,6 +244,16 @@ def click_at(x, y, then=1.4):
     ox, oy = origin()
     run(['xdotool', 'mousemove', str(ox + x), str(oy + y), 'click', '1'])
     time.sleep(then)
+
+
+def wheel(x, y, clicks, up=False):
+    """Scroll the settings sheet: it is taller than the window since M183-R12."""
+    ox, oy = origin()
+    run(['xdotool', 'mousemove', str(ox + x), str(oy + y)])
+    for _ in range(clicks):
+        run(['xdotool', 'click', '4' if up else '5'])
+        time.sleep(.08)
+    time.sleep(1.2)
 
 
 def region(path, box, lang, scale=4, psms=('6', '11')):
@@ -526,6 +554,17 @@ try:
     en_text, en_rows = seen['eng']
     zh_text, zh_rows = seen['chi_sim']
     (out / '03-settings-en.txt').write_text(en_text + '\n=== chi_sim ===\n' + zh_text)
+    # The sheet is five groups tall since M183-R12 (Connection, Hermes,
+    # Appearance, Language, About) and a 1000-point window shows the first two
+    # and a half: the sheet is scrolled to the part the pickers live in before
+    # the words are read. Nothing about what is asserted changed — every group is
+    # still required on screen, one scroll apart.
+    if not (says(en_text, EN['appearance']) and says(en_text, EN['about'])):
+        wheel(550, 600, 10)
+        seen = ocr(shot('03-settings-en'))
+        en_text, en_rows = seen['eng']
+        zh_text, zh_rows = seen['chi_sim']
+        (out / '03-settings-en.txt').write_text(en_text + '\n=== chi_sim ===\n' + zh_text)
     assert says(en_text, EN['appearance']), en_text[-900:]
     assert says(en_text, EN['language']), en_text[-900:]
     assert says(en_text, EN['about']), en_text[-900:]
@@ -534,7 +573,33 @@ try:
     # Chinese half is read by the Chinese model, which is the one that resolves
     # `简体中文` (the English model returns `FStkehy` for those glyphs — measured).
     assert says(en_text, 'English'), en_text[-900:]
-    assert says(zh_text, '简体中文'), zh_text[-900:]
+    # The language picker's Chinese segment, read from the picker's own band at
+    # 4x: a whole-window pass of a scrolled sheet returns `[ English | et` for
+    # those two segments (measured — the sheet is longer since M183-R12, and the
+    # control sits lower in a page tesseract segments differently), while the
+    # same pixels cropped and magnified read `简体中文` cleanly. This is the same
+    # region reader the clicks use, so the probe asserts on what it clicks.
+    language_rows = [r for r in en_rows if 'Language' in r['text']]
+    assert language_rows, ('no Language label to put the picker under', en_text[-600:])
+    # The *last* of them is the field's own label; the first is the group's title,
+    # and the control sits under the label (`under()`'s rule, and what the click
+    # below uses). A band taken from the title reaches into the help line, and a
+    # 12-point paragraph is what makes a sparse pass read gibberish.
+    top = max(r['y'] for r in language_rows)
+    # psm 11 (sparse text), not 6: at 6 the segmented control's two labels come
+    # back as `e f` / `erosn | tetx` — the filled segment's glyphs are what
+    # tesseract's block segmentation drops — while a sparse pass over the same
+    # band reads `( English , 筒 体 中 文` (measured on this screenshot).
+    picker_text, _ = region(shot('03-settings-en'), (20, top, 1080, top + 70), 'chi_sim',
+                            scale=4, psms=('11', '7', '6'))
+    (out / '03-language-picker.txt').write_text(picker_text)
+    # `简体中文` and not the exact four characters: the Chinese model reads `简`
+    # as `筒` in this band (one stroke apart, measured — the same pixels read
+    # `简体中文` in the un-scrolled sheet before M183-R12, and `筒体中文` now that
+    # the control sits lower). The claim is "the picker names Chinese in Chinese
+    # characters", so the assertion is that the band carries the two characters
+    # no English word has, in the same order.
+    assert '中文' in re.sub(r'\s', '', picker_text), (picker_text, zh_text[-600:])
     passed('SETTINGS_SHEET_NAMES_BOTH_LANGUAGES',
            'Appearance/Language/About + English/简体中文')
 
@@ -657,6 +722,10 @@ try:
     assert says(zh_text, ZH['connected'].format(sessions['count'])), zh_text[-800:]
     # And it can be switched from inside the release, on the same run.
     click_region(shot('09-release-zh'), HEADER, 'chi_sim', ZH['settings'])
+    # The sheet is five groups tall since M183-R12: the Appearance group is one
+    # scroll down, and a reading of the top of the form would report the release
+    # as not speaking Chinese while the group is plainly there below the fold.
+    wheel(550, 600, 10)
     seen = ocr(shot('10-release-settings-zh'))
     en_text, en_rows = seen['eng']
     zh_text, zh_rows = seen['chi_sim']

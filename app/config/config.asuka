@@ -104,6 +104,55 @@ pub fn withHub(base: Doc, url: string, token: string) -> Doc {
   return Doc(hermes: base.hermes, hub: hub, ui: base.ui)
 }
 
+/// The saved document with the Hermes endpoint replaced, everything else kept.
+///
+/// This is roostd's half of the file, not this window's: the window talks to the
+/// hub, and the hub talks to Hermes. The window shows these fields because
+/// roostd's own refusals point at them (`settings → Hermes → Authentication`),
+/// and a screen that names a section it does not have is a dead end.
+///
+/// `auth` is one of "auto" / "token" / "password" — the three
+/// `NormalizeAuthMode` accepts (internal/hermes/config.go). The credential the
+/// mode does not use is **cleared**, not kept: leaving a stale password under
+/// `auth: token` would be a secret kept for no reason, and switching back would
+/// silently reuse it. `refresh_token` is kept only in password mode, where
+/// roostd renews with it.
+pub fn withHermes(base: Doc, url: string, token: string, auth: string, username: string, password: string) -> Doc {
+  let before = base.hermes ?? Endpoint()
+  let mode = authMode(auth)
+  var hermes = Endpoint()
+  hermes.url = url
+  if mode == "password" {
+    hermes.auth = mode
+    hermes.username = username
+    hermes.password = password
+    hermes.refresh_token = before.refresh_token
+  } else if mode == "token" {
+    hermes.auth = mode
+    hermes.token = token
+  } else {
+    // "auto": let the service decide. Both credentials stay, because "auto" is
+    // exactly "use whichever this deployment accepts" — clearing one would make
+    // the mode unable to do the one thing it is for.
+    hermes.auth = mode
+    hermes.token = token
+    hermes.username = before.username
+    hermes.password = before.password
+    hermes.refresh_token = before.refresh_token
+  }
+  return Doc(hermes: hermes, hub: base.hub, ui: base.ui)
+}
+
+/// One of the three modes roostd understands, from whatever the picker or a
+/// hand-edited file said. Anything unknown is "auto", which is roostd's own
+/// default: a mode this window invented would be a mode roostd refuses.
+pub fn authMode(raw: string) -> string {
+  let v = raw.trim().lower()
+  if v == "token" || v == "session-token" || v == "session_token" { return "token" }
+  if v == "password" || v == "basic" || v == "account" || v == "password-login" { return "password" }
+  return "auto"
+}
+
 /// The saved document with the appearance replaced, everything else kept — the
 /// same rule as `withHub`: what this window does not show is written back as it
 /// was read (a theme change must not drop the Hermes endpoint or the account
@@ -180,3 +229,46 @@ test "the token command is the hub's own file, one name over from settings" {
   expect(i != none)
   expect("{file.slice(0, i ?? 0)}/token" == "/home/u/.config/roost/token")
 }
+
+test "a Hermes save writes the mode's own credential and clears the other" {
+  let base = decode(r#"{"hermes":{"url":"http://127.0.0.1:9119","token":"old","auth":"password","username":"u","password":"p","refresh_token":"r"},"hub":{"url":"http://127.0.0.1:7799","token":"h"}}"#).doc
+  // Token mode: the token is written, the account's password is not.
+  let asToken = encode(withHermes(base, url: "https://her.example", token: "tok", auth: "token", username: "u", password: "p"))
+  expect(asToken.contains(r#""token": "tok""#))
+  expect(asToken.contains(r#""auth": "token""#))
+  expect(!asToken.contains(r#""password": "p""#))
+  // The fields this mode does not use are written empty, not dropped: the
+  // document is a struct, so every member is on disk — and roostd reads "" as
+  // "none" for each of them.
+  expect(asToken.contains(r#""password": """#))
+  expect(asToken.contains(r#""refresh_token": """#))
+  // …and the hub, which this call does not touch, is still there.
+  expect(asToken.contains(r#""token": "h""#))
+  // Password mode: the account is written, the token is not.
+  let asPassword = encode(withHermes(base, url: "https://her.example", token: "tok", auth: "password", username: "me", password: "secret"))
+  expect(asPassword.contains(r#""username": "me""#))
+  expect(asPassword.contains(r#""password": "secret""#))
+  expect(asPassword.contains(r#""refresh_token": "r""#))
+  expect(!asPassword.contains(r#""token": "tok""#))
+  expect(asPassword.contains(r#""token": """#))
+  // Auto keeps both: that is what auto is for.
+  let asAuto = encode(withHermes(base, url: "https://her.example", token: "tok", auth: "auto", username: "u", password: "p"))
+  expect(asAuto.contains(r#""auth": "auto""#))
+  expect(asAuto.contains(r#""token": "tok""#))
+  expect(asAuto.contains(r#""username": "u""#))
+}
+
+test "the three modes are roostd's, and anything else is auto" {
+  expect(authMode("") == "auto")
+  expect(authMode(" AUTO ") == "auto")
+  expect(authMode("session-token") == "token")
+  expect(authMode("basic") == "password")
+  expect(authMode("Password-Login") == "password")
+  // A mode this window invented would be a mode roostd refuses (NormalizeAuthMode
+  // answers an error for an unknown one, and roostd then will not start).
+  expect(authMode("oauth") == "auto")
+}
+
+/// The three auth modes in the order the picker shows them: roostd's own words,
+/// because a mode written here is read there.
+pub let authOrder = ["auto", "token", "password"]

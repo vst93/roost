@@ -454,6 +454,65 @@ test "failed refresh removes stale sessions and recovery replaces them" {
   app.expectNo(tr.offline())
 }
 
+// ---- test: the Hermes group is a section roostd's own refusals point at ----
+//
+// `roostd connect` prints "settings → Hermes → Authentication = …". Before this
+// round the settings screen had no Hermes group at all, so that sentence sent a
+// person to a screen that could not do it. These two tests hold the fix: the
+// group exists with an explanation line under every field, and the mode picks
+// which credential is on screen (and therefore which one a Save writes).
+
+test "the Hermes group is on screen, with the three modes and the fields the mode uses" {
+  let doc = config.decode(r#"{"hermes":{"url":"http://127.0.0.1:9119","token":"ht","auth":"token"},"hub":{"url":"http://127.0.0.1:7799","token":"h"}}"#).doc
+  let app = mount(views.SettingsPane(doc, source: "file", problem: "") {
+    prober: (_, _) => .ok(count: 3)
+    saver: (_) => {}
+  })
+  await app.idle()
+  app.expect(tr.groupHermes())
+  app.expect(tr.hermesURL())
+  app.expect(tr.hermesURLHelp())
+  app.expect(tr.hermesAuth())
+  app.expect(tr.hermesAuthHelp())
+  // The mode is roostd's word for it, and it is the one the file said.
+  app.expect(tr.hermesAuthToken())
+  // Token mode shows the token and its own sentence, not the account's fields.
+  app.expect(tr.hermesTokenHelp())
+  app.expectNo(tr.hermesUsername())
+  app.expectNo(tr.hermesPassword())
+  // And the group says what it cannot do, with the command that can.
+  app.expect(tr.hermesNotTested())
+  app.expect("roostd connect --agent hermes --hermes-url http://127.0.0.1:9119")
+}
+
+test "switching to account and password swaps the fields, and the save writes that mode" {
+  var written: config.Doc? = none
+  let doc = config.decode(r#"{"hermes":{"url":"http://127.0.0.1:9119","token":"ht","auth":"token"},"hub":{"url":"http://127.0.0.1:7799","token":"h"}}"#).doc
+  let app = mount(views.SettingsPane(doc, source: "file", problem: "") {
+    prober: (_, _) => .ok(count: 3)
+    saver: (d) => { written = d }
+  })
+  await app.idle()
+  app.expectNo(tr.hermesUsername())
+  app.tap(tr.hermesAuthPassword())
+  await app.idle()
+  // The account's two fields, each with its own line; the token field is gone.
+  app.expect(tr.hermesUsername())
+  app.expect(tr.hermesUsernameHelp())
+  app.expect(tr.hermesPassword())
+  app.expect(tr.hermesPasswordHelp())
+  app.expectNo(tr.hermesTokenHelp())
+  app.tap(tr.saveLabel())
+  await app.idle()
+  let saved = written ?? throw Error("nothing was written")
+  expect(saved.hermes?.auth == "password")
+  // The token the file had is cleared: a secret kept for a mode that does not
+  // use it is a secret kept for no reason.
+  expect(saved.hermes?.token == "")
+  // The hub half is untouched by this save.
+  expect(saved.hub?.token == "h")
+}
+
 // ---- test: the three states, the inline help, and a Save that says what
 // happened (fake hub: no network, no file) ----
 
