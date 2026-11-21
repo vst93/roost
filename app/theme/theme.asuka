@@ -35,6 +35,22 @@ pub struct Palette {
   unknown: Color
 }
 
+/// The shortest a control a finger must hit may be, in points.
+///
+/// A phone's floor is 48dp (the UI contract §2.3, and Material's own minimum).
+/// The desk keeps 44, which is what every field here measured before — the
+/// contract's phone rule is not a reason to make a desktop window taller.
+///
+/// The branch is the *width*, not `environment().platform`: the Android app is
+/// this same web bundle in a WebView (scripts/apk.sh packs `asuka build -p
+/// web`), so on a phone `platform` reads `.web` and a platform branch would
+/// silently keep the desk's 44. Measured on the phone itself in
+/// scripts/smoke/android-r9.mjs: the composer was 44.2dp on a 420dpi phone,
+/// under the floor, until this read the width class instead.
+pub fn hitMin() -> float {
+  return if environment().widthClass == .compact { 48 } else { 44 }
+}
+
 /// One of the three glass layers (contract §2.1): L1 panes, L2 cards, L3 liquid.
 ///
 /// Asuka exposes the platform's *named* materials, not a blur radius, and on

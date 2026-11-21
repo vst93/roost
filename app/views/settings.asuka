@@ -191,10 +191,10 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
         gap: 14
 
         Field(tr.url(), tr.urlHelp()) {
-          TextField { bind text: url; placeholder: "http://127.0.0.1:7799"; keyboard: .url; width: 100%; minHeight: 44 }
+          TextField { bind text: url; placeholder: "http://127.0.0.1:7799"; keyboard: .url; width: 100%; minHeight: theme.hitMin() }
         }
         Field(tr.token(), tr.tokenHelp()) {
-          TextField { bind text: token; secure: true; width: 100%; minHeight: 44 }
+          TextField { bind text: token; secure: true; width: 100%; minHeight: theme.hitMin() }
         }
         Row {
           width: 100%

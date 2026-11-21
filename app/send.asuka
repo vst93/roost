@@ -272,7 +272,7 @@ component Composer(target: SessionTarget) {
       returnKey: .send
       on submit { await submit() }
       width: 100%
-      minHeight: 44
+      minHeight: theme.hitMin()
     }
     Row {
       width: 100%

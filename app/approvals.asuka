@@ -154,7 +154,7 @@ component ClarifyQuestion(index: int, q: approve.Question) {
       text: text
       placeholder: tr.clarifyTypeAnswer()
       width: 100%
-      minHeight: 44
+      minHeight: theme.hitMin()
       on change(t) {
         text = t
         emit changed(q.id, t)

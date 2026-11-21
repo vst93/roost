@@ -149,14 +149,14 @@ component Roost {
     } else {
       Text(tr.subtitle()) { color: theme.palette.text2 }
       Text(tr.url()) { font: .headline; color: theme.palette.text }
-      TextField { bind text: draftURL; placeholder: "https://hub.example.com"; keyboard: .url; width: 100%; minHeight: 44 }
+      TextField { bind text: draftURL; placeholder: "https://hub.example.com"; keyboard: .url; width: 100%; minHeight: theme.hitMin() }
       Text(tr.urlHelp()) { font: Font(size: 12); color: theme.palette.text2; lines: 2 }
       Text(tr.token()) { font: .headline; color: theme.palette.text }
-      TextField { bind text: draftToken; secure: true; width: 100%; minHeight: 44 }
+      TextField { bind text: draftToken; secure: true; width: 100%; minHeight: theme.hitMin() }
       Text(tr.tokenHelp()) { font: Font(size: 12); color: theme.palette.text2; lines: 2 }
       Button(tr.connect()) {
         variant: .filled
-        minHeight: 44
+        minHeight: theme.hitMin()
         on press {
           let next = Connection(url: draftURL.trim(), token: draftToken.trim())
           if next == connection { page.reload() } else { connection = next }
