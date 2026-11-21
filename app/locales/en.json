@@ -116,5 +116,7 @@
   "savedTextWeb": "Saved in this browser. It is read back when this page opens again.",
   "themeHelpWeb": "Black, white or gray. The whole window changes as you pick, and the choice is kept in this browser.",
   "languageHelpWeb": "English or Chinese, in this window only — the choice is kept in this browser and read back next launch.",
-  "settingsStoreWeb": "localStorage · roost.settings"
+  "settingsStoreWeb": "localStorage · roost.settings",
+  "channelAll": "All channels",
+  "channelChip": "{agent} · {runtime}"
 }

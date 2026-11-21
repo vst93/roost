@@ -52,10 +52,110 @@ async fn sessions(connection: Connection) throws -> [Session] {
   return rows
 }
 
+/// One channel: an adapter name, and the runtime word that adapter gave for
+/// itself (`runtime` in GET /api/v1/agents — "tui" / "core" for herdr's socket
+/// and its `hc` core, absent for an adapter that is the only runtime of its
+/// kind, M152-C4). The word is the hub's, never this window's guess: a list that
+/// invented "tui" from a name would be saying which socket answered without
+/// having asked.
+struct Channel { agent: string; runtime: string }
+
+/// The runtime word `name` gave for itself, or "" when the hub did not say.
+fn agentRuntime(agents: [AgentInfo], name: string) -> string {
+  for a in agents {
+    if a.name != name { continue }
+    if !a.error.isEmpty() { return "" }
+    return a.runtime
+  }
+  return ""
+}
+
+/// The channels the rows on screen come from, in the order they appear. Only
+/// adapters that actually have a session here: a chip that filters to nothing is
+/// a dead end.
+fn channelsOf(rows: [Session], agents: [AgentInfo]) -> [Channel] {
+  var out: [Channel] = []
+  for s in rows {
+    if out.any(c => c.agent == s.agent) { continue }
+    out.push(Channel(agent: s.agent, runtime: agentRuntime(agents, s.agent)))
+  }
+  return out
+}
+
+/// The runtime word for `agent` out of the channels already computed.
+fn channelRuntime(channels: [Channel], agent: string) -> string {
+  for c in channels {
+    if c.agent == agent { return c.runtime }
+  }
+  return ""
+}
+
+/// What a channel is called on screen: the adapter's name, and — only when the
+/// hub named a runtime — that word after it, so `herdr` (the TUI socket) and
+/// `herdr-core` (the OpenRPC core) can be told apart by channel rather than by
+/// the shape of a name.
+fn channelName(c: Channel) -> string =
+  if c.runtime.isEmpty() { c.agent } else { tr.channelChip(agent: c.agent, runtime: c.runtime) }
+
+/// The channel picker. Drawn only when the hub serves more than one channel
+/// (see SessionList): a filter whose only choice is everything is a button that
+/// cannot change what is on screen.
+component ChannelBar(channels: [Channel], filter: string) {
+  event pick(agent: string)
+  Row {
+    width: 100%
+    align: .center
+    gap: 8
+    wrap: true
+    Button(tr.channelAll()) {
+      variant: if filter.isEmpty() { .filled } else { .gray }
+      minHeight: theme.hitMin()
+      on press { emit pick("") }
+    }
+    for c in channels key c.agent {
+      Button(channelName(c)) {
+        variant: if filter == c.agent { .filled } else { .gray }
+        minHeight: theme.hitMin()
+        on press { emit pick(c.agent) }
+      }
+    }
+  }
+}
+
+/// The list, and which channel it is showing. `filter` is the adapter's own
+/// name: the runtime word is a property of that adapter, so two rows of one
+/// adapter are one channel and filtering by the name is the same thing.
+component SessionList(rows: [Session], channels: [Channel]) {
+  event open(t: SessionTarget)
+  state filter = ""
+  let shown = if filter.isEmpty() { rows } else { rows.filter(s => s.agent == filter) }
+  Column {
+    width: 100%
+    grow: 1
+    gap: 10
+    align: .start
+    if channels.count() > 1 {
+      ChannelBar(channels, filter) { on pick(a) { filter = a } }
+    }
+    if rows.isEmpty() { Text(tr.empty()) { color: theme.palette.text2 } }
+    Scroll {
+      width: 100%
+      grow: 1
+      direction: .column
+      gap: 8
+      for s in shown key "{s.agent}:{s.id}" {
+        SessionRow(s, runtime: channelRuntime(channels, s.agent)) {
+          on open { emit open(SessionTarget(id: s.id, agent: s.agent, title: s.title)) }
+        }
+      }
+    }
+  }
+}
+
 /// One session. The status is a dot in the palette's own status color, because a
 /// word in the metadata line is one more thing to read and the four colors are
 /// what the contract fixes (PLAN.md D2: idle reads as unknown, never as done).
-component SessionRow(s: Session) {
+component SessionRow(s: Session, runtime: string = "") {
   event open()
   Column {
     style: theme.card
@@ -73,6 +173,19 @@ component SessionRow(s: Session) {
       gap: 6
       View { width: 6; height: 6; radius: 3; background: theme.statusColor(s.status) }
       Text(tr.metadata(agent: s.agent, status: s.status, count: "{s.message_count}")) { color: theme.palette.text2; font: Font(size: 13) }
+    }
+    // Only a channel the hub named a runtime for: `hermes` has one runtime, so
+    // writing a word next to hermes says nothing. The agent is already named on
+    // the line above, so the pill is the runtime alone — the picker at the top
+    // of the list is where the two are written together.
+    if !runtime.isEmpty() {
+      View {
+        align: .start
+        padding: [2, 8]
+        radius: 6
+        background: theme.palette.panel
+        Text(runtime) { color: theme.palette.text2; font: Font(size: 11) }
+      }
     }
     Text(s.cwd) { color: theme.palette.text3; font: Font(size: 12); lines: 1 }
     Text(s.updated_at) { color: theme.palette.text3; font: Font(size: 12) }
@@ -99,6 +212,11 @@ component Roost {
   state selected = SessionTarget(id: "", agent: "", title: "")
   state showSettings = false
   let page = load loader(connection)
+  // Which runtime answered each adapter, from the hub (GET /api/v1/agents). A
+  // hub that never answers leaves the channels unknown, and the list then says
+  // no runtime word at all rather than filling one in.
+  prop channels: async fn(Connection) throws -> [AgentInfo] = agentsOf
+  let caps = load channels(connection)
 
   // The palette is the app's own, but the title bar, the scroll bars and the
   // native controls are the platform's: on a white window they must be light,
@@ -181,15 +299,11 @@ component Roost {
           gap: 10
           align: .start
           Text(tr.connected(count: "{rows.count()}")) { color: theme.palette.text2 }
-          if rows.isEmpty() { Text(tr.empty()) { color: theme.palette.text2 } }
-          Scroll {
-            width: 100%
-            grow: 1
-            direction: .column
-            gap: 8
-            for s in rows key "{s.agent}:{s.id}" {
-              SessionRow(s) { on open { selected = SessionTarget(id: s.id, agent: s.agent, title: s.title) } }
+          match caps {
+            .ready(agents) => SessionList(rows, channelsOf(rows: rows, agents: agents)) {
+              on open(t) { selected = t }
             }
+            _ => SessionList(rows, []) { on open(t) { selected = t } }
           }
         }
       }
@@ -392,4 +506,67 @@ test "a language switch that could not be saved says so where the person pressed
   app.tap("简体中文")
   await app.idle()
   app.expect(tr.languageFailed(reason: "/home/u/.config/roost/settings.json: permission denied"))
+}
+
+// ---- test: the channel a row belongs to is the hub's word, not the window's ----
+
+fn channelFixture() -> [Session] = [
+  Session(id: "pane-1", agent: "herdr", title: "PANE ONE", cwd: "/w", message_count: 3, updated_at: "", status: "working"),
+  Session(id: "pane-2", agent: "herdr", title: "PANE TWO", cwd: "/w", message_count: 1, updated_at: "", status: "idle"),
+  Session(id: "core-1", agent: "herdr-core", title: "CORE ONE", cwd: "/w", message_count: 5, updated_at: "", status: "blocked"),
+  Session(id: "chat-1", agent: "hermes", title: "CHAT ONE", cwd: "/w", message_count: 9, updated_at: "", status: "idle"),
+]
+
+fn channelCaps() -> [AgentInfo] = [
+  AgentInfo(name: "herdr", runtime: "tui"),
+  AgentInfo(name: "herdr-core", runtime: "core"),
+  AgentInfo(name: "hermes"),
+]
+
+test "each runtime a hub named is written beside its rows, and one runtime alone is not" {
+  let channels = channelsOf(rows: channelFixture(), agents: channelCaps())
+  let app = mount(SessionList(channelFixture(), channels) {})
+  // herdr's two runtimes are the case the word exists for: the same family,
+  // two sockets, and only the hub can say which one answered.
+  app.expect(tr.channelChip(agent: "herdr", runtime: "tui"))
+  app.expect(tr.channelChip(agent: "herdr-core", runtime: "core"))
+  // hermes has one runtime, so the hub named no word for it: its chip in the
+  // picker is the adapter's name alone, and its rows carry no pill.
+  app.expect("CHAT ONE")
+  app.expectNo(tr.channelChip(agent: "hermes", runtime: "hermes"))
+  app.expectNo("hermes · ")
+}
+
+test "the channel bar filters the list, and All brings every channel back" {
+  let channels = channelsOf(rows: channelFixture(), agents: channelCaps())
+  let app = mount(SessionList(channelFixture(), channels) {})
+  app.expect(tr.channelAll())
+  app.tap(tr.channelChip(agent: "herdr-core", runtime: "core"))
+  await app.idle()
+  app.expect("CORE ONE")
+  app.expectNo("PANE ONE")
+  app.expectNo("CHAT ONE")
+  app.tap(tr.channelAll())
+  await app.idle()
+  app.expect("PANE ONE")
+  app.expect("CHAT ONE")
+}
+
+test "one channel gets no filter bar, because its only choice is everything" {
+  let rows = [Session(id: "chat-1", agent: "hermes", title: "CHAT ONE", cwd: "/w", message_count: 1, updated_at: "", status: "idle")]
+  let app = mount(SessionList(rows, channelsOf(rows: rows, agents: channelCaps())) {})
+  app.expect("CHAT ONE")
+  app.expectNo(tr.channelAll())
+}
+
+test "a hub that never said which runtime answered gets no word on the rows" {
+  let rows = [Session(id: "pane-1", agent: "herdr", title: "PANE ONE", cwd: "/w", message_count: 1, updated_at: "", status: "idle")]
+  // An adapter the hub listed with an error carries no runtime: nobody asked it.
+  // The hub listed the adapter and could not open it, so no runtime word
+  // reached the row: this window prints none, not the one that came in the
+  // same body next to an error.
+  let caps = [AgentInfo(name: "herdr", runtime: "tui", error: "dial unix: no such file")]
+  let app = mount(SessionList(rows, channelsOf(rows: rows, agents: caps)) {})
+  app.expect("PANE ONE")
+  app.expectNo("tui")
 }
