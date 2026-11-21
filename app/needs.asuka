@@ -1,0 +1,128 @@
+// "Needs you, first" — the first item of the experience axis
+// (docs/POSITIONING.md §1): the rows a person has to act on go to the top of the
+// list, before the rows that are merely recent.
+//
+// Two facts make a row "needs you", and both are the hub's, never this window's
+// guess:
+//
+//  1. the adapter's own status word is `blocked` — herdr's TUI and its core both
+//     publish it while a pane waits on a human (internal/agent/herdr/list.go,
+//     internal/agent/herdrcore/list.go);
+//  2. the hub's pending map has a request for that session — Hermes' approval,
+//     clarify, sudo and secret prompts live there. A blocked *Hermes* turn is
+//     not reported as `blocked` in the list at all (`rowStatus` is deliberately
+//     conservative, PLAN.md D2), so the status word alone would miss exactly the
+//     case the approval panel exists for.
+//
+// What is deliberately not here: a third guess. A session whose question neither
+// the status nor the pending map knows about is not invented — this file orders
+// and counts what the hub said, and nothing else.
+//
+// Why a file of its own: `asuka test`'s host has no network (docs/ASUKA-V2.md
+// §3), so the ordering rule has to be provable without a hub. The widgets are in
+// app.asuka; the decision is here.
+
+import ./approve
+
+/// The session ids that need a person, in the order the rows arrived. An id
+/// appears once, however many requests are waiting on it.
+pub fn waitingIds(rows: [Session], requests: [approve.Request]) -> [string] {
+  var out: [string] = []
+  for s in rows {
+    if out.contains(s.id) { continue }
+    if s.status == "blocked" {
+      out.push(s.id)
+      continue
+    }
+    for r in requests {
+      if r.session_id == s.id {
+        out.push(s.id)
+        break
+      }
+    }
+  }
+  return out
+}
+
+/// `rows` with the waiting ones first, each group keeping the order it came in.
+/// A stable partition, not a sort: the hub's order is the only recency this
+/// window has (it is what the adapter said), and re-sorting by a timestamp would
+/// put a waiting row back under a busy one.
+pub fn waitingFirst(rows: [Session], waiting: [string]) -> [Session] {
+  var first: [Session] = []
+  var rest: [Session] = []
+  for s in rows {
+    if waiting.contains(s.id) { first.push(s) } else { rest.push(s) }
+  }
+  return first + rest
+}
+
+/// How many of `rows` are waiting: the number the group header prints. Counted
+/// over the rows on screen rather than over `waiting`, because the channel
+/// filter can hide a waiting row, and a header that counts a row the list does
+/// not show is a header about a different list.
+pub fn waitingCount(rows: [Session], waiting: [string]) -> int {
+  var n = 0
+  for s in rows {
+    if waiting.contains(s.id) { n = n + 1 }
+  }
+  return n
+}
+
+// ---- tests ----
+
+fn row(id: string, status: string, title: string = "") -> Session =
+  Session(id: id, agent: "hermes", title: if title.isEmpty() { id } else { title },
+          cwd: "/w", message_count: 1, updated_at: "", status: status)
+
+fn ask(id: string, session: string) -> approve.Request =
+  approve.Request(request_id: id, session_id: session, kind: "approval", prompt: "run it",
+                  choices: ["once", "deny"])
+
+test "a blocked row and a row with a pending request both need a person, in row order" {
+  let rows = [row("a", "idle"), row("b", "blocked"), row("c", "idle"), row("d", "working")]
+  // `c` waits on an approval the status word does not show: that is Hermes' case
+  // (a turn blocked on an approval keeps its row's status conservative).
+  let waiting = waitingIds(rows, [ask("r1", "c")])
+  expect(waiting == ["b", "c"])
+  expect(waitingCount(rows, waiting) == 2)
+}
+
+test "the waiting rows come first, and each group keeps the hub's order" {
+  let rows = [row("a", "idle"), row("b", "blocked"), row("c", "idle"), row("d", "blocked")]
+  let waiting = waitingIds(rows, [])
+  expect(waiting == ["b", "d"])
+  let shown = waitingFirst(rows, waiting)
+  expect(shown.map(s => s.id) == ["b", "d", "a", "c"])
+}
+
+test "nothing waiting leaves the list exactly as the hub gave it" {
+  let rows = [row("a", "idle"), row("b", "unknown"), row("c", "done")]
+  let waiting = waitingIds(rows, [])
+  expect(waiting.isEmpty())
+  expect(waitingFirst(rows, waiting).map(s => s.id) == ["a", "b", "c"])
+  expect(waitingCount(rows, waiting) == 0)
+}
+
+test "a session with two requests waiting is one row and one count" {
+  let rows = [row("a", "idle"), row("b", "idle")]
+  let waiting = waitingIds(rows, [ask("r1", "b"), ask("r2", "b")])
+  expect(waiting == ["b"])
+  expect(waitingCount(rows, waiting) == 1)
+}
+
+test "a request for a session this hub no longer lists does not invent a row" {
+  let rows = [row("a", "idle")]
+  let waiting = waitingIds(rows, [ask("r1", "gone")])
+  expect(waiting.isEmpty())
+  expect(waitingCount(rows, waiting) == 0)
+}
+
+test "the count follows the rows on screen, so a filter cannot inflate it" {
+  let rows = [row("a", "blocked"), row("b", "idle")]
+  let waiting = waitingIds(rows, [])
+  // The list draws one channel; a waiting row the filter hid is not counted.
+  let visible = rows.filter(s => s.id == "b")
+  expect(waitingCount(visible, waiting) == 0)
+  expect(waitingCount(rows, waiting) == 1)
+}

@@ -105,6 +105,8 @@
   "approvalRefresh": "Check again",
   "approvalForbidden": "The hub says it cannot list approvals for this adapter.",
   "approvalOtherSession": "{count} request(s) waiting on other conversations",
+  "needsYou": "{count, plural, one {# needs you} other {# need you}}",
+  "needsYouChip": "needs you",
   "stopLabel": "Stop the turn",
   "stopConfirm": "Stopping…",
   "stopOk": "The service accepted the stop. The transcript says when the turn really ended.",

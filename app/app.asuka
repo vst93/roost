@@ -2,6 +2,7 @@ import std/i18n
 import std/json
 import std/os
 import platform/appearance
+import ./approve
 import ./net
 import ./config
 import ./icons
@@ -126,10 +127,20 @@ component ChannelBar(channels: [Channel], filter: string) {
 /// The list, and which channel it is showing. `filter` is the adapter's own
 /// name: the runtime word is a property of that adapter, so two rows of one
 /// adapter are one channel and filtering by the name is the same thing.
-component SessionList(rows: [Session], channels: [Channel]) {
+///
+/// `requests` is the hub's pending map, read in the same breath as the rows (see
+/// Roost). It is what makes the first item of the experience axis true here: the
+/// rows a person has to act on are at the top of the list, not wherever their
+/// last activity put them (app/needs.asuka holds the rule and its tests).
+component SessionList(rows: [Session], channels: [Channel], requests: [approve.Request] = []) {
   event open(t: SessionTarget)
   state filter = ""
   let shown = if filter.isEmpty() { rows } else { rows.filter(s => s.agent == filter) }
+  // Over `shown`, not over `rows`: a filter that hid a waiting row must not leave
+  // a header counting a row the list does not draw.
+  let waiting = waitingIds(shown, requests)
+  let ordered = waitingFirst(shown, waiting)
+  let count = waitingCount(shown, waiting)
   Column {
     width: 100%
     grow: 1
@@ -139,13 +150,25 @@ component SessionList(rows: [Session], channels: [Channel]) {
       ChannelBar(channels, filter) { on pick(a) { filter = a } }
     }
     if rows.isEmpty() { Text(tr.empty()) { color: theme.palette.text2 } }
+    // One line, above the rows it is about: which ones need a person and how
+    // many. It is drawn only when there is at least one — a permanent "0 need
+    // you" is a line a person learns to skip.
+    if count > 0 {
+      Row {
+        width: 100%
+        align: .center
+        gap: 8
+        icons.Glyph(icons.attention) { size: 15; tint: theme.palette.blocked }
+        Text(tr.needsYou(count: count)) { grow: 1; lines: 1; font: .headline; color: theme.palette.text }
+      }
+    }
     Scroll {
       width: 100%
       grow: 1
       direction: .column
       gap: 8
-      for s in shown key "{s.agent}:{s.id}" {
-        SessionRow(s, runtime: channelRuntime(channels, s.agent)) {
+      for s in ordered key "{s.agent}:{s.id}" {
+        SessionRow(s, runtime: channelRuntime(channels, s.agent), waiting: waiting.contains(s.id)) {
           on open { emit open(SessionTarget(id: s.id, agent: s.agent, title: s.title)) }
         }
       }
@@ -156,7 +179,7 @@ component SessionList(rows: [Session], channels: [Channel]) {
 /// One session. The status is a dot in the palette's own status color, because a
 /// word in the metadata line is one more thing to read and the four colors are
 /// what the contract fixes (PLAN.md D2: idle reads as unknown, never as done).
-component SessionRow(s: Session, runtime: string = "") {
+component SessionRow(s: Session, runtime: string = "", waiting: bool = false) {
   event open()
   Column {
     style: theme.card
@@ -168,6 +191,17 @@ component SessionRow(s: Session, runtime: string = "") {
     Button(if s.title.isEmpty() { tr.untitled() } else { s.title }) {
       minHeight: 48
       on press { emit open() }
+    }
+    // The row's own mark, so a waiting row is recognisable after it scrolls
+    // away from the header. It says the same thing the header says, in the one
+    // word the rest of the window uses for it (app/approvals.asuka's title).
+    if waiting {
+      Row {
+        align: .center
+        gap: 6
+        icons.Glyph(icons.attention) { size: 13; tint: theme.palette.blocked }
+        Text(tr.needsYouChip()) { lines: 1; font: Font(size: 11); color: theme.palette.blocked }
+      }
     }
     Row {
       width: 100%
@@ -257,6 +291,10 @@ component ConnectForm {
 component SessionPane {
   prop page: Loading<[Session]>
   prop channels: Loading<[AgentInfo]>
+  // The hub's pending map, read with the list. A hub that cannot answer it (501:
+  // an adapter with no approval surface) leaves this empty, and the rows' own
+  // status word still marks the blocked ones.
+  prop requests: Loading<[approve.Request]>
   event open(t: SessionTarget)
   Column {
     width: 100%
@@ -288,10 +326,10 @@ component SessionPane {
         align: .start
         Text(tr.connected(count: "{rows.count()}")) { color: theme.palette.text2 }
         match channels {
-          .ready(agents) => SessionList(rows, channelsOf(rows: rows, agents: agents)) {
+          .ready(agents) => SessionList(rows, channelsOf(rows: rows, agents: agents), requests.value ?? []) {
             on open(t) { emit open(t) }
           }
-          _ => SessionList(rows, []) { on open(t) { emit open(t) } }
+          _ => SessionList(rows, [], requests.value ?? []) { on open(t) { emit open(t) } }
         }
       }
     }
@@ -355,6 +393,14 @@ component Roost {
   // no runtime word at all rather than filling one in.
   prop channels: async fn(Connection) throws -> [AgentInfo] = agentsOf
   let caps = load channels(connection)
+  // The hub's pending map, read beside the rows: it is the second half of "needs
+  // you" (a Hermes turn blocked on an approval keeps a conservative status word,
+  // PLAN.md D2), so the list cannot be ordered from the rows alone. A hub that
+  // refuses the read (501: no approval surface) answers with a failure, and the
+  // list then falls back to the rows' own status words — never to an invented
+  // request.
+  prop requests: async fn(Connection) throws -> [approve.Request] = pending
+  let asks = load requests(connection)
 
   // The palette is the app's own, but the title bar, the scroll bars and the
   // native controls are the platform's: on a white window they must be light,
@@ -372,7 +418,15 @@ component Roost {
   // re-points the connection (and the load follows it).
   fn connect() {
     let next = Connection(url: draftURL.trim(), token: draftToken.trim())
-    if next == connection { page.reload() } else { connection = next }
+    if next == connection {
+      // Both halves of the list: the rows, and the requests that decide which of
+      // them needs a person (app/needs.asuka). Reloading one and not the other
+      // would leave the order describing a hub that has moved on.
+      page.reload()
+      asks.reload()
+    } else {
+      connection = next
+    }
   }
 
   Column {
@@ -442,7 +496,7 @@ component Roost {
           padding: 14
           gap: 12
           align: .start
-          SessionPane { page: page; channels: caps; on open(t) { selected = t } }
+          SessionPane { page: page; channels: caps; requests: asks; on open(t) { selected = t } }
         }
         Column {
           width: 100%
@@ -476,7 +530,7 @@ component Roost {
         on tokenChange(t) { draftToken = t }
         on connect { connect() }
       }
-      SessionPane { page: page; channels: caps; on open(t) { selected = t } }
+      SessionPane { page: page; channels: caps; requests: asks; on open(t) { selected = t } }
     }
   }
 }
@@ -799,6 +853,67 @@ test "a hub that never said which runtime answered gets no word on the rows" {
   let app = mount(SessionList(rows, channelsOf(rows: rows, agents: caps)) {})
   app.expect("PANE ONE")
   app.expectNo("tui")
+}
+
+// ---- test: needs you, first (docs/POSITIONING.md §1, item 1) ----
+
+/// The same four rows as the channel tests, plus the hub's pending map: a
+/// blocked herdr-core session and a Hermes session that a request is waiting on.
+fn needsRows() -> [Session] = [
+  Session(id: "chat-1", agent: "hermes", title: "CHAT ONE", cwd: "/w", message_count: 9, updated_at: "", status: "idle"),
+  Session(id: "core-1", agent: "herdr-core", title: "CORE ONE", cwd: "/w", message_count: 5, updated_at: "", status: "blocked"),
+  Session(id: "pane-1", agent: "herdr", title: "PANE ONE", cwd: "/w", message_count: 3, updated_at: "", status: "working"),
+]
+
+fn needsAsks() -> [approve.Request] = [
+  approve.Request(request_id: "req-1", session_id: "pane-1", kind: "approval", prompt: "run: make", choices: ["once", "deny"]),
+]
+
+test "the rows that need a person are drawn first, under a header that counts them" {
+  let app = mount(SessionList(needsRows(), [], needsAsks()) {})
+  // Two: the blocked row (the adapter's own status word) and the row the hub
+  // has a request for (Hermes, whose status stays conservative — PLAN.md D2).
+  app.expect(tr.needsYou(count: 2))
+  app.expect(tr.needsYouChip())
+  // The header is above the rows it is about: the snapshot's line order is the
+  // screen's reading order.
+  let screen = app.snapshot()
+  let header = screen.find("2 need you") ?? 0
+  let firstRow = screen.find("CORE ONE") ?? 0
+  let busy = screen.find("PANE ONE") ?? 0
+  let quiet = screen.find("CHAT ONE") ?? 0
+  if header == 0 { throw Error("no header: {screen}") }
+  if !(header < firstRow && firstRow < busy && busy < quiet) {
+    throw Error("the order is not waiting-first: header {header}, core {firstRow}, pane {busy}, chat {quiet}")
+  }
+}
+
+test "a list with nothing waiting has no header at all, and keeps the hub's order" {
+  let quiet = [
+    Session(id: "chat-1", agent: "hermes", title: "CHAT ONE", cwd: "/w", message_count: 9, updated_at: "", status: "idle"),
+    Session(id: "pane-1", agent: "herdr", title: "PANE ONE", cwd: "/w", message_count: 3, updated_at: "", status: "working"),
+  ]
+  let app = mount(SessionList(quiet, [], []) {})
+  app.expectNo(tr.needsYouChip())
+  app.expectNo("need you")
+  let screen = app.snapshot()
+  let first = screen.find("CHAT ONE") ?? 0
+  let second = screen.find("PANE ONE") ?? 0
+  if !(first < second) { throw Error("the hub's order was not kept: {screen}") }
+}
+
+test "a waiting row hidden by the channel filter is not counted" {
+  let rows = needsRows()
+  let channels = channelsOf(rows: rows, agents: channelCaps())
+  let app = mount(SessionList(rows, channels, needsAsks()) {})
+  // hermes alone: its own row is not waiting, and the two waiting ones are on
+  // other channels. A header counting them would be a header about a list this
+  // screen is not showing.
+  app.tap("hermes")
+  await app.idle()
+  app.expect("CHAT ONE")
+  app.expectNo("CORE ONE")
+  app.expectNo(tr.needsYouChip())
 }
 
 // ---- test: the icon set is the window's, and it does not move the layout ----
