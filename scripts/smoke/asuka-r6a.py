@@ -42,7 +42,7 @@ import urllib.request
 repo = Path(__file__).resolve().parents[2]
 out = Path(os.environ.get('ROOST_R6A_OUTPUT', tempfile.mkdtemp(prefix='roost-r6a-')))
 out.mkdir(parents=True, exist_ok=True)
-cli = os.environ.get('ASUKA_BIN', '/tmp/asuka-v0210/asuka')
+cli = os.environ.get('ASUKA_BIN', '/tmp/asuka-v0212/asuka')
 roostd = os.environ.get('ROOSTD_BIN', str(out / 'roostd'))
 config = out / 'config'
 (config / 'roost').mkdir(parents=True, exist_ok=True)

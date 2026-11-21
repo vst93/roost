@@ -61,7 +61,7 @@ repo = Path(__file__).resolve().parents[2]
 appdir = Path(os.environ.get('ROOST_R10_APP', str(repo / 'app')))
 out = Path(os.environ.get('ROOST_R10_OUTPUT', tempfile.mkdtemp(prefix='roost-r10-')))
 out.mkdir(parents=True, exist_ok=True)
-cli = os.environ.get('ASUKA_BIN', '/tmp/asuka-v0210/asuka')
+cli = os.environ.get('ASUKA_BIN', '/tmp/asuka-v0212/asuka')
 zig = os.environ.get('ZIG_DIR', '/home/tar/opt/zig-0.17.1')
 hermes = os.environ.get('ROOST_HERMES_URL', 'http://127.0.0.1:9119')
 hermes_token_file = Path(os.environ.get(

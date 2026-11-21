@@ -44,7 +44,7 @@
 #   scripts/asuka-v2-probe.sh down     # kill everything this script started
 #
 # Env:
-#   ASUKA_BIN   the v0.2.x CLI (default /tmp/asuka-v0210/asuka)
+#   ASUKA_BIN   the v0.2.x CLI (default /tmp/asuka-v0212/asuka)
 #   WORK        scratch dir (default /tmp/roost-asuka-v2-probe)
 #   DISPLAY     X display (default :97; started here if nothing answers)
 #   HUB_PORT    the hub's port (default 7798)
@@ -54,7 +54,7 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ASUKA_BIN="${ASUKA_BIN:-/tmp/asuka-v0210/asuka}"
+ASUKA_BIN="${ASUKA_BIN:-/tmp/asuka-v0212/asuka}"
 WORK="${WORK:-/tmp/roost-asuka-v2-probe}"
 DISPLAY="${DISPLAY:-:97}"
 HUB_PORT="${HUB_PORT:-7798}"

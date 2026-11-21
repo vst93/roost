@@ -55,7 +55,7 @@ repo = Path(__file__).resolve().parents[2]
 # The app under test. A negative control points this at a patched copy and
 # asserts this probe goes red (ROOST_R11_APP).
 appdir = Path(os.environ.get('ROOST_R11_APP', str(repo / 'app')))
-cli = os.environ.get('ASUKA_BIN', '/tmp/asuka-v0210/asuka')
+cli = os.environ.get('ASUKA_BIN', '/tmp/asuka-v0212/asuka')
 roostd = os.environ.get('ROOSTD_BIN', str(repo / 'build/roostd-r11'))
 hermes = os.environ.get('ROOST_HERMES_URL', 'http://127.0.0.1:9119')
 token = 'r11-' + str(os.getpid())

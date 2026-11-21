@@ -16,7 +16,7 @@ from PIL import Image
 repo = Path(__file__).resolve().parents[2]
 out = Path(os.environ.get('ROOST_R1_OUTPUT', tempfile.mkdtemp(prefix='roost-r1-')))
 out.mkdir(parents=True, exist_ok=True)
-cli = os.environ.get('ASUKA_BIN', '/tmp/asuka-v0210/asuka')
+cli = os.environ.get('ASUKA_BIN', '/tmp/asuka-v0212/asuka')
 hub = os.environ['ROOST_HUB_URL']
 token = os.environ['ROOST_HUB_TOKEN']
 request = urllib.request.Request(hub + '/api/v1/sessions?limit=0', headers={'Authorization': 'Bearer ' + token})

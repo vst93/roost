@@ -54,7 +54,7 @@ if (out / 'config/roost/settings.json').exists():
           file=sys.stderr)
     sys.exit(2)
 out.mkdir(parents=True, exist_ok=True)
-cli = os.environ.get('ASUKA_BIN', '/tmp/asuka-v0210/asuka')
+cli = os.environ.get('ASUKA_BIN', '/tmp/asuka-v0212/asuka')
 roostd = os.environ.get('ROOSTD_BIN', str(out / 'roostd'))
 config = out / 'config'
 (config / 'roost').mkdir(parents=True, exist_ok=True)

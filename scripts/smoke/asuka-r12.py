@@ -44,7 +44,7 @@ from PIL import Image
 
 repo = Path(__file__).resolve().parents[2]
 appdir = Path(os.environ.get('ROOST_R12_APP', str(repo / 'app')))
-cli = os.environ.get('ASUKA_BIN', '/tmp/asuka-v0210/asuka')
+cli = os.environ.get('ASUKA_BIN', '/tmp/asuka-v0212/asuka')
 results, failures = [], []
 procs = []
 

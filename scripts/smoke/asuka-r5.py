@@ -36,7 +36,7 @@ from PIL import Image
 repo = Path(__file__).resolve().parents[2]
 out = Path(os.environ.get('ROOST_R5_OUTPUT', tempfile.mkdtemp(prefix='roost-r5-')))
 out.mkdir(parents=True, exist_ok=True)
-cli = os.environ.get('ASUKA_BIN', '/tmp/asuka-v0210/asuka')
+cli = os.environ.get('ASUKA_BIN', '/tmp/asuka-v0212/asuka')
 hermes = os.environ.get('ROOST_HERMES_URL', 'http://127.0.0.1:9119')
 # The person's own hermes serve requires a credential (measured: auth_required
 # true). It is passed to the hub as a flag, never written into the artifacts.
