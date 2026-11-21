@@ -37,6 +37,15 @@ type Error struct {
 // core saying no.
 type Handler func(method string, params json.RawMessage) (any, *Error)
 
+// Stream marks a result that turns its connection into a notifications-only
+// stream, the way `events.subscribe` does on a real core (SubscribeResult
+// .channel is null in plain mode): the answer is written, and from then on the
+// connection carries only frames the test pushes with Push.
+type Stream struct {
+	// Result is what the subscribe answer says ({"seq":…,"terminals":[…]}).
+	Result any
+}
+
 // Core is one fake core listening on a unix socket.
 type Core struct {
 	// Path is the socket the fake listens on.
@@ -44,9 +53,10 @@ type Core struct {
 
 	handle Handler
 
-	mu     sync.Mutex
-	frames []string
-	ln     net.Listener
+	mu      sync.Mutex
+	frames  []string
+	streams []net.Conn
+	ln      net.Listener
 }
 
 // Start listens on a socket in the test's temp dir and serves until the test
@@ -111,6 +121,16 @@ func (c *Core) serve(nc net.Conn) {
 		go func(id, method string, params json.RawMessage) {
 			defer inflight.Done()
 			result, rerr := c.handle(method, params)
+			if stream, ok := result.(Stream); ok {
+				// Answer, then stop being a request/response connection: the
+				// real core says so by handing back channel:null.
+				out, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "result": stream.Result})
+				c.mu.Lock()
+				_, _ = nc.Write(append(out, '\n'))
+				c.streams = append(c.streams, nc)
+				c.mu.Unlock()
+				return
+			}
 			frame := map[string]any{"jsonrpc": "2.0", "id": id}
 			if rerr != nil {
 				frame["error"] = map[string]any{
@@ -127,6 +147,41 @@ func (c *Core) serve(nc net.Conn) {
 			_, _ = nc.Write(append(out, '\n'))
 		}(req.ID, req.Method, req.Params)
 	}
+}
+
+// Push writes one notification to every streaming connection and reports how
+// many it reached. A zero is "nothing subscribed yet", which a test can assert
+// instead of waiting for a frame that will never come.
+func (c *Core) Push(method string, params any) int {
+	out, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, nc := range c.streams {
+		if _, err := nc.Write(append(out, '\n')); err == nil {
+			n++
+		}
+	}
+	return n
+}
+
+// CloseStreams closes every streaming connection, which is what a core that
+// died looks like from the client's side.
+func (c *Core) CloseStreams() {
+	c.mu.Lock()
+	streams := c.streams
+	c.streams = nil
+	c.mu.Unlock()
+	for _, nc := range streams {
+		_ = nc.Close()
+	}
+}
+
+// Streams reports how many connections turned into notification streams.
+func (c *Core) Streams() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.streams)
 }
 
 // Silent listens and never answers: the caller is testing a deadline.

@@ -151,7 +151,14 @@ func mapStatus(t terminal) proto.Status {
 	if t.Status == nil {
 		return proto.StatusUnknown
 	}
-	switch strings.ToLower(strings.TrimSpace(t.Status.State)) {
+	return mapStatusWord(t.Status.State)
+}
+
+// mapStatusWord maps one Program Status Protocol state word onto the five-state
+// model. It is separate from mapStatus because the push delivers the word without
+// a terminal around it (watch.go).
+func mapStatusWord(state string) proto.Status {
+	switch strings.ToLower(strings.TrimSpace(state)) {
 	case "idle":
 		return proto.StatusIdle
 	case "working":
@@ -180,7 +187,12 @@ func (a *Adapter) List(ctx context.Context, opt agent.ListOptions) ([]proto.Sess
 		if strings.TrimSpace(t.Address) == "" {
 			continue // unroutable: without an address nothing can be read later
 		}
-		out = append(out, t.session())
+		s := t.session()
+		// A pushed status is newer than this list answer (watch.go): the core
+		// answers from memory, and a frame that arrived while the call was in
+		// flight describes the world after it.
+		s.Status = a.mergeStatus(t.Address, s.Status)
+		out = append(out, s)
 		if opt.Limit > 0 && len(out) >= opt.Limit {
 			break
 		}

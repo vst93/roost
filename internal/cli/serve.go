@@ -481,14 +481,19 @@ func servedBackend(watchCtx context.Context, a agent.Adapter) (hub.Backend, stri
 		}
 	}
 
+	// The two herdr runtimes subscribe eagerly (their runtimes only answer the
+	// count after acknowledging), so the banner can say what was accepted. The
+	// type switch here is a type assertion on the optional interface rather than
+	// on a concrete adapter: herdr-core grew the same bit in M186-C5, and the hub
+	// must not learn adapter names to find it.
 	eventsLine := "off (this adapter has no push feed)"
-	if h, ok := a.(*herdr.Adapter); ok {
-		n, werr := h.StartWatch(watchCtx)
+	if ws, ok := a.(agent.WatchStarter); ok {
+		n, werr := ws.StartWatch(watchCtx)
 		if werr != nil {
 			eventsLine = "unavailable (" + werr.Error() + ")"
 		} else {
 			hb.Watch = backend
-			eventsLine = fmt.Sprintf("subscribed (%d methods)", n)
+			eventsLine = fmt.Sprintf("subscribed (%d kinds)", n)
 		}
 	}
 	// M7-H2: approvals and interrupts are the two writes that only exist at
@@ -523,7 +528,7 @@ func servedBackend(watchCtx context.Context, a agent.Adapter) (hub.Backend, stri
 		hb.Searcher = a
 	}
 	if a.Capabilities()&agent.CapWatch != 0 {
-		if _, ok := a.(*herdr.Adapter); !ok {
+		if _, ok := a.(agent.WatchStarter); !ok {
 			// M7-H1: the Hermes adapter watches the gateway's JSON-RPC event
 			// stream. The subscription itself starts on the first SSE client, so
 			// a hub with no viewer opens no socket.

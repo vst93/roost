@@ -181,6 +181,19 @@ type RuntimeNamer interface {
 	Runtime() string
 }
 
+// WatchStarter is an adapter whose push subscription must be started *before* a
+// client attaches, so the process can report what the runtime actually accepted
+// rather than what roost intended.
+//
+// It is a separate interface (M186-C5) because the two herdr runtimes need
+// exactly this: their subscriptions answer with a count only once the runtime has
+// acknowledged, and that count belongs in the `serve` banner. An adapter with a
+// lazy feed (Hermes opens its stream on the first SSE client) simply does not
+// implement it, and the hub wires its Watcher without starting anything.
+type WatchStarter interface {
+	StartWatch(ctx context.Context) (int, error)
+}
+
 // Cursor is an incremental read position. Zero value means "from the start".
 type Cursor struct {
 	SinceID int64

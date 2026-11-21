@@ -73,6 +73,18 @@ type Adapter struct {
 	end     core.Endpoint
 	chanErr error
 	channel string
+
+	// Watch state (watch.go). One upstream subscription shared by every
+	// subscriber; wmu guards all of it.
+	wmu      sync.Mutex
+	wstarted bool
+	werr     error
+	wctx     context.Context
+	wstop    context.CancelFunc
+	wsub     *core.Subscription
+	wsubs    map[chan proto.Event]struct{}
+	wseen    map[string]int
+	status   map[string]statusCache
 }
 
 // Open resolves the core's socket. Unlike the TUI adapter there is no binary to
@@ -102,11 +114,13 @@ func (a *Adapter) Runtime() string { return "core" }
 
 // Capabilities implements agent.Adapter. C3 adds send: it is gated by
 // ProbeWorkspace exactly like the TUI adapter's, and the gate is checked against
-// the core's own terminal.get answer. Watch is still missing — the core's
-// events.subscribe is a later milestone, and a capability bit without a channel
-// would make a client open a stream that never speaks.
+// the core's own terminal.get answer. C5 adds watch: `events.subscribe` is wired
+// (watch.go), so a client that opens the feed gets real status changes instead of
+// a heartbeat-only stream. The bit is still a *runtime* answer: a core that is not
+// running cannot push, and the hub then reports the stream as unavailable rather
+// than pretending (docs/PRINCIPLES.md rule 9).
 func (a *Adapter) Capabilities() agent.Cap {
-	return agent.CapList | agent.CapRead | agent.CapSend
+	return agent.CapList | agent.CapRead | agent.CapWatch | agent.CapSend
 }
 
 // Search is not supported: the core keeps no searchable history of its own (a
@@ -202,9 +216,10 @@ func (a *Adapter) setChannel(s string) {
 	a.mu.Unlock()
 }
 
-// Close implements agent.Adapter: it drops the socket this adapter opened.
-// Nothing else is held between calls.
+// Close implements agent.Adapter: it ends the push subscription and drops the
+// socket this adapter opened. Nothing else is held between calls.
 func (a *Adapter) Close() error {
+	a.stopWatch()
 	a.mu.Lock()
 	c := a.client
 	a.mu.Unlock()

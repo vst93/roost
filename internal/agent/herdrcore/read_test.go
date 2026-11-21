@@ -44,9 +44,9 @@ func newReadCore(t *testing.T, result map[string]any, rerr *hctest.Error) (*Adap
 }
 
 // C2 declares read: a client must be offered the transcript button. Send was
-// undeclared here until C3 implemented it (send_test.go covers the gate); watch
-// is still undeclared, because the core's subscription channel is not there yet.
-func TestCapabilitiesDeclareReadAndNotWatch(t *testing.T) {
+// undeclared here until C3 implemented it (send_test.go covers the gate), and
+// watch was undeclared until C5 wired `events.subscribe` (watch_test.go).
+func TestCapabilitiesDeclareReadAndWatch(t *testing.T) {
 	a, err := Open("/nonexistent")
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -55,8 +55,8 @@ func TestCapabilitiesDeclareReadAndNotWatch(t *testing.T) {
 	if caps&agent.CapRead == 0 {
 		t.Fatalf("caps = %v, want read declared", caps)
 	}
-	if caps&agent.CapWatch != 0 {
-		t.Fatalf("caps = %v, want watch still undeclared", caps)
+	if caps&agent.CapWatch == 0 {
+		t.Fatalf("caps = %v, want watch declared (events.subscribe is wired)", caps)
 	}
 }
 
