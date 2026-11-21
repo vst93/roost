@@ -130,9 +130,13 @@ func TestWatchClearedStatusIsUnknownNotIdle(t *testing.T) {
 	}
 }
 
-// `turn` carries the same state word plus the turn count; it is a status change
-// too, and dropping it would leave a blocked agent looking busy.
-func TestWatchMapsTurnToAStatusEvent(t *testing.T) {
+// `turn` is the core's only turn boundary: it goes up each time the status
+// leaves working, and it repeats the state word the `status` frame before it
+// already carried. Mapping it to a second *status* would claim a transition
+// that did not happen ("blocked→blocked") and — because a client reads any
+// status as "a turn started" — leave the turn running for ever. It is the
+// turn's end, in the core's own words.
+func TestWatchMapsTurnToTheEndOfTheTurn(t *testing.T) {
 	a, w := newWatchCore(t, live("t2", "working"))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -145,8 +149,60 @@ func TestWatchMapsTurnToAStatusEvent(t *testing.T) {
 		"seq":  2, "terminal": "t2", "type": "turn",
 	})
 	ev := recv(t, ch)
-	if ev.Type != proto.EventStatus || ev.Text != "working→blocked" {
-		t.Fatalf("event = %+v, want status working→blocked", ev)
+	if ev.Type != proto.EventTurnResult {
+		t.Fatalf("type = %q, want result: a turn frame ends a turn, it does not repeat the status", ev.Type)
+	}
+	if ev.SessionID != "t2" {
+		t.Fatalf("session = %q, want t2", ev.SessionID)
+	}
+	// The core's own words, not roost's: its state word and its counter.
+	if ev.Text != "turn 1 ended (blocked)" {
+		t.Fatalf("text = %q, want turn 1 ended (blocked)", ev.Text)
+	}
+}
+
+// The status frame and the turn frame that follows it carry the same state word.
+// Only the first is a status change; the second is the end of the turn. Emitting
+// both as statuses is the bug this pins: it produced a "idle→idle" transition
+// that no program ever reported (measured, docs/M188-C7.md §2).
+func TestWatchStatusThenTurnIsOneChangeAndOneEnd(t *testing.T) {
+	a, w := newWatchCore(t, live("t1", "working"))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ch, err := a.Watch(ctx)
+	if err != nil {
+		t.Fatalf("Watch: %v", err)
+	}
+	// The measured pair, in order, exactly as hc 0.1.21 sends it.
+	w.core.Push("event", map[string]any{
+		"data": map[string]any{"records": map[string]any{}, "reported": true,
+			"status": map[string]any{"state": "idle"}},
+		"seq": 8, "terminal": "t1", "type": "status",
+	})
+	w.core.Push("event", map[string]any{
+		"data": map[string]any{"state": "idle", "turn": 2},
+		"seq":  9, "terminal": "t1", "type": "turn",
+	})
+
+	first := recv(t, ch)
+	if first.Type != proto.EventStatus || first.Text != "working→idle" {
+		t.Fatalf("first = %+v, want status working→idle", first)
+	}
+	second := recv(t, ch)
+	if second.Type != proto.EventTurnResult {
+		t.Fatalf("second = %+v, want the turn's end", second)
+	}
+	if second.Text != "turn 2 ended (idle)" {
+		t.Fatalf("second text = %q", second.Text)
+	}
+
+	// And List() believes the turn frame: it is still the newest word roost has.
+	rows, err := a.List(ctx, agent.ListOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(rows) != 1 || rows[0].Status != proto.StatusIdle {
+		t.Fatalf("rows = %+v, want one idle terminal", rows)
 	}
 }
 

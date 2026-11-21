@@ -211,8 +211,25 @@ func (a *Adapter) mapNotification(n core.Notification) []proto.Event {
 			at.Text = string(from) + "→" + string(to)
 			return []proto.Event{at}
 		case "turn":
-			// data carries the same state word plus the turn count that just
-			// ended (measured: {"state":"blocked","turn":1}).
+			// The core's turn boundary, and the only one it has: `turn` goes up
+			// each time the status *leaves* working (`hc schema`, Terminal.turn),
+			// so this frame is what says "the turn that was running is over".
+			//
+			// It carries the same state word as the `status` frame that always
+			// precedes it (measured on hc 0.1.21, docs/M188-C7.md §2:
+			// status{state:blocked} seq=5 then turn{state:blocked,turn:1} seq=6;
+			// status{state:idle} seq=8 then turn{state:idle,turn:2} seq=9).
+			// Emitting a second *status* event from it therefore claims a
+			// transition that did not happen — "blocked→blocked", "idle→idle" —
+			// and, because a client reads any status as "a turn started", it
+			// leaves the turn running for ever: the window streams and offers
+			// Stop with nothing left to stop.
+			//
+			// So the turn frame becomes the turn-result frame a client already
+			// ends a turn on, in the core's own words (its state word and its
+			// counter). The status cache is updated silently: `turn` is still
+			// the newest word roost has about the terminal, and List() must not
+			// answer an older one.
 			var d struct {
 				State string `json:"state"`
 				Turn  int64  `json:"turn"`
@@ -220,10 +237,9 @@ func (a *Adapter) mapNotification(n core.Notification) []proto.Event {
 			if err := json.Unmarshal(p.Data, &d); err != nil {
 				return nil
 			}
-			to := mapStatusWord(d.State)
-			from := a.recordStatus(p.Terminal, to)
-			at.Type = proto.EventStatus
-			at.Text = string(from) + "→" + string(to)
+			a.recordStatus(p.Terminal, mapStatusWord(d.State))
+			at.Type = proto.EventTurnResult
+			at.Text = fmt.Sprintf("turn %d ended (%s)", d.Turn, strings.TrimSpace(d.State))
 			return []proto.Event{at}
 		case "created":
 			a.forgetStatus(p.Terminal)
