@@ -19,6 +19,7 @@
 // text where it was, so a retry does not mean retyping it.
 
 import std/json
+import ./icons
 import ./net
 import ./theme
 
@@ -207,8 +208,11 @@ component StopControl(connection: Connection, target: SessionTarget) {
       align: .center
       gap: 10
       wrap: true
-      Button(if stopping { tr.stopConfirm() } else { tr.stopLabel() }) {
-        minHeight: 48
+      icons.GlyphLabel(icons.stop, if stopping { tr.stopConfirm() } else { tr.stopLabel() }) {
+        size: 16
+        hit: 48
+        tint: theme.palette.blocked
+        textTint: theme.palette.blocked
         disabled: stopping
         on press { await press() }
       }
@@ -279,10 +283,10 @@ component Composer(target: SessionTarget) {
       align: .center
       gap: 10
       wrap: true
-      Button(if sending { tr.sendingLabel() } else { tr.sendLabel() }) {
-        variant: .filled
+      icons.GlyphLabel(icons.send, if sending { tr.sendingLabel() } else { tr.sendLabel() }) {
+        prominent: true
+        hit: 48
         disabled: sending
-        minHeight: 48
         on press { await submit() }
       }
       if !status.isEmpty() {

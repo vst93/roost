@@ -2,6 +2,7 @@ import std/json
 import std/markdown
 import platform/device
 import ./feed
+import ./icons
 import ./live
 import ./net
 import ./theme
@@ -34,9 +35,16 @@ component SourceBlock(text: string, name: string) {
     Row {
       width: 100%
       align: .center
+      gap: 8
+      // What this body is: a terminal's output reads differently from a code
+      // block, and the glyph says which before the name is read.
+      icons.Glyph(if name == "terminal" { icons.terminal } else { icons.code }) { size: 16; tint: theme.palette.text2 }
       Text(tr.output(name: name, count: "{text.count()}")) { grow: 1; color: theme.palette.text2; font: Font(size: 12) }
-      Button(if copied { tr.copied() } else { tr.copy() }) {
-        minHeight: 48
+      icons.GlyphLabel(if copied { icons.check } else { icons.copy }, if copied { tr.copied() } else { tr.copy() }) {
+        size: 16
+        hit: 48
+        tint: theme.palette.text2
+        textTint: theme.palette.text
         on press { device.copy(text); copied = true }
       }
     }
@@ -65,8 +73,14 @@ component TranscriptRow(e: TranscriptEvent) {
         align: .center
         wrap: true
         gap: 8
-        Button(if expanded { "▾ {name}" } else { "▸ {name}" }) {
-          minHeight: 48
+        // The chevron is the whole affordance: the word beside it is the tool's
+        // own name, so the row reads "▸ terminal" as a glyph and a name rather
+        // than as two characters that happen to look like one.
+        icons.GlyphLabel(if expanded { icons.chevronDown } else { icons.chevronRight }, name) {
+          size: 18
+          hit: 48
+          tint: theme.palette.text2
+          textTint: theme.palette.text
           on press { expanded = !expanded }
         }
         Text(tr.eventMeta(role: e.role, type: e.type)) { color: theme.palette.text2; font: Font(size: 12) }
@@ -78,7 +92,13 @@ component TranscriptRow(e: TranscriptEvent) {
         align: .center
         Text(tr.eventMeta(role: e.role, type: e.type)) { grow: 1; font: .headline; color: theme.palette.text }
         if prose {
-          Button(if source { tr.formatted() } else { tr.raw() }) { minHeight: 48; on press { source = !source } }
+          icons.GlyphLabel(if source { icons.chevronRight } else { icons.chevronDown }, if source { tr.formatted() } else { tr.raw() }) {
+            size: 16
+            hit: 48
+            tint: theme.palette.text2
+            textTint: theme.palette.text
+            on press { source = !source }
+          }
         }
       }
       if prose && !source {
@@ -213,12 +233,19 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       width: 100%
       gap: 12
       wrap: true
-      Button(tr.back()) { minHeight: 48; on press { emit back() } }
+      icons.GlyphLabel(icons.back, tr.back()) {
+        hit: 48
+        tint: theme.palette.text2
+        textTint: theme.palette.text
+        on press { emit back() }
+      }
       // Refresh re-asks the capabilities too: a hub that started serving a
       // writable adapter since this pane opened must get a composer without
       // the person reopening the session.
-      Button(tr.refreshTranscript()) {
-        minHeight: 48
+      icons.GlyphLabel(icons.refresh, tr.refreshTranscript()) {
+        hit: 48
+        tint: theme.palette.text2
+        textTint: theme.palette.text
         on press {
           reloads = reloads + 1
           caps.reload()
@@ -339,7 +366,9 @@ test "transcript renders Markdown, folds tools and removes stale data on failure
   app.expectNo("## Summary")
   app.expectNo("COMPLETE_TOOL_BODY")
   app.expect("FUTURE_BODY")
-  app.tap("▸ terminal")
+  // The folded row is a glyph and the tool's name; the name is the button's
+  // label, so a test taps the name and a person taps the row.
+  app.tap("terminal")
   await app.idle()
   app.expect("COMPLETE_TOOL_BODY")
   app.tap(tr.raw())

@@ -1,0 +1,101 @@
+// How a glyph is drawn, in one place (icons.asuka is generated; this is not).
+//
+// Three shapes cover every surface the window has, and each exists because the
+// naive one was wrong in a way the window showed:
+//
+//  * `Glyph` — the SVG alone, in a theme token. The generated set carries
+//    `currentColor` and nothing else, so this is where the three palettes reach
+//    it: one set, three themes, no second copy of any path.
+//  * `GlyphLabel` — a glyph and a word on one pressable row. The button's own
+//    `icon:` prop takes an SF Symbol, which on Linux is the icon theme's set —
+//    a different family from IconPark's line art. A row of our own keeps the
+//    whole window in one family, and keeps the word for screen readers (the
+//    glyph is `a11yHidden`, so it is not read as its own nothing).
+//  * `IconButton` — the glyph alone as the button. It carries a `label` and a
+//    `tooltip`, because an icon-only control with neither is a control nobody
+//    can name (docs/components.md, Buttons).
+//
+// Why not `Button(...) { icon: "..." }`: that is a *symbol* name, resolved per
+// platform (SF Symbols on Apple, Material Symbols elsewhere, an icon theme on
+// Linux). The task this set answers is one family everywhere, from one source
+// with one license — so the glyph is a child of the control, not a name the
+// platform looks up.
+
+import std/svg
+
+/// One glyph, at the size and in the color the caller gives it. The default is
+/// the set's own grid (24) and the label color, so a call site that says nothing
+/// is still the house style.
+pub component Glyph(icon: svg.Icon) {
+  prop size: float = 24
+  prop tint: Color = .label
+  svg.View(icon) {
+    width: size
+    height: size
+    color: tint
+  }
+}
+
+/// A glyph and a word, on one row, that reports a press.
+///
+/// `hit` is the row's minimum height: the UI contract's floor is 48 on a phone
+/// and 44 on a desk (`theme.hitMin()`), and a row that drops below it is a row a
+/// thumb misses. The glyph is 18 by default — a step under the 24-point grid, so
+/// it sits with 13-point text rather than towering over it.
+///
+/// `prominent` is the one filled control on a screen (Connect, Save): a tinted
+/// surface with the glyph in `onAccent`, so the primary action is told apart by
+/// its fill rather than by its position.
+pub component GlyphLabel(icon: svg.Icon, text: string) {
+  prop size: float = 18
+  prop hit: float = 44
+  prop tint: Color = .label
+  prop textTint: Color = .label
+  prop prominent: bool = false
+  prop disabled: bool = false
+  event press
+  View {
+    role: .button
+    focusable: !disabled
+    disabled: disabled
+    label: text
+    minHeight: hit
+    align: .center
+    padding: [8, 12]
+    radius: 8
+    // One expression rather than an `if` in the block: a style prop is set where
+    // the element is declared, and `.clear` is how "no fill" is said here.
+    background: if prominent { .accent } else { .clear }
+    Row {
+      align: .center
+      gap: 8
+      Glyph(icon) { size: size; tint: if prominent { .onAccent } else { tint } }
+      Text(text) { color: if prominent { .onAccent } else { textTint } }
+    }
+    on press { if !disabled { emit press } }
+  }
+}
+
+/// The glyph alone as a button. `label` is what screen readers say and what a
+/// pointer shows on hover, so it is required rather than defaulted: an icon-only
+/// control with no name is a control nobody can name.
+pub component IconButton(icon: svg.Icon, label: string) {
+  prop size: float = 20
+  prop tint: Color = .label
+  prop hit: float = 44
+  prop disabled: bool = false
+  event press
+  View {
+    role: .button
+    focusable: !disabled
+    disabled: disabled
+    label: label
+    tooltip: label
+    minHeight: hit
+    align: .center
+    padding: 10
+    radius: 8
+    Glyph(icon) { size: size; tint: tint }
+    on press { if !disabled { emit press } }
+  }
+}

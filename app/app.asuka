@@ -4,6 +4,7 @@ import std/os
 import platform/appearance
 import ./net
 import ./config
+import ./icons
 import ./locale
 import ./theme
 import ./views
@@ -171,7 +172,12 @@ component SessionRow(s: Session, runtime: string = "") {
     Row {
       align: .center
       gap: 6
+      // The status is still a dot in the palette's status color: a glyph would
+      // have to be redrawn per state, and the four colors are the contract
+      // (PLAN.md D2). The dot is what a status *is* here; the icons are for the
+      // actions and the nouns around it.
       View { width: 6; height: 6; radius: 3; background: theme.statusColor(s.status) }
+      icons.Glyph(if s.agent.hasPrefix("herdr") { icons.terminal } else { icons.robot }) { size: 14; tint: theme.palette.text2 }
       Text(tr.metadata(agent: s.agent, status: s.status, count: "{s.message_count}")) { color: theme.palette.text2; font: Font(size: 13) }
     }
     // Only a channel the hub named a runtime for: `hermes` has one runtime, so
@@ -187,8 +193,18 @@ component SessionRow(s: Session, runtime: string = "") {
         Text(runtime) { color: theme.palette.text2; font: Font(size: 11) }
       }
     }
-    Text(s.cwd) { color: theme.palette.text3; font: Font(size: 12); lines: 1 }
-    Text(s.updated_at) { color: theme.palette.text3; font: Font(size: 12) }
+    Row {
+      align: .center
+      gap: 6
+      icons.Glyph(icons.folder) { size: 13; tint: theme.palette.text3 }
+      Text(s.cwd) { grow: 1; color: theme.palette.text3; font: Font(size: 12); lines: 1 }
+    }
+    Row {
+      align: .center
+      gap: 6
+      icons.Glyph(icons.time) { size: 13; tint: theme.palette.text3 }
+      Text(s.updated_at) { color: theme.palette.text3; font: Font(size: 12) }
+    }
   }
 }
 
@@ -215,9 +231,10 @@ component ConnectForm {
     Text(tr.token()) { font: .headline; color: theme.palette.text }
     TextField { bind text: token; secure: true; width: 100%; minHeight: theme.hitMin() }
     Text(tr.tokenHelp()) { font: Font(size: 12); color: theme.palette.text2; lines: 2 }
-    Button(tr.connect()) {
-      variant: .filled
-      minHeight: theme.hitMin()
+    icons.GlyphLabel(icons.refresh, tr.connect()) {
+      prominent: true
+      size: 18
+      hit: theme.hitMin()
       on press { emit connect() }
     }
   }
@@ -237,7 +254,12 @@ component SessionPane {
     // The one sentence about where these rows come from, in both layouts: a
     // list with no such line is a list a person has to guess the source of.
     Text(tr.subtitle()) { color: theme.palette.text2; lines: 3 }
-    Text(tr.heading()) { font: .title; color: theme.palette.text }
+    Row {
+      align: .center
+      gap: 8
+      icons.Glyph(icons.list) { size: 20; tint: theme.palette.text }
+      Text(tr.heading()) { font: .title; color: theme.palette.text }
+    }
     match page {
       .pending => Text(tr.pending()) { color: theme.palette.text2 }
       .failed(e) => Column {
@@ -354,8 +376,10 @@ component Roost {
       gap: 10
       Text("roost") { font: .largeTitle; grow: 1; color: theme.palette.text }
       Text(tr.channel()) { color: theme.palette.text2 }
-      Button(tr.settingsTitle()) {
-        minHeight: 48
+      icons.GlyphLabel(icons.settings, tr.settingsTitle()) {
+        hit: 48
+        tint: theme.palette.text2
+        textTint: theme.palette.text
         on press { showSettings = !showSettings }
       }
     }

@@ -13,9 +13,11 @@
 
 import platform/device
 import std/json
-import ../net
+import std/svg
 import ../config
+import ../icons
 import ../locale
+import ../net
 import ../theme
 
 /// Where Test connection got to.
@@ -40,7 +42,7 @@ component Field(label: string, help: string) {
   }
 }
 
-component Group(title: string) {
+component Group(title: string, icon: svg.Icon = icons.connection) {
   prop children: View
   Column {
     style: theme.pane
@@ -48,7 +50,12 @@ component Group(title: string) {
     align: .start
     gap: 12
     padding: 16
-    Text(title) { font: Font(size: 12); color: theme.palette.text2 }
+    Row {
+      align: .center
+      gap: 8
+      icons.Glyph(icon) { size: 16; tint: theme.palette.text2 }
+      Text(title) { font: Font(size: 12); color: theme.palette.text2 }
+    }
     children
   }
 }
@@ -66,8 +73,11 @@ component Fix(command: string) {
     radius: 8
     background: theme.palette.elevated
     Selectable { grow: 1; Text(command) { font: Font(size: 12, family: "DejaVu Sans Mono"); color: theme.palette.text } }
-    Button(if copied { tr.copied() } else { tr.copy() }) {
-      minHeight: 48
+    icons.GlyphLabel(if copied { icons.check } else { icons.copy }, if copied { tr.copied() } else { tr.copy() }) {
+      size: 16
+      hit: 48
+      tint: theme.palette.text2
+      textTint: theme.palette.text
       on press { device.copy(command); copied = true }
     }
   }
@@ -201,8 +211,14 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
       gap: 10
       padding: [16, 20]
       shrink: 0
+      icons.Glyph(icons.settings) { size: 22; tint: theme.palette.text2 }
       Text(tr.settingsTitle()) { font: .largeTitle; grow: 1; color: theme.palette.text }
-      Button(tr.done()) { minHeight: 48; on press { emit done(current) } }
+      icons.GlyphLabel(icons.back, tr.done()) {
+        hit: 48
+        tint: theme.palette.text2
+        textTint: theme.palette.text
+        on press { emit done(current) }
+      }
     }
 
     // The form scrolls; the Save row does not. A "Saved" line inside the scroll
@@ -216,7 +232,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
       padding: 20
       gap: 14
 
-    Group(tr.groupConnection()) {
+    Group(tr.groupConnection(), icon: icons.connection) {
       Column {
         width: 100%
         align: .start
@@ -237,8 +253,10 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
           align: .center
           gap: 10
           wrap: true
-          Button(tr.testLabel()) {
-            minHeight: 48
+          icons.GlyphLabel(icons.connection, tr.testLabel()) {
+            hit: 48
+            tint: theme.palette.text2
+            textTint: theme.palette.text
             on press {
               probe = .testing
               do { probe = try await prober(url.trim(), token.trim()) }
@@ -255,7 +273,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
     // question: the hub above is what *this window* reads, and Hermes here is
     // what *roostd* starts a turn on. Two endpoints, two lifetimes, and a Save
     // that wrote one as the other would point roostd at the wrong service.
-    Group(tr.groupHermes()) {
+    Group(tr.groupHermes(), icon: icons.robot) {
       Column {
         width: 100%
         align: .start
@@ -303,7 +321,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
     // every other field (the contract forbids a tooltip or an overlay), and the
     // picker's words are in the catalog: a segmented control of "black" would be
     // an English word on a Chinese screen.
-    Group(tr.groupAppearance()) {
+    Group(tr.groupAppearance(), icon: icons.theme) {
       // Which sentence, not which words: a browser has no settings file and no
       // 0600 mode, and roostd never reads what it saves. One catalog string for
       // both builds printed "已保存到 ，roostd 也读同一个文件。" with an empty path
@@ -335,7 +353,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
     // name for it is "中文", which is the wrong name for this catalog). The
     // group's title says both languages, because at the moment it is read the
     // screen is still in the language being left behind.
-    Group(tr.groupLanguage()) {
+    Group(tr.groupLanguage(), icon: icons.language) {
       Field(tr.languageLabel(), if @platform == .web { tr.languageHelpWeb() } else { tr.languageHelp(file: if file.isEmpty() { "—" } else { file }) }) {
         Column {
           width: 100%
@@ -354,7 +372,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
       }
     }
 
-    Group(tr.groupAbout()) {
+    Group(tr.groupAbout(), icon: icons.info) {
       Column {
         width: 100%
         align: .start
@@ -387,9 +405,9 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
       // size (docs/layout.md). Without it the Save button was laid out at zero
       // height — the sentence under it stayed, so the screen looked complete.
       shrink: 0
-      Button(tr.saveLabel()) {
-        variant: .filled
-        minHeight: 48
+      icons.GlyphLabel(icons.check, tr.saveLabel()) {
+        prominent: true
+        hit: 48
         on press {
           let withHub = config.withHub(current, url.trim(), token.trim())
           let next = config.withHermes(withHub, url: hermesURL.trim(), token: hermesToken.trim(),

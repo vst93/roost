@@ -23,6 +23,7 @@
 
 import std/json
 import ./approve
+import ./icons
 import ./net
 import ./theme
 
@@ -225,9 +226,9 @@ component ClarifyFields(request: approve.Request, questions: [approve.Question])
       align: .center
       gap: 10
       wrap: true
-      Button(if sending { tr.clarifySending() } else { tr.clarifyAnswer() }) {
-        variant: .filled
-        minHeight: 48
+      icons.GlyphLabel(icons.send, if sending { tr.clarifySending() } else { tr.clarifyAnswer() }) {
+        prominent: true
+        hit: 48
         disabled: sending || !approve.sendable(request, draft)
         on press { await submit() }
       }
@@ -280,7 +281,15 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
     style: theme.card
     gap: 8
     padding: 14
-    Text(tr.approvalPrompt()) { font: Font(size: 12); color: theme.palette.text2 }
+    Row {
+      align: .center
+      gap: 8
+      icons.Glyph(if request.kind == "clarify" { icons.search } else { icons.attention }) {
+        size: 15
+        tint: if request.kind == "clarify" { theme.palette.working } else { theme.palette.blocked }
+      }
+      Text(tr.approvalPrompt()) { font: Font(size: 12); color: theme.palette.text2 }
+    }
     // The service's own words: the command, or the question. Never rewritten —
     // a person comparing this with the agent's terminal must see the same text.
     Selectable { width: 100%; Text(request.prompt) { font: Font(size: 13, family: "DejaVu Sans Mono"); lines: 6; color: theme.palette.text } }
@@ -354,12 +363,24 @@ component ApprovalPanel(connection: Connection, session: string) {
       align: .center
       gap: 10
       wrap: true
+      // The glyph is the panel's own state: a waiting request is what "needs you"
+      // looks like, and it is the same mark the list uses for the blocked color.
+      icons.Glyph(if list.isEmpty() { icons.check } else { icons.attention }) {
+        size: 18
+        tint: if list.isEmpty() { theme.palette.done } else { theme.palette.blocked }
+      }
       Text(if list.isEmpty() { tr.approvalWaiting() } else if list.count() == 1 { tr.approvalOne() } else { tr.approvalMany(count: "{list.count()}") }) {
         grow: 1
         font: .headline
         color: theme.palette.text
       }
-      Button(tr.approvalRefresh()) { minHeight: 48; on press { reads = reads + 1 } }
+      icons.GlyphLabel(icons.refresh, tr.approvalRefresh()) {
+        size: 16
+        hit: 48
+        tint: theme.palette.text2
+        textTint: theme.palette.text
+        on press { reads = reads + 1 }
+      }
     }
     if !problem.isEmpty() { Text(problem) { font: Font(size: 12); color: theme.palette.blocked; lines: 3 } }
     if rows != none && list.isEmpty() && problem.isEmpty() {
