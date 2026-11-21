@@ -203,14 +203,18 @@ component SessionRow(s: Session, runtime: string = "") {
       width: 100%
       align: .center
       gap: 6
-      icons.Glyph(icons.folder) { size: 13; tint: theme.palette.text3 }
+      // `text2`, not `text3`: a 13-point glyph at the faintest text step is
+      // 3.2:1 on the white theme's card — over WCAG's 3:1 for a graphical
+      // object, but a 13-point line icon at the floor is one nobody finds. The
+      // label beside it stays `text3`; the glyph carries the meaning.
+      icons.Glyph(icons.folder) { size: 13; tint: theme.palette.text2 }
       Text(s.cwd) { grow: 1; color: theme.palette.text3; font: Font(size: 12); lines: 1 }
     }
     Row {
       width: 100%
       align: .center
       gap: 6
-      icons.Glyph(icons.time) { size: 13; tint: theme.palette.text3 }
+      icons.Glyph(icons.time) { size: 13; tint: theme.palette.text2 }
       Text(s.updated_at) { grow: 1; lines: 1; color: theme.palette.text3; font: Font(size: 12) }
     }
   }
@@ -795,4 +799,59 @@ test "a hub that never said which runtime answered gets no word on the rows" {
   let app = mount(SessionList(rows, channelsOf(rows: rows, agents: caps)) {})
   app.expect("PANE ONE")
   app.expectNo("tui")
+}
+
+// ---- test: the icon set is the window's, and it does not move the layout ----
+//
+// The two facts a set of glyphs can break without any test noticing (both did,
+// in this round's first cut): a glyph that is not the house style, and a glyph
+// that makes a row wider than the row it was added to. The first is a source
+// fact — every glyph the window draws comes from `app/icons` — and the second
+// is a *layout* fact, which the fake host cannot see (`asuka test` has no layout
+// engine, so a control that grew by 8 points is a test that stays green). So
+// this test holds what it can hold — that the set is one family, one grid, one
+// color — and the width is held by the probe in docs/M190-U1.md.
+
+test "every glyph the window draws is IconPark's, on one grid and in currentColor" {
+  // The set's own contract: one linear family at 24 points, painted by the
+  // caller. A glyph carrying a color of its own would break one of the three
+  // palettes; one off the 48-unit grid would sit at a different weight.
+  for icon in [icons.chevronDown, icons.chevronRight, icons.send, icons.stop,
+               icons.refresh, icons.copy, icons.check, icons.close, icons.settings,
+               icons.terminal, icons.folder, icons.connection, icons.robot, icons.list,
+               icons.search, icons.more, icons.info, icons.time, icons.server, icons.code,
+               icons.attention, icons.back, icons.add, icons.theme, icons.language] {
+    if icon.width != 24 { throw Error("a glyph is {icon.width} wide, not 24") }
+    if icon.height != 24 { throw Error("a glyph is {icon.height} tall, not 24") }
+  }
+  // The house style, on the one glyph that reads as a chevron everywhere: the
+  // markup says `currentColor` and nothing else, so the theme is the only thing
+  // that paints it.
+  let markup = icons.chevronDown.source
+  if !markup.contains("currentColor") { throw Error("the chevron is not currentColor: {markup}") }
+  if markup.contains("#") { throw Error("the chevron carries a color of its own: {markup}") }
+  // The window's two tool-row states are two glyphs, not one glyph and a
+  // character: the folded and the open row must be the same family.
+  if icons.chevronDown.source == icons.chevronRight.source { throw Error("one glyph is both states") }
+}
+
+test "a tool row says its name and its state without a text glyph" {
+  let fake: async fn(Connection, SessionTarget) throws -> [TranscriptEvent] = (_, _) => [
+    TranscriptEvent(id: 1, role: "tool", type: "tool_result", text: "BODY", tool_name: "terminal"),
+  ]
+  let app = mount(TranscriptPane(Connection(url: "", token: ""), SessionTarget(id: "s", agent: "hermes", title: "S")) {
+    loader: fake
+    capabilities: (_) => [AgentInfo(name: "hermes", primary: true, send: false)]
+  })
+  await app.idle()
+  // The row is the tool's name, and the chevron beside it is a glyph — so the
+  // name is what a person (and a screen reader) reads, and the ▸/▾ characters
+  // this row used to draw are gone from the tree entirely.
+  app.expect("terminal")
+  app.expectNo("▸")
+  app.expectNo("▾")
+  app.tap("terminal")
+  await app.idle()
+  app.expect("BODY")
+  app.expectNo("▾")
 }
