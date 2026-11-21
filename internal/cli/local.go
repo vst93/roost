@@ -593,8 +593,26 @@ func cmdInterrupt(ctx context.Context, args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if err := intr.Interrupt(ctx, id); err != nil {
+	// An adapter whose stop verb reports what it observed (herdr-core's
+	// terminal.interrupt answers the key it pressed and the outcome it saw) is
+	// asked for that account and passes it through: "ok" alone leaves a person
+	// unable to tell a stop that took from one that did not (M188-C7).
+	out := map[string]any{"ok": true, "session_id": id}
+
+	if rep, isReporter := a.(agent.InterruptReporter); isReporter {
+		var report agent.InterruptReport
+		report, err = rep.InterruptWithReport(ctx, id)
+		if report.Key != "" {
+			out["key"] = report.Key
+		}
+		if report.Outcome != "" {
+			out["outcome"] = report.Outcome
+		}
+	} else {
+		err = intr.Interrupt(ctx, id)
+	}
+	if err != nil {
 		return withHint(a, err)
 	}
-	return emit(map[string]any{"ok": true, "session_id": id})
+	return emit(out)
 }

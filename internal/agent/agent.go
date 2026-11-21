@@ -127,6 +127,24 @@ type Interrupter interface {
 	Interrupt(ctx context.Context, sessionID string) error
 }
 
+// InterruptReport is the adapter's own account of a stop it just performed: the
+// key it pressed and what it saw happen. It is not a summary roost invents —
+// herdr-core's `terminal.interrupt` answers exactly these two words, and a client
+// that drops them leaves a person with "ok" and no idea which key was sent or
+// whether the program actually went away (docs/M188-C7.md §2.5).
+type InterruptReport struct {
+	Key     string `json:"key,omitempty"`
+	Outcome string `json:"outcome,omitempty"`
+}
+
+// InterruptReporter is the optional half: an adapter whose stop verb reports what
+// it observed. Hermes' interrupt is a plain request with no observation, so it
+// keeps implementing only Interrupter; a caller that wants the detail asks for
+// this interface and falls back when it is not there.
+type InterruptReporter interface {
+	InterruptWithReport(ctx context.Context, sessionID string) (InterruptReport, error)
+}
+
 // Approver is the human-in-the-loop surface: list what the agent is blocked on,
 // then answer it. Approve and Answer are deliberately *not* merged: an approval
 // takes one of the service choices, a clarify takes {question id: text}.

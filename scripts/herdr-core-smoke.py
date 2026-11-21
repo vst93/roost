@@ -45,6 +45,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -84,7 +85,11 @@ def rpc(path, frames, settle=1.0):
     paraphrase of them.
     """
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.settimeout(5)
+    # The socket timeout must cover the whole settle window: `terminal.interrupt`
+    # is answered after the core has watched for an effect (up to its timeout),
+    # and a 5 s socket read would cut that answer off and make the frame look
+    # missing (measured: docs/M188-C7.md §2.4).
+    s.settimeout(max(5.0, settle))
     s.connect(path)
     for f in frames:
         s.sendall((json.dumps(f) + "\n").encode())
@@ -182,6 +187,39 @@ def main():
                 argv += ["--label", "roost-workspace=" + label]
             argv.append(script)
             out = run(argv, env, cwd=cwd)
+            if out.returncode != 0:
+                return None
+            return json.loads(out.stdout)
+
+        def stop_pane(name, label):
+            """A real terminal whose program leaves when it is told to stop.
+
+            `terminal.interrupt` presses esc for programs that report status and
+            ctrl+c otherwise, and it only answers `stopped`/`exited` if the
+            program actually went away. A shell reading lines (the `turn_pane`
+            fixture) ignores esc — measured: the core answers
+            `{"key":"esc","outcome":"still_working"}` — so the stop fixture is a
+            program that reads one byte at a time and exits on esc.
+            """
+            script = os.path.join(work, name + ".sh")
+            with open(script, "w") as f:
+                f.write('#!/bin/sh\n'
+                        'printf "screen:%s\\n"\n'
+                        'printf "\\033]7501;state=idle:app=roost-smoke\\007"\n'
+                        'IFS= read -r line || true\n'
+                        'printf "\\033]7501;state=working:app=roost-smoke\\007"\n'
+                        'stty raw -echo 2>/dev/null || true\n'
+                        'while : ; do\n'
+                        '  c=$(dd bs=1 count=1 2>/dev/null)\n'
+                        '  if [ "$c" = "$(printf \'\\033\')" ]; then\n'
+                        '    printf "\\033]7501;state=idle:app=roost-smoke\\007"\n'
+                        '    exit 0\n'
+                        '  fi\n'
+                        '  [ -z "$c" ] && exit 0\n'
+                        'done\n' % name)
+            os.chmod(script, 0o755)
+            out = run([hc, "run", "--bg", "--name", name,
+                       "--label", "roost-workspace=" + label, script], env, cwd=cwd)
             if out.returncode != 0:
                 return None
             return json.loads(out.stdout)
@@ -606,7 +644,203 @@ def main():
         check("a core socket does not make --agent herdr answer", other.returncode != 0,
               (other.stdout or other.stderr).strip()[:160])
 
-        # --- 4d. no core is a normal state, with the fix -------------------
+        # --- 4f. C7: the core's turn frame is the turn's end ----------------
+        #
+        # Measured on hc 0.1.21 (docs/M188-C7.md §2): one status change is a
+        # `status{state:X}` frame followed by a `turn{state:X,turn:N}` frame
+        # carrying the *same* word. Before C7 roost turned both into status
+        # events, so every change also produced a transition that never happened
+        # (`idle→idle`), and a window reading any status as "a turn started"
+        # never saw the turn end: live text and Stop stayed up with nothing left
+        # to stop. This section drives a real program through a real turn and
+        # reads the frames back.
+        subscribe_frames = []
+        stop_reading = threading.Event()
+
+        def read_notifications(path, frames, done):
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.settimeout(0.5)
+            try:
+                s.connect(path)
+            except OSError:
+                return
+            s.sendall((json.dumps({"jsonrpc": "2.0", "id": "c7",
+                                   "method": "events.subscribe"}) + "\n").encode())
+            buf = b""
+            while not done.is_set():
+                try:
+                    chunk = s.recv(1 << 16)
+                except socket.timeout:
+                    continue
+                if not chunk:
+                    break
+                buf += chunk
+                while b"\n" in buf:
+                    line, buf = buf.split(b"\n", 1)
+                    if line.strip():
+                        frames.append(json.loads(line))
+            s.close()
+
+        turn_reader = threading.Thread(
+            target=read_notifications, args=(sock, subscribe_frames, stop_reading), daemon=True)
+        turn_reader.start()
+        time.sleep(1)
+        c7_pane = turn_pane("c7turn")
+        check("a terminal for the turn frames starts", c7_pane is not None, json.dumps(c7_pane))
+        if c7_pane:
+            time.sleep(1.5)
+            run([hc, "send", c7_pane["address"], "echo C7_TURN"], env, cwd=cwd)
+            time.sleep(5)
+        stop_reading.set()
+        turn_reader.join(timeout=5)
+
+        print("\n--- events.subscribe notifications, verbatim (C7) ---")
+        events = []
+        for fr in subscribe_frames:
+            if fr.get("id") == "c7":
+                print("← " + json.dumps(fr)[:200] + "…")
+                continue
+            params = fr.get("params", {})
+            print("← " + json.dumps(fr)[:240])
+            if fr.get("method") == "event":
+                events.append(params)
+        check("the subscription answered with a snapshot",
+              any(f.get("id") == "c7" for f in subscribe_frames),
+              str(len(subscribe_frames)) + " frames")
+        status_frames = [e for e in events if e.get("type") == "status"]
+        turn_frames = [e for e in events if e.get("type") == "turn"]
+        check("the core pushed at least one status frame", len(status_frames) >= 2,
+              str(len(status_frames)))
+        check("the core pushed a turn frame (its only turn boundary)", len(turn_frames) >= 1,
+              str(len(turn_frames)))
+        if turn_frames:
+            # The pair this milestone is about: the turn frame repeats the word
+            # of the status frame before it, so mapping both to status would
+            # claim a second transition.
+            last_turn = turn_frames[-1]
+            check("the turn frame carries the state word and the counter",
+                  set(last_turn["data"]) >= {"state", "turn"},
+                  json.dumps(last_turn["data"])[:120])
+            word = last_turn["data"].get("state")
+            same_word = [s for s in status_frames
+                         if (s.get("data", {}).get("status") or {}).get("state") == word]
+            check("a turn frame repeats the word of the status frame before it",
+                  bool(same_word), "turn state " + json.dumps(word) +
+                  " vs status words " + json.dumps([
+                      (s.get("data", {}).get("status") or {}).get("state") for s in status_frames]))
+
+        # --- 4g. C6: interrupt, on a real terminal that really stops ---------
+        #
+        # `terminal.interrupt` is the core's *observed* stop: it presses esc (for
+        # programs that report status) or ctrl+c, watches for an effect, and
+        # answers what it saw. C6 wired it; this proves it against a real program
+        # and proves the gate: a terminal outside the probe workspace is refused
+        # with zero bytes written.
+        stopped_pane = stop_pane("c6stop", "ws-roost-c6")
+        check("a terminal for the stop starts", stopped_pane is not None, json.dumps(stopped_pane))
+        if stopped_pane:
+            stop_addr = stopped_pane["address"]
+            time.sleep(1.5)
+            # Put it to work: the fixture reports working once it is running,
+            # which is the state Stop exists for.
+            run([hc, "send", stop_addr, "go"], env, cwd=cwd)
+            time.sleep(2)
+            busy = json.loads(rpc(sock, [{
+                "jsonrpc": "2.0", "id": "g1", "method": "terminal.get",
+                "params": {"terminal": stop_addr}}])[0])["result"]
+            print("\n--- terminal.get before the interrupt ---")
+            print(json.dumps(busy.get("status"))[:200], "turn", busy.get("turn"))
+
+            # (a) the gate: a terminal without the probe workspace is refused
+            # before a key is pressed, and the screen is byte-identical after.
+            unlabelled = turn_pane("c6user")
+            if unlabelled:
+                # The baseline is the *status record*, not the screen: the
+                # fixture's own program keeps painting, so two screen reads
+                # differ for reasons roost did not cause. What must not change
+                # is the terminal's turn counter and state — a pressed key would
+                # move one of them.
+                def turn_of(addr):
+                    got = rpc(sock, [{"jsonrpc": "2.0", "id": "g2", "method": "terminal.get",
+                                      "params": {"terminal": addr}}])[0]
+                    r = json.loads(got)["result"]
+                    return [r.get("turn"), (r.get("status") or {}).get("state")]
+
+                # Let the fixture's own program paint its first status before
+                # the baseline is taken: it reports `idle` a moment after start,
+                # and a baseline captured mid-start would differ for a reason
+                # roost did not cause (measured: the same run passed and failed
+                # on this line alone). What the check is really about is the turn
+                # counter — a pressed key moves it.
+                deadline = time.time() + 20
+                while time.time() < deadline and turn_of(unlabelled["address"])[1] is None:
+                    time.sleep(0.5)
+                before = turn_of(unlabelled["address"])
+                refused = run([roostd, "interrupt", "--agent", "herdr-core",
+                               "--id", unlabelled["address"],
+                               "--probe-workspace", "ws-roost-c6"], probe_env, cwd=cwd)
+                print("\n--- roostd interrupt on a terminal outside the workspace ---")
+                print("stderr: " + refused.stderr.strip()[:400])
+                check("interrupting a terminal outside the probe workspace is refused",
+                      refused.returncode != 0 and "not the probe workspace" in refused.stderr,
+                      refused.stderr.strip()[:220])
+                after_refusal = turn_of(unlabelled["address"])
+                check("the refused interrupt pressed nothing",
+                      before[0] == after_refusal[0],
+                      json.dumps([before, after_refusal]))
+
+            # (b) the real press, on the real terminal.
+            print("\n--- OpenRPC terminal.interrupt (request / response, verbatim) ---")
+            press_req = {"jsonrpc": "2.0", "id": "c6i", "method": "terminal.interrupt",
+                         "params": {"terminal": stop_addr, "timeout": 10}}
+            print("→ " + json.dumps(press_req))
+            press_raw = rpc(sock, [press_req], settle=25)
+            for line in press_raw:
+                print("← " + line[:300])
+            outcome = json.loads(press_raw[0])["result"] if press_raw else {}
+            check("the core answered the interrupt with a key and an outcome",
+                  set(outcome) >= {"key", "outcome"}, json.dumps(outcome))
+            check("the core's key worked, and it says which effect it saw",
+                  outcome.get("outcome") in ("stopped", "exited"),
+                  json.dumps(outcome))
+
+            # (c) roost's own CLI, on a fresh terminal, so the two paths are not
+            # the same press measured twice.
+            cli_pane = stop_pane("c6cli", "ws-roost-c6")
+            if cli_pane:
+                time.sleep(1.5)
+                run([hc, "send", cli_pane["address"], "go"], env, cwd=cwd)
+                time.sleep(2)
+                cli_stop = run([roostd, "interrupt", "--agent", "herdr-core",
+                                "--id", cli_pane["address"],
+                                "--probe-workspace", "ws-roost-c6"], probe_env, cwd=cwd, timeout=60)
+                print("\n--- roostd interrupt --agent herdr-core ---")
+                print("stdout: " + cli_stop.stdout.strip()[:600])
+                print("stderr: " + cli_stop.stderr.strip()[:300])
+                check("roostd's interrupt exits 0 on a terminal it can prove is a probe one",
+                      cli_stop.returncode == 0, (cli_stop.stdout or cli_stop.stderr).strip()[:300])
+                # The core answered with a key and an outcome; the CLI must pass
+                # them through instead of a bare {"ok":true}. Both words are the
+                # core's, so a person can see which key was sent and whether the
+                # program actually went away.
+                try:
+                    said = json.loads(cli_stop.stdout)
+                except ValueError:
+                    said = {}
+                check("roostd's interrupt reports the core's own key and outcome",
+                      said.get("outcome") in ("stopped", "exited") and said.get("key") in ("esc", "ctrl+c"),
+                      json.dumps(said)[:200])
+                # The program is gone: the sleep was really stopped, not merely
+                # reported stopped.
+                time.sleep(1)
+                after_stop = json.loads(rpc(sock, [{
+                    "jsonrpc": "2.0", "id": "g4", "method": "terminal.get",
+                    "params": {"terminal": cli_pane["address"]}}])[0])["result"]
+                check("the terminal really stopped working",
+                      (after_stop.get("status") or {}).get("state") != "working",
+                      json.dumps(after_stop.get("status")))
+
+        # --- 4h. no core is a normal state, with the fix -------------------
         gone = dict(env)
         gone["HC_SOCKET"] = os.path.join(work, "gone.sock")
         dead = run([roostd, "sessions", "--agent", "herdr-core", "--json"], gone, cwd=cwd)

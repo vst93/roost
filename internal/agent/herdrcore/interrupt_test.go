@@ -215,3 +215,49 @@ func TestInterruptUnknownOutcomeIsReported(t *testing.T) {
 		t.Fatalf("err = %v, want the core's own outcome word in it", err)
 	}
 }
+// TestInterruptReportCarriesTheCoresOwnWords: the core answers which key it
+// pressed and what it saw. A caller that reports to a person needs both, so the
+// reporting half hands them back — including when the press did not work, where
+// "pressed esc, still working" is the most useful sentence there is.
+func TestInterruptReportCarriesTheCoresOwnWords(t *testing.T) {
+	a, _, _ := newInterruptCore(t, "exited", "esc")
+	rep, err := a.InterruptWithReport(context.Background(), "t1")
+	if err != nil {
+		t.Fatalf("InterruptWithReport: %v", err)
+	}
+	if rep.Key != "esc" || rep.Outcome != "exited" {
+		t.Fatalf("report = %+v, want the core's key and outcome", rep)
+	}
+
+	// A press that did not take still reports what happened, together with the
+	// error: the two are not alternatives.
+	b, _, _ := newInterruptCore(t, "still_working", "esc")
+	rep, err = b.InterruptWithReport(context.Background(), "t1")
+	if err == nil {
+		t.Fatal("InterruptWithReport = nil error, want still_working reported")
+	}
+	if rep.Key != "esc" || rep.Outcome != "still_working" {
+		t.Fatalf("report = %+v, want the core's key and outcome next to the error", rep)
+	}
+
+	// The plain Interrupter method is the same press with the error only, so a
+	// caller that does not want the detail does not get a different answer.
+	c, _, _ := newInterruptCore(t, "exited", "esc")
+	if err := c.Interrupt(context.Background(), "t1"); err != nil {
+		t.Fatalf("Interrupt: %v", err)
+	}
+}
+
+// TestInterruptReportIsEmptyWhenNothingWasPressed: a refusal must not carry a
+// key it never sent — that would be roost inventing a press.
+func TestInterruptReportIsEmptyWhenNothingWasPressed(t *testing.T) {
+	a, _, _ := newInterruptCore(t, "exited", "esc")
+	a.ProbeWorkspace = ""
+	rep, err := a.InterruptWithReport(context.Background(), "t1")
+	if err == nil {
+		t.Fatal("InterruptWithReport = nil error, want the refusal")
+	}
+	if rep.Key != "" || rep.Outcome != "" {
+		t.Fatalf("report = %+v, want empty: no key was pressed", rep)
+	}
+}

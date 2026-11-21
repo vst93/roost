@@ -61,15 +61,27 @@ type interruptResult struct {
 	Outcome string `json:"outcome"`
 }
 
-// Interrupt implements agent.Interrupter for herdr-core.
+// Interrupt implements agent.Interrupter for herdr-core: the error is the whole
+// answer, for callers that only want "did it stop".
 func (a *Adapter) Interrupt(ctx context.Context, sessionID string) error {
+	_, err := a.InterruptWithReport(ctx, sessionID)
+	return err
+}
+
+// InterruptWithReport is the same press, plus the core's own account of it: the
+// key it chose and the outcome it observed. A caller that reports to a person
+// should use this one — dropping the pair turns "pressed esc, it exited" into a
+// bare "ok", and the person can no longer tell a stop that took from one that
+// did not (docs/M188-C7.md §2.5).
+func (a *Adapter) InterruptWithReport(ctx context.Context, sessionID string) (agent.InterruptReport, error) {
+	var none agent.InterruptReport
 	id := strings.TrimSpace(sessionID)
 	if id == "" {
-		return errors.New("herdr-core: interrupt: terminal id is required")
+		return none, errors.New("herdr-core: interrupt: terminal id is required")
 	}
 	probe := strings.TrimSpace(a.ProbeWorkspace)
 	if probe == "" {
-		return errors.New("herdr-core: refusing to interrupt: no probe workspace was named. " +
+		return none, errors.New("herdr-core: refusing to interrupt: no probe workspace was named. " +
 			"roost only stops a terminal labelled `" + WorkspaceLabel + "=<workspace>` " +
 			"(pass --probe-workspace <workspace>); a terminal you are working in is never a target")
 	}
@@ -82,19 +94,19 @@ func (a *Adapter) Interrupt(ctx context.Context, sessionID string) error {
 	}
 	if err := a.call(ctx, "terminal.get", map[string]any{"terminal": id}, &got); err != nil {
 		if KindOf(err) == "not_found" {
-			return &agent.NoSession{
+			return none, &agent.NoSession{
 				Msg: fmt.Sprintf("herdr-core: no terminal %q (the core knows the terminals `hc ls` shows)", id),
 				Err: err,
 			}
 		}
-		return err
+		return none, err
 	}
 	if !strings.EqualFold(strings.TrimSpace(got.State), "live") {
-		return fmt.Errorf("herdr-core: refusing to interrupt %q: it is not live (%s) — "+
+		return none, fmt.Errorf("herdr-core: refusing to interrupt %q: it is not live (%s) — "+
 			"there is nothing running in it to stop", id, stateWord(got.State))
 	}
 	if err := workspaceRefusal("interrupt", id, got.Labels, probe); err != nil {
-		return err
+		return none, err
 	}
 
 	// The core owns the wait; the client deadline is a little longer so the
@@ -109,14 +121,16 @@ func (a *Adapter) Interrupt(ctx context.Context, sessionID string) error {
 		Timeout:  timeout.Seconds(),
 	}, &res); err != nil {
 		if KindOf(err) == "not_found" {
-			return &agent.NoSession{
+			return none, &agent.NoSession{
 				Msg: fmt.Sprintf("herdr-core: no terminal %q (the core knows the terminals `hc ls` shows)", id),
 				Err: err,
 			}
 		}
-		return fmt.Errorf("herdr-core: terminal.interrupt %s: %w", id, err)
+		return none, fmt.Errorf("herdr-core: terminal.interrupt %s: %w", id, err)
 	}
-	return checkInterrupt(id, res, timeout)
+	// The report travels even when the press did not work: "pressed esc, still
+	// working" is the most useful thing a caller can be told.
+	return agent.InterruptReport{Key: res.Key, Outcome: res.Outcome}, checkInterrupt(id, res, timeout)
 }
 
 // checkInterrupt turns the core's observation into roost's answer.
