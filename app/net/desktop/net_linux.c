@@ -9,6 +9,9 @@ typedef struct {
     const char *base, *token, *agent, *id, *text, *choice;
     long timeout_ms;
     long last_id, wait_ms;
+    // lines bounds a screen read (0 = the hub's default); it travels to
+    // roost_screen and is ignored by every other kind.
+    long lines;
     int kind;
     asuka_call *call;
 } request;
@@ -29,6 +32,7 @@ static void run(void *opaque) {
     case 8: r = roost_interrupt(q->base, q->token, q->id, cancelled, q->call); break;
     case 9: r = roost_clarify(q->base, q->token, q->id, q->text, cancelled, q->call); break;
     case 10: r = roost_value(q->base, q->token, q->id, q->text, cancelled, q->call); break;
+    case 11: r = roost_screen(q->base, q->token, q->agent, q->id, q->lines, cancelled, q->call); break;
     default: r = roost_sessions(q->base, q->token, cancelled, q->call); break;
     }
     if (r.error) {
@@ -46,6 +50,7 @@ static void run(void *opaque) {
     else if (q->kind == 8) net_Transport_interrupt_done(q->call, (net_Response){r.status, r.body});
     else if (q->kind == 9) net_Transport_clarify_done(q->call, (net_Response){r.status, r.body});
     else if (q->kind == 10) net_Transport_value_done(q->call, (net_Response){r.status, r.body});
+    else if (q->kind == 11) net_Transport_screen_done(q->call, (net_Response){r.status, r.body});
     else net_Transport_sessions_done(q->call, (net_Response){r.status, r.body});
     free(q);
 }
@@ -56,7 +61,8 @@ static void read_hub(net_Transport *self, const char *base, const char *token,
     (void)self;
     request *q = malloc(sizeof *q);
     if (q) {
-        *q = (request){base, token, agent, id, text, NULL, timeout_ms, 0, 0, kind, call};
+        *q = (request){.base = base, .token = token, .agent = agent, .id = id, .text = text,
+                       .timeout_ms = timeout_ms, .kind = kind, .call = call};
         if (asuka_desktop_spawn(run, q)) return;
         free(q);
     }
@@ -92,7 +98,8 @@ static void events(net_Transport *self, const char *base, const char *token,
     (void)self;
     request *q = malloc(sizeof *q);
     if (q) {
-        *q = (request){base, token, NULL, NULL, NULL, NULL, 0, (long)last_id, (long)wait_ms, 5, call};
+        *q = (request){.base = base, .token = token, .last_id = (long)last_id,
+                       .wait_ms = (long)wait_ms, .kind = 5, .call = call};
         if (asuka_desktop_spawn(run, q)) return;
         free(q);
     }
@@ -113,7 +120,8 @@ static void approve(net_Transport *self, const char *base, const char *token,
     (void)self;
     request *q = malloc(sizeof *q);
     if (q) {
-        *q = (request){base, token, NULL, id, NULL, choice, 0, 0, 0, 7, call};
+        *q = (request){.base = base, .token = token, .id = id, .choice = choice,
+                       .kind = 7, .call = call};
         if (asuka_desktop_spawn(run, q)) return;
         free(q);
     }
@@ -128,7 +136,7 @@ static void interrupt(net_Transport *self, const char *base, const char *token,
     (void)self;
     request *q = malloc(sizeof *q);
     if (q) {
-        *q = (request){base, token, NULL, id, NULL, NULL, 0, 0, 0, 8, call};
+        *q = (request){.base = base, .token = token, .id = id, .kind = 8, .call = call};
         if (asuka_desktop_spawn(run, q)) return;
         free(q);
     }
@@ -144,7 +152,8 @@ static void with_body(net_Transport *self, const char *base, const char *token,
     (void)self;
     request *q = malloc(sizeof *q);
     if (q) {
-        *q = (request){base, token, NULL, id, text, NULL, 0, 0, 0, kind, call};
+        *q = (request){.base = base, .token = token, .id = id, .text = text,
+                       .kind = kind, .call = call};
         if (asuka_desktop_spawn(run, q)) return;
         free(q);
     }
@@ -163,10 +172,28 @@ static void value(net_Transport *self, const char *base, const char *token,
     with_body(self, base, token, id, text, 10, call);
 }
 
+// screen is the terminal as a terminal: the one route that needs both halves of
+// the address (the hub mounts an agent's surface under its name), so it fills
+// the request by hand instead of going through one of the two shared helpers.
+static void screen(net_Transport *self, const char *base, const char *token,
+                   const char *agent, const char *id, int64_t lines, asuka_call *call) {
+    (void)self;
+    request *q = malloc(sizeof *q);
+    if (q) {
+        *q = (request){.base = base, .token = token, .agent = agent, .id = id,
+                       .lines = lines > 0 ? (long)lines : 0, .kind = 11, .call = call};
+        if (asuka_desktop_spawn(run, q)) return;
+        free(q);
+    }
+    asuka_error e = {0};
+    asuka_error_failed(&e, "roostnet", 0, "unreachable");
+    asuka_call_fail(call, &e);
+}
+
 static const net_Transport_vtable vt = {
     .sessions = sessions, .transcript = transcript, .health = health, .send = send,
     .agents = agents, .events_ = events, .approvals = approvals, .approve = approve,
-    .interrupt = interrupt, .clarify = clarify, .value = value,
+    .interrupt = interrupt, .clarify = clarify, .value = value, .screen = screen,
 };
 net_Transport *net_make_Transport(asuka_error *err) {
     net_Transport *t = malloc(sizeof *t);

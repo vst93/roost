@@ -140,5 +140,18 @@
   "languageHelpWeb": "English or Chinese, in this window only — the choice is kept in this browser and read back next launch.",
   "settingsStoreWeb": "localStorage · roost.settings",
   "channelAll": "All channels",
-  "channelChip": "{agent} · {runtime}"
+  "channelChip": "{agent} · {runtime}",
+  "terminalTitle": "Terminal",
+  "backToConversation": "Back to conversation",
+  "refreshTerminal": "Re-read the terminal",
+  "terminalLoading": "Reading the terminal…",
+  "terminalFailed": "Terminal unavailable",
+  "terminalEmpty": "The program has painted nothing yet.",
+  "terminalCaption": "the terminal as the program drew it · {lines} lines read",
+  "terminalCaptionShort": "the terminal as the program drew it",
+  "terminalPartial": "part may be missing",
+  "invalidScreen": "The hub returned an invalid terminal read. Refresh to retry.",
+  "noTerminal": "501 · This channel has no terminal to read: it keeps a conversation, not a screen.",
+  "noSuchSession": "404 · This session is not there any more. Refresh the list.",
+  "showTerminal": "Terminal"
 }

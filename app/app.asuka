@@ -19,7 +19,13 @@ struct Session {
   title: string
   cwd: string
   message_count: int
-  updated_at: string
+  // Nullable on purpose: `updated_at` is null when the adapter's source has no
+  // activity timestamp (proto.Session documents it, and herdr is exactly that
+  // case — a pane has no log to date). Declared as a plain `string`, one such
+  // row made the whole list fail to decode: the window then said "The hub
+  // returned an invalid session list" about a hub that had answered correctly
+  // (measured against the real herdr adapter, docs/M203-U3.md §2.4).
+  updated_at: string?
   status: string
 }
 struct SessionPage { sessions: [Session]?; count: int? }
@@ -251,7 +257,9 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false) {
       align: .center
       gap: 6
       icons.Glyph(icons.time) { size: 13; tint: theme.palette.text2 }
-      Text(s.updated_at) { grow: 1; lines: 1; color: theme.palette.text3; font: Font(size: 12) }
+      // Nothing to show is nothing to draw: a placeholder date would be a
+      // timestamp the adapter never gave.
+      if let at = s.updated_at { Text(at) { grow: 1; lines: 1; color: theme.palette.text3; font: Font(size: 12) } }
     }
   }
 }
@@ -1009,4 +1017,24 @@ test "a tool row says its name and its state without a text glyph" {
   await app.idle()
   app.expect("BODY")
   app.expectNo("▾")
+}
+
+// A row whose `updated_at` is null must not take the list down with it.
+//
+// This is the shape the real herdr adapter answers (proto.Session documents
+// `updated_at: null` for a source with no activity timestamp, and a pane is
+// exactly that), and it is the shape that made this window print "The hub
+// returned an invalid session list" about a hub answering correctly: the field
+// was declared `string`, so one null row failed the whole decode (measured in
+// scripts/smoke/desktop-terminal.py, docs/M203-U3.md §2.4).
+test "a session with no timestamp is listed, not rejected" {
+  // A raw string: the JSON's quotes and braces are the document, and a `"…"`
+  // literal would read `{` as a format specifier (measured: "a format doesn't
+  // take [" when this was written as a normal string).
+  let body = r"""{"sessions":[{"id":"w3S:p1","agent":"herdr","title":"pane","cwd":"/w","message_count":3,"updated_at":null,"status":"done"}],"count":1}"""
+  let page = try json.decode<SessionPage>(body)
+  let rows: [Session] = page.sessions ?? []
+  expect(rows.count() == 1)
+  expect(rows[0].updated_at == none)
+  expect(rows[0].id == "w3S:p1")
 }

@@ -1,0 +1,162 @@
+// The terminal as a terminal — the experience axis' fourth item
+// ("the terminal is still there", docs/POSITIONING.md §1).
+//
+// Why this is not the transcript. A transcript is roost's *rendering* of a
+// conversation: folded tool rows, one role per line, a message boundary the
+// agent's log records. The terminal is what the program painted — borders,
+// colours, a full-screen TUI, a prompt waiting for a keystroke. A person who
+// wants to see what the agent's own interface is showing cannot get it from a
+// transcript, and the two reads are different documents about the same session.
+//
+// What it is not: an attach. Nothing is typed, no pty is opened, and the user's
+// live pane is not taken over (docs/PRINCIPLES.md rules 5–6). It reuses herdr's
+// own read (`agent.read` / `terminal.read`) — the A option the 2026-11-21
+// decision fixed — and `send` stays the only write, behind its workspace gate.
+
+import std/json
+import ../net
+
+/// One screen read. The three provenance fields are the runtime's own words,
+/// forwarded rather than inferred: a client that invented "complete" would be
+/// claiming something the runtime never said (D0 rule 8).
+pub struct ScreenText {
+  text: string = ""
+  lines: int = 0
+  how: string = ""
+  // `bool?` on purpose: none is "the runtime did not say", which is not the
+  // same claim as "the runtime said this part may be missing".
+  complete: bool? = none
+  why: string = ""
+}
+struct ScreenPage {
+  text: string? = none
+  lines: int? = none
+  how: string? = none
+  complete: bool? = none
+  why: string? = none
+}
+
+/// Read one session's terminal over the hub.
+///
+/// The connection arrives as two strings and the target as three, not as the
+/// window's own structs: a package that took those would make every package
+/// that reads a hub depend on the file that declares them (the same reason
+/// app/feed takes url/token).
+///
+/// 501 is not an error to swallow: it is the hub saying this channel has no
+/// terminal to read (hermes keeps a conversation, not a screen), which is a
+/// fact the view prints. An empty screen and an absent one are different
+/// answers and the person acts on them differently.
+pub async fn screen(url: string, token: string, agent: string, id: string, lines: int = 0) throws -> ScreenText {
+  // A stable identifier, not a sentence: the caller has its own catalog.
+  if url.isEmpty() || token.isEmpty() { throw Error("idle") }
+  let transport = try net.Transport()
+  let response = try await transport.screen(url, token, agent, id, lines)
+  if response.status == 401 { throw Error("unauthorized") }
+  if response.status == 404 { throw Error("no_session") }
+  // 501 before 503: "this channel has no terminal" is permanent, and reading it
+  // as "the agent is down" would send a person to restart something that is
+  // running fine.
+  if response.status == 501 { throw Error("no_terminal") }
+  if response.status == 503 { throw Error("unavailable") }
+  if response.status >= 300 && response.status < 400 { throw Error("redirect") }
+  if response.status != 200 { throw Error("http:{response.status}") }
+  var page = ScreenPage()
+  do { page = try json.decode<ScreenPage>(response.body) }
+  catch { throw Error("invalid") }
+  // A body with no `text` key at all is not "the program printed nothing": the
+  // hub always writes the key, so its absence means this is not a roost hub.
+  let text = page.text ?? throw Error("invalid")
+  return ScreenText(
+    text: text,
+    lines: page.lines ?? 0,
+    how: page.how ?? "",
+    complete: page.complete,
+    why: page.why ?? "",
+  )
+}
+
+// --- the two sentences above the text -------------------------------------
+//
+// They are built from fragments the caller passes in, not from `tr.*`: i18n
+// catalogs belong to the window (app/locales), and a package that reached for
+// them could not be tested on its own (`asuka test` has no catalog outside the
+// app). The caller passes what its catalog says; these functions decide *which*
+// fragments a given read earns, which is the part with a rule in it.
+
+/// Which caveat fragments this read earns, in the order a person reads them.
+///
+/// Each is a fact the runtime stated, and only the ones it stated:
+///
+///   - `how` is the runtime's own word for how the text was produced ("screen",
+///     "history", "stitched"). Empty is "this runtime has no such distinction",
+///     which is not a missing answer to report.
+///   - `complete: false` is the runtime saying part may be missing. `true` is
+///     the default assumption and adds nothing; `none` is "it did not say",
+///     which must not become a caveat the runtime never made (D0 rule 8).
+///   - `why` is why a full-screen program could not be scrolled. It is a reason,
+///     so it is only meaningful with the incomplete caveat it explains — but it
+///     is reported whenever it is there, because the runtime chose to say it.
+pub fn caveats(screen: ScreenText) -> [string] {
+  var out: [string] = []
+  if !screen.how.isEmpty() { out.push(screen.how) }
+  if screen.complete == false { out.push("partial") }
+  if !screen.why.isEmpty() { out.push(screen.why) }
+  return out
+}
+
+/// Join the caveats with the separator the caption uses, or "" when there are
+/// none: the view checks for "" and then draws no line at all, rather than an
+/// empty one that takes up a row.
+pub fn join(parts: [string]) -> string {
+  var out = ""
+  for p in parts {
+    if !out.isEmpty() { out = out + " · " }
+    out = out + p
+  }
+  return out
+}
+
+// --- tests -----------------------------------------------------------------
+// What a person sees is decided here, so each rule has a case. They run on the
+// fake host with no hub and no catalog (`asuka test app/terminal`).
+
+let sample = ScreenText(text: "│ $ cargo test │", lines: 200, how: "history", complete: true, why: "")
+
+test "a whole read earns no caveat at all" {
+  // complete: true is the default assumption, and how alone is a fact the
+  // caption already carries — the caveat line is for things that qualify it.
+  let parts = caveats(ScreenText(text: "x", how: "", complete: true, why: ""))
+  expect(parts.isEmpty())
+  expect(join(parts) == "")
+}
+
+test "the runtime not saying is not the runtime saying incomplete" {
+  // A nil `complete` must not add the partial caveat: that would be claiming
+  // something the runtime never said (D0 rule 8).
+  let silent = caveats(ScreenText(text: "x", complete: none))
+  let partial = caveats(ScreenText(text: "x", complete: false))
+  expect(silent.isEmpty())
+  expect(partial == ["partial"])
+}
+
+test "every fact the runtime stated is reported, in reading order" {
+  let parts = caveats(ScreenText(text: "x", how: "screen", complete: false, why: "working"))
+  expect(parts == ["screen", "partial", "working"])
+  // And the joined line has all three, so none of them is dropped on the way
+  // to the screen.
+  expect(join(parts).count() > join(["screen"]).count())
+}
+
+test "a reason travels even when the read claims to be whole" {
+  // The runtime said why it could not scroll; dropping it because `complete`
+  // says otherwise would be this client editing the runtime's answer.
+  let parts = caveats(ScreenText(text: "x", complete: true, why: "blocked"))
+  expect(parts == ["blocked"])
+}
+
+test "joining one fragment is that fragment, and none is the empty string" {
+  expect(join(["a"]) == "a")
+  expect(join([]) == "")
+  expect(join(["a", "b"]) == "a · b")
+}

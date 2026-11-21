@@ -139,7 +139,7 @@ static char *json_escape(const char *s) {
 enum {
     KIND_SESSIONS = 0, KIND_TRANSCRIPT = 1, KIND_HEALTH = 2, KIND_SEND = 3,
     KIND_AGENTS = 4, KIND_EVENTS = 5, KIND_APPROVALS = 6, KIND_APPROVE = 7,
-    KIND_INTERRUPT = 8, KIND_CLARIFY = 9, KIND_VALUE = 10,
+    KIND_INTERRUPT = 8, KIND_CLARIFY = 9, KIND_VALUE = 10, KIND_SCREEN = 11,
 };
 
 // EVENT_WAIT_MAX_MS bounds one events connection. A batch is a connection, so
@@ -174,6 +174,10 @@ typedef struct {
     int kind;
     long timeout_ms;
     long last_id, wait_ms;
+    // lines bounds a screen read; 0 asks the hub for its own default and is
+    // left out of the query rather than sent as a zero the hub would have to
+    // interpret (the hub reads lines<=0 as "the adapter's default").
+    long lines;
 } call_args;
 
 static roost_response exchange(const call_args *q,
@@ -213,6 +217,18 @@ static roost_response exchange(const call_args *q,
         snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/events", (int)n, path);
     } else if (q->kind == KIND_APPROVALS) {
         snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/approvals", (int)n, path);
+    } else if (q->kind == KIND_SCREEN) {
+        // The terminal as a terminal. Both halves of the route are mandatory:
+        // the hub mounts an agent's surface under its name, and a screen with
+        // no agent would be a guess about which runtime's pane was meant.
+        result.error = "invalid_target";
+        if (!segment_ok(q->agent) || !segment_ok(q->id)) goto done;
+        escaped_agent = curl_easy_escape(NULL, q->agent, 0);
+        escaped_id = curl_easy_escape(NULL, q->id, 0);
+        if (!escaped_agent || !escaped_id) goto done;
+        snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/agents/%s/sessions/%s/screen",
+                 (int)n, path, escaped_agent, escaped_id);
+        if (q->lines > 0) snprintf(query, sizeof query, "lines=%ld", q->lines);
     } else if (q->kind == KIND_INTERRUPT) {
         // The stop is a write with no body. The hub's route is the session's
         // own, so the id is segment-checked like every other id.
@@ -457,6 +473,13 @@ roost_response roost_approve(const char *base, const char *token, const char *id
                             bool (*cancelled)(void *), void *context) {
     call_args q = {.base = base, .token = token, .id = id, .choice = choice,
                    .kind = KIND_APPROVE};
+    return exchange(&q, cancelled, context);
+}
+roost_response roost_screen(const char *base, const char *token, const char *agent,
+                            const char *id, long lines,
+                            bool (*cancelled)(void *), void *context) {
+    call_args q = {.base = base, .token = token, .agent = agent, .id = id,
+                   .kind = KIND_SCREEN, .lines = lines < 0 ? 0 : lines};
     return exchange(&q, cancelled, context);
 }
 roost_response roost_send(const char *base, const char *token,

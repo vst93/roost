@@ -140,5 +140,18 @@
   "languageHelpWeb": "英文或中文，只影响本窗口；选择记在本浏览器里，下次启动照旧。",
   "settingsStoreWeb": "本浏览器的 localStorage · roost.settings",
   "channelAll": "全部通道",
-  "channelChip": "{agent} · {runtime}"
+  "channelChip": "{agent} · {runtime}",
+  "terminalTitle": "终端",
+  "backToConversation": "返回会话内容",
+  "refreshTerminal": "重读终端",
+  "terminalLoading": "正在读取终端…",
+  "terminalFailed": "终端不可用",
+  "terminalEmpty": "程序还没有画出任何内容。",
+  "terminalCaption": "终端原文 · 读了 {lines} 行",
+  "terminalCaptionShort": "终端原文",
+  "terminalPartial": "可能缺一部分",
+  "invalidScreen": "Hub 返回了无效的终端内容。请刷新重试。",
+  "noTerminal": "501 · 这条通道没有终端可读：它保存的是会话，不是屏幕。",
+  "noSuchSession": "404 · 这个会话已经不在了。请刷新列表。",
+  "showTerminal": "终端"
 }

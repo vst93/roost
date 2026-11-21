@@ -5,6 +5,7 @@ import ./feed
 import ./icons
 import ./live
 import ./net
+import ./terminal
 import ./theme
 
 struct SessionTarget { id: string; agent: string; title: string }
@@ -128,6 +129,10 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   state events: [TranscriptEvent]? = none
   state readError = ""
   state reloads = 0
+  // Whether this pane is showing the terminal instead of the conversation.
+  // It is a state, not a route: the two are two views of one session, and a
+  // person flipping between them should not lose the session they picked.
+  state showTerminal = false
   // What the push feed has told this pane so far (app/live.asuka).
   state stream = live.Reader()
   // Bumped when the panel should read the hub again: a turn started (the agent
@@ -251,14 +256,33 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
           caps.reload()
         }
       }
+      // The terminal switch, drawn only where the hub said this channel has a
+      // screen to read. "The terminal is still there" is the experience axis'
+      // fourth item, and a switch on a channel with no terminal would be a
+      // button whose only possible answer is 501.
+      if terminalFrom(caps.value ?? [], target.agent) == .yes {
+        icons.GlyphLabel(icons.terminal, if showTerminal { tr.backToConversation() } else { tr.showTerminal() }) {
+          hit: 48
+          tint: if showTerminal { theme.palette.accent } else { theme.palette.text2 }
+          textTint: theme.palette.text
+          on press { showTerminal = !showTerminal }
+        }
+      }
     }
     Text(if target.title.isEmpty() { tr.untitled() } else { target.title }) { font: .title; lines: 2; color: theme.palette.text }
     Text(target.id) { font: Font(size: 12); color: theme.palette.text3 }
     // What the stream is doing, said in words rather than implied by whether
     // text happens to be moving: a still screen is either a finished turn or a
     // hub that is not pushing, and those are different facts (D0 rule 8).
-    if stream.streaming && !stream.pending.isEmpty() { Text(tr.liveStreaming()) { font: Font(size: 12); color: theme.palette.working } }
-    if !readError.isEmpty() {
+    if !showTerminal && stream.streaming && !stream.pending.isEmpty() { Text(tr.liveStreaming()) { font: Font(size: 12); color: theme.palette.working } }
+    // Two views of one session. The terminal is what the program painted; the
+    // conversation is roost's rendering of the same session's log. Switching
+    // does not re-point the pane: the session, the feed and the draft all stay,
+    // because the person did not leave the session — they changed how they are
+    // looking at it.
+    if showTerminal {
+      TerminalView(connection, target) { on back { showTerminal = false } }
+    } else if !readError.isEmpty() {
       Column {
         width: 100%
         align: .start

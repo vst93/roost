@@ -34,6 +34,10 @@ struct AgentInfo {
   // this bit is a conversation that can be started and not stopped, and saying
   // so is better than a Stop button that would 501.
   interrupt: bool? = none
+  // The third tri-state bit: whether this channel's runtime has a terminal to
+  // read (internal/hub CapTerminal). Without it there is no "Terminal" switch,
+  // because a button that can only 501 lies about the channel (D0 rule 8).
+  terminal: bool? = none
   runtime: string = ""
   error: string = ""
 }
@@ -77,6 +81,21 @@ pub fn interruptibleFrom(list: [AgentInfo], name: string) -> Writable {
     if a.name != name { continue }
     if !a.error.isEmpty() { return .unknown(reason: a.error) }
     let can = a.interrupt ?? false
+    return if can { .yes } else { .no }
+  }
+  return .unknown(reason: tr.channelUnknown(agent: name))
+}
+
+/// Whether `name` has a terminal this window can show, from what the hub said.
+///
+/// It is the same tri-state as the write bits: yes / no / "nobody got to ask".
+/// The third case is not a no — a hub too old to carry the key says nothing,
+/// and the switch is then simply not drawn rather than drawn and failing.
+pub fn terminalFrom(list: [AgentInfo], name: string) -> Writable {
+  for a in list {
+    if a.name != name { continue }
+    if !a.error.isEmpty() { return .unknown(reason: a.error) }
+    let can = a.terminal ?? false
     return if can { .yes } else { .no }
   }
   return .unknown(reason: tr.channelUnknown(agent: name))

@@ -1,0 +1,152 @@
+// The terminal view: the caption, the runtime's caveat, and the text exactly as
+// the program drew it.
+//
+// The rules (what a screen read is, and the two sentences above it) live in
+// app/terminal/ with their tests; this file is the widget and the injected read,
+// the same split app/approvals.asuka uses for app/approve/.
+
+import platform/device
+import ./icons
+import ./net
+import ./terminal
+import ./theme
+/// One caveat fragment, in this window's words. `partial` is the one fragment
+/// the rules package names itself (it is not a runtime word but this client's
+/// summary of `complete: false`); every other fragment is the runtime's own
+/// word and is passed through as it arrived, because translating a runtime's
+/// vocabulary would be inventing an answer (D0 rule 8).
+fn caveatWord(fragment: string) -> string {
+  if fragment == "partial" { return tr.terminalPartial() }
+  return fragment
+}
+
+component TerminalView(connection: Connection, target: SessionTarget) {
+  // One read, injected so the tests run without a hub (`asuka test` has no
+  // network, docs/ASUKA-V2.md §3).
+  prop read: async fn(string, string, string, string, int) throws -> terminal.ScreenText = terminal.screen
+  event back()
+  // Named `shown`, not `screen`: the prop above is the reader, this is what it
+  // returned. Two things called `screen` would make the task's assignment look
+  // like it was overwriting the injected read.
+  state shown: terminal.ScreenText? = none
+  // What the view draws. A `let` in the body, not inside the view: a component's
+  // body is declarations, and a declaration in the view is a statement.
+  let drawn = shown ?? terminal.ScreenText()
+  // The caveat line, in this window's language. The rules package decides
+  // *which* facts a read earned (and has the tests for it); the words are the
+  // catalog's, because i18n belongs to the window and a package that reached
+  // for it could not be tested on its own.
+  let caveat = terminal.join(terminal.caveats(drawn).map(c => caveatWord(c)))
+  state readError = ""
+  state reloads = 0
+  state copied = false
+
+  task(target.id, reloads) {
+    do {
+      shown = try await read(connection.url, connection.token, target.agent, target.id, 0)
+      readError = ""
+    } catch e {
+      // A failed read removes what was shown: a stale screen under a failure
+      // message reads as the current one.
+      shown = none
+      readError = e.message
+    }
+  }
+
+  Column {
+    width: 100%
+    grow: 1
+    gap: 12
+    align: .start
+    Row {
+      width: 100%
+      gap: 12
+      wrap: true
+      icons.GlyphLabel(icons.back, tr.backToConversation()) {
+        hit: 48
+        tint: theme.palette.text2
+        textTint: theme.palette.text
+        on press { emit back() }
+      }
+      icons.GlyphLabel(icons.refresh, tr.refreshTerminal()) {
+        hit: 48
+        tint: theme.palette.text2
+        textTint: theme.palette.text
+        on press { reloads = reloads + 1 }
+      }
+      // Copy takes the text as read, caveat and all: a person pasting a screen
+      // into a bug report needs the bytes the program drew, not a re-render.
+      icons.GlyphLabel(if copied { icons.check } else { icons.copy }, if copied { tr.copied() } else { tr.copy() }) {
+        hit: 48
+        tint: theme.palette.text2
+        textTint: theme.palette.text
+        on press {
+          if let s = shown {
+            device.copy(s.text)
+            copied = true
+          }
+        }
+      }
+    }
+    Row {
+      width: 100%
+      align: .center
+      gap: 8
+      icons.Glyph(icons.terminal) { size: 20; tint: theme.palette.text }
+      Text(tr.terminalTitle()) { grow: 1; lines: 1; font: .title; color: theme.palette.text }
+    }
+    // The session's own name, so the terminal is identifiable when two panes
+    // are open on similar programs.
+    Text(if target.title.isEmpty() { target.id } else { "{target.title} · {target.id}" }) {
+      font: Font(size: 12)
+      color: theme.palette.text3
+      lines: 1
+    }
+    if !readError.isEmpty() {
+      Column {
+        width: 100%
+        align: .start
+        gap: 8
+        Text(tr.terminalFailed()) { font: .headline; color: theme.palette.blocked }
+        Text(readError) { lines: 4; color: theme.palette.text }
+      }
+    } else {
+      if shown == none {
+        Text(tr.terminalLoading()) { color: theme.palette.text2 }
+      } else {
+        Column {
+          width: 100%
+          grow: 1
+          gap: 8
+          align: .start
+          Text(if drawn.lines > 0 { tr.terminalCaption(lines: "{drawn.lines}") } else { tr.terminalCaptionShort() }) {
+            color: theme.palette.text2
+            font: Font(size: 12)
+            lines: 1
+          }
+          if !caveat.isEmpty() {
+            Text(caveat) { color: theme.palette.text3; font: Font(size: 12); lines: 2 }
+          }
+          if drawn.text.isEmpty() {
+            // An empty screen is an answer, not a failure: the program has
+            // painted nothing yet. Saying so is better than a blank box.
+            Text(tr.terminalEmpty()) { color: theme.palette.text2 }
+          } else {
+            Scroll {
+              width: 100%
+              grow: 1
+              direction: .column
+              Selectable {
+                width: 100%
+                Text(drawn.text) {
+                  font: Font(size: 13, family: "DejaVu Sans Mono")
+                  color: theme.palette.text
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

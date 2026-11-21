@@ -68,4 +68,17 @@ roost_response roost_clarify(const char *base, const char *token, const char *id
 roost_response roost_value(const char *base, const char *token, const char *id,
                           const char *text,
                           bool (*cancelled)(void *), void *context);
+// roost_screen asks GET <base>/api/v1/agents/{agent}/sessions/{id}/screen: the
+// session's terminal as a terminal, which is a different document from the
+// transcript (docs/POSITIONING.md §1, the experience axis' fourth item). `lines`
+// of 0 asks for the hub's own default and is left out of the query. The body is
+// the hub's own {text, lines?, how?, complete?, why?} and is forwarded verbatim:
+// the provenance words are the runtime's, not this file's to rewrite.
+//
+// Read-only, and there is no write counterpart on purpose: typing into a pane is
+// `send`, gated on the probe workspace, and this view must not become a second
+// keystroke channel (docs/PRINCIPLES.md rule 6).
+roost_response roost_screen(const char *base, const char *token, const char *agent,
+                            const char *id, long lines,
+                            bool (*cancelled)(void *), void *context);
 #endif

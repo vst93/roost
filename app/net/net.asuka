@@ -49,4 +49,15 @@ pub native interface Transport {
   // POST /api/v1/approvals/{id} {"value": …}: the one-string prompts (sudo,
   // secret). The value is escaped here and never echoed into an error.
   async fn value(base: string, token: string, id: string, text: string) -> Response
+  // GET /api/v1/sessions/{id}/screen: the session's terminal as a terminal,
+  // which is a different document from the transcript (the experience axis'
+  // fourth item, docs/POSITIONING.md §1). `lines` bounds how far back to read
+  // and 0 asks for the hub's own default. The answer carries the runtime's
+  // three provenance facts beside the text, because a screen has no message
+  // boundaries and inventing them would be a lie.
+  //
+  // Read-only on purpose: there is no matching write. Typing into a pane is
+  // `send`, gated on the probe workspace, and this view must not become a
+  // second keystroke channel (docs/PRINCIPLES.md rule 6).
+  async fn screen(base: string, token: string, agent: string, id: string, lines: int) -> Response
 }

@@ -261,8 +261,25 @@ function value(signal, raw, token, id, text) {
     token, JSON.stringify({ value: text }), 10000);
 }
 
+// screen reads a session's terminal as a terminal (GET
+// /api/v1/sessions/{id}/screen). It is the one route whose `agent` half is
+// mandatory: the hub mounts an agent's surface under its name, and a screen
+// with no agent would be a guess about which runtime's pane was meant. `lines`
+// of 0 asks for the hub's default, so the query is omitted rather than sent as
+// a zero the hub would have to interpret.
+function screen(signal, raw, token, agent, id, lines) {
+  const base_ = base(raw);
+  if (!tokenOk(token)) throw fail("invalid_token");
+  if (!segmentOk(agent)) throw fail("invalid_target");
+  if (!segmentOk(id)) throw fail("invalid_target");
+  const query = lines > 0 ? "?lines=" + encodeURIComponent(String(lines)) : "";
+  return request(signal, "GET",
+    base_ + "/api/v1/agents/" + encodeURIComponent(agent) + "/sessions/" + encodeURIComponent(id) + "/screen" + query,
+    token, undefined, 10000);
+}
+
 export function makeTransport() {
   return {
-    sessions, transcript, health, send, agents, events, approvals, approve, interrupt, clarify, value,
+    sessions, transcript, health, send, agents, events, approvals, approve, interrupt, clarify, value, screen,
   };
 }
