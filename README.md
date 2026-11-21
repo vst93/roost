@@ -49,13 +49,15 @@ Linux 需要 GTK ≥4.14、libadwaita ≥1.5 和 libcurl；本机 Xvfb 验证需
 
 Like [Alma](https://alma.now), roost brings agent transcripts and herdr workspaces, tabs and panes into a chat interface: see who needs you, reply, and return to the real terminal. **Hermes is the default agent connection.** roost is an observation and remote-control client; it does not host agents.
 
+Iteration follows Alma's experience axis, fixed 2026-11-21: **needs you first → open the chat → answer in a tap → back to the real terminal.** The connection work already delivered (Hermes, approvals / clarify / Stop, both herdr runtimes, Web + mobile, settings) is the base layer under that axis and is kept as bug-fix only.
+
 - **Asuka v0.2.12 UI + Go hub.** The rewritten window currently supports a read-only Linux session list and Markdown transcripts; the other client platforms remain to be ported.
-- **Hermes by default; herdr TUI connected.** Hermes provides messaging, approvals, clarification, interruption, events, and remote Token or username/password authentication. The herdr adapter connects to existing TUI runtimes, with reading and replies through herdr's own `agent.prompt` / `send-keys` after explicit pane selection and workspace validation. The positioning also requires a separate `herdr-core` (OpenRPC) connection; that connection is not yet implemented.
+- **Hermes by default; herdr TUI connected.** Hermes provides messaging, approvals, clarification, interruption, events, and remote Token or username/password authentication. The herdr adapter connects to existing TUI runtimes, with reading and replies through herdr's own `agent.prompt` / `send-keys` after explicit pane selection and workspace validation. The separate `herdr-core` (OpenRPC) runtime is connected as well: list, transcript, prompt, interrupt and push (C1–C7).
 - **Read-only history for other agents.** Direct Codex and Claude connections render history; replies to those agents go through an existing herdr pane. pi currently connects only through herdr. roost must not launch or take over agent processes.
 - **Local or remote, same client.** An optional, explicitly started `roostd serve` hub exposes connections to existing services; it does not run agents. CLI commands using `--hub` default to that hub's primary connection; use `--agent hermes` to select its Hermes connection explicitly.
 - **Self-hosted.** No roost account or mandatory cloud service; authenticate to your own Hermes or hub instance.
 
-**Status:** Hermes and herdr TUI connections are implemented; direct Codex and Claude connections are read-only. Direct Codex execution has been removed. Remote Hermes send / search / interrupt and herdr TUI list / read have been verified. Separate herdr-core support still needs implementation and acceptance; local isolated Hermes smoke, herdr TUI prompt, and window review remain open. New features stay paused until positioning acceptance is complete. See the [acceptance checklist](docs/POSITIONING.md#实施与验收状态2026-11-17) for evidence and remaining checks, and [`docs/PLAN.md`](docs/PLAN.md) §10 for delivered milestones.
+**Status:** Hermes and herdr TUI connections are implemented; direct Codex and Claude connections are read-only. Direct Codex execution has been removed. Remote Hermes send / search / interrupt and herdr TUI list / read have been verified. herdr-core list / read / prompt / interrupt / push are implemented against a real `hc serve`; local isolated Hermes smoke, herdr TUI prompt, and window review remain open. Iteration now follows the experience axis fixed above. See the [acceptance checklist](docs/POSITIONING.md#实施与验收状态2026-11-17) for evidence and remaining checks, and [`docs/PLAN.md`](docs/PLAN.md) §10 for delivered milestones.
 
 ### Shape
 
@@ -79,13 +81,15 @@ A roost is where a flock comes back to — *come home to roost*. The herd metaph
 
 它是 [Alma](https://alma.now) 那样的客户端：把 agent transcript 与 herdr 工作区、标签和面板收进聊天界面，看清谁需要你、回复会话、随时切回真实终端。**默认接 Hermes**，定位要求双接 herdr（TUI + core）；只做「看 + 回」，**不托管任何 agent**。
 
+迭代锚定 Alma 的体验轴（2026-11-21 固定）：**谁需要你优先 → 打开聊天 → 一键回答 → 随时切回真实终端**。已建成的连接闭环（Hermes、审批 / clarify / Stop、herdr 双接入、Web 与移动、设置）是这条轴的底座，只修 bug、不再新开线。
+
 - **Asuka v0.2.12 窗口 + Go hub**：新版目前交付 Linux 只读列表与 Markdown 正文，其余客户端平台待移植。
-- **默认 Hermes，已接 herdr TUI**：Hermes 承担发消息、审批、clarify、中断、事件与远端 Token / 账号密码双认证。现有 herdr 适配器连接 TUI 运行时；用户显式选择 pane、硬校验 workspace 后，经 herdr 自己的 `agent.prompt` / `send-keys` 可看可回。定位要求的 `herdr-core`（OpenRPC）独立接入尚未实现。
+- **默认 Hermes，已接 herdr TUI**：Hermes 承担发消息、审批、clarify、中断、事件与远端 Token / 账号密码双认证。现有 herdr 适配器连接 TUI 运行时；用户显式选择 pane、硬校验 workspace 后，经 herdr 自己的 `agent.prompt` / `send-keys` 可看可回。定位要求的 `herdr-core`（OpenRPC）也已接入：列表 / 正文 / prompt / 中断 / 推送（C1–C7）。
 - **其他 agent 直连只读历史**：Codex / Claude 只做历史渲染；要回复就经 herdr 写到正在运行的 pane。pi 目前仅经 herdr 接入。roost 不启动、不接管 agent 进程。
 - **本地和远端是同一个客户端**：可选 hub `roostd serve` 由用户显式启动，连接已有服务，不运行 agent。CLI 带 `--hub` 时默认选择该 hub 的主 agent；显式传 `--agent hermes` 才指定其 Hermes 连接。
 - **自托管**：无需 roost 账号或强制云服务；按自己 Hermes / hub 实例的配置认证。
 
-**状态**：已接入 Hermes 与 herdr TUI；Codex / Claude 直连只读，Codex 直接执行路径已删除。远端 Hermes send / search / interrupt、herdr TUI list / read 已实测。herdr-core 独立接入尚需实现与验收；本地隔离 Hermes smoke、herdr TUI prompt 与真窗口复核仍待验。定位验收完成前继续暂停新功能。证据与待验条件见[定位验收清单](docs/POSITIONING.md#实施与验收状态2026-11-17)，已交付里程碑见 [`docs/PLAN.md`](docs/PLAN.md) §10。
+**状态**：已接入 Hermes 与 herdr TUI；Codex / Claude 直连只读，Codex 直接执行路径已删除。远端 Hermes send / search / interrupt、herdr TUI list / read 已实测。herdr-core 的列表 / 读 / prompt / 中断 / 推送已对真 `hc serve` 落地；本地隔离 Hermes smoke、herdr TUI prompt 与真窗口复核仍待验。迭代已按上方体验轴走。证据与待验条件见[定位验收清单](docs/POSITIONING.md#实施与验收状态2026-11-17)，已交付里程碑见 [`docs/PLAN.md`](docs/PLAN.md) §10。
 
 ### 命名
 
