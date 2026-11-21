@@ -71,8 +71,14 @@ jobs:
       # nothing in go.mod names it (v0.2 moved the whole UI out of Go). The script
       # fetches the pinned version itself when the module cache is cold; passing
       # the runner's proxy through is what lets it do that.
-      - name: asuka CLI
-        run: ASUKA_CLI_GOPROXY="$(go env GOPROXY)" ./scripts/asuka-cli.sh
+      #
+      # Two CLIs: v0.2.12 builds the desktop (correct native backends) and v0.2.10
+      # builds the web bundle (v0.2.11+ mishandles a list of structs in wasm, so
+      # the hub's session list reads as half-empty — docs/M185-A7.md).
+      - name: asuka CLIs (desktop v0.2.12 + web v0.2.10)
+        run: |
+          ASUKA_CLI_GOPROXY="$(go env GOPROXY)" ./scripts/asuka-cli.sh
+          ASUKA_CLI_GOPROXY="$(go env GOPROXY)" ./scripts/asuka-cli.sh v0.2.10 --as asuka-web
 
       # The web build compiles C for wasm32, which needs Zig. The runner has no
       # zig; the app's web bundle is built with ASUKA_CC=zig, so install the

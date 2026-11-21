@@ -143,7 +143,25 @@ check
 stage="$build/web"
 say "building the web bundle (asuka build -p web)"
 rm -rf "$stage"
-(cd "$repo/app" && asuka build -p web -o "$stage" >/dev/null)
+
+# The APK embeds the web bundle, so it must be built with the same pinned CLI as
+# dist.sh web: v0.2.11+ mishandles a list of structs in the wasm backend, so the
+# session list reads as half-empty (docs/M185-A7.md). One constant, read here.
+ASUKA_WEB_VERSION=v0.2.10
+webcli="${ASUKA_WEB_BIN:-}"
+if [ -z "$webcli" ]; then
+	if [ -x "${GOBIN:-$HOME/go/bin}/asuka-web" ]; then
+		webcli="${GOBIN:-$HOME/go/bin}/asuka-web"
+	else
+		webcli=asuka-web
+	fi
+fi
+if ! command -v "$webcli" >/dev/null 2>&1; then
+	die "the web bundle needs asuka $ASUKA_WEB_VERSION at '$webcli'
+  ./scripts/asuka-cli.sh $ASUKA_WEB_VERSION --as asuka-web
+(the desktop build uses v0.2.12; see docs/M185-A7.md for why the web one differs)"
+fi
+(cd "$repo/app" && "$webcli" build -p web -o "$stage" >/dev/null)
 web="$stage/web"
 [ -d "$web" ] || die "asuka did not produce $web"
 [ -f "$web/index.html" ] || die "the web bundle has no index.html"

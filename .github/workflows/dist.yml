@@ -75,8 +75,15 @@ jobs:
       # asuka's own build deps (x/sys, x/tools) are not in the runner's module
       # cache, so the script's default GOPROXY=off would fail here. Pass the
       # runner's own proxy through the one variable the script exposes.
-      - name: asuka CLI
-        run: ASUKA_CLI_GOPROXY="$(go env GOPROXY)" ./scripts/asuka-cli.sh
+      #
+      # Two CLIs, on purpose: v0.2.12 for the desktop/.app, v0.2.10 for the web
+      # bundle and the APK that embeds it (v0.2.11+ mishandles a list of structs
+      # in the wasm backend — docs/M185-A7.md). dist.sh and apk.sh resolve the
+      # web one by name; this step is what puts it there.
+      - name: asuka CLIs (desktop v0.2.12 + web v0.2.10)
+        run: |
+          ASUKA_CLI_GOPROXY="$(go env GOPROXY)" ./scripts/asuka-cli.sh
+          ASUKA_CLI_GOPROXY="$(go env GOPROXY)" ./scripts/asuka-cli.sh v0.2.10 --as asuka-web
 
       # `dist.sh web` (and the APK, which wraps that bundle) compiles C for
       # wasm32 through Zig: the runner has no zig, so install the release the

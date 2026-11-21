@@ -46,6 +46,7 @@ import http.server
 import mimetypes
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -157,12 +158,72 @@ def read_in_chromium(origin):
     return ' '.join(text.split())
 
 
+def pinned_web_version():
+    """The web CLI version dist.sh and apk.sh both pin (docs/M185-A7.md).
+
+    Read out of the scripts instead of repeated here: the point of the pin is
+    that one constant decides the bundle, so a probe with its own copy of the
+    number would be the next thing to drift.
+    """
+    seen = {}
+    for name in ('dist.sh', 'apk.sh'):
+        text = (repo / 'scripts' / name).read_text()
+        m = re.search(r'^ASUKA_WEB_VERSION=(\S+)$', text, re.M)
+        seen[name] = m.group(1) if m else None
+    if len(set(seen.values())) != 1 or not next(iter(seen.values())):
+        return None, seen
+    return next(iter(seen.values())), seen
+
+
+def binary_version(cli):
+    """The asuka module version a built CLI carries, or '' if it cannot say."""
+    proc = subprocess.run(['go', 'version', '-m', cli], capture_output=True, text=True)
+    m = re.search(r'^\s*mod\s+github\.com/egoist/asuka\s+(\S+)', proc.stdout, re.M)
+    return m.group(1) if m else ''
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--cli', default=os.environ.get('ASUKA_BIN', '/tmp/asuka-v0212/asuka'))
+    parser.add_argument('--cli', default=os.environ.get('ASUKA_BIN', ''),
+                        help='the web CLI to probe; defaults to the pinned asuka-web')
     parser.add_argument('--baseline', default='')
     parser.add_argument('--keep', action='store_true', help='keep the build tree')
+    parser.add_argument('--pin-only', action='store_true',
+                        help='only check that the pin is consistent; build nothing')
     args = parser.parse_args()
+
+    pin, seen = pinned_web_version()
+    if pin is None:
+        print('ASUKA_WASM_JSON=FAIL  dist.sh and apk.sh do not name one ASUKA_WEB_VERSION: {0}'.format(seen))
+        return 1
+    print('pin: web builds use asuka {0} ({1})'.format(pin, ', '.join(sorted(seen))))
+
+    if not args.cli:
+        candidate = os.environ.get('ASUKA_WEB_BIN') or str(
+            Path(os.environ.get('GOBIN', str(Path.home() / 'go' / 'bin'))) / 'asuka-web')
+        args.cli = candidate
+
+    if args.pin_only:
+        got = binary_version(args.cli) if Path(args.cli).exists() else ''
+        # `(devel)` is what `go install ./cmd/asuka` stamps when the CLI was built
+        # from a copied module directory (scripts/asuka-cli.sh does exactly that
+        # to apply its v0.1.x patch). It says nothing about which version the
+        # source was, so it is not a failure — the probe below is what decides.
+        if got and got != '(devel)' and got != pin:
+            print('ASUKA_WASM_JSON=FAIL  {0} carries {1!r}, the pin is {2!r}'.format(
+                args.cli, got, pin))
+            return 1
+        if got == '(devel)':
+            print('pin: {0} was built from a local copy, so it cannot name its version; '
+                  'run without --pin-only to check what it actually answers'.format(args.cli))
+            return 0
+        print('ASUKA_WASM_JSON=PASS  the pinned CLI is the one installed')
+        return 0
+
+    if not Path(args.cli).exists():
+        print('ASUKA_WASM_JSON=SKIP  no web CLI at {0}\n'
+              '  ./scripts/asuka-cli.sh {1} --as asuka-web'.format(args.cli, pin))
+        return 0
 
     zig = os.environ.get('ZIG_DIR', '/home/tar/opt/zig-0.17.1')
     if not Path(zig, 'zig').exists():

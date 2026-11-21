@@ -24,6 +24,41 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # asuka may be installed by scripts/asuka-cli.sh into GOBIN, which is not
 # always on PATH; this only fixes PATH for this script's own subprocesses.
 command -v asuka >/dev/null 2>&1 || export PATH="${GOBIN:-$HOME/go/bin}:$PATH"
+
+# Two asuka CLIs, on purpose (docs/M185-A7.md). The desktop and the .app are
+# built with v0.2.12, whose native backends are correct. The *wasm* backend of
+# v0.2.11 and later mishandles a list of structs: every second row of a
+# json.decode<SessionPage> reads as blank, so the window's own guard rejects a
+# hub that answered 200 with 100 good sessions. v0.2.10 does not. The web bundle
+# (and the APK, which embeds it) is therefore built with the older CLI, resolved
+# from ASUKA_WEB_VERSION — one constant, checked by
+# scripts/smoke/asuka-wasm-json.py, so it cannot drift silently.
+ASUKA_WEB_VERSION=v0.2.10
+asuka_web_cli() {
+	if [ -n "${ASUKA_WEB_BIN:-}" ]; then
+		printf '%s' "$ASUKA_WEB_BIN"
+		return
+	fi
+	if [ -x "${GOBIN:-$HOME/go/bin}/asuka-web" ]; then
+		printf '%s' "${GOBIN:-$HOME/go/bin}/asuka-web"
+		return
+	fi
+	printf '%s' asuka-web
+}
+
+# asuka_web_build <out-dir> [flags...] — asuka build -p web with the pinned CLI.
+asuka_web_build() {
+	local dst=$1
+	shift
+	local cli
+	cli=$(asuka_web_cli)
+	if ! command -v "$cli" >/dev/null 2>&1; then
+		die "the web build needs asuka $ASUKA_WEB_VERSION at '$cli'
+  ./scripts/asuka-cli.sh $ASUKA_WEB_VERSION --as asuka-web
+(the desktop build uses v0.2.12; see docs/M185-A7.md for why the web one differs)"
+	fi
+	(cd "$repo/app" && "$cli" build -p web -o "$dst" "$@")
+}
 out="$repo/dist"
 platform=""
 arch=""
@@ -241,7 +276,9 @@ build_linux() {
 }
 
 build_web() {
-	build web
+	stage="$out/.stage-web"
+	rm -rf "$stage"
+	asuka_web_build "$stage"
 	local dst="$out/web"
 	rm -rf "$dst"
 	mkdir -p "$dst"

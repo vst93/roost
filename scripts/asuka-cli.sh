@@ -7,10 +7,21 @@
 # CLI the app was written for, without touching the asuka line that may already be
 # on PATH (v0.1.x is a different, incompatible tool).
 #
-#   ./scripts/asuka-cli.sh                 # v0.2.12 into $HOME/go/bin
+#   ./scripts/asuka-cli.sh                 # v0.2.12 into $HOME/go/bin/asuka
 #   ./scripts/asuka-cli.sh v0.2.10         # any version
 #   GOBIN=/tmp/asuka-v0212 ./scripts/asuka-cli.sh
 #   ASUKA_CLI_GOPROXY="$(go env GOPROXY)" ./scripts/asuka-cli.sh   # cold cache (CI)
+#
+# Two CLIs coexist on purpose (docs/M185-A7.md): the web build needs v0.2.10,
+# because v0.2.11 and later mishandle a list of structs in the wasm backend and
+# every second row of the hub's session list reads as blank. `--as NAME` installs
+# under a second name so one GOBIN can hold both:
+#
+#   ./scripts/asuka-cli.sh                  # v0.2.12 → $GOBIN/asuka        (desktop)
+#   ./scripts/asuka-cli.sh v0.2.10 --as asuka-web   # → $GOBIN/asuka-web   (web/apk)
+#
+# dist.sh and apk.sh resolve both from this file's own constants; nothing on PATH
+# has to be the pinned one.
 #
 # Two paths, and the order matters:
 #
@@ -31,7 +42,32 @@
 # caller passes its own.
 set -euo pipefail
 
-VER="${1:-v0.2.12}"
+VER="v0.2.12"
+AS="asuka"
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--as)
+		[ $# -ge 2 ] || { echo "asuka-cli: --as needs a name" >&2; exit 2; }
+		AS=$2
+		shift 2
+		;;
+	--as=*)
+		AS=${1#--as=}
+		shift
+		;;
+	-*)
+		echo "asuka-cli: unknown flag $1" >&2
+		exit 2
+		;;
+	*)
+		VER=$1
+		shift
+		;;
+	esac
+done
+case $AS in
+'' | */* | . | ..) echo "asuka-cli: --as must be a bare file name, got '$AS'" >&2; exit 2 ;;
+esac
 MODULE="github.com/egoist/asuka"
 GOBIN="${GOBIN:-$HOME/go/bin}"
 GOOS_TARGET="$(go env GOOS)"
@@ -105,5 +141,10 @@ fi
 # a cold machine passes ASUKA_CLI_GOPROXY and lets this step resolve them.
 mkdir -p "$GOBIN"
 GOPROXY="$GOPROXY_FOR_FETCH" GOFLAGS=-mod=mod GOBIN="$GOBIN" go install ./cmd/asuka
+# `--as` renames the binary after the install: go install always writes `asuka`,
+# and a second pinned version must not overwrite the first.
+if [ "$AS" != asuka ]; then
+	mv -f "$GOBIN/asuka" "$GOBIN/$AS"
+fi
 # The CLI has no --version (it prints its usage instead), so say what we asked for.
-echo "asuka-cli: installed asuka $VER -> $GOBIN/asuka"
+echo "asuka-cli: installed asuka $VER -> $GOBIN/$AS"
