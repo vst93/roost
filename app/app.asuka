@@ -2,6 +2,7 @@ import std/i18n
 import std/json
 import std/os
 import platform/appearance
+import platform/notify
 import ./approve
 import ./feed
 import ./live
@@ -49,6 +50,21 @@ async fn readBody(connection: Connection, agent: string = "", id: string = "") t
   if response.status >= 300 && response.status < 400 { throw Error(tr.redirect()) }
   if response.status != 200 { throw Error(tr.httpError(status: "{response.status}")) }
   return response.body
+}
+
+/// The hub's word for a reason, in the person's language. The words are kept out
+/// of app/notices.asuka on purpose: that file decides *which* need is announced,
+/// and `asuka test`'s host has no catalogs, so a rule that returned a sentence
+/// would be a rule that cannot be tested without the window.
+fn noticeKind(kind: string) -> string {
+  if kind == "clarify" { return tr.noticeClarify() }
+  if kind == "sudo" { return tr.noticeSudo() }
+  if kind == "secret" { return tr.noticeSecret() }
+  if kind == "blocked" { return tr.noticeBlocked() }
+  if kind == "approval" { return tr.noticeApproval() }
+  // A kind this build does not know is still a request: say so rather than
+  // naming it wrongly.
+  return tr.noticeOther()
 }
 
 async fn sessions(connection: Connection) throws -> [Session] {
@@ -412,6 +428,12 @@ component Roost {
   prop requests: async fn(Connection) throws -> [approve.Request] = pending
   let asks = load requests(connection)
 
+  // How many frames have moved the list. The feed reader below owns the stream;
+  // announcing a need is a second, slower thing (two reads and a banner), so it
+  // hangs off this counter instead of running inside the reader, where it would
+  // restart the subscription every time the person opened a conversation.
+  state moves = 0
+
   // The palette is the app's own, but the title bar, the scroll bars and the
   // native controls are the platform's: on a white window they must be light,
   // or libadwaita's dark chrome sits on a white surface and the two disagree
@@ -458,6 +480,65 @@ component Roost {
       if live.movesList(batch) {
         page.reload()
         asks.reload()
+        moves = moves + 1
+      }
+    }
+  }
+
+  // "Needs you, first" has a second half: the notification (docs/POSITIONING.md
+  // §1, and docs/M191-U2.md §4.1 left it for its own round). A request that
+  // arrives while this window is open is announced; what was already waiting when
+  // it opened is not news (app/notices.asuka keeps that bookkeeping).
+  //
+  // The two reads are the list's own two reads, so the announcement always talks
+  // about the hub's current answer and never about a cached guess. A hub that
+  // fails here is not an error of its own: the list above already says it is
+  // offline, and a banner is not the place to say it twice.
+  //
+  // The snapshot is taken when the window opens, not on the first frame that
+  // moves the list: a need that arrives in the first ten seconds is a need, and
+  // taking the baseline from the first frame (measured in
+  // scripts/smoke/desktop-notify.py: the arrival was swallowed) would eat exactly
+  // the case this round is for.
+  task(connection) {
+    let rows = (try? await sessions(connection)) ?? []
+    let waiting = (try? await pending(connection)) ?? []
+    baseline(needs(rows, waiting))
+  }
+
+  // Every frame that moves the list is one more chance for a need to have
+  // appeared. `moves` is the counter the feed reader bumps, so this runs after
+  // the frame, never on the deltas inside a turn.
+  task(moves, connection) {
+    if moves == 0 { return }
+    let rows = (try? await sessions(connection)) ?? []
+    let waiting = (try? await pending(connection)) ?? []
+    for n in announce(needs(rows, waiting), selected.id) {
+      try? await notify.show(notify.Notification(
+        id: "need-" + n.key,
+        title: tr.noticeTitle(),
+        body: tr.noticeBody(title: n.title, kind: noticeKind(n.kind)),
+        data: ["session": n.session, "agent": n.agent, "title": n.title]
+      ))
+    }
+  }
+
+  // A tap on that banner opens the conversation it was about — otherwise the
+  // notification is a message that only says "go and find it". The host hands the
+  // tap back with the notification's own `data`, so nothing here has to remember
+  // what was shown. `request` is the permission question on the platforms that
+  // ask one; on Linux it is answered yes without a prompt (platform/notify).
+  task {
+    // A host without `platform/notify` (asuka test's, and any platform that
+    // answers "no module") is a window with no banners — not a broken window.
+    var allowed = false
+    do { allowed = try await notify.request() } catch { return }
+    if !allowed { return }
+    for await r in notify.responses() {
+      let id = r.notification.data["session"] ?? ""
+      if !id.isEmpty() {
+        selected = SessionTarget(id: id, agent: r.notification.data["agent"] ?? "",
+                                 title: r.notification.data["title"] ?? "")
       }
     }
   }

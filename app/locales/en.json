@@ -153,5 +153,13 @@
   "invalidScreen": "The hub returned an invalid terminal read. Refresh to retry.",
   "noTerminal": "501 · This channel has no terminal to read: it keeps a conversation, not a screen.",
   "noSuchSession": "404 · This session is not there any more. Refresh the list.",
-  "showTerminal": "Terminal"
+  "showTerminal": "Terminal",
+  "noticeTitle": "Needs you",
+  "noticeBody": "{title} · {kind}",
+  "noticeApproval": "an approval is waiting",
+  "noticeClarify": "a question is waiting",
+  "noticeSudo": "a sudo prompt is waiting",
+  "noticeSecret": "a secret is asked for",
+  "noticeBlocked": "waiting for you",
+  "noticeOther": "a request is waiting"
 }
