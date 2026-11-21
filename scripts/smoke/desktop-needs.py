@@ -303,6 +303,34 @@ def main():
                        'a mark at %d is not above the quiet row at %d' % (last_mark, at_quiet_row))
         probe.log('each waiting row carries its own mark', '%d marks' % len(marks))
 
+        # ---- a request that arrives now moves its row, with no Refresh ----
+        #
+        # The order above describes the moment the window opened. "Needs you,
+        # first" is only true while the window stays open if a frame the hub
+        # pushes moves the row: the window reads the feed (app/live.movesList)
+        # and re-reads the list, so nothing here presses a button.
+        probe.emit(port, {'what': 'status', 'session_id': 'fx-1-q1', 'status': 'blocked'})
+        moved = None
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            time.sleep(1.0)
+            live_lines = probe.lines(probe.sidebar_words('list-live'))
+            (out / 'list-live.lines.txt').write_text('\n'.join(live_lines))
+            header = [l for l in live_lines if re.search(r'need you', l, re.I)]
+            if header and '3' in header[0]:
+                moved = live_lines
+                break
+        if moved is None:
+            probe.fail('a request that arrives moves its row without a Refresh',
+                       'the header never counted 3: %r' % (live_lines,))
+        at_third = line_of(moved, 'quiet session 1')
+        at_header = line_of(moved, 'need you')
+        if None in (at_header, at_third) or not at_header < at_third:
+            probe.fail('a request that arrives moves its row without a Refresh',
+                       'header %r quiet %r in %r' % (at_header, at_third, moved))
+        probe.log('a request that arrives moves its row without a Refresh',
+                  'header now says %r' % ([l for l in moved if 'need you' in l][0],))
+
         # ---- the same list in the other two themes ----
         #
         # The header is a `blocked`-coloured glyph and a `text`-coloured line; the
@@ -325,12 +353,20 @@ def main():
             probe.place()
             themed = probe.lines(probe.sidebar_words('list-' + theme_id))
             (out / ('list-' + theme_id + '.lines.txt')).write_text('\n'.join(themed))
-            if line_of(themed, 'need you') is None:
+            head = [l for l in themed if re.search(r'need you', l, re.I)]
+            if not head:
                 probe.fail('the header and the chips are readable in all three themes',
                            'no header in the %s theme: %r' % (theme_id, themed))
-            if len([l for l in themed if re.search(r'needs\s+you', l, re.I)]) != 2:
+            # The count the header states and the chips on the rows are the same
+            # fact said twice: the hub has moved on since the first screenshot
+            # (the live frame above blocked a third row), so the number is read
+            # from the header rather than hard-coded.
+            want = int(re.search(r'(\d+)\s*need you', head[0], re.I).group(1))
+            chips = len([l for l in themed if re.search(r'needs\s+you', l, re.I)])
+            if chips != want:
                 probe.fail('the header and the chips are readable in all three themes',
-                           'chips are missing in the %s theme: %r' % (theme_id, themed))
+                           '%d chip(s) for a header saying %d in the %s theme: %r'
+                           % (chips, want, theme_id, themed))
         probe.log('the header and the chips are readable in all three themes', 'black, white, gray')
 
         # ---- the same window on a hub with nothing waiting ----

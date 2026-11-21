@@ -3,6 +3,8 @@ import std/json
 import std/os
 import platform/appearance
 import ./approve
+import ./feed
+import ./live
 import ./net
 import ./config
 import ./icons
@@ -413,6 +415,44 @@ component Roost {
   // pressed in. "" is "follow the system" — std/i18n's own matching against
   // these catalogs (app/locale.asuka decides which of the two it is).
   effect { i18n.setLocale(locale.id) }
+
+  // The list follows the hub's feed. "Needs you, first" is only true while the
+  // window is open if a request that arrives *now* moves its row without anyone
+  // pressing Refresh — otherwise the order describes the moment the window
+  // opened. This is a reader of its own, next to the transcript's: the two want
+  // different things from the same stream (one keeps a reply's deltas, this one
+  // only asks "did any row's own state change"), and the hub keeps one upstream
+  // subscription alive for both (internal/hub DefaultLinger).
+  //
+  // The batch is not folded into a Reader: this pane has no transcript to
+  // resume, so the only state it keeps is the frame id it must ask after.
+  task(connection) {
+    var last = 0
+    var failures = 0
+    while true {
+      var response = net.Response(status: 0, body: "")
+      do {
+        response = try await feed.batch(connection.url, connection.token, last, feed.batchMS)
+      } catch e {
+        // A dropped connection is the case the resume point exists for, so this
+        // retries with a growing pause; a refusal (a status the hub wrote) ends
+        // it, exactly as the transcript's own reader does.
+        if e.message == "cancelled" || e.message == "invalid_url" || e.message == "invalid_token" || e.message == "idle" { return }
+        failures = failures + 1
+        let pause = if failures >= 4 { 5s } else if failures == 3 { 2s } else if failures == 2 { 1s } else { 500ms }
+        await sleep(pause)
+        continue
+      }
+      if response.status != 200 { return }
+      failures = 0
+      let batch = live.parse(response.body)
+      for f in batch { if f.id != 0 { last = f.id } }
+      if live.movesList(batch) {
+        page.reload()
+        asks.reload()
+      }
+    }
+  }
 
   // One button, one meaning: the same address re-reads the hub, a new one
   // re-points the connection (and the load follows it).

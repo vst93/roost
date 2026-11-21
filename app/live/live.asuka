@@ -190,6 +190,26 @@ pub fn settled(reader: Reader, started: int) -> Reader {
 /// so one turn does not trigger two reads.
 pub fn consumed(reader: Reader) -> Reader = Reader(lastID: reader.lastID, pending: reader.pending, streaming: reader.streaming, frames: reader.frames, waiting: reader.waiting)
 
+/// Whether a batch can move a row in the session list.
+///
+/// The list is ordered by "needs you" (app/needs.asuka), so the only frames that
+/// can change its order are the ones that change what a row *is*: a status line
+/// naming a block (either direction — a request arrived, or it was answered and
+/// the turn resumed) and a turn's end (a turn that ended cannot still be waiting
+/// on anything). Deltas, tool results and heartbeats change a transcript, not a
+/// row's place, and reloading the list for each of them would be one request per
+/// token.
+pub fn movesList(batch: [Frame]) -> bool {
+  for f in batch {
+    var d = Delta()
+    do { d = try json.decode<Delta>(f.data) } catch { continue }
+    if d.type == "result" { return true }
+    if d.type == "status" && (blockedText(d.text) || d.text.contains("blocked")) { return true }
+    if d.type == "meta" && d.text.contains("resubscribed") { return true }
+  }
+  return false
+}
+
 /// Whether the pane should re-read the transcript now.
 pub fn wantsReload(reader: Reader) -> bool = reader.ended || reader.gaps
 
@@ -275,4 +295,26 @@ test "a feed that admits it lost continuity is re-read rather than patched" {
   let reader = apply(Reader(lastID: 9), [sent(12, "meta", "resubscribed", "")], "s")
   expect(reader.gaps)
   expect(wantsReload(reader))
+}
+
+test "a batch moves the list only when a row's own state changed" {
+  // A request arrived: the row that is blocked must rise without a Refresh.
+  expect(movesList([sent(1, "status", "approval: run: make deploy", "s")]))
+  // A turn ended: nothing can still be waiting on it.
+  expect(movesList([sent(2, "result", "done", "s")]))
+  // A feed that admits a gap: the list is re-read with the transcript.
+  expect(movesList([sent(3, "meta", "resubscribed", "")]))
+  // A status line that only says a turn started changes no row's place.
+  expect(!movesList([sent(4, "status", "turn started", "s")]))
+  // herdr's two runtimes write a transition as "<from>→<to>", so both directions
+  // of a block carry the word: a pane that just blocked, and one that stopped
+  // blocking because the person answered (internal/agent/herdr/watch.go).
+  expect(movesList([sent(7, "status", "idle→blocked", "s")]))
+  expect(movesList([sent(8, "status", "blocked→working", "s")]))
+  // A turn that ends while working changes no row's place: nothing was waiting.
+  expect(!movesList([sent(9, "status", "working→done", "s")]))
+  // Deltas and tool results change a transcript, not an order.
+  expect(!movesList([sent(5, "assistant_text", "hello", "s")]))
+  expect(!movesList([sent(6, "tool_result", "ok", "s")]))
+  expect(!movesList([]))
 }
