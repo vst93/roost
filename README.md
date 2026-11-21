@@ -49,7 +49,7 @@ Linux 需要 GTK ≥4.14、libadwaita ≥1.5 和 libcurl；本机 Xvfb 验证需
 
 Like [Alma](https://alma.now), roost brings agent transcripts and herdr workspaces, tabs and panes into a chat interface: see who needs you, reply, and return to the real terminal. **Hermes is the default agent connection.** roost is an observation and remote-control client; it does not host agents.
 
-Iteration follows Alma's experience axis, fixed 2026-11-21: **needs you first → open the chat → answer in a tap → back to the real terminal.** The connection work already delivered (Hermes, approvals / clarify / Stop, both herdr runtimes, Web + mobile, settings) is the base layer under that axis and is kept as bug-fix only.
+Iteration follows Alma's experience axis, fixed 2026-11-21: **needs you first → open the chat → answer in a tap → back to the real terminal.** The connection work already delivered (Hermes, approvals / clarify / Stop, both herdr runtimes, Web + mobile, settings) is the base layer under that axis and is kept as bug-fix only. That axis is built and verified **on desktop** (desktop-first, same day): Web and Android drop to maintenance — bug fixes only, no new lines of work. Terminal switching is **A**: wrap herdr's existing pane scrape + `send-keys` in a terminal view; no pty.
 
 - **Asuka v0.2.12 UI + Go hub.** The rewritten window currently supports a read-only Linux session list and Markdown transcripts; the other client platforms remain to be ported.
 - **Hermes by default; herdr TUI connected.** Hermes provides messaging, approvals, clarification, interruption, events, and remote Token or username/password authentication. The herdr adapter connects to existing TUI runtimes, with reading and replies through herdr's own `agent.prompt` / `send-keys` after explicit pane selection and workspace validation. The separate `herdr-core` (OpenRPC) runtime is connected as well: list, transcript, prompt, interrupt and push (C1–C7).
@@ -67,7 +67,7 @@ Iteration follows Alma's experience axis, fixed 2026-11-21: **needs you first �
      ▼
   roostd — optional, explicitly started hub; no agent hosting
      ├── Hermes  default · official REST + JSON-RPC WS
-     ├── herdr   Herdr TUI socket · existing panes (core/OpenRPC not yet implemented)
+     ├── herdr   Herdr TUI socket + herdr-core (OpenRPC) · existing panes
      └── history Codex · Claude (read-only boundary; Codex execution removed in R2)
 ```
 
@@ -81,7 +81,7 @@ A roost is where a flock comes back to — *come home to roost*. The herd metaph
 
 它是 [Alma](https://alma.now) 那样的客户端：把 agent transcript 与 herdr 工作区、标签和面板收进聊天界面，看清谁需要你、回复会话、随时切回真实终端。**默认接 Hermes**，定位要求双接 herdr（TUI + core）；只做「看 + 回」，**不托管任何 agent**。
 
-迭代锚定 Alma 的体验轴（2026-11-21 固定）：**谁需要你优先 → 打开聊天 → 一键回答 → 随时切回真实终端**。已建成的连接闭环（Hermes、审批 / clarify / Stop、herdr 双接入、Web 与移动、设置）是这条轴的底座，只修 bug、不再新开线。
+迭代锚定 Alma 的体验轴（2026-11-21 固定）：**谁需要你优先 → 打开聊天 → 一键回答 → 随时切回真实终端**。已建成的连接闭环（Hermes、审批 / clarify / Stop、herdr 双接入、Web 与移动、设置）是这条轴的底座，只修 bug、不再新开线。体验轴全部在**桌面端**构建与验收（同日拍板的桌面优先）：Web 与 Android 降为维护态，只修 bug 不新开线。终端切换取 **A**：复用 herdr 已有的 pane 读屏 + `send-keys` 包终端视图，不接 pty。
 
 - **Asuka v0.2.12 窗口 + Go hub**：新版目前交付 Linux 只读列表与 Markdown 正文，其余客户端平台待移植。
 - **默认 Hermes，已接 herdr TUI**：Hermes 承担发消息、审批、clarify、中断、事件与远端 Token / 账号密码双认证。现有 herdr 适配器连接 TUI 运行时；用户显式选择 pane、硬校验 workspace 后，经 herdr 自己的 `agent.prompt` / `send-keys` 可看可回。定位要求的 `herdr-core`（OpenRPC）也已接入：列表 / 正文 / prompt / 中断 / 推送（C1–C7）。
