@@ -48,8 +48,15 @@ pub struct Palette {
 /// scripts/smoke/android-r9.mjs: the composer was 44.2dp on a 420dpi phone,
 /// under the floor, until this read the width class instead.
 pub fn hitMin() -> float {
-  return if environment().widthClass == .compact { 48 } else { 44 }
+  return if compact() { 48 } else { 44 }
 }
+
+/// Whether the window is a phone's: the width class core computed, not a
+/// threshold of our own (a fold, a split screen and a turned tablet each get
+/// the platform's own answer). One predicate, because the hit target and the
+/// sentence about what an address can reach must agree — a 48dp field next to
+/// desktop help would be two different stories about the same window.
+pub fn compact() -> bool = environment().widthClass == .compact
 
 /// One of the three glass layers (contract §2.1): L1 panes, L2 cards, L3 liquid.
 ///

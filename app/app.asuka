@@ -150,7 +150,10 @@ component Roost {
       Text(tr.subtitle()) { color: theme.palette.text2 }
       Text(tr.url()) { font: .headline; color: theme.palette.text }
       TextField { bind text: draftURL; placeholder: "https://hub.example.com"; keyboard: .url; width: 100%; minHeight: theme.hitMin() }
-      Text(tr.urlHelp()) { font: Font(size: 12); color: theme.palette.text2; lines: 2 }
+      // The same sentence the settings sheet gives, from the same fact: on a
+      // phone `http://` reaches only the device itself, so this window's
+      // "use http://127.0.0.1 locally" would be a promise it cannot keep.
+      Text(if theme.compact() { tr.urlHelpPhone() } else { tr.urlHelp() }) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
       Text(tr.token()) { font: .headline; color: theme.palette.text }
       TextField { bind text: draftToken; secure: true; width: 100%; minHeight: theme.hitMin() }
       Text(tr.tokenHelp()) { font: Font(size: 12); color: theme.palette.text2; lines: 2 }
@@ -226,6 +229,7 @@ test "each connection field has its explanation under it, and they are on screen
   let app = mount(views.SettingsPane(config.Doc(hermes: none, hub: none, ui: none), source: "", problem: "") {
     prober: (_, _) => .ok(count: 3)
     saver: (_) => {}
+    phone: false
   })
   await app.idle()
   app.expect(tr.url())
@@ -233,6 +237,33 @@ test "each connection field has its explanation under it, and they are on screen
   app.expect(tr.token())
   app.expect(tr.tokenHelp())
   app.expect(tr.testIdle())
+}
+
+// The address help is the one sentence that depends on the window's width: on a
+// phone `http://` reaches nothing but the device itself (app/net/web/net.js
+// refuses http to any host but loopback), so the desk's "use http://127.0.0.1
+// locally" is a promise a phone cannot keep — measured on the emulator in
+// scripts/smoke/android-r9.mjs, where `http://10.0.2.2:7801` was refused by the
+// page itself. Each half is asserted without the other, so neither can quietly
+// become the only sentence.
+test "a phone gets the address help it can act on, and a desk gets its own" {
+  let phone = mount(views.SettingsPane(config.Doc(hermes: none, hub: none, ui: none), source: "", problem: "") {
+    prober: (_, _) => .ok(count: 3)
+    saver: (_) => {}
+    phone: true
+  })
+  await phone.idle()
+  phone.expect(tr.urlHelpPhone())
+  phone.expectNo(tr.urlHelp())
+
+  let desk = mount(views.SettingsPane(config.Doc(hermes: none, hub: none, ui: none), source: "", problem: "") {
+    prober: (_, _) => .ok(count: 3)
+    saver: (_) => {}
+    phone: false
+  })
+  await desk.idle()
+  desk.expect(tr.urlHelp())
+  desk.expectNo(tr.urlHelpPhone())
 }
 
 test "test connection reports each of the three states, and only a failure has a fix" {

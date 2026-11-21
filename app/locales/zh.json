@@ -5,6 +5,7 @@
   "channel": "Hub",
   "url": "Hub 地址",
   "urlHelp": "远端使用 HTTPS，本机使用 http://127.0.0.1:端口。拒绝重定向。",
+  "urlHelpPhone": "手机上 http:// 只能连到本机：请用 HTTPS 的 hub，或先 `adb reverse tcp:端口 tcp:端口` 再用 http://127.0.0.1:端口。拒绝重定向。",
   "token": "Hub token",
   "tokenHelp": "启动 roostd serve 时使用的 token，仅保留在本窗口内存中。",
   "connect": "连接 / 刷新",

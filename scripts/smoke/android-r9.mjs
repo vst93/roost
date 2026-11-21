@@ -348,6 +348,14 @@ try {
   log(!!origin, "the page came from the APK's own asset server", url);
   log(await waitForText(cdp, /Read sessions from your running hub/, 30000), 'the wasm app rendered its first frame in the phone WebView');
   await cdp.shot('01-android-first-run.png');
+  // The address help is the one sentence that depends on the window's width:
+  // this app refuses http to any host but loopback (app/net/web/net.js, copied
+  // from the desktop C), so "use http://127.0.0.1 locally" is a promise a phone
+  // cannot keep. Both halves are asserted, so neither can become the only one.
+  const firstRun = await bodyText(cdp);
+  log(/adb reverse/.test(firstRun) && !/Use HTTPS for a remote hub, or http:\/\/127\.0\.0\.1:PORT locally/.test(firstRun),
+    'the phone gets the address help it can act on, not the desk’s',
+    (firstRun.match(/On a phone[^\n]*/) || [''])[0].slice(0, 90) || 'the desk sentence is on screen');
 
   // --- a real hub, then the connect form at phone width ---
   startHub();

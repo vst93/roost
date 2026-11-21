@@ -5,6 +5,7 @@
   "channel": "Hub",
   "url": "Hub address",
   "urlHelp": "Use HTTPS for a remote hub, or http://127.0.0.1:PORT locally. Redirects are refused.",
+  "urlHelpPhone": "On a phone, http:// only reaches this device: use an HTTPS hub, or `adb reverse tcp:PORT tcp:PORT` and then http://127.0.0.1:PORT. Redirects are refused.",
   "token": "Hub token",
   "tokenHelp": "The token used to start roostd serve. Kept in memory for this window only.",
   "connect": "Connect / Refresh",
