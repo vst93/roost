@@ -116,11 +116,14 @@ func (a *Adapter) Runtime() string { return "core" }
 // ProbeWorkspace exactly like the TUI adapter's, and the gate is checked against
 // the core's own terminal.get answer. C5 adds watch: `events.subscribe` is wired
 // (watch.go), so a client that opens the feed gets real status changes instead of
-// a heartbeat-only stream. The bit is still a *runtime* answer: a core that is not
+// a heartbeat-only stream. C6 adds interrupt: `terminal.interrupt` is an observed
+// stop (interrupt.go), gated by the same ProbeWorkspace check — without the bit a
+// window would not draw Stop for a core terminal that is working, even though the
+// core can stop it and say what it saw. The bit is still a *runtime* answer: a core that is not
 // running cannot push, and the hub then reports the stream as unavailable rather
 // than pretending (docs/PRINCIPLES.md rule 9).
 func (a *Adapter) Capabilities() agent.Cap {
-	return agent.CapList | agent.CapRead | agent.CapWatch | agent.CapSend
+	return agent.CapList | agent.CapRead | agent.CapWatch | agent.CapSend | agent.CapInterrupt
 }
 
 // Search is not supported: the core keeps no searchable history of its own (a

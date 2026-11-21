@@ -50,12 +50,12 @@ func cmdServe(ctx context.Context, args []string) error {
 	fs.StringVar(&tokenFile, "token-file", "", "read the bearer token from this file")
 	fs.StringVar(&hermesURL, "hermes-url", "", "Hermes service base URL (default $ROOST_HERMES_URL, then ~/.config/roost/settings.json, then http://127.0.0.1:9119)")
 	fs.StringVar(&hermesToken, "hermes-token", "", "Hermes dashboard session token (default $ROOST_HERMES_TOKEN, then ~/.config/roost/settings.json)")
-	fs.Var(&agentList, "agent", "agents to serve, repeatable or comma separated: hermes|codex|herdr|claude (the first one is the primary: it answers the bare /api/v1/* paths)")
+	fs.Var(&agentList, "agent", "agents to serve, repeatable or comma separated: hermes|codex|herdr|herdr-core|claude (the first one is the primary: it answers the bare /api/v1/* paths)")
 	fs.DurationVar(&sendTimeout, "send-timeout", hub.DefaultSendTimeout, "default bound for one synchronous send")
 	fs.DurationVar(&heartbeat, "heartbeat", hub.DefaultHeartbeat, "SSE heartbeat interval")
 	fs.DurationVar(&rotateGrace, "rotate-grace", hub.DefaultRotateGrace, "how long the replaced token keeps working after a rotation (0 = no grace)")
 	fs.StringVar(&probeWS, "herdr-probe-workspace", "", "herdr only: the one workspace id this hub may type into (send is refused without it, and a pane in any other workspace is refused too)")
-	fs.StringVar(&coreWS, "herdr-core-probe-workspace", "", "herdr-core only: the one workspace this hub may type into (matched against the value of a terminal label; send is refused without it)")
+	fs.StringVar(&coreWS, "herdr-core-probe-workspace", "", "herdr-core only: the one workspace this hub may type into or stop (matched against the value of a terminal label; send and interrupt are refused without it)")
 	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}

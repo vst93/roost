@@ -546,13 +546,15 @@ func cmdSend(ctx context.Context, args []string) error {
 func cmdInterrupt(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("interrupt", flag.ContinueOnError)
 	var (
-		cf commonFlags
-		hf hubFlags
-		id string
+		cf      commonFlags
+		hf      hubFlags
+		id      string
+		probeWS string
 	)
 	cf.register(fs)
 	hf.register(fs)
 	fs.StringVar(&id, "id", "", "session id whose turn should stop (required)")
+	fs.StringVar(&probeWS, "probe-workspace", "", "herdr-core only, required: the value of the terminal's `"+coreagent.WorkspaceLabel+"` label; roost never stops a terminal it cannot prove is a probe terminal")
 	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
@@ -560,16 +562,30 @@ func cmdInterrupt(ctx context.Context, args []string) error {
 		return errors.New("interrupt: --id is required")
 	}
 	if hf.url != "" {
-		if err := localOnly(fs, "interrupt", "hermes-url", "hermes-token"); err != nil {
+		if err := localOnly(fs, "interrupt", "hermes-url", "hermes-token", "probe-workspace"); err != nil {
 			return err
 		}
 		return interruptViaHub(ctx, hf, hubAgentName(fs, cf), "interrupt", id)
+	}
+	// The stop is a write, so the core's gate has to be satisfiable from the CLI
+	// before anything is opened: `interrupt` without it would always refuse in the
+	// adapter, which reads as "Stop is broken" rather than "you did not say where".
+	if cf.agent == coreagent.AgentName || cf.agent == coreagent.AliasName {
+		if strings.TrimSpace(probeWS) == "" {
+			return errors.New("interrupt: --agent herdr-core requires --probe-workspace <workspace>: " +
+				"roost only stops a terminal labelled `" + coreagent.WorkspaceLabel + "=<workspace>` " +
+				"(hc run --label " + coreagent.WorkspaceLabel + "=<workspace> …); a terminal you are working " +
+				"in is never a target (docs/PRINCIPLES.md rule 6)")
+		}
 	}
 	a, closeFn, err := openFor(cf)
 	if err != nil {
 		return err
 	}
 	defer closeFn()
+	if c, ok := a.(*coreagent.Adapter); ok {
+		c.ProbeWorkspace = probeWS
+	}
 	reportChannel(a)
 	intr, ok := a.(agent.Interrupter)
 	if !ok {

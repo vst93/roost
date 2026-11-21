@@ -82,6 +82,19 @@ func hcCore(t *testing.T) *hctest.Core {
 					"status": "done", "turn": 1, "exit_code": nil,
 				},
 			}, nil
+		case "terminal.interrupt":
+			// C6: hc 0.1.21's InterruptResult (docs/M187-C6.md §2).
+			var p struct {
+				Terminal string `json:"terminal"`
+			}
+			_ = json.Unmarshal(params, &p)
+			if p.Terminal != "t1" && p.Terminal != "t2" {
+				return nil, &hctest.Error{
+					Code: -32000, Message: "no terminal \"" + p.Terminal + "\"",
+					Kind: "not_found", Hint: "see `hc ls --all`",
+				}
+			}
+			return map[string]any{"key": "ctrl+c", "outcome": "stopped"}, nil
 		case "terminal.read":
 			var p struct {
 				Terminal string `json:"terminal"`
@@ -487,5 +500,87 @@ func TestServePutsBothHerdrRuntimesOnTheWire(t *testing.T) {
 	// hub cannot drift from it.
 	if tui.Runtime() != "tui" || core.Runtime() != "core" {
 		t.Fatalf("adapter runtimes = %q / %q", tui.Runtime(), core.Runtime())
+	}
+}
+
+// TestInterruptAgentHerdrCoreWithoutProbeWorkspaceRefusesBeforeIO is C6's first
+// line on the CLI: a stop names a write, so a `interrupt --agent herdr-core` that
+// names no workspace must fail before an adapter is opened — otherwise the
+// refusal would come from the adapter after discovery, which reads as "the core
+// is unreachable" instead of "you did not say where".
+func TestInterruptAgentHerdrCoreWithoutProbeWorkspaceRefusesBeforeIO(t *testing.T) {
+	core := hcCore(t)
+	t.Setenv("HC_SOCKET", core.Path)
+
+	_, err := captureStdout(t, func() error {
+		return Run([]string{"interrupt", "--agent", "herdr-core", "--id", "t1"})
+	})
+	if err == nil {
+		t.Fatal("interrupt: want a refusal without --probe-workspace, got nil")
+	}
+	if !strings.Contains(err.Error(), "--probe-workspace") || !strings.Contains(err.Error(), "roost-workspace") {
+		t.Fatalf("err = %v, want the flag and the label named", err)
+	}
+	if frames := core.Frames(); len(frames) != 0 {
+		t.Fatalf("frames = %v, want no I/O before the refusal", frames)
+	}
+}
+
+// TestInterruptAgentHerdrCoreStopsTheProbeTerminal is C6 on the CLI: the flag
+// reaches the adapter, the gate passes for the labelled terminal, and the CLI
+// says the stop happened.
+func TestInterruptAgentHerdrCoreStopsTheProbeTerminal(t *testing.T) {
+	core := hcCore(t)
+	t.Setenv("HC_SOCKET", core.Path)
+
+	out, err := captureStdout(t, func() error {
+		return Run([]string{"interrupt", "--agent", "herdr-core", "--id", "t1", "--probe-workspace", "ws-probe"})
+	})
+	if err != nil {
+		t.Fatalf("interrupt: %v", err)
+	}
+	var res struct {
+		OK        bool   `json:"ok"`
+		SessionID string `json:"session_id"`
+	}
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("output %q: %v", out, err)
+	}
+	if !res.OK || res.SessionID != "t1" {
+		t.Fatalf("res = %+v, want ok for t1", res)
+	}
+	var interrupted bool
+	for _, frame := range core.Frames() {
+		if strings.Contains(frame, `"terminal.interrupt"`) {
+			interrupted = true
+			if !strings.Contains(frame, `"terminal":"t1"`) {
+				t.Fatalf("frame = %s, want t1", frame)
+			}
+		}
+	}
+	if !interrupted {
+		t.Fatalf("frames = %v, want a terminal.interrupt call", core.Frames())
+	}
+}
+
+// TestInterruptAgentHerdrCoreRefusesTheUsersTerminal: t2 is live but carries no
+// roost-workspace label, so the CLI must refuse without pressing anything.
+func TestInterruptAgentHerdrCoreRefusesTheUsersTerminal(t *testing.T) {
+	core := hcCore(t)
+	t.Setenv("HC_SOCKET", core.Path)
+
+	_, err := captureStdout(t, func() error {
+		return Run([]string{"interrupt", "--agent", "herdr-core", "--id", "t2", "--probe-workspace", "ws-probe"})
+	})
+	if err == nil {
+		t.Fatal("interrupt on the user's terminal: want a refusal, got nil")
+	}
+	if !strings.Contains(err.Error(), "not the probe workspace") {
+		t.Fatalf("err = %v, want the workspace refusal", err)
+	}
+	for _, frame := range core.Frames() {
+		if strings.Contains(frame, `"terminal.interrupt"`) {
+			t.Fatalf("frame = %s: a refused stop must not press anything", frame)
+		}
 	}
 }

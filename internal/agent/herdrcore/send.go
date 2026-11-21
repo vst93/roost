@@ -120,14 +120,8 @@ func (a *Adapter) Send(ctx context.Context, req agent.SendRequest) (*agent.SendR
 			"Send to the terminal a program is running in, not to a finished one",
 			req.SessionID, stateWord(got.State))
 	}
-	if ws := strings.TrimSpace(got.Labels[WorkspaceLabel]); ws != probe {
-		said := "no `" + WorkspaceLabel + "` label"
-		if ws != "" {
-			said = fmt.Sprintf("%s=%q", WorkspaceLabel, ws)
-		}
-		return nil, fmt.Errorf("herdr-core: refusing to send to terminal %q: it is in %s, not the probe workspace %q. "+
-			"roost never types into a terminal you are working in (docs/PRINCIPLES.md rule 6)",
-			req.SessionID, said, probe)
+	if err := workspaceRefusal("send to", req.SessionID, got.Labels, probe); err != nil {
+		return nil, err
 	}
 
 	timeout := req.Timeout
@@ -237,6 +231,29 @@ func checkTurn(res sendResult) error {
 	default:
 		return nil
 	}
+}
+
+// workspaceRefusal is the write gate, in one place so the two writes that exist
+// (Send, C3; Interrupt, C6) cannot drift apart: a terminal may be written to only
+// when its `roost-workspace` label says exactly the probe workspace. Anything
+// else — a different workspace, no label at all — is the user's terminal, and
+// roost never types into (or sends keys to) a terminal it cannot prove is a
+// probe terminal (docs/PRINCIPLES.md rule 6).
+//
+// verb is the phrase that goes in the sentence ("send to", "interrupt"), so the
+// person reading the refusal is told which write was stopped.
+func workspaceRefusal(verb, id string, labels map[string]string, probe string) error {
+	ws := strings.TrimSpace(labels[WorkspaceLabel])
+	if ws == probe {
+		return nil
+	}
+	said := "no `" + WorkspaceLabel + "` label"
+	if ws != "" {
+		said = fmt.Sprintf("%s=%q", WorkspaceLabel, ws)
+	}
+	return fmt.Errorf("herdr-core: refusing to %s terminal %q: it is in %s, not the probe workspace %q. "+
+		"roost never types into a terminal you are working in (docs/PRINCIPLES.md rule 6)",
+		verb, id, said, probe)
 }
 
 func stateWord(s string) string {
