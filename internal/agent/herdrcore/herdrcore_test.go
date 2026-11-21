@@ -207,20 +207,21 @@ func TestListLimitStopsAtLimit(t *testing.T) {
 	}
 }
 
-// C6 declares list, read, watch, send and interrupt, and nothing else. An
-// undeclared capability is the difference between "no button" and "a button that
-// always fails"; send is declared because it exists (gated on the probe
-// workspace, see send_test.go), watch because `events.subscribe` is wired
-// (watch_test.go), and interrupt because `terminal.interrupt` is wired and
-// observed (interrupt_test.go). Search stays out: the core keeps no index of a
-// screen.
+// C6 declares list, read, watch, send, interrupt and terminal, and nothing
+// else. An undeclared capability is the difference between "no button" and "a
+// button that always fails"; send is declared because it exists (gated on the
+// probe workspace, see send_test.go), watch because `events.subscribe` is wired
+// (watch_test.go), interrupt because `terminal.interrupt` is wired and observed
+// (interrupt_test.go), and terminal because `terminal.read` answers a screen a
+// client can show as a terminal (read_test.go's Screen tests). Search stays out:
+// the core keeps no index of a screen.
 func TestCapabilitiesAreListReadWatchSendAndInterrupt(t *testing.T) {
 	a, err := Open("/tmp/unused.sock")
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if got := a.Capabilities(); got != agent.CapList|agent.CapRead|agent.CapWatch|agent.CapSend|agent.CapInterrupt {
-		t.Fatalf("capabilities = %s, want list+read+watch+send+interrupt", got)
+	if got := a.Capabilities(); got != agent.CapList|agent.CapRead|agent.CapWatch|agent.CapSend|agent.CapInterrupt|agent.CapTerminal {
+		t.Fatalf("capabilities = %s, want list+read+watch+send+interrupt+terminal", got)
 	}
 	if got := a.Capabilities(); got&agent.CapSearch != 0 {
 		t.Fatalf("capabilities = %s, want search undeclared", got)

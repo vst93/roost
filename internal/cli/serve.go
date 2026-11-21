@@ -519,6 +519,18 @@ func servedBackend(watchCtx context.Context, a agent.Adapter) (hub.Backend, stri
 	if a.Capabilities()&agent.CapExpand != 0 {
 		hb.Expander = backend
 	}
+	// The experience axis' fourth item: the terminal as a terminal. Gated on the
+	// bit like search and expand, because every adapter could grow the method
+	// and one that cannot read a screen must answer 501 instead of an empty one
+	// (hermes keeps conversation history, not a terminal).
+	if a.Capabilities()&agent.CapTerminal != 0 {
+		if _, ok := a.(agent.Screen); ok {
+			// hubBackend, not the adapter: its Screen runs the same
+			// classifyUpstream the other reads do, which is what turns a
+			// missing pane into a 404 instead of a blanket 502 (M93-S10).
+			hb.Screener = backend
+		}
+	}
 	// M22-S1: search is gated on the capability bit, not on the method existing.
 	// Every adapter has Search on its Adapter interface (the CLI's `search` calls
 	// it), but codex and claude answer with "not supported" — a hub that wired
@@ -586,6 +598,20 @@ func (b hubBackend) Send(ctx context.Context, req agent.SendRequest) (*agent.Sen
 	}
 	res, err := sender.Send(ctx, req)
 	return res, classifyUpstream(b.a, err)
+}
+
+// Screen is the terminal as a terminal (the experience axis' fourth item). The
+// type assertion is on the adapter because not every adapter has a screen to
+// read; the error goes through classifyUpstream for the same reason the other
+// reads do — a pane that is gone is a 404, and the adapter's own NoSession is
+// the type that says so (M93-S10), not a phrase the hub would have to parse.
+func (b hubBackend) Screen(ctx context.Context, id string, lines int) (agent.ScreenText, error) {
+	screener, ok := b.a.(agent.Screen)
+	if !ok || b.a.Capabilities()&agent.CapTerminal == 0 {
+		return agent.ScreenText{}, fmt.Errorf("agent %q has no terminal to read", b.a.Name())
+	}
+	screen, err := screener.Screen(ctx, id, lines)
+	return screen, classifyUpstream(b.a, err)
 }
 
 // ExpandsTranscript reports the adapter's CapExpand bit (M60-B9): its reads cut

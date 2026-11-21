@@ -163,6 +163,39 @@ func transcriptViaHub(ctx context.Context, hf hubFlags, name, cmd, id string, si
 	return emit(v.Events)
 }
 
+// screenViaHub is `roostd screen --hub`: the terminal as the terminal, read
+// from the machine the hub serves. It prints the runtime's own answer whole
+// (text, how, complete, why) rather than only the text, because the point of
+// this read over `transcript` is precisely that a screen is not a message: a
+// caller that dropped "how"/"complete" would be showing text it cannot
+// describe.
+func screenViaHub(ctx context.Context, hf hubFlags, name, cmd, id string, lines int) error {
+	prefix, err := hubPrefix(name, cmd)
+	if err != nil {
+		return err
+	}
+	path := prefix + "/sessions/" + url.PathEscape(id) + "/screen"
+	if lines > 0 {
+		path += "?lines=" + url.QueryEscape(fmt.Sprint(lines))
+	}
+	body, err := hubCall(ctx, hf.url, hubToken(hf.token), http.MethodGet, path, nil)
+	if err != nil {
+		return err
+	}
+	var v struct {
+		Text     string `json:"text"`
+		Lines    int    `json:"lines"`
+		How      string `json:"how"`
+		Complete *bool  `json:"complete"`
+		Why      string `json:"why"`
+	}
+	if err := json.Unmarshal(body, &v); err != nil {
+		return fmt.Errorf("%s: hub returned non-JSON: %w", cmd, err)
+	}
+	fmt.Fprintf(os.Stderr, "hub: channel service %s\n", strings.TrimRight(hf.url, "/"))
+	return emit(v)
+}
+
 // searchViaHub is `roostd search --hub`: the agent's own index, queried on the
 // machine serving the hub, printed as the same bare hit array the local path
 // prints.

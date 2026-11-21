@@ -237,3 +237,102 @@ func TestTranscriptRequiresID(t *testing.T) {
 		t.Fatalf("frames = %q, want none", c.Frames())
 	}
 }
+
+// --- the terminal as a terminal (agent.Screen) ---------------------------
+
+// Screen hands back the core's own three facts alongside the text. A Screen
+// that returned only Text would be dropping the only party that knows how the
+// text was produced — and a terminal view that prints "complete" when the core
+// said otherwise is exactly the kind of invented claim D0 rule 8 forbids.
+func TestScreenForwardsTheCoresProvenance(t *testing.T) {
+	why := "working"
+	a, _, calls := newReadCore(t, map[string]any{
+		"text":     "│ $ cargo test │\n│ ok           │\n",
+		"complete": false,
+		"how":      "screen",
+		"why":      why,
+	}, nil)
+
+	screen, err := a.Screen(context.Background(), "t1", 0)
+	if err != nil {
+		t.Fatalf("Screen: %v", err)
+	}
+	if !strings.Contains(screen.Text, "cargo test") {
+		t.Fatalf("screen lost the terminal text: %q", screen.Text)
+	}
+	if strings.HasSuffix(screen.Text, "\n") {
+		t.Fatalf("trailing newline must be trimmed once, by the adapter: %q", screen.Text)
+	}
+	if screen.How != "screen" {
+		t.Fatalf("how = %q, want the core's own %q", screen.How, "screen")
+	}
+	if screen.Complete == nil {
+		t.Fatal("complete = nil, want the core's answer forwarded")
+	}
+	if *screen.Complete {
+		t.Fatal("complete = true, want the core's false (the screen was not scrolled)")
+	}
+	if screen.Why != "working" {
+		t.Fatalf("why = %q, want %q", screen.Why, "working")
+	}
+	if screen.Lines != historyLines {
+		t.Fatalf("lines = %d, want the adapter default %d", screen.Lines, historyLines)
+	}
+	// 0 lines means the default, and the request says so.
+	if len(*calls) != 1 || (*calls)[0].Lines == nil || *(*calls)[0].Lines != historyLines {
+		t.Fatalf("terminal.read lines = %v, want %d", (*calls)[0].Lines, historyLines)
+	}
+}
+
+// A null `why` is "the core did not say", not the string "null": the wire type
+// is *string, and a Screen that printed it would put a JSON word in a caption.
+func TestScreenNullWhyIsEmpty(t *testing.T) {
+	a, _, _ := newReadCore(t, map[string]any{
+		"text": "│ x │", "complete": true, "how": "history", "why": nil,
+	}, nil)
+	screen, err := a.Screen(context.Background(), "t1", 20)
+	if err != nil {
+		t.Fatalf("Screen: %v", err)
+	}
+	if screen.Why != "" {
+		t.Fatalf("why = %q, want empty for a null answer", screen.Why)
+	}
+	if screen.How != "history" {
+		t.Fatalf("how = %q, want %q", screen.How, "history")
+	}
+	if screen.Complete == nil || !*screen.Complete {
+		t.Fatalf("complete = %v, want true", screen.Complete)
+	}
+}
+
+// A terminal the core does not know is a missing session (404), not a broken
+// one — the same contract Transcript keeps, with the same sentence.
+func TestScreenUnknownTerminalIsNoSession(t *testing.T) {
+	a, _, _ := newReadCore(t, nil, &hctest.Error{Code: -32000, Message: "no such terminal", Kind: "not_found"})
+	_, err := a.Screen(context.Background(), "gone", 0)
+	if err == nil {
+		t.Fatal("want an error for an unknown terminal")
+	}
+	var noSess *agent.NoSession
+	if !errors.As(err, &noSess) {
+		t.Fatalf("Screen returned %T %v, want *agent.NoSession", err, err)
+	}
+}
+
+// Screen is a read: no key is ever pressed. The core's `terminal.keys` must not
+// appear on the wire for a screen read (D0 rule 6).
+func TestScreenNeverPressesKeys(t *testing.T) {
+	a, c, _ := newReadCore(t, map[string]any{"text": "│ x │", "complete": true, "how": "screen"}, nil)
+	if _, err := a.Screen(context.Background(), "t1", 0); err != nil {
+		t.Fatalf("Screen: %v", err)
+	}
+	frames := c.Frames()
+	if len(frames) == 0 {
+		t.Fatal("no frames recorded: the fake core never saw a request")
+	}
+	for _, frame := range frames {
+		if !strings.Contains(frame, `"method":"terminal.read"`) {
+			t.Fatalf("Screen sent %q; a screen read must only read", frame)
+		}
+	}
+}

@@ -138,3 +138,51 @@ func deref(s *string) string {
 	}
 	return *s
 }
+
+// Screen implements agent.Screen: the terminal as the program drew it, which is
+// the fourth item of the experience axis (docs/POSITIONING.md §1). It is the
+// same `terminal.read` Transcript uses, and the difference is what the caller
+// gets back, not what is asked for:
+//
+//   - Transcript folds the read into one assistant_text event, because a
+//     transcript is roost's rendering of a conversation and a screen has no
+//     message boundaries to render.
+//   - Screen hands back the core's own three facts alongside the text (how it
+//     was produced, whether it is complete, why a full-screen program could not
+//     be scrolled). A terminal view that dropped them would be showing text it
+//     cannot describe, and the core is the only party that knows.
+//
+// Read-only: no keys are pressed here (D0 rule 6). The core's `terminal.keys`
+// stays uncalled, and terminal.send's workspace gate stays the only write path.
+func (a *Adapter) Screen(ctx context.Context, sessionID string, lines int) (agent.ScreenText, error) {
+	id := strings.TrimSpace(sessionID)
+	if id == "" {
+		return agent.ScreenText{}, errors.New("herdr-core: screen: terminal id is required")
+	}
+	if lines <= 0 {
+		lines = historyLines
+	}
+	var res readResult
+	if err := a.call(ctx, "terminal.read", map[string]any{
+		"terminal": id,
+		"lines":    lines,
+	}, &res); err != nil {
+		if KindOf(err) == "not_found" {
+			return agent.ScreenText{}, &agent.NoSession{
+				Msg: fmt.Sprintf("herdr-core: no terminal %q (the core knows the terminals `hc ls` shows)", id),
+				Err: err,
+			}
+		}
+		return agent.ScreenText{}, err
+	}
+	out := agent.ScreenText{
+		Text:     strings.TrimRight(res.Text, "\n"),
+		Lines:    lines,
+		How:      res.How,
+		Complete: &res.Complete,
+	}
+	if res.Why != nil {
+		out.Why = *res.Why
+	}
+	return out, nil
+}

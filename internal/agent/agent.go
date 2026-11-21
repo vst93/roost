@@ -199,6 +199,62 @@ type RuntimeNamer interface {
 	Runtime() string
 }
 
+// Screen is the pane as a terminal, which is a different question from "what
+// did this agent say" (Transcript). The experience axis' fourth item — "the
+// terminal is still there" — is answered by this read and nothing else.
+//
+// It exists because a transcript is not the terminal. Transcript is roost's
+// rendering of a conversation: folded tool rows, a role per line, a message
+// boundary that a log file records. The terminal is what the program painted,
+// borders and colours and a full-screen TUI included. A person who wants to
+// look at what the agent's own interface is showing — a picker, a diff view, a
+// prompt waiting for a keystroke — cannot get it from a transcript, and asking
+// for it with the transcript's read would return a differently-shaped answer.
+//
+// What it does *not* do is type: this is a read, the same `agent.read` /
+// `terminal.read` the fallback scrape already uses (docs/POSITIONING.md §1,
+// the terminal switch is option A). roost adds no keystroke path here — D0
+// rule 6 keeps the user's live pane theirs, and Send's workspace gate stays the
+// only way text reaches a pane.
+//
+// An adapter whose runtime has no terminal to read leaves this unimplemented
+// and omits CapTerminal; the hub then answers 501 rather than an empty screen
+// that would read as "the program printed nothing".
+type Screen interface {
+	// Screen returns the pane's recent text as the terminal drew it. `lines`
+	// bounds how far back the read goes; 0 means the adapter's own default.
+	Screen(ctx context.Context, sessionID string, lines int) (ScreenText, error)
+}
+
+// ScreenText is one terminal read: the text, and the facts about how it was
+// produced that a terminal read has and a transcript does not.
+//
+// Every field is the runtime's own answer, forwarded rather than inferred
+// (docs/PRINCIPLES.md rule 9). A zero value is honest: Text empty means the
+// program has painted nothing, not that the read failed.
+type ScreenText struct {
+	// Text is the terminal's text. Lines are separated by "\n"; trailing
+	// blank lines are trimmed by the adapter, not by a client (a client that
+	// trimmed would be editing what the program drew).
+	Text string `json:"text"`
+	// Lines is how far back the adapter actually read, for the caption above
+	// the view. 0 when the adapter has no such answer to give.
+	Lines int `json:"lines,omitempty"`
+	// How is the runtime's word for how the text was produced — herdr-core
+	// answers "screen", "history" or "stitched" (docs/M150-C2.md §2.1).
+	// Empty for a runtime with no such distinction; a client then shows no
+	// provenance line rather than inventing one.
+	How string `json:"how,omitempty"`
+	// Complete is the runtime's own "nothing was cut off". It is a pointer so
+	// "the runtime did not say" is distinguishable from "the runtime said
+	// this is partial" — a caption claiming completeness the core never
+	// promised is worse than no caption.
+	Complete *bool `json:"complete,omitempty"`
+	// Why is the runtime's reason a full-screen program could not be scrolled
+	// (herdr-core answers "working" / "blocked" / "error").
+	Why string `json:"why,omitempty"`
+}
+
 // WatchStarter is an adapter whose push subscription must be started *before* a
 // client attaches, so the process can report what the runtime actually accepted
 // rather than what roost intended.

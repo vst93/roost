@@ -354,6 +354,66 @@ func cmdTranscript(ctx context.Context, args []string) error {
 	}
 	return emit(events)
 }
+
+// cmdScreen is `roostd screen`: the session's terminal as a terminal, which is
+// a different read from `transcript` and the reason the experience axis' fourth
+// item exists ("the terminal is still there", docs/POSITIONING.md §1).
+//
+// It is a read, not an attach: nothing is typed, no pty is opened, and the
+// user's live pane is not taken over (D0 rules 5–6). What comes back is what
+// the program drew, plus the runtime's own account of how that text was
+// produced.
+func cmdScreen(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("screen", flag.ContinueOnError)
+	var (
+		cf    commonFlags
+		hf    hubFlags
+		id    string
+		lines int
+	)
+	cf.register(fs)
+	hf.register(fs)
+	fs.StringVar(&id, "id", "", "session id (required)")
+	fs.IntVar(&lines, "lines", 0, "how far back to read (0 = the adapter's default)")
+	if done, err := parseFlags(fs, args); done || err != nil {
+		return err
+	}
+	if id == "" {
+		return errors.New("screen: --id is required")
+	}
+	if lines < 0 {
+		return errors.New("screen: --lines cannot be negative")
+	}
+	if hf.url != "" {
+		if err := localOnly(fs, "screen", "hermes-url", "hermes-token"); err != nil {
+			return err
+		}
+		return screenViaHub(ctx, hf, hubAgentName(fs, cf), "screen", id, lines)
+	}
+	a, closeFn, err := openFor(cf)
+	if err != nil {
+		return err
+	}
+	defer closeFn()
+	// The bit, not the method: every adapter has the Adapter interface, and one
+	// whose runtime keeps no terminal must be refused before any I/O rather
+	// than answering an empty screen (the same rule `transcript` follows).
+	if a.Capabilities()&agent.CapTerminal == 0 {
+		return fmt.Errorf("screen: agent %q has no terminal to read (its runtime keeps a conversation, not a screen)", a.Name())
+	}
+	sc, ok := a.(agent.Screen)
+	if !ok {
+		return fmt.Errorf("screen: agent %q advertises a terminal but cannot read one", a.Name())
+	}
+	screen, err := sc.Screen(ctx, id, lines)
+	reportChannel(a)
+	reportCoreChannel(a)
+	if err != nil {
+		return withHint(a, err)
+	}
+	return emit(screen)
+}
+
 func cmdSearch(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("search", flag.ContinueOnError)
 	var (

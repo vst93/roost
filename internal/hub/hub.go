@@ -81,6 +81,12 @@ type Backend struct {
 	// and every client must keep what it did before rather than hide a control
 	// on a hub too old to say.
 	Expander Expander
+	// Screener is optional: an adapter whose runtime can hand back what the
+	// program drew (herdr's pane, herdr-core's terminal) answers
+	// GET /api/v1/sessions/{id}/screen. Nil means the endpoint answers 501 —
+	// an adapter with no terminal to show must not answer an empty screen that
+	// would read as "the program printed nothing".
+	Screener Screener
 	// Runtime is the adapter's own word for which runtime it is, when its family
 	// has more than one (M152-C4): "tui" for herdr's socket, "core" for
 	// herdr-core's OpenRPC. Empty means "this adapter is the only runtime of its
@@ -206,6 +212,19 @@ type Replier interface {
 // would be filtering a window the adapter already cut.
 type Searcher interface {
 	Search(ctx context.Context, query string, opt agent.SearchOptions) ([]proto.SearchHit, error)
+}
+
+// Screener reads a session's terminal as a terminal (GET
+// /api/v1/sessions/{id}/screen): the pane's text as the program drew it, which
+// is not the transcript. The two are different documents — a transcript is
+// roost's rendering of a conversation, a screen is what the program painted —
+// and the experience axis' fourth item ("the terminal is still there") needs
+// the second one.
+//
+// It is a read. Nothing here types: the pane is the user's live terminal, and
+// Send's workspace gate stays the only write path (docs/PRINCIPLES.md rule 6).
+type Screener interface {
+	Screen(ctx context.Context, sessionID string, lines int) (agent.ScreenText, error)
 }
 
 // Watcher is the push feed behind GET /api/v1/events: one channel of events,
@@ -606,6 +625,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.handleTranscript(w, r, sv, segs[3])
+	case len(segs) == 5 && segs[2] == "sessions" && segs[4] == "screen":
+		// The terminal as a terminal (the experience axis' fourth item): the
+		// same read the transcript's fallback uses, answered as a screen
+		// instead of as a message. A hub whose adapter has no terminal to read
+		// answers 501 rather than an empty screen, which would read as "the
+		// program printed nothing" (D0 rule 8).
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, "GET")
+			return
+		}
+		s.handleScreen(w, r, sv, segs[3])
 	case len(segs) == 5 && segs[2] == "sessions" && segs[4] == "interrupt":
 		if r.Method != http.MethodPost {
 			methodNotAllowed(w, "POST")
@@ -828,6 +858,11 @@ type agentInfo struct {
 	Approvals *bool `json:"approvals,omitempty"`
 	Interrupt *bool `json:"interrupt,omitempty"`
 	Search    *bool `json:"search,omitempty"`
+	// Terminal: this adapter can hand back its runtime's screen, so a client
+	// may offer "switch to the terminal". Absent for an adapter whose runtime
+	// has no terminal to read (hermes, codex, claude), for the same tri-state
+	// reason as the bits above.
+	Terminal *bool `json:"terminal,omitempty"`
 	// Expand: this adapter's reads cut long tool bodies, so expand=1 is a
 	// second, different read rather than the same one twice (M60-B9). For an
 	// agent that opened it is always written (true or false): a hub that answers
@@ -878,6 +913,7 @@ func infoOf(sv *surface, primary bool) agentInfo {
 		Approvals: capability(sv.backend.Approvals != nil),
 		Interrupt: capability(sv.backend.Interrupter != nil),
 		Search:    capability(sv.backend.Searcher != nil),
+		Terminal:  capability(sv.backend.Screener != nil),
 		Expand:    &cut,
 	}
 }
@@ -936,6 +972,44 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request, sv *su
 		events = []proto.Event{}
 	}
 	writeJSON(w, http.StatusOK, transcriptResponse{Events: events, NextCursor: next.SinceID})
+}
+
+// screenResponse is GET /api/v1/sessions/{id}/screen. The fields are the
+// runtime's own (agent.ScreenText), forwarded rather than derived: a client
+// that shows a caption above the text needs to know which party said it.
+type screenResponse struct {
+	Text     string `json:"text"`
+	Lines    int    `json:"lines,omitempty"`
+	How      string `json:"how,omitempty"`
+	Complete *bool  `json:"complete,omitempty"`
+	Why      string `json:"why,omitempty"`
+}
+
+func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request, sv *surface, id string) {
+	// A backend with no terminal to read says so before anything else: 501 is
+	// "this adapter has no such surface", which is a permanent fact, not a
+	// gateway failure (same shape as send/interrupt/approvals above).
+	if sv.backend.Screener == nil {
+		writeError(w, http.StatusNotImplemented, CodeUnsupported, "this adapter has no terminal to read")
+		return
+	}
+	lines, err := queryInt(r.URL.Query(), "lines", 0, 0)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
+		return
+	}
+	screen, err := sv.backend.Screener.Screen(r.Context(), id, lines)
+	if err != nil {
+		s.fail(w, sv, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, screenResponse{
+		Text:     screen.Text,
+		Lines:    screen.Lines,
+		How:      screen.How,
+		Complete: screen.Complete,
+		Why:      screen.Why,
+	})
 }
 
 func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, sv *surface, id string) {
@@ -1386,6 +1460,19 @@ func (s *Server) fail(w http.ResponseWriter, sv *surface, err error) {
 	// person reads first.
 	var noBody *agent.NoBody
 	if errors.As(err, &noBody) {
+		writeError(w, http.StatusNotFound, CodeNotFound, err.Error())
+		return
+	}
+	// A session that is not there is 404 too, and it is a type rather than a
+	// phrase for the same reason (M93-S10): each adapter searched something
+	// different (a pane list, a rollout glob, a terminal table) and the sentence
+	// names it. `roostd serve` already turns this type into ErrNotFound on its
+	// way in (classifyUpstream), so the case below was unreachable *through the
+	// CLI* — but a hub used as a library gets the adapter's error verbatim, and
+	// a missing pane then read as "the agent is broken" (502). The mapping
+	// belongs here, next to NoBody's, where every endpoint shares it.
+	var noSession *agent.NoSession
+	if errors.As(err, &noSession) {
 		writeError(w, http.StatusNotFound, CodeNotFound, err.Error())
 		return
 	}

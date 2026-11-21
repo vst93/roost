@@ -145,7 +145,10 @@ func (a *Adapter) Close() error {
 // Send is the one write this adapter declares, and it is gated twice: by the
 // adapter (ProbeWorkspace) and by the CLI flag that sets it.
 func (a *Adapter) Capabilities() agent.Cap {
-	return agent.CapList | agent.CapRead | agent.CapExpand | agent.CapWatch | agent.CapSend
+	// CapTerminal is the pane screen (read.go's Screen): the runtime can hand
+	// back what the program drew, which is what makes "switch back to the real
+	// terminal" an offer this channel can keep rather than a 501.
+	return agent.CapList | agent.CapRead | agent.CapExpand | agent.CapWatch | agent.CapSend | agent.CapTerminal
 }
 
 // Search implements agent.Adapter by refusing: the capability is not declared,

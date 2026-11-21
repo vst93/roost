@@ -12,6 +12,8 @@
 //	roostd connect    --agent hermes [--hermes-url U] [--hermes-token T]
 //	roostd sessions   --agent hermes|codex|herdr|herdr-core --json [--limit N] [--include-background]
 //	roostd transcript --agent hermes|codex|herdr|claude --id ID --json [--since-id N] [--limit N] [--expand]
+//	roostd screen     --agent herdr|herdr-core --id ID [--lines N]
+//	roostd screen     --hub http://127.0.0.1:7799 [--token T] [--agent NAME] --id ID [--lines N]
 //	roostd search     --agent hermes --q KW --json [--limit N] [--source L]
 //	roostd search     --hub http://127.0.0.1:7799 [--token T] [--agent NAME] --q KW [--limit N] [--source L]
 //	roostd send       --agent hermes --id ID|--new [--cwd DIR] --text T [--json|--stream] [--timeout D]
@@ -82,6 +84,8 @@ func Run(args []string) error {
 		return cmdTranscript(ctx, rest)
 	case "search":
 		return cmdSearch(ctx, rest)
+	case "screen":
+		return cmdScreen(ctx, rest)
 	case "send":
 		return cmdSend(ctx, rest)
 	case "approvals":
@@ -125,6 +129,8 @@ func usage(w io.Writer) {
   roostd send       --hub http://127.0.0.1:7799 [--token T] [--agent NAME] --id ID --text T [--json]
   roostd send       --hub http://127.0.0.1:7799 [--token T] [--agent NAME] --new [--cwd DIR] --text T [--json]
   roostd search     --hub http://127.0.0.1:7799 [--token T] [--agent NAME] --q KW [--limit N] [--source L]
+  roostd screen     --agent herdr|herdr-core --id ID [--lines N]
+                    (the terminal as a terminal: what the program drew, read-only)
   roostd search     --agent hermes --q KW --json [--limit N] [--source L]
   roostd send       --agent hermes --id ID --text T [--json|--stream] [--timeout 300s]
   roostd send       --agent hermes --new [--cwd DIR] --text T [--json|--stream] [--source L]

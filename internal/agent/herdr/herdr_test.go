@@ -471,6 +471,99 @@ func TestTranscriptUnknownPane(t *testing.T) {
 	}
 }
 
+// --- the terminal as a terminal (agent.Screen) ---------------------------
+
+// Screen reads the pane even when a session file exists. That is the whole
+// point of the fourth experience-axis item: the transcript for this pane would
+// be the pi session jsonl (a conversation), while the terminal is what the
+// program drew. A Screen that reused the transcript's route would answer with
+// the wrong document and this test would see "hello from the pane" missing.
+func TestScreenReadsThePaneEvenWhenASessionFileExists(t *testing.T) {
+	a := newTestAdapter(t)
+	session := writeFile(t, "session.jsonl", `{"type":"session","id":"x"}`+"\n")
+	pointList(t, listJSON(agentJSON("pi", "working", "w3B:p1", "/w", "π", "herdr:pi", "path", session, 7)))
+	t.Setenv("FAKE_HERDR_READ", writeFile(t, "screen.txt", "│ hello from the pane │\n│ second row           │\n\n"))
+
+	screen, err := a.Screen(context.Background(), "w3B:p1", 0)
+	if err != nil {
+		t.Fatalf("Screen: %v", err)
+	}
+	if !strings.Contains(screen.Text, "hello from the pane") {
+		t.Fatalf("screen lost the pane text: %q", screen.Text)
+	}
+	// The pane's own drawing, borders included — not a conversation rendering.
+	if !strings.Contains(screen.Text, "│") {
+		t.Fatalf("screen must be the terminal's text, borders and all: %q", screen.Text)
+	}
+	// Trailing blank lines are trimmed once, by the adapter.
+	if strings.HasSuffix(screen.Text, "\n") {
+		t.Fatalf("screen text must not end with a newline: %q", screen.Text)
+	}
+	// 0 lines means the adapter's own default (screenLines), and it says so.
+	if screen.Lines != 200 {
+		t.Fatalf("lines = %d, want the adapter default 200", screen.Lines)
+	}
+	// herdr's TUI has no "how was this produced" word: the zero value is the
+	// honest answer, and a client draws no provenance line for it.
+	if screen.How != "" || screen.Complete != nil || screen.Why != "" {
+		t.Fatalf("herdr has no provenance to report, got how=%q complete=%v why=%q", screen.How, screen.Complete, screen.Why)
+	}
+}
+
+// A named line count travels to the runtime instead of being applied here: the
+// adapter asks the pane for that many lines, so the text and the caption agree.
+func TestScreenAsksForTheRequestedLines(t *testing.T) {
+	a := newTestAdapter(t)
+	calls := filepath.Join(t.TempDir(), "calls")
+	t.Setenv("FAKE_HERDR_CALLS", calls)
+	pointList(t, listJSON(realPiEntry))
+	t.Setenv("FAKE_HERDR_READ", writeFile(t, "screen.txt", "│ x │\n"))
+
+	screen, err := a.Screen(context.Background(), "w3B:p1", 40)
+	if err != nil {
+		t.Fatalf("Screen: %v", err)
+	}
+	if screen.Lines != 40 {
+		t.Fatalf("lines = %d, want 40", screen.Lines)
+	}
+	raw, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatalf("read call log: %v", err)
+	}
+	if want := "agent read w3B:p1 --source recent --lines 40 --format text"; !strings.Contains(string(raw), want) {
+		t.Fatalf("call log missing %q:\n%s", want, raw)
+	}
+	// A read only: nothing was typed into the pane (D0 rule 6).
+	for _, forbidden := range []string{"prompt", "send-keys", "send_keys"} {
+		if strings.Contains(string(raw), forbidden) {
+			t.Fatalf("Screen must not write to the pane, found %q:\n%s", forbidden, raw)
+		}
+	}
+}
+
+// A pane herdr does not list is a missing session (404), not a broken read, and
+// the sentence names what was searched — the same contract Transcript keeps.
+func TestScreenUnknownPane(t *testing.T) {
+	a := newTestAdapter(t)
+	pointList(t, listJSON(realPiEntry))
+	_, err := a.Screen(context.Background(), "w9:p9", 0)
+	if err == nil {
+		t.Fatal("want an error for an unknown pane")
+	}
+	var noSess *agent.NoSession
+	if !errors.As(err, &noSess) {
+		t.Fatalf("Screen returned %T %v, want *agent.NoSession", err, err)
+	}
+}
+
+// An empty id is refused before any command runs: there is no pane to read.
+func TestScreenRefusesEmptyID(t *testing.T) {
+	a := newTestAdapter(t)
+	if _, err := a.Screen(context.Background(), "   ", 0); err == nil {
+		t.Fatal("want a refusal for an empty pane id")
+	}
+}
+
 // --- ⑥ send is refused before any command runs ---------------------------
 
 // Without --probe-workspace there is no workspace roost may type into, so Send
@@ -526,7 +619,10 @@ func TestSendRefusesForeignWorkspace(t *testing.T) {
 func TestCapabilities(t *testing.T) {
 	a := newTestAdapter(t)
 	caps := a.Capabilities()
-	for _, bit := range []agent.Cap{agent.CapList, agent.CapRead, agent.CapSend} {
+	// CapTerminal is the pane screen (read.go's Screen): the experience axis'
+	// fourth item, "the terminal is still there". It is a read, so it belongs
+	// with list/read/send in the declared set.
+	for _, bit := range []agent.Cap{agent.CapList, agent.CapRead, agent.CapSend, agent.CapTerminal} {
 		if caps&bit == 0 {
 			t.Fatalf("herdr must declare %s, got %s", bit, caps)
 		}

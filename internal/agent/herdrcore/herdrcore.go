@@ -123,7 +123,10 @@ func (a *Adapter) Runtime() string { return "core" }
 // running cannot push, and the hub then reports the stream as unavailable rather
 // than pretending (docs/PRINCIPLES.md rule 9).
 func (a *Adapter) Capabilities() agent.Cap {
-	return agent.CapList | agent.CapRead | agent.CapWatch | agent.CapSend | agent.CapInterrupt
+	// CapTerminal: the core's `terminal.read` answers the screen, so a client
+	// can show the terminal as a terminal instead of folding it into a
+	// transcript (read.go's Screen).
+	return agent.CapList | agent.CapRead | agent.CapWatch | agent.CapSend | agent.CapInterrupt | agent.CapTerminal
 }
 
 // Search is not supported: the core keeps no searchable history of its own (a

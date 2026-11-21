@@ -378,3 +378,51 @@ func (a *Adapter) readPane(ctx context.Context, pane string, lines int) (string,
 		})
 	return text, err
 }
+
+// --- the terminal as a terminal ------------------------------------------
+
+// Screen implements agent.Screen: the pane's text as the program drew it, which
+// is the fourth item of the experience axis ("the terminal is still there",
+// docs/POSITIONING.md §1).
+//
+// Why this is not Transcript: the transcript's own route for a pi or codex pane
+// is the agent's session file, and that file is the *conversation* — roost's
+// rendering of it, one role per line. The terminal is the program's own
+// interface: a picker, a diff, a prompt waiting for a key. They are different
+// documents that happen to describe the same session, so this reads the screen
+// unconditionally, even when a session file exists.
+//
+// Read-only, and by design: the same `agent.read` the fallback scrape uses, no
+// keystrokes (D0 rule 6 — the pane is the user's live terminal, and Send's
+// workspace gate stays the only write path).
+//
+// A pane herdr does not list is a NoSession (404), the same as Transcript: the
+// sentence says what was searched, so a client can tell "this pane is gone"
+// from "the read failed".
+func (a *Adapter) Screen(ctx context.Context, sessionID string, lines int) (agent.ScreenText, error) {
+	if strings.TrimSpace(sessionID) == "" {
+		return agent.ScreenText{}, fmt.Errorf("herdr: screen: pane id is required")
+	}
+	if lines <= 0 {
+		lines = screenLines
+	}
+	entries, err := a.listAgents(ctx)
+	if err != nil {
+		return agent.ScreenText{}, err
+	}
+	found := false
+	for _, e := range entries {
+		if e.PaneID == sessionID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return agent.ScreenText{}, &agent.NoSession{Msg: fmt.Sprintf("herdr: unknown session %q (no pane with that id in `herdr agent list`)", sessionID)}
+	}
+	text, err := a.readPane(ctx, sessionID, lines)
+	if err != nil {
+		return agent.ScreenText{}, err
+	}
+	return agent.ScreenText{Text: strings.TrimRight(text, "\n"), Lines: lines}, nil
+}
