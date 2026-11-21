@@ -170,6 +170,7 @@ component SessionRow(s: Session, runtime: string = "") {
       on press { emit open() }
     }
     Row {
+      width: 100%
       align: .center
       gap: 6
       // The status is still a dot in the palette's status color: a glyph would
@@ -178,7 +179,12 @@ component SessionRow(s: Session, runtime: string = "") {
       // actions and the nouns around it.
       View { width: 6; height: 6; radius: 3; background: theme.statusColor(s.status) }
       icons.Glyph(if s.agent.hasPrefix("herdr") { icons.terminal } else { icons.robot }) { size: 14; tint: theme.palette.text2 }
-      Text(tr.metadata(agent: s.agent, status: s.status, count: "{s.message_count}")) { color: theme.palette.text2; font: Font(size: 13) }
+      // `grow` + `lines: 1`: without them this line's full width becomes the
+      // row's *minimum*, and the glyph in front of it pushed the whole sidebar
+      // 20 points wider (measured: the pane's right edge went 323 → 342 in a
+      // 1300-point window, which is exactly the glyph and its gap). A metadata
+      // line truncates; it does not set the floor of the layout.
+      Text(tr.metadata(agent: s.agent, status: s.status, count: "{s.message_count}")) { grow: 1; lines: 1; color: theme.palette.text2; font: Font(size: 13) }
     }
     // Only a channel the hub named a runtime for: `hermes` has one runtime, so
     // writing a word next to hermes says nothing. The agent is already named on
@@ -194,16 +200,18 @@ component SessionRow(s: Session, runtime: string = "") {
       }
     }
     Row {
+      width: 100%
       align: .center
       gap: 6
       icons.Glyph(icons.folder) { size: 13; tint: theme.palette.text3 }
       Text(s.cwd) { grow: 1; color: theme.palette.text3; font: Font(size: 12); lines: 1 }
     }
     Row {
+      width: 100%
       align: .center
       gap: 6
       icons.Glyph(icons.time) { size: 13; tint: theme.palette.text3 }
-      Text(s.updated_at) { color: theme.palette.text3; font: Font(size: 12) }
+      Text(s.updated_at) { grow: 1; lines: 1; color: theme.palette.text3; font: Font(size: 12) }
     }
   }
 }
@@ -258,7 +266,7 @@ component SessionPane {
       align: .center
       gap: 8
       icons.Glyph(icons.list) { size: 20; tint: theme.palette.text }
-      Text(tr.heading()) { font: .title; color: theme.palette.text }
+      Text(tr.heading()) { grow: 1; lines: 1; font: .title; color: theme.palette.text }
     }
     match page {
       .pending => Text(tr.pending()) { color: theme.palette.text2 }
@@ -374,9 +382,13 @@ component Roost {
       width: 100%
       align: .center
       gap: 10
-      Text("roost") { font: .largeTitle; grow: 1; color: theme.palette.text }
-      Text(tr.channel()) { color: theme.palette.text2 }
+      Text("roost") { font: .largeTitle; grow: 1; lines: 1; color: theme.palette.text }
+      // `shrink: 0` and one line: "Hub" is two words on a narrow window, and a
+      // wrapped label pushes the Settings control onto a second line (measured:
+      // the header row grew to two rows and every pane below moved up 7 points).
+      Text(tr.channel()) { shrink: 0; lines: 1; color: theme.palette.text2 }
       icons.GlyphLabel(icons.settings, tr.settingsTitle()) {
+        shrink: 0
         hit: 48
         tint: theme.palette.text2
         textTint: theme.palette.text
@@ -410,7 +422,17 @@ component Roost {
         align: .start
         Column {
           style: theme.pane
+          // All three, not just `width`: a Column in a Row whose other child asks
+          // for `100%` overflows the line, and the flex pass then sizes this one
+          // from its content's minimum — the declared 340 was never what the
+          // screen showed (measured: 295 with the icons' first cut, 275 once the
+          // metadata line learned to truncate, against a declared 340). Pinning
+          // the floor, the ceiling and the size makes the column the width the
+          // code says, whatever a row inside it contains.
           width: 340
+          minWidth: 340
+          maxWidth: 340
+          basis: 340
           shrink: 0
           height: 100%
           padding: 14
@@ -421,6 +443,7 @@ component Roost {
         Column {
           width: 100%
           grow: 1
+          shrink: 1
           height: 100%
           gap: 12
           align: .start

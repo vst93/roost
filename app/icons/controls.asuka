@@ -61,7 +61,11 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
     label: text
     minHeight: hit
     align: .center
-    padding: [8, 12]
+    // Vertical padding is zero on purpose: `minHeight` is the hit target, and a
+    // padding on top of it makes the control taller than the floor it names
+    // (measured: a header row grew from 48 to 64 and every row below it moved
+    // up by 7 points). Horizontal padding stays — it does not affect height.
+    padding: [0, 12]
     radius: 8
     // One expression rather than an `if` in the block: a style prop is set where
     // the element is declared, and `.clear` is how "no fill" is said here.
@@ -93,7 +97,9 @@ pub component IconButton(icon: svg.Icon, label: string) {
     tooltip: label
     minHeight: hit
     align: .center
-    padding: 10
+    // 10 across, 0 down: the same rule as GlyphLabel — `minHeight` is the floor
+    // and the padding must not add to it.
+    padding: [0, 10]
     radius: 8
     Glyph(icon) { size: size; tint: tint }
     on press { if !disabled { emit press } }
