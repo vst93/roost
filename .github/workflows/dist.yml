@@ -75,8 +75,18 @@ jobs:
       # asuka's own build deps (x/sys, x/tools) are not in the runner's module
       # cache, so the script's default GOPROXY=off would fail here. Pass the
       # runner's own proxy through the one variable the script exposes.
-      - name: asuka CLI (the Linux workaround)
+      - name: asuka CLI
         run: ASUKA_CLI_GOPROXY="$(go env GOPROXY)" ./scripts/asuka-cli.sh
+
+      # `dist.sh web` (and the APK, which wraps that bundle) compiles C for
+      # wasm32 through Zig: the runner has no zig, so install the release the
+      # CLI's own docs name. Without this the web and apk steps fail at cbuild.
+      - name: zig (the web build's C compiler)
+        run: |
+          ver=0.17.1
+          curl -sSfL -o /tmp/zig.tar.xz "https://ziglang.org/download/${ver}/zig-x86_64-linux-${ver}.tar.xz"
+          sudo tar -xJf /tmp/zig.tar.xz -C /usr/local --strip-components=1 --exclude='*/doc' --exclude='*/lib/zig/libc'
+          zig version
 
       - name: lipo for the universal .app
         run: |

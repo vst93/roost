@@ -1,38 +1,56 @@
 #!/usr/bin/env bash
-# asuka-cli.sh — install the asuka CLI locally, working around an upstream
-# Linux build break in v0.1.1.
+# asuka-cli.sh — install the asuka CLI that builds this repository's app.
 #
-# The break (upstream, not ours):
-#   asuka@v0.1.1/internal/devtunnel/listen_unix.go has `//go:build unix`
-#   and calls syscall.SetsockoptInt(..., syscall.SO_REUSEPORT, 1).
-#   Go's `syscall` defines SO_REUSEPORT on aix/darwin/dragonfly/freebsd/
-#   netbsd/openbsd/solaris — NOT on linux (it lives in x/sys/unix there).
-#   So `go install github.com/egoist/asuka/cmd/asuka@v0.1.1` fails on Linux:
-#     internal/devtunnel/listen_unix.go:19:70: undefined: syscall.SO_REUSEPORT
-#   The library packages roost imports (app/ui/ops/signal/uitest/host/fake/
-#   colors/fonts) do not include internal/devtunnel, so `go build ./...` in
-#   this repo is unaffected; only the CLI binary is.
+# The app in app/ is an Asuka-language app, so the CLI is a build tool, not a Go
+# dependency: nothing in go.mod names asuka any more (v0.2 moved the whole UI out
+# of Go). This script is how a machine — a laptop or a CI runner — gets the exact
+# CLI the app was written for, without touching the asuka line that may already be
+# on PATH (v0.1.x is a different, incompatible tool).
 #
-# What this script does: copies the module out of the module cache into a
-# temp dir, splits listen_unix.go by GOOS (linux: x/sys/unix, which asuka
-# already requires), builds cmd/asuka from that copy into $GOBIN.
-# Nothing is written outside the temp dir and $GOBIN; no proxy is set here
-# (D0 rule 2 — set http_proxy/https_proxy per command when the module cache
-# is cold, e.g. `http_proxy=… ./scripts/asuka-cli.sh`).
+#   ./scripts/asuka-cli.sh                 # v0.2.12 into $HOME/go/bin
+#   ./scripts/asuka-cli.sh v0.2.10         # any version
+#   GOBIN=/tmp/asuka-v0212 ./scripts/asuka-cli.sh
+#   ASUKA_CLI_GOPROXY="$(go env GOPROXY)" ./scripts/asuka-cli.sh   # cold cache (CI)
 #
-#   ./scripts/asuka-cli.sh            # v0.1.1 into $HOME/go/bin
-#   ./scripts/asuka-cli.sh v0.1.0     # any version already in the cache
-#   GOBIN=/tmp/bin ./scripts/asuka-cli.sh
+# Two paths, and the order matters:
+#
+#   1. the module is already in the module cache → copy it out, make it writable
+#      and `go install ./cmd/asuka` with GOPROXY=off. No network: this is the
+#      path a developer's machine takes, and it cannot silently install a
+#      different build than the one that is cached.
+#   2. it is not → `go mod download <module>@<version>` (which fills the cache
+#      without editing go.mod) and then path 1.
+#
+# v0.1.x needed a source patch on Linux (internal/devtunnel called
+# syscall.SO_REUSEPORT, which Go's syscall does not define on linux). v0.2 has no
+# internal/devtunnel, so the patch is applied only when the file is there — it is
+# kept so `./scripts/asuka-cli.sh v0.1.1` still works for the old line.
+#
+# Nothing is written outside the temp dir and $GOBIN. No proxy is exported: D0
+# rule 2 says a proxy is a prefix on one command, and ASUKA_CLI_GOPROXY is how a
+# caller passes its own.
 set -euo pipefail
 
-VER="${1:-v0.1.1}"
+VER="${1:-v0.2.12}"
+MODULE="github.com/egoist/asuka"
 GOBIN="${GOBIN:-$HOME/go/bin}"
 GOOS_TARGET="$(go env GOOS)"
+GOPROXY_FOR_FETCH="${ASUKA_CLI_GOPROXY:-off}"
 
-src="$(go env GOMODCACHE)/github.com/egoist/asuka@${VER}"
+src="$(go env GOMODCACHE)/${MODULE}@${VER}"
+
 if [ ! -d "$src" ]; then
-	echo "asuka-cli: $src not in the module cache" >&2
-	echo "asuka-cli: run \`go get github.com/egoist/asuka@${VER}\` first (or with a proxy prefix)" >&2
+	echo "asuka-cli: ${MODULE}@${VER} not in the module cache; fetching it" >&2
+	if ! GOPROXY="$GOPROXY_FOR_FETCH" GOFLAGS=-mod=mod go mod download "${MODULE}@${VER}" 2>/dev/null; then
+		echo "asuka-cli: could not fetch ${MODULE}@${VER}" >&2
+		echo "asuka-cli: run it with a proxy, e.g." >&2
+		echo "asuka-cli:   ASUKA_CLI_GOPROXY=\"\$(go env GOPROXY)\" $0 $VER" >&2
+		exit 2
+	fi
+fi
+
+if [ ! -d "$src" ]; then
+	echo "asuka-cli: ${src} still missing after the fetch" >&2
 	exit 2
 fi
 
@@ -42,7 +60,11 @@ cp -R "$src" "$work/asuka"
 chmod -R u+w "$work/asuka"
 cd "$work/asuka"
 
-if [ "$GOOS_TARGET" = "linux" ]; then
+# v0.1.x only: listen_unix.go has `//go:build unix` and calls
+# syscall.SetsockoptInt(..., syscall.SO_REUSEPORT, 1), which does not exist in
+# Go's syscall on linux. v0.2 has no such file, and the test below keeps this
+# from being a silent no-op that hides a future rename.
+if [ -f internal/devtunnel/listen_unix.go ] && [ "$GOOS_TARGET" = "linux" ]; then
 	# listen_unix.go: everything unix except linux (linux gets x/sys/unix).
 	sed -i 's|^//go:build unix$|//go:build unix \&\& !linux|' internal/devtunnel/listen_unix.go
 	cat >internal/devtunnel/listen_linux.go <<'GO'
@@ -77,15 +99,11 @@ GO
 fi
 
 # GOPROXY=off by default: this build must not need the network, and it must not
-# pick up whatever proxy the developer has in the environment (D0 rule 2).
-# The price is that asuka's own build deps (x/tools, x/sys) have to be in the
-# module cache already — locally they are, because someone ran `asuka build`
-# once. On a clean machine (CI) they are not, and `go install` then fails with
-# "module lookup disabled by GOPROXY=off". CI therefore passes the runner's own
-# proxy through this one variable; nothing else changes:
-#
-#   ASUKA_CLI_GOPROXY="$(go env GOPROXY)" ./scripts/asuka-cli.sh
+# pick up whatever proxy the developer has in the environment (D0 rule 2). The
+# price is that asuka's own build deps (x/sys, x/tools) have to be in the module
+# cache already — the `go mod download` above brings the module, not its deps, so
+# a cold machine passes ASUKA_CLI_GOPROXY and lets this step resolve them.
 mkdir -p "$GOBIN"
-GOPROXY="${ASUKA_CLI_GOPROXY:-off}" GOFLAGS=-mod=mod GOBIN="$GOBIN" go install ./cmd/asuka
+GOPROXY="$GOPROXY_FOR_FETCH" GOFLAGS=-mod=mod GOBIN="$GOBIN" go install ./cmd/asuka
 # The CLI has no --version (it prints its usage instead), so say what we asked for.
 echo "asuka-cli: installed asuka $VER -> $GOBIN/asuka"
