@@ -281,7 +281,13 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
     // because the person did not leave the session — they changed how they are
     // looking at it.
     if showTerminal {
-      TerminalView(connection, target) { on back { showTerminal = false } }
+      TerminalView(connection, target) {
+        on back { showTerminal = false }
+        // Typing into the pane is a separate bit from reading it: a channel can
+        // have a screen and no keys, and the field is drawn only where the hub
+        // said the keystroke path exists (internal/hub CapKeys).
+        canType: keysFrom(caps.value ?? [], target.agent) == .yes
+      }
     } else if !readError.isEmpty() {
       Column {
         width: 100%

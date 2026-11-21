@@ -75,10 +75,24 @@ roost_response roost_value(const char *base, const char *token, const char *id,
 // the hub's own {text, lines?, how?, complete?, why?} and is forwarded verbatim:
 // the provenance words are the runtime's, not this file's to rewrite.
 //
-// Read-only, and there is no write counterpart on purpose: typing into a pane is
-// `send`, gated on the probe workspace, and this view must not become a second
-// keystroke channel (docs/PRINCIPLES.md rule 6).
+// Read-only. Its write counterpart is roost_keys, and it is a keystroke path, not
+// a second prompt: the pane is the user's live terminal, so both the workspace
+// gate and the closed key-name set apply (docs/PRINCIPLES.md rule 6).
 roost_response roost_screen(const char *base, const char *token, const char *agent,
                             const char *id, long lines,
                             bool (*cancelled)(void *), void *context);
+// roost_keys types into the pane the screen read just showed: POST
+// <base>/api/v1/agents/{agent}/sessions/{id}/keys with
+// {"text": …, "keys": […]}, where `keys` is already a JSON array of key names
+// (the window builds it from the closed set the runtime accepts, app/terminal
+// `keyBody`). A body that is not one, and a call with neither text nor keys, are
+// refused here as invalid_keys rather than sent as a request the hub will 400.
+// The answer is the screen after the keys landed, so the view can replace what
+// it shows without a second read.
+//
+// Nothing here takes over the user's terminal: this is one call, made because a
+// person pressed a button in a view that exists to do exactly that (D0 rule 6).
+roost_response roost_keys(const char *base, const char *token, const char *agent,
+                         const char *id, const char *text, const char *keys,
+                         bool (*cancelled)(void *), void *context);
 #endif

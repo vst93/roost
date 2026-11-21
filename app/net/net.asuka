@@ -56,8 +56,20 @@ pub native interface Transport {
   // three provenance facts beside the text, because a screen has no message
   // boundaries and inventing them would be a lie.
   //
-  // Read-only on purpose: there is no matching write. Typing into a pane is
-  // `send`, gated on the probe workspace, and this view must not become a
-  // second keystroke channel (docs/PRINCIPLES.md rule 6).
+  // Read-only on purpose: there is no matching write on this route. Typing into
+  // a pane is roost_keys below, or `send` when the goal is a whole turn.
   async fn screen(base: string, token: string, agent: string, id: string, lines: int) -> Response
+  // POST /api/v1/sessions/{id}/keys {"text": …, "keys": […]}: the write half of
+  // the terminal view (the experience axis' fourth item, docs/POSITIONING.md §1
+  // option A — the pane's own `send-keys`, wrapped, not a pty). `keys` is a JSON
+  // *array* the window builds (app/terminal `keyBody`) out of the closed set the
+  // runtime accepts; a body that is not one is refused before a request is made,
+  // because an invented key name would either be refused upstream or read as a
+  // combination nobody meant. The answer carries the screen after the keys
+  // landed, so the view replaces what it shows without a second read.
+  //
+  // This is not a second prompt channel: `send` starts a turn, this types into a
+  // prompt that already exists, and the adapter's workspace gate stands in front
+  // of both (docs/PRINCIPLES.md rule 6).
+  async fn keys(base: string, token: string, agent: string, id: string, text: string, keys: string) -> Response
 }

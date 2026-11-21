@@ -92,6 +92,25 @@ function answersOk(answers) {
   return answers.startsWith("{") && answers.endsWith("}");
 }
 
+// keysOk is the shape of a keystroke body's key list: a JSON array of short
+// names, the same rule the desktop transport applies (roostnet request_linux.c)
+// and the same set the runtime accepts (internal/agent/herdr namedKeys). An
+// unquoted name or an escape sequence is a client bug, and sending it would be
+// a body the hub refuses with a 400 this window then has to explain.
+function keysOk(keys) {
+  if (typeof keys !== "string" || keys.length < 2 || keys.length > 256) return false;
+  if (!keys.startsWith("[") || !keys.endsWith("]")) return false;
+  for (let i = 1; i + 1 < keys.length; i++) {
+    const c = keys[i];
+    if (c === '"' || c === "," || c === " ") continue;
+    if (c >= "a" && c <= "z") continue;
+    if (c >= "0" && c <= "9") continue;
+    if (c === "+" || c === "-" || c === "_") continue;
+    return false;
+  }
+  return true;
+}
+
 // request is one call: a timeout, the caller's cancellation, and the answer's
 // status and text. A redirect is reported as 302 (see the note at the top); a
 // network failure or a CORS refusal is "unreachable"; the deadline is "timeout".
@@ -278,8 +297,21 @@ function screen(signal, raw, token, agent, id, lines) {
     token, undefined, 10000);
 }
 
+function keys(signal, raw, token, agent, id, text, keys_json) {
+  const base_ = base(raw);
+  if (!tokenOk(token)) throw fail("invalid_token");
+  if (!segmentOk(agent)) throw fail("invalid_target");
+  if (!segmentOk(id)) throw fail("invalid_target");
+  if (!keysOk(keys_json)) throw fail("invalid_keys");
+  if (typeof text !== "string" || text.length > TEXT_LIMIT) throw fail("invalid_keys");
+  if (!text && keys_json === "[]") throw fail("invalid_keys");
+  return request(signal, "POST",
+    base_ + "/api/v1/agents/" + encodeURIComponent(agent) + "/sessions/" + encodeURIComponent(id) + "/keys",
+    token, JSON.stringify({ text, keys: JSON.parse(keys_json) }), 10000);
+}
+
 export function makeTransport() {
   return {
-    sessions, transcript, health, send, agents, events, approvals, approve, interrupt, clarify, value, screen,
+    sessions, transcript, health, send, agents, events, approvals, approve, interrupt, clarify, value, screen, keys,
   };
 }

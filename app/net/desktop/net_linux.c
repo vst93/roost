@@ -7,6 +7,9 @@
 // would look frozen while the answer is on its way.
 typedef struct {
     const char *base, *token, *agent, *id, *text, *choice;
+    // keys is the JSON array of key names the keystroke call carries, built by
+    // the window from the runtime's closed set (app/terminal `keyBody`).
+    const char *keys;
     long timeout_ms;
     long last_id, wait_ms;
     // lines bounds a screen read (0 = the hub's default); it travels to
@@ -33,6 +36,7 @@ static void run(void *opaque) {
     case 9: r = roost_clarify(q->base, q->token, q->id, q->text, cancelled, q->call); break;
     case 10: r = roost_value(q->base, q->token, q->id, q->text, cancelled, q->call); break;
     case 11: r = roost_screen(q->base, q->token, q->agent, q->id, q->lines, cancelled, q->call); break;
+    case 12: r = roost_keys(q->base, q->token, q->agent, q->id, q->text, q->keys, cancelled, q->call); break;
     default: r = roost_sessions(q->base, q->token, cancelled, q->call); break;
     }
     if (r.error) {
@@ -51,6 +55,7 @@ static void run(void *opaque) {
     else if (q->kind == 9) net_Transport_clarify_done(q->call, (net_Response){r.status, r.body});
     else if (q->kind == 10) net_Transport_value_done(q->call, (net_Response){r.status, r.body});
     else if (q->kind == 11) net_Transport_screen_done(q->call, (net_Response){r.status, r.body});
+    else if (q->kind == 12) net_Transport_keys_done(q->call, (net_Response){r.status, r.body});
     else net_Transport_sessions_done(q->call, (net_Response){r.status, r.body});
     free(q);
 }
@@ -190,10 +195,30 @@ static void screen(net_Transport *self, const char *base, const char *token,
     asuka_call_fail(call, &e);
 }
 
+// keys is the terminal's write half. It needs both halves of the address like
+// screen, plus a body (text and/or named keys) that request_linux.c validates
+// before any request is made.
+static void keys(net_Transport *self, const char *base, const char *token,
+                 const char *agent, const char *id, const char *text,
+                 const char *keys_json, asuka_call *call) {
+    (void)self;
+    request *q = malloc(sizeof *q);
+    if (q) {
+        *q = (request){.base = base, .token = token, .agent = agent, .id = id,
+                       .text = text, .keys = keys_json, .kind = 12, .call = call};
+        if (asuka_desktop_spawn(run, q)) return;
+        free(q);
+    }
+    asuka_error e = {0};
+    asuka_error_failed(&e, "roostnet", 0, "unreachable");
+    asuka_call_fail(call, &e);
+}
+
 static const net_Transport_vtable vt = {
     .sessions = sessions, .transcript = transcript, .health = health, .send = send,
     .agents = agents, .events_ = events, .approvals = approvals, .approve = approve,
     .interrupt = interrupt, .clarify = clarify, .value = value, .screen = screen,
+    .keys = keys,
 };
 net_Transport *net_make_Transport(asuka_error *err) {
     net_Transport *t = malloc(sizeof *t);

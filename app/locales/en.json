@@ -167,5 +167,12 @@
   "terminalStale": "stale",
   "pauseTerminal": "Pause",
   "resumeTerminal": "Resume",
-  "terminalRefreshFailed": "the last read failed: {reason}"
+  "terminalRefreshFailed": "the last read failed: {reason}",
+  "terminalTypingPlaceholder": "Type into the terminal…",
+  "terminalKeyEnter": "Enter",
+  "terminalKeyCtrlC": "Ctrl-C",
+  "terminalKeyEsc": "Esc",
+  "terminalKeyTab": "Tab",
+  "terminalKeysFailed": "the keystrokes did not land: {reason}",
+  "noKeys": "501 · This channel has no terminal to type into: it takes a conversation, not a keystroke."
 }

@@ -167,5 +167,12 @@
   "terminalStale": "陈旧",
   "pauseTerminal": "暂停",
   "resumeTerminal": "继续",
-  "terminalRefreshFailed": "上一次读取失败：{reason}"
+  "terminalRefreshFailed": "上一次读取失败：{reason}",
+  "terminalTypingPlaceholder": "在终端里输入…",
+  "terminalKeyEnter": "回车",
+  "terminalKeyCtrlC": "Ctrl-C",
+  "terminalKeyEsc": "Esc",
+  "terminalKeyTab": "Tab",
+  "terminalKeysFailed": "按键没有送进去：{reason}",
+  "noKeys": "501 · 这条通道没有可输入的终端：它接受的是会话，不是按键。"
 }

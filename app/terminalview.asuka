@@ -20,6 +20,13 @@ fn caveatWord(fragment: string) -> string {
   return fragment
 }
 
+/// The window's own shape of one keystroke call: the rules package takes five
+/// strings and a list (so it can be tested with no window and no hub), the view
+/// takes the connection and the target it already holds.
+async fn keysFor(connection: Connection, target: SessionTarget, text: string, keys: [string]) throws -> terminal.ScreenText {
+  return try await terminal.keys(connection.url, connection.token, target.agent, target.id, text, keys)
+}
+
 component TerminalView(connection: Connection, target: SessionTarget) {
   // One read, injected so the tests run without a hub (`asuka test` has no
   // network, docs/ASUKA-V2.md §3).
@@ -30,6 +37,14 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   // "do not follow" — the tests then drive every read by hand through Refresh,
   // which is the same path the button uses. Production never passes it.
   prop interval: int = terminal.pollMS
+  // Whether this channel takes keystrokes at all (the hub's `keys` bit, from
+  // /api/v1/agents). A channel can have a screen and no keys — reading it is
+  // still worth doing, and typing into it is not offered: a field whose only
+  // possible answer is 501 lies about the channel (D0 rule 8).
+  prop canType: bool = false
+  // One keystroke call, injected for the same reason the read is: `asuka test`
+  // has no network.
+  prop typeInto: async fn(Connection, SessionTarget, string, [string]) throws -> terminal.ScreenText = keysFor
   event back()
   // Named `shown`, not `screen`: the prop above is the reader, this is what it
   // returned. Two things called `screen` would make the task's assignment look
@@ -53,6 +68,38 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   // read one line of it should not have to close the view to keep it still.
   state paused = false
   state copied = false
+  // What has been typed into the pane but not sent, and what the last keystroke
+  // call said. The draft is kept on failure for the same reason the composer's
+  // is: a line a person typed is theirs, and losing it to a dropped connection
+  // is the one mistake a terminal view cannot make.
+  state draft = ""
+  state typing = false
+  state keysError = ""
+
+  // One keystroke call: `text` and `keys` land together, which is the runtime's
+  // own shape (herdr `pane.send_input`), so a line and its Enter cannot arrive
+  // separately. The answer is the screen *after* the keys landed, so the view
+  // shows what it did without waiting a poll.
+  async fn press(text: string, keys: [string]) {
+    if typing { return }
+    typing = true
+    keysError = ""
+    do {
+      shown = try await typeInto(connection, target, text, keys)
+      failures = 0
+      readError = ""
+      if !text.isEmpty() { draft = "" }
+      typing = false
+      return
+    } catch e {
+      // The hub's 501 is a fact about the channel, not a failed attempt: a
+      // person who retries it retries something that can never work.
+      var why = tr.terminalKeysFailed(reason: e.message)
+      if e.message == "no_keys" { why = tr.noKeys() }
+      keysError = why
+    }
+    typing = false
+  }
 
   // The read. `reloads` is bumped by the poll below and by the Refresh button,
   // so there is exactly one read path and one place a failure is recorded.
@@ -213,6 +260,106 @@ component TerminalView(connection: Connection, target: SessionTarget) {
         }
       }
     }
+    // The typing row: the write half of "the terminal is still there", drawn
+    // only where the hub said this channel takes keystrokes. One call per press,
+    // made because a person pressed it — the pane is their own live terminal and
+    // this view does not drive it on its own (docs/PRINCIPLES.md rule 6).
+    if canType {
+      Column {
+        width: 100%
+        align: .start
+        gap: 6
+        Row {
+          width: 100%
+          align: .center
+          gap: 8
+          // A line goes in with its Enter (two halves of one call), because a
+          // shell prompt waiting for a line has nothing to do with an agent
+          // turn: `send` would start one, and this prompt has no turn to start.
+          TextField {
+            bind text: draft
+            placeholder: tr.terminalTypingPlaceholder()
+            returnKey: .send
+            on submit { await press(draft, ["enter"]) }
+            grow: 1
+            minWidth: 160
+            minHeight: theme.hitMin()
+          }
+          icons.GlyphLabel(icons.send, if typing { tr.sendingLabel() } else { tr.sendLabel() }) {
+            prominent: true
+            hit: 48
+            disabled: typing
+            on press { await press(draft, ["enter"]) }
+          }
+        }
+        Row {
+          width: 100%
+          align: .center
+          gap: 8
+          wrap: true
+          // The four keys worth a button: a prompt wanting an Enter, an Esc to
+          // back out, a Tab to complete, and a Ctrl-C to get out of a stuck
+          // program. The set is the rules package's (`terminal.keyNames`), so a
+          // button here and a name the transport accepts cannot drift apart.
+          KeyChip(tr.terminalKeyEnter()) {
+            hit: 48
+            disabled: typing
+            on press { await press("", ["enter"]) }
+          }
+          KeyChip(tr.terminalKeyCtrlC()) {
+            hit: 48
+            disabled: typing
+            on press { await press("", ["ctrl+c"]) }
+          }
+          KeyChip(tr.terminalKeyEsc()) {
+            hit: 48
+            disabled: typing
+            on press { await press("", ["esc"]) }
+          }
+          KeyChip(tr.terminalKeyTab()) {
+            hit: 48
+            disabled: typing
+            on press { await press("", ["tab"]) }
+          }
+        }
+        if !keysError.isEmpty() {
+          Text(keysError) {
+            color: theme.palette.blocked
+            font: Font(size: 12)
+            lines: 3
+          }
+        }
+      }
+    }
+  }
+}
+
+/// One named key as a button.
+///
+/// A word, not a glyph: a key's name *is* text (Enter, Ctrl-C), and the icon set
+/// is line art with no keyboard rows — drawing `icons.terminal` on four keys
+/// would say "terminal" four times and name nothing. Monospace on purpose, so a
+/// key looks like the thing it types.
+component KeyChip(text: string) {
+  prop hit: float = 44
+  prop disabled: bool = false
+  event press
+  View {
+    role: .button
+    focusable: !disabled
+    disabled: disabled
+    label: text
+    tooltip: text
+    minHeight: hit
+    align: .center
+    padding: [0, 12]
+    radius: 8
+    background: theme.palette.panel
+    Text(text) {
+      font: Font(size: 12, family: "DejaVu Sans Mono")
+      color: if disabled { theme.palette.text3 } else { theme.palette.text }
+    }
+    on press { if !disabled { emit press } }
   }
 }
 
@@ -305,4 +452,109 @@ test "a first read that fails is a failure page, not a blank terminal" {
   app.expect("no_terminal")
   // And nothing else is invented: no caption about a screen that never arrived.
   app.expectNo(tr.terminalLive())
+}
+
+// ---- tests: typing, without a network and without a real pane ----
+//
+// The keystroke call is injected exactly like the read, so these run on the fake
+// host. They are the rules that decide what a person can do from this view and
+// what they are told when it does not work.
+
+test "a channel with no keystroke path draws no typing row" {
+  let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
+                               SessionTarget(id: "w1:p1", agent: "hermes", title: "s")) {
+    interval: 0
+    read: (_, _, _, _, _) => drawn(1)
+  })
+  await app.idle()
+  // Nothing to type into means no field: a field whose only possible answer is
+  // 501 is a control that lies about the channel (D0 rule 8).
+  app.expectNo(tr.terminalTypingPlaceholder())
+  app.expectNo(tr.terminalKeyEnter())
+}
+
+test "typing a line sends it with its Enter and shows the screen that came back" {
+  var typed = ""
+  var keys: [string] = []
+  let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
+                               SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")) {
+    interval: 0
+    canType: true
+    read: (_, _, _, _, _) => drawn(1)
+    typeInto: (_, _, text, k) => {
+      typed = text
+      keys = k
+      return terminal.ScreenText(text: "AFTER_KEYS", lines: 3, how: "screen")
+    }
+  })
+  await app.idle()
+  app.type("ls -la", into: tr.terminalTypingPlaceholder())
+  app.tap(tr.sendLabel())
+  await app.idle()
+  // A line and its Enter are one call: a shell prompt has no turn to start, so
+  // `send` is the wrong path and two calls would leave a half-typed line.
+  expect(typed == "ls -la")
+  expect(keys == ["enter"])
+  // The answer is the screen after the keys landed, so the view shows what it
+  // did without waiting a poll.
+  app.expect("AFTER_KEYS")
+}
+
+test "a named key goes in on its own" {
+  var typed = "untouched"
+  var keys: [string] = []
+  let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
+                               SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")) {
+    interval: 0
+    canType: true
+    read: (_, _, _, _, _) => drawn(1)
+    typeInto: (_, _, text, k) => {
+      typed = text
+      keys = k
+      return terminal.ScreenText(text: "STOPPED", lines: 3)
+    }
+  })
+  await app.idle()
+  app.tap(tr.terminalKeyCtrlC())
+  await app.idle()
+  // Ctrl-C is a keystroke, not a line: it carries no text, and carrying some
+  // would type a character nobody asked for.
+  expect(typed.isEmpty())
+  expect(keys == ["ctrl+c"])
+  app.expect("STOPPED")
+}
+
+test "a keystroke that does not land keeps what was typed and says why" {
+  let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
+                               SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")) {
+    interval: 0
+    canType: true
+    read: (_, _, _, _, _) => drawn(1)
+    typeInto: (_, _, _, _) => { throw Error("unavailable") }
+  })
+  await app.idle()
+  app.type("deploy --prod", into: tr.terminalTypingPlaceholder())
+  app.tap(tr.sendLabel())
+  await app.idle()
+  // The line is the person's, and a dropped call is not a reason to throw it
+  // away: the same rule the composer keeps.
+  app.expect("deploy --prod")
+  app.expect(tr.terminalKeysFailed(reason: "unavailable"))
+}
+
+test "a channel that cannot be typed into is stated, not retried" {
+  let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
+                               SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")) {
+    interval: 0
+    canType: true
+    read: (_, _, _, _, _) => drawn(1)
+    typeInto: (_, _, _, _) => { throw Error("no_keys") }
+  })
+  await app.idle()
+  app.tap(tr.terminalKeyEsc())
+  await app.idle()
+  // 501 is a fact about the channel (it has no keys to give), so the sentence
+  // says that instead of asking a person to retry a thing that cannot work.
+  app.expect(tr.noKeys())
+  app.expectNo(tr.terminalKeysFailed(reason: "no_keys"))
 }

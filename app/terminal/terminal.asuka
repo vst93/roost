@@ -156,6 +156,98 @@ pub fn follow(paused: bool, failures: int) -> Follow {
   return .live
 }
 
+// --- typing into the pane ---------------------------------------------------
+//
+// The write half of the same feature: read what the program painted, then type
+// into it (2026-11-21 decision A — herdr's own `send-keys`, wrapped; no pty, no
+// attach). The rules here are the two things a client must not get wrong: which
+// key names may be offered at all, and what an answer means.
+
+/// The key names this window offers, in the order the view draws them.
+///
+/// Closed, and a subset of what the runtime accepts
+/// (internal/agent/herdr's namedKeys). Closed because the runtime reads a name
+/// as a key *combination*: an unknown word either gets refused upstream or, far
+/// worse, is interpreted as something else — "ctrl+alt+f2" arriving as a
+/// keystroke nobody meant is exactly the remote control roost does not do.
+/// Growing it is a one-line change here, and a test pins the set.
+pub let keyNames = ["enter", "ctrl+c", "esc", "tab"]
+
+/// A JSON array of key names, or "" when one of them is not in `keyNames`.
+///
+/// "" on purpose rather than a thrown error: the transports refuse any body
+/// that is not an array of names (roostnet's `keys_ok`, app/net/web `keysOk`),
+/// so a caller that invents a name is stopped before a request is made, and the
+/// failing case has one shape in one place.
+pub fn keyBody(keys: [string]) -> string {
+  var body = "["
+  for k in keys {
+    var known = false
+    for name in keyNames { if name == k { known = true } }
+    if !known { return "" }
+    if body.count() > 1 { body = body + "," }
+    body = body + "\"" + k + "\""
+  }
+  return body + "]"
+}
+
+struct KeysPage {
+  screen: ScreenPage? = none
+}
+
+fn fromPage(page: ScreenPage) throws -> ScreenText {
+  // A body with no `text` key at all is not "the program printed nothing": the
+  // hub always writes the key, so its absence means this is not a roost hub.
+  let text = page.text ?? throw Error("invalid")
+  return ScreenText(
+    text: text,
+    lines: page.lines ?? 0,
+    how: page.how ?? "",
+    complete: page.complete,
+    why: page.why ?? "",
+  )
+}
+
+/// Type into one session's terminal over the hub and answer the screen it left
+/// behind.
+///
+/// `text` and `keys` land in one call, which is herdr's own shape
+/// (`pane.send_input`): a line and its Enter arrive together, so a failed
+/// second call cannot leave a half-typed line on the user's prompt. The answer
+/// is the screen after the keys landed, so the view replaces what it shows
+/// without a second read — and without the second read's window where the
+/// screen on display is older than the keystroke.
+///
+/// 501 is a real answer (this channel has no terminal to type into), not a
+/// swallowed error: a view that treated it as a network failure would tell a
+/// person to retry a thing that can never work.
+pub async fn keys(url: string, token: string, agent: string, id: string, text: string, keys: [string]) throws -> ScreenText {
+  // A stable identifier, not a sentence: the caller has its own catalog.
+  if url.isEmpty() || token.isEmpty() { throw Error("idle") }
+  let body = keyBody(keys)
+  if body.isEmpty() { throw Error("invalid_keys") }
+  let transport = try net.Transport()
+  let response = try await transport.keys(url, token, agent, id, text, body)
+  if response.status == 401 { throw Error("unauthorized") }
+  if response.status == 404 { throw Error("no_session") }
+  if response.status == 501 { throw Error("no_keys") }
+  if response.status == 400 { throw Error("invalid_keys") }
+  if response.status == 503 { throw Error("unavailable") }
+  if response.status >= 300 && response.status < 400 { throw Error("redirect") }
+  if response.status != 200 { throw Error("http:{response.status}") }
+  var page = KeysPage()
+  do { page = try json.decode<KeysPage>(response.body) }
+  catch { throw Error("invalid") }
+  return try fromPage(page.screen ?? throw Error("invalid"))
+}
+
+/// Which of the offered keys a view draws. It is `keyNames` and nothing else, so
+/// the buttons a person presses and the names the transport accepts cannot
+/// drift apart.
+pub fn offeredKeys() -> [string] {
+  return keyNames
+}
+
 // --- tests -----------------------------------------------------------------
 // What a person sees is decided here, so each rule has a case. They run on the
 // fake host with no hub and no catalog (`asuka test app/terminal`).
@@ -221,4 +313,33 @@ test "joining one fragment is that fragment, and none is the empty string" {
   expect(join(["a"]) == "a")
   expect(join([]) == "")
   expect(join(["a", "b"]) == "a · b")
+}
+
+// --- typing: what may be offered, and what a body looks like ---------------
+
+test "a keystroke body is a JSON array of the names the runtime accepts" {
+  expect(keyBody([]) == "[]")
+  expect(keyBody(["enter"]) == "[\"enter\"]")
+  // A line and its Enter are one call, so this is the shape the view sends:
+  // two names, in the order they should land.
+  expect(keyBody(["ctrl+c", "tab"]) == "[\"ctrl+c\",\"tab\"]")
+}
+
+test "an invented key name is refused, not passed on" {
+  // The runtime reads a name as a key *combination*, so an unknown word either
+  // gets refused upstream or is interpreted as something nobody meant. The
+  // body is empty for those, which is what every transport refuses.
+  expect(keyBody(["ctrl+alt+f2"]).isEmpty())
+  expect(keyBody(["enter", "rm -rf"]).isEmpty())
+  expect(keyBody([""]).isEmpty())
+}
+
+test "every key the view offers can be named in a body" {
+  // Pins the two halves together: a button drawn from `keyNames` that the
+  // transport would refuse is a button that cannot work.
+  let body = keyBody(offeredKeys())
+  expect(!body.isEmpty())
+  expect(offeredKeys().count() >= 4)
+  expect(body.count() > 2)
+  expect(body.hasPrefix("[") && body.hasSuffix("]"))
 }

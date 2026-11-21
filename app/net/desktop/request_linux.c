@@ -140,6 +140,7 @@ enum {
     KIND_SESSIONS = 0, KIND_TRANSCRIPT = 1, KIND_HEALTH = 2, KIND_SEND = 3,
     KIND_AGENTS = 4, KIND_EVENTS = 5, KIND_APPROVALS = 6, KIND_APPROVE = 7,
     KIND_INTERRUPT = 8, KIND_CLARIFY = 9, KIND_VALUE = 10, KIND_SCREEN = 11,
+    KIND_KEYS = 12,
 };
 
 // EVENT_WAIT_MAX_MS bounds one events connection. A batch is a connection, so
@@ -169,8 +170,31 @@ static bool answers_ok(const char *answers) {
     return true;
 }
 
+// keys_ok is the shape of a keystroke body's key list: a JSON array of short
+// names ([a-z0-9+_-]) and nothing else. The window builds it from the set the
+// runtime accepts (internal/agent/herdr's namedKeys), so a caller that hands
+// this an object, a bare word or a raw escape sequence is a client bug — and an
+// unquoted name would go out as a body the hub cannot read.
+static bool keys_ok(const char *keys) {
+    if (!keys) return false;
+    size_t n = strlen(keys);
+    if (n < 2 || n > 256) return false;
+    if (keys[0] != '[' || keys[n - 1] != ']') return false;
+    for (size_t i = 1; i + 1 < n; i++) {
+        char c = keys[i];
+        if (c == '"' || c == ',' || c == ' ') continue;
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) continue;
+        if (c == '+' || c == '-' || c == '_') continue;
+        return false;
+    }
+    return true;
+}
+
 typedef struct {
     const char *base, *token, *agent, *id, *text, *choice;
+    // keys is a JSON array of key names, already built and validated by the
+    // caller's own set (app/terminal `keyBody`); only roost_keys reads it.
+    const char *keys;
     int kind;
     long timeout_ms;
     long last_id, wait_ms;
@@ -229,6 +253,32 @@ static roost_response exchange(const call_args *q,
         snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/agents/%s/sessions/%s/screen",
                  (int)n, path, escaped_agent, escaped_id);
         if (q->lines > 0) snprintf(query, sizeof query, "lines=%ld", q->lines);
+    } else if (q->kind == KIND_KEYS) {
+        // The write half of the terminal view: text and/or named keys, into the
+        // pane the screen read just showed. Both halves of the route are
+        // mandatory for the same reason /screen's are — a keystroke with no
+        // agent would be a guess about which runtime's pane was meant.
+        result.error = "invalid_target";
+        if (!segment_ok(q->agent) || !segment_ok(q->id)) goto done;
+        escaped_agent = curl_easy_escape(NULL, q->agent, 0);
+        escaped_id = curl_easy_escape(NULL, q->id, 0);
+        if (!escaped_agent || !escaped_id) goto done;
+        snprintf(endpoint, sizeof endpoint,
+                 "%.*s/api/v1/agents/%s/sessions/%s/keys",
+                 (int)n, path, escaped_agent, escaped_id);
+        result.error = "invalid_keys";
+        if (!keys_ok(q->keys)) goto done;
+        if (!q->text || strlen(q->text) > TEXT_LIMIT) goto done;
+        // A call with neither half is not a keystroke: the hub answers 400 for
+        // it, and a button that sends an empty call is a button that looks like
+        // it typed something when it did not.
+        if (!*q->text && !strcmp(q->keys, "[]")) goto done;
+        quoted = json_escape(q->text);
+        if (!quoted) goto done;
+        size_t need = strlen(quoted) + strlen(q->keys) + 32;
+        payload = malloc(need);
+        if (!payload) goto done;
+        snprintf(payload, need, "{\"text\":\"%s\",\"keys\":%s}", quoted, q->keys);
     } else if (q->kind == KIND_INTERRUPT) {
         // The stop is a write with no body. The hub's route is the session's
         // own, so the id is segment-checked like every other id.
@@ -480,6 +530,13 @@ roost_response roost_screen(const char *base, const char *token, const char *age
                             bool (*cancelled)(void *), void *context) {
     call_args q = {.base = base, .token = token, .agent = agent, .id = id,
                    .kind = KIND_SCREEN, .lines = lines < 0 ? 0 : lines};
+    return exchange(&q, cancelled, context);
+}
+roost_response roost_keys(const char *base, const char *token, const char *agent,
+                         const char *id, const char *text, const char *keys,
+                         bool (*cancelled)(void *), void *context) {
+    call_args q = {.base = base, .token = token, .agent = agent, .id = id,
+                   .text = text, .keys = keys, .kind = KIND_KEYS};
     return exchange(&q, cancelled, context);
 }
 roost_response roost_send(const char *base, const char *token,

@@ -38,6 +38,12 @@ struct AgentInfo {
   // read (internal/hub CapTerminal). Without it there is no "Terminal" switch,
   // because a button that can only 501 lies about the channel (D0 rule 8).
   terminal: bool? = none
+  // The fourth tri-state bit: whether this channel's terminal takes keystrokes
+  // (internal/hub CapKeys). Reading a screen and typing into it are two bits
+  // because they are two facts: a runtime can show a screen and refuse input,
+  // and a typing field that could only 501 would be a control that lies about
+  // the channel (D0 rule 8).
+  keys: bool? = none
   runtime: string = ""
   error: string = ""
 }
@@ -96,6 +102,21 @@ pub fn terminalFrom(list: [AgentInfo], name: string) -> Writable {
     if a.name != name { continue }
     if !a.error.isEmpty() { return .unknown(reason: a.error) }
     let can = a.terminal ?? false
+    return if can { .yes } else { .no }
+  }
+  return .unknown(reason: tr.channelUnknown(agent: name))
+}
+
+/// Whether `name` takes keystrokes into its terminal, from what the hub said.
+///
+/// The same tri-state as the other three bits, and the same rule: a bit the hub
+/// did not send is not `true` — nobody asked that adapter, so the window draws
+/// no typing row rather than one that fails.
+pub fn keysFrom(list: [AgentInfo], name: string) -> Writable {
+  for a in list {
+    if a.name != name { continue }
+    if !a.error.isEmpty() { return .unknown(reason: a.error) }
+    let can = a.keys ?? false
     return if can { .yes } else { .no }
   }
   return .unknown(reason: tr.channelUnknown(agent: name))
