@@ -58,6 +58,16 @@ pub fn hitMin() -> float {
 /// desktop help would be two different stories about the same window.
 pub fn compact() -> bool = environment().widthClass == .compact
 
+/// Whether the window has room for two panes: the session list on the left and
+/// the transcript beside it, both on screen at once.
+///
+/// This is a *width*, not `compact()`: the two-pane layout needs about 720
+/// points to keep a 340-point list and a readable transcript, and the compact
+/// class ends at 600 — between the two a 640-point window is neither a phone
+/// nor wide enough for two columns, and it gets one screen at a time with a
+/// Back button. A phone (a compact width class) is always one screen.
+pub fn split() -> bool = environment().width >= 720
+
 /// One of the three glass layers (contract §2.1): L1 panes, L2 cards, L3 liquid.
 ///
 /// Asuka exposes the platform's *named* materials, not a blur radius, and on

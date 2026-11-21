@@ -192,6 +192,110 @@ component SessionRow(s: Session, runtime: string = "") {
   }
 }
 
+/// The first-run / offline form: the two fields and the one button, on their
+/// own, so the left column and the phone's single screen draw the same thing.
+/// It is a component rather than a block inside Roost because both layouts put
+/// it somewhere different: under the list on a phone, in the right-hand pane on
+/// a desk where the list has nothing to show.
+component ConnectForm {
+  prop url: string = ""
+  prop token: string = ""
+  event urlChange(url: string)
+  event tokenChange(token: string)
+  event connect()
+  Column {
+    width: 100%
+    align: .start
+    gap: 8
+    TextField { bind text: url; placeholder: "https://hub.example.com"; keyboard: .url; width: 100%; minHeight: theme.hitMin() }
+    // The same sentence the settings sheet gives, from the same fact: on a
+    // phone `http://` reaches only the device itself, so this window's
+    // "use http://127.0.0.1 locally" would be a promise it cannot keep.
+    Text(if theme.compact() { tr.urlHelpPhone() } else { tr.urlHelp() }) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+    Text(tr.token()) { font: .headline; color: theme.palette.text }
+    TextField { bind text: token; secure: true; width: 100%; minHeight: theme.hitMin() }
+    Text(tr.tokenHelp()) { font: Font(size: 12); color: theme.palette.text2; lines: 2 }
+    Button(tr.connect()) {
+      variant: .filled
+      minHeight: theme.hitMin()
+      on press { emit connect() }
+    }
+  }
+}
+
+/// The sessions: a count line and the list, or what the last read said instead.
+/// Shared by the left column of the split layout and the phone's one screen.
+component SessionPane {
+  prop page: Loading<[Session]>
+  prop channels: Loading<[AgentInfo]>
+  event open(t: SessionTarget)
+  Column {
+    width: 100%
+    grow: 1
+    gap: 10
+    align: .start
+    // The one sentence about where these rows come from, in both layouts: a
+    // list with no such line is a list a person has to guess the source of.
+    Text(tr.subtitle()) { color: theme.palette.text2; lines: 3 }
+    Text(tr.heading()) { font: .title; color: theme.palette.text }
+    match page {
+      .pending => Text(tr.pending()) { color: theme.palette.text2 }
+      .failed(e) => Column {
+        width: 100%
+        align: .start
+        gap: 8
+        Text(tr.offline()) { font: .headline; color: theme.palette.blocked }
+        Text(e.message) { lines: 4; color: theme.palette.text }
+      }
+      .ready(rows) => Column {
+        width: 100%
+        grow: 1
+        gap: 10
+        align: .start
+        Text(tr.connected(count: "{rows.count()}")) { color: theme.palette.text2 }
+        match channels {
+          .ready(agents) => SessionList(rows, channelsOf(rows: rows, agents: agents)) {
+            on open(t) { emit open(t) }
+          }
+          _ => SessionList(rows, []) { on open(t) { emit open(t) } }
+        }
+      }
+    }
+  }
+}
+
+/// The right-hand pane before a session is picked. What it says depends on why
+/// nothing is open: a hub that never answered gets the form to point at one,
+/// and a hub that answered gets one sentence about the list beside it. An empty
+/// grey rectangle would leave a person guessing which of the two it is.
+component DeskPlaceholder {
+  prop page: Loading<[Session]>
+  Column {
+    width: 100%
+    grow: 1
+    gap: 14
+    align: .start
+    match page {
+      .ready(_) => Column {
+        width: 100%
+        align: .start
+        gap: 8
+        Text(tr.pickOne()) { font: .title; color: theme.palette.text }
+        Text(tr.pickOneHelp()) { color: theme.palette.text2; lines: 3 }
+      }
+      .pending => Text(tr.pending()) { color: theme.palette.text2 }
+      .failed(e) => Column {
+        width: 100%
+        align: .start
+        gap: 8
+        Text(tr.offline()) { font: .headline; color: theme.palette.blocked }
+        Text(e.message) { lines: 4; color: theme.palette.text }
+        Text(tr.fixHint()) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+      }
+    }
+  }
+}
+
 component Roost {
   prop loader: async fn(Connection) throws -> [Session] = sessions
   // The saved document, read once as the window opens. Everything below starts
@@ -230,6 +334,13 @@ component Roost {
   // these catalogs (app/locale.asuka decides which of the two it is).
   effect { i18n.setLocale(locale.id) }
 
+  // One button, one meaning: the same address re-reads the hub, a new one
+  // re-points the connection (and the load follows it).
+  fn connect() {
+    let next = Connection(url: draftURL.trim(), token: draftToken.trim())
+    if next == connection { page.reload() } else { connection = next }
+  }
+
   Column {
     style: theme.window
     width: 100%
@@ -262,54 +373,63 @@ component Roost {
           showSettings = false
         }
       }
-    } else if !selected.id.isEmpty() {
-      TranscriptPane(connection, selected) { on back { selected = SessionTarget(id: "", agent: "", title: "") } }
-    } else {
-      Text(tr.subtitle()) { color: theme.palette.text2 }
-      Text(tr.url()) { font: .headline; color: theme.palette.text }
-      TextField { bind text: draftURL; placeholder: "https://hub.example.com"; keyboard: .url; width: 100%; minHeight: theme.hitMin() }
-      // The same sentence the settings sheet gives, from the same fact: on a
-      // phone `http://` reaches only the device itself, so this window's
-      // "use http://127.0.0.1 locally" would be a promise it cannot keep.
-      Text(if theme.compact() { tr.urlHelpPhone() } else { tr.urlHelp() }) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
-      Text(tr.token()) { font: .headline; color: theme.palette.text }
-      TextField { bind text: draftToken; secure: true; width: 100%; minHeight: theme.hitMin() }
-      Text(tr.tokenHelp()) { font: Font(size: 12); color: theme.palette.text2; lines: 2 }
-      Button(tr.connect()) {
-        variant: .filled
-        minHeight: theme.hitMin()
-        on press {
-          let next = Connection(url: draftURL.trim(), token: draftToken.trim())
-          if next == connection { page.reload() } else { connection = next }
-        }
-      }
-      Text(tr.heading()) { font: .title; color: theme.palette.text }
-      match page {
-        .pending => Text(tr.pending()) { color: theme.palette.text2 }
-        .failed(e) => Column {
-          width: 100%
+    } else if theme.split() {
+      // Two panes: the list stays where it is while the transcript is read, so
+      // picking a second session is one click, not a round trip through Back.
+      // The list is the window's own column at a fixed width — a list that
+      // grows with the window would leave the transcript the narrower half on
+      // a wide screen.
+      Row {
+        width: 100%
+        grow: 1
+        gap: 16
+        align: .start
+        Column {
+          style: theme.pane
+          width: 340
+          shrink: 0
+          height: 100%
+          padding: 14
+          gap: 12
           align: .start
-          gap: 8
-          Text(tr.offline()) { font: .headline; color: theme.palette.blocked }
-          Text(e.message) { lines: 4; color: theme.palette.text }
+          SessionPane { page: page; channels: caps; on open(t) { selected = t } }
         }
-        .ready(rows) => Column {
+        Column {
           width: 100%
           grow: 1
-          gap: 10
+          height: 100%
+          gap: 12
           align: .start
-          Text(tr.connected(count: "{rows.count()}")) { color: theme.palette.text2 }
-          match caps {
-            .ready(agents) => SessionList(rows, channelsOf(rows: rows, agents: agents)) {
-              on open(t) { selected = t }
+          if selected.id.isEmpty() {
+            DeskPlaceholder { page: page }
+            ConnectForm {
+              url: draftURL
+              token: draftToken
+              on urlChange(u) { draftURL = u }
+              on tokenChange(t) { draftToken = t }
+              on connect { connect() }
             }
-            _ => SessionList(rows, []) { on open(t) { selected = t } }
+          } else {
+            TranscriptPane(connection, selected) { on back { selected = SessionTarget(id: "", agent: "", title: "") } }
           }
         }
       }
+    } else if !selected.id.isEmpty() {
+      TranscriptPane(connection, selected) { on back { selected = SessionTarget(id: "", agent: "", title: "") } }
+    } else {
+      Text(tr.url()) { font: .headline; color: theme.palette.text }
+      ConnectForm {
+        url: draftURL
+        token: draftToken
+        on urlChange(u) { draftURL = u }
+        on tokenChange(t) { draftToken = t }
+        on connect { connect() }
+      }
+      SessionPane { page: page; channels: caps; on open(t) { selected = t } }
     }
   }
 }
+
 app {
   Window { title: "roost"; width: 900; height: 900; Roost() }
 }
