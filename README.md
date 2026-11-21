@@ -6,7 +6,7 @@
 
 <div align="center">
 
-An Alma-style client with Hermes by default; the positioning requires both herdr runtimes.
+An Alma-style client with Hermes by default and both herdr runtimes: **needs you first → open the chat → answer in a tap → back to the real terminal**, built on desktop first.
 
 **English** · **[中文](#中文)**
 
