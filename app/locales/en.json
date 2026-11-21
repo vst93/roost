@@ -161,5 +161,11 @@
   "noticeSudo": "a sudo prompt is waiting",
   "noticeSecret": "a secret is asked for",
   "noticeBlocked": "waiting for you",
-  "noticeOther": "a request is waiting"
+  "noticeOther": "a request is waiting",
+  "terminalLive": "live",
+  "terminalPaused": "paused",
+  "terminalStale": "stale",
+  "pauseTerminal": "Pause",
+  "resumeTerminal": "Resume",
+  "terminalRefreshFailed": "the last read failed: {reason}"
 }

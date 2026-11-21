@@ -161,5 +161,11 @@
   "noticeSudo": "有一个 sudo 提示在等你",
   "noticeSecret": "在问一个密钥",
   "noticeBlocked": "在等你处理",
-  "noticeOther": "有一个请求在等你"
+  "noticeOther": "有一个请求在等你",
+  "terminalLive": "实时",
+  "terminalPaused": "已暂停",
+  "terminalStale": "陈旧",
+  "pauseTerminal": "暂停",
+  "resumeTerminal": "继续",
+  "terminalRefreshFailed": "上一次读取失败：{reason}"
 }

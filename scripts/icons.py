@@ -55,6 +55,8 @@ ICONS = [
     ('close',              'close',            'dismiss'),
     ('settings',           'setting',          'the settings screen'),
     ('terminal',           'terminal',         'a tool result, and the terminal itself'),
+    ('pause',              'pause',            'stop following the pane'),
+    ('play',               'play',             'follow the pane again'),
     ('folder',             'folder',           'a working directory'),
     ('connection',         'connection',       'the Connection group'),
     ('robot',              'robot',            'the Hermes group: what roostd starts turns on'),

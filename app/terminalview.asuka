@@ -24,6 +24,12 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   // One read, injected so the tests run without a hub (`asuka test` has no
   // network, docs/ASUKA-V2.md §3).
   prop read: async fn(string, string, string, string, int) throws -> terminal.ScreenText = terminal.screen
+  // How often the view reads the screen again. Injected for the same reason the
+  // read is: `asuka test` advances its clock only when nothing else can run, so
+  // an endless poll under the fake host is a test that never settles. Zero means
+  // "do not follow" — the tests then drive every read by hand through Refresh,
+  // which is the same path the button uses. Production never passes it.
+  prop interval: int = terminal.pollMS
   event back()
   // Named `shown`, not `screen`: the prop above is the reader, this is what it
   // returned. Two things called `screen` would make the task's assignment look
@@ -39,18 +45,48 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   let caveat = terminal.join(terminal.caveats(drawn).map(c => caveatWord(c)))
   state readError = ""
   state reloads = 0
+  // How many reads in a row have failed. It is what makes the caption say
+  // `stale` instead of `live` while the last good screen is still on display.
+  state failures = 0
+  // Following can be stopped: a screen that redraws every second (a progress
+  // bar, a build log) is unreadable while it moves, and the person who wants to
+  // read one line of it should not have to close the view to keep it still.
+  state paused = false
   state copied = false
 
+  // The read. `reloads` is bumped by the poll below and by the Refresh button,
+  // so there is exactly one read path and one place a failure is recorded.
   task(target.id, reloads) {
     do {
       shown = try await read(connection.url, connection.token, target.agent, target.id, 0)
       readError = ""
+      failures = 0
     } catch e {
-      // A failed read removes what was shown: a stale screen under a failure
-      // message reads as the current one.
-      shown = none
+      // A screen that was there a moment ago is still the last thing the
+      // program painted, so a failed *re-read* keeps it and says so in the
+      // caption instead of blanking the view. Only a failure with nothing on
+      // screen yet is a failure page — with a poll behind this, blanking on
+      // one dropped read would strobe a working terminal.
+      failures = failures + 1
       readError = e.message
     }
+  }
+
+  // Follow the screen for as long as this view is open. The task stops with the
+  // component (and with a pause), so no connection and no timer outlives the
+  // view that asked for them.
+  task(target.id, paused) {
+    while interval > 0 && !paused {
+      await sleep(interval * 1ms)
+      reloads = reloads + 1
+    }
+  }
+
+  let status = terminal.follow(paused, failures)
+  let statusWord = match status {
+    .live => tr.terminalLive()
+    .paused => tr.terminalPaused()
+    .stale => tr.terminalStale()
   }
 
   Column {
@@ -67,6 +103,21 @@ component TerminalView(connection: Connection, target: SessionTarget) {
         tint: theme.palette.text2
         textTint: theme.palette.text
         on press { emit back() }
+      }
+      // Pause takes the word *and* the glyph, in the same slot: following is
+      // one thing to flip, and two buttons that do the same thing do not fit a
+      // row that also has to hold Back, Refresh and Copy on a narrow window.
+      icons.GlyphLabel(if paused { icons.play } else { icons.pause },
+                       if paused { tr.resumeTerminal() } else { tr.pauseTerminal() }) {
+        hit: 48
+        tint: if paused { theme.palette.accent } else { theme.palette.text2 }
+        textTint: theme.palette.text
+        on press {
+          paused = !paused
+          // One read on the way out, so the screen a person froze is the one
+          // they resume from rather than one two seconds old.
+          if !paused { reloads = reloads + 1 }
+        }
       }
       icons.GlyphLabel(icons.refresh, tr.refreshTerminal()) {
         hit: 48
@@ -102,7 +153,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
       color: theme.palette.text3
       lines: 1
     }
-    if !readError.isEmpty() {
+    if !readError.isEmpty() && shown == none {
       Column {
         width: 100%
         align: .start
@@ -119,7 +170,21 @@ component TerminalView(connection: Connection, target: SessionTarget) {
           grow: 1
           gap: 8
           align: .start
-          Text(if drawn.lines > 0 { tr.terminalCaption(lines: "{drawn.lines}") } else { tr.terminalCaptionShort() }) {
+          // A re-read that failed says so *above* the screen it did not
+          // replace: the text below is the last thing the program painted, and
+          // the caption's `stale` word is what keeps that from reading as now.
+          if !readError.isEmpty() {
+            Text(tr.terminalRefreshFailed(reason: readError)) {
+              color: theme.palette.blocked
+              font: Font(size: 12)
+              lines: 2
+            }
+          }
+          Text(if drawn.lines > 0 {
+                 tr.terminalCaption(lines: "{drawn.lines}") + " · " + statusWord
+               } else {
+                 tr.terminalCaptionShort() + " · " + statusWord
+               }) {
             color: theme.palette.text2
             font: Font(size: 12)
             lines: 1
@@ -149,4 +214,95 @@ component TerminalView(connection: Connection, target: SessionTarget) {
       }
     }
   }
+}
+
+// ---- tests: following the screen, without a network ----
+//
+// The read is injected, so these run on the fake host. `interval: 0` is the
+// same "not following" the Pause button produces, which is what lets a test
+// drive the reads by hand through the Refresh path.
+
+fn drawn(n: int) -> terminal.ScreenText =
+  terminal.ScreenText(text: "TICK {n}", lines: 40, how: "screen", complete: true)
+
+test "a failed re-read keeps the screen and says it is stale" {
+  var reads = 0
+  let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
+                               SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")) {
+    interval: 0
+    read: (_, _, _, _, _) => {
+      reads = reads + 1
+      if reads > 1 { throw Error("unavailable") }
+      return drawn(reads)
+    }
+  })
+  await app.idle()
+  app.expect("TICK 1")
+  app.tap(tr.refreshTerminal())
+  await app.idle()
+  // The text is still the last thing the program painted, and the caption says
+  // it is not current — blanking it would throw away the only copy on screen.
+  app.expect("TICK 1")
+  app.expect(tr.terminalCaption(lines: "40") + " · " + tr.terminalStale())
+  app.expect(tr.terminalRefreshFailed(reason: "unavailable"))
+  app.expectNo(tr.terminalFailed())
+}
+
+test "pressing pause stops following and the caption says so" {
+  var reads = 0
+  let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
+                               SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")) {
+    interval: 0
+    read: (_, _, _, _, _) => {
+      reads = reads + 1
+      return drawn(reads)
+    }
+  })
+  await app.idle()
+  app.expect(tr.terminalCaption(lines: "40") + " · " + tr.terminalLive())
+  app.tap(tr.pauseTerminal())
+  await app.idle()
+  app.expect(tr.terminalCaption(lines: "40") + " · " + tr.terminalPaused())
+  app.expect(tr.resumeTerminal())
+  app.expectNo(tr.terminalLive())
+  // A press while paused is the person asking for one read, not for following.
+  let before = reads
+  app.tap(tr.refreshTerminal())
+  await app.idle()
+  expect(reads == before + 1)
+  expect(app.texts().joined(separator: " ").contains(tr.terminalPaused()))
+}
+
+test "resuming reads once, so the screen is not one poll old" {
+  var reads = 0
+  let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
+                               SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")) {
+    interval: 0
+    read: (_, _, _, _, _) => {
+      reads = reads + 1
+      return drawn(reads)
+    }
+  })
+  await app.idle()
+  app.tap(tr.pauseTerminal())
+  await app.idle()
+  let before = reads
+  app.tap(tr.resumeTerminal())
+  await app.idle()
+  expect(reads == before + 1)
+  app.expect(tr.terminalCaption(lines: "40") + " · " + tr.terminalLive())
+  app.expect("TICK {reads}")
+}
+
+test "a first read that fails is a failure page, not a blank terminal" {
+  let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
+                               SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")) {
+    interval: 0
+    read: (_, _, _, _, _) => { throw Error("no_terminal") }
+  })
+  await app.idle()
+  app.expect(tr.terminalFailed())
+  app.expect("no_terminal")
+  // And nothing else is invented: no caption about a screen that never arrived.
+  app.expectNo(tr.terminalLive())
 }
