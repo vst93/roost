@@ -97,7 +97,13 @@ have keytool || die "no keytool: it ships with a JDK"
 have unzip || die "no unzip"
 have zip || die "no zip"
 
-version=$(sed -n 's/.*"version"[ \t]*:[ \t]*"\([0-9A-Za-z.+-]*\)".*/\1/p' "$repo/app/asuka.json" 2>/dev/null | head -1)
+# Asuka v0.2 moved the app's metadata from asuka.json to asuka.toml (M170-R1
+# deleted the JSON). Read the TOML first and fall back to the old JSON so a
+# checkout from before the rewrite still names its APK the same way.
+version=$(sed -n 's/^[ \t]*version[ \t]*=[ \t]*"\([0-9A-Za-z.+-]*\)".*/\1/p' "$repo/app/asuka.toml" 2>/dev/null | head -1)
+if [ -z "$version" ]; then
+	version=$(sed -n 's/.*"version"[ \t]*:[ \t]*"\([0-9A-Za-z.+-]*\)".*/\1/p' "$repo/app/asuka.json" 2>/dev/null | head -1)
+fi
 version=${version:-0.0.1}
 
 check() {
