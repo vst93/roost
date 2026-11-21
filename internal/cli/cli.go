@@ -86,6 +86,8 @@ func Run(args []string) error {
 		return cmdSearch(ctx, rest)
 	case "screen":
 		return cmdScreen(ctx, rest)
+	case "keys":
+		return cmdKeys(ctx, rest)
 	case "send":
 		return cmdSend(ctx, rest)
 	case "approvals":

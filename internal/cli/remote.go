@@ -196,6 +196,46 @@ func screenViaHub(ctx context.Context, hf hubFlags, name, cmd, id string, lines 
 	return emit(v)
 }
 
+// keysViaHub is `roostd keys --hub`: keystrokes into the pane the hub's screen
+// read shows. The workspace gate stays on the serving side (--probe-workspace on
+// `roostd serve`) — the command refuses the flag outright rather than sending
+// one the hub would ignore, so a caller cannot come to believe they chose it.
+func keysViaHub(ctx context.Context, hf hubFlags, name, id, text string, keys []string) error {
+	prefix, err := hubPrefix(name, "keys")
+	if err != nil {
+		return err
+	}
+	body, err := json.Marshal(struct {
+		Text string   `json:"text,omitempty"`
+		Keys []string `json:"keys,omitempty"`
+	}{Text: text, Keys: keys})
+	if err != nil {
+		return fmt.Errorf("keys: encode body: %w", err)
+	}
+	path := prefix + "/sessions/" + url.PathEscape(id) + "/keys"
+	answer, err := hubCall(ctx, hf.url, hubToken(hf.token), http.MethodPost, path, body)
+	if err != nil {
+		return err
+	}
+	var v struct {
+		SessionID string   `json:"session_id"`
+		Text      string   `json:"text"`
+		Keys      []string `json:"keys"`
+		Screen    struct {
+			Text     string `json:"text"`
+			Lines    int    `json:"lines"`
+			How      string `json:"how"`
+			Complete *bool  `json:"complete"`
+			Why      string `json:"why"`
+		} `json:"screen"`
+	}
+	if err := json.Unmarshal(answer, &v); err != nil {
+		return fmt.Errorf("keys: hub returned non-JSON: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "hub: channel service %s"+"\n", strings.TrimRight(hf.url, "/"))
+	return emit(v)
+}
+
 // searchViaHub is `roostd search --hub`: the agent's own index, queried on the
 // machine serving the hub, printed as the same bare hit array the local path
 // prints.

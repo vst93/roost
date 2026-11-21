@@ -275,8 +275,10 @@ func cmdServe(ctx context.Context, args []string) error {
 			// default and says so.
 			if ws := strings.TrimSpace(h.ProbeWorkspace); ws != "" {
 				fmt.Fprintf(os.Stderr, "write:   pane prompts only into workspace %s (any other workspace is refused)\n", ws)
+				fmt.Fprintf(os.Stderr, "keys:    keystrokes only into workspace %s (the same gate as write)\n", ws)
 			} else {
 				fmt.Fprintln(os.Stderr, "write:   refused (no --herdr-probe-workspace; herdr panes are read-only here)")
+				fmt.Fprintln(os.Stderr, "keys:    refused (same reason: typing into a pane needs the one workspace named)")
 			}
 		}
 	}
@@ -531,6 +533,19 @@ func servedBackend(watchCtx context.Context, a agent.Adapter) (hub.Backend, stri
 			hb.Screener = backend
 		}
 	}
+	// The terminal's write side. Wired on the bit *and* the probe workspace: a
+	// hub that was never told which workspace it may type into must report
+	// `keys:false` rather than offer an input line that can only fail — the same
+	// rule send follows above, applied to the key path so the two cannot drift
+	// apart (docs/PRINCIPLES.md rule 6).
+	if a.Capabilities()&agent.CapKeys != 0 {
+		if _, ok := a.(agent.KeySender); ok {
+			hb.Keyser = backend
+		}
+	}
+	if h, ok := a.(*herdr.Adapter); ok && strings.TrimSpace(h.ProbeWorkspace) == "" {
+		hb.Keyser = nil
+	}
 	// M22-S1: search is gated on the capability bit, not on the method existing.
 	// Every adapter has Search on its Adapter interface (the CLI's `search` calls
 	// it), but codex and claude answer with "not supported" — a hub that wired
@@ -612,6 +627,19 @@ func (b hubBackend) Screen(ctx context.Context, id string, lines int) (agent.Scr
 	}
 	screen, err := screener.Screen(ctx, id, lines)
 	return screen, classifyUpstream(b.a, err)
+}
+
+// Keys is the terminal's write side (the fourth item, option A: read the pane,
+// type into it). Same shape as Screen: the type assertion keeps the hub free of
+// adapter types, and the error goes through classifyUpstream so a pane that is
+// gone is a 404 and a refused workspace is not reported as "the agent broke".
+func (b hubBackend) Keys(ctx context.Context, req agent.KeysRequest) (*agent.KeysResult, error) {
+	ks, ok := b.a.(agent.KeySender)
+	if !ok || b.a.Capabilities()&agent.CapKeys == 0 {
+		return nil, fmt.Errorf("agent %q has no terminal to type into", b.a.Name())
+	}
+	res, err := ks.Keys(ctx, req)
+	return res, classifyUpstream(b.a, err)
 }
 
 // ExpandsTranscript reports the adapter's CapExpand bit (M60-B9): its reads cut

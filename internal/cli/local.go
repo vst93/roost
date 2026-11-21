@@ -414,6 +414,92 @@ func cmdScreen(ctx context.Context, args []string) error {
 	return emit(screen)
 }
 
+// cmdKeys is `roostd keys`: keystrokes into a session's terminal — the write
+// half of the experience axis' fourth item ("the terminal is still there",
+// docs/POSITIONING.md §1, option A). `screen` shows the program's own interface;
+// this types into it.
+//
+// It is not `send`. Send submits a prompt to an agent and waits for a turn; keys
+// presses what a terminal takes — a line, an arrow, an Enter, a y/n. That is why
+// it is a separate command with its own capability bit (CapKeys), its own
+// refusal when no probe workspace was named, and its own bound (one call types a
+// line, not a file).
+func cmdKeys(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("keys", flag.ContinueOnError)
+	var (
+		cf    commonFlags
+		hf    hubFlags
+		id    string
+		text  string
+		probe string
+		keys  keyList
+	)
+	cf.register(fs)
+	hf.register(fs)
+	fs.StringVar(&id, "id", "", "session id (required)")
+	fs.StringVar(&text, "text", "", "literal text to type (no submit unless a key says so)")
+	fs.Var(&keys, "key", "named key to press, repeatable (enter, tab, esc, ctrl+c …)")
+	fs.StringVar(&probe, "probe-workspace", "",
+		"herdr only, required: the one workspace roost may type into (a pane in any other workspace is refused)")
+	if done, err := parseFlags(fs, args); done || err != nil {
+		return err
+	}
+	if id == "" {
+		return errors.New("keys: --id is required")
+	}
+	if strings.TrimSpace(text) == "" && len(keys) == 0 {
+		return errors.New("keys: give --text, --key, or both")
+	}
+	if hf.url != "" {
+		// The hub owns the workspace gate: a client does not name it from here,
+		// because the connection's own setting is what the operator decided
+		// (--probe-workspace on `roostd serve`). Passing a second one would let
+		// a caller override the gate that exists to stop exactly that.
+		if err := localOnly(fs, "keys", "hermes-url", "hermes-token", "probe-workspace"); err != nil {
+			return err
+		}
+		return keysViaHub(ctx, hf, hubAgentName(fs, cf), id, text, keys)
+	}
+	a, closeFn, err := openFor(cf)
+	if err != nil {
+		return err
+	}
+	defer closeFn()
+	if a.Capabilities()&agent.CapKeys == 0 {
+		return fmt.Errorf("keys: agent %q has no terminal to type into (its runtime keeps a conversation, not a screen)", a.Name())
+	}
+	ks, ok := a.(agent.KeySender)
+	if !ok {
+		return fmt.Errorf("keys: agent %q advertises keys but has no key path", a.Name())
+	}
+	if h, isHerdr := a.(*herdr.Adapter); isHerdr {
+		if strings.TrimSpace(probe) == "" {
+			return errors.New("keys: --agent herdr requires --probe-workspace <workspace_id>: " +
+				"roost only types into a pane inside a workspace you name; there is no default")
+		}
+		h.ProbeWorkspace = probe
+	}
+	res, err := ks.Keys(ctx, agent.KeysRequest{SessionID: id, Text: text, Keys: keys})
+	reportChannel(a)
+	if err != nil {
+		return withHint(a, err)
+	}
+	return emit(res)
+}
+
+// keyList collects repeated --key values.
+type keyList []string
+
+func (k *keyList) String() string { return strings.Join(*k, ",") }
+
+func (k *keyList) Set(v string) error {
+	if strings.TrimSpace(v) == "" {
+		return errors.New("--key cannot be empty")
+	}
+	*k = append(*k, strings.TrimSpace(v))
+	return nil
+}
+
 func cmdSearch(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("search", flag.ContinueOnError)
 	var (

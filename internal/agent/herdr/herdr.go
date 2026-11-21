@@ -148,7 +148,13 @@ func (a *Adapter) Capabilities() agent.Cap {
 	// CapTerminal is the pane screen (read.go's Screen): the runtime can hand
 	// back what the program drew, which is what makes "switch back to the real
 	// terminal" an offer this channel can keep rather than a 501.
-	return agent.CapList | agent.CapRead | agent.CapExpand | agent.CapWatch | agent.CapSend | agent.CapTerminal
+	//
+	// CapKeys is the same terminal's write side (keys.go): herdr's own
+	// `pane.send_input` types text and named keys into a pane. It is a
+	// capability of the adapter, not of the hub: a hub that was never given
+	// --probe-workspace unsets the key surface on its way in (internal/cli), the
+	// same way it does for send, so this bit alone never means "anyone may type".
+	return agent.CapList | agent.CapRead | agent.CapExpand | agent.CapWatch | agent.CapSend | agent.CapTerminal | agent.CapKeys
 }
 
 // Search implements agent.Adapter by refusing: the capability is not declared,

@@ -44,6 +44,12 @@ const (
 	// client over an adapter without this bit would be offering a switch that
 	// can only re-read the same trimmed text (M60-B9).
 	CapExpand
+	// CapKeys says this adapter's terminal takes keystrokes (the write half
+	// of "the terminal is still there", docs/POSITIONING.md §1 option A).
+	// It is its own bit rather than part of CapTerminal: reading a screen and
+	// typing into one are different questions, and an adapter that can do the
+	// first cannot be assumed to do the second.
+	CapKeys
 )
 
 // String renders a capability set as a compact list, for diagnostics.
@@ -58,6 +64,7 @@ func (c Cap) String() string {
 		{CapTerminal, "terminal"}, {CapModel, "model"}, {CapPermission, "permission"},
 		{CapAttach, "attach"}, {CapUsage, "usage"}, {CapRename, "rename"},
 		{CapArchive, "archive"}, {CapSearch, "search"}, {CapExpand, "expand"},
+		{CapKeys, "keys"},
 	}
 	out := ""
 	for _, n := range names {
@@ -253,6 +260,63 @@ type ScreenText struct {
 	// Why is the runtime's reason a full-screen program could not be scrolled
 	// (herdr-core answers "working" / "blocked" / "error").
 	Why string `json:"why,omitempty"`
+}
+
+// KeySender types into a session's terminal as keystrokes — the write half of
+// the experience axis' fourth item ("the terminal is still there",
+// docs/POSITIONING.md §1, option A: pane screen read + `send-keys`).
+//
+// It is separate from Sender on purpose. Send submits a prompt to an agent: one
+// turn, and a reply to read back. Keys types into a terminal: a shell prompt, a
+// TUI's menu, a y/n question — the cases where the thing on screen is the
+// program's own interface and not a conversation. The two carry different
+// promises, so they are different capabilities (CapSend / CapKeys) and a client
+// offers one or the other by bit, not by guessing from a channel's name.
+//
+// Every gate that makes Send safe applies here unchanged (docs/PRINCIPLES.md
+// rule 6). The pane is the user's live terminal: a mistyped keystroke lands in
+// whatever is focused. So the caller must name the one workspace roost may type
+// into, the runtime's own answer decides whether the target is inside it, and
+// the call is neither retried nor routed through a CLI that would type first
+// and check later.
+//
+// An adapter whose runtime has no terminal accepts no keys and omits CapKeys;
+// the hub then answers 501 instead of pretending an empty screen meant the keys
+// landed.
+type KeySender interface {
+	Keys(ctx context.Context, req KeysRequest) (*KeysResult, error)
+}
+
+// KeysRequest is one keystroke call: literal text, named key presses, or both.
+//
+// Text alone types without submitting (the person may still be editing); Keys
+// alone presses keys ("enter", "esc", "ctrl+c"); both together is how "type
+// this line and press Enter" arrives as a single action — two calls would leave
+// a line typed and unsubmitted whenever the second one failed.
+type KeysRequest struct {
+	SessionID string   `json:"session_id"`
+	Text      string   `json:"text,omitempty"`
+	Keys      []string `json:"keys,omitempty"`
+	// Timeout bounds the call. Zero means the adapter's own default. It is a
+	// keystroke deadline, not a model's: typing returns when the runtime has
+	// taken the input, there is no turn to wait for.
+	Timeout time.Duration `json:"-"`
+}
+
+// KeysResult is what the runtime accepted and what the terminal looked like
+// afterwards. A keystroke's only observable effect is the next screen, so the
+// read-back travels with the answer: a client left to ask again would render
+// the frame in between, and the two calls could land either side of a redraw.
+type KeysResult struct {
+	SessionID string `json:"session_id"`
+	// Text and Keys are echoed because the runtime is not required to answer
+	// with what it took: an empty echo means roost sent it, not that it landed.
+	Text string   `json:"text,omitempty"`
+	Keys []string `json:"keys,omitempty"`
+	// Screen is the terminal read back after the keys landed. Empty Text with a
+	// nil error means the program has painted nothing yet — a fact, not a
+	// failed read (ScreenText's own rule).
+	Screen ScreenText `json:"screen"`
 }
 
 // WatchStarter is an adapter whose push subscription must be started *before* a

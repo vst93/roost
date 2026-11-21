@@ -87,6 +87,15 @@ type Backend struct {
 	// an adapter with no terminal to show must not answer an empty screen that
 	// would read as "the program printed nothing".
 	Screener Screener
+	// Keyser is optional: an adapter whose terminal takes keystrokes answers
+	// POST /api/v1/sessions/{id}/keys. Nil means 501 — the same rule as
+	// Screener, and for the same reason: a client that reads "sent" from an
+	// endpoint nobody implemented would believe its typing landed.
+	//
+	// A backend may have a screener and no keyser (a runtime that shows a
+	// screen but accepts no input), which is why this is its own field rather
+	// than a method hung off Screener.
+	Keyser Keyser
 	// Runtime is the adapter's own word for which runtime it is, when its family
 	// has more than one (M152-C4): "tui" for herdr's socket, "core" for
 	// herdr-core's OpenRPC. Empty means "this adapter is the only runtime of its
@@ -225,6 +234,20 @@ type Searcher interface {
 // Send's workspace gate stays the only write path (docs/PRINCIPLES.md rule 6).
 type Screener interface {
 	Screen(ctx context.Context, sessionID string, lines int) (agent.ScreenText, error)
+}
+
+// Keyser types into a session's terminal (POST /api/v1/sessions/{id}/keys): the
+// write half of the same idea — the user is looking at the program's own
+// screen, so the thing they need is a keystroke, not a message.
+//
+// It is a write, and the ones who gate it are the adapter and the assembly,
+// not this package: the hub cannot tell a pane the user is working in from a
+// probe pane, and a hub that guessed would be the one component that could type
+// into the wrong terminal (docs/PRINCIPLES.md rule 6). internal/cli leaves
+// Keyser nil unless the adapter declares CapKeys *and* a probe workspace was
+// named, and the adapter checks the target against the runtime's own answer.
+type Keyser interface {
+	Keys(ctx context.Context, req agent.KeysRequest) (*agent.KeysResult, error)
 }
 
 // Watcher is the push feed behind GET /api/v1/events: one channel of events,
@@ -636,6 +659,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.handleScreen(w, r, sv, segs[3])
+	case len(segs) == 5 && segs[2] == "sessions" && segs[4] == "keys":
+		// The write half of the terminal view: keystrokes into the pane the
+		// screen read just showed. A hub whose adapter has no keys to give
+		// answers 501 — reading "sent" from an unimplemented endpoint would
+		// make a person believe their typing landed.
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, "POST")
+			return
+		}
+		s.handleKeys(w, r, sv, segs[3])
 	case len(segs) == 5 && segs[2] == "sessions" && segs[4] == "interrupt":
 		if r.Method != http.MethodPost {
 			methodNotAllowed(w, "POST")
@@ -863,6 +896,12 @@ type agentInfo struct {
 	// has no terminal to read (hermes, codex, claude), for the same tri-state
 	// reason as the bits above.
 	Terminal *bool `json:"terminal,omitempty"`
+	// Keys: this adapter's terminal takes keystrokes, so a client may offer an
+	// input line on the terminal view (the write half of the fourth item).
+	// Absent when nobody asked, false when the adapter said no — and nil for a
+	// channel with no terminal at all is the *absence* of the question rather
+	// than an answer, which is why the key is a pointer like its neighbours.
+	Keys *bool `json:"keys,omitempty"`
 	// Expand: this adapter's reads cut long tool bodies, so expand=1 is a
 	// second, different read rather than the same one twice (M60-B9). For an
 	// agent that opened it is always written (true or false): a hub that answers
@@ -914,6 +953,7 @@ func infoOf(sv *surface, primary bool) agentInfo {
 		Interrupt: capability(sv.backend.Interrupter != nil),
 		Search:    capability(sv.backend.Searcher != nil),
 		Terminal:  capability(sv.backend.Screener != nil),
+		Keys:      capability(sv.backend.Keyser != nil),
 		Expand:    &cut,
 	}
 }
@@ -1009,6 +1049,56 @@ func (s *Server) handleScreen(w http.ResponseWriter, r *http.Request, sv *surfac
 		How:      screen.How,
 		Complete: screen.Complete,
 		Why:      screen.Why,
+	})
+}
+
+// keysResponse is one keystroke call's answer: the screen after the keys
+// landed, in the same shape /screen answers, so a client can replace what it is
+// showing without a second request.
+type keysResponse struct {
+	SessionID string         `json:"session_id"`
+	Text      string         `json:"text,omitempty"`
+	Keys      []string       `json:"keys,omitempty"`
+	Screen    screenResponse `json:"screen"`
+}
+
+func (s *Server) handleKeys(w http.ResponseWriter, r *http.Request, sv *surface, id string) {
+	if sv.backend.Keyser == nil {
+		writeError(w, http.StatusNotImplemented, CodeUnsupported, "this adapter has no terminal to type into")
+		return
+	}
+	var body struct {
+		Text string   `json:"text"`
+		Keys []string `json:"keys"`
+	}
+	if err := decodeBody(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, err.Error())
+		return
+	}
+	if body.Text == "" && len(body.Keys) == 0 {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "text or keys is required")
+		return
+	}
+	res, err := sv.backend.Keyser.Keys(r.Context(), agent.KeysRequest{
+		SessionID: id,
+		Text:      body.Text,
+		Keys:      body.Keys,
+	})
+	if err != nil {
+		s.fail(w, sv, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, keysResponse{
+		SessionID: res.SessionID,
+		Text:      res.Text,
+		Keys:      res.Keys,
+		Screen: screenResponse{
+			Text:     res.Screen.Text,
+			Lines:    res.Screen.Lines,
+			How:      res.Screen.How,
+			Complete: res.Screen.Complete,
+			Why:      res.Screen.Why,
+		},
 	})
 }
 
