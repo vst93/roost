@@ -181,6 +181,28 @@ func newPrimary() *fixture {
 	return f
 }
 
+// addQuiet appends n idle sessions with nothing waiting, for a probe that needs a
+// list long enough to have an order. Their ids are this fixture's own with a
+// suffix, so a frame addressed to the primary's session still lands in exactly
+// one row and the fixture cannot be mistaken for the real adapter's.
+func (f *fixture) addQuiet(n int) {
+	now := time.Now()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := 0; i < n; i++ {
+		f.sessions = append(f.sessions, proto.Session{
+			ID:           fmt.Sprintf("%s-q%d", f.id, i+1),
+			Agent:        f.sessions[0].Agent,
+			Title:        fmt.Sprintf("quiet session %d", i+1),
+			Source:       "cli",
+			Cwd:          "/tmp/roost-fake",
+			MessageCount: 1,
+			UpdatedAt:    &now,
+			Status:       proto.StatusIdle,
+		})
+	}
+}
+
 func (f *fixture) record(c call) {
 	c.At = time.Now()
 	f.calls = append(f.calls, c)
@@ -203,8 +225,14 @@ func (f *fixture) List() ([]proto.Session, error) {
 	defer f.mu.Unlock()
 	out := make([]proto.Session, len(f.sessions))
 	copy(out, f.sessions)
+	// `f.status` is the primary session's (every existing smoke drives that one),
+	// and the sessions --extra-sessions added keep their own: a fixture with one
+	// blocked row among idle ones is what an ordering probe needs, and overriding
+	// every row with one status could not express it.
 	for i := range out {
-		out[i].Status = f.status
+		if out[i].ID == f.id {
+			out[i].Status = f.status
+		}
 	}
 	return out, nil
 }
@@ -414,8 +442,15 @@ func (f *fixture) emit(req emitRequest) (proto.Event, int, error) {
 	if id == "" {
 		id = f.id
 	}
-	if id != f.id {
-		return proto.Event{}, 0, fmt.Errorf("no session %q (%s has one: %s)", id, f.id, f.id)
+	known := false
+	for _, s := range f.sessions {
+		if s.ID == id {
+			known = true
+			break
+		}
+	}
+	if !known {
+		return proto.Event{}, 0, fmt.Errorf("no session %q here (this agent has %d)", id, len(f.sessions))
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -429,7 +464,15 @@ func (f *fixture) emit(req emitRequest) (proto.Event, int, error) {
 		default:
 			return proto.Event{}, 0, fmt.Errorf("status %q is not one of idle|working|blocked|done", req.Status)
 		}
-		f.status = to
+		if id == f.id {
+			f.status = to
+		} else {
+			for i := range f.sessions {
+				if f.sessions[i].ID == id {
+					f.sessions[i].Status = to
+				}
+			}
+		}
 		ev = proto.Event{
 			Type:      proto.EventStatus,
 			SessionID: id,
@@ -457,7 +500,18 @@ func (f *fixture) emit(req emitRequest) (proto.Event, int, error) {
 				Since:     time.Now(),
 			})
 		}
-		f.status = proto.StatusBlocked
+		// The row this request is about goes to `blocked`, which is what the real
+		// adapter does: a pane waiting on a human reports that status, and a probe
+		// reading the list must find the row blocked and not only the request.
+		if id == f.id {
+			f.status = proto.StatusBlocked
+		} else {
+			for i := range f.sessions {
+				if f.sessions[i].ID == id {
+					f.sessions[i].Status = proto.StatusBlocked
+				}
+			}
+		}
 		ev = proto.Event{
 			Type:      proto.EventStatus,
 			SessionID: id,
@@ -538,6 +592,8 @@ func main() {
 	token := flag.String("token", "", "bearer token clients must present (required)")
 	origin := flag.String("allow-origin", "", "CORS origin to allow, e.g. http://127.0.0.1:8479")
 	second := flag.String("second-agent", "", "mount a second scripted agent under this name (default: none)")
+	extra := flag.Int("extra-sessions", 0, "add N quiet sessions to the primary agent (default: 0): a list long enough to show an order")
+	noPending := flag.Bool("no-pending", false, "start the primary agent with nothing waiting (default: false)")
 	dead := flag.String("dead-agent", "", "mount an agent that could not be opened under this name (default: none)")
 	flag.Parse()
 
@@ -545,6 +601,16 @@ func main() {
 		log.Fatal("fakehub: --token is required (the hub refuses an open door)")
 	}
 	primary := newPrimary()
+	if *extra > 0 {
+		primary.addQuiet(*extra)
+	}
+	if *noPending {
+		// The other half of a "needs you" probe: an agent with nothing waiting.
+		// Without it the only such list in the smoke would be a unit test's, and
+		// "the header is drawn when something waits" would have no counterpart on
+		// screen to prove it is not always drawn.
+		primary.pending = nil
+	}
 	// fixtures is every scripted agent by name, the primary included. The
 	// handlers take a name (default: primary) so one POST cannot silently drive
 	// the wrong agent — which is the very bug the second agent exists to catch.
