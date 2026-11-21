@@ -104,13 +104,18 @@ component TerminalView(connection: Connection, target: SessionTarget) {
       scrolls = scrolls + 1
       typing = false
       // The answer above is the screen as the runtime took the input, which for
-      // a full-screen program is a frame it has not repainted yet (measured on
-      // pi's TUI: the echo of the line was missing from it). One read after the
-      // program has had a moment is what makes the view show what the person
-      // did, and it is the *keystroke's* read, not the poll: it happens whether
-      // following is on or off.
-      await sleep(terminal.settleMS * 1ms)
-      reloads = reloads + 1
+      // a full-screen program is a frame it is in the middle of repainting
+      // (measured on pi's TUI: the screen came back nearly blank, with the echo
+      // of the line the person just typed missing). A short series of reads
+      // follows it, so what stays on screen is the program's settled frame
+      // rather than the one it was caught in. It is the *keystroke's* series,
+      // not the poll: it runs whether following is on or off.
+      var n = 0
+      while n < terminal.settleReads {
+        await sleep(terminal.settleMS * 1ms)
+        reloads = reloads + 1
+        n = n + 1
+      }
       return
     } catch e {
       // The hub's 501 is a fact about the channel, not a failed attempt: a
