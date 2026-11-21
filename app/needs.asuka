@@ -69,6 +69,52 @@ pub fn waitingCount(rows: [Session], waiting: [string]) -> int {
   return n
 }
 
+/// The request that puts `session` in the "needs you" group: the hub's own
+/// first request for it, in the hub's order. `none` when there is none — a row
+/// whose status word is `blocked` is waiting on the agent, not on a button, and
+/// nothing here invents a request for it.
+pub fn askFor(requests: [approve.Request], session: string) -> approve.Request? {
+  for r in requests {
+    if r.session_id == session { return r }
+  }
+  return none
+}
+
+/// The request id the row answers, "" when it has nothing to answer. An id, not
+/// the request, because the row only ever needs to name it on the wire.
+pub fn askId(requests: [approve.Request], session: string) -> string {
+  if let r = askFor(requests, session) { return r.request_id }
+  return ""
+}
+
+/// The service's own words about what is being asked, for the row's one line.
+/// Never rewritten: a person comparing this with the agent's terminal has to
+/// read the same text (approve.asuka rule 1).
+pub fn askPrompt(requests: [approve.Request], session: string) -> string {
+  if let r = askFor(requests, session) { return r.prompt }
+  return ""
+}
+
+/// The labels a row in the *list* may offer as a one-press answer: the service's
+/// own choices, and only when the request's shape is a choice.
+///
+/// `approve.ask` is the single place that decides the shape (approve.asuka rules
+/// 1 and 2), so the list cannot answer something the panel would not: a clarify
+/// needs one field per question, a sudo/secret prompt needs a string nobody has
+/// typed in this row, and a request with no choices at all is not answerable
+/// here. Those rows say "open to answer" instead of drawing a button that cannot
+/// work — a one-tap answer that turned out to need typing would be a tap that
+/// lies.
+pub fn tapLabels(requests: [approve.Request], session: string) -> [string] {
+  if let r = askFor(requests, session) {
+    match approve.ask(r) {
+      .choose(_, labels) => return labels
+      _ => return []
+    }
+  }
+  return []
+}
+
 // ---- tests ----
 
 fn row(id: string, status: string, title: string = "") -> Session =
@@ -116,6 +162,53 @@ test "a request for a session this hub no longer lists does not invent a row" {
   let waiting = waitingIds(rows, [ask("r1", "gone")])
   expect(waiting.isEmpty())
   expect(waitingCount(rows, waiting) == 0)
+}
+
+fn order(id: string, session: string, choices: [string], kind: string = "approval",
+         prompt: string = "run it") -> approve.Request =
+  approve.Request(request_id: id, session_id: session, kind: kind, prompt: prompt, choices: choices)
+
+test "the row answers the service's own labels, in the service's order" {
+  let requests = [order("r1", "b", ["once", "deny"])]
+  expect(askId(requests, "b") == "r1")
+  expect(askPrompt(requests, "b") == "run it")
+  expect(tapLabels(requests, "b") == ["once", "deny"])
+}
+
+test "a row with nothing waiting has nothing to press and nothing to name" {
+  let requests = [order("r1", "b", ["once"])]
+  expect(askFor(requests, "a") == none)
+  expect(askId(requests, "a").isEmpty())
+  expect(askPrompt(requests, "a").isEmpty())
+  expect(tapLabels(requests, "a").isEmpty())
+}
+
+test "a clarify is not one tap: it needs one answer per question, so the row says so" {
+  // `approve.ask` puts a clarify with questions in `.clarify` even when the
+  // service offered labels, because each label answers one question, not the
+  // request (approve.asuka rule 1).
+  let q = [approve.Question(id: "q1", question: "which branch?", choices: ["main"])]
+  let requests = [approve.Request(request_id: "r1", session_id: "b", kind: "clarify",
+                                  prompt: "which branch?", choices: [], questions: q)]
+  expect(askId(requests, "b") == "r1")
+  expect(tapLabels(requests, "b").isEmpty())
+}
+
+test "a sudo prompt is one string, so it is not a button either" {
+  let requests = [approve.Request(request_id: "r1", session_id: "b", kind: "sudo",
+                                  prompt: "sudo systemctl restart nginx", wants_value: true)]
+  expect(askId(requests, "b") == "r1")
+  expect(tapLabels(requests, "b").isEmpty())
+}
+
+test "a session with several requests answers the hub's first one only" {
+  // The hub sorts by `since`; the row shows the one that has been waiting
+  // longest and, once it is answered, the next one takes its place (the list is
+  // read again after an answer). Two buttons for two requests in one row would
+  // be two answers with no way to tell which one a press was about.
+  let requests = [order("r1", "b", ["once", "deny"]), order("r2", "b", ["main"], kind: "clarify")]
+  expect(askId(requests, "b") == "r1")
+  expect(tapLabels(requests, "b") == ["once", "deny"])
 }
 
 test "the count follows the rows on screen, so a filter cannot inflate it" {

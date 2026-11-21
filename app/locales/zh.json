@@ -107,6 +107,7 @@
   "approvalOtherSession": "还有 {count} 个请求在别的会话里",
   "needsYou": "{count} 个在等你",
   "needsYouChip": "等你处理",
+  "needsYouOpen": "这一条要到会话里回答",
   "stopLabel": "停掉这一轮",
   "stopConfirm": "正在停…",
   "stopOk": "服务已接受停止请求；这一轮什么时候真的结束，以正文为准。",

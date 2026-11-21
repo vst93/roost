@@ -156,8 +156,16 @@ component ChannelBar(channels: [Channel], filter: string) {
 /// Roost). It is what makes the first item of the experience axis true here: the
 /// rows a person has to act on are at the top of the list, not wherever their
 /// last activity put them (app/needs.asuka holds the rule and its tests).
-component SessionList(rows: [Session], channels: [Channel], requests: [approve.Request] = []) {
+component SessionList(rows: [Session], channels: [Channel], requests: [approve.Request] = [],
+                     connection: Connection = Connection(url: "", token: "")) {
+  // One answer, over the hub. Handed straight to the rows (which is where the
+  // press happens) and injected here so `asuka test` can press a row with no
+  // network: the list is the level a test mounts.
+  prop post: async fn(Connection, string, string) throws -> int = answer
   event open(t: SessionTarget)
+  // An answer went out from one of the rows: the request is no longer pending,
+  // so whoever owns the two reads (`page` and `asks` in Roost) asks again.
+  event answered()
   state filter = ""
   let shown = if filter.isEmpty() { rows } else { rows.filter(s => s.agent == filter) }
   // Over `shown`, not over `rows`: a filter that hid a waiting row must not leave
@@ -192,8 +200,12 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
       direction: .column
       gap: 8
       for s in ordered key "{s.agent}:{s.id}" {
-        SessionRow(s, runtime: channelRuntime(channels, s.agent), waiting: waiting.contains(s.id)) {
+        SessionRow(s, runtime: channelRuntime(channels, s.agent), waiting: waiting.contains(s.id),
+                   ask: askId(requests, s.id), prompt: askPrompt(requests, s.id),
+                   labels: tapLabels(requests, s.id), connection: connection) {
+          post: post
           on open { emit open(SessionTarget(id: s.id, agent: s.agent, title: s.title)) }
+          on answered { emit answered() }
         }
       }
     }
@@ -203,8 +215,44 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
 /// One session. The status is a dot in the palette's own status color, because a
 /// word in the metadata line is one more thing to read and the four colors are
 /// what the contract fixes (PLAN.md D2: idle reads as unknown, never as done).
-component SessionRow(s: Session, runtime: string = "", waiting: bool = false) {
+component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
+                     ask: string = "", prompt: string = "", labels: [string] = [],
+                     connection: Connection = Connection(url: "", token: "")) {
+  // One answer, over the hub. Injected so `asuka test` can drive the row with no
+  // network (docs/ASUKA-V2.md §3); production passes nothing and gets
+  // approvals.asuka's own call, the same one the card behind the row uses.
+  prop post: async fn(Connection, string, string) throws -> int = answer
   event open()
+  // The answer landed: the parent re-reads the hub's pending map, and this row
+  // stops claiming a request that is no longer there.
+  event answered()
+  // The label in flight, "" when none is. Two presses of one button are one
+  // answer, and a press while the first is on the wire is the same answer twice.
+  state sending = ""
+  state failed = ""
+
+  // "Answer in a tap" (docs/POSITIONING.md §1, the third item of the axis): the
+  // row that needs a person carries the service's own labels, so answering does
+  // not require opening the conversation first. What may be pressed is not
+  // decided here — `tapLabels` asks approve.ask, which is the same rule the
+  // panel behind this row obeys.
+  async fn press(choice: string) {
+    if !sending.isEmpty() || ask.isEmpty() { return }
+    sending = choice
+    failed = ""
+    do {
+      let _ = try await post(connection, ask, choice)
+      sending = ""
+      emit answered()
+      return
+    } catch e {
+      // The hub's sentence, not a translation of it: a refused answer is the
+      // service's fact and the person needs the original words (D0 rule 8).
+      failed = e.message
+    }
+    sending = ""
+  }
+
   Column {
     style: theme.card
     width: 100%
@@ -226,6 +274,41 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false) {
         icons.Glyph(icons.attention) { size: 13; tint: theme.palette.blocked }
         Text(tr.needsYouChip()) { lines: 1; font: Font(size: 11); color: theme.palette.blocked }
       }
+    }
+    // One tap, on the row itself: what the service is asking, and its own
+    // labels as buttons. Only for a request whose shape is a choice — a clarify
+    // or a sudo prompt has nothing to press here, so those rows say "open to
+    // answer" and keep the row a pointer rather than a button that cannot work.
+    if !labels.isEmpty() {
+      // The prompt is one truncated line with `grow`, for the same reason the
+      // metadata line has both: a full-width sentence here would become the
+      // row's minimum width and push the sidebar wider than the 340 points it
+      // declares (measured twice in this list already, docs/M190-U1.md §2).
+      Text(prompt) { grow: 1; lines: 1; font: Font(size: 12); color: theme.palette.text }
+      Row {
+        width: 100%
+        align: .center
+        gap: 8
+        wrap: true
+        for label in labels key label {
+          Button(if sending == label { tr.approvalAnswering(choice: label) } else { label }) {
+            variant: .gray
+            minHeight: theme.hitMin()
+            disabled: !sending.isEmpty()
+            on press { await press(label) }
+          }
+        }
+      }
+    } else if waiting && !ask.isEmpty() {
+      Row {
+        align: .center
+        gap: 6
+        icons.Glyph(icons.robot) { size: 13; tint: theme.palette.text2 }
+        Text(tr.needsYouOpen()) { grow: 1; lines: 2; font: Font(size: 12); color: theme.palette.text2 }
+      }
+    }
+    if !failed.isEmpty() {
+      Text(failed) { grow: 1; lines: 3; font: Font(size: 12); color: theme.palette.blocked }
     }
     Row {
       width: 100%
@@ -321,7 +404,12 @@ component SessionPane {
   // an adapter with no approval surface) leaves this empty, and the rows' own
   // status word still marks the blocked ones.
   prop requests: Loading<[approve.Request]>
+  // Where an answer goes when a row in the list is pressed (see SessionList).
+  // The pane holds no call of its own: the row does, and tells this pane when it
+  // is done so both reads behind the list can be asked again.
+  prop connection: Connection = Connection(url: "", token: "")
   event open(t: SessionTarget)
+  event answered()
   Column {
     width: 100%
     grow: 1
@@ -352,10 +440,14 @@ component SessionPane {
         align: .start
         Text(tr.connected(count: "{rows.count()}")) { color: theme.palette.text2 }
         match channels {
-          .ready(agents) => SessionList(rows, channelsOf(rows: rows, agents: agents), requests.value ?? []) {
+          .ready(agents) => SessionList(rows, channelsOf(rows: rows, agents: agents), requests.value ?? [], connection: connection) {
             on open(t) { emit open(t) }
+            on answered { emit answered() }
           }
-          _ => SessionList(rows, [], requests.value ?? []) { on open(t) { emit open(t) } }
+          _ => SessionList(rows, [], requests.value ?? [], connection: connection) {
+            on open(t) { emit open(t) }
+            on answered { emit answered() }
+          }
         }
       }
     }
@@ -625,7 +717,9 @@ component Roost {
           padding: 14
           gap: 12
           align: .start
-          SessionPane { page: page; channels: caps; requests: asks; on open(t) { selected = t } }
+          SessionPane { page: page; channels: caps; requests: asks; connection: connection
+            on open(t) { selected = t }
+            on answered { page.reload(); asks.reload() } }
         }
         Column {
           width: 100%
@@ -659,7 +753,9 @@ component Roost {
         on tokenChange(t) { draftToken = t }
         on connect { connect() }
       }
-      SessionPane { page: page; channels: caps; requests: asks; on open(t) { selected = t } }
+      SessionPane { page: page; channels: caps; requests: asks; connection: connection
+            on open(t) { selected = t }
+            on answered { page.reload(); asks.reload() } }
     }
   }
 }
@@ -1043,6 +1139,71 @@ test "a waiting row hidden by the channel filter is not counted" {
   app.expect("CHAT ONE")
   app.expectNo("CORE ONE")
   app.expectNo(tr.needsYouChip())
+}
+
+// ---- test: answer in a tap (docs/POSITIONING.md §1, item 3) ----
+//
+// The row that needs a person carries the service's own labels, so answering
+// does not require opening the conversation first. What a row may offer is
+// `app/needs.asuka`'s `tapLabels`, which asks `approve.ask` — the same rule the
+// panel behind the row obeys. These two tests hold the two halves a wrong
+// answer would break: a press answers *that* request with *that* label, and a
+// request whose shape is not a choice is not turned into a button.
+
+fn tapRows() -> [Session] = [
+  Session(id: "pane-1", agent: "hermes", title: "PANE ONE", cwd: "/w", message_count: 1, updated_at: "", status: "idle"),
+]
+
+test "a waiting row offers the service's labels, and one press answers that request" {
+  let asks = [approve.Request(request_id: "req-1", session_id: "pane-1", kind: "approval",
+                              prompt: "run: make deploy-staging", choices: ["once", "deny"])]
+  var calls: [string] = []
+  var answered = 0
+  let fake: async fn(Connection, string, string) throws -> int = (c, id, choice) => {
+    calls.push(id + ":" + choice)
+    return 200
+  }
+  let app = mount(SessionList(tapRows(), [], asks, connection: Connection(url: "http://127.0.0.1:1", token: "t")) {
+    post: fake
+    on answered { answered = answered + 1 }
+  })
+  // The service's own words, and its own labels — not this window's.
+  app.expect("run: make deploy-staging")
+  app.tap("once")
+  await app.idle()
+  expect(calls == ["req-1:once"])
+  // The answer landed, so the list asks the hub again: a row that kept its
+  // buttons after answering would be offering a second answer to a request that
+  // is gone.
+  expect(answered == 1)
+}
+
+test "a clarify or a sudo prompt is not one tap: the row says to answer it in the conversation" {
+  let q = [approve.Question(id: "q1", question: "which branch?", choices: ["main", "release"])]
+  let asks = [
+    approve.Request(request_id: "req-1", session_id: "pane-1", kind: "clarify",
+                    prompt: "which branch?", choices: [], questions: q),
+  ]
+  let app = mount(SessionList(tapRows(), [], asks) {})
+  app.expect(tr.needsYouOpen())
+  // The labels a clarify carries answer one question each, and a sudo prompt's
+  // answer is a string nobody has typed here: neither is a button in this row.
+  app.expectNo("main")
+  app.expectNo(tr.approvalAnswering(choice: "main"))
+
+  let sudo = [approve.Request(request_id: "req-2", session_id: "pane-1", kind: "sudo",
+                              prompt: "sudo systemctl restart nginx", wants_value: true)]
+  let other = mount(SessionList(tapRows(), [], sudo) {})
+  other.expect(tr.needsYouOpen())
+}
+
+test "a blocked row with nothing waiting has no button and no line to explain" {
+  let rows = [Session(id: "core-1", agent: "herdr-core", title: "CORE ONE", cwd: "/w", message_count: 1, updated_at: "", status: "blocked")]
+  let app = mount(SessionList(rows, [], []) {})
+  // The status word says a person is needed; the hub has no request, so there is
+  // nothing to press and nothing to promise. The row keeps its chip.
+  app.expect(tr.needsYouChip())
+  app.expectNo(tr.needsYouOpen())
 }
 
 // ---- test: the icon set is the window's, and it does not move the layout ----
