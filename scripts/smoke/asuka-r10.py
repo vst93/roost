@@ -252,13 +252,34 @@ try:
         passed('LIST_OVER_CORS_WITH_BEARER', '{0} sessions, titles match'.format(count))
 
         # A real transcript: the session's own text, from the hub.
-        target = next((s for s in page['sessions'] if s['message_count'] > 0), None)
+        #
+        # Pick a session whose first 24 title characters are unique among the
+        # page. The row is found by that prefix, so a duplicated prefix would
+        # click a *different* session and then compare the right session's
+        # answer against the wrong transcript — which is exactly what this
+        # assertion did on 2026-11-21: 52 of 100 sessions were
+        # `github-release-watch · …`, `.first` opened one of the others, and the
+        # probe reported "not on screen" about a window that was correct.
+        prefix = lambda s: (s.get('title') or '')[:24]
+        counts = {}
+        for s in page['sessions']:
+            counts[prefix(s)] = counts.get(prefix(s), 0) + 1
+        target = next((s for s in page['sessions']
+                       if s['message_count'] > 0 and prefix(s) and counts[prefix(s)] == 1), None)
+        if target is None:
+            failed('TRANSCRIPT_FROM_THE_HUB',
+                   'no session on this hub has a unique 24-char title prefix')
         row = p.locator('button.asuka-button').filter(
-            has_text=re.compile(re.escape(target['title'][:24]))).first
+            has_text=re.compile(re.escape(prefix(target)))).first
         row.click()
         text = wait_text(p, r'(events|条事件)')
         if not re.search(r'(events|条事件)', text):
             failed('TRANSCRIPT_FROM_THE_HUB', text[-400:])
+        # The page must be showing *this* session, not merely some transcript:
+        # its title is what the header prints, and the prefix is unique here.
+        if prefix(target) not in re.sub(r'\s+', ' ', text):
+            failed('TRANSCRIPT_FROM_THE_HUB',
+                   'the page is not showing {0!r}'.format(prefix(target)))
         request = urllib.request.Request(
             'http://127.0.0.1:{0}/api/v1/agents/{1}/sessions/{2}/transcript?limit=0&expand=1'.format(
                 hub_port, target['agent'], target['id']),
@@ -269,8 +290,14 @@ try:
                           if e.get('role') == 'assistant' and (e.get('text') or '').strip()), '')
         if not assistant:
             failed('TRANSCRIPT_FROM_THE_HUB', 'the hub has no assistant text to compare')
-        probe = re.sub(r'\s+', ' ', assistant.strip())[:40]
-        if probe not in re.sub(r'\s+', ' ', text):
+        # Compare on plain text: the body is rendered Markdown, so a probe that
+        # keeps `**`/backticks can miss a window that shows the words. Strip the
+        # inline markers the renderer consumes, then compare a long prefix.
+        def plain(s):
+            s = re.sub(r'\s+', ' ', s)
+            return re.sub(r'[*_`#]+', '', s)
+        probe = plain(assistant.strip())[:40]
+        if probe not in plain(text):
             failed('TRANSCRIPT_FROM_THE_HUB', 'not on screen: {0!r}'.format(probe))
         p.screenshot(path=str(shots / '02-transcript.png'))
         passed('TRANSCRIPT_FROM_THE_HUB', '{0} events, {1!r} on screen'.format(
