@@ -109,6 +109,32 @@ pub fn offered(r: Request, choice: string) -> bool {
   return false
 }
 
+/// Whether a value prompt (sudo / secret) may be sent: one string, and an
+/// empty one is not an answer.
+///
+/// The service reads `""` as "skip this prompt" (its `_ask` treats an empty
+/// value as a decline), and the hub refuses an empty `value` with 400 rather
+/// than carrying a skip nobody asked for (internal/hub handleApprovalAnswer).
+/// So a press that would send nothing is not a press: the person keeps the
+/// field and the choice.
+///
+/// The string is trimmed for that judgement only — the value itself travels
+/// verbatim, because a secret may legitimately have a leading or trailing
+/// space and silently trimming it would hand the service the wrong password.
+pub fn valueSendable(text: string) -> bool = !text.trim().isEmpty()
+
+/// Whether a value prompt is asking for a secret rather than a confirmation.
+/// The two read differently to a person (a password is not a "value"), and the
+/// kind is the service's own word: Hermes' `secret` prompt wants a credential,
+/// its `sudo` prompt wants a confirmation.
+///
+/// It is a function rather than an `if` written at the call site so the word
+/// `secret` stays a comparison in this file instead of a string handed to a
+/// drawn position — the copy gate reads `Text(if kind == "secret" …)` as a
+/// hardcoded word on screen, and it is right to: a literal there is one edit
+/// away from being the label.
+pub fn isSecret(kind: string) -> bool = kind == "secret"
+
 /// One request's state in the panel: what was pressed and how it ended.
 pub struct Progress {
   // The choice in flight, "" when nothing is.
@@ -177,6 +203,20 @@ test "a value request is a text question, not a choice" {
     .text(r) => expect(r.kind == "approval")
     _ => expect(false)
   }
+}
+
+test "a value prompt takes one string, and an empty one is not an answer" {
+  // Whitespace is not a value: the hub 400s an empty one and the service reads
+  // it as a skip, so a press with nothing typed must not reach the wire.
+  expect(valueSendable("hunter2"))
+  expect(valueSendable("  hunter2  "))
+  expect(!valueSendable(""))
+  expect(!valueSendable("   "))
+  expect(!valueSendable("\t\n"))
+  // The two kinds read differently to a person; neither is a choice.
+  expect(isSecret("secret"))
+  expect(!isSecret("sudo"))
+  expect(!isSecret("approval"))
 }
 
 test "a second press is not a second answer" {

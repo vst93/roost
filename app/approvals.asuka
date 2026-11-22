@@ -80,6 +80,37 @@ pub async fn replyClarify(connection: Connection, id: string, answers: string) t
   throw Error(tr.clarifyFailed(reason: "{response.status}"))
 }
 
+/// One value answer, over the hub: `{"value": "…"}` — the shape a sudo or
+/// secret prompt takes (Hermes' `_ask` reads `{"value": …}`). Injected for the
+/// same reason as `answer`: no network under `asuka test`.
+///
+/// The value is never echoed into an error: a failure names the status and the
+/// hub's own reason, and the typed secret stays in the field it was typed into.
+pub async fn replyValue(connection: Connection, id: string, text: string) throws -> int {
+  if connection.url.isEmpty() || connection.token.isEmpty() { throw Error(tr.idle()) }
+  if id.isEmpty() { throw Error(tr.invalidTarget()) }
+  var response = net.Response(status: 0, body: "")
+  do {
+    let transport = try net.Transport()
+    response = try await transport.value(connection.url, connection.token, id, text)
+  } catch e {
+    if e.message == "invalid_url" { throw Error(tr.invalidURL()) }
+    if e.message == "invalid_token" { throw Error(tr.invalidToken()) }
+    if e.message == "invalid_target" { throw Error(tr.invalidTarget()) }
+    // An empty value is refused before a request is made: it would reach the
+    // service as "skip", which is an answer nobody gave.
+    if e.message == "invalid_text" { throw Error(tr.approvalFailed(reason: "invalid_text")) }
+    if e.message == "too_large" { throw Error(tr.large()) }
+    throw Error(tr.network())
+  }
+  if response.status == 200 { return 200 }
+  if response.status == 401 { throw Error(tr.unauthorized()) }
+  if response.status == 404 { throw Error(tr.approvalFailed(reason: "404 · this request is no longer waiting")) }
+  if response.status == 501 { throw Error(tr.approvalForbidden()) }
+  if response.status == 503 { throw Error(tr.unavailable()) }
+  throw Error(tr.approvalFailed(reason: "{response.status}"))
+}
+
 /// One pending request, read over the hub. 501 is not an error here: it is the
 /// hub saying this adapter has no approval surface, which is a fact the panel
 /// prints (the alternative — an empty list — would read as "nothing waiting").
@@ -159,6 +190,95 @@ component ClarifyQuestion(index: int, q: approve.Question) {
       on change(t) {
         text = t
         emit changed(q.id, t)
+      }
+    }
+  }
+}
+
+/// A value prompt (sudo / secret): one masked field and one Reply.
+///
+/// Why it is masked: the answer is a password or a confirmation token, and a
+/// prompt whose value is legible on a shared screen is a credential on a shared
+/// screen. The field is `secure: true`, the same as the settings page's token
+/// and password fields.
+///
+/// Why the value travels verbatim (only *trimmed for the emptiness test*): the
+/// service compares what it receives with what it stored. Trimming it here would
+/// be a client quietly changing a password, and a secret that ends in a space
+/// would then never work.
+component ValueFields(request: approve.Request) {
+  // (id, value) — the whole call, so a test reads what would be sent without a
+  // network (`asuka test`'s host has none, docs/ASUKA-V2.md §3).
+  prop replier: async fn(string, string) throws -> int
+  event answered()
+  state text = ""
+  state sending = false
+  state status = ""
+  state ok = false
+
+  async fn submit() {
+    if sending || !approve.valueSendable(text) { return }
+    sending = true
+    status = ""
+    do {
+      let _ = try await replier(request.request_id, text)
+      status = tr.approvalValueSent()
+      ok = true
+      sending = false
+      // The value is cleared the moment it landed: a password left in a field
+      // is a password on the next screen a person shares.
+      text = ""
+      emit answered()
+      return
+    } catch e {
+      status = e.message
+      ok = false
+    }
+    sending = false
+  }
+
+  Column {
+    width: 100%
+    align: .start
+    gap: 8
+    Text(if approve.isSecret(request.kind) { tr.approvalSecretPrompt() } else { tr.approvalValuePrompt() }) {
+      font: Font(size: 12)
+      color: theme.palette.text2
+      lines: 2
+    }
+    Row {
+      width: 100%
+      align: .center
+      gap: 10
+      wrap: true
+      // `text:` + `on change`, not `bind`: with a binding the field reports
+      // nothing back and the Reply button stays disabled while the field shows
+      // the text (measured in this panel's clarify fields, docs/M177-R6b.md).
+      TextField {
+        text: text
+        placeholder: tr.approvalValuePlaceholder()
+        secure: true
+        width: 100%
+        grow: 1
+        minHeight: theme.hitMin()
+        on change(t) {
+          text = t
+          status = ""
+        }
+      }
+      icons.GlyphLabel(icons.send, if sending { tr.approvalValueSending() } else { tr.approvalValueReply() }) {
+        prominent: true
+        hit: 48
+        disabled: sending || !approve.valueSendable(text)
+        on press { await submit() }
+      }
+    }
+    if !status.isEmpty() {
+      Text(status) {
+        grow: 1
+        lines: 3
+        font: Font(size: 12)
+        color: if ok { theme.palette.done } else { theme.palette.blocked }
       }
     }
   }
@@ -256,6 +376,10 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
   // screen (docs/M177-R6b.md §3).
   prop answerer: async fn(Connection, string, string) throws -> int = answer
   prop clarifier: async fn(Connection, string, string) throws -> int = replyClarify
+  // The third body on the same route: a sudo/secret prompt's `{"value": …}`
+  // (M58-H30's transport, wired to a field this round). Injected like the other
+  // two so a test presses Reply with no network.
+  prop replier: async fn(Connection, string, string) throws -> int = replyValue
   // An answer landed: the request is no longer pending in the hub, so the panel
   // asks again instead of leaving a card that says "Answered" next to the next
   // request (measured: the card stayed under a turn that had already ended).
@@ -311,7 +435,10 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
         answerer: (id, body) => try await clarifier(connection, id, body)
         on answered() { emit answered() }
       }
-      .text(_) => Text(tr.approvalCannotAnswer()) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+      .text(request) => ValueFields(request) {
+        replier: (id, body) => try await replier(connection, id, body)
+        on answered() { emit answered() }
+      }
       .open(_) => Text(tr.approvalCannotAnswer()) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
     }
     if !progress.sending.isEmpty() { Text(tr.approvalAnswering(choice: progress.sending)) { font: Font(size: 12); color: theme.palette.working } }
@@ -327,6 +454,7 @@ component ApprovalPanel(connection: Connection, session: string) {
   prop lister: async fn(Connection) throws -> [approve.Request] = pending
   prop answerer: async fn(Connection, string, string) throws -> int = answer
   prop clarifier: async fn(Connection, string, string) throws -> int = replyClarify
+  prop replier: async fn(Connection, string, string) throws -> int = replyValue
   // Bumped by the pane when a turn starts or the feed reports a block: the
   // panel reads again on its own, so a request never waits for a button.
   prop version: int
@@ -398,6 +526,7 @@ component ApprovalPanel(connection: Connection, session: string) {
       ApprovalCard(connection, r) {
         answerer: answerer
         clarifier: clarifier
+        replier: replier
         on answered() { reads = reads + 1 }
       }
     }
@@ -625,4 +754,88 @@ test "a clarify with no answered question cannot be sent" {
   app.tap(tr.clarifyAnswer())
   await app.idle()
   expect(calls == 1)
+}
+
+// ---- value prompts (sudo / secret): the panel's own behaviour ----
+
+fn valued(id: string, session: string, kind: string, prompt: string) -> approve.Request =
+  approve.Request(request_id: id, session_id: session, kind: kind, prompt: prompt, wants_value: true)
+
+test "a sudo prompt takes one masked value, and the reply carries it verbatim" {
+  var sent: [string] = []
+  let app = mount(ApprovalPanel(Connection(url: "http://127.0.0.1:1", token: "t"), "mine") {
+    lister: (_) => [valued("v-1", "mine", "sudo", "sudo systemctl restart nginx")]
+    replier: (_, id, value) => {
+      sent.push("{id}={value}")
+      return 200
+    }
+    version: 0
+  })
+  await app.idle()
+  // The service's own command, and a field with a name a person can find.
+  app.expect("sudo systemctl restart nginx")
+  app.expect(tr.approvalValuePrompt())
+  app.expect(tr.approvalValueReply())
+  // Nothing typed: the button cannot be pressed (an empty value is a skip the
+  // hub 400s, so a press there would send nothing).
+  expect(!approve.valueSendable(""))
+  app.type("hunter2", into: tr.approvalValuePlaceholder())
+  await app.idle()
+  app.tap(tr.approvalValueReply())
+  await app.idle()
+  expect(sent.count() == 1)
+  expect(sent[0] == "v-1=hunter2")
+  app.expect(tr.approvalValueSent())
+  // The value is gone from the field once it landed: a password left on screen
+  // is a password on the next screen a person shares.
+  app.expectNo("hunter2")
+}
+
+test "a secret prompt says it is a secret, and a refused value keeps the text" {
+  var calls = 0
+  let app = mount(ApprovalPanel(Connection(url: "http://127.0.0.1:1", token: "t"), "mine") {
+    lister: (_) => [valued("v-2", "mine", "secret", "the deploy key's passphrase")]
+    replier: (_, _, _) => {
+      calls += 1
+      throw Error(tr.approvalFailed(reason: "404 · this request is no longer waiting"))
+    }
+    version: 0
+  })
+  await app.idle()
+  app.expect(tr.approvalSecretPrompt())
+  app.expectNo(tr.approvalValuePrompt())
+  app.type("correct horse", into: tr.approvalValuePlaceholder())
+  await app.idle()
+  app.tap(tr.approvalValueReply())
+  await app.idle()
+  expect(calls == 1)
+  app.expect(tr.approvalFailed(reason: "404 · this request is no longer waiting"))
+  // A failed send must not lose what was typed: the person retries, they do not
+  // re-derive a passphrase.
+  app.expect("correct horse")
+}
+
+test "a value answer makes the panel read the hub again" {
+  var pending = true
+  var reads = 0
+  let app = mount(ApprovalPanel(Connection(url: "http://127.0.0.1:1", token: "t"), "mine") {
+    lister: (_) => {
+      reads += 1
+      return if pending { [valued("v-3", "mine", "sudo", "sudo reboot")] } else { [] }
+    }
+    replier: (_, _, _) => {
+      pending = false
+      return 200
+    }
+    version: 0
+  })
+  await app.idle()
+  app.expect("sudo reboot")
+  app.type("hunter2", into: tr.approvalValuePlaceholder())
+  await app.idle()
+  app.tap(tr.approvalValueReply())
+  await app.idle()
+  expect(reads >= 2)
+  app.expectNo("sudo reboot")
+  app.expect(tr.approvalClear())
 }
