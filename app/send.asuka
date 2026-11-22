@@ -21,6 +21,7 @@
 import std/json
 import ./icons
 import ./net
+import ./queue
 import ./theme
 
 struct AgentInfo {
@@ -296,15 +297,39 @@ component Composer(target: SessionTarget) {
   // with a function that records what would have been sent.
   prop sender: async fn(Connection, SessionTarget, string, int) throws -> int = sendTurn
   prop connection: Connection
+  // Whether a turn is already running in this session, as the feed says. A
+  // session runs one turn at a time and the adapter refuses a second one
+  // (internal/agent/hermes/send.go: "a turn is already running in session …"),
+  // so a message typed now is held rather than thrown at a hub that can only
+  // say 502 (app/queue.asuka holds the rules).
+  prop running: bool = false
   state draft = ""
   state sending = false
   state status = ""
   state ok = false
+  // Messages typed while a turn was running, in the order they were typed.
+  state waiting: [string] = []
+  // A manual "send it now": bumped by the queued list's own button, because a
+  // flush that failed (the hub's turn had not ended after all) has to be
+  // retriable without retyping — and two presses are two attempts, which only
+  // a dependency that changes can express.
+  state nudge = 0
 
   async fn submit() {
     let text = draft.trim()
     if text.isEmpty() { return }
     if sending { return }
+    // A turn is up: hold it. The hub has no turn to give this message to, and
+    // asking anyway costs a refused request and an error line for a thing that
+    // is not an error.
+    if running {
+      let next = queue.append(waiting, text)
+      waiting = next
+      draft = ""
+      status = tr.queuedAdded(count: "{next.count()}")
+      ok = true
+      return
+    }
     sending = true
     status = ""
     do {
@@ -319,7 +344,57 @@ component Composer(target: SessionTarget) {
       emit sent(code: code)
       return
     } catch e {
+      // The feed can be off, so the window can send into a turn it did not know
+      // about. That refusal is not a failure to report: the text is worth
+      // keeping, and the queue says where it went (rule 4).
+      if queue.busyRefusal(e.message) {
+        let next = queue.append(waiting, text)
+        waiting = next
+        draft = ""
+        status = tr.queuedAdded(count: "{next.count()}")
+        ok = true
+        sending = false
+        return
+      }
       status = tr.sendFailed(reason: e.message)
+      ok = false
+    }
+    sending = false
+  }
+
+  // The queue, flushed one message at a time as the turn ends.
+  //
+  // Driven by `running` (the feed's fact) and by `nudge` — not by the queue's
+  // length, deliberately: a message queued *because* the hub refused a second
+  // turn must not be retried a millisecond later, or the window would hammer a
+  // hub whose answer was already "there is a turn running". `nudge` also moves
+  // by itself after each landed message, which is how a second queued message
+  // goes out on the next run of this task instead of in a turn of its own.
+  task(running, nudge) {
+    let text = queue.take(waiting, running)
+    if text.isEmpty() { return }
+    if sending { return }
+    sending = true
+    status = tr.queuedSending()
+    ok = true
+    do {
+      let code = try await sender(connection, target, text, 180000)
+      waiting = queue.drop(waiting)
+      status = tr.sentOk(code: "{code}")
+      ok = true
+      // Not sending any more: the next run of this task (the `nudge` below) is
+      // what sends the next queued message, and it must not read `sending` as
+      // still true when it does.
+      sending = false
+      emit sent(code: code)
+      nudge = nudge + 1
+      return
+    } catch e {
+      // The queue keeps the message: what the person typed does not disappear
+      // because one send was refused. Nothing bumps `nudge`, so this does not
+      // loop — the next attempt is a turn ending or the person pressing again.
+      if queue.busyRefusal(e.message) { status = tr.queuedHeld(reason: e.message) }
+      else { status = tr.sendFailed(reason: e.message) }
       ok = false
     }
     sending = false
@@ -355,6 +430,60 @@ component Composer(target: SessionTarget) {
           lines: 3
           font: Font(size: 12)
           color: if sending { theme.palette.working } else if ok { theme.palette.done } else { theme.palette.blocked }
+        }
+      }
+    }
+    // What is waiting for this turn to end, in the person's own words: a
+    // message that is held has to be readable, or "queued" is a promise the
+    // window makes and hides the evidence of.
+    if !waiting.isEmpty() {
+      Column {
+        width: 100%
+        align: .start
+        gap: 6
+        style: theme.card
+        padding: 12
+        Row {
+          width: 100%
+          align: .center
+          gap: 8
+          icons.Glyph(icons.time) { size: 14; tint: theme.palette.working }
+          Text(tr.queuedHeader(count: "{waiting.count()}")) {
+            grow: 1
+            lines: 2
+            font: Font(size: 12)
+            color: theme.palette.working
+          }
+          icons.GlyphLabel(icons.send, tr.queuedSendNow()) {
+            size: 14
+            hit: 48
+            disabled: sending
+            tint: theme.palette.text2
+            textTint: theme.palette.text
+            on press { nudge = nudge + 1 }
+          }
+        }
+        for (i, text) in waiting.enumerated() key i {
+          Row {
+            width: 100%
+            align: .center
+            gap: 8
+            Text(text) { grow: 1; lines: 2; font: Font(size: 13); color: theme.palette.text }
+            icons.GlyphLabel(icons.close, tr.queuedCancel()) {
+              size: 14
+              hit: 48
+              disabled: sending
+              tint: theme.palette.text2
+              textTint: theme.palette.text
+              on press {
+                waiting = queue.cancel(waiting, i)
+                // The "N waiting" line is about this queue: once a message is
+                // taken back it would be counting something nobody can see (D0
+                // rule 8 — say what is on the screen, not what used to be).
+                status = ""
+              }
+            }
+          }
         }
       }
     }
@@ -427,4 +556,111 @@ test "a refused stop shows the hub's sentence and leaves the button usable" {
   app.tap(tr.stopLabel())
   await app.idle()
   expect(calls == 2)
+}
+
+// ---- tests: a message typed while the agent is working (app/queue.asuka) ----
+
+/// The hub's own words for the refusal that is a queue rather than an error —
+/// the same sentence internal/agent/hermes/send.go builds.
+fn busySentence() -> string = "502 · hermes: a turn is already running in session fx-1"
+
+test "a message typed while a turn is running waits instead of being sent" {
+  var calls = 0
+  let app = mount(Composer(SessionTarget(id: "s", agent: "hermes", title: "S")) {
+    connection: Connection(url: "http://127.0.0.1:1", token: "t")
+    running: true
+    sender: (_, _, _, _) => {
+      calls += 1
+      return 200
+    }
+  })
+  await app.idle()
+  app.type("ship it after this turn", into: tr.draftPlaceholder())
+  app.tap(tr.sendLabel())
+  await app.idle()
+  // Nothing went out: the adapter refuses a second turn in one session, so the
+  // request that would carry it must not be made at all.
+  expect(calls == 0)
+  // And the message is readable while it waits, in the person's own words.
+  app.expect(tr.queuedAdded(count: "1"))
+  app.expect("ship it after this turn")
+}
+
+test "a queued message goes out once, when the person asks it to" {
+  var calls = 0
+  var sent = ""
+  var busy = true
+  let app = mount(Composer(SessionTarget(id: "s", agent: "hermes", title: "S")) {
+    connection: Connection(url: "http://127.0.0.1:1", token: "t")
+    sender: (_, _, text, _) => {
+      calls += 1
+      if busy { throw Error(busySentence()) }
+      sent = text
+      return 200
+    }
+  })
+  await app.idle()
+  // The first attempt is refused — the window did not know about the turn — and
+  // the text lands in the queue instead of being lost.
+  app.type("the turn after this one", into: tr.draftPlaceholder())
+  app.tap(tr.sendLabel())
+  await app.idle()
+  expect(calls == 1)
+  app.expect(tr.queuedAdded(count: "1"))
+  busy = false
+  app.tap(tr.queuedSendNow())
+  await app.idle()
+  expect(calls == 2)
+  expect(sent == "the turn after this one")
+  app.expect(tr.sentOk(code: "200"))
+  // The queue is empty, so the row that showed it is gone — and the line above
+  // the field is the send's own answer, not a stale count.
+  app.expectNo(tr.queuedCancel())
+  app.expectNo(tr.queuedHeader(count: "1"))
+}
+
+test "a refusal that names a running turn queues the text instead of losing it" {
+  var calls = 0
+  let app = mount(Composer(SessionTarget(id: "s", agent: "hermes", title: "S")) {
+    connection: Connection(url: "http://127.0.0.1:1", token: "t")
+    running: false
+    sender: (_, _, _, _) => {
+      calls += 1
+      throw Error(busySentence())
+    }
+  })
+  await app.idle()
+  app.type("typed into a turn nobody told the window about", into: tr.draftPlaceholder())
+  app.tap(tr.sendLabel())
+  await app.idle()
+  // One attempt, not a retry loop: the hub already said there is a turn.
+  expect(calls == 1)
+  app.expect("typed into a turn nobody told the window about")
+  app.expect(tr.queuedAdded(count: "1"))
+  await app.idle()
+  expect(calls == 1)
+}
+
+test "a queued message can be taken back before it is sent" {
+  var calls = 0
+  let app = mount(Composer(SessionTarget(id: "s", agent: "hermes", title: "S")) {
+    connection: Connection(url: "http://127.0.0.1:1", token: "t")
+    running: true
+    sender: (_, _, _, _) => {
+      calls += 1
+      return 200
+    }
+  })
+  await app.idle()
+  app.type("never mind, I will say it differently", into: tr.draftPlaceholder())
+  app.tap(tr.sendLabel())
+  await app.idle()
+  app.expect(tr.queuedAdded(count: "1"))
+  app.tap(tr.queuedCancel())
+  await app.idle()
+  // Gone from the queue, and no turn was made of it: taking a message back
+  // before it is sent is not the same as sending it and stopping the turn.
+  app.expectNo("never mind, I will say it differently")
+  app.expectNo(tr.queuedAdded(count: "1"))
+  expect(calls == 0)
 }

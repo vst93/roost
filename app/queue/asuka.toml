@@ -1,0 +1,3 @@
+# Rules only: no network, no view, so `asuka test app/queue` needs no hub.
+name = "roostqueue"
+version = "0.1.0"

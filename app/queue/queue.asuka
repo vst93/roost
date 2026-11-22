@@ -1,0 +1,149 @@
+// Holding a message until the turn in front of it ends — the fifth thing
+// "answer in a tap" needs (docs/POSITIONING.md §1: 一键回答).
+//
+// A session runs one turn at a time. That is not roost's rule, it is the
+// adapter's: internal/agent/hermes/send.go refuses a second turn in one session
+// ("hermes: a turn is already running in session …") because two turns would
+// have to share one event sink and the second would silently starve. So a
+// message typed while the agent is working has exactly two possible fates: it is
+// thrown at a hub that must answer 502, or it waits here until the turn ends.
+//
+// Four rules, decided here rather than in the view:
+//
+//  1. *A blank line is not a message.* A queue that accepted "   " would send it
+//     as a turn the moment the running one ended, and the agent would answer
+//     nothing. The text is trimmed as it is queued, so what arrives is what the
+//     field showed.
+//  2. *The queue is in the order the person typed.* Not sorted, not merged: two
+//     messages are two turns, and the second one was written knowing the first.
+//  3. *Nothing is sent while a turn is running.* `take` is the only way out of
+//     the queue, and it answers "" while the turn is up — the same rule as the
+//     adapter's, checked before a request leaves rather than after it comes back.
+//  4. *A refusal that names a running turn is not an error, it is a queue.* The
+//     feed can be off (a dropped stream, a pane opened mid-turn), so the window
+//     can send into a turn it did not know about. The hub's answer is then the
+//     fact, and the text the person typed must not be discarded because of it.
+
+/// The text as it is queued and sent: trimmed. What the field showed, without
+/// the spaces that were never part of it.
+pub fn text(raw: string) -> string = raw.trim()
+
+/// Whether this is a message at all. The empty-queue answer and the blank-field
+/// answer are the same one, so a caller cannot queue a turn that says nothing.
+pub fn sendable(raw: string) -> bool = !raw.trim().isEmpty()
+
+/// The queue with one more message at its end. A blank one adds nothing — the
+/// queue it returns is the queue it was given, which is what makes "press send
+/// on an empty draft" a no-op instead of a queued empty turn.
+pub fn append(items: [string], raw: string) -> [string] {
+  if !sendable(raw) { return items }
+  return items + [text(raw)]
+}
+
+/// The message at the front: the next one to go out. "" when there is none.
+pub fn head(items: [string]) -> string {
+  if items.isEmpty() { return "" }
+  return items[0]
+}
+
+/// The message that may leave now: "" while a turn is running, and "" when the
+/// queue is empty. Rule 3 lives in this one line.
+pub fn take(items: [string], running: bool) -> string {
+  if running { return "" }
+  return head(items)
+}
+
+/// The queue without its first message, called only after that one landed.
+pub fn drop(items: [string]) -> [string] {
+  if items.isEmpty() { return items }
+  return items.slice(1, items.count())
+}
+
+/// The queue without the message at `i` — a person taking one back before it is
+/// sent. An index that names nothing leaves the queue alone rather than
+/// dropping a message nobody pointed at.
+pub fn cancel(items: [string], i: int) -> [string] {
+  if i < 0 || i >= items.count() { return items }
+  var out: [string] = []
+  var n = 0
+  for item in items {
+    if n != i { out.push(item) }
+    n = n + 1
+  }
+  return out
+}
+
+/// Whether the hub's sentence is the one that means "a turn is already running"
+/// — the refusal rule 4 turns into a queue instead of an error. Hermes says
+/// "hermes: a turn is already running in session …"; herdr-core says nothing of
+/// the sort because a pane takes prompts one at a time itself. Matched on the
+/// words both ends use rather than on one adapter's exact string.
+pub fn busyRefusal(message: string) -> bool {
+  let m = message.lower()
+  return m.contains("a turn is already running")
+}
+
+// ---- tests ----
+
+test "a blank line is not a message" {
+  expect(!sendable(""))
+  expect(!sendable("   "))
+  expect(!sendable("\t\n "))
+  // The queue it was given, not a queue with an empty turn in it.
+  expect(append([], "   ").isEmpty())
+  let one = append([], "hello")
+  expect(append(one, "  ").count() == 1)
+  expect(append(one, "") == one)
+}
+
+test "the queued text is the text the field showed, trimmed" {
+  expect(text("  make deploy  ") == "make deploy")
+  let q = append([], "  make deploy  ")
+  expect(q.count() == 1 && q[0] == "make deploy")
+}
+
+test "the queue keeps the order the person typed" {
+  var q = append([], "first")
+  q = append(q, "second")
+  q = append(q, "third")
+  expect(q.count() == 3)
+  expect(q[0] == "first" && q[1] == "second" && q[2] == "third")
+  // Two identical messages are two turns, not one: the second may have been
+  // sent because the first was not answered yet, and merging them would drop a
+  // thing the person said.
+  let twice = append(append([], "same"), "same")
+  expect(twice.count() == 2)
+}
+
+test "nothing leaves the queue while a turn is running" {
+  let q = append(append([], "first"), "second")
+  // Rule 3: the adapter refuses a second turn, so the request must not be made.
+  expect(take(q, true).isEmpty())
+  expect(take(q, false) == "first")
+  expect(take([], false).isEmpty())
+}
+
+test "one message at a time, front first" {
+  let q = append(append([], "first"), "second")
+  let once = drop(q)
+  expect(once.count() == 1 && head(once) == "second")
+  expect(drop([]).isEmpty())
+}
+
+test "a message can be taken back before it is sent" {
+  let q = append(append(append([], "one"), "two"), "three")
+  let withoutTwo = cancel(q, 1)
+  expect(withoutTwo.count() == 2 && withoutTwo[0] == "one" && withoutTwo[1] == "three")
+  // An index that names nothing drops nothing.
+  expect(cancel(q, 3).count() == 3)
+  expect(cancel(q, -1).count() == 3)
+}
+
+test "a refusal that names a running turn is a queue, not an error" {
+  expect(busyRefusal("hermes: a turn is already running in session hermes-1"))
+  expect(busyRefusal("A turn is already running in session x"))
+  // The other refusals stay errors: a 401 must not look like "typed too early".
+  expect(!busyRefusal("401 · unauthorized"))
+  expect(!busyRefusal("503 · the agent connection is unavailable"))
+  expect(!busyRefusal(""))
+}

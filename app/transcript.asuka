@@ -418,6 +418,10 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
             Composer(target) {
               connection: connection
               sender: sender
+              // The feed's own fact, the same one the Stop button reads: a
+              // session runs one turn at a time, so a message typed mid-turn
+              // waits for this to go false (app/queue.asuka rule 3).
+              running: stream.streaming
               on sent(_) {
                 // A new turn: the transcript is read again, and the feed's own
                 // `result` frame will ask for one more when it ends. The scroll
