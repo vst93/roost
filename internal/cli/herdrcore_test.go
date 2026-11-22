@@ -9,6 +9,7 @@ import (
 	"github.com/vst93/roost/internal/agent/herdr"
 	coreagent "github.com/vst93/roost/internal/agent/herdrcore"
 	"github.com/vst93/roost/internal/herdrcore/hctest"
+	"github.com/vst93/roost/internal/hub"
 	"github.com/vst93/roost/internal/proto"
 )
 
@@ -582,5 +583,52 @@ func TestInterruptAgentHerdrCoreRefusesTheUsersTerminal(t *testing.T) {
 		if strings.Contains(frame, `"terminal.interrupt"`) {
 			t.Fatalf("frame = %s: a refused stop must not press anything", frame)
 		}
+	}
+}
+
+// TestServeAdvertisesNewOnlyWhereTheAdapterCan is M216-U15's wiring half: the
+// `new` bit must come from the adapter's own CapNew, not from the fact that a
+// composer exists. Both herdr runtimes can send into something that already
+// exists and neither can start one (the TUI types into a pane, the core refuses
+// to create a terminal in the user's workspace), so both must report
+// `send:true, new:false` — the pair that lets a window draw a composer and no
+// "new conversation" control.
+func TestServeAdvertisesNewOnlyWhereTheAdapterCan(t *testing.T) {
+	tui, err := herdr.Open("/bin/true")
+	if err != nil {
+		t.Fatalf("Open herdr: %v", err)
+	}
+	if err := applyProbeWorkspace([]servedAgent{{name: "herdr", a: tui}}, "ws-tui"); err != nil {
+		t.Fatalf("applyProbeWorkspace: %v", err)
+	}
+	hb, _ := servedBackend(context.Background(), tui)
+	if hb.Sender == nil {
+		t.Fatal("herdr with a probe workspace was not wired as a sender")
+	}
+	n, ok := hb.Newer.(hub.Newer)
+	if !ok {
+		t.Fatal("herdr: the hub was given no Newer, so the wire cannot say new:false")
+	}
+	if n.StartsSessions() {
+		t.Error("herdr: StartsSessions = true, but --new is refused by the adapter")
+	}
+
+	core, err := coreagent.Open("")
+	if err != nil {
+		t.Fatalf("Open core: %v", err)
+	}
+	if err := applyCoreProbeWorkspace([]servedAgent{{name: "herdr-core", a: core}}, "ws-core"); err != nil {
+		t.Fatalf("applyCoreProbeWorkspace: %v", err)
+	}
+	hbc, _ := servedBackend(context.Background(), core)
+	if hbc.Sender == nil {
+		t.Fatal("herdr-core with a probe workspace was not wired as a sender")
+	}
+	nc, ok := hbc.Newer.(hub.Newer)
+	if !ok {
+		t.Fatal("herdr-core: the hub was given no Newer")
+	}
+	if nc.StartsSessions() {
+		t.Error("herdr-core: StartsSessions = true, but --new is refused by the adapter")
 	}
 }

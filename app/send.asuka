@@ -21,6 +21,7 @@
 import std/json
 import ./icons
 import ./net
+import ./newchat
 import ./queue
 import ./theme
 
@@ -50,6 +51,12 @@ struct AgentInfo {
   // and a typing field that could only 501 would be a control that lies about
   // the channel (D0 rule 8).
   keys: bool? = none
+  // The sixth tri-state bit: whether this channel can start a *new* session
+  // (internal/hub CapNew, M216-U15). `send:true, new:false` is the common pair
+  // — herdr types into a pane that already exists and herdr-core refuses to
+  // create a terminal — and a window that offered "new conversation" on those
+  // would be offering a button whose only answer is 501.
+  new: bool? = none
   runtime: string = ""
   error: string = ""
 }
@@ -143,6 +150,23 @@ pub fn searchableFrom(list: [AgentInfo], name: string) -> Writable {
   return .unknown(reason: tr.channelUnknown(agent: name))
 }
 
+/// Whether `name` can start a conversation of its own, from what the hub said.
+///
+/// The same tri-state as the other five bits, and the same rule: a bit the hub
+/// did not send is not `true`. This one is separate from `writableFrom` because
+/// the two are different promises — a channel you can reply in and cannot open
+/// is the normal case for herdr (it types into a pane that already exists), and
+/// a control drawn on it would be a 501 waiting for a press.
+pub fn newableFrom(list: [AgentInfo], name: string) -> Writable {
+  for a in list {
+    if a.name != name { continue }
+    if !a.error.isEmpty() { return .unknown(reason: a.error) }
+    let can = a.new ?? false
+    return if can { .yes } else { .no }
+  }
+  return .unknown(reason: tr.channelUnknown(agent: name))
+}
+
 /// Whether `name` can take a prompt, from what the hub said about it. An
 /// adapter the hub does not list is not writable: this window has no evidence
 /// that it is, and a composer with no evidence behind it is a guess.
@@ -201,6 +225,51 @@ pub async fn sendTurn(connection: Connection, target: SessionTarget, text: strin
   if response.status == 504 { throw Error(tr.sendTimeout()) }
   if said.isEmpty() { throw Error(tr.httpError(status: "{response.status}")) }
   throw Error(tr.sendFailed(reason: "{response.status} · {said}"))
+}
+
+/// Start a conversation: one first turn on `agent` ("" is the hub's primary),
+/// and the id of the session it created.
+///
+/// It is the same write as `sendTurn` with no session id — the hub's route is
+/// POST /api/v1/sessions rather than /sessions/{id}/send (internal/hub
+/// handleCreateSession) — so the error sentences are the same ones, plus the 501
+/// that only this route has: a channel that can reply but not start says so
+/// before the person types (app/newchat rule 3).
+///
+/// The id comes back because the window has to open what it just made: a list
+/// read would show the new row at the top and leave the person to guess which
+/// one it is.
+pub async fn startChat(connection: Connection, agent: string, where: string, text: string, timeoutMS: int = 180000) throws -> newchat.Created {
+  if connection.url.isEmpty() || connection.token.isEmpty() { throw Error(tr.idle()) }
+  if !newchat.sendable(text) { throw Error(tr.invalidTarget()) }
+  var response = net.Response(status: 0, body: "")
+  do {
+    let transport = try net.Transport()
+    response = try await transport.create(connection.url, connection.token, agent, newchat.cwd(where), newchat.text(text), timeoutMS)
+  } catch e {
+    if e.message == "invalid_url" { throw Error(tr.invalidURL()) }
+    if e.message == "invalid_token" { throw Error(tr.invalidToken()) }
+    if e.message == "invalid_target" { throw Error(tr.invalidTarget()) }
+    if e.message == "invalid_text" { throw Error(tr.invalidTarget()) }
+    if e.message == "invalid_timeout" { throw Error(tr.sendTimeout()) }
+    if e.message == "too_large" { throw Error(tr.large()) }
+    if e.message == "timeout" { throw Error(tr.sendTimeout()) }
+    if e.message == "cancelled" { throw Error(tr.sendCancelled()) }
+    throw Error(tr.network())
+  }
+  let said = hubWords(response.body)
+  if response.status == 201 || response.status == 200 {
+    // A created session with no id is not a conversation this window can open:
+    // the hub refuses that shape with 502, so a body like it is not a roost hub.
+    return try newchat.created(response.body)
+  }
+  if response.status == 401 { throw Error(tr.unauthorized()) }
+  if response.status == 404 { throw Error(tr.sendMissing()) }
+  if response.status == 501 { throw Error(tr.newChatUnsupported()) }
+  if response.status == 503 { throw Error(tr.unavailable()) }
+  if response.status == 504 { throw Error(tr.sendTimeout()) }
+  if said.isEmpty() { throw Error(tr.httpError(status: "{response.status}")) }
+  throw Error(tr.newChatFailed(reason: "{response.status} · {said}"))
 }
 
 /// Stop the turn this session is running. Returns the hub's status on success

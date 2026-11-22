@@ -1112,3 +1112,77 @@ func TestUnavailableCarriesTheBareCommand(t *testing.T) {
 		t.Errorf("prose-only envelope grew a command key: %s", rec2.Body.String())
 	}
 }
+
+// TestCreateSessionNeedsTheNewBit is M216-U15 on the wire: a channel that can
+// send into an existing conversation but cannot start one (herdr types into a
+// pane that already exists, herdr-core refuses to create a terminal) must answer
+// 501 to POST /api/v1/sessions — not the adapter's own refusal forwarded as a
+// 502, which reads like a broken agent and invites a retry that cannot work.
+func TestCreateSessionNeedsTheNewBit(t *testing.T) {
+	// Sender wired, Newer says no: the shape of every herdr channel.
+	f := &fakeAdapter{sendResult: &agent.SendResult{SessionID: "s1"}}
+	s, err := New(Backend{Sessions: f, Transcript: f, Sender: f, Newer: saysNew(false)},
+		Options{Token: testToken})
+	if err != nil {
+		t.Fatalf("hub.New: %v", err)
+	}
+	rec := request(t, s, http.MethodPost, "/api/v1/sessions", testToken, `{"text":"hi"}`, nil)
+	wantStatus(t, rec, http.StatusNotImplemented)
+	wantCode(t, rec, CodeUnsupported)
+	// The sentence says what to do instead, not only what failed.
+	if msg := decode[errorEnvelope](t, rec).Error.Message; !strings.Contains(msg, "cannot start a new session") {
+		t.Errorf("message = %q, want it to say the channel cannot start one", msg)
+	}
+	// And nothing reached the adapter: the refusal is the hub's, decided before
+	// a turn was attempted.
+	if got := len(f.sends); got != 0 {
+		t.Errorf("adapter.Send was called %d time(s) for a refused create", got)
+	}
+
+	// The same hub still sends into an existing session: `new:false` is not
+	// `send:false`, and a channel that cannot open a conversation is still a
+	// channel you can reply in.
+	rec = request(t, s, http.MethodPost, "/api/v1/sessions/s1/send", testToken, `{"text":"hi"}`, nil)
+	wantStatus(t, rec, http.StatusOK)
+
+	// The bit itself is on /api/v1/agents, and it is written (false is an
+	// answer), because a client that reads silence would keep offering "new".
+	rec = request(t, s, http.MethodGet, "/api/v1/agents", testToken, "", nil)
+	var body struct {
+		Agents []map[string]any `json:"agents"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("agents body: %v", err)
+	}
+	if len(body.Agents) != 1 {
+		t.Fatalf("agents = %v", body.Agents)
+	}
+	if got, present := body.Agents[0]["new"]; !present || got != false {
+		t.Errorf("new = %v (present %v), want a written false", got, present)
+	}
+	if got, present := body.Agents[0]["send"]; !present || got != true {
+		t.Errorf("send = %v (present %v), want true", got, present)
+	}
+}
+
+// TestCreateSessionWithTheNewBit covers the other half: the bit is an answer,
+// not a permission the hub invents. An adapter that says it can start sessions
+// gets the create endpoint, and the turn reaches it as New with no session id.
+func TestCreateSessionWithTheNewBit(t *testing.T) {
+	f := &fakeAdapter{sendResult: &agent.SendResult{SessionID: "fresh"}}
+	s, err := New(Backend{Sessions: f, Transcript: f, Sender: f, Newer: saysNew(true)},
+		Options{Token: testToken})
+	if err != nil {
+		t.Fatalf("hub.New: %v", err)
+	}
+	rec := request(t, s, http.MethodPost, "/api/v1/sessions", testToken, `{"cwd":"/tmp/x","text":"hi"}`, nil)
+	wantStatus(t, rec, http.StatusCreated)
+	if got := f.lastSend(t); !got.New || got.SessionID != "" {
+		t.Errorf("adapter request = %+v, want New", got)
+	}
+}
+
+// saysNew is the smallest backend that answers the Newer interface.
+type saysNew bool
+
+func (s saysNew) StartsSessions() bool { return bool(s) }

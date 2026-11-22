@@ -140,7 +140,7 @@ enum {
     KIND_SESSIONS = 0, KIND_TRANSCRIPT = 1, KIND_HEALTH = 2, KIND_SEND = 3,
     KIND_AGENTS = 4, KIND_EVENTS = 5, KIND_APPROVALS = 6, KIND_APPROVE = 7,
     KIND_INTERRUPT = 8, KIND_CLARIFY = 9, KIND_VALUE = 10, KIND_SCREEN = 11,
-    KIND_KEYS = 12, KIND_SEARCH = 13,
+    KIND_KEYS = 12, KIND_SEARCH = 13, KIND_CREATE = 14,
 };
 
 // SEARCH_TEXT_LIMIT bounds a query string. The hub answers 400 for a `q` that is
@@ -212,6 +212,11 @@ typedef struct {
     // hub's own default, internal/hub defaultSearchLimit). It rides here rather
     // than through timeout_ms, which is the send's turn budget.
     long search_limit;
+    // cwd is where a *new* conversation should start (only KIND_CREATE reads
+    // it). NULL and "" both mean the runtime's own default, which is left out of
+    // the body rather than sent as an empty string the hub would have to
+    // interpret (internal/hub handleCreateSession takes "" as "no cwd").
+    const char *cwd;
 } call_args;
 
 static roost_response exchange(const call_args *q,
@@ -391,6 +396,46 @@ static roost_response exchange(const call_args *q,
         payload = malloc(need);
         if (!payload) goto done;
         snprintf(payload, need, "{\"choice\":\"%s\"}", q->choice);
+    } else if (q->kind == KIND_CREATE) {
+        // A new conversation. The channel is optional (`agent` "" is the hub's
+        // primary, the bare route), so the id half of the address does not exist
+        // here — this is the one write whose target is a channel, not a session.
+        if (q->agent && *q->agent) {
+            result.error = "invalid_target";
+            if (!segment_ok(q->agent)) goto done;
+            escaped_agent = curl_easy_escape(NULL, q->agent, 0);
+            if (!escaped_agent) goto done;
+            snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/agents/%s/sessions",
+                     (int)n, path, escaped_agent);
+        } else {
+            snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/sessions", (int)n, path);
+        }
+        if (q->timeout_ms <= 0 || q->timeout_ms > SEND_TIMEOUT_MAX_MS) {
+            result.error = "invalid_timeout";
+            goto done;
+        }
+        // An empty prompt is not a turn, and the hub answers 400 for one: the
+        // first message is what makes this a conversation.
+        result.error = "invalid_text";
+        if (!q->text || !*q->text || strlen(q->text) > TEXT_LIMIT) goto done;
+        snprintf(query, sizeof query, "timeout_ms=%ld", q->timeout_ms);
+        quoted = json_escape(q->text);
+        if (!quoted) goto done;
+        if (q->cwd && *q->cwd) {
+            if (strlen(q->cwd) > TEXT_LIMIT) { result.error = "invalid_target"; goto done; }
+            char *quoted_cwd = json_escape(q->cwd);
+            if (!quoted_cwd) goto done;
+            size_t need = strlen(quoted) + strlen(quoted_cwd) + 32;
+            payload = malloc(need);
+            if (!payload) { free(quoted_cwd); goto done; }
+            snprintf(payload, need, "{\"cwd\":\"%s\",\"text\":\"%s\"}", quoted_cwd, quoted);
+            free(quoted_cwd);
+        } else {
+            size_t need = strlen(quoted) + 16;
+            payload = malloc(need);
+            if (!payload) goto done;
+            snprintf(payload, need, "{\"text\":\"%s\"}", quoted);
+        }
     } else {
         result.error = "invalid_target";
         if (!segment_ok(q->agent) || !segment_ok(q->id)) goto done;
@@ -457,7 +502,7 @@ static roost_response exchange(const call_args *q,
     curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 3000L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS,
-                     q->kind == KIND_SEND ? q->timeout_ms + SEND_GRACE_MS
+                     q->kind == KIND_SEND || q->kind == KIND_CREATE ? q->timeout_ms + SEND_GRACE_MS
                      : q->kind == KIND_EVENTS ? q->wait_ms
                      : 10000L);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
@@ -600,6 +645,14 @@ roost_response roost_keys(const char *base, const char *token, const char *agent
                    .text = text, .keys = keys, .kind = KIND_KEYS};
     return exchange(&q, cancelled, context);
 }
+roost_response roost_create(const char *base, const char *token, const char *agent,
+                            const char *cwd, const char *text, long timeout_ms,
+                            bool (*cancelled)(void *), void *context) {
+    call_args q = {.base = base, .token = token, .agent = agent, .text = text,
+                   .cwd = cwd, .kind = KIND_CREATE, .timeout_ms = timeout_ms};
+    return exchange(&q, cancelled, context);
+}
+
 roost_response roost_send(const char *base, const char *token,
                          const char *agent, const char *id, const char *text,
                          long timeout_ms,

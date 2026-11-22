@@ -87,4 +87,22 @@ pub native interface Transport {
   // search box that always asked the primary would answer a question about a
   // channel the person is not looking at. "" means the primary.
   async fn search(base: string, token: string, agent: string, query: string, limit: int) -> Response
+  // POST /api/v1/sessions {"cwd": …, "text": …}: start a conversation and run
+  // its first turn (internal/hub handleCreateSession, M4-H1). The route has been
+  // there since the hub was; until M216-U15 the window could only open a session
+  // that already existed, so starting one meant the CLI.
+  //
+  // `agent` names the channel to start it on, and "" is the hub's primary — the
+  // same rule `search` follows, because a hub can serve more than one adapter and
+  // "new" on a channel the person is not looking at would be a conversation in
+  // the wrong place. `cwd` is the working directory the runtime should start in;
+  // "" is the runtime's own default, and it is not sent as an empty string the
+  // hub would have to interpret.
+  //
+  // A channel that cannot start one answers 501 (herdr types into a pane that
+  // already exists, herdr-core refuses to create a terminal), which is why the
+  // window reads the `new` bit from /api/v1/agents before drawing the control
+  // (app/send `newableFrom`). The answer is the created session's id and the
+  // first turn's events, exactly as `send` answers them.
+  async fn create(base: string, token: string, agent: string, cwd: string, text: string, timeout_ms: int) -> Response
 }

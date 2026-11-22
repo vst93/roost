@@ -178,6 +178,31 @@ function send(signal, raw, token, agent, id, text, timeoutMS) {
     token, JSON.stringify({ text }), timeoutMS + SEND_GRACE_MS);
 }
 
+// create starts a conversation: POST /api/v1/sessions with the first message and
+// an optional cwd. `agent` names the channel ("" is the hub's primary, the bare
+// route), and `cwd` "" means the runtime's own default — the key is left out
+// rather than sent empty, so the hub's own "no cwd" reading is the only one.
+// A channel that cannot start one answers 501 (the hub's `new` bit), which the
+// window reads before drawing the control (app/send `newableFrom`).
+function create(signal, raw, token, agent, cwd, text, timeoutMS) {
+  const base_ = base(raw);
+  if (!tokenOk(token)) throw fail("invalid_token");
+  if (!text || text.length > TEXT_LIMIT) throw fail("invalid_text");
+  if (!(timeoutMS > 0) || timeoutMS > SEND_TIMEOUT_MAX_MS) throw fail("invalid_timeout");
+  let route = base_ + "/api/v1/sessions";
+  if (agent) {
+    if (!segmentOk(agent)) throw fail("invalid_target");
+    route = base_ + "/api/v1/agents/" + encodeURIComponent(agent) + "/sessions";
+  }
+  const body = { text };
+  if (cwd) {
+    if (typeof cwd !== "string" || cwd.length > TEXT_LIMIT) throw fail("invalid_target");
+    body.cwd = cwd;
+  }
+  return request(signal, "POST", route + "?timeout_ms=" + timeoutMS,
+    token, JSON.stringify(body), timeoutMS + SEND_GRACE_MS);
+}
+
 function agents(signal, raw, token) {
   const base_ = base(raw);
   if (!tokenOk(token)) throw fail("invalid_token");
@@ -334,6 +359,6 @@ function keys(signal, raw, token, agent, id, text, keys_json) {
 
 export function makeTransport() {
   return {
-    sessions, transcript, health, send, agents, events, approvals, approve, interrupt, clarify, value, screen, keys, search,
+    sessions, transcript, health, send, agents, events, approvals, approve, interrupt, clarify, value, screen, keys, search, create,
   };
 }

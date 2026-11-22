@@ -136,6 +136,14 @@ fn channelRuntime(channels: [Channel], agent: string) -> string {
 fn channelName(c: Channel) -> string =
   if c.runtime.isEmpty() { c.agent } else { tr.channelChip(agent: c.agent, runtime: c.runtime) }
 
+/// The hub's primary adapter, as /api/v1/agents names it. "" when the hub has
+/// not answered — the form then falls back to the first channel that can start
+/// a conversation (app/newchat `target`), which is a fact from the same answer.
+fn primaryChannel(agents: [AgentInfo]) -> string {
+  for a in agents { if a.primary { return a.name } }
+  return ""
+}
+
 /// The channel picker. Drawn only when the hub serves more than one channel
 /// (see SessionList): a filter whose only choice is everything is a button that
 /// cannot change what is on screen.
@@ -452,6 +460,10 @@ component SessionPane {
   prop connection: Connection = Connection(url: "", token: "")
   event open(t: SessionTarget)
   event answered()
+  // A conversation was started from the form: open it and re-read the list, so
+  // the row the hub just made is in the list beside it (the pane does not ask
+  // which row is new — the create answer names it).
+  event created(t: SessionTarget)
   // A search is on screen: its answer replaces the list rather than sitting
   // above it. Two lists of sessions — the hub's and the index's — would leave a
   // person guessing which one a row came from, and a hit already carries the
@@ -481,6 +493,20 @@ component SessionPane {
       SessionSearch(connection, page.value ?? [], search.channel(searchableChannels(channels.value ?? []))) {
         on open(t) { emit open(t) }
         on showing(v) { searching = v }
+      }
+    }
+    // "New conversation" sits with the list, under the heading, in both
+    // layouts: on a fresh hub the list is empty and the only way to a
+    // conversation was the CLI. It is drawn only where the hub named a channel
+    // that can start one (`new`, internal/hub CapNew) — herdr types into a pane
+    // that already exists and answers 501, so its form says so instead of
+    // offering fields (app/newchatview).
+    // Only once the hub has answered about its channels: before that the form
+    // would say "this channel cannot start a conversation" about a hub that has
+    // not been asked (D0 rule 8 — a missing answer is not a no).
+    if !searching && channels.value != none {
+      NewChatForm(channels.value ?? [], connection, primaryChannel(channels.value ?? [])) {
+        on started(t) { emit created(t) }
       }
     }
     if !searching {
@@ -780,7 +806,8 @@ component Roost {
           align: .start
           SessionPane { page: page; channels: caps; requests: asks; connection: connection
             on open(t) { selected = t }
-            on answered { page.reload(); asks.reload() } }
+            on answered { page.reload(); asks.reload() }
+            on created(t) { selected = t; page.reload(); asks.reload() } }
         }
         Column {
           width: 100%
@@ -816,7 +843,8 @@ component Roost {
       }
       SessionPane { page: page; channels: caps; requests: asks; connection: connection
             on open(t) { selected = t }
-            on answered { page.reload(); asks.reload() } }
+            on answered { page.reload(); asks.reload() }
+            on created(t) { selected = t; page.reload(); asks.reload() } }
     }
   }
 }

@@ -106,6 +106,18 @@ type Backend struct {
 	// guessed here: a hub that mapped names to runtimes would be inventing a
 	// fact the adapter never stated.
 	Runtime string
+	// Newer is optional: a backend whose adapter can start a *new* session
+	// (agent.CapNew) answers POST /api/v1/sessions. Nil means the endpoint
+	// answers 501 — the same rule Sender follows, and for the same reason: an
+	// adapter that can send into an existing conversation but refuses to start
+	// one (herdr types into a pane that already exists, herdr-core refuses to
+	// create a terminal in the user's workspace) must say so before the person
+	// types a first message, not after a 502 that reads like a broken agent.
+	//
+	// It is a separate field rather than a second method on Sender because the
+	// two are different promises: `send:true, new:false` is a channel you can
+	// reply in and cannot open (M216-U15).
+	Newer Newer
 	// Err says this agent was named but could not be opened (M84-C18): the
 	// directory it reads is gone, the binary is missing, its settings will not
 	// parse. It is not an adapter fact like the fields above, it is the absence
@@ -124,6 +136,14 @@ type Backend struct {
 // backend built by hand in a test says nothing until it means it.
 type Expander interface {
 	ExpandsTranscript() bool
+}
+
+// Newer reports whether this backend can start a new session, i.e. whether its
+// adapter carries agent.CapNew. A hub that wired Sender but not this leaves
+// POST /api/v1/sessions answering 501 instead of forwarding an adapter refusal
+// as a gateway error.
+type Newer interface {
+	StartsSessions() bool
 }
 
 // AuthHinter explains a refused credential (401/403) in the backend's own words.
@@ -896,6 +916,12 @@ type agentInfo struct {
 	// has no terminal to read (hermes, codex, claude), for the same tri-state
 	// reason as the bits above.
 	Terminal *bool `json:"terminal,omitempty"`
+	// New: this adapter can start a session of its own, so a client may offer
+	// "new conversation". Absent when nobody asked; false is the answer for a
+	// channel that only types into something that already exists (herdr's pane,
+	// herdr-core's terminal). `send:true` with `new:false` is the common case
+	// and the one a client must not guess (M216-U15).
+	New *bool `json:"new,omitempty"`
 	// Keys: this adapter's terminal takes keystrokes, so a client may offer an
 	// input line on the terminal view (the write half of the fourth item).
 	// Absent when nobody asked, false when the adapter said no — and nil for a
@@ -948,6 +974,7 @@ func infoOf(sv *surface, primary bool) agentInfo {
 		Primary:   primary,
 		Runtime:   sv.backend.Runtime,
 		Send:      capability(sv.backend.Sender != nil),
+		New:       capability(newable(sv.backend)),
 		Watch:     capability(sv.backend.Watch != nil),
 		Approvals: capability(sv.backend.Approvals != nil),
 		Interrupt: capability(sv.backend.Interrupter != nil),
@@ -1143,9 +1170,29 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, sv *surface,
 	s.writeSendResult(w, http.StatusOK, res)
 }
 
+// newable is the `new` bit. A backend that wired Newer is asked; one that did
+// not (a hub built by hand in a test, from before this bit existed) keeps the
+// older answer — Sender alone decided whether a session could be started. The
+// real hub always wires it (internal/cli servedBackend), so no served channel
+// falls into that fallback.
+func newable(b Backend) bool {
+	if n, ok := b.Newer.(Newer); ok {
+		return n.StartsSessions()
+	}
+	return b.Sender != nil
+}
+
 func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request, sv *surface) {
 	if sv.backend.Sender == nil {
 		writeError(w, http.StatusNotImplemented, CodeUnsupported, "this adapter cannot start a turn")
+		return
+	}
+	// A channel that can send but not start says 501, not the adapter's own
+	// refusal as a 502: "herdr: --new is not supported" is a permanent fact
+	// about the channel, and a gateway error reads like a retry might work.
+	if !newable(sv.backend) {
+		writeError(w, http.StatusNotImplemented, CodeUnsupported,
+			"this adapter cannot start a new session; open one in its own runtime and reply there")
 		return
 	}
 	var body struct {

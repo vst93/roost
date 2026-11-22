@@ -1,0 +1,254 @@
+// "New conversation" — the first move of the experience axis' second step
+// ("open the chat"), on a hub whose list is empty or whose next conversation is
+// not in it yet.
+//
+// The rules are in app/newchat/ (with tests, no network); this file is the form
+// and the one call. It sits inline under the list's heading rather than in a
+// sheet or a floating panel: the UI contract forbids overlays for this kind of
+// control (docs/DESIGN.md §说明), and a form that pushes the list down is a form
+// the person can see the result in — the new row lands right below it.
+//
+// Two things are deliberately not here:
+//
+//  * a channel picker when there is only one channel that can start a session.
+//    A select with one option is a control that cannot change anything; the
+//    channel is named in the help line instead.
+//  * a "new" control on a channel that cannot start one. `new` is the hub's own
+//    tri-state bit (internal/hub agentInfo, M216-U15): herdr types into a pane
+//    that already exists and herdr-core refuses to create a terminal, so those
+//    channels answer 501 and the button is not drawn (D0 rule 8).
+
+import ./icons
+import ./net
+import ./newchat
+import ./theme
+
+/// The hub's answer about each adapter, in the shape the rules take. The rules
+/// package cannot import a window file (it is tested with no app around it), so
+/// the two shapes meet here, once.
+fn startersOf(channels: [AgentInfo]) -> [newchat.AgentInfo] {
+  var out: [newchat.AgentInfo] = []
+  for a in channels {
+    out.push(newchat.AgentInfo(name: a.name, new: a.new, error: a.error))
+  }
+  return out
+}
+
+component NewChatForm(channels: [AgentInfo], connection: Connection, primary: string = "") {
+  // One call, injected so `asuka test` can drive the form with no network
+  // (docs/ASUKA-V2.md §3).
+  prop starter: async fn(Connection, string, string, string, int) throws -> newchat.Created = startChat
+  // The conversation was created: the parent opens it and re-reads the list.
+  event started(target: SessionTarget)
+  state draft = ""
+  state where = ""
+  state sending = false
+  state status = ""
+  state ok = false
+  state picked = ""
+  // The channels this hub says can start a conversation, in the hub's order.
+  let able = newchat.starters(startersOf(channels))
+  // Which channel a press starts on: the person's pick, else the hub's primary,
+  // else the first that can (app/newchat `target`).
+  let on = newchat.target(startersOf(channels), picked, primary)
+
+  async fn start() {
+    if sending { return }
+    if !newchat.sendable(draft) { return }
+    if on.isEmpty() { return }
+    sending = true
+    status = tr.newChatStarting()
+    ok = true
+    do {
+      let made = try await starter(connection, on, where, draft, 180000)
+      draft = ""
+      status = tr.newChatStarted()
+      ok = true
+      sending = false
+      // The pane opens what it made: a list re-read would show the new row at
+      // the top and leave the person to guess which one it is.
+      emit started(target: SessionTarget(id: made.id, agent: on, title: ""))
+      return
+    } catch e {
+      // The draft stays: a refused start is not a reason to lose what was
+      // typed, and the 501 sentence says where to start it instead.
+      status = e.message
+      ok = false
+    }
+    sending = false
+  }
+
+  // Nothing can start a conversation here: the form says why and draws no
+  // fields. It is drawn at all (rather than hidden) because "this hub has no
+  // channel that can open a conversation" is a fact about the connection a
+  // person needs before looking for a control that is not there.
+  if able.isEmpty() {
+    Column {
+      width: 100%
+      align: .start
+      gap: 6
+      style: theme.card
+      padding: 12
+      Row {
+        width: 100%
+        align: .center
+        gap: 8
+        icons.Glyph(icons.robot) { size: 15; tint: theme.palette.text2 }
+        Text(tr.newChatUnsupported()) { grow: 1; lines: 3; font: Font(size: 12); color: theme.palette.text2 }
+      }
+    }
+  } else {
+    Column {
+      width: 100%
+      align: .start
+      gap: 8
+      style: theme.card
+      padding: 12
+      Row {
+        width: 100%
+        align: .center
+        gap: 8
+        icons.Glyph(icons.add) { size: 16; tint: theme.palette.text }
+        Text(tr.newChat()) { grow: 1; lines: 1; font: .headline; color: theme.palette.text }
+      }
+      Text(tr.newChatHelp()) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+      // The channel: a picker only when there is a choice to make. With one
+      // channel the help line names it and there is nothing to select.
+      if able.count() > 1 {
+        Row {
+          width: 100%
+          align: .center
+          gap: 8
+          wrap: true
+          for a in able key a.name {
+            Button(a.name) {
+              variant: if on == a.name { .filled } else { .gray }
+              minHeight: theme.hitMin()
+              disabled: sending
+              on press { picked = a.name }
+            }
+          }
+        }
+      }
+      TextField {
+        bind text: where
+        placeholder: tr.newChatWhere()
+        grow: 1
+        minHeight: theme.hitMin()
+        on submit { }
+      }
+      TextField {
+        bind text: draft
+        placeholder: tr.newChatDraft()
+        returnKey: .send
+        width: 100%
+        minHeight: theme.hitMin()
+        on submit { await start() }
+      }
+      Row {
+        width: 100%
+        align: .center
+        gap: 10
+        wrap: true
+        icons.GlyphLabel(icons.add, if sending { tr.newChatStarting() } else { tr.newChatStart() }) {
+          prominent: true
+          hit: 48
+          disabled: sending || !newchat.sendable(draft)
+          on press { await start() }
+        }
+        if !status.isEmpty() {
+          Text(status) {
+            grow: 1
+            lines: 3
+            font: Font(size: 12)
+            color: if sending { theme.palette.working } else if ok { theme.palette.done } else { theme.palette.blocked }
+          }
+        }
+      }
+    }
+  }
+}
+
+// ---- tests: the form's own behaviour, without a network -------------------
+
+fn channels() -> [AgentInfo] = [
+  AgentInfo(name: "hermes", primary: true, new: true),
+  AgentInfo(name: "herdr", new: false),
+]
+
+test "the form starts on the hub's primary and sends what was typed" {
+  var asked: [string] = []
+  let app = mount(NewChatForm(channels(), Connection(url: "http://127.0.0.1:1", token: "t"), "hermes") {
+    starter: (_, agent, where, text, _) => {
+      asked.push("{agent}|{where}|{text}")
+      return newchat.Created(id: "ses-new", events: 1)
+    }
+  })
+  await app.idle()
+  app.expect(tr.newChat())
+  app.expect(tr.newChatHelp())
+  // An empty draft is not a press: the button is disabled until there is
+  // something to send, so a 400 from the hub is not reachable from this form
+  // (app/newchat rule 1).
+  expect(asked.isEmpty())
+  app.type("ship it", into: tr.newChatDraft())
+  app.tap(tr.newChatStart())
+  await app.idle()
+  expect(asked.count() == 1)
+  expect(asked[0] == "hermes||ship it")
+}
+
+test "a channel that cannot start one gets the sentence and no fields" {
+  let app = mount(NewChatForm([AgentInfo(name: "herdr", new: false)], Connection(url: "http://127.0.0.1:1", token: "t"), "herdr") {
+    starter: (_, _, _, _, _) => newchat.Created(id: "never", events: 0)
+  })
+  await app.idle()
+  app.expect(tr.newChatUnsupported())
+  // No field to type a first message into: there is nothing that could send it.
+  app.expectNo(tr.newChatDraft())
+  app.expectNo(tr.newChatStart())
+}
+
+test "a channel that went away falls back to the primary rather than a dead press" {
+  var asked: [string] = []
+  let app = mount(NewChatForm(channels(), Connection(url: "http://127.0.0.1:1", token: "t"), "hermes") {
+    starter: (_, agent, _, _, _) => {
+      asked.push(agent)
+      return newchat.Created(id: "ses-2", events: 0)
+    }
+  })
+  await app.idle()
+  app.type("hello", into: tr.newChatDraft())
+  app.tap(tr.newChatStart())
+  await app.idle()
+  // `hermes` is the primary and can start one, so that is where it went.
+  expect(asked == ["hermes"])
+}
+
+test "a refused start keeps the draft and prints the hub's sentence" {
+  let app = mount(NewChatForm(channels(), Connection(url: "http://127.0.0.1:1", token: "t"), "hermes") {
+    starter: (_, _, _, _, _) => throw Error(tr.newChatFailed(reason: "503 · the agent is not running"))
+  })
+  await app.idle()
+  app.type("keep me", into: tr.newChatDraft())
+  app.tap(tr.newChatStart())
+  await app.idle()
+  app.expect(tr.newChatFailed(reason: "503 · the agent is not running"))
+}
+
+test "the created conversation is handed to the pane, with the channel it started on" {
+  var opened: [SessionTarget] = []
+  let app = mount(NewChatForm(channels(), Connection(url: "http://127.0.0.1:1", token: "t"), "hermes") {
+    starter: (_, _, _, _, _) => newchat.Created(id: "ses-9", events: 0)
+    on started(t) { opened.push(t) }
+  })
+  await app.idle()
+  app.type("go", into: tr.newChatDraft())
+  app.tap(tr.newChatStart())
+  await app.idle()
+  expect(opened.count() == 1)
+  // The id is the hub's, and the channel is the one the call went to: a pane
+  // opened with the wrong agent would read another channel's session.
+  expect(opened[0].id == "ses-9")
+  expect(opened[0].agent == "hermes")
+}

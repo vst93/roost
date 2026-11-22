@@ -60,12 +60,19 @@ import (
 // these: the panel's POST body is the contract M24-A2 landed, and a screenshot
 // of a button that was pressed proves less.
 type call struct {
-	Kind    string            `json:"kind"` // approve | answer | reply | interrupt
+	Kind    string            `json:"kind"` // approve | answer | reply | interrupt | create | send
 	ID      string            `json:"id"`
 	Choice  string            `json:"choice,omitempty"`
 	Answers map[string]string `json:"answers,omitempty"`
 	Value   string            `json:"value,omitempty"` // reply: the sudo/secret value (M58-H30)
-	At      time.Time         `json:"at"`
+	// Agent/Cwd/Text are a create's (or a send's) own three facts: which channel
+	// the window asked, where it said to start, and what it said first. A probe
+	// compares them with what the fixture answered, so a body that went to the
+	// wrong channel is visible in the ledger rather than inferred from a screen.
+	Agent string    `json:"agent,omitempty"`
+	Cwd   string    `json:"cwd,omitempty"`
+	Text  string    `json:"text,omitempty"`
+	At    time.Time `json:"at"`
 }
 
 // fixture is the scripted agent. One mutex: the smoke is a two-request test, and
@@ -93,6 +100,14 @@ type fixture struct {
 	// field would pass over a shape the real adapter never has. Empty means this
 	// agent has no index at all, which is how the primary is mounted.
 	indexed []string
+	// canStart is this fixture's `new` bit (internal/hub CapNew): whether it can
+	// open a conversation of its own. True by default — the shape of a Hermes
+	// channel — and false with --no-new, which is the shape of both herdr
+	// runtimes (they type into something that already exists).
+	canStart bool
+	// created is the id a create answers with, so a probe can find the row the
+	// window opened rather than guessing it is the newest one.
+	created string
 }
 
 const (
@@ -128,7 +143,8 @@ const (
 
 func newFixture(id, agentName, title string, status proto.Status) *fixture {
 	now := time.Now()
-	f := &fixture{id: id, status: status, subs: map[chan proto.Event]bool{}}
+	f := &fixture{id: id, status: status, subs: map[chan proto.Event]bool{},
+		canStart: true, created: id + "-new"}
 	f.sessions = []proto.Session{{
 		ID:           id,
 		Agent:        agentName,
@@ -295,9 +311,47 @@ func (f *fixture) Search(_ context.Context, query string, opt agent.SearchOption
 	return hits, nil
 }
 
-func (f *fixture) Send() (*agent.SendResult, error) {
-	// The smoke never sends text; answering what is pending is the point.
-	return &agent.SendResult{SessionID: sessionID, SessionFrom: "fixture"}, nil
+func (f *fixture) Send(req agent.SendRequest) (*agent.SendResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !req.New {
+		// A reply into an existing conversation: the smokes that send text do it
+		// to see the answer, and the id is the one they asked about.
+		f.record(call{Kind: "send", ID: req.SessionID, Text: req.Text})
+		id := req.SessionID
+		if id == "" {
+			id = sessionID
+		}
+		return &agent.SendResult{SessionID: id, SessionFrom: "fixture"}, nil
+	}
+	// A new conversation (M216-U15). A fixture that cannot start one refuses in
+	// its own words, the way both herdr runtimes do, and the hub is expected to
+	// have answered 501 before this was ever reached — so a ledger entry here is
+	// a bug the probe can see.
+	if !f.canStart {
+		f.record(call{Kind: "create-refused", Agent: f.sessions[0].Agent, Cwd: req.Cwd, Text: req.Text})
+		return nil, errors.New("fixture: this channel cannot start a conversation")
+	}
+	f.record(call{Kind: "create", Agent: f.sessions[0].Agent, Cwd: req.Cwd, Text: req.Text})
+	// The new session joins the list, so the pane's re-read after a create has a
+	// row to open — a fixture whose create answered an id no row carried would
+	// make "the list shows what was made" unprovable.
+	now := time.Now()
+	f.sessions = append([]proto.Session{{
+		ID:           f.created,
+		Agent:        f.sessions[0].Agent,
+		Title:        req.Text,
+		Source:       "fixture",
+		Cwd:          req.Cwd,
+		MessageCount: 1,
+		UpdatedAt:    &now,
+		Status:       proto.StatusDone,
+	}}, f.sessions...)
+	return &agent.SendResult{
+		SessionID:   f.created,
+		SessionFrom: "fixture",
+		Events:      []proto.SendEvent{{Seq: 1, Type: proto.EventAssistantText, Text: "FIXTURE-CREATED"}},
+	}, nil
 }
 
 func (f *fixture) Pending() []proto.Approval {
@@ -557,9 +611,14 @@ func (b backend) Transcript(_ context.Context, id string, cur agent.Cursor, _ in
 	return b.f.Transcript(id, cur)
 }
 
-func (b backend) Send(_ context.Context, _ agent.SendRequest) (*agent.SendResult, error) {
-	return b.f.Send()
+func (b backend) Send(_ context.Context, req agent.SendRequest) (*agent.SendResult, error) {
+	return b.f.Send(req)
 }
+
+// StartsSessions is this fixture's `new` bit (hub.Newer, M216-U15): the hub asks
+// it before it forwards a create, so --no-new answers 501 instead of the
+// fixture's own refusal as a 502.
+func (b backend) StartsSessions() bool { return b.f.canStart }
 
 func (b backend) Search(ctx context.Context, query string, opt agent.SearchOptions) ([]proto.SearchHit, error) {
 	return b.f.Search(ctx, query, opt)
@@ -591,6 +650,7 @@ func (b backend) hubBackend() hub.Backend {
 		Sessions:    b,
 		Transcript:  b,
 		Sender:      b,
+		Newer:       b,
 		Approvals:   b,
 		Replier:     b,
 		Interrupter: b,
@@ -608,6 +668,7 @@ func main() {
 	oneQuestion := flag.Bool("one-question", false, "replace the primary's pending set with one single-select, one-question clarify — the shape a list row answers with one press (default: false)")
 	dead := flag.String("dead-agent", "", "mount an agent that could not be opened under this name (default: none)")
 	indexed := flag.Bool("indexed", false, "give the primary agent a scripted search index, so a window draws its search box (default: false — the primary has none, and 501 is the other half)")
+	noNew := flag.Bool("no-new", false, "the primary cannot start a conversation (the shape of both herdr runtimes): it reports new:false and POST /api/v1/sessions answers 501")
 	flag.Parse()
 
 	if *token == "" {
@@ -634,6 +695,9 @@ func main() {
 		// "the header is drawn when something waits" would have no counterpart on
 		// screen to prove it is not always drawn.
 		primary.pending = nil
+	}
+	if *noNew {
+		primary.canStart = false
 	}
 	if *oneQuestion {
 		// M213-U11: the row's one-press clarify. The answer the window sends is the

@@ -24,6 +24,18 @@ roost_response roost_send(const char *base, const char *token,
                          const char *agent, const char *id, const char *text,
                          long timeout_ms,
                          bool (*cancelled)(void *), void *context);
+// roost_create starts a conversation: POST <base>/api/v1/sessions with
+// {"cwd": …, "text": …} and ?timeout_ms=…, and waits for the first turn. It is
+// the route the CLI's own `send --new` uses (internal/hub handleCreateSession),
+// and the one a channel that only types into an existing pane refuses with 501
+// (the hub's `new` bit, M216-U15). `cwd` may be NULL or "" for the runtime's own
+// default; it is left out of the body rather than sent as an empty string.
+// `agent` names the channel: NULL or "" is the hub's primary, which is the bare
+// route. Errors are the identifiers above plus invalid_text / invalid_timeout /
+// invalid_target, and no request is made for any of them.
+roost_response roost_create(const char *base, const char *token, const char *agent,
+                            const char *cwd, const char *text, long timeout_ms,
+                            bool (*cancelled)(void *), void *context);
 // roost_agents asks GET <base>/api/v1/agents: the adapters this hub serves and
 // what each can do. It is how a window knows whether a composer is honest.
 roost_response roost_agents(const char *base, const char *token,

@@ -18,6 +18,9 @@ typedef struct {
     // search_limit is the window the adapter's index is asked for (0 = the
     // hub's own default); only roost_search reads it.
     long search_limit;
+    // cwd is where a new conversation starts; only roost_create reads it, and
+    // NULL or "" means the runtime's own default.
+    const char *cwd;
     int kind;
     asuka_call *call;
 } request;
@@ -41,6 +44,7 @@ static void run(void *opaque) {
     case 11: r = roost_screen(q->base, q->token, q->agent, q->id, q->lines, cancelled, q->call); break;
     case 12: r = roost_keys(q->base, q->token, q->agent, q->id, q->text, q->keys, cancelled, q->call); break;
     case 13: r = roost_search(q->base, q->token, q->agent, q->text, q->search_limit, cancelled, q->call); break;
+    case 14: r = roost_create(q->base, q->token, q->agent, q->cwd, q->text, q->timeout_ms, cancelled, q->call); break;
     default: r = roost_sessions(q->base, q->token, cancelled, q->call); break;
     }
     if (r.error) {
@@ -61,6 +65,7 @@ static void run(void *opaque) {
     else if (q->kind == 11) net_Transport_screen_done(q->call, (net_Response){r.status, r.body});
     else if (q->kind == 12) net_Transport_keys_done(q->call, (net_Response){r.status, r.body});
     else if (q->kind == 13) net_Transport_search_done(q->call, (net_Response){r.status, r.body});
+    else if (q->kind == 14) net_Transport_create_done(q->call, (net_Response){r.status, r.body});
     else net_Transport_sessions_done(q->call, (net_Response){r.status, r.body});
     free(q);
 }
@@ -237,11 +242,31 @@ static void search(net_Transport *self, const char *base, const char *token,
     asuka_call_fail(call, &e);
 }
 
+// create starts a conversation on a channel: POST /api/v1/sessions with a cwd
+// and the first message. It is the write whose target is a channel rather than a
+// session, so it fills the request by hand (there is no id to pass).
+static void create(net_Transport *self, const char *base, const char *token,
+                   const char *agent, const char *cwd, const char *text,
+                   int64_t timeout_ms, asuka_call *call) {
+    (void)self;
+    request *q = malloc(sizeof *q);
+    if (q) {
+        *q = (request){.base = base, .token = token, .agent = agent, .cwd = cwd,
+                       .text = text, .timeout_ms = (long)timeout_ms,
+                       .kind = 14, .call = call};
+        if (asuka_desktop_spawn(run, q)) return;
+        free(q);
+    }
+    asuka_error e = {0};
+    asuka_error_failed(&e, "roostnet", 0, "unreachable");
+    asuka_call_fail(call, &e);
+}
+
 static const net_Transport_vtable vt = {
     .sessions = sessions, .transcript = transcript, .health = health, .send = send,
     .agents = agents, .events_ = events, .approvals = approvals, .approve = approve,
     .interrupt = interrupt, .clarify = clarify, .value = value, .screen = screen,
-    .keys = keys, .search = search,
+    .keys = keys, .search = search, .create = create,
 };
 net_Transport *net_make_Transport(asuka_error *err) {
     net_Transport *t = malloc(sizeof *t);

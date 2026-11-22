@@ -546,6 +546,13 @@ func servedBackend(watchCtx context.Context, a agent.Adapter) (hub.Backend, stri
 	if h, ok := a.(*herdr.Adapter); ok && strings.TrimSpace(h.ProbeWorkspace) == "" {
 		hb.Keyser = nil
 	}
+	// M216-U15: the "new conversation" bit, wired unconditionally because the
+	// answer is the adapter's own CapNew and "no" is a fact worth publishing. An
+	// adapter that runs turns but refuses to start one (herdr types into a pane
+	// that already exists; herdr-core refuses to create a terminal in the user's
+	// workspace) then advertises `send:true, new:false`, and POST
+	// /api/v1/sessions answers 501 instead of forwarding its refusal as a 502.
+	hb.Newer = backend
 	// M22-S1: search is gated on the capability bit, not on the method existing.
 	// Every adapter has Search on its Adapter interface (the CLI's `search` calls
 	// it), but codex and claude answer with "not supported" — a hub that wired
@@ -640,6 +647,12 @@ func (b hubBackend) Keys(ctx context.Context, req agent.KeysRequest) (*agent.Key
 	}
 	res, err := ks.Keys(ctx, req)
 	return res, classifyUpstream(b.a, err)
+}
+
+// StartsSessions reports the adapter's CapNew bit (M216-U15): this channel can
+// open a conversation of its own, so the window may offer "new".
+func (b hubBackend) StartsSessions() bool {
+	return b.a.Capabilities()&agent.CapNew != 0
 }
 
 // ExpandsTranscript reports the adapter's CapExpand bit (M60-B9): its reads cut
