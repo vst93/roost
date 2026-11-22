@@ -45,29 +45,54 @@ pub fn waitingIds(rows: [Session], requests: [approve.Request]) -> [string] {
   return out
 }
 
-/// `rows` with the waiting ones first, each group keeping the order it came in.
-/// A stable partition, not a sort: the hub's order is the only recency this
-/// window has (it is what the adapter said), and re-sorting by a timestamp would
-/// put a waiting row back under a busy one.
-pub fn waitingFirst(rows: [Session], waiting: [string]) -> [Session] {
-  var first: [Session] = []
-  var rest: [Session] = []
-  for s in rows {
-    if waiting.contains(s.id) { first.push(s) } else { rest.push(s) }
-  }
-  return first + rest
+/// One band of the list: the rows that share one answer to "what is this row
+/// doing", in the order the hub gave them.
+pub struct Section {
+  /// `needs`, `working`, `done` or `unknown` — the four bands the window draws,
+  /// in this order. The word itself is the view's (i18n belongs to the window),
+  /// and it is a closed set here so a status the adapter invents later cannot
+  /// grow a fifth band on its own.
+  key: string = ""
+  rows: [Session] = []
 }
 
-/// How many of `rows` are waiting: the number the group header prints. Counted
-/// over the rows on screen rather than over `waiting`, because the channel
-/// filter can hide a waiting row, and a header that counts a row the list does
-/// not show is a header about a different list.
-pub fn waitingCount(rows: [Session], waiting: [string]) -> int {
-  var n = 0
-  for s in rows {
-    if waiting.contains(s.id) { n = n + 1 }
+/// Which band one row belongs to. The rule is the same one `waitingIds` uses,
+/// read in the other direction:
+///
+///   * a waiting row is `needs` — whatever its status word says. A row the hub
+///     has a request for is a row a person has to act on, and a `working` row
+///     with an approval hanging on it is not "in progress" to the person
+///     reading the list (Hermes' own status stays conservative here, PLAN D2).
+///   * then the adapter's own words, one band each.
+///   * everything else — `idle`, an empty status, a word this build does not
+///     know — is `unknown`. Deliberately not `done`: PLAN D2 forbids inventing
+///     a finished turn, and `theme.statusColor` already paints both of those
+///     with the unknown color.
+pub fn sectionOf(s: Session, waiting: [string]) -> string {
+  if waiting.contains(s.id) { return "needs" }
+  if s.status == "working" { return "working" }
+  if s.status == "done" { return "done" }
+  return "unknown"
+}
+
+/// The bands `rows` fall into, in the fixed order `needs` → `working` → `done` →
+/// `unknown`, each keeping the hub's own order. Empty bands are dropped: a
+/// header over nothing is a header about a list nobody is looking at.
+///
+/// Why bands at all: the header above the list counted the waiting rows, and
+/// below it every other row was drawn in one undifferentiated run — a person
+/// could see *how many* needed them and not *which* rows were still running and
+/// which had finished (docs/M191-U2.md §4.3 named this gap). The bands are the
+/// same two facts the ordering already used, said as structure instead of as an
+/// order a person has to infer.
+pub fn sections(rows: [Session], waiting: [string]) -> [Section] {
+  var out: [Section] = []
+  for key in ["needs", "working", "done", "unknown"] {
+    var mine: [Session] = []
+    for s in rows { if sectionOf(s, waiting) == key { mine.push(s) } }
+    if !mine.isEmpty() { out.push(Section(key: key, rows: mine)) }
   }
-  return n
+  return out
 }
 
 /// The request that puts `session` in the "needs you" group: the hub's own
@@ -196,37 +221,90 @@ test "a blocked row and a row with a pending request both need a person, in row 
   // (a turn blocked on an approval keeps its row's status conservative).
   let waiting = waitingIds(rows, [ask("r1", "c")])
   expect(waiting == ["b", "c"])
-  expect(waitingCount(rows, waiting) == 2)
 }
 
-test "the waiting rows come first, and each group keeps the hub's order" {
+test "the waiting rows are one band at the top, in the hub's order" {
   let rows = [row("a", "idle"), row("b", "blocked"), row("c", "idle"), row("d", "blocked")]
   let waiting = waitingIds(rows, [])
   expect(waiting == ["b", "d"])
-  let shown = waitingFirst(rows, waiting)
-  expect(shown.map(s => s.id) == ["b", "d", "a", "c"])
+  let bands = sections(rows, waiting)
+  // Three rows are `unknown` (idle is not done, PLAN D2) and two are waiting;
+  // the needs band is first and holds exactly the waiting pair, in hub order.
+  expect(bands.map(b => b.key) == ["needs", "unknown"])
+  expect(bands[0].rows.map(s => s.id) == ["b", "d"])
+  expect(bands[1].rows.map(s => s.id) == ["a", "c"])
 }
 
-test "nothing waiting leaves the list exactly as the hub gave it" {
+test "nothing waiting puts every row in its own status band, none in needs" {
   let rows = [row("a", "idle"), row("b", "unknown"), row("c", "done")]
   let waiting = waitingIds(rows, [])
   expect(waiting.isEmpty())
-  expect(waitingFirst(rows, waiting).map(s => s.id) == ["a", "b", "c"])
-  expect(waitingCount(rows, waiting) == 0)
+  let bands = sections(rows, waiting)
+  expect(bands.map(b => b.key) == ["done", "unknown"])
+  expect(bands[1].rows.map(s => s.id) == ["a", "b"])
 }
 
-test "a session with two requests waiting is one row and one count" {
+// ---- sections: the list's bands (M218-U17) ----
+
+test "a row's band is the waiting rule first, then the adapter's own word" {
+  // `c` is `working` and has a request: it is a row a person has to act on, so
+  // it is in the needs band, not the working one.
+  expect(sectionOf(row("a", "idle"), []) == "unknown")
+  expect(sectionOf(row("b", "blocked"), ["b"]) == "needs")
+  expect(sectionOf(row("c", "working"), ["c"]) == "needs")
+  expect(sectionOf(row("d", "working"), []) == "working")
+  expect(sectionOf(row("e", "done"), []) == "done")
+  // An empty status and a word this build does not know are both unknown, and
+  // neither is ever `done` (PLAN D2).
+  expect(sectionOf(row("f", ""), []) == "unknown")
+  expect(sectionOf(row("g", "starting"), []) == "unknown")
+}
+
+test "the bands are drawn in one fixed order and each keeps the hub's order" {
+  let rows = [row("a", "done"), row("b", "idle"), row("c", "working"), row("d", "done"), row("e", "working")]
+  let bands = sections(rows, [])
+  expect(bands.map(b => b.key) == ["working", "done", "unknown"])
+  expect(bands[0].rows.map(s => s.id) == ["c", "e"])
+  expect(bands[1].rows.map(s => s.id) == ["a", "d"])
+  expect(bands[2].rows.map(s => s.id) == ["b"])
+}
+
+test "a band with no rows is not drawn, and nothing waiting leaves no needs band" {
+  let rows = [row("a", "idle"), row("b", "working")]
+  let bands = sections(rows, [])
+  expect(bands.map(b => b.key) == ["working", "unknown"])
+  // The waiting rows are one band, whatever their statuses were, and they are
+  // first because `needs` is the first key.
+  let asked = sections(rows, ["a", "b"])
+  expect(asked.map(b => b.key) == ["needs"])
+  expect(asked[0].rows.map(s => s.id) == ["a", "b"])
+}
+
+test "the bands cover every row exactly once, so none is lost between them" {
+  let rows = [row("a", "done"), row("b", "blocked"), row("c", "idle"), row("d", "working"), row("e", "unknown")]
+  let waiting = waitingIds(rows, [])
+  var seen: [string] = []
+  for b in sections(rows, waiting) { for s in b.rows { seen.push(s.id) } }
+  expect(seen.count() == rows.count())
+  for s in rows { expect(seen.contains(s.id)) }
+}
+
+test "a session with two requests waiting is one row and one band entry" {
   let rows = [row("a", "idle"), row("b", "idle")]
   let waiting = waitingIds(rows, [ask("r1", "b"), ask("r2", "b")])
   expect(waiting == ["b"])
-  expect(waitingCount(rows, waiting) == 1)
+  let bands = sections(rows, waiting)
+  expect(bands[0].key == "needs")
+  expect(bands[0].rows.count() == 1)
 }
 
 test "a request for a session this hub no longer lists does not invent a row" {
   let rows = [row("a", "idle")]
   let waiting = waitingIds(rows, [ask("r1", "gone")])
   expect(waiting.isEmpty())
-  expect(waitingCount(rows, waiting) == 0)
+  let bands = sections(rows, waiting)
+  expect(bands.count() == 1)
+  expect(bands[0].rows.map(s => s.id) == ["a"])
 }
 
 fn order(id: string, session: string, choices: [string], kind: string = "approval",
@@ -320,11 +398,15 @@ test "the row does not press what it cannot send: multi-select, no labels, no qi
   expect(tapQuestion([], "b") == none)
 }
 
-test "the count follows the rows on screen, so a filter cannot inflate it" {
+test "the bands follow the rows on screen, so a filter cannot inflate a count" {
   let rows = [row("a", "blocked"), row("b", "idle")]
   let waiting = waitingIds(rows, [])
-  // The list draws one channel; a waiting row the filter hid is not counted.
+  // The list draws one channel; a waiting row the filter hid is not in a band.
   let visible = rows.filter(s => s.id == "b")
-  expect(waitingCount(visible, waiting) == 0)
-  expect(waitingCount(rows, waiting) == 1)
+  let bands = sections(visible, waiting)
+  expect(bands.map(b => b.key) == ["unknown"])
+  expect(bands[0].rows.map(s => s.id) == ["b"])
+  // The unfiltered list still has its needs band, which is the difference the
+  // filter made — not a number that was counted anyway.
+  expect(sections(rows, waiting)[0].key == "needs")
 }

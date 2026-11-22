@@ -196,8 +196,7 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
   // Over `shown`, not over `rows`: a filter that hid a waiting row must not leave
   // a header counting a row the list does not draw.
   let waiting = waitingIds(shown, requests)
-  let ordered = waitingFirst(shown, waiting)
-  let count = waitingCount(shown, waiting)
+  let bands = sections(shown, waiting)
   Column {
     width: 100%
     grow: 1
@@ -207,38 +206,73 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
       ChannelBar(channels, filter) { on pick(a) { filter = a } }
     }
     if rows.isEmpty() { Text(tr.empty()) { color: theme.palette.text2 } }
-    // One line, above the rows it is about: which ones need a person and how
-    // many. It is drawn only when there is at least one — a permanent "0 need
-    // you" is a line a person learns to skip.
-    if count > 0 {
-      Row {
-        width: 100%
-        align: .center
-        gap: 8
-        icons.Glyph(icons.attention) { size: 15; tint: theme.palette.blocked }
-        Text(tr.needsYou(count: count)) { grow: 1; lines: 1; font: .headline; color: theme.palette.text }
-      }
-    }
     Scroll {
       width: 100%
       grow: 1
       direction: .column
       gap: 8
-      for s in ordered key "{s.agent}:{s.id}" {
-        // Two one-press shapes, one row: an approval (its own labels) and a
-        // clarify whose single question is one of the service's labels. The
-        // second carries its `qid`, because its answer goes out on the clarify
-        // route and names the question it answers (app/needs.asuka's rowTap).
-        SessionRow(s, runtime: channelRuntime(channels, s.agent), waiting: waiting.contains(s.id),
-                   ask: askId(requests, s.id), prompt: askPrompt(requests, s.id),
-                   labels: rowTap(requests, s.id).labels, pick: rowTap(requests, s.id).qid,
-                   connection: connection) {
-          post: post
-          reply: reply
-          on open { emit open(SessionTarget(id: s.id, agent: s.agent, title: s.title)) }
-          on answered { emit answered() }
+      // The list is drawn in bands, not as one run under one count: which rows
+      // are waiting, which are running and which are finished are three
+      // different things to do about them, and a single ordered run made a
+      // person work that out row by row (docs/M218-U17.md). The bands are the
+      // two facts the ordering already used, said as structure.
+      for band in bands key band.key {
+        SectionHeader(band.key, band.rows.count())
+        for s in band.rows key "{s.agent}:{s.id}" {
+          // Two one-press shapes, one row: an approval (its own labels) and a
+          // clarify whose single question is one of the service's labels. The
+          // second carries its `qid`, because its answer goes out on the clarify
+          // route and names the question it answers (app/needs.asuka's rowTap).
+          SessionRow(s, runtime: channelRuntime(channels, s.agent), waiting: waiting.contains(s.id),
+                     ask: askId(requests, s.id), prompt: askPrompt(requests, s.id),
+                     labels: rowTap(requests, s.id).labels, pick: rowTap(requests, s.id).qid,
+                     connection: connection) {
+            post: post
+            reply: reply
+            on open { emit open(SessionTarget(id: s.id, agent: s.agent, title: s.title)) }
+            on answered { emit answered() }
+          }
         }
       }
+    }
+  }
+}
+
+/// One band's line: what this group is, and how many rows are in it.
+///
+/// The words are the window's (`tr.*`), the count is the band's own — and the
+/// count is over the rows actually drawn, because the channel filter can hide a
+/// row and a header counting it would be a header about a different list
+/// (app/needs.asuka's `sections` keeps the same rule: it counts the rows it was
+/// handed, and the list hands it the filtered ones).
+/// The band's own words, in one place: a view that spelled the three cases
+/// inline would be a fourth copy of the catalog's keys, and the copy gate cannot
+/// see the difference between a band's key and a word on screen.
+fn bandTitle(key: string, count: int) -> string {
+  if key == "needs" { return tr.needsYou(count: count) }
+  if key == "working" { return tr.groupWorking(count: "{count}") }
+  if key == "done" { return tr.groupDone(count: "{count}") }
+  return tr.groupUnknown(count: "{count}")
+}
+
+component SectionHeader(key: string, count: int) {
+  Row {
+    width: 100%
+    align: .center
+    gap: 8
+    // A band's mark, from the same set as everything else: attention for the
+    // rows that need a person, the working color's own glyph for the running
+    // ones, a check for the finished ones, and the quiet time mark for the rows
+    // whose status the adapter never gave.
+    icons.Glyph(if key == "needs" { icons.attention } else if key == "working" { icons.time } else if key == "done" { icons.check } else { icons.info }) {
+      size: 15
+      tint: if key == "needs" { theme.palette.blocked } else if key == "working" { theme.palette.working } else if key == "done" { theme.palette.done } else { theme.palette.text2 }
+    }
+    Text(bandTitle(key, count)) {
+      grow: 1
+      lines: 1
+      font: .headline
+      color: if key == "needs" { theme.palette.text } else { theme.palette.text2 }
     }
   }
 }
@@ -1202,7 +1236,12 @@ test "the rows that need a person are drawn first, under a header that counts th
   }
 }
 
-test "a list with nothing waiting has no header at all, and keeps the hub's order" {
+test "a list with nothing waiting has no needs band, and each band keeps the hub's order" {
+  // The hub's order is recency, not a classification: `chat-1` (idle) came
+  // first, `pane-1` (working) second. Since M218-U17 the list draws bands in a
+  // fixed order, so `working` is above `unknown` — the hub's order is kept
+  // *inside* a band, which is what this case now holds. Both rows are still on
+  // screen, and neither band is the needs one.
   let quiet = [
     Session(id: "chat-1", agent: "hermes", title: "CHAT ONE", cwd: "/w", message_count: 9, updated_at: "", status: "idle"),
     Session(id: "pane-1", agent: "herdr", title: "PANE ONE", cwd: "/w", message_count: 3, updated_at: "", status: "working"),
@@ -1210,10 +1249,37 @@ test "a list with nothing waiting has no header at all, and keeps the hub's orde
   let app = mount(SessionList(quiet, [], []) {})
   app.expectNo(tr.needsYouChip())
   app.expectNo("need you")
+  app.expect("CHAT ONE")
+  app.expect("PANE ONE")
   let screen = app.snapshot()
-  let first = screen.find("CHAT ONE") ?? 0
-  let second = screen.find("PANE ONE") ?? 0
-  if !(first < second) { throw Error("the hub's order was not kept: {screen}") }
+  // The rendered headers, read as a person reads them (test literals are
+  // fixtures, not copy — scripts/smoke/asuka-copy.py skips test blocks).
+  let working = screen.find("1 working") ?? 0
+  let unknown = screen.find("1 idle or unknown") ?? 0
+  let first = screen.find("PANE ONE") ?? 0
+  let second = screen.find("CHAT ONE") ?? 0
+  if working == 0 || unknown == 0 { throw Error("a band has no header: {screen}") }
+  if !(working < first && first < unknown && unknown < second) {
+    throw Error("the bands are not drawn in order: working {working}, pane {first}, unknown {unknown}, chat {second}")
+  }
+}
+
+test "two rows of one band keep the hub's order, and a band counts only what it holds" {
+  let rows = [
+    Session(id: "a", agent: "hermes", title: "FIRST DONE", cwd: "/w", message_count: 1, updated_at: "", status: "done"),
+    Session(id: "b", agent: "hermes", title: "BUSY", cwd: "/w", message_count: 1, updated_at: "", status: "working"),
+    Session(id: "c", agent: "hermes", title: "SECOND DONE", cwd: "/w", message_count: 1, updated_at: "", status: "done"),
+  ]
+  let app = mount(SessionList(rows, [], []) {})
+  app.expect("1 working")
+  app.expect("2 done")
+  let screen = app.snapshot()
+  let busy = screen.find("BUSY") ?? 0
+  let first = screen.find("FIRST DONE") ?? 0
+  let second = screen.find("SECOND DONE") ?? 0
+  if !(busy < first && first < second) {
+    throw Error("a band did not keep the hub's order: busy {busy}, first {first}, second {second}")
+  }
 }
 
 test "a waiting row hidden by the channel filter is not counted" {
