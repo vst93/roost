@@ -20,7 +20,10 @@
 // D0 rule 5: nothing on this path reads an agent's database. The service's own
 // HTTP API is the only source, exactly as it is for roostd.
 
+import std/http
 import std/json
+import std/time
+import std/websocket
 
 // The row status words (PLAN.md D2) are the adapter's own: "done", "working",
 // "unknown". `workingWindow` is how recently a session must have been active for
@@ -86,6 +89,12 @@ fn hermesStatus(r: HermesRow, now: float) -> string {
   if seen != none && now - (seen ?? 0.0) <= workingWindow() { return "working" }
   return "unknown"
 }
+
+/// The service's own clock, in the seconds its fields are written in: the rows
+/// carry `started_at` / `last_activity_at` as floats since the epoch, and the
+/// fifteen-minute window is measured against "now" in the same unit. A test
+/// passes its own `now` to `hermesRows` for the same reason.
+pub fn nowSeconds() -> float = float(time.now(.utc).unix())
 
 /// The list a local Hermes answered with, as this window's rows. `now` is a
 /// parameter rather than "the clock" so the fifteen-minute window is a thing a
@@ -164,6 +173,39 @@ pub fn promptFrame(id: string, session: string, text: string) -> string =
   json.encode(PromptFrame(jsonrpc: "2.0", id: id, method: "prompt.submit",
                           params: PromptParams(session_id: session, text: text)))
 
+/// `session.resume` for a conversation that already exists: the gateway answers
+/// with the whole transcript and assigns the runtime id every later frame names.
+pub fn resumeFrame(id: string, session: string) -> string =
+  json.encode(ResumeFrame(jsonrpc: "2.0", id: id, method: "session.resume",
+                          params: ResumeParams(session_id: session)))
+
+struct ResumeParams { session_id: string }
+struct ResumeFrame { jsonrpc: string; id: string; method: string; params: ResumeParams }
+
+/// The runtime id the gateway assigned, out of a `session.resume` answer.
+/// "" when the frame is not that answer — the caller then knows the resume did
+/// not land and must not submit a prompt into a session nobody resumed.
+pub fn resumedRuntime(frame: string) -> string {
+  var f = ResumedFrame()
+  do { f = try json.decode<ResumedFrame>(frame) } catch { return "" }
+  return f.result?.session_id ?? ""
+}
+
+/// The one field of a `session.resume` answer this window reads. A struct of its
+/// own rather than `json.Value`: the frame's `result` is the whole transcript on
+/// a long session, and decoding it as an opaque value then reaching into it
+/// would be this window guessing at a shape the service documents.
+struct ResumedFrame {
+  id: string? = none
+  result: Resumed? = none
+  error: FrameError? = none
+}
+
+struct Resumed {
+  session_id: string? = none
+  stored_session_id: string? = none
+}
+
 /// What the gateway needs to hear from a client that can be asked something.
 /// Without it the agent silently loses approvals and clarify (internal/hermes
 /// ws.go's handshake comment) — which is why it is sent before any prompt.
@@ -200,13 +242,21 @@ struct FrameParams {
 /// window uses it to stop waiting: an answer to `prompt.submit` says the turn
 /// *started* (status streaming), and taking that for the end would draw a reply
 /// that has not been written yet.
+///
+/// `message.complete` is the one a real 0.23.3 sends (measured: a turn on an
+/// isolated instance ended with
+/// `{"method":"event","params":{"type":"message.complete","payload":{"text":…}}}`),
+/// and it is the same frame roostd's adapter waits for (internal/agent/hermes
+/// `events.go`: message.complete → the terminal envelope). The other three are
+/// the gateway's failure words, kept because a refused turn must not look like a
+/// turn that is still running.
 pub fn turnEnded(frame: string) -> bool {
   var f = Frame()
   do { f = try json.decode<Frame>(frame) } catch { return false }
   let method = f.method ?? ""
   let type = f.params?.type ?? ""
   if method != "event" { return false }
-  return type == "turn.completed" || type == "turn.failed" || type == "prompt.failed" || type == "agent.turn_end"
+  return type == "message.complete" || type == "turn.completed" || type == "turn.failed" || type == "prompt.failed"
 }
 
 /// The gateway's reason for refusing a call, "" when it did not.
@@ -252,6 +302,205 @@ pub fn wsURL(base: string, token: string) -> string {
   return scheme + "/api/ws?token=" + token
 }
 
+
+// ------------------------------------------------------------------- the reads
+
+/// What a local Hermes read got. The two facts a section needs are here rather
+/// than in an exception: "nothing is listening" and "the token was refused" are
+/// two things a person acts on differently (D0 rule 8), and a section that only
+/// knew "failed" would print the same sentence for both.
+pub struct HermesRead {
+  status: int = 0
+  body: string = ""
+  problem: string = ""
+}
+
+/// The service's own status words for a failed read, in the person's language.
+/// A status the window did not expect keeps the service's code: an invented
+/// sentence about a 500 would be this window's claim, not the service's.
+fn readProblem(status: int) -> string {
+  if status == 401 || status == 403 { return tr.unauthorized() }
+  if status == 404 { return tr.httpError(status: "404") }
+  if status == 503 { return tr.unavailable() }
+  if status >= 200 && status < 300 { return "" }
+  return tr.httpError(status: "{status}")
+}
+
+/// One GET against the local service. No retry, no cache: one read is one
+/// request, and what it got is what the section draws (D0 rules 1, 7).
+pub async fn get(base: string, path: string, token: string, timeout: Duration = 20s) -> HermesRead {
+  let url = baseURL(base) + path
+  do {
+    let response = try await http.request("GET", url, headers: authHeaders(token, remote: !isLoopback(base)), timeout: timeout)
+    let problem = readProblem(response.status)
+    return HermesRead(status: response.status, body: response.text(), problem: problem)
+  } catch e {
+    // std/http throws for a network failure and for nothing else: the service
+    // not being there is exactly the case this line is for.
+    return HermesRead(status: 0, body: "", problem: tr.network())
+  }
+}
+
+/// Whether this address is the machine the window is running on — which decides
+/// the credential header (a loopback instance takes `X-Hermes-Session-Token`, a
+/// gated one wants `Bearer`; internal/hermes `Authorize`).
+pub fn isLoopback(url: string) -> bool {
+  let u = baseURL(url)
+  return u.hasPrefix("http://127.0.0.1") || u.hasPrefix("http://localhost") || u.hasPrefix("http://[::1]")
+}
+
+/// The most sessions one list read may ask for. Hermes caps it and answers **422**
+/// for more — measured against a real 0.23.3, which refused `limit=200` with
+/// `less_than_equal 100` and would have made this section say "could not read"
+/// about a service that was answering correctly.
+pub fn maxListLimit() -> int = 100
+
+/// The list, read straight from the service. `now` is passed rather than read so
+/// the fifteen-minute window stays a thing a test can pin down.
+pub async fn hermesReadRows(base: string, token: string, now: float) -> HermesRead {
+  var out = await get(base, "/api/sessions?limit={maxListLimit()}", token)
+  if !out.problem.isEmpty() { return out }
+  do {
+    let rows = try hermesRows(out.body, now)
+    // The rows are re-encoded rather than carried beside the body: one answer
+    // shape (a `Read`) means the section has one code path for "what did this
+    // channel say", whether the read worked or not.
+    return HermesRead(status: out.status, body: json.encode(RowsOut(sessions: rows)), problem: "")
+  } catch e {
+    return HermesRead(status: out.status, body: "", problem: tr.invalidData())
+  }
+}
+
+struct RowsOut { sessions: [Session] }
+
+/// One conversation, read straight from the service.
+pub async fn hermesReadEvents(base: string, token: string, id: string) -> HermesRead {
+  let path = "/api/sessions/" + id + "/messages?order=oldest&limit=500"
+  var out = await get(base, path, token)
+  if !out.problem.isEmpty() { return out }
+  do {
+    let events = try hermesEvents(out.body)
+    return HermesRead(status: out.status, body: json.encode(EventsOut(events: events)), problem: "")
+  } catch e {
+    return HermesRead(status: out.status, body: "", problem: tr.invalidTranscript())
+  }
+}
+
+struct EventsOut { events: [TranscriptEvent] }
+
+// ------------------------------------------------------------------ the turn
+
+/// What one local turn got. `problem` is the sentence the section prints; `text`
+/// is what the agent said, kept apart from it because a refused turn may still
+/// have written something (a partial answer is not the error).
+pub struct Turn {
+  problem: string = ""
+  text: string = ""
+  frames: int = 0
+}
+
+/// Run one turn against the local service: resume the conversation, then submit
+/// the prompt, and stop at the gateway's own end-of-turn word.
+///
+/// Why a resume first: `prompt.submit` names a *runtime* id (`8 hex`), which the
+/// gateway assigns per connection — the stored id in the list is not one. The
+/// answer to `session.resume` carries it, and submitting before that answer
+/// would be a prompt into a session this connection never opened.
+///
+/// The `client.capabilities` frame goes first for the reason internal/hermes
+/// documents: without it the agent cannot ask a person anything, so an approval
+/// would be silently lost.
+///
+/// D0 rule 1: nothing is written to the service's config; this is the same
+/// `prompt.submit` roostd sends, on a socket that belongs to this turn.
+pub async fn submitTurn(base: string, token: string, session: string, text: string, budget: Duration = 180s) -> Turn {
+  if text.trim().isEmpty() { return Turn(problem: tr.invalidTarget()) }
+  var ws: websocket.WebSocket? = none
+  do {
+    ws = try await websocket.connect(wsURL(base, token), timeout: 20s)
+  } catch e {
+    return Turn(problem: tr.network())
+  }
+  let socket = ws ?? return Turn(problem: tr.network())
+  defer { socket.close() }
+  var out = Turn()
+  var runtime = ""
+  var phase = "ready"
+  var submitted = false
+  let deadline = time.now(.utc).add(budget)
+  do {
+    for await m in socket.messages {
+      if time.now(.utc) > deadline { out.problem = tr.sendTimeout(); return out }
+      var raw = ""
+      match m {
+        .text(t) => { raw = t }
+        .binary(_) => { continue }
+      }
+      out.frames = out.frames + 1
+      if phase == "ready" {
+        // The service speaks first (`gateway.ready`); our capabilities are the
+        // answer to it, and the resume goes right after.
+        try await socket.send(capabilitiesFrame(id: "roost-1"))
+        try await socket.send(resumeFrame(id: "roost-2", session: session))
+        phase = "resume"
+        continue
+      }
+      if phase == "resume" {
+        if !answers(raw, "roost-2") { continue }
+        let refused = frameError(raw)
+        if !refused.isEmpty() { out.problem = refused; return out }
+        runtime = resumedRuntime(raw)
+        if runtime.isEmpty() { out.problem = tr.invalidTarget(); return out }
+        try await socket.send(promptFrame(id: "roost-3", session: runtime, text: text))
+        phase = "turn"
+        submitted = true
+        continue
+      }
+      // phase == "turn": the gateway's events for this session, until its own
+      // end-of-turn word. `turnEnded` is the rule (and the reason a `prompt.submit`
+      // answer is not the end: it says the turn started).
+      if answers(raw, "roost-3") {
+        let refused = frameError(raw)
+        if !refused.isEmpty() { out.problem = refused; return out }
+        continue
+      }
+      if turnEnded(raw) {
+        out.text = turnText(raw)
+        return out
+      }
+    }
+  } catch e {
+    // A closed socket mid-turn is the turn not finishing, said as such rather
+    // than as an empty answer.
+    out.problem = tr.sendFailed(reason: e.message)
+    return out
+  }
+  if !submitted { out.problem = tr.network() }
+  return out
+}
+
+/// The text of the frame that ended the turn, when it carries one. The gateway's
+/// `message.complete` payload has the whole reply; a turn that ended without one
+/// (a failure) says nothing here and the error is the answer.
+pub fn turnText(frame: string) -> string {
+  var f = EndFrame()
+  do { f = try json.decode<EndFrame>(frame) } catch { return "" }
+  return f.params?.payload?.text ?? ""
+}
+
+struct EndFrame {
+  method: string? = none
+  params: EndParams? = none
+}
+
+struct EndParams {
+  type: string = ""
+  payload: EndPayload? = none
+}
+
+struct EndPayload {
+  text: string? = none
+}
 
 // ---------------------------------------------------------------- the tests
 
@@ -324,6 +573,15 @@ test "a turn ends on the gateway's own word, not on the prompt's answer" {
   expect(accepted(answer))
   let ended = r#"{"jsonrpc":"2.0","method":"event","params":{"type":"turn.completed","session_id":"s1","payload":{}}}"#
   expect(turnEnded(ended))
+  // The word a real 0.23.3 actually sends at the end of a turn (measured on an
+  // isolated instance, docs/M222-D1.md §3): without this the window would wait
+  // for a word the gateway never says and the turn would never end on screen.
+  let real = r#"{"jsonrpc":"2.0","method":"event","params":{"type":"message.complete","session_id":"8eda67b0","payload":{"text":"LOCAL_TURN_OK"}}}"#
+  expect(turnEnded(real))
+  expect(turnText(real) == "LOCAL_TURN_OK")
+  // A delta is not the end: a turn's text arrives in pieces.
+  let delta = r#"{"jsonrpc":"2.0","method":"event","params":{"type":"message.delta","session_id":"8eda67b0","payload":{"text":"LO"}}}"#
+  expect(!turnEnded(delta))
   // A refusal is an error frame, and its words are the gateway's own.
   let refused = r#"{"jsonrpc":"2.0","id":"roost-2","error":{"code":-32000,"message":"no such session"}}"#
   expect(frameError(refused) == "no such session")
@@ -336,4 +594,15 @@ test "the websocket address is the http one, renamed, with the token" {
   expect(wsURL("http://127.0.0.1:9119/", "tok") == "ws://127.0.0.1:9119/api/ws?token=tok")
   expect(wsURL("https://her.example", "") == "wss://her.example/api/ws")
   expect(baseURL(" http://127.0.0.1:9119/ ") == "http://127.0.0.1:9119")
+}
+
+test "the list asks for what the service accepts, not for everything" {
+  // A real 0.23.3 answers 422 to `limit=200` (`less_than_equal 100`), so a
+  // section that asked for more would print "could not read" about a service
+  // that was answering.
+  expect(maxListLimit() == 100)
+  // The transcript's own bound is a different one (the messages route takes it),
+  // and it is not this number: a conversation is allowed to be longer than a
+  // page of the list.
+  expect(maxListLimit() < 500)
 }

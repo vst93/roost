@@ -173,6 +173,45 @@ pub fn socketPath() -> string {
 }
 
 
+// ------------------------------------------------------------------- the reads
+
+/// What a herdr read got: the rows (or the pane's text) and, when it did not
+/// work, the runtime's own words. A socket that is not there and a call herdr
+/// refused are different facts, and both are said rather than shown as an empty
+/// list (D0 rule 8).
+pub struct HerdrRead {
+  rows: [Session] = []
+  events: [TranscriptEvent] = []
+  problem: string = ""
+}
+
+/// The panes herdr is running agents in, read straight from its socket.
+///
+/// The three failures a person can act on differently are kept apart: no socket
+/// path at all (herdr's integration never ran here), a socket that is not
+/// listening (herdr is closed), and a refusal (herdr answered with an error).
+pub async fn herdrReadRows(path: string) -> HerdrRead {
+  if path.trim().isEmpty() { return HerdrRead(problem: tr.noSocketPath()) }
+  do {
+    let reply = try await call(path, "roost-list", listLine(id: "roost-list"))
+    return HerdrRead(rows: herdrRows(reply))
+  } catch e {
+    return HerdrRead(problem: e.message)
+  }
+}
+
+/// One pane's screen text, read as the transcript row a pane becomes.
+pub async fn herdrReadEvents(path: string, pane: string, lines: int = 200) -> HerdrRead {
+  if path.trim().isEmpty() { return HerdrRead(problem: tr.noSocketPath()) }
+  if pane.trim().isEmpty() { return HerdrRead(problem: tr.invalidTarget()) }
+  do {
+    let reply = try await call(path, "roost-read", readLine(id: "roost-read", pane: pane, lines: lines))
+    return HerdrRead(events: paneEvents(reply))
+  } catch e {
+    return HerdrRead(problem: e.message)
+  }
+}
+
 // ---------------------------------------------------------------- the tests
 
 test "the requests are the methods herdr's own CLI calls" {

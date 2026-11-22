@@ -227,5 +227,22 @@
   "findInChat": "在这个会话里找",
   "findMatches": "{total} 条事件里命中 {count} 条",
   "findNothing": "这个会话里没有匹配的内容。",
-  "findClear": "清除查找"
+  "findClear": "清除查找",
+  "sourceHermes": "本机 Hermes",
+  "sourceHerdr": "本机 herdr",
+  "sourceHermesHelp": "直接读这台机器上的 hermes serve，不经过 hub。",
+  "sourceHerdrHelp": "直接读这台机器上的 herdr socket，不经过 hub。",
+  "sourceLocal": "本机",
+  "noSocketPath": "这台机器上找不到 herdr 的 socket：HERDR_SOCKET_PATH 是空的，也没有 ~/.config/herdr/herdr.sock。",
+  "localHermesOffline": "这台机器上没有 hermes serve：{url} 没有应答。启动它，这一区就会读到。",
+  "localHerdrOffline": "herdr 在这台机器上没有应答：{reason}",
+  "hubOptional": "hub 是可选的",
+  "hubOptionalHelp": "hub 是访问「不在这台机器上」的 Hermes 或 herdr 的一种方式。下面两区直接读本机，不需要它。",
+  "localChip": "本机 · {agent}",
+  "sourceCount": "{count} 个会话",
+  "sourceReadFailed": "这一区读不到：{reason}",
+  "sourceNoRows": "这个运行时没有可显示的内容。",
+  "sourceEmptyHermes": "这个 hermes serve 里还没有会话。",
+  "sourceEmptyHerdr": "这个 herdr 里没有正在跑 agent 的 pane。",
+  "herdrReadOnly": "这是本机上的一个 pane。roost 只读它；往里面写字是 herdr 自己的调用（会先校验 workspace 的按键），所以这里没有输入框。"
 }

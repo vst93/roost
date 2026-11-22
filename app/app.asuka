@@ -8,6 +8,7 @@ import ./feed
 import ./live
 import ./net
 import ./search
+import ./sources
 import ./config
 import ./icons
 import ./locale
@@ -583,6 +584,158 @@ component ConnectForm {
   }
 }
 
+/// A section's title and its one explanatory line. The words are the window's
+/// (`tr.*`), the rule is app/sources' — a view that spelled the three cases inline
+/// would be a second copy of the closed set of sources.
+fn sourceTitle(key: string) -> string {
+  if key == "hermes" { return tr.sourceHermes() }
+  if key == "herdr" { return tr.sourceHerdr() }
+  return tr.heading()
+}
+
+/// What a section says when it read successfully and has nothing: per source,
+/// because "no panes running agents" and "no conversations yet" are different
+/// facts about two different runtimes (and one sentence for both would be the
+/// window guessing which runtime it is looking at).
+fn emptyWords(key: string) -> string {
+  if key == "herdr" { return tr.sourceEmptyHerdr() }
+  if key == "hermes" { return tr.sourceEmptyHermes() }
+  return tr.sourceNoRows()
+}
+
+fn sourceHelp(key: string) -> string {
+  if key == "hermes" { return tr.sourceHermesHelp() }
+  if key == "herdr" { return tr.sourceHerdrHelp() }
+  return tr.subtitle()
+}
+
+/// One independent section of the sidebar: a source, its own read, its own
+/// bands, its own words for "offline".
+///
+/// Why a component and not a filter over one merged list: the 2026-11-22 decision
+/// (docs/POSITIONING.md §3) is that the Hermes list and the herdr list are
+/// *independent* — each has its own connection state, and one being down must not
+/// touch the other's rows. A merged list with a channel filter could not say that:
+/// one `Loading` for two sources means one failure blanks both, and a filter is a
+/// view over an answer that already went wrong.
+///
+/// So each section owns a `load` of its own. Two sources, two loads, two
+/// failure states — and the window's only shared thing is the row widget.
+component LocalSection(source: sources.Source, reading: bool = true) {
+  event open(t: SessionTarget)
+  // The read, injected so `asuka test` can mount a section with no socket and no
+  // network (docs/ASUKA-V2.md §3). It answers the rows this source has, and
+  // throws the sentence this section prints.
+  prop loader: async fn(sources.Source) throws -> [Session] = localRows
+  // A section whose rows need a person: only a hub has that map (approvals are
+  // the gateway's server requests, which the hub turns into a route), so a local
+  // section draws no needs band and says nothing about requests it cannot see.
+  prop requests: [approve.Request] = []
+  state folds: [string] = []
+  let page = load loader(source)
+  Column {
+    width: 100%
+    align: .start
+    gap: 8
+    Row {
+      width: 100%
+      align: .center
+      gap: 8
+      icons.Glyph(if source.key == "herdr" { icons.terminal } else { icons.robot }) {
+        size: 16
+        tint: theme.palette.text2
+      }
+      Text(sourceTitle(source.key)) { grow: 1; lines: 1; font: .headline; color: theme.palette.text }
+      // The channel chip, on the section rather than on every row: every row
+      // here came from the same runtime on the same computer, and repeating it
+      // 20 times is noise (the row's own chip stays for a merged hub list).
+      View {
+        padding: [2, 8]
+        radius: 6
+        background: theme.palette.panel
+        Text(if sources.chipNeedsLocal(source.key) { tr.localChip(agent: source.agent) } else { source.agent }) {
+          font: Font(size: 11)
+          color: theme.palette.text2
+        }
+      }
+    }
+    Text(sourceHelp(source.key)) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+    // The address it reads, so a person debugging a section knows which endpoint
+    // answered — and an empty one is said as empty rather than drawn as blank.
+    if !source.endpoint.isEmpty() {
+      Text(source.endpoint) { font: Font(size: 11); color: theme.palette.text3; lines: 1 }
+    }
+    match page {
+      .pending => Text(tr.pending()) { font: Font(size: 12); color: theme.palette.text2 }
+      .failed(e) => Column {
+        width: 100%
+        align: .start
+        gap: 4
+        // The section's own failure, in this section's own words: the other one
+        // beside it is unaffected, which is the whole point of two loads.
+        Text(tr.sourceReadFailed(reason: e.message)) { lines: 4; font: Font(size: 12); color: theme.palette.blocked }
+      }
+      .ready(rows) => Column {
+        width: 100%
+        align: .start
+        gap: 8
+        Text(tr.sourceCount(count: "{rows.count()}")) { font: Font(size: 12); color: theme.palette.text2 }
+        if rows.isEmpty() {
+          Text(emptyWords(source.key)) {
+            lines: 3
+            font: Font(size: 12)
+            color: theme.palette.text2
+          }
+        } else {
+          // The same bands as the hub list (app/needs.asuka holds the rule and
+          // its cases), because a row's status means the same thing whichever
+          // road it was read by — what differs is that this section has no
+          // pending map, so nothing here is `needs` for a request's sake.
+          for band in drawnSections(sections(rows, []), folds) key "{source.key}:{band.key}" {
+            SectionHeader(band.key, band.rows.count(), band.open) {
+              on press { folds = foldToggle(folds, band.key) }
+            }
+            if band.open { for s in band.rows key "{s.agent}:{s.id}" {
+              SessionRow(s, runtime: "", waiting: false) {
+                on open { emit open(SessionTarget(id: s.id, agent: s.agent, title: s.title,
+                                                 source: source.key, endpoint: source.endpoint, token: source.token)) }
+              }
+            }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/// The rows one local source has right now, read straight from it.
+///
+/// One function for both sources because the section does not care which: what it
+/// hands back is rows, and what it throws is the sentence this section prints.
+async fn localRows(source: sources.Source) throws -> [Session] {
+  if source.key == "hermes" {
+    if source.endpoint.isEmpty() { throw Error(tr.localHermesOffline(url: "http://127.0.0.1:9119")) }
+    let read = await hermesReadRows(source.endpoint, source.token, nowSeconds())
+    if !read.problem.isEmpty() {
+      if read.status == 0 { throw Error(tr.localHermesOffline(url: source.endpoint)) }
+      throw Error(read.problem)
+    }
+    var page = SessionPage(sessions: none, count: none)
+    do { page = try json.decode<SessionPage>(read.body) }
+    catch { throw Error(tr.invalidData()) }
+    return page.sessions ?? throw Error(tr.invalidData())
+  }
+  if source.key == "herdr" {
+    let read = await herdrReadRows(source.endpoint)
+    if !read.problem.isEmpty() { throw Error(tr.localHerdrOffline(reason: read.problem)) }
+    return read.rows
+  }
+  // A source this build does not know is not read: a section with an invented
+  // endpoint would be a section reading nothing and calling it a list.
+  return []
+}
+
 /// The sessions: a count line and the list, or what the last read said instead.
 /// Shared by the left column of the split layout and the phone's one screen.
 component SessionPane {
@@ -607,13 +760,25 @@ component SessionPane {
   // person guessing which one a row came from, and a hit already carries the
   // conversation's own title (app/searchview).
   state searching = false
+  // The two sources this computer has, each read on its own. Passed in rather
+  // than read here: the addresses are the window's settings document, and a pane
+  // that opened the file itself would be a second reader of the one file roost
+  // writes.
+  prop locals: [sources.Source] = []
   Column {
     width: 100%
     grow: 1
     gap: 10
     align: .start
-    // The one sentence about where these rows come from, in both layouts: a
-    // list with no such line is a list a person has to guess the source of.
+    // Two independent sections, each with its own read (docs/POSITIONING.md §3).
+    // They are drawn first because they need no configuration: on a fresh install
+    // the two local runtimes are what a desktop has, and the hub below is the
+    // optional third road (docs/POSITIONING.md §1, "本地直连优先").
+    for src in locals key src.key {
+      LocalSection(src) { on open(t) { emit open(t) } }
+    }
+    // The hub: one sentence about where these rows come from, in both layouts —
+    // a list with no such line is a list a person has to guess the source of.
     Text(tr.subtitle()) { color: theme.palette.text2; lines: 3 }
     Row {
       align: .center
@@ -730,6 +895,19 @@ component Roost {
   state connection = Connection(url: draftURL, token: draftToken)
   state selected = SessionTarget(id: "", agent: "", title: "")
   state showSettings = false
+  // The two local sources, from the one file roost writes: the Hermes endpoint is
+  // roostd's own `hermes` section (the same address and credential the command
+  // line uses), and the herdr socket is where herdr's integration says it is.
+  //
+  // Read once, as the window opens, and again after a Save — a `state` rather than
+  // a `load`, because the sections own their own reads and this is only the
+  // address they read from.
+  state hermesURL = loaded.doc.hermes?.url ?? "http://127.0.0.1:9119"
+  state hermesToken = loaded.doc.hermes?.token ?? ""
+  // `socketPath` is app/localherdr's own rule (HERDR_SOCKET_PATH, then the
+  // config directory) — read once here rather than by every section.
+  state herdrSocket = socketPath()
+  let locals = sources.locals(hermesURL, hermesToken, herdrSocket)
   let page = load loader(connection)
   // Which runtime answered each adapter, from the hub (GET /api/v1/agents). A
   // hub that never answers leaves the channels unknown, and the list then says
@@ -942,7 +1120,7 @@ component Roost {
           padding: 14
           gap: 12
           align: .start
-          SessionPane { page: page; channels: caps; requests: asks; connection: connection
+          SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals
             on open(t) { selected = t }
             on answered { page.reload(); asks.reload() }
             on created(t) { selected = t; page.reload(); asks.reload() } }
@@ -979,7 +1157,7 @@ component Roost {
         on tokenChange(t) { draftToken = t }
         on connect { connect() }
       }
-      SessionPane { page: page; channels: caps; requests: asks; connection: connection
+      SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals
             on open(t) { selected = t }
             on answered { page.reload(); asks.reload() }
             on created(t) { selected = t; page.reload(); asks.reload() } }

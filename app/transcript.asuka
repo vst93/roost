@@ -10,7 +10,27 @@ import ./speaker
 import ./terminal
 import ./theme
 
-struct SessionTarget { id: string; agent: string; title: string }
+/// One conversation to open: which row, and — since the two lists are
+/// independent (docs/POSITIONING.md §3) — **where that row was read from**.
+///
+/// `source` is `"hermes"` / `"herdr"` for a runtime on this computer, `"hub"` for
+/// a row that came through a hub, and `""` for a target nobody built from a row
+/// (the tests, a notification's data). The endpoint and the token travel with it
+/// because a local read does not go through the window's hub connection: a
+/// transcript opened from the hermes section must ask *that* service, at *that*
+/// address, with *that* credential — a pane that fell back to the hub would be
+/// reading a different machine and calling it the same conversation.
+///
+/// All three are defaulted, so every existing `SessionTarget(id:agent:title:)`
+/// literal still means "a hub row".
+struct SessionTarget {
+  id: string
+  agent: string
+  title: string
+  source: string = ""
+  endpoint: string = ""
+  token: string = ""
+}
 struct TranscriptEvent {
   id: int
   role: string
@@ -21,6 +41,23 @@ struct TranscriptEvent {
 struct TranscriptPage { events: [TranscriptEvent]? }
 
 async fn transcript(connection: Connection, target: SessionTarget) throws -> [TranscriptEvent] {
+  // A row read from this computer's own runtime is read from *that* runtime: its
+  // address and credential travel with the target (SessionTarget's comment), so
+  // opening a row from the hermes section never asks the hub, and a window with
+  // no hub at all can still read a conversation (docs/POSITIONING.md §1).
+  if target.source == "hermes" {
+    let read = await hermesReadEvents(target.endpoint, target.token, target.id)
+    if !read.problem.isEmpty() { throw Error(read.problem) }
+    var page = TranscriptPage(events: none)
+    do { page = try json.decode<TranscriptPage>(read.body) }
+    catch { throw Error(tr.invalidTranscript()) }
+    return page.events ?? throw Error(tr.invalidTranscript())
+  }
+  if target.source == "herdr" {
+    let read = await herdrReadEvents(target.endpoint, target.id)
+    if !read.problem.isEmpty() { throw Error(read.problem) }
+    return read.events
+  }
   let body = try await readBody(connection, agent: target.agent, id: target.id)
   var page = TranscriptPage(events: none)
   do { page = try json.decode<TranscriptPage>(body) }
@@ -469,7 +506,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         // The composer only exists where the hub said a turn can land. When it
         // did not answer at all, that is said in words: a missing box and a
         // "read only" label would both be claims this window cannot support.
-        match writableFrom(caps.value ?? [], target.agent) {
+        match writableFor(target.source, caps.value ?? [], target.agent) {
           .yes => Column {
             width: 100%
             align: .start
@@ -500,7 +537,15 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
               }
             }
           }
-          .no => Text(tr.channelReadOnly(agent: target.agent)) { font: Font(size: 12); color: theme.palette.text2 }
+          // A local herdr row is read-only for a *reason*, and the reason is a
+          // rule rather than a missing function: writing into a pane is the
+          // adapter's workspace-gated keystroke (D0 rule 6). Saying that is
+          // different from "the hub's adapter is read only".
+          .no => if target.source == "herdr" {
+            Text(tr.herdrReadOnly()) { font: Font(size: 12); color: theme.palette.text2; lines: 4 }
+          } else {
+            Text(tr.channelReadOnly(agent: target.agent)) { font: Font(size: 12); color: theme.palette.text2 }
+          }
           .unknown(reason) => Text(reason) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
         }
       }

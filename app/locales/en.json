@@ -227,5 +227,22 @@
   "findInChat": "Find in this conversation",
   "findMatches": "{count} of {total} events match",
   "findNothing": "Nothing in this conversation matches.",
-  "findClear": "Clear find"
+  "findClear": "Clear find",
+  "sourceHermes": "Hermes on this computer",
+  "sourceHerdr": "herdr on this computer",
+  "sourceHermesHelp": "Read straight from the hermes serve running here. Nothing goes through a hub.",
+  "sourceHerdrHelp": "Read straight from the herdr socket on this computer. Nothing goes through a hub.",
+  "sourceLocal": "local",
+  "noSocketPath": "No herdr socket path on this computer: HERDR_SOCKET_PATH is empty and there is no ~/.config/herdr/herdr.sock.",
+  "localHermesOffline": "No hermes serve on this computer: nothing answers {url}. Start it and this section reads it.",
+  "localHerdrOffline": "herdr is not answering on this computer: {reason}",
+  "hubOptional": "A hub is optional",
+  "hubOptionalHelp": "A hub is one way to reach a Hermes or herdr that is not on this computer. The two sections below read this machine directly and do not need one.",
+  "localChip": "local · {agent}",
+  "sourceCount": "{count} sessions",
+  "sourceReadFailed": "This section could not read: {reason}",
+  "sourceNoRows": "This runtime has nothing to show.",
+  "sourceEmptyHermes": "No conversations yet in this hermes serve.",
+  "sourceEmptyHerdr": "No panes are running agents in this herdr.",
+  "herdrReadOnly": "This is a pane on this computer. roost reads it; writing into it is herdr's own call (a workspace-checked keystroke), so there is no box here."
 }

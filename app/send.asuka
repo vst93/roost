@@ -22,6 +22,7 @@ import std/json
 import ./icons
 import ./net
 import ./newchat
+import ./sources
 import ./queue
 import ./theme
 
@@ -170,6 +171,19 @@ pub fn newableFrom(list: [AgentInfo], name: string) -> Writable {
 /// Whether `name` can take a prompt, from what the hub said about it. An
 /// adapter the hub does not list is not writable: this window has no evidence
 /// that it is, and a composer with no evidence behind it is a guess.
+/// Whether a row from `source` can take a prompt — the two roads in one rule.
+///
+/// A row read from this computer's Hermes is answered on that service's own
+/// socket (app/sources' `canSend`), and needs no hub answer to say so. Everything
+/// else is a hub row, and its bit comes from the hub's `/api/v1/agents`; a hub
+/// that has not answered gets the third state, never a "read only" it did not say.
+pub fn writableFor(source: string, list: [AgentInfo], name: string) -> Writable {
+  if !source.isEmpty() && source != "hub" {
+    return if sources.canSend(source) { .yes } else { .no }
+  }
+  return writableFrom(list, name)
+}
+
 pub fn writableFrom(list: [AgentInfo], name: string) -> Writable {
   for a in list {
     if a.name != name { continue }
@@ -178,6 +192,32 @@ pub fn writableFrom(list: [AgentInfo], name: string) -> Writable {
     return if can { .yes } else { .no }
   }
   return .unknown(reason: tr.channelUnknown(agent: name))
+}
+
+test "a local row's writability is the source's rule, not the hub's silence" {
+  // A hub that never answered says nothing, and that stays the third state.
+  expect(match writableFor("", [], "hermes") {
+    .unknown(_) => true
+    _ => false
+  })
+  // A local hermes row is writable without a hub answer: its turn goes out on the
+  // service's own socket (app/sources' canSend).
+  expect(match writableFor("hermes", [], "hermes") {
+    .yes => true
+    _ => false
+  })
+  // A local herdr row is not, and the reason is the adapter's workspace gate
+  // rather than a missing route — so it is a `no`, not an `unknown`.
+  expect(match writableFor("herdr", [], "herdr") {
+    .no => true
+    _ => false
+  })
+  // A hub row still reads the hub's own bit, even when the list disagrees with
+  // the source word.
+  expect(match writableFor("hub", [AgentInfo(name: "hermes", send: false)], "hermes") {
+    .no => true
+    _ => false
+  })
 }
 
 struct SendFailureBody { code: string = ""; message: string = ""; hint: string = ""; command: string = "" }
@@ -196,11 +236,32 @@ fn hubWords(body: string) -> string {
   return ""
 }
 
+/// The turn's budget as a Duration. `sendTurn` takes milliseconds (the hub's own
+/// unit, `?timeout_ms=`), `submitTurn` takes a Duration; one conversion, here, so
+/// the two paths cannot disagree about how long a turn may take.
+pub fn budget(timeoutMS: int) -> Duration = float(timeoutMS) * 1ms
+
 /// Run one turn. Returns the hub's status code on success (200), and throws a
 /// sentence that names what went wrong otherwise. `timeoutMS` is the turn's
 /// budget and is sent with the request, so the transport's own HTTP deadline is
 /// always longer than the turn it waits for.
 pub async fn sendTurn(connection: Connection, target: SessionTarget, text: string, timeoutMS: int = 180000) throws -> int {
+  // A row read from this computer's own Hermes is answered on *that* service's
+  // WebSocket: `session.resume` + `prompt.submit`, the same two frames roostd
+  // sends (app/localhermes's `submitTurn`). It is not a second protocol — it is
+  // the same one, on the connection the person's own service already has — and
+  // it does not need a hub, which is the point of the local-first model
+  // (docs/POSITIONING.md §1).
+  if target.source == "hermes" {
+    let turn = await submitTurn(target.endpoint, target.token, target.id, text, budget(timeoutMS))
+    if !turn.problem.isEmpty() { throw Error(turn.problem) }
+    return 200
+  }
+  // herdr's write is not offered here on purpose: typing into a pane is the
+  // adapter's workspace-gated call (D0 rule 6), and app/sources' `canSend` is
+  // the rule the section obeys — a composer that reached this line would be a
+  // control the source said it does not have.
+  if target.source == "herdr" { throw Error(tr.sendUnsupported()) }
   if connection.url.isEmpty() || connection.token.isEmpty() { throw Error(tr.idle()) }
   var response = net.Response(status: 0, body: "")
   do {
