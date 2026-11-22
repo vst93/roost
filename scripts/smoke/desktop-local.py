@@ -30,7 +30,12 @@ a real GTK window on an Xvfb of its own, and reads the sidebar back with OCR.
   7. a conversation opened from the local section is read from *that* service: its
      messages are on screen with the dead hub still dead;
   8. `--control` builds a copy of `app/` where the local sections are not drawn
-     and expects criterion 2 to go red — the criteria read this round's work.
+     and expects criterion 2 to go red — the criteria read this round's work;
+  9. (M224-D2) with **one** window and nothing pressed: a conversation the service
+     creates after the window opened appears on its own, a re-read that fails keeps
+     the rows and says they are the last read, and a runtime that comes back is
+     listed again. `scripts/smoke/desktop-fresh.py` is the same three claims on
+     their own, with the control build that shows they read the cadence.
 
 Nothing here touches the user's machine: the Hermes instance owns a throwaway
 HERMES_HOME and token, the herdr socket is only *read* (`agent.list` /
@@ -271,6 +276,28 @@ class Probe:
         (self.out / (name + '.txt')).write_text(raw)
         return raw
 
+    def quick(self, name, crop='366x1200+0+0'):
+        """One crop, one tesseract pass, for a section that keeps moving.
+
+        `words()` bands a 2100-point column — nine crops and nine passes — because
+        its criteria are about a whole column. A criterion that has to look again
+        every two seconds cannot afford that, and the section under test is the
+        first thing in the column. Answers lines, not boxes.
+        """
+        wid = self.window()
+        if not wid:
+            return []
+        path = self.out / (name + '.png')
+        run(['import', '-window', wid, str(path)], timeout=40)
+        piece = self.out / (name + '.crop.png')
+        width, height, left, top = [int(v) for v in re.split(r'[x+]', crop)]
+        run(['magick', str(path), '-crop', '%dx%d+%d+%d' % (width, height, left, top),
+             '+repage', '-colorspace', 'Gray', '-threshold', '25%', '-resize', '250%',
+             str(piece)], timeout=90)
+        raw = run(['tesseract', str(piece), 'stdout', '-l', 'eng', '--psm', '6'], timeout=90)
+        (self.out / (name + '.txt')).write_text(raw)
+        return [line.strip() for line in raw.splitlines() if line.strip()]
+
     @staticmethod
     def lines(words):
         out, current, last_y = [], [], None
@@ -428,7 +455,7 @@ def main():
                 shutil.rmtree(control)
             shutil.copytree(appdir, control, ignore=shutil.ignore_patterns('dist', '*.tar.gz'))
             text = (control / 'app.asuka').read_text()
-            marker = '    for src in locals key src.key {\n      LocalSection(src) { on open(t) { emit open(t) } }\n    }'
+            marker = '    for src in locals key src.key {\n      LocalSection(src) { every: localEvery\n        on open(t) { emit open(t) } }\n    }'
             if marker not in text:
                 probe.fail('the control can be built',
                            'the two local sections are not where they were')
@@ -607,18 +634,30 @@ def main():
         # "Hi — I'm Hermes, and `/help` shows …", and a backtick or a dash in the
         # needle makes the criterion about markdown punctuation rather than about
         # the reply having arrived.
-        first = (created.get('text') or '').strip().splitlines()
-        raw_needle = (first[0] if first else '')[:28]
-        needle = re.sub(r'[`*_#>\[\]()]', '', raw_needle).strip()
+        # The needle is the conversation's *own stored id*, which the transcript
+        # header carries (measured: tesseract reads "20261123_035523_26013f"
+        # exactly). It says strictly more than a quote from the model does: the id
+        # can only be on screen if the transcript this window drew is *this*
+        # conversation's, read from *this* service.
+        #
+        # Why not the model's words: this criterion used to look for the reply's
+        # first 28 characters, and measured on 2026-11-23 the reply
+        # "Hi — I'm Hermes, a local agent…" came back from tesseract as
+        # "Hi —1I'm Hermes, a local agent…" — a curly apostrophe and an "I" read as
+        # "1", which is a criterion about OCR rather than about the window.
+        # The *timestamp half* of that id ("20261123_035523"): the tail is hex and
+        # tesseract reads `f` as `1` (measured: "09f959" came back "091959"), which
+        # is a criterion about OCR again. The stamp is still this conversation's
+        # own — it is what the transcript header prints — and it is all digits.
+        needle = (created.get('stored') or '').strip().rsplit('_', 1)[0]
         if not needle:
             probe.fail('a local conversation opens and reads from that service',
-                       'the model said nothing to look for')
-        # Spaces removed on both sides: OCR renders "Hi — I'm Hermes" as
-        # "Hi —I'm Hermes" (it drops the space after a dash), and the criterion is
-        # about which words are on screen rather than about where the gaps are.
-        if re.sub(r'\s+', '', needle).lower() not in re.sub(r'\s+', '', screen).lower():
+                       'the service did not name the conversation it stored')
+        # Spaces removed on both sides: the criterion is about which words are on
+        # screen rather than about where the gaps are.
+        if line_without_spaces(screen.splitlines(), needle) is None:
             probe.fail('a local conversation opens and reads from that service',
-                       'the reply %r is not on screen: %r' % (needle, screen[:600]))
+                       'the stored id %r is not on screen: %r' % (needle, screen[:600]))
         probe.log('a local conversation opens and reads from that service', needle)
 
         # ---- 5. Hermes stopped: its section says so, herdr is untouched ----
@@ -708,6 +747,120 @@ def main():
                        % (row, at_hermes, lines))
         probe.log('a missing herdr says so in its own section and leaves Hermes alone',
                   lines[at_fail])
+
+        # ---- 7–9. a section keeps itself current (docs/M224-D2.md) ----
+        #
+        # Every criterion above moves the world and then starts a *fresh window*,
+        # because until this round a section read once on mount — this probe's own
+        # comment at criterion 5 used to say so ("a fresh window is how a section
+        # re-reads without a refresh button of its own"). Those criteria were
+        # therefore about what a section *reads*, never about whether it is still
+        # reading.
+        #
+        # The other half can only be shown in one window nobody touches: the
+        # runtime changes and the section follows. Three directions, and the third
+        # is the one that needed a rule of its own — a failed re-read keeps the rows
+        # instead of blanking them (app/fresh.asuka's `stale`).
+        #
+        # `scripts/smoke/desktop-fresh.py` is the same three claims on their own,
+        # with the control build that shows they read the cadence (a copy of `app/`
+        # whose sections never re-read). They are repeated here because criterion 5
+        # above used to say a section *cannot* re-read without a new window, and
+        # that sentence is now false: this probe would otherwise still be written
+        # around it.
+        stop(window)
+        probe.procs[-1][1].close()
+        window = probe.start(['dbus-run-session', '--', str(binary)], 'window-fresh',
+                             env=window_env)
+        time.sleep(8)
+        probe.place()
+        probe.to_top()
+        first = probe.quick('fresh-before')
+        (out / 'fresh-before.txt').write_text('\n'.join(first))
+        if line_with_title(first, title) is None:
+            probe.fail('a window that keeps itself current lists what it opened with',
+                       'the conversation is not on screen: %r' % (first,))
+        probe.log('a window that keeps itself current lists what it opened with',
+                  first[line_with_title(first, title)])
+
+        # A conversation this probe starts *after* the window is up. Nothing is
+        # pressed and no window is restarted, so the only way its own title can
+        # reach the screen is a read the section made by itself.
+        second = probe.make_conversation(port, 'D2 arrives on its own')
+        listing = probe.hermes(port, '/api/sessions?limit=5')
+        fresh_title = ''
+        for row in listing.get('sessions') or []:
+            if row.get('id') == (second.get('stored') or ''):
+                fresh_title = row.get('title') or ''
+        if not fresh_title:
+            probe.fail('a conversation started after the window opened appears by itself',
+                       'the service did not list it back: %r'
+                       % (json.dumps(listing.get('sessions'))[:400],))
+        deadline = time.monotonic() + 30
+        both = None
+        while time.monotonic() < deadline:
+            lines = probe.quick('fresh-poll')
+            if (line_with_title(lines, title) is not None
+                    and line_with_title(lines, fresh_title) is not None):
+                both = lines
+                break
+            time.sleep(2)
+        if both is None:
+            probe.fail('a conversation started after the window opened appears by itself',
+                       '%r never showed up beside %r in 30 s: %r'
+                       % (fresh_title, title, probe.quick('fresh-poll')))
+        probe.log('a conversation started after the window opened appears by itself',
+                  both[line_with_title(both, fresh_title)])
+
+        # The re-read that fails: the rows stay on screen and the section says they
+        # are the last read. Before this round the section was one `Loading`, so a
+        # failed poll *was* the sentence — and with a cadence that would have
+        # blanked a good list every time a service restarted.
+        stop(hermes_proc)
+        hermes_log.close()
+        hermes_proc = None
+        deadline = time.monotonic() + 30
+        stale = None
+        while time.monotonic() < deadline:
+            lines = probe.quick('stale-poll')
+            column = text_of(lines)
+            if ('showing' in column and 'read' in column
+                    and line_with_title(lines, fresh_title) is not None):
+                stale = lines
+                break
+            time.sleep(2)
+        if stale is None:
+            probe.fail('a failed re-read keeps the rows and says they are the last read',
+                       'the rows or the sentence are missing: %r' % (probe.quick('stale-poll'),))
+        (out / 'stale.txt').write_text('\n'.join(stale))
+        probe.log('a failed re-read keeps the rows and says they are the last read',
+                  text_of(stale)[:160])
+
+        # …and it comes back by itself when the runtime does: the sentence goes and
+        # the rows are the service's answer again. Criterion 5 restarted the window
+        # for this before; nothing is restarted here.
+        hermes_log = (out / 'hermes-fresh.log').open('w')
+        hermes_proc = subprocess.Popen(
+            [args.hermes, 'serve', '--port', str(port), '--isolated', '--skip-build'],
+            env=hermes_env, stdout=hermes_log, stderr=hermes_log, start_new_session=True)
+        probe.procs.append((hermes_proc, hermes_log))
+        probe.wait_hermes(port, 'the hermes comes back for the freshness criteria')
+        deadline = time.monotonic() + 40
+        back = None
+        while time.monotonic() < deadline:
+            lines = probe.quick('back-poll')
+            column = text_of(lines)
+            if ('showing' not in column
+                    and line_with_title(lines, fresh_title) is not None
+                    and line_with_title(lines, title) is not None):
+                back = lines
+                break
+            time.sleep(2)
+        if back is None:
+            probe.fail('a runtime that comes back is listed again without a new window',
+                       'still stale after 40 s: %r' % (probe.quick('back-poll'),))
+        probe.log('a runtime that comes back is listed again without a new window',
+                  back[line_with_title(back, fresh_title)])
 
         print('DESKTOP_LOCAL=PASS %d checks' % len(probe.results), flush=True)
     finally:
