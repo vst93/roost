@@ -22,6 +22,7 @@
 // §3), so the ordering rule has to be provable without a hub. The widgets are in
 // app.asuka; the decision is here.
 
+import std/json
 import ./approve
 
 /// The session ids that need a person, in the order the rows arrived. An id
@@ -115,6 +116,70 @@ pub fn tapLabels(requests: [approve.Request], session: string) -> [string] {
   return []
 }
 
+/// A clarify the row can answer in **one** press: the request asks exactly one
+/// question, that question is single-select, and the service offered labels for
+/// it. The answer is then one of those labels, carried under the service's own
+/// `qid` — the same body the panel in the conversation sends, which is what a
+/// person answering from the list and a person answering in the chat have to
+/// end up sending.
+///
+/// Why exactly one question: a clarify with several questions is one request
+/// whose answer is a map of every qid. A row that carried the labels of all of
+/// them would be a form in a 368-point column, and a row that carried only the
+/// first one's labels would send a body the service refuses (it waits for every
+/// question, `tools/clarify_tool.py`). Those rows keep saying "answer it in the
+/// conversation" — the panel there is the form.
+pub struct TapQuestion {
+  request_id: string = ""
+  // The service's own question id (`qid`): an answer that renames it answers
+  // nothing.
+  qid: string = ""
+  labels: [string] = []
+}
+
+pub fn tapQuestion(requests: [approve.Request], session: string) -> TapQuestion? {
+  if let r = askFor(requests, session) {
+    if r.kind != "clarify" { return none }
+    if r.questions.count() != 1 { return none }
+    let q = r.questions[0]
+    // A multi-select answer is a JSON list of picked labels, not one press.
+    if q.multi_select { return none }
+    // No labels means the person has to type: not a button.
+    if q.choices.isEmpty() { return none }
+    if q.id.isEmpty() { return none }
+    return TapQuestion(request_id: r.request_id, qid: q.id, labels: q.choices)
+  }
+  return none
+}
+
+/// The `answers` body one pressed label becomes: `{qid: label}`, JSON text, the
+/// label verbatim (the service strips its own "(Recommended)" suffix). Empty
+/// when the press is not one the service offered — the row then sends nothing,
+/// rather than a body the hub would answer with "already answered" or 400.
+pub fn tapBody(qid: string, label: string, offered: [string]) -> string {
+  if qid.isEmpty() { return "" }
+  if !offered.contains(label) { return "" }
+  var map: [string: string] = [:]
+  map[qid] = label
+  return json.encode(map)
+}
+
+/// Everything a row needs to draw its one-press answer, whichever of the two
+/// shapes the request has: the labels to draw and, for a clarify, the question
+/// they answer. One function because a view has no `let` (asuka's
+/// statement-in-view), so the two values cannot be read out of one optional in
+/// the row body.
+pub struct RowTap {
+  labels: [string] = []
+  // "" for an approval: its body is the label alone, on the other route.
+  qid: string = ""
+}
+
+pub fn rowTap(requests: [approve.Request], session: string) -> RowTap {
+  if let t = tapQuestion(requests, session) { return RowTap(labels: t.labels, qid: t.qid) }
+  return RowTap(labels: tapLabels(requests, session), qid: "")
+}
+
 // ---- tests ----
 
 fn row(id: string, status: string, title: string = "") -> Session =
@@ -183,15 +248,20 @@ test "a row with nothing waiting has nothing to press and nothing to name" {
   expect(tapLabels(requests, "a").isEmpty())
 }
 
-test "a clarify is not one tap: it needs one answer per question, so the row says so" {
+test "a clarify with several questions is not one press, so the row offers no labels" {
   // `approve.ask` puts a clarify with questions in `.clarify` even when the
   // service offered labels, because each label answers one question, not the
-  // request (approve.asuka rule 1).
-  let q = [approve.Question(id: "q1", question: "which branch?", choices: ["main"])]
+  // request (approve.asuka rule 1). One question is one press (see the tests
+  // below); two are a map, and a map is the panel's form.
+  let q = [
+    approve.Question(id: "q1", question: "which branch?", choices: ["main"]),
+    approve.Question(id: "q2", question: "which parts?", choices: ["src"]),
+  ]
   let requests = [approve.Request(request_id: "r1", session_id: "b", kind: "clarify",
-                                  prompt: "which branch?", choices: [], questions: q)]
+                                  prompt: "2 questions", choices: [], questions: q)]
   expect(askId(requests, "b") == "r1")
   expect(tapLabels(requests, "b").isEmpty())
+  expect(tapQuestion(requests, "b") == none)
 }
 
 test "a sudo prompt is one string, so it is not a button either" {
@@ -209,6 +279,45 @@ test "a session with several requests answers the hub's first one only" {
   let requests = [order("r1", "b", ["once", "deny"]), order("r2", "b", ["main"], kind: "clarify")]
   expect(askId(requests, "b") == "r1")
   expect(tapLabels(requests, "b") == ["once", "deny"])
+}
+
+test "a one-question clarify with labels is one press, under the service's own qid" {
+  let q = [approve.Question(id: "q-branch", question: "which branch?",
+                            choices: ["main", "release"])]
+  let requests = [approve.Request(request_id: "r1", session_id: "b", kind: "clarify",
+                                  prompt: "which branch?", choices: [], questions: q)]
+  let tap = tapQuestion(requests, "b")
+  if tap == none { throw Error("a one-question clarify with labels is not answerable in one press") }
+  let t = tap ?? throw Error("unreachable")
+  expect(t.request_id == "r1")
+  expect(t.qid == "q-branch")
+  // The service's labels, in the service's order and verbatim.
+  expect(t.labels == ["main", "release"])
+  // The body is the panel's body: `{qid: label}`, nothing else.
+  var want: [string: string] = [:]
+  want["q-branch"] = "release"
+  expect(tapBody(t.qid, "release", t.labels) == json.encode(want))
+  // A label the service did not offer never becomes a body.
+  expect(tapBody(t.qid, "main-ish", t.labels).isEmpty())
+  expect(tapBody("", "release", t.labels).isEmpty())
+}
+
+test "the row does not press what it cannot send: multi-select, no labels, no qid" {
+  fn one(q: approve.Question) -> [approve.Request] =
+    [approve.Request(request_id: "r1", session_id: "b", kind: "clarify",
+                     prompt: "p", choices: [], questions: [q])]
+  // A multi-select answer is a list of picks, not one press.
+  expect(tapQuestion(one(approve.Question(id: "q1", question: "parts?",
+                                          choices: ["src", "docs"], multi_select: true)), "b") == none)
+  // No labels: the person has to type it.
+  expect(tapQuestion(one(approve.Question(id: "q1", question: "tag?")), "b") == none)
+  // No qid: an answer that names no question is an answer to nothing.
+  expect(tapQuestion(one(approve.Question(id: "", question: "branch?", choices: ["main"])), "b") == none)
+  // An approval is not a clarify: it already has its own labels rule, and this
+  // one must not become a second road to the same route.
+  expect(tapQuestion([order("r1", "b", ["once", "deny"])], "b") == none)
+  // Nothing waiting, nothing to press.
+  expect(tapQuestion([], "b") == none)
 }
 
 test "the count follows the rows on screen, so a filter cannot inflate it" {

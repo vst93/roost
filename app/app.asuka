@@ -175,6 +175,10 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
   // press happens) and injected here so `asuka test` can press a row with no
   // network: the list is the level a test mounts.
   prop post: async fn(Connection, string, string) throws -> int = answer
+  // A clarify's one-press answer goes out on the *other* route
+  // (`{"answers": {qid: …}}`, app/approvals.asuka's `replyClarify`), and is
+  // injected for the same reason.
+  prop reply: async fn(Connection, string, string) throws -> int = replyClarify
   event open(t: SessionTarget)
   // An answer went out from one of the rows: the request is no longer pending,
   // so whoever owns the two reads (`page` and `asks` in Roost) asks again.
@@ -213,10 +217,16 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
       direction: .column
       gap: 8
       for s in ordered key "{s.agent}:{s.id}" {
+        // Two one-press shapes, one row: an approval (its own labels) and a
+        // clarify whose single question is one of the service's labels. The
+        // second carries its `qid`, because its answer goes out on the clarify
+        // route and names the question it answers (app/needs.asuka's rowTap).
         SessionRow(s, runtime: channelRuntime(channels, s.agent), waiting: waiting.contains(s.id),
                    ask: askId(requests, s.id), prompt: askPrompt(requests, s.id),
-                   labels: tapLabels(requests, s.id), connection: connection) {
+                   labels: rowTap(requests, s.id).labels, pick: rowTap(requests, s.id).qid,
+                   connection: connection) {
           post: post
+          reply: reply
           on open { emit open(SessionTarget(id: s.id, agent: s.agent, title: s.title)) }
           on answered { emit answered() }
         }
@@ -230,11 +240,16 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
 /// what the contract fixes (PLAN.md D2: idle reads as unknown, never as done).
 component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
                      ask: string = "", prompt: string = "", labels: [string] = [],
+                     pick: string = "",
                      connection: Connection = Connection(url: "", token: "")) {
   // One answer, over the hub. Injected so `asuka test` can drive the row with no
   // network (docs/ASUKA-V2.md §3); production passes nothing and gets
   // approvals.asuka's own call, the same one the card behind the row uses.
   prop post: async fn(Connection, string, string) throws -> int = answer
+  // The clarify route: `{"answers": {qid: label}}`. Used only when `pick` names
+  // a question, so an approval never reaches it (they are two bodies on the
+  // same id, and the hub refuses the wrong one).
+  prop reply: async fn(Connection, string, string) throws -> int = replyClarify
   event open()
   // The answer landed: the parent re-reads the hub's pending map, and this row
   // stops claiming a request that is no longer there.
@@ -247,14 +262,26 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
   // "Answer in a tap" (docs/POSITIONING.md §1, the third item of the axis): the
   // row that needs a person carries the service's own labels, so answering does
   // not require opening the conversation first. What may be pressed is not
-  // decided here — `tapLabels` asks approve.ask, which is the same rule the
-  // panel behind this row obeys.
+  // decided here — `tapLabels` and `tapQuestion` ask approve.ask, the same rule
+  // the panel behind this row obeys.
   async fn press(choice: string) {
     if !sending.isEmpty() || ask.isEmpty() { return }
+    // A clarify's press has to become a body that names its question; an empty
+    // body means the label was not one the service offered, and a press that
+    // sends nothing is better than a body the hub would 400.
+    var body = ""
+    if !pick.isEmpty() {
+      body = tapBody(pick, choice, labels)
+      if body.isEmpty() { return }
+    }
     sending = choice
     failed = ""
     do {
-      let _ = try await post(connection, ask, choice)
+      if pick.isEmpty() {
+        let _ = try await post(connection, ask, choice)
+      } else {
+        let _ = try await reply(connection, ask, body)
+      }
       sending = ""
       emit answered()
       return
@@ -289,9 +316,11 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
       }
     }
     // One tap, on the row itself: what the service is asking, and its own
-    // labels as buttons. Only for a request whose shape is a choice — a clarify
-    // or a sudo prompt has nothing to press here, so those rows say "open to
-    // answer" and keep the row a pointer rather than a button that cannot work.
+    // labels as buttons. Two request shapes qualify — an approval (its labels)
+    // and a clarify whose single question is one of those labels. A clarify
+    // with several questions, a multi-select question, and a sudo/secret prompt
+    // have nothing to press here, so those rows say "open to answer" and keep
+    // the row a pointer rather than a button that cannot work.
     if !labels.isEmpty() {
       // The prompt is one truncated line with `grow`, for the same reason the
       // metadata line has both: a full-width sentence here would become the
@@ -1210,16 +1239,22 @@ test "a waiting row offers the service's labels, and one press answers that requ
   expect(answered == 1)
 }
 
-test "a clarify or a sudo prompt is not one tap: the row says to answer it in the conversation" {
-  let q = [approve.Question(id: "q1", question: "which branch?", choices: ["main", "release"])]
+test "a two-question clarify or a sudo prompt is not one tap: the row says to answer it in the conversation" {
+  // Two questions are one request whose answer is a map of every qid: that is a
+  // form (the panel inside the conversation), not a button in a 368-point row.
+  let q = [
+    approve.Question(id: "q1", question: "which branch?", choices: ["main", "release"]),
+    approve.Question(id: "q2", question: "which tag?"),
+  ]
   let asks = [
     approve.Request(request_id: "req-1", session_id: "pane-1", kind: "clarify",
-                    prompt: "which branch?", choices: [], questions: q),
+                    prompt: "2 questions", choices: [], questions: q),
   ]
   let app = mount(SessionList(tapRows(), [], asks) {})
   app.expect(tr.needsYouOpen())
-  // The labels a clarify carries answer one question each, and a sudo prompt's
-  // answer is a string nobody has typed here: neither is a button in this row.
+  // The labels a two-question clarify carries answer one question each, and a
+  // sudo prompt's answer is a string nobody has typed here: neither is a button
+  // in this row.
   app.expectNo("main")
   app.expectNo(tr.approvalAnswering(choice: "main"))
 
@@ -1227,6 +1262,65 @@ test "a clarify or a sudo prompt is not one tap: the row says to answer it in th
                               prompt: "sudo systemctl restart nginx", wants_value: true)]
   let other = mount(SessionList(tapRows(), [], sudo) {})
   other.expect(tr.needsYouOpen())
+}
+
+test "a one-question clarify's labels are one press, and the press is a `{qid: label}` body" {
+  // The common clarify: one question, one answer from the service's own labels.
+  // The row draws them (so answering never starts by opening the conversation)
+  // and sends the *clarify* body — `{"answers": {qid: label}}` — on the clarify
+  // route, because pressing an approval's route with a clarify's id is 400.
+  let q = [approve.Question(id: "q-branch", question: "which branch?",
+                            choices: ["main", "release"])]
+  let asks = [
+    approve.Request(request_id: "req-1", session_id: "pane-1", kind: "clarify",
+                    prompt: "which branch?", choices: [], questions: q),
+  ]
+  var replies: [string] = []
+  var answers = 0
+  var answered = 0
+  let reply: async fn(Connection, string, string) throws -> int = (c, id, body) => {
+    replies.push(id + ":" + body)
+    return 200
+  }
+  let post: async fn(Connection, string, string) throws -> int = (c, id, choice) => {
+    answers = answers + 1
+    return 200
+  }
+  let app = mount(SessionList(tapRows(), [], asks,
+                             connection: Connection(url: "http://127.0.0.1:1", token: "t")) {
+    post: post
+    reply: reply
+    on answered { answered = answered + 1 }
+  })
+  app.expect("which branch?")
+  app.tap("release")
+  await app.idle()
+  expect(replies == [r#"req-1:{"q-branch":"release"}"#])
+  // The approval route was not used for a clarify's id.
+  expect(answers == 0)
+  expect(answered == 1)
+}
+
+test "a label the clarify's question did not offer sends nothing" {
+  let q = [approve.Question(id: "q-branch", question: "which branch?", choices: ["main"])]
+  let asks = [
+    approve.Request(request_id: "req-1", session_id: "pane-1", kind: "clarify",
+                    prompt: "which branch?", choices: [], questions: q),
+  ]
+  var replies = 0
+  let reply: async fn(Connection, string, string) throws -> int = (c, id, body) => {
+    replies = replies + 1
+    return 200
+  }
+  let app = mount(SessionList(tapRows(), [], asks,
+                             connection: Connection(url: "http://127.0.0.1:1", token: "t")) {
+    reply: reply
+  })
+  // Only `main` is on the row; the rule refuses anything else, so the row has
+  // nothing to press that would send a body the hub 400s.
+  app.expect("main")
+  app.expectNo("release")
+  expect(replies == 0)
 }
 
 test "a blocked row with nothing waiting has no button and no line to explain" {
