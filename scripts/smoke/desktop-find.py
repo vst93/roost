@@ -449,6 +449,40 @@ def main():
                        'the sidebar lost its rows: %r' % (side,))
         probe.log('Clear puts the conversation back and the list was never filtered',
                   '"3 events" again, and the sidebar still lists its own rows')
+
+        # ---- 6. the same field on a white window ----
+        #
+        # The palette is three (PLAN.md D2), and a field drawn in the text
+        # colour of the black theme would be a black field on a white page —
+        # present in the tree, absent on the screen. So the window is restarted
+        # on the white palette and the same find is made again.
+        for proc, log in reversed(probe.procs):
+            if log.name.endswith('window.log'):
+                stop(proc)
+        (out / 'config/roost/settings.json').write_text(json.dumps(
+            {'hub': {'url': 'http://127.0.0.1:%d' % port, 'token': probe.token},
+             'ui': {'theme': 'white'}}))
+        os.chmod(out / 'config/roost/settings.json', 0o600)
+        probe.start(['dbus-run-session', '--', str(binary)], 'window-white')
+        time.sleep(6)
+        probe.place()
+        words = probe.words('10-white-list', SIDEBAR)
+        row = has_line(probe.lines(words), 'deploy the staging build')
+        if not row:
+            probe.fail('the white window lists the same conversation',
+                       'no title in %r' % (probe.lines(words),))
+        probe.click(*(lambda w: (w['x'] + w['w'] // 2, w['y'] + w['h'] // 2))(
+            next(w for w in words if w['text'].lower().startswith('deploy'))))
+        time.sleep(2.5)
+        type_find(probe, needle, '11-white-typed')
+        words = probe.words('12-white-found')
+        lines = probe.lines(words)
+        (out / '12-white-found.lines.txt').write_text('\n'.join(lines))
+        if counted(lines) != (1, 3):
+            probe.fail('the find is readable on the white theme',
+                       'expected "1 of 3 events match", read %r from %r' % (counted(lines), lines))
+        probe.log('the find is readable on the white theme',
+                  '"1 of 3 events match" on the white palette')
     except SystemExit:
         raise
     except Exception as exc:  # noqa: BLE001 — a probe that dies must say why
