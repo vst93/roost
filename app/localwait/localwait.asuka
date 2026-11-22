@@ -150,7 +150,7 @@ pub fn openRequests(body: string, stored: string) -> [approve.Request] {
         let id = if !(q.qid ?? "").isEmpty() { q.qid ?? "" } else { q.id ?? "" }
         if id.isEmpty() { continue }
         list.push(approve.Question(id: id, question: q.question ?? "", choices: q.choices ?? [],
-                                   multi_select: q.multi_select ?? false))
+          multi_select: q.multi_select ?? false))
       }
       req.questions = list
       if !list.isEmpty() { req.prompt = list.first()?.question ?? "" }
@@ -213,7 +213,7 @@ pub fn liveWord(live: [LiveRow], stored: string) -> string {
 pub fn answerFrame(callID: string, requestID: string, body: string) throws -> string {
   let result = try json.parse(if body.trim().isEmpty() { "\{}" } else { body.trim() })
   return json.encode(AnswerFrame(jsonrpc: "2.0", id: callID, method: "request.answer",
-                                 params: AnswerParams(id: requestID, result: result)))
+    params: AnswerParams(id: requestID, result: result)))
 }
 
 /// The body an approval's pressed label becomes: `{"choice": "<label>"}`.
@@ -314,7 +314,7 @@ test "only the live words that mean something override the stored list" {
 
 test "the live word is found by the stored id, and a row nobody resumed has none" {
   let live = [LiveRow(id: "rt-a", session_key: "stored-a", status: "waiting"),
-              LiveRow(id: "rt-b", session_key: "stored-b", status: "working")]
+    LiveRow(id: "rt-b", session_key: "stored-b", status: "working")]
   expect(liveWord(live, "stored-a") == "waiting")
   expect(liveWord(live, "stored-b") == "working")
   // A conversation no live session mentions keeps the word the stored list gave
@@ -332,7 +332,7 @@ test "an answer is `request.answer` with the frame id echoed" {
   // A clarify's body is wrapped, not rebuilt: the qids inside are the ones
   // `needs.tapBody` put there.
   let clarify = try answerFrame(callID: "roost-10", requestID: "srq-c1",
-                                body: answersBody(map: r#"{"q1":"release"}"#))
+    body: answersBody(map: r#"{"q1":"release"}"#))
   expect(clarify.contains(r#""result":{"answers":{"q1":"release"}}"#))
   // An empty body is still a body.
   expect(try answerFrame(callID: "c", requestID: "r", body: "").contains(r#""result":{}"#))
