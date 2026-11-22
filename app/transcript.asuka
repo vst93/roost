@@ -181,6 +181,10 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   // the person pressed Check again (app/approvals.asuka keeps its own counter
   // for that one).
   state approvalReads = 0
+  // Bumped when the person asks the live channel to try again after the hub
+  // refused it. A refusal ends the feed task, so without this counter the only
+  // way back was to close and reopen the session — which nothing on screen said.
+  state feedReads = 0
   // The rows to draw: none until the first read lands (a state that follows the
   // document, so a re-read shows its result without a second assignment).
   state rows = events ?? []
@@ -190,6 +194,10 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   // it, and the rows to draw — the conversation's own order either way.
   let q = chatfind.query(find)
   let shown = findRows(rows, q)
+  // What the live channel is doing, decided by app/live.asuka's `link` rather
+  // than by this view: four facts with a precedence, and a view that worked it
+  // out itself would be a second rulebook.
+  let link = live.link(stream)
   let caps = load capabilities(connection)
   // A turn's text arrives a few words at a time: the bottom of the feed is
   // where the reply is, so it stays in view as it grows (M164-A8's rule, now
@@ -229,13 +237,10 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   // The push feed, for as long as this pane is on screen. It stops with the
   // pane (a task is cancelled with its owner), so no connection outlives the
   // conversation it was reading.
-  task(target.id, connection) {
-    // A dropped connection is not a failure to report: it is the case the
-    // resume point exists for. So this retries with a growing pause instead of
-    // giving up, and only a refusal (a status the hub wrote) ends it. A pane
-    // left open on a hub that comes back therefore starts streaming again
-    // without being reopened — and one left open on a hub that is gone costs a
-    // request every few seconds, not a spinner.
+  task(target.id, connection, feedReads) {
+    // A retry is a new attempt: whatever the last one left behind (a count, a
+    // refusal) is no longer what this channel is doing. The resume point stays.
+    stream = live.regained(stream)
     var failures = 0
     while true {
       var response = net.Response(status: 0, body: "")
@@ -248,6 +253,10 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       } catch e {
         if e.message == "cancelled" || e.message == "invalid_url" || e.message == "invalid_token" || e.message == "idle" { return }
         failures = failures + 1
+        // The count is drawn, not just waited on: a still screen is either a
+        // finished turn or a hub that stopped answering, and those are the two
+        // facts a person waiting for a reply has to tell apart (D0 rule 8).
+        stream = live.lost(stream)
         // 0.5 s, 1 s, 2 s, then 5 s: a blip costs nothing, a hub that is gone
         // costs one request every five seconds.
         let pause = if failures >= 4 { 5s } else if failures == 3 { 2s } else if failures == 2 { 1s } else { 500ms }
@@ -257,11 +266,14 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       if response.status != 200 {
         // Refused, redirected or unavailable: the transcript's own read says
         // what that means in the hub's words, so the live line stops rather
-        // than inventing a sentence for a status it does not own.
+        // than inventing a sentence for a status it does not own. The status is
+        // kept, because "the hub refused this feed" is a different fact from
+        // "this window gave up".
+        stream = live.refused(stream, response.status)
         return
       }
       failures = 0
-      let next = live.apply(stream, live.parse(response.body), target.id)
+      let next = live.apply(live.regained(stream), live.parse(response.body), target.id)
       // A request is only answerable while it is pending, and the hub's feed is
       // how this pane learns one appeared without polling for it: the adapter
       // publishes the request as a `status` line before it waits.
@@ -319,9 +331,39 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
     Text(if target.title.isEmpty() { tr.untitled() } else { target.title }) { font: .title; lines: 2; color: theme.palette.text }
     Text(target.id) { font: Font(size: 12); color: theme.palette.text3 }
     // What the stream is doing, said in words rather than implied by whether
-    // text happens to be moving: a still screen is either a finished turn or a
-    // hub that is not pushing, and those are different facts (D0 rule 8).
-    if !showTerminal && stream.streaming && !stream.pending.isEmpty() { Text(tr.liveStreaming()) { font: Font(size: 12); color: theme.palette.working } }
+    // text happens to be moving: a still screen is either a finished turn, a
+    // hub that is not pushing, a hub that stopped answering, or a channel it
+    // refused — and only the first is not worth a line (D0 rule 8,
+    // app/live.asuka's `link`).
+    if !showTerminal {
+      match link {
+        .quiet => {}
+        .streaming => if !stream.pending.isEmpty() { Text(tr.liveStreaming()) { font: Font(size: 12); color: theme.palette.working } }
+        .retrying(n) => Row {
+          width: 100%
+          align: .center
+          gap: 8
+          icons.Glyph(icons.attention) { size: 13; tint: theme.palette.blocked }
+          Text(tr.linkRetrying(count: "{n}")) { grow: 1; lines: 2; font: Font(size: 12); color: theme.palette.blocked }
+        }
+        .refused(code) => Row {
+          width: 100%
+          align: .center
+          gap: 8
+          icons.Glyph(icons.close) { size: 13; tint: theme.palette.blocked }
+          // The status is the hub's own fact; the sentence around it is this
+          // window's, because the feed's body is not a sentence a person reads.
+          Text(tr.linkStopped(status: "{code}")) { grow: 1; lines: 3; font: Font(size: 12); color: theme.palette.blocked }
+          icons.GlyphLabel(icons.refresh, tr.linkReconnect()) {
+            size: 16
+            hit: 48
+            tint: theme.palette.text2
+            textTint: theme.palette.text
+            on press { feedReads = feedReads + 1 }
+          }
+        }
+      }
+    }
     // Two views of one session. The terminal is what the program painted; the
     // conversation is roost's rendering of the same session's log. Switching
     // does not re-point the pane: the session, the feed and the draft all stay,

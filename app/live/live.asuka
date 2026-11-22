@@ -60,6 +60,68 @@ pub struct Reader {
   // flag is how the pane knows to ask the hub for the request itself, which the
   // status line only names (docs/ASUKA-V2.md R6a).
   waiting: bool = false
+  // How many connections in a row failed to open. A hub that is gone and a
+  // model that is thinking leave the same still screen behind, and until this
+  // count was drawn the person had no way to tell them apart (D0 rule 8: the
+  // window says whether a channel is offline).
+  tries: int = 0
+  // The status the hub answered the feed with, when it refused in words of its
+  // own (401 after a token rotation, 503 while the agent service is down). 0
+  // while the channel is being read. A refusal ends the retry, so it is a
+  // different fact from a failed attempt rather than a bigger one.
+  stopped: int = 0
+}
+
+/// What the pane can say about the live channel. Four cases because a person can
+/// do something different about each: nothing to say, text arriving, an attempt
+/// to reconnect, or a refusal that only a fresh look (or a new token) fixes.
+pub enum Link {
+  quiet
+  streaming
+  retrying(attempts: int)
+  refused(status: int)
+}
+
+/// Which of the four a reader is in.
+///
+/// `refused` wins over `retrying`: the hub answered, so there is no attempt to
+/// count towards. `retrying` wins over `streaming`: text already on screen does
+/// not make a channel that just failed to open live. `quiet` is the answer for a
+/// healthy channel with nothing arriving — a permanent "live" badge over a
+/// still conversation is a badge nobody reads.
+pub fn link(reader: Reader) -> Link {
+  if reader.stopped > 0 { return .refused(status: reader.stopped) }
+  if reader.tries > 0 { return .retrying(attempts: reader.tries) }
+  if reader.streaming { return .streaming }
+  return .quiet
+}
+
+/// The reader once a connection failed to open: the count goes up and the resume
+/// point stays where it was (the next connection asks for everything after it,
+/// so a hub that comes back costs no gap).
+pub fn lost(reader: Reader) -> Reader {
+  var next = reader
+  next.tries = next.tries + 1
+  return next
+}
+
+/// The reader once a connection opened: nothing is being counted any more, and a
+/// refusal that has been answered by a fresh look is over.
+pub fn regained(reader: Reader) -> Reader {
+  var next = reader
+  next.tries = 0
+  next.stopped = 0
+  return next
+}
+
+/// The reader once the hub refused the feed with a status it wrote. The retry
+/// stops here: the pane's own read says what that status means in the hub's
+/// words, and a loop that keeps asking a 401 does not get a different answer.
+pub fn refused(reader: Reader, status: int) -> Reader {
+  var next = reader
+  next.tries = 0
+  next.stopped = status
+  return next
 }
 
 /// A parsed data line: only what the pane acts on. The hub's proto.Event is
@@ -179,16 +241,20 @@ pub fn apply(reader: Reader, batch: [Frame], session: string) -> Reader {
 /// is the frame count from before the read; frames that arrived since are kept,
 /// because they belong to a turn the transcript did not have yet.
 pub fn settled(reader: Reader, started: int) -> Reader {
-  if reader.frames != started { return Reader(lastID: reader.lastID, pending: reader.pending, streaming: reader.streaming, ended: reader.ended, gaps: reader.gaps, frames: reader.frames, waiting: reader.waiting) }
+  if reader.frames != started { return Reader(lastID: reader.lastID, pending: reader.pending, streaming: reader.streaming, ended: reader.ended, gaps: reader.gaps, frames: reader.frames, waiting: reader.waiting, tries: reader.tries, stopped: reader.stopped) }
   // The transcript that just landed cannot say what is still pending: an
   // approval is answered in the hub, not written into the conversation. So the
   // flag survives the read, and the panel's own read is what clears it.
-  return Reader(lastID: reader.lastID, frames: reader.frames, waiting: reader.waiting)
+  //
+  // The channel's own two facts survive it too: a re-read is a request to the
+  // hub, not a new connection to the feed, so a read landing must not make a
+  // channel that is failing look healthy again.
+  return Reader(lastID: reader.lastID, frames: reader.frames, waiting: reader.waiting, tries: reader.tries, stopped: reader.stopped)
 }
 
 /// The reader once a re-read has been asked for: the two "re-read" flags clear,
 /// so one turn does not trigger two reads.
-pub fn consumed(reader: Reader) -> Reader = Reader(lastID: reader.lastID, pending: reader.pending, streaming: reader.streaming, frames: reader.frames, waiting: reader.waiting)
+pub fn consumed(reader: Reader) -> Reader = Reader(lastID: reader.lastID, pending: reader.pending, streaming: reader.streaming, frames: reader.frames, waiting: reader.waiting, tries: reader.tries, stopped: reader.stopped)
 
 /// Whether a batch can move a row in the session list.
 ///
@@ -317,4 +383,57 @@ test "a batch moves the list only when a row's own state changed" {
   expect(!movesList([sent(5, "assistant_text", "hello", "s")]))
   expect(!movesList([sent(6, "tool_result", "ok", "s")]))
   expect(!movesList([]))
+}
+
+// ---- test: the channel's own state, and what the pane says about it ----
+
+test "a channel that has never failed says nothing, and one with text in flight says so" {
+  // A quiet conversation is not "live": the badge would be on screen all day.
+  expect(link(Reader()) == .quiet)
+  expect(link(Reader(streaming: true)) == .streaming)
+}
+
+test "a failed attempt is counted, and the count is what the line prints" {
+  // One blip is already worth a line: the screen is still, and the person
+  // cannot tell a slow model from a hub that is gone.
+  let one = lost(Reader())
+  expect(link(one) == .retrying(attempts: 1))
+  let two = lost(one)
+  expect(link(two) == .retrying(attempts: 2))
+  // A failed attempt does not make a channel that is still streaming into one
+  // that is not: the retry wins, because it is the newer fact.
+  expect(link(lost(Reader(streaming: true))) == .retrying(attempts: 1))
+}
+
+test "a refusal is not a bigger count: it ends the retry, so it outranks one" {
+  let refusedOnce = refused(Reader(tries: 3), status: 401)
+  expect(link(refusedOnce) == .refused(status: 401))
+  // The count goes back to zero: nothing is being retried any more.
+  expect(refusedOnce.tries == 0)
+  // A connection that opens afterwards clears the refusal, because a fresh look
+  // is the only thing that can have changed the answer.
+  expect(link(regained(refusedOnce)) == .quiet)
+}
+
+test "a connection that opens stops counting, and the resume point survives both" {
+  let failing = lost(lost(Reader(lastID: 12)))
+  let back = regained(failing)
+  expect(link(back) == .quiet)
+  // The id is the stream's, not the channel's state: a reconnect must ask for
+  // everything after it, whether the last attempt failed or not.
+  expect(back.lastID == 12)
+  expect(refused(Reader(lastID: 9), status: 503).lastID == 9)
+}
+
+test "a transcript read landing does not make a failing channel look healthy" {
+  // The bug this rule is: `settled` and `consumed` build a fresh Reader, and a
+  // re-read landing at that moment would have reset the count to zero while the
+  // feed was still gone — the window would go quiet at exactly the wrong time.
+  var stream = lost(lost(Reader()))
+  stream = settled(stream, 0)
+  expect(link(stream) == .retrying(attempts: 2))
+  stream = consumed(stream)
+  expect(link(stream) == .retrying(attempts: 2))
+  let dying = refused(Reader(), status: 503)
+  expect(link(settled(dying, 0)) == .refused(status: 503))
 }
