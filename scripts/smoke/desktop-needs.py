@@ -41,10 +41,16 @@ import time
 import urllib.request
 
 
+# The probe's own environment, set once the display exists: every xdotool and
+# import call has to look at the same X server the window is on, and the shell's
+# DISPLAY is not it (that one belongs to whoever is using the machine).
+ENV = None
+
+
 def run(argv, **kwargs):
     kwargs.setdefault('check', True)
-    return subprocess.run(argv, capture_output=True, text=True,
-                          timeout=kwargs.pop('timeout', 120), **kwargs).stdout
+    return subprocess.run(argv, env=kwargs.pop('env', ENV), capture_output=True,
+                          text=True, timeout=kwargs.pop('timeout', 120), **kwargs).stdout
 
 
 def stop(proc):
@@ -75,6 +81,9 @@ class Probe:
         for key in list(self.env):
             if key.lower().endswith('_proxy') or key.startswith('ASUKA_') or key.startswith('ROOST_'):
                 self.env.pop(key)
+        # No inherited display: the probe starts its own Xvfb and points the
+        # window, xdotool and import at it (see `a display of its own`).
+        self.env.pop('DISPLAY', None)
         (out / 'config/roost').mkdir(parents=True, exist_ok=True)
 
     def log(self, name, detail=''):
@@ -118,7 +127,10 @@ class Probe:
                   check=False).split()
         return ids[0] if ids else None
 
-    def place(self, width=1280, height=1000):
+    # Taller than the 1000 points this probe used to ask for: since M218-U17 the
+    # list is drawn in bands, so the quiet row sits under a second header and
+    # fell below the fold (measured: `quiet session 1` was not read back at all).
+    def place(self, width=1280, height=1400):
         """The real window's id, sized and moved: a fixed box to OCR in.
 
         `--onlyvisible` also lists GTK's 1x1 helper windows, and `windowsize` on
@@ -164,7 +176,7 @@ class Probe:
         crop = self.out / (name + '.crop.png')
         # x 0..380 is the list's column at this width (measured in M190-U1's
         # geometry pass: the sidebar's right edge is 368 at a 1280-point window).
-        run(['convert', str(path), '-crop', '380x1000+0+0', '+repage', '-resize', '300%', str(crop)],
+        run(['convert', str(path), '-crop', '380x1400+0+0', '+repage', '-resize', '300%', str(crop)],
             timeout=60)
         raw = run(['tesseract', str(crop), 'stdout', '-l', 'eng', '--psm', '6', 'tsv'], timeout=60)
         words = []
@@ -212,6 +224,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     repo = Path(__file__).resolve().parents[2]
     probe = Probe(out, repo, args.asuka)
+    global ENV
+    ENV = probe.env
     try:
         run(['go', 'build', '-o', str(out / 'fakehub'), './scripts/fakehub'], cwd=str(repo))
         # The window, built from this working tree.
@@ -248,6 +262,27 @@ def main():
         requests = probe.wait_json('http://127.0.0.1:%d/api/v1/approvals' % port, 'the map answers')
         probe.log('the hub lists two waiting rows and one quiet one',
                   'statuses %r, %d pending request(s)' % (statuses, requests['count']))
+
+        # ---- a display of its own, tall enough for the bands ----
+        #
+        # 1700 points, not the 1100 a 1400x1100 screen allows: since M218-U17
+        # the list is drawn in bands, so the quiet row sits under a second
+        # header and a shorter window cut it off (measured: `quiet session 1`
+        # was not read back at all, and the probe failed on a window that was
+        # drawing exactly what it should).
+        display = next(n for n in range(150, 250)
+                       if not Path('/tmp/.X{0}-lock'.format(n)).exists()
+                       and not Path('/tmp/.X11-unix/X{0}'.format(n)).exists())
+        probe.start(['Xvfb', ':{0}'.format(display), '-screen', '0', '1400x1700x24',
+                     '-nolisten', 'tcp'], 'xvfb')
+        probe.env['DISPLAY'] = ENV['DISPLAY'] = ':{0}'.format(display)
+        deadline = time.monotonic() + 20
+        while not Path('/tmp/.X11-unix/X{0}'.format(display)).exists():
+            if time.monotonic() > deadline:
+                probe.fail('a display exists', 'no socket for :%d' % display)
+            time.sleep(.2)
+        probe.start(['openbox'], 'openbox')
+        time.sleep(.8)
 
         (out / 'config/roost/settings.json').write_text(json.dumps(
             {'hub': {'url': 'http://127.0.0.1:%d' % port, 'token': probe.token},
