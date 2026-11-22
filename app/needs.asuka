@@ -134,6 +134,75 @@ pub fn drawnSections(bands: [Section], folds: [string]) -> [Section] {
   return out
 }
 
+/// The bands a person may fold, in the order the list draws them — which is
+/// also the order a fold set is written to disk in, so `ui.folds` never depends
+/// on the order the headers happened to be pressed.
+pub let foldOrder = ["working", "done", "unknown"]
+
+/// The fold set a settings file carries (`ui.folds`: "done,unknown").
+///
+/// Two things are dropped rather than carried: a word this build does not know
+/// (a band another window invented) and `needs` itself — a hand-edited file
+/// must not hide the rows that want a person, because `foldable` is the rule
+/// and a file does not outrank it. Duplicates collapse and the result is in
+/// band order, whatever order the file wrote.
+pub fn parseFolds(raw: string) -> [string] {
+  var wanted: [string] = []
+  for part in raw.split(",") {
+    let word = part.trim().lower()
+    if !word.isEmpty() { wanted.push(word) }
+  }
+  var out: [string] = []
+  for key in foldOrder {
+    if wanted.contains(key) && foldable(key) { out.push(key) }
+  }
+  return out
+}
+
+/// The fold set as the file carries it: "done,unknown", and "" when nothing is
+/// folded — the same thing a first run has, so an empty file is not a state of
+/// its own. The set is written in band order (`foldOrder`) and anything that
+/// cannot fold is not written: a `needs` in the set would be a set the next
+/// window would refuse anyway.
+pub fn encodeFolds(folds: [string]) -> string {
+  var words: [string] = []
+  for key in foldOrder {
+    if folds.contains(key) && foldable(key) { words.push(key) }
+  }
+  var out = ""
+  for w in words {
+    out = if out.isEmpty() { w } else { "{out},{w}" }
+  }
+  return out
+}
+
+test "the fold set survives the trip through the file's own words" {
+  expect(encodeFolds([]) == "")
+  expect(encodeFolds(["done"]) == "done")
+  // Band order, not press order: the file's shape is the list's, not the
+  // reader's.
+  expect(encodeFolds(["unknown", "done"]) == "done,unknown")
+  // A set that grew a `needs` — which `foldToggle` cannot produce, but a
+  // hand-edited file can — is written without it, so the file never carries a
+  // fold the next window will refuse.
+  expect(encodeFolds(["needs", "working"]) == "working")
+  // The round trip: what is written is what is read.
+  expect(parseFolds(encodeFolds(["done", "unknown"])) == ["done", "unknown"])
+}
+
+test "a fold set from the file is the foldable bands, in band order" {
+  expect(parseFolds("") == [])
+  expect(parseFolds("done") == ["done"])
+  // Whitespace and case are noise, not words.
+  expect(parseFolds(" Done , UNKNOWN ") == ["done", "unknown"])
+  // Band order, whatever order the file wrote.
+  expect(parseFolds("unknown,done") == ["done", "unknown"])
+  // `needs` never hides the rows that want a person, and a word no band has is
+  // dropped rather than kept for the next window to trip over.
+  expect(parseFolds("needs") == [])
+  expect(parseFolds("done,needs,archived,done") == ["done"])
+}
+
 /// The request that puts `session` in the "needs you" group: the hub's own
 /// first request for it, in the hub's order. `none` when there is none — a row
 /// whose status word is `blocked` is waiting on the agent, not on a button, and

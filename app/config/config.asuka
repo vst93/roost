@@ -32,6 +32,11 @@ pub struct Endpoint {
 pub struct UiSettings {
   theme: string = ""
   language: string = ""
+  // The bands the list has folded away (app/needs.asuka's `parseFolds`):
+  // "done,unknown", "" for everything open. roostd ignores the `ui` section
+  // (its `settingsFile` declares only the `hermes` members), so a member only
+  // this window reads is safe to carry here.
+  folds: string = ""
 }
 
 pub struct Doc {
@@ -94,6 +99,18 @@ pub fn encode(doc: Doc) -> string = json.encode(doc, indent: 2)
 pub fn save(doc: Doc) throws {
   let s = try store.Store()
   try s.save(encode(doc))
+}
+
+/// Writes `doc`, keeping the folded bands **as the file has them**.
+///
+/// The settings page never shows a fold, so a Save from there must not be the
+/// thing that forgets one: the pane's document was read when the window opened,
+/// and the list may have folded a band since. The fold set is the list's member
+/// and the list writes it with `withFolds`; every other writer of this file
+/// goes through this door.
+pub fn saveKeepingFolds(doc: Doc) throws {
+  let disk = load().doc.ui?.folds ?? ""
+  try save(withFolds(doc, folds: disk))
 }
 
 /// The saved document with the hub replaced, everything else kept.
@@ -164,6 +181,18 @@ pub fn withUi(base: Doc, theme: string, language: string) -> Doc {
   return Doc(hermes: base.hermes, hub: base.hub, ui: ui)
 }
 
+/// The saved document with the folded bands replaced, everything else kept —
+/// the same rule as `withUi`: a fold is written over the theme, the language,
+/// the endpoints and the account fields without touching any of them. The list
+/// writes its folds through this one (`app.asuka`'s `saveFolds`); every other
+/// writer reads the file through `config.load()` before it writes, so a fold
+/// survives every write that does not own it.
+pub fn withFolds(base: Doc, folds: string) -> Doc {
+  var ui = base.ui ?? UiSettings()
+  ui.folds = folds
+  return Doc(hermes: base.hermes, hub: base.hub, ui: ui)
+}
+
 /// The hub token file roostd writes on first run: settings.json's directory,
 /// one name over. "" when there is no config directory (then there is no
 /// command to show: a `cat` nobody can run is not a fix).
@@ -220,6 +249,25 @@ test "a document with no ui section gains one, and keeps its endpoints" {
   let text = encode(next)
   expect(text.contains(r#""theme": "gray""#))
   expect(text.contains(r#""token": "t""#))
+}
+
+test "the folds travel with a ui write, and a folds write keeps the rest" {
+  let base = decode(r#"{"hermes":{"url":"http://127.0.0.1:9119","token":"h"},"hub":{"url":"http://127.0.0.1:7799","token":"t"},"ui":{"theme":"white","language":"en","folds":"done"}}"#).doc
+  // A theme write is not the thing that forgets a fold: `withUi` keeps what it
+  // does not own.
+  let themed = encode(withUi(base, theme: "black", language: "en"))
+  expect(themed.contains(r#""folds": "done""#))
+  expect(themed.contains(r#""theme": "black""#))
+  // And a folds write keeps the theme, the language and both endpoints.
+  let folded = encode(withFolds(base, folds: "done,unknown"))
+  expect(folded.contains(r#""folds": "done,unknown""#))
+  expect(folded.contains(r#""theme": "white""#))
+  expect(folded.contains(r#""language": "en""#))
+  expect(folded.contains(r#""url": "http://127.0.0.1:9119""#))
+  expect(folded.contains(r#""token": "t""#))
+  // A document with no ui section at all gains the folds the list wrote.
+  let bare = withFolds(decode(r#"{"hub":{"url":"http://127.0.0.1:7799","token":"t"}}"#).doc, folds: "working")
+  expect(encode(bare).contains(r#""folds": "working""#))
 }
 
 test "the token command is the hub's own file, one name over from settings" {

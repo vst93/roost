@@ -119,7 +119,11 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
   // and without writing a file (asuka test's host has neither network nor a
   // real config directory).
   prop prober: async fn(string, string) throws -> Probe = probeHub
-  prop saver: fn(config.Doc) throws -> void = config.save
+  // Save keeps the folded bands **as the file has them**: this screen does not
+  // show a fold, so a Save from here must not be what forgets one (the pane's
+  // document was read when the window opened, and the list may have folded a
+  // band since — app/config/config.asuka's `saveKeepingFolds`).
+  prop saver: fn(config.Doc) throws -> void = config.saveKeepingFolds
   // The 401 fix: `cat` the file the hub itself wrote. "" on a build with no
   // disk (the browser cannot read the hub's file), and then the state says what
   // happened without offering a command that cannot work.

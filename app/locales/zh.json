@@ -138,6 +138,7 @@
   "groupUnknown": "{count} 个空闲或未知",
   "bandFold": "收起这一组",
   "bandUnfold": "展开这一组",
+  "foldUnsaved": "已收起，但没能写进设置文件：{reason}",
   "stopLabel": "停掉这一轮",
   "stopConfirm": "正在停…",
   "stopOk": "服务已接受停止请求；这一轮什么时候真的结束，以正文为准。",

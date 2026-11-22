@@ -187,6 +187,16 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
   // (`{"answers": {qid: …}}`, app/approvals.asuka's `replyClarify`), and is
   // injected for the same reason.
   prop reply: async fn(Connection, string, string) throws -> int = replyClarify
+  // The fold set settings.json carried (`ui.folds`), read once as the list
+  // mounts. Read here rather than threaded down from the window: the fold set is
+  // the list's own member (SessionPane draws the list, and the document is the
+  // window's — a value threaded through two layers would be a third copy of it).
+  // `asuka test` passes an explicit set instead, because its host has no config
+  // directory.
+  prop saved: string = config.load().doc.ui?.folds ?? ""
+  // The fold set's writer. Takes the encoded set ("done,unknown"), answers ""
+  // when the file agrees and the reason when it does not.
+  prop saver: fn(string) -> string = saveFolds
   event open(t: SessionTarget)
   // An answer went out from one of the rows: the request is no longer pending,
   // so whoever owns the two reads (`page` and `asks` in Roost) asks again.
@@ -195,7 +205,18 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
   // Which bands are closed, by key. A band with no entry here is open: a fold is
   // something a person asked for, and nothing is hidden before they ask
   // (app/needs.asuka's `folded`).
-  state folds: [string] = []
+  //
+  // `saved` is the same set as the settings file carries, and `saver` writes it
+  // back (both injected so `asuka test` can press a header with no config
+  // directory). A fold is a thing a person did once and should not have to do
+  // again every morning — which is what M219-U18 left undone: the set was the
+  // window's memory only, and closing the window emptied it.
+  state folds: [string] = parseFolds(saved)
+  // Why the last fold did not reach the file, "" when it did. The fold stands
+  // either way — a fold that undid itself because a disk was full would be a lie
+  // about what the person just did — but a fold the next window will not know
+  // about is worth one line, not silence.
+  state foldProblem = ""
   let shown = if filter.isEmpty() { rows } else { rows.filter(s => s.agent == filter) }
   // Over `shown`, not over `rows`: a filter that hid a waiting row must not leave
   // a header counting a row the list does not draw.
@@ -226,7 +247,10 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
         // is drawn: a folded band still says how many rows it is holding, which
         // is the whole reason its header stays on screen.
         SectionHeader(band.key, band.rows.count(), band.open) {
-          on press { folds = foldToggle(folds, band.key) }
+          on press {
+            folds = foldToggle(folds, band.key)
+            foldProblem = saver(encodeFolds(folds))
+          }
         }
         if band.open { for s in band.rows key "{s.agent}:{s.id}" {
           // Two one-press shapes, one row: an approval (its own labels) and a
@@ -245,7 +269,33 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
         }
         }
       }
+      // Outside the bands but inside the scroll: a fold that did not reach the
+      // file is about the list, not about one group.
+      if !foldProblem.isEmpty() {
+        Text(tr.foldUnsaved(reason: foldProblem)) { lines: 3; font: Font(size: 11); color: theme.palette.blocked }
+      }
     }
+  }
+}
+
+/// Writes the list's folded bands to settings.json — the only file roost writes
+/// (`docs/PRINCIPLES.md` D0 rule 1; app/store writes it 0600).
+///
+/// Screen first, file second, the same rule the theme and language pickers
+/// follow (app/theme/theme.asuka's `apply`): the fold stands for this window either
+/// way, and what a refused write costs is the next window's memory of it — so
+/// the reason travels back to the list, which says it, instead of a fold that
+/// quietly forgets.
+///
+/// Reading the file first is what keeps the other writers' work: `withFolds`
+/// replaces one member of the `ui` section and hands the rest back as it was.
+fn saveFolds(encoded: string) -> string {
+  do {
+    let loaded = config.load()
+    try config.save(config.withFolds(loaded.doc, folds: encoded))
+    return ""
+  } catch e {
+    return e.message
   }
 }
 
@@ -1398,6 +1448,59 @@ test "folding one band leaves the rows that want a person on screen" {
   app.expect("CORE ONE")
   // And the idle row it folded is gone, which proves the press landed somewhere.
   app.expectNo("CHAT ONE")
+}
+
+// ---- test: a fold is remembered (the file half of the same feature) ----
+//
+// M219-U18 left the fold set as the window's memory: closing the window opened
+// everything again the next morning. These three hold the two directions — what
+// a press writes, and what a window does with what it reads — plus the one
+// failure mode a file can have.
+
+test "a fold is written where the next window will read it" {
+  var wrote: [string] = []
+  let saver: fn(string) -> string = text => {
+    wrote.push(text)
+    return ""
+  }
+  let app = mount(SessionList(foldRows(), [], []) {
+    saved: ""
+    saver: saver
+  })
+  // The file's words, not the window's: the set goes out encoded, in band order
+  // (app/needs.asuka's `encodeFolds`), so the next window reads what this one
+  // meant.
+  app.tap("2 done")
+  await app.idle()
+  expect(wrote == ["done"])
+  app.expectNo("FINISHED ONE")
+  // Unfolding writes the empty set back — "everything open" is a state the file
+  // can hold, not the absence of one.
+  app.tap("2 done")
+  await app.idle()
+  expect(wrote == ["done", ""])
+  app.expect("FINISHED ONE")
+}
+
+test "the window opens with the folds the file carried" {
+  let app = mount(SessionList(foldRows(), [], []) { saved: "done" })
+  // The band is closed before anyone touched it: this is the whole point.
+  app.expect("2 done")
+  app.expectNo("FINISHED ONE")
+  app.expectNo("FINISHED TWO")
+  // And only that band: a fold is one band's state, not a mode.
+  app.expect("RUNNING ONE")
+}
+
+test "a fold the file refused stays folded and says why" {
+  let saver: fn(string) -> string = text => "permission denied"
+  let app = mount(SessionList(foldRows(), [], []) { saver: saver })
+  app.tap("2 done")
+  await app.idle()
+  // The fold stands (the person's press is not undone by a disk), and the reason
+  // is on screen — a fold the next window will not know about is worth one line.
+  app.expectNo("FINISHED ONE")
+  app.expect(tr.foldUnsaved(reason: "permission denied"))
 }
 
 // ---- test: answer in a tap (docs/POSITIONING.md §1, item 3) ----

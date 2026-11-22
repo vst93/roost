@@ -138,6 +138,7 @@
   "groupUnknown": "{count} idle or unknown",
   "bandFold": "fold this group",
   "bandUnfold": "expand this group",
+  "foldUnsaved": "folded, but the settings file did not take it: {reason}",
   "stopLabel": "Stop the turn",
   "stopConfirm": "Stopping…",
   "stopOk": "The service accepted the stop. The transcript says when the turn really ended.",
