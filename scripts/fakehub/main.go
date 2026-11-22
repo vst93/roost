@@ -260,6 +260,25 @@ func (f *fixture) List() ([]proto.Session, error) {
 }
 
 func (f *fixture) Transcript(id string, cur agent.Cursor) ([]proto.Event, agent.Cursor, error) {
+	if id == f.created {
+		// A conversation this fixture's create made (M216-U15): its own first
+		// turn, so the pane that opens it has something to read. Two events —
+		// the message the person typed and the reply — which is what the window
+		// shows before and after the read lands.
+		var title string
+		f.mu.Lock()
+		for _, s := range f.sessions {
+			if s.ID == id {
+				title = s.Title
+			}
+		}
+		f.mu.Unlock()
+		ev := []proto.Event{
+			{ID: 1, Role: "user", Type: proto.EventUserMessage, Text: title},
+			{ID: 2, Role: "assistant", Type: proto.EventAssistantText, Text: "FIXTURE-CREATED"},
+		}
+		return ev, agent.Cursor{SinceID: 2}, nil
+	}
 	if id != f.id {
 		return nil, cur, hub.ErrNotFound
 	}
