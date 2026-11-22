@@ -1,0 +1,95 @@
+// Finding a word inside one conversation — the other half of "open the chat"
+// (docs/POSITIONING.md §1).
+//
+// app/search answers "which conversation is it in": the hub's index, across the
+// sessions. This answers "where in this conversation", and it asks nobody: the
+// window already holds every event it is looking at, so a find over them is a
+// read of what is on screen, not a second query to the hub. That is deliberate —
+// the hub's hits carry no message row id for Hermes (internal/agent/hermes
+// read.go: MessageID is 0), so a find that went over the wire could tell a
+// person *that* the sentence is in this session, which the list already said,
+// and not *which* row it is on, which is the question here.
+//
+// Three things are decided here rather than in the view:
+//
+//  1. *A blank query is not a find.* Filtering a conversation down to nothing
+//     because the field has a space in it would look like an empty session.
+//  2. *Case is not part of the question.* "Waiting" and "waiting" are one find;
+//     the words on screen keep their own case (nothing is rewritten).
+//  3. *The haystack is what a person can read on the row* — the event's text
+//     and its tool's name, nothing else. Not the event type, not the role:
+//     `user_message` is a word in the protocol, not a word on the screen, and a
+//     row kept for a word it does not show is a row the person cannot find
+//     again once the find is cleared.
+//
+// The answer is *which* rows, in the order they were given: the window draws
+// them in the conversation's own order, because a find re-orders nothing.
+
+/// The query as it is judged and used: trimmed. Not lowercased, because the
+/// needle's case is compared inside `hits` and the field's own text is what the
+/// person sees.
+pub fn query(raw: string) -> string = raw.trim()
+
+/// Whether this query is a find at all. A field holding "  " is empty to any
+/// reader, and the catalog's own words for "no match" would then be a lie.
+pub fn searchable(q: string) -> bool = !q.trim().isEmpty()
+
+/// The indexes of the haystacks that contain the query, case-insensitively, in
+/// the order given. A substring, not a word match: a person looking for
+/// `deploy-staging` types the hyphen and expects the hyphen.
+pub fn hits(haystacks: [string], q: string) -> [int] {
+  let needle = q.trim().lower()
+  var out: [int] = []
+  if needle.isEmpty() { return out }
+  var i = 0
+  for h in haystacks {
+    if h.lower().contains(needle) { out.push(i) }
+    i = i + 1
+  }
+  return out
+}
+
+test "a query is trimmed before it is judged" {
+  expect(query("  waiting  ") == "waiting")
+  expect(searchable("  waiting  "))
+}
+
+test "a blank query is not a find" {
+  // Otherwise the conversation would be filtered to nothing and read as an
+  // empty session.
+  expect(!searchable(""))
+  expect(!searchable("   "))
+  expect(!searchable("\t\n "))
+  expect(query("   ").isEmpty())
+  expect(hits(["anything", "at all"], "   ").isEmpty())
+}
+
+test "case is not part of the question" {
+  let found = hits(["waiting on you"], "WAITING")
+  expect(found.count() == 1 && found[0] == 0)
+  expect(hits(["Deploy the staging build"], "deploy").count() == 1)
+  // One find, spelled either way, is the same set.
+  expect(hits(["Summary: DONE"], "done") == hits(["Summary: DONE"], "Done"))
+}
+
+test "the hits are the rows' own order, once each" {
+  let found = hits(["run: make deploy", "all quiet", "deploy again", "deploy"], "deploy")
+  expect(found.count() == 3)
+  expect(found[0] == 0)
+  expect(found[1] == 2)
+  expect(found[2] == 3)
+}
+
+test "a needle in the middle of a line still finds the line" {
+  // The find is a substring, so the case someone is actually in — a word inside
+  // a sentence, or a flag inside a command — is the case that works.
+  expect(hits(["/usr/bin/make deploy-staging"], "deploy-staging").count() == 1)
+  expect(hits(["output: 0123456789"], "4567").count() == 1)
+}
+
+test "a needle with no match is no rows, not every row" {
+  // The other direction is what an inverted condition looks like on screen: a
+  // find that stops nothing and says "nothing matched".
+  expect(hits(["alpha", "beta"], "gamma").isEmpty())
+  expect(hits(["alpha", "beta"], "alpha").count() == 1)
+}

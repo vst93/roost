@@ -192,5 +192,9 @@
   "searchClear": "清除搜索",
   "searchOpen": "打开这条会话",
   "searchHint": "通过这个 hub 搜适配器自己的索引。结果按会话归并，选一条即可打开。",
-  "searchFailedTitle": "搜索没能进行"
+  "searchFailedTitle": "搜索没能进行",
+  "findInChat": "在这个会话里找",
+  "findMatches": "{total} 条事件里命中 {count} 条",
+  "findNothing": "这个会话里没有匹配的内容。",
+  "findClear": "清除查找"
 }

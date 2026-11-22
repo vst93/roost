@@ -192,5 +192,9 @@
   "searchClear": "Clear search",
   "searchOpen": "Open this conversation",
   "searchHint": "Searches the adapter's own index through this hub. Results are grouped by conversation; pick one to open it.",
-  "searchFailedTitle": "Search could not run"
+  "searchFailedTitle": "Search could not run",
+  "findInChat": "Find in this conversation",
+  "findMatches": "{count} of {total} events match",
+  "findNothing": "Nothing in this conversation matches.",
+  "findClear": "Clear find"
 }

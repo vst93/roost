@@ -1,6 +1,7 @@
 import std/json
 import std/markdown
 import platform/device
+import ./chatfind
 import ./feed
 import ./icons
 import ./live
@@ -56,6 +57,41 @@ component SourceBlock(text: string, name: string) {
       Selectable { width: 100%; Text(text) { font: Font(size: 13, family: "DejaVu Sans Mono"); color: theme.palette.text } }
     }
   }
+}
+
+/// Everything a person can read on a row, one string per row, in row order.
+/// The event's own words and its tool's name — not the protocol's type or
+/// role (app/chatfind.asuka rule 3): a row kept for a word it does not draw
+/// cannot be found again once the find is cleared.
+fn findHaystacks(rows: [TranscriptEvent]) -> [string] {
+  var out: [string] = []
+  for e in rows { out.push(e.text + "\n" + e.tool_name) }
+  return out
+}
+
+/// The rows named by `hits`, in the conversation's own order. A find decides
+/// *which* rows; it never decides their order.
+fn rowsAt(rows: [TranscriptEvent], hits: [int]) -> [TranscriptEvent] {
+  var out: [TranscriptEvent] = []
+  var i = 0
+  for e in rows {
+    if hits.contains(i) { out.push(e) }
+    i = i + 1
+  }
+  return out
+}
+
+/// The rows a find draws: the ones that contain it, or every row when there is
+/// no find (a blank field is not a filter, app/chatfind.asuka rule 1).
+fn findRows(rows: [TranscriptEvent], q: string) -> [TranscriptEvent] {
+  if !chatfind.searchable(q) { return rows }
+  return rowsAt(rows, chatfind.hits(findHaystacks(rows), q))
+}
+
+/// How many rows the find kept — the number the line above the feed prints.
+fn findCount(rows: [TranscriptEvent], q: string) -> int {
+  if !chatfind.searchable(q) { return 0 }
+  return chatfind.hits(findHaystacks(rows), q).count()
 }
 
 component TranscriptRow(e: TranscriptEvent) {
@@ -133,6 +169,11 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   // It is a state, not a route: the two are two views of one session, and a
   // person flipping between them should not lose the session they picked.
   state showTerminal = false
+  // The find: what the person typed into the field (app/chatfind.asuka holds the
+  // rules). It filters the rows this pane already read — no request goes out for
+  // it, because the question is "where in this conversation", and the answer is
+  // in what is on screen.
+  state find = ""
   // What the push feed has told this pane so far (app/live.asuka).
   state stream = live.Reader()
   // Bumped when the panel should read the hub again: a turn started (the agent
@@ -143,6 +184,12 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   // The rows to draw: none until the first read lands (a state that follows the
   // document, so a re-read shows its result without a second assignment).
   state rows = events ?? []
+  // The find's three derived facts, declared with the state they follow so a
+  // keystroke and a re-read both move them in the same frame
+  // (app/chatfind.asuka holds the rules): the judged query, which rows contain
+  // it, and the rows to draw — the conversation's own order either way.
+  let q = chatfind.query(find)
+  let shown = findRows(rows, q)
   let caps = load capabilities(connection)
   // A turn's text arrives a few words at a time: the bottom of the feed is
   // where the reply is, so it stays in view as it grows (M164-A8's rule, now
@@ -308,14 +355,41 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         // a turn that is waiting for a person is the first thing on the screen
         // rather than something below the fold (docs/ASUKA-V2.md R6a).
         ApprovalPanel(connection, target.id) { version: approvalReads }
-        Text(tr.transcriptCount(count: "{rows.count()}", agent: target.agent)) { color: theme.palette.text2 }
+        Row {
+          width: 100%
+          align: .center
+          gap: 8
+          icons.Glyph(icons.search) { size: 16; tint: theme.palette.text2 }
+          // `grow`, not a width: this is one row with a glyph, a field and
+          // sometimes a button, and a 100%-wide child is the whole row
+          // (docs/M214-U12.md §2.2 measured exactly that).
+          TextField { bind text: find; placeholder: tr.findInChat(); grow: 1; minHeight: theme.hitMin() }
+          if chatfind.searchable(q) {
+            icons.GlyphLabel(icons.close, tr.findClear()) {
+              size: 16
+              hit: 48
+              tint: theme.palette.text2
+              textTint: theme.palette.text
+              on press { find = "" }
+            }
+          }
+        }
+        // Two answers in one line: how many rows the find kept ("the words are
+        // on the screen" and "nothing matched" are different facts, D0 rule 8) —
+        // or, when nothing is being found, how much of the conversation this is.
+        if chatfind.searchable(q) {
+          if findCount(rows, q) == 0 { Text(tr.findNothing()) { color: theme.palette.text2 } }
+          else { Text(tr.findMatches(count: "{findCount(rows, q)}", total: "{rows.count()}")) { color: theme.palette.text2 } }
+        } else {
+          Text(tr.transcriptCount(count: "{rows.count()}", agent: target.agent)) { color: theme.palette.text2 }
+        }
         if rows.isEmpty() && stream.pending.isEmpty() { Text(tr.emptyTranscript()) { color: theme.palette.text2 } }
         Scroll {
           ref: scroller
           width: 100%
           grow: 1
           direction: .column
-          for (i, e) in rows.enumerated() key i { TranscriptRow(e) }
+          for (i, e) in shown.enumerated() key i { TranscriptRow(e) }
           // The turn in flight, at the end where it will land. It is the
           // stream's copy, so it is drawn as text arriving rather than as a
           // transcript row: when the turn ends the pane re-reads the transcript
@@ -499,4 +573,65 @@ test "a refused turn keeps the text and shows what the hub said" {
   // failure this was instead of "something went wrong".
   app.expect("a prompt that cannot land")
   app.expect(tr.sendFailed(reason: tr.sendUnsupported()))
+}
+
+// ---- find inside one conversation (app/chatfind.asuka rules) ----
+
+fn findFixture() -> [TranscriptEvent] = [
+  TranscriptEvent(id: 1, role: "assistant", type: "assistant_text", text: "Starting the staging build"),
+  TranscriptEvent(id: 2, role: "assistant", type: "assistant_text", text: "all quiet on the reverse proxy"),
+  TranscriptEvent(id: 3, role: "tool", type: "tool_result", text: "STAGING_OK 0123456789", tool_name: "terminal"),
+]
+
+test "a word in the field keeps the rows that show it and nothing else" {
+  let fake: async fn(Connection, SessionTarget) throws -> [TranscriptEvent] = (_, _) => findFixture()
+  let app = mount(TranscriptPane(Connection(url: "", token: ""), SessionTarget(id: "s", agent: "hermes", title: "S")) {
+    loader: fake
+    capabilities: (_) => [AgentInfo(name: "hermes", primary: true, send: false)]
+  })
+  await app.idle()
+  app.expect("all quiet on the reverse proxy")
+  // Case is not part of the question: lowercase finds the capitalised word.
+  app.type("staging", into: tr.findInChat())
+  await app.idle()
+  app.expect("Starting the staging build")
+  // The tool row's body is readable once its fold is open, and its name is
+  // readable on the fold, so both are hits — and the line above the feed counts
+  // them, rather than leaving the person to count what stayed.
+  app.expect(tr.findMatches(count: "2", total: "3"))
+  app.expectNo("all quiet on the reverse proxy")
+  // Clearing the field restores the conversation — the find decides which rows,
+  // never which rows exist.
+  app.tap(tr.findClear())
+  await app.idle()
+  app.expect(tr.transcriptCount(count: "3", agent: "hermes"))
+  app.expect("all quiet on the reverse proxy")
+}
+
+test "a word nothing shows says so instead of an empty conversation" {
+  let fake: async fn(Connection, SessionTarget) throws -> [TranscriptEvent] = (_, _) => findFixture()
+  let app = mount(TranscriptPane(Connection(url: "", token: ""), SessionTarget(id: "s", agent: "hermes", title: "S")) {
+    loader: fake
+    capabilities: (_) => [AgentInfo(name: "hermes", primary: true, send: false)]
+  })
+  await app.idle()
+  app.type("nothing here says this", into: tr.findInChat())
+  await app.idle()
+  // An empty feed under a count line would read as "this session has no
+  // messages"; the difference matters (D0 rule 8).
+  app.expect(tr.findNothing())
+  app.expectNo("Starting the staging build")
+  app.expectNo(tr.emptyTranscript())
+}
+
+test "the find looks at what the row shows, not at the protocol's words" {
+  // `tool_result` and `assistant` are on the wire, not on the screen: a row kept
+  // for one of them would be a row the person cannot see a reason for.
+  expect(findCount(findFixture(), "tool_result") == 0)
+  expect(findCount(findFixture(), "assistant_text") == 0)
+  expect(findCount(findFixture(), "terminal") == 1)
+  // And a blank field is not a filter at all.
+  expect(findRows(findFixture(), chatfind.query("  ")).count() == 3)
+  expect(findCount(findFixture(), chatfind.query("  ")) == 0)
+  expect(chatfind.searchable(chatfind.query("  ")) == false)
 }
