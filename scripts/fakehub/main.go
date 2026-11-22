@@ -262,6 +262,11 @@ func (f *fixture) Transcript(id string, cur agent.Cursor) ([]proto.Event, agent.
 func (f *fixture) Search(_ context.Context, query string, opt agent.SearchOptions) ([]proto.SearchHit, error) {
 	q := strings.ToLower(strings.TrimSpace(query))
 	now := time.Now()
+	// The wire, not only the pixels: a probe asserts that pressing the box sent
+	// *this* query to *this* agent, and that pressing Clear sent nothing at all.
+	f.mu.Lock()
+	f.calls = append(f.calls, call{Kind: "search", ID: q, At: now})
+	f.mu.Unlock()
 	hits := []proto.SearchHit{}
 	for i, line := range f.indexed {
 		if opt.Limit > 0 && len(hits) == opt.Limit {
@@ -595,6 +600,7 @@ func main() {
 	extra := flag.Int("extra-sessions", 0, "add N quiet sessions to the primary agent (default: 0): a list long enough to show an order")
 	noPending := flag.Bool("no-pending", false, "start the primary agent with nothing waiting (default: false)")
 	dead := flag.String("dead-agent", "", "mount an agent that could not be opened under this name (default: none)")
+	indexed := flag.Bool("indexed", false, "give the primary agent a scripted search index, so a window draws its search box (default: false — the primary has none, and 501 is the other half)")
 	flag.Parse()
 
 	if *token == "" {
@@ -603,6 +609,17 @@ func main() {
 	primary := newPrimary()
 	if *extra > 0 {
 		primary.addQuiet(*extra)
+	}
+	if *indexed {
+		// The primary's own index: sentences about its own session, so a probe
+		// can tell "the index answered" from "the list was filtered". One line
+		// is shared with the mounted agent on purpose — the same query must
+		// reach a different channel when the channel changes.
+		primary.indexed = []string{
+			"the deploy went out at 04:12 and the rollback is in this session",
+			"staging is green again after the restart",
+			"the rollback took 40 seconds, here is the log",
+		}
 	}
 	if *noPending {
 		// The other half of a "needs you" probe: an agent with nothing waiting.
@@ -667,7 +684,14 @@ func main() {
 		opt.AllowedOrigins = []string{*origin}
 	}
 	b := backend{primary}
-	srv, err := hub.New(b.hubBackend(), opt)
+	primaryBackend := b.hubBackend()
+	if len(primary.indexed) > 0 {
+		// Gated on the index existing, exactly as cmd/roostd gates on the
+		// capability bit: an adapter with no index must answer 501, and this is
+		// where the fixture decides which of the two it is.
+		primaryBackend.Searcher = b
+	}
+	srv, err := hub.New(primaryBackend, opt)
 	if err != nil {
 		log.Fatalf("fakehub: %v", err)
 	}
