@@ -233,11 +233,10 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
       ChannelBar(channels, filter) { on pick(a) { filter = a } }
     }
     if rows.isEmpty() { Text(tr.empty()) { color: theme.palette.text2 } }
-    Scroll {
+    Column {
       width: 100%
-      grow: 1
-      direction: .column
       gap: 8
+      align: .start
       // The list is drawn in bands, not as one run under one count: which rows
       // are waiting, which are running and which are finished are three
       // different things to do about them, and a single ordered run made a
@@ -691,6 +690,12 @@ component LocalSection(source: sources.Source, reading: bool = true) {
           // its cases), because a row's status means the same thing whichever
           // road it was read by — what differs is that this section has no
           // pending map, so nothing here is `needs` for a request's sake.
+          //
+          // The rows are content in the sidebar's one scroll, not a scroll of
+          // their own: two nested scroll views made the wheel ambiguous, and the
+          // inner one (already at its top) ate every notch while the outer
+          // column stayed scrolled past this section's own header (measured,
+          // docs/M222-D1.md §4).
           for band in drawnSections(sections(rows, []), folds) key "{source.key}:{band.key}" {
             SectionHeader(band.key, band.rows.count(), band.open) {
               on press { folds = foldToggle(folds, band.key) }
@@ -718,13 +723,13 @@ async fn localRows(source: sources.Source) throws -> [Session] {
     if source.endpoint.isEmpty() { throw Error(tr.localHermesOffline(url: "http://127.0.0.1:9119")) }
     let read = await hermesReadRows(source.endpoint, source.token, nowSeconds())
     if !read.problem.isEmpty() {
+      // "Nothing is listening" is the one a person fixes by starting the service,
+      // so it gets its own sentence with the address in it; every other failure
+      // keeps the service's own words (D0 rule 8).
       if read.status == 0 { throw Error(tr.localHermesOffline(url: source.endpoint)) }
       throw Error(read.problem)
     }
-    var page = SessionPage(sessions: none, count: none)
-    do { page = try json.decode<SessionPage>(read.body) }
-    catch { throw Error(tr.invalidData()) }
-    return page.sessions ?? throw Error(tr.invalidData())
+    return read.rows
   }
   if source.key == "herdr" {
     let read = await herdrReadRows(source.endpoint)
@@ -765,9 +770,17 @@ component SessionPane {
   // that opened the file itself would be a second reader of the one file roost
   // writes.
   prop locals: [sources.Source] = []
-  Column {
+  // One scroll for the whole sidebar, and only one: two local sections, the hub's
+  // form and the hub's own list are together taller than any window, and a column
+  // that simply overflowed clipped its own first section away — the Hermes title
+  // and its help line were above the top edge while the rows below them were on
+  // screen (measured at 1500 and at 2100 points, docs/M222-D1.md §5). Nested
+  // scrolls are the other failure: an inner one already at its top eats the wheel
+  // and the outer column never moves.
+  Scroll {
     width: 100%
     grow: 1
+    direction: .column
     gap: 10
     align: .start
     // Two independent sections, each with its own read (docs/POSITIONING.md §3).

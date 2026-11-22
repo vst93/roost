@@ -46,9 +46,14 @@ struct HermesRow {
   is_active: bool = false
   archived: bool = false
   hidden: int = 0
-  end_reason: string = ""
+  // Nullable on purpose: a real 0.23.3 writes `"end_reason": null` and
+  // `"ended": null` for a session that is still running, and a non-optional
+  // member makes the whole list fail to decode — measured on an isolated
+  // instance, where the section then said "The hub returned an invalid session
+  // list" about a service answering correctly (docs/M222-D1.md §3).
+  end_reason: string? = none
   ended_at: float? = none
-  ended: bool = false
+  ended: bool? = none
 }
 
 struct RowsPage {
@@ -80,8 +85,9 @@ struct MsgsPage {
 /// The row's status word, from the service's own fields only (`rowStatus` in
 /// internal/agent/hermes/read.go, same order and same reasons).
 fn hermesStatus(r: HermesRow, now: float) -> string {
-  if r.end_reason == "cron_complete" || r.end_reason == "completed" { return "done" }
-  if r.ended == true || (r.ended_at != none && !r.end_reason.isEmpty()) { return "done" }
+  let reason = r.end_reason ?? ""
+  if reason == "cron_complete" || reason == "completed" { return "done" }
+  if (r.ended ?? false) || (r.ended_at != none && !reason.isEmpty()) { return "done" }
   if r.is_active { return "working" }
   // The service's two names for "when did this last move"; either is evidence.
   var seen: float? = none
@@ -357,36 +363,48 @@ pub fn maxListLimit() -> int = 100
 
 /// The list, read straight from the service. `now` is passed rather than read so
 /// the fifteen-minute window stays a thing a test can pin down.
-pub async fn hermesReadRows(base: string, token: string, now: float) -> HermesRead {
-  var out = await get(base, "/api/sessions?limit={maxListLimit()}", token)
-  if !out.problem.isEmpty() { return out }
+///
+/// The rows come back as rows, not as a re-encoded body: the hub's `{"sessions",
+/// "count"}` envelope is the hub's, and a section that re-wrapped the service's
+/// answer in it would have to satisfy a rule (`count == len(sessions)`) that
+/// belongs to a document this path never read. Measured: the first version did
+/// exactly that and the section said "The hub returned an invalid session list"
+/// about a service answering correctly (docs/M222-D1.md §3).
+pub async fn hermesReadRows(base: string, token: string, now: float) -> HermesRows {
+  let out = await get(base, "/api/sessions?limit={maxListLimit()}", token)
+  if !out.problem.isEmpty() { return HermesRows(status: out.status, problem: out.problem) }
   do {
-    let rows = try hermesRows(out.body, now)
-    // The rows are re-encoded rather than carried beside the body: one answer
-    // shape (a `Read`) means the section has one code path for "what did this
-    // channel say", whether the read worked or not.
-    return HermesRead(status: out.status, body: json.encode(RowsOut(sessions: rows)), problem: "")
+    return HermesRows(status: out.status, rows: try hermesRows(out.body, now))
   } catch e {
-    return HermesRead(status: out.status, body: "", problem: tr.invalidData())
+    return HermesRows(status: out.status, problem: tr.invalidData())
   }
 }
 
-struct RowsOut { sessions: [Session] }
+/// What a list read got: the rows, or the sentence the section prints.
+pub struct HermesRows {
+  status: int = 0
+  rows: [Session] = []
+  problem: string = ""
+}
 
 /// One conversation, read straight from the service.
-pub async fn hermesReadEvents(base: string, token: string, id: string) -> HermesRead {
+pub async fn hermesReadEvents(base: string, token: string, id: string) -> HermesEvents {
   let path = "/api/sessions/" + id + "/messages?order=oldest&limit=500"
-  var out = await get(base, path, token)
-  if !out.problem.isEmpty() { return out }
+  let out = await get(base, path, token)
+  if !out.problem.isEmpty() { return HermesEvents(status: out.status, problem: out.problem) }
   do {
-    let events = try hermesEvents(out.body)
-    return HermesRead(status: out.status, body: json.encode(EventsOut(events: events)), problem: "")
+    return HermesEvents(status: out.status, events: try hermesEvents(out.body))
   } catch e {
-    return HermesRead(status: out.status, body: "", problem: tr.invalidTranscript())
+    return HermesEvents(status: out.status, problem: tr.invalidTranscript())
   }
 }
 
-struct EventsOut { events: [TranscriptEvent] }
+/// What a transcript read got: the rows, or the sentence the pane prints.
+pub struct HermesEvents {
+  status: int = 0
+  events: [TranscriptEvent] = []
+  problem: string = ""
+}
 
 // ------------------------------------------------------------------ the turn
 
@@ -515,6 +533,20 @@ test "a local Hermes session row keeps the service's own words" {
   expect(rows[1].status == "done")
   // 50 s of silence is inside the fifteen-minute window: still working.
   expect(rows[2].status == "working")
+}
+
+test "the nulls a real service writes are not a failed list" {
+  // Measured on an isolated 0.23.3: a running session carries
+  // `"end_reason": null, "ended": null, "ended_at": null`, and a non-optional
+  // member made the whole list fail to decode — the section then blamed the
+  // service for an answer that was correct.
+  let body = r#"{"sessions":[{"id":"s1","title":"running","end_reason":null,"ended":null,"ended_at":null,"is_active":true}]}"#
+  let rows = try hermesRows(body, 1000.0)
+  expect(rows.count() == 1)
+  expect(rows[0].status == "working")
+  // And the same three fields present with values still say what they say.
+  let done = try hermesRows(r#"{"sessions":[{"id":"s2","end_reason":"completed","ended":true,"ended_at":900}]}"#, 1000.0)
+  expect(done[0].status == "done")
 }
 
 test "a session untouched for longer than the window is not working" {

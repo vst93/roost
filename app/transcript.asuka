@@ -48,10 +48,7 @@ async fn transcript(connection: Connection, target: SessionTarget) throws -> [Tr
   if target.source == "hermes" {
     let read = await hermesReadEvents(target.endpoint, target.token, target.id)
     if !read.problem.isEmpty() { throw Error(read.problem) }
-    var page = TranscriptPage(events: none)
-    do { page = try json.decode<TranscriptPage>(read.body) }
-    catch { throw Error(tr.invalidTranscript()) }
-    return page.events ?? throw Error(tr.invalidTranscript())
+    return read.events
   }
   if target.source == "herdr" {
     let read = await herdrReadEvents(target.endpoint, target.id)
@@ -302,7 +299,19 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   // The push feed, for as long as this pane is on screen. It stops with the
   // pane (a task is cancelled with its owner), so no connection outlives the
   // conversation it was reading.
-  task(target.id, connection, feedReads) {
+  task(target.id, connection, feedReads, target.source) {
+    // A row read from this computer's own runtime has no hub feed to follow: the
+    // push stream is `GET /api/v1/events` on a hub, and a local read is one
+    // request per read (app/localhermes's `get`). Starting the reader anyway made
+    // a local conversation say "The hub stopped answering — reconnecting (attempt
+    // 4)" over a transcript that had arrived correctly, which is exactly the
+    // "one side's state leaks into the other" failure this round removes
+    // (measured in scripts/smoke/desktop-local.py, docs/M222-D1.md §6).
+    //
+    // What a local pane loses with it: live deltas. It reads on open, on
+    // Refresh, and after a send — three explicit reads rather than a stream, and
+    // the pane says nothing about a channel it is not using.
+    if !target.source.isEmpty() && target.source != "hub" { return }
     // A retry is a new attempt: whatever the last one left behind (a count, a
     // refusal) is no longer what this channel is doing. The resume point stays.
     stream = live.regained(stream)
@@ -567,6 +576,33 @@ component LiveRow(text: string) {
       render: b => if b.kind == .code { SourceBlock(b.text, if b.language.isEmpty() { tr.code() } else { b.language }) } else { none }
     }
   }
+}
+
+test "a local row does not start the hub's feed" {
+  // The push stream is a hub route; a local read is one request per read. A pane
+  // that started the reader anyway said "The hub stopped answering" over a
+  // transcript that had arrived — measured in scripts/smoke/desktop-local.py
+  // against a real hermes serve and a dead hub address.
+  var asked = 0
+  let rows: async fn(Connection, SessionTarget) throws -> [TranscriptEvent] = (_, _) => [
+    TranscriptEvent(id: 1, role: "user", type: "user_message", text: "D1 local turn"),
+  ]
+  let batches: async fn(string, string, int, int) throws -> net.Response = (_, _, _, _) => {
+    asked = asked + 1
+    return net.Response(status: 200, body: "")
+  }
+  let app = mount(TranscriptPane(Connection(url: "", token: ""),
+                                 SessionTarget(id: "s1", agent: "hermes", title: "S",
+                                               source: "hermes", endpoint: "http://127.0.0.1:9119",
+                                               token: "t")) {
+    loader: rows
+    batches: batches
+  })
+  await app.idle()
+  // The conversation is on screen…
+  app.expect("D1 local turn")
+  // …and no batch was ever asked for: the reader did not start at all.
+  expect(asked == 0)
 }
 
 test "transcript renders Markdown, folds tools and removes stale data on failure" {
