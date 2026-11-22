@@ -253,7 +253,15 @@ pub async fn sendTurn(connection: Connection, target: SessionTarget, text: strin
   // it does not need a hub, which is the point of the local-first model
   // (docs/POSITIONING.md §1).
   if target.source == "hermes" {
-    let turn = await submitTurn(target.endpoint, target.token, target.id, text, budget(timeoutMS))
+    // `askBegin` is what makes a mid-turn question visible at all: Hermes asks
+    // its approval / clarify / sudo on this very socket, and a window that did
+    // not read those frames left the agent waiting until the budget ran out
+    // (this round's bug, docs/M224-D2.md).
+    let turn = await submitTurn(target.endpoint, target.token, target.id, text,
+                                r => askBegin(r), budget(timeoutMS))
+    // The turn is over: a card left on screen would be a question nobody waits
+    // for.
+    askClear()
     if !turn.problem.isEmpty() { throw Error(turn.problem) }
     return 200
   }

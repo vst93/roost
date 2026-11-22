@@ -24,6 +24,7 @@ import std/http
 import std/json
 import std/time
 import std/websocket
+import ./approve
 
 // The row status words (PLAN.md D2) are the adapter's own: "done", "working",
 // "unknown". `workingWindow` is how recently a session must have been active for
@@ -415,7 +416,29 @@ pub struct Turn {
   problem: string = ""
   text: string = ""
   frames: int = 0
+  /// How many times the agent asked a person something during this turn. Not an
+  /// error: a turn that asked and was answered is a turn, and the window says
+  /// so in its own words (the caller reads the count, it decides nothing).
+  asks: int = 0
 }
+
+/// The socket of the turn this window is running, while it runs. A server
+/// request's answer has to go back on the *same* socket and name the same frame
+/// id, so an answer pressed later cannot open a second connection and reach the
+/// agent: it writes here, or says there is nothing to write to.
+///
+/// One turn at a time per window: two sockets would leave this holding one and
+/// silently answering into the wrong one, so `submitTurn` refuses to start while
+/// this is set (`tr.askBusy()`).
+var turnSocket: websocket.WebSocket? = none
+
+/// Whether a local turn is on the wire right now. A flag of its own because a
+/// socket is not comparable (`turnSocket != none` is a constraint error), and
+/// this is the one fact `submitTurn` asks before it opens a second one.
+var turnRunning = false
+
+/// Whether a local turn is on the wire right now.
+pub fn turnBusy() -> bool = turnRunning
 
 /// Run one turn against the local service: resume the conversation, then submit
 /// the prompt, and stop at the gateway's own end-of-turn word.
@@ -431,8 +454,19 @@ pub struct Turn {
 ///
 /// D0 rule 1: nothing is written to the service's config; this is the same
 /// `prompt.submit` roostd sends, on a socket that belongs to this turn.
-pub async fn submitTurn(base: string, token: string, session: string, text: string, budget: Duration = 180s) -> Turn {
+/// `onAsk` is how a mid-turn question reaches the window: the agent blocks on an
+/// approval, a clarify or a sudo/secret prompt, and the rule for what it is and
+/// what may be answered lives in `askOf` / `answerable` (beside this function)
+/// while the answer itself is written by `answer` through the turn's own socket.
+/// It is passed in rather than read from a store here, so this file stays a
+/// protocol file (and `asuka test` can drive it with a callback and no service).
+pub async fn submitTurn(base: string, token: string, session: string, text: string,
+                        onAsk: fn(approve.Request) -> void, budget: Duration = 180s) -> Turn {
   if text.trim().isEmpty() { return Turn(problem: tr.invalidTarget()) }
+  // A second turn would take the socket this one answers through (see
+  // `turnSocket`): refusing is one sentence, and the window's composer already
+  // stops a person from typing twice.
+  if turnBusy() { return Turn(problem: tr.askBusy()) }
   var ws: websocket.WebSocket? = none
   do {
     ws = try await websocket.connect(wsURL(base, token), timeout: 20s)
@@ -440,7 +474,14 @@ pub async fn submitTurn(base: string, token: string, session: string, text: stri
     return Turn(problem: tr.network())
   }
   let socket = ws ?? return Turn(problem: tr.network())
+  turnSocket = socket
+  turnRunning = true
   defer { socket.close() }
+  // The turn is over however it ends — an answer, a refusal, a closed socket,
+  // the budget running out — and a socket left here would answer a request of a
+  // turn that is gone.
+  defer { turnRunning = false }
+  defer { turnSocket = none }
   var out = Turn()
   var runtime = ""
   var phase = "ready"
@@ -482,6 +523,23 @@ pub async fn submitTurn(base: string, token: string, session: string, text: stri
         if !refused.isEmpty() { out.problem = refused; return out }
         continue
       }
+      // A server request: the agent is asking a person something and will not
+      // go on until it is answered. It is neither an event nor the answer to one
+      // of our calls, and dropping it (what this loop did before this round)
+      // left the turn hanging until the budget ran out with nothing on screen.
+      let asked = askOf(raw, session)
+      if !asked.request_id.isEmpty() {
+        out.asks = out.asks + 1
+        if answerable(asked) {
+          onAsk(asked)
+        } else {
+          // A shape this window does not know how to answer (a vault or bridge
+          // prompt): refusing is the honest direction, and the service then
+          // tells the agent so instead of leaving it waiting (D0 rule 4).
+          try await socket.send(declineFrame(id: asked.request_id))
+        }
+        continue
+      }
       if turnEnded(raw) {
         out.text = turnText(raw)
         return out
@@ -518,6 +576,146 @@ struct EndParams {
 
 struct EndPayload {
   text: string? = none
+}
+
+// ------------------------------------------------------------------- the asks
+
+/// One server request off the turn's socket, as the panel's own shape
+/// (`approve.Request`) — the same struct the hub's pending map is decoded into,
+/// so a local ask and a hub ask draw the same card with the same rules
+/// (`approve.ask`).
+///
+/// `request_id` is the JSON-RPC **frame** id (`srq-…`, internal/hermes ws.go):
+/// an answer must echo it, and `params.request_id` is what the service calls the
+/// same request — a caller that answered with the latter would be answering a
+/// frame the service never sent.
+///
+/// Empty `request_id` means the frame is not a server request at all: an event,
+/// or the answer to one of our three calls. Nothing is guessed from a shape this
+/// file does not know.
+pub fn askOf(frame: string, session: string = "") -> approve.Request {
+  var f = AskFrame()
+  do { f = try json.decode<AskFrame>(frame) } catch { return approve.Request() }
+  // `event` carries no id and is the gateway's push, not a question; a frame
+  // with no method is one of our own answers.
+  if f.id.isEmpty() || f.method.isEmpty() || f.method == "event" { return approve.Request() }
+  let p = f.params ?? AskParams()
+  var out = approve.Request(request_id: f.id, session_id: session, kind: f.method)
+  if f.method == "approval" {
+    out.prompt = p.command ?? ""
+    if out.prompt.isEmpty() { out.prompt = p.description ?? "" }
+    out.choices = p.choices ?? []
+    return out
+  }
+  if f.method == "clarify" {
+    var list: [approve.Question] = []
+    for q in p.questions ?? [] {
+      // The id an answer must carry is the service's `qid`; `id` is the older
+      // name for the same field (internal/agent/hermes `clarifyQuestion.key`).
+      let id = if !(q.qid ?? "").isEmpty() { q.qid ?? "" } else { q.id ?? "" }
+      if id.isEmpty() { continue }
+      list.push(approve.Question(id: id, question: q.question ?? "", choices: q.choices ?? [],
+                                 multi_select: q.multi_select ?? false))
+    }
+    out.questions = list
+    // The line above the fields: the first question, in the service's words.
+    if !list.isEmpty() { out.prompt = list.first()?.question ?? "" }
+    return out
+  }
+  if f.method == "sudo" || f.method == "secret" {
+    // The two prompts that want one string (`{"value": …}`). `secret` carries
+    // `prompt` (and sometimes `env_var`), `sudo` carries `command`.
+    out.wants_value = true
+    out.prompt = p.command ?? ""
+    if out.prompt.isEmpty() { out.prompt = p.prompt ?? "" }
+    if let env = p.env_var { if !env.isEmpty() { out.prompt = (out.prompt + " (" + env + ")").trim() } }
+    return out
+  }
+  // A method this window has no shape for: no labels, no value slot, so
+  // `answerable` is false and the turn declines it in words.
+  return out
+}
+
+/// Whether the panel can send anything for this request. The rule is
+/// `approve.ask`'s, read as a yes/no: one of the service's own labels, a value
+/// slot, or a clarify with at least one id to answer under.
+pub fn answerable(r: approve.Request) -> bool {
+  return !r.choices.isEmpty() || r.wants_value || !r.questions.isEmpty()
+}
+
+/// The frame that answers a server request: `{jsonrpc,id,result}` with the frame
+/// id echoed verbatim. `body` is JSON text this window built by encoding (`{}`,
+/// `{"choice": …}`, `{"answers": …}`, `{"value": …}`); it is parsed and
+/// re-encoded as the result, so a body can never be spliced into a frame as a
+/// half-written string.
+pub fn resultFrame(id: string, body: string) throws -> string {
+  let result = try json.parse(if body.trim().isEmpty() { "\{}" } else { body.trim() })
+  return json.encode(ResultFrame(jsonrpc: "2.0", id: id, result: result))
+}
+
+/// The frame that refuses a request this window cannot answer: an error result,
+/// which is what internal/hermes sends when nobody can answer (it declines
+/// rather than approves on a person's behalf).
+pub fn declineFrame(id: string) -> string = json.encode(DeclineFrame(
+  jsonrpc: "2.0", id: id, error: DeclineError(code: -32601, message: tr.askCannotAnswer())))
+
+/// Answer one server request on the turn's own socket. The sentence a caller
+/// gets when there is no turn waiting is a fact about this window, not a
+/// network failure: the request's turn ended (or was never this window's).
+pub async fn answerAsk(id: string, body: string) throws -> int {
+  if id.isEmpty() { throw Error(tr.invalidTarget()) }
+  let socket = turnSocket ?? throw Error(tr.askGone())
+  let frame = try resultFrame(id: id, body: body)
+  try await socket.send(frame)
+  return 200
+}
+
+/// The server request's fields this file reads. All optional: a frame missing
+/// one is not a crash, it is a request with less to show (a clarify with no
+/// questions answers nothing, and says so).
+struct AskFrame {
+  id: string = ""
+  method: string = ""
+  params: AskParams? = none
+}
+
+struct AskParams {
+  request_id: string? = none
+  command: string? = none
+  description: string? = none
+  prompt: string? = none
+  env_var: string? = none
+  choices: [string]? = none
+  questions: [AskQuestion]? = none
+}
+
+struct AskQuestion {
+  qid: string? = none
+  id: string? = none
+  question: string? = none
+  choices: [string]? = none
+  multi_select: bool? = none
+}
+
+/// The two frames above, written by `json.encode` instead of built by hand: a
+/// JSON string made by adding quotes together is a frame with a typo in it the
+/// day a prompt carries a brace (`'{' in a string is an interpolation in this
+/// language, which is how the first version of this file failed to parse).
+struct ResultFrame {
+  jsonrpc: string
+  id: string
+  result: json.Value
+}
+
+struct DeclineFrame {
+  jsonrpc: string
+  id: string
+  error: DeclineError
+}
+
+struct DeclineError {
+  code: int
+  message: string
 }
 
 // ---------------------------------------------------------------- the tests
@@ -637,4 +835,72 @@ test "the list asks for what the service accepts, not for everything" {
   // and it is not this number: a conversation is allowed to be longer than a
   // page of the list.
   expect(maxListLimit() < 500)
+}
+
+test "a server request off the turn's socket is a question, an answer is not" {
+  // The shape a real 0.23.3 sends (internal/hermes ws.go: `{jsonrpc,id,method,
+  // params}`, ids are strings, `srq-…` for the requests it sends us).
+  let approval = r#"{"jsonrpc":"2.0","id":"srq-a1","method":"approval","params":{"session_id":"rt-1","request_id":"req-9","command":"cd /tmp && rm -rf scratch","description":"delete","choices":["once","deny"]}}"#
+  let ask = askOf(approval, "stored-1")
+  expect(ask.request_id == "srq-a1")
+  expect(ask.kind == "approval")
+  expect(ask.session_id == "stored-1")
+  expect(ask.prompt == "cd /tmp && rm -rf scratch")
+  expect(ask.choices == ["once", "deny"])
+  expect(answerable(ask))
+  // The answer to one of our own calls carries no method, and an event carries
+  // no id: neither is a question this window may put on screen.
+  expect(askOf(r#"{"jsonrpc":"2.0","id":"roost-2","result":{"session_id":"rt-1"}}"#).request_id.isEmpty())
+  expect(askOf(r#"{"jsonrpc":"2.0","method":"event","params":{"type":"message.complete"}}"#).request_id.isEmpty())
+  // Nor is a frame that is not JSON at all.
+  expect(askOf("not json").request_id.isEmpty())
+}
+
+test "a clarify keeps the ids an answer must carry" {
+  let frame = r#"{"jsonrpc":"2.0","id":"srq-c1","method":"clarify","params":{"request_id":"req-10","questions":[{"qid":"q1","question":"which branch?","choices":["main","dev"],"multi_select":false},{"id":"q2","question":"why?"}]}}"#
+  let ask = askOf(frame, "stored-2")
+  expect(ask.kind == "clarify")
+  expect(ask.questions.count() == 2)
+  // `qid` is the service's name; `id` is the older one (clarifyQuestion.key).
+  expect(ask.questions[0].id == "q1")
+  expect(ask.questions[1].id == "q2")
+  expect(ask.questions[0].choices == ["main", "dev"])
+  expect(ask.prompt == "which branch?")
+  expect(answerable(ask))
+  // A question with no id at all is dropped: an answer could not name it.
+  let nolid = r#"{"jsonrpc":"2.0","id":"srq-c2","method":"clarify","params":{"questions":[{"question":"which?"}]}}"#
+  expect(askOf(nolid).questions.isEmpty())
+  expect(!answerable(askOf(nolid)))
+}
+
+test "a sudo and a secret are one value, and a shape we do not know is not answerable" {
+  let sudo = askOf(r#"{"jsonrpc":"2.0","id":"srq-s1","method":"sudo","params":{"command":"sudo systemctl restart nginx"}}"#)
+  expect(sudo.wants_value)
+  expect(sudo.prompt == "sudo systemctl restart nginx")
+  expect(answerable(sudo))
+  let secret = askOf(r#"{"jsonrpc":"2.0","id":"srq-s2","method":"secret","params":{"prompt":"the API key","env_var":"API_KEY"}}"#)
+  expect(secret.prompt == "the API key (API_KEY)")
+  // A request this window has no shape for keeps its method's name and offers
+  // nothing to press, so the turn declines it instead of pretending.
+  let vault = askOf(r#"{"jsonrpc":"2.0","id":"srq-v1","method":"vault.unlock","params":{}}"#)
+  expect(vault.kind == "vault.unlock")
+  expect(!answerable(vault))
+}
+
+test "an answer echoes the frame id the service minted, as JSON" {
+  let frame = try resultFrame(id: "srq-a1", body: r#"{"choice":"once"}"#)
+  // Same shape internal/hermes writes back: `{jsonrpc,id,result}`.
+  expect(frame == r#"{"jsonrpc":"2.0","id":"srq-a1","result":{"choice":"once"}}"#)
+  // An empty body is still a body (a request whose answer carries nothing).
+  expect(try resultFrame(id: "srq-a2", body: "") == r#"{"jsonrpc":"2.0","id":"srq-a2","result":{}}"#)
+  // A declined request is an error result, and it carries the window's sentence.
+  let declined = declineFrame(id: "srq-v1")
+  expect(declined.contains(r#""id":"srq-v1""#))
+  expect(declined.contains(r#""code":-32601"#))
+}
+
+test "one local turn at a time, and the flag is the one the door reads" {
+  // Nothing is on the wire outside a turn: the flag is module state, so this is
+  // what a window with no composer press sees.
+  expect(!turnBusy())
 }

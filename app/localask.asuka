@@ -1,0 +1,103 @@
+// "Answer in a tap", on the *local* channel: what the agent asked this window
+// while a turn against this computer's own `hermes serve` was running, and the
+// three answers that let the turn go on.
+//
+// Why this file exists (docs/POSITIONING.md §1 + §4): since the desktop stopped
+// going through a hub by default (M222-D1), a turn is one WebSocket to the
+// person's own service. Hermes asks its questions on that socket as *server
+// requests* (`{jsonrpc,id:"srq-…",method:"approval",params:…}`), and before this
+// round nothing read them: the frame was skipped, the agent waited, and the turn
+// ended in the window's own "send timed out" sentence with no card on screen.
+//
+// The three bodies are the service's, not this file's invention — the same three
+// the hub's approval route sends (internal/hub handleApprovalAnswer):
+//
+//   approval            → {"choice": "once"}          (`params.choices` offers them)
+//   clarify             → {"answers": {qid: "…"}}     (one entry per question id)
+//   sudo / secret       → {"value": "…"}              (one string, sent verbatim)
+//
+// What it deliberately does not do: hold a queue, retry, or invent an answer. One
+// turn asks at most one thing at a time (the service blocks on it), so there is
+// one slot; answering into a turn that has ended says so instead of writing into
+// a socket that is gone (`localhermes.answerAsk`).
+
+import std/json
+import ./approve
+
+/// What the running local turn is blocked on, drawn as the same card the hub's
+/// pending map draws (`ApprovalCard` in app/approvals.asuka). `none` when the
+/// agent is not waiting on this window.
+state localAsk: approve.Request? = none
+
+/// A request arrived on the turn's socket. Called by `submitTurn`'s `onAsk`
+/// (app/send.asuka wires it), so the card is on screen while the agent waits
+/// rather than after the turn has already timed out.
+pub fn askBegin(r: approve.Request) { localAsk = r }
+
+/// The turn is over — answered, refused, closed, or out of budget. A card left
+/// on screen after that would be a question nobody is waiting for.
+pub fn askClear() { localAsk = none }
+
+/// One of the service's own labels for an approval.
+pub async fn askChoice(id: string, label: string) throws -> int {
+  let body = json.encode(ChoiceBody(choice: label))
+  submitAnswered(id)
+  return try await answerAsk(id, body)
+}
+
+/// A clarify's `{qid: text}` map, already encoded by `approve.answerBody`: the
+/// route wants it under `answers`, and wrapping it here (rather than at every
+/// call site) is what keeps the two bodies apart.
+pub async fn askAnswers(id: string, answers: string) throws -> int {
+  let quoted = if answers.trim().isEmpty() { "\{}" } else { answers.trim() }
+  let body = r#"{"answers":"# + quoted + "}"
+  submitAnswered(id)
+  return try await answerAsk(id, body)
+}
+
+/// The one value a sudo/secret prompt asks for. Sent verbatim: the service
+/// compares what it receives with what it stored, so trimming would be this
+/// window changing a password (`approve.valueSendable` only trims to test for
+/// emptiness).
+pub async fn askValue(id: string, text: string) throws -> int {
+  let body = json.encode(ValueBody(value: text))
+  submitAnswered(id)
+  return try await answerAsk(id, body)
+}
+
+/// The card is taken down the moment an answer is on its way: the agent stops
+/// waiting the instant the frame lands, so a second press on a label that is
+/// still on screen would be an answer to a request that is gone. A *failed*
+/// send puts it back, because the agent is still waiting and the person needs
+/// the button to try again.
+fn submitAnswered(id: string) {
+  if let r = localAsk {
+    if r.request_id == id { localAsk = none }
+  }
+}
+
+struct ChoiceBody { choice: string }
+struct ValueBody { value: string }
+
+// ------------------------------------------------------------------- the tests
+
+test "the three answer bodies are the service's three shapes" {
+  expect(json.encode(ChoiceBody(choice: "once")) == r#"{"choice":"once"}"#)
+  expect(json.encode(ValueBody(value: "s3cret ")) == r#"{"value":"s3cret "}"#)
+  // The clarify body is wrapped, not rebuilt: the question ids inside are the
+  // ones `approve.answerBody` put there.
+  expect((r#"{"answers":"# + r#"{"q1":"yes"}"# + "}") == r#"{"answers":{"q1":"yes"}}"#)
+}
+
+test "a card is one request, and it goes when its own answer is sent" {
+  askBegin(approve.Request(request_id: "srq-1", kind: "approval", prompt: "rm -rf scratch",
+                           choices: ["once", "deny"]))
+  expect(localAsk?.request_id == "srq-1")
+  // An answer to a *different* request does not take this card down.
+  submitAnswered("srq-other")
+  expect(localAsk?.request_id == "srq-1")
+  submitAnswered("srq-1")
+  expect(localAsk == none)
+  askClear()
+  expect(localAsk == none)
+}

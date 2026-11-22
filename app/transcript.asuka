@@ -470,6 +470,22 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         // The agent blocks until someone answers: this goes above the feed, so
         // a turn that is waiting for a person is the first thing on the screen
         // rather than something below the fold (docs/ASUKA-V2.md R6a).
+        //
+        // Two sources of the same card, because the two channels keep their
+        // pending questions in two places: the hub's map (the panel below) and
+        // the local turn's own socket (app/localask.asuka). A local question is
+        // answered on the socket that asked it, so it is drawn from the window's
+        // turn state — and only in the session it belongs to: a card about
+        // another conversation is a button that answers the wrong agent.
+        if let live = localAsk {
+          if live.session_id == target.id {
+            ApprovalCard(connection, live) {
+              answerer: (_, id, label) => try await askChoice(id, label)
+              clarifier: (_, id, body) => try await askAnswers(id, body)
+              replier: (_, id, value) => try await askValue(id, value)
+            }
+          }
+        }
         ApprovalPanel(connection, target.id) { version: approvalReads }
         Row {
           width: 100%
