@@ -1,0 +1,231 @@
+// The herdr *local* channel: the window talking to a running herdr over its own
+// unix socket, with no hub in between.
+//
+// herdr's CLI is a thin client of the same API (`internal/herdr/client.go`:
+// newline-delimited JSON-RPC 2.0, string ids), so this file is the window's
+// thin client of it: one `agent.list` for the rows, one `agent.read` per
+// conversation. The bytes go through app/sock (native C, because std/net speaks
+// TCP and a unix socket has no port); everything after that — which field is
+// which, what a status word means, what a failed call reads like — is here,
+// where `asuka test` can check it without a socket.
+//
+// What this channel deliberately does not do: `agent.prompt` (a send). Writing
+// into a pane is the one herdr call that types into a terminal a person may be
+// using, and roost's rule for it is a hard workspace check that belongs with the
+// adapter, not with a window that would need to re-do the check (D0 rule 6).
+// The window says so instead of offering a box that would either be refused or,
+// worse, land in the wrong pane.
+//
+// D0 rule 1: the socket path is read, never written. No workspace is created,
+// no key is injected, and the herdr config directory is not opened.
+
+import std/json
+import std/os
+import ./sock
+
+// ---------------------------------------------------------------- wire shapes
+
+struct Entry {
+  pane_id: string = ""
+  agent: string = ""
+  agent_status: string = ""
+  terminal_title: string = ""
+  terminal_title_stripped: string = ""
+  cwd: string = ""
+  completion_seq: int = 0
+}
+
+/// `result` of both calls this window makes: `agent.list` carries `agents`,
+/// `agent.read` carries `read.text`. One struct with both is honest about what
+/// a reply can hold — the method on the request says which one to read.
+struct Result {
+  type: string = ""
+  agents: [Entry]? = none
+  read: ReadText? = none
+}
+
+struct ReadText {
+  text: string = ""
+}
+
+struct RPCError {
+  code: int = 0
+  message: string = ""
+}
+
+struct Reply {
+  id: string? = none
+  result: Result? = none
+  error: RPCError? = none
+}
+
+// --------------------------------------------------------------- the requests
+
+struct EmptyParams {}
+
+struct ReadParams {
+  target: string
+  source: string
+  lines: int
+  format: string
+}
+
+struct ListRequest {
+  jsonrpc: string
+  id: string
+  method: string
+  params: EmptyParams
+}
+
+struct ReadRequest {
+  jsonrpc: string
+  id: string
+  method: string
+  params: ReadParams
+}
+
+/// `agent.list`: the panes herdr is running agents in.
+pub fn listLine(id: string) -> string =
+  json.encode(ListRequest(jsonrpc: "2.0", id: id, method: "agent.list", params: EmptyParams()))
+
+/// `agent.read`: the pane's recent screen text, as text (`source: recent`, the
+/// same read `roostd` and herdr's own CLI make).
+pub fn readLine(id: string, pane: string, lines: int) -> string =
+  json.encode(ReadRequest(jsonrpc: "2.0", id: id, method: "agent.read",
+                          params: ReadParams(target: pane, source: "recent", lines: lines, format: "text")))
+
+/// One call over the socket, answered with the reply line. `id` is checked here
+/// rather than trusted: a stray line from another client (or a server that
+/// speaks first) must not be decoded as this call's answer.
+pub async fn call(path: string, id: string, line: string) throws -> Reply {
+  let s = try sock.Socket()
+  let raw = try await s.call(path, line, 10_000)
+  var reply = Reply()
+  do { reply = try json.decode<Reply>(raw) }
+  catch { throw Error("invalid_reply") }
+  if (reply.id ?? "") != id { throw Error("invalid_reply") }
+  if let e = reply.error {
+    // herdr's own words, not a status this window made up (D0 rule 8).
+    throw Error(if e.message.isEmpty() { "refused" } else { e.message })
+  }
+  return reply
+}
+
+// ------------------------------------------------------------------ the rows
+
+/// herdr's five words, taken as they are (internal/agent/herdr `mapStatus`):
+/// `done` means "the client has seen it", and a word this build does not know
+/// becomes unknown rather than a guess.
+fn herdrStatus(word: string) -> string {
+  let w = word.trim().lower()
+  if w == "idle" { return "idle" }
+  if w == "working" { return "working" }
+  if w == "blocked" { return "blocked" }
+  if w == "done" { return "done" }
+  return "unknown"
+}
+
+/// The panes turned into rows. The id is the pane (`w3S:p1`) — it is what
+/// `agent.read` wants, and it is what a person sees in herdr's own UI.
+pub fn herdrRows(reply: Reply) -> [Session] {
+  var out: [Session] = []
+  for e in reply.result?.agents ?? [] {
+    if e.pane_id.isEmpty() { continue }
+    let title = if !e.terminal_title.isEmpty() { e.terminal_title } else { e.terminal_title_stripped }
+    out.push(Session(id: e.pane_id, agent: "herdr", title: title, cwd: e.cwd,
+                     message_count: e.completion_seq, updated_at: none,
+                     status: herdrStatus(e.agent_status)))
+  }
+  return out
+}
+
+// ------------------------------------------------------------ the transcript
+
+/// `screenPrefix` is roostd's, character for character (internal/agent/herdr/
+/// read.go): a pane's text is the pane, and a client reads it as screen text
+/// rather than as something the agent said.
+pub fn screenPrefix() -> string = "[pane] "
+
+/// The pane's text as one transcript row: a terminal has no message boundaries,
+/// and inventing them would be a lie about the session (the same reasoning as
+/// `readPane` in internal/agent/herdr/read.go).
+pub fn paneEvents(reply: Reply) -> [TranscriptEvent] {
+  let text = (reply.result?.read?.text ?? "").trimEnd()
+  if text.trim().isEmpty() { return [] }
+  return [TranscriptEvent(id: 1, role: "assistant", type: "assistant_text",
+                          text: screenPrefix() + text, tool_name: "")]
+}
+
+// ------------------------------------------------------------------ the socket
+
+/// Where herdr's socket is, in the order herdr itself resolves it: the
+/// environment variable a herdr-started process inherits, then the socket in the
+/// config directory. "" when neither exists — which the section then says out
+/// loud rather than reading nothing and calling it an empty list.
+pub fn socketPath() -> string {
+  let fromEnv = os.env("HERDR_SOCKET_PATH") ?? ""
+  if !fromEnv.trim().isEmpty() { return fromEnv.trim() }
+  let config = os.env("XDG_CONFIG_HOME") ?? ""
+  if !config.trim().isEmpty() { return config.trim().trimSuffix("/") + "/herdr/herdr.sock" }
+  let home = os.env("HOME") ?? ""
+  if home.trim().isEmpty() { return "" }
+  return home.trim().trimSuffix("/") + "/.config/herdr/herdr.sock"
+}
+
+
+// ---------------------------------------------------------------- the tests
+
+test "the requests are the methods herdr's own CLI calls" {
+  let list = listLine("roost-1")
+  expect(list.contains(r#""method":"agent.list""#))
+  expect(list.contains(r#""id":"roost-1""#))
+  let read = readLine("roost-2", "w3S:p1", 200)
+  expect(read.contains(r#""method":"agent.read""#))
+  expect(read.contains(r#""target":"w3S:p1""#))
+  expect(read.contains(r#""source":"recent""#))
+  expect(read.contains(r#""lines":200"#))
+  // The wire says `format: text`: roost draws the pane as text, not as its
+  // terminal escape stream.
+  expect(read.contains(r#""format":"text""#))
+}
+
+test "a pane becomes a row with herdr's own status word" {
+  let answer = r#"{"jsonrpc":"2.0","id":"roost-1","result":{"type":"agent_list","agents":[{"pane_id":"w3S:p1","agent":"pi","agent_status":"blocked","terminal_title":"pi - bili-fm","cwd":"/w","completion_seq":42},{"pane_id":"","agent":"pi"},{"pane_id":"w4:p1","agent_status":"Finished"}]}}"#
+  let reply = try json.decode<Reply>(answer)
+  let rows = herdrRows(reply)
+  // A pane with no id is not a row: nothing could be read from it.
+  expect(rows.count() == 2)
+  expect(rows[0].id == "w3S:p1" && rows[0].agent == "herdr")
+  expect(rows[0].title == "pi - bili-fm")
+  expect(rows[0].status == "blocked")
+  expect(rows[0].message_count == 42)
+  // A word this build does not know is unknown, never done.
+  expect(rows[1].status == "unknown")
+}
+
+test "a pane's text is one screen row, marked as the pane" {
+  let answer = r#"{"jsonrpc":"2.0","id":"roost-2","result":{"type":"pane_read","read":{"text":"\n$ pi\nworking\n\n"}}}"#
+  let reply = try json.decode<Reply>(answer)
+  let rows = paneEvents(reply)
+  expect(rows.count() == 1)
+  // The same marker roostd puts in front of scraped text: this is the pane, not
+  // something the agent said.
+  expect(rows[0].text.hasPrefix("[pane] "))
+  // Trailing blank lines are not a paragraph.
+  expect(!rows[0].text.hasSuffix("\n"))
+}
+
+test "an empty pane is no rows, and a refusal keeps its own words" {
+  let empty = r#"{"jsonrpc":"2.0","id":"roost-2","result":{"type":"pane_read","read":{"text":"  \n\n"}}}"#
+  let reply = try json.decode<Reply>(empty)
+  expect(paneEvents(reply).isEmpty())
+  let refused = r#"{"jsonrpc":"2.0","id":"roost-1","error":{"code":-32601,"message":"no such pane"}}"#
+  let bad = try json.decode<Reply>(refused)
+  expect((bad.error?.message ?? "") == "no such pane")
+}
+
+test "the socket is looked for where herdr puts it" {
+  let path = socketPath()
+  expect(!path.isEmpty())
+  expect(path.hasSuffix(".sock"))
+}

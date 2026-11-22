@@ -1,0 +1,339 @@
+// The Hermes *local* channel: the window talking to a `hermes serve` on this
+// machine, with no hub in between (docs/POSITIONING.md §1, "桌面优先").
+//
+// Two halves live here, and neither draws anything:
+//
+//  1. the wire shapes (hermes 0.23.x REST: `GET /api/sessions` and
+//     `GET /api/sessions/{id}/messages`) mapped onto the rows and events this
+//     window already draws — so the list and the transcript look the same as
+//     they do through a hub, because they are the same structures;
+//  2. the JSON-RPC frames the gateway's WebSocket wants for one turn
+//     (`internal/hermes/ws.go`: gateway.ready → client.capabilities →
+//     session.resume → prompt.submit). The window sends those frames with
+//     std/websocket; this file decides what they say and what an answer means,
+//     so `asuka test` can check the protocol without a service.
+//
+// What is deliberately *not* here: retries, a cache, a second connection kept
+// open in the background. One read is one request, one turn is one socket, and
+// both say why when they fail (D0 rules 1, 7, 8).
+//
+// D0 rule 5: nothing on this path reads an agent's database. The service's own
+// HTTP API is the only source, exactly as it is for roostd.
+
+import std/json
+
+// The row status words (PLAN.md D2) are the adapter's own: "done", "working",
+// "unknown". `workingWindow` is how recently a session must have been active for
+// the row to read "working" while the service says nothing about it — the same
+// fifteen minutes roostd's Hermes adapter uses (internal/agent/hermes
+// `workingWindow`), so a row does not change its word depending on which of the
+// two paths the window took to the same service.
+fn workingWindow() -> float = 900.0
+
+// ---------------------------------------------------------------- wire shapes
+
+struct HermesRow {
+  id: string = ""
+  title: string = ""
+  cwd: string = ""
+  message_count: int = 0
+  started_at: float = 0
+  last_activity_at: float? = none
+  last_active: float? = none
+  is_active: bool = false
+  archived: bool = false
+  hidden: int = 0
+  end_reason: string = ""
+  ended_at: float? = none
+  ended: bool = false
+}
+
+struct RowsPage {
+  sessions: [HermesRow]? = none
+  total: int? = none
+}
+
+struct Msg {
+  id: int = 0
+  role: string = ""
+  content: string? = none
+  tool_name: string? = none
+  reasoning: string? = none
+  timestamp: float = 0
+  // Optional on purpose: a field the object does not carry decodes as empty,
+  // not as the declared default, so `active: int = 1` would have read as 0 for
+  // every ordinary message and dropped the whole conversation.
+  active: int? = none
+  compacted: int? = none
+}
+
+struct MsgsPage {
+  session_id: string? = none
+  messages: [Msg]? = none
+}
+
+// ------------------------------------------------------------------ the rows
+
+/// The row's status word, from the service's own fields only (`rowStatus` in
+/// internal/agent/hermes/read.go, same order and same reasons).
+fn hermesStatus(r: HermesRow, now: float) -> string {
+  if r.end_reason == "cron_complete" || r.end_reason == "completed" { return "done" }
+  if r.ended == true || (r.ended_at != none && !r.end_reason.isEmpty()) { return "done" }
+  if r.is_active { return "working" }
+  // The service's two names for "when did this last move"; either is evidence.
+  var seen: float? = none
+  if r.last_activity_at != none { seen = r.last_activity_at } else { seen = r.last_active }
+  if seen != none && now - (seen ?? 0.0) <= workingWindow() { return "working" }
+  return "unknown"
+}
+
+/// The list a local Hermes answered with, as this window's rows. `now` is a
+/// parameter rather than "the clock" so the fifteen-minute window is a thing a
+/// test can pin down.
+///
+/// Archived rows are dropped: an archived conversation is one the person put
+/// away, and a list that keeps showing it is a list that ignores that.
+pub fn hermesRows(body: string, now: float) throws -> [Session] {
+  var page = RowsPage()
+  do { page = try json.decode<RowsPage>(body) }
+  catch { throw Error("invalid_rows") }
+  let got = page.sessions ?? throw Error("invalid_rows")
+  var out: [Session] = []
+  for r in got {
+    if r.archived || r.id.isEmpty() { continue }
+    out.push(Session(id: r.id, agent: "hermes", title: r.title, cwd: r.cwd,
+                     message_count: r.message_count, updated_at: none,
+                     status: hermesStatus(r, now)))
+  }
+  return out
+}
+
+// ------------------------------------------------------------ the transcript
+
+/// One message as a transcript row. The mapping is roostd's (`renderMessage` in
+/// internal/agent/hermes/read.go), because two readings of one conversation
+/// would be two conversations.
+fn eventOf(m: Msg) -> TranscriptEvent? {
+  let content = m.content ?? ""
+  let tool = m.tool_name ?? ""
+  let reasoning = m.reasoning ?? ""
+  if (m.active ?? 1) == 0 || (m.compacted ?? 0) != 0 { return none }
+  if m.role == "user" { return TranscriptEvent(id: m.id, role: m.role, type: "user_message", text: content, tool_name: tool) }
+  if m.role == "tool" { return TranscriptEvent(id: m.id, role: m.role, type: "tool_result", text: content, tool_name: tool) }
+  if m.role == "session_meta" { return TranscriptEvent(id: m.id, role: m.role, type: "session_meta", text: content, tool_name: tool) }
+  if m.role == "assistant" {
+    if !content.isEmpty() { return TranscriptEvent(id: m.id, role: m.role, type: "assistant_text", text: content, tool_name: tool) }
+    // A tool call with no prose of its own is the call, not an empty message.
+    if !tool.isEmpty() { return TranscriptEvent(id: m.id, role: m.role, type: "tool_call", text: content, tool_name: tool) }
+    if !reasoning.isEmpty() { return TranscriptEvent(id: m.id, role: m.role, type: "thinking", text: reasoning, tool_name: "") }
+    return TranscriptEvent(id: m.id, role: m.role, type: "assistant_text", text: "", tool_name: "")
+  }
+  // A role this build does not know is not invented (`speakerOf` names it).
+  return none
+}
+
+/// The conversation a local Hermes answered with, as transcript rows.
+pub fn hermesEvents(body: string) throws -> [TranscriptEvent] {
+  var page = MsgsPage()
+  do { page = try json.decode<MsgsPage>(body) }
+  catch { throw Error("invalid_transcript") }
+  let got = page.messages ?? throw Error("invalid_transcript")
+  var out: [TranscriptEvent] = []
+  for m in got {
+    if let e = eventOf(m) { out.push(e) }
+  }
+  return out
+}
+
+// -------------------------------------------------------------- the credentials
+
+/// The headers a local Hermes read carries. A loopback service takes the header
+/// it has always taken (`X-Hermes-Session-Token`); an instance behind the
+/// dashboard gate wants `Authorization: Bearer`. `remote` decides that, never a
+/// guess about the token's shape (internal/hermes `Authorize`).
+pub fn authHeaders(token: string, remote: bool) -> [string: string] {
+  if token.isEmpty() { return [:] }
+  if remote { return ["Authorization": "Bearer " + token] }
+  return ["X-Hermes-Session-Token": token]
+}
+
+// ------------------------------------------------------------- the turn frames
+
+/// `session_id` of a turn goes on the wire exactly as the row carries it.
+pub fn promptFrame(id: string, session: string, text: string) -> string =
+  json.encode(PromptFrame(jsonrpc: "2.0", id: id, method: "prompt.submit",
+                          params: PromptParams(session_id: session, text: text)))
+
+/// What the gateway needs to hear from a client that can be asked something.
+/// Without it the agent silently loses approvals and clarify (internal/hermes
+/// ws.go's handshake comment) — which is why it is sent before any prompt.
+pub fn capabilitiesFrame(id: string) -> string =
+  json.encode(CapabilitiesFrame(jsonrpc: "2.0", id: id, method: "client.capabilities",
+                                params: Capabilities(server_requests: true)))
+
+struct PromptParams { session_id: string; text: string }
+struct PromptFrame { jsonrpc: string; id: string; method: string; params: PromptParams }
+struct Capabilities { server_requests: bool }
+struct CapabilitiesFrame { jsonrpc: string; id: string; method: string; params: Capabilities }
+
+/// One frame of the gateway's WebSocket, as much of it as this window reads.
+struct Frame {
+  id: string? = none
+  method: string? = none
+  result: json.Value? = none
+  error: FrameError? = none
+  params: FrameParams? = none
+}
+
+struct FrameError {
+  code: int = 0
+  message: string = ""
+}
+
+struct FrameParams {
+  type: string = ""
+  session_id: string = ""
+  payload: json.Value? = none
+}
+
+/// The event type that ends a turn, from the gateway's own vocabulary. The
+/// window uses it to stop waiting: an answer to `prompt.submit` says the turn
+/// *started* (status streaming), and taking that for the end would draw a reply
+/// that has not been written yet.
+pub fn turnEnded(frame: string) -> bool {
+  var f = Frame()
+  do { f = try json.decode<Frame>(frame) } catch { return false }
+  let method = f.method ?? ""
+  let type = f.params?.type ?? ""
+  if method != "event" { return false }
+  return type == "turn.completed" || type == "turn.failed" || type == "prompt.failed" || type == "agent.turn_end"
+}
+
+/// The gateway's reason for refusing a call, "" when it did not.
+pub fn frameError(frame: string) -> string {
+  var f = Frame()
+  do { f = try json.decode<Frame>(frame) } catch { return "" }
+  if let e = f.error {
+    if e.message.isEmpty() { return "refused" }
+    return e.message
+  }
+  return ""
+}
+
+/// Whether this frame answers the call with this id.
+pub fn answers(frame: string, id: string) -> bool {
+  var f = Frame()
+  do { f = try json.decode<Frame>(frame) } catch { return false }
+  return (f.id ?? "") == id
+}
+
+/// The answer `prompt.submit` gives when it accepted the turn.
+pub fn accepted(frame: string) -> bool {
+  var f = Frame()
+  do { f = try json.decode<Frame>(frame) } catch { return false }
+  return f.error == none && f.id != none
+}
+
+// ------------------------------------------------------------------ the base
+
+/// The base URL a person typed, without a trailing slash: every path here is
+/// absolute, and `//api/sessions` is a 404 waiting to happen.
+pub fn baseURL(url: string) -> string = url.trim().trimSuffix("/")
+
+/// `http://127.0.0.1:9119` → `ws://127.0.0.1:9119/api/ws?token=…`. The gateway
+/// documents the session token as a query parameter, and it also rides in a
+/// header for a loopback instance (internal/hermes `dialWS`).
+pub fn wsURL(base: string, token: string) -> string {
+  let b = baseURL(base)
+  var scheme = b
+  if b.hasPrefix("https://") { scheme = "wss://" + b.trimPrefix("https://") }
+  else if b.hasPrefix("http://") { scheme = "ws://" + b.trimPrefix("http://") }
+  if token.isEmpty() { return scheme + "/api/ws" }
+  return scheme + "/api/ws?token=" + token
+}
+
+
+// ---------------------------------------------------------------- the tests
+
+test "a local Hermes session row keeps the service's own words" {
+  // Four sessions: one active, one finished, one recent, one archived. The word
+  // is what the list draws; a wrong one moves a row into the wrong band.
+  let body = r#"{"sessions":[{"id":"s1","title":"deploy","cwd":"/w","message_count":4,"is_active":true},{"id":"s2","title":"done one","end_reason":"completed"},{"id":"s3","title":"quiet","last_activity_at":1000},{"id":"s4","archived":true}],"total":4}"#
+  let rows = try hermesRows(body, 1050.0)
+  // Archived is dropped, and nothing else is.
+  expect(rows.count() == 3)
+  expect(rows[0].id == "s1" && rows[0].status == "working")
+  expect(rows[1].status == "done")
+  // 50 s of silence is inside the fifteen-minute window: still working.
+  expect(rows[2].status == "working")
+}
+
+test "a session untouched for longer than the window is not working" {
+  expect((try hermesRows(r#"{"sessions":[{"id":"s1","last_activity_at":1000}]}"#, 1901.0))[0].status == "unknown")
+  // The other name for the same fact: `last_active`.
+  expect((try hermesRows(r#"{"sessions":[{"id":"s1","last_active":1000}]}"#, 1001.0))[0].status == "working")
+  // An answer with no id is not a row: nothing could be opened from it.
+  expect((try hermesRows(r#"{"sessions":[{"title":"no id"}]}"#, 0.0)).isEmpty())
+}
+
+test "a body that is not a session list is not an empty list" {
+  var failed = false
+  do { let r = try hermesRows(r#"{"detail":"unauthenticated"}"#, 0.0); expect(r.count() == 0) } catch { failed = true }
+  expect(failed)
+  failed = false
+  do { let r = try hermesRows(r#"{"sessions":null}"#, 0.0); expect(r.count() == 0) } catch { failed = true }
+  expect(failed)
+}
+
+test "messages become the same rows roostd draws" {
+  let body = r#"{"messages":[{"id":1,"role":"user","content":"hi"},{"id":2,"role":"assistant","content":"hello"},{"id":3,"role":"assistant","tool_name":"terminal"},{"id":4,"role":"tool","tool_name":"terminal","content":"ok"},{"id":5,"role":"assistant","reasoning":"hmm"},{"id":6,"role":"compacted","active":0},{"id":7,"role":"assistant","content":"gone","compacted":1}]}"#
+  let rows = try hermesEvents(body)
+  // Five rows: the inactive message and the compacted one are not conversation.
+  expect(rows.count() == 5)
+  expect(rows[0].type == "user_message" && rows[0].text == "hi")
+  expect(rows[1].type == "assistant_text" && rows[1].text == "hello")
+  // An assistant turn that only called a tool is the call, not empty prose.
+  expect(rows[2].type == "tool_call" && rows[2].tool_name == "terminal")
+  expect(rows[3].type == "tool_result")
+  expect(rows[4].type == "thinking" && rows[4].text == "hmm")
+}
+
+test "the credential header follows the endpoint, not the token" {
+  // A loopback instance takes the header it always took; a gated one wants
+  // Bearer. Sending both would be two credentials, which is one too many.
+  expect(authHeaders("t", remote: false)["X-Hermes-Session-Token"] == "t")
+  expect(authHeaders("t", remote: true)["Authorization"] == "Bearer t")
+  expect(authHeaders("", remote: true).isEmpty())
+}
+
+test "the turn's frames say what the gateway documents" {
+  let prompt = promptFrame(id: "roost-2", session: "s1", text: "hi")
+  expect(prompt.contains(r#""method":"prompt.submit""#))
+  expect(prompt.contains(r#""session_id":"s1""#))
+  expect(prompt.contains(r#""id":"roost-2""#))
+  let caps = capabilitiesFrame(id: "roost-1")
+  expect(caps.contains(r#""method":"client.capabilities""#))
+  expect(caps.contains(r#""server_requests":true"#))
+}
+
+test "a turn ends on the gateway's own word, not on the prompt's answer" {
+  // `prompt.submit` answering means the turn started: taking it for the end
+  // would draw a reply that has not been written yet.
+  let answer = r#"{"jsonrpc":"2.0","id":"roost-2","result":{"status":"streaming"}}"#
+  expect(!turnEnded(answer))
+  expect(accepted(answer))
+  let ended = r#"{"jsonrpc":"2.0","method":"event","params":{"type":"turn.completed","session_id":"s1","payload":{}}}"#
+  expect(turnEnded(ended))
+  // A refusal is an error frame, and its words are the gateway's own.
+  let refused = r#"{"jsonrpc":"2.0","id":"roost-2","error":{"code":-32000,"message":"no such session"}}"#
+  expect(frameError(refused) == "no such session")
+  expect(!accepted(refused))
+  expect(answers(refused, "roost-2"))
+  expect(frameError(answer) == "")
+}
+
+test "the websocket address is the http one, renamed, with the token" {
+  expect(wsURL("http://127.0.0.1:9119/", "tok") == "ws://127.0.0.1:9119/api/ws?token=tok")
+  expect(wsURL("https://her.example", "") == "wss://her.example/api/ws")
+  expect(baseURL(" http://127.0.0.1:9119/ ") == "http://127.0.0.1:9119")
+}
