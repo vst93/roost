@@ -258,7 +258,9 @@ component ValueFields(request: approve.Request) {
         text: text
         placeholder: tr.approvalValuePlaceholder()
         secure: true
-        width: 100%
+        // `grow` and not `width: 100%`: this field shares its row with Reply,
+        // and a hundred-percent child in a row is the whole row — measured in
+        // this panel's first attempt, where the button was pushed off the card.
         grow: 1
         minHeight: theme.hitMin()
         on change(t) {
