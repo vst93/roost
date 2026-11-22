@@ -6,6 +6,7 @@ import ./feed
 import ./icons
 import ./live
 import ./net
+import ./speaker
 import ./terminal
 import ./theme
 
@@ -94,9 +95,32 @@ fn findCount(rows: [TranscriptEvent], q: string) -> int {
   return chatfind.hits(findHaystacks(rows), q).count()
 }
 
+/// Who is speaking on a row, in the chat's words rather than the protocol's.
+///
+/// This used to be `tr.eventMeta(role:, type:)` — `user · user_message` on every
+/// row, which is `internal/proto`'s EventType read aloud. The experience axis'
+/// second item is "transcripts, not scrollback" (docs/POSITIONING.md §1), and a
+/// protocol word on the glass is scrollback wearing a chat's layout. Which
+/// speaker an event has is decided once, in app/speaker/speaker.asuka (with its tests);
+/// the words are here, because i18n belongs to the window.
+fn speakerLabel(type: string) -> string {
+  let s = speaker.speakerOf(type)
+  return match s {
+    .you => tr.speakerYou()
+    .agent => tr.speakerAgent()
+    .thinking => tr.speakerThinking()
+    .tool(step) => if step == "call" { tr.toolAsked() } else { tr.toolReturned() }
+    // An event this build does not know keeps its own name: not "message", not
+    // "other" (app/speaker/speaker.asuka rule 2, D0 rule 8).
+    .unknown(kind) => kind
+  }
+}
+
 component TranscriptRow(e: TranscriptEvent) {
-  let foldable = e.type == "tool_call" || e.type == "tool_result"
-  let prose = e.type == "user_message" || e.type == "assistant_text" || e.type == "thinking"
+  // Which rows are steps and which are messages: app/speaker/speaker.asuka's rules, so a
+  // change to the vocabulary cannot leave the view drawing a different set.
+  let foldable = !speaker.step(e.type).isEmpty()
+  let prose = speaker.isProse(e.type)
   let name = if e.tool_name.isEmpty() { e.type } else { e.tool_name }
   state expanded = false
   state source = false
@@ -120,14 +144,14 @@ component TranscriptRow(e: TranscriptEvent) {
           textTint: theme.palette.text
           on press { expanded = !expanded }
         }
-        Text(tr.eventMeta(role: e.role, type: e.type)) { color: theme.palette.text2; font: Font(size: 12) }
+        Text(speakerLabel(e.type)) { color: theme.palette.text2; font: Font(size: 12) }
       }
       if expanded { SourceBlock(e.text, name) }
     } else {
       Row {
         width: 100%
         align: .center
-        Text(tr.eventMeta(role: e.role, type: e.type)) { grow: 1; font: .headline; color: theme.palette.text }
+        Text(speakerLabel(e.type)) { grow: 1; font: .headline; color: theme.palette.text }
         if prose {
           icons.GlyphLabel(if source { icons.chevronRight } else { icons.chevronDown }, if source { tr.formatted() } else { tr.raw() }) {
             size: 16
@@ -516,6 +540,15 @@ test "transcript renders Markdown, folds tools and removes stale data on failure
   app.expectNo("## Summary")
   app.expectNo("COMPLETE_TOOL_BODY")
   app.expect("FUTURE_BODY")
+  // The row says who is speaking in a chat's words, not the hub's: the
+  // protocol's own EventType (`assistant_text`) is not a word a person reads
+  // (app/speaker/speaker.asuka, the experience axis' "transcripts, not
+  // scrollback"). The event this build does not know keeps its own name.
+  app.expect(tr.speakerAgent())
+  app.expectNo("assistant_text")
+  // …while the event this build does not know keeps its own name: naming it
+  // "message" would be the window describing something it never read.
+  app.expect("future_event")
   // The folded row is a glyph and the tool's name; the name is the button's
   // label, so a test taps the name and a person taps the row.
   app.tap("terminal")
