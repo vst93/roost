@@ -5,6 +5,7 @@ import platform/appearance
 import platform/notify
 import ./approve
 import ./feed
+import ./fresh
 import ./live
 import ./net
 import ./search
@@ -626,12 +627,42 @@ component LocalSection(source: sources.Source, reading: bool = true) {
   // network (docs/ASUKA-V2.md §3). It answers the rows this source has, and
   // throws the sentence this section prints.
   prop loader: async fn(sources.Source) throws -> [Session] = localRows
+  // The cadence. Injected for the same reason the read is: a test host must be
+  // able to mount a window that settles (`app.idle()` never does while a ticker
+  // fires), so 0 means "read once, as the window opens" and nothing else.
+  prop every: int = fresh.pollMS()
   // A section whose rows need a person: only a hub has that map (approvals are
   // the gateway's server requests, which the hub turns into a route), so a local
   // section draws no needs band and says nothing about requests it cannot see.
   prop requests: [approve.Request] = []
   state folds: [string] = []
-  let page = load loader(source)
+  // What this section knows about its own runtime, kept as three facts rather
+  // than one `Loading`: a *re-read* must not blank rows that are already on
+  // screen (app/fresh.asuka holds the rule and its cases).
+  state rows: [Session] = []
+  state reason: string = ""
+  state readYet = false
+  // The read: once on mount, then on `fresh.pollMS()`'s cadence. Without the loop
+  // the section was a snapshot — a conversation started in the person's own
+  // terminal never appeared, and a runtime they started after opening the window
+  // kept saying "offline" (scripts/smoke/desktop-local.py restarted the window to
+  // re-read at all). `source` is the dependency: a section re-pointed at another
+  // endpoint starts over instead of adding the new runtime's rows to the old.
+  task(source) {
+    while true {
+      do {
+        let got = try await loader(source)
+        rows = got
+        reason = ""
+      } catch e {
+        reason = e.message
+      }
+      readYet = true
+      // A host that asked for one read gets one read.
+      if every <= 0 { return }
+      await sleep(every * 1ms)
+    }
+  }
   Column {
     width: 100%
     align: .start
@@ -664,20 +695,21 @@ component LocalSection(source: sources.Source, reading: bool = true) {
     if !source.endpoint.isEmpty() {
       Text(source.endpoint) { font: Font(size: 11); color: theme.palette.text3; lines: 1 }
     }
-    match page {
-      .pending => Text(tr.pending()) { font: Font(size: 12); color: theme.palette.text2 }
-      .failed(e) => Column {
-        width: 100%
-        align: .start
-        gap: 4
-        // The section's own failure, in this section's own words: the other one
-        // beside it is unaffected, which is the whole point of two loads.
-        Text(tr.sourceReadFailed(reason: e.message)) { lines: 4; font: Font(size: 12); color: theme.palette.blocked }
-      }
-      .ready(rows) => Column {
+    if drawsRows(readYet, reason, rows.count()) {
+      Column {
         width: 100%
         align: .start
         gap: 8
+        // Rows on screen and a failed re-read: the list is the last read, and the
+        // section says so in the runtime's own words instead of blanking itself
+        // every time a service restarts (app/fresh.asuka's `stale` case).
+        if !sectionNote(readYet, reason, rows.count()).isEmpty() {
+          Text(sectionNote(readYet, reason, rows.count())) {
+            lines: 4
+            font: Font(size: 11)
+            color: theme.palette.blocked
+          }
+        }
         Text(tr.sourceCount(count: "{rows.count()}")) { font: Font(size: 12); color: theme.palette.text2 }
         if rows.isEmpty() {
           Text(emptyWords(source.key)) {
@@ -710,7 +742,39 @@ component LocalSection(source: sources.Source, reading: bool = true) {
           }
         }
       }
+    } else {
+      // Nothing to draw rows with: either no read has finished yet (the section is
+      // not failing at anything) or the read failed with nothing to keep — and
+      // then the failure is this section's own sentence, beside a section that is
+      // unaffected.
+      Text(sectionNote(readYet, reason, rows.count())) {
+        lines: 4
+        font: Font(size: 12)
+        color: if readYet { theme.palette.blocked } else { theme.palette.text2 }
+      }
     }
+  }
+}
+
+/// Whether this section draws its rows: a section with rows keeps them even when
+/// the read that just failed would otherwise replace them with a sentence.
+fn drawsRows(readYet: bool, reason: string, count: int) -> bool {
+  match fresh.sight(readYet, reason, count) {
+    .rows => return true
+    .stale(_) => return true
+    _ => return false
+  }
+}
+
+/// The one line a section owes beside (or instead of) its rows: "waiting", the
+/// failure, or the note that the rows below are the last read ("" when it owes
+/// nothing).
+fn sectionNote(readYet: bool, reason: string, count: int) -> string {
+  match fresh.sight(readYet, reason, count) {
+    .waiting => return tr.pending()
+    .failed(e) => return tr.sourceReadFailed(reason: e)
+    .stale(e) => return tr.sourceStale(reason: e)
+    _ => return ""
   }
 }
 
@@ -770,6 +834,10 @@ component SessionPane {
   // that opened the file itself would be a second reader of the one file roost
   // writes.
   prop locals: [sources.Source] = []
+  // How often each local section re-reads its runtime (app/fresh.asuka). A prop
+  // rather than a constant here so a test host can mount the window with 0 (one
+  // read, no ticker) and still see the sections.
+  prop localEvery: int = fresh.pollMS()
   // One scroll for the whole sidebar, and only one: two local sections, the hub's
   // form and the hub's own list are together taller than any window, and a column
   // that simply overflowed clipped its own first section away — the Hermes title
@@ -788,7 +856,8 @@ component SessionPane {
     // the two local runtimes are what a desktop has, and the hub below is the
     // optional third road (docs/POSITIONING.md §1, "本地直连优先").
     for src in locals key src.key {
-      LocalSection(src) { on open(t) { emit open(t) } }
+      LocalSection(src) { every: localEvery
+        on open(t) { emit open(t) } }
     }
     // The hub: one sentence about where these rows come from, in both layouts —
     // a list with no such line is a list a person has to guess the source of.
@@ -891,6 +960,9 @@ component DeskPlaceholder {
 
 component Roost {
   prop loader: async fn(Connection) throws -> [Session] = sessions
+  // How often each local section re-reads its runtime (app/fresh.asuka). 0 is a
+  // test host (one read on mount, no ticker, so `app.idle()` settles).
+  prop localEvery: int = fresh.pollMS()
   // The saved document, read once as the window opens. Everything below starts
   // from it, so a Save in the settings screen is what the list reads next — the
   // connection is not a second, hand-typed copy of the same values.
@@ -1133,7 +1205,7 @@ component Roost {
           padding: 14
           gap: 12
           align: .start
-          SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals
+          SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals; localEvery: localEvery
             on open(t) { selected = t }
             on answered { page.reload(); asks.reload() }
             on created(t) { selected = t; page.reload(); asks.reload() } }
@@ -1170,7 +1242,7 @@ component Roost {
         on tokenChange(t) { draftToken = t }
         on connect { connect() }
       }
-      SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals
+      SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals; localEvery: localEvery
             on open(t) { selected = t }
             on answered { page.reload(); asks.reload() }
             on created(t) { selected = t; page.reload(); asks.reload() } }
@@ -1189,7 +1261,7 @@ test "failed refresh removes stale sessions and recovery replaces them" {
     if calls == 2 { throw Error("unreachable") }
     return [Session(id: "one", agent: "hermes", title: if calls == 1 { "before" } else { "after" }, cwd: "", message_count: 2, updated_at: "", status: "unknown")]
   }
-  let app = mount(Roost { loader: fake })
+  let app = mount(Roost { loader: fake; localEvery: 0 })
   await app.idle()
   app.expect("before")
   app.tap(tr.connect())

@@ -244,6 +244,7 @@
   "localChip": "本机 · {agent}",
   "sourceCount": "{count} 个会话",
   "sourceReadFailed": "这一区读不到：{reason}",
+  "sourceStale": "显示的是上一次读到的内容——刚才那次没读到：{reason}",
   "sourceNoRows": "这个运行时没有可显示的内容。",
   "sourceEmptyHermes": "这个 hermes serve 里还没有会话。",
   "sourceEmptyHerdr": "这个 herdr 里没有正在跑 agent 的 pane。",
