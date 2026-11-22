@@ -118,6 +118,12 @@ const (
 	approvalID = "req-approval"
 	clarifyID  = "req-clarify"
 	sudoID     = "req-sudo"
+	// oneQuestionID is the one-press clarify (`--one-question`): one question,
+	// single-select, two labels. The default fixture's clarify is deliberately the
+	// hard case (three questions, one of them multi-select) because the *panel*
+	// has to draw a form; the list row's one-press shape needs the easy case
+	// alone, so the labels on the row belong to the only request waiting.
+	oneQuestionID = "req-clarify-one"
 )
 
 func newFixture(id, agentName, title string, status proto.Status) *fixture {
@@ -599,6 +605,7 @@ func main() {
 	second := flag.String("second-agent", "", "mount a second scripted agent under this name (default: none)")
 	extra := flag.Int("extra-sessions", 0, "add N quiet sessions to the primary agent (default: 0): a list long enough to show an order")
 	noPending := flag.Bool("no-pending", false, "start the primary agent with nothing waiting (default: false)")
+	oneQuestion := flag.Bool("one-question", false, "replace the primary's pending set with one single-select, one-question clarify — the shape a list row answers with one press (default: false)")
 	dead := flag.String("dead-agent", "", "mount an agent that could not be opened under this name (default: none)")
 	indexed := flag.Bool("indexed", false, "give the primary agent a scripted search index, so a window draws its search box (default: false — the primary has none, and 501 is the other half)")
 	flag.Parse()
@@ -627,6 +634,27 @@ func main() {
 		// "the header is drawn when something waits" would have no counterpart on
 		// screen to prove it is not always drawn.
 		primary.pending = nil
+	}
+	if *oneQuestion {
+		// M213-U11: the row's one-press clarify. The answer the window sends is the
+		// clarify route's map (`{\"q-branch-one\":\"release\"}`), not an approval's
+		// one label, so the fixture has to be a clarify for the body to be the right
+		// body and not merely a 200. The two labels are words the session's title
+		// does not contain ("deploy the staging build"), because a probe click has
+		// to be a click on the label.
+		now := time.Now()
+		primary.pending = []proto.Approval{{
+			RequestID: oneQuestionID,
+			SessionID: sessionID,
+			Kind:      "clarify",
+			Prompt:    "which branch do you want to deploy?",
+			Questions: []proto.Question{{
+				ID:       "q-branch-one",
+				Question: "which branch do you want to deploy?",
+				Choices:  []string{"main", "release"},
+			}},
+			Since: now,
+		}}
 	}
 	// fixtures is every scripted agent by name, the primary included. The
 	// handlers take a name (default: primary) so one POST cannot silently drive
