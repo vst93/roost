@@ -192,11 +192,16 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
   // so whoever owns the two reads (`page` and `asks` in Roost) asks again.
   event answered()
   state filter = ""
+  // Which bands are closed, by key. A band with no entry here is open: a fold is
+  // something a person asked for, and nothing is hidden before they ask
+  // (app/needs.asuka's `folded`).
+  state folds: [string] = []
   let shown = if filter.isEmpty() { rows } else { rows.filter(s => s.agent == filter) }
   // Over `shown`, not over `rows`: a filter that hid a waiting row must not leave
   // a header counting a row the list does not draw.
   let waiting = waitingIds(shown, requests)
   let bands = sections(shown, waiting)
+  let drawn = drawnSections(bands, folds)
   Column {
     width: 100%
     grow: 1
@@ -216,9 +221,14 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
       // different things to do about them, and a single ordered run made a
       // person work that out row by row (docs/M218-U17.md). The bands are the
       // two facts the ordering already used, said as structure.
-      for band in bands key band.key {
-        SectionHeader(band.key, band.rows.count())
-        for s in band.rows key "{s.agent}:{s.id}" {
+      for band in drawn key band.key {
+        // The count is the band's own, read from the band rather than from what
+        // is drawn: a folded band still says how many rows it is holding, which
+        // is the whole reason its header stays on screen.
+        SectionHeader(band.key, band.rows.count(), band.open) {
+          on press { folds = foldToggle(folds, band.key) }
+        }
+        if band.open { for s in band.rows key "{s.agent}:{s.id}" {
           // Two one-press shapes, one row: an approval (its own labels) and a
           // clarify whose single question is one of the service's labels. The
           // second carries its `qid`, because its answer goes out on the clarify
@@ -232,6 +242,7 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
             on open { emit open(SessionTarget(id: s.id, agent: s.agent, title: s.title)) }
             on answered { emit answered() }
           }
+        }
         }
       }
     }
@@ -255,9 +266,12 @@ fn bandTitle(key: string, count: int) -> string {
   return tr.groupUnknown(count: "{count}")
 }
 
-component SectionHeader(key: string, count: int) {
+/// A band's mark and its words. Both shapes of the header draw this, so the
+/// glyph and the count are written once — the two shapes differ only in whether
+/// the line can be pressed.
+component BandLabel(key: string, count: int) {
   Row {
-    width: 100%
+    grow: 1
     align: .center
     gap: 8
     // A band's mark, from the same set as everything else: attention for the
@@ -273,6 +287,46 @@ component SectionHeader(key: string, count: int) {
       lines: 1
       font: .headline
       color: if key == "needs" { theme.palette.text } else { theme.palette.text2 }
+    }
+  }
+}
+
+/// One band's line: what this group is, how many rows are in it, and — for the
+/// three bands a person may be done reading — the press that puts those rows
+/// away.
+///
+/// Two shapes, one line: a band whose rows can fold is a control (`role`,
+/// focus, a chevron that says which way it goes), and the needs band is a label,
+/// because app/needs.asuka's `foldable` refuses to fold the rows that want a
+/// person and a chevron over them would promise a press that does nothing.
+component SectionHeader(key: string, count: int, open: bool = true) {
+  event press
+  if foldable(key) {
+    Row {
+      width: 100%
+      minHeight: 32
+      align: .center
+      gap: 8
+      role: .button
+      focusable: true
+      label: bandTitle(key, count)
+      tooltip: if open { tr.bandFold() } else { tr.bandUnfold() }
+      radius: 6
+      BandLabel(key, count)
+      // The fold's own state, from the set's chevrons rather than a text glyph.
+      icons.Glyph(if open { icons.chevronDown } else { icons.chevronRight }) {
+        size: 14
+        tint: theme.palette.text2
+      }
+      on press { emit press }
+    }
+  } else {
+    Row {
+      width: 100%
+      minHeight: 32
+      align: .center
+      gap: 8
+      BandLabel(key, count)
     }
   }
 }
@@ -1294,6 +1348,56 @@ test "a waiting row hidden by the channel filter is not counted" {
   app.expect("CHAT ONE")
   app.expectNo("CORE ONE")
   app.expectNo(tr.needsYouChip())
+}
+
+// ---- test: a band's header holds its rows (M219-U18) ----
+//
+// `app/needs.asuka` holds the rule and its cases; what only a mounted list can
+// say is that the header is the control: that a press on "1 done" takes those
+// rows off the screen, that the same press puts them back, and that the band's
+// count is still the band's own while its rows are away.
+
+fn foldRows() -> [Session] = [
+  Session(id: "w-1", agent: "hermes", title: "RUNNING ONE", cwd: "/w", message_count: 1, updated_at: "", status: "working"),
+  Session(id: "d-1", agent: "hermes", title: "FINISHED ONE", cwd: "/w", message_count: 1, updated_at: "", status: "done"),
+  Session(id: "d-2", agent: "hermes", title: "FINISHED TWO", cwd: "/w", message_count: 1, updated_at: "", status: "done"),
+]
+
+test "a press on a band's header puts its rows away, and the same press brings them back" {
+  let app = mount(SessionList(foldRows(), [], []) {})
+  app.expect("FINISHED ONE")
+  app.expect("FINISHED TWO")
+  // The header is the control, named by its own line (a screen reader reads it
+  // aloud, so the count is part of the name).
+  app.tap("2 done")
+  await app.idle()
+  app.expectNo("FINISHED ONE")
+  app.expectNo("FINISHED TWO")
+  // The band is still there and still says how many rows it holds: a folded
+  // band that read "0 done" would be lying about the list.
+  app.expect("2 done")
+  // Rows of other bands are untouched — this is one band's state, not a mode.
+  app.expect("RUNNING ONE")
+  app.tap("2 done")
+  await app.idle()
+  app.expect("FINISHED ONE")
+  app.expect("FINISHED TWO")
+}
+
+test "folding one band leaves the rows that want a person on screen" {
+  let app = mount(SessionList(needsRows(), [], needsAsks()) {})
+  app.expect("PANE ONE")
+  app.expect("CORE ONE")
+  // The unknown band folds (it is one of the three that can), and the rows that
+  // need a person are not touched by it. `foldToggle` refusing `needs` itself is
+  // held in app/needs.asuka, where the rule lives; here the claim is the screen:
+  // whatever else a person folds, the waiting rows stay.
+  app.tap("1 idle or unknown")
+  await app.idle()
+  app.expect("PANE ONE")
+  app.expect("CORE ONE")
+  // And the idle row it folded is gone, which proves the press landed somewhere.
+  app.expectNo("CHAT ONE")
 }
 
 // ---- test: answer in a tap (docs/POSITIONING.md §1, item 3) ----

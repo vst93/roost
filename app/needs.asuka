@@ -54,6 +54,11 @@ pub struct Section {
   /// grow a fifth band on its own.
   key: string = ""
   rows: [Session] = []
+  /// Whether this band's rows are on screen. A band is open unless a person
+  /// folded it (`drawnSections`), and a folded band keeps its rows here even
+  /// though the window does not draw them — the header's count is the band's
+  /// own, and a band that dropped its rows would have to say zero.
+  open: bool = true
 }
 
 /// Which band one row belongs to. The rule is the same one `waitingIds` uses,
@@ -91,6 +96,40 @@ pub fn sections(rows: [Session], waiting: [string]) -> [Section] {
     var mine: [Session] = []
     for s in rows { if sectionOf(s, waiting) == key { mine.push(s) } }
     if !mine.isEmpty() { out.push(Section(key: key, rows: mine)) }
+  }
+  return out
+}
+
+/// Whether a band's header can fold its rows away.
+///
+/// Three of the four can, and `needs` cannot. The band exists to say "these rows
+/// want a person"; a fold over it would be one press away from hiding the only
+/// thing the window is for, and it would hide it while the count above stayed
+/// on screen — a header that reports work it will not show. The other three are
+/// history a person may be done reading: `done` grows without bound in a long
+/// running hub (`docs/M218-U17.md` §5.5 named this), and a fold is how a list of
+/// a hundred finished turns stops being the list.
+pub fn foldable(key: string) -> bool = key != "needs"
+
+/// Whether `key`'s rows are folded away right now.
+pub fn folded(folds: [string], key: string) -> bool = folds.contains(key)
+
+/// The fold set after a press on `key`'s header: open becomes closed and back.
+/// A press on a band that cannot fold is not an error and not a fold — it is
+/// the fold set it was given (a `needs` header is a label, not a control).
+pub fn foldToggle(folds: [string], key: string) -> [string] {
+  if !foldable(key) { return folds }
+  if folded(folds, key) { return folds.filter(k => k != key) }
+  return folds + [key]
+}
+
+/// The bands as the list draws them: every band in its place, with the folded
+/// ones marked closed. The band keeps its rows and its order, because its header
+/// is both the count of those rows and the control that brings them back.
+pub fn drawnSections(bands: [Section], folds: [string]) -> [Section] {
+  var out: [Section] = []
+  for b in bands {
+    out.push(Section(key: b.key, rows: b.rows, open: !folded(folds, b.key)))
   }
   return out
 }
@@ -298,6 +337,78 @@ test "a session with two requests waiting is one row and one band entry" {
   expect(bands[0].rows.count() == 1)
 }
 
+// ---- folds: a band's header holds its rows (M219-U18) ----
+
+test "a press on a band's header closes it, and the next press opens it again" {
+  var folds: [string] = []
+  expect(!folded(folds, "done"))
+  folds = foldToggle(folds, "done")
+  expect(folded(folds, "done"))
+  // The other bands are untouched: this is one band's state, not a mode.
+  expect(!folded(folds, "unknown"))
+  folds = foldToggle(folds, "unknown")
+  expect(folds == ["done", "unknown"])
+  folds = foldToggle(folds, "done")
+  expect(folds == ["unknown"])
+  expect(!folded(folds, "done"))
+  expect(folded(folds, "unknown"))
+}
+
+test "the needs band cannot fold, because it is the one that wants a person" {
+  expect(foldable("done"))
+  expect(foldable("working"))
+  expect(foldable("unknown"))
+  // Not foldable, and a press that asks for it anyway is a no-op rather than a
+  // band nobody can open again.
+  expect(!foldable("needs"))
+  expect(foldToggle([], "needs").isEmpty())
+  expect(foldToggle(["done"], "needs") == ["done"])
+}
+
+test "a folded band keeps its place and its count, and only its rows stop being drawn" {
+  let rows = [row("a", "working"), row("b", "done"), row("c", "done"), row("d", "idle")]
+  let bands = sections(rows, [])
+  expect(bands.map(b => b.key) == ["working", "done", "unknown"])
+  let folds = foldToggle([], "done")
+  let drawn = drawnSections(bands, folds)
+  // Same three bands, same order: a folded band is a header, not a missing band.
+  expect(drawn.map(b => b.key) == ["working", "done", "unknown"])
+  expect(drawn[0].open)
+  expect(!drawn[1].open)
+  expect(drawn[2].open)
+  // The folded band still holds its rows, so its header's count is the band's
+  // own and not a zero that would say the band is empty.
+  expect(drawn[1].rows.map(s => s.id) == ["b", "c"])
+  expect(drawn[0].rows.map(s => s.id) == ["a"])
+  expect(drawn[2].rows.map(s => s.id) == ["d"])
+}
+
+test "what the window draws is every open band's rows, and a fold hides only its own" {
+  let rows = [row("a", "done"), row("b", "working"), row("c", "idle")]
+  let bands = sections(rows, [])
+  var folds: [string] = []
+  for b in bands { folds = foldToggle(folds, b.key) }
+  var seen: [string] = []
+  for b in drawnSections(bands, folds) { if b.open { for s in b.rows { seen.push(s.id) } } }
+  // Every band was folded, so the list is headers only — and each header still
+  // counts the rows it holds.
+  expect(seen.isEmpty())
+  expect(drawnSections(bands, folds).map(b => b.rows.count()) == [1, 1, 1])
+}
+
+test "folding everything leaves the needs band's rows on screen" {
+  let rows = [row("a", "done"), row("b", "working"), row("c", "idle"), row("d", "blocked")]
+  let waiting = waitingIds(rows, [])
+  expect(waiting == ["d"])
+  let bands = sections(rows, waiting)
+  var folds: [string] = []
+  for b in bands { folds = foldToggle(folds, b.key) }
+  var seen: [string] = []
+  for b in drawnSections(bands, folds) { if b.open { for s in b.rows { seen.push(s.id) } } }
+  // One row survives every fold, and it is the one that needs a person.
+  expect(seen == ["d"])
+}
+
 test "a request for a session this hub no longer lists does not invent a row" {
   let rows = [row("a", "idle")]
   let waiting = waitingIds(rows, [ask("r1", "gone")])
@@ -308,7 +419,7 @@ test "a request for a session this hub no longer lists does not invent a row" {
 }
 
 fn order(id: string, session: string, choices: [string], kind: string = "approval",
-         prompt: string = "run it") -> approve.Request =
+  prompt: string = "run it") -> approve.Request =
   approve.Request(request_id: id, session_id: session, kind: kind, prompt: prompt, choices: choices)
 
 test "the row answers the service's own labels, in the service's order" {
@@ -336,7 +447,7 @@ test "a clarify with several questions is not one press, so the row offers no la
     approve.Question(id: "q2", question: "which parts?", choices: ["src"]),
   ]
   let requests = [approve.Request(request_id: "r1", session_id: "b", kind: "clarify",
-                                  prompt: "2 questions", choices: [], questions: q)]
+    prompt: "2 questions", choices: [], questions: q)]
   expect(askId(requests, "b") == "r1")
   expect(tapLabels(requests, "b").isEmpty())
   expect(tapQuestion(requests, "b") == none)
@@ -344,7 +455,7 @@ test "a clarify with several questions is not one press, so the row offers no la
 
 test "a sudo prompt is one string, so it is not a button either" {
   let requests = [approve.Request(request_id: "r1", session_id: "b", kind: "sudo",
-                                  prompt: "sudo systemctl restart nginx", wants_value: true)]
+    prompt: "sudo systemctl restart nginx", wants_value: true)]
   expect(askId(requests, "b") == "r1")
   expect(tapLabels(requests, "b").isEmpty())
 }
@@ -361,9 +472,9 @@ test "a session with several requests answers the hub's first one only" {
 
 test "a one-question clarify with labels is one press, under the service's own qid" {
   let q = [approve.Question(id: "q-branch", question: "which branch?",
-                            choices: ["main", "release"])]
+    choices: ["main", "release"])]
   let requests = [approve.Request(request_id: "r1", session_id: "b", kind: "clarify",
-                                  prompt: "which branch?", choices: [], questions: q)]
+    prompt: "which branch?", choices: [], questions: q)]
   let tap = tapQuestion(requests, "b")
   if tap == none { throw Error("a one-question clarify with labels is not answerable in one press") }
   let t = tap ?? throw Error("unreachable")
@@ -383,10 +494,10 @@ test "a one-question clarify with labels is one press, under the service's own q
 test "the row does not press what it cannot send: multi-select, no labels, no qid" {
   fn one(q: approve.Question) -> [approve.Request] =
     [approve.Request(request_id: "r1", session_id: "b", kind: "clarify",
-                     prompt: "p", choices: [], questions: [q])]
+      prompt: "p", choices: [], questions: [q])]
   // A multi-select answer is a list of picks, not one press.
   expect(tapQuestion(one(approve.Question(id: "q1", question: "parts?",
-                                          choices: ["src", "docs"], multi_select: true)), "b") == none)
+    choices: ["src", "docs"], multi_select: true)), "b") == none)
   // No labels: the person has to type it.
   expect(tapQuestion(one(approve.Question(id: "q1", question: "tag?")), "b") == none)
   // No qid: an answer that names no question is an answer to nothing.

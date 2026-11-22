@@ -136,6 +136,8 @@
   "groupWorking": "{count} working",
   "groupDone": "{count} done",
   "groupUnknown": "{count} idle or unknown",
+  "bandFold": "fold this group",
+  "bandUnfold": "expand this group",
   "stopLabel": "Stop the turn",
   "stopConfirm": "Stopping…",
   "stopOk": "The service accepted the stop. The transcript says when the turn really ended.",
