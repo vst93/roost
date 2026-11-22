@@ -286,6 +286,28 @@ function value(signal, raw, token, id, text) {
 // with no agent would be a guess about which runtime's pane was meant. `lines`
 // of 0 asks for the hub's default, so the query is omitted rather than sent as
 // a zero the hub would have to interpret.
+// search reads the adapter's own index (GET /api/v1/search). It is a GET with
+// the query in the URL, so the query is encoded as a parameter — a `&` or a `#`
+// typed into a search box must not become structure. An empty query is refused
+// here (invalid_text) rather than sent, for the same reason the desktop's C
+// refuses it: the hub answers 400 for one.
+function search(signal, raw, token, agent, query, limit) {
+  const base_ = base(raw);
+  if (!tokenOk(token)) throw fail("invalid_token");
+  const q = (query || "").trim();
+  if (!q || q.length > TEXT_LIMIT) throw fail("invalid_text");
+  // "" is the hub's primary adapter (the bare route); a name is its mounted one.
+  let route = base_ + "/api/v1/search";
+  if (agent) {
+    if (!segmentOk(agent)) throw fail("invalid_target");
+    route = base_ + "/api/v1/agents/" + encodeURIComponent(agent) + "/search";
+  }
+  const n = limit > 0 ? limit : 0;
+  return request(signal, "GET",
+    route + "?q=" + encodeURIComponent(q) + "&limit=" + encodeURIComponent(String(n)),
+    token, undefined, 10000);
+}
+
 function screen(signal, raw, token, agent, id, lines) {
   const base_ = base(raw);
   if (!tokenOk(token)) throw fail("invalid_token");
@@ -312,6 +334,6 @@ function keys(signal, raw, token, agent, id, text, keys_json) {
 
 export function makeTransport() {
   return {
-    sessions, transcript, health, send, agents, events, approvals, approve, interrupt, clarify, value, screen, keys,
+    sessions, transcript, health, send, agents, events, approvals, approve, interrupt, clarify, value, screen, keys, search,
   };
 }

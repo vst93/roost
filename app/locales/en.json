@@ -175,5 +175,16 @@
   "terminalKeyEsc": "Esc",
   "terminalKeyTab": "Tab",
   "terminalKeysFailed": "the keystrokes did not land: {reason}",
-  "noKeys": "501 · This channel has no terminal to type into: it takes a conversation, not a keystroke."
+  "noKeys": "501 · This channel has no terminal to type into: it takes a conversation, not a keystroke.",
+  "searchPlaceholder": "Search this hub's index…",
+  "searchAction": "Search",
+  "searchResults": "{count} match(es)",
+  "searchNone": "No message matched. The index found nothing for “{query}”.",
+  "searchNoIndex": "This channel has no search index, so it cannot be searched here. Use the agent's own window.",
+  "searchFailed": "The search could not run: {reason}",
+  "searchHitCount": "{count} in this conversation",
+  "searchClear": "Clear search",
+  "searchOpen": "Open this conversation",
+  "searchHint": "Searches the adapter's own index through this hub. Results are grouped by conversation; pick one to open it.",
+  "searchFailedTitle": "Search could not run"
 }

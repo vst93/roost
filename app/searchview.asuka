@@ -1,0 +1,302 @@
+// The search box, and the rows a search returns.
+//
+// The rules (what a query is, what a hit means, why "no matches" and "no index"
+// are two answers) live in app/search/ with their tests; this file is the widget
+// and the injected call, the same split app/terminalview.asuka uses for
+// app/terminal/.
+//
+// Why a box at all: the hub has had GET /api/v1/search since M22-S1 and nothing
+// a person looks at could reach it, so a hub with a hundred sessions was a list
+// you scrolled. "Open the chat" is the second step of the experience axis
+// (docs/POSITIONING.md §1), and finding the chat is part of it.
+
+import ./icons
+import ./net
+import ./search
+import ./theme
+
+/// One search over the hub, in the window's own shape: the rules package takes
+/// three strings so it can be tested with no window, the view already holds the
+/// connection.
+async fn searchFor(connection: Connection, agent: string, raw: string) throws -> [search.Hit] {
+  return try await search.run(connection.url, connection.token, raw, agent)
+}
+
+/// The failure a thrown word stands for, in this window's language. The rules
+/// package names the case; the words are the catalog's, because i18n belongs to
+/// the window (a package that reached for `tr.*` could not be tested on its own).
+fn searchProblem(word: string) -> string {
+  return match search.failure(word) {
+    // Not reachable: the box does not send an empty query at all.
+    .empty => tr.searchFailed(reason: word)
+    // The one answer that is a fact about the channel rather than a failure.
+    .no_index => tr.searchNoIndex()
+    .unauthorized => tr.unauthorized()
+    .unavailable => tr.unavailable()
+    .redirect => tr.redirect()
+    .invalid => tr.invalidData()
+    .http(status) => tr.searchFailed(reason: tr.httpError(status: status))
+    .network => tr.network()
+  }
+}
+
+component SessionSearch(connection: Connection = Connection(url: "", token: ""),
+                        sessions: [Session] = [], fallbackAgent: string = "") {
+  // Injected so `asuka test` can drive a search with no hub (docs/ASUKA-V2.md §3).
+  prop runner: async fn(Connection, string, string) throws -> [search.Hit] = searchFor
+  event open(t: SessionTarget)
+  // Whether a search is on screen. The list below is a different list while
+  // this is true, and drawing both would leave two lists of sessions, one of
+  // them the answer to a question the other does not know about. The parent
+  // decides what to do with it; the box only reports the fact.
+  event showing(on: bool)
+  state text = ""
+  // The query the results on screen belong to. Empty means "no search has been
+  // run", which is why the list is still the list: an empty result set and a
+  // search nobody ran are different screens.
+  state ran = ""
+  state hits: [search.Hit]? = none
+  state problem = ""
+  state searching = false
+
+  async fn go() {
+    if searching || !search.searchable(text) { return }
+    searching = true
+    problem = ""
+    let q = search.query(text)
+    do {
+      hits = try await runner(connection, fallbackAgent, q)
+      ran = q
+      searching = false
+      emit showing(on: true)
+      return
+    } catch e {
+      // The results of the previous query are cleared with the failure: a list
+      // of rows under an error message reads as the answer to this query.
+      hits = none
+      ran = q
+      problem = searchProblem(e.message)
+      searching = false
+      // A failed search still takes the list's place: its own message is what
+      // the person needs to read, and the list under it would look like the
+      // answer.
+      emit showing(on: true)
+      return
+    }
+    searching = false
+  }
+
+  // The agent a hit belongs to: the row's own when the list has it, and the
+  // channel this box searched otherwise (a hit can name a session the list is
+  // not showing — a filter, or a longer list than the window read).
+  fn agentOf(id: string) -> string {
+    for s in sessions { if s.id == id { return s.agent } }
+    return fallbackAgent
+  }
+
+  fn titleOf(id: string) -> string {
+    for s in sessions { if s.id == id { return if s.title.isEmpty() { tr.untitled() } else { s.title } } }
+    return id
+  }
+
+  let rows = search.matches(hits ?? [])
+
+  Column {
+    width: 100%
+    align: .start
+    gap: 8
+    Row {
+      width: 100%
+      align: .center
+      gap: 8
+      TextField {
+        bind text: text
+        placeholder: tr.searchPlaceholder()
+        returnKey: .send
+        on submit { await go() }
+        grow: 1
+        minHeight: theme.hitMin()
+      }
+      icons.GlyphLabel(icons.search, if searching { tr.pending() } else { tr.searchAction() }) {
+        shrink: 0
+        hit: theme.hitMin()
+        disabled: searching
+        tint: theme.palette.text2
+        textTint: theme.palette.text
+        on press { await go() }
+      }
+    }
+    // The line about what this box searches is drawn with the box, not only when
+    // it fails: a search that silently covers one adapter's index is a search
+    // whose scope a person has to guess.
+    Text(tr.searchHint()) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+    if !ran.isEmpty() {
+      Column {
+        width: 100%
+        align: .start
+        gap: 8
+        Row {
+          width: 100%
+          align: .center
+          gap: 8
+          icons.Glyph(if problem.isEmpty() { icons.search } else { icons.attention }) {
+            size: 15
+            tint: if problem.isEmpty() { theme.palette.text2 } else { theme.palette.blocked }
+          }
+          Text(if problem.isEmpty() { tr.searchResults(count: "{rows.count()}") } else { tr.searchFailedTitle() }) {
+            grow: 1
+            lines: 2
+            font: .headline
+            color: theme.palette.text
+          }
+          icons.GlyphLabel(icons.close, tr.searchClear()) {
+            shrink: 0
+            size: 16
+            hit: 48
+            tint: theme.palette.text2
+            textTint: theme.palette.text
+            on press {
+              ran = ""
+              hits = none
+              problem = ""
+              text = ""
+              emit showing(on: false)
+            }
+          }
+        }
+        if !problem.isEmpty() {
+          Text(problem) { font: Font(size: 12); color: theme.palette.blocked; lines: 4 }
+        } else if rows.isEmpty() {
+          // Not an error and not a blank space: the index answered, and this is
+          // what it said.
+          Text(tr.searchNone(query: ran)) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+        } else {
+          for m in rows key m.session_id {
+            Column {
+              style: theme.card
+              width: 100%
+              align: .start
+              gap: 4
+              padding: [12, 14]
+              hovered { borderColor: theme.palette.text3 }
+              Button(titleOf(m.session_id)) {
+                minHeight: 48
+                on press { emit open(SessionTarget(id: m.session_id, agent: agentOf(m.session_id), title: titleOf(m.session_id))) }
+              }
+              // The adapter's own snippet, unrewritten: it is the sentence the
+              // index matched, and rewriting it would hide the reason it matched.
+              Text(m.snippet) { width: 100%; lines: 3; font: Font(size: 12); color: theme.palette.text }
+              Row {
+                align: .center
+                gap: 6
+                icons.Glyph(icons.list) { size: 12; tint: theme.palette.text2 }
+                Text(tr.searchHitCount(count: "{m.count}")) { grow: 1; lines: 1; font: Font(size: 11); color: theme.palette.text3 }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// ---- tests: the box's own rules, without a network ----
+//
+// The read is injected, so these run on the fake host: no hub, no catalog.
+
+fn hit(session: string, snippet: string) -> search.Hit =
+  search.Hit(session_id: session, message_id: 1, role: "assistant", source: "cli", snippet: snippet, timestamp: "")
+
+fn sampleSessions() -> [Session] = [
+  Session(id: "fx-1", agent: "fake", title: "deploy the staging build", cwd: "/tmp", message_count: 2, updated_at: none, status: "working"),
+  Session(id: "fx-2", agent: "fake", title: "quiet session 1", cwd: "/tmp", message_count: 1, updated_at: none, status: "idle"),
+]
+
+test "a search shows the session's title and the adapter's snippet" {
+  let app = mount(SessionSearch(Connection(url: "http://127.0.0.1:1", token: "t"), sampleSessions(), "fake") {
+    runner: (_, _, _) => [hit("fx-1", "make deploy-staging failed at step 3")]
+  })
+  await app.idle()
+  app.type("deploy", into: tr.searchPlaceholder())
+  app.tap(tr.searchAction())
+  await app.idle()
+  app.expect("deploy the staging build")
+  app.expect("make deploy-staging failed at step 3")
+}
+
+test "no matches says so, and no index says something else" {
+  // The distinction the feature turns on: a channel with no index must not read
+  // like a query that matched nothing.
+  let empty = mount(SessionSearch(Connection(url: "http://127.0.0.1:1", token: "t"), sampleSessions(), "fake") {
+    runner: (_, _, _) => []
+  })
+  await empty.idle()
+  empty.type("nothing matches this", into: tr.searchPlaceholder())
+  empty.tap(tr.searchAction())
+  await empty.idle()
+  empty.expect(tr.searchNone(query: "nothing matches this"))
+
+  let noIndex = mount(SessionSearch(Connection(url: "http://127.0.0.1:1", token: "t"), sampleSessions(), "fake") {
+    runner: (_, _, _) => { throw Error("no_index") }
+  })
+  await noIndex.idle()
+  noIndex.type("deploy", into: tr.searchPlaceholder())
+  noIndex.tap(tr.searchAction())
+  await noIndex.idle()
+  noIndex.expect(tr.searchNoIndex())
+  noIndex.expectNo(tr.searchNone(query: "deploy"))
+}
+
+test "a failed search does not leave the previous answer on screen" {
+  var calls = 0
+  let app = mount(SessionSearch(Connection(url: "http://127.0.0.1:1", token: "t"), sampleSessions(), "fake") {
+    runner: (_, _, _) => {
+      calls = calls + 1
+      if calls > 1 { throw Error("unavailable") }
+      return [hit("fx-1", "first answer")]
+    }
+  })
+  await app.idle()
+  app.type("deploy", into: tr.searchPlaceholder())
+  app.tap(tr.searchAction())
+  await app.idle()
+  app.expect("first answer")
+  app.tap(tr.searchAction())
+  await app.idle()
+  app.expect(tr.unavailable())
+  app.expectNo("first answer")
+}
+
+test "the clear button puts the list back" {
+  var on = false
+  let app = mount(SessionSearch(Connection(url: "http://127.0.0.1:1", token: "t"), sampleSessions(), "fake") {
+    runner: (_, _, _) => [hit("fx-1", "a matched sentence")]
+    on showing(v) { on = v }
+  })
+  await app.idle()
+  app.type("deploy", into: tr.searchPlaceholder())
+  app.tap(tr.searchAction())
+  await app.idle()
+  app.expect("a matched sentence")
+  // The box reports that its answer is what should be read, and then that it
+  // is gone: the parent draws one list, never two.
+  expect(on)
+  app.tap(tr.searchClear())
+  await app.idle()
+  app.expectNo("a matched sentence")
+  expect(!on)
+}
+
+test "a search that fails still takes the list's place" {
+  var on = false
+  let app = mount(SessionSearch(Connection(url: "http://127.0.0.1:1", token: "t"), sampleSessions(), "fake") {
+    runner: (_, _, _) => { throw Error("no_index") }
+    on showing(v) { on = v }
+  })
+  await app.idle()
+  app.type("deploy", into: tr.searchPlaceholder())
+  app.tap(tr.searchAction())
+  await app.idle()
+  // A list under a failure message reads as the answer to the query.
+  expect(on)
+}

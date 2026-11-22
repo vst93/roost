@@ -140,8 +140,14 @@ enum {
     KIND_SESSIONS = 0, KIND_TRANSCRIPT = 1, KIND_HEALTH = 2, KIND_SEND = 3,
     KIND_AGENTS = 4, KIND_EVENTS = 5, KIND_APPROVALS = 6, KIND_APPROVE = 7,
     KIND_INTERRUPT = 8, KIND_CLARIFY = 9, KIND_VALUE = 10, KIND_SCREEN = 11,
-    KIND_KEYS = 12,
+    KIND_KEYS = 12, KIND_SEARCH = 13,
 };
+
+// SEARCH_TEXT_LIMIT bounds a query string. The hub answers 400 for a `q` that is
+// empty after trimming, and a query is a few words: 4 KiB is already a paragraph
+// nobody types into a search field, and it bounds the escaped URL this file
+// allocates.
+#define SEARCH_TEXT_LIMIT 4096L
 
 // EVENT_WAIT_MAX_MS bounds one events connection. A batch is a connection, so
 // the wait is also how long a stop takes to be noticed: seconds, not minutes.
@@ -202,6 +208,10 @@ typedef struct {
     // left out of the query rather than sent as a zero the hub would have to
     // interpret (the hub reads lines<=0 as "the adapter's default").
     long lines;
+    // search_limit is the window the adapter's index is asked for (0 = the
+    // hub's own default, internal/hub defaultSearchLimit). It rides here rather
+    // than through timeout_ms, which is the send's turn budget.
+    long search_limit;
 } call_args;
 
 static roost_response exchange(const call_args *q,
@@ -227,8 +237,11 @@ static roost_response exchange(const call_args *q,
     size_t n = strlen(path);
     while (n && path[n - 1] == '/') n--;
     char endpoint[22000];
+    // Big enough for a search query at its limit: every byte of it may become
+    // three (`%20`), plus the `q=` and `limit=` around it. The other routes use
+    // a few dozen bytes of it.
+    char query[SEARCH_TEXT_LIMIT * 3 + 64] = "";
     if (n > 8192) goto done;
-    char query[64] = "";
     if (q->kind == KIND_HEALTH) {
         // The public liveness probe: /healthz, no credential.
         snprintf(endpoint, sizeof endpoint, "%.*s/healthz", (int)n, path);
@@ -241,6 +254,46 @@ static roost_response exchange(const call_args *q,
         snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/events", (int)n, path);
     } else if (q->kind == KIND_APPROVALS) {
         snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/approvals", (int)n, path);
+    } else if (q->kind == KIND_SEARCH) {
+        // The agent's own index, read through the hub. The query is a person's
+        // words, so it is escaped as a URL parameter rather than pasted into a
+        // route: a `&` or a space in a search box must not become a second
+        // parameter or a malformed request.
+        //
+        // An empty query is refused here (invalid_text), not sent: the hub
+        // answers 400 for one, and a window that sent it would be explaining a
+        // status it caused itself.
+        // A named channel is the hub's mounted route (/api/v1/agents/{name}/
+        // search, internal/hub's path rewrite); "" is the primary, whose route
+        // is the bare one.
+        if (q->agent && *q->agent) {
+            result.error = "invalid_target";
+            if (!segment_ok(q->agent)) goto done;
+            escaped_agent = curl_easy_escape(NULL, q->agent, 0);
+            if (!escaped_agent) goto done;
+            snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/agents/%s/search",
+                     (int)n, path, escaped_agent);
+        } else {
+            snprintf(endpoint, sizeof endpoint, "%.*s/api/v1/search", (int)n, path);
+        }
+        result.error = "invalid_text";
+        if (!q->text) goto done;
+        // Trim: " " is empty to the hub (it trims before the 400), so a request
+        // that can only fail is not worth making.
+        const char *first = q->text;
+        while (*first == ' ' || *first == '\t' || *first == '\n' || *first == '\r') first++;
+        size_t qlen = strlen(first);
+        while (qlen && (first[qlen - 1] == ' ' || first[qlen - 1] == '\t' ||
+                        first[qlen - 1] == '\n' || first[qlen - 1] == '\r')) qlen--;
+        if (!qlen || qlen > SEARCH_TEXT_LIMIT) goto done;
+        char *escaped_q = curl_easy_escape(NULL, first, (int)qlen);
+        if (!escaped_q) goto done;
+        // limit is always sent: the window's own default is what the hub would
+        // default to anyway, and sending it keeps 0 ("the adapter's default")
+        // meaning the same thing on both sides.
+        snprintf(query, sizeof query, "q=%s&limit=%ld", escaped_q,
+                 q->search_limit > 0 ? q->search_limit : 0L);
+        curl_free(escaped_q);
     } else if (q->kind == KIND_SCREEN) {
         // The terminal as a terminal. Both halves of the route are mandatory:
         // the hub mounts an agent's surface under its name, and a screen with
@@ -523,6 +576,14 @@ roost_response roost_approve(const char *base, const char *token, const char *id
                             bool (*cancelled)(void *), void *context) {
     call_args q = {.base = base, .token = token, .id = id, .choice = choice,
                    .kind = KIND_APPROVE};
+    return exchange(&q, cancelled, context);
+}
+roost_response roost_search(const char *base, const char *token, const char *agent,
+                           const char *query, long limit,
+                           bool (*cancelled)(void *), void *context) {
+    call_args q = {.base = base, .token = token, .agent = agent, .text = query,
+                   .kind = KIND_SEARCH,
+                   .search_limit = limit < 0 ? 0 : limit};
     return exchange(&q, cancelled, context);
 }
 roost_response roost_screen(const char *base, const char *token, const char *agent,

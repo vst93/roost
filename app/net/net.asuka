@@ -72,4 +72,19 @@ pub native interface Transport {
   // prompt that already exists, and the adapter's workspace gate stands in front
   // of both (docs/PRINCIPLES.md rule 6).
   async fn keys(base: string, token: string, agent: string, id: string, text: string, keys: string) -> Response
+  // GET /api/v1/search?q=…&limit=…: the adapter's own full-text index, read
+  // through the hub (internal/hub handleSearch, M22-S1). It is a *read*, so it
+  // is a GET with the query in the URL — and the query is a person's words, so
+  // it is escaped here rather than pasted into a route.
+  //
+  // An adapter with no index answers 501, which is a different fact from "no
+  // hits": the window prints the first and shows an empty result for the
+  // second, because a channel that cannot search must not look like a channel
+  // where nothing matched (D0 rule 8).
+  //
+  // `agent` is the channel to ask: the hub serves the primary adapter on the bare
+  // route and a mounted one under its own name (internal/hub surfaceFor), and a
+  // search box that always asked the primary would answer a question about a
+  // channel the person is not looking at. "" means the primary.
+  async fn search(base: string, token: string, agent: string, query: string, limit: int) -> Response
 }

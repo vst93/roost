@@ -7,6 +7,7 @@ import ./approve
 import ./feed
 import ./live
 import ./net
+import ./search
 import ./config
 import ./icons
 import ./locale
@@ -104,6 +105,18 @@ fn channelsOf(rows: [Session], agents: [AgentInfo]) -> [Channel] {
   for s in rows {
     if out.any(c => c.agent == s.agent) { continue }
     out.push(Channel(agent: s.agent, runtime: agentRuntime(agents, s.agent)))
+  }
+  return out
+}
+
+/// The names of the channels whose hub said they have an index to query
+/// (internal/hub CapSearch). A channel the hub did not describe — an older hub,
+/// an adapter that could not be opened — is not in here, and the search box is
+/// then not drawn rather than drawn and failing.
+fn searchableChannels(agents: [AgentInfo]) -> [string] {
+  var out: [string] = []
+  for a in agents {
+    if a.error.isEmpty() && a.search == true { out.push(a.name) }
   }
   return out
 }
@@ -410,6 +423,11 @@ component SessionPane {
   prop connection: Connection = Connection(url: "", token: "")
   event open(t: SessionTarget)
   event answered()
+  // A search is on screen: its answer replaces the list rather than sitting
+  // above it. Two lists of sessions — the hub's and the index's — would leave a
+  // person guessing which one a row came from, and a hit already carries the
+  // conversation's own title (app/searchview).
+  state searching = false
   Column {
     width: 100%
     grow: 1
@@ -424,29 +442,43 @@ component SessionPane {
       icons.Glyph(icons.list) { size: 20; tint: theme.palette.text }
       Text(tr.heading()) { grow: 1; lines: 1; font: .title; color: theme.palette.text }
     }
-    match page {
-      .pending => Text(tr.pending()) { color: theme.palette.text2 }
-      .failed(e) => Column {
-        width: 100%
-        align: .start
-        gap: 8
-        Text(tr.offline()) { font: .headline; color: theme.palette.blocked }
-        Text(e.message) { lines: 4; color: theme.palette.text }
+    // The search box sits with the list, in both layouts: "open the chat" is a
+    // hundred rows of scrolling away from a hub that answered with a hundred
+    // sessions, and the hub's own index is what answers it (app/searchview).
+    // It is drawn only where the hub said it has one to ask — an adapter with
+    // no index answers 501, and a box that could only fail is a box that lies
+    // about the channel (D0 rule 8).
+    if searchableChannels(channels.value ?? []).count() > 0 {
+      SessionSearch(connection, page.value ?? [], search.channel(searchableChannels(channels.value ?? []))) {
+        on open(t) { emit open(t) }
+        on showing(v) { searching = v }
       }
-      .ready(rows) => Column {
-        width: 100%
-        grow: 1
-        gap: 10
-        align: .start
-        Text(tr.connected(count: "{rows.count()}")) { color: theme.palette.text2 }
-        match channels {
-          .ready(agents) => SessionList(rows, channelsOf(rows: rows, agents: agents), requests.value ?? [], connection: connection) {
-            on open(t) { emit open(t) }
-            on answered { emit answered() }
-          }
-          _ => SessionList(rows, [], requests.value ?? [], connection: connection) {
-            on open(t) { emit open(t) }
-            on answered { emit answered() }
+    }
+    if !searching {
+      match page {
+        .pending => Text(tr.pending()) { color: theme.palette.text2 }
+        .failed(e) => Column {
+          width: 100%
+          align: .start
+          gap: 8
+          Text(tr.offline()) { font: .headline; color: theme.palette.blocked }
+          Text(e.message) { lines: 4; color: theme.palette.text }
+        }
+        .ready(rows) => Column {
+          width: 100%
+          grow: 1
+          gap: 10
+          align: .start
+          Text(tr.connected(count: "{rows.count()}")) { color: theme.palette.text2 }
+          match channels {
+            .ready(agents) => SessionList(rows, channelsOf(rows: rows, agents: agents), requests.value ?? [], connection: connection) {
+              on open(t) { emit open(t) }
+              on answered { emit answered() }
+            }
+            _ => SessionList(rows, [], requests.value ?? [], connection: connection) {
+              on open(t) { emit open(t) }
+              on answered { emit answered() }
+            }
           }
         }
       }

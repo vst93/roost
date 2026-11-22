@@ -95,4 +95,22 @@ roost_response roost_screen(const char *base, const char *token, const char *age
 roost_response roost_keys(const char *base, const char *token, const char *agent,
                          const char *id, const char *text, const char *keys,
                          bool (*cancelled)(void *), void *context);
+// roost_search asks GET <base>/api/v1/search?q=…&limit=…: the adapter's own
+// full-text index, read through the hub (internal/hub handleSearch, M22-S1 — the
+// hub has had this route since then, and the window had no way to ask).
+//
+// `agent` names the channel to ask: "" is the hub's primary adapter (the bare
+// route) and any other name is the mounted route under it (/api/v1/agents/{name}/
+// search), because a search box that always asked the primary would answer a
+// question about a channel the person is not looking at.
+//
+// `query` is trimmed and refused when empty (invalid_text) rather than sent: the
+// hub answers 400 for one, and a window that sent it would be explaining a status
+// it caused itself. It travels as an escaped URL parameter, so a space or an `&`
+// in a search box cannot become a second parameter. `limit` of 0 asks the hub for
+// its own default and is sent as 0 (the hub reads it that way); a negative one is
+// clamped to 0 here.
+roost_response roost_search(const char *base, const char *token, const char *agent,
+                            const char *query, long limit,
+                            bool (*cancelled)(void *), void *context);
 #endif
