@@ -163,12 +163,17 @@ static void run(void *opaque) {
 			} else {
 				char *reply = read_line(fd, j->timeout_ms, errbuf, sizeof errbuf);
 				if (reply) {
+					// Take what is needed out of the job *before* it is freed: the
+					// call is the worker's answer channel, and reading it off a
+					// freed job is a use-after-free (gcc -Werror=use-after-free
+					// catches it; clang does not, which is how it shipped).
+					asuka_call *call = j->call;
 					close(fd);
 					free(out);
 					free(j->path);
 					free(j->line);
 					free(j);
-					sock_Socket_call_done(j->call, reply);
+					sock_Socket_call_done(call, reply);
 					return;
 				}
 			}
