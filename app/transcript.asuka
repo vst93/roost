@@ -165,6 +165,10 @@ component TranscriptRow(e: TranscriptEvent) {
       if prose && !source {
         markdown.View(e.text) {
           streaming: false
+          // The body is painted with this window's palette, not the platform's
+          // `.label` (app/theme's `markdownTheme`): the default drew near-black
+          // text on the black palette and the chat was blank there.
+          theme: theme.markdownTheme()
           render: b => if b.kind == .code { SourceBlock(b.text, if b.language.isEmpty() { tr.code() } else { b.language }) } else { none }
         }
       } else { SourceBlock(e.text, e.type) }
@@ -514,6 +518,7 @@ component LiveRow(text: string) {
     Text(tr.liveStreaming()) { font: Font(size: 12); color: theme.palette.working }
     markdown.View(text) {
       streaming: true
+      theme: theme.markdownTheme()
       render: b => if b.kind == .code { SourceBlock(b.text, if b.language.isEmpty() { tr.code() } else { b.language }) } else { none }
     }
   }

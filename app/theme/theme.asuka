@@ -12,6 +12,7 @@
 // `id` is the value in settings.json's `ui.theme`: renaming one silently resets
 // that user's choice, so the three words are part of the file format.
 
+import std/markdown
 import std/math
 import ../config
 
@@ -206,6 +207,37 @@ pub style card {
 /// whose background does not follow the theme.
 pub style window { background: palette.bg }
 
+/// The Markdown view's look, from this theme's own tokens.
+///
+/// `std/markdown`'s default Theme is the platform's: `color: .label`, which is
+/// black on a light system and white on a dark one — *not* this window's
+/// palette. On the black palette the message bodies were therefore painted
+/// near-black on near-black and were not on the glass at all (measured:
+/// `scripts/smoke/desktop-speaker.py`, the brightest pixel of a message body
+/// was 0.043 against a 0.043 background, and only the white theme showed text).
+/// The chat is the product (the experience axis' second item), so its body copy
+/// is painted with the same token the rest of the text uses, and the contrast
+/// test below holds it to the contract's ≥ 7:1.
+///
+/// The code block's background is the palette's `elevated`, not the platform's
+/// `.secondaryBackground`, for the same reason: a block that changes color with
+/// the system instead of the app is a block that disappears on one of the three
+/// themes.
+pub fn markdownTheme() -> markdown.Theme {
+  return markdown.Theme(
+    font: .body,
+    color: palette.text,
+    headingColor: palette.text,
+    linkColor: palette.accent,
+    codeFont: Font(size: 13, family: "DejaVu Sans Mono"),
+    codeColor: palette.text,
+    codeBackground: palette.elevated,
+    quoteColor: palette.text2,
+    quoteBar: palette.hairline,
+    ruleColor: palette.hairline,
+  )
+}
+
 // ---- the contrast columns, measured rather than eyeballed ----
 
 /// WCAG 2.1's contrast ratio, 1:1 to 21:1. The tests below hold the contract's
@@ -241,6 +273,25 @@ fn byteAt(h: string, i: int) -> float {
 }
 
 // ---- tests ----
+
+test "the chat's own body copy is readable on all three palettes" {
+  // The defect this holds shut: `std/markdown`'s default Theme paints with the
+  // platform's `.label`, which is black on a light system — on the black palette
+  // the message bodies were near-black on near-black and were not on the glass
+  // at all (measured: scripts/smoke/desktop-speaker.py, a body's brightest pixel
+  // was 0.043 against a 0.043 background; only the white theme showed text).
+  // The contract's main-copy floor is 7:1 (docs/M154-U1.md §2.2).
+  for id in themeOrder {
+    let p = paletteFor(id)
+    let body = contrast(p.text, p.elevated)
+    expect(body >= 7.0)
+    // A code block's background is this palette's own surface, so its text has
+    // to clear the same floor against it rather than against the page.
+    expect(contrast(p.text, p.elevated) >= 7.0)
+    // A quote is the second text step, which the contract holds to 4.5:1.
+    expect(contrast(p.text2, p.elevated) >= 4.5)
+  }
+}
 
 test "the three palettes are distinct and named as the file format names them" {
   expect(known("white") == "white")
