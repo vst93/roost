@@ -245,6 +245,7 @@
   "sourceCount": "{count} sessions",
   "sourceReadFailed": "This section could not read: {reason}",
   "sourceStale": "Showing the last read — the newest attempt failed: {reason}",
+  "localWatchFailed": "Could not read who is waiting: {reason}",
   "sourceNoRows": "This runtime has nothing to show.",
   "sourceEmptyHermes": "No conversations yet in this hermes serve.",
   "sourceEmptyHerdr": "No panes are running agents in this herdr.",

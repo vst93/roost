@@ -25,6 +25,7 @@ import std/json
 import std/time
 import std/websocket
 import ./approve
+import ./localwait
 
 // The row status words (PLAN.md D2) are the adapter's own: "done", "working",
 // "unknown". `workingWindow` is how recently a session must have been active for
@@ -405,6 +406,192 @@ pub struct HermesEvents {
   status: int = 0
   events: [TranscriptEvent] = []
   problem: string = ""
+}
+
+// ----------------------------------------------------------------- the watch
+
+/// One read of "who on this computer's own service is waiting on a person".
+///
+/// Two calls on **one** socket, because the second names the first's answer:
+/// `session.active_list` gives the live sessions (with the service's own
+/// `waiting` word and the stored id each one belongs to), and
+/// `session.events.since` for a waiting session's *runtime* id returns the
+/// unanswered request in `open_requests`. Both frames were measured against a real
+/// 0.23.3 (`scripts/smoke/local-needs-probe.py`, frames.json); neither needs the
+/// window to have resumed anything, which is what makes a watcher possible at all
+/// (a resumed session would be a second turn's socket, D0 rule 7).
+///
+/// What is deliberately not here: a persistent subscription. One pass is one
+/// socket, closed before this function answers, and the section re-runs it on the
+/// same cadence it re-reads the list (`app/fresh.asuka`). A socket kept open in the
+/// background would be a process the window left behind when it closed.
+///
+/// The two failures are kept apart, as everywhere else on this path: a socket that
+/// never opened is `tr.network()` (nothing is listening — the sentence a person
+/// acts on), and a call the service refused keeps the service's own words.
+pub async fn watch(base: string, token: string, budget: Duration = 20s) -> localwait.Live {
+  if base.trim().isEmpty() { return localwait.Live() }
+  var ws: websocket.WebSocket? = none
+  do {
+    ws = try await websocket.connect(wsURL(base, token), timeout: budget)
+  } catch e {
+    return localwait.Live(problem: tr.network())
+  }
+  let socket = ws ?? return localwait.Live(problem: tr.network())
+  defer { socket.close() }
+  var out = localwait.Live()
+  var phase = "ready"
+  var waiting: [string] = []
+  let deadline = time.now(.utc).add(budget)
+  do {
+    for await m in socket.messages {
+      if time.now(.utc) > deadline { out.problem = tr.network(); return out }
+      var raw = ""
+      match m {
+        .text(t) => { raw = t }
+        .binary(_) => { continue }
+      }
+      if phase == "ready" {
+        // The service speaks first; the capabilities answer is not needed for
+        // these two calls (they are not server requests), so the list goes out
+        // immediately.
+        try await socket.send(activeFrame(id: "roost-live"))
+        phase = "list"
+        continue
+      }
+      if phase == "list" {
+        if !answers(raw, "roost-live") { continue }
+        let refused = frameError(raw)
+        if !refused.isEmpty() { out.problem = refused; return out }
+        out.rows = localwait.liveRows(raw)
+        // Only the sessions the service says are waiting have a question to ask
+        // about: one `session.events.since` per such session, and the pass ends
+        // when the last one answered. A session that is merely `working` or
+        // `idle` is not asked — a request that exists on it is not waiting on a
+        // person, and asking would be a call per row per tick.
+        for r in out.rows { if r.status == "waiting" { waiting.push(r.id) } }
+        if waiting.isEmpty() { return out }
+        for id in waiting {
+          try await socket.send(sinceFrame(id: "roost-since-" + id, runtime: id))
+        }
+        phase = "since"
+        continue
+      }
+      // phase == "since": one answer per waiting session, matched by call id.
+      for id in waiting {
+        if !answers(raw, "roost-since-" + id) { continue }
+        let refused = frameError(raw)
+        if !refused.isEmpty() { out.problem = refused; return out }
+        // The runtime id → the stored id the list and the transcript use.
+        var stored = ""
+        for r in out.rows { if r.id == id { stored = r.session_key } }
+        for ask in localwait.openRequests(raw, stored) { out.asks.push(ask) }
+        waiting = waiting.filter(w => w != id)
+      }
+      if waiting.isEmpty() { return out }
+    }
+  } catch e {
+    out.problem = tr.sendFailed(reason: e.message)
+    return out
+  }
+  return out
+}
+
+/// `session.active_list` — the live sessions on this service, and the service's
+/// own status word for each. No params: it is a process-wide snapshot, not a
+/// per-session read (tui_gateway `methods_session.session.active_list`).
+pub fn activeFrame(id: string) -> string =
+  json.encode(ActiveCall(jsonrpc: "2.0", id: id, method: "session.active_list", params: LiveParams()))
+
+/// `session.events.since` — with `last_seen: 0` it is "everything you still have
+/// for this session", and the field this file reads is `open_requests` (the
+/// requests the service is still waiting on).
+pub fn sinceFrame(id: string, runtime: string) -> string =
+  json.encode(SinceCall(jsonrpc: "2.0", id: id, method: "session.events.since",
+                        params: SinceParams(session_id: runtime, last_seen: 0)))
+
+/// `request.answer` — how a client that never *received* the request answers it
+/// (tui_gateway `methods_prompt.request.answer`). This is the call that makes the
+/// needs band answerable from the list rather than only from the conversation
+/// that is running the turn.
+pub async fn answerOpen(base: string, token: string, request: string, body: string,
+                        budget: Duration = 20s) throws -> int {
+  if request.trim().isEmpty() { throw Error(tr.invalidTarget()) }
+  var ws: websocket.WebSocket? = none
+  do {
+    ws = try await websocket.connect(wsURL(base, token), timeout: budget)
+  } catch e {
+    throw Error(tr.network())
+  }
+  let socket = ws ?? throw Error(tr.network())
+  defer { socket.close() }
+  let frame = try localwait.answerFrame(callID: "roost-answer", requestID: request, body: body)
+  var phase = "ready"
+  let deadline = time.now(.utc).add(budget)
+  do {
+    for await m in socket.messages {
+      if time.now(.utc) > deadline { throw Error(tr.sendTimeout()) }
+      var raw = ""
+      match m {
+        .text(t) => { raw = t }
+        .binary(_) => { continue }
+      }
+      if phase == "ready" {
+        try await socket.send(frame)
+        phase = "answer"
+        continue
+      }
+      if !answers(raw, "roost-answer") { continue }
+      let refused = frameError(raw)
+      if !refused.isEmpty() { throw Error(refused) }
+      // `{"status":"ok"}` is the service saying the frame reached a waiting
+      // request; `expired` is it saying the request is gone, which is not a
+      // failure of the person's press but is worth saying.
+      let status = answerStatus(raw)
+      if status == "ok" { return 200 }
+      if status == "expired" { throw Error(tr.askGone()) }
+      throw Error(if status.isEmpty() { tr.invalidData() } else { status })
+    }
+  } catch e {
+    throw Error(tr.sendFailed(reason: e.message))
+  }
+  throw Error(tr.network())
+}
+
+/// The `status` a `request.answer` answer carries, "" when it carries none.
+pub fn answerStatus(frame: string) -> string {
+  var f = AnswerReply()
+  do { f = try json.decode<AnswerReply>(frame) } catch { return "" }
+  return f.result?.status ?? ""
+}
+
+struct AnswerReply {
+  result: AnswerStatus? = none
+}
+
+struct AnswerStatus {
+  status: string? = none
+}
+
+struct LiveParams {}
+
+struct ActiveCall {
+  jsonrpc: string
+  id: string
+  method: string
+  params: LiveParams
+}
+
+struct SinceParams {
+  session_id: string
+  last_seen: int
+}
+
+struct SinceCall {
+  jsonrpc: string
+  id: string
+  method: string
+  params: SinceParams
 }
 
 // ------------------------------------------------------------------ the turn

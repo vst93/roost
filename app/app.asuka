@@ -10,6 +10,7 @@ import ./live
 import ./net
 import ./search
 import ./sources
+import ./localwait
 import ./config
 import ./icons
 import ./locale
@@ -631,10 +632,19 @@ component LocalSection(source: sources.Source, reading: bool = true) {
   // able to mount a window that settles (`app.idle()` never does while a ticker
   // fires), so 0 means "read once, as the window opens" and nothing else.
   prop every: int = fresh.pollMS()
-  // A section whose rows need a person: only a hub has that map (approvals are
-  // the gateway's server requests, which the hub turns into a route), so a local
-  // section draws no needs band and says nothing about requests it cannot see.
-  prop requests: [approve.Request] = []
+  // The requests waiting on a person, read from this section's own runtime.
+  // Until M225-D3 this was a hub-only fact: approvals are server requests on the
+  // gateway's socket, and the hub was the one thing that turned them into a
+  // route. A local section can read them too — `session.active_list` says which
+  // session is `waiting`, and `session.events.since` hands back the unanswered
+  // request — so the default connection model now has a needs band
+  // (app/localwait.asuka holds the frames, app/localhermes's `watch` the calls).
+  // The prop stays, injected, so `asuka test` mounts a section with no socket.
+  prop watch: async fn(sources.Source) throws -> localwait.Live = localWait
+  // A request answered from a row in this section: its id, and the body that
+  // answers it (the same two bodies the hub's route takes). Injected for the same
+  // reason the watch is.
+  prop answer: async fn(sources.Source, string, string) throws -> int = localAnswer
   state folds: [string] = []
   // What this section knows about its own runtime, kept as three facts rather
   // than one `Loading`: a *re-read* must not blank rows that are already on
@@ -642,13 +652,25 @@ component LocalSection(source: sources.Source, reading: bool = true) {
   state rows: [Session] = []
   state reason: string = ""
   state readYet = false
+  // The needs half: what the runtime says is waiting right now, and the reason
+  // the last watch pass failed ("" when it did not). A failed watch keeps the
+  // requests it already knew about, on the same rule as a failed re-read: a
+  // button that vanished because one pass timed out is worse than a button that
+  // is a tick stale, and the pass after it corrects the list.
+  state live: [localwait.LiveRow] = []
+  state asks: [approve.Request] = []
+  state watchReason = ""
+  // Bumped when a row's answer lands: the pass that follows is what takes the
+  // button off the screen, because the request it answered is no longer open
+  // (the service says so, not this window).
+  state askAgain = 0
   // The read: once on mount, then on `fresh.pollMS()`'s cadence. Without the loop
   // the section was a snapshot — a conversation started in the person's own
   // terminal never appeared, and a runtime they started after opening the window
   // kept saying "offline" (scripts/smoke/desktop-local.py restarted the window to
   // re-read at all). `source` is the dependency: a section re-pointed at another
   // endpoint starts over instead of adding the new runtime's rows to the old.
-  task(source) {
+  task(source, askAgain) {
     while true {
       do {
         let got = try await loader(source)
@@ -656,6 +678,20 @@ component LocalSection(source: sources.Source, reading: bool = true) {
         reason = ""
       } catch e {
         reason = e.message
+      }
+      // The needs half of the same tick, and in the same pass: the list and the
+      // requests are two answers about one runtime, and a section that read its
+      // rows from a service that has since stopped would otherwise keep drawing
+      // buttons for requests nobody is waiting on. A failure here does not touch
+      // `reason`: the rows are a different read, and one being down is not the
+      // other being down (the section says each in its own line).
+      do {
+        let seen = try await watch(source)
+        live = seen.rows
+        asks = seen.asks
+        watchReason = seen.problem
+      } catch e {
+        watchReason = e.message
       }
       readYet = true
       // A host that asked for one read gets one read.
@@ -711,6 +747,18 @@ component LocalSection(source: sources.Source, reading: bool = true) {
           }
         }
         Text(tr.sourceCount(count: "{rows.count()}")) { font: Font(size: 12); color: theme.palette.text2 }
+        // The needs half's own failure, in its own line: the rows above were read
+        // fine, so the list is current — what is missing is who is waiting on a
+        // person, and that is a different fact with the runtime's own reason
+        // (D0 rule 8). Drawn only when there is something to say: a healthy watch
+        // says nothing, like a healthy feed.
+        if !watchReason.isEmpty() {
+          Text(tr.localWatchFailed(reason: watchReason)) {
+            lines: 3
+            font: Font(size: 11)
+            color: theme.palette.text2
+          }
+        }
         if rows.isEmpty() {
           Text(emptyWords(source.key)) {
             lines: 3
@@ -720,22 +768,33 @@ component LocalSection(source: sources.Source, reading: bool = true) {
         } else {
           // The same bands as the hub list (app/needs.asuka holds the rule and
           // its cases), because a row's status means the same thing whichever
-          // road it was read by — what differs is that this section has no
-          // pending map, so nothing here is `needs` for a request's sake.
+          // road it was read by — and since the watch landed, this section has a
+          // pending map of its own (`asks`), so a row here can be `needs` for a
+          // request's sake exactly as it is through a hub.
           //
           // The rows are content in the sidebar's one scroll, not a scroll of
           // their own: two nested scroll views made the wheel ambiguous, and the
           // inner one (already at its top) ate every notch while the outer
           // column stayed scrolled past this section's own header (measured,
           // docs/M222-D1.md §4).
-          for band in drawnSections(sections(rows, []), folds) key "{source.key}:{band.key}" {
+          //
+          // `withLive` is the fold the watch makes into the list: a session the
+          // service says is `waiting` is a `blocked` row, whatever the stored
+          // list said about its last activity (app/localwait's `statusOf`), and
+          // the rows nobody resumed keep the word they were read with.
+          for band in drawnSections(sections(withLive(rows, live), waitingIds(withLive(rows, live), asks)), folds) key "{source.key}:{band.key}" {
             SectionHeader(band.key, band.rows.count(), band.open) {
               on press { folds = foldToggle(folds, band.key) }
             }
             if band.open { for s in band.rows key "{s.agent}:{s.id}" {
-              SessionRow(s, runtime: "", waiting: false) {
+              SessionRow(s, runtime: "", waiting: waitingIds(withLive(rows, live), asks).contains(s.id),
+                         ask: askId(asks, s.id), prompt: askPrompt(asks, s.id),
+                         labels: rowTap(asks, s.id).labels, pick: rowTap(asks, s.id).qid) {
+                post: (_, id, choice) => try await answer(source, id, localwait.choiceBody(label: choice))
+                reply: (_, id, body) => try await answer(source, id, localwait.answersBody(map: body))
                 on open { emit open(SessionTarget(id: s.id, agent: s.agent, title: s.title,
                                                  source: source.key, endpoint: source.endpoint, token: source.token)) }
+                on answered { askAgain = askAgain + 1 }
               }
             }
             }
@@ -803,6 +862,39 @@ async fn localRows(source: sources.Source) throws -> [Session] {
   // A source this build does not know is not read: a section with an invented
   // endpoint would be a section reading nothing and calling it a list.
   return []
+}
+
+/// The rows with the live statuses folded in: a session the service says is
+/// `waiting` becomes a `blocked` row, and one it says is `working` a working row.
+/// Everything else keeps the word the stored list gave it, because a conversation
+/// nobody resumed is not waiting on anything (`localwait.statusOf` holds the
+/// rule and its cases, `liveWord` the lookup).
+fn withLive(rows: [Session], live: [localwait.LiveRow]) -> [Session] {
+  var out: [Session] = []
+  for s in rows {
+    out.push(Session(id: s.id, agent: s.agent, title: s.title, cwd: s.cwd,
+                     message_count: s.message_count, updated_at: s.updated_at,
+                     status: localwait.statusOf(s.status, localwait.liveWord(live, s.id))))
+  }
+  return out
+}
+
+/// One watch pass against a section's own runtime. Hermes has the two calls
+/// (`app/localhermes.watch`); herdr's panes carry their own status word in
+/// `agent.list` already, so its section has nothing extra to ask and answers an
+/// empty pass rather than inventing a request map it cannot read.
+async fn localWait(source: sources.Source) throws -> localwait.Live {
+  if source.key != "hermes" { return localwait.Live() }
+  if source.endpoint.isEmpty() { return localwait.Live() }
+  return await watch(source.endpoint, source.token)
+}
+
+/// Answer one request on a local runtime: `request.answer` for Hermes, and for
+/// any other source a sentence rather than a silent no — a button that did
+/// nothing would read as a broken press (D0 rule 8).
+async fn localAnswer(source: sources.Source, request: string, body: string) throws -> int {
+  if source.key != "hermes" { throw Error(tr.sendUnsupported()) }
+  return try await answerOpen(source.endpoint, source.token, request, body)
 }
 
 /// The sessions: a count line and the list, or what the last read said instead.
@@ -1505,6 +1597,113 @@ test "a language switch that could not be saved says so where the person pressed
   app.tap("简体中文")
   await app.idle()
   app.expect(tr.languageFailed(reason: "/home/u/.config/roost/settings.json: permission denied"))
+}
+
+// ---- test: the local section's needs band (M225-D3) ----
+//
+// Until this round the local Hermes section could not say who was waiting on a
+// person: approvals were a hub-only fact. `app/localwait.asuka` holds the frames
+// (`session.active_list` → `waiting`, `session.events.since` → `open_requests`,
+// `request.answer` → ok, all measured against a real 0.23.3 by
+// scripts/smoke/local-needs-probe.py); these tests hold what only a mounted
+// section can say — that the band, the row and the press are wired to them.
+
+fn localSource() -> sources.Source =
+  sources.Source(key: "hermes", agent: "hermes", endpoint: "http://127.0.0.1:9119", token: "t")
+
+fn localRow(id: string, title: string, status: string = "unknown") -> [Session] = [
+  Session(id: id, agent: "hermes", title: title, cwd: "/w", message_count: 1,
+          updated_at: "", status: status),
+]
+
+test "a session the service says is waiting is a needs row, with the service's own labels" {
+  let seen: async fn(sources.Source) throws -> localwait.Live = (_) => localwait.Live(
+    rows: [localwait.LiveRow(id: "rt-1", session_key: "stored-1", status: "waiting")],
+    asks: [approve.Request(request_id: "srq-1", session_id: "stored-1", kind: "approval",
+                           prompt: "cd /tmp && rm -rf scratch", choices: ["once", "deny"])])
+  let app = mount(LocalSection(localSource()) {
+    every: 0
+    loader: (_) => localRow("stored-1", "DEPLOY ONE")
+    watch: seen
+  })
+  await app.idle()
+  // The band, its count, and the row under it — the same three things the hub's
+  // list draws, because a row's status means the same thing whichever road it
+  // was read by.
+  app.expect(tr.needsYou(count: 1))
+  app.expect(tr.needsYouChip())
+  app.expect("DEPLOY ONE")
+  // The service's own words and its own labels, on the row.
+  app.expect("cd /tmp && rm -rf scratch")
+  app.expect("deny")
+  app.expectNo(tr.needsYouOpen())
+}
+
+test "one press on a local row's label answers it on that runtime, and the pass runs again" {
+  var answered: [string] = []
+  var reads = 0
+  let seen: async fn(sources.Source) throws -> localwait.Live = (_) => {
+    reads = reads + 1
+    return localwait.Live(
+      rows: [localwait.LiveRow(id: "rt-1", session_key: "stored-1", status: "waiting")],
+      asks: [approve.Request(request_id: "srq-1", session_id: "stored-1", kind: "approval",
+                             prompt: "run: make deploy", choices: ["once", "deny"])])
+  }
+  let answerer: async fn(sources.Source, string, string) throws -> int = (_, id, body) => {
+    answered.push(id + " " + body)
+    return 200
+  }
+  let app = mount(LocalSection(localSource()) {
+    every: 0
+    loader: (_) => localRow("stored-1", "DEPLOY ONE")
+    watch: seen
+    answer: answerer
+  })
+  await app.idle()
+  let before = reads
+  app.tap("deny")
+  await app.idle()
+  // The body is the approval's own (`{"choice": …}`), on the frame id the service
+  // minted — not the hub's route, and not `params.request_id`.
+  expect(answered == [r#"srq-1 {"choice":"deny"}"#])
+  // And the section reads again, because the request it just answered is no
+  // longer open: a button that stayed would be offering a second answer.
+  expect(reads > before)
+}
+
+test "a watch that fails says so without touching the rows, and draws no band" {
+  let failing: async fn(sources.Source) throws -> localwait.Live = (_) => localwait.Live(
+    problem: "no hermes serve on this computer")
+  let app = mount(LocalSection(localSource()) {
+    every: 0
+    loader: (_) => localRow("stored-1", "QUIET ONE", status: "done")
+    watch: failing
+  })
+  await app.idle()
+  // The rows are the read that worked, so the list is current: only the needs
+  // half is missing, and it says why in the runtime's own words.
+  app.expect("QUIET ONE")
+  app.expect(tr.localWatchFailed(reason: "no hermes serve on this computer"))
+  // Nothing is claimed to be waiting: an empty band over a failed read would be
+  // this window inventing a request (D0 rule 8).
+  app.expectNo(tr.needsYouChip())
+}
+
+test "a section with nothing waiting draws no needs band and no watch line" {
+  let quiet: async fn(sources.Source) throws -> localwait.Live = (_) => localwait.Live(
+    rows: [localwait.LiveRow(id: "rt-1", session_key: "stored-1", status: "idle")])
+  let app = mount(LocalSection(localSource()) {
+    every: 0
+    loader: (_) => localRow("stored-1", "QUIET ONE", status: "done")
+    watch: quiet
+  })
+  await app.idle()
+  app.expect("QUIET ONE")
+  // `idle` does not override the stored word: a finished conversation stays
+  // finished (app/localwait's `statusOf`).
+  app.expect("1 done")
+  app.expectNo(tr.needsYouChip())
+  app.expectNo(tr.localWatchFailed(reason: "x"))
 }
 
 // ---- test: the channel a row belongs to is the hub's word, not the window's ----
