@@ -49,7 +49,7 @@
   "groupConnection": "连接",
   "groupAbout": "关于",
   "groupHermes": "Hermes（roostd 在这一头上跑回合）",
-  "hermesIntro": "这个窗口读的是上面的 hub，hub 再去连你的 Hermes。这一段是同一个文件里 roostd 的那一半：`roostd sessions` / `roostd send` 读它，本窗口自己不直连 Hermes。",
+  "hermesIntro": "这一段会被读两次：roostd 在这一头上跑回合，本窗口的 Hermes 区也直接读它（不需要 hub）。上面那个 hub 只用于 hub 区。",
   "hermesURL": "Hermes 地址",
   "hermesURLHelp": "`hermes serve` 监听的地址。默认本机 http://127.0.0.1:9119；远端 dashboard 要 https 且要 token。",
   "hermesAuth": "认证方式",
@@ -64,7 +64,7 @@
   "hermesUsernameHelp": "dashboard basic_auth 的用户名。roostd 用它登录后只保留 refresh token，不留密码。",
   "hermesPassword": "密码",
   "hermesPasswordHelp": "只发给服务自己的登录路由一次，之后 roostd 只留 refresh token。写进上面那个文件，权限 0600。",
-  "hermesNotTested": "这里没有「测试连接」：本窗口是经 hub 到 Hermes 的，能如实测试的是 roostd 自己。先保存 —— 下面这条命令读的就是这个文件，所以它用得上上面的凭据，而不用把它印出来。",
+  "hermesNotTested": "命令行上的同一项检查：`roostd connect` 由真正跑回合的那个进程问同一件事，并打印这一段存在的理由——登录提示。",
   "testLabel": "测试连接",
   "testIdle": "尚未测试。",
   "testOk": "已应答 · {count} 个会话",
@@ -259,5 +259,10 @@
   "localSearchOffline": "这台机器上没有 hermes serve：{url} 没有应答，它的索引搜不了。",
   "localSearchUnauthorized": "本机服务拒绝了这个窗口的凭据（401）。检查设置里的 token。",
   "localSearchInvalid": "服务答的不是一份搜索结果。",
-  "localSearchOpen": "打开这段会话"
+  "localSearchOpen": "打开这段会话",
+  "hermesTestLogin": "被拒 · 服务在，但这份 token 它不接受 —— 如果这个实例用账号登录，把认证方式换成「账号密码」",
+  "hermesTestRefused": "被拒 · 服务在，但不接受这份凭据 —— 如果这个实例用账号登录，把认证方式换成「账号密码」",
+  "hermesTestUnreachable": "连不上这个地址上的服务",
+  "hermesTestBusy": "服务在，但还没就绪（503）",
+  "hermesTestLabel": "测试 Hermes"
 }

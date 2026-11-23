@@ -12,6 +12,7 @@
 // throws when it cannot, and the reason is shown instead (docs/M157-U4.md).
 
 import platform/device
+import std/http
 import std/json
 import std/svg
 import ../config
@@ -19,6 +20,21 @@ import ../icons
 import ../locale
 import ../net
 import ../theme
+
+/// Where the Hermes group's own Test got to. A separate enum from `Probe`
+/// because the two buttons answer different questions: `Probe` is "can this
+/// window read the hub", and this one is "can the service at this address be
+/// reached with this credential" — the question a person has while typing these
+/// fields. `refused` and `busy` stay apart for the reason the hub's two do: a
+/// token to re-copy is not a service to start.
+pub enum HermesProbe {
+  idle
+  testing
+  ok(count: int)
+  refused
+  unreachable
+  busy
+}
 
 /// Where Test connection got to.
 pub enum Probe {
@@ -83,6 +99,45 @@ component Fix(command: string) {
   }
 }
 
+/// The real Hermes probe, inside this package so the screen has a working
+/// default: `views` cannot see the window's root files, and a screen that
+/// shipped with a button wired to nothing would be worse than the sentence it
+/// replaced. The request is the one `app/localhermes` makes (`GET
+/// /api/sessions?limit=100`, the credential header chosen by loopback-ness); it
+/// is repeated here rather than imported because a package boundary, not a
+/// choice, is what stands between them.
+///
+async fn probeHermesLocal(url: string, token: string) -> HermesProbe {
+  let base = url.trim().trimSuffix("/")
+  if base.isEmpty() { return .idle }
+  // The credential header follows internal/hermes `Authorize`: a loopback
+  // instance takes X-Hermes-Session-Token, a gated one wants Bearer. An empty
+  // token sends no header at all, so a service with no token configured answers
+  // instead of refusing a blank one.
+  let loopback = base.hasPrefix("http://127.0.0.1") || base.hasPrefix("http://localhost") || base.hasPrefix("http://[::1]")
+  var headers: [string: string] = [:]
+  if !token.isEmpty() { headers = if loopback { ["X-Hermes-Session-Token": token] } else { ["Authorization": "Bearer " + token] } }
+  do {
+    let response = try await http.request("GET", base + "/api/sessions?limit=100", headers: headers, timeout: 20s)
+    if response.status == 401 || response.status == 403 { return .refused }
+    if response.status == 503 { return .busy }
+    if response.status < 200 || response.status >= 300 { return .busy }
+    // A 200 whose body is not a session page is not "ok": this group would be
+    // promising a list the window cannot draw. The count is read from the same
+    // envelope app/localhermes reads.
+    do {
+      let page: SessionsBody = try json.decode(response.text())
+      return .ok(count: (page.sessions ?? []).count())
+    } catch { return .busy }
+  } catch {
+    // std/http throws for a network failure and for nothing else.
+    return .unreachable
+  }
+}
+
+struct SessionsBody { sessions: [SessionsRow]? }
+struct SessionsRow { id: string = "" }
+
 async fn probeHub(url: string, token: string) throws -> Probe {
   let transport = try net.Transport()
   let health = try await transport.health(url)
@@ -119,6 +174,13 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
   // and without writing a file (asuka test's host has neither network nor a
   // real config directory).
   prop prober: async fn(string, string) throws -> Probe = probeHub
+  // The Hermes group's own Test, injected for the same reason and one more:
+  // `views` is a package of its own and cannot see the window's root files, so
+  // the call that actually reads the service (app/localhermes `hermesReadRows`)
+  // is passed in from `app.asuka`. It is an `async fn(string, string) -> HermesProbe`
+  // rather than a `throws` one because "nothing answered" is an answer this
+  // group prints, not an exception it catches.
+  prop hermesProber: async fn(string, string) -> HermesProbe = probeHermesLocal
   // Save keeps the folded bands **as the file has them**: this screen does not
   // show a fold, so a Save from here must not be what forgets one (the pane's
   // document was read when the window opened, and the list may have folded a
@@ -165,6 +227,9 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
   // claimed otherwise would be testing the hub instead.
   let hermesTest = if hermesURL.trim().isEmpty() { "" } else { "roostd connect --agent hermes --hermes-url {hermesURL.trim()}" }
   state probe: Probe = .idle
+  // The Hermes group's own state: a hub that answers must not make the Hermes
+  // line look tested, and the two buttons can be pressed in either order.
+  state hermesProbe: HermesProbe = .idle
   state saved = false
   state saveError = ""
 
@@ -182,6 +247,21 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
     .unavailable(c) => c
     .unreachable => "roostd serve --agent hermes --listen 127.0.0.1:7799"
     _ => ""
+  }
+  let hermesLine = match hermesProbe {
+    .idle => tr.testIdle()
+    .testing => tr.pending()
+    .ok(count) => tr.testOk(count: "{count}")
+    .refused => tr.hermesTestRefused()
+    .unreachable => tr.hermesTestUnreachable()
+    .busy => tr.hermesTestBusy()
+  }
+  let hermesColor: Color = match hermesProbe {
+    .ok(_) => theme.palette.done
+    .refused => theme.palette.blocked
+    .unreachable => theme.palette.working
+    .busy => theme.palette.working
+    _ => theme.palette.text2
   }
   let color: Color = match probe {
     .ok(_) => theme.palette.done
@@ -311,11 +391,32 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
             TextField { bind text: hermesToken; secure: true; width: 100%; minHeight: theme.hitMin() }
           }
         }
-        // The one thing this group cannot do, said where the button would be:
-        // a "Test" here would have to go through roostd, and roostd's own
-        // `roostd connect --agent hermes` is the honest test (it is what prints
-        // the login hint this group exists to answer). It is a copyable command
-        // like every other fix on this screen, not a sentence about one.
+        // The Test button this group used to say it could not have. It reads
+        // the service from this window, the same call the Hermes section makes,
+        // so it answers the question a person has while typing: is this address
+        // reachable with this credential? The old sentence was true until the
+        // desktop started reading Hermes directly (M222-D1); it has been false
+        // since, and a group whose only advice is "use the CLI instead" sends a
+        // person away from the screen they are already on.
+        Row {
+          width: 100%
+          align: .center
+          gap: 10
+          wrap: true
+          icons.GlyphLabel(icons.connection, tr.hermesTestLabel()) {
+            hit: 48
+            tint: theme.palette.text2
+            textTint: theme.palette.text
+            on press {
+              hermesProbe = .testing
+              hermesProbe = await hermesProber(hermesURL.trim(), hermesToken.trim())
+            }
+          }
+          Text(hermesLine) { color: hermesColor; lines: 2; grow: 1 }
+        }
+        // The command-line check, kept beside the button: `roostd connect` is
+        // the same question asked by the process that actually starts turns,
+        // and it is what prints the login hint this group exists to answer.
         Text(tr.hermesNotTested()) { font: Font(size: 12); color: theme.palette.text3; lines: 3 }
         if !hermesTest.isEmpty() { Fix(hermesTest) }
       }

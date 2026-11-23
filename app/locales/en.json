@@ -49,7 +49,7 @@
   "groupConnection": "Connection",
   "groupAbout": "About",
   "groupHermes": "Hermes (what roostd starts turns on)",
-  "hermesIntro": "This window reads the hub above; the hub runs your Hermes. These fields are roostd's half of the same file: `roostd sessions` / `roostd send` read them, and this window never talks to Hermes itself.",
+  "hermesIntro": "These fields are read twice: roostd starts turns on them, and this window reads them directly for the Hermes section (no hub needed). A hub, if you set one above, is only used for the hub section.",
   "hermesURL": "Hermes address",
   "hermesURLHelp": "Where `hermes serve` listens. Loopback by default (http://127.0.0.1:9119); a remote dashboard needs https and a token.",
   "hermesAuth": "Authentication",
@@ -64,7 +64,7 @@
   "hermesUsernameHelp": "The dashboard's basic_auth user. roostd logs in with it and keeps the refresh token, not the password.",
   "hermesPassword": "Password",
   "hermesPasswordHelp": "Sent once to the service's own login route; roostd keeps only the refresh token afterwards. Saved 0600 in the file above.",
-  "hermesNotTested": "No Test button here: this window reaches Hermes through the hub, so the honest test is roostd's own. Save first — the command below reads this file, so it uses the credential above without printing it.",
+  "hermesNotTested": "roostd's own check, from the command line: `roostd connect` asks the same question through the process that actually starts turns, and prints the login hint this group exists to answer.",
   "testLabel": "Test connection",
   "testIdle": "Not tested yet.",
   "testOk": "answered · {count} sessions",
@@ -259,5 +259,10 @@
   "localSearchOffline": "No hermes serve on this computer: nothing answers {url}, so its index cannot be searched.",
   "localSearchUnauthorized": "This window's credential was refused by the service on this computer (401). Check the token in Settings.",
   "localSearchInvalid": "The service answered something that is not a search result.",
-  "localSearchOpen": "Open this conversation"
+  "localSearchOpen": "Open this conversation",
+  "hermesTestLogin": "refused · the service is up, the token is not one it accepts — switch Authentication to Account + password if this instance uses a login",
+  "hermesTestRefused": "refused · the service is up and did not accept this credential — if this instance uses a login, set Authentication to Account + password",
+  "hermesTestUnreachable": "cannot reach the service at this address",
+  "hermesTestBusy": "the service is up but not ready (503)",
+  "hermesTestLabel": "Test Hermes"
 }

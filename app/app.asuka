@@ -899,6 +899,23 @@ fn sectionNote(readYet: bool, reason: string, count: int) -> string {
   }
 }
 
+/// The Hermes group's Test button, answered by the same read the Hermes section
+/// makes (`localRows` below calls `hermesReadRows` too). The two outcomes the
+/// section treats as sentences — nothing listening, and the service's own
+/// refusal — are the two the button has states for; everything else keeps the
+/// service's words by being `busy`, which is this screen's word for "answered,
+/// but not with a list".
+async fn probeHermesFromWindow(url: string, token: string) -> views.HermesProbe {
+  let base = url.trim()
+  if base.isEmpty() { return .idle }
+  let read = await hermesReadRows(base, token, nowSeconds())
+  // status 0 is std/http's network failure: nothing answered at all.
+  if read.status == 0 { return .unreachable }
+  if read.status == 401 || read.status == 403 { return .refused }
+  if !read.problem.isEmpty() { return .busy }
+  return .ok(count: read.rows.count())
+}
+
 /// The rows one local source has right now, read straight from it.
 ///
 /// One function for both sources because the section does not care which: what it
@@ -1333,6 +1350,10 @@ component Roost {
     }
     if showSettings {
       views.SettingsPane(doc, source: loaded.source, problem: loaded.problem) {
+        // The Hermes group's Test runs the same read the Hermes section runs,
+        // not a second copy of it: a button that could pass where the section
+        // fails would be a button that answers a question nobody asked.
+        hermesProber: (url, token) => await probeHermesFromWindow(url, token)
         on done(next) {
           doc = next
           // Only a Save that changed the hub moves the connection.
@@ -1472,6 +1493,86 @@ test "the Hermes group is on screen, with the three modes and the fields the mod
   // And the group says what it cannot do, with the command that can.
   app.expect(tr.hermesNotTested())
   app.expect("roostd connect --agent hermes --hermes-url http://127.0.0.1:9119")
+}
+
+test "the Hermes group's own Test reads the service, and each outcome says something different" {
+  // The sentence this replaces was true until the desktop started reading
+  // Hermes directly (M222-D1): "this window never talks to Hermes itself". The
+  // group now has a button, and the button has to be able to say more than
+  // "failed" — a refused token and a stopped service are two fixes.
+  var state: views.HermesProbe = .ok(count: 7)
+  let doc = config.decode(r#"{"hermes":{"url":"http://127.0.0.1:9119","token":"ht","auth":"token"},"hub":{"url":"http://127.0.0.1:7799","token":"h"}}"#).doc
+  let app = mount(views.SettingsPane(doc, source: "file", problem: "") {
+    prober: (_, _) => .ok(count: 3)
+    hermesProber: (_, _) => state
+    saver: (_) => {}
+  })
+  await app.idle()
+  // Two buttons, two labels: one for the hub above and one for the service
+  // below. A screen with two buttons called "Test connection" is a screen where
+  // a person cannot say which one they pressed.
+  app.expect(tr.testLabel())
+  app.expect(tr.hermesTestLabel())
+  app.tap(tr.hermesTestLabel())
+  await app.idle()
+  app.expect(tr.testOk(count: "7"))
+
+  state = .refused
+  app.tap(tr.hermesTestLabel())
+  await app.idle()
+  app.expect(tr.hermesTestRefused())
+  // The fix for a refusal is a mode, not a command: the sentence names the
+  // picker that is on this same screen.
+  app.expectNo(tr.hermesTestUnreachable())
+
+  state = .unreachable
+  app.tap(tr.hermesTestLabel())
+  await app.idle()
+  app.expect(tr.hermesTestUnreachable())
+  app.expectNo(tr.hermesTestRefused())
+
+  state = .busy
+  app.tap(tr.hermesTestLabel())
+  await app.idle()
+  app.expect(tr.hermesTestBusy())
+}
+
+test "the hub's Test and the Hermes Test do not read each other's answer" {
+  // One shared state would make a working hub paint the Hermes line green. The
+  // two questions have two endpoints and two lifetimes; the answers must too.
+  let doc = config.decode(r#"{"hermes":{"url":"http://127.0.0.1:9119","token":"ht","auth":"token"},"hub":{"url":"http://127.0.0.1:7799","token":"h"}}"#).doc
+  let app = mount(views.SettingsPane(doc, source: "file", problem: "") {
+    prober: (_, _) => .ok(count: 12)
+    hermesProber: (_, _) => .unreachable
+    saver: (_) => {}
+  })
+  await app.idle()
+  app.tap(tr.testLabel())
+  await app.idle()
+  // The hub answered…
+  app.expect(tr.testOk(count: "12"))
+  // …and the Hermes line still owes its own sentence.
+  app.expectNo(tr.hermesTestUnreachable())
+  app.tap(tr.hermesTestLabel())
+  await app.idle()
+  app.expect(tr.hermesTestUnreachable())
+  // The hub's line is unchanged by the Hermes press.
+  app.expect(tr.testOk(count: "12"))
+}
+
+test "the Hermes Test sends the address as typed, and an empty address sends nothing" {
+  var asked: [string] = []
+  let doc = config.decode(r#"{"hermes":{"url":" http://127.0.0.1:9120 ","token":"ht","auth":"token"},"hub":{}}"#).doc
+  let app = mount(views.SettingsPane(doc, source: "file", problem: "") {
+    prober: (_, _) => .ok(count: 1)
+    hermesProber: (url, _) => { asked = asked + [url]; return .ok(count: 0) }
+    saver: (_) => {}
+  })
+  await app.idle()
+  app.tap(tr.hermesTestLabel())
+  await app.idle()
+  // Trimmed, and the address the fields hold — not a loopback default.
+  expect(asked == ["http://127.0.0.1:9120"])
 }
 
 test "switching to account and password swaps the fields, and the save writes that mode" {
