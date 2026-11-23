@@ -17,8 +17,10 @@ This probe compiles the real store.c three ways and runs it:
 
 For macOS it also saves a document and reads it back, so the checks cover the
 write that was refused: the file lands at that path, mode 0600, directory 0700,
-load() returns what was saved, and a plain fopen of the same path (what roostd
-does) sees the same bytes. The header it compiles against is asuka's own
+load() returns what was saved, and roostd's actual Go config reader accepts it.
+On Darwin the Go reader resolves its default path; other hosts inject the
+macOS path into LoadConfigFrom (not a claim of native macOS validation).
+The header it compiles against is asuka's own
 (generated into ~/.cache/asuka by a build), so the declarations are the real
 ones; only the codec's functions (asuka_sprintf, asuka_writer_*, …) are stubbed,
 because this probe is about the path, not the wire.
@@ -39,6 +41,7 @@ ASUKA_INCLUDE at the directories holding asuka.h and asuka_desktop.h).
 import argparse
 import glob
 import os
+import platform
 from pathlib import Path
 import shutil
 import subprocess
@@ -48,6 +51,38 @@ import tempfile
 REPO = Path(__file__).resolve().parent.parent.parent
 STORE_C = REPO / "app/store/desktop/store.c"
 CONFIG_GO = REPO / "internal/hermes/config.go"
+
+READER_GO = r'''
+package main
+
+import (
+    "fmt"
+    "os"
+    "runtime"
+    "github.com/vst93/roost/internal/hermes"
+)
+
+func main() {
+    var cfg hermes.Config
+    var err error
+    if runtime.GOOS == "darwin" {
+        cfg, err = hermes.LoadConfig("", "")
+    } else {
+        cfg, err = hermes.LoadConfigFrom("", "", nil, os.Args[1])
+    }
+    if err != nil {
+        fmt.Fprintln(os.Stderr, err)
+        os.Exit(1)
+    }
+    if cfg.SettingsPath != os.Args[1] || cfg.URL != "http://127.0.0.1:9119" ||
+        cfg.Token != "probe-token" || cfg.TokenSource != "settings " + os.Args[1] {
+        fmt.Fprintln(os.Stderr, "settings path or fixture fields differ")
+        os.Exit(1)
+    }
+    fmt.Printf("GO_READER=PASS os=%s path=%s url=%s token=fixture-match\n",
+        runtime.GOOS, cfg.SettingsPath, cfg.URL)
+}
+'''
 
 # The stub half: asuka's codec's functions, from asuka_desktop.h's own
 # declarations (asuka_strdup, asuka_sprintf, asuka_writer_put/u8/free,
@@ -156,9 +191,9 @@ int main(int argc, char **argv) {
 	printf("STORE_PATH=%s\n", st->vt->path(st, &e));
 	char *back = st->vt->load(st, &e);
 	printf("LOAD=%s\n", back ? back : "(null)");
-	if (back && strcmp(back, argv[2]) != 0) return 1;
+	if (!back || strcmp(back, argv[2]) != 0) return 1;
 	free(back);
-	/* A second reader of the very same file — what roostd does with it. */
+	/* A separate C disk read; the Go reader is exercised by Python below. */
 	FILE *f = fopen(path, "rb");
 	if (!f) {
 		fprintf(stderr, "DISK_FAILED\n");
@@ -227,6 +262,8 @@ def build_and_run(cc, includes, defines, workdir, home, xdg, expected, text, sho
     tag = "-".join(defines) or "default"
     exe = workdir / f"harness-{tag}"
     cmd = [cc, "-std=gnu17", "-Wall", "-Wextra", "-Werror", "-g"]
+    if not defines:
+        cmd.append("-U__APPLE__")  # Linux/control branches also run on a Mac.
     cmd += [f"-D{d}" for d in defines]
     cmd += [f"-I{workdir}", f"-I{REPO / 'app/store/desktop'}"]
     cmd += [f"-I{d}" for d in includes]
@@ -270,6 +307,34 @@ def roostd_rule():
                 darwin = "Library/Application Support"
                 break
     return rel, darwin
+
+
+def check_go_reader(checks, workdir, home, path, text):
+    # The helper must live inside the module to import internal/hermes. Build
+    # with the real HOME/cache, then isolate only its runtime environment.
+    with tempfile.TemporaryDirectory(prefix=".store-reader-", dir=REPO) as source_dir:
+        source = Path(source_dir) / "main.go"
+        source.write_text(READER_GO, encoding="utf-8")
+        exe = workdir / "go-reader"
+        built = subprocess.run(["go", "build", "-o", str(exe), str(source)],
+                               cwd=REPO, capture_output=True, text=True)
+    if not checks.check("roostd: real Go config reader builds", built.returncode == 0,
+                        built.stderr.strip()):
+        return
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ROOST_HERMES_")}
+    env["HOME"] = str(home)
+    env["XDG_CONFIG_HOME"] = str(workdir / "ignored-xdg")
+    def read():
+        return subprocess.run([str(exe), str(path)], env=env, capture_output=True, text=True)
+    result = read()
+    checks.check("roostd: Go loader reads the C-saved document", result.returncode == 0,
+                 (result.stdout + result.stderr).strip())
+    path.write_text("{broken-json", encoding="utf-8")
+    try:
+        rejected = read()
+        checks.check("CONTROL: Go loader rejects corrupt settings", rejected.returncode != 0)
+    finally:
+        path.write_text(text, encoding="utf-8")
 
 
 def main():
@@ -317,7 +382,10 @@ def main():
     home = workdir / "home-mac"
     home.mkdir()
     mac_path = home / "Library/Application Support/roost/settings.json"
-    run, err = build_and_run(cc, includes, ["__APPLE__"], workdir, home, None, mac_path, text, show)
+    print(f"host: {platform.system()}; native macOS default-path check: {platform.system() == 'Darwin'}")
+    print(f"BEFORE path={mac_path} exists={mac_path.exists()}")
+    run, err = build_and_run(cc, includes, ["__APPLE__"], workdir, home,
+                            workdir / "ignored-xdg", mac_path, text, show)
     if run is None:
         print(f"store-path: the __APPLE__ branch does not compile:\n{err}", file=sys.stderr)
         return 1
@@ -332,9 +400,12 @@ def main():
         if (home / "Library/Application Support/roost").is_dir() else "missing"
     checks.check("macOS: the directory was created 0700", dir_mode == "0o700", f"mode {dir_mode}")
     checks.check("macOS: load() returns what was saved", dir_has(run.stdout, f"LOAD={text}"))
-    checks.check("macOS: a second reader (roostd's fopen) sees the same bytes",
+    checks.check("macOS: a separate C disk read sees the same bytes",
                  dir_has(run.stdout, f"DISK={text}"))
     checks.check("macOS: path() is the settings file itself", dir_has(run.stdout, f"STORE_PATH={mac_path}"))
+    if mac_path.is_file():
+        print(f"AFTER path={mac_path} mode={oct(mac_path.stat().st_mode & 0o777)} content={mac_path.read_text()}")
+        check_go_reader(checks, workdir, home, mac_path, text)
 
     # ---- Linux, both shapes -------------------------------------------------
     xdg = workdir / "xdg"
@@ -344,7 +415,8 @@ def main():
     if run is None:
         print(f"store-path: the Linux branch does not compile:\n{err}", file=sys.stderr)
         return 1
-    checks.check("Linux: $XDG_CONFIG_HOME/roost/settings.json", dir_has(run.stdout, f"PATH={xdg_path}"))
+    checks.check("Linux: $XDG_CONFIG_HOME/roost/settings.json",
+                 run.returncode == 0 and dir_has(run.stdout, f"PATH={xdg_path}"))
 
     noxdg_home = workdir / "home-linux2"
     noxdg_home.mkdir()
@@ -354,7 +426,7 @@ def main():
         print(f"store-path: the Linux branch does not compile:\n{err}", file=sys.stderr)
         return 1
     checks.check("Linux: $HOME/.config/roost/settings.json when XDG is unset",
-                 dir_has(run.stdout, f"PATH={linux_path}"))
+                 run.returncode == 0 and dir_has(run.stdout, f"PATH={linux_path}"))
 
     # ---- CONTROL: what macOS ran before the fix -----------------------------
     # Same store.c, the __APPLE__ branch compiled out: the #else (Linux) rule is
@@ -368,12 +440,14 @@ def main():
         return 1
     control_path = control_home / ".config/roost/settings.json"
     checks.check("CONTROL: without the branch, macOS wrote $HOME/.config (the bug)",
-                 control_path.is_file() and not (control_home / "Library").exists(),
+                 run.returncode == 0 and control_path.is_file() and not (control_home / "Library").exists(),
                  "the old code wrote nothing under Library/ — that is the path the person hit")
     mac_if_unchanged = control_home / "Library/Application Support/roost/settings.json"
     checks.check("CONTROL: the same run with the branch gives a different path — the branch decides",
                  control_path != mac_if_unchanged and not mac_if_unchanged.is_file(),
                  f"control wrote {control_path};")
+    if control_path.is_file():
+        print(f"OLD_BRANCH path={control_path} content={control_path.read_text()}")
 
     # ---- the other side of the pair: what roostd reads ----------------------
     rel, darwin = roostd_rule()

@@ -1,0 +1,62 @@
+name: native
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install the pinned desktop CLI
+        run: ASUKA_CLI_GOPROXY="$(go env GOPROXY)" ./scripts/asuka-cli.sh
+      - name: Compile native C and reject the socket regression
+        run: |
+          set -o pipefail
+          ASUKA_BIN="$HOME/go/bin/asuka" scripts/smoke/c-gate.sh --control 2>&1 | tee native-linux.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-linux-${{ github.sha }}
+          path: |
+            native-linux.log
+            /tmp/roost-cgate-build.log
+            /tmp/roost-cgate-control.log
+
+  macos-settings:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Save with native macOS C and read with roostd's Go loader
+        run: |
+          set -o pipefail
+          ver=$(sed -n 's/^VER="\(.*\)"/\1/p' scripts/asuka-cli.sh)
+          go mod download "github.com/egoist/asuka@$ver"
+          src="$(go env GOMODCACHE)/github.com/egoist/asuka@$ver"
+          ASUKA_INCLUDE="$src/core/include:$src/platform/desktop/include" \
+            python3 scripts/smoke/store-path.py 2>&1 | tee native-macos.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-macos-${{ github.sha }}
+          path: native-macos.log
