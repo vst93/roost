@@ -41,7 +41,8 @@ Usage:
   python3 scripts/smoke/asuka-wasm-json.py --baseline /tmp/asuka-v0210/asuka
         # build with both and require the newer one to answer what the older does
 
-Needs zig (ZIG_DIR or on PATH) and playwright's chromium. Exit 0 only when every
+Needs zig (ZIG_DIR or on PATH) and playwright's chromium. Exit 2 when a required
+tool is missing or --pin-only cannot establish the installed version. Exit 0 only when every
 line of the app's answer is the correct one.
 """
 import argparse
@@ -220,34 +221,34 @@ def main():
             Path(os.environ.get('GOBIN', str(Path.home() / 'go' / 'bin'))) / 'asuka-web')
         args.cli = candidate
 
+    for name, cli in [('cli', args.cli), ('baseline', args.baseline if not args.pin_only else '')]:
+        if cli and (not Path(cli).is_file() or not os.access(cli, os.X_OK)):
+            print('ASUKA_WASM_JSON=INCONCLUSIVE  {0} is not executable: {1}'.format(name, cli))
+            return 2
+
     if args.pin_only:
-        got = binary_version(args.cli) if Path(args.cli).exists() else ''
+        got = binary_version(args.cli)
         # `(devel)` is what `go install ./cmd/asuka` stamps when the CLI was built
         # from a copied module directory (scripts/asuka-cli.sh does exactly that
         # to apply its v0.1.x patch). It says nothing about which version the
-        # source was, so it is not a failure — the probe below is what decides.
+        # source was: pin-only cannot certify it; the runtime probe decides.
         if got and got != '(devel)' and got != pin:
             print('ASUKA_WASM_JSON=FAIL  {0} carries {1!r}, the pin is {2!r}'.format(
                 args.cli, got, pin))
             return 1
-        if got == '(devel)':
-            print('pin: {0} was built from a local copy, so it cannot name its version; '
+        if not got or got == '(devel)':
+            print('ASUKA_WASM_JSON=INCONCLUSIVE  {0} cannot name its module version; '
                   'run without --pin-only to check what it actually answers'.format(args.cli))
-            return 0
+            return 2
         print('ASUKA_WASM_JSON=PASS  the pinned CLI is the one installed')
-        return 0
-
-    if not Path(args.cli).exists():
-        print('ASUKA_WASM_JSON=SKIP  no web CLI at {0}\n'
-              '  ./scripts/asuka-cli.sh {1} --as asuka-web'.format(args.cli, pin))
         return 0
 
     zig = os.environ.get('ZIG_DIR', '/home/tar/opt/zig-0.17.1')
     if not Path(zig, 'zig').exists():
         found = shutil.which('zig')
         if not found:
-            print('ASUKA_WASM_JSON=SKIP  no zig (set ZIG_DIR or put zig on PATH)')
-            return 0
+            print('ASUKA_WASM_JSON=INCONCLUSIVE  no zig (set ZIG_DIR or put zig on PATH)')
+            return 2
         zig = str(Path(found).parent)
 
     work = Path(tempfile.mkdtemp(prefix='roost-wasmjson-'))
