@@ -41,7 +41,14 @@ fn workingWindow() -> float = 900.0
 
 struct HermesRow {
   id: string = ""
-  title: string = ""
+  // Nullable on purpose: the service writes `"title": null` for a conversation it
+  // has not titled yet (measured on a real 0.23.3 — the title is generated after
+  // the first turn, so a session created seconds ago has none). Declared as a
+  // plain string, one untitled row made the *whole* list fail to decode and the
+  // section said "The hub returned an invalid session list" about a service
+  // answering correctly — which also hid this round's search box's results
+  // (docs/M226-D4.md §3).
+  title: string? = none
   cwd: string = ""
   message_count: int = 0
   started_at: float = 0
@@ -120,7 +127,11 @@ pub fn hermesRows(body: string, now: float) throws -> [Session] {
   var out: [Session] = []
   for r in got {
     if r.archived || r.id.isEmpty() { continue }
-    out.push(Session(id: r.id, agent: "hermes", title: r.title, cwd: r.cwd,
+    // An untitled conversation is named by its own id rather than by an empty
+    // string: a blank row is a row a person cannot tell from an empty space.
+    let title = (r.title ?? "").trim()
+    out.push(Session(id: r.id, agent: "hermes",
+                     title: if title.isEmpty() { r.id } else { title }, cwd: r.cwd,
                      message_count: r.message_count, updated_at: none,
                      status: hermesStatus(r, now)))
   }
@@ -982,6 +993,28 @@ test "the nulls a real service writes are not a failed list" {
   // And the same three fields present with values still say what they say.
   let done = try hermesRows(r#"{"sessions":[{"id":"s2","end_reason":"completed","ended":true,"ended_at":900}]}"#, 1000.0)
   expect(done[0].status == "done")
+}
+
+test "a conversation the service has not titled yet is still a row" {
+  // Measured on a real 0.23.3 (docs/M226-D4.md §3): the title is generated after
+  // the first turn, so a session created seconds ago carries `"title": null`.
+  // A non-optional `title` made the whole list fail to decode — the section then
+  // said "The hub returned an invalid session list" about a service answering
+  // correctly, and its search box's results were hidden behind that sentence.
+  let body = r#"{"sessions":[{"id":"s1","title":null,"cwd":"/w","message_count":2,"last_activity_at":999}]}"#
+  let rows = try hermesRows(body, 1000.0)
+  expect(rows.count() == 1)
+  // Named by its own id: a blank row is one a person cannot tell from an empty
+  // space, and "" is not a name the service gave it.
+  expect(rows[0].title == "s1")
+  // An untitled *and* untimestamped row is still a row, and still not "done".
+  let bare = try hermesRows(r#"{"sessions":[{"id":"s2","title":"","message_count":1}]}"#, 5000.0)
+  expect(bare.count() == 1)
+  expect(bare[0].title == "s2")
+  expect(bare[0].status == "unknown")
+  // A titled one keeps its own title.
+  let named = try hermesRows(r#"{"sessions":[{"id":"s3","title":"deploy the staging build"}]}"#, 1000.0)
+  expect(named[0].title == "deploy the staging build")
 }
 
 test "a session untouched for longer than the window is not working" {
