@@ -241,6 +241,8 @@ roost/
 
 ## 10. 实施进度（每段都已 push，判据均为协调方自己复跑）
 
+M233-A4（2026-11-24，`f0c60b5`）：定位完整 Web 构建 `signal: killed` 的根因是 `/tmp` 为 tmpfs 且 99% 满（OOM killer 杀 `zig cc`），清残留后 v0.2.10 与 v0.2.12 **均真构建成功**；新增 `scripts/smoke/web-list-rows.py` 用真产物+真 hub+真 Chromium 量行数——v0.2.10 **100/100 标题上屏**，v0.2.12 撞 `s.id.isEmpty()` 守卫报「无效会话列表」，**Web 维持钉 v0.2.10**（这次是真产物取证）；桌面 v0.2.12 `build -p linux` + `dev --once` 与 C 门禁全绿；证据见 [M233-A4](M233-A4.md)。
+
 M232-A3（2026-11-23，`6fd65ce`；CI 门禁见 `git log -1 --format=%h --grep=M232-A3`）：修复 Web v0.2.10 的 16 个共享源码编译错误；两版 check 通过、桌面 157 tests、回答校验 7 tests、Go 门禁全绿；桌面 build/dev 与 C 变体全绿；wasm v0.2.12 仍复现，保持钉版；完整 Web 构建两次 signal: killed，CI exit 143，尚未收口；证据见 [M232-A3](M232-A3.md)。
 
 M230-F6（2026-11-23，`3661829`；门禁见 `git log -1 --format=%h --grep=M230-F6`）：Asuka 双版本安装改为隔离编译，安装 Web CLI 保留桌面 SHA256；macOS 原生 CI `45191499031` 保存 0600、Go 默认路径读取通过；v0.2.12 wasm 真构建仍隔行空白，Web 保持 v0.2.10。证据与门禁结果见 [M230-F6](M230-F6.md)。
