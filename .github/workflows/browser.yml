@@ -83,6 +83,15 @@ jobs:
           sha256sum --check /tmp/roost-desktop-cli.sha256
           test -x "$HOME/go/bin/asuka-web"
 
+      # Shared desktop protocol code must also work with the pinned web CLI.
+      # Exercise JSON validation/escaping and create-response event counting;
+      # a successful wasm build alone cannot verify these wire semantics.
+      - name: Shared protocol rules on the pinned web CLI
+        run: |
+          "$HOME/go/bin/asuka-web" check app
+          "$HOME/go/bin/asuka-web" test app/localwait
+          "$HOME/go/bin/asuka-web" test app/newchat
+
       # The web build compiles C for wasm32, which needs Zig. The runner has no
       # zig; the app's web bundle is built with ASUKA_CC=zig, so install the
       # release the CLI's docs name.
