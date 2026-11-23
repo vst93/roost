@@ -18,6 +18,12 @@
 #   scripts/smoke/c-gate.sh              # the gate: build the app's C
 #   scripts/smoke/c-gate.sh --control    # + inject the use-after-free, must fail
 #   ASUKA_BIN=/path/to/asuka scripts/smoke/c-gate.sh
+#
+# The last step is the macOS half of the same gap (docs/M227-D1.md):
+# `asuka build -p linux` never preprocesses the `__APPLE__` branch, so a macOS
+# path bug compiles nowhere here. scripts/smoke/store-path.py builds that branch
+# and runs it; if it cannot (no asuka headers in ~/.cache/asuka), this says so
+# rather than passing quietly.
 set -uo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -117,5 +123,16 @@ PY
 		fail=1
 	fi
 fi
+
+# The macOS branch the Linux build never sees: where settings.json goes, on all
+# three platforms (docs/M227-D1.md). SKIP is not a pass — a checkout without
+# asuka headers cannot vouch for the macOS path, so the gate says which it was.
+python3 "$repo/scripts/smoke/store-path.py"
+case $? in
+0) echo "C_GATE_MACOS_PATH=PASS (the __APPLE__ branch writes where roostd reads)" ;;
+2) echo "C_GATE_MACOS_PATH=FAIL (store-path.py could not run: no asuka headers —" \
+        "the macOS path is not vouched for)" >&2; fail=1 ;;
+*) echo "C_GATE_MACOS_PATH=FAIL (store-path.py: a settings path is wrong)" >&2; fail=1 ;;
+esac
 
 exit "$fail"
