@@ -58,8 +58,55 @@ stop = local.stop
 free_port = local.free_port
 line_with = local.line_with
 line_with_title = local.line_with_title
+title_words = local.title_words
 line_without_spaces = local.line_without_spaces
 text_of = local.text_of
+
+
+RECORDER = r'''
+# A recording pass-through in front of the isolated service, for one reason: the
+# service does not log its requests, and "the query that was typed is the query
+# that was sent" has to be a fact rather than an inference from the answer. It is
+# a fixture of this probe's own (loopback, its own port, forwards to the port it
+# was given) — the window is pointed at it, nothing on this machine is proxied and
+# no proxy variable is set in any environment (D0 rule 2).
+import http.server, json, sys, urllib.error, urllib.request
+
+UPSTREAM = int(sys.argv[1])
+RECORD = sys.argv[2]
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+
+    def do_GET(self):
+        with open(RECORD, 'a') as log:
+            log.write(json.dumps({'method': 'GET', 'path': self.path}) + '\n')
+        request = urllib.request.Request('http://127.0.0.1:%d%s' % (UPSTREAM, self.path),
+                                         headers={k: v for k, v in self.headers.items()
+                                                  if k.lower() not in ('host', 'connection')})
+        try:
+            with urllib.request.urlopen(request, timeout=30) as r:
+                body, status = r.read(), r.status
+                kind = r.headers.get('Content-Type', 'application/json')
+        except urllib.error.HTTPError as e:
+            body, status, kind = e.read(), e.code, 'application/json'
+        except Exception as e:  # the upstream is not there: say so, do not hang
+            body, status, kind = json.dumps({'error': str(e)}).encode(), 502, 'application/json'
+        self.send_response(status)
+        self.send_header('Content-Type', kind)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+print(server.server_address[1], flush=True)
+server.serve_forever()
+'''
 
 
 class Probe(local.Probe):
@@ -72,6 +119,28 @@ class Probe(local.Probe):
         headers = {} if token is None else {'X-Hermes-Session-Token': token}
         with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=15) as r:
             return json.loads(r.read().decode())
+
+    def read_crop(self, name, box, psm='7'):
+        """One region of the window, OCR'd on its own.
+
+        `words()` bands a whole column and thresholds at 25% because the section
+        headers are faint steps of the palette; a text *field* is the other way
+        round — light text on a dark inset — and that same threshold loses it
+        (measured: the typed word was in the field and read back as nothing).
+        A targeted crop at 5x with no threshold is what reads a field.
+        """
+        wid = self.window()
+        if not wid:
+            return ''
+        path = self.out / (name + '.png')
+        run(['import', '-window', wid, str(path)], timeout=40)
+        piece = self.out / (name + '.crop.png')
+        x, y, w, h = box
+        run(['magick', str(path), '-crop', '%dx%d+%d+%d' % (w, h, x, y), '+repage',
+             '-colorspace', 'Gray', '-resize', '500%', str(piece)], timeout=90)
+        raw = run(['tesseract', str(piece), 'stdout', '-l', 'eng', '--psm', psm], timeout=90)
+        (self.out / (name + '.txt')).write_text(raw)
+        return raw
 
     def locate_box(self, words):
         """The search field and its button, from OCR.
@@ -235,11 +304,24 @@ def main():
                   'session_id %s, snippet %r' % (hits[0]['session_id'], snippet[:70]))
         (out / 'search.json').write_text(json.dumps(answer, indent=2))
 
+        # ---- a recording pass-through, so "what was sent" is a fact ----
+        recorder = out / 'recorder.py'
+        recorder.write_text(RECORDER)
+        calls = out / 'calls.jsonl'
+        calls.write_text('')
+        rec = subprocess.Popen([sys.executable, str(recorder), str(port), str(calls)],
+                               env=probe.env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                               text=True, start_new_session=True)
+        probe.procs.append((rec, (out / 'recorder.log').open('w')))
+        rec_port = int(rec.stdout.readline().strip())
+        probe.log('a recording pass-through answers in front of the service',
+                  'window reads %d, which forwards to %d' % (rec_port, port))
+
         # ---- a dead hub, and a display ----
         with socket.socket() as s:
             s.bind(('127.0.0.1', 0))
             dead_port = s.getsockname()[1]
-        settings = {'hermes': {'url': 'http://127.0.0.1:%d' % port, 'token': probe.token,
+        settings = {'hermes': {'url': 'http://127.0.0.1:%d' % rec_port, 'token': probe.token,
                                'auth': 'token'},
                     'hub': {'url': 'http://127.0.0.1:%d' % dead_port, 'token': 'no-hub'},
                     'ui': {'theme': 'black', 'language': 'en'}}
@@ -303,17 +385,47 @@ def main():
                   'field y %r, button at %r' % (field['y'], (button['x'], button['y'])))
 
         # ---- 2-3. type the word, press Search, read the answer ----
-        run(['xdotool', 'mousemove', str(field['x'] + 40),
-             str(field['y'] + field['h'] // 2), 'click', '1'], timeout=20)
-        time.sleep(.5)
+        #
+        # The click is aimed at the *window*, not at the display: a bare
+        # `mousemove x y` lands wherever the pointer happens to be on a screen
+        # that also holds the window manager's decorations, and the field then
+        # never takes the keys (measured: the typed word was on no screen at all
+        # while the window looked right — the same reason desktop-search.py's own
+        # `click` targets the window).
+        def click(x, y):
+            run(['xdotool', 'mousemove', '--window', probe.window(), str(x), str(y)], timeout=20)
+            time.sleep(.2)
+            run(['xdotool', 'click', '1'], timeout=20)
+
+        click(field['x'] + 40, field['y'] + field['h'] // 2)
+        time.sleep(.6)
         run(['xdotool', 'type', '--delay', '30', codeword], timeout=40)
-        time.sleep(.5)
+        time.sleep(.8)
+        # The word is in the field before the press: a criterion about "the query
+        # that was typed" has to start with the query being typed, and a keystroke
+        # that went to the window instead of the field would otherwise look like a
+        # search that answered nothing.
+        #
+        # Read from a crop of the field itself, and matched on the word's letters
+        # only: the field draws light text on a dark inset, and the column reader's
+        # 25% threshold is for the faint section headers, not for this (measured:
+        # the word was in the field and the banded reader returned nothing). The
+        # tail of the word is hex, which tesseract reads as letters — so the
+        # criterion is the letters-only prefix, which is the part a person typed.
+        typed = re.sub(r'\s+', '', probe.read_crop('typed', (max(field['x'] - 20, 0),
+                                                             field['y'] - 6,
+                                                             field['w'] + 30,
+                                                             field['h'] + 12))).lower()
+        head = re.sub(r'[^a-z]', '', codeword)[:9]
+        if head not in typed:
+            probe.fail('the query lands in the box',
+                       'the field does not carry %r: %r' % (head, typed))
+        probe.log('the query lands in the box', typed[:40])
         # An OCR word's box carries x/y and the text; its width comes from the
         # word's own letters, so the press is at the word's left edge plus a few
         # points rather than at a `w` the box does not have (this probe's first
         # version asked for `button['w']` and died on a window that was right).
-        run(['xdotool', 'mousemove', str(button['x'] + 14),
-             str(button['y'] + 6), 'click', '1'], timeout=20)
+        click(button['x'] + 14, button['y'] + 6)
         time.sleep(4)
         probe.place()
         probe.to_top()
@@ -330,39 +442,82 @@ def main():
             probe.fail('the answer is the service\'s own row, by its own title',
                        'the marked conversation %r is not on screen: %r'
                        % (marked_title, lines))
-        needle = re.sub(r'\s+', '', snippet)[:40]
-        found = line_without_spaces(lines, needle)
-        if found is None:
+        #
+        # The snippet wraps across the column's width ("Remember this codeword for
+        # later:" / ">>>zebraquill…<<<. Reply with the single" / "word OK."), so it
+        # is looked for in the *column* rather than in one line — a line-at-a-time
+        # match would be a criterion about where the window wrapped, not about
+        # whether the index's sentence is on screen. The needle is the letters of
+        # the snippet's first stretch: the `>>>` markers and the hex tail are what
+        # tesseract reads as punctuation and digits.
+        needle = re.sub(r'[^a-z]', '', snippet.lower())[:28]
+        if needle not in re.sub(r'[^a-z]', '', text_of(lines)):
             probe.fail('the answer carries the service\'s own snippet',
-                       'the snippet %r is not on screen: %r' % (needle, lines))
-        probe.log('the answer is the service\'s own row and its own snippet',
-                  lines[found])
+                       'the snippet %r (as %r) is not on screen: %r'
+                       % (snippet[:50], needle, lines))
+        probe.log('the answer carries the service\'s own snippet', snippet[:60])
 
         # The request that reached the service is the word that was typed. Read from
-        # the service's own log — the pixels cannot say what was sent, and a box
+        # the recorder's own record — the pixels cannot say what was sent, and a box
         # that searched for something else would look identical on screen.
-        log = (out / 'hermes.log').read_text(errors='replace')
-        if codeword not in log:
+        #
+        # And exactly one search: a box that fired on every keystroke would send a
+        # request per letter, which the record makes visible and a screen cannot.
+        seen = [json.loads(line) for line in calls.read_text().splitlines() if line.strip()]
+        searched = [c['path'] for c in seen if '/api/sessions/search' in c['path']]
+        if len(searched) != 1:
             probe.fail('the query that was typed is the query that was sent',
-                       'the service\'s log does not carry %r: %r'
-                       % (codeword, log[-800:]))
-        probe.log('the query that was typed is the query that was sent', codeword)
+                       'the box made %d search requests: %r' % (len(searched), searched))
+        if urllib.parse.quote_plus(codeword) not in searched[0]:
+            probe.fail('the query that was typed is the query that was sent',
+                       'the request carried %r, not %r' % (searched[0], codeword))
+        # The escaped form is what the route takes (a `&` in a query must not become
+        # a second parameter), so the criterion reads the *decoded* pair rather than
+        # the raw path.
+        pairs = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(searched[0]).query))
+        if pairs.get('q') != codeword:
+            probe.fail('the query that was typed is the query that was sent',
+                       'the request decoded to q=%r, not %r' % (pairs.get('q'), codeword))
+        probe.log('the query that was typed is the query that was sent',
+                  '%s (one request, q decodes to the typed word)' % searched[0][:80])
 
         # ---- 4. a row opens that conversation, from that service ----
-        run(['xdotool', 'mousemove', '120', str(words[row]['y'] + 6), 'click', '1'],
-            timeout=20)
+        #
+        # The row's own *pixel* row, from the first word of its title: `row` above
+        # is a line index in the column's word list, and pressing at `words[row]`
+        # is pressing at the row-th word in the whole sidebar — this probe's first
+        # version did that and opened Settings (measured).
+        head = [w for w in title_words(marked_title)]
+        at = None
+        for w in words:
+            if head and head[0].lower() in w['text'].lower():
+                at = w
+                break
+        if at is None:
+            probe.fail('a row opens the conversation it names',
+                       'no word of the title %r is on screen: %r' % (marked_title, lines))
+        click(120, at['y'] + 6)
         time.sleep(4)
         probe.place()
+        # The right column only (`full_screen_words` crops past the sidebar), so
+        # what this reads is the transcript rather than the result list that is
+        # still on the left: the codeword can only be there if *that*
+        # conversation's messages were read, from *that* service, with the hub
+        # dead.
         screen = probe.full_screen_words('opened')
-        needle = (marked.get('stored') or '').strip().rsplit('_', 1)[0]
-        if not needle:
+        needle = re.sub(r'[^a-z]', '', codeword.lower())[:9]
+        if needle not in re.sub(r'[^a-z]', '', screen.lower()):
             probe.fail('a row opens the conversation it names',
-                       'the service did not name the conversation it stored')
-        if line_without_spaces(screen.splitlines(), needle) is None:
-            probe.fail('a row opens the conversation it names',
-                       'the stored id %r is not on screen with the hub still dead: %r'
+                       'the conversation\'s own text %r is not in the transcript: %r'
                        % (needle, screen[:600]))
-        probe.log('a row opens the conversation it names, with no hub', needle)
+        # …and it is a conversation, not a screen: the service keeps messages, so
+        # the transcript says how many it read.
+        if 'event' not in screen.lower():
+            probe.fail('a row opens the conversation it names',
+                       'the transcript does not say how many events it read: %r'
+                       % (screen[:400],))
+        probe.log('a row opens the conversation it names, with no hub',
+                  'the codeword and the event count are in the transcript')
 
         # ---- 5. Clear puts the section's rows back ----
         probe.to_top()
@@ -386,7 +541,7 @@ def main():
                 row_y = w['y']
         if row_y is None:
             probe.fail('Clear is on screen with the results', repr(lines))
-        run(['xdotool', 'mousemove', '330', str(row_y + 6), 'click', '1'], timeout=20)
+        click(330, row_y + 6)
         time.sleep(3)
         probe.place()
         probe.to_top()
