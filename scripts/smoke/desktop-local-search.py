@@ -360,6 +360,14 @@ def main():
             probe.fail('the Hermes section is on screen with no hub', repr(lines))
         field, button = probe.locate_box(words)
         if not field:
+            if args.control:
+                # The control build has no search bit, so there is no box: this is
+                # the criterion going red on purpose, which is what makes it a
+                # criterion about this round's work rather than about "a word that
+                # happens to be on screen".
+                print('DESKTOP_LOCAL_SEARCH_CONTROL=PASS '
+                      '(no search bit in the control build: the box never appears)', flush=True)
+                return
             probe.fail('the Hermes section has a search box, with no hub', repr(lines))
         # The section header's own *pixel* row, not the line index: the criterion is
         # about where the box is drawn in the column, and a line index compared with

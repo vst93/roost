@@ -265,14 +265,29 @@ class Probe:
         return out
 
     def full_screen_words(self, name):
-        """The whole window, for the transcript's own text (the right column)."""
+        """The whole window, for the transcript's own text (the right column).
+
+        Read twice and both answers kept: the transcript's faint id line
+        (`text3`, 12 points) is light-on-dark under the black theme and reads
+        cleanly at one scale or the other, never reliably at one. `words()` uses
+        `-threshold 25%` for the faint *section headers*; that same threshold
+        turned this line into `267123123839_08e3e4` in one run and nothing in the
+        next (docs/M224-D2.md §5's "criterion 4's faint id line reads only
+        sometimes"). Two passes, one plain and one thresholded, is the narrowest
+        fix: the criterion is about which words are on screen, not about which
+        single ImageMagick invocation reads them.
+        """
         wid = self.window()
         path = self.out / (name + '.png')
         run(['import', '-window', wid, str(path)], timeout=40)
-        cut = self.out / (name + '.big.png')
-        run(['convert', str(path), '-crop', '1500x1500+380+0', '+repage', '-resize', '200%', str(cut)],
-            timeout=90)
-        raw = run(['tesseract', str(cut), 'stdout', '-l', 'eng', '--psm', '6'], timeout=90)
+        raw = ''
+        for suffix, extra in (('.big.png', []),
+                              ('.big-thresh.png', ['-colorspace', 'Gray', '-threshold', '25%'])):
+            cut = self.out / (name + suffix)
+            run(['convert', str(path), '-crop', '1500x1500+380+0', '+repage',
+                 '-resize', '200%'] + extra + [str(cut)], timeout=90)
+            raw += run(['tesseract', str(cut), 'stdout', '-l', 'eng', '--psm', '6'],
+                       timeout=90)
         (self.out / (name + '.txt')).write_text(raw)
         return raw
 
@@ -435,6 +450,13 @@ def main():
     parser.add_argument('--output', type=Path)
     parser.add_argument('--asuka', default=os.environ.get('ASUKA_BIN', '/tmp/asuka-v0212/asuka'))
     parser.add_argument('--hermes', default=os.environ.get('HERMES_BIN', 'hermes'))
+    parser.add_argument('--hermes-home', type=Path,
+                        help='reuse a prepared data root instead of making one (a fresh '
+                             'isolated HERMES_HOME installs its own Python environment '
+                             'first: minutes, and hundreds of megabytes)')
+    parser.add_argument('--token',
+                        help='the dashboard token for the isolated instance (a fixed one '
+                             'lets a reused --hermes-home keep the environment it built)')
     parser.add_argument('--control', action='store_true',
                         help='do not draw the local sections in a copy of app/ and expect '
                              'criterion 2 to go red (the criterion has teeth)')
@@ -443,6 +465,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     repo = Path(__file__).resolve().parents[2]
     probe = Probe(out, repo, args.asuka)
+    if args.token:
+        probe.token = args.token
     global ENV
     ENV = probe.env
     hermes_proc = None
@@ -486,16 +510,22 @@ def main():
         # own Python dependencies on first start (hundreds of megabytes), and
         # /tmp here is a 7.7 GB tmpfs that another probe's leftovers can fill —
         # measured twice, as `No space left on device` during extraction.
-        disk = Path('/var/tmp') if Path('/var/tmp').is_dir() else out
-        home = disk / ('roost-d1-hermes-' + str(os.getpid()))
-        if home.exists():
-            shutil.rmtree(home)
-        home.mkdir(parents=True, exist_ok=True)
+        if args.hermes_home is not None:
+            home = args.hermes_home
+            home.mkdir(parents=True, exist_ok=True)
+            probe.reused_home = True
+        else:
+            disk = Path('/var/tmp') if Path('/var/tmp').is_dir() else out
+            home = disk / ('roost-d1-hermes-' + str(os.getpid()))
+            if home.exists():
+                shutil.rmtree(home)
+            home.mkdir(parents=True, exist_ok=True)
+            probe.reused_home = False
+            machine_config = Path.home() / '.hermes' / 'config.yaml'
+            if machine_config.is_file():
+                shutil.copy2(machine_config, home / 'config.yaml')
+                os.chmod(home / 'config.yaml', 0o600)
         probe.hermes_home = home
-        machine_config = Path.home() / '.hermes' / 'config.yaml'
-        if machine_config.is_file():
-            shutil.copy2(machine_config, home / 'config.yaml')
-            os.chmod(home / 'config.yaml', 0o600)
         port = free_port()
         hermes_env = dict(probe.env, HERMES_HOME=str(home), TMPDIR=str(home / 'tmp'),
                           HERMES_DASHBOARD_SESSION_TOKEN=probe.token)
@@ -873,8 +903,10 @@ def main():
         # The throwaway data root goes with the run: it is this probe's, it holds
         # no user history, and leaving a gigabyte of it behind is what made the
         # next run fail.
+        # A home the caller handed us is the caller's to remove: it is the whole
+        # point of `--hermes-home` that the next run does not pay for it again.
         home = getattr(probe, 'hermes_home', None)
-        if home is not None and home.is_dir():
+        if home is not None and home.is_dir() and not getattr(probe, 'reused_home', False):
             shutil.rmtree(home, ignore_errors=True)
 
 
