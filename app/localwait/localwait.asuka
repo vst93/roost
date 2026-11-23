@@ -208,12 +208,12 @@ pub fn liveWord(live: [LiveRow], stored: string) -> string {
 ///
 /// `body` is JSON text the window built by encoding (`{"choice": …}` or
 /// `{"answers": {qid: …}}`, the same two bodies the hub's route takes), parsed
-/// here and re-encoded as the result: a body can never be spliced into a frame as
-/// a half-written string.
+/// here as a complete object before wrapping it. Dynamic ids are JSON encoded.
 pub fn answerFrame(callID: string, requestID: string, body: string) throws -> string {
-  let result = try json.parse(if body.trim().isEmpty() { "\{}" } else { body.trim() })
-  return json.encode(AnswerFrame(jsonrpc: "2.0", id: callID, method: "request.answer",
-    params: AnswerParams(id: requestID, result: result)))
+  let result = try checkedAnswer(body)
+  return r#"{"jsonrpc":"2.0","id":"# + json.encode(callID) +
+    r#","method":"request.answer","params":{"id":"# + json.encode(requestID) +
+    r#","result":"# + result + "}}"
 }
 
 /// The body an approval's pressed label becomes: `{"choice": "<label>"}`.
@@ -225,16 +225,19 @@ pub fn answersBody(map: string) -> string {
   return r#"{"answers":"# + quoted + "}"
 }
 
-struct AnswerFrame {
-  jsonrpc: string
-  id: string
-  method: string
-  params: AnswerParams
+// v0.2.10 has typed JSON decoding but no json.Value. Decode the documented
+// answer fields to validate the entire object, then preserve it verbatim so
+// absent fields stay absent and clarify question ids survive unchanged.
+struct AnswerBody {
+  choice: string? = none
+  value: string? = none
+  answers: [string: string]? = none
 }
 
-struct AnswerParams {
-  id: string
-  result: json.Value
+pub fn checkedAnswer(body: string) throws -> string {
+  let text = if body.trim().isEmpty() { r#"{}"# } else { body.trim() }
+  let checked = try json.decode<AnswerBody>(text)
+  return text
 }
 
 struct ChoiceBody { choice: string }
@@ -337,3 +340,21 @@ test "an answer is `request.answer` with the frame id echoed" {
   // An empty body is still a body.
   expect(try answerFrame(callID: "c", requestID: "r", body: "").contains(r#""result":{}"#))
 }
+
+test "answer objects reject malformed JSON before reaching a socket" {
+  expect(try? checkedAnswer("not json") == none)
+  expect(try? checkedAnswer(r#"{},"id":"injected""#) == none)
+  expect(try? checkedAnswer("[]") == none)
+  expect(try? checkedAnswer("null") == none)
+  expect(try? checkedAnswer(r#"{"answers":{"q1":123}}"#) == none)
+  let body = r#"{"answers":{"question\"\n":"a\\b\"c"}}"#
+  let frame = try answerFrame(callID: "call\"\n", requestID: "req\\id", body: body)
+  let decoded = try json.decode<CheckedFrame>(frame)
+  expect(decoded.id == "call\"\n")
+  expect(decoded.params.id == "req\\id")
+  let answers = decoded.params.result.answers ?? [:]
+  expect(answers["question\"\n"] == "a\\b\"c")
+}
+
+struct CheckedFrame { id: string; params: CheckedParams }
+struct CheckedParams { id: string; result: AnswerBody }

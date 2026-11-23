@@ -114,7 +114,9 @@ pub struct Created {
   // and the pane re-reads it (app/transcript's task).
   events: int = 0
 }
-struct CreatePage { session_id: string?; events: [json.Value]? }
+// Only the number of event objects is needed; their fields belong to transcript.
+struct CreatedEvent {}
+struct CreatePage { session_id: string?; events: [CreatedEvent]? }
 
 pub fn created(body: string) throws -> Created {
   var page = CreatePage(session_id: none, events: none)

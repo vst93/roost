@@ -243,7 +243,6 @@ struct CapabilitiesFrame { jsonrpc: string; id: string; method: string; params: 
 struct Frame {
   id: string? = none
   method: string? = none
-  result: json.Value? = none
   error: FrameError? = none
   params: FrameParams? = none
 }
@@ -256,7 +255,6 @@ struct FrameError {
 struct FrameParams {
   type: string = ""
   session_id: string = ""
-  payload: json.Value? = none
 }
 
 /// The event type that ends a turn, from the gateway's own vocabulary. The
@@ -678,12 +676,12 @@ pub struct Turn {
 /// One turn at a time per window: two sockets would leave this holding one and
 /// silently answering into the wrong one, so `submitTurn` refuses to start while
 /// this is set (`tr.askBusy()`).
-var turnSocket: websocket.WebSocket? = none
+state turnSocket: websocket.WebSocket? = none
 
 /// Whether a local turn is on the wire right now. A flag of its own because a
 /// socket is not comparable (`turnSocket != none` is a constraint error), and
 /// this is the one fact `submitTurn` asks before it opens a second one.
-var turnRunning = false
+state turnRunning = false
 
 /// Whether a local turn is on the wire right now.
 pub fn turnBusy() -> bool = turnRunning
@@ -894,11 +892,10 @@ pub fn answerable(r: approve.Request) -> bool {
 /// The frame that answers a server request: `{jsonrpc,id,result}` with the frame
 /// id echoed verbatim. `body` is JSON text this window built by encoding (`{}`,
 /// `{"choice": …}`, `{"answers": …}`, `{"value": …}`); it is parsed and
-/// re-encoded as the result, so a body can never be spliced into a frame as a
-/// half-written string.
+/// validated as a complete object before wrapping it; ids are JSON encoded.
 pub fn resultFrame(id: string, body: string) throws -> string {
-  let result = try json.parse(if body.trim().isEmpty() { "\{}" } else { body.trim() })
-  return json.encode(ResultFrame(jsonrpc: "2.0", id: id, result: result))
+  let result = try localwait.checkedAnswer(body)
+  return r#"{"jsonrpc":"2.0","id":"# + json.encode(id) + r#","result":"# + result + "}"
 }
 
 /// The frame that refuses a request this window cannot answer: an error result,
@@ -943,16 +940,6 @@ struct AskQuestion {
   question: string? = none
   choices: [string]? = none
   multi_select: bool? = none
-}
-
-/// The two frames above, written by `json.encode` instead of built by hand: a
-/// JSON string made by adding quotes together is a frame with a typo in it the
-/// day a prompt carries a brace (`'{' in a string is an interpolation in this
-/// language, which is how the first version of this file failed to parse).
-struct ResultFrame {
-  jsonrpc: string
-  id: string
-  result: json.Value
 }
 
 struct DeclineFrame {

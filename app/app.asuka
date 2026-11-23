@@ -2205,7 +2205,7 @@ test "a two-question clarify or a sudo prompt is not one tap: the row says to an
   other.expect(tr.needsYouOpen())
 }
 
-test "a one-question clarify's labels are one press, and the press is a `{qid: label}` body" {
+test "a one-question clarify's labels are one press, and the press carries a question-id answer map" {
   // The common clarify: one question, one answer from the service's own labels.
   // The row draws them (so answering never starts by opening the conversation)
   // and sends the *clarify* body — `{"answers": {qid: label}}` — on the clarify
