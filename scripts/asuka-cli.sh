@@ -13,7 +13,7 @@
 #   ASUKA_CLI_GOPROXY="$(go env GOPROXY)" ./scripts/asuka-cli.sh   # cold cache (CI)
 #
 # Two CLIs coexist on purpose (docs/M185-A7.md): the web build needs v0.2.10,
-# because v0.2.11 and later mishandle a list of structs in the wasm backend and
+# because v0.2.12 mishandles a list of structs in the wasm backend and
 # every second row of the hub's session list reads as blank. `--as NAME` installs
 # under a second name so one GOBIN can hold both:
 #
@@ -139,12 +139,11 @@ fi
 # price is that asuka's own build deps (x/sys, x/tools) have to be in the module
 # cache already — the `go mod download` above brings the module, not its deps, so
 # a cold machine passes ASUKA_CLI_GOPROXY and lets this step resolve them.
+# Build in isolation: go install always names its output `asuka`. Installing
+# there first and then renaming it to asuka-web would destroy the desktop CLI.
+# A failed build must also leave either installed version intact.
+GOPROXY="$GOPROXY_FOR_FETCH" GOFLAGS=-mod=mod GOBIN="$work/bin" go install ./cmd/asuka
 mkdir -p "$GOBIN"
-GOPROXY="$GOPROXY_FOR_FETCH" GOFLAGS=-mod=mod GOBIN="$GOBIN" go install ./cmd/asuka
-# `--as` renames the binary after the install: go install always writes `asuka`,
-# and a second pinned version must not overwrite the first.
-if [ "$AS" != asuka ]; then
-	mv -f "$GOBIN/asuka" "$GOBIN/$AS"
-fi
+mv -f "$work/bin/asuka" "$GOBIN/$AS"
 # The CLI has no --version (it prints its usage instead), so say what we asked for.
 echo "asuka-cli: installed asuka $VER -> $GOBIN/$AS"
