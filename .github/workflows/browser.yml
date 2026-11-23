@@ -73,12 +73,15 @@ jobs:
       # the runner's proxy through is what lets it do that.
       #
       # Two CLIs: v0.2.12 builds the desktop (correct native backends) and v0.2.10
-      # builds the web bundle (v0.2.11+ mishandles a list of structs in wasm, so
+      # builds the web bundle (v0.2.12 mishandles a list of structs in wasm, so
       # the hub's session list reads as half-empty — docs/M185-A7.md).
       - name: asuka CLIs (desktop v0.2.12 + web v0.2.10)
         run: |
           ASUKA_CLI_GOPROXY="$(go env GOPROXY)" ./scripts/asuka-cli.sh
+          sha256sum "$HOME/go/bin/asuka" > /tmp/roost-desktop-cli.sha256
           ASUKA_CLI_GOPROXY="$(go env GOPROXY)" ./scripts/asuka-cli.sh v0.2.10 --as asuka-web
+          sha256sum --check /tmp/roost-desktop-cli.sha256
+          test -x "$HOME/go/bin/asuka-web"
 
       # The web build compiles C for wasm32, which needs Zig. The runner has no
       # zig; the app's web bundle is built with ASUKA_CC=zig, so install the
@@ -87,14 +90,15 @@ jobs:
         run: |
           ver=0.17.1
           curl -sSfL -o /tmp/zig.tar.xz "https://ziglang.org/download/${ver}/zig-x86_64-linux-${ver}.tar.xz"
-          sudo tar -xJf /tmp/zig.tar.xz -C /usr/local --strip-components=1 --exclude='*/doc' --exclude='*/lib/zig/libc'
-          zig version
+          mkdir -p "$RUNNER_TEMP/zig"
+          tar -xJf /tmp/zig.tar.xz -C "$RUNNER_TEMP/zig" --strip-components=1
+          echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/zig/zig" version
 
       # The bundle under test must be built from this checkout, exactly as the
       # release builds it — `app/dist/web` is a hand-made artifact and testing
       # it was how M80-B16 nearly verified a stale bundle.
-      # ZIG_DIR is what scripts/smoke/asuka-r10.py and dist.sh read; /usr/local is
-      # where the step above put it, so `zig` is already on PATH.
+      # GITHUB_PATH makes the extracted compiler available to the web build.
       - name: web bundle
         run: ./scripts/dist.sh web
 
