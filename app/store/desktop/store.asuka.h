@@ -2,7 +2,7 @@
 // asuka:native 3bb910a7a0023321
 
 // What the package declares (rooststore), as its C implements it on
-// Windows and Linux (asuka_desktop.h). The C writes the functions
+// Windows, macOS and Linux (asuka_desktop.h). The C writes the functions
 // that make each:
 //
 //	store_Store *store_make_Store(asuka_error *err);
@@ -29,7 +29,9 @@ typedef struct {
 	void (*release)(store_Store *self);
 	// The file's text, or "" when there is no file yet. Unreadable is "".
 	char *(*load)(store_Store *self, asuka_error *err);
-	// Where the file is: ~/.config/roost/settings.json on Linux.
+	// Where the file is: settings.json in the user's config directory —
+	// %AppData%\roost on Windows, $HOME/Library/Application Support/roost on
+	// macOS, ~/.config/roost on Linux (the places roostd reads).
 	char *(*path)(store_Store *self, asuka_error *err);
 	// Writes text as the whole file, 0600, atomically (a temp file renamed).
 	void (*save)(store_Store *self, const char *text, asuka_error *err);

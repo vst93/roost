@@ -1,5 +1,9 @@
 // roost's own settings file, written with mode 0600 (D0 rule 1: the only file
-// roost writes is ~/.config/roost/settings.json, and nobody else may read it).
+// roost writes is settings.json in the user's config directory, and nobody else
+// may read it): %AppData%\roost\settings.json on Windows,
+// $HOME/Library/Application Support/roost/settings.json on macOS,
+// ~/.config/roost/settings.json on Linux — the same places roostd's
+// os.UserConfigDir() points at, so one Save is visible to both.
 //
 // std/store writes 0644 through umask 022 (docs/ASUKA-V2.md §3), so a token kept
 // there would be readable by every user on the machine. This package owns the
@@ -10,7 +14,9 @@
 pub native interface Store {
   /// The file's text, or "" when there is no file yet. Unreadable is "".
   fn load() -> string
-  /// Where the file is: ~/.config/roost/settings.json on Linux.
+  /// Where the file is: settings.json in the user's config directory —
+  /// %AppData%\roost on Windows, $HOME/Library/Application Support/roost on
+  /// macOS, ~/.config/roost on Linux (the places roostd reads).
   fn path() -> string
   /// Writes text as the whole file, 0600, atomically (a temp file renamed).
   fn save(text: string) throws

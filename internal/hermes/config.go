@@ -404,7 +404,13 @@ func readSettings(path string) (settingsFile, error) {
 	return s, nil
 }
 
-// DefaultSettingsPath is ~/.config/roost/settings.json (via os.UserConfigDir).
+// DefaultSettingsPath is settings.json in the user's config directory, as
+// os.UserConfigDir() names it: ~/.config/roost/settings.json on Linux,
+// %AppData%\roost\settings.json on Windows,
+// $HOME/Library/Application Support/roost/settings.json on macOS. The desktop
+// (app/store/desktop/store.c) writes the same three paths — the file has one
+// reader and one writer, so a Save in the window is visible to roostd
+// (docs/M227-D1.md).
 func DefaultSettingsPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {

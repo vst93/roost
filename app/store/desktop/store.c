@@ -1,6 +1,8 @@
-// roost's settings file on Windows and Linux: the same document roostd reads
-// (~/.config/roost/settings.json on Linux, %AppData%\roost\settings.json on
-// Windows), written whole and atomically with mode 0600.
+// roost's settings file on Windows, macOS and Linux: the same document roostd
+// reads (%AppData%\roost\settings.json on Windows,
+// $HOME/Library/Application Support/roost/settings.json on macOS,
+// ~/.config/roost/settings.json on Linux), written whole and atomically with
+// mode 0600.
 //
 // Why not std/store (docs/ASUKA-V2.md §3): it writes through umask, so a token
 // kept there is 0644 — readable by every user on the machine. This file is the
@@ -24,12 +26,22 @@
 #include <unistd.h>
 #endif
 
-// The settings document roostd reads: <config>/roost/settings.json.
+// The settings document roostd reads: <config>/roost/settings.json, where
+// <config> is what Go's os.UserConfigDir() calls the config directory — roostd
+// finds this file with that call, so the two must agree on all three platforms.
 static char *settings_path(void) {
 #ifdef _WIN32
 	const char *base = getenv("APPDATA");
 	if (!base || !*base) return NULL;
 	return asuka_sprintf("%s\\roost\\settings.json", base);
+#elif defined(__APPLE__)
+	// Not ~/.config: that is the Linux convention, and a sandboxed macOS app is
+	// not allowed to write there, so Save was refused. Go's os.UserConfigDir()
+	// answers $HOME/Library/Application Support on macOS — the same file roostd
+	// reads.
+	const char *base = getenv("HOME");
+	if (!base || !*base) return NULL;
+	return asuka_sprintf("%s/Library/Application Support/roost/settings.json", base);
 #else
 	const char *base = getenv("XDG_CONFIG_HOME");
 	char *home = NULL;
