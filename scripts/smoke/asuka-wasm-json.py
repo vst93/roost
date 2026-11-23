@@ -24,6 +24,9 @@ a web bundle and reads it in real Chromium instead of using `asuka test`.
 What it asserts, in one 30-line app — every one of them is a pattern roost's own
 source uses (`grep` for it in app/):
 
+  0. the three controls that say where a failure is (docs/M185-A7.md §8.3): a
+     single struct's fields, a `[string]` list, and a list of structs whose
+     fields are ints — a field read, a list, or only a *struct list*?
   1. for-in over a struct list, `s.field` concatenated  → app.asuka's title join
   2. for-in over a struct list, `s.field.isEmpty()`     → app.asuka's validity guard
   3. for-in over a struct list, `s.field` pushed        → transcript.asuka's folding
@@ -56,15 +59,29 @@ import threading
 repo = Path(__file__).resolve().parents[2]
 
 APP = '''struct Row { id: string; n: int }
+struct Pair { a: int; b: int }
 
 let rows = [Row(id: "a", n: 1), Row(id: "b", n: 2), Row(id: "c", n: 3), Row(id: "d", n: 4)]
+let pairs = [Pair(a: 1, b: 2), Pair(a: 3, b: 4), Pair(a: 5, b: 6), Pair(a: 7, b: 8)]
+let ids: [string] = ["p", "q", "r", "s"]
 
 fn report() -> string {
   var out = ""
+  // 0a. a single struct's fields: is a field read wrong by itself?
+  let one = Row(id: "z", n: 9)
+  out = out + "single={one.id}{one.n}"
+  // 0b. a list of scalars: is every list wrong, or only structs'?
+  var scalar = ""
+  for s in ids { scalar = scalar + s }
+  out = out + " scalar={scalar}"
+  // 0c. a list of structs with no string field at all (ints only)
+  var ints = ""
+  for p in pairs { ints = ints + "{p.a}" }
+  out = out + " intlist={ints}"
   // 1. for-in, field concatenated (app.asuka joins titles this way)
   var concat = ""
   for r in rows { concat = concat + r.id }
-  out = out + "concat={concat}"
+  out = out + " concat={concat}"
   // 2. for-in, field tested (app.asuka's "is this row readable" guard)
   var blanks = ""
   var i = 0
@@ -89,7 +106,7 @@ fn report() -> string {
 }
 
 app {
-  Window { title: "probe"; width: 1400; height: 400;
+  Window { title: "probe"; width: 1600; height: 400;
     Column { padding: 16; Text(report()) { lines: 6 } }
   }
 }
@@ -98,8 +115,8 @@ app {
 # What a correct backend answers. Written out rather than computed: a probe that
 # derives its expectation from the same expression cannot fail for the reason it
 # exists (the M89 lesson).
-WANT = ('concat=abcd blanks= pushed=a-b-c-d map=a,b,c,d filter=b,c,d '
-        'idx=ad slice=b,c')
+WANT = ('single=z9 scalar=pqrs intlist=1357 concat=abcd blanks= '
+        'pushed=a-b-c-d map=a,b,c,d filter=b,c,d idx=ad slice=b,c')
 
 TOML = '''name = "probe"
 id = "dev.roost.probe"
