@@ -71,6 +71,27 @@ fn noticeKind(kind: string) -> string {
   return tr.noticeOther()
 }
 
+/// One banner for one need, with the payload a tap needs to open the conversation
+/// it is about. Shared by the roads that can raise a need — the hub's feed frames
+/// and a local section's own watch pass — because two copies of this would drift
+/// into two banners that say the same thing in two different ways.
+///
+/// `road` is the section's own key (`hermes`, `herdr`) and is what the tap reads to
+/// open the conversation on the runtime that announced it. "hub" is the default
+/// and matches no local section, so a hub's banner opens the hub's row exactly as
+/// it did before the local sections existed. The credential is *not* in the
+/// payload: a banner is surfaced to the desktop's notification server, and a token
+/// there would be a secret written outside `~/.config/roost/` (D0 rule 1). The tap
+/// looks it up in the settings the window already read.
+async fn announceOne(n: Need, road: string = "hub") {
+  try? await notify.show(notify.Notification(
+    id: "need-" + n.key,
+    title: tr.noticeTitle(),
+    body: tr.noticeBody(title: n.title, kind: noticeKind(n.kind)),
+    data: ["session": n.session, "agent": n.agent, "title": n.title, "road": road]
+  ))
+}
+
 async fn sessions(connection: Connection) throws -> [Session] {
   let body = try await readBody(connection)
   var page = SessionPage(sessions: none, count: none)
@@ -624,6 +645,11 @@ fn sourceHelp(key: string) -> string {
 /// failure states — and the window's only shared thing is the row widget.
 component LocalSection(source: sources.Source, reading: bool = true) {
   event open(t: SessionTarget)
+  // The session the person has open, passed down so a banner about the thing in
+  // front of them is not raised (app/notices.asuka's rule 3 — the rule reads this
+  // window's state, it is never read here). `openId` because `open` is this
+  // component's event.
+  prop openId: string = ""
   // The read, injected so `asuka test` can mount a section with no socket and no
   // network (docs/ASUKA-V2.md §3). It answers the rows this source has, and
   // throws the sentence this section prints.
@@ -694,6 +720,22 @@ component LocalSection(source: sources.Source, reading: bool = true) {
         watchReason = e.message
       }
       readYet = true
+      // The third half of the same tick: what this section just read is also what
+      // a banner is about. "Needs you, first" is docs/POSITIONING.md §1's first
+      // item, and its second clause is the notification — until this pass the
+      // window only announced needs it saw through a hub's feed frames, so on the
+      // *default* connection model (two local runtimes, no hub) an approval that
+      // stopped an agent mid-turn raised a band and told nobody.
+      //
+      // Which needs are new is app/notices.asuka's rule, remembered per road: the
+      // two roads must not erase each other's memory, and a pass that fails (the
+      // catches above) leaves `rows`/`asks` as they were — a failed read is not
+      // "nothing is waiting", so nothing is announced and nothing is forgotten.
+      // The banner itself is the window's one `announceOne`, so a need says the
+      // same thing whichever road raised it.
+      for n in announceFrom(source.key, needs(withLive(rows, live), asks), openId) {
+        await announceOne(n, road: source.key)
+      }
       // A host that asked for one read gets one read.
       if every <= 0 { return }
       await sleep(every * 1ms)
@@ -926,6 +968,11 @@ component SessionPane {
   // that opened the file itself would be a second reader of the one file roost
   // writes.
   prop locals: [sources.Source] = []
+  // The session the person has open: a banner about the thing in front of them is
+  // noise (app/notices.asuka's rule 3), and each local section needs it to apply
+  // the same rule to the needs it raises. Named `openId` because `open` is this
+  // component's own event (the row was pressed).
+  prop openId: string = ""
   // How often each local section re-reads its runtime (app/fresh.asuka). A prop
   // rather than a constant here so a test host can mount the window with 0 (one
   // read, no ticker) and still see the sections.
@@ -948,7 +995,7 @@ component SessionPane {
     // the two local runtimes are what a desktop has, and the hub below is the
     // optional third road (docs/POSITIONING.md §1, "本地直连优先").
     for src in locals key src.key {
-      LocalSection(src) { every: localEvery
+      LocalSection(src) { every: localEvery; openId: openId
         on open(t) { emit open(t) } }
     }
     // The hub: one sentence about where these rows come from, in both layouts —
@@ -1175,7 +1222,7 @@ component Roost {
   task(connection) {
     let rows = (try? await sessions(connection)) ?? []
     let waiting = (try? await pending(connection)) ?? []
-    baseline(needs(rows, waiting))
+    baselineFrom("hub", needs(rows, waiting))
   }
 
   // Every frame that moves the list is one more chance for a need to have
@@ -1185,13 +1232,8 @@ component Roost {
     if moves == 0 { return }
     let rows = (try? await sessions(connection)) ?? []
     let waiting = (try? await pending(connection)) ?? []
-    for n in announce(needs(rows, waiting), selected.id) {
-      try? await notify.show(notify.Notification(
-        id: "need-" + n.key,
-        title: tr.noticeTitle(),
-        body: tr.noticeBody(title: n.title, kind: noticeKind(n.kind)),
-        data: ["session": n.session, "agent": n.agent, "title": n.title]
-      ))
+    for n in announceFrom("hub", needs(rows, waiting), selected.id) {
+      await announceOne(n)
     }
   }
 
@@ -1209,8 +1251,23 @@ component Roost {
     for await r in notify.responses() {
       let id = r.notification.data["session"] ?? ""
       if !id.isEmpty() {
-        selected = SessionTarget(id: id, agent: r.notification.data["agent"] ?? "",
-                                 title: r.notification.data["title"] ?? "")
+        // The road the banner came from. A hub's banner carries "hub", which is
+        // no local section's key, so it opens exactly as it did before the local
+        // sections existed; a local section's banner carries that section's own
+        // key, and the conversation then opens against that runtime's endpoint
+        // and credential rather than against the hub (which on the default
+        // connection model is not even running).
+        let road = r.notification.data["road"] ?? "hub"
+        var target = SessionTarget(id: id, agent: r.notification.data["agent"] ?? "",
+                                   title: r.notification.data["title"] ?? "")
+        for s in locals {
+          if s.key == road {
+            target = SessionTarget(id: id, agent: r.notification.data["agent"] ?? "",
+                                   title: r.notification.data["title"] ?? "",
+                                   source: s.key, endpoint: s.endpoint, token: s.token)
+          }
+        }
+        selected = target
       }
     }
   }
@@ -1297,7 +1354,7 @@ component Roost {
           padding: 14
           gap: 12
           align: .start
-          SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals; localEvery: localEvery
+          SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals; localEvery: localEvery; openId: selected.id
             on open(t) { selected = t }
             on answered { page.reload(); asks.reload() }
             on created(t) { selected = t; page.reload(); asks.reload() } }
@@ -1334,7 +1391,7 @@ component Roost {
         on tokenChange(t) { draftToken = t }
         on connect { connect() }
       }
-      SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals; localEvery: localEvery
+      SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals; localEvery: localEvery; openId: selected.id
             on open(t) { selected = t }
             on answered { page.reload(); asks.reload() }
             on created(t) { selected = t; page.reload(); asks.reload() } }

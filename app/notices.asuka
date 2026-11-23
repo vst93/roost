@@ -23,6 +23,17 @@
 //  4. *Nothing is invented.* The needs are the hub's pending map and the hub's
 //     status words, both already used by app/needs.asuka — the same two facts,
 //     said as a banner instead of as an order.
+//  5. *Each road remembers its own.* Since the desktop reads this computer's own
+//     runtimes directly (docs/POSITIONING.md §1, "本地直连优先"), the window has
+//     more than one reader raising needs: the hub's feed frames, and each local
+//     section's own watch pass. The bookkeeping is per road. One shared set would
+//     be worse than no memory at all: every pass writes the set it just saw, so
+//     the hub's pass would erase the local section's keys and the next local pass
+//     would announce every waiting request again — and then the hub's pass would
+//     announce its own again, alternating for as long as the window is open. Two
+//     roads that see the same request (a hub in front of the same `hermes serve`)
+//     may therefore say it twice; the banner id is the need's own key, so the
+//     platform replaces that banner instead of stacking a second one.
 //
 // Why a file of its own: `asuka test`'s host has no network and no notifications
 // (docs/ASUKA-V2.md §3), so "which need is announced" has to be provable with two
@@ -94,38 +105,70 @@ pub fn fresh(previous: [string], now: [Need], open: string) -> [Need] {
   return out
 }
 
-// The bookkeeping: which needs this window has already told the person about, and
-// whether it has taken its first snapshot. Module state rather than a component's,
-// because a window that is closed and reopened is the same process only by
-// accident — and because the feed task that announces may be restarted (a
-// re-pointed connection) without the person being told the same approval twice.
-pub state seen: [string] = []
-pub state started: bool = false
+/// What one road (`hub`, `hermes`, `herdr`) has already told the person about.
+pub struct Memory {
+  from: string = ""
+  seen: [string] = []
+  started: bool = false
+}
 
-/// Takes the snapshot the window opens with: nothing in it is announced.
-pub fn baseline(now: [Need]) {
-  seen = keys(now)
-  started = true
+// The bookkeeping: which needs this window has already told the person about, per
+// road, and whether that road has taken its first snapshot. Module state rather
+// than a component's, because a window that is closed and reopened is the same
+// process only by accident — and because the task that announces may be restarted
+// (a re-pointed connection, an answered request) without the person being told
+// the same approval twice.
+pub state memories: [Memory] = []
+
+fn memoryOf(from: string) -> Memory {
+  for m in memories { if m.from == from { return m } }
+  return Memory(from: from)
+}
+
+fn remember(m: Memory) {
+  var out: [Memory] = []
+  var found = false
+  for x in memories {
+    if x.from == m.from {
+      out.push(m)
+      found = true
+    } else {
+      out.push(x)
+    }
+  }
+  if !found { out.push(m) }
+  memories = out
+}
+
+/// Takes the snapshot a road opens with: nothing in it is announced. What was
+/// already waiting when the window opened is not news, whichever road saw it.
+pub fn baselineFrom(from: string, now: [Need]) {
+  remember(Memory(from: from, seen: keys(now), started: true))
 }
 
 /// The needs to announce out of `now`, and the bookkeeping that makes the next
-/// read compare against it. Read and write in one call on purpose: the caller
-/// (a `task`) must not both follow this state and write it.
-pub fn announce(now: [Need], open: string) -> [Need] {
-  if !started {
-    baseline(now)
+/// read of *this road* compare against it. Read and write in one call on purpose:
+/// the caller (a `task`) must not both follow this state and write it.
+pub fn announceFrom(from: string, now: [Need], open: string) -> [Need] {
+  let m = memoryOf(from)
+  if !m.started {
+    baselineFrom(from, now)
     return []
   }
-  let out = fresh(seen, now, open)
-  seen = keys(now)
+  let out = fresh(m.seen, now, open)
+  remember(Memory(from: from, seen: keys(now), started: true))
   return out
 }
 
-/// Forgets everything: a test's first case, and a connection that is pointed at a
-/// different hub (whose pending map is another hub's).
+/// Forgets one road: a test's first case, and a section re-pointed at another
+/// runtime (whose pending map is another runtime's).
+pub fn forgetFrom(from: string) {
+  remember(Memory(from: from))
+}
+
+/// Forgets every road.
 pub fn forget() {
-  seen = []
-  started = false
+  memories = []
 }
 
 // ---- tests ----
@@ -197,13 +240,40 @@ test "a request for a session this list does not show is still announced" {
 test "the first snapshot is bookkeeping, not news" {
   forget()
   let waiting = needs([nrow("a", "idle")], [nreq("r1", "a", "approval")])
-  expect(announce(waiting, "").count() == 0)
+  expect(announceFrom("hub", waiting, "").count() == 0)
   // And a second, genuinely new one is announced.
   let more = needs([nrow("a", "idle"), nrow("b", "idle")], [nreq("r1", "a", "approval"), nreq("r2", "b", "approval")])
-  let out = announce(more, "")
+  let out = announceFrom("hub", more, "")
   expect(out.count() == 1)
   expect(out[0].key == "r2")
   // The state is left comparing against `more`, so a re-read says nothing.
-  expect(announce(more, "").count() == 0)
+  expect(announceFrom("hub", more, "").count() == 0)
+  forget()
+}
+
+// The case this round is for: the window has two roads that raise needs. If they
+// shared one set, each pass would erase the other's keys and both would announce
+// everything again for as long as the window is open — the worst shape of this
+// bug, because the first pass looks like it works.
+test "one road's pass does not make another road announce again" {
+  forget()
+  let hub = needs([nrow("h", "idle")], [nreq("hub-r1", "h", "approval")])
+  let local = needs([nrow("l", "blocked")], [nreq("srq-1", "l", "approval")])
+  // Both roads take their baseline as the window opens.
+  expect(announceFrom("hub", hub, "").count() == 0)
+  expect(announceFrom("hermes", local, "").count() == 0)
+  // A second read of each says nothing, in either order.
+  expect(announceFrom("hermes", local, "").count() == 0)
+  expect(announceFrom("hub", hub, "").count() == 0)
+  // A genuinely new request on one road is announced once, by that road only.
+  let second = needs([nrow("l", "blocked")], [nreq("srq-1", "l", "approval"), nreq("srq-2", "l", "approval")])
+  let out = announceFrom("hermes", second, "")
+  expect(out.count() == 1)
+  expect(out[0].key == "srq-2")
+  expect(announceFrom("hub", hub, "").count() == 0)
+  // Forgetting one road is not forgetting the window: the hub's memory stands.
+  forgetFrom("hermes")
+  expect(announceFrom("hermes", second, "").count() == 0)
+  expect(announceFrom("hub", hub, "").count() == 0)
   forget()
 }
