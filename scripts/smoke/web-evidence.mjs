@@ -139,7 +139,7 @@ try {
   // One session, opened: the transcript is the same hub's read.
   const clicked = await page.evaluate(() => {
     const chrome = new Set(['Refresh', 'New session', 'Settings', '↑', 'Done', 'Send', 'Cancel', 'Save', 'Test connection', 'Sessions']);
-    for (const el of document.querySelectorAll('div[role=button]')) {
+    for (const el of document.querySelectorAll('div[role=button], button[role=button]')) {
       const t = el.textContent.trim().split('\n')[0].trim();
       if (!t || chrome.has(t)) continue;
       if (el.getBoundingClientRect().width <= 0) continue;

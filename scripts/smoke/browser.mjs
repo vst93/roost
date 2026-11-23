@@ -20,12 +20,21 @@ const {
 
   await hubField.fill(browserHub);
   await tokenField.fill(token);
+  if (process.env.SMOKE_DEBUG) console.log('--- fields:', JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll('input')].map(e=>e.value))), 'wanted token', JSON.stringify(token), 'hub', browserHub);
   await press(page, 'Save');
   await page.waitForTimeout(400);
   // Save may close the panel on its own; Done is only there if it did not.
-  if (await page.locator('.asuka-text', { hasText: /^Done$/ }).count()) {
+  //
+  // The Done word is a `.asuka-button-title` (it is a GlyphLabel), not a
+  // `.asuka-text`: the check only knew the latter, so the panel was never closed
+  // and every later criterion read the settings page instead of the list
+  // (M234-B1). Both are accepted here because the shape is the framework's, not
+  // this test's.
+  if (process.env.SMOKE_DEBUG) console.log('--- after save:', JSON.stringify((await bodyText(page)).slice(0, 400)));
+  if (await page.locator('.asuka-text, .asuka-button-title', { hasText: /^Done$/ }).count()) {
     await press(page, 'Done').catch(() => {});
   }
+  if (process.env.SMOKE_DEBUG) console.log('--- after done:', JSON.stringify((await bodyText(page)).slice(0, 400)));
 
   // --- the hub's answer, through CORS, in the browser ---
   const sessions = await waitForText(page, /[1-9]\d* sessions?/, 20000);
@@ -34,7 +43,16 @@ const {
   // the count this first read showed, so it travels with the run (M79-S5).
   ctx.sessionText = text;
   log(sessions, 'sessions arrived over the hub (CORS + bearer)', (text.match(/(\d+) sessions?/) || ['?'])[0]);
-  log(!/Set a hub to continue/.test(text), 'connect guidance is gone after Save');
+  // "the connect guidance is gone" used to be read as the absence of the string
+  // `Set a hub to continue`. That wording has not existed since M170-R1 rewrote
+  // the window, so the criterion was a tautology that could never fail (and hid
+  // a real failure: the panel being open). The claim is the same one, read from
+  // the screen that makes it now: the list drew its count, and no failure
+  // sentence is beside it.
+  log(
+    !/Hub unreachable|Token rejected|invalid session list|no sessions loaded/i.test(text),
+    'the window shows no connect failure after Save',
+  );
 
   // --- pick a session: the transcript comes from the same real hub ---
   await page.waitForTimeout(800);
@@ -116,12 +134,17 @@ const {
     while (Date.now() < until) {
       const text = await bodyText(page);
       whole = text.includes('FX-TAIL-END');
-      heading = /output · 6,611 chars/.test(text);
+      // The heading is the block's own count (app/locales: "{name} · {count}
+      // characters"). It used to be read as "output · 6,611 chars", which the
+      // window has not said since M170-R1 — so this criterion was red on a block
+      // that was on screen, with the tail included (M234-B1). The number is the
+      // fixture's (scripts/fakehub: 600 lines of "0123456789\n" + the tail).
+      heading = /terminal · 6611 characters/.test(text);
       if (whole && heading) break;
       await page.waitForTimeout(150);
     }
     log(whole, 'the unfolded block holds the whole body, tail included');
-    log(heading, 'the heading states the body size in characters', 'wanted "output · 6,611 chars"');
+    log(heading, 'the heading states the body size in characters', 'wanted "terminal · 6611 characters"');
 
     // --- Copy is that same body, and the clipboard is where it lands (M67-B11) ---
     // M66-B10 closed the report's second blind spot only by construction (display

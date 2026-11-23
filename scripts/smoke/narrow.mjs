@@ -1,47 +1,42 @@
-// The narrow-window rules (M78-B15) in a real browser.
+// The one-screen rule, in a real browser.
 //
-// Below 700 points the session column is the reader's to open and starts away;
-// the empty state has to name the header's button instead of "the left"; and the
-// press that opens a transcript is also the press that is done with the list.
-// `app/narrow_test.go` proves the layout at 393×852 on the fake host — that is Go
-// code mounted in a test, not the shipped wasm bundle. The run's own page is
-// 1280 wide, which is above the breakpoint, so nothing in this suite had ever
-// seen the narrow branch in Chromium (M78-B15 §5 blind spot 1).
+// `app/theme/theme.asuka`'s `split()` is the contract: at 720 points and wider
+// the list and the transcript are two panes on screen at once; below that there
+// is one screen at a time, and opening a row replaces the list with the
+// transcript (with Back to go the other way). `theme.split()` has a Go-side test
+// on the fake host, which reads the node tree and has no layout engine — so the
+// only place this can be seen is a browser with a real viewport.
 //
-// This page is a fresh one: a second context seeded with the first context's
-// storage (so it inherits the hub URL and token the browser pass saved) at
-// 393×852 — the viewport the emulator measured (M77-D9). A fresh load matters:
-// the first screen of a phone is the claim, and the run's own page already has a
-// session selected.
+// What this shard used to assert (M78-B15, 2026-11): a "Tap Sessions to pick one."
+// hint and a header toggle that opened the column. That layout has not existed
+// since M170-R1 rewrote the window for Asuka v0.2 — the shard was written against
+// Go views that no longer ship, so three of its criteria could not pass on any
+// build (M234-B1). The claims below are the ones the current window makes.
 export async function narrow(ctx) {
   const {
     page, log, origin, servedAgents, bodyText, waitForText, waitGone, press, pressRow, hasLine,
   } = ctx;
 
-  // A session row is the pressable whose second line is the meta line ("cli ·
-  // just now · 2 msgs"). Counting every pressable would not work: roost draws
-  // its own rows (not the framework's sidebar widget), and the page carries other
-  // pressables — approval choices, the composer — that have nothing to do with
-  // the column. The meta line is what makes a row a row.
-  const chrome = [
-    'Refresh', 'New session', 'Settings', '↑', 'Done', 'Send', 'Cancel', 'Save',
-    'Test connection', 'Sessions', ...servedAgents,
-  ];
+  // A row is the card whose text *starts with its own title button's text* and
+  // carries one meta line. Requiring the prefix is what keeps a pressable high in
+  // the tree (the header's Settings, whose parent is the whole window) from
+  // passing as a row: the window's text contains a meta line too (M234-B1).
   const rowTitles = (pg) =>
-    pg.evaluate((skip) => {
-      const set = new Set(skip);
+    pg.evaluate(() => {
       const out = [];
-      for (const el of document.querySelectorAll('div[role=button]')) {
-        const text = el.textContent.trim();
-        const first = text.split('\n')[0].trim();
-        if (!first || set.has(first) || /^[▸▾] /.test(first)) continue;
-        if (!/ \d+ msgs?$/.test(text.replace(/\n/g, ' '))) continue;
+      for (const el of document.querySelectorAll('button[role=button]')) {
+        const own = el.textContent.trim();
+        const card = el.parentElement;
+        const text = (card ? card.textContent : own).replace(/\n/g, ' ').trim();
+        if (!own || !text.startsWith(own)) continue;
+        if (!/ · \d+ messages?\b/.test(text)) continue;
         const r = el.getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0) continue;
-        out.push(first);
+        out.push(own);
       }
       return out;
-    }, chrome);
+    });
+
   const shownText = (pg, wanted) =>
     pg.evaluate(
       (w) =>
@@ -51,12 +46,18 @@ export async function narrow(ctx) {
       wanted,
     );
 
-  // --- the window the rest of the run uses: wide, column, no toggle --------
+  // --- the wide window: two panes, both on screen at once -------------------
+  // The criterion is the pair, not either one alone: a list with no transcript
+  // pane is the phone, and a transcript with no list is the phone after a press.
+  // The transcript pane is read by its own Back button, which only it draws —
+  // the run's page already has a session open, so the empty-pane placeholder
+  // ("Pick a session") is not the signal here (M234-B1).
   const wideRows = await rowTitles(page);
+  const wideTranscript = (await shownText(page, 'Back to sessions')) === 1;
   log(
-    wideRows.length > 0 && (await shownText(page, 'Sessions')) === 0,
-    'a wide window keeps its column and has no toggle',
-    `${wideRows.length} row(s)`,
+    wideRows.length > 0 && wideTranscript,
+    'a wide window shows the list and the transcript pane at once',
+    `${wideRows.length} row(s), transcript pane: ${wideTranscript}`,
   );
 
   // The saved hub travels with storageState, so this page is a phone that has
@@ -64,62 +65,49 @@ export async function narrow(ctx) {
   const phoneCtx = await page
     .context()
     .browser()
-    .newContext({ storageState: await page.context().storageState(), viewport: { width: 393, height: 852 } });
+    .newContext({ storageState: await page.context().storageState(), viewport: { width: 393, height: 852 }, locale: 'en-US' });
   const p = await phoneCtx.newPage();
   try {
     await p.goto(origin + '/', { waitUntil: 'load' });
     const got = await waitForText(p, /[1-9]\d* sessions?/, 25000);
     log(got, 'the phone page inherits the saved hub', ((await bodyText(p)).match(/(\d+) sessions?/) || ['?'])[0]);
 
-    // --- the first screen is the transcript, not the list -------------------
-    const hint = await waitForText(p, /Tap Sessions to pick one\./, 10000);
-    const rowsAway = (await rowTitles(p)).length === 0;
-    const groupsAway = !(await hasLine(p, 'Working', 1200));
-    log(hint && rowsAway && groupsAway, 'the phone opens with the column away', `${(await rowTitles(p)).length} row(s)`);
-    log(!/Choose one on the left\./.test(await bodyText(p)), 'the hint names the button, not the missing left side');
-    log((await shownText(p, 'Sessions')) === 1, 'the header has the toggle');
-    // The count lives in the header, not the column: it stays, by design
-    // (M78-B15 §5.4).
-    log(/[1-9]\d* sessions?/.test(await bodyText(p)), 'the count still says how much is behind the button');
-
-    // --- pressing it opens the column, and the hint follows -----------------
-    // Nothing here names a session: this shard runs against the fixture (one
-    // scripted row) and against a real agent (hundreds), so the criterion is
-    // "a row and one of the group headers are on screen", not a title.
-    const anyGroup = async () =>
-      (await hasLine(p, 'Needs you', 80)) ||
-      (await hasLine(p, 'Working', 80)) ||
-      (await hasLine(p, 'Done', 80)) ||
-      (await hasLine(p, 'Idle', 80));
-    await press(p, 'Sessions');
-    let rowIn = false;
-    let grouped = false;
-    {
-      const until = Date.now() + 10000;
-      while (Date.now() < until) {
-        if ((await rowTitles(p)).length > 0 && (await anyGroup())) {
-          rowIn = true;
-          grouped = true;
-          break;
-        }
-        await p.waitForTimeout(200);
-      }
-    }
-    log(rowIn && grouped, 'the toggle brings the list and its groups in', `${(await rowTitles(p)).length} row(s)`);
+    // --- one screen at a time: the list, and no transcript pane beside it ----
+    // At 393 the window is below `split()`, so there is no second pane: the
+    // placeholder that names a desk's empty right half must not be drawn (it
+    // would be a sentence about a pane that is not on this screen).
+    const phoneRows = await rowTitles(p);
+    const phoneTranscript = (await shownText(p, 'Back to sessions')) === 1;
     log(
-      await waitGone(p, /Tap Sessions to pick one\./, 5000),
-      'the hint stops pointing at the button once the list is there',
+      phoneRows.length > 0 && !phoneTranscript,
+      'a phone shows one screen, with no second pane',
+      `${phoneRows.length} row(s), transcript pane: ${phoneTranscript}`,
+    );
+    // And the list is the screen: its group header is on it, in the window's own
+    // words ("1 working" — the header is a count, app/app.asuka's BandLabel).
+    log(
+      /\d+ (working|done|need you|needs you)/.test(await bodyText(p)),
+      'the phone screen carries the list and its groups',
     );
 
-    // --- picking a row puts the list away and shows the transcript ----------
+    // --- picking a row replaces the list with the transcript ----------------
+    // The claim is a swap, not an addition: the transcript arrives (Back to
+    // sessions, which only the transcript draws) *and* the rows leave. A window
+    // that drew both would be the two-pane layout on a phone.
     const clicked = await pressRow(p);
-    // The picker goes when a transcript takes its place — the same signal the
-    // wide-window pass uses, and one no backend can fake.
-    const read = await waitGone(p, /Choose one on the left\./, 15000);
+    const read = await waitForText(p, /Back to sessions/, 15000);
     const rowsOut = (await rowTitles(p)).length === 0;
-    const groupsOut = !(await hasLine(p, 'Working', 1500));
-    log(read && rowsOut && groupsOut, 'picking a row reads it and puts the list away', clicked.slice(0, 40));
-    log((await shownText(p, 'Sessions')) === 1, 'the toggle is still there to bring the list back');
+    log(read && rowsOut, 'picking a row replaces the list with the transcript', `${clicked.slice(0, 40)} · ${(await rowTitles(p)).length} row(s) left`);
+    log((await shownText(p, 'Settings')) === 1, 'the header is still there on the transcript screen');
+
+    // --- Back goes the other way --------------------------------------------
+    await press(p, 'Back to sessions');
+    const backRows = await rowTitles(p).then((r) => r.length);
+    log(
+      (await waitGone(p, /Back to sessions/, 10000)) && backRows > 0,
+      'Back returns to the list',
+      `${backRows} row(s)`,
+    );
   } finally {
     await phoneCtx.close().catch(() => {});
   }

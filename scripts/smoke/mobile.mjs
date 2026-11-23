@@ -140,7 +140,7 @@ export async function mobile(ctx) {
     log(small.length === 0, 'the transcript screen has no press target under 48', JSON.stringify(small.slice(0, 4)));
 
     await press(p, 'Sessions');
-    const listed = await waitForText(p, /[1-9]\d* msgs?|Needs you|Working|Done|Idle/, 15000);
+    const listed = await waitForText(p, /[1-9]\d* messages?|Needs you|Working|Done|Idle/, 15000);
     small = await smallTargets(p);
     log(
       listed && small.length === 0,
@@ -153,9 +153,13 @@ export async function mobile(ctx) {
     // one press away: pick a row (the same press puts the list away).
     const rowPressed = await p
       .evaluate(() => {
-        for (const el of document.querySelectorAll('div[role=button]')) {
-          const text = el.textContent.trim();
-          if (!/ \d+ msgs?$/.test(text.replace(/\n/g, ' '))) continue;
+        for (const el of document.querySelectorAll('div[role=button], button[role=button]')) {
+          // The card, not the page: see the note in scripts/smoke/narrow.mjs.
+          const card = el.parentElement;
+          const own = el.textContent.trim();
+          const text = (card ? card.textContent : el.textContent).replace(/\n/g, ' ').trim();
+          if (!text.startsWith(own)) continue;
+          if (!/ · \d+ messages?\b/.test(text)) continue;
           const r = el.getBoundingClientRect();
           if (r.width <= 0) continue;
           const at = {
@@ -255,9 +259,13 @@ export async function mobile(ctx) {
     await p.waitForTimeout(600);
     const rowFill = async (pg) =>
       pg.evaluate(() => {
-        for (const el of document.querySelectorAll('div[role=button]')) {
-          const text = el.textContent.trim();
-          if (!/ \d+ msgs?$/.test(text.replace(/\n/g, ' '))) continue;
+        for (const el of document.querySelectorAll('div[role=button], button[role=button]')) {
+          // The card, not the page: see the note in scripts/smoke/narrow.mjs.
+          const card = el.parentElement;
+          const own = el.textContent.trim();
+          const text = (card ? card.textContent : el.textContent).replace(/\n/g, ' ').trim();
+          if (!text.startsWith(own)) continue;
+          if (!/ · \d+ messages?\b/.test(text)) continue;
           const r = el.getBoundingClientRect();
           if (r.width <= 0) continue;
           return {
@@ -329,9 +337,13 @@ export async function mobile(ctx) {
     await waitForText(w, /[1-9]\d* sessions?/, 25000);
     const fillOf = async () =>
       w.evaluate(() => {
-        for (const el of document.querySelectorAll('div[role=button]')) {
-          const text = el.textContent.trim();
-          if (!/ \d+ msgs?$/.test(text.replace(/\n/g, ' '))) continue;
+        for (const el of document.querySelectorAll('div[role=button], button[role=button]')) {
+          // The card, not the page: see the note in scripts/smoke/narrow.mjs.
+          const card = el.parentElement;
+          const own = el.textContent.trim();
+          const text = (card ? card.textContent : el.textContent).replace(/\n/g, ' ').trim();
+          if (!text.startsWith(own)) continue;
+          if (!/ · \d+ messages?\b/.test(text)) continue;
           const r = el.getBoundingClientRect();
           if (r.width <= 0) continue;
           return {

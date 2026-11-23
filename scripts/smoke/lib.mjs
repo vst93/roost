@@ -335,15 +335,39 @@ export function makeLib(cfg) {
     });
   }
 
+  // waitHealthz waits for *this run's* hub, not for "something is listening".
+  //
+  // `/healthz` is unauthenticated on purpose (it is the one route a load balancer
+  // may ask), so a hub left behind by an earlier probe answers it too — and it
+  // answered with a different token. That is exactly what happened here (M234-B1):
+  // a stale `fakehub` from a previous run held the port, this function said "the
+  // hub is up", and every criterion below went red with `401 Token rejected`
+  // against a hub the test never started. The token is the run's own, so it is
+  // what distinguishes our hub from a leftover one: a 200 on an authenticated
+  // read, or the failure is "the port is not ours".
   async function waitHealthz(timeoutMs = 20000) {
     const deadline = Date.now() + timeoutMs;
+    let last = '';
     while (Date.now() < deadline) {
       try {
         const r = await fetch(`http://127.0.0.1:${cfg.hubPort}/healthz`);
-        if (r.ok) return true;
-      } catch {}
+        if (r.ok) {
+          const mine = await fetch(`http://127.0.0.1:${cfg.hubPort}/api/v1/agents`, {
+            headers: { Authorization: `Bearer ${cfg.token}` },
+          });
+          if (mine.ok) return true;
+          // Someone else's hub is holding this port. Saying so beats 20 seconds
+          // of silence followed by a wall of 401s.
+          last = `the hub on port ${cfg.hubPort} did not accept this run's token (HTTP ${mine.status}) — a leftover process is holding the port`;
+          break;
+        }
+        last = `HTTP ${r.status}`;
+      } catch (e) {
+        last = e.message;
+      }
       await new Promise((r) => setTimeout(r, 200));
     }
+    if (last) console.log(`     waitHealthz: ${last}`);
     return false;
   }
 
@@ -424,13 +448,18 @@ export function makeLib(cfg) {
   // pressable line ("▸ terminal") and carries its body only once opened, so
   // "the text is not on the page" and "the row was never there" look alike from
   // a screenshot (M65-H35 §3).
+  //
+  // The chevron lives in a GlyphLabel, whose word is a `.asuka-button-title` on a
+  // real `<button>` — not a `.asuka-text` on a `div[role=button]` (M234-B1). The
+  // old selector matched neither, so this returned false on a screen that had
+  // the row, and three criteria read as "the row never existed".
   async function pressFold(page) {  return page.evaluate(() => {
-      const els = [...document.querySelectorAll('.asuka-text')].filter(
+      const els = [...document.querySelectorAll('.asuka-text, .asuka-button-title')].filter(
         (e) => e.textContent.trim().startsWith('▸') && e.getBoundingClientRect().width > 0,
       );
       const el = els[els.length - 1];
       if (!el) return false;
-      const target = el.closest('div[role=button]') || el;
+      const target = el.closest('div[role=button], button') || el;
       const r = target.getBoundingClientRect();
       const at = {
         bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, button: 0,
@@ -447,17 +476,22 @@ export function makeLib(cfg) {
   // A run that does not find its text needs these to say what was there instead.
   async function foldLabels(page) {
     return page.evaluate(() =>
-      [...document.querySelectorAll('.asuka-text')]
+      [...document.querySelectorAll('.asuka-text, .asuka-button-title')]
         .filter((e) => /^[▸▾] /.test(e.textContent.trim()) && e.getBoundingClientRect().width > 0)
         .map((e) => e.textContent.trim()),
     );
   }
 
   // pressRow presses the first sidebar row whose title line is not chrome.
+  //
+  // Rows are `<button role=button>` on this build (the framework draws a pressable
+  // as a real button), so both shapes are searched: a selector that only knew
+  // `div[role=button]` found nothing and every row criterion went red on a list
+  // that was on screen (M234-B1).
   async function pressRow(page) {
     return page.evaluate((chromeLabels) => {
       const chrome = new Set(chromeLabels);
-      for (const el of document.querySelectorAll('div[role=button]')) {
+      for (const el of document.querySelectorAll('div[role=button], button[role=button]')) {
         const t = el.textContent.trim().split('\n')[0].trim();
         if (!t || chrome.has(t)) continue;
         const r = el.getBoundingClientRect();
@@ -496,7 +530,7 @@ export function makeLib(cfg) {
       // instead of failing on the first bare text.
       for (const el of els) {
         if (el.textContent.trim() !== wanted || el.getBoundingClientRect().width <= 0) continue;
-        const target = el.closest('div[role=button]');
+        const target = el.closest('div[role=button], button[role=button]');
         if (!target) continue;
         const r = target.getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0) continue;

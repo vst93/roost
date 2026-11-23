@@ -40,7 +40,7 @@ const {
     const want = [...String(title).trim()].slice(0, 16).join('');
     if (!want) return '';
     return page.evaluate((want) => {
-      for (const el of document.querySelectorAll('div[role=button]')) {
+      for (const el of document.querySelectorAll('div[role=button], button[role=button]')) {
         const t = el.textContent.trim().split('\n')[0].trim();
         if (!t || !t.startsWith(want)) continue;
         const r = el.getBoundingClientRect();

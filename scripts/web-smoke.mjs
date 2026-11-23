@@ -207,7 +207,12 @@ try {
   const primaryExpands = hubCaps.get(agents[0])?.expand === true;
 
   browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  // The locale is pinned, not inherited (M234-B1). Every assertion below compares
+  // English copy from app/locales/en.json, and the window follows the browser's
+  // language on a first run (`ui.language` is "" = follow the system). On a
+  // zh_CN machine the same bundle renders 设置 / 会话 and every criterion about a
+  // word went red for a reason that had nothing to do with the code under test.
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, locale: 'en-US' });
   // Copy is a real clipboard write (ui.Copy → ops.CmdCopy → the web host's
   // navigator.clipboard.writeText). Without the grant the read back below is
   // refused by the browser, not by roost, so ask once here (M67-B11).
@@ -269,9 +274,12 @@ try {
   });
 
   await page.goto(origin + '/', { waitUntil: 'load' });
-  // The wasm module compiles and the first frame lands; the connect guidance is
-  // the signal that the UI (not just the page) is alive.
-  const alive = await waitForText(page, /Set a hub to continue/, 25000);
+  // The wasm module compiles and the first frame lands. The signal is the
+  // window's own first-run copy, read from the catalog this run pinned (see the
+  // locale below): `Set a hub to continue` was the M147-era wording and has not
+  // existed since M170-R1, so this criterion could not fail — it reported a live
+  // app as dead for 64 milestones (M234-B1).
+  const alive = await waitForText(page, /Read sessions from your running hub/, 25000);
   log(alive, 'wasm app rendered its first frame', alive ? '' : (await bodyText(page)).slice(0, 200));
 
   // Everything a shard may touch. The score (log), the wire (seen/responses), the
