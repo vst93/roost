@@ -54,7 +54,15 @@ jobs:
     # browser is installed. 24.04 is a supported target, and pinning also
     # survives the ubuntu-latest migration the runner image warns about.
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # 20 was never enough and the job had therefore never finished: run
+    # 45257979472 (2026-11-24) was cancelled at 25m00s while still inside
+    # `./scripts/dist.sh web`, and every run before it died in 1-7 minutes for
+    # other reasons, so this workflow has not once reached its own assertions.
+    # The web build alone is the long pole: asuka emits the whole app as one
+    # 5.6 MB app.c and Zig needs ~10 minutes for that file on this machine
+    # (docs/M233-A4.md §1); a runner is slower. `dist.yml` already gives the
+    # same `dist.sh web` a 40-minute budget for the same reason.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
