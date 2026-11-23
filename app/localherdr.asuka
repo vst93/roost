@@ -212,7 +212,79 @@ pub async fn herdrReadEvents(path: string, pane: string, lines: int = 200) -> He
   }
 }
 
+// ----------------------------------------------------------------- the screen
+
+/// One pane's screen, as the terminal view needs it: the text the program drew,
+/// how many lines were asked for, or herdr's own words when it refused.
+///
+/// Why this is not `paneEvents`: a transcript is roost's rendering of a
+/// conversation, and scraped text is marked `[pane] ` inside it. The terminal
+/// view shows the pane *as the pane* — a border, a prompt's position, a cursor
+/// are the information there (app/terminal/terminal.asuka says the same thing
+/// about the hub's route). Same `agent.read`, two readers, two documents.
+pub struct HerdrScreen {
+  text: string = ""
+  lines: int = 0
+  problem: string = ""
+}
+
+/// The pane's text with its trailing blank lines removed — the same shape roostd
+/// hands out (internal/agent/herdr/read.go's `Screen`: `TrimRight(text, "\n")`).
+pub fn screenOf(reply: Reply, lines: int) -> HerdrScreen {
+  let text = (reply.result?.read?.text ?? "").trimEnd()
+  return HerdrScreen(text: text, lines: lines)
+}
+
+/// One pane's screen, read straight from herdr's socket.
+///
+/// Read-only, and by design: this is the same `agent.read` the conversation view
+/// makes, asked for as text (D0 rule 6 — the pane is a terminal a person may be
+/// using, and no key is injected here).
+pub async fn herdrReadScreen(path: string, pane: string, lines: int = 200) -> HerdrScreen {
+  if path.trim().isEmpty() { return HerdrScreen(problem: tr.noSocketPath()) }
+  if pane.trim().isEmpty() { return HerdrScreen(problem: tr.invalidTarget()) }
+  do {
+    let reply = try await call(path, "roost-screen", readLine(id: "roost-screen", pane: pane, lines: lines))
+    return screenOf(reply, lines)
+  } catch e {
+    return HerdrScreen(problem: e.message)
+  }
+}
+
 // ---------------------------------------------------------------- the tests
+
+test "a screen read is the pane's text, not a transcript row" {
+  let answer = r#"{"jsonrpc":"2.0","id":"roost-screen","result":{"type":"pane_read","read":{"text":"│ $ pi │\n│ ready│\n\n"}}}"#
+  let reply = try json.decode<Reply>(answer)
+  let screen = screenOf(reply, 200)
+  // The pane as the pane: no `[pane] ` marker, because that marker is the
+  // transcript's way of saying "this is scraped", and the terminal view is not
+  // a transcript.
+  expect(screen.text == "│ $ pi │\n│ ready│")
+  expect(!screen.text.hasPrefix("[pane] "))
+  // The lines asked for are the lines reported: herdr's `agent.read` does not
+  // say anything else about the read, and this window does not invent it.
+  expect(screen.lines == 200)
+  expect(screen.problem.isEmpty())
+}
+
+test "a refused screen keeps herdr's own words and has no text" {
+  let answer = r#"{"jsonrpc":"2.0","id":"roost-screen","error":{"code":-32602,"message":"no such pane: w9:p9"}}"#
+  let reply = try json.decode<Reply>(answer)
+  // `call` throws herdr's sentence; what a reply with an error decodes to is the
+  // empty screen, so a caller that skipped the error cannot draw one.
+  expect(screenOf(reply, 200).text.isEmpty())
+  expect((reply.error?.message ?? "") == "no such pane: w9:p9")
+  let typed = r#"{"jsonrpc":"2.0","id":"roost-2","result":{"type":"pane_read","read":{"text":"  \n\n"}}}"#
+  expect(screenOf(try json.decode<Reply>(typed), 50).text.isEmpty())
+}
+
+test "an empty socket path or pane is this window's sentence, not a call" {
+  let noPath = await herdrReadScreen("  ", "w1:p1")
+  expect(noPath.problem == tr.noSocketPath())
+  let noPane = await herdrReadScreen("/tmp/herdr.sock", " ")
+  expect(noPane.problem == tr.invalidTarget())
+}
 
 test "the requests are the methods herdr's own CLI calls" {
   let list = listLine("roost-1")

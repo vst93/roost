@@ -7,6 +7,7 @@ import ./icons
 import ./live
 import ./net
 import ./speaker
+import ./sources
 import ./terminal
 import ./theme
 
@@ -261,6 +262,23 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   // out itself would be a second rulebook.
   let link = live.link(stream)
   let caps = load capabilities(connection)
+  // Two roads to one pane's screen, and which one this row takes is a fact the
+  // row already carries (`SessionTarget.source`):
+  //
+  //   - a row read here, from herdr's own socket, is a pane on this computer.
+  //     Its screen is one `agent.read` away, and that read needs no hub — so on
+  //     the default connection model (two local runtimes, no hub) the fourth item
+  //     of the experience axis used to be missing entirely: the switch was drawn
+  //     only from a hub's bit, so a window with no hub could list panes and read
+  //     them as conversations but never show the pane itself.
+  //   - any other row asks the hub, and only when the hub says this channel has a
+  //     screen at all; a switch on a channel that has none would be a button
+  //     whose only possible answer is 501 (D0 rule 8).
+  //
+  // app/sources holds the local constants (a local hermes has no screen: a
+  // service keeps a conversation, not a terminal).
+  let localPane = target.source == "herdr" && !target.endpoint.isEmpty()
+  let hasScreen = (localPane && sources.caps(target.source).terminal) || terminalFrom(caps.value ?? [], target.agent) == .yes
   // A turn's text arrives a few words at a time: the bottom of the feed is
   // where the reply is, so it stays in view as it grows (M164-A8's rule, now
   // that the text has no single moment of arrival).
@@ -389,11 +407,12 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
           caps.reload()
         }
       }
-      // The terminal switch, drawn only where the hub said this channel has a
-      // screen to read. "The terminal is still there" is the experience axis'
-      // fourth item, and a switch on a channel with no terminal would be a
-      // button whose only possible answer is 501.
-      if terminalFrom(caps.value ?? [], target.agent) == .yes {
+      // The terminal switch, drawn where this channel has a screen to read: a
+      // pane this window read from herdr's own socket, or a channel the hub said
+      // has one. "The terminal is still there" is the experience axis' fourth
+      // item, and a switch on a channel with no terminal would be a button whose
+      // only possible answer is 501.
+      if hasScreen {
         icons.GlyphLabel(icons.terminal, if showTerminal { tr.backToConversation() } else { tr.showTerminal() }) {
           hit: 48
           tint: if showTerminal { theme.palette.accent } else { theme.palette.text2 }
@@ -444,12 +463,23 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
     // because the person did not leave the session — they changed how they are
     // looking at it.
     if showTerminal {
+      // A row read on this computer reads its screen from herdr's own socket; a
+      // row from a hub asks the hub. The view keeps its single injected read, and
+      // which road it takes is app/terminal's `readFor` — a rule with a test, not
+      // a second copy of the view.
       TerminalView(connection, target) {
         on back { showTerminal = false }
+        // Which road this read takes is app/localscreen's rule: a row read on
+        // this computer asks herdr's own socket, a row from a hub asks the hub.
+        // The view keeps its single injected read, and `localPane` is the row's
+        // own fact (never guessed from the url's shape).
+        read: (url, token, agent, id, n) => try await screenRoad(localPane, url, token, agent, id, n)
         // Typing into the pane is a separate bit from reading it: a channel can
         // have a screen and no keys, and the field is drawn only where the hub
-        // said the keystroke path exists (internal/hub CapKeys).
-        canType: keysFrom(caps.value ?? [], target.agent) == .yes
+        // said the keystroke path exists (internal/hub CapKeys). A pane read here
+        // has no such path — writing into it is the adapter's workspace-gated
+        // call (D0 rule 6), so the field is not offered.
+        canType: !localPane && keysFrom(caps.value ?? [], target.agent) == .yes
       }
     } else if !readError.isEmpty() {
       Column {
@@ -706,6 +736,51 @@ test "an adapter the hub did not describe gets no composer and a reason, not a r
   app.expectNo(tr.draftPlaceholder())
   app.expectNo(tr.channelReadOnly(agent: "herdr"))
   app.expect(tr.channelUnknown(agent: "herdr"))
+}
+
+// ---- the terminal switch: two roads, and a window with no hub ----
+
+test "a pane read on this computer offers the terminal with no hub to ask" {
+  // The default connection model: the herdr section read this pane straight
+  // from herdr's socket, so the screen is one `agent.read` away and the switch
+  // has to be drawn even though the hub connection below answers nothing at
+  // all. Before this round the switch came only from a hub's bit, so the fourth
+  // item of the experience axis was unreachable in exactly this window.
+  let fake: async fn(Connection, SessionTarget) throws -> [TranscriptEvent] = (_, _) => [
+    TranscriptEvent(id: 1, role: "assistant", type: "assistant_text", text: "pane text"),
+  ]
+  let app = mount(TranscriptPane(Connection(url: "", token: ""),
+                                 SessionTarget(id: "w1:p1", agent: "herdr", title: "P",
+                                               source: "herdr", endpoint: "/tmp/herdr-not-here.sock")) {
+    loader: fake
+    capabilities: (_) => { throw Error("no_hub") }
+    sender: (_, _, _, _) => 0
+  })
+  await app.idle()
+  app.expect(tr.showTerminal())
+  // What pressing it does is app/terminalview's own business (it has the tests,
+  // and they drive every read by hand — the view follows the screen on a ticker,
+  // so a pane that opened it would never settle on this fake host). What this
+  // test pins is the part that was missing: the switch is offered at all, with
+  // no hub to ask.
+}
+
+test "a conversation read on this computer has no terminal to switch to" {
+  // A Hermes service keeps a conversation, not a screen (app/sources' bits):
+  // a switch here would be a button whose only possible answer is "nothing to
+  // read", so it is not drawn.
+  let fake: async fn(Connection, SessionTarget) throws -> [TranscriptEvent] = (_, _) => [
+    TranscriptEvent(id: 1, role: "assistant", type: "assistant_text", text: "hello"),
+  ]
+  let app = mount(TranscriptPane(Connection(url: "", token: ""),
+                                 SessionTarget(id: "s", agent: "hermes", title: "S",
+                                               source: "hermes", endpoint: "http://127.0.0.1:9119")) {
+    loader: fake
+    capabilities: (_) => { throw Error("no_hub") }
+    sender: (_, _, _, _) => 0
+  })
+  await app.idle()
+  app.expectNo(tr.showTerminal())
 }
 
 test "a turn that lands clears the box and reloads the transcript" {

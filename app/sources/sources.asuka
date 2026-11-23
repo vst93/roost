@@ -81,8 +81,24 @@ pub fn chipNeedsLocal(key: string) -> bool = isLocal(key)
 /// A local source has no `/api/v1/agents` to ask, and asking the hub about a
 /// runtime this window is reading directly would describe a different connection.
 /// So the two answers are constants of the source — and they are the *honest*
-/// ones: a local hermes takes a prompt (canSend), a local herdr does not, and
-/// neither has the hub's approval map or its terminal routes.
+/// ones.
+///
+/// The two local runtimes are not symmetric, and M226-D4 is where that stopped
+/// being a pair of "no"s:
+///
+///   - Hermes takes a prompt (a turn is the service's own `prompt.submit`) and
+///     has no screen to read — a service keeps a conversation, not a terminal.
+///   - herdr has the opposite pair. Its pane's screen is one `agent.read` away on
+///     herdr's own socket (`app/localherdr`), which is the fourth item of the
+///     experience axis, "the terminal is still there" — and until this round the
+///     *default* connection model had no way to reach it: the switch was drawn
+///     only from a hub's bit, so a window with no hub could list panes and read
+///     them as transcripts but never show the pane itself. Writing stays off,
+///     because typing into a pane is the adapter's workspace-gated call (D0
+///     rule 6).
+///
+/// Neither has the hub's approval map: that is one route a hub turns into, and a
+/// local section reads its own runtime's requests instead (app/localwait).
 pub struct Caps {
   send: bool = false
   new: bool = false
@@ -94,6 +110,7 @@ pub struct Caps {
 
 pub fn caps(key: string) -> Caps {
   if key == "hermes" { return Caps(send: true) }
+  if key == "herdr" { return Caps(terminal: true) }
   return Caps()
 }
 
@@ -125,12 +142,24 @@ test "which local source can take a prompt is a rule, not a missing function" {
 
 test "a local source's capabilities are the hub's shape with the honest values" {
   expect(caps("hermes").send)
-  // Nothing else: no new conversation, no interrupt, no terminal routes, no
-  // index — a bit that said otherwise would draw a control whose only answer is
-  // a route this source does not serve.
+  // Nothing else: no new conversation, no interrupt, no screen, no index — a
+  // bit that said otherwise would draw a control whose only answer is a route
+  // this source does not serve. A Hermes service keeps a conversation, not a
+  // terminal, so there is no screen for the terminal view to draw.
   expect(!caps("hermes").terminal && !caps("hermes").keys && !caps("hermes").search)
   expect(!caps("hermes").interrupt && !caps("hermes").new)
-  expect(!caps("herdr").send && !caps("herdr").terminal)
+  // herdr is the other way round: its pane's screen is one `agent.read` away on
+  // its own socket, and a prompt is not offered (D0 rule 6 keeps the write with
+  // the adapter's workspace gate).
+  expect(!caps("herdr").send)
+  expect(caps("herdr").terminal)
+  // …and keystrokes stay off even though the screen is readable: reading a pane
+  // and typing into it are different bits everywhere else in this window, and a
+  // row read here is no exception.
+  expect(!caps("herdr").keys)
+  // A hub is neither local source: its bits come from its own answer, so this
+  // function must not describe it at all.
+  expect(!caps("hub").terminal && !caps("hub").send)
 }
 
 test "a row read here carries the local half of its chip" {
