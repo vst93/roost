@@ -109,11 +109,14 @@ pub struct Caps {
 }
 
 pub fn caps(key: string) -> Caps {
-  // Hermes: a prompt is the service's own `prompt.submit`, and its index is its
-  // own `GET /api/sessions/search` — measured on a real 0.23.3
+  // Hermes: a prompt is the service's own `prompt.submit`, its index is its own
+  // `GET /api/sessions/search`, and a conversation starts with its own
+  // `session.create` — all three measured on a real 0.23.3
   // (`scripts/smoke/local-search-probe.py`, M226-D4: 200 with the matching
-  // conversation, `[]` for a miss, 401 without this window's credential).
-  if key == "hermes" { return Caps(send: true, search: true) }
+  // conversation, `[]` for a miss, 401 without this window's credential;
+  // `scripts/smoke/local-create-probe.py`, M234-U21: `session.create` answers
+  // `{session_id, stored_session_id}` and accepts a null cwd as "use yours").
+  if key == "hermes" { return Caps(send: true, new: true, search: true) }
   if key == "herdr" { return Caps(terminal: true) }
   return Caps()
 }
@@ -150,12 +153,17 @@ test "a local source's capabilities are the hub's shape with the honest values" 
   // that drew itself only from a hub's bit left the *default* connection model
   // with no way to find a conversation except scrolling (M226-D4).
   expect(caps("hermes").search)
-  // Nothing else: no new conversation, no interrupt, no screen — a bit that said
-  // otherwise would draw a control whose only answer is a route this source does
-  // not serve. A Hermes service keeps a conversation, not a terminal, so there is
-  // no screen for the terminal view to draw.
+  // …and its own create, for the same reason and one round later (M234-U21): the
+  // hub's `POST /api/v1/sessions` is a hub route, and a window with no hub had no
+  // way to start a conversation at all — while the service itself answers
+  // `session.create` on the socket this window already opens for a reply.
+  expect(caps("hermes").new)
+  // Nothing else: no interrupt, no screen — a bit that said otherwise would draw
+  // a control whose only answer is a route this source does not serve. A Hermes
+  // service keeps a conversation, not a terminal, so there is no screen for the
+  // terminal view to draw.
   expect(!caps("hermes").terminal && !caps("hermes").keys)
-  expect(!caps("hermes").interrupt && !caps("hermes").new)
+  expect(!caps("hermes").interrupt)
   // herdr is the other way round: its pane's screen is one `agent.read` away on
   // its own socket, and a prompt is not offered (D0 rule 6 keeps the write with
   // the adapter's workspace gate).
@@ -164,6 +172,10 @@ test "a local source's capabilities are the hub's shape with the honest values" 
   // herdr's panes are not an index: a pane is a screen, and the search box here
   // is a conversation's own words. A box drawn for it could only ever fail.
   expect(!caps("herdr").search)
+  // …and no create: herdr types into a pane that already exists, so "start a
+  // conversation" has no meaning there. The control is not drawn rather than
+  // drawn and refusing.
+  expect(!caps("herdr").new)
   // …and keystrokes stay off even though the screen is readable: reading a pane
   // and typing into it are different bits everywhere else in this window, and a
   // row read here is no exception.

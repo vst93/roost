@@ -227,6 +227,104 @@ struct Resumed {
   stored_session_id: string? = none
 }
 
+// ---------------------------------------------------------- starting one
+//
+// The one write the *default* connection model was missing (docs/POSITIONING.md
+// §1 "open the chat"): with no hub, the window could read, reply, approve and
+// search, but it could not start a conversation — `POST /api/v1/sessions` is a
+// hub route, and the hub is optional now.
+//
+// Measured on a real `hermes serve 0.23.3` over its own socket
+// (`scripts/smoke/local-create-probe.py`), because the shapes below are the
+// service's and not this file's guess:
+//
+//   session.create {source, cwd?}  →  {result: {session_id: "31392fb4",
+//                                             stored_session_id: "20261124_073158_1c5c46",
+//                                             message_count: 0, info: {cwd: …}}}
+//
+// Two facts that shape this file:
+//
+//  1. `cwd` may be left out entirely, and the service then uses its own default
+//     (measured: a create with only `source` answered with the *current*
+//     directory). That is the same "not said, not empty" rule app/newchat holds
+//     for the hub route, so one rule serves both roads.
+//  2. The answer carries **two** ids, and they are not interchangeable: every
+//     later frame names the runtime id (`session_id`), while the list, the
+//     transcript and a row's identity use the stored one. A create that kept the
+//     wrong one would open a conversation the list cannot find.
+
+/// `session.create`: a new conversation, with the service's own cwd default when
+/// `cwd` is "". The `source` label is roostd's (`internal/agent/hermes`
+/// DefaultSource), so a conversation started from this window and one started by
+/// the CLI carry the same label in the service's own list.
+pub fn createFrame(id: string, cwd: string) -> string {
+  let params = if cwd.trim().isEmpty() {
+    CreateParams(source: createSource(), cwd: none)
+  } else {
+    CreateParams(source: createSource(), cwd: cwd.trim())
+  }
+  return json.encode(CreateFrame(jsonrpc: "2.0", id: id, method: "session.create", params: params))
+}
+
+/// The creation label roost asks for, character for character roostd's
+/// (`internal/agent/hermes` DefaultSource). One word in two places is a label a
+/// person would see twice in the service's own list if they disagreed.
+pub fn createSource() -> string = "roost"
+
+struct CreateParams {
+  source: string
+  /// none (JSON null is never written: the field is absent) when the person did
+  /// not name one — `none` in this language is "not there", and the service's
+  /// own default is the honest answer.
+  cwd: string? = none
+}
+struct CreateFrame { jsonrpc: string; id: string; method: string; params: CreateParams }
+
+/// What a create answered: the id to open and the runtime id to submit into.
+/// `problem` is the sentence the form prints; an id-less success is one of those
+/// (a body this window cannot use is not a conversation it can open).
+///
+/// Named `Started` rather than `Created` because the hub's own create answer is
+/// `newchat.Created` and both are on this window's screen at once: two structs
+/// with one name would be one struct with two meanings.
+pub struct Started {
+  id: string = ""
+  runtime: string = ""
+  problem: string = ""
+}
+
+/// The two ids out of a `session.create` answer. The stored id is what a row is
+/// (the list's id, the transcript's route); the runtime id is what the turn's
+/// `prompt.submit` must name. Neither is inferred from the other.
+pub fn started(frame: string) -> Started {
+  var f = CreatedFrame()
+  do { f = try json.decode<CreatedFrame>(frame) } catch { return Started(problem: tr.invalidData()) }
+  if let e = f.error {
+    return Started(problem: if e.message.isEmpty() { tr.newChatFailed(reason: "refused") } else { e.message })
+  }
+  let stored = f.result?.stored_session_id ?? ""
+  let runtime = f.result?.session_id ?? ""
+  // The stored id is the row; without it the conversation exists and this window
+  // cannot open it, which is said rather than papered over with the runtime id.
+  if stored.isEmpty() { return Started(problem: tr.invalidData()) }
+  return Started(id: stored, runtime: runtime)
+}
+
+struct CreatedFrame {
+  id: string? = none
+  result: CreatedSnapshot? = none
+  error: FrameError? = none
+}
+
+/// The fields of a create answer this window reads. The body also carries the
+/// whole (empty) transcript and the model's `info`; neither is drawn here, and a
+/// struct of its own keeps "what the wire says" apart from "what a create
+/// means".
+struct CreatedSnapshot {
+  session_id: string? = none
+  stored_session_id: string? = none
+}
+
 /// What the gateway needs to hear from a client that can be asked something.
 /// Without it the agent silently loses approvals and clarify (internal/hermes
 /// ws.go's handshake comment) — which is why it is sent before any prompt.
@@ -685,6 +783,93 @@ state turnRunning = false
 
 /// Whether a local turn is on the wire right now.
 pub fn turnBusy() -> bool = turnRunning
+
+/// Start a conversation on this computer's own service: `session.create`, then
+/// the first prompt on the *same* socket.
+///
+/// Why one socket for both: the runtime id a create answers with belongs to the
+/// connection that asked (the gateway assigns it per connection), so a second
+/// connection would have to resume a conversation it just made. One socket is
+/// also what makes the first turn's approvals reachable — the same `turnSocket`
+/// slot `submitTurn` uses, so a mid-turn question is answerable exactly as it is
+/// on a reply.
+///
+/// The returned `id` is the **stored** id: it is what the list, the transcript
+/// and a row's identity use, and it is what the window opens.
+pub async fn createChat(base: string, token: string, cwd: string, text: string,
+                        onAsk: fn(approve.Request) -> void, budget: Duration = 180s) -> Started {
+  if text.trim().isEmpty() { return Started(problem: tr.invalidTarget()) }
+  if turnBusy() { return Started(problem: tr.askBusy()) }
+  var ws: websocket.WebSocket? = none
+  do {
+    ws = try await websocket.connect(wsURL(base, token), timeout: 20s)
+  } catch e {
+    return Started(problem: tr.network())
+  }
+  let socket = ws ?? return Started(problem: tr.network())
+  turnSocket = socket
+  turnRunning = true
+  defer { socket.close() }
+  defer { turnRunning = false }
+  defer { turnSocket = none }
+  var made = Started()
+  var phase = "ready"
+  let deadline = time.now(.utc).add(budget)
+  do {
+    for await m in socket.messages {
+      if time.now(.utc) > deadline { return Started(problem: tr.sendTimeout()) }
+      var raw = ""
+      match m {
+        .text(t) => { raw = t }
+        .binary(_) => { continue }
+      }
+      if phase == "ready" {
+        // Same handshake as a reply: the service speaks first, capabilities are
+        // the answer to it, and a client that skipped them would lose approvals.
+        try await socket.send(capabilitiesFrame(id: "roost-1"))
+        try await socket.send(createFrame(id: "roost-2", cwd: cwd))
+        phase = "create"
+        continue
+      }
+      if phase == "create" {
+        if !answers(raw, "roost-2") { continue }
+        made = started(raw)
+        if !made.problem.isEmpty() { return made }
+        if made.runtime.isEmpty() { return Started(problem: tr.invalidData()) }
+        // The first turn names the runtime id the create just answered with —
+        // not the stored one, which the gateway does not know.
+        try await socket.send(promptFrame(id: "roost-3", session: made.runtime, text: text))
+        phase = "turn"
+        continue
+      }
+      // The turn is on: the same three things a reply waits for — our prompt's
+      // answer, a server request, or the gateway's end-of-turn word.
+      if answers(raw, "roost-3") {
+        let refused = frameError(raw)
+        if !refused.isEmpty() { made.problem = refused; return made }
+        continue
+      }
+      let asked = askOf(raw, made.id)
+      if !asked.request_id.isEmpty() {
+        if answerable(asked) {
+          onAsk(asked)
+        } else {
+          try await socket.send(declineFrame(id: asked.request_id))
+        }
+        continue
+      }
+      if turnEnded(raw) { return made }
+    }
+  } catch e {
+    made.problem = tr.sendFailed(reason: e.message)
+    return made
+  }
+  // The socket closed before the turn ended: the conversation exists (the create
+  // answered), and the window can still open it — so that is what is returned,
+  // with the failure said rather than the id thrown away.
+  if made.id.isEmpty() { made.problem = tr.network() }
+  return made
+}
 
 /// Run one turn against the local service: resume the conversation, then submit
 /// the prompt, and stop at the gateway's own end-of-turn word.
@@ -1160,4 +1345,51 @@ test "one local turn at a time, and the flag is the one the door reads" {
   // Nothing is on the wire outside a turn: the flag is module state, so this is
   // what a window with no composer press sees.
   expect(!turnBusy())
+}
+
+test "a create names the runtime id and returns the stored one" {
+  // The two ids a real 0.23.3 answers with (measured, docs/M234-U21.md §1).
+  // They are not interchangeable: `prompt.submit` names the runtime id, and the
+  // list, the transcript and a row's identity use the stored one.
+  let answer = r#"{"jsonrpc":"2.0","id":"roost-2","result":{"session_id":"31392fb4","stored_session_id":"20261124_073158_1c5c46","message_count":0,"messages":[],"info":{"cwd":"/tmp/work"}}}"#
+  let made = started(answer)
+  expect(made.problem.isEmpty())
+  expect(made.id == "20261124_073158_1c5c46")
+  expect(made.runtime == "31392fb4")
+  // A body with no stored id is not a conversation this window can open: the
+  // runtime id would open a pane the list cannot find, so it is refused rather
+  // than used as a stand-in.
+  let noStored = r#"{"jsonrpc":"2.0","id":"roost-2","result":{"session_id":"31392fb4"}}"#
+  expect(!started(noStored).problem.isEmpty())
+  expect(started(noStored).id.isEmpty())
+  // A refusal keeps the service's own words, not a status this file invented.
+  let refused = r#"{"jsonrpc":"2.0","id":"roost-2","error":{"code":-32000,"message":"no such source"}}"#
+  expect(started(refused).problem == "no such source")
+  // A body that is not JSON is a failure to say so, never an empty success.
+  expect(!started("not json").problem.isEmpty())
+}
+
+test "a create leaves the cwd out when nobody named one" {
+  // "Not said" has one spelling, and on this wire it is JSON `null`: this
+  // language encodes an optional as null rather than dropping the key, and a real
+  // 0.23.3 was measured accepting exactly that — a create with `"cwd": null`
+  // answered with the *current* directory, i.e. the service's own default
+  // (`scripts/smoke/local-create-probe.py`). An empty string would instead be
+  // this window claiming a path.
+  let bare = createFrame(id: "roost-2", cwd: "")
+  expect(bare.contains(r#""method":"session.create""#))
+  expect(bare.contains(r#""source":"roost""#))
+  expect(bare.contains(r#""cwd":null"#))
+  expect(!bare.contains(r#""cwd":"""#))
+  // The same for a field holding only spaces: "not said" has one spelling.
+  expect(createFrame(id: "roost-2", cwd: "   ").contains(r#""cwd":null"#))
+  // A path that was named travels trimmed, and it is the service's own key.
+  let named = createFrame(id: "roost-2", cwd: " /tmp/work ")
+  expect(named.contains(r#""cwd":"/tmp/work""#))
+}
+
+test "the label a conversation is started with is roostd's, character for character" {
+  // internal/agent/hermes DefaultSource. Two spellings would put the same person's
+  // conversations under two labels in the service's own list.
+  expect(createSource() == "roost")
 }

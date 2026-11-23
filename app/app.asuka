@@ -791,6 +791,23 @@ component LocalSection(source: sources.Source, reading: bool = true) {
         on showing(v) { searching = v }
       }
     }
+    // "New conversation" on *this* service, drawn where the source has its own
+    // create (`session.create`, measured in M234-U21). Until this round the only
+    // new-conversation form in the window lived in the hub block and was drawn
+    // from the hub's `new` bit, so the connection model the desktop ships with —
+    // two local runtimes and no hub — could read and reply but not start
+    // anything: a fresh service's empty list was a dead end.
+    if !searching && sources.caps(source.key).new {
+      LocalNewChat(source) {
+        on started(t) {
+          // The section re-reads (its own cadence, plus this bump) and the pane
+          // opens what was just made: a list read alone would show the new row
+          // at the top and leave the person to guess which one it is.
+          askAgain = askAgain + 1
+          emit open(t)
+        }
+      }
+    }
     if !searching && drawsRows(readYet, reason, rows.count()) {
       Column {
         width: 100%

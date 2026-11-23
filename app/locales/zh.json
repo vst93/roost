@@ -103,6 +103,7 @@
   "sendMissing": "这个会话在 hub 上已经不在了。返回并刷新列表。",
   "newChat": "新建会话",
   "newChatHelp": "在这条通道上起一个会话并跑它的第一轮。工作目录可以留空，那就是运行时自己的默认。",
+  "localNewChatHelp": "在这台机器自己的 Hermes 上起一个会话并跑它的第一轮。工作目录可以留空，那就是服务自己的默认。",
   "newChatWhere": "工作目录（可留空）",
   "newChatDraft": "第一句话",
   "newChatStart": "开始",

@@ -1,0 +1,244 @@
+// "New conversation" on the *default* connection model — the first move of the
+// experience axis' second step ("open the chat", docs/POSITIONING.md §1) when
+// there is no hub at all.
+//
+// Why this file exists (docs/M234-U21.md §1). M216-U15 put a "new conversation"
+// form in the window, and M222-D1 made the desktop read this computer's own
+// runtimes instead of going through a hub by default. Those two rounds left a
+// hole in the middle: the form is drawn inside the *hub* block, from the hub's
+// own `new` capability bit (`internal/hub agentInfo`), so on the connection model
+// the window actually ships with — two local runtimes, a hub that is a closed
+// port — a person could list, read, reply, approve and search, and could not
+// start anything. The empty list of a fresh service was a dead end.
+//
+// The route is not missing, it was just on the other side of the hub:
+// `POST /api/v1/sessions` is a hub route, and what it does is `session.create` +
+// `prompt.submit` on the service's own WebSocket (`internal/agent/hermes`
+// ensureSession). A real `hermes serve 0.23.3` accepts exactly those two frames
+// from a client on its own socket — measured, frames and answers in
+// docs/M234-U21.md §1 — so this is one protocol roost already speaks, not a new
+// one.
+//
+// What is decided here rather than in the view:
+//
+//  1. *A blank first message is not a conversation.* Same rule as the hub form
+//     (app/newchat rule 1), because the service's `prompt.submit` with "" is a
+//     turn with nothing in it.
+//  2. *The cwd is the service's own unless a person names one.* `null` on the
+//     wire, measured: a real service answers with its current directory.
+//  3. *The row is the stored id.* A create answers two ids and they are not
+//     interchangeable (app/localhermes `created`); the one the list uses is the
+//     one this form hands back.
+//  4. *A conversation that was created is opened even if its first turn failed.*
+//     The create answered, so the conversation exists; throwing the id away
+//     because the turn then broke would leave a row in the list that the window
+//     refused to show. The failure is said on the row's own terms instead.
+//
+// D0 rule 1: nothing is written to the service's config. The frames are the same
+// two roostd sends, on a socket that belongs to this press.
+
+import ./icons
+import ./newchat
+import ./sources
+import ./theme
+
+component LocalNewChat(source: sources.Source = sources.Source()) {
+  // One call, injected so `asuka test` can drive the form with no service
+  // (docs/ASUKA-V2.md §3: the test host has no network).
+  prop starter: async fn(sources.Source, string, string) throws -> Started = startLocal
+  // The conversation was created: the parent opens it and re-reads the section,
+  // so the new row is in the list beside the pane that opened it.
+  event started(target: SessionTarget)
+  state draft = ""
+  state where = ""
+  state sending = false
+  state status = ""
+  state ok = false
+
+  async fn start() {
+    if sending { return }
+    // Rule 1: a blank first message is not a press, and the button is disabled
+    // for the same reason — a 400 the window caused itself is not a sentence.
+    if !newchat.sendable(draft) { return }
+    sending = true
+    status = tr.newChatStarting()
+    ok = true
+    let made = (try? await starter(source, where, draft)) ?? Started(problem: tr.network())
+    // Rule 4: the id is the create's answer, so it survives a failed first turn.
+    if !made.id.isEmpty() {
+      let title = newchat.text(draft)
+      draft = ""
+      status = if made.problem.isEmpty() { tr.newChatStarted() } else { made.problem }
+      ok = made.problem.isEmpty()
+      sending = false
+      emit started(target: SessionTarget(id: made.id, agent: source.agent, title: title,
+                                         source: source.key, endpoint: source.endpoint,
+                                         token: source.token))
+      return
+    }
+    // Nothing was created: the draft stays, because a refused start is not a
+    // reason to lose what was typed.
+    status = if made.problem.isEmpty() { tr.network() } else { made.problem }
+    ok = false
+    sending = false
+  }
+
+  Column {
+    width: 100%
+    align: .start
+    gap: 8
+    style: theme.card
+    padding: 12
+    Row {
+      width: 100%
+      align: .center
+      gap: 8
+      icons.Glyph(icons.add) { size: 16; tint: theme.palette.text }
+      Text(tr.newChat()) { grow: 1; lines: 1; font: .headline; color: theme.palette.text }
+    }
+    // The sentence names this service rather than "this channel": the hub's own
+    // form says "channel" because a hub has several, and a section that copied
+    // that word would describe a choice this screen does not offer.
+    Text(tr.localNewChatHelp()) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+    TextField {
+      bind text: where
+      placeholder: tr.newChatWhere()
+      grow: 1
+      minHeight: theme.hitMin()
+      on submit { }
+    }
+    TextField {
+      bind text: draft
+      placeholder: tr.newChatDraft()
+      returnKey: .send
+      width: 100%
+      minHeight: theme.hitMin()
+      on submit { await start() }
+    }
+    Row {
+      width: 100%
+      align: .center
+      gap: 10
+      wrap: true
+      icons.GlyphLabel(icons.add, if sending { tr.newChatStarting() } else { tr.newChatStart() }) {
+        prominent: true
+        hit: 48
+        disabled: sending || !newchat.sendable(draft)
+        on press { await start() }
+      }
+      if !status.isEmpty() {
+        Text(status) {
+          grow: 1
+          lines: 3
+          font: Font(size: 12)
+          color: if sending { theme.palette.working } else if ok { theme.palette.done } else { theme.palette.blocked }
+        }
+      }
+    }
+  }
+}
+
+/// One create + first turn against this section's own service, as the sentence
+/// the form prints. A source that is not this computer's Hermes has no such call
+/// (`app/sources`' `canSend` is the rule), and says so instead of opening a
+/// socket to an endpoint that does not speak this protocol.
+async fn startLocal(source: sources.Source, cwd: string, text: string) -> Started {
+  if source.key != "hermes" { return Started(problem: tr.sendUnsupported()) }
+  if source.endpoint.isEmpty() { return Started(problem: tr.localHermesOffline(url: "http://127.0.0.1:9119")) }
+  // The mid-turn questions are wired the same way a reply's are: a first turn
+  // that asks for an approval must be answerable, or the agent waits until the
+  // budget runs out (app/localask, app/send's `sendTurn`).
+  let made = await createChat(source.endpoint, source.token, cwd, text, r => askBegin(r))
+  askClear()
+  return made
+}
+
+// ---- tests: the form's own behaviour, without a service -------------------
+
+fn localHermes() -> sources.Source =
+  sources.Source(key: "hermes", agent: "hermes", endpoint: "http://127.0.0.1:9119", token: "t")
+
+test "the form starts a conversation on this section's own service" {
+  var asked: [string] = []
+  var opened: [SessionTarget] = []
+  let app = mount(LocalNewChat(localHermes()) {
+    starter: (source, where, text) => {
+      asked.push("{source.key}|{where}|{text}")
+      return Started(id: "20261124_073158_1c5c46", runtime: "31392fb4")
+    }
+    on started(t) { opened.push(t) }
+  })
+  await app.idle()
+  app.expect(tr.newChat())
+  app.expect(tr.localNewChatHelp())
+  // A blank draft is not a press: the button is disabled until there is
+  // something to send (rule 1).
+  expect(asked.isEmpty())
+  app.type("summarise the release notes", into: tr.newChatDraft())
+  app.tap(tr.newChatStart())
+  await app.idle()
+  expect(asked.count() == 1)
+  expect(asked[0] == "hermes||summarise the release notes")
+  // Rule 3: what the pane opens is the *stored* id — the one the list uses —
+  // and it carries the source's endpoint and credential, so the pane reads that
+  // service rather than the hub (which on the default model is not running).
+  expect(opened.count() == 1)
+  expect(opened[0].id == "20261124_073158_1c5c46")
+  expect(opened[0].source == "hermes")
+  expect(opened[0].endpoint == "http://127.0.0.1:9119")
+  expect(opened[0].agent == "hermes")
+  // The first message is what the service titles the conversation with, so a
+  // pane opened with "" would say "Untitled session" about a row the list names.
+  expect(opened[0].title == "summarise the release notes")
+}
+
+test "a conversation whose first turn failed is still opened, and the failure is said" {
+  // Rule 4: the create answered, so the row exists in the service's list. A form
+  // that threw the id away would leave a row nobody could open from here.
+  var opened: [SessionTarget] = []
+  let app = mount(LocalNewChat(localHermes()) {
+    starter: (_, _, _) => Started(id: "stored-1", runtime: "rt-1",
+                                             problem: tr.sendTimeout())
+    on started(t) { opened.push(t) }
+  })
+  await app.idle()
+  app.type("go", into: tr.newChatDraft())
+  app.tap(tr.newChatStart())
+  await app.idle()
+  expect(opened.count() == 1)
+  expect(opened[0].id == "stored-1")
+  // The sentence is on screen too: the pane will show the conversation, and the
+  // person needs to know its first turn did not finish.
+  app.expect(tr.sendTimeout())
+}
+
+test "a start that created nothing keeps the draft and prints the service's words" {
+  let app = mount(LocalNewChat(localHermes()) {
+    starter: (_, _, _) => Started(problem: "no such source")
+  })
+  await app.idle()
+  app.type("keep me", into: tr.newChatDraft())
+  app.tap(tr.newChatStart())
+  await app.idle()
+  app.expect("no such source")
+  // The field still holds what was typed: a refused start is not a reason to
+  // lose it.
+  app.expect("keep me")
+}
+
+test "the cwd travels as the person typed it, and an empty one is the service's own" {
+  var sent: [string] = []
+  let app = mount(LocalNewChat(localHermes()) {
+    starter: (_, where, _) => {
+      sent.push(where)
+      return Started(id: "s", runtime: "r")
+    }
+  })
+  await app.idle()
+  app.type("first", into: tr.newChatDraft())
+  app.tap(tr.newChatStart())
+  await app.idle()
+  // Empty stays empty: app/localhermes' `createFrame` is what turns it into the
+  // service's own default (`null`), and the form must not invent a path.
+  expect(sent == [""])
+}
