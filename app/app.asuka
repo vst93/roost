@@ -690,6 +690,13 @@ component LocalSection(source: sources.Source, reading: bool = true) {
   // button off the screen, because the request it answered is no longer open
   // (the service says so, not this window).
   state askAgain = 0
+  // A search over this source's own index is on screen: its answer replaces this
+  // section's rows rather than sitting above them. Two lists of conversations —
+  // the section's and the index's — would leave a person guessing which one a row
+  // came from, and the same rule the hub's box follows (app/searchview's
+  // `showing`) applies per section, because the two sections are independent
+  // (docs/POSITIONING.md §3).
+  state searching = false
   // The read: once on mount, then on `fresh.pollMS()`'s cadence. Without the loop
   // the section was a snapshot — a conversation started in the person's own
   // terminal never appeared, and a runtime they started after opening the window
@@ -773,7 +780,18 @@ component LocalSection(source: sources.Source, reading: bool = true) {
     if !source.endpoint.isEmpty() {
       Text(source.endpoint) { font: Font(size: 11); color: theme.palette.text3; lines: 1 }
     }
-    if drawsRows(readYet, reason, rows.count()) {
+    // The search box, inside the section it searches: it asks *this* service's own
+    // index (`/api/sessions/search`, measured in M226-D4), so its results belong
+    // here and must not be able to look like the other section's rows. Drawn only
+    // where the source has an index to ask — herdr's panes are not indexed, and a
+    // box that could only fail is a box that lies about the runtime (D0 rule 8).
+    if sources.caps(source.key).search {
+      LocalSearchBox(source) {
+        on open(t) { emit open(t) }
+        on showing(v) { searching = v }
+      }
+    }
+    if !searching && drawsRows(readYet, reason, rows.count()) {
       Column {
         width: 100%
         align: .start
@@ -843,11 +861,13 @@ component LocalSection(source: sources.Source, reading: bool = true) {
           }
         }
       }
-    } else {
+    } else if !searching {
       // Nothing to draw rows with: either no read has finished yet (the section is
       // not failing at anything) or the read failed with nothing to keep — and
       // then the failure is this section's own sentence, beside a section that is
-      // unaffected.
+      // unaffected. Not while a search is on screen: its answer is the list, and
+      // this section's own "waiting" line under it would read as a comment on the
+      // search.
       Text(sectionNote(readYet, reason, rows.count())) {
         lines: 4
         font: Font(size: 12)

@@ -23,8 +23,10 @@
 import std/http
 import std/json
 import std/time
+import std/url
 import std/websocket
 import ./approve
+import ./localsearch
 import ./localwait
 
 // The row status words (PLAN.md D2) are the adapter's own: "done", "working",
@@ -406,6 +408,54 @@ pub struct HermesEvents {
   status: int = 0
   events: [TranscriptEvent] = []
   problem: string = ""
+}
+
+// ------------------------------------------------------------------- the search
+
+/// What a search read got: the conversations the service's index matched, or the
+/// sentence the box prints.
+///
+/// `status` travels beside `problem` for the same reason `HermesRead` keeps it:
+/// "nothing is listening" and "the credential was refused" are two things a person
+/// acts on differently, and a box that only knew "failed" would say one sentence
+/// for both (D0 rule 8).
+pub struct HermesMatches {
+  status: int = 0
+  rows: [localsearch.Row] = []
+  problem: string = ""
+}
+
+/// One search against the service's own index.
+///
+/// The route is `GET /api/sessions/search?q=&limit=` — measured on a real 0.23.3
+/// (`scripts/smoke/local-search-probe.py`, M226-D4). Three facts of that answer
+/// shape this function:
+///
+///  1. an empty query is `200 []`, exactly like a miss, so it is **not sent**:
+///     the box would otherwise be unable to say which of the two its empty list
+///     is (app/localsearch's `searchable`);
+///  2. the rows are **conversations**, already grouped by the service — this
+///     function does no grouping of its own;
+///  3. the query is a person's words, so it is escaped here rather than pasted
+///     into a route (std/url `encodeQuery`; a `&` in a search would otherwise
+///     become a second parameter).
+pub async fn hermesSearch(base: string, token: string, raw: string, limit: int = 20) -> HermesMatches {
+  let q = localsearch.query(raw)
+  if q.isEmpty() { return HermesMatches(problem: "empty") }
+  let bounded = if limit > 0 { limit } else { 20 }
+  let path = "/api/sessions/search?" + url.encodeQuery(["q": q, "limit": "{bounded}"])
+  let out = await get(base, path, token)
+  // `problem` here is a *word* from app/localsearch's vocabulary, not a sentence:
+  // the box picks its own words for "offline", "the credential was refused" and
+  // "a status nobody expected" (localsearch's `word` folds the two facts into
+  // one). A read that got a body is the only one that can fail to decode.
+  if !out.problem.isEmpty() { return HermesMatches(status: out.status) }
+  if out.status != 200 { return HermesMatches(status: out.status) }
+  do {
+    return HermesMatches(status: out.status, rows: try localsearch.rows(out.body))
+  } catch e {
+    return HermesMatches(status: out.status, problem: "invalid")
+  }
 }
 
 // ----------------------------------------------------------------- the watch

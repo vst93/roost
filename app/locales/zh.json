@@ -249,5 +249,15 @@
   "sourceNoRows": "这个运行时没有可显示的内容。",
   "sourceEmptyHermes": "这个 hermes serve 里还没有会话。",
   "sourceEmptyHerdr": "这个 herdr 里没有正在跑 agent 的 pane。",
-  "herdrReadOnly": "这是本机上的一个 pane。roost 只读它；往里面写字是 herdr 自己的调用（会先校验 workspace 的按键），所以这里没有输入框。"
+  "herdrReadOnly": "这是本机上的一个 pane。roost 只读它；往里面写字是 herdr 自己的调用（会先校验 workspace 的按键），所以这里没有输入框。",
+  "localSearchPlaceholder": "在这台机器的 hermes 索引里搜索…",
+  "localSearchAction": "搜索",
+  "localSearchHint": "搜这台机器上 hermes serve 自己的索引。每条是一段会话，选一条即可打开。",
+  "localSearchResults": "{count} 段会话命中",
+  "localSearchNone": "这个服务的索引里没有“{query}”。",
+  "localSearchFailedTitle": "搜索没能进行",
+  "localSearchOffline": "这台机器上没有 hermes serve：{url} 没有应答，它的索引搜不了。",
+  "localSearchUnauthorized": "本机服务拒绝了这个窗口的凭据（401）。检查设置里的 token。",
+  "localSearchInvalid": "服务答的不是一份搜索结果。",
+  "localSearchOpen": "打开这段会话"
 }

@@ -249,5 +249,15 @@
   "sourceNoRows": "This runtime has nothing to show.",
   "sourceEmptyHermes": "No conversations yet in this hermes serve.",
   "sourceEmptyHerdr": "No panes are running agents in this herdr.",
-  "herdrReadOnly": "This is a pane on this computer. roost reads it; writing into it is herdr's own call (a workspace-checked keystroke), so there is no box here."
+  "herdrReadOnly": "This is a pane on this computer. roost reads it; writing into it is herdr's own call (a workspace-checked keystroke), so there is no box here.",
+  "localSearchPlaceholder": "Search this hermes serve's index…",
+  "localSearchAction": "Search",
+  "localSearchHint": "Searches the index of the hermes serve on this computer. Each row is a conversation; pick one to open it.",
+  "localSearchResults": "{count} conversation(s) matched",
+  "localSearchNone": "Nothing in this service's index matched “{query}”.",
+  "localSearchFailedTitle": "Search could not run",
+  "localSearchOffline": "No hermes serve on this computer: nothing answers {url}, so its index cannot be searched.",
+  "localSearchUnauthorized": "This window's credential was refused by the service on this computer (401). Check the token in Settings.",
+  "localSearchInvalid": "The service answered something that is not a search result.",
+  "localSearchOpen": "Open this conversation"
 }

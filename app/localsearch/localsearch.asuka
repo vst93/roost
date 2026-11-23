@@ -1,0 +1,227 @@
+// Finding a conversation by its words on the *default* connection model.
+//
+// The desktop reads this computer's own `hermes serve` directly
+// (docs/POSITIONING.md §1, "本地直连优先"), and until this round "open the chat"
+// was the one step of the experience axis that still needed a hub: the search box
+// asks a hub's `GET /api/v1/search`, so a window with no hub — which is the
+// default — had no way to find a conversation except scrolling.
+//
+// `scripts/smoke/local-search-probe.py` measured the service's own route on a real
+// 0.23.3 (M226-D4), and it is **not** the hub's shape:
+//
+//   GET /api/sessions/search?q=<word>&limit=<n>
+//   → 200 {"results": [ {session_id, title, snippet, role, message_count,
+//                       last_active, is_active, archived, …}, … ]}
+//
+//   * one row per **conversation**, not per message: the service groups the hits
+//     itself, so the window must not group again (app/search's `matches` is the
+//     hub's answer to a different question — that route answers messages).
+//   * `snippet` is the matching line, already cut by the service.
+//   * "nothing matched" is `200 {"results": []}` and an **empty query is also**
+//     `200 {"results": []}`, so a box that sent "" could not tell the two apart:
+//     the rule here is that an empty query is never sent.
+//   * the route needs the window's own credential (401 without it), which on
+//     loopback is `X-Hermes-Session-Token` (app/localhermes `authHeaders`).
+//   * `limit` is clamped rather than refused — the *list* route answers 422 for
+//     `limit=200`, this one does not, so asking for more than the list allows is
+//     not a status this window caused.
+//
+// The failures keep the same vocabulary app/search uses, because the widget that
+// draws them is the same shape of widget and a person reading "no index" and
+// "nothing matched" as different answers should get that on both roads.
+
+import std/json
+
+/// One conversation the service's index matched (its own row, not a message).
+pub struct Row {
+  session_id: string = ""
+  title: string = ""
+  snippet: string = ""
+  message_count: int = 0
+  last_active: float? = none
+  is_active: bool? = none
+  archived: bool? = none
+}
+
+struct Results { results: [Row]? }
+
+/// Why a local search could not run, as a stable word. The window turns these
+/// into its own sentences (i18n belongs to the window: `asuka test` has no
+/// catalog, so a rule that answered a sentence could not be tested here).
+pub enum Failure {
+  /// The query is empty after trimming: no request was made.
+  empty
+  /// The service refused this window's credential (401/403).
+  unauthorized
+  /// The service is not answering (0: nothing listening, or a network failure).
+  offline
+  /// A status this build did not expect, as the digits the service wrote.
+  http(status: string)
+  /// A body that is not this route's answer.
+  invalid
+}
+
+/// The query as it will be sent: trimmed. The service does its own matching.
+pub fn query(raw: string) -> string = raw.trim()
+
+/// Whether `raw` is worth a request. False means "do not send": an empty query is
+/// `200 []` on this route, exactly like a miss, so sending it would put a result
+/// list on screen that cannot say which of the two it is.
+pub fn searchable(raw: string) -> bool = !query(raw).isEmpty()
+
+/// The rows the route answered, in the service's own order.
+///
+/// No re-sorting and no merging: the service grouped and ranked, and this window
+/// has no clock of its own to rank by. A row with no `session_id` is dropped
+/// because it cannot be opened — drawing it would be a result a person cannot use.
+pub fn rows(body: string) throws -> [Row] {
+  var page = Results(results: none)
+  do { page = try json.decode<Results>(body) }
+  catch { throw Error("invalid") }
+  // The service always writes `results`; a body with no such key is not this
+  // route's answer, and reading it as "nothing matched" would blame the query for
+  // a wrong address.
+  let list = page.results ?? throw Error("invalid")
+  var out: [Row] = []
+  for r in list {
+    if r.session_id.isEmpty() { continue }
+    out.push(r)
+  }
+  return out
+}
+
+/// The failure a thrown word stands for, so the view picks a sentence without
+/// parsing strings at the call site.
+pub fn failure(word: string) -> Failure {
+  if word == "empty" { return .empty }
+  if word == "unauthorized" { return .unauthorized }
+  if word == "offline" { return .offline }
+  if word == "invalid" { return .invalid }
+  if word.hasPrefix("http:") { return .http(status: word.slice(5, word.count())) }
+  return .offline
+}
+
+/// The status a read's failure stands for, as the word `failure` understands.
+///
+/// Split out from the request so it can be tested without a service: the mapping
+/// from "what came back" to "what the box says" is the whole of what can go wrong
+/// here, and it is the part a mounted widget cannot show.
+pub fn statusWord(status: int) -> string {
+  if status == 0 { return "offline" }
+  if status == 401 || status == 403 { return "unauthorized" }
+  if status >= 200 && status < 300 { return "" }
+  return "http:{status}"
+}
+
+/// A row as the row widget needs it, in the words the window already uses: the
+/// status is the service's own when it says one, and "unknown" when it does not —
+/// never "done" (a match is not a finished conversation, and inventing one would
+/// be this window answering a question the index did not).
+pub fn statusOf(r: Row) -> string {
+  if r.is_active == true { return "working" }
+  return "unknown"
+}
+
+/// The word a read's two facts fold into: the body's own word when the answer
+/// arrived and could not be read, and the status's otherwise. "" means "the read
+/// worked" — which is the one answer that is not a failure.
+pub fn word(status: int, problem: string) -> string {
+  if !problem.isEmpty() { return problem }
+  return statusWord(status)
+}
+
+/// The title to draw for a row: the service's, and the id when it has none (a
+/// blank row would be a result a person cannot tell from an empty space).
+pub fn titleOf(r: Row) -> string {
+  if r.title.trim().isEmpty() { return r.session_id }
+  return r.title
+}
+
+// --- tests -----------------------------------------------------------------
+
+fn sample() -> string =
+  r#"{"results":[{"session_id":"s1","title":"deploy the staging build","snippet":"make deploy-staging failed at step 3","role":"assistant","message_count":4,"last_active":1.5,"is_active":true},{"session_id":"s2","title":"","snippet":"another match","message_count":2}]}"#
+
+test "a query is trimmed, and a blank one is never sent" {
+  expect(query("  deploy  ") == "deploy")
+  expect(searchable("deploy"))
+  // The route answers `200 []` for "" *and* for a miss, so a box that sent it
+  // could not tell "I searched for nothing" from "nothing matched".
+  expect(!searchable(""))
+  expect(!searchable("   "))
+  expect(!searchable("\t\n "))
+}
+
+test "the service's rows are the rows, in the service's order" {
+  let got = try rows(sample())
+  expect(got.count() == 2)
+  expect(got[0].session_id == "s1")
+  expect(got[0].snippet == "make deploy-staging failed at step 3")
+  expect(got[0].message_count == 4)
+  expect(got[1].session_id == "s2")
+  // Not re-sorted and not merged: one conversation is one row already, because
+  // this route grouped them (the hub's route is the one that answers messages).
+  expect(got[1].snippet == "another match")
+}
+
+test "a row that cannot be opened is not a row" {
+  let got = try rows(r#"{"results":[{"snippet":"orphan"},{"session_id":"s1"}]}"#)
+  expect(got.count() == 1)
+  expect(got[0].session_id == "s1")
+}
+
+test "nothing matched is an empty answer, and a body that is not this route's is not" {
+  // The one distinction the feature turns on: an index that answered "no" must
+  // not read like a service this window could not understand.
+  expect(try rows(r#"{"results":[]}"#).isEmpty())
+  var threw = false
+  var got: [Row] = []
+  do { got = try rows(r#"{"sessions":[]}"#) } catch { threw = true }
+  expect(threw)
+  expect(got.isEmpty())
+  threw = false
+  do { got = try rows("not json") } catch { threw = true }
+  expect(threw)
+}
+
+test "one word per read: the body's own when it could not be read, the status's otherwise" {
+  expect(word(200, "") == "")
+  expect(word(0, "") == "offline")
+  expect(word(401, "") == "unauthorized")
+  expect(word(200, "invalid") == "invalid")
+  expect(word(200, "empty") == "empty")
+  // A status this build does not know keeps its digits rather than becoming
+  // "offline": the service answered, and saying it did not is a lie about it.
+  expect(word(422, "") == "http:422")
+}
+
+test "a status becomes a word, and a status this build does not know keeps its digits" {
+  expect(statusWord(0) == "offline")
+  expect(statusWord(401) == "unauthorized")
+  expect(statusWord(403) == "unauthorized")
+  expect(statusWord(200) == "")
+  expect(statusWord(422) == "http:422")
+  match failure(statusWord(422)) {
+    .http(status) => expect(status == "422")
+    _ => expect(false)
+  }
+  expect(match failure("offline") { .offline => true; _ => false })
+  expect(match failure("unauthorized") { .unauthorized => true; _ => false })
+  expect(match failure("invalid") { .invalid => true; _ => false })
+  expect(match failure("empty") { .empty => true; _ => false })
+  // A word this build does not know is "not answering", not a crash and not an
+  // empty result.
+  expect(match failure("something_new") { .offline => true; _ => false })
+}
+
+test "a match's status is the service's own, and never a finished conversation" {
+  let got = try rows(sample())
+  expect(statusOf(got[0]) == "working")
+  // The second row carries no `is_active`: a match is not a finished
+  // conversation, so it says "unknown" rather than "done".
+  expect(statusOf(got[1]) == "unknown")
+  // A title the service left empty is the id, because a blank row is a result a
+  // person cannot tell from an empty space.
+  expect(titleOf(got[1]) == "s2")
+  expect(titleOf(got[0]) == "deploy the staging build")
+}
