@@ -427,7 +427,7 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
       align: .center
       gap: theme.space8
       icons.Glyph(if request.kind == "clarify" { icons.search } else { icons.attention }) {
-        size: 15
+        size: theme.glyphSmall
         tint: if request.kind == "clarify" { theme.palette.working } else { theme.palette.blocked }
       }
       Text(tr.approvalPrompt()) { font: theme.uiFont(); color: theme.palette.text2 }
@@ -512,7 +512,7 @@ component ApprovalPanel(connection: Connection, session: string) {
       // The glyph is the panel's own state: a waiting request is what "needs you"
       // looks like, and it is the same mark the list uses for the blocked color.
       icons.Glyph(if list.isEmpty() { icons.check } else { icons.attention }) {
-        size: 18
+        size: theme.glyph
         tint: if list.isEmpty() { theme.palette.done } else { theme.palette.blocked }
       }
       Text(if list.isEmpty() { tr.approvalWaiting() } else if list.count() == 1 { tr.approvalOne() } else { tr.approvalMany(count: "{list.count()}") }) {
@@ -521,7 +521,7 @@ component ApprovalPanel(connection: Connection, session: string) {
         color: theme.palette.text
       }
       icons.GlyphLabel(icons.refresh, tr.approvalRefresh()) {
-        size: 16
+        size: theme.glyph
         hit: 48
         tint: theme.palette.text2
         textTint: theme.palette.text

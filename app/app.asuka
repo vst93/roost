@@ -388,7 +388,7 @@ component BandLabel(key: string, count: int) {
     // ones, a check for the finished ones, and the quiet time mark for the rows
     // whose status the adapter never gave.
     icons.Glyph(if key == "needs" { icons.attention } else if key == "working" { icons.time } else if key == "done" { icons.check } else { icons.info }) {
-      size: 15
+      size: theme.glyphSmall
       tint: if key == "needs" { theme.palette.blocked } else if key == "working" { theme.palette.working } else if key == "done" { theme.palette.done } else { theme.palette.text2 }
     }
     Text(bandTitle(key, count)) {
@@ -428,7 +428,7 @@ component SectionHeader(key: string, count: int, open: bool = true) {
       BandLabel(key, count)
       // The fold's own state, from the set's chevrons rather than a text glyph.
       icons.Glyph(if open { icons.chevronDown } else { icons.chevronRight }) {
-        size: 14
+        size: theme.glyphSmall
         tint: theme.palette.text2
       }
       on press { emit press }
@@ -586,7 +586,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
       Row {
         align: .center
         gap: theme.space8
-        icons.Glyph(icons.attention) { size: 13; tint: theme.palette.blocked }
+        icons.Glyph(icons.attention) { size: theme.glyphSmall; tint: theme.palette.blocked }
         Text(tr.needsYouChip()) { lines: 1; font: theme.metaFont(); color: theme.palette.blocked }
       }
     }
@@ -620,7 +620,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
       Row {
         align: .center
         gap: theme.space8
-        icons.Glyph(icons.robot) { size: 13; tint: theme.palette.text2 }
+        icons.Glyph(icons.robot) { size: theme.glyphSmall; tint: theme.palette.text2 }
         Text(tr.needsYouOpen()) { grow: 1; lines: 2; font: theme.uiFont(); color: theme.palette.text2 }
       }
     }
@@ -636,7 +636,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
       // (PLAN.md D2). The dot is what a status *is* here; the icons are for the
       // actions and the nouns around it.
       View { width: 6; height: 6; radius: 3; background: theme.statusColor(s.status) }
-      icons.Glyph(if s.agent.hasPrefix("herdr") { icons.terminal } else { icons.robot }) { size: 14; tint: theme.palette.text2 }
+      icons.Glyph(if s.agent.hasPrefix("herdr") { icons.terminal } else { icons.robot }) { size: theme.glyphSmall; tint: theme.palette.text2 }
       // `grow` + `lines: 1`: without them this line's full width becomes the
       // row's *minimum*, and the glyph in front of it pushed the whole sidebar
       // 20 points wider (measured: the pane's right edge went 323 → 342 in a
@@ -665,14 +665,14 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
       // 3.2:1 on the white theme's card — over WCAG's 3:1 for a graphical
       // object, but a 13-point line icon at the floor is one nobody finds. The
       // label beside it stays `text3`; the glyph carries the meaning.
-      icons.Glyph(icons.folder) { size: 13; tint: theme.palette.text2 }
+      icons.Glyph(icons.folder) { size: theme.glyphSmall; tint: theme.palette.text2 }
       Text(s.cwd) { grow: 1; color: theme.palette.text3; font: theme.uiFont(); lines: 1 }
     }
     Row {
       width: 100%
       align: .center
       gap: theme.space8
-      icons.Glyph(icons.time) { size: 13; tint: theme.palette.text2 }
+      icons.Glyph(icons.time) { size: theme.glyphSmall; tint: theme.palette.text2 }
       // Nothing to show is nothing to draw: a placeholder date would be a
       // timestamp the adapter never gave.
       if let at = s.updated_at { Text(at) { grow: 1; lines: 1; color: theme.palette.text3; font: theme.uiFont() } }
@@ -723,7 +723,7 @@ component ConnectForm {
     Text(tr.tokenHelp()) { font: theme.uiFont(); color: theme.palette.text2; lines: 2 }
     icons.GlyphLabel(icons.refresh, tr.connect()) {
       prominent: true
-      size: 18
+      size: theme.glyph
       hit: theme.hitMin()
       on press { emit connect() }
     }
@@ -881,7 +881,7 @@ component LocalSection(source: sources.Source, reading: bool = true) {
       align: .center
       gap: theme.space8
       icons.Glyph(if source.key == "herdr" { icons.terminal } else { icons.robot }) {
-        size: 16
+        size: theme.glyph
         tint: theme.palette.text2
       }
       Text(sourceTitle(source.key)) { grow: 1; lines: 1; font: theme.uiStrongFont(); color: theme.palette.text }
@@ -1183,7 +1183,7 @@ component SessionPane {
     Row {
       align: .center
       gap: theme.space8
-      icons.Glyph(icons.list) { size: 20; tint: theme.palette.text }
+      icons.Glyph(icons.list) { size: theme.glyphLarge; tint: theme.palette.text }
       Text(tr.heading()) { grow: 1; lines: 1; font: theme.uiStrongFont(); color: theme.palette.text }
     }
     // The search box sits with the list, in both layouts: "open the chat" is a

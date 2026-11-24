@@ -190,6 +190,35 @@ pub fn snap(v: float) -> float {
 /// The system's monospace family, for code, tool output and the terminal.
 pub let monoFamily = "DejaVu Sans Mono"
 
+// ---- the glyph scale: three steps, one grid ----
+//
+// Icons had the disease the type scale had before M235-U1: `size:` was typed
+// into the views in eight different values (12, 13, 14, 15, 16, 18, 20, 22), so
+// five marks on one session row drew at three sizes and a band's mark was one
+// point larger than the row marks under it. A mark's size is a *step*, not a
+// measurement: it either sits with a line of text or it leads a block.
+//
+// The three steps are 14 / 16 / 20 — the same rhythm as the type scale (meta
+// 11–12 with a 14 mark, ui 12–14 with a 16 mark, title 20 with a 20 mark).
+// `internal/ui/glyph_test.go` is the gate: a view asks for a step, and a number
+// written into a view is a number no design change can reach.
+
+/// A mark inline with a line of text: a row's status marks, a chevron, a
+/// speaker's dot. One step under the text it sits beside.
+pub let glyphSmall = 14.0
+
+/// A mark that leads a line or sits in a toolbar: a band's mark, a channel's
+/// mark, the glyph of a labelled button.
+pub let glyph = 16.0
+
+/// The mark of a block: a pane's title, a card's own state, the one primary
+/// action on a screen.
+pub let glyphLarge = 20.0
+
+/// The glyph steps as a list, for the gate and for anything that has to walk
+/// them (the same shape as `spaceSteps`).
+pub let glyphSteps: [float] = [14, 16, 20]
+
 /// A page's or the empty state's own title.
 pub fn heroFont() -> Font { return Font(size: 34, weight: .medium) }
 

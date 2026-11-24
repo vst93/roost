@@ -123,7 +123,7 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
         width: 100%
         align: .center
         gap: theme.space8
-        icons.Glyph(icons.robot) { size: 15; tint: theme.palette.text2 }
+        icons.Glyph(icons.robot) { size: theme.glyphSmall; tint: theme.palette.text2 }
         Text(tr.newChatUnsupported()) { grow: 1; lines: 3; font: theme.uiFont(); color: theme.palette.text2 }
       }
     }
@@ -138,7 +138,7 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
         width: 100%
         align: .center
         gap: theme.space8
-        icons.Glyph(icons.add) { size: 16; tint: theme.palette.text }
+        icons.Glyph(icons.add) { size: theme.glyph; tint: theme.palette.text }
         Text(tr.newChat()) { grow: 1; lines: 1; font: theme.titleFont(); color: theme.palette.text }
       }
       Text(tr.newChatHelp()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }

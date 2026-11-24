@@ -93,7 +93,7 @@ component LocalNewChat(source: sources.Source = sources.Source()) {
       width: 100%
       align: .center
       gap: theme.space8
-      icons.Glyph(icons.add) { size: 16; tint: theme.palette.text }
+      icons.Glyph(icons.add) { size: theme.glyph; tint: theme.palette.text }
       Text(tr.newChat()) { grow: 1; lines: 1; font: theme.titleFont(); color: theme.palette.text }
     }
     // The sentence names this service rather than "this channel": the hub's own

@@ -25,10 +25,11 @@ import std/svg
 import ../theme
 
 /// One glyph, at the size and in the color the caller gives it. The default is
-/// the set's own grid (24) and the label color, so a call site that says nothing
-/// is still the house style.
+/// the theme's leading step (`theme.glyph`) and the label color, so a call site
+/// that says nothing is still the house style — before this the default was 24,
+/// a fourth size nobody else in the window drew at.
 pub component Glyph(icon: svg.Icon) {
-  prop size: float = 24
+  prop size: float = theme.glyph
   prop tint: Color = .label
   svg.View(icon) {
     width: size
@@ -41,14 +42,14 @@ pub component Glyph(icon: svg.Icon) {
 ///
 /// `hit` is the row's minimum height: the UI contract's floor is 48 on a phone
 /// and 44 on a desk (`theme.hitMin()`), and a row that drops below it is a row a
-/// thumb misses. The glyph is 18 by default — a step under the 24-point grid, so
-/// it sits with 13-point text rather than towering over it.
+/// thumb misses. The glyph is `theme.glyph` by default — the step the window's
+/// 12–14-point labels sit with (it was 18, one of the eight sizes V6 removed).
 ///
 /// `prominent` is the one filled control on a screen (Connect, Save): a tinted
 /// surface with the glyph in `onAccent`, so the primary action is told apart by
 /// its fill rather than by its position.
 pub component GlyphLabel(icon: svg.Icon, text: string) {
-  prop size: float = 18
+  prop size: float = theme.glyph
   prop hit: float = 44
   prop tint: Color = .label
   prop textTint: Color = .label
@@ -115,7 +116,7 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
 /// pointer shows on hover, so it is required rather than defaulted: an icon-only
 /// control with no name is a control nobody can name.
 pub component IconButton(icon: svg.Icon, label: string) {
-  prop size: float = 20
+  prop size: float = theme.glyphLarge
   prop tint: Color = .label
   prop hit: float = 44
   prop disabled: bool = false

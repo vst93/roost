@@ -117,7 +117,7 @@ component Group(title: string, icon: svg.Icon = icons.connection) {
     Row {
       align: .center
       gap: theme.space8
-      icons.Glyph(icon) { size: 16; tint: theme.palette.text2 }
+      icons.Glyph(icon) { size: theme.glyph; tint: theme.palette.text2 }
       Text(title) { font: theme.uiFont(); color: theme.palette.text2 }
     }
     children
@@ -138,7 +138,7 @@ component Fix(command: string) {
     background: theme.palette.elevated
     Selectable { grow: 1; Text(command) { font: theme.monoFont(); color: theme.palette.text } }
     icons.GlyphLabel(if copied { icons.check } else { icons.copy }, if copied { tr.copied() } else { tr.copy() }) {
-      size: 16
+      size: theme.glyph
       hit: 48
       tint: theme.palette.text2
       textTint: theme.palette.text
@@ -349,7 +349,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
       gap: theme.space12
       padding: [theme.space16, theme.space24]
       shrink: 0
-      icons.Glyph(icons.settings) { size: 22; tint: theme.palette.text2 }
+      icons.Glyph(icons.settings) { size: theme.glyphLarge; tint: theme.palette.text2 }
       Text(tr.settingsTitle()) { font: theme.titleFont(); grow: 1; color: theme.palette.text }
       icons.GlyphLabel(icons.back, tr.done()) {
         hit: 48

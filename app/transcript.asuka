@@ -76,10 +76,10 @@ component SourceBlock(text: string, name: string) {
       gap: theme.space8
       // What this body is: a terminal's output reads differently from a code
       // block, and the glyph says which before the name is read.
-      icons.Glyph(if name == "terminal" { icons.terminal } else { icons.code }) { size: 16; tint: theme.palette.text2 }
+      icons.Glyph(if name == "terminal" { icons.terminal } else { icons.code }) { size: theme.glyph; tint: theme.palette.text2 }
       Text(tr.output(name: name, count: "{text.count()}")) { grow: 1; color: theme.palette.text2; font: theme.uiFont() }
       icons.GlyphLabel(if copied { icons.check } else { icons.copy }, if copied { tr.copied() } else { tr.copy() }) {
-        size: 16
+        size: theme.glyph
         hit: 48
         tint: theme.palette.text2
         textTint: theme.palette.text
@@ -182,7 +182,7 @@ component TranscriptRow(e: TranscriptEvent) {
         // output: monospaced, in the faintest step (docs/DESIGN.md §4, "工具行：
         // 等宽 12 text3"). Folded and unfolded, one thing reads one way.
         icons.GlyphLabel(if expanded { icons.chevronDown } else { icons.chevronRight }, name) {
-          size: 18
+          size: theme.glyph
           hit: 48
           font: theme.monoFont()
           tint: theme.palette.text3
@@ -204,7 +204,7 @@ component TranscriptRow(e: TranscriptEvent) {
         Text(speakerLabel(e.type)) { grow: 1; font: theme.metaFont(); color: theme.palette.text2 }
         if prose {
           icons.GlyphLabel(if source { icons.chevronRight } else { icons.chevronDown }, if source { tr.formatted() } else { tr.raw() }) {
-            size: 16
+            size: theme.glyph
             hit: 48
             tint: theme.palette.text2
             textTint: theme.palette.text
@@ -470,19 +470,19 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
           width: 100%
           align: .center
           gap: theme.space8
-          icons.Glyph(icons.attention) { size: 13; tint: theme.palette.blocked }
+          icons.Glyph(icons.attention) { size: theme.glyphSmall; tint: theme.palette.blocked }
           Text(tr.linkRetrying(count: "{n}")) { grow: 1; lines: 2; font: theme.uiFont(); color: theme.palette.blocked }
         }
         .refused(code) => Row {
           width: 100%
           align: .center
           gap: theme.space8
-          icons.Glyph(icons.close) { size: 13; tint: theme.palette.blocked }
+          icons.Glyph(icons.close) { size: theme.glyphSmall; tint: theme.palette.blocked }
           // The status is the hub's own fact; the sentence around it is this
           // window's, because the feed's body is not a sentence a person reads.
           Text(tr.linkStopped(status: "{code}")) { grow: 1; lines: 3; font: theme.uiFont(); color: theme.palette.blocked }
           icons.GlyphLabel(icons.refresh, tr.linkReconnect()) {
-            size: 16
+            size: theme.glyph
             hit: 48
             tint: theme.palette.text2
             textTint: theme.palette.text
@@ -555,7 +555,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
           width: 100%
           align: .center
           gap: theme.space8
-          icons.Glyph(icons.search) { size: 16; tint: theme.palette.text2 }
+          icons.Glyph(icons.search) { size: theme.glyph; tint: theme.palette.text2 }
           // `grow`, not a width: this is one row with a glyph, a field and
           // sometimes a button, and a 100%-wide child is the whole row
           // (docs/M214-U12.md §2.2 measured exactly that).
@@ -570,7 +570,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
           }
           if chatfind.searchable(q) {
             icons.GlyphLabel(icons.close, tr.findClear()) {
-              size: 16
+              size: theme.glyph
               hit: 48
               tint: theme.palette.text2
               textTint: theme.palette.text

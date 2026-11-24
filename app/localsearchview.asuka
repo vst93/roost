@@ -127,7 +127,7 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
           align: .center
           gap: theme.space8
           icons.Glyph(if problem.isEmpty() { icons.search } else { icons.attention }) {
-            size: 15
+            size: theme.glyphSmall
             tint: if problem.isEmpty() { theme.palette.text2 } else { theme.palette.blocked }
           }
           Text(if problem.isEmpty() { tr.localSearchResults(count: "{(rows ?? []).count()}") } else { tr.localSearchFailedTitle() }) {
@@ -138,7 +138,7 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
           }
           icons.GlyphLabel(icons.close, tr.searchClear()) {
             shrink: 0
-            size: 16
+            size: theme.glyph
             hit: 48
             tint: theme.palette.text2
             textTint: theme.palette.text
@@ -179,7 +179,7 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
               Row {
                 align: .center
                 gap: theme.space8
-                icons.Glyph(icons.list) { size: 12; tint: theme.palette.text2 }
+                icons.Glyph(icons.list) { size: theme.glyphSmall; tint: theme.palette.text2 }
                 Text(tr.sourceCount(count: "{r.message_count}")) { grow: 1; lines: 1; font: theme.metaFont(); color: theme.palette.text3 }
               }
             }

@@ -256,7 +256,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
         width: 100%
         align: .center
         gap: theme.space8
-        icons.Glyph(icons.terminal) { size: 20; tint: theme.palette.text }
+        icons.Glyph(icons.terminal) { size: theme.glyphLarge; tint: theme.palette.text }
         Text(tr.terminalTitle()) { grow: 1; lines: 1; font: theme.titleFont(); color: theme.palette.text }
       }
       // The session's own name, so the terminal is identifiable when two panes

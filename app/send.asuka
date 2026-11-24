@@ -408,7 +408,7 @@ component StopControl(connection: Connection, target: SessionTarget) {
       gap: theme.space12
       wrap: true
       icons.GlyphLabel(icons.stop, if stopping { tr.stopConfirm() } else { tr.stopLabel() }) {
-        size: 16
+        size: theme.glyph
         hit: 48
         tint: theme.palette.blocked
         textTint: theme.palette.blocked
@@ -606,7 +606,7 @@ component Composer(target: SessionTarget) {
           width: 100%
           align: .center
           gap: theme.space8
-          icons.Glyph(icons.time) { size: 14; tint: theme.palette.working }
+          icons.Glyph(icons.time) { size: theme.glyphSmall; tint: theme.palette.working }
           Text(tr.queuedHeader(count: "{waiting.count()}")) {
             grow: 1
             lines: 2
@@ -614,7 +614,7 @@ component Composer(target: SessionTarget) {
             color: theme.palette.working
           }
           icons.GlyphLabel(icons.send, tr.queuedSendNow()) {
-            size: 14
+            size: theme.glyphSmall
             hit: 48
             disabled: sending
             tint: theme.palette.text2
@@ -629,7 +629,7 @@ component Composer(target: SessionTarget) {
             gap: theme.space8
             Text(text) { grow: 1; lines: 2; font: theme.bodyFont(); color: theme.palette.text }
             icons.GlyphLabel(icons.close, tr.queuedCancel()) {
-              size: 14
+              size: theme.glyphSmall
               hit: 48
               disabled: sending
               tint: theme.palette.text2

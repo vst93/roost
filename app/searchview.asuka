@@ -143,7 +143,7 @@ component SessionSearch(connection: Connection = Connection(url: "", token: ""),
           align: .center
           gap: theme.space8
           icons.Glyph(if problem.isEmpty() { icons.search } else { icons.attention }) {
-            size: 15
+            size: theme.glyphSmall
             tint: if problem.isEmpty() { theme.palette.text2 } else { theme.palette.blocked }
           }
           Text(if problem.isEmpty() { tr.searchResults(count: "{rows.count()}") } else { tr.searchFailedTitle() }) {
@@ -154,7 +154,7 @@ component SessionSearch(connection: Connection = Connection(url: "", token: ""),
           }
           icons.GlyphLabel(icons.close, tr.searchClear()) {
             shrink: 0
-            size: 16
+            size: theme.glyph
             hit: 48
             tint: theme.palette.text2
             textTint: theme.palette.text
@@ -191,7 +191,7 @@ component SessionSearch(connection: Connection = Connection(url: "", token: ""),
               Row {
                 align: .center
                 gap: theme.space8
-                icons.Glyph(icons.list) { size: 12; tint: theme.palette.text2 }
+                icons.Glyph(icons.list) { size: theme.glyphSmall; tint: theme.palette.text2 }
                 Text(tr.searchHitCount(count: "{m.count}")) { grow: 1; lines: 1; font: theme.metaFont(); color: theme.palette.text3 }
               }
             }
