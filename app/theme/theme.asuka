@@ -233,7 +233,12 @@ pub let whitePalette = Palette(
   hover: #E9E9EB, selected: #E2E2E5, hairline: #DFDFE2,
   text: #111111, text2: #5C5C63, text3: #66666E,
   accent: #111111, onAccent: #FFFFFF,
-  working: #B8791A, blocked: #C0392B, done: #2E7D4F, unknown: #84848B,
+  // The three that also write words (`working`/`blocked`/`done` colour every
+  // status and failure sentence in the window) are darker than a dot needs to
+  // be: on the open row's L3 they measured 2.97 / 4.45 / 4.13 before M245-U11,
+  // under WCAG's 4.5:1 for text this size. `unknown` only ever fills the 6-point
+  // dot, so it holds the 3:1 graphic floor and stays the quietest of the four.
+  working: #8F5C00, blocked: #B22C1F, done: #276B43, unknown: #84848B,
 )
 
 /// A mid-tone neutral: its own column, not a dimmed black or a dimmed white.
@@ -724,6 +729,33 @@ test "meta copy clears the secondary floor on the glass it is drawn on" {
       if !(body > meta && meta > faint) {
         throw Error("the text steps are {body} / {meta} / {faint}, not three levels in order")
       }
+    }
+  }
+}
+
+test "a status word clears the text floor, and the dot clears the graphic one" {
+  // The defect this holds shut: the four status colours are described as
+  // 状态点 — a 6-point dot — and had no assertion at all. But three of them are
+  // also the colour of a sentence. `blocked` writes every failure line in the
+  // window ("the hub stopped answering", a fold that could not be saved, an
+  // approval that did not go through), `working` writes "answering …" beside
+  // the buttons a person just pressed, `done` writes "answered …". Those are
+  // 11–15 point words on the card's glass, or on the open row's L3 — where the
+  // white theme's `working` measured 2.97:1 and `done` 4.13:1: a status you
+  // cannot read is a status you cannot act on.
+  //
+  // `unknown` never writes a word (it is the dot beside a row whose status word
+  // is painted in `text2`), so it holds WCAG's 3:1 for a graphical object.
+  for p in [blackPalette, whitePalette, grayPalette] {
+    let surfaces: [float] = [lumCard(p), lumChosen(p)]
+    for surface in surfaces {
+      let words: [Color] = [p.working, p.blocked, p.done]
+      for w in words {
+        let r = ratioTo(w, surface)
+        if r < 4.5 { throw Error("a status word is {w.hex()} at {r}:1 on the glass, below 4.5:1") }
+      }
+      let dot = ratioTo(p.unknown, surface)
+      if dot < 3.0 { throw Error("the unknown dot is {dot}:1 on the glass, below 3:1") }
     }
   }
 }
