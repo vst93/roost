@@ -182,16 +182,21 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   // above the switch. Same column, so the switch changes the *content* of the
   // pane and not its geometry.
   //
-  // The toolbar goes in the column too, unlike the transcript's, because here
-  // the toolbar is the terminal's own (back / pause / refresh / copy) and the
-  // typing row underneath is what a person types into; keeping the two on one
-  // axis is what makes the face read as one thing.
+  // The toolbar stays at the pane's edge, where the conversation's toolbar is.
+  // It did sit inside the column for one round — the argument was that the
+  // terminal's own buttons belong on the axis of the row a person types into.
+  // The screen disagreed: the conversation's toolbar is at the pane's edge
+  // (back / refresh / terminal belong to the window, not to the paragraph), so
+  // the same two buttons — Back and Refresh, in that order — slid ~36 points
+  // right the instant somebody pressed the terminal switch, and slid back when
+  // they pressed Back. A control that moves when the pane's content changes is
+  // the "switching is unreasonable" complaint in its smallest form: the hand
+  // was already there. Chrome sits where the pane puts it; only what a person
+  // reads (title, caption, screen, typing row) is the column.
   Column {
     width: 100%
-    maxWidth: theme.columnWidth
-    alignSelf: .center
     grow: 1
-    gap: theme.space12
+    gap: theme.space16
     align: .start
     Row {
       width: 100%
@@ -238,151 +243,161 @@ component TerminalView(connection: Connection, target: SessionTarget) {
         }
       }
     }
-    Row {
+    // The reading column itself: everything a person reads, and nothing they
+    // press to move around the window.
+    Column {
       width: 100%
-      align: .center
-      gap: theme.space8
-      icons.Glyph(icons.terminal) { size: 20; tint: theme.palette.text }
-      Text(tr.terminalTitle()) { grow: 1; lines: 1; font: theme.titleFont(); color: theme.palette.text }
-    }
-    // The session's own name, so the terminal is identifiable when two panes
-    // are open on similar programs.
-    Text(if target.title.isEmpty() { target.id } else { "{target.title} · {target.id}" }) {
-      font: theme.uiFont()
-      color: theme.palette.text3
-      lines: 1
-    }
-    if !readError.isEmpty() && shown == none {
-      Column {
+      maxWidth: theme.columnWidth
+      alignSelf: .center
+      grow: 1
+      gap: theme.space12
+      align: .start
+      Row {
         width: 100%
-        align: .start
+        align: .center
         gap: theme.space8
-        Text(tr.terminalFailed()) { font: theme.bodyStrongFont(); color: theme.palette.blocked }
-        Text(readError) { lines: 4; font: theme.uiFont(); color: theme.palette.text }
+        icons.Glyph(icons.terminal) { size: 20; tint: theme.palette.text }
+        Text(tr.terminalTitle()) { grow: 1; lines: 1; font: theme.titleFont(); color: theme.palette.text }
       }
-    } else {
-      if shown == none {
-        Text(tr.terminalLoading()) { font: theme.uiFont(); color: theme.palette.text2 }
-      } else {
+      // The session's own name, so the terminal is identifiable when two panes
+      // are open on similar programs.
+      Text(if target.title.isEmpty() { target.id } else { "{target.title} · {target.id}" }) {
+        font: theme.uiFont()
+        color: theme.palette.text3
+        lines: 1
+      }
+      if !readError.isEmpty() && shown == none {
         Column {
           width: 100%
-          grow: 1
-          gap: theme.space8
           align: .start
-          // A re-read that failed says so *above* the screen it did not
-          // replace: the text below is the last thing the program painted, and
-          // the caption's `stale` word is what keeps that from reading as now.
-          if !readError.isEmpty() {
-            Text(tr.terminalRefreshFailed(reason: readError)) {
-              color: theme.palette.blocked
-              font: theme.uiFont()
-              lines: 2
+          gap: theme.space8
+          Text(tr.terminalFailed()) { font: theme.bodyStrongFont(); color: theme.palette.blocked }
+          Text(readError) { lines: 4; font: theme.uiFont(); color: theme.palette.text }
+        }
+      } else {
+        if shown == none {
+          Text(tr.terminalLoading()) { font: theme.uiFont(); color: theme.palette.text2 }
+        } else {
+          Column {
+            width: 100%
+            grow: 1
+            gap: theme.space8
+            align: .start
+            // A re-read that failed says so *above* the screen it did not
+            // replace: the text below is the last thing the program painted, and
+            // the caption's `stale` word is what keeps that from reading as now.
+            if !readError.isEmpty() {
+              Text(tr.terminalRefreshFailed(reason: readError)) {
+                color: theme.palette.blocked
+                font: theme.uiFont()
+                lines: 2
+              }
             }
-          }
-          Text(if drawn.lines > 0 {
-                 tr.terminalCaption(lines: "{drawn.lines}") + " · " + statusWord
-               } else {
-                 tr.terminalCaptionShort() + " · " + statusWord
-               }) {
-            color: theme.palette.text2
-            font: theme.uiFont()
-            lines: 1
-          }
-          if !caveat.isEmpty() {
-            Text(caveat) { color: theme.palette.text3; font: theme.uiFont(); lines: 2 }
-          }
-          if drawn.text.isEmpty() {
-            // An empty screen is an answer, not a failure: the program has
-            // painted nothing yet. Saying so is better than a blank box.
-            Text(tr.terminalEmpty()) { font: theme.uiFont(); color: theme.palette.text2 }
-          } else {
-            Scroll {
-              ref: scroller
-              width: 100%
-              grow: 1
-              direction: .column
-              Selectable {
+            Text(if drawn.lines > 0 {
+                   tr.terminalCaption(lines: "{drawn.lines}") + " · " + statusWord
+                 } else {
+                   tr.terminalCaptionShort() + " · " + statusWord
+                 }) {
+              color: theme.palette.text2
+              font: theme.uiFont()
+              lines: 1
+            }
+            if !caveat.isEmpty() {
+              Text(caveat) { color: theme.palette.text3; font: theme.uiFont(); lines: 2 }
+            }
+            if drawn.text.isEmpty() {
+              // An empty screen is an answer, not a failure: the program has
+              // painted nothing yet. Saying so is better than a blank box.
+              Text(tr.terminalEmpty()) { font: theme.uiFont(); color: theme.palette.text2 }
+            } else {
+              Scroll {
+                ref: scroller
                 width: 100%
-                Text(drawn.text) {
-                  font: theme.monoFont()
-                  color: theme.palette.text
+                grow: 1
+                direction: .column
+                Selectable {
+                  width: 100%
+                  Text(drawn.text) {
+                    font: theme.monoFont()
+                    color: theme.palette.text
+                  }
                 }
               }
             }
           }
         }
       }
-    }
-    // The typing row: the write half of "the terminal is still there", drawn
-    // only where the hub said this channel takes keystrokes. One call per press,
-    // made because a person pressed it — the pane is their own live terminal and
-    // this view does not drive it on its own (docs/PRINCIPLES.md rule 6).
-    if canType {
-      Column {
-        width: 100%
-        align: .start
-        gap: theme.space8
-        Row {
+      // The typing row: the write half of "the terminal is still there", drawn
+      // only where the hub said this channel takes keystrokes. One call per press,
+      // made because a person pressed it — the pane is their own live terminal and
+      // this view does not drive it on its own (docs/PRINCIPLES.md rule 6).
+      if canType {
+        Column {
           width: 100%
-          align: .center
+          align: .start
           gap: theme.space8
-          // A line goes in with its Enter (two halves of one call), because a
-          // shell prompt waiting for a line has nothing to do with an agent
-          // turn: `send` would start one, and this prompt has no turn to start.
-          TextField {
-            style: theme.field
-            plain: true
-            font: theme.monoFont()
-            bind text: draft
-            placeholder: tr.terminalTypingPlaceholder()
-            returnKey: .send
-            on submit { await press(draft, ["enter"]) }
-            grow: 1
-            minWidth: 160
-            minHeight: theme.hitMin()
+          Row {
+            width: 100%
+            align: .center
+            gap: theme.space8
+            // A line goes in with its Enter (two halves of one call), because a
+            // shell prompt waiting for a line has nothing to do with an agent
+            // turn: `send` would start one, and this prompt has no turn to start.
+            TextField {
+              style: theme.field
+              plain: true
+              font: theme.monoFont()
+              bind text: draft
+              placeholder: tr.terminalTypingPlaceholder()
+              returnKey: .send
+              on submit { await press(draft, ["enter"]) }
+              grow: 1
+              minWidth: 160
+              minHeight: theme.hitMin()
+            }
+            icons.GlyphLabel(icons.send, if typing { tr.sendingLabel() } else { tr.sendLabel() }) {
+              prominent: true
+              hit: 48
+              disabled: typing
+              on press { await press(draft, ["enter"]) }
+            }
           }
-          icons.GlyphLabel(icons.send, if typing { tr.sendingLabel() } else { tr.sendLabel() }) {
-            prominent: true
-            hit: 48
-            disabled: typing
-            on press { await press(draft, ["enter"]) }
+          Row {
+            width: 100%
+            align: .center
+            gap: theme.space8
+            wrap: true
+            // The four keys worth a button: a prompt wanting an Enter, an Esc to
+            // back out, a Tab to complete, and a Ctrl-C to get out of a stuck
+            // program. The set is the rules package's (`terminal.keyNames`), so a
+            // button here and a name the transport accepts cannot drift apart.
+            KeyChip(tr.terminalKeyEnter()) {
+              hit: 48
+              disabled: typing
+              on press { await press("", ["enter"]) }
+            }
+            KeyChip(tr.terminalKeyCtrlC()) {
+              hit: 48
+              disabled: typing
+              on press { await press("", ["ctrl+c"]) }
+            }
+            KeyChip(tr.terminalKeyEsc()) {
+              hit: 48
+              disabled: typing
+              on press { await press("", ["esc"]) }
+            }
+            KeyChip(tr.terminalKeyTab()) {
+              hit: 48
+              disabled: typing
+              on press { await press("", ["tab"]) }
+            }
           }
-        }
-        Row {
-          width: 100%
-          align: .center
-          gap: theme.space8
-          wrap: true
-          // The four keys worth a button: a prompt wanting an Enter, an Esc to
-          // back out, a Tab to complete, and a Ctrl-C to get out of a stuck
-          // program. The set is the rules package's (`terminal.keyNames`), so a
-          // button here and a name the transport accepts cannot drift apart.
-          KeyChip(tr.terminalKeyEnter()) {
-            hit: 48
-            disabled: typing
-            on press { await press("", ["enter"]) }
-          }
-          KeyChip(tr.terminalKeyCtrlC()) {
-            hit: 48
-            disabled: typing
-            on press { await press("", ["ctrl+c"]) }
-          }
-          KeyChip(tr.terminalKeyEsc()) {
-            hit: 48
-            disabled: typing
-            on press { await press("", ["esc"]) }
-          }
-          KeyChip(tr.terminalKeyTab()) {
-            hit: 48
-            disabled: typing
-            on press { await press("", ["tab"]) }
-          }
-        }
-        if !keysError.isEmpty() {
-          Text(keysError) {
-            color: theme.palette.blocked
-            font: theme.uiFont()
-            lines: 3
+          if !keysError.isEmpty() {
+            Text(keysError) {
+              color: theme.palette.blocked
+              font: theme.uiFont()
+              lines: 3
+            }
           }
         }
       }
