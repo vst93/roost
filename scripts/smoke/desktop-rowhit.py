@@ -193,6 +193,16 @@ def main():
                 window.wait(timeout=5)
             except Exception:
                 pass
+            # Wait for the dead window to leave the X server before asking which
+            # windows exist. The X server **reuses window ids**: measured in this
+            # probe, the second window got the same id (6291461) as the first, so
+            # a `before_ids` snapshot taken while the old window was still listed
+            # excluded the new one and the 45 s wait timed out on a window that
+            # was on screen the whole time.
+            deadline = time.monotonic() + 10
+            while chosen.run(['xdotool', 'search', '--onlyvisible', '--name', '^roost$'],
+                             env=probe.env, check=False).stdout.strip() and time.monotonic() < deadline:
+                time.sleep(.3)
             before_ids = set(chosen.run(
                 ['xdotool', 'search', '--onlyvisible', '--name', '^roost$'],
                 env=probe.env, check=False).stdout.split())
