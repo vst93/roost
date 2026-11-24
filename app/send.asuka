@@ -539,10 +539,17 @@ component Composer(target: SessionTarget) {
   }
 
   Column {
+    // L2 carries the input too (contract §2.1: cards, rows, *fields*). The
+    // composer was the one large surface in the window with no surface at all:
+    // a field and a button floating on the transcript's own background. The
+    // card layer gives it the fill and the hairline, and the padding moves
+    // inside the card (it was `[12, 0]` — a card with no side padding has its
+    // text against the rim).
+    style: theme.card
     width: 100%
     align: .start
     gap: theme.space8
-    padding: [theme.space12, 0]
+    padding: theme.space12
     TextField {
       bind text: draft
       placeholder: tr.draftPlaceholder()

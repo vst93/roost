@@ -371,6 +371,7 @@ pub style tap {
 pub style chosen {
   background: palette.selected
   borderColor: palette.text3
+  gradient: fill(liquidLayer, palette.selected)
 }
 
 /// `tap` for a control that already has a flat fill of its own (the terminal's
@@ -397,11 +398,39 @@ pub style pane {
   borderColor: palette.hairline
 }
 
-/// L2: a card or a row (a session, a tool block, an approval card).
+/// L2: a card or a row (a session, a tool block, an approval card, the composer).
 pub style card {
   background: .clear
   gradient: fill(cardLayer, palette.elevated)
   radius: 12
+  border: 1
+  borderColor: palette.hairline
+}
+
+/// L3: liquid glass — the one primary action on a screen, and the row that is
+/// open.
+///
+/// This is the third layer the contract names (§2.1) and the one surface the
+/// window had never drawn: `liquidLayer` was declared in M154-U1 with its own
+/// alpha (0.72, the contract's mask value) and a brighter rim than the two
+/// under it — and no view ever read it. A primary button was a flat `accent`
+/// fill and the open row was a flat `selected` fill, so the window had two
+/// layers of glass and one painted rectangle.
+///
+/// What makes it read as liquid rather than as one more card is the rim: the
+/// gradient's first stop is `liquidLayer.rim` — 29% white, twice the panes' —
+/// so the top edge catches light and the fill under it is the tint at 0.72.
+/// There is no blur to be had on Linux GTK (docs/DESIGN.md §1: the platform
+/// exposes a material, not a radius), and this file does not claim one.
+///
+/// `tint` is the caller's: the accent for a primary action, `selected` for the
+/// open row — same layer, two tints, so "these two are the same kind of
+/// surface" is something a person can see rather than something the code says.
+/// A style cannot take an argument, so the two are two styles over one layer.
+pub style liquid {
+  background: .clear
+  gradient: fill(liquidLayer, palette.accent)
+  radius: 999
   border: 1
   borderColor: palette.hairline
 }

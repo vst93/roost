@@ -59,7 +59,18 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
     // The three interaction states, from the one place that has them
     // (app/theme's `tap`): hover, press and a keyboard focus ring. Before this,
     // neither button shape changed a pixel until the press had landed.
-    style: theme.tap
+    //
+    // `liquid` is the third glass layer, and it is why a primary action is a
+    // surface rather than a rectangle: the fill is the accent through the L3
+    // tint with the layer's bright rim along the top edge (app/theme's
+    // `liquidLayer`). It is on the style list, not on `background`, because the
+    // layer paints a gradient — an `accent` background under it would be paint
+    // nobody sees. This is the one shape all eight primary buttons in the
+    // window come from, so the layer has exactly one owner.
+    style: [theme.tap, if prominent { theme.liquid }]
+    // A primary action is the pill the design gives chips and buttons; a plain
+    // glyph-and-word row keeps its own 8-point corner.
+    radius: if prominent { 999 } else { 8 }
     role: .button
     focusable: !disabled
     disabled: disabled
@@ -71,10 +82,7 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
     // (measured: a header row grew from 48 to 64 and every row below it moved
     // up by 7 points). Horizontal padding stays — it does not affect height.
     padding: [0, theme.space12]
-    radius: 8
-    // One expression rather than an `if` in the block: a style prop is set where
-    // the element is declared, and `.clear` is how "no fill" is said here.
-    background: if prominent { .accent } else { .clear }
+    background: .clear
     Row {
       align: .center
       gap: theme.space8

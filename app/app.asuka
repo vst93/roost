@@ -1474,10 +1474,16 @@ component Roost {
             on created(t) { selected = t; page.reload(); asks.reload() } }
         }
         Column {
+          // The right pane is a pane too: before this it was drawn straight on
+          // the window's background, so the sidebar was a glass panel beside a
+          // bare window and the two columns did not read as one layout (the
+          // contract's L1 is "a window-sized pane", and the window has two).
+          style: theme.pane
           width: 100%
           grow: 1
           shrink: 1
           height: 100%
+          padding: theme.space16
           gap: theme.space12
           align: .start
           if selected.id.isEmpty() {
