@@ -101,6 +101,9 @@ component LocalNewChat(source: sources.Source = sources.Source()) {
     // that word would describe a choice this screen does not offer.
     Text(tr.localNewChatHelp()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
     TextField {
+      style: theme.field
+      plain: true
+      font: theme.uiFont()
       bind text: where
       placeholder: tr.newChatWhere()
       grow: 1
@@ -108,6 +111,10 @@ component LocalNewChat(source: sources.Source = sources.Source()) {
       on submit { }
     }
     TextField {
+      style: theme.field
+      plain: true
+      // The first message is the conversation's first line: body copy.
+      font: theme.bodyFont()
       bind text: draft
       placeholder: tr.newChatDraft()
       returnKey: .send

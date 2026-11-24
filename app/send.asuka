@@ -551,6 +551,8 @@ component Composer(target: SessionTarget) {
     gap: theme.space8
     padding: theme.space12
     TextField {
+      style: theme.field
+      plain: true
       bind text: draft
       placeholder: tr.draftPlaceholder()
       // The composer is the product's one input, so it is body copy (15), not

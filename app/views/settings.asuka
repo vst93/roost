@@ -381,10 +381,27 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
         // the desktop C), so the desk's sentence is a false promise there.
         // Measured on the emulator in scripts/smoke/android-r9.mjs.
         Field(tr.url(), if phone ?? theme.compact() { tr.urlHelpPhone() } else { tr.urlHelp() }) {
-          TextField { bind text: url; placeholder: "http://127.0.0.1:7799"; keyboard: .url; width: 100%; minHeight: theme.hitMin() }
+          TextField {
+            style: theme.field
+            plain: true
+            font: theme.uiFont()
+            bind text: url
+            placeholder: "http://127.0.0.1:7799"
+            keyboard: .url
+            width: 100%
+            minHeight: theme.hitMin()
+          }
         }
         Field(tr.token(), tr.tokenHelp()) {
-          TextField { bind text: token; secure: true; width: 100%; minHeight: theme.hitMin() }
+          TextField {
+            style: theme.field
+            plain: true
+            font: theme.uiFont()
+            bind text: token
+            secure: true
+            width: 100%
+            minHeight: theme.hitMin()
+          }
         }
         Row {
           width: 100%
@@ -418,7 +435,16 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
         gap: theme.space16
         Text(tr.hermesIntro()) { font: theme.uiFont(); color: theme.palette.text2; lines: 4 }
         Field(tr.hermesURL(), tr.hermesURLHelp()) {
-          TextField { bind text: hermesURL; placeholder: "http://127.0.0.1:9119"; keyboard: .url; width: 100%; minHeight: theme.hitMin() }
+          TextField {
+            style: theme.field
+            plain: true
+            font: theme.uiFont()
+            bind text: hermesURL
+            placeholder: "http://127.0.0.1:9119"
+            keyboard: .url
+            width: 100%
+            minHeight: theme.hitMin()
+          }
         }
         // The mode first, then only the credential that mode uses: three fields
         // for one connection would ask a person to work out which two matter.
@@ -433,14 +459,39 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
         }
         if hermesAuth == "password" {
           Field(tr.hermesUsername(), tr.hermesUsernameHelp()) {
-            TextField { bind text: hermesUser; autocapitalize: .off; autocorrect: .no; width: 100%; minHeight: theme.hitMin() }
+            TextField {
+              style: theme.field
+              plain: true
+              font: theme.uiFont()
+              bind text: hermesUser
+              autocapitalize: .off
+              autocorrect: .no
+              width: 100%
+              minHeight: theme.hitMin()
+            }
           }
           Field(tr.hermesPassword(), tr.hermesPasswordHelp()) {
-            TextField { bind text: hermesPassword; secure: true; width: 100%; minHeight: theme.hitMin() }
+            TextField {
+              style: theme.field
+              plain: true
+              font: theme.uiFont()
+              bind text: hermesPassword
+              secure: true
+              width: 100%
+              minHeight: theme.hitMin()
+            }
           }
         } else {
           Field(tr.hermesToken(), if hermesAuth == "token" { tr.hermesTokenHelp() } else { tr.hermesTokenHelpAuto() }) {
-            TextField { bind text: hermesToken; secure: true; width: 100%; minHeight: theme.hitMin() }
+            TextField {
+              style: theme.field
+              plain: true
+              font: theme.uiFont()
+              bind text: hermesToken
+              secure: true
+              width: 100%
+              minHeight: theme.hitMin()
+            }
           }
         }
         // The Test button this group used to say it could not have. It reads

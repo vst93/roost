@@ -696,13 +696,30 @@ component ConnectForm {
     width: 100%
     align: .start
     gap: theme.space8
-    TextField { bind text: url; placeholder: "https://hub.example.com"; keyboard: .url; width: 100%; minHeight: theme.hitMin() }
+    TextField {
+      style: theme.field
+      plain: true
+      font: theme.uiFont()
+      bind text: url
+      placeholder: "https://hub.example.com"
+      keyboard: .url
+      width: 100%
+      minHeight: theme.hitMin()
+    }
     // The same sentence the settings sheet gives, from the same fact: on a
     // phone `http://` reaches only the device itself, so this window's
     // "use http://127.0.0.1 locally" would be a promise it cannot keep.
     Text(if theme.compact() { tr.urlHelpPhone() } else { tr.urlHelp() }) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
     Text(tr.token()) { font: theme.uiStrongFont(); color: theme.palette.text }
-    TextField { bind text: token; secure: true; width: 100%; minHeight: theme.hitMin() }
+    TextField {
+      style: theme.field
+      plain: true
+      font: theme.uiFont()
+      bind text: token
+      secure: true
+      width: 100%
+      minHeight: theme.hitMin()
+    }
     Text(tr.tokenHelp()) { font: theme.uiFont(); color: theme.palette.text2; lines: 2 }
     icons.GlyphLabel(icons.refresh, tr.connect()) {
       prominent: true

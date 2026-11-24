@@ -110,6 +110,9 @@ component SessionSearch(connection: Connection = Connection(url: "", token: ""),
       align: .center
       gap: theme.space8
       TextField {
+        style: theme.field
+        plain: true
+        font: theme.uiFont()
         bind text: text
         placeholder: tr.searchPlaceholder()
         returnKey: .send

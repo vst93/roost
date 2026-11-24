@@ -530,7 +530,15 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
           // `grow`, not a width: this is one row with a glyph, a field and
           // sometimes a button, and a 100%-wide child is the whole row
           // (docs/M214-U12.md §2.2 measured exactly that).
-          TextField { bind text: find; placeholder: tr.findInChat(); grow: 1; minHeight: theme.hitMin() }
+          TextField {
+            style: theme.field
+            plain: true
+            font: theme.uiFont()
+            bind text: find
+            placeholder: tr.findInChat()
+            grow: 1
+            minHeight: theme.hitMin()
+          }
           if chatfind.searchable(q) {
             icons.GlyphLabel(icons.close, tr.findClear()) {
               size: 16

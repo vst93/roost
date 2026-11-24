@@ -94,6 +94,9 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
       align: .center
       gap: theme.space8
       TextField {
+        style: theme.field
+        plain: true
+        font: theme.uiFont()
         bind text: text
         placeholder: tr.localSearchPlaceholder()
         returnKey: .send

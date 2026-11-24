@@ -191,6 +191,10 @@ component ClarifyQuestion(index: int, q: approve.Question) {
     // Answer button stayed disabled while the field showed the text), and this
     // field has to tell the panel, which is what builds the answer body.
     TextField {
+      style: theme.field
+      plain: true
+      // The answer is the message: body copy, not a label.
+      font: theme.bodyFont()
       text: text
       placeholder: tr.clarifyTypeAnswer()
       width: 100%
@@ -263,6 +267,10 @@ component ValueFields(request: approve.Request) {
       // nothing back and the Reply button stays disabled while the field shows
       // the text (measured in this panel's clarify fields, docs/M177-R6b.md).
       TextField {
+        style: theme.field
+        plain: true
+        // A secret is a value, not a label: body copy.
+        font: theme.bodyFont()
         text: text
         placeholder: tr.approvalValuePlaceholder()
         secure: true

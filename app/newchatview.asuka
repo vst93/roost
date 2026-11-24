@@ -160,6 +160,9 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
         }
       }
       TextField {
+        style: theme.field
+        plain: true
+        font: theme.uiFont()
         bind text: where
         placeholder: tr.newChatWhere()
         grow: 1
@@ -167,6 +170,10 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
         on submit { }
       }
       TextField {
+        style: theme.field
+        plain: true
+        // The first message is the conversation's first line: body copy.
+        font: theme.bodyFont()
         bind text: draft
         placeholder: tr.newChatDraft()
         returnKey: .send

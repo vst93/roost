@@ -314,6 +314,9 @@ component TerminalView(connection: Connection, target: SessionTarget) {
           // shell prompt waiting for a line has nothing to do with an agent
           // turn: `send` would start one, and this prompt has no turn to start.
           TextField {
+            style: theme.field
+            plain: true
+            font: theme.monoFont()
             bind text: draft
             placeholder: tr.terminalTypingPlaceholder()
             returnKey: .send

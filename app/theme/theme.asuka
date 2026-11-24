@@ -387,6 +387,33 @@ pub style tapFill {
   hovered { background: palette.hover }
 }
 
+/// A text field's surface: the one control that was still drawn by the platform.
+///
+/// Nineteen `TextField`s in app/ and eighteen of them said nothing about how
+/// they look, so each one was a GTK `GtkEntry`: the desktop's own frame, its own
+/// corner radius, its own inset, and — with no `font:` — the desktop's 11-point
+/// interface size, one step *below* the 12-point metadata beside it and two
+/// below the 15-point body. In the settings sheet that put a rounded platform
+/// box inside an L1 glass pane; in the search rows it put a dark framed entry
+/// between two flat icons; the composer had a card around it and a native frame
+/// inside that card — two boxes for one input.
+///
+/// So a field is a surface like any other, and it is L2: `elevated` with the
+/// card layer's own numbers — an 8-point corner and a 1px hairline. `plain:
+/// true` is what makes it visible: it drops the platform's frame (`entry.asuka-
+/// plain { background: none; box-shadow: none; padding: 0 }` in asuka v0.2.12's
+/// Linux host) and leaves this style as the only thing drawn.
+///
+/// The size is not here: a field's text is the text it holds, so the view says
+/// `font:` — body for a message, mono for a command, ui for a filter.
+pub style field {
+  background: palette.elevated
+  radius: 8
+  border: 1
+  borderColor: palette.hairline
+  padding: [space8, space12]
+}
+
 // ---- surfaces: the three glass layers as reusable styles ----
 
 /// L1: a window-sized pane (the sidebar, a settings group).
