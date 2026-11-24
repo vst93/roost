@@ -549,10 +549,11 @@ def main():
 
         # The right edge too, and on *both* faces: a column that starts in the
         # right place can still be run through by a block that never wrapped.
-        # The column ends at `PANE_LEFT + 760` (M248-U14's token), so the reading
-        # is compared against that edge and not against the pane's own edge —
-        # "not as wide as the pane" would pass a 900-point block.
-        edge = column.PANE_LEFT + 760
+        # The column ends 52 points before the pane's content edge because it is
+        # centred (M248-U14's token), so the reading is compared against
+        # `column.column_right()` and not against the pane's own edge — "not as
+        # wide as the pane" would pass a 900-point block.
+        edge = column.column_right()
         for label, shot in (('conversation', conversation_shot), ('terminal', terminal_shot)):
             right = column.prose_right(shot)
             if right is None:
@@ -562,6 +563,20 @@ def main():
                            '%s prose ends at %d, the column at %d' % (label, right, edge))
             probe.log('the %s stays inside the reading column' % label,
                       'prose_right=%d column_right=%d' % (right, edge))
+
+        # The pane is *live*, so the word list is read again now, not carried
+        # from before the press: the first run of this check compared a 15-minute
+        # old screen against the window and read 2/12 (the pane had moved on to
+        # another test run in between, docs/M251-U17.md §3). What is being
+        # asserted is "the window shows the pane's screen", and the honest
+        # second half of that sentence is the screen as it is now.
+        fresh = probe.get('http://127.0.0.1:%d/api/v1/agents/herdr/sessions/%s/screen?lines=200'
+                          % (port, pane), 'the screen answers again')
+        if not isinstance(fresh, tuple):
+            words_of_pane = sorted({w for w in re.findall(r'[A-Za-z][A-Za-z0-9._/-]{5,}',
+                                                          fresh.get('text', ''))
+                                    if not w.startswith('/')}, key=len, reverse=True)[:12]
+            probe.log('the pane still has readable text', '%d word(s)' % len(words_of_pane))
 
         # The text on screen is the pane's own: words of the hub's answer, read
         # back out of the window's pixels. The count is the assertion, not one

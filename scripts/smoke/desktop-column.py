@@ -104,14 +104,29 @@ def prose_left(shot, floor=40):
     return lefts[len(lefts) // 2]
 
 
+def column_right():
+    """The reading column's right edge, from the geometry and the token alone.
+
+    Not `PANE_LEFT + 760`: the column is *centred* in the pane (M248-U14), so it
+    starts 52 points in and ends 52 points before the pane's content edge. Using
+    the un-centred sum reads 1146 and would fail a column that is exactly right
+    — the first run of this check did that (docs/M251-U17.md §3).
+    """
+    return (PANE_LEFT + PANE_RIGHT) // 2 + 380
+
+
 def prose_right(shot, floor=40):
-    """Where the transcript's text ends: the median last-ink column.
+    """Where the transcript's text reaches furthest: the last-ink column, worst row.
 
     The other half of the same column, and it answers a question `prose_left`
     cannot: a block that starts on the column can still run past it (a
-    full-width tool block, a line that was never wrapped). The 760-point column
-    ends at `PANE_LEFT + 760`, so a median right edge under it is the column
-    holding; one over it means something is drawing outside the column.
+    full-width tool block, a line that was never wrapped).
+
+    The *furthest* row and not the median: the median of these screens is 597
+    (conversation) and 739 (terminal) — every row ends where its sentence ends,
+    so a median says nothing about the column's edge, and a block that ran 100
+    points past the column would not move it. The worst row does move, which is
+    what makes this reading have teeth.
     """
     img = Image.open(shot).convert('RGB')
     rights = []
@@ -126,8 +141,7 @@ def prose_right(shot, floor=40):
             rights.append(last)
     if not rights:
         return None
-    rights.sort()
-    return rights[len(rights) // 2]
+    return max(rights)
 
 def ocr(probe, shot, box, tag):
     """The words inside `box`, read at 2x (as `Probe.words` does for the pane)."""
