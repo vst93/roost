@@ -563,13 +563,26 @@ def main():
         probe.log('the terminal view shows the pane text',
                   '%d/%d word(s): %r' % (len(after_hits), len(words_of_pane), after_hits[:4]))
 
-        # The counterpart: those same words were *not* on the conversation
-        # before the press, so what appeared is the terminal view and not
-        # something that was already drawn.
-        if present(before):
-            probe.fail('the terminal text was not on screen before the press',
-                       'already there: %r' % present(before)[:4])
-        probe.log('the terminal text was not on screen before the press')
+        # The counterpart, and it had to be rewritten: this check used to say
+        # "none of the pane's words were on screen before the press", which is
+        # false for an honest reason on this pane — the conversation itself
+        # carries a tool result from the same work, so `internal/proxy` and
+        # `internal/store` were already drawn (measured: 3 of 8 words, while the
+        # terminal's own run had 4). A probe that demands zero overlap demands
+        # the transcript lie about what the pane did.
+        #
+        # What is true and what decides: the terminal view shows *more* of the
+        # pane than the conversation did, and at least one word of the pane's
+        # screen appears only after the press. That is the difference between
+        # "the terminal was drawn" and "the same transcript was redrawn".
+        before_hits = present(before)
+        only_terminal = [w for w in after_hits if w not in before_hits]
+        if not only_terminal or len(after_hits) <= len(before_hits):
+            probe.fail('the terminal view draws more of the pane than the conversation did',
+                       'terminal %r vs conversation %r' % (after_hits[:6], before_hits[:6]))
+        probe.log('the terminal view draws more of the pane than the conversation did',
+                  'only-in-terminal=%r (%d vs %d)'
+                  % (only_terminal[:3], len(after_hits), len(before_hits)))
 
         # The way back: the same control, now labelled "Back to conversation".
         back = probe.ocr_words('terminal-back')
