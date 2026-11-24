@@ -33,6 +33,7 @@ window's config is a temp file, and every process is this probe's.
 
 import argparse
 import csv
+from importlib import import_module
 import io
 import json
 import os
@@ -45,6 +46,14 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+
+# The two readings of the reading column (`prose_left`, `field`) are the ones
+# M249-U15 made for the conversation, and this round makes for the terminal
+# view. They are *imported* from that probe rather than copied: two readings of
+# one column with two rulers is how a probe starts measuring its own idea of the
+# layout instead of the screen's (docs/M251-U17.md §2).
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+column = import_module('desktop-column')
 
 
 # env is the environment every child gets. It is a module-level value rather
@@ -213,6 +222,27 @@ class Probe:
         run(['xdotool', 'mousemove', '--window', wid[0], str(x), str(y), 'click', '1'], check=False)
         time.sleep(1.5)
 
+    def scroll_sidebar(self, notches=40):
+        """One wheel-down over the sidebar.
+
+        The hub's list starts *below* the two local sections, and since M226-D4
+        the Hermes section carries a search box and a sentence of its own — so a
+        hub row that exists can be off screen. Measured twice
+        (docs/M245-U11.md §4, docs/M250-U16.md §3): the probe then reported "no
+        row" while the row was in the list, and the fix that was tried then (a
+        taller window) only moved the fold for that day. Scrolling is what a
+        person does, and it does not depend on today's heights.
+        """
+        wid = run(['xdotool', 'search', '--onlyvisible', '--name', '^roost$'], check=False).split()
+        if not wid:
+            return
+        geometry = run(['xdotool', 'getwindowgeometry', '--shell', wid[0]], check=False)
+        values = dict(l.split('=', 1) for l in geometry.strip().splitlines() if '=' in l)
+        y = max(80, int(values.get('HEIGHT', '800')) // 2)
+        run(['xdotool', 'mousemove', '--window', wid[0], '170', str(y)], check=False)
+        run(['xdotool', 'click', '--repeat', str(notches), '--delay', '40', '5'], check=False)
+        time.sleep(1.2)
+
 
 def main():
     parser = argparse.ArgumentParser()
@@ -373,18 +403,41 @@ def main():
         # person reads it off the screen.
         title = next((s['title'] for s in sessions['sessions'] if s['id'] == pane), '')
         candidates = [w for w in re.split(r'[^A-Za-z0-9._-]+', title) if len(w) >= 4]
+        # Look for the row with the sidebar scrolled, not with a taller window:
+        # see `Probe.scroll_sidebar` for the two rounds that paid for this.
         opened = False
         for word in sorted(candidates, key=len, reverse=True):
-            if probe.click_text(word):
-                opened = True
+            for _ in range(4):
+                if probe.click_text(word):
+                    opened = True
+                    break
+                probe.scroll_sidebar()
+            if opened:
                 break
         if not opened:
-            probe.fail('the session row can be opened', 'no row for %r' % title)
+            probe.fail('the session row can be opened',
+                       'no row for %r in %r after 4 scrolls' % (title, candidates))
         time.sleep(2.5)
         before = probe.ocr('conversation')
         if 'Pick' in before and 'session' in before:
             probe.fail('the conversation is open', before.replace('\n', ' ')[:400])
         probe.log('the conversation is open', 'title=%r' % title)
+
+        # ---- the reading column, before the switch ----
+        #
+        # One reading of the conversation on this build, with M249-U15's own
+        # ruler: the field's two edges are the column's edges (the composer
+        # belongs to the column), and the prose's leftmost ink is a second,
+        # independent reading of the same left edge. Nothing new is asserted
+        # here — this is the "same column" side of the comparison below.
+        conversation_shot = str(out / 'conversation.png')
+        conversation_left = column.prose_left(conversation_shot)
+        if conversation_left is None:
+            probe.fail('the conversation has prose to read a left edge from',
+                       'no ink in the pane\'s middle band: ' + conversation_shot)
+        conversation_field = column.field(conversation_shot)
+        probe.log('the conversation is read at one column',
+                  'prose_left=%d field=%r' % (conversation_left, conversation_field))
 
         # The switch is in the transcript's top row, and it says "Terminal" only
         # where the hub said there is one.
@@ -402,6 +455,29 @@ def main():
         if 'Terminal' not in after:
             probe.fail('the terminal view is on screen after the press', after[-800:])
         probe.log('the terminal view is on screen after the press')
+
+        # ---- and now the same reading on the terminal view ----
+        #
+        # M250-U16 put `maxWidth: theme.columnWidth` on the terminal's own
+        # column, and left the pixel evidence owed. The claim is not "the
+        # terminal is 760 wide" (the pane is the pane); it is "the terminal's
+        # text starts where the conversation's text starts" — one column, two
+        # faces. The tolerance is the column's own inner padding (12–16): what
+        # the old behaviour differed by was the whole 52-point margin on each
+        # side, so 16 separates the two answers without measuring the padding.
+        terminal_shot = str(out / 'terminal-view.png')
+        terminal_left = column.prose_left(terminal_shot)
+        if terminal_left is None:
+            probe.fail('the terminal view has text to read a left edge from',
+                       'no ink in the pane\'s middle band: ' + terminal_shot)
+        drift = terminal_left - conversation_left
+        if abs(drift) > 16:
+            probe.fail('the terminal is read at the conversation\'s column',
+                       'terminal prose starts at %d, the conversation\'s at %d (%+d)'
+                       % (terminal_left, conversation_left, drift))
+        probe.log('the terminal is read at the conversation\'s column',
+                  'terminal_left=%d conversation_left=%d (%+d)'
+                  % (terminal_left, conversation_left, drift))
 
         # The text on screen is the pane's own: words of the hub's answer, read
         # back out of the window's pixels. The count is the assertion, not one
