@@ -56,6 +56,10 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
   prop disabled: bool = false
   event press
   View {
+    // The three interaction states, from the one place that has them
+    // (app/theme's `tap`): hover, press and a keyboard focus ring. Before this,
+    // neither button shape changed a pixel until the press had landed.
+    style: theme.tap
     role: .button
     focusable: !disabled
     disabled: disabled
@@ -91,6 +95,7 @@ pub component IconButton(icon: svg.Icon, label: string) {
   prop disabled: bool = false
   event press
   View {
+    style: theme.tap
     role: .button
     focusable: !disabled
     disabled: disabled

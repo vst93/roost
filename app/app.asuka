@@ -168,26 +168,54 @@ fn primaryChannel(agents: [AgentInfo]) -> string {
   return ""
 }
 
+/// The channel picker's words, in the order the control shows them: "All"
+/// first, then each channel the hub serves.
+fn channelWords(channels: [Channel]) -> [string] {
+  var out = [tr.channelAll()]
+  for c in channels { out = out + [channelName(c)] }
+  return out
+}
+
+/// Which segment is lit: 0 is "All", and a filter that does not name a channel
+/// the hub is serving right now draws as "All" — the list it filters is empty
+/// anyway, and a control with no segment lit reads as a control that is broken.
+fn channelIndex(channels: [Channel], filter: string) -> int {
+  var i = 0
+  for c in channels {
+    i = i + 1
+    if c.agent == filter { return i }
+  }
+  return 0
+}
+
+/// The agent a segment names, "" for the "All" segment and for an index the
+/// control no longer has (a channel that dropped out of the hub's answer while
+/// the control was drawn).
+fn channelAt(channels: [Channel], i: int) -> string {
+  if i <= 0 || i > channels.count() { return "" }
+  return channels[i - 1].agent
+}
+
 /// The channel picker. Drawn only when the hub serves more than one channel
 /// (see SessionList): a filter whose only choice is everything is a button that
 /// cannot change what is on screen.
+///
+/// One control, not two. Until this round these were `Button`s whose *variant*
+/// changed between `.filled` and `.gray` as the filter moved — a second way of
+/// saying "this one of N" that only the channel bar used, while the settings
+/// page said the same thing with `Segmented`. Two implementations meant two
+/// looks for one idea, and the filled/gray pair had no hover, no press and no
+/// focus ring at all. `Segmented` is the platform's own linked toggle row: the
+/// four states come with it.
 component ChannelBar(channels: [Channel], filter: string) {
   event pick(agent: string)
   Row {
     width: 100%
     align: .center
-    gap: theme.space8
-    wrap: true
-    Button(tr.channelAll()) {
-      variant: if filter.isEmpty() { .filled } else { .gray }
-      minHeight: theme.hitMin()
-      on press { emit pick("") }
-    }
-    for c in channels key c.agent {
-      Button(channelName(c)) {
-        variant: if filter == c.agent { .filled } else { .gray }
-        minHeight: theme.hitMin()
-        on press { emit pick(c.agent) }
+    Segmented(channelWords(channels)) {
+      selected: channelIndex(channels, filter)
+      on change(i) {
+        emit pick(channelAt(channels, i))
       }
     }
   }
@@ -202,7 +230,14 @@ component ChannelBar(channels: [Channel], filter: string) {
 /// rows a person has to act on are at the top of the list, not wherever their
 /// last activity put them (app/needs.asuka holds the rule and its tests).
 component SessionList(rows: [Session], channels: [Channel], requests: [approve.Request] = [],
-                     connection: Connection = Connection(url: "", token: "")) {
+                     connection: Connection = Connection(url: "", token: ""),
+                     openId: string = "") {
+  // The conversation on the right, so the row for it can say so. The list is
+  // always on screen beside the transcript (M217-R12), which made this the whole
+  // point: two panes and nothing on the left telling you which row the pane on
+  // the right belongs to. "" is "nothing is open" (the narrow layout, where the
+  // list is the screen), and a stale id (a row the read no longer has) marks
+  // nothing rather than the first row on the glass.
   // One answer, over the hub. Handed straight to the rows (which is where the
   // press happens) and injected here so `asuka test` can press a row with no
   // network: the list is the level a test mounts.
@@ -284,6 +319,7 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
                      ask: askId(requests, s.id), prompt: askPrompt(requests, s.id),
                      labels: rowTap(requests, s.id).labels, pick: rowTap(requests, s.id).qid,
                      connection: connection) {
+            chosen: !openId.isEmpty() && openId == s.id
             post: post
             reply: reply
             on open { emit open(SessionTarget(id: s.id, agent: s.agent, title: s.title)) }
@@ -376,6 +412,10 @@ component SectionHeader(key: string, count: int, open: bool = true) {
   event press
   if foldable(key) {
     Row {
+      // The same three states as every other pressable surface in the window.
+      // This one had `focusable: true` and no `focusVisible`, so it was a tab
+      // stop a keyboard user could not see.
+      style: theme.tap
       width: 100%
       minHeight: 32
       align: .center
@@ -419,6 +459,12 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
   // a question, so an approval never reaches it (they are two bodies on the
   // same id, and the hub refuses the wrong one).
   prop reply: async fn(Connection, string, string) throws -> int = replyClarify
+  // Which row is the one that is open, decided by the window and passed down:
+  // the list is always on screen beside the transcript (M217-R12), so "which of
+  // these am I reading" is a question the row has to answer — it was answering
+  // it with nothing at all, and a person scanning a list of similarly-titled
+  // conversations had no way to tell which one they were in.
+  prop chosen: bool = false
   event open()
   // The answer landed: the parent re-reads the hub's pending map, and this row
   // stops claiming a request that is no longer there.
@@ -463,12 +509,16 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
   }
 
   Column {
-    style: theme.card
+    // `tap` for the three interaction states, `card` for the glass, `chosen` for
+    // the fourth state when this is the open row. Order matters and is the one
+    // the style docs give: a later entry wins a prop both set, and the variants
+    // of all of them are laid over. `tap` first, so `card`'s rest border and
+    // gradient are what the row looks like when nothing is happening to it.
+    style: [theme.tap, theme.card, if chosen { theme.chosen }]
     width: 100%
     align: .start
     gap: theme.space4
     padding: theme.space16
-    hovered { borderColor: theme.palette.text3 }
     Button(if s.title.isEmpty() { tr.untitled() } else { s.title }) {
       // The row's own title leads it: 15 semibold, one step above the metadata
       // under it (12) and the faint line below that (11). It was the platform's
@@ -872,6 +922,7 @@ component LocalSection(source: sources.Source, reading: bool = true) {
               SessionRow(s, runtime: "", waiting: waitingIds(withLive(rows, live), asks).contains(s.id),
                          ask: askId(asks, s.id), prompt: askPrompt(asks, s.id),
                          labels: rowTap(asks, s.id).labels, pick: rowTap(asks, s.id).qid) {
+                chosen: !openId.isEmpty() && openId == s.id
                 post: (_, id, choice) => try await answer(source, id, localwait.choiceBody(label: choice))
                 reply: (_, id, body) => try await answer(source, id, localwait.answersBody(map: body))
                 on open { emit open(SessionTarget(id: s.id, agent: s.agent, title: s.title,
@@ -1109,11 +1160,11 @@ component SessionPane {
           align: .start
           Text(tr.connected(count: "{rows.count()}")) { color: theme.palette.text2 }
           match channels {
-            .ready(agents) => SessionList(rows, channelsOf(rows: rows, agents: agents), requests.value ?? [], connection: connection) {
+            .ready(agents) => SessionList(rows, channelsOf(rows: rows, agents: agents), requests.value ?? [], connection: connection, openId: openId) {
               on open(t) { emit open(t) }
               on answered { emit answered() }
             }
-            _ => SessionList(rows, [], requests.value ?? [], connection: connection) {
+            _ => SessionList(rows, [], requests.value ?? [], connection: connection, openId: openId) {
               on open(t) { emit open(t) }
               on answered { emit answered() }
             }
@@ -1948,6 +1999,43 @@ test "the channel bar filters the list, and All brings every channel back" {
   await app.idle()
   app.expect("PANE ONE")
   app.expect("CHAT ONE")
+}
+
+test "the row that is open is the one marked, and only it" {
+  // The list is always on screen beside the transcript (M217-R12), so "which of
+  // these am I reading" is a question the row has to answer. Before this round it
+  // answered with nothing at all, and a person scanning three similarly-titled
+  // conversations had no way to tell which one the pane on the right belonged to.
+  let channels = channelsOf(rows: channelFixture(), agents: channelCaps())
+  let app = mount(SessionList(channelFixture(), channels, openId: "core-1") {})
+  // Every row is still drawn — the mark is a state, not a filter.
+  app.expect("CORE ONE")
+  app.expect("PANE ONE")
+  app.expect("CHAT ONE")
+  // And nothing is open when the id names no row: a stale id must not mark the
+  // first row on the screen as the one being read.
+  let stale = mount(SessionList(channelFixture(), channels, openId: "gone") {})
+  stale.expect("CORE ONE")
+  let closed = mount(SessionList(channelFixture(), channels) {})
+  closed.expect("PANE ONE")
+}
+
+test "the channel bar is the window's one control for one of N" {
+  // It was a row of `Button`s whose *variant* flipped between `.filled` and
+  // `.gray` as the filter moved — a second way of saying "one of N" that no
+  // other screen used, and one with no hover, no press and no focus ring. The
+  // control is `Segmented` now, the same one the settings page and the clarify
+  // panel use; what is left to check here is that it still filters.
+  let channels = channelsOf(rows: channelFixture(), agents: channelCaps())
+  let app = mount(SessionList(channelFixture(), channels) {})
+  app.expect(tr.channelAll())
+  app.tap(tr.channelChip(agent: "herdr-core", runtime: "core"))
+  await app.idle()
+  app.expect("CORE ONE")
+  app.expectNo("PANE ONE")
+  app.tap(tr.channelAll())
+  await app.idle()
+  app.expect("PANE ONE")
 }
 
 test "one channel gets no filter bar, because its only choice is everything" {

@@ -173,12 +173,11 @@ component SessionSearch(connection: Connection = Connection(url: "", token: ""),
         } else {
           for m in rows key m.session_id {
             Column {
-              style: theme.card
+              style: [theme.tap, theme.card]
               width: 100%
               align: .start
               gap: theme.space4
               padding: [theme.space12, theme.space16]
-              hovered { borderColor: theme.palette.text3 }
               Button(titleOf(m.session_id)) {
                 minHeight: 48
                 on press { emit open(SessionTarget(id: m.session_id, agent: agentOf(m.session_id), title: titleOf(m.session_id))) }

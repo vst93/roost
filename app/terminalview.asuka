@@ -382,6 +382,10 @@ component KeyChip(text: string) {
   prop disabled: bool = false
   event press
   View {
+    // The same three states as the two shapes in app/icons: this was the third
+    // hand-written button in the window and the only one whose press a person
+    // could not see coming.
+    style: theme.tapFill
     role: .button
     focusable: !disabled
     disabled: disabled

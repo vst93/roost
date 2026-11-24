@@ -316,6 +316,76 @@ pub fn statusColor(s: string) -> Color {
   return palette.unknown
 }
 
+// ---- interaction states: one implementation, four of them ----
+//
+// Before this section the window had three unrelated answers to "what happens
+// when the pointer is over this". Two views styled `hovered` themselves
+// (app/searchview and app/localsearchview, both `borderColor: text3`), the
+// session row styled one key of it, and every other pressable surface — the
+// channel chips, the band headers, the two button shapes in app/icons — drew
+// nothing at all until the press had already landed. Nothing styled `pressed`,
+// and nothing styled `focusVisible`: a person could tab into a band header with
+// the keyboard and no pixel on the screen changed, which is the worst version of
+// "I cannot tell what is selected" because it is silent.
+//
+// The palette carried `hover` and `selected` from the first commit — three
+// palettes, two tokens each — and no view ever read either of them. This section
+// is where they are used, and it is the only place a state is written down: a
+// surface that takes `theme.tap` is a surface that has all of them (the gate in
+// internal/ui/state_test.go refuses a second copy anywhere else in app/).
+
+/// The four states a pressable surface reports, in the order the platform lays
+/// them on: the rest look, then hover, then press, then a keyboard focus.
+///
+/// `chosen` is deliberately *not* in this list. It is not an interaction — it
+/// says which one of N is the answer, and it has to survive a hover and a press
+/// landing on the same row.
+pub let interactionStates = ["rest", "hovered", "pressed", "focus"]
+
+/// A pressable surface: the three states it reports, on any shape.
+///
+/// `border: 1` at `.clear` is part of the style and not decoration. Hover and
+/// focus paint a *border*, and a border that appeared only in those states would
+/// move everything inside the control by a point every time the pointer crossed
+/// it. Declared at the same width in all three states, a focus ring never moves
+/// the layout it lands in.
+///
+/// Pressed is `opacity`, not a fill: a background step is invisible under
+/// `card`'s gradient (the gradient paints over it) and a gradient is the wrong
+/// answer on a flat chip — opacity is the one signal that reads on both, and it
+/// is what the platform does with its own buttons.
+pub style tap {
+  border: 1
+  borderColor: .clear
+  hovered { borderColor: palette.text3 }
+  pressed { opacity: 0.8 }
+  // Declared last: a row that is hovered *and* focused (the pointer is still
+  // there after the click) keeps the ring, because the ring is the rarer and
+  // more load-bearing of the two — it is the only thing telling a keyboard user
+  // where they are.
+  focusVisible { borderColor: palette.accent }
+}
+
+/// The fourth state: this row is the one that is open. Laid over `tap`, so a
+/// chosen row still hovers and still presses.
+pub style chosen {
+  background: palette.selected
+  borderColor: palette.text3
+}
+
+/// `tap` for a control that already has a flat fill of its own (the terminal's
+/// key chips sit on `panel`), where hover raises the fill as well as the border.
+///
+/// Composed rather than restated: `style: tap` brings the three states and this
+/// adds one prop to one of them, so a change to how a press looks is still one
+/// edit in one place. A card does not want this — its background is `card`'s
+/// gradient, which would paint over any fill set here — which is why it is a
+/// second style and not a key in the first.
+pub style tapFill {
+  style: tap
+  hovered { background: palette.hover }
+}
+
 // ---- surfaces: the three glass layers as reusable styles ----
 
 /// L1: a window-sized pane (the sidebar, a settings group).

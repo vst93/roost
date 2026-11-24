@@ -34,6 +34,32 @@ fn startersOf(channels: [AgentInfo]) -> [newchat.AgentInfo] {
   return out
 }
 
+/// The channel names the new-chat picker shows, in the order the hub served
+/// them.
+fn channelNames(able: [newchat.AgentInfo]) -> [string] {
+  var out: [string] = []
+  for a in able { out = out + [a.name] }
+  return out
+}
+
+/// Which segment is lit: the channel a start would go to, or -1 for none — the
+/// control then lights nothing rather than lighting the wrong one, and the row
+/// above it says which channel the form will use.
+fn channelIndexOf(able: [newchat.AgentInfo], on: string) -> int {
+  var i = 0
+  for a in able {
+    if a.name == on { return i }
+    i = i + 1
+  }
+  return -1
+}
+
+/// The name a segment stands for; "" for an index the control no longer has.
+fn channelNameAt(able: [newchat.AgentInfo], i: int) -> string {
+  if i < 0 || i >= able.count() { return "" }
+  return able[i].name
+}
+
 component NewChatForm(channels: [AgentInfo], connection: Connection, primary: string = "") {
   // One call, injected so `asuka test` can drive the form with no network
   // (docs/ASUKA-V2.md §3).
@@ -118,19 +144,18 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
       Text(tr.newChatHelp()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
       // The channel: a picker only when there is a choice to make. With one
       // channel the help line names it and there is nothing to select.
+      //
+      // `Segmented`, like the other five switches: this was the same
+      // `Button`-variant flip the channel bar had, which is the second way of
+      // saying "one of N" the round removed. It also gets the four interaction
+      // states, which the buttons had none of.
       if able.count() > 1 {
         Row {
           width: 100%
           align: .center
-          gap: theme.space8
-          wrap: true
-          for a in able key a.name {
-            Button(a.name) {
-              variant: if on == a.name { .filled } else { .gray }
-              minHeight: theme.hitMin()
-              disabled: sending
-              on press { picked = a.name }
-            }
+          Segmented(channelNames(able)) {
+            selected: channelIndexOf(able, on)
+            on change(i) { picked = channelNameAt(able, i) }
           }
         }
       }

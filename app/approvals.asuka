@@ -156,6 +156,18 @@ component ClarifyQuestion(index: int, q: approve.Question) {
     emit changed(q.id, text)
   }
 
+  // Which of the service's labels is picked, as a segment index: -1 when the
+  // person typed an answer instead (the field below is still theirs), which the
+  // control reads as "none of these".
+  fn picked() -> int {
+    var i = 0
+    for label in approve.choiceLabels(q) {
+      if text == label { return i }
+      i = i + 1
+    }
+    return -1
+  }
+
   Column {
     width: 100%
     align: .start
@@ -163,19 +175,15 @@ component ClarifyQuestion(index: int, q: approve.Question) {
     Text("{index + 1}. {q.question}") { font: theme.bodyStrongFont(); lines: 4 }
     if !q.choices.isEmpty() {
       Text(tr.clarifyPickOne()) { font: theme.uiFont(); color: theme.palette.text2 }
-      Row {
-        width: 100%
-        gap: theme.space8
-        wrap: true
-        for label in approve.choiceLabels(q) key label {
-          Button(label) {
-            minHeight: 48
-            // The picked one is filled, so "which did I choose" is visible
-            // without reading the field below it.
-            variant: if text == label { .filled } else { .plain }
-            on press { choose(label) }
-          }
-        }
+      // One of N, in the window's one control for it. This was a row of
+      // `Button`s whose *variant* flipped between `.filled` and `.plain` as the
+      // choice moved — the same second implementation the channel bar had, and
+      // the fifth switch in the window drawn in the third style. `Segmented`
+      // also gives the four interaction states for free, which the buttons had
+      // none of.
+      Segmented(approve.choiceLabels(q)) {
+        selected: picked()
+        on change(i) { choose(approve.choiceLabels(q)[i]) }
       }
     }
     // `text:` + `on change`, not `bind`: with a binding the field reports

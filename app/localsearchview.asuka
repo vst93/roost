@@ -157,12 +157,11 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
         } else {
           for r in rows ?? [] key r.session_id {
             Column {
-              style: theme.card
+              style: [theme.tap, theme.card]
               width: 100%
               align: .start
               gap: theme.space4
               padding: [theme.space12, theme.space16]
-              hovered { borderColor: theme.palette.text3 }
               Button(localsearch.titleOf(r)) {
                 minHeight: 48
                 on press {
