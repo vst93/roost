@@ -150,6 +150,21 @@ pub let space32 = 32.0
 /// whitelist and the theme's own declarations cannot disagree.
 pub let spaceSteps: [float] = [4, 8, 12, 16, 24, 32]
 
+// ---- the reading column: how wide a line of prose is allowed to get ----
+//
+// docs/DESIGN.md §3: "transcript 内容列 max-width: 760，左右留白自动". The number
+// is not a layout coincidence — it is the width at which 15pt prose keeps a
+// comfortable 60–80 characters a line. Before this the conversation ran the full
+// width of the right pane: at 1280 the window drew lines ~950pt long, twice the
+// reading length of the Codex client this window is modelled on, and every
+// message was read by swiping back to the left edge.
+//
+// 760 is not a step of the 4/8/12/16/24 grid and is not meant to be: the grid
+// holds *spacings*, this holds the one measure a column of text is set to. The
+// views never write it — they ask for `theme.columnWidth` (internal/ui/column_test.go
+// is that gate).
+pub let columnWidth = 760.0
+
 /// The step a distance snaps to: the nearest of the six, a tie rounding *up*.
 ///
 /// This is how the 6 / 10 / 14 that were already on the glass were read: 6 is

@@ -436,6 +436,25 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         }
       }
     }
+    // docs/DESIGN.md §3: the conversation is one reading column, at most
+    // `theme.columnWidth` wide and in the middle of the pane. Before this the
+    // title, the rows and the composer all ran the full width of the right pane,
+    // so at 1280 a line of 15pt prose was ~950pt long — the far side of the
+    // window from where the sentence started. The wider the window, the worse it
+    // read, which is the opposite of what a desktop client should do.
+    //
+    // `alignSelf` rather than the parent's `align`: the toolbar above stays at
+    // the pane's own edges (back / refresh / terminal belong to the window, not
+    // to the paragraph), while everything from the title down is the column a
+    // person reads. Narrower than 760 the `100%` wins and centring is a no-op,
+    // which is the "窗口窄于 900 时取消居中" case without a second rule.
+    Column {
+      width: 100%
+      maxWidth: theme.columnWidth
+      alignSelf: .center
+      grow: 1
+      gap: theme.space16
+      align: .start
     Text(if target.title.isEmpty() { tr.untitled() } else { target.title }) { font: theme.titleFont(); lines: 2; color: theme.palette.text }
     Text(target.id) { font: theme.uiFont(); color: theme.palette.text3 }
     // What the stream is doing, said in words rather than implied by whether
@@ -627,6 +646,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
           .unknown(reason) => Text(reason) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
         }
       }
+    }
     }
   }
 }
