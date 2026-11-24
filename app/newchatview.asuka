@@ -98,7 +98,7 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
         align: .center
         gap: 8
         icons.Glyph(icons.robot) { size: 15; tint: theme.palette.text2 }
-        Text(tr.newChatUnsupported()) { grow: 1; lines: 3; font: Font(size: 12); color: theme.palette.text2 }
+        Text(tr.newChatUnsupported()) { grow: 1; lines: 3; font: theme.uiFont(); color: theme.palette.text2 }
       }
     }
   } else {
@@ -113,9 +113,9 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
         align: .center
         gap: 8
         icons.Glyph(icons.add) { size: 16; tint: theme.palette.text }
-        Text(tr.newChat()) { grow: 1; lines: 1; font: .headline; color: theme.palette.text }
+        Text(tr.newChat()) { grow: 1; lines: 1; font: theme.titleFont(); color: theme.palette.text }
       }
-      Text(tr.newChatHelp()) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+      Text(tr.newChatHelp()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
       // The channel: a picker only when there is a choice to make. With one
       // channel the help line names it and there is nothing to select.
       if able.count() > 1 {
@@ -164,7 +164,7 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
           Text(status) {
             grow: 1
             lines: 3
-            font: Font(size: 12)
+            font: theme.uiFont()
             color: if sending { theme.palette.working } else if ok { theme.palette.done } else { theme.palette.blocked }
           }
         }

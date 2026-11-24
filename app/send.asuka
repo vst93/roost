@@ -419,7 +419,7 @@ component StopControl(connection: Connection, target: SessionTarget) {
         Text(status) {
           grow: 1
           lines: 3
-          font: Font(size: 12)
+          font: theme.uiFont()
           color: if ok { theme.palette.done } else { theme.palette.blocked }
         }
       }
@@ -546,6 +546,10 @@ component Composer(target: SessionTarget) {
     TextField {
       bind text: draft
       placeholder: tr.draftPlaceholder()
+      // The composer is the product's one input, so it is body copy (15), not
+      // the platform's default (11 on Linux) — a person typing a prompt at the
+      // same size as the label under the field is the flatness this round fixes.
+      font: theme.bodyFont()
       returnKey: .send
       on submit { await submit() }
       width: 100%
@@ -566,7 +570,7 @@ component Composer(target: SessionTarget) {
         Text(status) {
           grow: 1
           lines: 3
-          font: Font(size: 12)
+          font: theme.uiFont()
           color: if sending { theme.palette.working } else if ok { theme.palette.done } else { theme.palette.blocked }
         }
       }
@@ -589,7 +593,7 @@ component Composer(target: SessionTarget) {
           Text(tr.queuedHeader(count: "{waiting.count()}")) {
             grow: 1
             lines: 2
-            font: Font(size: 12)
+            font: theme.uiFont()
             color: theme.palette.working
           }
           icons.GlyphLabel(icons.send, tr.queuedSendNow()) {
@@ -606,7 +610,7 @@ component Composer(target: SessionTarget) {
             width: 100%
             align: .center
             gap: 8
-            Text(text) { grow: 1; lines: 2; font: Font(size: 13); color: theme.palette.text }
+            Text(text) { grow: 1; lines: 2; font: theme.bodyFont(); color: theme.palette.text }
             icons.GlyphLabel(icons.close, tr.queuedCancel()) {
               size: 14
               hit: 48

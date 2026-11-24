@@ -227,12 +227,12 @@ component TerminalView(connection: Connection, target: SessionTarget) {
       align: .center
       gap: 8
       icons.Glyph(icons.terminal) { size: 20; tint: theme.palette.text }
-      Text(tr.terminalTitle()) { grow: 1; lines: 1; font: .title; color: theme.palette.text }
+      Text(tr.terminalTitle()) { grow: 1; lines: 1; font: theme.titleFont(); color: theme.palette.text }
     }
     // The session's own name, so the terminal is identifiable when two panes
     // are open on similar programs.
     Text(if target.title.isEmpty() { target.id } else { "{target.title} · {target.id}" }) {
-      font: Font(size: 12)
+      font: theme.uiFont()
       color: theme.palette.text3
       lines: 1
     }
@@ -241,7 +241,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
         width: 100%
         align: .start
         gap: 8
-        Text(tr.terminalFailed()) { font: .headline; color: theme.palette.blocked }
+        Text(tr.terminalFailed()) { font: theme.bodyStrongFont(); color: theme.palette.blocked }
         Text(readError) { lines: 4; color: theme.palette.text }
       }
     } else {
@@ -259,7 +259,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
           if !readError.isEmpty() {
             Text(tr.terminalRefreshFailed(reason: readError)) {
               color: theme.palette.blocked
-              font: Font(size: 12)
+              font: theme.uiFont()
               lines: 2
             }
           }
@@ -269,11 +269,11 @@ component TerminalView(connection: Connection, target: SessionTarget) {
                  tr.terminalCaptionShort() + " · " + statusWord
                }) {
             color: theme.palette.text2
-            font: Font(size: 12)
+            font: theme.uiFont()
             lines: 1
           }
           if !caveat.isEmpty() {
-            Text(caveat) { color: theme.palette.text3; font: Font(size: 12); lines: 2 }
+            Text(caveat) { color: theme.palette.text3; font: theme.uiFont(); lines: 2 }
           }
           if drawn.text.isEmpty() {
             // An empty screen is an answer, not a failure: the program has
@@ -288,7 +288,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
               Selectable {
                 width: 100%
                 Text(drawn.text) {
-                  font: Font(size: 13, family: "DejaVu Sans Mono")
+                  font: theme.monoFont()
                   color: theme.palette.text
                 }
               }
@@ -362,7 +362,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
         if !keysError.isEmpty() {
           Text(keysError) {
             color: theme.palette.blocked
-            font: Font(size: 12)
+            font: theme.uiFont()
             lines: 3
           }
         }
@@ -393,7 +393,7 @@ component KeyChip(text: string) {
     radius: 8
     background: theme.palette.panel
     Text(text) {
-      font: Font(size: 12, family: "DejaVu Sans Mono")
+      font: theme.monoFont()
       color: if disabled { theme.palette.text3 } else { theme.palette.text }
     }
     on press { if !disabled { emit press } }

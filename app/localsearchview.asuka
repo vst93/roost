@@ -113,7 +113,7 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
     // What this box searches, drawn with the box rather than only when it fails:
     // a search that silently covered one service's index is a scope a person has
     // to guess.
-    Text(tr.localSearchHint()) { font: Font(size: 11); color: theme.palette.text3; lines: 3 }
+    Text(tr.localSearchHint()) { font: theme.metaFont(); color: theme.palette.text3; lines: 3 }
     if !ran.isEmpty() {
       Column {
         width: 100%
@@ -130,7 +130,7 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
           Text(if problem.isEmpty() { tr.localSearchResults(count: "{(rows ?? []).count()}") } else { tr.localSearchFailedTitle() }) {
             grow: 1
             lines: 2
-            font: .headline
+            font: theme.uiStrongFont()
             color: theme.palette.text
           }
           icons.GlyphLabel(icons.close, tr.searchClear()) {
@@ -149,11 +149,11 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
           }
         }
         if !problem.isEmpty() {
-          Text(problem) { font: Font(size: 12); color: theme.palette.blocked; lines: 4 }
+          Text(problem) { font: theme.uiFont(); color: theme.palette.blocked; lines: 4 }
         } else if (rows ?? []).isEmpty() {
           // Not an error and not a blank space: the index answered, and this is
           // what it said.
-          Text(tr.localSearchNone(query: ran)) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+          Text(tr.localSearchNone(query: ran)) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
         } else {
           for r in rows ?? [] key r.session_id {
             Column {
@@ -173,12 +173,12 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
               }
               // The service's own snippet, unrewritten: it is the line the index
               // matched, and rewriting it would hide the reason it matched.
-              Text(r.snippet) { width: 100%; lines: 3; font: Font(size: 12); color: theme.palette.text }
+              Text(r.snippet) { width: 100%; lines: 3; font: theme.uiFont(); color: theme.palette.text }
               Row {
                 align: .center
                 gap: 6
                 icons.Glyph(icons.list) { size: 12; tint: theme.palette.text2 }
-                Text(tr.sourceCount(count: "{r.message_count}")) { grow: 1; lines: 1; font: Font(size: 11); color: theme.palette.text3 }
+                Text(tr.sourceCount(count: "{r.message_count}")) { grow: 1; lines: 1; font: theme.metaFont(); color: theme.palette.text3 }
               }
             }
           }

@@ -94,12 +94,12 @@ component LocalNewChat(source: sources.Source = sources.Source()) {
       align: .center
       gap: 8
       icons.Glyph(icons.add) { size: 16; tint: theme.palette.text }
-      Text(tr.newChat()) { grow: 1; lines: 1; font: .headline; color: theme.palette.text }
+      Text(tr.newChat()) { grow: 1; lines: 1; font: theme.titleFont(); color: theme.palette.text }
     }
     // The sentence names this service rather than "this channel": the hub's own
     // form says "channel" because a hub has several, and a section that copied
     // that word would describe a choice this screen does not offer.
-    Text(tr.localNewChatHelp()) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+    Text(tr.localNewChatHelp()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
     TextField {
       bind text: where
       placeholder: tr.newChatWhere()
@@ -130,7 +130,7 @@ component LocalNewChat(source: sources.Source = sources.Source()) {
         Text(status) {
           grow: 1
           lines: 3
-          font: Font(size: 12)
+          font: theme.uiFont()
           color: if sending { theme.palette.working } else if ok { theme.palette.done } else { theme.palette.blocked }
         }
       }

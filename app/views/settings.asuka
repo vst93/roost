@@ -52,9 +52,9 @@ component Field(label: string, help: string) {
     width: 100%
     align: .start
     gap: 4
-    Text(label) { font: .headline; color: theme.palette.text }
+    Text(label) { font: theme.uiStrongFont(); color: theme.palette.text }
     children
-    Text(help) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+    Text(help) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
   }
 }
 
@@ -70,7 +70,7 @@ component Group(title: string, icon: svg.Icon = icons.connection) {
       align: .center
       gap: 8
       icons.Glyph(icon) { size: 16; tint: theme.palette.text2 }
-      Text(title) { font: Font(size: 12); color: theme.palette.text2 }
+      Text(title) { font: theme.uiFont(); color: theme.palette.text2 }
     }
     children
   }
@@ -88,7 +88,7 @@ component Fix(command: string) {
     padding: [8, 10]
     radius: 8
     background: theme.palette.elevated
-    Selectable { grow: 1; Text(command) { font: Font(size: 12, family: "DejaVu Sans Mono"); color: theme.palette.text } }
+    Selectable { grow: 1; Text(command) { font: theme.monoFont(); color: theme.palette.text } }
     icons.GlyphLabel(if copied { icons.check } else { icons.copy }, if copied { tr.copied() } else { tr.copy() }) {
       size: 16
       hit: 48
@@ -296,7 +296,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
       padding: [16, 20]
       shrink: 0
       icons.Glyph(icons.settings) { size: 22; tint: theme.palette.text2 }
-      Text(tr.settingsTitle()) { font: .largeTitle; grow: 1; color: theme.palette.text }
+      Text(tr.settingsTitle()) { font: theme.titleFont(); grow: 1; color: theme.palette.text }
       icons.GlyphLabel(icons.back, tr.done()) {
         hit: 48
         tint: theme.palette.text2
@@ -362,7 +362,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
         width: 100%
         align: .start
         gap: 14
-        Text(tr.hermesIntro()) { font: Font(size: 12); color: theme.palette.text2; lines: 4 }
+        Text(tr.hermesIntro()) { font: theme.uiFont(); color: theme.palette.text2; lines: 4 }
         Field(tr.hermesURL(), tr.hermesURLHelp()) {
           TextField { bind text: hermesURL; placeholder: "http://127.0.0.1:9119"; keyboard: .url; width: 100%; minHeight: theme.hitMin() }
         }
@@ -417,7 +417,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
         // The command-line check, kept beside the button: `roostd connect` is
         // the same question asked by the process that actually starts turns,
         // and it is what prints the login hint this group exists to answer.
-        Text(tr.hermesNotTested()) { font: Font(size: 12); color: theme.palette.text3; lines: 3 }
+        Text(tr.hermesNotTested()) { font: theme.uiFont(); color: theme.palette.text3; lines: 3 }
         if !hermesTest.isEmpty() { Fix(hermesTest) }
       }
     }
@@ -444,7 +444,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
             }
           }
           if !themeProblem.isEmpty() {
-            Text(tr.themeFailed(reason: themeProblem)) { font: Font(size: 12); color: theme.palette.blocked; lines: 3 }
+            Text(tr.themeFailed(reason: themeProblem)) { font: theme.uiFont(); color: theme.palette.blocked; lines: 3 }
           }
         }
       }
@@ -471,7 +471,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
             }
           }
           if !languageProblem.isEmpty() {
-            Text(tr.languageFailed(reason: languageProblem)) { font: Font(size: 12); color: theme.palette.blocked; lines: 3 }
+            Text(tr.languageFailed(reason: languageProblem)) { font: theme.uiFont(); color: theme.palette.blocked; lines: 3 }
           }
         }
       }
@@ -482,16 +482,16 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
         width: 100%
         align: .start
         gap: 6
-        Text(if @platform == .web { tr.settingsFileWeb() } else { tr.settingsFile() }) { font: Font(size: 12); color: theme.palette.text2 }
+        Text(if @platform == .web { tr.settingsFileWeb() } else { tr.settingsFile() }) { font: theme.uiFont(); color: theme.palette.text2 }
         // A browser has no path to print: the storage's own name is the honest
         // answer, and a "—" in the place a path goes reads as "unknown".
-        Text(if @platform == .web { tr.settingsStoreWeb() } else if file.isEmpty() { "—" } else { file }) { font: Font(size: 12); color: theme.palette.text }
-        Text(if @platform == .web { tr.settingsFileHelpWeb() } else { tr.settingsFileHelp() }) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+        Text(if @platform == .web { tr.settingsStoreWeb() } else if file.isEmpty() { "—" } else { file }) { font: theme.uiFont(); color: theme.palette.text }
+        Text(if @platform == .web { tr.settingsFileHelpWeb() } else { tr.settingsFileHelp() }) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
         if !problem.isEmpty() {
-          Text(tr.settingsBroken(reason: problem)) { font: Font(size: 12); color: theme.palette.blocked; lines: 3 }
+          Text(tr.settingsBroken(reason: problem)) { font: theme.uiFont(); color: theme.palette.blocked; lines: 3 }
         }
         Text(tr.settingsSource(source: if source.isEmpty() { tr.settingsSourceNone() } else { source })) {
-          font: Font(size: 12)
+          font: theme.uiFont()
           color: theme.palette.text2
         }
       }

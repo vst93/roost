@@ -295,7 +295,7 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
       // Outside the bands but inside the scroll: a fold that did not reach the
       // file is about the list, not about one group.
       if !foldProblem.isEmpty() {
-        Text(tr.foldUnsaved(reason: foldProblem)) { lines: 3; font: Font(size: 11); color: theme.palette.blocked }
+        Text(tr.foldUnsaved(reason: foldProblem)) { lines: 3; font: theme.metaFont(); color: theme.palette.blocked }
       }
     }
   }
@@ -358,7 +358,7 @@ component BandLabel(key: string, count: int) {
     Text(bandTitle(key, count)) {
       grow: 1
       lines: 1
-      font: .headline
+      font: theme.uiStrongFont()
       color: if key == "needs" { theme.palette.text } else { theme.palette.text2 }
     }
   }
@@ -470,6 +470,11 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
     padding: [14, 16]
     hovered { borderColor: theme.palette.text3 }
     Button(if s.title.isEmpty() { tr.untitled() } else { s.title }) {
+      // The row's own title leads it: 15 semibold, one step above the metadata
+      // under it (12) and the faint line below that (11). It was the platform's
+      // default, which on Linux is the interface font at 11 — the same size as
+      // the timestamp two lines down.
+      font: theme.bodyStrongFont()
       minHeight: 48
       on press { emit open() }
     }
@@ -481,7 +486,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
         align: .center
         gap: 6
         icons.Glyph(icons.attention) { size: 13; tint: theme.palette.blocked }
-        Text(tr.needsYouChip()) { lines: 1; font: Font(size: 11); color: theme.palette.blocked }
+        Text(tr.needsYouChip()) { lines: 1; font: theme.metaFont(); color: theme.palette.blocked }
       }
     }
     // One tap, on the row itself: what the service is asking, and its own
@@ -495,7 +500,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
       // metadata line has both: a full-width sentence here would become the
       // row's minimum width and push the sidebar wider than the 340 points it
       // declares (measured twice in this list already, docs/M190-U1.md §2).
-      Text(prompt) { grow: 1; lines: 1; font: Font(size: 12); color: theme.palette.text }
+      Text(prompt) { grow: 1; lines: 1; font: theme.uiFont(); color: theme.palette.text }
       Row {
         width: 100%
         align: .center
@@ -515,11 +520,11 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
         align: .center
         gap: 6
         icons.Glyph(icons.robot) { size: 13; tint: theme.palette.text2 }
-        Text(tr.needsYouOpen()) { grow: 1; lines: 2; font: Font(size: 12); color: theme.palette.text2 }
+        Text(tr.needsYouOpen()) { grow: 1; lines: 2; font: theme.uiFont(); color: theme.palette.text2 }
       }
     }
     if !failed.isEmpty() {
-      Text(failed) { grow: 1; lines: 3; font: Font(size: 12); color: theme.palette.blocked }
+      Text(failed) { grow: 1; lines: 3; font: theme.uiFont(); color: theme.palette.blocked }
     }
     Row {
       width: 100%
@@ -536,7 +541,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
       // 20 points wider (measured: the pane's right edge went 323 → 342 in a
       // 1300-point window, which is exactly the glyph and its gap). A metadata
       // line truncates; it does not set the floor of the layout.
-      Text(tr.metadata(agent: s.agent, status: s.status, count: "{s.message_count}")) { grow: 1; lines: 1; color: theme.palette.text2; font: Font(size: 13) }
+      Text(tr.metadata(agent: s.agent, status: s.status, count: "{s.message_count}")) { grow: 1; lines: 1; color: theme.palette.text2; font: theme.uiFont() }
     }
     // Only a channel the hub named a runtime for: `hermes` has one runtime, so
     // writing a word next to hermes says nothing. The agent is already named on
@@ -548,7 +553,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
         padding: [2, 8]
         radius: 6
         background: theme.palette.panel
-        Text(runtime) { color: theme.palette.text2; font: Font(size: 11) }
+        Text(runtime) { color: theme.palette.text2; font: theme.metaFont() }
       }
     }
     Row {
@@ -560,7 +565,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
       // object, but a 13-point line icon at the floor is one nobody finds. The
       // label beside it stays `text3`; the glyph carries the meaning.
       icons.Glyph(icons.folder) { size: 13; tint: theme.palette.text2 }
-      Text(s.cwd) { grow: 1; color: theme.palette.text3; font: Font(size: 12); lines: 1 }
+      Text(s.cwd) { grow: 1; color: theme.palette.text3; font: theme.uiFont(); lines: 1 }
     }
     Row {
       width: 100%
@@ -569,7 +574,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
       icons.Glyph(icons.time) { size: 13; tint: theme.palette.text2 }
       // Nothing to show is nothing to draw: a placeholder date would be a
       // timestamp the adapter never gave.
-      if let at = s.updated_at { Text(at) { grow: 1; lines: 1; color: theme.palette.text3; font: Font(size: 12) } }
+      if let at = s.updated_at { Text(at) { grow: 1; lines: 1; color: theme.palette.text3; font: theme.uiFont() } }
     }
   }
 }
@@ -593,10 +598,10 @@ component ConnectForm {
     // The same sentence the settings sheet gives, from the same fact: on a
     // phone `http://` reaches only the device itself, so this window's
     // "use http://127.0.0.1 locally" would be a promise it cannot keep.
-    Text(if theme.compact() { tr.urlHelpPhone() } else { tr.urlHelp() }) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
-    Text(tr.token()) { font: .headline; color: theme.palette.text }
+    Text(if theme.compact() { tr.urlHelpPhone() } else { tr.urlHelp() }) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
+    Text(tr.token()) { font: theme.uiStrongFont(); color: theme.palette.text }
     TextField { bind text: token; secure: true; width: 100%; minHeight: theme.hitMin() }
-    Text(tr.tokenHelp()) { font: Font(size: 12); color: theme.palette.text2; lines: 2 }
+    Text(tr.tokenHelp()) { font: theme.uiFont(); color: theme.palette.text2; lines: 2 }
     icons.GlyphLabel(icons.refresh, tr.connect()) {
       prominent: true
       size: 18
@@ -760,7 +765,7 @@ component LocalSection(source: sources.Source, reading: bool = true) {
         size: 16
         tint: theme.palette.text2
       }
-      Text(sourceTitle(source.key)) { grow: 1; lines: 1; font: .headline; color: theme.palette.text }
+      Text(sourceTitle(source.key)) { grow: 1; lines: 1; font: theme.uiStrongFont(); color: theme.palette.text }
       // The channel chip, on the section rather than on every row: every row
       // here came from the same runtime on the same computer, and repeating it
       // 20 times is noise (the row's own chip stays for a merged hub list).
@@ -769,16 +774,16 @@ component LocalSection(source: sources.Source, reading: bool = true) {
         radius: 6
         background: theme.palette.panel
         Text(if sources.chipNeedsLocal(source.key) { tr.localChip(agent: source.agent) } else { source.agent }) {
-          font: Font(size: 11)
+          font: theme.metaFont()
           color: theme.palette.text2
         }
       }
     }
-    Text(sourceHelp(source.key)) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+    Text(sourceHelp(source.key)) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
     // The address it reads, so a person debugging a section knows which endpoint
     // answered — and an empty one is said as empty rather than drawn as blank.
     if !source.endpoint.isEmpty() {
-      Text(source.endpoint) { font: Font(size: 11); color: theme.palette.text3; lines: 1 }
+      Text(source.endpoint) { font: theme.metaFont(); color: theme.palette.text3; lines: 1 }
     }
     // The search box, inside the section it searches: it asks *this* service's own
     // index (`/api/sessions/search`, measured in M226-D4), so its results belong
@@ -819,11 +824,11 @@ component LocalSection(source: sources.Source, reading: bool = true) {
         if !sectionNote(readYet, reason, rows.count()).isEmpty() {
           Text(sectionNote(readYet, reason, rows.count())) {
             lines: 4
-            font: Font(size: 11)
+            font: theme.metaFont()
             color: theme.palette.blocked
           }
         }
-        Text(tr.sourceCount(count: "{rows.count()}")) { font: Font(size: 12); color: theme.palette.text2 }
+        Text(tr.sourceCount(count: "{rows.count()}")) { font: theme.uiFont(); color: theme.palette.text2 }
         // The needs half's own failure, in its own line: the rows above were read
         // fine, so the list is current — what is missing is who is waiting on a
         // person, and that is a different fact with the runtime's own reason
@@ -832,14 +837,14 @@ component LocalSection(source: sources.Source, reading: bool = true) {
         if !watchReason.isEmpty() {
           Text(tr.localWatchFailed(reason: watchReason)) {
             lines: 3
-            font: Font(size: 11)
+            font: theme.metaFont()
             color: theme.palette.text2
           }
         }
         if rows.isEmpty() {
           Text(emptyWords(source.key)) {
             lines: 3
-            font: Font(size: 12)
+            font: theme.uiFont()
             color: theme.palette.text2
           }
         } else {
@@ -887,7 +892,7 @@ component LocalSection(source: sources.Source, reading: bool = true) {
       // search.
       Text(sectionNote(readYet, reason, rows.count())) {
         lines: 4
-        font: Font(size: 12)
+        font: theme.uiFont()
         color: if readYet { theme.palette.blocked } else { theme.palette.text2 }
       }
     }
@@ -1059,7 +1064,7 @@ component SessionPane {
       align: .center
       gap: 8
       icons.Glyph(icons.list) { size: 20; tint: theme.palette.text }
-      Text(tr.heading()) { grow: 1; lines: 1; font: .title; color: theme.palette.text }
+      Text(tr.heading()) { grow: 1; lines: 1; font: theme.uiStrongFont(); color: theme.palette.text }
     }
     // The search box sits with the list, in both layouts: "open the chat" is a
     // hundred rows of scrolling away from a hub that answered with a hundred
@@ -1094,8 +1099,8 @@ component SessionPane {
           width: 100%
           align: .start
           gap: 8
-          Text(tr.offline()) { font: .headline; color: theme.palette.blocked }
-          Text(e.message) { lines: 4; color: theme.palette.text }
+          Text(tr.offline()) { font: theme.bodyStrongFont(); color: theme.palette.blocked }
+          Text(e.message) { lines: 4; font: theme.bodyFont(); color: theme.palette.text }
         }
         .ready(rows) => Column {
           width: 100%
@@ -1135,7 +1140,7 @@ component DeskPlaceholder {
         width: 100%
         align: .start
         gap: 8
-        Text(tr.pickOne()) { font: .title; color: theme.palette.text }
+        Text(tr.pickOne()) { font: theme.heroFont(); color: theme.palette.text }
         Text(tr.pickOneHelp()) { color: theme.palette.text2; lines: 3 }
       }
       .pending => Text(tr.pending()) { color: theme.palette.text2 }
@@ -1143,9 +1148,9 @@ component DeskPlaceholder {
         width: 100%
         align: .start
         gap: 8
-        Text(tr.offline()) { font: .headline; color: theme.palette.blocked }
+        Text(tr.offline()) { font: theme.bodyStrongFont(); color: theme.palette.blocked }
         Text(e.message) { lines: 4; color: theme.palette.text }
-        Text(tr.fixHint()) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+        Text(tr.fixHint()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
       }
     }
   }
@@ -1352,7 +1357,7 @@ component Roost {
       width: 100%
       align: .center
       gap: 10
-      Text("roost") { font: .largeTitle; grow: 1; lines: 1; color: theme.palette.text }
+      Text("roost") { font: theme.titleFont(); grow: 1; lines: 1; color: theme.palette.text }
       // `shrink: 0` and one line: "Hub" is two words on a narrow window, and a
       // wrapped label pushes the Settings control onto a second line (measured:
       // the header row grew to two rows and every pane below moved up 7 points).
@@ -1441,7 +1446,7 @@ component Roost {
     } else if !selected.id.isEmpty() {
       TranscriptPane(connection, selected) { on back { selected = SessionTarget(id: "", agent: "", title: "") } }
     } else {
-      Text(tr.url()) { font: .headline; color: theme.palette.text }
+      Text(tr.url()) { font: theme.uiStrongFont(); color: theme.palette.text }
       ConnectForm {
         url: draftURL
         token: draftToken

@@ -77,7 +77,7 @@ component SourceBlock(text: string, name: string) {
       // What this body is: a terminal's output reads differently from a code
       // block, and the glyph says which before the name is read.
       icons.Glyph(if name == "terminal" { icons.terminal } else { icons.code }) { size: 16; tint: theme.palette.text2 }
-      Text(tr.output(name: name, count: "{text.count()}")) { grow: 1; color: theme.palette.text2; font: Font(size: 12) }
+      Text(tr.output(name: name, count: "{text.count()}")) { grow: 1; color: theme.palette.text2; font: theme.uiFont() }
       icons.GlyphLabel(if copied { icons.check } else { icons.copy }, if copied { tr.copied() } else { tr.copy() }) {
         size: 16
         hit: 48
@@ -90,7 +90,7 @@ component SourceBlock(text: string, name: string) {
       width: 100%
       maxHeight: 260
       direction: .column
-      Selectable { width: 100%; Text(text) { font: Font(size: 13, family: "DejaVu Sans Mono"); color: theme.palette.text } }
+      Selectable { width: 100%; Text(text) { font: theme.monoFont(); color: theme.palette.text } }
     }
   }
 }
@@ -161,7 +161,12 @@ component TranscriptRow(e: TranscriptEvent) {
   state source = false
   Column {
     width: 100%
-    gap: 8
+    // One message's own rhythm: the speaker line, the body, the tool rows under
+    // it are blocks of one paragraph, so their gap is the scale's leading
+    // (theme.lead) rather than a number chosen here. 1.6 at body size is 6
+    // points, which the 4/8/12/16/24 grid rounds to 8 — the same 8 this row
+    // drew before, now named once.
+    gap: theme.lead(15)
     padding: [12, 0]
     if foldable {
       Row {
@@ -179,14 +184,14 @@ component TranscriptRow(e: TranscriptEvent) {
           textTint: theme.palette.text
           on press { expanded = !expanded }
         }
-        Text(speakerLabel(e.type)) { color: theme.palette.text2; font: Font(size: 12) }
+        Text(speakerLabel(e.type)) { color: theme.palette.text2; font: theme.uiFont() }
       }
       if expanded { SourceBlock(e.text, name) }
     } else {
       Row {
         width: 100%
         align: .center
-        Text(speakerLabel(e.type)) { grow: 1; font: .headline; color: theme.palette.text }
+        Text(speakerLabel(e.type)) { grow: 1; font: theme.bodyStrongFont(); color: theme.palette.text }
         if prose {
           icons.GlyphLabel(if source { icons.chevronRight } else { icons.chevronDown }, if source { tr.formatted() } else { tr.raw() }) {
             size: 16
@@ -421,8 +426,8 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         }
       }
     }
-    Text(if target.title.isEmpty() { tr.untitled() } else { target.title }) { font: .title; lines: 2; color: theme.palette.text }
-    Text(target.id) { font: Font(size: 12); color: theme.palette.text3 }
+    Text(if target.title.isEmpty() { tr.untitled() } else { target.title }) { font: theme.titleFont(); lines: 2; color: theme.palette.text }
+    Text(target.id) { font: theme.uiFont(); color: theme.palette.text3 }
     // What the stream is doing, said in words rather than implied by whether
     // text happens to be moving: a still screen is either a finished turn, a
     // hub that is not pushing, a hub that stopped answering, or a channel it
@@ -431,13 +436,13 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
     if !showTerminal {
       match link {
         .quiet => {}
-        .streaming => if !stream.pending.isEmpty() { Text(tr.liveStreaming()) { font: Font(size: 12); color: theme.palette.working } }
+        .streaming => if !stream.pending.isEmpty() { Text(tr.liveStreaming()) { font: theme.uiFont(); color: theme.palette.working } }
         .retrying(n) => Row {
           width: 100%
           align: .center
           gap: 8
           icons.Glyph(icons.attention) { size: 13; tint: theme.palette.blocked }
-          Text(tr.linkRetrying(count: "{n}")) { grow: 1; lines: 2; font: Font(size: 12); color: theme.palette.blocked }
+          Text(tr.linkRetrying(count: "{n}")) { grow: 1; lines: 2; font: theme.uiFont(); color: theme.palette.blocked }
         }
         .refused(code) => Row {
           width: 100%
@@ -446,7 +451,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
           icons.Glyph(icons.close) { size: 13; tint: theme.palette.blocked }
           // The status is the hub's own fact; the sentence around it is this
           // window's, because the feed's body is not a sentence a person reads.
-          Text(tr.linkStopped(status: "{code}")) { grow: 1; lines: 3; font: Font(size: 12); color: theme.palette.blocked }
+          Text(tr.linkStopped(status: "{code}")) { grow: 1; lines: 3; font: theme.uiFont(); color: theme.palette.blocked }
           icons.GlyphLabel(icons.refresh, tr.linkReconnect()) {
             size: 16
             hit: 48
@@ -486,7 +491,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         width: 100%
         align: .start
         gap: 8
-        Text(tr.failedTranscript()) { font: .headline; color: theme.palette.blocked }
+        Text(tr.failedTranscript()) { font: theme.bodyStrongFont(); color: theme.palette.blocked }
         Text(readError) { color: theme.palette.text }
       }
     } else if events == none {
@@ -568,14 +573,14 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
             gap: 2
             // Which channel, and whether it can take a prompt: the composer
             // itself is the answer, and this says it in words too (D0 rule 8).
-            Text(tr.channelWritable(agent: target.agent)) { font: Font(size: 12); color: theme.palette.text2 }
+            Text(tr.channelWritable(agent: target.agent)) { font: theme.uiFont(); color: theme.palette.text2 }
             // Stop is offered only while the feed says a turn is running, and
             // only on an adapter the hub says can be interrupted: a button that
             // would 501 is a button that lies about the channel.
             match interruptibleFrom(caps.value ?? [], target.agent) {
               .yes => StopControl(connection, target) { running: stream.streaming }
-              .no => if stream.streaming { Text(tr.stopUnsupported()) { font: Font(size: 12); color: theme.palette.text2; lines: 3 } }
-              .unknown(reason) => if stream.streaming { Text(reason) { font: Font(size: 12); color: theme.palette.text2; lines: 3 } }
+              .no => if stream.streaming { Text(tr.stopUnsupported()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 } }
+              .unknown(reason) => if stream.streaming { Text(reason) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 } }
             }
             Composer(target) {
               connection: connection
@@ -597,11 +602,11 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
           // adapter's workspace-gated keystroke (D0 rule 6). Saying that is
           // different from "the hub's adapter is read only".
           .no => if target.source == "herdr" {
-            Text(tr.herdrReadOnly()) { font: Font(size: 12); color: theme.palette.text2; lines: 4 }
+            Text(tr.herdrReadOnly()) { font: theme.uiFont(); color: theme.palette.text2; lines: 4 }
           } else {
-            Text(tr.channelReadOnly(agent: target.agent)) { font: Font(size: 12); color: theme.palette.text2 }
+            Text(tr.channelReadOnly(agent: target.agent)) { font: theme.uiFont(); color: theme.palette.text2 }
           }
-          .unknown(reason) => Text(reason) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+          .unknown(reason) => Text(reason) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
         }
       }
     }
@@ -615,7 +620,7 @@ component LiveRow(text: string) {
     width: 100%
     gap: 6
     padding: [12, 0]
-    Text(tr.liveStreaming()) { font: Font(size: 12); color: theme.palette.working }
+    Text(tr.liveStreaming()) { font: theme.uiFont(); color: theme.palette.working }
     markdown.View(text) {
       streaming: true
       theme: theme.markdownTheme()

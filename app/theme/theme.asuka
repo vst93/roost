@@ -69,6 +69,87 @@ pub fn compact() -> bool = environment().widthClass == .compact
 /// Back button. A phone (a compact width class) is always one screen.
 pub fn split() -> bool = environment().width >= 720
 
+// ---- the type scale: five steps, one leading ----
+//
+// docs/DESIGN.md §2 fixes the scale (正文 15 / UI 13 / 元信息 11 / 大标题 34 /
+// 等宽 12.5); this section is where those numbers live, because a size written
+// into a view is a size nobody can change. Before it, the window had 87
+// `Font(size:)` literals — 70 of them 12 — so every level of the hierarchy drew
+// at the same 12 points: the session title, the sentence under it, the status
+// line and the help paragraph were one size and one weight, which is why the
+// window read as a flat list of equally important words.
+//
+// Five steps, and no view may name a sixth (the whitelist assertion in
+// internal/ui/type_test.go holds every `Font(size: N)` in app/ to this set):
+//
+//   34  hero    — the empty state's one line, a page's own title
+//   20  title   — a screen's title, a session's title above its transcript
+//   15  body    — the conversation, what a person types, a row's own title
+//   12  ui      — labels, buttons, help, every line that explains another line
+//   11  meta    — timestamps, ids, counts: the faintest text on the glass
+//
+// 13 was the old "UI" size and is gone: on a 15-point body a 13-point label is
+// neither smaller enough to recede nor large enough to read, and the ratio
+// 15/12 (1.25) is the one step the platform's own ramps use.
+//
+// Leading: docs/DESIGN.md §2 asks 1.6 for body copy. Asuka v0.2.12 has no
+// line-height on `font` (lang/prelude/types.asuka: size, weight, family, style;
+// docs/layout.md §Text), so a *paragraph* cannot set its leading — but every
+// paragraph on this window is a block of its own inside a `Column`, and the gap
+// between those blocks is the leading a person actually reads. `lead()` is that
+// gap, computed from the size it sits next to, so the rhythm is one number
+// rather than a 6 here and an 8 there. The per-line leading inside one wrapped
+// paragraph stays the platform's (measured in the round's report, not claimed
+// on the screen).
+pub let lineHeight = 1.6
+pub let metaLineHeight = 1.4
+
+/// The gap between two stacked blocks of text at `size`, so the distance from
+/// one line's baseline to the next block reads as `lineHeight` times the size.
+///
+/// The platform already puts ~1.2 of leading inside a line, so the gap only has
+/// to make up the difference: at body size that is 15 × 0.4 = 6 points, which is
+/// also the 4/8/12/16/24 grid's nearest step — a 9-point gap would be a fifth
+/// value the grid does not have.
+pub fn lead(size: float) -> float {
+  let gap = size * (lineHeight - 1.2)
+  if gap < 4 { return 4 }
+  if gap < 8 { return 8 }
+  if gap < 12 { return 12 }
+  if gap < 16 { return 16 }
+  return 24
+}
+
+/// The system's monospace family, for code, tool output and the terminal.
+pub let monoFamily = "DejaVu Sans Mono"
+
+/// A page's or the empty state's own title.
+pub fn heroFont() -> Font { return Font(size: 34, weight: .medium) }
+
+/// A screen's title: the settings page, a session above its transcript.
+pub fn titleFont() -> Font { return Font(size: 20, weight: .semibold) }
+
+/// Body copy: the conversation, the composer, a session row's own title.
+pub fn bodyFont() -> Font { return Font(size: 15) }
+
+/// Body copy that leads a block: a speaker's name, a question, a row's title.
+pub fn bodyStrongFont() -> Font { return Font(size: 15, weight: .semibold) }
+
+/// A label, a button, a sentence explaining another sentence.
+pub fn uiFont() -> Font { return Font(size: 12) }
+
+/// A label that leads the words below it (a group's name, a band's name).
+pub fn uiStrongFont() -> Font { return Font(size: 12, weight: .semibold) }
+
+/// The faintest line: timestamps, ids, counts.
+pub fn metaFont() -> Font { return Font(size: 11) }
+
+/// Code, tool output, a terminal screen — and the only place digits are set, so
+/// a column of them lines up (Asuka exposes no tabular-figure switch; a
+/// monospace family is how a digit column is made to line up on every platform
+/// this builds for).
+pub fn monoFont() -> Font { return Font(size: 12, family: monoFamily) }
+
 /// One of the three glass layers (contract §2.1): L1 panes, L2 cards, L3 liquid.
 ///
 /// Asuka exposes the platform's *named* materials, not a blur radius, and on
@@ -225,11 +306,14 @@ pub style window { background: palette.bg }
 /// themes.
 pub fn markdownTheme() -> markdown.Theme {
   return markdown.Theme(
-    font: .body,
+    // `Font(size: 15)`, not the platform's `.body`: on Linux `.body` is the
+    // desktop's interface font (11 points, docs/layout.md §Text), so the chat's
+    // own paragraphs drew smaller than the labels around them.
+    font: bodyFont(),
     color: palette.text,
     headingColor: palette.text,
     linkColor: palette.accent,
-    codeFont: Font(size: 13, family: "DejaVu Sans Mono"),
+    codeFont: monoFont(),
     codeColor: palette.text,
     codeBackground: palette.elevated,
     quoteColor: palette.text2,
@@ -291,6 +375,54 @@ test "the chat's own body copy is readable on all three palettes" {
     // A quote is the second text step, which the contract holds to 4.5:1.
     expect(contrast(p.text2, p.elevated) >= 4.5)
   }
+}
+
+test "the type scale is the five steps the gate allows, in one order" {
+  // Sizes, not fonts: a font carries a weight and a family, but the *step* is
+  // what the hierarchy is made of, and two steps of the same size would be one
+  // step with two names.
+  let sizes = [heroFont().size, titleFont().size, bodyFont().size, uiFont().size, metaFont().size]
+  expect(sizes == [34, 20, 15, 12, 11])
+  // Every size in this file is one of them: the gate in internal/ui/type_test.go
+  // reads every `Font(size: N)` in app/ against the same five, and this says the
+  // theme does not cheat its own rule.
+  expect(fontSizes().count() > 0)
+  for n in fontSizes() { expect(sizes.contains(n)) }
+  // The two mono sizes are the ui step, so a code block is not a second scale.
+  expect(monoFont().family == monoFamily)
+  expect(monoFont().size == 12)
+  // Weight is the hierarchy's second axis: the body and the row title are the
+  // same size and differ only here.
+  expect(bodyFont().weight == .default)
+  expect(bodyStrongFont().weight == .semibold)
+  expect(uiStrongFont().weight == .semibold)
+}
+
+test "the leading between blocks of text lands on the spacing grid" {
+  expect(lineHeight == 1.6)
+  // The grid docs/DESIGN.md §2 fixes: 4 / 8 / 12 / 16 / 24. A gap that is not on
+  // it is the defect the round is about, one dimension over.
+  let grid: [float] = [4, 8, 12, 16, 24]
+  let steps: [float] = [11, 12, 15, 20, 34]
+  for size in steps {
+    let gap = lead(size)
+    expect(grid.contains(gap))
+    // Never tighter than a quarter of the text's own size: a 34-point heading
+    // with a 4-point gap under it is one block, not two.
+    expect(gap >= size * 0.25 || size * 0.25 <= 4)
+  }
+  // Body copy's 1.6 asks for 6 points, which the grid rounds up to 8 — the
+  // step a person reads as a paragraph break.
+  expect(lead(15) == 8)  // 15 × 0.4 = 6, rounded up to the grid's 8
+}
+
+/// Every numeric size this file names, so the test above can compare the theme's
+/// own declarations against the scale it declares.
+fn fontSizes() -> [float] {
+  return [
+    heroFont().size, titleFont().size, bodyFont().size, bodyStrongFont().size,
+    uiFont().size, uiStrongFont().size, metaFont().size, monoFont().size,
+  ]
 }
 
 test "the three palettes are distinct and named as the file format names them" {

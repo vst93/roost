@@ -129,7 +129,7 @@ component SessionSearch(connection: Connection = Connection(url: "", token: ""),
     // The line about what this box searches is drawn with the box, not only when
     // it fails: a search that silently covers one adapter's index is a search
     // whose scope a person has to guess.
-    Text(tr.searchHint()) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+    Text(tr.searchHint()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
     if !ran.isEmpty() {
       Column {
         width: 100%
@@ -146,7 +146,7 @@ component SessionSearch(connection: Connection = Connection(url: "", token: ""),
           Text(if problem.isEmpty() { tr.searchResults(count: "{rows.count()}") } else { tr.searchFailedTitle() }) {
             grow: 1
             lines: 2
-            font: .headline
+            font: theme.uiStrongFont()
             color: theme.palette.text
           }
           icons.GlyphLabel(icons.close, tr.searchClear()) {
@@ -165,11 +165,11 @@ component SessionSearch(connection: Connection = Connection(url: "", token: ""),
           }
         }
         if !problem.isEmpty() {
-          Text(problem) { font: Font(size: 12); color: theme.palette.blocked; lines: 4 }
+          Text(problem) { font: theme.uiFont(); color: theme.palette.blocked; lines: 4 }
         } else if rows.isEmpty() {
           // Not an error and not a blank space: the index answered, and this is
           // what it said.
-          Text(tr.searchNone(query: ran)) { font: Font(size: 12); color: theme.palette.text2; lines: 3 }
+          Text(tr.searchNone(query: ran)) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
         } else {
           for m in rows key m.session_id {
             Column {
@@ -185,12 +185,12 @@ component SessionSearch(connection: Connection = Connection(url: "", token: ""),
               }
               // The adapter's own snippet, unrewritten: it is the sentence the
               // index matched, and rewriting it would hide the reason it matched.
-              Text(m.snippet) { width: 100%; lines: 3; font: Font(size: 12); color: theme.palette.text }
+              Text(m.snippet) { width: 100%; lines: 3; font: theme.uiFont(); color: theme.palette.text }
               Row {
                 align: .center
                 gap: 6
                 icons.Glyph(icons.list) { size: 12; tint: theme.palette.text2 }
-                Text(tr.searchHitCount(count: "{m.count}")) { grow: 1; lines: 1; font: Font(size: 11); color: theme.palette.text3 }
+                Text(tr.searchHitCount(count: "{m.count}")) { grow: 1; lines: 1; font: theme.metaFont(); color: theme.palette.text3 }
               }
             }
           }
