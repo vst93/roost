@@ -55,6 +55,20 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
   prop prominent: bool = false
   prop disabled: bool = false
   event press
+  // A control that cannot be pressed must not look like one that can.
+  //
+  // `disabled` used to reach the `View` and stop there: it blocked the press
+  // and left every color as it was, so the window had no way to show a control
+  // that was present but off — the empty composer's Send was the loudest thing
+  // on the screen while pressing it did nothing at all. The fill and the ink are
+  // decided here, once, for both shapes of this component (docs/DESIGN.md §4:
+  // the disabled primary is the `hover` fill with a `text3` glyph).
+  let glyphTint: Color = if disabled { theme.palette.text3 } else if prominent { Color.onAccent } else { tint }
+  let wordTint: Color = if disabled { theme.palette.text3 } else if prominent { Color.onAccent } else { textTint }
+  // The fill: the accent layer while it works, the quiet layer while it does
+  // not. Spelled as three whole lists rather than a branch inside one — a style
+  // list's branch holds styles, not a choice between two of them.
+  let fill: [Style] = if !prominent { [theme.tap] } else if disabled { [theme.tap, theme.offPrimary] } else { [theme.tap, theme.liquid] }
   View {
     // The three interaction states, from the one place that has them
     // (app/theme's `tap`): hover, press and a keyboard focus ring. Before this,
@@ -67,7 +81,7 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
     // layer paints a gradient — an `accent` background under it would be paint
     // nobody sees. This is the one shape all eight primary buttons in the
     // window come from, so the layer has exactly one owner.
-    style: [theme.tap, if prominent { theme.liquid }]
+    style: fill
     // A primary action is the pill the design gives chips and buttons; a plain
     // glyph-and-word row keeps its own 8-point corner.
     radius: if prominent { 999 } else { 8 }
@@ -86,8 +100,8 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
     Row {
       align: .center
       gap: theme.space8
-      Glyph(icon) { size: size; tint: if prominent { .onAccent } else { tint } }
-      Text(text) { font: if prominent { theme.uiStrongFont() } else { theme.uiFont() }; color: if prominent { .onAccent } else { textTint } }
+      Glyph(icon) { size: size; tint: glyphTint }
+      Text(text) { font: if prominent { theme.uiStrongFont() } else { theme.uiFont() }; color: wordTint }
     }
     on press { if !disabled { emit press } }
   }
@@ -102,6 +116,9 @@ pub component IconButton(icon: svg.Icon, label: string) {
   prop hit: float = 44
   prop disabled: bool = false
   event press
+  // The same rule as `GlyphLabel`: an icon-only control that is off is drawn in
+  // the faintest step, not in the color it would have while it worked.
+  let glyphTint: Color = if disabled { theme.palette.text3 } else { tint }
   View {
     style: theme.tap
     role: .button
@@ -115,7 +132,7 @@ pub component IconButton(icon: svg.Icon, label: string) {
     // and the padding must not add to it.
     padding: [0, theme.space12]
     radius: 8
-    Glyph(icon) { size: size; tint: tint }
+    Glyph(icon) { size: size; tint: glyphTint }
     on press { if !disabled { emit press } }
   }
 }

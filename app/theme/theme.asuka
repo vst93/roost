@@ -467,6 +467,26 @@ pub style liquid {
   borderColor: palette.hairline
 }
 
+/// The same primary action, when it cannot be pressed.
+///
+/// docs/DESIGN.md §4 gives the send button two looks and the window only had
+/// one: `accent` fill with an `onAccent` glyph while it can send, and — while it
+/// cannot — the `hover` fill with a `text3` glyph. `disabled` used to do exactly
+/// one thing here, stop the press, so the loudest control on the screen kept its
+/// bright pill while it refused to act: an empty composer drew a full-accent
+/// Send that did nothing when pressed (`submit()` returns on an empty draft).
+///
+/// A style and not a prop, for the same reason `liquid` is one: the two looks of
+/// one button are one layer, and a call site that could pick the fill could pick
+/// a third. No gradient — a surface that cannot be pressed has nothing to catch
+/// the light for.
+pub style offPrimary {
+  background: palette.hover
+  radius: 999
+  border: 1
+  borderColor: palette.hairline
+}
+
 /// The window's own surface. A root that leaves this to the platform is a window
 /// whose background does not follow the theme.
 pub style window { background: palette.bg }

@@ -452,6 +452,12 @@ component Composer(target: SessionTarget) {
   // retriable without retyping — and two presses are two attempts, which only
   // a dependency that changes can express.
   state nudge = 0
+  // Whether there is anything to send at all. `submit()` has always returned on
+  // an empty draft — a press with nothing typed sent nothing and said nothing,
+  // which is the one shape of a button this window should not have: bright,
+  // pressable, and inert. The rule is the same trim `submit()` uses, so the
+  // button cannot be off while the press would have worked.
+  let canSend = !draft.trim().isEmpty()
 
   async fn submit() {
     let text = draft.trim()
@@ -572,7 +578,9 @@ component Composer(target: SessionTarget) {
       icons.GlyphLabel(icons.send, if sending { tr.sendingLabel() } else { tr.sendLabel() }) {
         prominent: true
         hit: 48
-        disabled: sending
+        // Off while a send is in flight, and off while there is nothing to send:
+        // `theme.offPrimary` draws both (docs/DESIGN.md §4).
+        disabled: sending || !canSend
         on press { await submit() }
       }
       if !status.isEmpty() {
