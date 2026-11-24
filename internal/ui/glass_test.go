@@ -197,8 +197,15 @@ func TestThePrimaryActionUsesTheThirdLayer(t *testing.T) {
 	if !ok {
 		t.Fatal("app/icons/controls.asuka is missing")
 	}
-	if !strings.Contains(controls, "if prominent { theme.liquid }") {
-		t.Error("the prominent button no longer takes theme.liquid: L3's owner is the primary action")
+	// The prominent button has two looks since M246-U12 and both are the theme's
+	// call, not a call site's: `liquid` while it can be pressed, `offPrimary`
+	// (the quiet fill, docs/DESIGN.md §4) while it cannot. What must not come
+	// back is a primary that picks its own fill, or a third look.
+	for _, want := range []string{"theme.liquid", "theme.offPrimary"} {
+		if !strings.Contains(controls, want) {
+			t.Errorf("the prominent button no longer takes %s: the two looks of a "+
+				"primary action are the theme's", want)
+		}
 	}
 	// And the flat accent fill it replaced must not come back beside it.
 	if strings.Contains(controls, "if prominent { .accent }") {

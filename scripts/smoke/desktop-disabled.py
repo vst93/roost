@@ -44,7 +44,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 ink = import_module('desktop-type-ink')
 
 FLOOR = 150          # luminance floor between `hover` (28) and the pill (175)
-BAND = 140           # the composer's own rows, from the bottom of the window
 LEFT = 360           # right of the 340-point sidebar plus its inset
 
 
@@ -52,13 +51,19 @@ def luma(px):
     return (px[0] * 299 + px[1] * 587 + px[2] * 114) // 1000
 
 
-def bright(image):
-    """Pixels over the floor in the composer band, and where they are."""
+def bright(image, box):
+    """Pixels over the floor in the Send button's own box, and where they are.
+
+    The box is the button's, not the composer's: the placeholder and the typed
+    word are `text2`/`text` (161 and 237 on this palette) and would count as
+    "bright" in a band-wide read — the pill is the only thing in the button's box
+    that is bright, and only while the button can be pressed.
+    """
     im = Image.open(image).convert('RGB')
     px = im.load()
     hits = []
-    for y in range(max(0, im.height - BAND), im.height):
-        for x in range(LEFT, im.width):
+    for y in range(max(0, box[1]), min(im.height, box[3])):
+        for x in range(max(LEFT, box[0]), min(im.width, box[2])):
             if luma(px[x, y]) >= FLOOR:
                 hits.append((x, y))
     if not hits:
@@ -80,7 +85,7 @@ def click(x, y, env, then=1.2):
     time.sleep(then)
 
 
-def find(shot, word, env, out, tag):
+def find(shot, word, env, out, tag, left=False):
     """The centre of `word` in the sidebar, from OCR of the whole window.
 
     The row is found by its title, not by a coordinate: the sidebar draws two
@@ -110,7 +115,7 @@ def find(shot, word, env, out, tag):
             h = int(row['height']) // 2
         except (KeyError, ValueError):
             continue
-        if x >= LEFT:          # the transcript may hold the same word
+        if left and x >= LEFT:     # the transcript may hold the same word
             continue
         return x + w // 2, y + h // 2
     return None
@@ -138,19 +143,43 @@ def one(args, label, binary, port):
         wid = probe.wait_window(proc, args.output / ('%s-window.log' % label))
         ink.run(['xdotool', 'windowsize', wid, '1280', '900'], env=probe.env, check=False)
         time.sleep(2.0)
-        # Open the hub's session: the composer only exists inside one.
-        spot = find(probe.shot(wid, label + '-list'), 'deploy', probe.env, args.output, label)
+        # Open the hub's session: the composer only exists inside one. The
+        # sidebar draws the two local sections above the hub's list, so at any
+        # window height the hub's rows start below the fold (docs/M245-U11.md
+        # §4): scroll the sidebar to its end first, and read the row off the
+        # screen rather than guessing a coordinate.
+        def scroll_sidebar():
+            ink.run(['xdotool', 'mousemove', '170', '500'], env=probe.env, check=False)
+            ink.run(['xdotool', 'click', '--repeat', '40', '--delay', '40', '5'],
+                    env=probe.env, check=False)
+            time.sleep(1.0)
+        spot = None
+        for attempt in range(3):
+            scroll_sidebar()
+            spot = find(probe.shot(wid, label + '-list'), 'deploy', probe.env, args.output,
+                        label, left=True)
+            if spot is not None:
+                break
         if spot is None:
             raise SystemExit('the sidebar never showed the fixture session')
         click(spot[0], spot[1], probe.env, 2.5)
-        readings['empty'] = bright(probe.shot(wid, label + '-empty'))
+        # The composer sits at the bottom of the right pane, and its Send button
+        # is the **first** thing on the composer's row — the status sentence, when
+        # there is one, grows to its right. So the button's box is the left end of
+        # that row, above it the full-width field. Read off the window once
+        # (measured on the black palette, 1280x900): the field's line sits at
+        # y 760-780, the button's row at y 786-870, the button at x 416-578.
+        # The OCR'd word "send" is *not* used to place the box: a transcript can
+        # hold the same word, and the read then measures the transcript.
+        region = (380, 785, 660, 870)
+        readings['empty'] = bright(probe.shot(wid, label + '-empty'), region)
         print('%s empty  n=%d box=%s' % (label, readings['empty']['n'], readings['empty']['box']),
               flush=True)
-        # One word into the field: the left half of the composer, not the button.
-        click(760, 900 - 90, probe.env, 0.6)
-        ink.run(['xdotool', 'type', '--delay', '40', 'hello'], env=probe.env, check=False)
-        time.sleep(1.5)
-        readings['typed'] = bright(probe.shot(wid, label + '-typed'))
+        # The field spans the composer's width and sits above the button's row.
+        click(800, 770, probe.env, 0.8)
+        ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '40', 'hello'],
+                env=probe.env, check=False)
+        readings['typed'] = bright(probe.shot(wid, label + '-typed'), region)
         print('%s typed  n=%d box=%s' % (label, readings['typed']['n'], readings['typed']['box']),
               flush=True)
     finally:
