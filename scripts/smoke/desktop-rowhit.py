@@ -15,11 +15,12 @@ The claim is measured on the real window, with a real pointer, twice:
     48 points tall and its box covers that line (measured — see §4 of
     docs/M241-U7.md), so pressing it presses the button on both builds.
 
-The right-hand pane is the read-out: before a session is open it says
-"Pick a session"; after one opens it does not. So the number this probe reports
-is `pick_still_there` after each click — expected 0 for the title on both
-builds, and 0 for the metadata only on the build after the round. Run with
-`--before` and the same probe prints the previous build's answer beside it.
+The right-hand pane is the read-out, read from its own crop: before a session
+is open it says "Pick a session"; after one opens it carries the fixture's
+reply. Two readings, both required for "opened" — the offer gone *and* the
+reply present. The untouched frame must read "not opened", which is what gives
+the read its teeth. Run with `--before` and the same probe prints the previous
+build's answer beside it.
 
 Requires Xvfb, openbox, xdotool, ImageMagick and tesseract, like the rest of
 scripts/smoke. The window, the hub and the settings come from `desktop-chosen.py`
@@ -52,16 +53,49 @@ def sibling(name):
 
 chosen = sibling('desktop-chosen.py')
 
-PICK = ('pick a session', 'pick one')
+# The sidebar is a pinned 340-point column at the window's left edge
+# (`theme.split()` is true from 720 points up, and app.asuka pins the column at
+# 340 with a 16-point gap). Everything right of 380 is the transcript pane.
+PANE_X = 380
+# The fixture's assistant line, for every session it can read: it is in the
+# transcript and nowhere else in the window. That makes it a *positive* read of
+# "a conversation is open", instead of the absence of the empty state.
+NEEDLE = 'waiting on you'
 
 
-def pick_visible(lines):
-    """Is the right pane still offering to open something?"""
-    for line in lines:
-        text = line['text'].lower()
-        if line['x'] > 400 and any(p in text for p in PICK):
-            return True, line['text']
-    return False, ''
+def pane_text(image, out):
+    """What the right-hand pane says, OCR'd from that pane's own crop.
+
+    The whole-frame pass (`Probe.rows`) does not read this pane's empty state:
+    measured on a 1280x2500 window, the hero line is on screen (ink at
+    x 404-618, y 182-205) and this crop reads "Pick a session", while the
+    frame-wide pass returns no line for it at all — so the old read, which
+    looked for that sentence in `Probe.rows`, read every press as "opened"
+    (docs/M241-U7.md §4, run 3). A read that cannot see the pane cannot answer
+    whether a press opened anything.
+    """
+    height = Image.open(str(image)).size[1]
+    crop = out / (image.stem + '-pane.png')
+    chosen.run(['convert', str(image), '-crop',
+                '900x%d+%d+0' % (height, PANE_X), '+repage', '-resize', '250%', str(crop)],
+               timeout=60)
+    return chosen.run(['tesseract', str(crop), 'stdout', '-l', 'eng', '--psm', '6'],
+                      timeout=120).stdout
+
+
+def offers(lines_text):
+    """Is the pane still asking to be given a conversation?"""
+    return 'pick a session' in ' '.join(lines_text.lower().split())
+
+
+def opened(lines_text):
+    """Two readings, both required: the offer is gone *and* the reply is there."""
+    low = ' '.join(lines_text.lower().split())
+    return (not offers(low)) and NEEDLE in low
+
+
+def excerpt(lines_text):
+    return ' '.join(lines_text.split())[:180]
 
 
 def metadata_line(lines, row, plain=False):
@@ -172,6 +206,12 @@ def main():
             chosen.run(['xdotool', 'mousemove', '--sync', '1390', '990'], env=probe.env, check=False)
             time.sleep(1.2)
             rest = probe.shot(wid, '%s-rest' % label)
+            rest_text = pane_text(rest, probe.out)
+            # Before any press the pane must *say* it has nothing open, or the
+            # read has no teeth: a frame nothing was pressed on would otherwise
+            # read as "opened" for free (that is exactly what the old read did).
+            results['%s/rest_offers' % label] = offers(rest_text)
+            results['%s/rest_said' % label] = excerpt(rest_text)
             lines = probe.rows(rest)
             row, meta = None, None
             for title in ([args.title] if args.title else titles):
@@ -198,9 +238,9 @@ def main():
             chosen.run(['xdotool', 'click', '1'], env=probe.env, check=False)
             time.sleep(2.0)
             shot = probe.shot(wid, '%s-after-title' % label)
-            still, text = pick_visible(probe.rows(shot))
-            results['%s/title_click_opened' % label] = not still
-            results['%s/title_click_said' % label] = text
+            text = pane_text(shot, probe.out)
+            results['%s/title_click_opened' % label] = opened(text)
+            results['%s/title_click_said' % label] = excerpt(text)
 
             # Fresh window: the point is a *first* press on an untouched list,
             # not a second press on a row that is already open (which would read
@@ -256,23 +296,27 @@ def main():
             chosen.run(['xdotool', 'click', '1'], env=probe.env, check=False)
             time.sleep(2.0)
             shot = probe.shot(wid, '%s-after-card' % label)
-            still, text = pick_visible(probe.rows(shot))
-            results['%s/card_click_opened' % label] = not still
-            results['%s/card_click_said' % label] = text
+            text = pane_text(shot, probe.out)
+            results['%s/card_click_opened' % label] = opened(text)
+            results['%s/card_click_said' % label] = excerpt(text)
 
         (probe.out / 'rowhit.json').write_text(json.dumps(results, indent=2))
         print(json.dumps(results, indent=2))
         after = results.get('%s/card_click_opened' % args.label)
         before = results.get('before/card_click_opened')
         fails = []
+        if results.get('%s/rest_offers' % args.label) is not True:
+            fails.append('the untouched pane does not read "Pick a session" (%r), so this probe '
+                         'cannot tell an open pane from a closed one'
+                         % (results.get('%s/rest_said' % args.label),))
         if results.get('%s/title_click_opened' % args.label) is not True:
             fails.append('the title click did not open a row even on this build; the probe is '
                          'pressing the wrong place')
         if after is not True:
             fails.append('pressing the card beside the title did not open the session')
         if args.before is not None and before is not False:
-            fails.append('the previous build opened the session from the metadata line too, so '
-                         'this round changed nothing there (read: %r)' % (before,))
+            fails.append('the previous build opened the session from the card as well, so this '
+                         'round changed nothing there (read: %r)' % (before,))
         if args.before is not None and results.get('%s/title' % args.label) != results.get('before/title'):
             fails.append('the two builds pressed different rows (%r vs %r); the numbers are not '
                          'comparable — pass --title'
