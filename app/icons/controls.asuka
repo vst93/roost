@@ -89,7 +89,7 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
     style: if !prominent { [theme.tap] } else if disabled { [theme.tap, theme.offPrimary] } else { [theme.tap, theme.liquid] }
     // A primary action is the pill the design gives chips and buttons; a plain
     // glyph-and-word row keeps its own 8-point corner.
-    radius: if prominent { 999 } else { 8 }
+    radius: if prominent { theme.radiusPill } else { theme.radiusRow }
     role: .button
     focusable: !disabled
     disabled: disabled
@@ -136,7 +136,7 @@ pub component IconButton(icon: svg.Icon, label: string) {
     // 10 across, 0 down: the same rule as GlyphLabel — `minHeight` is the floor
     // and the padding must not add to it.
     padding: [0, theme.space12]
-    radius: 8
+    radius: theme.radiusRow
     Glyph(icon) { size: size; tint: glyphTint }
     on press { if !disabled { emit press } }
   }

@@ -134,7 +134,7 @@ component Fix(command: string) {
     align: .center
     gap: theme.space8
     padding: [theme.space8, theme.space12]
-    radius: 8
+    radius: theme.radiusRow
     background: theme.palette.elevated
     Selectable { grow: 1; Text(command) { font: theme.monoFont(); color: theme.palette.text } }
     icons.GlyphLabel(if copied { icons.check } else { icons.copy }, if copied { tr.copied() } else { tr.copy() }) {

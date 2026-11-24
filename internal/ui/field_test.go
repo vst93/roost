@@ -124,7 +124,7 @@ func TestTheFieldStyleIsTheCardLayerQuietly(t *testing.T) {
 		t.Fatal("theme.field has no closing brace")
 	}
 	body := theme[at : at+end]
-	for _, want := range []string{"radius: 8", "border: 1", "borderColor: palette.hairline", "background: palette.elevated"} {
+	for _, want := range []string{"radius: radiusRow", "border: 1", "borderColor: palette.hairline", "background: palette.elevated"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("theme.field does not say `%s`: the field is L2's own numbers, not a new layer", want)
 		}

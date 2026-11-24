@@ -424,7 +424,7 @@ component SectionHeader(key: string, count: int, open: bool = true) {
       focusable: true
       label: bandTitle(key, count)
       tooltip: if open { tr.bandFold() } else { tr.bandUnfold() }
-      radius: 6
+      radius: theme.radiusRow
       BandLabel(key, count)
       // The fold's own state, from the set's chevrons rather than a text glyph.
       icons.Glyph(if open { icons.chevronDown } else { icons.chevronRight }) {
@@ -556,7 +556,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
     // chosen.
     View {
       width: 2
-      radius: 1
+      radius: theme.half(2)
       background: if chosen { theme.palette.accent } else { .clear }
     }
     Column {
@@ -635,7 +635,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
       // have to be redrawn per state, and the four colors are the contract
       // (PLAN.md D2). The dot is what a status *is* here; the icons are for the
       // actions and the nouns around it.
-      View { width: 6; height: 6; radius: 3; background: theme.statusColor(s.status) }
+      View { width: 6; height: 6; radius: theme.half(6); background: theme.statusColor(s.status) }
       icons.Glyph(if s.agent.hasPrefix("herdr") { icons.terminal } else { icons.robot }) { size: theme.glyphSmall; tint: theme.palette.text2 }
       // `grow` + `lines: 1`: without them this line's full width becomes the
       // row's *minimum*, and the glyph in front of it pushed the whole sidebar
@@ -652,7 +652,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
       View {
         align: .start
         padding: [theme.space4, theme.space8]
-        radius: 6
+        radius: theme.radiusPill
         background: theme.palette.panel
         Text(runtime) { color: theme.palette.text2; font: theme.metaFont() }
       }
@@ -890,7 +890,7 @@ component LocalSection(source: sources.Source, reading: bool = true) {
       // 20 times is noise (the row's own chip stays for a merged hub list).
       View {
         padding: [theme.space4, theme.space8]
-        radius: 6
+        radius: theme.radiusPill
         background: theme.palette.panel
         Text(if sources.chipNeedsLocal(source.key) { tr.localChip(agent: source.agent) } else { source.agent }) {
           font: theme.metaFont()

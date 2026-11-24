@@ -428,7 +428,7 @@ component KeyChip(text: string) {
     minHeight: hit
     align: .center
     padding: [0, theme.space12]
-    radius: 8
+    radius: theme.radiusRow
     background: theme.palette.panel
     Text(text) {
       font: theme.monoFont()
