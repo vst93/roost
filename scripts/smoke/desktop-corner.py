@@ -26,8 +26,11 @@ scripts/smoke.
 
 import argparse
 import os
+import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from collections import Counter
 from pathlib import Path
 
@@ -44,6 +47,12 @@ SIDEBAR = (0, 40, 380, 860)
 # A diff is "the corner moved" only above this per-pixel delta; the rest is the
 # display's own antialiasing.
 DELTA = 12
+# The fixture's own session titles (scripts/fakehub/main.go). Any one of them on
+# the sidebar means the hub band — where the chips are — is the frame being shot.
+# One title is not enough on its own: which band is under the fold depends on how
+# tall this machine's local sections are, and tesseract reads the long ones
+# ("quiet session 1") more reliably than the short ones.
+FIXTURE_NAMES = ('quiet session', 'staging build', 'bili', 'review the')
 
 
 def free_display():
@@ -61,27 +70,98 @@ def free_display():
     raise SystemExit('no free X display between :120 and :219')
 
 
+def hub_answers(port, token, tries=24):
+    """Does *this* round's hub answer on this port, with *this* round's token?
+
+    A port is free at the moment `free_port()` looks at it and can be taken by
+    the time the hub binds — this machine carries dozens of leftover listeners,
+    and the first version of this probe wrapped another round's hub (401) and
+    then diffed two different screens as if they were a before/after. So the
+    fixture is asked for its own list before anything is screenshotted.
+    """
+    url = 'http://127.0.0.1:%d/api/v1/sessions' % port
+    for _ in range(tries):
+        req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + token})
+        try:
+            with urllib.request.urlopen(req, timeout=1) as reply:
+                if reply.status == 200:
+                    return True
+        except urllib.error.HTTPError as err:
+            if err.code == 401:
+                return False  # a stranger's hub: a new port, not a new token
+        except Exception:
+            pass
+        time.sleep(0.25)
+    return False
+
+
+def wheel(probe, x, y, clicks=1):
+    """Turn the wheel over a point; a sidebar that has scrolled clamps at its end."""
+    ink.run(['xdotool', 'mousemove', str(x), str(y)], env=probe.env)
+    ink.run(['xdotool', 'click', '--repeat', str(clicks), '5'], env=probe.env)
+    time.sleep(0.6)
+
+
+def fixture_on_screen(probe, wid, theme, label, stop=18, step=2):
+    """Scroll the sidebar until this fixture's own rows are on it, then shoot.
+
+    The sidebar carries two local sections (this machine really answers a Hermes
+    at 127.0.0.1:9119 and really has no herdr socket), each with an inline form,
+    so the hub's rows start below the fold — the same trap M245-U11 and
+    M251-U17 recorded. A corner is measured on the hub rows, so the probe has to
+    bring them up. The search is by OCR of the fixture's own title, not by a
+    fixed number of wheel clicks: the two builds must land on the *same* frame,
+    and a fixed scroll would land differently if a row height changed.
+    """
+    for clicks in range(0, stop + 1, step):
+        if clicks:
+            wheel(probe, 190, 600, step)
+        shot = Image.open(probe.shot(wid, 'scroll'))
+        pane = shot.crop(SIDEBAR).convert('RGB')
+        # A file, not the Image object: `str(pane)` is a repr and tesseract
+        # answers that with an empty stdout, which reads exactly like "the
+        # screen is blank" — the first run of this search reported no fixture
+        # on a frame whose OCR (on the saved file) read the hub's own rows.
+        look = probe.out / ('%s-look.png' % label)
+        pane.save(look)
+        text = subprocess.run(['tesseract', str(look), '-', '--psm', '6'],
+                              capture_output=True, text=True).stdout.lower()
+        if any(name in text for name in FIXTURE_NAMES):
+            path = probe.out / ('%s-sidebar.png' % label)
+            pane.save(path)
+            print('%s: the fixture is on screen after %d wheel click(s)' % (label, clicks))
+            return path
+    raise SystemExit('%s: the sidebar never showed this fixture:\n%s' % (label, text[:400]))
+
+
 def open_window(probe, hub, port, token, binary, label, theme):
-    probe.write_settings(theme)
     display = free_display()
     xvfb = probe.start(['Xvfb', display, '-screen', '0', '1400x1000x24', '-nolisten', 'tcp'],
                        'xvfb')
     probe.env['DISPLAY'] = display
     time.sleep(1.5)
     probe.start(['openbox'], 'openbox')
-    probe.start([str(hub), '--listen', '127.0.0.1:%d' % port,
-                 '--token', token, '--no-pending', '--extra-sessions', '3'], 'hub')
-    time.sleep(1.0)
+    for attempt in range(3):
+        if attempt:
+            probe.port = ink.free_port()
+        probe.write_settings(theme)
+        probe.start([str(hub), '--listen', '127.0.0.1:%d' % probe.port,
+                     '--token', probe.token, '--no-pending', '--extra-sessions', '3'],
+                    'hub-%d' % attempt)
+        if hub_answers(probe.port, probe.token):
+            break
+        proc, log = probe.procs.pop()
+        proc.terminate()
+        proc.wait(timeout=5)
+        log.close()
+    else:
+        raise SystemExit('%s: no hub of this round answered on %d' % (label, probe.port))
     proc = probe.start([str(binary)], 'window')
     wid = probe.wait_window(proc, probe.out / ('%s-window.log' % label))
     ink.run(['xdotool', 'windowsize', wid, '1280', '900'], env=probe.env)
     ink.run(['xdotool', 'windowmove', wid, '0', '0'], env=probe.env)
     time.sleep(2.5)
-    shot = Image.open(probe.shot(wid, 'main'))
-    pane = shot.crop(SIDEBAR).convert('RGB')
-    path = probe.out / ('%s-sidebar.png' % label)
-    pane.save(path)
-    return path
+    return fixture_on_screen(probe, wid, theme, '%s-%s' % (label, theme))
 
 
 def align(a, b, span=64):
@@ -193,13 +273,18 @@ def main():
     problems = []
     if len(points) < 60:
         problems.append('only %d changed pixels: the corners did not move' % len(points))
-    # A control band overlapping a change band row-for-row is the clock, not a
-    # corner: the change must be outside the noise.
-    real = []
-    for band in rows:
-        noise = sum(max(0, min(band[1], c[1]) - max(band[0], c[0]) + 1) for c in crows)
-        if noise < band[1] - band[0] + 1:
-            real.append(band)
+    # A change band that the control also moves is the clock, not a corner: the
+    # same binary run twice differs on the rows whose metadata says "2m" and then
+    # "3m", and on the last row's own timestamp. Any intersection at all drops
+    # the band (the first version only dropped a band the noise covered whole,
+    # and one 28-of-29-row overlap kept a row-wide band the corner could not
+    # explain). What is left has to still be a corner reading: two bands, spine
+    # quiet, chip colour clipped further.
+    real = [band for band in rows
+            if not any(band[0] <= c[1] and c[0] <= band[1] for c in crows)]
+    dropped = [band for band in rows if band not in real]
+    if dropped:
+        print('%s: %d band(s) dropped as control noise %s' % (args.theme, len(dropped), dropped))
     if not real:
         problems.append('every changed band is inside the control noise')
     for band in real:
