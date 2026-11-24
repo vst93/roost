@@ -547,6 +547,22 @@ def main():
                   'terminal_left=%d conversation_left=%d (%+d)'
                   % (terminal_left, conversation_left, drift))
 
+        # The right edge too, and on *both* faces: a column that starts in the
+        # right place can still be run through by a block that never wrapped.
+        # The column ends at `PANE_LEFT + 760` (M248-U14's token), so the reading
+        # is compared against that edge and not against the pane's own edge —
+        # "not as wide as the pane" would pass a 900-point block.
+        edge = column.PANE_LEFT + 760
+        for label, shot in (('conversation', conversation_shot), ('terminal', terminal_shot)):
+            right = column.prose_right(shot)
+            if right is None:
+                probe.fail('the %s has text to read a right edge from' % label, shot)
+            if right > edge:
+                probe.fail('the %s stays inside the reading column' % label,
+                           '%s prose ends at %d, the column at %d' % (label, right, edge))
+            probe.log('the %s stays inside the reading column' % label,
+                      'prose_right=%d column_right=%d' % (right, edge))
+
         # The text on screen is the pane's own: words of the hub's answer, read
         # back out of the window's pixels. The count is the assertion, not one
         # word — a screen is thousands of characters and OCR will always lose

@@ -104,6 +104,31 @@ def prose_left(shot, floor=40):
     return lefts[len(lefts) // 2]
 
 
+def prose_right(shot, floor=40):
+    """Where the transcript's text ends: the median last-ink column.
+
+    The other half of the same column, and it answers a question `prose_left`
+    cannot: a block that starts on the column can still run past it (a
+    full-width tool block, a line that was never wrapped). The 760-point column
+    ends at `PANE_LEFT + 760`, so a median right edge under it is the column
+    holding; one over it means something is drawing outside the column.
+    """
+    img = Image.open(shot).convert('RGB')
+    rights = []
+    for y in range(img.height // 3, img.height // 2):
+        bg = img.getpixel((PANE_LEFT + 4, y))
+        last = None
+        for x in range(PANE_LEFT, PANE_RIGHT):
+            px = img.getpixel((x, y))
+            if max(abs(px[0] - bg[0]), abs(px[1] - bg[1]), abs(px[2] - bg[2])) > floor:
+                last = x
+        if last is not None:
+            rights.append(last)
+    if not rights:
+        return None
+    rights.sort()
+    return rights[len(rights) // 2]
+
 def ocr(probe, shot, box, tag):
     """The words inside `box`, read at 2x (as `Probe.words` does for the pane)."""
     img = Image.open(shot)
