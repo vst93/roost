@@ -22,6 +22,7 @@
 // platform looks up.
 
 import std/svg
+import ../theme
 
 /// One glyph, at the size and in the color the caller gives it. The default is
 /// the set's own grid (24) and the label color, so a call site that says nothing
@@ -65,14 +66,14 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
     // padding on top of it makes the control taller than the floor it names
     // (measured: a header row grew from 48 to 64 and every row below it moved
     // up by 7 points). Horizontal padding stays — it does not affect height.
-    padding: [0, 12]
+    padding: [0, theme.space12]
     radius: 8
     // One expression rather than an `if` in the block: a style prop is set where
     // the element is declared, and `.clear` is how "no fill" is said here.
     background: if prominent { .accent } else { .clear }
     Row {
       align: .center
-      gap: 8
+      gap: theme.space8
       Glyph(icon) { size: size; tint: if prominent { .onAccent } else { tint } }
       Text(text) { color: if prominent { .onAccent } else { textTint } }
     }
@@ -99,7 +100,7 @@ pub component IconButton(icon: svg.Icon, label: string) {
     align: .center
     // 10 across, 0 down: the same rule as GlyphLabel — `minHeight` is the floor
     // and the padding must not add to it.
-    padding: [0, 10]
+    padding: [0, theme.space12]
     radius: 8
     Glyph(icon) { size: size; tint: tint }
     on press { if !disabled { emit press } }

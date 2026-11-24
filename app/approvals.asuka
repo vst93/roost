@@ -159,13 +159,13 @@ component ClarifyQuestion(index: int, q: approve.Question) {
   Column {
     width: 100%
     align: .start
-    gap: 6
+    gap: theme.space8
     Text("{index + 1}. {q.question}") { font: theme.bodyStrongFont(); lines: 4 }
     if !q.choices.isEmpty() {
       Text(tr.clarifyPickOne()) { font: theme.uiFont(); color: theme.palette.text2 }
       Row {
         width: 100%
-        gap: 8
+        gap: theme.space8
         wrap: true
         for label in approve.choiceLabels(q) key label {
           Button(label) {
@@ -240,7 +240,7 @@ component ValueFields(request: approve.Request) {
   Column {
     width: 100%
     align: .start
-    gap: 8
+    gap: theme.space8
     Text(if approve.isSecret(request.kind) { tr.approvalSecretPrompt() } else { tr.approvalValuePrompt() }) {
       font: theme.uiFont()
       color: theme.palette.text2
@@ -249,7 +249,7 @@ component ValueFields(request: approve.Request) {
     Row {
       width: 100%
       align: .center
-      gap: 10
+      gap: theme.space12
       wrap: true
       // `text:` + `on change`, not `bind`: with a binding the field reports
       // nothing back and the Reply button stays disabled while the field shows
@@ -324,7 +324,7 @@ component ClarifyFields(request: approve.Request, questions: [approve.Question])
   Column {
     width: 100%
     align: .start
-    gap: 10
+    gap: theme.space12
     // The questions are drawn in full, and the *panel* is what scrolls (the
     // pane above the transcript). Bounding this region instead is how the Answer
     // button got clipped three times in a row: the card is header + questions +
@@ -336,7 +336,7 @@ component ClarifyFields(request: approve.Request, questions: [approve.Question])
     Column {
       width: 100%
       align: .start
-      gap: 10
+      gap: theme.space12
       for (i, q) in questions.enumerated() key q.id {
         ClarifyQuestion(i, q) {
           on changed(id, text) { draft = approve.put(draft, id, text) }
@@ -346,7 +346,7 @@ component ClarifyFields(request: approve.Request, questions: [approve.Question])
     Row {
       width: 100%
       align: .center
-      gap: 10
+      gap: theme.space12
       wrap: true
       icons.GlyphLabel(icons.send, if sending { tr.clarifySending() } else { tr.clarifyAnswer() }) {
         prominent: true
@@ -405,11 +405,11 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
     width: 100%
     align: .start
     style: theme.card
-    gap: 8
-    padding: 14
+    gap: theme.space8
+    padding: theme.space16
     Row {
       align: .center
-      gap: 8
+      gap: theme.space8
       icons.Glyph(if request.kind == "clarify" { icons.search } else { icons.attention }) {
         size: 15
         tint: if request.kind == "clarify" { theme.palette.working } else { theme.palette.blocked }
@@ -423,7 +423,7 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
     match approve.ask(request) {
       .choose(_, labels) => Row {
         width: 100%
-        gap: 8
+        gap: theme.space8
         wrap: true
         for label in labels key label {
           Button(label) {
@@ -485,13 +485,13 @@ component ApprovalPanel(connection: Connection, session: string) {
   Column {
     width: 100%
     align: .start
-    gap: 10
-    padding: [10, 0]
+    gap: theme.space12
+    padding: [theme.space12, 0]
 
     Row {
       width: 100%
       align: .center
-      gap: 10
+      gap: theme.space12
       wrap: true
       // The glyph is the panel's own state: a waiting request is what "needs you"
       // looks like, and it is the same mark the list uses for the blocked color.

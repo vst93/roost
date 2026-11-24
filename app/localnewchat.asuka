@@ -86,13 +86,13 @@ component LocalNewChat(source: sources.Source = sources.Source()) {
   Column {
     width: 100%
     align: .start
-    gap: 8
+    gap: theme.space8
     style: theme.card
-    padding: 12
+    padding: theme.space12
     Row {
       width: 100%
       align: .center
-      gap: 8
+      gap: theme.space8
       icons.Glyph(icons.add) { size: 16; tint: theme.palette.text }
       Text(tr.newChat()) { grow: 1; lines: 1; font: theme.titleFont(); color: theme.palette.text }
     }
@@ -118,7 +118,7 @@ component LocalNewChat(source: sources.Source = sources.Source()) {
     Row {
       width: 100%
       align: .center
-      gap: 10
+      gap: theme.space12
       wrap: true
       icons.GlyphLabel(icons.add, if sending { tr.newChatStarting() } else { tr.newChatStart() }) {
         prominent: true

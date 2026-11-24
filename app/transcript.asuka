@@ -68,12 +68,12 @@ component SourceBlock(text: string, name: string) {
   Column {
     width: 100%
     style: theme.card
-    gap: 8
-    padding: 12
+    gap: theme.space8
+    padding: theme.space12
     Row {
       width: 100%
       align: .center
-      gap: 8
+      gap: theme.space8
       // What this body is: a terminal's output reads differently from a code
       // block, and the glyph says which before the name is read.
       icons.Glyph(if name == "terminal" { icons.terminal } else { icons.code }) { size: 16; tint: theme.palette.text2 }
@@ -167,13 +167,13 @@ component TranscriptRow(e: TranscriptEvent) {
     // points, which the 4/8/12/16/24 grid rounds to 8 — the same 8 this row
     // drew before, now named once.
     gap: theme.lead(15)
-    padding: [12, 0]
+    padding: [theme.space12, 0]
     if foldable {
       Row {
         width: 100%
         align: .center
         wrap: true
-        gap: 8
+        gap: theme.space8
         // The chevron is the whole affordance: the word beside it is the tool's
         // own name, so the row reads "▸ terminal" as a glyph and a name rather
         // than as two characters that happen to look like one.
@@ -388,11 +388,11 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   Column {
     width: 100%
     grow: 1
-    gap: 14
+    gap: theme.space16
     align: .start
     Row {
       width: 100%
-      gap: 12
+      gap: theme.space12
       wrap: true
       icons.GlyphLabel(icons.back, tr.back()) {
         hit: 48
@@ -440,14 +440,14 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         .retrying(n) => Row {
           width: 100%
           align: .center
-          gap: 8
+          gap: theme.space8
           icons.Glyph(icons.attention) { size: 13; tint: theme.palette.blocked }
           Text(tr.linkRetrying(count: "{n}")) { grow: 1; lines: 2; font: theme.uiFont(); color: theme.palette.blocked }
         }
         .refused(code) => Row {
           width: 100%
           align: .center
-          gap: 8
+          gap: theme.space8
           icons.Glyph(icons.close) { size: 13; tint: theme.palette.blocked }
           // The status is the hub's own fact; the sentence around it is this
           // window's, because the feed's body is not a sentence a person reads.
@@ -490,7 +490,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       Column {
         width: 100%
         align: .start
-        gap: 8
+        gap: theme.space8
         Text(tr.failedTranscript()) { font: theme.bodyStrongFont(); color: theme.palette.blocked }
         Text(readError) { color: theme.palette.text }
       }
@@ -500,7 +500,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       Column {
         width: 100%
         grow: 1
-        gap: 8
+        gap: theme.space8
         align: .start
         // The agent blocks until someone answers: this goes above the feed, so
         // a turn that is waiting for a person is the first thing on the screen
@@ -525,7 +525,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         Row {
           width: 100%
           align: .center
-          gap: 8
+          gap: theme.space8
           icons.Glyph(icons.search) { size: 16; tint: theme.palette.text2 }
           // `grow`, not a width: this is one row with a glyph, a field and
           // sometimes a button, and a 100%-wide child is the whole row
@@ -570,7 +570,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
           .yes => Column {
             width: 100%
             align: .start
-            gap: 2
+            gap: theme.space4
             // Which channel, and whether it can take a prompt: the composer
             // itself is the answer, and this says it in words too (D0 rule 8).
             Text(tr.channelWritable(agent: target.agent)) { font: theme.uiFont(); color: theme.palette.text2 }
@@ -618,8 +618,8 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
 component LiveRow(text: string) {
   Column {
     width: 100%
-    gap: 6
-    padding: [12, 0]
+    gap: theme.space8
+    padding: [theme.space12, 0]
     Text(tr.liveStreaming()) { font: theme.uiFont(); color: theme.palette.working }
     markdown.View(text) {
       streaming: true

@@ -176,7 +176,7 @@ component ChannelBar(channels: [Channel], filter: string) {
   Row {
     width: 100%
     align: .center
-    gap: 8
+    gap: theme.space8
     wrap: true
     Button(tr.channelAll()) {
       variant: if filter.isEmpty() { .filled } else { .gray }
@@ -250,7 +250,7 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
   Column {
     width: 100%
     grow: 1
-    gap: 10
+    gap: theme.space12
     align: .start
     if channels.count() > 1 {
       ChannelBar(channels, filter) { on pick(a) { filter = a } }
@@ -258,7 +258,7 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
     if rows.isEmpty() { Text(tr.empty()) { color: theme.palette.text2 } }
     Column {
       width: 100%
-      gap: 8
+      gap: theme.space8
       align: .start
       // The list is drawn in bands, not as one run under one count: which rows
       // are waiting, which are running and which are finished are three
@@ -346,7 +346,7 @@ component BandLabel(key: string, count: int) {
   Row {
     grow: 1
     align: .center
-    gap: 8
+    gap: theme.space8
     // A band's mark, from the same set as everything else: attention for the
     // rows that need a person, the working color's own glyph for the running
     // ones, a check for the finished ones, and the quiet time mark for the rows
@@ -379,7 +379,7 @@ component SectionHeader(key: string, count: int, open: bool = true) {
       width: 100%
       minHeight: 32
       align: .center
-      gap: 8
+      gap: theme.space8
       role: .button
       focusable: true
       label: bandTitle(key, count)
@@ -398,7 +398,7 @@ component SectionHeader(key: string, count: int, open: bool = true) {
       width: 100%
       minHeight: 32
       align: .center
-      gap: 8
+      gap: theme.space8
       BandLabel(key, count)
     }
   }
@@ -466,8 +466,8 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
     style: theme.card
     width: 100%
     align: .start
-    gap: 5
-    padding: [14, 16]
+    gap: theme.space4
+    padding: theme.space16
     hovered { borderColor: theme.palette.text3 }
     Button(if s.title.isEmpty() { tr.untitled() } else { s.title }) {
       // The row's own title leads it: 15 semibold, one step above the metadata
@@ -484,7 +484,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
     if waiting {
       Row {
         align: .center
-        gap: 6
+        gap: theme.space8
         icons.Glyph(icons.attention) { size: 13; tint: theme.palette.blocked }
         Text(tr.needsYouChip()) { lines: 1; font: theme.metaFont(); color: theme.palette.blocked }
       }
@@ -504,7 +504,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
       Row {
         width: 100%
         align: .center
-        gap: 8
+        gap: theme.space8
         wrap: true
         for label in labels key label {
           Button(if sending == label { tr.approvalAnswering(choice: label) } else { label }) {
@@ -518,7 +518,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
     } else if waiting && !ask.isEmpty() {
       Row {
         align: .center
-        gap: 6
+        gap: theme.space8
         icons.Glyph(icons.robot) { size: 13; tint: theme.palette.text2 }
         Text(tr.needsYouOpen()) { grow: 1; lines: 2; font: theme.uiFont(); color: theme.palette.text2 }
       }
@@ -529,7 +529,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
     Row {
       width: 100%
       align: .center
-      gap: 6
+      gap: theme.space8
       // The status is still a dot in the palette's status color: a glyph would
       // have to be redrawn per state, and the four colors are the contract
       // (PLAN.md D2). The dot is what a status *is* here; the icons are for the
@@ -550,7 +550,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
     if !runtime.isEmpty() {
       View {
         align: .start
-        padding: [2, 8]
+        padding: [theme.space4, theme.space8]
         radius: 6
         background: theme.palette.panel
         Text(runtime) { color: theme.palette.text2; font: theme.metaFont() }
@@ -559,7 +559,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
     Row {
       width: 100%
       align: .center
-      gap: 6
+      gap: theme.space8
       // `text2`, not `text3`: a 13-point glyph at the faintest text step is
       // 3.2:1 on the white theme's card — over WCAG's 3:1 for a graphical
       // object, but a 13-point line icon at the floor is one nobody finds. The
@@ -570,7 +570,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
     Row {
       width: 100%
       align: .center
-      gap: 6
+      gap: theme.space8
       icons.Glyph(icons.time) { size: 13; tint: theme.palette.text2 }
       // Nothing to show is nothing to draw: a placeholder date would be a
       // timestamp the adapter never gave.
@@ -593,7 +593,7 @@ component ConnectForm {
   Column {
     width: 100%
     align: .start
-    gap: 8
+    gap: theme.space8
     TextField { bind text: url; placeholder: "https://hub.example.com"; keyboard: .url; width: 100%; minHeight: theme.hitMin() }
     // The same sentence the settings sheet gives, from the same fact: on a
     // phone `http://` reaches only the device itself, so this window's
@@ -756,11 +756,11 @@ component LocalSection(source: sources.Source, reading: bool = true) {
   Column {
     width: 100%
     align: .start
-    gap: 8
+    gap: theme.space8
     Row {
       width: 100%
       align: .center
-      gap: 8
+      gap: theme.space8
       icons.Glyph(if source.key == "herdr" { icons.terminal } else { icons.robot }) {
         size: 16
         tint: theme.palette.text2
@@ -770,7 +770,7 @@ component LocalSection(source: sources.Source, reading: bool = true) {
       // here came from the same runtime on the same computer, and repeating it
       // 20 times is noise (the row's own chip stays for a merged hub list).
       View {
-        padding: [2, 8]
+        padding: [theme.space4, theme.space8]
         radius: 6
         background: theme.palette.panel
         Text(if sources.chipNeedsLocal(source.key) { tr.localChip(agent: source.agent) } else { source.agent }) {
@@ -817,7 +817,7 @@ component LocalSection(source: sources.Source, reading: bool = true) {
       Column {
         width: 100%
         align: .start
-        gap: 8
+        gap: theme.space8
         // Rows on screen and a failed re-read: the list is the last read, and the
         // section says so in the runtime's own words instead of blanking itself
         // every time a service restarts (app/fresh.asuka's `stale` case).
@@ -1047,7 +1047,7 @@ component SessionPane {
     width: 100%
     grow: 1
     direction: .column
-    gap: 10
+    gap: theme.space12
     align: .start
     // Two independent sections, each with its own read (docs/POSITIONING.md §3).
     // They are drawn first because they need no configuration: on a fresh install
@@ -1062,7 +1062,7 @@ component SessionPane {
     Text(tr.subtitle()) { color: theme.palette.text2; lines: 3 }
     Row {
       align: .center
-      gap: 8
+      gap: theme.space8
       icons.Glyph(icons.list) { size: 20; tint: theme.palette.text }
       Text(tr.heading()) { grow: 1; lines: 1; font: theme.uiStrongFont(); color: theme.palette.text }
     }
@@ -1098,14 +1098,14 @@ component SessionPane {
         .failed(e) => Column {
           width: 100%
           align: .start
-          gap: 8
+          gap: theme.space8
           Text(tr.offline()) { font: theme.bodyStrongFont(); color: theme.palette.blocked }
           Text(e.message) { lines: 4; font: theme.bodyFont(); color: theme.palette.text }
         }
         .ready(rows) => Column {
           width: 100%
           grow: 1
-          gap: 10
+          gap: theme.space12
           align: .start
           Text(tr.connected(count: "{rows.count()}")) { color: theme.palette.text2 }
           match channels {
@@ -1133,13 +1133,13 @@ component DeskPlaceholder {
   Column {
     width: 100%
     grow: 1
-    gap: 14
+    gap: theme.space16
     align: .start
     match page {
       .ready(_) => Column {
         width: 100%
         align: .start
-        gap: 8
+        gap: theme.space8
         Text(tr.pickOne()) { font: theme.heroFont(); color: theme.palette.text }
         Text(tr.pickOneHelp()) { color: theme.palette.text2; lines: 3 }
       }
@@ -1147,7 +1147,7 @@ component DeskPlaceholder {
       .failed(e) => Column {
         width: 100%
         align: .start
-        gap: 8
+        gap: theme.space8
         Text(tr.offline()) { font: theme.bodyStrongFont(); color: theme.palette.blocked }
         Text(e.message) { lines: 4; color: theme.palette.text }
         Text(tr.fixHint()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
@@ -1350,13 +1350,13 @@ component Roost {
     style: theme.window
     width: 100%
     height: 100%
-    padding: 24
-    gap: 14
+    padding: theme.space24
+    gap: theme.space16
     align: .start
     Row {
       width: 100%
       align: .center
-      gap: 10
+      gap: theme.space12
       Text("roost") { font: theme.titleFont(); grow: 1; lines: 1; color: theme.palette.text }
       // `shrink: 0` and one line: "Hub" is two words on a narrow window, and a
       // wrapped label pushes the Settings control onto a second line (measured:
@@ -1397,7 +1397,7 @@ component Roost {
       Row {
         width: 100%
         grow: 1
-        gap: 16
+        gap: theme.space16
         align: .start
         Column {
           style: theme.pane
@@ -1414,8 +1414,8 @@ component Roost {
           basis: 340
           shrink: 0
           height: 100%
-          padding: 14
-          gap: 12
+          padding: theme.space16
+          gap: theme.space12
           align: .start
           SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals; localEvery: localEvery; openId: selected.id
             on open(t) { selected = t }
@@ -1427,7 +1427,7 @@ component Roost {
           grow: 1
           shrink: 1
           height: 100%
-          gap: 12
+          gap: theme.space12
           align: .start
           if selected.id.isEmpty() {
             DeskPlaceholder { page: page }

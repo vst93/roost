@@ -120,6 +120,58 @@ pub fn lead(size: float) -> float {
   return 24
 }
 
+// ---- the spacing grid: one step per name, six names ----
+//
+// docs/DESIGN.md §2 fixes 4 / 8 / 12 / 16 / 24 / 32 as the distances the window
+// is built from. Before this section the numbers lived in the views: 134 `gap:`
+// and 29 `padding:` declarations in ten different values — 8 (51 times) beside
+// 10 (17), 6 (17), 14 (6), 5, 2, 0, 16, 20, 24. Those seven off-grid values are
+// what made the window look hand-tuned: a card's inner gap was 5 here and 6
+// there, a section's 10 next to a list's 12, a pane's padding 14 while the pane
+// beside it was 16, and none of them were a step of anything.
+//
+// The grid is *named*, not just allowed, for the same reason the type scale is:
+// a distance typed into a view is a distance no layout change can reach. The
+// gate in internal/ui/space_test.go holds every `gap:`/`padding:` in app/ to
+// these six values and keeps the numbers inside this file.
+//
+// Naming: the number *is* the multiple of four, so `theme.space8` cannot drift
+// from its own meaning. Two reasons to prefer that over xs/sm/md: the grid is
+// the contract, and a person reading a view can add up the numbers on the screen
+// without opening this file.
+pub let space4 = 4.0
+pub let space8 = 8.0
+pub let space12 = 12.0
+pub let space16 = 16.0
+pub let space24 = 24.0
+pub let space32 = 32.0
+
+/// The six steps, for the tests (and for `snap`) — a `let` list, so the gate's
+/// whitelist and the theme's own declarations cannot disagree.
+pub let spaceSteps: [float] = [4, 8, 12, 16, 24, 32]
+
+/// The step a distance snaps to: the nearest of the six, a tie rounding *up*.
+///
+/// This is how the 6 / 10 / 14 that were already on the glass were read: 6 is
+/// the tie between 4 and 8 and became 8, 10 became 12, 14 became 16 — so the
+/// round never tightened a distance, it moved each one to the step it was trying
+/// to be. Same tie-break as `lead()`, above, which rounds a body gap up to 8.
+pub fn snap(v: float) -> float {
+  // Zero is not a small distance, it is the absence of one (a `padding: [12, 0]`
+  // is a row that reaches the edge). Rounding it up to 4 would put a gap where
+  // the view asked for none.
+  if v <= 0 { return 0 }
+  var i = 0
+  while i + 1 < spaceSteps.count() {
+    // The midpoint between two steps is the tie: 6 is between 4 and 8 and goes
+    // up, 10 between 8 and 12 goes up, 20 between 16 and 24 goes up.
+    let mid = (spaceSteps[i] + spaceSteps[i + 1]) / 2.0
+    if v < mid { return spaceSteps[i] }
+    i = i + 1
+  }
+  return spaceSteps[spaceSteps.count() - 1]
+}
+
 /// The system's monospace family, for code, tool output and the terminal.
 pub let monoFamily = "DejaVu Sans Mono"
 
@@ -402,7 +454,7 @@ test "the leading between blocks of text lands on the spacing grid" {
   expect(lineHeight == 1.6)
   // The grid docs/DESIGN.md §2 fixes: 4 / 8 / 12 / 16 / 24. A gap that is not on
   // it is the defect the round is about, one dimension over.
-  let grid: [float] = [4, 8, 12, 16, 24]
+  let grid = spaceSteps
   let steps: [float] = [11, 12, 15, 20, 34]
   for size in steps {
     let gap = lead(size)
@@ -414,6 +466,37 @@ test "the leading between blocks of text lands on the spacing grid" {
   // Body copy's 1.6 asks for 6 points, which the grid rounds up to 8 — the
   // step a person reads as a paragraph break.
   expect(lead(15) == 8)  // 15 × 0.4 = 6, rounded up to the grid's 8
+}
+
+test "the spacing grid is the six steps, and every view's distance snaps onto it" {
+  // The two numbers a person can add up on the screen: the grid is what the
+  // contract says, and it is the only thing `space4` … `space32` name.
+  expect(spaceSteps == [4, 8, 12, 16, 24, 32])
+  expect(space4 == 4)
+  expect(space8 == 8)
+  expect(space12 == 12)
+  expect(space16 == 16)
+  expect(space24 == 24)
+  expect(space32 == 32)
+  // The ten values the window was drawn from before this round, and the step
+  // each one becomes. A tie rounds up (6 → 8), so nothing got tighter.
+  expect(snap(2) == 4)
+  expect(snap(5) == 4)
+  expect(snap(6) == 8)
+  expect(snap(10) == 12)
+  expect(snap(14) == 16)
+  expect(snap(20) == 24)
+  // Values already on the grid stay where they are — including 0, which is the
+  // absence of a distance, not a small one (a `padding: [12, 0]` reaches the
+  // edge; rounding it up to 4 would put a gap where the view asked for none).
+  for step in spaceSteps { expect(snap(step) == step) }
+  expect(snap(0) == 0)
+  // Nothing comes out off-grid, whatever goes in.
+  var v = 0.0
+  while v <= 40 {
+    expect(spaceSteps.contains(snap(v)) || snap(v) == 0)
+    v = v + 1
+  }
 }
 
 /// Every numeric size this file names, so the test above can compare the theme's

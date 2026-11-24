@@ -88,11 +88,11 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
   Column {
     width: 100%
     align: .start
-    gap: 8
+    gap: theme.space8
     Row {
       width: 100%
       align: .center
-      gap: 8
+      gap: theme.space8
       TextField {
         bind text: text
         placeholder: tr.localSearchPlaceholder()
@@ -118,11 +118,11 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
       Column {
         width: 100%
         align: .start
-        gap: 8
+        gap: theme.space8
         Row {
           width: 100%
           align: .center
-          gap: 8
+          gap: theme.space8
           icons.Glyph(if problem.isEmpty() { icons.search } else { icons.attention }) {
             size: 15
             tint: if problem.isEmpty() { theme.palette.text2 } else { theme.palette.blocked }
@@ -160,8 +160,8 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
               style: theme.card
               width: 100%
               align: .start
-              gap: 4
-              padding: [12, 14]
+              gap: theme.space4
+              padding: [theme.space12, theme.space16]
               hovered { borderColor: theme.palette.text3 }
               Button(localsearch.titleOf(r)) {
                 minHeight: 48
@@ -176,7 +176,7 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
               Text(r.snippet) { width: 100%; lines: 3; font: theme.uiFont(); color: theme.palette.text }
               Row {
                 align: .center
-                gap: 6
+                gap: theme.space8
                 icons.Glyph(icons.list) { size: 12; tint: theme.palette.text2 }
                 Text(tr.sourceCount(count: "{r.message_count}")) { grow: 1; lines: 1; font: theme.metaFont(); color: theme.palette.text3 }
               }

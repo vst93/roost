@@ -405,7 +405,7 @@ component StopControl(connection: Connection, target: SessionTarget) {
     Row {
       width: 100%
       align: .center
-      gap: 10
+      gap: theme.space12
       wrap: true
       icons.GlyphLabel(icons.stop, if stopping { tr.stopConfirm() } else { tr.stopLabel() }) {
         size: 16
@@ -541,8 +541,8 @@ component Composer(target: SessionTarget) {
   Column {
     width: 100%
     align: .start
-    gap: 6
-    padding: [10, 0]
+    gap: theme.space8
+    padding: [theme.space12, 0]
     TextField {
       bind text: draft
       placeholder: tr.draftPlaceholder()
@@ -558,7 +558,7 @@ component Composer(target: SessionTarget) {
     Row {
       width: 100%
       align: .center
-      gap: 10
+      gap: theme.space12
       wrap: true
       icons.GlyphLabel(icons.send, if sending { tr.sendingLabel() } else { tr.sendLabel() }) {
         prominent: true
@@ -582,13 +582,13 @@ component Composer(target: SessionTarget) {
       Column {
         width: 100%
         align: .start
-        gap: 6
+        gap: theme.space8
         style: theme.card
-        padding: 12
+        padding: theme.space12
         Row {
           width: 100%
           align: .center
-          gap: 8
+          gap: theme.space8
           icons.Glyph(icons.time) { size: 14; tint: theme.palette.working }
           Text(tr.queuedHeader(count: "{waiting.count()}")) {
             grow: 1
@@ -609,7 +609,7 @@ component Composer(target: SessionTarget) {
           Row {
             width: 100%
             align: .center
-            gap: 8
+            gap: theme.space8
             Text(text) { grow: 1; lines: 2; font: theme.bodyFont(); color: theme.palette.text }
             icons.GlyphLabel(icons.close, tr.queuedCancel()) {
               size: 14

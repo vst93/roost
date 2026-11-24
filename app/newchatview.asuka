@@ -90,13 +90,13 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
     Column {
       width: 100%
       align: .start
-      gap: 6
+      gap: theme.space8
       style: theme.card
-      padding: 12
+      padding: theme.space12
       Row {
         width: 100%
         align: .center
-        gap: 8
+        gap: theme.space8
         icons.Glyph(icons.robot) { size: 15; tint: theme.palette.text2 }
         Text(tr.newChatUnsupported()) { grow: 1; lines: 3; font: theme.uiFont(); color: theme.palette.text2 }
       }
@@ -105,13 +105,13 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
     Column {
       width: 100%
       align: .start
-      gap: 8
+      gap: theme.space8
       style: theme.card
-      padding: 12
+      padding: theme.space12
       Row {
         width: 100%
         align: .center
-        gap: 8
+        gap: theme.space8
         icons.Glyph(icons.add) { size: 16; tint: theme.palette.text }
         Text(tr.newChat()) { grow: 1; lines: 1; font: theme.titleFont(); color: theme.palette.text }
       }
@@ -122,7 +122,7 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
         Row {
           width: 100%
           align: .center
-          gap: 8
+          gap: theme.space8
           wrap: true
           for a in able key a.name {
             Button(a.name) {
@@ -152,7 +152,7 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
       Row {
         width: 100%
         align: .center
-        gap: 10
+        gap: theme.space12
         wrap: true
         icons.GlyphLabel(icons.add, if sending { tr.newChatStarting() } else { tr.newChatStart() }) {
           prominent: true

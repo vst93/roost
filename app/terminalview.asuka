@@ -175,11 +175,11 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   Column {
     width: 100%
     grow: 1
-    gap: 12
+    gap: theme.space12
     align: .start
     Row {
       width: 100%
-      gap: 12
+      gap: theme.space12
       wrap: true
       icons.GlyphLabel(icons.back, tr.backToConversation()) {
         hit: 48
@@ -225,7 +225,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
     Row {
       width: 100%
       align: .center
-      gap: 8
+      gap: theme.space8
       icons.Glyph(icons.terminal) { size: 20; tint: theme.palette.text }
       Text(tr.terminalTitle()) { grow: 1; lines: 1; font: theme.titleFont(); color: theme.palette.text }
     }
@@ -240,7 +240,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
       Column {
         width: 100%
         align: .start
-        gap: 8
+        gap: theme.space8
         Text(tr.terminalFailed()) { font: theme.bodyStrongFont(); color: theme.palette.blocked }
         Text(readError) { lines: 4; color: theme.palette.text }
       }
@@ -251,7 +251,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
         Column {
           width: 100%
           grow: 1
-          gap: 8
+          gap: theme.space8
           align: .start
           // A re-read that failed says so *above* the screen it did not
           // replace: the text below is the last thing the program painted, and
@@ -305,11 +305,11 @@ component TerminalView(connection: Connection, target: SessionTarget) {
       Column {
         width: 100%
         align: .start
-        gap: 6
+        gap: theme.space8
         Row {
           width: 100%
           align: .center
-          gap: 8
+          gap: theme.space8
           // A line goes in with its Enter (two halves of one call), because a
           // shell prompt waiting for a line has nothing to do with an agent
           // turn: `send` would start one, and this prompt has no turn to start.
@@ -332,7 +332,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
         Row {
           width: 100%
           align: .center
-          gap: 8
+          gap: theme.space8
           wrap: true
           // The four keys worth a button: a prompt wanting an Enter, an Esc to
           // back out, a Tab to complete, and a Ctrl-C to get out of a stuck
@@ -389,7 +389,7 @@ component KeyChip(text: string) {
     tooltip: text
     minHeight: hit
     align: .center
-    padding: [0, 12]
+    padding: [0, theme.space12]
     radius: 8
     background: theme.palette.panel
     Text(text) {
