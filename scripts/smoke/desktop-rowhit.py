@@ -10,7 +10,10 @@ The claim is measured on the real window, with a real pointer, twice:
 
   * click the **title** line of a row that the hub listed (the control: both
     builds must open it, or the probe is clicking the wrong place);
-  * click the **line under the title** (the metadata: status · agent · count).
+  * click the **card's empty right-hand side**, on the title's line. The line
+    under the title cannot answer this: the previous build's title `Button` is
+    48 points tall and its box covers that line (measured — see §4 of
+    docs/M241-U7.md), so pressing it presses the button on both builds.
 
 The right-hand pane is the read-out: before a session is open it says
 "Pick a session"; after one opens it does not. So the number this probe reports
@@ -61,17 +64,27 @@ def pick_visible(lines):
     return False, ''
 
 
-def metadata_line(lines, row):
+def metadata_line(lines, row, plain=False):
     """The line under a row's title, in the same column, within one row's height.
 
     Row anatomy: title (15 semibold), then the metadata line (status · agent ·
     count) `theme.space4` below it. 60 points is generous enough for the
     padding and tight enough not to reach the next row's title.
+
+    `plain` asks for a row whose metadata line is *text* and not one of the
+    card's own controls. A session that needs an answer draws `@ needs you` as
+    a pressable badge on this line, and pressing it opens the session on **both**
+    builds — measured here, where the previous build answered "opened" from that
+    point. That badge is a legitimate second door into the row, so a probe that
+    used it would be measuring the badge and not the card; the round's claim is
+    about the metadata line of an ordinary row.
     """
     for line in lines:
         if line['x'] > 400 or line is row:
             continue
         if row['y'] + 6 < line['y'] < row['y'] + 60:
+            if plain and 'needs you' in line['text'].lower():
+                continue
             return line
     return None
 
@@ -82,6 +95,11 @@ def main():
     parser.add_argument('--before', type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--label', required=True)
+    # Both builds must press the *same* row: the two windows OCR a different
+    # order out of the same list, and before this option the previous build
+    # pressed "deploy the staging build" while this one pressed "quiet session
+    # 1" (measured) — two different cards, so the numbers were not comparable.
+    parser.add_argument('--title', help='the session row to press, by its hub title')
     args = parser.parse_args()
 
     probe = chosen.Probe(args)
@@ -155,18 +173,19 @@ def main():
             time.sleep(1.2)
             rest = probe.shot(wid, '%s-rest' % label)
             lines = probe.rows(rest)
-            row = None
-            for title in titles:
+            row, meta = None, None
+            for title in ([args.title] if args.title else titles):
                 row = chosen.find_row(lines, title)
-                if row:
+                meta = metadata_line(lines, row, plain=True) if row else None
+                if row and meta:
                     results['%s/title' % label] = title
                     break
+                row = None
             if row is None:
                 (probe.out / ('%s-lines.json' % label)).write_text(json.dumps(lines, indent=2))
                 raise SystemExit('no session row found in the sidebar (%d OCR lines, %s): %s'
                                  % (len(lines), probe.out / ('%s-lines.json' % label),
                                     [l['text'] for l in lines]))
-            meta = metadata_line(lines, row)
             results['%s/row' % label] = {'title': row['text'], 'y': row['y'],
                                          'x': row['x'], 'right': row['right']}
             results['%s/meta' % label] = {'text': meta['text'], 'y': meta['y']} if meta else None
@@ -215,36 +234,49 @@ def main():
             rest2 = probe.shot(wid, '%s-rest2' % label)
             lines = probe.rows(rest2)
             row = chosen.find_row(lines, results['%s/title' % label])
-            meta = metadata_line(lines, row) if row else None
-            if row is None or meta is None:
-                results['%s/meta_click_opened' % label] = None
-                results['%s/meta_click_said' % label] = 'no row/metadata line to press'
+            meta = metadata_line(lines, row, plain=True) if row else None
+            if row is None:
+                results['%s/card_click_opened' % label] = None
+                results['%s/card_click_said' % label] = 'no row to press'
                 continue
-            point = (max(8, meta['x'] + 40), meta['y'] + max(4, meta['h'] // 2))
-            results['%s/meta_point' % label] = point
+            # The card's own right-hand side, on the title's line: empty space in
+            # the card, and — this is the point — horizontally outside the title.
+            # The previous build's title `Button` carries `minHeight: 48`, whose box
+            # reaches ~48 points below the title's top and therefore **covers the
+            # metadata line**: pressing that line in the previous build presses the
+            # button (measured here — `before/meta_click_opened` was true at
+            # title y+35). So the metadata line cannot answer the round's question;
+            # the card's empty side can, and it is the same claim: the card that
+            # lights up on hover is the press target, not only the title.
+            point = (min(320, max(row['right'] + 40, row['x'] + 120)), row['y'] + max(6, row['h'] // 2))
+            results['%s/card_point' % label] = point
             chosen.run(['xdotool', 'mousemove', '--sync', str(point[0]), str(point[1])],
                        env=probe.env, check=False)
             time.sleep(.4)
             chosen.run(['xdotool', 'click', '1'], env=probe.env, check=False)
             time.sleep(2.0)
-            shot = probe.shot(wid, '%s-after-meta' % label)
+            shot = probe.shot(wid, '%s-after-card' % label)
             still, text = pick_visible(probe.rows(shot))
-            results['%s/meta_click_opened' % label] = not still
-            results['%s/meta_click_said' % label] = text
+            results['%s/card_click_opened' % label] = not still
+            results['%s/card_click_said' % label] = text
 
         (probe.out / 'rowhit.json').write_text(json.dumps(results, indent=2))
         print(json.dumps(results, indent=2))
-        after = results.get('%s/meta_click_opened' % args.label)
-        before = results.get('before/meta_click_opened')
+        after = results.get('%s/card_click_opened' % args.label)
+        before = results.get('before/card_click_opened')
         fails = []
         if results.get('%s/title_click_opened' % args.label) is not True:
             fails.append('the title click did not open a row even on this build; the probe is '
                          'pressing the wrong place')
         if after is not True:
-            fails.append('pressing the metadata line did not open the session')
+            fails.append('pressing the card beside the title did not open the session')
         if args.before is not None and before is not False:
             fails.append('the previous build opened the session from the metadata line too, so '
                          'this round changed nothing there (read: %r)' % (before,))
+        if args.before is not None and results.get('%s/title' % args.label) != results.get('before/title'):
+            fails.append('the two builds pressed different rows (%r vs %r); the numbers are not '
+                         'comparable — pass --title'
+                         % (results.get('%s/title' % args.label), results.get('before/title')))
         print('ROW_HIT=' + ('PASS' if not fails else 'FAIL'))
         for f in fails:
             print('  - ' + f)
