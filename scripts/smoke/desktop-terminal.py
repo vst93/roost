@@ -221,16 +221,30 @@ class Probe:
         So the row is chosen by *how much of the title the line carries*, which
         is the question a person answers by looking at it: the title's own
         characters plus its ASCII words, read with the Chinese model as well.
-        The sidebar's width is the crop, because the same title also appears in
-        the pane to the right and a press there opens nothing.
+
+        The sidebar is **cropped before OCR**, and that is not a detail: on the
+        run before this one the full-window reading merged the sidebar row with
+        right-pane text that happened to sit on the same baseline, so the line
+        box spanned x=65..1221 and its centre — the press — landed at x=643, in
+        the right-hand pane (measured, docs/M251-U17.md §3). The window opened
+        the new-chat face and the probe then failed one step later looking for
+        prose. Cropping is what makes the box belong to the row; the clamp below
+        keeps a press inside the sidebar even if a line still spills over.
         """
         wid = run(['xdotool', 'search', '--onlyvisible', '--name', '^roost$'], check=False).split()
         if not wid:
             return False
         path = self.out / 'find-row.png'
         run(['import', '-window', wid[0], str(path)], timeout=30)
+        sidebar = self.out / 'find-row.sidebar.png'
+        # `386x+0+0` and not `386x100%`: ImageMagick reads `100%` as a
+        # percentage of the *width* here and returns the whole frame, which is
+        # the bug this crop exists to remove (measured: the no-op crop came back
+        # 1280x1000 and the line box spanned the window again).
+        run(['convert', str(path), '-crop', '%dx+0+0' % sidebar_width, '+repage',
+             str(sidebar)], timeout=30)
         big = self.out / 'find-row.ocr.png'
-        run(['convert', str(path), '-resize', '250%', str(big)], timeout=30)
+        run(['convert', str(sidebar), '-resize', '250%', str(big)], timeout=30)
         raw = run(['tesseract', str(big), 'stdout', '-l', 'chi_sim+eng', '--psm', '6', 'tsv'],
                   timeout=90)
         lines = {}
@@ -249,17 +263,20 @@ class Probe:
         tokens = [w for w in re.split(r'[^A-Za-z0-9._-]+', title) if len(w) >= 4]
         best = None
         for line in lines.values():
-            if line['l'] / 2.5 > sidebar_width:
-                continue
             seen = ''.join(line['words']).replace(' ', '')
             score = sum(1 for c in wanted if c in seen) + 3 * sum(1 for t in tokens if t in seen)
             if best is None or score > best[0]:
                 best = (score, line)
-        need = max(6, len(wanted) // 2)
+        # A row of this list carries a title and, under it, an id and a path;
+        # the title's own characters are what separates a hit from a neighbour
+        # (measured: the metadata line scores 3 on its `/home/.../bili-fm` path).
+        need = max(4, len(wanted) // 2)
         if best is None or best[0] < need:
             return False
         line = best[1]
-        self.click(int((line['l'] + line['r']) / 2 / 2.5), int((line['t'] + line['b']) / 2 / 2.5))
+        x = int((line['l'] + line['r']) / 2 / 2.5)
+        y = int((line['t'] + line['b']) / 2 / 2.5)
+        self.click(min(x, sidebar_width - 8), y)
         return True
 
     def click_text(self, needle):
