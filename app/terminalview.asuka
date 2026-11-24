@@ -172,8 +172,24 @@ component TerminalView(connection: Connection, target: SessionTarget) {
     .stale => tr.terminalStale()
   }
 
+  // The terminal is the same reading column as the conversation
+  // (docs/DESIGN.md §3, `theme.columnWidth`). Before this the screen, its
+  // caption and the typing row ran the full width of the right pane, so
+  // pressing the terminal switch re-flowed the whole face: the 760-point
+  // column the person was reading snapped out to ~950 points of monospace
+  // (about 130 characters on one line, which no terminal program is laid out
+  // for) and the input box jumped 52 points wider than the composer directly
+  // above the switch. Same column, so the switch changes the *content* of the
+  // pane and not its geometry.
+  //
+  // The toolbar goes in the column too, unlike the transcript's, because here
+  // the toolbar is the terminal's own (back / pause / refresh / copy) and the
+  // typing row underneath is what a person types into; keeping the two on one
+  // axis is what makes the face read as one thing.
   Column {
     width: 100%
+    maxWidth: theme.columnWidth
+    alignSelf: .center
     grow: 1
     gap: theme.space12
     align: .start
