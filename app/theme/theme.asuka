@@ -219,7 +219,7 @@ pub struct Glass {
 pub let blackPalette = Palette(
   bg: #0B0B0C, panel: #111113, elevated: #17171A,
   hover: #1C1C20, selected: #232327, hairline: #26262B,
-  text: #EDEDEF, text2: #A0A0A8, text3: #6C6C74,
+  text: #EDEDEF, text2: #A0A0A8, text3: #8C8C94,
   accent: #EDEDEF, onAccent: #0B0B0C,
   working: #D9A441, blocked: #E06C75, done: #6BAF7B, unknown: #6C6C74,
 )
@@ -231,7 +231,7 @@ pub let blackPalette = Palette(
 pub let whitePalette = Palette(
   bg: #FFFFFF, panel: #F3F3F4, elevated: #EDEDEE,
   hover: #E9E9EB, selected: #E2E2E5, hairline: #DFDFE2,
-  text: #111111, text2: #5C5C63, text3: #84848B,
+  text: #111111, text2: #5C5C63, text3: #66666E,
   accent: #111111, onAccent: #FFFFFF,
   working: #B8791A, blocked: #C0392B, done: #2E7D4F, unknown: #84848B,
 )
@@ -240,7 +240,7 @@ pub let whitePalette = Palette(
 pub let grayPalette = Palette(
   bg: #2E2E32, panel: #35353A, elevated: #3D3D42,
   hover: #3A3A3F, selected: #43434A, hairline: #4A4A50,
-  text: #F2F2F5, text2: #C6C6CD, text3: #9A9AA2,
+  text: #F2F2F5, text2: #C6C6CD, text3: #ACACB4,
   accent: #F2F2F5, onAccent: #2E2E32,
   working: #E5B25A, blocked: #FF8A93, done: #86C994, unknown: #9A9AA2,
 )
@@ -534,6 +534,56 @@ fn byteAt(h: string, i: int) -> float {
   return float(hi * 16 + lo)
 }
 
+// ---- the surfaces a word is actually painted on ----
+//
+// A glass layer is translucent, and `fill()` writes its body as
+// `tint.opacity(alpha)`: the colour behind the layer is part of the colour the
+// reader sees. Measuring a palette's tint against another palette's tint holds
+// a floor for a surface that is nowhere on the screen — a card sits on the pane
+// and the pane sits on the page, so a card's colour is `elevated` at 0.50 over
+// (`panel` at 0.62 over `bg`).
+//
+// The three readers below compose byte by byte through `byteAt` and `channel`,
+// the same two helpers `luminance` uses, so an edit to a layer's alpha or to a
+// palette's surfaces moves the reading with it. None of these numbers is copied
+// into a test: the assertion and the window read the same arithmetic.
+
+/// One channel of L1's body: the pane's own tint over the page.
+fn paneByte(p: Palette, i: int) -> float {
+  return byteAt(p.panel.hex(), i) * paneLayer.alpha + byteAt(p.bg.hex(), i) * (1.0 - paneLayer.alpha)
+}
+
+/// One channel of L2's body — the card a row's path and timestamp are drawn on.
+fn cardByte(p: Palette, i: int) -> float {
+  return byteAt(p.elevated.hex(), i) * cardLayer.alpha + paneByte(p, i) * (1.0 - cardLayer.alpha)
+}
+
+/// One channel of L3's body — the open row. It is the brightest surface a word
+/// sits on in the black theme and the darkest in the white one, so it is the
+/// worst case in both directions and the one the floor is measured on.
+fn chosenByte(p: Palette, i: int) -> float {
+  return byteAt(p.selected.hex(), i) * liquidLayer.alpha + paneByte(p, i) * (1.0 - liquidLayer.alpha)
+}
+
+fn lumChannels(c1: float, c3: float, c5: float) -> float {
+  return 0.2126 * channel(c1) + 0.7152 * channel(c3) + 0.0722 * channel(c5)
+}
+
+/// The luminance of the card surface as composited on this palette.
+pub fn lumCard(p: Palette) -> float = lumChannels(cardByte(p, 1), cardByte(p, 3), cardByte(p, 5))
+
+/// The luminance of the open row as composited on this palette.
+pub fn lumChosen(p: Palette) -> float = lumChannels(chosenByte(p, 1), chosenByte(p, 3), chosenByte(p, 5))
+
+/// `contrast()`, against a surface given as a luminance: a composite is bytes,
+/// not a `Color`, so the same formula takes the number instead of the colour.
+pub fn ratioTo(text: Color, surface: float) -> float {
+  let lt = luminance(text)
+  let hi = if lt > surface { lt } else { surface }
+  let lo = if lt > surface { surface } else { lt }
+  return (hi + 0.05) / (lo + 0.05)
+}
+
 // ---- tests ----
 
 test "the chat's own body copy is readable on all three palettes" {
@@ -648,6 +698,33 @@ test "the contract's contrast columns hold for all three themes" {
     let meta = contrast(p.text2, p.bg)
     if body < 7.0 { throw Error("body copy is {body}:1, below 7:1") }
     if meta < 4.5 { throw Error("metadata is {meta}:1, below 4.5:1") }
+  }
+}
+
+test "meta copy clears the secondary floor on the glass it is drawn on" {
+  // The defect this holds shut: the contrast columns were measured against
+  // `bg` — the page — and nothing is written on the page. A row's path and its
+  // timestamp sit on the card's gradient, and on the open row they sit on L3's;
+  // both are translucent, so the real colour is a composite. The third text
+  // step — the faintest one, used for exactly those two lines — had no
+  // assertion at all, and it measured 3.2:1 on the white theme's card: under
+  // WCAG's 4.5:1 for text this size, and the reason "I can barely read the
+  // path" was a thing a person could say about a row they had just clicked.
+  for p in [blackPalette, whitePalette, grayPalette] {
+    let surfaces: [float] = [lumCard(p), lumChosen(p)]
+    for surface in surfaces {
+      let body = ratioTo(p.text, surface)
+      let meta = ratioTo(p.text2, surface)
+      let faint = ratioTo(p.text3, surface)
+      if body < 7.0 { throw Error("body copy is {body}:1 on the glass, below 7:1") }
+      if meta < 4.5 { throw Error("metadata is {meta}:1 on the glass, below 4.5:1") }
+      if faint < 4.5 { throw Error("the faintest step is {faint}:1 on the glass, below 4.5:1") }
+      // Three steps, three readability levels: raising the third one must not
+      // turn it into a second copy of the second.
+      if !(body > meta && meta > faint) {
+        throw Error("the text steps are {body} / {meta} / {faint}, not three levels in order")
+      }
+    }
   }
 }
 
