@@ -35,57 +35,73 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 ink = import_module('desktop-type-ink')
 
-# The window is 1280 wide and the sidebar is a fixed 340-point column, so the
-# pane starts at 340 and ends at the window's own edge. One point of slack on
-# the left for the pane's rim.
-PANE_LEFT = 342
+# The window is 1280 wide; the sidebar takes the first 386 points and the pane's
+# content ends at 1250 (the scrollbar owns the rest). Both numbers are read off
+# the screen, not off the source: the pane's own rim is the one vertical edge
+# that appears in ~690 rows of *both* builds (before and after), and it is at
+# 385/386; the scrollbar's edge at 1250/1251 likewise. A guess here would put
+# the "centre" of the pane in the wrong place and call a centred column off.
+PANE_LEFT = 386
+PANE_RIGHT = 1250
 
 
 def window_height(shot):
     return Image.open(shot).height
 
 
-def surfaces(shot, region, floor=6):
-    """Every long run of "not this row's background", one entry per row.
+def field(shot, floor=6, min_run=200):
+    """The composer's field: the longest run of "not this row's background".
 
-    The background of a row is the colour most of that row is: the pane is a
-    glass gradient, so a fixed colour would call one end of a row background and
-    the other end ink. A run has to be contiguous — glyphs are many short runs,
-    a surface is one long one.
+    The field is the widest surface in the pane and it belongs to the reading
+    column (DESIGN §3: the composer is part of the column), so its two edges
+    *are* the column's edges. Two details matter and each was wrong once:
+
+    * the background of a row is read from the pane's own left margin
+      (`PANE_LEFT + 4`), not from the row's mode — the field covers most of the
+      row, so the mode of the row is the field itself and every run vanishes;
+    * only the composer's band is searched (`H-190 .. H-60`). The window also
+      draws full-pane lines near its bottom edge (a status hairline at y≈870),
+      and those are wider than any column and belong to no column.
     """
     img = Image.open(shot).convert('RGB')
-    x0, y0, x1, y1 = region
-    x1 = min(x1, img.width)
-    y1 = min(y1, img.height)
-    out = []
-    for y in range(y0, y1):
-        row = [img.getpixel((x, y)) for x in range(x0, x1)]
-        if not row:
-            continue
-        modal = Counter(row).most_common(1)[0][0]
-        best, start = None, None
-        for i, px in enumerate(row + [modal]):
-            far = (max(abs(px[0] - modal[0]), abs(px[1] - modal[1]),
-                       abs(px[2] - modal[2])) > floor)
+    best = None
+    for y in range(img.height - 190, img.height - 60):
+        bg = img.getpixel((PANE_LEFT + 4, y))
+        row = [img.getpixel((x, y)) for x in range(PANE_LEFT, PANE_RIGHT)]
+        start = None
+        for i, px in enumerate(row + [bg]):
+            far = (max(abs(px[0] - bg[0]), abs(px[1] - bg[1]),
+                       abs(px[2] - bg[2])) > floor)
             if far and start is None:
                 start = i
             elif not far and start is not None:
-                if best is None or i - start > best[1] - best[0]:
-                    best = (start, i)
+                if i - start > min_run and (best is None or i - start > best[3]):
+                    best = (y, start + PANE_LEFT, i + PANE_LEFT, i - start)
                 start = None
-        if best is not None and best[1] - best[0] > 40:
-            out.append({'y': y, 'left': x0 + best[0], 'right': x0 + best[1],
-                        'width': best[1] - best[0]})
-    return out
+    return best
 
 
-def widest(shot, region, floor=6):
-    """The widest surface, as the row that has the longest run."""
-    runs = surfaces(shot, region, floor)
-    if not runs:
+def prose_left(shot, floor=40):
+    """Where the transcript's text starts: the median first-ink column.
+
+    A second, independent reading of the same column: the field could in
+    principle be narrowed by its own style, while the prose is the body of the
+    transcript. Every line of prose is left-aligned on the column's padding, so
+    the median leftmost ink over a band of lines is the column's left edge.
+    """
+    img = Image.open(shot).convert('RGB')
+    lefts = []
+    for y in range(img.height // 3, img.height // 2):
+        bg = img.getpixel((PANE_LEFT + 4, y))
+        for x in range(PANE_LEFT, PANE_RIGHT):
+            px = img.getpixel((x, y))
+            if max(abs(px[0] - bg[0]), abs(px[1] - bg[1]), abs(px[2] - bg[2])) > floor:
+                lefts.append(x)
+                break
+    if not lefts:
         return None
-    runs.sort(key=lambda r: r['width'], reverse=True)
-    return runs[0]
+    lefts.sort()
+    return lefts[len(lefts) // 2]
 
 
 def ocr(probe, shot, box, tag):
@@ -199,24 +215,27 @@ def one(args, label, binary, theme):
         # The toolbar (back / refresh / terminal) belongs to the window and sits
         # at the pane's own edge, so the reading starts under it; the last rows
         # hold the composer, which is part of the column.
-        top = 40
-        found = widest(shot, (PANE_LEFT, top, 1279, height - 2))
+        found = field(shot)
         if found is None:
             raise SystemExit('%s: no surface in the pane read at all' % label)
+        y, left, right, width = found
+        found = {'y': y, 'left': left, 'right': right, 'width': width}
+        prose = prose_left(shot)
         # The composer's placeholder is the check that the column did not push
         # the composer out of the window. `Probe.words` stops at y 620 by design
         # (it reads the pane's two sentences), so the bottom band is read here.
-        bottom = ocr(probe, shot, (PANE_LEFT, 700, 1279, height - 2), label + '-' + theme)
+        bottom = ocr(probe, shot, (PANE_LEFT, 700, PANE_RIGHT, height - 2), label + '-' + theme)
         composer = [w for w in bottom if ink.norm(w) in ('message', 'send')]
-        reading = {'theme': theme, 'surface': found, 'pane_left': PANE_LEFT,
+        reading = {'theme': theme, 'field': found, 'pane': [PANE_LEFT, PANE_RIGHT],
                    'window': [Image.open(shot).width, height],
                    'width': found['width'], 'left': found['left'],
                    'right': found['right'],
                    'centre': found['left'] + found['width'] // 2,
+                   'prose_left': prose,
                    'composer': len(composer) >= 2, 'composer_words': composer[:6]}
-        print('%s %-10s surface %d..%d w=%d at y=%d  composer=%s'
+        print('%s %-7s field %d..%d w=%d at y=%d  prose_left=%s  composer=%s'
               % (theme, label, reading['left'], reading['right'], reading['width'],
-                 found['y'], reading['composer_words']), flush=True)
+                 found['y'], prose, reading['composer_words']), flush=True)
         return reading
     finally:
         probe.stop()
@@ -245,29 +264,41 @@ def main():
             before = one(args, 'before', args.before, theme)
             results['before-' + theme] = before
 
+        centre_of_pane = (PANE_LEFT + PANE_RIGHT) // 2
+
         if abs(after['width'] - again['width']) > 2:
             problems.append('%s: the control run is %d wide against %d — the display is moving'
                             % (theme, again['width'], after['width']))
-        if not 700 <= after['width'] <= 790:
-            problems.append('%s: the widest surface is %d points — not the 760 column'
+        if not 740 <= after['width'] <= 780:
+            problems.append('%s: the column reads %d points — not the 760 it declares'
                             % (theme, after['width']))
-        if after['left'] - PANE_LEFT < 60:
-            problems.append('%s: the column starts %d points from the pane edge — it is not centred'
-                            % (theme, after['left'] - PANE_LEFT))
-        centre_of_pane = (PANE_LEFT + after['window'][0]) // 2
-        if abs(after['centre'] - centre_of_pane) > 25:
-            problems.append('%s: the surface centres on %d against the pane\'s %d'
+        if abs(after['centre'] - centre_of_pane) > 6:
+            problems.append('%s: the column centres on %d against the pane\'s %d'
                             % (theme, after['centre'], centre_of_pane))
+        left_margin = after['left'] - PANE_LEFT
+        right_margin = PANE_RIGHT - after['right']
+        if left_margin < 40 or abs(left_margin - right_margin) > 6:
+            problems.append('%s: margins are %d / %d — the column is not centred with room to spare'
+                            % (theme, left_margin, right_margin))
+        if after['prose_left'] is None:
+            problems.append('%s: no prose on the screen to read a left edge from' % theme)
+        elif after['prose_left'] - PANE_LEFT < 40:
+            problems.append('%s: prose starts %d points from the pane edge — the body is not in '
+                            'the column' % (theme, after['prose_left'] - PANE_LEFT))
         if not after['composer']:
             problems.append('%s: the composer\'s own words are not on the screen' % theme)
         if before is not None:
-            if before['width'] <= 860:
+            if before['width'] < 800:
                 problems.append('%s: the parent build reads %d wide — it was already a column, '
                                 'so this probe is not measuring the change'
                                 % (theme, before['width']))
-            if before['left'] - PANE_LEFT > 60:
-                problems.append('%s: the parent build already had %d points of margin'
-                                % (theme, before['left'] - PANE_LEFT))
+            if before['width'] - after['width'] < 50:
+                problems.append('%s: the parent is only %d points wider than the column — '
+                                'the change is smaller than the column it adds'
+                                % (theme, before['width'] - after['width']))
+            if abs(before['prose_left'] - after['prose_left']) < 20:
+                problems.append('%s: prose did not move (%d → %d) — the body is not in the column'
+                                % (theme, before['prose_left'], after['prose_left']))
 
     (args.output / 'readings.json').write_text(json.dumps(results, indent=2) + '\n')
     if problems:
@@ -276,8 +307,8 @@ def main():
             print('  - ' + p)
         sys.exit(1)
     suffix = '' if args.before else ' (no parent build: report only)'
-    print('DESKTOP_COLUMN=PASS (760 column, centred, composer in the window, '
-          'control quiet)%s' % suffix)
+    print('DESKTOP_COLUMN=PASS (760-point column, centred in the pane, prose and '
+          'composer inside it, control quiet)%s' % suffix)
 
 
 if __name__ == '__main__':
