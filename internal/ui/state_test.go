@@ -104,7 +104,29 @@ func blockAround(src string, at int) string {
 	clean := func(s string) string {
 		return regexp.MustCompile(`"[^"\n]*"`).ReplaceAllString(s, `""`)
 	}
-	start := strings.LastIndex(src[:at], "{")
+	// The innermost block that *contains* `at`, not the nearest `{` before it.
+	// The two are not the same once a prop can hold an inline block: GlyphLabel
+	// writes `style: [theme.tap, if prominent { theme.liquid }]` and then
+	// `role: .button`, and "the nearest `{`" is the `if`'s — a four-token
+	// expression that cannot contain `theme.tap`, so the gate failed on the one
+	// control that had always had it (measured: the same failure on the commit
+	// before this round, so it was the gate's reading and not the window's
+	// defect). Scanning from the top with a stack picks the enclosing element.
+	start := -1
+	var stack []int
+	for i := 0; i < len(src) && i < at; i++ {
+		switch src[i] {
+		case '{':
+			stack = append(stack, i)
+		case '}':
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+			}
+		}
+	}
+	if len(stack) > 0 {
+		start = stack[len(stack)-1]
+	}
 	if start < 0 {
 		return ""
 	}
