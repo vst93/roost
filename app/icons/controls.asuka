@@ -52,6 +52,11 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
   prop hit: float = 44
   prop tint: Color = .label
   prop textTint: Color = .label
+  // The word's own face, for the rows whose word is not UI copy: a tool's name
+  // is the tool's own vocabulary, so it is set in the same monospace as the
+  // output it opens (docs/DESIGN.md §4). The default is the window's UI step, so
+  // every call site that says nothing still reads like the rest of the chrome.
+  prop font: Font = theme.uiFont()
   prop prominent: bool = false
   prop disabled: bool = false
   event press
@@ -100,7 +105,7 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
       align: .center
       gap: theme.space8
       Glyph(icon) { size: size; tint: glyphTint }
-      Text(text) { font: if prominent { theme.uiStrongFont() } else { theme.uiFont() }; color: wordTint }
+      Text(text) { font: if prominent { theme.uiStrongFont() } else { font }; color: wordTint }
     }
     on press { if !disabled { emit press } }
   }

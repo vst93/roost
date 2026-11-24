@@ -177,21 +177,31 @@ component TranscriptRow(e: TranscriptEvent) {
         // The chevron is the whole affordance: the word beside it is the tool's
         // own name, so the row reads "▸ terminal" as a glyph and a name rather
         // than as two characters that happen to look like one.
+        //
+        // The name is the tool's own word, so it is set like the tool's own
+        // output: monospaced, in the faintest step (docs/DESIGN.md §4, "工具行：
+        // 等宽 12 text3"). Folded and unfolded, one thing reads one way.
         icons.GlyphLabel(if expanded { icons.chevronDown } else { icons.chevronRight }, name) {
           size: 18
           hit: 48
-          tint: theme.palette.text2
-          textTint: theme.palette.text
+          font: theme.monoFont()
+          tint: theme.palette.text3
+          textTint: theme.palette.text3
           on press { expanded = !expanded }
         }
-        Text(speakerLabel(e.type)) { color: theme.palette.text2; font: theme.uiFont() }
+        Text(speakerLabel(e.type)) { color: theme.palette.text2; font: theme.metaFont() }
       }
       if expanded { SourceBlock(e.text, name) }
     } else {
       Row {
         width: 100%
         align: .center
-        Text(speakerLabel(e.type)) { grow: 1; font: theme.bodyStrongFont(); color: theme.palette.text }
+        // The speaker line names the paragraph, it is not part of it: 11pt grey
+        // (docs/DESIGN.md §4). It used to be 15pt semibold in the body's own
+        // colour — the label shouted exactly as loud as the sentence under it,
+        // so a conversation read as an even wall of bold text and V1's three
+        // steps collapsed to one on the one screen that matters most.
+        Text(speakerLabel(e.type)) { grow: 1; font: theme.metaFont(); color: theme.palette.text2 }
         if prose {
           icons.GlyphLabel(if source { icons.chevronRight } else { icons.chevronDown }, if source { tr.formatted() } else { tr.raw() }) {
             size: 16
