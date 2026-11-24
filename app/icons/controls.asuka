@@ -65,10 +65,6 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
   // the disabled primary is the `hover` fill with a `text3` glyph).
   let glyphTint: Color = if disabled { theme.palette.text3 } else if prominent { Color.onAccent } else { tint }
   let wordTint: Color = if disabled { theme.palette.text3 } else if prominent { Color.onAccent } else { textTint }
-  // The fill: the accent layer while it works, the quiet layer while it does
-  // not. Spelled as three whole lists rather than a branch inside one — a style
-  // list's branch holds styles, not a choice between two of them.
-  let fill: [Style] = if !prominent { [theme.tap] } else if disabled { [theme.tap, theme.offPrimary] } else { [theme.tap, theme.liquid] }
   View {
     // The three interaction states, from the one place that has them
     // (app/theme's `tap`): hover, press and a keyboard focus ring. Before this,
@@ -81,7 +77,10 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
     // layer paints a gradient — an `accent` background under it would be paint
     // nobody sees. This is the one shape all eight primary buttons in the
     // window come from, so the layer has exactly one owner.
-    style: fill
+    // The fill: the accent layer while it works, the quiet layer while it does
+    // not. One `if` chain over whole style lists — a list's branch holds styles,
+    // not a choice between two of them.
+    style: if !prominent { [theme.tap] } else if disabled { [theme.tap, theme.offPrimary] } else { [theme.tap, theme.liquid] }
     // A primary action is the pill the design gives chips and buttons; a plain
     // glyph-and-word row keeps its own 8-point corner.
     radius: if prominent { 999 } else { 8 }
