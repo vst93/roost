@@ -508,7 +508,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
     sending = ""
   }
 
-  Column {
+  Row {
     // `tap` for the three interaction states, `card` for the glass, `chosen` for
     // the fourth state when this is the open row. Order matters and is the one
     // the style docs give: a later entry wins a prop both set, and the variants
@@ -516,10 +516,33 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
     // gradient are what the row looks like when nothing is happening to it.
     style: [theme.tap, theme.card, if chosen { theme.chosen }]
     width: 100%
-    align: .start
-    gap: theme.space4
-    padding: theme.space16
-    Button(if s.title.isEmpty() { tr.untitled() } else { s.title }) {
+    // The cross axis is left at its default (`.stretch`) on purpose: the rule
+    // below is the row's full height, which is what makes it read as a margin
+    // mark rather than a chip beside the title.
+    //
+    // The design's selected row is `selected` **plus a 2px accent bar down its
+    // leading edge** (docs/DESIGN.md §4). It was the one thing the round that
+    // introduced `chosen` (docs/M237-U3.md §4.4) deferred, and without it the
+    // open row differed from a hovered one only by a fill step — in a list of
+    // similarly-titled rows, "which of these am I reading" was a shade.
+    //
+    // It is 2 points wide in **every** state and only changes colour, for the
+    // reason `theme.tap` declares `border: 1` at `.clear`: a bar that appeared
+    // when the row was picked would shift everything inside it two points to the
+    // right, which reads as the row flinching rather than as the row being
+    // chosen.
+    View {
+      width: 2
+      radius: 1
+      background: if chosen { theme.palette.accent } else { .clear }
+    }
+    Column {
+      width: 100%
+      grow: 1
+      align: .start
+      gap: theme.space4
+      padding: theme.space16
+      Button(if s.title.isEmpty() { tr.untitled() } else { s.title }) {
       // The row's own title leads it: 15 semibold, one step above the metadata
       // under it (12) and the faint line below that (11). It was the platform's
       // default, which on Linux is the interface font at 11 — the same size as
@@ -625,6 +648,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
       // Nothing to show is nothing to draw: a placeholder date would be a
       // timestamp the adapter never gave.
       if let at = s.updated_at { Text(at) { grow: 1; lines: 1; color: theme.palette.text3; font: theme.uiFont() } }
+      }
     }
   }
 }
