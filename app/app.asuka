@@ -1445,6 +1445,14 @@ component Roost {
         on press { showSettings = !showSettings }
       }
     }
+    // The header's own rule (docs/DESIGN.md §4: the header ends in a 1px
+    // `hairline`). Before this the title row and the glass below it were
+    // separated by 16 points of background and nothing else, so the two panes
+    // read as floating in the window rather than as the area under a title.
+    //
+    // It is inside the window's 24-point padding, so it spans the panes' own
+    // edges instead of the window's: the rule lines up with what it separates.
+    View { width: 100%; height: 1; background: theme.palette.hairline }
     if showSettings {
       views.SettingsPane(doc, source: loaded.source, problem: loaded.problem) {
         // The Hermes group's Test runs the same read the Hermes section runs,
