@@ -208,6 +208,60 @@ class Probe:
         (self.out / (name + '.words.json')).write_text(json.dumps(words, indent=2))
         return words
 
+    def click_row(self, title, sidebar_width=386):
+        """Press the sidebar row that carries `title`, read the way a person reads it.
+
+        The row's title is the pane's own terminal title. On this machine that
+        title is Chinese with an ASCII tail ("优化… | bili-fm"), and the English
+        model reads the Chinese half as noise (measured: "TEAERs fd YERE"), so a
+        probe that only looks for an English word never finds a row that is on
+        screen — four scrolls and a red result while the row sat at y≈840 the
+        whole time (docs/M251-U17.md §3).
+
+        So the row is chosen by *how much of the title the line carries*, which
+        is the question a person answers by looking at it: the title's own
+        characters plus its ASCII words, read with the Chinese model as well.
+        The sidebar's width is the crop, because the same title also appears in
+        the pane to the right and a press there opens nothing.
+        """
+        wid = run(['xdotool', 'search', '--onlyvisible', '--name', '^roost$'], check=False).split()
+        if not wid:
+            return False
+        path = self.out / 'find-row.png'
+        run(['import', '-window', wid[0], str(path)], timeout=30)
+        big = self.out / 'find-row.ocr.png'
+        run(['convert', str(path), '-resize', '250%', str(big)], timeout=30)
+        raw = run(['tesseract', str(big), 'stdout', '-l', 'chi_sim+eng', '--psm', '6', 'tsv'],
+                  timeout=90)
+        lines = {}
+        for row in csv.DictReader(io.StringIO(raw), delimiter='\t', quoting=csv.QUOTE_NONE):
+            text = (row.get('text') or '').strip()
+            if not text or not row.get('left'):
+                continue
+            key = (row.get('block_num'), row.get('par_num'), row.get('line_num'))
+            left, top = int(row['left']), int(row['top'])
+            right, bottom = left + int(row['width']), top + int(row['height'])
+            line = lines.setdefault(key, {'words': [], 'l': left, 't': top, 'r': right, 'b': bottom})
+            line['words'].append(text)
+            line['l'], line['t'] = min(line['l'], left), min(line['t'], top)
+            line['r'], line['b'] = max(line['r'], right), max(line['b'], bottom)
+        wanted = [c for c in title if '\u4e00' <= c <= '\u9fff']
+        tokens = [w for w in re.split(r'[^A-Za-z0-9._-]+', title) if len(w) >= 4]
+        best = None
+        for line in lines.values():
+            if line['l'] / 2.5 > sidebar_width:
+                continue
+            seen = ''.join(line['words']).replace(' ', '')
+            score = sum(1 for c in wanted if c in seen) + 3 * sum(1 for t in tokens if t in seen)
+            if best is None or score > best[0]:
+                best = (score, line)
+        need = max(6, len(wanted) // 2)
+        if best is None or best[0] < need:
+            return False
+        line = best[1]
+        self.click(int((line['l'] + line['r']) / 2 / 2.5), int((line['t'] + line['b']) / 2 / 2.5))
+        return True
+
     def click_text(self, needle):
         """Press the first word that starts with `needle`, wherever it is."""
         words = self.ocr_words('find-' + re.sub(r'\W+', '', needle)[:20])
@@ -406,14 +460,11 @@ def main():
         # Look for the row with the sidebar scrolled, not with a taller window:
         # see `Probe.scroll_sidebar` for the two rounds that paid for this.
         opened = False
-        for word in sorted(candidates, key=len, reverse=True):
-            for _ in range(4):
-                if probe.click_text(word):
-                    opened = True
-                    break
-                probe.scroll_sidebar()
-            if opened:
+        for _ in range(4):
+            if probe.click_row(title):
+                opened = True
                 break
+            probe.scroll_sidebar()
         if not opened:
             probe.fail('the session row can be opened',
                        'no row for %r in %r after 4 scrolls' % (title, candidates))
@@ -539,9 +590,10 @@ def main():
             if not placed:
                 probe.fail('the window is up on the %s theme' % theme_id,
                            (out / ('window-' + theme_id + '.log')).read_text()[-800:])
-            for word in sorted(candidates, key=len, reverse=True):
-                if probe.click_text(word):
+            for _ in range(4):
+                if probe.click_row(title):
                     break
+                probe.scroll_sidebar()
             time.sleep(2.5)
             probe.click_text('Terminal')
             time.sleep(2)
