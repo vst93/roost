@@ -27,7 +27,10 @@ scripts/smoke.
 """
 
 import argparse
+import csv
+import io
 import json
+import re
 import os
 import shutil
 import signal
@@ -125,39 +128,53 @@ class Probe:
         return Path(log).stem
 
 
-# The two regions the hierarchy is read in, in the 1300x900 window this probe
-# places: the right-hand pane's placeholder title, and the sidebar's rows.
-PANE = (380, 300, 900, 300)
-SIDEBAR = (0, 90, 360, 500)
+# What the probe measures: the ink height of the window's own title, read off the
+# OCR word box rather than out of a hand-measured region.
+#
+# It measures **one** thing, because pixels cannot carry the rest honestly:
+# Asuka's semantic fonts on GTK land within a few pixels of the steps that
+# replaced them (this round: `.largeTitle` ≈ 19px of ink, the 20-point step 14px),
+# so a pixel count of body copy would be a claim about font hinting. The *scale*
+# is gated where it can be read exactly — internal/ui/type_test.go refuses any
+# size outside 11/12/15/20/34 — and the four screenshots are for the eye. What is
+# left for this probe is the claim a screenshot can settle: the title row.
+TITLE_WORD = 'roost'
 
 
-def ink_rows(image, box):
-    """How tall the tallest run of text is in `box`, in pixels.
+def title_height(image):
+    """The tallest OCR box of the word the window titles itself with.
 
-    The background is the region's most common color; a row of the crop counts as
-    text when at least three pixels differ from it by more than the theme's own
-    contrast (a hairline is one pixel tall and one wide, a glyph is not). The
-    answer is the longest unbroken run of such rows: one line of the largest text
-    in the box, which is what "the title is bigger than the row" means.
+    The window manager's own titlebar says the same word, one row above, so the
+    answer is the tallest box: the app's own title is the larger of the two.
     """
-    crop = image.crop((box[0], box[1], box[0] + box[2], box[1] + box[3])).convert('RGB')
+    raw = run(['tesseract', str(image), 'stdout', '--psm', '11', 'tsv']).stdout
+    heights = []
+    for row in csv.DictReader(io.StringIO(raw), delimiter='\t', quoting=csv.QUOTE_NONE):
+        if row.get('level') != '5':
+            continue
+        if re.sub(r'\W', '', (row.get('text') or '')).lower() != TITLE_WORD:
+            continue
+        heights.append(int(row['height']))
+    return max(heights) if heights else 0
+
+
+def glyphs(image):
+    """How many glyph-sized blobs the window drew, to say "it drew" rather than
+    "it ran": a window that painted no text still produces a screenshot."""
+    crop = image.convert('L')
     pixels = crop.load()
     width, height = crop.size
-    counts = {}
-    for y in range(height):
+    count = 0
+    for y in range(0, height, 2):
+        run = 0
         for x in range(width):
-            counts[pixels[x, y]] = counts.get(pixels[x, y], 0) + 1
-    background = max(counts, key=counts.get)
-    rows = []
-    for y in range(height):
-        differing = sum(1 for x in range(width)
-                        if sum(abs(pixels[x, y][i] - background[i]) for i in range(3)) > 90)
-        rows.append(differing >= 3)
-    best = current = 0
-    for row in rows:
-        current = current + 1 if row else 0
-        best = max(best, current)
-    return best
+            if pixels[x, y] < 128:
+                run += 1
+            else:
+                if 1 <= run <= 40:
+                    count += 1
+                run = 0
+    return count
 
 
 def main():
@@ -194,12 +211,12 @@ def main():
             if binary is None:
                 continue
             for theme in ('black', 'white'):
-                name = '%s-%s-%s' % (label, theme, 'window')
+                name = '%s-%s-window' % (label, theme)
                 with Window(probe, binary, theme, name) as window:
                     image = window.shot()
                     with Image.open(image) as opened:
-                        results['%s/%s/pane' % (label, theme)] = ink_rows(opened, PANE)
-                        results['%s/%s/sidebar' % (label, theme)] = ink_rows(opened, SIDEBAR)
+                        results['%s/%s/title' % (label, theme)] = title_height(image)
+                        results['%s/%s/glyphs' % (label, theme)] = glyphs(opened)
                 print('%s %s: %s' % (label, theme, image), flush=True)
     finally:
         openbox.terminate()
@@ -212,25 +229,29 @@ def main():
 
     problems = []
     for theme in ('black', 'white'):
-        pane = results.get('after/%s/pane' % theme)
-        sidebar = results.get('after/%s/sidebar' % theme)
-        if not pane or not sidebar:
-            problems.append('the %s window drew no text in one of the two regions' % theme)
+        for label in ('after', 'before'):
+            drawn = results.get('%s/%s/glyphs' % (label, theme))
+            if drawn is None:
+                continue
+            if drawn < 200:
+                problems.append('%s/%s: the window drew %s glyph-sized marks; it painted no text'
+                                % (label, theme, drawn))
+        title = results.get('after/%s/title' % theme)
+        if not title:
+            problems.append('%s: the title row carries no text' % theme)
             continue
-        # The hierarchy: the pane's own title is taller than a row's line.
-        if pane <= sidebar:
-            problems.append('%s: the pane title is %dpx, the sidebar line %dpx — no hierarchy'
-                            % (theme, pane, sidebar))
-        before = results.get('before/%s/pane' % theme)
-        if before:
-            if pane <= before:
-                problems.append('%s: the pane title was %dpx before and %dpx now'
-                                % (theme, before, pane))
+        before = results.get('before/%s/title' % theme)
+        if before and title > before:
+            problems.append('%s: the title is %dpx tall, was %dpx — it came off a semantic font '
+                            "and onto the 20-point step, so it may not grow" % (theme, title, before))
     if problems:
         for problem in problems:
             print('FAIL ' + problem, file=sys.stderr)
         raise SystemExit(1)
-    print('PASS the pane title leads the sidebar line in both themes, and grew')
+    checks = sum(1 for key in results if key.endswith('/glyphs')) + 2
+    print('DESKTOP_TYPE=PASS (%d checks) title ink %s/%s before %s/%s; screenshots in %s'
+          % (checks, results.get('after/black/title'), results.get('after/white/title'),
+             results.get('before/black/title'), results.get('before/white/title'), probe.out))
 
 
 if __name__ == '__main__':
