@@ -516,6 +516,29 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
     // gradient are what the row looks like when nothing is happening to it.
     style: [theme.tap, theme.card, if chosen { theme.chosen }]
     width: 100%
+    // One press target, and it is the card.
+    //
+    // Until this round the card carried the three interaction states and the
+    // `chosen` glass — hover lit, press pressed, the open row was a different
+    // surface — while the only thing that opened it was a `Button` around the
+    // title (15 points tall text in a 48-point box). Everything else on the
+    // card was decoration: pressing the metadata line, the working directory,
+    // the timestamp or the empty space to their right did nothing. A surface
+    // that says "press me" in three states and answers presses in one
+    // rectangle is the "switching feels wrong" complaint in one row.
+    //
+    // The row is the button now: `role: .button` for the accessibility tree,
+    // `focusable` so the keyboard still tabs to it, `label:` so a screen reader
+    // reads the title, `minHeight: 48` so the *whole* target is the contract's
+    // 48 (not just the title), and `emit open()` here, in one place. The
+    // answer buttons inside (the approval labels) still take their own presses
+    // first — a nested pressable wins over its parent, which is what makes
+    // "answer without opening the conversation" possible.
+    role: .button
+    focusable: true
+    minHeight: 48
+    label: if s.title.isEmpty() { tr.untitled() } else { s.title }
+    on press { emit open() }
     // The cross axis is left at its default (`.stretch`) on purpose: the rule
     // below is the row's full height, which is what makes it read as a margin
     // mark rather than a chip beside the title.
@@ -542,14 +565,19 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
       align: .start
       gap: theme.space4
       padding: theme.space16
-      Button(if s.title.isEmpty() { tr.untitled() } else { s.title }) {
+      // The title is a `Text`, not the `Button` it was: the press belongs to
+      // the row (above), and a button inside a button is two tab stops for one
+      // action — the card's, which did nothing, and the title's, which did. It
+      // keeps the type it had and takes `lines: 1` like the metadata and the
+      // working directory under it, so a long title truncates instead of
+      // setting the row's height.
+      Text(if s.title.isEmpty() { tr.untitled() } else { s.title }) {
       // The row's own title leads it: 15 semibold, one step above the metadata
       // under it (12) and the faint line below that (11). It was the platform's
       // default, which on Linux is the interface font at 11 — the same size as
       // the timestamp two lines down.
       font: theme.bodyStrongFont()
-      minHeight: 48
-      on press { emit open() }
+      lines: 1
     }
     // The row's own mark, so a waiting row is recognisable after it scrolls
     // away from the header. It says the same thing the header says, in the one
