@@ -492,10 +492,10 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         align: .start
         gap: theme.space8
         Text(tr.failedTranscript()) { font: theme.bodyStrongFont(); color: theme.palette.blocked }
-        Text(readError) { color: theme.palette.text }
+        Text(readError) { font: theme.uiFont(); color: theme.palette.text }
       }
     } else if events == none {
-      Text(tr.loadingTranscript()) { color: theme.palette.text2 }
+      Text(tr.loadingTranscript()) { font: theme.bodyFont(); color: theme.palette.text2 }
     } else {
       Column {
         width: 100%
@@ -545,12 +545,12 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         // on the screen" and "nothing matched" are different facts, D0 rule 8) —
         // or, when nothing is being found, how much of the conversation this is.
         if chatfind.searchable(q) {
-          if findCount(rows, q) == 0 { Text(tr.findNothing()) { color: theme.palette.text2 } }
-          else { Text(tr.findMatches(count: "{findCount(rows, q)}", total: "{rows.count()}")) { color: theme.palette.text2 } }
+          if findCount(rows, q) == 0 { Text(tr.findNothing()) { font: theme.metaFont(); color: theme.palette.text2 } }
+          else { Text(tr.findMatches(count: "{findCount(rows, q)}", total: "{rows.count()}")) { font: theme.metaFont(); color: theme.palette.text2 } }
         } else {
-          Text(tr.transcriptCount(count: "{rows.count()}", agent: target.agent)) { color: theme.palette.text2 }
+          Text(tr.transcriptCount(count: "{rows.count()}", agent: target.agent)) { font: theme.metaFont(); color: theme.palette.text2 }
         }
-        if rows.isEmpty() && stream.pending.isEmpty() { Text(tr.emptyTranscript()) { color: theme.palette.text2 } }
+        if rows.isEmpty() && stream.pending.isEmpty() { Text(tr.emptyTranscript()) { font: theme.bodyFont(); color: theme.palette.text2 } }
         Scroll {
           ref: scroller
           width: 100%

@@ -87,7 +87,7 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
       align: .center
       gap: theme.space8
       Glyph(icon) { size: size; tint: if prominent { .onAccent } else { tint } }
-      Text(text) { color: if prominent { .onAccent } else { textTint } }
+      Text(text) { font: if prominent { theme.uiStrongFont() } else { theme.uiFont() }; color: if prominent { .onAccent } else { textTint } }
     }
     on press { if !disabled { emit press } }
   }

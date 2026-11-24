@@ -242,11 +242,11 @@ component TerminalView(connection: Connection, target: SessionTarget) {
         align: .start
         gap: theme.space8
         Text(tr.terminalFailed()) { font: theme.bodyStrongFont(); color: theme.palette.blocked }
-        Text(readError) { lines: 4; color: theme.palette.text }
+        Text(readError) { lines: 4; font: theme.uiFont(); color: theme.palette.text }
       }
     } else {
       if shown == none {
-        Text(tr.terminalLoading()) { color: theme.palette.text2 }
+        Text(tr.terminalLoading()) { font: theme.uiFont(); color: theme.palette.text2 }
       } else {
         Column {
           width: 100%
@@ -278,7 +278,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
           if drawn.text.isEmpty() {
             // An empty screen is an answer, not a failure: the program has
             // painted nothing yet. Saying so is better than a blank box.
-            Text(tr.terminalEmpty()) { color: theme.palette.text2 }
+            Text(tr.terminalEmpty()) { font: theme.uiFont(); color: theme.palette.text2 }
           } else {
             Scroll {
               ref: scroller

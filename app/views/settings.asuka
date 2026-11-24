@@ -347,7 +347,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
               catch { probe = .unreachable }
             }
           }
-          Text(line) { color: color; lines: 2; grow: 1 }
+          Text(line) { font: theme.uiFont(); color: color; lines: 2; grow: 1 }
         }
         if !command.isEmpty() { Fix(command) }
       }
@@ -412,7 +412,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
               hermesProbe = await hermesProber(hermesURL.trim(), hermesToken.trim())
             }
           }
-          Text(hermesLine) { color: hermesColor; lines: 2; grow: 1 }
+          Text(hermesLine) { font: theme.uiFont(); color: hermesColor; lines: 2; grow: 1 }
         }
         // The command-line check, kept beside the button: `roostd connect` is
         // the same question asked by the process that actually starts turns,
@@ -532,6 +532,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
         color: if !saveError.isEmpty() { theme.palette.blocked } else if saved { theme.palette.done } else { theme.palette.text2 }
         lines: 3
         grow: 1
+        font: theme.uiFont()
       }
     }
   }

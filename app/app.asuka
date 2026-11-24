@@ -290,7 +290,7 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
     if channels.count() > 1 {
       ChannelBar(channels, filter) { on pick(a) { filter = a } }
     }
-    if rows.isEmpty() { Text(tr.empty()) { color: theme.palette.text2 } }
+    if rows.isEmpty() { Text(tr.empty()) { font: theme.bodyFont(); color: theme.palette.text2 } }
     Column {
       width: 100%
       gap: theme.space8
@@ -1134,7 +1134,7 @@ component SessionPane {
     }
     // The hub: one sentence about where these rows come from, in both layouts —
     // a list with no such line is a list a person has to guess the source of.
-    Text(tr.subtitle()) { color: theme.palette.text2; lines: 3 }
+    Text(tr.subtitle()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
     Row {
       align: .center
       gap: theme.space8
@@ -1169,7 +1169,7 @@ component SessionPane {
     }
     if !searching {
       match page {
-        .pending => Text(tr.pending()) { color: theme.palette.text2 }
+        .pending => Text(tr.pending()) { font: theme.uiFont(); color: theme.palette.text2 }
         .failed(e) => Column {
           width: 100%
           align: .start
@@ -1182,7 +1182,7 @@ component SessionPane {
           grow: 1
           gap: theme.space12
           align: .start
-          Text(tr.connected(count: "{rows.count()}")) { color: theme.palette.text2 }
+          Text(tr.connected(count: "{rows.count()}")) { font: theme.metaFont(); color: theme.palette.text2 }
           match channels {
             .ready(agents) => SessionList(rows, channelsOf(rows: rows, agents: agents), requests.value ?? [], connection: connection, openId: openId) {
               on open(t) { emit open(t) }
@@ -1216,15 +1216,15 @@ component DeskPlaceholder {
         align: .start
         gap: theme.space8
         Text(tr.pickOne()) { font: theme.heroFont(); color: theme.palette.text }
-        Text(tr.pickOneHelp()) { color: theme.palette.text2; lines: 3 }
+        Text(tr.pickOneHelp()) { font: theme.bodyFont(); color: theme.palette.text2; lines: 3 }
       }
-      .pending => Text(tr.pending()) { color: theme.palette.text2 }
+      .pending => Text(tr.pending()) { font: theme.uiFont(); color: theme.palette.text2 }
       .failed(e) => Column {
         width: 100%
         align: .start
         gap: theme.space8
         Text(tr.offline()) { font: theme.bodyStrongFont(); color: theme.palette.blocked }
-        Text(e.message) { lines: 4; color: theme.palette.text }
+        Text(e.message) { lines: 4; font: theme.uiFont(); color: theme.palette.text }
         Text(tr.fixHint()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
       }
     }
@@ -1436,7 +1436,7 @@ component Roost {
       // `shrink: 0` and one line: "Hub" is two words on a narrow window, and a
       // wrapped label pushes the Settings control onto a second line (measured:
       // the header row grew to two rows and every pane below moved up 7 points).
-      Text(tr.channel()) { shrink: 0; lines: 1; color: theme.palette.text2 }
+      Text(tr.channel()) { shrink: 0; lines: 1; font: theme.metaFont(); color: theme.palette.text2 }
       icons.GlyphLabel(icons.settings, tr.settingsTitle()) {
         shrink: 0
         hit: 48

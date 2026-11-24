@@ -26,7 +26,7 @@
 | `panel` | `#111113` | `#FAFAFA` | 侧栏 / 面板 |
 | `elevated` | `#17171A` | `#F2F2F2` | composer、代码块、卡片 |
 | `hover` | `#1C1C20` | `#EFEFEF` | 行 hover |
-| `selected` | `#232327` | `#E8E8E8` | 选中行 |
+| `selected` | `#232327` | `#E8E8E8` | 选中行的 L3 玻璃底（`theme.chosen` 从 `selected` 混出，M238-U4） |
 | `hairline` | `#26262B` | `#E6E6E6` | 1px 分隔线 / 边框 |
 | `text` | `#EDEDEF` | `#111111` | 正文 |
 | `text2` | `#A0A0A8` | `#5C5C63` | 次级（元信息） |
@@ -64,21 +64,23 @@
 
 ## 4. 组件
 
-**会话行（52px，padding 8/12）**
-- 第一行：标题 13px/600，单行省略；右侧状态点 6px 圆（`working/blocked/done/unknown`）。
+**会话行（min-height 52，padding 8/12）**
+- 第一行：标题 15px/600（`theme.bodyStrongFont()`，M235-U1），单行省略；右侧状态点 6px 圆（`working/blocked/done/unknown`）。
 - 第二行：`source · 相对时间 · message_count` 11px `text2`，等宽可选。
-- hover → `hover`；选中 → `selected` + 左侧 2px `accent` 竖条（圆角 1）。
+- hover → `hover`；选中 → **L3 液态玻璃底**（`theme.chosen`，由 `selected` 混出）+ 左侧 2px `accent` 竖条（`accent` 色、随行高，M238-U4 / M239-U5）。
+- 竖条**任何状态都占位**，只换颜色：只在选中时出现的竖条会让整行内容在选中瞬间右移 2 点。
 - **不要**用卡片/描边包裹每一行。
 
 **header**
-- 左：会话标题 13px/500 单行省略；右侧 `194 sessions` 11px `text2` + `Refresh` 图标按钮（28×28，hover 才出现底色）。
+- 左：会话标题 20px/600（`theme.titleFont()`）单行省略；右侧 `194 sessions` 11px `text2` + `Refresh` 图标按钮（28×28，hover 才出现底色）。
 - 底部 1px hairline。
 
 **transcript 块**
 - 用户：`You` 11px `text2` 大写字母间距 0.06em；正文 15px `text`；块间距 20。
 - 助手：`roost` 11px `text2`；正文同上；块间距 20。
-- 思考：13px `text3` 斜体（或 `text3` 正体），左缩进 12。
-- 工具行：等宽 12.5 `text3`，`▸ name(args…)` 单行省略；hover 变 `text2`；点开 → `elevated` 圆角 12 的代码块（等宽 12.5，padding 12，最大高 320 内部滚动），右上角一个 `Copy` 图标按钮。
+- 思考：12px `text3` 斜体（或 `text3` 正体），左缩进 12。
+- **每一行正文都必须向 theme 要字号**：V5 发现 21 个 `Text(` 一个 `font:` 都没写，落回平台默认（GTK 上 11pt，比旁边的元信息还小）。`internal/ui/text_test.go` 是这条的门禁。
+- 工具行：等宽 12 `text3`，`▸ name(args…)` 单行省略；hover 变 `text2`；点开 → `elevated` 圆角 12 的代码块（等宽 12，padding 12，最大高 320 内部滚动），右上角一个 `Copy` 图标按钮。
 - 代码块顶部标签：`text` 11px `text3`，像 Codex 的 "text" 小标。
 - 分隔：相邻块之间**不加线**，靠间距；只有"新一轮"（user 消息）前可加 24px 间距。
 
