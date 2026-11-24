@@ -46,6 +46,22 @@ pub enum Probe {
   unreachable
 }
 
+/// What a picker's last press left behind, named once so the three pickers on
+/// this sheet say the same thing the same way.
+///
+/// `applied` and `unsaved` are the two halves of "instant and persisted": the
+/// screen follows the press first (a theme that waited for a disk would freeze,
+/// and one that reverted on a full disk would be a lie about what the person
+/// just did), and the line under the control says whether the file took it.
+/// `staged` is the honest state for the auth mode, which is a form field and
+/// lands on disk only when Save is pressed.
+pub enum Picked {
+  none
+  applied
+  unsaved(reason: string)
+  staged
+}
+
 component Field(label: string, help: string) {
   prop children: View
   Column {
@@ -55,6 +71,38 @@ component Field(label: string, help: string) {
     Text(label) { font: theme.uiStrongFont(); color: theme.palette.text }
     children
     Text(help) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
+  }
+}
+
+/// One picker: a label, the platform's segmented row (passed as `children`, so
+/// every control on this sheet is still a `Segmented` and the switch registry
+/// can still see it), one line saying what the press did, and the explanation.
+///
+/// Before this round the three pickers here were three copies of that shape —
+/// and two of the copies only ever spoke when the write *failed*, so a press
+/// that worked looked like nothing had happened at all.
+component Choice(label: string, help: string, picked: Picked) {
+  prop children: View
+  let line = match picked {
+    .none => ""
+    .applied => tr.pickApplied()
+    .unsaved(reason) => tr.pickUnsaved(reason: reason)
+    .staged => tr.pickStaged()
+  }
+  let tone: Color = match picked {
+    .none => theme.palette.text2
+    .applied => theme.palette.done
+    .unsaved(_) => theme.palette.blocked
+    .staged => theme.palette.text2
+  }
+  Field(label, help) {
+    Column {
+      width: 100%
+      align: .start
+      gap: theme.space8
+      children
+      if !line.isEmpty() { Text(line) { font: theme.uiFont(); color: tone; lines: 3 } }
+    }
   }
 }
 
@@ -194,6 +242,10 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
   // has no config directory, so the real one would always answer "not saved"
   // and the test would be measuring the fake host rather than this screen.
   prop langApply: fn(string) -> string = locale.apply
+  // The theme picker's apply, injectable for the same reason: the real one
+  // writes the file, and a test that watched it write would be measuring the
+  // fake host's storage instead of the picker's own sentence.
+  prop themeApply: fn(string) -> string = theme.apply
   // Whether this window is a phone's, for the one sentence that depends on it.
   // `none` = ask the environment, and injectable for the same reason as the three
   // above plus one more: the fake host is always 390x844 (docs/testing.md), so a
@@ -271,11 +323,13 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
     _ => theme.palette.text2
   }
 
-  // The appearance picker's own sentence: a switch that could not be written to
-  // disk says so where the person just pressed, not only in the About group.
-  state themeProblem = ""
-  // The same sentence for the language picker, for the same reason.
-  state languageProblem = ""
+  // What each picker's last press did, in the four states `Picked` names: not
+  // pressed yet / applied and written / applied but the file refused / staged
+  // until Save. One state per picker, because a press on one is not a press on
+  // the others (the language picker must not claim the theme was saved).
+  state themePick: Picked = .none
+  state languagePick: Picked = .none
+  state hermesPick: Picked = .none
 
   // `grow`, not `height: 100%`: the sheet is drawn under the window's own
   // header row, and 100% of the *parent's* height is 48 points more than the
@@ -368,14 +422,12 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
         }
         // The mode first, then only the credential that mode uses: three fields
         // for one connection would ask a person to work out which two matter.
-        Field(tr.hermesAuth(), tr.hermesAuthHelp()) {
-          Column {
-            width: 100%
-            align: .start
-            gap: theme.space8
-            Segmented([tr.hermesAuthAuto(), tr.hermesAuthToken(), tr.hermesAuthPassword()]) {
-              selected: if hermesAuth == "token" { 1 } else if hermesAuth == "password" { 2 } else { 0 }
-              on change(i) { hermesAuth = config.authMode(config.authOrder.get(i) ?? "auto") }
+        Choice(tr.hermesAuth(), tr.hermesAuthHelp(), hermesPick) {
+          Segmented([tr.hermesAuthAuto(), tr.hermesAuthToken(), tr.hermesAuthPassword()]) {
+            selected: if hermesAuth == "token" { 1 } else if hermesAuth == "password" { 2 } else { 0 }
+            on change(i) {
+              hermesAuth = config.authMode(config.authOrder.get(i) ?? "auto")
+              hermesPick = .staged
             }
           }
         }
@@ -432,19 +484,12 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
       // both builds printed "已保存到 ，roostd 也读同一个文件。" with an empty path
       // in the browser (measured in scripts/smoke/asuka-r10.py). `@platform` is
       // resolved at build time, so the other branch is not in this build at all.
-      Field(tr.themeLabel(), if @platform == .web { tr.themeHelpWeb() } else { tr.themeHelp(file: if file.isEmpty() { "—" } else { file }) }) {
-        Column {
-          width: 100%
-          align: .start
-          gap: theme.space8
-          Segmented([tr.themeBlack(), tr.themeWhite(), tr.themeGray()]) {
-            selected: if theme.id == "white" { 1 } else if theme.id == "gray" { 2 } else { 0 }
-            on change(i) {
-              themeProblem = theme.apply(theme.themeOrder.get(i) ?? "black")
-            }
-          }
-          if !themeProblem.isEmpty() {
-            Text(tr.themeFailed(reason: themeProblem)) { font: theme.uiFont(); color: theme.palette.blocked; lines: 3 }
+      Choice(tr.themeLabel(), if @platform == .web { tr.themeHelpWeb() } else { tr.themeHelp(file: if file.isEmpty() { "—" } else { file }) }, themePick) {
+        Segmented([tr.themeBlack(), tr.themeWhite(), tr.themeGray()]) {
+          selected: if theme.id == "white" { 1 } else if theme.id == "gray" { 2 } else { 0 }
+          on change(i) {
+            let problem = themeApply(theme.themeOrder.get(i) ?? "black")
+            themePick = if problem.isEmpty() { .applied } else { .unsaved(reason: problem) }
           }
         }
       }
@@ -459,19 +504,12 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
     // group's title says both languages, because at the moment it is read the
     // screen is still in the language being left behind.
     Group(tr.groupLanguage(), icon: icons.language) {
-      Field(tr.languageLabel(), if @platform == .web { tr.languageHelpWeb() } else { tr.languageHelp(file: if file.isEmpty() { "—" } else { file }) }) {
-        Column {
-          width: 100%
-          align: .start
-          gap: theme.space8
-          Segmented([tr.languageEnglish(), tr.languageChinese()]) {
-            selected: if locale.shown() == "zh" { 1 } else { 0 }
-            on change(i) {
-              languageProblem = langApply(locale.order.get(i) ?? "en")
-            }
-          }
-          if !languageProblem.isEmpty() {
-            Text(tr.languageFailed(reason: languageProblem)) { font: theme.uiFont(); color: theme.palette.blocked; lines: 3 }
+      Choice(tr.languageLabel(), if @platform == .web { tr.languageHelpWeb() } else { tr.languageHelp(file: if file.isEmpty() { "—" } else { file }) }, languagePick) {
+        Segmented([tr.languageEnglish(), tr.languageChinese()]) {
+          selected: if locale.shown() == "zh" { 1 } else { 0 }
+          on change(i) {
+            let problem = langApply(locale.order.get(i) ?? "en")
+            languagePick = if problem.isEmpty() { .applied } else { .unsaved(reason: problem) }
           }
         }
       }

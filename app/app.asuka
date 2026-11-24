@@ -1913,7 +1913,42 @@ test "a language switch that could not be saved says so where the person pressed
   await app.idle()
   app.tap("简体中文")
   await app.idle()
-  app.expect(tr.languageFailed(reason: "/home/u/.config/roost/settings.json: permission denied"))
+  app.expect(tr.pickUnsaved(reason: "/home/u/.config/roost/settings.json: permission denied"))
+}
+
+// The other half of the same rule: a press that *worked* must say so where the
+// person pressed. Before M242-U8 the picker only had words for a failed write,
+// so a theme that applied and saved looked exactly like a press that did
+// nothing — the whole window repainted and no line said it was remembered.
+test "a theme press says in the picker that it was applied and saved" {
+  // The injected apply is the working half: "" is the file taking the write.
+  let app = mount(views.SettingsPane(config.Doc(hermes: none, hub: none, ui: none), source: "", problem: "") {
+    prober: (_, _) => .ok(count: 1)
+    saver: (_) => {}
+    themeApply: (_) => ""
+    langApply: (_) => ""
+  })
+  await app.idle()
+  // Nothing pressed yet: no line, and no false claim of a save.
+  app.expectNo(tr.pickApplied())
+  app.tap(tr.themeWhite())
+  await app.idle()
+  app.expect(tr.pickApplied())
+}
+
+// The auth mode is a form field, not an instant switch: its line has to say
+// *that*, so a person does not think the choice is already on disk.
+test "the auth picker says the choice is staged until Save" {
+  let app = mount(views.SettingsPane(config.Doc(hermes: none, hub: none, ui: none), source: "", problem: "") {
+    prober: (_, _) => .ok(count: 1)
+    saver: (_) => {}
+    langApply: (_) => ""
+  })
+  await app.idle()
+  app.expectNo(tr.pickStaged())
+  app.tap(tr.hermesAuthToken())
+  await app.idle()
+  app.expect(tr.pickStaged())
 }
 
 // ---- test: the local section's needs band (M225-D3) ----

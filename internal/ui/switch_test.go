@@ -286,3 +286,114 @@ func TestTheDesignContractStillNamesTheSelectionTokens(t *testing.T) {
 		}
 	}
 }
+
+// The three settings pickers are one control (M242-U8).
+//
+// The switch registry above says every "one of N" is a `Segmented`. This says
+// what the settings sheet puts *around* one: a label, the row, one line saying
+// what the press did, and the explanation. Before this round that shape was
+// written three times in one file, and two of the copies only ever spoke when
+// the write failed — so a press that worked looked like nothing had happened.
+// A fourth picker written the old way, or a state that reverts to "only
+// failures speak", is what this test exists to catch.
+func TestTheSettingsPickersAreOneControl(t *testing.T) {
+	files := asukaFiles(t)
+	src, ok := files["app/views/settings.asuka"]
+	if !ok {
+		t.Fatalf("app/views/settings.asuka is gone; the pickers this round unified are not in the tree")
+	}
+
+	// One state name, not one per picker.
+	for _, gone := range []string{"state themeProblem", "state languageProblem"} {
+		if strings.Contains(src, gone) {
+			t.Errorf("`%s` is back; a picker's last press is `Picked`, one name for four states", gone)
+		}
+	}
+
+	lines := strings.Split(src, "\n")
+	var sites, rows int
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "Choice(") && !strings.HasPrefix(trimmed, "Choice(label") {
+			sites++
+		}
+		if strings.HasPrefix(trimmed, "Segmented(") {
+			rows++
+			if !enclosingIsChoice(lines, i) {
+				t.Errorf("app/views/settings.asuka:%d: a `Segmented` outside a `Choice` block; the picker's "+
+					"label, status line and explanation are the control, and drawing only the row is the "+
+					"third copy this round removed", i+1)
+			}
+		}
+	}
+	if sites != 3 {
+		t.Errorf("the settings sheet has %d `Choice(` pickers; the sheet has three (auth, theme, language)", sites)
+	}
+	if rows != 3 {
+		t.Errorf("the settings sheet draws %d `Segmented` rows; three pickers, one row each", rows)
+	}
+
+	// Four states, each reachable and each rendered: `none` (no line), `applied`
+	// (written), `unsaved` (the file's refusal), `staged` (form only).
+	enum := funcBody(t, src, "pub enum Picked {", "app/views/settings.asuka")
+	for _, want := range []string{"\n  none\n", "\n  applied\n", "\n  unsaved(reason: string)\n", "\n  staged\n"} {
+		if !strings.Contains(enum, want) {
+			t.Errorf("`Picked` no longer has the %q state; the picker has four", strings.TrimSpace(want))
+		}
+	}
+	for _, want := range []string{"tr.pickApplied()", "tr.pickUnsaved(reason: reason)", "tr.pickStaged()"} {
+		if !strings.Contains(src, want) {
+			t.Errorf("no picker renders `%s`; a press that worked must say so where the person pressed", want)
+		}
+	}
+
+	// Instant and persisted, both halves: the two instant pickers take the
+	// file's answer and say which half it was.
+	for _, name := range []string{"themePick", "languagePick"} {
+		applied := regexp.MustCompile(`(?s)` + name + ` = if problem\.isEmpty\(\) \{ \.applied \} else \{ \.unsaved\(reason: problem\) \}`)
+		if !applied.MatchString(src) {
+			t.Errorf("`%s` does not record whether the write landed; a picker that only reports failure is "+
+				"the half this round added", name)
+		}
+	}
+	// The staged one is honest about not being on disk yet.
+	if !regexp.MustCompile(`(?s)hermesPick = \.staged`).MatchString(src) {
+		t.Errorf("the auth picker no longer says its choice is staged until Save")
+	}
+}
+
+// enclosingIsChoice reports whether the block a line at index i sits in was
+// opened by a `Choice(` line. Brace depth is counted per line, so a nested
+// `Segmented` block inside the `Choice` does not make the parent invisible.
+func enclosingIsChoice(lines []string, at int) bool {
+	before := make([]int, len(lines))
+	after := make([]int, len(lines))
+	depth := 0
+	for i, line := range lines {
+		before[i] = depth
+		depth += strings.Count(line, "{") - strings.Count(line, "}")
+		after[i] = depth
+	}
+	want := before[at] - 1
+	for j := at - 1; j >= 0; j-- {
+		if before[j] == want && after[j] == want+1 {
+			return strings.HasPrefix(strings.TrimSpace(lines[j]), "Choice(")
+		}
+	}
+	return false
+}
+
+// The gate's own fixtures: both readings above must be able to fail.
+func TestThePickerGateCanFail(t *testing.T) {
+	lines := strings.Split("Choice(tr.themeLabel(), help, themePick) {\n  Segmented([tr.themeBlack()]) {\n  }\n}\nSegmented([tr.languageEnglish()]) {\n}", "\n")
+	if !enclosingIsChoice(lines, 1) {
+		t.Errorf("the brace walk does not see the `Segmented` inside `Choice`")
+	}
+	if enclosingIsChoice(lines, 4) {
+		t.Errorf("the brace walk thinks a `Segmented` after the block is inside it")
+	}
+	if regexp.MustCompile(`(?s)themePick = if problem\.isEmpty\(\) \{ \.applied \} else \{ \.unsaved\(reason: problem\) \}`).
+		MatchString("themePick = if problem.isEmpty() { .applied }") {
+		t.Errorf("the instant-picker pattern matches without the refusal half")
+	}
+}
