@@ -57,7 +57,12 @@ STATUSES = ('blocked', 'working', 'done')
 
 
 def emit(port, status, token):
-    body = json.dumps({'what': 'status', 'status': status}).encode()
+    # `done` is not a status transition a list re-reads for: the frame that ends
+    # a turn is the `result` envelope (app/live.asuka `movesList` says so, and
+    # the hub sends exactly that). A probe that pushed `status: done` would leave
+    # the row where it was and read "the colour never reached the screen".
+    body = json.dumps({'what': 'result'} if status == 'done'
+                      else {'what': 'status', 'status': status}).encode()
     request = urllib.request.Request('http://127.0.0.1:%d/__fake/emit' % port,
                                      data=body,
                                      headers={'Content-Type': 'application/json',
@@ -88,6 +93,14 @@ def count(image, hexcolor):
     return len(hits), blocks
 
 
+
+def free_display():
+    """A display number nothing is listening on."""
+    for n in range(120, 200):
+        if not Path('/tmp/.X11-unix/X%d' % n).exists():
+            return n
+    raise SystemExit('no free X display in 120..199')
+
 def one(args, label, binary, theme, port):
     probe = ink.Probe(args.output, label + '-' + theme, binary)
     probe.port = port
@@ -101,8 +114,18 @@ def one(args, label, binary, theme, port):
     probe.write_settings(theme)
     readings = {}
     try:
-        probe.start(['Xvfb', ':97', '-screen', '0', '1400x1000x24'], 'xvfb')
-        probe.env['DISPLAY'] = ':97'
+        # Tall screen: the sidebar draws the two local sections above the
+        # hub's list, so at 900 points the hub's rows (the only place a status
+        # dot is painted) were below the fold and every count came back 0
+        # (measured: 0 px for all six colours, both builds).
+        # A display number of our own: a stale Xvfb on a fixed one answers the
+        # start with "server already active", the probe then talks to the old
+        # 1400x1000 screen, and every count is taken on the wrong geometry
+        # (measured: a :97 left over from an earlier round kept the tall screen
+        # from ever existing).
+        display = ':%d' % free_display()
+        probe.start(['Xvfb', display, '-screen', '0', '1400x1900x24'], 'xvfb')
+        probe.env['DISPLAY'] = display
         time.sleep(1.5)
         probe.start(['openbox'], 'openbox')
         probe.start([str(args.output / 'fakehub'), '--listen', '127.0.0.1:%d' % port,
@@ -110,10 +133,28 @@ def one(args, label, binary, theme, port):
         time.sleep(1.0)
         proc = probe.start([str(binary)], 'window')
         wid = probe.wait_window(proc, args.output / ('%s-window.log' % label))
-        time.sleep(1.0)
+        ink.run(['xdotool', 'windowsize', wid, '1280', '1840'], env=probe.env, check=False)
+        time.sleep(2.0)
+        # The status dot is painted on a *row*, and the sidebar draws the two
+        # local sections above the hub's list: at any window height the rows are
+        # below the fold, so the sidebar is scrolled to its end before every
+        # shot. Without this every count is 0 and the only coloured pixels left
+        # are the failure sentences (measured: 176 px of `blocked` text and no
+        # dot at all, which reads as "the colour never reached the screen").
+        def scroll_sidebar():
+            ink.run(['xdotool', 'mousemove', '170', '900'], env=probe.env, check=False)
+            ink.run(['xdotool', 'click', '--repeat', '40', '--delay', '40', '5'],
+                    env=probe.env, check=False)
+            time.sleep(1.0)
+        scroll_sidebar()
         for status in STATUSES:
             emit(port, status, probe.token)
-            time.sleep(1.5)
+            # The feed has to carry the frame, the list has to be re-read and the
+            # row has to be redrawn into its band: 1.5 s was short enough that a
+            # same-binary control run read 0 px where the other read 24
+            # (measured on white/blocked).
+            time.sleep(3.0)
+            scroll_sidebar()
             shot = probe.shot(wid, '%s-%s' % (label, status))
             fresh, fresh_blocks = count(shot, NEW[theme][status])
             gone, gone_blocks = count(shot, OLD[theme][status])
@@ -152,18 +193,23 @@ def main():
                     (c['new'], c['new_blocks'], c['old'], c['old_blocks']):
                 problems.append('%s: the control run of the same build differs (%s vs %s)'
                                 % (label, a, c))
+            # A dot has to be on screen in *both* builds: a colour nobody paints
+            # is a claim about a palette, not about a window. Which colour counts
+            # as "the dot" is the palette's own answer, so it differs per theme.
             if a['new_blocks'] < 1:
                 problems.append('%s: the after build never drew %s' % (label, NEW[theme][status]))
-            if b['new_blocks'] >= 1:
-                problems.append('%s: the before build already drew %s' % (label, NEW[theme][status]))
             if theme == 'white':
+                if b['old_blocks'] < 1:
+                    problems.append('%s: the before build never drew its dot (%s)'
+                                    % (label, OLD[theme][status]))
                 # The old colour is what the round removed: it must be gone in
                 # the after build and present in the before one.
                 if a['old'] != 0:
                     problems.append('%s: the after build still paints %s' % (label, OLD[theme][status]))
-                if b['old_blocks'] < 1:
-                    problems.append('%s: the before build never drew %s' % (label, OLD[theme][status]))
             else:
+                if b['new_blocks'] < 1:
+                    problems.append('%s: the before build never drew %s'
+                                    % (label, NEW[theme][status]))
                 # The black palette did not move: the same colour, the same
                 # pixels on both builds. A change that reached it would be a
                 # change nobody asked for.

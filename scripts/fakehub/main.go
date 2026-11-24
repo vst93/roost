@@ -509,9 +509,14 @@ func (f *fixture) subscribers() int {
 //   - what=blocked  a request landed while the window was idle; the frame's
 //     request id is the app's only cue to read /approvals (app/live.go's
 //     applyLiveStatus → loadApprovals, no timer anywhere).
+//   - what=result   the turn ended. A row going `working` -> `done` carries no
+//     `blocked` word, so the window's own rule (app/live.asuka `movesList`) does
+//     not re-read the list for it; the frame that *does* end a turn is the
+//     `result` envelope, and a probe that wants a `done` dot on screen has to
+//     send the shape the hub really sends.
 type emitRequest struct {
 	Agent     string `json:"agent"`      // fixture name; default: the primary
-	What      string `json:"what"`       // status | blocked
+	What      string `json:"what"`       // status | blocked | result
 	SessionID string `json:"session_id"` // default: the fixture's one session
 	Status    string `json:"status"`     // status: idle | working | blocked | done
 	RequestID string `json:"request_id"` // blocked: the id an answer must carry
@@ -563,6 +568,22 @@ func (f *fixture) emit(req emitRequest) (proto.Event, int, error) {
 			Text:      string(from) + "→" + string(to),
 			Timestamp: time.Now(),
 		}
+	case "result":
+		if id == f.id {
+			f.status = proto.StatusDone
+		} else {
+			for i := range f.sessions {
+				if f.sessions[i].ID == id {
+					f.sessions[i].Status = proto.StatusDone
+				}
+			}
+		}
+		ev = proto.Event{
+			Type:      proto.EventTurnResult,
+			SessionID: id,
+			Text:      "done",
+			Timestamp: time.Now(),
+		}
 	case "blocked":
 		if req.RequestID == "" {
 			return proto.Event{}, 0, fmt.Errorf("blocked needs a request_id")
@@ -604,7 +625,7 @@ func (f *fixture) emit(req emitRequest) (proto.Event, int, error) {
 			Timestamp: time.Now(),
 		}
 	default:
-		return proto.Event{}, 0, fmt.Errorf("what must be status or blocked, not %q", req.What)
+		return proto.Event{}, 0, fmt.Errorf("what must be status, blocked or result, not %q", req.What)
 	}
 	// Non-blocking: a subscriber that is not reading is the hub's problem, not
 	// the agent's, and a fixture must not deadlock on one.
