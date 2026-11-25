@@ -116,11 +116,16 @@ private final class Job: @unchecked Sendable {
 
     /// Waits until `events` is ready on `f`, or the deadline passes.
     /// 0 ready, -1 timeout, -2 cancelled, -3 poll failed.
-    private func wait(_ f: Int32, _ events: Int16) -> Int32 {
+    ///
+    /// `events` is Int32, not Int16: on Darwin POLLIN and POLLOUT come in as
+    /// Int32 and pollfd's field is Int16, so taking the narrow type would make
+    /// every caller cast. The truncation is exact — poll's events are a small
+    /// bitfield — and it happens once, here.
+    private func wait(_ f: Int32, _ events: Int32) -> Int32 {
         if isCancelled { return -2 }
         let left = remainingMS()
         if left < 0 { return -1 }
-        var p = pollfd(fd: f, events: events, revents: 0)
+        var p = pollfd(fd: f, events: Int16(truncatingIfNeeded: events), revents: 0)
         let ready = poll(&p, 1, left)
         if ready == 0 { return -1 }
         if ready < 0 {
@@ -165,7 +170,11 @@ private final class Job: @unchecked Sendable {
 
         let size = socklen_t(MemoryLayout<sockaddr_un>.size)
         let connected = withUnsafePointer(to: &sa) { ptr in
-            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(f, $0, size) }
+            // Darwin., not a bare connect: this type has its own connect()
+            // method, and inside it the unqualified name is that method — which
+            // the compiler reports as "use of 'connect' refers to instance
+            // method rather than global function".
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(f, $0, size) }
         }
         if connected != 0 {
             guard errno == EINPROGRESS || errno == EAGAIN else {
