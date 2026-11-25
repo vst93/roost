@@ -14,7 +14,7 @@ from pathlib import Path
 import threading
 import time
 
-from aiohttp import ClientSession, ClientTimeout, web
+from aiohttp import ClientError, ClientSession, ClientTimeout, web
 from PIL import Image, ImageChops
 
 local = import_module('desktop-local-newchat-pending')
@@ -39,6 +39,7 @@ class Gate:
     def __init__(self, port, outcome):
         self.upstream, self.outcome = port, outcome
         self.requests = []
+        self.closing = False
         self.entered, self.release, self.ready = (threading.Event() for _ in range(3))
         self.loop = asyncio.new_event_loop()
         self.thread = threading.Thread(target=self.serve, daemon=True)
@@ -69,7 +70,7 @@ class Gate:
         if body:
             entry['body'] = json.loads(body)
         self.requests.append(entry)
-        creating = request.method == 'POST' and request.path == '/api/v1/sessions'
+        creating = request.method == 'POST' and request.path == '/api/v1/agents/fake/sessions'
         if creating:
             self.entered.set()
             if not await asyncio.to_thread(self.release.wait, 90):
@@ -91,6 +92,9 @@ class Gate:
                         await response.write(chunk)
                 except (ConnectionError, asyncio.CancelledError):
                     pass
+                except ClientError:
+                    if not self.closing:
+                        raise
                 return response
             data = await upstream.read()
             if creating:
@@ -190,7 +194,7 @@ def capture(args, phase, binary, theme, outcome):
         assert_form(empty, draft)
         type_into(p, where, WHERE)
         type_into(p, draft, FIRST)
-        fields.click(p, (600, 195))
+        fields.click(p, (600, 298))
         ready = screen(p, wid, 'ready')
         assert_draft(ready, where, draft)
         start = local.start_point(ready, draft)
@@ -217,7 +221,7 @@ def capture(args, phase, binary, theme, outcome):
         attempted = screen(p, wid, 'attempted-edit')
         expected = (MOVED, EDIT) if phase == 'before' else (WHERE, FIRST)
         measurement['attempted_fields'] = assert_draft(attempted, where, draft, *expected)
-        creates = [r for r in service.requests if r['method'] == 'POST' and r['path'] == '/api/v1/sessions']
+        creates = [r for r in service.requests if r['method'] == 'POST' and r['path'] == '/api/v1/agents/fake/sessions']
         assert len(creates) == 1, creates
         assert creates[0]['body'] == {'cwd': WHERE, 'text': FIRST}, creates
         print(f'{p.label} INPUT_CHANGED_PIXELS={changed} PENDING_EDITS={"BLOCKED" if phase == "after" else "REPRODUCED"}', flush=True)
@@ -246,13 +250,14 @@ def capture(args, phase, binary, theme, outcome):
         assert len(calls) == (1 if outcome == 'success' else 0), calls
         if calls:
             assert calls[0]['cwd'] == WHERE and calls[0]['text'] == FIRST and calls[0]['agent'] == 'fake', calls
-        assert not any(r['path'] == '/api/v1/search' for r in service.requests), service.requests
-        creates = [r for r in service.requests if r['method'] == 'POST' and r['path'] == '/api/v1/sessions']
+        assert not any(r['path'].endswith('/search') for r in service.requests), service.requests
+        creates = [r for r in service.requests if r['method'] == 'POST' and r['path'] == '/api/v1/agents/fake/sessions']
         assert len(creates) == 1, creates
         measurement.update(passed=True, create_requests=len(creates), fixture_creates=len(calls), fixture=state)
         print(f'{p.label} CREATE_REQUESTS=1 COMPLETED=PASS', flush=True)
     finally:
         if service:
+            service.closing = True
             service.release.set()
         p.stop()
         if service:
