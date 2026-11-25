@@ -61,7 +61,12 @@ class Fixture:
                     body = dict(events=[dict(id=1, role='user', type='user_message', text=('Chat B' if 'other-session' in path else fixture.title)+' transcript')])
                 elif fixture.title and path == '/api/v1/approvals':
                     rows = [dict(request_id='old-request', session_id=local.STORED, kind='approval', prompt=fixture.pending_prompt, choices=['once', 'deny'])] if getattr(fixture, 'pending_prompt', '') else []
+                    rows = getattr(fixture, 'pending_rows', rows)
                     body = dict(approvals=rows, count=len(rows)); entry['pending_count'] = len(rows)
+                    status = getattr(fixture, 'approval_status', 200)
+                    gate = getattr(fixture, 'approval_gate', None)
+                    if gate:
+                        fixture.approval_gate = None; gate[0].set(); gate[1].wait(30)
                 elif path == '/api/sessions':
                     body = {'sessions': [dict(id=f'fixture-{i}', title=f'Session {i}')
                                          for i in range(fixture.session_count)], 'total': fixture.session_count}
@@ -94,7 +99,7 @@ class Fixture:
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))) or b'{}')
                 matched = self.headers.get('Authorization', '') == 'Bearer '+fixture.token
-                entry = dict(path=self.path, method='POST', text=body.get('text'), credential_matches=matched)
+                entry = dict(path=self.path, method='POST', text=body.get('text'), credential_matches=matched, answer_kind=next((k for k in ('choice', 'answers', 'value') if k in body), ''), answer_matches=body in ({'choice': 'once'}, {'answers': {'q1': 'STAGING'}}, {'value': 'VALUE_A'}))
                 fixture.requests.append(entry)
                 gate = fixture.write_gate
                 if gate: gate[0].set(); gate[1].wait(30)
@@ -772,10 +777,13 @@ def conversation_switch(p, args, services, catalog, result, click, snap):
     def post(value):
         edit(value); click(catalog['sendLabel']); shot('posted')
     def writes(): return [r for r in hub.requests if r.get('method') == 'POST']
-    choose(hub.title, 'a-open', ''); edit('DRAFT_A')
-    tree = choose('Chat B', 'b-open', 'DRAFT_A' if args.phase == 'before' else '')
     if args.phase == 'before':
-        result.update(passed=True, draft_leaked=True); return result
+        hub.pending_rows = [dict(request_id='a-choice', session_id=local.STORED, kind='approval', prompt='ONLY_A_PENDING', choices=['once', 'deny'])]
+        choose(hub.title, 'before-a'); assert 'ONLY_A_PENDING' in shot('before-a-card')
+        tree = choose(hermes.title, 'before-local'); assert 'ONLY_A_PENDING' in tree
+        result.update(passed=True, local_hub_card_leaked=True); return result
+    choose(hub.title, 'a-open', ''); edit('DRAFT_A')
+    choose('Chat B', 'b-open', '')
     edit('DRAFT_B'); choose(hub.title, 'a-restored', 'DRAFT_A'); post('QUEUE_A')
     assert catalog['queuedHeader'].replace('{count}', '1') in shot('a-queued', '')
     choose('Chat B', 'b-restored', 'DRAFT_B')
@@ -809,7 +817,41 @@ def conversation_switch(p, args, services, catalog, result, click, snap):
     choose('Chat B', 'b-send', 'DRAFT_B'); click(catalog['sendLabel']); shot('b-sent', '')
     assert len(writes()) == 6 and all(r['credential_matches'] for r in writes())
     assert all(local.STORED in r['path'] for r in writes()[:-1]) and 'other-session' in writes()[-1]['path'] and writes()[-1]['text'] == 'DRAFT_B'
-    result.update(passed=True, drafts=True, queue=True, late_send_and_stop=True, same_id_loading=True, writes=writes())
+    hub.feed = []
+    hub.pending_rows = [dict(request_id='a-choice', session_id=local.STORED, kind='approval', prompt='ONLY_A_PENDING', choices=['once', 'deny']),
+                        dict(request_id='b-choice', session_id='other-session', kind='approval', prompt='ONLY_B_PENDING', choices=['once', 'deny'])]
+    choose(hub.title, 'approval-a'); assert 'ONLY_A_PENDING' in shot('approval-a-ready')
+    tree = choose(hermes.title, 'approval-local', 'LOCAL_DRAFT'); assert 'ONLY_A_PENDING' not in tree and 'ONLY_B_PENDING' not in tree
+    hub.pending_rows.append(dict(request_id='herdr-collision', session_id='w1:p1', kind='approval', prompt='HUB_NOT_HERDR', choices=['once']))
+    tree = choose('Independent pane', 'approval-herdr'); assert 'HUB_NOT_HERDR' not in tree and 'ONLY_A_PENDING' not in tree
+    choose(hub.title, 'approval-a-return'); hub.approval_gate = (threading.Event(), threading.Event()); gate = hub.approval_gate
+    click(catalog['approvalRefresh']); assert gate[0].wait(5)
+    tree = choose('Chat B', 'approval-b'); assert 'ONLY_A_PENDING' not in tree
+    gate[1].set(); time.sleep(.3); tree = shot('approval-late'); assert 'ONLY_B_PENDING' in tree and 'ONLY_A_PENDING' not in tree
+    hub.approval_status = 503; click(catalog['approvalRefresh']); tree = shot('approval-503')
+    assert 'ONLY_B_PENDING' not in tree and catalog['unavailable'] in tree
+    hub.approval_status = 200; hub.pending_rows = []; click(catalog['approvalRefresh']); assert catalog['approvalClear'] in shot('approval-empty')
+    for kind in ('approval', 'clarify', 'secret'):
+        a = dict(request_id='a-'+kind, session_id=local.STORED, kind=kind, prompt='ONLY_A_'+kind, choices=['once', 'deny'])
+        if kind == 'clarify': a.update(questions=[dict(id='q1', question='Deploy target?', choices=['STAGING', 'PRODUCTION'])])
+        if kind == 'secret': a.update(wants_value=True)
+        hub.pending_rows = [a, dict(request_id='b-'+kind, session_id='other-session', kind='approval', prompt='ONLY_B_'+kind, choices=['once', 'deny'])]
+        choose(hub.title, kind+'-a'); assert a['prompt'] in shot(kind+'-ready')
+        if kind == 'clarify': click('STAGING'); shot('clarify-picked')
+        if kind == 'secret':
+            tree = shot('value-field'); click(('TextField', tree.count('TextField ')-3)); ink.run(['xdotool', 'type', '--clearmodifiers', 'VALUE_A'], env=p.env); shot('value-typed')
+        hub.write_gate = (threading.Event(), threading.Event())
+        click('once' if kind == 'approval' else catalog['clarifyAnswer'] if kind == 'clarify' else catalog['approvalValueReply'])
+        assert hub.write_gate[0].wait(5), kind
+        choose('Chat B', kind+'-b', ''); edit('B_'+kind)
+        before = shot(kind+'-waiting', 'B_'+kind); assert 'ONLY_B_'+kind in before and 'ONLY_A_'+kind not in before
+        hub.write_gate[1].set(); time.sleep(.3); hub.write_gate = None
+        tree = shot(kind+'-released', 'B_'+kind); assert 'ONLY_B_'+kind in tree and catalog['approvalAnswered'].replace('{choice}', 'once') not in tree
+        answer = writes()[-1]; assert answer['path'].endswith('/a-'+kind) and answer['credential_matches'] and answer['answer_matches'] and not answer.get('disconnected'), answer
+        choose(hub.title, kind+'-completed'); tree = shot(kind+'-done')
+        assert catalog['approvalAnswered'].replace('{choice}', 'once') in tree if kind == 'approval' else catalog['clarifyAnswered'] in tree if kind == 'clarify' else catalog['approvalValueSent'] in tree
+        choose('Chat B', kind+'-b-restored', 'B_'+kind); edit('')
+    result.update(passed=True, drafts=True, queue=True, late_send_and_stop=True, same_id_loading=True, source_isolation=True, late_approval=True, failed_read_recovery=True, answer_kinds=['approval', 'clarify', 'secret'], writes=writes())
     return result
 
 
