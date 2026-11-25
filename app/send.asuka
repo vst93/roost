@@ -613,7 +613,7 @@ component Composer(target: SessionTarget) {
     wasRunning = running
     // Once a queued turn has been requested, its completion cannot release
     // another item (including a later feed end arriving after HTTP success).
-    if ended && !inputFor(owner).queued { await deliver(true) }
+    if ended && !inputFor(owner).queued && !inputFor(owner).queueFailed { await deliver(true) }
   }
 
   fn cancelWaiting(index: int) {
