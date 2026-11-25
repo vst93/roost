@@ -42,6 +42,17 @@ jobs:
         run: |
           set -o pipefail
           ASUKA_BIN="$HOME/go/bin/asuka" scripts/smoke/mac-native.sh 2>&1 | tee native-mac.log
+      # And `asuka dev` builds the same three (docs/M267-R7.md). The gate above,
+      # and the real build in macos-settings, speak for `asuka build -p mac`;
+      # the person runs `cd app && asuka dev`, which is a different entry
+      # (devDesktop -> buildDesktopPlayer -> macBuild.executable). This reads the
+      # pinned CLI's own source to check that both reach one nativeFor(macos)
+      # list, so "the release bundle has rooststore" is not silently taken as the
+      # answer to their report. Pure python: no swift, no Xcode.
+      - name: asuka dev on a Mac builds the same three packages
+        run: |
+          set -o pipefail
+          python3 scripts/smoke/mac-dev-parity.py --control 2>&1 | tee -a native-mac.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
