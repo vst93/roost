@@ -134,7 +134,8 @@ def native_frame(p, name):
     credential_matches = inputs[1].endswith(json.dumps(p.token))
     # GTK debugging prints secure fields in plaintext. Retain the URL only;
     # credential checks are boolean and every other input is redacted on disk.
-    for path in (dump, barrier):
+    barrier.unlink()  # plain-text dump is only an acknowledgement, not evidence
+    for path in (dump,):
         rows, first = path.read_text().splitlines(), True
         for i, line in enumerate(rows):
             if 'TextField ' in line:
@@ -261,7 +262,6 @@ def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
                 stage['edit_attempts'] = []
                 for field, y in (('url', 341), ('token', 439)):
                     fields.click(p, (550, y))
-                    ink.run(['xdotool', 'key', '--clearmodifiers', 'End'], env=p.env)
                     ink.run(['xdotool', 'type', '--clearmodifiers', 'BLOCKED'], env=p.env)
                     focus, _ = native_frame(p, name+'-attempt-'+field)
                     stage['edit_attempts'].append(focus)
