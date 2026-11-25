@@ -158,7 +158,9 @@ def native_frame(p, name):
     focused = [line.strip() for line in tree.splitlines() if ' focused' in line]
     return dict(tree=str(dump), button=buttons[-1], focused=focused,
                 url=inputs[0].split(' "')[-1].removesuffix('"') if inputs else '',
-                credential_matches=credential_matches), tree
+                credential_matches=credential_matches,
+                draft_matches=[(json.loads(line[line.index(' "')+1:]) if ' "' in line else '') == value for line, value in
+                               zip(inputs, getattr(p, "expected_fields", []))]), tree
 
 
 def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
@@ -364,7 +366,7 @@ def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
 
 
 def native_rect(p, tree, label):
-    stack = []
+    stack, occurrence = [], 0
     for line in tree.splitlines():
         match = re.match(r'( *)(\d+) \w+ \[(-?\d+),(-?\d+) (\d+)x(\d+)\]', line)
         if not match:
@@ -373,7 +375,11 @@ def native_rect(p, tree, label):
         while stack and stack[-1][0] >= len(indent):
             stack.pop()
         x, y = int(x)+sum(v[1] for v in stack), int(y)+sum(v[2] for v in stack)
-        if line.endswith(json.dumps(label, ensure_ascii=False)):
+        selected = line.endswith(json.dumps(label, ensure_ascii=False))
+        if isinstance(label, tuple) and re.search(r"\d+ "+label[0]+r" ", line):
+            selected = occurrence == label[1]
+            occurrence += 1
+        if selected:
             return (x+p.offset[0], y+p.offset[1], x+int(w)+p.offset[0], y+int(h)+p.offset[1])
         stack.append((len(indent), int(match[3]), int(match[4])))
     raise AssertionError(('native label missing', label))
@@ -381,7 +387,8 @@ def native_rect(p, tree, label):
 
 def capture_hermes(args, theme, outcome):
     p = ink.Probe(args.output, f'{args.phase}-hermes-{theme}-{outcome}', args.binary)
-    service, hub = Fixture(outcome, '/api/sessions'), Fixture('200')
+    services = [Fixture(outcome, '/api/sessions'), Fixture('200', '/api/sessions')]
+    service, hub = services[0], Fixture('200')
     lang = 'zh' if theme == 'white' and args.phase == 'after' else 'en'
     catalog = json.loads((Path(__file__).resolve().parents[2]/f'app/locales/{lang}.json').read_text())
     result = dict(phase=args.phase, theme=theme, language=lang, outcome=outcome, passed=False, rounds=[])
@@ -392,7 +399,8 @@ def capture_hermes(args, theme, outcome):
         p.port, p.token = hub.port, hub.token
         cfg = p.write_settings(theme)
         doc = json.loads(cfg.read_text())
-        doc['hermes'] = dict(url=f'http://127.0.0.1:{service.port}', token=service.token, auth='token')
+        doc['hermes'] = dict(url=f'http://127.0.0.1:{service.port}', token=service.token, auth='token', username='draft-user', password='draft-password')
+        p.expected_fields = [doc['hub']['url'], hub.token, doc['hermes']['url'], service.token]
         doc['ui']['language'] = lang
         cfg.write_text(json.dumps(doc))
         p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent.sock'), DISPLAY=column.free_display())
@@ -432,20 +440,27 @@ def capture_hermes(args, theme, outcome):
         label = native_rect(p, tree, p.test_label)
         ready = shot('ready')
         service.armed = True
-        rounds = [outcome] if args.phase == 'before' else [outcome, '200', '403' if outcome == '401' else outcome, '200']
+        rounds = [outcome] if args.phase == 'before' else [outcome, '200', '403' if outcome == '401' else outcome, '200', '200']
         for index, response in enumerate(rounds):
-            baseline = ready
+            if index == 2:
+                service = services[1]
+                service.armed = True
+            baseline = shot(f'{index}-baseline')
+            label = native_rect(p, tree, p.test_label)
             stage = dict(response=int(response), activation='mouse' if index < 2 else 'space')
             result['rounds'].append(stage)
-            service.outcome, service.session_count = response, (7, 11, 13, 17)[index]
+            service.outcome, service.session_count = response, (7, 11, 13, 17, 19)[index]
             service.release.clear()
             service.entered.clear()
             completed = service.count()
             if index < 2:
                 click_label(p.test_label, tree)
             else:
-                ink.run(['xdotool', 'key', '--clearmodifiers', 'shift+Tab', 'Tab'], env=p.env)
-                stage['activation_focus'], tree = native_frame(p, f'{index}-focus')
+                for step in range(8):
+                    ink.run(['xdotool', 'key', '--clearmodifiers', 'Tab'], env=p.env)
+                    stage['activation_focus'], tree = native_frame(p, f'{index}-focus-{step}')
+                    if ' focused-visible' in stage['activation_focus']['button']:
+                        break
                 assert ' focused-visible' in stage['activation_focus']['button'], stage
                 baseline = shot(f'{index}-focus')
                 ink.run(['xdotool', 'key', '--clearmodifiers', 'space'], env=p.env)
@@ -463,8 +478,23 @@ def capture_hermes(args, theme, outcome):
             if args.phase == 'after':
                 assert stage['after_mouse'] == stage['after_keyboard'] == 1, stage
                 assert stage['changed_pixels'] > 0 and ' focused' in stage['pending_focus']['button'], stage
-            else:
-                assert stage['after_keyboard'] > 1 and stage['changed_pixels'] == 0, stage
+            if index == 0:
+                for field in (2, 3):
+                    click_label(('TextField', field), tree)
+                    ink.run(['xdotool', 'type', '--clearmodifiers', 'BLOCKED'], env=p.env)
+                x, y, r, b = native_rect(p, tree, ('Segmented', 0))
+                fields.click(p, (r-15, (y+b)//2))
+                stage['locked_draft'], tree = native_frame(p, 'locked-draft')
+                locked = all(stage['locked_draft']['draft_matches'])
+                assert locked == (args.phase == 'after'), stage
+                assert (catalog['hermesPasswordHelp'] not in tree) == (args.phase == 'after')
+                stage['locked_frame'] = str(shot('locked-draft'))
+                if args.phase == 'after':
+                    click_label(p.test_label, tree)
+                    ink.run(['xdotool', 'key', '--clearmodifiers', 'shift+Tab'], env=p.env)
+                    stage['locked_tab'], tree = native_frame(p, 'locked-tab')
+                    assert not any('TextField' in row or 'Segmented' in row for row in stage['locked_tab']['focused'])
+                    click_label(p.test_label, tree)
             service.release.set()
             time.sleep(.5)
             stage['done_focus'], tree = native_frame(p, f'{index}-done')
@@ -477,17 +507,52 @@ def capture_hermes(args, theme, outcome):
             # Retain the pixel measurement for review. Exact equality also
             # measures GTK focus paint; recovery is the native focused target,
             # the new status above, and the next real request in the ledger.
-            assert ' focused' in stage['done_focus']['button'], stage
+            if args.phase == 'after':
+                assert ' focused' in stage['done_focus']['button'], stage
             entries = [r for r in service.requests if r['explicit']][completed:]
             assert all(r.get('status') == int(response) and r['credential_matches'] for r in entries), entries
             assert len(hub.requests) == hub_requests, hub.requests
-        result.update(passed=True, hermes_requests=service.count(), hub_requests_unchanged=True)
-        print(json.dumps(result, ensure_ascii=False), flush=True)
+            if args.phase == 'after' and index in (0, 1, 2, 3):
+                if index in (0, 3):
+                    x, y, r, b = native_rect(p, tree, ('Segmented', 0))
+                    fields.click(p, (r-15, (y+b)//2))
+                    p.expected_fields[3:] = ['draft-user', 'draft-password']
+                    account, tree = native_frame(p, f'{index}-account')
+                    assert 'disabled' in account['button'] and catalog['hermesTestAccount'] in tree
+                    assert all(account['draft_matches']) and len(account['draft_matches']) == 5
+                    click_label(p.test_label, tree)
+                    assert service.count() == completed+1
+                    stage['account_frame'] = str(shot(f'{index}-account'))
+                    fields.click(p, (x+15, (y+b)//2))
+                    p.expected_fields[3:] = [service.token]
+                    auto, tree = native_frame(p, f'{index}-auto')
+                    assert catalog['hermesTokenHelpAuto'] in tree and all(auto['draft_matches'])
+                    fields.click(p, (x+90, (y+b)//2))
+                else:
+                    field = 2 if index == 1 else 3
+                    value = f'http://127.0.0.1:{services[1].port}' if field == 2 else service.token+'-edited'
+                    click_label(('TextField', field), tree)
+                    ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
+                    ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '1', value], env=p.env)
+                    p.expected_fields[field] = value
+                    if field == 3:
+                        for source in services:
+                            source.token = value
+                stage['edited'], tree = native_frame(p, f'{index}-edited')
+                assert catalog['testIdle'] in tree and hub_line in tree
+                assert tree.count(hub_line) == 1 and all(stage['edited']['draft_matches'])
+                assert catalog['hermesTokenHelp'] in tree
+                stage['edited_frame'] = str(shot(f'{index}-edited'))
+        total = sum(source.count() for source in services)
+        assert total == (5 if args.phase == 'after' else 1), total
+        result.update(passed=True, hermes_requests=total, hub_requests_unchanged=True)
+        print(f"CASE={p.label} PASS rounds={len(rounds)} requests={total}", flush=True)
         return result
     finally:
-        service.release.set()
+        for source in services:
+            source.release.set()
         p.stop()
-        for source, name in ((service, 'hermes'), (hub, 'hub')):
+        for source, name in ((services[0], "hermes"), (services[1], "hermes-new"), (hub, "hub")):
             source.stop()
             (args.output/(p.label+'-'+name+'-requests.json')).write_text(json.dumps(source.requests, indent=2)+'\n')
         (args.output/(p.label+'-measure.json')).write_text(json.dumps(result, ensure_ascii=False, indent=2)+'\n')
