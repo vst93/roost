@@ -54,7 +54,8 @@ jobs:
 
   macos-settings:
     runs-on: macos-latest
-    timeout-minutes: 10
+    # A real build of the whole mac bundle, not just its parts: see the last step.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -115,6 +116,72 @@ jobs:
           src="$(go env GOMODCACHE)/github.com/egoist/asuka@$ver"
           ASUKA_INCLUDE="$src/core/include:$src/platform/desktop/include" \
             python3 scripts/smoke/store-path.py 2>&1 | tee native-macos.log
+      # The class of error the person hit that no step above reads: a call site's
+      # argument labels (docs/M265-R5.md, Net.swift:144 "argument 'text' must
+      # precede argument 'cwd'"). Pure python, no Swift needed, and it names the
+      # line — the build below would only say where it stopped.
+      - name: Every memberwise initializer call is in declaration order
+        run: |
+          set -o pipefail
+          python3 scripts/smoke/swift-arg-order.py 2>&1 | tee -a native-macos.log
+      # The only step that would have caught docs/M265-R5.md's failure: the whole
+      # bundle, really built. Everything above is a question about a file — a
+      # manifest parses, a file's syntax is whole, a class declares its
+      # protocol's methods, a call's labels are in order. The person's error was
+      # `Net.swift:144:43: error: argument 'text' must precede argument 'cwd'`,
+      # a *type* error in a call site inside a function body: `swiftc -parse`
+      # stops at syntax, and no structural check reads a body. Only `asuka build
+      # -p mac` compiles the host's Swift and the three packages' together with
+      # xcodebuild, exactly as the person's machine does.
+      #
+      # It is last on purpose: it is the slowest step, and the ones before it say
+      # *what* is wrong in a line, where this one says only where it stopped.
+      - name: Install the pinned desktop CLI
+        run: ASUKA_CLI_GOPROXY="$(go env GOPROXY)" ./scripts/asuka-cli.sh
+      - name: Build the mac app (the whole bundle, Swift and all)
+        run: |
+          set -o pipefail
+          # `-o` keeps the .app out of app/dist (gitignored either way) and makes
+          # the log one path to read. No signing identity: ad hoc, as on a
+          # developer's machine.
+          (cd app && "$HOME/go/bin/asuka" build -p mac -o "$RUNNER_TEMP/roost-mac" 2>&1) | tee -a native-macos.log
+          echo "MAC_BUILD=PASS" | tee -a native-macos.log
+      # And the three packages are *in* it. A bundle that builds but holds none
+      # of them answers "unsupported: no Swift rooststore" at the first Save —
+      # the complaint this whole line of work started from. The host looks each
+      # module up by the Objective-C class name the generated file declares
+      # (@objc(AsukaModule_<path>)), so that symbol in the app's binary is the
+      # fact itself, not a proxy for it.
+      - name: The three packages' Swift is in the bundle
+        run: |
+          set -o pipefail
+          app=$(find "$RUNNER_TEMP/roost-mac" -maxdepth 3 -name '*.app' -type d | head -1)
+          [ -n "$app" ] || { echo "MAC_BUNDLE=FAIL (no .app under $RUNNER_TEMP/roost-mac)" | tee -a native-macos.log; exit 1; }
+          echo "MAC_BUNDLE=$app" | tee -a native-macos.log
+          # Every Mach-O file in the bundle, asked for the class name as bytes.
+          # On the Mac the packages' objects go into a natives library rather
+          # than the main executable, so asking only Contents/MacOS would answer
+          # "missing" for a bundle that has them. The name is what the host looks
+          # up (@objc(AsukaModule_<path>)), and it is stored as a C string in the
+          # class's metadata, so the bytes are the fact — a symbol table question
+          # would also depend on whether the class was exported.
+          files=$(find "$app" -type f -print0 | xargs -0 file | sed -n 's/: *Mach-O.*//p')
+          echo "MAC_BUNDLE_MACHO=$(printf '%s\n' "$files" | grep -c . )" | tee -a native-macos.log
+          fail=0
+          for mod in rooststore roostnet roostsock; do
+            hit=""
+            while read -r f; do
+              [ -n "$f" ] || continue
+              if LC_ALL=C grep -qa "AsukaModule_$mod" "$f"; then hit=$f; break; fi
+            done <<< "$files"
+            if [ -n "$hit" ]; then
+              echo "MAC_BUNDLE_${mod^^}=PASS (AsukaModule_$mod is in ${hit#$app/})" | tee -a native-macos.log
+            else
+              echo "MAC_BUNDLE_${mod^^}=FAIL (AsukaModule_$mod is not in the .app: the mac build dropped this package)" | tee -a native-macos.log
+              fail=1
+            fi
+          done
+          exit "$fail"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -133,6 +133,17 @@ PY
 		problems+=("$(echo "$out" | sed -n 's/^  - //p' | head -3 | tr '\n' ' ')")
 	fi
 
+	# 5b. the memberwise initializer's labels are in declaration order.
+	#
+	# docs/M265-R5.md: `asuka build -p mac` stopped at Net.swift:144 with
+	# "argument 'text' must precede argument 'cwd'" — a type error in a call
+	# site, which steps 1-5 all miss (they read the tree, the signatures and
+	# the syntax, never a call). This runs the whole package's Swift, not just
+	# the hand-written file, so a new file is covered without being listed.
+	if ! out=$(python3 "$repo/scripts/smoke/swift-arg-order.py" "$dir" 2>&1); then
+		problems+=("$(echo "$out" | head -2 | tr '\n' ' ')")
+	fi
+
 	# 6. store only: the Swift writes the same file the C does. On macOS only the
 	# Swift runs, so a path that drifted from the C's __APPLE__ branch would move
 	# the settings file away from where roostd reads it — the original complaint,
