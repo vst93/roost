@@ -74,6 +74,7 @@ jobs:
           python3 scripts/smoke/store-manifest.py /tmp/store-package.json 2>&1 | tee -a native-macos.log
           swiftc -parse app/store/swift/Store.swift app/store/swift/Store.asuka.swift 2>&1 | tee -a native-macos.log
           echo "STORE_SWIFT_PARSE=PASS" | tee -a native-macos.log
+      - name: Save with native macOS C and read with roostd's Go loader
         run: |
           set -o pipefail
           ver=$(sed -n 's/^VER="\(.*\)"/\1/p' scripts/asuka-cli.sh)
