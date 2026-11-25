@@ -1366,11 +1366,21 @@ component Roost {
   // config directory) — read once here rather than by every section.
   state herdrSocket = socketPath()
   let locals = sources.locals(hermesURL, hermesToken, herdrSocket)
-  let page = load loader(connection)
-  let connecting = match page {
-    .pending => true
-    _ => false
+  state connecting = false
+  // reload() retains the previous Loading value while it re-reads. Track the
+  // request itself so an already-populated list also guards repeated presses.
+  async fn loadSessions(c: Connection) throws -> [Session] {
+    connecting = true
+    do {
+      let rows = try await loader(c)
+      connecting = false
+      return rows
+    } catch e {
+      connecting = false
+      throw e
+    }
   }
+  let page = load loadSessions(connection)
   // Which runtime answered each adapter, from the hub (GET /api/v1/agents). A
   // hub that never answers leaves the channels unknown, and the list then says
   // no runtime word at all rather than filling one in.
