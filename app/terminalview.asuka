@@ -642,6 +642,7 @@ fn drawn(n: int) -> terminal.ScreenText =
   terminal.ScreenText(text: "TICK {n}", lines: 40, how: "screen", complete: true)
 
 test "a failed re-read keeps the screen and says it is stale" {
+  terminalInputs = []
   var reads = 0
   let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
                                SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")) {
@@ -675,6 +676,7 @@ test "a failed re-read keeps the screen and says it is stale" {
 }
 
 test "pressing pause stops following and the caption says so" {
+  terminalInputs = []
   var reads = 0
   let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
                                SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")) {
@@ -700,6 +702,7 @@ test "pressing pause stops following and the caption says so" {
 }
 
 test "resuming reads once, so the screen is not one poll old" {
+  terminalInputs = []
   var reads = 0
   let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
                                SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")) {
@@ -721,6 +724,7 @@ test "resuming reads once, so the screen is not one poll old" {
 }
 
 test "a first read that fails is a failure page, not a blank terminal" {
+  terminalInputs = []
   let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
                                SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")) {
     interval: 0
@@ -740,6 +744,7 @@ test "a first read that fails is a failure page, not a blank terminal" {
 // what they are told when it does not work.
 
 test "a channel with no keystroke path draws no typing row" {
+  terminalInputs = []
   let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
                                SessionTarget(id: "w1:p1", agent: "hermes", title: "s")) {
     interval: 0
@@ -753,6 +758,7 @@ test "a channel with no keystroke path draws no typing row" {
 }
 
 test "typing a line sends it with its Enter and shows the screen that came back" {
+  terminalInputs = []
   var typed = ""
   var keys: [string] = []
   var reads = 0
@@ -792,6 +798,7 @@ test "typing a line sends it with its Enter and shows the screen that came back"
 }
 
 test "a named key goes in on its own" {
+  terminalInputs = []
   var typed = "untouched"
   var keys: [string] = []
   var reads = 0
@@ -822,25 +829,39 @@ test "a named key goes in on its own" {
   expect(reads >= 2)
 }
 
-test "a keystroke that does not land keeps what was typed and says why" {
+test "failed keys keep their snapshot while a new draft is edited" {
+  terminalInputs = []
+  var calls = 0
+  var sent = ""
   let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
                                SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")) {
     interval: 0
     canType: true
     read: (_, _, _, _, _) => drawn(1)
-    typeInto: (_, _, _, _) => { throw Error("unavailable") }
+    typeInto: (_, _, text, keys) => {
+      calls = calls + 1; sent = text
+      expect(keys == ["enter"])
+      await sleep(100ms)
+      if calls == 1 { throw Error("workspace mismatch") }
+      return drawn(2)
+    }
   })
   await app.idle()
-  app.type("deploy --prod", into: tr.terminalTypingPlaceholder())
-  app.tap(tr.sendLabel())
+  app.type("REQUEST_A", into: tr.terminalTypingPlaceholder())
+  app.tap(tr.sendLabel()); await sleep(10ms)
+  app.type("DRAFT_B", into: tr.terminalTypingPlaceholder())
+  app.expect("REQUEST_A"); app.expect(tr.terminalRequestPending())
   await app.idle()
-  // The line is the person's, and a dropped call is not a reason to throw it
-  // away: the same rule the composer keeps.
-  app.expect("deploy --prod")
-  app.expect(tr.terminalKeysFailed(reason: "unavailable"))
+  app.expect(tr.terminalKeysFailed(reason: "workspace mismatch"))
+  app.tap(tr.sendLabel()); await app.idle(); expect(calls == 1)
+  app.tap(tr.terminalRetry()); await sleep(10ms)
+  app.tap(tr.sendLabel()); await app.idle()
+  expect(calls == 2); expect(sent == "REQUEST_A")
+  app.expect("DRAFT_B"); app.expectNo(tr.terminalRequestFailed())
 }
 
 test "a channel that cannot be typed into is stated, not retried" {
+  terminalInputs = []
   let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
                                SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")) {
     interval: 0
@@ -855,4 +876,8 @@ test "a channel that cannot be typed into is stated, not retried" {
   // says that instead of asking a person to retry a thing that cannot work.
   app.expect(tr.noKeys())
   app.expectNo(tr.terminalKeysFailed(reason: "no_keys"))
+  app.type("KEEP", into: tr.terminalTypingPlaceholder())
+  app.expect(tr.noKeys())
+  app.tap(tr.terminalDiscard()); await app.idle()
+  app.expect("KEEP"); app.expectNo(tr.terminalRequestFailed())
 }
