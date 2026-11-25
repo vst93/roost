@@ -6,14 +6,10 @@
 
 ## 下一项
 
-**M297-V40：侧栏切换会话→草稿与发送队列归属闭环。**
+**M298-V41：会话切换→在途操作与待答恢复闭环。**
 
-- [ ] 切换侧栏会话时草稿按完整目标隔离，A 的未发送内容不能成为 B 的消息；验收为两个会话原生输入与请求正文归属，切回行为明确；`app/send.asuka`、`app/transcript.asuka`、`scripts/smoke/desktop-settings-probe.py` 或已有发送探针。
-- [ ] A 的排队消息在切换 B 后仍只属于 A，B 完成 turn 不得触发 A 队列向 B 发送；验收为延迟 turn 与 WS/HTTP 发送账本零串话；`app/send.asuka`、`app/queue/queue.asuka`、同上探针。
-- [ ] A 的在途发送或 Stop 完成时不清空 B 草稿、不覆盖 B 的成功/失败状态；验收为阻塞发送→切换→释放响应及黑白原生窗口；`app/send.asuka`、`app/transcript.asuka`、同上探针。
-- [ ] 不同来源但相同 session id 的切换在加载期间即撤下旧正文、待答和发送状态；M296 已让正文读取依赖完整目标，本项补齐切换时的清理；验收为 Hermes/hub 同 id、延迟读取及发送账本与原生标题；`app/app.asuka`、`app/transcript.asuka`、同上探针。
-
-**M298-V41：会话待答卡片→切换目标→回答/重试归属闭环。**
+- [ ] 完成 M297 窗口持有任务的原生验收，并补齐在途反馈：A 发送成功/失败/Stop 时切 B 再回 A，状态明确且能恢复操作；验收为黑白窗口标题确认、阻塞请求账本、B 输入不变且 A 不残留 Sending；`app/send.asuka`、`scripts/smoke/desktop-settings-probe.py`（已有 conversation 模式，最终修正未实跑）。
+- [ ] 同 id 跨来源加载期间所有旧待答与操作退场，切回分别保留各自草稿；验收为 Hermes/hub 同 id、延迟正文与原生输入账本，白主题先确认实际选中标题；`app/transcript.asuka`、同上探针。
 
 - [ ] Hermes/herdr 本地会话只显示自身待答，hub 相同 id 的审批不进入本地正文；验收为同 id 双来源原生卡片与回答请求目标，不以全局侧栏读取次数代替正文归属；`app/transcript.asuka`、`app/approvals.asuka`、`scripts/smoke/desktop-approve.py`。
 - [ ] 从 hub 会话 A 切到 B 时立即清除 A 卡片并读取 B，列表晚到不恢复 A 的回答按钮；验收为阻塞 A 审批列表→切 B→释放响应，原生卡片与读请求账本只归 B；`app/approvals.asuka`、同上探针。
@@ -74,3 +70,5 @@
 - ✅ M295 收尾补推：M296 首次 push `6e5e6a0` 已将滞留台账成功推至 origin/main，解除上一轮 `commit_refs_rules` 推送阻塞；历史失败记录保留。
 
 - ✅ M296-V39：功能 `6e5e6a0` / `0720b97` / `a93348b`，探针 `09eb5a9` / `b26c34c`。换 hub 地址/token 清旧选择与列表/能力/待答，读取与通知快照拒绝迟到结果；第二次黑白父版/修改版四 case 全过，同 id 无自动正文读取、每主题新 hub 两次显式发送/旧 hub 零写入，401→200、503/连接拒绝恢复、未保存/失败保留、晚到审批及独立 Hermes/herdr 目标均通过。最终 Linux build 264.690 秒、Go build/vet/test 与相关 race 通过、数据库引用 0；Asuka 全套首跑暴露 Loading 状态误用，修复后刷新定向用例通过，未重复全套。首次构建源码变更拒收与首轮发送 URL 断言失败保留。下一项 M297，后备 M298；见 M296-V39。
+
+- ✅ M297-V40 **产品代码已交付，整体验收未收口**：草稿/队列完整目标隔离 `7faa0e8`，窗口持有在途发送/Stop `1d1b8c0`；探针/用例 `ba76b64` / `6b14f5e` / `20333db`。第三次原生矩阵确认父版黑主题草稿串话、初版修改后黑主题草稿/队列隔离与 B 草稿保留；切回 A 暴露卸载取消请求，随后已修并通过定向生命周期用例。父版白主题实际仍选 A，撤销其打印 PASS；最终黑白矩阵未再跑（三次额度已用完），失败恢复、Stop 与同 id 加载原生验收归 M298 的独立恢复场景。Go build/vet 通过，全套 Go 的既有窄屏断言修正后定向通过；Asuka 全套 3/170 因共享状态失败，隔离后相关定向 12/6/1 通过，数据库引用 0。最终 Linux build 退出 0、261.082 秒；见 M297-V40，队列保留 M298 六项与 M299 四项。
