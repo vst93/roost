@@ -151,8 +151,22 @@ component Fix(command: string) {
     padding: [theme.space8, theme.space12]
     radius: theme.radiusRow
     background: theme.palette.elevated
-    Selectable { grow: 1; Text(command) { font: theme.monoFont(); color: theme.palette.text } }
+    // Measure the command against the space left by Copy, including long URLs.
+    // The selectable wrapper must pass that width on to its text for reflow.
+    Selectable {
+      basis: 0
+      grow: 1
+      shrink: 1
+      minWidth: 0
+      Text(command) {
+        width: 100%
+        lines: 0
+        font: theme.monoFont()
+        color: theme.palette.text
+      }
+    }
     icons.GlyphLabel(if copied { icons.check } else { icons.copy }, if copied { tr.copied() } else { tr.copy() }) {
+      shrink: 0
       size: theme.glyph
       hit: theme.hitMin()
       tint: theme.palette.text2
