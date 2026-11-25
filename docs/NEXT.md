@@ -22,6 +22,13 @@
 - [ ] 旧连接创建晚到时不抢占用户在新连接打开的会话，结果以原来源的明确入口打开；验收为 A→B 期间 A 返回 stored id，B 正文与输入保持不变，显式打开 A 才读 A；`app/localnewchat.asuka`、`app/app.asuka`、同上探针。
 - [ ] 创建前失败保留原来源草稿，创建成功后首轮失败保留已创建 id 并避免重试再次建会话；验收为两种失败恢复各一条账本，切回原来源后显式续发且 create 总数不增加；`app/localnewchat.asuka`、`app/send.asuka`、同上探针。
 
+**M302-V45：列表快捷回答→切换/折叠→失败恢复闭环。**
+
+- [ ] 本地与 hub 行内 approval/clarify 按下即冻结来源、完整目标、request id、qid 和回答体；验收为同 id 双服务切换后请求路径/凭据/回答只归原来源；`app/app.asuka` 的 `SessionRow` / `LocalSection`、`scripts/smoke/desktop-settings-probe.py`。
+- [ ] 行内回答由窗口持有，折叠 Needs-you、过滤或进入设置不取消已受理回答；验收为受控延迟回答恰一次、服务无断连，返回原行显示结果；`app/app.asuka`、`app/approvals.asuka`、同上探针。
+- [ ] 同一会话下一条提问到达后旧失败/成功不污染新行状态，行按钮与正文卡片避免重复回答；验收为延迟旧结果与同 id 新提问，新按钮可用、单个请求只发送一次；`app/app.asuka`、`app/approvals.asuka`、同上探针。
+- [ ] 回答拒绝保留原问题和原文反馈，只允许用户显式重试，已过期问题刷新消失；验收为 503/expired→恢复各一次账本，等待无自动写入，另一个来源不被刷新或清空；`app/app.asuka`、`app/localhermes.asuka`、同上探针。
+
 ## ✅ 历史
 
 - ✅ P0：macOS 原生包 R1–R8 代码完成，等用户真机 Save；见 PLAN §10 M261–M269，真绿构建 `9a86b17`。账户计费阻塞不复查。

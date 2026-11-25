@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""V23: compare LocalNewChat input locking in real GTK windows.
+"""V43: local first-turn questions and recovery in real GTK windows.
 
 Only a loopback HTTP/WebSocket fixture is used; no agent is started. Requires
 Python aiohttp/Pillow, Xvfb, openbox, xdotool, ImageMagick and tesseract.
@@ -186,184 +186,128 @@ def assert_draft(shot, where, draft, expected_where=WHERE, expected_draft=FIRST)
     return actual
 
 
-def assert_new_form(shot):
-    # Check page identity before reusing field coordinates or typing into an
-    # unknown Tab target. Search/Settings navigation invalidates these points.
-    _, heading = ocr(shot, (45, 345, 345, 395))
-    assert 'new conversation' in heading, (shot, 'new form disappeared', heading)
+class AskFixture(Fixture):
+    def __init__(self):
+        self.mode, self.serial, self.creates = 'questions', 0, 0
+        super().__init__('success')
+    async def websocket(self, request):
+        ws = web.WebSocketResponse(); await ws.prepare(request)
+        self.serial += 1; socket = self.serial; step = 0
+        await ws.send_json(dict(jsonrpc='2.0', method='gateway.ready', params={}))
+        async def ask():
+            kind = ('approval', 'clarify', 'secret')[min(step, 2)]
+            params = dict(prompt='ASK_'+str(step), command='ASK_'+str(step), choices=['once', 'deny']) if step == 0 else dict(questions=[dict(qid='q1', question='ASK_1')]) if step == 1 else dict(prompt='ASK_'+str(step))
+            await ws.send_json(dict(jsonrpc='2.0', id='srq-reused', method=kind, params=params))
+        async for message in ws:
+            if message.type != web.WSMsgType.TEXT: continue
+            frame = json.loads(message.data); self.frames.append(dict(socket=socket, **frame)); method = frame.get('method', '')
+            reply = dict(jsonrpc='2.0', id=frame['id'], result={})
+            if method == 'session.create':
+                self.creates += 1
+                if self.mode == 'refuse': reply = dict(jsonrpc='2.0', id=frame['id'], error=dict(code=-32000, message='CREATE_REFUSED'))
+                else: self.created = True; reply['result'] = dict(session_id=RUNTIME, stored_session_id=STORED)
+            if method == 'session.resume': reply['result'] = dict(session_id=RUNTIME)
+            if method: await ws.send_json(reply)
+            if method == 'prompt.submit': await ask()
+            if not method:
+                expected = ({'choice':'once'}, {'answers':{'q1':'STAGING'}}, {'value':'VALUE_A '}, {'value':'VALUE_B'})[step]
+                assert frame['id'] == 'srq-reused' and frame.get('result') == expected, frame
+                step += 1
+                if step < 4: await ask()
+                else: await ws.send_json(dict(jsonrpc='2.0', method='event', params=dict(type='message.complete')))
+            if self.mode == 'disconnect' and method == 'prompt.submit': await ws.close()
+            if self.mode == 'fail' and method == 'prompt.submit':
+                await ws.send_json(dict(jsonrpc='2.0', method='event', params=dict(type='turn.failed', payload=dict(message='TURN_REFUSED'))))
+        return ws
 
 
-def blocked_edits(probe, wid, ready, where, draft, steps):
-    # Establish and prove focus in an enabled, harmless text field. A click on
-    # a disabled field must leave it here, rather than silently focusing Settings.
-    words, _ = ocr(ready, (45, 260, 250, 310))
-    search = point(words, 'search')
-    # Separate the caret from the last glyph; otherwise OCR reads the touching
-    # "r|" as "l]". Spaces affect only the harmless focus marker.
-    type_into(probe, search, 'Focus anchor  ')
-    anchored = screen(probe, wid, 'focus-anchor')
-    assert 'focus anchor' in field_text(anchored, search, 52, 245)
-    assert_draft(anchored, where, draft)
-    for name, pos, value in [('where', where, MOVED), ('draft', draft, EDIT)]:
-        type_into(probe, pos, value + '  ')
-        shot = screen(probe, wid, 'mouse-edit-' + name)
-        actual = assert_draft(shot, where, draft)
-        retained = field_text(shot, search, 52, 245)
-        assert value.lower() in retained, (shot, 'focus anchor lost', retained)
-        steps.append({'step': shot.stem, 'fields': actual, 'focused_search': retained})
-
-    # Walk Tab order from the proven search focus to the next enabled entry
-    # (hub URL). Capture each step, and use only non-activating edit keys: Enter
-    # on an unknown button used to open Settings and invalidate the old crops.
-    words, _ = ocr(ready, (438, 254, 1000, 300))
-    # OCR can join the scheme's slashes as "l/". Identify the unique hostname
-    # inside the URL-entry crop; its measured bounds still determine the point.
-    matches = [word for word in words if word['text'].endswith('hub.example.com')]
-    assert len(matches) == 1, (ready, 'hub URL entry absent or ambiguous', words)
-    hub = matches[0]['x'], matches[0]['y']
-    reached_hub = False
-    for index in range(1, 7):
-        ink.run(['xdotool', 'key', '--clearmodifiers', 'Tab'], env=probe.env)
-        focused = screen(probe, wid, f'tab-{index}-focus')
-        assert_new_form(focused)
-        steps.append({'step': focused.stem, 'new_form_visible': True})
-        ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=probe.env)
-        # xdotool types key events: a space activates a focused GTK button.
-        # Dots separate the caret without activating Search during traversal.
-        ink.run(['xdotool', 'type', '--clearmodifiers', 'keyprobe...'], env=probe.env)
-        shot = screen(probe, wid, f'tab-{index}-edit')
-        assert_new_form(shot)
-        actual = assert_draft(shot, where, draft)
-        hub_text = field_text(shot, hub, 445, 800)
-        steps.append({'step': shot.stem, 'fields': actual, 'hub_url': hub_text})
-        print(f'{probe.label} TAB_STEP={index} FIELDS={actual} HUB_URL={hub_text!r}', flush=True)
-        if 'keyprobe' in hub_text:
-            reached_hub = True
-            break
-    assert reached_hub, 'Tab never reached the enabled hub URL after the disabled form'
-    print(f'{probe.label} FOCUS_RETAINED_ON_SEARCH=PASS TAB_SKIPS_DISABLED_FIELDS={index}', flush=True)
-
-
-def capture(args, phase, binary, theme, outcome):
-    service = Fixture(outcome)
-    p = ink.Probe(args.output, f'{phase}-{theme}-{outcome}', binary)
-    for key in list(p.env):
-        if key.startswith('ROOST_'):
-            p.env.pop(key)
-    cfg = p.write_settings(theme)
-    doc = json.loads(cfg.read_text())
-    doc.update(hermes={'url': f'http://127.0.0.1:{service.port}', 'token': ''},
-               hub={'url': '', 'token': ''})
-    cfg.write_text(json.dumps(doc))
-    p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent-herdr.sock'), DISPLAY=column.free_display())
-    measurement = {'phase': phase, 'theme': theme, 'outcome': outcome, 'passed': False}
+def capture(args, phase, binary, theme):
+    native = import_module('desktop-settings-probe')
+    import re
+    service = AskFixture(); p = ink.Probe(args.output, phase+'-'+theme, binary)
+    result = dict(phase=phase, theme=theme, passed=False)
     try:
-        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x1000x24'], 'xvfb')
-        time.sleep(1)
-        p.start(['openbox'], 'openbox')
-        time.sleep(.5)
-        process = p.start([str(binary)], 'window')
-        wid = p.wait_window(process, args.output/(p.label+'-window.log'))
-        empty = screen(p, wid, 'empty')
-        # Exclude the help sentence's "directory" and the herdr error below.
-        words, _ = ocr(empty, (45, 440, 340, 545))
-        where, draft = point(words, 'directory'), point(words, 'message')
-        type_into(p, where, WHERE)
-        type_into(p, draft, FIRST)
-        # Remove field focus so the visual comparison excludes a caret/selection.
-        fields.click(p, (600, 275))
-        ready = screen(p, wid, 'ready')
-        start = start_point(ready, draft)
-        assert WHERE in field_text(ready, where)
-        assert FIRST.lower() in field_text(ready, draft)
-        fields.click(p, start)
-        assert service.entered.wait(4), 'create did not reach WebSocket fixture'
-        pending = screen(p, wid, 'pending')
-        changed = {}
-        for name, pos in [('where', where), ('draft', draft)]:
-            y = round(pos[1])
-            rect = (30, y-12, 250, y+12)
-            diff = ImageChops.difference(Image.open(ready).crop(rect), Image.open(pending).crop(rect))
-            changed[name] = sum(pixel != (0, 0, 0) for pixel in diff.convert('RGB').getdata())
-        measurement['input_changed_pixels'] = changed
-        if phase == 'after':
-            measurement['focus_steps'] = []
-            blocked_edits(p, wid, ready, where, draft, measurement['focus_steps'])
-        else:
-            type_into(p, where, MOVED)
-            type_into(p, draft, EDIT)
-        # Repeated Start clicks must not issue another create. No Return is
-        # sent to an unverified focus target after clicking disabled controls.
-        fields.click(p, start)
-        fields.click(p, start)
-        attempted = screen(p, wid, 'attempted-edit')
-        expected_where, expected_draft = (MOVED, EDIT) if phase == 'before' else (WHERE, FIRST)
-        measurement['attempted_fields'] = assert_draft(attempted, where, draft, expected_where, expected_draft)
-        pending_creates = [f for f in service.frames if f['method'] == 'session.create']
-        assert len(pending_creates) == 1, pending_creates
-        if phase == 'after':
-            assert all(value > 0 for value in changed.values()), changed
-        print(f'{p.label} INPUT_CHANGED_PIXELS={changed} PENDING_EDITS={"BLOCKED" if phase == "after" else "REPRODUCED"}', flush=True)
-        service.release.set()
-        time.sleep(1)
-        completed = screen(p, wid, 'completed')
-        if outcome == 'failure':
-            # Whole-sidebar OCR drops this small red status beside Start.
-            # Read its own line with the same contrast normalization as fields.
-            status = field_text(completed, (150, draft[1]+50), 145, 335)
-            measurement['failure_status'] = status
-            assert 'fixture refused creation' in status, (completed, status)
-            assert WHERE in field_text(completed, where)
-            assert FIRST.lower() in field_text(completed, draft)
-            type_into(p, where, MOVED)
-            type_into(p, draft, EDIT)
-            edited = screen(p, wid, 'editing-restored')
-            measurement['restored_fields'] = assert_draft(edited, where, draft, MOVED, EDIT)
-            print(f'{p.label} FAILURE_DRAFT_PRESERVED_AND_EDITING_RESTORED=PASS', flush=True)
-        else:
-            _, transcript = ocr(completed, (390, 40, 1280, 900))
-            assert 'fixture reply complete' in transcript, transcript
-            assert f'/api/sessions/{STORED}/messages' in service.reads, service.reads
-            if phase == 'after':
-                assert FIRST.lower() in transcript and EDIT.lower() not in transcript, transcript
-            print(f'{p.label} OPENED_SESSION={STORED}', flush=True)
-        creates = [f for f in service.frames if f['method'] == 'session.create']
-        prompts = [f for f in service.frames if f['method'] == 'prompt.submit']
-        assert '/api/sessions/search' not in service.reads, service.reads
-        assert len(creates) == 1 and creates[0]['params']['cwd'] == WHERE, creates
-        if outcome == 'success':
-            assert len(prompts) == 1 and prompts[0]['params'] == {'session_id': RUNTIME, 'text': FIRST}, prompts
-        else:
-            assert not prompts, prompts
-        print(f'{p.label} CREATE_REQUESTS={len(creates)} PROMPT_REQUESTS={len(prompts)}', flush=True)
-        measurement.update(passed=True, create_requests=len(creates), prompt_requests=len(prompts))
+        for key in list(p.env):
+            if key.startswith('ROOST_'): p.env.pop(key)
+        cfg = p.write_settings(theme); doc = json.loads(cfg.read_text())
+        doc.update(hermes=dict(url=f'http://127.0.0.1:{service.port}', token=''), hub=dict(url='', token=''))
+        cfg.write_text(json.dumps(doc)); commands = args.output/(p.label+'-commands'); commands.mkdir()
+        p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent.sock'), DISPLAY=column.free_display(), ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
+        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x1700x24'], 'xvfb'); time.sleep(1)
+        p.start(['openbox'], 'openbox'); time.sleep(.5)
+        proc = p.start([str(binary)], 'window'); wid = p.wait_window(proc, args.output/(p.label+'-window.log'))
+        ink.run(['xdotool', 'windowsize', wid, '1280', '1600'], env=p.env); time.sleep(.4)
+        p.test_label, p.expected_fields = 'Settings', []
+        tree = ''
+        def snap(name):
+            nonlocal tree
+            state, tree = native.native_frame(p, name)
+            return state
+        snap('boot'); w, h = map(int, re.search(r'\[0,0 (\d+)x(\d+)\]', tree).groups())
+        sw, sh = Image.open(p.shot(wid, 'boot')).size; p.offset = ((sw-w)//2, sh-h-(sw-w)//2)
+        def click(label):
+            x, y, r, b = native.native_rect(p, tree, label); fields.click(p, ((x+r)//2, (y+b)//2))
+        def edit(index, text):
+            click(('TextField', index)); ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
+            ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '1', text], env=p.env); snap('edited')
+        def count(method): return sum(f.get('method') == method for f in service.frames)
+        edit(1, WHERE); edit(2, FIRST); click('Start'); snap('first-ask')
+        assert count('session.create') == 1 and count('prompt.submit') == 1
+        if phase == 'before':
+            assert 'ASK_0' not in tree; result.update(passed=True, invisible_first_ask=True); return result
+        assert 'ASK_0' in tree
+        for index in (1, 2):
+            assert 'focusable' not in [line for line in tree.splitlines() if 'TextField ' in line][index]
+        def answer_chain(prefix):
+            for step in range(4):
+                assert 'ASK_'+str(step) in tree, (prefix, step)
+                if step:
+                    # The new-chat fields come first; its card's answer field is next.
+                    field = 3 if prefix == 'new' else tree.count('TextField ')-3
+                    edit(field, ('STAGING', 'VALUE_A ', 'VALUE_B')[step-1])
+                click('once' if step == 0 else 'Answer' if step == 1 else 'Reply'); snap(prefix+'-answered-'+str(step))
+            assert 'ASK_' not in tree
+        answer_chain('new')
+        assert f'/api/sessions/{STORED}/messages' in service.reads
+        # A resumed turn owns the original card even after a busy new-chat press.
+        edit(tree.count('TextField ')-1, 'EXISTING'); click('Send'); snap('existing-ask'); assert 'ASK_0' in tree
+        edit(2, 'BUSY_DRAFT'); before = service.creates; click('Start'); snap('busy-refused')
+        assert service.creates == before and 'ASK_0' in tree and 'already running' in tree
+        p.expected_fields = ['', WHERE, 'BUSY_DRAFT']; assert all(snap('busy-draft')['draft_matches']); p.expected_fields = []
+        answer_chain('existing')
+        answers = [f for f in service.frames if 'result' in f]
+        assert len(answers) == 8 and len({f['socket'] for f in answers}) == 2
+        for mode in ('refuse', 'disconnect', 'fail'):
+            service.mode = mode; before = service.creates; click('Start'); snap(mode+'-finished')
+            assert service.creates == before+1 and 'ASK_' not in tree
+            assert ('CREATE_REFUSED' if mode == 'refuse' else 'TURN_REFUSED' if mode == 'fail' else 'unreachable') in tree
+            p.expected_fields = ['', WHERE, 'BUSY_DRAFT' if mode == 'refuse' else '']
+            assert all(snap(mode+'-draft')['draft_matches']); p.expected_fields = []
+            time.sleep(.5); assert service.creates == before+1
+            if mode != 'refuse': edit(2, 'BUSY_DRAFT')
+        result.update(passed=True, answer_count=len(answers), sockets=2, busy_preserved=True, failure_recovery=True)
+        return result
     finally:
-        service.release.set()
-        p.stop()
-        service.stop()
-        (args.output/(p.label+'-requests.json')).write_text(json.dumps(
-            {'frames': service.frames, 'reads': service.reads}, indent=2))
-        (args.output/(p.label+'-measurements.json')).write_text(json.dumps(measurement, indent=2))
+        p.stop(); service.stop()
+        (args.output/(p.label+'-requests.json')).write_text(json.dumps(dict(frames=service.frames, reads=service.reads), indent=2))
+        (args.output/(p.label+'-measurements.json')).write_text(json.dumps(result, indent=2))
+        print('CASE='+p.label+' '+json.dumps(result), flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--binary', type=Path, required=True)
-    parser.add_argument('--before', type=Path)
-    parser.add_argument('--after-only', action='store_true',
-                        help='reuse recorded baseline; run only the four modified-build cases')
-    parser.add_argument('--output', type=Path, required=True)
-    args = parser.parse_args()
-    if not args.after_only and args.before is None:
-        parser.error('--before is required unless --after-only is set')
-    args.output.mkdir(parents=True, exist_ok=True)
-    phases = [('after', args.binary)] if args.after_only else [('before', args.before), ('after', args.binary)]
-    for phase, binary in phases:
-        for theme in ('black', 'white'):
-            for outcome in (('success',) if phase == 'before' else ('success', 'failure')):
-                capture(args, phase, binary.resolve(), theme, outcome)
-        print(f'DESKTOP_LOCAL_NEWCHAT_PENDING_{phase.upper()}=PASS', flush=True)
+    parser.add_argument('--binary', type=Path, required=True); parser.add_argument('--before', type=Path)
+    parser.add_argument('--after-only', action='store_true'); parser.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args(); args.output.mkdir(parents=True, exist_ok=False); rows = []
+    try:
+        for phase, binary in ([('after', args.binary)] if args.after_only else [('before', args.before), ('after', args.binary)]):
+            if phase == 'after':
+                manifest = binary.resolve().parents[2]/'build.json'; deadline = time.monotonic()+660
+                while not (manifest.exists() and json.loads(manifest.read_text()).get('status') == 'passed'):
+                    assert time.monotonic() < deadline, 'after build missing'; time.sleep(.5)
+            for theme in ('black', 'white'): rows.append(capture(args, phase, binary.resolve(), theme))
+        print('DESKTOP_LOCAL_NEWCHAT_ASKS=PASS', flush=True)
+    finally: (args.output/'summary.json').write_text(json.dumps(rows, indent=2))
 
 
-if __name__ == '__main__':
-    main()
+if __name__ == '__main__': main()
