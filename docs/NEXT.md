@@ -6,25 +6,19 @@
 
 ## 下一项
 
-**M291-V34：设置页 hub 草稿→测试→再编辑闭环（含 M290 未验路径）。**
-
-实施中：两字段原生禁用与事件保护、编辑清旧结果、请求参数快照；规格/证据记入 `docs/M291-V34.md`，本轮补齐统一矩阵。
-
-- [ ] 请求等待时地址/凭据不接受编辑，实际 endpoint 与窗口一致；验收为鼠标/Tab 编辑受阻、请求账本唯一；`app/views/settings.asuka`、`scripts/smoke/desktop-settings-probe.py`。
-- [ ] 成功后修改地址立即清除旧成功结果；验收为新地址不显示旧计数、再次 Test 使用新地址；同上两文件。
-- [ ] 失败后修改凭据清除旧错误与修复命令；验收为 Copy 入口与旧命令同时消失；同上两文件。
-- [ ] 完成后两字段恢复鼠标/键盘编辑且不泄露凭据；验收为黑白主题成功/失败四例及脱敏请求账本；同上两文件。
-
-- [ ] 从真实原生焦点出发验证 Test 键盘恢复：先确定焦点记录与输入事件同步，再逐次 Tab 到 Test；空格恰发一次，等待空格/Enter 无重入。验收为 `focused-visible` 与请求账本一致；`scripts/smoke/desktop-settings-probe.py`、必要时 `app/views/settings.asuka` / `app/icons/controls.asuka`。
-- [ ] 503 Copy→200 清旧命令、白主题、health 503 / sessions 502 与上述草稿保护一次 ≤8 case 矩阵收口；验收为实际剪贴板、原生文字/截图和完整 HTTP 账本；同上文件。
-- M290 依据：功能 `97a6400`、探针 `f7003f1`；修改版 `/tmp/roost-m290-v33/after/bundle/bin/roost` 已构建退出 0（268.385 秒）。父版黑白确认等待/完成均无焦点，修改版黑/200 两轮均保留 Test 焦点、471px、等待仅 1 请求、7→11 sessions。两次 smoke 均在“点击 token 字段后原生焦点仍为 Test”处停止（坐标 393→439 未解决），**不再沿用点击坐标假定焦点的方案，不调 OCR**。原生 `ASUKA_COMMANDS` 的 snap 会在主循环 `g_usleep(400000)`；是否影响输入/读数时序未确认，下一轮应先用原生焦点记录定位。必须同轮交付上方草稿一致性的产品改动，不开纯探针轮。
-
 **M292-V35：设置页 Hermes Test 等待与失败恢复。**
 
 - [ ] Hermes Test 等待中鼠标连点仅一次请求；验收为等待反馈与独立 Hermes 请求账本；`app/views/settings.asuka`、`scripts/smoke/desktop-settings-probe.py`。
 - [ ] 等待键盘激活不重入，完成后保留可见焦点；验收为原生焦点树与空格恢复恰新增一次；同上两文件、`app/icons/controls.asuka`。
 - [ ] 成功/失败后可再测且显示新结果；验收为失败→成功计数更新、hub 状态不受影响；同上视图与探针。
 - [ ] Hermes HTTP 失败保留真实状态码与中英文反馈；验收为黑白 × 成功/503 一次矩阵和 401/其他状态结构化记录；`app/views/settings.asuka`、`app/locales/en.json`、`app/locales/zh.json`、`scripts/smoke/desktop-settings-probe.py`。
+
+**M293-V36：设置页 Hermes 草稿→测试→再编辑闭环。**
+
+- [ ] Hermes Test 等待时地址与当前模式凭据锁定，实际参数与窗口一致；验收为原生鼠标/Tab 编辑受阻、独立请求账本与凭据匹配布尔值；`app/views/settings.asuka`、`scripts/smoke/desktop-settings-probe.py`。
+- [ ] 等待时认证模式不切换，完成后恢复且保留各模式草稿；验收为 Auto/Token/Account 原生控件状态与恢复切换记录；同上两文件。
+- [ ] 成功后修改 Hermes 地址立即清旧计数，再测发往新地址；验收为旧结果消失、两个 loopback endpoint 的真实请求账本；同上两文件。
+- [ ] 失败后修改当前凭据或认证模式清除旧错误，hub 结果保持独立；验收为黑白主题成功/失败四例、真实文字与脱敏账本；同上两文件。
 
 ## ✅ 历史
 
@@ -59,3 +53,5 @@
 - ✅ M289-V32 的 HTTP 错误反馈代码已交付：功能 `5783906`；探针 `5e111db` / `e6206fe` / `e712db4`。503 中英提示增加状态码，health/list 其他 HTTP 失败独立显示；Linux build 退出 0、290.363 秒，Go build/vet/test 一次通过、数据库引用 0。黑/200 首次与鼠标重试均 471px、等待各 1 请求、恢复 0px、真窗口计数 7→11；两次 smoke 均停在键盘重试无新请求（Enter / Space），按同类失败第二次停止。**整体验收未收口**：503 恢复、键盘焦点、白主题及额外 HTTP 路径转 M290；未记完整矩阵 PASS。见 M289-V32。
 
 - ✅ M290-V33 的焦点保留产品改动已交付：`97a6400`，探针 `f7003f1`。`GlyphLabel.pending` 保留可聚焦目标、淡色和可访问等待名称，控件与请求入口双层防重；父版黑白等待/完成均无焦点，修改版黑/200 两轮均原生 focused、471px、等待各 1 请求、恢复 0px、7→11 sessions。Linux build 退出 0（268.385 秒）、Go build/vet/test 一次通过、数据库引用 0。**整轮未全绿**：两次 smoke 均在键盘准备的 token 字段焦点断言停止；未验证键盘重试、503 Copy/恢复、白主题与额外 HTTP 路径，合入 M291 草稿→测试→再编辑独立场景。见 M290-V33。
+
+- ✅ M291-V34：功能 `1cd006e`，探针 `9169cbb` / `07a995d`。hub Test 等待锁定地址/凭据、请求参数快照、编辑清旧结果/Copy；父版黑白复现等待可编辑，修改版黑白 × 200/503 + health 503 / sessions 502 六例全部通过，各五次测试、每次等待仅一请求、键盘 focused-visible、Copy 真剪贴板、新地址计数 19、凭据账本脱敏。Linux 构建退出 0（300.853 秒）、Go build/vet/test 一次通过、数据库引用 0；M288–M290 的 hub Test 验收缺口至此收口。首次探针 End 滚动导致焦点断言失败已保留，第二次全绿；见 M291-V34。下一项 M292，后备 M293。
