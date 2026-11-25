@@ -291,5 +291,7 @@
   "terminalDraft": "Next draft · not sent",
   "terminalRetry": "Retry original request",
   "terminalDiscard": "Discard failed request",
-  "terminalRetryHint": "Check the terminal before retrying: a failed response can follow delivered keys."
+  "terminalRetryHint": "Check the terminal before retrying: a failed response can follow delivered keys.",
+  "terminalReturnToPrompt": "Return to prompt",
+  "terminalScreenUpdated": "Screen updated while you were reading"
 }

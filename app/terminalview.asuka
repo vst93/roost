@@ -33,6 +33,12 @@ async fn keysFor(connection: Connection, target: SessionTarget, text: string, ke
 // A terminal write belongs to the window, even when its pane is closed.
 struct TerminalInput {
   owner: SessionTarget
+  // Reading choice belongs to the full target, across conversation switches.
+  readingY: float = 0
+  following: bool = true
+  viewed: string = ""
+  unseen: bool = false
+  viewedCompletion: int = 0
   draft: string = ""
   typing: bool = false
   problem: string = ""
@@ -167,16 +173,24 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   // call said. The draft is kept on failure for the same reason the composer's
   // is: a line a person typed is theirs, and losing it to a dropped connection
   // is the one mistake a terminal view cannot make.
-  // Bumped whenever the view should put the bottom of the screen in view: once
-  // when it opens, and after every keystroke. The bottom is where a program
-  // puts its prompt, so the top of a 200-line read is the one part of a
-  // terminal nobody is looking at (measured in M211-U7: the view opened at the
-  // top of the pane's scrollback, so a line typed into it landed off screen).
-  //
-  // Not bumped by the poll: a screen that redraws every second would drag a
-  // person away from the line of scrollback they were reading, and reading back
-  // is a thing a terminal view exists for.
+  // Explicit requests are separate from the user's reading position.
   state scrolls = 0
+
+  fn showScreen(answer: terminal.ScreenText) {
+    var next = terminalInput(owner)
+    if !next.following && next.viewed != answer.text { next.unseen = true }
+    next.viewed = answer.text
+    saveTerminalInput(next)
+    shown = answer
+  }
+
+  fn returnToPrompt() {
+    var next = terminalInput(owner)
+    next.following = true
+    next.unseen = false
+    saveTerminalInput(next)
+    scrolls = scrolls + 1
+  }
 
   fn requestRead(explicit: bool) {
     if reading { return }
@@ -221,13 +235,16 @@ component TerminalView(connection: Connection, target: SessionTarget) {
     saveTerminalInput(next)
   }
 
-  effect(owner, input.completed) {
-    if input.completed > 0 && input.screen != none {
-      shown = input.screen
+  task(owner, input.completed) {
+    if input.completed > input.viewedCompletion && input.screen != none {
+      var next = terminalInput(owner)
+      next.viewedCompletion = input.completed
+      saveTerminalInput(next)
+      returnToPrompt()
+      showScreen(input.screen ?? terminal.ScreenText())
       failures = 0
       readError = ""
       copied = false
-      scrolls = scrolls + 1
     }
   }
   task(owner, input.completed) {
@@ -261,7 +278,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
       reading = false
       if completed != input.completed || (!explicit && epoch != followEpoch) { return }
       if shown != answer || failures > 0 { copied = false }
-      shown = answer
+      showScreen(answer)
       readError = ""
       failures = 0
     } catch e {
@@ -290,16 +307,6 @@ component TerminalView(connection: Connection, target: SessionTarget) {
       requestRead(false)
     }
   }
-
-  // Put the bottom of the screen in view: after the first read lands, and after
-  // a keystroke. A task rather than an effect, for the reason the transcript's
-  // scroll is one: the scroll has to happen after the new text is laid out, and
-  // an effect runs before the frame that draws it.
-  task(owner, scrolls) {
-    await sleep(60ms)
-    scroller.scrollTo(0, 100000, animated: false)
-  }
-  let scroller = Ref()
 
   let status = terminal.follow(paused, failures)
   let statusWord = match status {
@@ -451,20 +458,41 @@ component TerminalView(connection: Connection, target: SessionTarget) {
               // painted nothing yet. Saying so is better than a blank box.
               Text(tr.terminalEmpty()) { font: theme.uiFont(); color: theme.palette.text2 }
             } else {
-              Scroll {
-                ref: scroller
-                width: 100%
-                grow: 1
-                direction: .column
-                Selectable {
-                  width: 100%
-                  Text(drawn.text) {
-                    font: theme.monoFont()
-                    color: theme.palette.text
-                  }
+              TerminalScroll(owner, drawn.text) {
+                following: input.following
+                readingY: input.readingY
+                requests: scrolls
+                on moved(y, viewport, content) {
+                  var next = terminalInput(owner)
+                  next.readingY = y
+                  next.following = y + viewport >= content - 24.0
+                  if next.following { next.unseen = false }
+                  saveTerminalInput(next)
+                }
+                on settled(y) {
+                  var next = terminalInput(owner)
+                  next.readingY = y
+                  saveTerminalInput(next)
                 }
               }
             }
+          }
+        }
+      }
+      if !input.following && shown != none && !drawn.text.isEmpty() {
+        Row {
+          width: 100%
+          gap: theme.space8
+          align: .center
+          wrap: true
+          icons.GlyphLabel(icons.chevronDown, tr.terminalReturnToPrompt()) {
+            hit: theme.hitMin()
+            tint: theme.palette.accent
+            textTint: theme.palette.text
+            on press { returnToPrompt() }
+          }
+          if input.unseen {
+            Text(tr.terminalScreenUpdated()) { font: theme.uiFont(); color: theme.palette.text2 }
           }
         }
       }
@@ -599,6 +627,60 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   }
 }
 
+// Mount only once there is text; react to real layout and suppress native
+// adjustment callbacks during reflow/restoration, as in TranscriptScroll.
+component TerminalScroll(owner: SessionTarget, text: string) {
+  prop following = true
+  prop readingY = 0.0
+  prop requests = 0
+  event moved(y: float, viewport: float, content: float)
+  event settled(y: float)
+  state positioning = true
+  state actualY = 0.0
+  state viewport = 0.0
+  state viewportWidth = 0.0
+  state contentHeight = 0.0
+  effect(owner, text, requests) { positioning = true }
+  let scroller = Ref()
+  View {
+    width: 100%
+    grow: 1
+    on layout(f) {
+      if viewport != f.height || viewportWidth != f.width {
+        positioning = true; viewport = f.height; viewportWidth = f.width
+      }
+    }
+    Scroll {
+      ref: scroller
+      width: 100%
+      grow: 1
+      direction: .column
+      on scroll(_, y) {
+        actualY = y
+        if !positioning { emit moved(y, viewport, contentHeight) }
+      }
+      Column {
+        width: 100%
+        on layout(f) {
+          if contentHeight != f.height { positioning = true; contentHeight = f.height }
+        }
+        Selectable {
+          width: 100%
+          Text(text) { font: theme.monoFont(); color: theme.palette.text }
+        }
+      }
+    }
+  }
+  task(owner, text, requests, contentHeight, viewport, viewportWidth) {
+    await sleep(60ms)
+    if following { scroller.scrollToEnd(animated: false) }
+    else { scroller.scrollTo(0, readingY, animated: false) }
+    await sleep(30ms)
+    positioning = false
+    emit settled(actualY)
+  }
+}
+
 /// One named key as a button.
 ///
 /// A word, not a glyph: a key's name *is* text (Enter, Ctrl-C), and the icon set
@@ -723,18 +805,32 @@ test "resuming reads once, so the screen is not one poll old" {
   app.expect("TICK {reads}")
 }
 
-test "a first read that fails is a failure page, not a blank terminal" {
-  terminalInputs = []
-  let app = mount(TerminalView(Connection(url: "http://127.0.0.1:1", token: "t"),
-                               SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")) {
+test "terminal reading choice survives failed and empty reads until explicit return" {
+  let connection = Connection(url: "http://127.0.0.1:1", token: "t")
+  let target = SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")
+  let owner = conversationTarget(connection, target)
+  terminalInputs = [TerminalInput(owner: owner, following: false, readingY: 120, viewed: "old")]
+  var reads = 0
+  let app = mount(TerminalView(connection, target) {
     interval: 0
-    read: (_, _, _, _, _) => { throw Error("no_terminal") }
+    read: (_, _, _, _, _) => {
+      reads = reads + 1
+      await sleep(100ms)
+      if reads == 1 { throw Error("no_terminal") }
+      return if reads == 2 { terminal.ScreenText() } else { drawn(reads) }
+    }
   })
-  await app.idle()
-  app.expect(tr.terminalFailed())
-  app.expect("no_terminal")
-  // And nothing else is invented: no caption about a screen that never arrived.
-  app.expectNo(tr.terminalLive())
+  await app.idle(); app.expect(tr.terminalFailed()); app.expect("no_terminal")
+  expect(!terminalInput(owner).following); expect(terminalInput(owner).readingY == 120)
+  app.tap(tr.refreshTerminal()); await app.idle(); app.expect(tr.terminalEmpty())
+  expect(!terminalInput(owner).following); expect(terminalInput(owner).readingY == 120)
+  app.tap(tr.refreshTerminal()); await app.idle()
+  app.expect("TICK 3"); app.expect(tr.terminalScreenUpdated()); app.expect(tr.terminalReturnToPrompt())
+  app.tap(tr.terminalReturnToPrompt()); await app.idle()
+  expect(terminalInput(owner).following); app.expectNo(tr.terminalScreenUpdated())
+  app.expectNo(tr.terminalReturnToPrompt())
+  let other = conversationTarget(Connection(url: connection.url, token: "other"), target)
+  expect(terminalInput(other).following); expect(terminalInput(other).readingY == 0)
 }
 
 // ---- tests: typing, without a network and without a real pane ----

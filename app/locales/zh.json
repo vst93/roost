@@ -291,5 +291,7 @@
   "terminalDraft": "下一份草稿 · 尚未发送",
   "terminalRetry": "原样重试",
   "terminalDiscard": "放弃失败请求",
-  "terminalRetryHint": "重试前请核对终端：响应失败时，按键仍可能已经送达。"
+  "terminalRetryHint": "重试前请核对终端：响应失败时，按键仍可能已经送达。",
+  "terminalReturnToPrompt": "回到提示符",
+  "terminalScreenUpdated": "回看期间终端画面已更新"
 }
