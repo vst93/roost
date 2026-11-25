@@ -1939,7 +1939,7 @@ test "test connection reports each of the three states, and only a failure has a
   app.expect(tr.testOk(count: "12"))
   app.expectNo(tr.copy())
 
-  state = .refused(status: 401)
+  state = .refused
   app.tap(tr.testLabel())
   await app.idle()
   app.expect(tr.testRefused())
