@@ -8,7 +8,7 @@
 
 **M302-V45：列表快捷回答→切换/折叠→失败恢复闭环。**
 
-进行中：窗口操作归属、完整问题身份与行/正文共享状态已实现，原生矩阵待验；见 `docs/M302-V45.md`。
+进行中：窗口操作归属、完整问题身份与行/正文共享状态已实现，Linux 构建与 Go 检查通过；新增生命周期用例定位已修正通过，原生矩阵待验；见 `docs/M302-V45.md`。
 
 - [ ] 本地与 hub 行内 approval/clarify 按下即冻结来源、完整目标、request id、qid 和回答体；验收为同 id 双服务切换后请求路径/凭据/回答只归原来源；`app/app.asuka` 的 `SessionRow` / `LocalSection`、`scripts/smoke/desktop-settings-probe.py`。
 - [ ] 行内回答由窗口持有，折叠 Needs-you、过滤或进入设置不取消已受理回答；验收为受控延迟回答恰一次、服务无断连，返回原行显示结果；`app/app.asuka`、`app/approvals.asuka`、同上探针。

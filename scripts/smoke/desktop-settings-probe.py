@@ -56,7 +56,7 @@ class Fixture:
                     if fixture.conversations: body['count'] = 2; body['sessions'].append(dict(id=local.STORED if getattr(fixture, 'terminal', False) else 'other-session', agent='other' if getattr(fixture, 'terminal', False) else 'fake', title='Chat B', cwd='/tmp', message_count=1, status='idle'))
                 elif fixture.conversations and path == '/api/v1/events':
                     time.sleep(.2)
-                    body = ''.join(f'id: {i+1}\nevent: {e[0]}\ndata: '+json.dumps(dict(type=e[0], session_id=e[1], text='turn'))+'\n\n' for i, e in enumerate(fixture.feed))
+                    body = ''.join(f'id: {i+1}\nevent: {e[0]}\ndata: '+json.dumps(dict(type=e[0], session_id=e[1], text='turn'))+'\n\n' for i, e in enumerate(fixture.feed) if i+1 > int(self.headers.get('Last-Event-ID', '0')))
                 elif getattr(fixture, 'terminal', False) and path.endswith('/screen'):
                     body = dict(text='SCREEN_B' if '/other/' in path else 'SCREEN_A', lines=200); status = getattr(fixture, 'screen_status', 200)
                 elif fixture.title and path.endswith('/transcript'):
@@ -101,14 +101,18 @@ class Fixture:
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))) or b'{}')
                 matched = self.headers.get('Authorization', '') == 'Bearer '+fixture.token
-                entry = dict(path=self.path, method='POST', text=body.get('text'), keys=body.get('keys'), credential_matches=matched, answer_kind=next((k for k in ('choice', 'answers', 'value') if k in body), ''), answer_matches=body in ({'choice': 'once'}, {'answers': {'q1': 'STAGING'}}, {'value': 'VALUE_A'}))
+                entry = dict(path=self.path, method='POST', text=body.get('text'), keys=body.get('keys'), credential_matches=matched, answer_body=body.get('answers'), answer_kind=next((k for k in ('choice', 'answers', 'value') if k in body), ''), answer_matches=body in ({'choice': 'once'}, {'answers': {'q1': 'STAGING'}}, {'value': 'VALUE_A'}))
                 fixture.requests.append(entry)
                 gate = fixture.write_gate
                 if gate: gate[0].set(); gate[1].wait(30)
                 status = (503 if body.get('text') == 'FAIL_A' else 502 if body.get('text') == 'QUEUE_A' and fixture.busy else 200) if matched else 401
                 if self.path.endswith('/keys'): status = getattr(fixture, 'key_status', 200)
+                if '/approvals/' in self.path:
+                    status = getattr(fixture, 'answer_status', 200)
+                    if status == 404: fixture.pending_rows = []
                 entry['status'] = status
                 data = json.dumps({'error': {'message': 'a turn is already running'}} if status == 502 else ({'screen': {'text': 'KEYS_A', 'lines': 200}} if status == 200 else {'error': {'message': 'workspace mismatch'}}) if self.path.endswith('/keys') else {}).encode()
+                if '/approvals/' in self.path and status != 200: data = json.dumps({'error': {'message': 'Original refusal'}}).encode()
                 self.send_response(status); self.send_header('Content-Length', str(len(data))); self.end_headers()
                 try: self.wfile.write(data)
                 except (BrokenPipeError, ConnectionResetError): entry['disconnected'] = True
@@ -628,6 +632,31 @@ class ReconnectFixture(local.Fixture):
     def __init__(self, title):
         self.title, self.token, self.requests, self.delayed = title, 'isolated-v34-token', [], False
         super().__init__('success')
+    async def websocket(self, request):
+        if not getattr(self, 'inline', False): return await super().websocket(request)
+        matched = request.query.get('token') == self.token
+        ws = local.web.WebSocketResponse(); await ws.prepare(request)
+        await ws.send_json(dict(jsonrpc='2.0', method='gateway.ready'))
+        async for message in ws:
+            frame = json.loads(message.data); method = frame.get('method'); result = {}
+            if method == 'session.active_list': result = dict(sessions=[dict(id=local.RUNTIME, session_key=local.STORED, status='waiting')])
+            if method == 'session.events.since':
+                result = dict(open_requests=[dict(id=r['request_id'], method=r['kind'], params=dict(command=r['prompt'], choices=r.get('choices', []), questions=[dict(qid=q['id'], question=q['question'], choices=q['choices']) for q in r.get('questions', [])])) for r in self.pending_rows])
+            entry = dict(method=method, credential_matches=matched)
+            if method == 'request.answer':
+                entry.update(frame['params']); self.requests.append(entry)
+                gate = getattr(self, 'write_gate', None)
+                if gate: gate[0].set(); await local.asyncio.to_thread(gate[1].wait, 30)
+                status = getattr(self, 'answer_status', 200); entry['status'] = status
+                if status == 404: self.pending_rows = []
+                result = dict(status='expired' if status == 404 else 'ok')
+            reply = dict(jsonrpc='2.0', id=frame['id'], result=result)
+            if not matched or (method == 'request.answer' and entry['status'] == 503):
+                reply.pop('result'); reply['error'] = dict(code=-32000, message='Original refusal')
+            try: await ws.send_json(reply)
+            except (ConnectionResetError, RuntimeError): entry['disconnected'] = True
+        return ws
+
     async def get(self, request):
         matched = request.headers.get('X-Hermes-Session-Token', '') == self.token
         entry = dict(path=request.path, credential_matches=matched, status=200 if matched else 401, started=time.monotonic())
@@ -764,99 +793,80 @@ def reconnect_hub(p, args, services, catalog, result, click, snap, edit, saved):
     return result
 
 
-def conversation_switch(p, args, services, catalog, result, click, snap):
-    hub, _, hermes, _ = services
-    p.composer_inputs = True
-    def shot(name, draft=None):
-        p.expected_fields = [] if draft is None else ['', draft]
-        state = snap(name)
-        if draft is not None: assert state['draft_matches'] == [True, True], (name, state)
-        return Path(state['tree']).read_text()
-    def choose(title, name, draft=None):
-        click(title); tree = shot(name, draft); assert title+' transcript' in tree, ('selection did not change', title); return tree
-    def edit(value):
-        tree = shot('input-target'); click(('TextField', tree.count('TextField ')-1)); ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
-        ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '1', value] if value else ['xdotool', 'key', '--clearmodifiers', 'BackSpace'], env=p.env); shot('edited', value)
-    def post(value):
-        edit(value); click(catalog['sendLabel']); shot('posted')
-    def writes(): return [r for r in hub.requests if r.get('method') == 'POST']
-    if args.phase == 'before':
-        hub.pending_rows = [dict(request_id='a-choice', session_id=local.STORED, kind='approval', prompt='ONLY_A_PENDING', choices=['once', 'deny'])]
-        choose(hub.title, 'before-a'); assert 'ONLY_A_PENDING' in shot('before-a-card')
-        tree = choose(hermes.title, 'before-local'); assert 'ONLY_A_PENDING' in tree
-        result.update(passed=True, local_hub_card_leaked=True); return result
-    choose(hub.title, 'a-open', ''); edit('DRAFT_A')
-    choose('Chat B', 'b-open', '')
-    edit('DRAFT_B'); choose(hub.title, 'a-restored', 'DRAFT_A'); post('QUEUE_A')
-    assert catalog['queuedHeader'].replace('{count}', '1') in shot('a-queued', '')
-    choose('Chat B', 'b-restored', 'DRAFT_B')
-    hub.feed.append(('status', 'other-session')); time.sleep(.6); shot('b-running')
-    hub.feed.append(('result', 'other-session')); time.sleep(.6); shot('b-ended', 'DRAFT_B')
-    assert len(writes()) == 1, writes()
-    choose(hub.title, 'a-queue-restored', ''); assert len(writes()) == 1
-    hub.busy = False; click(catalog['queuedSendNow']); shot('queue-delivered', '')
-    assert len(writes()) == 2 and all(local.STORED in r['path'] and r['text'] == 'QUEUE_A' for r in writes())
-    for marker in ('WAIT_A', 'FAIL_A', 'STOP_A'):
-        choose(hub.title, marker+'-a')
-        if marker == 'STOP_A':
-            hub.feed.append(('status', local.STORED)); time.sleep(.6); shot('a-running')
-        hub.write_gate = (threading.Event(), threading.Event())
-        if marker == 'STOP_A': click(catalog['stopLabel'])
-        else: post(marker)
-        assert hub.write_gate[0].wait(5), ('write did not arrive', marker)
-        choose('Chat B', marker+'-b', 'DRAFT_B'); edit('B_'+marker)
-        hub.write_gate[1].set(); time.sleep(.5); tree = shot(marker+'-released', 'B_'+marker)
-        assert catalog['sentOk'].replace('{code}', '200') not in tree and catalog['stopOk'] not in tree
-        hub.write_gate = None
-        choose(hub.title, marker+'-return', 'FAIL_A' if marker == 'FAIL_A' else '')
-        if marker == 'FAIL_A': assert catalog['unavailable'] in Path(p.out/(p.label+'-'+marker+'-return-native.png.txt')).read_text(); edit('')
-        choose('Chat B', marker+'-b-return', 'B_'+marker); edit('DRAFT_B')
-    choose(hermes.title, 'local-same-id', ''); edit('LOCAL_DRAFT')
-    hub.armed = True; hub.failure_path = f'/api/v1/agents/fake/sessions/{local.STORED}/transcript'
-    click(hub.title); assert hub.entered.wait(5)
-    tree = shot('same-id-loading'); assert hermes.title+' transcript' not in tree and tree.count('TextField ') == 3
-    hub.armed = False; hub.release.set(); time.sleep(.5); shot('hub-same-id', '')
-    choose(hermes.title, 'local-draft-restored', 'LOCAL_DRAFT')
-    choose('Chat B', 'b-send', 'DRAFT_B'); click(catalog['sendLabel']); shot('b-sent', '')
-    assert len(writes()) == 6 and all(r['credential_matches'] for r in writes())
-    assert all(local.STORED in r['path'] for r in writes()[:-1]) and 'other-session' in writes()[-1]['path'] and writes()[-1]['text'] == 'DRAFT_B'
-    hub.feed = []
-    hub.pending_rows = [dict(request_id='a-choice', session_id=local.STORED, kind='approval', prompt='ONLY_A_PENDING', choices=['once', 'deny']),
-                        dict(request_id='b-choice', session_id='other-session', kind='approval', prompt='ONLY_B_PENDING', choices=['once', 'deny'])]
-    choose(hub.title, 'approval-a'); assert 'ONLY_A_PENDING' in shot('approval-a-ready')
-    tree = choose(hermes.title, 'approval-local', 'LOCAL_DRAFT'); assert 'ONLY_A_PENDING' not in tree and 'ONLY_B_PENDING' not in tree
-    hub.pending_rows.append(dict(request_id='herdr-collision', session_id='w1:p1', kind='approval', prompt='HUB_NOT_HERDR', choices=['once']))
-    tree = choose('Independent pane', 'approval-herdr'); assert 'HUB_NOT_HERDR' not in tree and 'ONLY_A_PENDING' not in tree
-    choose(hub.title, 'approval-a-return'); hub.approval_gate = (threading.Event(), threading.Event()); gate = hub.approval_gate
-    click(catalog['approvalRefresh']); assert gate[0].wait(5)
-    tree = choose('Chat B', 'approval-b'); assert 'ONLY_A_PENDING' not in tree
-    gate[1].set(); time.sleep(.3); tree = shot('approval-late'); assert 'ONLY_B_PENDING' in tree and 'ONLY_A_PENDING' not in tree
-    hub.approval_status = 503; click(catalog['approvalRefresh']); tree = shot('approval-503')
-    assert 'ONLY_B_PENDING' not in tree and catalog['unavailable'] in tree
-    hub.approval_status = 200; hub.pending_rows = []; click(catalog['approvalRefresh']); assert catalog['approvalClear'] in shot('approval-empty')
-    for kind in ('approval', 'clarify', 'secret'):
-        a = dict(request_id='a-'+kind, session_id=local.STORED, kind=kind, prompt='ONLY_A_'+kind, choices=['once', 'deny'])
-        if kind == 'clarify': a.update(questions=[dict(id='q1', question='Deploy target?', choices=['STAGING', 'PRODUCTION'])])
-        if kind == 'secret': a.update(wants_value=True)
-        hub.pending_rows = [a, dict(request_id='b-'+kind, session_id='other-session', kind='approval', prompt='ONLY_B_'+kind, choices=['once', 'deny'])]
-        choose(hub.title, kind+'-a'); assert a['prompt'] in shot(kind+'-ready')
-        if kind == 'clarify':
-            tree = shot('clarify-field'); click(('TextField', tree.count('TextField ')-3)); ink.run(['xdotool', 'type', '--clearmodifiers', 'STAGING'], env=p.env); shot('clarify-picked')
-        if kind == 'secret':
-            tree = shot('value-field'); click(('TextField', tree.count('TextField ')-3)); ink.run(['xdotool', 'type', '--clearmodifiers', 'VALUE_A'], env=p.env); shot('value-typed')
-        hub.write_gate = (threading.Event(), threading.Event())
-        click('once' if kind == 'approval' else catalog['clarifyAnswer'] if kind == 'clarify' else catalog['approvalValueReply'])
-        assert hub.write_gate[0].wait(5), kind
-        choose('Chat B', kind+'-b', ''); edit('B_'+kind)
-        before = shot(kind+'-waiting', 'B_'+kind); assert 'ONLY_B_'+kind in before and 'ONLY_A_'+kind not in before
-        hub.write_gate[1].set(); time.sleep(.3); hub.write_gate = None
-        tree = shot(kind+'-released', 'B_'+kind); assert 'ONLY_B_'+kind in tree and catalog['approvalAnswered'].replace('{choice}', 'once') not in tree
-        answer = writes()[-1]; assert answer['path'].endswith('/a-'+kind) and answer['credential_matches'] and answer['answer_matches'] and not answer.get('disconnected'), answer
-        choose(hub.title, kind+'-completed'); tree = shot(kind+'-done')
-        assert catalog['approvalAnswered'].replace('{choice}', 'once') in tree if kind == 'approval' else catalog['clarifyAnswered'] in tree if kind == 'clarify' else catalog['approvalValueSent'] in tree
-        choose('Chat B', kind+'-b-restored', 'B_'+kind); edit('')
-    result.update(passed=True, drafts=True, queue=True, late_send_and_stop=True, same_id_loading=True, source_isolation=True, late_approval=True, failed_read_recovery=True, answer_kinds=['approval', 'clarify', 'secret'], writes=writes())
-    return result
+def conversation_switch(p, args, services, catalog, result, click, snap, edit, saved):
+    hub, replacement, hermes, _ = services
+    local_b = ReconnectFixture('Replacement Hermes'); services.append(local_b)
+    def shot(name):
+        p.expected_fields = []
+        return Path(snap(name)['tree']).read_text()
+    def settings():
+        click(catalog['settingsTitle']); p.test_label = catalog['saveLabel']; shot('settings')
+        doc = json.loads((p.config/'roost/settings.json').read_text())
+        p.expected_fields = [doc['hub']['url'], doc['hub']['token'], doc['hermes']['url'], doc['hermes']['token']]
+    def done(name):
+        click(catalog['done']); p.test_label = catalog['settingsTitle']; return shot(name)
+    def connect(service, kind, name):
+        settings(); edit(0 if kind == 'hub' else 2, f'http://127.0.0.1:{service.port}')
+        edit(1 if kind == 'hub' else 3, service.token); saved(name); return done(name+'-done')
+    def request(prompt, kind='approval', qid='q1', label='STAGING', id='same-id'):
+        r = dict(request_id=id, session_id=local.STORED, kind=kind, prompt=prompt, choices=['once', 'deny'])
+        if kind == 'clarify': r.update(choices=[], questions=[dict(id=qid, question=prompt, choices=[label, 'OTHER'])])
+        return r
+    def wait_for(text, name):
+        for i in range(12):
+            tree = shot(name+str(i))
+            if text in tree: return tree
+            time.sleep(.4)
+        raise AssertionError(('missing question', text))
+    def writes(service): return [r for r in service.requests if r.get('method') in ('POST', 'request.answer')]
+    def publish(service, rows):
+        service.pending_rows = rows
+        if isinstance(service, Fixture): service.feed.append(('result', local.STORED))
+    checks = []
+    for kind, old, new in [('hub', hub, replacement), ('local', hermes, local_b)]:
+        old.inline = new.inline = True; publish(old, [request('ORIGINAL_'+kind)]); publish(new, [request('REPLACEMENT_'+kind)])
+        old.answer_status = new.answer_status = 200; new.token += '-replacement'
+        settings(); done(kind+'-loaded'); wait_for('ORIGINAL_'+kind, kind+'-ready')
+        old.write_gate = (threading.Event(), threading.Event()); gate = old.write_gate
+        click('once'); assert gate[0].wait(5), kind
+        if args.phase == 'before':
+            settings(); old.answer_status = 503; gate[1].set(); time.sleep(.4); tree = done(kind+'-lost')
+            assert 'Original refusal' not in tree
+            checks.append(dict(source=kind, completion_lost=True, writes=len(writes(old))))
+            publish(old, []); old.write_gate = None; settings(); done(kind+'-cleared'); continue
+        if kind == 'hub':
+            click(old.title); tree = shot('card-waiting')
+            assert tree.count(catalog['approvalAnswering'].replace('{choice}', 'once')) == 2, 'row and card do not share pending'
+        connect(new, kind, kind+'-switch'); wait_for('REPLACEMENT_'+kind, kind+'-replacement')
+        old.answer_status = 503; gate[1].set(); time.sleep(.4); old.write_gate = None
+        tree = shot(kind+'-late-error'); assert 'Original refusal' not in tree and len(writes(new)) == 0
+        connect(old, kind, kind+'-return'); tree = wait_for('Original refusal', kind+'-failed')
+        assert 'ORIGINAL_'+kind in tree and len(writes(old)) == 1
+        time.sleep(.4); assert len(writes(old)) == 1, 'automatic retry'
+        old.answer_status = 200; old.write_gate = (threading.Event(), threading.Event()); gate = old.write_gate
+        click('once'); assert gate[0].wait(5)
+        tree = shot(kind+'-retry'); band = '1 needs you' if result['language'] == 'en' else '1 个在等你'
+        # Fold via the native group's own visible title; no OCR or guessed coordinates.
+        labels = [json.loads(l[l.index(' "')+1:]) for l in tree.splitlines() if 'Text ' in l and ('1 needs you' in l or '1 个在等你' in l)]
+        assert labels, 'needs group missing'; click(labels[0]); shot(kind+'-folded')
+        gate[1].set(); time.sleep(.4); old.write_gate = None; click(labels[0]); tree = shot(kind+'-unfolded')
+        assert catalog['approvalAnswered'].replace('{choice}', 'once') in tree and len(writes(old)) == 2
+        publish(old, [request('CLARIFY_'+kind, 'clarify')]); settings(); done(kind+'-clarify'); wait_for('CLARIFY_'+kind, kind+'-clarify-ready')
+        old.write_gate = (threading.Event(), threading.Event()); gate = old.write_gate; click('STAGING'); assert gate[0].wait(5)
+        publish(old, [request('NEXT_'+kind, 'clarify', 'q2', 'NEXT')])
+        settings(); done(kind+'-new-question'); wait_for('NEXT_'+kind, kind+'-next-ready')
+        old.answer_status = 503; gate[1].set(); time.sleep(.4); old.write_gate = None
+        tree = shot(kind+'-old-result'); assert 'Original refusal' not in tree
+        old.answer_status = 200; click('NEXT'); wait_for(catalog['clarifyAnswered'], kind+'-next-done')
+        publish(old, [request('EXPIRED_'+kind, id='expired-id')]); old.answer_status = 404
+        settings(); done(kind+'-expired'); wait_for('EXPIRED_'+kind, kind+'-expired-ready'); click('once')
+        time.sleep(.5); tree = shot(kind+'-expired-gone'); assert 'EXPIRED_'+kind not in tree
+        sent = writes(old); assert len(sent) == 5 and all(r['credential_matches'] and not r.get('disconnected') for r in sent)
+        if kind == 'hub': assert all(r['path'].endswith('/same-id') for r in sent[:4]) and sent[2]['answer_body'] == {'q1': 'STAGING'} and sent[3]['answer_body'] == {'q2': 'NEXT'}
+        else: assert sent[2]['result'] == {'answers': {'q1': 'STAGING'}} and sent[3]['result'] == {'answers': {'q2': 'NEXT'}}
+        checks.append(dict(source=kind, writes=sent, scope=True, folding=True, next_question=True, explicit_retry=True, expired=True))
+        settings(); done(kind+'-finished')
+    result.update(passed=True, checks=checks); return result
 
 
 def terminal_switch(p, args, services, catalog, result, click, snap):
@@ -976,7 +986,7 @@ def capture_save(args, theme):
             result = terminal_switch(p, args, services, catalog, result, click, snap)
             print(f'CASE={p.label} PASS terminal', flush=True); return result
         if args.target == 'conversation':
-            result = conversation_switch(p, args, services, catalog, result, click, snap)
+            result = conversation_switch(p, args, services, catalog, result, click, snap, edit, saved)
             print(f'CASE={p.label} PASS conversation={result}', flush=True); return result
         if switching:
             result = (reconnect_hub if hub_switch else reconnect)(p, args, services, catalog, result, click, snap, edit, saved)

@@ -963,3 +963,53 @@ test "a value answer makes the panel read the hub again" {
   app.expectNo("sudo reboot")
   app.expect(tr.approvalClear())
 }
+
+component RowAnswerHarness(respond: async fn(Connection, string, string) throws -> int) {
+  state visible = true
+  state second = false
+  let endpoint = Connection(url: "http://fixture", token: "fixture-token")
+  let target = SessionTarget(id: "shared", agent: "fake", title: "")
+  let request = approve.Request(request_id: "same-id", session_id: "shared", kind: "approval",
+                                prompt: if second { "Next question" } else { "First question" }, choices: ["once", "deny"])
+  AnswerOperations {}
+  Button("Toggle row") { on press { visible = !visible } }
+  Button("Next question") { on press { second = true } }
+  if visible {
+    SessionRow(Session(id: "shared", agent: "fake", title: "Row", cwd: "", message_count: 0, updated_at: "", status: "blocked"),
+               ask: request.request_id, prompt: request.prompt, labels: request.choices, connection: endpoint) {
+      request: request
+      post: respond
+    }
+  }
+  if !visible {
+    ApprovalCard(endpoint, request) { owner: conversationTarget(endpoint, target); windowManaged: true; answerer: respond }
+  }
+}
+
+test "row answers survive removal and share request progress with the card" {
+  pendingAnswers = []
+  var calls = 0
+  let app = mount(RowAnswerHarness((connection, id, body) => {
+    calls += 1
+    expect(connection.url == "http://fixture" && connection.token == "fixture-token")
+    expect(id == "same-id" && body == "once")
+    await sleep(100ms)
+    if calls == 1 { throw Error("503 original refusal") }
+    return 200
+  }))
+  app.tap("once")
+  app.tap("Toggle row")
+  await app.idle()
+  expect(calls == 1)
+  app.expect("503 original refusal")
+  app.tap("Next question")
+  await app.idle()
+  app.expectNo("503 original refusal")
+  app.tap("once")
+  await app.idle()
+  expect(calls == 2)
+  app.tap("Toggle row")
+  await app.idle()
+  app.expect(tr.approvalAnswered(choice: "once"))
+  expect(calls == 2)
+}
