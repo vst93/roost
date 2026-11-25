@@ -894,7 +894,8 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     hub, replacement, _, _ = services
     hub.queue_mode, hub.send_status = True, 200
     def shot(name, draft=None):
-        p.expected_fields = [] if draft is None else ['', '', '', draft]
+        p.composer_inputs = draft is not None
+        p.expected_fields = [] if draft is None else ['', draft]
         state = snap(name)
         if draft is not None: assert state['draft_matches'][-1:] == [True], state
         return Path(state['tree']).read_text()
@@ -902,12 +903,14 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     def enter(value):
         tree = shot('input'); click(('TextField', tree.count('TextField ')-1))
         ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
-        ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '1', value], env=p.env)
+        paste = p.out/(p.label+'-paste.txt'); paste.write_text(value)
+        p.start(['xclip', '-selection', 'clipboard', '-loops', '1', str(paste)], 'paste')
+        time.sleep(.1); ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+v'], env=p.env)
         shot('draft')
     def queue_three(prefix):
         hub.busy = True
         for letter in 'ABC':
-            enter(prefix+letter+' '+('message detail ' * 18)+'END_'+letter)
+            enter(prefix+letter+'\n'+('message detail ' * 18)+'\nEND_'+letter)
             click(tr['sendLabel']); shot(prefix+letter+'-queued')
         hub.busy = False
     def label_at(label, index):
@@ -932,7 +935,12 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
         result.update(passed=True, reproduced_locked_tail=True, missing_preview=True); return result
     for index in range(3):
         label_at(tr['queuedExpand'], index); tree = shot('expanded-'+str(index))
-        assert 'END_'+ 'ABC'[index] in tree and tr['queuedCollapse'] in tree
+        full = writes()[index]['text']; assert '\n' in full
+        x,y,r,b = native_rect(p, tree, full); assert b-y > 50, 'full message still clamped'
+        sx,sy,sr,sb = native_rect(p, tree, ('Scroll', tree.count('Scroll ')-1))
+        ink.run(['xdotool','mousemove',str((sx+sr)//2),str((sy+sb)//2),'click','--repeat','8','5'],env=p.env)
+        shot('full-bottom-'+str(index))
+        ink.run(['xdotool','click','--repeat','12','4'],env=p.env); shot('full-top-'+str(index))
         click(tr['queuedCollapse']); shot('closed-'+str(index))
     hub.write_gate = (threading.Event(), threading.Event()); gate = hub.write_gate
     click(tr['queuedSendNow']); assert gate[0].wait(5)
@@ -958,6 +966,8 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     connect(replacement, 'b-preserved'); shot('b-preserved-draft', 'B_DRAFT')
     assert not any(r.get('method') == 'POST' for r in replacement.requests)
     assert all(r['credential_matches'] and not r.get('disconnected') for r in writes())
+    expected = [prefix+letter+'\n'+('message detail '*18)+'\nEND_'+letter for prefix, letters in [('FIRST_', 'ABCA'), ('CLEAR_', 'ABCA'), ('FAIL_', 'ABCAA')] for letter in letters]
+    assert [r['text'] for r in writes()] == expected, 'message text or order changed'
     result.update(passed=True, writes=writes(), preview=True, cancel_tail=True, clear_pending=True, source_recovery=True)
     print('QUEUE_'+result['theme']+'=PASS writes='+str(len(writes())), flush=True)
     return result
