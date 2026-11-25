@@ -186,7 +186,7 @@ def assert_draft(shot, where, draft, expected_where=WHERE, expected_draft=FIRST)
     return actual
 
 
-def blocked_edits(probe, wid, ready, where, draft):
+def blocked_edits(probe, wid, ready, where, draft, steps):
     # Establish and prove focus in an enabled, harmless text field. A click on
     # a disabled field must leave it here, rather than silently focusing Settings.
     words, _ = ocr(ready, (45, 260, 250, 310))
@@ -197,7 +197,6 @@ def blocked_edits(probe, wid, ready, where, draft):
     anchored = screen(probe, wid, 'focus-anchor')
     assert 'focus anchor' in field_text(anchored, search, 52, 245)
     assert_draft(anchored, where, draft)
-    steps = []
     for name, pos, value in [('where', where, MOVED), ('draft', draft, EDIT)]:
         type_into(probe, pos, value + '  ')
         shot = screen(probe, wid, 'mouse-edit-' + name)
@@ -220,18 +219,19 @@ def blocked_edits(probe, wid, ready, where, draft):
         ink.run(['xdotool', 'key', '--clearmodifiers', 'Tab'], env=probe.env)
         screen(probe, wid, f'tab-{index}-focus')
         ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=probe.env)
-        ink.run(['xdotool', 'type', '--clearmodifiers', 'Keyboard edit  '], env=probe.env)
+        # xdotool types key events: a space activates a focused GTK button.
+        # Dots separate the caret without activating Search during traversal.
+        ink.run(['xdotool', 'type', '--clearmodifiers', 'keyprobe...'], env=probe.env)
         shot = screen(probe, wid, f'tab-{index}-edit')
         actual = assert_draft(shot, where, draft)
         hub_text = field_text(shot, hub, 445, 800)
         steps.append({'step': shot.stem, 'fields': actual, 'hub_url': hub_text})
         print(f'{probe.label} TAB_STEP={index} FIELDS={actual} HUB_URL={hub_text!r}', flush=True)
-        if 'keyboard edit' in hub_text:
+        if 'keyprobe' in hub_text:
             reached_hub = True
             break
     assert reached_hub, 'Tab never reached the enabled hub URL after the disabled form'
     print(f'{probe.label} FOCUS_RETAINED_ON_SEARCH=PASS TAB_SKIPS_DISABLED_FIELDS={index}', flush=True)
-    return steps
 
 
 def capture(args, phase, binary, theme, outcome):
@@ -277,7 +277,8 @@ def capture(args, phase, binary, theme, outcome):
             changed[name] = sum(pixel != (0, 0, 0) for pixel in diff.convert('RGB').getdata())
         measurement['input_changed_pixels'] = changed
         if phase == 'after':
-            measurement['focus_steps'] = blocked_edits(p, wid, ready, where, draft)
+            measurement['focus_steps'] = []
+            blocked_edits(p, wid, ready, where, draft, measurement['focus_steps'])
         else:
             type_into(p, where, MOVED)
             type_into(p, draft, EDIT)
