@@ -884,7 +884,7 @@ def conversation_switch(p, args, services, catalog, result, click, snap, edit, s
         sent = writes(old); assert len(sent) == 5 and all(r['credential_matches'] and not r.get('disconnected') for r in sent)
         if kind == 'hub': assert all(r['path'].endswith('/same-id') for r in sent[:4]) and sent[2]['answer_body'] == {'q1': 'STAGING'} and sent[3]['answer_body'] == {'q2': 'NEXT'}
         else: assert sent[2]['result'] == {'answers': {'q1': 'STAGING'}} and sent[3]['result'] == {'answers': {'q2': 'NEXT'}}
-        checks.append(dict(source=kind, writes=sent, scope=True, folding=True, next_question=True, explicit_retry=True, expired=True))
+        checks.append(dict(source=kind, writes=sent, scope=True, search_hidden=True, next_question=True, explicit_retry=True, expired=True))
         settings(); done(kind+'-finished')
     result.update(passed=True, checks=checks); return result
 
