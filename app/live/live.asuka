@@ -442,3 +442,12 @@ test "a transcript read landing does not make a failing channel look healthy" {
   let dying = refused(Reader(), status: 503)
   expect(link(settled(dying, 0)) == .refused(status: 503))
 }
+
+test "stop turn identity survives reload and changes across a batched end and start" {
+  let first = apply(Reader(), [Frame(id: 7, event: "message", data: "{\"type\":\"status\",\"text\":\"turn started\",\"session_id\":\"s\"}")], "s")
+  expect(first.turnID == 7 && first.streaming)
+  expect(settled(first, first.frames).turnID == 7 && settled(first, first.frames).streaming)
+  let next = apply(first, [Frame(id: 8, event: "message", data: "{\"type\":\"result\",\"session_id\":\"s\"}"), Frame(id: 9, event: "message", data: "{\"type\":\"status\",\"text\":\"turn started\",\"session_id\":\"s\"}")], "s")
+  expect(consumed(next).turnID == 9 && consumed(next).streaming)
+  expect(apply(next, [Frame(id: 9, event: "message", data: "{\"type\":\"result\",\"session_id\":\"s\"}")], "s").streaming)
+}

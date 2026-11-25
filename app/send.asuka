@@ -979,50 +979,38 @@ test "stop is offered only where the hub says a turn can be interrupted" {
   }
 }
 
-test "the stop says the service accepted it, not that the turn is over" {
-  var pressed = 0
-  let app = mount(StopControl(Connection(url: "http://127.0.0.1:1", token: "t"), SessionTarget(id: "s", agent: "hermes", title: "S")) {
-    stopper: (_, target) => {
-      pressed += 1
-      if target.id != "s" { throw Error("wrong target") }
-      return 200
-    }
-    running: true
-  })
-  await app.idle()
-  app.tap(tr.stopLabel())
-  await app.idle()
-  expect(pressed == 1)
-  // The hub's 200 is "I passed the stop on", and the wording has to leave the
-  // end of the turn to the transcript.
-  app.expect(tr.stopOk())
-  // Nothing to stop: no button at all (a Stop on an idle session is a promise
-  // the window cannot keep).
-  let idle = mount(StopControl(Connection(url: "", token: ""), SessionTarget(id: "s", agent: "hermes", title: "S")) {
-    running: false
-  })
-  await idle.idle()
-  idle.expectNo(tr.stopLabel())
+component StopRecoveryHarness(stopper: async fn(Connection, SessionTarget) throws -> int) {
+  state turn = 1
+  state running = true
+  state allowed = true
+  ConversationOperations {}
+  Button("Next turn") { on press { turn += 1; running = true } }
+  Button("End turn") { on press { running = false } }
+  Button("Revoke") { on press { allowed = false } }
+  StopControl(Connection(url: "http://127.0.0.1:1", token: "t"), SessionTarget(id: "s", agent: "hermes", title: "S")) {
+    windowManaged: true; turnID: turn; running: running; stopper: stopper
+    checker: (_, _) => { await sleep(20ms); return allowed }
+  }
 }
-
-test "a refused stop shows the hub's sentence and leaves the button usable" {
+test "stop feedback belongs to its turn and retries recheck capability" {
+  conversationInputs = []
   var calls = 0
-  let app = mount(StopControl(Connection(url: "http://127.0.0.1:1", token: "t"), SessionTarget(id: "s", agent: "hermes", title: "S")) {
-    stopper: (_, _) => {
-      calls += 1
-      throw Error(tr.stopRefused(reason: "503 · the agent connection is unavailable"))
-    }
-    running: true
-  })
-  await app.idle()
-  app.tap(tr.stopLabel())
-  await app.idle()
-  app.expect(tr.stopRefused(reason: "503 · the agent connection is unavailable"))
-  // A failed stop is not a finished one: pressing again is a thing a person can
-  // do, and the button has to still be there.
-  app.tap(tr.stopLabel())
-  await app.idle()
-  expect(calls == 2)
+  let app = mount(StopRecoveryHarness((_, _) => {
+    calls += 1
+    await sleep(120ms)
+    if calls > 1 { throw Error("503 original refusal") }
+    return 200
+  }))
+  await app.idle(); app.tap(tr.stopLabel()); await sleep(40ms)
+  app.tap("End turn"); await sleep(10ms); app.expect(tr.stopConfirm())
+  await app.idle(); app.expect(tr.stopOk()); app.expectNo(tr.stopLabel())
+  app.tap("Next turn"); await app.idle(); app.expectNo(tr.stopOk())
+  app.tap(tr.stopLabel()); await sleep(40ms); app.tap("Next turn"); await app.idle()
+  app.expectNo("503 original refusal"); expect(calls == 2)
+  app.tap(tr.stopLabel()); await app.idle(); app.expect("503 original refusal")
+  app.tap("Revoke"); app.tap(tr.stopRetry()); await app.idle()
+  app.expect("503 original refusal"); app.expect(tr.stopUnsupported()); expect(calls == 3)
+  app.tap(tr.stopRetry()); app.tap("Next turn"); await app.idle(); expect(calls == 3)
 }
 
 // ---- tests: a message typed while the agent is working (app/queue.asuka) ----
