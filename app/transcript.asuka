@@ -411,7 +411,6 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       seenRows = 0
       seenPending = ""
       find = ""
-      stream = live.settled(stream, stream.frames)
       readError = e.message
     }
   }
