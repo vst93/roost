@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 import threading
 import socketserver
+import subprocess
 import time
 
 from PIL import Image, ImageChops
@@ -120,7 +121,7 @@ class Fixture:
                     status = getattr(fixture, 'answer_status', 200)
                     if status == 404: fixture.pending_rows = []
                 entry['status'] = status
-                data = json.dumps({'error': {'message': 'a turn is already running'}} if status == 502 else ({'screen': {'text': 'KEYS_A', 'lines': 200}} if status == 200 else {'error': {'message': 'workspace mismatch'}}) if self.path.endswith('/keys') else {}).encode()
+                data = json.dumps({'error': {'message': 'a turn is already running'}} if status == 502 else ({'screen': {'text': getattr(fixture, 'key_screen', 'KEYS_A'), 'lines': 200}} if status == 200 else {'error': {'message': 'workspace mismatch'}}) if self.path.endswith('/keys') else {}).encode()
                 if '/approvals/' in self.path and status != 200: data = json.dumps({'error': {'message': 'Original refusal'}}).encode()
                 if getattr(fixture, 'creation', False) and self.path.split('?')[0].endswith('/sessions'):
                     status = getattr(fixture, 'create_status', 201) if matched else 401
@@ -464,6 +465,7 @@ def capture_hermes(args, theme, outcome):
         commands = args.output/(p.label+'-commands')
         commands.mkdir()
         p.env.update(ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
+        if args.target == 'terminal-read': p.env['LD_PRELOAD'] = str(args.output/'meter.so')
         if switching: p.env['HERDR_SOCKET_PATH'] = str(args.output/(p.label+'-herdr.sock'))
         p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x2100x24' if args.target in ('conversation', 'terminal', 'terminal-read', 'queue') else '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
         time.sleep(1)
@@ -1053,72 +1055,73 @@ def terminal_switch(p, args, services, tr, result, click, snap, edit_settings, s
 def terminal_read(p, args, services, tr, result, click, snap, edit, saved):
     hub, replacement, _, _ = services
     after = args.phase == 'after'
+    result['samples'] = {}
     def shot(name): return Path(snap(name)['tree']).read_text()
-    def copy_disabled(tree):
-        button = ''
-        for line in tree.splitlines():
-            if 'a11y(role=button)' in line: button = line
-            if 'Text ' in line and line.endswith(json.dumps(tr['copy'], ensure_ascii=False)):
-                return 'focusable' not in button
-        raise AssertionError('Copy button missing')
-    def count(): return sum(r['path'].endswith('/screen') for r in hub.requests)
-    def gate(text):
-        hub.screen_text = text; hub.screen_gate = (threading.Event(), threading.Event())
-        return hub.screen_gate
-    def release(g):
-        hub.screen_gate = None; g[1].set(); time.sleep(.25)
-    def clipboard(): return ink.run(['xclip', '-selection', 'clipboard', '-o'], env=p.env).stdout
-    def copy(text):
-        click(tr['copy']); shot('copied'); assert clipboard() == text
-    a, b = 'FRAME_A\n$ ready', 'FRAME_B\n完整屏幕 · 12345\n$ done'
+    def sample(name, bottom=False):
+        tree = shot(name)
+        values = re.findall(r'READING (\d+) (\d+) ([\d.]+) ([\d.]+) ([\d.]+)', (args.output/(p.label+'-window.log')).read_text())
+        values = [list(map(float,v)) for v in values if int(v[1]) > 600 and float(v[3]) > 2000]
+        assert values, 'no native terminal scroll measurement'
+        y, upper, page = values[-1][2:]; result['samples'][name] = [y,upper,page]
+        if bottom: assert abs(y+page-upper) < 3, (name,y,upper,page)
+        return tree, y
+    def history(name):
+        tree = shot(name+'-start'); x,y,r,b = native_rect(p,tree,('Scroll',1))
+        ink.run(['xdotool','mousemove',str((x+r)//2),str((y+b)//2),'click','--repeat','8','--delay','50','4'],env=p.env)
+        time.sleep(.4); return sample(name)[1]
+    def open_chat(title):
+        tree = shot('list'); x,y,r,b = native_rect(p,tree,('Scroll',0))
+        ink.run(['xdotool','mousemove',str((x+r)//2),str((y+b)//2),'click','--repeat','16','--delay','30','5'],env=p.env)
+        shot('list-scrolled'); click(title); shot('chat')
+    def frame(tag): return '\n'.join(f'LINE {i:03d} stable output for reading' for i in range(199))+'\n$ '+tag
+    def connect(service, name):
+        click(tr['settingsTitle']); p.test_label = tr['saveLabel']; shot('settings')
+        doc = json.loads((p.config/'roost/settings.json').read_text())
+        p.expected_fields = [doc['hub']['url'], doc['hub']['token'], doc['hermes']['url'], doc['hermes']['token']]
+        edit(0,f'http://127.0.0.1:{service.port}'); edit(1,service.token); saved(name+'-saved')
+        click(tr['done']); p.test_label = tr['settingsTitle']; shot(name+'-list')
+        open_chat(service.title); click(tr['showTerminal']); time.sleep(.5)
+    wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[-1]
+    ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); time.sleep(.3)
+    hub.screen_text = frame('PROMPT_A'); hub.screen_gate = (threading.Event(),threading.Event()); g = hub.screen_gate
     if after: hub.screen_status = 503
-    g = gate(a); click(hub.title); shot('chat'); click(tr['showTerminal']); tree = shot('loading')
-    assert g[0].wait(5) and tr['copied'] not in tree
-    result['loading_copy_disabled'] = copy_disabled(tree)
-    if after: assert result['loading_copy_disabled']
-    release(g)
+    open_chat(hub.title); click(tr['showTerminal']); shot('slow-loading'); assert g[0].wait(5)
+    click(tr['pauseTerminal']); shot('paused'); hub.screen_gate = None; g[1].set(); time.sleep(.3)
     if after:
-        tree = shot('first-failed'); assert tr['terminalFailed'] in tree and tr['copied'] not in tree and copy_disabled(tree)
-        click(tr['pauseTerminal']); shot('failed-paused'); hub.screen_status = 200; click(tr['refreshTerminal'])
-    assert 'FRAME_A' in shot('loaded')
-    if not after: click(tr['pauseTerminal'])
-    shot('paused'); copy(a)
-    g = gate(b); click(tr['resumeTerminal']); assert g[0].wait(5); tree = shot('poll-pending')
-    if after:
-        assert tr['terminalLoading'] in tree
-        n = count(); time.sleep(2.2); result['poll_overlap'] = count()-n; assert result['poll_overlap'] == 0
-    click(tr['pauseTerminal']); shot('freeze'); release(g); tree = shot('late-poll')
-    result['late_poll_frozen'] = 'FRAME_A' in tree and 'FRAME_B' not in tree
-    assert result['late_poll_frozen'] == after
-    g = gate(b); n = count(); click(tr['refreshTerminal']); assert g[0].wait(5); tree = shot('refresh-pending')
-    x, y, r, bot = native_rect(p, tree, tr['refreshTerminal'])
-    ink.run(['xdotool', 'mousemove', str((x+r)//2), str((y+bot)//2), 'click', '--repeat', '3', '--delay', '80', '1', 'key', '--repeat', '3', '--delay', '80', 'space'], env=p.env)
-    time.sleep(2.2); tree = shot('repeated-pending'); result['pending_reads'] = count()-n
-    assert result['pending_reads'] == 1 if after else result['pending_reads'] > 1
-    if after: assert tr['terminalLoading'] in tree and 'focused' in tree
-    release(g); tree = shot('explicit-done'); assert 'FRAME_B' in tree and tr['terminalPaused'] in tree
-    assert (tr['copied'] not in tree) == after
+        # Pausing discards the automatic result. Explicit refresh exercises first failure and empty recovery.
+        click(tr['refreshTerminal']); assert tr['terminalFailed'] in shot('first-failed')
+        hub.screen_status = 200; hub.screen_text = ''; click(tr['refreshTerminal']); assert tr['terminalEmpty'] in shot('empty')
+    hub.screen_text = frame('PROMPT_A'); hub.screen_gate = (threading.Event(),threading.Event()); g = hub.screen_gate
+    click(tr['refreshTerminal']); shot('slow-recovery'); assert g[0].wait(5)
+    hub.screen_gate = None; g[1].set(); time.sleep(.4)
+    tree,y = sample('first-long', bottom=after)
     if not after:
-        result.update(passed=True, stale_copy_feedback=True); return result
-    copy(b); hub.screen_status = 503; click(tr['refreshTerminal']); tree = shot('failed')
-    assert 'FRAME_B' in tree and 'unavailable' in tree and tr['terminalStale'] in tree and tr['terminalPaused'] in tree
-    hub.screen_status = 200; click(tr['refreshTerminal']); tree = shot('recovered')
-    assert 'unavailable' not in tree and tr['terminalStale'] not in tree and tr['copied'] not in tree
-    copy(b); hub.screen_text = ''; click(tr['refreshTerminal']); tree = shot('empty')
-    assert tr['terminalEmpty'] in tree and tr['copied'] not in tree
-    assert copy_disabled(tree)
-    click(tr['copy']); assert clipboard() == b and tr['copied'] not in shot('empty-copy')
-    hub.screen_text = a; click(tr['refreshTerminal']); assert 'FRAME_A' in shot('ready-again')
-    replacement.terminal = True; replacement.screen_text = 'REPLACEMENT_SCREEN'
-    replacement.screen_gate = (threading.Event(), threading.Event()); g = replacement.screen_gate
-    click(tr['settingsTitle']); p.test_label = tr['saveLabel']; shot('settings')
-    edit(0, f'http://127.0.0.1:{replacement.port}'); saved('new-source'); click(tr['done']); p.test_label = tr['settingsTitle']; shot('source-list')
-    click(replacement.title); shot('replacement-chat'); click(tr['showTerminal']); tree = shot('replacement-loading')
-    assert g[0].wait(5) and 'FRAME_A' not in tree and 'FRAME_B' not in tree and tr['copied'] not in tree
-    replacement.screen_gate = None; g[1].set(); time.sleep(.25); assert 'REPLACEMENT_SCREEN' in shot('replacement-loaded')
-    reads = [r for source in (hub, replacement) for r in source.requests if r['path'].endswith('/screen')]
-    assert all(r['credential_matches'] for r in reads) and not any(r.get('method') == 'POST' for r in hub.requests+replacement.requests)
-    result.update(passed=True, clipboard_matches=True, empty_copy_disabled=True, recovery=True, same_id_source=True, read_count=len(reads))
+        assert y == 0; result.update(passed=True, reproduced_initial_top=True); return result
+    old = history('reading'); assert old > 0 and tr['terminalReturnToPrompt'] in shot('return-visible')
+    hub.screen_text = frame('UPDATED_A'); click(tr['resumeTerminal']); time.sleep(2.3)
+    tree,y = sample('poll-updated'); assert abs(y-old) < 3 and tr['terminalScreenUpdated'] in tree
+    click(tr['pauseTerminal']); shot('frozen'); click(tr['backToConversation']); shot('conversation')
+    click(tr['showTerminal']); time.sleep(.5); tree,y = sample('returned'); assert abs(y-old) < 3
+    click(tr['pauseTerminal']); shot('paused-again')
+    hub.screen_status = 503; click(tr['refreshTerminal']); tree,y = sample('failed-retained')
+    assert abs(y-old) < 3 and 'unavailable' in tree
+    hub.screen_status = 200; click(tr['refreshTerminal']); tree,y = sample('recovered'); assert abs(y-old) < 3
+    click(tr['terminalReturnToPrompt']); tree,_ = sample('at-prompt',bottom=True)
+    assert tr['terminalScreenUpdated'] not in tree and tr['terminalReturnToPrompt'] not in tree
+    history('before-keys'); hub.key_screen = hub.screen_text
+    click(tr['terminalKeyEnter']); time.sleep(.5); sample('keys-at-prompt',bottom=True)
+    old = history('after-keys'); click(tr['backToConversation']); shot('chat-after-keys')
+    click(tr['showTerminal']); time.sleep(.5); _,y = sample('return-after-keys'); assert abs(y-old) < 3
+    replacement.terminal = True; replacement.token = 'isolated-v54-b'; replacement.screen_text = frame('PROMPT_B')
+    connect(replacement,'source-b'); tree,_ = sample('source-b-bottom',bottom=True)
+    assert 'PROMPT_B' in tree and 'UPDATED_A' not in tree and tr['terminalReturnToPrompt'] not in tree
+    connect(hub,'source-a'); _,y = sample('source-a-restored'); assert abs(y-old) < 3
+    reads = [r for source in (hub,replacement) for r in source.requests if r['path'].endswith('/screen')]
+    writes = [r for source in (hub,replacement) for r in source.requests if r.get('method') == 'POST']
+    assert all(r['credential_matches'] for r in reads+writes)
+    assert len(writes) == 1 and writes[0]['keys'] == ['enter'] and writes[0]['text'] == ''
+    assert not any(r.get('method') == 'POST' for r in replacement.requests)
+    result.update(passed=True, read_count=len(reads), writes=writes, slow_bottom=True, update_retained=True, explicit_return=True, source_restore=True)
     return result
 
 
@@ -1149,6 +1152,7 @@ def capture_save(args, theme):
         if args.target == 'terminal': services[-1].pane = local.STORED
         p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent.sock'), DISPLAY=column.free_display(),
                      ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
+        if args.target == 'terminal-read': p.env['LD_PRELOAD'] = str(args.output/'meter.so')
         if switching: p.env['HERDR_SOCKET_PATH'] = str(args.output/(p.label+'-herdr.sock'))
         p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x2100x24' if args.target in ('conversation', 'terminal', 'terminal-read', 'queue') else '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
         time.sleep(1); p.start(['openbox'], 'openbox'); time.sleep(.5)
@@ -1267,6 +1271,10 @@ def main():
     else:
         assert args.before and args.before.is_file(), args.before
     args.output.mkdir(parents=True, exist_ok=False)
+    if args.target == 'terminal-read':
+        (args.output/'meter.c').write_text(import_module('desktop-find').METER)
+        flags = subprocess.check_output(['pkg-config','--cflags','--libs','gtk4'],text=True).split()
+        subprocess.run(['cc','-shared','-fPIC',str(args.output/'meter.c'),'-o',str(args.output/'meter.so'),'-ldl',*flags],check=True)
     rows = []
     phases = ('before', 'after') if args.phase == 'both' else (args.phase,)
     after_binary = args.binary
