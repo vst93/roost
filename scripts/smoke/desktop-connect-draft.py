@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""V17: native hub form edits reach the next request, in both themes.
+"""V18: native hub drafts stay separate from the active connection.
 
 Use isolated loopback hubs and synthetic credentials. The parent build must
-expose the missing edit events; the fixed build must send the edited values.
+expose premature reconnects/lost input; the fixed build must wait for Connect
+and then send the complete edited values, in both themes.
 """
 import argparse
 from importlib import import_module
@@ -75,6 +76,10 @@ def capture(args, binary, label, theme):
             alternate.state['release'].set()
             time.sleep(.6)
             points = fields.form(p, wid, 'offline')
+            offline = ink.run(['tesseract', str(p.shot(wid, 'failed')), 'stdout',
+                               '--psm', '11']).stdout.lower()
+            assert 'offline' in offline, 'failed refresh did not show offline'
+            assert 'input probe session' not in offline, 'failed refresh retained stale rows'
             count_after = len(alternate.state['reads'])
             fields.click(p, points['connect'])
             wait_for(lambda: len(alternate.state['reads']) > count_after,
@@ -84,6 +89,9 @@ def capture(args, binary, label, theme):
             print(f'{p.label} PENDING_EDITS_BLOCKED=PASS', flush=True)
             time.sleep(.3)
             points = fields.form(p, wid, 'recovered')
+            recovered = ink.run(['tesseract', str(p.shot(wid, 'retry')), 'stdout',
+                                 '--psm', '11']).stdout.lower()
+            assert 'input probe session' in recovered, 'retry did not restore the session'
             points = fields.edit(p, wid, points,
                                  f'http://127.0.0.1:{original.server_port}', 'restored-fixture-token')
             fields.click(p, points['connect'])
