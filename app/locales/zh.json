@@ -64,6 +64,7 @@
   "hermesUsernameHelp": "dashboard basic_auth 的用户名。roostd 用它登录后只保留 refresh token，不留密码。",
   "hermesPassword": "密码",
   "hermesPasswordHelp": "只发给服务自己的登录路由一次，之后 roostd 只留 refresh token。写进上面那个文件，权限 0600。",
+  "hermesTestAccount": "账号登录由 roostd 验证。请先保存凭据，再运行下方命令；此处 Test 仅验证会话 token。",
   "hermesNotTested": "命令行上的同一项检查：`roostd connect` 由真正跑回合的那个进程问同一件事，并打印这一段存在的理由——登录提示。",
   "testLabel": "测试连接",
   "testIdle": "尚未测试。",

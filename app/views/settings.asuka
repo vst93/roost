@@ -484,7 +484,12 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
             style: theme.field
             plain: true
             font: theme.uiFont()
-            bind text: hermesURL
+            disabled: hermesProbing
+            text: hermesURL
+            on change(value) {
+              if hermesProbing { return }
+              if value != hermesURL { hermesURL = value; hermesProbe = .idle }
+            }
             placeholder: "http://127.0.0.1:9119"
             keyboard: .url
             width: 100%
@@ -495,10 +500,16 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
         // for one connection would ask a person to work out which two matter.
         Choice(tr.hermesAuth(), tr.hermesAuthHelp(), hermesPick) {
           Segmented([tr.hermesAuthAuto(), tr.hermesAuthToken(), tr.hermesAuthPassword()]) {
+            disabled: hermesProbing
             selected: if hermesAuth == "token" { 1 } else if hermesAuth == "password" { 2 } else { 0 }
             on change(i) {
-              hermesAuth = config.authMode(config.authOrder.get(i) ?? "auto")
-              hermesPick = .staged
+              if hermesProbing { return }
+              let mode = config.authMode(config.authOrder.get(i) ?? "auto")
+              if mode != hermesAuth {
+                hermesAuth = mode
+                hermesProbe = .idle
+                hermesPick = .staged
+              }
             }
           }
         }
@@ -508,7 +519,12 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
               style: theme.field
               plain: true
               font: theme.uiFont()
-              bind text: hermesUser
+              disabled: hermesProbing
+              text: hermesUser
+              on change(value) {
+                if hermesProbing { return }
+                if value != hermesUser { hermesUser = value; hermesProbe = .idle }
+              }
               autocapitalize: .off
               autocorrect: .no
               width: 100%
@@ -520,7 +536,12 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
               style: theme.field
               plain: true
               font: theme.uiFont()
-              bind text: hermesPassword
+              disabled: hermesProbing
+              text: hermesPassword
+              on change(value) {
+                if hermesProbing { return }
+                if value != hermesPassword { hermesPassword = value; hermesProbe = .idle }
+              }
               secure: true
               width: 100%
               minHeight: theme.hitMin()
@@ -532,7 +553,12 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
               style: theme.field
               plain: true
               font: theme.uiFont()
-              bind text: hermesToken
+              disabled: hermesProbing
+              text: hermesToken
+              on change(value) {
+                if hermesProbing { return }
+                if value != hermesToken { hermesToken = value; hermesProbe = .idle }
+              }
               secure: true
               width: 100%
               minHeight: theme.hitMin()
@@ -552,15 +578,17 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
           gap: theme.space12
           wrap: true
           icons.GlyphLabel(icons.connection, tr.hermesTestLabel()) {
+            disabled: hermesAuth == "password"
             hit: theme.hitMin()
             tint: theme.palette.text2
             textTint: theme.palette.text
             pending: if hermesProbing { tr.pending() } else { "" }
             on press {
-              if !hermesProbing {
-                hermesProbe = .testing
-                hermesProbe = await hermesProber(hermesURL.trim(), hermesToken.trim())
-              }
+              if hermesProbing || hermesAuth == "password" { return }
+              let requestURL = hermesURL.trim()
+              let requestToken = hermesToken.trim()
+              hermesProbe = .testing
+              hermesProbe = await hermesProber(requestURL, requestToken)
             }
           }
           Text(hermesLine) { font: theme.uiFont(); color: hermesColor; lines: 2; grow: 1 }
@@ -568,7 +596,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
         // The command-line check, kept beside the button: `roostd connect` is
         // the same question asked by the process that actually starts turns,
         // and it is what prints the login hint this group exists to answer.
-        Text(tr.hermesNotTested()) { font: theme.uiFont(); color: theme.palette.text3; lines: 3 }
+        Text(if hermesAuth == "password" { tr.hermesTestAccount() } else { tr.hermesNotTested() }) { font: theme.uiFont(); color: theme.palette.text3; lines: 3 }
         if !hermesTest.isEmpty() { Fix(hermesTest) }
       }
     }
