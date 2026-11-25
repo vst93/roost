@@ -80,7 +80,7 @@ def one(args, binary, label, theme, width):
             y = w['y'] + w['h']
             if not baselines or y - baselines[-1] > 5:
                 baselines.append(y)
-        reading = dict(window=Image.open(shot).width, start=start, tail=tail, copy=copy,
+        reading = dict(window=Image.open(shot).width, scroll_steps=step, start=start, tail=tail, copy=copy,
                        lines=len(baselines), screenshot=str(shot))
         print(tag, json.dumps(reading), flush=True)
         return reading
@@ -115,7 +115,7 @@ def main():
                 problems.append(tag + ': Copy extends beyond the window')
         if not args.baseline_only:
             a, c = [readings['%s-%s-1280' % (l, theme)] for l in ('after', 'control')]
-            if any(a[k] != c[k] for k in ('start', 'tail', 'copy', 'lines')):
+            if any(a[k] != c[k] for k in ('start', 'tail', 'copy', 'lines', 'scroll_steps')):
                 problems.append(theme + ': identical-build control moved')
             if args.before:
                 b = readings['before-%s-1280' % theme]
