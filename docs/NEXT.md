@@ -8,7 +8,7 @@
 
 **M281-V24：修复新建会话 Start 原生定位，补齐 M280-V23 等待态验收。**
 
-- 执行中：`ac2143d` 已修 Start 定位；第一次 smoke 通过按钮识别，随后停在目录斜线 OCR 误读，字段文字裁片已离线修正。六例继续验收，记录见 M281-V24。
+- 执行中：`ac2143d` / `37b5640` 修 Start 与目录 OCR；第二次 smoke 父版黑主题复现等待可改写（两字段 0px），创建/首条消息各一次。白主题 Start 阈值问题已离线修正，待本轮第三次 smoke，记录见 M281-V24。
 
 - 本轮形状：断言修复轮；报告首行写修了哪条断言。功能 `15948a7` 已交付，勿重改两处 disabled，不先做 hub 表单。
 - 可量缺口：`desktop-local-newchat-pending.py` 两次均停在 Start OCR，创建请求数为 0；第二次字段输入已正确，按钮裁片可见 Start 但 PSM 7 返回横线。证据 `/tmp/roost-m280-v23/run2/before-black-success-ready-start-label.png`、对应 TSV 与整窗。

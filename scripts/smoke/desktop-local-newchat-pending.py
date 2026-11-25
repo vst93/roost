@@ -15,7 +15,7 @@ import threading
 import time
 
 from aiohttp import web
-from PIL import Image, ImageChops, ImageOps
+from PIL import Image, ImageChops, ImageOps, ImageStat
 
 fields = import_module('desktop-connect-fields')
 ink, column = fields.ink, fields.column
@@ -156,15 +156,18 @@ def field_text(shot, pos):
 
 def start_point(shot, draft):
     # GTK's grey primary button confuses raw OCR. Extract its bright lettering
-    # across the button row, then click the recognised word's actual bounds.
-    left, top, right, bottom = 45, round(draft[1])+20, 340, round(draft[1])+85
+    # without its outline, then click the recognised word's actual bounds.
+    left, top, right = 94, round(draft[1])+28, 128
     scale, border = 4, 20
     button = shot.with_name(shot.stem + '-start-label.png')
-    mask = Image.open(shot).crop((left, top, right, bottom)).convert('L')
-    mask = mask.point(lambda value: 0 if value > 210 else 255)
+    mask = Image.open(shot).crop((left, top, right, top+25)).convert('L')
+    # Both themes use bright glyphs, but white-theme text is dimmer. Derive the
+    # split from this crop's button fill and highlight instead of a fixed 210.
+    threshold = (ImageStat.Stat(mask).median[0] + mask.getextrema()[1]) / 2
+    mask = mask.point(lambda value: 0 if value > threshold else 255)
     ImageOps.expand(mask.resize((mask.width*scale, mask.height*scale)),
                     border=border, fill=255).save(button)
-    raw = ink.run(['tesseract', str(button), 'stdout', '--psm', '11', 'tsv']).stdout
+    raw = ink.run(['tesseract', str(button), 'stdout', '--psm', '7', 'tsv']).stdout
     button.with_suffix('.tsv').write_text(raw)
     words = list(csv.DictReader(io.StringIO(raw), delimiter='\t', quoting=csv.QUOTE_NONE))
     matches = [word for word in words if word['text'].strip().lower() == 'start']
@@ -172,7 +175,7 @@ def start_point(shot, draft):
     word = matches[0]
     pos = (left+(int(word['left'])+int(word['width'])/2-border)/scale,
            top+(int(word['top'])+int(word['height'])/2-border)/scale)
-    print(f'{shot.stem} START_OCR={word["text"]} POSITION={pos}', flush=True)
+    print(f'{shot.stem} START_OCR={word["text"]} POSITION={pos} THRESHOLD={threshold}', flush=True)
     return pos
 
 
