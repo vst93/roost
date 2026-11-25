@@ -83,6 +83,11 @@ class Fixture:
                                          for i in range(fixture.session_count)], 'total': fixture.session_count}
                 else:
                     status = 404
+                if path == '/api/v1/agents':
+                    status = getattr(fixture, 'cap_status', 200)
+                    gate = getattr(fixture, 'cap_gate', None)
+                    if gate: fixture.cap_gate = None; gate[0].set(); gate[1].wait(30)
+                    if status == 0: self.connection.shutdown(2); self.connection.close(); entry['network_failure'] = True; return
                 if entry['explicit'] and (path == fixture.failure_path or (fixture.title and path == '/api/v1/approvals')):
                     fixture.entered.set()
                     if not fixture.release.wait(30):
@@ -95,6 +100,7 @@ class Fixture:
                 if status != 200:
                     body = {'error': {'code': 'unavailable',
                                       'command': 'roostd serve --agent hermes'}}
+                if path == '/api/v1/agents' and status != 200: body['error']['message'] = 'CAPABILITY_ORIGINAL_REFUSAL'
                 entry.update(status=status, response_count=body.get('count', body.get('total')) if isinstance(body, dict) else None,
                              finished=time.monotonic())
                 data = body.encode() if isinstance(body, str) else json.dumps(body).encode()
@@ -1010,7 +1016,7 @@ def stop_turns(p, args, hub, replacement, tr, result, click, shot, enter, writes
 
 def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     hub, replacement, _, _ = services
-    hub.queue_mode, hub.send_status = True, 200
+    hub.queue_mode, hub.reply_mode, hub.send_status = True, True, 200
     def shot(name, draft=None):
         p.composer_inputs = draft is not None
         p.expected_fields = [] if draft is None else ['', draft]
@@ -1026,7 +1032,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
         time.sleep(.1); ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+v'], env=p.env)
         shot('draft')
     def queue_three(prefix):
-        hub.busy = True
+        hub.feed.append(('status', local.STORED)); time.sleep(.6)
         for letter in 'ABC':
             enter(prefix+letter+'\n'+('message detail ' * 18)+'\nEND_'+letter)
             click(tr['sendLabel']); shot(prefix+letter+'-queued')
@@ -1044,49 +1050,51 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
         edit(0, f'http://127.0.0.1:{service.port}'); edit(1, service.token); saved(name)
         click(tr['done']); p.test_label = tr['settingsTitle']; shot(name+'-done'); click(service.title); shot(name+'-chat')
     click(hub.title); shot('opened'); queue_three('FIRST_')
+    assert not writes()
+    hub.send_allowed = False; hub.feed.append(('result', local.STORED)); time.sleep(.6)
+    tree = shot('automatic-revoked')
     if args.phase == 'before':
-        assert tr['queuedExpand'] not in shot('no-full-preview')
-        hub.write_gate = (threading.Event(), threading.Event()); gate = hub.write_gate
-        click(tr['queuedSendNow']); assert gate[0].wait(5)
-        label_at(tr['queuedCancel'], 1); tree = shot('tail-locked')
-        assert 'FIRST_B' in tree and len(writes()) == 4
-        result.update(passed=True, reproduced_locked_tail=True, missing_preview=True); return result
-    for index in range(3):
-        label_at(tr['queuedExpand'], index); tree = shot('expanded-'+str(index))
-        full = writes()[index]['text']; assert '\n' in full
-        x,y,r,b = native_rect(p, tree, full); assert b-y > 50, 'full message still clamped'
-        sx,sy,sr,sb = native_rect(p, tree, ('Scroll', tree.count('Scroll ')-1))
-        ink.run(['xdotool','mousemove',str((sx+sr)//2),str((sy+sb)//2),'click','--repeat','8','5'],env=p.env)
-        shot('full-bottom-'+str(index))
-        ink.run(['xdotool','click','--repeat','12','4'],env=p.env); shot('full-top-'+str(index))
-        click(tr['queuedCollapse']); shot('closed-'+str(index))
-    hub.write_gate = (threading.Event(), threading.Event()); gate = hub.write_gate
-    click(tr['queuedSendNow']); assert gate[0].wait(5)
-    label_at(tr['queuedCancel'], 0); assert 'FIRST_A' in shot('head-locked')
-    label_at(tr['queuedCancel'], 1); tree = shot('tail-cancelled'); assert 'FIRST_B' not in tree and 'FIRST_C' in tree
-    gate[1].set(); time.sleep(.4); hub.write_gate = None; tree = shot('success-tail-kept')
-    assert 'FIRST_A' not in tree and 'FIRST_C' in tree and len(writes()) == 4
-    click(tr['queuedClear']); shot('cleared'); queue_three('CLEAR_')
-    hub.write_gate = (threading.Event(), threading.Event()); gate = hub.write_gate
-    click(tr['queuedSendNow']); assert gate[0].wait(5); click(tr['queuedClear']); tree = shot('clear-inflight')
-    assert 'CLEAR_A' in tree and 'CLEAR_B' not in tree and 'CLEAR_C' not in tree
-    gate[1].set(); time.sleep(.4); hub.write_gate = None; tree = shot('clear-settled')
-    assert 'CLEAR_A' not in tree and len(writes()) == 8
-    queue_three('FAIL_'); hub.send_status = 503
-    hub.write_gate = (threading.Event(), threading.Event()); gate = hub.write_gate
-    click(tr['queuedSendNow']); assert gate[0].wait(5); label_at(tr['queuedCancel'], 2); shot('failure-tail-deleted')
-    connect(replacement, 'source-b'); enter('B_DRAFT'); shot('b-draft')
-    gate[1].set(); time.sleep(.4); hub.write_gate = None; connect(hub, 'source-a')
-    tree = shot('failed-restored'); assert '503' in tree and 'FAIL_A' in tree and 'FAIL_B' in tree and 'FAIL_C' not in tree
-    assert len(writes()) == 12 and tr['queuedRetry'] in tree
-    hub.send_status = 200; click(tr['queuedSendNow']); time.sleep(.4); tree = shot('explicit-retry')
-    assert 'FAIL_A' not in tree and 'FAIL_B' in tree and len(writes()) == 13
-    connect(replacement, 'b-preserved'); shot('b-preserved-draft', 'B_DRAFT')
+        assert len(writes()) == 1 and 'FIRST_A' not in tree
+        click(tr['queuedSendNow']); tree = shot('manual-revoked'); assert len(writes()) == 2
+        result.update(passed=True, automatic_bypassed=True, manual_bypassed=True); return result
+    assert not writes() and tr['sendUnsupported'] in tree and 'FIRST_A' in tree
+    click(tr['queuedSendNow']); tree = shot('manual-revoked'); assert not writes() and tr['sendUnsupported'] in tree
+    hub.send_allowed, hub.cap_status = True, 503
+    click(tr['queuedSendNow']); tree = shot('query-503'); assert not writes() and 'CAPABILITY_ORIGINAL_REFUSAL' in tree
+    enter('A_DRAFT'); tree = shot('query-error-kept', 'A_DRAFT'); assert 'CAPABILITY_ORIGINAL_REFUSAL' in tree
+    hub.cap_status = 0; click(tr['queuedSendNow']); tree = shot('query-disconnected'); assert not writes() and tr['network'] in tree
+    hub.cap_status, hub.send_status = 200, 503
+    hub.cap_gate = (threading.Event(), threading.Event()); gate = hub.cap_gate
+    baseline = sum(r['path'] == '/api/v1/agents' for r in hub.requests)
+    x,y,r,b = native_rect(p, tree, tr['queuedSendNow'])
+    ink.run(['xdotool','mousemove',str((x+r)//2),str((y+b)//2),'click','--repeat','3','--delay','70','1'],env=p.env)
+    assert gate[0].wait(5); tree = shot('checking'); assert tr['queuedChecking'] in tree and not writes()
+    assert sum(r['path'] == '/api/v1/agents' for r in hub.requests) == baseline+1
+    label_at(tr['queuedCancel'], 0); label_at(tr['queuedCancel'], 1); tree = shot('only-tail-cancelled')
+    assert 'FIRST_A' in tree and 'FIRST_B' not in tree and 'FIRST_C' in tree
+    replacement.conversations = True; replacement.token = 'isolated-v58-b'; replacement.feed.append(('status', local.STORED))
+    connect(replacement, 'source-b'); enter('B_QUEUE'); click(tr['sendLabel']); enter('B_DRAFT')
+    gate[1].set(); time.sleep(.5); tree = shot('b-late-result', 'B_DRAFT'); assert 'REPLY_ORIGINAL_REFUSAL' not in tree
+    connect(hub, 'source-a'); tree = shot('restored', 'A_DRAFT')
+    assert len(writes()) == 1 and 'REPLY_ORIGINAL_REFUSAL' in tree and 'FIRST_A' in tree and 'FIRST_B' not in tree
+    label_at(tr['queuedExpand'], 0); tree = shot('full-failed'); assert json.dumps(writes()[0]['text'], ensure_ascii=False) in tree
+    click(tr['queuedCollapse']); tree = shot('collapsed')
+    wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[0]
+    ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); tree = shot('laptop-failure', 'A_DRAFT')
+    assert native_rect(p, tree, tr['queuedSendNow'])[3] < 900
+    assert native_rect(p, tree, ('TextField', tree.count('TextField ')-1))[3] < 900
+    ink.run(['xdotool','windowsize',wid,'1280','2000'],env=p.env); shot('expanded-window')
+    hub.send_status = 200; click(tr['queuedSendNow']); tree = shot('explicit-retry', 'A_DRAFT')
+    assert len(writes()) == 2 and 'FIRST_A' not in tree and 'FIRST_C' in tree and 'REPLY_ORIGINAL_REFUSAL' not in tree
+    hub.send_status = 0; click(tr['queuedSendNow']); tree = shot('send-disconnected'); assert len(writes()) == 3 and 'FIRST_C' in tree
+    hub.send_status = 200; click(tr['queuedSendNow']); tree = shot('disconnect-recovered', 'A_DRAFT')
+    assert len(writes()) == 4 and 'FIRST_C' not in tree
+    connect(replacement, 'b-preserved'); tree = shot('b-preserved', 'B_DRAFT'); assert 'B_QUEUE' in tree
     assert not any(r.get('method') == 'POST' for r in replacement.requests)
-    assert all(r['credential_matches'] and not r.get('disconnected') for r in writes())
-    expected = [prefix+letter+'\n'+('message detail '*18)+'\nEND_'+letter for prefix, letters in [('FIRST_', 'ABCA'), ('CLEAR_', 'ABCA'), ('FAIL_', 'ABCAA')] for letter in letters]
-    assert [r['text'] for r in writes()] == expected, 'message text or order changed'
-    result.update(passed=True, writes=writes(), preview=True, cancel_tail=True, clear_pending=True, source_recovery=True)
+    expected = ['FIRST_'+letter+'\n'+('message detail '*18)+'\nEND_'+letter for letter in 'AACC']
+    assert [r['text'] for r in writes()] == expected
+    assert all(r['credential_matches'] and '/agents/fake/sessions/'+local.STORED+'/send' in r['path'] for r in writes())
+    result.update(passed=True, writes=writes(), revoked_zero_writes=True, single_check=True, original_error=True, source_recovery=True)
     print('QUEUE_'+result['theme']+'=PASS writes='+str(len(writes())), flush=True)
     return result
 
