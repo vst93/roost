@@ -976,57 +976,73 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     return result
 
 
-def terminal_switch(p, args, services, catalog, result, click, snap):
-    hub, _, hermes, herdr = services
+def terminal_switch(p, args, services, tr, result, click, snap, edit_settings, saved):
+    hub, replacement, _, _ = services
+    after = args.phase == 'after'
     def shot(name, draft=None):
-        p.expected_fields = [] if draft is None else [draft]; p.composer_inputs = False
+        p.expected_fields = [] if draft is None else ['', '', '', draft]
         state = snap(name)
-        if draft is not None:
-            # The native helper preserves boolean input comparisons; terminal is last.
-            assert state['draft_matches'][-1:] == [True], (name, state)
+        if draft is not None: assert state['draft_matches'][-1:] == [True], (name, state)
         return Path(state['tree']).read_text()
     def opened(title, name):
-        click(title); shot(name+'-chat'); click(catalog['showTerminal']); return shot(name)
+        click(title); shot(name+'-chat'); click(tr['showTerminal']); return shot(name)
     def edit(value):
         tree = shot('input'); click(('TextField', tree.count('TextField ')-1))
         ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
-        ink.run(['xdotool', 'type', '--clearmodifiers', value] if value else ['xdotool', 'key', '--clearmodifiers', 'BackSpace'], env=p.env)
-        shot('edited')
+        ink.run(['xdotool', 'type', '--clearmodifiers', value], env=p.env); shot('edited', value)
     def writes(): return [r for r in hub.requests if r.get('method') == 'POST']
-    tree = opened('Independent pane', 'local-screen')
-    if args.phase == 'before':
-        assert catalog['terminalFailed'] in tree and 'agent.read' not in herdr.requests[herdr.requests.index('agent.read')+1:]
-        result.update(passed=True, local_screen_used_hub=True); return result
-    assert 'Independent pane transcript' in tree and catalog['terminalFailed'] not in tree
-    assert tree.count('TextField ') == 3, 'local pane must be read only'
-    opened(hub.title, 'a'); edit('A_DRAFT'); click(catalog['pauseTerminal']); shot('a-paused')
-    hub.armed = True; hub.failure_path = f'/api/v1/agents/fake/sessions/{local.STORED}/screen'
-    click(catalog['refreshTerminal']); assert hub.entered.wait(5)
-    tree = opened('Chat B', 'b-loading'); assert 'SCREEN_A' not in tree and 'SCREEN_B' in tree
-    hub.armed = False; hub.release.set(); time.sleep(.3); assert 'SCREEN_A' not in shot('late-a')
-    click(catalog['pauseTerminal']); shot('b-paused'); count = len(hub.requests); time.sleep(2.2)
-    assert not any(r['path'].endswith('/screen') for r in hub.requests[count:])
-    hub.screen_status = 503; click(catalog['refreshTerminal']); tree = shot('b-stale'); assert 'SCREEN_B' in tree and 'unavailable' in tree
-    hub.screen_status = 200; click(catalog['resumeTerminal']); tree = shot('b-resumed'); assert 'unavailable' not in tree and 'SCREEN_B' in tree
-    edit('B_DRAFT')
-    for key in ('sendLabel', 'terminalKeyEnter', 'terminalKeyCtrlC', 'terminalKeyEsc'):
-        opened(hub.title, key+'-a'); edit('A_DRAFT'); hub.write_gate = (threading.Event(), threading.Event()); gate = hub.write_gate
-        click(catalog[key]); assert gate[0].wait(5), key
-        tree = opened('Chat B', key+'-b'); assert 'SCREEN_A' not in tree and 'KEYS_A' not in tree
-        edit('B_'+key); gate[1].set(); time.sleep(.3); hub.write_gate = None
-        tree = shot(key+'-released'); assert 'KEYS_A' not in tree
-        # Read actual final GTK text through the helper before it redacts the saved tree.
-        p.expected_fields = ['', '', '', 'B_'+key]; assert snap(key+'-draft')['draft_matches'][-1]
-        last = writes()[-1]; assert '/agents/fake/' in last['path'] and last['credential_matches'] and not last.get('disconnected'), last
-        assert last['keys'] == [{'sendLabel':'enter', 'terminalKeyEnter':'enter', 'terminalKeyCtrlC':'ctrl+c', 'terminalKeyEsc':'esc'}[key]]
-        opened(hub.title, key+'-done'); p.expected_fields = ['', '', '', '' if key == 'sendLabel' else 'A_DRAFT']; assert snap(key+'-restored')['draft_matches'][-1]
-    hub.keys = False; before = len(writes()); click(catalog['sendLabel']); tree = shot('readonly-refused')
-    assert len(writes()) == before and catalog['noKeys'] in tree
-    hub.keys = True; hub.key_status = 403; click(catalog['sendLabel']); tree = shot('workspace-refused')
-    assert 'workspace mismatch' in tree; p.expected_fields = ['', '', '', 'A_DRAFT']; assert snap('failed-draft')['draft_matches'][-1]
-    time.sleep(2.1); assert len(writes()) == before+1
-    hub.key_status = 200; click(catalog['sendLabel']); shot('explicit-retry'); assert len(writes()) == before+2
-    result.update(passed=True, same_id_agents=True, local_socket=True, late_read=True, pause_resume=True, late_keys=True, capability_refusal=True, workspace_feedback=True, writes=writes())
+    def connect(service, name):
+        click(tr['settingsTitle']); p.test_label = tr['saveLabel']; shot('settings')
+        doc = json.loads((p.config/'roost/settings.json').read_text())
+        p.expected_fields = [doc['hub']['url'], doc['hub']['token'], doc['hermes']['url'], doc['hermes']['token']]
+        edit_settings(0, f'http://127.0.0.1:{service.port}'); edit_settings(1, service.token); saved(name+'-saved')
+        click(tr['doneLabel']); p.test_label = tr['settingsTitle']; shot(name+'-done'); opened(service.title, name)
+    replacement.terminal, replacement.conversations, replacement.token = True, True, 'isolated-v53-b'
+    opened(hub.title, 'a'); click(tr['pauseTerminal']); shot('paused'); edit('REQUEST_A')
+    hub.key_status = 403; hub.write_gate = (threading.Event(), threading.Event()); gate = hub.write_gate
+    click(tr['sendLabel']); assert gate[0].wait(5); edit('DRAFT_B'); tree = shot('pending', 'DRAFT_B')
+    assert (tr['terminalRequestPending'] in tree and 'REQUEST_A' in tree) == after
+    gate[1].set(); time.sleep(.3); hub.write_gate = None; tree = shot('failed')
+    assert 'workspace mismatch' in tree; edit('DRAFT_C'); tree = shot('edited-failure', 'DRAFT_C')
+    assert ('workspace mismatch' in tree) == after
+    if not after:
+        result.update(passed=True, missing_snapshot=True, editing_erased_failure=True, writes=writes()); return result
+    assert 'REQUEST_A' in tree and tr['terminalRequestFailed'] in tree
+    ink.run(['xdotool', 'key', 'Return'], env=p.env); shot('submit-blocked')
+    click(tr['sendLabel']); shot('send-blocked'); assert len(writes()) == 1
+    connect(replacement, 'source-b'); tree = shot('b-clean'); assert tr['terminalRequestFailed'] not in tree
+    edit('SOURCE_B_DRAFT'); connect(hub, 'source-a'); tree = shot('a-restored', 'DRAFT_C')
+    assert 'REQUEST_A' in tree and 'workspace mismatch' in tree
+    hub.keys = False; click(tr['terminalRetry']); tree = shot('capability-revoked', 'DRAFT_C')
+    assert tr['noKeys'] in tree and 'REQUEST_A' in tree and len(writes()) == 1
+    hub.keys, hub.key_status = True, 200
+    hub.write_gate = (threading.Event(), threading.Event()); gate = hub.write_gate
+    x,y,r,b = native_rect(p, tree, tr['terminalRetry'])
+    ink.run(['xdotool', 'mousemove', str((x+r)//2), str((y+b)//2), 'click', '--repeat', '3', '--delay', '70', '1'], env=p.env)
+    assert gate[0].wait(5); tree = shot('retry-pending', 'DRAFT_C')
+    assert tr['terminalRequestPending'] in tree and 'REQUEST_A' in tree and len(writes()) == 2
+    gate[1].set(); time.sleep(.3); hub.write_gate = None; tree = shot('retry-success', 'DRAFT_C')
+    assert tr['terminalRequestFailed'] not in tree and tr['terminalRequestPending'] not in tree
+    for key, wire in [('terminalKeyEnter', 'enter'), ('terminalKeyCtrlC', 'ctrl+c')]:
+        hub.key_status = 403; click(tr[key]); tree = shot(key+'-failed', 'DRAFT_C')
+        assert 'workspace mismatch' in tree and tr['terminalRequestFailed'] in tree
+        assert writes()[-1]['keys'] == [wire] and not writes()[-1]['text']
+        click(tr['backToConversation']); shot(key+'-chat'); click(tr['showTerminal']); tree = shot(key+'-returned', 'DRAFT_C')
+        assert tr['terminalRequestFailed'] in tree and 'workspace mismatch' in tree
+        # Key text appears once in the failed snapshot, once in its action chip.
+        assert tree.count(json.dumps(tr[key], ensure_ascii=False)) >= 2
+        hub.key_status = 200; click(tr['terminalRetry']); tree = shot(key+'-retried', 'DRAFT_C')
+        assert tr['terminalRequestFailed'] not in tree
+    hub.key_status = 403; click(tr['sendLabel']); tree = shot('discard-failure', 'DRAFT_C')
+    assert tr['terminalRequestFailed'] in tree; edit('KEEP_DRAFT'); count = len(writes())
+    click(tr['terminalDiscard']); tree = shot('discarded', 'KEEP_DRAFT')
+    assert tr['terminalRequestFailed'] not in tree and len(writes()) == count
+    connect(replacement, 'b-preserved'); shot('b-preserved', 'SOURCE_B_DRAFT')
+    assert not any(r.get('method') == 'POST' for r in replacement.requests)
+    expected = [('REQUEST_A', ['enter'])]*2 + [('', [key]) for key in ('enter','enter','ctrl+c','ctrl+c')] + [('DRAFT_C', ['enter'])]
+    assert [(r['text'], r['keys']) for r in writes()] == expected
+    assert all(r['credential_matches'] and not r.get('disconnected') for r in writes())
+    result.update(passed=True, writes=writes(), pending_snapshot=True, draft_preserved=True, capability_refusal=True, source_recovery=True, discard_zero_writes=True)
     return result
 
 
@@ -1167,7 +1183,7 @@ def capture_save(args, theme):
             result = terminal_read(p, args, services, catalog, result, click, snap, edit, saved)
             print(f'CASE={p.label} PASS terminal-read={result}', flush=True); return result
         if args.target == 'terminal':
-            result = terminal_switch(p, args, services, catalog, result, click, snap)
+            result = terminal_switch(p, args, services, catalog, result, click, snap, edit, saved)
             print(f'CASE={p.label} PASS terminal', flush=True); return result
         if args.target == 'conversation':
             result = conversation_switch(p, args, services, catalog, result, click, snap, edit, saved)
@@ -1263,7 +1279,7 @@ def main():
                     time.sleep(.5)
                 else:
                     raise AssertionError('after build did not pass within 660 seconds')
-            for theme in (('black', 'white', 'gray') if args.target in ('queue', 'terminal-read') and phase == 'after' else ('black', 'white')):
+            for theme in (('black', 'white', 'gray') if args.target in ('queue', 'terminal-read', 'terminal') and phase == 'after' else ('black', 'white')):
                 for outcome in (('200',) if phase == 'before' or args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue') else ('200', '503')):
                     try:
                         rows.append(capture_save(args, theme) if args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue') else capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))
