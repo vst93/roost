@@ -52,7 +52,7 @@ pub async fn askChoice(id: string, label: string, generation: int = -1) throws -
   let expected = if generation < 0 { localAskGeneration } else { generation }
   if expected != localAskGeneration || localAsk?.request_id != id { throw Error(tr.askGone()) }
   let code = try await answerAsk(id, body)
-  if expected == localAskGeneration { submitAnswered(id) }
+  submitAnswered(id, expected)
   return code
 }
 
@@ -65,7 +65,7 @@ pub async fn askAnswers(id: string, answers: string, generation: int = -1) throw
   let expected = if generation < 0 { localAskGeneration } else { generation }
   if expected != localAskGeneration || localAsk?.request_id != id { throw Error(tr.askGone()) }
   let code = try await answerAsk(id, body)
-  if expected == localAskGeneration { submitAnswered(id) }
+  submitAnswered(id, expected)
   return code
 }
 
@@ -78,7 +78,7 @@ pub async fn askValue(id: string, text: string, generation: int = -1) throws -> 
   let expected = if generation < 0 { localAskGeneration } else { generation }
   if expected != localAskGeneration || localAsk?.request_id != id { throw Error(tr.askGone()) }
   let code = try await answerAsk(id, body)
-  if expected == localAskGeneration { submitAnswered(id) }
+  submitAnswered(id, expected)
   return code
 }
 
@@ -87,7 +87,8 @@ pub async fn askValue(id: string, text: string, generation: int = -1) throws -> 
 /// still on screen would be an answer to a request that is gone. A *failed*
 /// send puts it back, because the agent is still waiting and the person needs
 /// the button to try again.
-fn submitAnswered(id: string) {
+fn submitAnswered(id: string, generation: int = -1) {
+  if generation >= 0 && generation != localAskGeneration { return }
   if let r = localAsk {
     if r.request_id == id { localAsk = none }
   }
@@ -139,4 +140,17 @@ test "a card is one request, and it goes when its own answer is sent" {
   expect(localAsk == none)
   askClear()
   expect(localAsk == none)
+}
+
+
+test "a repeated request id survives the old answer and old turn cleanup" {
+  askBegin(approve.Request(request_id: "reused", kind: "approval", choices: ["once"]))
+  let first = localAskGeneration
+  askBegin(approve.Request(request_id: "reused", kind: "secret", prompt: "new question", wants_value: true))
+  submitAnswered("reused", first)
+  askClearGeneration(first)
+  expect(localAsk?.prompt == "new question")
+  submitAnswered("reused", localAskGeneration)
+  expect(localAsk == none)
+  askClear()
 }

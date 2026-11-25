@@ -1403,3 +1403,10 @@ test "the label a conversation is started with is roostd's, character for charac
   // conversations under two labels in the service's own list.
   expect(createSource() == "roost")
 }
+
+
+test "failed terminal events keep the service reason instead of success" {
+  expect(turnProblem(r#"{"method":"event","params":{"type":"turn.failed","payload":{"message":"permission refused"}}}"#).contains("permission refused"))
+  expect(turnProblem(r#"{"method":"event","params":{"type":"prompt.failed"}}"#).contains("prompt.failed"))
+  expect(turnProblem(r#"{"method":"event","params":{"type":"message.complete"}}"#).isEmpty())
+}
