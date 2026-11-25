@@ -23,6 +23,7 @@ class Fixture:
     def __init__(self, outcome, failure_path='/api/v1/sessions'):
         self.outcome = outcome
         self.failure_path = failure_path
+        self.session_count = 7
         self.armed = False
         self.requests = []
         self.entered, self.release = threading.Event(), threading.Event()
@@ -43,7 +44,7 @@ class Fixture:
                 elif path == '/api/v1/agents':
                     body = {'agents': []}
                 elif path == '/api/v1/sessions':
-                    body = {'sessions': [], 'count': 7}
+                    body = {'sessions': [], 'count': fixture.session_count}
                 else:
                     status = 404
                 if entry['explicit'] and path == fixture.failure_path:
@@ -55,7 +56,8 @@ class Fixture:
                 if status != 200:
                     body = {'error': {'code': 'unavailable',
                                       'command': 'roostd serve --agent hermes'}}
-                entry.update(status=status, finished=time.monotonic())
+                entry.update(status=status, response_count=body.get('count'),
+                             finished=time.monotonic())
                 data = json.dumps(body).encode()
                 self.send_response(status)
                 self.send_header('Content-Type', 'application/json')
@@ -140,7 +142,6 @@ def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
         # proves activation; do not repeatedly tune OCR to locate this button.
         test = (359, 505)
         # Read only the hub row: the Hermes group has its own Test below it.
-        y = round(test[1])
         label = (314, 498, 407, 513)
         row = (430, 495, 1005, 541)
         result['positions'] = dict(test=test, label=label, status=row)
@@ -149,10 +150,12 @@ def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
         # The second and fourth rounds must display success, clearing any fix.
         rounds = [('initial', outcome, 'mouse'), ('mouse-retry', '200', 'mouse'),
                   ('keyboard-initial', outcome, 'Return'), ('keyboard-retry', '200', 'space')]
-        for name, response, activation in rounds:
+        for index, (name, response, activation) in enumerate(rounds):
             stage = dict(name=name, response=int(response), activation=activation)
             result['rounds'].append(stage)
             service.outcome = response
+            service.session_count = (7, 11, 13, 17)[index]
+            stage['expected_visible_count'] = service.session_count if response == '200' else None
             service.release.clear()
             service.entered.clear()
             completed = service.count()
@@ -208,6 +211,15 @@ def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
         result['endpoints'] = sorted(endpoints)
         result['expected_total_requests'] = 4 if args.phase == 'after' else result['total_requests']
         assert result['total_requests'] == result['expected_total_requests'], result
+        if args.phase == 'after':
+            expected_paths = []
+            for _, response, _ in rounds:
+                expected_paths.append('/healthz')
+                if failure_path != '/healthz' or response == '200':
+                    expected_paths.append('/api/v1/sessions')
+            paths = [r['path'] for r in service.requests if r['explicit']]
+            assert paths == expected_paths, paths
+            result['request_paths'] = paths
         result['passed'] = True
         print(json.dumps(result, ensure_ascii=False), flush=True)
         return result
