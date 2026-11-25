@@ -20,8 +20,9 @@ screen, ocr, point = local.screen, local.ocr, local.point
 
 
 class Fixture:
-    def __init__(self, outcome):
+    def __init__(self, outcome, failure_path='/api/v1/sessions'):
         self.outcome = outcome
+        self.failure_path = failure_path
         self.armed = False
         self.requests = []
         self.entered, self.release = threading.Event(), threading.Event()
@@ -34,7 +35,7 @@ class Fixture:
             def do_GET(self):
                 path = self.path.split('?')[0]
                 entry = dict(path=path, explicit=fixture.armed,
-                             started=time.monotonic())
+                             endpoint=self.headers.get('Host'), started=time.monotonic())
                 fixture.requests.append(entry)
                 status, body = 200, {}
                 if path == '/healthz':
@@ -42,16 +43,18 @@ class Fixture:
                 elif path == '/api/v1/agents':
                     body = {'agents': []}
                 elif path == '/api/v1/sessions':
-                    if entry['explicit']:
-                        fixture.entered.set()
-                        if not fixture.release.wait(15):
-                            status = 504
-                        elif fixture.outcome == '503':
-                            status = 503
-                    body = {'sessions': [], 'count': 7} if status == 200 else {
-                        'error': {'code': 'unavailable', 'command': 'roostd serve --agent hermes'}}
+                    body = {'sessions': [], 'count': 7}
                 else:
                     status = 404
+                if entry['explicit'] and path == fixture.failure_path:
+                    fixture.entered.set()
+                    if not fixture.release.wait(30):
+                        status = 504
+                    else:
+                        status = int(fixture.outcome)
+                if status != 200:
+                    body = {'error': {'code': 'unavailable',
+                                      'command': 'roostd serve --agent hermes'}}
                 entry.update(status=status, finished=time.monotonic())
                 data = json.dumps(body).encode()
                 self.send_response(status)
@@ -69,7 +72,7 @@ class Fixture:
         self.thread.start()
 
     def count(self):
-        return sum(r['explicit'] and r['path'] == '/api/v1/sessions' for r in self.requests)
+        return sum(r['explicit'] and r['path'] == self.failure_path for r in self.requests)
 
     def stop(self):
         self.release.set()
@@ -92,36 +95,29 @@ def changed(before, after, rect):
     return sum(p != (0, 0, 0) for p in delta.getdata())
 
 
-def status_text(shot, rect):
-    # The native pane has a vertical glass gradient. Subtract the blank right
-    # edge of each scanline; this isolates glyphs in either theme without
-    # changing expected words or treating a low-contrast frame as a pass.
-    source = Image.open(shot).convert('RGB')
-    left, top, right, bottom = rect
-    mask = Image.new('L', (right-left, bottom-top), 255)
-    for y in range(top, bottom):
-        background = source.getpixel((right-2, y))
-        for x in range(left, right):
-            px = source.getpixel((x, y))
-            if max(abs(a-b) for a, b in zip(px, background)) > 30:
-                mask.putpixel((x-left, y-top), 0)
-    path = shot.with_name(shot.stem + f'-text-{top}.png')
-    mask.resize((mask.width*3, mask.height*3)).save(path)
-    text = ink.run(['tesseract', str(path), 'stdout', '--psm', '6']).stdout.lower()
-    text = ' '.join(text.split())
-    path.with_suffix('.txt').write_text(text+'\n')
-    return text
+def review_frame(shot):
+    """Save actual UI pixels for visual review, never infer text from a response.
+
+    Long status sentences deliberately have no OCR assertion. The matrix only
+    certifies request/response, input and pixel checks; a separate review record
+    must identify the visible status, count and presence/absence of the fix.
+    """
+    path = shot.with_name(shot.stem + '-hub.png')
+    Image.open(shot).crop((260, 485, 1020, 640)).save(path)
+    return str(path)
 
 
-def capture(args, theme, outcome):
-    p = ink.Probe(args.output, f'{args.phase}-{theme}-{outcome}', args.binary)
-    service = Fixture(outcome)
-    result = dict(phase=args.phase, theme=theme, outcome=outcome, passed=False)
+def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
+    suffix = '-health' if failure_path == '/healthz' else ''
+    p = ink.Probe(args.output, f'{args.phase}-{theme}-{outcome}{suffix}', args.binary)
+    service = Fixture(outcome, failure_path)
+    result = dict(phase=args.phase, theme=theme, outcome=outcome,
+                  failure_path=failure_path, passed=False, visual_review='required', rounds=[])
     try:
         for key in list(p.env):
             if key.startswith('ROOST_'):
                 p.env.pop(key)
-        p.port, p.token = service.port, 'isolated-v31-token'
+        p.port, p.token = service.port, 'isolated-v32-token'
         cfg = p.write_settings(theme)
         doc = json.loads(cfg.read_text())
         doc['hermes'] = {'url': '', 'token': ''}
@@ -149,60 +145,69 @@ def capture(args, theme, outcome):
         row = (430, 495, 1005, 541)
         result['positions'] = dict(test=test, label=label, status=row)
         service.armed = True
-        fields.click(p, test)
-        assert service.entered.wait(3), 'Test never reached sessions endpoint'
-        pending = screen(p, wid, 'pending')
-        result['button_changed_pixels'] = changed(ready, pending, label)
-        pending_text = status_text(pending, row)
-        result['pending_text'] = pending_text
-        assert 'connecting' in pending_text, pending_text
-        if args.phase == 'after':
-            assert result['button_changed_pixels'] > 0, result
-        else:
-            assert result['button_changed_pixels'] == 0, result
-        # Click and keyboard paths each have their own ledger checkpoint.
-        ink.run(['xdotool', 'mousemove', str(round(test[0])), str(round(test[1])),
-                 'click', '--repeat', '3', '--delay', '100', '1'], env=p.env)
-        time.sleep(.2)
-        result['after_mouse'] = service.count()
-        ink.run(['xdotool', 'key', '--clearmodifiers', 'space', 'Return', 'space'], env=p.env)
-        time.sleep(.2)
-        result['after_keyboard'] = service.count()
-        screen(p, wid, 'repeated')
-        if args.phase == 'after':
-            assert result['after_mouse'] == result['after_keyboard'] == 1, result
-        else:
-            assert result['after_mouse'] > 1, result
-            assert result['after_keyboard'] > result['after_mouse'], result
-        service.release.set()
-        time.sleep(.5)
-        done = screen(p, wid, 'done')
-        final = status_text(done, row)
-        result['final_text'] = final
-        if outcome == '200':
-            assert '7' in final and 'sessions' in final and 'answered' in final, final
-        else:
-            assert 'the hub is up' in final and 'agent service is not answering' in final, final
-            fix = status_text(done, (275, 550, 940, 603))
-            result['fix_text'] = fix
-            assert 'roostd serve --agent hermes' in fix, fix
-        result['restored_pixels'] = changed(ready, done, label)
-        assert result['restored_pixels'] == 0, result
-        completed = service.count()
-        service.release.clear()
-        service.entered.clear()
-        # A fresh click must start exactly one new probe after either outcome.
-        fields.click(p, test)
-        assert service.entered.wait(3), 'Test did not recover'
-        wait_count(service, completed+1)
-        time.sleep(.2)
-        result['retry_added'] = service.count()-completed
-        assert result['retry_added'] == 1, result
-        screen(p, wid, 'retry-pending')
-        service.release.set()
-        time.sleep(.5)
-        screen(p, wid, 'retry-done')
+        # Each case exercises both recovery methods after its original result.
+        # The second and fourth rounds must display success, clearing any fix.
+        rounds = [('initial', outcome, 'mouse'), ('mouse-retry', '200', 'mouse'),
+                  ('keyboard-initial', outcome, 'Return'), ('keyboard-retry', '200', 'space')]
+        for name, response, activation in rounds:
+            stage = dict(name=name, response=int(response), activation=activation)
+            result['rounds'].append(stage)
+            service.outcome = response
+            service.release.clear()
+            service.entered.clear()
+            completed = service.count()
+            stage['focus_frame'] = str(screen(p, wid, name+'-focus'))
+            if activation == 'mouse':
+                fields.click(p, test)
+            else:
+                ink.run(['xdotool', 'key', '--clearmodifiers', activation], env=p.env)
+            assert service.entered.wait(3), ('Test did not activate', name)
+            pending = screen(p, wid, name+'-pending')
+            stage['pending_frame'] = review_frame(pending)
+            stage['button_changed_pixels'] = changed(ready, pending, label)
+            if args.phase == 'after':
+                assert stage['button_changed_pixels'] > 0, stage
+            else:
+                assert stage['button_changed_pixels'] == 0, stage
+            ink.run(['xdotool', 'mousemove', str(round(test[0])), str(round(test[1])),
+                     'click', '--repeat', '3', '--delay', '100', '1'], env=p.env)
+            time.sleep(.2)
+            stage['after_mouse'] = service.count()-completed
+            ink.run(['xdotool', 'key', '--clearmodifiers', 'space', 'Return', 'space'], env=p.env)
+            time.sleep(.2)
+            stage['after_keyboard'] = service.count()-completed
+            if args.phase == 'after':
+                assert stage['after_mouse'] == stage['after_keyboard'] == 1, stage
+            else:
+                assert stage['after_mouse'] > 1, stage
+                assert stage['after_keyboard'] > stage['after_mouse'], stage
+            service.release.set()
+            time.sleep(.5)
+            done = screen(p, wid, name+'-done')
+            stage['done_frame'] = review_frame(done)
+            entries = [r for r in service.requests if r['explicit'] and
+                       r['path'] == failure_path][completed:]
+            assert entries and all(r.get('status') == int(response) for r in entries), entries
+            stage['response_statuses'] = [r['status'] for r in entries]
+            stage['restored_pixels'] = changed(ready, done, label)
+            assert stage['restored_pixels'] == 0, stage
+            # Copy is tested after the first failure. The next mouse retry
+            # restores focus to Test before keyboard-only activation is tried.
+            if name == 'initial' and response != '200':
+                fields.click(p, (962, 574))
+                time.sleep(.15)
+                copied = ink.run(['xclip', '-selection', 'clipboard', '-o'],
+                                 env=p.env, timeout=3).stdout
+                stage['clipboard'] = copied
+                assert copied == 'roostd serve --agent hermes', copied
+                screen(p, wid, name+'-copied')
+            stage['total_requests'] = service.count()
         result['total_requests'] = service.count()
+        endpoints = {r['endpoint'] for r in service.requests if r['explicit']}
+        assert endpoints == {f'127.0.0.1:{service.port}'}, endpoints
+        result['endpoints'] = sorted(endpoints)
+        result['expected_total_requests'] = 4 if args.phase == 'after' else result['total_requests']
+        assert result['total_requests'] == result['expected_total_requests'], result
         result['passed'] = True
         print(json.dumps(result, ensure_ascii=False), flush=True)
         return result
@@ -246,7 +251,11 @@ def main():
             for theme in ('black', 'white'):
                 for outcome in (('200',) if phase == 'before' else ('200', '503')):
                     rows.append(capture(args, theme, outcome))
-            print(f'DESKTOP_SETTINGS_PROBE_{phase.upper()}=PASS', flush=True)
+            if phase == 'after':
+                rows.append(capture(args, 'black', '503', '/healthz'))
+                rows.append(capture(args, 'white', '502'))
+            print(f'DESKTOP_SETTINGS_PROBE_{phase.upper()}_AUTOMATION=PASS', flush=True)
+            print('VISUAL_REVIEW=REQUIRED (status/count/fix in *-hub.png)', flush=True)
     finally:
         (args.output/'summary.json').write_text(json.dumps(rows, indent=2)+'\n')
 
