@@ -1071,7 +1071,7 @@ test "a refused turn keeps the text and shows what the hub said" {
   // Retryable: the text is still in the field, and the sentence says which
   // failure this was instead of "something went wrong".
   app.expect("a prompt that cannot land")
-  app.expect(tr.sendFailed(reason: tr.sendUnsupported()))
+  app.expect(tr.sendUnsupported())
 }
 
 // ---- find inside one conversation (app/chatfind.asuka rules) ----

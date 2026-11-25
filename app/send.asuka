@@ -485,7 +485,7 @@ component ConversationOperation(owner: SessionTarget) {
         next.ok = false
       } else {
         next.replyFailed = true
-        next.replyError = tr.sendFailed(reason: e.message)
+        next.replyError = e.message
         next.status = ""
         next.ok = false
       }
@@ -1062,6 +1062,7 @@ test "failed reply snapshot survives source changes, checks capability and prese
   conversationInputs = []
   let owner = conversationTarget(Connection(url: "http://127.0.0.1:1", token: "A"), SessionTarget(id: "same", agent: "fake", title: "Same"))
   var calls = 0
+  saveInput(ConversationInput(owner: owner, waiting: ["QUEUED_C"]))
   let app = mount(QueueRecoveryHarness((connection, _, text, _) => {
     expect(connection.token == "A" && text == "REQUEST_A")
     calls += 1
@@ -1074,8 +1075,9 @@ test "failed reply snapshot survives source changes, checks capability and prese
   app.expect("REQUEST_A"); app.expect(tr.replyRequestPending())
   app.tap("Other source"); app.type("OTHER_DRAFT", into: tr.draftPlaceholder()); await app.idle()
   expect(inputFor(owner).replyFailed && calls == 1)
+  expect(inputFor(owner).waiting == ["QUEUED_C"] && !inputFor(owner).queueFailed)
   app.tap("Other source"); await app.idle()
-  app.expect(tr.sendFailed(reason: "503 · original refusal")); app.expect("REQUEST_A")
+  app.expect("503 · original refusal"); app.expect("REQUEST_A")
   app.tap(tr.replyRetry()); await app.idle()
   expect(calls == 1 && inputFor(owner).replyFailed) // Unreachable capability endpoint: zero extra writes.
   expect(inputFor(owner).draft == "DRAFT_B" && inputFor(owner).replyText == "REQUEST_A")
