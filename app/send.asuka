@@ -85,6 +85,10 @@ async fn agentsOf(connection: Connection) throws -> [AgentInfo] {
     if e.message == "too_large" { throw Error(tr.large()) }
     throw Error(tr.network())
   }
+  if response.status != 200 {
+    let said = hubWords(response.body)
+    if !said.isEmpty() { throw Error("{response.status} · {said}") }
+  }
   if response.status == 401 { throw Error(tr.unauthorized()) }
   if response.status == 503 { throw Error(tr.unavailable()) }
   if response.status != 200 { throw Error(tr.httpError(status: "{response.status}")) }
@@ -510,14 +514,14 @@ component ConversationOperation(owner: SessionTarget) {
         next.status = ""
         next.ok = false
       } else if queue.busyRefusal(e.message) {
-          next.replyFailed = false
-          next.replyText = ""
-          next.replyOriginal = ""
-          next.replyError = ""
-          next.waiting = queue.append(next.waiting, text)
-          if next.draft == original { next.draft = "" }
-          next.status = tr.queuedAdded(count: "{next.waiting.count()}")
-          next.ok = true
+        next.replyFailed = false
+        next.replyText = ""
+        next.replyOriginal = ""
+        next.replyError = ""
+        next.waiting = queue.append(next.waiting, text)
+        if next.draft == original { next.draft = "" }
+        next.status = tr.queuedAdded(count: "{next.waiting.count()}")
+        next.ok = true
       } else {
         next.replyFailed = true
         next.replyError = e.message
