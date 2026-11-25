@@ -66,8 +66,12 @@ final class SwiftStore: Store {
         let dir = settingsDir(path)
         do {
             try FileManager.default.createDirectory(
-                atPath: dir, withIntermediateDirectories: true,
-                attributes: [.posixPermissions: 0o700])
+                atPath: dir, withIntermediateDirectories: true)
+            // The C's make_dir() makes each directory it creates 0700, and the
+            // one that matters is this one: the token is one level down. Say it
+            // outright rather than relying on FileManager's umask, which would
+            // leave a directory an existing backup tool could have widened.
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir)
         } catch {
             throw StoreError("\(dir): \(reason(error))")
         }
@@ -83,7 +87,10 @@ final class SwiftStore: Store {
         let bytes = Array(text.utf8)
         var written = 0
         while ok && written < bytes.count {
-            let n = bytes.withUnsafeBytes { buf -> Int in
+            // withUnsafeBufferPointer, not withUnsafeBytes: an Array's bytes
+            // accessor comes from Foundation's ContiguousBytes, and this file
+            // compiles without a platform in mind.
+            let n = bytes.withUnsafeBufferPointer { buf -> Int in
                 let base = buf.baseAddress!.advanced(by: written)
                 return write(fd, base, bytes.count - written)
             }

@@ -33,12 +33,22 @@ jobs:
         run: |
           set -o pipefail
           ASUKA_BIN="$HOME/go/bin/asuka" scripts/smoke/c-gate.sh --control 2>&1 | tee native-linux.log
+      # The mac bundle's own gate (docs/M261-R1.md): on macOS a package's Swift
+      # runs and its C doesn't, so a package with no Package.swift is silently
+      # absent from the .app — which is how the person's Save answered
+      # "unsupported: no Swift rooststore" while every gate here was green. This
+      # needs no Xcode: it reads the tree and the generated class names.
+      - name: Every native package is in the mac bundle
+        run: |
+          set -o pipefail
+          ASUKA_BIN="$HOME/go/bin/asuka" scripts/smoke/mac-native.sh 2>&1 | tee native-mac.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: native-linux-${{ github.sha }}
           path: |
             native-linux.log
+            native-mac.log
             /tmp/roost-cgate-build.log
             /tmp/roost-cgate-control.log
 
@@ -51,7 +61,19 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Save with native macOS C and read with roostd's Go loader
+      # app/store's Package.swift is what puts rooststore in the mac bundle, and
+      # Asuka reads it with `swift package dump-package` (cmd/asuka/native.go's
+      # swiftPackageInfo). Running the same command here proves the manifest is
+      # one Asuka accepts, and `swiftc -parse` proves the Swift is syntactically
+      # whole. Neither needs the network, and neither is a claim that the app
+      # builds — that needs the whole bundle: `asuka build -p mac`.
+      - name: The store package's Swift manifest and syntax
+        run: |
+          set -o pipefail
+          swift package dump-package --package-path app/store > /tmp/store-package.json
+          python3 scripts/smoke/store-manifest.py /tmp/store-package.json 2>&1 | tee -a native-macos.log
+          swiftc -parse app/store/swift/Store.swift app/store/swift/Store.asuka.swift 2>&1 | tee -a native-macos.log
+          echo "STORE_SWIFT_PARSE=PASS" | tee -a native-macos.log
         run: |
           set -o pipefail
           ver=$(sed -n 's/^VER="\(.*\)"/\1/p' scripts/asuka-cli.sh)
@@ -63,4 +85,6 @@ jobs:
         if: always()
         with:
           name: native-macos-${{ github.sha }}
-          path: native-macos.log
+          path: |
+            native-macos.log
+            /tmp/store-package.json
