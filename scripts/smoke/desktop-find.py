@@ -159,9 +159,9 @@ def capture(args, binary, phase, theme):
         sw,sh = Image.open(p.shot(wid,'boot')).size; p.offset=((sw-w)//2,sh-h-(sw-w)//2)
         def click(label):
             x,y,r,b = native.native_rect(p,tree,label); fields.click(p,((x+r)//2,(y+b)//2)); time.sleep(.2)
-        def top():
+        def top(direction='4'):
             x,y,r,b = native.native_rect(p,tree,('Scroll',1))
-            ink.run(['xdotool','mousemove',str((x+r)//2),str((y+b)//2),'click','--repeat','8','--delay','50','4'],env=p.env); time.sleep(.5)
+            ink.run(['xdotool','mousemove',str((x+r)//2),str((y+b)//2),'click','--repeat','8','--delay','50',direction],env=p.env); time.sleep(.5)
             return snap('history')
         def latest():
             pattern = re.escape(tr['newMessages']).replace(re.escape('{count}'),r'\d+')
@@ -195,7 +195,7 @@ def capture(args, binary, phase, theme):
         service.pending+='\n\nMore streamed text.'; service.emit('assistant_text','\n\nMore streamed text.'); time.sleep(.8)
         y,upper,page=snap('following-delta'); assert abs(y+page-upper)<3
         old,_,_=top(); click(tr['showTerminal']); snap('terminal'); click(tr['backToConversation']); y,_,_=snap('returned'); assert abs(y-old)<3,(old,y)
-        edit('anchor'); match_y,_,_=snap('matching')
+        edit('anchor'); top('5'); match_y,_,_=snap('matching'); assert match_y>100
         click(tr['showTerminal']); snap('matching-terminal'); click(tr['backToConversation'])
         y,_,_=snap('matching-returned'); assert abs(y-match_y)<3 and 'anchor' in tree,(match_y,y)
         service.add(); time.sleep(.8); y,_,_=snap('matching-arrival'); assert abs(y-match_y)<3,(match_y,y)
