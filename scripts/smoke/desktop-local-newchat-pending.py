@@ -191,13 +191,15 @@ def blocked_edits(probe, wid, ready, where, draft):
     # a disabled field must leave it here, rather than silently focusing Settings.
     words, _ = ocr(ready, (45, 260, 250, 310))
     search = point(words, 'search')
-    type_into(probe, search, 'Focus anchor')
+    # Separate the caret from the last glyph; otherwise OCR reads the touching
+    # "r|" as "l]". Spaces affect only the harmless focus marker.
+    type_into(probe, search, 'Focus anchor  ')
     anchored = screen(probe, wid, 'focus-anchor')
     assert 'focus anchor' in field_text(anchored, search, 52, 245)
     assert_draft(anchored, where, draft)
     steps = []
     for name, pos, value in [('where', where, MOVED), ('draft', draft, EDIT)]:
-        type_into(probe, pos, value)
+        type_into(probe, pos, value + '  ')
         shot = screen(probe, wid, 'mouse-edit-' + name)
         actual = assert_draft(shot, where, draft)
         retained = field_text(shot, search, 52, 245)
@@ -214,7 +216,7 @@ def blocked_edits(probe, wid, ready, where, draft):
         ink.run(['xdotool', 'key', '--clearmodifiers', 'Tab'], env=probe.env)
         screen(probe, wid, f'tab-{index}-focus')
         ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=probe.env)
-        ink.run(['xdotool', 'type', '--clearmodifiers', 'Keyboard edit'], env=probe.env)
+        ink.run(['xdotool', 'type', '--clearmodifiers', 'Keyboard edit  '], env=probe.env)
         shot = screen(probe, wid, f'tab-{index}-edit')
         actual = assert_draft(shot, where, draft)
         hub_text = field_text(shot, hub, 445, 800)
