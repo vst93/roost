@@ -8,7 +8,7 @@
 
 **M294-V37：设置页编辑→保存反馈→再次编辑闭环。**
 
-本轮执行中：连接字段变更清除旧保存反馈；验收与证据记录见 `docs/M294-V37.md`。
+本轮执行中：功能 `150ccde` 已推送；复用 `desktop-settings-probe.py --target save` 验证原生状态、文件与 Done 请求，证据见 `docs/M294-V37.md`。
 
 - [ ] 保存成功后修改 hub 地址或 token 立即撤下旧 Saved，明确草稿尚未保存；验收为真窗口文字和保存前后隔离配置文件比对；`app/views/settings.asuka`、`scripts/smoke/desktop-settings.py`。
 - [ ] 保存成功后修改 Hermes 地址、当前凭据或认证模式同样清旧成功反馈；验收为 Auto/Token/Account 草稿状态与重新保存后的脱敏文件比对；同上两文件。

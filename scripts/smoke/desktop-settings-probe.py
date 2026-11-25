@@ -567,13 +567,118 @@ def capture_hermes(args, theme, outcome):
         (args.output/(p.label+'-measure.json')).write_text(json.dumps(result, ensure_ascii=False, indent=2)+'\n')
 
 
+def capture_save(args, theme):
+    p = ink.Probe(args.output, f'{args.phase}-save-{theme}', args.binary)
+    services = [Fixture('200') for _ in range(3)]
+    lang = 'zh' if theme == 'white' else 'en'
+    catalog = json.loads((Path(__file__).resolve().parents[2]/f'app/locales/{lang}.json').read_text())
+    result = dict(phase=args.phase, theme=theme, language=lang, passed=False, edits=[])
+    try:
+        for key in list(p.env):
+            if key.startswith('ROOST_'): p.env.pop(key)
+        p.port, p.token = services[0].port, services[0].token
+        cfg = p.write_settings(theme)
+        doc = json.loads(cfg.read_text())
+        doc.update(hermes=dict(url=f'http://127.0.0.1:{services[0].port}', token=p.token, auth='auto'))
+        doc['ui']['language'] = lang
+        cfg.write_text(json.dumps(doc))
+        p.expected_fields = [doc['hub']['url'], p.token, doc['hermes']['url'], p.token]
+        commands = args.output/(p.label+'-commands'); commands.mkdir()
+        p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent.sock'), DISPLAY=column.free_display(),
+                     ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
+        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
+        time.sleep(1); p.start(['openbox'], 'openbox'); time.sleep(.5)
+        proc = p.start([str(args.binary)], 'window')
+        wid = p.wait_window(proc, args.output/(p.label+'-window.log'))
+        ink.run(['xdotool', 'windowsize', wid, '1280', '1500'], env=p.env); time.sleep(.4)
+        p.test_label = catalog['settingsTitle']
+        _, tree = native_frame(p, 'boot')
+        w, h = map(int, re.search(r'\[0,0 (\d+)x(\d+)\]', tree).groups())
+        sw, sh = Image.open(p.shot(wid, 'boot')).size
+        p.offset = ((sw-w)//2, sh-h-(sw-w)//2)
+        def click(label):
+            x, y, r, b = native_rect(p, tree, label)
+            fields.click(p, ((x+r)//2, (y+b)//2))
+        def snap(name):
+            nonlocal tree
+            state, tree = native_frame(p, name)
+            return state
+        def edit(field, value):
+            click(('TextField', field))
+            ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
+            ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '1', value], env=p.env)
+            p.expected_fields[field] = value
+        def saved(name):
+            click(catalog['saveLabel']); snap(name)
+            assert catalog['savedText'].replace('{file}', str(cfg)) in tree, 'missing saved feedback'
+            actual = json.loads(cfg.read_text())
+            expected = p.expected_fields[:2]+[p.expected_fields[2]]+p.expected_fields[3:]
+            keys = ['url', 'username', 'password'] if actual['hermes']['auth'] == 'password' else ['url', 'token']
+            assert [actual['hub'].get(k, '') for k in ('url', 'token')]+[actual['hermes'].get(k, '') for k in keys] == expected, 'saved draft mismatch'
+            assert cfg.stat().st_mode & 0o777 == 0o600
+            return cfg.read_bytes()
+        click(p.test_label); p.test_label = catalog['saveLabel']; snap('ready')
+        disk = saved('initial-save')
+        actions = [(0, f'http://127.0.0.1:{services[1].port}'), (1, p.token+'-new'),
+                   (2, f'http://127.0.0.1:{services[2].port}'), (3, 'edited-token'),
+                   ('mode', 'token'), ('mode', 'password'), (3, 'edited-user'), (4, 'edited-password'), ('mode', 'auto')]
+        for index, (field, value) in enumerate(actions[:1] if args.phase == 'before' else actions):
+            if field == 'mode':
+                x, y, r, b = native_rect(p, tree, ('Segmented', 0))
+                fields.click(p, (r-15 if value == 'password' else x+(90 if value == 'token' else 15), (y+b)//2))
+                p.expected_fields[3:] = ['', ''] if value == 'password' else ['edited-token']
+            else: edit(field, value)
+            state = snap(f'{index}-edited')
+            assert all(state['draft_matches']) and cfg.read_bytes() == disk, 'draft changed disk or lost input'
+            stale = catalog['savedText'].replace('{file}', str(cfg)) in tree
+            assert stale == (args.phase == 'before'), 'stale saved feedback'
+            if args.phase == 'after': assert catalog['saveDraftText'] in tree
+            result['edits'].append(dict(field=field, stale_saved=stale, file_unchanged=True, draft_matches=state['draft_matches']))
+            disk = saved(f'{index}-saved')
+            if args.phase == 'after': assert catalog['pickStaged'] not in tree
+        blocked = Path(str(cfg)+'.tmp'); blocked.mkdir(); (blocked/'occupied').touch()
+        edit(0, f'http://127.0.0.1:{services[2].port}')
+        click(catalog['saveLabel']); snap('save-failed')
+        error = catalog['saveFailed'].split('{reason}')[0]
+        assert error in tree and cfg.read_bytes() == disk
+        edit(1, 'unsaved-token'); snap('failed-edited')
+        assert (error in tree) == (args.phase == 'before')
+        if args.phase == 'after': assert catalog['saveDraftText'] in tree
+        services[1].token = json.loads(disk)['hub']['token']
+        click(catalog['done']); p.test_label = catalog['settingsTitle']; snap('done-saved-only')
+        reads = [r for r in services[1].requests if r['path'] == '/api/v1/sessions']
+        assert reads and all(r['credential_matches'] for r in reads), 'Done did not apply saved hub'
+        assert not any(r['path'] == '/api/v1/sessions' for r in services[2].requests), 'unsaved hub used'
+        if args.phase == 'after':
+            click(p.test_label); p.test_label = catalog['saveLabel']; snap('reopened')
+            stored = json.loads(disk); p.expected_fields[:2] = [stored['hub']['url'], stored['hub']['token']]
+            edit(1, 'recovered-token'); click(catalog['saveLabel']); snap('retry-failed')
+            assert error in tree
+            edit(1, 'recovered-token-2'); snap('retry-edited')
+            assert error not in tree and catalog['saveDraftText'] in tree
+            (blocked/'occupied').unlink(); blocked.rmdir(); saved('recovered')
+            services[1].token = 'recovered-token-2'; previous = len(services[1].requests)
+            click(catalog['done']); p.test_label = catalog['settingsTitle']; snap('done-recovered')
+            reads = [r for r in services[1].requests[previous:] if r['path'] == '/api/v1/sessions']
+            assert reads and all(r['credential_matches'] for r in reads), 'recovered credential not applied'
+        result.update(passed=True, failed_save_kept_file=True, done_saved_only=True, recovery=args.phase == 'after')
+        print(f'CASE={p.label} PASS edits={len(result["edits"])} recovery={result["recovery"]}', flush=True)
+        return result
+    finally:
+        p.stop()
+        for index, source in enumerate(services):
+            source.stop()
+            (args.output/(p.label+f'-hub{index}-requests.json')).write_text(json.dumps(source.requests, indent=2)+'\n')
+        (args.output/(p.label+'-measure.json')).write_text(json.dumps(result, ensure_ascii=False, indent=2)+'\n')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--phase', required=True, choices=['before', 'after', 'both'])
     parser.add_argument('--binary', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--before', type=Path)
-    parser.add_argument('--target', choices=['hub', 'hermes'], default='hub')
+    parser.add_argument('--target', choices=['hub', 'hermes', 'save'], default='hub')
     args = parser.parse_args()
     args.binary = args.binary.resolve()
     if args.phase != 'both':
@@ -598,9 +703,9 @@ def main():
                 else:
                     raise AssertionError('after build did not pass within 660 seconds')
             for theme in ('black', 'white'):
-                for outcome in (('200',) if phase == 'before' else ('200', '503')):
-                    rows.append(capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))
-            if phase == 'after':
+                for outcome in (('200',) if phase == 'before' or args.target == 'save' else ('200', '503')):
+                    rows.append(capture_save(args, theme) if args.target == 'save' else capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))
+            if phase == 'after' and args.target != 'save':
                 if args.target == 'hermes':
                     rows.append(capture_hermes(args, 'black', '401'))
                     rows.append(capture_hermes(args, 'white', '502'))
