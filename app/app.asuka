@@ -719,6 +719,8 @@ component ConnectForm {
     gap: theme.space8
     TextField {
       style: theme.field
+      // Keep the visible credentials aligned with the in-flight request.
+      disabled: connecting
       plain: true
       font: theme.uiFont()
       bind text: url
@@ -734,6 +736,7 @@ component ConnectForm {
     Text(tr.token()) { font: theme.uiStrongFont(); color: theme.palette.text }
     TextField {
       style: theme.field
+      disabled: connecting
       plain: true
       font: theme.uiFont()
       bind text: token
