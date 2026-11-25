@@ -973,6 +973,7 @@ def stop_turns(p, args, hub, replacement, tr, result, click, shot, enter, writes
         return shot('finished')
     click(hub.title); shot('opened'); event('status'); start()
     tree = shot('waiting'); click(tr['stopLabel'] if args.phase == 'after' else tr['stopConfirm'])
+    if args.phase == 'after': assert 'fake / '+local.STORED in tree
     assert len(writes()) == 1
     event('result'); tree = shot('ended-pending')
     assert (tr['stopConfirm'] in tree) == (args.phase == 'after')
@@ -988,7 +989,9 @@ def stop_turns(p, args, hub, replacement, tr, result, click, shot, enter, writes
     hub.interrupt_allowed = False; click(tr['stopRetry']); tree = shot('revoked')
     assert tr['stopUnsupported'] in tree and 'REPLY_ORIGINAL_REFUSAL' in tree and len(writes()) == 3
     hub.interrupt_allowed = True; start(); tree = finish(0); assert 'REPLY_ORIGINAL_REFUSAL' in tree
-    start(); connect(replacement, 'b-pending'); enter('SOURCE_B_DRAFT'); tree = finish(503)
+    replacement.conversations = True; replacement.feed.append(('status', local.STORED))
+    start(); connect(replacement, 'b-pending'); enter('SOURCE_B_QUEUE'); click(tr['sendLabel'])
+    enter('SOURCE_B_DRAFT'); tree = finish(503)
     assert 'REPLY_ORIGINAL_REFUSAL' not in tree
     connect(hub, 'a-restored'); tree = shot('restored'); assert 'REPLY_ORIGINAL_REFUSAL' in tree
     start(); tree = finish(200); assert tr['stopOk'] in tree and len(writes()) == 6
@@ -996,7 +999,8 @@ def stop_turns(p, args, hub, replacement, tr, result, click, shot, enter, writes
     ink.run(['xdotool','windowsize',wid,'1280','900'], env=p.env); tree = shot('laptop-accepted')
     assert native_rect(p, tree, tr['stopOk'])[3] < 900
     ink.run(['xdotool','windowsize',wid,'1280','2000'], env=p.env)
-    connect(replacement, 'b-preserved'); shot('b-preserved', 'SOURCE_B_DRAFT')
+    connect(replacement, 'b-preserved'); tree = shot('b-preserved', 'SOURCE_B_DRAFT')
+    assert 'SOURCE_B_QUEUE' in tree
     assert not any(r.get('method') == 'POST' for r in replacement.requests)
     assert all(r['credential_matches'] and r['path'] == '/api/v1/sessions/'+local.STORED+'/interrupt' for r in writes())
     result.update(passed=True, writes=writes(), capability_refusal=True, late_turn_isolated=True, source_recovery=True)
