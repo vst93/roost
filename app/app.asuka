@@ -1195,13 +1195,28 @@ async fn localAnswer(source: sources.Source, request: string, body: string) thro
 
 /// The sessions: a count line and the list, or what the last read said instead.
 /// Shared by the left column of the split layout and the phone's one screen.
+// Explicit snapshots use ordinary enums: Loading is reserved for Asuka's
+// runtime-owned loaders and cannot be assigned by a task.
+enum HubPage { pending; ready(rows: [Session]); failed(error: Error) }
+enum HubChannels { pending; ready(rows: [AgentInfo]); failed(error: Error) }
+enum HubRequests { pending; ready(rows: [approve.Request]); failed(error: Error) }
+fn hubRows(page: HubPage) -> [Session] {
+  return match page { .ready(rows) => rows; _ => [] }
+}
+fn hubAgents(page: HubChannels) -> [AgentInfo] {
+  return match page { .ready(rows) => rows; _ => [] }
+}
+fn hubAsks(page: HubRequests) -> [approve.Request] {
+  return match page { .ready(rows) => rows; _ => [] }
+}
+
 component SessionPane {
-  prop page: Loading<[Session]>
-  prop channels: Loading<[AgentInfo]>
+  prop page: HubPage
+  prop channels: HubChannels
   // The hub's pending map, read with the list. A hub that cannot answer it (501:
   // an adapter with no approval surface) leaves this empty, and the rows' own
   // status word still marks the blocked ones.
-  prop requests: Loading<[approve.Request]>
+  prop requests: HubRequests
   // Where an answer goes when a row in the list is pressed (see SessionList).
   // The pane holds no call of its own: the row does, and tells this pane when it
   // is done so both reads behind the list can be asked again.
@@ -1267,8 +1282,8 @@ component SessionPane {
     // It is drawn only where the hub said it has one to ask — an adapter with
     // no index answers 501, and a box that could only fail is a box that lies
     // about the channel (D0 rule 8).
-    if searchableChannels(channels.value ?? []).count() > 0 {
-      SessionSearch(connection, page.value ?? [], search.channel(searchableChannels(channels.value ?? []))) {
+    if searchableChannels(hubAgents(channels)).count() > 0 {
+      SessionSearch(connection, hubRows(page), search.channel(searchableChannels(hubAgents(channels)))) {
         on open(t) { emit open(t) }
         on showing(v) { searching = v }
       }
@@ -1282,8 +1297,8 @@ component SessionPane {
     // Only once the hub has answered about its channels: before that the form
     // would say "this channel cannot start a conversation" about a hub that has
     // not been asked (D0 rule 8 — a missing answer is not a no).
-    if !searching && channels.value != none {
-      NewChatForm(channels.value ?? [], connection, primaryChannel(channels.value ?? [])) {
+    if !searching && !hubAgents(channels).isEmpty() {
+      NewChatForm(hubAgents(channels), connection, primaryChannel(hubAgents(channels))) {
         on started(t) { emit created(t) }
       }
     }
@@ -1304,11 +1319,11 @@ component SessionPane {
           align: .start
           Text(tr.connected(count: "{rows.count()}")) { font: theme.metaFont(); color: theme.palette.text2 }
           match channels {
-            .ready(agents) => SessionList(rows, channelsOf(rows: rows, agents: agents), requests.value ?? [], connection: connection, openId: openId) {
+            .ready(agents) => SessionList(rows, channelsOf(rows: rows, agents: agents), hubAsks(requests), connection: connection, openId: openId) {
               on open(t) { emit open(t) }
               on answered { emit answered() }
             }
-            _ => SessionList(rows, [], requests.value ?? [], connection: connection, openId: openId) {
+            _ => SessionList(rows, [], hubAsks(requests), connection: connection, openId: openId) {
               on open(t) { emit open(t) }
               on answered { emit answered() }
             }
@@ -1324,7 +1339,7 @@ component SessionPane {
 /// and a hub that answered gets one sentence about the list beside it. An empty
 /// grey rectangle would leave a person guessing which of the two it is.
 component DeskPlaceholder {
-  prop page: Loading<[Session]>
+  prop page: HubPage
   // No `grow` and no width of its own: this is one block inside the empty
   // pane's reading column (see the `maxWidth: theme.columnWidth` wrapper in
   // `Roost`), not the container that fills the pane. A block that grew here
@@ -1397,9 +1412,9 @@ component Roost {
   let locals = sources.locals(hermesURL, hermesToken, herdrSocket)
   state connecting = false
   state hubReads = 0
-  state page: Loading<[Session]> = .pending
-  state caps: Loading<[AgentInfo]> = .pending
-  state asks: Loading<[approve.Request]> = .pending
+  state page: HubPage = .pending
+  state caps: HubChannels = .pending
+  state asks: HubRequests = .pending
   prop channels: async fn(Connection) throws -> [AgentInfo] = agentsOf
   prop requests: async fn(Connection) throws -> [approve.Request] = pending
 
@@ -1771,7 +1786,7 @@ component Roost {
       // The form is the answer to "there is nothing to list" (a first run, a
       // hub that is not answering), so it is drawn exactly then; every other
       // moment the hub's address is one gear away in Settings.
-      if (page.value ?? []).isEmpty() {
+      if (hubRows(page)).isEmpty() {
         Text(tr.url()) { font: theme.uiStrongFont(); color: theme.palette.text }
         ConnectForm {
           url: draftURL
