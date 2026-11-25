@@ -6,16 +6,14 @@
 
 ## 下一项
 
-**M289-V32：设置页 hub 测试失败反馈与恢复重试闭环（含 M288 验收缺口）。**
+**M290-V33：设置页 hub Test 完成后的键盘焦点与失败重试闭环（含 M289 验收缺口）。**
 
-执行中：本轮 spec 与证据记于 `docs/M289-V32.md`；HTTP 账本配合真窗口核读，不继续调 OCR。
-
-- [ ] 服务失败明确呈现：hub Probe 503 结果显示实际状态码并保留可复制修复命令，不能误标成网络不可达；验收为真实响应 503 + 真窗口状态码/命令可读；`app/views/settings.asuka`、`app/locales/en.json`、`app/locales/zh.json`（以实际语言文件名为准）。这是本轮必做产品改动，禁止 test-only。
-- [ ] 失败后鼠标重试：503 后原生按钮恢复，重新测试恰新增一次请求，等待连点仍仅一次；响应改为 200 后显示真实计数，不残留旧修复命令；`app/views/settings.asuka`、`scripts/smoke/desktop-settings-probe.py`。
-- [ ] 失败后键盘重试：完成后键盘可再次启动，等待空格/回车不能重入，保持同一 endpoint；验收为请求账本每轮恰一次、窗口焦点与状态；同上两文件。
-- [ ] 黑白完整闭环：黑/白 × 首次 200/503 四例合并一次矩阵，每例验证等待像素变化 >0、恢复按钮、第二次 200 结果；补 M288 白主题两例与黑 503 恢复缺口；同上两文件。
-- 父版基准沿用 M288，产物 `/tmp/roost-m288-v31/after-fixed/bundle/bin/roost`；已有黑成功全绿、黑 503 等待保护通过。**不得连续轮次调 OCR**：当前长句 OCR 会把 hub/is 误读，改用请求/响应账本及真窗口人工核读或可获取的结构化原生状态；保存截图与读数，不把源码或 fixture 响应当作 UI 已显示的证据。
-- 一个场景、一个 ≤8 case 矩阵；Linux 构建使用 `scripts/smoke/build-desktop.py --asuka /tmp/asuka-v0212/asuka --output <新目录>` 并保留会话至退出。功能先提交推送、探针独立提交；Go 门禁一次，smoke 最多三次，同类失败第二次停止。D0：隔离 roost 设置与 loopback，不启动 agent、不读库、不改用户 pane/agent 配置；不扩展 Hermes Test、字段、Save 或 P0/mac。
+- [ ] 完成后的原生焦点：200/503 后 Test 必须能由可见的键盘焦点激活；查明 disabled→enabled 后原生焦点去向，交付可键盘到达、焦点明确的重试产品改动，不能仅改探针。验收为确定焦点后的 Tab/空格真窗口操作恰新增一次请求；`app/views/settings.asuka`、必要时 `app/icons/controls.asuka`、`scripts/smoke/desktop-settings-probe.py`。
+- [ ] 失败后鼠标恢复：首次 503 真窗口可读状态码、Copy 实际取得修复命令；再按仅一次请求，200 显示新计数并清旧命令；等待连点仍仅一次。验收为窗口、隔离剪贴板与完整 HTTP 账本一致；`app/views/settings.asuka`、`scripts/smoke/desktop-settings-probe.py`。
+- [ ] 失败后键盘恢复：明确焦点后空格启动重试，等待空格/Enter 不重入；完成显示新结果，endpoint 不变。验收为两次请求及焦点截图，不把按钮边框当作原生焦点证明；同上两文件。
+- [ ] 黑白闭环一次矩阵：黑/白 × 首次 200/503 四例全部完成鼠标与键盘重试；额外 health 503 / sessions 502 可合并至六例。验收为等待像素变化 >0、恢复按钮、真实状态码/计数与 Copy/旧命令消失的窗口核读；`scripts/smoke/desktop-settings-probe.py`、`app/locales/en.json`、`app/locales/zh.json`（确有文案变化才改）。
+- M289 父版为 `/tmp/roost-m289-v32/after/bundle/bin/roost`（构建退出 0，290.363 秒）。已有黑/200 的首次与鼠标重试通过：471px、等待各 1 请求、恢复 0px 差异、7→11 sessions；**完成后盲发 Enter 与 Space 均没有新请求，原因未定**。先确定原生焦点，再发激活键；不得第三次沿用盲发方案，不继续调 OCR。
+- 一个场景，一个 ≤8 case 矩阵；Linux 构建用 `scripts/smoke/build-desktop.py --asuka /tmp/asuka-v0212/asuka --output <新目录>` 并保留会话至退出。功能先提交推送、探针独立提交；Go 门禁一次，smoke 最多三次，同类失败第二次停止。D0：隔离 roost 设置与 loopback，不启动 agent、不读库、不改用户 pane/agent 配置；不扩展 Hermes Test、字段、Save 或 P0/mac。
 
 ## ✅ 历史
 
@@ -46,3 +44,5 @@
 - ✅ M287-V30：构建入口 `96238fa`，焦点探针 `d3d905d` / `8dc4d07`；Linux release 退出 0、耗时 282.271 秒。第二次 smoke 黑/白 × 成功/503 四例全部通过，`DESKTOP_HUB_NEWCHAT_CHANNEL_AFTER=PASS`；选择器各变化 4304px、Tab 四步跳过禁用项、创建各一次，成功 POST fake 与 GET fake transcript 一致（200）且正文可见，503 保留通道/草稿并恢复切换。Go build/vet/test 一次通过、数据库引用 0，构建超时/中断/非零退出实验通过。M286 修改版验收至此收口；首轮焦点误导航失败记录保留，父版沿用 M286。见 M287-V30。
 
 - ✅ M288-V31 功能与父版对照已交付：`63b2972` / `fd935a6`；探针 `1f65cba`。父版黑白等待 0px、鼠标 4 请求/键盘累计 7；修改版黑成功等待变化 471px、鼠标/键盘仅 1 请求，显示真实 7 sessions、按钮恢复并再按新增 1 请求。黑 503 等待保护同样通过，但第三次 smoke 因长句 OCR 误读 hub/is 退出，**整体验收未收口**：黑 503 恢复与白主题两例转 M289（必须含产品改动、不再调 OCR）。Linux 两版最终构建、Go build/vet/test 通过、数据库引用 0；首次语法编译及三次 smoke 证据均保留。见 M288-V31。
+
+- ✅ M289-V32 的 HTTP 错误反馈代码已交付：功能 `5783906`；探针 `5e111db` / `e6206fe` / `e712db4`。503 中英提示增加状态码，health/list 其他 HTTP 失败独立显示；Linux build 退出 0、290.363 秒，Go build/vet/test 一次通过、数据库引用 0。黑/200 首次与鼠标重试均 471px、等待各 1 请求、恢复 0px、真窗口计数 7→11；两次 smoke 均停在键盘重试无新请求（Enter / Space），按同类失败第二次停止。**整体验收未收口**：503 恢复、键盘焦点、白主题及额外 HTTP 路径转 M290；未记完整矩阵 PASS。见 M289-V32。
