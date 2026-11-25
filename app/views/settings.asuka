@@ -43,6 +43,7 @@ pub enum Probe {
   ok(count: int)
   refused
   unavailable(command: string)
+  httpFailed(status: int)
   unreachable
 }
 
@@ -204,7 +205,8 @@ struct SessionsRow { id: string = "" }
 async fn probeHub(url: string, token: string) throws -> Probe {
   let transport = try net.Transport()
   let health = try await transport.health(url)
-  if health.status != 200 { return .unreachable }
+  if health.status <= 0 { return .unreachable }
+  if health.status != 200 { return .httpFailed(status: health.status) }
   let page = try await transport.sessions(url, token)
   if page.status == 401 { return .refused }
   if page.status == 503 {
@@ -217,7 +219,8 @@ async fn probeHub(url: string, token: string) throws -> Probe {
     } catch {}
     return .unavailable(command: command)
   }
-  if page.status != 200 { return .unreachable }
+  if page.status <= 0 { return .unreachable }
+  if page.status != 200 { return .httpFailed(status: page.status) }
   var count = 0
   do {
     let body: Page = try json.decode(page.body)
@@ -311,11 +314,13 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
     .ok(count) => tr.testOk(count: "{count}")
     .refused => tr.testRefused()
     .unavailable(_) => tr.testUnavailable()
+    .httpFailed(status) => tr.testHTTPFailed(status: "{status}")
     .unreachable => tr.testUnreachable()
   }
   let command = match probe {
     .refused => tokenFix
     .unavailable(c) => c
+    .httpFailed(_) => "roostd serve --agent hermes"
     .unreachable => "roostd serve --agent hermes --listen 127.0.0.1:7799"
     _ => ""
   }
@@ -338,6 +343,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
     .ok(_) => theme.palette.done
     .refused => theme.palette.blocked
     .unavailable(_) => theme.palette.working
+    .httpFailed(_) => theme.palette.working
     .unreachable => theme.palette.working
     _ => theme.palette.text2
   }

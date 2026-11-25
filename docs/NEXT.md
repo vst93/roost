@@ -8,6 +8,8 @@
 
 **M289-V32：设置页 hub 测试失败反馈与恢复重试闭环（含 M288 验收缺口）。**
 
+执行中：本轮 spec 与证据记于 `docs/M289-V32.md`；HTTP 账本配合真窗口核读，不继续调 OCR。
+
 - [ ] 服务失败明确呈现：hub Probe 503 结果显示实际状态码并保留可复制修复命令，不能误标成网络不可达；验收为真实响应 503 + 真窗口状态码/命令可读；`app/views/settings.asuka`、`app/locales/en.json`、`app/locales/zh.json`（以实际语言文件名为准）。这是本轮必做产品改动，禁止 test-only。
 - [ ] 失败后鼠标重试：503 后原生按钮恢复，重新测试恰新增一次请求，等待连点仍仅一次；响应改为 200 后显示真实计数，不残留旧修复命令；`app/views/settings.asuka`、`scripts/smoke/desktop-settings-probe.py`。
 - [ ] 失败后键盘重试：完成后键盘可再次启动，等待空格/回车不能重入，保持同一 endpoint；验收为请求账本每轮恰一次、窗口焦点与状态；同上两文件。
