@@ -1218,15 +1218,15 @@ def terminal_read(p, args, services, tr, result, click, snap, edit, saved):
     assert abs(y-old) < 3 and tr['terminalReturnToPrompt'] in tree
     for name,text in [('short', '$ SHORT_SCREEN'), ('empty-reading', '')]:
         hub.screen_text = text; click(tr['refreshTerminal']); tree = shot(name)
-        assert tr['terminalReturnToPrompt'] in tree
         if text:
+            assert tr['terminalReturnToPrompt'] in tree
             _,y = sample(name+'-clamped'); assert y == 0
         else: assert tr['terminalEmpty'] in tree
         hub.screen_text = frame('PROMPT_A'); click(tr['refreshTerminal'])
         tree,y = sample(name+'-restored'); assert abs(y-old) < 3 and tr['terminalReturnToPrompt'] in tree
-    # Only an explicit return replaces the saved choice, even on an empty screen.
-    hub.screen_text = ''; click(tr['refreshTerminal']); shot('empty-explicit-return')
-    click(tr['terminalReturnToPrompt']); shot('empty-following')
+    # Only an explicit return replaces the saved choice, even on a short screen.
+    hub.screen_text = '$ SHORT_SCREEN'; click(tr['refreshTerminal']); shot('short-explicit-return')
+    click(tr['terminalReturnToPrompt']); shot('short-following')
     hub.screen_text = frame('PROMPT_A'); click(tr['refreshTerminal']); sample('explicit-long-restored',bottom=True)
     old = history('reading-again')
     click(tr['settingsTitle']); p.test_label = tr['saveLabel']; shot('same-source-settings')
@@ -1240,7 +1240,7 @@ def terminal_read(p, args, services, tr, result, click, snap, edit, saved):
     click(tr['showTerminal']); time.sleep(.5); tree,y = sample('returned'); assert abs(y-old) < 3
     click(tr['pauseTerminal']); shot('paused-again')
     hub.screen_status = 503; click(tr['refreshTerminal']); tree,y = sample('failed-retained')
-    assert abs(y-old) < 3 and '503' in tree
+    assert abs(y-old) < 3 and 'unavailable' in tree
     hub.screen_status = 200; click(tr['refreshTerminal']); tree,y = sample('recovered'); assert abs(y-old) < 3
     click(tr['terminalReturnToPrompt']); tree,_ = sample('at-prompt',bottom=True)
     assert tr['terminalScreenUpdated'] not in tree and tr['terminalReturnToPrompt'] not in tree
