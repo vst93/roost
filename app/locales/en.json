@@ -293,5 +293,10 @@
   "terminalDiscard": "Discard failed request",
   "terminalRetryHint": "Check the terminal before retrying: a failed response can follow delivered keys.",
   "terminalReturnToPrompt": "Return to prompt",
-  "terminalScreenUpdated": "Screen updated while you were reading"
+  "terminalScreenUpdated": "Screen updated while you were reading",
+  "replyRequestPending": "Reply being sent",
+  "replyRequestFailed": "Reply not confirmed",
+  "replyRetry": "Retry this reply",
+  "replyDiscard": "Discard failed reply",
+  "replyRetryHint": "Retry sends the text above and keeps your current draft. If the connection was lost, check the conversation first to avoid sending twice."
 }

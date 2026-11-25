@@ -293,5 +293,10 @@
   "terminalDiscard": "放弃失败请求",
   "terminalRetryHint": "重试前请核对终端：响应失败时，按键仍可能已经送达。",
   "terminalReturnToPrompt": "回到提示符",
-  "terminalScreenUpdated": "回看期间终端画面已更新"
+  "terminalScreenUpdated": "回看期间终端画面已更新",
+  "replyRequestPending": "正在发送的回复",
+  "replyRequestFailed": "回复尚未确认",
+  "replyRetry": "重试这条回复",
+  "replyDiscard": "放弃失败回复",
+  "replyRetryHint": "重试只发送上方原文，保留当前草稿。若连接曾断开，请先核对会话，避免重复发送。"
 }
