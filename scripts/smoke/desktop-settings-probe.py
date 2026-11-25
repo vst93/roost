@@ -1051,13 +1051,22 @@ def terminal_read(p, args, services, tr, result, click, snap, edit, saved):
     def copy(text):
         click(tr['copy']); shot('copied'); assert clipboard() == text
     a, b = 'FRAME_A\n$ ready', 'FRAME_B\n完整屏幕 · 12345\n$ done'
+    if after: hub.screen_status = 503
     g = gate(a); click(hub.title); shot('chat'); click(tr['showTerminal']); tree = shot('loading')
     assert g[0].wait(5) and tr['copied'] not in tree
     result['loading_copy_disabled'] = copy_disabled(tree)
     if after: assert result['loading_copy_disabled']
-    release(g); assert 'FRAME_A' in shot('loaded'); click(tr['pauseTerminal']); shot('paused'); copy(a)
+    release(g)
+    if after:
+        tree = shot('first-failed'); assert tr['terminalFailed'] in tree and tr['copied'] not in tree and copy_disabled(tree)
+        click(tr['pauseTerminal']); shot('failed-paused'); hub.screen_status = 200; click(tr['refreshTerminal'])
+    assert 'FRAME_A' in shot('loaded')
+    if not after: click(tr['pauseTerminal'])
+    shot('paused'); copy(a)
     g = gate(b); click(tr['resumeTerminal']); assert g[0].wait(5); tree = shot('poll-pending')
-    if after: assert tr['terminalLoading'] in tree
+    if after:
+        assert tr['terminalLoading'] in tree
+        n = count(); time.sleep(2.2); result['poll_overlap'] = count()-n; assert result['poll_overlap'] == 0
     click(tr['pauseTerminal']); shot('freeze'); release(g); tree = shot('late-poll')
     result['late_poll_frozen'] = 'FRAME_A' in tree and 'FRAME_B' not in tree
     assert result['late_poll_frozen'] == after
