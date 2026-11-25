@@ -264,8 +264,10 @@
   "localSearchInvalid": "服务答的不是一份搜索结果。",
   "localSearchOpen": "打开这段会话",
   "hermesTestLogin": "被拒 · 服务在，但这份 token 它不接受 —— 如果这个实例用账号登录，把认证方式换成「账号密码」",
-  "hermesTestRefused": "被拒 · 服务在，但不接受这份凭据 —— 如果这个实例用账号登录，把认证方式换成「账号密码」",
+  "hermesTestRefused": "被拒（{status}）· 服务在，但不接受这份凭据 —— 如果这个实例用账号登录，把认证方式换成「账号密码」",
   "hermesTestUnreachable": "连不上这个地址上的服务",
-  "hermesTestBusy": "服务在，但还没就绪（503）",
+  "hermesTestBusy": "服务返回的会话列表无效",
+  "hermesTestUnavailable": "服务在，但还没就绪（503）",
+  "hermesTestHTTPFailed": "服务返回 HTTP {status}，请检查地址和服务",
   "hermesTestLabel": "测试 Hermes"
 }

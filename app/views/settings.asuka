@@ -31,7 +31,8 @@ pub enum HermesProbe {
   idle
   testing
   ok(count: int)
-  refused
+  refused(status: int)
+  httpFailed(status: int)
   unreachable
   busy
 }
@@ -183,9 +184,8 @@ async fn probeHermesLocal(url: string, token: string) -> HermesProbe {
   if !token.isEmpty() { headers = if loopback { ["X-Hermes-Session-Token": token] } else { ["Authorization": "Bearer " + token] } }
   do {
     let response = try await http.request("GET", base + "/api/sessions?limit=100", headers: headers, timeout: 20s)
-    if response.status == 401 || response.status == 403 { return .refused }
-    if response.status == 503 { return .busy }
-    if response.status < 200 || response.status >= 300 { return .busy }
+    if response.status == 401 || response.status == 403 { return .refused(status: response.status) }
+    if response.status < 200 || response.status >= 300 { return .httpFailed(status: response.status) }
     // A 200 whose body is not a session page is not "ok": this group would be
     // promising a list the window cannot draw. The count is read from the same
     // envelope app/localhermes reads.
@@ -304,6 +304,10 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
   // The Hermes group's own state: a hub that answers must not make the Hermes
   // line look tested, and the two buttons can be pressed in either order.
   state hermesProbe: HermesProbe = .idle
+  let hermesProbing = match hermesProbe {
+    .testing => true
+    _ => false
+  }
   state saved = false
   state saveError = ""
 
@@ -328,13 +332,15 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
     .idle => tr.testIdle()
     .testing => tr.pending()
     .ok(count) => tr.testOk(count: "{count}")
-    .refused => tr.hermesTestRefused()
+    .refused(status) => tr.hermesTestRefused(status: "{status}")
+    .httpFailed(status) => if status == 503 { tr.hermesTestUnavailable() } else { tr.hermesTestHTTPFailed(status: "{status}") }
     .unreachable => tr.hermesTestUnreachable()
     .busy => tr.hermesTestBusy()
   }
   let hermesColor: Color = match hermesProbe {
     .ok(_) => theme.palette.done
-    .refused => theme.palette.blocked
+    .refused(_) => theme.palette.blocked
+    .httpFailed(_) => theme.palette.working
     .unreachable => theme.palette.working
     .busy => theme.palette.working
     _ => theme.palette.text2
@@ -549,9 +555,12 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
             hit: theme.hitMin()
             tint: theme.palette.text2
             textTint: theme.palette.text
+            pending: if hermesProbing { tr.pending() } else { "" }
             on press {
-              hermesProbe = .testing
-              hermesProbe = await hermesProber(hermesURL.trim(), hermesToken.trim())
+              if !hermesProbing {
+                hermesProbe = .testing
+                hermesProbe = await hermesProber(hermesURL.trim(), hermesToken.trim())
+              }
             }
           }
           Text(hermesLine) { font: theme.uiFont(); color: hermesColor; lines: 2; grow: 1 }

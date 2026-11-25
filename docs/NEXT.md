@@ -8,6 +8,8 @@
 
 **M292-V35：设置页 Hermes Test 等待与失败恢复。**
 
+本轮已实现 pending 双层防重与 HTTP 状态保留；真窗口矩阵待验，见 M292-V35。
+
 - [ ] Hermes Test 等待中鼠标连点仅一次请求；验收为等待反馈与独立 Hermes 请求账本；`app/views/settings.asuka`、`scripts/smoke/desktop-settings-probe.py`。
 - [ ] 等待键盘激活不重入，完成后保留可见焦点；验收为原生焦点树与空格恢复恰新增一次；同上两文件、`app/icons/controls.asuka`。
 - [ ] 成功/失败后可再测且显示新结果；验收为失败→成功计数更新、hub 状态不受影响；同上视图与探针。

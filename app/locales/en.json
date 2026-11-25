@@ -264,8 +264,10 @@
   "localSearchInvalid": "The service answered something that is not a search result.",
   "localSearchOpen": "Open this conversation",
   "hermesTestLogin": "refused · the service is up, the token is not one it accepts — switch Authentication to Account + password if this instance uses a login",
-  "hermesTestRefused": "refused · the service is up and did not accept this credential — if this instance uses a login, set Authentication to Account + password",
+  "hermesTestRefused": "refused ({status}) · the service is up and did not accept this credential — if this instance uses a login, set Authentication to Account + password",
   "hermesTestUnreachable": "cannot reach the service at this address",
-  "hermesTestBusy": "the service is up but not ready (503)",
+  "hermesTestBusy": "the service returned an invalid session list",
+  "hermesTestUnavailable": "the service is up but not ready (503)",
+  "hermesTestHTTPFailed": "the service answered HTTP {status}; check the address and service",
   "hermesTestLabel": "Test Hermes"
 }

@@ -1103,16 +1103,16 @@ fn sectionNote(readYet: bool, reason: string, count: int) -> string {
 /// The Hermes group's Test button, answered by the same read the Hermes section
 /// makes (`localRows` below calls `hermesReadRows` too). The two outcomes the
 /// section treats as sentences — nothing listening, and the service's own
-/// refusal — are the two the button has states for; everything else keeps the
-/// service's words by being `busy`, which is this screen's word for "answered,
-/// but not with a list".
+/// refusal — stay distinct from other HTTP failures. `busy` means a successful
+/// HTTP response could not be decoded as a session list.
 async fn probeHermesFromWindow(url: string, token: string) -> views.HermesProbe {
   let base = url.trim()
   if base.isEmpty() { return .idle }
   let read = await hermesReadRows(base, token, nowSeconds())
   // status 0 is std/http's network failure: nothing answered at all.
   if read.status == 0 { return .unreachable }
-  if read.status == 401 || read.status == 403 { return .refused }
+  if read.status == 401 || read.status == 403 { return .refused(status: read.status) }
+  if read.status < 200 || read.status >= 300 { return .httpFailed(status: read.status) }
   if !read.problem.isEmpty() { return .busy }
   return .ok(count: read.rows.count())
 }
@@ -1794,10 +1794,10 @@ test "the Hermes group's own Test reads the service, and each outcome says somet
   await app.idle()
   app.expect(tr.testOk(count: "7"))
 
-  state = .refused
+  state = .refused(status: 401)
   app.tap(tr.hermesTestLabel())
   await app.idle()
-  app.expect(tr.hermesTestRefused())
+  app.expect(tr.hermesTestRefused(status: "401"))
   // The fix for a refusal is a mode, not a command: the sentence names the
   // picker that is on this same screen.
   app.expectNo(tr.hermesTestUnreachable())
@@ -1806,7 +1806,7 @@ test "the Hermes group's own Test reads the service, and each outcome says somet
   app.tap(tr.hermesTestLabel())
   await app.idle()
   app.expect(tr.hermesTestUnreachable())
-  app.expectNo(tr.hermesTestRefused())
+  app.expectNo(tr.hermesTestRefused(status: "401"))
 
   state = .busy
   app.tap(tr.hermesTestLabel())
@@ -1939,7 +1939,7 @@ test "test connection reports each of the three states, and only a failure has a
   app.expect(tr.testOk(count: "12"))
   app.expectNo(tr.copy())
 
-  state = .refused
+  state = .refused(status: 401)
   app.tap(tr.testLabel())
   await app.idle()
   app.expect(tr.testRefused())
