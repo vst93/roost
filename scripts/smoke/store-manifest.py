@@ -79,6 +79,24 @@ def dump(pkg: str, path: str | None) -> dict:
     return json.loads(out.stdout)
 
 
+def product_ref(dep):
+    """A dependency's (product name, package name) — the first two fields.
+
+    `dump-package` does not print `{"product": [name, package]}`. Swift 5.9 on
+    the CI runner prints a four-element list, `["Asuka", "asuka", null, null]`
+    (name, package, module alias, condition), and the length has changed across
+    toolchains. Comparing the whole list to a two-element one therefore failed
+    every manifest on macOS CI (run 45541536708: STORE_MANIFEST=FAIL) while the
+    package itself was exactly what Asuka links — the first two fields are the
+    whole question, so those are what this compares.
+    """
+    if isinstance(dep, list):
+        return dep[:2]
+    if isinstance(dep, dict):  # a newer spelling: named fields
+        return [dep.get("productName"), dep.get("packageName")]
+    return dep
+
+
 def main() -> int:
     pkg, path = arguments()
     d = dump(pkg, path)
@@ -103,8 +121,7 @@ def main() -> int:
         if (t.get("path") or "").strip("/") != "swift":
             problems.append(f"target {t.get('name')} has path {t.get('path')!r}, not 'swift': "
                             f"the Swift is in app/{pkg}/swift/")
-        # dump-package prints a product dependency as {"product": [name, package]}.
-        deps = [dep.get("product") for dep in t.get("dependencies", [])]
+        deps = [product_ref(dep.get("product")) for dep in t.get("dependencies", [])]
         if ["Asuka", "asuka"] not in deps:
             problems.append(f"target {t.get('name')} does not depend on Asuka's product "
                             f"(.product(name: \"Asuka\", package: \"asuka\")); it has {deps}")

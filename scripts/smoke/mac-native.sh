@@ -56,7 +56,12 @@ done
 
 # required: the packages whose round has landed. Everything else is reported.
 # store is R1 (docs/M261-R1.md), net is R2 (docs/M262-R2.md). sock is R3.
-required="store net"
+# Membership test, not string equality: this used to read `[ "$pkg" = "$required" ]`,
+# which compared a package name against the literal "store net" and was therefore
+# never true — so a required package that lost its Package.swift was reported
+# PENDING instead of FAIL, which is precisely the failure this gate exists for.
+required=" store net "
+is_required() { case "$required" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 fail=0
 for pkg in "${want[@]}"; do
@@ -130,7 +135,7 @@ PY
 
 	if [ ${#problems[@]} -eq 0 ]; then
 		echo "MAC_NATIVE_${pkg^^}=PASS ($path: Package.swift + swift/ + $want_class + not stale)"
-	elif [ -f "$dir/Package.swift" ] || [ "$pkg" = "$required" ] || [ "$strict" = 1 ]; then
+	elif [ -f "$dir/Package.swift" ] || is_required "$pkg" || [ "$strict" = 1 ]; then
 		# Required, or has started its round: a real failure.
 		echo "MAC_NATIVE_${pkg^^}=FAIL"
 		for p in "${problems[@]}"; do echo "  - $p"; done
