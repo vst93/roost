@@ -53,11 +53,11 @@ class Hub(fields.Hub):
 
 
 def screen(probe, wid, name):
-    # A hovered GTK outline can make OCR drop the Search action entirely.
-    # Keep captures and label pixel comparisons in the same neutral state.
+    # Keep captures and label pixel comparisons in the same hover state.
     ink.run(['xdotool', 'mousemove', '1250', '850'], env=probe.env)
     time.sleep(.15)
     shot = probe.shot(wid, name)
+    assert Image.open(shot).size == (1280, 900), 'probe expects a 1280x900 window'
     crop = shot.with_name(shot.stem + '-ocr.png')
     Image.open(shot).crop((0, 40, 390, 900)).resize((780, 1720)).save(crop)
     raw = ink.run(['tesseract', str(crop), 'stdout', '--psm', '11', 'tsv']).stdout
@@ -70,21 +70,27 @@ def screen(probe, wid, name):
     return shot, words, ' '.join(w['text'] for w in words)
 
 
+def search_action(shot, words):
+    # GTK's focus outline makes full-sidebar OCR swallow this label as a box.
+    # At the enforced 1280px window size, crop only its text, above the scope
+    # hint; Clear search is below that hint and cannot enter this crop.
+    hints = [w['y'] for w in words if w['text'] == 'searches']
+    assert hints, 'search scope hint missing'
+    left, top = 292, round(min(hints) - 64)
+    crop = shot.with_name(shot.stem + '-action.png')
+    Image.open(shot).crop((left, top, 345, top + 30)).resize((212, 120)).save(crop)
+    raw = ink.run(['tesseract', str(crop), 'stdout', '--psm', '7', 'tsv']).stdout
+    for row in csv.DictReader(io.StringIO(raw), delimiter='\t', quoting=csv.QUOTE_NONE):
+        if row['text'].lower().strip('.,:;') == 'search':
+            return (left + (int(row['left']) + int(row['width']) / 2) / 4,
+                    top + (int(row['top']) + int(row['height']) / 2) / 4)
+    raise AssertionError(f'Search action not readable in {crop}')
+
+
 def point(words, text):
     matches = [w for w in words if w['text'].strip('.,:;') == text]
     assert matches, (text, words)
-    # Both the placeholder and "Clear search" contain Search. The action is
-    # the topmost matching word on the right of the input row.
-    if text == 'search':
-        # The scope hint is below the input row and above Clear search. Never
-        # accept the latter as the action, even if OCR misses the real button.
-        hints = [w['y'] for w in words if w['text'] == 'searches']
-        assert hints, ('search scope hint missing', words)
-        matches = [w for w in matches if w['x'] > 240 and w['y'] < min(hints)]
-        assert matches, words
-        word = min(matches, key=lambda w: w['y'])
-    else:
-        word = max(matches, key=lambda w: w['x'])
+    word = max(matches, key=lambda w: w['x'])
     return word['x'], word['y']
 
 
@@ -113,8 +119,8 @@ def capture(args, binary, phase, theme, code):
         wid = p.wait_window(proc, args.output / (p.label + '-window.log'))
         ink.run(['xdotool', 'mousemove', '200', '700', 'click', '--repeat', '12', '--delay', '50', '5'], env=p.env)
         time.sleep(.3)
-        _, words, _ = screen(p, wid, 'ready')
-        search = point(words, 'search')
+        shot, words, _ = screen(p, wid, 'ready')
+        search = search_action(shot, words)
         fields.click(p, (70, search[1]))
         ink.run(['xdotool', 'type', '--clearmodifiers', 'deploy'], env=p.env)
         fields.click(p, search)
@@ -122,7 +128,7 @@ def capture(args, binary, phase, theme, code):
         ready, words, text = screen(p, wid, 'result')
         assert 'search result sentinel' in text, text
         clear = point(words, 'clear')
-        search = point(words, 'search')
+        search = search_action(ready, words)
         print(f'{p.label} SECOND_SEARCH_POINT={search} CLEAR_POINT={clear}', flush=True)
         hub.state['hold'] = True
         fields.click(p, search)
@@ -160,6 +166,7 @@ def capture(args, binary, phase, theme, code):
             assert 'sentinel' not in text and 'input probe session' in text, text
             print(f'{p.label} PENDING_CLEAR_BLOCKED_AND_RESTORED=PASS', flush=True)
         assert len(hub.state['queries']) == 2, hub.state['queries']
+        print(f'{p.label} SEARCH_REQUESTS={len(hub.state["queries"])}', flush=True)
     finally:
         hub.state['release'].set()
         p.stop()
