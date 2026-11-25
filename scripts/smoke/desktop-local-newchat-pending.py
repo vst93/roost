@@ -15,7 +15,7 @@ import threading
 import time
 
 from aiohttp import web
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageOps
 
 fields = import_module('desktop-connect-fields')
 ink, column = fields.ink, fields.column
@@ -142,6 +142,28 @@ def field_text(shot, pos):
     return ocr(shot, (24, y-15, 350, y+15))[1]
 
 
+def start_point(shot, draft):
+    # GTK's grey primary button confuses raw OCR. Extract its bright lettering
+    # across the button row, then click the recognised word's actual bounds.
+    left, top, right, bottom = 45, round(draft[1])+20, 340, round(draft[1])+85
+    scale, border = 4, 20
+    button = shot.with_name(shot.stem + '-start-label.png')
+    mask = Image.open(shot).crop((left, top, right, bottom)).convert('L')
+    mask = mask.point(lambda value: 0 if value > 210 else 255)
+    ImageOps.expand(mask.resize((mask.width*scale, mask.height*scale)),
+                    border=border, fill=255).save(button)
+    raw = ink.run(['tesseract', str(button), 'stdout', '--psm', '11', 'tsv']).stdout
+    button.with_suffix('.tsv').write_text(raw)
+    words = list(csv.DictReader(io.StringIO(raw), delimiter='\t', quoting=csv.QUOTE_NONE))
+    matches = [word for word in words if word['text'].strip().lower() == 'start']
+    assert len(matches) == 1, (button, [word['text'] for word in words])
+    word = matches[0]
+    pos = (left+(int(word['left'])+int(word['width'])/2-border)/scale,
+           top+(int(word['top'])+int(word['height'])/2-border)/scale)
+    print(f'{shot.stem} START_OCR={word["text"]} POSITION={pos}', flush=True)
+    return pos
+
+
 def capture(args, phase, binary, theme, outcome):
     service = Fixture(outcome)
     p = ink.Probe(args.output, f'{phase}-{theme}-{outcome}', binary)
@@ -170,13 +192,7 @@ def capture(args, phase, binary, theme, outcome):
         # Remove field focus so the visual comparison excludes a caret/selection.
         fields.click(p, (600, 275))
         ready = screen(p, wid, 'ready')
-        # Whole-sidebar OCR swallows the rounded Start button as a box.
-        top = round(draft[1] + 28)
-        button = ready.with_name(ready.stem + '-start-label.png')
-        Image.open(ready).crop((94, top, 128, top+25)).resize((136, 100)).save(button)
-        label = ink.run(['tesseract', str(button), 'stdout', '--psm', '7']).stdout.lower()
-        assert 'start' in label, (button, label)
-        start = (110, top+12)
+        start = start_point(ready, draft)
         assert WHERE in field_text(ready, where)
         assert FIRST.lower() in field_text(ready, draft)
         fields.click(p, start)
