@@ -6,21 +6,19 @@
 
 ## 下一项
 
-M295 收尾台账已随 M296 首次 push（`6e5e6a0`）成功补推，历史推送阻塞解除。
-
-**M296-V39：切换 hub 连接→重新选择会话→安全发送闭环。**（本轮实施中，见 M296-V39；先提交产品，再跑一次统一矩阵。）
-
-- [ ] 设置保存新 hub 地址后 Done 关闭旧 hub 会话并回到可选列表，避免旧 session id 被带到新服务；验收为双 hub 同 id 场景下无旧目标 transcript/send 跨服务请求；`app/app.asuka`、`app/transcript.asuka`、`scripts/smoke/desktop-settings-probe.py`。
-- [ ] 同地址换 token 也使旧 hub 会话失效，新列表与新选会话使用新凭据；验收为 token 匹配布尔值、401→200 账本和新选会话可发送；`app/app.asuka`、`app/send.asuka`、同上探针。
-- [ ] 未保存或保存失败退出、未变连接的刷新均保留当前 hub 目标；更换 hub 不关闭独立 Hermes/herdr 会话；验收为原生所选会话与各通道请求目标；`app/app.asuka`、`app/transcript.asuka`、同上探针。
-- [ ] 切换期间旧会话晚到的正文/待答状态不进入新目标，新服务不可达时也不恢复旧发送目标；验收为延迟响应、失败后恢复、黑白真窗口与零跨目标写入；`app/transcript.asuka`、`app/send.asuka`、同上探针。
-
 **M297-V40：侧栏切换会话→草稿与发送队列归属闭环。**
 
 - [ ] 切换侧栏会话时草稿按完整目标隔离，A 的未发送内容不能成为 B 的消息；验收为两个会话原生输入与请求正文归属，切回行为明确；`app/send.asuka`、`app/transcript.asuka`、`scripts/smoke/desktop-settings-probe.py` 或已有发送探针。
 - [ ] A 的排队消息在切换 B 后仍只属于 A，B 完成 turn 不得触发 A 队列向 B 发送；验收为延迟 turn 与 WS/HTTP 发送账本零串话；`app/send.asuka`、`app/queue/queue.asuka`、同上探针。
 - [ ] A 的在途发送或 Stop 完成时不清空 B 草稿、不覆盖 B 的成功/失败状态；验收为阻塞发送→切换→释放响应及黑白原生窗口；`app/send.asuka`、`app/transcript.asuka`、同上探针。
-- [ ] 不同来源但相同 session id 的会话切换重新读正确正文，旧正文/待答与发送状态不混用；验收为 Hermes/hub 同 id、读取及发送目标账本与原生标题；`app/app.asuka`、`app/transcript.asuka`、同上探针。
+- [ ] 不同来源但相同 session id 的切换在加载期间即撤下旧正文、待答和发送状态；M296 已让正文读取依赖完整目标，本项补齐切换时的清理；验收为 Hermes/hub 同 id、延迟读取及发送账本与原生标题；`app/app.asuka`、`app/transcript.asuka`、同上探针。
+
+**M298-V41：会话待答卡片→切换目标→回答/重试归属闭环。**
+
+- [ ] Hermes/herdr 本地会话只显示自身待答，hub 相同 id 的审批不进入本地正文；验收为同 id 双来源原生卡片与回答请求目标，不以全局侧栏读取次数代替正文归属；`app/transcript.asuka`、`app/approvals.asuka`、`scripts/smoke/desktop-approve.py`。
+- [ ] 从 hub 会话 A 切到 B 时立即清除 A 卡片并读取 B，列表晚到不恢复 A 的回答按钮；验收为阻塞 A 审批列表→切 B→释放响应，原生卡片与读请求账本只归 B；`app/approvals.asuka`、同上探针。
+- [ ] A 的审批/clarify/value 回答在途时切 B，结果不改变 B 的按钮、输入或状态，写请求保留 A 的连接与 request id；验收为延迟回答、请求体脱敏匹配与黑白真窗口；`app/approvals.asuka`、`app/localask.asuka`、同上探针。
+- [ ] B 待答读取失败或为空时撤下旧可操作卡片，Check again 只重读 B 且能恢复正确选项；验收为 A→B 的 503/空列表→恢复账本、按钮状态和零跨目标回答；`app/approvals.asuka`、同上探针。
 
 ## ✅ 历史
 
@@ -65,3 +63,7 @@ M295 收尾台账已随 M296 首次 push（`6e5e6a0`）成功补推，历史推�
 - ✅ M294-V37：功能 `150ccde`，探针 `321e352`。七个编辑入口清旧保存结果并显示中英未保存提示，保存成功清认证模式待存提示；父版黑白复现残留，首轮修改版黑白各九次字段/模式变更、真实写入失败/清错/恢复、0600 文件比对与 Done 仅用已保存 hub 全部通过，矩阵四例 PASS。Linux build 退出 0（261.329 秒）、Go build/vet/test 一次通过、Asuka 170/170、数据库引用 0；见 M294-V37。下一项 M295，后备 M296。
 
 - ✅ M295-V38：功能 `6ad6478`、探针 `45686f6`。Done 应用已保存 Hermes 地址/凭据，关闭旧 Hermes 目标并显示中英重选提示；分区读取快照隔离晚到响应。第二次真窗口父版黑白复现不切换，修改版黑白（英/中）地址切换、401→200、同 id 隔离、未保存/失败保留、晚到旧响应全过，四 case PASS；herdr 每主题 9 次独立只读请求，hub 地址/凭据保持原值，零隐式发送。Linux build 301.269 秒、Go build/vet/test 与相关 race、Asuka 170/170、数据库引用 0；首轮同名标题误点击记录保留，未调 OCR。插队区为空；下一项 M296，后备 M297。见 M295-V38。
+
+- ✅ M295 收尾补推：M296 首次 push `6e5e6a0` 已将滞留台账成功推至 origin/main，解除上一轮 `commit_refs_rules` 推送阻塞；历史失败记录保留。
+
+- ✅ M296-V39：功能 `6e5e6a0` / `0720b97` / `a93348b`，探针 `09eb5a9` / `b26c34c`。换 hub 地址/token 清旧选择与列表/能力/待答，读取与通知快照拒绝迟到结果；第二次黑白父版/修改版四 case 全过，同 id 无自动正文读取、每主题新 hub 两次显式发送/旧 hub 零写入，401→200、503/连接拒绝恢复、未保存/失败保留、晚到审批及独立 Hermes/herdr 目标均通过。最终 Linux build 264.690 秒、Go build/vet/test 与相关 race 通过、数据库引用 0；Asuka 全套首跑暴露 Loading 状态误用，修复后刷新定向用例通过，未重复全套。首次构建源码变更拒收与首轮发送 URL 断言失败保留。下一项 M297，后备 M298；见 M296-V39。
