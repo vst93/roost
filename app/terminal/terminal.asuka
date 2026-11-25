@@ -207,6 +207,9 @@ pub fn keyBody(keys: [string]) -> string {
   return body + "]"
 }
 
+struct KeysError { message: string = "" }
+struct KeysFailure { error: KeysError? = none }
+
 struct KeysPage {
   screen: ScreenPage? = none
 }
@@ -247,7 +250,13 @@ pub async fn keys(url: string, token: string, agent: string, id: string, text: s
   if response.status == 401 { throw Error("unauthorized") }
   if response.status == 404 { throw Error("no_session") }
   if response.status == 501 { throw Error("no_keys") }
-  if response.status == 400 { throw Error("invalid_keys") }
+  // Workspace refusals are the runtime's own explanation, not bad key names.
+  if response.status == 400 || response.status == 403 || response.status == 502 {
+    var why = ""
+    do { why = (try json.decode<KeysFailure>(response.body)).error?.message ?? "" } catch {}
+    if !why.isEmpty() { throw Error("http:{response.status} · " + why) }
+    throw Error("http:{response.status}")
+  }
   if response.status == 503 { throw Error("unavailable") }
   if response.status >= 300 && response.status < 400 { throw Error("redirect") }
   if response.status != 200 { throw Error("http:{response.status}") }

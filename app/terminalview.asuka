@@ -24,10 +24,87 @@ fn caveatWord(fragment: string) -> string {
 /// strings and a list (so it can be tested with no window and no hub), the view
 /// takes the connection and the target it already holds.
 async fn keysFor(connection: Connection, target: SessionTarget, text: string, keys: [string]) throws -> terminal.ScreenText {
+  if target.source != "" && target.source != "hub" { throw Error("no_keys") }
+  let channels = try await agentsOf(connection)
+  if keysFrom(channels, target.agent) != .yes { throw Error("no_keys") }
   return try await terminal.keys(connection.url, connection.token, target.agent, target.id, text, keys)
 }
 
+// A terminal write belongs to the window, even when its pane is closed.
+struct TerminalInput {
+  owner: SessionTarget
+  draft: string = ""
+  typing: bool = false
+  problem: string = ""
+  text: string = ""
+  keys: [string] = []
+  original: string = ""
+  screen: terminal.ScreenText? = none
+  completed: int = 0
+  sender: async fn(Connection, SessionTarget, string, [string]) throws -> terminal.ScreenText = keysFor
+}
+state terminalInputs: [TerminalInput] = []
+fn terminalInput(owner: SessionTarget) -> TerminalInput {
+  for item in terminalInputs { if item.owner == owner { return item } }
+  return TerminalInput(owner: owner)
+}
+fn saveTerminalInput(next: TerminalInput) {
+  var items: [TerminalInput] = []
+  var found = false
+  for item in terminalInputs {
+    if item.owner == next.owner { items.push(next); found = true }
+    else { items.push(item) }
+  }
+  if !found { items.push(next) }
+  terminalInputs = items
+}
+component TerminalOperation(owner: SessionTarget) {
+  let input = terminalInput(owner)
+  task(input.typing) {
+    let request = input
+    if !request.typing { return }
+    var next = request
+    do {
+      let screen = try await request.sender(Connection(url: request.owner.endpoint, token: request.owner.token),
+                                             request.owner, request.text, request.keys)
+      next = terminalInput(request.owner)
+      next.screen = screen
+      if !request.text.isEmpty() && next.draft == request.original { next.draft = "" }
+      next.problem = ""
+      next.completed = next.completed + 1
+    } catch e {
+      next = terminalInput(request.owner)
+      next.problem = if e.message == "no_keys" { tr.noKeys() } else { tr.terminalKeysFailed(reason: e.message) }
+    }
+    next.typing = false
+    next.text = ""
+    next.keys = []
+    next.original = ""
+    next.sender = keysFor
+    saveTerminalInput(next)
+  }
+}
+component TerminalOperations {
+  for (i, item) in terminalInputs.enumerated() key i { TerminalOperation(item.owner) }
+}
+
 component TerminalView(connection: Connection, target: SessionTarget) {
+  let owner = conversationTarget(connection, target)
+  prop windowManaged: bool = false
+  if !windowManaged { TerminalOperation(owner) }
+  let input = terminalInput(owner)
+  let draft = input.draft
+  let typing = input.typing
+  let keysError = input.problem
+  state generation = 0
+  effect(owner) {
+    generation = generation + 1
+    shown = none
+    readError = ""
+    failures = 0
+    paused = false
+    copied = false
+  }
   // One read, injected so the tests run without a hub (`asuka test` has no
   // network, docs/ASUKA-V2.md §3).
   prop read: async fn(string, string, string, string, int) throws -> terminal.ScreenText = terminal.screen
@@ -72,9 +149,6 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   // call said. The draft is kept on failure for the same reason the composer's
   // is: a line a person typed is theirs, and losing it to a dropped connection
   // is the one mistake a terminal view cannot make.
-  state draft = ""
-  state typing = false
-  state keysError = ""
   // Bumped whenever the view should put the bottom of the screen in view: once
   // when it opens, and after every keystroke. The bottom is where a program
   // puts its prompt, so the top of a 200-line read is the one part of a
@@ -91,50 +165,55 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   // separately. The answer is the screen *after* the keys landed, so the view
   // shows what it did without waiting a poll.
   async fn press(text: string, keys: [string]) {
-    if typing { return }
-    typing = true
-    keysError = ""
-    do {
-      shown = try await typeInto(connection, target, text, keys)
+    var next = terminalInput(owner)
+    if next.typing || !canType { return }
+    next.typing = true
+    next.problem = ""
+    next.original = next.draft
+    next.text = text
+    next.keys = keys
+    next.sender = typeInto
+    saveTerminalInput(next)
+  }
+
+  effect(owner, input.completed) {
+    if input.completed > 0 && input.screen != none {
+      shown = input.screen
       failures = 0
       readError = ""
-      if !text.isEmpty() { draft = "" }
-      // A person who just typed is looking at the prompt, so the answer to their
-      // keystroke is put in view even if they had scrolled away.
       scrolls = scrolls + 1
-      typing = false
-      // The answer above is the screen as the runtime took the input, which for
-      // a full-screen program is a frame it is in the middle of repainting
-      // (measured on pi's TUI: the screen came back nearly blank, with the echo
-      // of the line the person just typed missing). A short series of reads
-      // follows it, so what stays on screen is the program's settled frame
-      // rather than the one it was caught in. It is the *keystroke's* series,
-      // not the poll: it runs whether following is on or off.
-      var n = 0
-      while n < terminal.settleReads {
-        await sleep(terminal.settleMS * 1ms)
-        reloads = reloads + 1
-        n = n + 1
-      }
-      return
-    } catch e {
-      // The hub's 501 is a fact about the channel, not a failed attempt: a
-      // person who retries it retries something that can never work.
-      var why = tr.terminalKeysFailed(reason: e.message)
-      if e.message == "no_keys" { why = tr.noKeys() }
-      keysError = why
     }
-    typing = false
+  }
+  task(owner, input.completed) {
+    let requested = owner
+    let version = generation
+    let completed = input.completed
+    if completed == 0 { return }
+    var n = 0
+    while n < terminal.settleReads {
+      await sleep(terminal.settleMS * 1ms)
+      if requested != owner || version != generation || completed != input.completed { return }
+      reloads = reloads + 1
+      n = n + 1
+    }
   }
 
   // The read. `reloads` is bumped by the poll below and by the Refresh button,
   // so there is exactly one read path and one place a failure is recorded.
-  task(target.id, reloads) {
+  task(owner, reloads, input.completed) {
+    let requested = owner
+    let version = generation
+    let refresh = reloads
+    let completed = input.completed
+    let reader = read
     do {
-      shown = try await read(connection.url, connection.token, target.agent, target.id, 0)
+      let answer = try await reader(requested.endpoint, requested.token, requested.agent, requested.id, 0)
+      if requested != owner || version != generation || refresh != reloads || completed != input.completed { return }
+      shown = answer
       readError = ""
       failures = 0
     } catch e {
+      if requested != owner || version != generation || refresh != reloads || completed != input.completed { return }
       // A screen that was there a moment ago is still the last thing the
       // program painted, so a failed *re-read* keeps it and says so in the
       // caption instead of blanking the view. Only a failure with nothing on
@@ -148,9 +227,12 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   // Follow the screen for as long as this view is open. The task stops with the
   // component (and with a pause), so no connection and no timer outlives the
   // view that asked for them.
-  task(target.id, paused) {
+  task(owner, paused) {
+    let requested = owner
+    let version = generation
     while interval > 0 && !paused {
       await sleep(interval * 1ms)
+      if requested != owner || version != generation || paused { return }
       reloads = reloads + 1
     }
   }
@@ -159,7 +241,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   // a keystroke. A task rather than an effect, for the reason the transcript's
   // scroll is one: the scroll has to happen after the new text is laid out, and
   // an effect runs before the frame that draws it.
-  task(target.id, scrolls) {
+  task(owner, scrolls) {
     await sleep(60ms)
     scroller.scrollTo(0, 100000, animated: false)
   }
@@ -347,7 +429,13 @@ component TerminalView(connection: Connection, target: SessionTarget) {
               style: theme.field
               plain: true
               font: theme.monoFont()
-              bind text: draft
+              text: draft
+              on change(value) {
+                var next = terminalInput(owner)
+                next.draft = value
+                next.problem = ""
+                saveTerminalInput(next)
+              }
               placeholder: tr.terminalTypingPlaceholder()
               returnKey: .send
               on submit { await press(draft, ["enter"]) }

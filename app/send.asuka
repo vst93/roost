@@ -465,6 +465,7 @@ component ConversationOperation(owner: SessionTarget) {
   }
 }
 component ConversationOperations {
+  TerminalOperations {}
   AnswerOperations {}
   for (i, item) in conversationInputs.enumerated() key i { ConversationOperation(item.owner) }
 }

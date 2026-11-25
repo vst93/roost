@@ -319,7 +319,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   // app/sources holds the local constants (a local hermes has no screen: a
   // service keeps a conversation, not a terminal).
   let localPane = target.source == "herdr" && !target.endpoint.isEmpty()
-  let hasScreen = (localPane && sources.caps(target.source).terminal) || terminalFrom(caps.value ?? [], target.agent) == .yes
+  let hasScreen = (localPane && sources.caps(target.source).terminal) || ((target.source == "" || target.source == "hub") && terminalFrom(caps.value ?? [], target.agent) == .yes)
   // A turn's text arrives a few words at a time: the bottom of the feed is
   // where the reply is, so it stays in view as it grows (M164-A8's rule, now
   // that the text has no single moment of arrival).
@@ -537,6 +537,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       // which road it takes is app/terminal's `readFor` — a rule with a test, not
       // a second copy of the view.
       TerminalView(connection, target) {
+        windowManaged: true
         on back { showTerminal = false }
         // Which road this read takes is app/localscreen's rule: a row read on
         // this computer asks herdr's own socket, a row from a hub asks the hub.
