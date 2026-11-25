@@ -613,3 +613,5 @@ M230-F6（2026-11-23，`3661829`；门禁见 `git log -1 --format=%h --grep=M230
 | **M286-V29** | **hub 多通道新建等待保护**：原生选择器禁用、事件保护、请求 agent 快照 | `3b32fb3`；探针 `ce1b8e8` / `3b6603a` | 父版黑白等待变化 0px，鼠标/键盘可改选 other，POST fake 后错开 other transcript 均 404；**修改版未收口**：Linux 构建两次在产物前终止（首次 SIGTERM/143，重试无完成状态），smoke 第二次预检退出，无第三次。Go build/vet/test 一次通过、数据库引用 0；NEXT 转 M287 构建与四例验收。见 [M286-V29](M286-V29.md) |
 
 | **M287-V30** | **hub 多通道新建修改版验收收口**：构建退出凭据与完整 bundle，修正 Tab 后 Right 引发的空间导航 | `96238fa`；`d3d905d` / `8dc4d07` | Linux release 退出 0、282.271 秒；第二次 smoke 黑/白 × 成功/503 四例全过，选择器各变化 4304px、Tab 四步、创建各一次；成功 fake transcript 200 且正文可见，503 保留通道/草稿并恢复切换，`DESKTOP_HUB_NEWCHAT_CHANNEL_AFTER=PASS`。Go build/vet/test 一次通过、数据库引用 0；超时/中断/非零退出实验通过。父版沿用 M286，首轮焦点失败保留；NEXT 排 M288 设置页 hub Test 等待保护。见 [M287-V30](M287-V30.md) |
+
+| **M288-V31** | **设置页 hub Test 等待保护，整体验收未收口**：原生禁用与入口防重 | `63b2972` / `fd935a6`；探针 `1f65cba` | 父版黑白 0px、鼠标 4 请求/键盘累计 7；修改版黑成功 471px、鼠标/键盘仅 1 请求、真实计数与恢复再试通过。黑 503 等待保护通过，第三次 smoke 长句 OCR 误读后停止，恢复与白主题两例未验；NEXT 排 M289 失败反馈与重试（含产品改动、禁调 OCR）。Linux 两版最终构建与 Go build/vet/test 通过、数据库引用 0；见 [M288-V31](M288-V31.md)。 |

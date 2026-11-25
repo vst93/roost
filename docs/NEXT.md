@@ -6,17 +6,14 @@
 
 ## 下一项
 
-**M288-V31：设置页 hub「Test connection」等待反馈与重复点击保护。**
+**M289-V32：设置页 hub 测试失败反馈与恢复重试闭环（含 M288 验收缺口）。**
 
-进行中：功能 `63b2972` 已推送；父版黑主题复现，修改版构建与六例验收待完成。
-
-- [ ] 等待反馈：复用 `.testing` 原生禁用，黑/白按钮等待像素变化 >0、状态行显示等待；`app/views/settings.asuka`。
-- [ ] 鼠标防重：等待连点只产生一次 `/api/v1/sessions` 请求；`app/views/settings.asuka`、`scripts/smoke/desktop-settings-probe.py`。
-- [ ] 键盘防重：等待空格/回车不能重入，事件入口保护与原生禁用一致；同上两文件。
-- [ ] 结果及重试：200 实际计数、503 原有状态/修复命令可见，完成后再按恰新增一次请求；同上两文件。
-- 先用隔离 loopback 延迟 fixture、黑/白真 GTK 窗口测父版；修改版黑/白 × 成功/503 四例。范围限 hub Test，不扩展 Hermes Test、连接字段、Save 与 P0/mac。
-- Linux 产物使用 `scripts/smoke/build-desktop.py --asuka /tmp/asuka-v0212/asuka --output <本轮新目录>`；保留 exec 会话至退出，以 `build.json` 的 passed/退出 0 为准，再使用 `bundle/bin/roost`。现有 release 实测需 282.271 秒，生成 C 后仍在编译不等于失败。
-- 功能先提交推送，探针修正单独提交；smoke 最多三次，同类失败第二次停止。D0：仅隔离 roost 设置和 loopback fixture，不启动 agent、不读库、不改 agent 配置或用户 pane；不复验 P0/mac CI、V1/V2/V14，不开 Web/移动线。
+- [ ] 服务失败明确呈现：hub Probe 503 结果显示实际状态码并保留可复制修复命令，不能误标成网络不可达；验收为真实响应 503 + 真窗口状态码/命令可读；`app/views/settings.asuka`、`app/locales/en.json`、`app/locales/zh.json`（以实际语言文件名为准）。这是本轮必做产品改动，禁止 test-only。
+- [ ] 失败后鼠标重试：503 后原生按钮恢复，重新测试恰新增一次请求，等待连点仍仅一次；响应改为 200 后显示真实计数，不残留旧修复命令；`app/views/settings.asuka`、`scripts/smoke/desktop-settings-probe.py`。
+- [ ] 失败后键盘重试：完成后键盘可再次启动，等待空格/回车不能重入，保持同一 endpoint；验收为请求账本每轮恰一次、窗口焦点与状态；同上两文件。
+- [ ] 黑白完整闭环：黑/白 × 首次 200/503 四例合并一次矩阵，每例验证等待像素变化 >0、恢复按钮、第二次 200 结果；补 M288 白主题两例与黑 503 恢复缺口；同上两文件。
+- 父版基准沿用 M288，产物 `/tmp/roost-m288-v31/after-fixed/bundle/bin/roost`；已有黑成功全绿、黑 503 等待保护通过。**不得连续轮次调 OCR**：当前长句 OCR 会把 hub/is 误读，改用请求/响应账本及真窗口人工核读或可获取的结构化原生状态；保存截图与读数，不把源码或 fixture 响应当作 UI 已显示的证据。
+- 一个场景、一个 ≤8 case 矩阵；Linux 构建使用 `scripts/smoke/build-desktop.py --asuka /tmp/asuka-v0212/asuka --output <新目录>` 并保留会话至退出。功能先提交推送、探针独立提交；Go 门禁一次，smoke 最多三次，同类失败第二次停止。D0：隔离 roost 设置与 loopback，不启动 agent、不读库、不改用户 pane/agent 配置；不扩展 Hermes Test、字段、Save 或 P0/mac。
 
 ## ✅ 历史
 
@@ -45,3 +42,5 @@
 - ✅ M286-V29 功能与父版对照已交付：`3b32fb3`；探针 `ce1b8e8` / `3b6603a`。等待原生禁用与事件保护、请求 agent 快照；父版黑/白选择器变化 0px，鼠标/键盘可改选 other，POST fake 后错开 other transcript 均 404，每例创建恰一次。Go build/vet/test 一次通过、数据库引用 0。**修改版验收未收口**：Linux 构建两次在产物生成前终止，第一次 SIGTERM/143，第二次无完成状态；smoke 第一次父版通过后产物缺失，第二次预检退出，未运行第三次。余项转 M287-V30，见 M286-V29。
 
 - ✅ M287-V30：构建入口 `96238fa`，焦点探针 `d3d905d` / `8dc4d07`；Linux release 退出 0、耗时 282.271 秒。第二次 smoke 黑/白 × 成功/503 四例全部通过，`DESKTOP_HUB_NEWCHAT_CHANNEL_AFTER=PASS`；选择器各变化 4304px、Tab 四步跳过禁用项、创建各一次，成功 POST fake 与 GET fake transcript 一致（200）且正文可见，503 保留通道/草稿并恢复切换。Go build/vet/test 一次通过、数据库引用 0，构建超时/中断/非零退出实验通过。M286 修改版验收至此收口；首轮焦点误导航失败记录保留，父版沿用 M286。见 M287-V30。
+
+- ✅ M288-V31 功能与父版对照已交付：`63b2972` / `fd935a6`；探针 `1f65cba`。父版黑白等待 0px、鼠标 4 请求/键盘累计 7；修改版黑成功等待变化 471px、鼠标/键盘仅 1 请求，显示真实 7 sessions、按钮恢复并再按新增 1 请求。黑 503 等待保护同样通过，但第三次 smoke 因长句 OCR 误读 hub/is 退出，**整体验收未收口**：黑 503 恢复与白主题两例转 M289（必须含产品改动、不再调 OCR）。Linux 两版最终构建、Go build/vet/test 通过、数据库引用 0；首次语法编译及三次 smoke 证据均保留。见 M288-V31。
