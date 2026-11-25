@@ -62,7 +62,7 @@ class Service(local.Fixture):
             return local.web.Response(text=body or ': ping\n\n', content_type='text/event-stream')
         if path.endswith('/agents'): body = dict(agents=[dict(name='fake', primary=True, send=False, terminal=True)])
         elif path.endswith('/sessions'): body = dict(sessions=[dict(id=x, agent='fake', title='Reading '+x.upper(), status='idle', message_count=40) for x in ('a','b')], count=2)
-        elif path.endswith('/transcript'): body = dict(events=self.events if '/a/' in path else self.events[:40])
+        elif path.endswith('/transcript'): body = dict(events=self.events if '/a/' in path else getattr(self, 'other_events', self.events[:40]))
         elif path.endswith('/screen'): body = dict(text='Fixture terminal screen', lines=1, complete=True)
         elif path.endswith('/approvals'): body = dict(approvals=[])
         else: return local.web.json_response({}, status=404)
@@ -70,7 +70,9 @@ class Service(local.Fixture):
 
 
 def row_scenario(p, service, phase, tr, snap, click, edit, result):
-    def has(text): return json.dumps(text, ensure_ascii=False) in (p.out/(p.label+'-'+last[0]+'-native.png.txt')).read_text()
+    def has(text):
+        tree = (p.out/(p.label+'-'+last[0]+'-native.png.txt')).read_text()
+        return any(text in json.loads(line[line.index(' \"')+1:]) for line in tree.splitlines() if ' Text ' in line and ' \"' in line)
     last = ['']
     def shot(name): last[0] = name; snap(name)
     click('Reading A'); time.sleep(.8); shot('rows-open')
@@ -81,6 +83,7 @@ def row_scenario(p, service, phase, tr, snap, click, edit, result):
     assert not has('BODY_B')
     click(tr['findClear']); shot('clear-name'); assert has('BODY_A') and not has('BODY_B')
     edit('body_b'); shot('body-match'); assert has('BODY_B')
+    click('toolB'); shot('fold-search'); assert not has('BODY_B')
     click(tr['findClear']); shot('clear-body'); assert has('BODY_A') and not has('BODY_B')
     edit('PROSE_A'); shot('prose-a'); click(tr['raw']); shot('raw-a'); assert has('## PROSE_A')
     click(tr['findClear']); edit('PROSE_B'); shot('prose-b'); assert not has('## PROSE_B')
@@ -97,8 +100,8 @@ def row_scenario(p, service, phase, tr, snap, click, edit, result):
     click(tr['findClear']); shot('restored-before-switch')
     click('Reading B'); time.sleep(.6); shot('session-b')
     assert not has('BODY_A') and not has('BODY_B') and not has('## PROSE_A') and not has(tr['copied'])
-    edit('CopyBody'); shot('session-b-copy'); click(tr['copy']); assert clipboard() == service.events[-1]['text']
-    replacement = Service(); replacement.events = service.events
+    edit('CopyBody'); shot('session-b-copy'); click(tr['copy']); assert clipboard() == service.other_events[-1]['text']
+    replacement = Service(); replacement.events = [dict(row) for row in service.events]; replacement.events[-1]['text'] = 'CopyBody from replacement hub\nSOURCE_C_END'
     try:
         click(tr['settingsTitle']); shot('source-settings')
         for index,value in [(0,f'http://127.0.0.1:{replacement.port}'),(1,replacement.token)]:
@@ -120,8 +123,10 @@ def capture(args, binary, phase, theme):
     service = Service()
     if args.rows:
         service.events = [dict(id=i,role='tool' if kind=='tool_result' else 'assistant',type=kind,text=text,tool_name=name) for i,kind,text,name in [
-            (0,'tool_result','BODY_A','toolA'),(0,'tool_result','BODY_B','toolB'),
+            (0,'tool_result','BODY_A','toolA'),(0,'tool_result','Output line\n'*18+'BODY_B','toolB'),
             (7,'assistant_text','## PROSE_A',''),(7,'assistant_text','## PROSE_B',''),(9,'future_event','CopyBody original\nComplete original','')]]
+    if args.rows:
+        service.other_events = [dict(row) for row in service.events]; service.other_events[-1]['text'] = 'CopyBody from session B\nSESSION_B_END'
     p = ink.Probe(args.output, phase+'-'+theme, binary)
     result = dict(phase=phase, theme=theme, passed=False, samples={})
     try:
