@@ -122,7 +122,10 @@ def capture(args, phase, binary, theme, outcome):
             # Tab from search through enabled controls. Never send space to an
             # unknown focus target: it could submit Search or change the page.
             for index in range(1, 9):
-                ink.run(['xdotool', 'key', '--clearmodifiers', 'Tab', 'Right'], env=p.env)
+                # Right on an enabled GTK button performs spatial navigation;
+                # it can jump from Search to Connect and skip the URL entirely.
+                # Tab alone measures the actual sequential focus route.
+                ink.run(['xdotool', 'key', '--clearmodifiers', 'Tab'], env=p.env)
                 focused = screen(p, wid, f'tab-{index}')
                 assert selected(focused, positions, polarity, steps) == 'fake'
                 ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
@@ -132,6 +135,9 @@ def capture(args, phase, binary, theme, outcome):
                 local.assert_draft(attempted, where, draft)
                 if 'keyprobe' in local.field_text(attempted, (600, 298), 445, 800):
                     measure['tab_to_url'] = index
+                    # Search button, then URL: neither selector segment nor
+                    # either draft field may receive keyboard focus while busy.
+                    assert index == 2, ('disabled controls in Tab route', index)
                     break
             else:
                 raise AssertionError('Tab never reached URL after disabled picker')
