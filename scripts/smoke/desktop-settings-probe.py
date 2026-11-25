@@ -1069,13 +1069,13 @@ def terminal_read(p, args, services, tr, result, click, snap, edit, saved):
         tree = shot(name+'-start'); x,y,r,b = native_rect(p,tree,('Scroll',1))
         ink.run(['xdotool','mousemove',str((x+r)//2),str((y+b)//2),'click','--repeat','8','--delay','50','4'],env=p.env)
         time.sleep(.4); return sample(name)[1]
+    def resize(height):
+        ink.run(['xdotool','windowsize',wid,'1280',str(height)],env=p.env); time.sleep(.3)
     def open_chat(title):
-        tree = shot('list'); x,y,r,b = native_rect(p,tree,('Scroll',0))
-        ink.run(['xdotool','mousemove',str((x+r)//2),str((y+b)//2),'click','--repeat','16','--delay','30','5'],env=p.env)
-        shot('list-scrolled'); click(title); shot('chat')
+        resize(2000); shot('list'); click(title); shot('chat'); resize(900); shot('chat-sized')
     def frame(tag): return '\n'.join(f'LINE {i:03d} stable output for reading' for i in range(199))+'\n$ '+tag
     def connect(service, name):
-        click(tr['settingsTitle']); p.test_label = tr['saveLabel']; shot('settings')
+        resize(2000); shot('settings-size'); click(tr['settingsTitle']); p.test_label = tr['saveLabel']; shot('settings')
         doc = json.loads((p.config/'roost/settings.json').read_text())
         p.expected_fields = [doc['hub']['url'], doc['hub']['token'], doc['hermes']['url'], doc['hermes']['token']]
         edit(0,f'http://127.0.0.1:{service.port}'); edit(1,service.token); saved(name+'-saved')
