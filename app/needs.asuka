@@ -516,7 +516,8 @@ test "what the window draws is every open band's rows, and a fold hides only its
   expect(drawnSections(bands, folds, hubScope).map(b => b.rows.count()) == [1, 1, 1])
 }
 
-test "folding everything leaves the needs band's rows on screen" {  let rows = [row("a", "done"), row("b", "working"), row("c", "idle"), row("d", "blocked")]
+test "folding everything leaves the needs band's rows on screen" {
+  let rows = [row("a", "done"), row("b", "working"), row("c", "idle"), row("d", "blocked")]
   let waiting = waitingIds(rows, [])
   expect(waiting == ["d"])
   let bands = sections(rows, waiting)
