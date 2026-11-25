@@ -294,6 +294,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
   // claimed otherwise would be testing the hub instead.
   let hermesTest = if hermesURL.trim().isEmpty() { "" } else { "roostd connect --agent hermes --hermes-url {hermesURL.trim()}" }
   state probe: Probe = .idle
+  let probing = match probe { .testing => true _ => false }
   // The Hermes group's own state: a hub that answers must not make the Hermes
   // line look tested, and the two buttons can be pressed in either order.
   state hermesProbe: HermesProbe = .idle
@@ -424,10 +425,12 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
           gap: theme.space12
           wrap: true
           icons.GlyphLabel(icons.connection, tr.testLabel()) {
+            disabled: probing
             hit: theme.hitMin()
             tint: theme.palette.text2
             textTint: theme.palette.text
             on press {
+              if probing { return }
               probe = .testing
               do { probe = try await prober(url.trim(), token.trim()) }
               catch { probe = .unreachable }

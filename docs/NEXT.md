@@ -8,9 +8,11 @@
 
 **M288-V31：设置页 hub「Test connection」等待反馈与重复点击保护。**
 
-- 可量缺陷：`app/views/settings.asuka` 的 hub Test 按钮直接将 `probe` 设为 `.testing` 后 await，没有原生禁用或处理函数等待保护，等待期间可以重复发起探测。范围只限该按钮；Hermes Test、连接字段、Save 与 P0/mac 包不扩展。
-- 先用隔离 loopback 延迟 fixture、黑/白真 GTK 窗口测父版：按钮等待像素变化、连点后的 `/api/v1/sessions` 请求次数、状态返回；不能只凭源码记复现 PASS。
-- 修改版复用已有 `.testing` 状态与原生禁用，同时保护事件入口。成功/503 四例要求按钮等待变化 >0px、鼠标/键盘连按每次等待仅一请求、结果显示实际状态并恢复可测试；恢复后再按恰新增一次请求。保存截图、OCR、请求账本与读数，不放宽断言。
+- [ ] 等待反馈：复用 `.testing` 原生禁用，黑/白按钮等待像素变化 >0、状态行显示等待；`app/views/settings.asuka`。
+- [ ] 鼠标防重：等待连点只产生一次 `/api/v1/sessions` 请求；`app/views/settings.asuka`、`scripts/smoke/desktop-settings-probe.py`。
+- [ ] 键盘防重：等待空格/回车不能重入，事件入口保护与原生禁用一致；同上两文件。
+- [ ] 结果及重试：200 实际计数、503 原有状态/修复命令可见，完成后再按恰新增一次请求；同上两文件。
+- 先用隔离 loopback 延迟 fixture、黑/白真 GTK 窗口测父版；修改版黑/白 × 成功/503 四例。范围限 hub Test，不扩展 Hermes Test、连接字段、Save 与 P0/mac。
 - Linux 产物使用 `scripts/smoke/build-desktop.py --asuka /tmp/asuka-v0212/asuka --output <本轮新目录>`；保留 exec 会话至退出，以 `build.json` 的 passed/退出 0 为准，再使用 `bundle/bin/roost`。现有 release 实测需 282.271 秒，生成 C 后仍在编译不等于失败。
 - 功能先提交推送，探针修正单独提交；smoke 最多三次，同类失败第二次停止。D0：仅隔离 roost 设置和 loopback fixture，不启动 agent、不读库、不改 agent 配置或用户 pane；不复验 P0/mac CI、V1/V2/V14，不开 Web/移动线。
 
