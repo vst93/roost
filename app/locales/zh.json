@@ -237,6 +237,8 @@
   "findInChat": "在这个会话里找",
   "findMatches": "{total} 条事件里命中 {count} 条",
   "findNothing": "这个会话里没有匹配的内容。",
+  "newMessages": "{count} 条新消息 · 返回最新",
+  "returnToLatest": "返回最新",
   "findClear": "清除查找",
   "sourceHermes": "本机 Hermes",
   "hermesConnectionChanged": "Hermes 连接已更新。请从 Hermes 列表重新选择会话继续。",

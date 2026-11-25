@@ -237,6 +237,8 @@
   "findInChat": "Find in this conversation",
   "findMatches": "{count} of {total} events match",
   "findNothing": "Nothing in this conversation matches.",
+  "newMessages": "{count} new messages · Latest",
+  "returnToLatest": "Return to latest",
   "findClear": "Clear find",
   "sourceHermes": "Hermes on this computer",
   "hermesConnectionChanged": "Hermes connection updated. Choose a conversation from the Hermes list to continue.",

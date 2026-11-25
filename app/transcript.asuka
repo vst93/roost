@@ -264,6 +264,16 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   // it, because the question is "where in this conversation", and the answer is
   // in what is on screen.
   state find = ""
+  // Reading state belongs to this pane; terminal mode keeps it alive.
+  state following = true
+  state readingY = 0.0
+  state findY = 0.0
+  state viewport = 0.0
+  state contentHeight = 0.0
+  state restoring = true
+  state scrollRequests = 0
+  state seenRows = 0
+  state seenPending = 0
   // What the push feed has told this pane so far (app/live.asuka).
   state stream = live.Reader()
   // Bumped when the panel should read the hub again: a turn started (the agent
@@ -284,6 +294,12 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       readError = ""
       stream = live.Reader()
       find = ""
+      following = true
+      readingY = 0.0
+      findY = 0.0
+      restoring = true
+      seenRows = 0
+      seenPending = 0
       showTerminal = false
       approvalReads = 0
       feedReads = 0
@@ -298,6 +314,17 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   // it, and the rows to draw — the conversation's own order either way.
   let q = chatfind.query(find)
   let shown = findRows(rows, q)
+  let searching = chatfind.searchable(q)
+  let unreadRows = if rows.count() > seenRows { rows.count() - seenRows } else { 0 }
+  let unread = unreadRows + if stream.pending.count() > seenPending { 1 } else { 0 }
+  // Search has its own offset. Clearing it restores the unfiltered paragraph,
+  // without silently resuming follow while the reader is still looking back.
+  effect(q) {
+    restoring = true
+    findY = 0.0
+    if searching { following = false }
+    scrollRequests = scrollRequests + 1
+  }
   // What the live channel is doing, decided by app/live.asuka's `link` rather
   // than by this view: four facts with a precedence, and a view that worked it
   // out itself would be a second rulebook.
@@ -320,20 +347,24 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   // service keeps a conversation, not a terminal).
   let localPane = target.source == "herdr" && !target.endpoint.isEmpty()
   let hasScreen = (localPane && sources.caps(target.source).terminal) || ((target.source == "" || target.source == "hub") && terminalFrom(caps.value ?? [], target.agent) == .yes)
-  // A turn's text arrives a few words at a time: the bottom of the feed is
-  // where the reply is, so it stays in view as it grows (M164-A8's rule, now
-  // that the text has no single moment of arrival).
-  // A task, not an effect: the scroll has to happen after the new rows are
-  // laid out, and an effect runs before the frame that draws them (measured:
-  // the settled transcript stayed where the live text had been, so the end of
-  // the answer was below the fold — exactly what this is for).
-  task(events?.count(), stream.pending.count()) {
-    await sleep(60ms)
-    scroller.scrollTo(0, 100000, animated: false)
-  }
-  // The feed is scrolled to the bottom once a turn lands: a reply that is in
-  // the tree but below the fold is not a reply the person saw (M164-A8).
   let scroller = Ref()
+  // Wait for native layout before moving; a task cancelled by another update
+  // cannot pull the reader back to an old target, query or display mode.
+  task(owner, events, stream.pending, showTerminal, scrollRequests) {
+    if showTerminal || events == none { return }
+    await sleep(60ms)
+    if searching {
+      scroller.scrollTo(0, findY, animated: false)
+    } else if following {
+      scroller.scrollToEnd(animated: false)
+      seenRows = rows.count()
+      seenPending = stream.pending.count()
+    } else {
+      scroller.scrollTo(0, readingY, animated: false)
+    }
+    await sleep(30ms)
+    restoring = false
+  }
 
   // Read the transcript. `reloads` is what the refresh button, the composer and
   // the feed all bump, so there is exactly one read path.
@@ -344,6 +375,10 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
     do {
       let rows = try await loader(endpoint, requested)
       if target != requested || connection != endpoint { return }
+      if events == none {
+        seenRows = rows.count()
+        seenPending = stream.pending.count()
+      }
       events = rows
       readError = ""
       // The live text is the transcript's now — unless a turn began while this
@@ -467,7 +502,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
           hit: theme.hitMin()
           tint: if showTerminal { theme.palette.accent } else { theme.palette.text2 }
           textTint: theme.palette.text
-          on press { showTerminal = !showTerminal }
+          on press { restoring = true; showTerminal = !showTerminal }
         }
       }
     }
@@ -538,7 +573,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       // a second copy of the view.
       TerminalView(connection, target) {
         windowManaged: true
-        on back { showTerminal = false }
+        on back { restoring = true; showTerminal = false }
         // Which road this read takes is app/localscreen's rule: a row read on
         // this computer asks herdr's own socket, a row from a hub asks the hub.
         // The view keeps its single injected read, and `localPane` is the row's
@@ -618,17 +653,50 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
           Text(tr.transcriptCount(count: "{rows.count()}", agent: target.agent)) { font: theme.metaFont(); color: theme.palette.text2 }
         }
         if rows.isEmpty() && stream.pending.isEmpty() { Text(tr.emptyTranscript()) { font: theme.bodyFont(); color: theme.palette.text2 } }
+        View {
+          width: 100%
+          grow: 1
+          on layout(f) { viewport = f.height }
         Scroll {
           ref: scroller
           width: 100%
           grow: 1
           direction: .column
-          for (i, e) in shown.enumerated() key i { TranscriptRow(e) }
+          on scroll(_, y) {
+            if !restoring {
+              if searching { findY = y }
+              else {
+                readingY = y
+                if y + viewport < contentHeight - 24.0 { following = false }
+              }
+            }
+          }
+          Column {
+            width: 100%
+            on layout(f) { contentHeight = f.height }
+            for (i, e) in shown.enumerated() key i { TranscriptRow(e) }
           // The turn in flight, at the end where it will land. It is the
           // stream's copy, so it is drawn as text arriving rather than as a
           // transcript row: when the turn ends the pane re-reads the transcript
           // and this goes (app/live.asuka).
-          if !stream.pending.isEmpty() { LiveRow(stream.pending) }
+            if !stream.pending.isEmpty() && (!searching || stream.pending.contains(q, ignoreCase: true)) { LiveRow(stream.pending) }
+          }
+        }
+        }
+        if !following || searching {
+          icons.GlyphLabel(icons.chevronDown, if unread > 0 { tr.newMessages(count: "{unread}") } else { tr.returnToLatest() }) {
+            hit: theme.hitMin()
+            tint: theme.palette.accent
+            textTint: theme.palette.text
+            on press {
+              restoring = true
+              find = ""
+              following = true
+              seenRows = rows.count()
+              seenPending = stream.pending.count()
+              scrollRequests = scrollRequests + 1
+            }
+          }
         }
         // The composer only exists where the hub said a turn can land. When it
         // did not answer at all, that is said in words: a missing box and a
