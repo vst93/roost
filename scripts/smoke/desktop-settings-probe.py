@@ -930,6 +930,7 @@ def reply_switch(p, args, services, tr, result, click, snap, edit_settings, save
     if not after:
         result.update(passed=True, missing_snapshot=True, editing_erased_failure=True); return result
     assert 'REQUEST_A' in tree and 'REPLY_ORIGINAL_REFUSAL' in tree
+    assert tr['sendFailed'].replace('{reason}', '503 · REPLY_ORIGINAL_REFUSAL') not in tree
     wid = ink.run(['xdotool', 'search', '--onlyvisible', '--name', '^roost$'], env=p.env).stdout.split()[0]
     ink.run(['xdotool', 'windowsize', wid, '1280', '900'], env=p.env); tree = shot('laptop-failure', 'DRAFT_C')
     assert native_rect(p, tree, tr['replyDiscard'])[3] < 900
