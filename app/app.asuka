@@ -850,6 +850,7 @@ component LocalSection(source: sources.Source, reading: bool = true) {
   // `showing`) applies per section, because the two sections are independent
   // (docs/POSITIONING.md §3).
   state searching = false
+  state activeSource = sources.Source()
   // The read: once on mount, then on `fresh.pollMS()`'s cadence. Without the loop
   // the section was a snapshot — a conversation started in the person's own
   // terminal never appeared, and a runtime they started after opening the window
@@ -857,12 +858,25 @@ component LocalSection(source: sources.Source, reading: bool = true) {
   // re-read at all). `source` is the dependency: a section re-pointed at another
   // endpoint starts over instead of adding the new runtime's rows to the old.
   task(source, askAgain) {
-    while true {
+    let requestSource = source
+    if activeSource != requestSource {
+      activeSource = requestSource
+      rows = []
+      reason = ""
+      live = []
+      asks = []
+      watchReason = ""
+      readYet = false
+      searching = false
+    }
+    while source == requestSource {
       do {
-        let got = try await loader(source)
+        let got = try await loader(requestSource)
+        if source != requestSource { return }
         rows = got
         reason = ""
       } catch e {
+        if source != requestSource { return }
         reason = e.message
       }
       // The needs half of the same tick, and in the same pass: the list and the
@@ -872,11 +886,13 @@ component LocalSection(source: sources.Source, reading: bool = true) {
       // `reason`: the rows are a different read, and one being down is not the
       // other being down (the section says each in its own line).
       do {
-        let seen = try await watch(source)
+        let seen = try await watch(requestSource)
+        if source != requestSource { return }
         live = seen.rows
         asks = seen.asks
         watchReason = seen.problem
       } catch e {
+        if source != requestSource { return }
         watchReason = e.message
       }
       readYet = true
@@ -1355,6 +1371,8 @@ component Roost {
   // session to "Offline" (measured in scripts/smoke/asuka-r7.py: the list went
   // offline the first time this window opened Settings and pressed Done).
   state savedHub = loaded.doc.hub
+  state savedHermes = loaded.doc.hermes
+  state hermesChanged = false
   state draftURL = os.env("ROOST_HUB_URL") ?? (loaded.doc.hub?.url ?? "http://127.0.0.1:7777")
   state draftToken = os.env("ROOST_HUB_TOKEN") ?? (loaded.doc.hub?.token ?? "")
   // State initializers follow their dependencies in Asuka. Snapshot the
@@ -1578,6 +1596,9 @@ component Roost {
     // It is inside the window's 24-point padding, so it spans the panes' own
     // edges instead of the window's: the rule lines up with what it separates.
     View { width: 100%; height: 1; background: theme.palette.hairline }
+    if !showSettings && hermesChanged && selected.id.isEmpty() {
+      Text(tr.hermesConnectionChanged()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
+    }
     if showSettings {
       views.SettingsPane(doc, source: loaded.source, problem: loaded.problem) {
         // The Hermes group's Test runs the same read the Hermes section runs,
@@ -1586,6 +1607,21 @@ component Roost {
         hermesProber: (url, token) => await probeHermesFromWindow(url, token)
         on done(next) {
           doc = next
+          // Done returns the last successful Save, never the editor's draft.
+          // Invalidate only the local Hermes target, including same-URL auth
+          // changes: an id from the old service is not consent to write to a
+          // different service with that id. Settings has unmounted its pane,
+          // so clearing selection also discards its composer and pending reads.
+          if next.hermes != savedHermes {
+            savedHermes = next.hermes
+            hermesChanged = true
+            hermesURL = next.hermes?.url ?? "http://127.0.0.1:9119"
+            hermesToken = next.hermes?.token ?? ""
+            forgetFrom("hermes")
+            if selected.source == "hermes" {
+              selected = SessionTarget(id: "", agent: "", title: "")
+            }
+          }
           // Only a Save that changed the hub moves the connection.
           if next.hub != savedHub {
             savedHub = next.hub

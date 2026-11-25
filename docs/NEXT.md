@@ -8,6 +8,8 @@
 
 **M295-V38：设置保存→Done→本地 Hermes 连接即时生效闭环。**
 
+本轮进行中：已保存配置应用、旧 Hermes 目标失效与晚到响应隔离已实现，正在构建及原生窗口验收。
+
 - [ ] 保存新 Hermes 地址后 Done 立即重连本地区，无需重启；验收为双 loopback 地址请求账本与新列表原生文字，未保存退出不切目标；`app/app.asuka`、`scripts/smoke/desktop-settings.py`。
 - [ ] 同地址更换 token 后 Done 用新凭据重新读取，旧 401 可恢复；验收为凭据匹配布尔值与 401→200 请求账本；`app/app.asuka`、`app/localhermes.asuka`、同上探针。
 - [ ] 切换连接后已打开的旧 Hermes 会话/草稿不得被发送到新服务，给出明确返回列表路径；验收为相同 session id 的双服务账本，旧会话无跨目标写入；`app/app.asuka`、`app/sources/sources.asuka`、同上探针。

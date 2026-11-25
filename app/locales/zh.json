@@ -237,6 +237,7 @@
   "findNothing": "这个会话里没有匹配的内容。",
   "findClear": "清除查找",
   "sourceHermes": "本机 Hermes",
+  "hermesConnectionChanged": "Hermes 连接已更新。请从 Hermes 列表重新选择会话继续。",
   "sourceHerdr": "本机 herdr",
   "sourceHermesHelp": "直接读这台机器上的 hermes serve，不经过 hub。",
   "sourceHerdrHelp": "直接读这台机器上的 herdr socket，不经过 hub。",
