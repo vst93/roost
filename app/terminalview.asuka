@@ -33,8 +33,9 @@ async fn keysFor(connection: Connection, target: SessionTarget, text: string, ke
 // A terminal write belongs to the window, even when its pane is closed.
 struct TerminalInput {
   owner: SessionTarget
-  // Reading choice belongs to the full target, across conversation switches.
+  // The user's chosen offset survives temporary native layout clamping.
   readingY: float = 0
+  actualY: float = 0
   following: bool = true
   viewed: string = ""
   unseen: bool = false
@@ -187,6 +188,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   fn returnToPrompt() {
     var next = terminalInput(owner)
     next.following = true
+    next.readingY = 0
     next.unseen = false
     saveTerminalInput(next)
     scrolls = scrolls + 1
@@ -465,13 +467,14 @@ component TerminalView(connection: Connection, target: SessionTarget) {
                 on moved(y, viewport, content) {
                   var next = terminalInput(owner)
                   next.readingY = y
+                  next.actualY = y
                   next.following = y + viewport >= content - 24.0
                   if next.following { next.unseen = false }
                   saveTerminalInput(next)
                 }
                 on settled(y) {
                   var next = terminalInput(owner)
-                  next.readingY = y
+                  next.actualY = y
                   saveTerminalInput(next)
                 }
               }
