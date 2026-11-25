@@ -268,12 +268,10 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   state following = true
   state readingY = 0.0
   state findY = 0.0
-  state viewport = 0.0
-  state contentHeight = 0.0
   state restoring = true
   state scrollRequests = 0
   state seenRows = 0
-  state seenPending = 0
+  state seenPending = ""
   // What the push feed has told this pane so far (app/live.asuka).
   state stream = live.Reader()
   // Bumped when the panel should read the hub again: a turn started (the agent
@@ -299,7 +297,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       findY = 0.0
       restoring = true
       seenRows = 0
-      seenPending = 0
+      seenPending = ""
       showTerminal = false
       approvalReads = 0
       feedReads = 0
@@ -316,15 +314,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   let shown = findRows(rows, q)
   let searching = chatfind.searchable(q)
   let unreadRows = if rows.count() > seenRows { rows.count() - seenRows } else { 0 }
-  let unread = unreadRows + if stream.pending.count() > seenPending { 1 } else { 0 }
-  // Search has its own offset. Clearing it restores the unfiltered paragraph,
-  // without silently resuming follow while the reader is still looking back.
-  effect(q) {
-    restoring = true
-    findY = 0.0
-    if searching { following = false }
-    scrollRequests = scrollRequests + 1
-  }
+  let unread = unreadRows + if !stream.pending.isEmpty() && stream.pending != seenPending { 1 } else { 0 }
   // What the live channel is doing, decided by app/live.asuka's `link` rather
   // than by this view: four facts with a precedence, and a view that worked it
   // out itself would be a second rulebook.
@@ -347,25 +337,6 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   // service keeps a conversation, not a terminal).
   let localPane = target.source == "herdr" && !target.endpoint.isEmpty()
   let hasScreen = (localPane && sources.caps(target.source).terminal) || ((target.source == "" || target.source == "hub") && terminalFrom(caps.value ?? [], target.agent) == .yes)
-  let scroller = Ref()
-  // Wait for native layout before moving; a task cancelled by another update
-  // cannot pull the reader back to an old target, query or display mode.
-  task(owner, events, stream.pending, showTerminal, scrollRequests) {
-    if showTerminal || events == none { return }
-    await sleep(60ms)
-    if searching {
-      scroller.scrollTo(0, findY, animated: false)
-    } else if following {
-      scroller.scrollToEnd(animated: false)
-      seenRows = rows.count()
-      seenPending = stream.pending.count()
-    } else {
-      scroller.scrollTo(0, readingY, animated: false)
-    }
-    await sleep(30ms)
-    restoring = false
-  }
-
   // Read the transcript. `reloads` is what the refresh button, the composer and
   // the feed all bump, so there is exactly one read path.
   task(target, connection, reloads) {
@@ -377,7 +348,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       if target != requested || connection != endpoint { return }
       if events == none {
         seenRows = rows.count()
-        seenPending = stream.pending.count()
+        seenPending = stream.pending
       }
       events = rows
       readError = ""
@@ -628,7 +599,14 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
             style: theme.field
             plain: true
             font: theme.uiFont()
-            bind text: find
+            text: find
+            on change(value) {
+              restoring = true
+              findY = 0.0
+              find = value
+              if chatfind.searchable(value) { following = false }
+              scrollRequests = scrollRequests + 1
+            }
             placeholder: tr.findInChat()
             grow: 1
             minHeight: theme.hitMin()
@@ -639,7 +617,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
               hit: theme.hitMin()
               tint: theme.palette.text2
               textTint: theme.palette.text
-              on press { find = "" }
+              on press { restoring = true; find = ""; scrollRequests = scrollRequests + 1 }
             }
           }
         }
@@ -653,35 +631,27 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
           Text(tr.transcriptCount(count: "{rows.count()}", agent: target.agent)) { font: theme.metaFont(); color: theme.palette.text2 }
         }
         if rows.isEmpty() && stream.pending.isEmpty() { Text(tr.emptyTranscript()) { font: theme.bodyFont(); color: theme.palette.text2 } }
-        View {
-          width: 100%
-          grow: 1
-          on layout(f) { viewport = f.height }
-        Scroll {
-          ref: scroller
-          width: 100%
-          grow: 1
-          direction: .column
-          on scroll(_, y) {
+        TranscriptScroll(shown, stream.pending, q) {
+          following: following
+          readingY: readingY
+          findY: findY
+          requests: scrollRequests
+          on moved(y, viewport, contentHeight) {
             if !restoring {
               if searching { findY = y }
               else {
                 readingY = y
                 if y + viewport < contentHeight - 24.0 { following = false }
               }
+            } else if following && !searching { readingY = y }
+          }
+          on settled {
+            restoring = false
+            if following && !searching {
+              seenRows = rows.count()
+              seenPending = stream.pending
             }
           }
-          Column {
-            width: 100%
-            on layout(f) { contentHeight = f.height }
-            for (i, e) in shown.enumerated() key i { TranscriptRow(e) }
-          // The turn in flight, at the end where it will land. It is the
-          // stream's copy, so it is drawn as text arriving rather than as a
-          // transcript row: when the turn ends the pane re-reads the transcript
-          // and this goes (app/live.asuka).
-            if !stream.pending.isEmpty() && (!searching || stream.pending.contains(q, ignoreCase: true)) { LiveRow(stream.pending) }
-          }
-        }
         }
         if !following || searching {
           icons.GlyphLabel(icons.chevronDown, if unread > 0 { tr.newMessages(count: "{unread}") } else { tr.returnToLatest() }) {
@@ -693,7 +663,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
               find = ""
               following = true
               seenRows = rows.count()
-              seenPending = stream.pending.count()
+              seenPending = stream.pending
               scrollRequests = scrollRequests + 1
             }
           }
@@ -747,6 +717,48 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       }
     }
     }
+  }
+}
+
+// Own the handle alongside its mounted view. The task is declared after the
+// view, and also reacts to layout: a document can arrive before GTK has
+// installed a scrollable adjustment. Unmounting it cancels any pending move.
+component TranscriptScroll(rows: [TranscriptEvent], pending: string, query: string) {
+  prop following = true
+  prop readingY = 0.0
+  prop findY = 0.0
+  prop requests = 0
+  event moved(y: float, viewport: float, content: float)
+  event settled()
+  state viewport = 0.0
+  state contentHeight = 0.0
+  let scroller = Ref()
+  let searching = chatfind.searchable(query)
+  View {
+    width: 100%
+    grow: 1
+    on layout(f) { viewport = f.height }
+    Scroll {
+      ref: scroller
+      width: 100%
+      grow: 1
+      direction: .column
+      on scroll(_, y) { emit moved(y, viewport, contentHeight) }
+      Column {
+        width: 100%
+        on layout(f) { contentHeight = f.height }
+        for (i, e) in rows.enumerated() key i { TranscriptRow(e) }
+        if !pending.isEmpty() && (!searching || pending.contains(query, ignoreCase: true)) { LiveRow(pending) }
+      }
+    }
+  }
+  task(rows, pending, query, requests, contentHeight, viewport) {
+    await sleep(60ms)
+    if searching { scroller.scrollTo(0, findY, animated: false) }
+    else if following { scroller.scrollToEnd(animated: false) }
+    else { scroller.scrollTo(0, readingY, animated: false) }
+    await sleep(30ms)
+    emit settled()
   }
 }
 
@@ -1032,4 +1044,56 @@ test "the find looks at what the row shows, not at the protocol's words" {
   expect(findRows(findFixture(), chatfind.query("  ")).count() == 3)
   expect(findCount(findFixture(), chatfind.query("  ")) == 0)
   expect(chatfind.searchable(chatfind.query("  ")) == false)
+}
+
+component ReadingHarness {
+  state visible = true
+  state pending = "live original"
+  state query = ""
+  Button("Toggle reading") { on press { visible = !visible } }
+  Button("Append reading") { on press { pending = pending + " delta" } }
+  Button("Find reading") { on press { query = "absent" } }
+  Button("Clear reading") { on press { query = "" } }
+  if visible { TranscriptScroll(findRows(findFixture(), query), pending, query) {} }
+}
+
+test "mounted transcript scroll issues native moves after loading and remount" {
+  let app = mount(ReadingHarness())
+  await app.idle()
+  let initial = app.ops()
+  expect(initial.contains("ScrollToOffset"), initial)
+  app.tap("Append reading"); await app.idle()
+  expect(app.ops().contains("ScrollToOffset"))
+  app.tap("Find reading"); await app.idle()
+  app.expectNo("live original delta")
+  app.tap("Clear reading"); await app.idle()
+  app.expect("live original delta")
+  app.tap("Toggle reading"); await app.idle(); app.ops()
+  app.tap("Toggle reading"); await app.idle()
+  expect(app.ops().contains("ScrollToOffset"))
+}
+
+test "reading search keeps unseen messages until explicitly returning to latest" {
+  var rows = findFixture()
+  let app = mount(TranscriptPane(Connection(url: "", token: ""), SessionTarget(id: "reading", agent: "fake", title: "Reading")) {
+    loader: (_, _) => rows
+    capabilities: (_) => [AgentInfo(name: "fake", primary: true, send: false)]
+  })
+  await app.idle()
+  app.type("staging", into: tr.findInChat()); await app.idle()
+  rows.push(TranscriptEvent(id: 4, role: "assistant", type: "assistant_text", text: "new unmatched paragraph"))
+  app.tap(tr.refreshTranscript()); await app.idle()
+  app.expect(tr.findMatches(count: "2", total: "4"))
+  app.expectNo("new unmatched paragraph")
+  app.expect(tr.newMessages(count: "1"))
+  app.tap(tr.findClear()); await app.idle()
+  app.expect("new unmatched paragraph"); app.expect(tr.newMessages(count: "1"))
+  app.tap(tr.newMessages(count: "1")); await app.idle()
+  app.expectNo(tr.newMessages(count: "1")); app.expectNo(tr.returnToLatest())
+  app.type("absent", into: tr.findInChat()); await app.idle()
+  rows.push(TranscriptEvent(id: 5, role: "assistant", type: "assistant_text", text: "another unmatched paragraph"))
+  app.tap(tr.refreshTranscript()); await app.idle()
+  app.expect(tr.findNothing()); app.expect(tr.newMessages(count: "1"))
+  app.tap(tr.newMessages(count: "1")); await app.idle()
+  app.expect("another unmatched paragraph"); app.expectNo(tr.findNothing())
 }
