@@ -111,6 +111,8 @@
   "newChatDraft": "第一句话",
   "newChatStart": "开始",
   "newChatStarting": "正在新建…",
+  "localCreatedReady": "会话已创建。",
+  "localCreatedOpen": "打开已创建会话",
   "newChatStarted": "已经建好，正在打开新会话…",
   "newChatUnsupported": "这条通道不能新建会话，只能回到已有的会话里回答。去它自己的运行时里开一个，再在这里回复。",
   "newChatFailed": "hub 拒绝新建会话：{reason}",

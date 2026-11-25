@@ -111,6 +111,8 @@
   "newChatDraft": "First message",
   "newChatStart": "Start",
   "newChatStarting": "Starting…",
+  "localCreatedReady": "Conversation created.",
+  "localCreatedOpen": "Open created conversation",
   "newChatStarted": "Started. Opening the new conversation…",
   "newChatUnsupported": "This channel cannot start a conversation; it can only reply in one that already exists. Start it in its own runtime and reply there.",
   "newChatFailed": "The hub refused to start a conversation: {reason}",

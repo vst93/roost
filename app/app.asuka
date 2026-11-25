@@ -977,6 +977,7 @@ component LocalSection(source: sources.Source, reading: bool = true) {
     // anything: a fresh service's empty list was a dead end.
     if !searching && sources.caps(source.key).new && !deadSection(readYet, reason, rows.count()) {
       LocalNewChat(source) {
+        windowManaged: true
         on started(t) {
           // The section re-reads (its own cadence, plus this bump) and the pane
           // opens what was just made: a list read alone would show the new row
@@ -1624,7 +1625,9 @@ component Roost {
     }
   }
 
+  task(selected, showSettings, locals) { localCreationNavigation = localCreationNavigation + 1 }
   ConversationOperations {}
+  LocalCreationOperations {}
 
   Column {
     style: theme.window

@@ -6,7 +6,7 @@
 
 ## 下一项
 
-**M301-V44：本地新建在途→切换连接→结果归属闭环。**
+**M301-V44（进行中）：本地新建在途→切换连接→结果归属闭环。**
 
 - [ ] 新建入口冻结来源、地址、凭据、目录和首条消息，完成后的标题与 SessionTarget 来自同一份快照；验收为 A 创建阻塞时保存 B 连接，A 的 create/prompt 及返回目标全归 A；`app/localnewchat.asuka`、`app/localhermes.asuka`、`scripts/smoke/desktop-local-newchat-pending.py`。
 - [ ] 创建操作由窗口持有，进入设置或关闭新建面板不会丢失已受理操作和完成状态；验收为请求账本无取消/重复创建，返回原来源可见结果；`app/localnewchat.asuka`、`app/app.asuka`、同上探针。

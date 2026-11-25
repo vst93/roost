@@ -42,54 +42,105 @@ import ./newchat
 import ./sources
 import ./theme
 
-component LocalNewChat(source: sources.Source = sources.Source()) {
-  // One call, injected so `asuka test` can drive the form with no service
-  // (docs/ASUKA-V2.md §3: the test host has no network).
-  prop starter: async fn(sources.Source, string, string) throws -> Started = startLocal
-  // The conversation was created: the parent opens it and re-reads the section,
-  // so the new row is in the list beside the pane that opened it.
-  event started(target: SessionTarget)
-  state draft = ""
-  state where = ""
-  state sending = false
-  state status = ""
-  state ok = false
-  state askFloor = 0
-
-  async fn start() {
-    if sending { return }
-    // Rule 1: a blank first message is not a press, and the button is disabled
-    // for the same reason — a 400 the window caused itself is not a sentence.
-    if !newchat.sendable(draft) { return }
-    askFloor = localAskGeneration
-    sending = true
-    status = tr.newChatStarting()
-    ok = true
-    let made = (try? await starter(source, where, draft)) ?? Started(problem: tr.network())
-    // Rule 4: the id is the create's answer, so it survives a failed first turn.
+// Slots include credentials: the same address under a different identity is a
+// different source. Only the window owns accepted calls; forms edit the slot.
+struct LocalCreation {
+  source: sources.Source
+  draft: string = ""
+  where: string = ""
+  sending: bool = false
+  status: string = ""
+  ok: bool = false
+  askFloor: int = 0
+  completed: int = 0
+  navigation: int = 0
+  target: SessionTarget = SessionTarget(id: "", agent: "", title: "")
+  starter: async fn(sources.Source, string, string) throws -> Started = startLocal
+}
+state localCreations: [LocalCreation] = []
+state localCreationNavigation = 0
+fn creationFor(source: sources.Source) -> LocalCreation {
+  for item in localCreations { if item.source == source { return item } }
+  return LocalCreation(source: source)
+}
+fn saveCreation(next: LocalCreation) {
+  var items: [LocalCreation] = []
+  var found = false
+  for item in localCreations {
+    if item.source == next.source { items.push(next); found = true }
+    else { items.push(item) }
+  }
+  if !found { items.push(next) }
+  localCreations = items
+}
+component LocalCreationOperation(source: sources.Source) {
+  let input = creationFor(source)
+  task(input.sending) {
+    let request = input
+    if !request.sending { return }
+    let made = (try? await request.starter(request.source, request.where, request.draft)) ?? Started(problem: tr.network())
+    var next = request
+    next.sending = false
+    next.ok = made.problem.isEmpty() && !made.id.isEmpty()
+    next.status = if next.ok { tr.localCreatedReady() } else if made.problem.isEmpty() { tr.network() } else { made.problem }
     if !made.id.isEmpty() {
-      let title = newchat.text(draft)
-      let target = SessionTarget(id: made.id, agent: source.agent, title: title,
-                                 source: source.key, endpoint: source.endpoint, token: source.token)
+      let target = SessionTarget(id: made.id, agent: request.source.agent, title: newchat.text(request.draft),
+                                 source: request.source.key, endpoint: request.source.endpoint, token: request.source.token)
+      next.target = target
+      next.draft = ""
       if !made.problem.isEmpty() {
-        var recovery = inputFor(conversationTarget(Connection(url: source.endpoint, token: source.token), target))
-        if recovery.draft.isEmpty() { recovery.draft = draft }
+        var recovery = inputFor(conversationTarget(Connection(url: target.endpoint, token: target.token), target))
+        if recovery.draft.isEmpty() { recovery.draft = request.draft }
         recovery.status = made.problem
         recovery.ok = false
         saveInput(recovery)
       }
-      draft = ""
-      status = if made.problem.isEmpty() { tr.newChatStarted() } else { made.problem }
-      ok = made.problem.isEmpty()
-      sending = false
-      emit started(target: target)
+      next.completed = next.completed + 1
+    }
+    saveCreation(next)
+  }
+}
+component LocalCreationOperations {
+  for (index, item) in localCreations.enumerated() key index { LocalCreationOperation(item.source) }
+}
+
+component LocalNewChat(source: sources.Source = sources.Source()) {
+  prop windowManaged: bool = false
+  prop starter: async fn(sources.Source, string, string) throws -> Started = startLocal
+  event started(target: SessionTarget)
+  if !windowManaged { LocalCreationOperation(source) }
+  let input = creationFor(source)
+  let draft = input.draft
+  let where = input.where
+  let sending = input.sending
+  let status = input.status
+  let ok = input.ok
+  let askFloor = input.askFloor
+  state observedSource = peek(source)
+  state observedCompleted = peek(input.completed)
+  // Only an uninterrupted start may navigate automatically. Returning from
+  // settings or another source exposes an explicit result entry instead.
+  task(source, input.completed) {
+    if observedSource != source {
+      observedSource = source
+      observedCompleted = input.completed
       return
     }
-    // Nothing was created: the draft stays, because a refused start is not a
-    // reason to lose what was typed.
-    status = if made.problem.isEmpty() { tr.network() } else { made.problem }
-    ok = false
-    sending = false
+    if observedCompleted == input.completed { return }
+    observedCompleted = input.completed
+    if input.navigation == localCreationNavigation { emit started(target: input.target) }
+  }
+  async fn start() {
+    var next = creationFor(source)
+    if next.sending || !newchat.sendable(next.draft) { return }
+    next.askFloor = localAskGeneration
+    next.sending = true
+    next.status = tr.newChatStarting()
+    next.ok = true
+    next.target = SessionTarget(id: "", agent: "", title: "")
+    next.navigation = localCreationNavigation
+    next.starter = starter
+    saveCreation(next)
   }
 
   Column {
@@ -113,7 +164,14 @@ component LocalNewChat(source: sources.Source = sources.Source()) {
       style: theme.field
       plain: true
       font: theme.uiFont()
-      bind text: where
+      text: where
+      on change(value) {
+        var next = creationFor(source)
+        if next.sending { return }
+        next.where = value
+        next.status = ""
+        saveCreation(next)
+      }
       disabled: sending
       placeholder: tr.newChatWhere()
       grow: 1
@@ -125,13 +183,27 @@ component LocalNewChat(source: sources.Source = sources.Source()) {
       plain: true
       // The first message is the conversation's first line: body copy.
       font: theme.bodyFont()
-      bind text: draft
+      text: draft
+      on change(value) {
+        var next = creationFor(source)
+        if next.sending { return }
+        next.draft = value
+        next.status = ""
+        saveCreation(next)
+      }
       disabled: sending
       placeholder: tr.newChatDraft()
       returnKey: .send
       width: 100%
       minHeight: theme.hitMin()
       on submit { await start() }
+    }
+    if !input.target.id.isEmpty() {
+      icons.GlyphLabel(icons.list, tr.localCreatedOpen()) {
+        hit: theme.hitMin()
+        on press { emit started(target: input.target) }
+      }
+      Text(input.target.title) { font: theme.uiFont(); color: theme.palette.text2; lines: 2 }
     }
     if sending && localAskGeneration > askFloor && localAskOwner.endpoint == source.endpoint && localAskOwner.token == source.token {
       LocalAskPanel(localAskOwner) {}
