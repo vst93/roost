@@ -74,7 +74,10 @@ async fn transcript(connection: Connection, target: SessionTarget) throws -> [Tr
 }
 
 component SourceBlock(text: string, name: string) {
-  state copied = false
+  prop revealAll = false
+  state copiedText: string? = none
+  let copied = copiedText == text
+  effect(text) { copiedText = none }
   Column {
     width: 100%
     style: theme.card
@@ -93,15 +96,16 @@ component SourceBlock(text: string, name: string) {
         hit: theme.hitMin()
         tint: theme.palette.text2
         textTint: theme.palette.text
-        on press { device.copy(text); copied = true }
+        on press { device.copy(text); copiedText = text }
       }
     }
-    Scroll {
+    if revealAll { Selectable { width: 100%; Text(text) { font: theme.monoFont(); color: theme.palette.text } } }
+    else { Scroll {
       width: 100%
       maxHeight: 260
       direction: .column
       Selectable { width: 100%; Text(text) { font: theme.monoFont(); color: theme.palette.text } }
-    }
+    } }
   }
 }
 
@@ -140,6 +144,26 @@ fn findCount(rows: [TranscriptEvent], q: string) -> int {
   return chatfind.hits(findHaystacks(rows), q).count()
 }
 
+// Keys are assigned before filtering. Duplicate/absent ids include the full
+// text and original occurrence: an unrelated replacement cannot inherit UI.
+fn transcriptKeys(rows: [TranscriptEvent]) -> [string] {
+  var keys: [string] = []
+  for (i, e) in rows.enumerated() {
+    var count = 0
+    for other in rows { if other.id == e.id { count = count + 1 } }
+    let base = json.encode(TranscriptEvent(id: e.id, role: e.role, type: e.type, text: "", tool_name: e.tool_name))
+    keys.push(if e.id == 0 || count > 1 { "{base}:{i}:{e.text}" } else { base })
+  }
+  return keys
+}
+
+fn toggleRow(keys: [string], key: string) -> [string] {
+  var next: [string] = []
+  for item in keys { if item != key { next.push(item) } }
+  if !keys.contains(key) { next.push(key) }
+  return next
+}
+
 /// Who is speaking on a row, in the chat's words rather than the protocol's.
 ///
 /// This used to be `tr.eventMeta(role:, type:)` — `user · user_message` on every
@@ -162,13 +186,22 @@ fn speakerLabel(type: string) -> string {
 }
 
 component TranscriptRow(e: TranscriptEvent) {
+  prop expanded = false
+  prop source = false
+  prop query = ""
+  event toggleExpanded()
+  event toggleSource()
   // Which rows are steps and which are messages: app/speaker/speaker.asuka's rules, so a
   // change to the vocabulary cannot leave the view drawing a different set.
   let foldable = !speaker.step(e.type).isEmpty()
   let prose = speaker.isProse(e.type)
   let name = if e.tool_name.isEmpty() { e.type } else { e.tool_name }
-  state expanded = false
-  state source = false
+  // Finding a body reveals it temporarily; folding it during this query also
+  // stays temporary, so clearing the field restores the manual choice.
+  state foldedQuery = ""
+  effect(query) { foldedQuery = "" }
+  let foundBody = chatfind.searchable(query) && e.text.contains(query, ignoreCase: true)
+  let open = if foundBody { foldedQuery != query } else { expanded }
   Column {
     width: 100%
     // One message's own rhythm: the speaker line, the body, the tool rows under
@@ -191,17 +224,20 @@ component TranscriptRow(e: TranscriptEvent) {
         // The name is the tool's own word, so it is set like the tool's own
         // output: monospaced, in the faintest step (docs/DESIGN.md §4, "工具行：
         // 等宽 12 text3"). Folded and unfolded, one thing reads one way.
-        icons.GlyphLabel(if expanded { icons.chevronDown } else { icons.chevronRight }, name) {
+        icons.GlyphLabel(if open { icons.chevronDown } else { icons.chevronRight }, name) {
           size: theme.glyph
           hit: theme.hitMin()
           font: theme.monoFont()
           tint: theme.palette.text3
           textTint: theme.palette.text3
-          on press { expanded = !expanded }
+          on press {
+            if foundBody { foldedQuery = if open { query } else { "" } }
+            else { emit toggleExpanded() }
+          }
         }
         Text(speakerLabel(e.type)) { color: theme.palette.text2; font: theme.metaFont() }
       }
-      if expanded { SourceBlock(e.text, name) }
+      if open { SourceBlock(e.text, name) { revealAll: foundBody } }
     } else {
       Row {
         width: 100%
@@ -218,7 +254,7 @@ component TranscriptRow(e: TranscriptEvent) {
             hit: theme.hitMin()
             tint: theme.palette.text2
             textTint: theme.palette.text
-            on press { source = !source }
+            on press { emit toggleSource() }
           }
         }
       }
@@ -229,9 +265,9 @@ component TranscriptRow(e: TranscriptEvent) {
           // `.label` (app/theme's `markdownTheme`): the default drew near-black
           // text on the black palette and the chat was blank there.
           theme: theme.markdownTheme()
-          render: b => if b.kind == .code { SourceBlock(b.text, if b.language.isEmpty() { tr.code() } else { b.language }) } else { none }
+          render: b => if b.kind == .code { SourceBlock(b.text, if b.language.isEmpty() { tr.code() } else { b.language }) { revealAll: foundBody } } else { none }
         }
-      } else { SourceBlock(e.text, e.type) }
+      } else { SourceBlock(e.text, e.type) { revealAll: foundBody } }
     }
   }
 }
@@ -264,6 +300,9 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   // it, because the question is "where in this conversation", and the answer is
   // in what is on screen.
   state find = ""
+  state expandedRows: [string] = []
+  state sourceRows: [string] = []
+  state rowGeneration = 0
   // Reading state belongs to this pane; terminal mode keeps it alive.
   state following = true
   state readingY = 0.0
@@ -292,6 +331,9 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       readError = ""
       stream = live.Reader()
       find = ""
+      expandedRows = []
+      sourceRows = []
+      rowGeneration = rowGeneration + 1
       following = true
       readingY = 0.0
       findY = 0.0
@@ -311,7 +353,6 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   // (app/chatfind.asuka holds the rules): the judged query, which rows contain
   // it, and the rows to draw — the conversation's own order either way.
   let q = chatfind.query(find)
-  let shown = findRows(rows, q)
   let searching = chatfind.searchable(q)
   let unreadRows = if rows.count() > seenRows { rows.count() - seenRows } else { 0 }
   let unread = unreadRows + if !stream.pending.isEmpty() && stream.pending != seenPending { 1 } else { 0 }
@@ -361,6 +402,8 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       // A failed read removes what was shown: a stale transcript under a
       // failure message reads as the current one.
       events = none
+      expandedRows = []
+      sourceRows = []
       readError = e.message
     }
   }
@@ -631,7 +674,12 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
           Text(tr.transcriptCount(count: "{rows.count()}", agent: target.agent)) { font: theme.metaFont(); color: theme.palette.text2 }
         }
         if rows.isEmpty() && stream.pending.isEmpty() { Text(tr.emptyTranscript()) { font: theme.bodyFont(); color: theme.palette.text2 } }
-        TranscriptScroll(shown, stream.pending, q) {
+        TranscriptScroll(rows, stream.pending, q) {
+          expandedRows: expandedRows
+          sourceRows: sourceRows
+          generation: rowGeneration
+          on toggleExpanded(key) { expandedRows = toggleRow(expandedRows, key) }
+          on toggleSource(key) { sourceRows = toggleRow(sourceRows, key) }
           following: following
           readingY: readingY
           findY: findY
@@ -724,6 +772,11 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
 // view, and also reacts to layout: a document can arrive before GTK has
 // installed a scrollable adjustment. Unmounting it cancels any pending move.
 component TranscriptScroll(rows: [TranscriptEvent], pending: string, query: string) {
+  prop expandedRows: [string] = []
+  prop sourceRows: [string] = []
+  prop generation = 0
+  event toggleExpanded(key: string)
+  event toggleSource(key: string)
   prop following = true
   prop readingY = 0.0
   prop findY = 0.0
@@ -734,6 +787,8 @@ component TranscriptScroll(rows: [TranscriptEvent], pending: string, query: stri
   state contentHeight = 0.0
   let scroller = Ref()
   let searching = chatfind.searchable(query)
+  let keys = transcriptKeys(rows)
+  let hits = chatfind.hits(findHaystacks(rows), query)
   View {
     width: 100%
     grow: 1
@@ -747,7 +802,17 @@ component TranscriptScroll(rows: [TranscriptEvent], pending: string, query: stri
       Column {
         width: 100%
         on layout(f) { contentHeight = f.height }
-        for (i, e) in rows.enumerated() key i { TranscriptRow(e) }
+        for (i, e) in rows.enumerated() key "{generation}:{keys[i]}" {
+          if !searching || hits.contains(i) {
+            TranscriptRow(e) {
+              expanded: expandedRows.contains(keys[i])
+              source: sourceRows.contains(keys[i])
+              query: query
+              on toggleExpanded { emit toggleExpanded(keys[i]) }
+              on toggleSource { emit toggleSource(keys[i]) }
+            }
+          }
+        }
         if !pending.isEmpty() && (!searching || pending.contains(query, ignoreCase: true)) { LiveRow(pending) }
       }
     }
