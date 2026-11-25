@@ -1668,6 +1668,16 @@ component Roost {
           on tokenChange(t) { draftToken = t }
           on connect { connect() }
         }
+      } else {
+        // Keep refresh reachable when a populated compact list hides the hub
+        // fields. The action retains ConnectForm's visible and accessible name
+        // and its 48-point compact hit target.
+        icons.GlyphLabel(icons.refresh, tr.connect()) {
+          prominent: true
+          size: theme.glyph
+          hit: theme.hitMin()
+          on press { connect() }
+        }
       }
       SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals; localEvery: localEvery; openId: selected.id
             on open(t) { selected = t }
