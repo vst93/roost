@@ -6,13 +6,6 @@
 
 ## 下一项
 
-**M299-V42（实施中，spec 见 M299-V42.md）：终端视图→切换会话→读屏/送键归属闭环。**
-
-- [ ] 同 id 不同来源/连接切换时立即撤下旧终端读屏和输入反馈，读屏使用完整目标；验收为阻塞 A 读屏→切 B→释放响应，原生屏幕与请求账本只归 B；`app/terminalview.asuka`、`scripts/smoke/desktop-terminal.py`。
-- [ ] A 的轮询晚到、暂停/恢复与刷新不改变 B 的终端屏幕或错误状态；验收为延迟读取及 B 503→恢复，每目标刷新账本与黑白窗口一致；`app/terminalview.asuka`、同上探针。
-- [ ] A 的送键在途时切 B，消息/Enter/中断/退出键固定原目标，完成不清空 B 输入；验收为延迟送键账本与原生输入、零跨目标写入；`app/terminalview.asuka`、`scripts/smoke/desktop-terminal-keys.py`。
-- [ ] 切换后重新校验可写能力与 herdr workspace，失败保留本目标输入并允许显式重试；验收为只读/错误 workspace 零送键、恢复后一次显式请求；`app/terminalview.asuka`、`app/terminal/terminal.asuka`、同上探针。
-
 **M300-V43：本地新建首轮→待答→继续对话闭环。**
 
 - [ ] 新建的首轮在 approval/clarify/value 上阻塞时直接展示该创建操作的待答，首轮未返回也可显式回答；验收为真窗口三种卡片与 WebSocket request id/回答体账本，避免等待超时才出现新会话；`app/localnewchat.asuka`、`app/localask.asuka`、`scripts/smoke/desktop-local-newchat-pending.py`。
@@ -78,3 +71,5 @@
 - ✅ M297-V40 **产品代码已交付，整体验收未收口**：草稿/队列完整目标隔离 `7faa0e8`，窗口持有在途发送/Stop `1d1b8c0`；探针/用例 `ba76b64` / `6b14f5e` / `20333db`。第三次原生矩阵确认父版黑主题草稿串话、初版修改后黑主题草稿/队列隔离与 B 草稿保留；切回 A 暴露卸载取消请求，随后已修并通过定向生命周期用例。父版白主题实际仍选 A，撤销其打印 PASS；最终黑白矩阵未再跑（三次额度已用完），失败恢复、Stop 与同 id 加载原生验收归 M298 的独立恢复场景。Go build/vet 通过，全套 Go 的既有窄屏断言修正后定向通过；Asuka 全套 3/170 因共享状态失败，隔离后相关定向 12/6/1 通过，数据库引用 0。最终 Linux build 退出 0、261.082 秒；见 M297-V40，队列保留 M298 六项与 M299 四项。
 
 - ✅ M298-V41：功能 `6c521bb` / `0de9fe6`，探针 `88d83cc` / `c58881d`。本地/hub 待答来源隔离、目标切换读列表、窗口持有三类回答；父版黑白串卡复现，第三次修改版黑白原生完整链路 PASS，每主题 9 写、三种回答路径/凭据/回答体匹配，B 输入不变，M297 发送/Stop/同 id 加载遗留收口。Go build/vet/test、相关 race 与 Asuka 171/171 通过；最终反馈修正定向 1/3 通过，原生图未重拍，最终 Linux build 退出 0、290.831 秒。前两次中断/探针空删除失败保留；无 OCR 调参。下一项 M299，后备 M300；见 [M298-V41](M298-V41.md)。
+
+- ✅ M299-V42：功能 `4d2c481`，探针 `8892469`。完整目标读屏/轮询隔离、窗口持有在途送键与目标草稿、每次重验可写能力并保留 workspace 拒绝原文。首轮黑白 before/after 四 case 全过，每主题六次写均归 A，B 输入保留；本地 socket、暂停/恢复、503、能力拒绝零 POST、失败保稿与显式重试通过。Linux build 283.936 秒、Go build/vet/test、hub/herdr race、Asuka 171/171、数据库引用 0；真实 pane 未重验，夹具边界见 [M299-V42](M299-V42.md)。下一项 M300，后备 M301。
