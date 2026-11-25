@@ -157,7 +157,7 @@ async fn startLocal(source: sources.Source, cwd: string, text: string) -> Starte
   // The mid-turn questions are wired the same way a reply's are: a first turn
   // that asks for an approval must be answerable, or the agent waits until the
   // budget runs out (app/localask, app/send's `sendTurn`).
-  let made = await createChat(source.endpoint, source.token, cwd, text, r => askBegin(r))
+  let made = await createChat(source.endpoint, source.token, cwd, text, r => askBegin(r, SessionTarget(id: r.session_id, agent: "hermes", title: "", source: "hermes", endpoint: source.endpoint, token: source.token)))
   askClear()
   return made
 }

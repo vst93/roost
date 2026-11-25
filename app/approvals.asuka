@@ -136,6 +136,60 @@ pub async fn pending(connection: Connection) throws -> [approve.Request] {
   throw Error(tr.httpError(status: "{response.status}"))
 }
 
+// An explicit answer belongs to its request even when its card is unmounted.
+// Only the window owns the task; payloads are discarded on completion.
+struct PendingAnswer {
+  key: string
+  id: string = ""
+  body: string = ""
+  label: string = ""
+  sending: bool = false
+  done: bool = false
+  problem: string = ""
+  responder: async fn(string, string) throws -> int = askChoice
+}
+state pendingAnswers: [PendingAnswer] = []
+fn answerKey(owner: SessionTarget, id: string) -> string = json.encode(owner) + id
+fn answerState(key: string) -> PendingAnswer {
+  for item in pendingAnswers { if item.key == key { return item } }
+  return PendingAnswer(key: key)
+}
+fn saveAnswer(next: PendingAnswer) {
+  var items: [PendingAnswer] = []
+  var found = false
+  for item in pendingAnswers {
+    if item.key == next.key { items.push(next); found = true }
+    else { items.push(item) }
+  }
+  if !found { items.push(next) }
+  pendingAnswers = items
+}
+fn beginAnswer(key: string, id: string, body: string, label: string,
+               responder: async fn(string, string) throws -> int) {
+  let old = answerState(key)
+  if old.sending || old.done { return }
+  saveAnswer(PendingAnswer(key: key, id: id, body: body, label: label,
+                           sending: true, responder: responder))
+}
+component AnswerOperation(key: string) {
+  let input = answerState(key)
+  task(input.sending) {
+    var request = input
+    if !request.sending { return }
+    do {
+      let _ = try await request.responder(request.id, request.body)
+      request.done = true
+    } catch e { request.problem = e.message }
+    request.sending = false
+    request.body = ""
+    request.responder = askChoice
+    saveAnswer(request)
+  }
+}
+component AnswerOperations {
+  for (i, item) in pendingAnswers.enumerated() key i { AnswerOperation(item.key) }
+}
+
 /// One clarify question: its own answer field and, where the service offered
 /// them, its labels as pick-one buttons.
 ///
@@ -147,6 +201,7 @@ pub async fn pending(connection: Connection) throws -> [approve.Request] {
 /// probe typed a tag, the field stayed on its placeholder, and the Answer button
 /// stayed disabled because nothing had been answered).
 component ClarifyQuestion(index: int, q: approve.Question) {
+  prop disabled: bool = false
   // (question id, text) — the panel keeps the map, this reports what changed.
   event changed(id: string, text: string)
   state text = ""
@@ -183,7 +238,8 @@ component ClarifyQuestion(index: int, q: approve.Question) {
       // none of.
       Segmented(approve.choiceLabels(q)) {
         selected: picked()
-        on change(i) { choose(approve.choiceLabels(q)[i]) }
+        disabled: disabled
+        on change(i) { if !disabled { choose(approve.choiceLabels(q)[i]) } }
       }
     }
     // `text:` + `on change`, not `bind`: with a binding the field reports
@@ -196,10 +252,12 @@ component ClarifyQuestion(index: int, q: approve.Question) {
       // The answer is the message: body copy, not a label.
       font: theme.bodyFont()
       text: text
+      disabled: disabled
       placeholder: tr.clarifyTypeAnswer()
       width: 100%
       minHeight: theme.hitMin()
       on change(t) {
+        if disabled { return }
         text = t
         emit changed(q.id, t)
       }
@@ -224,29 +282,20 @@ component ValueFields(request: approve.Request) {
   prop replier: async fn(string, string) throws -> int
   event answered()
   state text = ""
-  state sending = false
-  state status = ""
-  state ok = false
-
-  async fn submit() {
-    if sending || !approve.valueSendable(text) { return }
-    sending = true
-    status = ""
-    do {
-      let _ = try await replier(request.request_id, text)
-      status = tr.approvalValueSent()
-      ok = true
-      sending = false
-      // The value is cleared the moment it landed: a password left in a field
-      // is a password on the next screen a person shares.
+  prop operationKey: string
+  let operation = answerState(operationKey)
+  let sending = operation.sending
+  let ok = operation.done
+  let status = if ok { tr.approvalValueSent() } else { operation.problem }
+  effect(ok) {
+    if ok {
       text = ""
       emit answered()
-      return
-    } catch e {
-      status = e.message
-      ok = false
     }
-    sending = false
+  }
+  async fn submit() {
+    if sending || ok || !approve.valueSendable(text) { return }
+    beginAnswer(operationKey, request.request_id, text, "value", replier)
   }
 
   Column {
@@ -272,6 +321,7 @@ component ValueFields(request: approve.Request) {
         // A secret is a value, not a label: body copy.
         font: theme.bodyFont()
         text: text
+        disabled: sending || ok
         placeholder: tr.approvalValuePlaceholder()
         secure: true
         // `grow` and not `width: 100%`: this field shares its row with Reply,
@@ -280,14 +330,13 @@ component ValueFields(request: approve.Request) {
         grow: 1
         minHeight: theme.hitMin()
         on change(t) {
-          text = t
-          status = ""
+          if !sending && !ok { text = t }
         }
       }
       icons.GlyphLabel(icons.send, if sending { tr.approvalValueSending() } else { tr.approvalValueReply() }) {
         prominent: true
         hit: theme.hitMin()
-        disabled: sending || !approve.valueSendable(text)
+        disabled: sending || ok || !approve.valueSendable(text)
         on press { await submit() }
       }
     }
@@ -315,26 +364,19 @@ component ClarifyFields(request: approve.Request, questions: [approve.Question])
   prop answerer: async fn(string, string) throws -> int
   event answered()
   state draft = approve.Draft()
-  state sending = false
-  state status = ""
-  state ok = false
-
-  async fn submit() {
-    if sending || !approve.sendable(request, draft) { return }
-    sending = true
-    status = ""
-    do {
-      let _ = try await answerer(request.request_id, approve.answerBody(draft))
-      status = tr.clarifyAnswered()
-      ok = true
-      sending = false
+  prop operationKey: string
+  let operation = answerState(operationKey)
+  let sending = operation.sending
+  let ok = operation.done
+  let status = if ok { tr.clarifyAnswered() } else { operation.problem }
+  effect(ok) {
+    if ok {
       emit answered()
-      return
-    } catch e {
-      status = e.message
-      ok = false
     }
-    sending = false
+  }
+  async fn submit() {
+    if sending || ok || !approve.sendable(request, draft) { return }
+    beginAnswer(operationKey, request.request_id, approve.answerBody(draft), "clarify", answerer)
   }
 
   Column {
@@ -355,6 +397,7 @@ component ClarifyFields(request: approve.Request, questions: [approve.Question])
       gap: theme.space12
       for (i, q) in questions.enumerated() key q.id {
         ClarifyQuestion(i, q) {
+          disabled: sending || ok
           on changed(id, text) { draft = approve.put(draft, id, text) }
         }
       }
@@ -367,7 +410,7 @@ component ClarifyFields(request: approve.Request, questions: [approve.Question])
       icons.GlyphLabel(icons.send, if sending { tr.clarifySending() } else { tr.clarifyAnswer() }) {
         prominent: true
         hit: theme.hitMin()
-        disabled: sending || !approve.sendable(request, draft)
+        disabled: sending || ok || !approve.sendable(request, draft)
         on press { await submit() }
       }
       if !status.isEmpty() {
@@ -402,20 +445,25 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
   // asks again instead of leaving a card that says "Answered" next to the next
   // request (measured: the card stayed under a turn that had already ended).
   event answered()
-  state progress = approve.Progress()
-
+  prop owner: SessionTarget = conversationTarget(connection, SessionTarget(id: request.session_id, agent: "", title: ""))
+  prop windowManaged: bool = false
+  let operationKey = answerKey(owner, request.request_id)
+  if !windowManaged { AnswerOperation(operationKey) }
+  let operation = answerState(operationKey)
+  let progress = approve.Progress(sending: if operation.sending { operation.label } else { "" },
+                                  done: if operation.done { operation.label } else { "" }, failed: operation.problem)
+  effect(operation.done) { if operation.done { emit answered() } }
   async fn press(choice: string) {
     if !approve.canPress(request, progress, choice) { return }
-    progress = approve.Progress(sending: choice)
-    do {
-      let _ = try await answerer(connection, request.request_id, choice)
-      progress = approve.Progress(done: choice)
-      emit answered()
-      return
-    } catch e {
-      progress = approve.Progress(failed: e.message)
-    }
+    let endpoint = connection
+    let respond = answerer
+    beginAnswer(operationKey, request.request_id, choice, choice,
+                (id, body) => try await respond(endpoint, id, body))
   }
+  // Capture the connection and callable when the request card is created.
+  let endpoint = connection
+  let clarifyReply = clarifier
+  let valueReply = replier
 
   Column {
     width: 100%
@@ -450,11 +498,13 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
         }
       }
       .clarify(_, questions) => ClarifyFields(request, questions) {
-        answerer: (id, body) => try await clarifier(connection, id, body)
+        operationKey: operationKey
+        answerer: (id, body) => try await clarifyReply(endpoint, id, body)
         on answered() { emit answered() }
       }
       .text(request) => ValueFields(request) {
-        replier: (id, body) => try await replier(connection, id, body)
+        operationKey: operationKey
+        replier: (id, body) => try await valueReply(endpoint, id, body)
         on answered() { emit answered() }
       }
       .open(_) => Text(tr.approvalCannotAnswer()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
@@ -469,6 +519,8 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
 /// only this conversation's requests, and offers a re-check (the feed's
 /// `blocked` line asks for one too).
 component ApprovalPanel(connection: Connection, session: string) {
+  prop windowManaged: bool = false
+  if !windowManaged { AnswerOperations {} }
   prop lister: async fn(Connection) throws -> [approve.Request] = pending
   prop answerer: async fn(Connection, string, string) throws -> int = answer
   prop clarifier: async fn(Connection, string, string) throws -> int = replyClarify
@@ -481,20 +533,29 @@ component ApprovalPanel(connection: Connection, session: string) {
   state problem = ""
   state reads = 0
 
-  task(version, reads) {
+  state loading = true
+  effect(connection, session) { rows = none; others = 0; problem = "" }
+  task(connection, session, version, reads) {
+    let endpoint = connection
+    let requested = session
+    loading = true
     do {
-      let all = try await lister(connection)
-      let mine = approve.forSession(all, session)
+      let all = try await lister(endpoint)
+      if endpoint != connection || requested != session { return }
+      let mine = approve.forSession(all, requested)
       others = all.count() - mine.count()
       rows = mine
       problem = ""
     } catch e {
+      if endpoint != connection || requested != session { return }
+      others = 0
       // A failed read clears the panel: a stale card under a failure message
       // reads as the current one, and pressing it answers a request that may
       // already be gone.
       rows = none
       problem = e.message
     }
+    loading = false
   }
 
   let list = rows ?? []
@@ -521,11 +582,12 @@ component ApprovalPanel(connection: Connection, session: string) {
         color: theme.palette.text
       }
       icons.GlyphLabel(icons.refresh, tr.approvalRefresh()) {
+        pending: if loading { tr.approvalWaiting() } else { "" }
         size: theme.glyph
         hit: theme.hitMin()
         tint: theme.palette.text2
         textTint: theme.palette.text
-        on press { reads = reads + 1 }
+        on press { if !loading { reads = reads + 1 } }
       }
     }
     if !problem.isEmpty() { Text(problem) { font: theme.uiFont(); color: theme.palette.blocked; lines: 3 } }
@@ -540,8 +602,9 @@ component ApprovalPanel(connection: Connection, session: string) {
     // Scroll has `grow: 1`; a two-question clarify then leaves the conversation
     // two rows tall, which is the right trade — the card is what the person has
     // to act on, and it fits.
-    for r in list key r.request_id {
+    for r in list key answerKey(conversationTarget(connection, SessionTarget(id: session, agent: "", title: "")), r.request_id) {
       ApprovalCard(connection, r) {
+        windowManaged: true
         answerer: answerer
         clarifier: clarifier
         replier: replier

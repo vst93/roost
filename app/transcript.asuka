@@ -577,15 +577,19 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         // turn state — and only in the session it belongs to: a card about
         // another conversation is a button that answers the wrong agent.
         if let live = localAsk {
-          if live.session_id == target.id {
+          if localAskOwner == owner {
             ApprovalCard(connection, live) {
+              owner: owner
+              windowManaged: true
               answerer: (_, id, label) => try await askChoice(id, label)
               clarifier: (_, id, body) => try await askAnswers(id, body)
               replier: (_, id, value) => try await askValue(id, value)
             }
           }
         }
-        ApprovalPanel(connection, target.id) { version: approvalReads }
+        if target.source.isEmpty() || target.source == "hub" {
+          ApprovalPanel(connection, target.id) { version: approvalReads; windowManaged: true }
+        }
         Row {
           width: 100%
           align: .center

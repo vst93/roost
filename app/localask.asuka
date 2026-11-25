@@ -28,21 +28,28 @@ import ./approve
 /// pending map draws (`ApprovalCard` in app/approvals.asuka). `none` when the
 /// agent is not waiting on this window.
 state localAsk: approve.Request? = none
+state localAskOwner = SessionTarget(id: "", agent: "", title: "")
 
 /// A request arrived on the turn's socket. Called by `submitTurn`'s `onAsk`
 /// (app/send.asuka wires it), so the card is on screen while the agent waits
 /// rather than after the turn has already timed out.
-pub fn askBegin(r: approve.Request) { localAsk = r }
+pub fn askBegin(r: approve.Request, owner: SessionTarget = SessionTarget(id: "", agent: "", title: "")) {
+  localAskOwner = owner
+  localAsk = r
+}
 
 /// The turn is over — answered, refused, closed, or out of budget. A card left
 /// on screen after that would be a question nobody is waiting for.
-pub fn askClear() { localAsk = none }
+pub fn askClear(owner: SessionTarget? = none) {
+  if owner == none || owner == localAskOwner { localAsk = none }
+}
 
 /// One of the service's own labels for an approval.
 pub async fn askChoice(id: string, label: string) throws -> int {
   let body = json.encode(ChoiceBody(choice: label))
+  let code = try await answerAsk(id, body)
   submitAnswered(id)
-  return try await answerAsk(id, body)
+  return code
 }
 
 /// A clarify's `{qid: text}` map, already encoded by `approve.answerBody`: the
@@ -51,8 +58,9 @@ pub async fn askChoice(id: string, label: string) throws -> int {
 pub async fn askAnswers(id: string, answers: string) throws -> int {
   let quoted = if answers.trim().isEmpty() { "\{}" } else { answers.trim() }
   let body = r#"{"answers":"# + quoted + "}"
+  let code = try await answerAsk(id, body)
   submitAnswered(id)
-  return try await answerAsk(id, body)
+  return code
 }
 
 /// The one value a sudo/secret prompt asks for. Sent verbatim: the service
@@ -61,8 +69,9 @@ pub async fn askAnswers(id: string, answers: string) throws -> int {
 /// emptiness).
 pub async fn askValue(id: string, text: string) throws -> int {
   let body = json.encode(ValueBody(value: text))
+  let code = try await answerAsk(id, body)
   submitAnswered(id)
-  return try await answerAsk(id, body)
+  return code
 }
 
 /// The card is taken down the moment an answer is on its way: the agent stops
