@@ -210,7 +210,11 @@ def blocked_edits(probe, wid, ready, where, draft):
     # (hub URL). Capture each step, and use only non-activating edit keys: Enter
     # on an unknown button used to open Settings and invalidate the old crops.
     words, _ = ocr(ready, (438, 254, 1000, 300))
-    hub = point(words, 'https://hub.example.com')
+    # OCR can join the scheme's slashes as "l/". Identify the unique hostname
+    # inside the URL-entry crop; its measured bounds still determine the point.
+    matches = [word for word in words if word['text'].endswith('hub.example.com')]
+    assert len(matches) == 1, (ready, 'hub URL entry absent or ambiguous', words)
+    hub = matches[0]['x'], matches[0]['y']
     reached_hub = False
     for index in range(1, 7):
         ink.run(['xdotool', 'key', '--clearmodifiers', 'Tab'], env=probe.env)
@@ -221,6 +225,7 @@ def blocked_edits(probe, wid, ready, where, draft):
         actual = assert_draft(shot, where, draft)
         hub_text = field_text(shot, hub, 445, 800)
         steps.append({'step': shot.stem, 'fields': actual, 'hub_url': hub_text})
+        print(f'{probe.label} TAB_STEP={index} FIELDS={actual} HUB_URL={hub_text!r}', flush=True)
         if 'keyboard edit' in hub_text:
             reached_hub = True
             break
