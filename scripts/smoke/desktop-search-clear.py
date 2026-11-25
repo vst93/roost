@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from PIL import Image, ImageChops
 
@@ -25,9 +25,13 @@ ink, column = fields.ink, fields.column
 class Hub(fields.Hub):
     def do_GET(self):
         path = urlsplit(self.path).path
-        if path == '/api/v1/agents':
+        local = self.server.state['source'] == 'local'
+        if local and path == '/api/sessions':
+            code, body = 200, {'sessions': [dict(id='one', title='Input probe session',
+                                               message_count=2)], 'total': 1}
+        elif not local and path == '/api/v1/agents':
             code, body = 200, {'agents': [dict(name='hermes', primary=True, search=True)], 'count': 1}
-        elif path.endswith('/search'):
+        elif path == ('/api/sessions/search' if local else '/api/v1/search'):
             state = self.server.state
             state['queries'].append(self.path)
             held = state['hold']
@@ -39,6 +43,12 @@ class Hub(fields.Hub):
             body = {'hits': [dict(session_id='one', message_id=1, role='assistant',
                                  snippet='Fresh result sentinel' if held else 'Search result sentinel')],
                     'count': 1} if code == 200 else {'error': 'unavailable'}
+            if local and code == 200:
+                body = {'results': [dict(session_id='one', title='Matched conversation',
+                                        snippet='Fresh result sentinel' if held else 'Search result sentinel',
+                                        message_count=2)]}
+        elif local:
+            code, body = 404, {}
         else:
             return super().do_GET()
         data = json.dumps(body).encode()
@@ -96,7 +106,7 @@ def point(words, text):
 
 def capture(args, binary, phase, theme, code):
     hub = ThreadingHTTPServer(('127.0.0.1', 0), Hub)
-    hub.state = dict(reads=[], queries=[], hold=False, code=code,
+    hub.state = dict(reads=[], queries=[], hold=False, code=code, source=args.source,
                      entered=threading.Event(), release=threading.Event())
     threading.Thread(target=hub.serve_forever, daemon=True).start()
     p = ink.Probe(args.output, f'{phase}-{theme}-{code}', binary)
@@ -106,7 +116,11 @@ def capture(args, binary, phase, theme, code):
             p.env.pop(key)
     cfg = p.write_settings(theme)
     doc = json.loads(cfg.read_text())
-    doc['hermes'] = {'url': '', 'token': ''}
+    if args.source == 'local':
+        doc['hermes'] = {'url': f'http://127.0.0.1:{hub.server_port}', 'token': p.token}
+        doc['hub'] = {'url': '', 'token': ''}
+    else:
+        doc['hermes'] = {'url': '', 'token': ''}
     cfg.write_text(json.dumps(doc))
     p.env.update(HERDR_SOCKET_PATH=str(args.output / 'absent-herdr.sock'),
                  DISPLAY=column.free_display())
@@ -117,7 +131,8 @@ def capture(args, binary, phase, theme, code):
         time.sleep(.5)
         proc = p.start([str(binary)], 'window')
         wid = p.wait_window(proc, args.output / (p.label + '-window.log'))
-        ink.run(['xdotool', 'mousemove', '200', '700', 'click', '--repeat', '12', '--delay', '50', '5'], env=p.env)
+        if args.source == 'hub':
+            ink.run(['xdotool', 'mousemove', '200', '700', 'click', '--repeat', '12', '--delay', '50', '5'], env=p.env)
         time.sleep(.3)
         shot, words, _ = screen(p, wid, 'ready')
         search = search_action(shot, words)
@@ -166,6 +181,12 @@ def capture(args, binary, phase, theme, code):
             assert 'sentinel' not in text and 'input probe session' in text, text
             print(f'{p.label} PENDING_CLEAR_BLOCKED_AND_RESTORED=PASS', flush=True)
         assert len(hub.state['queries']) == 2, hub.state['queries']
+        expected_path = '/api/sessions/search' if args.source == 'local' else '/api/v1/search'
+        for query in hub.state['queries']:
+            assert urlsplit(query).path == expected_path, query
+            assert parse_qs(urlsplit(query).query)['q'] == ['deploy'], query
+        (args.output / f'{p.label}-requests.json').write_text(json.dumps(hub.state['queries'], indent=2))
+        print(f'{p.label} SEARCH_PATH={expected_path}', flush=True)
         print(f'{p.label} SEARCH_REQUESTS={len(hub.state["queries"])}', flush=True)
     finally:
         hub.state['release'].set()
@@ -177,6 +198,7 @@ def capture(args, binary, phase, theme, code):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, required=True)
+    parser.add_argument('--source', choices=('hub', 'local'), default='hub')
     parser.add_argument('--phase', choices=('before', 'after'), required=True)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
@@ -184,7 +206,8 @@ def main():
     for theme in ('black', 'white'):
         for code in ((200,) if args.phase == 'before' else (200, 503)):
             capture(args, args.binary.resolve(), args.phase, theme, code)
-    print(f'DESKTOP_SEARCH_CLEAR_{args.phase.upper()}=PASS', flush=True)
+    prefix = 'LOCAL_' if args.source == 'local' else ''
+    print(f'DESKTOP_{prefix}SEARCH_CLEAR_{args.phase.upper()}=PASS', flush=True)
 
 
 if __name__ == '__main__':
