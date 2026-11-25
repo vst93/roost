@@ -22,7 +22,8 @@ screen, ocr, point = local.screen, local.ocr, local.point
 
 
 class Fixture:
-    def __init__(self, outcome, failure_path='/api/v1/sessions'):
+    def __init__(self, outcome, failure_path='/api/v1/sessions', title=''):
+        self.title = title
         self.outcome = outcome
         self.failure_path = failure_path
         self.session_count = 7
@@ -48,20 +49,27 @@ class Fixture:
                 if path == '/healthz':
                     body = {'ok': True}
                 elif path == '/api/v1/agents':
-                    body = {'agents': []}
+                    body = {'agents': [dict(name='fake', send=True, interrupt=False)] if fixture.title else []}
                 elif path == '/api/v1/sessions':
-                    body = {'sessions': [], 'count': fixture.session_count}
+                    body = {'sessions': [dict(id=local.STORED, agent='fake', title=fixture.title, cwd='/tmp', message_count=1, status='idle')] if fixture.title else [], 'count': 1 if fixture.title else fixture.session_count}
+                elif fixture.title and path.endswith('/transcript'):
+                    body = dict(events=[dict(id=1, role='user', type='user_message', text=fixture.title+' transcript')])
+                elif fixture.title and path == '/api/v1/approvals':
+                    body = dict(approvals=[], count=0)
                 elif path == '/api/sessions':
                     body = {'sessions': [dict(id=f'fixture-{i}', title=f'Session {i}')
                                          for i in range(fixture.session_count)], 'total': fixture.session_count}
                 else:
                     status = 404
-                if entry['explicit'] and path == fixture.failure_path:
+                if entry['explicit'] and (path == fixture.failure_path or (fixture.title and path == '/api/v1/approvals')):
                     fixture.entered.set()
                     if not fixture.release.wait(30):
                         status = 504
                     else:
                         status = int(fixture.outcome)
+                if fixture.title:
+                    entry['credential_matches'] = self.headers.get('Authorization', '') == 'Bearer '+fixture.token
+                    if not entry['credential_matches']: status = 401
                 if status != 200:
                     body = {'error': {'code': 'unavailable',
                                       'command': 'roostd serve --agent hermes'}}
@@ -76,6 +84,12 @@ class Fixture:
                     self.wfile.write(data)
                 except (BrokenPipeError, ConnectionResetError):
                     entry['disconnected'] = True
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))))
+                matched = self.headers.get('Authorization', '') == 'Bearer '+fixture.token
+                fixture.requests.append(dict(path=self.path, method='POST', text=body.get('text'), credential_matches=matched, status=200 if matched else 401))
+                self.send_response(200 if matched else 401); self.send_header('Content-Length', '2'); self.end_headers(); self.wfile.write(b'{}')
 
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         self.port = self.server.server_port
@@ -578,6 +592,7 @@ class IndependentHerdr:
                 call = json.loads(self.rfile.readline())
                 owner.requests.append(call['method'])
                 result = dict(type='agent_list', agents=[dict(pane_id='w1:p1', agent='pi', agent_status='working', terminal_title='Independent pane', cwd='/tmp')])
+                if call['method'] == 'agent.read': result = dict(type='agent_read', read=dict(text='Independent pane transcript'))
                 self.wfile.write((json.dumps(dict(jsonrpc='2.0', id=call['id'], result=result))+'\n').encode())
         self.server = socketserver.ThreadingUnixStreamServer(str(path), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True); self.thread.start()
@@ -657,21 +672,82 @@ def reconnect(p, args, services, catalog, result, click, snap, edit, saved):
     return result
 
 
+def reconnect_hub(p, args, services, catalog, result, click, snap, edit, saved):
+    old, new, hermes, herdr = services
+    def shot(name):
+        snap(name); return Path(p.out/(p.label+'-'+name+'-native.png.txt')).read_text()
+    def settings():
+        click(catalog['settingsTitle']); p.test_label = catalog['saveLabel']; shot('settings')
+    def done(name):
+        click(catalog['done']); p.test_label = catalog['settingsTitle']; return shot(name)
+    def reads(service): return [r for r in service.requests if r['path'].endswith('/transcript')]
+    def send(marker):
+        tree = shot(marker+'-ready'); click(('TextField', tree.count('TextField ')-1))
+        ink.run(['xdotool', 'type', '--clearmodifiers', marker], env=p.env)
+        shot(marker+'-draft'); click(catalog['sendLabel']); shot(marker+'-sent')
+        writes = [r for r in new.requests if r.get('method') == 'POST']
+        assert writes[-1]['text'] == marker and writes[-1]['credential_matches'], writes
+    assert old.title in shot('old-list')
+    click(old.title); assert old.title+' transcript' in shot('old-chat')
+    settings(); saved('unchanged'); edit(0, f'http://127.0.0.1:{new.port}'); shot('unsaved')
+    assert old.title+' transcript' in done('discarded') and not new.requests
+    click(catalog['refreshTranscript']); assert old.title+' transcript' in shot('unchanged-refresh')
+    old.armed = True; old.failure_path = f'/api/v1/agents/fake/sessions/{local.STORED}/transcript'
+    click(catalog['refreshTranscript']); assert old.entered.wait(3)
+    settings(); edit(0, f'http://127.0.0.1:{new.port}'); saved('new-address'); new.armed = True
+    tree = done('switch-pending')
+    if args.phase == 'before':
+        assert reads(new), 'parent did not reuse old session id on new hub'
+        result.update(passed=True, cross_service_read=True); return result
+    assert catalog['hubConnectionChanged'] in tree and old.title not in tree and not reads(new)
+    new.release.set(); time.sleep(.4); assert new.title in shot('new-list')
+    old.armed = False; old.release.set(); time.sleep(.4)
+    tree = shot('late-old-released'); assert old.title not in tree and new.title in tree and not reads(new)
+    click(new.title); assert new.title+' transcript' in shot('new-chat'); send('selected-new-hub')
+    new.token = 'rotated-v39-token'; click(catalog['refreshTranscript']); shot('token-expired')
+    assert any(r.get('status') == 401 for r in new.requests)
+    settings(); edit(1, new.token); saved('new-token'); boundary = len(new.requests); count = len(reads(new))
+    tree = done('token-recovered'); assert catalog['hubConnectionChanged'] in tree and len(reads(new)) == count
+    assert new.requests[boundary:] and all(r['credential_matches'] for r in new.requests[boundary:])
+    click(new.title); assert new.title+' transcript' in shot('token-reselected'); send('selected-new-token')
+    settings(); edit(0, f'http://127.0.0.1:{old.port}')
+    cfg = p.config/'roost/settings.json'; blocked = Path(str(cfg)+'.tmp'); blocked.mkdir(); (blocked/'occupied').touch()
+    click(catalog['saveLabel']); shot('save-failed'); assert new.title+' transcript' in done('failed-done')
+    (blocked/'occupied').unlink(); blocked.rmdir()
+    old.armed = True; old.failure_path = '/api/v1/sessions'; old.outcome = '503'; old.token = new.token
+    settings(); edit(0, f'http://127.0.0.1:{old.port}'); saved('offline-address')
+    tree = done('offline'); assert catalog['offline'] in tree and ' transcript' not in tree and catalog['hubConnectionChanged'] in tree
+    old.outcome = '200'; click(catalog['connect']); tree = shot('recovered-list')
+    assert old.title in tree and ' transcript' not in tree
+    for title in (hermes.title, 'Independent pane'):
+        click(title); assert title+' transcript' in shot('independent-chat')
+        settings(); edit(0, f'http://127.0.0.1:{new.port if title == hermes.title else old.port}'); saved('independent-save')
+        assert title+' transcript' in done('independent-kept')
+    writes = [r for source in (old, new) for r in source.requests if r.get('method') == 'POST']
+    assert len(writes) == 2 and all(r['path'] == f'/api/v1/agents/fake/sessions/{local.STORED}/send' for r in writes)
+    assert not any(r.get('method') == 'POST' for r in old.requests)
+    result.update(passed=True, same_id_isolated=True, token_recovered=True, failed_save_preserved=True, unsaved_preserved=True,
+                  old_response_ignored=True, offline_recovered=True, local_targets_preserved=True, explicit_sends=len(writes))
+    return result
+
+
 def capture_save(args, theme):
     p = ink.Probe(args.output, f'{args.phase}-save-{theme}', args.binary)
-    switching = args.target == 'reconnect'
+    switching = args.target in ('reconnect', 'hub-reconnect')
+    hub_switch = args.target == 'hub-reconnect'
     services = [ReconnectFixture('Old conversation'), ReconnectFixture('Replacement session'), Fixture('200')] if switching else [Fixture('200') for _ in range(3)]
+    if hub_switch: services = [Fixture('200', title='Old hub chat'), Fixture('200', title='Replacement hub chat'), ReconnectFixture('Independent Hermes')]
     lang = 'zh' if theme == 'white' else 'en'
     catalog = json.loads((Path(__file__).resolve().parents[2]/f'app/locales/{lang}.json').read_text())
     result = dict(phase=args.phase, theme=theme, language=lang, passed=False, edits=[])
     try:
         for key in list(p.env):
             if key.startswith('ROOST_'): p.env.pop(key)
-        hub = services[2] if switching else services[0]
+        hub = services[2] if switching and not hub_switch else services[0]
         p.port, p.token = hub.port, hub.token
         cfg = p.write_settings(theme)
         doc = json.loads(cfg.read_text())
-        doc.update(hermes=dict(url=f'http://127.0.0.1:{services[0].port}', token=p.token, auth='auto'))
+        doc.update(hermes=dict(url=f'http://127.0.0.1:{services[2 if hub_switch else 0].port}', token=p.token, auth='auto'))
         doc['ui']['language'] = lang
         cfg.write_text(json.dumps(doc))
         p.expected_fields = [doc['hub']['url'], p.token, doc['hermes']['url'], p.token]
@@ -712,7 +788,7 @@ def capture_save(args, theme):
             assert cfg.stat().st_mode & 0o777 == 0o600
             return cfg.read_bytes()
         if switching:
-            result = reconnect(p, args, services, catalog, result, click, snap, edit, saved)
+            result = (reconnect_hub if hub_switch else reconnect)(p, args, services, catalog, result, click, snap, edit, saved)
             print(f'CASE={p.label} PASS reconnect={result}', flush=True)
             return result
         click(p.test_label); p.test_label = catalog['saveLabel']; snap('ready')
@@ -763,6 +839,8 @@ def capture_save(args, theme):
         print(f'CASE={p.label} PASS edits={len(result["edits"])} recovery={result["recovery"]}', flush=True)
         return result
     finally:
+        for source in services:
+            if hasattr(source, 'release'): source.release.set()
         p.stop()
         for index, source in enumerate(services):
             source.stop()
@@ -776,7 +854,7 @@ def main():
     parser.add_argument('--binary', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--before', type=Path)
-    parser.add_argument('--target', choices=['hub', 'hermes', 'save', 'reconnect'], default='hub')
+    parser.add_argument('--target', choices=['hub', 'hermes', 'save', 'reconnect', 'hub-reconnect'], default='hub')
     args = parser.parse_args()
     args.binary = args.binary.resolve()
     if args.phase != 'both':
@@ -801,9 +879,9 @@ def main():
                 else:
                     raise AssertionError('after build did not pass within 660 seconds')
             for theme in ('black', 'white'):
-                for outcome in (('200',) if phase == 'before' or args.target in ('save', 'reconnect') else ('200', '503')):
-                    rows.append(capture_save(args, theme) if args.target in ('save', 'reconnect') else capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))
-            if phase == 'after' and args.target not in ('save', 'reconnect'):
+                for outcome in (('200',) if phase == 'before' or args.target in ('save', 'reconnect', 'hub-reconnect') else ('200', '503')):
+                    rows.append(capture_save(args, theme) if args.target in ('save', 'reconnect', 'hub-reconnect') else capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))
+            if phase == 'after' and args.target not in ('save', 'reconnect', 'hub-reconnect'):
                 if args.target == 'hermes':
                     rows.append(capture_hermes(args, 'black', '401'))
                     rows.append(capture_hermes(args, 'white', '502'))
