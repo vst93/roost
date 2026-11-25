@@ -20,22 +20,22 @@ METER = r'''
 #include <gtk/gtk.h>
 #include <dlfcn.h>
 #include <stdio.h>
-static GtkWidget *views[256];
-static int count;
+static void visit(GtkWidget *w, int *index) {
+  if (!gtk_widget_get_mapped(w)) return;
+  if (GTK_IS_SCROLLED_WINDOW(w)) {
+    GtkAdjustment *a=gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(w));
+    fprintf(stderr,"READING %d %d %.2f %.2f %.2f\n",(*index)++,gtk_widget_get_width(w),gtk_adjustment_get_value(a),gtk_adjustment_get_upper(a),gtk_adjustment_get_page_size(a));
+  }
+  for(GtkWidget *c=gtk_widget_get_first_child(w);c;c=gtk_widget_get_next_sibling(c)) visit(c,index);
+}
 static gboolean sample(gpointer unused) {
-  for (int i=0;i<count;i++) if (views[i] && gtk_widget_get_mapped(views[i])) {
-    GtkAdjustment *a=gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(views[i]));
-    fprintf(stderr,"READING %d %d %.2f %.2f %.2f\n",i,gtk_widget_get_width(views[i]),gtk_adjustment_get_value(a),gtk_adjustment_get_upper(a),gtk_adjustment_get_page_size(a));
+  GListModel *windows=gtk_window_get_toplevels(); int index=0;
+  for(unsigned i=0;i<g_list_model_get_n_items(windows);i++) {
+    GtkWidget *w=g_list_model_get_item(windows,i); visit(w,&index); g_object_unref(w);
   }
   return G_SOURCE_CONTINUE;
 }
-GtkWidget *gtk_scrolled_window_new(void) {
-  GtkWidget *(*next)(void)=dlsym(RTLD_NEXT,"gtk_scrolled_window_new");
-  GtkWidget *w=next();
-  if (count<256) { views[count]=w; g_object_add_weak_pointer(G_OBJECT(w),(gpointer*)&views[count++]); }
-  if (count==1) g_timeout_add(100,sample,NULL);
-  return w;
-}
+__attribute__((constructor)) static void start(void) { g_timeout_add(100,sample,NULL); }
 '''
 
 class Service(local.Fixture):
@@ -81,12 +81,12 @@ def capture(args, binary, phase, theme):
         doc['ui']['language'] = lang; cfg.write_text(json.dumps(doc))
         tr = json.loads((Path(__file__).resolve().parents[2]/f'app/locales/{lang}.json').read_text())
         commands = args.output/(p.label+'-commands'); commands.mkdir()
-        p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent.sock'), DISPLAY=column.free_display(), ASUKA_COMMANDS=str(commands.resolve()), LD_PRELOAD=str(args.output/'meter.so'))
+        p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent.sock'), DISPLAY=column.free_display(), ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1', LD_PRELOAD=str(args.output/'meter.so'))
         p.start(['Xvfb', p.env['DISPLAY'], '-screen','0','1400x1100x24','-nolisten','tcp'], 'xvfb'); time.sleep(.5)
         p.start(['openbox'], 'openbox'); time.sleep(.3)
         proc = p.start([str(binary)], 'window'); log = args.output/(p.label+'-window.log'); wid = p.wait_window(proc,log)
         ink.run(['xdotool','windowsize',wid,'1280','1000'],env=p.env); time.sleep(.5)
-        p.test_label, p.expected_fields, tree = ('设置' if lang == 'zh' else 'Settings'), [], ''
+        p.test_label, p.expected_fields, tree = tr['settingsTitle'], [], ''
         def snap(name):
             nonlocal tree
             _, tree = native.native_frame(p,name)
@@ -110,7 +110,10 @@ def capture(args, binary, phase, theme):
         def edit(value):
             click(('TextField',0)); ink.run(['xdotool','key','--clearmodifiers','ctrl+a'],env=p.env)
             ink.run(['xdotool','type','--clearmodifiers',value],env=p.env); time.sleep(.2); snap('query-'+value)
-        click('Reading A'); time.sleep(.8); y,upper,page=snap('opened'); assert abs(y+page-upper)<3,(y,upper,page)
+        click('Reading A'); time.sleep(.8); y,upper,page=snap('opened')
+        if phase == 'before' and abs(y+page-upper)>=3:
+            result.update(passed=True,reproduced_initial_follow_missing=True); return result
+        assert abs(y+page-upper)<3,(y,upper,page)
         old,_,_=top()
         for n in range(3):
             service.add(); time.sleep(.8); y,_,_=snap('arrival-'+str(n))
