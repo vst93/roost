@@ -6,16 +6,14 @@
 
 ## 下一项
 
-**M280-V23：本地新建会话等待时锁定首条消息与工作目录。**
+**M281-V24：修复新建会话 Start 原生定位，补齐 M280-V23 等待态验收。**
 
-本轮执行中：两字段复用 `disabled: sending`，功能 `15948a7` 已推送；Go build/vet/test 通过，隔离原生探针 `scripts/smoke/desktop-local-newchat-pending.py` 已落地，原生对照证据与下一项在收尾更新，见 M280-V23。
-
-- 可量缺陷：`app/localnewchat.asuka` 的两处 TextField 均缺少 `disabled: sending`，等待期间仍可编辑；成功回调从当前 `draft` 取标题并清空它，可能覆盖等待中新写的草稿、使标题与已发送消息不同。代码事实已确认，等待中真窗口改写读数待下一轮量化。
-- 范围：仅为本地 `LocalNewChat` 两字段复用 sending 禁用状态；保留既有 Start 保护、请求协议、失败草稿与独立来源。不改 hub 新建表单，不启动真实 agent。
-- 判据：loopback WebSocket fixture + Xvfb/openbox/GTK，父版深浅各记录等待期间输入能被改写；修改版深浅各覆盖成功/失败，等待时鼠标和键盘编辑均受阻、字段文字与提交内容一致、每例创建请求恰一次；失败后保留原草稿且恢复编辑，成功后打开对应会话。
-- 取证：保存两字段待发/等待/尝试编辑/完成的整窗截图、OCR 文本与真实请求记录；标签或输入外观变化 >0px。fixture 仅作隔离回归，不称真实 agent 集成证据。
-- D0：隔离 roost 设置、loopback fixture，不改 agent 配置、不读数据库、不启动 agent、不向用户 pane 发按键，退出清理子进程。
-- 边界：不复验 P0/mac CI，不重做 V1/V2/V14；同一失败第二次停止、同一 smoke 最多三次。
+- 本轮形状：断言修复轮；报告首行写修了哪条断言。功能 `15948a7` 已交付，勿重改两处 disabled，不先做 hub 表单。
+- 可量缺口：`desktop-local-newchat-pending.py` 两次均停在 Start OCR，创建请求数为 0；第二次字段输入已正确，按钮裁片可见 Start 但 PSM 7 返回横线。证据 `/tmp/roost-m280-v23/run2/before-black-success-ready-start-label.png`、对应 TSV 与整窗。
+- 范围：先离线修正已有截图的按钮文字定位（确保能识别并定位真按钮，不能删断言或只硬编码点击），再跑父版黑/白与修改版黑/白 × 成功/失败六例。父版为 `2c34094`；已有构建见 M280-V23，可直接复用。
+- 判据：父版等待中两字段可改写；修改版等待时鼠标/键盘改写受阻、输入外观变化 >0px、字段与发送内容一致、每例创建请求恰一次；失败保留草稿且恢复编辑，成功打开对应会话。保存待发/等待/尝试编辑/完成整窗截图、OCR 与真实请求账本。
+- D0：仅 loopback WebSocket fixture + 隔离 roost 设置，不启动 agent、不读数据库、不改 agent 配置、不触碰用户 pane，退出清理。fixture 仅作隔离回归。
+- 边界：同一失败第二次停止；同一 smoke 最多三次；不复验 P0/mac CI、V1/V2/V14。V23 验收收口后再排 hub 新建表单两字段的同类等待保护。
 
 ## ✅ 历史
 
@@ -28,3 +26,5 @@
 - ✅ M278-V21：`1c9b4b0` 修正 1 条 503 文案断言并要求状态码；修改版黑/白 × 200/503 四例全部通过，Clear 标签均变化 177px、每例两个请求、等待受阻与完成后恢复均 PASS，`DESKTOP_SEARCH_CLEAR_AFTER=PASS`。Go build/vet/test 通过、数据库引用 0；报告 M278-V21。
 
 - ✅ M279-V22：功能 `8c1ee2f`、探针 `12bed23`。父版深浅本地搜索均复现回跳、Clear 变化 0px；修改版黑/白 × 200/503 四例通过，Clear 均变化 177px、每例两个 `/api/sessions/search` 请求、等待受阻与完成后恢复均 PASS，503 清旧结果。父版/修改版 Linux 构建与 Go build/vet/test 通过，数据库引用 0；报告 M279-V22。
+
+- ✅ M280-V23 功能与探针已交付：`15948a7` / `c98ddd0`，定位修正 `1c9cf50`。本地新建两字段复用 sending 禁用；父版/修改版 Linux 构建与 Go build/vet/test 通过、数据库引用 0。**视觉验收未收口**：两次均停在父版黑主题 Start OCR，创建请求 0，按同一失败第二次停止；不记等待保护或视觉 PASS。余项排入 M281-V24，见 M280-V23。
