@@ -108,6 +108,18 @@ jobs:
         run: |
           set -o pipefail
           python3 scripts/smoke/swift-conformance.py 2>&1 | tee -a native-macos.log
+      # And the halves agree on the wire's numbers (docs/M266-R6.md). Every step
+      # above reads a name: a class in the bundle, a protocol's signatures, a
+      # call's labels. A package is two generated halves that meet over numbers
+      # — `case 1: // load` in desktop/<pkg>.asuka.c, `case (0, 1): //
+      # Store.Load` in swift/<Name>.asuka.swift — and nothing compared them. A
+      # renumbering or a dropped case makes the host send (0, 3) to a Swift that
+      # answers "no method 0.3", which is the person's "unsupported" verbatim,
+      # at runtime, with every other gate green. Pure python, no Swift needed.
+      - name: The C's method table and the Swift's dispatch agree
+        run: |
+          set -o pipefail
+          python3 scripts/smoke/native-dispatch.py --control 2>&1 | tee -a native-macos.log
       - name: Save with native macOS C and read with roostd's Go loader
         run: |
           set -o pipefail
