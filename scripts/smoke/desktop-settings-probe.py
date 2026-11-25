@@ -11,6 +11,7 @@ import json
 import re
 from pathlib import Path
 import threading
+import socketserver
 import time
 
 from PIL import Image, ImageChops
@@ -407,6 +408,7 @@ def capture_hermes(args, theme, outcome):
         commands = args.output/(p.label+'-commands')
         commands.mkdir()
         p.env.update(ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
+        if switching: p.env['HERDR_SOCKET_PATH'] = str(args.output/(p.label+'-herdr.sock'))
         p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
         time.sleep(1)
         p.start(['openbox'], 'openbox')
@@ -567,16 +569,106 @@ def capture_hermes(args, theme, outcome):
         (args.output/(p.label+'-measure.json')).write_text(json.dumps(result, ensure_ascii=False, indent=2)+'\n')
 
 
+class IndependentHerdr:
+    def __init__(self, path):
+        self.requests = []
+        owner = self
+        class Handler(socketserver.StreamRequestHandler):
+            def handle(self):
+                call = json.loads(self.rfile.readline())
+                owner.requests.append(call['method'])
+                result = dict(type='agent_list', agents=[dict(pane_id='w1:p1', agent='pi', agent_status='working', terminal_title='Independent pane', cwd='/tmp')])
+                self.wfile.write((json.dumps(dict(jsonrpc='2.0', id=call['id'], result=result))+'\n').encode())
+        self.server = socketserver.ThreadingUnixStreamServer(str(path), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True); self.thread.start()
+    def stop(self):
+        self.server.shutdown(); self.server.server_close(); self.thread.join(timeout=3)
+
+
+class ReconnectFixture(local.Fixture):
+    def __init__(self, title):
+        self.title, self.token, self.requests, self.delayed = title, 'isolated-v34-token', [], False
+        super().__init__('success')
+    async def get(self, request):
+        matched = request.headers.get('X-Hermes-Session-Token', '') == self.token
+        entry = dict(path=request.path, credential_matches=matched, status=200 if matched else 401, started=time.monotonic())
+        self.requests.append(entry)
+        if self.delayed and request.path == '/api/sessions':
+            self.entered.set()
+            await local.asyncio.to_thread(self.release.wait, 20)
+        entry['finished'] = time.monotonic()
+        if not matched: return local.web.json_response({}, status=401)
+        if request.path == '/api/sessions':
+            return local.web.json_response(dict(sessions=[dict(id=local.STORED, title=self.title, message_count=2, is_active=True)], total=1))
+        if request.path.endswith('/messages'):
+            return local.web.json_response(dict(messages=[dict(id=1, role='user', content=self.title+' transcript')]))
+        return local.web.json_response({}, status=404)
+
+
+def reconnect(p, args, services, catalog, result, click, snap, edit, saved):
+    old, new, hub, herdr = services
+    def shot(name):
+        snap(name)
+        return Path(p.out/(p.label+'-'+name+'-native.png.txt')).read_text()
+    def settings():
+        click(catalog['settingsTitle']); p.test_label = catalog['saveLabel']; shot('settings')
+    def done(name):
+        click(catalog['done']); p.test_label = catalog['settingsTitle']; return shot(name)
+    time.sleep(1); assert old.title in shot('old-list')
+    assert 'Independent pane' in shot('herdr-list')
+    click(old.title); tree = shot('old-chat'); assert old.title+' transcript' in tree
+    field = tree.count('TextField ')-1
+    click(('TextField', field)); ink.run(['xdotool', 'type', '--clearmodifiers', 'old-unsent-draft'], env=p.env)
+    settings(); disk = saved('unchanged-save')
+    edit(2, f'http://127.0.0.1:{new.port}'); shot('unsaved')
+    tree = done('discarded'); assert old.title+' transcript' in tree and not new.requests
+    old.delayed = True; assert old.entered.wait(8), 'old read never entered delay'
+    settings(); edit(2, f'http://127.0.0.1:{new.port}'); saved('new-address')
+    tree = done('switched')
+    if args.phase == 'before':
+        assert old.title+' transcript' in tree and not new.requests, 'parent no longer reproduces stale connection'
+        result.update(passed=True, stale_connection=True)
+        return result
+    assert new.title in tree and old.title+' transcript' not in tree
+    assert catalog['hermesConnectionChanged'] in tree
+    assert not any(r['path'].endswith('/messages') for r in new.requests), 'old id read on new service'
+    old.delayed = False; old.release.set(); time.sleep(.5)
+    tree = shot('old-response-released'); assert old.title not in tree and new.title in tree
+    click(new.title); tree = shot('new-chat'); assert new.title+' transcript' in tree
+    assert all(r['credential_matches'] for r in new.requests)
+    new.token = 'rotated-v38-token'; time.sleep(5.5); shot('token-expired')
+    assert any(r['status'] == 401 for r in new.requests)
+    settings(); edit(3, new.token); saved('new-token')
+    boundary = len(new.requests); tree = done('token-recovered')
+    assert catalog['hermesConnectionChanged'] in tree and new.title+' transcript' not in tree
+    assert new.requests[boundary:] and all(r['credential_matches'] for r in new.requests[boundary:])
+    assert not any(r['path'].endswith('/messages') for r in new.requests[boundary:])
+    click(new.title); assert new.title+' transcript' in shot('token-reselected')
+    settings(); edit(2, f'http://127.0.0.1:{old.port}')
+    cfg = p.config/'roost/settings.json'; blocked = Path(str(cfg)+'.tmp'); blocked.mkdir(); (blocked/'occupied').touch()
+    click(catalog['saveLabel']); shot('failed-save'); tree = done('failed-done')
+    assert new.title+' transcript' in tree, 'failed Save changed selection'
+    assert hub.requests and all(r['credential_matches'] for r in hub.requests if r['path'] == '/api/v1/sessions')
+    assert catalog['sourceHerdr'] in tree and 'Independent pane' in tree
+    assert len(herdr.requests) > 1 and set(herdr.requests) == {'agent.list'}
+    assert all(f['method'] not in ('prompt.submit', 'session.create') for source in (old, new) for f in source.frames)
+    result.update(passed=True, unsaved_preserved=True, failed_save_preserved=True, old_response_ignored=True,
+                  same_id_isolated=True, token_recovered=True, hub_independent=True, herdr_visible=True, herdr_reads=len(herdr.requests), writes=0)
+    return result
+
+
 def capture_save(args, theme):
     p = ink.Probe(args.output, f'{args.phase}-save-{theme}', args.binary)
-    services = [Fixture('200') for _ in range(3)]
+    switching = args.target == 'reconnect'
+    services = [ReconnectFixture('Old conversation'), ReconnectFixture('Replacement session'), Fixture('200')] if switching else [Fixture('200') for _ in range(3)]
     lang = 'zh' if theme == 'white' else 'en'
     catalog = json.loads((Path(__file__).resolve().parents[2]/f'app/locales/{lang}.json').read_text())
     result = dict(phase=args.phase, theme=theme, language=lang, passed=False, edits=[])
     try:
         for key in list(p.env):
             if key.startswith('ROOST_'): p.env.pop(key)
-        p.port, p.token = services[0].port, services[0].token
+        hub = services[2] if switching else services[0]
+        p.port, p.token = hub.port, hub.token
         cfg = p.write_settings(theme)
         doc = json.loads(cfg.read_text())
         doc.update(hermes=dict(url=f'http://127.0.0.1:{services[0].port}', token=p.token, auth='auto'))
@@ -584,8 +676,10 @@ def capture_save(args, theme):
         cfg.write_text(json.dumps(doc))
         p.expected_fields = [doc['hub']['url'], p.token, doc['hermes']['url'], p.token]
         commands = args.output/(p.label+'-commands'); commands.mkdir()
+        if switching: services.append(IndependentHerdr(args.output/(p.label+'-herdr.sock')))
         p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent.sock'), DISPLAY=column.free_display(),
                      ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
+        if switching: p.env['HERDR_SOCKET_PATH'] = str(args.output/(p.label+'-herdr.sock'))
         p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
         time.sleep(1); p.start(['openbox'], 'openbox'); time.sleep(.5)
         proc = p.start([str(args.binary)], 'window')
@@ -617,6 +711,10 @@ def capture_save(args, theme):
             assert [actual['hub'].get(k, '') for k in ('url', 'token')]+[actual['hermes'].get(k, '') for k in keys] == expected, 'saved draft mismatch'
             assert cfg.stat().st_mode & 0o777 == 0o600
             return cfg.read_bytes()
+        if switching:
+            result = reconnect(p, args, services, catalog, result, click, snap, edit, saved)
+            print(f'CASE={p.label} PASS reconnect={result}', flush=True)
+            return result
         click(p.test_label); p.test_label = catalog['saveLabel']; snap('ready')
         disk = saved('initial-save')
         actions = [(0, f'http://127.0.0.1:{services[1].port}'), (1, p.token+'-new'),
@@ -678,7 +776,7 @@ def main():
     parser.add_argument('--binary', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--before', type=Path)
-    parser.add_argument('--target', choices=['hub', 'hermes', 'save'], default='hub')
+    parser.add_argument('--target', choices=['hub', 'hermes', 'save', 'reconnect'], default='hub')
     args = parser.parse_args()
     args.binary = args.binary.resolve()
     if args.phase != 'both':
@@ -703,9 +801,9 @@ def main():
                 else:
                     raise AssertionError('after build did not pass within 660 seconds')
             for theme in ('black', 'white'):
-                for outcome in (('200',) if phase == 'before' or args.target == 'save' else ('200', '503')):
-                    rows.append(capture_save(args, theme) if args.target == 'save' else capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))
-            if phase == 'after' and args.target != 'save':
+                for outcome in (('200',) if phase == 'before' or args.target in ('save', 'reconnect') else ('200', '503')):
+                    rows.append(capture_save(args, theme) if args.target in ('save', 'reconnect') else capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))
+            if phase == 'after' and args.target not in ('save', 'reconnect'):
                 if args.target == 'hermes':
                     rows.append(capture_hermes(args, 'black', '401'))
                     rows.append(capture_hermes(args, 'white', '502'))
