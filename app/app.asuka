@@ -1357,7 +1357,10 @@ component Roost {
   state savedHub = loaded.doc.hub
   state draftURL = os.env("ROOST_HUB_URL") ?? (loaded.doc.hub?.url ?? "http://127.0.0.1:7777")
   state draftToken = os.env("ROOST_HUB_TOKEN") ?? (loaded.doc.hub?.token ?? "")
-  state connection = Connection(url: draftURL, token: draftToken)
+  // State initializers follow their dependencies in Asuka. Snapshot the
+  // starting draft: editing must not reconnect or disable the focused field.
+  // Only Connect and a saved settings change replace the active connection.
+  state connection = peek(Connection(url: draftURL, token: draftToken))
   state selected = SessionTarget(id: "", agent: "", title: "")
   state showSettings = false
   // The two local sources, from the one file roost writes: the Hermes endpoint is
