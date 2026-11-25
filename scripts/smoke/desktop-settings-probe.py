@@ -86,7 +86,7 @@ class Fixture:
                 if path == '/api/v1/agents':
                     status = getattr(fixture, 'cap_status', 200)
                     gate = getattr(fixture, 'cap_gate', None)
-                    if gate: fixture.cap_gate = None; gate[0].set(); gate[1].wait(30)
+                    if gate: fixture.cap_gate = None; gate[0].set(); gate[1].wait(60)
                     if status == 0: self.connection.shutdown(2); self.connection.close(); entry['network_failure'] = True; return
                 if entry['explicit'] and (path == fixture.failure_path or (fixture.title and path == '/api/v1/approvals')):
                     fixture.entered.set()
@@ -1078,22 +1078,24 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     assert sum(r['path'] == '/api/v1/agents' for r in hub.requests) == baseline+1
     label_at(tr['queuedCancel'], 0); label_at(tr['queuedCancel'], 1); tree = shot('only-tail-cancelled')
     assert 'FIRST_A' in tree and 'FIRST_B' not in tree and 'FIRST_C' in tree
+    enter('A_EDITED_WHILE_CHECKING'); shot('checking-edited', 'A_EDITED_WHILE_CHECKING')
     replacement.conversations = True; replacement.token = 'isolated-v58-b'; replacement.feed.append(('status', local.STORED))
     connect(replacement, 'source-b'); enter('B_QUEUE'); click(tr['sendLabel']); enter('B_DRAFT')
+    assert not writes(), 'capability result escaped the explicit gate'
     gate[1].set(); time.sleep(.5); tree = shot('b-late-result', 'B_DRAFT'); assert 'REPLY_ORIGINAL_REFUSAL' not in tree
-    connect(hub, 'source-a'); tree = settled('restored', 'REPLY_ORIGINAL_REFUSAL', 'A_DRAFT')
+    connect(hub, 'source-a'); tree = settled('restored', 'REPLY_ORIGINAL_REFUSAL', 'A_EDITED_WHILE_CHECKING')
     assert len(writes()) == 1 and 'REPLY_ORIGINAL_REFUSAL' in tree and 'FIRST_A' in tree and 'FIRST_B' not in tree
     label_at(tr['queuedExpand'], 0); tree = shot('full-failed'); assert json.dumps(writes()[0]['text'], ensure_ascii=False) in tree
     click(tr['queuedCollapse']); tree = shot('collapsed')
     wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[0]
-    ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); tree = shot('laptop-failure', 'A_DRAFT')
+    ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); tree = shot('laptop-failure', 'A_EDITED_WHILE_CHECKING')
     assert native_rect(p, tree, tr['queuedSendNow'])[3] < 900
     assert native_rect(p, tree, ('TextField', tree.count('TextField ')-1))[3] < 900
     ink.run(['xdotool','windowsize',wid,'1280','2000'],env=p.env); shot('expanded-window')
-    hub.send_status = 200; click(tr['queuedSendNow']); tree = settled('explicit-retry', 'FIRST_A', 'A_DRAFT', present=False)
+    hub.send_status = 200; click(tr['queuedSendNow']); tree = settled('explicit-retry', 'FIRST_A', 'A_EDITED_WHILE_CHECKING', present=False)
     assert len(writes()) == 2 and 'FIRST_A' not in tree and 'FIRST_C' in tree and 'REPLY_ORIGINAL_REFUSAL' not in tree
     hub.send_status = 0; click(tr['queuedSendNow']); tree = settled('send-disconnected', tr['network']); assert len(writes()) == 3 and 'FIRST_C' in tree
-    hub.send_status = 200; click(tr['queuedSendNow']); tree = settled('disconnect-recovered', 'FIRST_C', 'A_DRAFT', present=False)
+    hub.send_status = 200; click(tr['queuedSendNow']); tree = settled('disconnect-recovered', 'FIRST_C', 'A_EDITED_WHILE_CHECKING', present=False)
     assert len(writes()) == 4 and 'FIRST_C' not in tree
     connect(replacement, 'b-preserved'); tree = shot('b-preserved', 'B_DRAFT'); assert 'B_QUEUE' in tree
     assert not any(r.get('method') == 'POST' for r in replacement.requests)
