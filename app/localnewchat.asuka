@@ -200,6 +200,8 @@ component LocalNewChat(source: sources.Source = sources.Source()) {
     }
     if !input.target.id.isEmpty() {
       icons.GlyphLabel(icons.list, tr.localCreatedOpen()) {
+        tint: theme.palette.text2
+        textTint: theme.palette.text
         hit: theme.hitMin()
         on press { emit started(target: input.target) }
       }
