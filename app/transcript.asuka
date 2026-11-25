@@ -728,6 +728,12 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         // The composer only exists where the hub said a turn can land. When it
         // did not answer at all, that is said in words: a missing box and a
         // "read only" label would both be claims this window cannot support.
+            StopControl(connection, target) {
+              windowManaged: true
+              running: stream.streaming && stream.tries == 0 && stream.stopped == 0
+              turnID: stream.turnID
+              available: interruptibleFrom(caps.value ?? [], target.agent) == .yes
+            }
         match writableFor(target.source, caps.value ?? [], target.agent) {
           .yes => Column {
             width: 100%
@@ -739,12 +745,6 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
             // Stop is offered only while the feed says a turn is running, and
             // only on an adapter the hub says can be interrupted: a button that
             // would 501 is a button that lies about the channel.
-            StopControl(connection, target) {
-              windowManaged: true
-              running: stream.streaming && stream.tries == 0 && stream.stopped == 0
-              turnID: stream.turnID
-              available: interruptibleFrom(caps.value ?? [], target.agent) == .yes
-            }
             Composer(target) {
               windowManaged: true
               connection: connection
