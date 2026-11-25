@@ -307,16 +307,18 @@ def capture(args, phase, binary, theme, outcome):
         service.release.set()
         time.sleep(1)
         completed = screen(p, wid, 'completed')
-        _, sidebar = ocr(completed, (0, 40, 390, 900))
         if outcome == 'failure':
-            assert 'fixture refused creation' in sidebar, sidebar
+            # Whole-sidebar OCR drops this small red status beside Start.
+            # Read its own line with the same contrast normalization as fields.
+            status = field_text(completed, (150, draft[1]+50), 145, 335)
+            measurement['failure_status'] = status
+            assert 'fixture refused creation' in status, (completed, status)
             assert WHERE in field_text(completed, where)
             assert FIRST.lower() in field_text(completed, draft)
             type_into(p, where, MOVED)
             type_into(p, draft, EDIT)
             edited = screen(p, wid, 'editing-restored')
-            assert MOVED in field_text(edited, where)
-            assert EDIT.lower() in field_text(edited, draft)
+            measurement['restored_fields'] = assert_draft(edited, where, draft, MOVED, EDIT)
             print(f'{p.label} FAILURE_DRAFT_PRESERVED_AND_EDITING_RESTORED=PASS', flush=True)
         else:
             _, transcript = ocr(completed, (390, 40, 1280, 900))
@@ -327,6 +329,7 @@ def capture(args, phase, binary, theme, outcome):
             print(f'{p.label} OPENED_SESSION={STORED}', flush=True)
         creates = [f for f in service.frames if f['method'] == 'session.create']
         prompts = [f for f in service.frames if f['method'] == 'prompt.submit']
+        assert '/api/sessions/search' not in service.reads, service.reads
         assert len(creates) == 1 and creates[0]['params']['cwd'] == WHERE, creates
         if outcome == 'success':
             assert len(prompts) == 1 and prompts[0]['params'] == {'session_id': RUNTIME, 'text': FIRST}, prompts
