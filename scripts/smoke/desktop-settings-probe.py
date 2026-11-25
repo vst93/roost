@@ -773,7 +773,7 @@ def conversation_switch(p, args, services, catalog, result, click, snap):
         click(title); tree = shot(name, draft); assert title+' transcript' in tree, ('selection did not change', title); return tree
     def edit(value):
         tree = shot('input-target'); click(('TextField', tree.count('TextField ')-1)); ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
-        ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '1', value], env=p.env); shot('edited', value)
+        ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '1', value] if value else ['xdotool', 'key', '--clearmodifiers', 'BackSpace'], env=p.env); shot('edited', value)
     def post(value):
         edit(value); click(catalog['sendLabel']); shot('posted')
     def writes(): return [r for r in hub.requests if r.get('method') == 'POST']
@@ -837,7 +837,8 @@ def conversation_switch(p, args, services, catalog, result, click, snap):
         if kind == 'secret': a.update(wants_value=True)
         hub.pending_rows = [a, dict(request_id='b-'+kind, session_id='other-session', kind='approval', prompt='ONLY_B_'+kind, choices=['once', 'deny'])]
         choose(hub.title, kind+'-a'); assert a['prompt'] in shot(kind+'-ready')
-        if kind == 'clarify': click('STAGING'); shot('clarify-picked')
+        if kind == 'clarify':
+            tree = shot('clarify-field'); click(('TextField', tree.count('TextField ')-3)); ink.run(['xdotool', 'type', '--clearmodifiers', 'STAGING'], env=p.env); shot('clarify-picked')
         if kind == 'secret':
             tree = shot('value-field'); click(('TextField', tree.count('TextField ')-3)); ink.run(['xdotool', 'type', '--clearmodifiers', 'VALUE_A'], env=p.env); shot('value-typed')
         hub.write_gate = (threading.Event(), threading.Event())
@@ -1008,7 +1009,13 @@ def main():
                     raise AssertionError('after build did not pass within 660 seconds')
             for theme in ('black', 'white'):
                 for outcome in (('200',) if phase == 'before' or args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation') else ('200', '503')):
-                    rows.append(capture_save(args, theme) if args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation') else capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))
+                    try:
+                        rows.append(capture_save(args, theme) if args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation') else capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))
+                    except Exception as error:
+                        if args.target != 'conversation': raise
+                        import traceback
+                        traceback.print_exc()
+                        rows.append(dict(phase=phase, theme=theme, passed=False, error=str(error)))
             if phase == 'after' and args.target not in ('save', 'reconnect', 'hub-reconnect', 'conversation'):
                 if args.target == 'hermes':
                     rows.append(capture_hermes(args, 'black', '401'))
@@ -1016,6 +1023,7 @@ def main():
                 else:
                     rows.append(capture(args, 'black', '503', '/healthz'))
                     rows.append(capture(args, 'white', '502'))
+            assert all(r['passed'] for r in rows), rows
             print(f'DESKTOP_SETTINGS_PROBE_{phase.upper()}_AUTOMATION=PASS', flush=True)
             print('VISUAL_REVIEW=REQUIRED (status/count/fix in *-hub.png)', flush=True)
     finally:
