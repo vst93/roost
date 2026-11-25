@@ -8,6 +8,8 @@
 
 **M279-V22：本地 Hermes 搜索等待时禁用清除，避免迟到结果切回搜索。**
 
+本轮进展：已补 `disabled: searching` 与处理函数保护；父版对照和修改版原生验收待运行，见 M279-V22，暂不标整体验收完成。
+
 - 可量缺陷：`app/localsearchview.asuka` 的 `LocalSearchBox` 清除按钮没有 `disabled: searching` 或处理函数保护；已有结果上再次搜索时可以清除，完成回调仍会 `showing(true)`。这是默认本地来源，独立于已收口的 hub 搜索；真窗口回跳读数待本轮量化。
 - 范围：仅为本地 Clear 复用 `searching` 禁用外观与处理函数保护；不改搜索范围、定位、输入或请求取消，不合并两个来源。
 - 判据：本地 REST loopback fixture + Xvfb/openbox/GTK，父版深浅各复现清除后迟到结果回跳；修改版深浅各覆盖 200/503，Clear 标签变化 >0 px，等待中点击不回列表，完成后可清除；每例恰有两个搜索请求，503 后旧结果消失。

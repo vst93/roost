@@ -140,9 +140,12 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
             shrink: 0
             size: theme.glyph
             hit: theme.hitMin()
+            // A pending search still owns this section's result until it settles.
+            disabled: searching
             tint: theme.palette.text2
             textTint: theme.palette.text
             on press {
+              if searching { return }
               ran = ""
               rows = none
               problem = ""

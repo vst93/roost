@@ -595,3 +595,5 @@ M230-F6（2026-11-23，`3661829`；门禁见 `git log -1 --format=%h --grep=M230
 | **M277-V20** | **搜索按钮原生定位修复，整体验收部分完成**：建立 NEXT 唯一台账；局部 OCR 排除 Clear search 误点，记录实际按钮坐标与请求数 | `afe0596`；探针 `d95a824` / `9f433f4` | Go build/vet/test 全绿、Asuka 170/170、数据库引用 0；真窗口父版黑白均回跳、各 2 请求；修改版黑主题成功闭环通过、Clear 变化 177px。第三次 smoke 停在 503 文案 `failed` 与 `Search could not run` 失配；浅主题及 503 后清除未验，剩余列为 NEXT 的 M278-V21，**不记整体视觉 PASS**。见 [M277-V20](M277-V20.md) |
 
 | **M278-V21** | **搜索 Clear 原生验收收口**：修正 1 条 503 文案断言，要求实际标题与状态码，保留旧结果消失、等待保护和恢复检查；V19 与 M277 遗留补齐 | `1c9b4b0` | 修改版黑/白 × 200/503 四例真 GTK 窗口全部通过：Clear 各变化 177px、每例两个请求、等待清除受阻与完成后恢复均 PASS，`DESKTOP_SEARCH_CLEAR_AFTER=PASS`；Go build/vet/test 全绿、数据库引用 0。smoke 一次，父版沿用 M277；仅隔离 fixture 回归，不替代真实 agent/mac 验收。NEXT 排入本地 Hermes 搜索的 Clear 等待保护。见 [M278-V21](M278-V21.md) |
+
+| **M279-V22** | **本地 Hermes 搜索 Clear 等待保护**：复用 searching 禁用外观并保护处理函数，避免迟到结果回跳 | 见 `git log --oneline --grep=M279-V22` | 功能已实现；父版对照、修改版深浅 × 200/503 原生验收与 Go 门禁待运行，尚不记 PASS。见 [M279-V22](M279-V22.md) |
