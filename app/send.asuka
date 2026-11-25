@@ -611,7 +611,9 @@ component Composer(target: SessionTarget) {
     }
     let ended = wasRunning && !running
     wasRunning = running
-    if ended && !inputFor(owner).queueFailed { await deliver(true) }
+    // Once a queued turn has been requested, its completion cannot release
+    // another item (including a later feed end arriving after HTTP success).
+    if ended && !inputFor(owner).queued { await deliver(true) }
   }
 
   fn cancelWaiting(index: int) {
@@ -872,40 +874,6 @@ test "a message typed while a turn is running waits instead of being sent" {
   app.expect("ship it after this turn")
 }
 
-test "a queued message goes out once, when the person asks it to" {
-  conversationInputs = []
-  var calls = 0
-  var sent = ""
-  var busy = true
-  let app = mount(Composer(SessionTarget(id: "s", agent: "hermes", title: "S")) {
-    connection: Connection(url: "http://127.0.0.1:1", token: "t")
-    sender: (_, _, text, _) => {
-      calls += 1
-      if busy { throw Error(busySentence()) }
-      sent = text
-      return 200
-    }
-  })
-  await app.idle()
-  // The first attempt is refused — the window did not know about the turn — and
-  // the text lands in the queue instead of being lost.
-  app.type("the turn after this one", into: tr.draftPlaceholder())
-  app.tap(tr.sendLabel())
-  await app.idle()
-  expect(calls == 1)
-  app.expect(tr.queuedAdded(count: "1"))
-  busy = false
-  app.tap(tr.queuedSendNow())
-  await app.idle()
-  expect(calls == 2)
-  expect(sent == "the turn after this one")
-  app.expect(tr.sentOk(code: "200"))
-  // The queue is empty, so the row that showed it is gone — and the line above
-  // the field is the send's own answer, not a stale count.
-  app.expectNo(tr.queuedCancel())
-  app.expectNo(tr.queuedHeader(count: "1"))
-}
-
 test "a refusal that names a running turn queues the text instead of losing it" {
   conversationInputs = []
   var calls = 0
@@ -929,29 +897,43 @@ test "a refusal that names a running turn queues the text instead of losing it" 
   expect(calls == 1)
 }
 
-test "a queued message can be taken back before it is sent" {
-  conversationInputs = []
-  var calls = 0
-  let app = mount(Composer(SessionTarget(id: "s", agent: "hermes", title: "S")) {
-    connection: Connection(url: "http://127.0.0.1:1", token: "t")
-    running: true
-    sender: (_, _, _, _) => {
-      calls += 1
-      return 200
+component QueueRecoveryHarness(sender: async fn(Connection, SessionTarget, string, int) throws -> int) {
+  state token = "A"
+  ConversationOperations {}
+  Button("Other source") { on press { token = if token == "A" { "B" } else { "A" } } }
+  for credential in [token] key credential {
+    Composer(SessionTarget(id: "same", agent: "fake", title: "Same")) {
+      windowManaged: true
+      connection: Connection(url: "http://127.0.0.1:1", token: credential)
+      sender: sender
     }
-  })
+  }
+}
+test "queue edits survive failure and source switching without implicit retries" {
+  conversationInputs = []
+  let owner = conversationTarget(Connection(url: "http://127.0.0.1:1", token: "A"), SessionTarget(id: "same", agent: "fake", title: "Same"))
+  saveInput(ConversationInput(owner: owner, waiting: ["first\nfull message", "second", "third"]))
+  var calls = 0
+  let app = mount(QueueRecoveryHarness((connection, _, text, _) => {
+    calls += 1
+    expect(connection.token == "A" && text == "first\nfull message")
+    await sleep(120ms)
+    if calls == 1 { throw Error("503") }
+    return 200
+  }))
   await app.idle()
-  app.type("never mind, I will say it differently", into: tr.draftPlaceholder())
-  app.tap(tr.sendLabel())
-  await app.idle()
-  app.expect(tr.queuedAdded(count: "1"))
-  app.tap(tr.queuedCancel())
-  await app.idle()
-  // Gone from the queue, and no turn was made of it: taking a message back
-  // before it is sent is not the same as sending it and stopping the turn.
-  app.expectNo("never mind, I will say it differently")
-  app.expectNo(tr.queuedAdded(count: "1"))
-  expect(calls == 0)
+  app.tap(tr.queuedSendNow()); await sleep(10ms)
+  app.tap(tr.queuedClear()); app.tap("Other source")
+  app.type("B draft", into: tr.draftPlaceholder()); await app.idle()
+  expect(inputFor(owner).waiting == ["first\nfull message"] && inputFor(owner).queueFailed)
+  app.tap("Other source"); await app.idle()
+  expect(calls == 1)
+  app.tap(tr.queuedExpand()); await app.idle(); app.expect("first\nfull message")
+  app.tap(tr.queuedCollapse()); await app.idle()
+  app.tap(tr.queuedSendNow()); await app.idle()
+  expect(calls == 2 && inputFor(owner).waiting.isEmpty())
+  app.tap("Other source"); await app.idle()
+  expect(conversationInputs[1].draft == "B draft" && conversationInputs[1].status == "")
 }
 
 component SwitchingSendHarness(sender: async fn(Connection, SessionTarget, string, int) throws -> int) {

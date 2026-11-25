@@ -149,6 +149,12 @@ test "a message can be taken back before it is sent" {
   // An index that names nothing drops nothing.
   expect(cancel(q, 3).count() == 3)
   expect(cancel(q, -1).count() == 3)
+  expect(cancelPending(q, 0, true) == q)
+  expect(cancelPending(q, 1, true) == ["one", "three"])
+  expect(drop(cancelPending(q, 1, true)) == ["three"])
+  expect(clearPending(q, true) == ["one"])
+  expect(clearPending(q, false).isEmpty())
+  expect(clearPending([], true).isEmpty())
 }
 
 test "a refusal that names a running turn is a queue, not an error" {
