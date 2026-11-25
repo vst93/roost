@@ -30,9 +30,10 @@
 #   scripts/smoke/mac-native.sh store        # one package
 #   ASUKA_BIN=/path/to/asuka scripts/smoke/mac-native.sh
 #
-# store is required (R1 landed it). net and sock are *listed* and reported red
-# until their rounds land (R2, R3) — a red there is the honest state of the tree,
-# not a regression, so it doesn't fail the gate yet; `--strict` makes it.
+# store is required (R1 landed it) and net is required (R2 landed it). sock is
+# *listed* and reported red until its round lands (R3) — a red there is the
+# honest state of the tree, not a regression, so it doesn't fail the gate yet;
+# `--strict` makes it.
 set -uo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -54,7 +55,8 @@ done
 [ ${#want[@]} -gt 0 ] || want=(store net sock)
 
 # required: the packages whose round has landed. Everything else is reported.
-required="store"
+# store is R1 (docs/M261-R1.md), net is R2 (docs/M262-R2.md). sock is R3.
+required="store net"
 
 fail=0
 for pkg in "${want[@]}"; do
