@@ -148,8 +148,10 @@ def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
         service.armed = True
         # Each case exercises both recovery methods after its original result.
         # The second and fourth rounds must display success, clearing any fix.
+        # GTK custom buttons activate with Space; Return is tested below as a
+        # blocked key while waiting, not assumed to be the activation binding.
         rounds = [('initial', outcome, 'mouse'), ('mouse-retry', '200', 'mouse'),
-                  ('keyboard-initial', outcome, 'Return'), ('keyboard-retry', '200', 'space')]
+                  ('keyboard-initial', outcome, 'space'), ('keyboard-retry', '200', 'space')]
         for index, (name, response, activation) in enumerate(rounds):
             stage = dict(name=name, response=int(response), activation=activation)
             result['rounds'].append(stage)
