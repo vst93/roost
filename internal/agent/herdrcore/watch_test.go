@@ -239,14 +239,16 @@ func TestListPrefersThePushedStatusOverAStaleList(t *testing.T) {
 	a, w := newWatchCore(t, live("t1", "working"))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if _, err := a.Watch(ctx); err != nil {
+	ch, err := a.Watch(ctx)
+	if err != nil {
 		t.Fatalf("Watch: %v", err)
 	}
 	w.core.Push("event", map[string]any{
 		"data": map[string]any{"reported": true, "status": map[string]any{"state": "blocked"}},
 		"seq":  2, "terminal": "t1", "type": "status",
 	})
-	recv(t, ch0(t, a)) // drain the fan-out so the map is written
+	// Subscribe before Push: a second Watch after the push may miss the event.
+	recv(t, ch) // drain the fan-out so the map is written
 
 	// The core's own list still says working: the frame is newer.
 	w.terminals = []map[string]any{live("t1", "working")}
