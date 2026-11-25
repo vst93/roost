@@ -853,9 +853,9 @@ test "failed keys keep their snapshot while a new draft is edited" {
   app.expect("REQUEST_A"); app.expect(tr.terminalRequestPending())
   await app.idle()
   app.expect(tr.terminalKeysFailed(reason: "workspace mismatch"))
-  app.tap(tr.sendLabel()); await app.idle(); expect(calls == 1)
+  expect(calls == 1) // Native smoke exercises clicks on the disabled Send.
   app.tap(tr.terminalRetry()); await sleep(10ms)
-  app.tap(tr.sendLabel()); await app.idle()
+  app.expect(tr.terminalRequestPending()); await app.idle()
   expect(calls == 2); expect(sent == "REQUEST_A")
   app.expect("DRAFT_B"); app.expectNo(tr.terminalRequestFailed())
 }

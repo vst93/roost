@@ -996,7 +996,7 @@ def terminal_switch(p, args, services, tr, result, click, snap, edit_settings, s
         doc = json.loads((p.config/'roost/settings.json').read_text())
         p.expected_fields = [doc['hub']['url'], doc['hub']['token'], doc['hermes']['url'], doc['hermes']['token']]
         edit_settings(0, f'http://127.0.0.1:{service.port}'); edit_settings(1, service.token); saved(name+'-saved')
-        click(tr['doneLabel']); p.test_label = tr['settingsTitle']; shot(name+'-done'); opened(service.title, name)
+        click(tr['done']); p.test_label = tr['settingsTitle']; shot(name+'-done'); opened(service.title, name)
     replacement.terminal, replacement.conversations, replacement.token = True, True, 'isolated-v53-b'
     opened(hub.title, 'a'); click(tr['pauseTerminal']); shot('paused'); edit('REQUEST_A')
     hub.key_status = 403; hub.write_gate = (threading.Event(), threading.Event()); gate = hub.write_gate
@@ -1008,6 +1008,10 @@ def terminal_switch(p, args, services, tr, result, click, snap, edit_settings, s
     if not after:
         result.update(passed=True, missing_snapshot=True, editing_erased_failure=True, writes=writes()); return result
     assert 'REQUEST_A' in tree and tr['terminalRequestFailed'] in tree
+    wid = ink.run(['xdotool', 'search', '--onlyvisible', '--name', '^roost$'], env=p.env).stdout.split()[0]
+    ink.run(['xdotool', 'windowsize', wid, '1280', '900'], env=p.env); tree = shot('laptop-failure', 'DRAFT_C')
+    assert native_rect(p, tree, tr['terminalDiscard'])[3] < 900 and native_rect(p, tree, tr['terminalKeyCtrlC'])[3] < 900
+    ink.run(['xdotool', 'windowsize', wid, '1280', '2000'], env=p.env); shot('restored-size')
     ink.run(['xdotool', 'key', 'Return'], env=p.env); shot('submit-blocked')
     click(tr['sendLabel']); shot('send-blocked'); assert len(writes()) == 1
     connect(replacement, 'source-b'); tree = shot('b-clean'); assert tr['terminalRequestFailed'] not in tree
