@@ -808,7 +808,7 @@ test "resuming reads once, so the screen is not one poll old" {
   app.expect("TICK {reads}")
 }
 
-test "terminal reading choice survives failed and empty reads until explicit return" {
+test "terminal reading choice survives short empty and failed reads until explicit return" {
   let connection = Connection(url: "http://127.0.0.1:1", token: "t")
   let target = SessionTarget(id: "w1:p1", agent: "herdr", title: "probe")
   let owner = conversationTarget(connection, target)
@@ -820,17 +820,21 @@ test "terminal reading choice survives failed and empty reads until explicit ret
       reads = reads + 1
       await sleep(100ms)
       if reads == 1 { throw Error("no_terminal") }
-      return if reads == 2 { terminal.ScreenText() } else { drawn(reads) }
+      return if reads == 3 { terminal.ScreenText() } else { drawn(reads) }
     }
   })
   await app.idle(); app.expect(tr.terminalFailed()); app.expect("no_terminal")
   expect(!terminalInput(owner).following); expect(terminalInput(owner).readingY == 120)
+  app.tap(tr.refreshTerminal()); await app.idle(); app.expect("TICK 2")
+  expect(!terminalInput(owner).following); expect(terminalInput(owner).readingY == 120)
   app.tap(tr.refreshTerminal()); await app.idle(); app.expect(tr.terminalEmpty())
   expect(!terminalInput(owner).following); expect(terminalInput(owner).readingY == 120)
   app.tap(tr.refreshTerminal()); await app.idle()
-  app.expect("TICK 3"); app.expect(tr.terminalScreenUpdated()); app.expect(tr.terminalReturnToPrompt())
+  app.expect("TICK 4"); app.expect(tr.terminalScreenUpdated()); app.expect(tr.terminalReturnToPrompt())
+  expect(!terminalInput(owner).following); expect(terminalInput(owner).readingY == 120)
   app.tap(tr.terminalReturnToPrompt()); await app.idle()
-  expect(terminalInput(owner).following); app.expectNo(tr.terminalScreenUpdated())
+  expect(terminalInput(owner).following); expect(terminalInput(owner).readingY == 0)
+  app.expectNo(tr.terminalScreenUpdated())
   app.expectNo(tr.terminalReturnToPrompt())
   let other = conversationTarget(Connection(url: connection.url, token: "other"), target)
   expect(terminalInput(other).following); expect(terminalInput(other).readingY == 0)
