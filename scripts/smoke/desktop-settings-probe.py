@@ -1075,7 +1075,7 @@ def terminal_read(p, args, services, tr, result, click, snap, edit, saved):
         resize(2000); shot('list'); click(title); shot('chat'); resize(900); shot('chat-sized')
     def frame(tag): return '\n'.join(f'LINE {i:03d} stable output for reading' for i in range(199))+'\n$ '+tag
     def connect(service, name):
-        resize(2000); shot('settings-size'); click(tr['settingsTitle']); p.test_label = tr['saveLabel']; shot('settings')
+        click(tr['settingsTitle']); p.test_label = tr['saveLabel']; shot('settings'); resize(2000); shot('settings-size')
         doc = json.loads((p.config/'roost/settings.json').read_text())
         p.expected_fields = [doc['hub']['url'], doc['hub']['token'], doc['hermes']['url'], doc['hermes']['token']]
         edit(0,f'http://127.0.0.1:{service.port}'); edit(1,service.token); saved(name+'-saved')
