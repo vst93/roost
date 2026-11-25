@@ -901,7 +901,12 @@ component LocalSection(source: sources.Source, reading: bool = true) {
     Text(sourceHelp(source.key)) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
     // The address it reads, so a person debugging a section knows which endpoint
     // answered — and an empty one is said as empty rather than drawn as blank.
-    if !source.endpoint.isEmpty() {
+    //
+    // Not once the section is `deadSection`: the failure sentence already carries
+    // the same URL (`tr.sourceReadFailed(reason:)` is `read.problem`, and "nothing
+    // is listening on <url>" is what the read says), so the line above it would be
+    // one string printed twice.
+    if !source.endpoint.isEmpty() && !deadSection(readYet, reason, rows.count()) {
       Text(source.endpoint) { font: theme.metaFont(); color: theme.palette.text3; lines: 1 }
     }
     // The search box, inside the section it searches: it asks *this* service's own
@@ -909,7 +914,11 @@ component LocalSection(source: sources.Source, reading: bool = true) {
     // here and must not be able to look like the other section's rows. Drawn only
     // where the source has an index to ask — herdr's panes are not indexed, and a
     // box that could only fail is a box that lies about the runtime (D0 rule 8).
-    if sources.caps(source.key).search {
+    // ...and not at all while the section is dead: a box whose every answer is the
+    // failure sentence two lines below it is the contract's "don't draw an ability
+    // as available" (§5) — the capability bit says what the *source* can do, never
+    // that this computer has one running.
+    if sources.caps(source.key).search && !deadSection(readYet, reason, rows.count()) {
       LocalSearchBox(source) {
         on open(t) { emit open(t) }
         on showing(v) { searching = v }
@@ -921,7 +930,7 @@ component LocalSection(source: sources.Source, reading: bool = true) {
     // from the hub's `new` bit, so the connection model the desktop ships with —
     // two local runtimes and no hub — could read and reply but not start
     // anything: a fresh service's empty list was a dead end.
-    if !searching && sources.caps(source.key).new {
+    if !searching && sources.caps(source.key).new && !deadSection(readYet, reason, rows.count()) {
       LocalNewChat(source) {
         on started(t) {
           // The section re-reads (its own cadence, plus this bump) and the pane
@@ -1016,6 +1025,27 @@ component LocalSection(source: sources.Source, reading: bool = true) {
         color: if readYet { theme.palette.blocked } else { theme.palette.text2 }
       }
     }
+  }
+}
+
+/// Whether this section has nothing to show but its failure: the read has
+/// finished, it failed, and it left no rows to keep (`app/fresh.sight`'s `.failed`).
+///
+/// The three things this switches off are the ones whose *only possible answer* is
+/// that failure — this section's own index box, its own create form, and its own
+/// endpoint line, which the failure sentence already prints. Their gates were the
+/// source's capability bits (`sources.caps(key).search` / `.new`), and a capability
+/// bit is a fact about the source, not about this computer: on a fresh install both
+/// were drawn over a dead runtime, and pressing either produced the sentence that
+/// was already on screen.
+///
+/// `.stale` is deliberately not included: a section that kept its rows across a
+/// failed re-read still has something to search, and a box that vanished because
+/// one tick timed out would be the same flicker the rows are protected from.
+fn deadSection(readYet: bool, reason: string, count: int) -> bool {
+  match fresh.sight(readYet, reason, count) {
+    .failed(_) => return true
+    _ => return false
   }
 }
 
