@@ -516,11 +516,20 @@ def capture_hermes(args, theme, outcome):
                 if index in (0, 3):
                     x, y, r, b = native_rect(p, tree, ('Segmented', 0))
                     fields.click(p, (r-15, (y+b)//2))
-                    p.expected_fields[3:] = ['draft-user', 'draft-password']
+                    p.expected_fields[3:] = ['draft-user', 'draft-password'] if index == 0 else ['edited-user', 'edited-password']
                     account, tree = native_frame(p, f'{index}-account')
-                    assert 'disabled' in account['button'] and catalog['hermesTestAccount'] in tree
+                    assert 'focusable' not in account['button'] and catalog['hermesTestAccount'] in tree
                     assert all(account['draft_matches']) and len(account['draft_matches']) == 5
+                    if index == 0:
+                        for field, value in ((3, 'edited-user'), (4, 'edited-password')):
+                            click_label(('TextField', field), tree)
+                            ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
+                            ink.run(['xdotool', 'type', '--clearmodifiers', value], env=p.env)
+                            p.expected_fields[field] = value
+                        account, tree = native_frame(p, 'account-edited')
+                        assert all(account['draft_matches'])
                     click_label(p.test_label, tree)
+                    time.sleep(.2)
                     assert service.count() == completed+1
                     stage['account_frame'] = str(shot(f'{index}-account'))
                     fields.click(p, (x+15, (y+b)//2))
