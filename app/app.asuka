@@ -723,7 +723,10 @@ component ConnectForm {
       disabled: connecting
       plain: true
       font: theme.uiFont()
-      bind text: url
+      // A prop binding only updates this form; the parent owns the connection
+      // draft, so forward native edits through the declared events.
+      text: url
+      on change(value) { emit urlChange(value) }
       placeholder: "https://hub.example.com"
       keyboard: .url
       width: 100%
@@ -739,7 +742,8 @@ component ConnectForm {
       disabled: connecting
       plain: true
       font: theme.uiFont()
-      bind text: token
+      text: token
+      on change(value) { emit tokenChange(value) }
       secure: true
       width: 100%
       minHeight: theme.hitMin()
