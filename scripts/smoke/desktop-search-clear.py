@@ -53,6 +53,10 @@ class Hub(fields.Hub):
 
 
 def screen(probe, wid, name):
+    # A hovered GTK outline can make OCR drop the Search action entirely.
+    # Keep captures and label pixel comparisons in the same neutral state.
+    ink.run(['xdotool', 'mousemove', '1250', '850'], env=probe.env)
+    time.sleep(.15)
     shot = probe.shot(wid, name)
     crop = shot.with_name(shot.stem + '-ocr.png')
     Image.open(shot).crop((0, 40, 390, 900)).resize((780, 1720)).save(crop)
@@ -72,7 +76,11 @@ def point(words, text):
     # Both the placeholder and "Clear search" contain Search. The action is
     # the topmost matching word on the right of the input row.
     if text == 'search':
-        matches = [w for w in matches if w['x'] > 240]
+        # The scope hint is below the input row and above Clear search. Never
+        # accept the latter as the action, even if OCR misses the real button.
+        hints = [w['y'] for w in words if w['text'] == 'searches']
+        assert hints, ('search scope hint missing', words)
+        matches = [w for w in matches if w['x'] > 240 and w['y'] < min(hints)]
         assert matches, words
         word = min(matches, key=lambda w: w['y'])
     else:
@@ -115,6 +123,7 @@ def capture(args, binary, phase, theme, code):
         assert 'search result sentinel' in text, text
         clear = point(words, 'clear')
         search = point(words, 'search')
+        print(f'{p.label} SECOND_SEARCH_POINT={search} CLEAR_POINT={clear}', flush=True)
         hub.state['hold'] = True
         fields.click(p, search)
         assert hub.state['entered'].wait(4), 'second search did not reach fixture'
