@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""M305: native reading position, live updates, find and terminal round trips.
+"""M308: native reading position, live updates, find and terminal round trips.
 
 Isolated HTTP/SSE fixture; GTK adjustment values and screenshots, no OCR.
 The preload only observes this test process's GTK widgets; no product hooks.
@@ -42,6 +42,7 @@ class Service(local.Fixture):
     def __init__(self):
         self.events = [dict(id=i, role='assistant', type='assistant_text', text=f'Anchor {i:02d}. History paragraph for careful reading.\n\nA second line keeps each message easy to distinguish.') for i in range(1, 41)]
         self.frames_out, self.requests, self.pending = [], [], ''
+        self.transcript_status = 200
         self.token = 'reading-fixture-token'
         super().__init__('success')
 
@@ -62,7 +63,9 @@ class Service(local.Fixture):
             return local.web.Response(text=body or ': ping\n\n', content_type='text/event-stream')
         if path.endswith('/agents'): body = dict(agents=[dict(name='fake', primary=True, send=False, terminal=True)])
         elif path.endswith('/sessions'): body = dict(sessions=[dict(id=x, agent='fake', title='Reading '+x.upper(), status='idle', message_count=40) for x in ('a','b')], count=2)
-        elif path.endswith('/transcript'): body = dict(events=self.events if '/a/' in path else getattr(self, 'other_events', self.events[:40]))
+        elif path.endswith('/transcript'):
+            if self.transcript_status != 200: return local.web.json_response(dict(error='reading unavailable'),status=self.transcript_status)
+            body = dict(events=self.events if '/a/' in path else getattr(self, 'other_events', self.events[:40]))
         elif path.endswith('/screen'): body = dict(text='Fixture terminal screen', lines=1, complete=True)
         elif path.endswith('/approvals'): body = dict(approvals=[])
         else: return local.web.json_response({}, status=404)
@@ -162,7 +165,7 @@ def capture(args, binary, phase, theme):
             return snap('history')
         def latest():
             pattern = re.escape(tr['newMessages']).replace(re.escape('{count}'),r'\d+')
-            label = next(json.loads(line[line.index(' \"')+1:]) for line in tree.splitlines() if ' Text ' in line and re.search(pattern,line))
+            label = next((json.loads(line[line.index(' \"')+1:]) for line in tree.splitlines() if ' Text ' in line and re.search(pattern,line)),tr['returnToLatest'])
             click(label); snap('latest')
         def edit(value):
             click(('TextField',0)); ink.run(['xdotool','key','--clearmodifiers','ctrl+a'],env=p.env)
@@ -178,17 +181,23 @@ def capture(args, binary, phase, theme):
             service.add(); time.sleep(.8); y,_,_=snap('arrival-'+str(n))
             if phase == 'after': assert abs(y-old)<3,(old,y)
         if phase == 'before':
-            assert y>old+100,(old,y); result.update(passed=True, reproduced_jump=True); return result
+            result.update(passed=True, initial_follow_fixed=abs(y-old)<3); return result
         assert tr['newMessages'].replace('{count}','3') in tree
         service.pending='Live fourth message'; service.emit('assistant_text',service.pending); time.sleep(.8); y,_,_=snap('live')
         assert abs(y-old)<3 and tr['newMessages'].replace('{count}','4') in tree
         service.events.append(dict(id=44,role='assistant',type='assistant_text',text=service.pending)); service.pending=''; service.emit('result'); time.sleep(.8)
         y,_,_=snap('settled'); assert abs(y-old)<3 and tr['newMessages'].replace('{count}','4') in tree
         latest(); y,upper,page=snap('following'); assert abs(y+page-upper)<3
+        for width,height in [(1100,860),(1280,1000)]:
+            ink.run(['xdotool','windowsize',wid,str(width),str(height)],env=p.env); time.sleep(.6)
+            y,upper,page=snap('resized-'+str(width)); assert abs(y+page-upper)<3,(y,upper,page)
+            assert tr['returnToLatest'] not in tree
         service.pending+='\n\nMore streamed text.'; service.emit('assistant_text','\n\nMore streamed text.'); time.sleep(.8)
         y,upper,page=snap('following-delta'); assert abs(y+page-upper)<3
         old,_,_=top(); click(tr['showTerminal']); snap('terminal'); click(tr['backToConversation']); y,_,_=snap('returned'); assert abs(y-old)<3,(old,y)
-        edit('anchor'); top(); match_y,_,_=snap('matching')
+        edit('anchor'); match_y,_,_=snap('matching')
+        click(tr['showTerminal']); snap('matching-terminal'); click(tr['backToConversation'])
+        y,_,_=snap('matching-returned'); assert abs(y-match_y)<3 and 'anchor' in tree,(match_y,y)
         service.add(); time.sleep(.8); y,_,_=snap('matching-arrival'); assert abs(y-match_y)<3,(match_y,y)
         click(tr['findClear']); y,_,_=snap('cleared-match'); assert abs(y-old)<3,(old,y)
         edit('absent'); service.add(); time.sleep(.8); snap('absent-arrival'); assert tr['findNothing'] in tree and 'Live fourth' not in tree
@@ -197,6 +206,27 @@ def capture(args, binary, phase, theme):
         service.pending=''; latest(); y,upper,page=snap('latest-again'); assert abs(y+page-upper)<3
         top(); click('Reading B'); time.sleep(.8); y,upper,page=snap('other-session')
         assert tr['returnToLatest'] not in tree and abs(y+page-upper)<3
+        top(); edit('absent'); service.transcript_status=503; click(tr['refreshTranscript']); time.sleep(.6)
+        snap('read-failed'); assert tr['failedTranscript'] in tree and '503' in tree and 'Anchor 01' not in tree
+        service.transcript_status=200; click(tr['refreshTranscript']); time.sleep(.6)
+        y,upper,page=snap('read-recovered')
+        assert abs(y+page-upper)<3 and tr['findNothing'] not in tree and tr['returnToLatest'] not in tree,(y,upper,page)
+        top(); edit('anchor')
+        replacement=Service()
+        replacement.events=[dict(e,text=e['text'].replace('Anchor','Replacement')) for e in replacement.events]
+        try:
+            click(tr['settingsTitle']); p.test_label=tr['done']; snap('replacement-settings')
+            for index,value in [(0,f'http://127.0.0.1:{replacement.port}'),(1,replacement.token)]:
+                click(('TextField',index)); ink.run(['xdotool','key','--clearmodifiers','ctrl+a'],env=p.env)
+                ink.run(['xdotool','type','--clearmodifiers',value],env=p.env); snap('replacement-field-'+str(index))
+            click(tr['saveLabel']); snap('replacement-saved'); click(tr['done']); p.test_label=tr['settingsTitle']; snap('replacement-applied')
+            click('Reading B'); time.sleep(.6); y,upper,page=snap('replacement-opened')
+            assert abs(y+page-upper)<3 and 'Replacement 40' in tree and 'Anchor 01' not in tree,(y,upper,page)
+            assert tr['returnToLatest'] not in tree and tr['findNothing'] not in tree
+            assert all(r['credential_matches'] for r in replacement.requests)
+            result['replacement_transcripts']=sum(r['path'].endswith('/transcript') for r in replacement.requests)
+            (p.out/(p.label+'-replacement-requests.json')).write_text(json.dumps(replacement.requests,indent=2))
+        finally: replacement.stop()
         assert all(r['credential_matches'] for r in service.requests)
         result['passed']=True
     except Exception as error:
