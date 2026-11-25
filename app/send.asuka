@@ -1058,23 +1058,29 @@ test "queue edits survive failure and source switching without implicit retries"
   expect(conversationInputs[1].draft == "B draft" && conversationInputs[1].status == "")
 }
 
-component SwitchingSendHarness(sender: async fn(Connection, SessionTarget, string, int) throws -> int) {
-  state selected = SessionTarget(id: "A", agent: "fake", title: "A")
-  ConversationOperations {}
-  Button("Switch target") { on press { selected = SessionTarget(id: "B", agent: "fake", title: "B") } }
-  for item in [selected] key item.id {
-    Composer(item) { windowManaged: true; connection: Connection(url: "http://127.0.0.1:1", token: "t"); sender: sender }
-  }
-}
-test "in-flight send survives the original composer's removal" {
+test "failed reply snapshot survives source changes, checks capability and preserves drafts" {
   conversationInputs = []
-  var destination = ""
-  let app = mount(SwitchingSendHarness((_, target, _, _) => { destination = target.id; await sleep(100ms); return 200 }))
-  app.type("A draft", into: tr.draftPlaceholder()); app.tap(tr.sendLabel())
-  await sleep(10ms)
-  app.tap("Switch target"); app.type("B draft", into: tr.draftPlaceholder())
+  let owner = conversationTarget(Connection(url: "http://127.0.0.1:1", token: "A"), SessionTarget(id: "same", agent: "fake", title: "Same"))
+  var calls = 0
+  let app = mount(QueueRecoveryHarness((connection, _, text, _) => {
+    expect(connection.token == "A" && text == "REQUEST_A")
+    calls += 1
+    await sleep(120ms)
+    throw Error("503 · original refusal")
+  }))
   await app.idle()
-  expect(destination == "A")
-  expect(conversationInputs[0].draft == "" && !conversationInputs[0].sending)
-  expect(conversationInputs[1].draft == "B draft" && conversationInputs[1].status == "")
+  app.type("REQUEST_A", into: tr.draftPlaceholder()); app.tap(tr.sendLabel()); await sleep(10ms)
+  app.type("DRAFT_B", into: tr.draftPlaceholder())
+  app.expect("REQUEST_A"); app.expect(tr.replyRequestPending())
+  app.tap("Other source"); app.type("OTHER_DRAFT", into: tr.draftPlaceholder()); await app.idle()
+  expect(inputFor(owner).replyFailed && calls == 1)
+  app.tap("Other source"); await app.idle()
+  app.expect(tr.sendFailed(reason: "503 · original refusal")); app.expect("REQUEST_A")
+  app.tap(tr.replyRetry()); await app.idle()
+  expect(calls == 1 && inputFor(owner).replyFailed) // Unreachable capability endpoint: zero extra writes.
+  expect(inputFor(owner).draft == "DRAFT_B" && inputFor(owner).replyText == "REQUEST_A")
+  app.tap(tr.replyDiscard()); await app.idle()
+  expect(!inputFor(owner).replyFailed && inputFor(owner).draft == "DRAFT_B")
+  app.tap("Other source"); await app.idle()
+  expect(conversationInputs[1].draft == "OTHER_DRAFT" && calls == 1)
 }
