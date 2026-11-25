@@ -709,6 +709,7 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
 component ConnectForm {
   prop url: string = ""
   prop token: string = ""
+  prop connecting: bool = false
   event urlChange(url: string)
   event tokenChange(token: string)
   event connect()
@@ -741,8 +742,9 @@ component ConnectForm {
       minHeight: theme.hitMin()
     }
     Text(tr.tokenHelp()) { font: theme.uiFont(); color: theme.palette.text2; lines: 2 }
-    icons.GlyphLabel(icons.refresh, tr.connect()) {
+    icons.GlyphLabel(icons.refresh, if connecting { tr.pending() } else { tr.connect() }) {
       prominent: true
+      disabled: connecting
       size: theme.glyph
       hit: theme.hitMin()
       on press { emit connect() }
@@ -1365,6 +1367,10 @@ component Roost {
   state herdrSocket = socketPath()
   let locals = sources.locals(hermesURL, hermesToken, herdrSocket)
   let page = load loader(connection)
+  let connecting = match page {
+    .pending => true
+    _ => false
+  }
   // Which runtime answered each adapter, from the hub (GET /api/v1/agents). A
   // hub that never answers leaves the channels unknown, and the list then says
   // no runtime word at all rather than filling one in.
@@ -1507,6 +1513,7 @@ component Roost {
   // One button, one meaning: the same address re-reads the hub, a new one
   // re-points the connection (and the load follows it).
   fn connect() {
+    if connecting { return }
     let next = Connection(url: draftURL.trim(), token: draftToken.trim())
     if next == connection {
       // Both halves of the list: the rows, and the requests that decide which of
@@ -1638,6 +1645,7 @@ component Roost {
               ConnectForm {
                 url: draftURL
                 token: draftToken
+                connecting: connecting
                 on urlChange(u) { draftURL = u }
                 on tokenChange(t) { draftToken = t }
                 on connect { connect() }
@@ -1664,6 +1672,7 @@ component Roost {
         ConnectForm {
           url: draftURL
           token: draftToken
+          connecting: connecting
           on urlChange(u) { draftURL = u }
           on tokenChange(t) { draftToken = t }
           on connect { connect() }
@@ -1672,8 +1681,9 @@ component Roost {
         // Keep refresh reachable when a populated compact list hides the hub
         // fields. The action retains ConnectForm's visible and accessible name
         // and its 48-point compact hit target.
-        icons.GlyphLabel(icons.refresh, tr.connect()) {
+        icons.GlyphLabel(icons.refresh, if connecting { tr.pending() } else { tr.connect() }) {
           prominent: true
+          disabled: connecting
           size: theme.glyph
           hit: theme.hitMin()
           on press { connect() }
