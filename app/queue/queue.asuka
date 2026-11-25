@@ -73,6 +73,18 @@ pub fn cancel(items: [string], i: int) -> [string] {
   return out
 }
 
+/// An acknowledged request owns only the head. The rest stays editable.
+pub fn cancelPending(items: [string], i: int, inFlight: bool) -> [string] {
+  if inFlight && i == 0 { return items }
+  return cancel(items, i)
+}
+
+/// Clearing pending messages never cancels a request already sent.
+pub fn clearPending(items: [string], inFlight: bool) -> [string] {
+  if inFlight && !items.isEmpty() { return [items[0]] }
+  return []
+}
+
 /// Whether the hub's sentence is the one that means "a turn is already running"
 /// — the refusal rule 4 turns into a queue instead of an error. Hermes says
 /// "hermes: a turn is already running in session …"; herdr-core says nothing of
