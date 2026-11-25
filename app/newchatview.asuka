@@ -60,54 +60,98 @@ fn channelNameAt(able: [newchat.AgentInfo], i: int) -> string {
   return able[i].name
 }
 
-component NewChatForm(channels: [AgentInfo], connection: Connection, primary: string = "") {
-  // One call, injected so `asuka test` can drive the form with no network
-  // (docs/ASUKA-V2.md §3).
-  prop starter: async fn(Connection, string, string, string, int) throws -> newchat.Created = startChat
-  // The conversation was created: the parent opens it and re-reads the list.
-  event started(target: SessionTarget)
-  state draft = ""
-  state where = ""
-  state sending = false
-  state status = ""
-  state ok = false
-  state picked = ""
-  // The channels this hub says can start a conversation, in the hub's order.
-  let able = newchat.starters(startersOf(channels))
-  // Which channel a press starts on: the person's pick, else the hub's primary,
-  // else the first that can (app/newchat `target`).
-  let on = newchat.target(startersOf(channels), picked, primary)
-
-  async fn start() {
-    if sending { return }
-    if !newchat.sendable(draft) { return }
-    if on.isEmpty() { return }
-    // Keep the opened target tied to the request even if channel props refresh.
-    let requestedAgent = on
-    sending = true
-    status = tr.newChatStarting()
-    ok = true
+// Connection identity includes credentials; accepted writes outlive their form.
+struct HubCreation {
+  connection: Connection
+  draft: string = ""
+  where: string = ""
+  picked: string = ""
+  sending: bool = false
+  status: string = ""
+  ok: bool = false
+  completed: int = 0
+  navigation: int = 0
+  target: SessionTarget = SessionTarget(id: "", agent: "", title: "")
+  starter: async fn(Connection, string, string, string, int) throws -> newchat.Created = startChat
+}
+state hubCreations: [HubCreation] = []
+state hubCreationNavigation = 0
+fn hubCreationFor(connection: Connection) -> HubCreation {
+  for item in hubCreations { if item.connection == connection { return item } }
+  return HubCreation(connection: connection)
+}
+fn saveHubCreation(next: HubCreation) {
+  var items: [HubCreation] = []
+  var found = false
+  for item in hubCreations {
+    if item.connection == next.connection { items.push(next); found = true }
+    else { items.push(item) }
+  }
+  if !found { items.push(next) }
+  hubCreations = items
+}
+component HubCreationOperation(connection: Connection) {
+  let input = hubCreationFor(connection)
+  task(input.sending) {
+    let request = input
+    if !request.sending { return }
+    var next = request
     do {
-      let made = try await starter(connection, requestedAgent, where, draft, 180000)
-      // The pane opens what it made: a list re-read would show the new row at
-      // the top and leave the person to guess which one it is. The title is the
-      // first message, which is what the hub titled the session with — the pane
-      // would otherwise say "Untitled session" about a conversation the list
-      // names.
-      let title = newchat.text(draft)
-      draft = ""
-      status = tr.newChatStarted()
-      ok = true
-      sending = false
-      emit started(target: SessionTarget(id: made.id, agent: requestedAgent, title: title))
-      return
+      let made = try await request.starter(request.connection, request.picked, request.where, request.draft, 180000)
+      next.target = SessionTarget(id: made.id, agent: request.picked, title: newchat.text(request.draft),
+                                  source: "hub", endpoint: request.connection.url, token: request.connection.token)
+      next.draft = ""
+      next.status = tr.localCreatedReady()
+      next.ok = true
+      next.completed = next.completed + 1
     } catch e {
-      // The draft stays: a refused start is not a reason to lose what was
-      // typed, and the 501 sentence says where to start it instead.
-      status = e.message
-      ok = false
+      next.status = e.message
+      next.ok = false
     }
-    sending = false
+    next.sending = false
+    saveHubCreation(next)
+  }
+}
+component HubCreationOperations {
+  for (index, item) in hubCreations.enumerated() key index { HubCreationOperation(item.connection) }
+}
+
+component NewChatForm(channels: [AgentInfo], connection: Connection, primary: string = "") {
+  prop windowManaged: bool = false
+  prop starter: async fn(Connection, string, string, string, int) throws -> newchat.Created = startChat
+  event started(target: SessionTarget)
+  if !windowManaged { HubCreationOperation(connection) }
+  let input = hubCreationFor(connection)
+  let draft = input.draft
+  let where = input.where
+  let sending = input.sending
+  let status = input.status
+  let ok = input.ok
+  let able = newchat.starters(startersOf(channels))
+  let on = newchat.target(startersOf(channels), input.picked, primary)
+  state observedConnection = peek(connection)
+  state observedCompleted = peek(input.completed)
+  task(connection, input.completed) {
+    if observedConnection != connection {
+      observedConnection = connection
+      observedCompleted = input.completed
+      return
+    }
+    if observedCompleted == input.completed { return }
+    observedCompleted = input.completed
+    if input.navigation == hubCreationNavigation { emit started(target: input.target) }
+  }
+  async fn start() {
+    var next = hubCreationFor(connection)
+    if next.sending || !newchat.sendable(next.draft) || on.isEmpty() { return }
+    next.picked = on
+    next.sending = true
+    next.status = tr.newChatStarting()
+    next.ok = true
+    next.target = SessionTarget(id: "", agent: "", title: "")
+    next.navigation = hubCreationNavigation
+    next.starter = starter
+    saveHubCreation(next)
   }
 
   // Nothing can start a conversation here: the form says why and draws no
@@ -159,7 +203,12 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
             selected: channelIndexOf(able, on)
             disabled: sending
             on change(i) {
-              if !sending { picked = channelNameAt(able, i) }
+              var next = hubCreationFor(connection)
+              if !next.sending {
+                next.picked = channelNameAt(able, i)
+                next.status = ""
+                saveHubCreation(next)
+              }
             }
           }
         }
@@ -168,7 +217,14 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
         style: theme.field
         plain: true
         font: theme.uiFont()
-        bind text: where
+        text: where
+        on change(value) {
+          var next = hubCreationFor(connection)
+          if next.sending { return }
+          next.where = value
+          next.status = ""
+          saveHubCreation(next)
+        }
         disabled: sending
         placeholder: tr.newChatWhere()
         grow: 1
@@ -180,13 +236,29 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
         plain: true
         // The first message is the conversation's first line: body copy.
         font: theme.bodyFont()
-        bind text: draft
+        text: draft
+        on change(value) {
+          var next = hubCreationFor(connection)
+          if next.sending { return }
+          next.draft = value
+          next.status = ""
+          saveHubCreation(next)
+        }
         disabled: sending
         placeholder: tr.newChatDraft()
         returnKey: .send
         width: 100%
         minHeight: theme.hitMin()
         on submit { await start() }
+      }
+      if !input.target.id.isEmpty() {
+        icons.GlyphLabel(icons.list, tr.localCreatedOpen()) {
+          tint: theme.palette.text2
+          textTint: theme.palette.text
+          hit: theme.hitMin()
+          on press { emit started(target: input.target) }
+        }
+        Text(input.target.title) { font: theme.uiFont(); color: theme.palette.text2; lines: 2 }
       }
       Row {
         width: 100%

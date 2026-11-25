@@ -972,7 +972,7 @@ component LocalSection(source: sources.Source, reading: bool = true) {
     if sources.caps(source.key).search && !deadSection(readYet, reason, rows.count()) {
       LocalSearchBox(source) {
         on open(t) { emit open(t) }
-        on showing(v) { searching = v }
+        on showing(v) { searching = v; if v { hubCreationNavigation = hubCreationNavigation + 1 } }
       }
     }
     // "New conversation" on *this* service, drawn where the source has its own
@@ -1294,7 +1294,7 @@ component SessionPane {
     if searchableChannels(hubAgents(channels)).count() > 0 {
       SessionSearch(connection, hubRows(page), search.channel(searchableChannels(hubAgents(channels)))) {
         on open(t) { emit open(t) }
-        on showing(v) { searching = v }
+        on showing(v) { searching = v; if v { hubCreationNavigation = hubCreationNavigation + 1 } }
       }
     }
     // "New conversation" sits with the list, under the heading, in both
@@ -1308,6 +1308,7 @@ component SessionPane {
     // not been asked (D0 rule 8 — a missing answer is not a no).
     if !searching && !hubAgents(channels).isEmpty() {
       NewChatForm(hubAgents(channels), connection, primaryChannel(hubAgents(channels))) {
+        windowManaged: true
         on started(t) { emit created(t) }
       }
     }
@@ -1638,6 +1639,8 @@ component Roost {
   task(selected, showSettings, locals) { localCreationNavigation = localCreationNavigation + 1 }
   ConversationOperations {}
   LocalCreationOperations {}
+  task(selected, showSettings, connection) { hubCreationNavigation = hubCreationNavigation + 1 }
+  HubCreationOperations {}
 
   Column {
     style: theme.window

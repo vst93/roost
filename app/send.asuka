@@ -328,7 +328,7 @@ pub async fn startChat(connection: Connection, agent: string, where: string, tex
     if e.message == "too_large" { throw Error(tr.large()) }
     if e.message == "timeout" { throw Error(tr.sendTimeout()) }
     if e.message == "cancelled" { throw Error(tr.sendCancelled()) }
-    throw Error(tr.network())
+    throw Error(tr.newChatFailed(reason: e.message))
   }
   let said = hubWords(response.body)
   if response.status == 201 || response.status == 200 {
@@ -336,6 +336,7 @@ pub async fn startChat(connection: Connection, agent: string, where: string, tex
     // the hub refuses that shape with 502, so a body like it is not a roost hub.
     return try newchat.created(response.body)
   }
+  if !said.isEmpty() { throw Error(tr.newChatFailed(reason: "{response.status} · {said}")) }
   if response.status == 401 { throw Error(tr.unauthorized()) }
   if response.status == 404 { throw Error(tr.sendMissing()) }
   if response.status == 501 { throw Error(tr.newChatUnsupported()) }
