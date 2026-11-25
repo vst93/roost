@@ -54,12 +54,14 @@ component LocalNewChat(source: sources.Source = sources.Source()) {
   state sending = false
   state status = ""
   state ok = false
+  state askFloor = 0
 
   async fn start() {
     if sending { return }
     // Rule 1: a blank first message is not a press, and the button is disabled
     // for the same reason — a 400 the window caused itself is not a sentence.
     if !newchat.sendable(draft) { return }
+    askFloor = localAskGeneration
     sending = true
     status = tr.newChatStarting()
     ok = true
@@ -124,6 +126,9 @@ component LocalNewChat(source: sources.Source = sources.Source()) {
       minHeight: theme.hitMin()
       on submit { await start() }
     }
+    if sending && localAskGeneration > askFloor && localAskOwner.endpoint == source.endpoint && localAskOwner.token == source.token {
+      LocalAskPanel(localAskOwner) {}
+    }
     Row {
       width: 100%
       align: .center
@@ -152,13 +157,18 @@ component LocalNewChat(source: sources.Source = sources.Source()) {
 /// (`app/sources`' `canSend` is the rule), and says so instead of opening a
 /// socket to an endpoint that does not speak this protocol.
 async fn startLocal(source: sources.Source, cwd: string, text: string) -> Started {
+  if turnBusy() { return Started(problem: tr.askBusy()) }
   if source.key != "hermes" { return Started(problem: tr.sendUnsupported()) }
   if source.endpoint.isEmpty() { return Started(problem: tr.localHermesOffline(url: "http://127.0.0.1:9119")) }
   // The mid-turn questions are wired the same way a reply's are: a first turn
   // that asks for an approval must be answerable, or the agent waits until the
   // budget runs out (app/localask, app/send's `sendTurn`).
-  let made = await createChat(source.endpoint, source.token, cwd, text, r => askBegin(r, SessionTarget(id: r.session_id, agent: "hermes", title: "", source: "hermes", endpoint: source.endpoint, token: source.token)))
-  askClear()
+  var generation = -1
+  let made = await createChat(source.endpoint, source.token, cwd, text, r => {
+    askBegin(r, SessionTarget(id: r.session_id, agent: "hermes", title: "", source: "hermes", endpoint: source.endpoint, token: source.token))
+    generation = localAskGeneration
+  })
+  askClearGeneration(generation)
   return made
 }
 

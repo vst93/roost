@@ -257,11 +257,15 @@ pub async fn sendTurn(connection: Connection, target: SessionTarget, text: strin
     // its approval / clarify / sudo on this very socket, and a window that did
     // not read those frames left the agent waiting until the budget ran out
     // (this round's bug, docs/M224-D2.md).
+    var generation = -1
     let turn = await submitTurn(target.endpoint, target.token, target.id, text,
-                                r => askBegin(r, conversationTarget(connection, target)), budget(timeoutMS))
+                                r => {
+                                  askBegin(r, conversationTarget(connection, target))
+                                  generation = localAskGeneration
+                                }, budget(timeoutMS))
     // The turn is over: a card left on screen would be a question nobody waits
     // for.
-    askClear(conversationTarget(connection, target))
+    askClearGeneration(generation)
     if !turn.problem.isEmpty() { throw Error(turn.problem) }
     return 200
   }

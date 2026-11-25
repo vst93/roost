@@ -800,6 +800,8 @@ pub async fn createChat(base: string, token: string, cwd: string, text: string,
                         onAsk: fn(approve.Request) -> void, budget: Duration = 180s) -> Started {
   if text.trim().isEmpty() { return Started(problem: tr.invalidTarget()) }
   if turnBusy() { return Started(problem: tr.askBusy()) }
+  turnRunning = true
+  defer { turnRunning = false }
   var ws: websocket.WebSocket? = none
   do {
     ws = try await websocket.connect(wsURL(base, token), timeout: 20s)
@@ -808,16 +810,14 @@ pub async fn createChat(base: string, token: string, cwd: string, text: string,
   }
   let socket = ws ?? return Started(problem: tr.network())
   turnSocket = socket
-  turnRunning = true
   defer { socket.close() }
-  defer { turnRunning = false }
   defer { turnSocket = none }
   var made = Started()
   var phase = "ready"
   let deadline = time.now(.utc).add(budget)
   do {
     for await m in socket.messages {
-      if time.now(.utc) > deadline { return Started(problem: tr.sendTimeout()) }
+      if time.now(.utc) > deadline { made.problem = tr.sendTimeout(); return made }
       var raw = ""
       match m {
         .text(t) => { raw = t }
@@ -858,7 +858,7 @@ pub async fn createChat(base: string, token: string, cwd: string, text: string,
         }
         continue
       }
-      if turnEnded(raw) { return made }
+      if turnEnded(raw) { made.problem = turnProblem(raw); return made }
     }
   } catch e {
     made.problem = tr.sendFailed(reason: e.message)
@@ -867,7 +867,7 @@ pub async fn createChat(base: string, token: string, cwd: string, text: string,
   // The socket closed before the turn ended: the conversation exists (the create
   // answered), and the window can still open it — so that is what is returned,
   // with the failure said rather than the id thrown away.
-  if made.id.isEmpty() { made.problem = tr.network() }
+  made.problem = tr.network()
   return made
 }
 
@@ -898,6 +898,8 @@ pub async fn submitTurn(base: string, token: string, session: string, text: stri
   // `turnSocket`): refusing is one sentence, and the window's composer already
   // stops a person from typing twice.
   if turnBusy() { return Turn(problem: tr.askBusy()) }
+  turnRunning = true
+  defer { turnRunning = false }
   var ws: websocket.WebSocket? = none
   do {
     ws = try await websocket.connect(wsURL(base, token), timeout: 20s)
@@ -906,17 +908,14 @@ pub async fn submitTurn(base: string, token: string, session: string, text: stri
   }
   let socket = ws ?? return Turn(problem: tr.network())
   turnSocket = socket
-  turnRunning = true
   defer { socket.close() }
   // The turn is over however it ends — an answer, a refusal, a closed socket,
   // the budget running out — and a socket left here would answer a request of a
   // turn that is gone.
-  defer { turnRunning = false }
   defer { turnSocket = none }
   var out = Turn()
   var runtime = ""
   var phase = "ready"
-  var submitted = false
   let deadline = time.now(.utc).add(budget)
   do {
     for await m in socket.messages {
@@ -943,7 +942,6 @@ pub async fn submitTurn(base: string, token: string, session: string, text: stri
         if runtime.isEmpty() { out.problem = tr.invalidTarget(); return out }
         try await socket.send(promptFrame(id: "roost-3", session: runtime, text: text))
         phase = "turn"
-        submitted = true
         continue
       }
       // phase == "turn": the gateway's events for this session, until its own
@@ -972,6 +970,7 @@ pub async fn submitTurn(base: string, token: string, session: string, text: stri
         continue
       }
       if turnEnded(raw) {
+        out.problem = turnProblem(raw)
         out.text = turnText(raw)
         return out
       }
@@ -982,7 +981,7 @@ pub async fn submitTurn(base: string, token: string, session: string, text: stri
     out.problem = tr.sendFailed(reason: e.message)
     return out
   }
-  if !submitted { out.problem = tr.network() }
+  out.problem = tr.network()
   return out
 }
 
@@ -993,6 +992,16 @@ pub fn turnText(frame: string) -> string {
   var f = EndFrame()
   do { f = try json.decode<EndFrame>(frame) } catch { return "" }
   return f.params?.payload?.text ?? ""
+}
+
+fn turnProblem(frame: string) -> string {
+  var f = EndFrame()
+  do { f = try json.decode<EndFrame>(frame) } catch { return tr.invalidData() }
+  let kind = f.params?.type ?? ""
+  if kind == "turn.failed" || kind == "prompt.failed" {
+    return tr.sendFailed(reason: f.params?.payload?.message ?? kind)
+  }
+  return ""
 }
 
 struct EndFrame {
@@ -1006,6 +1015,7 @@ struct EndParams {
 }
 
 struct EndPayload {
+  message: string? = none
   text: string? = none
 }
 

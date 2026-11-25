@@ -146,7 +146,7 @@ struct PendingAnswer {
   sending: bool = false
   done: bool = false
   problem: string = ""
-  responder: async fn(string, string) throws -> int = askChoice
+  responder: async fn(string, string) throws -> int = (id, body) => try await askChoice(id, body)
 }
 state pendingAnswers: [PendingAnswer] = []
 fn answerKey(owner: SessionTarget, id: string) -> string = json.encode(owner) + id
@@ -182,7 +182,7 @@ component AnswerOperation(key: string) {
     } catch e { request.problem = e.message }
     request.sending = false
     request.body = ""
-    request.responder = askChoice
+    request.responder = (id, body) => try await askChoice(id, body)
     saveAnswer(request)
   }
 }
@@ -447,7 +447,8 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
   event answered()
   prop owner: SessionTarget = conversationTarget(connection, SessionTarget(id: request.session_id, agent: "", title: ""))
   prop windowManaged: bool = false
-  let operationKey = answerKey(owner, request.request_id)
+  prop operationSuffix: string = ""
+  let operationKey = answerKey(owner, request.request_id) + operationSuffix
   if !windowManaged { AnswerOperation(operationKey) }
   let operation = answerState(operationKey)
   let progress = approve.Progress(sending: if operation.sending { operation.label } else { "" },

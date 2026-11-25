@@ -8,6 +8,8 @@
 
 **M300-V43：本地新建首轮→待答→继续对话闭环。**
 
+本轮进行中：已实现表单待答入口、busy 保留、回答代次隔离与断线反馈；验收后移入历史。
+
 - [ ] 新建的首轮在 approval/clarify/value 上阻塞时直接展示该创建操作的待答，首轮未返回也可显式回答；验收为真窗口三种卡片与 WebSocket request id/回答体账本，避免等待超时才出现新会话；`app/localnewchat.asuka`、`app/localask.asuka`、`scripts/smoke/desktop-local-newchat-pending.py`。
 - [ ] 已有本地 turn 待答时点击新建，busy 拒绝保留原卡片、草稿与 socket，不被无条件 askClear 清掉；验收为零新建帧、原请求仍能回答并继续原 turn；`app/localnewchat.asuka`、`app/localhermes.asuka`、同上探针。
 - [ ] 本地回答冻结原 socket/连接与提问代次，旧请求成功或失败不能撤下新提问（含重复 request id）；验收为两条受控 WS 与延迟回答，零跨 socket 帧且新卡片/输入保留；`app/localask.asuka`、`app/localhermes.asuka`、同上探针。

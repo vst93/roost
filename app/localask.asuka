@@ -28,12 +28,14 @@ import ./approve
 /// pending map draws (`ApprovalCard` in app/approvals.asuka). `none` when the
 /// agent is not waiting on this window.
 state localAsk: approve.Request? = none
+state localAskGeneration = 0
 state localAskOwner = SessionTarget(id: "", agent: "", title: "")
 
 /// A request arrived on the turn's socket. Called by `submitTurn`'s `onAsk`
 /// (app/send.asuka wires it), so the card is on screen while the agent waits
 /// rather than after the turn has already timed out.
 pub fn askBegin(r: approve.Request, owner: SessionTarget = SessionTarget(id: "", agent: "", title: "")) {
+  localAskGeneration = localAskGeneration + 1
   localAskOwner = owner
   localAsk = r
 }
@@ -41,25 +43,29 @@ pub fn askBegin(r: approve.Request, owner: SessionTarget = SessionTarget(id: "",
 /// The turn is over — answered, refused, closed, or out of budget. A card left
 /// on screen after that would be a question nobody is waiting for.
 pub fn askClear(owner: SessionTarget? = none) {
-  if owner == none || owner == localAskOwner { localAsk = none }
+  if owner == none || owner == localAskOwner { localAsk = none; localAskGeneration = localAskGeneration + 1 }
 }
 
 /// One of the service's own labels for an approval.
-pub async fn askChoice(id: string, label: string) throws -> int {
+pub async fn askChoice(id: string, label: string, generation: int = -1) throws -> int {
   let body = json.encode(ChoiceBody(choice: label))
+  let expected = if generation < 0 { localAskGeneration } else { generation }
+  if expected != localAskGeneration || localAsk?.request_id != id { throw Error(tr.askGone()) }
   let code = try await answerAsk(id, body)
-  submitAnswered(id)
+  if expected == localAskGeneration { submitAnswered(id) }
   return code
 }
 
 /// A clarify's `{qid: text}` map, already encoded by `approve.answerBody`: the
 /// route wants it under `answers`, and wrapping it here (rather than at every
 /// call site) is what keeps the two bodies apart.
-pub async fn askAnswers(id: string, answers: string) throws -> int {
+pub async fn askAnswers(id: string, answers: string, generation: int = -1) throws -> int {
   let quoted = if answers.trim().isEmpty() { "\{}" } else { answers.trim() }
   let body = r#"{"answers":"# + quoted + "}"
+  let expected = if generation < 0 { localAskGeneration } else { generation }
+  if expected != localAskGeneration || localAsk?.request_id != id { throw Error(tr.askGone()) }
   let code = try await answerAsk(id, body)
-  submitAnswered(id)
+  if expected == localAskGeneration { submitAnswered(id) }
   return code
 }
 
@@ -67,10 +73,12 @@ pub async fn askAnswers(id: string, answers: string) throws -> int {
 /// compares what it receives with what it stored, so trimming would be this
 /// window changing a password (`approve.valueSendable` only trims to test for
 /// emptiness).
-pub async fn askValue(id: string, text: string) throws -> int {
+pub async fn askValue(id: string, text: string, generation: int = -1) throws -> int {
   let body = json.encode(ValueBody(value: text))
+  let expected = if generation < 0 { localAskGeneration } else { generation }
+  if expected != localAskGeneration || localAsk?.request_id != id { throw Error(tr.askGone()) }
   let code = try await answerAsk(id, body)
-  submitAnswered(id)
+  if expected == localAskGeneration { submitAnswered(id) }
   return code
 }
 
@@ -82,6 +90,28 @@ pub async fn askValue(id: string, text: string) throws -> int {
 fn submitAnswered(id: string) {
   if let r = localAsk {
     if r.request_id == id { localAsk = none }
+  }
+}
+
+pub fn askClearGeneration(generation: int) {
+  if generation == localAskGeneration { askClear() }
+}
+
+// A fresh key also separates answer progress and text fields when ids repeat.
+component LocalAskPanel(owner: SessionTarget) {
+  if let live = localAsk {
+    if owner == localAskOwner {
+      for generation in [localAskGeneration] key generation {
+        ApprovalCard(Connection(url: owner.endpoint, token: owner.token), live) {
+          owner: owner
+          operationSuffix: "local:{generation}"
+          windowManaged: true
+          answerer: (_, id, label) => try await askChoice(id, label, generation)
+          clarifier: (_, id, body) => try await askAnswers(id, body, generation)
+          replier: (_, id, value) => try await askValue(id, value, generation)
+        }
+      }
+    }
   }
 }
 
