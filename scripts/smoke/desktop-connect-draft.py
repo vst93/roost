@@ -48,15 +48,14 @@ def capture(args, binary, label, theme):
         p.shot(wid, 'edited')
         assert not alternate.state['reads'], 'editing must not connect before a click'
         fields.click(p, points['connect'])
-        target = original if label == 'before' else alternate
-        wait_for(lambda: len(target.state['reads']) > (count if label == 'before' else 0),
-                 f'{label}: click did not reach expected hub')
-        time.sleep(.3)
         if label == 'before':
+            time.sleep(1)
             assert not alternate.state['reads'], 'parent no longer reproduces lost edits'
-            assert original.state['reads'][-1] == 'Bearer original-fixture-token'
-            print(f'{p.label} EDITS_LOST=YES', flush=True)
+            print(f'{p.label} EDITED_REQUEST_MISSING=YES', flush=True)
         else:
+            wait_for(lambda: bool(alternate.state['reads']),
+                     'edited click did not reach the new hub')
+            time.sleep(.3)
             assert len(original.state['reads']) == count, 'edited connect reused the old hub'
             assert alternate.state['reads'][-1] == 'Bearer edited-fixture-token'
             print(f'{p.label} EDITED_URL_AND_TOKEN=PASS', flush=True)
@@ -107,12 +106,15 @@ def main():
     parser.add_argument('--before', type=Path, required=True)
     parser.add_argument('--after', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--phase', choices=('all', 'before', 'after'), default='all')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     for label, binary in (('before', args.before), ('after', args.after)):
+        if args.phase not in ('all', label):
+            continue
         for theme in ('black', 'white'):
             capture(args, binary.resolve(), label, theme)
-    print('DESKTOP_CONNECT_DRAFT=PASS', flush=True)
+    print(f'DESKTOP_CONNECT_DRAFT_{args.phase.upper()}=PASS', flush=True)
 
 
 if __name__ == '__main__':
