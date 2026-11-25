@@ -8,7 +8,7 @@
 
 **M280-V23：本地新建会话等待时锁定首条消息与工作目录。**
 
-本轮执行中：两字段复用 `disabled: sending`，功能先提交推送；原生对照证据与下一项在收尾更新，见 M280-V23。
+本轮执行中：两字段复用 `disabled: sending`，功能 `15948a7` 已推送；Go build/vet/test 通过，隔离原生探针 `scripts/smoke/desktop-local-newchat-pending.py` 已落地，原生对照证据与下一项在收尾更新，见 M280-V23。
 
 - 可量缺陷：`app/localnewchat.asuka` 的两处 TextField 均缺少 `disabled: sending`，等待期间仍可编辑；成功回调从当前 `draft` 取标题并清空它，可能覆盖等待中新写的草稿、使标题与已发送消息不同。代码事实已确认，等待中真窗口改写读数待下一轮量化。
 - 范围：仅为本地 `LocalNewChat` 两字段复用 sending 禁用状态；保留既有 Start 保护、请求协议、失败草稿与独立来源。不改 hub 新建表单，不启动真实 agent。

@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""V23: compare LocalNewChat input locking in real GTK windows.
+
+Only a loopback HTTP/WebSocket fixture is used; no agent is started. Requires
+Python aiohttp/Pillow, Xvfb, openbox, xdotool, ImageMagick and tesseract.
+"""
+import argparse
+import asyncio
+import csv
+from importlib import import_module
+import io
+import json
+from pathlib import Path
+import threading
+import time
+
+from aiohttp import web
+from PIL import Image, ImageChops
+
+fields = import_module('desktop-connect-fields')
+ink, column = fields.ink, fields.column
+FIRST, WHERE = 'Release notes', '/tmp/release'
+EDIT, MOVED = 'Changed draft', '/tmp/changed'
+STORED, RUNTIME = 'pending-fixture-session', 'fixture-runtime'
+
+
+class Fixture:
+    def __init__(self, outcome):
+        self.outcome = outcome
+        self.frames, self.reads = [], []
+        self.entered, self.release, self.ready = (threading.Event() for _ in range(3))
+        self.created = False
+        self.loop = asyncio.new_event_loop()
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+        assert self.ready.wait(5), 'fixture did not start'
+
+    def serve(self):
+        asyncio.set_event_loop(self.loop)
+        app = web.Application()
+        app.router.add_get('/api/ws', self.websocket)
+        app.router.add_get('/{path:.*}', self.get)
+        self.runner = web.AppRunner(app)
+
+        async def start():
+            await self.runner.setup()
+            site = web.TCPSite(self.runner, '127.0.0.1', 0)
+            await site.start()
+            self.port = site._server.sockets[0].getsockname()[1]
+            self.ready.set()
+
+        self.loop.run_until_complete(start())
+        self.loop.run_forever()
+        self.loop.close()
+
+    async def websocket(self, request):
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        await ws.send_json({'jsonrpc': '2.0', 'method': 'gateway.ready', 'params': {}})
+        async for message in ws:
+            if message.type != web.WSMsgType.TEXT:
+                continue
+            frame = json.loads(message.data)
+            self.frames.append(frame)
+            reply = {'jsonrpc': '2.0', 'id': frame['id'], 'result': {}}
+            if frame['method'] == 'session.create':
+                self.entered.set()
+                if not await asyncio.to_thread(self.release.wait, 45):
+                    await ws.close()
+                    break
+                if self.outcome == 'failure':
+                    reply.pop('result')
+                    reply['error'] = {'code': -32000, 'message': 'Fixture refused creation'}
+                else:
+                    self.created = True
+                    reply['result'] = {'session_id': RUNTIME, 'stored_session_id': STORED}
+            await ws.send_json(reply)
+            if frame['method'] == 'prompt.submit':
+                await ws.send_json({'jsonrpc': '2.0', 'method': 'event',
+                                    'params': {'type': 'message.complete', 'session_id': RUNTIME}})
+        return ws
+
+    async def get(self, request):
+        self.reads.append(request.path)
+        if request.path == '/api/sessions':
+            rows = [dict(id=STORED, title=FIRST, message_count=2)] if self.created else []
+            return web.json_response({'sessions': rows, 'total': len(rows)})
+        if request.path == f'/api/sessions/{STORED}/messages':
+            return web.json_response({'session_id': STORED, 'messages': [
+                {'id': 1, 'role': 'user', 'content': FIRST},
+                {'id': 2, 'role': 'assistant', 'content': 'Fixture reply complete'}]})
+        return web.json_response({}, status=404)
+
+    def stop(self):
+        self.release.set()
+        asyncio.run_coroutine_threadsafe(self.runner.cleanup(), self.loop).result(timeout=10)
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(timeout=5)
+
+
+def ocr(path, rect=None):
+    image = Image.open(path)
+    left, top, right, bottom = rect or (0, 0, image.width, image.height)
+    crop = path.with_name(path.stem + f'-ocr-{left}-{top}.png')
+    image.crop((left, top, right, bottom)).resize(((right-left)*3, (bottom-top)*3)).save(crop)
+    raw = ink.run(['tesseract', str(crop), 'stdout', '--psm', '11', 'tsv']).stdout
+    crop.with_suffix('.tsv').write_text(raw)
+    words = []
+    for row in csv.DictReader(io.StringIO(raw), delimiter='\t', quoting=csv.QUOTE_NONE):
+        if row['text'].strip():
+            words.append(dict(text=row['text'].lower(),
+                              x=left+(int(row['left'])+int(row['width'])/2)/3,
+                              y=top+(int(row['top'])+int(row['height'])/2)/3))
+    text = ' '.join(w['text'] for w in words)
+    crop.with_suffix('.txt').write_text(text)
+    return words, text
+
+
+def screen(probe, wid, name):
+    ink.run(['xdotool', 'mousemove', '1250', '850'], env=probe.env)
+    time.sleep(.15)
+    shot = probe.shot(wid, name)
+    assert Image.open(shot).size == (1280, 900)
+    return shot
+
+
+def point(words, needle):
+    matches = [w for w in words if w['text'].strip('.,:;') == needle]
+    assert matches, f'{needle} absent: {words}'
+    word = matches[0]
+    return word['x'], word['y']
+
+
+def type_into(probe, pos, text):
+    fields.click(probe, pos)
+    ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=probe.env)
+    ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '1', text], env=probe.env)
+
+
+def field_text(shot, pos):
+    y = round(pos[1])
+    return ocr(shot, (24, y-15, 350, y+15))[1]
+
+
+def capture(args, phase, binary, theme, outcome):
+    service = Fixture(outcome)
+    p = ink.Probe(args.output, f'{phase}-{theme}-{outcome}', binary)
+    for key in list(p.env):
+        if key.startswith('ROOST_'):
+            p.env.pop(key)
+    cfg = p.write_settings(theme)
+    doc = json.loads(cfg.read_text())
+    doc.update(hermes={'url': f'http://127.0.0.1:{service.port}', 'token': ''},
+               hub={'url': '', 'token': ''})
+    cfg.write_text(json.dumps(doc))
+    p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent-herdr.sock'), DISPLAY=column.free_display())
+    try:
+        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x1000x24'], 'xvfb')
+        time.sleep(1)
+        p.start(['openbox'], 'openbox')
+        time.sleep(.5)
+        process = p.start([str(binary)], 'window')
+        wid = p.wait_window(process, args.output/(p.label+'-window.log'))
+        empty = screen(p, wid, 'empty')
+        words, _ = ocr(empty, (0, 40, 390, 900))
+        where, draft = point(words, 'directory'), point(words, 'message')
+        type_into(p, where, WHERE)
+        type_into(p, draft, FIRST)
+        # Remove field focus so the visual comparison excludes a caret/selection.
+        fields.click(p, (365, draft[1]))
+        ready = screen(p, wid, 'ready')
+        words, _ = ocr(ready, (0, 40, 390, 900))
+        start = point(words, 'start')
+        assert WHERE in field_text(ready, where)
+        assert FIRST.lower() in field_text(ready, draft)
+        fields.click(p, start)
+        assert service.entered.wait(4), 'create did not reach WebSocket fixture'
+        pending = screen(p, wid, 'pending')
+        changed = {}
+        for name, pos in [('where', where), ('draft', draft)]:
+            y = round(pos[1])
+            rect = (30, y-12, 250, y+12)
+            diff = ImageChops.difference(Image.open(ready).crop(rect), Image.open(pending).crop(rect))
+            changed[name] = sum(pixel != (0, 0, 0) for pixel in diff.convert('RGB').getdata())
+        type_into(p, where, MOVED)
+        type_into(p, draft, EDIT)
+        # Enter from the field plus repeated Start clicks must not issue another create.
+        ink.run(['xdotool', 'key', '--clearmodifiers', 'Return', 'Tab', 'ctrl+a'], env=p.env)
+        ink.run(['xdotool', 'type', '--clearmodifiers', 'Keyboard edit'], env=p.env)
+        fields.click(p, start)
+        fields.click(p, start)
+        attempted = screen(p, wid, 'attempted-edit')
+        expected_where, expected_draft = (MOVED, EDIT) if phase == 'before' else (WHERE, FIRST)
+        assert expected_where in field_text(attempted, where), field_text(attempted, where)
+        assert expected_draft.lower() in field_text(attempted, draft), field_text(attempted, draft)
+        if phase == 'after':
+            assert all(value > 0 for value in changed.values()), changed
+        print(f'{p.label} INPUT_CHANGED_PIXELS={changed} PENDING_EDITS={"BLOCKED" if phase == "after" else "REPRODUCED"}', flush=True)
+        service.release.set()
+        time.sleep(1)
+        completed = screen(p, wid, 'completed')
+        _, sidebar = ocr(completed, (0, 40, 390, 900))
+        if outcome == 'failure':
+            assert 'fixture refused creation' in sidebar, sidebar
+            assert WHERE in field_text(completed, where)
+            assert FIRST.lower() in field_text(completed, draft)
+            type_into(p, where, MOVED)
+            type_into(p, draft, EDIT)
+            edited = screen(p, wid, 'editing-restored')
+            assert MOVED in field_text(edited, where)
+            assert EDIT.lower() in field_text(edited, draft)
+            print(f'{p.label} FAILURE_DRAFT_PRESERVED_AND_EDITING_RESTORED=PASS', flush=True)
+        else:
+            _, transcript = ocr(completed, (390, 40, 1280, 900))
+            assert 'fixture reply complete' in transcript, transcript
+            assert f'/api/sessions/{STORED}/messages' in service.reads, service.reads
+            if phase == 'after':
+                assert FIRST.lower() in transcript and EDIT.lower() not in transcript, transcript
+            print(f'{p.label} OPENED_SESSION={STORED}', flush=True)
+        creates = [f for f in service.frames if f['method'] == 'session.create']
+        prompts = [f for f in service.frames if f['method'] == 'prompt.submit']
+        assert len(creates) == 1 and creates[0]['params']['cwd'] == WHERE, creates
+        if outcome == 'success':
+            assert len(prompts) == 1 and prompts[0]['params'] == {'session_id': RUNTIME, 'text': FIRST}, prompts
+        else:
+            assert not prompts, prompts
+        print(f'{p.label} CREATE_REQUESTS={len(creates)} PROMPT_REQUESTS={len(prompts)}', flush=True)
+    finally:
+        service.release.set()
+        p.stop()
+        service.stop()
+        (args.output/(p.label+'-requests.json')).write_text(json.dumps(
+            {'frames': service.frames, 'reads': service.reads}, indent=2))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--binary', type=Path, required=True)
+    parser.add_argument('--before', type=Path, required=True)
+    parser.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
+    for phase, binary in [('before', args.before), ('after', args.binary)]:
+        for theme in ('black', 'white'):
+            for outcome in (('success',) if phase == 'before' else ('success', 'failure')):
+                capture(args, phase, binary.resolve(), theme, outcome)
+        print(f'DESKTOP_LOCAL_NEWCHAT_PENDING_{phase.upper()}=PASS', flush=True)
+
+
+if __name__ == '__main__':
+    main()
