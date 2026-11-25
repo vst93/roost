@@ -104,6 +104,9 @@ component TerminalView(connection: Connection, target: SessionTarget) {
     failures = 0
     paused = false
     copied = false
+    reading = false
+    explicitRead = false
+    followEpoch = followEpoch + 1
   }
   // One read, injected so the tests run without a hub (`asuka test` has no
   // network, docs/ASUKA-V2.md §3).
@@ -145,6 +148,11 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   // read one line of it should not have to close the view to keep it still.
   state paused = false
   state copied = false
+  // Refresh and polling share one in-flight read; pausing invalidates only
+  // automatic results, without cancelling the transport or starting a second.
+  state reading = false
+  state explicitRead = false
+  state followEpoch = 0
   // What has been typed into the pane but not sent, and what the last keystroke
   // call said. The draft is kept on failure for the same reason the composer's
   // is: a line a person typed is theirs, and losing it to a dropped connection
@@ -159,6 +167,13 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   // person away from the line of scrollback they were reading, and reading back
   // is a thing a terminal view exists for.
   state scrolls = 0
+
+  fn requestRead(explicit: bool) {
+    if reading { return }
+    reading = true
+    explicitRead = explicit
+    reloads = reloads + 1
+  }
 
   // One keystroke call: `text` and `keys` land together, which is the runtime's
   // own shape (herdr `pane.send_input`), so a line and its Enter cannot arrive
@@ -181,6 +196,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
       shown = input.screen
       failures = 0
       readError = ""
+      copied = false
       scrolls = scrolls + 1
     }
   }
@@ -192,28 +208,36 @@ component TerminalView(connection: Connection, target: SessionTarget) {
     var n = 0
     while n < terminal.settleReads {
       await sleep(terminal.settleMS * 1ms)
-      if requested != owner || version != generation || completed != input.completed { return }
-      reloads = reloads + 1
+      if requested != owner || version != generation || completed != input.completed || paused { return }
+      requestRead(false)
       n = n + 1
     }
   }
 
-  // The read. `reloads` is bumped by the poll below and by the Refresh button,
-  // so there is exactly one read path and one place a failure is recorded.
-  task(owner, reloads, input.completed) {
+  // Only an idle reader can bump reloads. Polling and settling never cancel
+  // a slow request; its owner and pause epoch decide whether it may be shown.
+  task(owner, reloads) {
     let requested = owner
     let version = generation
     let refresh = reloads
     let completed = input.completed
+    let epoch = followEpoch
+    let explicit = explicitRead
     let reader = read
+    reading = true
     do {
       let answer = try await reader(requested.endpoint, requested.token, requested.agent, requested.id, 0)
-      if requested != owner || version != generation || refresh != reloads || completed != input.completed { return }
+      if requested != owner || version != generation || refresh != reloads { return }
+      reading = false
+      if completed != input.completed || (!explicit && epoch != followEpoch) { return }
+      if shown != answer || failures > 0 { copied = false }
       shown = answer
       readError = ""
       failures = 0
     } catch e {
-      if requested != owner || version != generation || refresh != reloads || completed != input.completed { return }
+      if requested != owner || version != generation || refresh != reloads { return }
+      reading = false
+      if completed != input.completed || (!explicit && epoch != followEpoch) { return }
       // A screen that was there a moment ago is still the last thing the
       // program painted, so a failed *re-read* keeps it and says so in the
       // caption instead of blanking the view. Only a failure with nothing on
@@ -233,7 +257,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
     while interval > 0 && !paused {
       await sleep(interval * 1ms)
       if requested != owner || version != generation || paused { return }
-      reloads = reloads + 1
+      requestRead(false)
     }
   }
 
@@ -250,7 +274,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   let status = terminal.follow(paused, failures)
   let statusWord = match status {
     .live => tr.terminalLive()
-    .paused => tr.terminalPaused()
+    .paused => if failures > 0 { tr.terminalPaused() + " · " + tr.terminalStale() } else { tr.terminalPaused() }
     .stale => tr.terminalStale()
   }
 
@@ -300,16 +324,18 @@ component TerminalView(connection: Connection, target: SessionTarget) {
         textTint: theme.palette.text
         on press {
           paused = !paused
+          if paused { followEpoch = followEpoch + 1 }
           // One read on the way out, so the screen a person froze is the one
           // they resume from rather than one two seconds old.
-          if !paused { reloads = reloads + 1 }
+          if !paused { requestRead(false) }
         }
       }
       icons.GlyphLabel(icons.refresh, tr.refreshTerminal()) {
         hit: theme.hitMin()
         tint: theme.palette.text2
         textTint: theme.palette.text
-        on press { reloads = reloads + 1 }
+        pending: if reading { tr.terminalLoading() } else { "" }
+        on press { requestRead(true) }
       }
       // Copy takes the text as read, caveat and all: a person pasting a screen
       // into a bug report needs the bytes the program drew, not a re-render.
@@ -317,10 +343,13 @@ component TerminalView(connection: Connection, target: SessionTarget) {
         hit: theme.hitMin()
         tint: theme.palette.text2
         textTint: theme.palette.text
+        disabled: shown == none || drawn.text.isEmpty()
         on press {
           if let s = shown {
-            device.copy(s.text)
-            copied = true
+            if !s.text.isEmpty() {
+              device.copy(s.text)
+              copied = true
+            }
           }
         }
       }
@@ -379,7 +408,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
                    tr.terminalCaption(lines: "{drawn.lines}") + " · " + statusWord
                  } else {
                    tr.terminalCaptionShort() + " · " + statusWord
-                 }) {
+                 } + if reading { " · " + tr.terminalLoading() } else { "" }) {
               color: theme.palette.text2
               font: theme.uiFont()
               lines: 1
