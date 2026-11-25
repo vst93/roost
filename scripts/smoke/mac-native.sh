@@ -119,7 +119,21 @@ PY
 		problems+=("asuka native check: $(echo "$out" | head -3 | tr '\n' ' ')")
 	fi
 
-	# 5. store only: the Swift writes the same file the C does. On macOS only the
+	# 5. the hand-written Swift really satisfies the protocol the generator wrote.
+	#
+	# This is the hole docs/M264-R4-spec.md was written about. Steps 1-4 are
+	# structural facts about the tree: the manifest is there, swift/ has a file,
+	# the @objc name matches, nothing is stale. None of them reads a signature,
+	# and CI's `swiftc -parse` is a syntax pass rather than a type check. So
+	# deleting `func search(...)` from app/net/swift/Net.swift, or changing
+	# `lines: Int` to `lines: Int32`, left this gate at PASS while macOS would
+	# refuse to compile the class (it stops conforming to Transport) — the same
+	# "green gate, broken mac bundle" as the original complaint, one layer down.
+	if ! out=$(python3 "$repo/scripts/smoke/swift-conformance.py" "$dir" 2>&1); then
+		problems+=("$(echo "$out" | sed -n 's/^  - //p' | head -3 | tr '\n' ' ')")
+	fi
+
+	# 6. store only: the Swift writes the same file the C does. On macOS only the
 	# Swift runs, so a path that drifted from the C's __APPLE__ branch would move
 	# the settings file away from where roostd reads it — the original complaint,
 	# one layer down. Both sides spell the suffix literally on purpose (see the

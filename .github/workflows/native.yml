@@ -96,6 +96,17 @@ jobs:
           python3 scripts/smoke/store-manifest.py --pkg sock /tmp/sock-package.json 2>&1 | tee -a native-macos.log
           swiftc -parse app/sock/swift/Sock.swift app/sock/swift/Sock.asuka.swift 2>&1 | tee -a native-macos.log
           echo "SOCK_SWIFT_PARSE=PASS" | tee -a native-macos.log
+      # The three packages' Swift implements the protocols the generator wrote
+      # (docs/M264-R4-spec.md). Everything above asks structural questions about
+      # the tree, and `swiftc -parse` is a syntax pass, not a type check: none of
+      # them reads a signature. Deleting a required method, or changing one
+      # parameter's type, leaves a class that macOS refuses to compile while
+      # every step above stays green — the same "green gate, broken mac bundle"
+      # as the complaint that started this line of work.
+      - name: Each package's Swift implements its protocol
+        run: |
+          set -o pipefail
+          python3 scripts/smoke/swift-conformance.py 2>&1 | tee -a native-macos.log
       - name: Save with native macOS C and read with roostd's Go loader
         run: |
           set -o pipefail
