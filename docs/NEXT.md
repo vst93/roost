@@ -6,21 +6,21 @@
 
 ## 下一项
 
-**M292-V35：设置页 Hermes Test 等待与失败恢复。**
-
-本轮已实现 pending 双层防重与 HTTP 状态保留；真窗口矩阵待验，见 M292-V35。
-
-- [ ] Hermes Test 等待中鼠标连点仅一次请求；验收为等待反馈与独立 Hermes 请求账本；`app/views/settings.asuka`、`scripts/smoke/desktop-settings-probe.py`。
-- [ ] 等待键盘激活不重入，完成后保留可见焦点；验收为原生焦点树与空格恢复恰新增一次；同上两文件、`app/icons/controls.asuka`。
-- [ ] 成功/失败后可再测且显示新结果；验收为失败→成功计数更新、hub 状态不受影响；同上视图与探针。
-- [ ] Hermes HTTP 失败保留真实状态码与中英文反馈；验收为黑白 × 成功/503 一次矩阵和 401/其他状态结构化记录；`app/views/settings.asuka`、`app/locales/en.json`、`app/locales/zh.json`、`scripts/smoke/desktop-settings-probe.py`。
-
-**M293-V36：设置页 Hermes 草稿→测试→再编辑闭环。**
+**M293-V36：设置页 Hermes 草稿→测试→再编辑闭环（含 M292 未验路径）。**
 
 - [ ] Hermes Test 等待时地址与当前模式凭据锁定，实际参数与窗口一致；验收为原生鼠标/Tab 编辑受阻、独立请求账本与凭据匹配布尔值；`app/views/settings.asuka`、`scripts/smoke/desktop-settings-probe.py`。
 - [ ] 等待时认证模式不切换，完成后恢复且保留各模式草稿；验收为 Auto/Token/Account 原生控件状态与恢复切换记录；同上两文件。
 - [ ] 成功后修改 Hermes 地址立即清旧计数，再测发往新地址；验收为旧结果消失、两个 loopback endpoint 的真实请求账本；同上两文件。
-- [ ] 失败后修改当前凭据或认证模式清除旧错误，hub 结果保持独立；验收为黑白主题成功/失败四例、真实文字与脱敏账本；同上两文件。
+- [ ] 失败后修改当前凭据或认证模式清除旧错误，hub 结果保持独立；验收为原生状态文字与脱敏账本；同上两文件。
+- [ ] 成功/失败后鼠标与空格均可重试，等待不重入且焦点保留；验收为每次等待仅一请求、完成 focused-visible、新计数，复用 M292 原生状态/账本信号，像素只留读数不做精确等号；同上两文件、`app/icons/controls.asuka`。
+- [ ] 一次黑白 × 成功/503 + 401/403/其他 HTTP 矩阵保留真实中英错误与恢复结果；验收为原生文字、状态码账本及截图（≤8 case）。M292 三次 smoke 已用尽，最后像素断言改动未实跑，不记 PASS；`app/views/settings.asuka`、`app/app.asuka`、`app/locales/en.json`、`app/locales/zh.json`、同上探针。
+
+**M294-V37：设置页编辑→保存反馈→再次编辑闭环。**
+
+- [ ] 保存成功后修改 hub 地址或 token 立即撤下旧 Saved，明确草稿尚未保存；验收为真窗口文字和保存前后隔离配置文件比对；`app/views/settings.asuka`、`scripts/smoke/desktop-settings.py`。
+- [ ] 保存成功后修改 Hermes 地址、当前凭据或认证模式同样清旧成功反馈；验收为 Auto/Token/Account 草稿状态与重新保存后的脱敏文件比对；同上两文件。
+- [ ] 保存失败后编辑连接草稿撤下过期错误，保留输入并允许再保存；验收为可恢复写入失败、原生状态与草稿保留；同上两文件。
+- [ ] 再次保存成功显示最新结果，Done 返回只应用已保存配置；验收为黑白主题编辑→保存→再编辑→Done 的真窗口与真实请求目标，失败不假报成功；`app/views/settings.asuka`、`app/app.asuka`、同上探针。
 
 ## ✅ 历史
 
@@ -57,3 +57,5 @@
 - ✅ M290-V33 的焦点保留产品改动已交付：`97a6400`，探针 `f7003f1`。`GlyphLabel.pending` 保留可聚焦目标、淡色和可访问等待名称，控件与请求入口双层防重；父版黑白等待/完成均无焦点，修改版黑/200 两轮均原生 focused、471px、等待各 1 请求、恢复 0px、7→11 sessions。Linux build 退出 0（268.385 秒）、Go build/vet/test 一次通过、数据库引用 0。**整轮未全绿**：两次 smoke 均在键盘准备的 token 字段焦点断言停止；未验证键盘重试、503 Copy/恢复、白主题与额外 HTTP 路径，合入 M291 草稿→测试→再编辑独立场景。见 M290-V33。
 
 - ✅ M291-V34：功能 `1cd006e`，探针 `9169cbb` / `07a995d`。hub Test 等待锁定地址/凭据、请求参数快照、编辑清旧结果/Copy；父版黑白复现等待可编辑，修改版黑白 × 200/503 + health 503 / sessions 502 六例全部通过，各五次测试、每次等待仅一请求、键盘 focused-visible、Copy 真剪贴板、新地址计数 19、凭据账本脱敏。Linux 构建退出 0（300.853 秒）、Go build/vet/test 一次通过、数据库引用 0；M288–M290 的 hub Test 验收缺口至此收口。首次探针 End 滚动导致焦点断言失败已保留，第二次全绿；见 M291-V34。下一项 M292，后备 M293。
+
+- ✅ M292-V35 **产品代码已交付，整体验收未收口**：功能 `d16c39e`，类型用例修正 `f420cd3`；探针 `654802d` / `f4b6cdd` / `e17a604`。Hermes pending 双层防重、焦点保留、401/403/其他 HTTP 状态与中英反馈落地；Linux build 退出 0（265.303 秒）、Go build/vet/test 一次通过、Asuka 170/170、数据库引用 0。父版黑白鼠标 4 请求/键盘累计 7、等待 0px；修改版黑成功前三轮各 1 请求、计数 7→11→13、等待 378px、原生焦点保留。第三次 smoke 同止于键盘恢复 12px 精确比较，停止运行；最后已改用原生状态/账本判据但未实跑，白主题、503/401/403/其他 HTTP 与完整恢复转入 M293 的同屏闭环，不宣称矩阵 PASS。见 M292-V35；后备 M294。
