@@ -1296,9 +1296,12 @@ component SessionPane {
 /// grey rectangle would leave a person guessing which of the two it is.
 component DeskPlaceholder {
   prop page: Loading<[Session]>
+  // No `grow` and no width of its own: this is one block inside the empty
+  // pane's reading column (see the `maxWidth: theme.columnWidth` wrapper in
+  // `Roost`), not the container that fills the pane. A block that grew here
+  // would push the hub's form to the bottom of the window.
   Column {
     width: 100%
-    grow: 1
     gap: theme.space16
     align: .start
     match page {
@@ -1610,13 +1613,31 @@ component Roost {
           gap: theme.space12
           align: .start
           if selected.id.isEmpty() {
-            DeskPlaceholder { page: page }
-            ConnectForm {
-              url: draftURL
-              token: draftToken
-              on urlChange(u) { draftURL = u }
-              on tokenChange(t) { draftToken = t }
-              on connect { connect() }
+            // The pane before a conversation is picked stands on the column the
+            // conversation will be read in (docs/DESIGN.md §4: “主区居中 34px/500
+            // Pick a session”). It used to be drawn at the pane's own top-left
+            // corner at full width, so the first screen and the second one began
+            // a whole margin apart. The 760-point reading column arrived at
+            // M249-U15 for the transcript; this pane was never brought onto it.
+            //
+            // The hub's form comes along instead of staying full width: a URL
+            // field ~950 points wide is a line nobody reads to the end, and the
+            // two halves of this pane should not disagree about where words
+            // start.
+            Column {
+              width: 100%
+              maxWidth: theme.columnWidth
+              alignSelf: .center
+              align: .start
+              gap: theme.space16
+              DeskPlaceholder { page: page }
+              ConnectForm {
+                url: draftURL
+                token: draftToken
+                on urlChange(u) { draftURL = u }
+                on tokenChange(t) { draftToken = t }
+                on connect { connect() }
+              }
             }
           } else {
             TranscriptPane(connection, selected) { on back { selected = SessionTarget(id: "", agent: "", title: "") } }
