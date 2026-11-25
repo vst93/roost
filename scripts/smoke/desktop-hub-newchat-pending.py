@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""V27: hub new-chat input locking in real GTK windows, with the real fakehub.
+"""V46: hub creation ownership in real GTK windows with isolated HTTP fixtures.
 
 Build scripts/fakehub separately. A loopback gate holds only the creation
 response; the hub still supplies its real routes, auth, sessions and transcript.
@@ -133,174 +133,98 @@ def status_text(shot, draft):
     return text
 
 
-def blocked_edits(p, wid, ready, where, draft, search, steps):
-    type_into(p, search, 'Focus anchor  ')
-    anchored = screen(p, wid, 'focus-anchor')
-    assert 'focus anchor' in field_text(anchored, search, 52, 245)
-    for name, pos, value in [('where', where, MOVED), ('draft', draft, EDIT)]:
-        type_into(p, pos, value + '  ')
-        shot = screen(p, wid, 'mouse-edit-' + name)
-        assert_form(shot, draft)
-        actual = assert_draft(shot, where, draft)
-        retained = field_text(shot, search, 52, 245)
-        assert value.lower() in retained, (shot, 'focus anchor lost', retained)
-        steps.append(dict(step=shot.stem, fields=actual, focused_search=retained))
-    words, _ = ocr(ready, (438, 275, 1100, 320))
-    urls = [word for word in words if '127.0.0.1:' in word['text']]
-    assert len(urls) == 1, ('hub URL not unique', words)
-    hub = urls[0]['x'], urls[0]['y']
-    for index in range(1, 9):
-        ink.run(['xdotool', 'key', '--clearmodifiers', 'Tab'], env=p.env)
-        focused = screen(p, wid, f'tab-{index}-focus')
-        assert_form(focused, draft)
-        ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
-        ink.run(['xdotool', 'type', '--clearmodifiers', 'keyprobe...'], env=p.env)
-        shot = screen(p, wid, f'tab-{index}-edit')
-        assert_form(shot, draft)
-        actual = assert_draft(shot, where, draft)
-        url = field_text(shot, hub, 445, 800)
-        steps.append(dict(step=shot.stem, fields=actual, hub_url=url))
-        if 'keyprobe' in url:
-            print(f'{p.label} TAB_SKIPS_DISABLED_FIELDS={index}', flush=True)
-            return
-    raise AssertionError('Tab never reached the enabled hub URL')
-
-
-def capture(args, phase, binary, theme, outcome):
-    p = ink.Probe(args.output, f'{phase}-{theme}-{outcome}', binary)
-    for key in list(p.env):
-        if key.startswith('ROOST_'):
-            p.env.pop(key)
-    upstream = ink.free_port()
-    p.token = 'v27-fixture-token'
-    service = None
-    measurement = dict(phase=phase, theme=theme, outcome=outcome, passed=False)
+def capture(args, phase, binary, theme):
+    native = import_module('desktop-settings-probe')
+    import re
+    a, b = native.Fixture('200', title='Hub A'), native.Fixture('200', title='Hub B')
+    for name, service in (('A', a), ('B', b)):
+        service.creation, service.token = True, 'isolated-hub-'+name
+    p = ink.Probe(args.output, phase+'-'+theme, binary); result = dict(phase=phase, theme=theme, passed=False)
     try:
-        p.start([str(args.fakehub), '--listen', f'127.0.0.1:{upstream}', '--token', p.token,
-                 '--indexed', '--no-pending'], 'fakehub')
-        for _ in range(30):
-            try:
-                fixture_state(upstream)
-                break
-            except OSError:
-                time.sleep(.1)
-        else:
-            raise AssertionError('fakehub did not start')
-        service = Gate(upstream, outcome)
-        p.port = service.port
-        cfg = p.write_settings(theme)
-        doc = json.loads(cfg.read_text())
-        doc['hermes'] = {'url': '', 'token': ''}
-        cfg.write_text(json.dumps(doc))
-        p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent.sock'), DISPLAY=column.free_display())
-        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x1000x24', '-nolisten', 'tcp'], 'xvfb')
-        time.sleep(1)
-        p.start(['openbox'], 'openbox')
-        time.sleep(.5)
-        proc = p.start([str(binary)], 'window')
-        wid = p.wait_window(proc, args.output/(p.label+'-window.log'))
-        ink.run(['xdotool', 'mousemove', '200', '700', 'click', '--repeat', '12', '--delay', '50', '5'], env=p.env)
-        empty = screen(p, wid, 'empty')
-        words, _ = ocr(empty, (55, 505, 340, 600))
-        where, draft = point(words, 'directory'), point(words, 'message')
-        words, _ = ocr(empty, (48, 305, 250, 340))
-        search = point(words, 'search')
-        assert_form(empty, draft)
-        type_into(p, where, WHERE)
-        type_into(p, draft, FIRST)
-        fields.click(p, (600, 298))
-        ready = screen(p, wid, 'ready')
-        assert_draft(ready, where, draft)
-        start = local.start_point(ready, draft)
-        measurement['positions'] = dict(where=where, draft=draft, search=search, start=start)
-        fields.click(p, start)
-        assert service.entered.wait(4), 'create did not reach loopback gate'
-        pending = screen(p, wid, 'pending')
-        changed = {}
-        for name, pos in [('where', where), ('draft', draft)]:
-            y = round(pos[1])
-            rect = (66, y-12, 275, y+12)
-            diff = ImageChops.difference(Image.open(ready).crop(rect), Image.open(pending).crop(rect))
-            changed[name] = sum(pixel != (0, 0, 0) for pixel in diff.convert('RGB').getdata())
-        measurement['input_changed_pixels'] = changed
-        if phase == 'after':
-            measurement['focus_steps'] = []
-            blocked_edits(p, wid, ready, where, draft, search, measurement['focus_steps'])
-            assert all(value > 0 for value in changed.values()), changed
-        else:
-            type_into(p, where, MOVED)
-            type_into(p, draft, EDIT)
-        fields.click(p, start)
-        fields.click(p, start)
-        attempted = screen(p, wid, 'attempted-edit')
-        expected = (MOVED, EDIT) if phase == 'before' else (WHERE, FIRST)
-        measurement['attempted_fields'] = assert_draft(attempted, where, draft, *expected)
-        creates = [r for r in service.requests if r['method'] == 'POST' and r['path'] == '/api/v1/agents/fake/sessions']
-        assert len(creates) == 1, creates
-        assert creates[0]['body'] == {'cwd': WHERE, 'text': FIRST}, creates
-        print(f'{p.label} INPUT_CHANGED_PIXELS={changed} PENDING_EDITS={"BLOCKED" if phase == "after" else "REPRODUCED"}', flush=True)
-        service.release.set()
-        time.sleep(1.5)
-        completed = screen(p, wid, 'completed')
-        if outcome == 'failure':
-            status = status_text(completed, draft)
-            measurement['failure_status'] = status
-            expected_status = ("the hub's agent connection is unavailable. "
-                               'check the independently running agent service, then refresh.')
-            assert '503' in status and expected_status in ' '.join(status.split()), (completed, status)
-            measurement['preserved_fields'] = assert_draft(completed, where, draft)
-            type_into(p, where, MOVED)
-            type_into(p, draft, EDIT)
-            restored = screen(p, wid, 'editing-restored')
-            measurement['restored_fields'] = assert_draft(restored, where, draft, MOVED, EDIT)
-        else:
-            _, transcript = ocr(completed, (390, 40, 1280, 900))
-            assert 'fixture-created' in transcript, transcript
-            _, title = ocr(completed, (410, 230, 1200, 270))
-            measurement['opened_title'] = title
-            expected_title = EDIT if phase == 'before' else FIRST
-            assert expected_title.lower() in title, (completed, title)
-            assert any('/transcript' in r['path'] and '-new' in r['path'] for r in service.requests), service.requests
-        state = fixture_state(upstream)
-        calls = [c for c in state['calls'] if c['kind'] == 'create']
-        assert len(calls) == (1 if outcome == 'success' else 0), calls
-        if calls:
-            assert calls[0]['cwd'] == WHERE and calls[0]['text'] == FIRST and calls[0]['agent'] == 'fake', calls
-        assert not any(r['path'].endswith('/search') for r in service.requests), service.requests
-        creates = [r for r in service.requests if r['method'] == 'POST' and r['path'] == '/api/v1/agents/fake/sessions']
-        assert len(creates) == 1, creates
-        measurement.update(passed=True, create_requests=len(creates), fixture_creates=len(calls), fixture=state)
-        print(f'{p.label} CREATE_REQUESTS=1 COMPLETED=PASS', flush=True)
+        for key in list(p.env):
+            if key.startswith('ROOST_'): p.env.pop(key)
+        p.port, p.token = a.port, a.token
+        cfg = p.write_settings(theme); doc = json.loads(cfg.read_text()); doc['hermes'] = dict(url='', token=''); cfg.write_text(json.dumps(doc))
+        commands = args.output/(p.label+'-commands'); commands.mkdir()
+        p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent.sock'), DISPLAY=column.free_display(), ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
+        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x1700x24', '-nolisten', 'tcp'], 'xvfb'); time.sleep(1)
+        p.start(['openbox'], 'openbox'); time.sleep(.5)
+        proc = p.start([str(binary)], 'window'); wid = p.wait_window(proc, args.output/(p.label+'-window.log'))
+        ink.run(['xdotool', 'windowsize', wid, '1280', '1600'], env=p.env); time.sleep(.4)
+        p.test_label, p.expected_fields, tree = 'Settings', [], ''
+        def snap(name, expected=None):
+            nonlocal tree
+            p.expected_fields = expected or []; state, tree = native.native_frame(p, name)
+            assert not expected or len(state['draft_matches']) == len(expected) and all(state['draft_matches']), (name, state)
+            return tree
+        snap('boot'); w, h = map(int, re.search(r'\[0,0 (\d+)x(\d+)\]', tree).groups())
+        sw, sh = Image.open(p.shot(wid, 'boot')).size; p.offset = ((sw-w)//2, sh-h-(sw-w)//2)
+        def click(label):
+            x, y, r, bottom = native.native_rect(p, tree, label); fields.click(p, ((x+r)//2, (y+bottom)//2))
+        def edit(index, text):
+            click(('TextField', index)); ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
+            ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '1', text] if text else ['xdotool', 'key', 'BackSpace'], env=p.env); snap('edited')
+        def switch(service):
+            click('Settings'); p.test_label = 'Save'; snap('settings'); edit(0, f'http://127.0.0.1:{service.port}'); edit(1, service.token)
+            click('Save'); snap('saved'); click('Done'); p.test_label = 'Settings'; snap('switched-'+service.title)
+        def writes(service): return [r for r in service.requests if r.get('method') == 'POST']
+        def reads(service): return [r for r in service.requests if r['path'].endswith('/transcript')]
+        def start(text):
+            a.write_gate = (threading.Event(), threading.Event()); edit(1, WHERE); edit(2, text)
+            click('Start'); click('Start'); snap('pending'); assert a.write_gate[0].wait(5)
+        start(FIRST); switch(b); click('Hub B'); snap('b-open'); edit(tree.count('TextField ')-1, 'B_DRAFT')
+        a.write_gate[1].set(); time.sleep(.5); snap('a-finished-in-b', ['', '', '', '', 'B_DRAFT'])
+        assert 'Hub B transcript' in tree and 'Hub A transcript' not in tree and len(writes(a)) == 1 and not writes(b)
+        if phase == 'before':
+            switch(a); snap('lost-draft', ['', '', '']); assert 'Open created conversation' not in tree
+            result.update(passed=True, lost_result=True, lost_draft=True); return result
+        assert not reads(a) and not writes(a)[0].get('disconnected')
+        switch(a); assert 'Open created conversation' in tree and not reads(a)
+        click('Open created conversation'); snap('explicit-open'); assert 'Hub A transcript' in tree and FIRST in tree
+        # Searching removes the form too. Finish behind results, then explicitly reopen.
+        start('SEARCH_CREATE'); edit(0, 'needle'); click('Search'); snap('searching'); assert 'New conversation' not in tree
+        a.write_gate[1].set(); time.sleep(.5); snap('search-finished'); assert 'Open created conversation' not in tree
+        click('Clear search'); snap('search-return'); assert 'Open created conversation' in tree
+        click('Open created conversation'); snap('search-open'); assert 'SEARCH_CREATE' in tree
+        for status in (503, 0):
+            a.create_status = status; before = len(writes(a)); message = 'RECOVER_'+str(status)
+            start(message); switch(b); click('Hub B'); snap('failure-b'); edit(tree.count('TextField ')-1, 'B_'+str(status))
+            a.write_gate[1].set(); time.sleep(.5); snap('failure-hidden', ['', '', '', '', 'B_'+str(status)])
+            assert 'CREATE_REFUSED' not in tree and 'Hub B transcript' in tree and len(writes(a)) == before+1
+            switch(a); snap('failure-'+str(status), ['', WHERE, message])
+            assert ('CREATE_REFUSED' if status else 'The hub refused to start a conversation:') in tree
+            a.create_status = 201; click('Start'); snap('retry-'+str(status))
+            assert len(writes(a)) == before+2 and 'Hub A transcript' in tree
+        assert not writes(b) and all(r['credential_matches'] for service in (a, b) for r in service.requests)
+        assert all(r['path'] == '/api/v1/agents/fake/sessions' and r['cwd'] == WHERE for r in writes(a))
+        assert [r['text'] for r in writes(a)] == [FIRST, 'SEARCH_CREATE', 'RECOVER_503', 'RECOVER_503', 'RECOVER_0', 'RECOVER_0']
+        assert all('/agents/fake/' in r['path'] for r in reads(a))
+        result.update(passed=True, creates=len(writes(a)), b_writes=0, credentials_match=True, search_survived=True, explicit_result=True, failure_recovery=True)
+        return result
     finally:
-        if service:
-            service.closing = True
-            service.release.set()
+        for service in (a, b):
+            if service.write_gate: service.write_gate[1].set()
         p.stop()
-        if service:
-            service.stop()
-            (args.output/(p.label+'-requests.json')).write_text(json.dumps(service.requests, indent=2))
-        (args.output/(p.label+'-measurements.json')).write_text(json.dumps(measurement, indent=2))
+        for service in (a, b):
+            service.stop(); (args.output/(p.label+'-'+service.title+'-requests.json')).write_text(json.dumps(service.requests, indent=2))
+        (args.output/(p.label+'-measurements.json')).write_text(json.dumps(result, indent=2))
+        print('CASE='+p.label+' '+json.dumps(result), flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--binary', type=Path, required=True)
-    parser.add_argument('--before', type=Path)
-    parser.add_argument('--after-only', action='store_true')
-    parser.add_argument('--fakehub', type=Path, required=True)
-    parser.add_argument('--output', type=Path, required=True)
-    args = parser.parse_args()
-    if not args.after_only and args.before is None:
-        parser.error('--before required unless --after-only is set')
-    args.output.mkdir(parents=True, exist_ok=True)
-    args.fakehub = args.fakehub.resolve()
-    phases = [('after', args.binary)] if args.after_only else [('before', args.before), ('after', args.binary)]
-    for phase, binary in phases:
-        for theme in ('black', 'white'):
-            for outcome in (('success',) if phase == 'before' else ('success', 'failure')):
-                capture(args, phase, binary.resolve(), theme, outcome)
-        print(f'DESKTOP_HUB_NEWCHAT_PENDING_{phase.upper()}=PASS', flush=True)
+    parser.add_argument('--binary', type=Path, required=True); parser.add_argument('--before', type=Path)
+    parser.add_argument('--after-only', action='store_true'); parser.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args(); args.output.mkdir(parents=True, exist_ok=False); rows = []
+    try:
+        for phase, binary in ([('after', args.binary)] if args.after_only else [('before', args.before), ('after', args.binary)]):
+            if phase == 'after':
+                manifest = binary.resolve().parents[2]/'build.json'; deadline = time.monotonic()+660
+                while not (manifest.exists() and json.loads(manifest.read_text()).get('status') == 'passed'):
+                    assert time.monotonic() < deadline, 'after build missing'; time.sleep(.5)
+            for theme in ('black', 'white'): rows.append(capture(args, phase, binary.resolve(), theme))
+        print('DESKTOP_HUB_NEWCHAT_OWNERSHIP=PASS', flush=True)
+    finally: (args.output/'summary.json').write_text(json.dumps(rows, indent=2))
 
 
-if __name__ == '__main__':
-    main()
+if __name__ == '__main__': main()

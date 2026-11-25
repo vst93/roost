@@ -45,6 +45,7 @@ class Fixture:
                              credential_matches=(self.headers.get('X-Hermes-Session-Token', '') == fixture.token)
                              if path == '/api/sessions' else (self.headers.get('Authorization', '') ==
                                                  'Bearer '+fixture.token) if path == '/api/v1/sessions' else None)
+                if getattr(fixture, 'creation', False): entry['credential_matches'] = self.headers.get('Authorization', '') == 'Bearer '+fixture.token
                 fixture.requests.append(entry)
                 status, body = 200, {}
                 if path == '/healthz':
@@ -52,6 +53,9 @@ class Fixture:
                 elif path == '/api/v1/agents':
                     body = {'agents': [dict(name=n, send=True, terminal=True, keys=getattr(fixture, 'keys', True)) for n in ('fake', 'other')] if getattr(fixture, 'terminal', False) else [dict(name='fake', send=True, interrupt=fixture.conversations)] if fixture.title else []}
                     if getattr(fixture, 'inline', False): body = {'agents': [dict(name=n, send=True, interrupt=True) for n in ('fake', 'other')]}
+                    if getattr(fixture, 'creation', False): body = {'agents': [dict(name=n, primary=n == 'fake', send=True, new=True, search=True) for n in ('fake', 'other')]}
+                elif path == '/api/v1/search':
+                    body = {'hits': [], 'count': 0}
                 elif path == '/api/v1/sessions':
                     body = {'sessions': [dict(id=local.STORED, agent='fake', title=fixture.title, cwd='/tmp', message_count=1, status='idle')] if fixture.title else [], 'count': 1 if fixture.title else fixture.session_count}
                     if fixture.conversations: body['count'] = 2; body['sessions'].append(dict(id=local.STORED if getattr(fixture, 'terminal', False) else 'other-session', agent='other' if getattr(fixture, 'terminal', False) or getattr(fixture, 'inline', False) else 'fake', title='Chat B', cwd='/tmp', message_count=1, status='idle'))
@@ -102,7 +106,7 @@ class Fixture:
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))) or b'{}')
                 matched = self.headers.get('Authorization', '') == 'Bearer '+fixture.token
-                entry = dict(path=self.path, method='POST', text=body.get('text'), keys=body.get('keys'), credential_matches=matched, answer_body=body.get('answers'), answer_kind=next((k for k in ('choice', 'answers', 'value') if k in body), ''), answer_matches=body in ({'choice': 'once'}, {'answers': {'q1': 'STAGING'}}, {'answers': {'q2': 'NEXT'}}, {'value': 'VALUE_A'}))
+                entry = dict(path=self.path, method='POST', cwd=body.get('cwd'), text=body.get('text'), keys=body.get('keys'), credential_matches=matched, answer_body=body.get('answers'), answer_kind=next((k for k in ('choice', 'answers', 'value') if k in body), ''), answer_matches=body in ({'choice': 'once'}, {'answers': {'q1': 'STAGING'}}, {'answers': {'q2': 'NEXT'}}, {'value': 'VALUE_A'}))
                 fixture.requests.append(entry)
                 gate = fixture.write_gate
                 if gate: gate[0].set(); gate[1].wait(30)
@@ -114,6 +118,11 @@ class Fixture:
                 entry['status'] = status
                 data = json.dumps({'error': {'message': 'a turn is already running'}} if status == 502 else ({'screen': {'text': 'KEYS_A', 'lines': 200}} if status == 200 else {'error': {'message': 'workspace mismatch'}}) if self.path.endswith('/keys') else {}).encode()
                 if '/approvals/' in self.path and status != 200: data = json.dumps({'error': {'message': 'Original refusal'}}).encode()
+                if getattr(fixture, 'creation', False) and self.path.endswith('/sessions'):
+                    status = getattr(fixture, 'create_status', 201) if matched else 401
+                    entry['status'] = status
+                    if status == 0: self.connection.shutdown(2); self.connection.close(); entry['network_failure'] = True; return
+                    data = json.dumps({'session_id': local.STORED, 'events': []} if status == 201 else {'error': {'message': 'CREATE_REFUSED'}}).encode()
                 self.send_response(status); self.send_header('Content-Length', str(len(data))); self.end_headers()
                 try: self.wfile.write(data)
                 except (BrokenPipeError, ConnectionResetError): entry['disconnected'] = True
