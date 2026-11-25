@@ -15,7 +15,7 @@ import threading
 import time
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageOps
 
 local = import_module('desktop-local-newchat-pending')
 ink, column, fields = local.ink, local.column, local.fields
@@ -117,6 +117,20 @@ def assert_form(shot, draft):
     # Measured hub form heading is ~149px above the first-message baseline.
     _, heading = ocr(shot, (55, round(draft[1])-180, 340, round(draft[1])-125))
     assert 'new conversation' in heading, (shot, 'new form disappeared', heading)
+
+
+def status_text(shot, draft):
+    # Hub status wraps onto its own row below Start. Normalize only that text
+    # block, so small red glyphs cannot disappear in a whole-sidebar OCR pass.
+    top = round(draft[1]) + 74
+    crop = ImageOps.autocontrast(Image.open(shot).crop((55, top, 345, top+60)).convert('L'))
+    if crop.getpixel((0, 0)) < 128:
+        crop = ImageOps.invert(crop)
+    path = shot.with_name(shot.stem + '-status.png')
+    ImageOps.expand(crop.resize((crop.width*4, crop.height*4)), border=20, fill=255).save(path)
+    text = ink.run(['tesseract', str(path), 'stdout', '--psm', '6']).stdout.lower()
+    path.with_suffix('.txt').write_text(text)
+    return text
 
 
 def blocked_edits(p, wid, ready, where, draft, search, steps):
@@ -229,7 +243,7 @@ def capture(args, phase, binary, theme, outcome):
         time.sleep(1.5)
         completed = screen(p, wid, 'completed')
         if outcome == 'failure':
-            status = field_text(completed, (150, draft[1]+50), 145, 340)
+            status = status_text(completed, draft)
             measurement['failure_status'] = status
             assert '503' in status and 'unreachable' in status, (completed, status)
             measurement['preserved_fields'] = assert_draft(completed, where, draft)
@@ -240,7 +254,7 @@ def capture(args, phase, binary, theme, outcome):
         else:
             _, transcript = ocr(completed, (390, 40, 1280, 900))
             assert 'fixture-created' in transcript, transcript
-            _, title = ocr(completed, (410, 160, 1200, 230))
+            _, title = ocr(completed, (410, 230, 1200, 270))
             measurement['opened_title'] = title
             expected_title = EDIT if phase == 'before' else FIRST
             assert expected_title.lower() in title, (completed, title)
