@@ -69,13 +69,20 @@ component LocalNewChat(source: sources.Source = sources.Source()) {
     // Rule 4: the id is the create's answer, so it survives a failed first turn.
     if !made.id.isEmpty() {
       let title = newchat.text(draft)
+      let target = SessionTarget(id: made.id, agent: source.agent, title: title,
+                                 source: source.key, endpoint: source.endpoint, token: source.token)
+      if !made.problem.isEmpty() {
+        var recovery = inputFor(conversationTarget(Connection(url: source.endpoint, token: source.token), target))
+        if recovery.draft.isEmpty() { recovery.draft = draft }
+        recovery.status = made.problem
+        recovery.ok = false
+        saveInput(recovery)
+      }
       draft = ""
       status = if made.problem.isEmpty() { tr.newChatStarted() } else { made.problem }
       ok = made.problem.isEmpty()
       sending = false
-      emit started(target: SessionTarget(id: made.id, agent: source.agent, title: title,
-                                         source: source.key, endpoint: source.endpoint,
-                                         token: source.token))
+      emit started(target: target)
       return
     }
     // Nothing was created: the draft stays, because a refused start is not a
@@ -229,6 +236,11 @@ test "a conversation whose first turn failed is still opened, and the failure is
   // The sentence is on screen too: the pane will show the conversation, and the
   // person needs to know its first turn did not finish.
   app.expect(tr.sendTimeout())
+  let owner = conversationTarget(Connection(url: "", token: ""), opened[0])
+  expect(inputFor(owner).draft == "go")
+  expect(inputFor(owner).status == tr.sendTimeout())
+  expect(!inputFor(owner).sending)
+  saveInput(ConversationInput(owner: owner))
 }
 
 test "a start that created nothing keeps the draft and prints the service's words" {
