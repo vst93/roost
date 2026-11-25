@@ -120,12 +120,12 @@ def assert_form(shot, draft):
 
 
 def status_text(shot, draft):
-    # Hub status wraps onto its own row below Start. Normalize only that text
-    # block, so small red glyphs cannot disappear in a whole-sidebar OCR pass.
+    # Hub failure status wraps below Start. Isolate its red glyphs from the
+    # neutral glass gradient, which otherwise hides the last lines from OCR
+    # on the white theme. Keep the entire message in both themes.
     top = round(draft[1]) + 74
-    crop = ImageOps.autocontrast(Image.open(shot).crop((55, top, 345, top+60)).convert('L'))
-    if crop.getpixel((0, 0)) < 128:
-        crop = ImageOps.invert(crop)
+    red, green, blue = Image.open(shot).crop((55, top, 345, top+60)).convert('RGB').split()
+    crop = ImageOps.invert(ImageOps.autocontrast(ImageChops.subtract(red, ImageChops.lighter(green, blue))))
     path = shot.with_name(shot.stem + '-status.png')
     ImageOps.expand(crop.resize((crop.width*4, crop.height*4)), border=20, fill=255).save(path)
     text = ink.run(['tesseract', str(path), 'stdout', '--psm', '6']).stdout.lower()
