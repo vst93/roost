@@ -4,7 +4,9 @@
 Reuses V28's forwarding gate and window helpers. Calibrate both selector states
 in each actual window; keep pixel samples, OCR and HTTP ledgers with screenshots.
 """
+import argparse
 from importlib import import_module
+from pathlib import Path
 import json
 import time
 
@@ -187,6 +189,23 @@ def capture(args, phase, binary, theme, outcome):
 
 
 if __name__ == '__main__':
-    # Keep the existing --before/--after-only CLI, but dispatch our own cases.
-    hub.capture = capture
-    hub.main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--binary', type=Path, required=True)
+    parser.add_argument('--before', type=Path)
+    parser.add_argument('--after-only', action='store_true')
+    parser.add_argument('--fakehub', type=Path, required=True)
+    parser.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args()
+    if not args.after_only and args.before is None:
+        parser.error('--before required unless --after-only is set')
+    phases = [('after', args.binary)] if args.after_only else [('before', args.before), ('after', args.binary)]
+    for binary in [args.fakehub] + [binary for _, binary in phases]:
+        if not binary.is_file():
+            parser.error(f'binary not built: {binary}')
+    args.output.mkdir(parents=True, exist_ok=True)
+    args.fakehub = args.fakehub.resolve()
+    for phase, binary in phases:
+        for theme in ('black', 'white'):
+            for outcome in (('success',) if phase == 'before' else ('success', 'failure')):
+                capture(args, phase, binary.resolve(), theme, outcome)
+        print(f'DESKTOP_HUB_NEWCHAT_CHANNEL_{phase.upper()}=PASS', flush=True)
