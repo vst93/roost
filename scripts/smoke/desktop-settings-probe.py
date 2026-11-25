@@ -434,6 +434,7 @@ def capture_hermes(args, theme, outcome):
         service.armed = True
         rounds = [outcome] if args.phase == 'before' else [outcome, '200', '403' if outcome == '401' else outcome, '200']
         for index, response in enumerate(rounds):
+            baseline = ready
             stage = dict(response=int(response), activation='mouse' if index < 2 else 'space')
             result['rounds'].append(stage)
             service.outcome, service.session_count = response, (7, 11, 13, 17)[index]
@@ -446,11 +447,12 @@ def capture_hermes(args, theme, outcome):
                 ink.run(['xdotool', 'key', '--clearmodifiers', 'shift+Tab', 'Tab'], env=p.env)
                 stage['activation_focus'], tree = native_frame(p, f'{index}-focus')
                 assert ' focused-visible' in stage['activation_focus']['button'], stage
+                baseline = shot(f'{index}-focus')
                 ink.run(['xdotool', 'key', '--clearmodifiers', 'space'], env=p.env)
             assert service.entered.wait(3), 'Hermes request missing'
             stage['pending_focus'], tree = native_frame(p, f'{index}-pending')
             stage['pending_frame'] = str(shot(f'{index}-pending'))
-            stage['changed_pixels'] = changed(ready, stage['pending_frame'], label)
+            stage['changed_pixels'] = changed(baseline, stage['pending_frame'], label)
             assert catalog['pending'] in tree
             for _ in range(3):
                 click_label(p.test_label, tree)
@@ -471,7 +473,7 @@ def capture_hermes(args, theme, outcome):
                 'hermesTestRefused' if response in ('401', '403') else 'hermesTestUnavailable' if response == '503' else 'hermesTestHTTPFailed'].replace('{status}', response)
             assert expected in tree and hub_line in tree, expected
             stage['native_status'] = expected
-            stage['restored_pixels'] = changed(ready, stage['done_frame'], label)
+            stage['restored_pixels'] = changed(baseline, stage['done_frame'], label)
             assert stage['restored_pixels'] == 0 and ' focused' in stage['done_focus']['button'], stage
             entries = [r for r in service.requests if r['explicit']][completed:]
             assert all(r.get('status') == int(response) and r['credential_matches'] for r in entries), entries
