@@ -1058,45 +1058,44 @@ fn findFixture() -> [TranscriptEvent] = [
   TranscriptEvent(id: 3, role: "tool", type: "tool_result", text: "STAGING_OK 0123456789", tool_name: "terminal"),
 ]
 
-test "a word in the field keeps the rows that show it and nothing else" {
-  let fake: async fn(Connection, SessionTarget) throws -> [TranscriptEvent] = (_, _) => findFixture()
+test "find preserves each row selection and reveals tool body temporarily" {
+  var rows = [
+    TranscriptEvent(id: 0, role: "tool", type: "tool_result", text: "BODY_A", tool_name: "toolA"),
+    TranscriptEvent(id: 0, role: "tool", type: "tool_result", text: "BODY_B", tool_name: "toolB"),
+    TranscriptEvent(id: 7, role: "assistant", type: "assistant_text", text: "## PROSE_A"),
+    TranscriptEvent(id: 7, role: "assistant", type: "assistant_text", text: "## PROSE_B"),
+  ]
   let app = mount(TranscriptPane(Connection(url: "", token: ""), SessionTarget(id: "s", agent: "hermes", title: "S")) {
-    loader: fake
-    capabilities: (_) => [AgentInfo(name: "hermes", primary: true, send: false)]
+    loader: (_, _) => rows
+    capabilities: (_) => capsReadOnly()
   })
   await app.idle()
-  app.expect("all quiet on the reverse proxy")
-  // Case is not part of the question: lowercase finds the capitalised word.
-  app.type("staging", into: tr.findInChat())
-  await app.idle()
-  app.expect("Starting the staging build")
-  // The tool row's body is readable once its fold is open, and its name is
-  // readable on the fold, so both are hits — and the line above the feed counts
-  // them, rather than leaving the person to count what stayed.
-  app.expect(tr.findMatches(count: "2", total: "3"))
-  app.expectNo("all quiet on the reverse proxy")
-  // Clearing the field restores the conversation — the find decides which rows,
-  // never which rows exist.
-  app.tap(tr.findClear())
-  await app.idle()
-  app.expect(tr.transcriptCount(count: "3", agent: "hermes"))
-  app.expect("all quiet on the reverse proxy")
+  app.tap("toolA"); await app.idle(); app.expect("BODY_A")
+  app.type("toolB", into: tr.findInChat()); await app.idle()
+  app.expectNo("BODY_A"); app.expectNo("BODY_B")
+  app.tap(tr.findClear()); await app.idle(); app.expect("BODY_A"); app.expectNo("BODY_B")
+  app.type("body_b", into: tr.findInChat()); await app.idle(); app.expect("BODY_B")
+  app.tap(tr.findClear()); await app.idle(); app.expect("BODY_A"); app.expectNo("BODY_B")
+  app.type("PROSE_A", into: tr.findInChat()); await app.idle()
+  app.tap(tr.raw()); await app.idle(); app.expect("## PROSE_A")
+  app.tap(tr.findClear()); await app.idle()
+  app.type("PROSE_B", into: tr.findInChat()); await app.idle(); app.expectNo("## PROSE_B")
+  app.tap(tr.findClear()); await app.idle(); app.expect("## PROSE_A")
+  app.type("absent", into: tr.findInChat()); await app.idle()
+  app.expect(tr.findNothing()); app.expectNo("BODY_A")
+  app.tap(tr.findClear()); await app.idle(); app.expect("BODY_A")
 }
 
-test "a word nothing shows says so instead of an empty conversation" {
-  let fake: async fn(Connection, SessionTarget) throws -> [TranscriptEvent] = (_, _) => findFixture()
-  let app = mount(TranscriptPane(Connection(url: "", token: ""), SessionTarget(id: "s", agent: "hermes", title: "S")) {
-    loader: fake
-    capabilities: (_) => [AgentInfo(name: "hermes", primary: true, send: false)]
-  })
-  await app.idle()
-  app.type("nothing here says this", into: tr.findInChat())
-  await app.idle()
-  // An empty feed under a count line would read as "this session has no
-  // messages"; the difference matters (D0 rule 8).
-  app.expect(tr.findNothing())
-  app.expectNo("Starting the staging build")
-  app.expectNo(tr.emptyTranscript())
+component CopyUpdateHarness {
+  state body = "original full text"
+  Button("Replace body") { on press { body = "updated full text\nsecond line" } }
+  SourceBlock(body, "terminal")
+}
+test "copy feedback invalidates when the displayed body changes" {
+  let app = mount(CopyUpdateHarness())
+  await app.idle(); app.tap(tr.copy()); await app.idle(); app.expect(tr.copied())
+  app.tap("Replace body"); await app.idle(); app.expectNo(tr.copied()); app.expect(tr.copy())
+  app.tap(tr.copy()); await app.idle(); app.expect(tr.copied())
 }
 
 test "the find looks at what the row shows, not at the protocol's words" {

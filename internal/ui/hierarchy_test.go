@@ -146,12 +146,12 @@ func TestTheToolRowReadsLikeTheToolOutput(t *testing.T) {
 	src := appSource(t, "app/transcript.asuka")
 	var tool string
 	for _, block := range glyphLabelBlocks(src) {
-		if strings.Contains(block, "on press { expanded = !expanded }") {
+		if strings.Contains(block, "emit toggleExpanded()") {
 			tool = block
 		}
 	}
 	if tool == "" {
-		t.Fatal("no folded tool row (GlyphLabel that toggles `expanded`) in app/transcript.asuka")
+		t.Fatal("no folded tool row (GlyphLabel that emits toggleExpanded) in app/transcript.asuka")
 	}
 	if !strings.Contains(tool, "font: theme.monoFont()") {
 		t.Error("the folded tool row is not monospaced; its own output, one press later, is (docs/DESIGN.md §4)")

@@ -69,8 +69,60 @@ class Service(local.Fixture):
         return local.web.json_response(body)
 
 
+def row_scenario(p, service, phase, tr, snap, click, edit, result):
+    def has(text): return json.dumps(text, ensure_ascii=False) in (p.out/(p.label+'-'+last[0]+'-native.png.txt')).read_text()
+    last = ['']
+    def shot(name): last[0] = name; snap(name)
+    click('Reading A'); time.sleep(.8); shot('rows-open')
+    click('toolA'); shot('expanded-a'); assert has('BODY_A')
+    edit('toolB'); shot('filtered-b')
+    if phase == 'before':
+        assert has('BODY_B'); result.update(passed=True, reproduced_row_state_transfer=True); return
+    assert not has('BODY_B')
+    click(tr['findClear']); shot('clear-name'); assert has('BODY_A') and not has('BODY_B')
+    edit('body_b'); shot('body-match'); assert has('BODY_B')
+    click(tr['findClear']); shot('clear-body'); assert has('BODY_A') and not has('BODY_B')
+    edit('PROSE_A'); shot('prose-a'); click(tr['raw']); shot('raw-a'); assert has('## PROSE_A')
+    click(tr['findClear']); edit('PROSE_B'); shot('prose-b'); assert not has('## PROSE_B')
+    click(tr['findClear']); shot('raw-restored'); assert has('## PROSE_A')
+    edit('CopyBody'); shot('copy-row')
+    click(tr['copy']); shot('copied-a'); assert has(tr['copied'])
+    def clipboard(): return ink.run(['xclip','-selection','clipboard','-o'], env=p.env).stdout
+    assert clipboard() == service.events[-1]['text']
+    service.events[-1]['text'] = 'CopyBody updated\n' + '完整新内容 0123456789\n'*24 + 'COPY_END'
+    click(tr['refreshTranscript']); time.sleep(.6); shot('copy-update'); assert not has(tr['copied'])
+    click(tr['copy']); shot('copied-b'); assert has(tr['copied']) and clipboard() == service.events[-1]['text']
+    click(tr['copied']); assert clipboard() == service.events[-1]['text']
+    result['clipboard_bytes'] = len(clipboard().encode())
+    click(tr['findClear']); shot('restored-before-switch')
+    click('Reading B'); time.sleep(.6); shot('session-b')
+    assert not has('BODY_A') and not has('BODY_B') and not has('## PROSE_A') and not has(tr['copied'])
+    edit('CopyBody'); shot('session-b-copy'); click(tr['copy']); assert clipboard() == service.events[-1]['text']
+    replacement = Service(); replacement.events = service.events
+    try:
+        click(tr['settingsTitle']); shot('source-settings')
+        for index,value in [(0,f'http://127.0.0.1:{replacement.port}'),(1,replacement.token)]:
+            click(('TextField',index)); ink.run(['xdotool','key','--clearmodifiers','ctrl+a'],env=p.env)
+            ink.run(['xdotool','type','--clearmodifiers',value],env=p.env); shot('source-edit-'+str(index))
+        click(tr['saveLabel']); shot('source-saved'); click(tr['done']); shot('source-applied')
+        click('Reading B'); time.sleep(.5); shot('source-b')
+        assert not has('BODY_A') and not has('## PROSE_A') and not has(tr['copied'])
+        edit('CopyBody'); shot('source-copy'); click(tr['copy']); assert clipboard() == replacement.events[-1]['text']
+        assert all(r['credential_matches'] for r in replacement.requests)
+        result['source_reset'] = True
+    finally:
+        replacement.stop(); (p.out/(p.label+'-replacement-requests.json')).write_text(json.dumps(replacement.requests,indent=2))
+    assert all(r['credential_matches'] for r in service.requests)
+    result.update(passed=True, row_selection=True, body_reveal=True, copy_update=True, session_reset=True)
+
+
 def capture(args, binary, phase, theme):
-    service = Service(); p = ink.Probe(args.output, phase+'-'+theme, binary)
+    service = Service()
+    if args.rows:
+        service.events = [dict(id=i,role='tool' if kind=='tool_result' else 'assistant',type=kind,text=text,tool_name=name) for i,kind,text,name in [
+            (0,'tool_result','BODY_A','toolA'),(0,'tool_result','BODY_B','toolB'),
+            (7,'assistant_text','## PROSE_A',''),(7,'assistant_text','## PROSE_B',''),(9,'future_event','CopyBody original\nComplete original','')]]
+    p = ink.Probe(args.output, phase+'-'+theme, binary)
     result = dict(phase=phase, theme=theme, passed=False, samples={})
     try:
         for key in list(p.env):
@@ -82,10 +134,10 @@ def capture(args, binary, phase, theme):
         tr = json.loads((Path(__file__).resolve().parents[2]/f'app/locales/{lang}.json').read_text())
         commands = args.output/(p.label+'-commands'); commands.mkdir()
         p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent.sock'), DISPLAY=column.free_display(), ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1', LD_PRELOAD=str(args.output/'meter.so'))
-        p.start(['Xvfb', p.env['DISPLAY'], '-screen','0','1400x1100x24','-nolisten','tcp'], 'xvfb'); time.sleep(.5)
+        p.start(['Xvfb', p.env['DISPLAY'], '-screen','0','1400x1700x24','-nolisten','tcp'], 'xvfb'); time.sleep(.5)
         p.start(['openbox'], 'openbox'); time.sleep(.3)
         proc = p.start([str(binary)], 'window'); log = args.output/(p.label+'-window.log'); wid = p.wait_window(proc,log)
-        ink.run(['xdotool','windowsize',wid,'1280','1000'],env=p.env); time.sleep(.5)
+        ink.run(['xdotool','windowsize',wid,'1280', '1600' if args.rows else '1000'],env=p.env); time.sleep(.5)
         p.test_label, p.expected_fields, tree = tr['settingsTitle'], [], ''
         def snap(name):
             nonlocal tree
@@ -110,6 +162,8 @@ def capture(args, binary, phase, theme):
         def edit(value):
             click(('TextField',0)); ink.run(['xdotool','key','--clearmodifiers','ctrl+a'],env=p.env)
             ink.run(['xdotool','type','--clearmodifiers',value],env=p.env); time.sleep(.2); snap('query-'+value)
+        if args.rows:
+            row_scenario(p,service,phase,tr,snap,click,edit,result); return result
         click('Reading A'); time.sleep(.8); y,upper,page=snap('opened')
         if phase == 'before' and abs(y+page-upper)>=3:
             result.update(passed=True,reproduced_initial_follow_missing=True); return result
@@ -152,6 +206,7 @@ def capture(args, binary, phase, theme):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__); parser.add_argument('--before',type=Path); parser.add_argument('--after',type=Path,required=True); parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--rows',action='store_true',help='message identity, find and clipboard scenario')
     args=parser.parse_args(); args.output.mkdir(parents=True,exist_ok=True)
     (args.output/'meter.c').write_text(METER)
     flags=subprocess.check_output(['pkg-config','--cflags','--libs','gtk4'],text=True).split()
