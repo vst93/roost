@@ -19,7 +19,7 @@ ink, column, fields, local = native.ink, native.column, native.fields, native.lo
 
 class Service(local.Fixture):
     def __init__(self, title):
-        self.title, self.token, self.requests = title, 'isolated-search-'+title, []
+        self.title, self.token, self.requests = title, 'isolated-search-'+title.replace(' ', '-'), []
         self.gate, self.status, self.read_status = None, 200, 200
         super().__init__('success')
 
@@ -109,10 +109,10 @@ def capture(args, phase, binary, theme, source):
             switch(a); snap('failure-restored', ['recover']); assert len(searches(a)) == n
             a.status = 200; click('Search'); snap('retry'); assert len(searches(a)) == n+1 and 'Service A snippet recover' in tree
         start('empty'); assert 'No message matched' in tree or 'Nothing in this service' in tree
-        start('open failure'); a.read_status = 503; click('Service A'); snap('open-failed'); assert 'Service A snippet open failure' in tree
+        start('open failure'); a.read_status = 503; click('Service A'); snap('open-failed'); assert 'Service A snippet open failure' in tree and reads(a)[-1]['status'] == 503
         a.read_status = 200; switch(b); switch(a); click('Service A'); snap('open-recovered'); assert 'Service A transcript' in tree
         assert all(r['credential_matches'] for s in (a, b) for r in searches(s))
-        assert all(r['agent'] == 'fake' for r in searches(a)) if source == 'hub' else True
+        assert all('/agents/fake/' in r['path'] for r in searches(a)) if source == 'hub' else True
         assert searches(a)[0]['query'] == 'origin' and not reads(b) and not searches(b)
         result.update(passed=True, searches=len(searches(a)), credentials_match=True, b_requests=0, clear_invalidates=True, retry_explicit=True)
         return result
@@ -132,6 +132,10 @@ def main():
     try:
         if not args.after_only:
             for theme, source in [('black', 'hub'), ('white', 'local')]: rows.append(capture(args, 'before', args.before, theme, source))
+        manifest = args.binary.parents[2]/'build.json'
+        deadline = time.monotonic()+360
+        while not manifest.is_file() or json.loads(manifest.read_text()).get('status') != 'passed':
+            assert time.monotonic() < deadline, 'after build missing'; time.sleep(.5)
         for theme in ('black', 'white'):
             for source in ('hub', 'local'): rows.append(capture(args, 'after', args.binary, theme, source))
         print('DESKTOP_SEARCH_OWNERSHIP=PASS', flush=True)

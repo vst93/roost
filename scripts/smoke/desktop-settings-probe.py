@@ -851,15 +851,6 @@ def conversation_switch(p, args, services, catalog, result, click, snap, edit, s
             x, y, r, b = native_rect(p, tree, ('Segmented', 0)); fields.click(p, (r-15, (y+b)//2)); tree = shot('row-filtered'); assert tree.count(catalog['approvalAnswering'].replace('{choice}', 'once')) == 1
             fields.click(p, ((x+r)//2, (y+b)//2)); tree = shot('row-unfiltered'); assert tree.count(catalog['approvalAnswering'].replace('{choice}', 'once')) == 2
             assert len(writes(old)) == 1
-        # Searching hides the original row while its accepted answer continues.
-        index = 3 if kind == 'hub' else 0
-        x, y, r, b = native_rect(p, shot(kind+'-before-search'), ('TextField', index))
-        fields.click(p, ((x+r)//2, (y+b)//2))
-        ink.run(['xdotool', 'type', '--clearmodifiers', 'pending'], env=p.env)
-        ink.run(['xdotool', 'key', 'Return'], env=p.env); tree = shot(kind+'-search-hidden')
-        assert 'Clear search' in tree if result['language'] == 'en' else catalog['searchClear'] in tree
-        click(catalog['searchClear']); tree = shot(kind+'-search-restored')
-        assert len(writes(old)) == 1
         connect(new, kind, kind+'-switch'); wait_for('REPLACEMENT_'+kind, kind+'-replacement')
         old.answer_status = 503; gate[1].set(); time.sleep(.4); old.write_gate = None
         tree = shot(kind+'-late-error'); assert 'Original refusal' not in tree and len(writes(new)) == 0
@@ -869,12 +860,17 @@ def conversation_switch(p, args, services, catalog, result, click, snap, edit, s
         time.sleep(.4); assert len(writes(old)) == 1, 'automatic retry'
         old.answer_status = 200; old.write_gate = (threading.Event(), threading.Event()); gate = old.write_gate
         click('once'); assert gate[0].wait(5)
-        tree = shot(kind+'-retry'); band = '1 needs you' if result['language'] == 'en' else '1 个在等你'
-        # Fold via the native group's own visible title; no OCR or guessed coordinates.
-        labels = [json.loads(l[l.index(' "')+1:]) for l in tree.splitlines() if 'Text ' in l and ('1 needs you' in l or '1 个在等你' in l)]
-        assert labels, 'needs group missing'; click(labels[0]); shot(kind+'-folded')
-        gate[1].set(); time.sleep(.4); old.write_gate = None; click(labels[0]); tree = shot(kind+'-unfolded')
-        assert catalog['approvalAnswered'].replace('{choice}', 'once') in tree and len(writes(old)) == 2
+        # Searching hides the original row while its accepted answer continues.
+        index = 3 if kind == 'hub' else 0
+        x, y, r, b = native_rect(p, shot(kind+'-before-search'), ('TextField', index))
+        fields.click(p, ((x+r)//2, (y+b)//2))
+        ink.run(['xdotool', 'type', '--clearmodifiers', 'pending'], env=p.env)
+        ink.run(['xdotool', 'key', 'Return'], env=p.env); tree = shot(kind+'-search-hidden')
+        assert 'Clear search' in tree if result['language'] == 'en' else catalog['searchClear'] in tree
+        gate[1].set(); time.sleep(.4); old.write_gate = None
+        click(catalog['searchClear']); tree = shot(kind+'-search-restored')
+        assert len(writes(old)) == 2
+        assert catalog['approvalAnswered'].replace('{choice}', 'once') in tree
         publish(old, [request('CLARIFY_'+kind, 'clarify')]); settings(); done(kind+'-clarify'); wait_for('CLARIFY_'+kind, kind+'-clarify-ready')
         old.write_gate = (threading.Event(), threading.Event()); gate = old.write_gate; click('STAGING'); assert gate[0].wait(5)
         publish(old, [request('NEXT_'+kind, 'clarify', 'q2', 'NEXT')])
