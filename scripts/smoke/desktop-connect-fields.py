@@ -91,12 +91,18 @@ def click(probe, point):
     ink.run(['xdotool', 'mousemove', str(round(x)), str(round(y)), 'click', '1'], env=probe.env)
 
 
-def edit(probe, points, url, token):
+def edit(probe, wid, points, url, token):
     for field, value in (('url', url), ('token', token)):
         click(probe, points[field])
         ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=probe.env)
         ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '1', value], env=probe.env)
+        if field == 'url':
+            # Editing can move the live form into its error layout. Locate the
+            # next field again instead of typing into the old screen position.
+            time.sleep(.1)
+            points = form(probe, wid, 'after-url-edit')
     ink.run(['xdotool', 'mousemove', '1250', '850'], env=probe.env)
+    return points
 
 
 def capture(args, binary, label, theme, outcome):
@@ -124,8 +130,7 @@ def capture(args, binary, label, theme, outcome):
         click(p, points['connect'])
         assert original.state['entered'].wait(4), 'refresh never reached fixture'
         time.sleep(.3)
-        p.shot(wid, 'pending')
-        edit(p, points, changed_url, 'edited-fixture-token')
+        points = edit(p, wid, points, changed_url, 'edited-fixture-token')
         p.shot(wid, 'pending-attempted-edit')
         original.state['hold'] = False
         original.state['release'].set()
@@ -157,7 +162,7 @@ def capture(args, binary, label, theme, outcome):
         active.state['release'].set()
         time.sleep(1)
         points = form(p, wid, 'editable')
-        edit(p, points, changed_url, 'restored-fixture-token')
+        points = edit(p, wid, points, changed_url, 'restored-fixture-token')
         p.shot(wid, 'edited-after-finish')
         alt_count = len(alternate.state['reads'])
         click(p, points['connect'])
