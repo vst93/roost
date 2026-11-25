@@ -710,7 +710,8 @@ pub async fn answerOpen(base: string, token: string, request: string, body: stri
       throw Error(if status.isEmpty() { tr.invalidData() } else { status })
     }
   } catch e {
-    throw Error(tr.sendFailed(reason: e.message))
+    // A row answer has no composer draft; keep the service reason verbatim.
+    throw Error(e.message)
   }
   throw Error(tr.network())
 }
