@@ -286,7 +286,7 @@ component ValueFields(request: approve.Request) {
       }
       icons.GlyphLabel(icons.send, if sending { tr.approvalValueSending() } else { tr.approvalValueReply() }) {
         prominent: true
-        hit: 48
+        hit: theme.hitMin()
         disabled: sending || !approve.valueSendable(text)
         on press { await submit() }
       }
@@ -366,7 +366,7 @@ component ClarifyFields(request: approve.Request, questions: [approve.Question])
       wrap: true
       icons.GlyphLabel(icons.send, if sending { tr.clarifySending() } else { tr.clarifyAnswer() }) {
         prominent: true
-        hit: 48
+        hit: theme.hitMin()
         disabled: sending || !approve.sendable(request, draft)
         on press { await submit() }
       }
@@ -443,7 +443,7 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
         wrap: true
         for label in labels key label {
           Button(label) {
-            minHeight: 48
+            minHeight: theme.hitMin()
             disabled: !approve.canPress(request, progress, label)
             on press { await press(label) }
           }
@@ -522,7 +522,7 @@ component ApprovalPanel(connection: Connection, session: string) {
       }
       icons.GlyphLabel(icons.refresh, tr.approvalRefresh()) {
         size: theme.glyph
-        hit: 48
+        hit: theme.hitMin()
         tint: theme.palette.text2
         textTint: theme.palette.text
         on press { reads = reads + 1 }

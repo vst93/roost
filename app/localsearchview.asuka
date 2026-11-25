@@ -139,7 +139,7 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
           icons.GlyphLabel(icons.close, tr.searchClear()) {
             shrink: 0
             size: theme.glyph
-            hit: 48
+            hit: theme.hitMin()
             tint: theme.palette.text2
             textTint: theme.palette.text
             on press {
@@ -166,7 +166,7 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
               gap: theme.space4
               padding: [theme.space12, theme.space16]
               Button(localsearch.titleOf(r)) {
-                minHeight: 48
+                minHeight: theme.hitMin()
                 on press {
                   emit open(SessionTarget(id: r.session_id, agent: source.agent,
                                           title: localsearch.titleOf(r), source: source.key,

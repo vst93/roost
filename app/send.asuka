@@ -409,7 +409,7 @@ component StopControl(connection: Connection, target: SessionTarget) {
       wrap: true
       icons.GlyphLabel(icons.stop, if stopping { tr.stopConfirm() } else { tr.stopLabel() }) {
         size: theme.glyph
-        hit: 48
+        hit: theme.hitMin()
         tint: theme.palette.blocked
         textTint: theme.palette.blocked
         disabled: stopping
@@ -577,7 +577,7 @@ component Composer(target: SessionTarget) {
       wrap: true
       icons.GlyphLabel(icons.send, if sending { tr.sendingLabel() } else { tr.sendLabel() }) {
         prominent: true
-        hit: 48
+        hit: theme.hitMin()
         // Off while a send is in flight, and off while there is nothing to send:
         // `theme.offPrimary` draws both (docs/DESIGN.md §4).
         disabled: sending || !canSend
@@ -615,7 +615,7 @@ component Composer(target: SessionTarget) {
           }
           icons.GlyphLabel(icons.send, tr.queuedSendNow()) {
             size: theme.glyphSmall
-            hit: 48
+            hit: theme.hitMin()
             disabled: sending
             tint: theme.palette.text2
             textTint: theme.palette.text
@@ -630,7 +630,7 @@ component Composer(target: SessionTarget) {
             Text(text) { grow: 1; lines: 2; font: theme.bodyFont(); color: theme.palette.text }
             icons.GlyphLabel(icons.close, tr.queuedCancel()) {
               size: theme.glyphSmall
-              hit: 48
+              hit: theme.hitMin()
               disabled: sending
               tint: theme.palette.text2
               textTint: theme.palette.text

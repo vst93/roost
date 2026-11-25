@@ -80,7 +80,7 @@ component SourceBlock(text: string, name: string) {
       Text(tr.output(name: name, count: "{text.count()}")) { grow: 1; color: theme.palette.text2; font: theme.uiFont() }
       icons.GlyphLabel(if copied { icons.check } else { icons.copy }, if copied { tr.copied() } else { tr.copy() }) {
         size: theme.glyph
-        hit: 48
+        hit: theme.hitMin()
         tint: theme.palette.text2
         textTint: theme.palette.text
         on press { device.copy(text); copied = true }
@@ -183,7 +183,7 @@ component TranscriptRow(e: TranscriptEvent) {
         // 等宽 12 text3"). Folded and unfolded, one thing reads one way.
         icons.GlyphLabel(if expanded { icons.chevronDown } else { icons.chevronRight }, name) {
           size: theme.glyph
-          hit: 48
+          hit: theme.hitMin()
           font: theme.monoFont()
           tint: theme.palette.text3
           textTint: theme.palette.text3
@@ -205,7 +205,7 @@ component TranscriptRow(e: TranscriptEvent) {
         if prose {
           icons.GlyphLabel(if source { icons.chevronRight } else { icons.chevronDown }, if source { tr.formatted() } else { tr.raw() }) {
             size: theme.glyph
-            hit: 48
+            hit: theme.hitMin()
             tint: theme.palette.text2
             textTint: theme.palette.text
             on press { source = !source }
@@ -405,7 +405,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       gap: theme.space12
       wrap: true
       icons.GlyphLabel(icons.back, tr.back()) {
-        hit: 48
+        hit: theme.hitMin()
         tint: theme.palette.text2
         textTint: theme.palette.text
         on press { emit back() }
@@ -414,7 +414,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       // writable adapter since this pane opened must get a composer without
       // the person reopening the session.
       icons.GlyphLabel(icons.refresh, tr.refreshTranscript()) {
-        hit: 48
+        hit: theme.hitMin()
         tint: theme.palette.text2
         textTint: theme.palette.text
         on press {
@@ -429,7 +429,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       // only possible answer is 501.
       if hasScreen {
         icons.GlyphLabel(icons.terminal, if showTerminal { tr.backToConversation() } else { tr.showTerminal() }) {
-          hit: 48
+          hit: theme.hitMin()
           tint: if showTerminal { theme.palette.accent } else { theme.palette.text2 }
           textTint: theme.palette.text
           on press { showTerminal = !showTerminal }
@@ -483,7 +483,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
           Text(tr.linkStopped(status: "{code}")) { grow: 1; lines: 3; font: theme.uiFont(); color: theme.palette.blocked }
           icons.GlyphLabel(icons.refresh, tr.linkReconnect()) {
             size: theme.glyph
-            hit: 48
+            hit: theme.hitMin()
             tint: theme.palette.text2
             textTint: theme.palette.text
             on press { feedReads = feedReads + 1 }
@@ -571,7 +571,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
           if chatfind.searchable(q) {
             icons.GlyphLabel(icons.close, tr.findClear()) {
               size: theme.glyph
-              hit: 48
+              hit: theme.hitMin()
               tint: theme.palette.text2
               textTint: theme.palette.text
               on press { find = "" }

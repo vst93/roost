@@ -129,7 +129,7 @@ component LocalNewChat(source: sources.Source = sources.Source()) {
       wrap: true
       icons.GlyphLabel(icons.add, if sending { tr.newChatStarting() } else { tr.newChatStart() }) {
         prominent: true
-        hit: 48
+        hit: theme.hitMin()
         disabled: sending || !newchat.sendable(draft)
         on press { await start() }
       }

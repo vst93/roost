@@ -50,7 +50,7 @@ pub component Glyph(icon: svg.Icon) {
 /// its fill rather than by its position.
 pub component GlyphLabel(icon: svg.Icon, text: string) {
   prop size: float = theme.glyph
-  prop hit: float = 44
+  prop hit: float = theme.hitMin()
   prop tint: Color = .label
   prop textTint: Color = .label
   // The word's own face, for the rows whose word is not UI copy: a tool's name
@@ -118,7 +118,7 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
 pub component IconButton(icon: svg.Icon, label: string) {
   prop size: float = theme.glyphLarge
   prop tint: Color = .label
-  prop hit: float = 44
+  prop hit: float = theme.hitMin()
   prop disabled: bool = false
   event press
   // The same rule as `GlyphLabel`: an icon-only control that is off is drawn in

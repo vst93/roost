@@ -430,7 +430,11 @@ component SectionHeader(key: string, count: int, open: bool = true) {
       // stop a keyboard user could not see.
       style: theme.tap
       width: 100%
-      minHeight: 32
+      // The one row allowed below the 44-point floor: a band header is a line of
+      // 12-point text that summarises the rows under it, and 44 each would push
+      // those rows off a phone. The step is named in theme, and
+      // internal/ui/hit_test.go refuses a third number.
+      minHeight: theme.hitDense()
       align: .center
       gap: theme.space8
       role: .button
@@ -449,7 +453,7 @@ component SectionHeader(key: string, count: int, open: bool = true) {
   } else {
     Row {
       width: 100%
-      minHeight: 32
+      minHeight: theme.hitDense()
       align: .center
       gap: theme.space8
       BandLabel(key, count)
@@ -542,14 +546,14 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
     //
     // The row is the button now: `role: .button` for the accessibility tree,
     // `focusable` so the keyboard still tabs to it, `label:` so a screen reader
-    // reads the title, `minHeight: 48` so the *whole* target is the contract's
+    // reads the title, `minHeight: theme.hitMin()` so the *whole* target is the contract's
     // 48 (not just the title), and `emit open()` here, in one place. The
     // answer buttons inside (the approval labels) still take their own presses
     // first — a nested pressable wins over its parent, which is what makes
     // "answer without opening the conversation" possible.
     role: .button
     focusable: true
-    minHeight: 48
+    minHeight: theme.hitMin()
     label: if s.title.isEmpty() { tr.untitled() } else { s.title }
     on press { emit open() }
     // The cross axis is left at its default (`.stretch`) on purpose: the rule
@@ -1533,7 +1537,7 @@ component Roost {
       Text(tr.channel()) { shrink: 0; lines: 1; font: theme.metaFont(); color: theme.palette.text2 }
       icons.GlyphLabel(icons.settings, tr.settingsTitle()) {
         shrink: 0
-        hit: 48
+        hit: theme.hitMin()
         tint: theme.palette.text2
         textTint: theme.palette.text
         on press { showSettings = !showSettings }

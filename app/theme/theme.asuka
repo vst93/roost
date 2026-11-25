@@ -52,6 +52,21 @@ pub fn hitMin() -> float {
   return if compact() { 48 } else { 44 }
 }
 
+/// The one row that is *not* a 44-point target: a band's header.
+///
+/// Three or four of these stand in every list, and at 44 each one would push the
+/// rows it summarises off a phone screen before the rows were read. 32 is the
+/// dense step — the header is one line of 12-point text with a chevron, and it
+/// is full-width, so a thumb still lands on it.
+///
+/// It is a *name* rather than a number in the views because the same 32 was
+/// written twice (the foldable header and its label-only sibling) with nothing
+/// on screen saying which rows may be shorter than the floor. The hit gate
+/// (internal/ui/hit_test.go) allows these two steps and no third.
+pub fn hitDense() -> float {
+  return 32
+}
+
 /// Whether the window is a phone's: the width class core computed, not a
 /// threshold of our own (a fold, a split screen and a turned tablet each get
 /// the platform's own answer). One predicate, because the hit target and the

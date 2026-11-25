@@ -155,7 +155,7 @@ component SessionSearch(connection: Connection = Connection(url: "", token: ""),
           icons.GlyphLabel(icons.close, tr.searchClear()) {
             shrink: 0
             size: theme.glyph
-            hit: 48
+            hit: theme.hitMin()
             tint: theme.palette.text2
             textTint: theme.palette.text
             on press {
@@ -182,7 +182,7 @@ component SessionSearch(connection: Connection = Connection(url: "", token: ""),
               gap: theme.space4
               padding: [theme.space12, theme.space16]
               Button(titleOf(m.session_id)) {
-                minHeight: 48
+                minHeight: theme.hitMin()
                 on press { emit open(SessionTarget(id: m.session_id, agent: agentOf(m.session_id), title: titleOf(m.session_id))) }
               }
               // The adapter's own snippet, unrewritten: it is the sentence the

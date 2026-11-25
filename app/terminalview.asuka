@@ -203,7 +203,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
       gap: theme.space12
       wrap: true
       icons.GlyphLabel(icons.back, tr.backToConversation()) {
-        hit: 48
+        hit: theme.hitMin()
         tint: theme.palette.text2
         textTint: theme.palette.text
         on press { emit back() }
@@ -213,7 +213,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
       // row that also has to hold Back, Refresh and Copy on a narrow window.
       icons.GlyphLabel(if paused { icons.play } else { icons.pause },
                        if paused { tr.resumeTerminal() } else { tr.pauseTerminal() }) {
-        hit: 48
+        hit: theme.hitMin()
         tint: if paused { theme.palette.accent } else { theme.palette.text2 }
         textTint: theme.palette.text
         on press {
@@ -224,7 +224,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
         }
       }
       icons.GlyphLabel(icons.refresh, tr.refreshTerminal()) {
-        hit: 48
+        hit: theme.hitMin()
         tint: theme.palette.text2
         textTint: theme.palette.text
         on press { reloads = reloads + 1 }
@@ -232,7 +232,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
       // Copy takes the text as read, caveat and all: a person pasting a screen
       // into a bug report needs the bytes the program drew, not a re-render.
       icons.GlyphLabel(if copied { icons.check } else { icons.copy }, if copied { tr.copied() } else { tr.copy() }) {
-        hit: 48
+        hit: theme.hitMin()
         tint: theme.palette.text2
         textTint: theme.palette.text
         on press {
@@ -357,7 +357,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
             }
             icons.GlyphLabel(icons.send, if typing { tr.sendingLabel() } else { tr.sendLabel() }) {
               prominent: true
-              hit: 48
+              hit: theme.hitMin()
               disabled: typing
               on press { await press(draft, ["enter"]) }
             }
@@ -372,22 +372,22 @@ component TerminalView(connection: Connection, target: SessionTarget) {
             // program. The set is the rules package's (`terminal.keyNames`), so a
             // button here and a name the transport accepts cannot drift apart.
             KeyChip(tr.terminalKeyEnter()) {
-              hit: 48
+              hit: theme.hitMin()
               disabled: typing
               on press { await press("", ["enter"]) }
             }
             KeyChip(tr.terminalKeyCtrlC()) {
-              hit: 48
+              hit: theme.hitMin()
               disabled: typing
               on press { await press("", ["ctrl+c"]) }
             }
             KeyChip(tr.terminalKeyEsc()) {
-              hit: 48
+              hit: theme.hitMin()
               disabled: typing
               on press { await press("", ["esc"]) }
             }
             KeyChip(tr.terminalKeyTab()) {
-              hit: 48
+              hit: theme.hitMin()
               disabled: typing
               on press { await press("", ["tab"]) }
             }
@@ -412,7 +412,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
 /// would say "terminal" four times and name nothing. Monospace on purpose, so a
 /// key looks like the thing it types.
 component KeyChip(text: string) {
-  prop hit: float = 44
+  prop hit: float = theme.hitMin()
   prop disabled: bool = false
   event press
   View {

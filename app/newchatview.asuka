@@ -188,7 +188,7 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
         wrap: true
         icons.GlyphLabel(icons.add, if sending { tr.newChatStarting() } else { tr.newChatStart() }) {
           prominent: true
-          hit: 48
+          hit: theme.hitMin()
           disabled: sending || !newchat.sendable(draft)
           on press { await start() }
         }
