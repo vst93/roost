@@ -53,7 +53,7 @@ class Fixture:
                     body = {'agents': [dict(name='fake', send=True, interrupt=fixture.conversations)] if fixture.title else []}
                 elif path == '/api/v1/sessions':
                     body = {'sessions': [dict(id=local.STORED, agent='fake', title=fixture.title, cwd='/tmp', message_count=1, status='idle')] if fixture.title else [], 'count': 1 if fixture.title else fixture.session_count}
-                    if fixture.conversations: body['sessions'].append(dict(id='other-session', agent='fake', title='Chat B', cwd='/tmp', message_count=1, status='idle'))
+                    if fixture.conversations: body['count'] = 2; body['sessions'].append(dict(id='other-session', agent='fake', title='Chat B', cwd='/tmp', message_count=1, status='idle'))
                 elif fixture.conversations and path == '/api/v1/events':
                     time.sleep(.2)
                     body = ''.join(f'id: {i+1}\nevent: {e[0]}\ndata: '+json.dumps(dict(type=e[0], session_id=e[1], text='turn'))+'\n\n' for i, e in enumerate(fixture.feed))
@@ -79,7 +79,7 @@ class Fixture:
                 if status != 200:
                     body = {'error': {'code': 'unavailable',
                                       'command': 'roostd serve --agent hermes'}}
-                entry.update(status=status, response_count=body.get('count', body.get('total')),
+                entry.update(status=status, response_count=body.get('count', body.get('total')) if isinstance(body, dict) else None,
                              finished=time.monotonic())
                 data = body.encode() if isinstance(body, str) else json.dumps(body).encode()
                 self.send_response(status)

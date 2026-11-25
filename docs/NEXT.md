@@ -20,6 +20,13 @@
 - [ ] A 的审批/clarify/value 回答在途时切 B，结果不改变 B 的按钮、输入或状态，写请求保留 A 的连接与 request id；验收为延迟回答、请求体脱敏匹配与黑白真窗口；`app/approvals.asuka`、`app/localask.asuka`、同上探针。
 - [ ] B 待答读取失败或为空时撤下旧可操作卡片，Check again 只重读 B 且能恢复正确选项；验收为 A→B 的 503/空列表→恢复账本、按钮状态和零跨目标回答；`app/approvals.asuka`、同上探针。
 
+**M299-V42：终端视图→切换会话→读屏/送键归属闭环。**
+
+- [ ] 同 id 不同来源/连接切换时立即撤下旧终端读屏和输入反馈，读屏使用完整目标；验收为阻塞 A 读屏→切 B→释放响应，原生屏幕与请求账本只归 B；`app/terminalview.asuka`、`scripts/smoke/desktop-terminal.py`。
+- [ ] A 的轮询晚到、暂停/恢复与刷新不改变 B 的终端屏幕或错误状态；验收为延迟读取及 B 503→恢复，每目标刷新账本与黑白窗口一致；`app/terminalview.asuka`、同上探针。
+- [ ] A 的送键在途时切 B，消息/Enter/中断/退出键固定原目标，完成不清空 B 输入；验收为延迟送键账本与原生输入、零跨目标写入；`app/terminalview.asuka`、`scripts/smoke/desktop-terminal-keys.py`。
+- [ ] 切换后重新校验可写能力与 herdr workspace，失败保留本目标输入并允许显式重试；验收为只读/错误 workspace 零送键、恢复后一次显式请求；`app/terminalview.asuka`、`app/terminal/terminal.asuka`、同上探针。
+
 ## ✅ 历史
 
 - ✅ P0：macOS 原生包 R1–R8 代码完成，等用户真机 Save；见 PLAN §10 M261–M269，真绿构建 `9a86b17`。账户计费阻塞不复查。

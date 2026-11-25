@@ -25,7 +25,7 @@ import (
 // narrowFormCond is the condition the form must sit behind. It is one line on
 // purpose: a rule that guessed at a wrapped `if` would pass a block it cannot
 // see, the same reason `deadRef` is a literal.
-const narrowFormCond = "if (page.value ?? []).isEmpty() {"
+const narrowFormCond = "if (hubRows(page)).isEmpty() {"
 
 // narrowBranch returns the offsets of the one-pane branch: from its `} else if
 // !selected.id.isEmpty() {` up to the end of the view (`app {`).
@@ -146,7 +146,7 @@ func TestTheNarrowScreenGateCanFail(t *testing.T) {
 	{
 		body := src[from:to]
 		moved := strings.Replace(body, narrowFormCond, narrowFormCond, 1)
-		moved = strings.Replace(moved, "\n      SessionPane {", "\n        if (page.value ?? []).isEmpty() {\n      SessionPane {", 1)
+		moved = strings.Replace(moved, "\n      SessionPane {", "\n        if (hubRows(page)).isEmpty() {\n      SessionPane {", 1)
 		moved = strings.Replace(moved, "on created(t) { selected = t; page.reload(); asks.reload() } }", "on created(t) { selected = t; page.reload(); asks.reload() } }\n        }", 1)
 		full := src[:from] + moved + src[to:]
 		got := narrowFormProblems("list inside the form block", full)
