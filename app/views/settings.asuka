@@ -410,7 +410,12 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
             style: theme.field
             plain: true
             font: theme.uiFont()
-            bind text: url
+            disabled: probing
+            text: url
+            on change(value) {
+              if probing { return }
+              if value != url { url = value; probe = .idle }
+            }
             placeholder: "http://127.0.0.1:7799"
             keyboard: .url
             width: 100%
@@ -422,7 +427,12 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
             style: theme.field
             plain: true
             font: theme.uiFont()
-            bind text: token
+            disabled: probing
+            text: token
+            on change(value) {
+              if probing { return }
+              if value != token { token = value; probe = .idle }
+            }
             secure: true
             width: 100%
             minHeight: theme.hitMin()
@@ -440,8 +450,10 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
             textTint: theme.palette.text
             on press {
               if probing { return }
+              let requestURL = url.trim()
+              let requestToken = token.trim()
               probe = .testing
-              do { probe = try await prober(url.trim(), token.trim()) }
+              do { probe = try await prober(requestURL, requestToken) }
               catch { probe = .unreachable }
             }
           }
