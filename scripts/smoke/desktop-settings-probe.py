@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hub Test lifecycle in real GTK windows; isolated config and loopback only.
+"""Hub and Hermes Test lifecycles in real GTK windows; isolated config and loopback only.
 
 The fixture gates only requests made after Settings opens, separating startup
 reads from explicit tests. Both request and response ledgers survive failures.
@@ -8,6 +8,7 @@ import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import import_module
 import json
+import re
 from pathlib import Path
 import threading
 import time
@@ -38,7 +39,8 @@ class Fixture:
                 path = self.path.split('?')[0]
                 entry = dict(path=path, explicit=fixture.armed,
                              endpoint=self.headers.get('Host'), started=time.monotonic(),
-                             credential_matches=(self.headers.get('Authorization', '') ==
+                             credential_matches=(self.headers.get('X-Hermes-Session-Token', '') == fixture.token)
+                             if path == '/api/sessions' else (self.headers.get('Authorization', '') ==
                                                  'Bearer '+fixture.token) if path == '/api/v1/sessions' else None)
                 fixture.requests.append(entry)
                 status, body = 200, {}
@@ -48,6 +50,9 @@ class Fixture:
                     body = {'agents': []}
                 elif path == '/api/v1/sessions':
                     body = {'sessions': [], 'count': fixture.session_count}
+                elif path == '/api/sessions':
+                    body = {'sessions': [dict(id=f'fixture-{i}', title=f'Session {i}')
+                                         for i in range(fixture.session_count)], 'total': fixture.session_count}
                 else:
                     status = 404
                 if entry['explicit'] and path == fixture.failure_path:
@@ -59,7 +64,7 @@ class Fixture:
                 if status != 200:
                     body = {'error': {'code': 'unavailable',
                                       'command': 'roostd serve --agent hermes'}}
-                entry.update(status=status, response_count=body.get('count'),
+                entry.update(status=status, response_count=body.get('count', body.get('total')),
                              finished=time.monotonic())
                 data = json.dumps(body).encode()
                 self.send_response(status)
@@ -131,7 +136,7 @@ def native_frame(p, name):
     assert dump.is_file() and barrier.is_file(), ('native snapshot missing', dump)
     tree = dump.read_text()
     inputs = [line.strip() for line in tree.splitlines() if 'TextField ' in line]
-    credential_matches = inputs[1].endswith(json.dumps(p.token))
+    credential_matches = len(inputs) > 1 and inputs[1].endswith(json.dumps(p.token))
     # GTK debugging prints secure fields in plaintext. Retain the URL only;
     # credential checks are boolean and every other input is redacted on disk.
     barrier.unlink()  # plain-text dump is only an acknowledgement, not evidence
@@ -146,13 +151,13 @@ def native_frame(p, name):
     tree = dump.read_text()
     lines = tree.splitlines()
     labels = [i for i, line in enumerate(lines) if 'Text ' in line and
-              line.endswith('"Test connection"') and 'unmapped' not in line]
+              line.endswith(json.dumps(getattr(p, 'test_label', 'Test connection'), ensure_ascii=False)) and 'unmapped' not in line]
     assert len(labels) == 1, labels
     buttons = [line.strip() for line in lines[:labels[0]] if 'a11y(role=button)' in line]
     assert buttons, 'native Test button missing'
     focused = [line.strip() for line in tree.splitlines() if ' focused' in line]
     return dict(tree=str(dump), button=buttons[-1], focused=focused,
-                url=inputs[0].split(' "')[-1].removesuffix('"'),
+                url=inputs[0].split(' "')[-1].removesuffix('"') if inputs else '',
                 credential_matches=credential_matches), tree
 
 
@@ -358,12 +363,138 @@ def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
         (args.output/(p.label+'-measure.json')).write_text(json.dumps(result, indent=2)+'\n')
 
 
+def native_rect(p, tree, label):
+    stack = []
+    for line in tree.splitlines():
+        match = re.match(r'( *)(\d+) \w+ \[(-?\d+),(-?\d+) (\d+)x(\d+)\]', line)
+        if not match:
+            continue
+        indent, _, x, y, w, h = match.groups()
+        while stack and stack[-1][0] >= len(indent):
+            stack.pop()
+        x, y = int(x)+sum(v[1] for v in stack), int(y)+sum(v[2] for v in stack)
+        if line.endswith(json.dumps(label, ensure_ascii=False)):
+            return (x+p.offset[0], y+p.offset[1], x+int(w)+p.offset[0], y+int(h)+p.offset[1])
+        stack.append((len(indent), int(match[3]), int(match[4])))
+    raise AssertionError(('native label missing', label))
+
+
+def capture_hermes(args, theme, outcome):
+    p = ink.Probe(args.output, f'{args.phase}-hermes-{theme}-{outcome}', args.binary)
+    service, hub = Fixture(outcome, '/api/sessions'), Fixture('200')
+    lang = 'zh' if theme == 'white' and args.phase == 'after' else 'en'
+    catalog = json.loads((Path(__file__).resolve().parents[2]/f'app/locales/{lang}.json').read_text())
+    result = dict(phase=args.phase, theme=theme, language=lang, outcome=outcome, passed=False, rounds=[])
+    try:
+        for key in list(p.env):
+            if key.startswith('ROOST_'):
+                p.env.pop(key)
+        p.port, p.token = hub.port, hub.token
+        cfg = p.write_settings(theme)
+        doc = json.loads(cfg.read_text())
+        doc['hermes'] = dict(url=f'http://127.0.0.1:{service.port}', token=service.token, auth='token')
+        doc['ui']['language'] = lang
+        cfg.write_text(json.dumps(doc))
+        p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent.sock'), DISPLAY=column.free_display())
+        commands = args.output/(p.label+'-commands')
+        commands.mkdir()
+        p.env.update(ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
+        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
+        time.sleep(1)
+        p.start(['openbox'], 'openbox')
+        time.sleep(.5)
+        proc = p.start([str(args.binary)], 'window')
+        wid = p.wait_window(proc, args.output/(p.label+'-window.log'))
+        ink.run(['xdotool', 'windowsize', wid, '1280', '1500'], env=p.env)
+        time.sleep(.4)
+        def shot(name):
+            ink.run(['xdotool', 'mousemove', '1250', '1450'], env=p.env)
+            time.sleep(.15)
+            return p.shot(wid, name)
+        p.test_label = '设置' if lang == 'zh' else 'Settings'
+        _, tree = native_frame(p, 'boot')
+        w, h = map(int, re.search(r'\[0,0 (\d+)x(\d+)\]', tree).groups())
+        sw, sh = Image.open(shot('boot')).size
+        p.offset = ((sw-w)//2, sh-h-(sw-w)//2)
+        def click_label(text, current):
+            x, y, r, b = native_rect(p, current, text)
+            fields.click(p, ((x+r)//2, (y+b)//2))
+        click_label(p.test_label, tree)
+        p.test_label = catalog['testLabel']
+        _, tree = native_frame(p, 'settings')
+        click_label(p.test_label, tree)
+        _, tree = native_frame(p, 'hub-done')
+        hub_line = catalog['testOk'].replace('{count}', '7')
+        assert hub_line in tree, hub_line
+        hub_requests = len(hub.requests)
+        p.test_label = catalog['hermesTestLabel']
+        _, tree = native_frame(p, 'ready')
+        label = native_rect(p, tree, p.test_label)
+        ready = shot('ready')
+        service.armed = True
+        rounds = [outcome] if args.phase == 'before' else [outcome, '200', '403' if outcome == '401' else outcome, '200']
+        for index, response in enumerate(rounds):
+            stage = dict(response=int(response), activation='mouse' if index < 2 else 'space')
+            result['rounds'].append(stage)
+            service.outcome, service.session_count = response, (7, 11, 13, 17)[index]
+            service.release.clear()
+            service.entered.clear()
+            completed = service.count()
+            if index < 2:
+                click_label(p.test_label, tree)
+            else:
+                ink.run(['xdotool', 'key', '--clearmodifiers', 'shift+Tab', 'Tab'], env=p.env)
+                stage['activation_focus'], tree = native_frame(p, f'{index}-focus')
+                assert ' focused-visible' in stage['activation_focus']['button'], stage
+                ink.run(['xdotool', 'key', '--clearmodifiers', 'space'], env=p.env)
+            assert service.entered.wait(3), 'Hermes request missing'
+            stage['pending_focus'], tree = native_frame(p, f'{index}-pending')
+            stage['pending_frame'] = str(shot(f'{index}-pending'))
+            stage['changed_pixels'] = changed(ready, stage['pending_frame'], label)
+            assert catalog['pending'] in tree
+            for _ in range(3):
+                click_label(p.test_label, tree)
+            stage['after_mouse'] = service.count()-completed
+            ink.run(['xdotool', 'key', '--clearmodifiers', 'space', 'Return', 'space'], env=p.env)
+            time.sleep(.3)
+            stage['after_keyboard'] = service.count()-completed
+            if args.phase == 'after':
+                assert stage['after_mouse'] == stage['after_keyboard'] == 1, stage
+                assert stage['changed_pixels'] > 0 and ' focused' in stage['pending_focus']['button'], stage
+            else:
+                assert stage['after_keyboard'] > 1 and stage['changed_pixels'] == 0, stage
+            service.release.set()
+            time.sleep(.5)
+            stage['done_focus'], tree = native_frame(p, f'{index}-done')
+            stage['done_frame'] = str(shot(f'{index}-done'))
+            expected = catalog['testOk'].replace('{count}', str(service.session_count)) if response == '200' else catalog[
+                'hermesTestRefused' if response in ('401', '403') else 'hermesTestUnavailable' if response == '503' else 'hermesTestHTTPFailed'].replace('{status}', response)
+            assert expected in tree and hub_line in tree, expected
+            stage['native_status'] = expected
+            stage['restored_pixels'] = changed(ready, stage['done_frame'], label)
+            assert stage['restored_pixels'] == 0 and ' focused' in stage['done_focus']['button'], stage
+            entries = [r for r in service.requests if r['explicit']][completed:]
+            assert all(r.get('status') == int(response) and r['credential_matches'] for r in entries), entries
+            assert len(hub.requests) == hub_requests, hub.requests
+        result.update(passed=True, hermes_requests=service.count(), hub_requests_unchanged=True)
+        print(json.dumps(result, ensure_ascii=False), flush=True)
+        return result
+    finally:
+        service.release.set()
+        p.stop()
+        for source, name in ((service, 'hermes'), (hub, 'hub')):
+            source.stop()
+            (args.output/(p.label+'-'+name+'-requests.json')).write_text(json.dumps(source.requests, indent=2)+'\n')
+        (args.output/(p.label+'-measure.json')).write_text(json.dumps(result, ensure_ascii=False, indent=2)+'\n')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--phase', required=True, choices=['before', 'after', 'both'])
     parser.add_argument('--binary', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--before', type=Path)
+    parser.add_argument('--target', choices=['hub', 'hermes'], default='hub')
     args = parser.parse_args()
     args.binary = args.binary.resolve()
     if args.phase != 'both':
@@ -389,10 +520,14 @@ def main():
                     raise AssertionError('after build did not pass within 660 seconds')
             for theme in ('black', 'white'):
                 for outcome in (('200',) if phase == 'before' else ('200', '503')):
-                    rows.append(capture(args, theme, outcome))
+                    rows.append(capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))
             if phase == 'after':
-                rows.append(capture(args, 'black', '503', '/healthz'))
-                rows.append(capture(args, 'white', '502'))
+                if args.target == 'hermes':
+                    rows.append(capture_hermes(args, 'black', '401'))
+                    rows.append(capture_hermes(args, 'white', '502'))
+                else:
+                    rows.append(capture(args, 'black', '503', '/healthz'))
+                    rows.append(capture(args, 'white', '502'))
             print(f'DESKTOP_SETTINGS_PROBE_{phase.upper()}_AUTOMATION=PASS', flush=True)
             print('VISUAL_REVIEW=REQUIRED (status/count/fix in *-hub.png)', flush=True)
     finally:
