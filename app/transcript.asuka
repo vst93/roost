@@ -32,6 +32,16 @@ struct SessionTarget {
   endpoint: string = ""
   token: string = ""
 }
+
+// A title may change without opening another conversation. Credentials and
+// source are part of the identity: equal ids on two services are unrelated.
+fn conversationTarget(connection: Connection, target: SessionTarget) -> SessionTarget {
+  let local = !target.source.isEmpty() && target.source != "hub"
+  return SessionTarget(id: target.id, agent: target.agent, title: "",
+                       source: if local { target.source } else { "hub" },
+                       endpoint: if local { target.endpoint } else { connection.url },
+                       token: if local { target.token } else { connection.token })
+}
 struct TranscriptEvent {
   id: int
   role: string
@@ -263,6 +273,20 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   // refused it. A refusal ends the feed task, so without this counter the only
   // way back was to close and reopen the session — which nothing on screen said.
   state feedReads = 0
+  let owner = conversationTarget(connection, target)
+  state activeOwner = peek(owner)
+  effect(owner) {
+    if activeOwner != owner {
+      activeOwner = owner
+      events = none
+      readError = ""
+      stream = live.Reader()
+      find = ""
+      showTerminal = false
+      approvalReads = 0
+      feedReads = 0
+    }
+  }
   // The rows to draw: none until the first read lands (a state that follows the
   // document, so a re-read shows its result without a second assignment).
   state rows = events ?? []
@@ -336,7 +360,9 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   // The push feed, for as long as this pane is on screen. It stops with the
   // pane (a task is cancelled with its owner), so no connection outlives the
   // conversation it was reading.
-  task(target.id, connection, feedReads, target.source) {
+  task(owner, feedReads) {
+    let requested = owner
+    let endpoint = connection
     // A row read from this computer's own runtime has no hub feed to follow: the
     // push stream is `GET /api/v1/events` on a hub, and a local read is one
     // request per read (app/localhermes's `get`). Starting the reader anyway made
@@ -360,8 +386,9 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         // keeps: a re-read that landed while this batch was in flight has
         // already cleared the live text, and applying onto a stale copy would
         // put it back.
-        response = try await batches(connection.url, connection.token, stream.lastID, feed.batchMS)
+        response = try await batches(endpoint.url, endpoint.token, stream.lastID, feed.batchMS)
       } catch e {
+        if owner != requested { return }
         if e.message == "cancelled" || e.message == "invalid_url" || e.message == "invalid_token" || e.message == "idle" { return }
         failures = failures + 1
         // The count is drawn, not just waited on: a still screen is either a
@@ -372,8 +399,10 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         // costs one request every five seconds.
         let pause = if failures >= 4 { 5s } else if failures == 3 { 2s } else if failures == 2 { 1s } else { 500ms }
         await sleep(pause)
+        if owner != requested { return }
         continue
       }
+      if owner != requested { return }
       if response.status != 200 {
         // Refused, redirected or unavailable: the transcript's own read says
         // what that means in the hub's words, so the live line stops rather
@@ -384,7 +413,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         return
       }
       failures = 0
-      let next = live.apply(live.regained(stream), live.parse(response.body), target.id)
+      let next = live.apply(live.regained(stream), live.parse(response.body), requested.id)
       // A request is only answerable while it is pending, and the hub's feed is
       // how this pane learns one appeared without polling for it: the adapter
       // publishes the request as a `status` line before it waits.

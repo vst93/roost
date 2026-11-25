@@ -366,6 +366,35 @@ pub async fn stopTurn(connection: Connection, target: SessionTarget) throws -> i
   throw Error(tr.stopRefused(reason: "{response.status}"))
 }
 
+// Conversation state outlives the pane's loading branch. Nothing is persisted
+// to disk; a different source, address or credential gets an independent slot.
+struct ConversationInput {
+  owner: SessionTarget
+  draft: string = ""
+  waiting: [string] = []
+  sending: bool = false
+  status: string = ""
+  ok: bool = false
+  stopping: bool = false
+  stopStatus: string = ""
+  stopOK: bool = false
+}
+state conversationInputs: [ConversationInput] = []
+fn inputFor(owner: SessionTarget) -> ConversationInput {
+  for item in conversationInputs { if item.owner == owner { return item } }
+  return ConversationInput(owner: owner)
+}
+fn saveInput(next: ConversationInput) {
+  var items: [ConversationInput] = []
+  var found = false
+  for item in conversationInputs {
+    if item.owner == next.owner { items.push(next); found = true }
+    else { items.push(item) }
+  }
+  if !found { items.push(next) }
+  conversationInputs = items
+}
+
 /// The Stop control: one button, and the sentence that says what the hub did
 /// with it. It is a separate component from the composer because a turn can be
 /// running without anything being typed, and because the two writes have
@@ -378,27 +407,33 @@ component StopControl(connection: Connection, target: SessionTarget) {
   // Stop button is only honest while there is something to stop, and the pane
   // knows that from the feed rather than from a guess about the last send.
   prop running: bool
-  state stopping = false
-  state status = ""
-  state ok = false
+  let owner = conversationTarget(connection, target)
+  let input = inputFor(owner)
+  let stopping = input.stopping
+  let status = input.stopStatus
+  let ok = input.stopOK
 
   async fn press() {
-    if stopping { return }
-    stopping = true
-    status = ""
+    let requested = owner
+    let endpoint = connection
+    let destination = target
+    var next = inputFor(requested)
+    if next.stopping { return }
+    next.stopping = true
+    next.stopStatus = ""
+    saveInput(next)
     do {
-      let _ = try await stopper(connection, target)
-      // "The service accepted it", not "the turn is over": the transcript is
-      // what says when the turn really ended, and this line must not claim it.
-      status = tr.stopOk()
-      ok = true
-      stopping = false
-      return
+      let _ = try await stopper(endpoint, destination)
+      next = inputFor(requested)
+      next.stopStatus = tr.stopOk()
+      next.stopOK = true
     } catch e {
-      status = e.message
-      ok = false
+      next = inputFor(requested)
+      next.stopStatus = e.message
+      next.stopOK = false
     }
-    stopping = false
+    next.stopping = false
+    saveInput(next)
   }
 
   if running {
@@ -441,107 +476,93 @@ component Composer(target: SessionTarget) {
   // so a message typed now is held rather than thrown at a hub that can only
   // say 502 (app/queue.asuka holds the rules).
   prop running: bool = false
-  state draft = ""
-  state sending = false
-  state status = ""
-  state ok = false
-  // Messages typed while a turn was running, in the order they were typed.
-  state waiting: [string] = []
-  // A manual "send it now": bumped by the queued list's own button, because a
-  // flush that failed (the hub's turn had not ended after all) has to be
-  // retriable without retyping — and two presses are two attempts, which only
-  // a dependency that changes can express.
+  let owner = conversationTarget(connection, target)
+  let input = inputFor(owner)
+  let draft = input.draft
+  let sending = input.sending
+  let status = input.status
+  let ok = input.ok
+  let waiting = input.waiting
   state nudge = 0
-  // Whether there is anything to send at all. `submit()` has always returned on
-  // an empty draft — a press with nothing typed sent nothing and said nothing,
-  // which is the one shape of a button this window should not have: bright,
-  // pressable, and inert. The rule is the same trim `submit()` uses, so the
-  // button cannot be off while the press would have worked.
+  // Returning to a queue never sends implicitly. Only a turn observed ending
+  // in this pane, or Send now, may release it.
+  state observedOwner = peek(owner)
+  state wasRunning = peek(running)
+  state observedNudge = 0
   let canSend = !draft.trim().isEmpty()
 
-  async fn submit() {
-    let text = draft.trim()
-    if text.isEmpty() { return }
-    if sending { return }
-    // A turn is up: hold it. The hub has no turn to give this message to, and
-    // asking anyway costs a refused request and an error line for a thing that
-    // is not an error.
-    if running {
-      let next = queue.append(waiting, text)
-      waiting = next
-      draft = ""
-      status = tr.queuedAdded(count: "{next.count()}")
-      ok = true
-      return
-    }
-    sending = true
-    status = ""
+  async fn deliver(queued: bool) {
+    let requested = owner
+    let endpoint = connection
+    let destination = target
+    var next = inputFor(requested)
+    let original = next.draft
+    let text = if queued { queue.head(next.waiting) } else { original.trim() }
+    if text.isEmpty() || next.sending { return }
+    next.sending = true
+    next.status = if queued { tr.queuedSending() } else { "" }
+    saveInput(next)
     do {
-      let code = try await sender(connection, target, text, 180000)
-      // Only now is the text the hub's: clearing it earlier means a failed send
-      // loses what the person typed (the draft is put back in the catch below,
-      // which is only honest if it was never cleared).
-      draft = ""
-      status = tr.sentOk(code: "{code}")
-      ok = true
-      sending = false
-      emit sent(code: code)
+      let code = try await sender(endpoint, destination, text, 180000)
+      next = inputFor(requested)
+      if queued { next.waiting = queue.drop(next.waiting) }
+      else if next.draft == original { next.draft = "" }
+      next.status = tr.sentOk(code: "{code}")
+      next.ok = true
+      next.sending = false
+      saveInput(next)
+      if owner == requested {
+        emit sent(code: code)
+        if queued { nudge = nudge + 1 }
+      }
       return
     } catch e {
-      // The feed can be off, so the window can send into a turn it did not know
-      // about. That refusal is not a failure to report: the text is worth
-      // keeping, and the queue says where it went (rule 4).
+      next = inputFor(requested)
       if queue.busyRefusal(e.message) {
-        let next = queue.append(waiting, text)
-        waiting = next
-        draft = ""
-        status = tr.queuedAdded(count: "{next.count()}")
-        ok = true
-        sending = false
-        return
+        if !queued {
+          next.waiting = queue.append(next.waiting, text)
+          if next.draft == original { next.draft = "" }
+          next.status = tr.queuedAdded(count: "{next.waiting.count()}")
+          next.ok = true
+        } else {
+          next.status = tr.queuedHeld(reason: e.message)
+          next.ok = false
+        }
+      } else {
+        next.status = tr.sendFailed(reason: e.message)
+        next.ok = false
       }
-      status = tr.sendFailed(reason: e.message)
-      ok = false
     }
-    sending = false
+    next.sending = false
+    saveInput(next)
   }
 
-  // The queue, flushed one message at a time as the turn ends.
-  //
-  // Driven by `running` (the feed's fact) and by `nudge` — not by the queue's
-  // length, deliberately: a message queued *because* the hub refused a second
-  // turn must not be retried a millisecond later, or the window would hammer a
-  // hub whose answer was already "there is a turn running". `nudge` also moves
-  // by itself after each landed message, which is how a second queued message
-  // goes out on the next run of this task instead of in a turn of its own.
-  task(running, nudge) {
-    let text = queue.take(waiting, running)
-    if text.isEmpty() { return }
-    if sending { return }
-    sending = true
-    status = tr.queuedSending()
-    ok = true
-    do {
-      let code = try await sender(connection, target, text, 180000)
-      waiting = queue.drop(waiting)
-      status = tr.sentOk(code: "{code}")
-      ok = true
-      // Not sending any more: the next run of this task (the `nudge` below) is
-      // what sends the next queued message, and it must not read `sending` as
-      // still true when it does.
-      sending = false
-      emit sent(code: code)
-      nudge = nudge + 1
+  async fn submit() {
+    var next = inputFor(owner)
+    if next.draft.trim().isEmpty() || next.sending { return }
+    if running {
+      next.waiting = queue.append(next.waiting, next.draft)
+      next.draft = ""
+      next.status = tr.queuedAdded(count: "{next.waiting.count()}")
+      next.ok = true
+      saveInput(next)
       return
-    } catch e {
-      // The queue keeps the message: what the person typed does not disappear
-      // because one send was refused. Nothing bumps `nudge`, so this does not
-      // loop — the next attempt is a turn ending or the person pressing again.
-      if queue.busyRefusal(e.message) { status = tr.queuedHeld(reason: e.message) }
-      else { status = tr.sendFailed(reason: e.message) }
-      ok = false
     }
-    sending = false
+    await deliver(false)
+  }
+
+  task(owner, running, nudge) {
+    if observedOwner != owner {
+      observedOwner = owner
+      wasRunning = running
+      observedNudge = nudge
+      return
+    }
+    let ended = wasRunning && !running
+    wasRunning = running
+    let continued = observedNudge != nudge
+    observedNudge = nudge
+    if !running && (ended || continued) { await deliver(true) }
   }
 
   Column {
@@ -559,7 +580,13 @@ component Composer(target: SessionTarget) {
     TextField {
       style: theme.field
       plain: true
-      bind text: draft
+      text: draft
+      on change(value) {
+        var next = inputFor(owner)
+        next.draft = value
+        next.status = ""
+        saveInput(next)
+      }
       placeholder: tr.draftPlaceholder()
       // The composer is the product's one input, so it is body copy (15), not
       // the platform's default (11 on Linux) — a person typing a prompt at the
@@ -619,7 +646,7 @@ component Composer(target: SessionTarget) {
             disabled: sending
             tint: theme.palette.text2
             textTint: theme.palette.text
-            on press { nudge = nudge + 1 }
+            on press { if !running { await deliver(true) } }
           }
         }
         for (i, text) in waiting.enumerated() key i {
@@ -635,11 +662,13 @@ component Composer(target: SessionTarget) {
               tint: theme.palette.text2
               textTint: theme.palette.text
               on press {
-                waiting = queue.cancel(waiting, i)
+                var next = inputFor(owner)
+                next.waiting = queue.cancel(next.waiting, i)
                 // The "N waiting" line is about this queue: once a message is
                 // taken back it would be counting something nobody can see (D0
                 // rule 8 — say what is on the screen, not what used to be).
-                status = ""
+                next.status = ""
+                saveInput(next)
               }
             }
           }
