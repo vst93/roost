@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """V46: hub creation ownership in real GTK windows with isolated HTTP fixtures.
 
-Build scripts/fakehub separately. A loopback gate holds only the creation
-response; the hub still supplies its real routes, auth, sessions and transcript.
-All settings, windows, request ledgers and OCR artifacts are isolated.
+The ownership matrix uses loopback HTTP fixtures and native GTK snapshots.
+Legacy fakehub helpers remain available to the separate channel-locking probe.
+All settings, windows and credential-redacted request ledgers are isolated.
 """
 import argparse
 import asyncio

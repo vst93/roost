@@ -22,6 +22,13 @@
 
 - [ ] 待答行在通道过滤与搜索期间继续回答，返回原行反馈准确；验收为完整最终 bundle 黑白真窗口、连按仅一请求、隐藏/恢复不取消、原文失败无输入框暗示；收口 M302 最终提示/过滤复验（夹具已修，未实跑）；`app/app.asuka`、`app/localhermes.asuka`、`scripts/smoke/desktop-settings-probe.py`。
 
+**M305-V48：正文追读→回看历史→返回最新位置闭环。**
+
+- [ ] 自动跟随仅在用户处于底部时生效，回看历史时新消息不拉走阅读位置；验收为滚离底部后连续三段消息抵达，原段落仍可见；`app/transcript.asuka`、现有桌面正文探针。
+- [ ] 回看期间显示可点击的新消息入口，显式返回最新才恢复跟随；验收为新消息计数随流更新、点击后最新段落可见且下一段继续跟随；`app/transcript.asuka`、`app/locales/en.json`、`app/locales/zh.json`。
+- [ ] 正文查找期间保持查询和匹配段落位置，清除查找后恢复可解释的阅读位置；验收为有/无匹配两态下新消息均不跳转，清除后可返回最新；`app/transcript.asuka`、`app/chatfind/chatfind.asuka`。
+- [ ] 正文与终端往返保留当前会话阅读位置，换会话清除旧计数与滚动状态；验收为 A 回看→终端→正文仍在原段落，切 B 不继承 A 的新消息提示；`app/transcript.asuka`、`app/terminalview.asuka`、现有桌面正文探针。
+
 ## ✅ 历史
 
 - ✅ P0：macOS 原生包 R1–R8 代码完成，等用户真机 Save；见 PLAN §10 M261–M269，真绿构建 `9a86b17`。账户计费阻塞不复查。
