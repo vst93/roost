@@ -54,7 +54,7 @@ class Fixture:
                     if getattr(fixture, 'inline', False): body = {'agents': [dict(name=n, send=True, interrupt=True) for n in ('fake', 'other')]}
                 elif path == '/api/v1/sessions':
                     body = {'sessions': [dict(id=local.STORED, agent='fake', title=fixture.title, cwd='/tmp', message_count=1, status='idle')] if fixture.title else [], 'count': 1 if fixture.title else fixture.session_count}
-                    if fixture.conversations: body['count'] = 2; body['sessions'].append(dict(id=local.STORED if getattr(fixture, 'terminal', False) else 'other-session', agent='other' if getattr(fixture, 'terminal', False) else 'fake', title='Chat B', cwd='/tmp', message_count=1, status='idle'))
+                    if fixture.conversations: body['count'] = 2; body['sessions'].append(dict(id=local.STORED if getattr(fixture, 'terminal', False) else 'other-session', agent='other' if getattr(fixture, 'terminal', False) or getattr(fixture, 'inline', False) else 'fake', title='Chat B', cwd='/tmp', message_count=1, status='idle'))
                 elif fixture.conversations and path == '/api/v1/events':
                     time.sleep(.2)
                     body = ''.join(f'id: {i+1}\nevent: {e[0]}\ndata: '+json.dumps(dict(type=e[0], session_id=e[1], text='turn'))+'\n\n' for i, e in enumerate(fixture.feed) if i+1 > int(self.headers.get('Last-Event-ID', '0')))

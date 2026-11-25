@@ -6,15 +6,6 @@
 
 ## 下一项
 
-**M302-V45：列表快捷回答→切换/折叠→失败恢复闭环。**
-
-进行中：窗口操作归属、完整问题身份与行/正文共享状态已实现，Linux 构建与 Go 检查通过；新增生命周期用例定位已修正通过，第二次黑白矩阵通过，看图补正本地错误误称输入框，最终构建待验；见 `docs/M302-V45.md`。
-
-- [ ] 本地与 hub 行内 approval/clarify 按下即冻结来源、完整目标、request id、qid 和回答体；验收为同 id 双服务切换后请求路径/凭据/回答只归原来源；`app/app.asuka` 的 `SessionRow` / `LocalSection`、`scripts/smoke/desktop-settings-probe.py`。
-- [ ] 行内回答由窗口持有，折叠 Needs-you、过滤或进入设置不取消已受理回答；验收为受控延迟回答恰一次、服务无断连，返回原行显示结果；`app/app.asuka`、`app/approvals.asuka`、同上探针。
-- [ ] 同一会话下一条提问到达后旧失败/成功不污染新行状态，行按钮与正文卡片避免重复回答；验收为延迟旧结果与同 id 新提问，新按钮可用、单个请求只发送一次；`app/app.asuka`、`app/approvals.asuka`、同上探针。
-- [ ] 回答拒绝保留原问题和原文反馈，只允许用户显式重试，已过期问题刷新消失；验收为 503/expired→恢复各一次账本，等待无自动写入，另一个来源不被刷新或清空；`app/app.asuka`、`app/localhermes.asuka`、同上探针。
-
 **M303-V46：hub 新建在途→切换连接→结果恢复闭环。**
 
 - [ ] Start 冻结 hub 地址、凭据、agent、目录和首条消息，返回目标携带完整原来源；验收为 A 创建阻塞后保存 B，POST 与打开 transcript 路径/凭据始终归 A；`app/newchatview.asuka`、`app/send.asuka`、`scripts/smoke/desktop-hub-newchat-pending.py`。
@@ -22,12 +13,14 @@
 - [ ] 旧连接成功仅保留原来源结果入口，不抢新连接正文/输入；验收为同 id A→B 延迟完成后 B 草稿不变，显式打开 A 才读取 A；`app/newchatview.asuka`、`app/app.asuka`、同上探针。
 - [ ] 创建拒绝/网络失败按原连接保留目录、通道、消息和原文错误，只允许显式重试；验收为失败返回 A 后草稿完整、B 无错误残留，等待零自动 POST、重试恰一次；`app/newchatview.asuka`、`app/newchat/newchat.asuka`、同上探针。
 
-**M304-V47：搜索在途→切换来源→安全打开结果闭环。**
+**M304-V47：列表搜索/过滤→切换来源→安全打开结果闭环。**
 
 - [ ] 本地与 hub 搜索冻结地址、凭据、通道和规范化查询，迟到结果仅归原来源；验收为同 id 双服务 A→B 延迟返回后 B 不显示 A 结果/错误；`app/searchview.asuka`、`app/localsearchview.asuka`、现有桌面搜索探针。
 - [ ] 搜索结果携带完整来源，打开时核对当前连接，旧结果不能拿新凭据读取同 id；验收为换址/换 token 后显式打开仅请求原服务，失败提示可恢复；`app/searchview.asuka`、`app/localsearchview.asuka`、`app/app.asuka`。
 - [ ] 查询草稿、等待和结果反馈按来源隔离，进入设置再返回能明确重试，清除后迟到读取不恢复旧结果；验收为 A/B 查询独立、Clear 后零回填、等待不会残留永久锁定；`app/searchview.asuka`、`app/localsearchview.asuka`。
 - [ ] 401/503 与空结果保留对应查询，只有显式 Search 重试，搜索结果打开失败可回到原查询；验收为失败→恢复恰一次新请求、另一来源无错误残留；`app/searchview.asuka`、`app/localsearchview.asuka`、现有桌面搜索探针。
+
+- [ ] 待答行在通道过滤与搜索期间继续回答，返回原行反馈准确；验收为完整最终 bundle 黑白真窗口、连按仅一请求、隐藏/恢复不取消、原文失败无输入框暗示；收口 M302 最终提示/过滤复验（夹具已修，未实跑）；`app/app.asuka`、`app/localhermes.asuka`、`scripts/smoke/desktop-settings-probe.py`。
 
 ## ✅ 历史
 
@@ -86,3 +79,5 @@
 - ✅ M300-V43：功能 `c59fbb8` / `dfe303f`，回归 `7efc03a`，探针 `3e2cc67` / `1744b00`。新建首轮三类待答可达、busy 保留原问题/草稿、提问代次及原 socket 隔离、创建失败与首轮失败保稿续发四项完成。父版黑白不可见复现；最终第三次黑白完整链路 PASS，各 8 回答 / 两条回答 WS、4 create / 3 resume / 6 prompt，恢复续发不再 create。最终 Linux build 283.808 秒、Go build/vet/test、Hermes/hub race（缓存）、Asuka 173/173 与最终定向 1/1 通过，数据库引用 0。首次原生标记断言失败、看图后补稿导致额外一次构建均保留；迟到清理由确定性单测补证，夹具边界见 [M300-V43](M300-V43.md)。插队区为空；下一项 M301，后备 M302。
 
 - ✅ M301-V44：功能 `8150db4` / `1eb9f51`，用例 `7cff33b`，探针 `73d636c` / `7a06c33` / `d8df51f`。Start 完整来源快照、窗口持有创建、原来源显式结果入口与两类失败恢复四项闭环完成。父版黑白均复现请求中断/草稿丢失；最终第三次黑白原生矩阵全部 PASS，每主题 4 create / 4 prompt / 1 resume、凭据全匹配，B 零写入/正文与草稿不变，失败续发不重建。最终 Linux build 298.042 秒，Go build/vet/test、相关 race（缓存）、Asuka 173/173、数据库引用 0。前两次探针失败与看图修正入口文字导致额外构建的记录保留；夹具边界见 [M301-V44](M301-V44.md)。插队区为空；下一项 M302，后备 M303。
+
+- ✅ M302-V45 **产品代码已交付，最终原生复验未收口**：功能 `ca6f7e7` / `6024ad2`，回归 `e8ea548` / `ea82f58`。窗口持有行回答、完整来源/问题身份、行/正文共用状态、原文失败与显式恢复落地。第二次黑白 before/after 四 case PASS，每主题 hub/local 各 5 写、凭据匹配、B 零写入、无断连，设置/折叠恢复、新 qid/迟到结果隔离、503 重试与过期移除通过。最终看图补正本地错误误称输入框；最终 Linux build 退出 0、299.946 秒，Go build/vet/test 与相关 race 通过，Asuka 原有 173 条通过、新增用例定位修正后定向 1/1，数据库引用 0。第三次黑白通过连按及行/正文共享等待，但因夹具两条会话都属 fake、产品隐藏过滤器而停；第二条已改 other 未跑第四次，最终提示/过滤原生复验并入 M304。首轮夹具事件缺失与额外构建均保留记录；见 [M302-V45](M302-V45.md)。下一项 M303，后备 M304，插队区为空。
