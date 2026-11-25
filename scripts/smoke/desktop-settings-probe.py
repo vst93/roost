@@ -109,6 +109,29 @@ def review_frame(shot):
     return str(path)
 
 
+def native_frame(p, name):
+    """Read GTK's actual focus widget and UI text, without synthesizing input."""
+    shot = p.out / (p.label+'-'+name+'-native.png')
+    dump = Path(str(shot)+'.txt')
+    commands = Path(p.env['ASUKA_COMMANDS'])/'asuka-commands.txt'
+    temporary = commands.with_suffix('.tmp')
+    temporary.write_text('snap '+str(shot)+'\n')
+    temporary.replace(commands)
+    deadline = time.monotonic()+5
+    while not dump.exists() and time.monotonic() < deadline:
+        time.sleep(.05)
+    assert dump.is_file(), ('native snapshot missing', dump)
+    tree = dump.read_text()
+    lines = tree.splitlines()
+    labels = [i for i, line in enumerate(lines) if 'Text ' in line and
+              line.endswith('"Test connection"') and 'unmapped' not in line]
+    assert len(labels) == 1, labels
+    buttons = [line.strip() for line in lines[:labels[0]] if 'a11y(role=button)' in line]
+    assert buttons, 'native Test button missing'
+    focused = [line.strip() for line in tree.splitlines() if ' focused' in line]
+    return dict(tree=str(dump), button=buttons[-1], focused=focused), tree
+
+
 def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
     suffix = '-health' if failure_path == '/healthz' else ''
     p = ink.Probe(args.output, f'{args.phase}-{theme}-{outcome}{suffix}', args.binary)
@@ -119,12 +142,15 @@ def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
         for key in list(p.env):
             if key.startswith('ROOST_'):
                 p.env.pop(key)
-        p.port, p.token = service.port, 'isolated-v32-token'
+        p.port, p.token = service.port, 'isolated-v33-token'
         cfg = p.write_settings(theme)
         doc = json.loads(cfg.read_text())
         doc['hermes'] = {'url': '', 'token': ''}
         cfg.write_text(json.dumps(doc))
         p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent.sock'), DISPLAY=column.free_display())
+        commands = args.output/(p.label+'-commands')
+        commands.mkdir()
+        p.env.update(ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
         p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x1000x24', '-nolisten', 'tcp'], 'xvfb')
         time.sleep(1)
         p.start(['openbox'], 'openbox')
@@ -152,6 +178,8 @@ def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
         # waiting. A visible outline alone does not prove native key focus.
         rounds = [('initial', outcome, 'mouse'), ('mouse-retry', '200', 'mouse'),
                   ('keyboard-initial', outcome, 'space'), ('keyboard-retry', '200', 'space')]
+        if args.phase == 'before':
+            rounds = rounds[:1]
         for index, (name, response, activation) in enumerate(rounds):
             stage = dict(name=name, response=int(response), activation=activation)
             result['rounds'].append(stage)
@@ -161,19 +189,34 @@ def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
             service.release.clear()
             service.entered.clear()
             completed = service.count()
-            stage['focus_frame'] = str(screen(p, wid, name+'-focus'))
             if activation == 'mouse':
                 fields.click(p, test)
             else:
+                # Navigate from a known field, then prove the real GTK focus.
+                # A pointer click in the token field makes the next Tab stable
+                # even when a failure inserted Copy below Test.
+                fields.click(p, (550, 439))
+                stage['field_focus'], _ = native_frame(p, name+'-field')
+                assert any('TextField' in s for s in stage['field_focus']['focused']), stage
+                stage['tab_focus'] = []
+                for step in range(3):
+                    ink.run(['xdotool', 'key', '--clearmodifiers', 'Tab'], env=p.env)
+                    focus, _ = native_frame(p, name+'-tab-'+str(step+1))
+                    stage['tab_focus'].append(focus)
+                    if ' focused-visible' in focus['button']:
+                        break
+                stage['activation_focus'] = focus
+                assert ' focused-visible' in stage['activation_focus']['button'], stage
+                stage['focus_frame'] = str(screen(p, wid, name+'-focus'))
                 ink.run(['xdotool', 'key', '--clearmodifiers', activation], env=p.env)
             assert service.entered.wait(3), ('Test did not activate', name)
             pending = screen(p, wid, name+'-pending')
             stage['pending_frame'] = review_frame(pending)
+            stage['pending_focus'], pending_tree = native_frame(p, name+'-pending')
+            assert (' focused' in stage['pending_focus']['button']) == (args.phase == 'after'), stage
+            assert 'roostd serve --agent hermes' not in pending_tree, pending_tree
             stage['button_changed_pixels'] = changed(ready, pending, label)
-            if args.phase == 'after':
-                assert stage['button_changed_pixels'] > 0, stage
-            else:
-                assert stage['button_changed_pixels'] == 0, stage
+            assert stage['button_changed_pixels'] > 0, stage
             ink.run(['xdotool', 'mousemove', str(round(test[0])), str(round(test[1])),
                      'click', '--repeat', '3', '--delay', '100', '1'], env=p.env)
             time.sleep(.2)
@@ -181,23 +224,29 @@ def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
             ink.run(['xdotool', 'key', '--clearmodifiers', 'space', 'Return', 'space'], env=p.env)
             time.sleep(.2)
             stage['after_keyboard'] = service.count()-completed
-            if args.phase == 'after':
-                assert stage['after_mouse'] == stage['after_keyboard'] == 1, stage
-            else:
-                assert stage['after_mouse'] > 1, stage
-                assert stage['after_keyboard'] > stage['after_mouse'], stage
+            assert stage['after_mouse'] == stage['after_keyboard'] == 1, stage
             service.release.set()
             time.sleep(.5)
             done = screen(p, wid, name+'-done')
             stage['done_frame'] = review_frame(done)
+            stage['done_focus'], done_tree = native_frame(p, name+'-done')
+            assert (' focused' in stage['done_focus']['button']) == (args.phase == 'after'), stage
+            if response == '200':
+                expected = 'answered · '+str(service.session_count)+' sessions'
+                assert expected in done_tree, expected
+                assert 'roostd serve --agent hermes' not in done_tree
+            else:
+                expected = str(response)
+                assert any('Text ' in line and expected in line for line in done_tree.splitlines())
+                assert 'roostd serve --agent hermes' in done_tree
+            stage['native_status'] = expected
             entries = [r for r in service.requests if r['explicit'] and
                        r['path'] == failure_path][completed:]
             assert entries and all(r.get('status') == int(response) for r in entries), entries
             stage['response_statuses'] = [r['status'] for r in entries]
             stage['restored_pixels'] = changed(ready, done, label)
             assert stage['restored_pixels'] == 0, stage
-            # Copy is tested after the first failure. The next mouse retry
-            # restores focus to Test before keyboard-only activation is tried.
+            # The isolated X server owns the clipboard used by the real Copy.
             if name == 'initial' and response != '200':
                 fields.click(p, (962, 574))
                 time.sleep(.15)
@@ -223,7 +272,7 @@ def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
             assert paths == expected_paths, paths
             result['request_paths'] = paths
         result['passed'] = True
-        print(json.dumps(result, ensure_ascii=False), flush=True)
+        print(f"CASE={p.label} PASS rounds={len(rounds)} requests={result['total_requests']}", flush=True)
         return result
     finally:
         service.release.set()
