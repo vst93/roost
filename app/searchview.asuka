@@ -156,9 +156,13 @@ component SessionSearch(connection: Connection = Connection(url: "", token: ""),
             shrink: 0
             size: theme.glyph
             hit: theme.hitMin()
+            // A pending search still owns its result. Do not let Clear restore
+            // the list only for that response to replace it again.
+            disabled: searching
             tint: theme.palette.text2
             textTint: theme.palette.text
             on press {
+              if searching { return }
               ran = ""
               hits = none
               problem = ""
