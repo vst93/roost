@@ -897,3 +897,24 @@ test "a queued message can be taken back before it is sent" {
   app.expectNo(tr.queuedAdded(count: "1"))
   expect(calls == 0)
 }
+
+component SwitchingSendHarness(sender: async fn(Connection, SessionTarget, string, int) throws -> int) {
+  state selected = SessionTarget(id: "A", agent: "fake", title: "A")
+  ConversationOperations {}
+  Button("Switch target") { on press { selected = SessionTarget(id: "B", agent: "fake", title: "B") } }
+  for item in [selected] key item.id {
+    Composer(item) { windowManaged: true; connection: Connection(url: "http://127.0.0.1:1", token: "t"); sender: sender }
+  }
+}
+test "in-flight send survives the original composer's removal" {
+  conversationInputs = []
+  var destination = ""
+  let app = mount(SwitchingSendHarness((_, target, _, _) => { destination = target.id; await sleep(100ms); return 200 }))
+  app.type("A draft", into: tr.draftPlaceholder()); app.tap(tr.sendLabel())
+  await sleep(10ms)
+  app.tap("Switch target"); app.type("B draft", into: tr.draftPlaceholder())
+  await app.idle()
+  expect(destination == "A")
+  expect(conversationInputs[0].draft == "" && !conversationInputs[0].sending)
+  expect(conversationInputs[1].draft == "B draft" && conversationInputs[1].status == "")
+}

@@ -92,7 +92,7 @@ class Fixture:
                     entry['disconnected'] = True
 
             def do_POST(self):
-                body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))))
+                body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))) or b'{}')
                 matched = self.headers.get('Authorization', '') == 'Bearer '+fixture.token
                 entry = dict(path=self.path, method='POST', text=body.get('text'), credential_matches=matched)
                 fixture.requests.append(entry)
@@ -191,7 +191,7 @@ def native_frame(p, name):
                 url=inputs[0].split(' "')[-1].removesuffix('"') if inputs else '',
                 credential_matches=credential_matches,
                 draft_matches=[(json.loads(line[line.index(' "')+1:]) if ' "' in line else '') == value for line, value in
-                               zip(inputs, getattr(p, "expected_fields", []))]), tree
+                               zip(inputs[-2:] if getattr(p, "composer_inputs", False) else inputs, getattr(p, "expected_fields", []))]), tree
 
 
 def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
@@ -439,7 +439,7 @@ def capture_hermes(args, theme, outcome):
         commands.mkdir()
         p.env.update(ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
         if switching: p.env['HERDR_SOCKET_PATH'] = str(args.output/(p.label+'-herdr.sock'))
-        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
+        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x2100x24' if args.target == 'conversation' else '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
         time.sleep(1)
         p.start(['openbox'], 'openbox')
         time.sleep(.5)
@@ -758,15 +758,16 @@ def reconnect_hub(p, args, services, catalog, result, click, snap, edit, saved):
 
 def conversation_switch(p, args, services, catalog, result, click, snap):
     hub, _, hermes, _ = services
+    p.composer_inputs = True
     def shot(name, draft=None):
         p.expected_fields = [] if draft is None else ['', draft]
         state = snap(name)
         if draft is not None: assert state['draft_matches'] == [True, True], (name, state)
         return Path(state['tree']).read_text()
     def choose(title, name, draft=None):
-        click(title); return shot(name, draft)
+        click(title); tree = shot(name, draft); assert title+' transcript' in tree, ('selection did not change', title); return tree
     def edit(value):
-        click(('TextField', 1)); ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
+        tree = shot('input-target'); click(('TextField', tree.count('TextField ')-1)); ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
         ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '1', value], env=p.env); shot('edited', value)
     def post(value):
         edit(value); click(catalog['sendLabel']); shot('posted')
@@ -802,7 +803,7 @@ def conversation_switch(p, args, services, catalog, result, click, snap):
     choose(hermes.title, 'local-same-id', ''); edit('LOCAL_DRAFT')
     hub.armed = True; hub.failure_path = f'/api/v1/agents/fake/sessions/{local.STORED}/transcript'
     click(hub.title); assert hub.entered.wait(5)
-    tree = shot('same-id-loading'); assert hermes.title+' transcript' not in tree and catalog['draftPlaceholder'] not in tree
+    tree = shot('same-id-loading'); assert hermes.title+' transcript' not in tree and tree.count('TextField ') == 3
     hub.armed = False; hub.release.set(); time.sleep(.5); shot('hub-same-id', '')
     choose(hermes.title, 'local-draft-restored', 'LOCAL_DRAFT')
     choose('Chat B', 'b-send', 'DRAFT_B'); click(catalog['sendLabel']); shot('b-sent', '')
@@ -838,11 +839,11 @@ def capture_save(args, theme):
         p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent.sock'), DISPLAY=column.free_display(),
                      ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
         if switching: p.env['HERDR_SOCKET_PATH'] = str(args.output/(p.label+'-herdr.sock'))
-        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
+        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x2100x24' if args.target == 'conversation' else '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
         time.sleep(1); p.start(['openbox'], 'openbox'); time.sleep(.5)
         proc = p.start([str(args.binary)], 'window')
         wid = p.wait_window(proc, args.output/(p.label+'-window.log'))
-        ink.run(['xdotool', 'windowsize', wid, '1280', '1500'], env=p.env); time.sleep(.4)
+        ink.run(['xdotool', 'windowsize', wid, '1280', '2000' if args.target == 'conversation' else '1500'], env=p.env); time.sleep(.4)
         p.test_label = catalog['settingsTitle']
         _, tree = native_frame(p, 'boot')
         w, h = map(int, re.search(r'\[0,0 (\d+)x(\d+)\]', tree).groups())
