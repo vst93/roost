@@ -281,7 +281,7 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
   // a header counting a row the list does not draw.
   let waiting = waitingIds(shown, requests)
   let bands = sections(shown, waiting)
-  let drawn = drawnSections(bands, folds)
+  let drawn = drawnSections(bands, folds, needs.hubScope)
   Column {
     width: 100%
     grow: 1
@@ -306,7 +306,7 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
         // is the whole reason its header stays on screen.
         SectionHeader(band.key, band.rows.count(), band.open) {
           on press {
-            folds = foldToggle(folds, band.key)
+            folds = foldToggle(folds, needs.scopeKey(needs.hubScope, band.key))
             foldProblem = saver(encodeFolds(folds))
           }
         }
@@ -1008,9 +1008,9 @@ component LocalSection(source: sources.Source, reading: bool = true) {
           // service says is `waiting` is a `blocked` row, whatever the stored
           // list said about its last activity (app/localwait's `statusOf`), and
           // the rows nobody resumed keep the word they were read with.
-          for band in drawnSections(sections(withLive(rows, live), waitingIds(withLive(rows, live), asks)), folds) key "{source.key}:{band.key}" {
+          for band in drawnSections(sections(withLive(rows, live), waitingIds(withLive(rows, live), asks)), folds, source.key) key "{source.key}:{band.key}" {
             SectionHeader(band.key, band.rows.count(), band.open) {
-              on press { folds = foldToggle(folds, band.key) }
+              on press { folds = foldToggle(folds, needs.scopeKey(source.key, band.key)) }
             }
             if band.open { for s in band.rows key "{s.agent}:{s.id}" {
               SessionRow(s, runtime: "", waiting: waitingIds(withLive(rows, live), asks).contains(s.id),

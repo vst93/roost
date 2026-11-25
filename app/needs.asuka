@@ -109,7 +109,7 @@ pub fn sections(rows: [Session], waiting: [string]) -> [Section] {
 /// history a person may be done reading: `done` grows without bound in a long
 /// running hub (`docs/M218-U17.md` §5.5 named this), and a fold is how a list of
 /// a hundred finished turns stops being the list.
-pub fn foldable(key: string) -> bool = key != "needs"
+pub fn foldable(key: string) -> bool = bandOf(key) != "needs"
 
 /// Whether `key`'s rows are folded away right now.
 pub fn folded(folds: [string], key: string) -> bool = folds.contains(key)
@@ -126,12 +126,42 @@ pub fn foldToggle(folds: [string], key: string) -> [string] {
 /// The bands as the list draws them: every band in its place, with the folded
 /// ones marked closed. The band keeps its rows and its order, because its header
 /// is both the count of those rows and the control that brings them back.
-pub fn drawnSections(bands: [Section], folds: [string]) -> [Section] {
+///
+/// `scope` is which list is asking, because a fold is that list's own state.
+/// The window draws three lists that all have a `done` band (the hub's, the
+/// local Hermes one, the local herdr one); with one bare key set they were one
+/// fold — pressing `Done` in the hermes column collapsed the herdr column and
+/// the hub list with it, and the file remembered that for the next window
+/// (docs/M222-D1.md §5 filed it as a blind spot, docs/M258-V10.md收掉 it).
+pub fn drawnSections(bands: [Section], folds: [string], scope: string) -> [Section] {
   var out: [Section] = []
   for b in bands {
-    out.push(Section(key: b.key, rows: b.rows, open: !folded(folds, b.key)))
+    out.push(Section(key: b.key, rows: b.rows, open: !folded(folds, scopeKey(scope, b.key))))
   }
   return out
+}
+
+/// The list a fold belongs to: the hub's own list, or one local source's
+/// (`hermes` / `herdr`, app/sources' keys). A hub fold is written bare, because
+/// that is what every file before this round carries and what `roostd` and an
+/// older window both expect to read.
+pub let hubScope = "hub"
+
+/// `scope`'s own key for `key`: `hub:done`, `hermes:done`.
+///
+/// An empty scope is the bare key, so the hub's file words stay one word — a
+/// format a hand-edited file and an older build both already understand.
+pub fn scopeKey(scope: string, key: string) -> string {
+  if scope.isEmpty() || scope == hubScope { return key }
+  return "{scope}:{key}"
+}
+
+/// The band part of a key, scoped or not (`hermes:done` → `done`). The rules
+/// below are about bands (`needs` cannot fold), and a prefix is not a band.
+pub fn bandOf(key: string) -> string {
+  let parts = key.split(":")
+  if parts.count() == 0 { return key }
+  return parts[parts.count() - 1]
 }
 
 /// The bands a person may fold, in the order the list draws them — which is
@@ -150,13 +180,31 @@ pub fn parseFolds(raw: string) -> [string] {
   var wanted: [string] = []
   for part in raw.split(",") {
     let word = part.trim().lower()
-    if !word.isEmpty() { wanted.push(word) }
+    if !word.isEmpty() && foldable(word) { wanted.push(canonicalFold(word)) }
   }
   var out: [string] = []
-  for key in foldOrder {
-    if wanted.contains(key) && foldable(key) { out.push(key) }
+  // Band order first, then the list's name: `hub:done,hermes:done,herdr:done`,
+  // the same total order `foldOrder` gives one list.
+  for scope in foldScopes {
+    for key in foldOrder {
+      let k = scopeKey(scope, key)
+      if wanted.contains(k) && !out.contains(k) { out.push(k) }
+    }
   }
   return out
+}
+
+/// The lists that can fold, in the order a fold set is written: the hub first
+/// (its words are bare), then the two local sources in app/sources' order.
+pub let foldScopes = ["", "hermes", "herdr"]
+
+/// `key` as this build writes it: a bare word belongs to the hub — folds landed
+/// in M219-U18, when the hub's list was the only list there was, and the two
+/// local sections arrived in M222-D1. So an old file's `done` is the hub's
+/// `done`, not a guess about which of three lists meant it.
+fn canonicalFold(key: string) -> string {
+  if key.contains(":") { return key }
+  return scopeKey(hubScope, key)
 }
 
 /// The fold set as the file carries it: "done,unknown", and "" when nothing is
@@ -166,8 +214,11 @@ pub fn parseFolds(raw: string) -> [string] {
 /// window would refuse anyway.
 pub fn encodeFolds(folds: [string]) -> string {
   var words: [string] = []
-  for key in foldOrder {
-    if folds.contains(key) && foldable(key) { words.push(key) }
+  for scope in foldScopes {
+    for key in foldOrder {
+      let k = scopeKey(scope, key)
+      if folds.contains(k) && foldable(k) { words.push(k) }
+    }
   }
   var out = ""
   for w in words {
@@ -439,7 +490,7 @@ test "a folded band keeps its place and its count, and only its rows stop being 
   let bands = sections(rows, [])
   expect(bands.map(b => b.key) == ["working", "done", "unknown"])
   let folds = foldToggle([], "done")
-  let drawn = drawnSections(bands, folds)
+  let drawn = drawnSections(bands, folds, hubScope)
   // Same three bands, same order: a folded band is a header, not a missing band.
   expect(drawn.map(b => b.key) == ["working", "done", "unknown"])
   expect(drawn[0].open)
@@ -456,24 +507,23 @@ test "what the window draws is every open band's rows, and a fold hides only its
   let rows = [row("a", "done"), row("b", "working"), row("c", "idle")]
   let bands = sections(rows, [])
   var folds: [string] = []
-  for b in bands { folds = foldToggle(folds, b.key) }
+  for b in bands { folds = foldToggle(folds, scopeKey(hubScope, b.key)) }
   var seen: [string] = []
-  for b in drawnSections(bands, folds) { if b.open { for s in b.rows { seen.push(s.id) } } }
+  for b in drawnSections(bands, folds, hubScope) { if b.open { for s in b.rows { seen.push(s.id) } } }
   // Every band was folded, so the list is headers only — and each header still
   // counts the rows it holds.
   expect(seen.isEmpty())
-  expect(drawnSections(bands, folds).map(b => b.rows.count()) == [1, 1, 1])
+  expect(drawnSections(bands, folds, hubScope).map(b => b.rows.count()) == [1, 1, 1])
 }
 
-test "folding everything leaves the needs band's rows on screen" {
-  let rows = [row("a", "done"), row("b", "working"), row("c", "idle"), row("d", "blocked")]
+test "folding everything leaves the needs band's rows on screen" {  let rows = [row("a", "done"), row("b", "working"), row("c", "idle"), row("d", "blocked")]
   let waiting = waitingIds(rows, [])
   expect(waiting == ["d"])
   let bands = sections(rows, waiting)
   var folds: [string] = []
-  for b in bands { folds = foldToggle(folds, b.key) }
+  for b in bands { folds = foldToggle(folds, scopeKey(hubScope, b.key)) }
   var seen: [string] = []
-  for b in drawnSections(bands, folds) { if b.open { for s in b.rows { seen.push(s.id) } } }
+  for b in drawnSections(bands, folds, hubScope) { if b.open { for s in b.rows { seen.push(s.id) } } }
   // One row survives every fold, and it is the one that needs a person.
   expect(seen == ["d"])
 }
@@ -589,4 +639,42 @@ test "the bands follow the rows on screen, so a filter cannot inflate a count" {
   // The unfiltered list still has its needs band, which is the difference the
   // filter made — not a number that was counted anyway.
   expect(sections(rows, waiting)[0].key == "needs")
+}
+
+// ---- per-list folds (M258-V10) ----
+
+test "a fold belongs to the list that was pressed, not to the band's name" {
+  let rows = [row("a", "done")]
+  let bands = sections(rows, [])
+  // The hermes column's Done is closed; the herdr column's Done is not, and
+  // neither is the hub list's — three lists, three `done` bands, one fold each.
+  var folds = foldToggle([], scopeKey("hermes", "done"))
+  expect(folds == ["hermes:done"])
+  expect(!drawnSections(bands, folds, "hermes")[0].open)
+  expect(drawnSections(bands, folds, "herdr")[0].open)
+  expect(drawnSections(bands, folds, hubScope)[0].open)
+  // Opening it again is the same key, so the state does not leak sideways.
+  folds = foldToggle(folds, scopeKey("hermes", "done"))
+  expect(folds.isEmpty())
+  expect(drawnSections(bands, folds, "hermes")[0].open)
+}
+
+test "a file written before the local lists read as the hub's folds" {
+  // Folds landed in M219-U18 with the hub's list as the only list; the two
+  // local sections arrived in M222-D1. So a bare word in an old file is the
+  // hub's, and it stays exactly as hidden as it was.
+  expect(parseFolds("done") == ["done"])
+  let bands = sections([row("a", "done")], [])
+  expect(!drawnSections(bands, parseFolds("done"), hubScope)[0].open)
+  expect(drawnSections(bands, parseFolds("done"), "hermes")[0].open)
+  // A scoped word is kept, and written back in the same words.
+  expect(parseFolds("hermes:done") == ["hermes:done"])
+  expect(encodeFolds(["herdr:unknown", "hermes:done"]) == "hermes:done,herdr:unknown")
+  // Band order first, then the list's name: the file's shape is the list's.
+  expect(parseFolds("hermes:done,herdr:done,done") == ["done", "hermes:done", "herdr:done"])
+  // A prefix is not a way around the one band that cannot fold.
+  expect(parseFolds("hermes:needs") == [])
+  expect(foldToggle([], scopeKey("hermes", "needs")).isEmpty())
+  // A list this build does not know is dropped rather than carried.
+  expect(parseFolds("archived:done") == [])
 }
