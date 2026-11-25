@@ -164,6 +164,7 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
         plain: true
         font: theme.uiFont()
         bind text: where
+        disabled: sending
         placeholder: tr.newChatWhere()
         grow: 1
         minHeight: theme.hitMin()
@@ -175,6 +176,7 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
         // The first message is the conversation's first line: body copy.
         font: theme.bodyFont()
         bind text: draft
+        disabled: sending
         placeholder: tr.newChatDraft()
         returnKey: .send
         width: 100%
