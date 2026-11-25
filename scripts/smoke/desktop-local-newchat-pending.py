@@ -139,7 +139,19 @@ def type_into(probe, pos, text):
 
 def field_text(shot, pos):
     y = round(pos[1])
-    return ocr(shot, (24, y-15, 350, y+15))[1]
+    # Keep the GTK outline out of single-line OCR: it can turn '/' into 'f'.
+    crop = shot.with_name(shot.stem + f'-field-{y}.png')
+    inkline = ImageOps.autocontrast(Image.open(shot).crop((66, y-11, 275, y+11)).convert('L'))
+    if inkline.getpixel((0, 0)) < 128:
+        inkline = ImageOps.invert(inkline)
+    ImageOps.expand(inkline.resize((inkline.width*4, inkline.height*4)),
+                    border=20, fill=255).save(crop)
+    raw = ink.run(['tesseract', str(crop), 'stdout', '--psm', '7', 'tsv']).stdout
+    crop.with_suffix('.tsv').write_text(raw)
+    words = csv.DictReader(io.StringIO(raw), delimiter='\t', quoting=csv.QUOTE_NONE)
+    text = ' '.join(word['text'].strip().lower() for word in words if word['text'].strip())
+    crop.with_suffix('.txt').write_text(text)
+    return text
 
 
 def start_point(shot, draft):
