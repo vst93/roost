@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# mac-native.sh — does every native package actually exist in a macOS build?
+#
+# Why this exists (docs/M261-R1.md): the person's macOS build answered
+#
+#   unsupported: no Swift rooststore: build the app with its packages' native code
+#
+# on Save, while every gate here was green. The reason is that on macOS a
+# package's Swift runs and its C doesn't (docs/native.md), and Asuka decides
+# whether a package has Swift by one file: `nativegen.HasPlatform(dir, "swift")`
+# is `exists(dir/Package.swift)` (internal/nativegen/generate.go:36). All three
+# of roost's native packages had only desktop/*.c, so `nativeFor(app, "macos")`
+# (cmd/asuka/native.go:105) dropped all three, the mac bundle held none of them,
+# and the app said "unsupported" at the first Save.
+#
+# Nothing else catches this: `asuka build -p linux` never looks at Swift,
+# `asuka native check` only compares generated code with the declarations, and
+# the C compiles fine. So this gate asks the four questions that have to be true
+# for a package to be *in* the mac app:
+#
+#   1. Package.swift is there (that is the switch);
+#   2. swift/ holds a hand-written implementation and the generated
+#      <Name>.asuka.swift beside it;
+#   3. the generated file's @objc(AsukaModule_<path>) is the same name the C
+#      provider registers under (desktop/<path>.asuka.c's `.path = "<path>"`),
+#      because the mac host finds the module by that class name;
+#   4. `asuka native check` says nothing is stale.
+#
+#   scripts/smoke/mac-native.sh              # all three packages; store must be green
+#   scripts/smoke/mac-native.sh store        # one package
+#   ASUKA_BIN=/path/to/asuka scripts/smoke/mac-native.sh
+#
+# store is required (R1 landed it). net and sock are *listed* and reported red
+# until their rounds land (R2, R3) — a red there is the honest state of the tree,
+# not a regression, so it doesn't fail the gate yet; `--strict` makes it.
+set -uo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+asuka=${ASUKA_BIN:-$HOME/go/bin/asuka}
+[ -x "$asuka" ] || asuka=$(command -v asuka || true)
+[ -n "$asuka" ] && [ -x "$asuka" ] || {
+	echo "mac-native: no asuka CLI (set ASUKA_BIN; scripts/asuka-cli.sh installs the pinned one)" >&2
+	exit 1
+}
+
+strict=0
+want=()
+for a in "$@"; do
+	case "$a" in
+	--strict) strict=1 ;;
+	*) want+=("$a") ;;
+	esac
+done
+[ ${#want[@]} -gt 0 ] || want=(store net sock)
+
+# required: the packages whose round has landed. Everything else is reported.
+required="store"
+
+fail=0
+for pkg in "${want[@]}"; do
+	dir="$repo/app/$pkg"
+	cfile="$dir/desktop/$pkg.asuka.c"
+	[ -d "$dir" ] || { echo "mac-native: no package at app/$pkg" >&2; fail=1; continue; }
+	# The provider path the C registers under: the mac host's class name is
+	# AsukaModule_ + that path, so this is the string the two sides must agree on.
+	path=$(sed -n 's/^[[:space:]]*\.path = "\([^"]*\)",.*/\1/p' "$cfile" 2>/dev/null | head -1)
+	[ -n "$path" ] || { echo "mac-native: app/$pkg: no provider path in desktop/$pkg.asuka.c" >&2; fail=1; continue; }
+
+	problems=()
+	# 1. the switch
+	[ -f "$dir/Package.swift" ] || problems+=("no Package.swift (Asuka drops this package from mac builds without it)")
+
+	# 2. a hand-written implementation, and the generated file beside it.
+	#
+	# The generated file is named after the package's *directory*, not after the
+	# provider path: nativegen.LoadAsuka sets `Path` from asuka.toml's name (what
+	# the Objective-C class is called) but `Name` from the directory (what the
+	# file is called). So store/ → Store.asuka.swift, rooststore → AsukaModule_
+	# rooststore. Both are read from the tree, not assumed, and step 3 is what
+	# ties them together.
+	gen="$dir/swift/$(python3 - "$pkg" <<'PY'
+import sys
+# nativegen.upperCamel: letters and digits kept, the rest starts a new word.
+s, out, up = sys.argv[1], [], True
+for c in s:
+    if not c.isalnum():
+        up = True
+        continue
+    out.append(c.upper() if up else c)
+    up = False
+print("".join(out))
+PY
+).asuka.swift"
+	if [ -d "$dir/swift" ]; then
+		[ -f "$gen" ] || problems+=("no $(basename "$gen") (run: asuka native generate app/$pkg)")
+		hand=$(find "$dir/swift" -maxdepth 1 -name '*.swift' ! -name '*.asuka.swift' | head -1)
+		[ -n "$hand" ] || problems+=("swift/ has no hand-written implementation")
+	else
+		problems+=("no swift/ (the Swift that implements $path)")
+	fi
+
+	# 3. the class name the host looks up, and the path the C registers under
+	if [ -f "$gen" ]; then
+		want_class="AsukaModule_$path"
+		got=$(sed -n 's/^@objc(\([^)]*\)).*/\1/p' "$gen" | head -1)
+		[ "$got" = "$want_class" ] ||
+			problems+=("$(basename "$gen") declares @objc($got), the host looks up $want_class")
+	fi
+
+	# 4. nothing stale
+	if ! out=$("$asuka" native check "$dir" 2>&1); then
+		problems+=("asuka native check: $(echo "$out" | head -3 | tr '\n' ' ')")
+	fi
+
+	if [ ${#problems[@]} -eq 0 ]; then
+		echo "MAC_NATIVE_${pkg^^}=PASS ($path: Package.swift + swift/ + $want_class + not stale)"
+	elif [ -f "$dir/Package.swift" ] || [ "$pkg" = "$required" ] || [ "$strict" = 1 ]; then
+		# Required, or has started its round: a real failure.
+		echo "MAC_NATIVE_${pkg^^}=FAIL"
+		for p in "${problems[@]}"; do echo "  - $p"; done
+		fail=1
+	else
+		# Not this round's package: say so out loud, and say what is missing.
+		echo "MAC_NATIVE_${pkg^^}=PENDING (R2/R3: this package is not in the mac app yet)"
+		for p in "${problems[@]}"; do echo "  - $p"; done
+	fi
+done
+
+[ "$fail" = 0 ] && echo "MAC_NATIVE=PASS" || echo "MAC_NATIVE=FAIL"
+exit "$fail"
