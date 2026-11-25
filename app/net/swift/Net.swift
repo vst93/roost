@@ -141,7 +141,7 @@ final class SwiftTransport: Transport {
 
     func create(base: String, token: String, agent: String, cwd: String, text: String, timeout_ms: Int) async throws -> Response {
         try await exchange(Call(kind: .create, base: base, token: token, agent: agent,
-                                cwd: cwd, text: text, timeoutMS: timeout_ms))
+                                text: text, cwd: cwd, timeoutMS: timeout_ms))
     }
 }
 
