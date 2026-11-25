@@ -8,6 +8,8 @@
 
 **M286-V29：hub 多通道新建的通道选择器等待保护。**
 
+本轮已开始：原生选择器等待禁用、事件保护与请求目标快照已实现，真窗口证据待补；见 M286-V29。
+
 - 可量缺陷（V5 加载态）：`app/newchatview.asuka` 的两个 TextField 已绑定 `sending`，但新建表单的 `Segmented(channelNames(able))` 仍允许更改 `picked`；创建请求用 `on`，await 后 `SessionTarget.agent` 又取 `on`，存在等待期间改变打开通道的风险。实际错配以父版真窗口测量为准，不能把源码推断当成 PASS。
 - 范围：只修新建表单通道选择器的等待禁用与必要的目标一致性保护，复用原生 Segmented 状态，不扩展全局 ChannelBar。不重做两字段保护或本地新建。
 - 真窗口判据：loopback fakehub `--second-agent other`，黑/白父版与修改版对照；记录选中标签和选择器等待态像素变化（修改版 >0px），鼠标及键盘不得改换通道，每例创建恰一次；成功时 POST agent、打开的 agent/transcript 路径一致，失败保留原通道与草稿、恢复切换。保留截图、OCR、请求账本。

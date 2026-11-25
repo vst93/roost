@@ -82,11 +82,13 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
     if sending { return }
     if !newchat.sendable(draft) { return }
     if on.isEmpty() { return }
+    // Keep the opened target tied to the request even if channel props refresh.
+    let requestedAgent = on
     sending = true
     status = tr.newChatStarting()
     ok = true
     do {
-      let made = try await starter(connection, on, where, draft, 180000)
+      let made = try await starter(connection, requestedAgent, where, draft, 180000)
       // The pane opens what it made: a list re-read would show the new row at
       // the top and leave the person to guess which one it is. The title is the
       // first message, which is what the hub titled the session with — the pane
@@ -97,7 +99,7 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
       status = tr.newChatStarted()
       ok = true
       sending = false
-      emit started(target: SessionTarget(id: made.id, agent: on, title: title))
+      emit started(target: SessionTarget(id: made.id, agent: requestedAgent, title: title))
       return
     } catch e {
       // The draft stays: a refused start is not a reason to lose what was
@@ -155,7 +157,10 @@ component NewChatForm(channels: [AgentInfo], connection: Connection, primary: st
           align: .center
           Segmented(channelNames(able)) {
             selected: channelIndexOf(able, on)
-            on change(i) { picked = channelNameAt(able, i) }
+            disabled: sending
+            on change(i) {
+              if !sending { picked = channelNameAt(able, i) }
+            }
           }
         }
       }
