@@ -51,6 +51,7 @@ class Fixture:
                     body = {'ok': True}
                 elif path == '/api/v1/agents':
                     body = {'agents': [dict(name=n, send=True, terminal=True, keys=getattr(fixture, 'keys', True)) for n in ('fake', 'other')] if getattr(fixture, 'terminal', False) else [dict(name='fake', send=True, interrupt=fixture.conversations)] if fixture.title else []}
+                    if getattr(fixture, 'inline', False): body = {'agents': [dict(name=n, send=True, interrupt=True) for n in ('fake', 'other')]}
                 elif path == '/api/v1/sessions':
                     body = {'sessions': [dict(id=local.STORED, agent='fake', title=fixture.title, cwd='/tmp', message_count=1, status='idle')] if fixture.title else [], 'count': 1 if fixture.title else fixture.session_count}
                     if fixture.conversations: body['count'] = 2; body['sessions'].append(dict(id=local.STORED if getattr(fixture, 'terminal', False) else 'other-session', agent='other' if getattr(fixture, 'terminal', False) else 'fake', title='Chat B', cwd='/tmp', message_count=1, status='idle'))
@@ -101,7 +102,7 @@ class Fixture:
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))) or b'{}')
                 matched = self.headers.get('Authorization', '') == 'Bearer '+fixture.token
-                entry = dict(path=self.path, method='POST', text=body.get('text'), keys=body.get('keys'), credential_matches=matched, answer_body=body.get('answers'), answer_kind=next((k for k in ('choice', 'answers', 'value') if k in body), ''), answer_matches=body in ({'choice': 'once'}, {'answers': {'q1': 'STAGING'}}, {'value': 'VALUE_A'}))
+                entry = dict(path=self.path, method='POST', text=body.get('text'), keys=body.get('keys'), credential_matches=matched, answer_body=body.get('answers'), answer_kind=next((k for k in ('choice', 'answers', 'value') if k in body), ''), answer_matches=body in ({'choice': 'once'}, {'answers': {'q1': 'STAGING'}}, {'answers': {'q2': 'NEXT'}}, {'value': 'VALUE_A'}))
                 fixture.requests.append(entry)
                 gate = fixture.write_gate
                 if gate: gate[0].set(); gate[1].wait(30)
@@ -829,6 +830,7 @@ def conversation_switch(p, args, services, catalog, result, click, snap, edit, s
         settings(); done(kind+'-loaded'); wait_for('ORIGINAL_'+kind, kind+'-ready')
         old.write_gate = (threading.Event(), threading.Event()); gate = old.write_gate
         click('once'); assert gate[0].wait(5), kind
+        click('once'); assert len(writes(old)) == 1, 'duplicate row answer'
         if args.phase == 'before':
             settings(); old.answer_status = 503; gate[1].set(); time.sleep(.4); tree = done(kind+'-lost')
             assert 'Original refusal' not in tree
@@ -837,11 +839,15 @@ def conversation_switch(p, args, services, catalog, result, click, snap, edit, s
         if kind == 'hub':
             click(old.title); tree = shot('card-waiting')
             assert tree.count(catalog['approvalAnswering'].replace('{choice}', 'once')) == 2, 'row and card do not share pending'
+            x, y, r, b = native_rect(p, tree, ('Segmented', 0)); fields.click(p, (r-15, (y+b)//2)); tree = shot('row-filtered'); assert tree.count(catalog['approvalAnswering'].replace('{choice}', 'once')) == 1
+            fields.click(p, ((x+r)//2, (y+b)//2)); tree = shot('row-unfiltered'); assert tree.count(catalog['approvalAnswering'].replace('{choice}', 'once')) == 2
+            assert len(writes(old)) == 1
         connect(new, kind, kind+'-switch'); wait_for('REPLACEMENT_'+kind, kind+'-replacement')
         old.answer_status = 503; gate[1].set(); time.sleep(.4); old.write_gate = None
         tree = shot(kind+'-late-error'); assert 'Original refusal' not in tree and len(writes(new)) == 0
         connect(old, kind, kind+'-return'); tree = wait_for('Original refusal', kind+'-failed')
         assert 'ORIGINAL_'+kind in tree and len(writes(old)) == 1
+        if kind == 'local': assert catalog['sendFailed'].replace('{reason}', 'Original refusal') not in tree
         time.sleep(.4); assert len(writes(old)) == 1, 'automatic retry'
         old.answer_status = 200; old.write_gate = (threading.Event(), threading.Event()); gate = old.write_gate
         click('once'); assert gate[0].wait(5)
