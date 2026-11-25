@@ -278,6 +278,7 @@ fn sampleSessions() -> [Session] = [
 ]
 
 test "a search shows the session's title and the adapter's snippet" {
+  searchEntries = []
   let app = mount(SessionSearch(Connection(url: "http://127.0.0.1:1", token: "t"), sampleSessions(), "fake") {
     runner: (_, _, _) => [hit("fx-1", "make deploy-staging failed at step 3")]
   })
@@ -290,6 +291,7 @@ test "a search shows the session's title and the adapter's snippet" {
 }
 
 test "no matches says so, and no index says something else" {
+  searchEntries = []
   // The distinction the feature turns on: a channel with no index must not read
   // like a query that matched nothing.
   let empty = mount(SessionSearch(Connection(url: "http://127.0.0.1:1", token: "t"), sampleSessions(), "fake") {
@@ -313,6 +315,7 @@ test "no matches says so, and no index says something else" {
 }
 
 test "a failed search does not leave the previous answer on screen" {
+  searchEntries = []
   var calls = 0
   let app = mount(SessionSearch(Connection(url: "http://127.0.0.1:1", token: "t"), sampleSessions(), "fake") {
     runner: (_, _, _) => {
@@ -333,6 +336,7 @@ test "a failed search does not leave the previous answer on screen" {
 }
 
 test "the clear button puts the list back" {
+  searchEntries = []
   var on = false
   let app = mount(SessionSearch(Connection(url: "http://127.0.0.1:1", token: "t"), sampleSessions(), "fake") {
     runner: (_, _, _) => [hit("fx-1", "a matched sentence")]
@@ -353,6 +357,7 @@ test "the clear button puts the list back" {
 }
 
 test "a search that fails still takes the list's place" {
+  searchEntries = []
   var on = false
   let app = mount(SessionSearch(Connection(url: "http://127.0.0.1:1", token: "t"), sampleSessions(), "fake") {
     runner: (_, _, _) => { throw Error("no_index") }
@@ -364,4 +369,46 @@ test "a search that fails still takes the list's place" {
   await app.idle()
   // A list under a failure message reads as the answer to the query.
   expect(on)
+}
+
+component SwitchingSearch(runner: async fn(Connection, string, string) throws -> [search.Hit]) {
+  state token = "A"
+  state visible = true
+  SearchOperations {}
+  Button("Switch search identity") { on press { token = if token == "A" { "B" } else { "A" } } }
+  Button("Toggle search") { on press { visible = !visible } }
+  if visible {
+    SessionSearch(Connection(url: "http://127.0.0.1:1", token: token), sampleSessions(), "fake") {
+      windowManaged: true; runner: runner
+    }
+  }
+}
+test "search survives navigation and Clear rejects stale results across identities" {
+  searchEntries = []
+  var calls: [string] = []
+  var refuse = false
+  let app = mount(SwitchingSearch((c, agent, q) => {
+    calls.push("{c.token}|{agent}|{q}")
+    await sleep(100ms)
+    if refuse { throw Error("http:503") }
+    return [hit("fx-1", "original snippet")]
+  }))
+  let a = hubSearchSource(Connection(url: "http://127.0.0.1:1", token: "A"), "fake")
+  let b = hubSearchSource(Connection(url: a.endpoint, token: "B"), "fake")
+  app.type("  deploy  ", into: tr.searchPlaceholder()); app.tap(tr.searchAction()); await sleep(10ms)
+  app.tap("Switch search identity"); app.type("B draft", into: tr.searchPlaceholder()); app.tap("Toggle search")
+  await app.idle()
+  expect(calls == ["A|fake|deploy"])
+  expect(searchEntryFor(a).rows[0].target.token == "A" && !searchEntryFor(a).searching)
+  expect(searchEntryFor(b).text == "B draft" && searchEntryFor(b).rows.isEmpty())
+  expect(!currentSearchTarget(searchEntryFor(a).rows[0].target, Connection(url: b.endpoint, token: b.token), []))
+  app.tap("Switch search identity"); app.tap("Toggle search"); await app.idle(); app.expect("original snippet")
+  app.tap(tr.searchAction()); await sleep(10ms); app.tap(tr.searchClear()); await app.idle()
+  expect(searchEntryFor(a).ran == "" && searchEntryFor(a).rows.isEmpty() && !searchEntryFor(a).searching)
+  app.expectNo("original snippet")
+  refuse = true; app.type("recover", into: tr.searchPlaceholder()); app.tap(tr.searchAction()); await app.idle()
+  expect(searchEntryFor(a).text == "recover" && searchEntryFor(a).problem == "http:503")
+  expect(calls.count() == 3 && searchEntryFor(b).problem == "")
+  refuse = false; app.tap(tr.searchAction()); await app.idle(); expect(calls.count() == 4)
+  app.expect("original snippet")
 }

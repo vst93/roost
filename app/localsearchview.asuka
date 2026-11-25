@@ -191,6 +191,7 @@ fn hermesSource() -> sources.Source =
   sources.Source(key: "hermes", agent: "hermes", endpoint: "http://127.0.0.1:9119", token: "t")
 
 test "a search draws the service's own rows, one per conversation" {
+  searchEntries = []
   let app = mount(LocalSearchBox(hermesSource()) {
     runner: (_, _) => [matchRow("s1", "deploy the staging build", "make deploy-staging failed at step 3"),
                        matchRow("s2", "quiet conversation", "another match", 5)]
@@ -208,6 +209,7 @@ test "a search draws the service's own rows, one per conversation" {
 }
 
 test "nothing matched says so, and a service that is not there says something else" {
+  searchEntries = []
   let empty = mount(LocalSearchBox(hermesSource()) {
     runner: (_, _) => []
   })
@@ -231,6 +233,7 @@ test "nothing matched says so, and a service that is not there says something el
 }
 
 test "a failed search does not leave the previous answer on screen" {
+  searchEntries = []
   var calls = 0
   let app = mount(LocalSearchBox(hermesSource()) {
     runner: (_, _) => {
@@ -251,6 +254,7 @@ test "a failed search does not leave the previous answer on screen" {
 }
 
 test "an empty box costs nothing" {
+  searchEntries = []
   // The route answers `200 []` for "", so a box that sent it could not tell "I
   // searched for nothing" from "nothing matched".
   var calls = 0
@@ -268,6 +272,7 @@ test "an empty box costs nothing" {
 }
 
 test "clear puts the section's own rows back" {
+  searchEntries = []
   var on = false
   let app = mount(LocalSearchBox(hermesSource()) {
     runner: (_, _) => [matchRow("s1", "a matched conversation", "a matched sentence")]
@@ -286,6 +291,7 @@ test "clear puts the section's own rows back" {
 }
 
 test "a row opens the conversation it names, on the source that answered" {
+  searchEntries = []
   var opened: [SessionTarget] = []
   let app = mount(LocalSearchBox(hermesSource()) {
     runner: (_, _) => [matchRow("20261123_094335_89e053", "the matched one", "a sentence")]

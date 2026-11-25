@@ -52,7 +52,7 @@ class Fixture:
                     body = {'ok': True}
                 elif path == '/api/v1/agents':
                     body = {'agents': [dict(name=n, send=True, terminal=True, keys=getattr(fixture, 'keys', True)) for n in ('fake', 'other')] if getattr(fixture, 'terminal', False) else [dict(name='fake', send=True, interrupt=fixture.conversations)] if fixture.title else []}
-                    if getattr(fixture, 'inline', False): body = {'agents': [dict(name=n, send=True, interrupt=True) for n in ('fake', 'other')]}
+                    if getattr(fixture, 'inline', False): body = {'agents': [dict(name=n, send=True, interrupt=True, search=True) for n in ('fake', 'other')]}
                     if getattr(fixture, 'creation', False): body = {'agents': [dict(name=n, primary=n == 'fake', send=True, new=True, search=True) for n in ('fake', 'other')]}
                 elif path.endswith('/search'):
                     body = {'hits': [], 'count': 0}
@@ -851,6 +851,15 @@ def conversation_switch(p, args, services, catalog, result, click, snap, edit, s
             x, y, r, b = native_rect(p, tree, ('Segmented', 0)); fields.click(p, (r-15, (y+b)//2)); tree = shot('row-filtered'); assert tree.count(catalog['approvalAnswering'].replace('{choice}', 'once')) == 1
             fields.click(p, ((x+r)//2, (y+b)//2)); tree = shot('row-unfiltered'); assert tree.count(catalog['approvalAnswering'].replace('{choice}', 'once')) == 2
             assert len(writes(old)) == 1
+        # Searching hides the original row while its accepted answer continues.
+        index = 3 if kind == 'hub' else 0
+        x, y, r, b = native_rect(p, shot(kind+'-before-search'), ('TextField', index))
+        fields.click(p, ((x+r)//2, (y+b)//2))
+        ink.run(['xdotool', 'type', '--clearmodifiers', 'pending'], env=p.env)
+        ink.run(['xdotool', 'key', 'Return'], env=p.env); tree = shot(kind+'-search-hidden')
+        assert 'Clear search' in tree if result['language'] == 'en' else catalog['searchClear'] in tree
+        click(catalog['searchClear']); tree = shot(kind+'-search-restored')
+        assert len(writes(old)) == 1
         connect(new, kind, kind+'-switch'); wait_for('REPLACEMENT_'+kind, kind+'-replacement')
         old.answer_status = 503; gate[1].set(); time.sleep(.4); old.write_gate = None
         tree = shot(kind+'-late-error'); assert 'Original refusal' not in tree and len(writes(new)) == 0

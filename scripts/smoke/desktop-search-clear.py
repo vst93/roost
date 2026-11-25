@@ -1,214 +1,141 @@
 #!/usr/bin/env python3
-"""V19: Clear cannot restore the list while a search still owns its response.
+"""Search ownership in GTK: settings, same-id sources, Clear and explicit retry.
 
-Compare real GTK windows in both themes, using only isolated settings and a
-loopback fixture. The parent must reproduce the list/result jump; the fixed
-build must keep Clear disabled until either success or failure completes.
+Replaces the old OCR/disabled-Clear probe: Clear now invalidates pending reads.
+Eight-case matrix: hub black/local white controls, four afters, two row answers.
 """
 import argparse
-import csv
-from http.server import ThreadingHTTPServer
 from importlib import import_module
-import io
 import json
 from pathlib import Path
+import re
 import threading
 import time
-from urllib.parse import parse_qs, urlsplit
+from PIL import Image
 
-from PIL import Image, ImageChops
-
-fields = import_module('desktop-connect-fields')
-ink, column = fields.ink, fields.column
+native = import_module('desktop-settings-probe')
+ink, column, fields, local = native.ink, native.column, native.fields, native.local
 
 
-class Hub(fields.Hub):
-    def do_GET(self):
-        path = urlsplit(self.path).path
-        local = self.server.state['source'] == 'local'
-        if local and path == '/api/sessions':
-            code, body = 200, {'sessions': [dict(id='one', title='Input probe session',
-                                               message_count=2)], 'total': 1}
-        elif not local and path == '/api/v1/agents':
-            code, body = 200, {'agents': [dict(name='hermes', primary=True, search=True)], 'count': 1}
-        elif path == ('/api/sessions/search' if local else '/api/v1/search'):
-            state = self.server.state
-            state['queries'].append(self.path)
-            held = state['hold']
-            if held:
-                state['entered'].set()
-                if not state['release'].wait(30):
-                    return
-            code = state['code'] if held else 200
-            body = {'hits': [dict(session_id='one', message_id=1, role='assistant',
-                                 snippet='Fresh result sentinel' if held else 'Search result sentinel')],
-                    'count': 1} if code == 200 else {'error': 'unavailable'}
-            if local and code == 200:
-                body = {'results': [dict(session_id='one', title='Matched conversation',
-                                        snippet='Fresh result sentinel' if held else 'Search result sentinel',
-                                        message_count=2)]}
-        elif local:
-            code, body = 404, {}
-        else:
-            return super().do_GET()
-        data = json.dumps(body).encode()
-        self.send_response(code)
-        self.send_header('Content-Type', 'application/json')
-        self.send_header('Content-Length', str(len(data)))
-        self.end_headers()
-        try:
-            self.wfile.write(data)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+class Service(local.Fixture):
+    def __init__(self, title):
+        self.title, self.token, self.requests = title, 'isolated-search-'+title, []
+        self.gate, self.status, self.read_status = None, 200, 200
+        super().__init__('success')
+
+    async def get(self, request):
+        path, q = request.path, request.query.get('q', '')
+        matched = request.headers.get('Authorization') == 'Bearer '+self.token if path.startswith('/api/v1/') else request.headers.get('X-Hermes-Session-Token') == self.token
+        entry = dict(path=path, query=q, agent=request.query.get('agent'), credential_matches=matched)
+        self.requests.append(entry); status, body = 200, {}
+        if path.endswith('/search'):
+            status = self.status
+            if self.gate: self.gate[0].set(); await local.asyncio.to_thread(self.gate[1].wait, 30)
+            hit = dict(session_id=local.STORED, title=self.title, snippet=self.title+' snippet '+q, message_count=2, message_id=1, role='assistant')
+            body = dict(results=[] if q == 'empty' else [hit]) if path == '/api/sessions/search' else dict(hits=[] if q == 'empty' else [hit])
+        elif path.endswith('/agents'):
+            body = dict(agents=[dict(name='fake', primary=True, search=True, send=True)])
+        elif path.endswith('/sessions'):
+            row = dict(id=local.STORED, agent='fake', title=self.title, cwd='/tmp', message_count=2, status='idle')
+            body = dict(sessions=[row], count=1, total=1)
+        elif path.endswith('/messages') or path.endswith('/transcript'):
+            status = self.read_status
+            body = dict(messages=[dict(id=1, role='user', content=self.title+' transcript')], events=[dict(id=1, role='user', type='user_message', text=self.title+' transcript')])
+        elif path.endswith('/approvals'): body = dict(approvals=[])
+        else: status = 404
+        if not matched: status = 401
+        entry['status'] = status
+        return local.web.json_response(body if status == 200 else dict(error='search refused'), status=status)
 
 
-def screen(probe, wid, name):
-    # Keep captures and label pixel comparisons in the same hover state.
-    ink.run(['xdotool', 'mousemove', '1250', '850'], env=probe.env)
-    time.sleep(.15)
-    shot = probe.shot(wid, name)
-    assert Image.open(shot).size == (1280, 900), 'probe expects a 1280x900 window'
-    crop = shot.with_name(shot.stem + '-ocr.png')
-    Image.open(shot).crop((0, 40, 390, 900)).resize((780, 1720)).save(crop)
-    raw = ink.run(['tesseract', str(crop), 'stdout', '--psm', '11', 'tsv']).stdout
-    words = []
-    for row in csv.DictReader(io.StringIO(raw), delimiter='\t', quoting=csv.QUOTE_NONE):
-        if row['text'].strip():
-            words.append(dict(text=row['text'].lower(),
-                              x=(int(row['left']) + int(row['width']) / 2) / 2,
-                              y=40 + (int(row['top']) + int(row['height']) / 2) / 2))
-    return shot, words, ' '.join(w['text'] for w in words)
-
-
-def search_action(shot, words):
-    # GTK's focus outline makes full-sidebar OCR swallow this label as a box.
-    # At the enforced 1280px window size, crop only its text, above the scope
-    # hint; Clear search is below that hint and cannot enter this crop.
-    hints = [w['y'] for w in words if w['text'] == 'searches']
-    assert hints, 'search scope hint missing'
-    left, top = 292, round(min(hints) - 64)
-    crop = shot.with_name(shot.stem + '-action.png')
-    Image.open(shot).crop((left, top, 345, top + 30)).resize((212, 120)).save(crop)
-    raw = ink.run(['tesseract', str(crop), 'stdout', '--psm', '7', 'tsv']).stdout
-    for row in csv.DictReader(io.StringIO(raw), delimiter='\t', quoting=csv.QUOTE_NONE):
-        if row['text'].lower().strip('.,:;') == 'search':
-            return (left + (int(row['left']) + int(row['width']) / 2) / 4,
-                    top + (int(row['top']) + int(row['height']) / 2) / 4)
-    raise AssertionError(f'Search action not readable in {crop}')
-
-
-def point(words, text):
-    matches = [w for w in words if w['text'].strip('.,:;') == text]
-    assert matches, (text, words)
-    word = max(matches, key=lambda w: w['x'])
-    return word['x'], word['y']
-
-
-def capture(args, binary, phase, theme, code):
-    hub = ThreadingHTTPServer(('127.0.0.1', 0), Hub)
-    hub.state = dict(reads=[], queries=[], hold=False, code=code, source=args.source,
-                     entered=threading.Event(), release=threading.Event())
-    threading.Thread(target=hub.serve_forever, daemon=True).start()
-    p = ink.Probe(args.output, f'{phase}-{theme}-{code}', binary)
-    p.port, p.token = hub.server_port, 'search-clear-fixture-token'
-    for key in list(p.env):
-        if key.startswith('ROOST_'):
-            p.env.pop(key)
-    cfg = p.write_settings(theme)
-    doc = json.loads(cfg.read_text())
-    if args.source == 'local':
-        doc['hermes'] = {'url': f'http://127.0.0.1:{hub.server_port}', 'token': p.token}
-        doc['hub'] = {'url': '', 'token': ''}
-    else:
-        doc['hermes'] = {'url': '', 'token': ''}
-    cfg.write_text(json.dumps(doc))
-    p.env.update(HERDR_SOCKET_PATH=str(args.output / 'absent-herdr.sock'),
-                 DISPLAY=column.free_display())
+def capture(args, phase, binary, theme, source):
+    a, b = Service('Service A'), Service('Service B')
+    p = ink.Probe(args.output, phase+'-'+theme+'-'+source, binary)
+    result = dict(phase=phase, theme=theme, source=source, passed=False)
     try:
-        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x1000x24'], 'xvfb')
-        time.sleep(1)
-        p.start(['openbox'], 'openbox')
-        time.sleep(.5)
-        proc = p.start([str(binary)], 'window')
-        wid = p.wait_window(proc, args.output / (p.label + '-window.log'))
-        if args.source == 'hub':
-            ink.run(['xdotool', 'mousemove', '200', '700', 'click', '--repeat', '12', '--delay', '50', '5'], env=p.env)
-        time.sleep(.3)
-        shot, words, _ = screen(p, wid, 'ready')
-        search = search_action(shot, words)
-        fields.click(p, (70, search[1]))
-        ink.run(['xdotool', 'type', '--clearmodifiers', 'deploy'], env=p.env)
-        fields.click(p, search)
-        time.sleep(.6)
-        ready, words, text = screen(p, wid, 'result')
-        assert 'search result sentinel' in text, text
-        clear = point(words, 'clear')
-        search = search_action(ready, words)
-        print(f'{p.label} SECOND_SEARCH_POINT={search} CLEAR_POINT={clear}', flush=True)
-        hub.state['hold'] = True
-        fields.click(p, search)
-        assert hub.state['entered'].wait(4), 'second search did not reach fixture'
-        time.sleep(.2)
-        pending, _, _ = screen(p, wid, 'pending')
-        # The label itself must visibly dim. Ignore all unrelated pixels.
-        x, y = clear
-        rect = (int(x-20), int(y-10), int(x+20), int(y+10))
-        diff = ImageChops.difference(Image.open(ready).crop(rect), Image.open(pending).crop(rect))
-        changed = sum(pixel != (0, 0, 0) for pixel in diff.convert('RGB').getdata())
-        fields.click(p, clear)
-        time.sleep(.2)
-        _, _, text = screen(p, wid, 'pending-click')
+        for key in list(p.env):
+            if key.startswith('ROOST_'): p.env.pop(key)
+        p.port, p.token = a.port, a.token
+        cfg = p.write_settings(theme); doc = json.loads(cfg.read_text())
+        doc['hermes'] = dict(url=f'http://127.0.0.1:{a.port}' if source == 'local' else '', token=a.token, auth='token')
+        if source == 'local': doc['hub'] = dict(url='', token='')
+        cfg.write_text(json.dumps(doc)); commands = args.output/(p.label+'-commands'); commands.mkdir()
+        p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent.sock'), DISPLAY=column.free_display(), ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
+        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x1700x24', '-nolisten', 'tcp'], 'xvfb'); time.sleep(1)
+        p.start(['openbox'], 'openbox'); time.sleep(.5)
+        proc = p.start([str(binary)], 'window'); wid = p.wait_window(proc, args.output/(p.label+'-window.log'))
+        ink.run(['xdotool', 'windowsize', wid, '1280', '1600'], env=p.env); time.sleep(.4)
+        p.test_label, p.expected_fields, tree = 'Settings', [], ''
+        def snap(name, expected=None):
+            nonlocal tree
+            p.expected_fields = expected or []; state, tree = native.native_frame(p, name)
+            assert not expected or len(state['draft_matches']) == len(expected) and all(state['draft_matches']), (name, state)
+            return tree
+        snap('boot'); w, h = map(int, re.search(r'\[0,0 (\d+)x(\d+)\]', tree).groups())
+        sw, sh = Image.open(p.shot(wid, 'boot')).size; p.offset = ((sw-w)//2, sh-h-(sw-w)//2)
+        def click(label):
+            x, y, r, bottom = native.native_rect(p, tree, label); fields.click(p, ((x+r)//2, (y+bottom)//2))
+        def edit(index, text):
+            click(('TextField', index)); ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
+            ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '1', text] if text else ['xdotool', 'key', 'BackSpace'], env=p.env); snap('edited')
+        def switch(service, token=None):
+            click('Settings'); p.test_label = 'Save'; snap('settings'); i = 2 if source == 'local' else 0
+            edit(i, f'http://127.0.0.1:{service.port}'); edit(i+1, service.token if token is None else token)
+            click('Save'); snap('saved'); click('Done'); p.test_label = 'Settings'; snap('switched')
+        def searches(service): return [r for r in service.requests if r['path'].endswith('/search')]
+        def reads(service): return [r for r in service.requests if r['path'].endswith(('/messages', '/transcript'))]
+        def start(q, held=False):
+            a.gate = (threading.Event(), threading.Event()) if held else None
+            edit(0, q); click('Search')
+            if held: assert a.gate[0].wait(5)
+            snap('searching')
+        start('  origin  ', True); switch(b); edit(0, 'B draft'); a.gate[1].set(); time.sleep(.3)
+        snap('late-in-b', ['B draft']); assert 'Service A snippet' not in tree and not reads(b) and not searches(b)
+        switch(a)
         if phase == 'before':
-            assert 'sentinel' not in text and 'input probe session' in text, text
-        else:
-            assert 'search result sentinel' in text, text
-            assert changed > 0, 'Clear label did not visibly dim'
-        print(f'{p.label} CLEAR_LABEL_CHANGED_PIXELS={changed}', flush=True)
-        hub.state['hold'] = False
-        hub.state['release'].set()
-        time.sleep(.6)
-        _, words, text = screen(p, wid, 'completed')
-        if code == 200:
-            assert 'fresh result sentinel' in text, text
-        else:
-            assert 'sentinel' not in text and 'search could not run' in text and '503' in text, text
-        if phase == 'before':
-            print(f'{p.label} CLEARED_LIST_REPLACED_BY_LATE_RESULT=YES', flush=True)
-        else:
-            fields.click(p, point(words, 'clear'))
-            time.sleep(.2)
-            _, _, text = screen(p, wid, 'cleared')
-            assert 'sentinel' not in text and 'input probe session' in text, text
-            print(f'{p.label} PENDING_CLEAR_BLOCKED_AND_RESTORED=PASS', flush=True)
-        assert len(hub.state['queries']) == 2, hub.state['queries']
-        expected_path = '/api/sessions/search' if args.source == 'local' else '/api/v1/search'
-        for query in hub.state['queries']:
-            assert urlsplit(query).path == expected_path, query
-            assert parse_qs(urlsplit(query).query)['q'] == ['deploy'], query
-        (args.output / f'{p.label}-requests.json').write_text(json.dumps(hub.state['queries'], indent=2))
-        print(f'{p.label} SEARCH_PATH={expected_path}', flush=True)
-        print(f'{p.label} SEARCH_REQUESTS={len(hub.state["queries"])}', flush=True)
+            snap('lost-query', ['']); assert 'Service A snippet' not in tree
+            result.update(passed=True, lost_query=True); return result
+        snap('restored', ['origin']); assert 'Service A snippet origin' in tree and not reads(a)
+        click('Service A'); snap('opened'); assert 'Service A transcript' in tree and len(reads(a)) == 1
+        # Same URL, changed credentials must not inherit results or silently open.
+        switch(a, a.token+'-other'); snap('changed-token'); assert 'Service A snippet' not in tree and len(reads(a)) == 1
+        switch(a); snap('restored-token', ['origin'])
+        start('discard', True); click('Clear search'); snap('cleared', ['']); a.gate[1].set(); time.sleep(.3)
+        snap('late-cleared', ['']); assert 'Service A snippet discard' not in tree
+        a.gate = None
+        for status in (401, 503):
+            a.status = status; start('recover'); n = len(searches(a)); assert 'Search could not run' in tree
+            switch(b); snap('other-clean', ['B draft']); assert 'Search could not run' not in tree
+            switch(a); snap('failure-restored', ['recover']); assert len(searches(a)) == n
+            a.status = 200; click('Search'); snap('retry'); assert len(searches(a)) == n+1 and 'Service A snippet recover' in tree
+        start('empty'); assert 'No message matched' in tree or 'Nothing in this service' in tree
+        start('open failure'); a.read_status = 503; click('Service A'); snap('open-failed'); assert 'Service A snippet open failure' in tree
+        a.read_status = 200; switch(b); switch(a); click('Service A'); snap('open-recovered'); assert 'Service A transcript' in tree
+        assert all(r['credential_matches'] for s in (a, b) for r in searches(s))
+        assert all(r['agent'] == 'fake' for r in searches(a)) if source == 'hub' else True
+        assert searches(a)[0]['query'] == 'origin' and not reads(b) and not searches(b)
+        result.update(passed=True, searches=len(searches(a)), credentials_match=True, b_requests=0, clear_invalidates=True, retry_explicit=True)
+        return result
     finally:
-        hub.state['release'].set()
+        if a.gate: a.gate[1].set()
         p.stop()
-        hub.shutdown()
-        hub.server_close()
+        for s in (a, b): s.stop(); (args.output/(p.label+'-'+s.title+'-requests.json')).write_text(json.dumps(s.requests, indent=2))
+        (args.output/(p.label+'-measurements.json')).write_text(json.dumps(result, indent=2))
+        print('CASE='+p.label+' '+json.dumps(result), flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--binary', type=Path, required=True)
-    parser.add_argument('--source', choices=('hub', 'local'), default='hub')
-    parser.add_argument('--phase', choices=('before', 'after'), required=True)
-    parser.add_argument('--output', type=Path, required=True)
-    args = parser.parse_args()
-    args.output.mkdir(parents=True, exist_ok=True)
-    for theme in ('black', 'white'):
-        for code in ((200,) if args.phase == 'before' else (200, 503)):
-            capture(args, args.binary.resolve(), args.phase, theme, code)
-    prefix = 'LOCAL_' if args.source == 'local' else ''
-    print(f'DESKTOP_{prefix}SEARCH_CLEAR_{args.phase.upper()}=PASS', flush=True)
+    parser.add_argument('--binary', type=Path, required=True); parser.add_argument('--before', type=Path, required=True)
+    parser.add_argument('--output', type=Path, required=True); parser.add_argument('--after-only', action='store_true')
+    args = parser.parse_args(); args.output.mkdir(parents=True, exist_ok=False); rows = []
+    try:
+        if not args.after_only:
+            for theme, source in [('black', 'hub'), ('white', 'local')]: rows.append(capture(args, 'before', args.before, theme, source))
+        for theme in ('black', 'white'):
+            for source in ('hub', 'local'): rows.append(capture(args, 'after', args.binary, theme, source))
+        print('DESKTOP_SEARCH_OWNERSHIP=PASS', flush=True)
+    finally: (args.output/'summary.json').write_text(json.dumps(rows, indent=2))
 
 
-if __name__ == '__main__':
-    main()
+if __name__ == '__main__': main()
