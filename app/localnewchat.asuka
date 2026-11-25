@@ -257,6 +257,7 @@ fn localHermes() -> sources.Source =
   sources.Source(key: "hermes", agent: "hermes", endpoint: "http://127.0.0.1:9119", token: "t")
 
 test "the form starts a conversation on this section's own service" {
+  localCreations = []
   var asked: [string] = []
   var opened: [SessionTarget] = []
   let app = mount(LocalNewChat(localHermes()) {
@@ -291,6 +292,7 @@ test "the form starts a conversation on this section's own service" {
 }
 
 test "a conversation whose first turn failed is still opened, and the failure is said" {
+  localCreations = []
   // Rule 4: the create answered, so the row exists in the service's list. A form
   // that threw the id away would leave a row nobody could open from here.
   var opened: [SessionTarget] = []
@@ -316,6 +318,7 @@ test "a conversation whose first turn failed is still opened, and the failure is
 }
 
 test "a start that created nothing keeps the draft and prints the service's words" {
+  localCreations = []
   let app = mount(LocalNewChat(localHermes()) {
     starter: (_, _, _) => Started(problem: "no such source")
   })
@@ -330,6 +333,7 @@ test "a start that created nothing keeps the draft and prints the service's word
 }
 
 test "the cwd travels as the person typed it, and an empty one is the service's own" {
+  localCreations = []
   var sent: [string] = []
   let app = mount(LocalNewChat(localHermes()) {
     starter: (_, where, _) => {
