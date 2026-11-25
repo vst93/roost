@@ -351,7 +351,7 @@ test "hub creation survives removal and keeps success and failures with the orig
   let a = Connection(url: "http://127.0.0.1:1", token: "A")
   let b = Connection(url: a.url, token: "B")
   app.type("/tmp/project", into: tr.newChatWhere()); app.type("first", into: tr.newChatDraft())
-  app.tap(tr.newChatStart()); app.tap(tr.newChatStart())
+  app.tap(tr.newChatStart()); app.tap(tr.newChatStarting())
   await sleep(10ms)
   app.tap("Switch identity"); app.type("B draft", into: tr.newChatDraft()); app.tap("Toggle form")
   await app.idle()
