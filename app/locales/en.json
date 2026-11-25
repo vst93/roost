@@ -238,6 +238,7 @@
   "findClear": "Clear find",
   "sourceHermes": "Hermes on this computer",
   "hermesConnectionChanged": "Hermes connection updated. Choose a conversation from the Hermes list to continue.",
+  "hubConnectionChanged": "Hub connection updated. Choose a conversation from the hub list to continue.",
   "sourceHerdr": "herdr on this computer",
   "sourceHermesHelp": "Read straight from the hermes serve running here. Nothing goes through a hub.",
   "sourceHerdrHelp": "Read straight from the herdr socket on this computer. Nothing goes through a hub.",

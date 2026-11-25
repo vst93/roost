@@ -1373,6 +1373,7 @@ component Roost {
   state savedHub = loaded.doc.hub
   state savedHermes = loaded.doc.hermes
   state hermesChanged = false
+  state hubChanged = false
   state draftURL = os.env("ROOST_HUB_URL") ?? (loaded.doc.hub?.url ?? "http://127.0.0.1:7777")
   state draftToken = os.env("ROOST_HUB_TOKEN") ?? (loaded.doc.hub?.token ?? "")
   // State initializers follow their dependencies in Asuka. Snapshot the
@@ -1550,6 +1551,19 @@ component Roost {
 
   // One button, one meaning: the same address re-reads the hub, a new one
   // re-points the connection (and the load follows it).
+  fn useHub(next: Connection) {
+    if next == connection { return }
+    // A session id belongs to the connection on which the user selected it.
+    // A different endpoint or credential requires a fresh, explicit selection.
+    if selected.source != "hermes" && selected.source != "herdr" {
+      selected = SessionTarget(id: "", agent: "", title: "")
+    }
+    hubChanged = true
+    forgetFrom("hub")
+    moves = 0
+    connection = next
+  }
+
   fn connect() {
     if connecting { return }
     let next = Connection(url: draftURL.trim(), token: draftToken.trim())
@@ -1560,7 +1574,7 @@ component Roost {
       page.reload()
       asks.reload()
     } else {
-      connection = next
+      useHub(next)
     }
   }
 
@@ -1599,6 +1613,9 @@ component Roost {
     if !showSettings && hermesChanged && selected.id.isEmpty() {
       Text(tr.hermesConnectionChanged()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
     }
+    if !showSettings && hubChanged && selected.id.isEmpty() {
+      Text(tr.hubConnectionChanged()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
+    }
     if showSettings {
       views.SettingsPane(doc, source: loaded.source, problem: loaded.problem) {
         // The Hermes group's Test runs the same read the Hermes section runs,
@@ -1627,7 +1644,7 @@ component Roost {
             savedHub = next.hub
             draftURL = next.hub?.url ?? ""
             draftToken = next.hub?.token ?? ""
-            connection = Connection(url: draftURL.trim(), token: draftToken.trim())
+            useHub(Connection(url: draftURL.trim(), token: draftToken.trim()))
           }
           showSettings = false
         }
