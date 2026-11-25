@@ -16,7 +16,7 @@ from pathlib import Path
 import threading
 import time
 
-from PIL import Image
+from PIL import Image, ImageOps, ImageStat
 
 ink = import_module('desktop-type-ink')
 column = import_module('desktop-column')
@@ -75,11 +75,42 @@ def words(probe, wid, name):
             rows.append((row['text'].lower(),
                          400 + (int(row['left']) + int(row['width']) / 2) / 2,
                          40 + (int(row['top']) + int(row['height']) / 2) / 2))
+    # Whole-pane OCR misses the white lettering on the primary's light fill.
+    # Locate its painted band, then normalize just the label's own surface.
+    rgb = image.convert('RGB')
+    bands, start = [], None
+    for y in range(260, 700):
+        filled = sum(abs(a-b) for a, b in zip(rgb.getpixel((468, y)), rgb.getpixel((700, y)))) > 30
+        if filled and start is None:
+            start = y
+        if not filled and start is not None:
+            if 40 <= y-start <= 48:
+                bands.append((start, y))
+            start = None
+    assert len(bands) == 1, ('button paint bands', bands)
+    top, bottom = bands[0]
+    center = (top + bottom) // 2
+    right = 470
+    while right < 700 and sum(abs(a-b) for a, b in zip(rgb.getpixel((right, center)), rgb.getpixel((700, center)))) > 30:
+        right += 1
+    label = ImageOps.autocontrast(image.crop((473, top+3, right-10, top+24)).convert('L'))
+    if ImageStat.Stat(label).mean[0] < 127:
+        label = ImageOps.invert(label)
+    label_path = shot.with_name(shot.stem + '-label.png')
+    label.resize((label.width*4, label.height*4)).save(label_path)
+    line = ink.run(['tesseract', str(label_path), 'stdout', '--psm', '7']).stdout.strip().lower()
+    rows.append((line, 500, center))
+    print(f'{p_label(probe, name)} HIT_PAINT={bottom-top} LABEL={line}', flush=True)
     return rows
 
 
+def p_label(probe, name):
+    return probe.label + '-' + name
+
+
 def button(rows, word):
-    candidates = [(x, y) for text, x, y in rows if text.rstrip('….,') == word]
+    candidates = [(x, y) for text, x, y in rows
+                  if word in text and (word != 'connect' or 'connecting' not in text)]
     assert candidates, (word, rows)
     return max(candidates, key=lambda xy: xy[1])
 
