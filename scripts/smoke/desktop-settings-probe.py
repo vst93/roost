@@ -29,6 +29,7 @@ class Fixture:
         self.session_count = 7
         self.token = 'isolated-v34-token'
         self.armed = False
+        self.conversations, self.busy, self.feed, self.write_gate = False, True, [], None
         self.requests = []
         self.entered, self.release = threading.Event(), threading.Event()
         fixture = self
@@ -49,11 +50,15 @@ class Fixture:
                 if path == '/healthz':
                     body = {'ok': True}
                 elif path == '/api/v1/agents':
-                    body = {'agents': [dict(name='fake', send=True, interrupt=False)] if fixture.title else []}
+                    body = {'agents': [dict(name='fake', send=True, interrupt=fixture.conversations)] if fixture.title else []}
                 elif path == '/api/v1/sessions':
                     body = {'sessions': [dict(id=local.STORED, agent='fake', title=fixture.title, cwd='/tmp', message_count=1, status='idle')] if fixture.title else [], 'count': 1 if fixture.title else fixture.session_count}
+                    if fixture.conversations: body['sessions'].append(dict(id='other-session', agent='fake', title='Chat B', cwd='/tmp', message_count=1, status='idle'))
+                elif fixture.conversations and path == '/api/v1/events':
+                    time.sleep(.2)
+                    body = ''.join(f'id: {i+1}\nevent: {e[0]}\ndata: '+json.dumps(dict(type=e[0], session_id=e[1], text='turn'))+'\n\n' for i, e in enumerate(fixture.feed))
                 elif fixture.title and path.endswith('/transcript'):
-                    body = dict(events=[dict(id=1, role='user', type='user_message', text=fixture.title+' transcript')])
+                    body = dict(events=[dict(id=1, role='user', type='user_message', text=('Chat B' if 'other-session' in path else fixture.title)+' transcript')])
                 elif fixture.title and path == '/api/v1/approvals':
                     rows = [dict(request_id='old-request', session_id=local.STORED, kind='approval', prompt=fixture.pending_prompt, choices=['once', 'deny'])] if getattr(fixture, 'pending_prompt', '') else []
                     body = dict(approvals=rows, count=len(rows)); entry['pending_count'] = len(rows)
@@ -76,9 +81,9 @@ class Fixture:
                                       'command': 'roostd serve --agent hermes'}}
                 entry.update(status=status, response_count=body.get('count', body.get('total')),
                              finished=time.monotonic())
-                data = json.dumps(body).encode()
+                data = body.encode() if isinstance(body, str) else json.dumps(body).encode()
                 self.send_response(status)
-                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Type', 'text/event-stream' if path == '/api/v1/events' else 'application/json')
                 self.send_header('Content-Length', str(len(data)))
                 self.end_headers()
                 try:
@@ -89,8 +94,17 @@ class Fixture:
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))))
                 matched = self.headers.get('Authorization', '') == 'Bearer '+fixture.token
-                fixture.requests.append(dict(path=self.path, method='POST', text=body.get('text'), credential_matches=matched, status=200 if matched else 401))
-                self.send_response(200 if matched else 401); self.send_header('Content-Length', '2'); self.end_headers(); self.wfile.write(b'{}')
+                entry = dict(path=self.path, method='POST', text=body.get('text'), credential_matches=matched)
+                fixture.requests.append(entry)
+                gate = fixture.write_gate
+                if gate: gate[0].set(); gate[1].wait(30)
+                status = (503 if body.get('text') == 'FAIL_A' else 502 if body.get('text') == 'QUEUE_A' and fixture.busy else 200) if matched else 401
+                entry['status'] = status
+                data = json.dumps({'error': {'message': 'a turn is already running'}} if status == 502 else {}).encode()
+                self.send_response(status); self.send_header('Content-Length', str(len(data))); self.end_headers()
+                try: self.wfile.write(data)
+                except (BrokenPipeError, ConnectionResetError): entry['disconnected'] = True
+
 
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         self.port = self.server.server_port
@@ -102,6 +116,7 @@ class Fixture:
 
     def stop(self):
         self.release.set()
+        if self.write_gate: self.write_gate[1].set()
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=3)
@@ -741,12 +756,69 @@ def reconnect_hub(p, args, services, catalog, result, click, snap, edit, saved):
     return result
 
 
+def conversation_switch(p, args, services, catalog, result, click, snap):
+    hub, _, hermes, _ = services
+    def shot(name, draft=None):
+        p.expected_fields = [] if draft is None else ['', draft]
+        state = snap(name)
+        if draft is not None: assert state['draft_matches'] == [True, True], (name, state)
+        return Path(state['tree']).read_text()
+    def choose(title, name, draft=None):
+        click(title); return shot(name, draft)
+    def edit(value):
+        click(('TextField', 1)); ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
+        ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '1', value], env=p.env); shot('edited', value)
+    def post(value):
+        edit(value); click(catalog['sendLabel']); shot('posted')
+    def writes(): return [r for r in hub.requests if r.get('method') == 'POST']
+    choose(hub.title, 'a-open', ''); edit('DRAFT_A')
+    tree = choose('Chat B', 'b-open', 'DRAFT_A' if args.phase == 'before' else '')
+    if args.phase == 'before':
+        result.update(passed=True, draft_leaked=True); return result
+    edit('DRAFT_B'); choose(hub.title, 'a-restored', 'DRAFT_A'); post('QUEUE_A')
+    assert catalog['queuedHeader'].replace('{count}', '1') in shot('a-queued', '')
+    choose('Chat B', 'b-restored', 'DRAFT_B')
+    hub.feed.append(('status', 'other-session')); time.sleep(.6); shot('b-running')
+    hub.feed.append(('result', 'other-session')); time.sleep(.6); shot('b-ended', 'DRAFT_B')
+    assert len(writes()) == 1, writes()
+    choose(hub.title, 'a-queue-restored', ''); assert len(writes()) == 1
+    hub.busy = False; click(catalog['queuedSendNow']); shot('queue-delivered', '')
+    assert len(writes()) == 2 and all(local.STORED in r['path'] and r['text'] == 'QUEUE_A' for r in writes())
+    for marker in ('WAIT_A', 'FAIL_A', 'STOP_A'):
+        choose(hub.title, marker+'-a')
+        if marker == 'STOP_A':
+            hub.feed.append(('status', local.STORED)); time.sleep(.6); shot('a-running')
+        hub.write_gate = (threading.Event(), threading.Event())
+        if marker == 'STOP_A': click(catalog['stopLabel'])
+        else: post(marker)
+        assert hub.write_gate[0].wait(5), ('write did not arrive', marker)
+        choose('Chat B', marker+'-b', 'DRAFT_B'); edit('B_'+marker)
+        hub.write_gate[1].set(); time.sleep(.5); tree = shot(marker+'-released', 'B_'+marker)
+        assert catalog['sentOk'].replace('{code}', '200') not in tree and catalog['stopOk'] not in tree
+        hub.write_gate = None
+        choose(hub.title, marker+'-return', 'FAIL_A' if marker == 'FAIL_A' else '')
+        if marker == 'FAIL_A': assert catalog['unavailable'] in Path(p.out/(p.label+'-'+marker+'-return-native.png.txt')).read_text(); edit('')
+        choose('Chat B', marker+'-b-return', 'B_'+marker); edit('DRAFT_B')
+    choose(hermes.title, 'local-same-id', ''); edit('LOCAL_DRAFT')
+    hub.armed = True; hub.failure_path = f'/api/v1/agents/fake/sessions/{local.STORED}/transcript'
+    click(hub.title); assert hub.entered.wait(5)
+    tree = shot('same-id-loading'); assert hermes.title+' transcript' not in tree and catalog['draftPlaceholder'] not in tree
+    hub.armed = False; hub.release.set(); time.sleep(.5); shot('hub-same-id', '')
+    choose(hermes.title, 'local-draft-restored', 'LOCAL_DRAFT')
+    choose('Chat B', 'b-send', 'DRAFT_B'); click(catalog['sendLabel']); shot('b-sent', '')
+    assert len(writes()) == 6 and all(r['credential_matches'] for r in writes())
+    assert all(local.STORED in r['path'] for r in writes()[:-1]) and 'other-session' in writes()[-1]['path'] and writes()[-1]['text'] == 'DRAFT_B'
+    result.update(passed=True, drafts=True, queue=True, late_send_and_stop=True, same_id_loading=True, writes=writes())
+    return result
+
+
 def capture_save(args, theme):
     p = ink.Probe(args.output, f'{args.phase}-save-{theme}', args.binary)
-    switching = args.target in ('reconnect', 'hub-reconnect')
-    hub_switch = args.target == 'hub-reconnect'
+    switching = args.target in ('reconnect', 'hub-reconnect', 'conversation')
+    hub_switch = args.target in ('hub-reconnect', 'conversation')
     services = ([Fixture('200', title='Old hub chat'), Fixture('200', title='Replacement hub chat'), ReconnectFixture('Independent Hermes')] if hub_switch else
                 [ReconnectFixture('Old conversation'), ReconnectFixture('Replacement session'), Fixture('200')] if switching else [Fixture('200') for _ in range(3)])
+    if args.target == 'conversation': services[0].conversations = True
     lang = 'zh' if theme == 'white' else 'en'
     catalog = json.loads((Path(__file__).resolve().parents[2]/f'app/locales/{lang}.json').read_text())
     result = dict(phase=args.phase, theme=theme, language=lang, passed=False, edits=[])
@@ -797,6 +869,9 @@ def capture_save(args, theme):
             assert [actual['hub'].get(k, '') for k in ('url', 'token')]+[actual['hermes'].get(k, '') for k in keys] == expected, 'saved draft mismatch'
             assert cfg.stat().st_mode & 0o777 == 0o600
             return cfg.read_bytes()
+        if args.target == 'conversation':
+            result = conversation_switch(p, args, services, catalog, result, click, snap)
+            print(f'CASE={p.label} PASS conversation={result}', flush=True); return result
         if switching:
             result = (reconnect_hub if hub_switch else reconnect)(p, args, services, catalog, result, click, snap, edit, saved)
             print(f'CASE={p.label} PASS reconnect={result}', flush=True)
@@ -864,7 +939,7 @@ def main():
     parser.add_argument('--binary', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--before', type=Path)
-    parser.add_argument('--target', choices=['hub', 'hermes', 'save', 'reconnect', 'hub-reconnect'], default='hub')
+    parser.add_argument('--target', choices=['hub', 'hermes', 'save', 'reconnect', 'hub-reconnect', 'conversation'], default='hub')
     args = parser.parse_args()
     args.binary = args.binary.resolve()
     if args.phase != 'both':
@@ -889,9 +964,9 @@ def main():
                 else:
                     raise AssertionError('after build did not pass within 660 seconds')
             for theme in ('black', 'white'):
-                for outcome in (('200',) if phase == 'before' or args.target in ('save', 'reconnect', 'hub-reconnect') else ('200', '503')):
-                    rows.append(capture_save(args, theme) if args.target in ('save', 'reconnect', 'hub-reconnect') else capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))
-            if phase == 'after' and args.target not in ('save', 'reconnect', 'hub-reconnect'):
+                for outcome in (('200',) if phase == 'before' or args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation') else ('200', '503')):
+                    rows.append(capture_save(args, theme) if args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation') else capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))
+            if phase == 'after' and args.target not in ('save', 'reconnect', 'hub-reconnect', 'conversation'):
                 if args.target == 'hermes':
                     rows.append(capture_hermes(args, 'black', '401'))
                     rows.append(capture_hermes(args, 'white', '502'))

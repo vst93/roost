@@ -753,6 +753,7 @@ test "a refused stop shows the hub's sentence and leaves the button usable" {
 fn busySentence() -> string = "502 · hermes: a turn is already running in session fx-1"
 
 test "a message typed while a turn is running waits instead of being sent" {
+  conversationInputs = []
   var calls = 0
   let app = mount(Composer(SessionTarget(id: "s", agent: "hermes", title: "S")) {
     connection: Connection(url: "http://127.0.0.1:1", token: "t")
@@ -775,6 +776,7 @@ test "a message typed while a turn is running waits instead of being sent" {
 }
 
 test "a queued message goes out once, when the person asks it to" {
+  conversationInputs = []
   var calls = 0
   var sent = ""
   var busy = true
@@ -808,6 +810,7 @@ test "a queued message goes out once, when the person asks it to" {
 }
 
 test "a refusal that names a running turn queues the text instead of losing it" {
+  conversationInputs = []
   var calls = 0
   let app = mount(Composer(SessionTarget(id: "s", agent: "hermes", title: "S")) {
     connection: Connection(url: "http://127.0.0.1:1", token: "t")
@@ -830,6 +833,7 @@ test "a refusal that names a running turn queues the text instead of losing it" 
 }
 
 test "a queued message can be taken back before it is sent" {
+  conversationInputs = []
   var calls = 0
   let app = mount(Composer(SessionTarget(id: "s", agent: "hermes", title: "S")) {
     connection: Connection(url: "http://127.0.0.1:1", token: "t")
