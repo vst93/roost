@@ -137,11 +137,11 @@ def type_into(probe, pos, text):
     ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '1', text], env=probe.env)
 
 
-def field_text(shot, pos):
+def field_text(shot, pos, left=66, right=275):
     y = round(pos[1])
     # Keep the GTK outline out of single-line OCR: it can turn '/' into 'f'.
-    crop = shot.with_name(shot.stem + f'-field-{y}.png')
-    inkline = ImageOps.autocontrast(Image.open(shot).crop((66, y-11, 275, y+11)).convert('L'))
+    crop = shot.with_name(shot.stem + f'-field-{left}-{y}.png')
+    inkline = ImageOps.autocontrast(Image.open(shot).crop((left, y-11, right, y+11)).convert('L'))
     if inkline.getpixel((0, 0)) < 128:
         inkline = ImageOps.invert(inkline)
     ImageOps.expand(inkline.resize((inkline.width*4, inkline.height*4)),
@@ -179,6 +179,54 @@ def start_point(shot, draft):
     return pos
 
 
+def assert_draft(shot, where, draft, expected_where=WHERE, expected_draft=FIRST):
+    actual = {'where': field_text(shot, where), 'draft': field_text(shot, draft)}
+    assert expected_where in actual['where'], (shot, actual)
+    assert expected_draft.lower() in actual['draft'], (shot, actual)
+    return actual
+
+
+def blocked_edits(probe, wid, ready, where, draft):
+    # Establish and prove focus in an enabled, harmless text field. A click on
+    # a disabled field must leave it here, rather than silently focusing Settings.
+    words, _ = ocr(ready, (45, 260, 250, 310))
+    search = point(words, 'search')
+    type_into(probe, search, 'Focus anchor')
+    anchored = screen(probe, wid, 'focus-anchor')
+    assert 'focus anchor' in field_text(anchored, search, 52, 245)
+    assert_draft(anchored, where, draft)
+    steps = []
+    for name, pos, value in [('where', where, MOVED), ('draft', draft, EDIT)]:
+        type_into(probe, pos, value)
+        shot = screen(probe, wid, 'mouse-edit-' + name)
+        actual = assert_draft(shot, where, draft)
+        retained = field_text(shot, search, 52, 245)
+        assert value.lower() in retained, (shot, 'focus anchor lost', retained)
+        steps.append({'step': shot.stem, 'fields': actual, 'focused_search': retained})
+
+    # Walk Tab order from the proven search focus to the next enabled entry
+    # (hub URL). Capture each step, and use only non-activating edit keys: Enter
+    # on an unknown button used to open Settings and invalidate the old crops.
+    words, _ = ocr(ready, (438, 254, 1000, 300))
+    hub = point(words, 'https://hub.example.com')
+    reached_hub = False
+    for index in range(1, 7):
+        ink.run(['xdotool', 'key', '--clearmodifiers', 'Tab'], env=probe.env)
+        screen(probe, wid, f'tab-{index}-focus')
+        ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=probe.env)
+        ink.run(['xdotool', 'type', '--clearmodifiers', 'Keyboard edit'], env=probe.env)
+        shot = screen(probe, wid, f'tab-{index}-edit')
+        actual = assert_draft(shot, where, draft)
+        hub_text = field_text(shot, hub, 445, 800)
+        steps.append({'step': shot.stem, 'fields': actual, 'hub_url': hub_text})
+        if 'keyboard edit' in hub_text:
+            reached_hub = True
+            break
+    assert reached_hub, 'Tab never reached the enabled hub URL after the disabled form'
+    print(f'{probe.label} FOCUS_RETAINED_ON_SEARCH=PASS TAB_SKIPS_DISABLED_FIELDS={index}', flush=True)
+    return steps
+
+
 def capture(args, phase, binary, theme, outcome):
     service = Fixture(outcome)
     p = ink.Probe(args.output, f'{phase}-{theme}-{outcome}', binary)
@@ -191,6 +239,7 @@ def capture(args, phase, binary, theme, outcome):
                hub={'url': '', 'token': ''})
     cfg.write_text(json.dumps(doc))
     p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent-herdr.sock'), DISPLAY=column.free_display())
+    measurement = {'phase': phase, 'theme': theme, 'outcome': outcome, 'passed': False}
     try:
         p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x1000x24'], 'xvfb')
         time.sleep(1)
@@ -219,17 +268,21 @@ def capture(args, phase, binary, theme, outcome):
             rect = (30, y-12, 250, y+12)
             diff = ImageChops.difference(Image.open(ready).crop(rect), Image.open(pending).crop(rect))
             changed[name] = sum(pixel != (0, 0, 0) for pixel in diff.convert('RGB').getdata())
-        type_into(p, where, MOVED)
-        type_into(p, draft, EDIT)
-        # Enter from the field plus repeated Start clicks must not issue another create.
-        ink.run(['xdotool', 'key', '--clearmodifiers', 'Return', 'Tab', 'ctrl+a'], env=p.env)
-        ink.run(['xdotool', 'type', '--clearmodifiers', 'Keyboard edit'], env=p.env)
+        measurement['input_changed_pixels'] = changed
+        if phase == 'after':
+            measurement['focus_steps'] = blocked_edits(p, wid, ready, where, draft)
+        else:
+            type_into(p, where, MOVED)
+            type_into(p, draft, EDIT)
+        # Repeated Start clicks must not issue another create. No Return is
+        # sent to an unverified focus target after clicking disabled controls.
         fields.click(p, start)
         fields.click(p, start)
         attempted = screen(p, wid, 'attempted-edit')
         expected_where, expected_draft = (MOVED, EDIT) if phase == 'before' else (WHERE, FIRST)
-        assert expected_where in field_text(attempted, where), field_text(attempted, where)
-        assert expected_draft.lower() in field_text(attempted, draft), field_text(attempted, draft)
+        measurement['attempted_fields'] = assert_draft(attempted, where, draft, expected_where, expected_draft)
+        pending_creates = [f for f in service.frames if f['method'] == 'session.create']
+        assert len(pending_creates) == 1, pending_creates
         if phase == 'after':
             assert all(value > 0 for value in changed.values()), changed
         print(f'{p.label} INPUT_CHANGED_PIXELS={changed} PENDING_EDITS={"BLOCKED" if phase == "after" else "REPRODUCED"}', flush=True)
@@ -262,22 +315,29 @@ def capture(args, phase, binary, theme, outcome):
         else:
             assert not prompts, prompts
         print(f'{p.label} CREATE_REQUESTS={len(creates)} PROMPT_REQUESTS={len(prompts)}', flush=True)
+        measurement.update(passed=True, create_requests=len(creates), prompt_requests=len(prompts))
     finally:
         service.release.set()
         p.stop()
         service.stop()
         (args.output/(p.label+'-requests.json')).write_text(json.dumps(
             {'frames': service.frames, 'reads': service.reads}, indent=2))
+        (args.output/(p.label+'-measurements.json')).write_text(json.dumps(measurement, indent=2))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, required=True)
-    parser.add_argument('--before', type=Path, required=True)
+    parser.add_argument('--before', type=Path)
+    parser.add_argument('--after-only', action='store_true',
+                        help='reuse recorded baseline; run only the four modified-build cases')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
+    if not args.after_only and args.before is None:
+        parser.error('--before is required unless --after-only is set')
     args.output.mkdir(parents=True, exist_ok=True)
-    for phase, binary in [('before', args.before), ('after', args.binary)]:
+    phases = [('after', args.binary)] if args.after_only else [('before', args.before), ('after', args.binary)]
+    for phase, binary in phases:
         for theme in ('black', 'white'):
             for outcome in (('success',) if phase == 'before' else ('success', 'failure')):
                 capture(args, phase, binary.resolve(), theme, outcome)
