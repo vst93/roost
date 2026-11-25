@@ -404,6 +404,14 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       events = none
       expandedRows = []
       sourceRows = []
+      following = true
+      readingY = 0.0
+      findY = 0.0
+      restoring = true
+      seenRows = 0
+      seenPending = ""
+      find = ""
+      stream = live.settled(stream, stream.frames)
       readError = e.message
     }
   }
@@ -693,8 +701,9 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
               }
             } else if following && !searching { readingY = y }
           }
-          on settled {
+          on settled(y) {
             restoring = false
+            if searching { findY = y } else { readingY = y }
             if following && !searching {
               seenRows = rows.count()
               seenPending = stream.pending
@@ -782,8 +791,14 @@ component TranscriptScroll(rows: [TranscriptEvent], pending: string, query: stri
   prop findY = 0.0
   prop requests = 0
   event moved(y: float, viewport: float, content: float)
-  event settled()
+  event settled(y: float)
+  // Native adjustments also change on reflow and programmatic moves. Only
+  // scrolling between completed layouts represents a new reading choice.
+  state positioning = true
+  state actualY = 0.0
+  effect(rows, pending, query, requests) { positioning = true }
   state viewport = 0.0
+  state viewportWidth = 0.0
   state contentHeight = 0.0
   let scroller = Ref()
   let searching = chatfind.searchable(query)
@@ -792,16 +807,25 @@ component TranscriptScroll(rows: [TranscriptEvent], pending: string, query: stri
   View {
     width: 100%
     grow: 1
-    on layout(f) { viewport = f.height }
+    on layout(f) {
+      if viewport != f.height || viewportWidth != f.width {
+        positioning = true; viewport = f.height; viewportWidth = f.width
+      }
+    }
     Scroll {
       ref: scroller
       width: 100%
       grow: 1
       direction: .column
-      on scroll(_, y) { emit moved(y, viewport, contentHeight) }
+      on scroll(_, y) {
+        actualY = y
+        if !positioning { emit moved(y, viewport, contentHeight) }
+      }
       Column {
         width: 100%
-        on layout(f) { contentHeight = f.height }
+        on layout(f) {
+          if contentHeight != f.height { positioning = true; contentHeight = f.height }
+        }
         for (i, e) in rows.enumerated() key "{generation}:{keys[i]}" {
           if !searching || hits.contains(i) {
             TranscriptRow(e) {
@@ -817,13 +841,14 @@ component TranscriptScroll(rows: [TranscriptEvent], pending: string, query: stri
       }
     }
   }
-  task(rows, pending, query, requests, contentHeight, viewport) {
+  task(rows, pending, query, requests, contentHeight, viewport, viewportWidth) {
     await sleep(60ms)
     if searching { scroller.scrollTo(0, findY, animated: false) }
     else if following { scroller.scrollToEnd(animated: false) }
     else { scroller.scrollTo(0, readingY, animated: false) }
     await sleep(30ms)
-    emit settled()
+    positioning = false
+    emit settled(actualY)
   }
 }
 
