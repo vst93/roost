@@ -1081,40 +1081,68 @@ test "a refusal that names a running turn queues the text instead of losing it" 
 }
 
 component QueueRecoveryHarness(sender: async fn(Connection, SessionTarget, string, int) throws -> int) {
+  prop checker: async fn(Connection, SessionTarget) throws -> bool = checkReply
   state token = "A"
+  state running = false
   ConversationOperations {}
+  Button("Start turn") { on press { running = true } }
+  Button("End turn") { on press { running = false } }
   Button("Other source") { on press { token = if token == "A" { "B" } else { "A" } } }
   for credential in [token] key credential {
     Composer(SessionTarget(id: "same", agent: "fake", title: "Same")) {
       windowManaged: true
       connection: Connection(url: "http://127.0.0.1:1", token: credential)
       sender: sender
+      retryCheck: checker
+      running: running
     }
   }
 }
-test "queue edits survive failure and source switching without implicit retries" {
+test "queued sends recheck capability and preserve locked content across sources and failures" {
   conversationInputs = []
   let owner = conversationTarget(Connection(url: "http://127.0.0.1:1", token: "A"), SessionTarget(id: "same", agent: "fake", title: "Same"))
   saveInput(ConversationInput(owner: owner, waiting: ["first\nfull message", "second", "third"]))
   var calls = 0
+  var checks = 0
+  var allowed = false
+  var checkFails = false
   let app = mount(QueueRecoveryHarness((connection, _, text, _) => {
     calls += 1
     expect(connection.token == "A" && text == "first\nfull message")
     await sleep(120ms)
     if calls == 1 { throw Error("503") }
     return 200
-  }))
+  }) {
+    checker: (connection, target) => {
+      checks += 1
+      expect(connection.token == "A" && target.id == "same")
+      await sleep(120ms)
+      if checkFails { throw Error("503 capability refusal") }
+      return allowed
+    }
+  })
   await app.idle()
+  app.tap("Start turn"); await app.idle(); app.tap("End turn"); await app.idle()
+  expect(calls == 0 && checks == 1 && inputFor(owner).queueFailed)
+  app.expect(tr.sendUnsupported()); app.expect("first\nfull message")
+  app.tap(tr.queuedSendNow()); await app.idle(); expect(calls == 0 && checks == 2)
+  allowed = true; checkFails = true
+  app.tap(tr.queuedSendNow()); await app.idle(); app.expect("503 capability refusal")
+  expect(calls == 0 && checks == 3)
+  checkFails = false
   app.tap(tr.queuedSendNow()); await sleep(10ms)
+  app.expect(tr.queuedChecking())
   app.tap(tr.queuedClear()); app.tap("Other source")
   app.type("B draft", into: tr.draftPlaceholder()); await app.idle()
   expect(inputFor(owner).waiting == ["first\nfull message"] && inputFor(owner).queueFailed)
   app.tap("Other source"); await app.idle()
-  expect(calls == 1)
+  expect(calls == 1 && checks == 4)
+  app.type("A draft", into: tr.draftPlaceholder()); app.expect("503")
   app.tap(tr.queuedExpand()); await app.idle(); app.expect("first\nfull message")
   app.tap(tr.queuedCollapse()); await app.idle()
   app.tap(tr.queuedSendNow()); await app.idle()
-  expect(calls == 2 && inputFor(owner).waiting.isEmpty())
+  expect(calls == 2 && checks == 5 && inputFor(owner).waiting.isEmpty())
+  expect(inputFor(owner).draft == "A draft" && inputFor(owner).queueError == "")
   app.tap("Other source"); await app.idle()
   expect(conversationInputs[1].draft == "B draft" && conversationInputs[1].status == "")
 }
