@@ -8,6 +8,8 @@
 
 **M288-V31：设置页 hub「Test connection」等待反馈与重复点击保护。**
 
+进行中：功能 `63b2972` 已推送；父版黑主题复现，修改版构建与六例验收待完成。
+
 - [ ] 等待反馈：复用 `.testing` 原生禁用，黑/白按钮等待像素变化 >0、状态行显示等待；`app/views/settings.asuka`。
 - [ ] 鼠标防重：等待连点只产生一次 `/api/v1/sessions` 请求；`app/views/settings.asuka`、`scripts/smoke/desktop-settings-probe.py`。
 - [ ] 键盘防重：等待空格/回车不能重入，事件入口保护与原生禁用一致；同上两文件。
