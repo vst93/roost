@@ -1745,7 +1745,11 @@ component Roost {
           SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals; localEvery: localEvery; openId: selected.id
             on open(t) { selected = t }
             on answered { hubReads = hubReads + 1 }
-            on created(t) { selected = t; hubReads = hubReads + 1 } }
+            on created(t) {
+              if t.source != "hub" || (t.endpoint == connection.url && t.token == connection.token) {
+                selected = t; hubReads = hubReads + 1
+              }
+            } }
         }
         Column {
           // The right pane is a pane too: before this it was drawn straight on
@@ -1829,7 +1833,11 @@ component Roost {
       SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals; localEvery: localEvery; openId: selected.id
             on open(t) { selected = t }
             on answered { hubReads = hubReads + 1 }
-            on created(t) { selected = t; hubReads = hubReads + 1 } }
+            on created(t) {
+              if t.source != "hub" || (t.endpoint == connection.url && t.token == connection.token) {
+                selected = t; hubReads = hubReads + 1
+              }
+            } }
     }
   }
 }

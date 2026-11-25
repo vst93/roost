@@ -342,8 +342,7 @@ pub async fn startChat(connection: Connection, agent: string, where: string, tex
   if response.status == 501 { throw Error(tr.newChatUnsupported()) }
   if response.status == 503 { throw Error(tr.unavailable()) }
   if response.status == 504 { throw Error(tr.sendTimeout()) }
-  if said.isEmpty() { throw Error(tr.httpError(status: "{response.status}")) }
-  throw Error(tr.newChatFailed(reason: "{response.status} · {said}"))
+  throw Error(tr.httpError(status: "{response.status}"))
 }
 
 /// Stop the turn this session is running. Returns the hub's status on success
