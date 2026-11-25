@@ -77,9 +77,11 @@ component TerminalOperation(owner: SessionTarget) {
       next.problem = if e.message == "no_keys" { tr.noKeys() } else { tr.terminalKeysFailed(reason: e.message) }
     }
     next.typing = false
-    next.text = ""
-    next.keys = []
-    next.original = ""
+    if next.problem.isEmpty() {
+      next.text = ""
+      next.keys = []
+      next.original = ""
+    }
     next.sender = keysFor
     saveTerminalInput(next)
   }
@@ -96,6 +98,14 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   let draft = input.draft
   let typing = input.typing
   let keysError = input.problem
+  let unresolved = !keysError.isEmpty()
+  let requestKeys = terminal.join(input.keys.map(k => match k {
+    "enter" => tr.terminalKeyEnter()
+    "ctrl+c" => tr.terminalKeyCtrlC()
+    "esc" => tr.terminalKeyEsc()
+    "tab" => tr.terminalKeyTab()
+    _ => k
+  }))
   state generation = 0
   effect(owner) {
     generation = generation + 1
@@ -181,13 +191,33 @@ component TerminalView(connection: Connection, target: SessionTarget) {
   // shows what it did without waiting a poll.
   async fn press(text: string, keys: [string]) {
     var next = terminalInput(owner)
-    if next.typing || !canType { return }
+    if next.typing || !canType || !next.problem.isEmpty() { return }
     next.typing = true
     next.problem = ""
     next.original = next.draft
     next.text = text
     next.keys = keys
     next.sender = typeInto
+    saveTerminalInput(next)
+  }
+
+  fn retryKeys() {
+    var next = terminalInput(owner)
+    if next.typing || !canType || next.problem.isEmpty() { return }
+    // Keep the failed text, keys and original draft. The sender rechecks the
+    // current capability; only this explicit press can submit the snapshot.
+    next.typing = true
+    next.problem = ""
+    next.sender = typeInto
+    saveTerminalInput(next)
+  }
+  fn discardKeys() {
+    var next = terminalInput(owner)
+    if next.typing || next.problem.isEmpty() { return }
+    next.problem = ""
+    next.text = ""
+    next.keys = []
+    next.original = ""
     saveTerminalInput(next)
   }
 
@@ -442,11 +472,66 @@ component TerminalView(connection: Connection, target: SessionTarget) {
       // only where the hub said this channel takes keystrokes. One call per press,
       // made because a person pressed it — the pane is their own live terminal and
       // this view does not drive it on its own (docs/PRINCIPLES.md rule 6).
+      if typing || unresolved {
+        Column {
+          width: 100%
+          align: .start
+          gap: theme.space8
+          Text(if typing { tr.terminalRequestPending() } else { tr.terminalRequestFailed() }) {
+            font: theme.bodyStrongFont()
+            color: if typing { theme.palette.working } else { theme.palette.blocked }
+          }
+          if !input.text.isEmpty() {
+            Scroll {
+              width: 100%
+              maxHeight: 120
+              Selectable {
+                width: 100%
+                Text(input.text) { font: theme.monoFont(); color: theme.palette.text }
+              }
+            }
+          }
+          Text(requestKeys) { font: theme.monoFont(); color: theme.palette.text2 }
+          if unresolved {
+            Scroll {
+              width: 100%
+              maxHeight: 96
+              Selectable {
+                width: 100%
+                Text(keysError) { font: theme.uiFont(); color: theme.palette.blocked }
+              }
+            }
+            Text(tr.terminalRetryHint()) { font: theme.uiFont(); color: theme.palette.text2 }
+            Row {
+              width: 100%
+              gap: theme.space8
+              wrap: true
+              icons.GlyphLabel(icons.refresh, tr.terminalRetry()) {
+                hit: theme.hitMin()
+                disabled: !canType
+                tint: theme.palette.text2
+                textTint: theme.palette.text
+                on press { retryKeys() }
+              }
+              icons.GlyphLabel(icons.close, tr.terminalDiscard()) {
+                hit: theme.hitMin()
+                tint: theme.palette.text2
+                textTint: theme.palette.text
+                on press { discardKeys() }
+              }
+            }
+            if !canType { Text(tr.noKeys()) { font: theme.uiFont(); color: theme.palette.text2 } }
+          }
+        }
+      }
       if canType {
         Column {
           width: 100%
           align: .start
           gap: theme.space8
+          if typing || unresolved {
+            Text(tr.terminalDraft()) { font: theme.uiFont(); color: theme.palette.text2 }
+          }
           Row {
             width: 100%
             align: .center
@@ -462,7 +547,6 @@ component TerminalView(connection: Connection, target: SessionTarget) {
               on change(value) {
                 var next = terminalInput(owner)
                 next.draft = value
-                next.problem = ""
                 saveTerminalInput(next)
               }
               placeholder: tr.terminalTypingPlaceholder()
@@ -475,7 +559,7 @@ component TerminalView(connection: Connection, target: SessionTarget) {
             icons.GlyphLabel(icons.send, if typing { tr.sendingLabel() } else { tr.sendLabel() }) {
               prominent: true
               hit: theme.hitMin()
-              disabled: typing
+              disabled: typing || unresolved
               on press { await press(draft, ["enter"]) }
             }
           }
@@ -490,30 +574,23 @@ component TerminalView(connection: Connection, target: SessionTarget) {
             // button here and a name the transport accepts cannot drift apart.
             KeyChip(tr.terminalKeyEnter()) {
               hit: theme.hitMin()
-              disabled: typing
+              disabled: typing || unresolved
               on press { await press("", ["enter"]) }
             }
             KeyChip(tr.terminalKeyCtrlC()) {
               hit: theme.hitMin()
-              disabled: typing
+              disabled: typing || unresolved
               on press { await press("", ["ctrl+c"]) }
             }
             KeyChip(tr.terminalKeyEsc()) {
               hit: theme.hitMin()
-              disabled: typing
+              disabled: typing || unresolved
               on press { await press("", ["esc"]) }
             }
             KeyChip(tr.terminalKeyTab()) {
               hit: theme.hitMin()
-              disabled: typing
+              disabled: typing || unresolved
               on press { await press("", ["tab"]) }
-            }
-          }
-          if !keysError.isEmpty() {
-            Text(keysError) {
-              color: theme.palette.blocked
-              font: theme.uiFont()
-              lines: 3
             }
           }
         }

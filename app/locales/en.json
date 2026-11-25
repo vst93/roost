@@ -229,7 +229,7 @@
   "terminalKeyCtrlC": "Ctrl-C",
   "terminalKeyEsc": "Esc",
   "terminalKeyTab": "Tab",
-  "terminalKeysFailed": "the keystrokes did not land: {reason}",
+  "terminalKeysFailed": "Terminal request failed: {reason}",
   "noKeys": "501 · This channel has no terminal to type into: it takes a conversation, not a keystroke.",
   "searchPlaceholder": "Search this hub's index…",
   "searchAction": "Search",
@@ -285,5 +285,11 @@
   "hermesTestBusy": "the service returned an invalid session list",
   "hermesTestUnavailable": "the service is up but not ready (503)",
   "hermesTestHTTPFailed": "the service answered HTTP {status}; check the address and service",
-  "hermesTestLabel": "Test Hermes"
+  "hermesTestLabel": "Test Hermes",
+  "terminalRequestPending": "Sending this request",
+  "terminalRequestFailed": "Failed request",
+  "terminalDraft": "Next draft · not sent",
+  "terminalRetry": "Retry original request",
+  "terminalDiscard": "Discard failed request",
+  "terminalRetryHint": "Check the terminal before retrying: a failed response can follow delivered keys."
 }
