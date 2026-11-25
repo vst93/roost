@@ -1647,13 +1647,23 @@ component Roost {
     } else if !selected.id.isEmpty() {
       TranscriptPane(connection, selected) { on back { selected = SessionTarget(id: "", agent: "", title: "") } }
     } else {
-      Text(tr.url()) { font: theme.uiStrongFont(); color: theme.palette.text }
-      ConnectForm {
-        url: draftURL
-        token: draftToken
-        on urlChange(u) { draftURL = u }
-        on tokenChange(t) { draftToken = t }
-        on connect { connect() }
+      // One screen at a time (narrower than `theme.split()`'s 720): the list is
+      // the screen, so the list comes first. The hub's address form used to be
+      // drawn above it unconditionally — an install with a working hub paid
+      // ~200 points of the only screen for a form about a hub that had already
+      // answered, and the first session row landed at y≈320 instead of y≈110.
+      // The form is the answer to "there is nothing to list" (a first run, a
+      // hub that is not answering), so it is drawn exactly then; every other
+      // moment the hub's address is one gear away in Settings.
+      if (page.value ?? []).isEmpty() {
+        Text(tr.url()) { font: theme.uiStrongFont(); color: theme.palette.text }
+        ConnectForm {
+          url: draftURL
+          token: draftToken
+          on urlChange(u) { draftURL = u }
+          on tokenChange(t) { draftToken = t }
+          on connect { connect() }
+        }
       }
       SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals; localEvery: localEvery; openId: selected.id
             on open(t) { selected = t }
