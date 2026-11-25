@@ -2,6 +2,7 @@ package ui
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -22,8 +23,11 @@ import (
 //  1. exactly one thing in app/ opens a session, and it is the block that calls
 //     itself a button (not a title-sized child inside it);
 //  2. that block is a keyboard target (`focusable: true`) and holds the
-//     contract's 48-point hit floor (`minHeight: 48`) — the title button was the
-//     only thing meeting it, which is why the row was tall and still unclickable;
+//     contract's hit floor — the title button was the only thing meeting it,
+//     which is why the row was tall and still unclickable. The floor moved into
+//     the theme in `dda19b8` (37 `hit: 48` and 5 `minHeight: 48` became
+//     `theme.hitMin()`), so the assertion reads the token and the token's value:
+//     a literal here would be the drift that round removed.
 //  3. the title is not a `Button` again: no `Button(` block carries the row's
 //     title type (`bodyStrongFont()`). A button inside a button is two tab stops
 //     for one action, and one of them does nothing.
@@ -63,9 +67,22 @@ func TestTheSessionRowOpensFromTheWholeCard(t *testing.T) {
 	if !strings.Contains(card, "focusable: true") {
 		t.Errorf("the block that opens a session is not focusable; the keyboard cannot reach it")
 	}
-	if !strings.Contains(card, "minHeight: 48") {
-		t.Errorf("the block that opens a session declares no `minHeight: 48`; the contract's hit " +
-			"floor belonged to the title, not to the card")
+	if !strings.Contains(card, "minHeight: theme.hitMin()") {
+		t.Errorf("the block that opens a session declares no `minHeight: theme.hitMin()`; the " +
+			"contract's hit floor belonged to the title, not to the card")
+	}
+	// The token's value, read from the theme: 48 is the phone's floor and 44 the
+	// desk's, and neither may drop below 44 (the contract's own number).
+	theme := asukaFiles(t)["app/theme/theme.asuka"]
+	hit := regexp.MustCompile(`(?s)pub fn hitMin\(\) -> float \{.*?if compact\(\) \{ (\d+) \} else \{ (\d+) \}`)
+	m := hit.FindStringSubmatch(theme)
+	if m == nil {
+		t.Fatalf("app/theme/theme.asuka: hitMin() is not the compact/desk pair this test reads")
+	}
+	for _, v := range m[1:] {
+		if n, _ := strconv.Atoi(v); n < 44 {
+			t.Errorf("theme.hitMin() answers %s, under the contract's 44-point floor", v)
+		}
 	}
 
 	// 3. The title is not a button again.
