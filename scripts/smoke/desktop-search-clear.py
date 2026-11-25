@@ -156,7 +156,7 @@ def capture(args, binary, phase, theme, code):
         if code == 200:
             assert 'fresh result sentinel' in text, text
         else:
-            assert 'sentinel' not in text and 'failed' in text, text
+            assert 'sentinel' not in text and 'search could not run' in text and '503' in text, text
         if phase == 'before':
             print(f'{p.label} CLEARED_LIST_REPLACED_BY_LATE_RESULT=YES', flush=True)
         else:
