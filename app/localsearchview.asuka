@@ -53,36 +53,26 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
   // than sitting above them. Two lists of conversations — the section's and the
   // index's — would leave a person guessing which one a row came from.
   event showing(on: bool)
-  state text = ""
-  // The query the rows on screen belong to. Empty means "no search has been run",
-  // which is a different screen from a search that matched nothing.
-  state ran = ""
-  state rows: [localsearch.Row]? = none
-  state problem = ""
-  state searching = false
-
+  prop windowManaged: bool = false
+  if !windowManaged { SearchOperation(source) }
+  let input = searchEntryFor(source)
+  let text = input.text
+  let ran = input.ran
+  let rows = input.rows
+  let searching = input.searching
+  let problem = if input.problem.isEmpty() { "" } else { localSearchProblem(input.problem, source.endpoint) }
+  task(source, ran) { emit showing(on: !ran.isEmpty()) }
   async fn go() {
-    if searching || !localsearch.searchable(text) { return }
-    searching = true
-    problem = ""
-    let q = localsearch.query(text)
-    do {
-      rows = try await runner(source, q)
-      ran = q
-      searching = false
-      emit showing(on: true)
-      return
-    } catch e {
-      // The previous answer is cleared with the failure: rows under an error
-      // message read as the answer to this query.
-      rows = none
-      ran = q
-      problem = localSearchProblem(e.message, source.endpoint)
-      searching = false
-      emit showing(on: true)
-      return
-    }
-    searching = false
+    var next = searchEntryFor(source)
+    if next.searching || !localsearch.searchable(next.text) { return }
+    next.ran = localsearch.query(next.text)
+    next.text = next.ran
+    next.problem = ""
+    next.rows = []
+    next.searching = true
+    next.generation = next.generation + 1
+    next.localRunner = runner
+    saveSearchEntry(next)
   }
 
   Column {
@@ -97,7 +87,9 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
         style: theme.field
         plain: true
         font: theme.uiFont()
-        bind text: text
+        text: text
+        disabled: searching
+        on change(v) { var next = searchEntryFor(source); next.text = v; saveSearchEntry(next) }
         placeholder: tr.localSearchPlaceholder()
         returnKey: .send
         on submit { await go() }
@@ -130,7 +122,7 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
             size: theme.glyphSmall
             tint: if problem.isEmpty() { theme.palette.text2 } else { theme.palette.blocked }
           }
-          Text(if problem.isEmpty() { tr.localSearchResults(count: "{(rows ?? []).count()}") } else { tr.localSearchFailedTitle() }) {
+          Text(if problem.isEmpty() { tr.localSearchResults(count: "{rows.count()}") } else { tr.localSearchFailedTitle() }) {
             grow: 1
             lines: 2
             font: theme.uiStrongFont()
@@ -140,40 +132,34 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
             shrink: 0
             size: theme.glyph
             hit: theme.hitMin()
-            // A pending search still owns this section's result until it settles.
-            disabled: searching
             tint: theme.palette.text2
             textTint: theme.palette.text
             on press {
-              if searching { return }
-              ran = ""
-              rows = none
-              problem = ""
-              text = ""
+              clearSearch(source)
               emit showing(on: false)
             }
           }
         }
-        if !problem.isEmpty() {
+        if searching {
+          Text(tr.pending()) { font: theme.uiFont(); color: theme.palette.text2 }
+        } else if !problem.isEmpty() {
           Text(problem) { font: theme.uiFont(); color: theme.palette.blocked; lines: 4 }
-        } else if (rows ?? []).isEmpty() {
+        } else if rows.isEmpty() {
           // Not an error and not a blank space: the index answered, and this is
           // what it said.
           Text(tr.localSearchNone(query: ran)) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
         } else {
-          for r in rows ?? [] key r.session_id {
+          for r in rows key r.target.id {
             Column {
               style: [theme.tap, theme.card]
               width: 100%
               align: .start
               gap: theme.space4
               padding: [theme.space12, theme.space16]
-              Button(localsearch.titleOf(r)) {
+              Button(r.target.title) {
                 minHeight: theme.hitMin()
                 on press {
-                  emit open(SessionTarget(id: r.session_id, agent: source.agent,
-                                          title: localsearch.titleOf(r), source: source.key,
-                                          endpoint: source.endpoint, token: source.token))
+                  if searchOwns(source, r.target) { emit open(r.target) }
                 }
               }
               // The service's own snippet, unrewritten: it is the line the index
@@ -183,7 +169,7 @@ component LocalSearchBox(source: sources.Source = sources.Source()) {
                 align: .center
                 gap: theme.space8
                 icons.Glyph(icons.list) { size: theme.glyphSmall; tint: theme.palette.text2 }
-                Text(tr.sourceCount(count: "{r.message_count}")) { grow: 1; lines: 1; font: theme.metaFont(); color: theme.palette.text3 }
+                Text(tr.sourceCount(count: "{r.count}")) { grow: 1; lines: 1; font: theme.metaFont(); color: theme.palette.text3 }
               }
             }
           }

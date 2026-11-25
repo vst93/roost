@@ -8,6 +8,8 @@
 
 **M304-V47：列表搜索/过滤→切换来源→安全打开结果闭环。**
 
+实施中（2026-11-26）：窗口持有按完整来源隔离的搜索状态，Clear 废弃读取；实现与验收见 `M304-V47.md`。
+
 - [ ] 本地与 hub 搜索冻结地址、凭据、通道和规范化查询，迟到结果仅归原来源；验收为同 id 双服务 A→B 延迟返回后 B 不显示 A 结果/错误；`app/searchview.asuka`、`app/localsearchview.asuka`、现有桌面搜索探针。
 - [ ] 搜索结果携带完整来源，打开时核对当前连接，旧结果不能拿新凭据读取同 id；验收为换址/换 token 后显式打开仅请求原服务，失败提示可恢复；`app/searchview.asuka`、`app/localsearchview.asuka`、`app/app.asuka`。
 - [ ] 查询草稿、等待和结果反馈按来源隔离，进入设置再返回能明确重试，清除后迟到读取不恢复旧结果；验收为 A/B 查询独立、Clear 后零回填、等待不会残留永久锁定；`app/searchview.asuka`、`app/localsearchview.asuka`。

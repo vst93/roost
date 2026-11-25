@@ -13,6 +13,8 @@
 import ./icons
 import ./net
 import ./search
+import ./sources
+import ./localsearch
 import ./theme
 
 /// One search over the hub, in the window's own shape: the rules package takes
@@ -40,6 +42,93 @@ fn searchProblem(word: string) -> string {
   }
 }
 
+// Search memory is owned by the window, keyed by the complete connection and
+// channel. A view may disappear while its read finishes; Clear invalidates it.
+struct SearchResult {
+  target: SessionTarget
+  snippet: string
+  count: int
+}
+struct SearchEntry {
+  source: sources.Source
+  text: string = ""
+  ran: string = ""
+  problem: string = ""
+  searching: bool = false
+  generation: int = 0
+  rows: [SearchResult] = []
+  sessions: [Session] = []
+  hubRunner: async fn(Connection, string, string) throws -> [search.Hit] = searchFor
+  localRunner: async fn(sources.Source, string) throws -> [localsearch.Row] = searchLocal
+}
+state searchEntries: [SearchEntry] = []
+fn hubSearchSource(connection: Connection, agent: string) -> sources.Source =
+  sources.Source(key: "hub", agent: agent, endpoint: connection.url, token: connection.token)
+fn searchEntryFor(source: sources.Source) -> SearchEntry {
+  for item in searchEntries { if item.source == source { return item } }
+  return SearchEntry(source: source)
+}
+fn saveSearchEntry(next: SearchEntry) {
+  var entries: [SearchEntry] = []
+  var found = false
+  for item in searchEntries {
+    if item.source == next.source { entries.push(next); found = true }
+    else { entries.push(item) }
+  }
+  if !found { entries.push(next) }
+  searchEntries = entries
+}
+fn clearSearch(source: sources.Source) {
+  let old = searchEntryFor(source)
+  saveSearchEntry(SearchEntry(source: source, generation: old.generation + 1))
+}
+fn searchOwns(source: sources.Source, target: SessionTarget) -> bool =
+  source.key == target.source && source.agent == target.agent &&
+  source.endpoint == target.endpoint && source.token == target.token
+component SearchOperation(source: sources.Source) {
+  let input = searchEntryFor(source)
+  task(source, input.generation) {
+    let request = input
+    if !request.searching { return }
+    var rows: [SearchResult] = []
+    var problem = ""
+    do {
+      if request.source.key == "hub" {
+        let connection = Connection(url: request.source.endpoint, token: request.source.token)
+        let hits = try await request.hubRunner(connection, request.source.agent, request.ran)
+        for hit in search.matches(hits) {
+          var title = hit.session_id
+          for session in request.sessions {
+            if session.id == hit.session_id && session.agent == request.source.agent {
+              title = if session.title.isEmpty() { tr.untitled() } else { session.title }
+            }
+          }
+          rows.push(SearchResult(target: SessionTarget(id: hit.session_id, agent: request.source.agent,
+            title: title, source: "hub", endpoint: request.source.endpoint, token: request.source.token),
+            snippet: hit.snippet, count: hit.count))
+        }
+      } else {
+        let hits = try await request.localRunner(request.source, request.ran)
+        for hit in hits {
+          rows.push(SearchResult(target: SessionTarget(id: hit.session_id, agent: request.source.agent,
+            title: localsearch.titleOf(hit), source: request.source.key,
+            endpoint: request.source.endpoint, token: request.source.token),
+            snippet: hit.snippet, count: hit.message_count))
+        }
+      }
+    } catch e { problem = e.message }
+    var next = searchEntryFor(request.source)
+    if next.generation != request.generation { return }
+    next.rows = rows
+    next.problem = problem
+    next.searching = false
+    saveSearchEntry(next)
+  }
+}
+component SearchOperations {
+  for (index, item) in searchEntries.enumerated() key index { SearchOperation(item.source) }
+}
+
 component SessionSearch(connection: Connection = Connection(url: "", token: ""),
                         sessions: [Session] = [], fallbackAgent: string = "") {
   // Injected so `asuka test` can drive a search with no hub (docs/ASUKA-V2.md §3).
@@ -50,56 +139,29 @@ component SessionSearch(connection: Connection = Connection(url: "", token: ""),
   // them the answer to a question the other does not know about. The parent
   // decides what to do with it; the box only reports the fact.
   event showing(on: bool)
-  state text = ""
-  // The query the results on screen belong to. Empty means "no search has been
-  // run", which is why the list is still the list: an empty result set and a
-  // search nobody ran are different screens.
-  state ran = ""
-  state hits: [search.Hit]? = none
-  state problem = ""
-  state searching = false
-
+  prop windowManaged: bool = false
+  let source = hubSearchSource(connection, fallbackAgent)
+  if !windowManaged { SearchOperation(source) }
+  let input = searchEntryFor(source)
+  let text = input.text
+  let ran = input.ran
+  let searching = input.searching
+  let rows = input.rows
+  let problem = if input.problem.isEmpty() { "" } else { searchProblem(input.problem) }
+  task(source, ran) { emit showing(on: !ran.isEmpty()) }
   async fn go() {
-    if searching || !search.searchable(text) { return }
-    searching = true
-    problem = ""
-    let q = search.query(text)
-    do {
-      hits = try await runner(connection, fallbackAgent, q)
-      ran = q
-      searching = false
-      emit showing(on: true)
-      return
-    } catch e {
-      // The results of the previous query are cleared with the failure: a list
-      // of rows under an error message reads as the answer to this query.
-      hits = none
-      ran = q
-      problem = searchProblem(e.message)
-      searching = false
-      // A failed search still takes the list's place: its own message is what
-      // the person needs to read, and the list under it would look like the
-      // answer.
-      emit showing(on: true)
-      return
-    }
-    searching = false
+    var next = searchEntryFor(source)
+    if next.searching || !search.searchable(next.text) { return }
+    next.ran = search.query(next.text)
+    next.text = next.ran
+    next.problem = ""
+    next.rows = []
+    next.searching = true
+    next.generation = next.generation + 1
+    next.sessions = sessions
+    next.hubRunner = runner
+    saveSearchEntry(next)
   }
-
-  // The agent a hit belongs to: the row's own when the list has it, and the
-  // channel this box searched otherwise (a hit can name a session the list is
-  // not showing — a filter, or a longer list than the window read).
-  fn agentOf(id: string) -> string {
-    for s in sessions { if s.id == id { return s.agent } }
-    return fallbackAgent
-  }
-
-  fn titleOf(id: string) -> string {
-    for s in sessions { if s.id == id { return if s.title.isEmpty() { tr.untitled() } else { s.title } } }
-    return id
-  }
-
-  let rows = search.matches(hits ?? [])
 
   Column {
     width: 100%
@@ -113,7 +175,9 @@ component SessionSearch(connection: Connection = Connection(url: "", token: ""),
         style: theme.field
         plain: true
         font: theme.uiFont()
-        bind text: text
+        text: text
+        disabled: searching
+        on change(v) { var next = searchEntryFor(source); next.text = v; saveSearchEntry(next) }
         placeholder: tr.searchPlaceholder()
         returnKey: .send
         on submit { await go() }
@@ -156,38 +220,33 @@ component SessionSearch(connection: Connection = Connection(url: "", token: ""),
             shrink: 0
             size: theme.glyph
             hit: theme.hitMin()
-            // A pending search still owns its result. Do not let Clear restore
-            // the list only for that response to replace it again.
-            disabled: searching
             tint: theme.palette.text2
             textTint: theme.palette.text
             on press {
-              if searching { return }
-              ran = ""
-              hits = none
-              problem = ""
-              text = ""
+              clearSearch(source)
               emit showing(on: false)
             }
           }
         }
-        if !problem.isEmpty() {
+        if searching {
+          Text(tr.pending()) { font: theme.uiFont(); color: theme.palette.text2 }
+        } else if !problem.isEmpty() {
           Text(problem) { font: theme.uiFont(); color: theme.palette.blocked; lines: 4 }
         } else if rows.isEmpty() {
           // Not an error and not a blank space: the index answered, and this is
           // what it said.
           Text(tr.searchNone(query: ran)) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
         } else {
-          for m in rows key m.session_id {
+          for m in rows key m.target.id {
             Column {
               style: [theme.tap, theme.card]
               width: 100%
               align: .start
               gap: theme.space4
               padding: [theme.space12, theme.space16]
-              Button(titleOf(m.session_id)) {
+              Button(m.target.title) {
                 minHeight: theme.hitMin()
-                on press { emit open(SessionTarget(id: m.session_id, agent: agentOf(m.session_id), title: titleOf(m.session_id))) }
+                on press { if searchOwns(source, m.target) { emit open(m.target) } }
               }
               // The adapter's own snippet, unrewritten: it is the sentence the
               // index matched, and rewriting it would hide the reason it matched.

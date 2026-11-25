@@ -855,7 +855,7 @@ component LocalSection(source: sources.Source, reading: bool = true) {
   // came from, and the same rule the hub's box follows (app/searchview's
   // `showing`) applies per section, because the two sections are independent
   // (docs/POSITIONING.md §3).
-  state searching = false
+  let searching = !searchEntryFor(source).ran.isEmpty()
   state activeSource = sources.Source()
   // The read: once on mount, then on `fresh.pollMS()`'s cadence. Without the loop
   // the section was a snapshot — a conversation started in the person's own
@@ -873,7 +873,6 @@ component LocalSection(source: sources.Source, reading: bool = true) {
       asks = []
       watchReason = ""
       readYet = false
-      searching = false
     }
     while source == requestSource {
       do {
@@ -971,8 +970,9 @@ component LocalSection(source: sources.Source, reading: bool = true) {
     // that this computer has one running.
     if sources.caps(source.key).search && !deadSection(readYet, reason, rows.count()) {
       LocalSearchBox(source) {
+        windowManaged: windowManaged
         on open(t) { emit open(t) }
-        on showing(v) { searching = v; if v { hubCreationNavigation = hubCreationNavigation + 1 } }
+        on showing(v) { if v { hubCreationNavigation = hubCreationNavigation + 1 } }
       }
     }
     // "New conversation" on *this* service, drawn where the source has its own
@@ -1219,6 +1219,15 @@ fn hubAsks(page: HubRequests) -> [approve.Request] {
   return match page { .ready(rows) => rows; _ => [] }
 }
 
+fn currentSearchTarget(target: SessionTarget, connection: Connection, locals: [sources.Source]) -> bool {
+  if target.source.isEmpty() { return true }
+  if target.source == "hub" { return target.endpoint == connection.url && target.token == connection.token }
+  for source in locals {
+    if source.key == target.source && source.endpoint == target.endpoint && source.token == target.token { return true }
+  }
+  return false
+}
+
 component SessionPane {
   prop page: HubPage
   prop channels: HubChannels
@@ -1240,7 +1249,7 @@ component SessionPane {
   // above it. Two lists of sessions — the hub's and the index's — would leave a
   // person guessing which one a row came from, and a hit already carries the
   // conversation's own title (app/searchview).
-  state searching = false
+  let searching = !searchEntryFor(hubSearchSource(connection, search.channel(searchableChannels(hubAgents(channels))))).ran.isEmpty()
   // The two sources this computer has, each read on its own. Passed in rather
   // than read here: the addresses are the window's settings document, and a pane
   // that opened the file itself would be a second reader of the one file roost
@@ -1293,8 +1302,9 @@ component SessionPane {
     // about the channel (D0 rule 8).
     if searchableChannels(hubAgents(channels)).count() > 0 {
       SessionSearch(connection, hubRows(page), search.channel(searchableChannels(hubAgents(channels)))) {
+        windowManaged: true
         on open(t) { emit open(t) }
-        on showing(v) { searching = v; if v { hubCreationNavigation = hubCreationNavigation + 1 } }
+        on showing(v) { if v { hubCreationNavigation = hubCreationNavigation + 1 } }
       }
     }
     // "New conversation" sits with the list, under the heading, in both
@@ -1641,6 +1651,7 @@ component Roost {
   LocalCreationOperations {}
   task(selected, showSettings, connection) { hubCreationNavigation = hubCreationNavigation + 1 }
   HubCreationOperations {}
+  SearchOperations {}
 
   Column {
     style: theme.window
@@ -1743,7 +1754,7 @@ component Roost {
           gap: theme.space12
           align: .start
           SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals; localEvery: localEvery; openId: selected.id
-            on open(t) { selected = t }
+            on open(t) { if currentSearchTarget(t, connection, locals) { selected = t } }
             on answered { hubReads = hubReads + 1 }
             on created(t) {
               if t.source != "hub" || (t.endpoint == connection.url && t.token == connection.token) {
@@ -1831,7 +1842,7 @@ component Roost {
         }
       }
       SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals; localEvery: localEvery; openId: selected.id
-            on open(t) { selected = t }
+            on open(t) { if currentSearchTarget(t, connection, locals) { selected = t } }
             on answered { hubReads = hubReads + 1 }
             on created(t) {
               if t.source != "hub" || (t.endpoint == connection.url && t.token == connection.token) {
