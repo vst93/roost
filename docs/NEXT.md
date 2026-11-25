@@ -20,6 +20,13 @@
 - [ ] 本地回答冻结原 socket/连接与提问代次，旧请求成功或失败不能撤下新提问（含重复 request id）；验收为两条受控 WS 与延迟回答，零跨 socket 帧且新卡片/输入保留；`app/localask.asuka`、`app/localhermes.asuka`、同上探针。
 - [ ] 首轮待答断线或拒绝时恢复本目标可操作状态、保留必要输入，并只在用户明确重试时发送；创建已成功则打开服务返回的 stored id，未成功则留原草稿；验收为创建前/创建后失败与原生恢复、零隐式重试；`app/localnewchat.asuka`、`app/localask.asuka`、同上探针。
 
+**M301-V44：本地新建在途→切换连接→结果归属闭环。**
+
+- [ ] 新建入口冻结来源、地址、凭据、目录和首条消息，完成后的标题与 SessionTarget 来自同一份快照；验收为 A 创建阻塞时保存 B 连接，A 的 create/prompt 及返回目标全归 A；`app/localnewchat.asuka`、`app/localhermes.asuka`、`scripts/smoke/desktop-local-newchat-pending.py`。
+- [ ] 创建操作由窗口持有，进入设置或关闭新建面板不会丢失已受理操作和完成状态；验收为请求账本无取消/重复创建，返回原来源可见结果；`app/localnewchat.asuka`、`app/app.asuka`、同上探针。
+- [ ] 旧连接创建晚到时不抢占用户在新连接打开的会话，结果以原来源的明确入口打开；验收为 A→B 期间 A 返回 stored id，B 正文与输入保持不变，显式打开 A 才读 A；`app/localnewchat.asuka`、`app/app.asuka`、同上探针。
+- [ ] 创建前失败保留原来源草稿，创建成功后首轮失败保留已创建 id 并避免重试再次建会话；验收为两种失败恢复各一条账本，切回原来源后显式续发且 create 总数不增加；`app/localnewchat.asuka`、`app/send.asuka`、同上探针。
+
 ## ✅ 历史
 
 - ✅ P0：macOS 原生包 R1–R8 代码完成，等用户真机 Save；见 PLAN §10 M261–M269，真绿构建 `9a86b17`。账户计费阻塞不复查。
