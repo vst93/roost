@@ -105,6 +105,7 @@ component LocalNewChat(source: sources.Source = sources.Source()) {
       plain: true
       font: theme.uiFont()
       bind text: where
+      disabled: sending
       placeholder: tr.newChatWhere()
       grow: 1
       minHeight: theme.hitMin()
@@ -116,6 +117,7 @@ component LocalNewChat(source: sources.Source = sources.Source()) {
       // The first message is the conversation's first line: body copy.
       font: theme.bodyFont()
       bind text: draft
+      disabled: sending
       placeholder: tr.newChatDraft()
       returnKey: .send
       width: 100%
