@@ -135,9 +135,9 @@ def capture(args, phase, binary, theme, outcome):
                 local.assert_draft(attempted, where, draft)
                 if 'keyprobe' in local.field_text(attempted, (600, 298), 445, 800):
                     measure['tab_to_url'] = index
-                    # Search button, then URL: neither selector segment nor
-                    # either draft field may receive keyboard focus while busy.
-                    assert index == 2, ('disabled controls in Tab route', index)
+                    # Search, group fold, session row, then URL (M285): neither
+                    # selector segment nor draft field may receive busy focus.
+                    assert index == 4, ('disabled controls in Tab route', index)
                     break
             else:
                 raise AssertionError('Tab never reached URL after disabled picker')
