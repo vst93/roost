@@ -193,6 +193,7 @@ class SwitchingFixture(Fixture):
         super().__init__('success')
     async def websocket(self, request):
         self.credentials.append(request.query.get('token') == self.token)
+        if not self.credentials[-1]: return web.json_response({}, status=401)
         ws = web.WebSocketResponse(); await ws.prepare(request)
         await ws.send_json(dict(jsonrpc='2.0', method='gateway.ready', params={}))
         try:
@@ -212,7 +213,8 @@ class SwitchingFixture(Fixture):
         except (ConnectionResetError, RuntimeError): self.disconnected = True
         return ws
     async def get(self, request):
-        self.credentials.append(request.headers.get('Authorization') == 'Bearer '+self.token)
+        self.credentials.append(request.headers.get('X-Hermes-Session-Token') == self.token)
+        if not self.credentials[-1]: return web.json_response({}, status=401)
         self.reads.append(request.path)
         if request.path == '/api/sessions':
             return web.json_response(dict(sessions=[dict(id=STORED, title='Chat '+self.name, message_count=2)], total=1))
@@ -284,6 +286,7 @@ def capture(args, phase, binary, theme):
                 a.mode = 'complete'; click('Send'); snap('explicit-resume')
                 assert count(a, 'session.create') == before+1 and count(a, 'session.resume') == 1
         assert all(all(service.credentials) for service in (a, b))
+        assert not a.disconnected and not count(b, 'session.create') and not count(b, 'prompt.submit')
         creates = [f for f in a.frames if f.get('method') == 'session.create']
         prompts = [f for f in a.frames if f.get('method') == 'prompt.submit']
         assert all(f['params']['cwd'] == WHERE for f in creates)
