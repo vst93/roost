@@ -472,6 +472,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       }
       failures = 0
       let next = live.apply(live.regained(stream), live.parse(response.body), requested.id)
+      observeStopTurn(requested, next.turnID, next.streaming)
       // A request is only answerable while it is pending, and the hub's feed is
       // how this pane learns one appeared without polling for it: the adapter
       // publishes the request as a `status` line before it waits.
@@ -738,10 +739,11 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
             // Stop is offered only while the feed says a turn is running, and
             // only on an adapter the hub says can be interrupted: a button that
             // would 501 is a button that lies about the channel.
-            match interruptibleFrom(caps.value ?? [], target.agent) {
-              .yes => StopControl(connection, target) { windowManaged: true; running: stream.streaming }
-              .no => if stream.streaming { Text(tr.stopUnsupported()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 } }
-              .unknown(reason) => if stream.streaming { Text(reason) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 } }
+            StopControl(connection, target) {
+              windowManaged: true
+              running: stream.streaming && stream.tries == 0 && stream.stopped == 0
+              turnID: stream.turnID
+              available: interruptibleFrom(caps.value ?? [], target.agent) == .yes
             }
             Composer(target) {
               windowManaged: true

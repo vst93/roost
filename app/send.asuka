@@ -361,9 +361,11 @@ pub async fn stopTurn(connection: Connection, target: SessionTarget) throws -> i
     if e.message == "invalid_token" { throw Error(tr.invalidToken()) }
     if e.message == "invalid_target" { throw Error(tr.invalidTarget()) }
     if e.message == "too_large" { throw Error(tr.large()) }
-    throw Error(tr.network())
+    throw Error(tr.stopRefused(reason: e.message))
   }
   if response.status == 200 { return 200 }
+  let said = hubWords(response.body)
+  if !said.isEmpty() { throw Error(tr.stopRefused(reason: "{response.status} · {said}")) }
   if response.status == 401 { throw Error(tr.unauthorized()) }
   if response.status == 404 { throw Error(tr.stopRefused(reason: "404 · this session is not known to the hub")) }
   if response.status == 501 { throw Error(tr.stopUnsupported()) }
@@ -377,6 +379,15 @@ async fn checkReply(connection: Connection, target: SessionTarget) throws -> boo
   if !target.source.isEmpty() && target.source != "hub" { return sources.canSend(target.source) }
   let list = try await agentsOf(connection)
   match writableFrom(list, target.agent) {
+    .yes => return true
+    .no => return false
+    .unknown(reason) => throw Error(reason)
+  }
+}
+
+async fn checkStop(connection: Connection, target: SessionTarget) throws -> bool {
+  let list = try await agentsOf(connection)
+  match interruptibleFrom(list, target.agent) {
     .yes => return true
     .no => return false
     .unknown(reason) => throw Error(reason)
@@ -403,6 +414,12 @@ struct ConversationInput {
   stopping: bool = false
   stopStatus: string = ""
   stopOK: bool = false
+  // A stop acknowledgement belongs to the observed turn, never its successor.
+  stopTurnID: int = 0
+  observedTurn: int = 0
+  turnRunning: bool = false
+  stopCheckError: string = ""
+  checkStop: async fn(Connection, SessionTarget) throws -> bool = checkStop
   queued: bool = false
   original: string = ""
   text: string = ""
@@ -424,6 +441,21 @@ fn saveInput(next: ConversationInput) {
   }
   if !found { items.push(next) }
   conversationInputs = items
+}
+
+// Called only for an observed feed batch, never a pane's initial empty reader.
+fn observeStopTurn(owner: SessionTarget, turn: int, running: bool) {
+  if turn == 0 { return }
+  var next = inputFor(owner)
+  if next.observedTurn == turn && next.turnRunning == running { return }
+  if next.observedTurn != turn {
+    next.stopStatus = ""
+    next.stopCheckError = ""
+    next.stopOK = false
+  }
+  next.observedTurn = turn
+  next.turnRunning = running
+  saveInput(next)
 }
 
 // Mounted once by the window. A pane may disappear while the operation lives.
@@ -500,14 +532,26 @@ component ConversationOperation(owner: SessionTarget) {
     let requested = request.owner
     var next = request
     do {
+      let allowed = try await request.checkStop(Connection(url: requested.endpoint, token: requested.token), requested)
+      next = inputFor(requested)
+      if next.observedTurn != request.stopTurnID || !next.turnRunning {
+        throw Error(tr.stopExpired())
+      }
+      if !allowed { throw Error(tr.stopUnsupported()) }
       let _ = try await request.stopper(Connection(url: requested.endpoint, token: requested.token), requested)
       next = inputFor(requested)
-      next.stopStatus = tr.stopOk()
-      next.stopOK = true
+      if next.observedTurn == request.stopTurnID {
+        next.stopStatus = tr.stopOk()
+        next.stopCheckError = ""
+        next.stopOK = true
+      }
     } catch e {
       next = inputFor(requested)
-      next.stopStatus = e.message
-      next.stopOK = false
+      if next.observedTurn == request.stopTurnID {
+        if next.stopStatus.isEmpty() { next.stopStatus = e.message }
+        else { next.stopCheckError = e.message }
+        next.stopOK = false
+      }
     }
     next.stopping = false
     saveInput(next)
@@ -525,49 +569,63 @@ component ConversationOperations {
 /// different answers (a send is the turn; a stop is only the request to end it).
 component StopControl(connection: Connection, target: SessionTarget) {
   prop windowManaged: bool = false
-  if !windowManaged { ConversationOperation(conversationTarget(connection, target)) }
-  // Injectable for the same reason as the composer's: no network under
-  // `asuka test`.
   prop stopper: async fn(Connection, SessionTarget) throws -> int = stopTurn
-  // Bumped by the pane when a turn starts (`streaming` in app/live.asuka): a
-  // Stop button is only honest while there is something to stop, and the pane
-  // knows that from the feed rather than from a guess about the last send.
+  prop checker: async fn(Connection, SessionTarget) throws -> bool = checkStop
   prop running: bool
+  prop available: bool = true
+  prop turnID: int = 1
   let owner = conversationTarget(connection, target)
+  if !windowManaged { ConversationOperation(owner) }
+  effect(owner, turnID, running) { observeStopTurn(owner, turnID, running) }
   let input = inputFor(owner)
+  let current = input.stopTurnID == input.observedTurn
   let stopping = input.stopping
-  let status = input.stopStatus
-  let ok = input.stopOK
+  let status = if current { input.stopStatus } else { "" }
 
-  async fn press() {
+  fn press() {
     var next = inputFor(owner)
-    if next.stopping { return }
+    if next.stopping || !running || !available || turnID == 0 || next.stopOK { return }
     next.stopping = true
-    next.stopStatus = ""
+    next.stopTurnID = next.observedTurn
+    next.stopCheckError = ""
     next.stopper = stopper
+    next.checkStop = checker
     saveInput(next)
   }
 
-  if running {
-    Row {
+  if (running && available) || stopping || !status.isEmpty() {
+    Column {
       width: 100%
-      align: .center
-      gap: theme.space12
-      wrap: true
-      icons.GlyphLabel(icons.stop, if stopping { tr.stopConfirm() } else { tr.stopLabel() }) {
-        size: theme.glyph
-        hit: theme.hitMin()
-        tint: theme.palette.blocked
-        textTint: theme.palette.blocked
-        disabled: stopping
-        on press { await press() }
+      align: .start
+      gap: theme.space8
+      if stopping {
+        Text(tr.stopTarget(agent: target.agent, id: target.id, turn: "{input.stopTurnID}")) {
+          font: theme.uiFont(); color: theme.palette.text2
+        }
+        Text(if current { tr.stopConfirm() } else { tr.stopPreviousPending() }) {
+          font: theme.uiFont(); color: theme.palette.working
+        }
+      }
+      if running && available {
+        icons.GlyphLabel(icons.stop, if !status.isEmpty() && !input.stopOK { tr.stopRetry() } else { tr.stopLabel() }) {
+          size: theme.glyph
+          hit: theme.hitMin()
+          tint: theme.palette.blocked
+          textTint: theme.palette.blocked
+          disabled: stopping || input.stopOK
+          on press { press() }
+        }
       }
       if !status.isEmpty() {
-        Text(status) {
-          grow: 1
-          lines: 3
-          font: theme.uiFont()
-          color: if ok { theme.palette.done } else { theme.palette.blocked }
+        Selectable {
+          width: 100%
+          Text(status) { font: theme.uiFont(); color: if input.stopOK { theme.palette.done } else { theme.palette.blocked } }
+        }
+        if !input.stopCheckError.isEmpty() {
+          Text(input.stopCheckError) { font: theme.uiFont(); color: theme.palette.blocked }
+        }
+        if !input.stopOK && (!running || !available) {
+          Text(tr.stopExpired()) { font: theme.uiFont(); color: theme.palette.text2 }
         }
       }
     }

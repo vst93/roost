@@ -45,6 +45,7 @@ pub struct Reader {
   // sends them in order on one connection.
   pending: string = ""
   streaming: bool = false
+  turnID: int = 0
   // A turn's `result` frame landed: the transcript is now newer than what is on
   // screen, and the pane re-reads it.
   ended: bool = false
@@ -207,10 +208,12 @@ pub fn apply(reader: Reader, batch: [Frame], session: string) -> Reader {
       // answers (internal/agent/hermes approvalEvent), and the panel has to be
       // asked for the request that line only names.
       if blockedText(d.text) { next.waiting = true; continue }
+      if !next.streaming || d.text == "turn started" { next.turnID = f.id }
       next.streaming = true
       continue
     }
     if d.type == "assistant_text" {
+      if !next.streaming { next.turnID = f.id }
       next.pending = next.pending + d.text
       next.streaming = true
       continue
@@ -226,6 +229,8 @@ pub fn apply(reader: Reader, batch: [Frame], session: string) -> Reader {
     if d.type == "meta" && d.text.contains("resubscribed") {
       // The hub cannot prove continuity: the stream is not the whole story any
       // more, so the transcript is what the pane must believe.
+      next.turnID = f.id
+      next.streaming = false
       next.gaps = true
       continue
     }
@@ -241,7 +246,7 @@ pub fn apply(reader: Reader, batch: [Frame], session: string) -> Reader {
 /// is the frame count from before the read; frames that arrived since are kept,
 /// because they belong to a turn the transcript did not have yet.
 pub fn settled(reader: Reader, started: int) -> Reader {
-  if reader.frames != started { return Reader(lastID: reader.lastID, pending: reader.pending, streaming: reader.streaming, ended: reader.ended, gaps: reader.gaps, frames: reader.frames, waiting: reader.waiting, tries: reader.tries, stopped: reader.stopped) }
+  if reader.frames != started { return Reader(lastID: reader.lastID, turnID: reader.turnID, pending: reader.pending, streaming: reader.streaming, ended: reader.ended, gaps: reader.gaps, frames: reader.frames, waiting: reader.waiting, tries: reader.tries, stopped: reader.stopped) }
   // The transcript that just landed cannot say what is still pending: an
   // approval is answered in the hub, not written into the conversation. So the
   // flag survives the read, and the panel's own read is what clears it.
@@ -249,12 +254,12 @@ pub fn settled(reader: Reader, started: int) -> Reader {
   // The channel's own two facts survive it too: a re-read is a request to the
   // hub, not a new connection to the feed, so a read landing must not make a
   // channel that is failing look healthy again.
-  return Reader(lastID: reader.lastID, frames: reader.frames, waiting: reader.waiting, tries: reader.tries, stopped: reader.stopped)
+  return Reader(lastID: reader.lastID, turnID: reader.turnID, streaming: reader.streaming, frames: reader.frames, waiting: reader.waiting, tries: reader.tries, stopped: reader.stopped)
 }
 
 /// The reader once a re-read has been asked for: the two "re-read" flags clear,
 /// so one turn does not trigger two reads.
-pub fn consumed(reader: Reader) -> Reader = Reader(lastID: reader.lastID, pending: reader.pending, streaming: reader.streaming, frames: reader.frames, waiting: reader.waiting, tries: reader.tries, stopped: reader.stopped)
+pub fn consumed(reader: Reader) -> Reader = Reader(lastID: reader.lastID, turnID: reader.turnID, pending: reader.pending, streaming: reader.streaming, frames: reader.frames, waiting: reader.waiting, tries: reader.tries, stopped: reader.stopped)
 
 /// Whether a batch can move a row in the session list.
 ///
