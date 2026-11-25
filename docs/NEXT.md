@@ -15,6 +15,22 @@
 - M289 父版为 `/tmp/roost-m289-v32/after/bundle/bin/roost`（构建退出 0，290.363 秒）。已有黑/200 的首次与鼠标重试通过：471px、等待各 1 请求、恢复 0px 差异、7→11 sessions；**完成后盲发 Enter 与 Space 均没有新请求，原因未定**。先确定原生焦点，再发激活键；不得第三次沿用盲发方案，不继续调 OCR。
 - 一个场景，一个 ≤8 case 矩阵；Linux 构建用 `scripts/smoke/build-desktop.py --asuka /tmp/asuka-v0212/asuka --output <新目录>` 并保留会话至退出。功能先提交推送、探针独立提交；Go 门禁一次，smoke 最多三次，同类失败第二次停止。D0：隔离 roost 设置与 loopback，不启动 agent、不读库、不改用户 pane/agent 配置；不扩展 Hermes Test、字段、Save 或 P0/mac。
 
+### 后续场景块（常驻队列）
+
+**M291-V34：设置页 hub 草稿与测试结果的一致性。**
+
+- [ ] 请求等待时地址/凭据不接受编辑，实际 endpoint 与窗口一致；验收为鼠标/Tab 编辑受阻、请求账本唯一；`app/views/settings.asuka`、`scripts/smoke/desktop-settings-probe.py`。
+- [ ] 成功后修改地址立即清除旧成功结果；验收为新地址不显示旧计数、再次 Test 使用新地址；同上两文件。
+- [ ] 失败后修改凭据清除旧错误与修复命令；验收为 Copy 入口与旧命令同时消失；同上两文件。
+- [ ] 完成后两字段恢复鼠标/键盘编辑且不泄露凭据；验收为黑白主题成功/失败四例及脱敏请求账本；同上两文件。
+
+**M292-V35：设置页 Hermes Test 等待与失败恢复。**
+
+- [ ] Hermes Test 等待中鼠标连点仅一次请求；验收为等待反馈与独立 Hermes 请求账本；`app/views/settings.asuka`、`scripts/smoke/desktop-settings-probe.py`。
+- [ ] 等待键盘激活不重入，完成后保留可见焦点；验收为原生焦点树与空格恢复恰新增一次；同上两文件、`app/icons/controls.asuka`。
+- [ ] 成功/失败后可再测且显示新结果；验收为失败→成功计数更新、hub 状态不受影响；同上视图与探针。
+- [ ] Hermes HTTP 失败保留真实状态码与中英文反馈；验收为黑白 × 成功/503 一次矩阵和 401/其他状态结构化记录；`app/views/settings.asuka`、`app/locales/en.json`、`app/locales/zh.json`、`scripts/smoke/desktop-settings-probe.py`。
+
 ## ✅ 历史
 
 - ✅ P0：macOS 原生包 R1–R8 代码完成，等用户真机 Save；见 PLAN §10 M261–M269，真绿构建 `9a86b17`。账户计费阻塞不复查。

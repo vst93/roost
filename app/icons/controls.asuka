@@ -60,6 +60,10 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
   prop font: Font = theme.uiFont()
   prop prominent: bool = false
   prop disabled: bool = false
+  // Pending work keeps its keyboard target; native disabled removes GTK focus.
+  // The status names the temporary block for assistive technology as well.
+  prop pending: string = ""
+  let blocked = disabled || !pending.isEmpty()
   event press
   // A control that cannot be pressed must not look like one that can.
   //
@@ -69,8 +73,8 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
   // on the screen while pressing it did nothing at all. The fill and the ink are
   // decided here, once, for both shapes of this component (docs/DESIGN.md §4:
   // the disabled primary is the `hover` fill with a `text3` glyph).
-  let glyphTint: Color = if disabled { theme.palette.text3 } else if prominent { Color.onAccent } else { tint }
-  let wordTint: Color = if disabled { theme.palette.text3 } else if prominent { Color.onAccent } else { textTint }
+  let glyphTint: Color = if blocked { theme.palette.text3 } else if prominent { Color.onAccent } else { tint }
+  let wordTint: Color = if blocked { theme.palette.text3 } else if prominent { Color.onAccent } else { textTint }
   View {
     // The three interaction states, from the one place that has them
     // (app/theme's `tap`): hover, press and a keyboard focus ring. Before this,
@@ -86,14 +90,14 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
     // The fill: the accent layer while it works, the quiet layer while it does
     // not. One `if` chain over whole style lists — a list's branch holds styles,
     // not a choice between two of them.
-    style: if !prominent { [theme.tap] } else if disabled { [theme.tap, theme.offPrimary] } else { [theme.tap, theme.liquid] }
+    style: if !prominent { [theme.tap] } else if blocked { [theme.tap, theme.offPrimary] } else { [theme.tap, theme.liquid] }
     // A primary action is the pill the design gives chips and buttons; a plain
     // glyph-and-word row keeps its own 8-point corner.
     radius: if prominent { theme.radiusPill } else { theme.radiusRow }
     role: .button
     focusable: !disabled
     disabled: disabled
-    label: text
+    label: if pending.isEmpty() { text } else { "{text} — {pending}" }
     minHeight: hit
     align: .center
     // Vertical padding is zero on purpose: `minHeight` is the hit target, and a
@@ -108,7 +112,7 @@ pub component GlyphLabel(icon: svg.Icon, text: string) {
       Glyph(icon) { size: size; tint: glyphTint }
       Text(text) { font: if prominent { theme.uiStrongFont() } else { font }; color: wordTint }
     }
-    on press { if !disabled { emit press } }
+    on press { if !blocked { emit press } }
   }
 }
 

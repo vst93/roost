@@ -434,7 +434,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
           gap: theme.space12
           wrap: true
           icons.GlyphLabel(icons.connection, tr.testLabel()) {
-            disabled: probing
+            pending: if probing { tr.pending() } else { "" }
             hit: theme.hitMin()
             tint: theme.palette.text2
             textTint: theme.palette.text
