@@ -30,10 +30,9 @@
 #   scripts/smoke/mac-native.sh store        # one package
 #   ASUKA_BIN=/path/to/asuka scripts/smoke/mac-native.sh
 #
-# store is required (R1 landed it) and net is required (R2 landed it). sock is
-# *listed* and reported red until its round lands (R3) — a red there is the
-# honest state of the tree, not a regression, so it doesn't fail the gate yet;
-# `--strict` makes it.
+# All three are required now: store is R1 (docs/M261-R1.md), net is R2
+# (docs/M262-R2.md), sock is R3 (docs/M263-R3.md). A missing package is the
+# failure this gate exists for, so every one of them fails the gate.
 set -uo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -55,12 +54,13 @@ done
 [ ${#want[@]} -gt 0 ] || want=(store net sock)
 
 # required: the packages whose round has landed. Everything else is reported.
-# store is R1 (docs/M261-R1.md), net is R2 (docs/M262-R2.md). sock is R3.
+# store is R1 (docs/M261-R1.md), net is R2 (docs/M262-R2.md), sock is R3
+# (docs/M263-R3.md). All three have landed, so all three are required.
 # Membership test, not string equality: this used to read `[ "$pkg" = "$required" ]`,
 # which compared a package name against the literal "store net" and was therefore
 # never true — so a required package that lost its Package.swift was reported
 # PENDING instead of FAIL, which is precisely the failure this gate exists for.
-required=" store net "
+required=" store net sock "
 is_required() { case "$required" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
 fail=0
@@ -142,7 +142,7 @@ PY
 		fail=1
 	else
 		# Not this round's package: say so out loud, and say what is missing.
-		echo "MAC_NATIVE_${pkg^^}=PENDING (R2/R3: this package is not in the mac app yet)"
+		echo "MAC_NATIVE_${pkg^^}=PENDING (not required yet: this package is not in the mac app)"
 		for p in "${problems[@]}"; do echo "  - $p"; done
 	fi
 done

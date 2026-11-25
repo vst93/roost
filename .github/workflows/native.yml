@@ -85,6 +85,17 @@ jobs:
           python3 scripts/smoke/store-manifest.py --pkg net /tmp/net-package.json 2>&1 | tee -a native-macos.log
           swiftc -parse app/net/swift/Net.swift app/net/swift/Net.asuka.swift 2>&1 | tee -a native-macos.log
           echo "NET_SWIFT_PARSE=PASS" | tee -a native-macos.log
+      # app/sock's Swift (docs/M263-R3.md): the herdr channel's only transport on
+      # macOS, and the third package whose absence was silent. Same two
+      # questions as store and net: does Asuka's own reader accept the
+      # manifest, and is the Swift syntactically whole.
+      - name: The sock package's Swift manifest and syntax
+        run: |
+          set -o pipefail
+          swift package dump-package --package-path app/sock > /tmp/sock-package.json
+          python3 scripts/smoke/store-manifest.py --pkg sock /tmp/sock-package.json 2>&1 | tee -a native-macos.log
+          swiftc -parse app/sock/swift/Sock.swift app/sock/swift/Sock.asuka.swift 2>&1 | tee -a native-macos.log
+          echo "SOCK_SWIFT_PARSE=PASS" | tee -a native-macos.log
       - name: Save with native macOS C and read with roostd's Go loader
         run: |
           set -o pipefail
@@ -100,3 +111,4 @@ jobs:
           path: |
             native-macos.log
             /tmp/store-package.json
+            /tmp/sock-package.json
