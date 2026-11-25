@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""V43: local first-turn questions and recovery in real GTK windows.
+"""V44: local creation ownership across settings and connection changes in real GTK windows.
 
 Only a loopback HTTP/WebSocket fixture is used; no agent is started. Requires
 Python aiohttp/Pillow, Xvfb, openbox, xdotool, ImageMagick and tesseract.
@@ -186,116 +186,115 @@ def assert_draft(shot, where, draft, expected_where=WHERE, expected_draft=FIRST)
     return actual
 
 
-class AskFixture(Fixture):
-    def __init__(self):
-        self.mode, self.serial, self.creates = 'questions', 0, 0
+class SwitchingFixture(Fixture):
+    def __init__(self, name):
+        self.name, self.token, self.mode = name, 'fixture-'+name, 'complete'
+        self.disconnected, self.credentials = False, []
         super().__init__('success')
     async def websocket(self, request):
+        self.credentials.append(request.query.get('token') == self.token)
         ws = web.WebSocketResponse(); await ws.prepare(request)
-        self.serial += 1; socket = self.serial; step = 0
         await ws.send_json(dict(jsonrpc='2.0', method='gateway.ready', params={}))
-        async def ask():
-            kind = ('approval', 'clarify', 'secret')[min(step, 2)]
-            params = dict(prompt='ASK_'+str(step), command='ASK_'+str(step), choices=['once', 'deny']) if step == 0 else dict(questions=[dict(qid='q1', question='ASK_1')]) if step == 1 else dict(prompt='ASK_'+str(step))
-            await ws.send_json(dict(jsonrpc='2.0', id='srq-reused', method=kind, params=params))
-        async for message in ws:
-            if message.type != web.WSMsgType.TEXT: continue
-            frame = json.loads(message.data); self.frames.append(dict(socket=socket, **frame)); method = frame.get('method', '')
-            reply = dict(jsonrpc='2.0', id=frame['id'], result={})
-            if method == 'session.create':
-                self.creates += 1
-                if self.mode == 'refuse': reply = dict(jsonrpc='2.0', id=frame['id'], error=dict(code=-32000, message='CREATE_REFUSED'))
-                else: self.created = True; reply['result'] = dict(session_id=RUNTIME, stored_session_id=STORED)
-            if method == 'session.resume': reply['result'] = dict(session_id=RUNTIME)
-            if method: await ws.send_json(reply)
-            if method == 'prompt.submit':
-                if self.mode == 'complete': await ws.send_json(dict(jsonrpc='2.0', method='event', params=dict(type='message.complete')))
-                else: await ask()
-            if not method:
-                expected = ({'choice':'once'}, {'answers':{'q1':'STAGING'}}, {'value':'VALUE_A '}, {'value':'VALUE_B'})[step]
-                assert frame['id'] == 'srq-reused' and frame.get('result') == expected, frame
-                step += 1
-                if step < 4: await ask()
-                else: await ws.send_json(dict(jsonrpc='2.0', method='event', params=dict(type='message.complete')))
-            if self.mode == 'disconnect' and method == 'prompt.submit': await ws.close()
-            if self.mode == 'fail' and method == 'prompt.submit':
-                await ws.send_json(dict(jsonrpc='2.0', method='event', params=dict(type='turn.failed', payload=dict(message='TURN_REFUSED'))))
+        try:
+            async for message in ws:
+                if message.type != web.WSMsgType.TEXT: continue
+                frame = json.loads(message.data); self.frames.append(frame); method = frame.get('method')
+                reply = dict(jsonrpc='2.0', id=frame['id'], result={})
+                if method == 'session.create':
+                    self.entered.set()
+                    if not await asyncio.to_thread(self.release.wait, 90): raise TimeoutError('creation gate')
+                    if self.mode == 'refuse': reply = dict(jsonrpc='2.0', id=frame['id'], error=dict(code=-32000, message='CREATE_REFUSED'))
+                    else: self.created = True; reply['result'] = dict(session_id=RUNTIME, stored_session_id=STORED)
+                if method == 'session.resume': reply['result'] = dict(session_id=RUNTIME)
+                await ws.send_json(reply)
+                if method == 'prompt.submit':
+                    await ws.send_json(dict(jsonrpc='2.0', method='event', params=dict(type='turn.failed' if self.mode == 'fail' else 'message.complete', payload=dict(message='TURN_REFUSED'))))
+        except (ConnectionResetError, RuntimeError): self.disconnected = True
         return ws
+    async def get(self, request):
+        self.credentials.append(request.headers.get('Authorization') == 'Bearer '+self.token)
+        self.reads.append(request.path)
+        if request.path == '/api/sessions':
+            return web.json_response(dict(sessions=[dict(id=STORED, title='Chat '+self.name, message_count=2)], total=1))
+        if request.path.endswith('/messages'):
+            return web.json_response(dict(messages=[dict(id=1, role='user', content='TRANSCRIPT_'+self.name)]))
+        return web.json_response({}, status=404)
 
 
 def capture(args, phase, binary, theme):
     native = import_module('desktop-settings-probe')
     import re
-    service = AskFixture(); p = ink.Probe(args.output, phase+'-'+theme, binary)
-    result = dict(phase=phase, theme=theme, passed=False)
+    a, b = SwitchingFixture('A'), SwitchingFixture('B')
+    p = ink.Probe(args.output, phase+'-'+theme, binary); result = dict(phase=phase, theme=theme, passed=False)
     try:
         for key in list(p.env):
             if key.startswith('ROOST_'): p.env.pop(key)
         cfg = p.write_settings(theme); doc = json.loads(cfg.read_text())
-        doc.update(hermes=dict(url=f'http://127.0.0.1:{service.port}', token=''), hub=dict(url='', token=''))
+        doc.update(hermes=dict(url=f'http://127.0.0.1:{a.port}', token=a.token, auth='token'), hub=dict(url='', token=''))
         cfg.write_text(json.dumps(doc)); commands = args.output/(p.label+'-commands'); commands.mkdir()
         p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent.sock'), DISPLAY=column.free_display(), ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
         p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x1700x24'], 'xvfb'); time.sleep(1)
         p.start(['openbox'], 'openbox'); time.sleep(.5)
         proc = p.start([str(binary)], 'window'); wid = p.wait_window(proc, args.output/(p.label+'-window.log'))
         ink.run(['xdotool', 'windowsize', wid, '1280', '1600'], env=p.env); time.sleep(.4)
-        p.test_label, p.expected_fields = 'Settings', []
-        tree = ''
-        def snap(name):
+        p.test_label, p.expected_fields, tree = 'Settings', [], ''
+        def snap(name, expected=None):
             nonlocal tree
-            state, tree = native.native_frame(p, name)
-            return state
+            p.expected_fields = expected or []; state, tree = native.native_frame(p, name)
+            assert not expected or len(state['draft_matches']) == len(expected) and all(state['draft_matches']), (name, state)
+            return tree
         snap('boot'); w, h = map(int, re.search(r'\[0,0 (\d+)x(\d+)\]', tree).groups())
         sw, sh = Image.open(p.shot(wid, 'boot')).size; p.offset = ((sw-w)//2, sh-h-(sw-w)//2)
         def click(label):
-            x, y, r, b = native.native_rect(p, tree, label); fields.click(p, ((x+r)//2, (y+b)//2))
+            x, y, r, bottom = native.native_rect(p, tree, label); fields.click(p, ((x+r)//2, (y+bottom)//2))
         def edit(index, text):
             click(('TextField', index)); ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
-            ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '1', text], env=p.env); snap('edited')
-        def count(method): return sum(f.get('method') == method for f in service.frames)
-        edit(1, WHERE); edit(2, FIRST); click('Start'); snap('first-ask')
-        assert count('session.create') == 1 and count('prompt.submit') == 1
+            ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '1', text] if text else ['xdotool', 'key', 'BackSpace'], env=p.env); snap('edited')
+        def switch(service):
+            click('Settings'); snap('settings'); edit(2, f'http://127.0.0.1:{service.port}'); edit(3, service.token)
+            click('Save'); snap('saved'); click('Done'); snap('switched-'+service.name)
+        def count(service, method): return sum(f.get('method') == method for f in service.frames)
+        def reads(service): return sum(path.endswith('/messages') for path in service.reads)
+        edit(1, WHERE); edit(2, FIRST); click('Start'); snap('pending'); assert a.entered.wait(5)
+        switch(b); click('Chat B'); snap('b-open'); edit(tree.count('TextField ')-1, 'B_DRAFT')
+        a.release.set(); time.sleep(.5); snap('a-finished-in-b', ['', '', '', '', 'B_DRAFT'])
+        assert 'TRANSCRIPT_B' in tree and 'TRANSCRIPT_A' not in tree
         if phase == 'before':
-            assert 'ASK_0' not in tree; result.update(passed=True, invisible_first_ask=True); return result
-        assert 'ASK_0' in tree
-        for index in (1, 2):
-            assert 'focusable' not in [line for line in tree.splitlines() if 'TextField ' in line][index]
-        def answer_chain(prefix):
-            for step in range(4):
-                assert 'ASK_'+str(step) in tree, (prefix, step)
-                if step:
-                    # The new-chat fields come first; its card's answer field is next.
-                    field = 3 if prefix == 'new' else tree.count('TextField ')-3
-                    edit(field, ('STAGING', 'VALUE_A ', 'VALUE_B')[step-1])
-                click('once' if step == 0 else 'Answer' if step == 1 else 'Reply'); snap(prefix+'-answered-'+str(step))
-            assert 'ASK_' not in tree
-        answer_chain('new')
-        assert f'/api/sessions/{STORED}/messages' in service.reads
-        # A resumed turn owns the original card even after a busy new-chat press.
-        edit(tree.count('TextField ')-1, 'EXISTING'); click('Send'); snap('existing-ask'); assert 'ASK_0' in tree
-        edit(2, 'BUSY_DRAFT'); before = service.creates; click('Start'); snap('busy-refused')
-        assert service.creates == before and 'ASK_0' in tree and 'already running' in tree
-        p.expected_fields = ['', WHERE, 'BUSY_DRAFT']; assert all(snap('busy-draft')['draft_matches']); p.expected_fields = []
-        answer_chain('existing')
-        answers = [f for f in service.frames if 'result' in f]
-        assert len(answers) == 8 and len({f['socket'] for f in answers}) == 2
-        for mode in ('refuse', 'disconnect', 'fail'):
-            service.mode = mode; before = service.creates; click('Start'); snap(mode+'-finished')
-            assert service.creates == before+1 and 'ASK_' not in tree
-            assert ('CREATE_REFUSED' if mode == 'refuse' else 'TURN_REFUSED' if mode == 'fail' else 'unreachable') in tree
-            p.expected_fields = ['', WHERE, 'BUSY_DRAFT' if mode == 'refuse' else '']
-            assert all(snap(mode+'-draft')['draft_matches']); p.expected_fields = []
-            time.sleep(.5); assert service.creates == before+1
-            if mode != 'refuse':
-                p.expected_fields = ['', WHERE, '', '', 'BUSY_DRAFT']; assert all(snap(mode+'-recovery-input')['draft_matches']); p.expected_fields = []
-                service.mode = 'complete'; click('Send'); snap(mode+'-resumed'); assert service.creates == before+1
-                assert service.frames[-1]['method'] == 'prompt.submit' and service.frames[-1]['params']['text'] == 'BUSY_DRAFT'
-                edit(2, 'BUSY_DRAFT')
-        result.update(passed=True, answer_count=len(answers), sockets=2, busy_preserved=True, failure_recovery=True)
+            assert count(a, 'prompt.submit') == 0
+            switch(a); snap('lost-draft', ['', '', ''])
+            result.update(passed=True, interrupted_creation=True, lost_draft=True); return result
+        assert count(a, 'session.create') == count(a, 'prompt.submit') == 1 and not a.disconnected
+        assert not count(b, 'session.create') and not count(b, 'prompt.submit') and reads(a) == 0
+        switch(a); assert 'Open created conversation' in tree and reads(a) == 0
+        click('Open created conversation'); snap('a-explicit-open'); assert 'TRANSCRIPT_A' in tree and FIRST in tree
+        assert reads(a) >= 1
+        for mode in ('refuse', 'fail'):
+            a.mode = mode; a.entered.clear(); a.release.clear(); before = count(a, 'session.create')
+            edit(2, 'RECOVER_'+mode); click('Start'); snap(mode+'-pending'); assert a.entered.wait(5)
+            switch(b); click('Chat B'); snap(mode+'-b'); edit(tree.count('TextField ')-1, 'B_'+mode)
+            a.release.set(); time.sleep(.5); snap(mode+'-finished-in-b', ['', '', '', '', 'B_'+mode])
+            assert 'REFUSED' not in tree and 'TRANSCRIPT_B' in tree
+            switch(a); assert ('CREATE_REFUSED' if mode == 'refuse' else 'TURN_REFUSED') in tree
+            if mode == 'refuse':
+                snap('creation-failure-draft', ['', WHERE, 'RECOVER_refuse']); a.mode = 'complete'; click('Start'); snap('explicit-create-retry')
+                assert count(a, 'session.create') == before+2 and 'TRANSCRIPT_A' in tree
+            else:
+                assert count(a, 'session.create') == before+1; click('Open created conversation')
+                snap('first-turn-failure-draft', ['', WHERE, '', '', 'RECOVER_fail'])
+                a.mode = 'complete'; click('Send'); snap('explicit-resume')
+                assert count(a, 'session.create') == before+1 and count(a, 'session.resume') == 1
+        assert all(all(service.credentials) for service in (a, b))
+        creates = [f for f in a.frames if f.get('method') == 'session.create']
+        prompts = [f for f in a.frames if f.get('method') == 'prompt.submit']
+        assert all(f['params']['cwd'] == WHERE for f in creates)
+        assert [f['params']['text'] for f in prompts] == [FIRST, 'RECOVER_refuse', 'RECOVER_fail', 'RECOVER_fail']
+        result.update(passed=True, create_count=len(creates), prompt_count=len(prompts), resumed=1, source_snapshot=True, explicit_result=True, failure_recovery=True, b_draft_preserved=True)
         return result
     finally:
-        p.stop(); service.stop()
-        (args.output/(p.label+'-requests.json')).write_text(json.dumps(dict(frames=service.frames, reads=service.reads), indent=2))
+        p.stop()
+        for service in (a, b):
+            service.stop()
+            (args.output/(p.label+'-'+service.name+'-requests.json')).write_text(json.dumps(dict(frames=service.frames, reads=service.reads, credentials_match=service.credentials, disconnected=service.disconnected), indent=2))
         (args.output/(p.label+'-measurements.json')).write_text(json.dumps(result, indent=2))
         print('CASE='+p.label+' '+json.dumps(result), flush=True)
 
@@ -312,7 +311,7 @@ def main():
                 while not (manifest.exists() and json.loads(manifest.read_text()).get('status') == 'passed'):
                     assert time.monotonic() < deadline, 'after build missing'; time.sleep(.5)
             for theme in ('black', 'white'): rows.append(capture(args, phase, binary.resolve(), theme))
-        print('DESKTOP_LOCAL_NEWCHAT_ASKS=PASS', flush=True)
+        print('DESKTOP_LOCAL_NEWCHAT_OWNERSHIP=PASS', flush=True)
     finally: (args.output/'summary.json').write_text(json.dumps(rows, indent=2))
 
 
