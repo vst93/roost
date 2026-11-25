@@ -571,20 +571,30 @@ test "a failed re-read keeps the screen and says it is stale" {
     interval: 0
     read: (_, _, _, _, _) => {
       reads = reads + 1
-      if reads > 1 { throw Error("unavailable") }
+      if reads == 2 { throw Error("unavailable") }
       return drawn(reads)
     }
   })
   await app.idle()
   app.expect("TICK 1")
+  app.tap(tr.copy())
+  app.expect(tr.copied())
+  app.tap(tr.pauseTerminal())
   app.tap(tr.refreshTerminal())
   await app.idle()
   // The text is still the last thing the program painted, and the caption says
   // it is not current — blanking it would throw away the only copy on screen.
   app.expect("TICK 1")
-  app.expect(tr.terminalCaption(lines: "40") + " · " + tr.terminalStale())
+  app.expect(tr.terminalCaption(lines: "40") + " · " + tr.terminalPaused() + " · " + tr.terminalStale())
   app.expect(tr.terminalRefreshFailed(reason: "unavailable"))
   app.expectNo(tr.terminalFailed())
+  app.tap(tr.refreshTerminal())
+  await app.idle()
+  app.expect("TICK 3")
+  app.expect(tr.terminalCaption(lines: "40") + " · " + tr.terminalPaused())
+  app.expectNo(tr.terminalRefreshFailed(reason: "unavailable"))
+  app.expectNo(tr.copied())
+  app.expect(tr.copy())
 }
 
 test "pressing pause stops following and the caption says so" {
