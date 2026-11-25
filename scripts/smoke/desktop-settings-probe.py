@@ -1023,6 +1023,12 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
         state = snap(name)
         if draft is not None: assert state['draft_matches'][-1:] == [True], state
         return Path(state['tree']).read_text()
+    def settled(name, expected, draft=None, present=True):
+        for _ in range(30):
+            tree = shot(name, draft)
+            if (expected in tree) == present and tr['sendingLabel'] not in tree: return tree
+            time.sleep(.1)
+        raise AssertionError((name, expected, present))
     def writes(): return [r for r in hub.requests if r.get('method') == 'POST']
     def enter(value):
         tree = shot('input'); click(('TextField', tree.count('TextField ')-1))
@@ -1052,17 +1058,17 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     click(hub.title); shot('opened'); queue_three('FIRST_')
     assert not writes()
     hub.send_allowed = False; hub.feed.append(('result', local.STORED)); time.sleep(.6)
-    tree = shot('automatic-revoked')
+    tree = settled('automatic-revoked', 'FIRST_A' if args.phase == 'before' else tr['sendUnsupported'], present=args.phase != 'before')
     if args.phase == 'before':
         assert len(writes()) == 1 and 'FIRST_A' not in tree
-        click(tr['queuedSendNow']); tree = shot('manual-revoked'); assert len(writes()) == 2
+        click(tr['queuedSendNow']); tree = settled('manual-revoked', 'FIRST_B', present=False); assert len(writes()) == 2
         result.update(passed=True, automatic_bypassed=True, manual_bypassed=True); return result
     assert not writes() and tr['sendUnsupported'] in tree and 'FIRST_A' in tree
-    click(tr['queuedSendNow']); tree = shot('manual-revoked'); assert not writes() and tr['sendUnsupported'] in tree
+    click(tr['queuedSendNow']); tree = settled('manual-revoked', tr['sendUnsupported']); assert not writes() and tr['sendUnsupported'] in tree
     hub.send_allowed, hub.cap_status = True, 503
-    click(tr['queuedSendNow']); tree = shot('query-503'); assert not writes() and 'CAPABILITY_ORIGINAL_REFUSAL' in tree
+    click(tr['queuedSendNow']); tree = settled('query-503', 'CAPABILITY_ORIGINAL_REFUSAL'); assert not writes() and 'CAPABILITY_ORIGINAL_REFUSAL' in tree
     enter('A_DRAFT'); tree = shot('query-error-kept', 'A_DRAFT'); assert 'CAPABILITY_ORIGINAL_REFUSAL' in tree
-    hub.cap_status = 0; click(tr['queuedSendNow']); tree = shot('query-disconnected'); assert not writes() and tr['network'] in tree
+    hub.cap_status = 0; click(tr['queuedSendNow']); tree = settled('query-disconnected', tr['network']); assert not writes() and tr['network'] in tree
     hub.cap_status, hub.send_status = 200, 503
     hub.cap_gate = (threading.Event(), threading.Event()); gate = hub.cap_gate
     baseline = sum(r['path'] == '/api/v1/agents' for r in hub.requests)
@@ -1075,7 +1081,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     replacement.conversations = True; replacement.token = 'isolated-v58-b'; replacement.feed.append(('status', local.STORED))
     connect(replacement, 'source-b'); enter('B_QUEUE'); click(tr['sendLabel']); enter('B_DRAFT')
     gate[1].set(); time.sleep(.5); tree = shot('b-late-result', 'B_DRAFT'); assert 'REPLY_ORIGINAL_REFUSAL' not in tree
-    connect(hub, 'source-a'); tree = shot('restored', 'A_DRAFT')
+    connect(hub, 'source-a'); tree = settled('restored', 'REPLY_ORIGINAL_REFUSAL', 'A_DRAFT')
     assert len(writes()) == 1 and 'REPLY_ORIGINAL_REFUSAL' in tree and 'FIRST_A' in tree and 'FIRST_B' not in tree
     label_at(tr['queuedExpand'], 0); tree = shot('full-failed'); assert json.dumps(writes()[0]['text'], ensure_ascii=False) in tree
     click(tr['queuedCollapse']); tree = shot('collapsed')
@@ -1084,10 +1090,10 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     assert native_rect(p, tree, tr['queuedSendNow'])[3] < 900
     assert native_rect(p, tree, ('TextField', tree.count('TextField ')-1))[3] < 900
     ink.run(['xdotool','windowsize',wid,'1280','2000'],env=p.env); shot('expanded-window')
-    hub.send_status = 200; click(tr['queuedSendNow']); tree = shot('explicit-retry', 'A_DRAFT')
+    hub.send_status = 200; click(tr['queuedSendNow']); tree = settled('explicit-retry', 'FIRST_A', 'A_DRAFT', present=False)
     assert len(writes()) == 2 and 'FIRST_A' not in tree and 'FIRST_C' in tree and 'REPLY_ORIGINAL_REFUSAL' not in tree
-    hub.send_status = 0; click(tr['queuedSendNow']); tree = shot('send-disconnected'); assert len(writes()) == 3 and 'FIRST_C' in tree
-    hub.send_status = 200; click(tr['queuedSendNow']); tree = shot('disconnect-recovered', 'A_DRAFT')
+    hub.send_status = 0; click(tr['queuedSendNow']); tree = settled('send-disconnected', tr['network']); assert len(writes()) == 3 and 'FIRST_C' in tree
+    hub.send_status = 200; click(tr['queuedSendNow']); tree = settled('disconnect-recovered', 'FIRST_C', 'A_DRAFT', present=False)
     assert len(writes()) == 4 and 'FIRST_C' not in tree
     connect(replacement, 'b-preserved'); tree = shot('b-preserved', 'B_DRAFT'); assert 'B_QUEUE' in tree
     assert not any(r.get('method') == 'POST' for r in replacement.requests)
