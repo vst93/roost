@@ -74,6 +74,17 @@ jobs:
           python3 scripts/smoke/store-manifest.py /tmp/store-package.json 2>&1 | tee -a native-macos.log
           swiftc -parse app/store/swift/Store.swift app/store/swift/Store.asuka.swift 2>&1 | tee -a native-macos.log
           echo "STORE_SWIFT_PARSE=PASS" | tee -a native-macos.log
+      # app/net's Swift (docs/M262-R2.md): the same two questions, for the package
+      # that carries every read and write the window makes. A manifest Asuka
+      # cannot read drops the package from the bundle exactly as a missing
+      # Package.swift does, so it is worth the same check.
+      - name: The net package's Swift manifest and syntax
+        run: |
+          set -o pipefail
+          swift package dump-package --package-path app/net > /tmp/net-package.json
+          python3 scripts/smoke/store-manifest.py --pkg net /tmp/net-package.json 2>&1 | tee -a native-macos.log
+          swiftc -parse app/net/swift/Net.swift app/net/swift/Net.asuka.swift 2>&1 | tee -a native-macos.log
+          echo "NET_SWIFT_PARSE=PASS" | tee -a native-macos.log
       - name: Save with native macOS C and read with roostd's Go loader
         run: |
           set -o pipefail

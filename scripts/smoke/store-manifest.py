@@ -26,6 +26,12 @@ target layout the CLI compiles (`path: "swift"`, depending on Asuka's product).
 
   scripts/smoke/store-manifest.py /tmp/store-package.json
   scripts/smoke/store-manifest.py            # runs swift itself, if it is here
+  scripts/smoke/store-manifest.py --pkg net /tmp/net-package.json
+
+The same questions apply to every native package with Swift beside its C, so the
+package is a parameter (`--pkg`, default store) rather than a second copy of this
+file: app/net's manifest (docs/M262-R2.md) is checked by the same code, and a
+future app/sock reuses it again.
 
 Exit: 0 the manifest is one Asuka will take; 1 it is not; 2 it cannot be read
 (no swift, no file) — 2 is not a pass.
@@ -38,19 +44,35 @@ import sys
 import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-PKG = os.path.join(REPO, "app", "store")
 
 
-def dump() -> dict:
+def arguments() -> tuple[str, str | None]:
+    """(--pkg name, the dump-package JSON or None)."""
+    args, pkg, path = sys.argv[1:], "store", None
+    i = 0
+    while i < len(args):
+        if args[i] == "--pkg":
+            if i + 1 >= len(args):
+                sys.exit("store-manifest: --pkg needs a package name")
+            pkg = args[i + 1]
+            i += 2
+            continue
+        path = args[i]
+        i += 1
+    return pkg, path
+
+
+def dump(pkg: str, path: str | None) -> dict:
     """The package's manifest as `swift package dump-package` prints it."""
-    if len(sys.argv) > 1:
-        with open(sys.argv[1], encoding="utf-8") as f:
+    if path:
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
     swift = shutil.which("swift")
     if not swift:
         sys.exit("store-manifest: no `swift` here and no dump-package JSON given "
                  "(pass the file, or run this on a Mac)")
-    out = subprocess.run([swift, "package", "dump-package", "--package-path", PKG],
+    out = subprocess.run([swift, "package", "dump-package",
+                          "--package-path", os.path.join(REPO, "app", pkg)],
                          capture_output=True, text=True)
     if out.returncode != 0:
         sys.exit(f"store-manifest: swift package dump-package failed:\n{out.stderr}")
@@ -58,7 +80,8 @@ def dump() -> dict:
 
 
 def main() -> int:
-    d = dump()
+    pkg, path = arguments()
+    d = dump(pkg, path)
     problems = []
 
     plats = sorted({p.get("platformName", "") for p in d.get("platforms", [])})
@@ -79,7 +102,7 @@ def main() -> int:
             continue
         if (t.get("path") or "").strip("/") != "swift":
             problems.append(f"target {t.get('name')} has path {t.get('path')!r}, not 'swift': "
-                            "the Swift is in app/store/swift/")
+                            f"the Swift is in app/{pkg}/swift/")
         # dump-package prints a product dependency as {"product": [name, package]}.
         deps = [dep.get("product") for dep in t.get("dependencies", [])]
         if ["Asuka", "asuka"] not in deps:
@@ -92,9 +115,9 @@ def main() -> int:
     if problems:
         for p in problems:
             print(f"  - {p}", file=sys.stderr)
-        print("STORE_MANIFEST=FAIL", file=sys.stderr)
+        print(f"{pkg.upper()}_MANIFEST=FAIL", file=sys.stderr)
         return 1
-    print("STORE_MANIFEST=PASS")
+    print(f"{pkg.upper()}_MANIFEST=PASS")
     return 0
 
 
