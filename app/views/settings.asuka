@@ -106,11 +106,26 @@ component Choice(label: string, help: string, picked: Picked) {
   }
 }
 
+/// One group of the form — and the measure the whole form is read at.
+///
+/// The sheet fills the window, and until this round every group was `width:
+/// 100%` inside a `Scroll` whose only horizontal number was its 24-point
+/// padding. On a 1280-point window that made each field 1232 points wide and
+/// each explanation (`lines: 3`) a line nobody reads to the end — the same
+/// defect M259-V11 fixed in the empty pane, one screen over. A form is read,
+/// so it stands on the reading column the transcript already uses:
+/// `theme.columnWidth`, centred, with the `100%` still winning when the pane
+/// is narrower than the column (the "窗口窄于 900 时取消居中" case, without a
+/// second breakpoint). The sheet's header row and its Save row stay on the
+/// pane's own edges: they belong to the window, not to the paragraph
+/// (M252-U18 made the same call for the transcript's toolbar).
 component Group(title: string, icon: svg.Icon = icons.connection) {
   prop children: View
   Column {
     style: theme.pane
     width: 100%
+    maxWidth: theme.columnWidth
+    alignSelf: .center
     align: .start
     gap: theme.space12
     padding: theme.space16
