@@ -103,11 +103,11 @@ def row_scenario(p, service, phase, tr, snap, click, edit, result):
     edit('CopyBody'); shot('session-b-copy'); click(tr['copy']); assert clipboard() == service.other_events[-1]['text']
     replacement = Service(); replacement.events = [dict(row) for row in service.events]; replacement.events[-1]['text'] = 'CopyBody from replacement hub\nSOURCE_C_END'
     try:
-        click(tr['settingsTitle']); shot('source-settings')
+        click(tr['settingsTitle']); p.test_label = tr['done']; shot('source-settings')
         for index,value in [(0,f'http://127.0.0.1:{replacement.port}'),(1,replacement.token)]:
             click(('TextField',index)); ink.run(['xdotool','key','--clearmodifiers','ctrl+a'],env=p.env)
             ink.run(['xdotool','type','--clearmodifiers',value],env=p.env); shot('source-edit-'+str(index))
-        click(tr['saveLabel']); shot('source-saved'); click(tr['done']); shot('source-applied')
+        click(tr['saveLabel']); shot('source-saved'); click(tr['done']); p.test_label = tr['settingsTitle']; shot('source-applied')
         click('Reading B'); time.sleep(.5); shot('source-b')
         assert not has('BODY_A') and not has('## PROSE_A') and not has(tr['copied'])
         edit('CopyBody'); shot('source-copy'); click(tr['copy']); assert clipboard() == replacement.events[-1]['text']
