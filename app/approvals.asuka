@@ -509,9 +509,11 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
       }
       .open(_) => Text(tr.approvalCannotAnswer()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
     }
-    if !progress.sending.isEmpty() { Text(tr.approvalAnswering(choice: progress.sending)) { font: theme.uiFont(); color: theme.palette.working } }
-    if !progress.done.isEmpty() { Text(tr.approvalAnswered(choice: progress.done)) { font: theme.uiFont(); color: theme.palette.done } }
-    if !progress.failed.isEmpty() { Text(progress.failed) { font: theme.uiFont(); color: theme.palette.blocked; lines: 3 } }
+    if request.kind != "clarify" && !request.wants_value {
+      if !progress.sending.isEmpty() { Text(tr.approvalAnswering(choice: progress.sending)) { font: theme.uiFont(); color: theme.palette.working } }
+      if !progress.done.isEmpty() { Text(tr.approvalAnswered(choice: progress.done)) { font: theme.uiFont(); color: theme.palette.done } }
+      if !progress.failed.isEmpty() { Text(progress.failed) { font: theme.uiFont(); color: theme.palette.blocked; lines: 3 } }
+    }
   }
 }
 
@@ -790,6 +792,7 @@ test "answering a clarify sends the service's ids, not the question words" {
   expect(sent.count() == 1)
   expect(sent[0] == r#"c-2 {"q1":"staging"}"#)
   app.expect(tr.clarifyAnswered())
+  app.expectNo(tr.approvalAnswered(choice: "clarify"))
 }
 
 test "a refused clarify keeps the panel usable and says what the hub said" {
@@ -867,6 +870,7 @@ test "a sudo prompt takes one masked value, and the reply carries it verbatim" {
   expect(sent.count() == 1)
   expect(sent[0] == "v-1=hunter2")
   app.expect(tr.approvalValueSent())
+  app.expectNo(tr.approvalAnswered(choice: "value"))
   // The value is gone from the field once it landed: a password left on screen
   // is a password on the next screen a person shares.
   app.expectNo("hunter2")
