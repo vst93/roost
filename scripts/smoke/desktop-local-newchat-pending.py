@@ -186,6 +186,13 @@ def assert_draft(shot, where, draft, expected_where=WHERE, expected_draft=FIRST)
     return actual
 
 
+def assert_new_form(shot):
+    # Check page identity before reusing field coordinates or typing into an
+    # unknown Tab target. Search/Settings navigation invalidates these points.
+    _, heading = ocr(shot, (45, 345, 345, 395))
+    assert 'new conversation' in heading, (shot, 'new form disappeared', heading)
+
+
 def blocked_edits(probe, wid, ready, where, draft, steps):
     # Establish and prove focus in an enabled, harmless text field. A click on
     # a disabled field must leave it here, rather than silently focusing Settings.
@@ -217,12 +224,15 @@ def blocked_edits(probe, wid, ready, where, draft, steps):
     reached_hub = False
     for index in range(1, 7):
         ink.run(['xdotool', 'key', '--clearmodifiers', 'Tab'], env=probe.env)
-        screen(probe, wid, f'tab-{index}-focus')
+        focused = screen(probe, wid, f'tab-{index}-focus')
+        assert_new_form(focused)
+        steps.append({'step': focused.stem, 'new_form_visible': True})
         ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=probe.env)
         # xdotool types key events: a space activates a focused GTK button.
         # Dots separate the caret without activating Search during traversal.
         ink.run(['xdotool', 'type', '--clearmodifiers', 'keyprobe...'], env=probe.env)
         shot = screen(probe, wid, f'tab-{index}-edit')
+        assert_new_form(shot)
         actual = assert_draft(shot, where, draft)
         hub_text = field_text(shot, hub, 445, 800)
         steps.append({'step': shot.stem, 'fields': actual, 'hub_url': hub_text})
