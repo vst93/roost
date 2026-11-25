@@ -54,7 +54,7 @@ class Fixture:
                     body = {'agents': [dict(name=n, send=True, terminal=True, keys=getattr(fixture, 'keys', True)) for n in ('fake', 'other')] if getattr(fixture, 'terminal', False) else [dict(name='fake', send=True, interrupt=fixture.conversations)] if fixture.title else []}
                     if getattr(fixture, 'inline', False): body = {'agents': [dict(name=n, send=True, interrupt=True) for n in ('fake', 'other')]}
                     if getattr(fixture, 'creation', False): body = {'agents': [dict(name=n, primary=n == 'fake', send=True, new=True, search=True) for n in ('fake', 'other')]}
-                elif path == '/api/v1/search':
+                elif path.endswith('/search'):
                     body = {'hits': [], 'count': 0}
                 elif path == '/api/v1/sessions':
                     body = {'sessions': [dict(id=local.STORED, agent='fake', title=fixture.title, cwd='/tmp', message_count=1, status='idle')] if fixture.title else [], 'count': 1 if fixture.title else fixture.session_count}
@@ -118,7 +118,7 @@ class Fixture:
                 entry['status'] = status
                 data = json.dumps({'error': {'message': 'a turn is already running'}} if status == 502 else ({'screen': {'text': 'KEYS_A', 'lines': 200}} if status == 200 else {'error': {'message': 'workspace mismatch'}}) if self.path.endswith('/keys') else {}).encode()
                 if '/approvals/' in self.path and status != 200: data = json.dumps({'error': {'message': 'Original refusal'}}).encode()
-                if getattr(fixture, 'creation', False) and self.path.endswith('/sessions'):
+                if getattr(fixture, 'creation', False) and self.path.split('?')[0].endswith('/sessions'):
                     status = getattr(fixture, 'create_status', 201) if matched else 401
                     entry['status'] = status
                     if status == 0: self.connection.shutdown(2); self.connection.close(); entry['network_failure'] = True; return

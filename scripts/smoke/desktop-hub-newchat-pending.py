@@ -196,7 +196,7 @@ def capture(args, phase, binary, theme):
             a.create_status = 201; click('Start'); snap('retry-'+str(status))
             assert len(writes(a)) == before+2 and 'Hub A transcript' in tree
         assert not writes(b) and all(r['credential_matches'] for service in (a, b) for r in service.requests)
-        assert all(r['path'] == '/api/v1/agents/fake/sessions' and r['cwd'] == WHERE for r in writes(a))
+        assert all(r['path'].split('?')[0] == '/api/v1/agents/fake/sessions' and r['cwd'] == WHERE for r in writes(a))
         assert [r['text'] for r in writes(a)] == [FIRST, 'SEARCH_CREATE', 'RECOVER_503', 'RECOVER_503', 'RECOVER_0', 'RECOVER_0']
         assert all('/agents/fake/' in r['path'] for r in reads(a))
         result.update(passed=True, creates=len(writes(a)), b_writes=0, credentials_match=True, search_survived=True, explicit_result=True, failure_recovery=True)
