@@ -1173,7 +1173,7 @@ def terminal_read(p, args, services, tr, result, click, snap, edit, saved):
     def sample(name, bottom=False):
         tree = shot(name)
         values = re.findall(r'READING (\d+) (\d+) ([\d.]+) ([\d.]+) ([\d.]+)', (args.output/(p.label+'-window.log')).read_text())
-        values = [list(map(float,v)) for v in values if int(v[1]) > 600 and float(v[3]) > 2000]
+        values = [list(map(float,v)) for v in values if int(v[1]) > 600]
         assert values, 'no native terminal scroll measurement'
         y, upper, page = values[-1][2:]; result['samples'][name] = [y,upper,page]
         if bottom: assert abs(y+page-upper) < 3, (name,y,upper,page)
@@ -1207,17 +1207,40 @@ def terminal_read(p, args, services, tr, result, click, snap, edit, saved):
     hub.screen_text = frame('PROMPT_A'); hub.screen_gate = (threading.Event(),threading.Event()); g = hub.screen_gate
     click(tr['refreshTerminal']); shot('slow-recovery'); assert g[0].wait(5)
     hub.screen_gate = None; g[1].set(); time.sleep(.4)
-    tree,y = sample('first-long', bottom=after)
-    if not after:
-        assert y == 0; result.update(passed=True, reproduced_initial_top=True); return result
+    tree,y = sample('first-long', bottom=True)
     old = history('reading'); assert old > 0 and tr['terminalReturnToPrompt'] in shot('return-visible')
+    resize(2000); tree,clamped = sample('tall-clamped')
+    assert clamped < old-100 and tr['terminalReturnToPrompt'] in tree
+    resize(900); tree,y = sample('size-restored')
+    if not after:
+        assert abs(y-clamped) < 3 and abs(y-old) > 100
+        result.update(passed=True, reproduced_clamped_choice=True); return result
+    assert abs(y-old) < 3 and tr['terminalReturnToPrompt'] in tree
+    for name,text in [('short', '$ SHORT_SCREEN'), ('empty-reading', '')]:
+        hub.screen_text = text; click(tr['refreshTerminal']); tree = shot(name)
+        assert tr['terminalReturnToPrompt'] in tree
+        if text:
+            _,y = sample(name+'-clamped'); assert y == 0
+        else: assert tr['terminalEmpty'] in tree
+        hub.screen_text = frame('PROMPT_A'); click(tr['refreshTerminal'])
+        tree,y = sample(name+'-restored'); assert abs(y-old) < 3 and tr['terminalReturnToPrompt'] in tree
+    # Only an explicit return replaces the saved choice, even on an empty screen.
+    hub.screen_text = ''; click(tr['refreshTerminal']); shot('empty-explicit-return')
+    click(tr['terminalReturnToPrompt']); shot('empty-following')
+    hub.screen_text = frame('PROMPT_A'); click(tr['refreshTerminal']); sample('explicit-long-restored',bottom=True)
+    old = history('reading-again')
+    click(tr['settingsTitle']); p.test_label = tr['saveLabel']; shot('same-source-settings')
+    click(tr['done']); p.test_label = tr['settingsTitle']; tree = shot('same-source-done')
+    if tr['showTerminal'] in tree: click(tr['showTerminal'])
+    tree,y = sample('same-source-restored'); assert abs(y-old) < 3 and tr['terminalReturnToPrompt'] in tree
+    if tr['pauseTerminal'] in tree: click(tr['pauseTerminal']); shot('same-source-paused')
     hub.screen_text = frame('UPDATED_A'); click(tr['resumeTerminal']); time.sleep(2.3)
     tree,y = sample('poll-updated'); assert abs(y-old) < 3 and tr['terminalScreenUpdated'] in tree
     click(tr['pauseTerminal']); shot('frozen'); click(tr['backToConversation']); shot('conversation')
     click(tr['showTerminal']); time.sleep(.5); tree,y = sample('returned'); assert abs(y-old) < 3
     click(tr['pauseTerminal']); shot('paused-again')
     hub.screen_status = 503; click(tr['refreshTerminal']); tree,y = sample('failed-retained')
-    assert abs(y-old) < 3 and 'unavailable' in tree
+    assert abs(y-old) < 3 and '503' in tree
     hub.screen_status = 200; click(tr['refreshTerminal']); tree,y = sample('recovered'); assert abs(y-old) < 3
     click(tr['terminalReturnToPrompt']); tree,_ = sample('at-prompt',bottom=True)
     assert tr['terminalScreenUpdated'] not in tree and tr['terminalReturnToPrompt'] not in tree
@@ -1234,7 +1257,8 @@ def terminal_read(p, args, services, tr, result, click, snap, edit, saved):
     assert all(r['credential_matches'] for r in reads+writes)
     assert len(writes) == 1 and writes[0]['keys'] == ['enter'] and writes[0]['text'] == ''
     assert not any(r.get('method') == 'POST' for r in replacement.requests)
-    result.update(passed=True, read_count=len(reads), writes=writes, slow_bottom=True, update_retained=True, explicit_return=True, source_restore=True)
+    result.update(passed=True, read_count=len(reads), writes=writes, slow_bottom=True, update_retained=True,
+                  explicit_return=True, source_restore=True, resize_restored=True, short_empty_restored=True, settings_restored=True)
     return result
 
 
