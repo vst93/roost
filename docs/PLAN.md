@@ -596,4 +596,4 @@ M230-F6（2026-11-23，`3661829`；门禁见 `git log -1 --format=%h --grep=M230
 
 | **M278-V21** | **搜索 Clear 原生验收收口**：修正 1 条 503 文案断言，要求实际标题与状态码，保留旧结果消失、等待保护和恢复检查；V19 与 M277 遗留补齐 | `1c9b4b0` | 修改版黑/白 × 200/503 四例真 GTK 窗口全部通过：Clear 各变化 177px、每例两个请求、等待清除受阻与完成后恢复均 PASS，`DESKTOP_SEARCH_CLEAR_AFTER=PASS`；Go build/vet/test 全绿、数据库引用 0。smoke 一次，父版沿用 M277；仅隔离 fixture 回归，不替代真实 agent/mac 验收。NEXT 排入本地 Hermes 搜索的 Clear 等待保护。见 [M278-V21](M278-V21.md) |
 
-| **M279-V22** | **本地 Hermes 搜索 Clear 等待保护**：复用 searching 禁用外观并保护处理函数，避免迟到结果回跳 | 见 `git log --oneline --grep=M279-V22` | 功能已实现；父版对照、修改版深浅 × 200/503 原生验收与 Go 门禁待运行，尚不记 PASS。见 [M279-V22](M279-V22.md) |
+| **M279-V22** | **本地 Hermes 搜索 Clear 等待保护**：复用 searching 禁用外观并保护处理函数，避免迟到结果回跳 | `8c1ee2f`；探针 `12bed23` | 父版深浅各两次本地搜索均复现回跳、Clear 变化 0px；Go build/vet/test 全绿、数据库引用 0。修改版构建与原生验收待完成，尚不记整体 PASS。见 [M279-V22](M279-V22.md) |
