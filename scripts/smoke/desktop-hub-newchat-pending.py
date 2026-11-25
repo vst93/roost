@@ -245,7 +245,9 @@ def capture(args, phase, binary, theme, outcome):
         if outcome == 'failure':
             status = status_text(completed, draft)
             measurement['failure_status'] = status
-            assert '503' in status and 'unreachable' in status, (completed, status)
+            expected_status = ("the hub's agent connection is unavailable. "
+                               'check the independently running agent service, then refresh.')
+            assert '503' in status and expected_status in ' '.join(status.split()), (completed, status)
             measurement['preserved_fields'] = assert_draft(completed, where, draft)
             type_into(p, where, MOVED)
             type_into(p, draft, EDIT)
