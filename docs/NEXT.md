@@ -6,14 +6,13 @@
 
 ## 下一项
 
-**M285-V28：hub 新建 503 断言修正与四例验收收口。**
+**M286-V29：hub 多通道新建的通道选择器等待保护。**
 
-- 本轮进展：`d45df5c` 已修正 503 完整状态含义断言；首次三例通过，白失败因背景渐变导致 OCR 漏后两行。已改红色字形提取，完整含义断言保留，第二次实测待运行。
-- 可量缺陷：`scripts/smoke/desktop-hub-newchat-pending.py` 失败路径误期待 `unreachable`；真实 503 独立状态 OCR 为 `503 - the hub's agent connection is unavailable. Check the independently running agent service, then refresh.`。第三次 smoke 因此停止；生产两字段禁用功能已由 `8b54b88` 完成，不重做。
-- 范围：仅修正这条文案断言，保留 503 码、完整状态含义、草稿保留与恢复编辑断言。报告第一行写修了哪条断言，单独提交推送再跑 smoke。
-- 真窗口判据：修改版黑/白 × 成功/失败四例，两字段变化均 >0px，鼠标/无激活键盘编辑受阻，每例创建恰一次；成功标题/目录/首条消息与请求一致，失败保留草稿并恢复编辑。沿用 M284 父版黑/白已通过对照（两字段 0/0px，标题错位），不重跑父版。
-- 复用 `/tmp/roost-m284-v27/after-bin/roost/bin/roost` 与 `/tmp/roost-m284-v27/fakehub`，入口加 `--after-only`；如产物不存在才重建。保留逐步截图/OCR/请求账本；三次 smoke 上限，同一失败第二次停止。
-- D0 与边界：仅隔离 roost 设置与 loopback fakehub；不启动 agent、不读库、不改 agent 配置或用户 pane，不复验 P0/mac CI、V1/V2/V14 或本地新建；本轮不扩展通道选择器。
+- 可量缺陷（V5 加载态）：`app/newchatview.asuka` 的两个 TextField 已绑定 `sending`，但新建表单的 `Segmented(channelNames(able))` 仍允许更改 `picked`；创建请求用 `on`，await 后 `SessionTarget.agent` 又取 `on`，存在等待期间改变打开通道的风险。实际错配以父版真窗口测量为准，不能把源码推断当成 PASS。
+- 范围：只修新建表单通道选择器的等待禁用与必要的目标一致性保护，复用原生 Segmented 状态，不扩展全局 ChannelBar。不重做两字段保护或本地新建。
+- 真窗口判据：loopback fakehub `--second-agent other`，黑/白父版与修改版对照；记录选中标签和选择器等待态像素变化（修改版 >0px），鼠标及键盘不得改换通道，每例创建恰一次；成功时 POST agent、打开的 agent/transcript 路径一致，失败保留原通道与草稿、恢复切换。保留截图、OCR、请求账本。
+- 复用 M285 已收口的 hub 探针结构；新增双通道用例须按实际布局定位，不能照搬单通道字段坐标。功能先提交推送，探针修复独立提交；smoke 最多三次，同一失败第二次停止。
+- D0 与边界：仅隔离 roost 设置与 loopback fakehub；不启动 agent、不读库、不改 agent 配置或用户 pane，不复验 P0/mac CI、V1/V2/V14，不开 Web/移动线。
 
 ## ✅ 历史
 
@@ -36,3 +35,5 @@
 - ✅ M283-V26：`3bf04ab` / `95a7bff` 修复逐次 Tab 页面确认、失败状态行 OCR 并保存恢复读数；第二次 smoke 修改版黑/白 × 成功/失败四例全部通过，`DESKTOP_LOCAL_NEWCHAT_PENDING_AFTER=PASS`。两字段均变化 422/578px、Tab 两步跳过禁用字段、每例创建恰一次、搜索请求 0；成功首条消息一次并打开对应会话，失败无 prompt、保留草稿且恢复编辑。Go build/vet/test 通过、数据库引用 0；父版沿用 M281，M280–M282 的本地新建验收遗留至此收口。首次整侧栏 OCR 漏读红色错误文字的失败记录保留；报告 M283-V26。
 
 - ✅ M284-V27 功能与父版对照已交付：`8b54b88`；探针 `feceb9e` / `dc1a7a6` / `291b818`。父版黑/白等待可改写、两字段 0/0px，实际消息与打开标题错位；修改版黑成功等待保护通过、变化 422/578px、Tab 四步跳过、创建一次且标题一致。黑失败等待保护已过，但第三次 smoke 停在 503 文案断言误期待 unreachable；恢复编辑及白主题未验，**整体验收未收口**，余项转 M285-V28。父版/修改版 Linux 构建及 Go build/vet/test 通过，数据库引用 0；见 M284-V27。
+
+- ✅ M285-V28：`d45df5c` 修正 503 完整状态断言，`ea0f182` 消除白主题渐变对红色文字 OCR 的干扰。第二次 smoke 修改版黑/白 × 成功/失败四例全部通过，`DESKTOP_HUB_NEWCHAT_PENDING_AFTER=PASS`；两字段均变化 422/578px、Tab 四步跳过、每例创建一次、搜索请求 0，成功标题/目录/消息与请求一致，失败保留草稿并恢复编辑。Go build/vet/test 一次通过、数据库引用 0。父版沿用 M284，hub 两字段等待保护验收至此收口；首次白失败 OCR 漏后两行的证据保留。报告 M285-V28。
