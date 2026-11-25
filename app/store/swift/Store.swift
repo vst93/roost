@@ -133,7 +133,11 @@ struct StoreError: Error, LocalizedError {
 /// could not be made comes back as one), so a refusal reads the same on both
 /// sides of this package.
 private func reason(_ code: Int32) -> String {
-    String(cString: strerror(code))
+    // strerror's signature is optional in Swift; it never answers nil in
+    // practice, but a force-unwrap in an error path is how a real error becomes
+    // a crash.
+    guard let words = strerror(code) else { return "errno \(code)" }
+    return String(cString: words)
 }
 
 private func reason(_ error: Error) -> String {

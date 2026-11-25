@@ -112,6 +112,20 @@ PY
 		problems+=("asuka native check: $(echo "$out" | head -3 | tr '\n' ' ')")
 	fi
 
+	# 5. store only: the Swift writes the same file the C does. On macOS only the
+	# Swift runs, so a path that drifted from the C's __APPLE__ branch would move
+	# the settings file away from where roostd reads it — the original complaint,
+	# one layer down. Both sides spell the suffix literally on purpose (see the
+	# Swift's settingsPath() comment); this asserts they spell it the same way.
+	if [ "$pkg" = store ] && [ -n "${hand:-}" ]; then
+		suffix='Library/Application Support/roost/settings.json'
+		grep -qF "$suffix" "$hand" || problems+=("$(basename "$hand") does not spell '$suffix'")
+		# The C's own file, not the generated provider: desktop/<pkg>.c is where the
+		# path is spelled (desktop/<pkg>.asuka.c only registers the provider).
+		cimpl="$dir/desktop/$pkg.c"
+		grep -qF "$suffix" "$cimpl" || problems+=("desktop/$pkg.c does not spell '$suffix'")
+	fi
+
 	if [ ${#problems[@]} -eq 0 ]; then
 		echo "MAC_NATIVE_${pkg^^}=PASS ($path: Package.swift + swift/ + $want_class + not stale)"
 	elif [ -f "$dir/Package.swift" ] || [ "$pkg" = "$required" ] || [ "$strict" = 1 ]; then
