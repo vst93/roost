@@ -6,19 +6,19 @@
 
 ## 下一项
 
-**M301-V44（进行中）：本地新建在途→切换连接→结果归属闭环。**
-
-- [ ] 新建入口冻结来源、地址、凭据、目录和首条消息，完成后的标题与 SessionTarget 来自同一份快照；验收为 A 创建阻塞时保存 B 连接，A 的 create/prompt 及返回目标全归 A；`app/localnewchat.asuka`、`app/localhermes.asuka`、`scripts/smoke/desktop-local-newchat-pending.py`。
-- [ ] 创建操作由窗口持有，进入设置或关闭新建面板不会丢失已受理操作和完成状态；验收为请求账本无取消/重复创建，返回原来源可见结果；`app/localnewchat.asuka`、`app/app.asuka`、同上探针。
-- [ ] 旧连接创建晚到时不抢占用户在新连接打开的会话，结果以原来源的明确入口打开；验收为 A→B 期间 A 返回 stored id，B 正文与输入保持不变，显式打开 A 才读 A；`app/localnewchat.asuka`、`app/app.asuka`、同上探针。
-- [ ] 创建前失败保留原来源草稿，创建成功后首轮失败保留已创建 id 并避免重试再次建会话；验收为两种失败恢复各一条账本，切回原来源后显式续发且 create 总数不增加；`app/localnewchat.asuka`、`app/send.asuka`、同上探针。
-
 **M302-V45：列表快捷回答→切换/折叠→失败恢复闭环。**
 
 - [ ] 本地与 hub 行内 approval/clarify 按下即冻结来源、完整目标、request id、qid 和回答体；验收为同 id 双服务切换后请求路径/凭据/回答只归原来源；`app/app.asuka` 的 `SessionRow` / `LocalSection`、`scripts/smoke/desktop-settings-probe.py`。
 - [ ] 行内回答由窗口持有，折叠 Needs-you、过滤或进入设置不取消已受理回答；验收为受控延迟回答恰一次、服务无断连，返回原行显示结果；`app/app.asuka`、`app/approvals.asuka`、同上探针。
 - [ ] 同一会话下一条提问到达后旧失败/成功不污染新行状态，行按钮与正文卡片避免重复回答；验收为延迟旧结果与同 id 新提问，新按钮可用、单个请求只发送一次；`app/app.asuka`、`app/approvals.asuka`、同上探针。
 - [ ] 回答拒绝保留原问题和原文反馈，只允许用户显式重试，已过期问题刷新消失；验收为 503/expired→恢复各一次账本，等待无自动写入，另一个来源不被刷新或清空；`app/app.asuka`、`app/localhermes.asuka`、同上探针。
+
+**M303-V46：hub 新建在途→切换连接→结果恢复闭环。**
+
+- [ ] Start 冻结 hub 地址、凭据、agent、目录和首条消息，返回目标携带完整原来源；验收为 A 创建阻塞后保存 B，POST 与打开 transcript 路径/凭据始终归 A；`app/newchatview.asuka`、`app/send.asuka`、`scripts/smoke/desktop-hub-newchat-pending.py`。
+- [ ] 窗口持有 hub 创建操作，进入设置或切换搜索不取消已受理请求；验收为两种卸载路径各一次 create、完成状态返回可见；`app/newchatview.asuka`、`app/app.asuka`、同上探针。
+- [ ] 旧连接成功仅保留原来源结果入口，不抢新连接正文/输入；验收为同 id A→B 延迟完成后 B 草稿不变，显式打开 A 才读取 A；`app/newchatview.asuka`、`app/app.asuka`、同上探针。
+- [ ] 创建拒绝/网络失败按原连接保留目录、通道、消息和原文错误，只允许显式重试；验收为失败返回 A 后草稿完整、B 无错误残留，等待零自动 POST、重试恰一次；`app/newchatview.asuka`、`app/newchat/newchat.asuka`、同上探针。
 
 ## ✅ 历史
 
@@ -75,3 +75,5 @@
 - ✅ M299-V42：功能 `4d2c481`，探针 `8892469`。完整目标读屏/轮询隔离、窗口持有在途送键与目标草稿、每次重验可写能力并保留 workspace 拒绝原文。首轮黑白 before/after 四 case 全过，每主题六次写均归 A，B 输入保留；本地 socket、暂停/恢复、503、能力拒绝零 POST、失败保稿与显式重试通过。Linux build 283.936 秒、Go build/vet/test、hub/herdr race、Asuka 171/171、数据库引用 0；真实 pane 未重验，夹具边界见 [M299-V42](M299-V42.md)。下一项 M300，后备 M301。
 
 - ✅ M300-V43：功能 `c59fbb8` / `dfe303f`，回归 `7efc03a`，探针 `3e2cc67` / `1744b00`。新建首轮三类待答可达、busy 保留原问题/草稿、提问代次及原 socket 隔离、创建失败与首轮失败保稿续发四项完成。父版黑白不可见复现；最终第三次黑白完整链路 PASS，各 8 回答 / 两条回答 WS、4 create / 3 resume / 6 prompt，恢复续发不再 create。最终 Linux build 283.808 秒、Go build/vet/test、Hermes/hub race（缓存）、Asuka 173/173 与最终定向 1/1 通过，数据库引用 0。首次原生标记断言失败、看图后补稿导致额外一次构建均保留；迟到清理由确定性单测补证，夹具边界见 [M300-V43](M300-V43.md)。插队区为空；下一项 M301，后备 M302。
+
+- ✅ M301-V44：功能 `8150db4` / `1eb9f51`，用例 `7cff33b`，探针 `73d636c` / `7a06c33` / `d8df51f`。Start 完整来源快照、窗口持有创建、原来源显式结果入口与两类失败恢复四项闭环完成。父版黑白均复现请求中断/草稿丢失；最终第三次黑白原生矩阵全部 PASS，每主题 4 create / 4 prompt / 1 resume、凭据全匹配，B 零写入/正文与草稿不变，失败续发不重建。最终 Linux build 298.042 秒，Go build/vet/test、相关 race（缓存）、Asuka 173/173、数据库引用 0。前两次探针失败与看图修正入口文字导致额外构建的记录保留；夹具边界见 [M301-V44](M301-V44.md)。插队区为空；下一项 M302，后备 M303。
