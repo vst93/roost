@@ -24,6 +24,7 @@ class Fixture:
         self.outcome = outcome
         self.failure_path = failure_path
         self.session_count = 7
+        self.token = 'isolated-v34-token'
         self.armed = False
         self.requests = []
         self.entered, self.release = threading.Event(), threading.Event()
@@ -36,7 +37,9 @@ class Fixture:
             def do_GET(self):
                 path = self.path.split('?')[0]
                 entry = dict(path=path, explicit=fixture.armed,
-                             endpoint=self.headers.get('Host'), started=time.monotonic())
+                             endpoint=self.headers.get('Host'), started=time.monotonic(),
+                             credential_matches=(self.headers.get('Authorization', '') ==
+                                                 'Bearer '+fixture.token) if path == '/api/v1/sessions' else None)
                 fixture.requests.append(entry)
                 status, body = 200, {}
                 if path == '/healthz':
@@ -115,12 +118,30 @@ def native_frame(p, name):
     dump = Path(str(shot)+'.txt')
     commands = Path(p.env['ASUKA_COMMANDS'])/'asuka-commands.txt'
     temporary = commands.with_suffix('.tmp')
-    temporary.write_text('snap '+str(shot)+'\n')
+    barrier = commands.parent/'asuka-dump.txt'
+    barrier.unlink(missing_ok=True)
+    # snap writes the tree BEFORE sleeping 400ms in GTK's main loop. The next
+    # dump calls settle() after that sleep, acknowledging processed input.
+    time.sleep(.15)
+    temporary.write_text('snap '+str(shot)+'\ndump\n')
     temporary.replace(commands)
     deadline = time.monotonic()+5
-    while not dump.exists() and time.monotonic() < deadline:
+    while not barrier.exists() and time.monotonic() < deadline:
         time.sleep(.05)
-    assert dump.is_file(), ('native snapshot missing', dump)
+    assert dump.is_file() and barrier.is_file(), ('native snapshot missing', dump)
+    tree = dump.read_text()
+    inputs = [line.strip() for line in tree.splitlines() if 'TextField ' in line]
+    credential_matches = inputs[1].endswith(json.dumps(p.token))
+    # GTK debugging prints secure fields in plaintext. Retain the URL only;
+    # credential checks are boolean and every other input is redacted on disk.
+    for path in (dump, barrier):
+        rows, first = path.read_text().splitlines(), True
+        for i, line in enumerate(rows):
+            if 'TextField ' in line:
+                if not first:
+                    rows[i] = line.split(' "')[0]+' "[REDACTED]"'
+                first = False
+        path.write_text('\n'.join(rows)+'\n')
     tree = dump.read_text()
     lines = tree.splitlines()
     labels = [i for i, line in enumerate(lines) if 'Text ' in line and
@@ -129,20 +150,23 @@ def native_frame(p, name):
     buttons = [line.strip() for line in lines[:labels[0]] if 'a11y(role=button)' in line]
     assert buttons, 'native Test button missing'
     focused = [line.strip() for line in tree.splitlines() if ' focused' in line]
-    return dict(tree=str(dump), button=buttons[-1], focused=focused), tree
+    return dict(tree=str(dump), button=buttons[-1], focused=focused,
+                url=inputs[0].split(' "')[-1].removesuffix('"'),
+                credential_matches=credential_matches), tree
 
 
 def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
     suffix = '-health' if failure_path == '/healthz' else ''
     p = ink.Probe(args.output, f'{args.phase}-{theme}-{outcome}{suffix}', args.binary)
     service = Fixture(outcome, failure_path)
+    services = [service, Fixture('200', failure_path)]
     result = dict(phase=args.phase, theme=theme, outcome=outcome,
                   failure_path=failure_path, passed=False, visual_review='required', rounds=[])
     try:
         for key in list(p.env):
             if key.startswith('ROOST_'):
                 p.env.pop(key)
-        p.port, p.token = service.port, 'isolated-v33-token'
+        p.port, p.token = service.port, service.token
         cfg = p.write_settings(theme)
         doc = json.loads(cfg.read_text())
         doc['hermes'] = {'url': '', 'token': ''}
@@ -171,20 +195,25 @@ def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
         label = (314, 498, 407, 513)
         row = (430, 495, 1005, 541)
         result['positions'] = dict(test=test, label=label, status=row)
+        original_url = f'http://127.0.0.1:{service.port}'
         service.armed = True
         # Each case exercises both recovery methods after its original result.
         # The second and fourth rounds must display success, clearing any fix.
         # Use Space for the keyboard path; Return is also tested below while
         # waiting. A visible outline alone does not prove native key focus.
         rounds = [('initial', outcome, 'mouse'), ('mouse-retry', '200', 'mouse'),
-                  ('keyboard-initial', outcome, 'space'), ('keyboard-retry', '200', 'space')]
+                  ('keyboard-initial', outcome, 'space'), ('keyboard-retry', '200', 'space'),
+                  ('new-address', '200', 'mouse')]
         if args.phase == 'before':
             rounds = rounds[:1]
         for index, (name, response, activation) in enumerate(rounds):
+            if index == 4:
+                service = services[1]
+                service.armed = True
             stage = dict(name=name, response=int(response), activation=activation)
             result['rounds'].append(stage)
             service.outcome = response
-            service.session_count = (7, 11, 13, 17)[index]
+            service.session_count = (7, 11, 13, 17, 19)[index]
             stage['expected_visible_count'] = service.session_count if response == '200' else None
             service.release.clear()
             service.entered.clear()
@@ -192,12 +221,15 @@ def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
             if activation == 'mouse':
                 fields.click(p, test)
             else:
-                # Navigate from a known field, then prove the real GTK focus.
-                # A pointer click in the token field makes the next Tab stable
-                # even when a failure inserted Copy below Test.
-                fields.click(p, (550, 439))
-                stage['field_focus'], _ = native_frame(p, name+'-field')
-                assert any('TextField' in s for s in stage['field_focus']['focused']), stage
+                # Begin at the observed native focus, never a presumed click.
+                stage['back_tab_focus'] = []
+                for step in range(4):
+                    ink.run(['xdotool', 'key', '--clearmodifiers', 'shift+Tab'], env=p.env)
+                    focus, _ = native_frame(p, name+'-back-'+str(step))
+                    stage['back_tab_focus'].append(focus)
+                    if any('TextField' in s for s in focus['focused']):
+                        break
+                assert any('TextField' in s for s in focus['focused']), stage
                 stage['tab_focus'] = []
                 for step in range(3):
                     ink.run(['xdotool', 'key', '--clearmodifiers', 'Tab'], env=p.env)
@@ -213,7 +245,7 @@ def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
             pending = screen(p, wid, name+'-pending')
             stage['pending_frame'] = review_frame(pending)
             stage['pending_focus'], pending_tree = native_frame(p, name+'-pending')
-            assert (' focused' in stage['pending_focus']['button']) == (args.phase == 'after'), stage
+            assert ' focused' in stage['pending_focus']['button'], stage
             assert 'roostd serve --agent hermes' not in pending_tree, pending_tree
             stage['button_changed_pixels'] = changed(ready, pending, label)
             assert stage['button_changed_pixels'] > 0, stage
@@ -225,12 +257,32 @@ def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
             time.sleep(.2)
             stage['after_keyboard'] = service.count()-completed
             assert stage['after_mouse'] == stage['after_keyboard'] == 1, stage
+            if index == 0:
+                stage['edit_attempts'] = []
+                for field, y in (('url', 341), ('token', 439)):
+                    fields.click(p, (550, y))
+                    ink.run(['xdotool', 'key', '--clearmodifiers', 'End'], env=p.env)
+                    ink.run(['xdotool', 'type', '--clearmodifiers', 'BLOCKED'], env=p.env)
+                    focus, _ = native_frame(p, name+'-attempt-'+field)
+                    stage['edit_attempts'].append(focus)
+                held = stage['edit_attempts'][-1]
+                assert (held['url'] == original_url and held['credential_matches']) == (args.phase == 'after'), stage
+                stage['fields_frame'] = str(screen(p, wid, name+'-fields'))
+                fields.click(p, test)
+                if args.phase == 'after':
+                    stage['locked_tabs'] = []
+                    for step in range(2):
+                        ink.run(['xdotool', 'key', '--clearmodifiers', 'shift+Tab'], env=p.env)
+                        focus, _ = native_frame(p, name+'-locked-tab-'+str(step))
+                        stage['locked_tabs'].append(focus)
+                        assert not any('TextField' in s for s in focus['focused']), stage
+                    fields.click(p, test)
             service.release.set()
             time.sleep(.5)
             done = screen(p, wid, name+'-done')
             stage['done_frame'] = review_frame(done)
             stage['done_focus'], done_tree = native_frame(p, name+'-done')
-            assert (' focused' in stage['done_focus']['button']) == (args.phase == 'after'), stage
+            assert ' focused' in stage['done_focus']['button'], stage
             if response == '200':
                 expected = 'answered · '+str(service.session_count)+' sessions'
                 assert expected in done_tree, expected
@@ -256,11 +308,31 @@ def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
                 assert copied == 'roostd serve --agent hermes', copied
                 screen(p, wid, name+'-copied')
             stage['total_requests'] = service.count()
-        result['total_requests'] = service.count()
-        endpoints = {r['endpoint'] for r in service.requests if r['explicit']}
-        assert endpoints == {f'127.0.0.1:{service.port}'}, endpoints
+            if args.phase == 'after' and index in (2, 3):
+                field, value = (('token', service.token+'-edited') if index == 2 else
+                                ('url', f'http://127.0.0.1:{services[1].port}'))
+                fields.click(p, (550, 439 if field == 'token' else 341))
+                focused, _ = native_frame(p, name+'-edit-focus')
+                assert any('TextField' in s for s in focused['focused']), focused
+                ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
+                ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '1', value], env=p.env)
+                if field == 'token':
+                    p.token = service.token = services[1].token = value
+                edited, tree = native_frame(p, name+'-edited')
+                stage['edited'] = edited
+                assert 'answered ·' not in tree and 'roostd serve --agent hermes' not in tree, tree
+                assert tree.count('Not tested yet.') == 2, tree
+                assert edited['credential_matches'], edited
+                if field == 'url':
+                    assert edited['url'] == value, edited
+                stage['edited_frame'] = str(screen(p, wid, name+'-edited'))
+        requests = [r for source in services for r in source.requests]
+        result['total_requests'] = sum(source.count() for source in services)
+        endpoints = {r['endpoint'] for r in requests if r['explicit']}
+        expected_endpoints = services if args.phase == 'after' else services[:1]
+        assert endpoints == {f'127.0.0.1:{s.port}' for s in expected_endpoints}, endpoints
         result['endpoints'] = sorted(endpoints)
-        result['expected_total_requests'] = 4 if args.phase == 'after' else result['total_requests']
+        result['expected_total_requests'] = 5 if args.phase == 'after' else 1
         assert result['total_requests'] == result['expected_total_requests'], result
         if args.phase == 'after':
             expected_paths = []
@@ -268,17 +340,21 @@ def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
                 expected_paths.append('/healthz')
                 if failure_path != '/healthz' or response == '200':
                     expected_paths.append('/api/v1/sessions')
-            paths = [r['path'] for r in service.requests if r['explicit']]
+            paths = [r['path'] for r in requests if r['explicit']]
             assert paths == expected_paths, paths
+            assert all(r['credential_matches'] for r in requests if r['path'] == '/api/v1/sessions'), requests
             result['request_paths'] = paths
         result['passed'] = True
         print(f"CASE={p.label} PASS rounds={len(rounds)} requests={result['total_requests']}", flush=True)
         return result
     finally:
-        service.release.set()
+        for source in services:
+            source.release.set()
         p.stop()
-        service.stop()
-        (args.output/(p.label+'-requests.json')).write_text(json.dumps(service.requests, indent=2)+'\n')
+        for source in services:
+            source.stop()
+        requests = [r for source in services for r in source.requests]
+        (args.output/(p.label+'-requests.json')).write_text(json.dumps(requests, indent=2)+'\n')
         (args.output/(p.label+'-measure.json')).write_text(json.dumps(result, indent=2)+'\n')
 
 
