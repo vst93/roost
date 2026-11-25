@@ -6,15 +6,6 @@
 
 ## 下一项
 
-**M300-V43：本地新建首轮→待答→继续对话闭环。**
-
-本轮进行中：已实现表单待答入口、busy 保留、回答代次隔离与断线反馈；验收后移入历史。
-
-- [ ] 新建的首轮在 approval/clarify/value 上阻塞时直接展示该创建操作的待答，首轮未返回也可显式回答；验收为真窗口三种卡片与 WebSocket request id/回答体账本，避免等待超时才出现新会话；`app/localnewchat.asuka`、`app/localask.asuka`、`scripts/smoke/desktop-local-newchat-pending.py`。
-- [ ] 已有本地 turn 待答时点击新建，busy 拒绝保留原卡片、草稿与 socket，不被无条件 askClear 清掉；验收为零新建帧、原请求仍能回答并继续原 turn；`app/localnewchat.asuka`、`app/localhermes.asuka`、同上探针。
-- [ ] 本地回答冻结原 socket/连接与提问代次，旧请求成功或失败不能撤下新提问（含重复 request id）；验收为两条受控 WS 与延迟回答，零跨 socket 帧且新卡片/输入保留；`app/localask.asuka`、`app/localhermes.asuka`、同上探针。
-- [ ] 首轮待答断线或拒绝时恢复本目标可操作状态、保留必要输入，并只在用户明确重试时发送；创建已成功则打开服务返回的 stored id，未成功则留原草稿；验收为创建前/创建后失败与原生恢复、零隐式重试；`app/localnewchat.asuka`、`app/localask.asuka`、同上探针。
-
 **M301-V44：本地新建在途→切换连接→结果归属闭环。**
 
 - [ ] 新建入口冻结来源、地址、凭据、目录和首条消息，完成后的标题与 SessionTarget 来自同一份快照；验收为 A 创建阻塞时保存 B 连接，A 的 create/prompt 及返回目标全归 A；`app/localnewchat.asuka`、`app/localhermes.asuka`、`scripts/smoke/desktop-local-newchat-pending.py`。
@@ -82,3 +73,5 @@
 - ✅ M298-V41：功能 `6c521bb` / `0de9fe6`，探针 `88d83cc` / `c58881d`。本地/hub 待答来源隔离、目标切换读列表、窗口持有三类回答；父版黑白串卡复现，第三次修改版黑白原生完整链路 PASS，每主题 9 写、三种回答路径/凭据/回答体匹配，B 输入不变，M297 发送/Stop/同 id 加载遗留收口。Go build/vet/test、相关 race 与 Asuka 171/171 通过；最终反馈修正定向 1/3 通过，原生图未重拍，最终 Linux build 退出 0、290.831 秒。前两次中断/探针空删除失败保留；无 OCR 调参。下一项 M299，后备 M300；见 [M298-V41](M298-V41.md)。
 
 - ✅ M299-V42：功能 `4d2c481`，探针 `8892469`。完整目标读屏/轮询隔离、窗口持有在途送键与目标草稿、每次重验可写能力并保留 workspace 拒绝原文。首轮黑白 before/after 四 case 全过，每主题六次写均归 A，B 输入保留；本地 socket、暂停/恢复、503、能力拒绝零 POST、失败保稿与显式重试通过。Linux build 283.936 秒、Go build/vet/test、hub/herdr race、Asuka 171/171、数据库引用 0；真实 pane 未重验，夹具边界见 [M299-V42](M299-V42.md)。下一项 M300，后备 M301。
+
+- ✅ M300-V43：功能 `c59fbb8` / `dfe303f`，回归 `7efc03a`，探针 `3e2cc67` / `1744b00`。新建首轮三类待答可达、busy 保留原问题/草稿、提问代次及原 socket 隔离、创建失败与首轮失败保稿续发四项完成。父版黑白不可见复现；最终第三次黑白完整链路 PASS，各 8 回答 / 两条回答 WS、4 create / 3 resume / 6 prompt，恢复续发不再 create。最终 Linux build 283.808 秒、Go build/vet/test、Hermes/hub race（缓存）、Asuka 173/173 与最终定向 1/1 通过，数据库引用 0。首次原生标记断言失败、看图后补稿导致额外一次构建均保留；迟到清理由确定性单测补证，夹具边界见 [M300-V43](M300-V43.md)。插队区为空；下一项 M301，后备 M302。
