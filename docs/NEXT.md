@@ -8,6 +8,8 @@
 
 **M287-V30：收口 hub 多通道新建等待保护的 Linux 构建与修改版四例真窗口验收。**
 
+- 本轮已补 `scripts/smoke/build-desktop.py`：同步等待 CLI、限时清理编译进程组，记录退出码/源码与产物哈希；仅成功后复制完整 bundle。验收仍待实跑，不以旧产物存在记 PASS。
+
 - M286 功能 `3b32fb3` 已推送，不重做。父版黑/白实测选择器等待变化 0px，鼠标/Tab+空格可改选 other，POST fake 后错误 GET other transcript 均 404；沿用 `/tmp/roost-m286-v29/run1/`，不重跑父版。
 - 阻塞：现有 Asuka v0.2.12 release 构建在生成 C 后进程终止（第一次 SIGTERM/143；脱离会话重试未产出完成状态），修改版产物缺失；没有源码编译错误证据，也不能记构建 PASS。下一轮先解决构建进程生命周期/耗时，避免依赖尚未生成的产物。
 - 范围：构建与必要探针修正，不扩展生产 UI。`scripts/smoke/desktop-hub-newchat-channel.py --after-only`，loopback fakehub `--second-agent other`。当前探针已预检产物，成功后才启动窗口。
