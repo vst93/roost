@@ -6,9 +6,9 @@
 
 ## 下一项
 
-推送阻塞：M295 产品/探针已推送，验收已通过；收尾台账推送被 GitHub `fatal error in commit_refs_rules` 拒绝，失败记录仅本地，整轮推送门禁未完成。见 M295-V38。
+M295 收尾台账已随 M296 首次 push（`6e5e6a0`）成功补推，历史推送阻塞解除。
 
-**M296-V39：切换 hub 连接→重新选择会话→安全发送闭环。**
+**M296-V39：切换 hub 连接→重新选择会话→安全发送闭环。**（本轮实施中，见 M296-V39；先提交产品，再跑一次统一矩阵。）
 
 - [ ] 设置保存新 hub 地址后 Done 关闭旧 hub 会话并回到可选列表，避免旧 session id 被带到新服务；验收为双 hub 同 id 场景下无旧目标 transcript/send 跨服务请求；`app/app.asuka`、`app/transcript.asuka`、`scripts/smoke/desktop-settings-probe.py`。
 - [ ] 同地址换 token 也使旧 hub 会话失效，新列表与新选会话使用新凭据；验收为 token 匹配布尔值、401→200 账本和新选会话可发送；`app/app.asuka`、`app/send.asuka`、同上探针。

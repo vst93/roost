@@ -1396,33 +1396,53 @@ component Roost {
   state herdrSocket = socketPath()
   let locals = sources.locals(hermesURL, hermesToken, herdrSocket)
   state connecting = false
-  // reload() retains the previous Loading value while it re-reads. Track the
-  // request itself so an already-populated list also guards repeated presses.
-  async fn loadSessions(c: Connection) throws -> [Session] {
+  state hubReads = 0
+  state page: Loading<[Session]> = .pending
+  state caps: Loading<[AgentInfo]> = .pending
+  state asks: Loading<[approve.Request]> = .pending
+  prop channels: async fn(Connection) throws -> [AgentInfo] = agentsOf
+  prop requests: async fn(Connection) throws -> [approve.Request] = pending
+
+  // Keep each result with its connection and refresh generation. Switching
+  // clears all three surfaces before any row can act on the new connection.
+  task(connection, hubReads) {
+    let requested = connection
+    let revision = hubReads
     connecting = true
     do {
-      let rows = try await loader(c)
-      connecting = false
-      return rows
+      let rows = try await loader(requested)
+      if connection != requested || hubReads != revision { return }
+      page = .ready(rows)
     } catch e {
-      connecting = false
-      throw e
+      if connection != requested || hubReads != revision { return }
+      page = .failed(e)
+    }
+    connecting = false
+  }
+  task(connection, hubReads) {
+    let requested = connection
+    let revision = hubReads
+    do {
+      let rows = try await channels(requested)
+      if connection != requested || hubReads != revision { return }
+      caps = .ready(rows)
+    } catch e {
+      if connection != requested || hubReads != revision { return }
+      caps = .failed(e)
     }
   }
-  let page = load loadSessions(connection)
-  // Which runtime answered each adapter, from the hub (GET /api/v1/agents). A
-  // hub that never answers leaves the channels unknown, and the list then says
-  // no runtime word at all rather than filling one in.
-  prop channels: async fn(Connection) throws -> [AgentInfo] = agentsOf
-  let caps = load channels(connection)
-  // The hub's pending map, read beside the rows: it is the second half of "needs
-  // you" (a Hermes turn blocked on an approval keeps a conservative status word,
-  // PLAN.md D2), so the list cannot be ordered from the rows alone. A hub that
-  // refuses the read (501: no approval surface) answers with a failure, and the
-  // list then falls back to the rows' own status words — never to an invented
-  // request.
-  prop requests: async fn(Connection) throws -> [approve.Request] = pending
-  let asks = load requests(connection)
+  task(connection, hubReads) {
+    let requested = connection
+    let revision = hubReads
+    do {
+      let rows = try await requests(requested)
+      if connection != requested || hubReads != revision { return }
+      asks = .ready(rows)
+    } catch e {
+      if connection != requested || hubReads != revision { return }
+      asks = .failed(e)
+    }
+  }
 
   // How many frames have moved the list. The feed reader below owns the stream;
   // announcing a need is a second, slower thing (two reads and a banner), so it
@@ -1453,29 +1473,31 @@ component Roost {
   // The batch is not folded into a Reader: this pane has no transcript to
   // resume, so the only state it keeps is the frame id it must ask after.
   task(connection) {
+    let requested = connection
     var last = 0
     var failures = 0
     while true {
       var response = net.Response(status: 0, body: "")
       do {
-        response = try await feed.batch(connection.url, connection.token, last, feed.batchMS)
+        response = try await feed.batch(requested.url, requested.token, last, feed.batchMS)
       } catch e {
         // A dropped connection is the case the resume point exists for, so this
         // retries with a growing pause; a refusal (a status the hub wrote) ends
         // it, exactly as the transcript's own reader does.
+        if connection != requested { return }
         if e.message == "cancelled" || e.message == "invalid_url" || e.message == "invalid_token" || e.message == "idle" { return }
         failures = failures + 1
         let pause = if failures >= 4 { 5s } else if failures == 3 { 2s } else if failures == 2 { 1s } else { 500ms }
         await sleep(pause)
         continue
       }
+      if connection != requested { return }
       if response.status != 200 { return }
       failures = 0
       let batch = live.parse(response.body)
       for f in batch { if f.id != 0 { last = f.id } }
       if live.movesList(batch) {
-        page.reload()
-        asks.reload()
+        hubReads = hubReads + 1
         moves = moves + 1
       }
     }
@@ -1497,8 +1519,11 @@ component Roost {
   // scripts/smoke/desktop-notify.py: the arrival was swallowed) would eat exactly
   // the case this round is for.
   task(connection) {
-    let rows = (try? await sessions(connection)) ?? []
-    let waiting = (try? await pending(connection)) ?? []
+    let requested = connection
+    let rows = (try? await sessions(requested)) ?? []
+    if connection != requested { return }
+    let waiting = (try? await pending(requested)) ?? []
+    if connection != requested { return }
     baselineFrom("hub", needs(rows, waiting))
   }
 
@@ -1507,8 +1532,11 @@ component Roost {
   // the frame, never on the deltas inside a turn.
   task(moves, connection) {
     if moves == 0 { return }
-    let rows = (try? await sessions(connection)) ?? []
-    let waiting = (try? await pending(connection)) ?? []
+    let requested = connection
+    let rows = (try? await sessions(requested)) ?? []
+    if connection != requested { return }
+    let waiting = (try? await pending(requested)) ?? []
+    if connection != requested { return }
     for n in announceFrom("hub", needs(rows, waiting), selected.id) {
       await announceOne(n)
     }
@@ -1561,6 +1589,10 @@ component Roost {
     hubChanged = true
     forgetFrom("hub")
     moves = 0
+    page = .pending
+    caps = .pending
+    asks = .pending
+    hubReads = hubReads + 1
     connection = next
   }
 
@@ -1571,8 +1603,7 @@ component Roost {
       // Both halves of the list: the rows, and the requests that decide which of
       // them needs a person (app/needs.asuka). Reloading one and not the other
       // would leave the order describing a hub that has moved on.
-      page.reload()
-      asks.reload()
+      hubReads = hubReads + 1
     } else {
       useHub(next)
     }
@@ -1680,8 +1711,8 @@ component Roost {
           align: .start
           SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals; localEvery: localEvery; openId: selected.id
             on open(t) { selected = t }
-            on answered { page.reload(); asks.reload() }
-            on created(t) { selected = t; page.reload(); asks.reload() } }
+            on answered { hubReads = hubReads + 1 }
+            on created(t) { selected = t; hubReads = hubReads + 1 } }
         }
         Column {
           // The right pane is a pane too: before this it was drawn straight on
@@ -1764,8 +1795,8 @@ component Roost {
       }
       SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals; localEvery: localEvery; openId: selected.id
             on open(t) { selected = t }
-            on answered { page.reload(); asks.reload() }
-            on created(t) { selected = t; page.reload(); asks.reload() } }
+            on answered { hubReads = hubReads + 1 }
+            on created(t) { selected = t; hubReads = hubReads + 1 } }
     }
   }
 }

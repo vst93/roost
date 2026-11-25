@@ -311,10 +311,13 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
 
   // Read the transcript. `reloads` is what the refresh button, the composer and
   // the feed all bump, so there is exactly one read path.
-  task(target.id, reloads) {
+  task(target, connection, reloads) {
+    let requested = target
+    let endpoint = connection
     let started = stream.frames
     do {
-      let rows = try await loader(connection, target)
+      let rows = try await loader(endpoint, requested)
+      if target != requested || connection != endpoint { return }
       events = rows
       readError = ""
       // The live text is the transcript's now — unless a turn began while this
@@ -322,6 +325,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
       // screen and must stay (app/live.asuka settled).
       stream = live.settled(stream, started)
     } catch e {
+      if target != requested || connection != endpoint { return }
       // A failed read removes what was shown: a stale transcript under a
       // failure message reads as the current one.
       events = none
