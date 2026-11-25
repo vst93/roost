@@ -74,6 +74,7 @@
   "testHTTPFailed": "HTTP {status} · the hub rejected the test. Check the hub service and retry.",
   "testUnreachable": "cannot reach the hub",
   "saveLabel": "Save",
+  "saveDraftText": "Unsaved changes. Save to apply them.",
   "saveIdleText": "Nothing changed since the last save.",
   "savedText": "Saved. Kept in {file}, and read by roostd too.",
   "saveFailed": "Not saved: {reason}",

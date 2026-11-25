@@ -309,6 +309,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
     _ => false
   }
   state saved = false
+  state edited = false
   state saveError = ""
 
   let file = config.path()
@@ -420,7 +421,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
             text: url
             on change(value) {
               if probing { return }
-              if value != url { url = value; probe = .idle }
+              if value != url { url = value; probe = .idle; saved = false; edited = true; saveError = "" }
             }
             placeholder: "http://127.0.0.1:7799"
             keyboard: .url
@@ -437,7 +438,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
             text: token
             on change(value) {
               if probing { return }
-              if value != token { token = value; probe = .idle }
+              if value != token { token = value; probe = .idle; saved = false; edited = true; saveError = "" }
             }
             secure: true
             width: 100%
@@ -488,7 +489,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
             text: hermesURL
             on change(value) {
               if hermesProbing { return }
-              if value != hermesURL { hermesURL = value; hermesProbe = .idle }
+              if value != hermesURL { hermesURL = value; hermesProbe = .idle; saved = false; edited = true; saveError = "" }
             }
             placeholder: "http://127.0.0.1:9119"
             keyboard: .url
@@ -509,6 +510,9 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
                 hermesAuth = mode
                 hermesProbe = .idle
                 hermesPick = .staged
+                saved = false
+                edited = true
+                saveError = ""
               }
             }
           }
@@ -523,7 +527,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
               text: hermesUser
               on change(value) {
                 if hermesProbing { return }
-                if value != hermesUser { hermesUser = value; hermesProbe = .idle }
+                if value != hermesUser { hermesUser = value; hermesProbe = .idle; saved = false; edited = true; saveError = "" }
               }
               autocapitalize: .off
               autocorrect: .no
@@ -540,7 +544,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
               text: hermesPassword
               on change(value) {
                 if hermesProbing { return }
-                if value != hermesPassword { hermesPassword = value; hermesProbe = .idle }
+                if value != hermesPassword { hermesPassword = value; hermesProbe = .idle; saved = false; edited = true; saveError = "" }
               }
               secure: true
               width: 100%
@@ -557,7 +561,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
               text: hermesToken
               on change(value) {
                 if hermesProbing { return }
-                if value != hermesToken { hermesToken = value; hermesProbe = .idle }
+                if value != hermesToken { hermesToken = value; hermesProbe = .idle; saved = false; edited = true; saveError = "" }
               }
               secure: true
               width: 100%
@@ -687,13 +691,15 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
             try saver(next)
             current = next
             saved = true
+            edited = false
+            hermesPick = .none
           } catch e {
             saved = false
             saveError = e.message
           }
         }
       }
-      Text(if !saveError.isEmpty() { tr.saveFailed(reason: saveError) } else if saved { if @platform == .web { tr.savedTextWeb() } else { tr.savedText(file: file) } } else { tr.saveIdleText() }) {
+      Text(if !saveError.isEmpty() { tr.saveFailed(reason: saveError) } else if saved { if @platform == .web { tr.savedTextWeb() } else { tr.savedText(file: file) } } else if edited { tr.saveDraftText() } else { tr.saveIdleText() }) {
         color: if !saveError.isEmpty() { theme.palette.blocked } else if saved { theme.palette.done } else { theme.palette.text2 }
         lines: 3
         grow: 1
