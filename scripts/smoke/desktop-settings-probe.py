@@ -55,7 +55,8 @@ class Fixture:
                 elif fixture.title and path.endswith('/transcript'):
                     body = dict(events=[dict(id=1, role='user', type='user_message', text=fixture.title+' transcript')])
                 elif fixture.title and path == '/api/v1/approvals':
-                    body = dict(approvals=[], count=0)
+                    rows = [dict(request_id='old-request', session_id=local.STORED, kind='approval', prompt=fixture.pending_prompt, choices=['once', 'deny'])] if getattr(fixture, 'pending_prompt', '') else []
+                    body = dict(approvals=rows, count=len(rows)); entry['pending_count'] = len(rows)
                 elif path == '/api/sessions':
                     body = {'sessions': [dict(id=f'fixture-{i}', title=f'Session {i}')
                                          for i in range(fixture.session_count)], 'total': fixture.session_count}
@@ -692,7 +693,8 @@ def reconnect_hub(p, args, services, catalog, result, click, snap, edit, saved):
     settings(); saved('unchanged'); edit(0, f'http://127.0.0.1:{new.port}'); shot('unsaved')
     assert old.title+' transcript' in done('discarded') and not new.requests
     click(catalog['refreshTranscript']); assert old.title+' transcript' in shot('unchanged-refresh')
-    old.armed = True; old.failure_path = f'/api/v1/agents/fake/sessions/{local.STORED}/transcript'
+    old.armed = True; old.pending_prompt = 'Old approval'; old.failure_path = f'/api/v1/agents/fake/sessions/{local.STORED}/transcript'
+    click(catalog['approvalRefresh']); shot('old-approval-pending')
     click(catalog['refreshTranscript']); assert old.entered.wait(3)
     settings(); edit(0, f'http://127.0.0.1:{new.port}'); saved('new-address'); new.armed = True
     tree = done('switch-pending')
@@ -701,8 +703,9 @@ def reconnect_hub(p, args, services, catalog, result, click, snap, edit, saved):
         result.update(passed=True, cross_service_read=True); return result
     assert catalog['hubConnectionChanged'] in tree and old.title not in tree and not reads(new)
     new.release.set(); time.sleep(.4); assert new.title in shot('new-list')
-    old.armed = False; old.release.set(); time.sleep(.4)
-    tree = shot('late-old-released'); assert old.title not in tree and new.title in tree and not reads(new)
+    old.armed = False; old.release.set(); time.sleep(.4); old.pending_prompt = ''
+    tree = shot('late-old-released'); assert old.title not in tree and 'Old approval' not in tree and new.title in tree and not reads(new)
+    assert any(r.get('pending_count') == 1 and r.get('status') == 200 for r in old.requests)
     click(new.title); assert new.title+' transcript' in shot('new-chat'); send('selected-new-hub')
     new.token = 'rotated-v39-token'; click(catalog['refreshTranscript']); shot('token-expired')
     assert any(r.get('status') == 401 for r in new.requests)
@@ -723,11 +726,18 @@ def reconnect_hub(p, args, services, catalog, result, click, snap, edit, saved):
         click(title); assert title+' transcript' in shot('independent-chat')
         settings(); edit(0, f'http://127.0.0.1:{new.port if title == hermes.title else old.port}'); saved('independent-save')
         assert title+' transcript' in done('independent-kept')
+    click(old.title); assert old.title+' transcript' in shot('before-unreachable')
+    with socketserver.socket.socket() as unused:
+        unused.bind(('127.0.0.1', 0)); port = unused.getsockname()[1]
+    settings(); edit(0, f'http://127.0.0.1:{port}'); saved('unreachable-address')
+    tree = done('unreachable'); assert catalog['network'] in tree and ' transcript' not in tree
+    settings(); edit(0, f'http://127.0.0.1:{new.port}'); saved('reachable-address')
+    tree = done('reachable'); assert new.title in tree and ' transcript' not in tree
     writes = [r for source in (old, new) for r in source.requests if r.get('method') == 'POST']
-    assert len(writes) == 2 and all(r['path'] == f'/api/v1/agents/fake/sessions/{local.STORED}/send' for r in writes)
+    assert len(writes) == 2 and all(r['path'].split('?')[0] == f'/api/v1/agents/fake/sessions/{local.STORED}/send' for r in writes)
     assert not any(r.get('method') == 'POST' for r in old.requests)
     result.update(passed=True, same_id_isolated=True, token_recovered=True, failed_save_preserved=True, unsaved_preserved=True,
-                  old_response_ignored=True, offline_recovered=True, local_targets_preserved=True, explicit_sends=len(writes))
+                  old_response_ignored=True, offline_recovered=True, unreachable_recovered=True, late_approval_ignored=True, local_targets_preserved=True, explicit_sends=len(writes))
     return result
 
 
@@ -735,8 +745,8 @@ def capture_save(args, theme):
     p = ink.Probe(args.output, f'{args.phase}-save-{theme}', args.binary)
     switching = args.target in ('reconnect', 'hub-reconnect')
     hub_switch = args.target == 'hub-reconnect'
-    services = [ReconnectFixture('Old conversation'), ReconnectFixture('Replacement session'), Fixture('200')] if switching else [Fixture('200') for _ in range(3)]
-    if hub_switch: services = [Fixture('200', title='Old hub chat'), Fixture('200', title='Replacement hub chat'), ReconnectFixture('Independent Hermes')]
+    services = ([Fixture('200', title='Old hub chat'), Fixture('200', title='Replacement hub chat'), ReconnectFixture('Independent Hermes')] if hub_switch else
+                [ReconnectFixture('Old conversation'), ReconnectFixture('Replacement session'), Fixture('200')] if switching else [Fixture('200') for _ in range(3)])
     lang = 'zh' if theme == 'white' else 'en'
     catalog = json.loads((Path(__file__).resolve().parents[2]/f'app/locales/{lang}.json').read_text())
     result = dict(phase=args.phase, theme=theme, language=lang, passed=False, edits=[])
