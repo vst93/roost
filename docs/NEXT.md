@@ -6,21 +6,19 @@
 
 ## 下一项
 
-**M294-V37：设置页编辑→保存反馈→再次编辑闭环。**
-
-本轮执行中：功能 `150ccde` 已推送；复用 `desktop-settings-probe.py --target save` 验证原生状态、文件与 Done 请求，证据见 `docs/M294-V37.md`。
-
-- [ ] 保存成功后修改 hub 地址或 token 立即撤下旧 Saved，明确草稿尚未保存；验收为真窗口文字和保存前后隔离配置文件比对；`app/views/settings.asuka`、`scripts/smoke/desktop-settings.py`。
-- [ ] 保存成功后修改 Hermes 地址、当前凭据或认证模式同样清旧成功反馈；验收为 Auto/Token/Account 草稿状态与重新保存后的脱敏文件比对；同上两文件。
-- [ ] 保存失败后编辑连接草稿撤下过期错误，保留输入并允许再保存；验收为可恢复写入失败、原生状态与草稿保留；同上两文件。
-- [ ] 再次保存成功显示最新结果，Done 返回只应用已保存的 hub 配置（本地 Hermes 应用见 M295）；验收为黑白主题编辑→保存→再编辑→Done 的真窗口与真实请求目标，失败不假报成功；`app/views/settings.asuka`、`app/app.asuka`、同上探针。
-
 **M295-V38：设置保存→Done→本地 Hermes 连接即时生效闭环。**
 
 - [ ] 保存新 Hermes 地址后 Done 立即重连本地区，无需重启；验收为双 loopback 地址请求账本与新列表原生文字，未保存退出不切目标；`app/app.asuka`、`scripts/smoke/desktop-settings.py`。
 - [ ] 同地址更换 token 后 Done 用新凭据重新读取，旧 401 可恢复；验收为凭据匹配布尔值与 401→200 请求账本；`app/app.asuka`、`app/localhermes.asuka`、同上探针。
 - [ ] 切换连接后已打开的旧 Hermes 会话/草稿不得被发送到新服务，给出明确返回列表路径；验收为相同 session id 的双服务账本，旧会话无跨目标写入；`app/app.asuka`、`app/sources/sources.asuka`、同上探针。
 - [ ] 新连接结果不被旧连接晚到响应覆盖，herdr 与 hub 保持独立；验收为延迟旧响应→新列表可见、各通道请求账本与黑白真窗口；`app/app.asuka` 的 `LocalSection`、同上探针。
+
+**M296-V39：切换 hub 连接→重新选择会话→安全发送闭环。**
+
+- [ ] 设置保存新 hub 地址后 Done 关闭旧 hub 会话并回到可选列表，避免旧 session id 被带到新服务；验收为双 hub 同 id 场景下无旧目标 transcript/send 跨服务请求；`app/app.asuka`、`app/transcript.asuka`、`scripts/smoke/desktop-settings-probe.py`。
+- [ ] 同地址换 token 也使旧 hub 会话失效，新列表与新选会话使用新凭据；验收为 token 匹配布尔值、401→200 账本和新选会话可发送；`app/app.asuka`、`app/send.asuka`、同上探针。
+- [ ] 未保存或保存失败退出、未变连接的刷新均保留当前 hub 目标；更换 hub 不关闭独立 Hermes/herdr 会话；验收为原生所选会话与各通道请求目标；`app/app.asuka`、`app/transcript.asuka`、同上探针。
+- [ ] 切换期间旧会话晚到的正文/待答状态不进入新目标，新服务不可达时也不恢复旧发送目标；验收为延迟响应、失败后恢复、黑白真窗口与零跨目标写入；`app/transcript.asuka`、`app/send.asuka`、同上探针。
 
 ## ✅ 历史
 
@@ -61,3 +59,5 @@
 - ✅ M292-V35 **产品代码已交付，整体验收未收口**：功能 `d16c39e`，类型用例修正 `f420cd3`；探针 `654802d` / `f4b6cdd` / `e17a604`。Hermes pending 双层防重、焦点保留、401/403/其他 HTTP 状态与中英反馈落地；Linux build 退出 0（265.303 秒）、Go build/vet/test 一次通过、Asuka 170/170、数据库引用 0。父版黑白鼠标 4 请求/键盘累计 7、等待 0px；修改版黑成功前三轮各 1 请求、计数 7→11→13、等待 378px、原生焦点保留。第三次 smoke 同止于键盘恢复 12px 精确比较，停止运行；最后已改用原生状态/账本判据但未实跑，白主题、503/401/403/其他 HTTP 与完整恢复转入 M293 的同屏闭环，不宣称矩阵 PASS。见 M292-V35；后备 M294。
 
 - ✅ M293-V36：功能 `cccea7f`，探针 `14e4bcf` / `13cd2c8`。Hermes 等待锁定地址/凭据/认证模式、请求快照、编辑清本组结果；账号模式禁用 Test 并指向保存后的 CLI 验证，避免隐藏 token 假成功。父版黑白复现可编辑/切模式；第三次修改版黑白 × 200/503 + 401/403/502 六例全部通过，各五请求、每次等待仅一请求、双 endpoint、凭据匹配全真、键盘 focused-visible、账号草稿保留、hub 独立。Linux build 退出 0（265.446 秒）、Go build/vet/test 一次通过、Asuka 170/170、数据库引用 0；M292 未验路径至此收口。前两次探针失败记录保留，未调 OCR。见 M293-V36；下一项 M294，后备 M295。
+
+- ✅ M294-V37：功能 `150ccde`，探针 `321e352`。七个编辑入口清旧保存结果并显示中英未保存提示，保存成功清认证模式待存提示；父版黑白复现残留，首轮修改版黑白各九次字段/模式变更、真实写入失败/清错/恢复、0600 文件比对与 Done 仅用已保存 hub 全部通过，矩阵四例 PASS。Linux build 退出 0（261.329 秒）、Go build/vet/test 一次通过、Asuka 170/170、数据库引用 0；见 M294-V37。下一项 M295，后备 M296。
