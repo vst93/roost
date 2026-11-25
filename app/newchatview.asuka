@@ -292,6 +292,7 @@ fn channels() -> [AgentInfo] = [
 ]
 
 test "the form starts on the hub's primary and sends what was typed" {
+  hubCreations = []
   var asked: [string] = []
   let app = mount(NewChatForm(channels(), Connection(url: "http://127.0.0.1:1", token: "t"), "hermes") {
     starter: (_, agent, where, text, _) => {
@@ -314,6 +315,7 @@ test "the form starts on the hub's primary and sends what was typed" {
 }
 
 test "a channel that cannot start one gets the sentence and no fields" {
+  hubCreations = []
   let app = mount(NewChatForm([AgentInfo(name: "herdr", new: false)], Connection(url: "http://127.0.0.1:1", token: "t"), "herdr") {
     starter: (_, _, _, _, _) => newchat.Created(id: "never", events: 0)
   })
@@ -324,34 +326,53 @@ test "a channel that cannot start one gets the sentence and no fields" {
   app.expectNo(tr.newChatStart())
 }
 
-test "a channel that went away falls back to the primary rather than a dead press" {
-  var asked: [string] = []
-  let app = mount(NewChatForm(channels(), Connection(url: "http://127.0.0.1:1", token: "t"), "hermes") {
-    starter: (_, agent, _, _, _) => {
-      asked.push(agent)
-      return newchat.Created(id: "ses-2", events: 0)
+component SwitchingHubCreation(starter: async fn(Connection, string, string, string, int) throws -> newchat.Created) {
+  state token = "A"
+  state visible = true
+  HubCreationOperations {}
+  Button("Switch identity") { on press { token = if token == "A" { "B" } else { "A" }; hubCreationNavigation = hubCreationNavigation + 1 } }
+  Button("Toggle form") { on press { visible = !visible; hubCreationNavigation = hubCreationNavigation + 1 } }
+  if visible {
+    NewChatForm(channels(), Connection(url: "http://127.0.0.1:1", token: token), "hermes") {
+      windowManaged: true; starter: starter
     }
-  })
-  await app.idle()
-  app.type("hello", into: tr.newChatDraft())
-  app.tap(tr.newChatStart())
-  await app.idle()
-  // `hermes` is the primary and can start one, so that is where it went.
-  expect(asked == ["hermes"])
+  }
 }
-
-test "a refused start keeps the draft and prints the hub's sentence" {
-  let app = mount(NewChatForm(channels(), Connection(url: "http://127.0.0.1:1", token: "t"), "hermes") {
-    starter: (_, _, _, _, _) => throw Error(tr.newChatFailed(reason: "503 · the agent is not running"))
-  })
+test "hub creation survives removal and keeps success and failures with the original identity" {
+  hubCreations = []
+  var calls: [string] = []
+  var refuse = false
+  let app = mount(SwitchingHubCreation((c, agent, where, text, _) => {
+    calls.push("{c.token}|{agent}|{where}|{text}")
+    await sleep(100ms)
+    if refuse { throw Error("ORIGINAL_REFUSAL") }
+    return newchat.Created(id: "same-id")
+  }))
+  let a = Connection(url: "http://127.0.0.1:1", token: "A")
+  let b = Connection(url: a.url, token: "B")
+  app.type("/tmp/project", into: tr.newChatWhere()); app.type("first", into: tr.newChatDraft())
+  app.tap(tr.newChatStart()); app.tap(tr.newChatStart())
+  await sleep(10ms)
+  app.tap("Switch identity"); app.type("B draft", into: tr.newChatDraft()); app.tap("Toggle form")
   await app.idle()
-  app.type("keep me", into: tr.newChatDraft())
-  app.tap(tr.newChatStart())
-  await app.idle()
-  app.expect(tr.newChatFailed(reason: "503 · the agent is not running"))
+  expect(calls == ["A|hermes|/tmp/project|first"])
+  expect(hubCreationFor(a).target.token == "A" && !hubCreationFor(a).sending)
+  expect(hubCreationFor(b).draft == "B draft" && hubCreationFor(b).status == "")
+  app.tap("Switch identity"); app.tap("Toggle form"); await app.idle()
+  app.expect(tr.localCreatedOpen())
+  refuse = true
+  app.type("retry me", into: tr.newChatDraft()); app.tap(tr.newChatStart())
+  await sleep(10ms)
+  app.tap("Toggle form"); await app.idle(); app.tap("Toggle form"); await app.idle()
+  app.expect("ORIGINAL_REFUSAL")
+  expect(hubCreationFor(a).draft == "retry me" && hubCreationFor(a).where == "/tmp/project")
+  expect(hubCreationFor(a).picked == "hermes" && calls.count() == 2)
+  refuse = false; app.tap(tr.newChatStart()); await app.idle()
+  expect(calls.count() == 3 && hubCreationFor(a).draft == "")
 }
 
 test "the created conversation is handed to the pane, with the channel it started on" {
+  hubCreations = []
   var opened: [SessionTarget] = []
   let app = mount(NewChatForm(channels(), Connection(url: "http://127.0.0.1:1", token: "t"), "hermes") {
     starter: (_, _, _, _, _) => newchat.Created(id: "ses-9", events: 0)
@@ -370,4 +391,7 @@ test "the created conversation is handed to the pane, with the channel it starte
   // so a pane that opened with "" would say "Untitled session" about a
   // conversation the list beside it names.
   expect(opened[0].title == "go")
+  expect(opened[0].source == "hub")
+  expect(opened[0].endpoint == "http://127.0.0.1:1")
+  expect(opened[0].token == "t")
 }
