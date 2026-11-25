@@ -251,8 +251,8 @@ def capture(args, phase, binary, theme):
             click(('TextField', index)); ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
             ink.run(['xdotool', 'type', '--clearmodifiers', '--delay', '1', text] if text else ['xdotool', 'key', 'BackSpace'], env=p.env); snap('edited')
         def switch(service):
-            click('Settings'); snap('settings'); edit(2, f'http://127.0.0.1:{service.port}'); edit(3, service.token)
-            click('Save'); snap('saved'); click('Done'); snap('switched-'+service.name)
+            click('Settings'); p.test_label = 'Save'; snap('settings'); edit(2, f'http://127.0.0.1:{service.port}'); edit(3, service.token)
+            click('Save'); snap('saved'); click('Done'); p.test_label = 'Settings'; snap('switched-'+service.name)
         def count(service, method): return sum(f.get('method') == method for f in service.frames)
         def reads(service): return sum(path.endswith('/messages') for path in service.reads)
         edit(1, WHERE); edit(2, FIRST); click('Start'); snap('pending'); assert a.entered.wait(5)
