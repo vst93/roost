@@ -402,6 +402,7 @@ struct ConversationInput {
   waiting: [string] = []
   queuePreview: int = -1
   queueFailed: bool = false
+  queueError: string = ""
   replyFailed: bool = false
   replyText: string = ""
   replyOriginal: string = ""
@@ -471,9 +472,14 @@ component ConversationOperation(owner: SessionTarget) {
     let text = request.text
     var next = request
     do {
-      if request.retrying {
+      if request.retrying || queued {
         let allowed = try await request.checkReply(endpoint, requested)
         if !allowed { throw Error(tr.sendUnsupported()) }
+      }
+      if queued {
+        next = inputFor(requested)
+        next.status = tr.queuedSending()
+        saveInput(next)
       }
       let code = try await request.sender(endpoint, requested, text, 180000)
       next = inputFor(requested)
@@ -481,6 +487,7 @@ component ConversationOperation(owner: SessionTarget) {
         next.waiting = queue.drop(next.waiting)
         next.queuePreview = next.queuePreview - 1
         next.queueFailed = false
+        next.queueError = ""
       }
       else {
         if next.draft == original { next.draft = "" }
@@ -497,9 +504,12 @@ component ConversationOperation(owner: SessionTarget) {
       return
     } catch e {
       next = inputFor(requested)
-      if queued { next.queueFailed = true }
-      if queue.busyRefusal(e.message) {
-        if !queued {
+      if queued {
+        next.queueFailed = true
+        next.queueError = e.message
+        next.status = ""
+        next.ok = false
+      } else if queue.busyRefusal(e.message) {
           next.replyFailed = false
           next.replyText = ""
           next.replyOriginal = ""
@@ -508,13 +518,6 @@ component ConversationOperation(owner: SessionTarget) {
           if next.draft == original { next.draft = "" }
           next.status = tr.queuedAdded(count: "{next.waiting.count()}")
           next.ok = true
-        } else {
-          next.status = tr.queuedHeld(reason: e.message)
-          next.ok = false
-        }
-      } else if queued {
-        next.status = tr.sendFailed(reason: e.message)
-        next.ok = false
       } else {
         next.replyFailed = true
         next.replyError = e.message
@@ -688,7 +691,8 @@ component Composer(target: SessionTarget) {
       next.replyError = ""
     }
     next.sender = sender
-    next.status = if queued { tr.queuedSending() } else { "" }
+    next.checkReply = retryCheck
+    next.status = if queued { tr.queuedChecking() } else { "" }
     saveInput(next)
   }
 
@@ -755,7 +759,7 @@ component Composer(target: SessionTarget) {
       if next.queuePreview == index { next.queuePreview = -1 }
       else if next.queuePreview > index { next.queuePreview = next.queuePreview - 1 }
     }
-    if !locked && index <= 0 { next.queueFailed = false }
+    if !locked && index <= 0 { next.queueFailed = false; next.queueError = "" }
     if !next.sending && !next.queueFailed { next.status = "" }
     saveInput(next)
   }
@@ -900,6 +904,17 @@ component Composer(target: SessionTarget) {
           textTint: theme.palette.text
           disabled: sending && input.queued && waiting.count() == 1
           on press { cancelWaiting(-1) }
+        }
+        if !input.queueError.isEmpty() {
+          Scroll {
+            width: 100%
+            maxHeight: 96
+            Selectable {
+              width: 100%
+              Text(input.queueError) { font: theme.uiFont(); color: theme.palette.blocked }
+            }
+          }
+          Text(tr.queuedRetryHint()) { font: theme.uiFont(); color: theme.palette.text2 }
         }
         Scroll {
           width: 100%

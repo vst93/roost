@@ -97,6 +97,8 @@
   "queuedAdded": "queued · {count} waiting for this turn to end",
   "queuedHeld": "still queued: {reason} — Send it now retries it",
   "queuedSending": "sending the queued message…",
+  "queuedChecking": "checking whether this source can send…",
+  "queuedRetryHint": "The first message stays queued. Send it now checks permission again and retries only that message. If the connection was lost, check the conversation first to avoid sending twice.",
   "queuedSendNow": "Send it now",
   "queuedClear": "Clear unsent",
   "queuedExpand": "Full message",
