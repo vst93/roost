@@ -1164,8 +1164,9 @@ test "mounted transcript scroll issues native moves after loading and remount" {
 
 test "reading search keeps unseen messages until explicitly returning to latest" {
   var rows = findFixture()
+  var failed = false
   let app = mount(TranscriptPane(Connection(url: "", token: ""), SessionTarget(id: "reading", agent: "fake", title: "Reading")) {
-    loader: (_, _) => rows
+    loader: (_, _) => { if failed { throw Error("503") }; return rows }
     capabilities: (_) => [AgentInfo(name: "fake", primary: true, send: false)]
   })
   await app.idle()
@@ -1185,4 +1186,10 @@ test "reading search keeps unseen messages until explicitly returning to latest"
   app.expect(tr.findNothing()); app.expect(tr.newMessages(count: "1"))
   app.tap(tr.newMessages(count: "1")); await app.idle()
   app.expect("another unmatched paragraph"); app.expectNo(tr.findNothing())
+  app.type("absent", into: tr.findInChat()); await app.idle()
+  failed = true; app.tap(tr.refreshTranscript()); await app.idle()
+  app.expect(tr.failedTranscript()); app.expectNo("another unmatched paragraph")
+  failed = false; app.tap(tr.refreshTranscript()); await app.idle()
+  app.expect("another unmatched paragraph"); app.expectNo(tr.findNothing())
+  app.expectNo(tr.returnToLatest()); app.expectNo(tr.newMessages(count: "1"))
 }
