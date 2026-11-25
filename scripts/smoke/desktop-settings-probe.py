@@ -52,7 +52,7 @@ class Fixture:
                 if path == '/healthz':
                     body = {'ok': True}
                 elif path == '/api/v1/agents':
-                    body = {'agents': [dict(name=n, send=True, terminal=True, keys=getattr(fixture, 'keys', True)) for n in ('fake', 'other')] if getattr(fixture, 'terminal', False) else [dict(name='fake', send=True, interrupt=fixture.conversations)] if fixture.title else []}
+                    body = {'agents': [dict(name=n, send=True, terminal=True, keys=getattr(fixture, 'keys', True)) for n in ('fake', 'other')] if getattr(fixture, 'terminal', False) else [dict(name='fake', send=getattr(fixture, 'send_allowed', True), interrupt=fixture.conversations)] if fixture.title else []}
                     if getattr(fixture, 'inline', False): body = {'agents': [dict(name=n, send=True, interrupt=True, search=True) for n in ('fake', 'other')]}
                     if getattr(fixture, 'creation', False): body = {'agents': [dict(name=n, primary=n == 'fake', send=True, new=True, search=True) for n in ('fake', 'other')]}
                 elif path.endswith('/search'):
@@ -116,12 +116,16 @@ class Fixture:
                 if gate: gate[0].set(); gate[1].wait(30)
                 status = (503 if body.get('text') == 'FAIL_A' else 502 if body.get('text') == 'QUEUE_A' and fixture.busy else 200) if matched else 401
                 if getattr(fixture, 'queue_mode', False): status = (502 if fixture.busy else fixture.send_status) if matched else 401
+                if getattr(fixture, 'reply_mode', False): status = fixture.send_status
                 if self.path.endswith('/keys'): status = getattr(fixture, 'key_status', 200)
                 if '/approvals/' in self.path:
                     status = getattr(fixture, 'answer_status', 200)
                     if status == 404: fixture.pending_rows = []
                 entry['status'] = status
                 data = json.dumps({'error': {'message': 'a turn is already running'}} if status == 502 else ({'screen': {'text': getattr(fixture, 'key_screen', 'KEYS_A'), 'lines': 200}} if status == 200 else {'error': {'message': 'workspace mismatch'}}) if self.path.endswith('/keys') else {}).encode()
+                if getattr(fixture, 'reply_mode', False) and status != 200:
+                    if status == 0: self.connection.shutdown(2); self.connection.close(); entry['network_failure'] = True; return
+                    data = json.dumps({'error': {'message': 'REPLY_ORIGINAL_REFUSAL'}}).encode()
                 if '/approvals/' in self.path and status != 200: data = json.dumps({'error': {'message': 'Original refusal'}}).encode()
                 if getattr(fixture, 'creation', False) and self.path.split('?')[0].endswith('/sessions'):
                     status = getattr(fixture, 'create_status', 201) if matched else 401
@@ -467,7 +471,7 @@ def capture_hermes(args, theme, outcome):
         p.env.update(ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
         if args.target == 'terminal-read': p.env['LD_PRELOAD'] = str(args.output/'meter.so')
         if switching: p.env['HERDR_SOCKET_PATH'] = str(args.output/(p.label+'-herdr.sock'))
-        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x2100x24' if args.target in ('conversation', 'terminal', 'terminal-read', 'queue') else '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
+        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x2100x24' if args.target in ('conversation', 'terminal', 'terminal-read', 'queue', 'reply') else '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
         time.sleep(1)
         p.start(['openbox'], 'openbox')
         time.sleep(.5)
@@ -895,6 +899,67 @@ def conversation_switch(p, args, services, catalog, result, click, snap, edit, s
     result.update(passed=True, checks=checks); return result
 
 
+def reply_switch(p, args, services, tr, result, click, snap, edit_settings, saved):
+    hub, replacement, _, _ = services
+    hub.reply_mode, hub.send_status, hub.busy = True, 503, False
+    replacement.token = 'isolated-v55-b'
+    after = args.phase == 'after'
+    def shot(name, draft=None):
+        p.composer_inputs = draft is not None; p.expected_fields = [] if draft is None else ['', draft]
+        state = snap(name)
+        if draft is not None: assert state['draft_matches'][-1:] == [True], state
+        return Path(state['tree']).read_text()
+    def enter(value):
+        tree = shot('input'); click(('TextField', tree.count('TextField ')-1))
+        ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
+        ink.run(['xdotool', 'type', '--clearmodifiers', value], env=p.env); shot('edited', value)
+    def writes(): return [r for r in hub.requests if r.get('method') == 'POST']
+    def connect(service, name):
+        click(tr['settingsTitle']); p.test_label = tr['saveLabel']; shot('settings')
+        doc = json.loads((p.config/'roost/settings.json').read_text())
+        p.expected_fields = [doc['hub']['url'], doc['hub']['token'], doc['hermes']['url'], doc['hermes']['token']]
+        edit_settings(0, f'http://127.0.0.1:{service.port}'); edit_settings(1, service.token); saved(name)
+        click(tr['done']); p.test_label = tr['settingsTitle']; shot(name+'-done'); click(service.title); shot(name+'-opened')
+    click(hub.title); shot('opened'); enter('REQUEST_A')
+    hub.write_gate = (threading.Event(), threading.Event()); gate = hub.write_gate
+    click(tr['sendLabel']); assert gate[0].wait(5); enter('DRAFT_B'); tree = shot('pending', 'DRAFT_B')
+    assert (tr['replyRequestPending'] in tree and 'REQUEST_A' in tree) == after
+    gate[1].set(); time.sleep(.4); hub.write_gate = None; tree = shot('failed')
+    assert '503' in tree; enter('DRAFT_C'); tree = shot('edited-failure', 'DRAFT_C')
+    assert ('503' in tree) == after
+    if not after:
+        result.update(passed=True, missing_snapshot=True, editing_erased_failure=True); return result
+    assert 'REQUEST_A' in tree and 'REPLY_ORIGINAL_REFUSAL' in tree
+    wid = ink.run(['xdotool', 'search', '--onlyvisible', '--name', '^roost$'], env=p.env).stdout.split()[0]
+    ink.run(['xdotool', 'windowsize', wid, '1280', '900'], env=p.env); tree = shot('laptop-failure', 'DRAFT_C')
+    assert native_rect(p, tree, tr['replyDiscard'])[3] < 900
+    ink.run(['xdotool', 'key', 'Return'], env=p.env); click(tr['sendLabel']); shot('blocked'); assert len(writes()) == 1
+    click(tr['settingsTitle']); ink.run(['xdotool', 'windowsize', wid, '1280', '2000'], env=p.env)
+    p.test_label = tr['saveLabel']; shot('close-body'); click(tr['done']); p.test_label = tr['settingsTitle']; tree = shot('reopened')
+    assert 'REPLY_ORIGINAL_REFUSAL' in tree
+    connect(replacement, 'source-b'); enter('SOURCE_B_DRAFT'); assert tr['replyRequestFailed'] not in shot('b-clean')
+    connect(hub, 'source-a'); tree = shot('restored', 'DRAFT_C'); assert 'REQUEST_A' in tree and 'REPLY_ORIGINAL_REFUSAL' in tree
+    hub.send_allowed = False; click(tr['replyRetry']); tree = shot('revoked', 'DRAFT_C')
+    assert tr['sendUnsupported'] in tree and 'REQUEST_A' in tree and len(writes()) == 1
+    hub.send_allowed, hub.send_status = True, 200
+    hub.write_gate = (threading.Event(), threading.Event()); gate = hub.write_gate
+    x,y,r,b = native_rect(p, tree, tr['replyRetry'])
+    ink.run(['xdotool', 'mousemove', str((x+r)//2), str((y+b)//2), 'click', '--repeat', '3', '--delay', '70', '1'], env=p.env)
+    assert gate[0].wait(5); tree = shot('retry-pending', 'DRAFT_C'); assert 'REQUEST_A' in tree and len(writes()) == 2
+    gate[1].set(); time.sleep(.4); hub.write_gate = None; tree = shot('success', 'DRAFT_C')
+    assert tr['replyRequestFailed'] not in tree and tr['replyRequestPending'] not in tree
+    hub.send_status = 0; click(tr['sendLabel']); tree = shot('disconnect', 'DRAFT_C'); assert tr['replyRequestFailed'] in tree
+    enter('KEEP_DRAFT'); click(tr['replyDiscard']); tree = shot('discarded', 'KEEP_DRAFT')
+    assert tr['replyRequestFailed'] not in tree and len(writes()) == 3
+    connect(replacement, 'b-preserved'); shot('b-preserved', 'SOURCE_B_DRAFT')
+    assert not any(r.get('method') == 'POST' for r in replacement.requests)
+    assert [r['text'] for r in writes()] == ['REQUEST_A', 'REQUEST_A', 'DRAFT_C']
+    assert all(r['credential_matches'] and '/agents/fake/sessions/'+local.STORED+'/send' in r['path'] for r in writes())
+    result.update(passed=True, writes=writes(), capability_refusal=True, draft_preserved=True, source_recovery=True)
+    print('REPLY_'+result['theme']+'=PASS writes='+str(len(writes())), flush=True)
+    return result
+
+
 def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     hub, replacement, _, _ = services
     hub.queue_mode, hub.send_status = True, 200
@@ -1127,11 +1192,11 @@ def terminal_read(p, args, services, tr, result, click, snap, edit, saved):
 
 def capture_save(args, theme):
     p = ink.Probe(args.output, f'{args.phase}-save-{theme}', args.binary)
-    switching = args.target in ('reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue')
-    hub_switch = args.target in ('hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue')
+    switching = args.target in ('reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply')
+    hub_switch = args.target in ('hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply')
     services = ([Fixture('200', title='Old hub chat'), Fixture('200', title='Replacement hub chat'), ReconnectFixture('Independent Hermes')] if hub_switch else
                 [ReconnectFixture('Old conversation'), ReconnectFixture('Replacement session'), Fixture('200')] if switching else [Fixture('200') for _ in range(3)])
-    if args.target in ('conversation', 'terminal', 'terminal-read', 'queue'): services[0].conversations = True
+    if args.target in ('conversation', 'terminal', 'terminal-read', 'queue', 'reply'): services[0].conversations = True
     if args.target in ('terminal', 'terminal-read'): services[0].terminal = True
     lang = 'zh' if theme == 'white' else 'en'
     catalog = json.loads((Path(__file__).resolve().parents[2]/f'app/locales/{lang}.json').read_text())
@@ -1154,11 +1219,11 @@ def capture_save(args, theme):
                      ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
         if args.target == 'terminal-read': p.env['LD_PRELOAD'] = str(args.output/'meter.so')
         if switching: p.env['HERDR_SOCKET_PATH'] = str(args.output/(p.label+'-herdr.sock'))
-        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x2100x24' if args.target in ('conversation', 'terminal', 'terminal-read', 'queue') else '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
+        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x2100x24' if args.target in ('conversation', 'terminal', 'terminal-read', 'queue', 'reply') else '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
         time.sleep(1); p.start(['openbox'], 'openbox'); time.sleep(.5)
         proc = p.start([str(args.binary)], 'window')
         wid = p.wait_window(proc, args.output/(p.label+'-window.log'))
-        ink.run(['xdotool', 'windowsize', wid, '1280', '2000' if args.target in ('conversation', 'terminal', 'terminal-read', 'queue') else '1500'], env=p.env); time.sleep(.4)
+        ink.run(['xdotool', 'windowsize', wid, '1280', '2000' if args.target in ('conversation', 'terminal', 'terminal-read', 'queue', 'reply') else '1500'], env=p.env); time.sleep(.4)
         p.test_label = catalog['settingsTitle']
         _, tree = native_frame(p, 'boot')
         w, h = map(int, re.search(r'\[0,0 (\d+)x(\d+)\]', tree).groups())
@@ -1185,6 +1250,8 @@ def capture_save(args, theme):
             assert [actual['hub'].get(k, '') for k in ('url', 'token')]+[actual['hermes'].get(k, '') for k in keys] == expected, 'saved draft mismatch'
             assert cfg.stat().st_mode & 0o777 == 0o600
             return cfg.read_bytes()
+        if args.target == 'reply':
+            return reply_switch(p, args, services, catalog, result, click, snap, edit, saved)
         if args.target == 'queue':
             return queue_switch(p, args, services, catalog, result, click, snap, edit, saved)
         if args.target == 'terminal-read':
@@ -1263,7 +1330,7 @@ def main():
     parser.add_argument('--binary', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--before', type=Path)
-    parser.add_argument('--target', choices=['hub', 'hermes', 'save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue'], default='hub')
+    parser.add_argument('--target', choices=['hub', 'hermes', 'save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply'], default='hub')
     args = parser.parse_args()
     args.binary = args.binary.resolve()
     if args.phase != 'both':
@@ -1291,16 +1358,16 @@ def main():
                     time.sleep(.5)
                 else:
                     raise AssertionError('after build did not pass within 660 seconds')
-            for theme in (('black', 'white', 'gray') if args.target in ('queue', 'terminal-read', 'terminal') and phase == 'after' else ('black', 'white')):
-                for outcome in (('200',) if phase == 'before' or args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue') else ('200', '503')):
+            for theme in (('black', 'white', 'gray') if args.target in ('queue', 'terminal-read', 'terminal', 'reply') and phase == 'after' else ('black', 'white')):
+                for outcome in (('200',) if phase == 'before' or args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply') else ('200', '503')):
                     try:
-                        rows.append(capture_save(args, theme) if args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue') else capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))
+                        rows.append(capture_save(args, theme) if args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply') else capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))
                     except Exception as error:
                         if args.target != 'conversation': raise
                         import traceback
                         traceback.print_exc()
                         rows.append(dict(phase=phase, theme=theme, passed=False, error=str(error)))
-            if phase == 'after' and args.target not in ('save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue'):
+            if phase == 'after' and args.target not in ('save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply'):
                 if args.target == 'hermes':
                     rows.append(capture_hermes(args, 'black', '401'))
                     rows.append(capture_hermes(args, 'white', '502'))
