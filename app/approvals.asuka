@@ -27,6 +27,18 @@ import ./icons
 import ./net
 import ./theme
 
+struct ApprovalErrorBody { error: ApprovalErrorMessage? = none }
+struct ApprovalErrorMessage { message: string = "" }
+fn approvalRefusal(response: net.Response, fallback: string) -> string {
+  do {
+    let body = try json.decode<ApprovalErrorBody>(response.body)
+    if let error = body.error {
+      if !error.message.isEmpty() { return "{response.status} · {error.message}" }
+    }
+  } catch {}
+  return fallback
+}
+
 /// One answer, over the hub. Injected into the panel so the tests drive it
 /// without a network (`asuka test`'s host has none, docs/ASUKA-V2.md §3).
 pub async fn answer(connection: Connection, id: string, choice: string) throws -> int {
@@ -48,11 +60,11 @@ pub async fn answer(connection: Connection, id: string, choice: string) throws -
     throw Error(tr.network())
   }
   if response.status == 200 { return 200 }
-  if response.status == 401 { throw Error(tr.unauthorized()) }
-  if response.status == 404 { throw Error(tr.approvalFailed(reason: "404 · this request is no longer waiting")) }
-  if response.status == 501 { throw Error(tr.approvalForbidden()) }
-  if response.status == 503 { throw Error(tr.unavailable()) }
-  throw Error(tr.approvalFailed(reason: "{response.status}"))
+  if response.status == 401 { throw Error(approvalRefusal(response, tr.unauthorized())) }
+  if response.status == 404 { throw Error(approvalRefusal(response, tr.approvalFailed(reason: "404 · this request is no longer waiting"))) }
+  if response.status == 501 { throw Error(approvalRefusal(response, tr.approvalForbidden())) }
+  if response.status == 503 { throw Error(approvalRefusal(response, tr.unavailable())) }
+  throw Error(approvalRefusal(response, tr.approvalFailed(reason: "{response.status}")))
 }
 
 /// One clarify answer, over the hub: `{"answers": {qid: text}}`. Injected for
@@ -73,11 +85,11 @@ pub async fn replyClarify(connection: Connection, id: string, answers: string) t
     throw Error(tr.network())
   }
   if response.status == 200 { return 200 }
-  if response.status == 401 { throw Error(tr.unauthorized()) }
-  if response.status == 404 { throw Error(tr.clarifyFailed(reason: "404 · this question is no longer waiting")) }
-  if response.status == 501 { throw Error(tr.approvalForbidden()) }
-  if response.status == 503 { throw Error(tr.unavailable()) }
-  throw Error(tr.clarifyFailed(reason: "{response.status}"))
+  if response.status == 401 { throw Error(approvalRefusal(response, tr.unauthorized())) }
+  if response.status == 404 { throw Error(approvalRefusal(response, tr.clarifyFailed(reason: "404 · this question is no longer waiting"))) }
+  if response.status == 501 { throw Error(approvalRefusal(response, tr.approvalForbidden())) }
+  if response.status == 503 { throw Error(approvalRefusal(response, tr.unavailable())) }
+  throw Error(approvalRefusal(response, tr.clarifyFailed(reason: "{response.status}")))
 }
 
 /// One value answer, over the hub: `{"value": "…"}` — the shape a sudo or
@@ -104,11 +116,11 @@ pub async fn replyValue(connection: Connection, id: string, text: string) throws
     throw Error(tr.network())
   }
   if response.status == 200 { return 200 }
-  if response.status == 401 { throw Error(tr.unauthorized()) }
-  if response.status == 404 { throw Error(tr.approvalFailed(reason: "404 · this request is no longer waiting")) }
-  if response.status == 501 { throw Error(tr.approvalForbidden()) }
-  if response.status == 503 { throw Error(tr.unavailable()) }
-  throw Error(tr.approvalFailed(reason: "{response.status}"))
+  if response.status == 401 { throw Error(approvalRefusal(response, tr.unauthorized())) }
+  if response.status == 404 { throw Error(approvalRefusal(response, tr.approvalFailed(reason: "404 · this request is no longer waiting"))) }
+  if response.status == 501 { throw Error(approvalRefusal(response, tr.approvalForbidden())) }
+  if response.status == 503 { throw Error(approvalRefusal(response, tr.unavailable())) }
+  throw Error(approvalRefusal(response, tr.approvalFailed(reason: "{response.status}")))
 }
 
 /// One pending request, read over the hub. 501 is not an error here: it is the
@@ -150,6 +162,31 @@ struct PendingAnswer {
 }
 state pendingAnswers: [PendingAnswer] = []
 fn answerKey(owner: SessionTarget, id: string) -> string = json.encode(owner) + id
+// Both answer surfaces use the service's complete request, including qids.
+// A new local turn may reuse even that identity, so its arrival advances an epoch.
+struct AnswerGeneration { key: string; version: int = 0 }
+state answerGenerations: [AnswerGeneration] = []
+fn requestAnswerBase(owner: SessionTarget, request: approve.Request) -> string {
+  var target = owner
+  target.title = ""
+  return answerKey(target, request.request_id) + json.encode(request)
+}
+fn requestAnswerKey(owner: SessionTarget, request: approve.Request) -> string {
+  let base = requestAnswerBase(owner, request)
+  for item in answerGenerations { if item.key == base { return base + "#{item.version}" } }
+  return base + "#0"
+}
+fn nextAnswerGeneration(owner: SessionTarget, request: approve.Request) {
+  let base = requestAnswerBase(owner, request)
+  var items: [AnswerGeneration] = []
+  var version = 1
+  for item in answerGenerations {
+    if item.key == base { version = item.version + 1 }
+    else { items.push(item) }
+  }
+  items.push(AnswerGeneration(key: base, version: version))
+  answerGenerations = items
+}
 fn answerState(key: string) -> PendingAnswer {
   for item in pendingAnswers { if item.key == key { return item } }
   return PendingAnswer(key: key)
@@ -447,8 +484,7 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
   event answered()
   prop owner: SessionTarget = conversationTarget(connection, SessionTarget(id: request.session_id, agent: "", title: ""))
   prop windowManaged: bool = false
-  prop operationSuffix: string = ""
-  let operationKey = answerKey(owner, request.request_id) + operationSuffix
+  let operationKey = requestAnswerKey(owner, request)
   if !windowManaged { AnswerOperation(operationKey) }
   let operation = answerState(operationKey)
   let progress = approve.Progress(sending: if operation.sending { operation.label } else { "" },
@@ -522,6 +558,7 @@ component ApprovalCard(connection: Connection, request: approve.Request) {
 /// only this conversation's requests, and offers a re-check (the feed's
 /// `blocked` line asks for one too).
 component ApprovalPanel(connection: Connection, session: string) {
+  prop owner: SessionTarget = conversationTarget(connection, SessionTarget(id: session, agent: "", title: ""))
   prop windowManaged: bool = false
   if !windowManaged { AnswerOperations {} }
   prop lister: async fn(Connection) throws -> [approve.Request] = pending
@@ -605,8 +642,9 @@ component ApprovalPanel(connection: Connection, session: string) {
     // Scroll has `grow: 1`; a two-question clarify then leaves the conversation
     // two rows tall, which is the right trade — the card is what the person has
     // to act on, and it fits.
-    for r in list key answerKey(conversationTarget(connection, SessionTarget(id: session, agent: "", title: "")), r.request_id) {
+    for r in list key requestAnswerKey(owner, r) {
       ApprovalCard(connection, r) {
+        owner: owner
         windowManaged: true
         answerer: answerer
         clarifier: clarifier

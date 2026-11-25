@@ -35,6 +35,7 @@ state localAskOwner = SessionTarget(id: "", agent: "", title: "")
 /// (app/send.asuka wires it), so the card is on screen while the agent waits
 /// rather than after the turn has already timed out.
 pub fn askBegin(r: approve.Request, owner: SessionTarget = SessionTarget(id: "", agent: "", title: "")) {
+  nextAnswerGeneration(owner, r)
   localAskGeneration = localAskGeneration + 1
   localAskOwner = owner
   localAsk = r
@@ -105,7 +106,6 @@ component LocalAskPanel(owner: SessionTarget) {
       for generation in [localAskGeneration] key generation {
         ApprovalCard(Connection(url: owner.endpoint, token: owner.token), live) {
           owner: owner
-          operationSuffix: "local:{generation}"
           windowManaged: true
           answerer: (_, id, label) => try await askChoice(id, label, generation)
           clarifier: (_, id, body) => try await askAnswers(id, body, generation)

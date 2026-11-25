@@ -579,7 +579,7 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         // another conversation is a button that answers the wrong agent.
         LocalAskPanel(owner) {}
         if target.source.isEmpty() || target.source == "hub" {
-          ApprovalPanel(connection, target.id) { version: approvalReads; windowManaged: true }
+          ApprovalPanel(connection, target.id) { owner: conversationTarget(connection, target); version: approvalReads; windowManaged: true }
         }
         Row {
           width: 100%

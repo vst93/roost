@@ -232,6 +232,8 @@ component ChannelBar(channels: [Channel], filter: string) {
 component SessionList(rows: [Session], channels: [Channel], requests: [approve.Request] = [],
                      connection: Connection = Connection(url: "", token: ""),
                      openId: string = "") {
+  prop windowManaged: bool = false
+  if !windowManaged { AnswerOperations {} }
   // The conversation on the right, so the row for it can say so. The list is
   // always on screen beside the transcript (M217-R12), which made this the whole
   // point: two panes and nothing on the left telling you which row the pane on
@@ -319,6 +321,7 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
                      ask: askId(requests, s.id), prompt: askPrompt(requests, s.id),
                      labels: rowTap(requests, s.id).labels, pick: rowTap(requests, s.id).qid,
                      connection: connection) {
+            request: askFor(requests, s.id) ?? approve.Request()
             chosen: !openId.isEmpty() && openId == s.id
             post: post
             reply: reply
@@ -486,43 +489,39 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
   // The answer landed: the parent re-reads the hub's pending map, and this row
   // stops claiming a request that is no longer there.
   event answered()
-  // The label in flight, "" when none is. Two presses of one button are one
-  // answer, and a press while the first is on the wire is the same answer twice.
-  state sending = ""
-  state failed = ""
+  prop owner: SessionTarget = conversationTarget(connection, SessionTarget(id: s.id, agent: s.agent, title: ""))
+  prop request: approve.Request = approve.Request(request_id: ask, session_id: s.id, prompt: prompt)
+  prop localEndpoint: sources.Source? = none
+  prop localResponder: async fn(sources.Source, string, string) throws -> int = localAnswer
+  let operationKey = requestAnswerKey(owner, request)
+  let operation = answerState(operationKey)
+  let sending = if operation.sending { operation.label } else { "" }
+  let failed = operation.problem
+  effect(operation.done, operation.problem) {
+    if operation.done || !operation.problem.isEmpty() { emit answered() }
+  }
 
-  // "Answer in a tap" (docs/POSITIONING.md §1, the third item of the axis): the
-  // row that needs a person carries the service's own labels, so answering does
-  // not require opening the conversation first. What may be pressed is not
-  // decided here — `tapLabels` and `tapQuestion` ask approve.ask, the same rule
-  // the panel behind this row obeys.
-  async fn press(choice: string) {
-    if !sending.isEmpty() || ask.isEmpty() { return }
-    // A clarify's press has to become a body that names its question; an empty
-    // body means the label was not one the service offered, and a press that
-    // sends nothing is better than a body the hub would 400.
-    var body = ""
-    if !pick.isEmpty() {
-      body = tapBody(pick, choice, labels)
+  fn press(choice: string) {
+    if operation.sending || operation.done || ask.isEmpty() || !labels.contains(choice) { return }
+    let endpoint = connection
+    let id = ask
+    if let source = localEndpoint {
+      let respond = localResponder
+      let body = if pick.isEmpty() { localwait.choiceBody(label: choice) }
+                 else { localwait.answersBody(map: tapBody(pick, choice, labels)) }
+      beginAnswer(operationKey, id, body, choice,
+                  (requestId, frozen) => try await respond(source, requestId, frozen))
+    } else if pick.isEmpty() {
+      let respond = post
+      beginAnswer(operationKey, id, choice, choice,
+                  (requestId, body) => try await respond(endpoint, requestId, body))
+    } else {
+      let body = tapBody(pick, choice, labels)
       if body.isEmpty() { return }
+      let respond = reply
+      beginAnswer(operationKey, id, body, choice,
+                  (requestId, frozen) => try await respond(endpoint, requestId, frozen))
     }
-    sending = choice
-    failed = ""
-    do {
-      if pick.isEmpty() {
-        let _ = try await post(connection, ask, choice)
-      } else {
-        let _ = try await reply(connection, ask, body)
-      }
-      sending = ""
-      emit answered()
-      return
-    } catch e {
-      // The hub's sentence, not a translation of it: a refused answer is the
-      // service's fact and the person needs the original words (D0 rule 8).
-      failed = e.message
-    }
-    sending = ""
   }
 
   Row {
@@ -631,8 +630,8 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
           Button(if sending == label { tr.approvalAnswering(choice: label) } else { label }) {
             variant: .gray
             minHeight: theme.hitMin()
-            disabled: !sending.isEmpty()
-            on press { await press(label) }
+            disabled: operation.sending || operation.done
+            on press { press(label) }
           }
         }
       }
@@ -642,6 +641,11 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
         gap: theme.space8
         icons.Glyph(icons.robot) { size: theme.glyphSmall; tint: theme.palette.text2 }
         Text(tr.needsYouOpen()) { grow: 1; lines: 2; font: theme.uiFont(); color: theme.palette.text2 }
+      }
+    }
+    if operation.done {
+      Text(if pick.isEmpty() { tr.approvalAnswered(choice: operation.label) } else { tr.clarifyAnswered() }) {
+        grow: 1; lines: 3; font: theme.uiFont(); color: theme.palette.done
       }
     }
     if !failed.isEmpty() {
@@ -797,6 +801,8 @@ fn sourceHelp(key: string) -> string {
 /// So each section owns a `load` of its own. Two sources, two loads, two
 /// failure states — and the window's only shared thing is the row widget.
 component LocalSection(source: sources.Source, reading: bool = true) {
+  prop windowManaged: bool = false
+  if !windowManaged { AnswerOperations {} }
   event open(t: SessionTarget)
   // The session the person has open, passed down so a banner about the thing in
   // front of them is not raised (app/notices.asuka's rule 3 — the rule reads this
@@ -1046,9 +1052,11 @@ component LocalSection(source: sources.Source, reading: bool = true) {
               SessionRow(s, runtime: "", waiting: waitingIds(withLive(rows, live), asks).contains(s.id),
                          ask: askId(asks, s.id), prompt: askPrompt(asks, s.id),
                          labels: rowTap(asks, s.id).labels, pick: rowTap(asks, s.id).qid) {
+                owner: SessionTarget(id: s.id, agent: s.agent, title: "", source: source.key, endpoint: source.endpoint, token: source.token)
+                request: askFor(asks, s.id) ?? approve.Request()
                 chosen: !openId.isEmpty() && openId == s.id
-                post: (_, id, choice) => try await answer(source, id, localwait.choiceBody(label: choice))
-                reply: (_, id, body) => try await answer(source, id, localwait.answersBody(map: body))
+                localEndpoint: source
+                localResponder: answer
                 on open { emit open(SessionTarget(id: s.id, agent: s.agent, title: s.title,
                                                  source: source.key, endpoint: source.endpoint, token: source.token)) }
                 on answered { askAgain = askAgain + 1 }
@@ -1265,7 +1273,7 @@ component SessionPane {
     // the two local runtimes are what a desktop has, and the hub below is the
     // optional third road (docs/POSITIONING.md §1, "本地直连优先").
     for src in locals key src.key {
-      LocalSection(src) { every: localEvery; openId: openId
+      LocalSection(src) { windowManaged: true; every: localEvery; openId: openId
         on open(t) { emit open(t) } }
     }
     // The hub: one sentence about where these rows come from, in both layouts —
@@ -1321,10 +1329,12 @@ component SessionPane {
           Text(tr.connected(count: "{rows.count()}")) { font: theme.metaFont(); color: theme.palette.text2 }
           match channels {
             .ready(agents) => SessionList(rows, channelsOf(rows: rows, agents: agents), hubAsks(requests), connection: connection, openId: openId) {
+              windowManaged: true
               on open(t) { emit open(t) }
               on answered { emit answered() }
             }
             _ => SessionList(rows, [], hubAsks(requests), connection: connection, openId: openId) {
+              windowManaged: true
               on open(t) { emit open(t) }
               on answered { emit answered() }
             }
