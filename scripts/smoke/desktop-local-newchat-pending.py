@@ -208,7 +208,9 @@ class AskFixture(Fixture):
                 else: self.created = True; reply['result'] = dict(session_id=RUNTIME, stored_session_id=STORED)
             if method == 'session.resume': reply['result'] = dict(session_id=RUNTIME)
             if method: await ws.send_json(reply)
-            if method == 'prompt.submit': await ask()
+            if method == 'prompt.submit':
+                if self.mode == 'complete': await ws.send_json(dict(jsonrpc='2.0', method='event', params=dict(type='message.complete')))
+                else: await ask()
             if not method:
                 expected = ({'choice':'once'}, {'answers':{'q1':'STAGING'}}, {'value':'VALUE_A '}, {'value':'VALUE_B'})[step]
                 assert frame['id'] == 'srq-reused' and frame.get('result') == expected, frame
@@ -284,7 +286,11 @@ def capture(args, phase, binary, theme):
             p.expected_fields = ['', WHERE, 'BUSY_DRAFT' if mode == 'refuse' else '']
             assert all(snap(mode+'-draft')['draft_matches']); p.expected_fields = []
             time.sleep(.5); assert service.creates == before+1
-            if mode != 'refuse': edit(2, 'BUSY_DRAFT')
+            if mode != 'refuse':
+                p.expected_fields = ['', WHERE, '', '', 'BUSY_DRAFT']; assert all(snap(mode+'-recovery-input')['draft_matches']); p.expected_fields = []
+                service.mode = 'complete'; click('Send'); snap(mode+'-resumed'); assert service.creates == before+1
+                assert service.frames[-1]['method'] == 'prompt.submit' and service.frames[-1]['params']['text'] == 'BUSY_DRAFT'
+                edit(2, 'BUSY_DRAFT')
         result.update(passed=True, answer_count=len(answers), sockets=2, busy_preserved=True, failure_recovery=True)
         return result
     finally:
