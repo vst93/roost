@@ -1624,6 +1624,8 @@ component Roost {
     }
   }
 
+  ConversationOperations {}
+
   Column {
     style: theme.window
     width: 100%
@@ -1771,12 +1773,12 @@ component Roost {
               }
             }
           } else {
-            TranscriptPane(connection, selected) { on back { selected = SessionTarget(id: "", agent: "", title: "") } }
+            TranscriptPane(connection, selected) { windowManaged: true; on back { selected = SessionTarget(id: "", agent: "", title: "") } }
           }
         }
       }
     } else if !selected.id.isEmpty() {
-      TranscriptPane(connection, selected) { on back { selected = SessionTarget(id: "", agent: "", title: "") } }
+      TranscriptPane(connection, selected) { windowManaged: true; on back { selected = SessionTarget(id: "", agent: "", title: "") } }
     } else {
       // One screen at a time (narrower than `theme.split()`'s 720): the list is
       // the screen, so the list comes first. The hub's address form used to be

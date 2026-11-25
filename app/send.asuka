@@ -378,6 +378,12 @@ struct ConversationInput {
   stopping: bool = false
   stopStatus: string = ""
   stopOK: bool = false
+  queued: bool = false
+  original: string = ""
+  text: string = ""
+  completed: int = 0
+  sender: async fn(Connection, SessionTarget, string, int) throws -> int = sendTurn
+  stopper: async fn(Connection, SessionTarget) throws -> int = stopTurn
 }
 state conversationInputs: [ConversationInput] = []
 fn inputFor(owner: SessionTarget) -> ConversationInput {
@@ -395,11 +401,80 @@ fn saveInput(next: ConversationInput) {
   conversationInputs = items
 }
 
+// Mounted once by the window. A pane may disappear while the operation lives.
+component ConversationOperation(owner: SessionTarget) {
+  let input = inputFor(owner)
+  task(input.sending) {
+    let request = input
+    if !request.sending { return }
+    let requested = request.owner
+    let endpoint = Connection(url: requested.endpoint, token: requested.token)
+    let queued = request.queued
+    let original = request.original
+    let text = request.text
+    var next = request
+    do {
+      let code = try await request.sender(endpoint, requested, text, 180000)
+      next = inputFor(requested)
+      if queued { next.waiting = queue.drop(next.waiting) }
+      else if next.draft == original { next.draft = "" }
+      next.status = tr.sentOk(code: "{code}")
+      next.ok = true
+      next.sending = false
+      next.completed = next.completed + 1
+      saveInput(next)
+      return
+    } catch e {
+      next = inputFor(requested)
+      if queue.busyRefusal(e.message) {
+        if !queued {
+          next.waiting = queue.append(next.waiting, text)
+          if next.draft == original { next.draft = "" }
+          next.status = tr.queuedAdded(count: "{next.waiting.count()}")
+          next.ok = true
+        } else {
+          next.status = tr.queuedHeld(reason: e.message)
+          next.ok = false
+        }
+      } else {
+        next.status = tr.sendFailed(reason: e.message)
+        next.ok = false
+      }
+    }
+    next.sending = false
+    saveInput(next)
+  }
+
+  task(input.stopping) {
+    let request = input
+    if !request.stopping { return }
+    let requested = request.owner
+    var next = request
+    do {
+      let _ = try await request.stopper(Connection(url: requested.endpoint, token: requested.token), requested)
+      next = inputFor(requested)
+      next.stopStatus = tr.stopOk()
+      next.stopOK = true
+    } catch e {
+      next = inputFor(requested)
+      next.stopStatus = e.message
+      next.stopOK = false
+    }
+    next.stopping = false
+    saveInput(next)
+  }
+}
+component ConversationOperations {
+  for (i, item) in conversationInputs.enumerated() key i { ConversationOperation(item.owner) }
+}
+
 /// The Stop control: one button, and the sentence that says what the hub did
 /// with it. It is a separate component from the composer because a turn can be
 /// running without anything being typed, and because the two writes have
 /// different answers (a send is the turn; a stop is only the request to end it).
 component StopControl(connection: Connection, target: SessionTarget) {
+  prop windowManaged: bool = false
+  if !windowManaged { ConversationOperation(conversationTarget(connection, target)) }
   // Injectable for the same reason as the composer's: no network under
   // `asuka test`.
   prop stopper: async fn(Connection, SessionTarget) throws -> int = stopTurn
@@ -414,25 +489,11 @@ component StopControl(connection: Connection, target: SessionTarget) {
   let ok = input.stopOK
 
   async fn press() {
-    let requested = owner
-    let endpoint = connection
-    let destination = target
-    var next = inputFor(requested)
+    var next = inputFor(owner)
     if next.stopping { return }
     next.stopping = true
     next.stopStatus = ""
-    saveInput(next)
-    do {
-      let _ = try await stopper(endpoint, destination)
-      next = inputFor(requested)
-      next.stopStatus = tr.stopOk()
-      next.stopOK = true
-    } catch e {
-      next = inputFor(requested)
-      next.stopStatus = e.message
-      next.stopOK = false
-    }
-    next.stopping = false
+    next.stopper = stopper
     saveInput(next)
   }
 
@@ -465,6 +526,8 @@ component StopControl(connection: Connection, target: SessionTarget) {
 /// The composer. It owns the draft and the in-flight state; the pane that holds
 /// it reloads the transcript and scrolls once a turn is done (event sent).
 component Composer(target: SessionTarget) {
+  prop windowManaged: bool = false
+  if !windowManaged { ConversationOperation(conversationTarget(connection, target)) }
   event sent(code: int)
   // Injectable: `asuka test`'s host has no network, so the tests drive this
   // with a function that records what would have been sent.
@@ -490,50 +553,28 @@ component Composer(target: SessionTarget) {
   state wasRunning = peek(running)
   state observedNudge = 0
   let canSend = !draft.trim().isEmpty()
+  state seenCompletion = peek(input.completed)
+  state completionOwner = peek(owner)
+  task(owner, input.completed) {
+    let changed = completionOwner == owner && input.completed != seenCompletion
+    completionOwner = owner
+    seenCompletion = input.completed
+    if changed {
+      emit sent(code: 200)
+      if input.queued { nudge = nudge + 1 }
+    }
+  }
 
   async fn deliver(queued: bool) {
-    let requested = owner
-    let endpoint = connection
-    let destination = target
-    var next = inputFor(requested)
-    let original = next.draft
-    let text = if queued { queue.head(next.waiting) } else { original.trim() }
+    var next = inputFor(owner)
+    let text = if queued { queue.head(next.waiting) } else { next.draft.trim() }
     if text.isEmpty() || next.sending { return }
     next.sending = true
+    next.queued = queued
+    next.original = next.draft
+    next.text = text
+    next.sender = sender
     next.status = if queued { tr.queuedSending() } else { "" }
-    saveInput(next)
-    do {
-      let code = try await sender(endpoint, destination, text, 180000)
-      next = inputFor(requested)
-      if queued { next.waiting = queue.drop(next.waiting) }
-      else if next.draft == original { next.draft = "" }
-      next.status = tr.sentOk(code: "{code}")
-      next.ok = true
-      next.sending = false
-      saveInput(next)
-      if owner == requested {
-        emit sent(code: code)
-        if queued { nudge = nudge + 1 }
-      }
-      return
-    } catch e {
-      next = inputFor(requested)
-      if queue.busyRefusal(e.message) {
-        if !queued {
-          next.waiting = queue.append(next.waiting, text)
-          if next.draft == original { next.draft = "" }
-          next.status = tr.queuedAdded(count: "{next.waiting.count()}")
-          next.ok = true
-        } else {
-          next.status = tr.queuedHeld(reason: e.message)
-          next.ok = false
-        }
-      } else {
-        next.status = tr.sendFailed(reason: e.message)
-        next.ok = false
-      }
-    }
-    next.sending = false
     saveInput(next)
   }
 

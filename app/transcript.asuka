@@ -237,6 +237,8 @@ component TranscriptRow(e: TranscriptEvent) {
 }
 
 component TranscriptPane(connection: Connection, target: SessionTarget) {
+  prop windowManaged: bool = false
+  if !windowManaged { ConversationOperations {} }
   prop loader: async fn(Connection, SessionTarget) throws -> [TranscriptEvent] = transcript
   // What this channel can do, asked of the hub rather than assumed: an adapter
   // with no send bit gets no composer (app/send.asuka).
@@ -648,11 +650,12 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
             // only on an adapter the hub says can be interrupted: a button that
             // would 501 is a button that lies about the channel.
             match interruptibleFrom(caps.value ?? [], target.agent) {
-              .yes => StopControl(connection, target) { running: stream.streaming }
+              .yes => StopControl(connection, target) { windowManaged: true; running: stream.streaming }
               .no => if stream.streaming { Text(tr.stopUnsupported()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 } }
               .unknown(reason) => if stream.streaming { Text(reason) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 } }
             }
             Composer(target) {
+              windowManaged: true
               connection: connection
               sender: sender
               // The feed's own fact, the same one the Stop button reads: a
