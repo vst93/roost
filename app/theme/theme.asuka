@@ -233,6 +233,15 @@ pub let glyphSteps: [float] = [14, 16, 20]
 // `internal/ui/shape_test.go` is the gate: a view asks for a role, never writes
 // a corner.
 
+/// The 2 points a list row's leading accent bar occupies (docs/DESIGN.md §4).
+///
+/// A width, not a distance, so it is not a step of the spacing grid — but it is
+/// the column every row's title starts after, which makes it a role the band
+/// header has to do arithmetic with: the header's mark sits on this edge, and
+/// the gap after the mark is whatever puts its words on `gutter + space16`.
+/// `internal/ui/band_column_test.go` holds both halves.
+pub let gutter = 2.0
+
 /// A row, a field, a small button: the corner of a thing that holds one line of
 /// text. docs/DESIGN.md §2's "行/卡片 8".
 pub let radiusRow = 8.0

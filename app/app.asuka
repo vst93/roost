@@ -382,7 +382,20 @@ component BandLabel(key: string, count: int) {
   Row {
     grow: 1
     align: .center
-    gap: theme.space8
+    // Four, not eight, and the reason is a column rather than a preference.
+    //
+    // The mark here sits at the pane's edge — the same column `SessionRow`'s
+    // 2-point accent bar occupies — and the words after it have to land on the
+    // column the row *titles* land on, which is `gutter + space16` = 18. A
+    // `glyphSmall` mark is 14 wide, so the gap that puts the words at 18 is 4.
+    //
+    // It was 8, which put every band's words at 22 — four points right of every
+    // title under them, on every band, in every theme. Four points is not a
+    // rounding difference a person can name, but it is enough that a headed list
+    // reads as two columns that nearly line up, which is the thing
+    // scripts/smoke/desktop-header.py measures on the real window: the band
+    // word's x against the first title word's x below it.
+    gap: theme.space4
     // A band's mark, from the same set as everything else: attention for the
     // rows that need a person, the working color's own glyph for the running
     // ones, a check for the finished ones, and the quiet time mark for the rows
@@ -555,8 +568,11 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
     // right, which reads as the row flinching rather than as the row being
     // chosen.
     View {
-      width: 2
-      radius: theme.half(2)
+      width: theme.gutter
+      // A capsule: a 2-wide bar's rounded ends are the bar itself, so the pill
+      // role (999, clamped to half the short side) is exactly what the old
+      // `half(2)` computed — said as a role so the corner gate can read it.
+      radius: theme.radiusPill
       background: if chosen { theme.palette.accent } else { .clear }
     }
     Column {
