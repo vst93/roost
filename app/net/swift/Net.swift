@@ -20,11 +20,8 @@
 //     description is exactly the C's `result.error` word, because that string
 //     travels to the window as the message.
 import Asuka
-import Foundation
 import Dispatch
-#if canImport(Darwin)
-import Darwin
-#endif
+import Foundation
 
 // The C's constants (desktop/request_linux.c). They are repeated here rather
 // than derived: the two sides must agree on a number, and a constant that reads
@@ -177,7 +174,9 @@ private func plan(_ c: Call) throws -> Plan {
     // the clear is worse than no token at all.
     let local = host == "127.0.0.1" || host == "::1" || host == "[::1]"
     if scheme != "https" && !(scheme == "http" && local) { throw NetError("invalid_url") }
-    var path = comps.path
+    // percentEncodedPath, not path: the base is used as it was written, and a
+    // path that arrived encoded must not be decoded and re-encoded differently.
+    var path = comps.percentEncodedPath
     while path.hasSuffix("/") { path.removeLast() }
     guard path.utf8.count <= 8192 else { throw NetError("invalid_url") }
 
@@ -384,42 +383,53 @@ private func keysOK(_ keys: String) -> Bool {
 /// "%20" in both, but "+" and "~" are not, and a search box is where those show
 /// up.
 private func escape(_ s: String) -> String {
-    var out = ""
+    var out = [UInt8]()
     out.reserveCapacity(s.utf8.count * 3)
+    let hex = Array("0123456789ABCDEF".utf8)
     for b in s.utf8 {
         let unreserved = (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A)
             || (b >= 0x30 && b <= 0x39)
             || b == 0x2D || b == 0x2E || b == 0x5F || b == 0x7E
         if unreserved {
-            out.append(Character(Unicode.Scalar(b)))
+            out.append(b)
         } else {
-            out += String(format: "%%%02X", b)
+            out.append(UInt8(ascii: "%"))
+            out.append(hex[Int(b >> 4)])
+            out.append(hex[Int(b & 0x0F)])
         }
     }
-    return out
+    return String(decoding: out, as: UTF8.self)
 }
 
 /// The C's json_escape: quote, backslash, the three named escapes, \u00XX for
 /// the rest of the control range, and UTF-8 through untouched.
 private func jsonEscape(_ s: String) -> String {
-    var out = ""
+    var out = [UInt8]()
     out.reserveCapacity(s.utf8.count + 16)
+    let hex = Array("0123456789abcdef".utf8)
     for b in s.utf8 {
         switch b {
-        case UInt8(ascii: "\""): out += "\\\""
-        case UInt8(ascii: "\\"): out += "\\\\"
-        case 0x0A: out += "\\n"
-        case 0x0D: out += "\\r"
-        case 0x09: out += "\\t"
+        case UInt8(ascii: "\""): out += Array("\\\"".utf8)
+        case UInt8(ascii: "\\"): out += Array("\\\\".utf8)
+        case 0x0A: out += Array("\\n".utf8)
+        case 0x0D: out += Array("\\r".utf8)
+        case 0x09: out += Array("\\t".utf8)
         default:
             if b < 0x20 {
-                out += String(format: "\\u%04x", b)
+                // \u00XX, in the C's lower-case hex.
+                out += Array("\\u00".utf8)
+                out.append(hex[Int(b >> 4)])
+                out.append(hex[Int(b & 0x0F)])
             } else {
-                out.append(Character(Unicode.Scalar(b)))
+                // A byte above 0x7F is one byte of a UTF-8 sequence, and it
+                // goes out as itself: JSON's body is UTF-8, so the sequence is
+                // whole again on the other side. Building this a Character at a
+                // time would read each byte as Latin-1 and split the sequence.
+                out.append(b)
             }
         }
     }
-    return out
+    return String(decoding: out, as: UTF8.self)
 }
 
 /// The C's trim for a search query: spaces, tabs, newlines and returns, and
@@ -489,11 +499,17 @@ private final class Job: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
     init(events: Bool) { self.events = events }
 
+    /// Hands the delegate its continuation and its task. A cancellation that
+    /// arrived before this point (the view went away while the request was being
+    /// built) is applied here, after the task exists: otherwise the cancel
+    /// would land on nothing and the call would run to completion anyway.
     func attach(_ k: CheckedContinuation<Response, Error>, task: URLSessionDataTask) {
         lock.lock()
         continuation = k
         self.task = task
+        let already = cancelledByCaller
         lock.unlock()
+        if already { task.cancel() }
     }
 
     /// The caller's own cancellation (the window closed, the view went away):
