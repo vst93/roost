@@ -1128,14 +1128,14 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     assert 'CLEAR_A' not in tree and 'CLEAR_B' in tree and 'CLEAR_C' in tree and len(writes()) == 1
     click(tr['queuedSendNow']); settled('b-sent','CLEAR_B',present=False); click(tr['queuedSendNow']); settled('c-sent','CLEAR_C',present=False)
     assert [r['text'] for r in writes()] == ['CLEAR_'+letter+'\n'+('message detail '*2)+'\nEND_'+letter for letter in 'ABC']
-    queue_three('RACE_'); hub.write_gate = (threading.Event(),threading.Event()); gate = hub.write_gate
+    queue_three('RACE_'); enter('RACE_DRAFT\noriginal'); hub.write_gate = (threading.Event(),threading.Event()); gate = hub.write_gate
     hub.feed.append(('result',local.STORED)); assert gate[0].wait(5); click(tr['queuedClear']); shot('pending-race-question')
     gate[1].set(); hub.write_gate = None; time.sleep(.5); tree = shot('completed-before-confirm')
     assert tr['queuedClearQuestion'].replace('{count}','2') in tree
     click(tr['queuedClearConfirm']); shot('race-cleared'); click(tr['queuedUndoClear']); tree = shot('race-restored')
     assert 'RACE_A' not in tree and 'RACE_B' in tree and 'RACE_C' in tree and len(writes()) == 4
     clear('source-clear',2); connect(replacement,'b-return'); shot('b-draft-restored','B_DRAFT')
-    connect(hub,'a-return'); click(tr['queuedUndoClear']); tree = shot('a-undo-restored','DRAFT\noriginal'); assert 'RACE_B' in tree and 'RACE_C' in tree and len(writes()) == 4
+    connect(hub,'a-return'); click(tr['queuedUndoClear']); tree = shot('a-undo-restored','RACE_DRAFT\noriginal'); assert 'RACE_B' in tree and 'RACE_C' in tree and len(writes()) == 4
     assert all(r['credential_matches'] for r in hub.requests) and all(r['status'] == 200 for r in writes()) and not any(r.get('method') == 'POST' for r in replacement.requests)
     result.update(passed=True,writes=writes(),cancel_keeps_edit=True,undo_full=True,inflight_kept=True,completed_not_revived=True,isolated_sources=True)
     print('CLEAR_'+result['theme']+'=PASS writes='+str(len(writes())),flush=True)
