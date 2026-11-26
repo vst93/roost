@@ -956,6 +956,7 @@ component Composer(target: SessionTarget) {
             width: 100%
             gap: theme.space8
             for (i, text) in waiting.enumerated() key i {
+              if input.queueEdit < 0 || input.queueEdit == i {
               Column {
                 width: 100%
                 align: .start
@@ -1007,7 +1008,7 @@ component Composer(target: SessionTarget) {
                     placeholder: tr.queuedEditPlaceholder()
                     font: theme.bodyFont()
                     width: 100%
-                    minHeight: 96
+                    height: 96
                     on change(value) {
                       var next = inputFor(owner)
                       if next.queueEdit != i || (i == 0 && next.sending && next.queued) { return }
@@ -1037,6 +1038,7 @@ component Composer(target: SessionTarget) {
                     color: theme.palette.text
                   }
                 }
+              }
               }
             }
           }
