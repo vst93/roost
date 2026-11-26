@@ -2195,6 +2195,8 @@ test "the language group is on screen with each language's own name, and the swi
 }
 
 test "preference retries keep independent errors and normal Save clears both" {
+  theme.saveTried = false; theme.saveError = ""; theme.id = "black"
+  locale.saveTried = false; locale.saveError = ""; locale.id = "en"
   var fail = true
   var themeWrites = 0
   var languageWrites = 0
