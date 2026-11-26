@@ -228,7 +228,7 @@ def native_frame(p, name):
                 url=inputs[0].split(' "')[-1].removesuffix('"') if inputs else '',
                 credential_matches=credential_matches,
                 draft_matches=[(json.loads(line[line.index(' "')+1:]) if ' "' in line else '') == value for line, value in
-                               zip(inputs[-2:] if getattr(p, "composer_inputs", False) else inputs, getattr(p, "expected_fields", []))]), tree
+                               zip(inputs[-(3 if getattr(p, "queue_edit_label", "") and json.dumps(p.queue_edit_label, ensure_ascii=False) in tree else 2):] if getattr(p, "composer_inputs", False) else inputs, getattr(p, "expected_fields", []))]), tree
 
 
 def capture(args, theme, outcome, failure_path='/api/v1/sessions'):
@@ -1016,12 +1016,13 @@ def stop_turns(p, args, hub, replacement, tr, result, click, shot, enter, writes
 
 def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     hub, replacement, _, _ = services
+    p.queue_edit_label = tr['queuedEditSave']
     hub.queue_mode, hub.reply_mode, hub.send_status = True, True, 200
     def shot(name, draft=None, buffer=None):
-        p.composer_inputs = False
+        p.composer_inputs = draft is not None
         p.expected_fields = [] if draft is None else ['', draft]+([] if buffer is None else [buffer])
         state = snap(name)
-        if draft is not None: assert all(state['draft_matches'][1:]), (name, state)
+        if draft is not None: assert state['draft_matches'][1:] == [True]*(len(p.expected_fields)-1), (name, state)
         return Path(state['tree']).read_text()
     def settled(name, expected, draft=None, present=True):
         for _ in range(30):
@@ -1030,8 +1031,9 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
             time.sleep(.1)
         raise AssertionError((name, expected, present))
     def writes(): return [r for r in hub.requests if r.get('method') == 'POST']
-    def enter(value, field=1):
-        shot('input'); click(('TextField', field))
+    def enter(value, field=None):
+        tree = shot('input'); editing = tr['queuedEditSave'] in tree
+        click(('TextField', tree.count('TextField ')-1-(1 if field is None and editing else 0)))
         ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
         paste = p.out/(p.label+'-paste.txt'); paste.write_text(value)
         p.start(['xclip', '-selection', 'clipboard', '-loops', '1', str(paste)], 'paste')
@@ -1058,7 +1060,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     click(hub.title); shot('opened'); queue_three('FIRST_')
     assert not writes()
     if args.phase == 'before':
-        tree = shot('no-edit-entry'); assert tr['queuedEdit'] not in tree and not writes()
+        tree = shot('no-edit-entry'); assert all('FIRST_'+k in tree for k in 'ABC') and tr['queuedEdit'] not in tree and not writes()
         result.update(passed=True, missing_editor=True); return result
     original_b = 'FIRST_B\n'+('message detail '*18)+'\nEND_B'
     revised_b = 'FIRST_B_REVISED\nfull edited reply\nEND_B_REVISED'
