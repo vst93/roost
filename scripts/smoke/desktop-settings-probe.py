@@ -477,7 +477,7 @@ def capture_hermes(args, theme, outcome):
         p.env.update(ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
         if args.target in ('terminal-read', 'queue'): p.env['LD_PRELOAD'] = str(args.output/'meter.so')
         if switching: p.env['HERDR_SOCKET_PATH'] = str(args.output/(p.label+'-herdr.sock'))
-        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x2100x24' if args.target in ('conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop') else '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
+        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x2100x24' if args.target in ('save', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop') else '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
         time.sleep(1)
         p.start(['openbox'], 'openbox')
         time.sleep(.5)
@@ -1349,11 +1349,11 @@ def capture_save(args, theme):
                      ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
         if args.target in ('terminal-read', 'queue'): p.env['LD_PRELOAD'] = str(args.output/'meter.so')
         if switching: p.env['HERDR_SOCKET_PATH'] = str(args.output/(p.label+'-herdr.sock'))
-        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x2100x24' if args.target in ('conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop') else '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
+        p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x2100x24' if args.target in ('save', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop') else '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
         time.sleep(1); p.start(['openbox'], 'openbox'); time.sleep(.5)
         proc = p.start([str(args.binary)], 'window')
         wid = p.wait_window(proc, args.output/(p.label+'-window.log'))
-        ink.run(['xdotool', 'windowsize', wid, '1280', '2000' if args.target in ('conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop') else '1500'], env=p.env); time.sleep(.4)
+        ink.run(['xdotool', 'windowsize', wid, '1280', '2000' if args.target in ('save', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop') else '1500'], env=p.env); time.sleep(.4)
         p.test_label = catalog['settingsTitle']
         _, tree = native_frame(p, 'boot')
         w, h = map(int, re.search(r'\[0,0 (\d+)x(\d+)\]', tree).groups())
@@ -1414,7 +1414,7 @@ def capture_save(args, theme):
         assert all(0 < rect[1] < rect[3] < 900 for rect in result['actions'].values())
         click(catalog['done']); ink.run(['xdotool','key','--repeat','3','space'],env=p.env); snap('repeat-done')
         assert cfg.read_bytes() == disk and not services[1].requests
-        click(catalog['settingsKeepEditing']); p.test_label = catalog['saveLabel']; snap('continued'); resize(1500)
+        click(catalog['settingsKeepEditing']); p.test_label = catalog['saveLabel']; snap('continued'); resize(2000)
         edit(2, f'http://127.0.0.1:{services[1].port}'); edit(3,'discarded-token'); snap('hermes-draft')
         x,y,r,b = native_rect(p,tree,('Segmented',0)); fields.click(p,(r-15,(y+b)//2)); snap('password-mode')
         p.expected_fields[3:] = ['draft-user','draft-password']; edit(3,'draft-user'); edit(4,'draft-password'); snap('all-fields')
@@ -1437,10 +1437,10 @@ def capture_save(args, theme):
         (blocked/'occupied').unlink(); blocked.rmdir(); services[1].entered.clear(); services[1].release.clear()
         click(catalog['testLabel']); assert services[1].entered.wait(5); snap('last-test'); question('save-question')
         services[1].armed = False; leave('settingsSaveReturn','saved-return'); stored = json.loads(cfg.read_text()); assert [stored['hub'][k] for k in ('url','token')] == [p.expected_fields[0],services[1].token] and stored['ui'] == appearance['ui']
-        stamp = cfg.stat().st_mtime_ns; ink.run(['xdotool','key','--repeat','3','space'],env=p.env)
+        stamp = cfg.stat().st_mtime_ns; ink.run(['xdotool','key','--repeat','3','space'],env=p.env); p.test_label = catalog['saveLabel']
         services[1].outcome = '503'; services[1].release.set(); time.sleep(.4); snap('late-test')
         assert cfg.stat().st_mtime_ns == stamp and cfg.stat().st_mode & 0o777 == 0o600
-        settings(); state = snap('saved-fields'); assert all(state['draft_matches']) and catalog['testIdle'] in tree; assert catalog['testUnavailable'] not in tree and catalog['saveFailed'].split('{reason}')[0] not in tree
+        state = snap('saved-fields'); assert all(state['draft_matches']) and catalog['testIdle'] in tree; assert catalog['testUnavailable'] not in tree and catalog['saveFailed'].split('{reason}')[0] not in tree
         leave('done','clean-done'); assert catalog['settingsLeaveQuestion'] not in tree
         assert all(r['credential_matches'] for r in services[1].requests if r['path'] == '/api/v1/sessions')
         assert not any(r.get('method') == 'POST' for source in services for r in source.requests)
@@ -1498,7 +1498,7 @@ def main():
                     try:
                         rows.append(capture_save(args, theme) if args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop') else capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))
                     except Exception as error:
-                        if args.target not in ('conversation', 'queue'): raise
+                        if args.target not in ('conversation', 'queue', 'save'): raise
                         import traceback
                         traceback.print_exc()
                         rows.append(dict(phase=phase, theme=theme, passed=False, error=str(error)))
