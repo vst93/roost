@@ -1077,7 +1077,18 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
         doc = json.loads((p.config/'roost/settings.json').read_text())
         p.expected_fields = [doc['hub']['url'], doc['hub']['token'], doc['hermes']['url'], doc['hermes']['token']]
         edit(0, f'http://127.0.0.1:{service.port}'); edit(1, service.token); saved(name)
-        click(tr['done']); p.test_label = tr['settingsTitle']; shot(name+'-done'); click(service.title); shot(name+'-chat')
+        click(tr['done']); p.test_label = tr['settingsTitle']; tree = shot(name+'-done')
+        for attempt in range(12):
+            x, y, r, b = native_rect(p, tree, service.title)
+            sx, sy, sr, sb = native_rect(p, tree, ('Scroll', 0))
+            offsets = re.findall(r'READING 0 \d+ ([\d.]+)', (p.out/(p.label+'-window.log')).read_text())
+            offset = float(offsets[-1]); y -= offset; b -= offset
+            if sy <= y and b <= sb:
+                fields.click(p, ((x+r)//2, (y+b)//2)); break
+            ink.run(['xdotool', 'mousemove', str((sx+sr)//2), str((sy+sb)//2), 'click', '--repeat', '4', '--delay', '40', '5' if b > sb else '4'], env=p.env)
+            tree = shot(name+'-sidebar')
+        tree = shot(name+'-chat')
+        assert tr['sendLabel'] in tree, 'source selection did not open its composer'
     click(hub.title); shot('opened'); queue_three('ORDER_')
     wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[0]
     ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); tree = shot('laptop-queue')
