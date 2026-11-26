@@ -1069,7 +1069,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
         matches = [line for line in tree.splitlines() if line.endswith(json.dumps(label, ensure_ascii=False))]
         line = matches[index]; altered = tree.replace(line, line[:line.rindex(' "')]+ ' "QUEUE_TARGET"', 1)
         x,y,r,b = native_rect(p, altered, 'QUEUE_TARGET'); _,qy,_,qb = native_rect(p, tree, ('Scroll', 2))
-        offset = measures()[1][2]; y -= offset; b -= offset
+        offset = measures()[-1][2]; y -= offset; b -= offset
         assert qy <= y and b <= qb, ('queue action outside viewport', label, index, y, b, qy, qb)
         fields.click(p, ((x+r)//2,(y+b)//2))
     def connect(service, name):
