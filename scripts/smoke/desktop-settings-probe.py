@@ -1480,7 +1480,7 @@ def main():
                     try:
                         rows.append(capture_save(args, theme) if args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop') else capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))
                     except Exception as error:
-                        if args.target != 'conversation': raise
+                        if args.target not in ('conversation', 'queue'): raise
                         import traceback
                         traceback.print_exc()
                         rows.append(dict(phase=phase, theme=theme, passed=False, error=str(error)))
