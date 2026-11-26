@@ -525,9 +525,13 @@ component PendingQueuePane(owner: SessionTarget, current: bool) {
     width: 100%; grow: 1; align: .start; gap: theme.space12
     Row {
       width: 100%; gap: theme.space8; wrap: true
-      icons.GlyphLabel(icons.back, tr.back()) { on press { emit back() } }
+      icons.GlyphLabel(icons.back, tr.pendingBack()) {
+        hit: theme.hitMin(); tint: theme.palette.text2; textTint: theme.palette.text
+        on press { emit back() }
+      }
       if current {
         icons.GlyphLabel(icons.list, tr.pendingConversation()) {
+          hit: theme.hitMin(); tint: theme.palette.text2; textTint: theme.palette.text
           on press {
             var target = owner
             target.title = input.displayTitle

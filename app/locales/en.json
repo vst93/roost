@@ -348,5 +348,6 @@
   "pendingManual": "{count} queued · Manual",
   "pendingAuto": "{count} queued · Auto",
   "pendingConversation": "Open conversation",
-  "pendingManageHint": "Manage queued replies here without sending. Open the current conversation to send; offline or previous sources still allow editing, removal and undo."
+  "pendingManageHint": "Manage queued replies here without sending. Open the current conversation to send; offline or previous sources still allow editing, removal and undo.",
+  "pendingBack": "Back"
 }

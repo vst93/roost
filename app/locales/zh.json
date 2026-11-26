@@ -348,5 +348,6 @@
   "pendingManual": "{count} 条待发 · 手动",
   "pendingAuto": "{count} 条待发 · 自动",
   "pendingConversation": "打开会话",
-  "pendingManageHint": "此处只管理待发内容，不会发送。需要发送时打开当前来源的会话；离线或旧来源仍可编辑、撤回和撤销。"
+  "pendingManageHint": "此处只管理待发内容，不会发送。需要发送时打开当前来源的会话；离线或旧来源仍可编辑、撤回和撤销。",
+  "pendingBack": "返回"
 }
