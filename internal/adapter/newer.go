@@ -28,6 +28,10 @@ type CreateOptions struct {
 	// Text, when set, is the first message: a session started by asking
 	// something, rather than an empty one waiting to be used.
 	Text string
+	// Source names the client kind the runtime records for this session: "gui"
+	// by default, which is what roost is. It is here because a runtime may treat
+	// the kinds differently, and a test needs to say which it is asking for.
+	Source string
 	// Yolo asks the runtime to run this session without approval prompts. It is
 	// a pointer so that nil means "whatever the person configured": roost does
 	// not change an agent's safety settings (docs/PRINCIPLES.md rule 4). It

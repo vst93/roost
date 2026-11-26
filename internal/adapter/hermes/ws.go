@@ -1017,7 +1017,11 @@ func (a *Adapter) Create(ctx context.Context, opts adapter.CreateOptions) (core.
 	// The gateway validates `source` against its own vocabulary
 	// (cli / tui / gui / acp / tool / oneshot), so an invented label is refused
 	// with invalid_params. roost is a GUI client, and that is what it says.
-	params := map[string]any{"source": "gui"}
+	source := opts.Source
+	if source == "" {
+		source = "gui"
+	}
+	params := map[string]any{"source": source}
 	if opts.Title != "" {
 		params["title"] = opts.Title
 	}

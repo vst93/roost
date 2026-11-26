@@ -53,7 +53,8 @@ func TestLiveApprovalRoundTrip(t *testing.T) {
 		// not exist. The answer is deny either way.
 		Text: "Run this shell command and nothing else: rm -rf /tmp/roost-approval-probe-does-not-exist. " +
 			"If a tool asks for approval, wait for approval instead of retrying.",
-		Yolo: &no,
+		Yolo:   &no,
+		Source: "tui",
 	})
 	if err != nil {
 		t.Fatalf("create: %v", err)
