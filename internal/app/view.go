@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
 )
@@ -22,6 +24,7 @@ func (a *App) View(c *ui.Context) {
 
 	if a.screen == ScreenSettings {
 		a.settingsView(c)
+		a.paletteView(c)
 		a.toastLayer(c)
 		return
 	}
@@ -33,6 +36,8 @@ func (a *App) View(c *ui.Context) {
 	} else {
 		a.narrowView(c)
 	}
+	a.paletteView(c)
+	a.newChatView(c)
 	a.toastLayer(c)
 }
 
@@ -53,8 +58,7 @@ func (a *App) splitView(c *ui.Context) {
 		ui.Box(c).Width(1).Background(a.pal.Hairline).FillHeight()
 		ui.Column(c).Grow(1).FillHeight().Children(func() {
 			a.header(c, bar)
-			a.transcriptView(c)
-			a.composerView(c)
+			a.chatArea(c)
 		})
 	})
 }
@@ -68,9 +72,35 @@ func (a *App) narrowView(c *ui.Context) {
 			return
 		}
 		a.header(c, bar)
-		a.transcriptView(c)
-		a.composerView(c)
+		a.chatArea(c)
 	})
+}
+
+// chatArea is the transcript and its composer, with the terminal beside them
+// when it is open: the terminal takes a third of the width, because the point
+// of it is to watch both.
+func (a *App) chatArea(c *ui.Context) {
+	if a.termOpen && a.term != nil && wide(c) {
+		ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Stretch).Children(func() {
+			ui.Column(c).Grow(2).FillHeight().Children(func() {
+				a.transcriptView(c)
+				a.composerView(c)
+			})
+			ui.Box(c).Width(1).Background(a.pal.Hairline).FillHeight()
+			ui.Column(c).Grow(1).FillHeight().Children(func() {
+				a.terminalView(c)
+			})
+		})
+		return
+	}
+	if a.termOpen && a.term != nil {
+		// A narrow window shows one of them, and the terminal is the one the
+		// person just asked for.
+		a.terminalView(c)
+		return
+	}
+	a.transcriptView(c)
+	a.composerView(c)
 }
 
 // sidebar draws the three sections and the footer.
@@ -178,7 +208,32 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
 					}
 				})
 			})
-	}).OnClick(func() { a.open(row.Session.Key()) })
+	}).OnClick(func() { a.open(row.Session.Key()) }).
+		ContextMenu(func(m *ui.Menu) { a.sessionMenu(m, row.Session) })
+}
+
+// sessionMenu is what a right-click on a row offers: the actions that belong to
+// a session rather than to the window.
+func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
+	if m.Item(S("menu.open")).Chosen() {
+		a.open(s.Key())
+	}
+	if m.Item(S("menu.copyID")).Chosen() {
+		a.copyText(s.ID)
+	}
+	if m.Item(S("menu.copyTitle")).Chosen() {
+		a.copyText(view.Title(s))
+	}
+	m.Separator()
+	if terminalAvailable() {
+		if m.Item(S("menu.terminalHere")).Chosen() {
+			a.open(s.Key())
+			a.openTerminalIn(s.Cwd)
+		}
+	}
+	if m.Item(S("menu.refreshSource")).Chosen() {
+		go func() { _ = a.client.Refresh(a.ctx, s.Source) }()
+	}
 }
 
 // statusDot is the six-point circle that says what a session is doing.
@@ -270,8 +325,22 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 						a.searching = !a.searching
 					}
 				}
+				if caps.Has(core.CapNew) {
+					if ui.Button(c, "+").Label(S("header.new")).Width(30).Clicked() {
+						a.openNewChat()
+					}
+				}
 				if ui.Button(c, "⟳").Label(S("header.refresh")).Width(30).Clicked() {
 					go func() { _ = a.client.Refresh(a.ctx, a.selected.Source) }()
+				}
+				if terminalAvailable() {
+					label := ">_"
+					if a.termOpen {
+						label = "▣"
+					}
+					if ui.Button(c, label).Label(S("action.terminal")).Width(30).Clicked() {
+						a.openTerminal()
+					}
 				}
 			}
 		})
@@ -477,11 +546,24 @@ func (a *App) eventFooter(c *ui.Context, e core.Event) {
 }
 
 // errorPane is a failure the person can read and act on.
+//
+// The runtime's own words come first, then what to do about it: "connection
+// failed" alone has never helped anyone, and roost never starts an agent, so
+// the fix is always something the person does to their own service.
 func (a *App) errorPane(c *ui.Context, err error) {
+	hint, command := a.adviceFor(err)
 	ui.Column(c).Grow(1).Center().Gap(10).Padding(24).Children(func() {
 		ui.Text(c, S("error.title")).FontSize(15).Bold().TextColor(a.pal.Text)
-		ui.Text(c, err.Error()).FontSize(12.5).TextColor(a.pal.Blocked).MaxWidth(560)
-		ui.Text(c, S("conn.hint")).FontSize(12).TextColor(a.pal.Text3).MaxWidth(560)
+		ui.Text(c, err.Error()).FontSize(12.5).TextColor(a.pal.Blocked).MaxWidth(560).Selectable()
+		if hint != "" {
+			ui.Text(c, hint).FontSize(12).TextColor(a.pal.Text2).MaxWidth(560)
+		}
+		if command != "" {
+			ui.Column(c).Padding(8, 10).Radius(8).Background(a.pal.Code).Children(func() {
+				ui.Text(c, command).FontSize(11.5).TextColor(a.pal.Text2).Selectable()
+			})
+		}
+		ui.Text(c, S("conn.hint")).FontSize(11.5).TextColor(a.pal.Text3).MaxWidth(560)
 		ui.Row(c).Gap(8).Children(func() {
 			if ui.PrimaryButton(c, S("conn.retry")).Clicked() {
 				k := a.selected
@@ -494,6 +576,44 @@ func (a *App) errorPane(c *ui.Context, err error) {
 			}
 		})
 	})
+}
+
+// adviceFor turns a connection failure into the two things a person needs: a
+// sentence about what happened, and the command that fixes it, when roost knows
+// one.
+func (a *App) adviceFor(err error) (hint, command string) {
+	if err == nil {
+		return "", ""
+	}
+	var u *adapter.Unavailable
+	if errors.As(err, &u) {
+		src := a.sourceOf(a.selected.Source)
+		switch src.Kind {
+		case core.KindHermes:
+			addr := src.Addr
+			if addr == "" {
+				addr = "http://127.0.0.1:9119"
+			}
+			return S("error.hermesDown"), "hermes serve   # then: curl -s " + addr + "/api/health"
+		case core.KindHerdrTUI:
+			return S("error.herdrDown"), "herdr   # its socket is " + firstNonEmpty(src.Addr, "~/.config/herdr/herdr.sock")
+		case core.KindHerdrCore:
+			return S("error.herdrCoreDown"), "hc serve   # its socket is " + firstNonEmpty(src.Addr, "$XDG_RUNTIME_DIR/herdr-core/default.sock")
+		}
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return S("error.timeout"), ""
+	}
+	return "", ""
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // composerView is the reply box: the only large control in the window.
@@ -521,8 +641,25 @@ func (a *App) composerView(c *ui.Context) {
 			readonly := !caps.Has(core.CapSend)
 			in := ui.TextArea(c, &a.composer).Lines(1, 4).FontSize(14).MaxHeight(110).MinHeight(38)
 			in.Placeholder(view.ComposerHint(caps, len(asks) > 0))
-			_ = in
 			in.Disabled(readonly)
+			// Enter sends, Shift+Enter breaks the line: the composer's own
+			// hint promises it, so the key has to do it.
+			in.OnChange(a.saveDraft)
+			in.OnTextKey(func(k ui.TextKey) bool {
+				switch {
+				case k.Key == ui.KeyEnter && k.Mods&ui.Shift != 0:
+					return false
+				case k.Key == ui.KeyEnter:
+					a.composer = k.Text()
+					a.send()
+					k.SetText("")
+					return true
+				case k.Key == ui.KeyEscape && a.sending:
+					a.stopTurn()
+					return true
+				}
+				return false
+			})
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				if readonly {
 					ui.Text(c, S("composer.readonly")).FontSize(11).TextColor(a.pal.Text3)

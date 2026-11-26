@@ -383,3 +383,31 @@ func indexFold(text, query string) int {
 	}
 	return -1
 }
+
+// Create implements adapter.Creator, so the demo can show the New session
+// panel working end to end.
+func (w *World) Create(ctx context.Context, opts adapter.CreateOptions) (core.Session, error) {
+	w.mu.Lock()
+	w.nextID++
+	id := fmt.Sprintf("new%d", w.nextID)
+	s := core.Session{
+		ID: id, Source: w.source, Title: opts.Title,
+		Status: core.StatusIdle, Cwd: opts.Cwd, Agent: "hermes",
+		Updated: time.Now(), Writable: true,
+	}
+	if s.Title == "" {
+		s.Title = "New session"
+	}
+	w.sessions = append(w.sessions, s)
+	w.events[id] = []core.Event{
+		{ID: id + "e0", Kind: core.EventNotice, Role: core.RoleSystem,
+			Text: "Session started in " + opts.Cwd, At: time.Now()},
+	}
+	w.mu.Unlock()
+	if opts.Text != "" {
+		if err := w.Send(ctx, core.SendRequest{Session: id, Text: opts.Text}); err != nil {
+			return core.Session{}, err
+		}
+	}
+	return s, nil
+}

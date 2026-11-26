@@ -438,6 +438,36 @@ func (c *Client) Expand(ctx context.Context, k core.SessionKey, eventID string) 
 	return e.Expand(ctx, k.ID, eventID)
 }
 
+// Create starts a session on one source.
+func (c *Client) Create(ctx context.Context, src core.SourceID, opts adapter.CreateOptions) (core.Session, error) {
+	conn, ok := c.Conn(src)
+	if !ok || conn.Adapter == nil {
+		return core.Session{}, &adapter.Unavailable{Err: errors.New("no connection for " + string(src))}
+	}
+	cr, ok := conn.Adapter.(adapter.Creator)
+	if !ok {
+		return core.Session{}, &adapter.Unsupported{What: "new session"}
+	}
+	s, err := cr.Create(ctx, opts)
+	if err != nil {
+		return core.Session{}, err
+	}
+	s.Source = src
+	return s, nil
+}
+
+// Creatable lists the sources that can start a session, which is what the New
+// session entry offers.
+func (c *Client) Creatable() []core.Source {
+	var out []core.Source
+	for _, conn := range c.Conns() {
+		if conn.Caps.Has(core.CapNew) {
+			out = append(out, conn.Source)
+		}
+	}
+	return out
+}
+
 // Search searches one source, or all of them when src is empty.
 func (c *Client) Search(ctx context.Context, src core.SourceID, query string, limit int) ([]core.SearchHit, error) {
 	var out []core.SearchHit

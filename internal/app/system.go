@@ -36,6 +36,7 @@ func (a *App) Menu() *mygo.Menu {
 			{Role: mygo.RoleSelectAll},
 		}},
 		{Label: "View", Submenu: []*mygo.MenuItem{
+			{Label: i18n.S("palette.title"), Accelerator: "CmdOrCtrl+K", Click: click(a.openPalette)},
 			{Label: i18n.S("header.search"), Accelerator: "CmdOrCtrl+F", Click: click(func() {
 				a.searching = true
 				a.refresh()
@@ -77,6 +78,16 @@ func (a *App) shortcuts(c *ui.Context) {
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyComma) || c.Shortcut(ui.Ctrl, ui.KeyComma) {
 		a.openSettings()
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyK) || c.Shortcut(ui.Ctrl, ui.KeyK) {
+		a.openPalette()
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyF) || c.Shortcut(ui.Ctrl, ui.KeyF) {
+		a.searching = true
+		a.refresh()
+	}
+	if c.Shortcut(0, ui.KeyEscape) && a.palette.open {
+		a.closePalette()
 	}
 }
 

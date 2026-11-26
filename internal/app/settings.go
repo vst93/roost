@@ -62,12 +62,19 @@ func (a *App) settingsView(c *ui.Context) {
 // sourcesColumn lists the configured sources and the Add button.
 func (a *App) sourcesColumn(c *ui.Context) {
 	s := a.settings.Get()
+	// A source being added shows in the list too, so the form on the right
+	// always has a row on the left: an editor with nothing beside it reads as a
+	// bug even when it is not.
+	sources := append([]core.Source(nil), s.Sources...)
+	if a.form.editing != nil && a.form.editing.ID != "" && !hasSource(sources, a.form.editing.ID) {
+		sources = append(sources, *a.form.editing)
+	}
 	ui.Column(c).Width(300).FillHeight().Padding(16, 14).Gap(10).Children(func() {
 		ui.Text(c, S("settings.sources")).FontSize(11).Bold().TextColor(a.pal.Text3)
-		if len(s.Sources) == 0 {
+		if len(sources) == 0 {
 			ui.Text(c, S("settings.noSources")).FontSize(12).TextColor(a.pal.Text3)
 		}
-		for _, src := range s.Sources {
+		for _, src := range sources {
 			src := src
 			sel := a.form.editing != nil && a.form.editing.ID == src.ID
 			row := ui.Column(c).Padding(10, 12).Radius(8).Gap(2)
@@ -108,6 +115,15 @@ func (a *App) sourcesColumn(c *ui.Context) {
 			a.editSource(core.Source{Kind: core.KindHermes})
 		}
 	})
+}
+
+func hasSource(list []core.Source, id core.SourceID) bool {
+	for _, s := range list {
+		if s.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // editSource opens a source in the form.

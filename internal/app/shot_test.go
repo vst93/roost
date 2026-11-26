@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
 )
 
@@ -35,6 +36,8 @@ func TestShots(t *testing.T) {
 		{"wide-light", 1240, 820, false, i18n.EN, true, 300 * time.Millisecond},
 		{"wide-dark-zh", 1240, 820, true, i18n.ZH, true, 300 * time.Millisecond},
 		{"narrow-dark", 640, 820, true, i18n.EN, true, 300 * time.Millisecond},
+		{"palette-dark", 1240, 820, true, i18n.EN, true, 300 * time.Millisecond},
+		{"settings-dark", 1240, 820, true, i18n.EN, false, 300 * time.Millisecond},
 	}
 	for _, c := range cases {
 		a := newTest(t)
@@ -53,6 +56,16 @@ func TestShots(t *testing.T) {
 			for time.Now().Before(deadline) && a.loading {
 				time.Sleep(5 * time.Millisecond)
 			}
+		}
+		switch c.name {
+		case "palette-dark":
+			a.openPalette()
+			a.palette.query = "upload"
+			a.searchAll("upload")
+			time.Sleep(400 * time.Millisecond)
+		case "settings-dark":
+			a.openSettings()
+			a.editSource(core.Source{ID: "s1", Kind: core.KindHermes, Name: "Laptop", Addr: "https://hermes.example.com"})
 		}
 		tt := ui.NewTester(a.View, c.w, c.h)
 		tt.Frame()

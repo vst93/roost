@@ -688,3 +688,62 @@ func (a *Adapter) Answer(ctx context.Context, key core.AskKey, choice string, an
 	a.asksMu.Unlock()
 	return nil
 }
+
+// Create implements adapter.Creator: the gateway mints a session, and the first
+// prompt goes through the same path a reply does.
+func (a *Adapter) Create(ctx context.Context, opts adapter.CreateOptions) (core.Session, error) {
+	w, err := a.conn(ctx)
+	if err != nil {
+		return core.Session{}, err
+	}
+	params := map[string]any{"source": "roost"}
+	if opts.Title != "" {
+		params["title"] = opts.Title
+	}
+	if opts.Cwd != "" {
+		params["cwd"] = opts.Cwd
+	}
+	var snap struct {
+		SessionID       string `json:"session_id"`
+		StoredSessionID string `json:"stored_session_id"`
+		SessionKey      string `json:"session_key"`
+	}
+	res, err := w.call(ctx, "session.create", params)
+	if err != nil {
+		return core.Session{}, err
+	}
+	_ = json.Unmarshal(res, &snap)
+	stored := snap.StoredSessionID
+	if stored == "" {
+		stored = snap.SessionKey
+	}
+	if stored == "" {
+		return core.Session{}, fmt.Errorf("hermes: session.create answered without an id")
+	}
+	if snap.SessionID != "" {
+		w.stMu.Lock()
+		w.stored[snap.SessionID] = stored
+		w.stMu.Unlock()
+	}
+	if opts.Text != "" {
+		rt := snap.SessionID
+		if rt == "" {
+			rt = stored
+		}
+		if _, err := w.call(ctx, "prompt.submit", map[string]any{
+			"session_id": rt, "text": opts.Text,
+		}); err != nil {
+			return core.Session{}, err
+		}
+	}
+	return core.Session{
+		ID:       stored,
+		Source:   a.cfg.SourceID,
+		Title:    opts.Title,
+		Status:   core.StatusWorking,
+		Cwd:      opts.Cwd,
+		Agent:    "hermes",
+		Updated:  time.Now(),
+		Writable: true,
+	}, nil
+}

@@ -152,7 +152,7 @@ var en = map[string]string{
 	"action.dismiss":  "Dismiss",
 	"action.copy":     "Copy",
 	"action.copyText": "Copy text",
-	"action.terminal": "Open terminal",
+	"action.terminal": "Terminal",
 	"action.markRead": "Mark as read",
 
 	// Settings
@@ -203,6 +203,10 @@ var en = map[string]string{
 	"error.unauth":    "The runtime refused these credentials.",
 	"error.notFound":  "That session is gone.",
 	"error.copy":      "Copy error",
+	"error.hermesDown":     "roost does not start Hermes. Start your own instance, then retry:",
+	"error.herdrDown":      "roost does not start herdr. Start your own TUI, then retry:",
+	"error.herdrCoreDown":  "roost does not start herdr-core. Start your own core, then retry:",
+	"error.timeout":        "The runtime did not answer in time. It may be busy, or the network may be down.",
 
 	// Search
 	"search.placeholder": "Search this transcript",
@@ -210,6 +214,39 @@ var en = map[string]string{
 	"search.count":       "%d of %d",
 	"search.all":         "All sources",
 	"search.noResults":   "Nothing matched.",
+
+	// Row menu and toasts
+	"menu.open":         "Open",
+	"menu.copyID":       "Copy session ID",
+	"menu.copyTitle":    "Copy title",
+	"menu.terminalHere": "Open terminal in its directory",
+	"menu.refreshSource": "Refresh this source",
+	"toast.copied":      "Copied",
+
+	// New session
+	"new.title":     "New session",
+	"new.source":    "On",
+	"new.cwd":       "Directory",
+	"new.cwdHint":   "Where the agent should run; empty for its default",
+	"new.first":     "First message",
+	"new.firstHint": "Optional: start by asking something",
+	"new.start":     "Start",
+	"new.none":      "No connected source can start a session.",
+
+	// Palette
+	"palette.title":     "Search everything",
+	"palette.placeholder": "Search sessions and transcripts…",
+	"palette.searching": "Searching…",
+	"palette.none":      "Nothing matched.",
+	"palette.hint":      "Type to search every session of every source.",
+	"palette.failed":    "The search failed",
+	"palette.openSession": "Open the session",
+
+	// Terminal
+	"terminal.title":  "Terminal",
+	"terminal.close":  "Close terminal",
+	"terminal.failed": "The terminal could not start",
+	"terminal.hint":   "roost loads Ghostty's terminal emulator at run time; the first start downloads it once. A firewall that blocks that download is the usual cause.",
 }
 
 var zh = map[string]string{
@@ -273,7 +310,7 @@ var zh = map[string]string{
 	"action.dismiss":  "忽略",
 	"action.copy":     "复制",
 	"action.copyText": "复制文本",
-	"action.terminal": "打开终端",
+	"action.terminal": "终端",
 	"action.markRead": "标记已读",
 
 	"settings.title":       "设置",
@@ -321,10 +358,43 @@ var zh = map[string]string{
 	"error.unauth":   "运行时拒绝了这个凭据。",
 	"error.notFound": "这个会话已经不在了。",
 	"error.copy":     "复制错误",
+	"error.hermesDown":    "roost 不会启动 Hermes。请先起你自己的实例，然后重试：",
+	"error.herdrDown":     "roost 不会启动 herdr。请先起你自己的 TUI，然后重试：",
+	"error.herdrCoreDown": "roost 不会启动 herdr-core。请先起你自己的 core，然后重试：",
+	"error.timeout":       "运行时没有按时回应。它可能在忙，或者网络断了。",
 
 	"search.placeholder": "在正文里搜索",
 	"search.none":        "没有匹配",
 	"search.count":       "第 %d / %d",
 	"search.all":         "所有来源",
 	"search.noResults":   "没有匹配的内容。",
+
+	"menu.open":         "打开",
+	"menu.copyID":       "复制会话 ID",
+	"menu.copyTitle":    "复制标题",
+	"menu.terminalHere": "在它的目录里打开终端",
+	"menu.refreshSource": "刷新这个来源",
+	"toast.copied":      "已复制",
+
+	"new.title":     "新会话",
+	"new.source":    "在",
+	"new.cwd":       "目录",
+	"new.cwdHint":   "agent 在哪个目录里跑；留空用它的默认值",
+	"new.first":     "第一句话",
+	"new.firstHint": "可选：直接开始提问",
+	"new.start":     "开始",
+	"new.none":      "没有能新建会话的连接。",
+
+	"palette.title":     "全局搜索",
+	"palette.placeholder": "搜索会话和正文…",
+	"palette.searching": "搜索中…",
+	"palette.none":      "没有匹配。",
+	"palette.hint":      "输入即可搜索所有来源的所有会话。",
+	"palette.failed":    "搜索失败",
+	"palette.openSession": "打开这个会话",
+
+	"terminal.title":  "终端",
+	"terminal.close":  "关闭终端",
+	"terminal.failed": "终端没能启动",
+	"terminal.hint":   "roost 在运行时加载 Ghostty 的终端模拟器，首次启动会下载一次。防火墙挡住这个下载是最常见的原因。",
 }

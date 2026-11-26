@@ -89,6 +89,14 @@ type App struct {
 	// notified is the set of requests already announced, so a notification
 	// shows once rather than on every frame.
 	notified map[core.AskKey]bool
+	// term is the terminal open beside the transcript, and termOpen says
+	// whether it shows.
+	term     *termPane
+	termOpen bool
+	// palette is the search panel over the window.
+	palette paletteState
+	// newChat is the panel that starts a session.
+	newChat newChatState
 
 	mu sync.Mutex
 }
@@ -212,10 +220,13 @@ func (a *App) secret(id core.SourceID, field string) string {
 	return string(b)
 }
 
-// Close releases the connections.
+// Close releases the connections and the terminal.
 func (a *App) Close() {
 	a.stop()
 	a.client.Close()
+	if a.term != nil && a.term.term != nil {
+		a.term.term.Close()
+	}
 }
 
 // selectFirst opens the first session once the list has arrived, so the window
@@ -256,8 +267,10 @@ func (a *App) open(k core.SessionKey) {
 	if a.hasSel && a.selected == k {
 		return
 	}
+	a.saveDraft()
 	a.selected = k
 	a.hasSel = true
+	a.restoreDraft(k)
 	a.transcript = nil
 	a.list = ui.ListState{}
 	a.following = true
@@ -557,6 +570,22 @@ func (a *App) SetWindow(win *mygo.Window) {
 
 // refresh asks the window for a frame. It is safe before the window exists and
 // after it closed, which is what lets the view run in a test with no window.
+// saveDraft keeps what is typed for the open session, per source.
+func (a *App) saveDraft() {
+	if !a.hasSel {
+		return
+	}
+	k := a.selected
+	text := a.composer
+	a.local.Update(k, func(s *store.SessionLocal) { s.Draft = text })
+}
+
+// restoreDraft brings back what was typed for the session being opened, which
+// is what makes closing the window mid-reply harmless.
+func (a *App) restoreDraft(k core.SessionKey) {
+	a.composer = a.local.Get(k).Draft
+}
+
 func (a *App) refresh() {
 	if a.win != nil {
 		a.win.Update(func() {})
