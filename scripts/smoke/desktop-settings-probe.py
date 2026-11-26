@@ -46,7 +46,7 @@ class Fixture:
                              credential_matches=(self.headers.get('X-Hermes-Session-Token', '') == fixture.token)
                              if path == '/api/sessions' else (self.headers.get('Authorization', '') ==
                                                  'Bearer '+fixture.token) if path == '/api/v1/sessions' else None)
-                if getattr(fixture, 'creation', False): entry['credential_matches'] = self.headers.get('Authorization', '') == 'Bearer '+fixture.token
+                if getattr(fixture, 'creation', False) or (fixture.title and path.startswith('/api/v1/')): entry['credential_matches'] = self.headers.get('Authorization', '') == 'Bearer '+fixture.token
                 fixture.requests.append(entry)
                 status, body = 200, {}
                 if path == '/healthz':
