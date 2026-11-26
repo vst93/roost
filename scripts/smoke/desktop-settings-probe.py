@@ -1103,7 +1103,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     click(tr['queuedSendNow']); settled('ordered-second', 'ORDER_C', present=False)
     click(tr['queuedSendNow']); settled('ordered-third', 'ORDER_B', present=False)
     assert [r['text'].split('\n')[0] for r in writes()] == ['ORDER_A','ORDER_C','ORDER_B']
-    ordered = writes(); hub.requests = [r for r in hub.requests if r.get('method') != 'POST']
+    ordered = writes(); result['ordered'] = ordered; hub.requests = [r for r in hub.requests if r.get('method') != 'POST']
     queue_three('FIRST_')
     original_b = 'FIRST_B\n'+('message detail '*2)+'\nEND_B'
     revised_b = 'FIRST_B_REVISED\nfull edited reply\nEND_B_REVISED'
@@ -1145,13 +1145,14 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     assert not writes(), 'capability result escaped the explicit gate'
     time.sleep(10.5); gate[1].set(); time.sleep(.5); tree = shot('b-late-result', 'B_DRAFT', 'B_UNSAVED'); assert 'REPLY_ORIGINAL_REFUSAL' not in tree
     connect(hub, 'source-a')
-    shot('editor-restored', 'A_EDITED_WHILE_CHECKING', revised_b+'\nUNSAVED')
+    tree = shot('editor-restored', 'A_EDITED_WHILE_CHECKING', revised_b+'\nUNSAVED')
+    assert tr['queuedLocate'].replace('{number}','2').replace('{count}','2') in tree
     click(tr['queuedEditCancel']); tree = settled('restored-timeout', tr['network'], 'A_EDITED_WHILE_CHECKING')
     assert not writes() and 'FIRST_A' in tree  # Capability requests have a 10s native timeout.
     click(tr['queuedSendNow']); tree = settled('explicit-after-timeout', 'REPLY_ORIGINAL_REFUSAL', 'A_EDITED_WHILE_CHECKING')
     assert len(writes()) == 1 and 'REPLY_ORIGINAL_REFUSAL' in tree and 'FIRST_A' in tree and 'FIRST_C' not in tree
     label_at(tr['queuedExpand'], 0); tree = shot('full-failed'); assert json.dumps(writes()[0]['text'], ensure_ascii=False) in tree
-    click(tr['queuedCollapse']); tree = shot('collapsed')
+    label_at(tr['queuedCollapse'], 0); tree = shot('collapsed')
     wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[0]
     ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); tree = shot('laptop-failure', 'A_EDITED_WHILE_CHECKING')
     assert native_rect(p, tree, tr['queuedSendNow'])[3] < 900
