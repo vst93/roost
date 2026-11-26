@@ -1050,16 +1050,27 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
         start = max((i for i,v in enumerate(rows) if v[0] == '0'), default=0)
         return [list(map(float,v)) for v in rows[start:] if int(v[1]) > 600]
     def label_at(label, index):
-        for attempt in range(8):
-            tree = shot('locate'); matches = [line for line in tree.splitlines() if line.endswith(json.dumps(label, ensure_ascii=False))]
-            assert len(matches) > index, (label, matches)
-            line = matches[index]; altered = tree.replace(line, line[:line.rindex(' "')]+ ' "QUEUE_TARGET"', 1)
-            x,y,r,b = native_rect(p, altered, 'QUEUE_TARGET'); qx,qy,qr,qb = native_rect(p, tree, ('Scroll', 2))
-            offset = measures()[1][2]; y -= offset; b -= offset
-            if qy <= y and b <= qb:
-                fields.click(p, ((x+r)//2,(y+b)//2)); return
-            ink.run(['xdotool','mousemove',str(int((qx+qr)/2)),str(int((qy+qb)/2)),'click','--repeat','1','--delay','50','4' if y < qy else '5'],env=p.env); time.sleep(.25)
-        raise AssertionError(('queue action not visible',label,index,y,b,qy,qb))
+        tree = shot('locate')
+        matches = [line for line in tree.splitlines() if line.endswith(json.dumps(label, ensure_ascii=False))]
+        assert len(matches) > index, (label, matches)
+        line = matches[index]
+        headings = re.findall(r'Text .*?"(\d+) · ', tree[:tree.index(line)])
+        target = int(headings[-1])
+        count = len(re.findall(r'Text .*?"\d+ · ', tree))
+        for _ in range(count+1):
+            current = re.search(re.escape(tr['queuedLocate']).replace(r'\{number\}', r'(\d+)').replace(r'\{count\}', r'\d+'), tree)
+            assert current, 'missing current queue position'
+            at = int(current[1])
+            if at == target: break
+            click(tr['queuedNextItem'] if at < target else tr['queuedPrevious']); tree = shot('navigated')
+        click(tr['queuedLocate'].replace('{number}', str(target)).replace('{count}', str(count)))
+        tree = shot('located')
+        matches = [line for line in tree.splitlines() if line.endswith(json.dumps(label, ensure_ascii=False))]
+        line = matches[index]; altered = tree.replace(line, line[:line.rindex(' "')]+ ' "QUEUE_TARGET"', 1)
+        x,y,r,b = native_rect(p, altered, 'QUEUE_TARGET'); _,qy,_,qb = native_rect(p, tree, ('Scroll', 2))
+        offset = measures()[1][2]; y -= offset; b -= offset
+        assert qy <= y and b <= qb, ('queue action outside viewport', label, index, y, b, qy, qb)
+        fields.click(p, ((x+r)//2,(y+b)//2))
     def connect(service, name):
         click(tr['settingsTitle']); p.test_label = tr['saveLabel']; shot('settings')
         doc = json.loads((p.config/'roost/settings.json').read_text())
@@ -1071,9 +1082,13 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); tree = shot('laptop-queue')
     result['queue_viewport'] = measures()[0][4]
     if args.phase == 'before':
-        assert tr['queuedMoveUp'] not in tree and not writes()
-        result.update(passed=True, missing_reorder=True); return result
+        assert tr['queuedPrevious'] not in tree and not writes()
+        result.update(passed=True, missing_navigation=True); return result
     assert result['queue_viewport'] >= 48, result
+    click(tr['queuedNextItem']); shot('next-focused')
+    ink.run(['xdotool','key','--clearmodifiers','Return'],env=p.env)
+    tree = shot('keyboard-next'); assert tr['queuedLocate'].replace('{number}','3').replace('{count}','3') in tree
+    assert not writes()
     label_at(tr['queuedMoveUp'], 0); label_at(tr['queuedMoveDown'], 2)
     label_at(tr['queuedExpand'], 1); label_at(tr['queuedMoveUp'], 2)
     tree = shot('reordered-preview'); assert tree.index('ORDER_C') < tree.index('ORDER_B')
