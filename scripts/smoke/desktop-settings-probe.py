@@ -475,7 +475,7 @@ def capture_hermes(args, theme, outcome):
         commands = args.output/(p.label+'-commands')
         commands.mkdir()
         p.env.update(ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
-        if args.target == 'terminal-read': p.env['LD_PRELOAD'] = str(args.output/'meter.so')
+        if args.target in ('terminal-read', 'queue'): p.env['LD_PRELOAD'] = str(args.output/'meter.so')
         if switching: p.env['HERDR_SOCKET_PATH'] = str(args.output/(p.label+'-herdr.sock'))
         p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x2100x24' if args.target in ('conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop') else '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
         time.sleep(1)
@@ -1045,31 +1045,60 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
             enter(prefix+letter+'\n'+('message detail ' * 2)+'\nEND_'+letter)
             click(tr['sendLabel']); shot(prefix+letter+'-queued')
         hub.busy = False
+    def measures():
+        rows = re.findall(r'READING (\d+) (\d+) ([\d.]+) ([\d.]+) ([\d.]+)', (p.out/(p.label+'-window.log')).read_text())
+        start = max((i for i,v in enumerate(rows) if v[0] == '0'), default=0)
+        return [list(map(float,v)) for v in rows[start:] if int(v[1]) > 600]
     def label_at(label, index):
-        tree = shot('locate'); matches = [line for line in tree.splitlines() if line.endswith(json.dumps(label, ensure_ascii=False))]
-        assert len(matches) > index, (label, matches)
-        # Replace only the chosen occurrence in the observed tree to locate it.
-        line = matches[index]; altered = tree.replace(line, line[:line.rindex(' "')]+ ' "QUEUE_TARGET"', 1)
-        x,y,r,b = native_rect(p, altered, 'QUEUE_TARGET'); fields.click(p, ((x+r)//2,(y+b)//2))
+        for attempt in range(3):
+            tree = shot('locate'); matches = [line for line in tree.splitlines() if line.endswith(json.dumps(label, ensure_ascii=False))]
+            assert len(matches) > index, (label, matches)
+            line = matches[index]; altered = tree.replace(line, line[:line.rindex(' "')]+ ' "QUEUE_TARGET"', 1)
+            x,y,r,b = native_rect(p, altered, 'QUEUE_TARGET'); qx,qy,qr,qb = native_rect(p, tree, ('Scroll', 2))
+            offset = measures()[1][2]; y -= offset; b -= offset
+            if qy <= y and b <= qb:
+                fields.click(p, ((x+r)//2,(y+b)//2)); return
+            ink.run(['xdotool','mousemove',str(int((qx+qr)/2)),str(int((qy+qb)/2)),'click','--repeat','2','--delay','50','4' if y < qy else '5'],env=p.env); time.sleep(.25)
+        raise AssertionError(('queue action not visible',label,index,y,b,qy,qb))
     def connect(service, name):
         click(tr['settingsTitle']); p.test_label = tr['saveLabel']; shot('settings')
         doc = json.loads((p.config/'roost/settings.json').read_text())
         p.expected_fields = [doc['hub']['url'], doc['hub']['token'], doc['hermes']['url'], doc['hermes']['token']]
         edit(0, f'http://127.0.0.1:{service.port}'); edit(1, service.token); saved(name)
         click(tr['done']); p.test_label = tr['settingsTitle']; shot(name+'-done'); click(service.title); shot(name+'-chat')
-    click(hub.title); shot('opened'); queue_three('FIRST_')
-    assert not writes()
+    click(hub.title); shot('opened'); queue_three('ORDER_')
+    wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[0]
+    ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); tree = shot('laptop-queue')
+    result['queue_viewport'] = measures()[0][4]
     if args.phase == 'before':
-        tree = shot('no-edit-entry'); assert all('FIRST_'+k in tree for k in 'ABC') and tr['queuedEdit'] not in tree and not writes()
-        result.update(passed=True, missing_editor=True); return result
+        assert tr['queuedMoveUp'] not in tree and not writes()
+        result.update(passed=True, missing_reorder=True); return result
+    assert result['queue_viewport'] >= 80, result
+    label_at(tr['queuedMoveUp'], 0); label_at(tr['queuedMoveDown'], 2)
+    label_at(tr['queuedExpand'], 1); label_at(tr['queuedMoveUp'], 2)
+    tree = shot('reordered-preview'); assert tree.index('ORDER_C') < tree.index('ORDER_B')
+    label_at(tr['queuedCollapse'], 0)
+    hub.cap_gate = (threading.Event(), threading.Event()); gate = hub.cap_gate
+    hub.feed.append(('result', local.STORED)); assert gate[0].wait(5)
+    label_at(tr['queuedMoveDown'], 0); label_at(tr['queuedMoveUp'], 1)
+    label_at(tr['queuedMoveUp'], 2); label_at(tr['queuedMoveDown'], 1)
+    gate[1].set(); settled('ordered-first', 'ORDER_A', present=False)
+    click(tr['queuedSendNow']); settled('ordered-second', 'ORDER_C', present=False)
+    click(tr['queuedSendNow']); settled('ordered-third', 'ORDER_B', present=False)
+    assert [r['text'].split('\n')[0] for r in writes()] == ['ORDER_A','ORDER_C','ORDER_B']
+    ordered = writes(); hub.requests = [r for r in hub.requests if r.get('method') != 'POST']
+    queue_three('FIRST_')
     original_b = 'FIRST_B\n'+('message detail '*2)+'\nEND_B'
     revised_b = 'FIRST_B_REVISED\nfull edited reply\nEND_B_REVISED'
     enter('A_DRAFT'); label_at(tr['queuedEdit'], 1); shot('edit-full', 'A_DRAFT', original_b)
     enter(' \n ', 2); click(tr['queuedEditSave']); shot('blank-retained', 'A_DRAFT', ' \n ')
     click(tr['queuedEditCancel']); tree = shot('cancel-restored', 'A_DRAFT'); assert 'FIRST_B' in tree
     label_at(tr['queuedEdit'], 1); enter(revised_b, 2)
+    label_at(tr['queuedMoveUp'], 2); shot('editor-moved', 'A_DRAFT', revised_b)
+    label_at(tr['queuedMoveDown'], 1); shot('editor-returned', 'A_DRAFT', revised_b)
     wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[0]
     ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); tree = shot('laptop-edit', 'A_DRAFT', revised_b)
+    result['editor_viewport'] = measures()[0][4]; assert result['editor_viewport'] >= 60, result
     assert all(0 < native_rect(p, tree, tr[k])[1] < native_rect(p, tree, tr[k])[3] < 900 for k in ('queuedEditSave','queuedEditCancel'))
     click(tr['queuedEditSave']); tree = shot('saved-in-place', 'A_DRAFT'); assert 'FIRST_B_REVISED' in tree and not writes()
     ink.run(['xdotool','windowsize',wid,'1280','2000'],env=p.env); shot('expanded')
@@ -1097,7 +1126,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     connect(replacement, 'source-b'); enter('B_QUEUE'); click(tr['sendLabel']); enter('B_DRAFT')
     label_at(tr['queuedEdit'], 0); enter('B_UNSAVED', 2)
     assert not writes(), 'capability result escaped the explicit gate'
-    gate[1].set(); time.sleep(.5); tree = shot('b-late-result', 'B_DRAFT', 'B_UNSAVED'); assert 'REPLY_ORIGINAL_REFUSAL' not in tree
+    time.sleep(10.5); gate[1].set(); time.sleep(.5); tree = shot('b-late-result', 'B_DRAFT', 'B_UNSAVED'); assert 'REPLY_ORIGINAL_REFUSAL' not in tree
     connect(hub, 'source-a'); tree = settled('restored-timeout', tr['network'], 'A_EDITED_WHILE_CHECKING')
     shot('editor-restored', 'A_EDITED_WHILE_CHECKING', revised_b+'\nUNSAVED')
     click(tr['queuedEditCancel']); tree = shot('original-tail-restored', 'A_EDITED_WHILE_CHECKING')
@@ -1111,18 +1140,25 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     assert native_rect(p, tree, tr['queuedSendNow'])[3] < 900
     assert native_rect(p, tree, ('TextField', tree.count('TextField ')-1))[3] < 900
     ink.run(['xdotool','windowsize',wid,'1280','2000'],env=p.env); shot('expanded-window')
-    hub.send_status = 200; click(tr['queuedSendNow']); tree = settled('explicit-retry', 'FIRST_A', 'A_EDITED_WHILE_CHECKING', present=False)
-    assert len(writes()) == 2 and 'FIRST_A' not in tree and 'FIRST_B_REVISED' in tree and 'REPLY_ORIGINAL_REFUSAL' not in tree
-    hub.send_status = 0; click(tr['queuedSendNow']); tree = settled('send-disconnected', tr['network']); assert len(writes()) == 3 and 'FIRST_B_REVISED' in tree
-    hub.send_status = 200; click(tr['queuedSendNow']); tree = settled('disconnect-recovered', 'FIRST_B_REVISED', 'A_EDITED_WHILE_CHECKING', present=False)
-    assert len(writes()) == 4 and 'FIRST_B_REVISED' not in tree
+    label_at(tr['queuedMoveUp'], 1); tree = shot('failed-head-moved')
+    assert 'REPLY_ORIGINAL_REFUSAL' not in tree and len(writes()) == 1
+    hub.send_status = 200; hub.write_gate = (threading.Event(), threading.Event()); sending = hub.write_gate
+    click(tr['queuedSendNow']); assert sending[0].wait(5)
+    label_at(tr['queuedMoveDown'], 0); label_at(tr['queuedMoveUp'], 1)
+    sending[1].set(); hub.write_gate = None
+    tree = settled('explicit-retry-new-head', 'FIRST_B_REVISED', 'A_EDITED_WHILE_CHECKING', present=False)
+    assert len(writes()) == 2 and 'FIRST_A' in tree
+    hub.send_status = 0; click(tr['queuedSendNow']); settled('send-disconnected', tr['network']); assert len(writes()) == 3
+    hub.send_status = 200; click(tr['queuedSendNow']); settled('disconnect-recovered', 'FIRST_A', 'A_EDITED_WHILE_CHECKING', present=False)
+    assert len(writes()) == 4
     connect(replacement, 'b-preserved'); tree = shot('b-preserved', 'B_DRAFT', 'B_UNSAVED'); assert tr['queuedEditSave'] in tree
     click(tr['queuedEditCancel']); tree = shot('b-original', 'B_DRAFT'); assert 'B_QUEUE' in tree
     assert not any(r.get('method') == 'POST' for r in replacement.requests)
-    expected = ['FIRST_A\n'+('message detail '*2)+'\nEND_A']*2+[revised_b]*2
+    original_a = 'FIRST_A\n'+('message detail '*2)+'\nEND_A'
+    expected = [original_a, revised_b, original_a, original_a]
     assert [r['text'] for r in writes()] == expected
     assert all(r['credential_matches'] and '/agents/fake/sessions/'+local.STORED+'/send' in r['path'] for r in writes())
-    result.update(passed=True, writes=writes(), revoked_zero_writes=True, single_check=True, original_error=True, source_recovery=True, editor_restored=True, blank_rejected=True, edit_order=True)
+    result.update(passed=True, ordered=ordered, writes=writes(), revoked_zero_writes=True, single_check=True, original_error=True, source_recovery=True, editor_restored=True, blank_rejected=True, edit_order=True)
     print('QUEUE_'+result['theme']+'=PASS writes='+str(len(writes())), flush=True)
     return result
 
@@ -1325,7 +1361,7 @@ def capture_save(args, theme):
         if args.target == 'terminal': services[-1].pane = local.STORED
         p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent.sock'), DISPLAY=column.free_display(),
                      ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
-        if args.target == 'terminal-read': p.env['LD_PRELOAD'] = str(args.output/'meter.so')
+        if args.target in ('terminal-read', 'queue'): p.env['LD_PRELOAD'] = str(args.output/'meter.so')
         if switching: p.env['HERDR_SOCKET_PATH'] = str(args.output/(p.label+'-herdr.sock'))
         p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x2100x24' if args.target in ('conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop') else '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
         time.sleep(1); p.start(['openbox'], 'openbox'); time.sleep(.5)
@@ -1438,6 +1474,7 @@ def main():
     parser.add_argument('--binary', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--before', type=Path)
+    parser.add_argument('--theme', choices=['black', 'white', 'gray'])
     parser.add_argument('--target', choices=['hub', 'hermes', 'save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop'], default='hub')
     args = parser.parse_args()
     args.binary = args.binary.resolve()
@@ -1446,7 +1483,7 @@ def main():
     else:
         assert args.before and args.before.is_file(), args.before
     args.output.mkdir(parents=True, exist_ok=False)
-    if args.target == 'terminal-read':
+    if args.target in ('terminal-read', 'queue'):
         (args.output/'meter.c').write_text(import_module('desktop-find').METER)
         flags = subprocess.check_output(['pkg-config','--cflags','--libs','gtk4'],text=True).split()
         subprocess.run(['cc','-shared','-fPIC',str(args.output/'meter.c'),'-o',str(args.output/'meter.so'),'-ldl',*flags],check=True)
@@ -1466,7 +1503,7 @@ def main():
                     time.sleep(.5)
                 else:
                     raise AssertionError('after build did not pass within 660 seconds')
-            for theme in (('black', 'white', 'gray') if args.target in ('queue', 'terminal-read', 'terminal', 'reply', 'stop') and phase == 'after' else ('black', 'white')):
+            for theme in ((args.theme,) if args.theme else ('black', 'white', 'gray') if args.target in ('queue', 'terminal-read', 'terminal', 'reply', 'stop') and phase == 'after' else ('black', 'white')):
                 for outcome in (('200',) if phase == 'before' or args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop') else ('200', '503')):
                     try:
                         rows.append(capture_save(args, theme) if args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop') else capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))

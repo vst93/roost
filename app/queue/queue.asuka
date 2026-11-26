@@ -201,3 +201,13 @@ test "a refusal that names a running turn is a queue, not an error" {
   expect(!busyRefusal("503 · the agent connection is unavailable"))
   expect(!busyRefusal(""))
 }
+
+test "manual order respects boundaries and the in-flight head" {
+  let q = ["A", "B", "C"]
+  expect(movePending(q, 2, 1, false) == ["A", "C", "B"])
+  expect(movePending(q, 0, -1, false) == q && movePending(q, 2, 3, false) == q)
+  expect(movePending(q, 0, 2, false) == q)
+  expect(movePending(q, 1, 0, true) == q && movePending(q, 0, 1, true) == q)
+  expect(movePending(q, 2, 1, true) == ["A", "C", "B"])
+  expect(movedIndex(1, 2, 1) == 2 && movedIndex(-1, 2, 1) == -1)
+}
