@@ -824,6 +824,10 @@ component Composer(target: SessionTarget) {
     align: .start
     gap: theme.space8
     padding: theme.space12
+    Row {
+      width: 100%
+      gap: theme.space8
+      align: .center
     TextField {
       style: theme.field
       plain: true
@@ -841,14 +845,10 @@ component Composer(target: SessionTarget) {
       font: theme.bodyFont()
       returnKey: .send
       on submit { await submit() }
-      width: 100%
+      grow: 1
       minHeight: theme.hitMin()
     }
-    Row {
-      width: 100%
-      align: .center
-      gap: theme.space12
-      wrap: true
+      if input.queueEdit < 0 {
       icons.GlyphLabel(icons.send, if sending { tr.sendingLabel() } else { tr.sendLabel() }) {
         prominent: true
         hit: theme.hitMin()
@@ -857,15 +857,15 @@ component Composer(target: SessionTarget) {
         disabled: sending || !canSend || input.replyFailed
         on press { await submit() }
       }
-      if !status.isEmpty() {
+      }
+    }
+      if !status.isEmpty() && input.queueEdit < 0 {
         Text(status) {
-          grow: 1
-          lines: 3
+          lines: 2
           font: theme.uiFont()
           color: if sending { theme.palette.working } else if ok { theme.palette.done } else { theme.palette.blocked }
         }
       }
-    }
     if (sending && !input.queued) || input.replyFailed {
       Column {
         width: 100%
@@ -955,7 +955,7 @@ component Composer(target: SessionTarget) {
         }
         Scroll {
           width: 100%
-          maxHeight: if input.queueEdit >= 0 { 64 } else { 160 }
+          height: if input.queueEdit >= 0 { 44 } else { 120 }
           Column {
             width: 100%
             gap: theme.space8
@@ -1035,7 +1035,6 @@ component Composer(target: SessionTarget) {
           }
         }
         if input.queueEdit >= 0 {
-          Text(tr.queuedEditHint()) { font: theme.uiFont(); color: theme.palette.text2; lines: 2 }
           TextField {
             style: theme.field
             plain: true
@@ -1044,7 +1043,7 @@ component Composer(target: SessionTarget) {
             placeholder: tr.queuedEditPlaceholder()
             font: theme.bodyFont()
             width: 100%
-            height: 80
+            height: 64
             on change(value) {
               var next = inputFor(owner)
               if next.queueEdit < 0 || (next.queueEdit == 0 && next.sending && next.queued) { return }
