@@ -746,6 +746,9 @@ component Composer(target: SessionTarget) {
     var next = inputFor(owner)
     if next.draft.trim().isEmpty() || next.sending || next.replyFailed { return }
     if running {
+      // A new batch queued during a later turn may release once that turn ends.
+      // The completed batch's guard still blocks late results until this action.
+      if next.waiting.isEmpty() { next.queued = false }
       next.waiting = queue.append(next.waiting, next.draft)
       next.draft = ""
       next.status = tr.queuedAdded(count: "{next.waiting.count()}")
@@ -1375,6 +1378,11 @@ test "queue editing preserves drafts order and ownership through in-flight compl
   expect(inputFor(owner).waiting == ["B_NEW\nend", "C"] && inputFor(owner).draft == "DRAFT")
   app.tap(tr.queuedSendNow()); await app.idle(); app.tap(tr.queuedSendNow()); await app.idle()
   expect(sent == ["A", "B_NEW\nend", "C"] && inputFor(owner).waiting.isEmpty())
+  app.tap("Start turn"); await app.idle()
+  app.type("NEXT_BATCH", into: tr.draftPlaceholder()); app.tap(tr.sendLabel()); await app.idle()
+  expect(!inputFor(owner).queued && inputFor(owner).waiting == ["NEXT_BATCH"])
+  app.tap("End turn"); await app.idle()
+  expect(sent == ["A", "B_NEW\nend", "C", "NEXT_BATCH"] && inputFor(owner).waiting.isEmpty())
   app.tap("Other source"); await app.idle(); expect(conversationInputs[1].draft == "B_DRAFT")
 }
 
