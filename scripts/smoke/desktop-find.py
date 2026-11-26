@@ -167,6 +167,8 @@ def capture(args, binary, phase, theme):
             values = [list(map(float,v)) for v in values[start:] if int(v[1]) > 600]
             value = values[0] if values else [0]*5
             result['samples'][name] = value
+            (p.out/(p.label+'-partial.json')).write_text(json.dumps(result,indent=2))
+            (p.out/(p.label+'-requests.json')).write_text(json.dumps(service.requests,indent=2))
             return value[2:]
         snap('boot'); w,h = map(int,re.search(r'\[0,0 (\d+)x(\d+)\]',tree).groups())
         sw,sh = Image.open(p.shot(wid,'boot')).size; p.offset=((sw-w)//2,sh-h-(sw-w)//2)
@@ -269,14 +271,16 @@ def capture(args, binary, phase, theme):
 def main():
     parser=argparse.ArgumentParser(description=__doc__); parser.add_argument('--before',type=Path); parser.add_argument('--after',type=Path,required=True); parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--rows',action='store_true',help='message identity, find and clipboard scenario')
+    parser.add_argument('--theme',choices=['black','white','gray'],help='resume a single theme without rerunning completed cases')
     args=parser.parse_args(); args.output.mkdir(parents=True,exist_ok=True)
     (args.output/'meter.c').write_text(METER)
     flags=subprocess.check_output(['pkg-config','--cflags','--libs','gtk4'],text=True).split()
     subprocess.run(['cc','-shared','-fPIC',str(args.output/'meter.c'),'-o',str(args.output/'meter.so'),'-ldl',*flags],check=True)
     results=[]
     for phase,binary,themes in [('before',args.before,['black','white']),('after',args.after,['black','white','gray'])]:
-        if binary:
+        if binary and (not args.theme or args.theme in themes):
             for theme in themes:
+                if args.theme and theme != args.theme: continue
                 results.append(capture(args,binary.resolve(),phase,theme))
                 if not results[-1]['passed']: break
             if not results[-1]['passed']: break
