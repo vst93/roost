@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""M316: native reading choices survive reflow, short refreshes and find.
+"""M318: native reading context survives session/settings switches and failures.
 
 Isolated HTTP/SSE fixture; GTK adjustment values and screenshots, no OCR.
 The preload only observes this test process's GTK widgets; no product hooks.
@@ -46,6 +46,16 @@ class Service(local.Fixture):
         self.token = 'reading-fixture-token'
         super().__init__('success')
 
+    def serve(self):
+        local.asyncio.set_event_loop(self.loop)
+        app = local.web.Application(); app.router.add_route('*', '/{path:.*}', self.get)
+        self.runner = local.web.AppRunner(app)
+        async def start():
+            await self.runner.setup()
+            site = local.web.TCPSite(self.runner, '127.0.0.1', 0); await site.start()
+            self.port = site._server.sockets[0].getsockname()[1]; self.ready.set()
+        self.loop.run_until_complete(start()); self.loop.run_forever(); self.loop.close()
+
     def emit(self, kind, text=''):
         self.frames_out.append(dict(type=kind, text=text, session_id='a'))
 
@@ -55,7 +65,8 @@ class Service(local.Fixture):
 
     async def get(self, request):
         path = request.path
-        self.requests.append(dict(path=path, credential_matches=request.headers.get('Authorization') == 'Bearer '+self.token))
+        self.requests.append(dict(path=path, method=request.method, credential_matches=request.headers.get('Authorization') == 'Bearer '+self.token))
+        if request.method != 'GET': return local.web.json_response({}, status=405)
         if path.endswith('/events'):
             await local.asyncio.sleep(.2)
             since = int(request.headers.get('Last-Event-ID', '0'))
@@ -169,14 +180,11 @@ def capture(args, binary, phase, theme):
             pattern = re.escape(tr['newMessages']).replace(re.escape('{count}'),r'\d+')
             label = next((json.loads(line[line.index(' \"')+1:]) for line in tree.splitlines() if ' Text ' in line and re.search(pattern,line)),tr['returnToLatest'])
             click(label); snap('latest')
-        def edit(value):
-            click(('TextField',0)); ink.run(['xdotool','key','--clearmodifiers','ctrl+a'],env=p.env)
+        def edit(value, index=0):
+            click(('TextField',index)); ink.run(['xdotool','key','--clearmodifiers','ctrl+a'],env=p.env)
             ink.run(['xdotool','type','--clearmodifiers',value],env=p.env); time.sleep(.2); snap('query-'+value)
         if args.rows:
             row_scenario(p,service,phase,tr,snap,click,edit,result); return result
-        def resize(height, name):
-            ink.run(['xdotool','windowsize',wid,'1280',str(height)],env=p.env); time.sleep(.7)
-            return snap(name)
         def at_latest(name):
             y,upper,page=snap(name); assert abs(y+page-upper)<3,(name,y,upper,page)
         def held(expected,name):
@@ -184,40 +192,47 @@ def capture(args, binary, phase, theme):
             assert tr['returnToLatest'] in tree or tr['newMessages'].split('{count}')[0] in tree
         def refresh(name):
             click(tr['refreshTranscript']); time.sleep(.7); return snap(name)
+        def choose(label, name):
+            click(label); time.sleep(.7); return snap(name)
         click('Reading A'); time.sleep(.8); at_latest('opened')
         old,_,_=top(); assert old>100
-        y,_,_=resize(2000,'reading-expanded'); assert y<old-100,(old,y)
-        y,_,_=resize(900,'reading-restored')
+        choose('Reading B','opened-b'); at_latest('b-initial')
+        returned,_,_=choose('Reading A','returned-a')
         if phase == 'before':
-            assert abs(y-old)>100,(old,y)
-            result.update(passed=True,reproduced_clamped_choice=True,reading_choice=old,returned=y); return result
-        held(old,'reading-choice')
-        long_rows=list(service.events)
-        for brief in (long_rows[:1],[]):
-            service.events=brief; refresh('short-'+str(len(brief)))
-            y,_,_=snap('short-offset'); assert y<old-100,(old,y)
-            service.events=list(long_rows); refresh('long-restored'); held(old,'long-choice')
-        service.add(); time.sleep(.8); held(old,'arrival')
+            assert abs(returned-old)>100,(old,returned)
+            result.update(passed=True,reproduced_lost_context=True,reading_choice=old,returned=returned); return result
+        held(old,'a-choice'); edit('Draft A',1)
+        # Capture raw native draft comparison through the existing redacting helper.
+        p.expected_fields=['','Draft A']; facts,_=native.native_frame(p,'draft-a'); assert all(facts['draft_matches'])
+        edit('anchor'); match_y,_,_=top('5'); assert match_y>100
+        choose('Reading B','find-b'); edit('absent'); edit('Draft B',1)
+        service.add(); choose('Reading A','find-a-restored'); held(match_y,'find-choice')
         assert tr['newMessages'].replace('{count}','1') in tree
-        click(tr['showTerminal']); snap('terminal'); click(tr['backToConversation']); held(old,'returned')
-        # Find has its own near-bottom choice, independent from the transcript.
-        edit('anchor'); top('5')
-        x,y,r,b=native.native_rect(p,tree,('Scroll',1))
-        ink.run(['xdotool','mousemove',str((x+r)//2),str((y+b)//2),'click','--repeat','240','--delay','10','5'],env=p.env); time.sleep(.5)
-        at_latest('find-bottom'); match_y,_,_=top(); assert match_y>100
-        y,_,_=resize(2000,'find-expanded'); assert y<match_y-100,(match_y,y)
-        resize(900,'find-restored'); held(match_y,'find-choice')
-        service.events=long_rows[:1]; refresh('find-short')
-        service.events=list(long_rows); refresh('find-long'); held(match_y,'find-long-choice')
-        click(tr['showTerminal']); snap('find-terminal'); click(tr['backToConversation']); held(match_y,'find-returned')
-        click(tr['findClear']); held(old,'clear-restores-body')
-        edit('absent'); snap('no-matches'); assert tr['findNothing'] in tree
-        click(tr['findClear']); held(old,'clear-empty-find')
-        service.events=long_rows[:1]; refresh('short-explicit'); latest()
-        service.events=list(long_rows); refresh('long-following'); at_latest('explicit-follow')
-        service.add(); time.sleep(.8); at_latest('following-arrival')
-        service.emit('assistant_text','Live reply after explicit latest'); time.sleep(.8); at_latest('following-live')
-        result.update(reading_choice=old,find_choice=match_y,reflow=True,short_empty=True,explicit_latest=True)
+        p.expected_fields=['anchor','Draft A']; facts,_=native.native_frame(p,'a-inputs'); assert all(facts['draft_matches'])
+        click(tr['settingsTitle']); p.test_label=tr['done']; snap('settings')
+        click(tr['done']); p.test_label=tr['settingsTitle']; snap('settings-done')
+        choose('Reading A','settings-reopened'); held(match_y,'settings-choice')
+        long_rows=list(service.events)
+        choose('Reading B','short-away'); service.events=long_rows[:1]
+        choose('Reading A','short-reopened'); service.events=long_rows; refresh('long-recovered'); held(match_y,'long-choice')
+        choose('Reading B','failure-away'); service.transcript_status=503
+        choose('Reading A','failure-opened'); assert tr['failedTranscript'] in tree and 'Anchor 01' not in tree
+        service.transcript_status=200; refresh('failure-recovered'); held(match_y,'failure-choice')
+        p.expected_fields=['anchor','Draft A']; facts,_=native.native_frame(p,'recovered-inputs'); assert all(facts['draft_matches'])
+        click(tr['findClear']); held(old,'clear-body-choice')
+        click(tr['showTerminal']); snap('terminal'); click(tr['backToConversation']); held(old,'terminal-returned')
+        choose('Reading B','b-restored'); assert tr['findNothing'] in tree
+        p.expected_fields=['absent','Draft B']; facts,_=native.native_frame(p,'b-inputs'); assert all(facts['draft_matches'])
+        choose('Reading A','a-final'); held(old,'a-final-choice'); latest()
+        choose('Reading B','follow-away'); service.add(); choose('Reading A','follow-reopened'); at_latest('follow-restored')
+        assert tr['returnToLatest'] not in tree
+        result.update(reading_choice=old,find_choice=match_y,settings=True,short_reopen=True,failure_recovery=True,drafts=True,explicit_latest=True)
+        service.emit('status','turn started'); time.sleep(.7); snap('queue-running')
+        edit('Queued A',1); click(tr['sendLabel']); snap('queue-added'); assert 'Queued A' in tree
+        edit('Draft A',1); choose('Reading B','queue-away'); assert 'Queued A' not in tree
+        choose('Reading A','queue-restored'); assert 'Queued A' in tree
+        p.expected_fields=['','Draft A']; facts,_=native.native_frame(p,'queue-draft'); assert all(facts['draft_matches'])
+        result['queue_preserved']=True
         # Every visible control remains within the 900px window.
         snap('controls-900')
         for label in [('TextField',0),('TextField',1),tr['showTerminal']]:
@@ -238,7 +253,8 @@ def capture(args, binary, phase, theme):
             result['replacement_transcripts']=sum(r['path'].endswith('/transcript') for r in replacement.requests)
             (p.out/(p.label+'-replacement-requests.json')).write_text(json.dumps(replacement.requests,indent=2))
         finally: replacement.stop()
-        assert all(r['credential_matches'] for r in service.requests)
+        assert all(r['credential_matches'] and r['method']=='GET' for r in service.requests+replacement.requests)
+        result['posts']=0
         result['passed']=True
     except Exception as error:
         result['error']=repr(error)
