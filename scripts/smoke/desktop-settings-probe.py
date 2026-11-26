@@ -1058,7 +1058,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
             offset = measures()[1][2]; y -= offset; b -= offset
             if qy <= y and b <= qb:
                 fields.click(p, ((x+r)//2,(y+b)//2)); return
-            ink.run(['xdotool','mousemove',str(int((qx+qr)/2)),str(int((qy+qb)/2)),'click','--repeat','2','--delay','50','4' if y < qy else '5'],env=p.env); time.sleep(.25)
+            ink.run(['xdotool','mousemove',str(int((qx+qr)/2)),str(int((qy+qb)/2)),'click','--repeat','1','--delay','50','4' if y < qy else '5'],env=p.env); time.sleep(.25)
         raise AssertionError(('queue action not visible',label,index,y,b,qy,qb))
     def connect(service, name):
         click(tr['settingsTitle']); p.test_label = tr['saveLabel']; shot('settings')
@@ -1081,8 +1081,8 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     hub.cap_gate = (threading.Event(), threading.Event()); gate = hub.cap_gate
     hub.write_gate = (threading.Event(), threading.Event()); write_gate = hub.write_gate
     hub.feed.append(('result', local.STORED)); assert gate[0].wait(5)
-    label_at(tr['queuedMoveDown'], 0); label_at(tr['queuedMoveUp'], 1)
     label_at(tr['queuedMoveUp'], 2); gate[1].set(); assert write_gate[0].wait(5)
+    label_at(tr['queuedMoveDown'], 0); label_at(tr['queuedMoveUp'], 1)
     label_at(tr['queuedMoveDown'], 1); write_gate[1].set(); hub.write_gate = None
     settled('ordered-first', 'ORDER_A', present=False)
     click(tr['queuedSendNow']); settled('ordered-second', 'ORDER_C', present=False)
