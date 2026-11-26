@@ -203,8 +203,8 @@ def capture(args, binary, phase, theme):
         # Find has its own near-bottom choice, independent from the transcript.
         edit('anchor'); top('5')
         x,y,r,b=native.native_rect(p,tree,('Scroll',1))
-        ink.run(['xdotool','mousemove',str((x+r)//2),str((y+b)//2),'click','--repeat','80','--delay','10','5'],env=p.env); time.sleep(.5)
-        match_y,_,_=top(); assert match_y>100
+        ink.run(['xdotool','mousemove',str((x+r)//2),str((y+b)//2),'click','--repeat','240','--delay','10','5'],env=p.env); time.sleep(.5)
+        at_latest('find-bottom'); match_y,_,_=top(); assert match_y>100
         y,_,_=resize(2000,'find-expanded'); assert y<match_y-100,(match_y,y)
         resize(900,'find-restored'); held(match_y,'find-choice')
         service.events=long_rows[:1]; refresh('find-short')
