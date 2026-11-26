@@ -769,7 +769,7 @@ component Composer(target: SessionTarget) {
 
   async fn submit() {
     var next = inputFor(owner)
-    if next.queueClearConfirm || next.draft.trim().isEmpty() || next.replyFailed || next.queueTakeBack >= 0 { return }
+    if next.queueClearConfirm || next.draft.trim().isEmpty() || (next.sending && next.waiting.isEmpty()) || next.replyFailed || next.queueTakeBack >= 0 { return }
     if running || !next.waiting.isEmpty() {
       // A new batch queued during a later turn may release once that turn ends.
       // The completed batch's guard still blocks late results until this action.
@@ -1739,4 +1739,38 @@ test "queue clear cancels restores full editing context and never revives comple
   expect(sent == ["A\nfull", "B\nfull"])
   app.tap(tr.queuedClearConfirm()); await app.idle(); app.tap(tr.queuedUndoClear()); await app.idle()
   expect(inputFor(owner).waiting == ["C\nfull"] && sent.count() == 2)
+}
+
+
+test "appending preserves idle order locked snapshots failure and complete source ownership" {
+  conversationInputs = []
+  let owner = conversationTarget(Connection(url: "http://127.0.0.1:1", token: "A"), SessionTarget(id: "same", agent: "fake", title: "Same"))
+  saveInput(ConversationInput(owner: owner, waiting: ["A\nfull", "B\nfull"]))
+  var sent: [string] = []
+  var fail = false
+  let app = mount(QueueRecoveryHarness((connection, _, text, _) => {
+    expect(connection.token == "A"); sent.push(text); await sleep(100ms)
+    if fail { throw Error("503 original failure") }; return 200
+  }) { checker: (_, _) => { await sleep(100ms); return true } })
+  await app.idle(); app.type("C\nfull", into: tr.draftPlaceholder()); app.tap(tr.queuedAppend()); await app.idle()
+  expect(inputFor(owner).waiting == ["A\nfull", "B\nfull", "C\nfull"] && sent.isEmpty())
+  app.tap(tr.queuedSendNow()); await sleep(5ms)
+  app.type("D\nfull", into: tr.draftPlaceholder()); app.tap(tr.queuedAppend()); await sleep(5ms)
+  expect(inputFor(owner).sending && inputFor(owner).text == "A\nfull")
+  app.expect(tr.queuedChecking()); await sleep(110ms)
+  app.type("E\nfull", into: tr.draftPlaceholder()); app.tap(tr.queuedAppend()); await sleep(1ms)
+  expect(inputFor(owner).sending && inputFor(owner).text == "A\nfull"); app.expect(tr.queuedSending())
+  await app.idle(); expect(sent == ["A\nfull"] && inputFor(owner).waiting == ["B\nfull", "C\nfull", "D\nfull", "E\nfull"])
+  fail = true; app.tap(tr.queuedSendNow()); await app.idle()
+  app.type("F\nfull", into: tr.draftPlaceholder()); app.tap(tr.queuedAppend()); await app.idle()
+  expect(inputFor(owner).queueFailed && inputFor(owner).queueError == "503 original failure")
+  app.nextTo(tr.queuedItem(number: "5", state: tr.queuedPending())).tap(tr.queuedTakeBack()); await app.idle()
+  expect(inputFor(owner).draft == "F\nfull"); app.tap(tr.queuedAppend()); await app.idle()
+  expect(inputFor(owner).waiting == ["B\nfull", "C\nfull", "D\nfull", "E\nfull", "F\nfull"])
+  app.type("A draft", into: tr.draftPlaceholder()); app.tap("Other source"); await app.idle()
+  expect(!app.has(tr.queuedAppend())); app.type("B draft", into: tr.draftPlaceholder())
+  app.tap("Other source"); await app.idle(); expect(inputFor(owner).draft == "A draft" && inputFor(owner).queueFailed)
+  fail = false; app.tap(tr.queuedSendNow()); await app.idle()
+  expect(sent == ["A\nfull", "B\nfull", "B\nfull"] && inputFor(owner).waiting == ["C\nfull", "D\nfull", "E\nfull", "F\nfull"])
+  app.tap("Other source"); await app.idle(); expect(conversationInputs[1].draft == "B draft")
 }
