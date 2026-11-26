@@ -1232,6 +1232,25 @@ test "queued sends recheck capability and preserve locked content across sources
   expect(conversationInputs[1].draft == "B draft" && conversationInputs[1].status == "")
 }
 
+component QueueEditorLayoutHarness(target: SessionTarget) {
+  Column {
+    width: 760; height: 900
+    View { width: 100%; height: 530 }
+    Composer(target) { connection: Connection(url: "http://127.0.0.1:1", token: "A") }
+  }
+}
+test "queue editor keeps save and cancel inside a laptop height" {
+  conversationInputs = []
+  let target = SessionTarget(id: "same", agent: "fake", title: "Same")
+  let owner = conversationTarget(Connection(url: "http://127.0.0.1:1", token: "A"), target)
+  saveInput(ConversationInput(owner: owner, draft: "DRAFT", waiting: ["A", "B"], queueEdit: 1, queueEditDraft: "line1\nline2", queueError: "503", queueFailed: true))
+  let app = mount(QueueEditorLayoutHarness(target)); await app.idle()
+  let (_, y, _, h) = app.frameOf(tr.queuedEditSave())
+  let (_, cy, _, ch) = app.frameOf(tr.queuedEditCancel())
+  expect(y > 530 && y+h < 900 && cy > 530 && cy+ch < 900)
+  expect(inputFor(owner).queueError == "503")
+}
+
 test "queue editing preserves drafts order and ownership through in-flight completion" {
   conversationInputs = []
   let owner = conversationTarget(Connection(url: "http://127.0.0.1:1", token: "A"), SessionTarget(id: "same", agent: "fake", title: "Same"))
