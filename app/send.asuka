@@ -775,6 +775,21 @@ component Composer(target: SessionTarget) {
     saveInput(next)
   }
 
+  fn moveWaiting(index: int, destination: int) {
+    var next = inputFor(owner)
+    let locked = next.sending && next.queued
+    if !queue.canMove(next.waiting.count(), index, destination, locked) { return }
+    next.waiting = queue.movePending(next.waiting, index, destination, locked)
+    next.queuePreview = queue.movedIndex(next.queuePreview, index, destination)
+    next.queueEdit = queue.movedIndex(next.queueEdit, index, destination)
+    if index == 0 || destination == 0 {
+      next.queueFailed = false
+      next.queueError = ""
+    }
+    if !next.sending && !next.queueFailed { next.status = "" }
+    saveInput(next)
+  }
+
   fn editWaiting(index: int) {
     var next = inputFor(owner)
     if next.queueEdit >= 0 || index < 0 || index >= next.waiting.count() || (index == 0 && next.sending && next.queued) { return }
@@ -911,54 +926,47 @@ component Composer(target: SessionTarget) {
         style: theme.card
         padding: theme.space12
         if input.queueEdit < 0 {
-        Row {
-          width: 100%
-          align: .center
-          gap: theme.space8
-          icons.Glyph(icons.time) { size: theme.glyphSmall; tint: theme.palette.working }
-          Text(tr.queuedHeader(count: "{waiting.count()}")) {
-            grow: 1
-            lines: 2
-            font: theme.uiFont()
-            color: theme.palette.working
-          }
-          icons.GlyphLabel(icons.send, tr.queuedSendNow()) {
-            size: theme.glyphSmall
-            hit: theme.hitMin()
-            disabled: sending || running || input.queueEdit == 0
-            tint: theme.palette.text2
-            textTint: theme.palette.text
-            on press { if !running { await deliver(true) } }
-          }
-        }
-        icons.GlyphLabel(icons.close, tr.queuedClear()) {
-          size: theme.glyphSmall
-          hit: theme.hitMin()
-          tint: theme.palette.text2
-          textTint: theme.palette.text
-          disabled: sending && input.queued && waiting.count() == 1
-          on press { cancelWaiting(-1) }
-        }
-        if !input.queueError.isEmpty() {
-          Scroll {
+          Row {
             width: 100%
-            maxHeight: 96
-            Selectable {
-              width: 100%
-              Text(input.queueError) { font: theme.uiFont(); color: theme.palette.blocked }
+            align: .center
+            gap: theme.space8
+            wrap: true
+            Text(tr.queuedHeader(count: "{waiting.count()}")) {
+              grow: 1
+              lines: 1
+              font: theme.uiFont()
+              color: theme.palette.working
+            }
+            icons.GlyphLabel(icons.send, tr.queuedSendNow()) {
+              hit: theme.hitMin()
+              disabled: sending || running
+              tint: theme.palette.text2
+              textTint: theme.palette.text
+              on press { if !running { await deliver(true) } }
+            }
+            icons.GlyphLabel(icons.close, tr.queuedClear()) {
+              hit: theme.hitMin()
+              tint: theme.palette.text2
+              textTint: theme.palette.text
+              disabled: sending && input.queued && waiting.count() == 1
+              on press { cancelWaiting(-1) }
             }
           }
-          Text(tr.queuedRetryHint()) { font: theme.uiFont(); color: theme.palette.text2 }
-        }
         }
         Scroll {
           width: 100%
-          maxHeight: 280
+          maxHeight: if input.queueEdit >= 0 { 64 } else { 160 }
           Column {
             width: 100%
             gap: theme.space8
+            if input.queueEdit < 0 && !input.queueError.isEmpty() {
+              Selectable {
+                width: 100%
+                Text(input.queueError) { font: theme.uiFont(); color: theme.palette.blocked }
+              }
+              Text(tr.queuedRetryHint()) { font: theme.uiFont(); color: theme.palette.text2 }
+            }
             for (i, text) in waiting.enumerated() key i {
-              if input.queueEdit < 0 || input.queueEdit == i {
               Column {
                 width: 100%
                 align: .start
@@ -973,73 +981,48 @@ component Composer(target: SessionTarget) {
                     font: theme.uiFont()
                     color: if i == 0 && input.queueFailed { theme.palette.blocked } else { theme.palette.text2 }
                   }
-                  if input.queueEdit < 0 {
-                  icons.GlyphLabel(if input.queuePreview == i { icons.chevronDown } else { icons.chevronRight }, if input.queuePreview == i { tr.queuedCollapse() } else { tr.queuedExpand() }) {
-                    size: theme.glyphSmall
+                  icons.GlyphLabel(icons.chevronUp, tr.queuedMoveUp()) {
                     hit: theme.hitMin()
+                    disabled: !queue.canMove(waiting.count(), i, i - 1, sending && input.queued)
                     tint: theme.palette.text2
                     textTint: theme.palette.text
-                    on press {
-                      var next = inputFor(owner)
-                      next.queuePreview = if next.queuePreview == i { -1 } else { i }
-                      saveInput(next)
+                    on press { moveWaiting(i, i - 1) }
+                  }
+                  icons.GlyphLabel(icons.chevronDown, tr.queuedMoveDown()) {
+                    hit: theme.hitMin()
+                    disabled: !queue.canMove(waiting.count(), i, i + 1, sending && input.queued)
+                    tint: theme.palette.text2
+                    textTint: theme.palette.text
+                    on press { moveWaiting(i, i + 1) }
+                  }
+                  if input.queueEdit < 0 {
+                    icons.GlyphLabel(if input.queuePreview == i { icons.chevronDown } else { icons.chevronRight }, if input.queuePreview == i { tr.queuedCollapse() } else { tr.queuedExpand() }) {
+                      hit: theme.hitMin()
+                      tint: theme.palette.text2
+                      textTint: theme.palette.text
+                      on press {
+                        var next = inputFor(owner)
+                        next.queuePreview = if next.queuePreview == i { -1 } else { i }
+                        saveInput(next)
+                      }
+                    }
+                    icons.GlyphLabel(icons.more, tr.queuedEdit()) {
+                      hit: theme.hitMin()
+                      disabled: i == 0 && sending && input.queued
+                      tint: theme.palette.text2
+                      textTint: theme.palette.text
+                      on press { editWaiting(i) }
                     }
                   }
                   icons.GlyphLabel(icons.close, tr.queuedCancel()) {
-                    size: theme.glyphSmall
                     hit: theme.hitMin()
                     disabled: i == 0 && sending && input.queued
                     tint: theme.palette.text2
                     textTint: theme.palette.text
                     on press { cancelWaiting(i) }
                   }
-                  icons.GlyphLabel(icons.more, tr.queuedEdit()) {
-                    size: theme.glyphSmall
-                    hit: theme.hitMin()
-                    disabled: input.queueEdit >= 0 || (i == 0 && sending && input.queued)
-                    tint: theme.palette.text2
-                    textTint: theme.palette.text
-                    on press { editWaiting(i) }
-                  }
-                  }
                 }
-                if input.queueEdit == i {
-                  Text(tr.queuedEditHint()) { font: theme.uiFont(); color: theme.palette.text2 }
-                  TextField {
-                    style: theme.field
-                    plain: true
-                    multiline: true
-                    text: input.queueEditDraft
-                    placeholder: tr.queuedEditPlaceholder()
-                    font: theme.bodyFont()
-                    width: 100%
-                    height: 96
-                    on change(value) {
-                      var next = inputFor(owner)
-                      if next.queueEdit != i || (i == 0 && next.sending && next.queued) { return }
-                      next.queueEditDraft = value
-                      saveInput(next)
-                    }
-                  }
-                  Row {
-                    width: 100%
-                    gap: theme.space8
-                    wrap: true
-                    icons.GlyphLabel(icons.check, tr.queuedEditSave()) {
-                      hit: theme.hitMin()
-                      tint: theme.palette.text2
-                      textTint: theme.palette.text
-                      disabled: !queue.sendable(input.queueEditDraft)
-                      on press { finishQueueEdit(true) }
-                    }
-                    icons.GlyphLabel(icons.close, tr.queuedEditCancel()) {
-                      hit: theme.hitMin()
-                      tint: theme.palette.text2
-                      textTint: theme.palette.text
-                      on press { finishQueueEdit(false) }
-                    }
-                  }
-                } else {
+                if input.queueEdit < 0 {
                   Text(text) {
                     width: 100%
                     lines: if input.queuePreview == i { 0 } else { 2 }
@@ -1048,7 +1031,43 @@ component Composer(target: SessionTarget) {
                   }
                 }
               }
-              }
+            }
+          }
+        }
+        if input.queueEdit >= 0 {
+          Text(tr.queuedEditHint()) { font: theme.uiFont(); color: theme.palette.text2; lines: 2 }
+          TextField {
+            style: theme.field
+            plain: true
+            multiline: true
+            text: input.queueEditDraft
+            placeholder: tr.queuedEditPlaceholder()
+            font: theme.bodyFont()
+            width: 100%
+            height: 80
+            on change(value) {
+              var next = inputFor(owner)
+              if next.queueEdit < 0 || (next.queueEdit == 0 && next.sending && next.queued) { return }
+              next.queueEditDraft = value
+              saveInput(next)
+            }
+          }
+          Row {
+            width: 100%
+            gap: theme.space8
+            wrap: true
+            icons.GlyphLabel(icons.check, tr.queuedEditSave()) {
+              hit: theme.hitMin()
+              tint: theme.palette.text2
+              textTint: theme.palette.text
+              disabled: !queue.sendable(input.queueEditDraft)
+              on press { finishQueueEdit(true) }
+            }
+            icons.GlyphLabel(icons.close, tr.queuedEditCancel()) {
+              hit: theme.hitMin()
+              tint: theme.palette.text2
+              textTint: theme.palette.text
+              on press { finishQueueEdit(false) }
             }
           }
         }

@@ -108,6 +108,8 @@
   "queuedRetry": "发送失败 · 点“现在就发”重试",
   "queuedNext": "下一条待发",
   "queuedPending": "等待发送",
+  "queuedMoveUp": "上移",
+  "queuedMoveDown": "下移",
   "queuedEdit": "编辑",
   "queuedEditPlaceholder": "编辑排队消息",
   "queuedEditSave": "保存修改",

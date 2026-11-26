@@ -108,6 +108,8 @@
   "queuedRetry": "Failed · retry with Send it now",
   "queuedNext": "Next to send",
   "queuedPending": "Waiting",
+  "queuedMoveUp": "Move up",
+  "queuedMoveDown": "Move down",
   "queuedEdit": "Edit",
   "queuedEditPlaceholder": "Edit queued message",
   "queuedEditSave": "Save changes",

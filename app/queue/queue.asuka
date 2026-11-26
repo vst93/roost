@@ -14,7 +14,7 @@
 //     as a turn the moment the running one ended, and the agent would answer
 //     nothing. The text is trimmed as it is queued, so what arrives is what the
 //     field showed.
-//  2. *The queue is in the order the person typed.* Not sorted, not merged: two
+//  2. *The queue is in the order the person chose.* Not sorted, not merged: two
 //     messages are two turns, and the second one was written knowing the first.
 //  3. *Nothing is sent while a turn is running.* `take` is the only way out of
 //     the queue, and it answers "" while the turn is up — the same rule as the
@@ -85,6 +85,27 @@ pub fn replacePending(items: [string], i: int, raw: string, inFlight: bool) -> [
   var out: [string] = []
   for (index, item) in items.enumerated() {
     out.push(if index == i { text(raw) } else { item })
+  }
+  return out
+}
+
+/// Adjacent moves cannot displace the request being checked or sent.
+pub fn canMove(count: int, from: int, to: int, inFlight: bool) -> bool {
+  return from >= 0 && to >= 0 && from < count && to < count &&
+    (to == from - 1 || to == from + 1) && (!inFlight || (from > 0 && to > 0))
+}
+
+pub fn movedIndex(index: int, from: int, to: int) -> int {
+  if index == from { return to }
+  if index == to { return from }
+  return index
+}
+
+pub fn movePending(items: [string], from: int, to: int, inFlight: bool) -> [string] {
+  if !canMove(items.count(), from, to, inFlight) { return items }
+  var out: [string] = []
+  for (index, item) in items.enumerated() {
+    out.push(items[movedIndex(index, from, to)])
   }
   return out
 }
