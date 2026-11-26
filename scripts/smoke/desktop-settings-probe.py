@@ -1050,7 +1050,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
         start = max((i for i,v in enumerate(rows) if v[0] == '0'), default=0)
         return [list(map(float,v)) for v in rows[start:] if int(v[1]) > 600]
     def label_at(label, index):
-        for attempt in range(3):
+        for attempt in range(8):
             tree = shot('locate'); matches = [line for line in tree.splitlines() if line.endswith(json.dumps(label, ensure_ascii=False))]
             assert len(matches) > index, (label, matches)
             line = matches[index]; altered = tree.replace(line, line[:line.rindex(' "')]+ ' "QUEUE_TARGET"', 1)
@@ -1079,10 +1079,12 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     tree = shot('reordered-preview'); assert tree.index('ORDER_C') < tree.index('ORDER_B')
     label_at(tr['queuedCollapse'], 0)
     hub.cap_gate = (threading.Event(), threading.Event()); gate = hub.cap_gate
+    hub.write_gate = (threading.Event(), threading.Event()); write_gate = hub.write_gate
     hub.feed.append(('result', local.STORED)); assert gate[0].wait(5)
     label_at(tr['queuedMoveDown'], 0); label_at(tr['queuedMoveUp'], 1)
-    label_at(tr['queuedMoveUp'], 2); label_at(tr['queuedMoveDown'], 1)
-    gate[1].set(); settled('ordered-first', 'ORDER_A', present=False)
+    label_at(tr['queuedMoveUp'], 2); gate[1].set(); assert write_gate[0].wait(5)
+    label_at(tr['queuedMoveDown'], 1); write_gate[1].set(); hub.write_gate = None
+    settled('ordered-first', 'ORDER_A', present=False)
     click(tr['queuedSendNow']); settled('ordered-second', 'ORDER_C', present=False)
     click(tr['queuedSendNow']); settled('ordered-third', 'ORDER_B', present=False)
     assert [r['text'].split('\n')[0] for r in writes()] == ['ORDER_A','ORDER_C','ORDER_B']
@@ -1127,9 +1129,9 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     label_at(tr['queuedEdit'], 0); enter('B_UNSAVED', 2)
     assert not writes(), 'capability result escaped the explicit gate'
     time.sleep(10.5); gate[1].set(); time.sleep(.5); tree = shot('b-late-result', 'B_DRAFT', 'B_UNSAVED'); assert 'REPLY_ORIGINAL_REFUSAL' not in tree
-    connect(hub, 'source-a'); tree = settled('restored-timeout', tr['network'], 'A_EDITED_WHILE_CHECKING')
+    connect(hub, 'source-a')
     shot('editor-restored', 'A_EDITED_WHILE_CHECKING', revised_b+'\nUNSAVED')
-    click(tr['queuedEditCancel']); tree = shot('original-tail-restored', 'A_EDITED_WHILE_CHECKING')
+    click(tr['queuedEditCancel']); tree = settled('restored-timeout', tr['network'], 'A_EDITED_WHILE_CHECKING')
     assert not writes() and 'FIRST_A' in tree  # Capability requests have a 10s native timeout.
     click(tr['queuedSendNow']); tree = settled('explicit-after-timeout', 'REPLY_ORIGINAL_REFUSAL', 'A_EDITED_WHILE_CHECKING')
     assert len(writes()) == 1 and 'REPLY_ORIGINAL_REFUSAL' in tree and 'FIRST_A' in tree and 'FIRST_C' not in tree

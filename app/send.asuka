@@ -1156,7 +1156,7 @@ test "a message typed while a turn is running waits instead of being sent" {
   // request that would carry it must not be made at all.
   expect(calls == 0)
   // And the message is readable while it waits, in the person's own words.
-  app.expect(tr.queuedAdded(count: "1"))
+  app.expect(tr.queuedHeader(count: "1"))
   app.expect("ship it after this turn")
 }
 
@@ -1178,7 +1178,7 @@ test "a refusal that names a running turn queues the text instead of losing it" 
   // One attempt, not a retry loop: the hub already said there is a turn.
   expect(calls == 1)
   app.expect("typed into a turn nobody told the window about")
-  app.expect(tr.queuedAdded(count: "1"))
+  app.expect(tr.queuedHeader(count: "1"))
   await app.idle()
   expect(calls == 1)
 }
