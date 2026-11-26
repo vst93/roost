@@ -413,6 +413,7 @@ struct ConversationInput {
   queueEditDraft: string = ""
   queueFailed: bool = false
   queueError: string = ""
+  queueErrorExpanded: bool = false
   replyFailed: bool = false
   replyText: string = ""
   replyOriginal: string = ""
@@ -500,7 +501,7 @@ component ConversationOperation(owner: SessionTarget) {
         if next.queueEdit > 0 { next.queueEdit = next.queueEdit - 1 }
         if next.queueTakeBack > 0 { next.queueTakeBack = next.queueTakeBack - 1 }
         next.queueFailed = false
-        next.queueError = ""
+        next.queueError = ""; next.queueErrorExpanded = false
       }
       else {
         if next.draft == original { next.draft = "" }
@@ -520,6 +521,7 @@ component ConversationOperation(owner: SessionTarget) {
       if queued {
         next.queueFailed = true
         next.queueError = e.message
+        next.queueErrorExpanded = false
         next.status = ""
         next.ok = false
       } else if queue.busyRefusal(e.message) {
@@ -682,6 +684,7 @@ component Composer(target: SessionTarget) {
     var next = inputFor(owner)
     if index < 0 || index >= next.waiting.count() { return }
     next.queueCurrent = index
+    next.queueErrorExpanded = false
     saveInput(next)
     queueRequests += 1
   }
@@ -708,7 +711,7 @@ component Composer(target: SessionTarget) {
     next.sending = true
     next.queued = queued
     next.retrying = false
-    if queued { next.queueFailed = false }
+    if queued { next.queueFailed = false; next.queueErrorExpanded = false }
     next.original = next.draft
     next.text = text
     if !queued {
@@ -797,7 +800,7 @@ component Composer(target: SessionTarget) {
       if next.queueEdit == index { next.queueEdit = -1; next.queueEditDraft = "" }
       else if next.queueEdit > index { next.queueEdit = next.queueEdit - 1 }
     }
-    if !locked && index <= 0 { next.queueFailed = false; next.queueError = "" }
+    if !locked && index <= 0 { next.queueFailed = false; next.queueError = ""; next.queueErrorExpanded = false }
     if !next.sending && !next.queueFailed { next.status = "" }
     saveInput(next)
   }
@@ -813,7 +816,7 @@ component Composer(target: SessionTarget) {
     next.queueTakeBack = queue.movedIndex(next.queueTakeBack, index, destination)
     if index == 0 || destination == 0 {
       next.queueFailed = false
-      next.queueError = ""
+      next.queueError = ""; next.queueErrorExpanded = false
     }
     if !next.sending && !next.queueFailed { next.status = "" }
     saveInput(next)
@@ -854,6 +857,7 @@ component Composer(target: SessionTarget) {
     if next.queueTakeBack >= 0 || next.queueEdit >= 0 || index < 0 || index >= next.waiting.count() || (index == 0 && next.sending && next.queued) { return }
     next.queueCurrent = index
     next.queueEdit = index
+    next.queueErrorExpanded = false
     next.queueEditDraft = next.waiting[index]
     saveInput(next)
   }
@@ -865,7 +869,7 @@ component Composer(target: SessionTarget) {
     if save {
       if !queue.sendable(next.queueEditDraft) || (index == 0 && next.sending && next.queued) { return }
       next.waiting = queue.replacePending(next.waiting, index, next.queueEditDraft, next.sending && next.queued)
-      if index == 0 { next.queueFailed = false; next.queueError = "" }
+      if index == 0 { next.queueFailed = false; next.queueError = ""; next.queueErrorExpanded = false }
     }
     next.queueCurrent = index
     next.queueEdit = -1
@@ -1004,6 +1008,7 @@ component Composer(target: SessionTarget) {
             align: .center
             gap: theme.space8
             wrap: true
+            QueueErrorToggle(owner)
             if input.queueTakeBack >= 0 {
               Text(tr.queuedTakeBackConflict(number: "{input.queueTakeBack + 1}")) {
                 width: 120
@@ -1029,13 +1034,13 @@ component Composer(target: SessionTarget) {
                 }
               }
             } else {
-            Text(if sending { status } else { tr.queuedHeader(count: "{waiting.count()}") }) {
+            Text(if sending { status } else if !input.queueError.isEmpty() { input.queueError } else { tr.queuedHeader(count: "{waiting.count()}") }) {
               // Constrain intrinsic width before the wrapping row measures it.
               width: 120
               grow: 1
               lines: 1
               font: theme.uiFont()
-              color: theme.palette.working
+              color: if input.queueFailed { theme.palette.blocked } else { theme.palette.working }
             }
             QueueNavigation(input.queueCurrent, waiting.count()) {
               on locate(index) { locateWaiting(index) }
@@ -1065,13 +1070,14 @@ component Composer(target: SessionTarget) {
             width: 100%
             gap: theme.space8
             on layout(f) { queueLayout = f.height; queueWidth = f.width }
-            if input.queueEdit < 0 && !input.queueError.isEmpty() {
+            if input.queueErrorExpanded && !input.queueError.isEmpty() {
               Selectable {
                 width: 100%
                 Text(input.queueError) { font: theme.uiFont(); color: theme.palette.blocked }
               }
               Text(tr.queuedRetryHint()) { font: theme.uiFont(); color: theme.palette.text2 }
             }
+            if !input.queueErrorExpanded || input.queueError.isEmpty() {
             for (i, text) in waiting.enumerated() key i {
               LocatedQueueRow(i == input.queueCurrent) {
                 on located(y) { queueY = y }
@@ -1085,7 +1091,9 @@ component Composer(target: SessionTarget) {
                   gap: theme.space8
                   wrap: true
                   Text(tr.queuedItem(number: "{i + 1}", state: if i == 0 && sending && input.queued { tr.queuedInFlight() } else if i == 0 && input.queueFailed { tr.queuedRetry() } else if i == 0 { tr.queuedNext() } else { tr.queuedPending() })) {
+                    width: 96
                     grow: 1
+                    lines: 1
                     font: theme.uiFont()
                     color: if i == 0 && input.queueFailed { theme.palette.blocked } else { theme.palette.text2 }
                   }
@@ -1149,6 +1157,7 @@ component Composer(target: SessionTarget) {
               }
               }
             }
+            }
           }
         }
         if input.queueEdit >= 0 {
@@ -1172,6 +1181,7 @@ component Composer(target: SessionTarget) {
             width: 100%
             gap: theme.space8
             wrap: true
+            QueueErrorToggle(owner)
             QueueNavigation(input.queueCurrent, waiting.count()) {
               on locate(index) { locateWaiting(index) }
             }
@@ -1193,9 +1203,26 @@ component Composer(target: SessionTarget) {
       }
     }
   }
-  task(owner, waiting, input.queueCurrent, input.queuePreview, input.queueEdit, input.queueError, queueY, queueLayout, queueWidth, queueRequests) {
+  task(owner, waiting, input.queueCurrent, input.queuePreview, input.queueEdit, input.queueError, input.queueErrorExpanded, queueY, queueLayout, queueWidth, queueRequests) {
     await sleep(60ms)
-    if !waiting.isEmpty() { queueScroller.scrollTo(0, queueY, animated: false) }
+    if !waiting.isEmpty() { queueScroller.scrollTo(0, if input.queueErrorExpanded { 0 } else { queueY }, animated: false) }
+  }
+}
+
+// Failure remains reachable outside the independently scrolling queue.
+// Details share its viewport, so long server errors cannot shrink the chat.
+component QueueErrorToggle(owner: SessionTarget) {
+  let input = inputFor(owner)
+  if !input.queueError.isEmpty() {
+    icons.IconButton(if input.queueErrorExpanded { icons.chevronDown } else { icons.chevronRight }, if input.queueErrorExpanded { tr.queuedErrorClose() } else { tr.queuedErrorDetails() }) {
+      hit: theme.hitMin()
+      tint: theme.palette.blocked
+      on press {
+        var next = inputFor(owner)
+        next.queueErrorExpanded = !next.queueErrorExpanded
+        saveInput(next)
+      }
+    }
   }
 }
 
