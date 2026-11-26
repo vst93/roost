@@ -12,7 +12,7 @@
 // reason when it cannot write (denied, disk full) instead of claiming "saved".
 
 pub native interface Store {
-  /// The file's text, or "" when there is no file yet. Unreadable is "".
+  /// The file's text, or "" only when missing. Empty/unreadable files throw.
   fn load() -> string
   /// Where the file is: settings.json in the user's config directory —
   /// %AppData%\roost on Windows, $HOME/Library/Application Support/roost on

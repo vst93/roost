@@ -324,6 +324,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
   }
   state saved = false
   state saveError = ""
+  state loadProblem = problem
   // Leaving is explicit: a connection draft must never disappear on Done.
   state confirmingLeave = false
   state leaving = false
@@ -357,6 +358,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
       hermesURL = next.hermes?.url ?? ""; hermesToken = next.hermes?.token ?? ""
       hermesUser = next.hermes?.username ?? ""; hermesPassword = next.hermes?.password ?? ""
       saved = true
+      loadProblem = ""
       theme.recordSave(""); locale.recordSave("")
       hermesPick = .none
       if close { finish() }
@@ -421,12 +423,14 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
   fn pickTheme(value: string) {
     if theme.saveTried && theme.saveError.isEmpty() && value == theme.id { return }
     theme.recordSave(themeApply(value))
+    if theme.saveError.isEmpty() { loadProblem = "" }
     saved = false
   }
 
   fn pickLanguage(value: string) {
     if locale.saveTried && locale.saveError.isEmpty() && value == locale.id { return }
     locale.recordSave(langApply(value))
+    if locale.saveError.isEmpty() { loadProblem = "" }
     saved = false
   }
   state hermesPick: Picked = .none
@@ -729,8 +733,8 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
         // answer, and a "—" in the place a path goes reads as "unknown".
         Text(if @platform == .web { tr.settingsStoreWeb() } else if file.isEmpty() { "—" } else { file }) { font: theme.uiFont(); color: theme.palette.text }
         Text(if @platform == .web { tr.settingsFileHelpWeb() } else { tr.settingsFileHelp() }) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
-        if !problem.isEmpty() {
-          Text(tr.settingsBroken(reason: problem)) { font: theme.uiFont(); color: theme.palette.blocked; lines: 3 }
+        if !loadProblem.isEmpty() {
+          Text(tr.settingsBroken(reason: loadProblem)) { font: theme.uiFont(); color: theme.palette.blocked; lines: 3 }
         }
         Text(tr.settingsSource(source: if source.isEmpty() { tr.settingsSourceNone() } else { source })) {
           font: theme.uiFont()

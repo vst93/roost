@@ -353,8 +353,8 @@ component SessionList(rows: [Session], channels: [Channel], requests: [approve.R
 /// replaces one member of the `ui` section and hands the rest back as it was.
 fn saveFolds(encoded: string) -> string {
   do {
-    let loaded = config.load()
-    try config.save(config.withFolds(loaded.doc, folds: encoded))
+    let disk = try config.loadForUpdate()
+    try config.save(config.withFolds(disk, folds: encoded))
     return ""
   } catch e {
     return e.message
@@ -1431,6 +1431,7 @@ component Roost {
   state selected = SessionTarget(id: "", agent: "", title: "")
   state queueTarget = SessionTarget(id: "", agent: "", title: "")
   state showSettings = false
+  state settingsProblem = loaded.problem
   // The two local sources, from the one file roost writes: the Hermes endpoint is
   // roostd's own `hermes` section (the same address and credential the command
   // line uses), and the herdr socket is where herdr's integration says it is.
@@ -1686,7 +1687,10 @@ component Roost {
         hit: theme.hitMin()
         tint: theme.palette.text2
         textTint: theme.palette.text
-        on press { showSettings = !showSettings }
+        on press {
+          if !showSettings { settingsProblem = config.load().problem }
+          showSettings = !showSettings
+        }
       }
     }
     // The header's own rule (docs/DESIGN.md §4: the header ends in a 1px
@@ -1704,7 +1708,7 @@ component Roost {
       Text(tr.hubConnectionChanged()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
     }
     if showSettings {
-      views.SettingsPane(doc, source: loaded.source, problem: loaded.problem) {
+      views.SettingsPane(doc, source: loaded.source, problem: settingsProblem) {
         // The Hermes group's Test runs the same read the Hermes section runs,
         // not a second copy of it: a button that could pass where the section
         // fails would be a button that answers a question nobody asked.
@@ -2141,14 +2145,18 @@ test "leaving settings keeps drafts until explicitly saved or discarded" {
   expect(writes == 1 && exits == 1)
 }
 
-test "a broken settings file is named on screen instead of being replaced" {
-  let app = mount(views.SettingsPane(config.Doc(hermes: none, hub: none, ui: none), source: "file", problem: "unexpected end of JSON") {
-    prober: (_, _) => .ok(count: 1)
-    saver: (_) => {}
+test "broken settings retain drafts and errors until a repaired Save" {
+  var broken = true
+  var writes = 0
+  let app = mount(views.SettingsPane(fakeDoc("http://127.0.0.1:7799"), source: "file", problem: "unexpected end of JSON") {
+    saver: (_) => { if broken { throw Error("unexpected end of JSON") }; writes += 1 }
   })
-  await app.idle()
-  app.expect(tr.settingsBroken(reason: "unexpected end of JSON"))
-  app.expect(tr.settingsSource(source: "file"))
+  await app.idle(); app.expect(tr.settingsBroken(reason: "unexpected end of JSON"))
+  app.type("http://127.0.0.1:8899", into: "http://127.0.0.1:7799"); await app.idle()
+  app.tap(tr.saveLabel()); await app.idle(); app.tap(tr.saveLabel()); await app.idle()
+  app.expect(tr.saveFailed(reason: "unexpected end of JSON")); expect(writes == 0)
+  broken = false; app.tap(tr.saveLabel()); await app.idle(); expect(writes == 1)
+  app.expectNo(tr.settingsBroken(reason: "unexpected end of JSON")); app.expectNo(tr.saveFailed(reason: "unexpected end of JSON"))
 }
 
 // ---- test: the language group (R8) ----

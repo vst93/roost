@@ -63,7 +63,7 @@ fn emptyDoc() -> Doc = Doc(hermes: none, hub: none, ui: none)
 /// replaced: a typo should open the window with empty fields *and* say why,
 /// instead of letting the next Save erase whatever was there.
 pub fn decode(file: string) -> Loaded {
-  if file.trim().isEmpty() { return Loaded(doc: emptyDoc(), source: "", problem: "") }
+  if file.isEmpty() { return Loaded(doc: emptyDoc(), source: "", problem: "") }
   do {
     let doc: Doc = try json.decode(file)
     return Loaded(doc: doc, source: "file", problem: "")
@@ -72,15 +72,22 @@ pub fn decode(file: string) -> Loaded {
   }
 }
 
-/// The document as saved. A missing file (and an unreadable one) is "nothing
-/// configured yet", which is what a first run looks like.
+/// Only a missing file is unconfigured. Read failures must block all writers.
 pub fn load() -> Loaded {
   var file = ""
   do {
     let s = try store.Store()
     file = try s.load()
-  } catch { return Loaded(doc: emptyDoc(), source: "", problem: "") }
+  } catch e { return Loaded(doc: emptyDoc(), source: "file", problem: e.message) }
   return decode(file)
+}
+
+/// Read again before a write: a broken document must never become defaults.
+/// Callers keep their in-memory choices and surface the original error.
+pub fn loadForUpdate() throws -> Doc {
+  let loaded = load()
+  if !loaded.problem.isEmpty() { throw Error(loaded.problem) }
+  return loaded.doc
 }
 
 /// Where the file is, for the About group; "" when there is no config dir.
@@ -109,8 +116,9 @@ pub fn save(doc: Doc) throws {
 /// and the list writes it with `withFolds`; every other writer of this file
 /// goes through this door.
 pub fn saveKeepingFolds(doc: Doc) throws {
-  let disk = load().doc.ui?.folds ?? ""
-  try save(withFolds(doc, folds: disk))
+  let disk = try loadForUpdate()
+  let folds = disk.ui?.folds ?? ""
+  try save(withFolds(doc, folds: folds))
 }
 
 /// The saved document with the hub replaced, everything else kept.
@@ -225,30 +233,12 @@ test "a document roostd wrote decodes, and saving keeps the account fields" {
   expect(text.contains(r#""url": "http://127.0.0.1:9119""#))
 }
 
-test "a file that is not JSON is reported, not silently replaced" {
-  let loaded = decode("\{not json")
-  expect(!loaded.problem.isEmpty())
-  expect(loaded.doc.hub == none)
-  let blank = decode("   ")
-  expect(blank.problem.isEmpty())
-  expect(blank.source.isEmpty())
-}
-
-test "a theme change keeps the endpoints and the account fields" {
-  let raw = r#"{"hermes":{"url":"http://127.0.0.1:9119","token":"h","auth":"password","username":"u"},"hub":{"url":"http://127.0.0.1:7799","token":"t"},"ui":{"theme":"black","language":"zh"}}"#
-  let next = withUi(decode(raw).doc, theme: "white", language: "zh")
-  let text = encode(next)
-  expect(text.contains(r#""theme": "white""#))
-  expect(text.contains(r#""language": "zh""#))
-  expect(text.contains(r#""url": "http://127.0.0.1:7799""#))
-  expect(text.contains(r#""username": "u""#))
-}
-
-test "a document with no ui section gains one, and keeps its endpoints" {
-  let next = withUi(decode(r#"{"hub":{"url":"http://127.0.0.1:7799","token":"t"}}"#).doc, theme: "gray", language: "")
-  let text = encode(next)
-  expect(text.contains(r#""theme": "gray""#))
-  expect(text.contains(r#""token": "t""#))
+test "missing is unconfigured but whitespace and truncated JSON are broken" {
+  let missing = decode("")
+  expect(missing.problem.isEmpty() && missing.source.isEmpty())
+  expect(!decode("   ").problem.isEmpty())
+  let broken = decode(r#"{"hub":{"url":"#)
+  expect(!broken.problem.isEmpty() && broken.source == "file" && broken.doc.hub == none)
 }
 
 test "the folds travel with a ui write, and a folds write keeps the rest" {

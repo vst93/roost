@@ -88,19 +88,32 @@ static int make_dir(const char *dir) {
 
 static char *s_load(store_Store *self, asuka_error *err) {
 	(void)self;
-	(void)err;
 	char *path = settings_path();
-	if (!path) return asuka_strdup("");
+	if (!path) {
+		asuka_error_failed(err, "rooststore", 0, "settings.json: no config directory");
+		return NULL;
+	}
 	FILE *f = fopen(path, "rb");
+	int rc = errno;
 	free(path);
-	if (!f) return asuka_strdup("");
+	if (!f) {
+		if (rc == ENOENT) return asuka_strdup("");
+		asuka_error_failed(err, "rooststore", rc, "settings.json: %s", strerror(rc));
+		return NULL;
+	}
 	asuka_writer b = {0};
 	char buf[4096];
-	size_t n;
-	while ((n = fread(buf, 1, sizeof buf, f)) > 0) asuka_writer_put(&b, buf, n);
+	size_t n, total = 0;
+	while ((n = fread(buf, 1, sizeof buf, f)) > 0) { asuka_writer_put(&b, buf, n); total += n; }
+	rc = ferror(f) ? (errno ? errno : EIO) : 0;
 	fclose(f);
+	if (rc || !total) {
+		asuka_writer_free(&b);
+		asuka_error_failed(err, "rooststore", rc, "settings.json: %s", rc ? strerror(rc) : "empty document");
+		return NULL;
+	}
 	asuka_writer_u8(&b, 0);
-	char *text = asuka_strdup(b.data ? (const char *)b.data : "");
+	char *text = asuka_strdup((const char *)b.data);
 	asuka_writer_free(&b);
 	return text;
 }

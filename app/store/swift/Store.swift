@@ -37,14 +37,18 @@ private func settingsDir(_ path: String) -> String {
 }
 
 final class SwiftStore: Store {
-    /// The file's text, or "" when there is no file yet. Unreadable is "".
-    ///
-    /// The C reads bytes until NUL and hands them over as they are; here the
-    /// bytes are decoded as UTF-8, which for the JSON this file holds is the
-    /// same string.
+    /// Only a missing file is unconfigured; empty/unreadable files must block saves.
     func load() throws -> String {
-        guard let path = settingsPath() else { return "" }
-        guard let data = FileManager.default.contents(atPath: path) else { return "" }
+        guard let path = settingsPath() else { throw StoreError("settings.json: no config directory") }
+        let data: Data
+        do {
+            data = try Data(contentsOf: URL(fileURLWithPath: path))
+        } catch {
+            let ns = error as NSError
+            if ns.domain == NSCocoaErrorDomain && ns.code == NSFileReadNoSuchFileError { return "" }
+            throw StoreError("settings.json: \(reason(error))")
+        }
+        guard !data.isEmpty else { throw StoreError("settings.json: empty document") }
         return String(decoding: data, as: UTF8.self)
     }
 

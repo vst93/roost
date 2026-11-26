@@ -69,8 +69,8 @@ pub fn apply(next: string) -> string {
   if choice == id && saveTried && saveError.isEmpty() { return "" }
   id = choice
   do {
-    let loaded = config.load()
-    try config.save(config.withUi(loaded.doc, theme: loaded.doc.ui?.theme ?? "", language: id))
+    let disk = try config.loadForUpdate()
+    try config.save(config.withUi(disk, theme: disk.ui?.theme ?? "", language: id))
     recordSave("")
     return ""
   } catch e {

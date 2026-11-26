@@ -22,7 +22,9 @@ const KEY = "roost.settings";
 export function makeStore() {
   return {
     load() {
-      try { return window.localStorage.getItem(KEY) ?? "" } catch { return "" }
+      const value = window.localStorage.getItem(KEY);
+      if (value === "") throw new Error("settings.json: empty document");
+      return value ?? "";
     },
     path() {
       return "";

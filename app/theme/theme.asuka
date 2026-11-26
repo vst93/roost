@@ -410,8 +410,8 @@ pub fn apply(next: string) -> string {
   id = choice
   palette = paletteFor(id)
   do {
-    let loaded = config.load()
-    try config.save(config.withUi(loaded.doc, theme: id, language: loaded.doc.ui?.language ?? ""))
+    let disk = try config.loadForUpdate()
+    try config.save(config.withUi(disk, theme: id, language: disk.ui?.language ?? ""))
     recordSave("")
     return ""
   } catch e {
