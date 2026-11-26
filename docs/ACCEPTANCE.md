@@ -30,7 +30,8 @@ scripts/smoke/herdr-live.sh         # herdr socket 的 8 项契约
 | 正文 | 一个 294 条消息的会话解析出 445 个事件（26 message / 121 thinking / 298 tool） |
 | 流式 | 自建会话里发出 `ROOST_LIVE_OK`，收到 6 个 delta，完成帧 13 字节 |
 | 停止 | `session.interrupt` 接受；结束后再停返回 `stale_generation`，已按「那一轮已结束」处理 |
-| 审批 / 澄清 | **只在契约层核对**：`approval` 服务器请求的 `ApprovalResult{choice}` 与 `ApprovalChoice{once,session,always,deny}` 已对齐；`clarify` 的 `questions[].choices` 映射已有单测。**没有在真实例上触发过一次审批**——那需要一个会请求审批的工具调用，本轮没有构造 |
+| 澄清 | **实机全链路通过**（`TestLiveClarifyRoundTrip`）：让真实 agent 调用 clarify 工具，读到 `kind=clarify`、3 个选项、标题 `"Which branch should I use?"`，回答后问题消失、turn 继续 |
+| 审批 | **契约与映射已验，端到端未触发**：`snapshotPrompt` 的 approval 形状有单测（标题、三个选项、danger 标记、重复折叠）。实机跑不出来——本机实例是 yolo 模式，我用 `yolo=false` 建的会话跑了 12 条消息也没被询问。不为验收去改用户的配置 |
 
 只用了自建会话（`roost live probe`），没有 resume、prompt、interrupt 或回答任何既有会话。
 
@@ -46,11 +47,15 @@ scripts/smoke/herdr-live.sh         # herdr socket 的 8 项契约
 
 **未验**：`hc serve`（herdr-core）。本机没有安装 `hc`，也没有 core socket。core 适配器只有 fake server 的测试覆盖。
 
-**未做**：真的往用户 pane 里打字。契约层验证了 `agent.prompt{target,text}` 与 `agent.send_keys{target,keys}` 的字段名，但没有向一个活着的终端输入——那是用户正在用的 pi 会话，D0 第 6 条不允许。
+**发送：实机验证通过**，但只在自己建的 workspace 里。`TestLiveSendReachesAPane` 建一个临时 workspace、往它的 shell pane 发 `echo ROOST_SEND_PROBE_OK`、从 `pane.read` 读回标记（出现 3 次：键入的命令、回显、输出），然后用 defer 关掉 workspace——失败路径也关。跑完核对：用户原有 `w4G/w4H/w4J` 三个 workspace 与那个 pi agent 原样还在。
+
+这一步抓到一个真实缺陷：按键原来走 `agent.send_keys`，而它寻址的是 **agent**，普通 shell pane 没有 agent，真实运行时回 `agent_not_found: agent target w4P:p1 not found`——「往终端里敲一个回车」这个最普通的操作，对最普通的 pane 是坏的。改成 `pane.send_input` 同时带 `text` 与 `keys`。
+
+**仍未做**：往用户自己的 pane 里打字。那是正在用的 pi 会话，D0 第 6 条不允许。
 
 ### 3. 实机暴露的缺陷都已修复并有回归测试
 
-实机验收一共抓到 **11 个只有真实运行时才暴露的缺陷**，每个都有测试守着：
+实机验收一共抓到 **14 个只有真实运行时才暴露的缺陷**，每个都有测试守着：
 
 | # | 缺陷 | 修法 |
 |---|---|---|
@@ -65,6 +70,9 @@ scripts/smoke/herdr-live.sh         # herdr socket 的 8 项契约
 | 9 | herdr 标题字段错 | `terminal_title`，不是 `title` |
 | 10 | 列表顺序与服务端不一致 | `Updated` 改用 `last_active` 优先 |
 | 11 | 裸 X 下建托盘阻塞主线程 | Linux 上要求 `XDG_CURRENT_DESKTOP` 才建托盘 |
+| 12 | 待回答的问题不在实时帧里，只在快照 `prompts` 里 | 从 session.resume / session.create 的快照读；阻塞型工具一启动就重读 |
+| 13 | 澄清与审批是两个方法、两套参数 | `clarify.respond{session_id, execution_generation, prompt_id, answer}` / `approval.respond{session_id, prompt_id, choice}` |
+| 14 | `agent.send_keys` 对普通 shell pane 是 `agent_not_found` | 改用 `pane.send_input` 同时带 text 与 keys |
 
 另外修了 5 个单元测试层就能发现的缺陷：流式完成帧重复追加、停止不通知界面、`AtEnd()` 对短正文恒真、审批选项重复渲染、设置页右侧编辑时左侧列表为空。
 
@@ -124,14 +132,14 @@ SHA256SUMS
 
 ## 数字
 
-- 单元测试：**107 个**，13 个包，无窗口、无网络、无 GPU
-- 实机测试：hermes 7 项、herdr 3 项（`-tags live`）
+- 单元测试：**110 个**，14 个包，无窗口、无网络、无 GPU
+- 实机测试（`-tags live`）：hermes 8 项（含澄清全链路）、herdr 5 项（含发送全链路）、history 2 项
 - 代码：约 12k 行 Go（含测试）
 - 适配器：hermes / herdr-tui / herdr-core / history(pi,codex,claude) / fake
 
 ## 下一轮该做什么
 
-1. 构造一次真实的审批与澄清（需要触发一个会请求审批的工具），把第 1 条补成实机全绿。
+1. 在一个非 yolo 的实例上跑 `TestLiveApprovalRoundTrip`，把审批补成实机全绿。
 2. 装 `hc`，验 herdr-core 的实机链路。
 3. 打 tag 发 release，让自动更新真的能拉到东西。
 4. 拿到签名证书，把 macOS/Windows 的分发补齐。
