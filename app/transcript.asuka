@@ -699,11 +699,15 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
                 readingY = y
                 if y + viewport < contentHeight - 24.0 { following = false }
               }
-            } else if following && !searching { readingY = y }
+            }
           }
           on settled(y) {
             restoring = false
-            if searching { findY = y } else { readingY = y }
+            // Layout may clamp the native offset while the user is reading.
+            // Keep their choice for a later taller document/smaller viewport.
+            // Following owns no fixed choice; remember its current position
+            // so entering and clearing find returns to that point.
+            if following && !searching { readingY = y }
             if following && !searching {
               seenRows = rows.count()
               seenPending = stream.pending
@@ -718,6 +722,8 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
             on press {
               restoring = true
               find = ""
+              findY = 0.0
+              readingY = 0.0
               following = true
               seenRows = rows.count()
               seenPending = stream.pending
