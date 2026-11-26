@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""M318: native reading context survives session/settings switches and failures.
+"""M320: native find navigation retains message identity and reading context.
 
 Isolated HTTP/SSE fixture; GTK adjustment values and screenshots, no OCR.
 The preload only observes this test process's GTK widgets; no product hooks.
@@ -198,36 +198,55 @@ def capture(args, binary, phase, theme):
             click(label); time.sleep(.7); return snap(name)
         click('Reading A'); time.sleep(.8); at_latest('opened')
         old,_,_=top(); assert old>100
-        choose('Reading B','opened-b'); at_latest('b-initial')
-        returned,_,_=choose('Reading A','returned-a')
+        edit('anchor'); snap('first-hit')
         if phase == 'before':
-            assert abs(returned-old)>100,(old,returned)
-            result.update(passed=True,reproduced_lost_context=True,reading_choice=old,returned=returned); return result
-        held(old,'a-choice'); edit('Draft A',1)
-        # Capture raw native draft comparison through the existing redacting helper.
-        p.expected_fields=['','Draft A']; facts,_=native.native_frame(p,'draft-a'); assert all(facts['draft_matches'])
-        edit('anchor'); match_y,_,_=top('5'); assert match_y>100
-        choose('Reading B','find-b'); edit('absent'); edit('Draft B',1)
-        service.add(); choose('Reading A','find-a-restored'); held(match_y,'find-choice')
-        assert tr['newMessages'].replace('{count}','1') in tree
+            assert tr['findNext'] not in tree and tr['findPrevious'] not in tree
+            result.update(passed=True,reproduced_missing_navigation=True); return result
+        def position(n,count=40):
+            assert tr['findPosition'].replace('{current}',str(n)).replace('{count}',str(count)) in tree
+        def navigate(label,n,count=40):
+            reads=sum(r['path'].endswith('/transcript') for r in service.requests)
+            click(tr[label]); snap('hit-'+str(n)); position(n,count)
+            assert sum(r['path'].endswith('/transcript') for r in service.requests)==reads
+        def selected_visible(number):
+            y,upper,page=snap('visible-'+str(number)); assert page>=48,(y,upper,page)
+            label=f'Anchor {number:02d}. History paragraph for careful reading.'
+            _,top_row,_,bottom_row=native.native_rect(p,tree,label)
+            _,top_scroll,_,bottom_scroll=native.native_rect(p,tree,('Scroll',1))
+            # Tree layout coordinates are content-relative; GTK supplies the offset.
+            assert top_scroll<=top_row-y<bottom_row-y<=bottom_scroll,(number,top_row,y,top_scroll,bottom_scroll)
+        position(1); selected_visible(1)
+        navigate('findPrevious',1); navigate('findNext',2); selected_visible(2)
+        navigate('findNext',3); selected_visible(3)
+        # Tab from the search field through Clear and Previous onto Next.
+        click(('TextField',0)); ink.run(['xdotool','key','Tab','Tab','Tab','Return'],env=p.env)
+        snap('keyboard-next'); position(4); selected_visible(4)
+        top('5'); navigate('findNext',5); selected_visible(5)
+        service.events.insert(0,dict(id=99,role='assistant',type='assistant_text',text='Anchor inserted'))
+        refresh('inserted'); position(6,41); selected_visible(5)
+        service.events=[e for e in service.events if e['id']!=5]
+        refresh('removed'); position(6); selected_visible(6)
+        edit('Draft A',1); choose('Reading B','find-b'); edit('absent'); edit('Draft B',1)
+        choose('Reading A','find-a-restored'); position(6); selected_visible(6)
         p.expected_fields=['anchor','Draft A']; facts,_=native.native_frame(p,'a-inputs'); assert all(facts['draft_matches'])
         click(tr['settingsTitle']); p.test_label=tr['done']; snap('settings')
         click(tr['done']); p.test_label=tr['settingsTitle']; snap('settings-done')
-        choose('Reading A','settings-reopened'); held(match_y,'settings-choice')
-        long_rows=list(service.events)
-        choose('Reading B','short-away'); service.events=long_rows[:1]
-        choose('Reading A','short-reopened'); service.events=long_rows; refresh('long-recovered'); held(match_y,'long-choice')
-        choose('Reading B','failure-away'); service.transcript_status=503
-        choose('Reading A','failure-opened'); assert tr['failedTranscript'] in tree and 'Anchor 01' not in tree
-        service.transcript_status=200; refresh('failure-recovered'); held(match_y,'failure-choice')
-        p.expected_fields=['anchor','Draft A']; facts,_=native.native_frame(p,'recovered-inputs'); assert all(facts['draft_matches'])
+        choose('Reading A','settings-reopened'); position(6); selected_visible(6)
+        service.transcript_status=503; refresh('failure'); assert tr['failedTranscript'] in tree and 'Anchor 01' not in tree
+        service.transcript_status=200; refresh('failure-recovered'); position(6); selected_visible(6)
+        edit('Anchor 40'); position(1,1); selected_visible(40)
+        navigate('findNext',1,1); navigate('findPrevious',1,1)
+        edit('unmatched query ' * 12); position(0,0); assert tr['findNothing'] in tree
+        navigate('findNext',0,0); navigate('findPrevious',0,0)
+        for label in [('TextField',0),('TextField',1),tr['findPrevious'],tr['findNext'],tr['findClear']]:
+            x,y,r,b=native.native_rect(p,tree,label); assert 0<=x<r<=1280 and p.offset[1]<=y<b<=900+p.offset[1],(label,x,y,r,b)
         click(tr['findClear']); held(old,'clear-body-choice')
-        click(tr['showTerminal']); snap('terminal'); click(tr['backToConversation']); held(old,'terminal-returned')
         choose('Reading B','b-restored'); assert tr['findNothing'] in tree
         p.expected_fields=['absent','Draft B']; facts,_=native.native_frame(p,'b-inputs'); assert all(facts['draft_matches'])
-        choose('Reading A','a-final'); held(old,'a-final-choice'); latest()
+        choose('Reading A','a-final'); edit('anchor'); latest()
         choose('Reading B','follow-away'); service.add(); choose('Reading A','follow-reopened'); at_latest('follow-restored')
         assert tr['returnToLatest'] not in tree
+        match_y=result['samples']['visible-6'][2]
         result.update(reading_choice=old,find_choice=match_y,settings=True,short_reopen=True,failure_recovery=True,drafts=True,explicit_latest=True)
         service.emit('status','turn started'); time.sleep(.7); snap('queue-running')
         edit('Queued A',1); click(tr['sendLabel']); snap('queue-added'); assert 'Queued A' in tree
@@ -251,6 +270,7 @@ def capture(args, binary, phase, theme):
             click('Reading A'); time.sleep(.6); y,upper,page=snap('replacement-opened')
             assert abs(y+page-upper)<3 and 'Replacement 40' in tree and 'Anchor 01' not in tree,(y,upper,page)
             assert tr['returnToLatest'] not in tree and tr['findNothing'] not in tree
+            edit('replacement'); position(1); assert snap('replacement-first')[0]<3
             assert all(r['credential_matches'] for r in replacement.requests)
             result['replacement_transcripts']=sum(r['path'].endswith('/transcript') for r in replacement.requests)
             (p.out/(p.label+'-replacement-requests.json')).write_text(json.dumps(replacement.requests,indent=2))

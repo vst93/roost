@@ -102,3 +102,11 @@ test "a needle with no match is no rows, not every row" {
   expect(hits(["alpha", "beta"], "gamma").isEmpty())
   expect(hits(["alpha", "beta"], "alpha").count() == 1)
 }
+
+test "find selection follows identity and falls back to the nearest surviving slot" {
+  expect(current(["a", "b", "c"], "b", 1) == 1)
+  expect(current(["new", "a", "b", "c"], "b", 1) == 2)
+  expect(current(["a", "c"], "b", 1) == 1)
+  expect(current(["a"], "c", 2) == 0)
+  expect(current([], "a", 0) == -1)
+}
