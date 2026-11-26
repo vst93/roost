@@ -1401,49 +1401,64 @@ def capture_save(args, theme):
             catalog = json.loads((Path(__file__).resolve().parents[2]/f'app/locales/{value}.json').read_text()); p.test_label = catalog['saveLabel']; snap(name+'-translated')
         def settings(): click(catalog['settingsTitle']); p.test_label = catalog['saveLabel']; snap('settings')
         def done(): click(catalog['done']); p.test_label = catalog['settingsTitle']; snap('done'); settings()
-        settings(); disk = cfg.read_bytes(); blocked = Path(str(cfg)+'.tmp'); blocked.mkdir(); (blocked/'occupied').touch()
-        # Switch away first, then back to the matrix's theme while the real writer fails.
+        settings()
+        if args.phase == 'after':
+            cfg.unlink(); saved('missing-file-save'); assert cfg.is_file()
+        disk = b'{"hermes":{"url":'
+        cfg.write_bytes(disk)
         reach(('Segmented',1),'other-theme',segment=.5 if theme != 'white' else .15)
         language('en' if lang == 'zh' else 'zh','other-language')
         if args.phase == 'before':
-            assert catalog['pickUnsaved'].split('{reason}')[0] in tree and catalog['retryThemeSave'] not in tree
-            done(); assert catalog['pickUnsaved'].split('{reason}')[0] not in tree and cfg.read_bytes() == disk
-            result.update(passed=True,reproduced_lost_errors=True); return result
+            stored = json.loads(cfg.read_text())
+            assert cfg.read_bytes() != disk and not stored.get('hub') and not stored.get('hermes')
+            result.update(passed=True,reproduced_overwrite=True); return result
         reach(('Segmented',1),'matrix-theme',segment={'black':.15,'white':.5,'gray':.85}[theme])
         assert catalog['retryThemeSave'] in tree and catalog['retryLanguageSave'] in tree
         result['language'] = 'en' if lang == 'zh' else 'zh'
-        original_errors = [line.split(' \"',1)[1] for line in tree.splitlines() if ' Text ' in line and catalog['pickUnsaved'].split('{reason}')[0] in line]; assert len(original_errors) == 2
-        done(); assert catalog['retryThemeSave'] in tree and catalog['retryLanguageSave'] in tree
-        assert all(reason in tree for reason in original_errors); result['original_errors'] = original_errors
+        errors = [line.split(' "',1)[1] for line in tree.splitlines() if ' Text ' in line and catalog['pickUnsaved'].split('{reason}')[0] in line]; assert len(errors) == 2
+        done(); assert all(reason in tree for reason in errors) and cfg.read_bytes() == disk
         edit(0,f'http://127.0.0.1:{services[1].port}'); edit(1,'unsaved-hub-token'); edit(2,f'http://127.0.0.1:{services[1].port}'); edit(3,'unsaved-hermes-token'); snap('connection-draft')
+        for index in range(2):
+            click(catalog['saveLabel']); snap('broken-save-'+str(index))
+            assert catalog['saveFailed'].split('{reason}')[0] in tree and cfg.read_bytes() == disk and not services[1].requests
         resize(900); result['retry_rects'] = {}
         for key in ('retryThemeSave','retryLanguageSave'):
             result['retry_rects'][key] = reach(catalog[key],key+'-failed')
             assert 0 < result['retry_rects'][key][1] < result['retry_rects'][key][3] < 900
-        assert cfg.read_bytes() == disk and not services[1].requests
-        (blocked/'occupied').unlink(); blocked.rmdir()
+        repaired = json.loads(json.dumps(doc))
+        repaired['hub'].update(url=f'http://127.0.0.1:{services[2].port}',token='repaired-hub')
+        repaired['hermes'].update(url=f'http://127.0.0.1:{services[2].port}',token='repaired-hermes',username='repaired-user',password='repaired-password',refresh_token='repaired-refresh')
+        repaired['ui'].update(theme='white' if theme != 'white' else 'black',language=lang,folds='hermes:done,hub:working')
+        cfg.write_text(json.dumps(repaired))
         reach(catalog['retryThemeSave'],'theme-recovered'); stored = json.loads(cfg.read_text())
         assert catalog['retryThemeSave'] not in tree and catalog['retryLanguageSave'] in tree
         assert stored['ui']['theme'] == theme and stored['ui']['language'] == lang
         stamp = cfg.stat().st_mtime_ns; ink.run(['xdotool','key','--repeat','3','space'],env=p.env); snap('repeated-theme'); assert cfg.stat().st_mtime_ns == stamp
         reach(catalog['retryLanguageSave'],'language-recovered'); stored = json.loads(cfg.read_text()); stamp = cfg.stat().st_mtime_ns; assert stored['ui']['language'] != lang
         ink.run(['xdotool','key','--repeat','3','space'],env=p.env); snap('repeated-language'); assert cfg.stat().st_mtime_ns == stamp
-        assert all(stored[k].get(field, '') == value for k in ('hub','hermes') for field,value in doc[k].items()) and not services[1].requests
-        assert all(snap('draft-preserved')['draft_matches']) and catalog['pickUnsaved'].split('{reason}')[0] not in tree
-        resize(2000); click(catalog['done']); p.test_label = catalog['settingsSaveReturn']; snap('leave-question'); click(catalog['settingsDiscard']); p.test_label = catalog['settingsTitle']; snap('discarded'); settings()
-        p.expected_fields = [doc['hub']['url'],p.token,doc['hermes']['url'],p.token]; snap('saved-connections')
-        assert catalog['retryThemeSave'] not in tree and catalog['retryLanguageSave'] not in tree
-        # A later ordinary Save also clears both restored preference errors.
-        blocked.mkdir(); (blocked/'occupied').touch()
+        assert all(stored[k].get(field, '') == value for k in ('hub','hermes') for field,value in repaired[k].items()) and stored['ui']['folds'] == repaired['ui']['folds']
+        assert all(snap('draft-preserved')['draft_matches']) and not services[1].requests and not services[2].requests
+        assert catalog['pickUnsaved'].split('{reason}')[0] not in tree and catalog['settingsBroken'].split('{reason}')[0] not in tree
+        resize(2000)
+        # Ordinary Save must clear both groups after another real corruption.
+        cfg.write_bytes(disk)
         reach(('Segmented',1),'failed-again',segment=.5 if theme != 'white' else .15); language(lang,'failed-language-again')
         assert catalog['retryThemeSave'] in tree and catalog['retryLanguageSave'] in tree
-        (blocked/'occupied').unlink(); blocked.rmdir(); click(catalog['saveLabel']); snap('normal-save')
-        assert catalog['retryThemeSave'] not in tree and catalog['retryLanguageSave'] not in tree
+        click(catalog['saveLabel']); snap('normal-save-blocked'); assert cfg.read_bytes() == disk and all(snap('still-drafted')['draft_matches'])
+        cfg.write_text(json.dumps(repaired)); saved('normal-save'); stored = json.loads(cfg.read_text())
+        assert stored['ui']['folds'] == repaired['ui']['folds'] and catalog['retryThemeSave'] not in tree and catalog['retryLanguageSave'] not in tree
         stamp = cfg.stat().st_mtime_ns; click(catalog['saveLabel']); snap('normal-save-repeat'); assert cfg.stat().st_mtime_ns == stamp
-        done(); assert catalog['pickUnsaved'].split('{reason}')[0] not in tree
-        assert not services[1].requests and not any(r.get('method') == 'POST' for source in services for r in source.requests)
-        result.update(passed=True,independent_retry=True,draft_preserved=True,reopen_preserved=True,no_duplicate_writes=True,normal_save_cleared=True)
-        print('SETTINGS_PREFERENCES_'+theme+'=PASS',flush=True); return result
+        done(); assert catalog['pickUnsaved'].split('{reason}')[0] not in tree and catalog['settingsBroken'].split('{reason}')[0] not in tree
+        # Existing empty/whitespace documents are also protected, then recover.
+        for broken in (b'', b'   '):
+            cfg.write_bytes(broken); reach(('Segmented',1),'empty-failed',segment={'black':.15,'white':.5,'gray':.85}[theme])
+            assert catalog['retryThemeSave'] in tree and cfg.read_bytes() == broken
+            cfg.write_text(json.dumps(stored)); reach(catalog['retryThemeSave'],'empty-recovered'); assert catalog['retryThemeSave'] not in tree
+            reach(('Segmented',1),'other-again',segment=.5 if theme != 'white' else .15)
+        assert not services[2].requests and not any(r.get('method') == 'POST' for source in services for r in source.requests)
+        assert any(r['path'] == '/api/v1/sessions' for r in services[0].requests)
+        result.update(passed=True,corrupt_unchanged=True,independent_retry=True,repair_merged=True,draft_preserved=True,no_duplicate_writes=True,normal_save_cleared=True,missing_empty_distinct=True)
+        print('SETTINGS_CORRUPTION_'+theme+'=PASS',flush=True); return result
 
     finally:
         for source in services:

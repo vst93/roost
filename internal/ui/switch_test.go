@@ -173,14 +173,14 @@ func TestTheThemeAndLanguageSwitchesAreInstantAndPersisted(t *testing.T) {
 	// `withUi` takes both, so a theme save cannot forget the language (and the
 	// reverse), which is the bug a two-writer file invites.
 	for name, body := range map[string]string{"theme.apply": apply, "locale.apply": lang} {
-		if !strings.Contains(body, "config.withUi(") {
-			t.Errorf("`%s` does not write through `config.withUi`; a save that names one key drops the other", name)
+		if !strings.Contains(body, "config.withUi(") || !strings.Contains(body, "try config.loadForUpdate()") {
+			t.Errorf("`%s` must load a valid document before merging its preference", name)
 		}
 	}
-	if !strings.Contains(theme, `theme: id, language: loaded.doc.ui?.language ?? ""`) {
+	if !strings.Contains(theme, `theme: id, language: disk.ui?.language ?? ""`) {
 		t.Errorf("`theme.apply` does not carry the language it found into the write")
 	}
-	if !strings.Contains(locale, `theme: loaded.doc.ui?.theme ?? "", language: id`) {
+	if !strings.Contains(locale, `theme: disk.ui?.theme ?? "", language: id`) {
 		t.Errorf("`locale.apply` does not carry the theme it found into the write")
 	}
 }
