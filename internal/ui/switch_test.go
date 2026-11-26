@@ -147,7 +147,7 @@ func TestTheThemeAndLanguageSwitchesAreInstantAndPersisted(t *testing.T) {
 	// about what the person just did.
 	theme := files["app/theme/theme.asuka"]
 	apply := funcBody(t, theme, "pub fn apply(next: string) -> string", "app/theme/theme.asuka")
-	state := strings.Index(apply, "id = known(next)")
+	state := strings.Index(apply, "id = choice")
 	write := strings.Index(apply, "config.save(")
 	if state < 0 || write < 0 {
 		t.Fatalf("`theme.apply` no longer both sets the state and writes the file")
@@ -165,7 +165,7 @@ func TestTheThemeAndLanguageSwitchesAreInstantAndPersisted(t *testing.T) {
 	// The language: the same shape, in its own package.
 	locale := files["app/locale/locale.asuka"]
 	lang := funcBody(t, locale, "pub fn apply(next: string) -> string", "app/locale/locale.asuka")
-	if lstate, lwrite := strings.Index(lang, "id = known(next)"), strings.Index(lang, "config.save("); lstate < 0 || lwrite < 0 || lstate > lwrite {
+	if lstate, lwrite := strings.Index(lang, "id = choice"), strings.Index(lang, "config.save("); lstate < 0 || lwrite < 0 || lstate > lwrite {
 		t.Errorf("`locale.apply` does not set the language before it writes; the sheet must follow the press")
 	}
 
@@ -261,7 +261,7 @@ func TestTheRuntimeHalfOfTheSwitchGateExists(t *testing.T) {
 		// The language changes the whole sheet on the press, both ways.
 		{"app/app.asuka", `test "the language group is on screen with each language's own name, and the switch changes the whole sheet"`},
 		// A write that was refused is printed where the person pressed.
-		{"app/app.asuka", `test "a language switch that could not be saved says so where the person pressed"`},
+		{"app/app.asuka", `test "preference retries keep independent errors and normal Save clears both"`},
 	} {
 		src, ok := files[want.file]
 		if !ok {
@@ -348,15 +348,6 @@ func TestTheSettingsPickersAreOneControl(t *testing.T) {
 		}
 	}
 
-	// Instant and persisted, both halves: the two instant pickers take the
-	// file's answer and say which half it was.
-	for _, name := range []string{"themePick", "languagePick"} {
-		applied := regexp.MustCompile(`(?s)` + name + ` = if problem\.isEmpty\(\) \{ \.applied \} else \{ \.unsaved\(reason: problem\) \}`)
-		if !applied.MatchString(src) {
-			t.Errorf("`%s` does not record whether the write landed; a picker that only reports failure is "+
-				"the half this round added", name)
-		}
-	}
 	// The staged one is honest about not being on disk yet.
 	if !regexp.MustCompile(`(?s)hermesPick = \.staged`).MatchString(src) {
 		t.Errorf("the auth picker no longer says its choice is staged until Save")

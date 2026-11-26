@@ -2194,38 +2194,34 @@ test "the language group is on screen with each language's own name, and the swi
   app.expectNo("外观")
 }
 
-test "a language switch that could not be saved says so where the person pressed" {
-  // The injected switch is the failing half of `locale.apply`: the words change
-  // is the picker's own state, the sentence under it is what the file did.
+test "preference retries keep independent errors and normal Save clears both" {
+  var fail = true
+  var themeWrites = 0
+  var languageWrites = 0
+  var saves = 0
   let app = mount(views.SettingsPane(config.Doc(hermes: none, hub: none, ui: none), source: "", problem: "") {
-    prober: (_, _) => .ok(count: 1)
-    saver: (_) => {}
-    langApply: (_) => "/home/u/.config/roost/settings.json: permission denied"
+    saver: (_) => { saves += 1 }
+    themeApply: (value) => { theme.id = value; themeWrites += 1; return if fail { "theme disk refused" } else { "" } }
+    langApply: (value) => { locale.id = value; languageWrites += 1; return if fail { "language disk refused" } else { "" } }
   })
   await app.idle()
-  app.tap("简体中文")
-  await app.idle()
-  app.expect(tr.pickUnsaved(reason: "/home/u/.config/roost/settings.json: permission denied"))
-}
-
-// The other half of the same rule: a press that *worked* must say so where the
-// person pressed. Before M242-U8 the picker only had words for a failed write,
-// so a theme that applied and saved looked exactly like a press that did
-// nothing — the whole window repainted and no line said it was remembered.
-test "a theme press says in the picker that it was applied and saved" {
-  // The injected apply is the working half: "" is the file taking the write.
-  let app = mount(views.SettingsPane(config.Doc(hermes: none, hub: none, ui: none), source: "", problem: "") {
-    prober: (_, _) => .ok(count: 1)
-    saver: (_) => {}
-    themeApply: (_) => ""
-    langApply: (_) => ""
-  })
-  await app.idle()
-  // Nothing pressed yet: no line, and no false claim of a save.
   app.expectNo(tr.pickApplied())
-  app.tap(tr.themeWhite())
-  await app.idle()
+  app.tap(tr.themeWhite()); await app.idle()
+  app.tap("简体中文"); await app.idle()
+  app.expect(tr.pickUnsaved(reason: "theme disk refused"))
+  app.expect(tr.pickUnsaved(reason: "language disk refused"))
+  app.tap(tr.retryThemeSave()); await app.idle()
+  expect(themeWrites == 2 && languageWrites == 1 && saves == 0)
+  fail = false
+  app.tap(tr.retryThemeSave()); await app.idle()
+  app.expectNo(tr.retryThemeSave()); app.expect(tr.retryLanguageSave())
   app.expect(tr.pickApplied())
+  app.tap(tr.themeWhite()); await app.idle()
+  expect(themeWrites == 3 && saves == 0)
+  app.tap(tr.saveLabel()); await app.idle()
+  app.expectNo(tr.retryLanguageSave()); app.expectNo(tr.pickUnsaved(reason: "language disk refused"))
+  expect(theme.saveError.isEmpty() && locale.saveError.isEmpty() && saves == 1)
+  app.tap(tr.saveLabel()); await app.idle(); expect(saves == 1)
 }
 
 // The auth mode is a form field, not an instant switch: its line has to say

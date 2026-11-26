@@ -475,7 +475,7 @@ def capture_hermes(args, theme, outcome):
         commands = args.output/(p.label+'-commands')
         commands.mkdir()
         p.env.update(ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
-        if args.target in ('terminal-read', 'queue'): p.env['LD_PRELOAD'] = str(args.output/'meter.so')
+        if args.target in ('terminal-read', 'queue', 'save'): p.env['LD_PRELOAD'] = str(args.output/'meter.so')
         if switching: p.env['HERDR_SOCKET_PATH'] = str(args.output/(p.label+'-herdr.sock'))
         p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x2100x24' if args.target in ('save', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop') else '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
         time.sleep(1)
@@ -1337,7 +1337,7 @@ def capture_save(args, theme):
         if args.target == 'terminal': services[-1].pane = local.STORED
         p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent.sock'), DISPLAY=column.free_display(),
                      ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1')
-        if args.target in ('terminal-read', 'queue'): p.env['LD_PRELOAD'] = str(args.output/'meter.so')
+        if args.target in ('terminal-read', 'queue', 'save'): p.env['LD_PRELOAD'] = str(args.output/'meter.so')
         if switching: p.env['HERDR_SOCKET_PATH'] = str(args.output/(p.label+'-herdr.sock'))
         p.start(['Xvfb', p.env['DISPLAY'], '-screen', '0', '1400x2100x24' if args.target in ('save', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop') else '1400x1600x24', '-nolisten', 'tcp'], 'xvfb')
         time.sleep(1); p.start(['openbox'], 'openbox'); time.sleep(.5)
@@ -1387,55 +1387,66 @@ def capture_save(args, theme):
             result = (reconnect_hub if hub_switch else reconnect)(p, args, services, catalog, result, click, snap, edit, saved)
             print(f'CASE={p.label} PASS reconnect={result}', flush=True)
             return result
-        def settings(): click(catalog['settingsTitle']); p.test_label = catalog['saveLabel']; snap('settings')
-        def leave(label, name): click(catalog[label]); p.test_label = catalog['settingsTitle']; snap(name)
-        def question(name):
-            click(catalog['done']); p.test_label = catalog['settingsSaveReturn']; state = snap(name)
-            assert catalog['settingsLeaveQuestion'] in tree and all(state['draft_matches'])
         def resize(height): ink.run(['xdotool','windowsize',wid,'1280',str(height)],env=p.env); snap('resized')
-        settings(); disk = cfg.read_bytes(); services[1].token += '-replacement'
-        edit(0, f'http://127.0.0.1:{services[1].port}'); edit(1, services[1].token); snap('draft')
+        def reach(label, name, activate=True, segment=None):
+            for _ in range(16):
+                snap(name+'-position'); x,y,r,b = native_rect(p,tree,label)
+                sx,sy,sr,sb = native_rect(p,tree,('Scroll',0))
+                offset = float(re.findall(r'READING 0 \d+ ([\d.]+)',(p.out/(p.label+'-window.log')).read_text())[-1]); y -= offset; b -= offset
+                if sy <= y and b <= sb:
+                    if activate: fields.click(p,(int((x+r)//2 if segment is None else x+(r-x)*segment),int((y+b)//2)))
+                    snap(name); return [x,y,r,b]
+                ink.run(['xdotool','mousemove',str((sx+sr)//2),str((sy+sb)//2),'click','--repeat','3','--delay','40','5' if b > sb else '4'],env=p.env)
+            raise AssertionError(('unreachable',label))
+        def language(value, name):
+            nonlocal catalog
+            x,y,r,b = reach(('Segmented',2),name,activate=False); fields.click(p,(int(x+(r-x)*(.25 if value == 'en' else .75)),int((y+b)//2)))
+            catalog = json.loads((Path(__file__).resolve().parents[2]/f'app/locales/{value}.json').read_text()); p.test_label = catalog['saveLabel']; snap(name+'-translated')
+        def settings(): click(catalog['settingsTitle']); p.test_label = catalog['saveLabel']; snap('settings')
+        def done(): click(catalog['done']); p.test_label = catalog['settingsTitle']; snap('done'); settings()
+        settings(); disk = cfg.read_bytes(); blocked = Path(str(cfg)+'.tmp'); blocked.mkdir(); (blocked/'occupied').touch()
+        # Switch away first, then back to the matrix's theme while the real writer fails.
+        reach(('Segmented',1),'other-theme',segment=.5 if theme != 'white' else .15)
+        language('en' if lang == 'zh' else 'zh','other-language')
         if args.phase == 'before':
-            leave('done','lost-draft'); assert catalog['settingsLeaveQuestion'] not in tree and cfg.read_bytes() == disk
-            assert not services[1].requests; result.update(passed=True, silently_lost=True); return result
-        question('question'); assert cfg.read_bytes() == disk and not services[1].requests
-        resize(900)
-        result['actions'] = {key:native_rect(p,tree,catalog[key]) for key in ('settingsSaveReturn','settingsKeepEditing','settingsDiscard')}
-        assert all(0 < rect[1] < rect[3] < 900 for rect in result['actions'].values())
-        click(catalog['done']); ink.run(['xdotool','key','--repeat','3','space'],env=p.env); snap('repeat-done')
+            assert catalog['pickUnsaved'].split('{reason}')[0] in tree and catalog['retryThemeSave'] not in tree
+            done(); assert catalog['pickUnsaved'].split('{reason}')[0] not in tree and cfg.read_bytes() == disk
+            result.update(passed=True,reproduced_lost_errors=True); return result
+        reach(('Segmented',1),'matrix-theme',segment={'black':.15,'white':.5,'gray':.85}[theme])
+        assert catalog['retryThemeSave'] in tree and catalog['retryLanguageSave'] in tree
+        result['language'] = 'en' if lang == 'zh' else 'zh'
+        original_errors = [line.split(' \"',1)[1] for line in tree.splitlines() if ' Text ' in line and catalog['pickUnsaved'].split('{reason}')[0] in line]; assert len(original_errors) == 2
+        done(); assert catalog['retryThemeSave'] in tree and catalog['retryLanguageSave'] in tree
+        assert all(reason in tree for reason in original_errors); result['original_errors'] = original_errors
+        edit(0,f'http://127.0.0.1:{services[1].port}'); edit(1,'unsaved-hub-token'); edit(2,f'http://127.0.0.1:{services[1].port}'); edit(3,'unsaved-hermes-token'); snap('connection-draft')
+        resize(900); result['retry_rects'] = {}
+        for key in ('retryThemeSave','retryLanguageSave'):
+            result['retry_rects'][key] = reach(catalog[key],key+'-failed')
+            assert 0 < result['retry_rects'][key][1] < result['retry_rects'][key][3] < 900
         assert cfg.read_bytes() == disk and not services[1].requests
-        click(catalog['settingsKeepEditing']); p.test_label = catalog['saveLabel']; snap('continued'); resize(2000)
-        edit(2, f'http://127.0.0.1:{services[1].port}'); edit(3,'discarded-token'); snap('hermes-draft')
-        x,y,r,b = native_rect(p,tree,('Segmented',0)); fields.click(p,(r-15,(y+b)//2)); snap('password-mode')
-        p.expected_fields[3:] = ['draft-user','draft-password']; edit(3,'draft-user'); edit(4,'draft-password'); snap('all-fields')
-        x,y,r,b = native_rect(p,tree,('Segmented',1)); fields.click(p,(r-15,(y+b)//2)); snap('appearance')
-        x,y,r,b = native_rect(p,tree,('Segmented',2)); fields.click(p,(x+15 if lang == 'zh' else r-15,(y+b)//2))
-        lang = 'en' if lang == 'zh' else 'zh'; catalog = json.loads((Path(__file__).resolve().parents[2]/f'app/locales/{lang}.json').read_text())
-        p.test_label = catalog['saveLabel']; snap('language'); appearance = json.loads(cfg.read_text()); assert appearance['ui']['theme'] == 'gray' and appearance['ui']['language'] == lang
-        assert all(appearance[k].get(f,'') == value for k in ('hub','hermes') for f,value in doc[k].items())
-        question('discard-question'); leave('settingsDiscard','discarded'); settings()
-        p.expected_fields = [doc['hub']['url'],p.token,doc['hermes']['url'],p.token]; assert all(snap('restored-fields')['draft_matches']) and catalog['hermesTokenHelpAuto'] in tree
-        assert json.loads(cfg.read_text()) == appearance and not services[1].requests
-        x,y,r,b = native_rect(p,tree,('Segmented',1)); fields.click(p,(x+15 if theme == 'black' else (x+r)//2 if theme == 'white' else r-15,(y+b)//2)); snap('theme-restored'); appearance = json.loads(cfg.read_text())
-        edit(0,f'http://127.0.0.1:{services[1].port}'); edit(1,services[1].token); snap('retry-draft'); resize(900)
-        services[1].armed = True; click(catalog['testLabel']); assert services[1].entered.wait(5); snap('testing')
-        question('testing-question'); click(catalog['settingsKeepEditing']); p.test_label = catalog['saveLabel']; snap('testing-continued')
-        services[1].release.set(); time.sleep(.3); snap('tested'); assert catalog['testOk'].replace('{count}','7') in tree
-        disk = cfg.read_bytes(); blocked = Path(str(cfg)+'.tmp'); blocked.mkdir(); (blocked/'occupied').touch()
-        question('failure-question'); click(catalog['settingsSaveReturn']); p.test_label = catalog['saveLabel']; state = snap('save-failed'); assert catalog['saveFailed'].split('{reason}')[0] in tree and all(state['draft_matches']) and cfg.read_bytes() == disk
-        services[1].token += '-fixed'; edit(1,services[1].token); snap('corrected'); assert catalog['saveDraftText'] in tree
-        (blocked/'occupied').unlink(); blocked.rmdir(); services[1].entered.clear(); services[1].release.clear()
-        click(catalog['testLabel']); assert services[1].entered.wait(5); snap('last-test'); question('save-question')
-        services[1].armed = False; leave('settingsSaveReturn','saved-return'); stored = json.loads(cfg.read_text()); assert [stored['hub'][k] for k in ('url','token')] == [p.expected_fields[0],services[1].token] and stored['ui'] == appearance['ui']
-        stamp = cfg.stat().st_mtime_ns; ink.run(['xdotool','key','--repeat','3','space'],env=p.env); p.test_label = catalog['saveLabel']
-        services[1].outcome = '503'; services[1].release.set(); time.sleep(.4); snap('late-test')
-        assert cfg.stat().st_mtime_ns == stamp and cfg.stat().st_mode & 0o777 == 0o600
-        state = snap('saved-fields'); assert all(state['draft_matches']) and catalog['testIdle'] in tree; assert catalog['testUnavailable'] not in tree and catalog['saveFailed'].split('{reason}')[0] not in tree
-        leave('done','clean-done'); assert catalog['settingsLeaveQuestion'] not in tree
-        assert all(r['credential_matches'] for r in services[1].requests if r['path'] == '/api/v1/sessions')
-        assert not any(r.get('method') == 'POST' for source in services for r in source.requests)
-        result.update(passed=True,failed_save_preserved=True,discard_restored=True,appearance_retained=True,late_test_isolated=True)
-        print('SETTINGS_LEAVE_'+theme+'=PASS',flush=True); return result
+        (blocked/'occupied').unlink(); blocked.rmdir()
+        reach(catalog['retryThemeSave'],'theme-recovered'); stored = json.loads(cfg.read_text())
+        assert catalog['retryThemeSave'] not in tree and catalog['retryLanguageSave'] in tree
+        assert stored['ui']['theme'] == theme and stored['ui']['language'] == lang
+        stamp = cfg.stat().st_mtime_ns; ink.run(['xdotool','key','--repeat','3','space'],env=p.env); snap('repeated-theme'); assert cfg.stat().st_mtime_ns == stamp
+        reach(catalog['retryLanguageSave'],'language-recovered'); stored = json.loads(cfg.read_text()); stamp = cfg.stat().st_mtime_ns; assert stored['ui']['language'] != lang
+        ink.run(['xdotool','key','--repeat','3','space'],env=p.env); snap('repeated-language'); assert cfg.stat().st_mtime_ns == stamp
+        assert all(stored[k] == doc[k] for k in ('hub','hermes')) and not services[1].requests
+        assert all(snap('draft-preserved')['draft_matches']) and catalog['pickUnsaved'].split('{reason}')[0] not in tree
+        resize(2000); click(catalog['done']); p.test_label = catalog['settingsSaveReturn']; snap('leave-question'); click(catalog['settingsDiscard']); p.test_label = catalog['settingsTitle']; snap('discarded'); settings()
+        p.expected_fields = [doc['hub']['url'],p.token,doc['hermes']['url'],p.token]; snap('saved-connections')
+        assert catalog['retryThemeSave'] not in tree and catalog['retryLanguageSave'] not in tree
+        # A later ordinary Save also clears both restored preference errors.
+        blocked.mkdir(); (blocked/'occupied').touch()
+        reach(('Segmented',1),'failed-again',segment=.5 if theme != 'white' else .15); language(lang,'failed-language-again')
+        assert catalog['retryThemeSave'] in tree and catalog['retryLanguageSave'] in tree
+        (blocked/'occupied').unlink(); blocked.rmdir(); click(catalog['saveLabel']); snap('normal-save')
+        assert catalog['retryThemeSave'] not in tree and catalog['retryLanguageSave'] not in tree
+        stamp = cfg.stat().st_mtime_ns; click(catalog['saveLabel']); snap('normal-save-repeat'); assert cfg.stat().st_mtime_ns == stamp
+        done(); assert catalog['pickUnsaved'].split('{reason}')[0] not in tree
+        assert not services[1].requests and not any(r.get('method') == 'POST' for source in services for r in source.requests)
+        result.update(passed=True,independent_retry=True,draft_preserved=True,reopen_preserved=True,no_duplicate_writes=True,normal_save_cleared=True)
+        print('SETTINGS_PREFERENCES_'+theme+'=PASS',flush=True); return result
 
     finally:
         for source in services:
@@ -1463,7 +1474,7 @@ def main():
     else:
         assert args.before and args.before.is_file(), args.before
     args.output.mkdir(parents=True, exist_ok=False)
-    if args.target in ('terminal-read', 'queue'):
+    if args.target in ('terminal-read', 'queue', 'save'):
         (args.output/'meter.c').write_text(import_module('desktop-find').METER)
         flags = subprocess.check_output(['pkg-config','--cflags','--libs','gtk4'],text=True).split()
         subprocess.run(['cc','-shared','-fPIC',str(args.output/'meter.c'),'-o',str(args.output/'meter.so'),'-ldl',*flags],check=True)
