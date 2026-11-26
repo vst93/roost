@@ -92,14 +92,35 @@ dist/SHA256SUMS
 
 版本与 `mygo.json` 的 `0.3.0` 一致。
 
+**已完成**：`v0.3.0` 已发布到 `vst93/roost`（私有仓库），9 个产物：
+
+```
+roost_0.3.0_amd64.deb                 6.9 MB
+roost-0.3.0-1.x86_64.rpm              6.9 MB
+roost-0.3.0-linux-amd64.tar.gz        6.9 MB
+roost.exe                            15.2 MB
+roost-macos-universal.zip            13.3 MB
+update-linux-amd64.json               签名清单
+update-windows-amd64.json             签名清单
+update-darwin-universal.json          签名清单
+SHA256SUMS
+```
+
+验证方式：用 `gh release download` 把 `update-linux-amd64.json` 从 release 拉下来，版本 `0.3.0`、URL 指向该 release 的 tar.gz、`signature` 存在。所以自动更新这条链路是真的通的，不是配置看起来对。
+
+`scripts/release.sh` 把打包与发布收成一条命令（`--dry-run` 只构建并列产物）。
+
 **未完成**：
-- **更新指向真实 release**：`mygo.json` 的 `updates` 已配好 publicKey + `vst93/roost` + `tagPrefix: v`，但仓库里还没有任何 tag 或 release。要真正可用，需要你打一个 `v0.3.0` 标签并发布，私钥放进 CI 的 `MYGO_UPDATER_PRIVATE_KEY`。
-- **签名**：macOS 公证需要开发者证书与 `xcrun notarytool` 凭据；Windows 需要代码签名证书。两者都不在这台机器上。
-- **CI 可复现**：`.github/workflows/ci.yml` 已写（三平台 test、live 冒烟、六目标交叉编译、窗口截图产物），但**没有在 GitHub 上跑过**——本地没有仓库的 Actions 权限。
+- **平台签名**：macOS 公证需要开发者证书与 `xcrun notarytool` 凭据；Windows 需要代码签名证书。两者都不在这台机器上。注意这与更新签名不同：更新清单已经用 Ed25519 私钥签过名，缺的是「操作系统信任这个 app」的那一层。
+- **CI 在 GitHub 上跑过**：`.github/workflows/ci.yml` 已写（三平台 test、live 冒烟、六目标交叉编译、窗口截图产物），本地用同样的命令逐条跑通，但没有在 GitHub Actions 上实际执行过。
 
 ### 6. 移动端保持可编译
 
-**未验**。本机是 Linux，没有 Xcode；Android 编译因缺 NDK 失败（`gcc_arm64.S` 汇编错误）。iOS/Android 目标在本轮既没编译也没打包，如实记录为未验。
+**部分验证**。本机是 Linux，没有 Xcode 也没有 NDK，所以 `cmd/roost` 的移动端目标编译不了（缺工具链）。
+
+能做的是平台无关的那几层：`internal/{core,view,adapter,store,client,i18n}` 在 `GOOS=ios GOARCH=arm64 CGO_ENABLED=0` 与 `GOOS=android GOARCH=arm64` 下**都编译通过**，说明领域模型、适配器与视图逻辑没有绑定桌面。剩下的是 `cmd/roost` 里 mygo 的移动端宿主，需要 Xcode / NDK 才能验。
+
+移动端打包本轮不做（目标里写明的范围）。
 
 ## 数字
 
