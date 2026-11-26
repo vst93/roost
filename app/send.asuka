@@ -1034,13 +1034,15 @@ component Composer(target: SessionTarget) {
                 }
               }
             } else {
-            Text(if sending { status } else if !input.queueError.isEmpty() { input.queueError } else { tr.queuedHeader(count: "{waiting.count()}") }) {
+            if input.queueError.isEmpty() || sending {
+            Text(if sending { status } else { tr.queuedHeader(count: "{waiting.count()}") }) {
               // Constrain intrinsic width before the wrapping row measures it.
               width: 120
               grow: 1
               lines: 1
               font: theme.uiFont()
               color: if input.queueFailed { theme.palette.blocked } else { theme.palette.working }
+            }
             }
             QueueNavigation(input.queueCurrent, waiting.count()) {
               on locate(index) { locateWaiting(index) }
@@ -1091,7 +1093,7 @@ component Composer(target: SessionTarget) {
                   gap: theme.space8
                   wrap: true
                   Text(tr.queuedItem(number: "{i + 1}", state: if i == 0 && sending && input.queued { tr.queuedInFlight() } else if i == 0 && input.queueFailed { tr.queuedRetry() } else if i == 0 { tr.queuedNext() } else { tr.queuedPending() })) {
-                    width: 96
+                    width: 48
                     grow: 1
                     lines: 1
                     font: theme.uiFont()
@@ -1213,10 +1215,11 @@ component Composer(target: SessionTarget) {
 // Details share its viewport, so long server errors cannot shrink the chat.
 component QueueErrorToggle(owner: SessionTarget) {
   let input = inputFor(owner)
-  if !input.queueError.isEmpty() {
-    icons.IconButton(if input.queueErrorExpanded { icons.chevronDown } else { icons.chevronRight }, if input.queueErrorExpanded { tr.queuedErrorClose() } else { tr.queuedErrorDetails() }) {
+  if !input.queueError.isEmpty() && !input.sending {
+    icons.GlyphLabel(if input.queueErrorExpanded { icons.chevronDown } else { icons.chevronRight }, if input.queueErrorExpanded { tr.queuedErrorClose() } else { tr.queuedErrorDetails() }) {
       hit: theme.hitMin()
       tint: theme.palette.blocked
+      textTint: theme.palette.blocked
       on press {
         var next = inputFor(owner)
         next.queueErrorExpanded = !next.queueErrorExpanded
