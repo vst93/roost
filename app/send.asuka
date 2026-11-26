@@ -400,11 +400,27 @@ async fn checkStop(connection: Connection, target: SessionTarget) throws -> bool
 
 // Conversation state outlives the pane's loading branch. Nothing is persisted
 // to disk; a different source, address or credential gets an independent slot.
+struct ClearedQueue {
+  items: [string] = []
+  keepHead: bool = false
+  current: int = 0
+  preview: int = -1
+  edit: int = -1
+  editDraft: string = ""
+  failed: bool = false
+  error: string = ""
+  errorExpanded: bool = false
+}
+
 struct ConversationInput {
   owner: SessionTarget
   draft: string = ""
   // A displaced composer draft stays recoverable within this exact source.
   savedDrafts: [string] = []
+  queueManual: bool = false
+  queueClearConfirm: bool = false
+  queueClearProposal: ClearedQueue = ClearedQueue()
+  queueUndo: ClearedQueue = ClearedQueue()
   queueTakeBack: int = -1
   waiting: [string] = []
   queueCurrent: int = 0
@@ -495,6 +511,8 @@ component ConversationOperation(owner: SessionTarget) {
       let code = try await request.sender(endpoint, requested, text, 180000)
       next = inputFor(requested)
       if queued {
+        next.queueClearProposal.keepHead = false
+        next.queueUndo.keepHead = false
         next.waiting = queue.drop(next.waiting)
           next.queueCurrent = queue.afterRemoval(next.queueCurrent, 0, next.waiting.count())
         next.queuePreview = next.queuePreview - 1
@@ -707,7 +725,7 @@ component Composer(target: SessionTarget) {
   async fn deliver(queued: bool) {
     var next = inputFor(owner)
     let text = if queued { queue.head(next.waiting) } else { next.draft.trim() }
-    if text.isEmpty() || next.sending || (!queued && next.replyFailed) || (queued && (next.queueEdit == 0 || next.queueTakeBack == 0)) { return }
+    if next.queueClearConfirm || text.isEmpty() || next.sending || (!queued && next.replyFailed) || (queued && (next.queueEdit == 0 || next.queueTakeBack == 0)) { return }
     next.sending = true
     next.queued = queued
     next.retrying = false
@@ -751,11 +769,11 @@ component Composer(target: SessionTarget) {
 
   async fn submit() {
     var next = inputFor(owner)
-    if next.draft.trim().isEmpty() || next.sending || next.replyFailed || next.queueTakeBack >= 0 { return }
+    if next.queueClearConfirm || next.draft.trim().isEmpty() || next.sending || next.replyFailed || next.queueTakeBack >= 0 { return }
     if running {
       // A new batch queued during a later turn may release once that turn ends.
       // The completed batch's guard still blocks late results until this action.
-      if next.waiting.isEmpty() { next.queued = false }
+      if next.waiting.isEmpty() { next.queued = false; next.queueManual = false }
       next.waiting = queue.append(next.waiting, next.draft)
       next.draft = ""
       next.status = tr.queuedAdded(count: "{next.waiting.count()}")
@@ -776,31 +794,83 @@ component Composer(target: SessionTarget) {
     wasRunning = running
     // Once a queued turn has been requested, its completion cannot release
     // another item (including a later feed end arriving after HTTP success).
-    if ended && !inputFor(owner).queued && !inputFor(owner).queueFailed { await deliver(true) }
+    if ended && !inputFor(owner).queueManual && !inputFor(owner).queued && !inputFor(owner).queueFailed { await deliver(true) }
+  }
+
+  fn requestClear() {
+    var next = inputFor(owner)
+    if next.queueClearConfirm || next.queueTakeBack >= 0 { return }
+    let kept = if next.sending && next.queued { 1 } else { 0 }
+    let removed = next.waiting.slice(kept, next.waiting.count())
+    if removed.isEmpty() { return }
+    next.queueClearProposal = ClearedQueue(items: removed, keepHead: kept == 1,
+      current: if next.queueCurrent >= kept { next.queueCurrent - kept } else { 0 },
+      preview: next.queuePreview - kept, edit: next.queueEdit - kept,
+      editDraft: next.queueEditDraft, failed: next.queueFailed && kept == 0,
+      error: if kept == 0 { next.queueError } else { "" },
+      errorExpanded: next.queueErrorExpanded && kept == 0)
+    next.queueClearConfirm = true
+    saveInput(next)
+  }
+
+  fn finishClear(confirmed: bool) {
+    var next = inputFor(owner)
+    if !next.queueClearConfirm { return }
+    if confirmed {
+      let saved = next.queueClearProposal
+      let kept = if saved.keepHead { 1 } else { 0 }
+      next.waiting = next.waiting.slice(0, kept) + next.waiting.slice(kept + saved.items.count(), next.waiting.count())
+      next.queueUndo = saved
+      next.queueCurrent = 0
+      next.queuePreview = -1
+      next.queueEdit = -1
+      next.queueEditDraft = ""
+      if kept == 0 { next.queueFailed = false; next.queueError = ""; next.queueErrorExpanded = false }
+      // Clearing and undoing are manual management, never an auto-release.
+      next.queueManual = true
+      if !next.sending { next.status = "" }
+    }
+    next.queueClearConfirm = false
+    next.queueClearProposal = ClearedQueue()
+    saveInput(next)
+  }
+
+  fn undoClear() {
+    var next = inputFor(owner)
+    let saved = next.queueUndo
+    if next.queueClearConfirm || saved.items.isEmpty() { return }
+    let kept = if !next.waiting.isEmpty() && (saved.keepHead || (next.sending && next.queued)) { 1 } else { 0 }
+    next.waiting = next.waiting.slice(0, kept) + saved.items + next.waiting.slice(kept, next.waiting.count())
+    next.queueCurrent = saved.current + kept
+    next.queuePreview = if saved.preview >= 0 { saved.preview + kept } else { -1 }
+    next.queueEdit = if saved.edit >= 0 { saved.edit + kept } else { -1 }
+    next.queueEditDraft = saved.editDraft
+    if kept == 0 {
+      next.queueFailed = saved.failed
+      next.queueError = saved.error
+      next.queueErrorExpanded = saved.errorExpanded
+    }
+    next.queueUndo = ClearedQueue()
+    next.queueManual = true
+    if !next.sending { next.status = "" }
+    saveInput(next)
+    queueRequests += 1
   }
 
   fn cancelWaiting(index: int) {
     var next = inputFor(owner)
     let locked = next.sending && next.queued
-    if locked && index == 0 { return }
-    if index < 0 {
-      next.waiting = queue.clearPending(next.waiting, locked)
-      next.queueCurrent = 0
-      next.queueTakeBack = -1
-      if !locked || next.queuePreview > 0 { next.queuePreview = -1 }
-      next.queueEdit = -1
-      next.queueEditDraft = ""
-    } else {
-      if next.queueTakeBack == index { next.queueTakeBack = -1 }
-      else if next.queueTakeBack > index { next.queueTakeBack = next.queueTakeBack - 1 }
-      next.waiting = queue.cancelPending(next.waiting, index, locked)
-      next.queueCurrent = queue.afterRemoval(next.queueCurrent, index, next.waiting.count())
-      if next.queuePreview == index { next.queuePreview = -1 }
-      else if next.queuePreview > index { next.queuePreview = next.queuePreview - 1 }
-      if next.queueEdit == index { next.queueEdit = -1; next.queueEditDraft = "" }
-      else if next.queueEdit > index { next.queueEdit = next.queueEdit - 1 }
-    }
-    if !locked && index <= 0 { next.queueFailed = false; next.queueError = ""; next.queueErrorExpanded = false }
+    if next.queueClearConfirm || index < 0 || (locked && index == 0) { return }
+    if index == 0 { next.queueUndo.keepHead = false }
+    if next.queueTakeBack == index { next.queueTakeBack = -1 }
+    else if next.queueTakeBack > index { next.queueTakeBack = next.queueTakeBack - 1 }
+    next.waiting = queue.cancelPending(next.waiting, index, locked)
+    next.queueCurrent = queue.afterRemoval(next.queueCurrent, index, next.waiting.count())
+    if next.queuePreview == index { next.queuePreview = -1 }
+    else if next.queuePreview > index { next.queuePreview = next.queuePreview - 1 }
+    if next.queueEdit == index { next.queueEdit = -1; next.queueEditDraft = "" }
+    else if next.queueEdit > index { next.queueEdit = next.queueEdit - 1 }
+    if !locked && index == 0 { next.queueFailed = false; next.queueError = ""; next.queueErrorExpanded = false }
     if !next.sending && !next.queueFailed { next.status = "" }
     saveInput(next)
   }
@@ -808,13 +878,14 @@ component Composer(target: SessionTarget) {
   fn moveWaiting(index: int, destination: int) {
     var next = inputFor(owner)
     let locked = next.sending && next.queued
-    if !queue.canMove(next.waiting.count(), index, destination, locked) { return }
+    if next.queueClearConfirm || !queue.canMove(next.waiting.count(), index, destination, locked) { return }
     next.waiting = queue.movePending(next.waiting, index, destination, locked)
     next.queueCurrent = queue.movedIndex(next.queueCurrent, index, destination)
     next.queuePreview = queue.movedIndex(next.queuePreview, index, destination)
     next.queueEdit = queue.movedIndex(next.queueEdit, index, destination)
     next.queueTakeBack = queue.movedIndex(next.queueTakeBack, index, destination)
     if index == 0 || destination == 0 {
+      next.queueUndo.keepHead = false
       next.queueFailed = false
       next.queueError = ""; next.queueErrorExpanded = false
     }
@@ -995,13 +1066,35 @@ component Composer(target: SessionTarget) {
     // What is waiting for this turn to end, in the person's own words: a
     // message that is held has to be readable, or "queued" is a promise the
     // window makes and hides the evidence of.
-    if !waiting.isEmpty() {
+    if !waiting.isEmpty() || input.queueClearConfirm || !input.queueUndo.items.isEmpty() {
       Column {
         width: 100%
         align: .start
         gap: theme.space8
         style: theme.card
         padding: theme.space8
+        if input.queueClearConfirm {
+          Row {
+            width: 100%
+            gap: theme.space8
+            wrap: true
+            Text(tr.queuedClearQuestion(count: "{input.queueClearProposal.items.count()}")) {
+              width: 120; grow: 1; lines: 2
+              font: theme.uiFont(); color: theme.palette.text
+            }
+            icons.GlyphLabel(icons.check, tr.queuedClearConfirm()) {
+              hit: theme.hitMin(); tint: theme.palette.text2; textTint: theme.palette.text
+              on press { finishClear(true) }
+            }
+            icons.GlyphLabel(icons.close, tr.queuedClearCancel()) {
+              hit: theme.hitMin(); tint: theme.palette.text2; textTint: theme.palette.text
+              on press { finishClear(false) }
+            }
+          }
+          Text(if input.queueClearProposal.keepHead { tr.queuedClearKeepingHead() } else { tr.queuedClearHint() }) {
+            font: theme.uiFont(); color: theme.palette.text2; lines: 2
+          }
+        } else {
         if input.queueEdit < 0 {
           Row {
             width: 100%
@@ -1035,7 +1128,7 @@ component Composer(target: SessionTarget) {
               }
             } else {
             if input.queueError.isEmpty() || sending {
-            Text(if sending { status } else { tr.queuedHeader(count: "{waiting.count()}") }) {
+            Text(if !input.queueUndo.items.isEmpty() { tr.queuedCleared(count: "{input.queueUndo.items.count()}") } else if sending { status } else { tr.queuedHeader(count: "{waiting.count()}") }) {
               // Constrain intrinsic width before the wrapping row measures it.
               width: 120
               grow: 1
@@ -1044,6 +1137,7 @@ component Composer(target: SessionTarget) {
               color: if input.queueFailed { theme.palette.blocked } else { theme.palette.working }
             }
             }
+            if !waiting.isEmpty() {
             QueueNavigation(input.queueCurrent, waiting.count()) {
               on locate(index) { locateWaiting(index) }
             }
@@ -1054,16 +1148,25 @@ component Composer(target: SessionTarget) {
               textTint: theme.palette.text
               on press { if !running { await deliver(true) } }
             }
+            }
+            if !input.queueUndo.items.isEmpty() {
+              icons.GlyphLabel(icons.refresh, tr.queuedUndoClear()) {
+                hit: theme.hitMin(); tint: theme.palette.text2; textTint: theme.palette.text
+                on press { undoClear() }
+              }
+            } else {
             icons.GlyphLabel(icons.close, tr.queuedClear()) {
               hit: theme.hitMin()
               tint: theme.palette.text2
               textTint: theme.palette.text
               disabled: sending && input.queued && waiting.count() == 1
-              on press { cancelWaiting(-1) }
+              on press { requestClear() }
+            }
             }
             }
           }
         }
+        if !waiting.isEmpty() {
         Scroll {
           ref: queueScroller
           width: 100%
@@ -1194,6 +1297,11 @@ component Composer(target: SessionTarget) {
               disabled: !queue.sendable(input.queueEditDraft)
               on press { finishQueueEdit(true) }
             }
+            icons.GlyphLabel(icons.close, tr.queuedClear()) {
+              hit: theme.hitMin(); tint: theme.palette.text2; textTint: theme.palette.text
+              disabled: sending && input.queued && waiting.count() == 1
+              on press { requestClear() }
+            }
             icons.GlyphLabel(icons.close, tr.queuedEditCancel()) {
               hit: theme.hitMin()
               tint: theme.palette.text2
@@ -1201,6 +1309,8 @@ component Composer(target: SessionTarget) {
               on press { finishQueueEdit(false) }
             }
           }
+        }
+        }
         }
       }
     }
