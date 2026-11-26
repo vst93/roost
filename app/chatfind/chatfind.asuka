@@ -49,6 +49,15 @@ pub fn hits(haystacks: [string], q: string) -> [int] {
   return out
 }
 
+// Prefer message identity; if it disappeared, keep the nearest result slot.
+pub fn current(keys: [string], key: string, previous: int) -> int {
+  if keys.isEmpty() { return -1 }
+  for (i, item) in keys.enumerated() { if item == key { return i } }
+  if previous < 0 { return 0 }
+  if previous >= keys.count() { return keys.count() - 1 }
+  return previous
+}
+
 test "a query is trimmed before it is judged" {
   expect(query("  waiting  ") == "waiting")
   expect(searchable("  waiting  "))

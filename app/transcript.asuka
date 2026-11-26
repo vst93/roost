@@ -60,6 +60,9 @@ struct TranscriptReading {
   readingY: float = 0
   find: string = ""
   findY: float = 0
+  findKey: string = ""
+  findIndex: int = 0
+  findAnchored: bool = false
   seenRows: int = 0
   seenPending: string = ""
   expandedRows: [string] = []
@@ -185,9 +188,38 @@ fn transcriptKeys(rows: [TranscriptEvent]) -> [string] {
     var count = 0
     for other in rows { if other.id == e.id { count = count + 1 } }
     let base = json.encode(TranscriptEvent(id: e.id, role: e.role, type: e.type, text: "", tool_name: e.tool_name))
-    keys.push(if e.id == 0 || count > 1 { "{base}:{i}:{e.text}" } else { base })
+    var occurrence = 0
+    for (j, other) in rows.enumerated() { if j < i && other == e { occurrence = occurrence + 1 } }
+    keys.push(if e.id == 0 || count > 1 { "{base}:{occurrence}:{e.text}" } else { base })
   }
   return keys
+}
+
+fn findKeys(rows: [TranscriptEvent], q: string) -> [string] {
+  let keys = transcriptKeys(rows)
+  var found: [string] = []
+  for i in chatfind.hits(findHaystacks(rows), q) { found.push(keys[i]) }
+  return found
+}
+fn reconcileFind(reading: TranscriptReading, rows: [TranscriptEvent]) -> TranscriptReading {
+  var next = reading
+  if !chatfind.searchable(next.find) { return next }
+  let keys = findKeys(rows, next.find)
+  let current = chatfind.current(keys, next.findKey, next.findIndex)
+  if current >= 0 {
+    if next.findKey != keys[current] { next.findAnchored = true }
+    next.findKey = keys[current]
+    next.findIndex = current
+  }
+  return next
+}
+fn selectFind(reading: TranscriptReading, keys: [string], index: int) {
+  if index < 0 || index >= keys.count() { return }
+  var next = reading
+  next.findKey = keys[index]
+  next.findIndex = index
+  next.findAnchored = true
+  saveTranscriptReading(next)
 }
 
 fn toggleRow(keys: [string], key: string) -> [string] {
@@ -380,6 +412,8 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
   // it, and the rows to draw — the conversation's own order either way.
   let q = chatfind.query(find)
   let searching = chatfind.searchable(q)
+  let matches = findKeys(rows, q)
+  let current = chatfind.current(matches, reading.findKey, reading.findIndex)
   let unreadRows = if rows.count() > seenRows { rows.count() - seenRows } else { 0 }
   let unread = unreadRows + if !stream.pending.isEmpty() && stream.pending != seenPending { 1 } else { 0 }
   // What the live channel is doing, decided by app/live.asuka's `link` rather
@@ -418,8 +452,8 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         context.loaded = true
         context.seenRows = rows.count()
         context.seenPending = stream.pending
-        saveTranscriptReading(context)
       }
+      saveTranscriptReading(reconcileFind(context, rows))
       events = rows
       readError = ""
       // The live text is the transcript's now — unless a turn began while this
@@ -678,8 +712,11 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
               var next = reading
               next.findY = 0.0
               next.find = value
+              next.findKey = ""
+              next.findIndex = 0
+              next.findAnchored = true
               if chatfind.searchable(value) { next.following = false }
-              saveTranscriptReading(next)
+              saveTranscriptReading(reconcileFind(next, rows))
               scrollRequests = scrollRequests + 1
             }
             placeholder: tr.findInChat()
@@ -707,7 +744,22 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
         // or, when nothing is being found, how much of the conversation this is.
         if chatfind.searchable(q) {
           if findCount(rows, q) == 0 { Text(tr.findNothing()) { font: theme.metaFont(); color: theme.palette.text2 } }
-          else { Text(tr.findMatches(count: "{findCount(rows, q)}", total: "{rows.count()}")) { font: theme.metaFont(); color: theme.palette.text2 } }
+          Row {
+            width: 100%
+            align: .center
+            gap: theme.space8
+            Text(tr.findPosition(current: "{if current < 0 { 0 } else { current + 1 }}", count: "{matches.count()}")) { font: theme.metaFont(); color: theme.palette.text2 }
+            icons.GlyphLabel(icons.chevronUp, tr.findPrevious()) {
+              hit: theme.hitMin(); tint: theme.palette.text2; textTint: theme.palette.text
+              disabled: current <= 0
+              on press { if current > 0 { restoring = true; selectFind(reading, matches, current - 1); scrollRequests = scrollRequests + 1 } }
+            }
+            icons.GlyphLabel(icons.chevronDown, tr.findNext()) {
+              hit: theme.hitMin(); tint: theme.palette.text2; textTint: theme.palette.text
+              disabled: current < 0 || current + 1 >= matches.count()
+              on press { if current >= 0 && current + 1 < matches.count() { restoring = true; selectFind(reading, matches, current + 1); scrollRequests = scrollRequests + 1 } }
+            }
+          }
         } else {
           Text(tr.transcriptCount(count: "{rows.count()}", agent: target.agent)) { font: theme.metaFont(); color: theme.palette.text2 }
         }
@@ -721,11 +773,13 @@ component TranscriptPane(connection: Connection, target: SessionTarget) {
           following: following
           readingY: readingY
           findY: findY
+          selectedKey: if searching && current >= 0 { matches[current] } else { "" }
+          anchored: reading.findAnchored
           requests: scrollRequests
           on moved(y, viewport, contentHeight) {
             if !restoring {
               var next = reading
-              if searching { next.findY = y }
+              if searching { next.findY = y; next.findAnchored = false }
               else {
                 next.readingY = y
                 if y + viewport < contentHeight - 24.0 { next.following = false }
@@ -833,13 +887,16 @@ component TranscriptScroll(rows: [TranscriptEvent], pending: string, query: stri
   prop readingY = 0.0
   prop findY = 0.0
   prop requests = 0
+  prop selectedKey = ""
+  prop anchored = false
+  state selectedY = 0.0
   event moved(y: float, viewport: float, content: float)
   event settled(y: float)
   // Native adjustments also change on reflow and programmatic moves. Only
   // scrolling between completed layouts represents a new reading choice.
   state positioning = true
   state actualY = 0.0
-  effect(rows, pending, query, requests) { positioning = true }
+  effect(rows, pending, query, requests, selectedKey) { positioning = true }
   state viewport = 0.0
   state viewportWidth = 0.0
   state contentHeight = 0.0
@@ -871,10 +928,12 @@ component TranscriptScroll(rows: [TranscriptEvent], pending: string, query: stri
         }
         for (i, e) in rows.enumerated() key "{generation}:{keys[i]}" {
           if !searching || hits.contains(i) {
-            TranscriptRow(e) {
+            LocatedTranscriptRow(e) {
+              selected: searching && keys[i] == selectedKey
               expanded: expandedRows.contains(keys[i])
               source: sourceRows.contains(keys[i])
               query: query
+              on located(y) { selectedY = y }
               on toggleExpanded { emit toggleExpanded(keys[i]) }
               on toggleSource { emit toggleSource(keys[i]) }
             }
@@ -884,14 +943,40 @@ component TranscriptScroll(rows: [TranscriptEvent], pending: string, query: stri
       }
     }
   }
-  task(rows, pending, query, requests, contentHeight, viewport, viewportWidth) {
+  task(rows, pending, query, requests, selectedKey, selectedY, contentHeight, viewport, viewportWidth) {
     await sleep(60ms)
-    if searching { scroller.scrollTo(0, findY, animated: false) }
+    if searching { scroller.scrollTo(0, if anchored { selectedY } else { findY }, animated: false) }
     else if following { scroller.scrollToEnd(animated: false) }
     else { scroller.scrollTo(0, readingY, animated: false) }
     await sleep(30ms)
     positioning = false
     emit settled(actualY)
+  }
+}
+
+// Row layout is relative to the scroll content, including variable-height
+// Markdown/tool bodies. Selection changes must report even without a reflow.
+component LocatedTranscriptRow(e: TranscriptEvent) {
+  prop selected = false
+  prop expanded = false
+  prop source = false
+  prop query = ""
+  event located(y: float)
+  event toggleExpanded()
+  event toggleSource()
+  state y = 0.0
+  effect(selected, y) { if selected { emit located(y) } }
+  View {
+    width: 100%
+    background: if selected { theme.palette.selected } else { Color.clear }
+    on layout(f) { y = f.y }
+    TranscriptRow(e) {
+      expanded: expanded
+      source: source
+      query: query
+      on toggleExpanded { emit toggleExpanded() }
+      on toggleSource { emit toggleSource() }
+    }
   }
 }
 
