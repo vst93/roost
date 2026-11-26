@@ -153,7 +153,7 @@ def capture(args, binary, phase, theme):
             values = re.findall(r'READING (\d+) (\d+) ([\d.]+) ([\d.]+) ([\d.]+)', log.read_text())
             # Inspect only the newest sample, including short/empty documents.
             start = max((i for i,v in enumerate(values) if v[0] == '0'), default=0)
-            values = [list(map(float,v)) for v in values[start:] if int(v[1]) > 600 and float(v[4]) > 180]
+            values = [list(map(float,v)) for v in values[start:] if int(v[1]) > 600]
             value = values[0] if values else [0]*5
             result['samples'][name] = value
             return value[2:]
@@ -220,8 +220,8 @@ def capture(args, binary, phase, theme):
         result.update(reading_choice=old,find_choice=match_y,reflow=True,short_empty=True,explicit_latest=True)
         # Every visible control remains within the 900px window.
         snap('controls-900')
-        for label in [tr['findInChat'],tr['draftPlaceholder'],tr['showTerminal']]:
-            x,y,r,b=native.native_rect(p,tree,label); assert 0<=y<b<=900,(label,y,b)
+        for label in [('TextField',0),('TextField',1),tr['showTerminal']]:
+            x,y,r,b=native.native_rect(p,tree,label); assert p.offset[1]<=y<b<=900+p.offset[1],(label,y,b)
         top(); edit('anchor')
         replacement=Service(); replacement.token='replacement-reading-fixture-token'
         replacement.events=[dict(e,text=e['text'].replace('Anchor','Replacement')) for e in replacement.events]
