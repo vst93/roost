@@ -78,14 +78,31 @@ func TestLiveReadScreen(t *testing.T) {
 	if len(evs) == 0 {
 		t.Fatalf("an empty screen from %s", s.ID)
 	}
-	e := evs[0]
-	if e.Kind != core.EventNotice {
-		t.Errorf("a pane screen came back as %v: it must not pretend to be a conversation", e.Kind)
+	// A pane whose runtime named the agent's own session file reads as a
+	// conversation; one that did not falls back to the screen, which says so by
+	// being a single notice. Either is correct, and the test says which it got.
+	var messages, tools, notices int
+	for _, e := range evs {
+		switch e.Kind {
+		case core.EventNotice:
+			notices++
+		case core.EventTool:
+			tools++
+		case core.EventMessage:
+			messages++
+		}
+		if e.Text == "" && e.Title == "" {
+			t.Error("an event carries neither text nor a title")
+		}
 	}
-	if e.Text == "" {
-		t.Error("empty text")
+	t.Logf("%s: %d events (%d messages, %d tools, %d notices)", s.ID, len(evs), messages, tools, notices)
+	if notices == 1 && messages == 0 {
+		t.Log("read the screen: the runtime named no session file for this pane")
+	} else if messages > 0 {
+		t.Log("read the session file: the runtime named one, so the conversation is structured")
+	} else {
+		t.Errorf("neither a conversation nor a screen: %+v", evs)
 	}
-	t.Logf("%s: %d bytes of screen, truncated=%v", s.ID, len(e.Text), e.Truncated)
 }
 
 func TestLiveUnknownPaneIs404(t *testing.T) {

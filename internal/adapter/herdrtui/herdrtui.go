@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/adapter/history"
 	"github.com/vst93/roost/internal/core"
 )
 
@@ -60,11 +61,17 @@ type Adapter struct {
 	pool   *pool
 	mu     sync.Mutex
 	closed bool
+	// files maps a pane to the session file its runtime reported, so a
+	// transcript reads the conversation rather than the screen.
+	files map[string]string
+	// sources maps a pane to the agent's own name ("pi", "codex"), which says
+	// how to read that file.
+	sources map[string]string
 }
 
 // New builds the connection. It does not dial.
 func New(cfg Config) *Adapter {
-	a := &Adapter{cfg: cfg, socket: cfg.Socket}
+	a := &Adapter{cfg: cfg, socket: cfg.Socket, files: map[string]string{}, sources: map[string]string{}}
 	if a.socket == "" {
 		a.socket = Discover()
 	}
@@ -398,6 +405,12 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		if strings.TrimSpace(s.Title) == "" {
 			s.Title = lastPathPart(firstNonEmpty(e.Foreground, e.Cwd))
 		}
+		if e.AgentSession.Kind == "path" && e.AgentSession.Value != "" {
+			a.mu.Lock()
+			a.files[e.PaneID] = e.AgentSession.Value
+			a.sources[e.PaneID] = e.AgentSession.Source
+			a.mu.Unlock()
+		}
 		out = append(out, s)
 	}
 	return out, nil
@@ -426,6 +439,22 @@ func statusOf(s string) core.Status {
 // transcript would come from, and that is what a later adapter reads; until
 // then the honest answer is "this is what the terminal shows".
 func (a *Adapter) Transcript(ctx context.Context, paneID string, limit int) ([]core.Event, error) {
+	// A pane whose runtime named the agent's own session file is read from that
+	// file: a screen is what is on it now, and the conversation is what the
+	// person wants to read.
+	a.mu.Lock()
+	path, source := a.files[paneID], a.sources[paneID]
+	a.mu.Unlock()
+	if path != "" {
+		if _, err := os.Stat(path); err == nil {
+			if evs, err := history.AgentSession(path, source); err == nil && len(evs) > 0 {
+				return evs, nil
+			}
+		}
+		// The file is not there yet (a fresh agent writes it on its first turn),
+		// so the screen is the truth until it is.
+	}
+
 	text, truncated, err := a.readPane(ctx, paneID)
 	if err != nil {
 		return nil, err

@@ -44,7 +44,47 @@ func main() {
 	}
 	local := store.OpenLocal(dir)
 
+	// One instance: a second launch brings the running window forward and hands
+	// it its command line, which on Windows and Linux is how a deep link
+	// arrives. Without this, a `roost://` link would start a second copy that
+	// reads the same settings and fights the first for the same sockets.
+	if !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
+	if err := mygo.App.RegisterURLScheme("roost"); err != nil {
+		// Not fatal: the window works without links, and a system that refuses
+		// the registration is not a reason to refuse to start.
+		log.Printf("roost: url scheme: %v", err)
+	}
+
 	var application *app.App
+	// A link that arrived before the window existed waits for it.
+	pendingURL := app.CommandLineURL(os.Args)
+	mygo.App.OnOpenURL(func(raw string) {
+		if application == nil {
+			pendingURL = raw
+			return
+		}
+		if !application.HandleURL(raw) {
+			log.Printf("roost: unknown link %q", raw)
+		} else {
+			log.Printf("roost: opened %s", raw)
+		}
+	})
+	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
+		if application == nil {
+			if u := app.CommandLineURL(args); u != "" {
+				pendingURL = u
+			}
+			return
+		}
+		application.Restore()
+		if u := app.CommandLineURL(args); u != "" {
+			if application.HandleURL(u) {
+				log.Printf("roost: opened %s from a second launch", u)
+			}
+		}
+	})
 	mygo.App.WhenReady(func() {
 		s := settings.Get()
 		switch s.Lang {
@@ -79,6 +119,10 @@ func main() {
 			application.Close()
 		})
 		application.Start()
+		if pendingURL != "" {
+			application.HandleURL(pendingURL)
+			pendingURL = ""
+		}
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

@@ -363,3 +363,127 @@ func firstLine(s string, max int) string {
 	}
 	return string(r)
 }
+
+// piTranscript reads the event-sourced JSONL a pi agent writes: one object per
+// line, `type` naming the record, and a `message` whose `content` is a string
+// or a list of blocks.
+//
+// It is the third shape this package reads, and it is here rather than in the
+// herdr adapter because what a file holds is history, whichever runtime points
+// at it: herdr reports the path of a pi session, and roost reads it the same
+// way it reads a Codex rollout.
+func piTranscript(path string) ([]core.Event, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	var out []core.Event
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
+	n := 0
+	for sc.Scan() {
+		n++
+		line := sc.Bytes()
+		if len(strings.TrimSpace(string(line))) == 0 {
+			continue
+		}
+		var row map[string]any
+		if json.Unmarshal(line, &row) != nil || row["type"] != "message" {
+			continue
+		}
+		msg, _ := row["message"].(map[string]any)
+		if msg == nil {
+			continue
+		}
+		out = append(out, piBlocks(msg, fmt.Sprintf("l%d", n), timestamp(row))...)
+	}
+	if err := sc.Err(); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+func piBlocks(msg map[string]any, id string, at time.Time) []core.Event {
+	role, _ := msg["role"].(string)
+	r := core.RoleAssistant
+	switch role {
+	case "user":
+		r = core.RoleUser
+	case "system", "toolResult":
+		r = core.RoleSystem
+	}
+	var out []core.Event
+
+	if text, ok := msg["content"].(string); ok {
+		if strings.TrimSpace(text) != "" && role != "system" {
+			out = append(out, core.Event{ID: id, Kind: core.EventMessage, Role: r, Text: text, At: at})
+		}
+		return out
+	}
+	blocks, _ := msg["content"].([]any)
+	for i, b := range blocks {
+		block, _ := b.(map[string]any)
+		if block == nil {
+			continue
+		}
+		eid := fmt.Sprintf("%s-%d", id, i)
+		// A pi tool call is {type:"toolCall", id, name, arguments}: `name` and
+		// `arguments`, not the `toolName`/`input` an earlier guess used, which
+		// is why the live run showed 904 messages and no tools at all.
+		name, _ := block["name"].(string)
+		if block["type"] == "toolCall" && name != "" {
+			args := jsonText(block["arguments"])
+			out = append(out, core.Event{
+				ID: eid, Kind: core.EventTool, Role: core.RoleTool, Tool: name,
+				Title: firstLine(args, 90), Text: args, At: at,
+			})
+			continue
+		}
+		if t, _ := block["type"].(string); t == "thinking" {
+			if text, _ := block["thinking"].(string); strings.TrimSpace(text) != "" {
+				out = append(out, core.Event{ID: eid, Kind: core.EventThinking, Role: core.RoleAssistant, Text: text, At: at})
+			}
+			continue
+		}
+		if text, _ := block["text"].(string); strings.TrimSpace(text) != "" {
+			out = append(out, core.Event{ID: eid, Kind: core.EventMessage, Role: r, Text: text, At: at})
+		}
+	}
+	return out
+}
+
+// jsonText renders a JSON value as text, empty for nothing.
+func jsonText(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return x
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// AgentSession is a file a runtime pointed at, read as a transcript.
+//
+// The kinds it knows are the ones a runtime actually reports: a pi session, a
+// Codex rollout, or a Claude transcript. An unknown shape is refused rather
+// than guessed at.
+func AgentSession(path, source string) ([]core.Event, error) {
+	switch {
+	case strings.Contains(source, "pi"):
+		return piTranscript(path)
+	case strings.Contains(source, "codex"):
+		a := New(Config{Kind: Codex})
+		return a.Transcript(context.Background(), path, 0)
+	case strings.Contains(source, "claude"):
+		a := New(Config{Kind: Claude})
+		return a.Transcript(context.Background(), path, 0)
+	}
+	return nil, &adapter.Unsupported{What: "reading a " + source + " session file"}
+}

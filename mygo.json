@@ -7,5 +7,13 @@
   "category": "developer-tools",
   "author": {
     "name": "roost"
-  }
+  },
+  "icon": "icon.png",
+  "main": "./cmd/roost",
+  "slug": "roost",
+  "license": "MIT",
+  "publisher": "roost",
+  "urlSchemes": [
+    "roost"
+  ]
 }

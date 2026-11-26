@@ -135,3 +135,51 @@ func asUnavailable(err error, target **adapter.Unavailable) bool {
 	}
 	return false
 }
+
+// TestPiSessionFileIsReadAsAConversation is the shape herdr reports for a pi
+// pane: an event-sourced JSONL where only `type:message` rows carry the
+// conversation.
+func TestPiSessionFileIsReadAsAConversation(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	write(t, path, `{"type":"session","id":"abc","timestamp":"2026-01-02T10:00:00Z"}
+{"type":"message","id":"m1","timestamp":"2026-01-02T10:00:01Z","message":{"role":"system","content":""}}
+{"type":"message","id":"m2","timestamp":"2026-01-02T10:00:02Z","message":{"role":"user","content":[{"type":"text","text":"why is it slow?"}]}}
+{"type":"message","id":"m3","timestamp":"2026-01-02T10:00:03Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"look at the cache"},{"type":"text","text":"Found it."},{"type":"toolCall","id":"c1","name":"read","arguments":{"path":"a.go"}}]}}
+{"type":"model_change","timestamp":"2026-01-02T10:00:04Z"}
+`)
+	evs, err := piTranscript(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var user, assistant, thinking, tool int
+	for _, e := range evs {
+		switch {
+		case e.Kind == core.EventThinking:
+			thinking++
+		case e.Kind == core.EventTool:
+			tool++
+		case e.Role == core.RoleUser:
+			user++
+		case e.Role == core.RoleAssistant:
+			assistant++
+		}
+	}
+	if user != 1 || assistant != 1 || thinking != 1 || tool != 1 {
+		t.Errorf("user=%d assistant=%d thinking=%d tool=%d, want 1 each", user, assistant, thinking, tool)
+	}
+}
+
+// TestAgentSessionPicksTheReaderFromTheSource keeps an unknown runtime from
+// being guessed at.
+func TestAgentSessionPicksTheReaderFromTheSource(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "s.jsonl")
+	write(t, path, `{"type":"message","timestamp":"2026-01-02T10:00:01Z","message":{"role":"user","content":"hi"}}`)
+	if evs, err := AgentSession(path, "herdr:pi"); err != nil || len(evs) == 0 {
+		t.Errorf("pi: %v (%d events)", err, len(evs))
+	}
+	if _, err := AgentSession(path, "herdr:unknown"); err == nil {
+		t.Error("an unknown runtime was read as if it were known")
+	}
+}
