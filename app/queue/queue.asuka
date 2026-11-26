@@ -148,49 +148,22 @@ pub fn restorePosition(position: int, count: int, locked: bool) -> int {
 
 // ---- tests ----
 
-test "a blank line is not a message" {
-  expect(!sendable(""))
-  expect(!sendable("   "))
-  expect(!sendable("\t\n "))
-  // The queue it was given, not a queue with an empty turn in it.
-  expect(append([], "   ").isEmpty())
-  let one = append([], "hello")
-  expect(append(one, "  ").count() == 1)
-  expect(append(one, "") == one)
-}
-
-test "the queued text is the text the field showed, trimmed" {
+test "queue preserves full ordered messages and only releases an idle head" {
+  for raw in ["", "   ", "\t\n "] {
+    expect(!sendable(raw) && append([], raw).isEmpty())
+    expect(append(["hello"], raw) == ["hello"])
+  }
   expect(text("  make deploy  ") == "make deploy")
-  let q = append([], "  make deploy  ")
-  expect(q.count() == 1 && q[0] == "make deploy")
-}
-
-test "the queue keeps the order the person typed" {
-  var q = append([], "first")
-  q = append(q, "second")
-  q = append(q, "third")
-  expect(q.count() == 3)
-  expect(q[0] == "first" && q[1] == "second" && q[2] == "third")
-  // Two identical messages are two turns, not one: the second may have been
-  // sent because the first was not answered yet, and merging them would drop a
-  // thing the person said.
-  let twice = append(append([], "same"), "same")
-  expect(twice.count() == 2)
-}
-
-test "nothing leaves the queue while a turn is running" {
-  let q = append(append([], "first"), "second")
-  // Rule 3: the adapter refuses a second turn, so the request must not be made.
-  expect(take(q, true).isEmpty())
-  expect(take(q, false) == "first")
-  expect(take([], false).isEmpty())
-}
-
-test "one message at a time, front first" {
-  let q = append(append([], "first"), "second")
+  expect(append([], "  make deploy  ") == ["make deploy"])
+  let q = append(append(append([], "  first\nfull  "), "second"), "third")
+  expect(q == ["first\nfull", "second", "third"])
+  expect(append(append([], "same"), "same") == ["same", "same"])
+  expect(take(q, true).isEmpty() && take(q, false) == "first\nfull")
+  expect(take([], false).isEmpty() && drop([]).isEmpty())
   let once = drop(q)
-  expect(once.count() == 1 && head(once) == "second")
-  expect(drop([]).isEmpty())
+  expect(once == ["second", "third"] && head(once) == "second")
+  expect(restorePosition(-1, 2, false) == 0 && restorePosition(5, 2, false) == 2)
+  expect(restorePosition(0, 2, true) == 1 && restorePosition(0, 0, true) == 0)
 }
 
 test "a message can be taken back before it is sent" {

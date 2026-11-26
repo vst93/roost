@@ -1073,7 +1073,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
         x,y,r,b = native_rect(p, altered, 'QUEUE_TARGET'); qx,qy,qr,qb = native_rect(p, tree, ('Scroll', 2))
         offset = next(v[2] for v in measures() if v[1] == qr-qx and v[4] == qb-qy); y -= offset; b -= offset
         assert qy <= y and b <= qb, ('queue action outside viewport', label, index, y, b, qy, qb)
-        fields.click(p, ((x+r)//2,(y+b)//2))
+        fields.click(p, ((x+r)//2,(y+b)//2)); shot('action-updated')
     def connect(service, name):
         click(tr['settingsTitle']); p.test_label = tr['saveLabel']; shot('settings')
         doc = json.loads((p.config/'roost/settings.json').read_text())
