@@ -301,6 +301,11 @@ func (c *Client) notify(n core.Notice) {
 	}
 }
 
+// Apply folds a notice the window produced itself, as a stop it asked for, into
+// the client's state, and tells the listeners: an action the person took is a
+// change like any other.
+func (c *Client) Apply(n core.Notice) { c.apply(n) }
+
 // Sessions returns the merged list.
 func (c *Client) Sessions() []core.Session {
 	c.mu.Lock()

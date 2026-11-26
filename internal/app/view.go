@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"time"
 
@@ -63,17 +64,70 @@ func (a *App) splitView(c *ui.Context) {
 	})
 }
 
-// narrowView is the phone-and-small-window layout: one pane at a time.
+// narrowView is the phone-and-small-window layout: one pane at a time, with a
+// bar of tabs at the bottom on a phone.
+//
+// The safe area is what the system covers with a notch, a home indicator or the
+// keyboard: drawing into it is how a button ends up under a thumb's shadow
+// rather than under the thumb.
 func (a *App) narrowView(c *ui.Context) {
 	bar := c.TitleBar()
-	ui.Column(c).Fill().Children(func() {
-		if !a.hasSel {
-			a.sidebar(c, bar)
-			return
+	top, right, bottom, left := c.SafeArea()
+	ui.Column(c).Fill().Padding(top, right, bottom, left).Children(func() {
+		ui.Column(c).Grow(1).Children(func() {
+			if !a.hasSel {
+				a.sidebar(c, bar)
+				return
+			}
+			a.header(c, bar)
+			a.chatArea(c)
+		})
+		if a.phone() {
+			a.tabBar(c)
 		}
-		a.header(c, bar)
-		a.chatArea(c)
 	})
+}
+
+// phone reports whether the window is a phone's, which is where a bar of tabs
+// at the bottom belongs: the desktop's narrow layout has no system chrome to
+// match, and a tab bar there would be a second way to do what the sidebar
+// already does.
+func (a *App) phone() bool {
+	switch runtime.GOOS {
+	case "ios", "android":
+		return true
+	}
+	return false
+}
+
+// tabBar is the phone's navigation: the two places a person moves between.
+func (a *App) tabBar(c *ui.Context) {
+	ui.Row(c).Height(52).Gap(0).AlignItems(ui.Stretch).
+		BorderWidth(1, 0, 0, 0).BorderColor(a.pal.Hairline).
+		Background(a.pal.Panel).Children(func() {
+			tab := func(label string, on bool, fn func()) {
+				col := a.pal.Text3
+				if on {
+					col = a.pal.Text
+				}
+				e := ui.Column(c).Grow(1).Center().Gap(2).Children(func() {
+					ui.Text(c, label).FontSize(11).TextColor(col)
+				})
+				if e.Clicked() {
+					fn()
+				}
+			}
+			tab(S("tab.sessions"), !a.hasSel, func() {
+				a.hasSel = false
+				a.refresh()
+			})
+			tab(S("tab.chat"), a.hasSel, func() {
+				if !a.hasSel {
+					a.selectFirst()
+				}
+			})
+			tab(S("tab.settings"), false, func() { a.openSettings() })
+		})
 }
 
 // chatArea is the transcript and its composer, with the terminal beside them
@@ -621,6 +675,7 @@ func (a *App) composerView(c *ui.Context) {
 	asks := a.asksOf(a.selected)
 	caps := a.capsOf(a.selected)
 	ui.Column(c).Padding(14, 18, 16, 18).Gap(8).Children(func() {
+		a.queueStrip(c)
 		for _, ask := range asks {
 			a.askCard(c, ask)
 		}
@@ -639,7 +694,9 @@ func (a *App) composerView(c *ui.Context) {
 			Background(a.pal.Elevated).Border(1, a.pal.Hairline)
 		box.Children(func() {
 			readonly := !caps.Has(core.CapSend)
-			in := ui.TextArea(c, &a.composer).Lines(1, 4).FontSize(14).MaxHeight(110).MinHeight(38)
+			// A text area with Lines grows from one line to four as the person
+			// types; Height is not set here, because that would stop it growing.
+			in := ui.TextArea(c, &a.composer).Lines(1, 4).FontSize(14).MaxHeight(120)
 			in.Placeholder(view.ComposerHint(caps, len(asks) > 0))
 			in.Disabled(readonly)
 			// Enter sends, Shift+Enter breaks the line: the composer's own

@@ -233,14 +233,27 @@ func (w *World) finish(session, id, text string) {
 
 func (w *World) Interrupt(ctx context.Context, sessionID string) error {
 	w.mu.Lock()
-	defer w.mu.Unlock()
+	var src core.SourceID
+	found := false
 	for i := range w.sessions {
 		if w.sessions[i].ID == sessionID {
 			w.sessions[i].Status = core.StatusIdle
-			return nil
+			src = w.source
+			found = true
 		}
 	}
-	return &adapter.NoSession{ID: sessionID}
+	emit := w.emit
+	w.mu.Unlock()
+	if !found {
+		return &adapter.NoSession{ID: sessionID}
+	}
+	// A stop is a state change like any other, and the window hears it the same
+	// way: silently changing it would leave the sidebar saying "working" about a
+	// turn that is over.
+	if emit != nil {
+		emit(core.Notice{Source: src, Session: sessionID, Status: core.StatusIdle})
+	}
+	return nil
 }
 
 func (w *World) Answer(ctx context.Context, key core.AskKey, choice string, answers map[string]string, secret string) error {

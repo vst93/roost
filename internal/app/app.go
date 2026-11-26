@@ -97,6 +97,9 @@ type App struct {
 	palette paletteState
 	// newChat is the panel that starts a session.
 	newChat newChatState
+	// draining is the set of sessions whose queued reply is being sent, so a
+	// second notice does not send the next one too.
+	draining map[core.SessionKey]bool
 
 	mu sync.Mutex
 }
@@ -318,37 +321,55 @@ func (a *App) onNotice(n core.Notice) {
 	if n.Ask != nil {
 		a.notify(*n.Ask)
 	}
+	// A turn that ended releases the next reply the person queued for it.
+	if n.Status == core.StatusDone || n.Status == core.StatusIdle {
+		if n.Session != "" {
+			a.drainQueue(core.SessionKey{Source: n.Source, ID: n.Session})
+		}
+	}
 	a.setBadge()
 	a.refresh()
 }
 
-// mergeEventLocked appends a streamed event, or replaces the text of the one it
-// continues.
+// mergeEventLocked folds a runtime event into the open transcript.
+//
+// The gateway gives every frame its own sequence number, so a delta and the
+// message.complete that ends the same reply arrive under *different* ids: an
+// id is a frame's, not a message's. Matching on the id alone therefore appends
+// the finished reply beside the streaming one, which shows the same answer two
+// or three times.
+//
+// The rule that holds instead: a streaming assistant message is open, and the
+// next assistant message — delta or complete — continues it. Only an event of
+// another kind, or one for another role, closes it.
 func (a *App) mergeEventLocked(e core.Event) {
+	// A frame with an id already in the transcript is the same frame replayed
+	// (a reconnect's replay), so it replaces rather than appends.
 	for i := len(a.transcript) - 1; i >= 0; i-- {
 		if a.transcript[i].ID == e.ID {
-			if e.Kind == core.EventMessage && a.transcript[i].Streaming {
-				// A delta: append.
+			if e.Kind == core.EventMessage && a.transcript[i].Streaming && e.Streaming {
 				a.transcript[i].Text += e.Text
-				a.transcript[i].Streaming = e.Streaming
-				if !e.Streaming {
-					a.transcript[i].Text = e.Text
-				}
-			} else {
-				a.transcript[i] = e
+				return
 			}
-			if e.Tokens != nil {
-				a.transcript[i].Tokens = e.Tokens
-			}
+			a.transcript[i] = e
 			return
 		}
 	}
-	// A new event: a streaming assistant message continues the last one when it
-	// has the same role and is still open.
-	if e.Kind == core.EventMessage && e.Role == core.RoleAssistant && e.Streaming && len(a.transcript) > 0 {
+
+	if e.Kind == core.EventMessage && e.Role == core.RoleAssistant && len(a.transcript) > 0 {
 		last := &a.transcript[len(a.transcript)-1]
 		if last.Kind == core.EventMessage && last.Role == core.RoleAssistant && last.Streaming {
-			last.Text += e.Text
+			if e.Streaming {
+				// Another delta of the same reply.
+				last.Text += e.Text
+				return
+			}
+			// The reply is finished: the complete frame carries the whole text,
+			// so it replaces what was streamed rather than following it.
+			*last = e
+			if e.Tokens != nil {
+				last.Tokens = e.Tokens
+			}
 			return
 		}
 	}
@@ -456,6 +477,17 @@ func (a *App) send() {
 		a.toastErr(i18n.S("composer.readonly"))
 		return
 	}
+	// A working agent takes the reply when its turn ends, rather than having it
+	// race the turn. A blocked one is waiting on a person: sending would talk
+	// over the question it asked, which is the one thing this client exists to
+	// make impossible to miss. Both queue.
+	if s, ok := a.client.Session(k); ok &&
+		(s.Status == core.StatusWorking || s.Status == core.StatusBlocked) {
+		a.composer = ""
+		a.saveDraft()
+		a.enqueue(k, text)
+		return
+	}
 	a.sending = true
 	a.sendErr = nil
 	a.composer = ""
@@ -493,7 +525,11 @@ func (a *App) stopTurn() {
 			a.toastErr(err.Error())
 			return
 		}
-		a.refresh()
+		// A runtime is not obliged to push the state change back to the client
+		// that asked for it, so the window applies it too: the sidebar must not
+		// go on saying "working" about a turn the person just stopped.
+		a.client.Apply(core.Notice{Source: k.Source, Session: k.ID, Status: core.StatusIdle})
+		a.drainQueue(k)
 	}()
 }
 

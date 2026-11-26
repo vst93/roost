@@ -222,6 +222,15 @@ var en = map[string]string{
 	"menu.terminalHere": "Open terminal in its directory",
 	"menu.refreshSource": "Refresh this source",
 	"toast.copied":      "Copied",
+	"queue.added":       "Queued: it will be sent when the agent finishes this turn",
+	"queue.take":        "Take it back",
+	"queue.title":       "Waiting to be sent",
+	"queue.more":        "and more after it",
+
+	// Phone tabs
+	"tab.sessions": "Sessions",
+	"tab.chat":     "Chat",
+	"tab.settings": "Settings",
 
 	// New session
 	"new.title":     "New session",
@@ -375,6 +384,14 @@ var zh = map[string]string{
 	"menu.terminalHere": "在它的目录里打开终端",
 	"menu.refreshSource": "刷新这个来源",
 	"toast.copied":      "已复制",
+	"queue.added":       "已排队：这一轮结束后自动发出",
+	"queue.take":        "取回",
+	"queue.title":       "等待发送",
+	"queue.more":        "后面还有",
+
+	"tab.sessions": "会话",
+	"tab.chat":     "聊天",
+	"tab.settings": "设置",
 
 	"new.title":     "新会话",
 	"new.source":    "在",

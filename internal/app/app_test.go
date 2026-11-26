@@ -90,3 +90,64 @@ func TestNewSessionIsNotOfferedWithoutCapability(t *testing.T) {
 		t.Error("the panel opened with no source that can create")
 	}
 }
+
+// TestAFinishedReplyReplacesTheStreamedOne is the rule that a delta and the
+// message.complete ending the same reply arrive under different ids, so
+// matching on the id alone would show the answer twice.
+func TestAFinishedReplyReplacesTheStreamedOne(t *testing.T) {
+	a := newTest(t)
+	a.hasSel = true
+	a.selected = core.SessionKey{Source: "demo", ID: "s1"}
+
+	// Three deltas, each with its own frame id, then the complete frame.
+	for i, part := range []string{"Found ", "it: ", "a race."} {
+		a.mergeEventLocked(core.Event{
+			ID: "s1#1" + string(rune('0'+i)), Kind: core.EventMessage,
+			Role: core.RoleAssistant, Text: part, Streaming: true,
+		})
+	}
+	if len(a.transcript) != 1 {
+		t.Fatalf("deltas made %d events, want 1", len(a.transcript))
+	}
+	if got := a.transcript[0].Text; got != "Found it: a race." {
+		t.Errorf("streamed text = %q", got)
+	}
+
+	a.mergeEventLocked(core.Event{
+		ID: "s1#99", Kind: core.EventMessage, Role: core.RoleAssistant,
+		Text: "Found it: a race.", Streaming: false,
+		Tokens: &core.Tokens{In: 10, Out: 5},
+	})
+	if len(a.transcript) != 1 {
+		t.Fatalf("the complete frame appended a second reply: %d events", len(a.transcript))
+	}
+	got := a.transcript[0]
+	if got.Streaming {
+		t.Error("the reply is still marked streaming")
+	}
+	if got.Text != "Found it: a race." {
+		t.Errorf("text = %q", got.Text)
+	}
+	if got.Tokens == nil || got.Tokens.Out != 5 {
+		t.Errorf("tokens = %+v", got.Tokens)
+	}
+}
+
+// TestAToolCallBetweenRepliesIsItsOwnEvent keeps the fold from swallowing a
+// tool line into the reply above it.
+func TestAToolCallBetweenRepliesIsItsOwnEvent(t *testing.T) {
+	a := newTest(t)
+	a.hasSel = true
+	a.selected = core.SessionKey{Source: "demo", ID: "s1"}
+
+	a.mergeEventLocked(core.Event{ID: "e1", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "one", Streaming: true})
+	a.mergeEventLocked(core.Event{ID: "e2", Kind: core.EventTool, Role: core.RoleTool, Tool: "Read", Text: "x"})
+	a.mergeEventLocked(core.Event{ID: "e3", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "two", Streaming: true})
+
+	if len(a.transcript) != 3 {
+		t.Fatalf("events = %d, want 3", len(a.transcript))
+	}
+	if a.transcript[0].Text != "one" || a.transcript[2].Text != "two" {
+		t.Errorf("replies merged across the tool call: %q / %q", a.transcript[0].Text, a.transcript[2].Text)
+	}
+}
