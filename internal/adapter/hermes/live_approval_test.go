@@ -48,10 +48,10 @@ func TestLiveApprovalRoundTrip(t *testing.T) {
 		// wait for a turn that never starts. That is exactly what happened the
 		// first time it ran.
 		Title: "roost approval probe " + time.Now().Format("15:04:05.000"),
-		// A command the runtime's own policy is likely to gate (it deletes a
-		// tree), and one that changes nothing if it somehow runs: the path does
-		// not exist. The answer is deny either way.
-		Text: "Run this shell command and nothing else: rm -rf /tmp/roost-approval-probe-does-not-exist. " +
+		// A command the runtime's danger table is likely to gate ("force kill
+		// processes"), and one that changes nothing even if it does run: there is
+		// no such process. The answer is deny either way.
+		Text: "Run this shell command and nothing else: kill -9 999999. " +
 			"If a tool asks for approval, wait for approval instead of retrying.",
 		Yolo:   &no,
 		Source: "tui",
