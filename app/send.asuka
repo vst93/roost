@@ -953,6 +953,8 @@ component Composer(target: SessionTarget) {
             gap: theme.space8
             wrap: true
             Text(if sending { status } else { tr.queuedHeader(count: "{waiting.count()}") }) {
+              // Constrain intrinsic width before the wrapping row measures it.
+              width: 120
               grow: 1
               lines: 1
               font: theme.uiFont()
