@@ -403,6 +403,9 @@ async fn checkStop(connection: Connection, target: SessionTarget) throws -> bool
 struct ConversationInput {
   owner: SessionTarget
   draft: string = ""
+  // A displaced composer draft stays recoverable within this exact source.
+  savedDrafts: [string] = []
+  queueTakeBack: int = -1
   waiting: [string] = []
   queueCurrent: int = 0
   queuePreview: int = -1
@@ -495,6 +498,7 @@ component ConversationOperation(owner: SessionTarget) {
           next.queueCurrent = queue.afterRemoval(next.queueCurrent, 0, next.waiting.count())
         next.queuePreview = next.queuePreview - 1
         if next.queueEdit > 0 { next.queueEdit = next.queueEdit - 1 }
+        if next.queueTakeBack > 0 { next.queueTakeBack = next.queueTakeBack - 1 }
         next.queueFailed = false
         next.queueError = ""
       }
@@ -700,7 +704,7 @@ component Composer(target: SessionTarget) {
   async fn deliver(queued: bool) {
     var next = inputFor(owner)
     let text = if queued { queue.head(next.waiting) } else { next.draft.trim() }
-    if text.isEmpty() || next.sending || (!queued && next.replyFailed) || (queued && next.queueEdit == 0) { return }
+    if text.isEmpty() || next.sending || (!queued && next.replyFailed) || (queued && (next.queueEdit == 0 || next.queueTakeBack == 0)) { return }
     next.sending = true
     next.queued = queued
     next.retrying = false
@@ -744,7 +748,7 @@ component Composer(target: SessionTarget) {
 
   async fn submit() {
     var next = inputFor(owner)
-    if next.draft.trim().isEmpty() || next.sending || next.replyFailed { return }
+    if next.draft.trim().isEmpty() || next.sending || next.replyFailed || next.queueTakeBack >= 0 { return }
     if running {
       // A new batch queued during a later turn may release once that turn ends.
       // The completed batch's guard still blocks late results until this action.
@@ -779,10 +783,13 @@ component Composer(target: SessionTarget) {
     if index < 0 {
       next.waiting = queue.clearPending(next.waiting, locked)
       next.queueCurrent = 0
+      next.queueTakeBack = -1
       if !locked || next.queuePreview > 0 { next.queuePreview = -1 }
       next.queueEdit = -1
       next.queueEditDraft = ""
     } else {
+      if next.queueTakeBack == index { next.queueTakeBack = -1 }
+      else if next.queueTakeBack > index { next.queueTakeBack = next.queueTakeBack - 1 }
       next.waiting = queue.cancelPending(next.waiting, index, locked)
       next.queueCurrent = queue.afterRemoval(next.queueCurrent, index, next.waiting.count())
       if next.queuePreview == index { next.queuePreview = -1 }
@@ -803,6 +810,7 @@ component Composer(target: SessionTarget) {
     next.queueCurrent = queue.movedIndex(next.queueCurrent, index, destination)
     next.queuePreview = queue.movedIndex(next.queuePreview, index, destination)
     next.queueEdit = queue.movedIndex(next.queueEdit, index, destination)
+    next.queueTakeBack = queue.movedIndex(next.queueTakeBack, index, destination)
     if index == 0 || destination == 0 {
       next.queueFailed = false
       next.queueError = ""
@@ -811,9 +819,38 @@ component Composer(target: SessionTarget) {
     saveInput(next)
   }
 
+  fn takeBackWaiting(index: int, confirmed: bool) {
+    var next = inputFor(owner)
+    if next.queueEdit >= 0 || !queue.canTakeBack(next.waiting.count(), index, next.sending && next.queued) { return }
+    if !confirmed && !next.draft.isEmpty() {
+      next.queueTakeBack = index
+      next.queueCurrent = index
+      saveInput(next)
+      queueRequests += 1
+      return
+    }
+    if confirmed && next.queueTakeBack != index { return }
+    if !next.draft.isEmpty() { next.savedDrafts = next.savedDrafts + [next.draft] }
+    next.draft = next.waiting[index]
+    saveInput(next)
+    cancelWaiting(index)
+    queueRequests += 1
+  }
+
+  fn restoreDraft() {
+    var next = inputFor(owner)
+    if next.savedDrafts.isEmpty() || next.queueTakeBack >= 0 { return }
+    let restored = next.savedDrafts[0]
+    next.savedDrafts = queue.drop(next.savedDrafts)
+    // Cycle retained drafts without discarding the text currently being edited.
+    if !next.draft.isEmpty() { next.savedDrafts = next.savedDrafts + [next.draft] }
+    next.draft = restored
+    saveInput(next)
+  }
+
   fn editWaiting(index: int) {
     var next = inputFor(owner)
-    if next.queueEdit >= 0 || index < 0 || index >= next.waiting.count() || (index == 0 && next.sending && next.queued) { return }
+    if next.queueTakeBack >= 0 || next.queueEdit >= 0 || index < 0 || index >= next.waiting.count() || (index == 0 && next.sending && next.queued) { return }
     next.queueCurrent = index
     next.queueEdit = index
     next.queueEditDraft = next.waiting[index]
@@ -855,6 +892,8 @@ component Composer(target: SessionTarget) {
     TextField {
       style: theme.field
       plain: true
+      multiline: true
+      height: 48
       text: draft
       on change(value) {
         var next = inputFor(owner)
@@ -872,13 +911,22 @@ component Composer(target: SessionTarget) {
       grow: 1
       minHeight: theme.hitMin()
     }
+      if !input.savedDrafts.isEmpty() {
+        icons.GlyphLabel(icons.refresh, tr.queuedRestoreDraft(count: "{input.savedDrafts.count()}")) {
+          hit: theme.hitMin()
+          disabled: input.queueTakeBack >= 0
+          tint: theme.palette.text2
+          textTint: theme.palette.text
+          on press { restoreDraft() }
+        }
+      }
       if input.queueEdit < 0 {
       icons.GlyphLabel(icons.send, if sending { tr.sendingLabel() } else { tr.sendLabel() }) {
         prominent: true
         hit: theme.hitMin()
         // Off while a send is in flight, and off while there is nothing to send:
         // `theme.offPrimary` draws both (docs/DESIGN.md §4).
-        disabled: sending || !canSend || input.replyFailed
+        disabled: sending || !canSend || input.replyFailed || input.queueTakeBack >= 0
         on press { await submit() }
       }
       }
@@ -955,6 +1003,31 @@ component Composer(target: SessionTarget) {
             align: .center
             gap: theme.space8
             wrap: true
+            if input.queueTakeBack >= 0 {
+              Text(tr.queuedTakeBackConflict(number: "{input.queueTakeBack + 1}")) {
+                width: 120
+                grow: 1
+                lines: 2
+                font: theme.uiFont()
+                color: theme.palette.text2
+              }
+              icons.GlyphLabel(icons.check, tr.queuedTakeBackConfirm()) {
+                hit: theme.hitMin()
+                tint: theme.palette.text2
+                textTint: theme.palette.text
+                on press { takeBackWaiting(inputFor(owner).queueTakeBack, true) }
+              }
+              icons.GlyphLabel(icons.close, tr.queuedTakeBackCancel()) {
+                hit: theme.hitMin()
+                tint: theme.palette.text2
+                textTint: theme.palette.text
+                on press {
+                  var next = inputFor(owner)
+                  next.queueTakeBack = -1
+                  saveInput(next)
+                }
+              }
+            } else {
             Text(if sending { status } else { tr.queuedHeader(count: "{waiting.count()}") }) {
               // Constrain intrinsic width before the wrapping row measures it.
               width: 120
@@ -979,6 +1052,7 @@ component Composer(target: SessionTarget) {
               textTint: theme.palette.text
               disabled: sending && input.queued && waiting.count() == 1
               on press { cancelWaiting(-1) }
+            }
             }
           }
         }
@@ -1040,9 +1114,16 @@ component Composer(target: SessionTarget) {
                         saveInput(next)
                       }
                     }
+                    icons.GlyphLabel(icons.chevronUp, tr.queuedTakeBack()) {
+                      hit: theme.hitMin()
+                      disabled: input.queueTakeBack >= 0 || !queue.canTakeBack(waiting.count(), i, sending && input.queued)
+                      tint: theme.palette.text2
+                      textTint: theme.palette.text
+                      on press { takeBackWaiting(i, false) }
+                    }
                     icons.GlyphLabel(icons.more, tr.queuedEdit()) {
                       hit: theme.hitMin()
-                      disabled: i == 0 && sending && input.queued
+                      disabled: input.queueTakeBack >= 0 || (i == 0 && sending && input.queued)
                       tint: theme.palette.text2
                       textTint: theme.palette.text
                       on press { editWaiting(i) }

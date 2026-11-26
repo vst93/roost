@@ -79,6 +79,11 @@ pub fn cancelPending(items: [string], i: int, inFlight: bool) -> [string] {
   return cancel(items, i)
 }
 
+/// A queued request owns the head during both capability lookup and sending.
+pub fn canTakeBack(count: int, index: int, inFlight: bool) -> bool {
+  return index >= 0 && index < count && (!inFlight || index > 0)
+}
+
 /// Editing preserves position and cannot replace a request already in flight.
 pub fn replacePending(items: [string], i: int, raw: string, inFlight: bool) -> [string] {
   if i < 0 || i >= items.count() || !sendable(raw) || (inFlight && i == 0) { return items }
