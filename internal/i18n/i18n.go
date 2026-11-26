@@ -233,6 +233,11 @@ var en = map[string]string{
 	"chat.unread":     "%d new",
 	"chat.unread.one": "1 new",
 
+	// Tray
+	"tray.open":    "Open roost",
+	"tray.waiting": "An agent needs you",
+	"tray.unread":  "New activity",
+
 	// Phone tabs
 	"tab.sessions": "Sessions",
 	"tab.chat":     "Chat",
@@ -399,6 +404,10 @@ var zh = map[string]string{
 	"chat.latest": "回到最新",
 	"chat.unread":     "%d 条新消息",
 	"chat.unread.one": "1 条新消息",
+
+	"tray.open":    "打开 roost",
+	"tray.waiting": "有 agent 在等你",
+	"tray.unread":  "有新动静",
 
 	"tab.sessions": "会话",
 	"tab.chat":     "聊天",

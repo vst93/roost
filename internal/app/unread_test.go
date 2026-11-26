@@ -1,0 +1,98 @@
+package app
+
+import (
+	"testing"
+	"time"
+
+	"github.com/vst93/roost/internal/core"
+)
+
+// TestUnreadCountsWhatArrivedElsewhere is the rule the sidebar's badge and the
+// window title both rest on.
+func TestUnreadCountsWhatArrivedElsewhere(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+
+	open := core.SessionKey{Source: "demo", ID: "s1"}
+	other := core.SessionKey{Source: "demo", ID: "s2"}
+	a.selected, a.hasSel = open, true
+
+	a.markUnread(other)
+	a.markUnread(other)
+	// What arrives in the session being read is read, not unread.
+	a.markUnread(open)
+
+	if got := a.unreadOf(other); got != 2 {
+		t.Errorf("unread in the other session = %d, want 2", got)
+	}
+	if got := a.unreadOf(open); got != 0 {
+		t.Errorf("the open session counted %d unread", got)
+	}
+	if got := a.unreadTotal(); got != 2 {
+		t.Errorf("total = %d, want 2", got)
+	}
+}
+
+// TestOpeningASessionClearsItsUnread: looking at it is the act of reading it.
+func TestOpeningASessionClearsItsUnread(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	k := core.SessionKey{Source: "demo", ID: "s2"}
+	a.markUnread(k)
+	a.markUnread(k)
+	if a.unreadOf(k) != 2 {
+		t.Fatalf("setup: unread = %d", a.unreadOf(k))
+	}
+	a.open(k)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && a.unreadOf(k) != 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := a.unreadOf(k); got != 0 {
+		t.Errorf("unread after opening = %d, want 0", got)
+	}
+}
+
+// TestUnreadIsPerSource is the isolation rule everything else keeps too.
+func TestUnreadIsPerSource(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	aA := core.SessionKey{Source: "a", ID: "same"}
+	aB := core.SessionKey{Source: "b", ID: "same"}
+	a.markUnread(aA)
+	if got := a.unreadOf(aB); got != 0 {
+		t.Errorf("b saw a's unread: %d", got)
+	}
+	a.clearUnread(aB)
+	if got := a.unreadOf(aA); got != 1 {
+		t.Errorf("clearing b cleared a: %d", got)
+	}
+}
+
+// TestAnEventElsewhereMarksItUnread ties the count to the notice path, which is
+// what actually happens when an agent answers in a session nobody is reading.
+func TestAnEventElsewhereMarksItUnread(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	a.selected, a.hasSel = core.SessionKey{Source: "demo", ID: "s1"}, true
+
+	a.onNotice(core.Notice{
+		Source: "demo", Session: "s2",
+		Event: &core.Event{ID: "x", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "done"},
+	})
+	if got := a.unreadOf(core.SessionKey{Source: "demo", ID: "s2"}); got != 1 {
+		t.Errorf("unread = %d, want 1", got)
+	}
+	// A status change alone is not a message, and must not light the badge.
+	a.onNotice(core.Notice{Source: "demo", Session: "s3", Status: core.StatusDone})
+	if got := a.unreadOf(core.SessionKey{Source: "demo", ID: "s3"}); got != 0 {
+		t.Errorf("a status change counted as unread: %d", got)
+	}
+}
+
+func TestTrayIconIsAPNG(t *testing.T) {
+	data := trayIcon()
+	if len(data) < 8 || string(data[1:4]) != "PNG" {
+		t.Fatalf("not a PNG: %d bytes", len(data))
+	}
+}

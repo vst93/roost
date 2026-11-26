@@ -95,6 +95,8 @@ type App struct {
 	termOpen bool
 	// palette is the search panel over the window.
 	palette paletteState
+	// tray is the menu bar icon, nil where the desktop has none.
+	tray *mygo.Tray
 	// newChat is the panel that starts a session.
 	newChat newChatState
 	// draining is the set of sessions whose queued reply is being sent, so a
@@ -274,6 +276,8 @@ func (a *App) open(k core.SessionKey) {
 	a.saveReading()
 	a.selected = k
 	a.hasSel = true
+	// Opening a session is reading it.
+	a.clearUnread(k)
 	a.restoreDraft(k)
 	a.transcript = nil
 	a.list = ui.ListState{}
@@ -314,9 +318,9 @@ func (a *App) onNotice(n core.Notice) {
 	if n.Event != nil && a.hasSel && n.Source == a.selected.Source && n.Session == a.selected.ID {
 		a.mergeEventLocked(*n.Event)
 	} else if n.Event != nil && n.Session != "" {
-		k := core.SessionKey{Source: n.Source, ID: n.Session}
-		if a.hasSel && k != a.selected {
-			// unread is counted in the notice's own session
+		// Something arrived somewhere else: that is exactly what unread means.
+		if n.Event.Kind == core.EventMessage || n.Event.Kind == core.EventTool {
+			a.markUnread(core.SessionKey{Source: n.Source, ID: n.Session})
 		}
 	}
 	a.mu.Unlock()
@@ -381,7 +385,7 @@ func (a *App) mergeEventLocked(e core.Event) {
 // localOf is what the sidebar shows about a session's local state.
 func (a *App) localOf(k core.SessionKey) view.LocalState {
 	st := a.local.Get(k)
-	return view.LocalState{Draft: st.Draft, Queued: len(st.Queue), Failed: st.Failed != ""}
+	return view.LocalState{Draft: st.Draft, Queued: len(st.Queue), Failed: st.Failed != "", Unread: st.Unread}
 }
 
 // applyLook rebuilds the theme from the settings.

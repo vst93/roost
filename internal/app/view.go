@@ -260,6 +260,11 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
 					if row.Failed {
 						ui.Text(c, "!").FontSize(11).Bold().TextColor(a.pal.Blocked)
 					}
+					if row.Unread > 0 {
+						ui.Text(c, fmt.Sprintf("%d", row.Unread)).FontSize(10).Bold().
+							TextColor(a.pal.Bg).Background(a.pal.Text).
+							Padding(1, 5).Radius(999)
+					}
 				})
 			})
 	}).OnClick(func() { a.open(row.Session.Key()) }).

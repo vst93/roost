@@ -36,6 +36,8 @@ type Row struct {
 	Queued int
 	// Failed is true when the last send failed and the text is kept.
 	Failed bool
+	// Unread is how many events arrived while the session was not shown.
+	Unread int
 }
 
 // DotRole is the semantic color a status takes.
@@ -110,6 +112,8 @@ type LocalState struct {
 	Draft  string
 	Queued int
 	Failed bool
+	// Unread is how many events arrived while the session was not shown.
+	Unread int
 }
 
 func row(s core.Session, state StateOf) Row {

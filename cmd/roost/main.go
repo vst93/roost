@@ -118,6 +118,7 @@ func main() {
 		win.OnClosed(func() {
 			application.Close()
 		})
+		application.NewTray()
 		application.Start()
 		if pendingURL != "" {
 			application.HandleURL(pendingURL)
