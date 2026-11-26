@@ -1102,7 +1102,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
         assert measures()[0][4] >= 48, measures()
         result.setdefault('body_heights', []).append(measures()[0][4])
     def clear(name, count, confirm=True):
-        click(tr['queuedClear']); tree = shot(name+'-question')
+        shot(name+'-ready'); click(tr['queuedClear']); tree = shot(name+'-question')
         assert tr['queuedClearQuestion'].replace('{count}',str(count)) in tree
         visible(tree, 'queuedClearConfirm'); visible(tree, 'queuedClearCancel')
         click(tr['queuedClearConfirm'] if confirm else tr['queuedClearCancel']); return shot(name+'-resolved')
@@ -1113,8 +1113,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     connect(hub,'source-a'); click(tr['queuedUndoClear']); tree = shot('edit-restored','DRAFT\noriginal','B\nunsaved')
     assert tr['queuedLocate'].replace('{number}','2').replace('{count}','3') in tree and not writes()
     click(tr['queuedEditCancel']); tree = shot('preview-restored'); assert tr['queuedCollapse'] in tree
-    clear('full-clear',3); click(tr['queuedUndoClear']); tree = shot('full-restored','DRAFT\noriginal')
-    assert all('CLEAR_'+letter in tree and 'END_'+letter in tree for letter in 'ABC') and not writes()
+    clear('full-clear',3); click(tr['queuedUndoClear']); tree = shot('full-restored','DRAFT\noriginal'); assert all('CLEAR_'+letter in tree and 'END_'+letter in tree for letter in 'ABC') and not writes()
     hub.cap_gate = (threading.Event(), threading.Event()); cap = hub.cap_gate
     hub.write_gate = (threading.Event(), threading.Event()); gate = hub.write_gate
     hub.feed.append(('result',local.STORED)); time.sleep(.6); assert not writes(), 'undo released automatically'
@@ -1136,10 +1135,8 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     click(tr['queuedClearConfirm']); shot('race-cleared'); click(tr['queuedUndoClear']); tree = shot('race-restored')
     assert 'RACE_A' not in tree and 'RACE_B' in tree and 'RACE_C' in tree and len(writes()) == 4
     clear('source-clear',2); connect(replacement,'b-return'); shot('b-draft-restored','B_DRAFT')
-    connect(hub,'a-return'); click(tr['queuedUndoClear']); tree = shot('a-undo-restored','DRAFT\noriginal')
-    assert 'RACE_B' in tree and 'RACE_C' in tree and len(writes()) == 4
-    assert all(r['credential_matches'] for r in hub.requests) and all(r['status'] == 200 for r in writes())
-    assert not any(r.get('method') == 'POST' for r in replacement.requests)
+    connect(hub,'a-return'); click(tr['queuedUndoClear']); tree = shot('a-undo-restored','DRAFT\noriginal'); assert 'RACE_B' in tree and 'RACE_C' in tree and len(writes()) == 4
+    assert all(r['credential_matches'] for r in hub.requests) and all(r['status'] == 200 for r in writes()) and not any(r.get('method') == 'POST' for r in replacement.requests)
     result.update(passed=True,writes=writes(),cancel_keeps_edit=True,undo_full=True,inflight_kept=True,completed_not_revived=True,isolated_sources=True)
     print('CLEAR_'+result['theme']+'=PASS writes='+str(len(writes())),flush=True)
     return result
