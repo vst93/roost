@@ -1083,102 +1083,55 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); tree = shot('laptop-queue')
     result['queue_viewport'] = measures()[0][4]
     if args.phase == 'before':
-        assert tr['queuedPrevious'] not in tree and not writes()
-        result.update(passed=True, missing_navigation=True); return result
+        assert tr['queuedTakeBack'] not in tree and not writes()
+        result.update(passed=True, missing_takeback=True); return result
     assert result['queue_viewport'] >= 48, result
-    click(tr['queuedNextItem']); shot('next-focused')
-    ink.run(['xdotool','key','--clearmodifiers','Return'],env=p.env)
-    tree = shot('keyboard-next'); assert tr['queuedLocate'].replace('{number}','3').replace('{count}','3') in tree
-    assert not writes()
-    label_at(tr['queuedMoveUp'], 0); label_at(tr['queuedMoveDown'], 2)
-    label_at(tr['queuedExpand'], 1); label_at(tr['queuedMoveUp'], 2)
-    tree = shot('reordered-preview'); assert tree.index('ORDER_C') < tree.index('ORDER_B')
-    label_at(tr['queuedCollapse'], 0)
+    original = {letter: 'ORDER_'+letter+'\n'+('message detail '*2)+'\nEND_'+letter for letter in 'ABC'}
+    label_at(tr['queuedTakeBack'], 1); tree = shot('takeback-full', original['B'])
+    assert 'ORDER_B' not in tree and 'ORDER_A' in tree and 'ORDER_C' in tree and not writes()
+    revised = 'REVISED_B\nfull edited reply\nEND_B'
+    enter(revised); click(tr['sendLabel']); tree = shot('requeued', '')
+    assert tree.index('ORDER_C') < tree.index('REVISED_B') and not writes()
+    enter('DRAFT\noriginal'); label_at(tr['queuedTakeBack'], 1); tree = shot('conflict', 'DRAFT\noriginal')
+    assert all(0 < native_rect(p, tree, tr[k])[1] < native_rect(p, tree, tr[k])[3] < 900 for k in ('queuedTakeBackConfirm','queuedTakeBackCancel'))
+    click(tr['queuedTakeBackCancel']); tree = shot('cancel-retained', 'DRAFT\noriginal'); assert 'ORDER_C' in tree and not writes()
+    label_at(tr['queuedTakeBack'], 1); shot('confirm-ready'); click(tr['queuedTakeBackConfirm']); shot('confirmed', original['C'])
+    restore = tr['queuedRestoreDraft'].replace('{count}', '1')
+    click(restore); shot('draft-restored', 'DRAFT\noriginal'); click(restore); shot('draft-swapped', original['C'])
+    label_at(tr['queuedTakeBack'], 0); hub.feed.append(('result', local.STORED)); tree = shot('confirm-pauses-head')
+    assert not writes(); click(tr['queuedTakeBackCancel']); shot('cancel-paused-head')
     hub.cap_gate = (threading.Event(), threading.Event()); gate = hub.cap_gate
     hub.write_gate = (threading.Event(), threading.Event()); write_gate = hub.write_gate
-    hub.feed.append(('result', local.STORED)); assert gate[0].wait(5)
-    label_at(tr['queuedMoveUp'], 2); gate[1].set(); assert write_gate[0].wait(5)
-    label_at(tr['queuedMoveDown'], 0); label_at(tr['queuedMoveUp'], 1)
-    label_at(tr['queuedMoveDown'], 1); write_gate[1].set(); hub.write_gate = None
-    settled('ordered-first', 'ORDER_A', present=False)
-    click(tr['queuedSendNow']); settled('ordered-second', 'ORDER_C', present=False)
-    click(tr['queuedSendNow']); settled('ordered-third', 'ORDER_B', present=False)
-    assert [r['text'].split('\n')[0] for r in writes()] == ['ORDER_A','ORDER_C','ORDER_B']
-    ordered = writes(); result['ordered'] = ordered; hub.requests = [r for r in hub.requests if r.get('method') != 'POST']
-    queue_three('FIRST_')
-    original_b = 'FIRST_B\n'+('message detail '*2)+'\nEND_B'
-    revised_b = 'FIRST_B_REVISED\nfull edited reply\nEND_B_REVISED'
-    enter('A_DRAFT'); label_at(tr['queuedEdit'], 1); shot('edit-full', 'A_DRAFT', original_b)
-    enter(' \n ', 2); click(tr['queuedEditSave']); shot('blank-retained', 'A_DRAFT', ' \n ')
-    click(tr['queuedEditCancel']); tree = shot('cancel-restored', 'A_DRAFT'); assert 'FIRST_B' in tree
-    label_at(tr['queuedEdit'], 1); enter(revised_b, 2)
-    label_at(tr['queuedMoveUp'], 2); shot('editor-moved', 'A_DRAFT', revised_b)
-    label_at(tr['queuedMoveDown'], 1); shot('editor-returned', 'A_DRAFT', revised_b)
-    wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[0]
-    ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); tree = shot('laptop-edit', 'A_DRAFT', revised_b)
-    result['editor_viewport'] = measures()[0][4]; assert result['editor_viewport'] >= 48, result
-    assert all(0 < native_rect(p, tree, tr[k])[1] < native_rect(p, tree, tr[k])[3] < 900 for k in ('queuedEditSave','queuedEditCancel'))
-    click(tr['queuedEditSave']); tree = shot('saved-in-place', 'A_DRAFT'); assert 'FIRST_B_REVISED' in tree and not writes()
-    ink.run(['xdotool','windowsize',wid,'1280','2000'],env=p.env); shot('expanded')
-    hub.send_allowed = False; hub.feed.append(('result', local.STORED)); time.sleep(.6)
-    tree = settled('automatic-revoked', tr['sendUnsupported'])
-    assert not writes() and tr['sendUnsupported'] in tree and 'FIRST_A' in tree
-    click(tr['queuedSendNow']); tree = settled('manual-revoked', tr['sendUnsupported']); assert not writes() and tr['sendUnsupported'] in tree
-    hub.send_allowed, hub.cap_status = True, 503
-    click(tr['queuedSendNow']); tree = settled('query-503', 'CAPABILITY_ORIGINAL_REFUSAL'); assert not writes() and 'CAPABILITY_ORIGINAL_REFUSAL' in tree
-    enter('A_DRAFT'); tree = shot('query-error-kept', 'A_DRAFT'); assert 'CAPABILITY_ORIGINAL_REFUSAL' in tree
-    hub.cap_status = 0; click(tr['queuedSendNow']); tree = settled('query-disconnected', tr['network']); assert not writes() and tr['network'] in tree
-    hub.cap_status, hub.send_status = 200, 503
-    hub.cap_gate = (threading.Event(), threading.Event()); gate = hub.cap_gate
-    baseline = sum(r['path'] == '/api/v1/agents' for r in hub.requests)
-    x,y,r,b = native_rect(p, tree, tr['queuedSendNow'])
-    ink.run(['xdotool','mousemove',str((x+r)//2),str((y+b)//2),'click','--repeat','3','--delay','70','1'],env=p.env)
-    assert gate[0].wait(5); tree = shot('checking'); assert tr['queuedChecking'] in tree and not writes()
-    assert sum(r['path'] == '/api/v1/agents' for r in hub.requests) == baseline+1
-    label_at(tr['queuedEdit'], 0); tree = shot('head-edit-locked'); assert tr['queuedEditSave'] not in tree
-    label_at(tr['queuedCancel'], 0); label_at(tr['queuedCancel'], 2); tree = shot('only-tail-cancelled')
-    assert 'FIRST_A' in tree and 'FIRST_B_REVISED' in tree and 'FIRST_C' not in tree
-    label_at(tr['queuedEdit'], 1); enter(revised_b+'\nUNSAVED', 2)
-    enter('A_EDITED_WHILE_CHECKING'); shot('checking-edited', 'A_EDITED_WHILE_CHECKING', revised_b+'\nUNSAVED')
-    replacement.conversations = True; replacement.token = 'isolated-v58-b'; replacement.feed.append(('status', local.STORED))
-    connect(replacement, 'source-b'); enter('B_QUEUE'); click(tr['sendLabel']); enter('B_DRAFT')
-    label_at(tr['queuedEdit'], 0); enter('B_UNSAVED', 2)
-    assert not writes(), 'capability result escaped the explicit gate'
-    time.sleep(10.5); gate[1].set(); time.sleep(.5); tree = shot('b-late-result', 'B_DRAFT', 'B_UNSAVED'); assert 'REPLY_ORIGINAL_REFUSAL' not in tree
-    connect(hub, 'source-a')
-    tree = shot('editor-restored', 'A_EDITED_WHILE_CHECKING', revised_b+'\nUNSAVED')
-    assert tr['queuedLocate'].replace('{number}','2').replace('{count}','2') in tree
-    click(tr['queuedEditCancel']); tree = settled('restored-timeout', tr['network'], 'A_EDITED_WHILE_CHECKING')
-    assert not writes() and 'FIRST_A' in tree  # Capability requests have a 10s native timeout.
-    click(tr['queuedSendNow']); tree = settled('explicit-after-timeout', 'REPLY_ORIGINAL_REFUSAL', 'A_EDITED_WHILE_CHECKING')
-    assert len(writes()) == 1 and 'REPLY_ORIGINAL_REFUSAL' in tree and 'FIRST_A' in tree and 'FIRST_C' not in tree
-    label_at(tr['queuedExpand'], 0); tree = shot('full-failed'); assert json.dumps(writes()[0]['text'], ensure_ascii=False) in tree
-    label_at(tr['queuedCollapse'], 0); tree = shot('collapsed')
-    wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[0]
-    ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); tree = shot('laptop-failure', 'A_EDITED_WHILE_CHECKING')
-    assert native_rect(p, tree, tr['queuedSendNow'])[3] < 900
-    assert native_rect(p, tree, ('TextField', tree.count('TextField ')-1))[3] < 900
-    ink.run(['xdotool','windowsize',wid,'1280','2000'],env=p.env); shot('expanded-window')
-    label_at(tr['queuedMoveUp'], 1); tree = shot('failed-head-moved')
-    assert 'REPLY_ORIGINAL_REFUSAL' not in tree and len(writes()) == 1
-    hub.send_status = 200; hub.write_gate = (threading.Event(), threading.Event()); sending = hub.write_gate
-    click(tr['queuedSendNow']); assert sending[0].wait(5)
-    label_at(tr['queuedMoveDown'], 0); label_at(tr['queuedMoveUp'], 1)
-    sending[1].set(); hub.write_gate = None
-    tree = settled('explicit-retry-new-head', 'FIRST_B_REVISED', 'A_EDITED_WHILE_CHECKING', present=False)
-    assert len(writes()) == 2 and 'FIRST_A' in tree
-    hub.send_status = 0; click(tr['queuedSendNow']); settled('send-disconnected', tr['network']); assert len(writes()) == 3
-    hub.send_status = 200; click(tr['queuedSendNow']); settled('disconnect-recovered', 'FIRST_A', 'A_EDITED_WHILE_CHECKING', present=False)
-    assert len(writes()) == 4
-    connect(replacement, 'b-preserved'); tree = shot('b-preserved', 'B_DRAFT', 'B_UNSAVED'); assert tr['queuedEditSave'] in tree
-    click(tr['queuedEditCancel']); tree = shot('b-original', 'B_DRAFT'); assert 'B_QUEUE' in tree
-    assert not any(r.get('method') == 'POST' for r in replacement.requests)
-    original_a = 'FIRST_A\n'+('message detail '*2)+'\nEND_A'
-    expected = [original_a, revised_b, original_a, original_a]
-    assert [r['text'] for r in writes()] == expected
-    assert all(r['credential_matches'] and '/agents/fake/sessions/'+local.STORED+'/send' in r['path'] for r in writes())
-    result.update(passed=True, ordered=ordered, writes=writes(), revoked_zero_writes=True, single_check=True, original_error=True, source_recovery=True, editor_restored=True, blank_rejected=True, edit_order=True)
-    print('QUEUE_'+result['theme']+'=PASS writes='+str(len(writes())), flush=True)
+    click(tr['queuedSendNow']); assert gate[0].wait(5)
+    label_at(tr['queuedTakeBack'], 0); tree = shot('checking-head-locked'); assert tr['queuedTakeBackConfirm'] not in tree
+    label_at(tr['queuedTakeBack'], 1); shot('checking-tail-conflict'); click(tr['queuedTakeBackConfirm'])
+    tree = shot('checking-tail-taken', revised); assert 'REVISED_B' not in tree
+    gate[1].set(); assert write_gate[0].wait(5)
+    label_at(tr['queuedTakeBack'], 0); tree = shot('sending-head-locked', revised); assert tr['queuedTakeBackConfirm'] not in tree
+    write_gate[1].set(); hub.write_gate = None
+    settled('first-complete', 'ORDER_A', revised, present=False)
+    assert [r['text'] for r in writes()] == [original['A']]
+    queue_three('FAIL_'); hub.send_status = 503; hub.feed.append(('result', local.STORED))
+    tree = settled('failed-original', 'REPLY_ORIGINAL_REFUSAL'); enter('FAIL_DRAFT')
+    label_at(tr['queuedTakeBack'], 1); shot('failure-conflict'); click(tr['queuedTakeBackConfirm'])
+    failed_b = 'FAIL_B\n'+('message detail '*2)+'\nEND_B'
+    tree = shot('failure-takeback', failed_b); assert 'REPLY_ORIGINAL_REFUSAL' in tree and 'FAIL_C' in tree
+    failed_writes = len(writes()); assert failed_writes == 2
+    replacement.conversations = True; replacement.token = 'isolated-v64-b'; replacement.feed.append(('status', local.STORED))
+    connect(replacement, 'source-b'); enter('SOURCE_B'); click(tr['sendLabel']); enter('B_DRAFT')
+    connect(hub, 'source-a'); tree = shot('source-restored', failed_b)
+    assert 'REPLY_ORIGINAL_REFUSAL' in tree and 'FAIL_C' in tree and 'FAIL_B' not in tree and len(writes()) == failed_writes
+    hub.send_allowed = False; click(tr['queuedSendNow']); settled('retry-revoked', tr['sendUnsupported'], failed_b)
+    assert len(writes()) == failed_writes
+    hub.send_allowed, hub.send_status = True, 200
+    click(tr['queuedSendNow']); settled('retry-recovered', 'FAIL_A', failed_b, present=False)
+    click(tr['queuedSendNow']); settled('remaining-complete', 'FAIL_C', failed_b, present=False)
+    click(tr['sendLabel']); settled('returned-sent', tr['sentOk'].replace('{code}', '200'), '')
+    assert [r['text'].split('\n')[0] for r in writes()] == ['ORDER_A','FAIL_A','FAIL_A','FAIL_C','FAIL_B']
+    assert writes()[-1]['text'] == failed_b and all(r['credential_matches'] for r in hub.requests)
+    connect(replacement, 'b-restored'); tree = shot('b-independent', 'B_DRAFT')
+    assert 'SOURCE_B' in tree and not any(r.get('method') == 'POST' for r in replacement.requests)
+    result.update(passed=True, writes=writes(), takeback_full=True, conflict_cancel=True, recoverable_drafts=True, locked_head=True, isolated_sources=True)
     return result
 
 

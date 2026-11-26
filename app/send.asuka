@@ -822,6 +822,7 @@ component Composer(target: SessionTarget) {
   fn takeBackWaiting(index: int, confirmed: bool) {
     var next = inputFor(owner)
     if next.queueEdit >= 0 || !queue.canTakeBack(next.waiting.count(), index, next.sending && next.queued) { return }
+    if !confirmed && next.queueTakeBack >= 0 { return }
     if !confirmed && !next.draft.isEmpty() {
       next.queueTakeBack = index
       next.queueCurrent = index
@@ -1525,4 +1526,36 @@ test "queue moves retain editor and preview identity without sending" {
   expect(sent == ["B_EDIT"] && inputFor(owner).waiting == ["A"])
   app.tap(tr.queuedSendNow()); await app.idle(); expect(sent == ["B_EDIT", "A"])
   app.tap("Other source"); await app.idle(); expect(conversationInputs[1].draft == "OTHER")
+}
+
+
+test "queue takeback confirms conflicts retains drafts and locks the active request" {
+  conversationInputs = []
+  let owner = conversationTarget(Connection(url: "http://127.0.0.1:1", token: "A"), SessionTarget(id: "same", agent: "fake", title: "Same"))
+  saveInput(ConversationInput(owner: owner, draft: "DRAFT\noriginal", waiting: ["A", "B\nfull", "C"]))
+  var sent: [string] = []
+  let app = mount(QueueRecoveryHarness((_, _, text, _) => { await sleep(160ms); sent.push(text); return 200 }) {
+    checker: (_, _) => { await sleep(160ms); return true }
+  })
+  await app.idle(); app.nextTo(tr.queuedItem(number: "2", state: tr.queuedPending())).tap(tr.queuedTakeBack()); await app.idle()
+  app.tap(tr.queuedTakeBackCancel()); await app.idle()
+  expect(inputFor(owner).draft == "DRAFT\noriginal" && inputFor(owner).waiting == ["A", "B\nfull", "C"])
+  app.nextTo(tr.queuedItem(number: "2", state: tr.queuedPending())).tap(tr.queuedTakeBack()); await app.idle()
+  app.tap(tr.queuedTakeBackConfirm()); await app.idle()
+  expect(inputFor(owner).waiting == ["A", "C"] && inputFor(owner).draft == "B\nfull" && sent.isEmpty())
+  app.tap(tr.queuedRestoreDraft(count: "1")); await app.idle()
+  expect(inputFor(owner).draft == "DRAFT\noriginal" && inputFor(owner).savedDrafts == ["B\nfull"])
+  app.tap("Other source"); await app.idle(); app.type("B source", into: tr.draftPlaceholder())
+  app.tap("Other source"); await app.idle()
+  expect(inputFor(owner).draft == "DRAFT\noriginal" && inputFor(owner).savedDrafts == ["B\nfull"])
+  app.tap(tr.queuedSendNow()); await sleep(10ms)
+  expect(app.nextTo(tr.queuedItem(number: "1", state: tr.queuedInFlight())).disabled(tr.queuedTakeBack()))
+  app.nextTo(tr.queuedItem(number: "2", state: tr.queuedPending())).tap(tr.queuedTakeBack()); await app.idle()
+  expect(sent == ["A"] && inputFor(owner).queueTakeBack == 0 && inputFor(owner).waiting == ["C"])
+  app.tap(tr.queuedTakeBackConfirm()); await app.idle()
+  expect(inputFor(owner).waiting.isEmpty() && inputFor(owner).draft == "C" && inputFor(owner).savedDrafts == ["B\nfull", "DRAFT\noriginal"])
+  app.tap("Start turn"); await app.idle(); app.type("C\nrevised", into: tr.draftPlaceholder()); app.tap(tr.sendLabel()); await app.idle()
+  expect(inputFor(owner).waiting == ["C\nrevised"] && sent == ["A"])
+  app.tap(tr.queuedTakeBack()); await app.idle()
+  expect(inputFor(owner).waiting.isEmpty() && inputFor(owner).draft == "C\nrevised" && sent == ["A"])
 }
