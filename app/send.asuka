@@ -405,6 +405,8 @@ struct ConversationInput {
   draft: string = ""
   waiting: [string] = []
   queuePreview: int = -1
+  queueEdit: int = -1
+  queueEditDraft: string = ""
   queueFailed: bool = false
   queueError: string = ""
   replyFailed: bool = false
@@ -490,6 +492,7 @@ component ConversationOperation(owner: SessionTarget) {
       if queued {
         next.waiting = queue.drop(next.waiting)
         next.queuePreview = next.queuePreview - 1
+        if next.queueEdit > 0 { next.queueEdit = next.queueEdit - 1 }
         next.queueFailed = false
         next.queueError = ""
       }
@@ -682,7 +685,7 @@ component Composer(target: SessionTarget) {
   async fn deliver(queued: bool) {
     var next = inputFor(owner)
     let text = if queued { queue.head(next.waiting) } else { next.draft.trim() }
-    if text.isEmpty() || next.sending || (!queued && next.replyFailed) { return }
+    if text.isEmpty() || next.sending || (!queued && next.replyFailed) || (queued && next.queueEdit == 0) { return }
     next.sending = true
     next.queued = queued
     next.retrying = false
@@ -758,13 +761,39 @@ component Composer(target: SessionTarget) {
     if index < 0 {
       next.waiting = queue.clearPending(next.waiting, locked)
       if !locked || next.queuePreview > 0 { next.queuePreview = -1 }
+      next.queueEdit = -1
+      next.queueEditDraft = ""
     } else {
       next.waiting = queue.cancelPending(next.waiting, index, locked)
       if next.queuePreview == index { next.queuePreview = -1 }
       else if next.queuePreview > index { next.queuePreview = next.queuePreview - 1 }
+      if next.queueEdit == index { next.queueEdit = -1; next.queueEditDraft = "" }
+      else if next.queueEdit > index { next.queueEdit = next.queueEdit - 1 }
     }
     if !locked && index <= 0 { next.queueFailed = false; next.queueError = "" }
     if !next.sending && !next.queueFailed { next.status = "" }
+    saveInput(next)
+  }
+
+  fn editWaiting(index: int) {
+    var next = inputFor(owner)
+    if next.queueEdit >= 0 || index < 0 || index >= next.waiting.count() || (index == 0 && next.sending && next.queued) { return }
+    next.queueEdit = index
+    next.queueEditDraft = next.waiting[index]
+    saveInput(next)
+  }
+
+  fn finishQueueEdit(save: bool) {
+    var next = inputFor(owner)
+    let index = next.queueEdit
+    if index < 0 { return }
+    if save {
+      if !queue.sendable(next.queueEditDraft) || (index == 0 && next.sending && next.queued) { return }
+      next.waiting = queue.replacePending(next.waiting, index, next.queueEditDraft, next.sending && next.queued)
+      if index == 0 { next.queueFailed = false; next.queueError = "" }
+    }
+    next.queueEdit = -1
+    next.queueEditDraft = ""
     saveInput(next)
   }
 
@@ -895,7 +924,7 @@ component Composer(target: SessionTarget) {
           icons.GlyphLabel(icons.send, tr.queuedSendNow()) {
             size: theme.glyphSmall
             hit: theme.hitMin()
-            disabled: sending || running
+            disabled: sending || running || input.queueEdit == 0
             tint: theme.palette.text2
             textTint: theme.palette.text
             on press { if !running { await deliver(true) } }
@@ -960,12 +989,53 @@ component Composer(target: SessionTarget) {
                     textTint: theme.palette.text
                     on press { cancelWaiting(i) }
                   }
+                  icons.GlyphLabel(icons.more, tr.queuedEdit()) {
+                    size: theme.glyphSmall
+                    hit: theme.hitMin()
+                    disabled: input.queueEdit >= 0 || (i == 0 && sending && input.queued)
+                    tint: theme.palette.text2
+                    textTint: theme.palette.text
+                    on press { editWaiting(i) }
+                  }
                 }
-                Text(text) {
-                  width: 100%
-                  lines: if input.queuePreview == i { 0 } else { 2 }
-                  font: theme.bodyFont()
-                  color: theme.palette.text
+                if input.queueEdit == i {
+                  Text(tr.queuedEditHint()) { font: theme.uiFont(); color: theme.palette.text2 }
+                  TextField {
+                    style: theme.field
+                    plain: true
+                    text: input.queueEditDraft
+                    placeholder: tr.queuedEditPlaceholder()
+                    font: theme.bodyFont()
+                    width: 100%
+                    minHeight: 96
+                    on change(value) {
+                      var next = inputFor(owner)
+                      if next.queueEdit != i || (i == 0 && next.sending && next.queued) { return }
+                      next.queueEditDraft = value
+                      saveInput(next)
+                    }
+                  }
+                  Row {
+                    width: 100%
+                    gap: theme.space8
+                    wrap: true
+                    icons.GlyphLabel(icons.check, tr.queuedEditSave()) {
+                      hit: theme.hitMin()
+                      disabled: !queue.sendable(input.queueEditDraft)
+                      on press { finishQueueEdit(true) }
+                    }
+                    icons.GlyphLabel(icons.close, tr.queuedEditCancel()) {
+                      hit: theme.hitMin()
+                      on press { finishQueueEdit(false) }
+                    }
+                  }
+                } else {
+                  Text(text) {
+                    width: 100%
+                    lines: if input.queuePreview == i { 0 } else { 2 }
+                    font: theme.bodyFont()
+                    color: theme.palette.text
+                  }
                 }
               }
             }

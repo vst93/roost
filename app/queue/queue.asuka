@@ -79,6 +79,16 @@ pub fn cancelPending(items: [string], i: int, inFlight: bool) -> [string] {
   return cancel(items, i)
 }
 
+/// Editing preserves position and cannot replace a request already in flight.
+pub fn replacePending(items: [string], i: int, raw: string, inFlight: bool) -> [string] {
+  if i < 0 || i >= items.count() || !sendable(raw) || (inFlight && i == 0) { return items }
+  var out: [string] = []
+  for (index, item) in items.enumerated() {
+    out.push(if index == i { text(raw) } else { item })
+  }
+  return out
+}
+
 /// Clearing pending messages never cancels a request already sent.
 pub fn clearPending(items: [string], inFlight: bool) -> [string] {
   if inFlight && !items.isEmpty() { return [items[0]] }
