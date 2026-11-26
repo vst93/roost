@@ -804,7 +804,7 @@ component Composer(target: SessionTarget) {
     let removed = next.waiting.slice(kept, next.waiting.count())
     if removed.isEmpty() { return }
     next.queueClearProposal = ClearedQueue(items: removed, keepHead: kept == 1,
-      current: if next.queueCurrent >= kept { next.queueCurrent - kept } else { 0 },
+      current: next.queueCurrent - kept,
       preview: next.queuePreview - kept, edit: next.queueEdit - kept,
       editDraft: next.queueEditDraft, failed: next.queueFailed && kept == 0,
       error: if kept == 0 { next.queueError } else { "" },
@@ -841,7 +841,7 @@ component Composer(target: SessionTarget) {
     if next.queueClearConfirm || saved.items.isEmpty() { return }
     let kept = if !next.waiting.isEmpty() && (saved.keepHead || (next.sending && next.queued)) { 1 } else { 0 }
     next.waiting = next.waiting.slice(0, kept) + saved.items + next.waiting.slice(kept, next.waiting.count())
-    next.queueCurrent = saved.current + kept
+    next.queueCurrent = if saved.current + kept < 0 { 0 } else { saved.current + kept }
     next.queuePreview = if saved.preview >= 0 { saved.preview + kept } else { -1 }
     next.queueEdit = if saved.edit >= 0 { saved.edit + kept } else { -1 }
     next.queueEditDraft = saved.editDraft
@@ -1315,7 +1315,7 @@ component Composer(target: SessionTarget) {
       }
     }
   }
-  task(owner, waiting, input.queueCurrent, input.queuePreview, input.queueEdit, input.queueError, input.queueErrorExpanded, queueY, queueLayout, queueWidth, queueRequests) {
+  task(owner, waiting, input.queueCurrent, input.queuePreview, input.queueEdit, input.queueError, input.queueErrorExpanded, input.queueClearConfirm, queueY, queueLayout, queueWidth, queueRequests) {
     await sleep(60ms)
     if !waiting.isEmpty() { queueScroller.scrollTo(0, if input.queueErrorExpanded { 0 } else { queueY }, animated: false) }
   }
