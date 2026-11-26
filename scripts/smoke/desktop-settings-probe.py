@@ -1056,9 +1056,10 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
         line = matches[index]
         headings = re.findall(r'Text .*?"(\d+) · ', tree[:tree.index(line)])
         target = int(headings[-1])
-        count = len(re.findall(r'Text .*?"\d+ · ', tree))
+        position_pattern = re.escape(tr['queuedLocate']).replace(r'\{number\}', r'(\d+)').replace(r'\{count\}', r'(\d+)')
+        count = int(re.search(position_pattern, tree)[2])
         for _ in range(count+1):
-            current = re.search(re.escape(tr['queuedLocate']).replace(r'\{number\}', r'(\d+)').replace(r'\{count\}', r'\d+'), tree)
+            current = re.search(position_pattern, tree)
             assert current, 'missing current queue position'
             at = int(current[1])
             if at == target: break
