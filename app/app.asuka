@@ -598,6 +598,9 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
       font: theme.bodyStrongFont()
       lines: 1
     }
+    if !draftWords(inputFor(owner)).isEmpty() {
+      Text(draftWords(inputFor(owner))) { lines: 1; font: theme.metaFont(); color: theme.palette.text2 }
+    }
     if !pendingWords(inputFor(owner)).isEmpty() {
       Text(pendingWords(inputFor(owner))) {
         lines: 2; font: theme.metaFont()

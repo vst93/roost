@@ -352,5 +352,14 @@
   "pendingAuto": "{count} 条待发 · 自动",
   "pendingConversation": "打开会话",
   "pendingManageHint": "此处只管理待发内容，不会发送。需要发送时打开当前来源的会话；离线或旧来源仍可编辑、撤回和撤销。",
-  "pendingBack": "返回"
+  "pendingBack": "返回",
+  "draftsTitle": "未发送草稿",
+  "unsentDrafts": "草稿 · {count}",
+  "draftOpen": "草稿 {number} · {title}",
+  "draftManageHint": "草稿保留在当前窗口，可在这里编辑或放弃；打开会话后才能发送。",
+  "draftDiscard": "放弃草稿",
+  "draftDiscardQuestion": "放弃当前草稿？待发回复和其他草稿会保留。",
+  "draftKeep": "继续编辑",
+  "draftDiscardConfirm": "确认放弃",
+  "draftUndo": "撤销放弃"
 }

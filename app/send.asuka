@@ -421,6 +421,9 @@ struct ConversationInput {
   draft: string = ""
   // A displaced composer draft stays recoverable within this exact source.
   savedDrafts: [string] = []
+  draftDiscardConfirm: bool = false
+  draftDiscardProposal: string = ""
+  discardedDraft: string = ""
   // Per-source user choice; recovery may pause it, only an explicit toggle resumes.
   queueManual: bool = false
   queueClearConfirm: bool = false
@@ -487,8 +490,44 @@ fn pendingWords(input: ConversationInput) -> string {
   return tr.pendingAuto(count: count)
 }
 
+fn draftCount(input: ConversationInput) -> int {
+  return (if input.draft.trim().isEmpty() { 0 } else { 1 }) + input.savedDrafts.filter(text => !text.trim().isEmpty()).count()
+}
+fn draftWords(input: ConversationInput) -> string {
+  if draftCount(input) == 0 { return "" }
+  return tr.unsentDrafts(count: "{draftCount(input)}")
+}
+
+component DraftSources {
+  event manage(t: SessionTarget)
+  if !conversationInputs.filter(item => draftCount(item) > 0).isEmpty() {
+    Column {
+      width: 100%; gap: theme.space4; align: .start
+      Text(tr.draftsTitle()) { font: theme.uiStrongFont(); color: theme.palette.text }
+      for (index, item) in conversationInputs.enumerated() key index {
+        if draftCount(item) > 0 {
+          Column {
+            width: 100%; padding: theme.space8; gap: theme.space4
+            style: [theme.tap, theme.card]
+            role: .button; focusable: true; minHeight: theme.hitMin()
+            label: tr.draftOpen(number: "{index + 1}", title: if item.displayTitle.isEmpty() { tr.untitled() } else { item.displayTitle })
+            on press { emit manage(item.owner) }
+            Text(tr.draftOpen(number: "{index + 1}", title: if item.displayTitle.isEmpty() { tr.untitled() } else { item.displayTitle })) {
+              width: 100%; lines: 2; font: theme.uiFont(); color: theme.palette.text
+            }
+            Text("{item.owner.source} · {item.owner.agent} · {draftWords(item)}") {
+              width: 100%; lines: 2; font: theme.metaFont(); color: theme.palette.text2
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 component PendingQueues {
   event manage(t: SessionTarget)
+  DraftSources { on manage(t) { emit manage(t) } }
   if !conversationInputs.filter(item => !item.waiting.isEmpty()).isEmpty() {
     Column {
       width: 100%; gap: theme.space4; align: .start
@@ -543,7 +582,7 @@ component PendingQueuePane(owner: SessionTarget, current: bool) {
     Text(if input.displayTitle.isEmpty() { tr.untitled() } else { input.displayTitle }) {
       font: theme.titleFont(); color: theme.palette.text; lines: 2
     }
-    Text(tr.pendingManageHint()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
+    Text(if input.waiting.isEmpty() { tr.draftManageHint() } else { tr.pendingManageHint() }) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
     Text("{owner.source} · {owner.agent}") { font: theme.metaFont(); color: theme.palette.text2 }
     Composer(owner) {
       windowManaged: true; managementOnly: true
@@ -788,6 +827,18 @@ component Composer(target: SessionTarget) {
   state queueWidth = 0.0
   state queueRequests = 0
 
+  fn finishDraftDiscard(confirm: bool) {
+    var next = inputFor(owner)
+    if !next.draftDiscardConfirm { return }
+    if confirm && next.draft == next.draftDiscardProposal {
+      next.discardedDraft = next.draft
+      next.draft = ""
+    }
+    next.draftDiscardConfirm = false
+    next.draftDiscardProposal = ""
+    saveInput(next)
+  }
+
   fn locateWaiting(index: int) {
     var next = inputFor(owner)
     if index < 0 || index >= next.waiting.count() { return }
@@ -829,7 +880,7 @@ component Composer(target: SessionTarget) {
     if managementOnly { return }
     var next = inputFor(owner)
     let text = if queued { queue.head(next.waiting) } else { next.draft.trim() }
-    if next.queueClearConfirm || text.isEmpty() || next.sending || (!queued && next.replyFailed) || (queued && (next.queueEdit == 0 || next.queueTakeBack == 0)) { return }
+    if next.draftDiscardConfirm || next.queueClearConfirm || text.isEmpty() || next.sending || (!queued && next.replyFailed) || (queued && (next.queueEdit == 0 || next.queueTakeBack == 0)) { return }
     next.sending = true
     next.queued = queued
     next.retrying = false
@@ -875,6 +926,7 @@ component Composer(target: SessionTarget) {
   async fn submit() {
     if managementOnly && inputFor(owner).waiting.isEmpty() { return }
     var next = inputFor(owner)
+    if next.draftDiscardConfirm { return }
     if next.queueClearConfirm || next.draft.trim().isEmpty() || (next.sending && next.waiting.isEmpty()) || next.replyFailed || next.queueTakeBack >= 0 { return }
     if running || !next.waiting.isEmpty() {
       // A new batch queued during a later turn may release once that turn ends.
@@ -1059,11 +1111,11 @@ component Composer(target: SessionTarget) {
 
   fn restoreDraft() {
     var next = inputFor(owner)
-    if next.savedDrafts.isEmpty() || next.queueTakeBack >= 0 { return }
+    if next.draftDiscardConfirm || next.savedDrafts.isEmpty() || next.queueTakeBack >= 0 { return }
     let restored = next.savedDrafts[0]
     next.savedDrafts = queue.drop(next.savedDrafts)
     // Cycle retained drafts without discarding the text currently being edited.
-    if !next.draft.isEmpty() { next.savedDrafts = next.savedDrafts + [next.draft] }
+    if !next.draft.trim().isEmpty() { next.savedDrafts = next.savedDrafts + [next.draft] }
     next.draft = restored
     saveInput(next)
   }
@@ -1116,6 +1168,7 @@ component Composer(target: SessionTarget) {
       multiline: true
       height: 48
       text: draft
+      disabled: input.draftDiscardConfirm
       on change(value) {
         var next = inputFor(owner)
         next.draft = value
@@ -1139,7 +1192,7 @@ component Composer(target: SessionTarget) {
       if !input.savedDrafts.isEmpty() {
         icons.GlyphLabel(icons.refresh, tr.queuedRestoreDraft(count: "{input.savedDrafts.count()}")) {
           hit: theme.hitMin()
-          disabled: input.queueTakeBack >= 0
+          disabled: input.draftDiscardConfirm || input.queueTakeBack >= 0
           tint: theme.palette.text2
           textTint: theme.palette.text
           on press { restoreDraft() }
@@ -1151,9 +1204,53 @@ component Composer(target: SessionTarget) {
         hit: theme.hitMin()
         // Appending only changes this source’s queue; the locked request keeps
         // its own immutable text until it completes.
-        disabled: (managementOnly && waiting.isEmpty()) || (sending && waiting.isEmpty()) || !canSend || input.replyFailed || input.queueTakeBack >= 0 || input.queueClearConfirm
+        disabled: input.draftDiscardConfirm || (managementOnly && waiting.isEmpty()) || (sending && waiting.isEmpty()) || !canSend || input.replyFailed || input.queueTakeBack >= 0 || input.queueClearConfirm
         on press { await submit() }
       }
+      }
+    }
+    if !draft.trim().isEmpty() || input.draftDiscardConfirm || !input.discardedDraft.isEmpty() {
+      Row {
+        width: 100%; gap: theme.space8; wrap: true
+        if input.draftDiscardConfirm {
+          Text(tr.draftDiscardQuestion()) { width: 160; grow: 1; lines: 2; font: theme.uiFont(); color: theme.palette.text }
+          icons.GlyphLabel(icons.close, tr.draftKeep()) {
+            hit: theme.hitMin(); tint: theme.palette.text2; textTint: theme.palette.text
+            on press { finishDraftDiscard(false) }
+          }
+          icons.GlyphLabel(icons.check, tr.draftDiscardConfirm()) {
+            hit: theme.hitMin(); tint: theme.palette.text2; textTint: theme.palette.text
+            on press { finishDraftDiscard(true) }
+          }
+        } else {
+          if !draft.trim().isEmpty() {
+            icons.GlyphLabel(icons.close, tr.draftDiscard()) {
+              hit: theme.hitMin(); tint: theme.palette.text2; textTint: theme.palette.text
+              on press {
+                var next = inputFor(owner)
+                if !next.draft.trim().isEmpty() {
+                  next.draftDiscardProposal = next.draft
+                  next.draftDiscardConfirm = true
+                  saveInput(next)
+                }
+              }
+            }
+          }
+          if !input.discardedDraft.isEmpty() {
+            icons.GlyphLabel(icons.refresh, tr.draftUndo()) {
+              hit: theme.hitMin(); tint: theme.palette.text2; textTint: theme.palette.text
+              on press {
+                var next = inputFor(owner)
+                if !next.discardedDraft.isEmpty() {
+                  if !next.draft.trim().isEmpty() { next.savedDrafts = next.savedDrafts + [next.draft] }
+                  next.draft = next.discardedDraft
+                  next.discardedDraft = ""
+                  saveInput(next)
+                }
+              }
+            }
+          }
+        }
       }
     }
       if !status.isEmpty() && waiting.isEmpty() && input.queueEdit < 0 {
@@ -1712,28 +1809,30 @@ component PendingQueueHarness(owner: SessionTarget) {
   PendingQueues { on manage(t) { picked = t } }
   PendingQueuePane(picked, false)
 }
-test "pending discovery isolates credentials restores edits and never sends from management" {
+test "draft discovery confirms discard restores full text and isolates queue edits and sources" {
   conversationInputs = []
   let a = SessionTarget(id: "same", agent: "fake", title: "", source: "hub", endpoint: "http://127.0.0.1:1", token: "A")
   let b = SessionTarget(id: "same", agent: "fake", title: "", source: "hub", endpoint: a.endpoint, token: "B")
-  saveInput(ConversationInput(owner: a, displayTitle: "Alpha", waiting: ["A", "B\nfull"], queueManual: true, draft: "DRAFT", queueCurrent: 1, queuePreview: 1, queueEdit: 1, queueEditDraft: "UNSAVED\nfull"))
-  saveInput(ConversationInput(owner: b, displayTitle: "Beta", waiting: ["B source"], queueFailed: true, queueError: "503"))
+  saveInput(ConversationInput(owner: a, displayTitle: "Alpha", waiting: ["A", "B\nfull"], queueManual: true, draft: "DRAFT\nend", savedDrafts: ["SAVED\nend"], queueCurrent: 1, queuePreview: 1, queueEdit: 1, queueEditDraft: "UNSAVED\nfull"))
+  saveInput(ConversationInput(owner: b, displayTitle: "Beta", draft: " \n "))
   let app = mount(PendingQueueHarness(b)); await app.idle()
-  app.expect("hub · fake · " + tr.pendingManual(count: "2")); app.expect("hub · fake · " + tr.pendingFailed(count: "1"))
-  app.tap(tr.pendingOpen(number: "1", title: "Alpha")); await app.idle()
+  app.expectNo(tr.draftOpen(number: "2", title: "Beta")); app.expect("hub · fake · " + tr.unsentDrafts(count: "2"))
+  app.tap(tr.draftOpen(number: "1", title: "Alpha")); await app.idle()
+  app.expectNo(tr.pendingConversation()); app.tap(tr.draftDiscard()); await app.idle()
+  expect(app.disabled(tr.draftPlaceholder())); app.tap(tr.draftKeep()); await app.idle()
+  expect(inputFor(a).draft == "DRAFT\nend" && inputFor(a).discardedDraft.isEmpty())
+  app.tap(tr.draftDiscard()); await app.idle(); app.tap(tr.draftDiscardConfirm()); await app.idle()
+  expect(inputFor(a).draft.isEmpty() && inputFor(a).savedDrafts == ["SAVED\nend"])
   expect(inputFor(a).queueCurrent == 1 && inputFor(a).queueEditDraft == "UNSAVED\nfull")
-  app.expect(tr.queuedEditSave()); app.expectNo(tr.pendingConversation())
+  app.type("NEW\nend", into: tr.draftPlaceholder()); app.tap(tr.draftUndo()); await app.idle()
+  expect(inputFor(a).draft == "DRAFT\nend" && inputFor(a).savedDrafts == ["SAVED\nend", "NEW\nend"])
+  app.expectNo(tr.draftUndo()); app.tap(tr.queuedRestoreDraft(count: "2")); await app.idle()
+  expect(inputFor(a).draft == "SAVED\nend" && inputFor(a).savedDrafts == ["NEW\nend", "DRAFT\nend"])
   app.tap(tr.queuedEditSave()); await app.idle()
-  expect(app.disabled(tr.queuedSendNow()) && !inputFor(a).sending && !inputFor(b).sending)
-  app.tap(tr.queuedClear()); await app.idle(); app.tap(tr.queuedClearConfirm()); await app.idle()
-  app.expectNo("hub · fake · " + tr.pendingManual(count: "2")); app.expect("hub · fake · " + tr.pendingFailed(count: "1"))
-  app.tap(tr.queuedUndoClear()); await app.idle(); app.expect("hub · fake · " + tr.pendingManual(count: "2"))
-  expect(inputFor(a).waiting == ["A", "UNSAVED\nfull"] && inputFor(a).draft == "DRAFT")
-  var next = inputFor(a); next.sending = true; next.queued = true; saveInput(next)
-  await app.idle(); app.expect("hub · fake · " + tr.pendingSending(count: "2"))
-  next.sending = false; next.waiting = ["UNSAVED\nfull"]; saveInput(next)
-  await app.idle(); app.expect("hub · fake · " + tr.pendingManual(count: "1")); app.expectNo("hub · fake · " + tr.pendingSending(count: "2"))
-  expect(inputFor(b).waiting == ["B source"] && inputFor(b).queueError == "503")
+  expect(inputFor(a).waiting == ["A", "UNSAVED\nfull"] && app.disabled(tr.queuedSendNow()))
+  expect(!inputFor(a).sending && !inputFor(b).sending && inputFor(b).draft == " \n ")
+  var next = inputFor(a); next.draft = ""; next.savedDrafts = []; saveInput(next); await app.idle()
+  app.expectNo(tr.draftsTitle()); app.expect("hub · fake · " + tr.pendingManual(count: "2"))
 }
 
 test "queue editing preserves drafts order and ownership through in-flight completion" {

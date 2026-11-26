@@ -352,5 +352,14 @@
   "pendingAuto": "{count} queued · Auto",
   "pendingConversation": "Open conversation",
   "pendingManageHint": "Manage queued replies here without sending. Open the current conversation to send; offline or previous sources still allow editing, removal and undo.",
-  "pendingBack": "Back"
+  "pendingBack": "Back",
+  "draftsTitle": "Unsent drafts",
+  "unsentDrafts": "Drafts · {count}",
+  "draftOpen": "Draft {number} · {title}",
+  "draftManageHint": "Drafts stay in this window. Edit or discard here; open the conversation to send.",
+  "draftDiscard": "Discard draft",
+  "draftDiscardQuestion": "Discard the current draft? Queued replies and other drafts stay.",
+  "draftKeep": "Keep editing",
+  "draftDiscardConfirm": "Confirm discard",
+  "draftUndo": "Undo discard"
 }
