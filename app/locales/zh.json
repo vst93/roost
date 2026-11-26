@@ -340,5 +340,13 @@
   "replyRequestFailed": "回复尚未确认",
   "replyRetry": "重试这条回复",
   "replyDiscard": "放弃失败回复",
-  "replyRetryHint": "重试只发送上方原文，保留当前草稿。若连接曾断开，请先核对会话，避免重复发送。"
+  "replyRetryHint": "重试只发送上方原文，保留当前草稿。若连接曾断开，请先核对会话，避免重复发送。",
+  "pendingReplies": "待发回复",
+  "pendingOpen": "管理 {number} · {title}",
+  "pendingFailed": "{count} 条待发 · 失败",
+  "pendingSending": "{count} 条待发 · 正在发送",
+  "pendingManual": "{count} 条待发 · 手动",
+  "pendingAuto": "{count} 条待发 · 自动",
+  "pendingConversation": "打开会话",
+  "pendingManageHint": "此处只管理待发内容，不会发送。需要发送时打开当前来源的会话；离线或旧来源仍可编辑、撤回和撤销。"
 }

@@ -417,6 +417,7 @@ struct ClearedQueue {
 
 struct ConversationInput {
   owner: SessionTarget
+  displayTitle: string = ""
   draft: string = ""
   // A displaced composer draft stays recoverable within this exact source.
   savedDrafts: [string] = []
@@ -473,6 +474,78 @@ fn saveInput(next: ConversationInput) {
   }
   if !found { items.push(next) }
   conversationInputs = items
+}
+
+// Derived from the same queue as the composer: the in-flight head stays in
+// waiting until success. Never count a second copy of the request text.
+fn pendingWords(input: ConversationInput) -> string {
+  if input.waiting.isEmpty() { return "" }
+  let count = "{input.waiting.count()}"
+  if input.queueFailed { return tr.pendingFailed(count: count) }
+  if input.sending && input.queued { return tr.pendingSending(count: count) }
+  if input.queueManual { return tr.pendingManual(count: count) }
+  return tr.pendingAuto(count: count)
+}
+
+component PendingQueues {
+  event manage(t: SessionTarget)
+  if !conversationInputs.filter(item => !item.waiting.isEmpty()).isEmpty() {
+    Column {
+      width: 100%; gap: theme.space4; align: .start
+      Text(tr.pendingReplies()) { font: theme.uiStrongFont(); color: theme.palette.text }
+      for (index, item) in conversationInputs.enumerated() key index {
+        if !item.waiting.isEmpty() {
+          Column {
+            width: 100%; padding: theme.space8; gap: theme.space4
+            style: [theme.tap, theme.card]
+            role: .button; focusable: true; minHeight: theme.hitMin()
+            label: tr.pendingOpen(number: "{index + 1}", title: if item.displayTitle.isEmpty() { tr.untitled() } else { item.displayTitle })
+            on press { emit manage(item.owner) }
+            Text(tr.pendingOpen(number: "{index + 1}", title: if item.displayTitle.isEmpty() { tr.untitled() } else { item.displayTitle })) {
+              width: 100%; lines: 2; font: theme.uiFont(); color: theme.palette.text
+            }
+            Text("{item.owner.source} · {item.owner.agent} · {pendingWords(item)}") {
+              width: 100%; lines: 2; font: theme.metaFont()
+              color: if item.queueFailed { theme.palette.blocked } else { theme.palette.text2 }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// This pane does no network reads. It remains usable for an old or offline
+// source; opening a live conversation is a separate, explicit navigation.
+component PendingQueuePane(owner: SessionTarget, current: bool) {
+  event back()
+  event open(t: SessionTarget)
+  let input = inputFor(owner)
+  Column {
+    width: 100%; grow: 1; align: .start; gap: theme.space12
+    Row {
+      width: 100%; gap: theme.space8; wrap: true
+      icons.GlyphLabel(icons.back, tr.back()) { on press { emit back() } }
+      if current {
+        icons.GlyphLabel(icons.list, tr.pendingConversation()) {
+          on press {
+            var target = owner
+            target.title = input.displayTitle
+            emit open(target)
+          }
+        }
+      }
+    }
+    Text(if input.displayTitle.isEmpty() { tr.untitled() } else { input.displayTitle }) {
+      font: theme.titleFont(); color: theme.palette.text; lines: 2
+    }
+    Text(tr.pendingManageHint()) { font: theme.uiFont(); color: theme.palette.text2; lines: 3 }
+    Text("{owner.source} · {owner.agent}") { font: theme.metaFont(); color: theme.palette.text2 }
+    Composer(owner) {
+      windowManaged: true; managementOnly: true
+      connection: Connection(url: owner.endpoint, token: owner.token)
+    }
+  }
 }
 
 // Called only for an observed feed batch, never a pane's initial empty reader.
@@ -676,6 +749,7 @@ component StopControl(connection: Connection, target: SessionTarget) {
 /// The composer. It owns the draft and the in-flight state; the pane that holds
 /// it reloads the transcript and scrolls once a turn is done (event sent).
 component Composer(target: SessionTarget) {
+  prop managementOnly: bool = false
   prop retryCheck: async fn(Connection, SessionTarget) throws -> bool = checkReply
   prop windowManaged: bool = false
   if !windowManaged { ConversationOperation(conversationTarget(connection, target)) }
@@ -692,6 +766,13 @@ component Composer(target: SessionTarget) {
   prop running: bool = false
   let owner = conversationTarget(connection, target)
   let input = inputFor(owner)
+  effect(owner, target.title) {
+    if !target.title.isEmpty() && inputFor(owner).displayTitle != target.title {
+      var next = inputFor(owner)
+      next.displayTitle = target.title
+      saveInput(next)
+    }
+  }
   let draft = input.draft
   let sending = input.sending
   let status = input.status
@@ -741,6 +822,7 @@ component Composer(target: SessionTarget) {
   }
 
   async fn deliver(queued: bool) {
+    if managementOnly { return }
     var next = inputFor(owner)
     let text = if queued { queue.head(next.waiting) } else { next.draft.trim() }
     if next.queueClearConfirm || text.isEmpty() || next.sending || (!queued && next.replyFailed) || (queued && (next.queueEdit == 0 || next.queueTakeBack == 0)) { return }
@@ -762,6 +844,7 @@ component Composer(target: SessionTarget) {
   }
 
   fn retryReply() {
+    if managementOnly { return }
     var next = inputFor(owner)
     if next.sending || running || !next.replyFailed { return }
     next.sending = true
@@ -786,6 +869,7 @@ component Composer(target: SessionTarget) {
   }
 
   async fn submit() {
+    if managementOnly && inputFor(owner).waiting.isEmpty() { return }
     var next = inputFor(owner)
     if next.queueClearConfirm || next.draft.trim().isEmpty() || (next.sending && next.waiting.isEmpty()) || next.replyFailed || next.queueTakeBack >= 0 { return }
     if running || !next.waiting.isEmpty() {
@@ -817,7 +901,7 @@ component Composer(target: SessionTarget) {
     // A fresh observed turn can arm the next release, but the active request
     // and its late end event cannot unlock a second message by themselves.
     if started && !next.sending { next.queued = false; saveInput(next) }
-    if ended && !next.queueManual && !next.queued && !next.queueFailed { await deliver(true) }
+    if !managementOnly && ended && !next.queueManual && !next.queued && !next.queueFailed { await deliver(true) }
   }
 
   fn requestClear() {
@@ -1063,7 +1147,7 @@ component Composer(target: SessionTarget) {
         hit: theme.hitMin()
         // Appending only changes this source’s queue; the locked request keeps
         // its own immutable text until it completes.
-        disabled: (sending && waiting.isEmpty()) || !canSend || input.replyFailed || input.queueTakeBack >= 0 || input.queueClearConfirm
+        disabled: (managementOnly && waiting.isEmpty()) || (sending && waiting.isEmpty()) || !canSend || input.replyFailed || input.queueTakeBack >= 0 || input.queueClearConfirm
         on press { await submit() }
       }
       }
@@ -1108,7 +1192,7 @@ component Composer(target: SessionTarget) {
             wrap: true
             icons.GlyphLabel(icons.refresh, tr.replyRetry()) {
               hit: theme.hitMin()
-              disabled: sending || running
+              disabled: managementOnly || sending || running
               tint: theme.palette.text2
               textTint: theme.palette.text
               on press { retryReply() }
@@ -1204,7 +1288,7 @@ component Composer(target: SessionTarget) {
             }
             icons.GlyphLabel(icons.send, tr.queuedSendNow()) {
               hit: theme.hitMin()
-              disabled: sending || running
+              disabled: managementOnly || sending || running
               tint: theme.palette.text2
               textTint: theme.palette.text
               on press { if !running { await deliver(true) } }

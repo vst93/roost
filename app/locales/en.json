@@ -340,5 +340,13 @@
   "replyRequestFailed": "Reply not confirmed",
   "replyRetry": "Retry this reply",
   "replyDiscard": "Discard failed reply",
-  "replyRetryHint": "Retry sends the text above and keeps your current draft. If the connection was lost, check the conversation first to avoid sending twice."
+  "replyRetryHint": "Retry sends the text above and keeps your current draft. If the connection was lost, check the conversation first to avoid sending twice.",
+  "pendingReplies": "Queued replies",
+  "pendingOpen": "Manage {number} · {title}",
+  "pendingFailed": "{count} queued · Failed",
+  "pendingSending": "{count} queued · Sending",
+  "pendingManual": "{count} queued · Manual",
+  "pendingAuto": "{count} queued · Auto",
+  "pendingConversation": "Open conversation",
+  "pendingManageHint": "Manage queued replies here without sending. Open the current conversation to send; offline or previous sources still allow editing, removal and undo."
 }

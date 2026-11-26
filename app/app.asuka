@@ -598,6 +598,12 @@ component SessionRow(s: Session, runtime: string = "", waiting: bool = false,
       font: theme.bodyStrongFont()
       lines: 1
     }
+    if !pendingWords(inputFor(owner)).isEmpty() {
+      Text(pendingWords(inputFor(owner))) {
+        lines: 2; font: theme.metaFont()
+        color: if inputFor(owner).queueFailed { theme.palette.blocked } else { theme.palette.working }
+      }
+    }
     // The row's own mark, so a waiting row is recognisable after it scrolls
     // away from the header. It says the same thing the header says, in the one
     // word the rest of the window uses for it (app/approvals.asuka's title).
@@ -1239,6 +1245,7 @@ component SessionPane {
   // The pane holds no call of its own: the row does, and tells this pane when it
   // is done so both reads behind the list can be asked again.
   prop connection: Connection = Connection(url: "", token: "")
+  event manage(t: SessionTarget)
   event open(t: SessionTarget)
   event answered()
   // A conversation was started from the form: open it and re-read the list, so
@@ -1281,6 +1288,7 @@ component SessionPane {
     // They are drawn first because they need no configuration: on a fresh install
     // the two local runtimes are what a desktop has, and the hub below is the
     // optional third road (docs/POSITIONING.md §1, "本地直连优先").
+    PendingQueues { on manage(t) { emit manage(t) } }
     for src in locals key src.key {
       LocalSection(src) { windowManaged: true; every: localEvery; openId: openId
         on open(t) { emit open(t) } }
@@ -1418,6 +1426,7 @@ component Roost {
   // Only Connect and a saved settings change replace the active connection.
   state connection = peek(Connection(url: draftURL, token: draftToken))
   state selected = SessionTarget(id: "", agent: "", title: "")
+  state queueTarget = SessionTarget(id: "", agent: "", title: "")
   state showSettings = false
   // The two local sources, from the one file roost writes: the Hermes endpoint is
   // roostd's own `hermes` section (the same address and credential the command
@@ -1754,7 +1763,8 @@ component Roost {
           gap: theme.space12
           align: .start
           SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals; localEvery: localEvery; openId: selected.id
-            on open(t) { if currentSearchTarget(t, connection, locals) { selected = t } }
+            on open(t) { if currentSearchTarget(t, connection, locals) { selected = t; queueTarget = SessionTarget(id: "", agent: "", title: "") } }
+            on manage(t) { queueTarget = t }
             on answered { hubReads = hubReads + 1 }
             on created(t) {
               if t.source != "hub" || (t.endpoint == connection.url && t.token == connection.token) {
@@ -1775,7 +1785,12 @@ component Roost {
           padding: theme.space16
           gap: theme.space12
           align: .start
-          if selected.id.isEmpty() {
+          if !queueTarget.id.isEmpty() {
+            PendingQueuePane(queueTarget, currentSearchTarget(queueTarget, connection, locals)) {
+              on back { queueTarget = SessionTarget(id: "", agent: "", title: "") }
+              on open(t) { selected = t; queueTarget = SessionTarget(id: "", agent: "", title: "") }
+            }
+          } else if selected.id.isEmpty() {
             // The pane before a conversation is picked stands on the column the
             // conversation will be read in (docs/DESIGN.md §4: “主区居中 34px/500
             // Pick a session”). It used to be drawn at the pane's own top-left
@@ -1807,6 +1822,11 @@ component Roost {
             TranscriptPane(connection, selected) { windowManaged: true; on back { selected = SessionTarget(id: "", agent: "", title: "") } }
           }
         }
+      }
+    } else if !queueTarget.id.isEmpty() {
+      PendingQueuePane(queueTarget, currentSearchTarget(queueTarget, connection, locals)) {
+        on back { queueTarget = SessionTarget(id: "", agent: "", title: "") }
+        on open(t) { selected = t; queueTarget = SessionTarget(id: "", agent: "", title: "") }
       }
     } else if !selected.id.isEmpty() {
       TranscriptPane(connection, selected) { windowManaged: true; on back { selected = SessionTarget(id: "", agent: "", title: "") } }
@@ -1842,7 +1862,8 @@ component Roost {
         }
       }
       SessionPane { page: page; channels: caps; requests: asks; connection: connection; locals: locals; localEvery: localEvery; openId: selected.id
-            on open(t) { if currentSearchTarget(t, connection, locals) { selected = t } }
+            on open(t) { if currentSearchTarget(t, connection, locals) { selected = t; queueTarget = SessionTarget(id: "", agent: "", title: "") } }
+            on manage(t) { queueTarget = t }
             on answered { hubReads = hubReads + 1 }
             on created(t) {
               if t.source != "hub" || (t.endpoint == connection.url && t.token == connection.token) {
