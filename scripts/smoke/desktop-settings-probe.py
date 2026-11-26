@@ -1453,7 +1453,7 @@ def main():
     parser.add_argument('--binary', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--before', type=Path)
-    parser.add_argument('--theme', choices=['black', 'white', 'gray'])
+    parser.add_argument('--theme', nargs='+', choices=['black', 'white', 'gray'])
     parser.add_argument('--target', choices=['hub', 'hermes', 'save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop'], default='hub')
     args = parser.parse_args()
     args.binary = args.binary.resolve()
@@ -1482,7 +1482,7 @@ def main():
                     time.sleep(.5)
                 else:
                     raise AssertionError('after build did not pass within 660 seconds')
-            for theme in ((args.theme,) if args.theme else ('black', 'white', 'gray') if args.target in ('queue', 'terminal-read', 'terminal', 'reply', 'stop') and phase == 'after' else ('black', 'white')):
+            for theme in (args.theme if args.theme else ('black', 'white', 'gray') if args.target in ('queue', 'terminal-read', 'terminal', 'reply', 'stop') and phase == 'after' else ('black', 'white')):
                 for outcome in (('200',) if phase == 'before' or args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop') else ('200', '503')):
                     try:
                         rows.append(capture_save(args, theme) if args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop') else capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))
