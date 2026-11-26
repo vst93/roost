@@ -1545,7 +1545,7 @@ test "queued sends recheck capability and preserve locked content across sources
   checkFails = false
   app.tap(tr.queuedSendNow()); await sleep(10ms)
   app.expect(tr.queuedChecking())
-  app.tap(tr.queuedClear()); app.tap("Other source")
+  app.tap(tr.queuedClear()); await sleep(1ms); app.tap(tr.queuedClearConfirm()); app.tap("Other source")
   app.type("B draft", into: tr.draftPlaceholder()); await app.idle()
   expect(inputFor(owner).waiting == ["first\nfull message"] && inputFor(owner).queueFailed)
   app.tap("Other source"); await app.idle()
@@ -1704,4 +1704,37 @@ test "queue takeback confirms conflicts retains drafts and locks the active requ
   expect(inputFor(owner).waiting == ["C\nrevised"] && sent == ["A"])
   app.tap(tr.queuedTakeBack()); await app.idle()
   expect(inputFor(owner).waiting.isEmpty() && inputFor(owner).draft == "C\nrevised" && sent == ["A"])
+}
+
+
+test "queue clear cancels restores full editing context and never revives completed heads" {
+  conversationInputs = []
+  let owner = conversationTarget(Connection(url: "http://127.0.0.1:1", token: "A"), SessionTarget(id: "same", agent: "fake", title: "Same"))
+  let messages = ["A\nfull", "B\nfull", "C\nfull"]
+  saveInput(ConversationInput(owner: owner, draft: "DRAFT", waiting: messages, queueCurrent: 1, queuePreview: 1, queueEdit: 1, queueEditDraft: "B\nunsaved"))
+  var sent: [string] = []
+  let app = mount(QueueRecoveryHarness((_, _, text, _) => { await sleep(100ms); sent.push(text); return 200 }) {
+    checker: (_, _) => { await sleep(100ms); return true }
+  })
+  await app.idle(); app.tap(tr.queuedClear()); await app.idle()
+  app.expect(tr.queuedClearQuestion(count: "3")); app.tap(tr.queuedClearCancel()); await app.idle()
+  expect(inputFor(owner).waiting == messages && inputFor(owner).queueEditDraft == "B\nunsaved" && sent.isEmpty())
+  app.tap(tr.queuedClear()); await app.idle(); app.tap(tr.queuedClearConfirm()); await app.idle()
+  expect(inputFor(owner).waiting.isEmpty() && inputFor(owner).draft == "DRAFT")
+  app.tap("Other source"); await app.idle(); expect(!app.has(tr.queuedUndoClear()))
+  app.type("SOURCE_B", into: tr.draftPlaceholder()); app.tap("Other source"); await app.idle()
+  app.tap(tr.queuedUndoClear()); await app.idle()
+  expect(inputFor(owner).waiting == messages && inputFor(owner).queueEditDraft == "B\nunsaved")
+  expect(inputFor(owner).queueCurrent == 1 && inputFor(owner).queuePreview == 1 && inputFor(owner).queueEdit == 1)
+  app.tap(tr.queuedEditCancel()); await app.idle(); app.tap("Start turn"); await app.idle(); app.tap("End turn"); await app.idle()
+  expect(sent.isEmpty()); app.tap(tr.queuedSendNow()); await sleep(5ms)
+  app.tap(tr.queuedClear()); await sleep(5ms); app.expect(tr.queuedClearKeepingHead())
+  app.tap(tr.queuedClearConfirm()); await app.idle()
+  expect(sent == ["A\nfull"] && inputFor(owner).waiting.isEmpty())
+  app.tap(tr.queuedUndoClear()); await app.idle()
+  expect(inputFor(owner).waiting == ["B\nfull", "C\nfull"] && sent == ["A\nfull"])
+  app.tap(tr.queuedSendNow()); await sleep(5ms); app.tap(tr.queuedClear()); await app.idle()
+  expect(sent == ["A\nfull", "B\nfull"])
+  app.tap(tr.queuedClearConfirm()); await app.idle(); app.tap(tr.queuedUndoClear()); await app.idle()
+  expect(inputFor(owner).waiting == ["C\nfull"] && sent.count() == 2)
 }
