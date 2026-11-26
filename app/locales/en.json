@@ -123,7 +123,7 @@
   "queuedEditSave": "Save changes",
   "queuedEditCancel": "Cancel edit",
   "queuedEditHint": "Editing pauses this message. Save or cancel, then use Send it now when ready.",
-  "queuedCancel": "Take it back",
+  "queuedCancel": "Remove",
   "sendFailed": "not sent: {reason} — your text is still in the box",
   "sendUnsupported": "This channel cannot take a prompt: the hub's adapter is read only.",
   "sendTimeout": "The turn did not finish in time. It may still be running — refresh before sending again.",
