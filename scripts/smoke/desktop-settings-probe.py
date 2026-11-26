@@ -1106,6 +1106,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
         tree = settled(name, tr['queuedErrorDetails'])
         toggle = tr['queuedErrorClose'] if tr['queuedErrorClose'] in tree else tr['queuedErrorDetails']
         assert 0 < native_rect(p, tree, toggle)[1] < native_rect(p, tree, toggle)[3] < 900
+        result.setdefault('failure_viewports', {})[name] = measures()[0][4]
         assert measures()[0][4] >= 48, measures()
         if toggle == tr['queuedErrorDetails']: click(toggle)
         tree = shot(name+'-details'); assert expected in tree and tr['queuedRetryHint'] in tree
@@ -1121,6 +1122,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     failed_b = 'FAIL_B\n'+('message detail '*2)+'\nEND_B'
     tree = shot('failure-takeback', failed_b); assert tr['queuedErrorDetails'] in tree and 'FAIL_C' in tree
     label_at(tr['queuedEdit'], 1); enter('C_EDIT\nunsaved', field='editor'); tree = shot('edit-buffer', failed_b, 'C_EDIT\nunsaved')
+    result['edit_viewport'] = measures()[0][4]; assert result['edit_viewport'] >= 48
     assert all(native_rect(p, tree, tr[k])[3] < 900 for k in ('queuedEditSave','queuedEditCancel'))
     click(tr['queuedErrorDetails']); shot('edit-failure-open')
     failed_writes = len(writes()); assert failed_writes == 1
