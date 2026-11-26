@@ -38,6 +38,10 @@ type wsConn struct {
 	pendMu  sync.Mutex
 	// emit is where events go; it is set before the read loop starts.
 	emit func(core.Notice)
+	// onBlockingTool is called when a tool that waits on a person starts: the
+	// question itself is in the session snapshot, so the connection has to ask
+	// its adapter to read it.
+	onBlockingTool func(session string)
 	// asks records pending server requests by id.
 	asks map[string]core.Ask
 	askMu sync.Mutex
@@ -173,6 +177,7 @@ func (a *Adapter) conn(ctx context.Context) (*wsConn, error) {
 	}
 	w.emit = a.notice
 	w.stored = a.runtime
+	w.onBlockingTool = a.refreshPrompts
 	a.mu.Lock()
 	a.ws = w
 	a.mu.Unlock()
@@ -391,6 +396,17 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 			Role: core.RoleAssistant, Text: d.Text, Streaming: true, At: at,
 		}})
 	case "tool.start":
+		// A clarify or an approval blocks the turn. The question itself is not
+		// on the wire — it is in the session snapshot — so reading it is what
+		// turns "working" into a card the person can answer.
+		var probe struct {
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(p.Payload, &probe) == nil && asksThePerson(probe.Name) {
+			if w.onBlockingTool != nil {
+				go w.onBlockingTool(stored)
+			}
+		}
 		var d struct {
 			Name      string          `json:"name"`
 			Args      json.RawMessage `json:"args"`
@@ -693,6 +709,179 @@ func newInputID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
+// snapshotPrompt is one entry of a session snapshot's `prompts`: a question the
+// runtime is holding for this session.
+//
+// This is the shape a client that connects *after* the question was asked sees.
+// It is not a server request — nothing arrives on the wire — which is why a
+// window that only listened for live frames showed a running turn and no card:
+// the agent was blocked on a clarify nobody could see. Found by asking a real
+// agent to call the clarify tool.
+type snapshotPrompt struct {
+	PromptID            string   `json:"prompt_id"`
+	Kind                string   `json:"kind"`
+	Question            string   `json:"question"`
+	Choices             []string `json:"choices"`
+	MultiSelect         bool     `json:"multi_select"`
+	ExecutionGeneration int64    `json:"execution_generation"`
+	TimeoutS            int      `json:"timeout_s"`
+	Command             string   `json:"command"`
+}
+
+// askOf turns a snapshot prompt into the ask the window shows.
+func (a *Adapter) askOf(p snapshotPrompt, session string) core.Ask {
+	ask := core.Ask{
+		ID:       p.PromptID,
+		Source:   a.cfg.SourceID,
+		Session:  session,
+		At:       time.Now(),
+		Question: p.Question,
+	}
+	switch p.Kind {
+	case "approval", "command":
+		ask.Kind = core.AskApproval
+		ask.Title = firstLine(p.Command, 120)
+		if ask.Title == "" {
+			ask.Title = firstLine(p.Question, 120)
+		}
+		ask.Body = p.Command
+	default:
+		ask.Kind = core.AskClarify
+		ask.Title = firstLine(p.Question, 120)
+	}
+	// The runtime's own choices, in its own order. A clarify's choices are the
+	// answers it will accept from a button; keeping the label as sent is what
+	// makes the answer map back to the value the model sees.
+	seen := map[string]bool{}
+	for _, c := range p.Choices {
+		if seen[c] || c == "" {
+			continue
+		}
+		seen[c] = true
+		ask.Options = append(ask.Options, core.AskOpt{
+			Value:  c,
+			Label:  c,
+			Danger: c == "always" || c == "session",
+		})
+	}
+	if ask.Kind == core.AskClarify {
+		q := core.AskQ{ID: p.PromptID, Question: p.Question, Options: p.Choices, Multi: p.MultiSelect}
+		ask.Questions = []core.AskQ{q}
+	}
+	return ask
+}
+
+// takePrompts folds a snapshot's held questions into the adapter's pending set,
+// and tells the listener about each one it did not already know.
+func (a *Adapter) takePrompts(session string, prompts []snapshotPrompt, emit func(core.Notice)) {
+	for _, p := range prompts {
+		if p.PromptID == "" {
+			continue
+		}
+		ask := a.askOf(p, session)
+		a.asksMu.Lock()
+		_, known := a.asks[p.PromptID]
+		a.asks[p.PromptID] = ask
+		a.snapPrompts[p.PromptID] = p
+		a.asksMu.Unlock()
+		if known || emit == nil {
+			continue
+		}
+		shown := ask
+		emit(core.Notice{Source: a.cfg.SourceID, Session: session, Ask: &shown, Status: core.StatusBlocked})
+	}
+}
+
+// asksThePerson reports whether a tool blocks the turn on an answer.
+func asksThePerson(name string) bool {
+	switch strings.ToLower(name) {
+	case "clarify", "approval", "ask", "confirm", "sudo", "secret":
+		return true
+	}
+	return false
+}
+
+// refreshPrompts re-reads a session's held questions, after a tool that blocks
+// on one started.
+func (a *Adapter) refreshPrompts(session string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	w, err := a.conn(ctx)
+	if err != nil {
+		return
+	}
+	if _, err := a.ensure(ctx, w, session); err != nil {
+		return
+	}
+}
+
+// respondPrompt answers one of the runtime's held questions.
+func (a *Adapter) respondPrompt(ctx context.Context, w *wsConn, key core.AskKey, p snapshotPrompt,
+	choice string, answers map[string]string, secret string) error {
+	// The answer is one string for every kind: a choice's label for a clarify,
+	// the chosen option for an approval, the typed value for a secret.
+	value := choice
+	if value == "" {
+		for _, v := range answers {
+			value = v
+			break
+		}
+	}
+	if value == "" {
+		value = secret
+	}
+	if value == "" && len(p.Choices) > 0 {
+		value = p.Choices[0]
+	}
+	// The session the prompt belongs to, and the generation it was taken at.
+	a.asksMu.Lock()
+	ask := a.asks[key.ID]
+	a.asksMu.Unlock()
+	rt, err := a.ensure(ctx, w, ask.Session)
+	if err != nil {
+		return err
+	}
+	// The runtime's own answer call: `session_id`, `choice`, and the id of the
+	// question it is answering. Not `prompt_id`, not `execution_generation` —
+	// the dispatcher refuses unknown keys outright, which is how the live run
+	// found this shape.
+	// A clarify and an approval are two different calls with two different
+	// parameter sets, which is why answering one with the other's shape is
+	// refused as invalid_params:
+	//
+	//	clarify.respond   {session_id, execution_generation, prompt_id, answer}
+	//	approval.respond  {session_id, prompt_id, choice}
+	//
+	// Both were found by reading the gateway's own contracts after the live run
+	// refused the guesses.
+	gen := p.ExecutionGeneration
+	if gen == 0 {
+		a.mu.Lock()
+		gen = a.generation[rt]
+		a.mu.Unlock()
+	}
+	switch p.Kind {
+	case "clarify":
+		if _, err := w.call(ctx, "clarify.respond", map[string]any{
+			"session_id":           rt,
+			"execution_generation": gen,
+			"prompt_id":            p.PromptID,
+			"answer":               value,
+		}); err != nil {
+			return err
+		}
+	default:
+		if _, err := w.call(ctx, "approval.respond", map[string]any{
+			"session_id": rt,
+			"prompt_id":  p.PromptID,
+			"choice":     value,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ensure resumes a stored session into the current connection and returns its
 // runtime id, which only lasts as long as that connection.
 func (a *Adapter) ensure(ctx context.Context, w *wsConn, stored string) (string, error) {
@@ -706,17 +895,21 @@ func (a *Adapter) ensure(ctx context.Context, w *wsConn, stored string) (string,
 	}
 	w.stMu.Unlock()
 	var snap struct {
-		SessionID           string `json:"session_id"`
-		StoredSessionID     string `json:"stored_session_id"`
-		SessionKey          string `json:"session_key"`
-		Resumed             string `json:"resumed"`
-		ExecutionGeneration int64  `json:"execution_generation"`
+		SessionID           string           `json:"session_id"`
+		StoredSessionID     string           `json:"stored_session_id"`
+		SessionKey          string           `json:"session_key"`
+		Resumed             string           `json:"resumed"`
+		ExecutionGeneration int64            `json:"execution_generation"`
+		Prompts             []snapshotPrompt `json:"prompts"`
 	}
 	res, err := w.call(ctx, "session.resume", map[string]any{"session_id": stored})
 	if err != nil {
 		return "", &adapter.NoSession{ID: stored, Err: err}
 	}
 	_ = json.Unmarshal(res, &snap)
+	// A question the runtime is already holding has to be shown, or a window
+	// that connects late says "working" about an agent that is waiting.
+	a.takePrompts(stored, snap.Prompts, a.emit)
 	rt := snap.SessionID
 	if rt == "" {
 		rt = stored
@@ -773,6 +966,22 @@ func (a *Adapter) Answer(ctx context.Context, key core.AskKey, choice string, an
 	if err != nil {
 		return err
 	}
+	// A question the runtime is holding is answered through its own call, with
+	// the generation it named: that is what the snapshot's `prompts` entry is
+	// for, and what a live server request is not.
+	a.asksMu.Lock()
+	sp, isSnapshot := a.snapPrompts[key.ID]
+	a.asksMu.Unlock()
+	if isSnapshot {
+		if err := a.respondPrompt(ctx, w, key, sp, choice, answers, secret); err != nil {
+			return err
+		}
+		a.asksMu.Lock()
+		delete(a.asks, key.ID)
+		delete(a.snapPrompts, key.ID)
+		a.asksMu.Unlock()
+		return nil
+	}
 	w.askMu.Lock()
 	ask, ok := w.asks[key.ID]
 	w.askMu.Unlock()
@@ -816,9 +1025,10 @@ func (a *Adapter) Create(ctx context.Context, opts adapter.CreateOptions) (core.
 		params["cwd"] = opts.Cwd
 	}
 	var snap struct {
-		SessionID       string `json:"session_id"`
-		StoredSessionID string `json:"stored_session_id"`
-		SessionKey      string `json:"session_key"`
+		SessionID       string           `json:"session_id"`
+		StoredSessionID string           `json:"stored_session_id"`
+		SessionKey      string           `json:"session_key"`
+		Prompts         []snapshotPrompt `json:"prompts"`
 	}
 	res, err := w.call(ctx, "session.create", params)
 	if err != nil {
@@ -837,6 +1047,7 @@ func (a *Adapter) Create(ctx context.Context, opts adapter.CreateOptions) (core.
 		w.stored[snap.SessionID] = stored
 		w.stMu.Unlock()
 	}
+	a.takePrompts(stored, snap.Prompts, a.emit)
 	if opts.Text != "" {
 		rt := snap.SessionID
 		if rt == "" {

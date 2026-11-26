@@ -276,6 +276,9 @@ type Ask struct {
 	Kind     AskKind   `json:"kind"`
 	Title    string    `json:"title"`
 	Body     string    `json:"body,omitempty"`
+	// Question is a clarify's question, when the runtime models the whole
+	// request as one prompt rather than a list of questions.
+	Question string   `json:"question,omitempty"`
 	Options  []AskOpt  `json:"options,omitempty"`
 	Questions []AskQ   `json:"questions,omitempty"`
 	// Secret marks an answer that must not be echoed back into the log.
@@ -297,8 +300,10 @@ type AskOpt struct {
 type AskQ struct {
 	ID       string `json:"id"`
 	Question string `json:"question"`
-	// Multiline is a free-form answer; Options makes it a choice.
+	// Options makes it a choice rather than a free-form answer.
 	Options []string `json:"options,omitempty"`
+	// Multi is true when several options may be chosen at once.
+	Multi bool `json:"multi,omitempty"`
 }
 
 // Key identifies an ask across sources.

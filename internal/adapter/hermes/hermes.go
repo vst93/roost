@@ -69,6 +69,10 @@ type Adapter struct {
 	emit   func(core.Notice)
 	asks   map[string]core.Ask
 	asksMu sync.Mutex
+	// snapPrompts are the questions the runtime holds, by prompt id: a window
+	// that connects after one was asked answers it through approval.respond,
+	// which is a different call from replying to a live server request.
+	snapPrompts map[string]snapshotPrompt
 	// runtime maps a stored session id to the runtime id the gateway assigned,
 	// which lasts only as long as the connection that minted it.
 	runtime map[string]string
@@ -95,7 +99,8 @@ func New(cfg Config) *Adapter {
 			},
 			Jar: jar,
 		},
-		asks:       map[string]core.Ask{},
+		asks:        map[string]core.Ask{},
+		snapPrompts: map[string]snapshotPrompt{},
 		runtime:    map[string]string{},
 		generation: map[string]int64{},
 		lastSeq:    map[string]int64{},
