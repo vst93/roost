@@ -101,6 +101,13 @@ pub fn movedIndex(index: int, from: int, to: int) -> int {
   return index
 }
 
+/// Keep the same pending item, or its nearest surviving neighbor.
+pub fn afterRemoval(current: int, removed: int, remaining: int) -> int {
+  if remaining <= 0 { return 0 }
+  let shifted = if current > removed { current - 1 } else { current }
+  return if shifted >= remaining { remaining - 1 } else { shifted }
+}
+
 pub fn movePending(items: [string], from: int, to: int, inFlight: bool) -> [string] {
   if !canMove(items.count(), from, to, inFlight) { return items }
   var out: [string] = []

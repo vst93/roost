@@ -404,6 +404,7 @@ struct ConversationInput {
   owner: SessionTarget
   draft: string = ""
   waiting: [string] = []
+  queueCurrent: int = 0
   queuePreview: int = -1
   queueEdit: int = -1
   queueEditDraft: string = ""
@@ -491,6 +492,7 @@ component ConversationOperation(owner: SessionTarget) {
       next = inputFor(requested)
       if queued {
         next.waiting = queue.drop(next.waiting)
+          next.queueCurrent = queue.afterRemoval(next.queueCurrent, 0, next.waiting.count())
         next.queuePreview = next.queuePreview - 1
         if next.queueEdit > 0 { next.queueEdit = next.queueEdit - 1 }
         next.queueFailed = false
@@ -666,6 +668,19 @@ component Composer(target: SessionTarget) {
   let status = input.status
   let ok = input.ok
   let waiting = input.waiting
+  let queueScroller = Ref()
+  state queueY = 0.0
+  state queueLayout = 0.0
+  state queueWidth = 0.0
+  state queueRequests = 0
+
+  fn locateWaiting(index: int) {
+    var next = inputFor(owner)
+    if index < 0 || index >= next.waiting.count() { return }
+    next.queueCurrent = index
+    saveInput(next)
+    queueRequests += 1
+  }
   // Returning to a queue never sends implicitly. Only a turn observed ending
   // in this pane, or Send now, may release it.
   state observedOwner = peek(owner)
@@ -760,11 +775,13 @@ component Composer(target: SessionTarget) {
     if locked && index == 0 { return }
     if index < 0 {
       next.waiting = queue.clearPending(next.waiting, locked)
+      next.queueCurrent = 0
       if !locked || next.queuePreview > 0 { next.queuePreview = -1 }
       next.queueEdit = -1
       next.queueEditDraft = ""
     } else {
       next.waiting = queue.cancelPending(next.waiting, index, locked)
+      next.queueCurrent = queue.afterRemoval(next.queueCurrent, index, next.waiting.count())
       if next.queuePreview == index { next.queuePreview = -1 }
       else if next.queuePreview > index { next.queuePreview = next.queuePreview - 1 }
       if next.queueEdit == index { next.queueEdit = -1; next.queueEditDraft = "" }
@@ -780,6 +797,7 @@ component Composer(target: SessionTarget) {
     let locked = next.sending && next.queued
     if !queue.canMove(next.waiting.count(), index, destination, locked) { return }
     next.waiting = queue.movePending(next.waiting, index, destination, locked)
+    next.queueCurrent = queue.movedIndex(next.queueCurrent, index, destination)
     next.queuePreview = queue.movedIndex(next.queuePreview, index, destination)
     next.queueEdit = queue.movedIndex(next.queueEdit, index, destination)
     if index == 0 || destination == 0 {
@@ -793,6 +811,7 @@ component Composer(target: SessionTarget) {
   fn editWaiting(index: int) {
     var next = inputFor(owner)
     if next.queueEdit >= 0 || index < 0 || index >= next.waiting.count() || (index == 0 && next.sending && next.queued) { return }
+    next.queueCurrent = index
     next.queueEdit = index
     next.queueEditDraft = next.waiting[index]
     saveInput(next)
@@ -807,9 +826,11 @@ component Composer(target: SessionTarget) {
       next.waiting = queue.replacePending(next.waiting, index, next.queueEditDraft, next.sending && next.queued)
       if index == 0 { next.queueFailed = false; next.queueError = "" }
     }
+    next.queueCurrent = index
     next.queueEdit = -1
     next.queueEditDraft = ""
     saveInput(next)
+    queueRequests += 1
   }
 
   Column {
@@ -937,6 +958,9 @@ component Composer(target: SessionTarget) {
               font: theme.uiFont()
               color: theme.palette.working
             }
+            QueueNavigation(input.queueCurrent, waiting.count()) {
+              on locate(index) { locateWaiting(index) }
+            }
             icons.GlyphLabel(icons.send, tr.queuedSendNow()) {
               hit: theme.hitMin()
               disabled: sending || running
@@ -954,11 +978,13 @@ component Composer(target: SessionTarget) {
           }
         }
         Scroll {
+          ref: queueScroller
           width: 100%
           height: if input.queueEdit >= 0 { 44 } else { 80 }
           Column {
             width: 100%
             gap: theme.space8
+            on layout(f) { queueLayout = f.height; queueWidth = f.width }
             if input.queueEdit < 0 && !input.queueError.isEmpty() {
               Selectable {
                 width: 100%
@@ -967,6 +993,8 @@ component Composer(target: SessionTarget) {
               Text(tr.queuedRetryHint()) { font: theme.uiFont(); color: theme.palette.text2 }
             }
             for (i, text) in waiting.enumerated() key i {
+              LocatedQueueRow(i == input.queueCurrent) {
+                on located(y) { queueY = y }
               Column {
                 width: 100%
                 align: .start
@@ -1002,6 +1030,7 @@ component Composer(target: SessionTarget) {
                       textTint: theme.palette.text
                       on press {
                         var next = inputFor(owner)
+                        next.queueCurrent = i
                         next.queuePreview = if next.queuePreview == i { -1 } else { i }
                         saveInput(next)
                       }
@@ -1031,6 +1060,7 @@ component Composer(target: SessionTarget) {
                   }
                 }
               }
+              }
             }
           }
         }
@@ -1055,6 +1085,9 @@ component Composer(target: SessionTarget) {
             width: 100%
             gap: theme.space8
             wrap: true
+            QueueNavigation(input.queueCurrent, waiting.count()) {
+              on locate(index) { locateWaiting(index) }
+            }
             icons.GlyphLabel(icons.check, tr.queuedEditSave()) {
               hit: theme.hitMin()
               tint: theme.palette.text2
@@ -1072,6 +1105,52 @@ component Composer(target: SessionTarget) {
         }
       }
     }
+  }
+  task(owner, waiting, input.queueCurrent, input.queuePreview, input.queueEdit, input.queueError, queueY, queueLayout, queueWidth, queueRequests) {
+    await sleep(60ms)
+    if !waiting.isEmpty() { queueScroller.scrollTo(0, queueY, animated: false) }
+  }
+}
+
+// Keep the navigation on an existing action row, including while editing.
+component QueueNavigation(current: int, count: int) {
+  event locate(index: int)
+  Row {
+    gap: theme.space4
+    align: .center
+    icons.GlyphLabel(icons.chevronUp, tr.queuedPrevious()) {
+      hit: theme.hitMin()
+      disabled: current <= 0
+      tint: theme.palette.text2
+      textTint: theme.palette.text
+      on press { emit locate(current - 1) }
+    }
+    icons.GlyphLabel(icons.search, tr.queuedLocate(number: "{current + 1}", count: "{count}")) {
+      hit: theme.hitMin()
+      tint: theme.palette.text2
+      textTint: theme.palette.text
+      on press { emit locate(current) }
+    }
+    icons.GlyphLabel(icons.chevronDown, tr.queuedNextItem()) {
+      hit: theme.hitMin()
+      disabled: current >= count - 1
+      tint: theme.palette.text2
+      textTint: theme.palette.text
+      on press { emit locate(current + 1) }
+    }
+  }
+}
+
+component LocatedQueueRow(selected: bool) {
+  prop children: View
+  event located(y: float)
+  state y = 0.0
+  effect(selected, y) { if selected { emit located(y) } }
+  View {
+    width: 100%
+    background: if selected { theme.palette.selected } else { Color.clear }
+    on layout(f) { y = f.y }
+    children
   }
 }
 
@@ -1333,12 +1412,18 @@ test "queue moves retain editor and preview identity without sending" {
   var sent: [string] = []
   let app = mount(QueueRecoveryHarness((_, _, text, _) => { sent.push(text); return 200 }) { checker: (_, _) => { await sleep(120ms); return true } })
   await app.idle()
+  expect(app.disabled(tr.queuedPrevious()))
+  app.tap(tr.queuedNextItem()); await app.idle()
+  expect(inputFor(owner).queueCurrent == 1)
   app.nextTo(tr.queuedItem(number: "3", state: tr.queuedPending())).tap(tr.queuedMoveUp()); await app.idle()
   expect(inputFor(owner).waiting == ["A", "C", "B"] && inputFor(owner).queueEdit == 2 && inputFor(owner).queuePreview == 2)
+  expect(inputFor(owner).queueCurrent == 2 && app.disabled(tr.queuedNextItem()))
   app.nextTo(tr.queuedItem(number: "2", state: tr.queuedPending())).tap(tr.queuedCancel()); await app.idle()
+  expect(inputFor(owner).queueCurrent == 1)
   expect(inputFor(owner).queueEdit == 1 && inputFor(owner).queueEditDraft == "B_EDIT")
   app.tap("Other source"); await app.idle(); app.type("OTHER", into: tr.draftPlaceholder())
   app.tap("Other source"); await app.idle(); app.tap(tr.queuedEditSave()); await app.idle()
+  expect(inputFor(owner).queueCurrent == 1)
   expect(inputFor(owner).waiting == ["A", "B_EDIT"] && inputFor(owner).draft == "DRAFT" && sent.isEmpty())
   var failed = inputFor(owner); failed.queueFailed = true; failed.queueError = "503"; saveInput(failed); await app.idle()
   app.nextTo(tr.queuedItem(number: "2", state: tr.queuedPending())).tap(tr.queuedMoveUp()); await app.idle()
