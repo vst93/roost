@@ -108,6 +108,8 @@
   "queuedClearKeepingHead": "保留正在查询或发送的队首，仅清空后续回复。",
   "queuedClearHint": "清空后可撤销；不会发送任何回复。",
   "queuedCleared": "已清空 {count} 条，可撤销",
+  "queuedRemoved": "已撤回原第 {number} 条，可撤销",
+  "queuedUndoRemove": "撤销第 {number} 条撤回",
   "queuedUndoClear": "撤销清空",
   "queuedExpand": "查看全文",
   "queuedCollapse": "收起全文",

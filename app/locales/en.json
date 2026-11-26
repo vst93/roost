@@ -108,6 +108,8 @@
   "queuedClearKeepingHead": "The active first message stays. Only the messages after it will be cleared.",
   "queuedClearHint": "You can undo this clear. Nothing will be sent.",
   "queuedCleared": "Cleared {count} messages · undo available",
+  "queuedRemoved": "Removed message {number} · undo available",
+  "queuedUndoRemove": "Undo remove #{number}",
   "queuedUndoClear": "Undo clear",
   "queuedExpand": "Full message",
   "queuedCollapse": "Close preview",

@@ -401,6 +401,9 @@ async fn checkStop(connection: Connection, target: SessionTarget) throws -> bool
 // Conversation state outlives the pane's loading branch. Nothing is persisted
 // to disk; a different source, address or credential gets an independent slot.
 struct ClearedQueue {
+  single: bool = false
+  position: int = 0
+  originalPosition: int = 0
   items: [string] = []
   keepHead: bool = false
   current: int = 0
@@ -513,8 +516,9 @@ component ConversationOperation(owner: SessionTarget) {
       if queued {
         next.queueClearProposal.keepHead = false
         next.queueUndo.keepHead = false
+        if next.queueUndo.single && next.queueUndo.position > 0 { next.queueUndo.position = next.queueUndo.position - 1 }
         next.waiting = queue.drop(next.waiting)
-          next.queueCurrent = queue.afterRemoval(next.queueCurrent, 0, next.waiting.count())
+        next.queueCurrent = queue.afterRemoval(next.queueCurrent, 0, next.waiting.count())
         next.queuePreview = next.queuePreview - 1
         if next.queueEdit > 0 { next.queueEdit = next.queueEdit - 1 }
         if next.queueTakeBack > 0 { next.queueTakeBack = next.queueTakeBack - 1 }
@@ -841,16 +845,35 @@ component Composer(target: SessionTarget) {
     var next = inputFor(owner)
     let saved = next.queueUndo
     if next.queueClearConfirm || saved.items.isEmpty() { return }
-    let kept = if !next.waiting.isEmpty() && (saved.keepHead || (next.sending && next.queued)) { 1 } else { 0 }
-    next.waiting = next.waiting.slice(0, kept) + saved.items + next.waiting.slice(kept, next.waiting.count())
-    next.queueCurrent = if saved.current + kept < 0 { 0 } else { saved.current + kept }
-    next.queuePreview = if saved.preview >= 0 { saved.preview + kept } else { -1 }
-    next.queueEdit = if saved.edit >= 0 { saved.edit + kept } else { -1 }
-    next.queueEditDraft = saved.editDraft
-    if kept == 0 {
-      next.queueFailed = saved.failed
-      next.queueError = saved.error
-      next.queueErrorExpanded = saved.errorExpanded
+    if saved.single {
+      // A new edit must be saved/cancelled before restoring a removed buffer.
+      if saved.edit >= 0 && next.queueEdit >= 0 { return }
+      let locked = next.sending && next.queued
+      let position = queue.restorePosition(saved.position, next.waiting.count(), locked)
+      next.waiting = next.waiting.slice(0, position) + saved.items + next.waiting.slice(position, next.waiting.count())
+      next.queueCurrent = position
+      if next.queuePreview >= position { next.queuePreview = next.queuePreview + 1 }
+      if next.queueEdit >= position { next.queueEdit = next.queueEdit + 1 }
+      if next.queueTakeBack >= position { next.queueTakeBack = next.queueTakeBack + 1 }
+      if saved.preview >= 0 { next.queuePreview = position }
+      if saved.edit >= 0 { next.queueEdit = position; next.queueEditDraft = saved.editDraft }
+      if position == 0 && !locked {
+        next.queueFailed = saved.failed
+        next.queueError = saved.error
+        next.queueErrorExpanded = saved.errorExpanded
+      }
+    } else {
+      let kept = if !next.waiting.isEmpty() && (saved.keepHead || (next.sending && next.queued)) { 1 } else { 0 }
+      next.waiting = next.waiting.slice(0, kept) + saved.items + next.waiting.slice(kept, next.waiting.count())
+      next.queueCurrent = if saved.current + kept < 0 { 0 } else { saved.current + kept }
+      next.queuePreview = if saved.preview >= 0 { saved.preview + kept } else { -1 }
+      next.queueEdit = if saved.edit >= 0 { saved.edit + kept } else { -1 }
+      next.queueEditDraft = saved.editDraft
+      if kept == 0 {
+        next.queueFailed = saved.failed
+        next.queueError = saved.error
+        next.queueErrorExpanded = saved.errorExpanded
+      }
     }
     next.queueUndo = ClearedQueue()
     next.queueManual = true
@@ -859,10 +882,21 @@ component Composer(target: SessionTarget) {
     queueRequests += 1
   }
 
-  fn cancelWaiting(index: int) {
+  fn cancelWaiting(index: int, undoable: bool) {
     var next = inputFor(owner)
     let locked = next.sending && next.queued
-    if next.queueClearConfirm || index < 0 || (locked && index == 0) { return }
+    if next.queueClearConfirm || index < 0 || index >= next.waiting.count() || (locked && index == 0) { return }
+    if undoable {
+      next.queueUndo = ClearedQueue(single: true, items: [next.waiting[index]], position: index, originalPosition: index,
+        preview: if next.queuePreview == index { 0 } else { -1 },
+        edit: if next.queueEdit == index { 0 } else { -1 },
+        editDraft: if next.queueEdit == index { next.queueEditDraft } else { "" },
+        failed: index == 0 && next.queueFailed,
+        error: if index == 0 { next.queueError } else { "" },
+        errorExpanded: index == 0 && next.queueErrorExpanded)
+    } else if next.queueUndo.single && index < next.queueUndo.position {
+      next.queueUndo.position = next.queueUndo.position - 1
+    }
     if index == 0 { next.queueUndo.keepHead = false }
     if next.queueTakeBack == index { next.queueTakeBack = -1 }
     else if next.queueTakeBack > index { next.queueTakeBack = next.queueTakeBack - 1 }
@@ -881,6 +915,10 @@ component Composer(target: SessionTarget) {
     var next = inputFor(owner)
     let locked = next.sending && next.queued
     if next.queueClearConfirm || !queue.canMove(next.waiting.count(), index, destination, locked) { return }
+    if next.queueUndo.single {
+      if index < next.queueUndo.position && destination >= next.queueUndo.position { next.queueUndo.position = next.queueUndo.position - 1 }
+      else if index >= next.queueUndo.position && destination < next.queueUndo.position { next.queueUndo.position = next.queueUndo.position + 1 }
+    }
     next.waiting = queue.movePending(next.waiting, index, destination, locked)
     next.queueCurrent = queue.movedIndex(next.queueCurrent, index, destination)
     next.queuePreview = queue.movedIndex(next.queuePreview, index, destination)
@@ -910,7 +948,7 @@ component Composer(target: SessionTarget) {
     if !next.draft.isEmpty() { next.savedDrafts = next.savedDrafts + [next.draft] }
     next.draft = next.waiting[index]
     saveInput(next)
-    cancelWaiting(index)
+    cancelWaiting(index, false)
     queueRequests += 1
   }
 
@@ -1130,7 +1168,7 @@ component Composer(target: SessionTarget) {
               }
             } else {
             if input.queueError.isEmpty() || sending {
-            Text(if !input.queueUndo.items.isEmpty() { tr.queuedCleared(count: "{input.queueUndo.items.count()}") } else if sending { status } else { tr.queuedHeader(count: "{waiting.count()}") }) {
+            Text(if !input.queueUndo.items.isEmpty() { if input.queueUndo.single { tr.queuedRemoved(number: "{input.queueUndo.originalPosition + 1}") } else { tr.queuedCleared(count: "{input.queueUndo.items.count()}") } } else if sending { status } else { tr.queuedHeader(count: "{waiting.count()}") }) {
               // Constrain intrinsic width before the wrapping row measures it.
               width: 120
               grow: 1
@@ -1152,11 +1190,13 @@ component Composer(target: SessionTarget) {
             }
             }
             if !input.queueUndo.items.isEmpty() {
-              icons.GlyphLabel(icons.refresh, tr.queuedUndoClear()) {
+              icons.GlyphLabel(icons.refresh, if input.queueUndo.single { tr.queuedUndoRemove(number: "{input.queueUndo.originalPosition + 1}") } else { tr.queuedUndoClear() }) {
+                disabled: input.queueUndo.single && input.queueUndo.edit >= 0 && input.queueEdit >= 0
                 hit: theme.hitMin(); tint: theme.palette.text2; textTint: theme.palette.text
                 on press { undoClear() }
               }
-            } else {
+            }
+            if !waiting.isEmpty() {
             icons.GlyphLabel(icons.close, tr.queuedClear()) {
               hit: theme.hitMin()
               tint: theme.palette.text2
@@ -1250,7 +1290,7 @@ component Composer(target: SessionTarget) {
                     disabled: i == 0 && sending && input.queued
                     tint: theme.palette.text2
                     textTint: theme.palette.text
-                    on press { cancelWaiting(i) }
+                    on press { cancelWaiting(i, true) }
                   }
                 }
                 if input.queueEdit < 0 {

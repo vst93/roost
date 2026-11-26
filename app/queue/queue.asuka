@@ -138,6 +138,14 @@ pub fn busyRefusal(message: string) -> bool {
   return m.contains("a turn is already running")
 }
 
+// Restore a removed item among surviving messages, never before a locked head.
+pub fn restorePosition(position: int, count: int, locked: bool) -> int {
+  let minimum = if locked && count > 0 { 1 } else { 0 }
+  if position < minimum { return minimum }
+  if position > count { return count }
+  return position
+}
+
 // ---- tests ----
 
 test "a blank line is not a message" {
