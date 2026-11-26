@@ -1,0 +1,72 @@
+package app
+
+import (
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/vst93/roost/internal/i18n"
+)
+
+// TestShots writes the window at a few sizes and themes, which is how the
+// layout is reviewed without a GPU: the tester draws the same frames the window
+// does. Set ROOST_SHOTS to a directory to keep them.
+func TestShots(t *testing.T) {
+	dir := os.Getenv("ROOST_SHOTS")
+	if dir == "" {
+		t.Skip("set ROOST_SHOTS to write the screenshots")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name   string
+		w, h   int
+		dark   bool
+		lang   i18n.Lang
+		open   bool
+		settle time.Duration
+	}{
+		{"wide-dark", 1240, 820, true, i18n.EN, true, 300 * time.Millisecond},
+		{"wide-light", 1240, 820, false, i18n.EN, true, 300 * time.Millisecond},
+		{"wide-dark-zh", 1240, 820, true, i18n.ZH, true, 300 * time.Millisecond},
+		{"narrow-dark", 640, 820, true, i18n.EN, true, 300 * time.Millisecond},
+	}
+	for _, c := range cases {
+		a := newTest(t)
+		i18n.Set(c.lang)
+		a.pal = Dark()
+		if !c.dark {
+			a.pal = Light()
+		}
+		a.theme = a.pal.Theme(c.dark)
+		a.md.Theme = a.markdownTheme()
+		waitSessions(t, a)
+		if c.open {
+			g := a.groups()
+			a.open(g[0].Rows[0].Session.Key())
+			deadline := time.Now().Add(3 * time.Second)
+			for time.Now().Before(deadline) && a.loading {
+				time.Sleep(5 * time.Millisecond)
+			}
+		}
+		tt := ui.NewTester(a.View, c.w, c.h)
+		tt.Frame()
+		tt.Advance(c.settle)
+		tt.Frame()
+		f, err := os.Create(filepath.Join(dir, c.name+".png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := png.Encode(f, tt.Image()); err != nil {
+			f.Close()
+			t.Fatal(err)
+		}
+		f.Close()
+		t.Logf("%s: %d texts", c.name, len(tt.Texts()))
+	}
+}

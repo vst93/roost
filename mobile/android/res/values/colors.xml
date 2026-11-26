@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- The theme's status amber (app/theme.go), so the icon belongs to the app. -->
-    <color name="ic_launcher_background">#D9A441</color>
-</resources>

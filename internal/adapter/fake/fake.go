@@ -1,0 +1,385 @@
+// Package fake is an adapter with no runtime behind it: a fixed set of
+// sessions, transcripts that stream in on a timer, and requests that appear
+// when asked.
+//
+// It exists for two reasons. It lets the window be built and looked at before
+// a real Hermes or herdr is reachable, and it is the fixture the view tests
+// drive, so the interface's rules are checked without a network.
+package fake
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/core"
+)
+
+// World is a fake source's state.
+type World struct {
+	mu       sync.Mutex
+	sessions []core.Session
+	events   map[string][]core.Event
+	asks     []core.Ask
+	nextID   int
+	// source is the roost source this world answers as. It is set, never
+	// assumed: two fake worlds in one window must not share a source id, or a
+	// notice from one would land on the other's session.
+	source core.SourceID
+	// Stream makes Send answer with a reply that arrives in pieces, as a real
+	// model does, so the view's streaming path is exercised.
+	Stream bool
+	emit   func(core.Notice)
+}
+
+// New builds the demo world: a few sessions in every status, one of them with
+// a tool call and a long body, one waiting on an approval.
+func New() *World {
+	w := &World{events: map[string][]core.Event{}, Stream: true, source: "demo"}
+	now := time.Now()
+	mk := func(id, title string, st core.Status, agent string, mins int) {
+		w.sessions = append(w.sessions, core.Session{
+			ID:       id,
+			Source:   w.source,
+			Title:    title,
+			Status:   st,
+			Agent:    agent,
+			Cwd:      "/home/dev/apps/" + id,
+			Model:    "claude-sonnet-4.5",
+			Updated:  now.Add(-time.Duration(mins) * time.Minute),
+			Messages: 4 + mins,
+			Writable: true,
+			Pending:  0,
+		})
+	}
+	mk("s1", "Fix the flaky upload test", core.StatusBlocked, "claude", 2)
+	mk("s2", "Refactor the auth middleware", core.StatusWorking, "codex", 6)
+	mk("s3", "Why is the build 40s slower?", core.StatusWorking, "pi", 11)
+	mk("s4", "Add dark mode to the settings page", core.StatusDone, "claude", 47)
+	mk("s5", "Migrate the queue to SQLite", core.StatusDone, "codex", 190)
+	mk("s6", "Investigate the memory leak", core.StatusIdle, "pi", 1440)
+
+	w.sessions[0].Pending = 1
+	w.asks = append(w.asks, core.Ask{
+		ID: "a1", Source: w.source, Session: "s1", Kind: core.AskApproval,
+		Title: "Run the upload test suite?",
+		Body:  "This runs `go test ./internal/upload -run TestFlaky -count=10`, which writes to the staging bucket.",
+		Options: []core.AskOpt{
+			{Value: "once", Label: "Run once"},
+			{Value: "session", Label: "Allow for this session", Danger: true},
+			{Value: "deny", Label: "Don't run it"},
+		},
+		At: now.Add(-2 * time.Minute),
+	})
+
+	w.events["s1"] = []core.Event{
+		{ID: "s1e1", Kind: core.EventMessage, Role: core.RoleUser, At: now.Add(-40 * time.Minute),
+			Text: "The upload test fails about one run in five. Can you find out why?"},
+		{ID: "s1e2", Kind: core.EventMessage, Role: core.RoleAssistant, At: now.Add(-39 * time.Minute),
+			Text: "I'll start by reading the test and the code it exercises.\n\nTwo candidates come to mind: a goroutine that outlives the test, and a shared temp directory between parallel subtests."},
+		{ID: "s1e3", Kind: core.EventTool, Role: core.RoleTool, At: now.Add(-38 * time.Minute),
+			Tool: "Read", Title: "internal/upload/upload_test.go", Text: "package upload_test\n\nfunc TestFlaky(t *testing.T) {\n\tt.Parallel()\n\tdir := t.TempDir()\n\t…\n}", Truncated: true},
+		{ID: "s1e4", Kind: core.EventTool, Role: core.RoleTool, At: now.Add(-37 * time.Minute),
+			Tool: "Grep", Title: "t.TempDir() in the upload package", Text: "internal/upload/upload_test.go:14\ninternal/upload/queue_test.go:31"},
+		{ID: "s1e5", Kind: core.EventMessage, Role: core.RoleAssistant, At: now.Add(-30 * time.Minute),
+			Text: "Found it. `TestFlaky` calls `t.Parallel()` and then shares one `httptest.Server` between subtests, so whichever subtest closes it first makes the others fail.\n\n```go\n// before\nsrv := httptest.NewServer(h)\ndefer srv.Close()\n\n// after: one server per subtest\nt.Run(name, func(t *testing.T) {\n\tt.Parallel()\n\tsrv := httptest.NewServer(h)\n\tt.Cleanup(srv.Close)\n})\n```\n\nBefore I apply it, I want to run the suite ten times to confirm the failure rate."},
+	}
+	w.events["s2"] = []core.Event{
+		{ID: "s2e1", Kind: core.EventMessage, Role: core.RoleUser, At: now.Add(-70 * time.Minute),
+			Text: "Split the auth middleware into a token check and a session check, and keep the public API the same."},
+		{ID: "s2e2", Kind: core.EventMessage, Role: core.RoleAssistant, At: now.Add(-12 * time.Minute), Streaming: true,
+			Text: "I'm restructuring `internal/auth` now. The plan:\n\n1. `token.go` verifies the signature and expiry, returning a `Principal`.\n2. `session.go` looks the principal up in the store and enforces revocation.\n3. `middleware.go` chains them, so the handler still sees one `*User`.\n\nSo far `token.go` compiles and its tests pass."},
+	}
+	for _, id := range []string{"s3", "s4", "s5", "s6"} {
+		w.events[id] = []core.Event{
+			{ID: id + "e1", Kind: core.EventMessage, Role: core.RoleUser, At: now.Add(-90 * time.Minute),
+				Text: "Summarize where we got to."},
+			{ID: id + "e2", Kind: core.EventMessage, Role: core.RoleAssistant, At: now.Add(-89 * time.Minute),
+				Text: "Here is the state of the work, and what I would do next.\n\n- The change is in place and tested.\n- Two follow-ups remain: a migration note, and a benchmark."},
+		}
+	}
+	return w
+}
+
+// SetSource names the roost source this world answers as.
+func (w *World) SetSource(id core.SourceID) {
+	w.mu.Lock()
+	w.source = id
+	w.mu.Unlock()
+}
+
+// Source is the fake's source id.
+func (w *World) Source() core.SourceID {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.source
+}
+
+// Caps is everything Hermes can do, which is what the demo imitates.
+func (w *World) Caps() core.Cap {
+	return core.CapList | core.CapRead | core.CapWatch | core.CapSend |
+		core.CapInterrupt | core.CapApprove | core.CapClarify | core.CapSearch |
+		core.CapNew | core.CapExpand
+}
+
+func (w *World) List(ctx context.Context) ([]core.Session, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := make([]core.Session, len(w.sessions))
+	copy(out, w.sessions)
+	return out, nil
+}
+
+func (w *World) Transcript(ctx context.Context, sessionID string, limit int) ([]core.Event, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	ev, ok := w.events[sessionID]
+	if !ok {
+		return nil, &adapter.NoSession{ID: sessionID}
+	}
+	out := make([]core.Event, len(ev))
+	copy(out, ev)
+	return out, nil
+}
+
+func (w *World) Pending() []core.Ask {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := make([]core.Ask, len(w.asks))
+	copy(out, w.asks)
+	for i := range out {
+		out[i].Source = w.source
+	}
+	return out
+}
+
+func (w *World) Send(ctx context.Context, req core.SendRequest) error {
+	w.mu.Lock()
+	if _, ok := w.events[req.Session]; !ok {
+		w.mu.Unlock()
+		return &adapter.NoSession{ID: req.Session}
+	}
+	w.nextID++
+	uid := fmt.Sprintf("%se-u%d", req.Session, w.nextID)
+	rid := fmt.Sprintf("%se-r%d", req.Session, w.nextID)
+	w.events[req.Session] = append(w.events[req.Session],
+		core.Event{ID: uid, Kind: core.EventMessage, Role: core.RoleUser, Text: req.Text, At: time.Now()},
+		core.Event{ID: rid, Kind: core.EventMessage, Role: core.RoleAssistant, Streaming: true, At: time.Now()},
+	)
+	for i := range w.sessions {
+		if w.sessions[i].ID == req.Session {
+			w.sessions[i].Status = core.StatusWorking
+			w.sessions[i].Updated = time.Now()
+		}
+	}
+	emit := w.emit
+	src := w.source
+	w.mu.Unlock()
+
+	reply := "I've noted that. Here is what I would do next:\n\n1. Reproduce it once.\n2. Fix the shared state.\n3. Run the suite ten times.\n\n```sh\ngo test ./internal/upload -count=10\n```"
+	if !w.Stream || emit == nil {
+		w.finish(req.Session, rid, reply)
+		return nil
+	}
+	go func() {
+		for i := 0; i < len(reply); i += 24 {
+			end := min(i+24, len(reply))
+			time.Sleep(40 * time.Millisecond)
+			w.mu.Lock()
+			ev := w.events[req.Session]
+			for j := range ev {
+				if ev[j].ID == rid {
+					ev[j].Text = reply[:end]
+				}
+			}
+			partial := ev[len(ev)-1]
+			w.mu.Unlock()
+			emit(core.Notice{Source: src, Session: req.Session, Event: &partial})
+		}
+		w.finish(req.Session, rid, reply)
+	}()
+	return nil
+}
+
+func (w *World) finish(session, id, text string) {
+	w.mu.Lock()
+	ev := w.events[session]
+	for j := range ev {
+		if ev[j].ID == id {
+			ev[j].Text = text
+			ev[j].Streaming = false
+		}
+	}
+	var done core.Event
+	for j := range ev {
+		if ev[j].ID == id {
+			done = ev[j]
+		}
+	}
+	for i := range w.sessions {
+		if w.sessions[i].ID == session {
+			w.sessions[i].Status = core.StatusDone
+		}
+	}
+	emit := w.emit
+	src := w.source
+	w.mu.Unlock()
+	if emit != nil {
+		emit(core.Notice{Source: src, Session: session, Event: &done, Status: core.StatusDone})
+	}
+}
+
+func (w *World) Interrupt(ctx context.Context, sessionID string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for i := range w.sessions {
+		if w.sessions[i].ID == sessionID {
+			w.sessions[i].Status = core.StatusIdle
+			return nil
+		}
+	}
+	return &adapter.NoSession{ID: sessionID}
+}
+
+func (w *World) Answer(ctx context.Context, key core.AskKey, choice string, answers map[string]string, secret string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for i, a := range w.asks {
+		if a.ID != key.ID {
+			continue
+		}
+		w.asks = append(w.asks[:i], w.asks[i+1:]...)
+		src := w.source
+		for j := range w.sessions {
+			if w.sessions[j].ID == a.Session {
+				w.sessions[j].Pending = 0
+				if choice == "deny" {
+					w.sessions[j].Status = core.StatusIdle
+				} else {
+					w.sessions[j].Status = core.StatusWorking
+				}
+			}
+		}
+		if w.emit != nil {
+			w.emit(core.Notice{Source: src, Session: a.Session, AskDone: a.ID})
+		}
+		return nil
+	}
+	return adapter.NoAsk
+}
+
+func (w *World) Search(ctx context.Context, query string, limit int) ([]core.SearchHit, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var out []core.SearchHit
+	for id, evs := range w.events {
+		for _, e := range evs {
+			if containsFold(e.Text, query) || containsFold(e.Title, query) {
+				out = append(out, core.SearchHit{Session: id, Event: e.ID, Snippet: snippet(e.Text, query)})
+				if limit > 0 && len(out) >= limit {
+					return out, nil
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+func (w *World) Expand(ctx context.Context, sessionID, eventID string) (string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, e := range w.events[sessionID] {
+		if e.ID == eventID {
+			return e.Text + "\n\n… (the rest of the file, which the runtime had trimmed)", nil
+		}
+	}
+	return "", &adapter.NoSession{ID: eventID}
+}
+
+// Watch makes the demo emit an occasional status change, so the window shows
+// live updates without a runtime.
+func (w *World) Watch(ctx context.Context, emit func(core.Notice)) error {
+	w.mu.Lock()
+	w.emit = emit
+	w.mu.Unlock()
+	t := time.NewTicker(20 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+			w.mu.Lock()
+			i := w.nextID % len(w.sessions)
+			w.nextID++
+			s := w.sessions[i]
+			src := w.source
+			w.mu.Unlock()
+			emit(core.Notice{Source: src, Session: s.ID, Status: s.Status})
+		}
+	}
+}
+
+func (w *World) Close() error { return nil }
+
+func containsFold(hay, needle string) bool {
+	if needle == "" {
+		return false
+	}
+	h, n := []rune(lower(hay)), []rune(lower(needle))
+	for i := 0; i+len(n) <= len(h); i++ {
+		ok := true
+		for j := range n {
+			if h[i+j] != n[j] {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
+}
+
+func lower(s string) string {
+	r := []rune(s)
+	for i, c := range r {
+		if c >= 'A' && c <= 'Z' {
+			r[i] = c + 32
+		}
+	}
+	return string(r)
+}
+
+func snippet(text, query string) string {
+	i := indexFold(text, query)
+	if i < 0 {
+		return text
+	}
+	start := max(0, i-40)
+	end := min(len(text), i+len(query)+40)
+	s := text[start:end]
+	if start > 0 {
+		s = "…" + s
+	}
+	if end < len(text) {
+		s += "…"
+	}
+	return s
+}
+
+func indexFold(text, query string) int {
+	h, n := lower(text), lower(query)
+	if n == "" {
+		return -1
+	}
+	for i := 0; i+len(n) <= len(h); i++ {
+		if h[i:i+len(n)] == n {
+			return i
+		}
+	}
+	return -1
+}

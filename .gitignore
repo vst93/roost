@@ -2,22 +2,24 @@
 /dist/
 /build/
 /bin/
+/roost
+/roost-e2e
 *.exe
 *.aab
 *.ipa
 *.app
+*.dmg
+*.tar.gz
 
 # Go
 *.test
 *.out
 vendor/
 
-# Asuka
-asuka/<digest>/
+# mygo
 .generated/
-
-# Flat release assets (scripts/release-assets.sh) — packed from dist/, never committed
-/release/
+mygo/
+*.mygo/
 
 # Editors / OS
 .DS_Store
@@ -30,16 +32,9 @@ Thumbs.db
 *.sock
 *.log
 
-# Asuka build output
-/app/dist/
+# Screenshots from the review run
+/shots/
 
-# pi runtime files
-.pi-lock
+# pi runtime
 .pi/
-
-# Python bytecode (scripts/verify-dist.py, scripts/icns.py)
-__pycache__/
-*.pyc
-
-# Node (scripts/web-smoke.mjs installs playwright locally; CI does the same)
-node_modules/
+.pi-lock

@@ -1,0 +1,148 @@
+// Package store keeps what the person configured and what they typed, between
+// runs.
+//
+// Two kinds of thing live here, and they are kept apart on purpose:
+//
+//   - Settings: sources, appearance, language. A JSON file in the app's data
+//     directory, written whole and atomically, so a crash mid-write leaves the
+//     old file rather than half of a new one.
+//   - Secrets: tokens and passwords. The system keychain through mygo.Secrets,
+//     never a file, and never in a log.
+//   - Local state: drafts, queues, scroll positions, per source. In memory for
+//     the run, and the drafts and queues persisted so a reply being typed when
+//     the window closes is not lost.
+package store
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/vst93/roost/internal/core"
+)
+
+// Settings is the whole configuration file.
+type Settings struct {
+	Sources []core.Source `json:"sources"`
+	// Theme is "system", "dark" or "light".
+	Theme string `json:"theme"`
+	// Lang is "en" or "zh-Hans"; empty follows the system.
+	Lang string `json:"lang"`
+	// Notify turns desktop notifications on for blocked sessions.
+	Notify bool `json:"notify"`
+	// Active is the source chosen last, so the window opens where it was.
+	Active core.SourceID `json:"active,omitempty"`
+}
+
+// Defaults is the configuration a fresh install starts from: roost is dark
+// unless the person asks otherwise, which is the look the interface is drawn
+// for.
+func Defaults() Settings {
+	return Settings{Theme: "dark", Notify: true}
+}
+
+// File is the settings file, with the write safety a settings file needs.
+type File struct {
+	mu   sync.Mutex
+	path string
+	cur  Settings
+	// err is the last read failure, kept so a corrupt file is never silently
+	// overwritten by the next save.
+	err error
+}
+
+// Open reads the settings file at dir/settings.json. A missing file is not an
+// error: it yields the defaults. A corrupt file is an error, and the caller is
+// expected to tell the person rather than overwrite what they wrote.
+func Open(dir string) (*File, error) {
+	f := &File{path: filepath.Join(dir, "settings.json"), cur: Defaults()}
+	data, err := os.ReadFile(f.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return f, nil
+	}
+	if err != nil {
+		f.err = err
+		return f, err
+	}
+	var s Settings
+	if err := json.Unmarshal(data, &s); err != nil {
+		f.err = err
+		return f, err
+	}
+	if s.Theme == "" {
+		s.Theme = "dark"
+	}
+	f.cur = s
+	return f, nil
+}
+
+// Path is where the file lives, for the settings screen to show.
+func (f *File) Path() string { return f.path }
+
+// Err reports the read failure, if the file could not be read or parsed.
+func (f *File) Err() error { return f.err }
+
+// Get returns a copy of the current settings.
+func (f *File) Get() Settings {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s := f.cur
+	s.Sources = append([]core.Source(nil), f.cur.Sources...)
+	return s
+}
+
+// Save writes the settings atomically: a temporary file in the same directory,
+// then a rename. It refuses to write when the file it read was corrupt, so a
+// typo in a hand-edited file is never destroyed by the app's next save.
+func (f *File) Save(s Settings) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	if err := os.MkdirAll(filepath.Dir(f.path), 0o700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(f.path), "settings-*.json")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	defer os.Remove(name)
+	if _, err := tmp.Write(append(data, '\n')); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(name, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(name, f.path); err != nil {
+		return err
+	}
+	f.cur = s
+	return nil
+}
+
+// Set replaces the settings in memory and on disk.
+func (f *File) Set(s Settings) error { return f.Save(s) }
+
+// Update changes the settings with fn and saves them.
+func (f *File) Update(fn func(*Settings)) error {
+	s := f.Get()
+	fn(&s)
+	return f.Save(s)
+}

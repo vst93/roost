@@ -1,0 +1,124 @@
+// Package adapter defines the contract every connection implements, and the
+// errors that tell a caller what went wrong.
+//
+// An adapter is one configured source talking to one runtime. It is the only
+// layer that knows a runtime's protocol: the app and the hub above it see
+// sessions, events and asks, never HTTP paths or JSON-RPC method names.
+//
+// The write surface is split into optional interfaces, so a read-only adapter
+// is not forced to grow methods that can only return "unsupported", and a
+// caller asks for what it needs instead of guessing from a capability set.
+package adapter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/vst93/roost/internal/core"
+)
+
+// Adapter is the read surface every connection has.
+type Adapter interface {
+	// Caps reports what this connection can do, after it has connected.
+	Caps() core.Cap
+	// List returns the sessions the source knows about.
+	List(ctx context.Context) ([]core.Session, error)
+	// Transcript returns a session's events. limit <= 0 means "as many as the
+	// source will give in one page".
+	Transcript(ctx context.Context, sessionID string, limit int) ([]core.Event, error)
+	// Close releases the connection. It is safe to call twice.
+	Close() error
+}
+
+// Sender can take a reply.
+type Sender interface {
+	Send(ctx context.Context, req core.SendRequest) error
+}
+
+// Watcher pushes changes instead of being polled.
+type Watcher interface {
+	// Watch calls emit for every notice until ctx is done or the connection
+	// fails. It returns the failure, which the caller shows verbatim.
+	Watch(ctx context.Context, emit func(core.Notice)) error
+}
+
+// Interrupter stops the turn a session is running.
+type Interrupter interface {
+	Interrupt(ctx context.Context, sessionID string) error
+}
+
+// Approver answers what an agent is blocked on.
+type Approver interface {
+	// Pending lists the unanswered requests, oldest first.
+	Pending() []core.Ask
+	// Answer answers one: a choice's value for an approval, a question id to
+	// text map for a clarify, or the single value for a secret.
+	Answer(ctx context.Context, key core.AskKey, choice string, answers map[string]string, secret string) error
+}
+
+// Searcher finds text in a source's transcripts.
+type Searcher interface {
+	Search(ctx context.Context, query string, limit int) ([]core.SearchHit, error)
+}
+
+// Expander fetches the whole body of a truncated tool result.
+type Expander interface {
+	Expand(ctx context.Context, sessionID, eventID string) (string, error)
+}
+
+// NoSession means the id is not there: a pane that closed, a rollout that
+// never existed, an upstream 404. Callers answer 404, not 502, because
+// nothing is broken.
+type NoSession struct {
+	ID  string
+	Err error
+}
+
+func (e *NoSession) Error() string {
+	if e.Err != nil {
+		return fmt.Sprintf("no session %q: %v", e.ID, e.Err)
+	}
+	return fmt.Sprintf("no session %q", e.ID)
+}
+
+func (e *NoSession) Unwrap() error { return e.Err }
+
+// NoAsk means the request id is not pending: answered already, timed out, or
+// never existed.
+var NoAsk = errors.New("no pending request")
+
+// Unavailable means the runtime is not reachable, or refused us. The message is
+// what the person reads, so it names the address and says how to start the
+// service rather than "connection failed".
+type Unavailable struct {
+	Addr string
+	Err  error
+}
+
+func (e *Unavailable) Error() string {
+	if e.Addr == "" {
+		return e.Err.Error()
+	}
+	return fmt.Sprintf("%s: %v", e.Addr, e.Err)
+}
+
+func (e *Unavailable) Unwrap() error { return e.Err }
+
+// Unsupported means the adapter cannot do what was asked. It is a fact about
+// the connection, not a failure of the runtime.
+type Unsupported struct{ What string }
+
+func (e *Unsupported) Error() string { return "unsupported: " + e.What }
+
+// IsUnsupported reports whether err is an Unsupported.
+func IsUnsupported(err error) bool {
+	var u *Unsupported
+	return errors.As(err, &u)
+}
+
+// IsNoSession reports whether err is a NoSession.
+func IsNoSession(err error) bool {
+	var n *NoSession
+	return errors.As(err, &n)
+}

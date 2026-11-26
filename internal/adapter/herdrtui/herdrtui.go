@@ -1,0 +1,520 @@
+// Package herdrtui connects roost to an already-running herdr TUI, over its own
+// socket.
+//
+// It never starts herdr, never creates a workspace, never focuses a pane. It
+// reads what a pane shows and types into the pane the person chose, which is
+// exactly the "the terminal is still there" half of roost: the conversation is
+// read as a chat, and the real terminal is one click away.
+package herdrtui
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/core"
+)
+
+// The wire protocol, measured on herdr 0.9.5:
+//
+//	request   {"id":"r0","method":"agent.list","params":{}}\n
+//	response  {"id":"r0","result":{…}}\n
+//	error     {"id":"r0","error":{"code":"…","message":"…"}}\n
+//
+// One JSON object per line, no envelope, and the id must be a string. The
+// server closes the socket after answering a request/response method, so the
+// client keeps a small pool and replaces what the server closed.
+
+// DefaultTimeout bounds one request.
+const DefaultTimeout = 30 * time.Second
+
+// maxFrame bounds one response line: an `agent.read` of 200 lines is tens of
+// KB, so 16 MB is "never, unless something is wrong".
+const maxFrame = 16 << 20
+
+// Config is one herdr TUI connection.
+type Config struct {
+	// Socket is the path to herdr's socket. Empty discovers it.
+	Socket string
+	// SourceID is the roost source this connection belongs to.
+	SourceID core.SourceID
+}
+
+// Adapter is a herdr TUI connection.
+type Adapter struct {
+	cfg    Config
+	socket string
+	pool   *pool
+	mu     sync.Mutex
+	closed bool
+}
+
+// New builds the connection. It does not dial.
+func New(cfg Config) *Adapter {
+	a := &Adapter{cfg: cfg, socket: cfg.Socket}
+	if a.socket == "" {
+		a.socket = Discover()
+	}
+	return a
+}
+
+// Caps is what a herdr TUI can do: read a pane, type into it, and interrupt by
+// sending the key the program itself listens for. There is no approval: a pane
+// is a screen, not a protocol.
+func (a *Adapter) Caps() core.Cap {
+	return core.CapList | core.CapRead | core.CapSend | core.CapInterrupt | core.CapKeys | core.CapTerminal
+}
+
+// Close releases the connections.
+func (a *Adapter) Close() error {
+	a.mu.Lock()
+	a.closed = true
+	a.mu.Unlock()
+	if a.pool != nil {
+		a.pool.close()
+	}
+	return nil
+}
+
+// Discover finds herdr's socket the way herdr's own tools do, first match wins:
+//
+//  1. $HERDR_SOCKET_PATH
+//  2. $HERDR_SOCKET
+//  3. $HERDR_SESSION=<name> → <config>/herdr/sessions/<name>/herdr.sock
+//  4. <config>/herdr/herdr.sock
+//
+// <config> is $XDG_CONFIG_HOME, %APPDATA% on Windows, else ~/.config.
+func Discover() string {
+	for _, k := range []string{"HERDR_SOCKET_PATH", "HERDR_SOCKET"} {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
+	}
+	dir := configDir()
+	if name := strings.TrimSpace(os.Getenv("HERDR_SESSION")); name != "" {
+		return filepath.Join(dir, "herdr", "sessions", name, "herdr.sock")
+	}
+	return filepath.Join(dir, "herdr", "herdr.sock")
+}
+
+func configDir() string {
+	if v := os.Getenv("XDG_CONFIG_HOME"); v != "" {
+		return v
+	}
+	if runtime.GOOS == "windows" {
+		if v := os.Getenv("APPDATA"); v != "" {
+			return v
+		}
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "."
+	}
+	return filepath.Join(home, ".config")
+}
+
+// rpcError is a JSON-RPC error frame: the server answered, and the answer was
+// "no". It is distinct from a transport failure, because the caller must not
+// retry it.
+type rpcError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *rpcError) Error() string {
+	if e == nil {
+		return "herdr: rpc error"
+	}
+	return fmt.Sprintf("herdr: %s: %s", e.Code, e.Message)
+}
+
+// errUnavailable is "the socket is not there, or it closed".
+var errUnavailable = errors.New("herdr: the runtime is not reachable")
+
+// pool keeps a few connections, each with one reader, since the server closes a
+// connection after answering a request.
+type pool struct {
+	path string
+	mu   sync.Mutex
+	idle []*conn
+	next int64
+}
+
+func newPool(path string) *pool { return &pool{path: path} }
+
+func (p *pool) close() {
+	p.mu.Lock()
+	idle := p.idle
+	p.idle = nil
+	p.mu.Unlock()
+	for _, c := range idle {
+		c.close()
+	}
+}
+
+type conn struct {
+	net.Conn
+	rd  *bufio.Reader
+	id  int64
+	mu  sync.Mutex
+	bad bool
+}
+
+func (p *pool) get(ctx context.Context) (*conn, bool, error) {
+	p.mu.Lock()
+	for len(p.idle) > 0 {
+		c := p.idle[len(p.idle)-1]
+		p.idle = p.idle[:len(p.idle)-1]
+		p.mu.Unlock()
+		return c, true, nil
+	}
+	p.mu.Unlock()
+	d := net.Dialer{Timeout: 10 * time.Second}
+	nc, err := d.DialContext(ctx, "unix", p.path)
+	if err != nil {
+		return nil, false, &adapter.Unavailable{Addr: p.path, Err: err}
+	}
+	return &conn{Conn: nc, rd: bufio.NewReaderSize(nc, 64<<10)}, false, nil
+}
+
+func (p *pool) put(c *conn) {
+	if c.bad {
+		c.close()
+		return
+	}
+	p.mu.Lock()
+	if len(p.idle) < 4 {
+		p.idle = append(p.idle, c)
+		p.mu.Unlock()
+		return
+	}
+	p.mu.Unlock()
+	c.close()
+}
+
+func (c *conn) close() { _ = c.Conn.Close() }
+
+// call sends one request and reads its answer.
+//
+// A connection taken from the pool may have been closed by the server since it
+// was last used (herdr closes a socket after answering), so a write that fails
+// on a pooled connection is retried once on a fresh one. The retry is safe
+// because the failure happened before the request reached the server: a request
+// that was written is never sent twice, which matters for `send-keys`.
+func (p *pool) call(ctx context.Context, method string, params any, out any) error {
+	c, reused, err := p.get(ctx)
+	if err != nil {
+		return err
+	}
+	err = p.callOn(ctx, c, method, params, out)
+	if err != nil && reused && isWriteFailure(err) {
+		c2, _, err2 := p.get(ctx)
+		if err2 != nil {
+			return err2
+		}
+		return p.callOn(ctx, c2, method, params, out)
+	}
+	return err
+}
+
+// isWriteFailure reports whether the failure happened before the request
+// reached the server, which is the only case a retry cannot duplicate.
+func isWriteFailure(err error) bool {
+	var u *adapter.Unavailable
+	if !errors.As(err, &u) {
+		return false
+	}
+	return errors.Is(u.Err, io.ErrClosedPipe) || errors.Is(u.Err, syscall.EPIPE) ||
+		errors.Is(u.Err, syscall.ECONNRESET)
+}
+
+func (p *pool) callOn(ctx context.Context, c *conn, method string, params any, out any) error {
+	p.mu.Lock()
+	p.next++
+	id := fmt.Sprintf("r%d", p.next)
+	p.mu.Unlock()
+
+	body, err := json.Marshal(map[string]any{"id": id, "method": method, "params": params})
+	if err != nil {
+		p.put(c)
+		return err
+	}
+	if dl, ok := ctx.Deadline(); ok {
+		_ = c.SetDeadline(dl)
+	} else {
+		_ = c.SetDeadline(time.Now().Add(DefaultTimeout))
+	}
+	if _, err := c.Write(append(body, '\n')); err != nil {
+		c.bad = true
+		p.put(c)
+		return &adapter.Unavailable{Addr: p.path, Err: err}
+	}
+	line, err := readLine(c.rd)
+	if err != nil {
+		c.bad = true
+		p.put(c)
+		if errors.Is(err, io.EOF) {
+			return &adapter.Unavailable{Addr: p.path, Err: errUnavailable}
+		}
+		return &adapter.Unavailable{Addr: p.path, Err: err}
+	}
+	var frame struct {
+		ID     string          `json:"id"`
+		Result json.RawMessage `json:"result"`
+		Error  *rpcError       `json:"error"`
+	}
+	if err := json.Unmarshal(line, &frame); err != nil {
+		c.bad = true
+		p.put(c)
+		return fmt.Errorf("herdr: unreadable answer to %s: %w", method, err)
+	}
+	if frame.Error != nil {
+		// The server answered, so the connection is fine.
+		p.put(c)
+		return frame.Error
+	}
+	if out != nil && len(frame.Result) > 0 {
+		if err := json.Unmarshal(frame.Result, out); err != nil {
+			p.put(c)
+			return fmt.Errorf("herdr: %s answer: %w", method, err)
+		}
+	}
+	p.put(c)
+	return nil
+}
+
+func readLine(rd *bufio.Reader) ([]byte, error) {
+	var buf []byte
+	for {
+		chunk, err := rd.ReadSlice('\n')
+		buf = append(buf, chunk...)
+		if len(buf) > maxFrame {
+			return nil, fmt.Errorf("herdr: answer longer than %d bytes", maxFrame)
+		}
+		if err == nil {
+			return buf, nil
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		if errors.Is(err, io.EOF) && len(buf) > 0 {
+			return buf, nil
+		}
+		return nil, err
+	}
+}
+
+func (a *Adapter) rpc() (*pool, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed {
+		return nil, &adapter.Unavailable{Err: errors.New("connection closed")}
+	}
+	if a.socket == "" {
+		return nil, &adapter.Unavailable{Err: fmt.Errorf("no herdr socket: set HERDR_SOCKET_PATH, or start herdr")}
+	}
+	if a.pool == nil {
+		a.pool = newPool(a.socket)
+	}
+	return a.pool, nil
+}
+
+// agentEntry is one element of `agent.list`.
+type agentEntry struct {
+	Agent        string     `json:"agent"`
+	AgentSession sessionRef `json:"agent_session"`
+	AgentStatus  string     `json:"agent_status"`
+	Cwd          string     `json:"cwd"`
+	Foreground   string     `json:"foreground_cwd"`
+	PaneID       string     `json:"pane_id"`
+	WorkspaceID  string     `json:"workspace_id"`
+	Focused      bool       `json:"focused"`
+	Title        string     `json:"title"`
+}
+
+type sessionRef struct {
+	Agent  string `json:"agent"`
+	Kind   string `json:"kind"`
+	Source string `json:"source"`
+	Value  string `json:"value"`
+}
+
+// List implements adapter.Adapter: one session per agent in a pane.
+func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
+	p, err := a.rpc()
+	if err != nil {
+		return nil, err
+	}
+	var res struct {
+		Agents []agentEntry `json:"agents"`
+	}
+	if err := p.call(ctx, "agent.list", struct{}{}, &res); err != nil {
+		return nil, err
+	}
+	out := make([]core.Session, 0, len(res.Agents))
+	for _, e := range res.Agents {
+		if e.PaneID == "" {
+			continue
+		}
+		s := core.Session{
+			ID:       e.PaneID,
+			Source:   a.cfg.SourceID,
+			Title:    e.Title,
+			Status:   statusOf(e.AgentStatus),
+			Cwd:      e.Cwd,
+			Agent:    e.Agent,
+			Runtime:  "tui",
+			Writable: true,
+			Updated:  time.Now(),
+		}
+		if s.Title == "" {
+			s.Title = firstLine(e.Foreground, 60)
+		}
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// statusOf maps herdr's four states, and refuses to guess at anything else.
+// herdr's own vocabulary is idle / working / blocked / unknown; roost keeps
+// them as they are rather than inventing a "done" the runtime never said.
+func statusOf(s string) core.Status {
+	switch s {
+	case "working":
+		return core.StatusWorking
+	case "blocked":
+		return core.StatusBlocked
+	case "idle":
+		return core.StatusIdle
+	}
+	return core.StatusUnknown
+}
+
+// Transcript implements adapter.Adapter: the pane's screen, as one event that
+// says it is the screen rather than the conversation.
+//
+// A pane is a screen, not a log: there is no message history to read from it.
+// The agent's own session file, when herdr names one, is where a real
+// transcript would come from, and that is what a later adapter reads; until
+// then the honest answer is "this is what the terminal shows".
+func (a *Adapter) Transcript(ctx context.Context, paneID string, limit int) ([]core.Event, error) {
+	text, err := a.readPane(ctx, paneID, 400)
+	if err != nil {
+		return nil, err
+	}
+	text = strings.TrimRight(text, "\n")
+	if strings.TrimSpace(text) == "" {
+		return nil, nil
+	}
+	return []core.Event{{
+		ID:   "pane-" + paneID,
+		Kind: core.EventNotice,
+		Role: core.RoleSystem,
+		Text: text,
+		At:   time.Now(),
+	}}, nil
+}
+
+// readPane reads what a pane shows.
+func (a *Adapter) readPane(ctx context.Context, paneID string, lines int) (string, error) {
+	p, err := a.rpc()
+	if err != nil {
+		return "", err
+	}
+	var res struct {
+		Text  string `json:"text"`
+		Lines []string `json:"lines"`
+		Type  string `json:"type"`
+	}
+	params := map[string]any{"pane_id": paneID, "lines": lines}
+	if err := p.call(ctx, "agent.read", params, &res); err != nil {
+		return "", err
+	}
+	if res.Text != "" {
+		return res.Text, nil
+	}
+	return strings.Join(res.Lines, "\n"), nil
+}
+
+// Send implements adapter.Sender: type the text into the pane, then press
+// Enter, through the runtime's own prompt call so a half-typed line is never
+// left behind.
+func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
+	p, err := a.rpc()
+	if err != nil {
+		return err
+	}
+	params := map[string]any{"pane_id": req.Session, "text": req.Text}
+	if err := p.call(ctx, "agent.prompt", params, nil); err != nil {
+		// A pane whose program has no turn to start (a shell prompt, a TUI
+		// picker) refuses a prompt; typing the line and its Enter is the same
+		// act from the person's side, and it is what the terminal would do.
+		return a.sendKeys(ctx, req.Session, req.Text, "Enter")
+	}
+	return nil
+}
+
+// sendKeys types text and named keys into a pane.
+func (a *Adapter) sendKeys(ctx context.Context, paneID, text string, keys ...string) error {
+	p, err := a.rpc()
+	if err != nil {
+		return err
+	}
+	params := map[string]any{"pane_id": paneID}
+	if text != "" {
+		params["text"] = text
+	}
+	if len(keys) > 0 {
+		params["keys"] = keys
+	}
+	return p.call(ctx, "pane.send_input", params, nil)
+}
+
+// Interrupt implements adapter.Interrupter: the key the agent itself listens
+// for, sent to the pane that runs it.
+func (a *Adapter) Interrupt(ctx context.Context, paneID string) error {
+	if err := a.sendKeys(ctx, paneID, "", "ctrl+c"); err != nil {
+		return a.sendKeys(ctx, paneID, "", "Escape")
+	}
+	return nil
+}
+
+// Keys types a keystroke into a pane, which is the write half of "the terminal
+// is still there".
+func (a *Adapter) Keys(ctx context.Context, paneID string, keys ...string) error {
+	return a.sendKeys(ctx, paneID, "", keys...)
+}
+
+func firstLine(s string, max int) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	r := []rune(strings.TrimSpace(s))
+	if len(r) > max {
+		return string(r[:max]) + "…"
+	}
+	return string(r)
+}
+
+// socketExists reports whether the socket is there, for the settings screen's
+// hint when it is not.
+func socketExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+var _ = exec.Command

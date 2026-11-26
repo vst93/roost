@@ -1,188 +1,330 @@
-// Package i18n is roost's copy table (UI contract §2.5).
+// Package i18n holds roost's own messages, in English and in Chinese.
 //
-// Every word a person reads comes from here: the views take a key, not a
-// literal, and the two catalogs below hold the two languages. The point is not
-// translation for its own sake — it is that "what does this screen say?" is one
-// file to read, and "is anything still hardcoded?" is one test to run
-// (app/i18n_test.go parses the view layer's AST and fails on a literal).
-//
-// # Shape
-//
-//	keys.go   the key set, as typed constants (KeySend, KeyHubURLLabel, …)
-//	en.go     the English words, one line per key
-//	zh.go     the Chinese words, one line per key
-//
-// A key is a symbol rather than an English sentence so that the same English
-// word can be two keys with two different translations ("Done" the button vs
-// "Done" the session group), and so that rewording one screen cannot silently
-// reword another.
-//
-// # Fallback
-//
-// A key missing from the Chinese table reads as English at run time rather than
-// as a blank label or as "hubURLLabel" on a real screen. That is the right
-// behaviour for a person and the wrong one for a build, so TestCatalogsAgree
-// fails if the two tables ever disagree in either direction, and
-// TestCatalogVerbsAgree fails if a `%d`/`%s` is dropped in translation (a
-// dropped verb prints "%!d(MISSING)" on a real screen).
-//
-// # Current locale
-//
-// The locale is a window-level fact, like the theme: it comes from the settings
-// file (`ui.language`, written by the settings panel's picker) or, on a first
-// run, from the environment ($LC_ALL, $LC_MESSAGES, $LANG — POSIX order). The
-// window applies it before building its tree and rebuilds when it changes, so
-// Current is a package variable for the same reason app/theme.go's palette is:
-// the whole tree reads it while it builds.
+// It is a plain map rather than a generated catalog so that the view package
+// stays free of any framework: the window sets the language once at startup and
+// every pure function above reads it. A message that is missing falls back to
+// English and then to its key, so a new key never shows as a blank line.
 package i18n
 
 import (
 	"fmt"
-	"os"
-	"sort"
-	"strings"
+	"sync/atomic"
 )
 
-// Locale is one of the catalogs roost ships.
-type Locale string
+// Lang is a language roost speaks.
+type Lang string
 
 const (
-	// ZH is 简体中文.
-	ZH Locale = "zh"
-	// EN is English, and the fallback: every key exists here.
-	EN Locale = "en"
+	// EN is English, the source language.
+	EN Lang = "en"
+	// ZH is Simplified Chinese.
+	ZH Lang = "zh-Hans"
 )
 
-// locales is the picker's order: the two catalogs, the fallback first.
-var locales = []Locale{EN, ZH}
+var current atomic.Value
 
-// Locales returns the locales roost ships, in picker order.
-func Locales() []Locale { return append([]Locale(nil), locales...) }
+func init() { current.Store(EN) }
 
-// localeFor normalizes a tag: "zh", "zh-CN", "zh_CN.UTF-8" are all ZH; anything
-// else is EN. It is the same rule for a settings value and for $LANG, because
-// both are a person's spelling of a language and neither is validated input.
-func localeFor(tag string) Locale {
-	tag = strings.ToLower(strings.TrimSpace(tag))
-	if tag == "" {
-		return EN
-	}
-	// "zh_CN.UTF-8" → "zh"; "zh-hans-cn" → "zh". The language subtag is the part
-	// before the first separator, and that is all roost distinguishes.
-	if i := strings.IndexAny(tag, "_-.@"); i >= 0 {
-		tag = tag[:i]
-	}
-	if tag == "zh" {
-		return ZH
-	}
-	return EN
-}
-
-// FromEnv is the locale the environment asks for, in POSIX precedence: LC_ALL
-// beats LC_MESSAGES beats LANG. An unset or "C"/"POSIX" value is EN.
-func FromEnv() Locale {
-	for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
-		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
-			return localeFor(v)
-		}
-	}
-	return EN
-}
-
-// Resolve is the locale a window opens with: the saved preference when it names
-// one of roost's catalogs, else the environment's. A settings file is not
-// validated input, so an unknown word falls through to the environment instead
-// of to a third catalog that does not exist.
-func Resolve(saved string) Locale {
-	if l, ok := Parse(saved); ok {
-		return l
-	}
-	return FromEnv()
-}
-
-// Parse reads a settings value: "zh"/"en" (any case, any region) is that
-// catalog; anything else is "no preference" (false).
-func Parse(raw string) (Locale, bool) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return "", false
-	}
-	// The language subtag, before any region or encoding: "zh-CN" → "zh".
-	tag := strings.ToLower(raw)
-	if i := strings.IndexAny(tag, "_-.@"); i >= 0 {
-		tag = tag[:i]
-	}
-	switch tag {
-	case string(ZH):
-		return ZH, true
-	case string(EN):
-		return EN, true
-	}
-	// A language roost does not ship is "no preference", not "English": the
-	// environment still gets to answer, and it may well say zh.
-	return "", false
-}
-
-// current is the locale of the window being built.
-var current = EN
-
-// Current is the locale the window is being built in.
-func Current() Locale { return current }
-
-// SetCurrent switches the window's language. The caller rebuilds its tree: the
-// words were read while it built, so a switch is a re-render, not a repaint.
-func SetCurrent(l Locale) {
-	if _, ok := catalog(l); !ok {
+// Set chooses the language. It is safe to call from any goroutine.
+func Set(l Lang) {
+	if l != ZH {
 		l = EN
 	}
-	current = l
+	current.Store(l)
 }
 
-// T is the lookup in a named locale: the English fallback first, then the key
-// itself. Returning the key rather than "" is deliberate — a typo at a call site
-// is then visible on screen instead of silently blank.
-func T(l Locale, key Key) string {
-	cat, ok := catalog(l)
+// Get returns the language in use.
+func Get() Lang {
+	l, _ := current.Load().(Lang)
+	if l == "" {
+		return EN
+	}
+	return l
+}
+
+// S says the message of key in the current language.
+func S(key string) string {
+	lang := Get()
+	if m, ok := messages[lang]; ok {
+		if v, ok := m[key]; ok {
+			return v
+		}
+	}
+	if v, ok := messages[EN][key]; ok {
+		return v
+	}
+	return key
+}
+
+// N says a message that carries a count. A message with a "one" form uses it
+// when n is 1; otherwise it is formatted with n.
+func N(key string, n int) string {
+	lang := Get()
+	table := messages[lang]
+	if table == nil {
+		table = messages[EN]
+	}
+	if n == 1 {
+		if v, ok := table[key+".one"]; ok {
+			return v
+		}
+	}
+	v, ok := table[key]
 	if !ok {
-		cat = catalogEN
+		if v, ok = messages[EN][key]; !ok {
+			return fmt.Sprintf("%s(%d)", key, n)
+		}
 	}
-	if v, ok := cat[key]; ok && v != "" {
-		return v
-	}
-	if v, ok := catalogEN[key]; ok && v != "" {
-		return v
-	}
-	return string(key)
+	return fmt.Sprintf(v, n)
 }
 
-// S is T in the current locale.
-func S(key Key) string { return T(current, key) }
-
-// Tf is T for a key with format verbs: "%d sessions". Every catalog's version of
-// a key carries the same verbs, and TestCatalogVerbsAgree checks that.
-func Tf(l Locale, key Key, args ...any) string { return fmt.Sprintf(T(l, key), args...) }
-
-// Sf is Tf in the current locale.
-func Sf(key Key, args ...any) string { return Tf(current, key, args...) }
-
-// Keys returns every key in the English catalog, sorted. The authoritative key
-// set is keys.go's AllKeys, and TestCatalogsAgree checks that the three agree.
-func Keys() []string {
-	out := make([]string, 0, len(catalogEN))
-	for k := range catalogEN {
-		out = append(out, string(k))
-	}
-	sort.Strings(out)
-	return out
+var messages = map[Lang]map[string]string{
+	EN: en,
+	ZH: zh,
 }
 
-// catalog is the table for a locale, and false for one roost does not ship.
-func catalog(l Locale) (map[Key]string, bool) {
-	switch l {
-	case EN:
-		return catalogEN, true
-	case ZH:
-		return catalogZH, true
-	}
-	return nil, false
+var en = map[string]string{
+	// Sections
+	"bucket.needsYou": "Needs you",
+	"bucket.working":  "Working",
+	"bucket.done":     "Done",
+
+	// Sessions
+	"session.untitled":     "Untitled session",
+	"session.messages":     "%d msgs",
+	"session.pending":      "%d waiting",
+	"session.pending.one":  "1 waiting",
+	"session.empty":        "No sessions yet",
+	"session.emptyHint":    "Connect a source to see its sessions here.",
+	"session.noneSelected": "Choose a session",
+	"session.noneHint":     "Pick one from the sidebar to read it, and to answer what is waiting.",
+
+	// Time
+	"time.now":     "now",
+	"time.minutes": "%dm",
+	"time.hours":   "%dh",
+	"time.days":    "%dd",
+
+	// Roles and events
+	"role.you":       "You",
+	"role.agent":     "Agent",
+	"role.system":    "System",
+	"event.tool":     "Tool",
+	"event.thinking": "Thinking",
+	"event.error":    "Error",
+	"event.notice":   "Notice",
+	"event.expand":   "Show more",
+	"event.collapse": "Show less",
+	"event.copy":     "Copy",
+
+	// Composer
+	"composer.placeholder": "Reply to the agent…",
+	"composer.readonly":    "This connection is read-only",
+	"composer.answerFirst": "Answer what is waiting first",
+	"composer.send":        "Send",
+	"composer.stop":        "Stop",
+	"composer.hint":        "Enter to send · Shift+Enter for a new line",
+
+	// Asks
+	"ask.title":     "Waiting on you",
+	"ask.approval":  "Approval needed",
+	"ask.clarify":   "Question",
+	"ask.secret":    "Input needed",
+	"ask.answer":    "Answer",
+	"ask.cancel":    "Dismiss",
+	"ask.secretHint": "This is not echoed back into the transcript.",
+
+	// Capabilities
+	"cap.read":    "read",
+	"cap.send":    "reply",
+	"cap.approve": "approve",
+	"cap.stop":    "stop",
+	"cap.search":  "search",
+	"cap.missing": "no",
+
+	// Header and actions
+	"header.refresh":  "Refresh",
+	"header.settings": "Settings",
+	"header.search":   "Search",
+	"header.new":      "New session",
+	"header.more":     "More",
+	"action.retry":    "Retry",
+	"action.dismiss":  "Dismiss",
+	"action.copy":     "Copy",
+	"action.copyText": "Copy text",
+	"action.terminal": "Open terminal",
+	"action.markRead": "Mark as read",
+
+	// Settings
+	"settings.title":       "Settings",
+	"settings.sources":     "Sources",
+	"settings.appearance":  "Appearance",
+	"settings.language":    "Language",
+	"settings.addSource":   "Add source",
+	"settings.editSource":  "Edit source",
+	"settings.name":        "Name",
+	"settings.kind":        "Kind",
+	"settings.addr":        "Address",
+	"settings.token":       "Token",
+	"settings.user":        "Username",
+	"settings.pass":        "Password",
+	"settings.test":        "Test connection",
+	"settings.testing":     "Testing…",
+	"settings.save":        "Save",
+	"settings.cancel":      "Cancel",
+	"settings.delete":      "Remove",
+	"settings.done":        "Done",
+	"settings.theme":       "Theme",
+	"settings.themeSystem": "System",
+	"settings.themeDark":   "Dark",
+	"settings.themeLight":  "Light",
+	"settings.density":     "Density",
+	"settings.noSources":   "No sources yet. Add your Hermes or herdr to begin.",
+	"settings.caps":        "This connection can",
+	"settings.readonly":    "Read-only",
+	"settings.notifications": "Notifications when an agent needs you",
+	"settings.addrHint":    "https://hermes.example.com, or a socket path for a local runtime",
+	"settings.tokenHint":   "Stored in the system keychain, never in a file",
+
+	// Connection states
+	"conn.connected":   "Connected",
+	"conn.connecting":  "Connecting…",
+	"conn.offline":     "Offline",
+	"conn.error":       "Connection failed",
+	"conn.hint":        "roost does not start or manage agents. Start the service yourself, then retry.",
+	"conn.retry":       "Retry",
+	"conn.demo":        "Demo data",
+	"conn.demoHint":    "This is a preview with sample sessions. Add a source in Settings to use your own.",
+
+	// Errors
+	"error.title":     "Something went wrong",
+	"error.dismiss":   "Dismiss",
+	"error.offline":   "The runtime is not reachable.",
+	"error.unauth":    "The runtime refused these credentials.",
+	"error.notFound":  "That session is gone.",
+	"error.copy":      "Copy error",
+
+	// Search
+	"search.placeholder": "Search this transcript",
+	"search.none":        "No matches",
+	"search.count":       "%d of %d",
+	"search.all":         "All sources",
+	"search.noResults":   "Nothing matched.",
+}
+
+var zh = map[string]string{
+	"bucket.needsYou": "等你处理",
+	"bucket.working":  "进行中",
+	"bucket.done":     "已完成",
+
+	"session.untitled":     "未命名会话",
+	"session.messages":     "%d 条",
+	"session.pending":      "%d 项待处理",
+	"session.pending.one":  "1 项待处理",
+	"session.empty":        "还没有会话",
+	"session.emptyHint":    "在设置里添加一个来源，它的会话就会出现在这里。",
+	"session.noneSelected": "选择一个会话",
+	"session.noneHint":     "从左侧挑一个，读它的记录，回答它等你回答的问题。",
+
+	"time.now":     "刚刚",
+	"time.minutes": "%d 分钟",
+	"time.hours":   "%d 小时",
+	"time.days":    "%d 天",
+
+	"role.you":       "你",
+	"role.agent":     "Agent",
+	"role.system":    "系统",
+	"event.tool":     "工具",
+	"event.thinking": "思考",
+	"event.error":    "错误",
+	"event.notice":   "提示",
+	"event.expand":   "展开",
+	"event.collapse": "收起",
+	"event.copy":     "复制",
+
+	"composer.placeholder": "回复 agent…",
+	"composer.readonly":    "这个连接是只读的",
+	"composer.answerFirst": "先回答等你处理的问题",
+	"composer.send":        "发送",
+	"composer.stop":        "停止",
+	"composer.hint":        "Enter 发送 · Shift+Enter 换行",
+
+	"ask.title":      "等你处理",
+	"ask.approval":   "需要批准",
+	"ask.clarify":    "需要回答",
+	"ask.secret":     "需要输入",
+	"ask.answer":     "回答",
+	"ask.cancel":     "先不管",
+	"ask.secretHint": "这段内容不会写回会话记录。",
+
+	"cap.read":    "读取",
+	"cap.send":    "回复",
+	"cap.approve": "批准",
+	"cap.stop":    "停止",
+	"cap.search":  "搜索",
+	"cap.missing": "缺少",
+
+	"header.refresh":  "刷新",
+	"header.settings": "设置",
+	"header.search":   "搜索",
+	"header.new":      "新会话",
+	"header.more":     "更多",
+	"action.retry":    "重试",
+	"action.dismiss":  "忽略",
+	"action.copy":     "复制",
+	"action.copyText": "复制文本",
+	"action.terminal": "打开终端",
+	"action.markRead": "标记已读",
+
+	"settings.title":       "设置",
+	"settings.sources":     "来源",
+	"settings.appearance":  "外观",
+	"settings.language":    "语言",
+	"settings.addSource":   "添加来源",
+	"settings.editSource":  "编辑来源",
+	"settings.name":        "名称",
+	"settings.kind":        "类型",
+	"settings.addr":        "地址",
+	"settings.token":       "令牌",
+	"settings.user":        "用户名",
+	"settings.pass":        "密码",
+	"settings.test":        "测试连接",
+	"settings.testing":     "测试中…",
+	"settings.save":        "保存",
+	"settings.cancel":      "取消",
+	"settings.delete":      "移除",
+	"settings.done":        "完成",
+	"settings.theme":       "主题",
+	"settings.themeSystem": "跟随系统",
+	"settings.themeDark":   "深色",
+	"settings.themeLight":  "浅色",
+	"settings.density":     "密度",
+	"settings.noSources":   "还没有来源。添加你的 Hermes 或 herdr 就能开始。",
+	"settings.caps":        "这个连接可以",
+	"settings.readonly":    "只读",
+	"settings.notifications": "agent 需要你时通知我",
+	"settings.addrHint":    "https://hermes.example.com，本地运行时填 socket 路径",
+	"settings.tokenHint":   "保存在系统钥匙串里，不写进文件",
+
+	"conn.connected":  "已连接",
+	"conn.connecting": "连接中…",
+	"conn.offline":    "离线",
+	"conn.error":      "连接失败",
+	"conn.hint":       "roost 不启动也不管理 agent。请自己启动服务后重试。",
+	"conn.retry":      "重试",
+	"conn.demo":       "演示数据",
+	"conn.demoHint":   "这是带示例会话的预览。在设置里添加来源就能用你自己的。",
+
+	"error.title":    "出错了",
+	"error.dismiss":  "知道了",
+	"error.offline":  "连不上这个运行时。",
+	"error.unauth":   "运行时拒绝了这个凭据。",
+	"error.notFound": "这个会话已经不在了。",
+	"error.copy":     "复制错误",
+
+	"search.placeholder": "在正文里搜索",
+	"search.none":        "没有匹配",
+	"search.count":       "第 %d / %d",
+	"search.all":         "所有来源",
+	"search.noResults":   "没有匹配的内容。",
 }

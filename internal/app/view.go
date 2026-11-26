@@ -1,0 +1,647 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+
+	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/view"
+)
+
+// View is the window's whole interface, rebuilt from the state on every frame.
+func (a *App) View(c *ui.Context) {
+	defer a.syncAskDrafts()
+	c.SetTheme(a.theme)
+	a.shortcuts(c)
+	c.Root().Background(a.pal.Bg)
+
+	if a.screen == ScreenSettings {
+		a.settingsView(c)
+		a.toastLayer(c)
+		return
+	}
+	// The layout is a function of the room the window has, read from the frame
+	// being built rather than from the window object: that is what lets the
+	// same view be tested at several sizes without a window at all.
+	if wide(c) {
+		a.splitView(c)
+	} else {
+		a.narrowView(c)
+	}
+	a.toastLayer(c)
+}
+
+// narrowWidth is where the sidebar stops fitting beside the transcript.
+const narrowWidth = 880
+
+// wide reports whether the window has room for the sidebar next to the chat.
+func wide(c *ui.Context) bool {
+	w, _ := c.Size()
+	return w >= narrowWidth
+}
+
+// splitView is the desktop layout: sidebar, transcript, composer.
+func (a *App) splitView(c *ui.Context) {
+	bar := c.TitleBar()
+	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
+		a.sidebar(c, bar)
+		ui.Box(c).Width(1).Background(a.pal.Hairline).FillHeight()
+		ui.Column(c).Grow(1).FillHeight().Children(func() {
+			a.header(c, bar)
+			a.transcriptView(c)
+			a.composerView(c)
+		})
+	})
+}
+
+// narrowView is the phone-and-small-window layout: one pane at a time.
+func (a *App) narrowView(c *ui.Context) {
+	bar := c.TitleBar()
+	ui.Column(c).Fill().Children(func() {
+		if !a.hasSel {
+			a.sidebar(c, bar)
+			return
+		}
+		a.header(c, bar)
+		a.transcriptView(c)
+		a.composerView(c)
+	})
+}
+
+// sidebar draws the three sections and the footer.
+func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
+	ui.Column(c).Width(a.sidebarWidth).FillHeight().
+		Background(a.pal.Panel).
+		Padding(0, 0, 0, 0).
+		Children(func() {
+			// The traffic lights sit over the sidebar's top on macOS, so its
+			// first content starts below them.
+			top := bar.Bottom
+			if top < 10 {
+				top = 10
+			}
+			ui.Row(c).Height(top + 44).Padding(top, 12, 0, 12).DragWindow().
+				AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "roost").FontSize(14).Bold().TextColor(a.pal.Text)
+					ui.Spacer(c)
+					if a.anyAsk() > 0 {
+						ui.Badge(c, fmt.Sprint(a.anyAsk())).Background(a.pal.Blocked).TextColor(a.pal.Bg)
+					}
+				})
+			items := a.sidebarItems()
+			ui.List(c, nil, len(items)).Grow(1).Rows(func(r ui.ListRow) {
+				// One row per section header, then its sessions, so a single
+				// virtual list holds the whole sidebar.
+				a.sidebarRow(c, r, items)
+			})
+			a.sidebarFooter(c)
+		})
+}
+
+// sidebarRows flattens the groups into the rows the list shows.
+type sidebarItem struct {
+	header bool
+	group  view.Group
+	row    view.Row
+}
+
+func (a *App) sidebarItems() []sidebarItem {
+	var out []sidebarItem
+	for _, g := range a.groups() {
+		if len(g.Rows) == 0 {
+			continue
+		}
+		out = append(out, sidebarItem{header: true, group: g})
+		for _, r := range g.Rows {
+			out = append(out, sidebarItem{row: r, group: g})
+		}
+	}
+	return out
+}
+
+func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem) {
+	if r.Index >= len(items) {
+		return
+	}
+	it := items[r.Index]
+	if it.header {
+		ui.Row(c).Padding(12, 14, 6, 14).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, it.group.Title).FontSize(11).Bold().TextColor(a.pal.Text3)
+			ui.Text(c, fmt.Sprint(len(it.group.Rows))).FontSize(11).TextColor(a.pal.Text3)
+		})
+		return
+	}
+	a.sessionRow(c, r, it.row)
+}
+
+// sessionRow is one session: title, metadata, status dot, and the local hints.
+func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
+	sel := a.hasSel && a.selected == row.Session.Key()
+	bg := a.pal.Panel
+	if r.Hovered() && !sel {
+		bg = a.pal.Hover
+	}
+	if sel {
+		bg = a.pal.Selected
+	}
+	ui.Row(c).Padding(0).Gap(0).Children(func() {
+		// The accent bar occupies its width in every state, so choosing a row
+		// never shifts its text by two points.
+		barColor := a.pal.Panel
+		if sel {
+			barColor = a.pal.Text
+		}
+		ui.Box(c).Width(2).FillHeight().Background(barColor)
+		ui.Column(c).Grow(1).Padding(9, 12, 9, 10).Gap(3).Background(bg).
+			Radius(0).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, row.Title).FontSize(13.5).TextColor(a.pal.Text).
+						MaxWidth(a.sidebarWidth - 70)
+					ui.Spacer(c)
+					a.statusDot(c, row)
+				})
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, row.Meta).FontSize(11).TextColor(a.pal.Text3)
+					if row.Draft {
+						ui.Text(c, "✎").FontSize(11).TextColor(a.pal.Text2)
+					}
+					if row.Queued > 0 {
+						ui.Text(c, fmt.Sprintf("⇢%d", row.Queued)).FontSize(11).TextColor(a.pal.Working)
+					}
+					if row.Failed {
+						ui.Text(c, "!").FontSize(11).Bold().TextColor(a.pal.Blocked)
+					}
+				})
+			})
+	}).OnClick(func() { a.open(row.Session.Key()) })
+}
+
+// statusDot is the six-point circle that says what a session is doing.
+func (a *App) statusDot(c *ui.Context, row view.Row) {
+	if row.Pending > 0 {
+		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, view.PendingLine(row.Pending)).FontSize(10.5).TextColor(a.pal.Blocked)
+			ui.Box(c).Size(6, 6).Radius(3).Background(a.pal.Blocked)
+		})
+		return
+	}
+	col := a.pal.DotColor(int(row.Dot))
+	ui.Box(c).Size(6, 6).Radius(3).Background(col)
+}
+
+// sidebarFooter holds the settings entry and the connection state.
+func (a *App) sidebarFooter(c *ui.Context) {
+	ui.Column(c).Padding(8, 10, 10, 10).Gap(2).Children(func() {
+		ui.Box(c).Height(1).Background(a.pal.Hairline).Margin(0, 0, 6, 0)
+		row := func(label string, fn func()) {
+			e := ui.Row(c).Padding(6, 8).Radius(6).Gap(8).AlignItems(ui.Center)
+			if e.Hovered() {
+				e.Background(a.pal.Hover)
+			}
+			e.Children(func() {
+				ui.Text(c, label).FontSize(12.5).TextColor(a.pal.Text2)
+			})
+			if e.Clicked() {
+				fn()
+			}
+		}
+		row("⚙  "+S("header.settings"), func() {
+			a.openSettings()
+		})
+		a.connectionLine(c)
+	})
+}
+
+// connectionLine says, in one short line, whether the sources are reachable.
+func (a *App) connectionLine(c *ui.Context) {
+	conns := a.client.Conns()
+	if len(conns) == 0 {
+		return
+	}
+	var errs []string
+	for _, conn := range conns {
+		if conn.Err != nil {
+			errs = append(errs, conn.Source.Name)
+		}
+	}
+	if len(errs) > 0 {
+		ui.Row(c).Padding(6, 8).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Size(6, 6).Radius(3).Background(a.pal.Blocked)
+			ui.Text(c, S("conn.offline")+" · "+strings.Join(errs, ", ")).FontSize(11).TextColor(a.pal.Blocked)
+		})
+	}
+}
+
+// header is the session's title bar: title, source, status, actions.
+func (a *App) header(c *ui.Context, bar ui.TitleBar) {
+	s, ok := a.session()
+	ui.Row(c).Height(52).Padding(0, 18).Gap(10).AlignItems(ui.Center).
+		BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).
+		DragWindow().Children(func() {
+			if !wide(c) {
+				if ui.Button(c, "‹").Label(S("header.back")).Width(30).Clicked() {
+					a.hasSel = false
+					a.refresh()
+				}
+			}
+			if ok {
+				ui.Column(c).Gap(1).Children(func() {
+					ui.Text(c, view.Title(s)).FontSize(15).Bold().TextColor(a.pal.Text).
+						MaxWidth(520)
+					meta := s.Cwd
+					if meta == "" {
+						meta = view.SourceLabel(a.sourceOf(s.Source))
+					}
+					ui.Text(c, meta).FontSize(11).TextColor(a.pal.Text3)
+				})
+			} else {
+				ui.Text(c, S("session.noneSelected")).FontSize(15).Bold().TextColor(a.pal.Text)
+			}
+			ui.Spacer(c)
+			if ok {
+				caps := a.capsOf(a.selected)
+				if caps.Has(core.CapSearch) {
+					if ui.Button(c, "⌕").Label(S("header.search")).Width(30).Clicked() {
+						a.searching = !a.searching
+					}
+				}
+				if ui.Button(c, "⟳").Label(S("header.refresh")).Width(30).Clicked() {
+					go func() { _ = a.client.Refresh(a.ctx, a.selected.Source) }()
+				}
+			}
+		})
+}
+
+// sourceOf finds a source's configuration.
+func (a *App) sourceOf(id core.SourceID) core.Source {
+	for _, s := range a.settings.Get().Sources {
+		if s.ID == id {
+			return s
+		}
+	}
+	if id == "demo" {
+		return core.Source{ID: "demo", Name: S("conn.demo")}
+	}
+	return core.Source{ID: id, Name: string(id)}
+}
+
+// transcriptView is the scrolling list of events.
+func (a *App) transcriptView(c *ui.Context) {
+	evs := a.transcript
+	a.list.Key = func(i int) any {
+		if i < len(evs) {
+			return evs[i].ID
+		}
+		return i
+	}
+	a.list.FollowEnd = a.following
+	a.list.FollowAnimation = &ui.Smooth
+
+	ui.Column(c).Grow(1).FillHeight().Children(func() {
+		if a.searching {
+			a.searchBar(c)
+		}
+		if a.loading {
+			ui.Row(c).Grow(1).Center().Children(func() {
+				ui.Spinner(c)
+			})
+			return
+		}
+		if a.loadErr != nil {
+			a.errorPane(c, a.loadErr)
+			return
+		}
+		if len(evs) == 0 {
+			ui.Column(c).Grow(1).Center().Gap(8).Children(func() {
+				ui.Text(c, S("session.noneSelected")).FontSize(15).TextColor(a.pal.Text2)
+				ui.Text(c, S("session.noneHint")).FontSize(12.5).TextColor(a.pal.Text3)
+			})
+			return
+		}
+		ui.List(c, &a.list, len(evs), func(i int) {
+			a.eventRow(c, evs[i])
+		}).Grow(1).Padding(20, 24).Gap(18).Justify(ui.Start)
+	})
+}
+
+// searchBar is the find bar above the transcript.
+func (a *App) searchBar(c *ui.Context) {
+	ui.Row(c).Padding(8, 18).Gap(8).AlignItems(ui.Center).
+		BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+			in := ui.TextInput(c, &a.query).Placeholder(S("search.placeholder")).Grow(1).AutoFocus()
+			if in.Submitted() {
+				a.jumpToMatch()
+			}
+			if ui.Button(c, "✕").Label(S("action.dismiss")).Width(28).Clicked() {
+				a.searching = false
+				a.query = ""
+			}
+		})
+}
+
+func (a *App) jumpToMatch() {
+	q := strings.ToLower(strings.TrimSpace(a.query))
+	if q == "" {
+		return
+	}
+	for i, e := range a.transcript {
+		if strings.Contains(strings.ToLower(e.Text), q) || strings.Contains(strings.ToLower(e.Title), q) {
+			a.following = false
+			a.list.ScrollTo(i, ui.Start)
+			a.refresh()
+			return
+		}
+	}
+}
+
+// eventRow draws one transcript event: a bubble for the person, Markdown for
+// the agent, one folded line for a tool call.
+func (a *App) eventRow(c *ui.Context, e core.Event) {
+	if view.IsBubble(e) {
+		ui.Row(c).Children(func() {
+			ui.Spacer(c)
+			ui.Column(c).MaxWidth(560).Padding(10, 14).Radius(14).
+				Background(a.pal.Bubble).Children(func() {
+					ui.Text(c, e.Text).FontSize(14).TextColor(a.pal.Text).Selectable()
+				})
+		})
+		return
+	}
+	ui.Column(c).MaxWidth(760).Gap(6).Children(func() {
+		switch e.Kind {
+		case core.EventTool, core.EventThinking:
+			a.foldedRow(c, e)
+		case core.EventError:
+			ui.Column(c).Padding(10, 12).Radius(8).Gap(4).
+				Background(a.pal.Elevated).Children(func() {
+					ui.Text(c, S("event.error")).FontSize(11).Bold().TextColor(a.pal.Blocked)
+					ui.Text(c, e.Text).FontSize(13).TextColor(a.pal.Text).Selectable()
+				})
+		case core.EventNotice:
+			ui.Text(c, e.Text).FontSize(12).TextColor(a.pal.Text3)
+		default:
+			if e.Kind == core.EventMessage && e.Role == core.RoleAssistant {
+				if e.Streaming {
+					markdown.Stream(c, e.Text, &a.md)
+				} else {
+					markdown.View(c, e.Text, &a.md)
+				}
+				a.eventFooter(c, e)
+				return
+			}
+			ui.Text(c, e.Text).FontSize(13.5).TextColor(a.pal.Text2).Selectable()
+		}
+		a.eventFooter(c, e)
+	})
+}
+
+// foldedRow is a tool call or a reasoning block: one monospace line, opened by
+// a click into its body.
+func (a *App) foldedRow(c *ui.Context, e core.Event) {
+	open := a.folded[e.ID]
+	label := view.EventHeading(e)
+	if e.Kind == core.EventThinking {
+		label = S("event.thinking")
+	}
+	row := ui.Row(c).Padding(6, 10).Radius(6).Gap(8).AlignItems(ui.Center)
+	if row.Hovered() {
+		row.Background(a.pal.Hover)
+	}
+	row.Children(func() {
+		arrow := "▸"
+		if open {
+			arrow = "▾"
+		}
+		ui.Text(c, arrow).FontSize(10).TextColor(a.pal.Text3)
+		ui.Text(c, label).FontSize(12).TextColor(a.pal.Text3)
+		ui.Spacer(c)
+		if e.Truncated && open {
+			if ui.Button(c, S("event.expand")).Label(S("event.expand")).Clicked() {
+				go a.expand(e)
+			}
+		}
+	})
+	if row.Clicked() {
+		a.folded[e.ID] = !open
+		a.refresh()
+	}
+	if open {
+		ui.Column(c).Padding(0, 10).Children(func() {
+			ui.Column(c).Padding(10, 12).Radius(8).Background(a.pal.Code).
+				Children(func() {
+					ui.Text(c, e.Text).FontSize(12).TextColor(a.pal.Text2).Selectable()
+				})
+		})
+	}
+}
+
+func (a *App) expand(e core.Event) {
+	k := a.selected
+	ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+	defer cancel()
+	body, err := a.client.Expand(ctx, k, e.ID)
+	if err != nil {
+		a.toastErr(err.Error())
+		return
+	}
+	a.mu.Lock()
+	for i := range a.transcript {
+		if a.transcript[i].ID == e.ID {
+			a.transcript[i].Text = body
+			a.transcript[i].Truncated = false
+		}
+	}
+	a.mu.Unlock()
+	a.refresh()
+}
+
+// eventFooter is the small metadata under a message: the time, and the turn's
+// tokens when the runtime reported them.
+func (a *App) eventFooter(c *ui.Context, e core.Event) {
+	var parts []string
+	if t := view.Clock(e.At); t != "" {
+		parts = append(parts, t)
+	}
+	if e.Tokens != nil && (e.Tokens.In > 0 || e.Tokens.Out > 0) {
+		parts = append(parts, fmt.Sprintf("%d → %d", e.Tokens.In, e.Tokens.Out))
+	}
+	if len(parts) == 0 {
+		return
+	}
+	ui.Text(c, strings.Join(parts, " · ")).FontSize(10.5).TextColor(a.pal.Text3)
+}
+
+// errorPane is a failure the person can read and act on.
+func (a *App) errorPane(c *ui.Context, err error) {
+	ui.Column(c).Grow(1).Center().Gap(10).Padding(24).Children(func() {
+		ui.Text(c, S("error.title")).FontSize(15).Bold().TextColor(a.pal.Text)
+		ui.Text(c, err.Error()).FontSize(12.5).TextColor(a.pal.Blocked).MaxWidth(560)
+		ui.Text(c, S("conn.hint")).FontSize(12).TextColor(a.pal.Text3).MaxWidth(560)
+		ui.Row(c).Gap(8).Children(func() {
+			if ui.PrimaryButton(c, S("conn.retry")).Clicked() {
+				k := a.selected
+				a.loading = true
+				a.loadErr = nil
+				go a.load(k)
+			}
+			if ui.Button(c, S("header.settings")).Clicked() {
+				a.openSettings()
+			}
+		})
+	})
+}
+
+// composerView is the reply box: the only large control in the window.
+func (a *App) composerView(c *ui.Context) {
+	asks := a.asksOf(a.selected)
+	caps := a.capsOf(a.selected)
+	ui.Column(c).Padding(14, 18, 16, 18).Gap(8).Children(func() {
+		for _, ask := range asks {
+			a.askCard(c, ask)
+		}
+		if a.sendErr != nil {
+			ui.Row(c).Padding(8, 10).Radius(8).Gap(8).AlignItems(ui.Center).
+				Background(a.pal.Elevated).Children(func() {
+					ui.Text(c, a.sendErr.Error()).FontSize(12).TextColor(a.pal.Blocked).Grow(1)
+					if ui.Button(c, S("action.retry")).Clicked() {
+						a.sendErr = nil
+						a.composer = a.local.Get(a.selected).Failed
+						a.send()
+					}
+				})
+		}
+		box := ui.Column(c).Padding(10, 12, 8, 12).Radius(18).Gap(6).
+			Background(a.pal.Elevated).Border(1, a.pal.Hairline)
+		box.Children(func() {
+			readonly := !caps.Has(core.CapSend)
+			in := ui.TextArea(c, &a.composer).Lines(1, 4).FontSize(14).MaxHeight(110).MinHeight(38)
+			in.Placeholder(view.ComposerHint(caps, len(asks) > 0))
+			_ = in
+			in.Disabled(readonly)
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				if readonly {
+					ui.Text(c, S("composer.readonly")).FontSize(11).TextColor(a.pal.Text3)
+				} else if len(asks) > 0 {
+					ui.Text(c, S("composer.answerFirst")).FontSize(11).TextColor(a.pal.Blocked)
+				} else {
+					ui.Text(c, S("composer.hint")).FontSize(11).TextColor(a.pal.Text3)
+				}
+				ui.Spacer(c)
+				if caps.Has(core.CapInterrupt) && a.turnRunning() {
+					if ui.Button(c, S("composer.stop")).Clicked() {
+						a.stopTurn()
+					}
+				}
+				send := ui.PrimaryButton(c, S("composer.send"))
+				send.Disabled(readonly || strings.TrimSpace(a.composer) == "" || a.sending)
+				if send.Clicked() {
+					a.send()
+				}
+			})
+		})
+	})
+}
+
+// turnRunning reports whether the open session is working.
+func (a *App) turnRunning() bool {
+	s, ok := a.session()
+	return ok && s.Status == core.StatusWorking
+}
+
+// askCard is one pending request: a choice for an approval, a field for a
+// clarify or a secret.
+func (a *App) askCard(c *ui.Context, ask core.Ask) {
+	ui.Column(c).Padding(12, 14).Radius(12).Gap(8).
+		Background(a.pal.Elevated).Border(1, a.pal.Blocked).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(6, 6).Radius(3).Background(a.pal.Blocked)
+				ui.Text(c, view.AskTitle(ask)).FontSize(13).Bold().TextColor(a.pal.Text)
+			})
+			if ask.Body != "" && ask.Body != ask.Title {
+				ui.Text(c, ask.Body).FontSize(12).TextColor(a.pal.Text2).Selectable()
+			}
+			switch ask.Kind {
+			case core.AskApproval:
+				ui.Row(c).Gap(8).Wrap().Children(func() {
+					for _, opt := range ask.Options {
+						// The element is built once, with its text set once:
+						// building it twice under one parent, or overriding its
+						// label, would show the choice twice.
+						label := opt.Label
+						if opt.Danger {
+							label += " ⚠"
+						}
+						if ui.Button(c, label).Clicked() {
+							a.answerAsk(ask, opt.Value, nil, "")
+						}
+					}
+				})
+			case core.AskClarify:
+				answers := map[string]string{}
+				for _, q := range ask.Questions {
+					if len(q.Options) > 0 {
+						ui.Row(c).Gap(6).Children(func() {
+							for _, opt := range q.Options {
+								if ui.Button(c, opt).Clicked() {
+									answers[q.ID] = opt
+									a.answerAsk(ask, "", answers, "")
+								}
+							}
+						})
+						continue
+					}
+					key := ask.ID + "/" + q.ID
+					ui.Text(c, q.Question).FontSize(12).TextColor(a.pal.Text2)
+					in := ui.TextInput(c, a.askField(key)).Placeholder(q.Question)
+					if in.Submitted() && strings.TrimSpace(a.askDrafts[key]) != "" {
+						answers[q.ID] = a.askDrafts[key]
+						a.answerAsk(ask, "", answers, "")
+					}
+				}
+				if len(ask.Questions) == 1 && len(ask.Questions[0].Options) == 0 {
+					q := ask.Questions[0]
+					key := ask.ID + "/" + q.ID
+					if ui.PrimaryButton(c, S("ask.answer")).Disabled(strings.TrimSpace(a.askDrafts[key]) == "").Clicked() {
+						a.answerAsk(ask, "", map[string]string{q.ID: a.askDrafts[key]}, "")
+					}
+				}
+			case core.AskSecret:
+				key := ask.ID + "/secret"
+				ui.TextInput(c, a.askField(key)).Placeholder(view.AskTitle(ask))
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, S("ask.secretHint")).FontSize(11).TextColor(a.pal.Text3)
+					ui.Spacer(c)
+					if ui.PrimaryButton(c, S("ask.answer")).Disabled(strings.TrimSpace(a.askDrafts[key]) == "").Clicked() {
+						a.answerAsk(ask, "", nil, a.askDrafts[key])
+						delete(a.askDrafts, key)
+					}
+				})
+			}
+		})
+}
+
+// toastLayer draws the transient messages.
+func (a *App) toastLayer(c *ui.Context) {
+	ts := a.liveToasts()
+	if len(ts) == 0 {
+		return
+	}
+	ui.Column(c).Fill().Justify(ui.End).AlignItems(ui.Center).Padding(0, 0, 20, 0).
+		Gap(6).Children(func() {
+		for _, t := range ts {
+			col := a.pal.Text2
+			if t.err {
+				col = a.pal.Blocked
+			}
+			ui.Row(c).Padding(8, 14).Radius(10).Background(a.pal.Selected).
+				Border(1, a.pal.Hairline).Children(func() {
+					ui.Text(c, t.text).FontSize(12).TextColor(col).MaxWidth(520)
+				})
+		}
+	})
+}

@@ -1,0 +1,137 @@
+package history
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/core"
+)
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCodexRolloutMapsToEvents(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "2026", "01", "02", "rollout-abc.jsonl")
+	write(t, path, `{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"why?"}]},"timestamp":"2026-01-02T10:00:00Z"}
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"because"}]},"timestamp":"2026-01-02T10:00:01Z"}
+{"type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":\"ls\"}"},"timestamp":"2026-01-02T10:00:02Z"}
+{"type":"response_item","payload":{"type":"reasoning","summary":[{"type":"summary_text","text":"look first"}]},"timestamp":"2026-01-02T10:00:03Z"}
+{"type":"something_else","payload":{}}
+`)
+	a := New(Config{Kind: Codex, Root: dir, SourceID: "cx"})
+	ss, err := a.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ss) != 1 {
+		t.Fatalf("sessions = %d", len(ss))
+	}
+	if ss[0].Writable {
+		t.Error("a history source must not claim it can take a reply")
+	}
+	if ss[0].Source != "cx" {
+		t.Errorf("source = %q", ss[0].Source)
+	}
+
+	evs, err := a.Transcript(context.Background(), path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var user, assistant, tool, thinking int
+	for _, e := range evs {
+		switch {
+		case e.Role == core.RoleUser:
+			user++
+		case e.Kind == core.EventTool:
+			tool++
+		case e.Kind == core.EventThinking:
+			thinking++
+		case e.Role == core.RoleAssistant:
+			assistant++
+		}
+	}
+	if user != 1 || assistant != 1 || tool != 1 || thinking != 1 {
+		t.Errorf("user=%d assistant=%d tool=%d thinking=%d", user, assistant, tool, thinking)
+	}
+}
+
+func TestClaudeTranscriptKeepsBlocks(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "proj", "ses_1.jsonl")
+	write(t, path, `{"type":"user","message":{"role":"user","content":"fix it"},"timestamp":"2026-01-02T10:00:00Z"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"looking"},{"type":"tool_use","name":"Read","input":{"file_path":"a.go"}},{"type":"thinking","thinking":"hmm"}]},"timestamp":"2026-01-02T10:00:01Z"}
+`)
+	a := New(Config{Kind: Claude, Root: dir, SourceID: "cl"})
+	evs, err := a.Transcript(context.Background(), path, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text, tool, thinking int
+	for _, e := range evs {
+		switch e.Kind {
+		case core.EventMessage:
+			text++
+		case core.EventTool:
+			tool++
+		case core.EventThinking:
+			thinking++
+		}
+	}
+	if text != 2 || tool != 1 || thinking != 1 {
+		t.Errorf("text=%d tool=%d thinking=%d", text, tool, thinking)
+	}
+}
+
+func TestCapsAreReadOnly(t *testing.T) {
+	a := New(Config{Kind: Codex, Root: t.TempDir()})
+	caps := a.Caps()
+	if caps.Has(core.CapSend) || caps.Has(core.CapApprove) || caps.Has(core.CapInterrupt) {
+		t.Errorf("a history source promised a write: %v", caps.Names())
+	}
+	if !caps.Has(core.CapRead) {
+		t.Error("a history source must be readable")
+	}
+}
+
+func TestMissingRootSaysSo(t *testing.T) {
+	a := New(Config{Kind: Codex, Root: filepath.Join(t.TempDir(), "absent")})
+	_, err := a.List(context.Background())
+	var u *adapter.Unavailable
+	if !asUnavailable(err, &u) {
+		t.Fatalf("err = %v, want Unavailable", err)
+	}
+}
+
+func TestUnknownSessionIsNoSession(t *testing.T) {
+	a := New(Config{Kind: Codex, Root: t.TempDir()})
+	_, err := a.Transcript(context.Background(), filepath.Join(t.TempDir(), "nope.jsonl"), 0)
+	if !adapter.IsNoSession(err) {
+		t.Fatalf("err = %v, want NoSession", err)
+	}
+}
+
+func asUnavailable(err error, target **adapter.Unavailable) bool {
+	for err != nil {
+		if u, ok := err.(*adapter.Unavailable); ok {
+			*target = u
+			return true
+		}
+		u, ok := err.(interface{ Unwrap() error })
+		if !ok {
+			return false
+		}
+		err = u.Unwrap()
+	}
+	return false
+}

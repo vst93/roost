@@ -1,0 +1,361 @@
+// Package core holds roost's domain model: what a session is, what an event
+// is, which capabilities a connection has, and how a status maps to a bucket
+// in the sidebar.
+//
+// It depends on nothing: no UI toolkit, no network, no filesystem. That keeps
+// the rules unit-testable without a window or a running agent, and lets the
+// desktop app, the hub and the phone clients share them.
+package core
+
+import (
+	"strings"
+	"time"
+)
+
+// Status is what an agent is doing, as the sidebar needs it. The words come
+// from the runtimes' own vocabulary (idle / working / blocked / unknown), with
+// done meaning "finished and looked at" rather than "the task is complete":
+// only the agent knows the latter, so roost never invents it.
+type Status string
+
+const (
+	// StatusWorking is a turn in progress.
+	StatusWorking Status = "working"
+	// StatusBlocked is the agent waiting on the person: an approval, a
+	// clarification, a sudo password. This is the state the sidebar sorts
+	// first.
+	StatusBlocked Status = "blocked"
+	// StatusDone is a finished turn the person has already seen.
+	StatusDone Status = "done"
+	// StatusIdle is connected and quiet.
+	StatusIdle Status = "idle"
+	// StatusUnknown is anything a runtime could not say. Never guessed.
+	StatusUnknown Status = "unknown"
+)
+
+// Bucket is the sidebar section a session belongs to.
+type Bucket int
+
+const (
+	// BucketNeedsYou is what is waiting on a person. Sorted first, always.
+	BucketNeedsYou Bucket = iota
+	// BucketWorking is a turn in progress.
+	BucketWorking
+	// BucketDone is everything else that is quiet.
+	BucketDone
+)
+
+// Title is the section heading's message key.
+func (b Bucket) Title() string {
+	switch b {
+	case BucketNeedsYou:
+		return "bucket.needsYou"
+	case BucketWorking:
+		return "bucket.working"
+	default:
+		return "bucket.done"
+	}
+}
+
+// BucketOf maps a status to the section it shows in. done, idle and unknown
+// all sit in the quiet section: a session we cannot read the state of must not
+// push itself in front of one that needs a person.
+func BucketOf(s Status) Bucket {
+	switch s {
+	case StatusBlocked:
+		return BucketNeedsYou
+	case StatusWorking:
+		return BucketWorking
+	default:
+		return BucketDone
+	}
+}
+
+// SourceID names one configured connection. Two connections may serve the same
+// session id; everything the person typed or read is kept per source, so the
+// same id from two sources never shares a draft, a queue or a scroll position.
+type SourceID string
+
+// SourceKind is how a connection reaches its runtime.
+type SourceKind string
+
+const (
+	// KindHermes is a `hermes serve` instance, local or remote: REST plus the
+	// JSON-RPC WebSocket. The default, and the only kind that can do the whole
+	// human-in-the-loop set.
+	KindHermes SourceKind = "hermes"
+	// KindHerdrTUI is an already-running herdr TUI, over its Unix socket.
+	KindHerdrTUI SourceKind = "herdr-tui"
+	// KindHerdrCore is an `hc serve` OpenRPC runtime.
+	KindHerdrCore SourceKind = "herdr-core"
+	// KindCodex is a read-only view of Codex rollouts.
+	KindCodex SourceKind = "codex"
+	// KindClaude is a read-only view of Claude Code transcripts.
+	KindClaude SourceKind = "claude"
+)
+
+// ReadOnly reports whether a kind can only be read. A read-only source never
+// shows a composer, a Stop button or a New session entry: the UI is shaped by
+// what the connection can actually do, not by what roost wishes it could.
+func (k SourceKind) ReadOnly() bool {
+	return k == KindCodex || k == KindClaude
+}
+
+// Cap is a set of things a connection can do. The zero value can do nothing.
+// The UI asks these before it draws an entry, so a missing capability removes
+// the control instead of failing after a click.
+type Cap uint32
+
+const (
+	CapList Cap = 1 << iota
+	CapRead
+	CapWatch
+	CapSend
+	CapInterrupt
+	CapApprove
+	CapClarify
+	CapSearch
+	CapNew
+	CapResume
+	CapTerminal
+	CapKeys
+	CapExpand
+)
+
+// Has reports whether every bit of want is present.
+func (c Cap) Has(want Cap) bool { return c&want == want }
+
+// Any reports whether any bit of want is present.
+func (c Cap) Any(want Cap) bool { return c&want != 0 }
+
+// Names lists the capabilities set, for diagnostics and the settings screen.
+func (c Cap) Names() []string {
+	all := []struct {
+		bit  Cap
+		name string
+	}{
+		{CapList, "list"}, {CapRead, "read"}, {CapWatch, "watch"},
+		{CapSend, "send"}, {CapInterrupt, "interrupt"},
+		{CapApprove, "approve"}, {CapClarify, "clarify"},
+		{CapSearch, "search"}, {CapNew, "new"}, {CapResume, "resume"},
+		{CapTerminal, "terminal"}, {CapKeys, "keys"}, {CapExpand, "expand"},
+	}
+	out := make([]string, 0, len(all))
+	for _, a := range all {
+		if c&a.bit != 0 {
+			out = append(out, a.name)
+		}
+	}
+	return out
+}
+
+// Source is one configured connection, as the settings screen keeps it.
+type Source struct {
+	ID   SourceID   `json:"id"`
+	Kind SourceKind `json:"kind"`
+	// Name is what the person called it ("Laptop", "hermes local").
+	Name string `json:"name"`
+	// Addr is the base URL of a remote runtime, or the socket path of a local
+	// one. Empty means the runtime's default location.
+	Addr string `json:"addr,omitempty"`
+	// Remote is true when Addr is not this machine. It decides which auth
+	// channel is used and what the UI says about the connection.
+	Remote bool `json:"remote,omitempty"`
+	// ViaHub names a hub this source is reached through, empty for a direct
+	// connection.
+	ViaHub string `json:"viaHub,omitempty"`
+}
+
+// Session is one conversation, as a list row shows it.
+type Session struct {
+	ID     string    `json:"id"`
+	Source SourceID  `json:"source"`
+	Title  string    `json:"title"`
+	Status Status    `json:"status"`
+	Cwd    string    `json:"cwd,omitempty"`
+	Model  string    `json:"model,omitempty"`
+	// Agent is the runtime's own word for the agent ("claude", "codex", "pi").
+	Agent string `json:"agent,omitempty"`
+	// Runtime distinguishes the two herdr runtimes ("tui" / "core"), empty for
+	// a family that has only one.
+	Runtime string `json:"runtime,omitempty"`
+	// Updated is the last activity, for the relative time in the row.
+	Updated time.Time `json:"updated"`
+	// Messages is how many turns the transcript holds, when known.
+	Messages int `json:"messages,omitempty"`
+	// Pending is how many requests are waiting on a person in this session.
+	Pending int `json:"pending,omitempty"`
+	// Unread is true when something arrived that the person has not seen.
+	Unread bool `json:"unread,omitempty"`
+	// Writable is true when this session can take a reply on its source.
+	Writable bool `json:"writable,omitempty"`
+}
+
+// Key identifies a session across sources.
+func (s Session) Key() SessionKey { return SessionKey{Source: s.Source, ID: s.ID} }
+
+// SessionKey is a session id together with the source it came from.
+type SessionKey struct {
+	Source SourceID
+	ID     string
+}
+
+// Role is who wrote an event.
+type Role string
+
+const (
+	RoleUser      Role = "user"
+	RoleAssistant Role = "assistant"
+	RoleTool      Role = "tool"
+	RoleSystem    Role = "system"
+)
+
+// EventKind is what an event is, which decides how the transcript draws it.
+type EventKind string
+
+const (
+	// EventMessage is a chat message.
+	EventMessage EventKind = "message"
+	// EventTool is a tool call: one folded line, expanded on a click.
+	EventTool EventKind = "tool"
+	// EventThinking is the model's reasoning, folded by default.
+	EventThinking EventKind = "thinking"
+	// EventError is a failure the person must see, never folded away.
+	EventError EventKind = "error"
+	// EventNotice is a system line (a resume, a model switch).
+	EventNotice EventKind = "notice"
+)
+
+// Event is one line of a transcript.
+type Event struct {
+	// ID is stable within a session, so the view can keep a row's identity
+	// across reloads and keep its scroll position.
+	ID   string    `json:"id"`
+	Kind EventKind `json:"kind"`
+	Role Role      `json:"role"`
+	// Text is Markdown for messages, the body for tool results, and the
+	// message for errors.
+	Text string `json:"text"`
+	// Title is the one-line summary of a tool call ("Read main.go").
+	Title string `json:"title,omitempty"`
+	// Tool is the tool's name, for the monospace label.
+	Tool string `json:"tool,omitempty"`
+	// Truncated is true when Text was cut by the runtime and Expand can fetch
+	// the rest.
+	Truncated bool `json:"truncated,omitempty"`
+	// Streaming is true while the text is still arriving.
+	Streaming bool      `json:"streaming,omitempty"`
+	At        time.Time `json:"at"`
+	// Tokens is the usage of the turn this event ends, when known.
+	Tokens *Tokens `json:"tokens,omitempty"`
+}
+
+// Tokens is a turn's token accounting, shown as small metadata.
+type Tokens struct {
+	In  int `json:"in,omitempty"`
+	Out int `json:"out,omitempty"`
+}
+
+// AskKind is what a pending request wants from the person.
+type AskKind string
+
+const (
+	// AskApproval is a yes/no or a choice among the runtime's options.
+	AskApproval AskKind = "approval"
+	// AskClarify is one or more free-text questions.
+	AskClarify AskKind = "clarify"
+	// AskSecret is a single string the runtime needs (a sudo password).
+	AskSecret AskKind = "secret"
+)
+
+// Ask is a request the agent is blocked on.
+type Ask struct {
+	ID       string    `json:"id"`
+	Source   SourceID  `json:"source"`
+	Session  string    `json:"session"`
+	Kind     AskKind   `json:"kind"`
+	Title    string    `json:"title"`
+	Body     string    `json:"body,omitempty"`
+	Options  []AskOpt  `json:"options,omitempty"`
+	Questions []AskQ   `json:"questions,omitempty"`
+	// Secret marks an answer that must not be echoed back into the log.
+	Secret bool      `json:"secret,omitempty"`
+	At     time.Time `json:"at"`
+}
+
+// AskOpt is one choice of an approval.
+type AskOpt struct {
+	// Value is what the runtime expects back ("once", "session", "deny").
+	Value string `json:"value"`
+	// Label is what the person reads.
+	Label string `json:"label"`
+	// Danger marks a choice that grants more than this one time.
+	Danger bool `json:"danger,omitempty"`
+}
+
+// AskQ is one question of a clarification.
+type AskQ struct {
+	ID       string `json:"id"`
+	Question string `json:"question"`
+	// Multiline is a free-form answer; Options makes it a choice.
+	Options []string `json:"options,omitempty"`
+}
+
+// Key identifies an ask across sources.
+func (a Ask) Key() AskKey { return AskKey{Source: a.Source, ID: a.ID} }
+
+// AskKey is an ask id together with its source.
+type AskKey struct {
+	Source SourceID
+	ID     string
+}
+
+// Notice is a change a source pushed: a session's status moved, an event
+// arrived, a request appeared or went away.
+type Notice struct {
+	Source  SourceID `json:"source"`
+	Session string   `json:"session,omitempty"`
+	// Status is the new status, empty when unchanged.
+	Status Status `json:"status,omitempty"`
+	// Event is a new transcript event, when the notice carries one.
+	Event *Event `json:"event,omitempty"`
+	// Ask is a new pending request, when the notice carries one.
+	Ask *Ask `json:"ask,omitempty"`
+	// AskDone is the id of a request that was answered or withdrawn.
+	AskDone string `json:"askDone,omitempty"`
+	// Removed is true when the session is gone from the source.
+	Removed bool `json:"removed,omitempty"`
+	// Err is a transport failure the person must see, verbatim.
+	Err string `json:"err,omitempty"`
+}
+
+// SendRequest is what the composer asks a source to do.
+type SendRequest struct {
+	Session string
+	Text    string
+}
+
+// SearchHit is one match in a transcript.
+type SearchHit struct {
+	Session string `json:"session"`
+	Event   string `json:"event"`
+	// Snippet is the surrounding text with the match inside it.
+	Snippet string `json:"snippet"`
+}
+
+// TrimTitle shortens a title for a list row without cutting a word in half
+// where a space is close by.
+func TrimTitle(s string, max int) string {
+	s = strings.TrimSpace(strings.Join(strings.Fields(s), " "))
+	if max <= 0 || len([]rune(s)) <= max {
+		return s
+	}
+	r := []rune(s)
+	cut := r[:max]
+	for i := len(cut) - 1; i > max/2; i-- {
+		if cut[i] == ' ' {
+			return string(cut[:i]) + "…"
+		}
+	}
+	return string(cut) + "…"
+}

@@ -1,0 +1,564 @@
+package app
+
+import (
+	"context"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/adapter/fake"
+	"github.com/vst93/roost/internal/adapter/herdrcore"
+	"github.com/vst93/roost/internal/adapter/herdrtui"
+	"github.com/vst93/roost/internal/adapter/hermes"
+	"github.com/vst93/roost/internal/adapter/history"
+	"github.com/vst93/roost/internal/client"
+	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/i18n"
+	"github.com/vst93/roost/internal/store"
+	"github.com/vst93/roost/internal/view"
+)
+
+// App is the window's whole state. It lives for the run; the view is a function
+// of it, rebuilt on every frame.
+type App struct {
+	win   *mygo.Window
+	ctx   context.Context
+	stop  context.CancelFunc
+	theme *ui.Theme
+	pal   Palette
+
+	settings *store.File
+	local    *store.Local
+	client   *client.Client
+
+	// Screen is which page shows: the chat, or the settings.
+	screen Screen
+	// Selected is the session being read.
+	selected core.SessionKey
+	hasSel   bool
+
+	// transcript is the open session's events, merged from the source and the
+	// live stream.
+	transcript []core.Event
+	loading    bool
+	loadErr    error
+
+	// composer is the text being typed.
+	composer string
+	// sending is true while a send is in flight.
+	sending bool
+	// sendErr is the last failure, shown above the composer.
+	sendErr error
+
+	// sidebarWidth and listSplit are the layout's remembered sizes.
+	sidebarWidth float32
+
+	// list keeps the transcript's place, by event id.
+	list ui.ListState
+	// md is the Markdown options shared by every message.
+	md markdown.Options
+
+	// folded records which tool lines are open, by event id.
+	folded map[string]bool
+
+	// search state
+	searching bool
+	query     string
+
+	// settings form
+	form settingsForm
+	// toasts are the transient messages at the bottom.
+	toasts []toast
+	// askDrafts holds the text typed into clarify and secret cards.
+	askDrafts map[string]string
+	// askHolders are the strings the text fields edit, copied back into
+	// askDrafts after each frame.
+	askHolders map[string]*string
+	askSync    []string
+	// confirm holds a pending destructive confirmation.
+	confirm confirmState
+	// scrollPinned remembers whether the transcript was following its end.
+	following bool
+
+	// notified is the set of requests already announced, so a notification
+	// shows once rather than on every frame.
+	notified map[core.AskKey]bool
+
+	mu sync.Mutex
+}
+
+// Screen is which page the window shows.
+type Screen int
+
+const (
+	ScreenChat Screen = iota
+	ScreenSettings
+)
+
+type toast struct {
+	text string
+	at   time.Time
+	// err marks a failure, which draws in the danger color and stays longer.
+	err bool
+}
+
+type confirmState struct {
+	open  bool
+	title string
+	body  string
+	onYes func()
+}
+
+// settingsForm is the settings screen's working copy: edits apply on Save, and
+// a failed save keeps the form so nothing typed is lost.
+type settingsForm struct {
+	editing *core.Source
+	// fields
+	name  string
+	kind  int
+	addr  string
+	token string
+	user  string
+	pass  string
+	// testing and testMsg are the Test button's state.
+	testing bool
+	testMsg string
+	testErr bool
+	// err is the last save failure.
+	err error
+}
+
+// New builds the window's state from the settings on disk.
+func New(win *mygo.Window, settings *store.File, local *store.Local) *App {
+	ctx, cancel := context.WithCancel(context.Background())
+	a := &App{
+		win:          win,
+		ctx:          ctx,
+		stop:         cancel,
+		settings:     settings,
+		local:        local,
+		client:       client.New(),
+		folded:       map[string]bool{},
+		askDrafts:    map[string]string{},
+		following:    true,
+		sidebarWidth: 288,
+	}
+	if win != nil {
+		a.applyLook()
+	}
+	a.client.Subscribe(a.onNotice)
+	return a
+}
+
+// Start connects every configured source. When none is configured, it connects
+// the demo source so the window is not empty on a fresh install: a preview with
+// sample sessions, said plainly in the header.
+func (a *App) Start() {
+	s := a.settings.Get()
+	if len(s.Sources) == 0 {
+		demo := core.Source{ID: "demo", Kind: core.KindHermes, Name: i18n.S("conn.demo")}
+		a.client.Add(a.ctx, demo, func(core.Source) (adapter.Adapter, error) {
+			return fake.New(), nil
+		})
+		go a.selectFirstWhenReady()
+		return
+	}
+	for _, src := range s.Sources {
+		src := src
+		a.client.Add(a.ctx, src, func(s core.Source) (adapter.Adapter, error) {
+			return a.build(s)
+		})
+	}
+	go a.selectFirstWhenReady()
+}
+
+// build makes the adapter for a source.
+func (a *App) build(src core.Source) (adapter.Adapter, error) {
+	switch src.Kind {
+	case core.KindHermes:
+		cfg := hermes.Config{BaseURL: src.Addr, SourceID: src.ID}
+		cfg.Token = a.secret(src.ID, "token")
+		if cfg.Token == "" {
+			cfg.User = a.secret(src.ID, "user")
+			cfg.Pass = a.secret(src.ID, "pass")
+		}
+		if cfg.BaseURL == "" {
+			cfg.BaseURL = "http://127.0.0.1:9119"
+		}
+		return hermes.New(cfg), nil
+	case core.KindHerdrTUI:
+		return herdrtui.New(herdrtui.Config{Socket: src.Addr, SourceID: src.ID}), nil
+	case core.KindHerdrCore:
+		return herdrcore.New(herdrcore.Config{Socket: src.Addr, SourceID: src.ID}), nil
+	case core.KindCodex:
+		return history.New(history.Config{Kind: history.Codex, Root: src.Addr, SourceID: src.ID}), nil
+	case core.KindClaude:
+		return history.New(history.Config{Kind: history.Claude, Root: src.Addr, SourceID: src.ID}), nil
+	}
+	return nil, &adapter.Unsupported{What: string(src.Kind)}
+}
+
+func (a *App) secret(id core.SourceID, field string) string {
+	b, err := mygo.Secrets.Get(string(id) + "/" + field)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// Close releases the connections.
+func (a *App) Close() {
+	a.stop()
+	a.client.Close()
+}
+
+// selectFirst opens the first session once the list has arrived, so the window
+// does not open on an empty pane.
+func (a *App) selectFirstWhenReady() {
+	for i := 0; i < 100; i++ {
+		if a.selectFirst() {
+			return
+		}
+		select {
+		case <-a.ctx.Done():
+			return
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func (a *App) selectFirst() bool {
+	sessions := a.client.Sessions()
+	if len(sessions) == 0 {
+		return false
+	}
+	if a.hasSel {
+		return true
+	}
+	sorted := view.Sidebar(sessions, a.localOf)
+	for _, g := range sorted {
+		if len(g.Rows) > 0 {
+			a.open(g.Rows[0].Session.Key())
+			return true
+		}
+	}
+	return false
+}
+
+// open switches to a session and reads its transcript.
+func (a *App) open(k core.SessionKey) {
+	if a.hasSel && a.selected == k {
+		return
+	}
+	a.selected = k
+	a.hasSel = true
+	a.transcript = nil
+	a.list = ui.ListState{}
+	a.following = true
+	a.sendErr = nil
+	a.searching = false
+	a.query = ""
+	a.loading = true
+	a.loadErr = nil
+	go a.load(k)
+	a.refresh()
+}
+
+func (a *App) load(k core.SessionKey) {
+	ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+	defer cancel()
+	evs, err := a.client.Transcript(ctx, k, 0)
+	a.mu.Lock()
+	if a.selected != k {
+		a.mu.Unlock()
+		return
+	}
+	a.loading = false
+	if err != nil {
+		a.loadErr = err
+	} else {
+		a.transcript = evs
+	}
+	a.mu.Unlock()
+	a.refresh()
+}
+
+// onNotice folds a runtime notice into the open transcript, and marks other
+// sessions unread.
+func (a *App) onNotice(n core.Notice) {
+	a.mu.Lock()
+	if n.Event != nil && a.hasSel && n.Source == a.selected.Source && n.Session == a.selected.ID {
+		a.mergeEventLocked(*n.Event)
+	} else if n.Event != nil && n.Session != "" {
+		k := core.SessionKey{Source: n.Source, ID: n.Session}
+		if a.hasSel && k != a.selected {
+			// unread is counted in the notice's own session
+		}
+	}
+	a.mu.Unlock()
+	if n.Ask != nil {
+		a.notify(*n.Ask)
+	}
+	a.setBadge()
+	a.refresh()
+}
+
+// mergeEventLocked appends a streamed event, or replaces the text of the one it
+// continues.
+func (a *App) mergeEventLocked(e core.Event) {
+	for i := len(a.transcript) - 1; i >= 0; i-- {
+		if a.transcript[i].ID == e.ID {
+			if e.Kind == core.EventMessage && a.transcript[i].Streaming {
+				// A delta: append.
+				a.transcript[i].Text += e.Text
+				a.transcript[i].Streaming = e.Streaming
+				if !e.Streaming {
+					a.transcript[i].Text = e.Text
+				}
+			} else {
+				a.transcript[i] = e
+			}
+			if e.Tokens != nil {
+				a.transcript[i].Tokens = e.Tokens
+			}
+			return
+		}
+	}
+	// A new event: a streaming assistant message continues the last one when it
+	// has the same role and is still open.
+	if e.Kind == core.EventMessage && e.Role == core.RoleAssistant && e.Streaming && len(a.transcript) > 0 {
+		last := &a.transcript[len(a.transcript)-1]
+		if last.Kind == core.EventMessage && last.Role == core.RoleAssistant && last.Streaming {
+			last.Text += e.Text
+			return
+		}
+	}
+	a.transcript = append(a.transcript, e)
+}
+
+// localOf is what the sidebar shows about a session's local state.
+func (a *App) localOf(k core.SessionKey) view.LocalState {
+	st := a.local.Get(k)
+	return view.LocalState{Draft: st.Draft, Queued: len(st.Queue), Failed: st.Failed != ""}
+}
+
+// applyLook rebuilds the theme from the settings.
+func (a *App) applyLook() {
+	s := a.settings.Get()
+	dark := true
+	switch s.Theme {
+	case "light":
+		dark = false
+	case "dark":
+		dark = true
+	default:
+		dark = mygo.Theme.IsDark()
+	}
+	if dark {
+		a.pal = Dark()
+	} else {
+		a.pal = Light()
+	}
+	a.theme = a.pal.Theme(dark)
+	a.md.Theme = a.markdownTheme()
+	switch s.Lang {
+	case "zh-Hans":
+		i18n.Set(i18n.ZH)
+	case "en":
+		i18n.Set(i18n.EN)
+	}
+}
+
+// S is the window's shortcut to the message table.
+func S(key string) string { return i18n.S(key) }
+
+// setSettings saves and re-applies the look.
+func (a *App) setSettings(fn func(*store.Settings)) {
+	if err := a.settings.Update(fn); err != nil {
+		a.toastErr(err.Error())
+		return
+	}
+	a.applyLook()
+	a.refresh()
+}
+
+func (a *App) toast(text string) {
+	a.toasts = append(a.toasts, toast{text: text, at: time.Now()})
+	a.refresh()
+}
+
+func (a *App) toastErr(text string) {
+	a.toasts = append(a.toasts, toast{text: text, at: time.Now(), err: true})
+	a.refresh()
+}
+
+// liveToasts drops the ones that have shown long enough.
+func (a *App) liveToasts() []toast {
+	now := time.Now()
+	kept := a.toasts[:0]
+	for _, t := range a.toasts {
+		life := 4 * time.Second
+		if t.err {
+			life = 9 * time.Second
+		}
+		if now.Sub(t.at) < life {
+			kept = append(kept, t)
+		}
+	}
+	a.toasts = kept
+	return kept
+}
+
+// session returns the open session, and whether there is one.
+func (a *App) session() (core.Session, bool) {
+	if !a.hasSel {
+		return core.Session{}, false
+	}
+	return a.client.Session(a.selected)
+}
+
+// capsOf is what the open session's connection can do.
+func (a *App) capsOf(k core.SessionKey) core.Cap {
+	if conn, ok := a.client.Conn(k.Source); ok {
+		return conn.Caps
+	}
+	return 0
+}
+
+// send delivers the composer's text.
+func (a *App) send() {
+	text := strings.TrimSpace(a.composer)
+	if text == "" || a.sending {
+		return
+	}
+	k := a.selected
+	caps := a.capsOf(k)
+	if !caps.Has(core.CapSend) {
+		a.toastErr(i18n.S("composer.readonly"))
+		return
+	}
+	a.sending = true
+	a.sendErr = nil
+	a.composer = ""
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
+		defer cancel()
+		err := a.client.Send(ctx, k, text)
+		a.mu.Lock()
+		a.sending = false
+		if err != nil {
+			a.sendErr = err
+			a.composer = text
+			a.local.Update(k, func(s *store.SessionLocal) {
+				s.Failed = text
+				s.FailErr = err.Error()
+			})
+		} else {
+			a.local.Update(k, func(s *store.SessionLocal) {
+				s.Failed = ""
+				s.FailErr = ""
+			})
+		}
+		a.mu.Unlock()
+		a.refresh()
+	}()
+}
+
+// stopTurn interrupts the running turn.
+func (a *App) stopTurn() {
+	k := a.selected
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
+		defer cancel()
+		if err := a.client.Interrupt(ctx, k); err != nil {
+			a.toastErr(err.Error())
+			return
+		}
+		a.refresh()
+	}()
+}
+
+// answerAsk answers a pending request.
+func (a *App) answerAsk(ask core.Ask, choice string, answers map[string]string, secret string) {
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+		defer cancel()
+		if err := a.client.Answer(ctx, ask.Key(), choice, answers, secret); err != nil {
+			a.toastErr(err.Error())
+			return
+		}
+		a.refresh()
+	}()
+}
+
+// sortedSessions is the merged list in the order the sidebar shows.
+func (a *App) groups() []view.Group {
+	sessions := a.client.Sessions()
+	return view.Sidebar(sessions, a.localOf)
+}
+
+// asksOf is the open session's pending requests.
+func (a *App) asksOf(k core.SessionKey) []core.Ask {
+	return a.client.AsksFor(k)
+}
+
+// anyAsk reports whether anything anywhere is waiting, for the window title.
+func (a *App) anyAsk() int {
+	n := len(a.client.Asks())
+	return n
+}
+
+// sortStable is a helper the settings list uses.
+func sortSources(srcs []core.Source) []core.Source {
+	out := append([]core.Source(nil), srcs...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// askField is the pointer a text field edits: the drafts live in a map, whose
+// entries cannot be addressed, so the field writes through a small holder that
+// puts the value back where the view reads it.
+func (a *App) askField(key string) *string {
+	if a.askHolders == nil {
+		a.askHolders = map[string]*string{}
+	}
+	h, ok := a.askHolders[key]
+	if !ok {
+		v := a.askDrafts[key]
+		h = &v
+		a.askHolders[key] = h
+	}
+	// Keep the drafts in step after every frame.
+	a.askSync = append(a.askSync[:0], key)
+	return h
+}
+
+// syncAskDrafts copies the edited holders back into the drafts map.
+func (a *App) syncAskDrafts() {
+	for k, h := range a.askHolders {
+		if h != nil {
+			a.askDrafts[k] = *h
+		}
+	}
+}
+
+// SetWindow gives the app its window. It is separate from New because the
+// window's content is the app's view, which needs the app first.
+func (a *App) SetWindow(win *mygo.Window) {
+	a.win = win
+	a.applyLook()
+}
+
+// refresh asks the window for a frame. It is safe before the window exists and
+// after it closed, which is what lets the view run in a test with no window.
+func (a *App) refresh() {
+	if a.win != nil {
+		a.win.Update(func() {})
+	}
+}

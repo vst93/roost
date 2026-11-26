@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  GOPROXY: https://proxy.golang.org,direct
+  GOTOOLCHAIN: auto
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.3"
+      - name: Install Linux window dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev
+      - run: go build ./...
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Cross-compile every desktop target
+        if: runner.os == 'Linux'
+        run: |
+          for t in linux/amd64 linux/arm64 windows/amd64 darwin/arm64 darwin/amd64; do
+            GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./cmd/roost || exit 1
+          done
+
+  headless-ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.3"
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev xvfb imagemagick
+      - name: Render the window at several sizes and themes
+        run: |
+          ROOST_SHOTS=$RUNNER_TEMP/shots go test ./internal/app -run TestShots -v
+          ls -la $RUNNER_TEMP/shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: window-shots
+          path: ${{ runner.temp }}/shots

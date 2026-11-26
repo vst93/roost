@@ -1,8 +1,0 @@
-# The R8 probe, as the platforms and the stores know it.
-# Not shipped: this directory exists so the R8 slice in docs/ASUKA-V2.md §3.8 can
-# be rebuilt and re-run from the repo instead of from someone's /tmp.
-name = "roost-asuka-v2-r8"
-id = "com.example.roostasukaav2r8"
-version = "0.1"
-build = 1
-orientations = ["portrait", "landscape"]

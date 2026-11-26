@@ -1,0 +1,511 @@
+// Package client is what the window talks to: every configured source behind
+// one interface, with its sessions merged into a single list and its notices
+// forwarded to whoever is listening.
+//
+// The window never sees an adapter directly. That is what lets the same window
+// serve a direct connection and a hub, and what lets the tests drive it with a
+// fake that never touches a network.
+package client
+
+import (
+	"context"
+	"errors"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/core"
+)
+
+// Conn is one live source.
+type Conn struct {
+	Source  core.Source
+	Adapter adapter.Adapter
+	// Caps is what this connection can do, filled once it has connected.
+	Caps core.Cap
+	// Err is why it is not usable, empty when it is.
+	Err error
+	// ConnState is where the connection is in its life.
+	State State
+}
+
+// State is a connection's health, which the header and the sidebar show.
+type State string
+
+const (
+	StateConnecting State = "connecting"
+	StateConnected  State = "connected"
+	StateOffline    State = "offline"
+	StateError      State = "error"
+)
+
+// Client owns every connection and the merged view of their sessions.
+type Client struct {
+	mu    sync.Mutex
+	conns map[core.SourceID]*Conn
+	// sessions is the merged list, most recently updated first.
+	sessions []core.Session
+	// asks is every pending request, by source and id.
+	asks map[core.AskKey]core.Ask
+	// subs are the listeners for notices.
+	subs []func(core.Notice)
+	// status is the last error per source, shown in the header.
+	status map[core.SourceID]string
+}
+
+// New builds an empty client.
+func New() *Client {
+	return &Client{
+		conns:  map[core.SourceID]*Conn{},
+		asks:   map[core.AskKey]core.Ask{},
+		status: map[core.SourceID]string{},
+	}
+}
+
+// Factory builds an adapter for a source. It is a function so the app can
+// choose between a direct adapter and a hub client without the client package
+// knowing either.
+type Factory func(core.Source) (adapter.Adapter, error)
+
+// Add connects a source and starts watching it. The connection work happens in
+// the background: the window shows the source as connecting, then either its
+// sessions or the reason it failed.
+func (c *Client) Add(ctx context.Context, src core.Source, build Factory) *Conn {
+	c.mu.Lock()
+	if old, ok := c.conns[src.ID]; ok {
+		c.mu.Unlock()
+		return old
+	}
+	conn := &Conn{Source: src, State: StateConnecting}
+	c.conns[src.ID] = conn
+	c.mu.Unlock()
+
+	a, err := build(src)
+	if err != nil {
+		c.fail(src.ID, err)
+		return conn
+	}
+	conn.Adapter = a
+	conn.Caps = a.Caps()
+	go c.run(ctx, conn)
+	return conn
+}
+
+// run keeps one connection alive: list, watch, and reconnect with backoff when
+// the runtime goes away.
+func (c *Client) run(ctx context.Context, conn *Conn) {
+	backoff := time.Second
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		err := c.pump(ctx, conn)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			c.fail(conn.Source.ID, err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(backoff):
+		}
+		if backoff < 30*time.Second {
+			backoff *= 2
+		}
+	}
+}
+
+// pump does one connection's lifetime: read the list, then watch until the
+// connection ends.
+func (c *Client) pump(ctx context.Context, conn *Conn) error {
+	sessions, err := conn.Adapter.List(ctx)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	conn.State = StateConnected
+	conn.Err = nil
+	delete(c.status, conn.Source.ID)
+	for i := range sessions {
+		sessions[i].Source = conn.Source.ID
+		sessions[i].Writable = conn.Caps.Has(core.CapSend)
+	}
+	c.mergeLocked(conn.Source.ID, sessions)
+	// Requests that were already waiting when the window opened must show,
+	// not only the ones that arrive while it is open.
+	if ap, ok := conn.Adapter.(adapter.Approver); ok {
+		for _, ask := range ap.Pending() {
+			ask.Source = conn.Source.ID
+			c.asks[ask.Key()] = ask
+			for i := range c.sessions {
+				if c.sessions[i].Source == conn.Source.ID && c.sessions[i].ID == ask.Session {
+					c.sessions[i].Status = core.StatusBlocked
+					c.sessions[i].Pending = c.pendingForLocked(conn.Source.ID, ask.Session)
+				}
+			}
+		}
+	}
+	c.mu.Unlock()
+	c.notify(core.Notice{Source: conn.Source.ID})
+
+	if w, ok := conn.Adapter.(adapter.Watcher); ok && conn.Caps.Has(core.CapWatch) {
+		err := w.Watch(ctx, func(n core.Notice) {
+			c.apply(n)
+		})
+		if err != nil && !errors.Is(err, context.Canceled) {
+			return err
+		}
+		return nil
+	}
+	// No watch: poll, which is what a read-only source allows.
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+			sessions, err := conn.Adapter.List(ctx)
+			if err != nil {
+				return err
+			}
+			c.mu.Lock()
+			c.mergeLocked(conn.Source.ID, sessions)
+			c.mu.Unlock()
+			c.notify(core.Notice{Source: conn.Source.ID})
+		}
+	}
+}
+
+// fail records a connection failure and tells the listeners.
+func (c *Client) fail(id core.SourceID, err error) {
+	c.mu.Lock()
+	if conn, ok := c.conns[id]; ok {
+		conn.State = StateError
+		conn.Err = err
+	}
+	c.status[id] = err.Error()
+	c.mu.Unlock()
+	c.notify(core.Notice{Source: id, Err: err.Error()})
+}
+
+// mergeLocked replaces one source's sessions in the merged list.
+func (c *Client) mergeLocked(src core.SourceID, sessions []core.Session) {
+	kept := c.sessions[:0]
+	for _, s := range c.sessions {
+		if s.Source != src {
+			kept = append(kept, s)
+		}
+	}
+	c.sessions = append(kept, sessions...)
+	sort.SliceStable(c.sessions, func(i, j int) bool {
+		return c.sessions[i].Updated.After(c.sessions[j].Updated)
+	})
+}
+
+// apply folds a runtime notice into the client's state.
+func (c *Client) apply(n core.Notice) {
+	c.mu.Lock()
+	switch {
+	case n.Ask != nil:
+		ask := *n.Ask
+		ask.Source = n.Source
+		c.asks[ask.Key()] = ask
+		for i := range c.sessions {
+			if c.sessions[i].Source == n.Source && c.sessions[i].ID == ask.Session {
+				c.sessions[i].Status = core.StatusBlocked
+				c.sessions[i].Pending = c.pendingForLocked(n.Source, ask.Session)
+			}
+		}
+	case n.AskDone != "":
+		for k := range c.asks {
+			if k.Source == n.Source && k.ID == n.AskDone {
+				ask := c.asks[k]
+				delete(c.asks, k)
+				for i := range c.sessions {
+					if c.sessions[i].Source == n.Source && c.sessions[i].ID == ask.Session {
+						c.sessions[i].Pending = c.pendingForLocked(n.Source, ask.Session)
+						if c.sessions[i].Pending == 0 && c.sessions[i].Status == core.StatusBlocked {
+							c.sessions[i].Status = core.StatusWorking
+						}
+					}
+				}
+			}
+		}
+	case n.Status != "":
+		for i := range c.sessions {
+			if c.sessions[i].Source == n.Source && c.sessions[i].ID == n.Session {
+				c.sessions[i].Status = n.Status
+				c.sessions[i].Updated = time.Now()
+			}
+		}
+	case n.Removed:
+		kept := c.sessions[:0]
+		for _, s := range c.sessions {
+			if !(s.Source == n.Source && s.ID == n.Session) {
+				kept = append(kept, s)
+			}
+		}
+		c.sessions = kept
+	}
+	if n.Event != nil {
+		for i := range c.sessions {
+			if c.sessions[i].Source == n.Source && c.sessions[i].ID == n.Session {
+				c.sessions[i].Updated = time.Now()
+				if n.Status == "" && n.Event.Role == core.RoleAssistant {
+					if c.sessions[i].Status == core.StatusIdle || c.sessions[i].Status == core.StatusDone {
+						c.sessions[i].Status = core.StatusWorking
+					}
+				}
+				if n.Event.Streaming || n.Status == core.StatusDone {
+					if n.Status == core.StatusDone {
+						c.sessions[i].Status = core.StatusDone
+					}
+				}
+			}
+		}
+	}
+	c.mu.Unlock()
+	c.notify(n)
+}
+
+func (c *Client) pendingForLocked(src core.SourceID, session string) int {
+	n := 0
+	for _, ask := range c.asks {
+		if ask.Source == src && ask.Session == session {
+			n++
+		}
+	}
+	return n
+}
+
+// Subscribe adds a listener for notices. It is called on the goroutine that
+// produced the notice, so a listener must not block: the window's listener
+// wakes its main loop and returns.
+func (c *Client) Subscribe(fn func(core.Notice)) {
+	c.mu.Lock()
+	c.subs = append(c.subs, fn)
+	c.mu.Unlock()
+}
+
+func (c *Client) notify(n core.Notice) {
+	c.mu.Lock()
+	subs := append([]func(core.Notice){}, c.subs...)
+	c.mu.Unlock()
+	for _, fn := range subs {
+		fn(n)
+	}
+}
+
+// Sessions returns the merged list.
+func (c *Client) Sessions() []core.Session {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]core.Session(nil), c.sessions...)
+}
+
+// Session finds one session.
+func (c *Client) Session(k core.SessionKey) (core.Session, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, s := range c.sessions {
+		if s.Source == k.Source && s.ID == k.ID {
+			return s, true
+		}
+	}
+	return core.Session{}, false
+}
+
+// Asks returns every pending request, oldest first.
+func (c *Client) Asks() []core.Ask {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]core.Ask, 0, len(c.asks))
+	for _, a := range c.asks {
+		out = append(out, a)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
+	return out
+}
+
+// AsksFor returns the pending requests of one session.
+func (c *Client) AsksFor(k core.SessionKey) []core.Ask {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []core.Ask
+	for _, a := range c.asks {
+		if a.Source == k.Source && a.Session == k.ID {
+			out = append(out, a)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
+	return out
+}
+
+// Conn returns a source's connection.
+func (c *Client) Conn(id core.SourceID) (*Conn, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	conn, ok := c.conns[id]
+	return conn, ok
+}
+
+// Conns returns every connection.
+func (c *Client) Conns() []*Conn {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]*Conn, 0, len(c.conns))
+	for _, conn := range c.conns {
+		out = append(out, conn)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Source.Name < out[j].Source.Name })
+	return out
+}
+
+// Status returns the last error per source.
+func (c *Client) Status() map[core.SourceID]string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make(map[core.SourceID]string, len(c.status))
+	for k, v := range c.status {
+		out[k] = v
+	}
+	return out
+}
+
+// Transcript reads a session's events through its own source.
+func (c *Client) Transcript(ctx context.Context, k core.SessionKey, limit int) ([]core.Event, error) {
+	conn, ok := c.Conn(k.Source)
+	if !ok || conn.Adapter == nil {
+		return nil, &adapter.Unavailable{Err: errors.New("no connection for " + string(k.Source))}
+	}
+	return conn.Adapter.Transcript(ctx, k.ID, limit)
+}
+
+// Send delivers a reply through its source.
+func (c *Client) Send(ctx context.Context, k core.SessionKey, text string) error {
+	conn, ok := c.Conn(k.Source)
+	if !ok || conn.Adapter == nil {
+		return &adapter.Unavailable{Err: errors.New("no connection for " + string(k.Source))}
+	}
+	s, ok := conn.Adapter.(adapter.Sender)
+	if !ok {
+		return &adapter.Unsupported{What: "send"}
+	}
+	return s.Send(ctx, core.SendRequest{Session: k.ID, Text: text})
+}
+
+// Interrupt stops a turn.
+func (c *Client) Interrupt(ctx context.Context, k core.SessionKey) error {
+	conn, ok := c.Conn(k.Source)
+	if !ok || conn.Adapter == nil {
+		return &adapter.Unavailable{Err: errors.New("no connection for " + string(k.Source))}
+	}
+	i, ok := conn.Adapter.(adapter.Interrupter)
+	if !ok {
+		return &adapter.Unsupported{What: "interrupt"}
+	}
+	return i.Interrupt(ctx, k.ID)
+}
+
+// Answer answers a pending request.
+func (c *Client) Answer(ctx context.Context, k core.AskKey, choice string, answers map[string]string, secret string) error {
+	conn, ok := c.Conn(k.Source)
+	if !ok || conn.Adapter == nil {
+		return &adapter.Unavailable{Err: errors.New("no connection for " + string(k.Source))}
+	}
+	ap, ok := conn.Adapter.(adapter.Approver)
+	if !ok {
+		return &adapter.Unsupported{What: "approve"}
+	}
+	return ap.Answer(ctx, k, choice, answers, secret)
+}
+
+// Expand fetches a truncated tool body.
+func (c *Client) Expand(ctx context.Context, k core.SessionKey, eventID string) (string, error) {
+	conn, ok := c.Conn(k.Source)
+	if !ok || conn.Adapter == nil {
+		return "", &adapter.Unavailable{Err: errors.New("no connection for " + string(k.Source))}
+	}
+	e, ok := conn.Adapter.(adapter.Expander)
+	if !ok {
+		return "", &adapter.Unsupported{What: "expand"}
+	}
+	return e.Expand(ctx, k.ID, eventID)
+}
+
+// Search searches one source, or all of them when src is empty.
+func (c *Client) Search(ctx context.Context, src core.SourceID, query string, limit int) ([]core.SearchHit, error) {
+	var out []core.SearchHit
+	var firstErr error
+	for _, conn := range c.Conns() {
+		if src != "" && conn.Source.ID != src {
+			continue
+		}
+		s, ok := conn.Adapter.(adapter.Searcher)
+		if !ok {
+			continue
+		}
+		hits, err := s.Search(ctx, query, limit)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		for i := range hits {
+			hits[i].Session = string(conn.Source.ID) + "\x00" + hits[i].Session
+		}
+		out = append(out, hits...)
+	}
+	if len(out) == 0 && firstErr != nil {
+		return nil, firstErr
+	}
+	return out, nil
+}
+
+// Refresh re-lists one source, which is what the Refresh button does.
+func (c *Client) Refresh(ctx context.Context, id core.SourceID) error {
+	conn, ok := c.Conn(id)
+	if !ok || conn.Adapter == nil {
+		return errors.New("no connection")
+	}
+	sessions, err := conn.Adapter.List(ctx)
+	if err != nil {
+		c.fail(id, err)
+		return err
+	}
+	c.mu.Lock()
+	conn.State = StateConnected
+	conn.Err = nil
+	delete(c.status, id)
+	for i := range sessions {
+		sessions[i].Source = id
+		sessions[i].Writable = conn.Caps.Has(core.CapSend)
+	}
+	c.mergeLocked(id, sessions)
+	c.mu.Unlock()
+	c.notify(core.Notice{Source: id})
+	return nil
+}
+
+// Close releases every connection.
+func (c *Client) Close() {
+	for _, conn := range c.Conns() {
+		if conn.Adapter != nil {
+			conn.Adapter.Close()
+		}
+	}
+}
+
+// SplitKey splits the "source\x00id" form Search returns.
+func SplitKey(s string) (core.SourceID, string) {
+	if i := strings.IndexByte(s, 0); i >= 0 {
+		return core.SourceID(s[:i]), s[i+1:]
+	}
+	return "", s
+}

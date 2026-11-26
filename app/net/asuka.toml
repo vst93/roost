@@ -1,5 +1,0 @@
-name = "roostnet"
-version = "0.1.0"
-
-[linux]
-libraries = ["curl"]

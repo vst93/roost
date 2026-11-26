@@ -1,0 +1,229 @@
+package hermes
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/vst93/roost/internal/core"
+)
+
+// sink is a wsConn whose events are collected instead of sent, so the mapping
+// from the gateway's vocabulary to roost's is tested without a socket.
+type sink struct {
+	conn  *wsConn
+	notes []core.Notice
+}
+
+func newSink() *sink {
+	s := &sink{}
+	s.conn = &wsConn{
+		pending: map[string]chan frame{},
+		asks:    map[string]core.Ask{},
+		stored:  map[string]string{},
+		lastSeq: map[string]int64{},
+		closed:  make(chan struct{}),
+	}
+	s.conn.emit = func(n core.Notice) { s.notes = append(s.notes, n) }
+	return s
+}
+
+func (s *sink) event(typ, session string, seq int64, payload any) {
+	raw, _ := json.Marshal(payload)
+	params, _ := json.Marshal(map[string]any{
+		"type": typ, "session_id": session, "seq": seq, "payload": json.RawMessage(raw),
+	})
+	s.conn.handleEvent(params)
+}
+
+func TestMessageDeltaAppendsAndCompleteReplaces(t *testing.T) {
+	s := newSink()
+	s.event("message.delta", "rt1", 1, map[string]any{"text": "Hello "})
+	s.event("message.delta", "rt1", 2, map[string]any{"text": "world"})
+	if len(s.notes) != 2 {
+		t.Fatalf("notes = %d", len(s.notes))
+	}
+	for _, n := range s.notes {
+		if n.Event == nil || !n.Event.Streaming {
+			t.Fatalf("delta not streamed: %+v", n)
+		}
+		if n.Event.Role != core.RoleAssistant || n.Event.Kind != core.EventMessage {
+			t.Errorf("delta role/kind = %v/%v", n.Event.Role, n.Event.Kind)
+		}
+	}
+	s.event("message.complete", "rt1", 3, map[string]any{"text": "Hello world"})
+	last := s.notes[len(s.notes)-1]
+	if last.Event.Streaming {
+		t.Error("the complete event is still marked streaming")
+	}
+	if last.Status != core.StatusDone {
+		t.Errorf("status = %v, want done", last.Status)
+	}
+	if last.Event.Text != "Hello world" {
+		t.Errorf("text = %q", last.Event.Text)
+	}
+}
+
+func TestNullDeltaIsNotAnEmptyMessage(t *testing.T) {
+	s := newSink()
+	s.event("message.delta", "rt1", 1, map[string]any{"text": nil})
+	if len(s.notes) != 0 {
+		t.Errorf("a null delta became %d events", len(s.notes))
+	}
+}
+
+func TestThinkingDeltasMapToThinking(t *testing.T) {
+	s := newSink()
+	s.event("thinking.delta", "rt1", 1, map[string]any{"text": "let me look"})
+	s.event("reasoning.delta", "rt1", 2, map[string]any{"text": " at the test"})
+	for _, n := range s.notes {
+		if n.Event.Kind != core.EventThinking {
+			t.Errorf("kind = %v", n.Event.Kind)
+		}
+	}
+}
+
+func TestToolStartAndComplete(t *testing.T) {
+	s := newSink()
+	s.event("tool.start", "rt1", 1, map[string]any{
+		"name": "Read", "args_text": `{"path":"internal/upload/upload_test.go"}`,
+	})
+	s.event("tool.complete", "rt1", 2, map[string]any{
+		"name": "Read", "result_text": "package upload_test", "summary": "upload_test.go",
+	})
+	if len(s.notes) != 2 {
+		t.Fatalf("notes = %d", len(s.notes))
+	}
+	start, done := s.notes[0].Event, s.notes[1].Event
+	if start.Kind != core.EventTool || start.Tool != "Read" {
+		t.Errorf("start = %+v", start)
+	}
+	if start.Title == "" {
+		t.Error("a tool call needs a one-line title")
+	}
+	if done.Text != "package upload_test" {
+		t.Errorf("result = %q", done.Text)
+	}
+	if done.Streaming {
+		t.Error("a finished tool result is not streaming")
+	}
+}
+
+func TestApprovalBecomesAnAsk(t *testing.T) {
+	s := newSink()
+	params, _ := json.Marshal(map[string]any{
+		"session_id": "rt1", "request_id": "req1",
+		"command": "go test ./internal/upload -count=10",
+		"choices": []string{"once", "session", "deny"},
+	})
+	s.conn.handleRequest(frame{ID: "7", Method: "approval", Params: params})
+	if len(s.notes) != 1 {
+		t.Fatalf("notes = %d", len(s.notes))
+	}
+	ask := s.notes[0].Ask
+	if ask == nil {
+		t.Fatal("no ask in the notice")
+	}
+	if ask.Kind != core.AskApproval || ask.ID != "req1" {
+		t.Errorf("ask = %+v", ask)
+	}
+	if len(ask.Options) != 3 {
+		t.Errorf("options = %d", len(ask.Options))
+	}
+	if s.notes[0].Status != core.StatusBlocked {
+		t.Errorf("status = %v, want blocked", s.notes[0].Status)
+	}
+	// The person must be able to tell a session-wide grant from a one-off.
+	var danger int
+	for _, o := range ask.Options {
+		if o.Danger {
+			danger++
+		}
+		if o.Label == "" {
+			t.Errorf("option %q has no label", o.Value)
+		}
+	}
+	if danger == 0 {
+		t.Error("no option is marked as granting more than once")
+	}
+}
+
+func TestClarifyQuestionsKeepTheirChoices(t *testing.T) {
+	s := newSink()
+	params, _ := json.Marshal(map[string]any{
+		"session_id": "rt1", "request_id": "req2",
+		"questions": []map[string]any{
+			{"qid": "q1", "question": "Which branch?", "choices": []string{"main", "release"}},
+			{"qid": "q2", "question": "Why?"},
+		},
+	})
+	s.conn.handleRequest(frame{ID: "8", Method: "clarify", Params: params})
+	ask := s.notes[0].Ask
+	if ask == nil || ask.Kind != core.AskClarify {
+		t.Fatalf("ask = %+v", ask)
+	}
+	if len(ask.Questions) != 2 {
+		t.Fatalf("questions = %d", len(ask.Questions))
+	}
+	if len(ask.Questions[0].Options) != 2 {
+		t.Error("a question the service narrowed to buttons lost them")
+	}
+	if len(ask.Questions[1].Options) != 0 {
+		t.Error("an open question grew options")
+	}
+}
+
+func TestSecretIsMarkedSecret(t *testing.T) {
+	s := newSink()
+	params, _ := json.Marshal(map[string]any{"session_id": "rt1", "prompt": "sudo password"})
+	s.conn.handleRequest(frame{ID: "9", Method: "sudo", Params: params})
+	ask := s.notes[0].Ask
+	if ask == nil || ask.Kind != core.AskSecret || !ask.Secret {
+		t.Fatalf("ask = %+v", ask)
+	}
+}
+
+func TestUnknownEventIsIgnoredNotFatal(t *testing.T) {
+	s := newSink()
+	s.event("session.title", "rt1", 1, map[string]any{"title": "x"})
+	s.event("something.new", "rt1", 2, map[string]any{})
+	if len(s.notes) != 0 {
+		t.Errorf("unknown events produced %d notes", len(s.notes))
+	}
+}
+
+func TestRequestCancelRemovesTheAsk(t *testing.T) {
+	s := newSink()
+	params, _ := json.Marshal(map[string]any{
+		"session_id": "rt1", "request_id": "req1", "command": "x",
+	})
+	s.conn.handleRequest(frame{ID: "7", Method: "approval", Params: params})
+	if len(s.conn.pendingAsks()) != 1 {
+		t.Fatal("ask not recorded")
+	}
+	s.event("request.cancel", "rt1", 3, map[string]any{"request_id": "req1"})
+	if len(s.conn.pendingAsks()) != 0 {
+		t.Error("a cancelled request is still pending")
+	}
+}
+
+func TestSequenceKeepsEventIDsStable(t *testing.T) {
+	s := newSink()
+	s.event("message.delta", "rt1", 7, map[string]any{"text": "a"})
+	s.event("message.delta", "rt1", 8, map[string]any{"text": "b"})
+	if s.notes[0].Event.ID == s.notes[1].Event.ID {
+		t.Error("two events share an id, so a delta would replace the wrong one")
+	}
+	if got := s.conn.lastSeq["rt1"]; got != 8 {
+		t.Errorf("lastSeq = %d, want 8", got)
+	}
+}
+
+func TestChoiceLabelsAreReadable(t *testing.T) {
+	for _, v := range []string{"once", "session", "always", "deny"} {
+		if got := choiceLabel(v); got == v {
+			t.Errorf("choice %q is shown raw", v)
+		}
+	}
+	_ = time.Now()
+}

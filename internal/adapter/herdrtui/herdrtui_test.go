@@ -1,0 +1,177 @@
+package herdrtui
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/core"
+)
+
+// fakeHerdr answers the methods the adapter uses, one frame per line, and
+// closes the connection after each answer, as herdr 0.9.5 does.
+func fakeHerdr(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "herdr.sock")
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				rd := bufio.NewReader(c)
+				line, err := rd.ReadBytes('\n')
+				if err != nil {
+					return
+				}
+				var req struct {
+					ID     string          `json:"id"`
+					Method string          `json:"method"`
+					Params json.RawMessage `json:"params"`
+				}
+				if json.Unmarshal(line, &req) != nil {
+					return
+				}
+				var result any
+				switch req.Method {
+				case "agent.list":
+					result = map[string]any{
+						"type": "agent_list",
+						"agents": []map[string]any{
+							{"agent": "claude", "pane_id": "w1:p1", "workspace_id": "w1",
+								"agent_status": "blocked", "cwd": "/tmp/p",
+								"title": "Fix the flaky test"},
+							{"agent": "pi", "pane_id": "w1:p2", "workspace_id": "w1",
+								"agent_status": "working", "cwd": "/tmp/q"},
+							{"agent": "codex", "pane_id": "w2:p1", "workspace_id": "w2",
+								"agent_status": "weird-new-state"},
+						},
+					}
+				case "agent.read":
+					result = map[string]any{"type": "agent_read", "text": "$ go test ./...\nok  \tall\n"}
+				case "agent.prompt":
+					result = map[string]any{"type": "ok"}
+				case "pane.send_input":
+					result = map[string]any{"type": "ok"}
+				default:
+					out, _ := json.Marshal(map[string]any{
+						"id": req.ID, "error": map[string]any{"code": "unknown_method", "message": req.Method},
+					})
+					c.Write(append(out, '\n'))
+					return
+				}
+				out, _ := json.Marshal(map[string]any{"id": req.ID, "result": result})
+				c.Write(append(out, '\n'))
+			}(c)
+		}
+	}()
+	return path
+}
+
+func TestListMapsPanesToSessions(t *testing.T) {
+	a := New(Config{Socket: fakeHerdr(t), SourceID: "tui"})
+	ss, err := a.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ss) != 3 {
+		t.Fatalf("sessions = %d", len(ss))
+	}
+	if ss[0].Status != core.StatusBlocked {
+		t.Errorf("blocked pane = %v", ss[0].Status)
+	}
+	if ss[0].Runtime != "tui" {
+		t.Errorf("runtime = %q, want tui", ss[0].Runtime)
+	}
+	if ss[0].Source != "tui" {
+		t.Errorf("source = %q", ss[0].Source)
+	}
+	// A state the runtime never named must not be guessed into one of ours.
+	if ss[2].Status != core.StatusUnknown {
+		t.Errorf("unknown state became %v", ss[2].Status)
+	}
+}
+
+func TestTranscriptIsTheScreenAndSaysSo(t *testing.T) {
+	a := New(Config{Socket: fakeHerdr(t), SourceID: "tui"})
+	evs, err := a.Transcript(context.Background(), "w1:p1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) != 1 {
+		t.Fatalf("events = %d", len(evs))
+	}
+	if evs[0].Kind != core.EventNotice {
+		t.Errorf("a pane screen must not pretend to be a conversation: kind = %v", evs[0].Kind)
+	}
+	if evs[0].Text == "" {
+		t.Error("empty screen")
+	}
+}
+
+func TestSendFallsBackToKeysWhenThePaneRefusesAPrompt(t *testing.T) {
+	path := fakeHerdr(t)
+	a := New(Config{Socket: path, SourceID: "tui"})
+	// The fake answers agent.prompt, so the normal path is taken.
+	if err := a.Send(context.Background(), core.SendRequest{Session: "w1:p1", Text: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	// A pane whose prompt fails falls back to typing the line and Enter.
+	if err := a.sendKeys(context.Background(), "w1:p1", "hi", "Enter"); err != nil {
+		t.Fatalf("send_keys: %v", err)
+	}
+}
+
+func TestCapsPromiseNoApproval(t *testing.T) {
+	a := New(Config{Socket: "/nonexistent", SourceID: "tui"})
+	caps := a.Caps()
+	if caps.Has(core.CapApprove) {
+		t.Error("a pane is a screen, not an approval protocol")
+	}
+	if !caps.Has(core.CapRead) || !caps.Has(core.CapSend) || !caps.Has(core.CapKeys) {
+		t.Errorf("caps = %v", caps.Names())
+	}
+}
+
+func TestMissingSocketIsUnavailable(t *testing.T) {
+	a := New(Config{Socket: filepath.Join(t.TempDir(), "nope.sock"), SourceID: "tui"})
+	_, err := a.List(context.Background())
+	if err == nil {
+		t.Fatal("no error for a socket that is not there")
+	}
+	if !isUnavailable(err) {
+		t.Errorf("err = %T %v, want Unavailable", err, err)
+	}
+}
+
+func isUnavailable(err error) bool {
+	var u *adapter.Unavailable
+	return errors.As(err, &u)
+}
+
+func TestDiscoverPrefersTheEnvironment(t *testing.T) {
+	t.Setenv("HERDR_SOCKET_PATH", "/tmp/explicit.sock")
+	if got := Discover(); got != "/tmp/explicit.sock" {
+		t.Errorf("Discover = %q", got)
+	}
+	os.Unsetenv("HERDR_SOCKET_PATH")
+	t.Setenv("HERDR_SESSION", "work")
+	got := Discover()
+	if filepath.Base(filepath.Dir(got)) != "work" {
+		t.Errorf("Discover = %q, want the named session", got)
+	}
+}

@@ -1,0 +1,11 @@
+{
+  "name": "roost",
+  "id": "dev.roost.client",
+  "version": "0.3.0",
+  "copyright": "MIT",
+  "description": "Where your agents come home to roost.",
+  "category": "developer-tools",
+  "author": {
+    "name": "roost"
+  }
+}

@@ -1,0 +1,448 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/adapter/herdrcore"
+	"github.com/vst93/roost/internal/adapter/herdrtui"
+	"github.com/vst93/roost/internal/adapter/hermes"
+	"github.com/vst93/roost/internal/adapter/history"
+	"github.com/vst93/roost/internal/client"
+	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
+	"github.com/vst93/roost/internal/view"
+)
+
+// openSettings switches to the settings page.
+func (a *App) openSettings() {
+	a.screen = ScreenSettings
+	a.form = settingsForm{}
+	a.refresh()
+}
+
+// closeSettings returns to the chat.
+func (a *App) closeSettings() {
+	a.screen = ScreenChat
+	a.form = settingsForm{}
+	a.refresh()
+}
+
+// settingsView is the settings page: sources on the left, the form on the
+// right, appearance and language below.
+func (a *App) settingsView(c *ui.Context) {
+	bar := c.TitleBar()
+	ui.Column(c).Fill().Children(func() {
+		ui.Row(c).Height(maxf(bar.Bottom, 0)+52).Padding(bar.Bottom, 18, 0, 18).
+			Gap(10).AlignItems(ui.Center).DragWindow().
+			BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+				if ui.Button(c, "‹").Label(S("header.back")).Width(30).Clicked() {
+					a.closeSettings()
+				}
+				ui.Text(c, S("settings.title")).FontSize(15).Bold().TextColor(a.pal.Text)
+				ui.Spacer(c)
+				if ui.PrimaryButton(c, S("settings.done")).Clicked() {
+					a.closeSettings()
+				}
+			})
+		ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Stretch).Children(func() {
+			a.sourcesColumn(c)
+			ui.Box(c).Width(1).Background(a.pal.Hairline).FillHeight()
+			a.settingsForm(c)
+		})
+	})
+}
+
+// sourcesColumn lists the configured sources and the Add button.
+func (a *App) sourcesColumn(c *ui.Context) {
+	s := a.settings.Get()
+	ui.Column(c).Width(300).FillHeight().Padding(16, 14).Gap(10).Children(func() {
+		ui.Text(c, S("settings.sources")).FontSize(11).Bold().TextColor(a.pal.Text3)
+		if len(s.Sources) == 0 {
+			ui.Text(c, S("settings.noSources")).FontSize(12).TextColor(a.pal.Text3)
+		}
+		for _, src := range s.Sources {
+			src := src
+			sel := a.form.editing != nil && a.form.editing.ID == src.ID
+			row := ui.Column(c).Padding(10, 12).Radius(8).Gap(2)
+			if sel {
+				row.Background(a.pal.Selected)
+			} else if row.Hovered() {
+				row.Background(a.pal.Hover)
+			}
+			row.Children(func() {
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, view.SourceLabel(src)).FontSize(13).TextColor(a.pal.Text)
+					ui.Spacer(c)
+					if src.Kind.ReadOnly() {
+						ui.Text(c, S("settings.readonly")).FontSize(10).TextColor(a.pal.Text3)
+					}
+					// The connection's health, as a dot.
+					col := a.pal.Unknown
+					if conn, ok := a.client.Conn(src.ID); ok {
+						switch conn.State {
+						case "connected":
+							col = a.pal.Done
+						case "error", "offline":
+							col = a.pal.Blocked
+						case "connecting":
+							col = a.pal.Working
+						}
+					}
+					ui.Box(c).Size(6, 6).Radius(3).Background(col)
+				})
+				ui.Text(c, view.KindLabel(src.Kind)+"  "+src.Addr).FontSize(11).TextColor(a.pal.Text3)
+			})
+			if row.Clicked() {
+				a.editSource(src)
+			}
+		}
+		ui.Spacer(c)
+		if ui.Button(c, "+ "+S("settings.addSource")).Clicked() {
+			a.editSource(core.Source{Kind: core.KindHermes})
+		}
+	})
+}
+
+// editSource opens a source in the form.
+func (a *App) editSource(src core.Source) {
+	a.form = settingsForm{
+		editing: &src,
+		name:    src.Name,
+		kind:    kindIndex(src.Kind),
+		addr:    src.Addr,
+	}
+	a.form.token = a.secret(src.ID, "token")
+	a.form.user = a.secret(src.ID, "user")
+	a.form.pass = a.secret(src.ID, "pass")
+	a.refresh()
+}
+
+func kindIndex(k core.SourceKind) int {
+	switch k {
+	case core.KindHermes:
+		return 0
+	case core.KindHerdrTUI:
+		return 1
+	case core.KindHerdrCore:
+		return 2
+	case core.KindCodex:
+		return 3
+	case core.KindClaude:
+		return 4
+	}
+	return 0
+}
+
+func kindOf(i int) core.SourceKind {
+	switch i {
+	case 1:
+		return core.KindHerdrTUI
+	case 2:
+		return core.KindHerdrCore
+	case 3:
+		return core.KindCodex
+	case 4:
+		return core.KindClaude
+	}
+	return core.KindHermes
+}
+
+// settingsForm is the right-hand pane: the source's fields, the test button,
+// and the appearance controls below them.
+func (a *App) settingsForm(c *ui.Context) {
+	ui.Scroll(c).Grow(1).FillHeight().Children(func() {
+		ui.Column(c).Padding(24, 26).Gap(16).MaxWidth(620).Children(func() {
+			if a.form.editing != nil {
+				a.sourceFields(c)
+			}
+			a.appearanceFields(c)
+		})
+	})
+}
+
+func (a *App) sourceFields(c *ui.Context) {
+	src := a.form.editing
+	ui.Text(c, S("settings.editSource")).FontSize(14).Bold().TextColor(a.pal.Text)
+
+	field := func(label string, v *string, placeholder string) {
+		ui.Column(c).Gap(4).Children(func() {
+			ui.Text(c, label).FontSize(11).Bold().TextColor(a.pal.Text3)
+			ui.TextInput(c, v).Placeholder(placeholder).Grow(1)
+		})
+	}
+
+	field(S("settings.name"), &a.form.name, "Laptop")
+
+	ui.Column(c).Gap(4).Children(func() {
+		ui.Text(c, S("settings.kind")).FontSize(11).Bold().TextColor(a.pal.Text3)
+		kinds := []string{"Hermes", "herdr (TUI)", "herdr (core)", "Codex", "Claude Code"}
+		if ui.Segmented(c, &a.form.kind, kinds...).Changed() {
+			src.Kind = kindOf(a.form.kind)
+		}
+	})
+
+	if src.Kind == core.KindHermes {
+		field(S("settings.addr"), &a.form.addr, S("settings.addrHint"))
+		field(S("settings.token"), &a.form.token, S("settings.tokenHint"))
+		ui.Text(c, "or").FontSize(11).TextColor(a.pal.Text3)
+		field(S("settings.user"), &a.form.user, "")
+		ui.Column(c).Gap(4).Children(func() {
+			ui.Text(c, S("settings.pass")).FontSize(11).Bold().TextColor(a.pal.Text3)
+			ui.TextInput(c, &a.form.pass).Password()
+		})
+	} else {
+		field(S("settings.addr"), &a.form.addr, "/run/user/1000/herdr.sock")
+	}
+
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		if ui.Button(c, S("settings.test")).Clicked() {
+			a.testSource()
+		}
+		if a.form.testing {
+			ui.Spinner(c)
+		}
+		if a.form.testMsg != "" {
+			col := a.pal.Done
+			if a.form.testErr {
+				col = a.pal.Blocked
+			}
+			ui.Text(c, a.form.testMsg).FontSize(12).TextColor(col).MaxWidth(420)
+		}
+		ui.Spacer(c)
+		if src.ID != "" {
+			if ui.Button(c, S("settings.delete")).Clicked() {
+				id := src.ID
+				a.confirm = confirmState{
+					open: true, title: S("settings.delete"),
+					body: view.SourceLabel(*src),
+					onYes: func() {
+						a.removeSource(id)
+					},
+				}
+			}
+		}
+		ui.PrimaryButton(c, S("settings.save")).Disabled(strings.TrimSpace(a.form.name) == "").OnClick(func() {
+			a.saveSource()
+		})
+	})
+
+	if a.form.err != nil {
+		ui.Text(c, a.form.err.Error()).FontSize(12).TextColor(a.pal.Blocked)
+	}
+	if src.ID != "" {
+		if conn, ok := a.client.Conn(src.ID); ok && conn.Caps != 0 {
+			ui.Column(c).Gap(2).Children(func() {
+				ui.Text(c, S("settings.caps")).FontSize(11).Bold().TextColor(a.pal.Text3)
+				ui.Text(c, view.CapSummary(conn.Caps)).FontSize(11.5).TextColor(a.pal.Text2)
+			})
+		}
+	}
+	if a.confirm.open {
+		a.confirmDialog(c)
+	}
+}
+
+func (a *App) confirmDialog(c *ui.Context) {
+	ui.Row(c).Padding(12, 14).Radius(10).Gap(10).AlignItems(ui.Center).
+		Background(a.pal.Elevated).Border(1, a.pal.Hairline).Children(func() {
+			ui.Text(c, a.confirm.title+": "+a.confirm.body).FontSize(12.5).TextColor(a.pal.Text).Grow(1)
+			if ui.Button(c, S("settings.cancel")).Clicked() {
+				a.confirm = confirmState{}
+			}
+			if ui.PrimaryButton(c, S("settings.delete")).Clicked() {
+				fn := a.confirm.onYes
+				a.confirm = confirmState{}
+				if fn != nil {
+					fn()
+				}
+			}
+		})
+}
+
+// appearanceFields is the theme, language and notification controls.
+func (a *App) appearanceFields(c *ui.Context) {
+	s := a.settings.Get()
+	ui.Box(c).Height(1).Background(a.pal.Hairline)
+	ui.Text(c, S("settings.appearance")).FontSize(14).Bold().TextColor(a.pal.Text)
+
+	ui.Column(c).Gap(4).Children(func() {
+		ui.Text(c, S("settings.theme")).FontSize(11).Bold().TextColor(a.pal.Text3)
+		idx := 0
+		switch s.Theme {
+		case "dark":
+			idx = 1
+		case "light":
+			idx = 2
+		}
+		if ui.Segmented(c, &idx, S("settings.themeSystem"), S("settings.themeDark"), S("settings.themeLight")).Changed() {
+			name := []string{"system", "dark", "light"}[idx]
+			a.setSettings(func(st *store.Settings) { st.Theme = name })
+		}
+	})
+
+	ui.Column(c).Gap(4).Children(func() {
+		ui.Text(c, S("settings.language")).FontSize(11).Bold().TextColor(a.pal.Text3)
+		idx := 0
+		if s.Lang == "zh-Hans" {
+			idx = 1
+		}
+		if ui.Segmented(c, &idx, "English", "中文").Changed() {
+			lang := "en"
+			if idx == 1 {
+				lang = "zh-Hans"
+			}
+			a.setSettings(func(st *store.Settings) { st.Lang = lang })
+		}
+	})
+
+	notify := s.Notify
+	if ui.Switch(c, &notify).Changed() {
+		a.setSettings(func(st *store.Settings) { st.Notify = notify })
+	}
+	ui.Text(c, S("settings.notifications")).FontSize(12).TextColor(a.pal.Text2)
+}
+
+// testSource probes the source in the form without saving it.
+func (a *App) testSource() {
+	a.form.testing = true
+	a.form.testMsg = ""
+	a.refresh()
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
+		defer cancel()
+		src := core.Source{
+			ID:   a.form.editing.ID,
+			Kind: kindOf(a.form.kind),
+			Name: a.form.name,
+			Addr: a.form.addr,
+		}
+		ad, err := a.buildWith(src, a.form.token, a.form.user, a.form.pass)
+		a.form.testing = false
+		if err != nil {
+			a.form.testErr = true
+			a.form.testMsg = err.Error()
+			a.refresh()
+			return
+		}
+		defer ad.Close()
+		sessions, err := ad.List(ctx)
+		if err != nil {
+			a.form.testErr = true
+			a.form.testMsg = err.Error()
+			a.refresh()
+			return
+		}
+		a.form.testErr = false
+		a.form.testMsg = fmt.Sprintf("%s · %s", S("conn.connected"), view.CapSummary(ad.Caps()))
+		a.form.testMsg += fmt.Sprintf("  (%d)", len(sessions))
+		a.refresh()
+	}()
+}
+
+// buildWith builds an adapter with credentials that are not saved yet, which
+// is what the Test button runs before anything is written to disk.
+func (a *App) buildWith(src core.Source, token, user, pass string) (adapter.Adapter, error) {
+	switch src.Kind {
+	case core.KindHermes:
+		cfg := hermes.Config{BaseURL: src.Addr, SourceID: src.ID, Token: token, User: user, Pass: pass}
+		if cfg.BaseURL == "" {
+			cfg.BaseURL = "http://127.0.0.1:9119"
+		}
+		return hermes.New(cfg), nil
+	case core.KindHerdrTUI:
+		return herdrtui.New(herdrtui.Config{Socket: src.Addr, SourceID: src.ID}), nil
+	case core.KindHerdrCore:
+		return herdrcore.New(herdrcore.Config{Socket: src.Addr, SourceID: src.ID}), nil
+	case core.KindCodex:
+		return history.New(history.Config{Kind: history.Codex, Root: src.Addr, SourceID: src.ID}), nil
+	case core.KindClaude:
+		return history.New(history.Config{Kind: history.Claude, Root: src.Addr, SourceID: src.ID}), nil
+	}
+	return nil, fmt.Errorf("roost: %s is not supported", view.KindLabel(src.Kind))
+}
+
+// saveSource writes the form to the settings and connects it.
+func (a *App) saveSource() {
+	s := a.settings.Get()
+	src := core.Source{
+		ID:   a.form.editing.ID,
+		Kind: kindOf(a.form.kind),
+		Name: strings.TrimSpace(a.form.name),
+		Addr: strings.TrimSpace(a.form.addr),
+	}
+	if src.ID == "" {
+		src.ID = core.SourceID(fmt.Sprintf("s%d", time.Now().UnixNano()))
+	}
+	found := false
+	for i := range s.Sources {
+		if s.Sources[i].ID == src.ID {
+			s.Sources[i] = src
+			found = true
+		}
+	}
+	if !found {
+		s.Sources = append(s.Sources, src)
+	}
+	if err := a.settings.Save(s); err != nil {
+		a.form.err = err
+		a.refresh()
+		return
+	}
+	// Credentials go to the system keychain, never to the settings file.
+	if a.form.token != "" {
+		_ = mygo.Secrets.Set(string(src.ID)+"/token", []byte(a.form.token))
+	}
+	if a.form.user != "" {
+		_ = mygo.Secrets.Set(string(src.ID)+"/user", []byte(a.form.user))
+		_ = mygo.Secrets.Set(string(src.ID)+"/pass", []byte(a.form.pass))
+	}
+	a.form = settingsForm{}
+	// Reconnect everything: a changed source replaces its connection.
+	go a.reconnect()
+	a.refresh()
+}
+
+func (a *App) removeSource(id core.SourceID) {
+	s := a.settings.Get()
+	kept := s.Sources[:0]
+	for _, src := range s.Sources {
+		if src.ID != id {
+			kept = append(kept, src)
+		}
+	}
+	s.Sources = kept
+	_ = a.settings.Save(s)
+	_ = mygo.Secrets.Delete(string(id) + "/token")
+	a.form = settingsForm{}
+	go a.reconnect()
+	a.refresh()
+}
+
+// reconnect rebuilds every connection from the settings.
+func (a *App) reconnect() {
+	a.client.Close()
+	a.client = client.New()
+	a.client.Subscribe(a.onNotice)
+	s := a.settings.Get()
+	for _, src := range s.Sources {
+		src := src
+		a.client.Add(a.ctx, src, func(s core.Source) (adapter.Adapter, error) {
+			return a.build(s)
+		})
+	}
+	a.refresh()
+}
+
+func maxf(a, b float32) float32 {
+	if a > b {
+		return a
+	}
+	return b
+}
