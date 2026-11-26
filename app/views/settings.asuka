@@ -328,7 +328,9 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
   fn save(close: bool) {
     if leaving { return }
     // A second activation of an unchanged successful Save is a no-op.
-    if saved && !dirty { if close { finish() }; return }
+    if saved && !dirty && current.ui?.theme == theme.id && current.ui?.language == locale.shown() {
+      if close { finish() }; return
+    }
     let withHub = config.withHub(current, url.trim(), token.trim())
     let connection = config.withHermes(withHub, url: hermesURL.trim(), token: hermesToken.trim(),
                                       auth: hermesAuth, username: hermesUser, password: hermesPassword)
@@ -490,6 +492,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
           gap: theme.space12
           wrap: true
           icons.GlyphLabel(icons.connection, tr.testLabel()) {
+            disabled: confirmingLeave || leaving
             pending: if probing { tr.pending() } else { "" }
             hit: theme.hitMin()
             tint: theme.palette.text2
@@ -622,18 +625,18 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
           gap: theme.space12
           wrap: true
           icons.GlyphLabel(icons.connection, tr.hermesTestLabel()) {
-            disabled: hermesAuth == "password"
+            disabled: hermesAuth == "password" || confirmingLeave || leaving
             hit: theme.hitMin()
             tint: theme.palette.text2
             textTint: theme.palette.text
             pending: if hermesProbing { tr.pending() } else { "" }
             on press {
-              if hermesProbing || hermesAuth == "password" { return }
+              if hermesProbing || hermesAuth == "password" || confirmingLeave || leaving { return }
               let requestURL = hermesURL.trim()
               let requestToken = hermesToken.trim()
               hermesProbe = .testing
               let result = await hermesProber(requestURL, requestToken)
-                if !leaving { hermesProbe = result }
+              if !leaving { hermesProbe = result }
             }
           }
           Text(hermesLine) { font: theme.uiFont(); color: hermesColor; lines: 2; grow: 1 }
