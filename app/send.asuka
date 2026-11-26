@@ -1703,23 +1703,33 @@ test "queued sends recheck capability and preserve locked content across sources
   expect(conversationInputs[1].draft == "B draft" && conversationInputs[1].status == "")
 }
 
-component QueueEditorLayoutHarness(target: SessionTarget) {
-  Column {
-    width: 760; height: 900
-    View { width: 100%; height: 530 }
-    Composer(target) { connection: Connection(url: "http://127.0.0.1:1", token: "A") }
-  }
+component PendingQueueHarness(owner: SessionTarget) {
+  state picked = owner
+  PendingQueues { on manage(t) { picked = t } }
+  PendingQueuePane(picked, false)
 }
-test "queue editor keeps save and cancel inside a laptop height" {
+test "pending discovery isolates credentials restores edits and never sends from management" {
   conversationInputs = []
-  let target = SessionTarget(id: "same", agent: "fake", title: "Same")
-  let owner = conversationTarget(Connection(url: "http://127.0.0.1:1", token: "A"), target)
-  saveInput(ConversationInput(owner: owner, draft: "DRAFT", waiting: ["A", "B"], queueEdit: 1, queueEditDraft: "line1\nline2", queueError: "503", queueFailed: true))
-  let app = mount(QueueEditorLayoutHarness(target)); await app.idle()
-  let (_, y, _, h) = app.frameOf(tr.queuedEditSave())
-  let (_, cy, _, ch) = app.frameOf(tr.queuedEditCancel())
-  expect(y > 530 && y+h < 900 && cy > 530 && cy+ch < 900)
-  expect(inputFor(owner).queueError == "503")
+  let a = SessionTarget(id: "same", agent: "fake", title: "", source: "hub", endpoint: "http://127.0.0.1:1", token: "A")
+  let b = SessionTarget(id: "same", agent: "fake", title: "", source: "hub", endpoint: a.endpoint, token: "B")
+  saveInput(ConversationInput(owner: a, displayTitle: "Alpha", waiting: ["A", "B\nfull"], queueManual: true, draft: "DRAFT", queueCurrent: 1, queuePreview: 1, queueEdit: 1, queueEditDraft: "UNSAVED\nfull"))
+  saveInput(ConversationInput(owner: b, displayTitle: "Beta", waiting: ["B source"], queueFailed: true, queueError: "503"))
+  let app = mount(PendingQueueHarness(b)); await app.idle()
+  app.expect("hub · fake · " + tr.pendingManual(count: "2")); app.expect("hub · fake · " + tr.pendingFailed(count: "1"))
+  app.tap(tr.pendingOpen(number: "1", title: "Alpha")); await app.idle()
+  expect(inputFor(a).queueCurrent == 1 && inputFor(a).queueEditDraft == "UNSAVED\nfull")
+  app.expect(tr.queuedEditSave()); app.expectNo(tr.pendingConversation())
+  app.tap(tr.queuedEditSave()); await app.idle()
+  expect(app.disabled(tr.queuedSendNow()) && !inputFor(a).sending && !inputFor(b).sending)
+  app.tap(tr.queuedClear()); await app.idle(); app.tap(tr.queuedClearConfirm()); await app.idle()
+  app.expectNo("hub · fake · " + tr.pendingManual(count: "2")); app.expect("hub · fake · " + tr.pendingFailed(count: "1"))
+  app.tap(tr.queuedUndoClear()); await app.idle(); app.expect("hub · fake · " + tr.pendingManual(count: "2"))
+  expect(inputFor(a).waiting == ["A", "UNSAVED\nfull"] && inputFor(a).draft == "DRAFT")
+  var next = inputFor(a); next.sending = true; next.queued = true; saveInput(next)
+  await app.idle(); app.expect("hub · fake · " + tr.pendingSending(count: "2"))
+  next.sending = false; next.waiting = ["UNSAVED\nfull"]; saveInput(next)
+  await app.idle(); app.expect("hub · fake · " + tr.pendingManual(count: "1")); app.expectNo("hub · fake · " + tr.pendingSending(count: "2"))
+  expect(inputFor(b).waiting == ["B source"] && inputFor(b).queueError == "503")
 }
 
 test "queue editing preserves drafts order and ownership through in-flight completion" {

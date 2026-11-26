@@ -1019,6 +1019,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     p.queue_edit_label = tr['queuedEditSave']
     hub.queue_mode, hub.reply_mode, hub.send_status = True, True, 200
     replacement.conversations = True  # source B must actually serve its running events
+    managing = False
     def shot(name, draft=None, buffer=None):
         p.composer_inputs = draft is not None
         p.expected_fields = [] if draft is None else ['', draft]+([] if buffer is None else [buffer]); state = snap(name)
@@ -1065,7 +1066,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
         click(tr['queuedLocate'].replace('{number}', str(target)).replace('{count}', str(count)))
         tree = shot('located'); matches = [line for line in tree.splitlines() if line.endswith(json.dumps(label, ensure_ascii=False))]
         line = matches[index]; altered = tree.replace(line, line[:line.rindex(' "')]+ ' "QUEUE_TARGET"', 1)
-        x,y,r,b = native_rect(p, altered, 'QUEUE_TARGET'); qx,qy,qr,qb = native_rect(p, tree, ('Scroll', 2))
+        x,y,r,b = native_rect(p, altered, 'QUEUE_TARGET'); qx,qy,qr,qb = native_rect(p, tree, ('Scroll', 1 if managing else 2))
         offset = next(v[2] for v in measures() if v[1] == qr-qx and v[4] == qb-qy); y -= offset; b -= offset
         assert qy <= y and b <= qb, ('queue action outside viewport', label, index, y, b, qy, qb)
         fields.click(p, ((x+r)//2,(y+b)//2)); shot('action-updated')
@@ -1075,8 +1076,13 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
         p.expected_fields = [doc['hub']['url'], doc['hub']['token'], doc['hermes']['url'], doc['hermes']['token']]
         edit(0, f'http://127.0.0.1:{service.port}'); edit(1, service.token); saved(name)
         click(tr['done']); p.test_label = tr['settingsTitle']; tree = shot(name+'-done')
+        side(service.title, name)
+        tree = shot(name+'-chat')
+        assert tr['sendLabel'] in tree or tr['queuedAppend'] in tree, 'source selection did not open its composer'
+    def side(label, name):
+        tree = shot(name+'-side')
         for attempt in range(12):
-            x, y, r, b = native_rect(p, tree, service.title)
+            x, y, r, b = native_rect(p, tree, label)
             sx, sy, sr, sb = native_rect(p, tree, ('Scroll', 0))
             offsets = re.findall(r'READING 0 \d+ ([\d.]+)', (p.out/(p.label+'-window.log')).read_text())
             offset = float(offsets[-1]); y -= offset; b -= offset
@@ -1084,68 +1090,52 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
                 fields.click(p, ((x+r)//2, (y+b)//2)); break
             ink.run(['xdotool', 'mousemove', str((sx+sr)//2), str((sy+sb)//2), 'click', '--repeat', '4', '--delay', '40', '5' if b > sb else '4'], env=p.env)
             tree = shot(name+'-sidebar')
-        tree = shot(name+'-chat')
-        assert tr['sendLabel'] in tree or tr['queuedAppend'] in tree, 'source selection did not open its composer'
+    def manage(number, title, name):
+        nonlocal managing
+        side(tr['pendingOpen'].replace('{number}',str(number)).replace('{title}',title),name)
+        managing = True; return shot(name+'-managed')
+    def count(n, kind='pendingManual'):
+        return tr[kind].replace('{count}',str(n))
     click(hub.title); shot('opened'); hub.feed.append(('status',local.STORED)); time.sleep(.6)
     for letter in 'AB': append('ORDER_'+letter+'\nfull message\nEND_'+letter,letter)
     hub.busy = False
-    text = lambda letter: 'ORDER_'+letter+'\nfull message\nEND_'+letter
-    append(text('C'),'c'); wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[0]
-    ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); shot('laptop-queue')
+    wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[0]
+    ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); tree = shot('laptop-queue')
     if args.phase == 'before':
-        tree = shot('missing-mode'); assert tr['queuedManualMode'] not in tree
-        result.update(passed=True,missing_mode=True,writes=writes()); return result
-    def mode(manual, name):
-        tree = shot('mode-current'); x,y,r,b = native_rect(p,tree,('Segmented',tree.count('Segmented ')-1))
-        fields.click(p,(int(x+(r-x)*(.75 if manual else .25)),(y+b)//2)); return shot(name)
-    mode(True,'paused')
-    hub.feed.append(('result',local.STORED)); time.sleep(.6); assert not writes()
-    undo = tr['queuedUndoRemove'].replace('{number}','2')
-    def visible(tree, label=undo):
-        x,y,r,b = native_rect(p, tree, label); assert 0 <= y < b <= 900, (y,b)
-        assert measures()[0][4] >= 48, measures(); result.setdefault('body_heights', []).append(measures()[0][4])
-    label_at(tr['queuedExpand'],1); label_at(tr['queuedEdit'],1); enter('B_EDIT\nunsaved full',field='buffer')
-    shot('b-edited','', 'B_EDIT\nunsaved full'); label_at(tr['queuedCancel'],1); tree = shot('b-removed','')
-    assert 'ORDER_A' in tree and 'ORDER_C' in tree and 'ORDER_B' not in tree and not writes()
-    visible(tree); click(undo); tree = shot('b-undo-buffer','', 'B_EDIT\nunsaved full'); visible(tree,tr['queuedEditSave'])
-    assert tr['queuedLocate'].replace('{number}','2').replace('{count}','3') in tree
-    click(tr['queuedEditSave']); tree = shot('b-saved'); assert 'B_EDIT' in tree and 'ORDER_A' in tree and 'ORDER_C' in tree
-    label_at(tr['queuedCancel'],1); mode(False,'a-auto'); enter('A_DRAFT\nretained'); connect(replacement,'source-b')
-    mode(True,'b-manual'); replacement.feed.append(('status',local.STORED)); time.sleep(.6)
-    append('SOURCE_B_A\nfull','source-b-a'); append('SOURCE_B_B\nfull','source-b-b'); label_at(tr['queuedCancel'],1)
-    enter('B_DRAFT\nretained'); tree = shot('source-b-own-undo','B_DRAFT\nretained'); assert undo in tree and 'ORDER_' not in tree
-    connect(hub,'source-a'); tree = shot('source-a-undo','A_DRAFT\nretained'); visible(tree); click(undo); shot('source-a-restored')
-    assert not writes()
-    hub.cap_gate = (threading.Event(), threading.Event()); cap = hub.cap_gate
-    hub.write_gate = (threading.Event(), threading.Event()); gate = hub.write_gate
-    mode(False,'resumed-no-replay'); time.sleep(.6); assert not writes() and not cap[0].is_set()
-    hub.feed.append(('status',local.STORED)); time.sleep(.6); hub.feed.append(('result',local.STORED)); assert cap[0].wait(5)
-    for manual in (True,False,True): mode(manual,'checking-mode')
-    label_at(tr['queuedCancel'],1); tree = shot('checking-remove'); visible(tree); click(undo); shot('checking-undo')
-    assert not writes(); cap[1].set(); assert gate[0].wait(5)
-    for manual in (False,True): mode(manual,'sending-mode')
-    label_at(tr['queuedCancel'],1); tree = shot('sending-remove'); visible(tree)
-    assert [r['text'] for r in writes()] == [text('A')]
-    gate[1].set(); hub.write_gate = None; settled('a-completed','ORDER_A',present=False)
-    click(undo); tree = shot('after-head-undo','A_DRAFT\nretained'); assert 'B_EDIT' in tree and 'ORDER_C' in tree and 'ORDER_A' not in tree
-    assert tr['queuedLocate'].replace('{number}','1').replace('{count}','2') in tree
-    label_at(tr['queuedCancel'],1); click(tr['queuedClear']); shot('clear-cancel-question'); click(tr['queuedClearCancel']); tree = shot('clear-cancel'); assert undo in tree
-    click(tr['queuedClear']); shot('clear-latest-question'); click(tr['queuedClearConfirm']); tree = shot('clear-latest'); assert undo not in tree
-    click(tr['queuedUndoClear']); tree = shot('bulk-undo'); assert 'B_EDIT' in tree and 'ORDER_C' not in tree
-    append(text('C'),'c-readded'); hub.send_status = 503; click(tr['queuedSendNow']); settled('b-failed',tr['queuedErrorDetails'])
-    click(tr['queuedErrorDetails']); tree = shot('b-original-error'); assert 'REPLY_ORIGINAL_REFUSAL' in tree
-    for manual in (False,True):
-        tree = mode(manual,'failed-mode'); assert tr['queuedErrorClose'] in tree or 'REPLY_ORIGINAL_REFUSAL' in tree
-    hub.feed.append(('status',local.STORED)); time.sleep(.6); hub.feed.append(('result',local.STORED)); time.sleep(.6); assert len(writes()) == 2
-    click(tr['queuedErrorClose']); hub.send_status = 200; click(tr['queuedSendNow']); settled('b-sent','B_EDIT',present=False)
-    click(tr['queuedSendNow']); settled('c-sent','ORDER_C',present=False)
-    assert [r['text'] for r in writes()] == [text('A'),'B_EDIT\nunsaved full','B_EDIT\nunsaved full',text('C')] and [r['status'] for r in writes()] == [200,503,200,200]
-    connect(replacement,'b-return'); tree = shot('b-undo-retained','B_DRAFT\nretained'); assert undo in tree
-    click(undo); tree = shot('b-full-restored','B_DRAFT\nretained'); assert 'SOURCE_B_A' in tree and 'SOURCE_B_B' in tree
-    replacement.feed.append(('result',local.STORED)); time.sleep(.6)
-    assert all(r['credential_matches'] for r in hub.requests) and not any(r.get('method') == 'POST' for r in replacement.requests)
-    result.update(passed=True,writes=writes(),editor_restored=True,query_and_send_locked=True,completed_head_absent=True,latest_undo=True,isolated_sources=True)
-    print('QUEUE_MODE_'+result['theme']+'=PASS writes='+str(len(writes())),flush=True)
+        assert tr['pendingReplies'] not in tree and not writes()
+        result.update(passed=True,missing_discovery=True,writes=[]); return result
+    x,y,r,b = native_rect(p,tree,('Segmented',tree.count('Segmented ')-1)); fields.click(p,(int(x+(r-x)*.75),(y+b)//2)); shot('manual')
+    hub.feed.append(('result',local.STORED)); time.sleep(.6)
+    enter('A_DRAFT\nretained'); label_at(tr['queuedExpand'],1); label_at(tr['queuedEdit'],1); enter('B_EDIT\nunsaved full',True)
+    side('Chat B','other-chat'); tree = shot('discovered-away'); assert count(2) in tree and not writes()
+    manage(1,hub.title,'return-editor'); tree = shot('editor-restored','A_DRAFT\nretained','B_EDIT\nunsaved full')
+    assert tr['queuedLocate'].replace('{number}','2').replace('{count}','2') in tree
+    x,y,r,b = native_rect(p,tree,tr['queuedEditSave']); assert 0 < y < b < 900; result['editor_bottom'] = b
+    click(tr['queuedEditSave']); shot('saved'); label_at(tr['queuedCancel'],1); tree = shot('removed'); assert count(1) in tree
+    click(tr['queuedUndoRemove'].replace('{number}','2')); tree = shot('restored'); assert count(2) in tree and not writes()
+    click(tr['queuedClear']); shot('clear-question'); click(tr['queuedClearConfirm']); tree = shot('cleared'); assert tr['pendingReplies'] not in tree
+    click(tr['queuedUndoClear']); tree = shot('undo-clear'); assert count(2) in tree
+    click(tr['pendingConversation']); managing = False; shot('conversation','A_DRAFT\nretained')
+    hub.write_gate = (threading.Event(),threading.Event()); gate = hub.write_gate
+    click(tr['queuedSendNow']); assert gate[0].wait(5); tree = shot('inflight'); assert count(2,'pendingSending') in tree
+    side('Chat B','inflight-away'); gate[1].set(); hub.write_gate = None; tree = settled('count-one',count(1)); assert len(writes()) == 1
+    manage(1,hub.title,'remaining'); click(tr['pendingConversation']); managing = False; shot('retry-ready')
+    hub.send_status = 503; click(tr['queuedSendNow']); settled('failed',count(1,'pendingFailed'))
+    side('Chat B','failed-away'); tree = shot('failure-discovered'); assert count(1,'pendingFailed') in tree
+    manage(1,hub.title,'failure-manager'); click(tr['queuedErrorDetails']); tree = shot('original-error'); assert 'REPLY_ORIGINAL_REFUSAL' in tree
+    managing = False; ink.run(['xdotool','windowsize',wid,'1280','2000'],env=p.env); connect(replacement,'new-source')
+    replacement.feed.append(('status',local.STORED)); time.sleep(.6); append('SOURCE_B\nfull','b-queue')
+    ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); tree = shot('isolated-counts'); assert count(1,'pendingAuto') in tree and count(1,'pendingFailed') in tree
+    before = len(writes()); manage(1,hub.title,'old-source'); tree = shot('old-source-manager','A_DRAFT\nretained'); assert tr['pendingConversation'] not in tree
+    click(tr['queuedClear']); shot('old-clear-question'); click(tr['queuedClearConfirm']); tree = shot('old-cleared'); assert count(1,'pendingFailed') not in tree and count(1,'pendingAuto') in tree
+    click(tr['queuedUndoClear']); tree = shot('old-undo'); assert count(1,'pendingFailed') in tree
+    assert len(writes()) == before and not any(r.get('method') == 'POST' for r in replacement.requests)
+    ink.run(['xdotool','windowsize',wid,'1280','2000'],env=p.env); managing = False; connect(hub,'source-a')
+    hub.send_status = 200; click(tr['queuedSendNow']); tree = settled('success-clear',count(1,'pendingFailed'),present=False)
+    assert [r['text'] for r in writes()] == ['ORDER_A\nfull message\nEND_A','B_EDIT\nunsaved full','B_EDIT\nunsaved full']
+    assert [r['status'] for r in writes()] == [200,503,200] and all(r['credential_matches'] for r in writes())
+    result.update(passed=True,writes=writes(),editor_restored=True,counts_synced=True,old_source_managed=True,isolated_sources=True)
+    print('QUEUE_DISCOVERY_'+result['theme']+'=PASS writes='+str(len(writes())),flush=True)
     return result
 
 
