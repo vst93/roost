@@ -24,7 +24,7 @@ func TestLiveApprovalRoundTrip(t *testing.T) {
 	}
 	a := New(liveConfig(t))
 	defer a.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 	defer cancel()
 
 	notices := make(chan core.Notice, 512)
@@ -54,7 +54,10 @@ func TestLiveApprovalRoundTrip(t *testing.T) {
 	t.Logf("created %s", s.ID)
 
 	var ask core.Ask
-	deadline := time.After(180 * time.Second)
+	// A gated command answers within seconds when the runtime gates at all; a
+	// minute is generous, and keeps the suite from sitting on an instance that
+	// never asks.
+	deadline := time.After(60 * time.Second)
 	poll := time.NewTicker(3 * time.Second)
 	defer poll.Stop()
 	for ask.ID == "" {
@@ -70,7 +73,7 @@ func TestLiveApprovalRoundTrip(t *testing.T) {
 				}
 			}
 		case <-deadline:
-			t.Skip("this instance asked for no approval in 180s (it may run in yolo mode)")
+			t.Skip("this instance asked for no approval in 60s (it runs without prompts)")
 		}
 	}
 	t.Logf("ask: kind=%s title=%q options=%v", ask.Kind, ask.Title, optLabels(ask))
