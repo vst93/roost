@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""M308: native reading position, live updates, find and terminal round trips.
+"""M316: native reading choices survive reflow, short refreshes and find.
 
 Isolated HTTP/SSE fixture; GTK adjustment values and screenshots, no OCR.
 The preload only observes this test process's GTK widgets; no product hooks.
@@ -61,7 +61,7 @@ class Service(local.Fixture):
             since = int(request.headers.get('Last-Event-ID', '0'))
             body = ''.join(f'id: {i+1}\nevent: {f["type"]}\ndata: {json.dumps(f)}\n\n' for i, f in enumerate(self.frames_out) if i >= since)
             return local.web.Response(text=body or ': ping\n\n', content_type='text/event-stream')
-        if path.endswith('/agents'): body = dict(agents=[dict(name='fake', primary=True, send=False, terminal=True)])
+        if path.endswith('/agents'): body = dict(agents=[dict(name='fake', primary=True, send=True, terminal=True)])
         elif path.endswith('/sessions'): body = dict(sessions=[dict(id=x, agent='fake', title='Reading '+x.upper(), status='idle', message_count=40) for x in ('a','b')], count=2)
         elif path.endswith('/transcript'):
             if self.transcript_status != 200: return local.web.json_response(dict(error='reading unavailable'),status=self.transcript_status)
@@ -142,17 +142,19 @@ def capture(args, binary, phase, theme):
         tr = json.loads((Path(__file__).resolve().parents[2]/f'app/locales/{lang}.json').read_text())
         commands = args.output/(p.label+'-commands'); commands.mkdir()
         p.env.update(HERDR_SOCKET_PATH=str(args.output/'absent.sock'), DISPLAY=column.free_display(), ASUKA_COMMANDS=str(commands.resolve()), ASUKA_DUMP='1', LD_PRELOAD=str(args.output/'meter.so'))
-        p.start(['Xvfb', p.env['DISPLAY'], '-screen','0','1400x1700x24','-nolisten','tcp'], 'xvfb'); time.sleep(.5)
+        p.start(['Xvfb', p.env['DISPLAY'], '-screen','0','1400x2200x24','-nolisten','tcp'], 'xvfb'); time.sleep(.5)
         p.start(['openbox'], 'openbox'); time.sleep(.3)
         proc = p.start([str(binary)], 'window'); log = args.output/(p.label+'-window.log'); wid = p.wait_window(proc,log)
-        ink.run(['xdotool','windowsize',wid,'1280', '1600' if args.rows else '1000'],env=p.env); time.sleep(.5)
+        ink.run(['xdotool','windowsize',wid,'1280', '1600' if args.rows else '900'],env=p.env); time.sleep(.5)
         p.test_label, p.expected_fields, tree = tr['settingsTitle'], [], ''
         def snap(name):
             nonlocal tree
             _, tree = native.native_frame(p,name)
             values = re.findall(r'READING (\d+) (\d+) ([\d.]+) ([\d.]+) ([\d.]+)', log.read_text())
-            values = [list(map(float,v)) for v in values if int(v[1]) > 600 and float(v[3]) > 1000]
-            value = values[-1] if values else [0]*5
+            # Inspect only the newest sample, including short/empty documents.
+            start = max((i for i,v in enumerate(values) if v[0] == '0'), default=0)
+            values = [list(map(float,v)) for v in values[start:] if int(v[1]) > 600 and float(v[4]) > 180]
+            value = values[0] if values else [0]*5
             result['samples'][name] = value
             return value[2:]
         snap('boot'); w,h = map(int,re.search(r'\[0,0 (\d+)x(\d+)\]',tree).groups())
@@ -172,47 +174,56 @@ def capture(args, binary, phase, theme):
             ink.run(['xdotool','type','--clearmodifiers',value],env=p.env); time.sleep(.2); snap('query-'+value)
         if args.rows:
             row_scenario(p,service,phase,tr,snap,click,edit,result); return result
-        click('Reading A'); time.sleep(.8); y,upper,page=snap('opened')
-        if phase == 'before' and abs(y+page-upper)>=3:
-            result.update(passed=True,reproduced_initial_follow_missing=True); return result
-        assert abs(y+page-upper)<3,(y,upper,page)
-        old,_,_=top()
-        for n in range(3):
-            service.add(); time.sleep(.8); y,_,_=snap('arrival-'+str(n))
-            if phase == 'after': assert abs(y-old)<3,(old,y)
+        def resize(height, name):
+            ink.run(['xdotool','windowsize',wid,'1280',str(height)],env=p.env); time.sleep(.7)
+            return snap(name)
+        def at_latest(name):
+            y,upper,page=snap(name); assert abs(y+page-upper)<3,(name,y,upper,page)
+        def held(expected,name):
+            y,_,_=snap(name); assert abs(y-expected)<3,(name,expected,y)
+            assert tr['returnToLatest'] in tree or tr['newMessages'].split('{count}')[0] in tree
+        def refresh(name):
+            click(tr['refreshTranscript']); time.sleep(.7); return snap(name)
+        click('Reading A'); time.sleep(.8); at_latest('opened')
+        old,_,_=top(); assert old>100
+        y,_,_=resize(2000,'reading-expanded'); assert y<old-100,(old,y)
+        y,_,_=resize(900,'reading-restored')
         if phase == 'before':
-            result.update(passed=True, initial_follow_fixed=abs(y-old)<3); return result
-        assert tr['newMessages'].replace('{count}','3') in tree
-        service.pending='Live fourth message'; service.emit('assistant_text',service.pending); time.sleep(.8); y,_,_=snap('live')
-        assert abs(y-old)<3 and tr['newMessages'].replace('{count}','4') in tree
-        service.events.append(dict(id=44,role='assistant',type='assistant_text',text=service.pending)); service.pending=''; service.emit('result'); time.sleep(.8)
-        y,_,_=snap('settled'); assert abs(y-old)<3 and tr['newMessages'].replace('{count}','4') in tree
-        latest(); y,upper,page=snap('following'); assert abs(y+page-upper)<3
-        for width,height in [(1100,860),(1280,1000)]:
-            ink.run(['xdotool','windowsize',wid,str(width),str(height)],env=p.env); time.sleep(.6)
-            y,upper,page=snap('resized-'+str(width)); assert abs(y+page-upper)<3,(y,upper,page)
-            assert tr['returnToLatest'] not in tree
-        service.pending+='\n\nMore streamed text.'; service.emit('assistant_text','\n\nMore streamed text.'); time.sleep(.8)
-        y,upper,page=snap('following-delta'); assert abs(y+page-upper)<3
-        old,_,_=top(); click(tr['showTerminal']); snap('terminal'); click(tr['backToConversation']); y,_,_=snap('returned'); assert abs(y-old)<3,(old,y)
-        edit('anchor'); top('5'); match_y,_,_=snap('matching'); assert match_y>100
-        click(tr['showTerminal']); snap('matching-terminal'); click(tr['backToConversation'])
-        y,_,_=snap('matching-returned'); assert abs(y-match_y)<3 and 'anchor' in tree,(match_y,y)
-        service.add(); time.sleep(.8); y,_,_=snap('matching-arrival'); assert abs(y-match_y)<3,(match_y,y)
-        click(tr['findClear']); y,_,_=snap('cleared-match'); assert abs(y-old)<3,(old,y)
-        edit('absent'); service.add(); time.sleep(.8); snap('absent-arrival'); assert tr['findNothing'] in tree and 'Live fourth' not in tree
-        click(tr['findClear']); y,_,_=snap('cleared-absent'); assert abs(y-old)<3,(old,y)
-        # Settled rows replace the pending turn, without an extra unread count.
-        service.pending=''; latest(); y,upper,page=snap('latest-again'); assert abs(y+page-upper)<3
-        top(); click('Reading B'); time.sleep(.8); y,upper,page=snap('other-session')
-        assert tr['returnToLatest'] not in tree and abs(y+page-upper)<3
-        top(); edit('absent'); service.transcript_status=503; click(tr['refreshTranscript']); time.sleep(.6)
-        snap('read-failed'); assert tr['failedTranscript'] in tree and '503' in tree and 'Anchor 01' not in tree
-        service.transcript_status=200; click(tr['refreshTranscript']); time.sleep(.6)
-        y,upper,page=snap('read-recovered')
-        assert abs(y+page-upper)<3 and tr['findNothing'] not in tree and tr['returnToLatest'] not in tree,(y,upper,page)
+            assert abs(y-old)>100,(old,y)
+            result.update(passed=True,reproduced_clamped_choice=True,reading_choice=old,returned=y); return result
+        held(old,'reading-choice')
+        long_rows=list(service.events)
+        for brief in (long_rows[:1],[]):
+            service.events=brief; refresh('short-'+str(len(brief)))
+            y,_,_=snap('short-offset'); assert y<old-100,(old,y)
+            service.events=list(long_rows); refresh('long-restored'); held(old,'long-choice')
+        service.add(); time.sleep(.8); held(old,'arrival')
+        assert tr['newMessages'].replace('{count}','1') in tree
+        click(tr['showTerminal']); snap('terminal'); click(tr['backToConversation']); held(old,'returned')
+        # Find has its own near-bottom choice, independent from the transcript.
+        edit('anchor'); top('5')
+        x,y,r,b=native.native_rect(p,tree,('Scroll',1))
+        ink.run(['xdotool','mousemove',str((x+r)//2),str((y+b)//2),'click','--repeat','80','--delay','10','5'],env=p.env); time.sleep(.5)
+        match_y,_,_=top(); assert match_y>100
+        y,_,_=resize(2000,'find-expanded'); assert y<match_y-100,(match_y,y)
+        resize(900,'find-restored'); held(match_y,'find-choice')
+        service.events=long_rows[:1]; refresh('find-short')
+        service.events=list(long_rows); refresh('find-long'); held(match_y,'find-long-choice')
+        click(tr['showTerminal']); snap('find-terminal'); click(tr['backToConversation']); held(match_y,'find-returned')
+        click(tr['findClear']); held(old,'clear-restores-body')
+        edit('absent'); snap('no-matches'); assert tr['findNothing'] in tree
+        click(tr['findClear']); held(old,'clear-empty-find')
+        service.events=long_rows[:1]; refresh('short-explicit'); latest()
+        service.events=list(long_rows); refresh('long-following'); at_latest('explicit-follow')
+        service.add(); time.sleep(.8); at_latest('following-arrival')
+        service.emit('assistant_text','Live reply after explicit latest'); time.sleep(.8); at_latest('following-live')
+        result.update(reading_choice=old,find_choice=match_y,reflow=True,short_empty=True,explicit_latest=True)
+        # Every visible control remains within the 900px window.
+        snap('controls-900')
+        for label in [tr['findInChat'],tr['draftPlaceholder'],tr['showTerminal']]:
+            x,y,r,b=native.native_rect(p,tree,label); assert 0<=y<b<=900,(label,y,b)
         top(); edit('anchor')
-        replacement=Service()
+        replacement=Service(); replacement.token='replacement-reading-fixture-token'
         replacement.events=[dict(e,text=e['text'].replace('Anchor','Replacement')) for e in replacement.events]
         try:
             click(tr['settingsTitle']); p.test_label=tr['done']; snap('replacement-settings')
@@ -220,7 +231,7 @@ def capture(args, binary, phase, theme):
                 click(('TextField',index)); ink.run(['xdotool','key','--clearmodifiers','ctrl+a'],env=p.env)
                 ink.run(['xdotool','type','--clearmodifiers',value],env=p.env); snap('replacement-field-'+str(index))
             click(tr['saveLabel']); snap('replacement-saved'); click(tr['done']); p.test_label=tr['settingsTitle']; snap('replacement-applied')
-            click('Reading B'); time.sleep(.6); y,upper,page=snap('replacement-opened')
+            click('Reading A'); time.sleep(.6); y,upper,page=snap('replacement-opened')
             assert abs(y+page-upper)<3 and 'Replacement 40' in tree and 'Anchor 01' not in tree,(y,upper,page)
             assert tr['returnToLatest'] not in tree and tr['findNothing'] not in tree
             assert all(r['credential_matches'] for r in replacement.requests)
