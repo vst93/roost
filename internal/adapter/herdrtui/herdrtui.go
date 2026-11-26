@@ -526,30 +526,29 @@ func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 	return nil
 }
 
-// sendKeys types text and named keys into a pane.
+// sendKeys types text and named keys into a pane, in one call.
 //
-// Two methods, because they are two things: `pane.send_input` types a line
-// (addressed at `pane_id`), and `agent.send_keys` presses named keys (addressed
-// at `target`). Sending the wrong field name to either is refused outright, so
-// the two shapes are kept apart here rather than guessed at.
+// `pane.send_input` takes both: `text` is the line, `keys` are the named keys to
+// press after it. That matters because the alternative — `agent.send_keys` —
+// addresses an *agent*, and a pane running a plain shell has none: the live
+// runtime answers `agent_not_found` for it. Typing a line and its Enter is
+// exactly what a shell pane needs, so one call covers both kinds of pane.
 func (a *Adapter) sendKeys(ctx context.Context, paneID, text string, keys ...string) error {
 	p, err := a.rpc()
 	if err != nil {
 		return err
 	}
+	params := map[string]any{"pane_id": paneID}
 	if text != "" {
-		if err := p.call(ctx, "pane.send_input", map[string]any{
-			"pane_id": paneID, "text": text,
-		}, nil); err != nil {
-			return err
-		}
+		params["text"] = text
 	}
 	if len(keys) > 0 {
-		return p.call(ctx, "agent.send_keys", map[string]any{
-			"target": paneID, "keys": keys,
-		}, nil)
+		params["keys"] = keys
 	}
-	return nil
+	if len(params) == 1 {
+		return nil // nothing to send
+	}
+	return p.call(ctx, "pane.send_input", params, nil)
 }
 
 // Interrupt implements adapter.Interrupter: the key the agent itself listens
