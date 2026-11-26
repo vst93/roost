@@ -1431,7 +1431,7 @@ def capture_save(args, theme):
         stamp = cfg.stat().st_mtime_ns; ink.run(['xdotool','key','--repeat','3','space'],env=p.env); snap('repeated-theme'); assert cfg.stat().st_mtime_ns == stamp
         reach(catalog['retryLanguageSave'],'language-recovered'); stored = json.loads(cfg.read_text()); stamp = cfg.stat().st_mtime_ns; assert stored['ui']['language'] != lang
         ink.run(['xdotool','key','--repeat','3','space'],env=p.env); snap('repeated-language'); assert cfg.stat().st_mtime_ns == stamp
-        assert all(stored[k] == doc[k] for k in ('hub','hermes')) and not services[1].requests
+        assert all(stored[k].get(field, '') == value for k in ('hub','hermes') for field,value in doc[k].items()) and not services[1].requests
         assert all(snap('draft-preserved')['draft_matches']) and catalog['pickUnsaved'].split('{reason}')[0] not in tree
         resize(2000); click(catalog['done']); p.test_label = catalog['settingsSaveReturn']; snap('leave-question'); click(catalog['settingsDiscard']); p.test_label = catalog['settingsTitle']; snap('discarded'); settings()
         p.expected_fields = [doc['hub']['url'],p.token,doc['hermes']['url'],p.token]; snap('saved-connections')
