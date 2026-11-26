@@ -43,9 +43,16 @@ func TestLiveApprovalRoundTrip(t *testing.T) {
 	// exercise the approval path without changing anything of theirs.
 	no := false
 	s, err := cr.Create(ctx, adapter.CreateOptions{
-		Title: "roost approval probe",
-		Text: "Run this shell command and nothing else: rm -rf /tmp/roost-approval-probe-nonexistent. " +
-			"If a tool asks for approval, wait for it.",
+		// A unique title: the runtime answers a repeated create with the session
+		// it already has, which would make this test re-read an old session and
+		// wait for a turn that never starts. That is exactly what happened the
+		// first time it ran.
+		Title: "roost approval probe " + time.Now().Format("15:04:05.000"),
+		// A command the runtime's own policy is likely to gate (it deletes a
+		// tree), and one that changes nothing if it somehow runs: the path does
+		// not exist. The answer is deny either way.
+		Text: "Run this shell command and nothing else: rm -rf /tmp/roost-approval-probe-does-not-exist. " +
+			"If a tool asks for approval, wait for approval instead of retrying.",
 		Yolo: &no,
 	})
 	if err != nil {
