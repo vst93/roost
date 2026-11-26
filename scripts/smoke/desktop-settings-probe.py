@@ -1397,53 +1397,56 @@ def capture_save(args, theme):
             result = (reconnect_hub if hub_switch else reconnect)(p, args, services, catalog, result, click, snap, edit, saved)
             print(f'CASE={p.label} PASS reconnect={result}', flush=True)
             return result
-        click(p.test_label); p.test_label = catalog['saveLabel']; snap('ready')
-        disk = saved('initial-save')
-        actions = [(0, f'http://127.0.0.1:{services[1].port}'), (1, p.token+'-new'),
-                   (2, f'http://127.0.0.1:{services[2].port}'), (3, 'edited-token'),
-                   ('mode', 'token'), ('mode', 'password'), (3, 'edited-user'), (4, 'edited-password'), ('mode', 'auto')]
-        for index, (field, value) in enumerate(actions[:1] if args.phase == 'before' else actions):
-            if field == 'mode':
-                x, y, r, b = native_rect(p, tree, ('Segmented', 0))
-                fields.click(p, (r-15 if value == 'password' else x+(90 if value == 'token' else 15), (y+b)//2))
-                p.expected_fields[3:] = ['', ''] if value == 'password' else ['edited-token']
-            else: edit(field, value)
-            state = snap(f'{index}-edited')
-            assert all(state['draft_matches']) and cfg.read_bytes() == disk, 'draft changed disk or lost input'
-            stale = catalog['savedText'].replace('{file}', str(cfg)) in tree
-            assert stale == (args.phase == 'before'), 'stale saved feedback'
-            if args.phase == 'after': assert catalog['saveDraftText'] in tree
-            result['edits'].append(dict(field=field, stale_saved=stale, file_unchanged=True, draft_matches=state['draft_matches']))
-            disk = saved(f'{index}-saved')
-            if args.phase == 'after': assert catalog['pickStaged'] not in tree
-        blocked = Path(str(cfg)+'.tmp'); blocked.mkdir(); (blocked/'occupied').touch()
-        edit(0, f'http://127.0.0.1:{services[2].port}')
-        click(catalog['saveLabel']); snap('save-failed')
-        error = catalog['saveFailed'].split('{reason}')[0]
-        assert error in tree and cfg.read_bytes() == disk
-        edit(1, 'unsaved-token'); snap('failed-edited')
-        assert (error in tree) == (args.phase == 'before')
-        if args.phase == 'after': assert catalog['saveDraftText'] in tree
-        services[1].token = json.loads(disk)['hub']['token']
-        click(catalog['done']); p.test_label = catalog['settingsTitle']; snap('done-saved-only')
-        reads = [r for r in services[1].requests if r['path'] == '/api/v1/sessions']
-        assert reads and all(r['credential_matches'] for r in reads), 'Done did not apply saved hub'
-        assert not any(r['path'] == '/api/v1/sessions' for r in services[2].requests), 'unsaved hub used'
-        if args.phase == 'after':
-            click(p.test_label); p.test_label = catalog['saveLabel']; snap('reopened')
-            stored = json.loads(disk); p.expected_fields[:2] = [stored['hub']['url'], stored['hub']['token']]
-            edit(1, 'recovered-token'); click(catalog['saveLabel']); snap('retry-failed')
-            assert error in tree
-            edit(1, 'recovered-token-2'); snap('retry-edited')
-            assert error not in tree and catalog['saveDraftText'] in tree
-            (blocked/'occupied').unlink(); blocked.rmdir(); saved('recovered')
-            services[1].token = 'recovered-token-2'; previous = len(services[1].requests)
-            click(catalog['done']); p.test_label = catalog['settingsTitle']; snap('done-recovered')
-            reads = [r for r in services[1].requests[previous:] if r['path'] == '/api/v1/sessions']
-            assert reads and all(r['credential_matches'] for r in reads), 'recovered credential not applied'
-        result.update(passed=True, failed_save_kept_file=True, done_saved_only=True, recovery=args.phase == 'after')
-        print(f'CASE={p.label} PASS edits={len(result["edits"])} recovery={result["recovery"]}', flush=True)
-        return result
+        def settings(): click(catalog['settingsTitle']); p.test_label = catalog['saveLabel']; snap('settings')
+        def leave(label, name): click(catalog[label]); p.test_label = catalog['settingsTitle']; snap(name)
+        def question(name):
+            click(catalog['done']); p.test_label = catalog['settingsSaveReturn']; state = snap(name)
+            assert catalog['settingsLeaveQuestion'] in tree and all(state['draft_matches'])
+        def resize(height): ink.run(['xdotool','windowsize',wid,'1280',str(height)],env=p.env); snap('resized')
+        settings(); disk = cfg.read_bytes(); services[1].token += '-replacement'
+        edit(0, f'http://127.0.0.1:{services[1].port}'); edit(1, services[1].token); snap('draft')
+        if args.phase == 'before':
+            leave('done','lost-draft'); assert catalog['settingsLeaveQuestion'] not in tree and cfg.read_bytes() == disk
+            assert not services[1].requests; result.update(passed=True, silently_lost=True); return result
+        question('question'); assert cfg.read_bytes() == disk and not services[1].requests
+        resize(900)
+        result['actions'] = {key:native_rect(p,tree,catalog[key]) for key in ('settingsSaveReturn','settingsKeepEditing','settingsDiscard')}
+        assert all(0 < rect[1] < rect[3] < 900 for rect in result['actions'].values())
+        click(catalog['done']); ink.run(['xdotool','key','--repeat','3','space'],env=p.env); snap('repeat-done')
+        assert cfg.read_bytes() == disk and not services[1].requests
+        click(catalog['settingsKeepEditing']); p.test_label = catalog['saveLabel']; snap('continued'); resize(1500)
+        edit(2, f'http://127.0.0.1:{services[1].port}'); edit(3,'discarded-token'); snap('hermes-draft')
+        x,y,r,b = native_rect(p,tree,('Segmented',0)); fields.click(p,(r-15,(y+b)//2)); snap('password-mode')
+        p.expected_fields[3:] = ['draft-user','draft-password']; edit(3,'draft-user'); edit(4,'draft-password'); snap('all-fields')
+        x,y,r,b = native_rect(p,tree,('Segmented',1)); fields.click(p,(r-15,(y+b)//2)); snap('appearance')
+        x,y,r,b = native_rect(p,tree,('Segmented',2)); fields.click(p,(x+15 if lang == 'zh' else r-15,(y+b)//2))
+        lang = 'en' if lang == 'zh' else 'zh'; catalog = json.loads((Path(__file__).resolve().parents[2]/f'app/locales/{lang}.json').read_text())
+        p.test_label = catalog['saveLabel']; snap('language'); appearance = json.loads(cfg.read_text()); assert appearance['ui']['theme'] == 'gray' and appearance['ui']['language'] == lang
+        assert all(appearance[k].get(f,'') == value for k in ('hub','hermes') for f,value in doc[k].items())
+        question('discard-question'); leave('settingsDiscard','discarded'); settings()
+        p.expected_fields = [doc['hub']['url'],p.token,doc['hermes']['url'],p.token]; assert all(snap('restored-fields')['draft_matches']) and catalog['hermesTokenHelpAuto'] in tree
+        assert json.loads(cfg.read_text()) == appearance and not services[1].requests
+        x,y,r,b = native_rect(p,tree,('Segmented',1)); fields.click(p,(x+15 if theme == 'black' else (x+r)//2 if theme == 'white' else r-15,(y+b)//2)); snap('theme-restored'); appearance = json.loads(cfg.read_text())
+        edit(0,f'http://127.0.0.1:{services[1].port}'); edit(1,services[1].token); snap('retry-draft'); resize(900)
+        services[1].armed = True; click(catalog['testLabel']); assert services[1].entered.wait(5); snap('testing')
+        question('testing-question'); click(catalog['settingsKeepEditing']); p.test_label = catalog['saveLabel']; snap('testing-continued')
+        services[1].release.set(); time.sleep(.3); snap('tested'); assert catalog['testOk'].replace('{count}','7') in tree
+        disk = cfg.read_bytes(); blocked = Path(str(cfg)+'.tmp'); blocked.mkdir(); (blocked/'occupied').touch()
+        question('failure-question'); click(catalog['settingsSaveReturn']); p.test_label = catalog['saveLabel']; state = snap('save-failed'); assert catalog['saveFailed'].split('{reason}')[0] in tree and all(state['draft_matches']) and cfg.read_bytes() == disk
+        services[1].token += '-fixed'; edit(1,services[1].token); snap('corrected'); assert catalog['saveDraftText'] in tree
+        (blocked/'occupied').unlink(); blocked.rmdir(); services[1].entered.clear(); services[1].release.clear()
+        click(catalog['testLabel']); assert services[1].entered.wait(5); snap('last-test'); question('save-question')
+        services[1].armed = False; leave('settingsSaveReturn','saved-return'); stored = json.loads(cfg.read_text()); assert [stored['hub'][k] for k in ('url','token')] == [p.expected_fields[0],services[1].token] and stored['ui'] == appearance['ui']
+        stamp = cfg.stat().st_mtime_ns; ink.run(['xdotool','key','--repeat','3','space'],env=p.env)
+        services[1].outcome = '503'; services[1].release.set(); time.sleep(.4); snap('late-test')
+        assert cfg.stat().st_mtime_ns == stamp and cfg.stat().st_mode & 0o777 == 0o600
+        settings(); state = snap('saved-fields'); assert all(state['draft_matches']) and catalog['testIdle'] in tree; assert catalog['testUnavailable'] not in tree and catalog['saveFailed'].split('{reason}')[0] not in tree
+        leave('done','clean-done'); assert catalog['settingsLeaveQuestion'] not in tree
+        assert all(r['credential_matches'] for r in services[1].requests if r['path'] == '/api/v1/sessions')
+        assert not any(r.get('method') == 'POST' for source in services for r in source.requests)
+        result.update(passed=True,failed_save_preserved=True,discard_restored=True,appearance_retained=True,late_test_isolated=True)
+        print('SETTINGS_LEAVE_'+theme+'=PASS',flush=True); return result
+
     finally:
         for source in services:
             if hasattr(source, 'release'): source.release.set()

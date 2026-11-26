@@ -2094,30 +2094,27 @@ test "test connection reports each of the three states, and only a failure has a
   app.expect("roostd serve --agent hermes --listen 127.0.0.1:7799")
 }
 
-test "a save that fails says why, and does not claim it was saved" {
-  let app = mount(views.SettingsPane(config.Doc(hermes: none, hub: none, ui: none), source: "", problem: "") {
-    prober: (_, _) => .ok(count: 1)
-    saver: (_) => { throw Error("/home/u/.config/roost/settings.json: permission denied") }
-  })
-  await app.idle()
-  app.expect(tr.saveIdleText())
-  app.tap(tr.saveLabel())
-  await app.idle()
-  app.expect(tr.saveFailed(reason: "/home/u/.config/roost/settings.json: permission denied"))
-  app.expectNo(tr.savedText(file: "/home/u/.config/roost/settings.json"))
-}
-
-test "a save that works says where, and hands the document back" {
+test "leaving settings keeps drafts until explicitly saved or discarded" {
+  var fail = true
+  var writes = 0
+  var exits = 0
   var written: config.Doc? = none
-  let app = mount(views.SettingsPane(config.Doc(hermes: none, hub: none, ui: none), source: "", problem: "") {
-    prober: (_, _) => .ok(count: 1)
-    saver: (d) => { written = d }
+  let app = mount(views.SettingsPane(fakeDoc("http://127.0.0.1:7799"), source: "", problem: "") {
+    saver: (d) => { if fail { throw Error("disk refused") }; writes += 1; written = d }
+    on done(_) { exits += 1 }
   })
-  await app.idle()
-  app.tap(tr.saveLabel())
-  await app.idle()
-  app.expect(tr.savedText(file: config.path()))
-  expect(written != none)
+  await app.idle(); app.expect(tr.saveIdleText())
+  app.type("http://127.0.0.1:8899", into: "http://127.0.0.1:7799"); await app.idle()
+  app.tap(tr.done()); await app.idle(); app.expect(tr.settingsLeaveQuestion()); expect(writes == 0 && exits == 0)
+  app.tap(tr.settingsKeepEditing()); await app.idle(); app.expectNo(tr.settingsLeaveQuestion())
+  app.tap(tr.done()); await app.idle(); app.tap(tr.settingsSaveReturn()); await app.idle()
+  app.expect(tr.saveFailed(reason: "disk refused")); expect(writes == 0 && exits == 0)
+  fail = false; app.tap(tr.saveLabel()); await app.idle()
+  app.expect(tr.savedText(file: config.path())); expect(written?.hub?.url == "http://127.0.0.1:8899")
+  app.tap(tr.saveLabel()); await app.idle(); expect(writes == 1)
+  app.type("http://127.0.0.1:9900", into: "http://127.0.0.1:7799"); await app.idle()
+  app.tap(tr.done()); await app.idle(); app.tap(tr.settingsDiscard()); await app.idle()
+  expect(writes == 1 && exits == 1)
 }
 
 test "a broken settings file is named on screen instead of being replaced" {
