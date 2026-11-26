@@ -153,8 +153,7 @@ test "queue preserves full ordered messages and only releases an idle head" {
     expect(!sendable(raw) && append([], raw).isEmpty())
     expect(append(["hello"], raw) == ["hello"])
   }
-  expect(text("  make deploy  ") == "make deploy")
-  expect(append([], "  make deploy  ") == ["make deploy"])
+  expect(text("  make deploy  ") == "make deploy" && append([], "  make deploy  ") == ["make deploy"])
   let q = append(append(append([], "  first\nfull  "), "second"), "third")
   expect(q == ["first\nfull", "second", "third"])
   expect(append(append([], "same"), "same") == ["same", "same"])

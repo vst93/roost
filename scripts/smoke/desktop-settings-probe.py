@@ -1018,6 +1018,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     hub, replacement, _, _ = services
     p.queue_edit_label = tr['queuedEditSave']
     hub.queue_mode, hub.reply_mode, hub.send_status = True, True, 200
+    replacement.conversations = True  # source B must actually serve its running events
     def shot(name, draft=None, buffer=None):
         p.composer_inputs = draft is not None
         p.expected_fields = [] if draft is None else ['', draft]+([] if buffer is None else [buffer])
