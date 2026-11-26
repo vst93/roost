@@ -910,6 +910,7 @@ component Composer(target: SessionTarget) {
         gap: theme.space8
         style: theme.card
         padding: theme.space12
+        if input.queueEdit < 0 {
         Row {
           width: 100%
           align: .center
@@ -949,6 +950,7 @@ component Composer(target: SessionTarget) {
           }
           Text(tr.queuedRetryHint()) { font: theme.uiFont(); color: theme.palette.text2 }
         }
+        }
         Scroll {
           width: 100%
           maxHeight: 280
@@ -971,6 +973,7 @@ component Composer(target: SessionTarget) {
                     font: theme.uiFont()
                     color: if i == 0 && input.queueFailed { theme.palette.blocked } else { theme.palette.text2 }
                   }
+                  if input.queueEdit < 0 {
                   icons.GlyphLabel(if input.queuePreview == i { icons.chevronDown } else { icons.chevronRight }, if input.queuePreview == i { tr.queuedCollapse() } else { tr.queuedExpand() }) {
                     size: theme.glyphSmall
                     hit: theme.hitMin()
@@ -998,12 +1001,14 @@ component Composer(target: SessionTarget) {
                     textTint: theme.palette.text
                     on press { editWaiting(i) }
                   }
+                  }
                 }
                 if input.queueEdit == i {
                   Text(tr.queuedEditHint()) { font: theme.uiFont(); color: theme.palette.text2 }
                   TextField {
                     style: theme.field
                     plain: true
+                    multiline: true
                     text: input.queueEditDraft
                     placeholder: tr.queuedEditPlaceholder()
                     font: theme.bodyFont()
@@ -1022,11 +1027,15 @@ component Composer(target: SessionTarget) {
                     wrap: true
                     icons.GlyphLabel(icons.check, tr.queuedEditSave()) {
                       hit: theme.hitMin()
+                      tint: theme.palette.text2
+                      textTint: theme.palette.text
                       disabled: !queue.sendable(input.queueEditDraft)
                       on press { finishQueueEdit(true) }
                     }
                     icons.GlyphLabel(icons.close, tr.queuedEditCancel()) {
                       hit: theme.hitMin()
+                      tint: theme.palette.text2
+                      textTint: theme.palette.text
                       on press { finishQueueEdit(false) }
                     }
                   }
