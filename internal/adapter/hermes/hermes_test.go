@@ -196,3 +196,43 @@ func TestHealthIsPublic(t *testing.T) {
 		t.Errorf("health = %+v", h)
 	}
 }
+
+// TestAScheduledJobsPreambleIsNotThePersonsMessage is a shape only a live
+// instance has: a cron session stores its instructions under the user role.
+func TestAScheduledJobsPreambleIsNotThePersonsMessage(t *testing.T) {
+	a := New(Config{BaseURL: "http://127.0.0.1:1", SourceID: "s"})
+	content := "[IMPORTANT: You are running as a scheduled cron job. DELIVERY: your final response will be sent.]"
+	row := messageRow{ID: 1, Role: "user", Content: &content, Timestamp: 1700000000}
+	evs := a.eventsOf(row)
+	if len(evs) != 1 {
+		t.Fatalf("events = %d", len(evs))
+	}
+	if evs[0].Role == core.RoleUser {
+		t.Error("the runtime's own instructions were shown as something the person said")
+	}
+	if evs[0].Kind != core.EventNotice {
+		t.Errorf("kind = %v, want a notice", evs[0].Kind)
+	}
+}
+
+// TestAPersonsMessageStartingWithABracketIsKept: the rule must not swallow a
+// real message that happens to begin with punctuation.
+func TestAPersonsMessageStartingWithABracketIsKept(t *testing.T) {
+	a := New(Config{BaseURL: "http://127.0.0.1:1", SourceID: "s"})
+	content := "[URGENT] the build is red on main"
+	row := messageRow{ID: 1, Role: "user", Content: &content, Timestamp: 1700000000}
+	evs := a.eventsOf(row)
+	if len(evs) != 1 || evs[0].Role != core.RoleUser {
+		t.Fatalf("a person's message was dropped: %+v", evs)
+	}
+}
+
+// TestSessionMetaRowIsSkipped keeps a bookkeeping row out of the transcript.
+func TestSessionMetaRowIsSkipped(t *testing.T) {
+	a := New(Config{BaseURL: "http://127.0.0.1:1", SourceID: "s"})
+	empty := ""
+	row := messageRow{ID: 1, Role: "session_meta", Content: &empty, Timestamp: 1700000000}
+	if evs := a.eventsOf(row); len(evs) != 0 {
+		t.Errorf("a session_meta row became %d events", len(evs))
+	}
+}

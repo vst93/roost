@@ -2,6 +2,7 @@ package hermes
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -218,10 +219,49 @@ func (w *wsConn) call(ctx context.Context, method string, params any) (json.RawM
 		return nil, &adapter.Unavailable{Err: fmt.Errorf("the runtime connection closed")}
 	case f := <-ch:
 		if f.Error != nil {
-			return nil, fmt.Errorf("hermes: %s: %s", method, f.Error.Message)
+			return nil, rpcFailure(method, f.Error)
 		}
 		return f.Result, nil
 	}
+}
+
+// rpcFailure turns a JSON-RPC error frame into something a person can act on.
+//
+// The message alone is often all the service says ("invalid_params"), and the
+// detail that explains it — which field, and what it expected — is in `data`.
+// Dropping it turns a five-second fix into a guessing game, which is exactly
+// what the live acceptance hit.
+func rpcFailure(method string, e *struct {
+	Code    int             `json:"code"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data,omitempty"`
+}) error {
+	msg := fmt.Sprintf("hermes: %s: %s", method, e.Message)
+	if len(e.Data) == 0 {
+		return fmt.Errorf("%s", msg)
+	}
+	var d struct {
+		Kind   string          `json:"kind"`
+		Detail string          `json:"detail"`
+		Field  string          `json:"field"`
+		Fields json.RawMessage `json:"fields"`
+		Hint   string          `json:"hint"`
+	}
+	if json.Unmarshal(e.Data, &d) == nil {
+		var parts []string
+		for _, v := range []string{d.Kind, d.Field, d.Detail, d.Hint} {
+			if v != "" {
+				parts = append(parts, v)
+			}
+		}
+		if len(d.Fields) > 0 {
+			parts = append(parts, string(d.Fields))
+		}
+		if len(parts) > 0 {
+			return fmt.Errorf("%s (%s)", msg, strings.Join(parts, "; "))
+		}
+	}
+	return fmt.Errorf("%s (%s)", msg, truncate(string(e.Data), 400))
 }
 
 // reply answers a server request, which takes the same id.
@@ -601,12 +641,56 @@ func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 	if err != nil {
 		return err
 	}
-	if _, err := w.call(ctx, "prompt.submit", map[string]any{
-		"session_id": runtime, "text": req.Text,
-	}); err != nil {
+	if _, err := w.call(ctx, "prompt.submit", submitParams(runtime, req.Text)); err != nil {
 		return err
 	}
 	return nil
+}
+
+// refreshGeneration re-reads a session's execution generation, which moves every
+// time a turn starts. A stop must name the generation the person is looking at,
+// so it is read again right before the stop rather than trusted from an earlier
+// frame.
+func (a *Adapter) refreshGeneration(ctx context.Context, w *wsConn, runtime, stored string) {
+	var snap struct {
+		SessionID           string `json:"session_id"`
+		ExecutionGeneration int64  `json:"execution_generation"`
+	}
+	res, err := w.call(ctx, "session.resume", map[string]any{"session_id": stored})
+	if err != nil {
+		return
+	}
+	if json.Unmarshal(res, &snap) != nil {
+		return
+	}
+	a.mu.Lock()
+	a.generation[runtime] = snap.ExecutionGeneration
+	a.mu.Unlock()
+}
+
+// submitParams is the shape `prompt.submit` takes.
+//
+// `input_id` is not optional on a real gateway: it is the admission's identity,
+// and the reply's frames are stamped from it. The clients that ship with Hermes
+// always send a fresh uuid, and a submit without one is refused with
+// invalid_params — which is what the live acceptance hit.
+func submitParams(runtime, text string) map[string]any {
+	return map[string]any{
+		"session_id": runtime,
+		"input_id":   newInputID(),
+		"text":       text,
+	}
+}
+
+// newInputID is a uuid v4 in the hex form the gateway's own clients send.
+func newInputID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
 // ensure resumes a stored session into the current connection and returns its
@@ -616,15 +700,17 @@ func (a *Adapter) ensure(ctx context.Context, w *wsConn, stored string) (string,
 	for rt, st := range w.stored {
 		if st == stored {
 			w.stMu.Unlock()
+			a.refreshGeneration(ctx, w, rt, stored)
 			return rt, nil
 		}
 	}
 	w.stMu.Unlock()
 	var snap struct {
-		SessionID       string `json:"session_id"`
-		StoredSessionID string `json:"stored_session_id"`
-		SessionKey      string `json:"session_key"`
-		Resumed         string `json:"resumed"`
+		SessionID           string `json:"session_id"`
+		StoredSessionID     string `json:"stored_session_id"`
+		SessionKey          string `json:"session_key"`
+		Resumed             string `json:"resumed"`
+		ExecutionGeneration int64  `json:"execution_generation"`
 	}
 	res, err := w.call(ctx, "session.resume", map[string]any{"session_id": stored})
 	if err != nil {
@@ -640,6 +726,7 @@ func (a *Adapter) ensure(ctx context.Context, w *wsConn, stored string) (string,
 	w.stMu.Unlock()
 	a.mu.Lock()
 	a.runtime[rt] = stored
+	a.generation[rt] = snap.ExecutionGeneration
 	a.mu.Unlock()
 	return rt, nil
 }
@@ -654,8 +741,30 @@ func (a *Adapter) Interrupt(ctx context.Context, sessionID string) error {
 	if err != nil {
 		return err
 	}
-	_, err = w.call(ctx, "session.interrupt", map[string]any{"session_id": rt})
-	return err
+	a.mu.Lock()
+	gen := a.generation[rt]
+	a.mu.Unlock()
+
+	params := map[string]any{"session_id": rt}
+	if gen > 0 {
+		params["execution_generation"] = gen
+	}
+	if _, err := w.call(ctx, "session.interrupt", params); err != nil {
+		// `stale_generation` means the turn the stop was meant for is already
+		// over: the gateway refuses a control addressed at a generation that
+		// moved on, and refusing is right. From the person's side the thing they
+		// asked for has happened, so this is not a failure to show them.
+		if isStaleGeneration(err) {
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
+// isStaleGeneration reports the gateway's "that turn is already over".
+func isStaleGeneration(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "stale_generation")
 }
 
 // Answer implements adapter.Approver.
@@ -696,7 +805,10 @@ func (a *Adapter) Create(ctx context.Context, opts adapter.CreateOptions) (core.
 	if err != nil {
 		return core.Session{}, err
 	}
-	params := map[string]any{"source": "roost"}
+	// The gateway validates `source` against its own vocabulary
+	// (cli / tui / gui / acp / tool / oneshot), so an invented label is refused
+	// with invalid_params. roost is a GUI client, and that is what it says.
+	params := map[string]any{"source": "gui"}
 	if opts.Title != "" {
 		params["title"] = opts.Title
 	}
@@ -730,9 +842,7 @@ func (a *Adapter) Create(ctx context.Context, opts adapter.CreateOptions) (core.
 		if rt == "" {
 			rt = stored
 		}
-		if _, err := w.call(ctx, "prompt.submit", map[string]any{
-			"session_id": rt, "text": opts.Text,
-		}); err != nil {
+		if _, err := w.call(ctx, "prompt.submit", submitParams(rt, opts.Text)); err != nil {
 			return core.Session{}, err
 		}
 	}

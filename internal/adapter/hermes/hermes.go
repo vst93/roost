@@ -72,7 +72,12 @@ type Adapter struct {
 	// runtime maps a stored session id to the runtime id the gateway assigned,
 	// which lasts only as long as the connection that minted it.
 	runtime map[string]string
-	lastSeq map[string]int64
+	// generation is the execution generation `session.resume` last reported per
+	// runtime session. `session.interrupt` must name it: the gateway refuses a
+	// control addressed at a generation that has already moved on, which is how
+	// it keeps a stop from hitting the turn after the one the person meant.
+	generation map[string]int64
+	lastSeq    map[string]int64
 	caps    core.Cap
 }
 
@@ -90,9 +95,10 @@ func New(cfg Config) *Adapter {
 			},
 			Jar: jar,
 		},
-		asks:    map[string]core.Ask{},
-		runtime: map[string]string{},
-		lastSeq: map[string]int64{},
+		asks:       map[string]core.Ask{},
+		runtime:    map[string]string{},
+		generation: map[string]int64{},
+		lastSeq:    map[string]int64{},
 		caps: core.CapList | core.CapRead | core.CapWatch | core.CapSend |
 			core.CapInterrupt | core.CapApprove | core.CapClarify |
 			core.CapSearch | core.CapNew | core.CapResume | core.CapExpand,
@@ -401,6 +407,27 @@ func (a *Adapter) Transcript(ctx context.Context, sessionID string, limit int) (
 	return out, nil
 }
 
+// isSystemPrompt reports whether a user-role row is really the runtime's own
+// instructions. The service stores a scheduled job's preamble under the user
+// role, and the shapes it uses are few and stable.
+func isSystemPrompt(text string) bool {
+	t := strings.TrimSpace(text)
+	if t == "" {
+		return false
+	}
+	for _, prefix := range []string{
+		"[IMPORTANT: You are running as a scheduled cron job",
+		"[IMPORTANT: You are running as a scheduled",
+		"<system_reminder>",
+		"<system>",
+	} {
+		if strings.HasPrefix(t, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // eventsOf turns one stored message row into the events the transcript draws.
 // A tool call row can hold several calls; each becomes its own folded line.
 func (a *Adapter) eventsOf(m messageRow) []core.Event {
@@ -423,9 +450,22 @@ func (a *Adapter) eventsOf(m messageRow) []core.Event {
 	}
 	switch m.Role {
 	case "user":
+		// A scheduled job's turn begins with a system prompt stored under the
+		// user role: "[IMPORTANT: You are running as a scheduled cron job…".
+		// Showing that as something the person said is wrong twice — it is not
+		// theirs, and it buries the real first message. It becomes a notice, so
+		// the transcript still accounts for it.
+		if isSystemPrompt(text) {
+			out = append(out, core.Event{ID: id, Kind: core.EventNotice, Role: core.RoleSystem,
+				Title: firstLine(text, 100), Text: text, At: at})
+			break
+		}
 		if strings.TrimSpace(text) != "" {
 			out = append(out, core.Event{ID: id, Kind: core.EventMessage, Role: core.RoleUser, Text: text, At: at})
 		}
+	case "session_meta":
+		// A marker row the service keeps for its own bookkeeping, with no text
+		// of its own: nothing to show, and nothing to guess at.
 	case "assistant":
 		if strings.TrimSpace(text) != "" {
 			out = append(out, core.Event{ID: id, Kind: core.EventMessage, Role: core.RoleAssistant, Text: text, At: at})
