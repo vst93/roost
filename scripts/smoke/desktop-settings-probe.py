@@ -1017,11 +1017,11 @@ def stop_turns(p, args, hub, replacement, tr, result, click, shot, enter, writes
 def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     hub, replacement, _, _ = services
     hub.queue_mode, hub.reply_mode, hub.send_status = True, True, 200
-    def shot(name, draft=None):
-        p.composer_inputs = draft is not None
-        p.expected_fields = [] if draft is None else ['', draft]
+    def shot(name, draft=None, buffer=None):
+        p.composer_inputs = False
+        p.expected_fields = [] if draft is None else ['', draft]+([] if buffer is None else [buffer])
         state = snap(name)
-        if draft is not None: assert state['draft_matches'][-1:] == [True], state
+        if draft is not None: assert all(state['draft_matches'][1:]), (name, state)
         return Path(state['tree']).read_text()
     def settled(name, expected, draft=None, present=True):
         for _ in range(30):
@@ -1030,8 +1030,8 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
             time.sleep(.1)
         raise AssertionError((name, expected, present))
     def writes(): return [r for r in hub.requests if r.get('method') == 'POST']
-    def enter(value):
-        tree = shot('input'); click(('TextField', tree.count('TextField ')-1))
+    def enter(value, field=1):
+        shot('input'); click(('TextField', field))
         ink.run(['xdotool', 'key', '--clearmodifiers', 'ctrl+a'], env=p.env)
         paste = p.out/(p.label+'-paste.txt'); paste.write_text(value)
         p.start(['xclip', '-selection', 'clipboard', '-loops', '1', str(paste)], 'paste')
@@ -1057,12 +1057,22 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
         click(tr['done']); p.test_label = tr['settingsTitle']; shot(name+'-done'); click(service.title); shot(name+'-chat')
     click(hub.title); shot('opened'); queue_three('FIRST_')
     assert not writes()
-    hub.send_allowed = False; hub.feed.append(('result', local.STORED)); time.sleep(.6)
-    tree = settled('automatic-revoked', 'FIRST_A' if args.phase == 'before' else tr['sendUnsupported'], present=args.phase != 'before')
     if args.phase == 'before':
-        assert len(writes()) == 1 and 'FIRST_A' not in tree
-        click(tr['queuedSendNow']); tree = settled('manual-revoked', 'FIRST_B', present=False); assert len(writes()) == 2
-        result.update(passed=True, automatic_bypassed=True, manual_bypassed=True); return result
+        tree = shot('no-edit-entry'); assert tr['queuedEdit'] not in tree and not writes()
+        result.update(passed=True, missing_editor=True); return result
+    original_b = 'FIRST_B\n'+('message detail '*18)+'\nEND_B'
+    revised_b = 'FIRST_B_REVISED\nfull edited reply\nEND_B_REVISED'
+    enter('A_DRAFT'); label_at(tr['queuedEdit'], 1); shot('edit-full', 'A_DRAFT', original_b)
+    enter(' \n ', 2); click(tr['queuedEditSave']); shot('blank-retained', 'A_DRAFT', ' \n ')
+    click(tr['queuedEditCancel']); tree = shot('cancel-restored', 'A_DRAFT'); assert 'FIRST_B' in tree
+    label_at(tr['queuedEdit'], 1); enter(revised_b, 2)
+    wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[0]
+    ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); tree = shot('laptop-edit', 'A_DRAFT', revised_b)
+    assert all(0 < native_rect(p, tree, tr[k])[1] < native_rect(p, tree, tr[k])[3] < 900 for k in ('queuedEditSave','queuedEditCancel'))
+    click(tr['queuedEditSave']); tree = shot('saved-in-place', 'A_DRAFT'); assert 'FIRST_B_REVISED' in tree and not writes()
+    ink.run(['xdotool','windowsize',wid,'1280','2000'],env=p.env); shot('expanded')
+    hub.send_allowed = False; hub.feed.append(('result', local.STORED)); time.sleep(.6)
+    tree = settled('automatic-revoked', tr['sendUnsupported'])
     assert not writes() and tr['sendUnsupported'] in tree and 'FIRST_A' in tree
     click(tr['queuedSendNow']); tree = settled('manual-revoked', tr['sendUnsupported']); assert not writes() and tr['sendUnsupported'] in tree
     hub.send_allowed, hub.cap_status = True, 503
@@ -1076,14 +1086,19 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     ink.run(['xdotool','mousemove',str((x+r)//2),str((y+b)//2),'click','--repeat','3','--delay','70','1'],env=p.env)
     assert gate[0].wait(5); tree = shot('checking'); assert tr['queuedChecking'] in tree and not writes()
     assert sum(r['path'] == '/api/v1/agents' for r in hub.requests) == baseline+1
-    label_at(tr['queuedCancel'], 0); label_at(tr['queuedCancel'], 1); tree = shot('only-tail-cancelled')
-    assert 'FIRST_A' in tree and 'FIRST_B' not in tree and 'FIRST_C' in tree
-    enter('A_EDITED_WHILE_CHECKING'); shot('checking-edited', 'A_EDITED_WHILE_CHECKING')
+    label_at(tr['queuedEdit'], 0); tree = shot('head-edit-locked'); assert tr['queuedEditSave'] not in tree
+    label_at(tr['queuedCancel'], 0); label_at(tr['queuedCancel'], 2); tree = shot('only-tail-cancelled')
+    assert 'FIRST_A' in tree and 'FIRST_B_REVISED' in tree and 'FIRST_C' not in tree
+    label_at(tr['queuedEdit'], 1); enter(revised_b+'\nUNSAVED', 2)
+    enter('A_EDITED_WHILE_CHECKING'); shot('checking-edited', 'A_EDITED_WHILE_CHECKING', revised_b+'\nUNSAVED')
     replacement.conversations = True; replacement.token = 'isolated-v58-b'; replacement.feed.append(('status', local.STORED))
     connect(replacement, 'source-b'); enter('B_QUEUE'); click(tr['sendLabel']); enter('B_DRAFT')
+    label_at(tr['queuedEdit'], 0); enter('B_UNSAVED', 2)
     assert not writes(), 'capability result escaped the explicit gate'
-    gate[1].set(); time.sleep(.5); tree = shot('b-late-result', 'B_DRAFT'); assert 'REPLY_ORIGINAL_REFUSAL' not in tree
+    gate[1].set(); time.sleep(.5); tree = shot('b-late-result', 'B_DRAFT', 'B_UNSAVED'); assert 'REPLY_ORIGINAL_REFUSAL' not in tree
     connect(hub, 'source-a'); tree = settled('restored-timeout', tr['network'], 'A_EDITED_WHILE_CHECKING')
+    shot('editor-restored', 'A_EDITED_WHILE_CHECKING', revised_b+'\nUNSAVED')
+    click(tr['queuedEditCancel']); tree = shot('original-tail-restored', 'A_EDITED_WHILE_CHECKING')
     assert not writes() and 'FIRST_A' in tree  # Capability requests have a 10s native timeout.
     click(tr['queuedSendNow']); tree = settled('explicit-after-timeout', 'REPLY_ORIGINAL_REFUSAL', 'A_EDITED_WHILE_CHECKING')
     assert len(writes()) == 1 and 'REPLY_ORIGINAL_REFUSAL' in tree and 'FIRST_A' in tree and 'FIRST_B' not in tree
@@ -1095,16 +1110,17 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     assert native_rect(p, tree, ('TextField', tree.count('TextField ')-1))[3] < 900
     ink.run(['xdotool','windowsize',wid,'1280','2000'],env=p.env); shot('expanded-window')
     hub.send_status = 200; click(tr['queuedSendNow']); tree = settled('explicit-retry', 'FIRST_A', 'A_EDITED_WHILE_CHECKING', present=False)
-    assert len(writes()) == 2 and 'FIRST_A' not in tree and 'FIRST_C' in tree and 'REPLY_ORIGINAL_REFUSAL' not in tree
-    hub.send_status = 0; click(tr['queuedSendNow']); tree = settled('send-disconnected', tr['network']); assert len(writes()) == 3 and 'FIRST_C' in tree
-    hub.send_status = 200; click(tr['queuedSendNow']); tree = settled('disconnect-recovered', 'FIRST_C', 'A_EDITED_WHILE_CHECKING', present=False)
-    assert len(writes()) == 4 and 'FIRST_C' not in tree
-    connect(replacement, 'b-preserved'); tree = shot('b-preserved', 'B_DRAFT'); assert 'B_QUEUE' in tree
+    assert len(writes()) == 2 and 'FIRST_A' not in tree and 'FIRST_B_REVISED' in tree and 'REPLY_ORIGINAL_REFUSAL' not in tree
+    hub.send_status = 0; click(tr['queuedSendNow']); tree = settled('send-disconnected', tr['network']); assert len(writes()) == 3 and 'FIRST_B_REVISED' in tree
+    hub.send_status = 200; click(tr['queuedSendNow']); tree = settled('disconnect-recovered', 'FIRST_B_REVISED', 'A_EDITED_WHILE_CHECKING', present=False)
+    assert len(writes()) == 4 and 'FIRST_B_REVISED' not in tree
+    connect(replacement, 'b-preserved'); tree = shot('b-preserved', 'B_DRAFT', 'B_UNSAVED'); assert tr['queuedEditSave'] in tree
+    click(tr['queuedEditCancel']); tree = shot('b-original', 'B_DRAFT'); assert 'B_QUEUE' in tree
     assert not any(r.get('method') == 'POST' for r in replacement.requests)
-    expected = ['FIRST_'+letter+'\n'+('message detail '*18)+'\nEND_'+letter for letter in 'AACC']
+    expected = ['FIRST_A\n'+('message detail '*18)+'\nEND_A']*2+[revised_b]*2
     assert [r['text'] for r in writes()] == expected
     assert all(r['credential_matches'] and '/agents/fake/sessions/'+local.STORED+'/send' in r['path'] for r in writes())
-    result.update(passed=True, writes=writes(), revoked_zero_writes=True, single_check=True, original_error=True, source_recovery=True)
+    result.update(passed=True, writes=writes(), revoked_zero_writes=True, single_check=True, original_error=True, source_recovery=True, editor_restored=True, blank_rejected=True, edit_order=True)
     print('QUEUE_'+result['theme']+'=PASS writes='+str(len(writes())), flush=True)
     return result
 

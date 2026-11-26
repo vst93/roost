@@ -165,6 +165,11 @@ test "a message can be taken back before it is sent" {
   expect(clearPending(q, true) == ["one"])
   expect(clearPending(q, false).isEmpty())
   expect(clearPending([], true).isEmpty())
+  expect(replacePending(q, 1, " B\nend ", false) == ["one", "B\nend", "three"])
+  expect(replacePending(q, 0, "changed", true) == q)
+  expect(replacePending(q, 1, "changed", true) == ["one", "changed", "three"])
+  expect(replacePending(q, 1, " \n ", false) == q)
+  expect(replacePending(q, 3, "changed", false) == q)
 }
 
 test "a refusal that names a running turn is a queue, not an error" {

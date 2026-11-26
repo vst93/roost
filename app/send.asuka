@@ -1223,6 +1223,34 @@ test "queued sends recheck capability and preserve locked content across sources
   expect(conversationInputs[1].draft == "B draft" && conversationInputs[1].status == "")
 }
 
+test "queue editing preserves drafts order and ownership through in-flight completion" {
+  conversationInputs = []
+  let owner = conversationTarget(Connection(url: "http://127.0.0.1:1", token: "A"), SessionTarget(id: "same", agent: "fake", title: "Same"))
+  saveInput(ConversationInput(owner: owner, draft: "DRAFT", waiting: ["A", "B\nfull", "C"]))
+  var sent: [string] = []
+  let app = mount(QueueRecoveryHarness((_, _, text, _) => {
+    await sleep(80ms); sent.push(text); return 200
+  }) { checker: (_, _) => { await sleep(80ms); return true } })
+  await app.idle(); app.nextTo(tr.queuedItem(number: "1", state: tr.queuedNext())).tap(tr.queuedEdit()); await app.idle()
+  app.type("   ", into: tr.queuedEditPlaceholder()); await app.idle()
+  expect(inputFor(owner).waiting == ["A", "B\nfull", "C"])
+  app.tap("Start turn"); await app.idle(); app.tap("End turn"); await app.idle()
+  expect(sent.isEmpty())
+  app.type("A_NEW\nend", into: tr.queuedEditPlaceholder()); app.tap("Other source"); await app.idle()
+  app.type("B_DRAFT", into: tr.draftPlaceholder()); app.tap("Other source"); await app.idle()
+  expect(inputFor(owner).queueEditDraft == "A_NEW\nend" && inputFor(owner).draft == "DRAFT")
+  app.tap(tr.queuedEditCancel()); await app.idle(); expect(inputFor(owner).waiting[0] == "A")
+  app.tap(tr.queuedSendNow()); await sleep(10ms)
+  app.nextTo(tr.queuedItem(number: "2", state: tr.queuedPending())).tap(tr.queuedEdit()); await app.idle()
+  expect(inputFor(owner).queueEdit == 0 && inputFor(owner).queueEditDraft == "B\nfull")
+  expect(sent == ["A"])
+  app.type("B_NEW\nend", into: tr.queuedEditPlaceholder()); app.tap(tr.queuedEditSave()); await app.idle()
+  expect(inputFor(owner).waiting == ["B_NEW\nend", "C"] && inputFor(owner).draft == "DRAFT")
+  app.tap(tr.queuedSendNow()); await app.idle(); app.tap(tr.queuedSendNow()); await app.idle()
+  expect(sent == ["A", "B_NEW\nend", "C"] && inputFor(owner).waiting.isEmpty())
+  app.tap("Other source"); await app.idle(); expect(conversationInputs[1].draft == "B_DRAFT")
+}
+
 test "failed reply snapshot survives source changes, checks capability and preserves drafts" {
   conversationInputs = []
   let owner = conversationTarget(Connection(url: "http://127.0.0.1:1", token: "A"), SessionTarget(id: "same", agent: "fake", title: "Same"))
