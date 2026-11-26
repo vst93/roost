@@ -1021,8 +1021,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     replacement.conversations = True  # source B must actually serve its running events
     def shot(name, draft=None, buffer=None):
         p.composer_inputs = draft is not None
-        p.expected_fields = [] if draft is None else ['', draft]+([] if buffer is None else [buffer])
-        state = snap(name)
+        p.expected_fields = [] if draft is None else ['', draft]+([] if buffer is None else [buffer]); state = snap(name)
         if draft is not None: assert state['draft_matches'][1:] == [True]*(len(p.expected_fields)-1), (name, state)
         return Path(state['tree']).read_text()
     def settled(name, expected, draft=None, present=True):
@@ -1044,10 +1043,6 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
         enter(value); tree = shot(name+'-ready')
         click(tr['queuedAppend'] if tr['queuedAppend'] in tree else tr['sendLabel'])
         return shot(name+'-queued', '')
-    def queue_three(prefix):
-        hub.feed.append(('status', local.STORED)); time.sleep(.6)
-        for letter in 'AB': append(prefix+letter+'\nfull message\nEND_'+letter, prefix+letter)
-        hub.busy = False
     def measures():
         rows = re.findall(r'READING (\d+) (\d+) ([\d.]+) ([\d.]+) ([\d.]+)', (p.out/(p.label+'-window.log')).read_text())
         start = max((i for i,v in enumerate(rows) if v[0] == '0'), default=0)
@@ -1068,8 +1063,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
             if at == target: break
             click(tr['queuedNextItem'] if at < target else tr['queuedPrevious']); tree = shot('navigated')
         click(tr['queuedLocate'].replace('{number}', str(target)).replace('{count}', str(count)))
-        tree = shot('located')
-        matches = [line for line in tree.splitlines() if line.endswith(json.dumps(label, ensure_ascii=False))]
+        tree = shot('located'); matches = [line for line in tree.splitlines() if line.endswith(json.dumps(label, ensure_ascii=False))]
         line = matches[index]; altered = tree.replace(line, line[:line.rindex(' "')]+ ' "QUEUE_TARGET"', 1)
         x,y,r,b = native_rect(p, altered, 'QUEUE_TARGET'); qx,qy,qr,qb = native_rect(p, tree, ('Scroll', 2))
         offset = next(v[2] for v in measures() if v[1] == qr-qx and v[4] == qb-qy); y -= offset; b -= offset
@@ -1092,7 +1086,9 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
             tree = shot(name+'-sidebar')
         tree = shot(name+'-chat')
         assert tr['sendLabel'] in tree or tr['queuedAppend'] in tree, 'source selection did not open its composer'
-    click(hub.title); shot('opened'); queue_three('ORDER_')
+    click(hub.title); shot('opened'); hub.feed.append(('status',local.STORED)); time.sleep(.6)
+    for letter in 'AB': append('ORDER_'+letter+'\nfull message\nEND_'+letter,letter)
+    hub.busy = False
     text = lambda letter: 'ORDER_'+letter+'\nfull message\nEND_'+letter
     append(text('C'),'c'); wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[0]
     ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); shot('laptop-queue')
@@ -1107,8 +1103,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     undo = tr['queuedUndoRemove'].replace('{number}','2')
     def visible(tree, label=undo):
         x,y,r,b = native_rect(p, tree, label); assert 0 <= y < b <= 900, (y,b)
-        assert measures()[0][4] >= 48, measures()
-        result.setdefault('body_heights', []).append(measures()[0][4])
+        assert measures()[0][4] >= 48, measures(); result.setdefault('body_heights', []).append(measures()[0][4])
     label_at(tr['queuedExpand'],1); label_at(tr['queuedEdit'],1); enter('B_EDIT\nunsaved full',field='buffer')
     shot('b-edited','', 'B_EDIT\nunsaved full'); label_at(tr['queuedCancel'],1); tree = shot('b-removed','')
     assert 'ORDER_A' in tree and 'ORDER_C' in tree and 'ORDER_B' not in tree and not writes()
