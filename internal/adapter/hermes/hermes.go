@@ -326,7 +326,12 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			Cwd:      r.Cwd,
 			Model:    r.Model,
 			Agent:    "hermes",
-			Updated:  unixTime(r.LastActivity, r.LastActive, r.StartedAt),
+			// `last_active` is the field the service orders by (`order=recent`),
+			// and it is the one that means "the person last touched this". Using
+			// `last_activity_at` first gave a list whose order disagreed with the
+			// service's own, which the live acceptance caught: a session that had
+			// just been used sorted below one that had not.
+			Updated:  unixTime(r.LastActive, r.LastActivity, r.StartedAt),
 			Messages: r.MessageCount,
 			Unread:   r.Unread,
 			Writable: true,

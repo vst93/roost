@@ -332,17 +332,26 @@ func (a *Adapter) rpc() (*pool, error) {
 	return a.pool, nil
 }
 
-// agentEntry is one element of `agent.list`.
+// agentEntry is one element of `agent.list`, with the field names the live
+// runtime sends.
+//
+// The title is `terminal_title`, not `title`: herdr names it after the
+// terminal's own title bar, which is what the person sees in their TUI. Reading
+// a `title` field that does not exist left every row named after its directory,
+// which the live acceptance caught.
 type agentEntry struct {
-	Agent        string     `json:"agent"`
-	AgentSession sessionRef `json:"agent_session"`
-	AgentStatus  string     `json:"agent_status"`
-	Cwd          string     `json:"cwd"`
-	Foreground   string     `json:"foreground_cwd"`
-	PaneID       string     `json:"pane_id"`
-	WorkspaceID  string     `json:"workspace_id"`
-	Focused      bool       `json:"focused"`
-	Title        string     `json:"title"`
+	Agent          string     `json:"agent"`
+	AgentSession   sessionRef `json:"agent_session"`
+	AgentStatus    string     `json:"agent_status"`
+	Cwd            string     `json:"cwd"`
+	Foreground     string     `json:"foreground_cwd"`
+	PaneID         string     `json:"pane_id"`
+	WorkspaceID    string     `json:"workspace_id"`
+	TabID          string     `json:"tab_id"`
+	TerminalID     string     `json:"terminal_id"`
+	Focused        bool       `json:"focused"`
+	Title          string     `json:"terminal_title"`
+	TitleStripped  string     `json:"terminal_title_stripped"`
 }
 
 type sessionRef struct {
@@ -369,10 +378,14 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		if e.PaneID == "" {
 			continue
 		}
+		title := e.Title
+		if strings.TrimSpace(title) == "" {
+			title = e.TitleStripped
+		}
 		s := core.Session{
 			ID:       e.PaneID,
 			Source:   a.cfg.SourceID,
-			Title:    e.Title,
+			Title:    title,
 			Status:   statusOf(e.AgentStatus),
 			Cwd:      e.Cwd,
 			Agent:    e.Agent,
@@ -380,8 +393,10 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			Writable: true,
 			Updated:  time.Now(),
 		}
-		if s.Title == "" {
-			s.Title = firstLine(e.Foreground, 60)
+		// A pane with no title at all falls back to the directory it runs in,
+		// shortened: that is what tells two panes of the same agent apart.
+		if strings.TrimSpace(s.Title) == "" {
+			s.Title = lastPathPart(firstNonEmpty(e.Foreground, e.Cwd))
 		}
 		out = append(out, s)
 	}
@@ -411,7 +426,7 @@ func statusOf(s string) core.Status {
 // transcript would come from, and that is what a later adapter reads; until
 // then the honest answer is "this is what the terminal shows".
 func (a *Adapter) Transcript(ctx context.Context, paneID string, limit int) ([]core.Event, error) {
-	text, err := a.readPane(ctx, paneID, 400)
+	text, truncated, err := a.readPane(ctx, paneID)
 	if err != nil {
 		return nil, err
 	}
@@ -425,28 +440,41 @@ func (a *Adapter) Transcript(ctx context.Context, paneID string, limit int) ([]c
 		Role: core.RoleSystem,
 		Text: text,
 		At:   time.Now(),
+		// The runtime says whether it cut the scrollback; the window says so
+		// rather than pretending the screen is the whole conversation.
+		Truncated: truncated,
 	}}, nil
 }
 
 // readPane reads what a pane shows.
-func (a *Adapter) readPane(ctx context.Context, paneID string, lines int) (string, error) {
+// readPane reads what a pane shows.
+//
+// The parameters are `target` (the pane) and `source` (which buffer to read),
+// not `pane_id` and a line count: the live runtime refuses anything else with
+// "missing field `target`". `source` is one of visible / recent /
+// recent_unwrapped / detection, and the answer nests the text under `read`.
+//
+// `recent` is what a transcript wants: it is the scrollback, where a
+// conversation that scrolled past the visible screen still is.
+func (a *Adapter) readPane(ctx context.Context, paneID string) (string, bool, error) {
 	p, err := a.rpc()
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	var res struct {
-		Text  string `json:"text"`
-		Lines []string `json:"lines"`
-		Type  string `json:"type"`
+		Type string `json:"type"`
+		Read struct {
+			Text      string `json:"text"`
+			Source    string `json:"source"`
+			Truncated bool   `json:"truncated"`
+			PaneID    string `json:"pane_id"`
+		} `json:"read"`
 	}
-	params := map[string]any{"pane_id": paneID, "lines": lines}
+	params := map[string]any{"target": paneID, "source": "recent"}
 	if err := p.call(ctx, "agent.read", params, &res); err != nil {
-		return "", err
+		return "", false, err
 	}
-	if res.Text != "" {
-		return res.Text, nil
-	}
-	return strings.Join(res.Lines, "\n"), nil
+	return res.Read.Text, res.Read.Truncated, nil
 }
 
 // Send implements adapter.Sender: type the text into the pane, then press
@@ -457,7 +485,9 @@ func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 	if err != nil {
 		return err
 	}
-	params := map[string]any{"pane_id": req.Session, "text": req.Text}
+	// `agent.prompt` is addressed at `target` and carries `text`: the live
+	// runtime refuses `pane_id` here with "missing field `target`".
+	params := map[string]any{"target": req.Session, "text": req.Text}
 	if err := p.call(ctx, "agent.prompt", params, nil); err != nil {
 		// A pane whose program has no turn to start (a shell prompt, a TUI
 		// picker) refuses a prompt; typing the line and its Enter is the same
@@ -468,19 +498,29 @@ func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 }
 
 // sendKeys types text and named keys into a pane.
+//
+// Two methods, because they are two things: `pane.send_input` types a line
+// (addressed at `pane_id`), and `agent.send_keys` presses named keys (addressed
+// at `target`). Sending the wrong field name to either is refused outright, so
+// the two shapes are kept apart here rather than guessed at.
 func (a *Adapter) sendKeys(ctx context.Context, paneID, text string, keys ...string) error {
 	p, err := a.rpc()
 	if err != nil {
 		return err
 	}
-	params := map[string]any{"pane_id": paneID}
 	if text != "" {
-		params["text"] = text
+		if err := p.call(ctx, "pane.send_input", map[string]any{
+			"pane_id": paneID, "text": text,
+		}, nil); err != nil {
+			return err
+		}
 	}
 	if len(keys) > 0 {
-		params["keys"] = keys
+		return p.call(ctx, "agent.send_keys", map[string]any{
+			"target": paneID, "keys": keys,
+		}, nil)
 	}
-	return p.call(ctx, "pane.send_input", params, nil)
+	return nil
 }
 
 // Interrupt implements adapter.Interrupter: the key the agent itself listens
@@ -496,6 +536,24 @@ func (a *Adapter) Interrupt(ctx context.Context, paneID string) error {
 // is still there".
 func (a *Adapter) Keys(ctx context.Context, paneID string, keys ...string) error {
 	return a.sendKeys(ctx, paneID, "", keys...)
+}
+
+// lastPathPart is the last element of a path, for naming a pane by where it is.
+func lastPathPart(p string) string {
+	p = strings.TrimRight(strings.TrimSpace(p), "/")
+	if i := strings.LastIndexByte(p, '/'); i >= 0 && i+1 < len(p) {
+		return p[i+1:]
+	}
+	return p
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func firstLine(s string, max int) string {

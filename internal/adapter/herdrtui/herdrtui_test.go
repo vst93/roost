@@ -61,11 +61,54 @@ func fakeHerdr(t *testing.T) string {
 								"agent_status": "weird-new-state"},
 						},
 					}
+				// The shapes below are the live runtime's, not invented ones:
+				// `agent.read` takes target+source and nests the text under
+				// `read`; `agent.prompt` takes target+text; `pane.send_input`
+				// takes pane_id+text; `agent.send_keys` takes target+keys.
 				case "agent.read":
-					result = map[string]any{"type": "agent_read", "text": "$ go test ./...\nok  \tall\n"}
+					var p struct {
+						Target string `json:"target"`
+						Source string `json:"source"`
+					}
+					json.Unmarshal(req.Params, &p)
+					if p.Target == "" {
+						out, _ := json.Marshal(map[string]any{
+							"id": req.ID, "error": map[string]any{
+								"code": "invalid_request", "message": "missing field `target`"},
+						})
+						c.Write(append(out, '\n'))
+						return
+					}
+					if p.Source == "" {
+						out, _ := json.Marshal(map[string]any{
+							"id": req.ID, "error": map[string]any{
+								"code": "invalid_request", "message": "missing field `source`"},
+						})
+						c.Write(append(out, '\n'))
+						return
+					}
+					result = map[string]any{"type": "agent_read", "read": map[string]any{
+						"pane_id": p.Target, "source": p.Source,
+						"format": "text", "text": "$ go test ./...\nok  \tall\n", "truncated": false,
+					}}
 				case "agent.prompt":
-					result = map[string]any{"type": "ok"}
+					var p struct {
+						Target string `json:"target"`
+						Text   string `json:"text"`
+					}
+					json.Unmarshal(req.Params, &p)
+					if p.Target == "" || p.Text == "" {
+						out, _ := json.Marshal(map[string]any{
+							"id": req.ID, "error": map[string]any{
+								"code": "invalid_request", "message": "missing field `target` or `text`"},
+						})
+						c.Write(append(out, '\n'))
+						return
+					}
+					result = map[string]any{"type": "agent_prompted"}
 				case "pane.send_input":
+					result = map[string]any{"type": "ok"}
+				case "agent.send_keys":
 					result = map[string]any{"type": "ok"}
 				default:
 					out, _ := json.Marshal(map[string]any{
