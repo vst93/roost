@@ -309,8 +309,47 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
     _ => false
   }
   state saved = false
-  state edited = false
   state saveError = ""
+  // Leaving is explicit: a connection draft must never disappear on Done.
+  state confirmingLeave = false
+  state leaving = false
+  let dirty = url != (current.hub?.url ?? "") || token != (current.hub?.token ?? "") ||
+              hermesURL != (current.hermes?.url ?? "") || hermesToken != (current.hermes?.token ?? "") ||
+              hermesAuth != config.authMode(current.hermes?.auth ?? "") ||
+              hermesUser != (current.hermes?.username ?? "") || hermesPassword != (current.hermes?.password ?? "")
+
+  fn finish() {
+    if leaving { return }
+    leaving = true
+    // Appearance/language already applied independently of the connection draft.
+    emit done(config.withUi(current, theme: theme.id, language: locale.shown()))
+  }
+
+  fn save(close: bool) {
+    if leaving { return }
+    // A second activation of an unchanged successful Save is a no-op.
+    if saved && !dirty { if close { finish() }; return }
+    let withHub = config.withHub(current, url.trim(), token.trim())
+    let connection = config.withHermes(withHub, url: hermesURL.trim(), token: hermesToken.trim(),
+                                      auth: hermesAuth, username: hermesUser, password: hermesPassword)
+    let next = config.withUi(connection, theme: theme.id, language: locale.shown())
+    saveError = ""
+    do {
+      try saver(next)
+      current = next
+      url = next.hub?.url ?? ""; token = next.hub?.token ?? ""
+      hermesURL = next.hermes?.url ?? ""; hermesToken = next.hermes?.token ?? ""
+      hermesUser = next.hermes?.username ?? ""; hermesPassword = next.hermes?.password ?? ""
+      saved = true
+      hermesPick = .none
+      if close { finish() }
+    } catch e {
+      saved = false
+      saveError = e.message
+      // Return to editable fields; the error survives until an actual edit.
+      confirmingLeave = false
+    }
+  }
 
   let file = config.path()
   let line = match probe {
@@ -387,7 +426,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
         hit: theme.hitMin()
         tint: theme.palette.text2
         textTint: theme.palette.text
-        on press { emit done(current) }
+        on press { if leaving { return }; if dirty { confirmingLeave = true } else { finish() } }
       }
     }
 
@@ -417,11 +456,11 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
             style: theme.field
             plain: true
             font: theme.uiFont()
-            disabled: probing
+            disabled: probing || confirmingLeave || leaving
             text: url
             on change(value) {
-              if probing { return }
-              if value != url { url = value; probe = .idle; saved = false; edited = true; saveError = "" }
+              if probing || confirmingLeave || leaving { return }
+              if value != url { url = value; probe = .idle; saved = false; saveError = "" }
             }
             placeholder: "http://127.0.0.1:7799"
             keyboard: .url
@@ -434,11 +473,11 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
             style: theme.field
             plain: true
             font: theme.uiFont()
-            disabled: probing
+            disabled: probing || confirmingLeave || leaving
             text: token
             on change(value) {
-              if probing { return }
-              if value != token { token = value; probe = .idle; saved = false; edited = true; saveError = "" }
+              if probing || confirmingLeave || leaving { return }
+              if value != token { token = value; probe = .idle; saved = false; saveError = "" }
             }
             secure: true
             width: 100%
@@ -456,12 +495,14 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
             tint: theme.palette.text2
             textTint: theme.palette.text
             on press {
-              if probing { return }
+              if probing || confirmingLeave || leaving { return }
               let requestURL = url.trim()
               let requestToken = token.trim()
               probe = .testing
-              do { probe = try await prober(requestURL, requestToken) }
-              catch { probe = .unreachable }
+              do {
+                let result = try await prober(requestURL, requestToken)
+                if !leaving { probe = result }
+              } catch { if !leaving { probe = .unreachable } }
             }
           }
           Text(line) { font: theme.uiFont(); color: color; lines: 2; grow: 1 }
@@ -485,11 +526,11 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
             style: theme.field
             plain: true
             font: theme.uiFont()
-            disabled: hermesProbing
+            disabled: hermesProbing || confirmingLeave || leaving
             text: hermesURL
             on change(value) {
-              if hermesProbing { return }
-              if value != hermesURL { hermesURL = value; hermesProbe = .idle; saved = false; edited = true; saveError = "" }
+              if hermesProbing || confirmingLeave || leaving { return }
+              if value != hermesURL { hermesURL = value; hermesProbe = .idle; saved = false; saveError = "" }
             }
             placeholder: "http://127.0.0.1:9119"
             keyboard: .url
@@ -501,17 +542,16 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
         // for one connection would ask a person to work out which two matter.
         Choice(tr.hermesAuth(), tr.hermesAuthHelp(), hermesPick) {
           Segmented([tr.hermesAuthAuto(), tr.hermesAuthToken(), tr.hermesAuthPassword()]) {
-            disabled: hermesProbing
+            disabled: hermesProbing || confirmingLeave || leaving
             selected: if hermesAuth == "token" { 1 } else if hermesAuth == "password" { 2 } else { 0 }
             on change(i) {
-              if hermesProbing { return }
+              if hermesProbing || confirmingLeave || leaving { return }
               let mode = config.authMode(config.authOrder.get(i) ?? "auto")
               if mode != hermesAuth {
                 hermesAuth = mode
                 hermesProbe = .idle
                 hermesPick = .staged
                 saved = false
-                edited = true
                 saveError = ""
               }
             }
@@ -523,11 +563,11 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
               style: theme.field
               plain: true
               font: theme.uiFont()
-              disabled: hermesProbing
+              disabled: hermesProbing || confirmingLeave || leaving
               text: hermesUser
               on change(value) {
-                if hermesProbing { return }
-                if value != hermesUser { hermesUser = value; hermesProbe = .idle; saved = false; edited = true; saveError = "" }
+                if hermesProbing || confirmingLeave || leaving { return }
+                if value != hermesUser { hermesUser = value; hermesProbe = .idle; saved = false; saveError = "" }
               }
               autocapitalize: .off
               autocorrect: .no
@@ -540,11 +580,11 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
               style: theme.field
               plain: true
               font: theme.uiFont()
-              disabled: hermesProbing
+              disabled: hermesProbing || confirmingLeave || leaving
               text: hermesPassword
               on change(value) {
-                if hermesProbing { return }
-                if value != hermesPassword { hermesPassword = value; hermesProbe = .idle; saved = false; edited = true; saveError = "" }
+                if hermesProbing || confirmingLeave || leaving { return }
+                if value != hermesPassword { hermesPassword = value; hermesProbe = .idle; saved = false; saveError = "" }
               }
               secure: true
               width: 100%
@@ -557,11 +597,11 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
               style: theme.field
               plain: true
               font: theme.uiFont()
-              disabled: hermesProbing
+              disabled: hermesProbing || confirmingLeave || leaving
               text: hermesToken
               on change(value) {
-                if hermesProbing { return }
-                if value != hermesToken { hermesToken = value; hermesProbe = .idle; saved = false; edited = true; saveError = "" }
+                if hermesProbing || confirmingLeave || leaving { return }
+                if value != hermesToken { hermesToken = value; hermesProbe = .idle; saved = false; saveError = "" }
               }
               secure: true
               width: 100%
@@ -592,7 +632,8 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
               let requestURL = hermesURL.trim()
               let requestToken = hermesToken.trim()
               hermesProbe = .testing
-              hermesProbe = await hermesProber(requestURL, requestToken)
+              let result = await hermesProber(requestURL, requestToken)
+                if !leaving { hermesProbe = result }
             }
           }
           Text(hermesLine) { font: theme.uiFont(); color: hermesColor; lines: 2; grow: 1 }
@@ -668,42 +709,42 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
 
     }
 
-    Row {
+    Column {
       width: 100%
-      align: .center
-      gap: theme.space12
-      wrap: true
+      gap: theme.space8
       padding: [theme.space12, theme.space24]
-      // shrink: 0 is what keeps this row on screen: the Scroll beside it grows,
-      // and a growing sibling squeezes the rows that did not ask to keep their
-      // size (docs/layout.md). Without it the Save button was laid out at zero
-      // height — the sentence under it stayed, so the screen looked complete.
       shrink: 0
-      icons.GlyphLabel(icons.check, tr.saveLabel()) {
-        prominent: true
-        hit: theme.hitMin()
-        on press {
-          let withHub = config.withHub(current, url.trim(), token.trim())
-          let next = config.withHermes(withHub, url: hermesURL.trim(), token: hermesToken.trim(),
-                                       auth: hermesAuth, username: hermesUser, password: hermesPassword)
-          saveError = ""
-          do {
-            try saver(next)
-            current = next
-            saved = true
-            edited = false
-            hermesPick = .none
-          } catch e {
-            saved = false
-            saveError = e.message
+      if confirmingLeave {
+        Text(tr.settingsLeaveQuestion()) { font: theme.uiFont(); color: theme.palette.text; lines: 2 }
+      }
+      Row {
+        width: 100%
+        align: .center
+        gap: theme.space12
+        wrap: true
+        icons.GlyphLabel(icons.check, if confirmingLeave { tr.settingsSaveReturn() } else { tr.saveLabel() }) {
+          prominent: true
+          hit: theme.hitMin()
+          on press { save(confirmingLeave) }
+        }
+        if confirmingLeave {
+          icons.GlyphLabel(icons.back, tr.settingsKeepEditing()) {
+            hit: theme.hitMin()
+            textTint: theme.palette.text
+            on press { if !leaving { confirmingLeave = false } }
+          }
+          icons.GlyphLabel(icons.close, tr.settingsDiscard()) {
+            hit: theme.hitMin()
+            textTint: theme.palette.text2
+            on press { finish() }
           }
         }
-      }
-      Text(if !saveError.isEmpty() { tr.saveFailed(reason: saveError) } else if saved { if @platform == .web { tr.savedTextWeb() } else { tr.savedText(file: file) } } else if edited { tr.saveDraftText() } else { tr.saveIdleText() }) {
+      Text(if !saveError.isEmpty() { tr.saveFailed(reason: saveError) } else if saved { if @platform == .web { tr.savedTextWeb() } else { tr.savedText(file: file) } } else if dirty { tr.saveDraftText() } else { tr.saveIdleText() }) {
         color: if !saveError.isEmpty() { theme.palette.blocked } else if saved { theme.palette.done } else { theme.palette.text2 }
         lines: 3
         grow: 1
         font: theme.uiFont()
+      }
       }
     }
   }
