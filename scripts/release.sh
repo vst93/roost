@@ -71,9 +71,25 @@ ditto -c -k --keepParent dist/darwin-universal/roost.app dist/roost-macos-univer
   || (cd dist/darwin-universal && zip -qry ../roost-macos-universal.zip roost.app)
 assets+=("dist/roost-macos-universal.zip")
 
+# The tag must name the code being released. `gh release create` makes a tag
+# from the *remote* default branch's head, so a release built before the commit
+# was pushed points at whatever was there before — which is exactly what
+# happened the first time: the tag landed on the pre-rewrite commit while the
+# binaries were the new ones.
+head=$(git rev-parse HEAD)
+if ! git diff --quiet || ! git diff --cached --quiet; then
+  echo "the working tree has uncommitted changes; commit them first so the tag names what was built" >&2
+  exit 1
+fi
+if [ "$(git rev-parse "origin/main" 2>/dev/null || echo none)" != "$head" ]; then
+  echo "== pushing main so the tag can name this commit"
+  git push origin main
+fi
+
 echo "== publishing $tag to $repo"
 gh release create "$tag" "${assets[@]}" \
   --repo "$repo" \
+  --target "$head" \
   --title "roost $version" \
   --notes "Where your agents come home to roost.
 
