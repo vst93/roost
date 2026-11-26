@@ -823,7 +823,7 @@ component Composer(target: SessionTarget) {
     width: 100%
     align: .start
     gap: theme.space8
-    padding: theme.space12
+    padding: theme.space8
     Row {
       width: 100%
       gap: theme.space8
@@ -859,7 +859,7 @@ component Composer(target: SessionTarget) {
       }
       }
     }
-      if !status.isEmpty() && input.queueEdit < 0 {
+      if !status.isEmpty() && waiting.isEmpty() && input.queueEdit < 0 {
         Text(status) {
           lines: 2
           font: theme.uiFont()
@@ -924,14 +924,14 @@ component Composer(target: SessionTarget) {
         align: .start
         gap: theme.space8
         style: theme.card
-        padding: theme.space12
+        padding: theme.space8
         if input.queueEdit < 0 {
           Row {
             width: 100%
             align: .center
             gap: theme.space8
             wrap: true
-            Text(tr.queuedHeader(count: "{waiting.count()}")) {
+            Text(if sending { status } else { tr.queuedHeader(count: "{waiting.count()}") }) {
               grow: 1
               lines: 1
               font: theme.uiFont()
@@ -955,7 +955,7 @@ component Composer(target: SessionTarget) {
         }
         Scroll {
           width: 100%
-          height: if input.queueEdit >= 0 { 44 } else { 120 }
+          height: if input.queueEdit >= 0 { 44 } else { 80 }
           Column {
             width: 100%
             gap: theme.space8
@@ -1043,7 +1043,7 @@ component Composer(target: SessionTarget) {
             placeholder: tr.queuedEditPlaceholder()
             font: theme.bodyFont()
             width: 100%
-            height: 64
+            height: 48
             on change(value) {
               var next = inputFor(owner)
               if next.queueEdit < 0 || (next.queueEdit == 0 && next.sending && next.queued) { return }
