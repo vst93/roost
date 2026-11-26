@@ -1620,7 +1620,7 @@ test "failed reply snapshot survives source changes, checks capability and prese
   conversationInputs = []
   let owner = conversationTarget(Connection(url: "http://127.0.0.1:1", token: "A"), SessionTarget(id: "same", agent: "fake", title: "Same"))
   var calls = 0
-  saveInput(ConversationInput(owner: owner, waiting: ["QUEUED_C"]))
+  saveInput(ConversationInput(owner: owner, queueUndo: ClearedQueue(items: ["QUEUED_C"])))
   let app = mount(QueueRecoveryHarness((connection, _, text, _) => {
     expect(connection.token == "A" && text == "REQUEST_A")
     calls += 1
@@ -1629,6 +1629,7 @@ test "failed reply snapshot survives source changes, checks capability and prese
   }))
   await app.idle()
   app.type("REQUEST_A", into: tr.draftPlaceholder()); app.tap(tr.sendLabel()); await sleep(10ms)
+  app.tap(tr.queuedUndoClear()); await sleep(1ms)
   app.type("DRAFT_B", into: tr.draftPlaceholder())
   app.expect("REQUEST_A"); app.expect(tr.replyRequestPending())
   app.tap("Other source"); app.type("OTHER_DRAFT", into: tr.draftPlaceholder()); await app.idle()
