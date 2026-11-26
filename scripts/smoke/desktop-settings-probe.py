@@ -1101,42 +1101,39 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     hub.busy = False
     wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[0]
     ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); tree = shot('laptop-queue')
-    if args.phase == 'before':
-        assert tr['pendingReplies'] not in tree and not writes()
-        result.update(passed=True,missing_discovery=True,writes=[]); return result
     x,y,r,b = native_rect(p,tree,('Segmented',tree.count('Segmented ')-1)); fields.click(p,(int(x+(r-x)*.75),(y+b)//2)); shot('manual')
     hub.feed.append(('result',local.STORED)); time.sleep(.6)
     enter('A_DRAFT\nretained'); label_at(tr['queuedExpand'],1); label_at(tr['queuedEdit'],1); enter('B_EDIT\nunsaved full',True)
-    side('Chat B','other-chat'); tree = shot('discovered-away'); assert count(2) in tree and not writes()
-    manage(1,hub.title,'return-editor'); tree = shot('editor-restored','A_DRAFT\nretained','B_EDIT\nunsaved full')
-    assert tr['queuedLocate'].replace('{number}','2').replace('{count}','2') in tree
-    x,y,r,b = native_rect(p,tree,tr['queuedEditSave']); assert 0 < y < b < 900; result['editor_bottom'] = b
-    click(tr['queuedEditSave']); shot('saved'); label_at(tr['queuedCancel'],1); tree = shot('removed'); assert count(1) in tree
-    click(tr['queuedUndoRemove'].replace('{number}','2')); tree = shot('restored'); assert count(2) in tree and not writes()
-    click(tr['queuedClear']); shot('clear-question'); click(tr['queuedClearConfirm']); tree = shot('cleared'); assert tr['pendingReplies'] not in tree
-    click(tr['queuedUndoClear']); tree = shot('undo-clear'); assert count(2) in tree
-    click(tr['pendingConversation']); managing = False; shot('conversation','A_DRAFT\nretained')
-    hub.write_gate = (threading.Event(),threading.Event()); gate = hub.write_gate
-    click(tr['queuedSendNow']); assert gate[0].wait(5); tree = shot('inflight'); assert count(2,'pendingSending') in tree
-    side('Chat B','inflight-away'); gate[1].set(); hub.write_gate = None; tree = settled('count-one',count(1)); assert len(writes()) == 1
-    manage(1,hub.title,'remaining'); click(tr['pendingConversation']); managing = False; shot('retry-ready')
-    hub.send_status = 503; click(tr['queuedSendNow']); settled('failed',count(1,'pendingFailed'))
-    side('Chat B','failed-away'); tree = shot('failure-discovered'); assert count(1,'pendingFailed') in tree
-    manage(1,hub.title,'failure-manager'); click(tr['queuedErrorDetails']); tree = shot('original-error'); assert 'REPLY_ORIGINAL_REFUSAL' in tree
-    managing = False; ink.run(['xdotool','windowsize',wid,'1280','2000'],env=p.env); connect(replacement,'new-source')
-    replacement.feed.append(('status',local.STORED)); time.sleep(.6); append('SOURCE_B\nfull','b-queue')
-    ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); tree = shot('isolated-counts'); assert count(1,'pendingAuto') in tree and count(1,'pendingFailed') in tree
-    before = len(writes()); manage(1,hub.title,'old-source'); tree = shot('old-source-manager','A_DRAFT\nretained'); assert tr['pendingConversation'] not in tree
-    click(tr['queuedClear']); shot('old-clear-question'); click(tr['queuedClearConfirm']); tree = shot('old-cleared'); assert count(1,'pendingFailed') not in tree and count(1,'pendingAuto') in tree
-    click(tr['queuedUndoClear']); tree = shot('old-undo'); assert count(1,'pendingFailed') in tree
-    assert len(writes()) == before and not any(r.get('method') == 'POST' for r in replacement.requests)
-    ink.run(['xdotool','windowsize',wid,'1280','2000'],env=p.env); managing = False; connect(hub,'source-a')
-    hub.send_status = 200; click(tr['queuedSendNow']); tree = settled('success-clear',count(1,'pendingFailed'),present=False)
-    assert [r['text'] for r in writes()] == ['ORDER_A\nfull message\nEND_A','B_EDIT\nunsaved full','B_EDIT\nunsaved full']
-    assert [r['status'] for r in writes()] == [200,503,200] and all(r['credential_matches'] for r in writes())
-    result.update(passed=True,writes=writes(),editor_restored=True,counts_synced=True,old_source_managed=True,isolated_sources=True)
-    print('QUEUE_DISCOVERY_'+result['theme']+'=PASS writes='+str(len(writes())),flush=True)
-    return result
+    side('Chat B','other-chat'); enter(' \n '); tree = shot('discovered-away'); assert not writes()
+    if args.phase == 'before':
+        assert tr['draftsTitle'] not in tree
+        result.update(passed=True,missing_drafts=True,writes=[]); return result
+    assert tr['draftsTitle'] in tree and count(2) in tree and tr['draftOpen'].replace('{number}','2').replace('{title}','Chat B') not in tree
+    def draft_manage(number,title,name):
+        nonlocal managing
+        side(tr['draftOpen'].replace('{number}',str(number)).replace('{title}',title),name); managing=True; return shot(name+'-managed')
+    enter('B_DRAFT\nkept'); draft_manage(1,hub.title,'return-draft'); shot('editor-restored','A_DRAFT\nretained','B_EDIT\nunsaved full')
+    click(tr['draftDiscard']); tree=shot('discard-question'); x,y,r,b=native_rect(p,tree,tr['draftDiscardConfirm']); assert 0 < y < b < 900; result['confirm_bottom']=b
+    click(tr['draftKeep']); shot('cancelled','A_DRAFT\nretained','B_EDIT\nunsaved full')
+    click(tr['draftDiscard']); shot('confirm-ready'); click(tr['draftDiscardConfirm']); tree=shot('discarded','','B_EDIT\nunsaved full')
+    assert tr['draftOpen'].replace('{number}','1').replace('{title}',hub.title) not in tree and count(2) in tree
+    enter('NEW_DRAFT\nend'); click(tr['draftUndo']); tree=shot('undo','A_DRAFT\nretained','B_EDIT\nunsaved full'); assert tr['draftUndo'] not in tree
+    click(tr['queuedRestoreDraft'].replace('{count}','1')); shot('retained-new','NEW_DRAFT\nend','B_EDIT\nunsaved full')
+    click(tr['queuedRestoreDraft'].replace('{count}','1')); shot('restored-original','A_DRAFT\nretained','B_EDIT\nunsaved full')
+    click(tr['queuedEditSave']); shot('saved-editor'); assert not writes()
+    click(tr['pendingConversation']); managing=False; shot('conversation','A_DRAFT\nretained')
+    side('Chat B','return-b'); shot('b-retained','B_DRAFT\nkept'); assert not writes()
+    managing=False; ink.run(['xdotool','windowsize',wid,'1280','2000'],env=p.env); connect(replacement,'new-source'); replacement.busy=False
+    enter('C_DRAFT\nseparate'); ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); shot('new-source-draft')
+    draft_manage(1,hub.title,'old-source'); tree=shot('old-source-manager','A_DRAFT\nretained'); assert tr['pendingConversation'] not in tree
+    click(tr['draftDiscard']); shot('old-question'); click(tr['draftDiscardConfirm']); shot('old-discarded','')
+    click(tr['draftUndo']); shot('old-undo','A_DRAFT\nretained')
+    assert not writes() and not [r for r in replacement.requests if r.get('method')=='POST']
+    draft_manage(3,replacement.title,'current-source'); click(tr['pendingConversation']); managing=False; shot('send-ready','C_DRAFT\nseparate')
+    click(tr['sendLabel']); tree=settled('sent-draft',tr['draftOpen'].replace('{number}','3').replace('{title}',replacement.title),draft='',present=False)
+    posted=[r for r in replacement.requests if r.get('method')=='POST']; assert len(posted)==1 and posted[0]['text']=='C_DRAFT\nseparate' and posted[0]['credential_matches']
+    assert not writes(); result.update(passed=True,writes=posted,old_source_writes=0)
+    print(f'DRAFT_DISCOVERY_{result["theme"]}=PASS writes=1 old=0',flush=True); return result
 
 
 def terminal_switch(p, args, services, tr, result, click, snap, edit_settings, saved):
