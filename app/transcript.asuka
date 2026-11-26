@@ -983,7 +983,8 @@ test "transcript renders Markdown, folds tools and removes stale data on failure
   app.expectNo("Summary")
   app.tap(tr.refreshTranscript())
   await app.idle()
-  app.expect("Summary")
+  app.expect("## Summary")
+  app.expect("COMPLETE_TOOL_BODY")
 }
 
 // ---- the composer: only where the hub says a turn can land ----
