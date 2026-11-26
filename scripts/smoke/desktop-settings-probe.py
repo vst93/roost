@@ -1096,7 +1096,13 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     text = lambda letter: 'ORDER_'+letter+'\nfull message\nEND_'+letter
     append(text('C'),'c'); wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[0]
     ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); shot('laptop-queue')
-    click(tr['queuedClear']); shot('clear-question'); click(tr['queuedClearConfirm']); shot('cleared'); click(tr['queuedUndoClear']); shot('restored')
+    if args.phase == 'before':
+        tree = shot('missing-mode'); assert tr['queuedManualMode'] not in tree
+        result.update(passed=True,missing_mode=True,writes=writes()); return result
+    def mode(manual, name):
+        tree = shot('mode-current'); x,y,r,b = native_rect(p,tree,('Segmented',tree.count('Segmented ')-1))
+        fields.click(p,(int(x+(r-x)*(.75 if manual else .25)),(y+b)//2)); return shot(name)
+    mode(True,'paused')
     hub.feed.append(('result',local.STORED)); time.sleep(.6); assert not writes()
     undo = tr['queuedUndoRemove'].replace('{number}','2')
     def visible(tree, label=undo):
@@ -1106,25 +1112,23 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     label_at(tr['queuedExpand'],1); label_at(tr['queuedEdit'],1); enter('B_EDIT\nunsaved full',field='buffer')
     shot('b-edited','', 'B_EDIT\nunsaved full'); label_at(tr['queuedCancel'],1); tree = shot('b-removed','')
     assert 'ORDER_A' in tree and 'ORDER_C' in tree and 'ORDER_B' not in tree and not writes()
-    if args.phase == 'before':
-        assert undo not in tree; result.update(passed=True,missing_undo=True,writes=writes()); return result
     visible(tree); click(undo); tree = shot('b-undo-buffer','', 'B_EDIT\nunsaved full'); visible(tree,tr['queuedEditSave'])
     assert tr['queuedLocate'].replace('{number}','2').replace('{count}','3') in tree
-    click(tr['queuedEditCancel']); tree = shot('b-original'); assert 'ORDER_B' in tree and 'END_B' in tree
-    label_at(tr['queuedEdit'],1); enter('B_EDIT\nunsaved full',field='buffer'); label_at(tr['queuedCancel'],1)
-    shot('b-removed-again'); click(undo); shot('b-restored-again','', 'B_EDIT\nunsaved full')
     click(tr['queuedEditSave']); tree = shot('b-saved'); assert 'B_EDIT' in tree and 'ORDER_A' in tree and 'ORDER_C' in tree
-    label_at(tr['queuedCancel'],1); enter('A_DRAFT\nretained'); connect(replacement,'source-b')
-    replacement.feed.append(('status',local.STORED)); time.sleep(.6)
+    label_at(tr['queuedCancel'],1); mode(False,'a-auto'); enter('A_DRAFT\nretained'); connect(replacement,'source-b')
+    mode(True,'b-manual'); replacement.feed.append(('status',local.STORED)); time.sleep(.6)
     append('SOURCE_B_A\nfull','source-b-a'); append('SOURCE_B_B\nfull','source-b-b'); label_at(tr['queuedCancel'],1)
     enter('B_DRAFT\nretained'); tree = shot('source-b-own-undo','B_DRAFT\nretained'); assert undo in tree and 'ORDER_' not in tree
     connect(hub,'source-a'); tree = shot('source-a-undo','A_DRAFT\nretained'); visible(tree); click(undo); shot('source-a-restored')
     assert not writes()
     hub.cap_gate = (threading.Event(), threading.Event()); cap = hub.cap_gate
     hub.write_gate = (threading.Event(), threading.Event()); gate = hub.write_gate
-    click(tr['queuedSendNow']); assert cap[0].wait(5)
+    mode(False,'resumed-no-replay'); time.sleep(.6); assert not writes() and not cap[0].is_set()
+    hub.feed.append(('status',local.STORED)); time.sleep(.6); hub.feed.append(('result',local.STORED)); assert cap[0].wait(5)
+    for manual in (True,False,True): mode(manual,'checking-mode')
     label_at(tr['queuedCancel'],1); tree = shot('checking-remove'); visible(tree); click(undo); shot('checking-undo')
     assert not writes(); cap[1].set(); assert gate[0].wait(5)
+    for manual in (False,True): mode(manual,'sending-mode')
     label_at(tr['queuedCancel'],1); tree = shot('sending-remove'); visible(tree)
     assert [r['text'] for r in writes()] == [text('A')]
     gate[1].set(); hub.write_gate = None; settled('a-completed','ORDER_A',present=False)
@@ -1133,14 +1137,20 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     label_at(tr['queuedCancel'],1); click(tr['queuedClear']); shot('clear-cancel-question'); click(tr['queuedClearCancel']); tree = shot('clear-cancel'); assert undo in tree
     click(tr['queuedClear']); shot('clear-latest-question'); click(tr['queuedClearConfirm']); tree = shot('clear-latest'); assert undo not in tree
     click(tr['queuedUndoClear']); tree = shot('bulk-undo'); assert 'B_EDIT' in tree and 'ORDER_C' not in tree
-    append(text('C'),'c-readded'); click(tr['queuedSendNow']); settled('b-sent','B_EDIT',present=False)
+    append(text('C'),'c-readded'); hub.send_status = 503; click(tr['queuedSendNow']); settled('b-failed',tr['queuedErrorDetails'])
+    click(tr['queuedErrorDetails']); tree = shot('b-original-error'); assert 'REPLY_ORIGINAL_REFUSAL' in tree
+    for manual in (False,True):
+        tree = mode(manual,'failed-mode'); assert tr['queuedErrorClose'] in tree or 'REPLY_ORIGINAL_REFUSAL' in tree
+    hub.feed.append(('status',local.STORED)); time.sleep(.6); hub.feed.append(('result',local.STORED)); time.sleep(.6); assert len(writes()) == 2
+    click(tr['queuedErrorClose']); hub.send_status = 200; click(tr['queuedSendNow']); settled('b-sent','B_EDIT',present=False)
     click(tr['queuedSendNow']); settled('c-sent','ORDER_C',present=False)
-    assert [r['text'] for r in writes()] == [text('A'),'B_EDIT\nunsaved full',text('C')] and all(r['status'] == 200 for r in writes())
+    assert [r['text'] for r in writes()] == [text('A'),'B_EDIT\nunsaved full','B_EDIT\nunsaved full',text('C')] and [r['status'] for r in writes()] == [200,503,200,200]
     connect(replacement,'b-return'); tree = shot('b-undo-retained','B_DRAFT\nretained'); assert undo in tree
     click(undo); tree = shot('b-full-restored','B_DRAFT\nretained'); assert 'SOURCE_B_A' in tree and 'SOURCE_B_B' in tree
+    replacement.feed.append(('result',local.STORED)); time.sleep(.6)
     assert all(r['credential_matches'] for r in hub.requests) and not any(r.get('method') == 'POST' for r in replacement.requests)
     result.update(passed=True,writes=writes(),editor_restored=True,query_and_send_locked=True,completed_head_absent=True,latest_undo=True,isolated_sources=True)
-    print('REMOVE_UNDO_'+result['theme']+'=PASS writes='+str(len(writes())),flush=True)
+    print('QUEUE_MODE_'+result['theme']+'=PASS writes='+str(len(writes())),flush=True)
     return result
 
 

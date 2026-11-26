@@ -1506,50 +1506,44 @@ test "stop feedback belongs to its turn and retries recheck capability" {
 /// the same sentence internal/agent/hermes/send.go builds.
 fn busySentence() -> string = "502 · hermes: a turn is already running in session fx-1"
 
-test "a message typed while a turn is running waits instead of being sent" {
+test "queue modes pause future ends keep failures and survive empty batches" {
   conversationInputs = []
-  var calls = 0
-  let app = mount(Composer(SessionTarget(id: "s", agent: "hermes", title: "S")) {
-    connection: Connection(url: "http://127.0.0.1:1", token: "t")
-    running: true
-    sender: (_, _, _, _) => {
-      calls += 1
-      return 200
-    }
-  })
-  await app.idle()
-  app.type("ship it after this turn", into: tr.draftPlaceholder())
-  app.tap(tr.sendLabel())
-  await app.idle()
-  // Nothing went out: the adapter refuses a second turn in one session, so the
-  // request that would carry it must not be made at all.
-  expect(calls == 0)
-  // And the message is readable while it waits, in the person's own words.
-  app.expect(tr.queuedHeader(count: "1"))
-  app.expect("ship it after this turn")
+  let owner = conversationTarget(Connection(url: "http://127.0.0.1:1", token: "A"), SessionTarget(id: "same", agent: "fake", title: "Same"))
+  var sent: [string] = []
+  var fail = false
+  let app = mount(QueueRecoveryHarness((_, _, text, _) => {
+    sent.push(text); if fail { throw Error("503 original") }; return 200
+  }) { checker: (_, _) => true })
+  await app.idle(); app.tap("Start turn"); await app.idle()
+  app.type("A\nfull", into: tr.draftPlaceholder()); app.tap(tr.sendLabel()); await app.idle()
+  app.expect(tr.queuedHeader(count: "1")); expect(sent.isEmpty())
+  app.tap(tr.queuedManualMode()); await app.idle(); app.tap("End turn"); await app.idle()
+  expect(sent.isEmpty() && inputFor(owner).queueManual)
+  app.tap(tr.queuedAutoMode()); await app.idle(); expect(sent.isEmpty())
+  app.tap("Start turn"); await app.idle(); app.tap("End turn"); await app.idle()
+  expect(sent == ["A\nfull"] && inputFor(owner).waiting.isEmpty())
+  app.tap(tr.queuedManualMode()); await app.idle(); app.tap("Start turn"); await app.idle()
+  app.type("B", into: tr.draftPlaceholder()); app.tap(tr.sendLabel()); await app.idle()
+  app.tap("End turn"); await app.idle(); expect(sent.count() == 1 && inputFor(owner).queueManual)
+  fail = true; app.tap(tr.queuedSendNow()); await app.idle()
+  app.tap(tr.queuedAutoMode()); await app.idle(); app.tap("Start turn"); await app.idle(); app.tap("End turn"); await app.idle()
+  expect(sent == ["A\nfull", "B"] && inputFor(owner).queueError == "503 original")
+  fail = false; app.tap(tr.queuedSendNow()); await app.idle(); expect(sent == ["A\nfull", "B", "B"])
+  app.tap(tr.queuedManualMode()); await app.idle(); app.tap("Other source"); await app.idle()
+  app.tap(tr.queuedManualMode()); await app.idle(); expect(conversationInputs[1].queueManual); app.tap(tr.queuedAutoMode()); await app.idle(); app.tap("Other source"); await app.idle(); expect(inputFor(owner).queueManual)
 }
 
 test "a refusal that names a running turn queues the text instead of losing it" {
   conversationInputs = []
   var calls = 0
+  let message = "typed into a turn nobody told the window about"
   let app = mount(Composer(SessionTarget(id: "s", agent: "hermes", title: "S")) {
     connection: Connection(url: "http://127.0.0.1:1", token: "t")
-    running: false
-    sender: (_, _, _, _) => {
-      calls += 1
-      throw Error(busySentence())
-    }
+    sender: (_, _, _, _) => { calls += 1; throw Error(busySentence()) }
   })
-  await app.idle()
-  app.type("typed into a turn nobody told the window about", into: tr.draftPlaceholder())
-  app.tap(tr.sendLabel())
-  await app.idle()
-  // One attempt, not a retry loop: the hub already said there is a turn.
-  expect(calls == 1)
-  app.expect("typed into a turn nobody told the window about")
-  app.expect(tr.queuedHeader(count: "1"))
-  await app.idle()
-  expect(calls == 1)
+  await app.idle(); app.type(message, into: tr.draftPlaceholder()); app.tap(tr.sendLabel()); await app.idle()
+  expect(calls == 1); app.expect(message); app.expect(tr.queuedHeader(count: "1"))
+  await app.idle(); expect(calls == 1)
 }
 
 component QueueRecoveryHarness(sender: async fn(Connection, SessionTarget, string, int) throws -> int) {

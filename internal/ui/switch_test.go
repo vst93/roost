@@ -44,6 +44,7 @@ type switchSpec struct {
 // The registry. A switch that is not here is a switch nobody decided about, and
 // the test below fails on it rather than letting it be added quietly.
 var switchRegistry = []switchSpec{
+	{"app/send.asuka", "Segmented([tr.queuedAutoMode(), tr.queuedManualMode()])", "", false},
 	{"app/views/settings.asuka", "Segmented([tr.themeBlack(), tr.themeWhite(), tr.themeGray()])", "ui.theme", true},
 	{"app/views/settings.asuka", "Segmented([tr.languageEnglish(), tr.languageChinese()])", "ui.language", true},
 	{"app/views/settings.asuka", "Segmented([tr.hermesAuthAuto(), tr.hermesAuthToken(), tr.hermesAuthPassword()])", "", false},
