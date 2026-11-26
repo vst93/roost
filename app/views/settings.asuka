@@ -87,6 +87,8 @@ component Choice(label: string, help: string, picked: Picked) {
   prop retryLabel: string = ""
   event retry()
   let failed = match picked { .unsaved(_) => true; _ => false }
+  state retryShown = false
+  effect(failed) { if failed { retryShown = true } }
   prop children: View
   let line = match picked {
     .none => ""
@@ -107,10 +109,13 @@ component Choice(label: string, help: string, picked: Picked) {
       gap: theme.space8
       children
       if !line.isEmpty() { Text(line) { font: theme.uiFont(); color: tone; lines: 3 } }
-      if failed && !retryLabel.isEmpty() {
-        icons.GlyphLabel(icons.refresh, retryLabel) {
+      if retryShown && !retryLabel.isEmpty() {
+        // Keep the keyboard target after success; removing it focuses a picker
+        // and a repeated Space would change an unrelated preference.
+        icons.GlyphLabel(if failed { icons.refresh } else { icons.check }, if failed { retryLabel } else { tr.preferenceSaved() }) {
+          pending: if failed { "" } else { tr.pickApplied() }
           hit: theme.hitMin(); tint: theme.palette.text2; textTint: theme.palette.text
-          on press { emit retry() }
+          on press { if failed { emit retry() } }
         }
       }
     }

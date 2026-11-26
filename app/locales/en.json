@@ -225,6 +225,7 @@
   "languageHelp": "English or Chinese, in this window only — the choice is saved to {file} and read back next launch.",
   "languageEnglish": "English",
   "languageChinese": "简体中文",
+  "preferenceSaved": "Saved",
   "retryThemeSave": "Retry saving theme",
   "retryLanguageSave": "Retry saving language",
   "pickApplied": "Applied, and written to the settings file.",
