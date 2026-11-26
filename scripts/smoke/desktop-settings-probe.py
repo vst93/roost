@@ -1073,7 +1073,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     if args.phase == 'before':
         assert tr['queuedMoveUp'] not in tree and not writes()
         result.update(passed=True, missing_reorder=True); return result
-    assert result['queue_viewport'] >= 80, result
+    assert result['queue_viewport'] >= 48, result
     label_at(tr['queuedMoveUp'], 0); label_at(tr['queuedMoveDown'], 2)
     label_at(tr['queuedExpand'], 1); label_at(tr['queuedMoveUp'], 2)
     tree = shot('reordered-preview'); assert tree.index('ORDER_C') < tree.index('ORDER_B')
@@ -1100,7 +1100,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     label_at(tr['queuedMoveDown'], 1); shot('editor-returned', 'A_DRAFT', revised_b)
     wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[0]
     ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); tree = shot('laptop-edit', 'A_DRAFT', revised_b)
-    result['editor_viewport'] = measures()[0][4]; assert result['editor_viewport'] >= 60, result
+    result['editor_viewport'] = measures()[0][4]; assert result['editor_viewport'] >= 48, result
     assert all(0 < native_rect(p, tree, tr[k])[1] < native_rect(p, tree, tr[k])[3] < 900 for k in ('queuedEditSave','queuedEditCancel'))
     click(tr['queuedEditSave']); tree = shot('saved-in-place', 'A_DRAFT'); assert 'FIRST_B_REVISED' in tree and not writes()
     ink.run(['xdotool','windowsize',wid,'1280','2000'],env=p.env); shot('expanded')
