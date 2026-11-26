@@ -84,6 +84,9 @@ component Field(label: string, help: string) {
 /// and two of the copies only ever spoke when the write *failed*, so a press
 /// that worked looked like nothing had happened at all.
 component Choice(label: string, help: string, picked: Picked) {
+  prop retryLabel: string = ""
+  event retry()
+  let failed = match picked { .unsaved(_) => true; _ => false }
   prop children: View
   let line = match picked {
     .none => ""
@@ -104,6 +107,12 @@ component Choice(label: string, help: string, picked: Picked) {
       gap: theme.space8
       children
       if !line.isEmpty() { Text(line) { font: theme.uiFont(); color: tone; lines: 3 } }
+      if failed && !retryLabel.isEmpty() {
+        icons.GlyphLabel(icons.refresh, retryLabel) {
+          hit: theme.hitMin(); tint: theme.palette.text2; textTint: theme.palette.text
+          on press { emit retry() }
+        }
+      }
     }
   }
 }
@@ -343,6 +352,7 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
       hermesURL = next.hermes?.url ?? ""; hermesToken = next.hermes?.token ?? ""
       hermesUser = next.hermes?.username ?? ""; hermesPassword = next.hermes?.password ?? ""
       saved = true
+      theme.recordSave(""); locale.recordSave("")
       hermesPick = .none
       if close { finish() }
     } catch e {
@@ -400,8 +410,20 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
   // pressed yet / applied and written / applied but the file refused / staged
   // until Save. One state per picker, because a press on one is not a press on
   // the others (the language picker must not claim the theme was saved).
-  state themePick: Picked = .none
-  state languagePick: Picked = .none
+  let themePick: Picked = if !theme.saveError.isEmpty() { .unsaved(reason: theme.saveError) } else if theme.saveTried { .applied } else { .none }
+  let languagePick: Picked = if !locale.saveError.isEmpty() { .unsaved(reason: locale.saveError) } else if locale.saveTried { .applied } else { .none }
+
+  fn pickTheme(value: string) {
+    if theme.saveTried && theme.saveError.isEmpty() && value == theme.id { return }
+    theme.recordSave(themeApply(value))
+    saved = false
+  }
+
+  fn pickLanguage(value: string) {
+    if locale.saveTried && locale.saveError.isEmpty() && value == locale.id { return }
+    locale.recordSave(langApply(value))
+    saved = false
+  }
   state hermesPick: Picked = .none
 
   // `grow`, not `height: 100%`: the sheet is drawn under the window's own
@@ -660,11 +682,12 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
       // in the browser (measured in scripts/smoke/asuka-r10.py). `@platform` is
       // resolved at build time, so the other branch is not in this build at all.
       Choice(tr.themeLabel(), if @platform == .web { tr.themeHelpWeb() } else { tr.themeHelp(file: if file.isEmpty() { "—" } else { file }) }, themePick) {
+        retryLabel: tr.retryThemeSave()
+        on retry { pickTheme(theme.id) }
         Segmented([tr.themeBlack(), tr.themeWhite(), tr.themeGray()]) {
           selected: if theme.id == "white" { 1 } else if theme.id == "gray" { 2 } else { 0 }
           on change(i) {
-            let problem = themeApply(theme.themeOrder.get(i) ?? "black")
-            themePick = if problem.isEmpty() { .applied } else { .unsaved(reason: problem) }
+            pickTheme(theme.themeOrder.get(i) ?? "black")
           }
         }
       }
@@ -680,11 +703,12 @@ pub component SettingsPane(doc: config.Doc, source: string, problem: string) {
     // screen is still in the language being left behind.
     Group(tr.groupLanguage(), icon: icons.language) {
       Choice(tr.languageLabel(), if @platform == .web { tr.languageHelpWeb() } else { tr.languageHelp(file: if file.isEmpty() { "—" } else { file }) }, languagePick) {
+        retryLabel: tr.retryLanguageSave()
+        on retry { pickLanguage(locale.id) }
         Segmented([tr.languageEnglish(), tr.languageChinese()]) {
           selected: if locale.shown() == "zh" { 1 } else { 0 }
           on change(i) {
-            let problem = langApply(locale.order.get(i) ?? "en")
-            languagePick = if problem.isEmpty() { .applied } else { .unsaved(reason: problem) }
+            pickLanguage(locale.order.get(i) ?? "en")
           }
         }
       }

@@ -37,6 +37,15 @@ pub fn known(raw: string) -> string {
 
 /// The choice settings.json carries: "en", "zh", or "" for "follow the system".
 pub state id = saved()
+// Window-owned: a settings page can unmount while this choice is still unsaved.
+pub state saveTried = false
+pub state saveError = ""
+
+pub fn recordSave(reason: string) {
+  saveTried = true
+  saveError = reason
+}
+
 
 /// What settings.json says, without resolving "" — see the note above.
 pub fn saved() -> string = known(config.load().doc.ui?.language ?? "")
@@ -56,12 +65,16 @@ pub fn shown() -> string {
 /// disk is full would be a lie about what the person just did), and the settings
 /// page prints the reason under the picker.
 pub fn apply(next: string) -> string {
-  id = known(next)
+  let choice = known(next)
+  if choice == id && saveTried && saveError.isEmpty() { return "" }
+  id = choice
   do {
     let loaded = config.load()
     try config.save(config.withUi(loaded.doc, theme: loaded.doc.ui?.theme ?? "", language: id))
+    recordSave("")
     return ""
   } catch e {
+    recordSave(e.message)
     return e.message
   }
 }

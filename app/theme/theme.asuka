@@ -380,6 +380,15 @@ pub fn paletteFor(id: string) -> Palette {
 /// `style` reads it: a style's values are bindings, so the whole window repaints
 /// on one assignment — no restart, no rebuild of the tree.
 pub state id = saved()
+// Window-owned: a settings page can unmount while this choice is still unsaved.
+pub state saveTried = false
+pub state saveError = ""
+
+pub fn recordSave(reason: string) {
+  saveTried = true
+  saveError = reason
+}
+
 pub state palette = paletteFor(id)
 
 /// What settings.json says, as the window opens. Read once, at the app's start:
@@ -396,13 +405,17 @@ pub fn saved() -> string {
 /// disk is full would be a lie about what the person just did), and the settings
 /// page prints the reason next to the picker.
 pub fn apply(next: string) -> string {
-  id = known(next)
+  let choice = known(next)
+  if choice == id && saveTried && saveError.isEmpty() { return "" }
+  id = choice
   palette = paletteFor(id)
   do {
     let loaded = config.load()
     try config.save(config.withUi(loaded.doc, theme: id, language: loaded.doc.ui?.language ?? ""))
+    recordSave("")
     return ""
   } catch e {
+    recordSave(e.message)
     return e.message
   }
 }
