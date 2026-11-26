@@ -94,6 +94,7 @@
   "toolReturned": "returned",
   "eventUnknown": "{type}",
   "queuedHeader": "{count} messages in queue · in order",
+  "queuedAppend": "Add to queue",
   "queuedAdded": "queued · {count} waiting for this turn to end",
   "queuedHeld": "still queued: {reason} — Send it now retries it",
   "queuedSending": "sending the queued message…",

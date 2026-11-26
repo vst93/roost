@@ -94,6 +94,7 @@
   "toolReturned": "返回了",
   "eventUnknown": "{type}",
   "queuedHeader": "队列中有 {count} 条消息 · 按顺序发送",
+  "queuedAppend": "加入队尾",
   "queuedAdded": "已排队 · {count} 条等这一轮结束",
   "queuedHeld": "仍在你排队里：{reason} — 点「现在就发」重试",
   "queuedSending": "正在发送排队的那一条…",

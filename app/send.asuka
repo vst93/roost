@@ -769,15 +769,17 @@ component Composer(target: SessionTarget) {
 
   async fn submit() {
     var next = inputFor(owner)
-    if next.queueClearConfirm || next.draft.trim().isEmpty() || next.sending || next.replyFailed || next.queueTakeBack >= 0 { return }
-    if running {
+    if next.queueClearConfirm || next.draft.trim().isEmpty() || next.replyFailed || next.queueTakeBack >= 0 { return }
+    if running || !next.waiting.isEmpty() {
       // A new batch queued during a later turn may release once that turn ends.
       // The completed batch's guard still blocks late results until this action.
-      if next.waiting.isEmpty() { next.queued = false; next.queueManual = false }
+      if next.waiting.isEmpty() && !next.sending { next.queued = false; next.queueManual = false }
       next.waiting = queue.append(next.waiting, next.draft)
       next.draft = ""
-      next.status = tr.queuedAdded(count: "{next.waiting.count()}")
-      next.ok = true
+      if !next.sending && !next.queueFailed {
+        next.status = tr.queuedAdded(count: "{next.waiting.count()}")
+        next.ok = true
+      }
       saveInput(next)
       return
     }
@@ -997,12 +999,12 @@ component Composer(target: SessionTarget) {
         }
       }
       if input.queueEdit < 0 {
-      icons.GlyphLabel(icons.send, if sending { tr.sendingLabel() } else { tr.sendLabel() }) {
+      icons.GlyphLabel(icons.send, if !waiting.isEmpty() { tr.queuedAppend() } else if sending { tr.sendingLabel() } else { tr.sendLabel() }) {
         prominent: true
         hit: theme.hitMin()
-        // Off while a send is in flight, and off while there is nothing to send:
-        // `theme.offPrimary` draws both (docs/DESIGN.md §4).
-        disabled: sending || !canSend || input.replyFailed || input.queueTakeBack >= 0
+        // Appending only changes this source’s queue; the locked request keeps
+        // its own immutable text until it completes.
+        disabled: (sending && waiting.isEmpty()) || !canSend || input.replyFailed || input.queueTakeBack >= 0 || input.queueClearConfirm
         on press { await submit() }
       }
       }
