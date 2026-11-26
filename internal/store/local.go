@@ -34,9 +34,10 @@ type SessionLocal struct {
 	Failed string `json:"failed,omitempty"`
 	// FailErr is why it failed, shown verbatim.
 	FailErr string `json:"failErr,omitempty"`
-	// Scroll is the transcript's offset, so reopening a session returns to
-	// where the person was reading.
-	Scroll float32 `json:"scroll,omitempty"`
+	// ScrollID is the event at the top of the transcript when the person left,
+	// remembered by id rather than by offset so events arriving above it do not
+	// move the place they were reading.
+	ScrollID string `json:"scrollID,omitempty"`
 	// Follow is true when the transcript should follow new events.
 	Follow bool `json:"follow,omitempty"`
 	// Unread is how many events arrived while the session was not shown.

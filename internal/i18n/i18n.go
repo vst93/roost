@@ -120,6 +120,7 @@ var en = map[string]string{
 	// Composer
 	"composer.placeholder": "Reply to the agent…",
 	"composer.readonly":    "This connection is read-only",
+	"composer.readonlyHint": "roost reads this history and never writes to it. Reply through a herdr pane, or connect Hermes to answer here.",
 	"composer.answerFirst": "Answer what is waiting first",
 	"composer.send":        "Send",
 	"composer.stop":        "Stop",
@@ -227,6 +228,11 @@ var en = map[string]string{
 	"queue.title":       "Waiting to be sent",
 	"queue.more":        "and more after it",
 
+	// Chat
+	"chat.latest":     "Jump to the latest",
+	"chat.unread":     "%d new",
+	"chat.unread.one": "1 new",
+
 	// Phone tabs
 	"tab.sessions": "Sessions",
 	"tab.chat":     "Chat",
@@ -290,6 +296,7 @@ var zh = map[string]string{
 
 	"composer.placeholder": "回复 agent…",
 	"composer.readonly":    "这个连接是只读的",
+	"composer.readonlyHint": "roost 只读这段历史，从不写入。要回复请经已有的 herdr pane，或接入 Hermes 在这里直接回答。",
 	"composer.answerFirst": "先回答等你处理的问题",
 	"composer.send":        "发送",
 	"composer.stop":        "停止",
@@ -388,6 +395,10 @@ var zh = map[string]string{
 	"queue.take":        "取回",
 	"queue.title":       "等待发送",
 	"queue.more":        "后面还有",
+
+	"chat.latest": "回到最新",
+	"chat.unread":     "%d 条新消息",
+	"chat.unread.one": "1 条新消息",
 
 	"tab.sessions": "会话",
 	"tab.chat":     "聊天",

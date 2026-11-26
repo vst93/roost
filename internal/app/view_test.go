@@ -270,7 +270,12 @@ func TestReadOnlySourceHidesTheComposer(t *testing.T) {
 	conn.Caps = core.CapList | core.CapRead
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText(i18n.S("composer.readonly")) {
-		t.Errorf("a read-only source does not say so; texts = %q", tt.Texts())
+	// The badge in the header, and the composer's own sentence about where a
+	// reply would go instead: a person must know before typing, not after.
+	if !tt.HasText(i18n.S("settings.readonly")) {
+		t.Errorf("no read-only badge in the header; texts = %q", tt.Texts())
+	}
+	if !tt.HasText(i18n.S("composer.readonlyHint")) {
+		t.Errorf("the composer does not say where a reply would go; texts = %q", tt.Texts())
 	}
 }

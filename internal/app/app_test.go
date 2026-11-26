@@ -1,8 +1,11 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"github.com/vst93/roost/internal/core"
 )
@@ -149,5 +152,60 @@ func TestAToolCallBetweenRepliesIsItsOwnEvent(t *testing.T) {
 	}
 	if a.transcript[0].Text != "one" || a.transcript[2].Text != "two" {
 		t.Errorf("replies merged across the tool call: %q / %q", a.transcript[0].Text, a.transcript[2].Text)
+	}
+}
+
+// TestReadingPositionIsRemembered is the rule that leaving a long conversation
+// and coming back lands where the person was, not at the bottom.
+func TestReadingPositionIsRemembered(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	k := core.SessionKey{Source: "demo", ID: "s1"}
+	a.selected, a.hasSel = k, true
+
+	// Enough events that the transcript really scrolls: a list that fits has
+	// nothing to keep a position in.
+	for i := 0; i < 40; i++ {
+		a.transcript = append(a.transcript, core.Event{
+			ID: "e" + string(rune('A'+i%26)) + string(rune('a'+i/26)),
+			Kind: core.EventMessage, Role: core.RoleAssistant,
+			Text: strings.Repeat("a line of the conversation. ", 4),
+		})
+	}
+	// The list only knows where it is once it has laid out a frame, and a
+	// scroll takes one more frame to land.
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	a.following = false
+	a.list.FollowEnd = false
+	a.list.ScrollTo(1, ui.Start)
+	tt.Frame()
+	tt.Frame()
+	a.saveReading()
+
+	st := a.local.Get(k)
+	if st.ScrollID == "" {
+		t.Error("no reading position was kept")
+	}
+	if st.Follow {
+		t.Error("a person who scrolled up is not following the end")
+	}
+}
+
+// TestFollowingTheEndIsRemembered: a person who never scrolled up comes back at
+// the end, which is where a chat belongs.
+func TestFollowingTheEndIsRemembered(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	k := core.SessionKey{Source: "demo", ID: "s1"}
+	a.selected, a.hasSel = k, true
+	a.transcript = []core.Event{{ID: "e1", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "x"}}
+	a.following = true
+	a.list.FollowEnd = true
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	a.saveReading()
+	if st := a.local.Get(k); !st.Follow {
+		t.Error("following the end was not remembered")
 	}
 }

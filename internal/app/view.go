@@ -374,6 +374,12 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 			ui.Spacer(c)
 			if ok {
 				caps := a.capsOf(a.selected)
+				if !caps.Has(core.CapSend) {
+					ui.Row(c).Padding(2, 8).Radius(999).Background(a.pal.Elevated).
+						Border(1, a.pal.Hairline).Children(func() {
+							ui.Text(c, S("settings.readonly")).FontSize(10.5).TextColor(a.pal.Text3)
+						})
+				}
 				if caps.Has(core.CapSearch) {
 					if ui.Button(c, "⌕").Label(S("header.search")).Width(30).Clicked() {
 						a.searching = !a.searching
@@ -449,6 +455,24 @@ func (a *App) transcriptView(c *ui.Context) {
 		ui.List(c, &a.list, len(evs), func(i int) {
 			a.eventRow(c, evs[i])
 		}).Grow(1).Padding(20, 24).Gap(18).Justify(ui.Start)
+		// Following the end is a mode, and the person can leave it by scrolling
+		// up. Saying so, with a way back, is what keeps a new reply from being
+		// missed without taking the reading position away.
+		if !a.list.AtEnd() {
+			ui.Row(c).Justify(ui.Center).Padding(0, 0, 8, 0).Children(func() {
+				e := ui.Row(c).Padding(6, 12).Radius(999).
+					Background(a.pal.Selected).Border(1, a.pal.Hairline).
+					Children(func() {
+						ui.Text(c, S("chat.latest")).FontSize(11.5).TextColor(a.pal.Text2)
+					})
+				if e.Clicked() {
+					a.following = true
+					a.list.FollowEnd = true
+					a.list.ScrollToEnd()
+					a.refresh()
+				}
+			})
+		}
 	})
 }
 
@@ -719,7 +743,7 @@ func (a *App) composerView(c *ui.Context) {
 			})
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				if readonly {
-					ui.Text(c, S("composer.readonly")).FontSize(11).TextColor(a.pal.Text3)
+					ui.Text(c, S("composer.readonlyHint")).FontSize(11).TextColor(a.pal.Text3)
 				} else if len(asks) > 0 {
 					ui.Text(c, S("composer.answerFirst")).FontSize(11).TextColor(a.pal.Blocked)
 				} else {

@@ -271,6 +271,7 @@ func (a *App) open(k core.SessionKey) {
 		return
 	}
 	a.saveDraft()
+	a.saveReading()
 	a.selected = k
 	a.hasSel = true
 	a.restoreDraft(k)
@@ -302,6 +303,7 @@ func (a *App) load(k core.SessionKey) {
 		a.transcript = evs
 	}
 	a.mu.Unlock()
+	a.restoreReading(k)
 	a.refresh()
 }
 
@@ -606,6 +608,46 @@ func (a *App) SetWindow(win *mygo.Window) {
 
 // refresh asks the window for a frame. It is safe before the window exists and
 // after it closed, which is what lets the view run in a test with no window.
+// saveReading remembers where the person is in the open transcript, and
+// whether they were following its end.
+//
+// It is what makes leaving a session and coming back land where they were
+// reading, rather than at the bottom of a long conversation they had scrolled
+// up from. The row is remembered by its event id, so events arriving above it
+// do not move it.
+func (a *App) saveReading() {
+	if !a.hasSel || len(a.transcript) == 0 {
+		return
+	}
+	first, last := a.list.Visible()
+	first = max(0, min(first, len(a.transcript)-1))
+	id := a.transcript[first].ID
+	// At the end means "the last event is in view". A transcript short enough
+	// to fit has nothing to follow, and calling that "not following" would show
+	// the jump-to-latest entry over a conversation that has nowhere to jump.
+	atEnd := last >= len(a.transcript)-1
+	k := a.selected
+	a.local.Update(k, func(s *store.SessionLocal) {
+		s.ScrollID = id
+		s.Follow = atEnd
+	})
+}
+
+// restoreReading puts the transcript back where it was left.
+func (a *App) restoreReading(k core.SessionKey) {
+	st := a.local.Get(k)
+	a.following = st.Follow
+	if st.Follow || st.ScrollID == "" {
+		return
+	}
+	for i := range a.transcript {
+		if a.transcript[i].ID == st.ScrollID {
+			a.list.ScrollTo(i, ui.Start)
+			return
+		}
+	}
+}
+
 // saveDraft keeps what is typed for the open session, per source.
 func (a *App) saveDraft() {
 	if !a.hasSel {
