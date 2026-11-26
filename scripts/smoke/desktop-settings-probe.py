@@ -1083,7 +1083,9 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     connect(replacement, 'source-b'); enter('B_QUEUE'); click(tr['sendLabel']); enter('B_DRAFT')
     assert not writes(), 'capability result escaped the explicit gate'
     gate[1].set(); time.sleep(.5); tree = shot('b-late-result', 'B_DRAFT'); assert 'REPLY_ORIGINAL_REFUSAL' not in tree
-    connect(hub, 'source-a'); tree = settled('restored', 'REPLY_ORIGINAL_REFUSAL', 'A_EDITED_WHILE_CHECKING')
+    connect(hub, 'source-a'); tree = settled('restored-timeout', tr['network'], 'A_EDITED_WHILE_CHECKING')
+    assert not writes() and 'FIRST_A' in tree  # Capability requests have a 10s native timeout.
+    click(tr['queuedSendNow']); tree = settled('explicit-after-timeout', 'REPLY_ORIGINAL_REFUSAL', 'A_EDITED_WHILE_CHECKING')
     assert len(writes()) == 1 and 'REPLY_ORIGINAL_REFUSAL' in tree and 'FIRST_A' in tree and 'FIRST_B' not in tree
     label_at(tr['queuedExpand'], 0); tree = shot('full-failed'); assert json.dumps(writes()[0]['text'], ensure_ascii=False) in tree
     click(tr['queuedCollapse']); tree = shot('collapsed')
