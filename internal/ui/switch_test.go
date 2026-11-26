@@ -177,11 +177,9 @@ func TestTheThemeAndLanguageSwitchesAreInstantAndPersisted(t *testing.T) {
 			t.Errorf("`%s` must load a valid document before merging its preference", name)
 		}
 	}
-	if !strings.Contains(theme, `theme: id, language: disk.ui?.language ?? ""`) {
-		t.Errorf("`theme.apply` does not carry the language it found into the write")
-	}
-	if !strings.Contains(locale, `theme: disk.ui?.theme ?? "", language: id`) {
-		t.Errorf("`locale.apply` does not carry the theme it found into the write")
+	if !strings.Contains(theme, `theme: id, language: disk.ui?.language ?? ""`) ||
+		!strings.Contains(locale, `theme: disk.ui?.theme ?? "", language: id`) {
+		t.Errorf("preference saves must carry the other preference from the valid disk document")
 	}
 }
 
