@@ -1070,8 +1070,8 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
         tree = shot('located')
         matches = [line for line in tree.splitlines() if line.endswith(json.dumps(label, ensure_ascii=False))]
         line = matches[index]; altered = tree.replace(line, line[:line.rindex(' "')]+ ' "QUEUE_TARGET"', 1)
-        x,y,r,b = native_rect(p, altered, 'QUEUE_TARGET'); _,qy,_,qb = native_rect(p, tree, ('Scroll', 2))
-        offset = measures()[-1][2]; y -= offset; b -= offset
+        x,y,r,b = native_rect(p, altered, 'QUEUE_TARGET'); qx,qy,qr,qb = native_rect(p, tree, ('Scroll', 2))
+        offset = next(v[2] for v in measures() if v[1] == qr-qx and v[4] == qb-qy); y -= offset; b -= offset
         assert qy <= y and b <= qb, ('queue action outside viewport', label, index, y, b, qy, qb)
         fields.click(p, ((x+r)//2,(y+b)//2))
     def connect(service, name):
@@ -1092,50 +1092,54 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
         tree = shot(name+'-chat')
         assert tr['sendLabel'] in tree or tr['queuedAppend'] in tree, 'source selection did not open its composer'
     click(hub.title); shot('opened'); queue_three('ORDER_')
-    wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[0]
+    text = lambda letter: 'ORDER_'+letter+'\nfull message\nEND_'+letter
+    append(text('C'),'c'); wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[0]
     ink.run(['xdotool','windowsize',wid,'1280','900'],env=p.env); shot('laptop-queue')
     click(tr['queuedClear']); shot('clear-question'); click(tr['queuedClearConfirm']); shot('cleared'); click(tr['queuedUndoClear']); shot('restored')
     hub.feed.append(('result',local.STORED)); time.sleep(.6); assert not writes()
-    text = lambda letter: 'ORDER_'+letter+'\nfull message\nEND_'+letter
-    enter(text('C')); tree = shot('idle-append-ready')
-    if args.phase == 'before':
-        assert tr['queuedAppend'] not in tree
-        click(tr['sendLabel']); settled('before-bypassed','ORDER_A')
-        assert [r['text'] for r in writes()] == [text('C')]
-        result.update(passed=True,bypassed_queue=True,writes=writes()); return result
-    def visible(tree):
-        x,y,r,b = native_rect(p, tree, tr['queuedAppend']); assert 0 <= y < b <= 900, (y,b)
+    undo = tr['queuedUndoRemove'].replace('{number}','2')
+    def visible(tree, label=undo):
+        x,y,r,b = native_rect(p, tree, label); assert 0 <= y < b <= 900, (y,b)
         assert measures()[0][4] >= 48, measures()
         result.setdefault('body_heights', []).append(measures()[0][4])
-    visible(tree); click(tr['queuedAppend']); tree = shot('idle-ordered', '')
-    assert all('ORDER_'+c in tree for c in 'ABC') and not writes()
+    label_at(tr['queuedExpand'],1); label_at(tr['queuedEdit'],1); enter('B_EDIT\nunsaved full',field='buffer')
+    shot('b-edited','', 'B_EDIT\nunsaved full'); label_at(tr['queuedCancel'],1); tree = shot('b-removed','')
+    assert 'ORDER_A' in tree and 'ORDER_C' in tree and 'ORDER_B' not in tree and not writes()
+    if args.phase == 'before':
+        assert undo not in tree; result.update(passed=True,missing_undo=True,writes=writes()); return result
+    visible(tree); click(undo); tree = shot('b-undo-buffer','', 'B_EDIT\nunsaved full'); visible(tree,tr['queuedEditSave'])
+    assert tr['queuedLocate'].replace('{number}','2').replace('{count}','3') in tree
+    click(tr['queuedEditCancel']); tree = shot('b-original'); assert 'ORDER_B' in tree and 'END_B' in tree
+    label_at(tr['queuedEdit'],1); enter('B_EDIT\nunsaved full',field='buffer'); label_at(tr['queuedCancel'],1)
+    shot('b-removed-again'); click(undo); shot('b-restored-again','', 'B_EDIT\nunsaved full')
+    click(tr['queuedEditSave']); tree = shot('b-saved'); assert 'B_EDIT' in tree and 'ORDER_A' in tree and 'ORDER_C' in tree
+    label_at(tr['queuedCancel'],1); enter('A_DRAFT\nretained'); connect(replacement,'source-b')
+    replacement.feed.append(('status',local.STORED)); time.sleep(.6)
+    append('SOURCE_B_A\nfull','source-b-a'); append('SOURCE_B_B\nfull','source-b-b'); label_at(tr['queuedCancel'],1)
+    enter('B_DRAFT\nretained'); tree = shot('source-b-own-undo','B_DRAFT\nretained'); assert undo in tree and 'ORDER_' not in tree
+    connect(hub,'source-a'); tree = shot('source-a-undo','A_DRAFT\nretained'); visible(tree); click(undo); shot('source-a-restored')
+    assert not writes()
     hub.cap_gate = (threading.Event(), threading.Event()); cap = hub.cap_gate
     hub.write_gate = (threading.Event(), threading.Event()); gate = hub.write_gate
     click(tr['queuedSendNow']); assert cap[0].wait(5)
-    tree = append(text('D'),'query-append'); visible(tree); assert tr['queuedChecking'] in tree and not writes()
-    cap[1].set(); assert gate[0].wait(5)
-    tree = append(text('E'),'sending-append'); visible(tree)
-    assert tr['queuedSending'] in tree and [r['text'] for r in writes()] == [text('A')]
+    label_at(tr['queuedCancel'],1); tree = shot('checking-remove'); visible(tree); click(undo); shot('checking-undo')
+    assert not writes(); cap[1].set(); assert gate[0].wait(5)
+    label_at(tr['queuedCancel'],1); tree = shot('sending-remove'); visible(tree)
+    assert [r['text'] for r in writes()] == [text('A')]
     gate[1].set(); hub.write_gate = None; settled('a-completed','ORDER_A',present=False)
-    tree = shot('remaining-bcde'); assert all('ORDER_'+c in tree for c in 'BCDE') and len(writes()) == 1
-    hub.send_status = 503; click(tr['queuedSendNow']); settled('b-failed',tr['queuedErrorDetails'])
-    tree = append(text('F'),'failed-append'); visible(tree); assert tr['queuedErrorDetails'] in tree
-    click(tr['queuedErrorDetails']); tree = shot('original-error'); assert 'REPLY_ORIGINAL_REFUSAL' in tree
-    click(tr['queuedErrorClose']); shot('error-closed'); label_at(tr['queuedTakeBack'],4); shot('f-taken-back',text('F'))
-    click(tr['queuedAppend']); tree = shot('f-requeued',''); assert 'ORDER_F' in tree and tr['queuedErrorDetails'] in tree and len(writes()) == 2
-    enter('A_DRAFT\nretained'); connect(replacement,'source-b'); enter('B_DRAFT\nretained'); tree = shot('source-b-clean','B_DRAFT\nretained')
-    assert tr['queuedAppend'] not in tree and 'ORDER_' not in tree
-    connect(hub,'source-a'); tree = shot('source-a-restored','A_DRAFT\nretained'); visible(tree)
-    assert all('ORDER_'+c in tree for c in 'BCDEF') and tr['queuedErrorDetails'] in tree and len(writes()) == 2
-    hub.send_status = 200; click(tr['queuedSendNow']); settled('b-retried','ORDER_B',draft='A_DRAFT\nretained',present=False)
-    for letter in 'CDEF':
-        click(tr['queuedSendNow']); settled(letter+'-sent','ORDER_'+letter,draft='A_DRAFT\nretained',present=False)
-    assert [r['text'] for r in writes()] == [text(c) for c in 'ABBCDEF']
-    assert [r['status'] for r in writes()] == [200,503,200,200,200,200,200]
-    connect(replacement,'b-return'); shot('b-draft-restored','B_DRAFT\nretained')
+    click(undo); tree = shot('after-head-undo','A_DRAFT\nretained'); assert 'B_EDIT' in tree and 'ORDER_C' in tree and 'ORDER_A' not in tree
+    assert tr['queuedLocate'].replace('{number}','1').replace('{count}','2') in tree
+    label_at(tr['queuedCancel'],1); click(tr['queuedClear']); shot('clear-cancel-question'); click(tr['queuedClearCancel']); tree = shot('clear-cancel'); assert undo in tree
+    click(tr['queuedClear']); shot('clear-latest-question'); click(tr['queuedClearConfirm']); tree = shot('clear-latest'); assert undo not in tree
+    click(tr['queuedUndoClear']); tree = shot('bulk-undo'); assert 'B_EDIT' in tree and 'ORDER_C' not in tree
+    append(text('C'),'c-readded'); click(tr['queuedSendNow']); settled('b-sent','B_EDIT',present=False)
+    click(tr['queuedSendNow']); settled('c-sent','ORDER_C',present=False)
+    assert [r['text'] for r in writes()] == [text('A'),'B_EDIT\nunsaved full',text('C')] and all(r['status'] == 200 for r in writes())
+    connect(replacement,'b-return'); tree = shot('b-undo-retained','B_DRAFT\nretained'); assert undo in tree
+    click(undo); tree = shot('b-full-restored','B_DRAFT\nretained'); assert 'SOURCE_B_A' in tree and 'SOURCE_B_B' in tree
     assert all(r['credential_matches'] for r in hub.requests) and not any(r.get('method') == 'POST' for r in replacement.requests)
-    result.update(passed=True,writes=writes(),idle_order=True,append_while_checking=True,append_while_sending=True,failure_preserved=True,takeback_full=True,isolated_sources=True)
-    print('APPEND_'+result['theme']+'=PASS writes='+str(len(writes())),flush=True)
+    result.update(passed=True,writes=writes(),editor_restored=True,query_and_send_locked=True,completed_head_absent=True,latest_undo=True,isolated_sources=True)
+    print('REMOVE_UNDO_'+result['theme']+'=PASS writes='+str(len(writes())),flush=True)
     return result
 
 
@@ -1451,6 +1455,7 @@ def main():
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--before', type=Path)
     parser.add_argument('--theme', nargs='+', choices=['black', 'white', 'gray'])
+    parser.add_argument('--before-theme', nargs='+', choices=['black', 'white', 'gray'])
     parser.add_argument('--target', choices=['hub', 'hermes', 'save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop'], default='hub')
     args = parser.parse_args()
     args.binary = args.binary.resolve()
@@ -1479,7 +1484,7 @@ def main():
                     time.sleep(.5)
                 else:
                     raise AssertionError('after build did not pass within 660 seconds')
-            for theme in (args.theme if args.theme else ('black', 'white', 'gray') if args.target in ('queue', 'terminal-read', 'terminal', 'reply', 'stop') and phase == 'after' else ('black', 'white')):
+            for theme in (args.before_theme if phase == 'before' and args.before_theme else args.theme if args.theme else ('black', 'white', 'gray') if args.target in ('queue', 'terminal-read', 'terminal', 'reply', 'stop') and phase == 'after' else ('black', 'white')):
                 for outcome in (('200',) if phase == 'before' or args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop') else ('200', '503')):
                     try:
                         rows.append(capture_save(args, theme) if args.target in ('save', 'reconnect', 'hub-reconnect', 'conversation', 'terminal', 'terminal-read', 'queue', 'reply', 'stop') else capture_hermes(args, theme, outcome) if args.target == 'hermes' else capture(args, theme, outcome))
