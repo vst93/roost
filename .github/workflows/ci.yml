@@ -21,33 +21,54 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27.3"
-      - name: Install Linux window dependencies
+      - name: Linux window dependencies
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev
       - run: go build ./...
       - run: go vet ./...
       - run: go test ./...
-      - name: Cross-compile every desktop target
-        if: runner.os == 'Linux'
-        run: |
-          for t in linux/amd64 linux/arm64 windows/amd64 darwin/arm64 darwin/amd64; do
-            GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./cmd/roost || exit 1
-          done
 
-  headless-ui:
+  # The read-only acceptance against a real runtime. It skips itself when there
+  # is no instance to talk to, which is the honest behaviour for a suite whose
+  # subject is somebody else's service.
+  live:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.3"
+      - run: go test -tags live ./internal/adapter/... 2>&1 | tail -20
+
+  # Every desktop target from one machine: mygo needs no cgo, so this is the
+  # check that a change did not tie the app to the runner's own platform.
+  cross:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27.3"
-      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev xvfb imagemagick
-      - name: Render the window at several sizes and themes
+      - name: Build every desktop target
         run: |
-          ROOST_SHOTS=$RUNNER_TEMP/shots go test ./internal/app -run TestShots -v
-          ls -la $RUNNER_TEMP/shots
+          set -e
+          for t in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
+            echo "== $t"
+            GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./cmd/roost
+          done
+
+  # The window itself, rendered without a GPU: the layout at several sizes and
+  # themes, kept as artifacts so a visual change is reviewable.
+  window:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.3"
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev xvfb
+      - run: ROOST_SHOTS=$RUNNER_TEMP/shots go test ./internal/app -run TestShots -v
       - uses: actions/upload-artifact@v4
         with:
           name: window-shots

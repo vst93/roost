@@ -35,8 +35,8 @@ It is **an observation and remote-control layer, not a host**:
 | Source | Read | Reply | Approve | Stop | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | **Hermes** (`hermes serve`) | ✅ | ✅ | ✅ | ✅ | REST + JSON-RPC WebSocket; local or remote; token or account + password (PKCE) |
-| **herdr** (TUI socket) | ✅ | ✅ | — | ✅ | reads the pane, types into the pane you chose; no pty, no attach |
-| **herdr-core** (`hc serve`) | ✅ | ✅ | — | ✅ | OpenRPC; status comes from the program's own OSC 7501 report |
+| **herdr** (TUI socket) | ✅ | ✅ | — | ✅ | reads the agent's own session file when the runtime names one, else the pane; types into the pane you chose; no pty, no attach |
+| **herdr-core** (`hc serve`) | ✅ | ✅ | — | ✅ | OpenRPC; status comes from the program's own OSC 7501 report (tested against a fake server only — `hc` is not installed here) |
 | **Codex** | ✅ | — | — | — | rollout JSONL, read-only |
 | **Claude Code** | ✅ | — | — | — | transcript JSONL, read-only |
 
@@ -87,7 +87,16 @@ own source in **Settings → Sources** and press **Test connection** before savi
 to the system keychain, never to a file.
 
 See [docs/BUILD.md](docs/BUILD.md) for requirements, cross-compilation, packaging and
-troubleshooting.
+troubleshooting, and [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) for what has been verified
+against a real runtime and what has not.
+
+### Desktop integration
+
+- **One instance.** A second launch hands its command line to the running window.
+- **Deep links.** `roost://session/<source>/<id>`, `roost://settings`, `roost://search?q=…`.
+- **Tray.** A menu bar icon with the count of what is waiting or new.
+- **Unread.** Per session, per source, cleared by opening; shown in the sidebar and the title.
+- **Terminal.** A real shell beside the transcript, in the session's directory.
 
 ## Documents
 
