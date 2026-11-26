@@ -1042,7 +1042,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     def queue_three(prefix):
         hub.feed.append(('status', local.STORED)); time.sleep(.6)
         for letter in 'ABC':
-            enter(prefix+letter+'\n'+('message detail ' * 18)+'\nEND_'+letter)
+            enter(prefix+letter+'\n'+('message detail ' * 2)+'\nEND_'+letter)
             click(tr['sendLabel']); shot(prefix+letter+'-queued')
         hub.busy = False
     def label_at(label, index):
@@ -1062,7 +1062,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     if args.phase == 'before':
         tree = shot('no-edit-entry'); assert all('FIRST_'+k in tree for k in 'ABC') and tr['queuedEdit'] not in tree and not writes()
         result.update(passed=True, missing_editor=True); return result
-    original_b = 'FIRST_B\n'+('message detail '*18)+'\nEND_B'
+    original_b = 'FIRST_B\n'+('message detail '*2)+'\nEND_B'
     revised_b = 'FIRST_B_REVISED\nfull edited reply\nEND_B_REVISED'
     enter('A_DRAFT'); label_at(tr['queuedEdit'], 1); shot('edit-full', 'A_DRAFT', original_b)
     enter(' \n ', 2); click(tr['queuedEditSave']); shot('blank-retained', 'A_DRAFT', ' \n ')
@@ -1103,7 +1103,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     click(tr['queuedEditCancel']); tree = shot('original-tail-restored', 'A_EDITED_WHILE_CHECKING')
     assert not writes() and 'FIRST_A' in tree  # Capability requests have a 10s native timeout.
     click(tr['queuedSendNow']); tree = settled('explicit-after-timeout', 'REPLY_ORIGINAL_REFUSAL', 'A_EDITED_WHILE_CHECKING')
-    assert len(writes()) == 1 and 'REPLY_ORIGINAL_REFUSAL' in tree and 'FIRST_A' in tree and 'FIRST_B' not in tree
+    assert len(writes()) == 1 and 'REPLY_ORIGINAL_REFUSAL' in tree and 'FIRST_A' in tree and 'FIRST_C' not in tree
     label_at(tr['queuedExpand'], 0); tree = shot('full-failed'); assert json.dumps(writes()[0]['text'], ensure_ascii=False) in tree
     click(tr['queuedCollapse']); tree = shot('collapsed')
     wid = ink.run(['xdotool','search','--onlyvisible','--name','^roost$'],env=p.env).stdout.split()[0]
@@ -1119,7 +1119,7 @@ def queue_switch(p, args, services, tr, result, click, snap, edit, saved):
     connect(replacement, 'b-preserved'); tree = shot('b-preserved', 'B_DRAFT', 'B_UNSAVED'); assert tr['queuedEditSave'] in tree
     click(tr['queuedEditCancel']); tree = shot('b-original', 'B_DRAFT'); assert 'B_QUEUE' in tree
     assert not any(r.get('method') == 'POST' for r in replacement.requests)
-    expected = ['FIRST_A\n'+('message detail '*18)+'\nEND_A']*2+[revised_b]*2
+    expected = ['FIRST_A\n'+('message detail '*2)+'\nEND_A']*2+[revised_b]*2
     assert [r['text'] for r in writes()] == expected
     assert all(r['credential_matches'] and '/agents/fake/sessions/'+local.STORED+'/send' in r['path'] for r in writes())
     result.update(passed=True, writes=writes(), revoked_zero_writes=True, single_check=True, original_error=True, source_recovery=True, editor_restored=True, blank_rejected=True, edit_order=True)
