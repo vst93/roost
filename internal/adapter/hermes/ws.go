@@ -1021,6 +1021,11 @@ func (a *Adapter) Create(ctx context.Context, opts adapter.CreateOptions) (core.
 	if opts.Title != "" {
 		params["title"] = opts.Title
 	}
+	// Only when the caller said so: an absent field means the runtime's own
+	// configuration decides, which is what "run as the person set it up" means.
+	if opts.Yolo != nil {
+		params["yolo"] = *opts.Yolo
+	}
 	if opts.Cwd != "" {
 		params["cwd"] = opts.Cwd
 	}

@@ -227,3 +227,84 @@ func TestChoiceLabelsAreReadable(t *testing.T) {
 	}
 	_ = time.Now()
 }
+
+// TestSnapshotPromptKindsAreMapped is the mapping a window relies on for a
+// question the runtime is already holding: neither kind arrives as a frame, so
+// both are read from the session snapshot's `prompts`.
+func TestSnapshotPromptKindsAreMapped(t *testing.T) {
+	a := New(Config{BaseURL: "http://127.0.0.1:1", SourceID: "s"})
+
+	approval := a.askOf(snapshotPrompt{
+		PromptID: "p1", Kind: "approval",
+		Question: "Allow this command?",
+		Command:  "rm -rf /tmp/x",
+		Choices:  []string{"once", "session", "deny"},
+	}, "sess")
+
+	if approval.Kind != core.AskApproval {
+		t.Errorf("kind = %v, want approval", approval.Kind)
+	}
+	if approval.Title == "" {
+		t.Error("an approval needs a title to show")
+	}
+	if len(approval.Options) != 3 {
+		t.Errorf("options = %d, want the runtime's three", len(approval.Options))
+	}
+	// A grant that outlives the one command is marked, so a person can tell it
+	// from "just this once".
+	var danger int
+	for _, o := range approval.Options {
+		if o.Danger {
+			danger++
+		}
+	}
+	if danger == 0 {
+		t.Error("no option is marked as granting more than once")
+	}
+	if approval.Session != "sess" || approval.ID != "p1" {
+		t.Errorf("ask = %+v", approval)
+	}
+
+	clarify := a.askOf(snapshotPrompt{
+		PromptID: "p2", Kind: "clarify",
+		Question: "Which branch?",
+		Choices:  []string{"main (Recommended)", "develop"},
+	}, "sess")
+	if clarify.Kind != core.AskClarify {
+		t.Errorf("kind = %v, want clarify", clarify.Kind)
+	}
+	if len(clarify.Questions) != 1 || len(clarify.Questions[0].Options) != 2 {
+		t.Errorf("questions = %+v", clarify.Questions)
+	}
+	// The label the runtime sent is what goes back: the service maps the shown
+	// text to the original value itself.
+	if clarify.Options[0].Value != "main (Recommended)" {
+		t.Errorf("choice = %q, want the label as sent", clarify.Options[0].Value)
+	}
+}
+
+// TestDuplicateChoicesAreCollapsed keeps a repeated option from showing twice.
+func TestDuplicateChoicesAreCollapsed(t *testing.T) {
+	a := New(Config{BaseURL: "http://127.0.0.1:1", SourceID: "s"})
+	ask := a.askOf(snapshotPrompt{
+		PromptID: "p", Kind: "approval",
+		Choices: []string{"once", "once", "deny"},
+	}, "s")
+	if len(ask.Options) != 2 {
+		t.Errorf("options = %d, want 2", len(ask.Options))
+	}
+}
+
+// TestAsksThePersonNamesTheBlockingTools is what turns "working" into a card.
+func TestAsksThePersonNamesTheBlockingTools(t *testing.T) {
+	for _, name := range []string{"clarify", "approval", "sudo", "secret", "Clarify"} {
+		if !asksThePerson(name) {
+			t.Errorf("%q should be treated as blocking on a person", name)
+		}
+	}
+	for _, name := range []string{"read", "bash", "grep", ""} {
+		if asksThePerson(name) {
+			t.Errorf("%q should not be treated as blocking", name)
+		}
+	}
+}

@@ -38,10 +38,15 @@ func TestLiveApprovalRoundTrip(t *testing.T) {
 	}) }()
 
 	cr := adapter.Adapter(a).(adapter.Creator)
+	// A session that does ask. The person's own configuration may run without
+	// prompts; this one is created to be gated, which is the only way to
+	// exercise the approval path without changing anything of theirs.
+	no := false
 	s, err := cr.Create(ctx, adapter.CreateOptions{
 		Title: "roost approval probe",
-		Text: "Run this shell command and nothing else: sudo -n true. " +
+		Text: "Run this shell command and nothing else: rm -rf /tmp/roost-approval-probe-nonexistent. " +
 			"If a tool asks for approval, wait for it.",
+		Yolo: &no,
 	})
 	if err != nil {
 		t.Fatalf("create: %v", err)

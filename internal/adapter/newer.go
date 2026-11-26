@@ -28,4 +28,10 @@ type CreateOptions struct {
 	// Text, when set, is the first message: a session started by asking
 	// something, rather than an empty one waiting to be used.
 	Text string
+	// Yolo asks the runtime to run this session without approval prompts. It is
+	// a pointer so that nil means "whatever the person configured": roost does
+	// not change an agent's safety settings (docs/PRINCIPLES.md rule 4). It
+	// exists because a test needs to ask for the opposite, a session that does
+	// ask, and the only honest way to get one is to say so.
+	Yolo *bool
 }
