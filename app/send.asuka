@@ -420,6 +420,7 @@ struct ConversationInput {
   draft: string = ""
   // A displaced composer draft stays recoverable within this exact source.
   savedDrafts: [string] = []
+  // Per-source user choice; recovery may pause it, only an explicit toggle resumes.
   queueManual: bool = false
   queueClearConfirm: bool = false
   queueClearProposal: ClearedQueue = ClearedQueue()
@@ -726,6 +727,19 @@ component Composer(target: SessionTarget) {
     }
   }
 
+  fn chooseQueueMode(index: int) {
+    var next = inputFor(owner)
+    let manual = index == 1
+    if next.queueManual == manual { return }
+    // Consume the current observation; changing mode is never a send event.
+    observedOwner = owner
+    wasRunning = running
+    next.queueManual = manual
+    // The active request retains its completion guard and immutable snapshot.
+    if !next.sending { next.queued = false }
+    saveInput(next)
+  }
+
   async fn deliver(queued: bool) {
     var next = inputFor(owner)
     let text = if queued { queue.head(next.waiting) } else { next.draft.trim() }
@@ -777,7 +791,7 @@ component Composer(target: SessionTarget) {
     if running || !next.waiting.isEmpty() {
       // A new batch queued during a later turn may release once that turn ends.
       // The completed batch's guard still blocks late results until this action.
-      if next.waiting.isEmpty() && !next.sending { next.queued = false; next.queueManual = false }
+      if next.waiting.isEmpty() && !next.sending { next.queued = false }
       next.waiting = queue.append(next.waiting, next.draft)
       next.draft = ""
       if !next.sending && !next.queueFailed {
@@ -796,11 +810,14 @@ component Composer(target: SessionTarget) {
       wasRunning = running
       return
     }
+    let started = !wasRunning && running
     let ended = wasRunning && !running
     wasRunning = running
-    // Once a queued turn has been requested, its completion cannot release
-    // another item (including a later feed end arriving after HTTP success).
-    if ended && !inputFor(owner).queueManual && !inputFor(owner).queued && !inputFor(owner).queueFailed { await deliver(true) }
+    var next = inputFor(owner)
+    // A fresh observed turn can arm the next release, but the active request
+    // and its late end event cannot unlock a second message by themselves.
+    if started && !next.sending { next.queued = false; saveInput(next) }
+    if ended && !next.queueManual && !next.queued && !next.queueFailed { await deliver(true) }
   }
 
   fn requestClear() {
@@ -1027,6 +1044,10 @@ component Composer(target: SessionTarget) {
       grow: 1
       minHeight: theme.hitMin()
     }
+      Segmented([tr.queuedAutoMode(), tr.queuedManualMode()]) {
+        selected: if input.queueManual { 1 } else { 0 }
+        on change(index) { chooseQueueMode(index) }
+      }
       if !input.savedDrafts.isEmpty() {
         icons.GlyphLabel(icons.refresh, tr.queuedRestoreDraft(count: "{input.savedDrafts.count()}")) {
           hit: theme.hitMin()

@@ -100,6 +100,8 @@
   "queuedSending": "正在发送排队的那一条…",
   "queuedChecking": "正在确认此来源是否允许发送…",
   "queuedRetryHint": "队首原文仍在队列中。“现在就发”会重新核验权限，仅重试这一条。若连接曾断开，请先核对会话，避免重复发送。",
+  "queuedAutoMode": "自动接下一条",
+  "queuedManualMode": "仅手动发送",
   "queuedSendNow": "现在就发",
   "queuedClear": "清空未发送",
   "queuedClearQuestion": "清空 {count} 条未发送回复？",
