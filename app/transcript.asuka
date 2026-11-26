@@ -1205,34 +1205,46 @@ test "mounted transcript scroll issues native moves after loading and remount" {
   expect(app.ops().contains("ScrollToOffset"))
 }
 
-test "reading search keeps unseen messages until explicitly returning to latest" {
-  var rows = findFixture()
-  var failed = false
-  let app = mount(TranscriptPane(Connection(url: "", token: ""), SessionTarget(id: "reading", agent: "fake", title: "Reading")) {
+component ReadingContextHarness {
+  state target = SessionTarget(id: "a", agent: "fake", title: "Reading")
+  state visible = true
+  state failed = false
+  state rows = findFixture()
+  Button("Other reading") { on press { target = SessionTarget(id: if target.id == "a" { "b" } else { "a" }, agent: "fake", title: "Reading") } }
+  Button("Unmount reading") { on press { visible = !visible } }
+  Button("Fail reading") { on press { failed = !failed } }
+  Button("Grow reading") { on press { rows.push(TranscriptEvent(id: 4, role: "assistant", type: "assistant_text", text: "new paragraph")) } }
+  if visible { TranscriptPane(Connection(url: "", token: ""), target) {
     loader: (_, _) => { if failed { throw Error("503") }; return rows }
     capabilities: (_) => [AgentInfo(name: "fake", primary: true, send: false)]
-  })
-  await app.idle()
+  } }
+}
+test "reading context survives source switches unmount failure and unread arrivals" {
+  transcriptReadings = []
+  let app = mount(ReadingContextHarness()); await app.idle()
   app.type("staging", into: tr.findInChat()); await app.idle()
-  rows.push(TranscriptEvent(id: 4, role: "assistant", type: "assistant_text", text: "new unmatched paragraph"))
-  app.tap(tr.refreshTranscript()); await app.idle()
-  app.expect(tr.findMatches(count: "2", total: "4"))
-  app.expectNo("new unmatched paragraph")
-  app.expect(tr.newMessages(count: "1"))
-  app.tap(tr.findClear()); await app.idle()
-  app.expect("new unmatched paragraph"); app.expect(tr.newMessages(count: "1"))
+  app.tap("Other reading"); await app.idle()
+  app.expectNo(tr.findClear())
+  app.type("missing", into: tr.findInChat()); await app.idle(); app.expect(tr.findNothing())
+  app.tap("Grow reading"); app.tap("Other reading"); await app.idle()
+  app.expect(tr.findMatches(count: "2", total: "4")); app.expect(tr.newMessages(count: "1"))
+  app.tap("Unmount reading"); await app.idle(); app.tap("Unmount reading"); await app.idle()
+  app.expect(tr.findMatches(count: "2", total: "4")); app.expect(tr.newMessages(count: "1"))
+  app.tap("Fail reading"); app.tap(tr.refreshTranscript()); await app.idle()
+  app.expect(tr.failedTranscript()); app.expectNo(tr.findClear()); app.expectNo("new paragraph")
+  app.tap("Fail reading"); app.tap(tr.refreshTranscript()); await app.idle()
+  app.expect(tr.findMatches(count: "2", total: "4")); app.expect(tr.newMessages(count: "1"))
+  app.tap(tr.findClear()); await app.idle(); app.expect("new paragraph")
   app.tap(tr.newMessages(count: "1")); await app.idle()
-  app.expectNo(tr.newMessages(count: "1")); app.expectNo(tr.returnToLatest())
-  app.type("absent", into: tr.findInChat()); await app.idle()
-  rows.push(TranscriptEvent(id: 5, role: "assistant", type: "assistant_text", text: "another unmatched paragraph"))
-  app.tap(tr.refreshTranscript()); await app.idle()
-  app.expect(tr.findNothing()); app.expect(tr.newMessages(count: "1"))
-  app.tap(tr.newMessages(count: "1")); await app.idle()
-  app.expect("another unmatched paragraph"); app.expectNo(tr.findNothing())
-  app.type("absent", into: tr.findInChat()); await app.idle()
-  failed = true; app.tap(tr.refreshTranscript()); await app.idle()
-  app.expect(tr.failedTranscript()); app.expectNo("another unmatched paragraph")
-  failed = false; app.tap(tr.refreshTranscript()); await app.idle()
-  app.expect("another unmatched paragraph"); app.expectNo(tr.findNothing())
-  app.expectNo(tr.returnToLatest()); app.expectNo(tr.newMessages(count: "1"))
+  app.tap("Unmount reading"); await app.idle(); app.tap("Unmount reading"); await app.idle()
+  app.expectNo(tr.findClear()); app.expectNo(tr.returnToLatest()); app.expectNo(tr.newMessages(count: "1"))
+  app.tap("Other reading"); await app.idle(); app.expect(tr.findNothing())
+  let owner = conversationTarget(Connection(url: "", token: ""), SessionTarget(id: "a", agent: "fake", title: "Renamed"))
+  expect(transcriptReading(owner).loaded)
+  var changed = owner; changed.token = "another-credential"
+  expect(!transcriptReading(changed).loaded)
+  changed = owner; changed.endpoint = "another-endpoint"
+  expect(!transcriptReading(changed).loaded)
+  changed = owner; changed.source = "hermes"
+  expect(!transcriptReading(changed).loaded)
 }
