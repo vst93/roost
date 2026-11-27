@@ -127,6 +127,21 @@ go build -o roost ./cmd/roost && ./roost
 
 首次启动带示例会话，可以直接看界面；在 **设置 → 来源** 里添加你自己的连接，先点「测试连接」再保存。凭据存进系统钥匙串，不写文件。构建细节见 [docs/BUILD.md](docs/BUILD.md)。
 
+### 键盘
+
+主要动作不需要鼠标，`Escape` 逐层后退（浮层 → 确认框 → 设置 → 搜索栏）：
+
+| 键 | 做什么 |
+| --- | --- |
+| `Cmd/Ctrl` + `1`…`9` | 打开侧栏第 n 个会话 |
+| `Cmd/Ctrl` + `K` | 命令面板（搜索会话与动作） |
+| `Cmd/Ctrl` + `F` | 在当前会话里查找 |
+| `Cmd/Ctrl` + `,` | 设置 |
+| `Cmd/Ctrl` + `R` | 刷新来源 |
+| `Enter` / `Shift+Enter` | 发送 / 换行 |
+
+这些路径都有测试（`internal/app/k_test.go`）：切会话、开搜索、发送、进设置全程不点鼠标。
+
 ## Name
 
 A roost is where a flock comes back to — *come home to roost*.

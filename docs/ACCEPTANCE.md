@@ -130,16 +130,98 @@ SHA256SUMS
 
 移动端打包本轮不做（目标里写明的范围）。
 
+## 界面打磨（「精致可交付」轮）
+
+> 对应目标「把界面从能用到精致可交付」。每条都给截图或测试，截图由
+> `ROOST_SHOTS=<dir> go test ./internal/app -run TestShots` 生成，共 16 张。
+
+### 1. 消息层级：用户与助手一眼可分，连续事件成组，时间只出现一次
+
+**已验证**。`conversation-dark.png`、`conversation-light.png`、`conversation-narrow.png`
+三张从对话顶部开始渲染（聊天默认跟随末尾，否则看不到自己的气泡），用户消息是右对齐
+圆角气泡、时间在气泡下方；助手是一整轮连续排版。分组按「哪一边」而不是按事件类型：
+工具调用是 agent 的活儿，`[段落, 工具, 工具, 段落]` 属于同一轮，一整轮只在开头出现
+一个时间。此前按类型分组，一段对话里冒出四个时间，且时间排在内容之后像是分隔符。
+
+### 2. 空/错/加载三态各有视觉与文案
+
+**已验证**。四种情形各有一张图，都不是一行裸文字：
+
+| 情形 | 证据 | 说了什么 |
+| --- | --- | --- |
+| 没有来源 / 没有会话 | `empty-dark.png` | 侧栏空态说明 roost 读的是你自己运行的 agent，带「添加来源」按钮；演示数据另有说明 |
+| 会话没有消息 | `empty-dark.png` 正文区 | 「这个会话还没有消息 / 在下面说点什么，它从这里开始。」 |
+| 正文读取中 | `loading-dark.png` | 转圈 + 「正在读取对话…」 |
+| 连接失败 | `error-dark.png` | 运行时原话 + 具体该跑的命令（`hermes serve`）+ 重试/设置 |
+
+### 3. 设置页排版收敛，640 宽可用
+
+**已验证**。`settings-dark.png`（1240）与 `settings-narrow.png`（640）对比：输入框
+宽 420 封顶、随窗口收缩；分「连接」「认证」两组，组标题下有发丝线；说明文字在字段
+下方而不是 placeholder（填了值就没了）；操作按钮跟着字段走。640 宽下不溢出、不需要
+横向滚动——此前输入框写死 420 宽，Kind 分段控件直接切出右边界。
+
+### 4. 窄窗头部不挤压
+
+**已验证**。`conversation-narrow.png`（640，普通标题）与 `header-long-narrow.png`
+（640，一个比真实标题长得多的标题）两张：标题单行省略，状态徽标完整显示在第二行，
+四个操作按钮始终完整、可点，没有「⋯」。此前标题与按钮抢宽度，状态徽标被挤成两行
+把路径顶出头部；按钮最小宽度也从 28 提到 34，否则字形加内边距放不下会被省略。
+
+### 5. 键盘可达与焦点环
+
+**已验证**，四个测试（`internal/app/k_test.go`）：
+
+- `TestKeyboardSwitchesSession` — Cmd+1..9 切会话
+- `TestKeyboardOpensSearch` — Cmd+F 开搜索，Escape 关
+- `TestKeyboardSendsMessage` — Tab 走到输入框、输入、Enter 发送并清空
+- `TestKeyboardOpensSettings` — Cmd+, 进设置，Escape 退出
+- `TestFocusRingIsVisible` — 深浅两套主题下焦点环与背景亮度差 ≥0.15、环宽 ≥1.5
+
+写这批测试时抓出三个真缺陷：Escape 退不出设置页、Escape 关不掉搜索栏（原来只写在
+输入框按键回调里）、输入框没有可访问名字导致焦点无从判断。都已修复。
+
+### 6. 动效克制且尊重「减少动态效果」
+
+**已验证**。动效只有两处：流式回复下的「still writing…」提示，与工具行展开的 140ms
+过渡。`streaming-dark.png` 与 `streaming-still.png` 是同一时刻的对照——后者打开了
+Reduce Motion：转圈消失、文字保留，过渡时长变为负数（mygo 的「立刻切换」语义）。
+时长由 `motion()` 一处决定，读当帧的系统偏好而不是启动时的快照。
+
+测试：`TestMotionRespectsReduceMotion`、`TestWritingCueAppearsWhileStreaming`。
+
+### 7. 每组的构建与交叉编译
+
+**已验证**。每组提交前 `go build ./... && go vet ./... && go test ./...` 全绿，
+桌面六目标（linux/darwin/windows × amd64/arm64）交叉编译通过。
+
+### 8. 每组即提交推送
+
+**已验证**。P1 `a586151`、P2 `0291133`、P3 `24ea980`、P4 `c960f93`、P5 `0f8811f`、
+P6 `4cc0873`，均已 push 到 origin/main。
+
+### 本轮顺带修掉的缺陷（都从截图里看出来）
+
+- 正文列写死 720 宽，640 窗口里整行字被右边界切断 → 改为按当帧尺寸计算
+- 「回到最新」作为一行插在列表后，一出现就把正文顶上去、把代码块拦腰截断 → 改浮层
+- 排队卡片「Take it back」按钮写死 88 宽，被省略成「Take it…」→ 按标签自适应
+- 错误面板同一句意思说两遍（「不会启动 Hermes」+「不会启动或管理 agent」）→ 具体建议替换通用建议
+- `settings-narrow` 截图变体没匹配到打开设置的分支，拍出来是聊天页
+- demo 来源没声明 Kind，错误面板认不出该给哪条命令
+
 ## 数字
 
-- 单元测试：**110 个**，14 个包，无窗口、无网络、无 GPU
+- 单元测试：**120 个**，14 个包，无窗口、无网络、无 GPU
 - 实机测试（`-tags live`）：hermes 8 项（含澄清全链路）、herdr 5 项（含发送全链路）、history 2 项
+- 界面截图：**16 张**（1240 与 640 两种宽度、深色与浅色两套主题、中英两种语言）
 - 代码：约 12k 行 Go（含测试）
 - 适配器：hermes / herdr-tui / herdr-core / history(pi,codex,claude) / fake
 
 ## 下一轮该做什么
 
 1. 在一个非 yolo 的实例上跑 `TestLiveApprovalRoundTrip`，把审批补成实机全绿。
+   （本机 hermes 0.23.4 `approvals.mode: smart` 对 `rm -rf`、`sudo -n`、`kill -9`
+   都不询问，测试如实 SKIP。）
 2. 装 `hc`，验 herdr-core 的实机链路。
 3. 打 tag 发 release，让自动更新真的能拉到东西。
 4. 拿到签名证书，把 macOS/Windows 的分发补齐。
