@@ -89,7 +89,7 @@ func TestShots(t *testing.T) {
 			}
 		case "loading-dark":
 			a.loading = true
-		case "settings-dark":
+		case "settings-dark", "settings-narrow":
 			a.openSettings()
 			a.editSource(core.Source{ID: "s1", Kind: core.KindHermes, Name: "Laptop", Addr: "https://hermes.example.com"})
 		}

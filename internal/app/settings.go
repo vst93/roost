@@ -69,7 +69,7 @@ func (a *App) sourcesColumn(c *ui.Context) {
 	if a.form.editing != nil && a.form.editing.ID != "" && !hasSource(sources, a.form.editing.ID) {
 		sources = append(sources, *a.form.editing)
 	}
-	ui.Column(c).Width(300).FillHeight().Padding(16, 14).Gap(10).Children(func() {
+	ui.Column(c).Width(settingsSidebar).FillHeight().Padding(14, 12).Gap(10).Children(func() {
 		ui.Text(c, S("settings.sources")).FontSize(11).Bold().TextColor(a.pal.Text3)
 		if len(sources) == 0 {
 			ui.Text(c, S("settings.noSources")).FontSize(12).TextColor(a.pal.Text3)
@@ -85,7 +85,8 @@ func (a *App) sourcesColumn(c *ui.Context) {
 			}
 			row.Children(func() {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, view.SourceLabel(src)).FontSize(13).TextColor(a.pal.Text)
+					ui.Text(c, view.SourceLabel(src)).FontSize(13).TextColor(a.pal.Text).
+						MaxLines(1)
 					ui.Spacer(c)
 					if src.Kind.ReadOnly() {
 						ui.Text(c, S("settings.readonly")).FontSize(10).TextColor(a.pal.Text3)
@@ -104,7 +105,10 @@ func (a *App) sourcesColumn(c *ui.Context) {
 					}
 					ui.Box(c).Size(6, 6).Radius(3).Background(col)
 				})
-				ui.Text(c, view.KindLabel(src.Kind)+"  "+src.Addr).FontSize(11).TextColor(a.pal.Text3)
+				// One line, cut with an ellipsis: a socket path or a URL wrapped
+				// across two lines in a 232-point column reads as a mistake.
+				ui.Text(c, view.KindLabel(src.Kind)+"  "+src.Addr).FontSize(11).
+					TextColor(a.pal.Text3).MaxLines(1)
 			})
 			if row.Clicked() {
 				a.editSource(src)
@@ -170,11 +174,21 @@ func kindOf(i int) core.SourceKind {
 	return core.KindHermes
 }
 
+// fieldWidth is how wide a settings input is. A field that stretches to the
+// width of a maximised window is the single thing that made this page look
+// unfinished: the label sat at the left edge and the value at the right, with
+// nothing between them.
+const fieldWidth = 420
+
+// settingsSidebar is narrow enough that a 640-point window still leaves the
+// form a usable column: 640 - 232 = 408, minus the form's own padding.
+const settingsSidebar = 232
+
 // settingsForm is the right-hand pane: the source's fields, the test button,
 // and the appearance controls below them.
 func (a *App) settingsForm(c *ui.Context) {
 	ui.Scroll(c).Grow(1).FillHeight().Children(func() {
-		ui.Column(c).Padding(24, 26).Gap(16).MaxWidth(620).Children(func() {
+		ui.Column(c).Padding(24, 26).Gap(22).MaxWidth(fieldWidth + 52).Children(func() {
 			if a.form.editing != nil {
 				a.sourceFields(c)
 			}
@@ -183,40 +197,64 @@ func (a *App) settingsForm(c *ui.Context) {
 	})
 }
 
+// sectionTitle is the heading of one group of settings, with a rule under it so
+// the groups read as groups rather than as one long form.
+func (a *App) sectionTitle(c *ui.Context, title string) {
+	ui.Column(c).Gap(7).Children(func() {
+		ui.Text(c, title).FontSize(11).Bold().TextColor(a.pal.Text3)
+		ui.Box(c).Height(1).Background(a.pal.Hairline)
+	})
+}
+
 func (a *App) sourceFields(c *ui.Context) {
 	src := a.form.editing
-	ui.Text(c, S("settings.editSource")).FontSize(14).Bold().TextColor(a.pal.Text)
+	ui.Text(c, S("settings.editSource")).FontSize(15).Bold().TextColor(a.pal.Text)
 
-	field := func(label string, v *string, placeholder string) {
-		ui.Column(c).Gap(4).Children(func() {
-			ui.Text(c, label).FontSize(11).Bold().TextColor(a.pal.Text3)
+	// One field: a label, an input of a readable width, and the hint under it
+	// rather than as the placeholder, where it disappeared the moment a value
+	// was there.
+	field := func(label string, v *string, placeholder, hint string) {
+		ui.Column(c).Gap(5).Children(func() {
+			ui.Text(c, label).FontSize(11.5).TextColor(a.pal.Text2)
 			ui.TextInput(c, v).Placeholder(placeholder).Grow(1)
+			if hint != "" {
+				ui.Text(c, hint).FontSize(10.5).TextColor(a.pal.Text3)
+			}
 		})
 	}
 
-	field(S("settings.name"), &a.form.name, "Laptop")
+	a.sectionTitle(c, S("settings.sectionConnection"))
 
-	ui.Column(c).Gap(4).Children(func() {
-		ui.Text(c, S("settings.kind")).FontSize(11).Bold().TextColor(a.pal.Text3)
-		kinds := []string{"Hermes", "herdr (TUI)", "herdr (core)", "Codex", "Claude Code"}
+	field(S("settings.name"), &a.form.name, "Laptop", "")
+
+	ui.Column(c).Gap(5).Children(func() {
+		ui.Text(c, S("settings.kind")).FontSize(11.5).TextColor(a.pal.Text2)
+		// Short labels: five long names do not fit a 400-point column, and the
+		// distinction between the two herdr transports is the transport itself,
+		// not the parenthesis around it.
+		kinds := []string{"Hermes", "herdr", "herdr-core", "Codex", "Claude"}
 		if ui.Segmented(c, &a.form.kind, kinds...).Changed() {
 			src.Kind = kindOf(a.form.kind)
 		}
 	})
 
 	if src.Kind == core.KindHermes {
-		field(S("settings.addr"), &a.form.addr, S("settings.addrHint"))
-		field(S("settings.token"), &a.form.token, S("settings.tokenHint"))
-		ui.Text(c, "or").FontSize(11).TextColor(a.pal.Text3)
-		field(S("settings.user"), &a.form.user, "")
-		ui.Column(c).Gap(4).Children(func() {
-			ui.Text(c, S("settings.pass")).FontSize(11).Bold().TextColor(a.pal.Text3)
-			ui.TextInput(c, &a.form.pass).Password()
+		field(S("settings.addr"), &a.form.addr, S("settings.addrHint"), "")
+		a.sectionTitle(c, S("settings.sectionAuth"))
+		field(S("settings.token"), &a.form.token, "", S("settings.tokenHint"))
+		ui.Text(c, S("settings.orAccount")).FontSize(10.5).TextColor(a.pal.Text3).
+			Padding(0, 0, 2, 0)
+		field(S("settings.user"), &a.form.user, "", "")
+		ui.Column(c).Gap(5).Children(func() {
+			ui.Text(c, S("settings.pass")).FontSize(11.5).TextColor(a.pal.Text2)
+			ui.TextInput(c, &a.form.pass).Password().Grow(1)
 		})
 	} else {
-		field(S("settings.addr"), &a.form.addr, "/run/user/1000/herdr.sock")
+		field(S("settings.addr"), &a.form.addr, "/run/user/1000/herdr.sock", "")
 	}
 
+	// The buttons sit with the fields they act on, left-aligned under them,
+	// rather than pushed to the far right edge of the window.
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 		if ui.Button(c, S("settings.test")).Clicked() {
 			a.testSource()
@@ -254,10 +292,12 @@ func (a *App) sourceFields(c *ui.Context) {
 	}
 	if src.ID != "" {
 		if conn, ok := a.client.Conn(src.ID); ok && conn.Caps != 0 {
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, S("settings.caps")).FontSize(11).Bold().TextColor(a.pal.Text3)
-				ui.Text(c, view.CapSummary(conn.Caps)).FontSize(11.5).TextColor(a.pal.Text2)
-			})
+			ui.Column(c).Gap(3).Padding(9, 11).Radius(7).
+				Background(a.pal.Elevated).Children(func() {
+					ui.Text(c, S("settings.caps")).FontSize(10.5).TextColor(a.pal.Text3)
+					ui.Text(c, view.CapSummary(conn.Caps)).FontSize(11.5).
+						TextColor(a.pal.Text2).LineHeight(1.5)
+				})
 		}
 	}
 	if a.confirm.open {
