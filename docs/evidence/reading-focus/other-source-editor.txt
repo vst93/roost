@@ -1,0 +1,43 @@
+@e280 [button] "Back to sessions" actions=press,focus bounds=18,9.5,30x32 id=6420827271099258612
+@e281 [button] "Previous conversation" actions=press,focus bounds=58,9.5,30x32 id=16074429218683534157
+@e282 [button] "Next visited conversation" disabled bounds=90,9.5,30x32 id=7203145708642031183
+@e283 [text] "J research" bounds=130,8,151x19 id=9100535665244293277
+@e284 [text] "J · Same name · Local title" bounds=130,29,135x14 id=5954150459541403147
+@e285 [button] "Search" actions=press,focus bounds=292,9.5,34x32 id=8222858998010917925
+@e286 [button] "New session" actions=press,focus bounds=327,9.5,34x32 id=1790989904975936282
+@e287 [button] "Original terminal snapshot" actions=press,focus bounds=362,9.5,34x32 id=13072455345554417531
+@e288 [button] "Local reading bookmarks" actions=press,focus bounds=397,9.5,34x32 id=16496160003646174542
+@e289 [button] "Manage local groups" actions=press,focus bounds=432,9.5,34x32 id=4519628940992914186
+@e290 [button] "Refresh" actions=press,focus bounds=467,9.5,34x32 id=11577856126811491186
+@e291 [textField] "Search the conversation" value="J research" placeholder="Search this transcript" key=conversation-find-query focused selection=10,10 actions=focus,setValue bounds=18,60,308x32 id=4348757705270179967
+@e292 [text] "No matches" bounds=332,69,62x14 id=18167095840928919126
+@e293 [button] "Previous matching entry (Shift+Enter)" disabled bounds=400,60,30x32 id=14714936923499446400
+@e294 [button] "Next matching entry (Enter)" disabled bounds=436,60,30x32 id=16126808151110947277
+@e295 [button] "Dismiss" actions=press,focus bounds=472,60,30x32 id=5706811614639104989
+@e296 [popUpButton] "Find in loaded history" value="All loaded entries" key=find-scope actions=press,focus bounds=18,101,389x24 id=6105290303963108781
+@e297 [checkBox] "Match case" key=find-match-case actions=press,focus bounds=419,105,83x16 id=9481353090562257821
+@e298 [text] "No matching message in the loaded history. The result may only match session details or history not loaded here." bounds=0,131,520x36 id=2810393645003314683
+@e299 [list] key=transcript item=0/19 bounds=0,167,520x148 id=3952478567634084185
+  @e300 [listItem] "08:43 Bookmark message 15 Message 15: history paragraph for continued reading. This is controlled history, not live output." key="15" offscreen item=16/19 actions=scrollIntoView bounds=18,-108.91998291015625,484x100.97999572753906 id=17913023820892780052
+    @e301 [text] "08:43" offscreen actions=scrollIntoView bounds=18,-79.91998291015625,29x14 id=9266690215038084637
+    @e302 [button] "Bookmark message 15" offscreen actions=press,focus,scrollIntoView bounds=472,-84.91998291015625,30x24 id=2155534684236602899
+    @e303 [text] "Message 15: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-54.91998291015625,484x46.97999954223633 id=9454801389319632796
+  @e304 [listItem] "08:53 Bookmark message 16 Message 16: history paragraph for continued reading. This is controlled history, not live output." key="16" offscreen item=17/19 actions=scrollIntoView bounds=18,-7.9399871826171875,484x100.97999572753906 id=13008119038364390154
+    @e305 [text] "08:53" offscreen actions=scrollIntoView bounds=18,21.060012817382812,28x14 id=15650974932315515561
+    @e306 [button] "Bookmark message 16" offscreen actions=press,focus,scrollIntoView bounds=472,16.060012817382812,30x24 id=16288459432443129857
+    @e307 [text] "Message 16: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,46.06001281738281,484x46.97999954223633 id=7419390642667376816
+  @e308 [listItem] "09:03 Bookmark message 17 Message 17: history paragraph for continued reading. This is controlled history, not live output." key="17" item=18/19 actions=scrollIntoView bounds=18,93.04000854492188,484x100.97999572753906 id=12727049268034161978
+    @e309 [text] "09:03" offscreen actions=scrollIntoView bounds=18,122.04000854492188,30x14 id=771653197287417576
+    @e310 [button] "Bookmark message 17" offscreen actions=press,focus,scrollIntoView bounds=472,117.04000854492188,30x24 id=8307792524226482832
+    @e311 [text] "Message 17: history paragraph for continued reading. This is controlled history, not live output." actions=scrollIntoView bounds=18,147.04000854492188,484x46.97999954223633 id=12980286320522655778
+  @e312 [listItem] "09:13 Bookmark message 18 Message 18: history paragraph for continued reading. This is controlled history, not live output." key="18" item=19/19 actions=scrollIntoView bounds=18,194.02000427246094,484x100.97999572753906 id=1445361678450617189
+    @e313 [text] "09:13" actions=scrollIntoView bounds=18,223.02000427246094,27x14 id=17643884801506602014
+    @e314 [button] "Bookmark message 18" actions=press,focus,scrollIntoView bounds=472,218.02000427246094,30x24 id=9546623083927919605
+    @e315 [text] "Message 18: history paragraph for continued reading. This is controlled history, not live output." actions=scrollIntoView bounds=18,248.02000427246094,484x46.97999954223633 id=6409288902902242272
+@e316 [text] "Conversation not changed: save or copy your unsaved draft first." bounds=77,285,366x15 id=15398501331888657778
+@e317 [text] "Draft saved locally" bounds=29,341,287x14 id=10754279742608981788
+@e318 [button] "Reading focus" actions=press,focus bounds=324,334,57x28 id=1102297660711944679
+@e319 [button] "Expand editor" actions=press,focus bounds=389,334,102x28 id=10961269629498598206
+@e320 [textField] "Message" value="KEEP J DRAFT" placeholder="Reply to the agent…" key="{composer {J h-one}}" multiline selection=12,12 actions=focus,setValue bounds=29,368,462x35 id=8873376287123551589
+@e321 [text] "Enter: Send · Shift+Enter: new line" bounds=29,417,393x14 id=4809185872755255570
+@e322 [button] "Send" actions=press,focus bounds=430,409,61x30 id=11145560160119170277

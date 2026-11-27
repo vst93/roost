@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -18,6 +19,7 @@ import (
 )
 
 type state struct {
+	WSFrames []json.RawMessage `json:"ws_frames"`
 	Messages []map[string]any  `json:"messages"`
 	Status   map[string]int    `json:"status"`
 	DelayMS  map[string]int    `json:"delay_ms"`
@@ -72,6 +74,35 @@ func main() {
 				return
 			}
 			defer c.CloseNow()
+			// Optional ordered server frames for isolated pending-action/preview
+			// observation. A connection sends each appended frame once. Empty
+			// state preserves the original silent read-only fixture behavior.
+			ctx, cancel := context.WithCancel(r.Context())
+			defer cancel()
+			go func() {
+				ticker := time.NewTicker(100 * time.Millisecond)
+				defer ticker.Stop()
+				sent := 0
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case <-ticker.C:
+					}
+					var current state
+					b, err := os.ReadFile(filepath.Join(root, "search-state.json"))
+					if err != nil || json.Unmarshal(b, &current) != nil {
+						continue
+					}
+					for sent < len(current.WSFrames) {
+						frame := current.WSFrames[sent]
+						sent++
+						if err := c.Write(ctx, websocket.MessageText, frame); err != nil {
+							return
+						}
+					}
+				}
+			}()
 			for {
 				_, b, err := c.Read(r.Context())
 				if err != nil {

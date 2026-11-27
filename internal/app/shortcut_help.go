@@ -34,6 +34,7 @@ func shortcutEntries(goos string) []shortcutEntry {
 		{"forward", "navigate", "nav.forward", forward, "help.trail", true},
 		{"settings", "navigate", "settings.title", mod + "+,", "help.settings", true},
 		{"number", "navigate", "help.number", mod + "+1…9", "help.numberHint", false},
+		{"focus", "reading", "readingFocus.title", mod + "+Shift+L", "readingFocus.help", true},
 		{"find", "reading", "header.search", mod + "+F", "help.find", true},
 		{"bookmarks", "reading", "bookmarks.title", mod + "+Shift+B", "help.bookmarks", true},
 		{"findNext", "reading", "help.findNext", "Enter / Shift+Enter", "help.findNextHint", false},
@@ -60,6 +61,8 @@ func (a *App) shortcutUnavailable(id string) string {
 		return "help.returnChat"
 	}
 	switch id {
+	case "focus":
+		return a.readingFocusUnavailable()
 	case "find", "title":
 		if !a.hasSel {
 			return "help.selectConversation"
@@ -89,12 +92,14 @@ func (a *App) runShortcutAction(p *shortcutHelp, id string) {
 	}
 	// Re-check known IDs; never dispatch arbitrary names, shell commands or text.
 	switch id {
-	case "title", "palette", "drafts", "queues", "library", "groups", "needs", "back", "forward", "settings", "find", "bookmarks":
+	case "focus", "title", "palette", "drafts", "queues", "library", "groups", "needs", "back", "forward", "settings", "find", "bookmarks":
 	default:
 		return
 	}
 	a.closeShortcutHelp()
 	switch id {
+	case "focus":
+		a.toggleReadingFocus()
 	case "title":
 		a.openLocalTitle(a.selected)
 	case "palette":

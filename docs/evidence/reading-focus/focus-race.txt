@@ -1,0 +1,12 @@
+=== RUN   TestReadingFocusSaveFailureAndStateIsolation
+--- PASS: TestReadingFocusSaveFailureAndStateIsolation (0.00s)
+=== RUN   TestReadingFocusHiddenEditorKeyboardAndAnswers
+--- PASS: TestReadingFocusHiddenEditorKeyboardAndAnswers (0.30s)
+=== RUN   TestReadingFocusNavigationAndUnavailableContexts
+--- PASS: TestReadingFocusNavigationAndUnavailableContexts (0.00s)
+=== RUN   TestReadingFocusQueueStateAndTranslations
+--- PASS: TestReadingFocusQueueStateAndTranslations (0.00s)
+=== RUN   TestReadingFocusDoesNotPauseOrDispatchArmedQueue
+--- PASS: TestReadingFocusDoesNotPauseOrDispatchArmedQueue (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/app	1.335s

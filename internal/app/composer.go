@@ -29,7 +29,7 @@ func (a *App) composerView(c *ui.Context) {
 	st := a.local.Get(k)
 	asks := a.asksOf(k)
 	_, h := c.Size()
-	ui.Column(c).Padding(10, 18, 12, 18).Gap(6).Children(func() {
+	ui.Column(c.Key("composer-area")).Hidden(a.readingFocus).Padding(10, 18, 12, 18).Gap(6).Children(func() {
 		if len(st.Queue) > 0 || len(asks) > 0 {
 			ui.Scroll(c.Key("composer-pending")).MaxHeight(min(float32(240), h*.24)).FillWidth().Children(func() {
 				ui.Column(c).Gap(8).FillWidth().Children(func() {
@@ -76,6 +76,9 @@ func (a *App) composerView(c *ui.Context) {
 				if unsaved && a.local.Err() == nil && ui.Button(c, S("composer.retrySave")).FontSize(11).Clicked() {
 					a.saveDraft()
 				}
+				if ui.Button(c, S("readingFocus.enter")).Label(S("readingFocus.title")).FontSize(11).Clicked() {
+					a.toggleReadingFocus()
+				}
 				expand := S("composer.expand")
 				if a.composerExpanded {
 					expand = S("composer.collapse")
@@ -109,7 +112,7 @@ func (a *App) composerView(c *ui.Context) {
 				}
 				return false
 			})
-			if a.composerFocus {
+			if a.composerFocus && !a.readingFocus {
 				in.Focus()
 				a.composerFocus = false
 			}
@@ -142,4 +145,5 @@ func (a *App) composerView(c *ui.Context) {
 			})
 		})
 	})
+	a.readingFocusView(c)
 }

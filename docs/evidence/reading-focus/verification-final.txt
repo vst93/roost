@@ -1,0 +1,1 @@
+PASS restart from active reading focus restores ordinary reply layout; final layout-specific save failure preserves visible draft; unconfirmed queue explicitly labelled paused; same-ID source transition restores original J draft; offline cached reading focus works without reconnect or secret disclosure.

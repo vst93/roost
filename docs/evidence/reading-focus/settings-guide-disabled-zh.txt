@@ -1,0 +1,12 @@
+@e313 [dialog] "快捷键与导航" bounds=300,80,640x660 id=17147749161276578543
+  @e314 [text] "快捷键与导航" bounds=317,102.5,540x23 id=9698739098728853814
+  @e315 [button] "完成" actions=press,focus bounds=865,97,58x34 id=2577946336831123291
+  @e316 [textField] "筛选动作或键位" value="专注阅读" placeholder="筛选动作或键位" key=shortcut-filter focused selection=4,4 actions=focus,setValue bounds=317,141,606x34 id=13305445651148441652
+  @e317 [text] "键位取决于焦点。“打开”只执行导航；在这里输入不会发送或执行命令。已有连接和请求仍会继续。" bounds=317,185,606x21 id=9114424802704503400
+  @e318 [scroll] key=shortcut-reference bounds=317,216,606x507 id=10559644887737349607
+    @e319 [text] "阅读与搜索" actions=scrollIntoView bounds=317,216,606x29 id=3760001874965993614
+    @e372 [text] "专注阅读" actions=scrollIntoView bounds=317,259,52x19 id=10038799548856892206
+    @e373 [text] "Ctrl+Shift+L" actions=scrollIntoView bounds=377,261,68x15 id=8024937973135327950
+    @e374 [text] "先保存草稿，再收起回复与待处理区，留出正文空间。已有请求与队列继续运行。再次切换或按 Escape 返回；切换会话恢复原布局。" actions=scrollIntoView bounds=317,283,534x42 id=12710904655475124502
+    @e375 [text] "请先返回会话，再打开此入口。" actions=scrollIntoView bounds=317,330,534x21 id=15521916597121367085
+    @e376 [button] "打开：专注阅读" disabled actions=scrollIntoView bounds=861,259,62x32 id=8052788923075279379

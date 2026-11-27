@@ -1,0 +1,106 @@
+@e1 [text] "roost" bounds=12,59,36x18 id=13958994436628036897
+@e2 [button] "Shortcuts and navigation" keyshortcuts="F1" actions=press,focus bounds=229,52,30x32 id=9046449130454288692
+@e73 [text] "1" bounds=265,60.5,5x15 id=9783810783299461781
+@e5 [button] "Search" actions=press,focus bounds=12,96,151x32 id=6888546467351174102
+@e6 [button] "Local drafts" actions=press,focus bounds=169,96,69x32 id=4777702166235732204
+@e27 [button] "New session" actions=press,focus bounds=244,96,32x32 id=4193167741792824647
+@e28 [popUpButton] "Filter by source" actions=press,focus bounds=12,136,264x26 id=5667749917509097648
+@e29 [popUpButton] "Filter local groups" actions=press,focus bounds=12,170,189x26 id=9124600512090972982
+@e30 [button] "Manage local groups" actions=press,focus bounds=207,169,69x28 id=1708461274735751743
+@e31 [textField] "Filter sessions" placeholder="Title, project or agent…" selection=0,0 actions=focus,setValue bounds=12,204,264x29 id=17994409540379818334
+@e15 [radioGroup] bounds=12,240,264x28 id=8478353735509990566
+  @e32 [radio] "All" checked segment actions=press,focus bounds=15,243,37x22 id=15281575316360134813
+  @e33 [radio] "Needs you" segment actions=press,focus bounds=54,243,77x22 id=7885201585255940040
+  @e34 [radio] "Working" segment actions=press,focus bounds=133,243,65x22 id=126049545527718331
+  @e35 [radio] "Unread" segment actions=press,focus bounds=200,243,60x22 id=17158477647823160091
+@e36 [checkBox] "Has draft" actions=press,focus bounds=12,275,264x16 id=15247880500300106003
+@e37 [button] "Next session needing attention" actions=press,focus bounds=12,298,264x28 id=10644290930420410495
+@e16 [list] key=session-sidebar item=0/6 bounds=0,334,288x427 id=14868279337413632641
+  @e38 [listItem] "Needs you" key="0" item=1/6 actions=scrollIntoView bounds=0,334,288x30 id=17859817533004782625
+    @e39 [button] "Needs you" actions=press,focus,scrollIntoView bounds=0,334,288x30 id=17153455020658445174
+  @e40 [listItem] "TitleOnly notebook · Same name · H / h-two" key="{H h-two}" item=2/6 actions=scrollIntoView bounds=0,364,288x80 id=10053613842910169652
+    @e41 [button] "TitleOnly notebook · Same name · H / h-two" actions=press,focus,scrollIntoView bounds=8,367,272x74 id=9500179360661209655
+  @e42 [listItem] "Recent" key="2" item=3/6 actions=scrollIntoView bounds=0,444,288x30 id=12324799461100176041
+    @e43 [button] "Recent" actions=press,focus,scrollIntoView bounds=0,444,288x30 id=10267510531407623741
+  @e74 [listItem] "TitleOnly notebook · Same name · J / h-two" key="{J h-two}" item=4/6 actions=scrollIntoView bounds=0,474,288x79 id=5632697476309428280
+    @e75 [button] "TitleOnly notebook · Same name · J / h-two" actions=press,focus,scrollIntoView bounds=8,477,272x73 id=3392055533559164685
+  @e44 [listItem] "H research · Same name · H / h-one" key="{H h-one}" item=5/6 actions=scrollIntoView bounds=0,553,288x79 id=17400856436385567763
+    @e45 [button] "H research · Same name · H / h-one" actions=press,focus,scrollIntoView bounds=8,556,272x73 id=15637787696588007903
+  @e76 [listItem] "J research · Same name · J / h-one" key="{J h-one}" item=6/6 actions=scrollIntoView bounds=0,632,288x79 id=2804946344940590388
+    @e77 [button] "J research · Same name · J / h-one" actions=press,focus,scrollIntoView bounds=8,635,272x73 id=10019887227875419307
+@e20 [button] "⚙  Settings" actions=press,focus bounds=10,779.5,153x29 id=8934895114018441753
+@e21 [button] "All local bookmarks" actions=press,focus bounds=169,778,30x32 id=7555871895825466008
+@e22 [button] "Local queues" actions=press,focus bounds=205,779.5,73x29 id=2008954194403304531
+@e46 [button] "Previous conversation" disabled bounds=307,9.5,30x32 id=1835646963315841562
+@e47 [button] "Next visited conversation" disabled bounds=339,9.5,30x32 id=546477939012206213
+@e48 [text] "TitleOnly notebook" bounds=379,7,622x19 id=17188282493863414954
+@e78 [text] "needs you" bounds=396,29,51x14 id=12042570705137464869
+@e79 [text] "H · Same name" bounds=462,29,77x14 id=8473994105834646461
+@e50 [button] "Search" actions=press,focus bounds=1012,9.5,34x32 id=12230975561188093797
+@e51 [button] "New session" actions=press,focus bounds=1047,9.5,34x32 id=5217721808431952558
+@e52 [button] "Original terminal snapshot" actions=press,focus bounds=1082,9.5,34x32 id=4005955632755724146
+@e53 [button] "Local reading bookmarks" actions=press,focus bounds=1117,9.5,34x32 id=15895938677079570309
+@e54 [button] "Manage local groups" actions=press,focus bounds=1152,9.5,34x32 id=8584326338444061077
+@e55 [button] "Refresh" actions=press,focus bounds=1187,9.5,34x32 id=16746241470136777612
+@e163 [list] key=transcript item=0/19 bounds=289,52,633.3333129882812x383.20001220703125 id=5327553443932318111
+  @e164 [listItem] "Needle needle NEEDLE — a user entry. 06:23 Bookmark message 1" key="1" item=1/19 actions=scrollIntoView bounds=307,72,597.3333129882812x69 id=14657387986325760003
+    @e165 [text] "Needle needle NEEDLE — a user entry." actions=scrollIntoView bounds=632.3333129882812,82,257x21 id=4983555576278213497
+    @e166 [text] "06:23" actions=scrollIntoView bounds=837.3333129882812,122,29x14 id=1013940668471196013
+    @e167 [button] "Bookmark message 1" actions=press,focus,scrollIntoView bounds=874.3333129882812,117,30x24 id=16513485277999986184
+  @e168 [listItem] "06:33 Bookmark message 2 needle, 中文 ÉCOLE — an assistant entry." key="2" item=2/19 actions=scrollIntoView bounds=307,141,597.3333129882812x77.48999786376953 id=13630040591860509168
+    @e169 [text] "06:33" actions=scrollIntoView bounds=307,170,29x14 id=12749663891225776681
+    @e170 [button] "Bookmark message 2" actions=press,focus,scrollIntoView bounds=874.3333129882812,165,30x24 id=17711539544312730924
+    @e171 [text] "needle, 中文 ÉCOLE — an assistant entry." actions=scrollIntoView bounds=307,195,597.3333129882812x23.489999771118164 id=15443802083319172268
+  @e172 [listItem] "06:43 Thinking" key="3-r" item=3/19 actions=scrollIntoView bounds=307,218.489990234375,597.3333129882812x73 id=15634500900218439836
+    @e173 [text] "06:43" actions=scrollIntoView bounds=307,242.489990234375,30x14 id=6879612487365424566
+    @e174 [button] "Thinking" actions=press,focus,scrollIntoView bounds=307,262.489990234375,597.3333129882812x29 id=16623217430536328106
+  @e175 [listItem] "Bookmark message 3 Reasoned summary, no query here." key="3" item=4/19 actions=scrollIntoView bounds=307,291.489990234375,597.3333129882812x63.48999786376953 id=3254947343737607498
+    @e176 [button] "Bookmark message 3" actions=press,focus,scrollIntoView bounds=874.3333129882812,301.489990234375,30x24 id=4213936398116958038
+    @e177 [text] "Reasoned summary, no query here." actions=scrollIntoView bounds=307,331.489990234375,597.3333129882812x23.489999771118164 id=10755415890110360024
+  @e178 [listItem] "06:53 ReadFile  Needle tool result" key="4" item=5/19 actions=scrollIntoView bounds=307,354.97998046875,597.3333129882812x73 id=3294967581137682127
+    @e179 [text] "06:53" actions=scrollIntoView bounds=307,378.97998046875,29x14 id=8963725930072520376
+    @e180 [button] "ReadFile  Needle tool result" actions=press,focus,scrollIntoView bounds=307,398.97998046875,597.3333129882812x29 id=13525386933270585165
+  @e181 [listItem] "07:03 NEEDLE notice" key="5" item=6/19 actions=scrollIntoView bounds=307,427.97998046875,597.3333129882812x59 id=7944997086364262648
+    @e182 [text] "07:03" offscreen actions=scrollIntoView bounds=307,451.97998046875,28x14 id=4232837300725113972
+    @e183 [text] "NEEDLE notice" offscreen actions=scrollIntoView bounds=307,471.97998046875,597.3333129882812x15 id=17782839323651297772
+  @e184 [listItem] "07:13 Bookmark message 6 [a.*] literal, no regex" key="6" offscreen item=7/19 actions=scrollIntoView bounds=307,486.97998046875,597.3333129882812x77.48999786376953 id=3494468510272536813
+    @e185 [text] "07:13" offscreen actions=scrollIntoView bounds=307,515.97998046875,25x14 id=13874646593547735796
+    @e186 [button] "Bookmark message 6" offscreen actions=press,focus,scrollIntoView bounds=874.3333129882812,510.97998046875,30x24 id=17972543144398997181
+    @e187 [text] "[a.*] literal, no regex" offscreen actions=scrollIntoView bounds=307,540.97998046875,597.3333129882812x23.489999771118164 id=17180389416501381504
+  @e188 [listItem] "07:23 Bookmark message 7 Message 7: history paragraph for continued reading. This is controlled history, not live output." key="7" offscreen item=8/19 actions=scrollIntoView bounds=307,564.469970703125,597.3333129882812x100.97999572753906 id=12068316865087859575
+    @e189 [text] "07:23" offscreen actions=scrollIntoView bounds=307,593.469970703125,27x14 id=15324607300953679341
+    @e190 [button] "Bookmark message 7" offscreen actions=press,focus,scrollIntoView bounds=874.3333129882812,588.469970703125,30x24 id=16586715828958525570
+    @e191 [text] "Message 7: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=307,618.469970703125,597.3333129882812x46.97999954223633 id=401768120515740374
+@e204 [text] "Jump to the latest" bounds=556.1666259765625,442.20001220703125,99x15 id=4681990468685761980
+@e219 [scroll] key=composer-pending bounds=307,482.20001220703125,597.3333129882812x196.79998779296875 id=2171653753437242584
+  @e220 [text] "Waiting to be sent" actions=scrollIntoView bounds=318,491.20001220703125,99x14 id=6247580106608069332
+  @e221 [text] "1" actions=scrollIntoView bounds=423,491.20001220703125,4x14 id=6810429344560792332
+  @e222 [text] "Delivery is unconfirmed. Automatic sending is paused; check the runtime before resending." actions=scrollIntoView bounds=318,511.20001220703125,575.3333129882812x14 id=8893794065637502929
+  @e223 [scroll] actions=scrollIntoView bounds=318,531.2000122070312,575.3333129882812x28 id=2920787526146605552
+    @e224 [text] "1" actions=scrollIntoView bounds=318,531.2000122070312,4x14 id=613105450552649660
+    @e225 [text] "UNCERTAIN ORIGINAL" actions=scrollIntoView bounds=330,531.2000122070312,399.33331298828125x15 id=9729402976366631491
+    @e226 [button] "View queued message 1" actions=press,focus,scrollIntoView bounds=737.3333129882812,531.2000122070312,56x28 id=8587930364066603442
+    @e227 [button] "Take queued message 1 back to draft" disabled actions=scrollIntoView bounds=801.3333129882812,531.2000122070312,92x28 id=4837359679938646550
+  @e228 [text] "Send or clear your current draft before taking a message back." actions=scrollIntoView bounds=318,565.2000122070312,575.3333129882812x14 id=18007913523073393691
+  @e229 [button] "Resume…" disabled actions=scrollIntoView bounds=318,585.2000122070312,575.3333129882812x32 id=15949428159088808255
+  @e230 [text] "Which branch should be reviewed?" actions=scrollIntoView bounds=322,647.2000122070312,511.33331298828125x17 id=111483581641865857
+  @e231 [text] "needs you" actions=scrollIntoView bounds=840.3333129882812,649.2000122070312,49x13 id=9062333322691862753
+  @e232 [text] "Branch for review?" actions=scrollIntoView bounds=322,673.2000122070312,567.3333129882812x15 id=15158895082344296368
+  @e233 [textField] "Branch for review?" placeholder="Branch for review?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=322,697.2000122070312,567.3333129882812x32 id=1089074090515171182
+  @e234 [button] "Answer" disabled offscreen actions=scrollIntoView bounds=322,738.2000122070312,567.3333129882812x30 id=15699205891565647570
+@e235 [text] "Draft saved locally" bounds=318,701,400.33331298828125x14 id=10687118640701608340
+@e236 [button] "Reading focus" actions=press,focus bounds=726.3333129882812,694,57x28 id=664338255205157356
+@e237 [button] "Expand editor" actions=press,focus bounds=791.3333129882812,694,102x28 id=253407262620749695
+@e238 [textField] "Message" value="KEEP HELD DRAFT" placeholder="Reply to the agent…" key="{composer {H h-two}}" multiline selection=15,15 actions=focus,setValue bounds=318,728,575.3333129882812x35 id=14260134690327351107
+@e239 [text] "Enter: Add to queue · Shift+Enter: new line" bounds=318,777,454.33331298828125x14 id=17246808853091014999
+@e240 [button] "Add to queue" actions=press,focus bounds=780.3333129882812,769,113x30 id=13503292357679130743
+@e209 [text] "Original terminal snapshot" bounds=935.3333129882812,64,292.6666564941406x15 id=10774720699534716863
+@e210 [button] "Copy snapshot" disabled bounds=935.3333129882812,87,110x28 id=4758297374983930838
+@e211 [button] "Retry" actions=press,focus bounds=1051.333251953125,87,57x28 id=880901641498613820
+@e212 [button] "Back to chat" actions=press,focus bounds=1114.333251953125,87,94x28 id=7248069911481269375
+@e213 [scroll] key=original-terminal-body bounds=935.3333129882812,123,292.6666564941406x685 id=2900538432008892621
+  @e214 [text] "Source · Same name · H" actions=scrollIntoView bounds=935.3333129882812,123,292.6666564941406x14 id=1067769202111041651
+  @e215 [text] "Target · h-two" actions=scrollIntoView bounds=935.3333129882812,143,292.6666564941406x14 id=878303171409356092
+  @e216 [text] "Read-only screen excerpt, possibly including recent scrollback. Refresh manually; no keyboard input or terminal focus changes." actions=scrollIntoView bounds=935.3333129882812,163,292.6666564941406x42 id=4169596534561581640
+  @e217 [text] "Snapshot read failed. Retry or return to chat." actions=scrollIntoView bounds=935.3333129882812,211,292.6666564941406x14 id=5848509589514661554
+  @e218 [text] "This source does not expose an original terminal screen. Use its own runtime; no local shell will be opened here." actions=scrollIntoView bounds=935.3333129882812,231,292.6666564941406x42 id=728244874781856449

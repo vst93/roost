@@ -1,0 +1,40 @@
+@e147 [button] "返回会话列表" actions=press,focus bounds=18,9.5,30x32 id=6420827271099258612
+@e148 [button] "上一个访问的会话" actions=press,focus bounds=58,9.5,30x32 id=16074429218683534157
+@e149 [button] "下一个访问的会话" disabled bounds=90,9.5,30x32 id=7203145708642031183
+@e150 [text] "TitleOnly notebook" bounds=130,5.5,151x19 id=9100535665244293277
+@e232 [text] "等你处理" bounds=147,27.5,43.175575256347656x17 id=11224567807315187671
+@e233 [text] "H · Same name" bounds=205.17556762695312,29,75.82442474365234x14 id=13023820625055882697
+@e152 [button] "搜索" actions=press,focus bounds=292,9.5,34x32 id=8222858998010917925
+@e153 [button] "新会话" actions=press,focus bounds=327,9.5,34x32 id=1790989904975936282
+@e154 [button] "原终端快照" actions=press,focus bounds=362,9.5,34x32 id=13072455345554417531
+@e155 [button] "本地阅读书签" actions=press,focus bounds=397,9.5,34x32 id=16496160003646174542
+@e156 [button] "管理本地分组" actions=press,focus bounds=432,9.5,34x32 id=4519628940992914186
+@e157 [button] "刷新" actions=press,focus bounds=467,9.5,34x32 id=11577856126811491186
+@e258 [textField] "搜索对话" value="needle" placeholder="在正文里搜索" key=conversation-find-query focused selection=6,6 actions=focus,setValue bounds=18,60,335x32 id=4500024467051551245
+@e277 [text] "第 1 / 5" bounds=359,67.5,35x17 id=18167095840928919126
+@e260 [button] "上一条匹配内容（Shift+Enter）" actions=press,focus bounds=400,60,30x32 id=14714936923499446400
+@e261 [button] "下一条匹配内容（Enter）" actions=press,focus bounds=436,60,30x32 id=16126808151110947277
+@e278 [button] "忽略" actions=press,focus bounds=472,60,30x32 id=5706811614639104989
+@e262 [popUpButton] "已加载历史中的查找范围" value="全部已加载条目" key=find-scope actions=press,focus bounds=18,101,393x27 id=5700538063920053196
+@e263 [checkBox] "区分大小写" key=find-match-case actions=press,focus bounds=423,106,79x17 id=10230949183094963960
+@e264 [list] key=transcript item=0/19 bounds=0,134,520x183 id=13247407474545936894
+  @e265 [listItem] "当前匹配内容 Needle needle NEEDLE — a user entry. 06:23 收藏消息 1" key="1" item=1/19 actions=scrollIntoView bounds=18,154,484x94 id=16565664810369143398
+    @e279 [text] "当前匹配内容" actions=scrollIntoView bounds=18,154,484x25 id=6484745935442898115
+    @e280 [text] "Needle needle NEEDLE — a user entry." actions=scrollIntoView bounds=230,189,257x21 id=13359345870054793338
+    @e281 [text] "06:23" actions=scrollIntoView bounds=435,229,29x14 id=3699171139503105452
+    @e282 [button] "收藏消息 1" actions=press,focus,scrollIntoView bounds=472,224,30x24 id=9404309572954934229
+  @e269 [listItem] "06:33 收藏消息 2 needle, 中文 ÉCOLE — an assistant entry." key="2" item=2/19 actions=scrollIntoView bounds=18,248,484x77.48999786376953 id=8234877372264414668
+    @e270 [text] "06:33" actions=scrollIntoView bounds=18,277,29x14 id=11347360768506330581
+    @e271 [button] "收藏消息 2" actions=press,focus,scrollIntoView bounds=472,272,30x24 id=3304005897677418189
+    @e272 [text] "needle, 中文 ÉCOLE — an assistant entry." actions=scrollIntoView bounds=18,302,484x23.489999771118164 id=8551679702560844059
+  @e273 [listItem] "06:43 思考" key="3-r" offscreen item=3/19 actions=scrollIntoView bounds=18,325.489990234375,484x74 id=7831066445685497395
+    @e274 [text] "06:43" offscreen actions=scrollIntoView bounds=18,349.489990234375,30x14 id=6265422018564397149
+    @e275 [button] "思考" offscreen actions=press,focus,scrollIntoView bounds=18,369.489990234375,484x30 id=3897872481689568592
+  @e283 [listItem] "收藏消息 3 Reasoned summary, no query here." key="3" offscreen item=4/19 actions=scrollIntoView bounds=18,399.489990234375,484x63.48999786376953 id=2985113376803203590
+    @e284 [button] "收藏消息 3" offscreen actions=press,focus,scrollIntoView bounds=472,409.489990234375,30x24 id=5630735375252451306
+    @e285 [text] "Reasoned summary, no query here." offscreen actions=scrollIntoView bounds=18,439.489990234375,484x23.489999771118164 id=8298035534732416729
+@e276 [text] "回到最新" bounds=236,324,48x18 id=15195214847645209267
+@e286 [text] "专注阅读" bounds=18,373,391x17 id=6479155572571262568
+@e287 [button] "显示回复区" actions=press,focus bounds=417,366,85x31 id=9181983038265696707
+@e288 [text] "草稿已存本机 · 待回答：1 · 队列：1（未确认，已暂停）" bounds=18,402,484x21 id=17661898715529466901
+@e289 [text] "只改变布局；已有请求与队列继续运行。" bounds=18,428,484x20 id=16810885793486496053

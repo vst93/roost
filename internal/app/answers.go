@@ -39,6 +39,9 @@ func (a *App) clearAsk(key core.AskKey) {
 // question. A successful answer retires the request even if the adapter does
 // not echo an AskDone notice back to its own caller.
 func (a *App) answerAsk(ask core.Ask, choice string, values map[string]string, secret string) {
+	if a.readingFocus {
+		return
+	}
 	key := ask.Key()
 	if st := a.answers[key]; st != nil && st.busy {
 		return

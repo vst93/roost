@@ -1,0 +1,49 @@
+@e18 [button] "Back to sessions" actions=press,focus bounds=18,9.5,30x32 id=6420827271099258612
+@e5 [button] "Previous conversation" disabled bounds=58,9.5,30x32 id=16074429218683534157
+@e6 [button] "Next visited conversation" disabled bounds=90,9.5,30x32 id=7203145708642031183
+@e19 [text] "TitleOnly notebook" bounds=130,8,151x19 id=9100535665244293277
+@e20 [text] "H · Same name" bounds=130,29,77x14 id=5954150459541403147
+@e21 [button] "Search" actions=press,focus bounds=292,9.5,34x32 id=8222858998010917925
+@e22 [button] "New session" actions=press,focus bounds=327,9.5,34x32 id=1790989904975936282
+@e23 [button] "Original terminal snapshot" actions=press,focus bounds=362,9.5,34x32 id=13072455345554417531
+@e24 [button] "Local reading bookmarks" actions=press,focus bounds=397,9.5,34x32 id=16496160003646174542
+@e25 [button] "Manage local groups" actions=press,focus bounds=432,9.5,34x32 id=4519628940992914186
+@e26 [button] "Refresh" actions=press,focus bounds=467,9.5,34x32 id=11577856126811491186
+@e110 [textField] "Search the conversation" value="needle" placeholder="Search this transcript" key=conversation-find-query focused selection=6,6 actions=focus,setValue bounds=18,60,342x32 id=4348757705270179967
+@e116 [text] "1 of 5" bounds=366,69,28x14 id=18167095840928919126
+@e112 [button] "Previous matching entry (Shift+Enter)" actions=press,focus bounds=400,60,30x32 id=14714936923499446400
+@e113 [button] "Next matching entry (Enter)" actions=press,focus bounds=436,60,30x32 id=16126808151110947277
+@e117 [button] "Dismiss" actions=press,focus bounds=472,60,30x32 id=5706811614639104989
+@e114 [popUpButton] "Find in loaded history" value="All loaded entries" key=find-scope actions=press,focus bounds=18,101,389x24 id=6105290303963108781
+@e115 [checkBox] "Match case" key=find-match-case actions=press,focus bounds=419,105,83x16 id=9481353090562257821
+@e27 [list] key=transcript item=0/19 bounds=0,131,520x40 id=3952478567634084185
+  @e118 [listItem] "Current matching entry Needle needle NEEDLE — a user entry. 06:23 Bookmark message 1" key="1" item=1/19 actions=scrollIntoView bounds=18,151,484x91 id=2564045587285529779
+    @e119 [text] "Current matching entry" actions=scrollIntoView bounds=18,151,484x22 id=2726142218127492822
+    @e120 [text] "Needle needle NEEDLE — a user entry." offscreen actions=scrollIntoView bounds=230,183,257x21 id=5206402870563470232
+    @e121 [text] "06:23" offscreen actions=scrollIntoView bounds=435,223,29x14 id=9667927635123025461
+    @e122 [button] "Bookmark message 1" offscreen actions=press,focus,scrollIntoView bounds=472,218,30x24 id=10968582207396100924
+  @e123 [listItem] "06:33 Bookmark message 2 needle, 中文 ÉCOLE — an assistant entry." key="2" offscreen item=2/19 actions=scrollIntoView bounds=18,242,484x77.48999786376953 id=15604430348222800777
+    @e124 [text] "06:33" offscreen actions=scrollIntoView bounds=18,271,29x14 id=5727536566924458718
+    @e125 [button] "Bookmark message 2" offscreen actions=press,focus,scrollIntoView bounds=472,266,30x24 id=5103619698424950095
+    @e126 [text] "needle, 中文 ÉCOLE — an assistant entry." offscreen actions=scrollIntoView bounds=18,296,484x23.489999771118164 id=14509778472065290266
+  @e127 [listItem] "06:43 Thinking" key="3-r" offscreen item=3/19 actions=scrollIntoView bounds=18,319.489990234375,484x73 id=15920527868392207781
+    @e128 [text] "06:43" offscreen actions=scrollIntoView bounds=18,343.489990234375,30x14 id=4556483874886486133
+    @e129 [button] "Thinking" offscreen actions=press,focus,scrollIntoView bounds=18,363.489990234375,484x29 id=18087658470516394553
+@e130 [text] "Jump to the latest" bounds=210.5,178,99x15 id=15195214847645209267
+@e93 [scroll] key=composer-pending bounds=18,208.60000610351562,484x110.39999389648438 id=5628958260481688964
+  @e94 [text] "Waiting to be sent" actions=scrollIntoView bounds=29,217.60000610351562,99x14 id=7255118153715276671
+  @e95 [text] "1" actions=scrollIntoView bounds=134,217.60000610351562,4x14 id=22760974368753449
+  @e96 [text] "Delivery is unconfirmed. Automatic sending is paused; check the runtime before resending." actions=scrollIntoView bounds=29,237.60000610351562,462x28 id=15629416591963455017
+  @e97 [scroll] actions=scrollIntoView bounds=29,271.6000061035156,462x28 id=8310195954884791523
+    @e98 [text] "1" actions=scrollIntoView bounds=29,271.6000061035156,4x14 id=4045121087880572217
+    @e99 [text] "UNCERTAIN ORIGINAL" actions=scrollIntoView bounds=41,271.6000061035156,286x15 id=5383386134424159688
+    @e100 [button] "View queued message 1" actions=press,focus,scrollIntoView bounds=335,271.6000061035156,56x28 id=8254833031541431840
+    @e101 [button] "Take queued message 1 back to draft" disabled actions=scrollIntoView bounds=399,271.6000061035156,92x28 id=14341654662089792117
+  @e102 [text] "Send or clear your current draft before taking a message back." actions=scrollIntoView bounds=29,305.6000061035156,462x14 id=17840099134177306059
+  @e103 [button] "Resume…" offscreen actions=press,focus,scrollIntoView bounds=29,325.6000061035156,462x32 id=6066208627308721975
+@e104 [text] "Draft saved locally" bounds=29,341,287x14 id=17999879668240825917
+@e105 [button] "Reading focus" actions=press,focus bounds=324,334,57x28 id=9656851919717840245
+@e106 [button] "Expand editor" actions=press,focus bounds=389,334,102x28 id=16643921527454258719
+@e107 [textField] "Message" value="KEEP HELD DRAFT" placeholder="Reply to the agent…" key="{composer {H h-two}}" multiline selection=15,15 actions=focus,setValue bounds=29,368,462x35 id=11081523025937360664
+@e108 [text] "Enter: Add to queue · Shift+Enter: new line" bounds=29,417,341x14 id=7440058754666981897
+@e109 [button] "Add to queue" actions=press,focus bounds=378,409,113x30 id=11211019129421382073

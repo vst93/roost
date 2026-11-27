@@ -38,6 +38,7 @@ func (a *App) Menu() *mygo.Menu {
 		}},
 		{Label: "View", Submenu: []*mygo.MenuItem{
 			{Label: S("help.title"), Click: click(a.openShortcutHelp)},
+			{Label: S("readingFocus.toggle"), Click: click(a.toggleReadingFocus)},
 			{Label: S("bookmarks.all"), Click: click(a.openBookmarkLibrary)},
 			{Label: S("nav.back"), Click: click(func() { a.navigateConversation(-1) })},
 			{Label: S("nav.forward"), Click: click(func() { a.navigateConversation(1) })},
@@ -106,6 +107,10 @@ func (a *App) shortcuts(c *ui.Context) {
 	}
 	if a.queues != nil {
 		if c.Shortcut(0, ui.KeyEscape) { a.closeQueues() }
+		return
+	}
+	if !a.navigationBlocked() && (c.Shortcut(ui.Cmd|ui.Shift, ui.KeyL) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyL)) {
+		a.toggleReadingFocus()
 		return
 	}
 	if !a.navigationBlocked() {
@@ -189,6 +194,8 @@ func (a *App) shortcuts(c *ui.Context) {
 			a.closeTerminal()
 		case a.searching:
 			a.closeFind()
+		case a.readingFocus:
+			a.toggleReadingFocus()
 		}
 	}
 }

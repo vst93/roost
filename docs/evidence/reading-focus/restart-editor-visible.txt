@@ -1,0 +1,50 @@
+@e18 [button] "返回会话列表" actions=press,focus bounds=18,9.5,30x32 id=6420827271099258612
+@e5 [button] "上一个访问的会话" disabled bounds=58,9.5,30x32 id=16074429218683534157
+@e6 [button] "下一个访问的会话" disabled bounds=90,9.5,30x32 id=7203145708642031183
+@e19 [text] "TitleOnly notebook" bounds=130,5.5,151x19 id=9100535665244293277
+@e110 [text] "等你处理" bounds=147,27.5,43.175575256347656x17 id=11224567807315187671
+@e111 [text] "H · Same name" bounds=205.17556762695312,29,75.82442474365234x14 id=13023820625055882697
+@e21 [button] "搜索" actions=press,focus bounds=292,9.5,34x32 id=8222858998010917925
+@e22 [button] "新会话" actions=press,focus bounds=327,9.5,34x32 id=1790989904975936282
+@e23 [button] "原终端快照" actions=press,focus bounds=362,9.5,34x32 id=13072455345554417531
+@e24 [button] "本地阅读书签" actions=press,focus bounds=397,9.5,34x32 id=16496160003646174542
+@e25 [button] "管理本地分组" actions=press,focus bounds=432,9.5,34x32 id=4519628940992914186
+@e26 [button] "刷新" actions=press,focus bounds=467,9.5,34x32 id=11577856126811491186
+@e27 [list] key=transcript item=0/19 bounds=0,52,520x101.60000610351562 id=13247407474545936894
+  @e28 [listItem] "Needle needle NEEDLE — a user entry. 06:23 收藏消息 1" key="1" item=1/19 actions=scrollIntoView bounds=18,72,484x69 id=16565664810369143398
+    @e29 [text] "Needle needle NEEDLE — a user entry." actions=scrollIntoView bounds=230,82,257x21 id=5586994281141353927
+    @e30 [text] "06:23" actions=scrollIntoView bounds=435,122,29x14 id=13085303572368789446
+    @e31 [button] "收藏消息 1" actions=press,focus,scrollIntoView bounds=472,117,30x24 id=18392592022948646188
+  @e32 [listItem] "06:33 收藏消息 2 needle, 中文 ÉCOLE — an assistant entry." key="2" item=2/19 actions=scrollIntoView bounds=18,141,484x77.48999786376953 id=8234877372264414668
+    @e33 [text] "06:33" offscreen actions=scrollIntoView bounds=18,170,29x14 id=11347360768506330581
+    @e34 [button] "收藏消息 2" offscreen actions=press,focus,scrollIntoView bounds=472,165,30x24 id=3304005897677418189
+    @e35 [text] "needle, 中文 ÉCOLE — an assistant entry." offscreen actions=scrollIntoView bounds=18,195,484x23.489999771118164 id=8551679702560844059
+  @e36 [listItem] "06:43 思考" key="3-r" offscreen item=3/19 actions=scrollIntoView bounds=18,218.489990234375,484x74 id=7831066445685497395
+    @e37 [text] "06:43" offscreen actions=scrollIntoView bounds=18,242.489990234375,30x14 id=6265422018564397149
+    @e38 [button] "思考" offscreen actions=press,focus,scrollIntoView bounds=18,262.489990234375,484x30 id=3897872481689568592
+  @e39 [listItem] "收藏消息 3 Reasoned summary, no query here." key="3" offscreen item=4/19 actions=scrollIntoView bounds=18,292.489990234375,484x63.48999786376953 id=2985113376803203590
+    @e40 [button] "收藏消息 3" offscreen actions=press,focus,scrollIntoView bounds=472,302.489990234375,30x24 id=5630735375252451306
+    @e41 [text] "Reasoned summary, no query here." offscreen actions=scrollIntoView bounds=18,332.489990234375,484x23.489999771118164 id=8298035534732416729
+@e92 [text] "回到最新" bounds=236,160.60000610351562,48x18 id=8447294398331049381
+@e93 [scroll] key=composer-pending bounds=18,203.60000610351562,484x110.39999389648438 id=5148171901876753897
+  @e94 [text] "等待发送" actions=scrollIntoView bounds=29,212.60000610351562,44x17 id=15810883392724574338
+  @e95 [text] "1" actions=scrollIntoView bounds=79,214.10000610351562,4x14 id=4869375376534448501
+  @e96 [text] "无法确认投递结果，已暂停自动发送；请先核对运行时，避免重复投递。" actions=scrollIntoView bounds=29,235.60000610351562,462x21 id=14526765372067701572
+  @e97 [scroll] actions=scrollIntoView bounds=29,262.6000061035156,462x31 id=11709002568263985839
+    @e98 [text] "1" actions=scrollIntoView bounds=29,262.6000061035156,4x14 id=14087529412969000530
+    @e99 [text] "UNCERTAIN ORIGINAL" actions=scrollIntoView bounds=41,262.6000061035156,330x15 id=13054788093261813317
+    @e100 [button] "查看第 1 条排队消息" actions=press,focus,scrollIntoView bounds=379,262.6000061035156,52x31 id=5345853039779013339
+    @e101 [button] "取回第 1 条队列消息到草稿" disabled actions=scrollIntoView bounds=439,262.6000061035156,52x31 id=5831729985079085498
+  @e102 [text] "请先发送或清空当前草稿，再取回排队消息。" actions=scrollIntoView bounds=29,299.6000061035156,462x20 id=12863459017746077479
+  @e103 [button] "恢复…" disabled offscreen actions=scrollIntoView bounds=29,325.6000061035156,462x34 id=16313963491948313463
+  @e112 [text] "Which branch should be reviewed?" offscreen actions=scrollIntoView bounds=33,389.6000061035156,407x17 id=15504917166705513083
+  @e113 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,390.6000061035156,40x15 id=17765473391291442427
+  @e114 [text] "Branch for review?" offscreen actions=scrollIntoView bounds=33,415.6000061035156,454x15 id=8413630914286014964
+  @e115 [textField] "Branch for review?" placeholder="Branch for review?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,439.6000061035156,454x32 id=11389762987140917377
+  @e116 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,480.6000061035156,454x32 id=1914139843320503584
+@e104 [text] "草稿已存本机" bounds=29,336,320x17 id=5784197696935143854
+@e105 [button] "专注阅读" actions=press,focus bounds=357,329,52x31 id=17865105689431226396
+@e106 [button] "展开编辑" actions=press,focus bounds=417,329,74x31 id=700666384101764023
+@e107 [textField] "消息" value="KEEP HELD DRAFT" placeholder="回复 agent…" key="{composer {H h-two}}" multiline selection=15,15 actions=focus,setValue bounds=29,366,462x35 id=4022025313067603202
+@e108 [text] "Enter 加入队列 · Shift+Enter 换行" bounds=29,414.5,370x17 id=17065693160471031840
+@e109 [button] "加入队列" actions=press,focus bounds=407,407,84x32 id=15736072266434455216

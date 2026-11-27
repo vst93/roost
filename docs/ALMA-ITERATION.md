@@ -625,3 +625,20 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
   三份草稿/本地标题/pin/unknown queue均保留，只有GET/WS-ticket。实际截图已读，证据`docs/evidence/find-options/`。
 - 不做regex/whole-word/逐次出现高亮、locale完整case-fold、额外历史分页或全文index；未验真实runtime、多平台/IME、
   超大历史性能或全旧suite。脚本label、虚拟列表和resize旧ref纠正与真实无障碍修复分开记录。
+
+## 持续批次 18：显式专注阅读布局
+
+- 针对短窗正文被查找/queue/composer挤压，增加composer“阅读”、Ctrl/Cmd+Shift+L、View菜单及F1入口。
+  先持久化当前草稿，失败不隐藏/不换目标；坏local文件拒进入。原生Hidden保留editor buffer/undo与内存answer holders，
+  不销毁再造输入器。隐藏期间send/interrupt/answer额外守卫，恢复不自动聚焦或提交。
+- 固定简洁摘要保留草稿、实时待回答数、队列数及sending/uncertain-paused/paused/wait/armed状态。
+  明示只改布局、已有请求与队列继续；不dispatch/pause/resume/cancel。隐藏旧resume确认后不会迟到恢复确认。
+- 新目标/回列表/成功重连/本地恢复回普通布局；同一目标保持，失败切换不改变布局；settings与modal守卫。
+  Escape分层退find/overlay后再退阅读；terminal视图先返回。模式不持久化、不改正式历史/preview边界。
+- 5个新定向tests及相关composer/find/guide/navigation/queue/draft/recovery、focus-only race/build/diff通过，EN/ZH549键。
+  私有H/J中英短窗/宽窗、40行原文和undo、保存目录故障、同ID跨源、active focus重启、离线缓存、F1/keyboard均观察。
+  实际短窗正文list高度从40增至205；新clarify/approval在收起时更新摘要，已输入回答恢复保留，cancel减少计数不自动展开。
+- 隔离fixture新增可选append-only ws_frames（仅验证服务端来帧）；所有client WS仍记录，最终零WS response/零runtime mutation。
+  三份草稿/本地名/pin/unknown queue不变。截图实际read；`docs/evidence/reading-focus/`含失败headless通知栈及修正说明。
+- headless未禁通知导致首测无event-loop挂起，已改fixture禁notify并限时重跑；无进展120秒保守扣除。未做真实平台通知、
+  多平台/IME/full-suite或真实自动queue投递验收；focus不是暂停服务/队列，也不保证强退保内存回答。

@@ -183,3 +183,15 @@ cache retention after failed read and unchanged drafts/unknown queues. Use mixed
 `go test ./internal/app -run '^TestFindOptions'` (also with `-race`) is the new scope.
 Count provider Search separately from normal polling/history refresh; native find
 itself issues no new request. At minimum height, scroll to read actual matched body.
+
+Reading focus: `docs/evidence/reading-focus/` compares actual short-window transcript
+bounds, verifies draft-save failure, native undo/answer holders, hidden submission
+guards and newly arriving asks. `go test ./internal/app -run '^TestReadingFocus'`
+(and `-race`) covers the new layout/state scope. Headless tests injecting asks must
+disable native notifications; otherwise Notification.Show waits for a missing UI
+loop. `search-fixture` optionally accepts append-only `ws_frames` JSON-RPC frames
+in private search-state.json; each connection emits each frame once, replays after
+reconnect, and logs all client WS responses. An empty frame list is still silent.
+Use isolated generated clarify/approval/request.cancel frames, never real secrets.
+Pending counts add a native window-title suffix, so Xvfb window matching must allow
+`roost · N` while remaining restricted to the owned display/process.

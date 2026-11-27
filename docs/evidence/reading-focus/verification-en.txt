@@ -1,0 +1,1 @@
+PASS focus improves pending+find viewport; Escape layering; hidden Enter/Ctrl+Enter no send; same native composer widget ID/expanded text/undo retained (accessibility ref regenerated); failed draft save blocks entry then repaired write succeeds; same-ID source change restores editor; guide/settings modal guards.

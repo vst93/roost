@@ -499,6 +499,7 @@ func (a *App) prepareReconnect() bool {
 }
 
 func (a *App) replaceConnections() {
+	a.readingFocus = false
 	a.titlePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()

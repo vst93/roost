@@ -1,0 +1,25 @@
+@e583 [text] "roost" bounds=12,59,36x18 id=15372440042817115906
+@e584 [button] "快捷键与导航" keyshortcuts="F1" actions=press,focus bounds=399,52,30x32 id=15111615269733171010
+@e585 [button] "上一个访问的会话" disabled bounds=429,52,30x32 id=5585799907013219171
+@e586 [button] "下一个访问的会话" disabled bounds=461,52,30x32 id=15071366856869603534
+@e587 [text] "1" bounds=497,60.5,5x15 id=7460584382303767595
+@e530 [button] "搜索" actions=press,focus bounds=12,96,394x34 id=16074429218683534157
+@e531 [button] "本地草稿" actions=press,focus bounds=412,96,58x34 id=7203145708642031183
+@e588 [button] "新会话" actions=press,focus bounds=476,97,32x32 id=12302374968474198452
+@e589 [popUpButton] "按来源筛选" actions=press,focus bounds=12,138,496x29 id=5756009160033177816
+@e590 [popUpButton] "筛选本地分组" actions=press,focus bounds=12,175,438x29 id=11209623687308547704
+@e591 [button] "管理本地分组" actions=press,focus bounds=456,174,52x31 id=2509043215329083087
+@e592 [button] "展开或收起附加筛选" actions=press,focus bounds=12,212,496x31 id=5507838104839599554
+@e593 [button] "打开下一条待处理会话" actions=press,focus bounds=12,250,496x31 id=10541816167212708259
+@e594 [list] key=session-sidebar item=0/6 bounds=0,289,520x112 id=10440606720233982655
+  @e595 [listItem] "等你处理" key="0" item=1/6 actions=scrollIntoView bounds=0,289,520x33 id=16659950627998118013
+    @e596 [button] "等你处理" actions=press,focus,scrollIntoView bounds=0,289,520x33 id=17115817065190642733
+  @e597 [listItem] "TitleOnly notebook · Same name · H / h-two" key="{H h-two}" item=2/6 actions=scrollIntoView bounds=0,322,520x85 id=18441085532738619397
+    @e598 [button] "TitleOnly notebook · Same name · H / h-two" actions=press,focus,scrollIntoView bounds=8,325,504x79 id=4369303279426635174
+  @e599 [listItem] "最近会话" key="2" offscreen item=3/6 actions=scrollIntoView bounds=0,407,520x33 id=6668026883929780982
+    @e600 [button] "最近会话" offscreen actions=press,focus,scrollIntoView bounds=0,407,520x33 id=1724261780182577493
+  @e601 [listItem] "TitleOnly notebook · Same name · J / h-two" key="{J h-two}" offscreen item=4/6 actions=scrollIntoView bounds=0,440,520x82 id=11733413434287999422
+    @e602 [button] "TitleOnly notebook · Same name · J / h-two" offscreen actions=press,focus,scrollIntoView bounds=8,443,504x76 id=14258076489225193904
+@e603 [button] "⚙  设置" actions=press,focus bounds=10,418.5,404x31 id=13517066651164684420
+@e604 [button] "全部本地书签" actions=press,focus bounds=420,418,30x32 id=10920982824450589979
+@e605 [button] "本地队列" actions=press,focus bounds=456,418,54x32 id=15731443463536944255

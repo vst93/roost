@@ -1,0 +1,94 @@
+@e133 [text] "roost" bounds=12,59,36x18 id=13958994436628036897
+@e134 [button] "快捷键与导航" keyshortcuts="F1" actions=press,focus bounds=229,52,30x32 id=9046449130454288692
+@e135 [text] "1" bounds=265,60.5,5x15 id=9783810783299461781
+@e136 [button] "搜索" actions=press,focus bounds=12,96,162x34 id=6888546467351174102
+@e137 [button] "本地草稿" actions=press,focus bounds=180,96,58x34 id=4777702166235732204
+@e138 [button] "新会话" actions=press,focus bounds=244,97,32x32 id=4193167741792824647
+@e139 [popUpButton] "按来源筛选" actions=press,focus bounds=12,138,264x29 id=5667749917509097648
+@e140 [popUpButton] "筛选本地分组" actions=press,focus bounds=12,175,206x29 id=9124600512090972982
+@e141 [button] "管理本地分组" actions=press,focus bounds=224,174,52x31 id=1708461274735751743
+@e142 [textField] "筛选会话" placeholder="标题、项目或 agent…" selection=0,0 actions=focus,setValue bounds=12,212,264x29 id=17994409540379818334
+@e143 [radioGroup] bounds=12,248,264x31 id=8478353735509990566
+  @e144 [radio] "全部" checked segment actions=press,focus bounds=15,251,46x25 id=15281575316360134813
+  @e145 [radio] "等你处理" segment actions=press,focus bounds=63,251,68x25 id=7885201585255940040
+  @e146 [radio] "进行中" segment actions=press,focus bounds=133,251,57x25 id=126049545527718331
+  @e147 [radio] "未读" segment actions=press,focus bounds=192,251,46x25 id=17158477647823160091
+@e148 [checkBox] "有草稿" actions=press,focus bounds=12,286,264x17 id=15247880500300106003
+@e149 [button] "打开下一条待处理会话" actions=press,focus bounds=12,310,264x31 id=10644290930420410495
+@e150 [list] key=session-sidebar item=0/6 bounds=0,349,288x412 id=13181852735468940184
+  @e151 [listItem] "等你处理" key="0" item=1/6 actions=scrollIntoView bounds=0,349,288x33 id=6239611483681161663
+    @e152 [button] "等你处理" actions=press,focus,scrollIntoView bounds=0,349,288x33 id=15367144753309270752
+  @e153 [listItem] "TitleOnly notebook · Same name · H / h-two" key="{H h-two}" item=2/6 actions=scrollIntoView bounds=0,382,288x85 id=10049351251854165646
+    @e154 [button] "TitleOnly notebook · Same name · H / h-two" actions=press,focus,scrollIntoView bounds=8,385,272x79 id=15025401985347512074
+  @e155 [listItem] "最近会话" key="2" item=3/6 actions=scrollIntoView bounds=0,467,288x33 id=14656946597213731911
+    @e156 [button] "最近会话" actions=press,focus,scrollIntoView bounds=0,467,288x33 id=17095386736485449892
+  @e157 [listItem] "TitleOnly notebook · Same name · J / h-two" key="{J h-two}" item=4/6 actions=scrollIntoView bounds=0,500,288x82 id=16298594389892597905
+    @e158 [button] "TitleOnly notebook · Same name · J / h-two" actions=press,focus,scrollIntoView bounds=8,503,272x76 id=15452138945272675472
+  @e159 [listItem] "H research · Same name · H / h-one" key="{H h-one}" item=5/6 actions=scrollIntoView bounds=0,582,288x85 id=320632146754338203
+    @e160 [button] "H research · Same name · H / h-one" actions=press,focus,scrollIntoView bounds=8,585,272x79 id=17127535481710677125
+  @e161 [listItem] "J research · Same name · J / h-one" key="{J h-one}" item=6/6 actions=scrollIntoView bounds=0,667,288x85 id=2584453243187770984
+    @e162 [button] "J research · Same name · J / h-one" actions=press,focus,scrollIntoView bounds=8,670,272x79 id=358541115878455270
+@e163 [button] "⚙  设置" actions=press,focus bounds=10,778.5,172x31 id=8934895114018441753
+@e164 [button] "全部本地书签" actions=press,focus bounds=188,778,30x32 id=7555871895825466008
+@e165 [button] "本地队列" actions=press,focus bounds=224,778,54x32 id=2008954194403304531
+@e166 [button] "上一个访问的会话" disabled bounds=307,9.5,30x32 id=1835646963315841562
+@e167 [button] "下一个访问的会话" disabled bounds=339,9.5,30x32 id=546477939012206213
+@e168 [text] "TitleOnly notebook" bounds=379,5.5,622x19 id=17188282493863414954
+@e169 [text] "等你处理" bounds=396,27.5,44x17 id=12042570705137464869
+@e170 [text] "H · Same name" bounds=455,29,77x14 id=8473994105834646461
+@e171 [button] "搜索" actions=press,focus bounds=1012,9.5,34x32 id=12230975561188093797
+@e172 [button] "新会话" actions=press,focus bounds=1047,9.5,34x32 id=5217721808431952558
+@e173 [button] "原终端快照" actions=press,focus bounds=1082,9.5,34x32 id=4005955632755724146
+@e174 [button] "本地阅读书签" actions=press,focus bounds=1117,9.5,34x32 id=15895938677079570309
+@e175 [button] "管理本地分组" actions=press,focus bounds=1152,9.5,34x32 id=8584326338444061077
+@e176 [button] "刷新" actions=press,focus bounds=1187,9.5,34x32 id=16746241470136777612
+@e177 [textField] "搜索对话" value="needle" placeholder="在正文里搜索" key=conversation-find-query focused selection=6,6 actions=focus,setValue bounds=307,60,766x32 id=15648746566941087931
+@e178 [text] "第 1 / 5" bounds=1079,67.5,35x17 id=7218609761204455514
+@e179 [button] "上一条匹配内容（Shift+Enter）" actions=press,focus bounds=1120,60,30x32 id=4801948353546237167
+@e180 [button] "下一条匹配内容（Enter）" actions=press,focus bounds=1156,60,30x32 id=10946545818952710780
+@e181 [button] "忽略" actions=press,focus bounds=1192,60,30x32 id=3618763891615113868
+@e182 [popUpButton] "已加载历史中的查找范围" value="全部已加载条目" key=find-scope actions=press,focus bounds=307,101,824x27 id=18410673739214125828
+@e183 [checkBox] "区分大小写" key=find-match-case actions=press,focus bounds=1143,106,79x17 id=7806013482611003561
+@e184 [list] key=transcript item=0/19 bounds=289,134,951x543 id=5014333610975973769
+  @e185 [listItem] "当前匹配内容 Needle needle NEEDLE — a user entry. 06:23 收藏消息 1" key="1" item=1/19 actions=scrollIntoView bounds=307,154,915x94 id=566876288680011756
+    @e186 [text] "当前匹配内容" actions=scrollIntoView bounds=404.5,154,720x25 id=8405369925951008221
+    @e187 [text] "Needle needle NEEDLE — a user entry." actions=scrollIntoView bounds=852.5,189,257x21 id=9216453399770454866
+    @e188 [text] "06:23" actions=scrollIntoView bounds=1057.5,229,29x14 id=6091647303451750459
+    @e189 [button] "收藏消息 1" actions=press,focus,scrollIntoView bounds=1094.5,224,30x24 id=17227821047741981199
+  @e190 [listItem] "06:33 收藏消息 2 needle, 中文 ÉCOLE — an assistant entry." key="2" item=2/19 actions=scrollIntoView bounds=307,248,915x77.48999786376953 id=6774636373271281782
+    @e191 [text] "06:33" actions=scrollIntoView bounds=404.5,277,29x14 id=12525739477805179970
+    @e192 [button] "收藏消息 2" actions=press,focus,scrollIntoView bounds=1094.5,272,30x24 id=16521554402077816557
+    @e193 [text] "needle, 中文 ÉCOLE — an assistant entry." actions=scrollIntoView bounds=404.5,302,720x23.489999771118164 id=14996863707170559812
+  @e194 [listItem] "06:43 思考" key="3-r" item=3/19 actions=scrollIntoView bounds=307,325.489990234375,915x74 id=14450833892681835950
+    @e195 [text] "06:43" actions=scrollIntoView bounds=404.5,349.489990234375,30x14 id=5730860132275835150
+    @e196 [button] "思考" actions=press,focus,scrollIntoView bounds=404.5,369.489990234375,720x30 id=2791677191637899015
+  @e197 [listItem] "收藏消息 3 Reasoned summary, no query here." key="3" item=4/19 actions=scrollIntoView bounds=307,399.489990234375,915x63.48999786376953 id=4782617036201000700
+    @e198 [button] "收藏消息 3" actions=press,focus,scrollIntoView bounds=1094.5,409.489990234375,30x24 id=14116762406648430863
+    @e199 [text] "Reasoned summary, no query here." actions=scrollIntoView bounds=404.5,439.489990234375,720x23.489999771118164 id=16897648576789546367
+  @e200 [listItem] "06:53 ReadFile  Needle tool result" key="4" item=5/19 actions=scrollIntoView bounds=307,462.97998046875,915x73 id=9770997949658110905
+    @e201 [text] "06:53" actions=scrollIntoView bounds=404.5,486.97998046875,29x14 id=13547682900507483301
+    @e202 [button] "ReadFile  Needle tool result" actions=press,focus,scrollIntoView bounds=404.5,506.97998046875,720x29 id=16983350364154185237
+  @e203 [listItem] "07:03 NEEDLE notice" key="5" item=6/19 actions=scrollIntoView bounds=307,535.97998046875,915x59 id=5604069555618684
+    @e204 [text] "07:03" actions=scrollIntoView bounds=404.5,559.97998046875,28x14 id=7598347898721050342
+    @e205 [text] "NEEDLE notice" actions=scrollIntoView bounds=404.5,579.97998046875,720x15 id=15258055407186918442
+  @e206 [listItem] "07:13 收藏消息 6 [a.*] literal, no regex" key="6" item=7/19 actions=scrollIntoView bounds=307,594.97998046875,915x77.48999786376953 id=6162273677651395557
+    @e207 [text] "07:13" actions=scrollIntoView bounds=404.5,623.97998046875,25x14 id=15448274794746072512
+    @e208 [button] "收藏消息 6" actions=press,focus,scrollIntoView bounds=1094.5,618.97998046875,30x24 id=6079084968946933928
+    @e209 [text] "[a.*] literal, no regex" actions=scrollIntoView bounds=404.5,648.97998046875,720x23.489999771118164 id=3176572844283650499
+  @e210 [listItem] "07:23 收藏消息 7 Message 7: history paragraph for continued reading. This is controlled history, not live output." key="7" item=8/19 actions=scrollIntoView bounds=307,672.469970703125,915x77.48999786376953 id=5583151430301660176
+    @e211 [text] "07:23" offscreen actions=scrollIntoView bounds=404.5,701.469970703125,27x14 id=5864824259357455128
+    @e212 [button] "收藏消息 7" offscreen actions=press,focus,scrollIntoView bounds=1094.5,696.469970703125,30x24 id=17615722290690059166
+    @e213 [text] "Message 7: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=404.5,726.469970703125,720x23.489999771118164 id=1812780999240285454
+  @e214 [listItem] "07:33 收藏消息 8 Message 8: history paragraph for continued reading. This is controlled history, not live output." key="8" offscreen item=9/19 actions=scrollIntoView bounds=307,749.9599609375,915x77.48999786376953 id=11406477384158760297
+    @e215 [text] "07:33" offscreen actions=scrollIntoView bounds=404.5,778.9599609375,27x14 id=1754401361318363399
+    @e216 [button] "收藏消息 8" offscreen actions=press,focus,scrollIntoView bounds=1094.5,773.9599609375,30x24 id=9412392085355329940
+    @e217 [text] "Message 8: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=404.5,803.9599609375,720x23.489999771118164 id=13036659997859852794
+  @e218 [listItem] "07:43 收藏消息 9 Message 9: history paragraph for continued reading. This is controlled history, not live output." key="9" offscreen item=10/19 actions=scrollIntoView bounds=307,827.4500122070312,915x77.48999786376953 id=7516668461801769830
+    @e219 [text] "07:43" offscreen actions=scrollIntoView bounds=404.5,856.4500122070312,28x14 id=8222327469944855504
+    @e220 [button] "收藏消息 9" offscreen actions=press,focus,scrollIntoView bounds=1094.5,851.4500122070312,30x24 id=7606727731163112598
+    @e221 [text] "Message 9: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=404.5,881.4500122070312,720x23.489999771118164 id=14110008144995416797
+@e230 [text] "回到最新" bounds=740.5,684,48x18 id=222777421925271817
+@e231 [text] "专注阅读" bounds=307,733,822x17 id=2560871034198208590
+@e232 [button] "显示回复区" actions=press,focus bounds=1137,726,85x31 id=1087555370290665429
+@e233 [text] "草稿已存本机 · 待回答：1 · 队列：1（结果未确认）" bounds=307,762,915x21 id=15027634291402204991
+@e234 [text] "只改变布局；已有请求与队列继续运行。" bounds=307,788,915x20 id=590703433250802863

@@ -72,6 +72,7 @@ type App struct {
 	composer string
 	composerExpanded bool
 	composerFocus bool
+	readingFocus bool
 
 	// sidebarWidth and listSplit are the layout's remembered sizes.
 	sidebarWidth float32
@@ -289,6 +290,7 @@ func (a *App) showSessionList() {
 	if a.term != nil && a.term.original { a.closeTerminal() }
 	a.saveReading()
 	a.hasSel = false
+	a.readingFocus = false
 	a.refresh()
 }
 
@@ -313,6 +315,7 @@ func (a *App) open(k core.SessionKey) {
 		a.navigation.record(a.selected)
 	}
 	a.navigation.record(k)
+	a.readingFocus = false
 	a.selected = k
 	a.bookmarkID = ""
 	a.hasSel = true
@@ -602,7 +605,7 @@ func (a *App) connected(k core.SessionKey) bool {
 // There is no separate failed-send retry path that can overwrite a draft.
 func (a *App) send() {
 	text := a.composer
-	if strings.TrimSpace(text) == "" || !a.hasSel || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.groupManager != nil || a.bookmarkPanel != nil || a.localRecovery || a.drafts != nil || a.queues != nil ||
+	if a.readingFocus || strings.TrimSpace(text) == "" || !a.hasSel || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.groupManager != nil || a.bookmarkPanel != nil || a.localRecovery || a.drafts != nil || a.queues != nil ||
 		a.palette.open || a.newChat.open || a.confirm.open || a.screen != ScreenChat {
 		return
 	}
@@ -630,6 +633,9 @@ func (a *App) send() {
 
 // stopTurn interrupts the running turn.
 func (a *App) stopTurn() {
+	if a.readingFocus {
+		return
+	}
 	k, cl := a.selected, a.client
 	if !a.connected(k) {
 		a.toastErr(S("conn.offline"))

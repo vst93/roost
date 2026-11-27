@@ -1,0 +1,1 @@
+PASS Chinese 520x460 and wide focused reading; incoming clarify/approval reflected in summary without reveal; typed clarify answer preserved through hide/show, Enter/Ctrl+Enter while hidden sends nothing; cancellation decrements count; Tab/Enter restores reply area; find works; settings-guide disabled; list return exits focus.

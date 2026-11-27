@@ -1,0 +1,38 @@
+@e606 [button] "返回会话列表" actions=press,focus bounds=18,9.5,30x32 id=6420827271099258612
+@e530 [button] "上一个访问的会话" disabled bounds=58,9.5,30x32 id=16074429218683534157
+@e531 [button] "下一个访问的会话" disabled bounds=90,9.5,30x32 id=7203145708642031183
+@e607 [text] "TitleOnly notebook" bounds=130,5.5,151x19 id=9100535665244293277
+@e608 [text] "等你处理" bounds=147,27.5,43.175575256347656x17 id=11224567807315187671
+@e609 [text] "H · Same name" bounds=205.17556762695312,29,75.82442474365234x14 id=13023820625055882697
+@e610 [button] "搜索" actions=press,focus bounds=292,9.5,34x32 id=8222858998010917925
+@e611 [button] "新会话" actions=press,focus bounds=327,9.5,34x32 id=1790989904975936282
+@e612 [button] "原终端快照" actions=press,focus bounds=362,9.5,34x32 id=13072455345554417531
+@e613 [button] "本地阅读书签" actions=press,focus bounds=397,9.5,34x32 id=16496160003646174542
+@e614 [button] "管理本地分组" actions=press,focus bounds=432,9.5,34x32 id=4519628940992914186
+@e615 [button] "刷新" actions=press,focus bounds=467,9.5,34x32 id=11577856126811491186
+@e616 [list] key=transcript item=0/19 bounds=0,52,520x265 id=12659432506906326775
+  @e617 [listItem] "Needle needle NEEDLE — a user entry. 06:23 收藏消息 1" key="1" item=1/19 actions=scrollIntoView bounds=18,72,484x69 id=17060009500847164084
+    @e618 [text] "Needle needle NEEDLE — a user entry." actions=scrollIntoView bounds=230,82,257x21 id=11918806934581992895
+    @e619 [text] "06:23" actions=scrollIntoView bounds=435,122,29x14 id=7585854651955466475
+    @e620 [button] "收藏消息 1" actions=press,focus,scrollIntoView bounds=472,117,30x24 id=8704433899969293572
+  @e621 [listItem] "06:33 收藏消息 2 needle, 中文 ÉCOLE — an assistant entry." key="2" item=2/19 actions=scrollIntoView bounds=18,141,484x77.48999786376953 id=4033533648069881303
+    @e622 [text] "06:33" actions=scrollIntoView bounds=18,170,29x14 id=1719208673218018174
+    @e623 [button] "收藏消息 2" actions=press,focus,scrollIntoView bounds=472,165,30x24 id=13311144120373674597
+    @e624 [text] "needle, 中文 ÉCOLE — an assistant entry." actions=scrollIntoView bounds=18,195,484x23.489999771118164 id=1246711223220392433
+  @e625 [listItem] "06:43 思考" key="3-r" item=3/19 actions=scrollIntoView bounds=18,218.489990234375,484x74 id=7388858022389660476
+    @e626 [text] "06:43" actions=scrollIntoView bounds=18,242.489990234375,30x14 id=6887741227637141143
+    @e627 [button] "思考" actions=press,focus,scrollIntoView bounds=18,262.489990234375,484x30 id=17170677654828946087
+  @e628 [listItem] "收藏消息 3 Reasoned summary, no query here." key="3" item=4/19 actions=scrollIntoView bounds=18,292.489990234375,484x63.48999786376953 id=3982280363667436880
+    @e629 [button] "收藏消息 3" actions=press,focus,scrollIntoView bounds=472,302.489990234375,30x24 id=10135750030979776633
+    @e630 [text] "Reasoned summary, no query here." offscreen actions=scrollIntoView bounds=18,332.489990234375,484x23.489999771118164 id=7841379923135512928
+  @e631 [listItem] "06:53 ReadFile  Needle tool result" key="4" offscreen item=5/19 actions=scrollIntoView bounds=18,355.97998046875,484x73 id=2115828141657102036
+    @e632 [text] "06:53" offscreen actions=scrollIntoView bounds=18,379.97998046875,29x14 id=4762854180038667352
+    @e633 [button] "ReadFile  Needle tool result" offscreen actions=press,focus,scrollIntoView bounds=18,399.97998046875,484x29 id=375744904974701319
+  @e634 [listItem] "07:03 NEEDLE notice" key="5" offscreen item=6/19 actions=scrollIntoView bounds=18,428.97998046875,484x59 id=1773034337213841821
+    @e635 [text] "07:03" offscreen actions=scrollIntoView bounds=18,452.97998046875,28x14 id=2670374258018495263
+    @e636 [text] "NEEDLE notice" offscreen actions=scrollIntoView bounds=18,472.97998046875,484x15 id=6535761691726701351
+@e681 [text] "回到最新" bounds=236,324,48x18 id=8447294398331049381
+@e704 [text] "专注阅读" bounds=18,373,391x17 id=8997738169914704682
+@e705 [button] "显示回复区" actions=press,focus bounds=417,366,85x31 id=10020392771000421635
+@e706 [text] "草稿已存本机 · 待回答：1 · 队列：1（结果未确认）" bounds=18,402,484x21 id=12399955021722482147
+@e707 [text] "只改变布局；已有请求与队列继续运行。" bounds=18,428,484x20 id=11595544159718286784

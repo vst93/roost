@@ -1,0 +1,17 @@
+{
+  "H": {
+    "GET /api/sessions": 170,
+    "POST /api/auth/ws-ticket": 4,
+    "GET /api/sessions/h-two/messages": 115,
+    "GET /api/ws": 4
+  },
+  "J": {
+    "GET /api/sessions": 172,
+    "POST /api/auth/ws-ticket": 4,
+    "GET /api/ws": 4,
+    "GET /api/sessions/h-one/messages": 44
+  },
+  "runtime_mutations": 0,
+  "ws_client_responses": 0,
+  "state": "Original three drafts, titles, pin, uncertain queue and paused/sending/wait retained. No layout flag or typed answer persisted."
+}

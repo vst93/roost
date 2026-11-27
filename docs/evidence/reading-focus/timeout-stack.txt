@@ -1,0 +1,64 @@
+=== RUN   TestReadingFocusSaveFailureAndStateIsolation
+panic: test timed out after 8s
+	running tests:
+		TestReadingFocusSaveFailureAndStateIsolation (8s)
+
+goroutine 19 [running]:
+testing.(*M).startAlarm.func1()
+	/home/tar/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/testing/testing.go:2961 +0x34a
+created by time.goFunc
+	/home/tar/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/time/sleep.go:182 +0x2d
+
+goroutine 1 [chan receive, locked to thread]:
+testing.(*T).Run(0x1d25c160248, {0xbb405e?, 0x1d25c001aa0?}, 0x12e1588)
+	/home/tar/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/testing/testing.go:2268 +0x4f2
+testing.runTests.func1(0x1d25c160248)
+	/home/tar/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/testing/testing.go:2744 +0x37
+testing.tRunner(0x1d25c160248, 0x1d25c001bc8)
+	/home/tar/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/testing/testing.go:2195 +0xea
+testing.runTests({0xb9de70, 0x16}, {0xbabfd8, 0x23}, 0x1d25bfd6318, {0x12facc8, 0x64, 0x64}, {0xc2ba9eff30bc110c, 0x1dcee08e8, ...})
+	/home/tar/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/testing/testing.go:2742 +0x510
+testing.(*M).Run(0x1d25c075540)
+	/home/tar/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/testing/testing.go:2602 +0x6af
+main.main()
+	_testmain.go:244 +0x9b
+
+goroutine 8 [chan receive]:
+github.com/egoist/mygo.await[...](0x1d25c258070?)
+	/home/tar/go/pkg/mod/github.com/egoist/mygo@v0.10.0/loop.go:123 +0x31
+github.com/egoist/mygo.(*Notification).ShowContext(0x1d25c25a000, {0x12deab0, 0x1391820})
+	/home/tar/go/pkg/mod/github.com/egoist/mygo@v0.10.0/modules.go:1265 +0x777
+github.com/egoist/mygo.(*Notification).Show(...)
+	/home/tar/go/pkg/mod/github.com/egoist/mygo@v0.10.0/modules.go:1198
+github.com/vst93/roost/internal/app.(*App).notify(0x1d25c0b4008, {{0xb87591, 0x3}, {0xbde3b0, 0x1}, {0xb89d1e, 0x6}, {0xb8d109, 0x8}, {0x0, ...}, ...})
+	/home/tar/workspace/roost/internal/app/system.go:228 +0x532
+github.com/vst93/roost/internal/app.(*App).applyNotice(0x1d25c0b4008, {{0xbde3b0, 0x1}, {0xb89d1e, 0x6}, {0x0, 0x0}, 0x0, 0x1d25c254000, {0x0, ...}, ...})
+	/home/tar/workspace/roost/internal/app/app.go:457 +0x6b2
+github.com/vst93/roost/internal/app.(*App).onNotice.func1()
+	/home/tar/workspace/roost/internal/app/app.go:416 +0x65
+github.com/vst93/roost/internal/app.(*App).update(0x48c86f?, 0x1d25c256000)
+	/home/tar/workspace/roost/internal/app/app.go:486 +0x111
+github.com/vst93/roost/internal/app.(*App).onNotice(...)
+	/home/tar/workspace/roost/internal/app/app.go:416
+github.com/vst93/roost/internal/client.(*Client).notify(0x1d25c0ac080, {{0xbde3b0, 0x1}, {0xb89d1e, 0x6}, {0x0, 0x0}, 0x0, 0x1d25c254000, {0x0, ...}, ...})
+	/home/tar/workspace/roost/internal/client/client.go:371 +0x13c
+github.com/vst93/roost/internal/client.(*Client).applyNotice(0x1d25c0ac080, {{0xbde3b0, 0x1}, {0xb89d1e, 0x6}, {0x0, 0x0}, 0x0, 0x1d25c254000, {0x0, ...}, ...}, ...)
+	/home/tar/workspace/roost/internal/client/client.go:344 +0xc25
+github.com/vst93/roost/internal/client.(*Client).Apply(...)
+	/home/tar/workspace/roost/internal/client/client.go:378
+github.com/vst93/roost/internal/app.TestReadingFocusSaveFailureAndStateIsolation(0x1d25c160488)
+	/home/tar/workspace/roost/internal/app/reading_focus_test.go:83 +0x7f5
+testing.tRunner(0x1d25c160488, 0x12e1588)
+	/home/tar/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1
+	/home/tar/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.27.3.linux-amd64/src/testing/testing.go:2260 +0x4d4
+
+goroutine 18 [select]:
+github.com/vst93/roost/internal/client.(*Client).pump(0x1d25c0ac080, {0x12dedf8, 0x1d25c0ba000}, 0x1d25c0be000)
+	/home/tar/workspace/roost/internal/client/client.go:201 +0x9f2
+github.com/vst93/roost/internal/client.(*Client).run(0x1d25c0ac080, {0x12dedf8, 0x1d25c0ba000}, 0x1d25c0be000)
+	/home/tar/workspace/roost/internal/client/client.go:127 +0x9d
+created by github.com/vst93/roost/internal/client.(*Client).Add in goroutine 8
+	/home/tar/workspace/roost/internal/client/client.go:115 +0x4f1
+FAIL	github.com/vst93/roost/internal/app	8.022s
+FAIL

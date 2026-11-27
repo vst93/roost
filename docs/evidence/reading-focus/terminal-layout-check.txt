@@ -1,0 +1,1 @@
+PASS while focused in wide layout, unsupported original terminal panel can open without shell/read; Show reply area still exits focus. Entering focus while terminal visible is blocked; Escape closes terminal, then focus works.

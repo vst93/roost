@@ -1,0 +1,11 @@
+@e449 [dialog] "Shortcuts and navigation" bounds=16,16,488x428 id=17147749161276578543
+  @e450 [text] "Shortcuts and navigation" bounds=33,39.5,382x19 id=9698739098728853814
+  @e451 [button] "Done" actions=press,focus bounds=423,33,64x32 id=2577946336831123291
+  @e452 [textField] "Filter actions or keys" value="Reading focus" placeholder="Filter actions or keys" key=shortcut-filter focused selection=13,13 actions=focus,setValue bounds=33,75,454x32 id=6962175818136443323
+  @e453 [text] "Keys depend on focus. Open buttons navigate only; typing here never sends or runs a command. Existing connections and requests continue." bounds=33,117,454x28 id=9114424802704503400
+  @e454 [scroll] key=shortcut-reference bounds=33,155,454x272 id=13466651251604995838
+    @e455 [text] "Reading and search" actions=scrollIntoView bounds=33,155,454x26 id=8403660585557767494
+    @e499 [text] "Reading focus" actions=scrollIntoView bounds=33,195,88x17 id=9172854963156284952
+    @e500 [text] "Ctrl+Shift+L" actions=scrollIntoView bounds=129,196,68x15 id=11841803844120264014
+    @e501 [text] "Save the draft, then hide the reply and pending-action area for more reading space. Existing requests and queues continue. Toggle again or Escape to return; switching conversation resets the layout." actions=scrollIntoView bounds=33,217,382x45 id=834254865702643469
+    @e502 [button] "Open: Reading focus" actions=press,focus,scrollIntoView bounds=425,195,62x29 id=5025833353145361379
