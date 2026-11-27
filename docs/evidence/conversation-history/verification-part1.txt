@@ -1,0 +1,1 @@
+PASS source-isolated back/forward; consecutive visit dedupe/new branch; failed-save cursor/draft retention; modal guards; wide/narrow/minimum header and sidebar navigation; late search response no navigation; unavailable exact target retains cursor with explanation, reappearance no jump until new click; drafts/uncertain queue intact; zero write RPC

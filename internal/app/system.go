@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"runtime"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -36,6 +37,8 @@ func (a *App) Menu() *mygo.Menu {
 			{Role: mygo.RoleSelectAll},
 		}},
 		{Label: "View", Submenu: []*mygo.MenuItem{
+			{Label: S("nav.back"), Click: click(func() { a.navigateConversation(-1) })},
+			{Label: S("nav.forward"), Click: click(func() { a.navigateConversation(1) })},
 			{Label: i18n.S("palette.title"), Accelerator: "CmdOrCtrl+K", Click: click(a.openPalette)},
 			{Label: i18n.S("header.search"), Accelerator: "CmdOrCtrl+F", Click: click(func() {
 				a.openFind()
@@ -90,6 +93,16 @@ func (a *App) shortcuts(c *ui.Context) {
 	if a.queues != nil {
 		if c.Shortcut(0, ui.KeyEscape) { a.closeQueues() }
 		return
+	}
+	if !a.navigationBlocked() {
+		if (runtime.GOOS != "darwin" && c.Shortcut(ui.Alt, ui.KeyLeft)) || c.Shortcut(ui.Cmd, ui.KeyBracketLeft) {
+			a.navigateConversation(-1)
+			return
+		}
+		if (runtime.GOOS != "darwin" && c.Shortcut(ui.Alt, ui.KeyRight)) || c.Shortcut(ui.Cmd, ui.KeyBracketRight) {
+			a.navigateConversation(1)
+			return
+		}
 	}
 	if !a.palette.open && !a.newChat.open && !a.confirm.open && a.screen == ScreenChat &&
 		(c.Shortcut(ui.Cmd|ui.Shift, ui.KeyO) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyO)) {

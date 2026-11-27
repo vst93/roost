@@ -74,6 +74,7 @@ type App struct {
 	// sidebarWidth and listSplit are the layout's remembered sizes.
 	sidebarWidth float32
 	sidebarNav   sidebarState
+	navigation conversationTrail
 
 	// list keeps the transcript's place, by event id, and sidebarList the
 	// sidebar's. They belong to the app rather than the elements, whose local
@@ -283,6 +284,7 @@ func (a *App) selectFirst() bool {
 func (a *App) showSessionList() {
 	if !a.persistDraft() { a.toastErr(S("composer.switchBlocked")); return }
 	if a.term != nil && a.term.original { a.closeTerminal() }
+	a.saveReading()
 	a.hasSel = false
 	a.refresh()
 }
@@ -302,6 +304,10 @@ func (a *App) open(k core.SessionKey) {
 		a.closeTerminal()
 	}
 	a.saveReading()
+	if len(a.navigation.keys) == 0 {
+		a.navigation.record(a.selected)
+	}
+	a.navigation.record(k)
 	a.selected = k
 	a.bookmarkID = ""
 	a.hasSel = true

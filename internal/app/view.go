@@ -188,6 +188,9 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 				AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "roost").FontSize(14).Bold().TextColor(a.pal.Text)
 				ui.Spacer(c)
+				if !a.hasSel {
+					a.conversationNavigation(c)
+				}
 				if a.anyAsk() > 0 {
 					ui.Badge(c, fmt.Sprint(a.anyAsk())).Background(a.pal.Blocked).TextColor(a.pal.Bg)
 				}
@@ -618,6 +621,9 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 					a.showSessionList()
 				}
 			}
+			if a.hasSel {
+				a.conversationNavigation(c)
+			}
 			if ok {
 				// The title column takes whatever room is left and the action
 				// cluster keeps its own width, so a long title shortens with an
@@ -636,6 +642,9 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 					if meta == "" {
 						meta = view.SourceLabel(a.sourceOf(s.Source))
 					}
+					// History can revisit identical session titles from different
+					// sources. Keep that identity visible even without the sidebar.
+					meta = string(s.Source) + " · " + meta
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 						a.headerStatus(c, s)
 						ui.Text(c, meta).FontSize(11).TextColor(a.pal.Text3).MaxLines(1)

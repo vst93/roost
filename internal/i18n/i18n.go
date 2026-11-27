@@ -84,6 +84,9 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"nav.back": "Previous conversation",
+	"nav.forward": "Next visited conversation",
+	"nav.unavailable": "The exact conversation %s is not currently listed. Navigation stayed here; no replacement was created.",
 	"queues.copyFailed": "Could not copy the queued message. Select its text and copy manually.",
 	"queues.title": "Local queues",
 	"queues.short": "Queues",
@@ -604,6 +607,9 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"nav.back": "上一个访问的会话",
+	"nav.forward": "下一个访问的会话",
+	"nav.unavailable": "会话 %s 当前不在列表中。已留在原处，不会创建替代会话。",
 	"queues.copyFailed": "无法复制排队消息，可选中正文手动复制。",
 	"queues.title": "本地队列",
 	"queues.short": "队列",

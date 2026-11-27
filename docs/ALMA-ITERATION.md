@@ -506,3 +506,21 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
   Take it back脚本Label猜错和一次restart socket尚未监听均修正观察，不冒充产品错误或真实服务兼容。
 - 限制：非投递回执日志/批量恢复/跨设备同步，不保证取消、恰好一次或来源ID租约。
   未测全历史套件、真实服务、多平台、剪贴板拒绝注入或超大本地消息列表性能。
+
+## 持续批次 11：会话访问后退/前进
+
+- 新`conversationTrail`只保留本窗口最多64个来源+会话key；连续重复选择不加步，后退后新访问截断forward分支，
+  后退/前进自身不重复append。所有成功`open`入口（sidebar、搜索、待处理、草稿/队列打开等）自然参与，
+  不保存搜索结果/单条消息级历史，不写runtime时间或新活动记录。
+- 标题栏←/→、窄窗列表顶栏和View菜单可操作；Linux/Windows Alt+左右，macOS Cmd+方括号，
+  不拦截macOS Option+左右编辑。模态/设置中不可穿透导航。标题元信息新增sourceID前缀，同名来源在窄窗也可辨别。
+- 使用既有`open`草稿落盘与loadSeq保护：保存失败不移动目标、cursor或分支；缺失目标说明并留在原处，
+  不跳过/同名替代/重连/新建，不安装迟到跳转。重现后必须再次点击。只在client快照可找到目标时导航，
+  不冒充runtime身份租约。侧栏筛选保持，已打开辅助shell仅隐藏不终止。
+- 窄窗返回列表前补存阅读位置，避免hasSel=false后遗漏保存；复用既有ScrollID/Follow恢复，不承诺每次访问的精确像素位置。
+  实际观察首行ID1及中间ID7返回可见，搜索H/10的延迟读取不会在返回J后重跳，跨组待处理也能返回。
+- 隔离H/J同名同ID、T临时消失重现、草稿落盘失败、branch/dedupe、模态守卫、重启清window trail、
+  宽窄中文与键盘通过；所有草稿和unknown queue保留，fixture只有GET/WS-ticket/agent.list/read，零写操作。
+  脚本标签/虚拟列表/已分支后期望目标误判均记录与修正。证据`docs/evidence/conversation-history/`，截图已查看。
+- 定向app相关测试、build/diff通过，EN/ZH各459键；验证进程清理。
+  限制：访问栈只在窗口内，当前只实测Linux键盘；其他平台/真实runtime/完整旧测试未覆盖，未扩大书签ID保证。

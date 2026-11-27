@@ -130,3 +130,10 @@ Focused checks: `go test ./internal/app -run '^TestQueueOverview'` plus touched
 Draft/Local/Composer checks. Two explicitly triggered rejected `agent.prompt`
 requests against the private TUI fixture exercise pause during in-flight sends;
 all other activity stays read-only/WS-ticket. Pausing is not cancellation.
+
+Conversation back/forward: `docs/evidence/conversation-history/` records
+window-only navigation, same-ID cross-source binding, unsaved-draft failure,
+missing target reappearance, slow search return and reading-row preservation.
+Focused checks: `go test ./internal/app -run '^TestConversation'`, with touched
+composer/local/draft/queue-overview regression checks. The Linux keyboard path
+was exercised; macOS Cmd-brackets remains implementation-only evidence.
