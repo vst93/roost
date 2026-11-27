@@ -89,6 +89,9 @@ func Sidebar(sessions []core.Session, state StateOf) []Group {
 	for _, s := range sessions {
 		r := row(s, state)
 		b := core.BucketOf(s.Status)
+		if r.Pending > 0 || r.Failed {
+			b = core.BucketNeedsYou
+		}
 		groups[int(b)].Rows = append(groups[int(b)].Rows, r)
 	}
 	for i := range groups {
@@ -96,6 +99,16 @@ func Sidebar(sessions []core.Session, state StateOf) []Group {
 		sort.SliceStable(rows, func(a, b int) bool {
 			if rows[a].Pending != rows[b].Pending {
 				return rows[a].Pending > rows[b].Pending
+			}
+			if rows[a].Failed != rows[b].Failed {
+				return rows[a].Failed
+			}
+			if rows[a].Session.Updated.Equal(rows[b].Session.Updated) {
+				x, y := rows[a].Session, rows[b].Session
+				if x.Source != y.Source {
+					return x.Source < y.Source
+				}
+				return x.ID < y.ID
 			}
 			return rows[a].Session.Updated.After(rows[b].Session.Updated)
 		})
@@ -130,6 +143,7 @@ func row(s core.Session, state StateOf) Row {
 		r.Draft = strings.TrimSpace(st.Draft) != ""
 		r.Queued = st.Queued
 		r.Failed = st.Failed
+		r.Unread = st.Unread
 	}
 	return r
 }
@@ -137,7 +151,7 @@ func row(s core.Session, state StateOf) Row {
 // Title is a row's first line. A session without a title says what it is
 // instead of showing a blank line.
 func Title(s core.Session) string {
-	t := strings.TrimSpace(s.Title)
+	t := strings.Join(strings.Fields(s.Title), " ")
 	if t == "" {
 		return i18n.S("session.untitled")
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"runtime"
 	"strings"
 	"time"
@@ -160,8 +161,13 @@ func (a *App) chatArea(c *ui.Context) {
 
 // sidebar draws the three sections and the footer.
 func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
-	ui.Column(c).Width(a.sidebarWidth).FillHeight().
-		Background(a.pal.Panel).
+	pane := ui.Column(c).FillHeight()
+	if wide(c) {
+		pane.Width(a.sidebarWidth)
+	} else {
+		pane.FillWidth()
+	}
+	pane.Background(a.pal.Panel).
 		Padding(0, 0, 0, 0).
 		Children(func() {
 			// The traffic lights sit over the sidebar's top on macOS, so its
@@ -170,15 +176,35 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 			if top < 10 {
 				top = 10
 			}
-			ui.Row(c).Height(top + 44).Padding(top, 12, 0, 12).DragWindow().
+			ui.Row(c).Height(top+44).Padding(top, 12, 0, 12).DragWindow().
 				AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "roost").FontSize(14).Bold().TextColor(a.pal.Text)
-					ui.Spacer(c)
-					if a.anyAsk() > 0 {
-						ui.Badge(c, fmt.Sprint(a.anyAsk())).Background(a.pal.Blocked).TextColor(a.pal.Bg)
+				ui.Text(c, "roost").FontSize(14).Bold().TextColor(a.pal.Text)
+				ui.Spacer(c)
+				if a.anyAsk() > 0 {
+					ui.Badge(c, fmt.Sprint(a.anyAsk())).Background(a.pal.Blocked).TextColor(a.pal.Bg)
+				}
+			})
+			ui.Row(c).Padding(6, 12, 8, 12).Gap(6).Children(func() {
+				if ui.Button(c, S("header.search")).Grow(1).Clicked() {
+					a.openPalette()
+				}
+				if len(a.client.Creatable()) > 0 {
+					if ui.Button(c, "+").Label(S("header.new")).Width(32).Clicked() {
+						a.openNewChat()
 					}
-				})
+				}
+			})
 			items := a.sidebarItems()
+			a.sidebarList.Key = func(i int) any {
+				if i >= len(items) {
+					return i
+				}
+				if items[i].header {
+					return items[i].group.Bucket
+				}
+				return items[i].row.Session.Key()
+			}
+			a.sidebarList.KeepOffset = true
 			// The state is the app's, not the element's: mygo dev writes an
 			// element's local state down as JSON and reads it back on a restart,
 			// and a ListState does not survive them (its measured heights are a
@@ -238,50 +264,68 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem) {
 
 // sessionRow is one session: title, metadata, status dot, and the local hints.
 func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
-	sel := a.hasSel && a.selected == row.Session.Key()
+	s := row.Session
+	sel := a.hasSel && a.selected == s.Key()
 	bg := a.pal.Panel
-	if r.Hovered() && !sel {
+	if r.Hovered() {
 		bg = a.pal.Hover
 	}
 	if sel {
 		bg = a.pal.Selected
 	}
-	ui.Row(c).Padding(0).Gap(0).Children(func() {
-		// The accent bar occupies its width in every state, so choosing a row
-		// never shifts its text by two points.
-		barColor := a.pal.Panel
-		if sel {
-			barColor = a.pal.Text
-		}
-		ui.Box(c).Width(2).FillHeight().Background(barColor)
-		ui.Column(c).Grow(1).Padding(9, 12, 9, 10).Gap(3).Background(bg).
-			Radius(0).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, row.Title).FontSize(13.5).TextColor(a.pal.Text).
-						MaxWidth(a.sidebarWidth - 70)
-					ui.Spacer(c)
-					a.statusDot(c, row)
-				})
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, row.Meta).FontSize(11).TextColor(a.pal.Text3)
-					if row.Draft {
-						ui.Text(c, "✎").FontSize(11).TextColor(a.pal.Text2)
-					}
-					if row.Queued > 0 {
-						ui.Text(c, fmt.Sprintf("⇢%d", row.Queued)).FontSize(11).TextColor(a.pal.Working)
-					}
-					if row.Failed {
-						ui.Text(c, "!").FontSize(11).Bold().TextColor(a.pal.Blocked)
-					}
-					if row.Unread > 0 {
-						ui.Text(c, fmt.Sprintf("%d", row.Unread)).FontSize(10).Bold().
-							TextColor(a.pal.Bg).Background(a.pal.Text).
-							Padding(1, 5).Radius(999)
-					}
-				})
+	ui.Column(c).Padding(3, 8).Children(func() {
+		e := ui.Column(c).Padding(9, 10).Gap(5).Radius(8).Background(bg).
+			Focusable().Role(ui.RoleButton).Label(row.Title)
+		e.Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				title := ui.Text(c, row.Title).FontSize(13).TextColor(a.pal.Text).Grow(1).MaxLines(1)
+				if sel || row.Unread > 0 {
+					title.Bold()
+				}
+				ui.Text(c, view.Ago(s.Updated, time.Now())).FontSize(10).TextColor(a.pal.Text3)
 			})
-	}).OnClick(func() { a.open(row.Session.Key()) }).
-		ContextMenu(func(m *ui.Menu) { a.sessionMenu(m, row.Session) })
+			var meta []string
+			if len(a.client.Conns()) > 1 {
+				meta = append(meta, view.SourceLabel(a.sourceOf(s.Source)))
+			}
+			if s.Cwd != "" {
+				meta = append(meta, path.Base(strings.ReplaceAll(s.Cwd, "\\", "/")))
+			}
+			if s.Agent != "" {
+				meta = append(meta, s.Agent)
+			}
+			if !s.Writable {
+				meta = append(meta, S("settings.readonly"))
+			}
+			caption := strings.Join(meta, " · ")
+			if row.Draft {
+				caption = S("sidebar.draft") + " · " + strings.Join(strings.Fields(a.local.Get(s.Key()).Draft), " ")
+			}
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, caption).FontSize(11).TextColor(a.pal.Text3).Grow(1).MaxLines(1)
+				if conn, ok := a.client.Conn(s.Source); ok && conn.State != client.StateConnected {
+					label := S("conn.offline")
+					if conn.State == client.StateConnecting {
+						label = S("conn.connecting")
+					}
+					ui.Text(c, label).FontSize(10).TextColor(a.pal.Text3)
+				} else if row.Pending > 0 || row.Status == core.StatusWorking || row.Status == core.StatusBlocked {
+					a.statusDot(c, row)
+				}
+				if row.Failed {
+					ui.Text(c, S("sidebar.failed")).FontSize(10).TextColor(a.pal.Blocked)
+				}
+				if row.Queued > 0 {
+					ui.Text(c, fmt.Sprintf("⇢%d", row.Queued)).FontSize(10).TextColor(a.pal.Working)
+				}
+				if row.Unread > 0 {
+					ui.Text(c, fmt.Sprint(row.Unread)).FontSize(10).Bold().
+						TextColor(a.pal.Bg).Background(a.pal.Text).Padding(1, 5).Radius(999)
+				}
+			})
+		})
+		e.OnClick(func() { a.open(s.Key()) }).ContextMenu(func(m *ui.Menu) { a.sessionMenu(m, s) })
+	})
 }
 
 // sessionMenu is what a right-click on a row offers: the actions that belong to
@@ -441,7 +485,7 @@ func (a *App) sidebarFooter(c *ui.Context) {
 	ui.Column(c).Padding(8, 10, 10, 10).Gap(2).Children(func() {
 		ui.Box(c).Height(1).Background(a.pal.Hairline).Margin(0, 0, 6, 0)
 		row := func(label string, fn func()) {
-			e := ui.Row(c).Padding(6, 8).Radius(6).Gap(8).AlignItems(ui.Center)
+			e := ui.Row(c).Padding(6, 8).Radius(6).Gap(8).AlignItems(ui.Center).Focusable().Role(ui.RoleButton).Label(label)
 			if e.Hovered() {
 				e.Background(a.pal.Hover)
 			}

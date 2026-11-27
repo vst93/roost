@@ -631,6 +631,11 @@ func (a *App) answerAsk(ask core.Ask, choice string, answers map[string]string, 
 // sortedSessions is the merged list in the order the sidebar shows.
 func (a *App) groups() []view.Group {
 	sessions := a.client.Sessions()
+	for i := range sessions {
+		if conn, ok := a.client.Conn(sessions[i].Source); ok && conn.State != client.StateConnected {
+			sessions[i].Status = core.StatusUnknown
+		}
+	}
 	return view.Sidebar(sessions, a.localOf)
 }
 

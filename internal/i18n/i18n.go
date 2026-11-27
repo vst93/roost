@@ -87,7 +87,9 @@ var en = map[string]string{
 	// Sections
 	"bucket.needsYou": "Needs you",
 	"bucket.working":  "Working",
-	"bucket.done":     "Done",
+	"bucket.done":     "Recent",
+	"sidebar.draft": "Draft",
+	"sidebar.failed": "Not sent",
 
 	// Sessions
 	"session.untitled":     "Untitled session",
@@ -302,7 +304,9 @@ var en = map[string]string{
 var zh = map[string]string{
 	"bucket.needsYou": "等你处理",
 	"bucket.working":  "进行中",
-	"bucket.done":     "已完成",
+	"bucket.done":     "最近会话",
+	"sidebar.draft": "草稿",
+	"sidebar.failed": "未发送",
 
 	"session.untitled":     "未命名会话",
 	"session.messages":     "%d 条",

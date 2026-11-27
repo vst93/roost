@@ -555,6 +555,10 @@ func (c *Client) Refresh(ctx context.Context, id core.SourceID) error {
 	for i := range sessions {
 		sessions[i].Source = id
 		sessions[i].Writable = conn.Caps.Has(core.CapSend)
+		if pending := c.pendingForLocked(id, sessions[i].ID); pending > 0 {
+			sessions[i].Pending = pending
+			sessions[i].Status = core.StatusBlocked
+		}
 	}
 	c.mergeLocked(id, sessions)
 	c.mu.Unlock()
