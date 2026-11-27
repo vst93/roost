@@ -34,6 +34,18 @@ type World struct {
 	emit   func(core.Notice)
 }
 
+// Retitle renames a session. It is for tests that need a title long enough to
+// compete with the header's action cluster for room; it changes no behaviour.
+func (w *World) Retitle(id, title string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for i := range w.sessions {
+		if w.sessions[i].ID == id {
+			w.sessions[i].Title = title
+		}
+	}
+}
+
 // New builds the demo world: a few sessions in every status, one of them with
 // a tool call and a long body, one waiting on an approval.
 func New() *World {

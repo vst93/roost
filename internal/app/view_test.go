@@ -16,7 +16,7 @@ import (
 
 // newTest builds an app over a fake source, with no window: the view runs in the
 // tester, which clicks and types as a person would.
-func newTest(t *testing.T) *App {
+func newTest(t *testing.T, tweaks ...func(*fake.World)) *App {
 	t.Helper()
 	i18n.Set(i18n.EN)
 	dir := t.TempDir()
@@ -42,6 +42,9 @@ func newTest(t *testing.T) *App {
 		func(src core.Source) (adapter.Adapter, error) {
 			w := fake.New()
 			w.SetSource(src.ID)
+			for _, tweak := range tweaks {
+				tweak(w)
+			}
 			return w, nil
 		})
 	return a

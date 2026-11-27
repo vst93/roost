@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/adapter/fake"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
 )
@@ -51,9 +52,18 @@ func TestShots(t *testing.T) {
 		{"empty-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
 		{"error-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
 		{"loading-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		// A title far longer than any real one, at the width where the header
+		// has least room: the buttons must stay whole.
+		{"header-long-narrow", 640, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
 	}
 	for _, c := range cases {
-		a := newTest(t)
+		var tweaks []func(*fake.World)
+		if c.name == "header-long-narrow" {
+			tweaks = append(tweaks, func(w *fake.World) {
+				w.Retitle("s1", "Fix the flaky upload test that fails about one run in five on CI only")
+			})
+		}
+		a := newTest(t, tweaks...)
 		i18n.Set(c.lang)
 		a.pal = Dark()
 		if !c.dark {

@@ -414,22 +414,32 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 				}
 			}
 			if ok {
-				ui.Column(c).Gap(2).Children(func() {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, view.Title(s)).FontSize(15).Bold().TextColor(a.pal.Text).
-							MaxWidth(460)
-						a.headerStatus(c, s)
-					})
+				// The title column takes whatever room is left and the action
+				// cluster keeps its own width, so a long title shortens with an
+				// ellipsis instead of pushing the buttons off the edge. Before
+				// this the title had a fixed 460-point cap and no claim on the
+				// row, so at 640 it and the buttons fought for the same space.
+				// Title on its own line, status and path under it. Beside the
+				// title the status pill had to fight it for room and lost its
+				// own label to an ellipsis ("need…"); on the second line it
+				// always has the space it needs, and the title can shorten
+				// freely.
+				ui.Column(c).Gap(2).Grow(1).Children(func() {
+					ui.Text(c, view.Title(s)).FontSize(15).Bold().TextColor(a.pal.Text).
+						MaxLines(1)
 					meta := s.Cwd
 					if meta == "" {
 						meta = view.SourceLabel(a.sourceOf(s.Source))
 					}
-					ui.Text(c, meta).FontSize(11).TextColor(a.pal.Text3).MaxWidth(460)
+					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+						a.headerStatus(c, s)
+						ui.Text(c, meta).FontSize(11).TextColor(a.pal.Text3).MaxLines(1)
+					})
 				})
 			} else {
 				ui.Text(c, S("session.noneSelected")).FontSize(15).Bold().TextColor(a.pal.Text)
+				ui.Spacer(c)
 			}
-			ui.Spacer(c)
 			if ok {
 				caps := a.capsOf(a.selected)
 				if !caps.Has(core.CapSend) {
@@ -486,10 +496,13 @@ func (a *App) headerStatus(c *ui.Context, s core.Session) {
 	default:
 		return
 	}
+	// One line, never wrapped: a status pill that broke "needs you" across two
+	// lines grew the header taller than its own height and pushed the path
+	// underneath out of sight.
 	ui.Row(c).Gap(5).AlignItems(ui.Center).Padding(1, 7).Radius(999).
 		Background(col.Alpha(0.10)).Children(func() {
 			ui.Box(c).Size(5, 5).Radius(3).Background(col)
-			ui.Text(c, label).FontSize(10.5).TextColor(col)
+			ui.Text(c, label).FontSize(10.5).TextColor(col).MaxLines(1)
 		})
 }
 
@@ -609,12 +622,26 @@ func (a *App) jumpToMatch() {
 	}
 }
 
-// eventRow draws one transcript event: a bubble for the person, Markdown for
-// the agent, one folded line for a tool call.
 // readingWidth is how wide the transcript's prose column is. Codex's is about
 // this: wide enough for a code block, narrow enough to read without turning the
 // head.
 const readingWidth = 720
+
+// transcriptPad is the gutter the prose keeps from the window edge when the
+// window is narrower than the reading column.
+const transcriptPad = 18
+
+// proseWidth is the reading column's actual width in this frame: the column,
+// unless the window is narrower than that, in which case the window minus its
+// gutters. A fixed 720 overflowed a 640-point window and cut every line off at
+// the right edge, which is what the narrow screenshot showed.
+func proseWidth(c *ui.Context) float32 {
+	w, _ := c.Size()
+	if avail := w - 2*transcriptPad; avail < readingWidth {
+		return avail
+	}
+	return readingWidth
+}
 
 // prevEvent is the event before i, or an empty one at the start.
 func prevEvent(evs []core.Event, i int) core.Event {
@@ -649,12 +676,15 @@ func side(e core.Event) core.Role {
 	return core.RoleAssistant
 }
 
+// eventRow draws one transcript event: a bubble for the person, Markdown for
+// the agent, one folded line for a tool call.
 func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
+	w := proseWidth(c)
 	grouped := sameRun(prev, e)
 	if view.IsBubble(e) {
 		// A column, not a bare row: the clock belongs under the bubble, and a
 		// row put it beside the bubble's right edge, on the same line.
-		ui.Column(c).Width(readingWidth).Gap(4).Children(func() {
+		ui.Column(c).Width(w).Gap(4).Children(func() {
 			ui.Row(c).Justify(ui.End).Children(func() {
 				ui.Column(c).MaxWidth(560).Padding(10, 15).Radius(16).
 					Background(a.pal.Bubble).Children(func() {
@@ -668,7 +698,7 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 		})
 		return
 	}
-	ui.Column(c).Width(readingWidth).Gap(6).Children(func() {
+	ui.Column(c).Width(w).Gap(6).Children(func() {
 		// The clock opens a run, so it is drawn before what it times.
 		if !grouped {
 			a.eventTime(c, e)
