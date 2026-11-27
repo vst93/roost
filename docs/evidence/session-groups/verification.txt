@@ -1,0 +1,6 @@
+PASS: multiple membership, source isolation, rename, duplicate rejection and restart verified in native window.
+PASS: disk-failed membership/rename left original state; modal keyboard Enter did not fall through to send.
+PASS: 14 groups at 520x460: last membership and bounded filter popup scroll into view; last filter selects only H/h-one.
+PASS: deletion cancel and confirm affect only intended group; selected filter resets, Later memberships retained.
+PASS: wide/narrow/minimum controls; all seeded drafts, pin, paused/uncertain queue unchanged; zero write RPC.
+Scope: isolated Linux fixtures/native window. No runtime or conversation mutation, real-service compatibility not claimed.

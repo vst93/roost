@@ -39,6 +39,7 @@ func (a *App) View(c *ui.Context) {
 	a.paletteView(c)
 	a.newChatView(c)
 	a.queueDetailView(c)
+	a.groupManagerView(c)
 }
 
 // narrowWidth is where the sidebar stops fitting beside the transcript.
@@ -210,7 +211,7 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 			// and a ListState does not survive them (its measured heights are a
 			// slice of the framework's own pointers, which are left out), so the
 			// list came back half-written and panicked in the first frame.
-			ui.List(c, &a.sidebarList, len(items)).Grow(1).Rows(func(r ui.ListRow) {
+			ui.List(c.Key("session-sidebar"), &a.sidebarList, len(items)).Grow(1).Rows(func(r ui.ListRow) {
 				// One row per section header, then its sessions, so a single
 				// virtual list holds the whole sidebar.
 				a.sidebarRow(c, r, items)
@@ -298,7 +299,7 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
 	}
 	ui.Column(c).Padding(3, 8).Children(func() {
 		e := ui.Column(c).Padding(9, 10).Gap(5).Radius(8).Background(bg).
-			Focusable().Role(ui.RoleButton).Label(row.Title)
+			Focusable().Role(ui.RoleButton).Label(row.Title+" · "+a.sourceName(s.Source)+" · "+string(s.Source)+" / "+s.ID)
 		e.Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				title := ui.Text(c, row.Title).FontSize(13).TextColor(a.pal.Text).Grow(1).MaxLines(1)
@@ -307,10 +308,12 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
 				}
 				ui.Text(c, view.Ago(s.Updated, time.Now())).FontSize(10).TextColor(a.pal.Text3)
 			})
-			var meta []string
 			if len(a.client.Conns()) > 1 {
-				meta = append(meta, view.SourceLabel(a.sourceOf(s.Source)))
+				source := a.sourceOf(s.Source)
+				ui.Text(c, string(s.Source)+" · "+sourceSection(a.settings.Get(), source).title()+" · "+view.SourceLabel(source)).
+					FontSize(10.5).TextColor(a.pal.Text3).MaxLines(1)
 			}
+			var meta []string
 			if s.Cwd != "" {
 				meta = append(meta, path.Base(strings.ReplaceAll(s.Cwd, "\\", "/")))
 			}
@@ -325,6 +328,9 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
 				caption = S("sidebar.draft") + " · " + strings.Join(strings.Fields(a.local.Get(s.Key()).Draft), " ")
 			}
 			if row.Pinned { caption = S("sidebar.pinned") + " · " + caption }
+			if names := groupNames(a.localGroups().All(), s.Key()); names != "" {
+				ui.Text(c, names).FontSize(10.5).TextColor(a.pal.Text2).MaxLines(1)
+			}
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, caption).FontSize(11).TextColor(a.pal.Text3).Grow(1).MaxLines(1)
 				if conn, ok := a.client.Conn(s.Source); ok && conn.State != client.StateConnected {
@@ -355,6 +361,7 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
 // sessionMenu is what a right-click on a row offers: the actions that belong to
 // a session rather than to the window.
 func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
+	if m.Item(S("groups.assign")).Chosen() { a.openGroupManager(s.Key()) }
 	pinLabel := S("sidebar.pin")
 	if a.local.Get(s.Key()).Pinned { pinLabel = S("sidebar.unpin") }
 	if m.Item(pinLabel).Chosen() { a.togglePinned(s.Key()) }
@@ -655,6 +662,9 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 							if ui.Button(c, label).Label(S("action.terminal")).Width(34).Clicked() {
 								a.openTerminal()
 							}
+						}
+						if ui.Button(c, "#").Label(S("groups.manageLabel")).Width(34).Clicked() {
+							a.openGroupManager(s.Key())
 						}
 						if ui.Button(c, "⟳").Label(S("header.refresh")).Width(34).Clicked() {
 							a.refreshSource(a.selected.Source)

@@ -35,6 +35,8 @@ type App struct {
 
 	settings  *store.File
 	local     *store.Local
+	organization *store.Groups
+	groupManager *groupManagerState
 	client    *client.Client
 	discovery discoveryState
 	settingsSection settingsSection
@@ -270,6 +272,7 @@ func (a *App) selectFirst() bool {
 
 // open switches to a session and reads its transcript.
 func (a *App) open(k core.SessionKey) {
+	a.groupManager = nil
 	if a.hasSel && a.selected == k {
 		return
 	}
@@ -566,7 +569,7 @@ func (a *App) connected(k core.SessionKey) bool {
 // There is no separate failed-send retry path that can overwrite a draft.
 func (a *App) send() {
 	text := strings.TrimSpace(a.composer)
-	if text == "" || !a.hasSel || a.queueDetail != nil {
+	if text == "" || !a.hasSel || a.queueDetail != nil || a.groupManager != nil {
 		return
 	}
 	k := a.selected

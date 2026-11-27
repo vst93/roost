@@ -18,6 +18,8 @@ type sidebarState struct {
 	query     string
 	filter    int
 	drafts    bool
+	group     string
+	expandedFilters bool
 	collapsed map[core.Bucket]bool
 }
 
@@ -30,11 +32,13 @@ const (
 
 func (a *App) filteredGroups() []view.Group {
 	groups := a.groups()
+	localGroups := a.localGroups().All()
 	query := strings.ToLower(strings.TrimSpace(a.sidebarNav.query))
 	for i := range groups {
 		kept := groups[i].Rows[:0]
 		for _, row := range groups[i].Rows {
 			s := row.Session
+			if !groupMatches(localGroups, a.sidebarNav.group, s.Key()) { continue }
 			if a.sidebarNav.drafts && !row.Draft {
 				continue
 			}
@@ -55,7 +59,7 @@ func (a *App) filteredGroups() []view.Group {
 					continue
 				}
 			}
-			text := s.Title + " " + s.Cwd + " " + s.Agent + " " + a.sourceName(s.Source)
+			text := s.Title + " " + s.Cwd + " " + s.Agent + " " + a.sourceName(s.Source) + " " + string(s.Source) + " " + groupNames(localGroups, s.Key())
 			if query != "" && !strings.Contains(strings.ToLower(text), query) {
 				continue
 			}
@@ -71,6 +75,7 @@ func (a *App) resetSidebarFilters() {
 	a.sidebarNav.query = ""
 	a.sidebarNav.filter = filterAll
 	a.sidebarNav.drafts = false
+	a.sidebarNav.group = ""
 	a.sidebarList.ScrollTo(0, ui.Start)
 }
 
@@ -126,7 +131,7 @@ func (a *App) sidebarControls(c *ui.Context) {
 			sel := ui.SelectBase(c, &a.sidebarNav.source)
 			label := S("sidebar.allSources")
 			if a.sidebarNav.source != "" {
-				label = a.sourceName(a.sidebarNav.source)
+				label = string(a.sidebarNav.source)+" · "+a.sourceName(a.sidebarNav.source)
 			}
 			sel.Trigger.Label(S("sidebar.sourceFilter")).Padding(6, 8).Radius(6).
 				Background(a.pal.Elevated).Children(func() {
@@ -137,34 +142,60 @@ func (a *App) sidebarControls(c *ui.Context) {
 			})
 			sel.Popup(func(panel ui.Element) {
 				panel.Padding(4).Radius(8).Background(a.pal.Elevated).Border(1, a.pal.Hairline)
-				option := func(id core.SourceID, name string) {
-					item := sel.Item(id).Padding(7, 9).Radius(5)
-					if item.Highlighted() {
-						item.Background(a.pal.Selected)
+				_, height := c.Size()
+				ui.Scroll(c.Key("source-filter-options")).MaxHeight(min(float32(360),height/2)).Children(func() {
+					option := func(id core.SourceID, name string) {
+						item := sel.Item(id).Label(name).Padding(7, 9).Radius(5)
+						if item.Highlighted() {
+							item.Background(a.pal.Selected)
+						}
+						display := name
+						if id != "" { display = string(id)+" · "+a.sourceName(id) }
+						item.Children(func() { ui.Text(c, display).FontSize(12).TextColor(a.pal.Text).MaxLines(1) })
 					}
-					item.Children(func() { ui.Text(c, name).FontSize(12).TextColor(a.pal.Text).MaxLines(1) })
-				}
-				option("", S("sidebar.allSources"))
-				for _, conn := range conns {
-					// IDs disambiguate sources with the same display name.
-					option(conn.Source.ID, view.SourceLabel(conn.Source)+" · "+string(conn.Source.ID))
-				}
+					option("", S("sidebar.allSources"))
+					settings := a.settings.Get()
+					for _, section := range []settingsSection{settingsLocal, settingsRemote, settingsAdvanced} {
+						heading := false
+						for _, conn := range conns {
+							if sourceSection(settings, conn.Source) != section { continue }
+							if !heading { ui.Text(c, section.title()).FontSize(10.5).Bold().TextColor(a.pal.Text3).Padding(6,9); heading=true }
+							option(conn.Source.ID, view.SourceLabel(conn.Source)+" · "+string(conn.Source.ID))
+						}
+					}
+				})
 			})
 			if sel.Trigger.Changed() {
 				a.sidebarList.ScrollTo(0, ui.Start)
 			}
 		}
-		in := ui.TextInput(c, &a.sidebarNav.query).Label(S("sidebar.filter")).
-			Placeholder(S("sidebar.filterHint")).Grow(1).FontSize(12)
-		if in.Changed() {
-			a.sidebarList.ScrollTo(0, ui.Start)
+		a.groupFilter(c)
+		_, height := c.Size()
+		if height < 600 {
+			active := 0
+			if strings.TrimSpace(a.sidebarNav.query) != "" { active++ }
+			if a.sidebarNav.filter != filterAll { active++ }
+			if a.sidebarNav.drafts { active++ }
+			label := S("groups.moreFilters")
+			if a.sidebarNav.expandedFilters { label = S("groups.lessFilters") }
+			if active > 0 { label += fmt.Sprintf(" · %d", active) }
+			if ui.Button(c, label).Label(S("groups.toggleFilters")).FontSize(11).Clicked() {
+				a.sidebarNav.expandedFilters = !a.sidebarNav.expandedFilters
+			}
 		}
-		if ui.Segmented(c, &a.sidebarNav.filter, S("sidebar.all"), S("bucket.needsYou"),
-			S("bucket.working"), S("sidebar.unread")).FontSize(10.5).Changed() {
-			a.sidebarList.ScrollTo(0, ui.Start)
-		}
-		if ui.Checkbox(c, &a.sidebarNav.drafts, S("sidebar.hasDraft")).FontSize(11).Changed() {
-			a.sidebarList.ScrollTo(0, ui.Start)
+		if height >= 600 || a.sidebarNav.expandedFilters {
+			in := ui.TextInput(c, &a.sidebarNav.query).Label(S("sidebar.filter")).
+				Placeholder(S("sidebar.filterHint")).Grow(1).FontSize(12)
+			if in.Changed() {
+				a.sidebarList.ScrollTo(0, ui.Start)
+			}
+			if ui.Segmented(c, &a.sidebarNav.filter, S("sidebar.all"), S("bucket.needsYou"),
+				S("bucket.working"), S("sidebar.unread")).FontSize(10.5).Changed() {
+				a.sidebarList.ScrollTo(0, ui.Start)
+			}
+			if ui.Checkbox(c, &a.sidebarNav.drafts, S("sidebar.hasDraft")).FontSize(11).Changed() {
+				a.sidebarList.ScrollTo(0, ui.Start)
+			}
 		}
 		if n := len(a.needsSessions()); n > 0 {
 			if ui.Button(c, fmt.Sprintf(S("sidebar.nextNeeds"), n)).FontSize(11).

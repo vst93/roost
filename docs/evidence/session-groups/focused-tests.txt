@@ -1,0 +1,14 @@
+=== RUN   TestGroupsIdentityMembershipRenameAndRestart
+--- PASS: TestGroupsIdentityMembershipRenameAndRestart (0.00s)
+=== RUN   TestGroupsValidationAndSaveFailure
+--- PASS: TestGroupsValidationAndSaveFailure (0.00s)
+=== RUN   TestGroupsCorruptionNeverOverwritten
+--- PASS: TestGroupsCorruptionNeverOverwritten (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/store	0.003s
+=== RUN   TestGroupFilterCompositionPriorityAndSelection
+--- PASS: TestGroupFilterCompositionPriorityAndSelection (0.00s)
+=== RUN   TestGroupMatchesMultiMembershipAndUngrouped
+--- PASS: TestGroupMatchesMultiMembershipAndUngrouped (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/app	0.010s

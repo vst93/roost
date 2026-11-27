@@ -1,0 +1,17 @@
+@e81 [dialog] "Local session groups" bounds=340,85,560x650 id=17147749161276578543
+  @e82 [text] "Local session groups" bounds=357,108.5,454x19 id=9698739098728853814
+  @e83 [button] "Done" focused actions=press,focus bounds=819,102,64x32 id=2577946336831123291
+  @e84 [text] "Groups only organize roost. A conversation can belong to several groups; no runtime or delivery target is changed." bounds=357,144,526x28 id=8708228189982730952
+  @e85 [text] "Membership for: Needle research" bounds=357,182,526x15 id=9114424802704503400
+  @e86 [text] "Same source · H / h-one" bounds=357,207,526x14 id=6120519287049593756
+  @e87 [textField] "New group name" placeholder="New group name" selection=0,0 actions=focus,setValue bounds=357,231,404x32 id=16076405376115559247
+  @e88 [button] "Create group" disabled bounds=769,231,114x32 id=12717560274771259839
+  @e89 [scroll] key=group-manager-list bounds=357,273,526x445 id=18326312087531785724
+    @e90 [checkBox] "Member of group · Research" checked actions=press,focus,scrollIntoView bounds=357,283,526x18 id=17350064017371775617
+    @e91 [text] "1 currently listed · 1 saved members" actions=scrollIntoView bounds=357,309,526x14 id=12085101560786797349
+    @e92 [button] "Rename · Research" actions=press,focus,scrollIntoView bounds=357,331,82x32 id=4550823609362389798
+    @e93 [button] "Remove group · Research" actions=press,focus,scrollIntoView bounds=447,331,122x32 id=5193513954080733707
+    @e94 [checkBox] "Member of group · Later" checked actions=press,focus,scrollIntoView bounds=357,392,526x18 id=7729151846210051138
+    @e95 [text] "2 currently listed · 2 saved members" actions=scrollIntoView bounds=357,418,526x14 id=10704984250571390719
+    @e96 [button] "Rename · Later" actions=press,focus,scrollIntoView bounds=357,440,82x32 id=5054327641850512640
+    @e97 [button] "Remove group · Later" actions=press,focus,scrollIntoView bounds=447,440,122x32 id=12339946127546975630

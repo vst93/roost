@@ -1,0 +1,55 @@
+@e1 [text] "roost" bounds=12,59,36x18 id=13958994436628036897
+@e2 [button] "Search" actions=press,focus bounds=12,96,226x32 id=6888546467351174102
+@e3 [button] "New session" actions=press,focus bounds=244,96,32x32 id=4777702166235732204
+@e4 [popUpButton] "Filter by source" actions=press,focus bounds=12,136,264x26 id=5667749917509097648
+@e5 [popUpButton] "Filter local groups" actions=press,focus bounds=12,170,189x26 id=9124600512090972982
+@e6 [button] "Manage local groups" actions=press,focus bounds=207,169,69x28 id=1708461274735751743
+@e7 [textField] "Filter sessions" placeholder="Title, project or agent…" selection=0,0 actions=focus,setValue bounds=12,204,264x29 id=17994409540379818334
+@e8 [radioGroup] bounds=12,240,264x28 id=8478353735509990566
+  @e9 [radio] "All" checked segment actions=press,focus bounds=15,243,37x22 id=15281575316360134813
+  @e10 [radio] "Needs you" segment actions=press,focus bounds=54,243,77x22 id=7885201585255940040
+  @e11 [radio] "Working" segment actions=press,focus bounds=133,243,65x22 id=126049545527718331
+  @e12 [radio] "Unread" segment actions=press,focus bounds=200,243,60x22 id=17158477647823160091
+@e13 [checkBox] "Has draft" actions=press,focus bounds=12,275,264x16 id=15247880500300106003
+@e14 [button] "Next session needing attention" actions=press,focus bounds=12,298,264x28 id=10644290930420410495
+@e15 [list] key=session-sidebar item=0/8 bounds=0,334,288x430 id=4197971246552375357
+  @e189 [listItem] "Needs you" key="0" offscreen item=1/8 actions=scrollIntoView bounds=0,304,288x30 id=13087052984990129736
+    @e190 [button] "Needs you" offscreen actions=press,focus,scrollIntoView bounds=0,304,288x30 id=2799952643946601903
+  @e191 [listItem] "TitleOnly notebook · Same source · H / h-two" key="{H h-two}" item=2/8 actions=scrollIntoView bounds=0,334,288x79 id=5863075874598560775
+    @e192 [button] "TitleOnly notebook · Same source · H / h-two" actions=press,focus,scrollIntoView bounds=8,337,272x73 id=1563002454630263481
+  @e185 [listItem] "Recent" key="2" item=3/8 actions=scrollIntoView bounds=0,413,288x30 id=17838307351488641873
+    @e186 [button] "Recent" actions=press,focus,scrollIntoView bounds=0,413,288x30 id=13503788182688605267
+  @e187 [listItem] "Needle research · Same source · H / h-one" key="{H h-one}" item=4/8 actions=scrollIntoView bounds=0,443,288x98 id=11148648629390810172
+    @e188 [button] "Needle research · Same source · H / h-one" actions=press,focus,scrollIntoView bounds=8,446,272x92 id=10734783716220730954
+  @e193 [listItem] "TitleOnly notebook · Same source · J / h-two" key="{J h-two}" item=5/8 actions=scrollIntoView bounds=0,541,288x79 id=10310692139104560132
+    @e194 [button] "TitleOnly notebook · Same source · J / h-two" actions=press,focus,scrollIntoView bounds=8,544,272x73 id=5422898854636642967
+  @e195 [listItem] "TitleOnly notebook · Discovered local · L / h-two" key="{L h-two}" item=6/8 actions=scrollIntoView bounds=0,620,288x79 id=6363474487168322501
+    @e196 [button] "TitleOnly notebook · Discovered local · L / h-two" actions=press,focus,scrollIntoView bounds=8,623,272x73 id=5779456575282844539
+  @e197 [listItem] "Needle research · Same source · J / h-one" key="{J h-one}" item=7/8 actions=scrollIntoView bounds=0,699,288x98 id=1760875913700693007
+    @e198 [button] "Needle research · Same source · J / h-one" actions=press,focus,scrollIntoView bounds=8,702,272x92 id=12369591667104770643
+  @e199 [listItem] "Needle research · Discovered local · L / h-one" key="{L h-one}" offscreen item=8/8 actions=scrollIntoView bounds=0,797,288x79 id=17459160451197014444
+    @e200 [button] "Needle research · Discovered local · L / h-one" offscreen actions=press,focus,scrollIntoView bounds=8,800,272x73 id=11665528558903236512
+@e32 [button] "⚙  Settings" actions=press,focus bounds=10,781,268x29 id=15024667784549210046
+@e33 [text] "TitleOnly notebook" bounds=307,8,729x19 id=4793175432418516926
+@e34 [text] "Same source" bounds=307,29,68x14 id=4730448159290813388
+@e35 [button] "Search" actions=press,focus bounds=1047,9.5,34x32 id=11878148860010590742
+@e36 [button] "New session" actions=press,focus bounds=1082,9.5,34x32 id=11306099985171491060
+@e37 [button] "Original terminal snapshot" actions=press,focus bounds=1117,9.5,34x32 id=5181254475872877911
+@e38 [button] "Manage local groups" actions=press,focus bounds=1152,9.5,34x32 id=7275220240794343539
+@e39 [button] "Refresh" actions=press,focus bounds=1187,9.5,34x32 id=4196907721317445895
+@e201 [progress] value=-1 range=0..1 bounds=756.0625,239.0625,16.875x16.875 id=5507231036492474294
+@e202 [text] "Reading the transcript…" bounds=679.5,265.9375,170x19 id=7218609761204455514
+@e203 [text] "A long conversation can take a moment." bounds=646,294.9375,237x20 id=8030506439643821734
+@e204 [text] "Waiting to be sent" bounds=318,525,99x14 id=4814537761237618608
+@e205 [text] "1" bounds=423,525,4x14 id=4895268605577622834
+@e206 [text] "Delivery is unconfirmed. Automatic sending is paused; check the runtime before resending." bounds=318,545,893x14 id=10073208495645130753
+@e207 [scroll] bounds=318,565,893x28 id=3680368804891839689
+  @e208 [text] "1" actions=scrollIntoView bounds=318,565,4x14 id=17996357363602232100
+  @e209 [text] "UNCERTAIN H" actions=scrollIntoView bounds=330,565,717x15 id=13657857717472829325
+  @e210 [button] "View queued message 1" actions=press,focus,scrollIntoView bounds=1055,565,56x28 id=17557342546328710619
+  @e211 [button] "Take it back" disabled actions=scrollIntoView bounds=1119,565,92x28 id=12385657280519045143
+@e212 [text] "Send or clear your current draft before taking a message back." bounds=318,599,893x14 id=4881086520469095891
+@e213 [button] "Resume…" actions=press,focus bounds=318,619,893x32 id=9050054411091784087
+@e214 [textField] "Message" value="KEEP H HELD DRAFT" placeholder="Reply to the agent…" multiline selection=17,17 actions=focus,setValue bounds=320,679,889x80 id=11089271061921789217
+@e215 [text] "Enter adds to the queue · Check the uncertain delivery before resuming" bounds=320,773,768x14 id=9436852699410072920
+@e216 [button] "Add to queue" actions=press,focus bounds=1096,765,113x30 id=14951899141495348666

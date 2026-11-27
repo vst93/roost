@@ -1,0 +1,20 @@
+@e173 [text] "roost" bounds=12,59,36x18 id=15372440042817115906
+@e174 [button] "Search" actions=press,focus bounds=12,96,458x32 id=16074429218683534157
+@e175 [button] "New session" actions=press,focus bounds=476,96,32x32 id=7203145708642031183
+@e149 [popUpButton] "Filter by source" actions=press,focus bounds=12,136,496x26 id=5756009160033177816
+@e176 [popUpButton] "Filter local groups" value="gf6124d81058dfe3241a3dd44" actions=press,focus bounds=12,170,421x26 id=11209623687308547704
+@e177 [button] "Manage local groups" actions=press,focus bounds=439,169,69x28 id=2509043215329083087
+@e178 [textField] "Filter sessions" placeholder="Title, project or agent…" selection=0,0 actions=focus,setValue bounds=12,204,496x29 id=4898713202075116417
+@e152 [radioGroup] bounds=12,240,496x28 id=10541816167212708259
+  @e179 [radio] "All" checked segment actions=press,focus bounds=15,243,37x22 id=14679606659101217648
+  @e180 [radio] "Needs you" segment actions=press,focus bounds=54,243,77x22 id=1924250327107820965
+  @e181 [radio] "Working" segment actions=press,focus bounds=133,243,65x22 id=6960802751558866194
+  @e182 [radio] "Unread" segment actions=press,focus bounds=200,243,60x22 id=16957365002821493110
+@e153 [checkBox] "Has draft" actions=press,focus bounds=12,275,496x16 id=5813316173708449413
+@e183 [button] "Next session needing attention" actions=press,focus bounds=12,298,496x28 id=14921793307367482155
+@e184 [list] key=session-sidebar item=0/2 bounds=0,334,520x70 id=9636595562254037570
+  @e189 [listItem] "Recent" key="2" item=1/2 actions=scrollIntoView bounds=0,334,520x30 id=10827058265944425426
+    @e190 [button] "Recent" actions=press,focus,scrollIntoView bounds=0,334,520x30 id=8097815750011494127
+  @e191 [listItem] "Needle research · Same source · H / h-one" key="{H h-one}" item=2/2 actions=scrollIntoView bounds=0,364,520x98 id=4737856959143168094
+    @e192 [button] "Needle research · Same source · H / h-one" actions=press,focus,scrollIntoView bounds=8,367,504x92 id=15778496245178528078
+@e193 [button] "⚙  Settings" actions=press,focus bounds=10,421,500x29 id=9885352973019632729

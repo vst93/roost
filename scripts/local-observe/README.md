@@ -95,3 +95,11 @@ and temporary Unix sockets; the Defaults test only inspects paths, never probes.
 Current native-window evidence: `docs/evidence/local-discovery/`. Discovery
 connects to Unix sockets with **zero RPC payload**, and only requests Hermes
 `/api/health`; adapter List/Watch/Transcript begin only after explicit enable.
+
+Local session groups: `docs/evidence/session-groups/` records three isolated
+sources sharing session IDs, group create/rename/multi-membership, combined
+filters, failed atomic writes, restart and removal. Focused checks:
+`go test ./internal/store ./internal/app -run '^TestGroups|^TestGroupFilter|^TestGroupMatches'`.
+Use isolated settings/local/groups files. To simulate a save failure, replace
+only a private fixture's groups.json with a directory and restore the fixture
+file afterward; never do this to the user's app data.

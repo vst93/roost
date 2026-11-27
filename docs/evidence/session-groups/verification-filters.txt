@@ -1,0 +1,3 @@
+PASS: group/source/draft filters compose without changing selected J draft. No-match state clear and reversible.
+PASS: Next needs bypasses all filters; Needs remains before Recent, H pin first within Recent; collapse expands without losing selection.
+PASS: ungrouped respects source-specific same session IDs; source selector categories/IDs visible.

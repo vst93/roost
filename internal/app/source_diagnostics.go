@@ -55,6 +55,7 @@ func sourceErrorText(err error) string {
 }
 
 func (a *App) openSourceSettings(id core.SourceID) {
+	a.groupManager = nil
 	a.queueDetail = nil
 	a.screen = ScreenSettings
 	a.editSource(a.sourceOf(id))

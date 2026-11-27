@@ -1,0 +1,10 @@
+Final short-window follow-up (isolated HOME/XDG, Xvfb, loopback fixture):
+- At 520x460, additional text/status/draft filters collapse behind More filters. Active hidden filters have an explicit count and remain effective. Sidebar list has >120px available height instead of the initial 70px.
+- Next needing attention resets all filters and selects H/h-two, retaining its original draft and uncertain queue.
+- Chinese short-window group manager displays the bound source/session, create and Done controls; Escape preserves the chat draft.
+- A 64-character unbroken name stays within the group row; full name is available in Rename and accessibility label. The visible checkbox uses native clipping.
+- 14 groups were exercised before deletion. Last membership and filter options were reachable by scrolling; deleting Research retained the Later group and both source-specific members.
+- A first script assertion incorrectly expected every virtualized session row to exist in the 70px list snapshot. The full item count was eight, and the wide snapshot confirmed the restored list. This was not a missing-session or selection failure.
+- Disk failure was exercised by replacing ONLY the isolated groups.json path with a directory, then restoring the original fixture file. Membership and rename changes did not commit, and the UI kept prior state.
+- No runtime mutations: fixture log has GET and WS-ticket setup only. Existing drafts, pinned state, uncertain sending marker and paused queue remain unchanged (reading-position updates excluded).
+- Group definitions/membership persist; sidebar filter/collapse choices remain window-local, like existing source/status filters. No cross-device sync or runtime grouping claimed.
