@@ -1,0 +1,1 @@
+PASS all/user/assistant/tools scopes, case and Unicode, literal syntax, tool-name match, Enter and reverse wrap, folded tool/reasoning expansion, Escape popup then find, reopen/same-ID source reset; 520x460 controls/composer retained.

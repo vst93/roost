@@ -175,3 +175,11 @@ write failure, absent-source inventories and sealed local state. Focused checks:
 including `-race` for this new scope. For native context menus, convert window-local
 accessibility bounds using the window's screen origin before clicking. Title editing
 must record no runtime rename/send RPC and must preserve drafts/uncertain queues.
+
+Loaded-history find options: `docs/evidence/find-options/` covers literal scope/case
+matching, tool/reasoning expansion, cross-source reset, delayed-result invalidation,
+cache retention after failed read and unchanged drafts/unknown queues. Use mixed
+`messages` fixture rows with role/user/assistant/tool/system and optional reasoning.
+`go test ./internal/app -run '^TestFindOptions'` (also with `-race`) is the new scope.
+Count provider Search separately from normal polling/history refresh; native find
+itself issues no new request. At minimum height, scroll to read actual matched body.

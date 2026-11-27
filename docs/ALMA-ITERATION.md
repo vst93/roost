@@ -610,3 +610,18 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
 - 新store/view/app定向及相关回归、title-only race、build/diff通过；EN/ZH各528键，截图已查看，
   证据`docs/evidence/local-titles/`。旧严格reader可能拒绝新title字段，不承诺降级兼容；不实现runtime rename/同步，
   不宣称真实服务、多平台通知/剪贴板、IME或全历史suite验收。
+
+## 持续批次 17：已加载正文查找范围与大小写
+
+- Ctrl/Cmd+F增加全部已加载条目/用户消息/助手消息/工具与推理，以及区分大小写。literal匹配历史text/title/tool名，
+  单条出现多次只计一个条目；默认大小写不敏感、全部范围。正式历史与临时preview仍分离，不额外发Search/Transcript。
+  常规轮询及历史刷新继续，不把查找宣传成离线模式或暂停队列。
+- 改范围/大小写只重算，不滚动或展开；清当前marker及pending结果定位，新Enter才导航。关闭/换会话/全局结果重置默认，
+  保留精确ID优先与缺ID文本降级、快照刷新按ID保选择。工具名也可定位，工具/推理只有显式步进时展开。
+- 选项使用原生有界Select/Checkbox，第二紧凑行；发现Select无障碍值是数字，已改成本地化名称。计数改为条目而非消息，
+  EN避免单数grammar，F1说明同步。EN/ZH各534键。520×460带暂停queue时正文区较小，实测可滚到命中，未重做composer。
+- 4个新定向test+相关回归、find-only race/build/diff通过；隔离H/J混合历史、大小写/中文/Unicode、literal正则字符、
+  工具名、Enter/反向循环、popup/Escape、跨源同ID、semantic精确ID、延迟读后换范围取消jump、503保缓存、modal禁后台提交。
+  三份草稿/本地标题/pin/unknown queue均保留，只有GET/WS-ticket。实际截图已读，证据`docs/evidence/find-options/`。
+- 不做regex/whole-word/逐次出现高亮、locale完整case-fold、额外历史分页或全文index；未验真实runtime、多平台/IME、
+  超大历史性能或全旧suite。脚本label、虚拟列表和resize旧ref纠正与真实无障碍修复分开记录。

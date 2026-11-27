@@ -1,0 +1,40 @@
+@e277 [button] "Back to sessions" actions=press,focus bounds=18,9.5,30x32 id=6420827271099258612
+@e278 [button] "Previous conversation" actions=press,focus bounds=58,9.5,30x32 id=16074429218683534157
+@e279 [button] "Next visited conversation" disabled bounds=90,9.5,30x32 id=7203145708642031183
+@e280 [text] "H research" bounds=130,8,151x19 id=9100535665244293277
+@e281 [text] "H · Same name · Local title" bounds=130,29,137x14 id=5954150459541403147
+@e282 [button] "Search" actions=press,focus bounds=292,9.5,34x32 id=8222858998010917925
+@e283 [button] "New session" actions=press,focus bounds=327,9.5,34x32 id=1790989904975936282
+@e284 [button] "Original terminal snapshot" actions=press,focus bounds=362,9.5,34x32 id=13072455345554417531
+@e285 [button] "Local reading bookmarks" actions=press,focus bounds=397,9.5,34x32 id=16496160003646174542
+@e286 [button] "Manage local groups" actions=press,focus bounds=432,9.5,34x32 id=4519628940992914186
+@e287 [button] "Refresh" actions=press,focus bounds=467,9.5,34x32 id=11577856126811491186
+@e288 [textField] "Search the conversation" value="needle" placeholder="Search this transcript" key=conversation-find-query focused selection=6,6 actions=focus,setValue bounds=18,60,342x32 id=14605035434709306262
+@e289 [text] "1 of 5" bounds=366,69,28x14 id=18167095840928919126
+@e290 [button] "Previous matching entry (Shift+Enter)" actions=press,focus bounds=400,60,30x32 id=14714936923499446400
+@e291 [button] "Next matching entry (Enter)" actions=press,focus bounds=436,60,30x32 id=16126808151110947277
+@e292 [button] "Dismiss" actions=press,focus bounds=472,60,30x32 id=5706811614639104989
+@e293 [popUpButton] "Find in loaded history" value="All loaded entries" key=find-scope actions=press,focus bounds=18,101,389x24 id=9756320599924079913
+@e294 [checkBox] "Match case" key=find-match-case actions=press,focus bounds=419,105,83x16 id=12455512421660482379
+@e296 [list] key=transcript item=0/19 bounds=0,131,520x147 id=4282490438268154458
+  @e329 [listItem] "Current matching entry Needle needle NEEDLE — a user entry. 06:23 Bookmark message 1" key="1" item=1/19 actions=scrollIntoView bounds=18,151,484x91 id=14773546005799331634
+    @e330 [text] "Current matching entry" actions=scrollIntoView bounds=18,151,484x22 id=11736658231437939519
+    @e331 [text] "Needle needle NEEDLE — a user entry." actions=scrollIntoView bounds=230,183,257x21 id=4837621079487056574
+    @e332 [text] "06:23" actions=scrollIntoView bounds=435,223,29x14 id=1328676226276564031
+    @e333 [button] "Bookmark message 1" actions=press,focus,scrollIntoView bounds=472,218,30x24 id=555011959495667219
+  @e334 [listItem] "06:33 Bookmark message 2 needle, 中文 ÉCOLE — an assistant entry." key="2" item=2/19 actions=scrollIntoView bounds=18,242,484x77.48999786376953 id=12751508980148045076
+    @e335 [text] "06:33" actions=scrollIntoView bounds=18,271,29x14 id=7820395307191471370
+    @e336 [button] "Bookmark message 2" actions=press,focus,scrollIntoView bounds=472,266,30x24 id=13803949899912855972
+    @e337 [text] "needle, 中文 ÉCOLE — an assistant entry." offscreen actions=scrollIntoView bounds=18,296,484x23.489999771118164 id=8099674354778821096
+  @e338 [listItem] "06:43 Thinking" key="3-r" offscreen item=3/19 actions=scrollIntoView bounds=18,319.489990234375,484x73 id=1154748316477218869
+    @e339 [text] "06:43" offscreen actions=scrollIntoView bounds=18,343.489990234375,30x14 id=6464481608817451053
+    @e340 [button] "Thinking" offscreen actions=press,focus,scrollIntoView bounds=18,363.489990234375,484x29 id=16139183149826672085
+  @e297 [listItem] "Bookmark message 3 Reasoned summary, no query here." key="3" offscreen item=4/19 actions=scrollIntoView bounds=18,392.489990234375,484x63.48999786376953 id=16357566073725935450
+    @e298 [button] "Bookmark message 3" offscreen actions=press,focus,scrollIntoView bounds=472,402.489990234375,30x24 id=13468300571395398786
+    @e299 [text] "Reasoned summary, no query here." offscreen actions=scrollIntoView bounds=18,432.489990234375,484x23.489999771118164 id=1222524293106911760
+@e328 [text] "Jump to the latest" bounds=210.5,285,99x15 id=15195214847645209267
+@e323 [text] "Draft saved locally" bounds=29,341,352x14 id=1273200284026583335
+@e324 [button] "Expand editor" actions=press,focus bounds=389,334,102x28 id=2639147961098712979
+@e325 [textField] "Message" value="KEEP H DRAFT" placeholder="Reply to the agent…" key="{composer {H h-one}}" multiline selection=12,12 actions=focus,setValue bounds=29,368,462x35 id=833161943897704892
+@e326 [text] "Enter: Send · Shift+Enter: new line" bounds=29,417,393x14 id=4650582725352344249
+@e327 [button] "Send" actions=press,focus bounds=430,409,61x30 id=14616304868748851576

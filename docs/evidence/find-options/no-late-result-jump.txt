@@ -1,0 +1,93 @@
+@e364 [button] "返回会话列表" actions=press,focus bounds=18,9.5,30x32 id=6420827271099258612
+@e365 [button] "上一个访问的会话" actions=press,focus bounds=58,9.5,30x32 id=16074429218683534157
+@e366 [button] "下一个访问的会话" disabled bounds=90,9.5,30x32 id=7203145708642031183
+@e367 [text] "J research" bounds=130,6.5,151x19 id=9100535665244293277
+@e368 [text] "J · Same name · 本地标题" bounds=130,27.5,128x17 id=5954150459541403147
+@e369 [button] "搜索" actions=press,focus bounds=292,9.5,34x32 id=8222858998010917925
+@e370 [button] "新会话" actions=press,focus bounds=327,9.5,34x32 id=1790989904975936282
+@e371 [button] "原终端快照" actions=press,focus bounds=362,9.5,34x32 id=13072455345554417531
+@e372 [button] "本地阅读书签" actions=press,focus bounds=397,9.5,34x32 id=16496160003646174542
+@e373 [button] "管理本地分组" actions=press,focus bounds=432,9.5,34x32 id=4519628940992914186
+@e374 [button] "刷新" actions=press,focus bounds=467,9.5,34x32 id=11577856126811491186
+@e375 [textField] "搜索对话" value="needle" placeholder="在正文里搜索" key=conversation-find-query selection=6,6 actions=focus,setValue bounds=18,60,308x32 id=3464902556387689997
+@e376 [text] "1 条匹配内容" bounds=332,67.5,62x17 id=18167095840928919126
+@e377 [button] "上一条匹配内容（Shift+Enter）" actions=press,focus bounds=400,60,30x32 id=14714936923499446400
+@e378 [button] "下一条匹配内容（Enter）" actions=press,focus bounds=436,60,30x32 id=16126808151110947277
+@e379 [button] "忽略" actions=press,focus bounds=472,60,30x32 id=5706811614639104989
+@e380 [popUpButton] "已加载历史中的查找范围" value="用户消息" key=find-scope actions=press,focus bounds=18,101,393x27 id=641009120810876011
+@e381 [checkBox] "区分大小写" key=find-match-case actions=press,focus bounds=423,106,79x17 id=15102266093701732756
+@e400 [list] key=transcript item=0/19 bounds=0,134,520x136 id=9190851446119366056
+  @e401 [listItem] "06:43 思考 1 行 复制 Needle reasoning inside a folded history entry." key="3-r" offscreen item=3/19 actions=scrollIntoView bounds=18,-1395.739990234375,484x161 id=14645266213932971671
+    @e402 [text] "06:43" offscreen actions=scrollIntoView bounds=18,-1371.739990234375,30x14 id=10041372014533683336
+    @e403 [button] "思考" offscreen actions=press,focus,scrollIntoView bounds=18,-1351.739990234375,484x30 id=15306087179428085179
+    @e404 [text] "1 行" offscreen actions=scrollIntoView bounds=39,-1301.739990234375,17x15 id=6103027430658282355
+    @e405 [button] "复制" offscreen actions=press,focus,scrollIntoView bounds=429,-1309.739990234375,52x31 id=6540961047876028380
+    @e406 [scroll] offscreen actions=scrollIntoView bounds=29,-1273.739990234375,462x38 id=8988043721538666571
+      @e407 [text] "Needle reasoning inside a folded history entry." offscreen actions=scrollIntoView bounds=41,-1265.739990234375,438x18 id=15022432109246368710
+  @e408 [listItem] "收藏消息 3 Reasoned summary, no query here." key="3" offscreen item=4/19 actions=scrollIntoView bounds=18,-1234.739990234375,484x63.48999786376953 id=15350473303792773914
+    @e409 [button] "收藏消息 3" offscreen actions=press,focus,scrollIntoView bounds=472,-1224.739990234375,30x24 id=5604807937698093299
+    @e410 [text] "Reasoned summary, no query here." offscreen actions=scrollIntoView bounds=18,-1194.739990234375,484x23.489999771118164 id=13207287209630109769
+  @e411 [listItem] "06:53 ReadFile  Needle tool result" key="4" offscreen item=5/19 actions=scrollIntoView bounds=18,-1171.25,484x73 id=1587171043443369944
+    @e412 [text] "06:53" offscreen actions=scrollIntoView bounds=18,-1147.25,29x14 id=1700775022586920245
+    @e413 [button] "ReadFile  Needle tool result" offscreen actions=press,focus,scrollIntoView bounds=18,-1127.25,484x29 id=9427834272887155
+  @e414 [listItem] "07:03 NEEDLE notice" key="5" offscreen item=6/19 actions=scrollIntoView bounds=18,-1098.25,484x59 id=11888822265753839765
+    @e415 [text] "07:03" offscreen actions=scrollIntoView bounds=18,-1074.25,28x14 id=14688160815227749876
+    @e416 [text] "NEEDLE notice" offscreen actions=scrollIntoView bounds=18,-1054.25,484x15 id=15005421131162223691
+  @e417 [listItem] "07:13 收藏消息 6 [a.*] literal, no regex" key="6" offscreen item=7/19 actions=scrollIntoView bounds=18,-1039.25,484x77.48999786376953 id=8569227464266822574
+    @e418 [text] "07:13" offscreen actions=scrollIntoView bounds=18,-1010.25,25x14 id=995632022958214476
+    @e419 [button] "收藏消息 6" offscreen actions=press,focus,scrollIntoView bounds=472,-1015.25,30x24 id=15881371311036134091
+    @e420 [text] "[a.*] literal, no regex" offscreen actions=scrollIntoView bounds=18,-985.25,484x23.489999771118164 id=1669063086682694949
+  @e421 [listItem] "07:23 收藏消息 7 Message 7: history paragraph for continued reading. This is controlled history, not live output." key="7" offscreen item=8/19 actions=scrollIntoView bounds=18,-961.760009765625,484x100.97999572753906 id=11488320651154383607
+    @e422 [text] "07:23" offscreen actions=scrollIntoView bounds=18,-932.760009765625,27x14 id=12664432002035773958
+    @e423 [button] "收藏消息 7" offscreen actions=press,focus,scrollIntoView bounds=472,-937.760009765625,30x24 id=12371042400865281285
+    @e424 [text] "Message 7: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-907.760009765625,484x46.97999954223633 id=2103223139549022106
+  @e425 [listItem] "07:33 收藏消息 8 Message 8: history paragraph for continued reading. This is controlled history, not live output." key="8" offscreen item=9/19 actions=scrollIntoView bounds=18,-860.7799682617188,484x100.97999572753906 id=8326214147902983325
+    @e426 [text] "07:33" offscreen actions=scrollIntoView bounds=18,-831.7799682617188,27x14 id=3112156325297222083
+    @e427 [button] "收藏消息 8" offscreen actions=press,focus,scrollIntoView bounds=472,-836.7799682617188,30x24 id=6994634400005417354
+    @e428 [text] "Message 8: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-806.7799682617188,484x46.97999954223633 id=1798564305406142307
+  @e429 [listItem] "07:43 收藏消息 9 Message 9: history paragraph for continued reading. This is controlled history, not live output." key="9" offscreen item=10/19 actions=scrollIntoView bounds=18,-759.7999267578125,484x100.97999572753906 id=8702710254684398986
+    @e430 [text] "07:43" offscreen actions=scrollIntoView bounds=18,-730.7999267578125,28x14 id=10373839487758924861
+    @e431 [button] "收藏消息 9" offscreen actions=press,focus,scrollIntoView bounds=472,-735.7999267578125,30x24 id=11049567577971558808
+    @e432 [text] "Message 9: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-705.7999267578125,484x46.97999954223633 id=1422746623477382780
+  @e433 [listItem] "07:53 收藏消息 10 Message 10: history paragraph for continued reading. This is controlled history, not live output." key="10" offscreen item=11/19 actions=scrollIntoView bounds=18,-658.8199462890625,484x100.97999572753906 id=3802784035212609930
+    @e434 [text] "07:53" offscreen actions=scrollIntoView bounds=18,-629.8199462890625,27x14 id=2137499568385256798
+    @e435 [button] "收藏消息 10" offscreen actions=press,focus,scrollIntoView bounds=472,-634.8199462890625,30x24 id=8360928540628541758
+    @e436 [text] "Message 10: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-604.8199462890625,484x46.97999954223633 id=752721024613612868
+  @e437 [listItem] "08:03 收藏消息 11 Message 11: history paragraph for continued reading. This is controlled history, not live output." key="11" offscreen item=12/19 actions=scrollIntoView bounds=18,-557.8399658203125,484x100.97999572753906 id=17339280897326134230
+    @e438 [text] "08:03" offscreen actions=scrollIntoView bounds=18,-528.8399658203125,29x14 id=12734424775514570474
+    @e439 [button] "收藏消息 11" offscreen actions=press,focus,scrollIntoView bounds=472,-533.8399658203125,30x24 id=1179585380784158502
+    @e440 [text] "Message 11: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-503.8399658203125,484x46.97999954223633 id=10124010817615497519
+  @e441 [listItem] "08:13 收藏消息 12 Message 12: history paragraph for continued reading. This is controlled history, not live output." key="12" offscreen item=13/19 actions=scrollIntoView bounds=18,-456.8599853515625,484x100.97999572753906 id=9974882957052413435
+    @e442 [text] "08:13" offscreen actions=scrollIntoView bounds=18,-427.8599853515625,26x14 id=7613859400994898059
+    @e443 [button] "收藏消息 12" offscreen actions=press,focus,scrollIntoView bounds=472,-432.8599853515625,30x24 id=8505134573005058093
+    @e444 [text] "Message 12: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-402.8599853515625,484x46.97999954223633 id=16456645826650004340
+  @e445 [listItem] "08:23 收藏消息 13 Message 13: history paragraph for continued reading. This is controlled history, not live output." key="13" offscreen item=14/19 actions=scrollIntoView bounds=18,-355.8799743652344,484x100.97999572753906 id=13184286099843048959
+    @e446 [text] "08:23" offscreen actions=scrollIntoView bounds=18,-326.8799743652344,28x14 id=3226419122885930196
+    @e447 [button] "收藏消息 13" offscreen actions=press,focus,scrollIntoView bounds=472,-331.8799743652344,30x24 id=13095207656487162314
+    @e448 [text] "Message 13: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-301.8799743652344,484x46.97999954223633 id=5373508871004601878
+  @e449 [listItem] "08:33 收藏消息 14 Message 14: history paragraph for continued reading. This is controlled history, not live output." key="14" offscreen item=15/19 actions=scrollIntoView bounds=18,-254.89996337890625,484x100.97999572753906 id=1836459669146205918
+    @e450 [text] "08:33" offscreen actions=scrollIntoView bounds=18,-225.89996337890625,28x14 id=17622163810580381009
+    @e451 [button] "收藏消息 14" offscreen actions=press,focus,scrollIntoView bounds=472,-230.89996337890625,30x24 id=2952815081696863569
+    @e452 [text] "Message 14: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-200.89996337890625,484x46.97999954223633 id=7540346564857454699
+  @e453 [listItem] "08:43 收藏消息 15 Message 15: history paragraph for continued reading. This is controlled history, not live output." key="15" offscreen item=16/19 actions=scrollIntoView bounds=18,-153.91998291015625,484x100.97999572753906 id=13466464610133871497
+    @e454 [text] "08:43" offscreen actions=scrollIntoView bounds=18,-124.91998291015625,29x14 id=540058105597486163
+    @e455 [button] "收藏消息 15" offscreen actions=press,focus,scrollIntoView bounds=472,-129.91998291015625,30x24 id=3911020781503669373
+    @e456 [text] "Message 15: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-99.91998291015625,484x46.97999954223633 id=7987627005466276559
+  @e457 [listItem] "08:53 收藏消息 16 Message 16: history paragraph for continued reading. This is controlled history, not live output." key="16" offscreen item=17/19 actions=scrollIntoView bounds=18,-52.93998718261719,484x100.97999572753906 id=12889050980684534931
+    @e458 [text] "08:53" offscreen actions=scrollIntoView bounds=18,-23.939987182617188,28x14 id=16974640404263752285
+    @e459 [button] "收藏消息 16" offscreen actions=press,focus,scrollIntoView bounds=472,-28.939987182617188,30x24 id=8257473954707798081
+    @e460 [text] "Message 16: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,1.0600128173828125,484x46.97999954223633 id=7751057770148804359
+  @e461 [listItem] "09:03 收藏消息 17 Message 17: history paragraph for continued reading. This is controlled history, not live output." key="17" item=18/19 actions=scrollIntoView bounds=18,48.040008544921875,484x100.97999572753906 id=5424491287949831823
+    @e462 [text] "09:03" offscreen actions=scrollIntoView bounds=18,77.04000854492188,30x14 id=861205324033447074
+    @e463 [button] "收藏消息 17" offscreen actions=press,focus,scrollIntoView bounds=472,72.04000854492188,30x24 id=1098570504976791176
+    @e464 [text] "Message 17: history paragraph for continued reading. This is controlled history, not live output." actions=scrollIntoView bounds=18,102.04000854492188,484x46.97999954223633 id=8154491342605366979
+  @e465 [listItem] "09:13 收藏消息 18 Message 18: history paragraph for continued reading. This is controlled history, not live output." key="18" item=19/19 actions=scrollIntoView bounds=18,149.02000427246094,484x100.97999572753906 id=16948004493801397780
+    @e466 [text] "09:13" actions=scrollIntoView bounds=18,178.02000427246094,27x14 id=1945621051595551786
+    @e467 [button] "收藏消息 18" actions=press,focus,scrollIntoView bounds=472,173.02000427246094,30x24 id=15195370594260511827
+    @e468 [text] "Message 18: history paragraph for continued reading. This is controlled history, not live output." actions=scrollIntoView bounds=18,203.02000427246094,484x46.97999954223633 id=8892678165384988460
+@e469 [text] "回到最新" bounds=236,277,48x18 id=15195214847645209267
+@e385 [text] "草稿已存本机" bounds=29,336,380x17 id=1273200284026583335
+@e386 [button] "展开编辑" actions=press,focus bounds=417,329,74x31 id=2639147961098712979
+@e387 [textField] "消息" value="KEEP J DRAFT" placeholder="回复 agent…" key="{composer {J h-one}}" multiline selection=12,12 actions=focus,setValue bounds=29,366,462x35 id=14881970702199420475
+@e388 [text] "Enter 发送 · Shift+Enter 换行" bounds=29,414.5,398x17 id=4650582725352344249
+@e389 [button] "发送" actions=press,focus bounds=435,407,56x32 id=14616304868748851576

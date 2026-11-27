@@ -98,6 +98,7 @@ type App struct {
 	findID      string
 	findTarget  *resultFind
 	findNotice  string
+	findOptions findOptions
 
 	// settings form
 	form           settingsForm

@@ -1,0 +1,172 @@
+package app
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/i18n"
+	"github.com/vst93/roost/internal/store"
+)
+
+func findFixtureEntries() []core.Event {
+	return []core.Event{
+		{ID: "1", Kind: core.EventMessage, Role: core.RoleUser, Text: "Needle needle NEEDLE"},
+		{ID: "2", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "needle, 中文 ÉCOLE"},
+		{ID: "3", Kind: core.EventThinking, Role: core.RoleAssistant, Text: "Needle reasoning"},
+		{ID: "4", Kind: core.EventTool, Role: core.RoleTool, Title: "Needle title", Text: "result", Tool: "ReadFile"},
+		{ID: "5", Kind: core.EventNotice, Role: core.RoleSystem, Text: "NEEDLE notice"},
+		{ID: "6", Kind: core.EventError, Text: "needle failure"},
+		{ID: "7", Kind: core.EventMessage, Role: core.RoleSystem, Text: "needle metadata"},
+		{ID: "8", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "[a.*] literal, no regex"},
+	}
+}
+
+func TestFindOptionsScopeCaseAndLiteralCounts(t *testing.T) {
+	a := &App{searching: true, query: " needle ", transcript: findFixtureEntries()}
+	cases := []struct {
+		scope     findScope
+		matchCase bool
+		want      []int
+	}{
+		{findAll, false, []int{0, 1, 2, 3, 4, 5, 6}},
+		{findUser, false, []int{0}},
+		{findAssistant, false, []int{1}},
+		{findTools, false, []int{2, 3}},
+		{findAll, true, []int{0, 1, 5, 6}},
+		{findTools, true, nil},
+	}
+	for _, tc := range cases {
+		a.findOptions = findOptions{tc.scope, tc.matchCase}
+		a.reindexFind()
+		if !reflect.DeepEqual(a.findMatches, tc.want) {
+			t.Fatalf("%+v got %v", tc, a.findMatches)
+		}
+	}
+	for _, tc := range []struct {
+		q    string
+		want []int
+	}{
+		{"école", []int{1}}, {"中文", []int{1}}, {"[a.*]", []int{7}},
+		{"ReadFile", []int{3}}, {"    ", nil}, {"NOT THERE", nil},
+	} {
+		a.query, a.findOptions = tc.q, findOptions{}
+		a.reindexFind()
+		if !reflect.DeepEqual(a.findMatches, tc.want) {
+			t.Fatalf("literal %q got %v", tc.q, a.findMatches)
+		}
+	}
+}
+
+func TestFindOptionsNavigationSnapshotAndIsolation(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.client.Close()
+	k := core.SessionKey{Source: "H", ID: "same"}
+	a.selected, a.hasSel, a.composer = k, true, "UNSAVED EDITOR"
+	if err := a.local.Update(k, func(s *store.SessionLocal) {
+		s.Draft = "SAVED DRAFT"
+		s.Queue = []string{"UNKNOWN"}
+		s.QueuePaused = true
+		s.QueueSending = true
+		s.QueueWait = true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := a.local.All()
+	a.transcript = findFixtureEntries()
+	a.preview = &core.Event{ID: "preview", Kind: core.EventMessage, Text: "PREVIEW ONLY needle", Streaming: true}
+	a.openFind()
+	a.query = "needle"
+	a.reindexFind()
+	a.stepFind(1)
+	if a.findID != "1" || a.findIndex != 0 || a.following || a.list.FollowEnd {
+		t.Fatal("first explicit match", a.findID)
+	}
+	list := a.list
+	a.findTarget = &resultFind{key: k, query: "needle", event: "4"}
+	a.setFindOptions(findOptions{scope: findTools})
+	if a.findID != "" || a.findIndex != -1 || a.findTarget != nil || !reflect.DeepEqual(list, a.list) || len(a.folded) != 0 {
+		t.Fatal("option change navigated")
+	}
+	a.finishResultFind()
+	if a.findID != "" {
+		t.Fatal("late jump survived")
+	}
+	a.stepFind(-1)
+	if a.findID != "4" || !a.folded["4"] || a.findIndex != 1 {
+		t.Fatal("tool navigation")
+	}
+	a.stepFind(1)
+	if a.findID != "3" || !a.folded["3"] || a.findIndex != 0 {
+		t.Fatal("reasoning wrap")
+	}
+	list = a.list
+	a.transcript = append([]core.Event{{ID: "new", Kind: core.EventTool, Text: "needle"}}, a.transcript...)
+	a.reindexFind()
+	if a.findID != "3" || a.findIndex != 1 || !reflect.DeepEqual(list, a.list) {
+		t.Fatal("snapshot moved selection")
+	}
+	a.query = "PREVIEW ONLY"
+	a.reindexFind()
+	if len(a.findMatches) != 0 {
+		t.Fatal("preview was searched")
+	}
+	if !reflect.DeepEqual(before, a.local.All()) || a.composer != "UNSAVED EDITOR" || a.selected != k {
+		t.Fatal("local state/target changed")
+	}
+	a.closeFind()
+	a.openFind()
+	if a.findOptions != (findOptions{}) || a.query != "" || a.findTarget != nil {
+		t.Fatal("options leaked across close")
+	}
+}
+
+func TestFindOptionsResultDefaultsExactFallbackAndCancelledIntent(t *testing.T) {
+	k := core.SessionKey{Source: "J", ID: "same"}
+	a := &App{selected: k, hasSel: true, searching: true, transcript: findFixtureEntries(), findOptions: findOptions{findUser, true}}
+	a.beginResultFind(k, "needle", "4")
+	if a.findOptions != (findOptions{}) || a.findID != "4" || a.findIndex != 3 || !a.folded["4"] {
+		t.Fatal("global result inherited options")
+	}
+	a.beginResultFind(k, "semantic", "4")
+	if a.findID != "4" || a.findNotice != "search.exactResult" {
+		t.Fatal("exact ID precedence lost")
+	}
+	a.beginResultFind(k, "needle", "missing")
+	if a.findID != "1" || a.findNotice != "search.resultFallback" {
+		t.Fatal("text fallback lost")
+	}
+	a.loading = true
+	a.beginResultFind(k, "needle", "4")
+	a.setFindOptions(findOptions{scope: findAssistant})
+	a.loading = false
+	a.finishResultFind()
+	if a.findID != "" || a.findNotice != "" || !reflect.DeepEqual(a.findMatches, []int{1}) {
+		t.Fatal("changed intent navigated")
+	}
+	a.closeFind()
+	a.setFindOptions(findOptions{scope: findUser, matchCase: true})
+	if a.findOptions != (findOptions{}) {
+		t.Fatal("closed action changed options")
+	}
+	a.openFind()
+	a.setFindOptions(findOptions{scope: 99})
+	if a.findOptions != (findOptions{}) {
+		t.Fatal("invalid scope broadened")
+	}
+}
+
+func TestFindOptionsTranslations(t *testing.T) {
+	defer i18n.Set(i18n.EN)
+	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
+		i18n.Set(lang)
+		if findAll.String() != S("search.scopeAll") || findTools.String() != S("search.scopeTools") || findScope(99).String() != "" {
+			t.Fatal("unlocalized scope value")
+		}
+		for _, key := range []string{"search.scope", "search.scopeAll", "search.scopeUser", "search.scopeAssistant", "search.scopeTools", "search.matchCase", "search.messages", "search.current"} {
+			if S(key) == key {
+				t.Fatal("missing", key)
+			}
+		}
+	}
+}

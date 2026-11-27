@@ -1,0 +1,1 @@
+PASS Chinese minimum layout, native keyboard scope, case-empty and matching states, Ctrl+Enter navigates find without send, guide modal blocks background submit, tool-name and Chinese match, global semantic exact-ID reset.

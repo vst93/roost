@@ -26,16 +26,20 @@ func (a *App) closeFind() {
 	a.findMatches = nil
 	a.findID = ""
 	a.findIndex = -1
+	a.findOptions = findOptions{}
 	// Closing never scrolls or resumes following over a historical match.
 	a.refresh()
 }
 
-// Count matching messages, not raw occurrences inside Markdown. Snapshot
+// Count matching history entries, not raw occurrences inside Markdown. Snapshot
 // refreshes preserve the selected event by ID, but never navigate implicitly.
 func (a *App) reindexFind() {
 	a.findMatches = nil
 	a.findIndex = -1
-	q := strings.ToLower(strings.TrimSpace(a.query))
+	q := strings.TrimSpace(a.query)
+	if !a.findOptions.matchCase {
+		q = strings.ToLower(q)
+	}
 	if q == "" {
 		a.findID = ""
 		return
@@ -45,7 +49,7 @@ func (a *App) reindexFind() {
 		if e.ID == a.findID {
 			present = true
 		}
-		if strings.Contains(strings.ToLower(e.Text), q) || strings.Contains(strings.ToLower(e.Title), q) {
+		if a.findOptions.matches(e, q) {
 			if e.ID == a.findID {
 				a.findIndex = len(a.findMatches)
 			}
@@ -101,7 +105,7 @@ func (a *App) locateHistoryRow(i int) {
 func (a *App) searchBar(c *ui.Context) {
 	ui.Row(c).Padding(8, 18).Gap(6).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
-		in := ui.TextInput(c, &a.query).Placeholder(S("search.placeholder")).Grow(1).AutoFocus().Label(S("search.label"))
+		in := ui.TextInput(c.Key("conversation-find-query"), &a.query).Placeholder(S("search.placeholder")).Grow(1).AutoFocus().Label(S("search.label"))
 		if in.Changed() {
 			a.findTarget = nil
 			a.findNotice = ""
@@ -152,6 +156,7 @@ func (a *App) searchBar(c *ui.Context) {
 			a.closeFind()
 		}
 	})
+	a.findOptionsView(c)
 	if a.findNotice != "" {
 		ui.Text(c, S(a.findNotice)).FontSize(11).TextColor(a.pal.Text3).Padding(4, 18)
 	}

@@ -1,0 +1,11 @@
+@e123 [dialog] "快捷键与导航" bounds=16,16,488x428 id=17147749161276578543
+  @e124 [text] "快捷键与导航" bounds=33,38.5,388x23 id=9698739098728853814
+  @e125 [button] "完成" actions=press,focus bounds=429,33,58x34 id=2577946336831123291
+  @e126 [textField] "筛选动作或键位" value="已加载历史" placeholder="筛选动作或键位" key=shortcut-filter focused selection=5,5 actions=focus,setValue bounds=33,77,454x34 id=15598556618756644693
+  @e127 [text] "键位取决于焦点。“打开”只执行导航；在这里输入不会发送或执行命令。已有连接和请求仍会继续。" bounds=33,121,454x42 id=9114424802704503400
+  @e128 [scroll] key=shortcut-reference bounds=33,173,454x254 id=3091223060336105310
+    @e129 [text] "阅读与搜索" actions=scrollIntoView bounds=33,173,454x29 id=11724224464477500234
+    @e173 [text] "搜索" actions=scrollIntoView bounds=33,216,26x19 id=10016658220393079532
+    @e174 [text] "Ctrl+F" actions=scrollIntoView bounds=67,218,35x15 id=17174451117666590437
+    @e175 [text] "按条目类型及大小写查找已加载历史。按条目而非出现次数计数，不含临时预览，查找不发请求；正常刷新继续。" actions=scrollIntoView bounds=33,240,382x42 id=6611435316917893838
+    @e176 [button] "打开：搜索" actions=press,focus,scrollIntoView bounds=425,216,62x32 id=16292839334798177950

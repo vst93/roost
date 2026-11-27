@@ -1,0 +1,1 @@
+PASS delayed J result open then user scope: no late jump; explicit Enter works. Failed explicit history refresh retains scoped cached matching and hides raw provider body. Local find actions add no body-search requests; ordinary polling/history refresh continues.

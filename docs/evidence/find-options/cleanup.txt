@@ -1,0 +1,2 @@
+Private app/automation/dbus helpers, H/J fixtures and Xvfb :126 stopped.
+No current RUN-owned app/helpers/fixture/display processes remain.

@@ -1,0 +1,19 @@
+{
+  "H": {
+    "GET /api/sessions": 140,
+    "POST /api/auth/ws-ticket": 3,
+    "GET /api/sessions/h-two/messages": 44,
+    "GET /api/ws": 3,
+    "GET /api/sessions/search": 3,
+    "GET /api/sessions/h-one/messages": 73
+  },
+  "J": {
+    "GET /api/sessions": 142,
+    "POST /api/auth/ws-ticket": 3,
+    "GET /api/ws": 3,
+    "GET /api/sessions/search": 4,
+    "GET /api/sessions/h-one/messages": 31
+  },
+  "runtime_mutations": 0,
+  "state": "Three original drafts, local titles, pin and unknown paused/sending/wait queue preserved. Normal polling/selected-history refresh continues."
+}
