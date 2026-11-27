@@ -1,0 +1,11 @@
+= @e112 [button] "Refresh"
+- @e161 [textField] "Search the conversation" focused
++ @e161 [textField] "Search the conversation" value="needle" focused
++ @e195 [text] "6 matching messages"
+- @e162 [button] "Previous matching message (Shift+Enter)" disabled
+- @e163 [button] "Next matching message (Enter)" disabled
++ @e163 [button] "Previous matching message (Shift+Enter)"
+- @e164 [button] "Dismiss"
++ @e164 [button] "Next matching message (Enter)"
++ @e196 [button] "Dismiss"
+= @e165 [list]

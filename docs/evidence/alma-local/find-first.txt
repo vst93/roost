@@ -1,0 +1,53 @@
+= @e161 [textField] "Search the conversation" value="needle" focused
+- @e195 [text] "6 matching messages"
++ @e195 [text] "1 of 6"
+= @e163 [button] "Previous matching message (Shift+Enter)"
+= @e165 [list]
++ @e197 [listItem] "Current matching message Message 1: needle matching history 12:00" key=l1-0
++ @e198 [text] "Current matching message"
++ @e199 [text] "Message 1: needle matching history"
++ @e200 [text] "12:00"
++ @e201 [listItem] "12:00 Message 2: ordinary transcript text" key=l2-0
++ @e202 [text] "12:00"
++ @e203 [text] "Message 2: ordinary transcript text"
++ @e204 [listItem] "Message 3: ordinary transcript text 12:00" key=l3-0
++ @e205 [text] "Message 3: ordinary transcript text"
++ @e206 [text] "12:00"
++ @e207 [listItem] "12:00 Message 4: needle matching history" key=l4-0
++ @e208 [text] "12:00"
++ @e209 [text] "Message 4: needle matching history"
++ @e210 [listItem] "Message 5: ordinary transcript text 12:00" key=l5-0
++ @e211 [text] "Message 5: ordinary transcript text"
++ @e212 [text] "12:00" offscreen
++ @e213 [listItem] "12:00 Message 6: ordinary transcript text" key=l6-0 offscreen
++ @e214 [text] "12:00" offscreen
++ @e215 [text] "Message 6: ordinary transcript text" offscreen
++ @e216 [listItem] "Message 7: needle matching history 12:00" key=l7-0 offscreen
++ @e217 [text] "Message 7: needle matching history" offscreen
++ @e218 [text] "12:00" offscreen
++ @e219 [text] "Jump to the latest"
+- @e166 [listItem] "Message 11: ordinary transcript text 12:00" key=l11-0 offscreen
+- @e167 [text] "Message 11: ordinary transcript text" offscreen
+- @e168 [text] "12:00" offscreen
+- @e169 [listItem] "12:00 Message 12: ordinary transcript text" key=l12-0 offscreen
+- @e170 [text] "12:00" offscreen
+- @e171 [text] "Message 12: ordinary transcript text" offscreen
+- @e172 [listItem] "Message 13: needle matching history 12:00" key=l13-0
+- @e173 [text] "Message 13: needle matching history" offscreen
+- @e174 [text] "12:00"
+- @e175 [listItem] "12:00 Message 14: ordinary transcript text" key=l14-0
+- @e176 [text] "12:00"
+- @e177 [text] "Message 14: ordinary transcript text"
+- @e178 [listItem] "Message 15: ordinary transcript text 12:00" key=l15-0
+- @e179 [text] "Message 15: ordinary transcript text"
+- @e180 [text] "12:00"
+- @e181 [listItem] "12:00 Message 16: needle matching history" key=l16-0
+- @e182 [text] "12:00"
+- @e183 [text] "Message 16: needle matching history"
+- @e184 [listItem] "Message 17: ordinary transcript text 12:00" key=l17-0
+- @e185 [text] "Message 17: ordinary transcript text"
+- @e186 [text] "12:00"
+- @e187 [listItem] "12:00 Message 18: ordinary transcript text" key=l18-0
+- @e188 [text] "12:00"
+- @e189 [text] "Message 18: ordinary transcript text"
+= @e138 [text] "Waiting to be sent"

@@ -1,0 +1,46 @@
+# Isolated local observations
+
+These probes only connect to temporary Unix sockets that they create. No runtime discovery,
+agent launch or user workspace operation is performed. Run from the repository root on Linux:
+
+```sh
+go run ./scripts/local-observe
+```
+
+**Expected on `6e9065b`: exit 1, four unsafe observations.** This is not a green test suite.
+The probes measure a lost prompt reply followed by an automatic second send, cancellation of
+TUI/core screen reads, and a core request waiting behind an occupied connection past its deadline.
+No automatic fix or production configuration change is attempted.
+
+`ui-fixture.py /tmp/<private-run-directory>` starts the Unix fixture for window observation.
+It exposes two isolated sessions, reads an optional Claude-format `history.jsonl` from that
+same directory, returns a distinct original screen, and rejects both sending methods. It logs
+requests to `window-rpc.jsonl`. Stop the process after observing the window.
+
+For window observation, build `go build -tags e2e -o <run>/roost-e2e ./cmd/roost` and use an isolated
+HOME, XDG_CONFIG_HOME, XDG_CACHE_HOME, XDG_DATA_HOME, XDG_RUNTIME_DIR, D-Bus session and Xvfb display.
+A plain `go build` binary uses `roost-e2e` as the application data directory name, **not** the
+packaged `dev.roost.client`. Put settings under `<isolated-config>/roost-e2e/settings.json`:
+
+```json
+{"sources":[{"id":"fixture","kind":"herdr-tui","name":"Isolated fixture","addr":"/tmp/<private-run-directory>/fixture.sock"}],"theme":"dark","lang":"en","notify":false}
+```
+
+The observation seeded `local.json` with the following recovery state:
+
+```json
+{"fixture\u0000p-one":{"draft":"KEEP THIS DRAFT","queue":["Uncertain message","Second message"],"queueSending":true,"follow":true}}
+```
+
+The history fixture contained 18 alternating user/assistant messages, with `needle` in messages
+1, 4, 7, 10, 13 and 16. Each line used this Claude JSONL format (vary uuid/type/role/text):
+
+```json
+{"uuid":"0","timestamp":"2026-11-27T12:00:00Z","type":"user","message":{"role":"user","content":[{"type":"text","text":"Message 1: needle matching history"}]}}
+```
+
+Drive only this app's `MYGO_AUTOMATION=<run>/app.sock` socket with mygo-automation. Observe recovery,
+find navigation and the original screen; do not send to a user service. Screenshots and textual
+observations for this run are in `docs/evidence/alma-local/`. The native app ran under Xvfb with
+llvmpipe: this is a real local window, **not** evidence of physical-display rendering or a real
+herdr server's compatibility. The app, fixture and Xvfb processes were stopped after observation.

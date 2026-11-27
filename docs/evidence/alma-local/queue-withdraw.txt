@@ -1,0 +1,35 @@
+= @e96 [radio] "Unread" segment
+- @e97 [button] "Next session needing attention"
+= @e98 [list]
+- @e99 [listItem] "Needs you" key="0"
+- @e100 [button] "Needs you"
+= @e103 [listItem] "Recent" key="2"
+= @e171 [text] "Message 12: ordinary transcript text" offscreen
+- @e172 [listItem] "Message 13: needle matching history 12:00" key=l13-0 offscreen
++ @e172 [listItem] "Message 13: needle matching history 12:00" key=l13-0
+= @e173 [text] "Message 13: needle matching history" offscreen
+- @e174 [text] "12:00" offscreen
++ @e174 [text] "12:00"
+= @e175 [listItem] "12:00 Message 14: ordinary transcript text" key=l14-0
+= @e138 [text] "Waiting to be sent"
+- @e139 [text] "2"
++ @e139 [text] "1"
+- @e140 [button] "Show all"
+- @e141 [text] "Delivery is unconfirmed. Automatic sending is paused; check the runtime before resending."
++ @e141 [text] "Queue paused. Resume only when you are ready."
++ @e190 [scroll]
++ @e191 [text] "1"
++ @e192 [text] "Second message"
++ @e193 [button] "Take it back" disabled
++ @e194 [text] "Send or clear your current draft before taking a message back."
+- @e154 [text] "herdr: fixture_rejected: ISOLATED simulated send failure"
+- @e155 [scroll]
+- @e156 [text] "1"
+- @e157 [text] "Uncertain message"
+- @e158 [button] "Take it back"
+= @e160 [button] "Resume…"
+- @e148 [textField] "Message" multiline
++ @e148 [textField] "Message" value="Uncertain message" multiline
+= @e149 [text] "Enter to queue · Sent after the current turn"
+- @e150 [button] "Queue" disabled
++ @e150 [button] "Queue"

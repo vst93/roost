@@ -124,3 +124,49 @@ TUI 的读取前后复核不是服务端原子租约；core 原终端地址是�
 
 本轮范围到此结束。前面基线差距表记录的是 `14ca9e8`，其终端接口阻断已由用户修订目标授权解决；
 旧“队列尚未全面复核”段落是上一轮记录，当前以本轮队列恢复说明和上述未实测限制为准。
+
+## 本地验证补充：目标仍未通过审计
+
+用户随后明确授权本地测试与窗口观察，取代此前“本轮不测试”的验证限制。本次未修改生产代码，
+没有通过更多截图掩盖审计问题，也没有再次申请目标完成。
+
+### 执行与证据
+
+- 被观察版本：`6e9065b`。构建 `go build -tags e2e -o <隔离目录>/roost-e2e ./cmd/roost` 成功。
+- `go run ./scripts/local-observe`：仅连接自己创建的临时 Unix fixture，**退出码 1**。
+  原始日志与窗口证据保存在 [`evidence/alma-local/`](evidence/alma-local/)；复跑说明见
+  [`scripts/local-observe/README.md`](../scripts/local-observe/README.md)。
+- Linux 真窗口使用独立 HOME/XDG 目录、D-Bus、Xvfb `:107` 与 automation socket；没有连接用户
+  Hermes/herdr。窗口用真实 herdr TUI adapter 连接隔离 fixture，history 也为隔离生成文件。
+  首次启动因纯 Go 构建使用可执行文件名作为数据目录而落到 demo；确认实际目录后重启到 fixture。
+- 打开查看了三张 1240×820 截图：`queue-uncertain.png`、`find.png`、`screen.png`。
+  未检查窄窗/实体显示器/全部平台；并列终端标题在当前宽度换为三行，正文与按钮可见，不算视觉完美。
+
+### 观察到可用的路径（限本次 fixture）
+
+- 启动恢复显示结果不确定并暂停；存在 `KEEP THIS DRAFT` 时“取回”禁用。
+- 明确点击“恢复…”与二次确认后，模拟发送失败仍保留原草稿；没有自动继续发送第二项。
+- 手动清空草稿再取回队首，composer 变为 `Uncertain message`，队列只剩 `Second message` 并暂停；
+  隔离 local.json 同步保存此状态。一次 automation 旧 ref 被拒，刷新 ref 后完成操作，没有误点别项。
+- 全局搜索 `Alpha` 得到明确来源的结果，并可打开；没有在本次窗口中验证真实远端搜索时序。
+- 正文查找 `needle` 显示 6 条匹配，Enter 两次从 1/6 到 2/6，Shift+Enter 返回 1/6。
+- 原终端显示 `Isolated fixture / p-one / w-isolated`、读取时间和不同于历史正文的屏幕文字，
+  “返回聊天”可用；这证明隔离读取路径可用，不证明真实 herdr 版本兼容或底层取消可靠。
+
+### 已复现的失败，不得称通过
+
+1. **发送回退会再次投递**：fixture 接收 `agent.prompt` 后关闭连接、不发响应；观察到
+   `[agent.prompt pane.send_input]`，Send 最终返回 nil。窗口确认重试也记录了两种发送方法。
+   app 的统一队列入口没有消除适配器内部重发/自动通道切换。
+2. **取消未终止读取**：TUI/core 各自 cancel 后 150ms 仍在等待；释放 fixture 响应后才返回。
+   TUI 取消后还执行了第二个 `agent.list`。本次两者最终返回 nil，不是取消错误。
+3. **core 锁等待不响应 deadline**：50ms 超时的 List 等待被占用连接，150ms 仍未返回；
+   释放前一读取后才返回 I/O timeout。
+4. **新增窗口回归：关闭查找丢失阅读位置**。`find.png` 显示当前首条匹配 Message 1；
+   `find-closed.txt` 记录 Escape 关闭后可见内容跳到 Message 13–18，而不是保持首条附近。
+   因此此前“退出不抢阅读位置”的实现说明不能当作已验证成立。
+
+上述传输问题修复需要超出“只暴露屏幕读取接口”的原授权：取消不确定写入自动重发/通道回退，
+让锁等待和 socket I/O 真正响应取消。等待用户明确授权；正文退出滚动问题属于 app 范围，但本次
+先如实记录验证结果，不将测试工作自动扩成另一轮无边界修复。所有本次启动的 app、fixture、Xvfb
+均已结束，既有用户 pane/workspace 未操作。目标仍未满足完成条件。

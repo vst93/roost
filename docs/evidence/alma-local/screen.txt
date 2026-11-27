@@ -1,0 +1,68 @@
+@e89 [text] "roost"
+@e90 [button] "Search"
+@e91 [textField] "Filter sessions"
+@e92 [radioGroup]
+  @e93 [radio] "All" checked segment
+  @e94 [radio] "Needs you" segment
+  @e95 [radio] "Working" segment
+  @e96 [radio] "Unread" segment
+@e98 [list]
+  @e103 [listItem] "Recent" key="2"
+    @e104 [button] "Recent"
+  @e105 [listItem] "Other Conversation" key="{fixture p-two}"
+    @e106 [button] "Other Conversation"
+  @e101 [listItem] "Local Search Alpha" key="{fixture p-one}"
+    @e102 [button] "Local Search Alpha"
+@e107 [button] "⚙  Settings"
+@e108 [text] "Local Search Alpha"
+@e109 [text] "/tmp/roost-observe-3cPR6f"
+@e110 [button] "Search"
+@e111 [button] "Original terminal snapshot"
+@e112 [button] "Refresh"
+@e265 [list]
+  @e266 [listItem] "Message 11: ordinary transcript text 12:00" key=l11-0 offscreen
+    @e267 [text] "Message 11: ordinary transcript text" offscreen
+    @e268 [text] "12:00" offscreen
+  @e269 [listItem] "12:00 Message 12: ordinary transcript text" key=l12-0 offscreen
+    @e270 [text] "12:00" offscreen
+    @e271 [text] "Message 12: ordinary transcript text" offscreen
+  @e272 [listItem] "Message 13: needle matching history 12:00" key=l13-0
+    @e273 [text] "Message 13: needle matching history"
+    @e274 [text] "12:00"
+  @e275 [listItem] "12:00 Message 14: ordinary transcript text" key=l14-0
+    @e276 [text] "12:00"
+    @e277 [text] "Message 14: ordinary transcript text"
+  @e278 [listItem] "Message 15: ordinary transcript text 12:00" key=l15-0
+    @e279 [text] "Message 15: ordinary transcript text"
+    @e280 [text] "12:00"
+  @e281 [listItem] "12:00 Message 16: needle matching history" key=l16-0
+    @e282 [text] "12:00"
+    @e283 [text] "Message 16: needle matching history"
+  @e284 [listItem] "Message 17: ordinary transcript text 12:00" key=l17-0
+    @e285 [text] "Message 17: ordinary transcript text"
+    @e286 [text] "12:00"
+  @e287 [listItem] "12:00 Message 18: ordinary transcript text" key=l18-0
+    @e288 [text] "12:00"
+    @e289 [text] "Message 18: ordinary transcript text"
+@e290 [text] "Jump to the latest"
+@e291 [text] "Waiting to be sent"
+@e292 [text] "1"
+@e293 [text] "Queue paused. Resume only when you are ready."
+@e294 [scroll]
+  @e295 [text] "1"
+  @e296 [text] "Second message"
+  @e297 [button] "Take it back" disabled
+@e298 [text] "Send or clear your current draft before taking a message back."
+@e299 [button] "Resume…"
+@e300 [textField] "Message" value="Uncertain message" multiline
+@e301 [text] "Enter to queue · Sent after the current turn"
+@e302 [button] "Queue"
+@e303 [text] "Original terminal snapshot"
+@e304 [button] "Refresh"
+@e305 [button] "Back to chat"
+@e306 [text] "Isolated fixture · fixture · p-one"
+@e307 [text] "Workspace · w-isolated"
+@e308 [text] "Read-only screen excerpt, possibly including recent scrollback. Refresh manually; no keyboard input or terminal focus ch…" (6 more)
+@e309 [text] "Last successful read: 21:23:55 · not a live terminal"
+@e310 [scroll]
+  @e311 [text] "ISOLATED ORIGINAL SCREEN\nworkspace=w-isolated\nThis is NOT conversation history."

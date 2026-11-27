@@ -1,0 +1,8 @@
+= @e349 [dialog] "Search everything"
+- @e350 [textField] "Search everything" focused
++ @e350 [textField] "Search everything" value="Alpha" focused
+= @e351 [button] "Dismiss"
++ @e353 [list]
++ @e354 [listItem] "Local Search Alpha · Isolated fixture" key="{fixture p-one}"
++ @e355 [button] "Local Search Alpha · Isolated fixture"
+- @e352 [text] "Type to search every session of every source."
