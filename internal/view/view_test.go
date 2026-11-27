@@ -155,7 +155,9 @@ func TestComposerHintFollowsCapabilities(t *testing.T) {
 	if got := ComposerHint(0, false); got != i18n.S("composer.readonly") {
 		t.Errorf("read-only hint = %q", got)
 	}
-	if got := ComposerHint(core.CapSend, true); got != i18n.S("composer.answerFirst") {
+	// The placeholder is never the same sentence as the hint below it: they
+	// both said "Answer what is waiting first" once, which read as a bug.
+	if got := ComposerHint(core.CapSend, true); got != i18n.S("composer.answerFirstPlaceholder") {
 		t.Errorf("blocked hint = %q", got)
 	}
 	if got := ComposerHint(core.CapSend, false); got != i18n.S("composer.placeholder") {

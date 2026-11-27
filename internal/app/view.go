@@ -220,8 +220,10 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem) {
 	it := items[r.Index]
 	if it.header {
 		ui.Row(c).Padding(12, 14, 6, 14).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, it.group.Title).FontSize(11).Bold().TextColor(a.pal.Text3)
-			ui.Text(c, fmt.Sprint(len(it.group.Rows))).FontSize(11).TextColor(a.pal.Text3)
+			ui.Text(c, it.group.Title).FontSize(10.5).Bold().TextColor(a.pal.Text3)
+			ui.Text(c, fmt.Sprint(len(it.group.Rows))).FontSize(10).
+				TextColor(a.pal.Text3).Padding(0, 4).Radius(999).
+				Background(a.pal.Hover)
 		})
 		return
 	}
@@ -303,10 +305,11 @@ func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
 // statusDot is the six-point circle that says what a session is doing.
 func (a *App) statusDot(c *ui.Context, row view.Row) {
 	if row.Pending > 0 {
-		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, view.PendingLine(row.Pending)).FontSize(10.5).TextColor(a.pal.Blocked)
-			ui.Box(c).Size(6, 6).Radius(3).Background(a.pal.Blocked)
-		})
+		// One red count is enough: the number is the whole message, and a
+		// sentence beside a dot made the row jump as it changed.
+		ui.Text(c, fmt.Sprint(row.Pending)).FontSize(10).Bold().
+			TextColor(a.pal.Bg).Background(a.pal.Blocked).
+			Padding(1, 5).Radius(999)
 		return
 	}
 	col := a.pal.DotColor(int(row.Dot))
@@ -369,14 +372,17 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 				}
 			}
 			if ok {
-				ui.Column(c).Gap(1).Children(func() {
-					ui.Text(c, view.Title(s)).FontSize(15).Bold().TextColor(a.pal.Text).
-						MaxWidth(520)
+				ui.Column(c).Gap(2).Children(func() {
+					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, view.Title(s)).FontSize(15).Bold().TextColor(a.pal.Text).
+							MaxWidth(460)
+						a.headerStatus(c, s)
+					})
 					meta := s.Cwd
 					if meta == "" {
 						meta = view.SourceLabel(a.sourceOf(s.Source))
 					}
-					ui.Text(c, meta).FontSize(11).TextColor(a.pal.Text3)
+					ui.Text(c, meta).FontSize(11).TextColor(a.pal.Text3).MaxWidth(460)
 				})
 			} else {
 				ui.Text(c, S("session.noneSelected")).FontSize(15).Bold().TextColor(a.pal.Text)
@@ -390,29 +396,58 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 							ui.Text(c, S("settings.readonly")).FontSize(10.5).TextColor(a.pal.Text3)
 						})
 				}
-				if caps.Has(core.CapSearch) {
-					if ui.Button(c, "⌕").Label(S("header.search")).Width(30).Clicked() {
-						a.searching = !a.searching
-					}
-				}
-				if caps.Has(core.CapNew) {
-					if ui.Button(c, "+").Label(S("header.new")).Width(30).Clicked() {
-						a.openNewChat()
-					}
-				}
-				if ui.Button(c, "⟳").Label(S("header.refresh")).Width(30).Clicked() {
-					go func() { _ = a.client.Refresh(a.ctx, a.selected.Source) }()
-				}
-				if terminalAvailable() {
-					label := ">_"
-					if a.termOpen {
-						label = "▣"
-					}
-					if ui.Button(c, label).Label(S("action.terminal")).Width(30).Clicked() {
-						a.openTerminal()
-					}
-				}
+				// One cluster, so the eye reads them as a set of tools for this
+				// session rather than as stray glyphs in the corner.
+				ui.Row(c).Gap(1).Padding(1).Radius(8).
+					Background(a.pal.Elevated).AlignItems(ui.Center).Children(func() {
+						if caps.Has(core.CapSearch) {
+							if ui.Button(c, "⌕").Label(S("header.search")).Width(34).Clicked() {
+								a.searching = !a.searching
+							}
+						}
+						if caps.Has(core.CapNew) {
+							if ui.Button(c, "+").Label(S("header.new")).Width(34).Clicked() {
+								a.openNewChat()
+							}
+						}
+						if terminalAvailable() {
+							// A terminal glyph rather than ">_": two characters in
+							// a square button were ellipsised to one.
+							label := "❯"
+							if a.termOpen {
+								label = "▣"
+							}
+							if ui.Button(c, label).Label(S("action.terminal")).Width(34).Clicked() {
+								a.openTerminal()
+							}
+						}
+						if ui.Button(c, "⟳").Label(S("header.refresh")).Width(34).Clicked() {
+							go func() { _ = a.client.Refresh(a.ctx, a.selected.Source) }()
+						}
+					})
 			}
+		})
+}
+
+// headerStatus is the one word that says what the agent is doing, next to the
+// title. The sidebar's dot is a glance; this is the answer to "why is nothing
+// happening" without leaving the transcript.
+func (a *App) headerStatus(c *ui.Context, s core.Session) {
+	label, col := "", a.pal.Text3
+	switch s.Status {
+	case core.StatusWorking:
+		label, col = S("status.working"), a.pal.Working
+	case core.StatusBlocked:
+		label, col = S("status.blocked"), a.pal.Blocked
+	case core.StatusDone:
+		label, col = S("status.done"), a.pal.Done
+	default:
+		return
+	}
+	ui.Row(c).Gap(5).AlignItems(ui.Center).Padding(1, 7).Radius(999).
+		Background(col.Alpha(0.10)).Children(func() {
+			ui.Box(c).Size(5, 5).Radius(3).Background(col)
+			ui.Text(c, label).FontSize(10.5).TextColor(col)
 		})
 }
 
@@ -463,8 +498,13 @@ func (a *App) transcriptView(c *ui.Context) {
 			return
 		}
 		ui.List(c, &a.list, len(evs), func(i int) {
-			a.eventRow(c, evs[i])
-		}).Grow(1).Padding(20, 24).Gap(18).Justify(ui.Start)
+			// One centred column of reading width: a 1400-point window with the
+			// prose pinned to the left edge is what made the transcript read as
+			// a demo.
+			ui.Row(c).Justify(ui.Center).Children(func() {
+				a.eventRow(c, evs[i], prevEvent(evs, i))
+			})
+		}).Grow(1).Padding(20, 24).Gap(20).Justify(ui.Start)
 		// Following the end is a mode, and the person can leave it by scrolling
 		// up. Saying so, with a way back, is what keeps a new reply from being
 		// missed without taking the reading position away.
@@ -518,18 +558,46 @@ func (a *App) jumpToMatch() {
 
 // eventRow draws one transcript event: a bubble for the person, Markdown for
 // the agent, one folded line for a tool call.
-func (a *App) eventRow(c *ui.Context, e core.Event) {
+// readingWidth is how wide the transcript's prose column is. Codex's is about
+// this: wide enough for a code block, narrow enough to read without turning the
+// head.
+const readingWidth = 720
+
+// prevEvent is the event before i, or an empty one at the start.
+func prevEvent(evs []core.Event, i int) core.Event {
+	if i <= 0 {
+		return core.Event{}
+	}
+	return evs[i-1]
+}
+
+// sameRun reports whether two events are the same speaker continuing, which is
+// what lets a run of tool lines share one clock instead of repeating it.
+func sameRun(prev, e core.Event) bool {
+	if prev.ID == "" || prev.Kind != e.Kind || prev.Role != e.Role {
+		return false
+	}
+	if e.At.IsZero() || prev.At.IsZero() {
+		return true
+	}
+	return e.At.Sub(prev.At) < 5*time.Minute
+}
+
+func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
+	grouped := sameRun(prev, e)
 	if view.IsBubble(e) {
-		ui.Row(c).Children(func() {
-			ui.Spacer(c)
-			ui.Column(c).MaxWidth(560).Padding(10, 14).Radius(14).
+		ui.Row(c).Width(readingWidth).Justify(ui.End).Children(func() {
+			ui.Column(c).MaxWidth(560).Padding(10, 15).Radius(16).
 				Background(a.pal.Bubble).Children(func() {
-					ui.Text(c, e.Text).FontSize(14).TextColor(a.pal.Text).Selectable()
+					ui.Text(c, e.Text).FontSize(14).TextColor(a.pal.Text).LineHeight(1.5).Selectable()
 				})
 		})
+		if !grouped {
+			a.eventTime(c, e)
+		}
 		return
 	}
-	ui.Column(c).MaxWidth(760).Gap(6).Children(func() {
+	ui.Column(c).Width(readingWidth).Gap(6).Children(func() {
 		switch e.Kind {
 		case core.EventTool, core.EventThinking:
 			a.foldedRow(c, e)
@@ -548,13 +616,40 @@ func (a *App) eventRow(c *ui.Context, e core.Event) {
 				} else {
 					markdown.View(c, e.Text, &a.md)
 				}
-				a.eventFooter(c, e)
+				if !grouped {
+					a.eventTime(c, e)
+				}
+				a.eventTokens(c, e)
 				return
 			}
 			ui.Text(c, e.Text).FontSize(13.5).TextColor(a.pal.Text2).Selectable()
 		}
-		a.eventFooter(c, e)
+		// One clock per run, under the last line of it: repeating a time between
+		// every tool row turns a transcript into a log.
+		if !grouped {
+			a.eventTime(c, e)
+		}
+		a.eventTokens(c, e)
 	})
+}
+
+// eventTime is the small grey clock that opens a run of events.
+func (a *App) eventTime(c *ui.Context, e core.Event) {
+	if t := view.Clock(e.At); t != "" {
+		ui.Text(c, t).FontSize(10.5).TextColor(a.pal.Text3)
+	}
+}
+
+// eventTokens is the turn's accounting, when the runtime reported it.
+func (a *App) eventTokens(c *ui.Context, e core.Event) {
+	if e.Tokens == nil {
+		return
+	}
+	in, out := e.Tokens.In, e.Tokens.Out
+	if in == 0 && out == 0 {
+		return
+	}
+	ui.Text(c, fmt.Sprintf("%d in · %d out", in, out)).FontSize(10).TextColor(a.pal.Text3)
 }
 
 // foldedRow is a tool call or a reasoning block: one monospace line, opened by
@@ -565,20 +660,23 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 	if e.Kind == core.EventThinking {
 		label = S("event.thinking")
 	}
-	row := ui.Row(c).Padding(6, 10).Radius(6).Gap(8).AlignItems(ui.Center)
+	row := ui.Row(c).Padding(5, 9).Radius(7).Gap(7).AlignItems(ui.Center)
 	if row.Hovered() {
 		row.Background(a.pal.Hover)
 	}
 	row.Children(func() {
+		// The arrow is the affordance, so it is the one thing that answers the
+		// pointer; a row of grey glyphs with no change under the cursor reads as
+		// inert text.
 		arrow := "▸"
 		if open {
 			arrow = "▾"
 		}
-		ui.Text(c, arrow).FontSize(10).TextColor(a.pal.Text3)
-		ui.Text(c, label).FontSize(12).TextColor(a.pal.Text3)
+		ui.Text(c, arrow).FontSize(9).TextColor(a.pal.Text3)
+		ui.Text(c, label).FontSize(12).TextColor(a.pal.Text2).LineHeight(1.3)
 		ui.Spacer(c)
 		if e.Truncated && open {
-			if ui.Button(c, S("event.expand")).Label(S("event.expand")).Clicked() {
+			if ui.Button(c, S("event.expand")).Label(S("event.expand")).FontSize(11).Clicked() {
 				go a.expand(e)
 			}
 		}
@@ -617,21 +715,6 @@ func (a *App) expand(e core.Event) {
 	a.refresh()
 }
 
-// eventFooter is the small metadata under a message: the time, and the turn's
-// tokens when the runtime reported them.
-func (a *App) eventFooter(c *ui.Context, e core.Event) {
-	var parts []string
-	if t := view.Clock(e.At); t != "" {
-		parts = append(parts, t)
-	}
-	if e.Tokens != nil && (e.Tokens.In > 0 || e.Tokens.Out > 0) {
-		parts = append(parts, fmt.Sprintf("%d → %d", e.Tokens.In, e.Tokens.Out))
-	}
-	if len(parts) == 0 {
-		return
-	}
-	ui.Text(c, strings.Join(parts, " · ")).FontSize(10.5).TextColor(a.pal.Text3)
-}
 
 // errorPane is a failure the person can read and act on.
 //
@@ -784,11 +867,14 @@ func (a *App) turnRunning() bool {
 // askCard is one pending request: a choice for an approval, a field for a
 // clarify or a secret.
 func (a *App) askCard(c *ui.Context, ask core.Ask) {
-	ui.Column(c).Padding(12, 14).Radius(12).Gap(8).
-		Background(a.pal.Elevated).Border(1, a.pal.Blocked).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(6, 6).Radius(3).Background(a.pal.Blocked)
+	ui.Column(c).Padding(12, 14).Radius(10).Gap(9).
+		Background(a.pal.Elevated).
+		BorderWidth(0, 0, 0, 2).BorderColor(a.pal.Blocked).Children(func() {
+			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, view.AskTitle(ask)).FontSize(13).Bold().TextColor(a.pal.Text)
+				ui.Spacer(c)
+				ui.Text(c, S("ask.badge")).FontSize(10).TextColor(a.pal.Blocked).
+					Padding(1, 6).Radius(999).Background(a.pal.Blocked.Alpha(0.12))
 			})
 			if ask.Body != "" && ask.Body != ask.Title {
 				ui.Text(c, ask.Body).FontSize(12).TextColor(a.pal.Text2).Selectable()

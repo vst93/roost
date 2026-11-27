@@ -117,11 +117,17 @@ var en = map[string]string{
 	"event.collapse": "Show less",
 	"event.copy":     "Copy",
 
+	// Status
+	"status.working": "working",
+	"status.blocked": "needs you",
+	"status.done":    "done",
+
 	// Composer
 	"composer.placeholder": "Reply to the agent…",
 	"composer.readonly":    "This connection is read-only",
 	"composer.readonlyHint": "roost reads this history and never writes to it. Reply through a herdr pane, or connect Hermes to answer here.",
 	"composer.answerFirst": "Answer what is waiting first",
+	"composer.answerFirstPlaceholder": "You can still type; it will be queued",
 	"composer.send":        "Send",
 	"composer.stop":        "Stop",
 	"composer.hint":        "Enter to send · Shift+Enter for a new line",
@@ -134,6 +140,7 @@ var en = map[string]string{
 	"ask.answer":    "Answer",
 	"ask.cancel":    "Dismiss",
 	"ask.secretHint": "This is not echoed back into the transcript.",
+	"ask.badge": "needs you",
 
 	// Capabilities
 	"cap.read":    "read",
@@ -299,10 +306,15 @@ var zh = map[string]string{
 	"event.collapse": "收起",
 	"event.copy":     "复制",
 
+	"status.working": "进行中",
+	"status.blocked": "等你处理",
+	"status.done":    "已完成",
+
 	"composer.placeholder": "回复 agent…",
 	"composer.readonly":    "这个连接是只读的",
 	"composer.readonlyHint": "roost 只读这段历史，从不写入。要回复请经已有的 herdr pane，或接入 Hermes 在这里直接回答。",
 	"composer.answerFirst": "先回答等你处理的问题",
+	"composer.answerFirstPlaceholder": "也可以先写，会排队等你处理完",
 	"composer.send":        "发送",
 	"composer.stop":        "停止",
 	"composer.hint":        "Enter 发送 · Shift+Enter 换行",
@@ -314,6 +326,7 @@ var zh = map[string]string{
 	"ask.answer":     "回答",
 	"ask.cancel":     "先不管",
 	"ask.secretHint": "这段内容不会写回会话记录。",
+	"ask.badge": "等你处理",
 
 	"cap.read":    "读取",
 	"cap.send":    "回复",

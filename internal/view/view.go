@@ -341,6 +341,11 @@ func PendingLine(n int) string {
 
 // ComposerHint says what the composer's placeholder is, which depends on what
 // the connection can do: a read-only source does not pretend to take a reply.
+// ComposerHint is what the composer's placeholder says.
+//
+// It is deliberately never the same sentence as the hint below it: the old
+// placeholder and hint both said "Answer what is waiting first", so the same
+// line appeared twice in a row and read as a rendering bug.
 func ComposerHint(c core.Cap, blocked bool) string {
 	// What the connection cannot do is said before what the session is doing:
 	// a read-only source will not take a reply whatever is waiting.
@@ -348,7 +353,7 @@ func ComposerHint(c core.Cap, blocked bool) string {
 		return i18n.S("composer.readonly")
 	}
 	if blocked {
-		return i18n.S("composer.answerFirst")
+		return i18n.S("composer.answerFirstPlaceholder")
 	}
 	return i18n.S("composer.placeholder")
 }
