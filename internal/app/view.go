@@ -29,6 +29,7 @@ func (a *App) View(c *ui.Context) {
 		a.localRecoveryView(c)
 		a.draftsView(c)
 		a.queuesView(c)
+		a.shortcutHelpView(c)
 		return
 	}
 	// The layout is a function of the room the window has, read from the frame
@@ -47,6 +48,7 @@ func (a *App) View(c *ui.Context) {
 	a.localRecoveryView(c)
 	a.draftsView(c)
 	a.queuesView(c)
+	a.shortcutHelpView(c)
 }
 
 // narrowWidth is where the sidebar stops fitting beside the transcript.
@@ -188,6 +190,7 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 				AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "roost").FontSize(14).Bold().TextColor(a.pal.Text)
 				ui.Spacer(c)
+				if ui.Button(c, "?").Label(S("help.title")).KeyShortcuts(0, ui.KeyF1).Width(28).Clicked() { a.openShortcutHelp() }
 				if !a.hasSel {
 					a.conversationNavigation(c)
 				}

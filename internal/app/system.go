@@ -16,7 +16,7 @@ import (
 // expects on a desktop, plus roost's own.
 func (a *App) Menu() *mygo.Menu {
 	click := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
-		return func(*mygo.MenuItem, *mygo.Window) { fn() }
+		return func(*mygo.MenuItem, *mygo.Window) { if a.shortcutPanel == nil { fn() } }
 	}
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "roost", Submenu: []*mygo.MenuItem{
@@ -37,6 +37,7 @@ func (a *App) Menu() *mygo.Menu {
 			{Role: mygo.RoleSelectAll},
 		}},
 		{Label: "View", Submenu: []*mygo.MenuItem{
+			{Label: S("help.title"), Click: click(a.openShortcutHelp)},
 			{Label: S("bookmarks.all"), Click: click(a.openBookmarkLibrary)},
 			{Label: S("nav.back"), Click: click(func() { a.navigateConversation(-1) })},
 			{Label: S("nav.forward"), Click: click(func() { a.navigateConversation(1) })},
@@ -61,6 +62,14 @@ func (a *App) Menu() *mygo.Menu {
 
 // shortcuts are the window-level keys: choosing a session, and the settings.
 func (a *App) shortcuts(c *ui.Context) {
+	if a.shortcutPanel != nil {
+		if c.Shortcut(0, ui.KeyEscape) { a.closeShortcutHelp() }
+		return
+	}
+	if !a.shortcutHelpBlocked() && c.Shortcut(0, ui.KeyF1) {
+		a.openShortcutHelp()
+		return
+	}
 	if a.drafts != nil {
 		if c.Shortcut(0, ui.KeyEscape) {
 			if a.drafts.detail != nil {

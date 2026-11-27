@@ -86,6 +86,10 @@ Saved bookmarks also have a local cross-conversation library (sidebar ☆ or Vie
 menu). Unavailable-source references remain reviewable. Reviewing a label does
 not fetch history; open its exact conversation, then explicitly Go to its message ID.
 
+Press **F1** (or the sidebar/settings **?**) for a filterable shortcut guide and
+explicit navigation buttons. Key descriptions distinguish editor, find and search
+focus; typing in the guide never submits a message or runs a command.
+
 ## Getting started
 
 ```sh
@@ -144,6 +148,7 @@ go build -o roost ./cmd/roost && ./roost
 
 | 键 | 做什么 |
 | --- | --- |
+| `F1` | 可筛选的快捷键与导航指南（其他浮层外） |
 | `Cmd/Ctrl` + `1`…`9` | 打开侧栏第 n 个会话 |
 | `Cmd/Ctrl` + `Shift` + `J` | 打开下一条待处理会话（跨来源，不受筛选/折叠影响） |
 | `Cmd/Ctrl` + `K` | 全局搜索（会话信息与来源支持的正文） |
@@ -227,3 +232,6 @@ MIT
 **全部本地书签**：侧栏底部 ☆、View 菜单或当前书签面板内的“全部”可跨会话筛选已存引用，
 停用/移除来源的记录也保留。查看摘要不请求全文；显式打开原会话后，再点击“转到消息”核对历史 ID。
 没有选中会话时，`Ctrl/Cmd+Shift+B` 直接打开总览。移除引用不改原消息、草稿或队列。
+
+**快捷键与导航**：按 `F1`，或点击侧栏/设置里的 `?`。可按动作名称或键位筛选；筛选框 Enter 不执行，
+用 Tab 聚焦“打开”按钮再 Enter 才导航。发送、换行等仅作场景说明；设置中查指南不会丢弃未保存表单。

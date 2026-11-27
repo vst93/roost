@@ -1,0 +1,75 @@
+@e88 [dialog] "Shortcuts and navigation" bounds=300,80,640x660 id=17147749161276578543
+  @e89 [text] "Shortcuts and navigation" bounds=317,103.5,534x19 id=9698739098728853814
+  @e90 [button] "Done" actions=press,focus bounds=859,97,64x32 id=2577946336831123291
+  @e91 [textField] "Filter actions or keys" placeholder="Filter actions or keys" key=shortcut-filter focused selection=0,0 actions=focus,setValue bounds=317,139,606x32 id=307436967352505880
+  @e92 [text] "Keys depend on focus. Open buttons navigate only; typing here never sends or runs a command. Existing connections and requests continue." bounds=317,181,606x28 id=9114424802704503400
+  @e93 [scroll] key=shortcut-reference bounds=317,219,606x504 id=13623686349070990098
+    @e94 [text] "Navigation" actions=scrollIntoView bounds=317,219,606x26 id=11711234219635268540
+    @e95 [text] "Search everything" actions=scrollIntoView bounds=317,259,112x17 id=10381642710024196398
+    @e96 [text] "Ctrl+K" actions=scrollIntoView bounds=437,260,36x15 id=8926522702800719559
+    @e97 [text] "Search cached session information and supported history. Source and metadata-only scope stay visible." actions=scrollIntoView bounds=317,281,534x30 id=17218278765234852737
+    @e98 [button] "Open: Search everything" actions=press,focus,scrollIntoView bounds=861,259,62x29 id=16844540007945221927
+    @e99 [text] "Local drafts" actions=scrollIntoView bounds=317,334,71x17 id=6946185497262581403
+    @e100 [text] "Ctrl+Shift+D" actions=scrollIntoView bounds=396,335,69x15 id=5642781838687345100
+    @e101 [text] "Review local drafts, including unavailable conversations. Opening the list does not send." actions=scrollIntoView bounds=317,356,534x15 id=7607898841376229613
+    @e102 [button] "Open: Local drafts" actions=press,focus,scrollIntoView bounds=861,334,62x29 id=3663136242819839348
+    @e103 [text] "Local queues" actions=scrollIntoView bounds=317,394,81x17 id=17489027529563643063
+    @e104 [text] "Ctrl+Shift+O" actions=scrollIntoView bounds=406,395,70x15 id=5385769100932862347
+    @e105 [text] "Review retained queues. Opening the list does not pause, resume or cancel delivery." actions=scrollIntoView bounds=317,416,534x15 id=252254792215064158
+    @e106 [button] "Open: Local queues" actions=press,focus,scrollIntoView bounds=861,394,62x29 id=9239950017515167306
+    @e107 [text] "All local bookmarks" actions=scrollIntoView bounds=317,454,121x17 id=15029077601195671006
+    @e108 [text] "Review all saved references on this device. Open their exact conversation before locating a message ID." actions=scrollIntoView bounds=317,476,534x30 id=11262386018348994430
+    @e109 [button] "Open: All local bookmarks" actions=press,focus,scrollIntoView bounds=861,454,62x29 id=12482784184452756702
+    @e110 [text] "Local session groups" actions=scrollIntoView bounds=317,529,130x17 id=3313740160598909545
+    @e111 [text] "Ctrl+Shift+G" actions=scrollIntoView bounds=455,530,70x15 id=779037955151866945
+    @e112 [text] "Manage local groups; when a conversation is open, adjust its memberships. No runtime changes." actions=scrollIntoView bounds=317,551,534x15 id=1693546056157721346
+    @e113 [button] "Open: Local session groups" actions=press,focus,scrollIntoView bounds=861,529,62x29 id=6090969134056334160
+    @e114 [text] "Next session needing attention" actions=scrollIntoView bounds=317,589,188x17 id=9178549637190568785
+    @e115 [text] "Ctrl+Shift+J" actions=scrollIntoView bounds=513,590,67x15 id=1467980871932365935
+    @e116 [text] "Open the next conversation needing attention, across sources and groups. Clears sidebar filters; saves the current draft first." actions=scrollIntoView bounds=317,611,534x30 id=6090404024365041480
+    @e117 [button] "Open: Next session needing attention" actions=press,focus,scrollIntoView bounds=861,589,62x29 id=16286950447664424266
+    @e118 [text] "Previous conversation" actions=scrollIntoView bounds=317,664,136x17 id=12056490989837914554
+    @e119 [text] "Alt+←" actions=scrollIntoView bounds=461,665,34x15 id=4058302591354198848
+    @e120 [text] "Navigate this window’s exact conversation history. Unavailable targets or an unsaved draft block the switch." actions=scrollIntoView bounds=317,686,534x30 id=9935059817499591320
+    @e121 [text] "No conversation at this position in this window’s history." actions=scrollIntoView bounds=317,721,534x14 id=3234657696217745114
+    @e122 [button] "Open: Previous conversation" disabled actions=scrollIntoView bounds=861,664,62x29 id=4601022235941306243
+    @e123 [text] "Next visited conversation" offscreen actions=scrollIntoView bounds=317,758,154x17 id=6984624004336321526
+    @e124 [text] "Alt+→" offscreen actions=scrollIntoView bounds=479,759,34x15 id=3610576618756991116
+    @e125 [text] "Navigate this window’s exact conversation history. Unavailable targets or an unsaved draft block the switch." offscreen actions=scrollIntoView bounds=317,780,534x30 id=17263412682766612509
+    @e126 [text] "No conversation at this position in this window’s history." offscreen actions=scrollIntoView bounds=317,815,534x14 id=14220581441102586163
+    @e127 [button] "Open: Next visited conversation" disabled offscreen actions=scrollIntoView bounds=861,758,62x29 id=5974346008910301957
+    @e128 [text] "Settings" offscreen actions=scrollIntoView bounds=317,852,50x17 id=6880958217092568968
+    @e129 [text] "Ctrl+," offscreen actions=scrollIntoView bounds=375,853,31x15 id=14787686481635508700
+    @e130 [text] "Manage sources and appearance. The local page performs only bounded discovery until you explicitly enable access." offscreen actions=scrollIntoView bounds=317,874,534x30 id=2702029556798511388
+    @e131 [button] "Open: Settings" offscreen actions=press,focus,scrollIntoView bounds=861,852,62x29 id=9150566102822370403
+    @e132 [text] "Choose a sidebar conversation" offscreen actions=scrollIntoView bounds=317,927,188x17 id=11987114841798494978
+    @e133 [text] "Ctrl+1…9" offscreen actions=scrollIntoView bounds=513,928,50x15 id=9391315053267700083
+    @e134 [text] "Outside a dialog: open the numbered session in the filtered, expanded sidebar order (including rows outside the viewport). The draft is saved first." offscreen actions=scrollIntoView bounds=317,949,606x30 id=6688436881111235031
+    @e135 [text] "Reading and search" offscreen actions=scrollIntoView bounds=317,998,606x26 id=12657880885226179030
+    @e136 [text] "Search" offscreen actions=scrollIntoView bounds=317,1038,43x17 id=3865620660869890333
+    @e137 [text] "Ctrl+F" offscreen actions=scrollIntoView bounds=368,1039,35x15 id=11122887278439781746
+    @e138 [text] "Find within the loaded conversation. This is not another global body search." offscreen actions=scrollIntoView bounds=317,1060,534x15 id=5992579990335575829
+    @e139 [button] "Open: Search" offscreen actions=press,focus,scrollIntoView bounds=861,1038,62x29 id=1107387682366642759
+    @e140 [text] "Local reading bookmarks" offscreen actions=scrollIntoView bounds=317,1098,154x17 id=1492071416385462381
+    @e141 [text] "Ctrl+Shift+B" offscreen actions=scrollIntoView bounds=479,1099,69x15 id=7770341652784090183
+    @e142 [text] "Open the current conversation’s saved IDs; with no selection, open the full local library." offscreen actions=scrollIntoView bounds=317,1120,534x15 id=6494402405211831477
+    @e143 [button] "Open: Local reading bookmarks" offscreen actions=press,focus,scrollIntoView bounds=861,1098,62x29 id=15648050453621687143
+    @e144 [text] "Next / previous matching message" offscreen actions=scrollIntoView bounds=317,1158,209x17 id=15984299208657658337
+    @e145 [text] "Enter / Shift+Enter" offscreen actions=scrollIntoView bounds=534,1159,101x15 id=13357278967194874126
+    @e146 [text] "Only while the conversation-find field is focused. Steps through loaded matching messages." offscreen actions=scrollIntoView bounds=317,1180,606x15 id=775359019473275887
+    @e147 [text] "Choose a global search result" offscreen actions=scrollIntoView bounds=317,1218,182x17 id=6267869862505260975
+    @e148 [text] "↑ / ↓ / Enter" offscreen actions=scrollIntoView bounds=507,1219,69x15 id=3943244945299064651
+    @e149 [text] "Only in the global search field: arrows select, Enter opens the chosen result. Partial results are usable while other sources search." offscreen actions=scrollIntoView bounds=317,1240,606x30 id=12959785795014967626
+    @e150 [text] "Editing and dismissal" offscreen actions=scrollIntoView bounds=317,1289,606x26 id=9089582334181794872
+    @e151 [text] "Composer submit" offscreen actions=scrollIntoView bounds=317,1329,108x17 id=1697577659535925444
+    @e152 [text] "Enter / Ctrl+Enter" offscreen actions=scrollIntoView bounds=433,1330,96x15 id=5803512645053328030
+    @e153 [text] "Only in the message editor: perform the displayed Send / Queue action. Shift adds a line. Paused or uncertain delivery is never resumed by this guide." offscreen actions=scrollIntoView bounds=317,1351,606x30 id=13840192763205856195
+    @e154 [text] "Insert a line break" offscreen actions=scrollIntoView bounds=317,1404,109x17 id=8707849575071284056
+    @e155 [text] "Shift+Enter" offscreen actions=scrollIntoView bounds=434,1405,62x15 id=7243256449443819822
+    @e156 [text] "In the message editor, Shift+Enter inserts a new line without submitting." offscreen actions=scrollIntoView bounds=317,1426,606x15 id=15679451416559754232
+    @e157 [text] "Dismiss the current layer" offscreen actions=scrollIntoView bounds=317,1464,151x17 id=14156748604783436336
+    @e158 [text] "Escape" offscreen actions=scrollIntoView bounds=476,1465,40x15 id=12613674348276349880
+    @e159 [text] "Close the current dialog, settings, snapshot or find bar. Escape is not an agent interrupt." offscreen actions=scrollIntoView bounds=317,1486,606x15 id=15222294531187526859
+    @e160 [text] "Shortcuts and navigation" offscreen actions=scrollIntoView bounds=317,1524,152x17 id=3073951453567986189
+    @e161 [text] "F1" offscreen actions=scrollIntoView bounds=477,1525,12x15 id=14887141217238873593
+    @e162 [text] "Open this guide outside other dialogs. Use Tab to reach an Open button; Enter in the filter does nothing." offscreen actions=scrollIntoView bounds=317,1546,606x15 id=1615066141306800259

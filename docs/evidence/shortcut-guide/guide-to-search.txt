@@ -1,0 +1,7 @@
+@e694 [dialog] "Search everything" bounds=310,82,620x580 id=17147749161276578543
+  @e769 [textField] "Search everything" placeholder="Search sessions and transcripts…" focused selection=0,0 actions=focus,setValue bounds=325,93,542x32 id=13070271338838145543
+  @e696 [button] "Dismiss" actions=press,focus bounds=877,93,38x32 id=2577946336831123291
+  @e770 [popUpButton] "Search source" key=search-source actions=press,focus bounds=325,144,469x26 id=17471274143211346932
+  @e771 [checkBox] "Session info only" key=search-metadata-only actions=press,focus bounds=802,149,113x16 id=5746698416073707566
+  @e772 [text] "Connected transcript search: 2 / 2 sources. Results depend on each source’s history coverage." bounds=325,176,590x14 id=16543691950773315519
+  @e698 [text] "Type to search within the selected source and mode." bounds=311,198,618x47 id=9114424802704503400

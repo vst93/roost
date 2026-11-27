@@ -1,0 +1,1 @@
+EN/ZH: 518 unique keys each, matching sets; guide literal keys checked. Catalog unit tests also check dynamic labels/hints/groups for both locales and three platform chord labels.

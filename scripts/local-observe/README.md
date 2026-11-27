@@ -159,3 +159,11 @@ and remove failures, delayed/missing history, last-item keyboard navigation, res
 and unreadable/no-source states. Use private `bookmarks.json` only. Focused checks:
 `go test ./internal/store ./internal/app -run '^TestBookmark'`; targeted race checks
 cover the store and `^TestBookmarkLibrary` (not the full legacy app suite).
+
+Shortcut guide: `docs/evidence/shortcut-guide/` records native F1, local filtering,
+Tab/Enter navigation, focus-specific editing references, modal guards, settings-form
+retention, failed-draft navigation and EN/ZH short-window behavior. Focused checks:
+`go test ./internal/app -run '^TestShortcutHelp'` (also run with `-race` for this scope).
+Settings entry may perform existing discovery, so native fixtures must keep the
+allowlist isolated; unit checks do not invoke real discovery. Opening this guide
+is not a promise to suspend polling, in-flight requests or armed queue scheduling.

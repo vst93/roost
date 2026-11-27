@@ -1,0 +1,1 @@
+PASS Chinese wide/minimum guide, full scroll to final reference, focus-specific Enter explanations, empty trail after restart, no-selection Find disabled, no-selection bookmark button opens global library via Tab/Enter; direct Shift+D retained/F1 modal blocked; all drafts and uncertain queue unchanged except explicit J edit, no writes

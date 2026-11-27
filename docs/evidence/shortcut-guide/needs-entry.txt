@@ -1,0 +1,11 @@
+@e224 [dialog] "Shortcuts and navigation" bounds=16,16,488x428 id=17147749161276578543
+  @e225 [text] "Shortcuts and navigation" bounds=33,39.5,382x19 id=9698739098728853814
+  @e226 [button] "Done" actions=press,focus bounds=423,33,64x32 id=2577946336831123291
+  @e227 [textField] "Filter actions or keys" value="attention" placeholder="Filter actions or keys" key=shortcut-filter focused selection=9,9 actions=focus,setValue bounds=33,75,454x32 id=307436967352505880
+  @e228 [text] "Keys depend on focus. Open buttons navigate only; typing here never sends or runs a command. Existing connections and requests continue." bounds=33,117,454x28 id=9114424802704503400
+  @e229 [scroll] key=shortcut-reference bounds=33,155,454x272 id=13623686349070990098
+    @e230 [text] "Navigation" actions=scrollIntoView bounds=33,155,454x26 id=11711234219635268540
+    @e250 [text] "Next session needing attention" actions=scrollIntoView bounds=33,195,188x17 id=9178549637190568785
+    @e251 [text] "Ctrl+Shift+J" actions=scrollIntoView bounds=229,196,67x15 id=1467980871932365935
+    @e252 [text] "Open the next conversation needing attention, across sources and groups. Clears sidebar filters; saves the current draft first." actions=scrollIntoView bounds=33,217,382x30 id=6090404024365041480
+    @e253 [button] "Open: Next session needing attention" actions=press,focus,scrollIntoView bounds=425,195,62x29 id=16286950447664424266

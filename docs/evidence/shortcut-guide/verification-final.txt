@@ -1,0 +1,1 @@
+PASS compact EN wide/minimum guide, real Tab/Enter action, needs entry no formatting tokens, explicit needs/find/settings navigation, settings form retained and help actions disabled there, no background Ctrl+K, close/reopen clears filter

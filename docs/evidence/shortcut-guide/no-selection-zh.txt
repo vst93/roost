@@ -1,0 +1,12 @@
+@e262 [dialog] "快捷键与导航" bounds=16,16,488x428 id=17147749161276578543
+  @e263 [text] "快捷键与导航" bounds=33,38.5,388x23 id=9698739098728853814
+  @e264 [button] "完成" actions=press,focus bounds=429,33,58x34 id=2577946336831123291
+  @e265 [textField] "筛选动作或键位" value="Ctrl+F" placeholder="筛选动作或键位" key=shortcut-filter focused selection=6,6 actions=focus,setValue bounds=33,77,454x32 id=8768541273405168254
+  @e266 [text] "键位取决于焦点。“打开”只执行导航；在这里输入不会发送或执行命令。已有连接和请求仍会继续。" bounds=33,119,454x42 id=9114424802704503400
+  @e267 [scroll] key=shortcut-reference bounds=33,171,454x256 id=6612853821622386050
+    @e268 [text] "阅读与搜索" actions=scrollIntoView bounds=33,171,454x29 id=5149920062334740517
+    @e310 [text] "搜索" actions=scrollIntoView bounds=33,214,26x19 id=11575229881054772907
+    @e311 [text] "Ctrl+F" actions=scrollIntoView bounds=67,216,35x15 id=14793451062862523869
+    @e312 [text] "只查找当前已加载会话，不是再次发起全局正文搜索。" actions=scrollIntoView bounds=33,238,382x21 id=12882289313953018659
+    @e313 [text] "请先选中一个会话。" actions=scrollIntoView bounds=33,264,382x21 id=18232057697813006829
+    @e314 [button] "打开：搜索" disabled actions=scrollIntoView bounds=425,214,62x32 id=9789325807217193337

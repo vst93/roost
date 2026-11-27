@@ -26,6 +26,7 @@ func (a *App) cancelFormTest() {
 }
 
 func (a *App) openSettings() {
+	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
 	a.groupManager = nil
@@ -60,6 +61,7 @@ func (a *App) settingsView(c *ui.Context) {
 				}
 				ui.Text(c, S("settings.title")).FontSize(15).Bold().TextColor(a.pal.Text)
 				ui.Spacer(c)
+				if ui.Button(c, "?").Label(S("help.title")).KeyShortcuts(0, ui.KeyF1).Width(30).Clicked() { a.openShortcutHelp() }
 				if ui.PrimaryButton(c, S("settings.done")).Clicked() {
 					a.closeSettings()
 				}
@@ -496,6 +498,7 @@ func (a *App) prepareReconnect() bool {
 }
 
 func (a *App) replaceConnections() {
+	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
 	a.groupManager = nil

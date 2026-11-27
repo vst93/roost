@@ -1,0 +1,14 @@
+=== RUN   TestShortcutHelpCatalogPlatformsAndTranslations
+--- PASS: TestShortcutHelpCatalogPlatformsAndTranslations (0.01s)
+=== RUN   TestShortcutHelpReadOnlyModalAndSettingsPreservation
+--- PASS: TestShortcutHelpReadOnlyModalAndSettingsPreservation (0.00s)
+=== RUN   TestShortcutHelpAvailabilityActionsAndGuards
+--- PASS: TestShortcutHelpAvailabilityActionsAndGuards (0.00s)
+=== RUN   TestShortcutHelpNavigationStillSavesDraft
+--- PASS: TestShortcutHelpNavigationStillSavesDraft (0.00s)
+=== RUN   TestShortcutHelpF1EscapeAndNoFilterSubmit
+--- PASS: TestShortcutHelpF1EscapeAndNoFilterSubmit (0.24s)
+=== RUN   TestShortcutHelpStaleActionAndExternalNavigation
+--- PASS: TestShortcutHelpStaleActionAndExternalNavigation (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/app	1.278s

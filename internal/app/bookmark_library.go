@@ -41,6 +41,7 @@ func (a *App) savedBookmarks(query string) []store.Bookmark {
 	return out
 }
 func (a *App) openBookmarkLibrary() {
+	a.shortcutPanel = nil
 	if a.screen != ScreenChat || a.newChat.open || a.confirm.open || a.localRecovery {
 		return
 	}

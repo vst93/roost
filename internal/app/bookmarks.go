@@ -92,6 +92,7 @@ func (a *App) toggleBookmark(k core.SessionKey, id string) {
 	a.refresh()
 }
 func (a *App) openBookmarks() {
+	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
 	if !a.hasSel {

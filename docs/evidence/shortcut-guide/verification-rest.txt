@@ -1,0 +1,1 @@
+PASS F1 guide/filter no reads or submissions; Ctrl/K/1/Alt blocked; Tab/Enter opens exact draft/queue/bookmark/group/search destination; F1 cannot stack over modal; reference-only editor keys; Back/Forward source isolation with failed draft save blocked; narrow guide and empty filter

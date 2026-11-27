@@ -73,6 +73,7 @@ func (a *App) localDrafts(query string) []localDraft {
 	return out
 }
 func (a *App) openDrafts() {
+	a.shortcutPanel = nil
 	a.closeQueues()
 	a.closePalette()
 	a.closeNewChat()

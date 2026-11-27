@@ -1,0 +1,18 @@
+{
+  "H": {
+    "GET /api/sessions": 63,
+    "POST /api/auth/ws-ticket": 3,
+    "GET /api/sessions/h-two/messages": 48,
+    "GET /api/ws": 3,
+    "GET /api/sessions/search": 1
+  },
+  "J": {
+    "GET /api/sessions": 63,
+    "POST /api/auth/ws-ticket": 3,
+    "GET /api/ws": 3,
+    "GET /api/sessions/search": 1,
+    "GET /api/sessions/h-one/messages": 2
+  },
+  "mutations": 0,
+  "local_state": "All retained queue flags and drafts unchanged except explicit J edit UNSAVED J GUIDE; unsaved source form was not saved."
+}

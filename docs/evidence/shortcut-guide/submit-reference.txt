@@ -1,0 +1,10 @@
+@e885 [dialog] "Shortcuts and navigation" bounds=300,80,640x660 id=17147749161276578543
+  @e886 [text] "Shortcuts and navigation" bounds=317,103.5,534x19 id=9698739098728853814
+  @e887 [button] "Done" actions=press,focus bounds=859,97,64x32 id=2577946336831123291
+  @e888 [textField] "Filter actions or keys" value="Composer submit" placeholder="Filter actions or keys" key=shortcut-filter focused selection=15,15 actions=focus,setValue bounds=317,139,606x32 id=7988620939073489771
+  @e889 [text] "Keys depend on focus. Open buttons navigate only; typing here never sends or runs a command. Existing connections and requests continue." bounds=317,181,606x28 id=9114424802704503400
+  @e890 [scroll] key=shortcut-reference bounds=317,219,606x504 id=3353845131934135932
+    @e891 [text] "Editing and dismissal" actions=scrollIntoView bounds=317,219,606x26 id=7944561411173687843
+    @e947 [text] "Composer submit" actions=scrollIntoView bounds=317,259,108x17 id=5659244051859051539
+    @e948 [text] "Enter / Ctrl+Enter" actions=scrollIntoView bounds=433,260,96x15 id=9456749898337606861
+    @e949 [text] "Only in the message editor: perform the displayed Send / Queue action. Shift adds a line. Paused or uncertain delivery is never resumed by this guide." actions=scrollIntoView bounds=317,281,606x30 id=8196448451548139109

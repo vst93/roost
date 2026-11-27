@@ -1,0 +1,75 @@
+@e1 [dialog] "快捷键与导航" bounds=16,16,488x428 id=17147749161276578543
+  @e2 [text] "快捷键与导航" bounds=33,38.5,388x23 id=9698739098728853814
+  @e3 [button] "完成" actions=press,focus bounds=429,33,58x34 id=2577946336831123291
+  @e4 [textField] "筛选动作或键位" placeholder="筛选动作或键位" key=shortcut-filter focused selection=0,0 actions=focus,setValue bounds=33,77,454x32 id=8768541273405168254
+  @e5 [text] "键位取决于焦点。“打开”只执行导航；在这里输入不会发送或执行命令。已有连接和请求仍会继续。" bounds=33,119,454x42 id=9114424802704503400
+  @e6 [scroll] key=shortcut-reference bounds=33,171,454x256 id=6612853821622386050
+    @e7 [text] "导航" offscreen actions=scrollIntoView bounds=33,-1136,454x29 id=5149920062334740517
+    @e8 [text] "全局搜索" offscreen actions=scrollIntoView bounds=33,-1093,52x19 id=8979200833720557942
+    @e9 [text] "Ctrl+K" offscreen actions=scrollIntoView bounds=93,-1091,36x15 id=5431261849890396509
+    @e10 [text] "搜索已缓存会话信息和来源支持的历史；来源范围与“仅会话信息”模式始终可见。" offscreen actions=scrollIntoView bounds=33,-1069,382x42 id=3971514231985935493
+    @e11 [button] "打开：全局搜索" offscreen actions=press,focus,scrollIntoView bounds=425,-1093,62x32 id=4438125619691795262
+    @e12 [text] "本地草稿" offscreen actions=scrollIntoView bounds=33,-1004,52x19 id=975511071668514071
+    @e13 [text] "Ctrl+Shift+D" offscreen actions=scrollIntoView bounds=93,-1002,69x15 id=14318676309469649833
+    @e14 [text] "查看本地草稿，包括暂不可用的会话。打开列表不会发送。" offscreen actions=scrollIntoView bounds=33,-980,382x21 id=7458263357769420311
+    @e15 [button] "打开：本地草稿" offscreen actions=press,focus,scrollIntoView bounds=425,-1004,62x32 id=11737012109634672676
+    @e16 [text] "本地队列" offscreen actions=scrollIntoView bounds=33,-936,52x19 id=3877235600982676110
+    @e17 [text] "Ctrl+Shift+O" offscreen actions=scrollIntoView bounds=93,-934,70x15 id=11513035111891161596
+    @e18 [text] "查看保留队列。打开列表不会暂停、恢复或取消投递。" offscreen actions=scrollIntoView bounds=33,-912,382x21 id=17838223201160115035
+    @e19 [button] "打开：本地队列" offscreen actions=press,focus,scrollIntoView bounds=425,-936,62x32 id=4200355889852308676
+    @e20 [text] "全部本地书签" offscreen actions=scrollIntoView bounds=33,-868,78x19 id=1528793099990269425
+    @e21 [text] "查看此设备上的所有已存引用；先打开确切的原会话，再按消息 ID 定位。" offscreen actions=scrollIntoView bounds=33,-844,382x42 id=488566960853858296
+    @e22 [button] "打开：全部本地书签" offscreen actions=press,focus,scrollIntoView bounds=425,-868,62x32 id=18141746486340534690
+    @e23 [text] "本地会话分组" offscreen actions=scrollIntoView bounds=33,-779,78x19 id=17893537465725416485
+    @e24 [text] "Ctrl+Shift+G" offscreen actions=scrollIntoView bounds=119,-777,70x15 id=1112193947103488237
+    @e25 [text] "管理本地分组；有当前会话时也可调整其归属，不改运行时。" offscreen actions=scrollIntoView bounds=33,-755,382x21 id=6350945510470988013
+    @e26 [button] "打开：本地会话分组" offscreen actions=press,focus,scrollIntoView bounds=425,-779,62x32 id=17690348671811939750
+    @e27 [text] "打开下一条待处理会话" offscreen actions=scrollIntoView bounds=33,-711,130x19 id=7266492697133732893
+    @e28 [text] "Ctrl+Shift+J" offscreen actions=scrollIntoView bounds=171,-709,67x15 id=16375118812231732343
+    @e29 [text] "跨来源、跨分组打开下一条待处理会话。会清除侧栏筛选，并先保存当前草稿。" offscreen actions=scrollIntoView bounds=33,-687,382x42 id=9393314000262104525
+    @e30 [button] "打开：打开下一条待处理会话" offscreen actions=press,focus,scrollIntoView bounds=425,-711,62x32 id=12611373185331090599
+    @e31 [text] "上一个访问的会话" offscreen actions=scrollIntoView bounds=33,-622,104x19 id=9239150906174382348
+    @e32 [text] "Alt+←" offscreen actions=scrollIntoView bounds=145,-620,34x15 id=7371134582696959511
+    @e33 [text] "访问本窗口记录中的确切会话。目标不可用或草稿未保存时，不会切换。" offscreen actions=scrollIntoView bounds=33,-598,382x42 id=12674076873293991152
+    @e34 [text] "本窗口访问记录在此方向没有会话。" offscreen actions=scrollIntoView bounds=33,-551,382x21 id=7636423392580771523
+    @e35 [button] "打开：上一个访问的会话" disabled offscreen actions=scrollIntoView bounds=425,-622,62x32 id=7567826948111698473
+    @e36 [text] "下一个访问的会话" offscreen actions=scrollIntoView bounds=33,-507,104x19 id=8195451236850348895
+    @e37 [text] "Alt+→" offscreen actions=scrollIntoView bounds=145,-505,34x15 id=16930146590445210172
+    @e38 [text] "访问本窗口记录中的确切会话。目标不可用或草稿未保存时，不会切换。" offscreen actions=scrollIntoView bounds=33,-483,382x42 id=5078131755697695152
+    @e39 [text] "本窗口访问记录在此方向没有会话。" offscreen actions=scrollIntoView bounds=33,-436,382x21 id=3062366290724672009
+    @e40 [button] "打开：下一个访问的会话" disabled offscreen actions=scrollIntoView bounds=425,-507,62x32 id=1280435353603360470
+    @e41 [text] "设置" offscreen actions=scrollIntoView bounds=33,-392,26x19 id=4820341917165538930
+    @e42 [text] "Ctrl+," offscreen actions=scrollIntoView bounds=67,-390,31x15 id=9361499689406527181
+    @e43 [text] "管理来源和外观。本地页面仅做有界发现，接入仍需显式开启。" offscreen actions=scrollIntoView bounds=33,-368,382x21 id=8683386791206167024
+    @e44 [button] "打开：设置" offscreen actions=press,focus,scrollIntoView bounds=425,-392,62x32 id=7261700851786888604
+    @e45 [text] "选择侧栏会话" offscreen actions=scrollIntoView bounds=33,-324,78x19 id=8996556989859560323
+    @e46 [text] "Ctrl+1…9" offscreen actions=scrollIntoView bounds=119,-322,50x15 id=7136871885184621517
+    @e47 [text] "在对话框之外，按筛选、折叠后的侧栏顺序打开第 n 个会话（包括视口外的行）。切换前先保存草稿。" offscreen actions=scrollIntoView bounds=33,-300,454x42 id=11569112309626006955
+    @e48 [text] "阅读与搜索" offscreen actions=scrollIntoView bounds=33,-239,454x29 id=5102234568209479850
+    @e49 [text] "搜索" offscreen actions=scrollIntoView bounds=33,-196,26x19 id=11575229881054772907
+    @e50 [text] "Ctrl+F" offscreen actions=scrollIntoView bounds=67,-194,35x15 id=14793451062862523869
+    @e51 [text] "只查找当前已加载会话，不是再次发起全局正文搜索。" offscreen actions=scrollIntoView bounds=33,-172,382x21 id=12882289313953018659
+    @e52 [button] "打开：搜索" offscreen actions=press,focus,scrollIntoView bounds=425,-196,62x32 id=9789325807217193337
+    @e53 [text] "本地阅读书签" offscreen actions=scrollIntoView bounds=33,-128,78x19 id=8449764234199777705
+    @e54 [text] "Ctrl+Shift+B" offscreen actions=scrollIntoView bounds=119,-126,69x15 id=9938506145331722361
+    @e55 [text] "打开当前会话的书签；未选中会话时打开全部本地书签。" offscreen actions=scrollIntoView bounds=33,-104,382x21 id=16951384335621132101
+    @e56 [button] "打开：本地阅读书签" offscreen actions=press,focus,scrollIntoView bounds=425,-128,62x32 id=13200667085631816405
+    @e57 [text] "下一个 / 上一个匹配消息" offscreen actions=scrollIntoView bounds=33,-60,141x19 id=15567867141637320827
+    @e58 [text] "Enter / Shift+Enter" offscreen actions=scrollIntoView bounds=182,-58,101x15 id=4137826047416492037
+    @e59 [text] "仅当会话查找输入框有焦点时，逐条定位已加载的匹配消息。" offscreen actions=scrollIntoView bounds=33,-36,454x21 id=18344311692854072838
+    @e60 [text] "选择全局搜索结果" offscreen actions=scrollIntoView bounds=33,8,104x19 id=11312295315649385303
+    @e61 [text] "↑ / ↓ / Enter" offscreen actions=scrollIntoView bounds=145,10,69x15 id=4095495698178124158
+    @e62 [text] "仅在全局搜索输入框中：方向键选择，Enter 打开选中结果。其他来源仍搜索时，已有结果也可用。" offscreen actions=scrollIntoView bounds=33,32,454x42 id=6514289785319678248
+    @e63 [text] "编辑与退出" offscreen actions=scrollIntoView bounds=33,93,454x29 id=7703296054306488103
+    @e64 [text] "提交当前输入" offscreen actions=scrollIntoView bounds=33,136,78x19 id=18242857363079900339
+    @e65 [text] "Enter / Ctrl+Enter" offscreen actions=scrollIntoView bounds=119,138,96x15 id=14680534908501972428
+    @e66 [text] "仅在消息编辑器中执行按钮标示的发送 / 排队动作。Shift 用于换行；此指南不会恢复暂停或不确定投递。" actions=scrollIntoView bounds=33,160,454x42 id=18316847365852073428
+    @e67 [text] "插入换行" actions=scrollIntoView bounds=33,225,52x19 id=16847779832172071418
+    @e68 [text] "Shift+Enter" actions=scrollIntoView bounds=93,227,62x15 id=14276693141824298338
+    @e69 [text] "消息编辑器内，Shift+Enter 只换行，不提交。" actions=scrollIntoView bounds=33,249,454x21 id=14315403335908718142
+    @e70 [text] "关闭当前一层" actions=scrollIntoView bounds=33,293,78x19 id=298194175930460453
+    @e71 [text] "Escape" actions=scrollIntoView bounds=119,295,40x15 id=3099794649316954298
+    @e72 [text] "关闭当前浮层、设置、快照或查找栏。Escape 不会中断 agent。" actions=scrollIntoView bounds=33,317,454x21 id=2281754971045293737
+    @e73 [text] "快捷键与导航" actions=scrollIntoView bounds=33,361,78x19 id=13530772245550053773
+    @e74 [text] "F1" actions=scrollIntoView bounds=119,363,12x15 id=704883376884252315
+    @e75 [text] "在其他对话框之外打开此指南。可用 Tab 聚焦“打开”按钮；筛选框内 Enter 不执行动作。" actions=scrollIntoView bounds=33,385,454x42 id=7378467664821957174

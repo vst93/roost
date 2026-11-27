@@ -21,6 +21,7 @@ func (a *App) localStorageBanner(c *ui.Context) {
 	})
 }
 func (a *App) openLocalRecovery() {
+	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
 	a.closePalette()

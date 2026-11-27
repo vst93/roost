@@ -1,0 +1,40 @@
+=== RUN   TestBookmarkLibraryInventoryFilterAndNoReads
+--- PASS: TestBookmarkLibraryInventoryFilterAndNoReads (0.00s)
+=== RUN   TestBookmarkLibraryOpenProtectsDraftAndRequiresNewGo
+--- PASS: TestBookmarkLibraryOpenProtectsDraftAndRequiresNewGo (0.00s)
+=== RUN   TestBookmarkLibraryRemovalFailureAndClosedOwner
+--- PASS: TestBookmarkLibraryRemovalFailureAndClosedOwner (0.00s)
+=== RUN   TestBookmarkLibraryUnreadableNotEmpty
+--- PASS: TestBookmarkLibraryUnreadableNotEmpty (0.10s)
+=== RUN   TestComposerSubmitChords
+--- PASS: TestComposerSubmitChords (0.00s)
+=== RUN   TestComposerFailedSaveKeepsTargetAndDraft
+--- PASS: TestComposerFailedSaveKeepsTargetAndDraft (0.00s)
+=== RUN   TestComposerQueuesExactTextAndProtectsDraft
+--- PASS: TestComposerQueuesExactTextAndProtectsDraft (0.00s)
+=== RUN   TestComposerReadOnlyHasNoSendAction
+--- PASS: TestComposerReadOnlyHasNoSendAction (0.03s)
+=== RUN   TestConversationTrailBranchIdentityAndLimit
+--- PASS: TestConversationTrailBranchIdentityAndLimit (0.00s)
+=== RUN   TestConversationNavigationDraftFailureAndNoSend
+--- PASS: TestConversationNavigationDraftFailureAndNoSend (0.00s)
+=== RUN   TestConversationNavigationUnavailableModalAndLateIntent
+--- PASS: TestConversationNavigationUnavailableModalAndLateIntent (0.00s)
+=== RUN   TestPaletteScopeMetadataDoesNotSearchOrChangeDraft
+--- PASS: TestPaletteScopeMetadataDoesNotSearchOrChangeDraft (0.00s)
+=== RUN   TestPaletteScopeCoverageAndCancelledCompletion
+--- PASS: TestPaletteScopeCoverageAndCancelledCompletion (0.08s)
+=== RUN   TestShortcutHelpCatalogPlatformsAndTranslations
+--- PASS: TestShortcutHelpCatalogPlatformsAndTranslations (0.00s)
+=== RUN   TestShortcutHelpReadOnlyModalAndSettingsPreservation
+--- PASS: TestShortcutHelpReadOnlyModalAndSettingsPreservation (0.00s)
+=== RUN   TestShortcutHelpAvailabilityActionsAndGuards
+--- PASS: TestShortcutHelpAvailabilityActionsAndGuards (0.00s)
+=== RUN   TestShortcutHelpNavigationStillSavesDraft
+--- PASS: TestShortcutHelpNavigationStillSavesDraft (0.00s)
+=== RUN   TestShortcutHelpF1EscapeAndNoFilterSubmit
+--- PASS: TestShortcutHelpF1EscapeAndNoFilterSubmit (0.07s)
+=== RUN   TestShortcutHelpStaleActionAndExternalNavigation
+--- PASS: TestShortcutHelpStaleActionAndExternalNavigation (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/app	0.299s

@@ -85,6 +85,7 @@ type paletteState struct {
 
 // openPalette shows the palette, focused and empty.
 func (a *App) openPalette() {
+	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
 	a.findTarget = nil

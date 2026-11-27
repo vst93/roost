@@ -1,0 +1,11 @@
+@e1 [dialog] "Shortcuts and navigation" bounds=300,80,640x660 id=17147749161276578543
+  @e2 [text] "Shortcuts and navigation" bounds=317,103.5,534x19 id=9698739098728853814
+  @e3 [button] "Done" actions=press,focus bounds=859,97,64x32 id=2577946336831123291
+  @e4 [textField] "Filter actions or keys" value="Shift+D" placeholder="Filter actions or keys" key=shortcut-filter selection=7,7 actions=focus,setValue bounds=317,139,606x32 id=7988620939073489771
+  @e5 [text] "Keys depend on focus. Open buttons navigate only; typing here never sends or runs a command. Existing connections and requests continue." bounds=317,181,606x28 id=9114424802704503400
+  @e6 [scroll] key=shortcut-reference bounds=317,219,606x504 id=3353845131934135932
+    @e7 [text] "Navigation" actions=scrollIntoView bounds=317,219,606x26 id=7944561411173687843
+    @e12 [text] "Local drafts" actions=scrollIntoView bounds=317,259,71x17 id=12877880895536316340
+    @e13 [text] "Ctrl+Shift+D" actions=scrollIntoView bounds=396,260,69x15 id=6155964391820452728
+    @e14 [text] "Review local drafts, including unavailable conversations. Opening the list does not send." actions=scrollIntoView bounds=317,281,606x15 id=17216978250820940363
+    @e15 [button] "Open: Local drafts" focused actions=press,focus,scrollIntoView bounds=317,301,606x32 id=15664870221089106462

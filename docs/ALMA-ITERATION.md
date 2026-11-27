@@ -578,3 +578,19 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
 - 定向app/store测试、bookmarks store及library app范围race、build/diff通过，EN/ZH各482键；
   截图已查看，证据`docs/evidence/bookmark-library/`。未新增全文索引、bulk操作、远端协议或跨设备同步，
   未声明真实runtime/跨平台/超大库性能。下一批继续其他实际使用路径，不以单组完成停止。
+
+## 持续批次 15：快捷键与导航可发现性
+
+- F1、侧栏标题?、设置工具栏?及View菜单打开可筛选的本地指南。分导航/阅读搜索/编辑退出，
+  同时显示键位与焦点条件；Linux/Windows用Ctrl/Alt箭头，macOS用Cmd/方括号，不抢Option编辑习惯。
+  filter仅本机匹配文案/键位，重开清空，不是服务端搜索或快捷键重绑定。
+- 只允许明确Open导航：搜索、草稿、队列、书签、分组、待处理、后退前进、设置和会话find。
+  发送/换行/搜索Enter/数字选会话等为说明，不提供执行按钮；filter Enter不执行，Tab到Open后Enter才导航。
+  指南是真模态，send/后台快捷键与本应用菜单回调守卫；已有轮询/在途请求和已启用队列调度不因打开指南暂停。
+- 设置中可查说明，但导航按钮禁用并解释，保留未存表单；无selection/find、无trail和缺失target都有原因。
+  旧panel/改变的screen或新modal再次核对，顶层切换/重连清旧指南。后退前进复用草稿保存与精确身份路径。
+- 隔离EN/ZH、1240/520×460、F1/Tab/Enter/Escape、最后条目scroll、无匹配、重启、未选会话、
+  未存草稿阻Back、设置表单保留、按钮导航与原快捷键并存通过；没有误发送/新建/审批，unknown queue不变。
+  原生首版全宽Open过于抢眼，改紧凑右侧按钮；测试filter多命中与脚本label假设修正有记录。
+- 新6项定向测试、guide-only race、相关回归、build/diff通过，EN/ZH各518键；证据`docs/evidence/shortcut-guide/`，
+  截图已查看。不声明真实服务、多平台原生键位/菜单、IME或全历史suite验收。
