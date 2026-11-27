@@ -326,6 +326,7 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
 			if row.Draft {
 				caption = S("sidebar.draft") + " · " + strings.Join(strings.Fields(a.local.Get(s.Key()).Draft), " ")
 			}
+			if row.Pinned { caption = S("sidebar.pinned") + " · " + caption }
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, caption).FontSize(11).TextColor(a.pal.Text3).Grow(1).MaxLines(1)
 				if conn, ok := a.client.Conn(s.Source); ok && conn.State != client.StateConnected {
@@ -356,6 +357,9 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
 // sessionMenu is what a right-click on a row offers: the actions that belong to
 // a session rather than to the window.
 func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
+	pinLabel := S("sidebar.pin")
+	if a.local.Get(s.Key()).Pinned { pinLabel = S("sidebar.unpin") }
+	if m.Item(pinLabel).Chosen() { a.togglePinned(s.Key()) }
 	if a.unreadOf(s.Key()) > 0 && m.Item(S("action.markRead")).Chosen() {
 		a.clearUnread(s.Key())
 		a.refresh()

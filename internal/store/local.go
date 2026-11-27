@@ -25,6 +25,8 @@ type Local struct {
 
 // SessionLocal is one session's local state.
 type SessionLocal struct {
+	// Pinned changes only local ordering within the runtime status group.
+	Pinned bool `json:"pinned,omitempty"`
 	// Draft is what the person has typed and not sent.
 	Draft string `json:"draft,omitempty"`
 	// Queue is the replies waiting to be sent, in order.

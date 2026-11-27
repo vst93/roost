@@ -84,6 +84,12 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"sidebar.pin": "Pin in this group",
+	"sidebar.unpin": "Unpin",
+	"sidebar.pinned": "Pinned",
+	"sidebar.hasDraft": "Has draft",
+	"sidebar.pinSaveFailed": "Could not save the pin.",
+
 	"queue.view": "View",
 	"queue.viewItem": "View queued message %d",
 	"queue.detailTitle": "Queued message",
@@ -377,6 +383,12 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"sidebar.pin": "在当前分组置顶",
+	"sidebar.unpin": "取消置顶",
+	"sidebar.pinned": "已置顶",
+	"sidebar.hasDraft": "有草稿",
+	"sidebar.pinSaveFailed": "置顶状态保存失败。",
+
 	"queue.view": "查看",
 	"queue.viewItem": "查看第 %d 条排队消息",
 	"queue.detailTitle": "排队消息",

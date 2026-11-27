@@ -31,7 +31,8 @@ type Row struct {
 	// Pending is the count of requests waiting on a person.
 	Pending int
 	// Draft is true when the person typed something here and has not sent it.
-	Draft bool
+	Pinned bool
+	Draft  bool
 	// Queued is how many replies are waiting to be sent.
 	Queued int
 	// Failed is true when the last send failed and the text is kept.
@@ -103,6 +104,9 @@ func Sidebar(sessions []core.Session, state StateOf) []Group {
 			if rows[a].Failed != rows[b].Failed {
 				return rows[a].Failed
 			}
+			if rows[a].Pinned != rows[b].Pinned {
+				return rows[a].Pinned
+			}
 			if rows[a].Session.Updated.Equal(rows[b].Session.Updated) {
 				x, y := rows[a].Session, rows[b].Session
 				if x.Source != y.Source {
@@ -122,6 +126,7 @@ type StateOf func(key core.SessionKey) LocalState
 
 // LocalState is the per-source state a row shows a hint about.
 type LocalState struct {
+	Pinned bool
 	Draft  string
 	Queued int
 	Failed bool
@@ -140,6 +145,7 @@ func row(s core.Session, state StateOf) Row {
 	}
 	if state != nil {
 		st := state(s.Key())
+		r.Pinned = st.Pinned
 		r.Draft = strings.TrimSpace(st.Draft) != ""
 		r.Queued = st.Queued
 		r.Failed = st.Failed

@@ -1,0 +1,12 @@
+= @e3 [popUpButton] "Filter by source" value="B"
+- @e4 [textField] "Filter sessions" value="Beta" focused
++ @e4 [textField] "Filter sessions" value="Alpha" focused
+= @e5 [radioGroup]
+= @e12 [list]
++ @e52 [listItem] "Recent" key="2"
++ @e53 [button] "Recent"
++ @e54 [listItem] "Alpha notes" key="{B p-one}"
++ @e55 [button] "Alpha notes"
+- @e50 [text] "No sessions match these filters."
+- @e51 [button] "Clear filters"
+= @e29 [button] "⚙  Settings"

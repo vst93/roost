@@ -465,7 +465,7 @@ func (a *App) mergeEventLocked(e core.Event) {
 // localOf is what the sidebar shows about a session's local state.
 func (a *App) localOf(k core.SessionKey) view.LocalState {
 	st := a.local.Get(k)
-	return view.LocalState{Draft: st.Draft, Queued: len(st.Queue), Failed: st.Failed != "" || (st.QueueSending && !a.draining[k]), Unread: st.Unread}
+	return view.LocalState{Pinned: st.Pinned, Draft: st.Draft, Queued: len(st.Queue), Failed: st.Failed != "" || (st.QueueSending && !a.draining[k]), Unread: st.Unread}
 }
 
 // applyLook rebuilds the theme from the settings.

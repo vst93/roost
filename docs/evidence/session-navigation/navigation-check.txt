@@ -1,0 +1,5 @@
+PASS: Pin A/p-two persisted across restart and unpin persisted.
+PASS: Needs-you rows remained above pinned recent A/p-two.
+PASS: Other source B/p-two was not pinned; drafts retained.
+PASS: Has draft + Beta + source B yielded no match; Alpha yielded only B/p-one.
+PASS: Pin/filter actions left Approval waiting open; no send RPC.

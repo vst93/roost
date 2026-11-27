@@ -1,0 +1,42 @@
+@e56 [text] "roost" bounds=12,59,36x18 id=13958994436628036897
+@e57 [button] "Search" actions=press,focus bounds=12,96,264x32 id=6888546467351174102
+@e58 [popUpButton] "Filter by source" actions=press,focus bounds=12,136,264x26 id=5667749917509097648
+@e59 [textField] "Filter sessions" placeholder="Title, project or agent…" selection=0,0 actions=focus,setValue bounds=12,169,264x29 id=11621589438631611428
+@e60 [radioGroup] bounds=12,205,264x28 id=7864745030047077746
+  @e61 [radio] "All" checked segment actions=press,focus bounds=15,208,37x22 id=14179729017656267272
+  @e62 [radio] "Needs you" segment actions=press,focus bounds=54,208,77x22 id=9071540416454292979
+  @e63 [radio] "Working" segment actions=press,focus bounds=133,208,65x22 id=2083701865048548068
+  @e64 [radio] "Unread" segment actions=press,focus bounds=200,208,60x22 id=14463954944422663647
+@e65 [checkBox] "Has draft" actions=press,focus bounds=12,240,264x16 id=8478353735509990566
+@e66 [button] "Next session needing attention" actions=press,focus bounds=12,263,264x28 id=15247880500300106003
+@e67 [list] item=0/8 bounds=0,299,288x465 id=11693098551581493525
+  @e68 [listItem] "Needs you" key="0" item=1/8 actions=scrollIntoView bounds=0,299,288x30 id=216211034114831069
+    @e69 [button] "Needs you" actions=press,focus,scrollIntoView bounds=0,299,288x30 id=7031655166157324738
+  @e70 [listItem] "Approval waiting" key="{A p-block}" item=2/8 actions=scrollIntoView bounds=0,329,288x60 id=12500435267621666491
+    @e71 [button] "Approval waiting" actions=press,focus,scrollIntoView bounds=8,332,272x54 id=8943167307240033988
+  @e72 [listItem] "Approval waiting" key="{B p-block}" item=3/8 actions=scrollIntoView bounds=0,389,288x60 id=15805556348606820805
+    @e73 [button] "Approval waiting" actions=press,focus,scrollIntoView bounds=8,392,272x54 id=15449039774096774633
+  @e74 [listItem] "Recent" key="2" item=4/8 actions=scrollIntoView bounds=0,449,288x30 id=15258797574155008643
+    @e75 [button] "Recent" actions=press,focus,scrollIntoView bounds=0,449,288x30 id=1771126033207002226
+  @e76 [listItem] "Beta project" key="{A p-two}" item=5/8 actions=scrollIntoView bounds=0,479,288x60 id=12683792909216841264
+    @e77 [button] "Beta project" actions=press,focus,scrollIntoView bounds=8,482,272x54 id=13240846914968412985
+  @e78 [listItem] "Alpha notes" key="{A p-one}" item=6/8 actions=scrollIntoView bounds=0,539,288x60 id=13267828421247559877
+    @e79 [button] "Alpha notes" actions=press,focus,scrollIntoView bounds=8,542,272x54 id=6806558912562340723
+  @e80 [listItem] "Beta project" key="{B p-two}" item=7/8 actions=scrollIntoView bounds=0,599,288x60 id=15589064052113084167
+    @e81 [button] "Beta project" actions=press,focus,scrollIntoView bounds=8,602,272x54 id=13915321959220121540
+  @e82 [listItem] "Alpha notes" key="{B p-one}" item=8/8 actions=scrollIntoView bounds=0,659,288x60 id=14238756245148804052
+    @e83 [button] "Alpha notes" actions=press,focus,scrollIntoView bounds=8,662,272x54 id=8959124918305902053
+@e84 [button] "⚙  Settings" actions=press,focus bounds=10,781,268x29 id=15024667784549210046
+@e85 [text] "Approval waiting" bounds=307,7,799x19 id=4793175432418516926
+@e86 [text] "needs you" bounds=324,29,51x14 id=2379364047977559394
+@e87 [text] "/tmp/roost-next-xj83YR" bounds=390,29,124x14 id=4882446864539501346
+@e88 [button] "Search" actions=press,focus bounds=1117,9.5,34x32 id=11878148860010590742
+@e89 [button] "Original terminal snapshot" actions=press,focus bounds=1152,9.5,34x32 id=11306099985171491060
+@e90 [button] "Refresh" actions=press,focus bounds=1187,9.5,34x32 id=5181254475872877911
+@e91 [list] key=transcript item=0/1 bounds=289,52,951x602 id=17983425443374599128
+  @e92 [listItem] "23:00 ISOLATED ORIGINAL SCREEN\nworkspace=w-isolated\nThis is NOT conversation history." key=pane-p-block item=1/1 actions=scrollIntoView bounds=307,72,915x65 id=6096036668421033694
+    @e93 [text] "23:00" actions=scrollIntoView bounds=404.5,72,720x14 id=4917248295785664331
+    @e94 [text] "ISOLATED ORIGINAL SCREEN\nworkspace=w-isolated\nThis is NOT conversation history." actions=scrollIntoView bounds=404.5,92,720x45 id=9329762600480538211
+@e95 [textField] "Message" placeholder="Reply to the agent…" multiline selection=0,0 actions=focus,setValue bounds=320,679,889x80 id=13857101853334851380
+@e96 [text] "Enter to queue · Sent after the current turn" bounds=320,773,811x14 id=9956775303327141829
+@e97 [button] "Queue" disabled bounds=1139,765,70x30 id=9190192123870909763

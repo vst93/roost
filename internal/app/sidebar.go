@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
 )
 
@@ -16,6 +17,7 @@ type sidebarState struct {
 	source    core.SourceID
 	query     string
 	filter    int
+	drafts    bool
 	collapsed map[core.Bucket]bool
 }
 
@@ -33,6 +35,9 @@ func (a *App) filteredGroups() []view.Group {
 		kept := groups[i].Rows[:0]
 		for _, row := range groups[i].Rows {
 			s := row.Session
+			if a.sidebarNav.drafts && !row.Draft {
+				continue
+			}
 			if a.sidebarNav.source != "" && s.Source != a.sidebarNav.source {
 				continue
 			}
@@ -65,6 +70,7 @@ func (a *App) resetSidebarFilters() {
 	a.sidebarNav.source = ""
 	a.sidebarNav.query = ""
 	a.sidebarNav.filter = filterAll
+	a.sidebarNav.drafts = false
 	a.sidebarList.ScrollTo(0, ui.Start)
 }
 
@@ -157,6 +163,9 @@ func (a *App) sidebarControls(c *ui.Context) {
 			S("bucket.working"), S("sidebar.unread")).FontSize(10.5).Changed() {
 			a.sidebarList.ScrollTo(0, ui.Start)
 		}
+		if ui.Checkbox(c, &a.sidebarNav.drafts, S("sidebar.hasDraft")).FontSize(11).Changed() {
+			a.sidebarList.ScrollTo(0, ui.Start)
+		}
 		if n := len(a.needsSessions()); n > 0 {
 			if ui.Button(c, fmt.Sprintf(S("sidebar.nextNeeds"), n)).FontSize(11).
 				Label(S("sidebar.nextNeedsLabel")).Clicked() {
@@ -173,4 +182,14 @@ func (a *App) sidebarNoMatches(c *ui.Context) {
 			a.resetSidebarFilters()
 		}
 	})
+}
+
+// Pinning never selects a session or modifies its runtime. A failed local save
+// leaves the old ordering in place and explains why the action did not stick.
+func (a *App) togglePinned(k core.SessionKey) {
+	if err := a.local.Update(k, func(st *store.SessionLocal) { st.Pinned = !st.Pinned }); err != nil {
+		a.toastErr(S("sidebar.pinSaveFailed") + " " + err.Error())
+		return
+	}
+	a.refresh()
 }
