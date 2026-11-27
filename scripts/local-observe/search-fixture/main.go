@@ -106,6 +106,15 @@ func main() {
 			if strings.Contains("needle fallback textonly semantic slow", strings.ToLower(q)) {
 				hits = append(hits, map[string]any{"session_id": "h-one", "id": id, "snippet": "Isolated search result: " + q})
 			}
+			if q == "needle" {
+				hits = []any{}
+				for _, id := range []string{"1", "4", "10", "4"} {
+					hits = append(hits, map[string]any{"session_id": "h-one", "id": id, "snippet": "Message " + id + ": needle in the same isolated history"})
+				}
+			}
+			if q == "textonly" {
+				hits = append(hits, map[string]any{"session_id": "h-one", "id": "", "snippet": "Another snippet without a verifiable message ID"})
+			}
 			body = map[string]any{"results": hits}
 		case strings.HasSuffix(r.URL.Path, "/messages"):
 			rows := []any{}

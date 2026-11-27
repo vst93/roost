@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -33,6 +34,27 @@ type paletteHit struct {
 	// serve similar sessions.
 	source string
 	event  string // source-provided history ID, never inferred from snippet text
+	body   bool   // false is an immediate match of session information
+}
+
+// Rows are distinct by source, session, result kind and the source's message
+// ID. ID-less results are aggregated per session, never keyed by snippet text.
+type paletteHitKey struct {
+	session core.SessionKey
+	body    bool
+	event   string
+}
+
+func (h paletteHit) key() paletteHitKey { return paletteHitKey{h.session, h.body, h.event} }
+
+func (h paletteHit) kindLabel() string {
+	if !h.body {
+		return S("palette.sessionMatch")
+	}
+	if h.event == "" {
+		return S("palette.noMessageID")
+	}
+	return fmt.Sprintf(S("palette.messageMatch"), h.event)
 }
 
 // paletteState is the palette's own state.
@@ -113,31 +135,23 @@ func (a *App) searchAll(query string) {
 			a.palette.cancel = nil
 			a.palette.searching = false
 			a.palette.err = err
-			seen := map[core.SessionKey]int{}
-			for i, h := range a.palette.hits {
-				seen[h.session] = i
-			}
-			remoteSeen := map[core.SessionKey]bool{}
+			seen := map[paletteHitKey]bool{}
 			for _, f := range found {
 				src, id := splitHit(f.Session)
 				k := core.SessionKey{Source: src, ID: id}
-				if remoteSeen[k] {
-					continue
-				}
-				remoteSeen[k] = true
-				if i, ok := seen[k]; ok {
-					// Enrich an immediate title match without moving its row.
-					a.palette.hits[i].event = f.Event
-					a.palette.hits[i].snippet = f.Snippet
-					continue
-				}
 				s, ok := cl.Session(k)
 				if !ok {
 					continue
 				}
-				a.palette.hits = append(a.palette.hits, paletteHit{
-					session: k, title: view.Title(s), snippet: f.Snippet, source: a.sourceName(src), event: f.Event,
-				})
+				h := paletteHit{session: k, title: view.Title(s), snippet: f.Snippet,
+					source: a.sourceName(src), event: f.Event, body: true}
+				if seen[h.key()] {
+					continue
+				}
+				seen[h.key()] = true
+				// Append without changing the local information rows or the
+				// keyboard's selected index while the remote request is pending.
+				a.palette.hits = append(a.palette.hits, h)
 			}
 		})
 	}()
@@ -216,7 +230,7 @@ func (a *App) palettePanel(c *ui.Context, back ui.Element) {
 					}
 					return false
 				})
-				if ui.Button(c, "esc").Label(S("action.dismiss")).Width(38).Clicked() {
+				if ui.Button(c, "✕").Label(S("action.dismiss")).Width(38).Clicked() {
 					a.closePalette()
 				}
 			})
@@ -258,7 +272,7 @@ func (a *App) paletteResults(c *ui.Context) {
 		return
 	}
 	hits := a.palette.hits
-	a.palette.list.Key = func(i int) any { return hits[i].session }
+	a.palette.list.Key = func(i int) any { return hits[i].key() }
 	a.palette.list.KeepOffset = true
 	chosen := -1
 	ui.List(c.Key("palette-results"), &a.palette.list, len(hits), func(i int) {
@@ -279,14 +293,15 @@ func (a *App) paletteRow(c *ui.Context, h paletteHit, i int) bool {
 	if chosen {
 		bg = a.pal.Selected
 	}
-	row := ui.Column(c).Padding(8, 10).Radius(8).Gap(2).Background(bg).Focusable().Role(ui.RoleButton).Label(h.title + " · " + h.source)
+	identity := h.source + " · " + string(h.session.Source) + " / " + h.session.ID
+	kind := h.kindLabel()
+	row := ui.Column(c).Padding(8, 10).Radius(8).Gap(3).Background(bg).Focusable().Role(ui.RoleButton).
+		Label(h.title + " · " + identity + " · " + kind)
 	row.Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, h.title).FontSize(13).TextColor(a.pal.Text).Grow(1).MaxLines(1)
-			ui.Text(c, h.source).FontSize(10.5).TextColor(a.pal.Text3)
-		})
+		ui.Text(c, h.title).FontSize(13).TextColor(a.pal.Text).MaxLines(1)
+		ui.Text(c, kind+" · "+identity).FontSize(10.5).TextColor(a.pal.Text3).MaxLines(2)
 		if strings.TrimSpace(h.snippet) != "" {
-			ui.Text(c, oneLine(h.snippet, 120)).FontSize(11.5).TextColor(a.pal.Text2)
+			ui.Text(c, oneLine(h.snippet, 180)).FontSize(11.5).TextColor(a.pal.Text2).MaxLines(2)
 		} else if strings.TrimSpace(a.palette.query) != "" {
 			ui.Text(c, S("palette.openSession")).FontSize(11).TextColor(a.pal.Text3)
 		}

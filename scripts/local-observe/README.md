@@ -68,3 +68,9 @@ validate compatibility with a real Hermes installation.
 The Unix window fixture also accepts optional `fixture-state.json` with `agents`,
 `screen` (`text`, `truncated`), `delay` (seconds by method), and `errors` (by method).
 These switches affect only the fixture, not production transport behavior.
+
+For the multi-hit iteration, `needle` now returns IDs 1/4/10 plus a duplicate 4
+in the same session; `textonly` returns two ID-less snippets for that session.
+Connect two distinct roost source IDs to the fixture to observe source isolation,
+message-ID deduplication and explicit per-session aggregation of ID-less hits.
+Historical screenshots under `search-location/` describe the earlier fixture version.

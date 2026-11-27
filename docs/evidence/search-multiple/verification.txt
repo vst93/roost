@@ -1,0 +1,9 @@
+PASS: two immediate session-information matches remain unchanged when six message hits arrive; keyboard selection retained source J.
+PASS: 8 distinct row keys; duplicate source/session/message ID 4 removed, same IDs across H/J retained.
+PASS: pointer H/message10 -> 3/3; keyboard J/message4 -> 2/3; both correct source drafts retained.
+PASS: Escape keeps message4 visible; explicit Jump to latest shows18.
+PASS: repeated ID-less snippets aggregate once per source/session and are labelled; selection finds real first text match.
+PASS: missing ID falls back with explanation; stale query, closed search and switched-session history do not navigate.
+PASS: 1240/640 windows inspected, narrow J/message10 selectable and located.
+PASS: drafts and held queue unchanged; fixture only GET and WS-ticket setup, no send/approval/new-session.
+Isolated fixture only; no real service, full-history index or remote paging coverage.

@@ -84,6 +84,10 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"palette.sessionMatch": "Session information",
+	"palette.messageMatch": "Message · %s",
+	"palette.noMessageID": "Text result · no message ID",
+
 	"header.back": "Back to sessions",
 	"terminal.copy": "Copy snapshot",
 	"terminal.copyFailed": "Could not copy the snapshot.",
@@ -401,6 +405,10 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"palette.sessionMatch": "会话信息匹配",
+	"palette.messageMatch": "正文消息 · %s",
+	"palette.noMessageID": "正文结果 · 未提供消息标识",
+
 	"header.back": "返回会话列表",
 	"terminal.copy": "复制快照",
 	"terminal.copyFailed": "快照复制失败。",
