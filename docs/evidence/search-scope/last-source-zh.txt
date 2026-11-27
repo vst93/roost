@@ -1,0 +1,7 @@
+@e1 [dialog] "全局搜索" bounds=12,46,496x402 id=17147749161276578543
+  @e2 [textField] "全局搜索" value="needle" placeholder="搜索会话和正文…" focused selection=6,6 actions=focus,setValue bounds=27,57,418x32 id=13070271338838145543
+  @e3 [button] "忽略" actions=press,focus bounds=455,57,38x32 id=2577946336831123291
+  @e4 [popUpButton] "搜索来源" value="extra-19" key=search-source actions=press,focus bounds=27,108,379x26 id=1001623171105838778
+  @e5 [checkBox] "仅会话信息" key=search-metadata-only actions=press,focus bounds=414,112.5,79x17 id=11984900744663482232
+  @e6 [text] "可连接的正文搜索：0 / 1 个来源。结果取决于各来源的历史覆盖范围。" bounds=27,140,466x20 id=16543691950773315519
+  @e73 [text] "已缓存的会话信息没有匹配项。此范围无法搜索正文：来源可能已停用、离线或不支持历史搜索。" bounds=13,168,494x76 id=9114424802704503400

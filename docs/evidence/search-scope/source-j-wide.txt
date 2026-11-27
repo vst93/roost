@@ -1,0 +1,9 @@
+@e1 [dialog] "Search everything" bounds=310,82,620x580 id=17147749161276578543
+  @e2 [textField] "Search everything" value="semantic" placeholder="Search sessions and transcripts…" focused selection=8,8 actions=focus,setValue bounds=325,93,542x32 id=13070271338838145543
+  @e3 [button] "Dismiss" actions=press,focus bounds=877,93,38x32 id=2577946336831123291
+  @e4 [popUpButton] "Search source" value="J" key=search-source actions=press,focus bounds=325,144,469x26 id=649246268120517147
+  @e5 [checkBox] "Session info only" key=search-metadata-only actions=press,focus bounds=802,149,113x16 id=7711696883413789347
+  @e6 [text] "Connected transcript search: 1 / 1 sources. Results depend on each source’s history coverage." bounds=325,176,590x14 id=16543691950773315519
+  @e49 [list] key=palette-results item=0/1 bounds=311,198,618x463 id=13648683068208378299
+    @e50 [listItem] "Needle research · Same name · J / h-one · Message · 7" key="{{J h-one} true 7}" item=1/1 actions=scrollIntoView bounds=317,204,606x68 id=8353183011295605935
+      @e51 [button] "Needle research · Same name · J / h-one · Message · 7" actions=press,focus,scrollIntoView bounds=317,204,606x68 id=2747672160784053929

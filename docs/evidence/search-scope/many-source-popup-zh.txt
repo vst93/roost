@@ -1,0 +1,67 @@
+@e1 [dialog] "全局搜索" bounds=12,46,496x402 id=17147749161276578543
+  @e2 [textField] "全局搜索" value="needle" placeholder="搜索会话和正文…" focused selection=6,6 actions=focus,setValue bounds=27,57,418x32 id=13070271338838145543
+  @e3 [button] "忽略" actions=press,focus bounds=455,57,38x32 id=2577946336831123291
+  @e4 [popUpButton] "搜索来源" value="H" key=search-source expanded actions=press,focus bounds=27,108,379x26 id=1001623171105838778
+  @e5 [checkBox] "仅会话信息" key=search-metadata-only actions=press,focus bounds=414,112.5,79x17 id=11984900744663482232
+  @e6 [text] "可连接的正文搜索：1 / 1 个来源。结果取决于各来源的历史覆盖范围。" bounds=27,140,466x20 id=16543691950773315519
+  @e128 [list] key=palette-results item=0/4 bounds=13,168,494x279 id=12403716837603413425
+    @e129 [listItem] "Needle research · Same name · H / h-one · 会话信息匹配" key="{{H h-one} false }" item=1/4 actions=scrollIntoView bounds=19,174,482x73 id=5608467803591311357
+      @e130 [button] "Needle research · Same name · H / h-one · 会话信息匹配" actions=press,focus,scrollIntoView bounds=19,174,482x73 id=202176668498662422
+    @e147 [listItem] "Needle research · Same name · H / h-one · 正文消息 · 1" key="{{H h-one} true 1}" item=2/4 actions=scrollIntoView bounds=19,249,482x71 id=13923878927441763654
+      @e148 [button] "Needle research · Same name · H / h-one · 正文消息 · 1" actions=press,focus,scrollIntoView bounds=19,249,482x71 id=18168591385944866038
+    @e149 [listItem] "Needle research · Same name · H / h-one · 正文消息 · 4" key="{{H h-one} true 4}" item=3/4 actions=scrollIntoView bounds=19,322,482x71 id=7331206030838784494
+      @e150 [button] "Needle research · Same name · H / h-one · 正文消息 · 4" actions=press,focus,scrollIntoView bounds=19,322,482x71 id=1270676687956610983
+    @e151 [listItem] "Needle research · Same name · H / h-one · 正文消息 · 10" key="{{H h-one} true 10}" item=4/4 actions=scrollIntoView bounds=19,395,482x71 id=11496975524317790348
+      @e152 [button] "Needle research · Same name · H / h-one · 正文消息 · 10" actions=press,focus,scrollIntoView bounds=19,395,482x71 id=9220811451348979392
+@e153 [list] selectable actions=press bounds=27,134,379x240 id=2689057583718335362
+  @e154 [scroll] key=search-source-options bounds=32,139,369x230 id=8978263893558655603
+    @e155 [listItem] "全部来源" selectable offscreen item=1/25 actions=press,focus,scrollIntoView bounds=32,-359,369x32 id=5944004651518801347
+      @e156 [text] "全部来源" offscreen actions=scrollIntoView bounds=41,-352,48x18 id=7928862491355355358
+    @e157 [listItem] "D · Disabled" selectable offscreen item=2/25 actions=press,focus,scrollIntoView bounds=32,-327,369x29 id=16048727640650733901
+      @e158 [text] "D · Disabled" offscreen actions=scrollIntoView bounds=41,-320,67x15 id=7234642060395343633
+    @e159 [listItem] "H · Same name" checked selectable offscreen item=3/25 actions=press,focus,scrollIntoView bounds=32,-298,369x29 id=16626409936044185201
+      @e160 [text] "H · Same name" offscreen actions=scrollIntoView bounds=41,-291,86x15 id=6983428197489141036
+    @e161 [listItem] "J · Same name" selectable offscreen item=4/25 actions=press,focus,scrollIntoView bounds=32,-269,369x29 id=12554404668015874320
+      @e162 [text] "J · Same name" offscreen actions=scrollIntoView bounds=41,-262,84x15 id=18140563454950455233
+    @e163 [listItem] "R · File history" selectable offscreen item=5/25 actions=press,focus,scrollIntoView bounds=32,-240,369x29 id=2045610324710572207
+      @e164 [text] "R · File history" offscreen actions=scrollIntoView bounds=41,-233,79x15 id=15983325171002759825
+    @e165 [listItem] "extra-00 · Long saved source 0" selectable offscreen item=6/25 actions=press,focus,scrollIntoView bounds=32,-211,369x29 id=12146133361125013382
+      @e166 [text] "extra-00 · Long saved source 0" offscreen actions=scrollIntoView bounds=41,-204,178x15 id=17174651770323783748
+    @e167 [listItem] "extra-01 · Long saved source 1" selectable offscreen item=7/25 actions=press,focus,scrollIntoView bounds=32,-182,369x29 id=14540357516895726439
+      @e168 [text] "extra-01 · Long saved source 1" offscreen actions=scrollIntoView bounds=41,-175,172x15 id=8157591542857156674
+    @e169 [listItem] "extra-02 · Long saved source 2" selectable offscreen item=8/25 actions=press,focus,scrollIntoView bounds=32,-153,369x29 id=14626498104868270257
+      @e170 [text] "extra-02 · Long saved source 2" offscreen actions=scrollIntoView bounds=41,-146,176x15 id=393105533148039031
+    @e171 [listItem] "extra-03 · Long saved source 3" selectable offscreen item=9/25 actions=press,focus,scrollIntoView bounds=32,-124,369x29 id=8688099350509660502
+      @e172 [text] "extra-03 · Long saved source 3" offscreen actions=scrollIntoView bounds=41,-117,176x15 id=8009998138962888890
+    @e173 [listItem] "extra-04 · Long saved source 4" selectable offscreen item=10/25 actions=press,focus,scrollIntoView bounds=32,-95,369x29 id=4914102857133882882
+      @e174 [text] "extra-04 · Long saved source 4" offscreen actions=scrollIntoView bounds=41,-88,178x15 id=14307583422596688981
+    @e175 [listItem] "extra-05 · Long saved source 5" selectable offscreen item=11/25 actions=press,focus,scrollIntoView bounds=32,-66,369x29 id=16801288059834057151
+      @e176 [text] "extra-05 · Long saved source 5" offscreen actions=scrollIntoView bounds=41,-59,176x15 id=4580285387515703258
+    @e177 [listItem] "extra-06 · Long saved source 6" selectable offscreen item=12/25 actions=press,focus,scrollIntoView bounds=32,-37,369x29 id=924253181548155406
+      @e178 [text] "extra-06 · Long saved source 6" offscreen actions=scrollIntoView bounds=41,-30,176x15 id=15860125214633714234
+    @e179 [listItem] "extra-07 · Long saved source 7" selectable offscreen item=13/25 actions=press,focus,scrollIntoView bounds=32,-8,369x29 id=744534263306940536
+      @e180 [text] "extra-07 · Long saved source 7" offscreen actions=scrollIntoView bounds=41,-1,175x15 id=6465173290507209754
+    @e181 [listItem] "extra-08 · Long saved source 8" selectable offscreen item=14/25 actions=press,focus,scrollIntoView bounds=32,21,369x29 id=7222330266642536934
+      @e182 [text] "extra-08 · Long saved source 8" offscreen actions=scrollIntoView bounds=41,28,176x15 id=6628902734842569330
+    @e183 [listItem] "extra-09 · Long saved source 9" selectable offscreen item=15/25 actions=press,focus,scrollIntoView bounds=32,50,369x29 id=6137143627495734376
+      @e184 [text] "extra-09 · Long saved source 9" offscreen actions=scrollIntoView bounds=41,57,176x15 id=9366437885348722501
+    @e185 [listItem] "extra-10 · Long saved source 10" selectable offscreen item=16/25 actions=press,focus,scrollIntoView bounds=32,79,369x29 id=7202004941657766436
+      @e186 [text] "extra-10 · Long saved source 10" offscreen actions=scrollIntoView bounds=41,86,180x15 id=13166239400489085126
+    @e187 [listItem] "extra-11 · Long saved source 11" selectable offscreen item=17/25 actions=press,focus,scrollIntoView bounds=32,108,369x29 id=752027025370253181
+      @e188 [text] "extra-11 · Long saved source 11" offscreen actions=scrollIntoView bounds=41,115,174x15 id=18116380254775744759
+    @e189 [listItem] "extra-12 · Long saved source 12" selectable item=18/25 actions=press,focus,scrollIntoView bounds=32,137,369x29 id=1101641111897751730
+      @e190 [text] "extra-12 · Long saved source 12" actions=scrollIntoView bounds=41,144,178x15 id=4229740927799296102
+    @e191 [listItem] "extra-13 · Long saved source 13" selectable item=19/25 actions=press,focus,scrollIntoView bounds=32,166,369x29 id=8893490686764134719
+      @e192 [text] "extra-13 · Long saved source 13" actions=scrollIntoView bounds=41,173,178x15 id=16802906461793294024
+    @e193 [listItem] "extra-14 · Long saved source 14" selectable item=20/25 actions=press,focus,scrollIntoView bounds=32,195,369x29 id=13910622621098376936
+      @e194 [text] "extra-14 · Long saved source 14" actions=scrollIntoView bounds=41,202,180x15 id=13203323850468800006
+    @e195 [listItem] "extra-15 · Long saved source 15" selectable item=21/25 actions=press,focus,scrollIntoView bounds=32,224,369x29 id=1096855842272029911
+      @e196 [text] "extra-15 · Long saved source 15" actions=scrollIntoView bounds=41,231,178x15 id=16529561842447527640
+    @e197 [listItem] "extra-16 · Long saved source 16" selectable item=22/25 actions=press,focus,scrollIntoView bounds=32,253,369x29 id=10111646276864666670
+      @e198 [text] "extra-16 · Long saved source 16" actions=scrollIntoView bounds=41,260,178x15 id=17546421431423408863
+    @e199 [listItem] "extra-17 · Long saved source 17" selectable item=23/25 actions=press,focus,scrollIntoView bounds=32,282,369x29 id=8764699525967821208
+      @e200 [text] "extra-17 · Long saved source 17" actions=scrollIntoView bounds=41,289,178x15 id=4101473903952442571
+    @e201 [listItem] "extra-18 · Long saved source 18" selectable item=24/25 actions=press,focus,scrollIntoView bounds=32,311,369x29 id=18136758382737025687
+      @e202 [text] "extra-18 · Long saved source 18" actions=scrollIntoView bounds=41,318,178x15 id=15163346317084531137
+    @e203 [listItem] "extra-19 · Long saved source 19" selectable item=25/25 actions=press,focus,scrollIntoView bounds=32,340,369x29 id=15468221108118013353
+      @e204 [text] "extra-19 · Long saved source 19" actions=scrollIntoView bounds=41,347,178x15 id=11310112239606538545

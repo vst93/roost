@@ -1,0 +1,1 @@
+PASS source-specific dispatch, no transcript search in metadata mode, query/scope cancellation, disabled/unsupported no broadening, safe partial error with retained result selection at 520x460, late mode/close isolation, stable keyboard choice on append, draft/unknown queue unchanged, GET/WS-ticket only

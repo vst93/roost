@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
 )
@@ -59,10 +60,12 @@ func (h paletteHit) kindLabel() string {
 
 // paletteState is the palette's own state.
 type paletteState struct {
-	open   bool
-	query  string
-	hits   []paletteHit
-	choice int
+	open         bool
+	source       core.SourceID
+	metadataOnly bool
+	query        string
+	hits         []paletteHit
+	choice       int
 	// list keeps the list's place. It is the app's, not the element's: under
 	// mygo dev an element's local state is written down as JSON and read back
 	// on a restart, which a ListState does not survive.
@@ -114,14 +117,22 @@ func (a *App) searchAll(query string) {
 		a.refresh()
 		return
 	}
-	cl, seq := a.client, a.palette.seq
+	cl, seq, source := a.client, a.palette.seq, a.palette.source
 	lower := strings.ToLower(query)
 	for _, s := range cl.Sessions() {
-		if strings.Contains(strings.ToLower(s.Title+" "+s.Cwd+" "+s.Agent), lower) {
+		if source != "" && s.Source != source {
+			continue
+		}
+		if strings.Contains(strings.ToLower(s.Title+" "+s.Cwd+" "+s.Agent+" "+s.ID+" "+string(s.Source)+" "+a.sourceName(s.Source)), lower) {
 			a.palette.hits = append(a.palette.hits, paletteHit{
 				session: s.Key(), title: view.Title(s), snippet: s.Cwd, source: a.sourceName(s.Source),
 			})
 		}
+	}
+	available, _ := a.paletteCoverage()
+	if a.palette.metadataOnly || available == 0 {
+		a.refresh()
+		return
 	}
 	a.palette.searching = true
 	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
@@ -129,34 +140,43 @@ func (a *App) searchAll(query string) {
 	a.refresh()
 	go func() {
 		defer cancel()
-		found, err := cl.Search(ctx, "", query, 60)
+		found, err := cl.Search(ctx, source, query, 60)
 		a.update(func() {
-			if a.client != cl || !a.palette.open || a.palette.seq != seq {
-				return
-			}
-			a.palette.cancel = nil
-			a.palette.searching = false
-			a.palette.err = err
-			seen := map[paletteHitKey]bool{}
-			for _, f := range found {
-				src, id := splitHit(f.Session)
-				k := core.SessionKey{Source: src, ID: id}
-				s, ok := cl.Session(k)
-				if !ok {
-					continue
-				}
-				h := paletteHit{session: k, title: view.Title(s), snippet: f.Snippet,
-					source: a.sourceName(src), event: f.Event, body: true}
-				if seen[h.key()] {
-					continue
-				}
-				seen[h.key()] = true
-				// Append without changing the local information rows or the
-				// keyboard's selected index while the remote request is pending.
-				a.palette.hits = append(a.palette.hits, h)
-			}
+			a.finishPaletteSearch(cl, seq, source, found, err)
 		})
 	}()
+}
+
+// Results belong to the query AND scope which created this monotonically
+// increasing sequence. Keep this completion on the UI thread.
+func (a *App) finishPaletteSearch(cl *client.Client, seq int, source core.SourceID, found []core.SearchHit, err error) {
+	if a.client != cl || !a.palette.open || a.palette.seq != seq || a.palette.source != source || a.palette.metadataOnly {
+		return
+	}
+	a.palette.cancel = nil
+	a.palette.searching = false
+	a.palette.err = err
+	seen := map[paletteHitKey]bool{}
+	for _, f := range found {
+		src, id := splitHit(f.Session)
+		k := core.SessionKey{Source: src, ID: id}
+		if source != "" && src != source {
+			continue
+		}
+		s, ok := cl.Session(k)
+		if !ok {
+			continue
+		}
+		h := paletteHit{session: k, title: view.Title(s), snippet: f.Snippet,
+			source: a.sourceName(src), event: f.Event, body: true}
+		if seen[h.key()] {
+			continue
+		}
+		seen[h.key()] = true
+		// Append without changing the local information rows or the
+		// keyboard's selected index while the remote request is pending.
+		a.palette.hits = append(a.palette.hits, h)
+	}
 }
 
 func splitHit(s string) (core.SourceID, string) {
@@ -181,11 +201,12 @@ func (a *App) paletteView(c *ui.Context) {
 	if !a.palette.open {
 		return
 	}
+	_, height := c.Size()
 	ui.Overlay(c, func() {
 		// The backdrop dims what is behind the panel, and a press on it closes
 		// the panel, as every desktop palette does.
 		back := ui.Row(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-			Justify(ui.Center).AlignItems(ui.Start).Padding(96, 0, 0, 0).
+			Justify(ui.Center).AlignItems(ui.Start).Padding(min(float32(96), height*.1), 0, 0, 0).Modal().
 			Background(ui.RGBA(0, 0, 0, 0.55))
 		back.Children(func() {
 			a.palettePanel(c, back)
@@ -194,8 +215,8 @@ func (a *App) paletteView(c *ui.Context) {
 }
 
 func (a *App) palettePanel(c *ui.Context, back ui.Element) {
-	w, _ := c.Size()
-	ui.Column(c).Width(min(float32(620), w-24)).MaxHeight(520).Padding(0).Radius(14).
+	w, h := c.Size()
+	ui.Column(c).Width(min(float32(620), w-24)).Height(min(float32(580), h-min(float32(96), h*.1)-12)).Padding(0).Radius(14).
 		Background(a.pal.Elevated).Border(1, a.pal.Hairline).
 		Shadow(0, 20, 50, 0, ui.RGBA(0, 0, 0, 0.45)).
 		Role(ui.RoleDialog).Label(S("palette.title")).
@@ -236,6 +257,7 @@ func (a *App) palettePanel(c *ui.Context, back ui.Element) {
 					a.closePalette()
 				}
 			})
+			a.paletteScopeView(c)
 			a.paletteResults(c)
 		})
 	if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
@@ -256,7 +278,7 @@ func (a *App) paletteResults(c *ui.Context) {
 	if a.palette.err != nil {
 		ui.Column(c).Padding(10, 16).Gap(4).Children(func() {
 			ui.Text(c, S("palette.failed")).FontSize(12).Bold().TextColor(a.pal.Blocked)
-			ui.Text(c, a.palette.err.Error()).FontSize(11.5).TextColor(a.pal.Text3).MaxLines(3).Selectable()
+			ui.Text(c, S("palette.failureHint")).FontSize(11.5).TextColor(a.pal.Text3).MaxLines(3).Selectable()
 			if ui.Button(c, S("action.retry")).Clicked() {
 				a.searchAll(a.palette.query)
 			}
@@ -269,6 +291,8 @@ func (a *App) paletteResults(c *ui.Context) {
 		msg := S("palette.none")
 		if strings.TrimSpace(a.palette.query) == "" {
 			msg = S("palette.hint")
+		} else if available, _ := a.paletteCoverage(); !a.palette.metadataOnly && available == 0 {
+			msg = S("palette.unavailableScope")
 		}
 		ui.Text(c, msg).FontSize(12).TextColor(a.pal.Text3).Padding(16, 16)
 		return
@@ -281,7 +305,7 @@ func (a *App) paletteResults(c *ui.Context) {
 		if a.paletteRow(c, hits[i], i) {
 			chosen = i
 		}
-	}).MaxHeight(400).Padding(6, 6).Gap(2)
+	}).Grow(1).FillWidth().Padding(6, 6).Gap(2)
 	// Closing resets the list state. Do it after List has finished applying
 	// this frame's input, not while one of its rows is still being built.
 	if chosen >= 0 {
@@ -329,7 +353,9 @@ func (a *App) chooseHit(i int) {
 	}
 	a.termOpen = false // show chat, without terminating an auxiliary shell
 	a.open(h.session)
-	if !a.hasSel || a.selected != h.session { return }
+	if !a.hasSel || a.selected != h.session {
+		return
+	}
 	a.beginResultFind(h.session, query, h.event)
 }
 

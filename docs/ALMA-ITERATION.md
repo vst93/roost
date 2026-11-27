@@ -524,3 +524,24 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
   脚本标签/虚拟列表/已分支后期望目标误判均记录与修正。证据`docs/evidence/conversation-history/`，截图已查看。
 - 定向app相关测试、build/diff通过，EN/ZH各459键；验证进程清理。
   限制：访问栈只在窗口内，当前只实测Linux键盘；其他平台/真实runtime/完整旧测试未覆盖，未扩大书签ID保证。
+
+## 持续批次 12：明确搜索范围与覆盖边界
+
+- 全局搜索新增指定来源与“仅会话信息”，独立于sidebar筛选；来源按ID显示和选择，包含已保存但停用的来源，
+  不按同名合并。只搜索缓存信息时不调用正文Search，匹配标题/path/agent/来源名及source/session ID；
+  不等于停止正常连接轮询/Watch或不联网模式。打开结果仍按既有路径读取history。
+- 复用Client.Search的source参数与60条限制；disabled/offline/不支持/已移除的指定范围不回退All。
+  显示当前连接且实现Searcher的来源数与总数，不将其当请求成功或历史全覆盖。无可搜索来源时区别
+  “缓存信息无匹配”与“正文不可用”，空查询提示也改为当前范围，不虚称所有来源所有历史。
+- scope/mode变化cancel+seq，完成时校验client/open/seq/source/mode；保留即时metadata结果、按source/session/type/event
+  多命中去重、追加时键盘选择不跳、缺ID真实文本降级等既有路径，不重做1b4109d已交付功能。
+- 搜索失败不再直接回显provider错误原文/URL，使用保留结果且可能不完整的安全说明，可在原scope重试。
+  palette真正Modal，短窗高度有界，固定控件与错误说明、结果独立填剩余空间，520×460末项仍键盘可选。
+- H/J使用两个独立fixture核对请求数：J-only仅J查询，metadata模式换query/source均无正文请求；
+  H迟到、切metadata、关闭/重开均不串范围。H返回私密marker错误时J结果保留且marker/URL不展示。
+  disabled与readonly、H离线缓存/恢复、24来源下拉末项、EN/ZH/宽窄/键盘、partial error末项精确ID10已观察。
+  三份草稿及unknown queue不变，所有请求仅GET/WS-ticket。
+- 定向app测试、build/diff通过，EN/ZH各465键；截图已查看，证据`docs/evidence/search-scope/`，进程清理。
+  初始fixture source名未写settings与脚本role/Label/原生Select焦点误判均记录并纠正；disabled空态措辞已修正。
+- 限制：scope是当前面板状态，关闭后重开All/正文模式；未增加并发增量搜索、pagination/全文索引，
+  仍沿用Client.Search逐源查询和总deadline，不保证完整覆盖、真实服务或跨平台兼容。

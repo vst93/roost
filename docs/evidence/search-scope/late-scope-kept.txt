@@ -1,0 +1,15 @@
+@e1 [dialog] "Search everything" bounds=310,82,620x580 id=17147749161276578543
+  @e2 [textField] "Search everything" value="needle" placeholder="Search sessions and transcripts…" focused selection=6,6 actions=focus,setValue bounds=325,93,542x32 id=13070271338838145543
+  @e3 [button] "Dismiss" actions=press,focus bounds=877,93,38x32 id=2577946336831123291
+  @e4 [popUpButton] "Search source" value="J" key=search-source actions=press,focus bounds=325,144,469x26 id=649246268120517147
+  @e5 [checkBox] "Session info only" key=search-metadata-only actions=press,focus bounds=802,149,113x16 id=7711696883413789347
+  @e6 [text] "Connected transcript search: 1 / 1 sources. Results depend on each source’s history coverage." bounds=325,176,590x14 id=16543691950773315519
+  @e53 [list] key=palette-results item=0/4 bounds=311,198,618x463 id=13648683068208378299
+    @e88 [listItem] "Needle research · Same name · J / h-one · Session information" key="{{J h-one} false }" item=1/4 actions=scrollIntoView bounds=317,204,606x67 id=17108734415633846018
+      @e89 [button] "Needle research · Same name · J / h-one · Session information" actions=press,focus,scrollIntoView bounds=317,204,606x67 id=1314291350781138344
+    @e90 [listItem] "Needle research · Same name · J / h-one · Message · 1" key="{{J h-one} true 1}" item=2/4 actions=scrollIntoView bounds=317,273,606x68 id=17694333036758531059
+      @e91 [button] "Needle research · Same name · J / h-one · Message · 1" actions=press,focus,scrollIntoView bounds=317,273,606x68 id=4612041700854839665
+    @e92 [listItem] "Needle research · Same name · J / h-one · Message · 4" key="{{J h-one} true 4}" item=3/4 actions=scrollIntoView bounds=317,343,606x68 id=5126348929966230957
+      @e93 [button] "Needle research · Same name · J / h-one · Message · 4" actions=press,focus,scrollIntoView bounds=317,343,606x68 id=17053323284366272509
+    @e94 [listItem] "Needle research · Same name · J / h-one · Message · 10" key="{{J h-one} true 10}" item=4/4 actions=scrollIntoView bounds=317,413,606x68 id=7924562915273420804
+      @e95 [button] "Needle research · Same name · J / h-one · Message · 10" actions=press,focus,scrollIntoView bounds=317,413,606x68 id=11009493817232389914

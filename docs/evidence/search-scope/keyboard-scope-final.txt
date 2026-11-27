@@ -1,0 +1,7 @@
+@e1 [dialog] "全局搜索" bounds=12,46,496x402 id=17147749161276578543
+  @e2 [textField] "全局搜索" placeholder="搜索会话和正文…" selection=0,0 actions=focus,setValue bounds=27,57,418x32 id=13070271338838145543
+  @e3 [button] "忽略" actions=press,focus bounds=455,57,38x32 id=2577946336831123291
+  @e4 [popUpButton] "搜索来源" value="H" key=search-source focused actions=press,focus bounds=27,108,379x26 id=9279376820904820216
+  @e5 [checkBox] "仅会话信息" key=search-metadata-only actions=press,focus bounds=414,112.5,79x17 id=9912634771457747874
+  @e6 [text] "可连接的正文搜索：1 / 1 个来源。结果取决于各来源的历史覆盖范围。" bounds=27,140,466x20 id=16543691950773315519
+  @e7 [text] "输入内容，在选定来源和模式内搜索。" bounds=13,168,494x54 id=9114424802704503400

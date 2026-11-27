@@ -84,6 +84,13 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"palette.unavailableScope": "No cached session information matched. Transcript search is unavailable in this scope: the source may be disabled, offline or unable to search history.",
+	"palette.sourceScope": "Search source",
+	"palette.metadataOnly": "Session info only",
+	"palette.metadataHint": "Only cached titles, paths, agent and session/source IDs. No transcript search requests.",
+	"palette.coverage": "Connected transcript search: %d / %d sources. Results depend on each source’s history coverage.",
+	"palette.failureHint": "Some source searches failed. Available results are kept, but may be incomplete. Retry or review source settings.",
+
 	"nav.back": "Previous conversation",
 	"nav.forward": "Next visited conversation",
 	"nav.unavailable": "The exact conversation %s is not currently listed. Navigation stayed here; no replacement was created.",
@@ -595,7 +602,7 @@ var en = map[string]string{
 	"palette.placeholder": "Search sessions and transcripts…",
 	"palette.searching": "Searching…",
 	"palette.none":      "Nothing matched.",
-	"palette.hint":      "Type to search every session of every source.",
+	"palette.hint":      "Type to search within the selected source and mode.",
 	"palette.failed":    "Some sources could not be searched",
 	"palette.openSession": "Open the session",
 
@@ -607,6 +614,13 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"palette.unavailableScope": "已缓存的会话信息没有匹配项。此范围无法搜索正文：来源可能已停用、离线或不支持历史搜索。",
+	"palette.sourceScope": "搜索来源",
+	"palette.metadataOnly": "仅会话信息",
+	"palette.metadataHint": "仅查已缓存的标题、路径、agent 和来源/会话 ID，不请求正文搜索。",
+	"palette.coverage": "可连接的正文搜索：%d / %d 个来源。结果取决于各来源的历史覆盖范围。",
+	"palette.failureHint": "部分来源搜索失败，已保留可用结果，但可能不完整。可重试或检查来源设置。",
+
 	"nav.back": "上一个访问的会话",
 	"nav.forward": "下一个访问的会话",
 	"nav.unavailable": "会话 %s 当前不在列表中。已留在原处，不会创建替代会话。",
@@ -1098,7 +1112,7 @@ var zh = map[string]string{
 	"palette.placeholder": "搜索会话和正文…",
 	"palette.searching": "搜索中…",
 	"palette.none":      "没有匹配。",
-	"palette.hint":      "输入即可搜索所有来源的所有会话。",
+	"palette.hint":      "输入内容，在选定来源和模式内搜索。",
 	"palette.failed":    "部分来源搜索失败",
 	"palette.openSession": "打开这个会话",
 

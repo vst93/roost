@@ -137,3 +137,9 @@ missing target reappearance, slow search return and reading-row preservation.
 Focused checks: `go test ./internal/app -run '^TestConversation'`, with touched
 composer/local/draft/queue-overview regression checks. The Linux keyboard path
 was exercised; macOS Cmd-brackets remains implementation-only evidence.
+
+Search scope: `docs/evidence/search-scope/` uses separate H/J loopback fixtures
+so per-source search counts demonstrate dispatch isolation and zero new body
+searches in metadata-only mode (normal source polling continues). It also covers
+scope/mode cancellation, safe partial errors, unavailable cached sources and
+short-window results. Focused checks: `go test ./internal/app -run '^TestPaletteScope'`.
