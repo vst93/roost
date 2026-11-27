@@ -683,6 +683,7 @@ func (a *App) transcriptView(c *ui.Context) {
 	}
 	a.list.FollowEnd = a.following
 	a.list.FollowAnimation = &ui.Smooth
+	a.md.WrapCode = !wide(c)
 
 	ui.Column(c).Grow(1).FillHeight().Children(func() {
 		if a.searching {
@@ -734,7 +735,7 @@ func (a *App) transcriptView(c *ui.Context) {
 			ui.Row(c).Justify(ui.Center).Children(func() {
 				a.eventRow(c, evs[i], prevEvent(evs, i))
 			})
-		}).Grow(1).Padding(20, 24).Gap(20).Justify(ui.Start)
+		}).Grow(1).Padding(20, transcriptPad).Gap(0).Justify(ui.Start)
 		// Following the end is a mode, and the person can leave it by scrolling
 		// up. Saying so, with a way back, is what keeps a new reply from being
 		// missed without taking the reading position away.
@@ -745,18 +746,18 @@ func (a *App) transcriptView(c *ui.Context) {
 		// code block. A row costs 30 points of viewport and hides nothing.
 		if !a.list.AtEnd() {
 			ui.Row(c).Justify(ui.Center).Padding(0, 0, 8, 0).Children(func() {
-					e := ui.Row(c).Padding(6, 13).Radius(999).
-						Background(a.pal.Elevated).Border(1, a.pal.Hairline).
-						Children(func() {
-							ui.Text(c, S("chat.latest")).FontSize(11.5).TextColor(a.pal.Text2)
-						})
-					if e.Clicked() {
-						a.following = true
-						a.list.FollowEnd = true
-						a.list.ScrollToEnd()
-						a.refresh()
-					}
-				})
+				e := ui.Row(c).Padding(6, 13).Radius(999).
+					Background(a.pal.Elevated).Border(1, a.pal.Hairline).
+					Children(func() {
+						ui.Text(c, S("chat.latest")).FontSize(11.5).TextColor(a.pal.Text2)
+					})
+				if e.Clicked() {
+					a.following = true
+					a.list.FollowEnd = true
+					a.list.ScrollToEnd()
+					a.refresh()
+				}
+			})
 		}
 		a.toastLayer(c)
 	})
@@ -806,12 +807,15 @@ const transcriptPad = 18
 // unless the window is narrower than that, in which case the window minus its
 // gutters. A fixed 720 overflowed a 640-point window and cut every line off at
 // the right edge, which is what the narrow screenshot showed.
-func proseWidth(c *ui.Context) float32 {
+func (a *App) proseWidth(c *ui.Context) float32 {
 	w, _ := c.Size()
-	if avail := w - 2*transcriptPad; avail < readingWidth {
-		return avail
+	if wide(c) {
+		w -= a.sidebarWidth + 1
+		if a.termOpen && a.term != nil {
+			w = (w - 1) * 2 / 3
+		}
 	}
-	return readingWidth
+	return max(0, min(readingWidth, w-2*transcriptPad))
 }
 
 // prevEvent is the event before i, or an empty one at the start.
@@ -850,18 +854,28 @@ func side(e core.Event) core.Role {
 // eventRow draws one transcript event: a bubble for the person, Markdown for
 // the agent, one folded line for a tool call.
 func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
-	w := proseWidth(c)
+	w := a.proseWidth(c)
 	grouped := sameRun(prev, e)
+	gap := float32(24)
+	if prev.ID == "" {
+		gap = 0
+	} else if grouped {
+		gap = 10
+		if (prev.Kind == core.EventTool || prev.Kind == core.EventThinking) &&
+			(e.Kind == core.EventTool || e.Kind == core.EventThinking) {
+			gap = 2
+		}
+	}
 	if view.IsBubble(e) {
 		// A column, not a bare row: the clock belongs under the bubble, and a
 		// row put it beside the bubble's right edge, on the same line.
-		ui.Column(c).Width(w).Gap(4).Children(func() {
+		ui.Column(c).Width(w).Padding(gap, 0, 0, 0).Gap(4).Children(func() {
 			ui.Row(c).Justify(ui.End).Children(func() {
-				ui.Column(c).MaxWidth(560).Padding(10, 15).Radius(16).
+				ui.Column(c).MaxWidth(min(560, w*0.88)).Padding(10, 15).Radius(16).
 					Background(a.pal.Bubble).Children(func() {
-						ui.Text(c, e.Text).FontSize(14).TextColor(a.pal.Text).
-							LineHeight(1.5).Selectable()
-					})
+					ui.Text(c, e.Text).FontSize(14).TextColor(a.pal.Text).
+						LineHeight(1.5).Selectable()
+				})
 			})
 			if !grouped {
 				ui.Row(c).Justify(ui.End).Children(func() { a.eventTime(c, e) })
@@ -869,7 +883,7 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 		})
 		return
 	}
-	ui.Column(c).Width(w).Gap(6).Children(func() {
+	ui.Column(c).Width(w).Padding(gap, 0, 0, 0).Gap(6).Children(func() {
 		// The clock opens a run, so it is drawn before what it times.
 		if !grouped {
 			a.eventTime(c, e)
@@ -880,9 +894,9 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 		case core.EventError:
 			ui.Column(c).Padding(10, 12).Radius(8).Gap(4).
 				Background(a.pal.Elevated).Children(func() {
-					ui.Text(c, S("event.error")).FontSize(11).Bold().TextColor(a.pal.Blocked)
-					ui.Text(c, e.Text).FontSize(13).TextColor(a.pal.Text).Selectable()
-				})
+				ui.Text(c, S("event.error")).FontSize(11).Bold().TextColor(a.pal.Blocked)
+				ui.Text(c, e.Text).FontSize(13).TextColor(a.pal.Text).Selectable()
+			})
 		case core.EventNotice:
 			ui.Text(c, e.Text).FontSize(12).TextColor(a.pal.Text3)
 		default:
@@ -929,7 +943,8 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 	if e.Kind == core.EventThinking {
 		label = S("event.thinking")
 	}
-	row := ui.Row(c).Padding(5, 9).Radius(7).Gap(7).AlignItems(ui.Center)
+	row := ui.Row(c).Padding(6, 9).Radius(7).Gap(7).AlignItems(ui.Center).
+		Focusable().Role(ui.RoleButton).Label(label)
 	if row.Hovered() {
 		row.Background(a.pal.Hover)
 	}
@@ -942,16 +957,11 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 			arrow = "▾"
 		}
 		ui.Text(c, arrow).FontSize(9).TextColor(a.pal.Text3)
-		ui.Text(c, label).FontSize(12).TextColor(a.pal.Text2).LineHeight(1.3)
-		ui.Spacer(c)
-		if e.Truncated && open {
-			if ui.Button(c, S("event.expand")).Label(S("event.expand")).FontSize(11).Clicked() {
-				go a.expand(e)
-			}
-		}
+		ui.Text(c, label).Font("monospace").FontSize(11.5).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
 	})
 	if row.Clicked() {
 		a.folded[e.ID] = !open
+		a.list.HoldPlace()
 		a.refresh()
 	}
 	if open {
@@ -965,32 +975,52 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 				Enter:    &ui.Motion{Y: -4},
 			}).
 			Children(func() {
-				ui.Column(c).Padding(10, 12).Radius(8).Background(a.pal.Code).
-					Children(func() {
-						ui.Text(c, e.Text).FontSize(12).TextColor(a.pal.Text2).Selectable()
+				ui.Column(c).Radius(8).Background(a.pal.Code).Border(1, a.pal.Hairline).Children(func() {
+					ui.Row(c).Padding(5, 10).Gap(8).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, fmt.Sprintf(S("event.lines"), strings.Count(e.Text, "\n")+1)).FontSize(10).TextColor(a.pal.Text3)
+						ui.Spacer(c)
+						if e.Truncated && a.capsOf(a.selected).Has(core.CapExpand) {
+							if ui.Button(c, S("event.expand")).FontSize(11).Clicked() {
+								a.expand(e)
+							}
+						}
+						if ui.Button(c, S("action.copy")).FontSize(11).Clicked() {
+							a.copyText(e.Text)
+						}
 					})
+					ui.Scroll(c).MaxHeight(320).Padding(8, 12, 12, 12).Children(func() {
+						text := ui.Text(c, e.Text).FontSize(12).TextColor(a.pal.Text2).LineHeight(1.5).Selectable()
+						if e.Kind == core.EventTool {
+							text.Font("monospace")
+						}
+					})
+				})
 			})
 	}
 }
 
 func (a *App) expand(e core.Event) {
-	k := a.selected
-	ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
-	defer cancel()
-	body, err := a.client.Expand(ctx, k, e.ID)
-	if err != nil {
-		a.toastErr(err.Error())
-		return
-	}
-	a.mu.Lock()
-	for i := range a.transcript {
-		if a.transcript[i].ID == e.ID {
-			a.transcript[i].Text = body
-			a.transcript[i].Truncated = false
-		}
-	}
-	a.mu.Unlock()
-	a.refresh()
+	k, cl := a.selected, a.client
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+		defer cancel()
+		body, err := cl.Expand(ctx, k, e.ID)
+		a.update(func() {
+			if a.client != cl || !a.hasSel || a.selected != k {
+				return
+			}
+			if err != nil {
+				a.toastErr(err.Error())
+				return
+			}
+			for i := range a.transcript {
+				if a.transcript[i].ID == e.ID {
+					a.transcript[i].Text = body
+					a.transcript[i].Truncated = false
+				}
+			}
+		})
+	}()
 }
 
 
@@ -1146,6 +1176,13 @@ func firstNonEmpty(vals ...string) string {
 func (a *App) composerView(c *ui.Context) {
 	asks := a.asksOf(a.selected)
 	caps := a.capsOf(a.selected)
+	if !caps.Has(core.CapSend) {
+		ui.Column(c).Padding(12, 18).Gap(4).Children(func() {
+			ui.Text(c, S("composer.readonly")).FontSize(11).TextColor(a.pal.Text2)
+			ui.Text(c, S("composer.readonlyHint")).FontSize(11).TextColor(a.pal.Text3).LineHeight(1.5)
+		})
+		return
+	}
 	ui.Column(c).Padding(14, 18, 16, 18).Gap(8).Children(func() {
 		a.queueStrip(c)
 		for _, ask := range asks {
@@ -1154,13 +1191,13 @@ func (a *App) composerView(c *ui.Context) {
 		if a.sendErr != nil {
 			ui.Row(c).Padding(8, 10).Radius(8).Gap(8).AlignItems(ui.Center).
 				Background(a.pal.Elevated).Children(func() {
-					ui.Text(c, a.sendErr.Error()).FontSize(12).TextColor(a.pal.Blocked).Grow(1)
-					if ui.Button(c, S("action.retry")).Clicked() {
-						a.sendErr = nil
-						a.composer = a.local.Get(a.selected).Failed
-						a.send()
-					}
-				})
+				ui.Text(c, a.sendErr.Error()).FontSize(12).TextColor(a.pal.Blocked).Grow(1)
+				if ui.Button(c, S("action.retry")).Clicked() {
+					a.sendErr = nil
+					a.composer = a.local.Get(a.selected).Failed
+					a.send()
+				}
+			})
 		}
 		box := ui.Column(c).Padding(10, 12, 8, 12).Radius(18).Gap(6).
 			Background(a.pal.Elevated).Border(1, a.pal.Hairline)

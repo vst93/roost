@@ -84,6 +84,7 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"event.lines": "%d lines",
 	// Sections
 	"bucket.needsYou": "Needs you",
 	"bucket.working":  "Working",
@@ -302,6 +303,7 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"event.lines": "%d 行",
 	"bucket.needsYou": "等你处理",
 	"bucket.working":  "进行中",
 	"bucket.done":     "最近会话",
