@@ -1,0 +1,5 @@
+@e1 [dialog] "Local queues" bounds=16,16,488x428 id=17147749161276578543
+  @e2 [text] "Local queues" bounds=33,39.5,382x19 id=9698739098728853814
+  @e3 [button] "Done" focused actions=press,focus bounds=423,33,64x32 id=2577946336831123291
+  @e4 [text] "Local queue data could not be read. This does not mean the queues are empty. Review local data to repair or restore your own file." bounds=33,75,454x30 id=8708228189982730952
+  @e5 [button] "Review local data" actions=press,focus bounds=33,115,454x32 id=8107124478855065068

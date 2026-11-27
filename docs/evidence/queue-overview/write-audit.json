@@ -1,0 +1,20 @@
+[
+  {
+    "at": 1795810418.2405794,
+    "id": "r24",
+    "method": "agent.prompt",
+    "params": {
+      "target": "p-one",
+      "text": "ISOLATED ACTIVE REQUEST"
+    }
+  },
+  {
+    "at": 1795810491.588269,
+    "id": "r3",
+    "method": "agent.prompt",
+    "params": {
+      "target": "p-two",
+      "text": "SECOND EXPLICIT ISOLATED REQUEST"
+    }
+  }
+]

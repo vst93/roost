@@ -110,6 +110,7 @@ type App struct {
 	queueExpanded bool
 	queueConfirm  bool
 	queueDetail   *queueDetailState
+	queues *queueOverview
 	// confirm holds a pending destructive confirmation.
 	confirm confirmState
 	// scrollPinned remembers whether the transcript was following its end.
@@ -288,6 +289,7 @@ func (a *App) showSessionList() {
 
 // open switches to a session and reads its transcript.
 func (a *App) open(k core.SessionKey) {
+	a.closeQueues()
 	a.drafts = nil
 	a.groupManager = nil
 	a.bookmarkPanel = nil
@@ -589,7 +591,7 @@ func (a *App) connected(k core.SessionKey) bool {
 // There is no separate failed-send retry path that can overwrite a draft.
 func (a *App) send() {
 	text := a.composer
-	if strings.TrimSpace(text) == "" || !a.hasSel || a.queueDetail != nil || a.groupManager != nil || a.bookmarkPanel != nil || a.localRecovery || a.drafts != nil ||
+	if strings.TrimSpace(text) == "" || !a.hasSel || a.queueDetail != nil || a.groupManager != nil || a.bookmarkPanel != nil || a.localRecovery || a.drafts != nil || a.queues != nil ||
 		a.palette.open || a.newChat.open || a.confirm.open || a.screen != ScreenChat {
 		return
 	}

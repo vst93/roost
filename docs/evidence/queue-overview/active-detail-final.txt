@@ -1,0 +1,10 @@
+@e424 [dialog] "Queued message" bounds=320,90,600x640 id=17147749161276578543
+  @e425 [text] "Queued message 1" bounds=337,114,528x18 id=9698739098728853814
+  @e426 [button] "Dismiss" actions=press,focus bounds=873,107,30x32 id=2577946336831123291
+  @e660 [text] "T / p-two · Isolated terminal" bounds=337,149,566x14 id=8708228189982730952
+  @e661 [scroll] key=queue-detail-body bounds=337,173,566x450 id=9923643867893690588
+    @e662 [text] "SECOND EXPLICIT ISOLATED REQUEST" actions=scrollIntoView bounds=337,173,566x19.5 id=13960036287176005830
+  @e659 [text] "Sending the first message…" bounds=337,633,566x14 id=6120519287049593756
+  @e663 [text] "Copy or remove this local item only. Removing it cannot retract a request already received by the runtime." bounds=337,657,566x14 id=10586029490985419441
+  @e664 [button] "Copy text" actions=press,focus bounds=337,681,92x32 id=13113341649114986788
+  @e665 [button] "Remove…" disabled bounds=437,681,93x32 id=6396791483327845553

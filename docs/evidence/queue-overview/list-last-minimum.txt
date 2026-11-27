@@ -1,0 +1,219 @@
+@e933 [dialog] "Local queues" bounds=16,16,488x428 id=17147749161276578543
+  @e934 [text] "Local queues · 23 conversations · 26 messages" bounds=33,39.5,382x19 id=9698739098728853814
+  @e935 [button] "Done" actions=press,focus bounds=423,33,64x32 id=2577946336831123291
+  @e936 [textField] "Find queues by text, source or session" placeholder="Find queues by text, source or session" key=queue-filter focused selection=0,0 actions=focus,setValue bounds=33,75,454x32 id=13595606577726376817
+  @e937 [text] "Viewing does not pause active queues. To take a message back or resume delivery, open its original conversation and check the runtime first." bounds=33,117,454x28 id=9114424802704503400
+  @e938 [scroll] key=local-queues bounds=33,155,454x272 id=7261585152171709338
+    @e939 [text] "h-one" offscreen actions=scrollIntoView bounds=33,-4064,454x17 id=539198884707668250
+    @e940 [text] "D / h-one · Same source" offscreen actions=scrollIntoView bounds=33,-4041,454x14 id=3766014663607691173
+    @e941 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-4021,454x14 id=15079182866022792934
+    @e942 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,-4001,454x28 id=3176569524691010091
+    @e943 [button] "Open queued conversation · D / h-one" disabled offscreen actions=scrollIntoView bounds=33,-3967,150x32 id=4887752550066157695
+    @e944 [button] "Pause remaining queue · D / h-one" disabled offscreen actions=scrollIntoView bounds=191,-3967,137x32 id=16037926064753803608
+    @e945 [text] "1" offscreen actions=scrollIntoView bounds=33,-3929,4x14 id=13816104008563249416
+    @e946 [text] "DISABLED FIRST" offscreen actions=scrollIntoView bounds=45,-3929,373x15 id=7170472484820852342
+    @e947 [button] "View queue · D / h-one · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-3929,61x32 id=13582028661159071412
+    @e948 [text] "2" offscreen actions=scrollIntoView bounds=33,-3891,7x14 id=3729575716569443850
+    @e949 [text] "DISABLED SECOND" offscreen actions=scrollIntoView bounds=48,-3891,370x15 id=1766558511674658575
+    @e950 [button] "View queue · D / h-one · message 2" offscreen actions=press,focus,scrollIntoView bounds=426,-3891,61x32 id=10711955186528594018
+    @e951 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,-3830,454x17 id=7069764197667250775
+    @e952 [text] "H / h-one · Same source" offscreen actions=scrollIntoView bounds=33,-3807,454x14 id=2124569589832364116
+    @e953 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-3787,454x14 id=1804455662449394626
+    @e954 [button] "Open queued conversation · H / h-one" offscreen actions=press,focus,scrollIntoView bounds=33,-3767,150x32 id=13161082861466918105
+    @e955 [button] "Pause remaining queue · H / h-one" disabled offscreen actions=scrollIntoView bounds=191,-3767,137x32 id=190748950202725812
+    @e956 [text] "1" offscreen actions=scrollIntoView bounds=33,-3729,4x14 id=181633162590795306
+    @e957 [text] "H FIRST" offscreen actions=scrollIntoView bounds=45,-3729,373x15 id=9272489314435517475
+    @e958 [button] "View queue · H / h-one · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-3729,61x32 id=13264335234154201733
+    @e959 [text] "2" offscreen actions=scrollIntoView bounds=33,-3691,7x14 id=16235567998652665001
+    @e960 [text] "H SECOND" offscreen actions=scrollIntoView bounds=48,-3691,370x15 id=14901933716800043512
+    @e961 [button] "View queue · H / h-one · message 2" offscreen actions=press,focus,scrollIntoView bounds=426,-3691,61x32 id=14010173495246946721
+    @e962 [text] "TitleOnly notebook" offscreen actions=scrollIntoView bounds=33,-3630,454x17 id=5619646751279820327
+    @e963 [text] "H / h-two · Same source" offscreen actions=scrollIntoView bounds=33,-3607,454x14 id=15394740193628155365
+    @e964 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-3587,454x14 id=13438763307001088682
+    @e965 [button] "Open queued conversation · H / h-two" offscreen actions=press,focus,scrollIntoView bounds=33,-3567,150x32 id=15150399410602942323
+    @e966 [button] "Pause remaining queue · H / h-two" disabled offscreen actions=scrollIntoView bounds=191,-3567,137x32 id=3971730753411611600
+    @e967 [text] "1" offscreen actions=scrollIntoView bounds=33,-3529,4x14 id=12941615467636572347
+    @e968 [text] "H LAST" offscreen actions=scrollIntoView bounds=45,-3529,373x15 id=9263311649790356446
+    @e969 [button] "View queue · H / h-two · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-3529,61x32 id=15161531889940287516
+    @e970 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,-3468,454x17 id=15060115142391653996
+    @e971 [text] "J / h-one · Same source" offscreen actions=scrollIntoView bounds=33,-3445,454x14 id=2899663087029317135
+    @e972 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-3425,454x14 id=3011711157439301930
+    @e973 [button] "Open queued conversation · J / h-one" offscreen actions=press,focus,scrollIntoView bounds=33,-3405,150x32 id=7641007382017967736
+    @e974 [button] "Pause remaining queue · J / h-one" disabled offscreen actions=scrollIntoView bounds=191,-3405,137x32 id=804112205198187114
+    @e975 [text] "1" offscreen actions=scrollIntoView bounds=33,-3367,4x14 id=14457160960834997542
+    @e976 [text] "J ONLY" offscreen actions=scrollIntoView bounds=45,-3367,373x15 id=8928299512853481739
+    @e977 [button] "View queue · J / h-one · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-3367,61x32 id=6691403025020921912
+    @e978 [text] "archived-00" offscreen actions=scrollIntoView bounds=33,-3306,454x17 id=13260960588531565650
+    @e979 [text] "removed / archived-00 · removed" offscreen actions=scrollIntoView bounds=33,-3283,454x14 id=6705949857952762195
+    @e980 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-3263,454x14 id=5501701427300485077
+    @e981 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,-3243,454x28 id=16741188917302960063
+    @e982 [button] "Open queued conversation · removed / archived-00" disabled offscreen actions=scrollIntoView bounds=33,-3209,150x32 id=17559066457986035467
+    @e983 [button] "Pause remaining queue · removed / archived-00" disabled offscreen actions=scrollIntoView bounds=191,-3209,137x32 id=3288500147403661152
+    @e984 [text] "1" offscreen actions=scrollIntoView bounds=33,-3171,4x14 id=6678858943082195106
+    @e985 [text] "ARCHIVED QUEUE 00" offscreen actions=scrollIntoView bounds=45,-3171,373x15 id=4253328929097913962
+    @e986 [button] "View queue · removed / archived-00 · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-3171,61x32 id=9837852542545377912
+    @e987 [text] "archived-01" offscreen actions=scrollIntoView bounds=33,-3110,454x17 id=5131832903625811809
+    @e988 [text] "removed / archived-01 · removed" offscreen actions=scrollIntoView bounds=33,-3087,454x14 id=7711511750465025502
+    @e989 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-3067,454x14 id=14295687414000302356
+    @e990 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,-3047,454x28 id=10668516393352485011
+    @e991 [button] "Open queued conversation · removed / archived-01" disabled offscreen actions=scrollIntoView bounds=33,-3013,150x32 id=4693874698564816290
+    @e992 [button] "Pause remaining queue · removed / archived-01" disabled offscreen actions=scrollIntoView bounds=191,-3013,137x32 id=14875101245867775754
+    @e993 [text] "1" offscreen actions=scrollIntoView bounds=33,-2975,4x14 id=12758542943321068052
+    @e994 [text] "ARCHIVED QUEUE 01" offscreen actions=scrollIntoView bounds=45,-2975,373x15 id=12475735965236125022
+    @e995 [button] "View queue · removed / archived-01 · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-2975,61x32 id=17909779633730764589
+    @e996 [text] "archived-02" offscreen actions=scrollIntoView bounds=33,-2914,454x17 id=7187231210365614526
+    @e997 [text] "removed / archived-02 · removed" offscreen actions=scrollIntoView bounds=33,-2891,454x14 id=12087781793340458427
+    @e998 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-2871,454x14 id=1919839093436586660
+    @e999 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,-2851,454x28 id=331985787922749406
+    @e1000 [button] "Open queued conversation · removed / archived-02" disabled offscreen actions=scrollIntoView bounds=33,-2817,150x32 id=10869987620550344087
+    @e1001 [button] "Pause remaining queue · removed / archived-02" disabled offscreen actions=scrollIntoView bounds=191,-2817,137x32 id=9912945927666842591
+    @e1002 [text] "1" offscreen actions=scrollIntoView bounds=33,-2779,4x14 id=1304354674474162879
+    @e1003 [text] "ARCHIVED QUEUE 02" offscreen actions=scrollIntoView bounds=45,-2779,373x15 id=16882266882986037567
+    @e1004 [button] "View queue · removed / archived-02 · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-2779,61x32 id=5567174545769908401
+    @e1005 [text] "archived-03" offscreen actions=scrollIntoView bounds=33,-2718,454x17 id=16788278921479914824
+    @e1006 [text] "removed / archived-03 · removed" offscreen actions=scrollIntoView bounds=33,-2695,454x14 id=3437497068140139485
+    @e1007 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-2675,454x14 id=7552563411876859403
+    @e1008 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,-2655,454x28 id=502826242893602676
+    @e1009 [button] "Open queued conversation · removed / archived-03" disabled offscreen actions=scrollIntoView bounds=33,-2621,150x32 id=4104485957542491973
+    @e1010 [button] "Pause remaining queue · removed / archived-03" disabled offscreen actions=scrollIntoView bounds=191,-2621,137x32 id=5919482374150177034
+    @e1011 [text] "1" offscreen actions=scrollIntoView bounds=33,-2583,4x14 id=6077782310138069749
+    @e1012 [text] "ARCHIVED QUEUE 03" offscreen actions=scrollIntoView bounds=45,-2583,373x15 id=15531834854368166772
+    @e1013 [button] "View queue · removed / archived-03 · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-2583,61x32 id=322236876468881075
+    @e1014 [text] "archived-04" offscreen actions=scrollIntoView bounds=33,-2522,454x17 id=4604160947218482283
+    @e1015 [text] "removed / archived-04 · removed" offscreen actions=scrollIntoView bounds=33,-2499,454x14 id=8076456074017648475
+    @e1016 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-2479,454x14 id=5533654455208648005
+    @e1017 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,-2459,454x28 id=17048231601371668069
+    @e1018 [button] "Open queued conversation · removed / archived-04" disabled offscreen actions=scrollIntoView bounds=33,-2425,150x32 id=1334062429402026328
+    @e1019 [button] "Pause remaining queue · removed / archived-04" disabled offscreen actions=scrollIntoView bounds=191,-2425,137x32 id=14525037447851034099
+    @e1020 [text] "1" offscreen actions=scrollIntoView bounds=33,-2387,4x14 id=1993510298683207845
+    @e1021 [text] "ARCHIVED QUEUE 04" offscreen actions=scrollIntoView bounds=45,-2387,373x15 id=13375055090135116571
+    @e1022 [button] "View queue · removed / archived-04 · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-2387,61x32 id=3426234684597345146
+    @e1023 [text] "archived-05" offscreen actions=scrollIntoView bounds=33,-2326,454x17 id=7898535360218952949
+    @e1024 [text] "removed / archived-05 · removed" offscreen actions=scrollIntoView bounds=33,-2303,454x14 id=14220884493234353205
+    @e1025 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-2283,454x14 id=16424724427988636042
+    @e1026 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,-2263,454x28 id=8975072776538389969
+    @e1027 [button] "Open queued conversation · removed / archived-05" disabled offscreen actions=scrollIntoView bounds=33,-2229,150x32 id=10460853229321889551
+    @e1028 [button] "Pause remaining queue · removed / archived-05" disabled offscreen actions=scrollIntoView bounds=191,-2229,137x32 id=7354643511132055932
+    @e1029 [text] "1" offscreen actions=scrollIntoView bounds=33,-2191,4x14 id=12734783628788016444
+    @e1030 [text] "ARCHIVED QUEUE 05" offscreen actions=scrollIntoView bounds=45,-2191,373x15 id=1700792850724872410
+    @e1031 [button] "View queue · removed / archived-05 · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-2191,61x32 id=6094107772289453441
+    @e1032 [text] "archived-06" offscreen actions=scrollIntoView bounds=33,-2130,454x17 id=6174123341265114638
+    @e1033 [text] "removed / archived-06 · removed" offscreen actions=scrollIntoView bounds=33,-2107,454x14 id=3356479551710670428
+    @e1034 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-2087,454x14 id=7919271423694320226
+    @e1035 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,-2067,454x28 id=9736761317291314058
+    @e1036 [button] "Open queued conversation · removed / archived-06" disabled offscreen actions=scrollIntoView bounds=33,-2033,150x32 id=14281406892065286684
+    @e1037 [button] "Pause remaining queue · removed / archived-06" disabled offscreen actions=scrollIntoView bounds=191,-2033,137x32 id=1222159961442177804
+    @e1038 [text] "1" offscreen actions=scrollIntoView bounds=33,-1995,4x14 id=16769439068425600159
+    @e1039 [text] "ARCHIVED QUEUE 06" offscreen actions=scrollIntoView bounds=45,-1995,373x15 id=12920367637880314537
+    @e1040 [button] "View queue · removed / archived-06 · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-1995,61x32 id=18231471105726114788
+    @e1041 [text] "archived-07" offscreen actions=scrollIntoView bounds=33,-1934,454x17 id=936236663799954918
+    @e1042 [text] "removed / archived-07 · removed" offscreen actions=scrollIntoView bounds=33,-1911,454x14 id=2035089494313320893
+    @e1043 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-1891,454x14 id=16949618289009294727
+    @e1044 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,-1871,454x28 id=12637502324929870963
+    @e1045 [button] "Open queued conversation · removed / archived-07" disabled offscreen actions=scrollIntoView bounds=33,-1837,150x32 id=11483465141653273441
+    @e1046 [button] "Pause remaining queue · removed / archived-07" disabled offscreen actions=scrollIntoView bounds=191,-1837,137x32 id=3106074199312068654
+    @e1047 [text] "1" offscreen actions=scrollIntoView bounds=33,-1799,4x14 id=12292688215154479921
+    @e1048 [text] "ARCHIVED QUEUE 07" offscreen actions=scrollIntoView bounds=45,-1799,373x15 id=16939012103457136818
+    @e1049 [button] "View queue · removed / archived-07 · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-1799,61x32 id=12643200022042278049
+    @e1050 [text] "archived-08" offscreen actions=scrollIntoView bounds=33,-1738,454x17 id=3958421802936460868
+    @e1051 [text] "removed / archived-08 · removed" offscreen actions=scrollIntoView bounds=33,-1715,454x14 id=14309769905463696468
+    @e1052 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-1695,454x14 id=17526242526623604112
+    @e1053 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,-1675,454x28 id=10939458213056359231
+    @e1054 [button] "Open queued conversation · removed / archived-08" disabled offscreen actions=scrollIntoView bounds=33,-1641,150x32 id=5381869159813062888
+    @e1055 [button] "Pause remaining queue · removed / archived-08" disabled offscreen actions=scrollIntoView bounds=191,-1641,137x32 id=8152229683485447708
+    @e1056 [text] "1" offscreen actions=scrollIntoView bounds=33,-1603,4x14 id=13969881667335048129
+    @e1057 [text] "ARCHIVED QUEUE 08" offscreen actions=scrollIntoView bounds=45,-1603,373x15 id=5818158356199075298
+    @e1058 [button] "View queue · removed / archived-08 · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-1603,61x32 id=5646365406762054565
+    @e1059 [text] "archived-09" offscreen actions=scrollIntoView bounds=33,-1542,454x17 id=14237693175983848525
+    @e1060 [text] "removed / archived-09 · removed" offscreen actions=scrollIntoView bounds=33,-1519,454x14 id=10069275111806899859
+    @e1061 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-1499,454x14 id=12059881793109174069
+    @e1062 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,-1479,454x28 id=671875807158586066
+    @e1063 [button] "Open queued conversation · removed / archived-09" disabled offscreen actions=scrollIntoView bounds=33,-1445,150x32 id=1159648135505758404
+    @e1064 [button] "Pause remaining queue · removed / archived-09" disabled offscreen actions=scrollIntoView bounds=191,-1445,137x32 id=8737041379065815040
+    @e1065 [text] "1" offscreen actions=scrollIntoView bounds=33,-1407,4x14 id=4987499742089642493
+    @e1066 [text] "ARCHIVED QUEUE 09" offscreen actions=scrollIntoView bounds=45,-1407,373x15 id=2466661912369056010
+    @e1067 [button] "View queue · removed / archived-09 · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-1407,61x32 id=16374191364478856827
+    @e1068 [text] "archived-10" offscreen actions=scrollIntoView bounds=33,-1346,454x17 id=15096601474088051417
+    @e1069 [text] "removed / archived-10 · removed" offscreen actions=scrollIntoView bounds=33,-1323,454x14 id=2261457024795847543
+    @e1070 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-1303,454x14 id=4493654682954059209
+    @e1071 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,-1283,454x28 id=9312539614444263268
+    @e1072 [button] "Open queued conversation · removed / archived-10" disabled offscreen actions=scrollIntoView bounds=33,-1249,150x32 id=2574852323365061168
+    @e1073 [button] "Pause remaining queue · removed / archived-10" disabled offscreen actions=scrollIntoView bounds=191,-1249,137x32 id=11452166260689655519
+    @e1074 [text] "1" offscreen actions=scrollIntoView bounds=33,-1211,4x14 id=17936089908847537966
+    @e1075 [text] "ARCHIVED QUEUE 10" offscreen actions=scrollIntoView bounds=45,-1211,373x15 id=9994506001395563372
+    @e1076 [button] "View queue · removed / archived-10 · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-1211,61x32 id=5402955117808773564
+    @e1077 [text] "archived-11" offscreen actions=scrollIntoView bounds=33,-1150,454x17 id=6841079321081032860
+    @e1078 [text] "removed / archived-11 · removed" offscreen actions=scrollIntoView bounds=33,-1127,454x14 id=14379861781132269437
+    @e1079 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-1107,454x14 id=16745130784226497694
+    @e1080 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,-1087,454x28 id=6191587246938663168
+    @e1081 [button] "Open queued conversation · removed / archived-11" disabled offscreen actions=scrollIntoView bounds=33,-1053,150x32 id=7266428453855418535
+    @e1082 [button] "Pause remaining queue · removed / archived-11" disabled offscreen actions=scrollIntoView bounds=191,-1053,137x32 id=4456874596674255458
+    @e1083 [text] "1" offscreen actions=scrollIntoView bounds=33,-1015,4x14 id=9316865939999587443
+    @e1084 [text] "ARCHIVED QUEUE 11" offscreen actions=scrollIntoView bounds=45,-1015,373x15 id=92460215431720568
+    @e1085 [button] "View queue · removed / archived-11 · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-1015,61x32 id=13609400429850033085
+    @e1086 [text] "archived-12" offscreen actions=scrollIntoView bounds=33,-954,454x17 id=12029210981571349365
+    @e1087 [text] "removed / archived-12 · removed" offscreen actions=scrollIntoView bounds=33,-931,454x14 id=16565841730346404695
+    @e1088 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-911,454x14 id=10253843502721198153
+    @e1089 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,-891,454x28 id=12915626974107018677
+    @e1090 [button] "Open queued conversation · removed / archived-12" disabled offscreen actions=scrollIntoView bounds=33,-857,150x32 id=3143622640848828554
+    @e1091 [button] "Pause remaining queue · removed / archived-12" disabled offscreen actions=scrollIntoView bounds=191,-857,137x32 id=1437046182920786537
+    @e1092 [text] "1" offscreen actions=scrollIntoView bounds=33,-819,4x14 id=2117167658241772150
+    @e1093 [text] "ARCHIVED QUEUE 12" offscreen actions=scrollIntoView bounds=45,-819,373x15 id=10761298818816266176
+    @e1094 [button] "View queue · removed / archived-12 · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-819,61x32 id=15803426226651723985
+    @e1095 [text] "archived-13" offscreen actions=scrollIntoView bounds=33,-758,454x17 id=960256302842490784
+    @e1096 [text] "removed / archived-13 · removed" offscreen actions=scrollIntoView bounds=33,-735,454x14 id=6347300295028374722
+    @e1097 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-715,454x14 id=9812372392023436744
+    @e1098 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,-695,454x28 id=264080568929641059
+    @e1099 [button] "Open queued conversation · removed / archived-13" disabled offscreen actions=scrollIntoView bounds=33,-661,150x32 id=1364890439666324363
+    @e1100 [button] "Pause remaining queue · removed / archived-13" disabled offscreen actions=scrollIntoView bounds=191,-661,137x32 id=16698001595284596435
+    @e1101 [text] "1" offscreen actions=scrollIntoView bounds=33,-623,4x14 id=4735771891549706216
+    @e1102 [text] "ARCHIVED QUEUE 13" offscreen actions=scrollIntoView bounds=45,-623,373x15 id=12255358792623773950
+    @e1103 [button] "View queue · removed / archived-13 · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-623,61x32 id=2290375651548750421
+    @e1104 [text] "archived-14" offscreen actions=scrollIntoView bounds=33,-562,454x17 id=10609163281493011988
+    @e1105 [text] "removed / archived-14 · removed" offscreen actions=scrollIntoView bounds=33,-539,454x14 id=9948564439442032628
+    @e1106 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-519,454x14 id=16700333766033407018
+    @e1107 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,-499,454x28 id=4050095775380454197
+    @e1108 [button] "Open queued conversation · removed / archived-14" disabled offscreen actions=scrollIntoView bounds=33,-465,150x32 id=12170619137849635200
+    @e1109 [button] "Pause remaining queue · removed / archived-14" disabled offscreen actions=scrollIntoView bounds=191,-465,137x32 id=15202918770426097583
+    @e1110 [text] "1" offscreen actions=scrollIntoView bounds=33,-427,4x14 id=16327549713643014616
+    @e1111 [text] "ARCHIVED QUEUE 14" offscreen actions=scrollIntoView bounds=45,-427,373x15 id=7574056481894670967
+    @e1112 [button] "View queue · removed / archived-14 · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-427,61x32 id=1299271908953851368
+    @e1113 [text] "archived-15" offscreen actions=scrollIntoView bounds=33,-366,454x17 id=10210319513685358248
+    @e1114 [text] "removed / archived-15 · removed" offscreen actions=scrollIntoView bounds=33,-343,454x14 id=4105602762355319506
+    @e1115 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-323,454x14 id=10135220463116077007
+    @e1116 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,-303,454x28 id=12466962725600074423
+    @e1117 [button] "Open queued conversation · removed / archived-15" disabled offscreen actions=scrollIntoView bounds=33,-269,150x32 id=15404721973084452939
+    @e1118 [button] "Pause remaining queue · removed / archived-15" disabled offscreen actions=scrollIntoView bounds=191,-269,137x32 id=5879669274839870511
+    @e1119 [text] "1" offscreen actions=scrollIntoView bounds=33,-231,4x14 id=14935622278203057980
+    @e1120 [text] "ARCHIVED QUEUE 15" offscreen actions=scrollIntoView bounds=45,-231,373x15 id=18322475371380875094
+    @e1121 [button] "View queue · removed / archived-15 · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-231,61x32 id=12491239428338387679
+    @e1122 [text] "archived-16" offscreen actions=scrollIntoView bounds=33,-170,454x17 id=15063227668999868282
+    @e1123 [text] "removed / archived-16 · removed" offscreen actions=scrollIntoView bounds=33,-147,454x14 id=14006673367191011823
+    @e1124 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,-127,454x14 id=15116326991064911130
+    @e1125 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,-107,454x28 id=5830022137339605470
+    @e1126 [button] "Open queued conversation · removed / archived-16" disabled offscreen actions=scrollIntoView bounds=33,-73,150x32 id=17458237017359047828
+    @e1127 [button] "Pause remaining queue · removed / archived-16" disabled offscreen actions=scrollIntoView bounds=191,-73,137x32 id=3064523455204039559
+    @e1128 [text] "1" offscreen actions=scrollIntoView bounds=33,-35,4x14 id=1573135312935545162
+    @e1129 [text] "ARCHIVED QUEUE 16" offscreen actions=scrollIntoView bounds=45,-35,373x15 id=7079229119762918753
+    @e1130 [button] "View queue · removed / archived-16 · message 1" offscreen actions=press,focus,scrollIntoView bounds=426,-35,61x32 id=9943756256172367106
+    @e1131 [text] "archived-17" offscreen actions=scrollIntoView bounds=33,26,454x17 id=6561925422025081906
+    @e1132 [text] "removed / archived-17 · removed" offscreen actions=scrollIntoView bounds=33,49,454x14 id=9311585834815936307
+    @e1133 [text] "Queue paused. Resume only when you are ready." offscreen actions=scrollIntoView bounds=33,69,454x14 id=15980839144462103000
+    @e1134 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." offscreen actions=scrollIntoView bounds=33,89,454x28 id=13236733882160658605
+    @e1135 [button] "Open queued conversation · removed / archived-17" disabled offscreen actions=scrollIntoView bounds=33,123,150x32 id=17252421950199331405
+    @e1136 [button] "Pause remaining queue · removed / archived-17" disabled offscreen actions=scrollIntoView bounds=191,123,137x32 id=3898247994257272742
+    @e1137 [text] "1" actions=scrollIntoView bounds=33,161,4x14 id=4540057529102218634
+    @e1138 [text] "ARCHIVED QUEUE 17" actions=scrollIntoView bounds=45,161,373x15 id=14325715612478031556
+    @e1139 [button] "View queue · removed / archived-17 · message 1" actions=press,focus,scrollIntoView bounds=426,161,61x32 id=3058468001265508286
+    @e1140 [text] "old-session" actions=scrollIntoView bounds=33,222,454x17 id=8505861399317853588
+    @e1141 [text] "removed / old-session · removed" actions=scrollIntoView bounds=33,245,454x14 id=10921136753399240070
+    @e1142 [text] "Queue paused. Resume only when you are ready." actions=scrollIntoView bounds=33,265,454x14 id=18403987773859309937
+    @e1143 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." actions=scrollIntoView bounds=33,285,454x28 id=559320985136924146
+    @e1144 [button] "Open queued conversation · removed / old-session" disabled actions=scrollIntoView bounds=33,319,150x32 id=2860261985527176908
+    @e1145 [button] "Pause remaining queue · removed / old-session" disabled actions=scrollIntoView bounds=191,319,137x32 id=6319704665382551507
+    @e1146 [text] "1" actions=scrollIntoView bounds=33,357,4x14 id=18348478372034107484
+    @e1147 [text] "ORPHAN QUEUED MESSAGE Line 01: retained local message, not a runtime response. Line 02: retained local message, not a runtime response. Line 03: retained local message, not a runti…" actions=scrollIntoView bounds=45,357,373x30 id=8921333897488773450
+    @e1148 [button] "View queue · removed / old-session · message 1" actions=press,focus,scrollIntoView bounds=426,357,61x32 id=5400987363111958917
+    @e1149 [text] "2" actions=scrollIntoView bounds=33,395,7x14 id=3411144566420535106
+    @e1150 [text] "ORPHAN SECOND" actions=scrollIntoView bounds=48,395,370x15 id=1296406611890164763
+    @e1151 [button] "View queue · removed / old-session · message 2" actions=press,focus,scrollIntoView bounds=426,395,61x32 id=14682958360169422169

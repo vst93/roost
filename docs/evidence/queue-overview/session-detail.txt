@@ -1,0 +1,10 @@
+@e624 [dialog] "Queued message" bounds=16,16,488x428 id=17147749161276578543
+  @e625 [text] "Queued message 1" bounds=33,40,416x18 id=9698739098728853814
+  @e626 [button] "Dismiss" focused actions=press,focus bounds=457,33,30x32 id=2577946336831123291
+  @e627 [text] "J / h-one · Same source" bounds=33,75,454x14 id=8708228189982730952
+  @e628 [scroll] key=queue-detail-body bounds=33,99,454x262 id=6479110276644507837
+    @e629 [text] "J ONLY" actions=scrollIntoView bounds=33,99,454x19.5 id=1063268431365328534
+  @e630 [button] "Copy text" actions=press,focus bounds=33,371,92x32 id=18342839997812697136
+  @e631 [button] "Take it back" disabled bounds=133,371,107x32 id=8600245622688410726
+  @e632 [button] "Remove…" actions=press,focus bounds=248,371,93x32 id=9481026901774055336
+  @e633 [text] "Send or clear your current draft before taking a message back." bounds=33,413,454x14 id=10586029490985419441

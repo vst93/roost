@@ -1,0 +1,1 @@
+PASS Chinese 1240/520x460, keyboard focus+Enter inspect, copy and cancel; existing per-session take protected by nonempty draft then exact J ONLY restored into deliberately cleared editor; footer entry reachable on minimum sidebar; restart preserves paused states and no extra prompt; all other baseline drafts preserved.

@@ -87,6 +87,15 @@ func (a *App) shortcuts(c *ui.Context) {
 		}
 		return
 	}
+	if a.queues != nil {
+		if c.Shortcut(0, ui.KeyEscape) { a.closeQueues() }
+		return
+	}
+	if !a.palette.open && !a.newChat.open && !a.confirm.open && a.screen == ScreenChat &&
+		(c.Shortcut(ui.Cmd|ui.Shift, ui.KeyO) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyO)) {
+		a.openQueues()
+		return
+	}
 	if !a.palette.open && !a.newChat.open && !a.confirm.open && a.screen == ScreenChat &&
 		(c.Shortcut(ui.Cmd|ui.Shift, ui.KeyD) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyD)) {
 		a.openDrafts()

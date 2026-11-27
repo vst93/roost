@@ -1,0 +1,15 @@
+@e424 [dialog] "Local queues" bounds=300,80,640x660 id=17147749161276578543
+  @e425 [text] "Local queues · 1 conversations · 1 messages" bounds=317,103.5,534x19 id=9698739098728853814
+  @e426 [button] "Done" actions=press,focus bounds=859,97,64x32 id=2577946336831123291
+  @e427 [textField] "Find queues by text, source or session" value="SECOND EXPLICIT" placeholder="Find queues by text, source or session" key=queue-filter focused selection=15,15 actions=focus,setValue bounds=317,139,606x32 id=13291223704938582635
+  @e428 [text] "Viewing does not pause active queues. To take a message back or resume delivery, open its original conversation and check the runtime first." bounds=317,181,606x28 id=9114424802704503400
+  @e659 [text] "Remaining messages paused. This does not cancel a request that has already started." bounds=317,219,606x14 id=6120519287049593756
+  @e429 [scroll] key=local-queues bounds=317,243,606x480 id=5207734599134765233
+    @e477 [text] "Other Conversation" actions=scrollIntoView bounds=317,249,606x17 id=13253962442083328296
+    @e478 [text] "T / p-two · Isolated terminal" actions=scrollIntoView bounds=317,272,606x14 id=2846662530572689286
+    @e479 [text] "Sending the first message…" actions=scrollIntoView bounds=317,292,606x14 id=5883178828492572032
+    @e480 [button] "Open queued conversation · T / p-two" actions=press,focus,scrollIntoView bounds=317,312,150x32 id=12635122222968356187
+    @e481 [button] "Pause remaining queue · T / p-two" disabled actions=scrollIntoView bounds=475,312,137x32 id=5046177796715149142
+    @e482 [text] "1" actions=scrollIntoView bounds=317,350,4x14 id=7355292014643512577
+    @e483 [text] "SECOND EXPLICIT ISOLATED REQUEST" actions=scrollIntoView bounds=329,350,525x15 id=2307972655180198769
+    @e484 [button] "View queue · T / p-two · message 1" actions=press,focus,scrollIntoView bounds=862,350,61x32 id=10045274686643441464

@@ -1,0 +1,235 @@
+@e1 [dialog] "本地队列" bounds=16,16,488x428 id=17147749161276578543
+  @e2 [text] "本地队列 · 25 个会话 · 28 条消息" bounds=33,38.5,388x23 id=9698739098728853814
+  @e3 [button] "完成" actions=press,focus bounds=429,33,58x34 id=2577946336831123291
+  @e4 [textField] "按内容、来源或会话查找队列" placeholder="按内容、来源或会话查找队列" key=queue-filter focused selection=0,0 actions=focus,setValue bounds=33,77,454x32 id=9101645927059992968
+  @e5 [text] "查看不会暂停正在投递的队列。取回消息或恢复投递，请打开原会话并先核对运行时。" bounds=33,119,454x21 id=9114424802704503400
+  @e6 [scroll] key=local-queues bounds=33,150,454x277 id=22326565643288384
+    @e7 [text] "h-one" actions=scrollIntoView bounds=33,156,454x17 id=7376436098616892645
+    @e8 [text] "D / h-one · Same source" actions=scrollIntoView bounds=33,179,454x14 id=13249715099756973868
+    @e9 [text] "队列已暂停，可在确认后恢复。" actions=scrollIntoView bounds=33,199,454x21 id=611507864641043079
+    @e10 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" actions=scrollIntoView bounds=33,226,454x21 id=15425496154586806547
+    @e11 [button] "打开队列会话 · D / h-one" disabled actions=scrollIntoView bounds=33,253,86x34 id=3592703700754247106
+    @e12 [button] "暂停后续队列 · D / h-one" disabled actions=scrollIntoView bounds=127,253,114x34 id=10858939503876699312
+    @e13 [text] "1" actions=scrollIntoView bounds=33,293,4x14 id=8211367809442765129
+    @e14 [text] "DISABLED FIRST" actions=scrollIntoView bounds=45,293,376x15 id=14033963626879532753
+    @e15 [button] "查看队列 · D / h-one · 第 1 条消息" actions=press,focus,scrollIntoView bounds=429,293,58x34 id=11797898894752803451
+    @e16 [text] "2" actions=scrollIntoView bounds=33,333,7x14 id=16421479099680178205
+    @e17 [text] "DISABLED SECOND" actions=scrollIntoView bounds=48,333,373x15 id=15532332034377187407
+    @e18 [button] "查看队列 · D / h-one · 第 2 条消息" actions=press,focus,scrollIntoView bounds=429,333,58x34 id=10398677467338242844
+    @e19 [text] "Needle research" actions=scrollIntoView bounds=33,396,454x17 id=6580407005672992086
+    @e20 [text] "H / h-one · Same source" actions=scrollIntoView bounds=33,419,454x14 id=4125589805225342962
+    @e21 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,439,454x21 id=17712784504349806492
+    @e22 [button] "打开队列会话 · H / h-one" offscreen actions=press,focus,scrollIntoView bounds=33,466,86x34 id=27178554550174328
+    @e23 [button] "暂停后续队列 · H / h-one" disabled offscreen actions=scrollIntoView bounds=127,466,114x34 id=16702607098351439756
+    @e24 [text] "1" offscreen actions=scrollIntoView bounds=33,506,4x14 id=6513682746853120370
+    @e25 [text] "H FIRST" offscreen actions=scrollIntoView bounds=45,506,376x15 id=8697163758145672796
+    @e26 [button] "查看队列 · H / h-one · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,506,58x34 id=14277471644570983567
+    @e27 [text] "2" offscreen actions=scrollIntoView bounds=33,546,7x14 id=16349403269128694273
+    @e28 [text] "H SECOND" offscreen actions=scrollIntoView bounds=48,546,373x15 id=12006392338077061541
+    @e29 [button] "查看队列 · H / h-one · 第 2 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,546,58x34 id=10590667420847475413
+    @e30 [text] "TitleOnly notebook" offscreen actions=scrollIntoView bounds=33,609,454x17 id=8339493822406558839
+    @e31 [text] "H / h-two · Same source" offscreen actions=scrollIntoView bounds=33,632,454x14 id=6978451663970124267
+    @e32 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,652,454x21 id=8713748622337327702
+    @e33 [button] "打开队列会话 · H / h-two" offscreen actions=press,focus,scrollIntoView bounds=33,679,86x34 id=8490322496108510339
+    @e34 [button] "暂停后续队列 · H / h-two" disabled offscreen actions=scrollIntoView bounds=127,679,114x34 id=13529958908033918294
+    @e35 [text] "1" offscreen actions=scrollIntoView bounds=33,719,4x14 id=7130416229983752264
+    @e36 [text] "H LAST" offscreen actions=scrollIntoView bounds=45,719,376x15 id=8320469870594189859
+    @e37 [button] "查看队列 · H / h-two · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,719,58x34 id=16234938016043097952
+    @e38 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,782,454x17 id=2832674783554725014
+    @e39 [text] "J / h-one · Same source" offscreen actions=scrollIntoView bounds=33,805,454x14 id=11812406342119543572
+    @e40 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,825,454x21 id=7877807689931370466
+    @e41 [button] "打开队列会话 · J / h-one" offscreen actions=press,focus,scrollIntoView bounds=33,852,86x34 id=4965757440387808564
+    @e42 [button] "暂停后续队列 · J / h-one" disabled offscreen actions=scrollIntoView bounds=127,852,114x34 id=7616071020225363332
+    @e43 [text] "1" offscreen actions=scrollIntoView bounds=33,892,4x14 id=11526165002692859196
+    @e44 [text] "J ONLY" offscreen actions=scrollIntoView bounds=45,892,376x15 id=7759764241841890357
+    @e45 [button] "查看队列 · J / h-one · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,892,58x34 id=18157734060048363954
+    @e46 [text] "Local Search Alpha" offscreen actions=scrollIntoView bounds=33,955,454x17 id=6967324943660646941
+    @e47 [text] "T / p-one · Isolated terminal" offscreen actions=scrollIntoView bounds=33,978,454x14 id=9759608942995739417
+    @e48 [text] "无法确认投递结果，已暂停自动发送；请先核对运行时，避免重复投递。" offscreen actions=scrollIntoView bounds=33,998,454x21 id=17256324079207997960
+    @e49 [button] "打开队列会话 · T / p-one" offscreen actions=press,focus,scrollIntoView bounds=33,1025,86x34 id=12623920465858101197
+    @e50 [button] "暂停后续队列 · T / p-one" disabled offscreen actions=scrollIntoView bounds=127,1025,114x34 id=16268894248510974400
+    @e51 [text] "1" offscreen actions=scrollIntoView bounds=33,1065,4x14 id=3232190081693729044
+    @e52 [text] "ISOLATED ACTIVE REQUEST" offscreen actions=scrollIntoView bounds=45,1065,376x15 id=707678846954188112
+    @e53 [button] "查看队列 · T / p-one · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,1065,58x34 id=10306700089740166812
+    @e54 [text] "Other Conversation" offscreen actions=scrollIntoView bounds=33,1128,454x17 id=14573130523624032928
+    @e55 [text] "T / p-two · Isolated terminal" offscreen actions=scrollIntoView bounds=33,1151,454x14 id=10657797145377929265
+    @e56 [text] "无法确认投递结果，已暂停自动发送；请先核对运行时，避免重复投递。" offscreen actions=scrollIntoView bounds=33,1171,454x21 id=16280796749589468658
+    @e57 [button] "打开队列会话 · T / p-two" offscreen actions=press,focus,scrollIntoView bounds=33,1198,86x34 id=16697799922014674097
+    @e58 [button] "暂停后续队列 · T / p-two" disabled offscreen actions=scrollIntoView bounds=127,1198,114x34 id=12541104557618412578
+    @e59 [text] "1" offscreen actions=scrollIntoView bounds=33,1238,4x14 id=17074026737518067319
+    @e60 [text] "SECOND EXPLICIT ISOLATED REQUEST" offscreen actions=scrollIntoView bounds=45,1238,376x15 id=6727910778464523542
+    @e61 [button] "查看队列 · T / p-two · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,1238,58x34 id=5018928313410909052
+    @e62 [text] "archived-00" offscreen actions=scrollIntoView bounds=33,1301,454x17 id=2078244559666733972
+    @e63 [text] "removed / archived-00 · removed" offscreen actions=scrollIntoView bounds=33,1324,454x14 id=13142265764011504249
+    @e64 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,1344,454x21 id=7517900226597515153
+    @e65 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,1371,454x21 id=9599922650779702552
+    @e66 [button] "打开队列会话 · removed / archived-00" disabled offscreen actions=scrollIntoView bounds=33,1398,86x34 id=18396073816694652488
+    @e67 [button] "暂停后续队列 · removed / archived-00" disabled offscreen actions=scrollIntoView bounds=127,1398,114x34 id=2014038522990993107
+    @e68 [text] "1" offscreen actions=scrollIntoView bounds=33,1438,4x14 id=7681302279217096060
+    @e69 [text] "ARCHIVED QUEUE 00" offscreen actions=scrollIntoView bounds=45,1438,376x15 id=380036281017899773
+    @e70 [button] "查看队列 · removed / archived-00 · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,1438,58x34 id=14711145529263624959
+    @e71 [text] "archived-01" offscreen actions=scrollIntoView bounds=33,1501,454x17 id=12939103080342670272
+    @e72 [text] "removed / archived-01 · removed" offscreen actions=scrollIntoView bounds=33,1524,454x14 id=14034332822957294175
+    @e73 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,1544,454x21 id=10894765505090171811
+    @e74 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,1571,454x21 id=17576203894981880847
+    @e75 [button] "打开队列会话 · removed / archived-01" disabled offscreen actions=scrollIntoView bounds=33,1598,86x34 id=10830838700901047830
+    @e76 [button] "暂停后续队列 · removed / archived-01" disabled offscreen actions=scrollIntoView bounds=127,1598,114x34 id=8575952157789300581
+    @e77 [text] "1" offscreen actions=scrollIntoView bounds=33,1638,4x14 id=9914058685183150490
+    @e78 [text] "ARCHIVED QUEUE 01" offscreen actions=scrollIntoView bounds=45,1638,376x15 id=6013152180486136887
+    @e79 [button] "查看队列 · removed / archived-01 · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,1638,58x34 id=6182095109344407728
+    @e80 [text] "archived-02" offscreen actions=scrollIntoView bounds=33,1701,454x17 id=15084896854213588
+    @e81 [text] "removed / archived-02 · removed" offscreen actions=scrollIntoView bounds=33,1724,454x14 id=8956853969945660950
+    @e82 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,1744,454x21 id=14833515578931005005
+    @e83 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,1771,454x21 id=16067649725009312764
+    @e84 [button] "打开队列会话 · removed / archived-02" disabled offscreen actions=scrollIntoView bounds=33,1798,86x34 id=1105661074139424653
+    @e85 [button] "暂停后续队列 · removed / archived-02" disabled offscreen actions=scrollIntoView bounds=127,1798,114x34 id=11915560719683310563
+    @e86 [text] "1" offscreen actions=scrollIntoView bounds=33,1838,4x14 id=7505384491685965078
+    @e87 [text] "ARCHIVED QUEUE 02" offscreen actions=scrollIntoView bounds=45,1838,376x15 id=2523144421251432677
+    @e88 [button] "查看队列 · removed / archived-02 · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,1838,58x34 id=6990418939695922391
+    @e89 [text] "archived-03" offscreen actions=scrollIntoView bounds=33,1901,454x17 id=4135684773543922916
+    @e90 [text] "removed / archived-03 · removed" offscreen actions=scrollIntoView bounds=33,1924,454x14 id=17970009669094915413
+    @e91 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,1944,454x21 id=11864683951186067297
+    @e92 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,1971,454x21 id=3355012010092011349
+    @e93 [button] "打开队列会话 · removed / archived-03" disabled offscreen actions=scrollIntoView bounds=33,1998,86x34 id=10204129669868327044
+    @e94 [button] "暂停后续队列 · removed / archived-03" disabled offscreen actions=scrollIntoView bounds=127,1998,114x34 id=9657871958705646207
+    @e95 [text] "1" offscreen actions=scrollIntoView bounds=33,2038,4x14 id=8727910766003936404
+    @e96 [text] "ARCHIVED QUEUE 03" offscreen actions=scrollIntoView bounds=45,2038,376x15 id=11021739944319027198
+    @e97 [button] "查看队列 · removed / archived-03 · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,2038,58x34 id=8303267696747432229
+    @e98 [text] "archived-04" offscreen actions=scrollIntoView bounds=33,2101,454x17 id=17681367874535391581
+    @e99 [text] "removed / archived-04 · removed" offscreen actions=scrollIntoView bounds=33,2124,454x14 id=16951613152036324819
+    @e100 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,2144,454x21 id=9315995173534098130
+    @e101 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,2171,454x21 id=12030908056488016706
+    @e102 [button] "打开队列会话 · removed / archived-04" disabled offscreen actions=scrollIntoView bounds=33,2198,86x34 id=4912347809665137697
+    @e103 [button] "暂停后续队列 · removed / archived-04" disabled offscreen actions=scrollIntoView bounds=127,2198,114x34 id=1997473899562943250
+    @e104 [text] "1" offscreen actions=scrollIntoView bounds=33,2238,4x14 id=2003474173157476961
+    @e105 [text] "ARCHIVED QUEUE 04" offscreen actions=scrollIntoView bounds=45,2238,376x15 id=11986858740011808087
+    @e106 [button] "查看队列 · removed / archived-04 · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,2238,58x34 id=15588380958672302393
+    @e107 [text] "archived-05" offscreen actions=scrollIntoView bounds=33,2301,454x17 id=1013047773670951596
+    @e108 [text] "removed / archived-05 · removed" offscreen actions=scrollIntoView bounds=33,2324,454x14 id=11694625218031836495
+    @e109 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,2344,454x21 id=5124978942707098769
+    @e110 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,2371,454x21 id=16197486068505613344
+    @e111 [button] "打开队列会话 · removed / archived-05" disabled offscreen actions=scrollIntoView bounds=33,2398,86x34 id=9115535539569217399
+    @e112 [button] "暂停后续队列 · removed / archived-05" disabled offscreen actions=scrollIntoView bounds=127,2398,114x34 id=16618815056599173244
+    @e113 [text] "1" offscreen actions=scrollIntoView bounds=33,2438,4x14 id=563822129331256976
+    @e114 [text] "ARCHIVED QUEUE 05" offscreen actions=scrollIntoView bounds=45,2438,376x15 id=9401860584415423338
+    @e115 [button] "查看队列 · removed / archived-05 · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,2438,58x34 id=14003100103120981644
+    @e116 [text] "archived-06" offscreen actions=scrollIntoView bounds=33,2501,454x17 id=10302830418384644580
+    @e117 [text] "removed / archived-06 · removed" offscreen actions=scrollIntoView bounds=33,2524,454x14 id=8857573571679239951
+    @e118 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,2544,454x21 id=7690164082243940961
+    @e119 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,2571,454x21 id=13546914762669584477
+    @e120 [button] "打开队列会话 · removed / archived-06" disabled offscreen actions=scrollIntoView bounds=33,2598,86x34 id=7670331332947845152
+    @e121 [button] "暂停后续队列 · removed / archived-06" disabled offscreen actions=scrollIntoView bounds=127,2598,114x34 id=535993275824847067
+    @e122 [text] "1" offscreen actions=scrollIntoView bounds=33,2638,4x14 id=5372681804200014141
+    @e123 [text] "ARCHIVED QUEUE 06" offscreen actions=scrollIntoView bounds=45,2638,376x15 id=11600242360402051739
+    @e124 [button] "查看队列 · removed / archived-06 · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,2638,58x34 id=4347846871573650256
+    @e125 [text] "archived-07" offscreen actions=scrollIntoView bounds=33,2701,454x17 id=14432901903895987312
+    @e126 [text] "removed / archived-07 · removed" offscreen actions=scrollIntoView bounds=33,2724,454x14 id=6190405879301625846
+    @e127 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,2744,454x21 id=16130153153950374927
+    @e128 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,2771,454x21 id=12335028604905067523
+    @e129 [button] "打开队列会话 · removed / archived-07" disabled offscreen actions=scrollIntoView bounds=33,2798,86x34 id=9406114257289028179
+    @e130 [button] "暂停后续队列 · removed / archived-07" disabled offscreen actions=scrollIntoView bounds=127,2798,114x34 id=7802875816593666665
+    @e131 [text] "1" offscreen actions=scrollIntoView bounds=33,2838,4x14 id=17645056822819592084
+    @e132 [text] "ARCHIVED QUEUE 07" offscreen actions=scrollIntoView bounds=45,2838,376x15 id=15919640349280324538
+    @e133 [button] "查看队列 · removed / archived-07 · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,2838,58x34 id=5754191351624404333
+    @e134 [text] "archived-08" offscreen actions=scrollIntoView bounds=33,2901,454x17 id=4477440518049651904
+    @e135 [text] "removed / archived-08 · removed" offscreen actions=scrollIntoView bounds=33,2924,454x14 id=3738258921519106399
+    @e136 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,2944,454x21 id=10196751755737785218
+    @e137 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,2971,454x21 id=553120059044872616
+    @e138 [button] "打开队列会话 · removed / archived-08" disabled offscreen actions=scrollIntoView bounds=33,2998,86x34 id=6675108282827357228
+    @e139 [button] "暂停后续队列 · removed / archived-08" disabled offscreen actions=scrollIntoView bounds=127,2998,114x34 id=9788999908459289476
+    @e140 [text] "1" offscreen actions=scrollIntoView bounds=33,3038,4x14 id=800235494731689003
+    @e141 [text] "ARCHIVED QUEUE 08" offscreen actions=scrollIntoView bounds=45,3038,376x15 id=16684241092780866765
+    @e142 [button] "查看队列 · removed / archived-08 · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,3038,58x34 id=9875005664684072032
+    @e143 [text] "archived-09" offscreen actions=scrollIntoView bounds=33,3101,454x17 id=5253819074755452581
+    @e144 [text] "removed / archived-09 · removed" offscreen actions=scrollIntoView bounds=33,3124,454x14 id=3719033824316464965
+    @e145 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,3144,454x21 id=4907242507996223194
+    @e146 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,3171,454x21 id=11228059956836094124
+    @e147 [button] "打开队列会话 · removed / archived-09" disabled offscreen actions=scrollIntoView bounds=33,3198,86x34 id=4921849298239386217
+    @e148 [button] "暂停后续队列 · removed / archived-09" disabled offscreen actions=scrollIntoView bounds=127,3198,114x34 id=15064878588893736668
+    @e149 [text] "1" offscreen actions=scrollIntoView bounds=33,3238,4x14 id=5409530134131905062
+    @e150 [text] "ARCHIVED QUEUE 09" offscreen actions=scrollIntoView bounds=45,3238,376x15 id=8418567713811377935
+    @e151 [button] "查看队列 · removed / archived-09 · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,3238,58x34 id=9287655505742392280
+    @e152 [text] "archived-10" offscreen actions=scrollIntoView bounds=33,3301,454x17 id=8210833388093762785
+    @e153 [text] "removed / archived-10 · removed" offscreen actions=scrollIntoView bounds=33,3324,454x14 id=4451603607113770266
+    @e154 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,3344,454x21 id=9609424786713419697
+    @e155 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,3371,454x21 id=11373120227267820000
+    @e156 [button] "打开队列会话 · removed / archived-10" disabled offscreen actions=scrollIntoView bounds=33,3398,86x34 id=11602536882065378789
+    @e157 [button] "暂停后续队列 · removed / archived-10" disabled offscreen actions=scrollIntoView bounds=127,3398,114x34 id=13247803068065124806
+    @e158 [text] "1" offscreen actions=scrollIntoView bounds=33,3438,4x14 id=15509140900003392177
+    @e159 [text] "ARCHIVED QUEUE 10" offscreen actions=scrollIntoView bounds=45,3438,376x15 id=16234949737011066448
+    @e160 [button] "查看队列 · removed / archived-10 · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,3438,58x34 id=15853011806078804448
+    @e161 [text] "archived-11" offscreen actions=scrollIntoView bounds=33,3501,454x17 id=7127806046638505389
+    @e162 [text] "removed / archived-11 · removed" offscreen actions=scrollIntoView bounds=33,3524,454x14 id=12446805973424479431
+    @e163 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,3544,454x21 id=10723076355573769931
+    @e164 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,3571,454x21 id=7030065038313369248
+    @e165 [button] "打开队列会话 · removed / archived-11" disabled offscreen actions=scrollIntoView bounds=33,3598,86x34 id=7044658794140069456
+    @e166 [button] "暂停后续队列 · removed / archived-11" disabled offscreen actions=scrollIntoView bounds=127,3598,114x34 id=9323035929129432784
+    @e167 [text] "1" offscreen actions=scrollIntoView bounds=33,3638,4x14 id=5700622839615143993
+    @e168 [text] "ARCHIVED QUEUE 11" offscreen actions=scrollIntoView bounds=45,3638,376x15 id=12519547321743607596
+    @e169 [button] "查看队列 · removed / archived-11 · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,3638,58x34 id=9315642976170937880
+    @e170 [text] "archived-12" offscreen actions=scrollIntoView bounds=33,3701,454x17 id=6224839908306573379
+    @e171 [text] "removed / archived-12 · removed" offscreen actions=scrollIntoView bounds=33,3724,454x14 id=4129044119619704423
+    @e172 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,3744,454x21 id=18065646760243114614
+    @e173 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,3771,454x21 id=14760847042189792647
+    @e174 [button] "打开队列会话 · removed / archived-12" disabled offscreen actions=scrollIntoView bounds=33,3798,86x34 id=2304003734036391378
+    @e175 [button] "暂停后续队列 · removed / archived-12" disabled offscreen actions=scrollIntoView bounds=127,3798,114x34 id=11788696033486788875
+    @e176 [text] "1" offscreen actions=scrollIntoView bounds=33,3838,4x14 id=18106152424977765989
+    @e177 [text] "ARCHIVED QUEUE 12" offscreen actions=scrollIntoView bounds=45,3838,376x15 id=3252701807969717506
+    @e178 [button] "查看队列 · removed / archived-12 · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,3838,58x34 id=8778804716971214848
+    @e179 [text] "archived-13" offscreen actions=scrollIntoView bounds=33,3901,454x17 id=16998211725653681717
+    @e180 [text] "removed / archived-13 · removed" offscreen actions=scrollIntoView bounds=33,3924,454x14 id=1483404358899256107
+    @e181 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,3944,454x21 id=7016906290447623811
+    @e182 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,3971,454x21 id=2925481710240535037
+    @e183 [button] "打开队列会话 · removed / archived-13" disabled offscreen actions=scrollIntoView bounds=33,3998,86x34 id=16320514649390959985
+    @e184 [button] "暂停后续队列 · removed / archived-13" disabled offscreen actions=scrollIntoView bounds=127,3998,114x34 id=8765472786173801715
+    @e185 [text] "1" offscreen actions=scrollIntoView bounds=33,4038,4x14 id=12077199045631392730
+    @e186 [text] "ARCHIVED QUEUE 13" offscreen actions=scrollIntoView bounds=45,4038,376x15 id=5904448675734991911
+    @e187 [button] "查看队列 · removed / archived-13 · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,4038,58x34 id=9430549177101291819
+    @e188 [text] "archived-14" offscreen actions=scrollIntoView bounds=33,4101,454x17 id=1808952892151303291
+    @e189 [text] "removed / archived-14 · removed" offscreen actions=scrollIntoView bounds=33,4124,454x14 id=17241267247141696343
+    @e190 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,4144,454x21 id=5507930377606744973
+    @e191 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,4171,454x21 id=3465984554825486288
+    @e192 [button] "打开队列会话 · removed / archived-14" disabled offscreen actions=scrollIntoView bounds=33,4198,86x34 id=1530497637166566926
+    @e193 [button] "暂停后续队列 · removed / archived-14" disabled offscreen actions=scrollIntoView bounds=127,4198,114x34 id=14247091757473524720
+    @e194 [text] "1" offscreen actions=scrollIntoView bounds=33,4238,4x14 id=11091396341360105708
+    @e195 [text] "ARCHIVED QUEUE 14" offscreen actions=scrollIntoView bounds=45,4238,376x15 id=18328983245295896392
+    @e196 [button] "查看队列 · removed / archived-14 · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,4238,58x34 id=7539556127068572574
+    @e197 [text] "archived-15" offscreen actions=scrollIntoView bounds=33,4301,454x17 id=12470745251134171900
+    @e198 [text] "removed / archived-15 · removed" offscreen actions=scrollIntoView bounds=33,4324,454x14 id=2537826964474087732
+    @e199 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,4344,454x21 id=4347394484758607691
+    @e200 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,4371,454x21 id=12656403248384968519
+    @e201 [button] "打开队列会话 · removed / archived-15" disabled offscreen actions=scrollIntoView bounds=33,4398,86x34 id=12710571190835050217
+    @e202 [button] "暂停后续队列 · removed / archived-15" disabled offscreen actions=scrollIntoView bounds=127,4398,114x34 id=12262533317576157564
+    @e203 [text] "1" offscreen actions=scrollIntoView bounds=33,4438,4x14 id=2539198287184280219
+    @e204 [text] "ARCHIVED QUEUE 15" offscreen actions=scrollIntoView bounds=45,4438,376x15 id=1155565194016110667
+    @e205 [button] "查看队列 · removed / archived-15 · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,4438,58x34 id=3686055821424375791
+    @e206 [text] "archived-16" offscreen actions=scrollIntoView bounds=33,4501,454x17 id=8288212263189927242
+    @e207 [text] "removed / archived-16 · removed" offscreen actions=scrollIntoView bounds=33,4524,454x14 id=7156191719482505189
+    @e208 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,4544,454x21 id=8914410811010080855
+    @e209 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,4571,454x21 id=6558120882111160641
+    @e210 [button] "打开队列会话 · removed / archived-16" disabled offscreen actions=scrollIntoView bounds=33,4598,86x34 id=11031530740747518394
+    @e211 [button] "暂停后续队列 · removed / archived-16" disabled offscreen actions=scrollIntoView bounds=127,4598,114x34 id=4590048766009893448
+    @e212 [text] "1" offscreen actions=scrollIntoView bounds=33,4638,4x14 id=5546072515003393762
+    @e213 [text] "ARCHIVED QUEUE 16" offscreen actions=scrollIntoView bounds=45,4638,376x15 id=268803147472582716
+    @e214 [button] "查看队列 · removed / archived-16 · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,4638,58x34 id=8122135825600352691
+    @e215 [text] "archived-17" offscreen actions=scrollIntoView bounds=33,4701,454x17 id=6534847018557122837
+    @e216 [text] "removed / archived-17 · removed" offscreen actions=scrollIntoView bounds=33,4724,454x14 id=7464145788671143535
+    @e217 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,4744,454x21 id=16288070121004207135
+    @e218 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,4771,454x21 id=14895898430976927119
+    @e219 [button] "打开队列会话 · removed / archived-17" disabled offscreen actions=scrollIntoView bounds=33,4798,86x34 id=16273098759568499779
+    @e220 [button] "暂停后续队列 · removed / archived-17" disabled offscreen actions=scrollIntoView bounds=127,4798,114x34 id=11884137892141208257
+    @e221 [text] "1" offscreen actions=scrollIntoView bounds=33,4838,4x14 id=5256242130268662186
+    @e222 [text] "ARCHIVED QUEUE 17" offscreen actions=scrollIntoView bounds=45,4838,376x15 id=14244008327406916603
+    @e223 [button] "查看队列 · removed / archived-17 · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,4838,58x34 id=13849317344695513092
+    @e224 [text] "old-session" offscreen actions=scrollIntoView bounds=33,4901,454x17 id=14193096390366868659
+    @e225 [text] "removed / old-session · removed" offscreen actions=scrollIntoView bounds=33,4924,454x14 id=2493614537841373526
+    @e226 [text] "队列已暂停，可在确认后恢复。" offscreen actions=scrollIntoView bounds=33,4944,454x21 id=7635527098160425838
+    @e227 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" offscreen actions=scrollIntoView bounds=33,4971,454x21 id=17591740807054782436
+    @e228 [button] "打开队列会话 · removed / old-session" disabled offscreen actions=scrollIntoView bounds=33,4998,86x34 id=5990826489289773593
+    @e229 [button] "暂停后续队列 · removed / old-session" disabled offscreen actions=scrollIntoView bounds=127,4998,114x34 id=11596663284881588852
+    @e230 [text] "1" offscreen actions=scrollIntoView bounds=33,5038,4x14 id=9686616769154820689
+    @e231 [text] "ORPHAN QUEUED MESSAGE Line 01: retained local message, not a runtime response. Line 02: retained local message, not a runtime response. Line 03: retained local message, not a runti…" offscreen actions=scrollIntoView bounds=45,5038,376x30 id=17684928636099685646
+    @e232 [button] "查看队列 · removed / old-session · 第 1 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,5038,58x34 id=685825246769188880
+    @e233 [text] "2" offscreen actions=scrollIntoView bounds=33,5078,7x14 id=15178696218030590102
+    @e234 [text] "ORPHAN SECOND" offscreen actions=scrollIntoView bounds=48,5078,373x15 id=14657944984634524349
+    @e235 [button] "查看队列 · removed / old-session · 第 2 条消息" offscreen actions=press,focus,scrollIntoView bounds=429,5078,58x34 id=4355711747338372951

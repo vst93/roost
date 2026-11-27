@@ -1,0 +1,19 @@
+@e89 [dialog] "Local queues" bounds=16,16,488x428 id=17147749161276578543
+  @e90 [text] "Local queues · 1 conversations · 2 messages" bounds=33,39.5,382x19 id=9698739098728853814
+  @e91 [button] "Done" actions=press,focus bounds=423,33,64x32 id=2577946336831123291
+  @e328 [textField] "Find queues by text, source or session" value="ORPHAN" placeholder="Find queues by text, source or session" key=queue-filter focused selection=6,6 actions=focus,setValue bounds=33,75,454x32 id=13595606577726376817
+  @e329 [text] "Viewing does not pause active queues. To take a message back or resume delivery, open its original conversation and check the runtime first." bounds=33,117,454x28 id=9114424802704503400
+  @e343 [text] "Could not save the pause. Queue state is unchanged." bounds=33,155,454x14 id=6120519287049593756
+  @e330 [scroll] key=local-queues bounds=33,179,454x248 id=7261585152171709338
+    @e331 [text] "old-session" actions=scrollIntoView bounds=33,185,454x17 id=8505861399317853588
+    @e332 [text] "removed / old-session · removed" actions=scrollIntoView bounds=33,208,454x14 id=10921136753399240070
+    @e333 [text] "Waiting for this source to reconnect." actions=scrollIntoView bounds=33,228,454x14 id=18403987773859309937
+    @e334 [text] "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created." actions=scrollIntoView bounds=33,248,454x28 id=559320985136924146
+    @e335 [button] "Open queued conversation · removed / old-session" disabled actions=scrollIntoView bounds=33,282,150x32 id=2860261985527176908
+    @e336 [button] "Pause remaining queue · removed / old-session" actions=press,focus,scrollIntoView bounds=191,282,137x32 id=6319704665382551507
+    @e337 [text] "1" actions=scrollIntoView bounds=33,320,4x14 id=18348478372034107484
+    @e338 [text] "ORPHAN QUEUED MESSAGE Line 01: retained local message, not a runtime response. Line 02: retained local message, not a runtime response. Line 03: retained local message, not a runti…" actions=scrollIntoView bounds=45,320,373x30 id=8921333897488773450
+    @e339 [button] "View queue · removed / old-session · message 1" actions=press,focus,scrollIntoView bounds=426,320,61x32 id=5400987363111958917
+    @e340 [text] "2" actions=scrollIntoView bounds=33,358,7x14 id=3411144566420535106
+    @e341 [text] "ORPHAN SECOND" actions=scrollIntoView bounds=48,358,370x15 id=1296406611890164763
+    @e342 [button] "View queue · removed / old-session · message 2" actions=press,focus,scrollIntoView bounds=426,358,61x32 id=14682958360169422169

@@ -1,0 +1,18 @@
+@e680 [dialog] "Local queues" bounds=16,16,488x428 id=17147749161276578543
+  @e681 [text] "Local queues · 1 conversations · 2 messages" bounds=33,39.5,382x19 id=9698739098728853814
+  @e682 [button] "Done" actions=press,focus bounds=423,33,64x32 id=2577946336831123291
+  @e683 [textField] "Find queues by text, source or session" value="H FIRST" placeholder="Find queues by text, source or session" key=queue-filter focused selection=7,7 actions=focus,setValue bounds=33,75,454x32 id=13595606577726376817
+  @e684 [text] "Viewing does not pause active queues. To take a message back or resume delivery, open its original conversation and check the runtime first." bounds=33,117,454x28 id=9114424802704503400
+  @e899 [text] "The current editor could not be saved. Keep or copy it before opening another conversation." bounds=33,155,454x28 id=6120519287049593756
+  @e685 [scroll] key=local-queues bounds=33,193,454x234 id=7261585152171709338
+    @e698 [text] "Needle research" actions=scrollIntoView bounds=33,199,454x17 id=7069764197667250775
+    @e699 [text] "H / h-one · Same source" actions=scrollIntoView bounds=33,222,454x14 id=2124569589832364116
+    @e700 [text] "Queue paused. Resume only when you are ready." actions=scrollIntoView bounds=33,242,454x14 id=1804455662449394626
+    @e701 [button] "Open queued conversation · H / h-one" actions=press,focus,scrollIntoView bounds=33,262,150x32 id=13161082861466918105
+    @e702 [button] "Pause remaining queue · H / h-one" disabled actions=scrollIntoView bounds=191,262,137x32 id=190748950202725812
+    @e703 [text] "1" actions=scrollIntoView bounds=33,300,4x14 id=181633162590795306
+    @e704 [text] "H FIRST" actions=scrollIntoView bounds=45,300,373x15 id=9272489314435517475
+    @e705 [button] "View queue · H / h-one · message 1" actions=press,focus,scrollIntoView bounds=426,300,61x32 id=13264335234154201733
+    @e706 [text] "2" actions=scrollIntoView bounds=33,338,7x14 id=16235567998652665001
+    @e707 [text] "H SECOND" actions=scrollIntoView bounds=48,338,370x15 id=14901933716800043512
+    @e708 [button] "View queue · H / h-one · message 2" actions=press,focus,scrollIntoView bounds=426,338,61x32 id=14010173495246946721

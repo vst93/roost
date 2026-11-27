@@ -1,0 +1,11 @@
+@e89 [dialog] "Queued message" bounds=16,16,488x428 id=17147749161276578543
+  @e90 [text] "Queued message 2" bounds=33,40,416x18 id=9698739098728853814
+  @e91 [button] "Dismiss" focused actions=press,focus bounds=457,33,30x32 id=2577946336831123291
+  @e551 [text] "H / h-two · Same source" bounds=33,75,454x14 id=8708228189982730952
+  @e552 [scroll] key=queue-detail-body bounds=33,99,454x169 id=6479110276644507837
+    @e553 [text] "SAME UNKNOWN" actions=scrollIntoView bounds=33,99,454x19.5 id=1063268431365328534
+  @e343 [text] "Local save failed; this action was not saved." bounds=33,278,454x14 id=6120519287049593756
+  @e556 [text] "Copy or remove this local item only. Removing it cannot retract a request already received by the runtime." bounds=33,302,454x28 id=10586029490985419441
+  @e559 [text] "Remove only this local queued message? Your draft stays unchanged. This cannot undo delivery to the runtime. Removing the first message pauses those behind it." bounds=33,340,454x45 id=8252620976055665456
+  @e560 [button] "Cancel" actions=press,focus bounds=33,395,76x32 id=12522591741994471986
+  @e561 [button] "Remove from queue" actions=press,focus bounds=117,395,159x32 id=8554669697668220383

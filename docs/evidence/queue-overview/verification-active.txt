@@ -1,0 +1,1 @@
+PASS previous rejected request not resent after restart; second explicit controlled prompt paused DURING request with queueSending+Paused+Wait durable; UI says sending and forbids removal; completion leaves same displayed item permanently stale. Exactly 2 user-triggered isolated prompt attempts total, no fallback/retry.

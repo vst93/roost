@@ -73,6 +73,7 @@ func (a *App) localDrafts(query string) []localDraft {
 	return out
 }
 func (a *App) openDrafts() {
+	a.closeQueues()
 	a.closePalette()
 	a.closeNewChat()
 	a.groupManager = nil
@@ -152,7 +153,7 @@ func (a *App) openDraftConversation(d *draftSnapshot) {
 		a.composerFocus = true
 	}
 }
-func draftLabel(k core.SessionKey) string { return string(k.Source) + " / " + k.ID }
+func localSessionLabel(k core.SessionKey) string { return string(k.Source) + " / " + k.ID }
 func (a *App) draftsView(c *ui.Context) {
 	d := a.drafts
 	if d == nil {
@@ -208,7 +209,7 @@ func (a *App) draftsView(c *ui.Context) {
 						for _, draft := range items {
 							ui.Column(c.Key(draft.key)).Padding(8, 0).Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
 								ui.Text(c, draft.title).FontSize(13).TextColor(a.pal.Text).MaxLines(1)
-								ui.Text(c, draftLabel(draft.key)+" · "+a.sourceName(draft.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
+								ui.Text(c, localSessionLabel(draft.key)+" · "+a.sourceName(draft.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
 								status := S("drafts.saved")
 								if !draft.listed {
 									status = S("drafts.unlisted")
@@ -222,7 +223,7 @@ func (a *App) draftsView(c *ui.Context) {
 									text = S("drafts.whitespace")
 								}
 								ui.Text(c, text).FontSize(12).TextColor(a.pal.Text2).MaxLines(2)
-								if ui.Button(c, S("drafts.view")).Label(fmt.Sprintf(S("drafts.viewLabel"), draftLabel(draft.key))).Clicked() {
+								if ui.Button(c, S("drafts.view")).Label(fmt.Sprintf(S("drafts.viewLabel"), localSessionLabel(draft.key))).Clicked() {
 									a.inspectDraft(draft)
 								}
 							})
@@ -243,7 +244,7 @@ func (a *App) draftsView(c *ui.Context) {
 func (a *App) draftDetailView(c *ui.Context, d *draftSnapshot) {
 	current := a.draftCurrent(d)
 	ui.Text(c, d.draft.title).FontSize(13).TextColor(a.pal.Text).MaxLines(1)
-	ui.Text(c, draftLabel(d.draft.key)+" · "+a.sourceName(d.draft.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
+	ui.Text(c, localSessionLabel(d.draft.key)+" · "+a.sourceName(d.draft.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
 	if !d.draft.saved {
 		ui.Text(c, S("drafts.memory")).FontSize(11).TextColor(a.pal.Blocked)
 	}

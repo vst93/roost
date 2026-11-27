@@ -1,0 +1,197 @@
+package app
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
+	"github.com/vst93/roost/internal/view"
+)
+
+type queueOverview struct{ query, notice string }
+type localQueue struct {
+	key    core.SessionKey
+	title  string
+	listed bool
+	state  store.SessionLocal
+}
+
+func (a *App) localQueues(query string) []localQueue {
+	query = strings.ToLower(strings.TrimSpace(query))
+	var out []localQueue
+	for k, st := range a.local.All() {
+		if len(st.Queue) == 0 {
+			continue
+		}
+		q := localQueue{key: k, title: k.ID, state: st}
+		if s, ok := a.client.Session(k); ok {
+			q.title = view.Title(s)
+			q.listed = true
+		}
+		hay := q.title + " " + string(k.Source) + " " + k.ID + " " + a.sourceName(k.Source) + " " + strings.Join(st.Queue, "\n")
+		if query != "" && !strings.Contains(strings.ToLower(hay), query) {
+			continue
+		}
+		out = append(out, q)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].key.Source != out[j].key.Source {
+			return out[i].key.Source < out[j].key.Source
+		}
+		return out[i].key.ID < out[j].key.ID
+	})
+	return out
+}
+func (a *App) openQueues() {
+	a.closePalette()
+	a.closeNewChat()
+	a.groupManager = nil
+	a.bookmarkPanel = nil
+	a.drafts = nil
+	a.queueDetail = nil
+	a.queues = &queueOverview{}
+	a.refresh()
+}
+func (a *App) closeQueues() {
+	if a.queues == nil && (a.queueDetail == nil || a.queueDetail.overview == nil) {
+		return
+	}
+	if a.queueDetail != nil && a.queueDetail.overview != nil {
+		a.queueDetail = nil
+	}
+	a.queues = nil
+	a.refresh()
+}
+func (a *App) inspectOverviewQueue(p *queueOverview, k core.SessionKey, index int, expected []string) {
+	if a.queues != p || index < 0 || index >= len(expected) {
+		return
+	}
+	d := &queueDetailState{key: k, index: index, text: expected[index], queue: append([]string(nil), expected...), overview: p, stale: a.draining[k]}
+	a.queueDetail = d
+	a.queueDetailCurrent(d)
+	a.refresh()
+}
+func (a *App) pauseOverviewQueue(p *queueOverview, k core.SessionKey) {
+	if a.queues != p {
+		return
+	}
+	if err := a.local.Update(k, func(s *store.SessionLocal) {
+		if len(s.Queue) > 0 {
+			s.QueuePaused = true
+		}
+	}); err != nil {
+		p.notice = "queues.saveFailed"
+	} else {
+		p.notice = "queues.paused"
+	}
+	a.refresh()
+}
+func (a *App) openQueueConversation(p *queueOverview, k core.SessionKey) {
+	if a.queues != p {
+		return
+	}
+	if _, ok := a.client.Session(k); !ok {
+		p.notice = "queues.unlisted"
+		return
+	}
+	if !a.persistDraft() {
+		p.notice = "drafts.switchFailed"
+		return
+	}
+	a.open(k)
+	if a.hasSel && a.selected == k {
+		a.screen = ScreenChat
+		if a.term != nil && a.term.original {
+			a.closeTerminal()
+		}
+		a.termOpen = false
+		a.queueExpanded = true
+		a.closeQueues()
+	}
+}
+func (a *App) queuesView(c *ui.Context) {
+	p := a.queues
+	if p == nil || a.queueDetail != nil {
+		return
+	}
+	w, h := c.Size()
+	ui.Overlay(c, func() {
+		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Modal().Background(ui.RGBA(0, 0, 0, .55))
+		back.Children(func() {
+			ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(16).Gap(10).
+				Radius(12).Background(a.pal.Elevated).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("queues.title")).Children(func() {
+				items := a.localQueues(p.query)
+				count := 0
+				for _, q := range items {
+					count += len(q.state.Queue)
+				}
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					title := fmt.Sprintf(S("queues.count"), len(items), count)
+					if a.local.Err() != nil {
+						title = S("queues.title")
+					}
+					ui.Text(c, title).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
+					if ui.Button(c, S("settings.done")).Clicked() {
+						a.closeQueues()
+					}
+				})
+				if a.local.Err() != nil {
+					ui.Text(c, S("queues.unreadable")).FontSize(12).TextColor(a.pal.Blocked)
+					if ui.Button(c, S("local.review")).Clicked() {
+						a.openLocalRecovery()
+					}
+					return
+				}
+				ui.TextInput(c.Key("queue-filter"), &p.query).Label(S("queues.filter")).Placeholder(S("queues.filter")).AutoFocus().FillWidth()
+				ui.Text(c, S("queues.hint")).FontSize(11).TextColor(a.pal.Text3)
+				if p.notice != "" {
+					color := a.pal.Text2
+					if p.notice == "queues.saveFailed" || p.notice == "drafts.switchFailed" {
+						color = a.pal.Blocked
+					}
+					ui.Text(c, S(p.notice)).FontSize(11).TextColor(color)
+				}
+				ui.Scroll(c.Key("local-queues")).Grow(1).FillWidth().Children(func() {
+					ui.Column(c).Gap(12).FillWidth().Children(func() {
+						if len(items) == 0 {
+							ui.Text(c, S("queues.empty")).FontSize(12).TextColor(a.pal.Text3)
+						}
+						for _, q := range items {
+							ui.Column(c.Key(q.key)).Gap(6).Padding(6, 0, 10, 0).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+								ui.Text(c, q.title).FontSize(13).Bold().TextColor(a.pal.Text).MaxLines(1)
+								ui.Text(c, string(q.key.Source)+" / "+q.key.ID+" · "+a.sourceName(q.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
+								ui.Text(c, a.queueReason(q.key, q.state)).FontSize(11).TextColor(a.pal.Text2)
+								if !q.listed {
+									ui.Text(c, S("queues.unlisted")).FontSize(11).TextColor(a.pal.Text3)
+								}
+								ui.Row(c).Gap(8).Wrap().Children(func() {
+									if ui.Button(c, S("drafts.open")).Label(fmt.Sprintf(S("queues.openLabel"), localSessionLabel(q.key))).Disabled(!q.listed).Clicked() {
+										a.openQueueConversation(p, q.key)
+									}
+									if ui.Button(c, S("queues.pause")).Label(fmt.Sprintf(S("queues.pauseLabel"), localSessionLabel(q.key))).Disabled(q.state.QueuePaused).Clicked() {
+										a.pauseOverviewQueue(p, q.key)
+									}
+								})
+								for i, text := range q.state.Queue {
+									ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
+										ui.Text(c, fmt.Sprint(i+1)).FontSize(11).TextColor(a.pal.Text3)
+										ui.Text(c, oneLine(text, 180)).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(2)
+										if ui.Button(c, S("queue.view")).Label(fmt.Sprintf(S("queues.viewLabel"), localSessionLabel(q.key), i+1)).Clicked() {
+											a.inspectOverviewQueue(p, q.key, i, q.state.Queue)
+										}
+									})
+								}
+							})
+						}
+					})
+				})
+			})
+		})
+		if back.OverlayShortcut(0, ui.KeyEscape) {
+			a.closeQueues()
+		}
+	})
+}

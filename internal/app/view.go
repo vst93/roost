@@ -28,6 +28,7 @@ func (a *App) View(c *ui.Context) {
 		a.paletteView(c)
 		a.localRecoveryView(c)
 		a.draftsView(c)
+		a.queuesView(c)
 		return
 	}
 	// The layout is a function of the room the window has, read from the frame
@@ -45,6 +46,7 @@ func (a *App) View(c *ui.Context) {
 	a.bookmarksView(c)
 	a.localRecoveryView(c)
 	a.draftsView(c)
+	a.queuesView(c)
 }
 
 // narrowWidth is where the sidebar stops fitting beside the transcript.
@@ -537,7 +539,7 @@ func (a *App) sidebarFooter(c *ui.Context) {
 	ui.Column(c).Padding(8, 10, 10, 10).Gap(2).Children(func() {
 		ui.Box(c).Height(1).Background(a.pal.Hairline).Margin(0, 0, 6, 0)
 		row := func(label string, fn func()) {
-			e := ui.Row(c).Padding(6, 8).Radius(6).Gap(8).AlignItems(ui.Center).Focusable().Role(ui.RoleButton).Label(label)
+			e := ui.Row(c).Grow(1).Padding(6, 8).Radius(6).Gap(8).AlignItems(ui.Center).Focusable().Role(ui.RoleButton).Label(label)
 			if e.Hovered() {
 				e.Background(a.pal.Hover)
 			}
@@ -548,8 +550,11 @@ func (a *App) sidebarFooter(c *ui.Context) {
 				fn()
 			}
 		}
-		row("⚙  "+S("header.settings"), func() {
-			a.openSettings()
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			row("⚙  "+S("header.settings"), a.openSettings)
+			if ui.Button(c, S("queues.short")).Label(S("queues.title")).FontSize(12).Clicked() {
+				a.openQueues()
+			}
 		})
 		a.connectionLine(c)
 		a.demoNotice(c)

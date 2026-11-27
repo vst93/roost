@@ -1,0 +1,9 @@
+{
+  "queue": [
+    "SECOND EXPLICIT ISOLATED REQUEST"
+  ],
+  "queueSending": true,
+  "queuePaused": true,
+  "queueWait": true,
+  "follow": true
+}

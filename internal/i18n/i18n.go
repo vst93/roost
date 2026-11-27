@@ -84,6 +84,24 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"queues.copyFailed": "Could not copy the queued message. Select its text and copy manually.",
+	"queues.title": "Local queues",
+	"queues.short": "Queues",
+	"queues.count": "Local queues · %d conversations · %d messages",
+	"queues.filter": "Find queues by text, source or session",
+	"queues.hint": "Viewing does not pause active queues. To take a message back or resume delivery, open its original conversation and check the runtime first.",
+	"queues.unlisted": "This source/session is not currently listed. Local messages are retained; no replacement conversation will be created.",
+	"queues.empty": "No matching queued messages. Drafts are separate.",
+	"queues.unreadable": "Local queue data could not be read. This does not mean the queues are empty. Review local data to repair or restore your own file.",
+	"queues.pause": "Pause remaining",
+	"queues.pauseLabel": "Pause remaining queue · %s",
+	"queues.openLabel": "Open queued conversation · %s",
+	"queues.viewLabel": "View queue · %s · message %d",
+	"queues.saveFailed": "Could not save the pause. Queue state is unchanged.",
+	"queues.paused": "Remaining messages paused. This does not cancel a request that has already started.",
+	"queues.detailHint": "Copy or remove this local item only. Removing it cannot retract a request already received by the runtime.",
+	"queues.copied": "Full displayed queued message copied.",
+
 	"drafts.currentOnly": "Current editor only",
 	"drafts.noMemory": "No matching current editor text to show.",
 	"drafts.title": "Local drafts",
@@ -586,6 +604,24 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"queues.copyFailed": "无法复制排队消息，可选中正文手动复制。",
+	"queues.title": "本地队列",
+	"queues.short": "队列",
+	"queues.count": "本地队列 · %d 个会话 · %d 条消息",
+	"queues.filter": "按内容、来源或会话查找队列",
+	"queues.hint": "查看不会暂停正在投递的队列。取回消息或恢复投递，请打开原会话并先核对运行时。",
+	"queues.unlisted": "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。",
+	"queues.empty": "没有匹配的排队消息。草稿另行保留。",
+	"queues.unreadable": "无法读取本地队列数据，不代表队列为空。请检查本地数据，修复或还原自己的文件。",
+	"queues.pause": "暂停后续投递",
+	"queues.pauseLabel": "暂停后续队列 · %s",
+	"queues.openLabel": "打开队列会话 · %s",
+	"queues.viewLabel": "查看队列 · %s · 第 %d 条消息",
+	"queues.saveFailed": "暂停状态未能保存，队列状态没有改变。",
+	"queues.paused": "后续消息已暂停，但不会取消已经开始的请求。",
+	"queues.detailHint": "仅复制或移除此本地条目。移除无法撤回运行时已经收到的请求。",
+	"queues.copied": "已复制完整显示的排队消息。",
+
 	"drafts.currentOnly": "仅显示当前编辑内容",
 	"drafts.noMemory": "没有可显示的匹配编辑内容。",
 	"drafts.title": "本地草稿",

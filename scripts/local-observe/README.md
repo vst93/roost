@@ -123,3 +123,10 @@ unavailable/disabled/removed source drafts, exact long-text clipboard, guarded
 open/remove, unsaved editor and unreadable-store recovery. Focused checks:
 `go test ./internal/app -run '^TestDraft'` (alongside touched composer/local tests).
 Fixture reads and WS-ticket setup are not proof of real-service compatibility.
+
+Queue overview: `docs/evidence/queue-overview/` covers cross-source retained
+messages, disabled/missing targets, pause/remove persistence and guarded detail.
+Focused checks: `go test ./internal/app -run '^TestQueueOverview'` plus touched
+Draft/Local/Composer checks. Two explicitly triggered rejected `agent.prompt`
+requests against the private TUI fixture exercise pause during in-flight sends;
+all other activity stays read-only/WS-ticket. Pausing is not cancellation.
