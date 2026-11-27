@@ -103,3 +103,11 @@ filters, failed atomic writes, restart and removal. Focused checks:
 Use isolated settings/local/groups files. To simulate a save failure, replace
 only a private fixture's groups.json with a directory and restore the fixture
 file afterward; never do this to the user's app data.
+
+Reading bookmarks: `search-state.json` accepts an optional `messages` array for
+controlled Hermes history snapshots (omit to retain the default 18 rows; `[]`
+returns empty history). Use this to remove a real ID while leaving identical
+text under another ID; bookmark navigation must refuse that substitute.
+`docs/evidence/reading-bookmarks/` records isolated ID/source separation,
+missing/slow/failed history, explicit retry, persistence and save failures.
+Focused checks: `go test ./internal/store ./internal/app -run '^TestBookmark'`.

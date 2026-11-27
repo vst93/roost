@@ -9,6 +9,7 @@ import (
 )
 
 func (a *App) openFind() {
+	a.bookmarkID = ""
 	if !a.hasSel {
 		return
 	}
@@ -165,6 +166,7 @@ type resultFind struct {
 }
 
 func (a *App) beginResultFind(k core.SessionKey, query, event string) {
+	a.bookmarkID = ""
 	a.closeFind()
 	a.searching = true
 	a.query = query

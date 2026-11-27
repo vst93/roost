@@ -27,6 +27,7 @@ func (a *App) cancelFormTest() {
 
 func (a *App) openSettings() {
 	a.groupManager = nil
+	a.bookmarkPanel = nil
 	a.cancelFormTest()
 	a.queueDetail = nil
 	a.screen = ScreenSettings
@@ -492,6 +493,7 @@ func (a *App) prepareReconnect() bool {
 
 func (a *App) replaceConnections() {
 	a.groupManager = nil
+	a.bookmarkPanel = nil
 	a.sourceRetrying = nil
 	a.findTarget = nil
 	a.queueDetail = nil

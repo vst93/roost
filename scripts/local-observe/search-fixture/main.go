@@ -18,9 +18,10 @@ import (
 )
 
 type state struct {
-	Status  map[string]int    `json:"status"`
-	DelayMS map[string]int    `json:"delay_ms"`
-	Errors  map[string]string `json:"errors"`
+	Messages []map[string]any  `json:"messages"`
+	Status   map[string]int    `json:"status"`
+	DelayMS  map[string]int    `json:"delay_ms"`
+	Errors   map[string]string `json:"errors"`
 }
 
 func main() {
@@ -122,6 +123,10 @@ func main() {
 			}
 			body = map[string]any{"results": hits}
 		case strings.HasSuffix(r.URL.Path, "/messages"):
+			if st.Messages != nil {
+				body = map[string]any{"messages": st.Messages}
+				break
+			}
 			rows := []any{}
 			for i := 1; i <= 18; i++ {
 				text := fmt.Sprintf("Message %d: history paragraph for continued reading.\nThis is a controlled local snapshot, not live agent output.", i)

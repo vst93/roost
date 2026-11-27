@@ -1,0 +1,9 @@
+@e376 [dialog] "Local reading bookmarks" bounds=330,100,580x620 id=17147749161276578543
+  @e377 [text] "Bookmarks · 0" bounds=347,123.5,474x19 id=9698739098728853814
+  @e378 [button] "Done" focused actions=press,focus bounds=829,117,64x32 id=2577946336831123291
+  @e379 [text] "Needle research · Same name" bounds=347,159,546x15 id=8708228189982730952
+  @e380 [text] "J / h-one" bounds=347,184,546x14 id=9114424802704503400
+  @e381 [text] "Saved on this device for this source and conversation. Excerpts are labels; navigation checks message IDs only." bounds=347,208,546x28 id=6120519287049593756
+  @e382 [button] "Refresh history only" actions=press,focus bounds=347,246,546x32 id=7023290712362410667
+  @e383 [scroll] key=bookmark-list bounds=347,288,546x415 id=1487996814367317614
+    @e384 [text] "No bookmarks here. Use ☆ beside a loaded history message." actions=scrollIntoView bounds=347,288,546x15 id=9618851172610158483

@@ -37,6 +37,9 @@ type App struct {
 	local     *store.Local
 	organization *store.Groups
 	groupManager *groupManagerState
+	bookmarks *store.Bookmarks
+	bookmarkPanel *bookmarkPanel
+	bookmarkID string
 	client    *client.Client
 	discovery discoveryState
 	settingsSection settingsSection
@@ -275,6 +278,7 @@ func (a *App) selectFirst() bool {
 // open switches to a session and reads its transcript.
 func (a *App) open(k core.SessionKey) {
 	a.groupManager = nil
+	a.bookmarkPanel = nil
 	if a.hasSel && a.selected == k {
 		return
 	}
@@ -285,6 +289,7 @@ func (a *App) open(k core.SessionKey) {
 	}
 	a.saveReading()
 	a.selected = k
+	a.bookmarkID = ""
 	a.hasSel = true
 	a.autoSelect = false
 	// Opening a session is reading it.
@@ -572,7 +577,7 @@ func (a *App) connected(k core.SessionKey) bool {
 // There is no separate failed-send retry path that can overwrite a draft.
 func (a *App) send() {
 	text := a.composer
-	if strings.TrimSpace(text) == "" || !a.hasSel || a.queueDetail != nil || a.groupManager != nil ||
+	if strings.TrimSpace(text) == "" || !a.hasSel || a.queueDetail != nil || a.groupManager != nil || a.bookmarkPanel != nil ||
 		a.palette.open || a.newChat.open || a.confirm.open || a.screen != ScreenChat {
 		return
 	}

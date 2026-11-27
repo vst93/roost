@@ -1,0 +1,18 @@
+@e1193 [dialog] "Local reading bookmarks" bounds=330,100,580x620 id=17147749161276578543
+  @e1194 [text] "Bookmarks · 2" bounds=347,123.5,474x19 id=9698739098728853814
+  @e1195 [button] "Done" focused actions=press,focus bounds=829,117,64x32 id=2577946336831123291
+  @e1196 [text] "Needle research · Same name" bounds=347,159,546x15 id=8708228189982730952
+  @e1197 [text] "H / h-one" bounds=347,184,546x14 id=9114424802704503400
+  @e1198 [text] "Saved on this device for this source and conversation. Excerpts are labels; navigation checks message IDs only." bounds=347,208,546x28 id=6120519287049593756
+  @e1209 [text] "History is not loaded for this conversation yet. Try again after loading; no automatic jump is pending." bounds=347,246,546x30 id=10586029490985419441
+  @e1211 [text] "Reading history… Choose Go again after it finishes." bounds=347,286,546x14 id=8252620976055665456
+  @e1212 [button] "Refresh history only" disabled bounds=347,310,546x32 id=352855112746191239
+  @e1200 [scroll] key=bookmark-list bounds=347,352,546x351 id=12555268474610032746
+    @e1201 [text] "Message · 4" actions=scrollIntoView bounds=347,360,546x14 id=12039887698941616324
+    @e1202 [text] "Message 4: history paragraph for continued reading. This is a controlled local snapshot, not live agent output. needle fallback textonly" actions=scrollIntoView bounds=347,380,546x30 id=9208969683037878655
+    @e1203 [button] "Go to bookmarked message 4" actions=press,focus,scrollIntoView bounds=347,416,126x32 id=2385221854197398334
+    @e1204 [button] "Remove bookmark 4" actions=press,focus,scrollIntoView bounds=481,416,148x32 id=13305135251897539822
+    @e1205 [text] "Message · 10" actions=scrollIntoView bounds=347,473,546x14 id=11340835795075552779
+    @e1206 [text] "Message 10: history paragraph for continued reading. This is a controlled local snapshot, not live agent output. needle fallback textonly" actions=scrollIntoView bounds=347,493,546x30 id=1545235746797327896
+    @e1207 [button] "Go to bookmarked message 10" actions=press,focus,scrollIntoView bounds=347,529,126x32 id=4629927865161455929
+    @e1208 [button] "Remove bookmark 10" actions=press,focus,scrollIntoView bounds=481,529,148x32 id=1453181614746733649

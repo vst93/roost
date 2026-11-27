@@ -40,6 +40,7 @@ func (a *App) View(c *ui.Context) {
 	a.newChatView(c)
 	a.queueDetailView(c)
 	a.groupManagerView(c)
+	a.bookmarksView(c)
 }
 
 // narrowWidth is where the sidebar stops fitting beside the transcript.
@@ -665,6 +666,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 								a.openTerminal()
 							}
 						}
+						if ui.Button(c, "☆").Label(S("bookmarks.title")).Width(34).Clicked() { a.openBookmarks() }
 						if ui.Button(c, "#").Label(S("groups.manageLabel")).Width(34).Clicked() {
 							a.openGroupManager(s.Key())
 						}
@@ -745,6 +747,14 @@ func (a *App) transcriptView(c *ui.Context) {
 		if a.searching {
 			a.searchBar(c)
 		}
+		if a.bookmarkID != "" {
+			ui.Row(c).Padding(6,18).Gap(8).Children(func() {
+				label := fmt.Sprintf(S("bookmarks.located"), a.bookmarkID)
+				if bookmarkIndex(a.transcript,a.bookmarkID)<0 { label=S("bookmarks.missing") }
+				ui.Text(c,label).FontSize(11).TextColor(a.pal.Text2).Grow(1)
+				if ui.Button(c,"✕").Label(S("bookmarks.dismiss")).Width(28).Clicked() { a.bookmarkID="" }
+			})
+		}
 		if a.loading && !hasPreview {
 			a.statePane(c, stateSpec{
 				spinner: true,
@@ -802,6 +812,9 @@ func (a *App) transcriptView(c *ui.Context) {
 							label := S("search.current")
 							if a.findIndex < 0 { label = S("search.resultMarker") }
 							ui.Text(c, label).FontSize(10.5).TextColor(a.pal.Working).Padding(4, 0)
+						}
+						if a.bookmarkID!="" && evs[i].ID==a.bookmarkID {
+							ui.Text(c,S("bookmarks.marker")).FontSize(10.5).TextColor(a.pal.Working).Padding(4,0)
 						}
 						a.eventRow(c, evs[i], prevEvent(evs, i))
 					})
@@ -948,16 +961,23 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 						LineHeight(1.5).Selectable()
 				})
 			})
-			if !grouped {
-				ui.Row(c).Justify(ui.End).Children(func() { a.eventTime(c, e) })
+			if !grouped || bookmarkable(a.sourceOf(a.selected.Source).Kind,e) {
+				ui.Row(c).Justify(ui.End).Gap(8).AlignItems(ui.Center).Children(func() {
+					if !grouped { a.eventTime(c,e) }
+					a.bookmarkAction(c,e)
+				})
 			}
 		})
 		return
 	}
 	ui.Column(c).Width(w).Padding(gap, 0, 0, 0).Gap(6).Children(func() {
 		// The clock opens a run, so it is drawn before what it times.
-		if !grouped {
-			a.eventTime(c, e)
+		if !grouped || bookmarkable(a.sourceOf(a.selected.Source).Kind,e) {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				if !grouped { a.eventTime(c,e) }
+				ui.Spacer(c)
+				a.bookmarkAction(c,e)
+			})
 		}
 		switch e.Kind {
 		case core.EventTool, core.EventThinking:

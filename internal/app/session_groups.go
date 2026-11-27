@@ -31,6 +31,7 @@ func (a *App) localGroups() *store.Groups {
 	return a.organization
 }
 func (a *App) openGroupManager(k core.SessionKey) {
+	a.bookmarkPanel = nil
 	a.closePalette()
 	a.queueDetail = nil
 	d := &groupManagerState{target: k}

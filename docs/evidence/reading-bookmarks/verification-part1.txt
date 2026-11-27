@@ -1,0 +1,1 @@
+PASS add/remove, exact ID jump and keyboard, same ID cross-source/session isolation, synthetic-ID unsupported, failed writes preserve state, missing ID with identical text refuses fallback, slow read/close/switch never jumps, offline cached-ID navigation, wide/narrow/minimum, drafts/uncertain queue unchanged, zero mutation RPC

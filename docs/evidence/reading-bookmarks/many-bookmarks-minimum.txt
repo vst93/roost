@@ -1,0 +1,80 @@
+@e2474 [dialog] "Local reading bookmarks" bounds=16,16,488x428 id=17147749161276578543
+  @e2475 [text] "Bookmarks · 18" bounds=33,39.5,382x19 id=9698739098728853814
+  @e2476 [button] "Done" focused actions=press,focus bounds=423,33,64x32 id=2577946336831123291
+  @e2477 [text] "Needle research · Same name" bounds=33,75,454x15 id=8708228189982730952
+  @e2478 [text] "H / h-one" bounds=33,100,454x14 id=9114424802704503400
+  @e2479 [text] "Saved on this device for this source and conversation. Excerpts are labels; navigation checks message IDs only." bounds=33,124,454x28 id=6120519287049593756
+  @e2480 [button] "Refresh history only" actions=press,focus bounds=33,162,454x32 id=7023290712362410667
+  @e2481 [scroll] key=bookmark-list bounds=33,204,454x223 id=10583015053041478886
+    @e2482 [text] "Message · 10" offscreen actions=scrollIntoView bounds=33,-1582,454x14 id=10874188512834173013
+    @e2483 [text] "Message 10: history paragraph for continued reading. This is a controlled local snapshot, not live agent output. needle fallback textonly" offscreen actions=scrollIntoView bounds=33,-1562,454x30 id=7947902525737507896
+    @e2484 [button] "Go to bookmarked message 10" offscreen actions=press,focus,scrollIntoView bounds=33,-1526,126x32 id=13429258736305308055
+    @e2485 [button] "Remove bookmark 10" offscreen actions=press,focus,scrollIntoView bounds=167,-1526,148x32 id=11215230912646929161
+    @e2486 [text] "Message · 4" offscreen actions=scrollIntoView bounds=33,-1469,454x14 id=6323923455140423581
+    @e2487 [text] "Message 4: history paragraph for continued reading. This is a controlled local snapshot, not live agent output. needle fallback textonly" offscreen actions=scrollIntoView bounds=33,-1449,454x30 id=8923789010413722590
+    @e2488 [button] "Go to bookmarked message 4" offscreen actions=press,focus,scrollIntoView bounds=33,-1413,126x32 id=14836190129574741291
+    @e2489 [button] "Remove bookmark 4" offscreen actions=press,focus,scrollIntoView bounds=167,-1413,148x32 id=6522214401051534539
+    @e2490 [text] "Message · 1" offscreen actions=scrollIntoView bounds=33,-1356,454x14 id=11832326899656140487
+    @e2491 [text] "Message 1: history paragraph for continued reading. This is a controlled local snapshot, not live agent output. needle fallback textonly" offscreen actions=scrollIntoView bounds=33,-1336,454x30 id=10264653566864666861
+    @e2492 [button] "Go to bookmarked message 1" offscreen actions=press,focus,scrollIntoView bounds=33,-1300,126x32 id=10986480919851922024
+    @e2493 [button] "Remove bookmark 1" offscreen actions=press,focus,scrollIntoView bounds=167,-1300,148x32 id=1692622095681062099
+    @e2494 [text] "Message · 2" offscreen actions=scrollIntoView bounds=33,-1243,454x14 id=6377706738081218356
+    @e2495 [text] "Message 2: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=33,-1223,454x30 id=14014225767964505390
+    @e2496 [button] "Go to bookmarked message 2" offscreen actions=press,focus,scrollIntoView bounds=33,-1187,126x32 id=3626799335919727545
+    @e2497 [button] "Remove bookmark 2" offscreen actions=press,focus,scrollIntoView bounds=167,-1187,148x32 id=4426470792672725154
+    @e2498 [text] "Message · 3" offscreen actions=scrollIntoView bounds=33,-1130,454x14 id=4756602502887178339
+    @e2499 [text] "Message 3: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=33,-1110,454x30 id=710341402353922297
+    @e2500 [button] "Go to bookmarked message 3" offscreen actions=press,focus,scrollIntoView bounds=33,-1074,126x32 id=16916002668709600940
+    @e2501 [button] "Remove bookmark 3" offscreen actions=press,focus,scrollIntoView bounds=167,-1074,148x32 id=1113916820512278415
+    @e2502 [text] "Message · 5" offscreen actions=scrollIntoView bounds=33,-1017,454x14 id=12934997960633166233
+    @e2503 [text] "Message 5: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=33,-997,454x30 id=9601088989082436883
+    @e2504 [button] "Go to bookmarked message 5" offscreen actions=press,focus,scrollIntoView bounds=33,-961,126x32 id=9178619427095060825
+    @e2505 [button] "Remove bookmark 5" offscreen actions=press,focus,scrollIntoView bounds=167,-961,148x32 id=4285264242497850953
+    @e2506 [text] "Message · 6" offscreen actions=scrollIntoView bounds=33,-904,454x14 id=18131437165521996559
+    @e2507 [text] "Message 6: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=33,-884,454x30 id=16268055718188554157
+    @e2508 [button] "Go to bookmarked message 6" offscreen actions=press,focus,scrollIntoView bounds=33,-848,126x32 id=4965170012357630212
+    @e2509 [button] "Remove bookmark 6" offscreen actions=press,focus,scrollIntoView bounds=167,-848,148x32 id=315027641629412933
+    @e2510 [text] "Message · 7" offscreen actions=scrollIntoView bounds=33,-791,454x14 id=13554497714404264301
+    @e2511 [text] "Message 7: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=33,-771,454x30 id=13839470053896744999
+    @e2512 [button] "Go to bookmarked message 7" offscreen actions=press,focus,scrollIntoView bounds=33,-735,126x32 id=16527513095485033533
+    @e2513 [button] "Remove bookmark 7" offscreen actions=press,focus,scrollIntoView bounds=167,-735,148x32 id=12901232435688114295
+    @e2514 [text] "Message · 8" offscreen actions=scrollIntoView bounds=33,-678,454x14 id=3082951888618495763
+    @e2515 [text] "Message 8: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=33,-658,454x30 id=14407837759050505900
+    @e2516 [button] "Go to bookmarked message 8" offscreen actions=press,focus,scrollIntoView bounds=33,-622,126x32 id=10834357174959477680
+    @e2517 [button] "Remove bookmark 8" offscreen actions=press,focus,scrollIntoView bounds=167,-622,148x32 id=18242085626263259215
+    @e2518 [text] "Message · 9" offscreen actions=scrollIntoView bounds=33,-565,454x14 id=346610493069482200
+    @e2519 [text] "Message 9: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=33,-545,454x30 id=5648864781920482757
+    @e2520 [button] "Go to bookmarked message 9" offscreen actions=press,focus,scrollIntoView bounds=33,-509,126x32 id=17649741450083324533
+    @e2521 [button] "Remove bookmark 9" offscreen actions=press,focus,scrollIntoView bounds=167,-509,148x32 id=12557786074049352744
+    @e2522 [text] "Message · 11" offscreen actions=scrollIntoView bounds=33,-452,454x14 id=11127783411032245470
+    @e2523 [text] "Message 11: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=33,-432,454x30 id=16238808384037554056
+    @e2524 [button] "Go to bookmarked message 11" offscreen actions=press,focus,scrollIntoView bounds=33,-396,126x32 id=11707780339956260729
+    @e2525 [button] "Remove bookmark 11" offscreen actions=press,focus,scrollIntoView bounds=167,-396,148x32 id=2253294461969720765
+    @e2526 [text] "Message · 12" offscreen actions=scrollIntoView bounds=33,-339,454x14 id=6721675098920654459
+    @e2527 [text] "Message 12: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=33,-319,454x30 id=3476850667605439053
+    @e2528 [button] "Go to bookmarked message 12" offscreen actions=press,focus,scrollIntoView bounds=33,-283,126x32 id=6957315517631108607
+    @e2529 [button] "Remove bookmark 12" offscreen actions=press,focus,scrollIntoView bounds=167,-283,148x32 id=13223352699937127585
+    @e2530 [text] "Message · 13" offscreen actions=scrollIntoView bounds=33,-226,454x14 id=6760115429943964299
+    @e2531 [text] "Message 13: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=33,-206,454x30 id=5730237746648064298
+    @e2532 [button] "Go to bookmarked message 13" offscreen actions=press,focus,scrollIntoView bounds=33,-170,126x32 id=774293032980252445
+    @e2533 [button] "Remove bookmark 13" offscreen actions=press,focus,scrollIntoView bounds=167,-170,148x32 id=3375778410829799585
+    @e2534 [text] "Message · 14" offscreen actions=scrollIntoView bounds=33,-113,454x14 id=12690005515472808358
+    @e2535 [text] "Message 14: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=33,-93,454x30 id=1038942779672802433
+    @e2536 [button] "Go to bookmarked message 14" offscreen actions=press,focus,scrollIntoView bounds=33,-57,126x32 id=2185249478646316664
+    @e2537 [button] "Remove bookmark 14" offscreen actions=press,focus,scrollIntoView bounds=167,-57,148x32 id=8431627931730515419
+    @e2538 [text] "Message · 15" offscreen actions=scrollIntoView bounds=33,0,454x14 id=12340750066121116954
+    @e2539 [text] "Message 15: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=33,20,454x30 id=15103199379958825714
+    @e2540 [button] "Go to bookmarked message 15" offscreen actions=press,focus,scrollIntoView bounds=33,56,126x32 id=10022845675385337515
+    @e2541 [button] "Remove bookmark 15" offscreen actions=press,focus,scrollIntoView bounds=167,56,148x32 id=6149126554680461450
+    @e2542 [text] "Message · 16" offscreen actions=scrollIntoView bounds=33,113,454x14 id=18360053458416395152
+    @e2543 [text] "Message 16: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=33,133,454x30 id=6491393886354533339
+    @e2544 [button] "Go to bookmarked message 16" offscreen actions=press,focus,scrollIntoView bounds=33,169,126x32 id=2283815353587148191
+    @e2545 [button] "Remove bookmark 16" offscreen actions=press,focus,scrollIntoView bounds=167,169,148x32 id=14462254921281904660
+    @e2546 [text] "Message · 17" actions=scrollIntoView bounds=33,226,454x14 id=13188893304258035484
+    @e2547 [text] "Message 17: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." actions=scrollIntoView bounds=33,246,454x30 id=9983601491940474132
+    @e2548 [button] "Go to bookmarked message 17" actions=press,focus,scrollIntoView bounds=33,282,126x32 id=16475840869744487833
+    @e2549 [button] "Remove bookmark 17" actions=press,focus,scrollIntoView bounds=167,282,148x32 id=7723537980510064053
+    @e2550 [text] "Message · 18" actions=scrollIntoView bounds=33,339,454x14 id=14206984602822902348
+    @e2551 [text] "Message 18: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." actions=scrollIntoView bounds=33,359,454x30 id=4231482368374600287
+    @e2552 [button] "Go to bookmarked message 18" actions=press,focus,scrollIntoView bounds=33,395,126x32 id=8075725054611138035
+    @e2553 [button] "Remove bookmark 18" actions=press,focus,scrollIntoView bounds=167,395,148x32 id=9078280757945963509

@@ -1,0 +1,17 @@
+@e876 [dialog] "Local reading bookmarks" bounds=330,100,580x620 id=17147749161276578543
+  @e877 [text] "Bookmarks · 2" bounds=347,123.5,474x19 id=9698739098728853814
+  @e878 [button] "Done" focused actions=press,focus bounds=829,117,64x32 id=2577946336831123291
+  @e879 [text] "Needle research · Same name" bounds=347,159,546x15 id=8708228189982730952
+  @e880 [text] "H / h-one" bounds=347,184,546x14 id=9114424802704503400
+  @e881 [text] "Saved on this device for this source and conversation. Excerpts are labels; navigation checks message IDs only." bounds=347,208,546x28 id=6120519287049593756
+  @e892 [text] "Bookmark save failed. The previous bookmarks are unchanged; try again." bounds=347,246,546x15 id=10586029490985419441
+  @e893 [button] "Refresh history only" actions=press,focus bounds=347,271,546x32 id=10168734342700325316
+  @e883 [scroll] key=bookmark-list bounds=347,313,546x390 id=1487996814367317614
+    @e884 [text] "Message · 4" actions=scrollIntoView bounds=347,321,546x14 id=16333446246474493040
+    @e885 [text] "Message 4: history paragraph for continued reading. This is a controlled local snapshot, not live agent output. needle fallback textonly" actions=scrollIntoView bounds=347,341,546x30 id=17178705265469565988
+    @e886 [button] "Go to bookmarked message 4" actions=press,focus,scrollIntoView bounds=347,377,126x32 id=344883726431599709
+    @e887 [button] "Remove bookmark 4" actions=press,focus,scrollIntoView bounds=481,377,148x32 id=15515294854664960508
+    @e888 [text] "Message · 10" actions=scrollIntoView bounds=347,434,546x14 id=2079537954034539771
+    @e889 [text] "Message 10: history paragraph for continued reading. This is a controlled local snapshot, not live agent output. needle fallback textonly" actions=scrollIntoView bounds=347,454,546x30 id=3447511391974660013
+    @e890 [button] "Go to bookmarked message 10" actions=press,focus,scrollIntoView bounds=347,490,126x32 id=16985536422280125069
+    @e891 [button] "Remove bookmark 10" actions=press,focus,scrollIntoView bounds=481,490,148x32 id=8939807207240180286
