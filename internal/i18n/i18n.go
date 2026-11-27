@@ -117,6 +117,15 @@ var en = map[string]string{
 	"event.collapse": "Show less",
 	"event.copy":     "Copy",
 
+	// Empty, loading and failed states
+	"state.loadingTitle": "Reading the transcript…",
+	"state.loadingBody":  "A long conversation can take a moment.",
+	"state.emptyTitle":   "This session has no messages yet",
+	"state.emptyBody":    "Say something below and it starts here.",
+	"state.noSourceTitle": "No source is connected",
+	"state.noSourceBody": "roost reads and answers agents you already run. Add your Hermes or herdr in Settings; it never starts one for you.",
+	"state.addSource":     "Add a source",
+
 	// Status
 	"status.working": "working",
 	"status.blocked": "needs you",
@@ -305,6 +314,14 @@ var zh = map[string]string{
 	"event.expand":   "展开",
 	"event.collapse": "收起",
 	"event.copy":     "复制",
+
+	"state.loadingTitle": "正在读取对话…",
+	"state.loadingBody":  "很长的对话需要一点时间。",
+	"state.emptyTitle":   "这个会话还没有消息",
+	"state.emptyBody":    "在下面说点什么，它从这里开始。",
+	"state.noSourceTitle": "还没有连接任何来源",
+	"state.noSourceBody": "roost 读取并回复你自己运行的 agent。在设置里添加你的 Hermes 或 herdr——它不会替你启动任何一个。",
+	"state.addSource":     "添加来源",
 
 	"status.working": "进行中",
 	"status.blocked": "等你处理",

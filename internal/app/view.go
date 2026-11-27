@@ -187,6 +187,11 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 				// One row per section header, then its sessions, so a single
 				// virtual list holds the whole sidebar.
 				a.sidebarRow(c, r, items)
+			}).Children(func() {
+				// A list with no rows shows this instead, which is the first
+				// thing a new install sees: it has to say what roost is for and
+				// what to do next, not sit blank.
+				a.sidebarEmpty(c)
 			})
 			a.sidebarFooter(c)
 		})
@@ -316,6 +321,18 @@ func (a *App) statusDot(c *ui.Context, row view.Row) {
 	ui.Box(c).Size(6, 6).Radius(3).Background(col)
 }
 
+// sidebarEmpty is what the sidebar says when it has no sessions to show.
+func (a *App) sidebarEmpty(c *ui.Context) {
+	ui.Column(c).Padding(16, 14).Gap(8).Children(func() {
+		ui.Text(c, S("state.noSourceTitle")).FontSize(12.5).Bold().TextColor(a.pal.Text2)
+		ui.Text(c, S("state.noSourceBody")).FontSize(11.5).TextColor(a.pal.Text3).
+			LineHeight(1.55)
+		if ui.Button(c, "+ "+S("state.addSource")).Clicked() {
+			a.openSettings()
+		}
+	})
+}
+
 // sidebarFooter holds the settings entry and the connection state.
 func (a *App) sidebarFooter(c *ui.Context) {
 	ui.Column(c).Padding(8, 10, 10, 10).Gap(2).Children(func() {
@@ -336,7 +353,32 @@ func (a *App) sidebarFooter(c *ui.Context) {
 			a.openSettings()
 		})
 		a.connectionLine(c)
+		a.demoNotice(c)
 	})
+}
+
+// demoNotice says, once, that what is on screen is sample data.
+func (a *App) demoNotice(c *ui.Context) {
+	if !a.isDemo() {
+		return
+	}
+	ui.Column(c).Padding(8, 10).Gap(3).Radius(7).
+		Background(a.pal.Elevated).Children(func() {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, S("conn.demo")).FontSize(10.5).Bold().TextColor(a.pal.Working)
+			})
+			ui.Text(c, S("conn.demoHint")).FontSize(10.5).TextColor(a.pal.Text3).
+				LineHeight(1.45)
+			if ui.Button(c, "+ "+S("state.addSource")).FontSize(11).Clicked() {
+				a.openSettings()
+			}
+		})
+}
+
+// isDemo reports whether the only thing connected is the sample source.
+func (a *App) isDemo() bool {
+	conns := a.client.Conns()
+	return len(conns) == 1 && conns[0].Source.ID == "demo"
 }
 
 // connectionLine says, in one short line, whether the sources are reachable.
@@ -459,7 +501,9 @@ func (a *App) sourceOf(id core.SourceID) core.Source {
 		}
 	}
 	if id == "demo" {
-		return core.Source{ID: "demo", Name: S("conn.demo")}
+		// The sample source behaves like a Hermes one, and saying so is what
+		// lets the failure panel name the command that fixes it.
+		return core.Source{ID: "demo", Kind: core.KindHermes, Name: S("conn.demo")}
 	}
 	return core.Source{ID: id, Name: string(id)}
 }
@@ -481,8 +525,10 @@ func (a *App) transcriptView(c *ui.Context) {
 			a.searchBar(c)
 		}
 		if a.loading {
-			ui.Row(c).Grow(1).Center().Children(func() {
-				ui.Spinner(c)
+			a.statePane(c, stateSpec{
+				spinner: true,
+				title:   S("state.loadingTitle"),
+				body:    S("state.loadingBody"),
 			})
 			return
 		}
@@ -491,9 +537,10 @@ func (a *App) transcriptView(c *ui.Context) {
 			return
 		}
 		if len(evs) == 0 {
-			ui.Column(c).Grow(1).Center().Gap(8).Children(func() {
-				ui.Text(c, S("session.noneSelected")).FontSize(15).TextColor(a.pal.Text2)
-				ui.Text(c, S("session.noneHint")).FontSize(12.5).TextColor(a.pal.Text3)
+			a.statePane(c, stateSpec{
+				glyph: "◇",
+				title: S("state.emptyTitle"),
+				body:  S("state.emptyBody"),
 			})
 			return
 		}
@@ -736,26 +783,68 @@ func (a *App) expand(e core.Event) {
 }
 
 
-// errorPane is a failure the person can read and act on.
+// stateSpec is one "nothing to show" panel.
+type stateSpec struct {
+	// glyph is the mark above the title, when there is no spinner.
+	glyph string
+	// spinner shows a spinner in place of the glyph.
+	spinner bool
+	title   string
+	body    string
+	// actions build the buttons under the body.
+	actions func()
+}
+
+// statePane draws an empty, loading or failed state as one quiet panel: a mark,
+// a sentence about what is happening, a second sentence about what to do, and
+// the buttons that do it.
 //
-// The runtime's own words come first, then what to do about it: "connection
-// failed" alone has never helped anyone, and roost never starts an agent, so
-// the fix is always something the person does to their own service.
+// It exists because these states used to be a bare line of grey text, which is
+// what "looks like a demo" means: a person staring at a window that says
+// "Choose a session" with no hint about where sessions come from.
+func (a *App) statePane(c *ui.Context, spec stateSpec) {
+	ui.Column(c).Grow(1).Center().Gap(10).Padding(24).Children(func() {
+		if spec.spinner {
+			ui.Spinner(c)
+		} else if spec.glyph != "" {
+			ui.Text(c, spec.glyph).FontSize(28).TextColor(a.pal.Text3)
+		}
+		if spec.title != "" {
+			ui.Text(c, spec.title).FontSize(14.5).Bold().TextColor(a.pal.Text2).
+				MaxWidth(420).TextAlign(ui.Center)
+		}
+		if spec.body != "" {
+			ui.Text(c, spec.body).FontSize(12.5).TextColor(a.pal.Text3).
+				MaxWidth(420).TextAlign(ui.Center).LineHeight(1.6)
+		}
+		if spec.actions != nil {
+			ui.Row(c).Gap(8).Justify(ui.Center).Children(spec.actions)
+		}
+	})
+}
+
+// errorPane is a failure the person can read and act on: the runtime's own
+// words first, then what to do about it. roost never starts an agent, so the
+// fix is always something the person does to their own service.
 func (a *App) errorPane(c *ui.Context, err error) {
 	hint, command := a.adviceFor(err)
-	ui.Column(c).Grow(1).Center().Gap(10).Padding(24).Children(func() {
-		ui.Text(c, S("error.title")).FontSize(15).Bold().TextColor(a.pal.Text)
-		ui.Text(c, err.Error()).FontSize(12.5).TextColor(a.pal.Blocked).MaxWidth(560).Selectable()
-		if hint != "" {
-			ui.Text(c, hint).FontSize(12).TextColor(a.pal.Text2).MaxWidth(560)
-		}
+	// The specific advice replaces the general one, never joins it: two
+	// sentences saying "roost does not start this for you" in a row is what the
+	// first screenshot of this panel showed.
+	body := err.Error()
+	if hint != "" {
+		body += "\n\n" + hint
 		if command != "" {
-			ui.Column(c).Padding(8, 10).Radius(8).Background(a.pal.Code).Children(func() {
-				ui.Text(c, command).FontSize(11.5).TextColor(a.pal.Text2).Selectable()
-			})
+			body += "\n" + command
 		}
-		ui.Text(c, S("conn.hint")).FontSize(11.5).TextColor(a.pal.Text3).MaxWidth(560)
-		ui.Row(c).Gap(8).Children(func() {
+	} else {
+		body += "\n\n" + S("conn.hint")
+	}
+	a.statePane(c, stateSpec{
+		glyph: "!",
+		title: S("error.title"),
+		body:  body,
+		actions: func() {
 			if ui.PrimaryButton(c, S("conn.retry")).Clicked() {
 				k := a.selected
 				a.loading = true
@@ -765,7 +854,7 @@ func (a *App) errorPane(c *ui.Context, err error) {
 			if ui.Button(c, S("header.settings")).Clicked() {
 				a.openSettings()
 			}
-		})
+		},
 	})
 }
 

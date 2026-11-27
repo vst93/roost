@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
 )
@@ -47,6 +49,8 @@ func TestShots(t *testing.T) {
 		{"settings-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
 		{"settings-narrow", 640, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
 		{"empty-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"error-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		{"loading-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
 	}
 	for _, c := range cases {
 		a := newTest(t)
@@ -77,6 +81,14 @@ func TestShots(t *testing.T) {
 			a.palette.query = "upload"
 			a.searchAll("upload")
 			time.Sleep(400 * time.Millisecond)
+		case "error-dark":
+			// The failure a person actually meets: the runtime is not there.
+			a.loadErr = &adapter.Unavailable{
+				Addr: "http://127.0.0.1:9119",
+				Err:  errors.New("dial tcp 127.0.0.1:9119: connect: connection refused"),
+			}
+		case "loading-dark":
+			a.loading = true
 		case "settings-dark":
 			a.openSettings()
 			a.editSource(core.Source{ID: "s1", Kind: core.KindHermes, Name: "Laptop", Addr: "https://hermes.example.com"})
