@@ -652,7 +652,7 @@ func (a *App) transcriptView(c *ui.Context) {
 			})
 			return
 		}
-		if a.loadErr != nil {
+		if a.loadErr != nil && len(evs) == 0 {
 			a.errorPane(c, a.loadErr)
 			return
 		}
@@ -669,12 +669,19 @@ func (a *App) transcriptView(c *ui.Context) {
 			return
 		}
 		if len(evs) == 0 {
+			body := S("state.emptyBody")
+			if !a.capsOf(a.selected).Has(core.CapSend) {
+				body = S("state.emptyReadonlyBody")
+			}
 			a.statePane(c, stateSpec{
 				glyph: "◇",
 				title: S("state.emptyTitle"),
-				body:  S("state.emptyBody"),
+				body:  body,
 			})
 			return
+		}
+		if a.loadErr != nil {
+			ui.Text(c, a.loadErr.Error()).FontSize(11).TextColor(a.pal.Blocked).Padding(8, 18)
 		}
 		ui.List(c, &a.list, len(evs), func(i int) {
 			// One centred column of reading width: a 1400-point window with the
@@ -734,7 +741,7 @@ func (a *App) jumpToMatch() {
 	}
 	for i, e := range a.transcript {
 		if strings.Contains(strings.ToLower(e.Text), q) || strings.Contains(strings.ToLower(e.Title), q) {
-			a.following = false
+			a.following = true
 			a.list.ScrollTo(i, ui.Start)
 			a.refresh()
 			return
@@ -909,7 +916,10 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 		// transcript look like it reflowed by accident. motion() turns this into
 		// an instant change when the system asks for less motion.
 		ui.Column(c).Padding(0, 10).
-			Transition(ui.ElementTransition{Duration: motion(c, 140 * time.Millisecond)}).
+			Transition(ui.ElementTransition{
+				Duration: motion(c, 140*time.Millisecond),
+				Enter:    &ui.Motion{Y: -4},
+			}).
 			Children(func() {
 				ui.Column(c).Padding(10, 12).Radius(8).Background(a.pal.Code).
 					Children(func() {
@@ -1041,7 +1051,7 @@ func (a *App) errorPane(c *ui.Context, err error) {
 				k := a.selected
 				a.loading = true
 				a.loadErr = nil
-				go a.load(k)
+				a.load(k)
 			}
 			if ui.Button(c, S("header.settings")).Clicked() {
 				a.openSettings()

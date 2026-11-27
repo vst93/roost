@@ -52,15 +52,18 @@ type Client struct {
 	// subs are the listeners for notices.
 	subs []func(core.Notice)
 	// status is the last error per source, shown in the header.
-	status map[core.SourceID]string
+	status  map[core.SourceID]string
+	cancels map[core.SourceID]context.CancelFunc
+	closed  bool
 }
 
 // New builds an empty client.
 func New() *Client {
 	return &Client{
-		conns:  map[core.SourceID]*Conn{},
-		asks:   map[core.AskKey]core.Ask{},
-		status: map[core.SourceID]string{},
+		conns:   map[core.SourceID]*Conn{},
+		asks:    map[core.AskKey]core.Ask{},
+		status:  map[core.SourceID]string{},
+		cancels: map[core.SourceID]context.CancelFunc{},
 	}
 }
 
@@ -74,10 +77,16 @@ type Factory func(core.Source) (adapter.Adapter, error)
 // sessions or the reason it failed.
 func (c *Client) Add(ctx context.Context, src core.Source, build Factory) *Conn {
 	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return &Conn{Source: src, State: StateOffline}
+	}
 	if old, ok := c.conns[src.ID]; ok {
 		c.mu.Unlock()
 		return old
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	c.cancels[src.ID] = cancel
 	conn := &Conn{Source: src, State: StateConnecting}
 	c.conns[src.ID] = conn
 	c.mu.Unlock()
@@ -87,8 +96,15 @@ func (c *Client) Add(ctx context.Context, src core.Source, build Factory) *Conn 
 		c.fail(src.ID, err)
 		return conn
 	}
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		a.Close()
+		return conn
+	}
 	conn.Adapter = a
 	conn.Caps = a.Caps()
+	c.mu.Unlock()
 	go c.run(ctx, conn)
 	return conn
 }
@@ -122,7 +138,9 @@ func (c *Client) run(ctx context.Context, conn *Conn) {
 // pump does one connection's lifetime: read the list, then watch until the
 // connection ends.
 func (c *Client) pump(ctx context.Context, conn *Conn) error {
-	sessions, err := conn.Adapter.List(ctx)
+	listCtx, listCancel := context.WithTimeout(ctx, 20*time.Second)
+	sessions, err := conn.Adapter.List(listCtx)
+	listCancel()
 	if err != nil {
 		return err
 	}
@@ -152,31 +170,36 @@ func (c *Client) pump(ctx context.Context, conn *Conn) error {
 	c.mu.Unlock()
 	c.notify(core.Notice{Source: conn.Source.ID})
 
+	// Push streams do not necessarily include sessions created elsewhere. Keep
+	// listing alongside Watch; for non-watch sources this also wakes the app
+	// to re-read the selected transcript. This loop dies with the client.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var watchDone chan error
 	if w, ok := conn.Adapter.(adapter.Watcher); ok && conn.Caps.Has(core.CapWatch) {
-		err := w.Watch(ctx, func(n core.Notice) {
-			c.apply(n)
-		})
-		if err != nil && !errors.Is(err, context.Canceled) {
-			return err
-		}
-		return nil
+		watchDone = make(chan error, 1)
+		go func() {
+			watchDone <- w.Watch(ctx, func(n core.Notice) {
+				if ctx.Err() != nil {
+					return
+				}
+				n.Source = conn.Source.ID
+				c.apply(n)
+			})
+		}()
 	}
-	// No watch: poll, which is what a read-only source allows.
-	t := time.NewTicker(30 * time.Second)
+	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+		case err := <-watchDone:
+			return err
 		case <-t.C:
-			sessions, err := conn.Adapter.List(ctx)
-			if err != nil {
+			if err := c.Refresh(ctx, conn.Source.ID); err != nil {
 				return err
 			}
-			c.mu.Lock()
-			c.mergeLocked(conn.Source.ID, sessions)
-			c.mu.Unlock()
-			c.notify(core.Notice{Source: conn.Source.ID})
 		}
 	}
 }
@@ -356,7 +379,11 @@ func (c *Client) Conn(id core.SourceID) (*Conn, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	conn, ok := c.conns[id]
-	return conn, ok
+	if !ok {
+		return nil, false
+	}
+	snapshot := *conn
+	return &snapshot, true
 }
 
 // Conns returns every connection.
@@ -365,7 +392,8 @@ func (c *Client) Conns() []*Conn {
 	defer c.mu.Unlock()
 	out := make([]*Conn, 0, len(c.conns))
 	for _, conn := range c.conns {
-		out = append(out, conn)
+		snapshot := *conn
+		out = append(out, &snapshot)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Source.Name < out[j].Source.Name })
 	return out
@@ -509,14 +537,20 @@ func (c *Client) Refresh(ctx context.Context, id core.SourceID) error {
 	if !ok || conn.Adapter == nil {
 		return errors.New("no connection")
 	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
 	sessions, err := conn.Adapter.List(ctx)
 	if err != nil {
-		c.fail(id, err)
+		if ctx.Err() != context.Canceled {
+			c.fail(id, err)
+		}
 		return err
 	}
 	c.mu.Lock()
-	conn.State = StateConnected
-	conn.Err = nil
+	if live := c.conns[id]; live != nil {
+		live.State = StateConnected
+		live.Err = nil
+	}
 	delete(c.status, id)
 	for i := range sessions {
 		sessions[i].Source = id
@@ -530,6 +564,12 @@ func (c *Client) Refresh(ctx context.Context, id core.SourceID) error {
 
 // Close releases every connection.
 func (c *Client) Close() {
+	c.mu.Lock()
+	c.closed = true
+	for _, cancel := range c.cancels {
+		cancel()
+	}
+	c.mu.Unlock()
 	for _, conn := range c.Conns() {
 		if conn.Adapter != nil {
 			conn.Adapter.Close()

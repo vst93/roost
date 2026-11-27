@@ -45,9 +45,14 @@ type App struct {
 
 	// transcript is the open session's events, merged from the source and the
 	// live stream.
-	transcript []core.Event
-	loading    bool
-	loadErr    error
+	transcript    []core.Event
+	loading       bool
+	loadErr       error
+	loadCancel    context.CancelFunc
+	loadSeq       uint64
+	liveRevision  uint64
+	restoreOnLoad bool
+	autoSelect    bool
 
 	// composer is the text being typed.
 	composer string
@@ -169,7 +174,7 @@ func New(win *mygo.Window, settings *store.File, local *store.Local) *App {
 	if win != nil {
 		a.applyLook()
 	}
-	a.client.Subscribe(a.onNotice)
+	a.subscribeClient()
 	return a
 }
 
@@ -177,13 +182,13 @@ func New(win *mygo.Window, settings *store.File, local *store.Local) *App {
 // the demo source so the window is not empty on a fresh install: a preview with
 // sample sessions, said plainly in the header.
 func (a *App) Start() {
+	a.autoSelect = true
 	s := a.settings.Get()
 	if len(s.Sources) == 0 {
 		demo := core.Source{ID: "demo", Kind: core.KindHermes, Name: i18n.S("conn.demo")}
 		a.client.Add(a.ctx, demo, func(core.Source) (adapter.Adapter, error) {
 			return fake.New(), nil
 		})
-		go a.selectFirstWhenReady()
 		return
 	}
 	for _, src := range s.Sources {
@@ -192,7 +197,6 @@ func (a *App) Start() {
 			return a.build(s)
 		})
 	}
-	go a.selectFirstWhenReady()
 }
 
 // build makes the adapter for a source.
@@ -238,21 +242,7 @@ func (a *App) Close() {
 	}
 }
 
-// selectFirst opens the first session once the list has arrived, so the window
-// does not open on an empty pane.
-func (a *App) selectFirstWhenReady() {
-	for i := 0; i < 100; i++ {
-		if a.selectFirst() {
-			return
-		}
-		select {
-		case <-a.ctx.Done():
-			return
-		case <-time.After(100 * time.Millisecond):
-		}
-	}
-}
-
+// selectFirst opens a default session only while no selection has been made.
 func (a *App) selectFirst() bool {
 	sessions := a.client.Sessions()
 	if len(sessions) == 0 {
@@ -280,6 +270,7 @@ func (a *App) open(k core.SessionKey) {
 	a.saveReading()
 	a.selected = k
 	a.hasSel = true
+	a.autoSelect = false
 	// Opening a session is reading it.
 	a.clearUnread(k)
 	a.restoreDraft(k)
@@ -287,58 +278,135 @@ func (a *App) open(k core.SessionKey) {
 	a.list = ui.ListState{}
 	a.following = true
 	a.sendErr = nil
+	a.sending = false
 	a.searching = false
 	a.query = ""
 	a.loading = true
 	a.loadErr = nil
-	go a.load(k)
+	a.restoreOnLoad = true
+	a.load(k)
 	a.refresh()
 }
 
+// load starts a cancellable snapshot read on the UI thread. Background
+// refreshes keep the existing transcript and its ListState in place.
 func (a *App) load(k core.SessionKey) {
-	ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
-	defer cancel()
-	evs, err := a.client.Transcript(ctx, k, 0)
-	a.mu.Lock()
-	if a.selected != k {
-		a.mu.Unlock()
+	if !a.hasSel || a.selected != k {
 		return
 	}
-	a.loading = false
-	if err != nil {
-		a.loadErr = err
-	} else {
-		a.transcript = evs
+	if a.loadCancel != nil {
+		a.loadCancel()
 	}
-	a.mu.Unlock()
-	a.restoreReading(k)
-	a.refresh()
+	a.loadSeq++
+	seq, revision, cl := a.loadSeq, a.liveRevision, a.client
+	ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+	a.loadCancel = cancel
+	go func() {
+		defer cancel()
+		evs, err := cl.Transcript(ctx, k, 0)
+		a.update(func() {
+			if a.client != cl || a.selected != k || !a.hasSel || a.loadSeq != seq {
+				return
+			}
+			a.loadCancel = nil
+			a.loading = false
+			if err != nil {
+				a.loadErr = err
+				return
+			}
+			a.loadErr = nil
+			// A snapshot requested before a live event must not erase it. The
+			// next list notice reconciles history once the stream is quiet.
+			if revision != a.liveRevision {
+				return
+			}
+			a.transcript = evs
+			if a.restoreOnLoad {
+				a.restoreReading(k)
+				a.restoreOnLoad = false
+			}
+		})
+	}()
 }
 
-// onNotice folds a runtime notice into the open transcript, and marks other
-// sessions unread.
+func (a *App) refreshTranscript() {
+	if !a.hasSel || a.loadCancel != nil {
+		return
+	}
+	for _, e := range a.transcript {
+		if e.Streaming {
+			return
+		}
+	}
+	a.load(a.selected)
+}
+
+// Ignore notices queued by a connection replaced in Settings.
+func (a *App) subscribeClient() {
+	cl := a.client
+	cl.Subscribe(func(n core.Notice) {
+		a.update(func() {
+			if a.client == cl {
+				a.applyNotice(n)
+			}
+		})
+	})
+}
+
+// Subscribe callbacks run on transport goroutines; all view state changes
+// belong to the window thread, including selection and scroll restoration.
 func (a *App) onNotice(n core.Notice) {
-	a.mu.Lock()
+	a.update(func() { a.applyNotice(n) })
+}
+
+func (a *App) applyNotice(n core.Notice) {
+	if a.autoSelect && !a.hasSel {
+		a.selectFirst()
+	}
 	if n.Event != nil && a.hasSel && n.Source == a.selected.Source && n.Session == a.selected.ID {
+		a.liveRevision++
 		a.mergeEventLocked(*n.Event)
 	} else if n.Event != nil && n.Session != "" {
-		// Something arrived somewhere else: that is exactly what unread means.
 		if n.Event.Kind == core.EventMessage || n.Event.Kind == core.EventTool {
 			a.markUnread(core.SessionKey{Source: n.Source, ID: n.Session})
 		}
 	}
-	a.mu.Unlock()
+	if a.hasSel && n.Source == a.selected.Source {
+		if n.Err != "" {
+			for i := range a.transcript {
+				a.transcript[i].Streaming = false
+			}
+		}
+		if n.Session == "" && n.Err == "" {
+			a.refreshTranscript()
+		}
+		if n.Session == a.selected.ID && (n.Status == core.StatusDone || n.Status == core.StatusIdle) {
+			for i := range a.transcript {
+				a.transcript[i].Streaming = false
+			}
+			a.refreshTranscript()
+		}
+	}
 	if n.Ask != nil {
 		a.notify(*n.Ask)
 	}
-	// A turn that ended releases the next reply the person queued for it.
-	if n.Status == core.StatusDone || n.Status == core.StatusIdle {
-		if n.Session != "" {
-			a.drainQueue(core.SessionKey{Source: n.Source, ID: n.Session})
-		}
+	if (n.Status == core.StatusDone || n.Status == core.StatusIdle) && n.Session != "" {
+		a.drainQueue(core.SessionKey{Source: n.Source, ID: n.Session})
 	}
 	a.setBadge()
-	a.refresh()
+}
+
+// update is the single handoff for asynchronous loading and connection notices.
+func (a *App) update(fn func()) {
+	if a.win != nil {
+		a.win.Update(func() {
+			if a.ctx.Err() == nil {
+				fn()
+			}
+		})
+	} else if a.ctx.Err() == nil {
+		fn()
+	}
 }
 
 // mergeEventLocked folds a runtime event into the open transcript.
@@ -505,23 +573,27 @@ func (a *App) send() {
 		ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
 		defer cancel()
 		err := a.client.Send(ctx, k, text)
-		a.mu.Lock()
-		a.sending = false
-		if err != nil {
-			a.sendErr = err
-			a.composer = text
-			a.local.Update(k, func(s *store.SessionLocal) {
-				s.Failed = text
-				s.FailErr = err.Error()
-			})
-		} else {
-			a.local.Update(k, func(s *store.SessionLocal) {
-				s.Failed = ""
-				s.FailErr = ""
-			})
-		}
-		a.mu.Unlock()
-		a.refresh()
+		a.update(func() {
+			if err != nil {
+				a.local.Update(k, func(s *store.SessionLocal) {
+					s.Failed, s.FailErr = text, err.Error()
+				})
+			} else {
+				a.local.Update(k, func(s *store.SessionLocal) { s.Failed, s.FailErr = "", "" })
+			}
+			if !a.hasSel || a.selected != k {
+				return
+			}
+			a.sending = false
+			if err != nil {
+				a.sendErr = err
+				if a.composer == "" {
+					a.composer = text
+				}
+			} else {
+				a.refreshTranscript()
+			}
+		})
 	}()
 }
 
@@ -627,13 +699,13 @@ func (a *App) saveReading() {
 	if !a.hasSel || len(a.transcript) == 0 {
 		return
 	}
-	first, last := a.list.Visible()
+	first, _ := a.list.Visible()
 	first = max(0, min(first, len(a.transcript)-1))
 	id := a.transcript[first].ID
 	// At the end means "the last event is in view". A transcript short enough
 	// to fit has nothing to follow, and calling that "not following" would show
 	// the jump-to-latest entry over a conversation that has nowhere to jump.
-	atEnd := last >= len(a.transcript)-1
+	atEnd := a.list.AtEnd()
 	k := a.selected
 	a.local.Update(k, func(s *store.SessionLocal) {
 		s.ScrollID = id
@@ -644,16 +716,19 @@ func (a *App) saveReading() {
 // restoreReading puts the transcript back where it was left.
 func (a *App) restoreReading(k core.SessionKey) {
 	st := a.local.Get(k)
-	a.following = st.Follow
+	a.following = st.Follow || st.ScrollID == ""
 	if st.Follow || st.ScrollID == "" {
 		return
 	}
 	for i := range a.transcript {
 		if a.transcript[i].ID == st.ScrollID {
 			a.list.ScrollTo(i, ui.Start)
+			// FollowEnd resumes naturally if the person later scrolls to the end.
+			a.following = true
 			return
 		}
 	}
+	a.following = true
 }
 
 // saveDraft keeps what is typed for the open session, per source.

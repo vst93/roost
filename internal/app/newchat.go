@@ -83,26 +83,18 @@ func (a *App) startNewChat() {
 			Cwd:   strings.TrimSpace(st.cwd),
 			Text:  strings.TrimSpace(st.text),
 		})
-		a.mu.Lock()
-		a.newChat.busy = false
-		if err != nil {
-			a.newChat.err = err
-			a.mu.Unlock()
-			a.refresh()
-			return
+		a.update(func() {
+			a.newChat.busy = false
+			if err != nil {
+				a.newChat.err = err
+				return
+			}
+			a.closeNewChat()
+			a.open(core.SessionKey{Source: s.Source, ID: s.ID})
+		})
+		if err == nil {
+			_ = a.client.Refresh(ctx, s.Source)
 		}
-		a.mu.Unlock()
-		a.closeNewChat()
-		// The source's own list carries it from here; open it now so the
-		// person lands in the conversation they asked for.
-		a.selected = core.SessionKey{Source: s.Source, ID: s.ID}
-		a.hasSel = true
-		a.transcript = nil
-		a.loading = true
-		a.loadErr = nil
-		a.refresh()
-		go a.load(a.selected)
-		_ = a.client.Refresh(ctx, s.Source)
 	}()
 }
 

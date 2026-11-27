@@ -78,7 +78,8 @@ func (a *App) sourcesColumn(c *ui.Context) {
 		for _, src := range sources {
 			src := src
 			sel := a.form.editing != nil && a.form.editing.ID == src.ID
-			row := ui.Column(c).Padding(10, 12).Radius(8).Gap(2)
+			row := ui.Column(c).Key(src.ID).Label(view.SourceLabel(src)).
+				Role(ui.RoleButton).Focusable().Padding(10, 12).Radius(8).Gap(2)
 			if sel {
 				row.Background(a.pal.Selected)
 			} else if row.Hovered() {
@@ -217,7 +218,7 @@ func (a *App) sourceFields(c *ui.Context) {
 	field := func(label string, v *string, placeholder, hint string) {
 		ui.Column(c).Gap(5).Children(func() {
 			ui.Text(c, label).FontSize(11.5).TextColor(a.pal.Text2)
-			ui.TextInput(c, v).Placeholder(placeholder).Grow(1)
+			ui.TextInput(c, v).Label(label).Placeholder(placeholder).Grow(1)
 			if hint != "" {
 				ui.Text(c, hint).FontSize(10.5).TextColor(a.pal.Text3)
 			}
@@ -248,7 +249,7 @@ func (a *App) sourceFields(c *ui.Context) {
 		field(S("settings.user"), &a.form.user, "", "")
 		ui.Column(c).Gap(5).Children(func() {
 			ui.Text(c, S("settings.pass")).FontSize(11.5).TextColor(a.pal.Text2)
-			ui.TextInput(c, &a.form.pass).Password().Grow(1)
+			ui.TextInput(c, &a.form.pass).Label(S("settings.pass")).Password().Grow(1)
 		})
 	} else {
 		field(S("settings.addr"), &a.form.addr, "/run/user/1000/herdr.sock", "")
@@ -462,7 +463,7 @@ func (a *App) saveSource() {
 	}
 	a.form = settingsForm{}
 	// Reconnect everything: a changed source replaces its connection.
-	go a.reconnect()
+	a.reconnect()
 	a.refresh()
 }
 
@@ -478,22 +479,29 @@ func (a *App) removeSource(id core.SourceID) {
 	_ = a.settings.Save(s)
 	_ = mygo.Secrets.Delete(string(id) + "/token")
 	a.form = settingsForm{}
-	go a.reconnect()
+	a.reconnect()
 	a.refresh()
 }
 
 // reconnect rebuilds every connection from the settings.
 func (a *App) reconnect() {
-	a.client.Close()
+	old := a.client
 	a.client = client.New()
-	a.client.Subscribe(a.onNotice)
-	s := a.settings.Get()
-	for _, src := range s.Sources {
-		src := src
-		a.client.Add(a.ctx, src, func(s core.Source) (adapter.Adapter, error) {
-			return a.build(s)
-		})
+	a.subscribeClient()
+	a.autoSelect = !a.hasSel && a.selected.ID == ""
+	if a.loadCancel != nil {
+		a.loadCancel()
+		a.loadCancel = nil
 	}
+	a.loadSeq++
+	sources := a.settings.Get().Sources
+	cl := a.client
+	go func() {
+		old.Close()
+		for _, src := range sources {
+			cl.Add(a.ctx, src, a.build)
+		}
+	}()
 	a.refresh()
 }
 
