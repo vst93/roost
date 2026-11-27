@@ -609,7 +609,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 							}
 						}
 						if caps.Has(core.CapNew) {
-							if ui.Button(c, "+").Label(S("header.new")).Width(34).Clicked() {
+							if ui.Button(c, "+").Label(S("header.new")).Width(34).Disabled(!a.connected(a.selected)).Clicked() {
 								a.openNewChat()
 							}
 						}
@@ -637,24 +637,31 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 // happening" without leaving the transcript.
 func (a *App) headerStatus(c *ui.Context, s core.Session) {
 	label, col := "", a.pal.Text3
-	switch s.Status {
-	case core.StatusWorking:
-		label, col = S("status.working"), a.pal.Working
-	case core.StatusBlocked:
-		label, col = S("status.blocked"), a.pal.Blocked
-	case core.StatusDone:
-		label, col = S("status.done"), a.pal.Done
-	default:
-		return
+	if conn, ok := a.client.Conn(s.Source); !ok || conn.State != client.StateConnected {
+		label, col = S("conn.offline"), a.pal.Blocked
+		if ok && conn.State == client.StateConnecting {
+			label, col = S("conn.connecting"), a.pal.Text3
+		}
+	} else {
+		switch s.Status {
+		case core.StatusWorking:
+			label, col = S("status.working"), a.pal.Working
+		case core.StatusBlocked:
+			label, col = S("status.blocked"), a.pal.Blocked
+		case core.StatusDone:
+			label, col = S("status.done"), a.pal.Done
+		default:
+			return
+		}
 	}
 	// One line, never wrapped: a status pill that broke "needs you" across two
 	// lines grew the header taller than its own height and pushed the path
 	// underneath out of sight.
 	ui.Row(c).Gap(5).AlignItems(ui.Center).Padding(1, 7).Radius(999).
 		Background(col.Alpha(0.10)).Children(func() {
-			ui.Box(c).Size(5, 5).Radius(3).Background(col)
-			ui.Text(c, label).FontSize(10.5).TextColor(col).MaxLines(1)
-		})
+		ui.Box(c).Size(5, 5).Radius(3).Background(col)
+		ui.Text(c, label).FontSize(10.5).TextColor(col).MaxLines(1)
+	})
 }
 
 // sourceOf finds a source's configuration.
@@ -715,7 +722,9 @@ func (a *App) transcriptView(c *ui.Context) {
 		}
 		if len(evs) == 0 {
 			body := S("state.emptyBody")
-			if !a.capsOf(a.selected).Has(core.CapSend) {
+			if !a.connected(a.selected) {
+				body = S("composer.offlineHint")
+			} else if !a.capsOf(a.selected).Has(core.CapSend) {
 				body = S("state.emptyReadonlyBody")
 			}
 			a.statePane(c, stateSpec{
@@ -980,7 +989,7 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 						ui.Text(c, fmt.Sprintf(S("event.lines"), strings.Count(e.Text, "\n")+1)).FontSize(10).TextColor(a.pal.Text3)
 						ui.Spacer(c)
 						if e.Truncated && a.capsOf(a.selected).Has(core.CapExpand) {
-							if ui.Button(c, S("event.expand")).FontSize(11).Clicked() {
+							if ui.Button(c, S("event.expand")).FontSize(11).Disabled(!a.connected(a.selected)).Clicked() {
 								a.expand(e)
 							}
 						}
@@ -1174,6 +1183,24 @@ func firstNonEmpty(vals ...string) string {
 
 // composerView is the reply box: the only large control in the window.
 func (a *App) composerView(c *ui.Context) {
+	if !a.connected(a.selected) {
+		ui.Column(c).Padding(12, 18).Gap(6).Children(func() {
+			a.queueStrip(c)
+			ui.Text(c, S("composer.offlineHint")).FontSize(11).TextColor(a.pal.Text3).LineHeight(1.5)
+			ui.Row(c).Gap(8).Children(func() {
+				if conn, ok := a.client.Conn(a.selected.Source); ok && conn.Adapter != nil {
+					if ui.Button(c, S("conn.retry")).Clicked() {
+						cl, id := a.client, a.selected.Source
+						go func() { _ = cl.Refresh(a.ctx, id) }()
+					}
+				}
+				if ui.Button(c, S("header.settings")).Clicked() {
+					a.openSettings()
+				}
+			})
+		})
+		return
+	}
 	asks := a.asksOf(a.selected)
 	caps := a.capsOf(a.selected)
 	if !caps.Has(core.CapSend) {

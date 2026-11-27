@@ -84,6 +84,7 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"composer.offlineHint": "Connection unavailable. Your draft is kept. Retry or check the source in Settings.",
 	"event.lines": "%d lines",
 	// Sections
 	"bucket.needsYou": "Needs you",
@@ -303,6 +304,7 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"composer.offlineHint": "连接不可用，草稿会保留。请重试或在设置中检查来源。",
 	"event.lines": "%d 行",
 	"bucket.needsYou": "等你处理",
 	"bucket.working":  "进行中",

@@ -315,18 +315,52 @@ func (a *App) load(k core.SessionKey) {
 				return
 			}
 			a.loadErr = nil
-			// A snapshot requested before a live event must not erase it. The
-			// next list notice reconciles history once the stream is quiet.
-			if revision != a.liveRevision {
+			if a.restoreOnLoad {
+				// On first open, the transcript holds only events received while
+				// this read was in flight. Keep the history AND that live tail.
+				a.transcript = joinHistory(evs, a.transcript)
+			} else if revision == a.liveRevision {
+				a.transcript = evs
+			} else {
+				// Later refreshes must not replace newer live content.
 				return
 			}
-			a.transcript = evs
 			if a.restoreOnLoad {
 				a.restoreReading(k)
 				a.restoreOnLoad = false
 			}
 		})
 	}()
+}
+
+// joinHistory attaches the already-coalesced live tail to the initial read.
+// Unlike later refreshes, the initial snapshot must never be discarded: it
+// contains history which cannot be reconstructed from the live subscription.
+func joinHistory(history, live []core.Event) []core.Event {
+	if len(live) == 0 {
+		return history
+	}
+	for i := len(live) - 1; i >= 0; i-- {
+		for j := len(history) - 1; j >= 0; j-- {
+			h, e := history[j], live[i]
+			sameID := h.ID != "" && h.ID == e.ID
+			sameTail := j == len(history)-1 && h.Kind == e.Kind && h.Role == e.Role && e.Text != "" &&
+				(h.Text == e.Text || (e.Streaming && strings.HasSuffix(h.Text, e.Text)) ||
+					strings.HasPrefix(e.Text, h.Text) && h.Text != "")
+			if !sameID && !sameTail {
+				continue
+			}
+			// A mid-turn delta can be only the suffix of the stored response.
+			// Retain the stored prefix and mark it open for subsequent deltas.
+			if e.Streaming && strings.HasSuffix(h.Text, e.Text) {
+				e.Text = h.Text
+			}
+			e.ID = h.ID
+			history[j] = e
+			return append(history, live[i+1:]...)
+		}
+	}
+	return append(history, live...)
 }
 
 func (a *App) refreshTranscript() {
@@ -444,7 +478,9 @@ func (a *App) mergeEventLocked(e core.Event) {
 			}
 			// The reply is finished: the complete frame carries the whole text,
 			// so it replaces what was streamed rather than following it.
+			id := last.ID
 			*last = e
+			last.ID = id
 			if e.Tokens != nil {
 				last.Tokens = e.Tokens
 			}
@@ -543,6 +579,11 @@ func (a *App) capsOf(k core.SessionKey) core.Cap {
 	return 0
 }
 
+func (a *App) connected(k core.SessionKey) bool {
+	conn, ok := a.client.Conn(k.Source)
+	return ok && conn.State == client.StateConnected
+}
+
 // send delivers the composer's text.
 func (a *App) send() {
 	text := strings.TrimSpace(a.composer)
@@ -550,6 +591,10 @@ func (a *App) send() {
 		return
 	}
 	k := a.selected
+	if !a.connected(k) {
+		a.toastErr(S("conn.offline"))
+		return
+	}
 	caps := a.capsOf(k)
 	if !caps.Has(core.CapSend) {
 		a.toastErr(i18n.S("composer.readonly"))
@@ -600,6 +645,10 @@ func (a *App) send() {
 // stopTurn interrupts the running turn.
 func (a *App) stopTurn() {
 	k := a.selected
+	if !a.connected(k) {
+		a.toastErr(S("conn.offline"))
+		return
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
 		defer cancel()
@@ -617,6 +666,10 @@ func (a *App) stopTurn() {
 
 // answerAsk answers a pending request.
 func (a *App) answerAsk(ask core.Ask, choice string, answers map[string]string, secret string) {
+	if !a.connected(core.SessionKey{Source: ask.Source, ID: ask.Session}) {
+		a.toastErr(S("conn.offline"))
+		return
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
 		defer cancel()

@@ -55,15 +55,18 @@ type Client struct {
 	status  map[core.SourceID]string
 	cancels map[core.SourceID]context.CancelFunc
 	closed  bool
+	// Live status is authoritative over list endpoints that only report idle.
+	liveStatus map[core.SessionKey]core.Status
 }
 
 // New builds an empty client.
 func New() *Client {
 	return &Client{
-		conns:   map[core.SourceID]*Conn{},
-		asks:    map[core.AskKey]core.Ask{},
-		status:  map[core.SourceID]string{},
-		cancels: map[core.SourceID]context.CancelFunc{},
+		conns:      map[core.SourceID]*Conn{},
+		asks:       map[core.AskKey]core.Ask{},
+		status:     map[core.SourceID]string{},
+		cancels:    map[core.SourceID]context.CancelFunc{},
+		liveStatus: map[core.SessionKey]core.Status{},
 	}
 }
 
@@ -211,6 +214,11 @@ func (c *Client) fail(id core.SourceID, err error) {
 		conn.State = StateError
 		conn.Err = err
 	}
+	for k := range c.liveStatus {
+		if k.Source == id {
+			delete(c.liveStatus, k)
+		}
+	}
 	c.status[id] = err.Error()
 	c.mu.Unlock()
 	c.notify(core.Notice{Source: id, Err: err.Error()})
@@ -218,6 +226,21 @@ func (c *Client) fail(id core.SourceID, err error) {
 
 // mergeLocked replaces one source's sessions in the merged list.
 func (c *Client) mergeLocked(src core.SourceID, sessions []core.Session) {
+	for i := range sessions {
+		k := core.SessionKey{Source: src, ID: sessions[i].ID}
+		if status, ok := c.liveStatus[k]; ok {
+			sessions[i].Status = status
+			for _, prev := range c.sessions {
+				if prev.Key() == k && prev.Updated.After(sessions[i].Updated) {
+					sessions[i].Updated = prev.Updated
+					break
+				}
+			}
+		}
+		if n := c.pendingForLocked(src, sessions[i].ID); n > 0 {
+			sessions[i].Pending, sessions[i].Status = n, core.StatusBlocked
+		}
+	}
 	kept := c.sessions[:0]
 	for _, s := range c.sessions {
 		if s.Source != src {
@@ -233,11 +256,20 @@ func (c *Client) mergeLocked(src core.SourceID, sessions []core.Session) {
 // apply folds a runtime notice into the client's state.
 func (c *Client) apply(n core.Notice) {
 	c.mu.Lock()
+	k := core.SessionKey{Source: n.Source, ID: n.Session}
+	if n.Removed {
+		delete(c.liveStatus, k)
+	} else if n.Status != "" && n.Session != "" {
+		c.liveStatus[k] = n.Status
+	} else if n.Event != nil && n.Session != "" && n.Event.Role == core.RoleAssistant && c.liveStatus[k] != core.StatusBlocked {
+		c.liveStatus[k] = core.StatusWorking
+	}
 	switch {
 	case n.Ask != nil:
 		ask := *n.Ask
 		ask.Source = n.Source
 		c.asks[ask.Key()] = ask
+		c.liveStatus[core.SessionKey{Source: n.Source, ID: ask.Session}] = core.StatusBlocked
 		for i := range c.sessions {
 			if c.sessions[i].Source == n.Source && c.sessions[i].ID == ask.Session {
 				c.sessions[i].Status = core.StatusBlocked
@@ -249,6 +281,9 @@ func (c *Client) apply(n core.Notice) {
 			if k.Source == n.Source && k.ID == n.AskDone {
 				ask := c.asks[k]
 				delete(c.asks, k)
+				if c.pendingForLocked(n.Source, ask.Session) == 0 {
+					c.liveStatus[core.SessionKey{Source: n.Source, ID: ask.Session}] = core.StatusWorking
+				}
 				for i := range c.sessions {
 					if c.sessions[i].Source == n.Source && c.sessions[i].ID == ask.Session {
 						c.sessions[i].Pending = c.pendingForLocked(n.Source, ask.Session)
@@ -494,7 +529,7 @@ func (c *Client) Create(ctx context.Context, src core.SourceID, opts adapter.Cre
 func (c *Client) Creatable() []core.Source {
 	var out []core.Source
 	for _, conn := range c.Conns() {
-		if conn.Caps.Has(core.CapNew) {
+		if conn.State == StateConnected && conn.Caps.Has(core.CapNew) {
 			out = append(out, conn.Source)
 		}
 	}

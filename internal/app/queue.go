@@ -76,7 +76,7 @@ func (a *App) queueOf(k core.SessionKey) []string {
 // the next one waits for the turn that reply starts, which is what "one at a
 // time, in the order typed" means.
 func (a *App) drainQueue(k core.SessionKey) {
-	if a.draining[k] {
+	if !a.connected(k) || a.draining[k] {
 		return
 	}
 	q := a.queueOf(k)
