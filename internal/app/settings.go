@@ -56,6 +56,7 @@ func (a *App) settingsView(c *ui.Context) {
 			ui.Box(c).Width(1).Background(a.pal.Hairline).FillHeight()
 			a.settingsForm(c)
 		})
+		a.toastLayer(c)
 	})
 }
 

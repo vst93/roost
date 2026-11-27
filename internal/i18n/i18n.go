@@ -126,6 +126,8 @@ var en = map[string]string{
 	"state.noSourceTitle": "No source is connected",
 	"state.noSourceBody": "roost reads and answers agents you already run. Add your Hermes or herdr in Settings; it never starts one for you.",
 	"state.addSource":     "Add a source",
+	"state.noSessionsTitle": "No sessions yet",
+	"state.noSessionsBody":  "This source is connected and has not reported any sessions. Start one in the agent itself and it appears here.",
 
 	// Status
 	"status.working": "working",
@@ -329,6 +331,8 @@ var zh = map[string]string{
 	"state.noSourceTitle": "还没有连接任何来源",
 	"state.noSourceBody": "roost 读取并回复你自己运行的 agent。在设置里添加你的 Hermes 或 herdr——它不会替你启动任何一个。",
 	"state.addSource":     "添加来源",
+	"state.noSessionsTitle": "还没有会话",
+	"state.noSessionsBody":  "这个来源已经连上，只是它还没有报告任何会话。在 agent 那边开一个，这里就会出现。",
 
 	"status.working": "进行中",
 	"status.blocked": "等你处理",

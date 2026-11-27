@@ -26,7 +26,6 @@ func (a *App) View(c *ui.Context) {
 	if a.screen == ScreenSettings {
 		a.settingsView(c)
 		a.paletteView(c)
-		a.toastLayer(c)
 		return
 	}
 	// The layout is a function of the room the window has, read from the frame
@@ -39,7 +38,6 @@ func (a *App) View(c *ui.Context) {
 	}
 	a.paletteView(c)
 	a.newChatView(c)
-	a.toastLayer(c)
 }
 
 // narrowWidth is where the sidebar stops fitting beside the transcript.
@@ -154,7 +152,9 @@ func (a *App) chatArea(c *ui.Context) {
 		return
 	}
 	a.transcriptView(c)
-	a.composerView(c)
+	if a.hasSel {
+		a.composerView(c)
+	}
 }
 
 // sidebar draws the three sections and the footer.
@@ -323,10 +323,21 @@ func (a *App) statusDot(c *ui.Context, row view.Row) {
 
 // sidebarEmpty is what the sidebar says when it has no sessions to show.
 func (a *App) sidebarEmpty(c *ui.Context) {
+	// Two different situations, two different sentences. A source that is
+	// connected and reports nothing yet is not the same as no source at all,
+	// and telling the person to add one they already added is worse than
+	// saying nothing.
+	// The distinguishing fact is whether anything is connected at all, not
+	// whether a source was typed into settings: the demo counts as a
+	// connection, and telling a person "no source is connected" while the demo
+	// is right there reads as a bug.
+	title, body := S("state.noSourceTitle"), S("state.noSourceBody")
+	if len(a.client.Conns()) > 0 {
+		title, body = S("state.noSessionsTitle"), S("state.noSessionsBody")
+	}
 	ui.Column(c).Padding(16, 14).Gap(8).Children(func() {
-		ui.Text(c, S("state.noSourceTitle")).FontSize(12.5).Bold().TextColor(a.pal.Text2)
-		ui.Text(c, S("state.noSourceBody")).FontSize(11.5).TextColor(a.pal.Text3).
-			LineHeight(1.55)
+		ui.Text(c, title).FontSize(12.5).Bold().TextColor(a.pal.Text2)
+		ui.Text(c, body).FontSize(11.5).TextColor(a.pal.Text3).LineHeight(1.55)
 		if ui.Button(c, "+ "+S("state.addSource")).Clicked() {
 			a.openSettings()
 		}
@@ -359,7 +370,9 @@ func (a *App) sidebarFooter(c *ui.Context) {
 
 // demoNotice says, once, that what is on screen is sample data.
 func (a *App) demoNotice(c *ui.Context) {
-	if !a.isDemo() {
+	if !a.isDemo() || len(a.client.Sessions()) == 0 {
+		// "A preview with sample sessions" when there are none would be a
+		// promise the window does not keep.
 		return
 	}
 	ui.Column(c).Padding(8, 10).Gap(3).Radius(7).
@@ -549,6 +562,14 @@ func (a *App) transcriptView(c *ui.Context) {
 			a.errorPane(c, a.loadErr)
 			return
 		}
+		if !a.hasSel {
+			a.statePane(c, stateSpec{
+				glyph: "◇",
+				title: S("session.noneSelected"),
+				body:  S("session.noneHint"),
+			})
+			return
+		}
 		if len(evs) == 0 {
 			a.statePane(c, stateSpec{
 				glyph: "◇",
@@ -569,15 +590,14 @@ func (a *App) transcriptView(c *ui.Context) {
 		// up. Saying so, with a way back, is what keeps a new reply from being
 		// missed without taking the reading position away.
 		//
-		// It floats over the last lines rather than sitting under the list: as a
-		// row in the flow it pushed the transcript up and cut a code block in
-		// half the moment it appeared.
+		// Its own row under the list, not a floating chip over it: anything
+		// drawn on top of a scroll viewport covers whatever happens to be at
+		// the bottom edge, which in this transcript is usually the middle of a
+		// code block. A row costs 30 points of viewport and hides nothing.
 		if !a.list.AtEnd() {
-			ui.Row(c).Absolute().Left(0).Right(0).Bottom(10).
-				Justify(ui.Center).Children(func() {
+			ui.Row(c).Justify(ui.Center).Padding(0, 0, 8, 0).Children(func() {
 					e := ui.Row(c).Padding(6, 13).Radius(999).
 						Background(a.pal.Elevated).Border(1, a.pal.Hairline).
-						Shadow(0, 6, 18, 0, ui.RGBA(0, 0, 0, 0.35)).
 						Children(func() {
 							ui.Text(c, S("chat.latest")).FontSize(11.5).TextColor(a.pal.Text2)
 						})
@@ -589,6 +609,7 @@ func (a *App) transcriptView(c *ui.Context) {
 					}
 				})
 		}
+		a.toastLayer(c)
 	})
 }
 
@@ -1131,8 +1152,12 @@ func (a *App) toastLayer(c *ui.Context) {
 	if len(ts) == 0 {
 		return
 	}
-	ui.Column(c).Fill().Justify(ui.End).AlignItems(ui.Center).Padding(0, 0, 20, 0).
-		Gap(6).Children(func() {
+	// Absolutely positioned, not a row in the flow. As a Fill() column it took
+	// part in the layout, so while a toast was on screen the whole window was
+	// laid out shorter than its own height and the rest stayed black: the
+	// interface visibly jumped whenever a message appeared.
+	ui.Column(c).Absolute().Left(0).Right(0).Bottom(6).
+		AlignItems(ui.Center).Gap(6).Children(func() {
 		for _, t := range ts {
 			col := a.pal.Text2
 			if t.err {

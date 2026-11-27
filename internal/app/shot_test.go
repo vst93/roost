@@ -61,9 +61,17 @@ func TestShots(t *testing.T) {
 		// The same moment with Reduce Motion on: the words stay, the spinner
 		// goes, and every transition is instant.
 		{"streaming-still", 1240, 820, true, i18n.EN, true, false, 0},
+		// Nothing to show, three ways: no source, a session with no messages,
+		// and no session chosen.
+		{"no-source-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"empty-session-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		{"no-session-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
 	}
 	for _, c := range cases {
 		var tweaks []func(*fake.World)
+		if c.name == "no-source-dark" {
+			tweaks = append(tweaks, func(w *fake.World) { w.Clear() })
+		}
 		if c.name == "header-long-narrow" {
 			tweaks = append(tweaks, func(w *fake.World) {
 				w.Retitle("s1", "Fix the flaky upload test that fails about one run in five on CI only")
@@ -77,7 +85,11 @@ func TestShots(t *testing.T) {
 		}
 		a.theme = a.pal.Theme(c.dark)
 		a.md.Theme = a.markdownTheme()
-		waitSessions(t, a)
+		// A cleared source has no sessions to wait for: waiting would time out
+		// on the very state being photographed.
+		if c.name != "no-source-dark" {
+			waitSessions(t, a)
+		}
 		if c.open {
 			g := a.groups()
 			a.open(g[0].Rows[0].Session.Key())
@@ -105,6 +117,13 @@ func TestShots(t *testing.T) {
 			}
 		case "loading-dark":
 			a.loading = true
+		case "empty-session-dark":
+			// A session open with nothing in it: the copy that used to be shown
+			// when no session was chosen at all.
+			a.transcript = nil
+		case "no-session-dark":
+			a.hasSel = false
+			a.transcript = nil
 		case "streaming-dark", "streaming-still":
 			// A session with no pending request, so the message is sent rather
 			// than queued and the reply can be caught mid-arrival.

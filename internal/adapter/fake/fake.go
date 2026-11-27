@@ -46,6 +46,15 @@ func (w *World) Retitle(id, title string) {
 	}
 }
 
+// Clear removes every session. It is for tests that need the state a source
+// reports when it has nothing yet; it changes no behaviour.
+func (w *World) Clear() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.sessions = nil
+	w.events = nil
+}
+
 // New builds the demo world: a few sessions in every status, one of them with
 // a tool call and a long body, one waiting on an approval.
 func New() *World {
