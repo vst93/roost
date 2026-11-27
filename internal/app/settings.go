@@ -485,6 +485,12 @@ func (a *App) removeSource(id core.SourceID) {
 
 // reconnect rebuilds every connection from the settings.
 func (a *App) reconnect() {
+	// Replacing a source invalidates its live stream just like a disconnect.
+	// Keep cached text visible, but never carry its unconfirmed tail or writing
+	// cue into the replacement connection's authoritative history.
+	a.finishStream()
+	a.liveTail = nil
+	a.loading = false
 	old := a.client
 	a.client = client.New()
 	a.subscribeClient()
