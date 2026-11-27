@@ -81,8 +81,11 @@ type App struct {
 	folded map[string]bool
 
 	// search state
-	searching bool
-	query     string
+	searching   bool
+	query       string
+	findMatches []int
+	findIndex   int
+	findID      string
 
 	// settings form
 	form settingsForm
@@ -285,8 +288,7 @@ func (a *App) open(k core.SessionKey) {
 	a.following = true
 	a.sendErr = nil
 	a.sending = false
-	a.searching = false
-	a.query = ""
+	a.closeFind()
 	a.queueExpanded = false
 	a.loading = true
 	a.loadErr = nil
@@ -326,6 +328,7 @@ func (a *App) load(k core.SessionKey) {
 			// Never infer identity from text or combine REST rows with stream
 			// frames. A newer snapshot is the entire official conversation.
 			a.transcript = evs
+			a.reindexFind()
 			// Only a successful read STARTED after the preview stopped may
 			// retire it. A read in flight cannot dismiss newer output.
 			if previewDone && a.previewDone && previewVersion == a.previewVersion {

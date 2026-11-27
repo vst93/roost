@@ -84,6 +84,11 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"search.previous": "Previous matching message (Shift+Enter)",
+	"search.next": "Next matching message (Enter)",
+	"search.messages": "%d matching messages",
+	"search.current": "Current matching message",
+
 	"ask.submitting": "Submitting answer…",
 	"ask.retryHint": "Your answer is kept. You can try submitting again.",
 	"ask.unavailable": "Answer this request in the original runtime.",
@@ -318,7 +323,7 @@ var en = map[string]string{
 	"palette.searching": "Searching…",
 	"palette.none":      "Nothing matched.",
 	"palette.hint":      "Type to search every session of every source.",
-	"palette.failed":    "The search failed",
+	"palette.failed":    "Some sources could not be searched",
 	"palette.openSession": "Open the session",
 
 	// Terminal
@@ -329,6 +334,11 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"search.previous": "上一条匹配消息（Shift+Enter）",
+	"search.next": "下一条匹配消息（Enter）",
+	"search.messages": "%d 条匹配消息",
+	"search.current": "当前匹配消息",
+
 	"ask.submitting": "正在提交回答…",
 	"ask.retryHint": "回答已保留，可以重新提交。",
 	"ask.unavailable": "请在原运行时中回答这条请求。",
@@ -543,7 +553,7 @@ var zh = map[string]string{
 	"palette.searching": "搜索中…",
 	"palette.none":      "没有匹配。",
 	"palette.hint":      "输入即可搜索所有来源的所有会话。",
-	"palette.failed":    "搜索失败",
+	"palette.failed":    "部分来源搜索失败",
 	"palette.openSession": "打开这个会话",
 
 	"terminal.title":  "终端",

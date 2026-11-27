@@ -631,10 +631,8 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 				// session rather than as stray glyphs in the corner.
 				ui.Row(c).Gap(1).Padding(1).Radius(8).
 					Background(a.pal.Elevated).AlignItems(ui.Center).Children(func() {
-						if caps.Has(core.CapSearch) {
-							if ui.Button(c, "⌕").Label(S("header.search")).Width(34).Clicked() {
-								a.searching = !a.searching
-							}
+						if ui.Button(c, "⌕").Label(S("header.search")).Width(34).Clicked() {
+							if a.searching { a.closeFind() } else { a.openFind() }
 						}
 						if caps.Has(core.CapNew) {
 							if ui.Button(c, "+").Label(S("header.new")).Width(34).Disabled(!a.connected(a.selected)).Clicked() {
@@ -779,7 +777,12 @@ func (a *App) transcriptView(c *ui.Context) {
 			// a demo.
 			ui.Row(c).Justify(ui.Center).Children(func() {
 				if i < len(evs) {
-					a.eventRow(c, evs[i], prevEvent(evs, i))
+					ui.Column(c).Children(func() {
+						if a.searching && a.findID != "" && evs[i].ID == a.findID {
+							ui.Text(c, S("search.current")).FontSize(10.5).TextColor(a.pal.Working).Padding(4, 0)
+						}
+						a.eventRow(c, evs[i], prevEvent(evs, i))
+					})
 				} else {
 					a.livePreviewView(c)
 				}
@@ -838,37 +841,6 @@ func (a *App) livePreviewView(c *ui.Context) {
 			ui.Text(c, S("preview.syncing")).FontSize(10.5).TextColor(a.pal.Text3)
 		}
 	})
-}
-
-// searchBar is the find bar above the transcript.
-func (a *App) searchBar(c *ui.Context) {
-	ui.Row(c).Padding(8, 18).Gap(8).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
-			in := ui.TextInput(c, &a.query).Placeholder(S("search.placeholder")).Grow(1).AutoFocus()
-			in.Label(S("search.label"))
-			if in.Submitted() {
-				a.jumpToMatch()
-			}
-			if ui.Button(c, "✕").Label(S("action.dismiss")).Width(28).Clicked() {
-				a.searching = false
-				a.query = ""
-			}
-		})
-}
-
-func (a *App) jumpToMatch() {
-	q := strings.ToLower(strings.TrimSpace(a.query))
-	if q == "" {
-		return
-	}
-	for i, e := range a.transcript {
-		if strings.Contains(strings.ToLower(e.Text), q) || strings.Contains(strings.ToLower(e.Title), q) {
-			a.following = true
-			a.list.ScrollTo(i, ui.Start)
-			a.refresh()
-			return
-		}
-	}
 }
 
 // readingWidth is how wide the transcript's prose column is. Codex's is about

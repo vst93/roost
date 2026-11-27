@@ -485,6 +485,7 @@ func (a *App) removeSource(id core.SourceID) {
 
 // reconnect rebuilds every connection from the settings.
 func (a *App) reconnect() {
+	a.closePalette()
 	// Answers and especially secret fields belong to this connection only.
 	a.sending = false
 	a.answers = nil

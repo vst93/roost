@@ -10,6 +10,7 @@ package client
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -550,6 +551,10 @@ func (c *Client) Search(ctx context.Context, src core.SourceID, query string, li
 	var out []core.SearchHit
 	var firstErr error
 	for _, conn := range c.Conns() {
+		if err := ctx.Err(); err != nil {
+			firstErr = errors.Join(firstErr, err)
+			break
+		}
 		if src != "" && conn.Source.ID != src {
 			continue
 		}
@@ -557,11 +562,13 @@ func (c *Client) Search(ctx context.Context, src core.SourceID, query string, li
 		if !ok {
 			continue
 		}
+		if conn.State != StateConnected {
+			firstErr = errors.Join(firstErr, fmt.Errorf("%s: %s", conn.Source.Name, conn.State))
+			continue
+		}
 		hits, err := s.Search(ctx, query, limit)
 		if err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
+			firstErr = errors.Join(firstErr, fmt.Errorf("%s: %w", conn.Source.Name, err))
 			continue
 		}
 		for i := range hits {
@@ -569,10 +576,7 @@ func (c *Client) Search(ctx context.Context, src core.SourceID, query string, li
 		}
 		out = append(out, hits...)
 	}
-	if len(out) == 0 && firstErr != nil {
-		return nil, firstErr
-	}
-	return out, nil
+	return out, firstErr // partial results must not hide failed sources
 }
 
 // Refresh re-lists one source, which is what the Refresh button does.

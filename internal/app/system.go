@@ -38,8 +38,7 @@ func (a *App) Menu() *mygo.Menu {
 		{Label: "View", Submenu: []*mygo.MenuItem{
 			{Label: i18n.S("palette.title"), Accelerator: "CmdOrCtrl+K", Click: click(a.openPalette)},
 			{Label: i18n.S("header.search"), Accelerator: "CmdOrCtrl+F", Click: click(func() {
-				a.searching = true
-				a.refresh()
+				a.openFind()
 			})},
 			{Label: i18n.S("header.refresh"), Accelerator: "CmdOrCtrl+R", Click: click(func() {
 				if a.hasSel {
@@ -88,8 +87,7 @@ func (a *App) shortcuts(c *ui.Context) {
 		a.openPalette()
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyF) || c.Shortcut(ui.Ctrl, ui.KeyF) {
-		a.searching = true
-		a.refresh()
+		a.openFind()
 	}
 	// Escape backs out of whatever is on top, one layer at a time: palette,
 	// then settings, then the find bar. A keyboard path that can only go
@@ -106,9 +104,7 @@ func (a *App) shortcuts(c *ui.Context) {
 			a.closeSettings()
 			a.refresh()
 		case a.searching:
-			a.searching = false
-			a.query = ""
-			a.refresh()
+			a.closeFind()
 		}
 	}
 }

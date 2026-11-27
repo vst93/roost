@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"sort"
 	"strings"
 	"time"
 
@@ -51,102 +50,87 @@ type paletteState struct {
 	// err is a search that failed, which is not the same as no results.
 	err error
 	// seq guards against a slow answer overwriting a newer one.
-	seq int
+	seq    int
+	cancel context.CancelFunc
 }
 
 // openPalette shows the palette, focused and empty.
 func (a *App) openPalette() {
+	a.closePalette()
 	a.palette.open = true
-	a.palette.query = ""
-	a.palette.hits = nil
-	a.palette.choice = 0
-	a.palette.err = nil
 	a.refresh()
 }
 
-// closePalette hides it and forgets the query.
+// Never reuse a request sequence when reopening the palette.
 func (a *App) closePalette() {
-	a.palette = paletteState{}
+	if a.palette.cancel != nil {
+		a.palette.cancel()
+	}
+	a.palette = paletteState{seq: a.palette.seq + 1}
 	a.refresh()
 }
 
-// searchAll looks for text in every source, and fills the palette.
-//
-// Sessions whose title matches come first: a person searching "upload" more
-// often means the session about uploads than a sentence that mentions it.
+// Local results are published on the UI thread before any remote I/O. A slow
+// source may add results or an error, but cannot hide local navigation.
 func (a *App) searchAll(query string) {
+	if a.palette.cancel != nil {
+		a.palette.cancel()
+		a.palette.cancel = nil
+	}
+	a.palette.seq++
+	a.palette.hits = nil
+	a.palette.err = nil
+	a.palette.choice = 0
+	a.palette.searching = false
+	a.palette.list.ScrollTo(0, ui.Start)
 	query = strings.TrimSpace(query)
 	if query == "" {
-		a.palette.hits = nil
-		a.palette.searching = false
 		a.refresh()
 		return
 	}
-	a.palette.seq++
-	seq := a.palette.seq
-	a.palette.searching = true
-	a.refresh()
-
-	go func() {
-		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
-		defer cancel()
-
-		var hits []paletteHit
-		// Titles first, from the list already in memory: instant, and right
-		// far more often than not.
-		lower := strings.ToLower(query)
-		for _, s := range a.client.Sessions() {
-			if strings.Contains(strings.ToLower(s.Title), lower) {
-				hits = append(hits, paletteHit{
-					session: s.Key(),
-					title:   view.Title(s),
-					snippet: s.Cwd,
-					source:  a.sourceName(s.Source),
-				})
-			}
-		}
-
-		// Then the sources' own search, when they have one. A session that
-		// matched by title has already been listed, and a session that matched
-		// in several messages is one place to go, not five: the panel is a list
-		// of sessions to open, so each one appears once, with its best snippet.
-		found, err := a.client.Search(ctx, "", query, 60)
-		seen := map[core.SessionKey]bool{}
-		for _, h := range hits {
-			seen[h.session] = true
-		}
-		for _, f := range found {
-			src, id := splitHit(f.Session)
-			k := core.SessionKey{Source: src, ID: id}
-			if seen[k] {
-				continue
-			}
-			s, ok := a.client.Session(k)
-			if !ok {
-				continue
-			}
-			seen[k] = true
-			hits = append(hits, paletteHit{
-				session: k,
-				title:   view.Title(s),
-				snippet: f.Snippet,
-				source:  a.sourceName(src),
+	cl, seq := a.client, a.palette.seq
+	lower := strings.ToLower(query)
+	for _, s := range cl.Sessions() {
+		if strings.Contains(strings.ToLower(s.Title+" "+s.Cwd+" "+s.Agent), lower) {
+			a.palette.hits = append(a.palette.hits, paletteHit{
+				session: s.Key(), title: view.Title(s), snippet: s.Cwd, source: a.sourceName(s.Source),
 			})
 		}
-
-		a.mu.Lock()
-		if a.palette.seq != seq {
-			a.mu.Unlock()
-			return
-		}
-		a.palette.searching = false
-		a.palette.err = err
-		a.palette.hits = hits
-		if a.palette.choice >= len(hits) {
-			a.palette.choice = 0
-		}
-		a.mu.Unlock()
-		a.refresh()
+	}
+	a.palette.searching = true
+	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
+	a.palette.cancel = cancel
+	a.refresh()
+	go func() {
+		defer cancel()
+		found, err := cl.Search(ctx, "", query, 60)
+		a.update(func() {
+			if a.client != cl || !a.palette.open || a.palette.seq != seq {
+				return
+			}
+			a.palette.cancel = nil
+			a.palette.searching = false
+			a.palette.err = err
+			seen := map[core.SessionKey]bool{}
+			for _, h := range a.palette.hits {
+				seen[h.session] = true
+			}
+			for _, f := range found {
+				src, id := splitHit(f.Session)
+				k := core.SessionKey{Source: src, ID: id}
+				if seen[k] {
+					continue
+				}
+				s, ok := cl.Session(k)
+				if !ok {
+					continue
+				}
+				seen[k] = true
+				a.palette.hits = append(a.palette.hits, paletteHit{
+					session: k, title: view.Title(s), snippet: f.Snippet, source: a.sourceName(src),
+				})
+			}
+		})
 	}()
 }
 
@@ -185,45 +169,48 @@ func (a *App) paletteView(c *ui.Context) {
 }
 
 func (a *App) palettePanel(c *ui.Context, back ui.Element) {
-	ui.Column(c).Width(620).MaxHeight(520).Padding(0).Radius(14).
+	w, _ := c.Size()
+	ui.Column(c).Width(min(float32(620), w-24)).MaxHeight(520).Padding(0).Radius(14).
 		Background(a.pal.Elevated).Border(1, a.pal.Hairline).
 		Shadow(0, 20, 50, 0, ui.RGBA(0, 0, 0, 0.45)).
 		Role(ui.RoleDialog).Label(S("palette.title")).
 		Children(func() {
-				ui.Row(c).Padding(10, 14).Gap(10).AlignItems(ui.Center).
-					BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
-						in := ui.TextInput(c, &a.palette.query).Placeholder(S("palette.placeholder")).
-							Grow(1).AutoFocus()
-						if in.Changed() {
-							a.searchAll(a.palette.query)
+			ui.Row(c).Padding(10, 14).Gap(10).AlignItems(ui.Center).
+				BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+				in := ui.TextInput(c, &a.palette.query).Placeholder(S("palette.placeholder")).
+					Grow(1).AutoFocus().Label(S("palette.title"))
+				if in.Changed() {
+					a.searchAll(a.palette.query)
+				}
+				in.OnTextKey(func(k ui.TextKey) bool {
+					switch k.Key {
+					case ui.KeyEscape:
+						a.closePalette()
+						return true
+					case ui.KeyDown:
+						if a.palette.choice < len(a.palette.hits)-1 {
+							a.palette.choice++
+							a.palette.list.ScrollTo(a.palette.choice, ui.Center)
+							a.refresh()
 						}
-						in.OnTextKey(func(k ui.TextKey) bool {
-							switch k.Key {
-							case ui.KeyEscape:
-								a.closePalette()
-								return true
-							case ui.KeyDown:
-								if a.palette.choice < len(a.palette.hits)-1 {
-									a.palette.choice++
-									a.refresh()
-								}
-								return true
-							case ui.KeyUp:
-								if a.palette.choice > 0 {
-									a.palette.choice--
-									a.refresh()
-								}
-								return true
-							case ui.KeyEnter:
-								a.chooseHit(a.palette.choice)
-								return true
-							}
-							return false
-						})
-						if ui.Button(c, "esc").Label(S("action.dismiss")).Width(38).Clicked() {
-							a.closePalette()
+						return true
+					case ui.KeyUp:
+						if a.palette.choice > 0 {
+							a.palette.choice--
+							a.palette.list.ScrollTo(a.palette.choice, ui.Center)
+							a.refresh()
 						}
-					})
+						return true
+					case ui.KeyEnter:
+						a.chooseHit(a.palette.choice)
+						return true
+					}
+					return false
+				})
+				if ui.Button(c, "esc").Label(S("action.dismiss")).Width(38).Clicked() {
+					a.closePalette()
+				}
+			})
 			a.paletteResults(c)
 		})
 	if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
@@ -233,20 +220,27 @@ func (a *App) palettePanel(c *ui.Context, back ui.Element) {
 
 // paletteResults lists the hits, or says why there are none.
 func (a *App) paletteResults(c *ui.Context) {
-	switch {
-	case a.palette.searching:
-		ui.Row(c).Padding(16, 16).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Spinner(c)
+	if a.palette.searching {
+		ui.Row(c).Padding(10, 16).Gap(8).AlignItems(ui.Center).Children(func() {
+			if !c.Preferences().ReduceMotion {
+				ui.Spinner(c)
+			}
 			ui.Text(c, S("palette.searching")).FontSize(12).TextColor(a.pal.Text3)
 		})
-		return
-	case a.palette.err != nil:
-		ui.Column(c).Padding(14, 16).Gap(4).Children(func() {
+	}
+	if a.palette.err != nil {
+		ui.Column(c).Padding(10, 16).Gap(4).Children(func() {
 			ui.Text(c, S("palette.failed")).FontSize(12).Bold().TextColor(a.pal.Blocked)
-			ui.Text(c, a.palette.err.Error()).FontSize(11.5).TextColor(a.pal.Text3).MaxWidth(560)
+			ui.Text(c, a.palette.err.Error()).FontSize(11.5).TextColor(a.pal.Text3).MaxLines(3).Selectable()
+			if ui.Button(c, S("action.retry")).Clicked() {
+				a.searchAll(a.palette.query)
+			}
 		})
-		return
-	case len(a.palette.hits) == 0:
+	}
+	if len(a.palette.hits) == 0 {
+		if a.palette.searching || a.palette.err != nil {
+			return
+		}
 		msg := S("palette.none")
 		if strings.TrimSpace(a.palette.query) == "" {
 			msg = S("palette.hint")
@@ -255,6 +249,8 @@ func (a *App) paletteResults(c *ui.Context) {
 		return
 	}
 	hits := a.palette.hits
+	a.palette.list.Key = func(i int) any { return hits[i].session }
+	a.palette.list.KeepOffset = true
 	ui.List(c, &a.palette.list, len(hits), func(i int) {
 		a.paletteRow(c, hits[i], i)
 	}).MaxHeight(400).Padding(6, 6).Gap(2)
@@ -266,11 +262,10 @@ func (a *App) paletteRow(c *ui.Context, h paletteHit, i int) {
 	if chosen {
 		bg = a.pal.Selected
 	}
-	row := ui.Column(c).Padding(8, 10).Radius(8).Gap(2).Background(bg)
+	row := ui.Column(c).Padding(8, 10).Radius(8).Gap(2).Background(bg).Focusable().Role(ui.RoleButton).Label(h.title + " · " + h.source)
 	row.Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, h.title).FontSize(13).TextColor(a.pal.Text)
-			ui.Spacer(c)
+			ui.Text(c, h.title).FontSize(13).TextColor(a.pal.Text).Grow(1).MaxLines(1)
 			ui.Text(c, h.source).FontSize(10.5).TextColor(a.pal.Text3)
 		})
 		if strings.TrimSpace(h.snippet) != "" {
@@ -291,7 +286,12 @@ func (a *App) chooseHit(i int) {
 		return
 	}
 	h := a.palette.hits[i]
+	if _, ok := a.client.Session(h.session); !ok {
+		a.searchAll(a.palette.query)
+		return
+	}
 	a.closePalette()
+	a.screen = ScreenChat
 	a.open(h.session)
 }
 
@@ -304,5 +304,3 @@ func oneLine(s string, max int) string {
 	}
 	return s
 }
-
-var _ = sort.SliceStable
