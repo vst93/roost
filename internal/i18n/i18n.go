@@ -126,6 +126,11 @@ var en = map[string]string{
 	"state.noSourceTitle": "No source is connected",
 	"state.noSourceBody": "roost reads and answers agents you already run. Add your Hermes or herdr in Settings; it never starts one for you.",
 	"state.addSource":     "Add a source",
+	"state.connectingTitle": "Connecting to %s…",
+	"state.connectingBody":  "roost is reading this source's session list. If the service is not running, start it yourself; roost never starts one for you.",
+	"state.offlineTitle":    "Can't reach %s",
+	"state.offlineBody":     "Check that the service is running and its address and credentials are correct, then retry. roost never starts it for you.",
+	"state.openSettings":    "Open settings",
 	"state.noSessionsTitle": "No sessions yet",
 	"state.noSessionsBody":  "This source is connected and has not reported any sessions. Start one in the agent itself and it appears here.",
 
@@ -331,6 +336,11 @@ var zh = map[string]string{
 	"state.noSourceTitle": "还没有连接任何来源",
 	"state.noSourceBody": "roost 读取并回复你自己运行的 agent。在设置里添加你的 Hermes 或 herdr——它不会替你启动任何一个。",
 	"state.addSource":     "添加来源",
+	"state.connectingTitle": "正在连接 %s…",
+	"state.connectingBody":  "正在读取这个来源的会话列表。如果服务没在运行，请自己启动——roost 不会替你启动。",
+	"state.offlineTitle":    "连不上 %s",
+	"state.offlineBody":     "请确认服务已运行，并检查地址和凭据后重试。roost 不会替你启动服务。",
+	"state.openSettings":    "打开设置",
 	"state.noSessionsTitle": "还没有会话",
 	"state.noSessionsBody":  "这个来源已经连上，只是它还没有报告任何会话。在 agent 那边开一个，这里就会出现。",
 

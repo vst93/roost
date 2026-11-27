@@ -12,6 +12,7 @@ import (
 
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/adapter/fake"
+	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
 )
@@ -28,11 +29,11 @@ func TestShots(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []struct {
-		name   string
-		w, h   int
-		dark   bool
-		lang   i18n.Lang
-		open   bool
+		name string
+		w, h int
+		dark bool
+		lang i18n.Lang
+		open bool
 		// top starts the transcript at its beginning instead of its end, which
 		// is the only way to see how a person's own message is drawn: a chat
 		// follows its end, so the top is off-screen by default.
@@ -49,7 +50,6 @@ func TestShots(t *testing.T) {
 		{"palette-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
 		{"settings-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
 		{"settings-narrow", 640, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
-		{"empty-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
 		{"error-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
 		{"loading-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
 		// A title far longer than any real one, at the width where the header
@@ -61,15 +61,21 @@ func TestShots(t *testing.T) {
 		// The same moment with Reduce Motion on: the words stay, the spinner
 		// goes, and every transition is instant.
 		{"streaming-still", 1240, 820, true, i18n.EN, true, false, 0},
-		// Nothing to show, three ways: no source, a session with no messages,
-		// and no session chosen.
+		// Nothing to show, five ways, each its own state and its own picture:
+		// nothing configured, a source that cannot be reached, a connected
+		// source reporting no sessions, a session with no messages, and no
+		// session chosen.
 		{"no-source-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"offline-source-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"connected-empty-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
 		{"empty-session-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
 		{"no-session-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"offline-source-narrow", 640, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"connecting-source-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
 	}
 	for _, c := range cases {
 		var tweaks []func(*fake.World)
-		if c.name == "no-source-dark" {
+		if c.name == "connected-empty-dark" {
 			tweaks = append(tweaks, func(w *fake.World) { w.Clear() })
 		}
 		if c.name == "header-long-narrow" {
@@ -77,7 +83,17 @@ func TestShots(t *testing.T) {
 				w.Retitle("s1", "Fix the flaky upload test that fails about one run in five on CI only")
 			})
 		}
-		a := newTest(t, tweaks...)
+		var a *App
+		switch c.name {
+		case "no-source-dark":
+			a = newTestNoSource(t)
+		case "offline-source-dark", "offline-source-narrow":
+			a = newTestOffline(t)
+		case "connecting-source-dark":
+			a = newTestWith(t, func(core.Source) (adapter.Adapter, error) { return blockingAdapter{}, nil })
+		default:
+			a = newTest(t, tweaks...)
+		}
 		i18n.Set(c.lang)
 		a.pal = Dark()
 		if !c.dark {
@@ -85,10 +101,13 @@ func TestShots(t *testing.T) {
 		}
 		a.theme = a.pal.Theme(c.dark)
 		a.md.Theme = a.markdownTheme()
-		// A cleared source has no sessions to wait for: waiting would time out
-		// on the very state being photographed.
-		if c.name != "no-source-dark" {
+		// A cleared or unreachable source has no sessions to wait for: waiting
+		// would time out on the very state being photographed.
+		if c.name != "connected-empty-dark" && c.name != "no-source-dark" && c.name != "offline-source-dark" && c.name != "offline-source-narrow" && c.name != "connecting-source-dark" {
 			waitSessions(t, a)
+		}
+		if c.name == "connected-empty-dark" {
+			waitConnState(t, a, "demo", client.StateConnected)
 		}
 		if c.open {
 			g := a.groups()
@@ -110,7 +129,7 @@ func TestShots(t *testing.T) {
 			a.searchAll("upload")
 			time.Sleep(400 * time.Millisecond)
 		case "error-dark":
-			// The failure a person actually meets: the runtime is not there.
+			// Transcript-load failure, distinct from a source failing its first List.
 			a.loadErr = &adapter.Unavailable{
 				Addr: "http://127.0.0.1:9119",
 				Err:  errors.New("dial tcp 127.0.0.1:9119: connect: connection refused"),

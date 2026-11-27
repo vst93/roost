@@ -133,7 +133,7 @@ SHA256SUMS
 ## 界面打磨（「精致可交付」轮）
 
 > 对应目标「把界面从能用到精致可交付」。每条都给截图或测试，截图由
-> `ROOST_SHOTS=<dir> go test ./internal/app -run TestShots` 生成，共 16 张。
+> `ROOST_SHOTS=<dir> go test ./internal/app -run TestShots` 生成，共 22 张。
 
 ### 1. 消息层级：用户与助手一眼可分，连续事件成组，时间只出现一次
 
@@ -145,18 +145,24 @@ SHA256SUMS
 
 ### 2. 空/错/加载三态各有视觉与文案
 
-**已验证**。四种情形各有一张图，都不是一行裸文字：
+**已验证**。各状态使用独立截图，不再把未选会话冒充空会话：
 
-| 情形 | 证据 | 说了什么 |
+| 情形 | 证据 | 文案与动作 |
 | --- | --- | --- |
-| 没有配置来源 | `wide-dark.png` 侧栏底部 | 「Demo data — This is a preview with sample sessions. Add a source in Settings to use your own.」+「添加来源」 |
-| 有来源但还没有会话 | `no-source-dark.png` | 「No sessions yet / 这个来源已经连上，只是它还没有报告任何会话。」 |
-| 没有选中会话 | `empty-dark.png`、`no-session-dark.png` | 「Choose a session / 从左侧挑一个，读它的记录，回答它等你回答的问题。」此时不画输入框 |
-| 选中但会话没有消息 | `empty-session-dark.png` | 「这个会话还没有消息 / 在下面说点什么，它从这里开始。」保留输入框 |
-| 正文读取中 | `loading-dark.png` | 转圈 + 「正在读取对话…」 |
-| 连接失败 | `error-dark.png` | 运行时原话 + 具体该跑的命令（`hermes serve`）+ 重试/设置 |
+| 没有来源 | `no-source-dark.png` | 来源说明 + 添加来源；不要求从空侧栏挑选会话 |
+| 首次连接中 | `connecting-source-dark.png` | Connecting to Demo… + 等待说明 + 打开设置 |
+| 来源连接失败 | `offline-source-dark.png`、`offline-source-narrow.png` | Can't reach Laptop + HTTP 错误原话 + 检查服务/地址/凭据的建议 + 重试/打开设置 |
+| 已连接但无会话 | `connected-empty-dark.png` | No sessions yet + 在 agent 中创建会话的说明 |
+| 没有选中会话 | `no-session-dark.png` | Choose a session 只在正文出现一次，不画输入框 |
+| 已选但无消息 | `empty-session-dark.png` | 空会话说明与输入框；不同于未选会话 |
+| 正文读取中 | `loading-dark.png` | 转圈 + 正在读取对话 |
+| 正文读取失败 | `error-dark.png` | 错误原话 + 来源建议 + 重试/设置；这是正文加载的 fixture，不代表初次连接路径 |
 
-这五种「没有内容」的情形互不串台，各有一张图。
+离线来源截图经真实 Hermes 适配器向本机隔离 `httptest` 服务发起 `GET /api/sessions`，
+收到 HTTP 503 后由 client 自行进入错误状态；没有手动写 `loadErr`，不访问用户运行时。
+`TestOfflineSourceSaysItCannotBeReached` 和 `TestConnectingSourceSaysSo` 约束两种状态不宣称已连接。
+`TestOfflineRetryRecovers` 在 1240 与 640 宽下点击重试，确认重新 List 后恢复为已连接的空列表。
+无适配器的配置错误只提供打开设置，避免显示不能工作的重试按钮。
 
 ### 3. 设置页排版收敛，640 宽可用
 
@@ -174,7 +180,7 @@ SHA256SUMS
 
 ### 5. 键盘可达与焦点环
 
-**已验证**，四个测试（`internal/app/k_test.go`）：
+**已验证**，五个测试（`internal/app/k_test.go`）：
 
 - `TestKeyboardSwitchesSession` — Cmd+1..9 切会话
 - `TestKeyboardOpensSearch` — Cmd+F 开搜索，Escape 关
@@ -202,7 +208,7 @@ Reduce Motion：转圈消失、文字保留，过渡时长变为负数（mygo �
 ### 8. 每组即提交推送
 
 **已验证**。P1 `a586151`、P2 `0291133`、P3 `24ea980`、P4 `c960f93`、P5 `0f8811f`、
-P6 `4cc0873`，均已 push 到 origin/main。
+P6 `4cc0873`、P7 `0b6b703`，以及复审修复 `6e70535`，均已 push 到 origin/main。
 
 ### 复审后修掉的四个问题（上一版证据里的真缺陷）
 
@@ -215,7 +221,7 @@ P6 `4cc0873`，均已 push 到 origin/main。
    没有会话可输入，就不该摆一个输入框。测试：`TestNoSessionSaysChooseASession`。
 
 2. **空来源与空会话没区分**。`sidebarEmpty()` 无条件说「没有连接任何来源」，即使来源
-   已连上、只是没有会话。现在按「有没有连接」分流：连着但没有会话说「还没有会话」。
+   已连上、只是没有会话。第一次修复按连接对象是否存在分流，第二次复审发现离线也有连接对象；现按 `conn.State` 分流，只有 StateConnected 才说「还没有会话」。
    测试：`TestConnectedSourceWithNoSessionsSaysSo`。
 
 3. **提示条把整个界面压矮**。toast 原本是一个 `Fill()` 的列，参与根布局，结果有提示时
@@ -227,6 +233,14 @@ P6 `4cc0873`，均已 push 到 origin/main。
    通常是代码块中间。现在它是列表下方的独立一行，代价是视口矮 30 点，一个字都不盖。
    测试：`TestJumpToLatestCoversNothing`（对「除它以外的每一段文字」逐一查重叠）。
 
+### 第二次复审修复：连接对象不等于已连接
+
+- `emptySpec` 统一无来源、连接中、失败、已连接空列表的判断，侧栏与正文不再互相矛盾。
+- 宽窗侧栏保留标题与动作，正文解释原因；640 宽只显示侧栏时保留完整说明。
+- 删除重复的 `empty-dark` 截图，`no-source-dark` 改用没有连接的 fixture；已连接空列表单独命名。
+- 删除头部重复的 Choose a session；文档两处截图数量统一为 22。
+- 新增中英文案各 5 个 key；本次只改 app、i18n 与验收记录，适配器/领域运行时不变。
+
 ### 本轮顺带修掉的缺陷（都从截图里看出来）
 
 - 正文列写死 720 宽，640 窗口里整行字被右边界切断 → 改为按当帧尺寸计算
@@ -237,9 +251,9 @@ P6 `4cc0873`，均已 push 到 origin/main。
 
 ## 数字
 
-- 单元测试：**122 个通过 + 1 个跳过**（`TestShots` 未设 `ROOST_SHOTS` 时跳过），14 个包，无窗口、无网络、无 GPU
+- 单元测试：**125 个顶层测试通过 + 1 个跳过**（`TestShots` 未设 `ROOST_SHOTS` 时跳过），14 个包，无窗口、无外部网络、无 GPU（连接失败测试使用本机隔离 HTTP fixture）
 - 实机测试（`-tags live`）：hermes 8 项（含澄清全链路）、herdr 5 项（含发送全链路）、history 2 项
-- 界面截图：**19 张**（1240 与 640 两种宽度、深色与浅色两套主题、中英两种语言、五种空态、两种动效偏好）
+- 界面截图：**22 张**（1240 与 640 两种宽度、深色与浅色两套主题、中英两种语言、五种空态、两种动效偏好）
 - 代码：约 12k 行 Go（含测试）
 - 适配器：hermes / herdr-tui / herdr-core / history(pi,codex,claude) / fake
 

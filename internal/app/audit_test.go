@@ -1,12 +1,18 @@
 package app
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/adapter/fake"
+	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
 )
@@ -58,12 +64,7 @@ func TestEmptySessionKeepsItsComposer(t *testing.T) {
 func TestConnectedSourceWithNoSessionsSaysSo(t *testing.T) {
 	a := newTest(t, func(w *fake.World) { w.Clear() })
 	tt := ui.NewTester(a.View, 1240, 820)
-	// Wait for the connection to exist, then for its (empty) list.
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) && len(a.client.Conns()) == 0 {
-		time.Sleep(5 * time.Millisecond)
-	}
-	time.Sleep(200 * time.Millisecond)
+	waitConnState(t, a, "demo", client.StateConnected)
 	tt.Frame()
 	texts := tt.Texts()
 
@@ -119,7 +120,7 @@ func TestToastStaysInsideTheWindow(t *testing.T) {
 	}
 	if d := withToast - quiet; d < -1 {
 		t.Fatalf("a toast shortened the layout by %.0f points (%.0f → %.0f)",
-			-quiet+d, quiet, withToast)
+			-d, quiet, withToast)
 	}
 	if quiet < h-40 {
 		t.Fatalf("the layout ends at %.0f of %d even with no toast", quiet, h)
@@ -144,7 +145,7 @@ func TestJumpToLatestCoversNothing(t *testing.T) {
 	tt.Frame()
 	chip, ok := tt.Find(i18n.S("chat.latest"))
 	if !ok {
-		t.Skip("the chip is not showing in this frame")
+		t.Fatal("the chip is not showing in this frame")
 	}
 	for _, s := range tt.Texts() {
 		if s == i18n.S("chat.latest") {
@@ -161,6 +162,16 @@ func TestJumpToLatestCoversNothing(t *testing.T) {
 func overlap(a, b ui.Rect) bool {
 	return a.X < b.X+b.W && b.X < a.X+a.W && a.Y < b.Y+b.H && b.Y < a.Y+a.H
 }
+
+// blockingAdapter is a source that has not answered yet.
+type blockingAdapter struct{ adapter.Adapter }
+
+func (blockingAdapter) List(ctx context.Context) ([]core.Session, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func (blockingAdapter) Caps() core.Cap { return 0 }
 
 func mustShow(t *testing.T, texts []string, want string) {
 	t.Helper()
@@ -194,4 +205,75 @@ func waitLoad(t *testing.T, a *App) {
 	t.Fatal("the transcript never finished loading")
 }
 
-var _ = core.SessionKey{}
+// A source that cannot be reached must say so. It used to introduce itself as
+// "This source is connected and has not reported any sessions", with an
+// "Offline" line directly underneath it in the same sidebar.
+func TestOfflineSourceSaysItCannotBeReached(t *testing.T) {
+	a := newTestOffline(t)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	texts := tt.Texts()
+
+	mustNotShow(t, texts, i18n.S("state.noSessionsTitle"))
+	mustNotShow(t, texts, i18n.S("state.noSourceTitle"))
+	mustNotShow(t, texts, i18n.S("session.noneHint"))
+	if !tt.HasText("Hermes service unavailable") {
+		t.Fatalf("the failure's own words are missing; shown: %v", texts)
+	}
+	// And it has to offer a way out, not just a diagnosis.
+	if _, ok := tt.Find(i18n.S("conn.retry")); !ok {
+		t.Fatal("no retry offered for an unreachable source")
+	}
+	if _, ok := tt.Find(i18n.S("state.openSettings")); !ok {
+		t.Fatal("no way into settings offered for an unreachable source")
+	}
+}
+
+// The connecting state says it is connecting, rather than claiming the source
+// is connected before its first list has arrived.
+func TestConnectingSourceSaysSo(t *testing.T) {
+	a := newTestWith(t, func(core.Source) (adapter.Adapter, error) {
+		// An adapter whose List never returns keeps the connection in
+		// "connecting", which is the state a slow agent shows while it starts.
+		return blockingAdapter{}, nil
+	})
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	mustShow(t, tt.Texts(), fmt.Sprintf(i18n.S("state.connectingTitle"), "Demo"))
+}
+
+// A real button click must re-list the same source, not merely clear its error.
+func TestOfflineRetryRecovers(t *testing.T) {
+	for _, width := range []int{1240, 640} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			source := &retrySource{}
+			a := newTestWith(t, func(core.Source) (adapter.Adapter, error) { return source, nil })
+			waitConnState(t, a, "demo", client.StateError)
+			tt := ui.NewTester(a.View, width, 820)
+			tt.Frame()
+			if !tt.HasText(i18n.S("state.offlineBody")) {
+				t.Fatal("missing recovery advice")
+			}
+			source.ready.Store(true)
+			if err := tt.Click(i18n.S("conn.retry")); err != nil {
+				t.Fatal(err)
+			}
+			waitConnState(t, a, "demo", client.StateConnected)
+			tt.Frame()
+			mustShow(t, tt.Texts(), i18n.S("state.noSessionsTitle"))
+			mustNotShow(t, tt.Texts(), i18n.S("session.noneHint"))
+		})
+	}
+}
+
+type retrySource struct {
+	blockingAdapter
+	ready atomic.Bool
+}
+
+func (s *retrySource) List(context.Context) ([]core.Session, error) {
+	if !s.ready.Load() {
+		return nil, errors.New("service unavailable")
+	}
+	return nil, nil
+}

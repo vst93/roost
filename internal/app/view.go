@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
 )
@@ -321,25 +322,116 @@ func (a *App) statusDot(c *ui.Context, row view.Row) {
 	ui.Box(c).Size(6, 6).Radius(3).Background(col)
 }
 
+// connTrouble prioritizes failed sources over sources still connecting.
+func (a *App) connTrouble() (conn *client.Conn, connecting bool) {
+	var bad *client.Conn
+	for _, conn := range a.client.Conns() {
+		switch conn.State {
+		case client.StateConnected:
+			continue
+		case client.StateConnecting:
+			if bad == nil {
+				bad, connecting = conn, true
+			}
+		default:
+			// error or offline: this one wins over a mere "connecting".
+			return conn, false
+		}
+	}
+	return bad, connecting
+}
+
+// emptySpec explains why there are no sessions to choose.
+func (a *App) emptySpec(c *ui.Context) (stateSpec, bool) {
+	if len(a.client.Conns()) == 0 {
+		// Nothing is connected at all. "Pick one from the sidebar" would be a
+		// dead end: the sidebar has nothing to pick.
+		return stateSpec{
+			glyph: "◇",
+			title: S("state.noSourceTitle"),
+			body:  S("state.noSourceBody"),
+			actions: func() {
+				if ui.Button(c, "+ "+S("state.addSource")).Clicked() {
+					a.openSettings()
+				}
+			},
+		}, true
+	}
+	conn, connecting := a.connTrouble()
+	if conn == nil {
+		// Connected and healthy, but the source reports nothing: "pick one from
+		// the sidebar" would point at an empty list.
+		if len(a.client.Sessions()) == 0 {
+			return stateSpec{
+				glyph: "◇",
+				title: S("state.noSessionsTitle"),
+				body:  S("state.noSessionsBody"),
+			}, true
+		}
+		return stateSpec{}, false
+	}
+	name := conn.Source.Name
+	if name == "" {
+		name = view.SourceLabel(conn.Source)
+	}
+	if connecting {
+		return stateSpec{
+			spinner: true,
+			title:   fmt.Sprintf(S("state.connectingTitle"), name),
+			body:    S("state.connectingBody"),
+			actions: func() {
+				if ui.Button(c, S("state.openSettings")).Clicked() {
+					a.openSettings()
+				}
+			},
+		}, true
+	}
+	body := S("state.offlineBody")
+	if conn.Err != nil {
+		body = conn.Err.Error() + "\n\n" + body
+	}
+	return stateSpec{
+		glyph: "!",
+		title: fmt.Sprintf(S("state.offlineTitle"), name),
+		body:  body,
+		actions: func() {
+			if conn.Adapter != nil && ui.PrimaryButton(c, S("conn.retry")).Clicked() {
+				id := conn.Source.ID
+				go func() { _ = a.client.Refresh(a.ctx, id) }()
+				a.refresh()
+			}
+			if ui.Button(c, S("state.openSettings")).Clicked() {
+				a.openSettings()
+			}
+		},
+	}, true
+}
+
 // sidebarEmpty is what the sidebar says when it has no sessions to show.
 func (a *App) sidebarEmpty(c *ui.Context) {
-	// Two different situations, two different sentences. A source that is
-	// connected and reports nothing yet is not the same as no source at all,
-	// and telling the person to add one they already added is worse than
-	// saying nothing.
-	// The distinguishing fact is whether anything is connected at all, not
-	// whether a source was typed into settings: the demo counts as a
-	// connection, and telling a person "no source is connected" while the demo
-	// is right there reads as a bug.
-	title, body := S("state.noSourceTitle"), S("state.noSourceBody")
-	if len(a.client.Conns()) > 0 {
-		title, body = S("state.noSessionsTitle"), S("state.noSessionsBody")
+	spec, ok := a.emptySpec(c)
+	if !ok {
+		// Connected and usable, just nothing in it yet.
+		spec = stateSpec{
+			title: S("state.noSessionsTitle"),
+			body:  S("state.noSessionsBody"),
+		}
 	}
+
+	// At 640 the sidebar is the only pane, so it must include the explanation.
+	// Wide windows keep the full explanation in the main pane.
 	ui.Column(c).Padding(16, 14).Gap(8).Children(func() {
-		ui.Text(c, title).FontSize(12.5).Bold().TextColor(a.pal.Text2)
-		ui.Text(c, body).FontSize(11.5).TextColor(a.pal.Text3).LineHeight(1.55)
-		if ui.Button(c, "+ "+S("state.addSource")).Clicked() {
-			a.openSettings()
+		if spec.spinner {
+			ui.Spinner(c)
+		} else if spec.glyph != "" {
+			ui.Text(c, spec.glyph).FontSize(18).TextColor(a.pal.Text3)
+		}
+		ui.Text(c, spec.title).FontSize(12.5).Bold().TextColor(a.pal.Text2)
+		if !wide(c) {
+			ui.Text(c, spec.body).FontSize(11.5).TextColor(a.pal.Text3).LineHeight(1.55)
+		}
+		if spec.actions != nil {
+			ui.Row(c).Gap(6).Children(spec.actions)
 		}
 	})
 }
@@ -450,7 +542,9 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 					})
 				})
 			} else {
-				ui.Text(c, S("session.noneSelected")).FontSize(15).Bold().TextColor(a.pal.Text)
+				// Nothing in the header: the pane already explains the state,
+				// and saying "Choose a session" twice in one window reads as a
+				// stutter.
 				ui.Spacer(c)
 			}
 			if ok {
@@ -563,6 +657,10 @@ func (a *App) transcriptView(c *ui.Context) {
 			return
 		}
 		if !a.hasSel {
+			if spec, ok := a.emptySpec(c); ok {
+				a.statePane(c, spec)
+				return
+			}
 			a.statePane(c, stateSpec{
 				glyph: "◇",
 				title: S("session.noneSelected"),

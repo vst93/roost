@@ -1,6 +1,8 @@
 package app
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -8,6 +10,7 @@ import (
 
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/adapter/fake"
+	"github.com/vst93/roost/internal/adapter/hermes"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
@@ -17,6 +20,20 @@ import (
 // newTest builds an app over a fake source, with no window: the view runs in the
 // tester, which clicks and types as a person would.
 func newTest(t *testing.T, tweaks ...func(*fake.World)) *App {
+	t.Helper()
+	return newTestWith(t, func(src core.Source) (adapter.Adapter, error) {
+		w := fake.New()
+		w.SetSource(src.ID)
+		for _, tweak := range tweaks {
+			tweak(w)
+		}
+		return w, nil
+	})
+}
+
+// newTestWith builds the app over whatever factory the caller wants, so the
+// states around a broken connection can be rendered and tested too.
+func newTestWith(t *testing.T, factory func(core.Source) (adapter.Adapter, error)) *App {
 	t.Helper()
 	i18n.Set(i18n.EN)
 	dir := t.TempDir()
@@ -38,16 +55,47 @@ func newTest(t *testing.T, tweaks ...func(*fake.World)) *App {
 	a.theme = a.pal.Theme(true)
 	a.md.Theme = a.markdownTheme()
 	a.client.Subscribe(a.onNotice)
-	a.client.Add(a.ctx, core.Source{ID: "demo", Kind: core.KindHermes, Name: "Demo"},
-		func(src core.Source) (adapter.Adapter, error) {
-			w := fake.New()
-			w.SetSource(src.ID)
-			for _, tweak := range tweaks {
-				tweak(w)
-			}
-			return w, nil
-		})
+	if factory != nil {
+		a.client.Add(a.ctx, core.Source{ID: "demo", Kind: core.KindHermes, Name: "Demo"}, factory)
+	}
 	return a
+}
+
+// newTestOffline builds an app whose only source cannot be reached: what a
+// person sees when they open roost before starting their agent.
+func newTestOffline(t *testing.T) *App {
+	t.Helper()
+	// A real Hermes List request fails against an isolated HTTP fixture, not
+	// the user's service. No manual loadErr or connection-state assignment.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "Hermes service unavailable", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(server.Close)
+	a := newTestNoSource(t)
+	src := core.Source{ID: "offline", Kind: core.KindHermes, Name: "Laptop", Addr: server.URL}
+	a.client.Add(a.ctx, src, func(core.Source) (adapter.Adapter, error) {
+		return hermes.New(hermes.Config{BaseURL: server.URL, SourceID: src.ID}), nil
+	})
+	waitConnState(t, a, src.ID, client.StateError)
+	return a
+}
+
+func waitConnState(t *testing.T, a *App, id core.SourceID, want client.State) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if conn, ok := a.client.Conn(id); ok && conn.State == want {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("source %s did not reach %s", id, want)
+}
+
+// newTestNoSource builds an app with nothing connected at all.
+func newTestNoSource(t *testing.T) *App {
+	t.Helper()
+	return newTestWith(t, nil)
 }
 
 func TestSidebarPutsNeedsYouFirst(t *testing.T) {
