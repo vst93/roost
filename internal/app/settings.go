@@ -485,9 +485,18 @@ func (a *App) removeSource(id core.SourceID) {
 
 // reconnect rebuilds every connection from the settings.
 func (a *App) reconnect() {
+	// Source IDs can be reused with a changed endpoint. Require a deliberate
+	// resume before any retained queue is delivered through the new connection.
+	a.queueConfirm = false
+	for k, st := range a.local.All() {
+		if len(st.Queue) == 0 { continue }
+		if err := a.local.Update(k, func(s *store.SessionLocal) { s.QueuePaused = true }); err != nil {
+			a.queueSaveError(err)
+			return
+		}
+	}
 	a.closePalette()
 	// Answers and especially secret fields belong to this connection only.
-	a.sending = false
 	a.answers = nil
 	a.askHolders = nil
 	a.askDrafts = map[string]string{}

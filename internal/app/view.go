@@ -1243,12 +1243,14 @@ func (a *App) composerView(c *ui.Context) {
 	}
 	asks := a.asksOf(a.selected)
 	caps := a.capsOf(a.selected)
-	queueing := len(asks) > 0
+	local := a.local.Get(a.selected)
+	queueing := len(asks) > 0 || len(local.Queue) > 0 || local.QueueWait
 	if session, ok := a.session(); ok {
 		queueing = queueing || session.Status == core.StatusWorking || session.Status == core.StatusBlocked
 	}
 	if !caps.Has(core.CapSend) {
 		ui.Column(c).Padding(12, 18).Gap(4).Children(func() {
+			a.queueStrip(c)
 			ui.Text(c, S("composer.readonly")).FontSize(11).TextColor(a.pal.Text2)
 			ui.Text(c, S("composer.readonlyHint")).FontSize(11).TextColor(a.pal.Text3).LineHeight(1.5)
 		})
@@ -1258,17 +1260,6 @@ func (a *App) composerView(c *ui.Context) {
 		a.queueStrip(c)
 		for _, ask := range asks {
 			a.askCard(c, ask)
-		}
-		if a.sendErr != nil {
-			ui.Row(c).Padding(8, 10).Radius(8).Gap(8).AlignItems(ui.Center).
-				Background(a.pal.Elevated).Children(func() {
-				ui.Text(c, a.sendErr.Error()).FontSize(12).TextColor(a.pal.Blocked).Grow(1)
-				if ui.Button(c, S("action.retry")).Clicked() {
-					a.sendErr = nil
-					a.composer = a.local.Get(a.selected).Failed
-					a.send()
-				}
-			})
 		}
 		box := ui.Column(c).Padding(10, 12, 8, 12).Radius(18).Gap(6).
 			Background(a.pal.Elevated).Border(1, a.pal.Hairline)
@@ -1295,7 +1286,7 @@ func (a *App) composerView(c *ui.Context) {
 					a.send()
 					k.SetText(a.composer)
 					return true
-				case k.Key == ui.KeyEscape && a.sending:
+				case k.Key == ui.KeyEscape && a.draining[a.selected]:
 					a.stopTurn()
 					return true
 				}
@@ -1322,7 +1313,7 @@ func (a *App) composerView(c *ui.Context) {
 					label = S("composer.queue")
 				}
 				send := ui.PrimaryButton(c, label)
-				send.Disabled(readonly || strings.TrimSpace(a.composer) == "" || a.sending)
+				send.Disabled(readonly || strings.TrimSpace(a.composer) == "")
 				if send.Clicked() {
 					a.send()
 				}

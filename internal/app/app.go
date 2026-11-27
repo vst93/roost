@@ -59,10 +59,6 @@ type App struct {
 
 	// composer is the text being typed.
 	composer string
-	// sending is true while a send is in flight.
-	sending bool
-	// sendErr is the last failure, shown above the composer.
-	sendErr error
 
 	// sidebarWidth and listSplit are the layout's remembered sizes.
 	sidebarWidth float32
@@ -98,6 +94,7 @@ type App struct {
 	askHolders    map[string]*string
 	answers       map[core.AskKey]*answerState
 	queueExpanded bool
+	queueConfirm  bool
 	// confirm holds a pending destructive confirmation.
 	confirm confirmState
 	// scrollPinned remembers whether the transcript was following its end.
@@ -286,10 +283,9 @@ func (a *App) open(k core.SessionKey) {
 	a.clearPreview()
 	a.list = ui.ListState{}
 	a.following = true
-	a.sendErr = nil
-	a.sending = false
 	a.closeFind()
 	a.queueExpanded = false
+	a.queueConfirm = false
 	a.loading = true
 	a.loadErr = nil
 	a.restoreOnLoad = true
@@ -407,9 +403,7 @@ func (a *App) applyNotice(n core.Notice) {
 	if n.Ask != nil {
 		a.notify(*n.Ask)
 	}
-	if (n.Status == core.StatusDone || n.Status == core.StatusIdle) && n.Session != "" {
-		a.drainQueue(core.SessionKey{Source: n.Source, ID: n.Session})
-	}
+	a.observeQueues(n)
 	a.setBadge()
 }
 
@@ -463,7 +457,7 @@ func (a *App) mergeEventLocked(e core.Event) {
 // localOf is what the sidebar shows about a session's local state.
 func (a *App) localOf(k core.SessionKey) view.LocalState {
 	st := a.local.Get(k)
-	return view.LocalState{Draft: st.Draft, Queued: len(st.Queue), Failed: st.Failed != "", Unread: st.Unread}
+	return view.LocalState{Draft: st.Draft, Queued: len(st.Queue), Failed: st.Failed != "" || (st.QueueSending && !a.draining[k]), Unread: st.Unread}
 }
 
 // applyLook rebuilds the theme from the settings.
@@ -554,10 +548,11 @@ func (a *App) connected(k core.SessionKey) bool {
 	return ok && conn.State == client.StateConnected
 }
 
-// send delivers the composer's text.
+// send persists into the same queue used by automatic and manual recovery.
+// There is no separate failed-send retry path that can overwrite a draft.
 func (a *App) send() {
 	text := strings.TrimSpace(a.composer)
-	if text == "" || a.sending {
+	if text == "" || !a.hasSel {
 		return
 	}
 	k := a.selected
@@ -565,59 +560,25 @@ func (a *App) send() {
 		a.toastErr(S("conn.offline"))
 		return
 	}
-	caps := a.capsOf(k)
-	if !caps.Has(core.CapSend) {
-		a.toastErr(i18n.S("composer.readonly"))
+	if !a.capsOf(k).Has(core.CapSend) {
+		a.toastErr(S("composer.readonly"))
 		return
 	}
-	// A working agent takes the reply when its turn ends, rather than having it
-	// race the turn. A blocked one is waiting on a person: sending would talk
-	// over the question it asked, which is the one thing this client exists to
-	// make impossible to miss. Both queue.
-	s, ok := a.client.Session(k)
-	if len(a.asksOf(k)) > 0 || (ok && (s.Status == core.StatusWorking || s.Status == core.StatusBlocked)) {
-		a.composer = ""
-		a.saveDraft()
-		a.enqueue(k, text)
+	if err := a.local.Update(k, func(s *store.SessionLocal) {
+		s.Queue = append(s.Queue, text)
+		s.Draft = ""
+	}); err != nil {
+		a.queueSaveError(err)
 		return
 	}
-	a.sending = true
-	a.sendErr = nil
 	a.composer = ""
-	a.saveDraft()
-	cl := a.client
-	go func() {
-		ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
-		defer cancel()
-		err := cl.Send(ctx, k, text)
-		a.update(func() {
-			if err != nil {
-				a.local.Update(k, func(s *store.SessionLocal) {
-					s.Failed, s.FailErr = text, err.Error()
-				})
-			} else {
-				a.local.Update(k, func(s *store.SessionLocal) { s.Failed, s.FailErr = "", "" })
-			}
-			if a.client != cl || !a.hasSel || a.selected != k {
-				return
-			}
-			a.sending = false
-			if err != nil {
-				a.sendErr = err
-				if a.composer == "" {
-					a.composer = text
-					a.saveDraft()
-				}
-			} else {
-				a.refreshTranscript()
-			}
-		})
-	}()
+	a.drainQueue(k)
+	a.refresh()
 }
 
 // stopTurn interrupts the running turn.
 func (a *App) stopTurn() {
-	k := a.selected
+	k, cl := a.selected, a.client
 	if !a.connected(k) {
 		a.toastErr(S("conn.offline"))
 		return
@@ -625,15 +586,17 @@ func (a *App) stopTurn() {
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
 		defer cancel()
-		if err := a.client.Interrupt(ctx, k); err != nil {
-			a.toastErr(err.Error())
-			return
-		}
-		// A runtime is not obliged to push the state change back to the client
-		// that asked for it, so the window applies it too: the sidebar must not
-		// go on saying "working" about a turn the person just stopped.
-		a.client.Apply(core.Notice{Source: k.Source, Session: k.ID, Status: core.StatusIdle})
-		a.drainQueue(k)
+		err := cl.Interrupt(ctx, k)
+		a.update(func() {
+			if a.client != cl {
+				return
+			}
+			if err != nil {
+				a.toastErr(err.Error())
+				return
+			}
+			cl.Apply(core.Notice{Source: k.Source, Session: k.ID, Status: core.StatusIdle})
+		})
 	}()
 }
 
@@ -750,7 +713,9 @@ func (a *App) saveDraft() {
 	}
 	k := a.selected
 	text := a.composer
-	a.local.Update(k, func(s *store.SessionLocal) { s.Draft = text })
+	if err := a.local.Update(k, func(s *store.SessionLocal) { s.Draft = text }); err != nil {
+		a.queueSaveError(err)
+	}
 }
 
 // restoreDraft brings back what was typed for the session being opened, which

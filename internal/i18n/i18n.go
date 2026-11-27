@@ -84,6 +84,19 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"queue.saveFailed": "Local save failed; this action was not saved.",
+	"queue.sending": "Sending the first message…",
+	"queue.uncertain": "Delivery is unconfirmed. Automatic sending is paused; check the runtime before resending.",
+	"queue.paused": "Queue paused. Resume only when you are ready.",
+	"queue.offline": "Waiting for this source to reconnect.",
+	"queue.waitTurn": "Waiting for the next turn to be observed. If it already ended, confirm before continuing.",
+	"queue.waitQuiet": "Waiting for a confirmed idle state and all pending questions to be answered.",
+	"queue.ready": "Queued in order; waiting to send.",
+	"queue.resumeWarning": "Check the original runtime: a failed or interrupted request may already have arrived. Resume may send it again. Your current draft will not change.",
+	"queue.confirmResume": "I checked — resume",
+	"queue.resume": "Resume…",
+	"queue.pause": "Pause queue",
+
 	"search.previous": "Previous matching message (Shift+Enter)",
 	"search.next": "Next matching message (Enter)",
 	"search.messages": "%d matching messages",
@@ -334,6 +347,19 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"queue.saveFailed": "本地保存失败，本次操作未保存。",
+	"queue.sending": "正在发送队首消息…",
+	"queue.uncertain": "无法确认投递结果，已暂停自动发送；请先核对运行时，避免重复投递。",
+	"queue.paused": "队列已暂停，可在确认后恢复。",
+	"queue.offline": "等待此来源恢复连接。",
+	"queue.waitTurn": "等待观察到下一轮运行；若该轮已经结束，请确认后继续。",
+	"queue.waitQuiet": "等待确认空闲，且待回答请求均已处理。",
+	"queue.ready": "将按顺序发送。",
+	"queue.resumeWarning": "请先核对原运行时：失败或中断的请求可能已经送达，恢复可能重复发送。当前草稿不会改变。",
+	"queue.confirmResume": "已核对，恢复发送",
+	"queue.resume": "恢复…",
+	"queue.pause": "暂停队列",
+
 	"search.previous": "上一条匹配消息（Shift+Enter）",
 	"search.next": "下一条匹配消息（Enter）",
 	"search.messages": "%d 条匹配消息",

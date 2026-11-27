@@ -12,130 +12,171 @@ import (
 	"github.com/vst93/roost/internal/store"
 )
 
-// A reply typed while the agent is still working is the single most common
-// thing a person does with one of these clients: they read a reply, think of
-// the next thing, and type it before the turn is over.
-//
-// Two behaviours are possible, and the wrong one is silently destructive:
-//
-//   - refuse, and lose what was typed (what a naive composer does);
-//   - send it now, which interrupts or races the running turn.
-//
-// roost queues it instead. The text is kept per source and per session, shown
-// in the sidebar as a count, and sent by itself when the turn ends. The person
-// can see it, edit it, or take it back before it goes.
-//
-// Nothing here sends anything the person did not type, and nothing is sent to a
-// session they are not looking at without saying so: the queue belongs to a
-// session, and the sidebar says which one is holding one.
+func (a *App) queueSaveError(err error) {
+	a.toastErr(S("queue.saveFailed") + " " + err.Error())
+}
 
-// enqueue puts a reply behind the running turn.
+// enqueue is also used by non-composer callers; it does not replace a draft.
 func (a *App) enqueue(k core.SessionKey, text string) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return
 	}
-	a.local.Update(k, func(s *store.SessionLocal) {
+	if err := a.local.Update(k, func(s *store.SessionLocal) {
 		s.Queue = append(s.Queue, text)
-	})
+	}); err != nil {
+		a.queueSaveError(err)
+		return
+	}
 	a.toast(S("queue.added"))
-	a.refresh()
 }
 
-// dequeue takes the first queued reply back out, which is how a person changes
-// their mind before it goes.
+// dequeue is a local withdrawal, never the start of a transport operation.
 func (a *App) dequeue(k core.SessionKey) string {
+	if a.draining[k] {
+		return ""
+	}
 	var out string
-	a.local.Update(k, func(s *store.SessionLocal) {
+	err := a.local.Update(k, func(s *store.SessionLocal) {
 		if len(s.Queue) == 0 {
 			return
 		}
 		out = s.Queue[0]
 		s.Queue = s.Queue[1:]
+		retireQueueHead(s)
 	})
+	if err != nil {
+		a.queueSaveError(err)
+		return ""
+	}
 	a.refresh()
 	return out
 }
 
-// queueOf is the replies waiting for one session.
-func (a *App) queueOf(k core.SessionKey) []string {
-	return a.local.Get(k).Queue
+func (a *App) queueOf(k core.SessionKey) []string { return a.local.Get(k).Queue }
+
+func (a *App) queueReady(k core.SessionKey) bool {
+	s, ok := a.client.Session(k)
+	return ok && a.connected(k) && a.capsOf(k).Has(core.CapSend) &&
+		(s.Status == core.StatusIdle || s.Status == core.StatusDone) && len(a.asksOf(k)) == 0
 }
 
-// drainQueue sends the next queued reply, when the session is quiet.
-//
-// It runs after every notice, so a turn that ends releases exactly one reply:
-// the next one waits for the turn that reply starts, which is what "one at a
-// time, in the order typed" means.
-func (a *App) drainQueue(k core.SessionKey) {
-	if !a.connected(k) || a.draining[k] {
+// All sends enter here. The head stays on disk until an acknowledged success;
+// the marker written BEFORE sending makes shutdown/timeout recovery conservative.
+func (a *App) drainQueue(k core.SessionKey) { a.startQueue(k, false) }
+
+func (a *App) startQueue(k core.SessionKey, recovery bool) {
+	if a.draining[k] || !a.queueReady(k) {
 		return
 	}
-	q := a.queueOf(k)
-	if len(q) == 0 {
+	st := a.local.Get(k)
+	if len(st.Queue) == 0 || (!recovery && (st.QueuePaused || st.QueueSending || st.QueueWait)) {
 		return
 	}
-	s, ok := a.client.Session(k)
-	if !ok {
-		return
-	}
-	// Only a quiet session takes the next reply. A blocked one is waiting on a
-	// person, and sending would talk over the question it asked.
-	if s.Status == core.StatusWorking || s.Status == core.StatusBlocked {
-		return
-	}
-	if !a.capsOf(k).Has(core.CapSend) {
+	text := st.Queue[0]
+	if err := a.local.Update(k, func(s *store.SessionLocal) {
+		// Recovery and the new sending marker are one disk transition. A
+		// crash must never leave an uncertain item armed for automatic retry.
+		s.QueueSending = true
+		s.QueueWait = true
+		s.QueuePaused = false
+		s.Failed, s.FailErr = "", ""
+	}); err != nil {
+		a.queueSaveError(err)
 		return
 	}
 	if a.draining == nil {
 		a.draining = map[core.SessionKey]bool{}
 	}
 	a.draining[k] = true
-	text := a.dequeue(k)
-
 	cl := a.client
+	a.refresh()
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
 		defer cancel()
-		err := cl.Send(ctx, k, text)
-		if err != nil {
-			// Persist the failed item even if the window has just closed and
-			// update no longer accepts UI callbacks. Local is concurrency-safe.
-			a.local.Update(k, func(s *store.SessionLocal) {
-				s.Queue = append([]string{text}, s.Queue...)
-				s.Failed, s.FailErr = text, err.Error()
-			})
-		}
-		a.update(func() {
-			delete(a.draining, k)
-			if err != nil {
-				a.toastErr(err.Error())
+		sendErr := cl.Send(ctx, k, text)
+		// Persist even after the window closes. No UI callback is required to
+		// preserve the result, and disk failure leaves the sending marker intact.
+		saveErr := a.local.Update(k, func(s *store.SessionLocal) {
+			s.QueueSending = false
+			if sendErr != nil {
+				s.QueuePaused = true
+				s.QueueWait = false
+				s.Failed, s.FailErr = text, sendErr.Error()
 				return
 			}
-			if a.client == cl && a.hasSel && a.selected == k {
+			s.Queue = s.Queue[1:]
+			s.Failed, s.FailErr = "", ""
+			// QueueWait is only cleared by an observed busy turn or a user's
+			// confirmation, never by a possibly stale idle poll.
+		})
+		a.update(func() {
+			delete(a.draining, k)
+			if saveErr != nil {
+				a.queueSaveError(saveErr)
+				return
+			}
+			if a.client != cl {
+				return
+			}
+			if sendErr != nil {
+				a.refresh()
+				return
+			}
+			if a.hasSel && a.selected == k {
 				a.refreshTranscript()
 			}
+			a.drainQueue(k)
 		})
 	}()
 }
 
-// drainAll releases whatever each quiet session is holding, which is what a
-// notice about a finished turn is for.
-func (a *App) drainAll() {
-	for _, conn := range a.client.Conns() {
-		for _, s := range a.client.Sessions() {
-			if s.Source != conn.Source.ID {
+// Polling sources may only report a turn via their refreshed session list.
+// Watch sources also report it directly. Neither path releases unknown states.
+func (a *App) observeQueues(n core.Notice) {
+	for _, session := range a.client.Sessions() {
+		if session.Source != n.Source || (n.Session != "" && session.ID != n.Session) {
+			continue
+		}
+		k := session.Key()
+		if !a.connected(k) {
+			continue
+		}
+		st := a.local.Get(k)
+		if len(st.Queue) == 0 && !st.QueueWait {
+			continue
+		}
+		status := session.Status
+		if n.Session == session.ID && n.Status != "" {
+			status = n.Status
+		}
+		if st.QueueWait && !st.QueuePaused &&
+			(status == core.StatusWorking || status == core.StatusBlocked) {
+			if err := a.local.Update(k, func(s *store.SessionLocal) { s.QueueWait = false }); err != nil {
+				a.queueSaveError(err)
 				continue
 			}
-			a.drainQueue(s.Key())
 		}
+		a.drainQueue(k)
 	}
 }
 
-// takeQueued restores one queued message only into an empty composer. The
-// item/position check prevents a stale visible row from removing another item.
+func (a *App) drainAll() {
+	for _, s := range a.client.Sessions() {
+		a.drainQueue(s.Key())
+	}
+}
+
+// A deliberate withdrawal retires recovery for that head, but does not silently
+// release the messages behind it. The user can resume the remaining queue.
+func retireQueueHead(s *store.SessionLocal) {
+	s.Failed, s.FailErr = "", ""
+	s.QueueSending, s.QueueWait = false, false
+	s.QueuePaused = len(s.Queue) > 0
+}
+
 func (a *App) takeQueued(k core.SessionKey, index int, expected string) {
-	if !a.hasSel || a.selected != k || a.draining[k] || a.sending {
+	if !a.hasSel || a.selected != k || a.draining[k] {
 		return
 	}
 	if a.composer != "" {
@@ -143,31 +184,68 @@ func (a *App) takeQueued(k core.SessionKey, index int, expected string) {
 		return
 	}
 	var text string
-	a.local.Update(k, func(s *store.SessionLocal) {
+	err := a.local.Update(k, func(s *store.SessionLocal) {
 		if index < 0 || index >= len(s.Queue) || s.Queue[index] != expected {
 			return
 		}
 		text = s.Queue[index]
 		s.Queue = append(s.Queue[:index], s.Queue[index+1:]...)
 		s.Draft = text
-		if s.Failed == text {
-			s.Failed, s.FailErr = "", ""
+		if index == 0 {
+			retireQueueHead(s)
 		}
 	})
+	if err != nil {
+		a.queueSaveError(err)
+		return
+	}
 	if text != "" {
 		a.composer = text
 	}
+	a.queueConfirm = false
 	a.refresh()
 }
 
-// queueStrip makes every queued message inspectable and recoverable. Taking
-// one back edits it in the composer; it is not sent again until asked.
+func (a *App) resumeQueue(k core.SessionKey, expected string) {
+	if !a.hasSel || a.selected != k || a.draining[k] || !a.queueReady(k) {
+		return
+	}
+	st := a.local.Get(k)
+	if len(st.Queue) == 0 || st.Queue[0] != expected {
+		return
+	}
+	a.queueConfirm = false
+	a.startQueue(k, true)
+}
+
+func (a *App) queueReason(k core.SessionKey, st store.SessionLocal) string {
+	switch {
+	case a.draining[k]:
+		return S("queue.sending")
+	case st.QueueSending || st.Failed != "":
+		return S("queue.uncertain")
+	case st.QueuePaused:
+		return S("queue.paused")
+	case !a.connected(k):
+		return S("queue.offline")
+	case !a.capsOf(k).Has(core.CapSend):
+		return S("composer.readonly")
+	case st.QueueWait:
+		return S("queue.waitTurn")
+	case !a.queueReady(k):
+		return S("queue.waitQuiet")
+	default:
+		return S("queue.ready")
+	}
+}
+
 func (a *App) queueStrip(c *ui.Context) {
 	if !a.hasSel {
 		return
 	}
 	k := a.selected
-	q := a.queueOf(k)
+	st := a.local.Get(k)
+	q := st.Queue
 	if len(q) == 0 {
 		return
 	}
@@ -188,6 +266,10 @@ func (a *App) queueStrip(c *ui.Context) {
 				}
 			}
 		})
+		ui.Text(c, a.queueReason(k, st)).FontSize(11).TextColor(a.pal.Text2)
+		if st.FailErr != "" {
+			ui.Text(c, st.FailErr).FontSize(11).TextColor(a.pal.Blocked).MaxLines(3).Selectable()
+		}
 		count := 1
 		if a.queueExpanded {
 			count = len(q)
@@ -198,8 +280,7 @@ func (a *App) queueStrip(c *ui.Context) {
 				ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
 					ui.Text(c, fmt.Sprint(i+1)).FontSize(10.5).TextColor(a.pal.Text3)
 					ui.Text(c, text).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(3).Selectable()
-					if ui.Button(c, S("queue.take")).FontSize(11).
-						Disabled(draftBusy || a.draining[k] || a.sending).Clicked() {
+					if ui.Button(c, S("queue.take")).FontSize(11).Disabled(draftBusy || a.draining[k]).Clicked() {
 						a.takeQueued(k, i, text)
 					}
 				})
@@ -207,6 +288,27 @@ func (a *App) queueStrip(c *ui.Context) {
 		})
 		if draftBusy {
 			ui.Text(c, S("queue.keepDraft")).FontSize(10.5).TextColor(a.pal.Text3)
+		}
+		if !a.draining[k] {
+			if a.queueConfirm {
+				ui.Text(c, S("queue.resumeWarning")).FontSize(11).TextColor(a.pal.Blocked)
+				ui.Row(c).Gap(6).Wrap().Children(func() {
+					if ui.Button(c, S("queue.confirmResume")).Disabled(!a.queueReady(k)).Clicked() {
+						a.resumeQueue(k, q[0])
+					}
+					if ui.Button(c, S("settings.cancel")).Clicked() {
+						a.queueConfirm = false
+					}
+				})
+			} else if st.QueuePaused || st.QueueSending || st.QueueWait {
+				if ui.Button(c, S("queue.resume")).Disabled(!a.queueReady(k)).Clicked() {
+					a.queueConfirm = true
+				}
+			} else if ui.Button(c, S("queue.pause")).Clicked() {
+				if err := a.local.Update(k, func(s *store.SessionLocal) { s.QueuePaused = true }); err != nil {
+					a.queueSaveError(err)
+				}
+			}
 		}
 	})
 }
