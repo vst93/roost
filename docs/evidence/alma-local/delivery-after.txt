@@ -1,0 +1,2 @@
+lost_reply unsafe=false returned_error=/tmp/roost-probe-2851293349/lost-reply.sock: herdr: the runtime is not reachable calls=[agent.prompt]
+delivery probe passed (isolated fixture only)

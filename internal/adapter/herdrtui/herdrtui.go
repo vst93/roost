@@ -189,12 +189,17 @@ func (p *pool) get(ctx context.Context) (*conn, bool, error) {
 		return c, true, nil
 	}
 	p.mu.Unlock()
+	c, err := p.dial(ctx)
+	return c, false, err
+}
+
+func (p *pool) dial(ctx context.Context) (*conn, error) {
 	d := net.Dialer{Timeout: 10 * time.Second}
 	nc, err := d.DialContext(ctx, "unix", p.path)
 	if err != nil {
-		return nil, false, &adapter.Unavailable{Addr: p.path, Err: err}
+		return nil, &adapter.Unavailable{Addr: p.path, Err: err}
 	}
-	return &conn{Conn: nc, rd: bufio.NewReaderSize(nc, 64<<10)}, false, nil
+	return &conn{Conn: nc, rd: bufio.NewReaderSize(nc, 64<<10)}, nil
 }
 
 func (p *pool) put(c *conn) {
@@ -214,21 +219,25 @@ func (p *pool) put(c *conn) {
 
 func (c *conn) close() { _ = c.Conn.Close() }
 
-// call sends one request and reads its answer.
-//
-// A connection taken from the pool may have been closed by the server since it
-// was last used (herdr closes a socket after answering), so a write that fails
-// on a pooled connection is retried once on a fresh one. The retry is safe
-// because the failure happened before the request reached the server: a request
-// that was written is never sent twice, which matters for `send-keys`.
+// Only known read-only methods may retry a stale pooled connection. Mutating
+// requests use a fresh socket and one attempt: a lost response is not proof
+// that the runtime did not apply the request.
 func (p *pool) call(ctx context.Context, method string, params any, out any) error {
+	readOnly := method == "agent.list" || method == "agent.read"
+	if !readOnly {
+		c, err := p.dial(ctx)
+		if err != nil {
+			return err
+		}
+		return p.callOn(ctx, c, method, params, out)
+	}
 	c, reused, err := p.get(ctx)
 	if err != nil {
 		return err
 	}
 	err = p.callOn(ctx, c, method, params, out)
-	if err != nil && reused && isWriteFailure(err) {
-		c2, _, err2 := p.get(ctx)
+	if err != nil && reused && isTransportBreak(err) {
+		c2, err2 := p.dial(ctx)
 		if err2 != nil {
 			return err2
 		}
@@ -237,9 +246,8 @@ func (p *pool) call(ctx context.Context, method string, params any, out any) err
 	return err
 }
 
-// isWriteFailure reports whether the failure happened before the request
-// reached the server, which is the only case a retry cannot duplicate.
-func isWriteFailure(err error) bool {
+// Transport errors can occur after delivery; only reads may retry them.
+func isTransportBreak(err error) bool {
 	var u *adapter.Unavailable
 	if !errors.As(err, &u) {
 		return false
@@ -347,18 +355,18 @@ func (a *Adapter) rpc() (*pool, error) {
 // a `title` field that does not exist left every row named after its directory,
 // which the live acceptance caught.
 type agentEntry struct {
-	Agent          string     `json:"agent"`
-	AgentSession   sessionRef `json:"agent_session"`
-	AgentStatus    string     `json:"agent_status"`
-	Cwd            string     `json:"cwd"`
-	Foreground     string     `json:"foreground_cwd"`
-	PaneID         string     `json:"pane_id"`
-	WorkspaceID    string     `json:"workspace_id"`
-	TabID          string     `json:"tab_id"`
-	TerminalID     string     `json:"terminal_id"`
-	Focused        bool       `json:"focused"`
-	Title          string     `json:"terminal_title"`
-	TitleStripped  string     `json:"terminal_title_stripped"`
+	Agent         string     `json:"agent"`
+	AgentSession  sessionRef `json:"agent_session"`
+	AgentStatus   string     `json:"agent_status"`
+	Cwd           string     `json:"cwd"`
+	Foreground    string     `json:"foreground_cwd"`
+	PaneID        string     `json:"pane_id"`
+	WorkspaceID   string     `json:"workspace_id"`
+	TabID         string     `json:"tab_id"`
+	TerminalID    string     `json:"terminal_id"`
+	Focused       bool       `json:"focused"`
+	Title         string     `json:"terminal_title"`
+	TitleStripped string     `json:"terminal_title_stripped"`
 }
 
 type sessionRef struct {
@@ -517,13 +525,8 @@ func (a *Adapter) Send(ctx context.Context, req core.SendRequest) error {
 	// `agent.prompt` is addressed at `target` and carries `text`: the live
 	// runtime refuses `pane_id` here with "missing field `target`".
 	params := map[string]any{"target": req.Session, "text": req.Text}
-	if err := p.call(ctx, "agent.prompt", params, nil); err != nil {
-		// A pane whose program has no turn to start (a shell prompt, a TUI
-		// picker) refuses a prompt; typing the line and its Enter is the same
-		// act from the person's side, and it is what the terminal would do.
-		return a.sendKeys(ctx, req.Session, req.Text, "Enter")
-	}
-	return nil
+	// Never turn a prompt failure (including a lost reply) into key injection.
+	return p.call(ctx, "agent.prompt", params, nil)
 }
 
 // sendKeys types text and named keys into a pane, in one call.
@@ -554,10 +557,7 @@ func (a *Adapter) sendKeys(ctx context.Context, paneID, text string, keys ...str
 // Interrupt implements adapter.Interrupter: the key the agent itself listens
 // for, sent to the pane that runs it.
 func (a *Adapter) Interrupt(ctx context.Context, paneID string) error {
-	if err := a.sendKeys(ctx, paneID, "", "ctrl+c"); err != nil {
-		return a.sendKeys(ctx, paneID, "", "Escape")
-	}
-	return nil
+	return a.sendKeys(ctx, paneID, "", "ctrl+c")
 }
 
 // Keys types a keystroke into a pane, which is the write half of "the terminal

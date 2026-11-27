@@ -44,3 +44,8 @@ find navigation and the original screen; do not send to a user service. Screensh
 observations for this run are in `docs/evidence/alma-local/`. The native app ran under Xvfb with
 llvmpipe: this is a real local window, **not** evidence of physical-display rendering or a real
 herdr server's compatibility. The app, fixture and Xvfb processes were stopped after observation.
+
+After the delivery fix, `go run ./scripts/local-observe -only delivery` runs just
+that scenario; expected exit 0 and exactly `[agent.prompt]` with a returned error.
+The historical full-run failure output remains evidence for `6e9065b`, not a
+claim about the latest version.

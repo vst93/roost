@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"net"
 	"os"
@@ -101,6 +102,8 @@ func readResult(tui bool) any {
 	return map[string]any{"terminal": map[string]any{"address": "t-test", "screen": "ISOLATED SCREEN"}}
 }
 func main() {
+	only := flag.String("only", "", "delivery to run only the lost-reply probe")
+	flag.Parse()
 	dir, err := os.MkdirTemp("", "roost-probe-")
 	if err != nil {
 		panic(err)
@@ -128,6 +131,14 @@ func main() {
 			failures++
 		}
 	}()
+	if *only == "delivery" {
+		if failures > 0 {
+			os.RemoveAll(dir)
+			os.Exit(1)
+		}
+		fmt.Println("delivery probe passed (isolated fixture only)")
+		return
+	}
 	for _, tui := range []bool{true, false} {
 		func() {
 			name, id := "core", "t-test"

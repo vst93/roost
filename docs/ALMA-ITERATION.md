@@ -170,3 +170,15 @@ TUI 的读取前后复核不是服务端原子租约；core 原终端地址是�
 让锁等待和 socket I/O 真正响应取消。等待用户明确授权；正文退出滚动问题属于 app 范围，但本次
 先如实记录验证结果，不将测试工作自动扩成另一轮无边界修复。所有本次启动的 app、fixture、Xvfb
 均已结束，既有用户 pane/workspace 未操作。目标仍未满足完成条件。
+
+## 早期可用性迭代：单一投递路径
+
+- TUI 的写操作使用新连接、只尝试一次；只有明确的 `agent.list`/`agent.read` 可重试池中失效连接。
+  不再把 ECONNRESET 等传输错误当作“请求未送达”的证明。
+- `agent.prompt` 失败直接返回原错误，不自动改为 `pane.send_input`；中断只发送一次 Ctrl+C，
+  不因响应错误再发送 Escape。原 shell pane 若不支持 prompt，现会报告失败，需要回原终端操作，
+  这是避免自动切换通道的明确取舍，不新增选择通道功能。
+- 隔离复跑 `go run ./scripts/local-observe -only delivery` 退出 0：服务端收到请求后丢弃响应，
+  仅观察到 `[agent.prompt]`，Send 返回错误。原始结果：`evidence/alma-local/delivery-after.txt`。
+- 既有 app 队列错误分支仍保留队首、暂停和草稿，未增加第二发送入口；上轮隔离窗口已观察的
+  草稿保留/主动取回路径未在本小组重新跑全套。基础构建与 diff 检查通过；未验真实服务兼容性。
