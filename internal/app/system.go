@@ -57,6 +57,14 @@ func (a *App) Menu() *mygo.Menu {
 
 // shortcuts are the window-level keys: choosing a session, and the settings.
 func (a *App) shortcuts(c *ui.Context) {
+	// A queue item belongs to one session. Do not run background navigation
+	// or send shortcuts while inspecting/confirming removal of that item.
+	if a.queueDetail != nil {
+		if c.Shortcut(0, ui.KeyEscape) {
+			a.closeQueueDetail()
+		}
+		return
+	}
 	if !a.palette.open && !a.newChat.open && !a.confirm.open &&
 		(c.Shortcut(ui.Cmd|ui.Shift, ui.KeyJ) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyJ)) {
 		a.nextNeeds()

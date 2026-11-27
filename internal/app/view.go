@@ -40,6 +40,7 @@ func (a *App) View(c *ui.Context) {
 	}
 	a.paletteView(c)
 	a.newChatView(c)
+	a.queueDetailView(c)
 }
 
 // narrowWidth is where the sidebar stops fitting beside the transcript.
@@ -1250,10 +1251,7 @@ func (a *App) composerView(c *ui.Context) {
 	asks := a.asksOf(a.selected)
 	caps := a.capsOf(a.selected)
 	local := a.local.Get(a.selected)
-	queueing := len(asks) > 0 || len(local.Queue) > 0 || local.QueueWait
-	if session, ok := a.session(); ok {
-		queueing = queueing || session.Status == core.StatusWorking || session.Status == core.StatusBlocked
-	}
+	label, hint := a.composerDelivery(a.selected, local)
 	if !caps.Has(core.CapSend) {
 		ui.Column(c).Padding(12, 18).Gap(4).Children(func() {
 			a.queueStrip(c)
@@ -1299,24 +1297,11 @@ func (a *App) composerView(c *ui.Context) {
 				return false
 			})
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				if readonly {
-					ui.Text(c, S("composer.readonlyHint")).FontSize(11).TextColor(a.pal.Text3)
-				} else if len(asks) > 0 {
-					ui.Text(c, S("composer.answerFirst")).FontSize(11).TextColor(a.pal.Blocked)
-				} else if queueing {
-					ui.Text(c, S("composer.queueHint")).FontSize(11).TextColor(a.pal.Text3)
-				} else {
-					ui.Text(c, S("composer.hint")).FontSize(11).TextColor(a.pal.Text3)
-				}
-				ui.Spacer(c)
+				ui.Text(c, hint).FontSize(11).TextColor(a.pal.Text3).Grow(1)
 				if caps.Has(core.CapInterrupt) && a.turnRunning() {
 					if ui.Button(c, S("composer.stop")).Clicked() {
 						a.stopTurn()
 					}
-				}
-				label := S("composer.send")
-				if queueing {
-					label = S("composer.queue")
 				}
 				send := ui.PrimaryButton(c, label)
 				send.Disabled(readonly || strings.TrimSpace(a.composer) == "")

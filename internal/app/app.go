@@ -95,6 +95,7 @@ type App struct {
 	answers       map[core.AskKey]*answerState
 	queueExpanded bool
 	queueConfirm  bool
+	queueDetail   *queueDetailState
 	// confirm holds a pending destructive confirmation.
 	confirm confirmState
 	// scrollPinned remembers whether the transcript was following its end.
@@ -292,6 +293,7 @@ func (a *App) open(k core.SessionKey) {
 	a.closeFind()
 	a.queueExpanded = false
 	a.queueConfirm = false
+	a.queueDetail = nil
 	a.loading = true
 	a.loadErr = nil
 	a.restoreOnLoad = true
@@ -558,7 +560,7 @@ func (a *App) connected(k core.SessionKey) bool {
 // There is no separate failed-send retry path that can overwrite a draft.
 func (a *App) send() {
 	text := strings.TrimSpace(a.composer)
-	if text == "" || !a.hasSel {
+	if text == "" || !a.hasSel || a.queueDetail != nil {
 		return
 	}
 	k := a.selected

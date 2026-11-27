@@ -1,0 +1,18 @@
+{
+  "fixture\u0000p-one": {
+    "draft": "Second queued message",
+    "queue": [
+      "KEEP THIS DRAFT"
+    ],
+    "queuePaused": true,
+    "follow": true
+  },
+  "fixture\u0000p-two": {
+    "draft": "OTHER SESSION DRAFT",
+    "queue": [
+      "Other session queue"
+    ],
+    "queuePaused": true,
+    "follow": true
+  }
+}

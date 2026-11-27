@@ -89,6 +89,9 @@ func (a *App) startQueue(k core.SessionKey, recovery bool) {
 		a.draining = map[core.SessionKey]bool{}
 	}
 	a.draining[k] = true
+	if d := a.queueDetail; d != nil && d.key == k {
+		d.stale = true
+	}
 	cl := a.client
 	a.refresh()
 	go func() {
@@ -201,6 +204,7 @@ func (a *App) takeQueued(k core.SessionKey, index int, expected string) {
 	}
 	if text != "" {
 		a.composer = text
+		a.queueDetail = nil
 	}
 	a.queueConfirm = false
 	a.refresh()
@@ -280,6 +284,10 @@ func (a *App) queueStrip(c *ui.Context) {
 				ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
 					ui.Text(c, fmt.Sprint(i+1)).FontSize(10.5).TextColor(a.pal.Text3)
 					ui.Text(c, text).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(3).Selectable()
+					if ui.Button(c, S("queue.view")).FontSize(11).
+						Label(fmt.Sprintf(S("queue.viewItem"), i+1)).Clicked() {
+						a.queueDetail = &queueDetailState{key: k, index: i, text: text, queue: q, stale: a.draining[k]}
+					}
 					if ui.Button(c, S("queue.take")).FontSize(11).Disabled(draftBusy || a.draining[k]).Clicked() {
 						a.takeQueued(k, i, text)
 					}
@@ -311,4 +319,31 @@ func (a *App) queueStrip(c *ui.Context) {
 			}
 		}
 	})
+}
+
+// The composer describes what this submission will do, not just the agent's
+// status. Paused/uncertain queues never promise automatic delivery after a turn.
+func (a *App) composerDelivery(k core.SessionKey, st store.SessionLocal) (string, string) {
+	queued := S("composer.queue")
+	switch {
+	case a.draining[k]:
+		return queued, S("composer.queueSendingHint")
+	case st.QueueSending || st.Failed != "":
+		return S("composer.addQueue"), S("composer.queueUncertainHint")
+	case st.QueuePaused:
+		return S("composer.addQueue"), S("composer.queuePausedHint")
+	case st.QueueWait:
+		return queued, S("composer.queueWaitHint")
+	case len(a.asksOf(k)) > 0:
+		return queued, S("composer.answerFirst")
+	}
+	if s, ok := a.client.Session(k); !ok || s.Status == core.StatusUnknown || s.Status == "" {
+		return queued, S("composer.queueUnknownHint")
+	} else if s.Status == core.StatusWorking || s.Status == core.StatusBlocked {
+		return queued, S("composer.queueHint")
+	}
+	if len(st.Queue) > 0 {
+		return queued, S("composer.queueOrderHint")
+	}
+	return S("composer.send"), S("composer.hint")
 }

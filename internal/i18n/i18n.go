@@ -84,6 +84,23 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"queue.view": "View",
+	"queue.viewItem": "View queued message %d",
+	"queue.detailTitle": "Queued message",
+	"queue.itemNumber": "Queued message %d",
+	"queue.itemChanged": "The queue changed. Close and reopen the item before editing or removing it.",
+	"queue.remove": "Remove…",
+	"queue.confirmRemove": "Remove from queue",
+	"queue.removeWarning": "Remove only this local queued message? Your draft stays unchanged. This cannot undo delivery to the runtime. Removing the first message pauses those behind it.",
+	"queue.removed": "Removed from queue. Your draft was not changed.",
+	"composer.addQueue": "Add to queue",
+	"composer.queuePausedHint": "Enter adds to the paused queue · Resume separately",
+	"composer.queueUncertainHint": "Enter adds to the queue · Check the uncertain delivery before resuming",
+	"composer.queueWaitHint": "Enter queues · Waiting for the next turn; confirm if it was missed",
+	"composer.queueSendingHint": "Enter queues behind the message being sent",
+	"composer.queueUnknownHint": "Enter queues · Delivery waits for a confirmed idle state",
+	"composer.queueOrderHint": "Enter adds to the end of this session’s queue",
+
 	"terminal.original": "Original terminal snapshot",
 	"terminal.back": "Back to chat",
 	"terminal.unsupported": "This source does not expose an original terminal screen. Use its own runtime; no local shell will be opened here.",
@@ -360,6 +377,23 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"queue.view": "查看",
+	"queue.viewItem": "查看第 %d 条排队消息",
+	"queue.detailTitle": "排队消息",
+	"queue.itemNumber": "第 %d 条排队消息",
+	"queue.itemChanged": "队列已变化，请关闭后重新打开目标消息，再编辑或移除。",
+	"queue.remove": "移除…",
+	"queue.confirmRemove": "从队列移除",
+	"queue.removeWarning": "只移除这条本地排队消息？当前草稿不会改变，也无法撤销已经送达运行时的内容。移除队首后，后续消息会暂停。",
+	"queue.removed": "已从队列移除，当前草稿未改变。",
+	"composer.addQueue": "加入队列",
+	"composer.queuePausedHint": "Enter 加入已暂停的队列 · 需另行恢复",
+	"composer.queueUncertainHint": "Enter 加入队列 · 恢复前请先核对未确认的投递",
+	"composer.queueWaitHint": "Enter 排队 · 等待观察到下一轮；若已结束请确认恢复",
+	"composer.queueSendingHint": "Enter 加到正在发送的消息之后",
+	"composer.queueUnknownHint": "Enter 排队 · 确认空闲后才会投递",
+	"composer.queueOrderHint": "Enter 加到当前会话队列末尾",
+
 	"terminal.original": "原终端快照",
 	"terminal.back": "返回聊天",
 	"terminal.unsupported": "此来源未提供原终端屏幕读取能力，请回原运行时查看；这里不会自动打开本地 shell。",

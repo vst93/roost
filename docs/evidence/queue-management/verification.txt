@@ -1,0 +1,8 @@
+PASS: 17-line queued message fully displayed in 1240x820 and 640x820 windows.
+PASS: Copy text included END OF FULL QUEUED MESSAGE (pasted into isolated draft).
+PASS: Removal cancellation kept all 3 messages and KEEP THIS DRAFT.
+PASS: Confirmed head removal kept draft, paused successors, and left other session unchanged.
+PASS: Non-head removal removed only the selected third message.
+PASS: Paused composer said Enter adds to paused queue, used Add to queue.
+PASS: Adding draft to paused queue preserved order and sent zero fixture writes.
+PASS: Take it back into empty composer restored Second queued message, left remaining queue paused.
