@@ -1,0 +1,6 @@
+lost_reply unsafe=true returned_error=<nil> calls=[agent.prompt pane.send_input]
+cancel_tui pending_after_150ms=true elapsed=151ms returned_error=<nil> calls=[agent.list agent.read agent.list]
+cancel_core pending_after_150ms=true elapsed=151ms returned_error=<nil> calls=[terminal.get]
+core_lock deadline=50ms pending_after_150ms=true elapsed=151ms returned_error=/tmp/roost-probe-398734408/core-lock.sock: write unix @->/tmp/roost-probe-398734408/core-lock.sock: i/o timeout
+UNSAFE observations: 4; production code was not modified
+exit status 1
