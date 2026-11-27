@@ -485,6 +485,7 @@ func (a *App) removeSource(id core.SourceID) {
 
 // reconnect rebuilds every connection from the settings.
 func (a *App) reconnect() {
+	if a.term != nil && a.term.original { a.closeTerminal() }
 	// Source IDs can be reused with a changed endpoint. Require a deliberate
 	// resume before any retained queue is delivered through the new connection.
 	a.queueConfirm = false

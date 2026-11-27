@@ -370,6 +370,10 @@ func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
 	}
 	m.Separator()
 	if terminalAvailable() {
+		if m.Item(S("terminal.original")).Chosen() {
+			a.open(s.Key())
+			a.openTerminal()
+		}
 		if m.Item(S("menu.terminalHere")).Chosen() {
 			a.open(s.Key())
 			a.openTerminalIn(s.Cwd)

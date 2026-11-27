@@ -122,3 +122,19 @@ func IsNoSession(err error) bool {
 	var n *NoSession
 	return errors.As(err, &n)
 }
+
+// Screen is a read-only terminal snapshot, never conversation history. Target
+// is the exact pane ID / terminal address echoed by the runtime. Workspace is
+// populated only when the runtime exposes one; it must not be guessed from text.
+type Screen struct {
+	Target    string
+	Workspace string
+	Text      string
+	Truncated bool
+}
+
+// ScreenReader is optional even when CapTerminal is present. It must neither
+// focus the target nor create a terminal, and must not fall back to history.
+type ScreenReader interface {
+	ReadScreen(ctx context.Context, sessionID string) (Screen, error)
+}

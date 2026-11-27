@@ -636,3 +636,27 @@ func SplitKey(s string) (core.SourceID, string) {
 	}
 	return "", s
 }
+
+// ReadScreen is deliberately separate from Transcript: terminal capability
+// alone is not a license to show history or create a local shell instead.
+func (c *Client) ReadScreen(ctx context.Context, k core.SessionKey) (adapter.Screen, error) {
+	conn, ok := c.Conn(k.Source)
+	if !ok || conn.State != StateConnected {
+		return adapter.Screen{}, &adapter.Unavailable{Err: errors.New("source is not connected")}
+	}
+	reader, ok := conn.Adapter.(adapter.ScreenReader)
+	if !ok || !conn.Caps.Has(core.CapTerminal) {
+		return adapter.Screen{}, &adapter.Unsupported{What: "original terminal screen"}
+	}
+	if _, ok := c.Session(k); !ok {
+		return adapter.Screen{}, &adapter.NoSession{ID: k.ID}
+	}
+	screen, err := reader.ReadScreen(ctx, k.ID)
+	if err != nil {
+		return adapter.Screen{}, err
+	}
+	if screen.Target != k.ID {
+		return adapter.Screen{}, errors.New("screen target mismatch")
+	}
+	return screen, nil
+}

@@ -21,7 +21,7 @@ Built with [mygo](https://github.com/egoist/mygo) native UI: one Go binary, no w
 ## What it is
 
 roost is a client for agents you already run. Like [Alma](https://alma.now), it turns their
-transcripts into a chat you can read and answer, and keeps the real terminal one click away.
+transcripts into a chat you can read and answer, and offers read-only snapshots of existing herdr terminals. These are manually refreshed screen excerpts, not interactive terminal mirrors.
 
 It is **an observation and remote-control layer, not a host**:
 
@@ -114,7 +114,7 @@ against a real runtime and what has not.
 
 `roost` 是你的 agent 归巢的地方。
 
-像 [Alma](https://alma.now) 一样，它把 agent 的对话记录变成可以读、可以回的聊天界面，同时让真正的终端只差一次点击。
+像 [Alma](https://alma.now) 一样，它把 agent 的对话记录变成可以读、可以回的聊天界面，并提供已有 herdr 终端的只读快照入口：手动刷新屏幕节选，不是可交互的终端镜像。
 
 **它是观察与遥控层，不是宿主**：不启动 agent、不改 agent 的配置、不读 agent 的数据库。卸载 roost 之后，你的 agent、终端、配置和网络与从没装过完全一样。每个连接都会声明自己能做什么，界面据此成形——只读来源不显示输入框，也不会悄悄切换到别的通道。
 
@@ -146,6 +146,8 @@ go build -o roost ./cmd/roost && ./roost
 既有路径有 `internal/app/k_test.go`；本轮新增待处理导航仅做基础构建检查，按用户要求未运行测试。
 侧栏可按来源、标题/项目/agent、待处理/进行中/未读筛选，分组支持折叠；右键可标记已读。
 审批/澄清提交中防重复点击，失败保留输入；队列可展开查看并取回编辑，不覆盖已有草稿。
+队列失败或中途退出后保守暂停，核对原运行时后主动恢复；当前草稿不被重试覆盖。
+头部终端入口读取所选 herdr pane；右键的“本地辅助 shell”是独立入口，不是 agent 原终端。
 本轮对标范围与未验项见 [Alma 客户端体验对标](docs/ALMA-ITERATION.md)。
 
 ## Name

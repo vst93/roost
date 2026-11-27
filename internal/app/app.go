@@ -240,6 +240,9 @@ func (a *App) secret(id core.SourceID, field string) string {
 
 // Close releases the connections and the terminal.
 func (a *App) Close() {
+	if a.term != nil && a.term.cancel != nil {
+		a.term.cancel()
+	}
 	a.stop()
 	a.client.Close()
 	if a.term != nil && a.term.term != nil {
@@ -270,6 +273,9 @@ func (a *App) selectFirst() bool {
 func (a *App) open(k core.SessionKey) {
 	if a.hasSel && a.selected == k {
 		return
+	}
+	if a.term != nil && a.term.original {
+		a.closeTerminal()
 	}
 	a.saveDraft()
 	a.saveReading()

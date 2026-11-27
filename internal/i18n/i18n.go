@@ -84,6 +84,19 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"terminal.original": "Original terminal snapshot",
+	"terminal.back": "Back to chat",
+	"terminal.unsupported": "This source does not expose an original terminal screen. Use its own runtime; no local shell will be opened here.",
+	"terminal.targetChanged": "The workspace changed. Close this view and explicitly select the intended pane again.",
+	"terminal.localDirMissing": "The directory is not available on this machine",
+	"terminal.snapshotHint": "Read-only screen excerpt, possibly including recent scrollback. Refresh manually; no keyboard input or terminal focus changes.",
+	"terminal.noWorkspace": "This runtime addresses terminals directly and exposes no separate workspace ID.",
+	"terminal.loading": "Reading the selected terminal…",
+	"terminal.gone": "This target is no longer in the source list. Return to chat and select an available session.",
+	"terminal.readAt": "Last successful read: %s · not a live terminal",
+	"terminal.truncated": "The runtime returned a truncated excerpt.",
+	"terminal.empty": "The terminal returned an empty screen.",
+
 	"queue.saveFailed": "Local save failed; this action was not saved.",
 	"queue.sending": "Sending the first message…",
 	"queue.uncertain": "Delivery is unconfirmed. Automatic sending is paused; check the runtime before resending.",
@@ -227,7 +240,7 @@ var en = map[string]string{
 	"action.dismiss":  "Dismiss",
 	"action.copy":     "Copy",
 	"action.copyText": "Copy text",
-	"action.terminal": "Terminal",
+	"action.terminal": "Original terminal snapshot",
 	"action.markRead": "Mark as read",
 
 	// Settings
@@ -297,7 +310,7 @@ var en = map[string]string{
 	"menu.open":         "Open",
 	"menu.copyID":       "Copy session ID",
 	"menu.copyTitle":    "Copy title",
-	"menu.terminalHere": "Open terminal in its directory",
+	"menu.terminalHere": "Open a local auxiliary shell here (not the agent terminal)",
 	"menu.refreshSource": "Refresh this source",
 	"toast.copied":      "Copied",
 	"queue.added":       "Queued: it will be sent when the agent finishes this turn",
@@ -340,13 +353,26 @@ var en = map[string]string{
 	"palette.openSession": "Open the session",
 
 	// Terminal
-	"terminal.title":  "Terminal",
+	"terminal.title":  "Local auxiliary shell · not the agent terminal",
 	"terminal.close":  "Close terminal",
-	"terminal.failed": "The terminal could not start",
+	"terminal.failed": "The local auxiliary shell could not start",
 	"terminal.hint":   "roost loads Ghostty's terminal emulator at run time; the first start downloads it once. A firewall that blocks that download is the usual cause.",
 }
 
 var zh = map[string]string{
+	"terminal.original": "原终端快照",
+	"terminal.back": "返回聊天",
+	"terminal.unsupported": "此来源未提供原终端屏幕读取能力，请回原运行时查看；这里不会自动打开本地 shell。",
+	"terminal.targetChanged": "workspace 已变化。请关闭此视图，重新明确选择目标 pane。",
+	"terminal.localDirMissing": "此目录在本机不可用",
+	"terminal.snapshotHint": "只读屏幕节选，可能包含最近滚屏。手动刷新；不发送按键、不切换原终端焦点。",
+	"terminal.noWorkspace": "此运行时通过 terminal 地址定位，未提供独立 workspace ID。",
+	"terminal.loading": "正在读取所选终端…",
+	"terminal.gone": "目标已不在来源列表中，请返回聊天后选择可用会话。",
+	"terminal.readAt": "上次成功读取：%s · 非实时终端",
+	"terminal.truncated": "运行时返回的节选已被截断。",
+	"terminal.empty": "终端返回了空屏幕。",
+
 	"queue.saveFailed": "本地保存失败，本次操作未保存。",
 	"queue.sending": "正在发送队首消息…",
 	"queue.uncertain": "无法确认投递结果，已暂停自动发送；请先核对运行时，避免重复投递。",
@@ -480,7 +506,7 @@ var zh = map[string]string{
 	"action.dismiss":  "忽略",
 	"action.copy":     "复制",
 	"action.copyText": "复制文本",
-	"action.terminal": "终端",
+	"action.terminal": "原终端快照",
 	"action.markRead": "标记已读",
 
 	"settings.title":       "设置",
@@ -545,7 +571,7 @@ var zh = map[string]string{
 	"menu.open":         "打开",
 	"menu.copyID":       "复制会话 ID",
 	"menu.copyTitle":    "复制标题",
-	"menu.terminalHere": "在它的目录里打开终端",
+	"menu.terminalHere": "在此打开本地辅助 shell（非 agent 终端）",
 	"menu.refreshSource": "刷新这个来源",
 	"toast.copied":      "已复制",
 	"queue.added":       "已排队：这一轮结束后自动发出",
@@ -582,8 +608,8 @@ var zh = map[string]string{
 	"palette.failed":    "部分来源搜索失败",
 	"palette.openSession": "打开这个会话",
 
-	"terminal.title":  "终端",
+	"terminal.title":  "本地辅助 shell · 非 agent 终端",
 	"terminal.close":  "关闭终端",
-	"terminal.failed": "终端没能启动",
+	"terminal.failed": "本地辅助 shell 没能启动",
 	"terminal.hint":   "roost 在运行时加载 Ghostty 的终端模拟器，首次启动会下载一次。防火墙挡住这个下载是最常见的原因。",
 }
