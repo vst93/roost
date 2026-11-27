@@ -1,0 +1,8 @@
+@e2327 [dialog] "待回答请求" bounds=16,16,488x428 id=17147749161276578543
+  @e2328 [text] "待回答请求" bounds=33,38.5,388x23 id=9698739098728853814
+  @e2329 [button] "完成" actions=press,focus bounds=429,33,58x34 id=2577946336831123291
+  @e2416 [textField] "筛选请求、来源或会话" placeholder="筛选请求、来源或会话" key=request-filter focused selection=0,0 actions=focus,setValue bounds=33,77,454x32 id=4893903146136074952
+  @e2331 [text] "查看各来源已收到的请求，不回答、不额外读取，正常更新继续。不可用来源可能还有其他请求。" bounds=33,119,454x42 id=9114424802704503400
+  @e2417 [text] "显示：0 · 已知请求：0" bounds=33,171,454x17 id=6120519287049593756
+  @e2418 [scroll] key=request-inventory bounds=33,198,454x229 id=1683016550217299547
+    @e2419 [text] "没有匹配的已知请求，不代表所有来源都空闲。" actions=scrollIntoView bounds=33,198,454x22 id=2382817187531901526

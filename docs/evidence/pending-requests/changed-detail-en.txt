@@ -1,0 +1,14 @@
+@e984 [dialog] "Pending requests" bounds=300,85,640x650 id=17147749161276578543
+  @e985 [text] "Pending requests" bounds=317,108.5,534x19 id=9698739098728853814
+  @e986 [button] "Done" focused actions=press,focus bounds=859,102,64x32 id=2577946336831123291
+  @e1059 [text] "J / h-one · shared" bounds=317,144,606x15 id=8708228189982730952
+  @e988 [text] "Question · Same name" bounds=317,169,606x14 id=9114424802704503400
+  @e1060 [scroll] key="{{J shared} request-body}" bounds=317,193,606x435 id=11314160997225021402
+    @e1061 [text] "Choose the release branch" actions=scrollIntoView bounds=317,193,606x17 id=14742446578753620304
+    @e1062 [text] "Branch for review?" actions=scrollIntoView bounds=317,218,606x15 id=7980593510956267557
+    @e1063 [text] "• main" actions=scrollIntoView bounds=317,241,606x15 id=6414745011120699741
+    @e1064 [text] "• release" actions=scrollIntoView bounds=317,264,606x15 id=3805290624879126783
+  @e1065 [text] "This request ended or changed. Return to the list and review it again; no action was taken." bounds=317,638,606x14 id=10586029490985419441
+  @e1068 [text] "Open the original conversation to answer there. Typed answers and secrets are never shown in this overview." bounds=317,662,606x14 id=8252620976055665456
+  @e1069 [button] "Back to requests" actions=press,focus bounds=317,686,137x32 id=12522591741994471986
+  @e1070 [button] "Open conversation" disabled bounds=462,686,150x32 id=8554669697668220383

@@ -54,6 +54,7 @@ Alma's organisation with Codex's restraint:
   a hairline, and a six-point status dot.
 - **Tool calls are one line.** Monospace, muted, folded; opened they become a code block with a
   copy button.
+- **Review pending requests across sources.** Use the sidebar request count, View menu or F1 guide. Inspect received requests locally, then open the exact original conversation to answer. No approval buttons or typed answers appear in the overview; offline requests are retained, not assumed current.
 - **Answers stay with the question.** Submitting disables repeated clicks; failures keep the answer for retry. Queued messages can be inspected and taken back without replacing an existing draft.
 - **Small metadata.** Model, directory, time and tokens stay at 11px and never compete with the
   reply.
@@ -250,3 +251,7 @@ MIT
 **专注阅读**：回复区“阅读”、`Ctrl/Cmd+Shift+L` 或 F1 指南可先保存草稿，再收起输入和待处理区。
 底部仍显示待回答与队列状态；“显示回复区”或逐层 Escape 返回。隐藏时不能提交草稿/答案，但已有请求和队列仍继续，
 这不是暂停或取消。保存失败保持输入区可见；切换会话或重启恢复普通布局，当前窗口内的文本和撤销记录保留。
+
+待回答请求总览：侧栏请求数、View 菜单或 F1 入口可按来源/会话/内容筛选已收到的请求。
+先查看，再显式打开原会话回答；总览不审批、不展示已输入回答，也不代表所有来源的完整请求列表。
+草稿保存失败不切换目标，离线保留请求会明确说明。

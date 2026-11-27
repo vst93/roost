@@ -29,6 +29,7 @@ func shortcutEntries(goos string) []shortcutEntry {
 		{"library", "navigate", "bookmarks.all", "", "help.library", true},
 		{"title", "navigate", "localTitle.title", "", "localTitle.hint", true},
 		{"groups", "navigate", "groups.title", mod + "+Shift+G", "help.groups", true},
+		{"requests", "navigate", "requests.title", "", "requests.hint", true},
 		{"needs", "navigate", "sidebar.nextNeedsLabel", mod + "+Shift+J", "help.needs", true},
 		{"back", "navigate", "nav.back", back, "help.trail", true},
 		{"forward", "navigate", "nav.forward", forward, "help.trail", true},
@@ -46,7 +47,7 @@ func shortcutEntries(goos string) []shortcutEntry {
 	}
 }
 func (a *App) shortcutHelpBlocked() bool {
-	return a.titlePanel != nil || a.palette.open || a.newChat.open || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.groupManager != nil || a.bookmarkPanel != nil || a.localRecovery
+	return a.requestPanel != nil || a.titlePanel != nil || a.palette.open || a.newChat.open || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.groupManager != nil || a.bookmarkPanel != nil || a.localRecovery
 }
 func (a *App) openShortcutHelp() {
 	if a.shortcutHelpBlocked() {
@@ -92,12 +93,14 @@ func (a *App) runShortcutAction(p *shortcutHelp, id string) {
 	}
 	// Re-check known IDs; never dispatch arbitrary names, shell commands or text.
 	switch id {
-	case "focus", "title", "palette", "drafts", "queues", "library", "groups", "needs", "back", "forward", "settings", "find", "bookmarks":
+	case "requests", "focus", "title", "palette", "drafts", "queues", "library", "groups", "needs", "back", "forward", "settings", "find", "bookmarks":
 	default:
 		return
 	}
 	a.closeShortcutHelp()
 	switch id {
+	case "requests":
+		a.openRequests()
 	case "focus":
 		a.toggleReadingFocus()
 	case "title":

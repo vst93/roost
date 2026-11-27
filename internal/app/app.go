@@ -38,6 +38,7 @@ type App struct {
 	organization *store.Groups
 	groupManager *groupManagerState
 	bookmarks *store.Bookmarks
+	requestPanel *requestPanel
 	titlePanel *localTitlePanel
 	shortcutPanel *shortcutHelp
 	bookmarkPanel *bookmarkPanel
@@ -296,6 +297,7 @@ func (a *App) showSessionList() {
 
 // open switches to a session and reads its transcript.
 func (a *App) open(k core.SessionKey) {
+	a.requestPanel = nil
 	a.titlePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
@@ -605,7 +607,7 @@ func (a *App) connected(k core.SessionKey) bool {
 // There is no separate failed-send retry path that can overwrite a draft.
 func (a *App) send() {
 	text := a.composer
-	if a.readingFocus || strings.TrimSpace(text) == "" || !a.hasSel || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.groupManager != nil || a.bookmarkPanel != nil || a.localRecovery || a.drafts != nil || a.queues != nil ||
+	if a.requestPanel != nil || a.readingFocus || strings.TrimSpace(text) == "" || !a.hasSel || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.groupManager != nil || a.bookmarkPanel != nil || a.localRecovery || a.drafts != nil || a.queues != nil ||
 		a.palette.open || a.newChat.open || a.confirm.open || a.screen != ScreenChat {
 		return
 	}
@@ -633,7 +635,7 @@ func (a *App) send() {
 
 // stopTurn interrupts the running turn.
 func (a *App) stopTurn() {
-	if a.readingFocus {
+	if a.requestPanel != nil || a.readingFocus {
 		return
 	}
 	k, cl := a.selected, a.client

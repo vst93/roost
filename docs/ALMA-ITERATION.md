@@ -642,3 +642,19 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
   三份草稿/本地名/pin/unknown queue不变。截图实际read；`docs/evidence/reading-focus/`含失败headless通知栈及修正说明。
 - headless未禁通知导致首测无event-loop挂起，已改fixture禁notify并限时重跑；无进展120秒保守扣除。未做真实平台通知、
   多平台/IME/full-suite或真实自动queue投递验收；focus不是暂停服务/队列，也不保证强退保内存回答。
+
+## 持续批次 19：跨来源待回答请求总览
+
+- 侧栏请求数（保留下一待处理箭头）、View菜单、F1及专注阅读摘要打开只读总览，按已有source/request身份隔离。
+  筛选仅当前client已收到的prompt/类型/身份/缓存显示名，支持缺失原会话；不声称全来源完整、不发额外Search/历史读取。
+- Review保留深拷贝snapshot，观察到结束/变化后永久stale，关panel或换detail的旧动作无效；新Review才新意图。
+  详情只显示请求说明及静态选项，不展示已输入回答/秘密，不提供审批/忽略/bulk操作。
+- Open精确核原source/session与草稿持久化，失败保panel/editor/target；成功回原会话并恢复回复区，再由用户回答。
+  不自动定位具体question/focus/回答，不自动reconnect/create/同名替代；offline缓存请求诚实标注。
+- 真Modal守背景send/stop/answer/navigation，Escape详情→列表→关闭，filter Enter无动作；正常poll/in-flight/armed queue继续。
+  标题、退出、身份和主要动作固定，列表/长说明独立滚动，Review由全宽改紧凑右对齐。
+- 6个新定向tests及相关回归、request-only race/build/diff通过，EN/ZH568键。隔离H/J同ID、17请求、长approval末尾、
+  secret prompt-only、unlisted、保存失败/显式重试、变化/取消/回原文仍stale、typed answer保留但不可搜、离线及无来源空态均验。
+  中英宽窗/520×460截图实际read；最终零runtime mutation/零client WS response/零provider Search，三draft/title/pin/unknown queue不变。
+- `docs/evidence/pending-requests/`记录实现、原生证据和脚本纠正。复用已有fixture ws_frames，未改core/adapter/transport/storage格式。
+  无真实approval/自动queue投递、多平台/IME/full-suite或超大请求列表验收；只是已收到请求的导航目录，不是完整server inbox或身份lease。

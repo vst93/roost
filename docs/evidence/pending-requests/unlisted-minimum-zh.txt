@@ -1,0 +1,12 @@
+@e1797 [dialog] "待回答请求" bounds=16,16,488x428 id=17147749161276578543
+  @e1798 [text] "待回答请求" bounds=33,38.5,388x23 id=9698739098728853814
+  @e1799 [button] "完成" focused actions=press,focus bounds=429,33,58x34 id=2577946336831123291
+  @e2070 [text] "H / ghost · missing" bounds=33,77,454x15 id=8708228189982730952
+  @e1801 [text] "问题 · Same name" bounds=33,102,454x17 id=9114424802704503400
+  @e2071 [scroll] key="{{H missing} request-body}" bounds=33,129,454x192 id=13271650114830606430
+    @e2072 [text] "Unavailable original target" actions=scrollIntoView bounds=33,129,454x17 id=8171343965423787114
+    @e2073 [text] "Unlisted question" actions=scrollIntoView bounds=33,154,454x15 id=7709805254266038729
+  @e2074 [text] "原会话当前不在列表中。这里不会重连或创建替代会话。" bounds=33,331,454x21 id=10586029490985419441
+  @e2075 [text] "打开原会话后再回答；此总览不展示已输入的回答或秘密。" bounds=33,362,454x21 id=8252620976055665456
+  @e2076 [button] "返回请求列表" actions=press,focus bounds=33,393,114x34 id=12522591741994471986
+  @e2077 [button] "打开会话" disabled bounds=155,393,86x34 id=8554669697668220383

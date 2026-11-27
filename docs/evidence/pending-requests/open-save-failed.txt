@@ -1,0 +1,14 @@
+@e378 [dialog] "Pending requests" bounds=16,16,488x428 id=17147749161276578543
+  @e379 [text] "Pending requests" bounds=33,39.5,382x19 id=9698739098728853814
+  @e380 [button] "Done" focused actions=press,focus bounds=423,33,64x32 id=2577946336831123291
+  @e534 [text] "J / h-one · shared" bounds=33,75,454x15 id=8708228189982730952
+  @e382 [text] "Question · Same name" bounds=33,100,454x14 id=9114424802704503400
+  @e535 [scroll] key="{{J shared} request-body}" bounds=33,124,454x185 id=844414774090143476
+    @e536 [text] "Choose the release branch" actions=scrollIntoView bounds=33,124,454x17 id=12649676955156193198
+    @e537 [text] "Branch for review?" actions=scrollIntoView bounds=33,149,454x15 id=17312257175056869657
+    @e538 [text] "• main" actions=scrollIntoView bounds=33,172,454x15 id=4200675243371923782
+    @e539 [text] "• release" actions=scrollIntoView bounds=33,195,454x15 id=6776207597519192337
+  @e540 [text] "The current editor could not be saved. Keep or copy it before opening another conversation." bounds=33,319,454x28 id=10586029490985419441
+  @e543 [text] "Open the original conversation to answer there. Typed answers and secrets are never shown in this overview." bounds=33,357,454x28 id=8252620976055665456
+  @e544 [button] "Back to requests" actions=press,focus bounds=33,395,137x32 id=12522591741994471986
+  @e545 [button] "Open conversation" actions=press,focus bounds=178,395,150x32 id=8554669697668220383

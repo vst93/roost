@@ -1,0 +1,1 @@
+PASS 17 known requests; same request/session IDs across H/J separate; local filter and static detail have no answer controls; unlisted target disabled; long detail bounded at 520; modal key guards; failed current draft save keeps panel/target then explicit retry opens exact J; same-target open restores focused reply layout.

@@ -55,6 +55,7 @@ func sourceErrorText(err error) string {
 }
 
 func (a *App) openSourceSettings(id core.SourceID) {
+	a.requestPanel = nil
 	a.titlePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()

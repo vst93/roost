@@ -16,7 +16,7 @@ import (
 // expects on a desktop, plus roost's own.
 func (a *App) Menu() *mygo.Menu {
 	click := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
-		return func(*mygo.MenuItem, *mygo.Window) { if a.shortcutPanel == nil && a.titlePanel == nil { fn() } }
+		return func(*mygo.MenuItem, *mygo.Window) { if a.requestPanel == nil && a.shortcutPanel == nil && a.titlePanel == nil { fn() } }
 	}
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "roost", Submenu: []*mygo.MenuItem{
@@ -38,6 +38,7 @@ func (a *App) Menu() *mygo.Menu {
 		}},
 		{Label: "View", Submenu: []*mygo.MenuItem{
 			{Label: S("help.title"), Click: click(a.openShortcutHelp)},
+			{Label: S("requests.title"), Click: click(a.openRequests)},
 			{Label: S("readingFocus.toggle"), Click: click(a.toggleReadingFocus)},
 			{Label: S("bookmarks.all"), Click: click(a.openBookmarkLibrary)},
 			{Label: S("nav.back"), Click: click(func() { a.navigateConversation(-1) })},
@@ -63,6 +64,12 @@ func (a *App) Menu() *mygo.Menu {
 
 // shortcuts are the window-level keys: choosing a session, and the settings.
 func (a *App) shortcuts(c *ui.Context) {
+	if a.requestPanel != nil {
+		if c.Shortcut(0, ui.KeyEscape) {
+			a.dismissRequestLayer()
+		}
+		return
+	}
 	if a.titlePanel != nil {
 		if c.Shortcut(0, ui.KeyEscape) { a.closeLocalTitle() }
 		return

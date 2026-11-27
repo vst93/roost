@@ -197,7 +197,16 @@ func (a *App) sidebarControls(c *ui.Context) {
 				a.sidebarList.ScrollTo(0, ui.Start)
 			}
 		}
-		if n := len(a.needsSessions()); n > 0 {
+		if n := len(a.client.Asks()); n > 0 {
+			ui.Row(c).Gap(6).Children(func() {
+				if ui.Button(c, fmt.Sprintf(S("requests.count"), n)).Label(S("requests.title")).FontSize(11).Grow(1).Clicked() {
+					a.openRequests()
+				}
+				if ui.Button(c, "↓").Width(30).Label(S("sidebar.nextNeedsLabel")).Disabled(len(a.needsSessions()) == 0).Clicked() {
+					a.nextNeeds()
+				}
+			})
+		} else if n := len(a.needsSessions()); n > 0 {
 			if ui.Button(c, fmt.Sprintf(S("sidebar.nextNeeds"), n)).FontSize(11).
 				Label(S("sidebar.nextNeedsLabel")).Clicked() {
 				a.nextNeeds()

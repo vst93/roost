@@ -46,6 +46,7 @@ func (a *App) View(c *ui.Context) {
 	a.groupManagerView(c)
 	a.bookmarksView(c)
 	a.localTitleView(c)
+	a.requestsView(c)
 	a.localRecoveryView(c)
 	a.draftsView(c)
 	a.queuesView(c)

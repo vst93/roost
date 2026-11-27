@@ -26,6 +26,7 @@ func (a *App) cancelFormTest() {
 }
 
 func (a *App) openSettings() {
+	a.requestPanel = nil
 	a.titlePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
@@ -500,6 +501,7 @@ func (a *App) prepareReconnect() bool {
 
 func (a *App) replaceConnections() {
 	a.readingFocus = false
+	a.requestPanel = nil
 	a.titlePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()

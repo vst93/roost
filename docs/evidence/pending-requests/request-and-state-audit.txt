@@ -1,0 +1,30 @@
+{
+  "requests": {
+    "H": {
+      "GET /api/sessions": 223,
+      "POST /api/auth/ws-ticket": 3,
+      "GET /api/sessions/h-two/messages": 22,
+      "GET /api/ws": 3
+    },
+    "J": {
+      "GET /api/sessions": 231,
+      "POST /api/auth/ws-ticket": 3,
+      "GET /api/ws": 3,
+      "GET /api/sessions/h-one/messages": 197
+    }
+  },
+  "runtimeMutations": 0,
+  "clientWSResponses": 0,
+  "sameOriginalFields": [
+    "title",
+    "draft",
+    "queue",
+    "queueSending",
+    "queueWait",
+    "queuePaused",
+    "pinned"
+  ],
+  "sameSessions": 3,
+  "typedAnswersPersisted": false,
+  "layoutPersisted": false
+}

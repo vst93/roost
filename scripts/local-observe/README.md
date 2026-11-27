@@ -195,3 +195,12 @@ reconnect, and logs all client WS responses. An empty frame list is still silent
 Use isolated generated clarify/approval/request.cancel frames, never real secrets.
 Pending counts add a native window-title suffix, so Xvfb window matching must allow
 `roost · N` while remaining restricted to the owned display/process.
+
+Pending requests: `docs/evidence/pending-requests/` and
+`go test ./internal/app -run '^TestRequests'` (also `-race`). Use two private sources
+with the same request/session ID, long approval text, unlisted targets and generated
+secret-input prompts. Append changed/same-text/cancel frames; never answer from the
+overview. Compare local browse read counts separately from ordinary polling, verify
+zero client WS responses, and preserve drafts/uncertain queues. A long text element's
+`scrollIntoView` can reveal only its start: reveal a final option and inspect the
+actual screenshot before claiming that the last body line is visible.

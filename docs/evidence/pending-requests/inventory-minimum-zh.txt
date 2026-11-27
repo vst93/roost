@@ -1,0 +1,75 @@
+@e1797 [dialog] "待回答请求" bounds=16,16,488x428 id=17147749161276578543
+  @e1798 [text] "待回答请求" bounds=33,38.5,388x23 id=9698739098728853814
+  @e1799 [button] "完成" actions=press,focus bounds=429,33,58x34 id=2577946336831123291
+  @e1882 [textField] "筛选请求、来源或会话" placeholder="筛选请求、来源或会话" key=request-filter focused selection=0,0 actions=focus,setValue bounds=33,77,454x32 id=7946054352228557131
+  @e1801 [text] "查看各来源已收到的请求，不回答、不额外读取，正常更新继续。不可用来源可能还有其他请求。" bounds=33,119,454x42 id=9114424802704503400
+  @e1883 [text] "显示：17 · 已知请求：17" bounds=33,171,454x17 id=6120519287049593756
+  @e1884 [scroll] key=request-inventory bounds=33,198,454x229 id=8073897795192249852
+    @e1885 [text] "H research" actions=scrollIntoView bounds=33,202,454x17 id=6674115913642914113
+    @e1886 [text] "H / h-one · shared" actions=scrollIntoView bounds=33,224,454x14 id=2687207605510149838
+    @e1887 [text] "问题 · Choose the release branch" actions=scrollIntoView bounds=33,243,454x18 id=17155334331641789190
+    @e1888 [button] "查看请求 H / h-one · shared" actions=press,focus,scrollIntoView bounds=413,266,74x31 id=14457783937944486854
+    @e1889 [text] "TitleOnly notebook" actions=scrollIntoView bounds=33,322,454x17 id=758506038376407196
+    @e1890 [text] "H / h-two · approve-long" actions=scrollIntoView bounds=33,344,454x14 id=11726557694647131183
+    @e1891 [text] "审批 · ISOLATED review only; never execute" actions=scrollIntoView bounds=33,363,454x18 id=3237658076854625706
+    @e1892 [button] "查看请求 H / h-two · approve-long" actions=press,focus,scrollIntoView bounds=413,386,74x31 id=18307090520699368718
+    @e1893 [text] "H research" offscreen actions=scrollIntoView bounds=33,442,454x17 id=6473584003514804637
+    @e1894 [text] "H / h-one · secret" offscreen actions=scrollIntoView bounds=33,464,454x14 id=12957196992973246872
+    @e1895 [text] "请求秘密输入 · Isolated credential prompt" offscreen actions=scrollIntoView bounds=33,483,454x18 id=692317127209385938
+    @e1896 [button] "查看请求 H / h-one · secret" offscreen actions=press,focus,scrollIntoView bounds=413,506,74x31 id=7467481815363873122
+    @e1897 [text] "ghost" offscreen actions=scrollIntoView bounds=33,562,454x17 id=7947586897876129245
+    @e1898 [text] "H / ghost · missing" offscreen actions=scrollIntoView bounds=33,584,454x14 id=2537778912460017048
+    @e1899 [text] "问题 · Unavailable original target" offscreen actions=scrollIntoView bounds=33,603,454x18 id=8284497659640136370
+    @e1900 [button] "查看请求 H / ghost · missing" offscreen actions=press,focus,scrollIntoView bounds=413,626,74x31 id=2921220263428682738
+    @e1901 [text] "H research" offscreen actions=scrollIntoView bounds=33,682,454x17 id=347400532428205466
+    @e1902 [text] "H / h-one · review-00" offscreen actions=scrollIntoView bounds=33,704,454x14 id=8369449344720228749
+    @e1903 [text] "问题 · Review item 00" offscreen actions=scrollIntoView bounds=33,723,454x18 id=4373372269793113361
+    @e1904 [button] "查看请求 H / h-one · review-00" offscreen actions=press,focus,scrollIntoView bounds=413,746,74x31 id=6880206604355937617
+    @e1905 [text] "H research" offscreen actions=scrollIntoView bounds=33,802,454x17 id=1490861375200282972
+    @e1906 [text] "H / h-one · review-01" offscreen actions=scrollIntoView bounds=33,824,454x14 id=205618766454446866
+    @e1907 [text] "问题 · Review item 01" offscreen actions=scrollIntoView bounds=33,843,454x18 id=9590160265851145713
+    @e1908 [button] "查看请求 H / h-one · review-01" offscreen actions=press,focus,scrollIntoView bounds=413,866,74x31 id=13618950423621490233
+    @e1909 [text] "H research" offscreen actions=scrollIntoView bounds=33,922,454x17 id=10262712263861640133
+    @e1910 [text] "H / h-one · review-02" offscreen actions=scrollIntoView bounds=33,944,454x14 id=679347245904591828
+    @e1911 [text] "问题 · Review item 02" offscreen actions=scrollIntoView bounds=33,963,454x18 id=4488674165277886640
+    @e1912 [button] "查看请求 H / h-one · review-02" offscreen actions=press,focus,scrollIntoView bounds=413,986,74x31 id=1935386717074464295
+    @e1913 [text] "H research" offscreen actions=scrollIntoView bounds=33,1042,454x17 id=14541567786474280546
+    @e1914 [text] "H / h-one · review-03" offscreen actions=scrollIntoView bounds=33,1064,454x14 id=12732781781739213870
+    @e1915 [text] "问题 · Review item 03" offscreen actions=scrollIntoView bounds=33,1083,454x18 id=8987326288962071152
+    @e1916 [button] "查看请求 H / h-one · review-03" offscreen actions=press,focus,scrollIntoView bounds=413,1106,74x31 id=9631906821705855816
+    @e1917 [text] "H research" offscreen actions=scrollIntoView bounds=33,1162,454x17 id=16759222512456714323
+    @e1918 [text] "H / h-one · review-04" offscreen actions=scrollIntoView bounds=33,1184,454x14 id=11243562602499184078
+    @e1919 [text] "问题 · Review item 04" offscreen actions=scrollIntoView bounds=33,1203,454x18 id=4556953164053506356
+    @e1920 [button] "查看请求 H / h-one · review-04" offscreen actions=press,focus,scrollIntoView bounds=413,1226,74x31 id=15130773245052489350
+    @e1921 [text] "H research" offscreen actions=scrollIntoView bounds=33,1282,454x17 id=2831449351426879866
+    @e1922 [text] "H / h-one · review-05" offscreen actions=scrollIntoView bounds=33,1304,454x14 id=3978687428417023804
+    @e1923 [text] "问题 · Review item 05" offscreen actions=scrollIntoView bounds=33,1323,454x18 id=9445990627094829987
+    @e1924 [button] "查看请求 H / h-one · review-05" offscreen actions=press,focus,scrollIntoView bounds=413,1346,74x31 id=7618947381041387161
+    @e1925 [text] "H research" offscreen actions=scrollIntoView bounds=33,1402,454x17 id=10366578690445084354
+    @e1926 [text] "H / h-one · review-06" offscreen actions=scrollIntoView bounds=33,1424,454x14 id=735615849803351739
+    @e1927 [text] "问题 · Review item 06" offscreen actions=scrollIntoView bounds=33,1443,454x18 id=2438337911147025673
+    @e1928 [button] "查看请求 H / h-one · review-06" offscreen actions=press,focus,scrollIntoView bounds=413,1466,74x31 id=15585147393584357756
+    @e1929 [text] "H research" offscreen actions=scrollIntoView bounds=33,1522,454x17 id=6353299756526284681
+    @e1930 [text] "H / h-one · review-07" offscreen actions=scrollIntoView bounds=33,1544,454x14 id=5737998390819996109
+    @e1931 [text] "问题 · Review item 07" offscreen actions=scrollIntoView bounds=33,1563,454x18 id=10918355913656197214
+    @e1932 [button] "查看请求 H / h-one · review-07" offscreen actions=press,focus,scrollIntoView bounds=413,1586,74x31 id=2262842064735712107
+    @e1933 [text] "H research" offscreen actions=scrollIntoView bounds=33,1642,454x17 id=8190645837661748882
+    @e1934 [text] "H / h-one · review-08" offscreen actions=scrollIntoView bounds=33,1664,454x14 id=10648947394984919187
+    @e1935 [text] "问题 · Review item 08" offscreen actions=scrollIntoView bounds=33,1683,454x18 id=2680954462063250864
+    @e1936 [button] "查看请求 H / h-one · review-08" offscreen actions=press,focus,scrollIntoView bounds=413,1706,74x31 id=456840357457922260
+    @e1937 [text] "H research" offscreen actions=scrollIntoView bounds=33,1762,454x17 id=7952656841539126620
+    @e1938 [text] "H / h-one · review-09" offscreen actions=scrollIntoView bounds=33,1784,454x14 id=8275082743178287470
+    @e1939 [text] "问题 · Review item 09" offscreen actions=scrollIntoView bounds=33,1803,454x18 id=8648193203126308500
+    @e1940 [button] "查看请求 H / h-one · review-09" offscreen actions=press,focus,scrollIntoView bounds=413,1826,74x31 id=10015457426268503197
+    @e1941 [text] "H research" offscreen actions=scrollIntoView bounds=33,1882,454x17 id=17057296648731989136
+    @e1942 [text] "H / h-one · review-10" offscreen actions=scrollIntoView bounds=33,1904,454x14 id=8830287314011305830
+    @e1943 [text] "问题 · Review item 10" offscreen actions=scrollIntoView bounds=33,1923,454x18 id=6549398244015909185
+    @e1944 [button] "查看请求 H / h-one · review-10" offscreen actions=press,focus,scrollIntoView bounds=413,1946,74x31 id=10438921206539372070
+    @e1945 [text] "H research" offscreen actions=scrollIntoView bounds=33,2002,454x17 id=2586938142291413015
+    @e1946 [text] "H / h-one · review-11" offscreen actions=scrollIntoView bounds=33,2024,454x14 id=17078941171946302194
+    @e1947 [text] "问题 · Review item 11" offscreen actions=scrollIntoView bounds=33,2043,454x18 id=17576791635556591457
+    @e1948 [button] "查看请求 H / h-one · review-11" offscreen actions=press,focus,scrollIntoView bounds=413,2066,74x31 id=8871800960364979324
+    @e1949 [text] "J research" offscreen actions=scrollIntoView bounds=33,2122,454x17 id=11804762773925555102
+    @e1950 [text] "J / h-one · shared" offscreen actions=scrollIntoView bounds=33,2144,454x14 id=1583567777644275141
+    @e1951 [text] "问题 · Choose the release branch" offscreen actions=scrollIntoView bounds=33,2163,454x18 id=7445137334870912716
+    @e1952 [button] "查看请求 J / h-one · shared" offscreen actions=press,focus,scrollIntoView bounds=413,2186,74x31 id=18415786112611954005

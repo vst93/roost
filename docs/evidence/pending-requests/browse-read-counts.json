@@ -1,0 +1,26 @@
+{
+  "before": {
+    "H": {
+      "search": 0,
+      "messages": 10,
+      "list": 205
+    },
+    "J": {
+      "search": 0,
+      "messages": 196,
+      "list": 205
+    }
+  },
+  "after": {
+    "H": {
+      "search": 0,
+      "messages": 10,
+      "list": 205
+    },
+    "J": {
+      "search": 0,
+      "messages": 196,
+      "list": 205
+    }
+  }
+}

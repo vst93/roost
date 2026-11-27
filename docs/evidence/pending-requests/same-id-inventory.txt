@@ -1,0 +1,15 @@
+@e161 [dialog] "Pending requests" bounds=300,85,640x650 id=17147749161276578543
+  @e162 [text] "Pending requests" bounds=317,108.5,534x19 id=9698739098728853814
+  @e163 [button] "Done" actions=press,focus bounds=859,102,64x32 id=2577946336831123291
+  @e164 [textField] "Filter requests, sources or sessions" value="shared" placeholder="Filter requests, sources or sessions" key=request-filter focused selection=6,6 actions=focus,setValue bounds=317,144,606x32 id=452272292237451716
+  @e165 [text] "Requests already received, across sources. Viewing does not answer or refresh them; unavailable sources may have other requests." bounds=317,186,606x28 id=9114424802704503400
+  @e166 [text] "Shown: 2 · known requests: 17" bounds=317,224,606x14 id=6120519287049593756
+  @e167 [scroll] key=request-inventory bounds=317,248,606x470 id=7370782863606547652
+    @e168 [text] "H research" actions=scrollIntoView bounds=317,252,606x17 id=7355507610576979583
+    @e169 [text] "H / h-one · shared" actions=scrollIntoView bounds=317,274,606x14 id=15602072104182089727
+    @e170 [text] "Question · Choose the release branch" actions=scrollIntoView bounds=317,293,606x15 id=2875361203978729336
+    @e171 [button] "Review request H / h-one · shared" actions=press,focus,scrollIntoView bounds=317,313,606x28 id=7831176428633576368
+    @e232 [text] "J research" actions=scrollIntoView bounds=317,366,606x17 id=249480999607515006
+    @e233 [text] "J / h-one · shared" actions=scrollIntoView bounds=317,388,606x14 id=7813066284413658223
+    @e234 [text] "Question · Choose the release branch" actions=scrollIntoView bounds=317,407,606x15 id=7101959330776868551
+    @e235 [button] "Review request J / h-one · shared" actions=press,focus,scrollIntoView bounds=317,427,606x28 id=2980073081795568781

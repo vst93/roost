@@ -1,0 +1,11 @@
+@e2153 [dialog] "待回答请求" bounds=16,16,488x428 id=17147749161276578543
+  @e2154 [text] "待回答请求" bounds=33,38.5,388x23 id=9698739098728853814
+  @e2155 [button] "完成" actions=press,focus bounds=429,33,58x34 id=2577946336831123291
+  @e2238 [textField] "筛选请求、来源或会话" value="shared" placeholder="筛选请求、来源或会话" key=request-filter focused selection=6,6 actions=focus,setValue bounds=33,77,454x32 id=7946054352228557131
+  @e2157 [text] "查看各来源已收到的请求，不回答、不额外读取，正常更新继续。不可用来源可能还有其他请求。" bounds=33,119,454x42 id=9114424802704503400
+  @e2239 [text] "显示：1 · 已知请求：16" bounds=33,171,454x17 id=6120519287049593756
+  @e2240 [scroll] key=request-inventory bounds=33,198,454x229 id=8073897795192249852
+    @e2241 [text] "H research" actions=scrollIntoView bounds=33,202,454x17 id=6674115913642914113
+    @e2242 [text] "H / h-one · shared" actions=scrollIntoView bounds=33,224,454x14 id=2687207605510149838
+    @e2243 [text] "问题 · Choose the release branch" actions=scrollIntoView bounds=33,243,454x18 id=17155334331641789190
+    @e2244 [button] "查看请求 H / h-one · shared" actions=press,focus,scrollIntoView bounds=413,266,74x31 id=14457783937944486854

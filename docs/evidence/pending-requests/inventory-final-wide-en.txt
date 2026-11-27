@@ -1,0 +1,75 @@
+@e984 [dialog] "Pending requests" bounds=300,85,640x650 id=17147749161276578543
+  @e985 [text] "Pending requests" bounds=317,108.5,534x19 id=9698739098728853814
+  @e986 [button] "Done" actions=press,focus bounds=859,102,64x32 id=2577946336831123291
+  @e987 [textField] "Filter requests, sources or sessions" placeholder="Filter requests, sources or sessions" key=request-filter focused selection=0,0 actions=focus,setValue bounds=317,144,606x32 id=17277206070077639042
+  @e988 [text] "Received requests across sources. No answers or extra reads; normal updates continue. Unavailable sources may have other requests." bounds=317,186,606x28 id=9114424802704503400
+  @e989 [text] "Shown: 17 · known requests: 17" bounds=317,224,606x14 id=6120519287049593756
+  @e990 [scroll] key=request-inventory bounds=317,248,606x470 id=2792758890327118538
+    @e991 [text] "J research" actions=scrollIntoView bounds=317,252,606x17 id=1304766036858757767
+    @e992 [text] "J / h-one · shared" actions=scrollIntoView bounds=317,274,606x14 id=5418354979122660114
+    @e993 [text] "Question · Choose the release branch" actions=scrollIntoView bounds=317,293,606x15 id=14864216275166939268
+    @e994 [button] "Review request J / h-one · shared" actions=press,focus,scrollIntoView bounds=813,313,110x28 id=7163766608809250507
+    @e995 [text] "H research" actions=scrollIntoView bounds=317,366,606x17 id=17303221637616933859
+    @e996 [text] "H / h-one · shared" actions=scrollIntoView bounds=317,388,606x14 id=4521107171215374915
+    @e997 [text] "Question · Choose the release branch" actions=scrollIntoView bounds=317,407,606x15 id=210529476266751363
+    @e998 [button] "Review request H / h-one · shared" actions=press,focus,scrollIntoView bounds=813,427,110x28 id=822042662792949528
+    @e999 [text] "TitleOnly notebook" actions=scrollIntoView bounds=317,480,606x17 id=14196289992677471223
+    @e1000 [text] "H / h-two · approve-long" actions=scrollIntoView bounds=317,502,606x14 id=12326300870399896861
+    @e1001 [text] "Approval · ISOLATED review only; never execute" actions=scrollIntoView bounds=317,521,606x15 id=18136447243525896459
+    @e1002 [button] "Review request H / h-two · approve-long" actions=press,focus,scrollIntoView bounds=813,541,110x28 id=10121292136047583459
+    @e1003 [text] "H research" actions=scrollIntoView bounds=317,594,606x17 id=14262004257979465499
+    @e1004 [text] "H / h-one · secret" actions=scrollIntoView bounds=317,616,606x14 id=15736049664986000590
+    @e1005 [text] "Secret requested · Isolated credential prompt" actions=scrollIntoView bounds=317,635,606x15 id=8005859704822316656
+    @e1006 [button] "Review request H / h-one · secret" actions=press,focus,scrollIntoView bounds=813,655,110x28 id=15598674409755648481
+    @e1007 [text] "ghost" actions=scrollIntoView bounds=317,708,606x17 id=5323805367833741560
+    @e1008 [text] "H / ghost · missing" offscreen actions=scrollIntoView bounds=317,730,606x14 id=4683517581224476683
+    @e1009 [text] "Question · Unavailable original target" offscreen actions=scrollIntoView bounds=317,749,606x15 id=12131201022847579100
+    @e1010 [button] "Review request H / ghost · missing" offscreen actions=press,focus,scrollIntoView bounds=813,769,110x28 id=9961404698208815970
+    @e1011 [text] "H research" offscreen actions=scrollIntoView bounds=317,822,606x17 id=8586519611785395463
+    @e1012 [text] "H / h-one · review-00" offscreen actions=scrollIntoView bounds=317,844,606x14 id=17947408826892413388
+    @e1013 [text] "Question · Review item 00" offscreen actions=scrollIntoView bounds=317,863,606x15 id=7766644199712612471
+    @e1014 [button] "Review request H / h-one · review-00" offscreen actions=press,focus,scrollIntoView bounds=813,883,110x28 id=4483059404557187276
+    @e1015 [text] "H research" offscreen actions=scrollIntoView bounds=317,936,606x17 id=14327023864403587794
+    @e1016 [text] "H / h-one · review-01" offscreen actions=scrollIntoView bounds=317,958,606x14 id=2369052852132711479
+    @e1017 [text] "Question · Review item 01" offscreen actions=scrollIntoView bounds=317,977,606x15 id=14262877531799736488
+    @e1018 [button] "Review request H / h-one · review-01" offscreen actions=press,focus,scrollIntoView bounds=813,997,110x28 id=3844054544297179952
+    @e1019 [text] "H research" offscreen actions=scrollIntoView bounds=317,1050,606x17 id=3194419146230231072
+    @e1020 [text] "H / h-one · review-02" offscreen actions=scrollIntoView bounds=317,1072,606x14 id=10531344854589799925
+    @e1021 [text] "Question · Review item 02" offscreen actions=scrollIntoView bounds=317,1091,606x15 id=10585743438017471447
+    @e1022 [button] "Review request H / h-one · review-02" offscreen actions=press,focus,scrollIntoView bounds=813,1111,110x28 id=2986828349863092425
+    @e1023 [text] "H research" offscreen actions=scrollIntoView bounds=317,1164,606x17 id=15410297642705945896
+    @e1024 [text] "H / h-one · review-03" offscreen actions=scrollIntoView bounds=317,1186,606x14 id=14225398767600937884
+    @e1025 [text] "Question · Review item 03" offscreen actions=scrollIntoView bounds=317,1205,606x15 id=4710123155948446191
+    @e1026 [button] "Review request H / h-one · review-03" offscreen actions=press,focus,scrollIntoView bounds=813,1225,110x28 id=12220321307032308866
+    @e1027 [text] "H research" offscreen actions=scrollIntoView bounds=317,1278,606x17 id=5912095471050133645
+    @e1028 [text] "H / h-one · review-04" offscreen actions=scrollIntoView bounds=317,1300,606x14 id=6834303640224265521
+    @e1029 [text] "Question · Review item 04" offscreen actions=scrollIntoView bounds=317,1319,606x15 id=8028839000915646329
+    @e1030 [button] "Review request H / h-one · review-04" offscreen actions=press,focus,scrollIntoView bounds=813,1339,110x28 id=8157530516119598727
+    @e1031 [text] "H research" offscreen actions=scrollIntoView bounds=317,1392,606x17 id=10554632041731815784
+    @e1032 [text] "H / h-one · review-05" offscreen actions=scrollIntoView bounds=317,1414,606x14 id=15945432901321711361
+    @e1033 [text] "Question · Review item 05" offscreen actions=scrollIntoView bounds=317,1433,606x15 id=8574506775766952492
+    @e1034 [button] "Review request H / h-one · review-05" offscreen actions=press,focus,scrollIntoView bounds=813,1453,110x28 id=13245840384534053830
+    @e1035 [text] "H research" offscreen actions=scrollIntoView bounds=317,1506,606x17 id=15689356443472805563
+    @e1036 [text] "H / h-one · review-06" offscreen actions=scrollIntoView bounds=317,1528,606x14 id=6396530979036620799
+    @e1037 [text] "Question · Review item 06" offscreen actions=scrollIntoView bounds=317,1547,606x15 id=940506720808444129
+    @e1038 [button] "Review request H / h-one · review-06" offscreen actions=press,focus,scrollIntoView bounds=813,1567,110x28 id=12163754920388119100
+    @e1039 [text] "H research" offscreen actions=scrollIntoView bounds=317,1620,606x17 id=7094033029724450495
+    @e1040 [text] "H / h-one · review-07" offscreen actions=scrollIntoView bounds=317,1642,606x14 id=2337671333934703173
+    @e1041 [text] "Question · Review item 07" offscreen actions=scrollIntoView bounds=317,1661,606x15 id=12280606682133993181
+    @e1042 [button] "Review request H / h-one · review-07" offscreen actions=press,focus,scrollIntoView bounds=813,1681,110x28 id=12028355085074854704
+    @e1043 [text] "H research" offscreen actions=scrollIntoView bounds=317,1734,606x17 id=8606120778835389133
+    @e1044 [text] "H / h-one · review-08" offscreen actions=scrollIntoView bounds=317,1756,606x14 id=1159162956992305387
+    @e1045 [text] "Question · Review item 08" offscreen actions=scrollIntoView bounds=317,1775,606x15 id=16007137665652930333
+    @e1046 [button] "Review request H / h-one · review-08" offscreen actions=press,focus,scrollIntoView bounds=813,1795,110x28 id=15483659771083742287
+    @e1047 [text] "H research" offscreen actions=scrollIntoView bounds=317,1848,606x17 id=1067366617763654867
+    @e1048 [text] "H / h-one · review-09" offscreen actions=scrollIntoView bounds=317,1870,606x14 id=11337832930042866857
+    @e1049 [text] "Question · Review item 09" offscreen actions=scrollIntoView bounds=317,1889,606x15 id=13390727149651787868
+    @e1050 [button] "Review request H / h-one · review-09" offscreen actions=press,focus,scrollIntoView bounds=813,1909,110x28 id=12479382485210617311
+    @e1051 [text] "H research" offscreen actions=scrollIntoView bounds=317,1962,606x17 id=5477738055208490946
+    @e1052 [text] "H / h-one · review-10" offscreen actions=scrollIntoView bounds=317,1984,606x14 id=4438852807022585831
+    @e1053 [text] "Question · Review item 10" offscreen actions=scrollIntoView bounds=317,2003,606x15 id=3048962101567520897
+    @e1054 [button] "Review request H / h-one · review-10" offscreen actions=press,focus,scrollIntoView bounds=813,2023,110x28 id=11574560407728985245
+    @e1055 [text] "H research" offscreen actions=scrollIntoView bounds=317,2076,606x17 id=15331665344671627015
+    @e1056 [text] "H / h-one · review-11" offscreen actions=scrollIntoView bounds=317,2098,606x14 id=16666700681781518229
+    @e1057 [text] "Question · Review item 11" offscreen actions=scrollIntoView bounds=317,2117,606x15 id=14413166203396565020
+    @e1058 [button] "Review request H / h-one · review-11" offscreen actions=press,focus,scrollIntoView bounds=813,2137,110x28 id=15790852539252805098

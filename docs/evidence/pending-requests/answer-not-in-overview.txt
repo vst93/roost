@@ -1,0 +1,8 @@
+@e1264 [dialog] "Pending requests" bounds=300,85,640x650 id=17147749161276578543
+  @e1265 [text] "Pending requests" bounds=317,108.5,534x19 id=9698739098728853814
+  @e1266 [button] "Done" actions=press,focus bounds=859,102,64x32 id=2577946336831123291
+  @e1267 [textField] "Filter requests, sources or sessions" value="ISOLATED UNSENT ANSWER" placeholder="Filter requests, sources or sessions" key=request-filter focused selection=22,22 actions=focus,setValue bounds=317,144,606x32 id=17277206070077639042
+  @e1268 [text] "Received requests across sources. No answers or extra reads; normal updates continue. Unavailable sources may have other requests." bounds=317,186,606x28 id=9114424802704503400
+  @e1269 [text] "Shown: 0 · known requests: 17" bounds=317,224,606x14 id=6120519287049593756
+  @e1270 [scroll] key=request-inventory bounds=317,248,606x470 id=2792758890327118538
+    @e1339 [text] "No matching known requests. This is not proof that every source is idle." actions=scrollIntoView bounds=317,248,606x15 id=17468886798937320276
