@@ -59,8 +59,12 @@ type App struct {
 	// sidebarWidth and listSplit are the layout's remembered sizes.
 	sidebarWidth float32
 
-	// list keeps the transcript's place, by event id.
-	list ui.ListState
+	// list keeps the transcript's place, by event id, and sidebarList the
+	// sidebar's. They belong to the app rather than the elements, whose local
+	// state mygo dev writes down as JSON and reads back on a restart: a
+	// ListState does not survive that, so the list came back inconsistent.
+	list        ui.ListState
+	sidebarList ui.ListState
 	// md is the Markdown options shared by every message.
 	md markdown.Options
 

@@ -41,6 +41,10 @@ type paletteState struct {
 	query  string
 	hits   []paletteHit
 	choice int
+	// list keeps the list's place. It is the app's, not the element's: under
+	// mygo dev an element's local state is written down as JSON and read back
+	// on a restart, which a ListState does not survive.
+	list ui.ListState
 	// searching is true while a query is in flight, so the panel says so
 	// rather than showing an empty list.
 	searching bool
@@ -251,7 +255,7 @@ func (a *App) paletteResults(c *ui.Context) {
 		return
 	}
 	hits := a.palette.hits
-	ui.List(c, nil, len(hits), func(i int) {
+	ui.List(c, &a.palette.list, len(hits), func(i int) {
 		a.paletteRow(c, hits[i], i)
 	}).MaxHeight(400).Padding(6, 6).Gap(2)
 }

@@ -178,7 +178,12 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 					}
 				})
 			items := a.sidebarItems()
-			ui.List(c, nil, len(items)).Grow(1).Rows(func(r ui.ListRow) {
+			// The state is the app's, not the element's: mygo dev writes an
+			// element's local state down as JSON and reads it back on a restart,
+			// and a ListState does not survive them (its measured heights are a
+			// slice of the framework's own pointers, which are left out), so the
+			// list came back half-written and panicked in the first frame.
+			ui.List(c, &a.sidebarList, len(items)).Grow(1).Rows(func(r ui.ListRow) {
 				// One row per section header, then its sessions, so a single
 				// virtual list holds the whole sidebar.
 				a.sidebarRow(c, r, items)
