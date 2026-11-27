@@ -54,6 +54,7 @@ Alma's organisation with Codex's restraint:
   a hairline, and a six-point status dot.
 - **Tool calls are one line.** Monospace, muted, folded; opened they become a code block with a
   copy button.
+- **Answers stay with the question.** Submitting disables repeated clicks; failures keep the answer for retry. Queued messages can be inspected and taken back without replacing an existing draft.
 - **Small metadata.** Model, directory, time and tokens stay at 11px and never compete with the
   reply.
 - **Dark by default**, near-black greys, one accent (white), and status colors that only ever
@@ -144,6 +145,8 @@ go build -o roost ./cmd/roost && ./roost
 
 既有路径有 `internal/app/k_test.go`；本轮新增待处理导航仅做基础构建检查，按用户要求未运行测试。
 侧栏可按来源、标题/项目/agent、待处理/进行中/未读筛选，分组支持折叠；右键可标记已读。
+审批/澄清提交中防重复点击，失败保留输入；队列可展开查看并取回编辑，不覆盖已有草稿。
+本轮对标范围与未验项见 [Alma 客户端体验对标](docs/ALMA-ITERATION.md)。
 
 ## Name
 

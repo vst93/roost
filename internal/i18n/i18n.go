@@ -84,6 +84,16 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"ask.submitting": "Submitting answer…",
+	"ask.retryHint": "Your answer is kept. You can try submitting again.",
+	"ask.unavailable": "Answer this request in the original runtime.",
+	"ask.multiUnsupported": "Multiple selections are not supported here yet. Answer in the original runtime.",
+	"queue.showAll": "Show all",
+	"queue.collapse": "Collapse",
+	"queue.keepDraft": "Send or clear your current draft before taking a message back.",
+	"composer.queue": "Queue",
+	"composer.queueHint": "Enter to queue · Sent after the current turn",
+
 	"sidebar.allSources": "All sources",
 	"sidebar.sourceFilter": "Filter by source",
 	"sidebar.filter": "Filter sessions",
@@ -319,6 +329,16 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"ask.submitting": "正在提交回答…",
+	"ask.retryHint": "回答已保留，可以重新提交。",
+	"ask.unavailable": "请在原运行时中回答这条请求。",
+	"ask.multiUnsupported": "暂不支持提交多选答案，请在原运行时中回答。",
+	"queue.showAll": "查看全部",
+	"queue.collapse": "收起",
+	"queue.keepDraft": "请先发送或清空当前草稿，再取回排队消息。",
+	"composer.queue": "排队",
+	"composer.queueHint": "Enter 排队 · 当前轮次结束后发送",
+
 	"sidebar.allSources": "全部来源",
 	"sidebar.sourceFilter": "按来源筛选",
 	"sidebar.filter": "筛选会话",

@@ -92,8 +92,9 @@ type App struct {
 	askDrafts map[string]string
 	// askHolders are the strings the text fields edit, copied back into
 	// askDrafts after each frame.
-	askHolders map[string]*string
-	askSync    []string
+	askHolders    map[string]*string
+	answers       map[core.AskKey]*answerState
+	queueExpanded bool
 	// confirm holds a pending destructive confirmation.
 	confirm confirmState
 	// scrollPinned remembers whether the transcript was following its end.
@@ -286,6 +287,7 @@ func (a *App) open(k core.SessionKey) {
 	a.sending = false
 	a.searching = false
 	a.query = ""
+	a.queueExpanded = false
 	a.loading = true
 	a.loadErr = nil
 	a.restoreOnLoad = true
@@ -363,6 +365,9 @@ func (a *App) onNotice(n core.Notice) {
 }
 
 func (a *App) applyNotice(n core.Notice) {
+	if n.AskDone != "" {
+		a.clearAsk(core.AskKey{Source: n.Source, ID: n.AskDone})
+	}
 	if a.autoSelect && !a.hasSel {
 		a.selectFirst()
 	}
@@ -566,8 +571,8 @@ func (a *App) send() {
 	// race the turn. A blocked one is waiting on a person: sending would talk
 	// over the question it asked, which is the one thing this client exists to
 	// make impossible to miss. Both queue.
-	if s, ok := a.client.Session(k); ok &&
-		(s.Status == core.StatusWorking || s.Status == core.StatusBlocked) {
+	s, ok := a.client.Session(k)
+	if len(a.asksOf(k)) > 0 || (ok && (s.Status == core.StatusWorking || s.Status == core.StatusBlocked)) {
 		a.composer = ""
 		a.saveDraft()
 		a.enqueue(k, text)
@@ -576,10 +581,12 @@ func (a *App) send() {
 	a.sending = true
 	a.sendErr = nil
 	a.composer = ""
+	a.saveDraft()
+	cl := a.client
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
 		defer cancel()
-		err := a.client.Send(ctx, k, text)
+		err := cl.Send(ctx, k, text)
 		a.update(func() {
 			if err != nil {
 				a.local.Update(k, func(s *store.SessionLocal) {
@@ -588,7 +595,7 @@ func (a *App) send() {
 			} else {
 				a.local.Update(k, func(s *store.SessionLocal) { s.Failed, s.FailErr = "", "" })
 			}
-			if !a.hasSel || a.selected != k {
+			if a.client != cl || !a.hasSel || a.selected != k {
 				return
 			}
 			a.sending = false
@@ -596,6 +603,7 @@ func (a *App) send() {
 				a.sendErr = err
 				if a.composer == "" {
 					a.composer = text
+					a.saveDraft()
 				}
 			} else {
 				a.refreshTranscript()
@@ -623,23 +631,6 @@ func (a *App) stopTurn() {
 		// go on saying "working" about a turn the person just stopped.
 		a.client.Apply(core.Notice{Source: k.Source, Session: k.ID, Status: core.StatusIdle})
 		a.drainQueue(k)
-	}()
-}
-
-// answerAsk answers a pending request.
-func (a *App) answerAsk(ask core.Ask, choice string, answers map[string]string, secret string) {
-	if !a.connected(core.SessionKey{Source: ask.Source, ID: ask.Session}) {
-		a.toastErr(S("conn.offline"))
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
-		defer cancel()
-		if err := a.client.Answer(ctx, ask.Key(), choice, answers, secret); err != nil {
-			a.toastErr(err.Error())
-			return
-		}
-		a.refresh()
 	}()
 }
 
@@ -685,8 +676,6 @@ func (a *App) askField(key string) *string {
 		h = &v
 		a.askHolders[key] = h
 	}
-	// Keep the drafts in step after every frame.
-	a.askSync = append(a.askSync[:0], key)
 	return h
 }
 

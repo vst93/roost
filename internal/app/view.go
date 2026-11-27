@@ -1271,6 +1271,10 @@ func (a *App) composerView(c *ui.Context) {
 	}
 	asks := a.asksOf(a.selected)
 	caps := a.capsOf(a.selected)
+	queueing := len(asks) > 0
+	if session, ok := a.session(); ok {
+		queueing = queueing || session.Status == core.StatusWorking || session.Status == core.StatusBlocked
+	}
 	if !caps.Has(core.CapSend) {
 		ui.Column(c).Padding(12, 18).Gap(4).Children(func() {
 			ui.Text(c, S("composer.readonly")).FontSize(11).TextColor(a.pal.Text2)
@@ -1317,7 +1321,7 @@ func (a *App) composerView(c *ui.Context) {
 				case k.Key == ui.KeyEnter:
 					a.composer = k.Text()
 					a.send()
-					k.SetText("")
+					k.SetText(a.composer)
 					return true
 				case k.Key == ui.KeyEscape && a.sending:
 					a.stopTurn()
@@ -1330,6 +1334,8 @@ func (a *App) composerView(c *ui.Context) {
 					ui.Text(c, S("composer.readonlyHint")).FontSize(11).TextColor(a.pal.Text3)
 				} else if len(asks) > 0 {
 					ui.Text(c, S("composer.answerFirst")).FontSize(11).TextColor(a.pal.Blocked)
+				} else if queueing {
+					ui.Text(c, S("composer.queueHint")).FontSize(11).TextColor(a.pal.Text3)
 				} else {
 					ui.Text(c, S("composer.hint")).FontSize(11).TextColor(a.pal.Text3)
 				}
@@ -1339,7 +1345,11 @@ func (a *App) composerView(c *ui.Context) {
 						a.stopTurn()
 					}
 				}
-				send := ui.PrimaryButton(c, S("composer.send"))
+				label := S("composer.send")
+				if queueing {
+					label = S("composer.queue")
+				}
+				send := ui.PrimaryButton(c, label)
 				send.Disabled(readonly || strings.TrimSpace(a.composer) == "" || a.sending)
 				if send.Clicked() {
 					a.send()
@@ -1353,81 +1363,6 @@ func (a *App) composerView(c *ui.Context) {
 func (a *App) turnRunning() bool {
 	s, ok := a.session()
 	return ok && s.Status == core.StatusWorking
-}
-
-// askCard is one pending request: a choice for an approval, a field for a
-// clarify or a secret.
-func (a *App) askCard(c *ui.Context, ask core.Ask) {
-	ui.Column(c).Padding(12, 14).Radius(10).Gap(9).
-		Background(a.pal.Elevated).
-		BorderWidth(0, 0, 0, 2).BorderColor(a.pal.Blocked).Children(func() {
-			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, view.AskTitle(ask)).FontSize(13).Bold().TextColor(a.pal.Text)
-				ui.Spacer(c)
-				ui.Text(c, S("ask.badge")).FontSize(10).TextColor(a.pal.Blocked).
-					Padding(1, 6).Radius(999).Background(a.pal.Blocked.Alpha(0.12))
-			})
-			if ask.Body != "" && ask.Body != ask.Title {
-				ui.Text(c, ask.Body).FontSize(12).TextColor(a.pal.Text2).Selectable()
-			}
-			switch ask.Kind {
-			case core.AskApproval:
-				ui.Row(c).Gap(8).Wrap().Children(func() {
-					for _, opt := range ask.Options {
-						// The element is built once, with its text set once:
-						// building it twice under one parent, or overriding its
-						// label, would show the choice twice.
-						label := opt.Label
-						if opt.Danger {
-							label += " ⚠"
-						}
-						if ui.Button(c, label).Clicked() {
-							a.answerAsk(ask, opt.Value, nil, "")
-						}
-					}
-				})
-			case core.AskClarify:
-				answers := map[string]string{}
-				for _, q := range ask.Questions {
-					if len(q.Options) > 0 {
-						ui.Row(c).Gap(6).Children(func() {
-							for _, opt := range q.Options {
-								if ui.Button(c, opt).Clicked() {
-									answers[q.ID] = opt
-									a.answerAsk(ask, "", answers, "")
-								}
-							}
-						})
-						continue
-					}
-					key := ask.ID + "/" + q.ID
-					ui.Text(c, q.Question).FontSize(12).TextColor(a.pal.Text2)
-					in := ui.TextInput(c, a.askField(key)).Placeholder(q.Question)
-					if in.Submitted() && strings.TrimSpace(a.askDrafts[key]) != "" {
-						answers[q.ID] = a.askDrafts[key]
-						a.answerAsk(ask, "", answers, "")
-					}
-				}
-				if len(ask.Questions) == 1 && len(ask.Questions[0].Options) == 0 {
-					q := ask.Questions[0]
-					key := ask.ID + "/" + q.ID
-					if ui.PrimaryButton(c, S("ask.answer")).Disabled(strings.TrimSpace(a.askDrafts[key]) == "").Clicked() {
-						a.answerAsk(ask, "", map[string]string{q.ID: a.askDrafts[key]}, "")
-					}
-				}
-			case core.AskSecret:
-				key := ask.ID + "/secret"
-				ui.TextInput(c, a.askField(key)).Placeholder(view.AskTitle(ask))
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, S("ask.secretHint")).FontSize(11).TextColor(a.pal.Text3)
-					ui.Spacer(c)
-					if ui.PrimaryButton(c, S("ask.answer")).Disabled(strings.TrimSpace(a.askDrafts[key]) == "").Clicked() {
-						a.answerAsk(ask, "", nil, a.askDrafts[key])
-						delete(a.askDrafts, key)
-					}
-				})
-			}
-		})
 }
 
 // toastLayer draws the transient messages.

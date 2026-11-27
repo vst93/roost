@@ -485,6 +485,11 @@ func (a *App) removeSource(id core.SourceID) {
 
 // reconnect rebuilds every connection from the settings.
 func (a *App) reconnect() {
+	// Answers and especially secret fields belong to this connection only.
+	a.sending = false
+	a.answers = nil
+	a.askHolders = nil
+	a.askDrafts = map[string]string{}
 	// Replacing a source keeps cached history, but invalidates its live preview.
 	a.clearPreview()
 	a.loading = false

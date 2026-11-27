@@ -29,14 +29,6 @@ import (
 // session they are not looking at without saying so: the queue belongs to a
 // session, and the sidebar says which one is holding one.
 
-// queued is one reply waiting for its turn to end.
-type queued struct {
-	// text is what will be sent.
-	text string
-	// at is when it was typed, for the "waiting since" line.
-	at time.Time
-}
-
 // enqueue puts a reply behind the running turn.
 func (a *App) enqueue(k core.SessionKey, text string) {
 	text = strings.TrimSpace(text)
@@ -101,25 +93,29 @@ func (a *App) drainQueue(k core.SessionKey) {
 	a.draining[k] = true
 	text := a.dequeue(k)
 
+	cl := a.client
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
 		defer cancel()
-		err := a.client.Send(ctx, k, text)
-		a.mu.Lock()
-		delete(a.draining, k)
-		a.mu.Unlock()
+		err := cl.Send(ctx, k, text)
 		if err != nil {
-			// A queued reply that cannot go back into the queue would be lost,
-			// so it is put back at the front and the failure is shown.
+			// Persist the failed item even if the window has just closed and
+			// update no longer accepts UI callbacks. Local is concurrency-safe.
 			a.local.Update(k, func(s *store.SessionLocal) {
 				s.Queue = append([]string{text}, s.Queue...)
-				s.Failed = text
-				s.FailErr = err.Error()
+				s.Failed, s.FailErr = text, err.Error()
 			})
-			a.toastErr(err.Error())
-			return
 		}
-		a.refresh()
+		a.update(func() {
+			delete(a.draining, k)
+			if err != nil {
+				a.toastErr(err.Error())
+				return
+			}
+			if a.client == cl && a.hasSel && a.selected == k {
+				a.refreshTranscript()
+			}
+		})
 	}()
 }
 
@@ -136,38 +132,81 @@ func (a *App) drainAll() {
 	}
 }
 
-// queueStrip shows the replies waiting for their turn, above the composer:
-// what will be sent, and a way to take it back.
+// takeQueued restores one queued message only into an empty composer. The
+// item/position check prevents a stale visible row from removing another item.
+func (a *App) takeQueued(k core.SessionKey, index int, expected string) {
+	if !a.hasSel || a.selected != k || a.draining[k] || a.sending {
+		return
+	}
+	if a.composer != "" {
+		a.toast(S("queue.keepDraft"))
+		return
+	}
+	var text string
+	a.local.Update(k, func(s *store.SessionLocal) {
+		if index < 0 || index >= len(s.Queue) || s.Queue[index] != expected {
+			return
+		}
+		text = s.Queue[index]
+		s.Queue = append(s.Queue[:index], s.Queue[index+1:]...)
+		s.Draft = text
+		if s.Failed == text {
+			s.Failed, s.FailErr = "", ""
+		}
+	})
+	if text != "" {
+		a.composer = text
+	}
+	a.refresh()
+}
+
+// queueStrip makes every queued message inspectable and recoverable. Taking
+// one back edits it in the composer; it is not sent again until asked.
 func (a *App) queueStrip(c *ui.Context) {
 	if !a.hasSel {
 		return
 	}
-	q := a.queueOf(a.selected)
+	k := a.selected
+	q := a.queueOf(k)
 	if len(q) == 0 {
 		return
 	}
+	draftBusy := a.composer != ""
 	ui.Column(c).Padding(8, 10).Radius(10).Gap(6).
 		Background(a.pal.Elevated).Border(1, a.pal.Hairline).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, S("queue.title")).FontSize(11).Bold().TextColor(a.pal.Working)
-				ui.Text(c, fmt.Sprintf("%d", len(q))).FontSize(11).TextColor(a.pal.Text3)
-				ui.Spacer(c)
-				// No fixed width: "Take it back" does not fit 88 points and was
-				// being shortened to "Take it…". A button sizes to its label.
-				if ui.Button(c, S("queue.take")).Label(S("queue.take")).Clicked() {
-					back := a.dequeue(a.selected)
-					if back != "" {
-						a.composer = back
-						a.saveDraft()
-					}
-				}
-			})
-			// The first is the one that will go next, so it is the one shown in
-			// full; the rest are counted rather than listed, to keep the
-			// composer where the person is typing.
-			ui.Text(c, oneLine(q[0], 200)).FontSize(12).TextColor(a.pal.Text2)
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, S("queue.title")).FontSize(11).Bold().TextColor(a.pal.Working)
+			ui.Text(c, fmt.Sprint(len(q))).FontSize(11).TextColor(a.pal.Text3)
+			ui.Spacer(c)
 			if len(q) > 1 {
-				ui.Text(c, S("queue.more")).FontSize(10.5).TextColor(a.pal.Text3)
+				label := S("queue.showAll")
+				if a.queueExpanded {
+					label = S("queue.collapse")
+				}
+				if ui.Button(c, label).FontSize(11).Clicked() {
+					a.queueExpanded = !a.queueExpanded
+				}
 			}
 		})
+		count := 1
+		if a.queueExpanded {
+			count = len(q)
+		}
+		ui.Scroll(c).MaxHeight(180).Gap(8).Children(func() {
+			for i := 0; i < count; i++ {
+				i, text := i, q[i]
+				ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
+					ui.Text(c, fmt.Sprint(i+1)).FontSize(10.5).TextColor(a.pal.Text3)
+					ui.Text(c, text).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(3).Selectable()
+					if ui.Button(c, S("queue.take")).FontSize(11).
+						Disabled(draftBusy || a.draining[k] || a.sending).Clicked() {
+						a.takeQueued(k, i, text)
+					}
+				})
+			}
+		})
+		if draftBusy {
+			ui.Text(c, S("queue.keepDraft")).FontSize(10.5).TextColor(a.pal.Text3)
+		}
+	})
 }
