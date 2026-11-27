@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/vst93/roost/internal/adapter"
@@ -27,6 +29,8 @@ type termPane struct {
 	screen   adapter.Screen
 	readAt   time.Time
 	loading  bool
+	copied   bool
+	copyErr  error
 	cancel   context.CancelFunc
 	seq      uint64
 	// key binds an original screen to the selected source and pane ID.
@@ -61,6 +65,7 @@ func (a *App) readTerminal() {
 	t.seq++
 	seq, cl := t.seq, a.client
 	t.err = nil
+	t.copied, t.copyErr = false, nil
 	if !a.connected(t.key) {
 		t.err = errors.New(S("composer.offlineHint"))
 		a.refresh()
@@ -155,48 +160,101 @@ func (a *App) originalTerminalView(c *ui.Context) {
 	t := a.term
 	online := a.connected(t.key)
 	_, exists := a.client.Session(t.key)
-	ui.Column(c).Fill().Padding(12).Gap(8).Children(func() {
+	hasSnapshot := !t.readAt.IsZero()
+	ui.Column(c).Grow(1).FillWidth().Padding(12).Gap(8).Children(func() {
+		// The title never competes with buttons for a few remaining pixels.
+		// Actions stay outside the scroll area, even with long error details.
+		ui.Text(c, S("terminal.original")).FontSize(12).Bold().TextColor(a.pal.Text)
 		ui.Row(c).Gap(6).Wrap().Children(func() {
-			ui.Text(c, S("terminal.original")).FontSize(12).Bold().TextColor(a.pal.Text).Grow(1)
-			if ui.Button(c, S("header.refresh")).Disabled(t.loading || !online || !exists).Clicked() {
+			copyLabel := S("terminal.copy")
+			if t.copied {
+				copyLabel = S("toast.copied")
+			}
+			if ui.Button(c, copyLabel).FontSize(11).Label(S("terminal.copy")).Disabled(!hasSnapshot).Clicked() {
+				t.copyErr = mygo.Clipboard.Write(transfer.TextData(snapshotText(t)), mygo.ClipboardOptions{})
+				t.copied = t.copyErr == nil
+			}
+			refreshLabel := S("header.refresh")
+			if t.err != nil {
+				refreshLabel = S("action.retry")
+			}
+			if ui.Button(c, refreshLabel).FontSize(11).Disabled(t.loading || !online || !exists).Clicked() {
 				a.readTerminal()
 			}
-			if ui.Button(c, S("terminal.back")).Clicked() {
+			if ui.Button(c, S("terminal.back")).FontSize(11).Clicked() {
 				a.closeTerminal()
 			}
 		})
-		ui.Text(c, t.source.Name+" · "+string(t.key.Source)+" · "+t.key.ID).FontSize(11).TextColor(a.pal.Text2).Selectable()
-		if t.screen.Workspace != "" {
-			ui.Text(c, "Workspace · "+t.screen.Workspace).FontSize(11).TextColor(a.pal.Text2).Selectable()
-		} else if !t.readAt.IsZero() {
-			ui.Text(c, S("terminal.noWorkspace")).FontSize(10.5).TextColor(a.pal.Text3)
-		}
-		ui.Text(c, S("terminal.snapshotHint")).FontSize(11).TextColor(a.pal.Text3)
-		if !online {
-			ui.Text(c, S("composer.offlineHint")).FontSize(11).TextColor(a.pal.Blocked)
-		}
-		if !exists {
-			ui.Text(c, S("terminal.gone")).FontSize(11).TextColor(a.pal.Blocked)
-		}
-		if t.loading {
-			ui.Text(c, S("terminal.loading")).FontSize(11).TextColor(a.pal.Text3)
-		}
-		if t.err != nil {
-			ui.Text(c, t.err.Error()).FontSize(12).TextColor(a.pal.Blocked).Selectable()
-		}
-		if !t.readAt.IsZero() {
-			ui.Text(c, fmt.Sprintf(S("terminal.readAt"), t.readAt.Format("15:04:05"))).FontSize(10.5).TextColor(a.pal.Text3)
-			if t.screen.Truncated {
-				ui.Text(c, S("terminal.truncated")).FontSize(11).TextColor(a.pal.Text3)
-			}
-			if t.screen.Text == "" {
-				ui.Text(c, S("terminal.empty")).FontSize(12).TextColor(a.pal.Text2)
-			}
-			ui.Scroll(c).Grow(1).Children(func() {
-				ui.Text(c, t.screen.Text).Font("monospace").FontSize(12).TextColor(a.pal.Text).Selectable()
+		ui.Scroll(c.Key("original-terminal-body")).Grow(1).Children(func() {
+			ui.Column(c).FillWidth().Gap(6).Children(func() {
+				ui.Text(c, fmt.Sprintf(S("terminal.source"), t.source.Name+" · "+string(t.key.Source))).FontSize(11).TextColor(a.pal.Text2).Selectable()
+				ui.Text(c, fmt.Sprintf(S("terminal.target"), t.key.ID)).FontSize(11).TextColor(a.pal.Text2).Selectable()
+				if t.screen.Workspace != "" {
+					ui.Text(c, fmt.Sprintf(S("terminal.workspace"), t.screen.Workspace)).FontSize(11).TextColor(a.pal.Text2).Selectable()
+				} else if hasSnapshot {
+					ui.Text(c, S("terminal.noWorkspace")).FontSize(11).TextColor(a.pal.Text3)
+				}
+				ui.Text(c, S("terminal.snapshotHint")).FontSize(11).TextColor(a.pal.Text3)
+				if !online {
+					ui.Text(c, S("composer.offlineHint")).FontSize(11).TextColor(a.pal.Blocked)
+				}
+				if !exists {
+					ui.Text(c, S("terminal.gone")).FontSize(11).TextColor(a.pal.Blocked)
+				}
+				if t.loading {
+					label := S("terminal.loading")
+					if hasSnapshot {
+						label = S("terminal.refreshing")
+					}
+					ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2)
+				} else if t.err != nil {
+					label := S("terminal.readFailed")
+					if hasSnapshot {
+						label = S("terminal.refreshFailed")
+					}
+					ui.Text(c, label).FontSize(11).TextColor(a.pal.Blocked)
+				} else if hasSnapshot && (!online || !exists) {
+					ui.Text(c, S("terminal.cached")).FontSize(11).TextColor(a.pal.Text2)
+				}
+				if t.err != nil {
+					ui.Text(c, t.err.Error()).FontSize(11).TextColor(a.pal.Blocked).Selectable()
+				}
+				if t.copyErr != nil {
+					ui.Text(c, S("terminal.copyFailed")+" "+t.copyErr.Error()).FontSize(11).TextColor(a.pal.Blocked).Selectable()
+				}
+				if hasSnapshot {
+					ui.Text(c, fmt.Sprintf(S("terminal.readAt"), t.readAt.Format("2006-01-02 15:04:05 -07:00"))).FontSize(11).TextColor(a.pal.Text2)
+					if t.screen.Truncated {
+						ui.Text(c, S("terminal.truncated")).FontSize(11).TextColor(a.pal.Working)
+					}
+					ui.Box(c).FillWidth().Height(1).Background(a.pal.Hairline)
+					if t.screen.Text == "" {
+						ui.Text(c, S("terminal.empty")).FontSize(12).TextColor(a.pal.Text2)
+					} else {
+						ui.Text(c, t.screen.Text).Font("monospace").FontSize(12).TextColor(a.pal.Text).Selectable()
+					}
+				}
 			})
-		}
+		})
 	})
+}
+
+// Copy the entire returned text, not just visible lines, with the successful
+// read's identity/time and truncation warning. No promise of full scrollback.
+func snapshotText(t *termPane) string {
+	lines := []string{S("terminal.original"),
+		fmt.Sprintf(S("terminal.source"), t.source.Name+" · "+string(t.key.Source)),
+		fmt.Sprintf(S("terminal.target"), t.key.ID)}
+	if t.screen.Workspace != "" {
+		lines = append(lines, fmt.Sprintf(S("terminal.workspace"), t.screen.Workspace))
+	} else {
+		lines = append(lines, S("terminal.noWorkspace"))
+	}
+	lines = append(lines, fmt.Sprintf(S("terminal.readAt"), t.readAt.Format(time.RFC3339)))
+	if t.screen.Truncated {
+		lines = append(lines, S("terminal.truncated"))
+	}
+	return strings.Join(lines, "\n") + "\n\n" + t.screen.Text
 }
 
 func dirExists(p string) bool {

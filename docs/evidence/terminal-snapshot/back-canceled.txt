@@ -1,0 +1,36 @@
+@e1546 [text] "roost" bounds=12,59,36x18 id=15372440042817115906
+@e1547 [button] "Search" actions=press,focus bounds=12,96,578x32 id=16074429218683534157
+@e1548 [button] "New session" actions=press,focus bounds=596,96,32x32 id=7203145708642031183
+@e1439 [popUpButton] "Filter by source" actions=press,focus bounds=12,136,616x26 id=5756009160033177816
+@e1549 [textField] "Filter sessions" placeholder="Title, project or agent…" selection=0,0 actions=focus,setValue bounds=12,169,616x29 id=4536849142187828995
+@e1441 [radioGroup] bounds=12,205,616x28 id=5507838104839599554
+  @e1550 [radio] "All" checked segment actions=press,focus bounds=15,208,37x22 id=16026732453084494816
+  @e1551 [radio] "Needs you" segment actions=press,focus bounds=54,208,77x22 id=5412849545806405719
+  @e1552 [radio] "Working" segment actions=press,focus bounds=133,208,65x22 id=16359068516632295262
+  @e1553 [radio] "Unread" segment actions=press,focus bounds=200,208,60x22 id=17002025212628532618
+@e1554 [checkBox] "Has draft" actions=press,focus bounds=12,240,616x16 id=10541816167212708259
+@e1555 [button] "Next session needing attention" actions=press,focus bounds=12,263,616x28 id=5813316173708449413
+@e1556 [list] item=0/12 bounds=0,299,640x465 id=12712531045285467256
+  @e1557 [listItem] "Needs you" key="0" item=1/12 actions=scrollIntoView bounds=0,299,640x30 id=5844379250928106501
+    @e1558 [button] "Needs you" actions=press,focus,scrollIntoView bounds=0,299,640x30 id=10199615458786383298
+  @e1559 [listItem] "Approval waiting" key="{B p-block}" item=2/12 actions=scrollIntoView bounds=0,329,640x60 id=13186327224663402919
+    @e1560 [button] "Approval waiting" actions=press,focus,scrollIntoView bounds=8,332,624x54 id=7832748662671974805
+  @e1561 [listItem] "Approval waiting" key="{A p-block}" item=3/12 actions=scrollIntoView bounds=0,389,640x60 id=15301060114965895051
+    @e1562 [button] "Approval waiting" actions=press,focus,scrollIntoView bounds=8,392,624x54 id=7613258405921992232
+  @e1563 [listItem] "Recent" key="2" item=4/12 actions=scrollIntoView bounds=0,449,640x30 id=1390678352535362453
+    @e1564 [button] "Recent" actions=press,focus,scrollIntoView bounds=0,449,640x30 id=9835936551395481402
+  @e1565 [listItem] "Beta project" key="{B p-two}" item=5/12 actions=scrollIntoView bounds=0,479,640x60 id=3030627441188145713
+    @e1566 [button] "Beta project" actions=press,focus,scrollIntoView bounds=8,482,624x54 id=11311405697622443466
+  @e1567 [listItem] "Alpha notes" key="{B p-one}" item=6/12 actions=scrollIntoView bounds=0,539,640x60 id=3972813843683669915
+    @e1568 [button] "Alpha notes" actions=press,focus,scrollIntoView bounds=8,542,624x54 id=7434774170392120635
+  @e1569 [listItem] "Beta project" key="{A p-two}" item=7/12 actions=scrollIntoView bounds=0,599,640x60 id=3565150513477781538
+    @e1570 [button] "Beta project" actions=press,focus,scrollIntoView bounds=8,602,624x54 id=6498620290375529554
+  @e1571 [listItem] "Alpha notes" key="{A p-one}" item=8/12 actions=scrollIntoView bounds=0,659,640x60 id=15143821528289722640
+    @e1572 [button] "Alpha notes" actions=press,focus,scrollIntoView bounds=8,662,624x54 id=2911361449934437087
+  @e1573 [listItem] "TitleOnly notebook" key="{H h-two}" item=9/12 actions=scrollIntoView bounds=0,719,640x60 id=4709017413115054099
+    @e1574 [button] "TitleOnly notebook" actions=press,focus,scrollIntoView bounds=8,722,624x54 id=3494193992221073671
+  @e1575 [listItem] "TitleOnly notebook" key="{J h-two}" offscreen item=10/12 actions=scrollIntoView bounds=0,779,640x60 id=11495766997766245278
+    @e1576 [button] "TitleOnly notebook" offscreen actions=press,focus,scrollIntoView bounds=8,782,624x54 id=6555200295269716354
+  @e1577 [listItem] "Needle research" key="{H h-one}" offscreen item=11/12 actions=scrollIntoView bounds=0,839,640x60 id=7062980298428319942
+    @e1578 [button] "Needle research" offscreen actions=press,focus,scrollIntoView bounds=8,842,624x54 id=16484918964563455322
+@e1579 [button] "⚙  Settings" actions=press,focus bounds=10,781,620x29 id=9885352973019632729

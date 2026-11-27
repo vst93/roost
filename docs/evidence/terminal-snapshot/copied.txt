@@ -1,0 +1,90 @@
+Original terminal snapshot
+Source · Source A · A
+Target · p-one
+Workspace · w-isolated
+Last successful read: 2026-11-27T23:51:28+08:00 · not a live terminal
+The runtime returned a truncated excerpt.
+
+ISOLATED ORIGINAL SCREEN
+Line 01 | snapshot output · 原终端内容
+Line 02 | snapshot output · 原终端内容
+Line 03 | snapshot output · 原终端内容
+Line 04 | snapshot output · 原终端内容
+Line 05 | snapshot output · 原终端内容
+Line 06 | snapshot output · 原终端内容
+Line 07 | snapshot output · 原终端内容
+Line 08 | snapshot output · 原终端内容
+Line 09 | snapshot output · 原终端内容
+Line 10 | snapshot output · 原终端内容
+Line 11 | snapshot output · 原终端内容
+Line 12 | snapshot output · 原终端内容
+Line 13 | snapshot output · 原终端内容
+Line 14 | snapshot output · 原终端内容
+Line 15 | snapshot output · 原终端内容
+Line 16 | snapshot output · 原终端内容
+Line 17 | snapshot output · 原终端内容
+Line 18 | snapshot output · 原终端内容
+Line 19 | snapshot output · 原终端内容
+Line 20 | snapshot output · 原终端内容
+Line 21 | snapshot output · 原终端内容
+Line 22 | snapshot output · 原终端内容
+Line 23 | snapshot output · 原终端内容
+Line 24 | snapshot output · 原终端内容
+Line 25 | snapshot output · 原终端内容
+Line 26 | snapshot output · 原终端内容
+Line 27 | snapshot output · 原终端内容
+Line 28 | snapshot output · 原终端内容
+Line 29 | snapshot output · 原终端内容
+Line 30 | snapshot output · 原终端内容
+Line 31 | snapshot output · 原终端内容
+Line 32 | snapshot output · 原终端内容
+Line 33 | snapshot output · 原终端内容
+Line 34 | snapshot output · 原终端内容
+Line 35 | snapshot output · 原终端内容
+Line 36 | snapshot output · 原终端内容
+Line 37 | snapshot output · 原终端内容
+Line 38 | snapshot output · 原终端内容
+Line 39 | snapshot output · 原终端内容
+Line 40 | snapshot output · 原终端内容
+Line 41 | snapshot output · 原终端内容
+Line 42 | snapshot output · 原终端内容
+Line 43 | snapshot output · 原终端内容
+Line 44 | snapshot output · 原终端内容
+Line 45 | snapshot output · 原终端内容
+Line 46 | snapshot output · 原终端内容
+Line 47 | snapshot output · 原终端内容
+Line 48 | snapshot output · 原终端内容
+Line 49 | snapshot output · 原终端内容
+Line 50 | snapshot output · 原终端内容
+Line 51 | snapshot output · 原终端内容
+Line 52 | snapshot output · 原终端内容
+Line 53 | snapshot output · 原终端内容
+Line 54 | snapshot output · 原终端内容
+Line 55 | snapshot output · 原终端内容
+Line 56 | snapshot output · 原终端内容
+Line 57 | snapshot output · 原终端内容
+Line 58 | snapshot output · 原终端内容
+Line 59 | snapshot output · 原终端内容
+Line 60 | snapshot output · 原终端内容
+Line 61 | snapshot output · 原终端内容
+Line 62 | snapshot output · 原终端内容
+Line 63 | snapshot output · 原终端内容
+Line 64 | snapshot output · 原终端内容
+Line 65 | snapshot output · 原终端内容
+Line 66 | snapshot output · 原终端内容
+Line 67 | snapshot output · 原终端内容
+Line 68 | snapshot output · 原终端内容
+Line 69 | snapshot output · 原终端内容
+Line 70 | snapshot output · 原终端内容
+Line 71 | snapshot output · 原终端内容
+Line 72 | snapshot output · 原终端内容
+Line 73 | snapshot output · 原终端内容
+Line 74 | snapshot output · 原终端内容
+Line 75 | snapshot output · 原终端内容
+Line 76 | snapshot output · 原终端内容
+Line 77 | snapshot output · 原终端内容
+Line 78 | snapshot output · 原终端内容
+Line 79 | snapshot output · 原终端内容
+Line 80 | snapshot output · 原终端内容
+END OF COMPLETE READ
+  trailing spaces  

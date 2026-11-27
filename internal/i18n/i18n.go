@@ -84,6 +84,17 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"header.back": "Back to sessions",
+	"terminal.copy": "Copy snapshot",
+	"terminal.copyFailed": "Could not copy the snapshot.",
+	"terminal.source": "Source · %s",
+	"terminal.target": "Target · %s",
+	"terminal.workspace": "Workspace · %s",
+	"terminal.refreshing": "Refreshing… the previous snapshot remains below.",
+	"terminal.readFailed": "Snapshot read failed. Retry or return to chat.",
+	"terminal.refreshFailed": "Refresh failed. Showing the previous snapshot.",
+	"terminal.cached": "Cached snapshot · not updated",
+
 	"search.locating": "Loading match…",
 	"search.historyFailed": "History could not be loaded. Retry loading it, then use Enter to find the query.",
 	"search.resultMissing": "No matching message in the loaded history. The result may only match session details or history not loaded here.",
@@ -390,6 +401,17 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"header.back": "返回会话列表",
+	"terminal.copy": "复制快照",
+	"terminal.copyFailed": "快照复制失败。",
+	"terminal.source": "来源 · %s",
+	"terminal.target": "目标 · %s",
+	"terminal.workspace": "Workspace · %s",
+	"terminal.refreshing": "正在刷新，下面仍是上次快照。",
+	"terminal.readFailed": "快照读取失败，可重试或返回聊天。",
+	"terminal.refreshFailed": "刷新失败，下面保留的是上次快照。",
+	"terminal.cached": "缓存快照 · 尚未更新",
+
 	"search.locating": "正在加载命中内容…",
 	"search.historyFailed": "历史加载失败。重试加载后，可按 Enter 查找关键词。",
 	"search.resultMissing": "已加载历史中没有匹配消息；结果可能仅匹配会话信息，或位于尚未加载的历史中。",

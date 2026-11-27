@@ -595,6 +595,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 		DragWindow().Children(func() {
 			if !wide(c) {
 				if ui.Button(c, "‹").Label(S("header.back")).Width(30).Clicked() {
+					if a.term != nil && a.term.original { a.closeTerminal() }
 					a.hasSel = false
 					a.refresh()
 				}

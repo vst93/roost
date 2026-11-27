@@ -1,0 +1,11 @@
+PASS: 1240/900/640 x 820 controls visible, title separate, scroll bottom within window.
+PASS: full copied snapshot equals all 80 lines plus trailing spaces/newline; source, target, workspace, successful read time and truncation warning included.
+PASS: delayed refresh labels previous snapshot; failure retains content/time and allows copy/Retry/Back.
+PASS: first-read failure has no old time/content and disables copy; Retry recovers.
+PASS: cached Retry replaces content/time; empty success is distinct.
+PASS: Escape and narrow Back to sessions cancel pending read; late response does not re-open.
+PASS: no automatic screen refresh during 5.5 seconds, no send/focus/workspace-create RPCs.
+Only an isolated Unix fixture and Xvfb window; no real herdr compatibility claim.
+PASS: ZH narrow labels verified; final line and trailing whitespace reachable while toolbar stays visible.
+PASS: EN/ZH each 264 keys, identical sets and no duplicates.
+PASS: Other source/session drafts retained; own app, fixtures, Xvfb and isolated HOME/XDG helper processes stopped.

@@ -111,6 +111,8 @@ func (a *App) shortcuts(c *ui.Context) {
 		case a.screen == ScreenSettings:
 			a.closeSettings()
 			a.refresh()
+		case a.termOpen && a.term != nil && a.term.original:
+			a.closeTerminal()
 		case a.searching:
 			a.closeFind()
 		}

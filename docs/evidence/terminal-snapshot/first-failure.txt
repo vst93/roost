@@ -1,0 +1,16 @@
+@e1435 [button] "Back to sessions" actions=press,focus bounds=18,9.5,30x32 id=6420827271099258612
+@e1436 [text] "Alpha notes" bounds=58,8,448x19 id=2265942891217197159
+@e1458 [text] "/tmp/roost-next-xj83YR" bounds=58,29,124x14 id=16997568056114902522
+@e1439 [button] "Search" actions=press,focus bounds=517,9.5,34x32 id=5756009160033177816
+@e1440 [button] "Original terminal snapshot" actions=press,focus bounds=552,9.5,34x32 id=5708228300011771762
+@e1441 [button] "Refresh" actions=press,focus bounds=587,9.5,34x32 id=5507838104839599554
+@e1510 [text] "Original terminal snapshot" bounds=12,64,616x15 id=424894076209868281
+@e1511 [button] "Copy snapshot" disabled bounds=12,87,110x28 id=7460398595117367685
+@e1512 [button] "Retry" actions=press,focus bounds=128,87,57x28 id=3803445795174499837
+@e1513 [button] "Back to chat" actions=press,focus bounds=191,87,94x28 id=768111868487818191
+@e1514 [scroll] key=original-terminal-body bounds=12,123,616x685 id=16596546748572964297
+  @e1515 [text] "Source · Source A · A" actions=scrollIntoView bounds=12,123,616x14 id=479435814127841249
+  @e1516 [text] "Target · p-one" actions=scrollIntoView bounds=12,143,616x14 id=7184197457470063040
+  @e1517 [text] "Read-only screen excerpt, possibly including recent scrollback. Refresh manually; no keyboard input or terminal focus changes." actions=scrollIntoView bounds=12,163,616x28 id=9452602764044947871
+  @e1518 [text] "Snapshot read failed. Retry or return to chat." actions=scrollIntoView bounds=12,197,616x14 id=10401966027423145058
+  @e1519 [text] "herdr: fixture_rejected: ISOLATED screen unavailable" actions=scrollIntoView bounds=12,217,616x14 id=14477114140987721384
