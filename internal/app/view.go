@@ -597,6 +597,7 @@ func (a *App) searchBar(c *ui.Context) {
 	ui.Row(c).Padding(8, 18).Gap(8).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
 			in := ui.TextInput(c, &a.query).Placeholder(S("search.placeholder")).Grow(1).AutoFocus()
+			in.Label(S("search.label"))
 			if in.Submitted() {
 				a.jumpToMatch()
 			}
@@ -953,6 +954,10 @@ func (a *App) composerView(c *ui.Context) {
 			// A text area with Lines grows from one line to four as the person
 			// types; Height is not set here, because that would stop it growing.
 			in := ui.TextArea(c, &a.composer).Lines(1, 4).FontSize(14).MaxHeight(120)
+			// A name for the field itself: a screen reader says "Message"
+			// instead of reading the placeholder as the content, and the
+			// keyboard test can ask where the focus went.
+			in.Label(S("composer.label"))
 			in.Placeholder(view.ComposerHint(caps, len(asks) > 0))
 			in.Disabled(readonly)
 			// Enter sends, Shift+Enter breaks the line: the composer's own

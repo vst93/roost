@@ -86,8 +86,25 @@ func (a *App) shortcuts(c *ui.Context) {
 		a.searching = true
 		a.refresh()
 	}
-	if c.Shortcut(0, ui.KeyEscape) && a.palette.open {
-		a.closePalette()
+	// Escape backs out of whatever is on top, one layer at a time: palette,
+	// then settings, then the find bar. A keyboard path that can only go
+	// forwards is not a keyboard path.
+	if c.Shortcut(0, ui.KeyEscape) {
+		switch {
+		case a.palette.open:
+			a.closePalette()
+		case a.confirm.open:
+			a.confirm.open = false
+		case a.newChat.open:
+			a.closeNewChat()
+		case a.screen == ScreenSettings:
+			a.closeSettings()
+			a.refresh()
+		case a.searching:
+			a.searching = false
+			a.query = ""
+			a.refresh()
+		}
 	}
 }
 

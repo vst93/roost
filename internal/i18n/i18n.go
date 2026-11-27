@@ -139,6 +139,8 @@ var en = map[string]string{
 	"composer.answerFirstPlaceholder": "You can still type; it will be queued",
 	"composer.send":        "Send",
 	"composer.stop":        "Stop",
+	"composer.label":       "Message",
+	"search.label":         "Search the conversation",
 	"composer.hint":        "Enter to send · Shift+Enter for a new line",
 
 	// Asks
@@ -337,6 +339,8 @@ var zh = map[string]string{
 	"composer.answerFirstPlaceholder": "也可以先写，会排队等你处理完",
 	"composer.send":        "发送",
 	"composer.stop":        "停止",
+	"composer.label":       "消息",
+	"search.label":         "搜索对话",
 	"composer.hint":        "Enter 发送 · Shift+Enter 换行",
 
 	"ask.title":      "等你处理",
