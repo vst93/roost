@@ -30,14 +30,23 @@ func TestShots(t *testing.T) {
 		dark   bool
 		lang   i18n.Lang
 		open   bool
+		// top starts the transcript at its beginning instead of its end, which
+		// is the only way to see how a person's own message is drawn: a chat
+		// follows its end, so the top is off-screen by default.
+		top    bool
 		settle time.Duration
 	}{
-		{"wide-dark", 1240, 820, true, i18n.EN, true, 300 * time.Millisecond},
-		{"wide-light", 1240, 820, false, i18n.EN, true, 300 * time.Millisecond},
-		{"wide-dark-zh", 1240, 820, true, i18n.ZH, true, 300 * time.Millisecond},
-		{"narrow-dark", 640, 820, true, i18n.EN, true, 300 * time.Millisecond},
-		{"palette-dark", 1240, 820, true, i18n.EN, true, 300 * time.Millisecond},
-		{"settings-dark", 1240, 820, true, i18n.EN, false, 300 * time.Millisecond},
+		{"wide-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		{"wide-light", 1240, 820, false, i18n.EN, true, false, 300 * time.Millisecond},
+		{"wide-dark-zh", 1240, 820, true, i18n.ZH, true, false, 300 * time.Millisecond},
+		{"narrow-dark", 640, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		{"conversation-dark", 1240, 820, true, i18n.EN, true, true, 300 * time.Millisecond},
+		{"conversation-light", 1240, 820, false, i18n.EN, true, true, 300 * time.Millisecond},
+		{"conversation-narrow", 640, 820, true, i18n.EN, true, true, 300 * time.Millisecond},
+		{"palette-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		{"settings-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"settings-narrow", 640, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"empty-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
 	}
 	for _, c := range cases {
 		a := newTest(t)
@@ -56,6 +65,11 @@ func TestShots(t *testing.T) {
 			for time.Now().Before(deadline) && a.loading {
 				time.Sleep(5 * time.Millisecond)
 			}
+		}
+		if c.top {
+			a.following = false
+			a.list.FollowEnd = false
+			a.list.ScrollTo(0, ui.Start)
 		}
 		switch c.name {
 		case "palette-dark":

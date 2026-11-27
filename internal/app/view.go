@@ -508,20 +508,26 @@ func (a *App) transcriptView(c *ui.Context) {
 		// Following the end is a mode, and the person can leave it by scrolling
 		// up. Saying so, with a way back, is what keeps a new reply from being
 		// missed without taking the reading position away.
+		//
+		// It floats over the last lines rather than sitting under the list: as a
+		// row in the flow it pushed the transcript up and cut a code block in
+		// half the moment it appeared.
 		if !a.list.AtEnd() {
-			ui.Row(c).Justify(ui.Center).Padding(0, 0, 8, 0).Children(func() {
-				e := ui.Row(c).Padding(6, 12).Radius(999).
-					Background(a.pal.Selected).Border(1, a.pal.Hairline).
-					Children(func() {
-						ui.Text(c, S("chat.latest")).FontSize(11.5).TextColor(a.pal.Text2)
-					})
-				if e.Clicked() {
-					a.following = true
-					a.list.FollowEnd = true
-					a.list.ScrollToEnd()
-					a.refresh()
-				}
-			})
+			ui.Row(c).Absolute().Left(0).Right(0).Bottom(10).
+				Justify(ui.Center).Children(func() {
+					e := ui.Row(c).Padding(6, 13).Radius(999).
+						Background(a.pal.Elevated).Border(1, a.pal.Hairline).
+						Shadow(0, 6, 18, 0, ui.RGBA(0, 0, 0, 0.35)).
+						Children(func() {
+							ui.Text(c, S("chat.latest")).FontSize(11.5).TextColor(a.pal.Text2)
+						})
+					if e.Clicked() {
+						a.following = true
+						a.list.FollowEnd = true
+						a.list.ScrollToEnd()
+						a.refresh()
+					}
+				})
 		}
 	})
 }
@@ -571,33 +577,55 @@ func prevEvent(evs []core.Event, i int) core.Event {
 	return evs[i-1]
 }
 
-// sameRun reports whether two events are the same speaker continuing, which is
-// what lets a run of tool lines share one clock instead of repeating it.
+// sameRun reports whether two events are the same side of the conversation
+// continuing, which is what lets a run of tool lines and paragraphs share one
+// clock instead of printing a timestamp between every line.
+//
+// The side, not the exact kind: a tool call is the assistant working, so
+// [message, tool, tool, message] is one run. Grouping on kind broke it at every
+// transition and put four clocks in a row.
 func sameRun(prev, e core.Event) bool {
-	if prev.ID == "" || prev.Kind != e.Kind || prev.Role != e.Role {
+	if prev.ID == "" || side(prev) != side(e) {
 		return false
 	}
 	if e.At.IsZero() || prev.At.IsZero() {
 		return true
 	}
-	return e.At.Sub(prev.At) < 5*time.Minute
+	return e.At.Sub(prev.At) < 10*time.Minute
+}
+
+// side is who an event belongs to: the person, or the agent and its tools.
+func side(e core.Event) core.Role {
+	if e.Role == core.RoleUser {
+		return core.RoleUser
+	}
+	return core.RoleAssistant
 }
 
 func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 	grouped := sameRun(prev, e)
 	if view.IsBubble(e) {
-		ui.Row(c).Width(readingWidth).Justify(ui.End).Children(func() {
-			ui.Column(c).MaxWidth(560).Padding(10, 15).Radius(16).
-				Background(a.pal.Bubble).Children(func() {
-					ui.Text(c, e.Text).FontSize(14).TextColor(a.pal.Text).LineHeight(1.5).Selectable()
-				})
+		// A column, not a bare row: the clock belongs under the bubble, and a
+		// row put it beside the bubble's right edge, on the same line.
+		ui.Column(c).Width(readingWidth).Gap(4).Children(func() {
+			ui.Row(c).Justify(ui.End).Children(func() {
+				ui.Column(c).MaxWidth(560).Padding(10, 15).Radius(16).
+					Background(a.pal.Bubble).Children(func() {
+						ui.Text(c, e.Text).FontSize(14).TextColor(a.pal.Text).
+							LineHeight(1.5).Selectable()
+					})
+			})
+			if !grouped {
+				ui.Row(c).Justify(ui.End).Children(func() { a.eventTime(c, e) })
+			}
 		})
-		if !grouped {
-			a.eventTime(c, e)
-		}
 		return
 	}
 	ui.Column(c).Width(readingWidth).Gap(6).Children(func() {
+		// The clock opens a run, so it is drawn before what it times.
+		if !grouped {
+			a.eventTime(c, e)
+		}
 		switch e.Kind {
 		case core.EventTool, core.EventThinking:
 			a.foldedRow(c, e)
@@ -616,18 +644,10 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 				} else {
 					markdown.View(c, e.Text, &a.md)
 				}
-				if !grouped {
-					a.eventTime(c, e)
-				}
 				a.eventTokens(c, e)
 				return
 			}
 			ui.Text(c, e.Text).FontSize(13.5).TextColor(a.pal.Text2).Selectable()
-		}
-		// One clock per run, under the last line of it: repeating a time between
-		// every tool row turns a transcript into a log.
-		if !grouped {
-			a.eventTime(c, e)
 		}
 		a.eventTokens(c, e)
 	})
