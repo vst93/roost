@@ -719,6 +719,7 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 			if e.Kind == core.EventMessage && e.Role == core.RoleAssistant {
 				if e.Streaming {
 					markdown.Stream(c, e.Text, &a.md)
+					a.writingCue(c)
 				} else {
 					markdown.View(c, e.Text, &a.md)
 				}
@@ -784,12 +785,18 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 		a.refresh()
 	}
 	if open {
-		ui.Column(c).Padding(0, 10).Children(func() {
-			ui.Column(c).Padding(10, 12).Radius(8).Background(a.pal.Code).
-				Children(func() {
-					ui.Text(c, e.Text).FontSize(12).TextColor(a.pal.Text2).Selectable()
-				})
-		})
+		// A tool call's body arrives with a short fade-and-slide rather than a
+		// jump: the row is a disclosure, and a disclosure that snaps makes the
+		// transcript look like it reflowed by accident. motion() turns this into
+		// an instant change when the system asks for less motion.
+		ui.Column(c).Padding(0, 10).
+			Transition(ui.ElementTransition{Duration: motion(c, 140 * time.Millisecond)}).
+			Children(func() {
+				ui.Column(c).Padding(10, 12).Radius(8).Background(a.pal.Code).
+					Children(func() {
+						ui.Text(c, e.Text).FontSize(12).TextColor(a.pal.Text2).Selectable()
+					})
+			})
 	}
 }
 
@@ -813,6 +820,41 @@ func (a *App) expand(e core.Event) {
 	a.refresh()
 }
 
+
+// writingCue is the mark under a reply that is still arriving. Words fading in
+// one at a time are the progress; this is only the confirmation that more is
+// coming, which matters when a model pauses mid-sentence and the transcript
+// would otherwise look finished.
+//
+// With less motion asked for, it is a still line of text: the information
+// survives, the movement does not.
+func (a *App) writingCue(c *ui.Context) {
+	ui.Row(c).Gap(7).AlignItems(ui.Center).Padding(2, 0).Children(func() {
+		if !c.Preferences().ReduceMotion {
+			ui.Spinner(c)
+		}
+		ui.Text(c, S("event.writing")).FontSize(11).TextColor(a.pal.Text3)
+	})
+}
+
+// motion is how long a transition takes in this frame, and the only place that
+// decides it: negative means "show the change at once", which is what a person
+// who asked the system for less motion gets.
+//
+// The preference is read per frame rather than cached, because it can change
+// while the window is open and the next frame should already obey it.
+func motion(c *ui.Context, d time.Duration) time.Duration {
+	return motionFor(c.Preferences(), d)
+}
+
+// motionFor is the same decision without a frame around it, so a test can ask
+// both preferences directly.
+func motionFor(p ui.Preferences, d time.Duration) time.Duration {
+	if p.ReduceMotion {
+		return -1
+	}
+	return d
+}
 
 // stateSpec is one "nothing to show" panel.
 type stateSpec struct {

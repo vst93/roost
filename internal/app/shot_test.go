@@ -55,6 +55,12 @@ func TestShots(t *testing.T) {
 		// A title far longer than any real one, at the width where the header
 		// has least room: the buttons must stay whole.
 		{"header-long-narrow", 640, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		// A reply caught mid-arrival: the progress cue and the folded tool rows
+		// are the two places the app moves at all.
+		{"streaming-dark", 1240, 820, true, i18n.EN, true, false, 0},
+		// The same moment with Reduce Motion on: the words stay, the spinner
+		// goes, and every transition is instant.
+		{"streaming-still", 1240, 820, true, i18n.EN, true, false, 0},
 	}
 	for _, c := range cases {
 		var tweaks []func(*fake.World)
@@ -99,11 +105,33 @@ func TestShots(t *testing.T) {
 			}
 		case "loading-dark":
 			a.loading = true
+		case "streaming-dark", "streaming-still":
+			// A session with no pending request, so the message is sent rather
+			// than queued and the reply can be caught mid-arrival.
+			g := a.groups()
+			a.open(g[1].Rows[0].Session.Key())
+			deadline := time.Now().Add(3 * time.Second)
+			for time.Now().Before(deadline) && a.loading {
+				time.Sleep(5 * time.Millisecond)
+			}
+			// Open the folded tool call so the transcript shows both states at
+			// once: an expanded disclosure and a reply still being written.
+			for _, e := range a.transcript {
+				if e.Kind == core.EventTool {
+					a.folded[e.ID] = true
+				}
+			}
+			a.composer = "and what about the staging bucket?"
+			a.send()
+			time.Sleep(60 * time.Millisecond)
 		case "settings-dark", "settings-narrow":
 			a.openSettings()
 			a.editSource(core.Source{ID: "s1", Kind: core.KindHermes, Name: "Laptop", Addr: "https://hermes.example.com"})
 		}
 		tt := ui.NewTester(a.View, c.w, c.h)
+		if c.name == "streaming-still" {
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		}
 		tt.Frame()
 		tt.Advance(c.settle)
 		tt.Frame()

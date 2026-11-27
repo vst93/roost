@@ -163,3 +163,49 @@ func luminanceGap(a, b ui.Color) float64 {
 	}
 	return d
 }
+
+// Motion is a preference, not a decoration: with less motion asked for, every
+// transition in the app has to become an instant change, and the streaming
+// cue has to lose its spinner but keep its words.
+func TestMotionRespectsReduceMotion(t *testing.T) {
+	d := 140 * time.Millisecond
+	if got := motionFor(ui.Preferences{}, d); got != d {
+		t.Fatalf("with motion allowed, a transition became %v", got)
+	}
+	if got := motionFor(ui.Preferences{ReduceMotion: true}, d); got >= 0 {
+		t.Fatalf("with Reduce Motion, a transition still took %v", got)
+	}
+}
+
+// The writing cue appears while a reply is still arriving, and it keeps its
+// words when Reduce Motion takes the spinner away: the information is that the
+// reply is unfinished, and that does not depend on movement.
+func TestWritingCueAppearsWhileStreaming(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	g := a.groups()
+	a.open(g[1].Rows[0].Session.Key())
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && a.loading {
+		time.Sleep(5 * time.Millisecond)
+	}
+	a.composer = "a question with a streamed answer"
+	a.send()
+
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	// The fake source streams its reply in pieces, so a frame taken now catches
+	// the event mid-arrival.
+	seen := false
+	for i := 0; i < 60 && !seen; i++ {
+		tt.Frame()
+		if tt.HasText(i18n.S("event.writing")) {
+			seen = true
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !seen {
+		t.Fatal("no writing cue appeared while the reply was streaming")
+	}
+}

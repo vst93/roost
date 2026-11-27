@@ -152,7 +152,9 @@ func (a *App) queueStrip(c *ui.Context) {
 				ui.Text(c, S("queue.title")).FontSize(11).Bold().TextColor(a.pal.Working)
 				ui.Text(c, fmt.Sprintf("%d", len(q))).FontSize(11).TextColor(a.pal.Text3)
 				ui.Spacer(c)
-				if ui.Button(c, S("queue.take")).Label(S("queue.take")).Width(88).Clicked() {
+				// No fixed width: "Take it back" does not fit 88 points and was
+				// being shortened to "Take it…". A button sizes to its label.
+				if ui.Button(c, S("queue.take")).Label(S("queue.take")).Clicked() {
 					back := a.dequeue(a.selected)
 					if back != "" {
 						a.composer = back
