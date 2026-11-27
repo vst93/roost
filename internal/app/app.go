@@ -13,7 +13,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/vst93/roost/internal/adapter"
-	"github.com/vst93/roost/internal/adapter/fake"
 	"github.com/vst93/roost/internal/adapter/herdrcore"
 	"github.com/vst93/roost/internal/adapter/herdrtui"
 	"github.com/vst93/roost/internal/adapter/hermes"
@@ -34,9 +33,10 @@ type App struct {
 	theme *ui.Theme
 	pal   Palette
 
-	settings *store.File
-	local    *store.Local
-	client   *client.Client
+	settings  *store.File
+	local     *store.Local
+	client    *client.Client
+	discovery discoveryState
 
 	// Screen is which page shows: the chat, or the settings.
 	screen Screen
@@ -159,6 +159,8 @@ type settingsForm struct {
 	pass  string
 	// testing and testMsg are the Test button's state.
 	testing bool
+	testCancel context.CancelFunc
+	testSeq uint64
 	testMsg string
 	testErr bool
 	// err is the last save failure.
@@ -187,25 +189,15 @@ func New(win *mygo.Window, settings *store.File, local *store.Local) *App {
 	return a
 }
 
-// Start connects every configured source. When none is configured, it connects
-// the demo source so the window is not empty on a fresh install: a preview with
-// sample sessions, said plainly in the header.
+// Start connects only sources the person has enabled. A fresh install offers
+// discovery rather than inventing demo conversations.
 func (a *App) Start() {
 	a.autoSelect = true
 	s := a.settings.Get()
-	if len(s.Sources) == 0 {
-		demo := core.Source{ID: "demo", Kind: core.KindHermes, Name: i18n.S("conn.demo")}
-		a.client.Add(a.ctx, demo, func(core.Source) (adapter.Adapter, error) {
-			return fake.New(), nil
-		})
-		return
-	}
 	for _, src := range s.Sources {
-		src := src
-		a.client.Add(a.ctx, src, func(s core.Source) (adapter.Adapter, error) {
-			return a.build(s)
-		})
+		if s.Enabled(src.ID) { a.client.Add(a.ctx, src, a.build) }
 	}
+	a.discoverLocal()
 }
 
 // build makes the adapter for a source.
@@ -244,6 +236,7 @@ func (a *App) secret(id core.SourceID, field string) string {
 
 // Close releases the connections and the terminal.
 func (a *App) Close() {
+	a.stopDiscovery()
 	if a.term != nil && a.term.cancel != nil {
 		a.term.cancel()
 	}

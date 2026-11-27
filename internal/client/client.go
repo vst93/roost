@@ -424,7 +424,7 @@ func (c *Client) Conn(id core.SourceID) (*Conn, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	conn, ok := c.conns[id]
-	if !ok {
+	if !ok || c.closed {
 		return nil, false
 	}
 	snapshot := *conn
@@ -435,6 +435,7 @@ func (c *Client) Conn(id core.SourceID) (*Conn, bool) {
 func (c *Client) Conns() []*Conn {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.closed { return nil }
 	out := make([]*Conn, 0, len(c.conns))
 	for _, conn := range c.conns {
 		snapshot := *conn
@@ -617,16 +618,15 @@ func (c *Client) Refresh(ctx context.Context, id core.SourceID) error {
 // Close releases every connection.
 func (c *Client) Close() {
 	c.mu.Lock()
+	if c.closed { c.mu.Unlock(); return }
 	c.closed = true
-	for _, cancel := range c.cancels {
-		cancel()
+	for _, cancel := range c.cancels { cancel() }
+	var adapters []adapter.Adapter
+	for _, conn := range c.conns {
+		if conn.Adapter != nil { adapters = append(adapters, conn.Adapter) }
 	}
 	c.mu.Unlock()
-	for _, conn := range c.Conns() {
-		if conn.Adapter != nil {
-			conn.Adapter.Close()
-		}
-	}
+	for _, a := range adapters { a.Close() }
 }
 
 // SplitKey splits the "source\x00id" form Search returns.

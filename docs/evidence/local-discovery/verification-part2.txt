@@ -1,0 +1,7 @@
+PASS: saved manual endpoint matches without overwrite, migration or duplicate source.
+PASS: socket missing/returning retains the same saved source ID; four total sources unchanged.
+PASS: delayed discovery can be canceled; later pass wins, authentication status opens the right masked credential form.
+PASS: enabled 401 is accurately diagnosed; explicit read retry recovers without releasing uncertain queues.
+PASS: rename/save of disabled local source keeps endpoint/ID and does not enable or start polling.
+PASS: source-isolated drafts and paused/uncertain queue markers retained; no write RPC.
+Scope: isolated localhost and Unix fixtures/native Linux window only; no real runtimes.

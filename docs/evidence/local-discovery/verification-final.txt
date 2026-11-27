@@ -1,0 +1,9 @@
+Isolated Linux native-window observation, final local-discovery binary:
+- Restarted with all three discovered sources disabled. Saved names/IDs and manual configuration stayed unchanged.
+- Re-enabled Hermes, started a delayed read-only form test, left the form and disabled access. Canceled test did not republish or continue polling.
+- 1240/640/520 widths: local access/settings controls usable; advanced manual control reachable by scrolling at 520.
+- Simplified Chinese at 520: labels and primary actions visible. Keyboard focus + Enter enabled and disabled the intended source.
+- Local Hermes draft KEEP LOCAL H DRAFT, uncertain queue UNCERTAIN H (paused + sending marker), TUI draft/queue and manual-source draft remained isolated.
+- Fixture traffic: GET and POST /api/auth/ws-ticket only; TUI agent.list and core terminal.list only. Discovery before enable used only health GET and zero-payload socket connect/close.
+- Focused tests cover cancellation, timeout, redirect rejection, dedupe, credentials/privacy/rollback, save failure and closed-client rejection. Not the full historical suite.
+- No real runtime compatibility, OS-wide keychain failure injection, service identity under address reuse, or cross-platform validation claimed.

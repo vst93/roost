@@ -110,6 +110,10 @@ func (a *App) refreshSource(id core.SourceID) {
 func (a *App) sourceDiagnostics(c *ui.Context, id core.SourceID) {
 	conn, ok := a.client.Conn(id)
 	if !ok {
+		if !a.settings.Get().Enabled(id) {
+			ui.Text(c, S("local.disabled")).FontSize(12).TextColor(a.pal.Text2)
+			ui.Text(c, S("local.boundary")).FontSize(11).TextColor(a.pal.Text3)
+		}
 		return
 	}
 	ui.Column(c).Gap(6).Children(func() {

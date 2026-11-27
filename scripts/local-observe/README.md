@@ -79,3 +79,19 @@ For source diagnostics, `search-state.json` also accepts a `status` map of HTTP
 status codes keyed by path; `errors` supplies the fixture response body (default
 status 503). Use only artificial non-secret markers in response bodies. This
 covers 401/403 versus unknown HTTP status without relying on substring guessing.
+
+### Local discovery isolation
+
+With `-tags e2e`, discovery **never** falls back to real local defaults. Set
+`ROOST_DISCOVERY_FIXTURE` to a private JSON file containing an array of
+`{"kind":"hermes","addr":"http://127.0.0.1:<fixture-port>"}` and/or
+`herdr-tui` / `herdr-core` absolute fixture socket paths. Missing or invalid
+files yield no discovery candidates. Keep HOME, all XDG paths and secrets in
+the isolated run environment as before. Saved enabled sources still connect,
+so seed settings with fixture addresses only. Do not point this allowlist at
+user services. Read-only discovery tests use ephemeral loopback HTTP servers
+and temporary Unix sockets; the Defaults test only inspects paths, never probes.
+
+Current native-window evidence: `docs/evidence/local-discovery/`. Discovery
+connects to Unix sockets with **zero RPC payload**, and only requests Hermes
+`/api/health`; adapter List/Watch/Transcript begin only after explicit enable.

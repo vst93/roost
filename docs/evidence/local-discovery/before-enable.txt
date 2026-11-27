@@ -1,0 +1,41 @@
+@e1 [button] "Back to sessions" actions=press,focus bounds=18,55.5,30x32 id=1172611730923874973
+@e2 [text] "Settings" bounds=58,62,59x19 id=13239237182641800790
+@e3 [button] "Done" actions=press,focus bounds=1160,56.5,62x30 id=11693098551581493525
+@e4 [button] "Local services" actions=press,focus bounds=12,112,208x32 id=13457676968417395491
+@e5 [text] "Sources" bounds=12,154,208x14 id=10453196220925325967
+@e6 [text] "No manual sources yet." bounds=12,178,208x15 id=275014692887645057
+@e7 [button] "+ Add source" actions=press,focus bounds=12,774,208x32 id=8653626693004493883
+@e8 [scroll] bounds=233,98,1007x722 id=13716703176493355503
+  @e9 [text] "Local services" actions=scrollIntoView bounds=259,122,420x19 id=6315161269257121978
+  @e10 [text] "Choose which running services roost may connect to. Discovery does not read conversations." actions=scrollIntoView bounds=259,163,420x30 id=9913049061701188217
+  @e11 [button] "Discover again" actions=press,focus,scrollIntoView bounds=259,215,125x32 id=5657893857384966181
+  @e12 [text] "Hermes" actions=scrollIntoView bounds=259,283,420x17 id=11052137490321241296
+  @e13 [text] "http://127.0.0.1:35669" actions=scrollIntoView bounds=259,308,420x14 id=12931287324257395010
+  @e14 [text] "Endpoint reachable · service identity and capabilities are checked on connection" actions=scrollIntoView bounds=259,330,420x14 id=16198458382582312243
+  @e15 [button] "Enable access · http://127.0.0.1:35669" actions=press,focus,scrollIntoView bounds=259,352,420x32 id=4202216083859172857
+  @e16 [text] "herdr (TUI)" actions=scrollIntoView bounds=259,435,420x17 id=8757787260402675913
+  @e17 [text] "/tmp/roost-discovery-SpvSLO/tui/fixture.sock" actions=scrollIntoView bounds=259,460,420x14 id=17491564698709790872
+  @e18 [text] "Endpoint reachable · service identity and capabilities are checked on connection" actions=scrollIntoView bounds=259,482,420x14 id=6621340683178020709
+  @e19 [button] "Enable access · /tmp/roost-discovery-SpvSLO/tui/fixture.sock" actions=press,focus,scrollIntoView bounds=259,504,420x32 id=570009672509884054
+  @e20 [text] "herdr (core)" actions=scrollIntoView bounds=259,587,420x17 id=15137057553772058835
+  @e21 [text] "/tmp/roost-discovery-SpvSLO/core/fixture.sock" actions=scrollIntoView bounds=259,612,420x14 id=8211257389702656785
+  @e22 [text] "Endpoint reachable · service identity and capabilities are checked on connection" actions=scrollIntoView bounds=259,634,420x14 id=1164308052432733071
+  @e23 [button] "Enable access · /tmp/roost-discovery-SpvSLO/core/fixture.sock" actions=press,focus,scrollIntoView bounds=259,656,420x32 id=12522908946638700020
+  @e24 [text] "Hermes" actions=scrollIntoView bounds=259,739,420x17 id=4801485145759788192
+  @e25 [text] "http://127.0.0.1:35669/protected" actions=scrollIntoView bounds=259,764,420x14 id=7999428202460960241
+  @e26 [text] "Endpoint requires authentication · enable, then authorize in settings" actions=scrollIntoView bounds=259,786,420x14 id=11732660476320745111
+  @e27 [button] "Enable access · http://127.0.0.1:35669/protected" actions=press,focus,scrollIntoView bounds=259,808,420x32 id=17832399741643795019
+  @e28 [text] "Disabling only stops roost access, not the service. Drafts stay; retained queues need review and resume. Requests already sent cannot be recalled. Other sources reconnect conservatively." offscreen actions=scrollIntoView bounds=259,877,420x42 id=9218954166020427320
+  @e29 [button] "Advanced · manual address" offscreen actions=press,focus,scrollIntoView bounds=259,941,420x32 id=6195140686597948973
+  @e30 [text] "Appearance" offscreen actions=scrollIntoView bounds=259,1018,420x18 id=7819977806959409898
+  @e31 [text] "Theme" offscreen actions=scrollIntoView bounds=259,1058,420x14 id=4055462130311115686
+  @e32 [radioGroup] offscreen actions=scrollIntoView bounds=259,1076,420x32 id=1651787657583520939
+    @e33 [radio] "System" offscreen segment actions=press,focus,scrollIntoView bounds=262,1079,72x26 id=8517912788144492443
+    @e34 [radio] "Dark" checked offscreen segment actions=press,focus,scrollIntoView bounds=336,1079,54x26 id=11052369047392377150
+    @e35 [radio] "Light" offscreen segment actions=press,focus,scrollIntoView bounds=392,1079,55x26 id=6841595918346960882
+  @e36 [text] "Language" offscreen actions=scrollIntoView bounds=259,1130,420x14 id=18277656915093789173
+  @e37 [radioGroup] offscreen actions=scrollIntoView bounds=259,1148,420x34 id=9154057248124326960
+    @e38 [radio] "English" checked offscreen segment actions=press,focus,scrollIntoView bounds=262,1151,70x28 id=15891701561887858408
+    @e39 [radio] "中文" offscreen segment actions=press,focus,scrollIntoView bounds=334,1151,52x28 id=9634720780392610290
+  @e40 [switch] offscreen actions=press,focus,scrollIntoView bounds=259,1204,36x20 id=1053890934785394881
+  @e41 [text] "Notifications when an agent needs you" offscreen actions=scrollIntoView bounds=259,1246,420x15 id=12033283437225823827

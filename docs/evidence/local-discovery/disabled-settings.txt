@@ -1,0 +1,39 @@
+@e94 [button] "Back to sessions" actions=press,focus bounds=18,55.5,30x32 id=1172611730923874973
+@e95 [text] "Settings" bounds=58,62,59x19 id=13239237182641800790
+@e96 [button] "Done" actions=press,focus bounds=560,56.5,62x30 id=11693098551581493525
+@e97 [button] "Local services" actions=press,focus bounds=12,112,208x32 id=13457676968417395491
+@e98 [text] "Sources" bounds=12,154,208x14 id=10453196220925325967
+@e99 [button] "Hermes · Local" key=manual-existing actions=press,focus bounds=12,178,208x53 id=9285970333918528972
+@e100 [button] "+ Add source" actions=press,focus bounds=12,774,208x32 id=8653626693004493883
+@e101 [scroll] bounds=233,98,407x722 id=13716703176493355503
+  @e102 [text] "Edit source" actions=scrollIntoView bounds=259,122,355x19 id=6315161269257121978
+  @e103 [text] "Access disabled" actions=scrollIntoView bounds=259,163,355x15 id=9913049061701188217
+  @e147 [text] "Disabling only stops roost access, not the service. Drafts stay; retained queues need review and resume. Requests already sent cannot be recalled. Other sources reconnect conservatively." actions=scrollIntoView bounds=259,200,355x42 id=189822732371113710
+  @e148 [text] "Connection" actions=scrollIntoView bounds=259,264,355x14 id=16931891173630770447
+  @e149 [text] "Name" actions=scrollIntoView bounds=259,308,355x15 id=13269302900988249659
+  @e150 [textField] "Name" value="Hermes · Local" placeholder="Laptop" selection=14,14 actions=focus,setValue,scrollIntoView bounds=259,328,355x32 id=8332266725425295991
+  @e151 [text] "Hermes · http://127.0.0.1:35669" actions=scrollIntoView bounds=259,382,355x14 id=8198320578955537849
+  @e152 [text] "Authentication" actions=scrollIntoView bounds=259,418,355x14 id=3801517422839981754
+  @e153 [text] "Token" actions=scrollIntoView bounds=259,462,355x15 id=1955552141321070412
+  @e154 [textField] "Token" password selection=0,0 actions=focus,setValue,scrollIntoView bounds=259,482,355x32 id=12008110383680845609
+  @e155 [text] "Stored in the system keychain, never in a file" actions=scrollIntoView bounds=259,519,355x14 id=14635436668022233746
+  @e156 [text] "or sign in with an account" actions=scrollIntoView bounds=259,555,355x16 id=15249041521410236944
+  @e157 [text] "Username" actions=scrollIntoView bounds=259,593,355x15 id=13333723258358109004
+  @e158 [textField] "Username" selection=0,0 actions=focus,setValue,scrollIntoView bounds=259,613,355x32 id=16088610304432965525
+  @e159 [text] "Password" actions=scrollIntoView bounds=259,667,355x15 id=5909636261426774531
+  @e160 [textField] "Password" password selection=0,0 actions=focus,setValue,scrollIntoView bounds=259,687,355x32 id=3845811790672113481
+  @e161 [button] "Test connection" disabled actions=scrollIntoView bounds=259,741,132x32 id=6873842839916027398
+  @e162 [button] "Remove" actions=press,focus,scrollIntoView bounds=466,741,81x32 id=268404089286270320
+  @e163 [button] "Save" actions=press,focus,scrollIntoView bounds=555,742,59x30 id=5250355193003994207
+  @e164 [text] "Appearance" actions=scrollIntoView bounds=259,818,355x18 id=17965567158855125412
+  @e165 [text] "Theme" offscreen actions=scrollIntoView bounds=259,858,355x14 id=12066106020649230907
+  @e166 [radioGroup] offscreen actions=scrollIntoView bounds=259,876,355x32 id=7024881208008325956
+    @e167 [radio] "System" offscreen segment actions=press,focus,scrollIntoView bounds=262,879,72x26 id=801223489409783836
+    @e168 [radio] "Dark" checked offscreen segment actions=press,focus,scrollIntoView bounds=336,879,54x26 id=14263217699150937937
+    @e169 [radio] "Light" offscreen segment actions=press,focus,scrollIntoView bounds=392,879,55x26 id=722111866617957314
+  @e170 [text] "Language" offscreen actions=scrollIntoView bounds=259,930,355x14 id=12525875937639487129
+  @e171 [radioGroup] offscreen actions=scrollIntoView bounds=259,948,355x34 id=2932421192527937344
+    @e172 [radio] "English" checked offscreen segment actions=press,focus,scrollIntoView bounds=262,951,70x28 id=14235392495507338397
+    @e173 [radio] "中文" offscreen segment actions=press,focus,scrollIntoView bounds=334,951,52x28 id=9670611199649017303
+  @e174 [switch] offscreen actions=press,focus,scrollIntoView bounds=259,1004,36x20 id=4642107514775211632
+  @e175 [text] "Notifications when an agent needs you" offscreen actions=scrollIntoView bounds=259,1046,355x15 id=1684025045848188161

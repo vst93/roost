@@ -1,0 +1,48 @@
+@e1 [button] "Back to sessions" actions=press,focus bounds=18,55.5,30x32 id=1172611730923874973
+@e2 [text] "Settings" bounds=58,62,59x19 id=13239237182641800790
+@e3 [button] "Done" actions=press,focus bounds=560,56.5,62x30 id=11693098551581493525
+@e4 [button] "Local services" actions=press,focus bounds=12,112,208x32 id=13457676968417395491
+@e5 [text] "Sources" bounds=12,154,208x14 id=10453196220925325967
+@e6 [button] "Hermes · Local" key=manual-existing actions=press,focus bounds=12,178,208x53 id=8471305166229465028
+@e7 [button] "+ Add source" actions=press,focus bounds=12,774,208x32 id=8653626693004493883
+@e8 [scroll] bounds=233,98,407x722 id=13716703176493355503
+  @e9 [text] "Local services" actions=scrollIntoView bounds=259,122,355x19 id=6315161269257121978
+  @e89 [text] "Choose which running services roost may connect to. Discovery does not read conversations." actions=scrollIntoView bounds=259,163,355x30 id=9913049061701188217
+  @e90 [button] "Discover again" actions=press,focus,scrollIntoView bounds=259,215,125x32 id=5657893857384966181
+  @e93 [text] "Hermes" actions=scrollIntoView bounds=259,283,355x17 id=17126946132970591746
+  @e94 [text] "http://127.0.0.1:35669" actions=scrollIntoView bounds=259,308,355x14 id=2445300032584653619
+  @e95 [text] "Endpoint reachable · not a session or capability check" actions=scrollIntoView bounds=259,330,355x14 id=10128388958163475195
+  @e96 [text] "Access disabled · Named local Hermes · s1795802490948972998" actions=scrollIntoView bounds=259,352,355x14 id=11838769421870729317
+  @e130 [button] "Enable access · s1795802490948972998" actions=press,focus,scrollIntoView bounds=259,374,124x32 id=3066557686036574272
+  @e131 [button] "Settings & authentication · s1795802490948972998" actions=press,focus,scrollIntoView bounds=391,374,188x32 id=26244153523086033
+  @e100 [text] "herdr (TUI)" actions=scrollIntoView bounds=259,457,355x17 id=5044382698194811567
+  @e101 [text] "/tmp/roost-discovery-SpvSLO/tui/fixture.sock" actions=scrollIntoView bounds=259,482,355x14 id=1340145616183897333
+  @e102 [text] "Endpoint reachable · not a session or capability check" actions=scrollIntoView bounds=259,504,355x14 id=16822036232602131777
+  @e103 [text] "Access disabled · herdr (TUI) · Local · s1795802497323039922" actions=scrollIntoView bounds=259,526,355x14 id=3049971001690577241
+  @e104 [button] "Enable access · s1795802497323039922" actions=press,focus,scrollIntoView bounds=259,548,124x32 id=408806410581369286
+  @e105 [button] "Settings & authentication · s1795802497323039922" actions=press,focus,scrollIntoView bounds=391,548,188x32 id=4350617432700790782
+  @e106 [text] "herdr (core)" actions=scrollIntoView bounds=259,631,355x17 id=3608302863299108010
+  @e107 [text] "/tmp/roost-discovery-SpvSLO/core/fixture.sock" actions=scrollIntoView bounds=259,656,355x14 id=3280851852141395284
+  @e108 [text] "Endpoint reachable · not a session or capability check" actions=scrollIntoView bounds=259,678,355x14 id=6455805088868836734
+  @e109 [text] "Access disabled · herdr (core) · Local · s1795802497952268310" actions=scrollIntoView bounds=259,700,355x14 id=16304284417233818286
+  @e110 [button] "Enable access · s1795802497952268310" actions=press,focus,scrollIntoView bounds=259,722,124x32 id=17686579658773565412
+  @e111 [button] "Settings & authentication · s1795802497952268310" actions=press,focus,scrollIntoView bounds=391,722,188x32 id=13914367437876052882
+  @e112 [text] "Hermes" actions=scrollIntoView bounds=259,805,355x17 id=5448876723020740489
+  @e113 [text] "http://127.0.0.1:35669/protected" offscreen actions=scrollIntoView bounds=259,830,355x14 id=10778057270479414854
+  @e114 [text] "Endpoint requires authentication · enable, then authorize in settings" offscreen actions=scrollIntoView bounds=259,852,355x14 id=1275739177057511327
+  @e115 [text] "Already configured · manual source · Hermes · Local · manual-existing" offscreen actions=scrollIntoView bounds=259,874,355x28 id=15188644599003066811
+  @e116 [button] "Settings & authentication · manual-existing" offscreen actions=press,focus,scrollIntoView bounds=259,910,188x32 id=2125648093239961920
+  @e67 [text] "Disabling only stops roost access, not the service. Drafts stay; retained queues need review and resume. Requests already sent cannot be recalled. Other sources reconnect conservatively." offscreen actions=scrollIntoView bounds=259,979,355x42 id=9218954166020427320
+  @e117 [button] "Advanced · manual address" offscreen actions=press,focus,scrollIntoView bounds=259,1043,355x32 id=6195140686597948973
+  @e118 [text] "Appearance" offscreen actions=scrollIntoView bounds=259,1120,355x18 id=7819977806959409898
+  @e119 [text] "Theme" offscreen actions=scrollIntoView bounds=259,1160,355x14 id=4055462130311115686
+  @e120 [radioGroup] offscreen actions=scrollIntoView bounds=259,1178,355x32 id=1651787657583520939
+    @e121 [radio] "System" offscreen segment actions=press,focus,scrollIntoView bounds=262,1181,72x26 id=8517912788144492443
+    @e122 [radio] "Dark" checked offscreen segment actions=press,focus,scrollIntoView bounds=336,1181,54x26 id=11052369047392377150
+    @e123 [radio] "Light" offscreen segment actions=press,focus,scrollIntoView bounds=392,1181,55x26 id=6841595918346960882
+  @e124 [text] "Language" offscreen actions=scrollIntoView bounds=259,1232,355x14 id=18277656915093789173
+  @e125 [radioGroup] offscreen actions=scrollIntoView bounds=259,1250,355x34 id=9154057248124326960
+    @e126 [radio] "English" checked offscreen segment actions=press,focus,scrollIntoView bounds=262,1253,70x28 id=15891701561887858408
+    @e127 [radio] "中文" offscreen segment actions=press,focus,scrollIntoView bounds=334,1253,52x28 id=9634720780392610290
+  @e128 [switch] offscreen actions=press,focus,scrollIntoView bounds=259,1306,36x20 id=1053890934785394881
+  @e129 [text] "Notifications when an agent needs you" offscreen actions=scrollIntoView bounds=259,1348,355x15 id=12033283437225823827

@@ -21,15 +21,23 @@ import (
 )
 
 // openSettings switches to the settings page.
+func (a *App) cancelFormTest() {
+	if a.form.testCancel != nil { a.form.testCancel(); a.form.testCancel = nil; a.form.testing = false; a.form.testSeq++ }
+}
+
 func (a *App) openSettings() {
+	a.cancelFormTest()
 	a.queueDetail = nil
 	a.screen = ScreenSettings
 	a.form = settingsForm{}
+	a.discoverLocal()
 	a.refresh()
 }
 
 // closeSettings returns to the chat.
 func (a *App) closeSettings() {
+	a.cancelFormTest()
+	a.stopDiscovery()
 	a.screen = ScreenChat
 	a.form = settingsForm{}
 	a.refresh()
@@ -67,11 +75,17 @@ func (a *App) sourcesColumn(c *ui.Context) {
 	// A source being added shows in the list too, so the form on the right
 	// always has a row on the left: an editor with nothing beside it reads as a
 	// bug even when it is not.
-	sources := append([]core.Source(nil), s.Sources...)
-	if a.form.editing != nil && a.form.editing.ID != "" && !hasSource(sources, a.form.editing.ID) {
+	var sources []core.Source
+	for _, src := range s.Sources { if !s.Access[src.ID].Local { sources = append(sources, src) } }
+	if a.form.editing != nil && a.form.editing.ID != "" && !hasSource(sources, a.form.editing.ID) && !s.Access[a.form.editing.ID].Local {
 		sources = append(sources, *a.form.editing)
 	}
 	ui.Column(c).Width(settingsSidebar).FillHeight().Padding(14, 12).Gap(10).Children(func() {
+		if ui.Button(c, S("local.title")).Clicked() {
+			a.cancelFormTest()
+			a.form = settingsForm{}
+			a.discoverLocal()
+		}
 		ui.Text(c, S("settings.sources")).FontSize(11).Bold().TextColor(a.pal.Text3)
 		if len(sources) == 0 {
 			ui.Text(c, S("settings.noSources")).FontSize(12).TextColor(a.pal.Text3)
@@ -135,6 +149,7 @@ func hasSource(list []core.Source, id core.SourceID) bool {
 
 // editSource opens a source in the form.
 func (a *App) editSource(src core.Source) {
+	a.cancelFormTest()
 	a.form = settingsForm{
 		editing: &src,
 		name:    src.Name,
@@ -194,6 +209,8 @@ func (a *App) settingsForm(c *ui.Context) {
 		ui.Column(c).Padding(24, 26).Gap(22).MaxWidth(fieldWidth + 52).Children(func() {
 			if a.form.editing != nil {
 				a.sourceFields(c)
+			} else {
+				a.localServices(c)
 			}
 			a.appearanceFields(c)
 		})
@@ -211,6 +228,7 @@ func (a *App) sectionTitle(c *ui.Context, title string) {
 
 func (a *App) sourceFields(c *ui.Context) {
 	src := a.form.editing
+	managed := a.settings.Get().Access[src.ID].Local
 	ui.Text(c, S("settings.editSource")).FontSize(15).Bold().TextColor(a.pal.Text)
 	if src.ID != "" { a.sourceDiagnostics(c, src.ID) }
 
@@ -232,6 +250,9 @@ func (a *App) sourceFields(c *ui.Context) {
 
 	field(S("settings.name"), &a.form.name, "Laptop", "")
 
+	if managed {
+		ui.Text(c, view.KindLabel(src.Kind)+" · "+src.Addr).FontSize(11).TextColor(a.pal.Text2)
+	} else {
 	ui.Column(c).Gap(5).Children(func() {
 		ui.Text(c, S("settings.kind")).FontSize(11.5).TextColor(a.pal.Text2)
 		// Short labels: five long names do not fit a 400-point column, and the
@@ -242,9 +263,10 @@ func (a *App) sourceFields(c *ui.Context) {
 			src.Kind = kindOf(a.form.kind)
 		}
 	})
+	}
 
 	if src.Kind == core.KindHermes {
-		field(S("settings.addr"), &a.form.addr, S("settings.addrHint"), "")
+		if !managed { field(S("settings.addr"), &a.form.addr, S("settings.addrHint"), "") }
 		a.sectionTitle(c, S("settings.sectionAuth"))
 		field(S("settings.token"), &a.form.token, "", S("settings.tokenHint"))
 		ui.Text(c, S("settings.orAccount")).FontSize(10.5).TextColor(a.pal.Text3).
@@ -254,14 +276,14 @@ func (a *App) sourceFields(c *ui.Context) {
 			ui.Text(c, S("settings.pass")).FontSize(11.5).TextColor(a.pal.Text2)
 			ui.TextInput(c, &a.form.pass).Label(S("settings.pass")).Password().Grow(1)
 		})
-	} else {
+	} else if !managed {
 		field(S("settings.addr"), &a.form.addr, "/run/user/1000/herdr.sock", "")
 	}
 
 	// The buttons sit with the fields they act on, left-aligned under them,
 	// rather than pushed to the far right edge of the window.
 	ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-		if ui.Button(c, S("settings.test")).Disabled(a.form.testing).Clicked() {
+		if ui.Button(c, S("settings.test")).Disabled(a.form.testing || !a.settings.Get().Enabled(src.ID)).Clicked() {
 			a.testSource()
 		}
 		if a.form.testing {
@@ -363,14 +385,18 @@ func (a *App) appearanceFields(c *ui.Context) {
 // testSource probes the source in the form without saving it.
 func (a *App) testSource() {
 	if a.form.editing == nil || a.form.testing { return }
+	if !a.settings.Get().Enabled(a.form.editing.ID) { return }
+	a.form.testSeq++
+	seq := a.form.testSeq
 	a.form.testing = true
 	a.form.testMsg = ""
 	editing := a.form.editing
 	src := core.Source{ID: editing.ID, Kind: kindOf(a.form.kind), Name: a.form.name, Addr: a.form.addr}
 	token, user, pass := a.form.token, a.form.user, a.form.pass
+	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
+	a.form.testCancel = cancel
 	a.refresh()
 	go func() {
-		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
 		defer cancel()
 		ad, err := a.buildWith(src, token, user, pass)
 		var sessions []core.Session
@@ -383,8 +409,9 @@ func (a *App) testSource() {
 		a.update(func() {
 			// A probe belongs to this form instance and these exact values.
 			// It cannot publish into a different source or newly edited fields.
-			if a.form.editing != editing { return }
+			if a.form.editing != editing || a.form.testSeq != seq { return }
 			a.form.testing = false
+			a.form.testCancel = nil
 			if a.form.addr != src.Addr || a.form.name != src.Name || kindOf(a.form.kind) != src.Kind ||
 				a.form.token != token || a.form.user != user || a.form.pass != pass {
 				a.form.testMsg, a.form.testErr = S("source.testChanged"), true
@@ -421,12 +448,17 @@ func (a *App) buildWith(src core.Source, token, user, pass string) (adapter.Adap
 
 // saveSource writes the form to the settings and connects it.
 func (a *App) saveSource() {
+	a.cancelFormTest()
 	s := a.settings.Get()
 	src := core.Source{
 		ID:   a.form.editing.ID,
 		Kind: kindOf(a.form.kind),
 		Name: strings.TrimSpace(a.form.name),
 		Addr: strings.TrimSpace(a.form.addr),
+	}
+	src.Remote, src.ViaHub = a.form.editing.Remote, a.form.editing.ViaHub
+	if s.Access[src.ID].Local {
+		src.Kind, src.Addr = a.form.editing.Kind, a.form.editing.Addr
 	}
 	if src.ID == "" {
 		src.ID = core.SourceID(fmt.Sprintf("s%d", time.Now().UnixNano()))
@@ -441,26 +473,25 @@ func (a *App) saveSource() {
 	if !found {
 		s.Sources = append(s.Sources, src)
 	}
+	if !a.prepareReconnect() { return }
+	rollback, err := writeSourceCredentials(mygo.Secrets, src.ID, []sourceCredential{
+		{"token", a.form.token}, {"user", a.form.user}, {"pass", a.form.pass},
+	})
+	if err != nil { a.form.err = err; a.refresh(); return }
 	if err := a.settings.Save(s); err != nil {
 		a.form.err = err
+		if back := rollback(); back != nil { a.form.err = back }
 		a.refresh()
 		return
 	}
-	// Credentials go to the system keychain, never to the settings file.
-	if a.form.token != "" {
-		_ = mygo.Secrets.Set(string(src.ID)+"/token", []byte(a.form.token))
-	}
-	if a.form.user != "" {
-		_ = mygo.Secrets.Set(string(src.ID)+"/user", []byte(a.form.user))
-		_ = mygo.Secrets.Set(string(src.ID)+"/pass", []byte(a.form.pass))
-	}
 	a.form = settingsForm{}
-	// Reconnect everything: a changed source replaces its connection.
-	a.reconnect()
+	// Already persisted drafts and paused queues before saving.
+	a.replaceConnections()
 	a.refresh()
 }
 
 func (a *App) removeSource(id core.SourceID) {
+	a.cancelFormTest()
 	s := a.settings.Get()
 	kept := s.Sources[:0]
 	for _, src := range s.Sources {
@@ -469,29 +500,46 @@ func (a *App) removeSource(id core.SourceID) {
 		}
 	}
 	s.Sources = kept
-	_ = a.settings.Save(s)
+	delete(s.Access, id)
+	if !a.prepareReconnect() { return }
+	if err := a.settings.Save(s); err != nil { a.form.err = err; a.refresh(); return }
 	_ = mygo.Secrets.Delete(string(id) + "/token")
 	a.form = settingsForm{}
-	a.reconnect()
+	a.replaceConnections()
 	a.refresh()
 }
 
 // reconnect rebuilds every connection from the settings.
 func (a *App) reconnect() {
+	if !a.prepareReconnect() { return }
+	a.replaceConnections()
+}
+
+func (a *App) prepareReconnect() bool {
+	if a.hasSel {
+		text := a.composer
+		if err := a.local.Update(a.selected, func(s *store.SessionLocal) { s.Draft = text }); err != nil {
+			a.queueSaveError(err)
+			return false
+		}
+	}
+	for k, st := range a.local.All() {
+		if len(st.Queue) == 0 || st.QueuePaused { continue }
+		if err := a.local.Update(k, func(s *store.SessionLocal) { s.QueuePaused = true }); err != nil {
+			a.queueSaveError(err)
+			return false
+		}
+	}
+	return true
+}
+
+func (a *App) replaceConnections() {
 	a.sourceRetrying = nil
 	a.findTarget = nil
 	a.queueDetail = nil
+	a.closeNewChat()
 	if a.term != nil && a.term.original { a.closeTerminal() }
-	// Source IDs can be reused with a changed endpoint. Require a deliberate
-	// resume before any retained queue is delivered through the new connection.
 	a.queueConfirm = false
-	for k, st := range a.local.All() {
-		if len(st.Queue) == 0 { continue }
-		if err := a.local.Update(k, func(s *store.SessionLocal) { s.QueuePaused = true }); err != nil {
-			a.queueSaveError(err)
-			return
-		}
-	}
 	a.closePalette()
 	// Answers and especially secret fields belong to this connection only.
 	a.answers = nil
@@ -509,12 +557,14 @@ func (a *App) reconnect() {
 		a.loadCancel = nil
 	}
 	a.loadSeq++
-	sources := a.settings.Get().Sources
+	settings := a.settings.Get()
 	cl := a.client
+	// Close synchronously seals the old client before another UI action can
+	// enqueue work against it. Adapter Close only releases roost resources.
+	old.Close()
 	go func() {
-		old.Close()
-		for _, src := range sources {
-			cl.Add(a.ctx, src, a.build)
+		for _, src := range settings.Sources {
+			if settings.Enabled(src.ID) { cl.Add(a.ctx, src, a.build) }
 		}
 	}()
 	a.refresh()

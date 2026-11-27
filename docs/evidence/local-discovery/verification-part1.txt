@@ -1,0 +1,2 @@
+Fresh discovery: health-only HTTP, zero Unix RPC, duplicate collapsed. Enable listed sessions; disable stopped subscription/polls.
+Both Unix adapters connected only after enable. All three now disabled.

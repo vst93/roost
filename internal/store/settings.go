@@ -27,6 +27,9 @@ import (
 // Settings is the whole configuration file.
 type Settings struct {
 	Sources []core.Source `json:"sources"`
+	// Access belongs to roost, not to the runtime's source contract. Missing
+	// entries retain legacy manual-source behavior (enabled).
+	Access map[core.SourceID]SourceAccess `json:"access,omitempty"`
 	// Theme is "system", "dark" or "light".
 	Theme string `json:"theme"`
 	// Lang is "en" or "zh-Hans"; empty follows the system.
@@ -35,6 +38,25 @@ type Settings struct {
 	Notify bool `json:"notify"`
 	// Active is the source chosen last, so the window opens where it was.
 	Active core.SourceID `json:"active,omitempty"`
+}
+
+type SourceAccess struct {
+	Local    bool `json:"local,omitempty"`
+	Disabled bool `json:"disabled,omitempty"`
+}
+
+func (s Settings) Enabled(id core.SourceID) bool { return !s.Access[id].Disabled }
+
+func cloneSettings(s Settings) Settings {
+	s.Sources = append([]core.Source(nil), s.Sources...)
+	if s.Access != nil {
+		m := make(map[core.SourceID]SourceAccess, len(s.Access))
+		for k, v := range s.Access {
+			m[k] = v
+		}
+		s.Access = m
+	}
+	return s
 }
 
 // Defaults is the configuration a fresh install starts from: roost is dark
@@ -89,9 +111,7 @@ func (f *File) Err() error { return f.err }
 func (f *File) Get() Settings {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	s := f.cur
-	s.Sources = append([]core.Source(nil), f.cur.Sources...)
-	return s
+	return cloneSettings(f.cur)
 }
 
 // Save writes the settings atomically: a temporary file in the same directory,
@@ -133,7 +153,7 @@ func (f *File) Save(s Settings) error {
 	if err := os.Rename(name, f.path); err != nil {
 		return err
 	}
-	f.cur = s
+	f.cur = cloneSettings(s)
 	return nil
 }
 

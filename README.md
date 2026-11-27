@@ -163,3 +163,9 @@ A roost is where a flock comes back to — *come home to roost*.
 ## License
 
 MIT
+
+### 本地服务接入
+
+设置默认列出本机 Hermes、herdr TUI/core 的标准端点，选择“开启接入”后才读取会话。
+发现不启动服务、不读取外部凭据；需要认证时使用已有设置认证。停用只断开 roost，保留草稿并暂停队列。
+非标准地址仍可高级手工配置；原有远端配置保持不变。当前变更接入会保守重连其他来源，保留队列需核对后恢复。

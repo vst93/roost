@@ -74,16 +74,18 @@ func (a *App) startNewChat() {
 	}
 	a.newChat.busy = true
 	a.newChat.err = nil
+	cl := a.client
 	a.refresh()
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
 		defer cancel()
-		s, err := a.client.Create(ctx, st.src, adapter.CreateOptions{
+		s, err := cl.Create(ctx, st.src, adapter.CreateOptions{
 			Title: strings.TrimSpace(st.title),
 			Cwd:   strings.TrimSpace(st.cwd),
 			Text:  strings.TrimSpace(st.text),
 		})
 		a.update(func() {
+			if a.client != cl { return }
 			a.newChat.busy = false
 			if err != nil {
 				a.newChat.err = err
@@ -93,7 +95,7 @@ func (a *App) startNewChat() {
 			a.open(core.SessionKey{Source: s.Source, ID: s.ID})
 		})
 		if err == nil {
-			_ = a.client.Refresh(ctx, s.Source)
+			_ = cl.Refresh(ctx, s.Source)
 		}
 	}()
 }
