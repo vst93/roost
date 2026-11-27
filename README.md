@@ -77,6 +77,11 @@ Nothing below `internal/app` imports the toolkit, the network, or the filesystem
 makes the rules testable without a window: `go test ./...` runs 80 tests with no GPU, no display
 and no agent.
 
+Search results arrive source by source (up to four concurrent reads per client).
+You can open received results while other sources are still searching, or stop and
+keep the partial results. Retry searches the selected scope again; progress counts
+finished sources, not guaranteed coverage of every message.
+
 ## Getting started
 
 ```sh
@@ -211,3 +216,6 @@ MIT
 全局搜索可选择具体来源，或勾选“仅会话信息”只查已有标题、路径、agent 与来源/会话 ID。
 这个模式不发起正文搜索，但不会停止已有连接的常规轮询；打开结果仍会读取会话。
 界面显示可用正文搜索来源数，来源离线/停用/不支持时不会偷偷扩大范围；部分搜索失败仍保留可用结果。
+
+正文搜索按来源增量显示，同一 client 最多四个并发读取；慢来源未完成时也可先打开已收到的结果。
+“停止搜索”保留部分结果，重试重新搜索当前范围；进度计数包含失败来源，不保证全部历史覆盖。

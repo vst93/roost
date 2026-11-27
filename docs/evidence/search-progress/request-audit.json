@@ -1,0 +1,23 @@
+{
+  "H": {
+    "requests": {
+      "GET /api/sessions": 166,
+      "GET /api/sessions/h-two/messages": 2,
+      "GET /api/sessions/search": 9,
+      "GET /api/ws": 2,
+      "POST /api/auth/ws-ticket": 2
+    },
+    "mutating_runtime_requests": 0
+  },
+  "J": {
+    "requests": {
+      "GET /api/sessions": 166,
+      "GET /api/sessions/h-one/messages": 166,
+      "GET /api/sessions/search": 10,
+      "GET /api/ws": 2,
+      "POST /api/auth/ws-ticket": 2
+    },
+    "mutating_runtime_requests": 0
+  },
+  "local_state": "three drafts and retained uncertain paused/sending/wait queue unchanged"
+}

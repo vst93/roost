@@ -545,3 +545,18 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
   初始fixture source名未写settings与脚本role/Label/原生Select焦点误判均记录并纠正；disabled空态措辞已修正。
 - 限制：scope是当前面板状态，关闭后重开All/正文模式；未增加并发增量搜索、pagination/全文索引，
   仍沿用Client.Search逐源查询和总deadline，不保证完整覆盖、真实服务或跨平台兼容。
+
+## 持续批次 13：慢来源隔离与增量搜索结果
+
+- 新`Client.SearchProgress`只编排已有Searcher：同一client最多4个在途adapter调用，结果逐来源回填；
+  query取消、client关闭会取消等待并终止回调，不合作的adapter保留槽位到返回，不能靠反复查询无限加I/O。
+  原`Search`聚合接口保留来源排序、partial结果+joined error；先复制hits再加source前缀，不改adapter自有切片。
+- palette沿用client/open/seq/source/mode守卫，增量批次追加并对已有行去重，不重排键盘选择。
+  显示已结束来源数（含失败，并非成功率或全历史覆盖）；可停止并保留已有结果，再按同一范围重试。
+  停止是中性状态，不伪装无匹配；部分错误不清可用结果、不展示provider原文。
+- 隔离H延迟4秒、J约0.080秒显示正文，H到达后已选J不变；未完成时可打开J/message10。
+  EN/ZH宽窄、键盘停止后仍可打开已收结果，早失败+慢成功、20秒总deadline保留部分结果、重试去重、
+  metadata/scope变更取消均观察；草稿和unknown queue不变，仅GET/WS-ticket，无投递/审批/新建。
+- client定向race、app/client相关测试、build/diff通过，EN/ZH各469键；截图已查看，证据`docs/evidence/search-progress/`。
+- 限制：4个不合作慢源仍可占满槽位；新client独立限流，不承诺进程级或服务端取消。正文按完成顺序追加，
+  仍为每源60条/总20秒，不增加分页/全文索引或真实服务兼容性保证。

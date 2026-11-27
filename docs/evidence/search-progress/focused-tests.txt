@@ -1,0 +1,38 @@
+=== RUN   TestClosedClientRejectsNewWork
+--- PASS: TestClosedClientRejectsNewWork (0.00s)
+=== RUN   TestSearchProgressFastResultsAndCancellation
+--- PASS: TestSearchProgressFastResultsAndCancellation (0.00s)
+=== RUN   TestSearchProgressBoundAcrossCancelledQueries
+--- PASS: TestSearchProgressBoundAcrossCancelledQueries (0.03s)
+=== RUN   TestSearchProgressAggregatePartialFailureScopeAndCopy
+--- PASS: TestSearchProgressAggregatePartialFailureScopeAndCopy (0.00s)
+=== RUN   TestSearchProgressClientCloseCancelsWorkers
+--- PASS: TestSearchProgressClientCloseCancelsWorkers (0.00s)
+=== RUN   TestSearchProgressDeadlineRetainsCompletedBatch
+--- PASS: TestSearchProgressDeadlineRetainsCompletedBatch (0.04s)
+PASS
+ok  	github.com/vst93/roost/internal/client	0.073s
+=== RUN   TestComposerSubmitChords
+--- PASS: TestComposerSubmitChords (0.00s)
+=== RUN   TestComposerFailedSaveKeepsTargetAndDraft
+--- PASS: TestComposerFailedSaveKeepsTargetAndDraft (0.00s)
+=== RUN   TestComposerQueuesExactTextAndProtectsDraft
+--- PASS: TestComposerQueuesExactTextAndProtectsDraft (0.00s)
+=== RUN   TestComposerReadOnlyHasNoSendAction
+--- PASS: TestComposerReadOnlyHasNoSendAction (0.09s)
+=== RUN   TestPaletteOpensWithShortcut
+--- PASS: TestPaletteOpensWithShortcut (0.20s)
+=== RUN   TestConversationTrailBranchIdentityAndLimit
+--- PASS: TestConversationTrailBranchIdentityAndLimit (0.00s)
+=== RUN   TestConversationNavigationDraftFailureAndNoSend
+--- PASS: TestConversationNavigationDraftFailureAndNoSend (0.00s)
+=== RUN   TestConversationNavigationUnavailableModalAndLateIntent
+--- PASS: TestConversationNavigationUnavailableModalAndLateIntent (0.00s)
+=== RUN   TestPaletteProgressAppendSelectionAndStopIsolation
+--- PASS: TestPaletteProgressAppendSelectionAndStopIsolation (0.00s)
+=== RUN   TestPaletteScopeMetadataDoesNotSearchOrChangeDraft
+--- PASS: TestPaletteScopeMetadataDoesNotSearchOrChangeDraft (0.00s)
+=== RUN   TestPaletteScopeCoverageAndCancelledCompletion
+--- PASS: TestPaletteScopeCoverageAndCancelledCompletion (0.11s)
+PASS
+ok  	github.com/vst93/roost/internal/app	0.441s

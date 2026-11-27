@@ -1,0 +1,1 @@
+PASS Chinese progress/keyboard Stop retains usable partial rows; select exact J/message10 after stop; 20s total deadline keeps 5 rows, Retry restores 8 unique rows and old slow response cannot append; zero mutations/draft-queue changes

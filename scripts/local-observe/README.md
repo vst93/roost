@@ -143,3 +143,12 @@ so per-source search counts demonstrate dispatch isolation and zero new body
 searches in metadata-only mode (normal source polling continues). It also covers
 scope/mode cancellation, safe partial errors, unavailable cached sources and
 short-window results. Focused checks: `go test ./internal/app -run '^TestPaletteScope'`.
+
+Incremental search: `docs/evidence/search-progress/` uses separate H/J fixtures,
+H delays of 4s/25s, early errors and the existing 20s UI deadline to demonstrate
+fast results, stable selection, Stop/Retry and retained partial results. Focused
+checks: `go test ./internal/client ./internal/app -run '^TestSearchProgress|^TestPalette'`
+and `go test -race ./internal/client -run '^TestSearchProgress|^TestClosedClient'`.
+Do not interpret the four per-client slots as service-side cancellation: adapters
+which ignore context keep their slots until they return. Only fixture GET and
+WS-ticket setup requests were recorded, with drafts/uncertain queues unchanged.

@@ -84,6 +84,10 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"palette.stopped": "Search stopped",
+	"palette.stoppedHint": "Results already received are kept. Unfinished or failed sources may have more matches. Retry searches this scope again.",
+	"palette.progress": "Searching… %d / %d sources finished",
+	"palette.stopSearch": "Stop search",
 	"palette.unavailableScope": "No cached session information matched. Transcript search is unavailable in this scope: the source may be disabled, offline or unable to search history.",
 	"palette.sourceScope": "Search source",
 	"palette.metadataOnly": "Session info only",
@@ -614,6 +618,10 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"palette.stopped": "已停止搜索",
+	"palette.stoppedHint": "已保留收到的结果，未完成或失败的来源可能还有匹配项。重试会重新搜索此范围。",
+	"palette.progress": "搜索中… %d / %d 个来源已完成",
+	"palette.stopSearch": "停止搜索",
 	"palette.unavailableScope": "已缓存的会话信息没有匹配项。此范围无法搜索正文：来源可能已停用、离线或不支持历史搜索。",
 	"palette.sourceScope": "搜索来源",
 	"palette.metadataOnly": "仅会话信息",

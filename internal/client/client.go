@@ -10,7 +10,6 @@ package client
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -53,9 +52,11 @@ type Client struct {
 	// subs are the listeners for notices.
 	subs []func(core.Notice)
 	// status is the last error per source, shown in the header.
-	status  map[core.SourceID]string
-	cancels map[core.SourceID]context.CancelFunc
-	closed  bool
+	status       map[core.SourceID]string
+	cancels      map[core.SourceID]context.CancelFunc
+	closed       bool
+	searchSlots  chan struct{}
+	searchClosed chan struct{}
 	// Live status is authoritative over list endpoints that only report idle.
 	liveStatus map[core.SessionKey]core.Status
 }
@@ -63,11 +64,13 @@ type Client struct {
 // New builds an empty client.
 func New() *Client {
 	return &Client{
-		conns:      map[core.SourceID]*Conn{},
-		asks:       map[core.AskKey]core.Ask{},
-		status:     map[core.SourceID]string{},
-		cancels:    map[core.SourceID]context.CancelFunc{},
-		liveStatus: map[core.SessionKey]core.Status{},
+		searchSlots:  make(chan struct{}, searchConcurrency),
+		searchClosed: make(chan struct{}),
+		conns:        map[core.SourceID]*Conn{},
+		asks:         map[core.AskKey]core.Ask{},
+		status:       map[core.SourceID]string{},
+		cancels:      map[core.SourceID]context.CancelFunc{},
+		liveStatus:   map[core.SessionKey]core.Status{},
 	}
 }
 
@@ -547,39 +550,6 @@ func (c *Client) Creatable() []core.Source {
 	return out
 }
 
-// Search searches one source, or all of them when src is empty.
-func (c *Client) Search(ctx context.Context, src core.SourceID, query string, limit int) ([]core.SearchHit, error) {
-	var out []core.SearchHit
-	var firstErr error
-	for _, conn := range c.Conns() {
-		if err := ctx.Err(); err != nil {
-			firstErr = errors.Join(firstErr, err)
-			break
-		}
-		if src != "" && conn.Source.ID != src {
-			continue
-		}
-		s, ok := conn.Adapter.(adapter.Searcher)
-		if !ok {
-			continue
-		}
-		if conn.State != StateConnected {
-			firstErr = errors.Join(firstErr, fmt.Errorf("%s: %s", conn.Source.Name, conn.State))
-			continue
-		}
-		hits, err := s.Search(ctx, query, limit)
-		if err != nil {
-			firstErr = errors.Join(firstErr, fmt.Errorf("%s: %w", conn.Source.Name, err))
-			continue
-		}
-		for i := range hits {
-			hits[i].Session = string(conn.Source.ID) + "\x00" + hits[i].Session
-		}
-		out = append(out, hits...)
-	}
-	return out, firstErr // partial results must not hide failed sources
-}
-
 // Refresh re-lists one source, which is what the Refresh button does.
 func (c *Client) Refresh(ctx context.Context, id core.SourceID) error {
 	conn, ok := c.Conn(id)
@@ -620,6 +590,7 @@ func (c *Client) Close() {
 	c.mu.Lock()
 	if c.closed { c.mu.Unlock(); return }
 	c.closed = true
+	close(c.searchClosed)
 	for _, cancel := range c.cancels { cancel() }
 	var adapters []adapter.Adapter
 	for _, conn := range c.conns {

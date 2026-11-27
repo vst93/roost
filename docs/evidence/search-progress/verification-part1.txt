@@ -1,0 +1,1 @@
+PASS J results before 4s H, local keyboard choice stable, open result before slow finishes, stop retains results/no late append, retry fresh deduped results, error while still searching then later success appended, scope/metadata cancellation, no writes or draft/queue change

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -72,7 +73,9 @@ type paletteState struct {
 	list ui.ListState
 	// searching is true while a query is in flight, so the panel says so
 	// rather than showing an empty list.
-	searching bool
+	searching        bool
+	completed, total int
+	stopped          bool
 	// err is a search that failed, which is not the same as no results.
 	err error
 	// seq guards against a slow answer overwriting a newer one.
@@ -111,6 +114,8 @@ func (a *App) searchAll(query string) {
 	a.palette.err = nil
 	a.palette.choice = 0
 	a.palette.searching = false
+	a.palette.stopped = false
+	a.palette.completed, a.palette.total = 0, 0
 	a.palette.list.ScrollTo(0, ui.Start)
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -140,23 +145,40 @@ func (a *App) searchAll(query string) {
 	a.refresh()
 	go func() {
 		defer cancel()
-		found, err := cl.Search(ctx, source, query, 60)
-		a.update(func() {
-			a.finishPaletteSearch(cl, seq, source, found, err)
+		err := cl.SearchProgress(ctx, source, query, 60, func(batch client.SearchUpdate) {
+			a.update(func() { a.appendPaletteSearch(cl, seq, source, batch) })
 		})
+		a.update(func() { a.finishPaletteSearch(cl, seq, source, nil, err) })
 	}()
 }
 
 // Results belong to the query AND scope which created this monotonically
 // increasing sequence. Keep this completion on the UI thread.
+func (a *App) currentPaletteSearch(cl *client.Client, seq int, source core.SourceID) bool {
+	return a.client == cl && a.palette.open && a.palette.seq == seq && a.palette.source == source && !a.palette.metadataOnly
+}
+func (a *App) appendPaletteSearch(cl *client.Client, seq int, source core.SourceID, batch client.SearchUpdate) {
+	if !a.currentPaletteSearch(cl, seq, source) {
+		return
+	}
+	a.palette.completed, a.palette.total = batch.Completed, batch.Total
+	a.palette.err = errors.Join(a.palette.err, batch.Err)
+	a.mergePaletteHits(cl, source, batch.Hits)
+}
 func (a *App) finishPaletteSearch(cl *client.Client, seq int, source core.SourceID, found []core.SearchHit, err error) {
-	if a.client != cl || !a.palette.open || a.palette.seq != seq || a.palette.source != source || a.palette.metadataOnly {
+	if !a.currentPaletteSearch(cl, seq, source) {
 		return
 	}
 	a.palette.cancel = nil
 	a.palette.searching = false
-	a.palette.err = err
+	a.palette.err = errors.Join(a.palette.err, err)
+	a.mergePaletteHits(cl, source, found)
+}
+func (a *App) mergePaletteHits(cl *client.Client, source core.SourceID, found []core.SearchHit) {
 	seen := map[paletteHitKey]bool{}
+	for _, hit := range a.palette.hits {
+		seen[hit.key()] = true
+	}
 	for _, f := range found {
 		src, id := splitHit(f.Session)
 		k := core.SessionKey{Source: src, ID: id}
@@ -177,6 +199,19 @@ func (a *App) finishPaletteSearch(cl *client.Client, seq int, source core.Source
 		// keyboard's selected index while the remote request is pending.
 		a.palette.hits = append(a.palette.hits, h)
 	}
+}
+
+// Stop keeps already loaded results. The old callbacks lose their intent even
+// if a provider finishes after context cancellation.
+func (a *App) stopPaletteSearch() {
+	if a.palette.cancel != nil {
+		a.palette.cancel()
+		a.palette.cancel = nil
+	}
+	a.palette.seq++
+	a.palette.searching = false
+	a.palette.stopped = true
+	a.refresh()
 }
 
 func splitHit(s string) (core.SourceID, string) {
@@ -272,20 +307,31 @@ func (a *App) paletteResults(c *ui.Context) {
 			if !c.Preferences().ReduceMotion {
 				ui.Spinner(c)
 			}
-			ui.Text(c, S("palette.searching")).FontSize(12).TextColor(a.pal.Text3)
+			label := S("palette.searching")
+			if a.palette.total > 0 {
+				label = fmt.Sprintf(S("palette.progress"), a.palette.completed, a.palette.total)
+			}
+			ui.Text(c, label).FontSize(12).TextColor(a.pal.Text3).Grow(1)
+			if ui.Button(c, S("palette.stopSearch")).FontSize(11).Clicked() {
+				a.stopPaletteSearch()
+			}
 		})
 	}
-	if a.palette.err != nil {
+	if a.palette.err != nil || a.palette.stopped {
 		ui.Column(c).Padding(10, 16).Gap(4).Children(func() {
-			ui.Text(c, S("palette.failed")).FontSize(12).Bold().TextColor(a.pal.Blocked)
-			ui.Text(c, S("palette.failureHint")).FontSize(11.5).TextColor(a.pal.Text3).MaxLines(3).Selectable()
+			title, hint, color := S("palette.failed"), S("palette.failureHint"), a.pal.Blocked
+			if a.palette.stopped {
+				title, hint, color = S("palette.stopped"), S("palette.stoppedHint"), a.pal.Text2
+			}
+			ui.Text(c, title).FontSize(12).Bold().TextColor(color)
+			ui.Text(c, hint).FontSize(11.5).TextColor(a.pal.Text3).MaxLines(3).Selectable()
 			if ui.Button(c, S("action.retry")).Clicked() {
 				a.searchAll(a.palette.query)
 			}
 		})
 	}
 	if len(a.palette.hits) == 0 {
-		if a.palette.searching || a.palette.err != nil {
+		if a.palette.searching || a.palette.err != nil || a.palette.stopped {
 			return
 		}
 		msg := S("palette.none")

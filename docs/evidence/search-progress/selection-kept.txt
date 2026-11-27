@@ -1,0 +1,53 @@
+@e28 [text] "roost" bounds=12,59,36x18 id=13958994436628036897
+@e29 [button] "Search" actions=press,focus bounds=12,96,151x32 id=6888546467351174102
+@e30 [button] "Local drafts" actions=press,focus bounds=169,96,69x32 id=4777702166235732204
+@e31 [button] "New session" actions=press,focus bounds=244,96,32x32 id=4193167741792824647
+@e32 [popUpButton] "Filter by source" actions=press,focus bounds=12,136,264x26 id=5667749917509097648
+@e33 [popUpButton] "Filter local groups" actions=press,focus bounds=12,170,189x26 id=9124600512090972982
+@e34 [button] "Manage local groups" actions=press,focus bounds=207,169,69x28 id=1708461274735751743
+@e35 [textField] "Filter sessions" placeholder="Title, project or agent…" selection=0,0 actions=focus,setValue bounds=12,204,264x29 id=17994409540379818334
+@e36 [radioGroup] bounds=12,240,264x28 id=8478353735509990566
+  @e37 [radio] "All" checked segment actions=press,focus bounds=15,243,37x22 id=15281575316360134813
+  @e38 [radio] "Needs you" segment actions=press,focus bounds=54,243,77x22 id=7885201585255940040
+  @e39 [radio] "Working" segment actions=press,focus bounds=133,243,65x22 id=126049545527718331
+  @e40 [radio] "Unread" segment actions=press,focus bounds=200,243,60x22 id=17158477647823160091
+@e41 [checkBox] "Has draft" actions=press,focus bounds=12,275,264x16 id=15247880500300106003
+@e42 [button] "Next session needing attention" actions=press,focus bounds=12,298,264x28 id=10644290930420410495
+@e43 [list] key=session-sidebar item=0/6 bounds=0,334,288x430 id=3856623184970104428
+  @e44 [listItem] "Needs you" key="0" item=1/6 actions=scrollIntoView bounds=0,334,288x30 id=6917750042811213038
+    @e45 [button] "Needs you" actions=press,focus,scrollIntoView bounds=0,334,288x30 id=16922047543581481598
+  @e46 [listItem] "TitleOnly notebook · Same name · H / h-two" key="{H h-two}" item=2/6 actions=scrollIntoView bounds=0,364,288x79 id=614543744067678508
+    @e47 [button] "TitleOnly notebook · Same name · H / h-two" actions=press,focus,scrollIntoView bounds=8,367,272x73 id=13674186243247210987
+  @e48 [listItem] "Recent" key="2" item=3/6 actions=scrollIntoView bounds=0,443,288x30 id=6188488515809997580
+    @e49 [button] "Recent" actions=press,focus,scrollIntoView bounds=0,443,288x30 id=1775944371020480956
+  @e50 [listItem] "TitleOnly notebook · Same name · J / h-two" key="{J h-two}" item=4/6 actions=scrollIntoView bounds=0,473,288x79 id=11035519937577698717
+    @e51 [button] "TitleOnly notebook · Same name · J / h-two" actions=press,focus,scrollIntoView bounds=8,476,272x73 id=3740876054639752735
+  @e52 [listItem] "Needle research · Same name · H / h-one" key="{H h-one}" item=5/6 actions=scrollIntoView bounds=0,552,288x79 id=3478811642198068004
+    @e53 [button] "Needle research · Same name · H / h-one" actions=press,focus,scrollIntoView bounds=8,555,272x73 id=11356262374037105676
+  @e54 [listItem] "Needle research · Same name · J / h-one" key="{J h-one}" item=6/6 actions=scrollIntoView bounds=0,631,288x79 id=3664993333196374086
+    @e55 [button] "Needle research · Same name · J / h-one" actions=press,focus,scrollIntoView bounds=8,634,272x73 id=10259680344170592661
+@e56 [button] "⚙  Settings" actions=press,focus bounds=10,781,189x29 id=8934895114018441753
+@e57 [button] "Local queues" actions=press,focus bounds=205,781,73x29 id=7555871895825466008
+@e58 [button] "Previous conversation" actions=press,focus bounds=307,9.5,30x32 id=1835646963315841562
+@e59 [button] "Next visited conversation" disabled bounds=339,9.5,30x32 id=546477939012206213
+@e60 [text] "Needle research" bounds=379,8,622x19 id=17188282493863414954
+@e61 [text] "J · Same name" bounds=379,29,75x14 id=10356832863786765447
+@e62 [button] "Search" actions=press,focus bounds=1012,9.5,34x32 id=12230975561188093797
+@e63 [button] "New session" actions=press,focus bounds=1047,9.5,34x32 id=5217721808431952558
+@e64 [button] "Original terminal snapshot" actions=press,focus bounds=1082,9.5,34x32 id=4005955632755724146
+@e65 [button] "Local reading bookmarks" actions=press,focus bounds=1117,9.5,34x32 id=15895938677079570309
+@e66 [button] "Manage local groups" actions=press,focus bounds=1152,9.5,34x32 id=8584326338444061077
+@e67 [button] "Refresh" actions=press,focus bounds=1187,9.5,34x32 id=16746241470136777612
+@e68 [textField] "Search the conversation" value="needle" placeholder="Search this transcript" focused selection=6,6 actions=focus,setValue bounds=307,60,714x32 id=11588623186261694108
+@e69 [text] "Loading match…" bounds=1027,69,87x14 id=7218609761204455514
+@e70 [button] "Previous matching message (Shift+Enter)" disabled bounds=1120,60,30x32 id=4801948353546237167
+@e71 [button] "Next matching message (Enter)" disabled bounds=1156,60,30x32 id=10946545818952710780
+@e72 [button] "Dismiss" actions=press,focus bounds=1192,60,30x32 id=3618763891615113868
+@e73 [progress] value=-1 range=0..1 bounds=756.0625,350.0625,16.875x16.875 id=16583429036120513857
+@e74 [text] "Reading the transcript…" bounds=679.5,376.9375,170x19 id=3285405138031723539
+@e75 [text] "A long conversation can take a moment." bounds=646,405.9375,237x20 id=5606545793229390755
+@e76 [text] "Draft saved locally" bounds=318,701,783x14 id=4814537761237618608
+@e77 [button] "Expand editor" actions=press,focus bounds=1109,694,102x28 id=10407164058130314828
+@e78 [textField] "Message" value="KEEP J DRAFT" placeholder="Reply to the agent…" key="{composer {J h-one}}" multiline selection=12,12 actions=focus,setValue bounds=318,728,893x35 id=2849533369456932627
+@e79 [text] "Enter: Send · Shift+Enter: new line" bounds=318,777,824x14 id=3571174623412380492
+@e80 [button] "Send" actions=press,focus bounds=1150,769,61x30 id=14120885545897639447

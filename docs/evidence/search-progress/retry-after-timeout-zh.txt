@@ -1,0 +1,19 @@
+@e71 [dialog] "全局搜索" bounds=12,46,496x402 id=17147749161276578543
+  @e72 [textField] "全局搜索" value="needle" placeholder="搜索会话和正文…" focused selection=6,6 actions=focus,setValue bounds=27,57,418x32 id=13070271338838145543
+  @e73 [button] "忽略" actions=press,focus bounds=455,57,38x32 id=2577946336831123291
+  @e74 [popUpButton] "搜索来源" key=search-source actions=press,focus bounds=27,108,379x29 id=6087650607811539416
+  @e75 [checkBox] "仅会话信息" key=search-metadata-only actions=press,focus bounds=414,114,79x17 id=3446471614650360551
+  @e76 [text] "可连接的正文搜索：2 / 2 个来源。结果取决于各来源的历史覆盖范围。" bounds=27,143,466x20 id=16543691950773315519
+  @e81 [list] key=palette-results item=0/8 bounds=13,171,494x276 id=1456885200930419019
+    @e82 [listItem] "Needle research · Same name · H / h-one · 会话信息匹配" key="{{H h-one} false }" item=1/8 actions=scrollIntoView bounds=19,177,482x73 id=1148090091193924570
+      @e83 [button] "Needle research · Same name · H / h-one · 会话信息匹配" actions=press,focus,scrollIntoView bounds=19,177,482x73 id=16720008446913344322
+    @e84 [listItem] "Needle research · Same name · J / h-one · 会话信息匹配" key="{{J h-one} false }" item=2/8 actions=scrollIntoView bounds=19,252,482x73 id=17224363881887999303
+      @e85 [button] "Needle research · Same name · J / h-one · 会话信息匹配" actions=press,focus,scrollIntoView bounds=19,252,482x73 id=2701043100418041714
+    @e94 [listItem] "Needle research · Same name · H / h-one · 正文消息 · 1" key="{{H h-one} true 1}" item=3/8 actions=scrollIntoView bounds=19,327,482x71 id=13361346739339595950
+      @e95 [button] "Needle research · Same name · H / h-one · 正文消息 · 1" actions=press,focus,scrollIntoView bounds=19,327,482x71 id=4945041917090690396
+    @e96 [listItem] "Needle research · Same name · H / h-one · 正文消息 · 4" key="{{H h-one} true 4}" item=4/8 actions=scrollIntoView bounds=19,400,482x71 id=9145053350211442728
+      @e97 [button] "Needle research · Same name · H / h-one · 正文消息 · 4" actions=press,focus,scrollIntoView bounds=19,400,482x71 id=13498606795734310784
+    @e98 [listItem] "Needle research · Same name · H / h-one · 正文消息 · 10" key="{{H h-one} true 10}" offscreen item=5/8 actions=scrollIntoView bounds=19,473,482x71 id=11784242637283806109
+      @e99 [button] "Needle research · Same name · H / h-one · 正文消息 · 10" offscreen actions=press,focus,scrollIntoView bounds=19,473,482x71 id=15154864803067123266
+    @e100 [listItem] "Needle research · Same name · J / h-one · 正文消息 · 1" key="{{J h-one} true 1}" offscreen item=6/8 actions=scrollIntoView bounds=19,546,482x71 id=16220013548223324794
+      @e101 [button] "Needle research · Same name · J / h-one · 正文消息 · 1" offscreen actions=press,focus,scrollIntoView bounds=19,546,482x71 id=11906001287350039437

@@ -1,0 +1,2 @@
+Stopped private app/automation helpers, H/fixture.pid, J/fixture.pid, xvfb.pid
+No RUN-owned app/helpers/fixtures or Xvfb :122 remain.

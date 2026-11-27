@@ -1,0 +1,20 @@
+@e195 [dialog] "Search everything" bounds=12,46,496x402 id=17147749161276578543
+  @e196 [textField] "Search everything" value="needle" placeholder="Search sessions and transcripts…" focused selection=6,6 actions=focus,setValue bounds=27,57,418x32 id=13070271338838145543
+  @e197 [button] "Dismiss" actions=press,focus bounds=455,57,38x32 id=2577946336831123291
+  @e198 [popUpButton] "Search source" key=search-source actions=press,focus bounds=27,108,345x26 id=2941296901597187895
+  @e199 [checkBox] "Session info only" key=search-metadata-only actions=press,focus bounds=380,113,113x16 id=17277729809057962660
+  @e200 [text] "Connected transcript search: 2 / 2 sources. Results depend on each source’s history coverage." bounds=27,140,466x28 id=16543691950773315519
+  @e238 [text] "Some sources could not be searched" bounds=29,186,462x15 id=11657995198960215170
+  @e228 [text] "Some source searches failed. Available results are kept, but may be incomplete. Retry or review source settings." bounds=29,205,462x30 id=7863778344663434183
+  @e229 [button] "Retry" actions=press,focus bounds=29,239,462x32 id=18142744200762995863
+  @e233 [list] key=palette-results item=0/5 bounds=13,281,494x166 id=1888700033816372277
+    @e234 [listItem] "Needle research · Same name · H / h-one · Session information" key="{{H h-one} false }" item=1/5 actions=scrollIntoView bounds=19,287,482x67 id=12641418611003775713
+      @e235 [button] "Needle research · Same name · H / h-one · Session information" actions=press,focus,scrollIntoView bounds=19,287,482x67 id=3991683510169741405
+    @e236 [listItem] "Needle research · Same name · J / h-one · Session information" key="{{J h-one} false }" item=2/5 actions=scrollIntoView bounds=19,356,482x67 id=11369151298591897011
+      @e237 [button] "Needle research · Same name · J / h-one · Session information" actions=press,focus,scrollIntoView bounds=19,356,482x67 id=1580865360404569656
+    @e239 [listItem] "Needle research · Same name · H / h-one · Message · 1" key="{{H h-one} true 1}" item=3/5 actions=scrollIntoView bounds=19,425,482x68 id=10106467526212585328
+      @e240 [button] "Needle research · Same name · H / h-one · Message · 1" actions=press,focus,scrollIntoView bounds=19,425,482x68 id=6480654112046240116
+    @e241 [listItem] "Needle research · Same name · H / h-one · Message · 4" key="{{H h-one} true 4}" offscreen item=4/5 actions=scrollIntoView bounds=19,495,482x68 id=6014015780816238774
+      @e242 [button] "Needle research · Same name · H / h-one · Message · 4" offscreen actions=press,focus,scrollIntoView bounds=19,495,482x68 id=6361333919032965086
+    @e243 [listItem] "Needle research · Same name · H / h-one · Message · 10" key="{{H h-one} true 10}" offscreen item=5/5 actions=scrollIntoView bounds=19,565,482x68 id=76919432886515913
+      @e244 [button] "Needle research · Same name · H / h-one · Message · 10" offscreen actions=press,focus,scrollIntoView bounds=19,565,482x68 id=520930234314239451
