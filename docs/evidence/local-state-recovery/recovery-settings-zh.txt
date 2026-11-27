@@ -1,0 +1,10 @@
+@e1191 [dialog] "本地草稿与队列恢复" bounds=16,82,488x296 id=17147749161276578543
+  @e1192 [text] "本地草稿与队列恢复" bounds=33,104.5,388x23 id=9698739098728853814
+  @e1193 [button] "完成" focused actions=press,focus bounds=429,99,58x34 id=2577946336831123291
+  @e1194 [scroll] key=local-recovery-info bounds=33,143,454x174 id=6023483589418581321
+    @e1195 [text] "roost 未覆盖 local.json。无法加载其中的草稿、队列、置顶与阅读位置。仍可阅读运行时历史；恢复前新输入仅保留在当前窗口。" actions=scrollIntoView bounds=33,143,454x44 id=1369510583497966499
+    @e1196 [text] "/tmp/roost-recovery-CIz4rQ/home/.config/roost-e2e/local.json" actions=scrollIntoView bounds=33,197,454x14 id=16798764785541011450
+    @e1197 [text] "请先复制保留此 roost 自有文件，再修复或还原你自己的备份。不要为“重试”而删除文件。roost 不会猜测或重建丢失的草稿。" actions=scrollIntoView bounds=33,221,454x44 id=4488597468729290139
+    @e1198 [text] "重试只读取此文件，核对当前草稿冲突，并先把所有恢复队列保存为暂停后才允许写入。不会发送消息或重连服务。" actions=scrollIntoView bounds=33,275,454x42 id=16556998591968254390
+  @e1199 [button] "复制文件路径" actions=press,focus bounds=33,327,114x34 id=17376350166343353861
+  @e1200 [button] "重新读取本地数据" actions=press,focus bounds=155,328,140x32 id=2707760388867878079

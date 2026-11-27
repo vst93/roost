@@ -26,6 +26,7 @@ func (a *App) View(c *ui.Context) {
 	if a.screen == ScreenSettings {
 		a.settingsView(c)
 		a.paletteView(c)
+		a.localRecoveryView(c)
 		return
 	}
 	// The layout is a function of the room the window has, read from the frame
@@ -41,6 +42,7 @@ func (a *App) View(c *ui.Context) {
 	a.queueDetailView(c)
 	a.groupManagerView(c)
 	a.bookmarksView(c)
+	a.localRecoveryView(c)
 }
 
 // narrowWidth is where the sidebar stops fitting beside the transcript.
@@ -60,6 +62,7 @@ func (a *App) splitView(c *ui.Context) {
 		ui.Box(c).Width(1).Background(a.pal.Hairline).FillHeight()
 		ui.Column(c).Grow(1).FillHeight().Children(func() {
 			a.header(c, bar)
+			a.localStorageBanner(c)
 			a.chatArea(c)
 		})
 	})
@@ -81,6 +84,7 @@ func (a *App) narrowView(c *ui.Context) {
 				return
 			}
 			a.header(c, bar)
+			a.localStorageBanner(c)
 			a.chatArea(c)
 		})
 		if a.phone() {
@@ -119,8 +123,7 @@ func (a *App) tabBar(c *ui.Context) {
 				}
 			}
 			tab(S("tab.sessions"), !a.hasSel, func() {
-				a.hasSel = false
-				a.refresh()
+				a.showSessionList()
 			})
 			tab(S("tab.chat"), a.hasSel, func() {
 				if !a.hasSel {
@@ -195,6 +198,7 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 					}
 				}
 			})
+			if !wide(c) { a.localStorageBanner(c) }
 			a.sidebarControls(c)
 			items := a.sidebarItems()
 			a.sidebarList.Key = func(i int) any {
@@ -601,9 +605,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 		DragWindow().Children(func() {
 			if !wide(c) {
 				if ui.Button(c, "‹").Label(S("header.back")).Width(30).Clicked() {
-					if a.term != nil && a.term.original { a.closeTerminal() }
-					a.hasSel = false
-					a.refresh()
+					a.showSessionList()
 				}
 			}
 			if ok {

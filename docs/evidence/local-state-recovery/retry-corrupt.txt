@@ -1,0 +1,11 @@
+@e488 [dialog] "Local draft and queue recovery" bounds=340,257.5,560x305 id=17147749161276578543
+  @e489 [text] "Local draft and queue recovery" bounds=357,281,454x19 id=9698739098728853814
+  @e490 [button] "Done" focused actions=press,focus bounds=819,274.5,64x32 id=2577946336831123291
+  @e491 [scroll] key=local-recovery-info bounds=357,316.5,526x187 id=8980381753698747619
+    @e492 [text] "roost has not overwritten local.json. Its drafts, queued messages, pins and reading positions could not be loaded. Runtime history is still readable; new text stays only in this window until recovery." actions=scrollIntoView bounds=357,316.5,526x45 id=6236588783927185337
+    @e493 [text] "/tmp/roost-recovery-CIz4rQ/home/.config/roost-e2e/local.json" actions=scrollIntoView bounds=357,371.5,526x14 id=16108582806293969032
+    @e494 [text] "Keep a copy of this roost-owned file before repairing it or restoring your own backup. Do not delete it to “retry”. roost does not infer or reconstruct lost drafts." actions=scrollIntoView bounds=357,395.5,526x30 id=12016919177388180745
+    @e495 [text] "Retry reads only this file, checks the current draft for conflicts, and saves all recovered queues as paused before enabling writes. It does not send messages or reconnect services." actions=scrollIntoView bounds=357,435.5,526x28 id=5739202558827630553
+    @e498 [text] "The file still cannot be recovered or safely saved. No state was replaced. Check the file and its permissions, then retry." actions=scrollIntoView bounds=357,473.5,526x30 id=6882538483391354084
+  @e496 [button] "Copy file path" actions=press,focus bounds=357,513.5,120x32 id=17376350166343353861
+  @e497 [button] "Retry reading local data" actions=press,focus bounds=485,514.5,181x30 id=2707760388867878079

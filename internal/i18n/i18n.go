@@ -84,6 +84,21 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"local.blocked": "Local drafts and queues could not be read. Sending is disabled.",
+	"local.review": "Review local data",
+	"local.recoveryTitle": "Local draft and queue recovery",
+	"local.explain": "roost has not overwritten local.json. Its drafts, queued messages, pins and reading positions could not be loaded. Runtime history is still readable; new text stays only in this window until recovery.",
+	"local.repairHint": "Keep a copy of this roost-owned file before repairing it or restoring your own backup. Do not delete it to “retry”. roost does not infer or reconstruct lost drafts.",
+	"local.retryHint": "Retry reads only this file, checks the current draft for conflicts, and saves all recovered queues as paused before enabling writes. It does not send messages or reconnect services.",
+	"local.copyPath": "Copy file path",
+	"local.retry": "Retry reading local data",
+	"local.retryFailed": "The file still cannot be recovered or safely saved. No state was replaced. Check the file and its permissions, then retry.",
+	"local.conflict": "The recovered file contains a different draft for this conversation. Neither copy was overwritten. Close this panel, copy your current draft elsewhere, then clear the editor and retry to load the saved draft.",
+	"local.recovered": "Local data recovered. All retained queues are paused; review before resuming.",
+	"local.busy": "A delivery is already active. Wait for its result before retrying local data.",
+	"local.copyFailed": "Could not copy the path. You can select and copy it above.",
+	"local.pathCopied": "File path copied; no file contents were copied.",
+
 	"bookmarks.noMessages": "No loaded message has a supported unique ID. Live previews, tool sub-rows and synthetic IDs cannot be bookmarked.",
 	"bookmarks.readFailed": "History refresh failed. Only the previously loaded snapshot, if any, is available for ID checks.",
 	"bookmarks.title": "Local reading bookmarks",
@@ -544,6 +559,21 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"local.blocked": "无法读取本地草稿与队列，已禁用发送。",
+	"local.review": "检查本地数据",
+	"local.recoveryTitle": "本地草稿与队列恢复",
+	"local.explain": "roost 未覆盖 local.json。无法加载其中的草稿、队列、置顶与阅读位置。仍可阅读运行时历史；恢复前新输入仅保留在当前窗口。",
+	"local.repairHint": "请先复制保留此 roost 自有文件，再修复或还原你自己的备份。不要为“重试”而删除文件。roost 不会猜测或重建丢失的草稿。",
+	"local.retryHint": "重试只读取此文件，核对当前草稿冲突，并先把所有恢复队列保存为暂停后才允许写入。不会发送消息或重连服务。",
+	"local.copyPath": "复制文件路径",
+	"local.retry": "重新读取本地数据",
+	"local.retryFailed": "文件仍无法恢复或安全保存，原状态未替换。请检查文件与权限后重试。",
+	"local.conflict": "恢复文件中此会话有另一份草稿，两份均未覆盖。请关闭面板，把当前草稿复制到别处，再清空输入区并重试以加载已存草稿。",
+	"local.recovered": "本地数据已恢复。保留队列均已暂停，恢复发送前请核对。",
+	"local.busy": "仍有投递请求执行中，请等待结果后再重读本地数据。",
+	"local.copyFailed": "无法复制路径，可选中上方路径手动复制。",
+	"local.pathCopied": "已复制文件路径，未复制文件内容。",
+
 	"bookmarks.noMessages": "已加载消息没有受支持的唯一 ID。临时预览、工具子行和生成的 ID 无法添加书签。",
 	"bookmarks.readFailed": "历史刷新失败；只能在先前已加载的快照（若有）中核对消息 ID。",
 	"bookmarks.title": "本地阅读书签",

@@ -1,10 +1,13 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/vst93/roost/internal/core"
@@ -19,6 +22,8 @@ import (
 type Local struct {
 	mu   sync.Mutex
 	path string
+	// err seals writes after an unreadable or invalid initial file.
+	err error
 	// sessions maps "source\x00id" to its state.
 	sessions map[string]*SessionLocal
 }
@@ -54,36 +59,165 @@ type SessionLocal struct {
 
 func key(k core.SessionKey) string { return string(k.Source) + "\x00" + k.ID }
 
-// OpenLocal reads the local state file at dir/local.json. A missing or corrupt
-// file yields an empty state: what is lost there is a draft, not the person's
-// configuration, so it must never stop the app from starting.
+var (
+	ErrLocalUnreadable    = errors.New("local state cannot be read")
+	ErrLocalInvalid       = errors.New("invalid local state")
+	ErrLocalDraftConflict = errors.New("recovered and current drafts differ")
+)
+
+// OpenLocal never treats a corrupt/unreadable file as a fresh installation.
+// Reading runtime history remains possible, but ALL local writes are sealed
+// until an explicit retry validates the file and pauses its recovered queues.
 func OpenLocal(dir string) *Local {
 	l := &Local{path: filepath.Join(dir, "local.json"), sessions: map[string]*SessionLocal{}}
-	data, err := os.ReadFile(l.path)
-	if err != nil {
+	raw, err := readLocal(l.path)
+	if errors.Is(err, os.ErrNotExist) {
 		return l
 	}
-	var raw map[string]*SessionLocal
-	if json.Unmarshal(data, &raw) == nil && raw != nil {
-		l.sessions = raw
-		for k, s := range l.sessions {
-			if s == nil {
-				delete(l.sessions, k)
-				continue
+	if err != nil {
+		l.err = err
+		return l
+	}
+	l.sessions = raw
+	return l
+}
+
+func (l *Local) Err() error   { l.mu.Lock(); defer l.mu.Unlock(); return l.err }
+func (l *Local) Path() string { return l.path }
+
+// JSON's last-value-wins duplicate handling is unsafe for queue flags and
+// session identities. Reject duplicate fields rather than guess intent.
+func localObject(data []byte) (map[string]json.RawMessage, error) {
+	d := json.NewDecoder(bytes.NewReader(data))
+	t, err := d.Token()
+	if err != nil || t != json.Delim('{') {
+		return nil, ErrLocalInvalid
+	}
+	out := map[string]json.RawMessage{}
+	for d.More() {
+		t, err = d.Token()
+		if err != nil {
+			return nil, ErrLocalInvalid
+		}
+		name, ok := t.(string)
+		if !ok {
+			return nil, ErrLocalInvalid
+		}
+		if _, exists := out[name]; exists {
+			return nil, ErrLocalInvalid
+		}
+		var v json.RawMessage
+		if d.Decode(&v) != nil {
+			return nil, ErrLocalInvalid
+		}
+		out[name] = v
+	}
+	if t, err = d.Token(); err != nil || t != json.Delim('}') {
+		return nil, ErrLocalInvalid
+	}
+	if _, err = d.Token(); err != io.EOF {
+		return nil, ErrLocalInvalid
+	}
+	return out, nil
+}
+func validLocalKey(k core.SessionKey) bool {
+	return k.Source != "" && k.ID != "" && !strings.ContainsRune(string(k.Source)+k.ID, 0)
+}
+func readLocal(path string) (map[string]*SessionLocal, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, errors.Join(ErrLocalUnreadable, err)
+	}
+	entries, err := localObject(data)
+	if err != nil {
+		return nil, ErrLocalInvalid
+	}
+	raw := make(map[string]*SessionLocal, len(entries))
+	for id, entry := range entries {
+		source, session, ok := strings.Cut(id, "\x00")
+		if !ok || !validLocalKey(core.SessionKey{Source: core.SourceID(source), ID: session}) {
+			return nil, ErrLocalInvalid
+		}
+		fields, err := localObject(entry)
+		if err != nil {
+			return nil, ErrLocalInvalid
+		}
+		seen := map[string]bool{}
+		for name, value := range fields {
+			lower := strings.ToLower(name)
+			if seen[lower] || bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+				return nil, ErrLocalInvalid
 			}
-			// Upgrade old failed sends to the single queue recovery path.
-			if s.Failed != "" && !s.QueuePaused && !s.QueueSending {
-				if len(s.Queue) == 0 || s.Queue[0] != s.Failed {
-					s.Queue = append([]string{s.Failed}, s.Queue...)
-				}
-				if s.Draft == s.Failed {
-					s.Draft = ""
-				}
-				s.QueuePaused = true
+			seen[lower] = true
+		}
+		var st SessionLocal
+		d := json.NewDecoder(bytes.NewReader(entry))
+		d.DisallowUnknownFields()
+		if d.Decode(&st) != nil {
+			return nil, ErrLocalInvalid
+		}
+		for _, text := range st.Queue {
+			if strings.TrimSpace(text) == "" {
+				return nil, ErrLocalInvalid
 			}
 		}
+		// Preserve the existing legacy failed-send migration, never clear a
+		// different draft or any uncertain sending marker.
+		if st.Failed != "" && !st.QueuePaused && !st.QueueSending {
+			if len(st.Queue) == 0 || st.Queue[0] != st.Failed {
+				st.Queue = append([]string{st.Failed}, st.Queue...)
+			}
+			if st.Draft == st.Failed {
+				st.Draft = ""
+			}
+			st.QueuePaused = true
+		}
+		raw[id] = &st
 	}
-	return l
+	return raw, nil
+}
+
+// RetryLoad is ONLY for a sealed initial read. It never reloads a healthy
+// store underneath in-flight sends. A missing repaired file is not consent to
+// reset. Conflicting drafts require the person to preserve/resolve them first.
+func (l *Local) RetryLoad(k core.SessionKey, draft string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.err == nil {
+		return nil
+	}
+	raw, err := readLocal(l.path)
+	if err != nil {
+		return err
+	}
+	if draft != "" {
+		if !validLocalKey(k) {
+			return ErrLocalInvalid
+		}
+		st := raw[key(k)]
+		if st == nil {
+			st = &SessionLocal{Follow: true}
+			raw[key(k)] = st
+		}
+		if st.Draft != "" && st.Draft != draft {
+			return ErrLocalDraftConflict
+		}
+		st.Draft = draft
+	}
+	for _, st := range raw {
+		if len(st.Queue) > 0 || st.QueueSending || st.QueueWait {
+			st.QueuePaused = true
+		}
+	}
+	data, err := json.Marshal(raw)
+	if err == nil {
+		err = writeAtomic(l.path, data)
+	}
+	if err != nil {
+		return err
+	}
+	l.sessions, l.err = raw, nil
+	return nil
 }
 
 // Get returns a copy of a session's state.
@@ -103,6 +237,12 @@ func (l *Local) Get(k core.SessionKey) SessionLocal {
 func (l *Local) Update(k core.SessionKey, fn func(*SessionLocal)) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.err != nil {
+		return l.err
+	}
+	if !validLocalKey(k) {
+		return ErrLocalInvalid
+	}
 	id := key(k)
 	old, exists := l.sessions[id]
 	next := SessionLocal{Follow: true}
@@ -130,6 +270,12 @@ func (l *Local) Update(k core.SessionKey, fn func(*SessionLocal)) error {
 func (l *Local) Forget(k core.SessionKey) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.err != nil {
+		return l.err
+	}
+	if !validLocalKey(k) {
+		return ErrLocalInvalid
+	}
 	id := key(k)
 	old, exists := l.sessions[id]
 	delete(l.sessions, id)

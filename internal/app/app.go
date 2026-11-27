@@ -40,6 +40,8 @@ type App struct {
 	bookmarks *store.Bookmarks
 	bookmarkPanel *bookmarkPanel
 	bookmarkID string
+	localRecovery bool
+	localRecoveryNotice string
 	client    *client.Client
 	discovery discoveryState
 	settingsSection settingsSection
@@ -273,6 +275,14 @@ func (a *App) selectFirst() bool {
 		}
 	}
 	return false
+}
+
+// showSessionList cannot hide the only unsaved copy in a short-window editor.
+func (a *App) showSessionList() {
+	if !a.persistDraft() { a.toastErr(S("composer.switchBlocked")); return }
+	if a.term != nil && a.term.original { a.closeTerminal() }
+	a.hasSel = false
+	a.refresh()
 }
 
 // open switches to a session and reads its transcript.
@@ -577,11 +587,12 @@ func (a *App) connected(k core.SessionKey) bool {
 // There is no separate failed-send retry path that can overwrite a draft.
 func (a *App) send() {
 	text := a.composer
-	if strings.TrimSpace(text) == "" || !a.hasSel || a.queueDetail != nil || a.groupManager != nil || a.bookmarkPanel != nil ||
+	if strings.TrimSpace(text) == "" || !a.hasSel || a.queueDetail != nil || a.groupManager != nil || a.bookmarkPanel != nil || a.localRecovery ||
 		a.palette.open || a.newChat.open || a.confirm.open || a.screen != ScreenChat {
 		return
 	}
 	k := a.selected
+	if a.local.Err()!=nil { a.openLocalRecovery(); return }
 	if !a.connected(k) {
 		a.toastErr(S("conn.offline"))
 		return
@@ -738,7 +749,7 @@ func (a *App) saveDraft() { a.persistDraft() }
 // persistDraft keeps the editor authoritative on a failed save. Callers that
 // replace its target must stop rather than discard the only copy of the text.
 func (a *App) persistDraft() bool {
-	if !a.hasSel { return true }
+	if a.selected.ID=="" { return true }
 	k, text := a.selected, a.composer
 	if a.local.Get(k).Draft == text { return true }
 	if err := a.local.Update(k, func(s *store.SessionLocal) { s.Draft = text }); err != nil {

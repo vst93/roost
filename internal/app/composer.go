@@ -60,20 +60,20 @@ func (a *App) composerView(c *ui.Context) {
 			}
 		}
 		label, hint := a.composerDelivery(k, st)
-		writable := online && caps.Has(core.CapSend)
+		writable := online && caps.Has(core.CapSend) && a.local.Err() == nil
 		ui.Column(c).Padding(8, 10).Gap(6).Radius(14).
 			Background(a.pal.Elevated).Border(1, a.pal.Hairline).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				status := S("composer.draft")
 				color := a.pal.Text3
-				unsaved := st.Draft != a.composer
+				unsaved := a.local.Err() != nil || st.Draft != a.composer
 				if unsaved {
 					status, color = S("composer.unsaved"), a.pal.Blocked
 				} else if a.composer != "" {
 					status = S("composer.saved")
 				}
 				ui.Text(c, status).FontSize(10.5).TextColor(color).Grow(1)
-				if unsaved && ui.Button(c, S("composer.retrySave")).FontSize(11).Clicked() {
+				if unsaved && a.local.Err() == nil && ui.Button(c, S("composer.retrySave")).FontSize(11).Clicked() {
 					a.saveDraft()
 				}
 				expand := S("composer.expand")
@@ -113,7 +113,7 @@ func (a *App) composerView(c *ui.Context) {
 				in.Focus()
 				a.composerFocus = false
 			}
-			if st.Draft != a.composer {
+			if a.local.Err() == nil && st.Draft != a.composer {
 				ui.Text(c, S("composer.unsavedHint")).FontSize(11).TextColor(a.pal.Blocked)
 			}
 			// Delivery detail lives in the queue/approval panel. Keep only the immediate

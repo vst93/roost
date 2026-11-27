@@ -57,6 +57,10 @@ func (a *App) Menu() *mygo.Menu {
 
 // shortcuts are the window-level keys: choosing a session, and the settings.
 func (a *App) shortcuts(c *ui.Context) {
+	if a.localRecovery {
+		if c.Shortcut(0,ui.KeyEscape) { a.localRecovery=false }
+		return
+	}
 	if a.bookmarkPanel != nil {
 		if c.Shortcut(0,ui.KeyEscape) { a.closeBookmarks() }
 		return

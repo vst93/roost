@@ -1,0 +1,1 @@
+PASS corrupt original untouched; startup/banner/readable history; Enter blocks send; exact path clipboard; narrow Back cannot bypass draft guard; missing file refuses reset; conflict preserves both drafts; failed pause write retains original; successful retry pauses all queues and preserves uncertainty/pin/source drafts; zero mutations

@@ -39,6 +39,7 @@ type newChatState struct {
 // openNewChat shows the panel, on the source of the open session when that one
 // can create, else the first that can.
 func (a *App) openNewChat() {
+	if a.local.Err()!=nil { a.openLocalRecovery(); return }
 	sources := a.client.Creatable()
 	if len(sources) == 0 {
 		a.toastErr(S("new.none"))
@@ -68,6 +69,7 @@ func (a *App) closeNewChat() {
 // startNewChat asks the chosen source for a session, and opens it when it is
 // there.
 func (a *App) startNewChat() {
+	if a.local.Err()!=nil { a.openLocalRecovery(); return }
 	st := a.newChat
 	if st.busy {
 		return

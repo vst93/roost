@@ -62,6 +62,7 @@ func (a *App) settingsView(c *ui.Context) {
 					a.closeSettings()
 				}
 			})
+		a.localStorageBanner(c)
 		ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Stretch).Children(func() {
 			a.sourcesColumn(c)
 			ui.Box(c).Width(1).Background(a.pal.Hairline).FillHeight()
@@ -480,6 +481,7 @@ func (a *App) reconnect() {
 }
 
 func (a *App) prepareReconnect() bool {
+	if a.local.Err()!=nil { a.openLocalRecovery(); return false }
 	if !a.persistDraft() { a.toastErr(S("composer.unsavedHint")); return false }
 	for k, st := range a.local.All() {
 		if len(st.Queue) == 0 || st.QueuePaused { continue }

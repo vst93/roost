@@ -13,6 +13,7 @@ import (
 )
 
 func (a *App) queueSaveError(err error) {
+	if a.local.Err()!=nil { a.openLocalRecovery(); return }
 	a.toastErr(S("queue.saveFailed") + " " + err.Error())
 }
 

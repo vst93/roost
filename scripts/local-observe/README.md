@@ -111,3 +111,9 @@ text under another ID; bookmark navigation must refuse that substitute.
 `docs/evidence/reading-bookmarks/` records isolated ID/source separation,
 missing/slow/failed history, explicit retry, persistence and save failures.
 Focused checks: `go test ./internal/store ./internal/app -run '^TestBookmark'`.
+
+Local-state recovery: `docs/evidence/local-state-recovery/` covers malformed and
+unreadable isolated `local.json`, conflict protection, failed pause persistence,
+explicit repair/retry, and paused restart. Only alter private fixture files:
+never inject corruption/permissions into the user's actual app state.
+Focused checks: `go test ./internal/store ./internal/app -run '^TestLocal'`.

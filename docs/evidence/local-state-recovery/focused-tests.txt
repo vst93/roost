@@ -1,0 +1,60 @@
+=== RUN   TestBookmarksIsolationRestartAndRemoval
+--- PASS: TestBookmarksIsolationRestartAndRemoval (0.00s)
+=== RUN   TestBookmarksFailedWriteAndCorruptionPreserved
+--- PASS: TestBookmarksFailedWriteAndCorruptionPreserved (0.00s)
+=== RUN   TestLocalUnreadableBlocksEveryWrite
+=== RUN   TestLocalUnreadableBlocksEveryWrite/broken_private_draft
+=== RUN   TestLocalUnreadableBlocksEveryWrite/null
+=== RUN   TestLocalUnreadableBlocksEveryWrite/[]
+=== RUN   TestLocalUnreadableBlocksEveryWrite/{}_{}
+=== RUN   TestLocalUnreadableBlocksEveryWrite/{"A\u0000same":null}
+=== RUN   TestLocalUnreadableBlocksEveryWrite/{"A\u0000same":{"queuePaused":true,"queuePaused":false}}
+=== RUN   TestLocalUnreadableBlocksEveryWrite/{"A\u0000same":{"queuePaused":true,"QueuePaused":false}}
+=== RUN   TestLocalUnreadableBlocksEveryWrite/{"A\u0000same":{"queuePaused":null}}
+=== RUN   TestLocalUnreadableBlocksEveryWrite/{"A\u0000same":{"queue":[""]}}
+=== RUN   TestLocalUnreadableBlocksEveryWrite/{"A\u0000same":{},"A\u0000same":{}}
+=== RUN   TestLocalUnreadableBlocksEveryWrite/{"same":{}}
+=== RUN   TestLocalUnreadableBlocksEveryWrite/{"A\u0000same":{"futureDeliveryState":true}}
+--- PASS: TestLocalUnreadableBlocksEveryWrite (0.00s)
+    --- PASS: TestLocalUnreadableBlocksEveryWrite/broken_private_draft (0.00s)
+    --- PASS: TestLocalUnreadableBlocksEveryWrite/null (0.00s)
+    --- PASS: TestLocalUnreadableBlocksEveryWrite/[] (0.00s)
+    --- PASS: TestLocalUnreadableBlocksEveryWrite/{}_{} (0.00s)
+    --- PASS: TestLocalUnreadableBlocksEveryWrite/{"A\u0000same":null} (0.00s)
+    --- PASS: TestLocalUnreadableBlocksEveryWrite/{"A\u0000same":{"queuePaused":true,"queuePaused":false}} (0.00s)
+    --- PASS: TestLocalUnreadableBlocksEveryWrite/{"A\u0000same":{"queuePaused":true,"QueuePaused":false}} (0.00s)
+    --- PASS: TestLocalUnreadableBlocksEveryWrite/{"A\u0000same":{"queuePaused":null}} (0.00s)
+    --- PASS: TestLocalUnreadableBlocksEveryWrite/{"A\u0000same":{"queue":[""]}} (0.00s)
+    --- PASS: TestLocalUnreadableBlocksEveryWrite/{"A\u0000same":{},"A\u0000same":{}} (0.00s)
+    --- PASS: TestLocalUnreadableBlocksEveryWrite/{"same":{}} (0.00s)
+    --- PASS: TestLocalUnreadableBlocksEveryWrite/{"A\u0000same":{"futureDeliveryState":true}} (0.00s)
+=== RUN   TestLocalRecoveryPausesQueuesAndPreservesBothDrafts
+--- PASS: TestLocalRecoveryPausesQueuesAndPreservesBothDrafts (0.00s)
+=== RUN   TestLocalRecoveryMergesOnlyNonconflictingDraft
+--- PASS: TestLocalRecoveryMergesOnlyNonconflictingDraft (0.00s)
+=== RUN   TestLocalRecoveryPauseSaveFailureAndLegacyMigration
+--- PASS: TestLocalRecoveryPauseSaveFailureAndLegacyMigration (0.00s)
+=== RUN   TestLocalStateIsKeyedBySource
+--- PASS: TestLocalStateIsKeyedBySource (0.00s)
+=== RUN   TestLocalFollowsByDefault
+--- PASS: TestLocalFollowsByDefault (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/store	0.007s
+=== RUN   TestBookmarkRequiresRealLoadedUniqueMessageID
+--- PASS: TestBookmarkRequiresRealLoadedUniqueMessageID (0.00s)
+=== RUN   TestBookmarkNavigationIsolationAndNoDeferredJump
+--- PASS: TestBookmarkNavigationIsolationAndNoDeferredJump (0.00s)
+=== RUN   TestComposerSubmitChords
+--- PASS: TestComposerSubmitChords (0.00s)
+=== RUN   TestComposerFailedSaveKeepsTargetAndDraft
+--- PASS: TestComposerFailedSaveKeepsTargetAndDraft (0.00s)
+=== RUN   TestComposerQueuesExactTextAndProtectsDraft
+--- PASS: TestComposerQueuesExactTextAndProtectsDraft (0.00s)
+=== RUN   TestComposerReadOnlyHasNoSendAction
+--- PASS: TestComposerReadOnlyHasNoSendAction (0.06s)
+=== RUN   TestLocalRecoveryBlocksSendPreservesEditorAndDoesNotDrain
+--- PASS: TestLocalRecoveryBlocksSendPreservesEditorAndDoesNotDrain (0.00s)
+=== RUN   TestLocalAccessFailedSaveKeepsConnectionAndDraft
+--- PASS: TestLocalAccessFailedSaveKeepsConnectionAndDraft (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/app	0.071s
