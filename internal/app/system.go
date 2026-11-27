@@ -58,6 +58,11 @@ func (a *App) Menu() *mygo.Menu {
 
 // shortcuts are the window-level keys: choosing a session, and the settings.
 func (a *App) shortcuts(c *ui.Context) {
+	if !a.palette.open && !a.newChat.open && !a.confirm.open &&
+		(c.Shortcut(ui.Cmd|ui.Shift, ui.KeyJ) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyJ)) {
+		a.nextNeeds()
+		return
+	}
 	// Cmd/Ctrl+1..9 opens the nth session of the sidebar, which is how a person
 	// moves between what needs them without reaching for the pointer.
 	keys := []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9}

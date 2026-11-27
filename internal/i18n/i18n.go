@@ -84,6 +84,18 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"sidebar.allSources": "All sources",
+	"sidebar.sourceFilter": "Filter by source",
+	"sidebar.filter": "Filter sessions",
+	"sidebar.filterHint": "Title, project or agent…",
+	"sidebar.all": "All",
+	"sidebar.unread": "Unread",
+	"sidebar.nextNeeds": "Next needing attention · %d",
+	"sidebar.nextNeedsLabel": "Next session needing attention",
+	"sidebar.noNeeds": "No sessions need your attention.",
+	"sidebar.noMatches": "No sessions match these filters.",
+	"sidebar.clearFilters": "Clear filters",
+
 	"preview.title": "Live preview",
 	"preview.hint": "Latest output excerpt · separate from saved history",
 	"preview.syncing": "Waiting for the next history refresh…",
@@ -307,6 +319,18 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"sidebar.allSources": "全部来源",
+	"sidebar.sourceFilter": "按来源筛选",
+	"sidebar.filter": "筛选会话",
+	"sidebar.filterHint": "标题、项目或 agent…",
+	"sidebar.all": "全部",
+	"sidebar.unread": "未读",
+	"sidebar.nextNeeds": "下一条待处理 · %d",
+	"sidebar.nextNeedsLabel": "打开下一条待处理会话",
+	"sidebar.noNeeds": "没有需要处理的会话。",
+	"sidebar.noMatches": "没有符合筛选条件的会话。",
+	"sidebar.clearFilters": "清除筛选",
+
 	"preview.title": "实时预览",
 	"preview.hint": "最新输出节选 · 不属于已保存的对话历史",
 	"preview.syncing": "等待下一次历史刷新…",

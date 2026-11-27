@@ -66,6 +66,7 @@ type App struct {
 
 	// sidebarWidth and listSplit are the layout's remembered sizes.
 	sidebarWidth float32
+	sidebarNav   sidebarState
 
 	// list keeps the transcript's place, by event id, and sidebarList the
 	// sidebar's. They belong to the app rather than the elements, whose local

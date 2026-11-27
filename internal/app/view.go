@@ -194,6 +194,7 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 					}
 				}
 			})
+			a.sidebarControls(c)
 			items := a.sidebarItems()
 			a.sidebarList.Key = func(i int) any {
 				if i >= len(items) {
@@ -218,7 +219,11 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 				// A list with no rows shows this instead, which is the first
 				// thing a new install sees: it has to say what roost is for and
 				// what to do next, not sit blank.
-				a.sidebarEmpty(c)
+				if len(a.client.Sessions()) > 0 {
+					a.sidebarNoMatches(c)
+				} else {
+					a.sidebarEmpty(c)
+				}
 			})
 			a.sidebarFooter(c)
 		})
@@ -233,11 +238,14 @@ type sidebarItem struct {
 
 func (a *App) sidebarItems() []sidebarItem {
 	var out []sidebarItem
-	for _, g := range a.groups() {
+	for _, g := range a.filteredGroups() {
 		if len(g.Rows) == 0 {
 			continue
 		}
 		out = append(out, sidebarItem{header: true, group: g})
+		if a.sidebarNav.collapsed[g.Bucket] {
+			continue
+		}
 		for _, r := range g.Rows {
 			out = append(out, sidebarItem{row: r, group: g})
 		}
@@ -251,12 +259,28 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem) {
 	}
 	it := items[r.Index]
 	if it.header {
-		ui.Row(c).Padding(12, 14, 6, 14).Gap(6).AlignItems(ui.Center).Children(func() {
+		closed := a.sidebarNav.collapsed[it.group.Bucket]
+		row := ui.Row(c).Padding(10, 14, 6, 14).Gap(6).AlignItems(ui.Center).
+			Focusable().Role(ui.RoleButton).Label(it.group.Title)
+		if row.Hovered() {
+			row.Background(a.pal.Hover)
+		}
+		row.Children(func() {
+			arrow := "▾"
+			if closed {
+				arrow = "▸"
+			}
+			ui.Text(c, arrow).FontSize(10).TextColor(a.pal.Text3)
 			ui.Text(c, it.group.Title).FontSize(10.5).Bold().TextColor(a.pal.Text3)
-			ui.Text(c, fmt.Sprint(len(it.group.Rows))).FontSize(10).
-				TextColor(a.pal.Text3).Padding(0, 4).Radius(999).
-				Background(a.pal.Hover)
+			ui.Text(c, fmt.Sprint(len(it.group.Rows))).FontSize(10).TextColor(a.pal.Text3)
 		})
+		if row.Clicked() {
+			if a.sidebarNav.collapsed == nil {
+				a.sidebarNav.collapsed = map[core.Bucket]bool{}
+			}
+			a.sidebarNav.collapsed[it.group.Bucket] = !closed
+			a.refresh()
+		}
 		return
 	}
 	a.sessionRow(c, r, it.row)
@@ -331,6 +355,10 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
 // sessionMenu is what a right-click on a row offers: the actions that belong to
 // a session rather than to the window.
 func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
+	if a.unreadOf(s.Key()) > 0 && m.Item(S("action.markRead")).Chosen() {
+		a.clearUnread(s.Key())
+		a.refresh()
+	}
 	if m.Item(S("menu.open")).Chosen() {
 		a.open(s.Key())
 	}

@@ -47,8 +47,9 @@ through a hub you start yourself (`roostd`), which is also how a phone reaches a
 
 Alma's organisation with Codex's restraint:
 
-- **Needs you / Working / Done.** What is waiting on a person is always first; a session that
+- **Needs you / Working / Recent.** What is waiting on a person is always first; a session that
   finished never pushes itself in front of one that is blocked.
+- **Find the right session.** Filter by source, title/project/agent, or attention/working/unread state; collapse groups and jump to the next session needing attention with `Cmd/Ctrl+Shift+J`.
 - **One large control.** The composer is the only big thing on screen; everything else is text,
   a hairline, and a six-point status dot.
 - **Tool calls are one line.** Monospace, muted, folded; opened they become a code block with a
@@ -116,7 +117,7 @@ against a real runtime and what has not.
 
 **它是观察与遥控层，不是宿主**：不启动 agent、不改 agent 的配置、不读 agent 的数据库。卸载 roost 之后，你的 agent、终端、配置和网络与从没装过完全一样。每个连接都会声明自己能做什么，界面据此成形——只读来源不显示输入框，也不会悄悄切换到别的通道。
 
-界面上：**等你处理 / 进行中 / 已完成** 三段，等你处理的永远排在最前；输入框是屏幕上唯一的大件；工具调用折叠成一行等宽灰字；元信息 11px，永远不跟正文抢注意力。默认深色。
+界面上：**等你处理 / 进行中 / 最近会话** 三段，等你处理的永远排在最前；输入框是屏幕上唯一的大件；工具调用折叠成一行等宽灰字；元信息 11px，永远不跟正文抢注意力。默认深色。
 
 已接：Hermes（读/回/审批/停止，本地或远端，令牌或账号密码）、herdr TUI、herdr-core、Codex 与 Claude 的只读历史。
 
@@ -134,13 +135,15 @@ go build -o roost ./cmd/roost && ./roost
 | 键 | 做什么 |
 | --- | --- |
 | `Cmd/Ctrl` + `1`…`9` | 打开侧栏第 n 个会话 |
+| `Cmd/Ctrl` + `Shift` + `J` | 打开下一条待处理会话（跨来源，不受筛选/折叠影响） |
 | `Cmd/Ctrl` + `K` | 命令面板（搜索会话与动作） |
 | `Cmd/Ctrl` + `F` | 在当前会话里查找 |
 | `Cmd/Ctrl` + `,` | 设置 |
 | `Cmd/Ctrl` + `R` | 刷新来源 |
 | `Enter` / `Shift+Enter` | 发送 / 换行 |
 
-这些路径都有测试（`internal/app/k_test.go`）：切会话、开搜索、发送、进设置全程不点鼠标。
+既有路径有 `internal/app/k_test.go`；本轮新增待处理导航仅做基础构建检查，按用户要求未运行测试。
+侧栏可按来源、标题/项目/agent、待处理/进行中/未读筛选，分组支持折叠；右键可标记已读。
 
 ## Name
 
