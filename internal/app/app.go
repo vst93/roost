@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 	"sync"
@@ -339,13 +340,15 @@ func joinHistory(history, live []core.Event) ([]core.Event, []core.Event) {
 		for j := len(history) - 1; j >= 0; j-- {
 			h, e := history[j], live[i]
 			sameID := h.ID != "" && h.ID == e.ID
+			historyContainsLive := e.Text != "" && (strings.HasPrefix(h.Text, e.Text) || strings.HasSuffix(h.Text, e.Text))
 			sameTail := j == len(history)-1 && h.Kind == e.Kind && h.Role == e.Role && e.Text != "" &&
-				(h.Text == e.Text || (e.Streaming && strings.HasSuffix(h.Text, e.Text)) ||
-					strings.HasPrefix(e.Text, h.Text) && h.Text != "")
+				(historyContainsLive || strings.HasPrefix(e.Text, h.Text) && h.Text != "")
 			if !sameID && !sameTail {
 				continue
 			}
-			if e.Streaming && strings.HasSuffix(h.Text, e.Text) {
+			if historyContainsLive {
+				// A fuller stored response confirms an older partial tail too,
+				// including when disconnect/idle ended it without a complete frame.
 				e.Text = h.Text
 			}
 			// Keep the stored ID for reading anchors, but keep the gateway ID
@@ -402,6 +405,17 @@ func (a *App) applyNotice(n core.Notice) {
 	if a.hasSel && n.Source == a.selected.Source {
 		if n.Err != "" {
 			a.finishStream()
+			// Keep the displayed conversation while offline, but do not replay
+			// an unconfirmed tail from a broken stream over recovered history.
+			// Events from the next connection build a fresh tail as usual.
+			a.liveTail = nil
+			if a.loadCancel != nil {
+				a.loadCancel()
+				a.loadCancel = nil
+			}
+			a.loadSeq++
+			a.loading = false
+			a.loadErr = errors.New(n.Err)
 		}
 		if n.Session == "" && n.Err == "" {
 			a.refreshTranscript()
