@@ -223,6 +223,11 @@ func (c *conn) close() { _ = c.Conn.Close() }
 // requests use a fresh socket and one attempt: a lost response is not proof
 // that the runtime did not apply the request.
 func (p *pool) call(ctx context.Context, method string, params any, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, DefaultTimeout)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	readOnly := method == "agent.list" || method == "agent.read"
 	if !readOnly {
 		c, err := p.dial(ctx)
@@ -256,7 +261,24 @@ func isTransportBreak(err error) bool {
 		errors.Is(u.Err, syscall.ECONNRESET)
 }
 
-func (p *pool) callOn(ctx context.Context, c *conn, method string, params any, out any) error {
+func (p *pool) callOn(ctx context.Context, c *conn, method string, params any, out any) (retErr error) {
+	// Stop and join the cancellation callback before returning this socket to
+	// the pool, so an old request cannot close the next request's connection.
+	finished := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() { c.close(); close(finished) })
+	defer func() {
+		if !stop() {
+			<-finished
+		}
+		if err := ctx.Err(); err != nil {
+			c.bad = true
+			retErr = err
+		}
+		p.put(c)
+	}()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	p.next++
 	id := fmt.Sprintf("r%d", p.next)
@@ -264,7 +286,6 @@ func (p *pool) callOn(ctx context.Context, c *conn, method string, params any, o
 
 	body, err := json.Marshal(map[string]any{"id": id, "method": method, "params": params})
 	if err != nil {
-		p.put(c)
 		return err
 	}
 	if dl, ok := ctx.Deadline(); ok {
@@ -274,13 +295,11 @@ func (p *pool) callOn(ctx context.Context, c *conn, method string, params any, o
 	}
 	if _, err := c.Write(append(body, '\n')); err != nil {
 		c.bad = true
-		p.put(c)
 		return &adapter.Unavailable{Addr: p.path, Err: err}
 	}
 	line, err := readLine(c.rd)
 	if err != nil {
 		c.bad = true
-		p.put(c)
 		if errors.Is(err, io.EOF) {
 			return &adapter.Unavailable{Addr: p.path, Err: errUnavailable}
 		}
@@ -293,21 +312,17 @@ func (p *pool) callOn(ctx context.Context, c *conn, method string, params any, o
 	}
 	if err := json.Unmarshal(line, &frame); err != nil {
 		c.bad = true
-		p.put(c)
 		return fmt.Errorf("herdr: unreadable answer to %s: %w", method, err)
 	}
 	if frame.Error != nil {
 		// The server answered, so the connection is fine.
-		p.put(c)
 		return frame.Error
 	}
 	if out != nil && len(frame.Result) > 0 {
 		if err := json.Unmarshal(frame.Result, out); err != nil {
-			p.put(c)
 			return fmt.Errorf("herdr: %s answer: %w", method, err)
 		}
 	}
-	p.put(c)
 	return nil
 }
 

@@ -182,3 +182,15 @@ TUI 的读取前后复核不是服务端原子租约；core 原终端地址是�
   仅观察到 `[agent.prompt]`，Send 返回错误。原始结果：`evidence/alma-local/delivery-after.txt`。
 - 既有 app 队列错误分支仍保留队首、暂停和草稿，未增加第二发送入口；上轮隔离窗口已观察的
   草稿保留/主动取回路径未在本小组重新跑全套。基础构建与 diff 检查通过；未验真实服务兼容性。
+
+### 原终端取消与连接等待
+
+- TUI/core 将 context 取消接入在途 socket：关闭当前连接以唤醒 I/O，返回取消原因；归还连接前
+  停止并等待取消回调，避免旧请求的回调误伤后续请求。RPC 入口拒绝已取消的 context。
+- core 在取得/建立共享连接前使用可取消的等待，替代不可取消的连接互斥锁等待；默认超时覆盖等待
+  和 I/O，用户提供的更短 deadline 仍生效。没有在错误后重发写入。
+- 复用四项隔离探针，退出 0。TUI/core cancel 均在 150ms 内结束、返回 context canceled；TUI
+  仅发 `[agent.list agent.read]`，未继续尾部复核。core 50ms 等待在约 50ms 返回 deadline exceeded。
+  原始输出见 `evidence/alma-local/transport-after.txt`。探针同时修正了此前快速返回分支漏记录错误的问题，
+  现在不仅检查时延，也检查返回取消类型及请求数量。
+- 基础构建和差异检查通过；无真实 herdr 服务验收，不把隔离计时当作所有环境的硬延迟保证。

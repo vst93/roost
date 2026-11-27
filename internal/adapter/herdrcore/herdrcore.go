@@ -115,9 +115,10 @@ type pool struct {
 	mu   sync.Mutex
 	conn *conn
 	next int64
+	busy chan struct{}
 }
 
-func newPool(path string) *pool { return &pool{path: path} }
+func newPool(path string) *pool { return &pool{path: path, busy: make(chan struct{}, 1)} }
 
 func (p *pool) close() {
 	p.mu.Lock()
@@ -132,7 +133,6 @@ func (p *pool) close() {
 type conn struct {
 	net.Conn
 	rd *bufio.Reader
-	mu sync.Mutex
 }
 
 func (c *conn) close() { _ = c.Conn.Close() }
@@ -190,13 +190,38 @@ func (e *rpcError) Error() string {
 }
 
 // call sends one request and reads its answer.
-func (p *pool) call(ctx context.Context, method string, params any, out any) error {
+func (p *pool) call(ctx context.Context, method string, params any, out any) (retErr error) {
+	ctx, cancel := context.WithTimeout(ctx, DefaultTimeout)
+	defer cancel()
+	// Acquire before get/dial: waiting for the shared connection is bounded,
+	// and concurrent callers cannot create orphaned connections.
+	select {
+	case p.busy <- struct{}{}:
+		defer func() { <-p.busy }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	c, err := p.get(ctx)
 	if err != nil {
 		return err
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	finished := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() { c.close(); close(finished) })
+	defer func() {
+		if !stop() {
+			<-finished
+		}
+		if err := ctx.Err(); err != nil {
+			p.drop(c)
+			retErr = err
+		}
+	}()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	p.mu.Lock()
 	p.next++

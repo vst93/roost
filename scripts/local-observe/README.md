@@ -49,3 +49,8 @@ After the delivery fix, `go run ./scripts/local-observe -only delivery` runs jus
 that scenario; expected exit 0 and exactly `[agent.prompt]` with a returned error.
 The historical full-run failure output remains evidence for `6e9065b`, not a
 claim about the latest version.
+
+After the lifecycle fix, the full probe expects exit 0. Cancellation must return
+`context.Canceled`, with no extra TUI read/verification request; core's blocked
+request must return `context.DeadlineExceeded`. `transport-after.txt` records this
+focused run; it is not a claim that unrelated old tests all pass.

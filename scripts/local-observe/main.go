@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"net"
@@ -175,7 +176,7 @@ func main() {
 			cancel()
 			pending := false
 			select {
-			case <-done:
+			case err = <-done:
 			case <-time.After(150 * time.Millisecond):
 				pending = true
 			}
@@ -184,7 +185,12 @@ func main() {
 				err = <-done
 			}
 			fmt.Printf("cancel_%s pending_after_150ms=%v elapsed=%s returned_error=%v calls=%v\n", name, pending, time.Since(start).Round(time.Millisecond), err, f.calls())
-			if pending {
+			calls := f.calls()
+			wantCalls := 1
+			if tui {
+				wantCalls = 2
+			}
+			if pending || !errors.Is(err, context.Canceled) || len(calls) != wantCalls {
 				failures++
 			}
 		}()
@@ -215,7 +221,7 @@ func main() {
 		go func() { _, e := a.List(short); done <- e }()
 		pending := false
 		select {
-		case <-done:
+		case err = <-done:
 		case <-time.After(150 * time.Millisecond):
 			pending = true
 		}
@@ -225,13 +231,14 @@ func main() {
 			err = <-done
 		}
 		fmt.Printf("core_lock deadline=50ms pending_after_150ms=%v elapsed=%s returned_error=%v\n", pending, time.Since(start).Round(time.Millisecond), err)
-		if pending {
+		if pending || !errors.Is(err, context.DeadlineExceeded) {
 			failures++
 		}
 	}()
 	if failures > 0 {
-		fmt.Printf("UNSAFE observations: %d; production code was not modified\n", failures)
+		fmt.Printf("UNSAFE observations: %d; this probe does not modify production code\n", failures)
 		os.RemoveAll(dir)
 		os.Exit(1)
 	}
+	fmt.Println("all four focused probes passed (isolated fixtures only)")
 }

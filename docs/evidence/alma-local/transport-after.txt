@@ -1,0 +1,5 @@
+lost_reply unsafe=false returned_error=/tmp/roost-probe-1955351698/lost-reply.sock: herdr: the runtime is not reachable calls=[agent.prompt]
+cancel_tui pending_after_150ms=false elapsed=0s returned_error=context canceled calls=[agent.list agent.read]
+cancel_core pending_after_150ms=false elapsed=0s returned_error=context canceled calls=[terminal.get]
+core_lock deadline=50ms pending_after_150ms=false elapsed=50ms returned_error=context deadline exceeded
+all four focused probes passed (isolated fixtures only)
