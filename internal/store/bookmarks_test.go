@@ -80,3 +80,21 @@ func TestBookmarksFailedWriteAndCorruptionPreserved(t *testing.T) {
 		}
 	}
 }
+
+func TestBookmarksAllSnapshotIncludesUnavailable(t *testing.T) {
+	b := OpenBookmarks(t.TempDir())
+	for _, k := range []core.SessionKey{{Source: "A", ID: "same"}, {Source: "removed", ID: "old"}} {
+		if err := b.Set(Bookmark{Key: k, Event: "4", Excerpt: "saved label"}, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := b.All()
+	if len(all) != 2 {
+		t.Fatal("inventory excluded unavailable reference")
+	}
+	all[0].Key.Source = "changed"
+	all[1].Excerpt = "changed"
+	if b.All()[0].Key.Source != "A" || b.All()[1].Excerpt != "saved label" {
+		t.Fatal("snapshot aliases store")
+	}
+}

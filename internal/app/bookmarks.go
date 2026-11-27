@@ -15,6 +15,10 @@ import (
 type bookmarkPanel struct {
 	key    core.SessionKey
 	notice string
+	all    bool
+	query  string
+	event  string // nonempty shows one saved reference; never a deferred jump
+	remove bool
 }
 
 func (a *App) localBookmarks() *store.Bookmarks {
@@ -91,6 +95,7 @@ func (a *App) openBookmarks() {
 	a.closeQueues()
 	a.drafts = nil
 	if !a.hasSel {
+		a.openBookmarkLibrary()
 		return
 	}
 	a.closePalette()
@@ -101,7 +106,7 @@ func (a *App) openBookmarks() {
 }
 func (a *App) closeBookmarks() { a.bookmarkPanel = nil; a.refresh() }
 func (a *App) goBookmark(d *bookmarkPanel, id string) {
-	if a.bookmarkPanel != d || !a.localBookmarks().Has(d.key, id) {
+	if d == nil || a.bookmarkPanel != d || d.all || (d.event != "" && d.event != id) || !a.localBookmarks().Has(d.key, id) {
 		return
 	}
 	i, notice := a.bookmarkLocation(d.key, id)
@@ -145,11 +150,40 @@ func (a *App) bookmarksView(c *ui.Context) {
 		back.Children(func() {
 			ui.Column(c).Width(min(float32(580), w-32)).Height(min(float32(620), h-32)).Padding(16).Gap(10).
 				Radius(12).Background(a.pal.Elevated).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("bookmarks.title")).Children(func() {
+				if d.all {
+					a.bookmarkLibraryContents(c, d)
+					return
+				}
 				items := a.localBookmarks().For(d.key)
+				if d.event != "" {
+					filtered := items[:0]
+					for _, b := range items {
+						if b.Event == d.event {
+							filtered = append(filtered, b)
+						}
+					}
+					items = filtered
+				}
+				current := a.hasSel && a.selected == d.key
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, fmt.Sprintf(S("bookmarks.count"), len(items))).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
+					heading := fmt.Sprintf(S("bookmarks.count"), len(items))
+					if a.localBookmarks().Err() != nil {
+						heading = S("bookmarks.title")
+					}
+					ui.Text(c, heading).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
 					if ui.Button(c, S("settings.done")).AutoFocus().Clicked() {
 						a.closeBookmarks()
+					}
+				})
+				ui.Row(c).Gap(8).Wrap().Children(func() {
+					if ui.Button(c, S("bookmarks.all")).Clicked() {
+						d.all = true
+						d.notice = ""
+						d.remove = false
+					}
+					if d.event != "" && ui.Button(c, S("bookmarks.conversation")).Clicked() {
+						d.event = ""
+						d.remove = false
 					}
 				})
 				title := d.key.ID
@@ -160,8 +194,19 @@ func (a *App) bookmarksView(c *ui.Context) {
 				ui.Text(c, string(d.key.Source)+" / "+d.key.ID).FontSize(11).TextColor(a.pal.Text3).MaxLines(2)
 				if err := a.localBookmarks().Err(); err != nil {
 					ui.Text(c, S("bookmarks.loadFailed")).FontSize(12).TextColor(a.pal.Blocked)
+					return
 				}
-				if a.sourceOf(d.key.Source).Kind != core.KindHermes {
+				if !current {
+					_, listed := a.client.Session(d.key)
+					hint := "bookmarks.openHint"
+					if !listed {
+						hint = "bookmarks.unlisted"
+					}
+					ui.Text(c, S(hint)).FontSize(11).TextColor(a.pal.Text3)
+					if ui.Button(c, S("drafts.open")).Disabled(!listed).Clicked() {
+						a.openBookmarkConversation(d)
+					}
+				} else if a.sourceOf(d.key.Source).Kind != core.KindHermes {
 					ui.Text(c, S("bookmarks.unsupported")).FontSize(12).TextColor(a.pal.Text2)
 				} else {
 					ui.Text(c, S("bookmarks.hint")).FontSize(11).TextColor(a.pal.Text3)
@@ -179,19 +224,22 @@ func (a *App) bookmarksView(c *ui.Context) {
 				if d.notice != "" {
 					ui.Text(c, S(d.notice)).FontSize(12).TextColor(a.pal.Blocked)
 				}
-				if a.loading {
+				if current && a.loading {
 					ui.Text(c, S("bookmarks.loading")).FontSize(11).TextColor(a.pal.Text3)
-				} else if a.loadErr != nil {
+				} else if current && a.loadErr != nil {
 					ui.Text(c, S("bookmarks.readFailed")).FontSize(11).TextColor(a.pal.Blocked)
 				}
 				// Explicit reload; never automatically retarget or scroll on its completion.
-				if ui.Button(c, S("bookmarks.refresh")).Disabled(a.loading || !a.connected(d.key) || a.selected != d.key).Clicked() {
+				if current && ui.Button(c, S("bookmarks.refresh")).Disabled(a.loading || !a.connected(d.key)).Clicked() {
 					d.notice = ""
 					a.loading = true
 					a.loadErr = nil
 					a.load(d.key)
 				}
-				ui.Scroll(c.Key("bookmark-list")).Grow(1).FillWidth().Children(func() {
+				ui.Scroll(c.Key(struct {
+					Key   core.SessionKey
+					Event string
+				}{d.key, d.event})).Grow(1).FillWidth().Children(func() {
 					ui.Column(c).Gap(8).FillWidth().Children(func() {
 						if len(items) == 0 && a.sourceOf(d.key.Source).Kind == core.KindHermes {
 							ui.Text(c, S("bookmarks.empty")).FontSize(12).TextColor(a.pal.Text3)
@@ -200,15 +248,27 @@ func (a *App) bookmarksView(c *ui.Context) {
 							ui.Column(c.Key(b.Event)).Padding(8, 0).Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
 								ui.Text(c, fmt.Sprintf(S("bookmarks.message"), b.Event)).FontSize(11).Bold().TextColor(a.pal.Text2)
 								ui.Text(c, b.Excerpt).FontSize(12).TextColor(a.pal.Text).MaxLines(3)
+								if d.remove && d.event == b.Event {
+									ui.Text(c, S("bookmarks.removeHint")).FontSize(11).TextColor(a.pal.Text2)
+									ui.Row(c).Gap(8).Wrap().Children(func() {
+										if ui.Button(c, S("settings.cancel")).Clicked() {
+											d.remove = false
+										}
+										if ui.Button(c, S("bookmarks.confirmRemove")).Clicked() {
+											a.removeSavedBookmark(d, b)
+										}
+									})
+									return
+								}
 								ui.Row(c).Gap(8).Wrap().Children(func() {
-									if ui.Button(c, S("bookmarks.go")).Label(fmt.Sprintf(S("bookmarks.goLabel"), b.Event)).Clicked() {
+									if ui.Button(c, S("bookmarks.go")).Label(fmt.Sprintf(S("bookmarks.goLabel"), b.Event)).Disabled(!current || a.loading).Clicked() {
 										a.goBookmark(d, b.Event)
 									}
 									if ui.Button(c, S("bookmarks.removeShort")).Label(fmt.Sprintf(S("bookmarks.remove"), b.Event)).Clicked() {
-										if err := a.localBookmarks().Set(b, false); err != nil {
-											d.notice = "bookmarks.saveFailed"
+										if d.event != "" {
+											d.remove = true
 										} else {
-											d.notice = ""
+											a.removeSavedBookmark(d, b)
 										}
 									}
 								})

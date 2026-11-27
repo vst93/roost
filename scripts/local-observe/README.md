@@ -152,3 +152,10 @@ and `go test -race ./internal/client -run '^TestSearchProgress|^TestClosedClient
 Do not interpret the four per-client slots as service-side cancellation: adapters
 which ignore context keep their slots until they return. Only fixture GET and
 WS-ticket setup requests were recorded, with drafts/uncertain queues unchanged.
+
+Bookmark library: `docs/evidence/bookmark-library/` records a 22-reference inventory
+including unavailable sources, source-isolated review/open/explicit Go, draft-save
+and remove failures, delayed/missing history, last-item keyboard navigation, restart
+and unreadable/no-source states. Use private `bookmarks.json` only. Focused checks:
+`go test ./internal/store ./internal/app -run '^TestBookmark'`; targeted race checks
+cover the store and `^TestBookmarkLibrary` (not the full legacy app suite).

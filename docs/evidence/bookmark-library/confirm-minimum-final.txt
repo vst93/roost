@@ -1,0 +1,15 @@
+@e1 [dialog] "Local reading bookmarks" bounds=16,16,488x428 id=17147749161276578543
+  @e2 [text] "Bookmarks · 1" bounds=33,39.5,382x19 id=9698739098728853814
+  @e3 [button] "Done" focused actions=press,focus bounds=423,33,64x32 id=2577946336831123291
+  @e133 [button] "All local bookmarks" actions=press,focus bounds=33,75,157x32 id=1583757336495180746
+  @e134 [button] "All in this conversation" actions=press,focus bounds=198,75,174x32 id=6382958455077763666
+  @e5 [text] "h-one · J" bounds=33,117,454x15 id=9114424802704503400
+  @e135 [text] "J / h-one" bounds=33,142,454x14 id=6120519287049593756
+  @e136 [text] "This source/conversation is not in the current list. The local reference is kept; no replacement conversation will be created." bounds=33,166,454x28 id=10586029490985419441
+  @e137 [button] "Open conversation" disabled bounds=33,204,454x32 id=10168734342700325316
+  @e138 [scroll] key="{{J h-one} 4}" bounds=33,246,454x181 id=11591019948428941611
+    @e139 [text] "Message · 4" actions=scrollIntoView bounds=33,254,454x14 id=2394298040138399913
+    @e140 [text] "identical saved label, not authoritative body" actions=scrollIntoView bounds=33,274,454x15 id=15495860642481422725
+    @e143 [text] "Remove only this local bookmark? The original message, drafts and queues will not change." actions=scrollIntoView bounds=33,295,454x28 id=15879445326938241276
+    @e144 [button] "Cancel" actions=press,focus,scrollIntoView bounds=33,329,76x32 id=3376006016766553327
+    @e145 [button] "Remove bookmark" actions=press,focus,scrollIntoView bounds=117,329,148x32 id=13804016012966360449

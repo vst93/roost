@@ -37,6 +37,7 @@ func (a *App) Menu() *mygo.Menu {
 			{Role: mygo.RoleSelectAll},
 		}},
 		{Label: "View", Submenu: []*mygo.MenuItem{
+			{Label: S("bookmarks.all"), Click: click(a.openBookmarkLibrary)},
 			{Label: S("nav.back"), Click: click(func() { a.navigateConversation(-1) })},
 			{Label: S("nav.forward"), Click: click(func() { a.navigateConversation(1) })},
 			{Label: i18n.S("palette.title"), Accelerator: "CmdOrCtrl+K", Click: click(a.openPalette)},

@@ -1,0 +1,15 @@
+@e337 [dialog] "Local reading bookmarks" bounds=330,100,580x620 id=17147749161276578543
+  @e338 [text] "Bookmarks · 1" bounds=347,123.5,474x19 id=9698739098728853814
+  @e339 [button] "Done" focused actions=press,focus bounds=829,117,64x32 id=2577946336831123291
+  @e465 [button] "All local bookmarks" actions=press,focus bounds=347,159,157x32 id=1583757336495180746
+  @e466 [button] "All in this conversation" actions=press,focus bounds=512,159,174x32 id=6382958455077763666
+  @e341 [text] "Needle research · Same name" bounds=347,201,546x15 id=9114424802704503400
+  @e467 [text] "H / h-one" bounds=347,226,546x14 id=6120519287049593756
+  @e468 [text] "Open this exact conversation to read its history, then choose Go. Reviewing a saved label does not fetch history or locate by text." bounds=347,250,546x28 id=10586029490985419441
+  @e469 [button] "Open conversation" actions=press,focus bounds=347,288,546x32 id=10168734342700325316
+  @e475 [text] "The current editor could not be saved. Keep or copy it before opening another conversation." bounds=347,330,546x15 id=16119000278858943289
+  @e470 [scroll] key="{{H h-one} 18}" bounds=347,355,546x348 id=15493838617633802257
+    @e471 [text] "Message · 18" actions=scrollIntoView bounds=347,363,546x14 id=14056901937387611316
+    @e472 [text] "H saved label for message 18" actions=scrollIntoView bounds=347,383,546x15 id=16334439505941149925
+    @e473 [button] "Go to bookmarked message 18" disabled actions=scrollIntoView bounds=347,404,126x32 id=1710746063972030754
+    @e474 [button] "Remove bookmark 18" actions=press,focus,scrollIntoView bounds=481,404,148x32 id=15328969643872915038

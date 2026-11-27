@@ -1,0 +1,15 @@
+@e1 [dialog] "本地阅读书签" bounds=16,16,488x428 id=17147749161276578543
+  @e2 [text] "书签 · 1" bounds=33,38.5,388x23 id=9698739098728853814
+  @e3 [button] "完成" focused actions=press,focus bounds=429,33,58x34 id=2577946336831123291
+  @e239 [button] "全部本地书签" actions=press,focus bounds=33,77,114x34 id=1583757336495180746
+  @e240 [button] "此会话全部书签" actions=press,focus bounds=155,77,128x34 id=6382958455077763666
+  @e5 [text] "h-one · Same name" bounds=33,121,454x15 id=9114424802704503400
+  @e241 [text] "D / h-one" bounds=33,146,454x14 id=6120519287049593756
+  @e242 [text] "当前列表里没有这个来源/会话。本地引用仍保留，不会创建替代会话。" bounds=33,170,454x21 id=10586029490985419441
+  @e243 [button] "打开会话" disabled bounds=33,201,454x34 id=10168734342700325316
+  @e244 [scroll] key="{{D h-one} 4}" bounds=33,245,454x182 id=1337459699251814348
+    @e245 [text] "消息 · 4" actions=scrollIntoView bounds=33,253,454x17 id=11244881756212751628
+    @e246 [text] "这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。" actions=scrollIntoView bounds=33,276,454x66 id=15436350307223541868
+    @e249 [text] "只移除此条本地书签？原消息、草稿和队列不会改变。" actions=scrollIntoView bounds=33,348,454x21 id=11398524955123072980
+    @e250 [button] "取消" actions=press,focus,scrollIntoView bounds=33,375,58x34 id=14658560886596635228
+    @e251 [button] "移除书签" actions=press,focus,scrollIntoView bounds=99,375,86x34 id=17713698314486860633

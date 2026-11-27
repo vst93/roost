@@ -1,0 +1,15 @@
+@e87 [dialog] "Local reading bookmarks" bounds=330,100,580x620 id=17147749161276578543
+  @e88 [text] "Bookmarks · 1" bounds=347,123.5,474x19 id=9698739098728853814
+  @e89 [button] "Done" focused actions=press,focus bounds=829,117,64x32 id=2577946336831123291
+  @e229 [button] "All local bookmarks" actions=press,focus bounds=347,159,157x32 id=1583757336495180746
+  @e230 [button] "All in this conversation" actions=press,focus bounds=512,159,174x32 id=6382958455077763666
+  @e91 [text] "Needle research · Same name" bounds=347,201,546x15 id=9114424802704503400
+  @e231 [text] "J / h-one" bounds=347,226,546x14 id=6120519287049593756
+  @e232 [text] "Saved on this device for this source and conversation. Excerpts are labels; navigation checks message IDs only." bounds=347,250,546x28 id=10586029490985419441
+  @e239 [text] "Reading history… Choose Go again after it finishes." bounds=347,288,546x14 id=8252620976055665456
+  @e240 [button] "Refresh history only" disabled bounds=347,312,546x32 id=352855112746191239
+  @e234 [scroll] key="{{J h-one} 4}" bounds=347,354,546x349 id=18231359458053886203
+    @e235 [text] "Message · 4" actions=scrollIntoView bounds=347,362,546x14 id=6740876648076455784
+    @e236 [text] "identical saved label, not authoritative body" actions=scrollIntoView bounds=347,382,546x15 id=11609241579090009773
+    @e237 [button] "Go to bookmarked message 4" disabled actions=scrollIntoView bounds=347,403,126x32 id=17440307371626471147
+    @e238 [button] "Remove bookmark 4" actions=press,focus,scrollIntoView bounds=481,403,148x32 id=6974510003395973656

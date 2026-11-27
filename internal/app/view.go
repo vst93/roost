@@ -555,6 +555,7 @@ func (a *App) sidebarFooter(c *ui.Context) {
 		}
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			row("⚙  "+S("header.settings"), a.openSettings)
+			if ui.Button(c, "☆").Label(S("bookmarks.all")).Width(30).Clicked() { a.openBookmarkLibrary() }
 			if ui.Button(c, S("queues.short")).Label(S("queues.title")).FontSize(12).Clicked() {
 				a.openQueues()
 			}

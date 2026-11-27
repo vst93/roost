@@ -84,6 +84,20 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"bookmarks.all": "All local bookmarks",
+	"bookmarks.allCount": "Saved bookmarks · %d",
+	"bookmarks.conversation": "All in this conversation",
+	"bookmarks.openHint": "Open this exact conversation to read its history, then choose Go. Reviewing a saved label does not fetch history or locate by text.",
+	"bookmarks.unlisted": "This source/conversation is not in the current list. The local reference is kept; no replacement conversation will be created.",
+	"bookmarks.filter": "Filter saved labels or source/session IDs",
+	"bookmarks.libraryHint": "Local references, newest saved first. Excerpts are labels, not copies of entire messages. Review a reference before opening its conversation.",
+	"bookmarks.libraryEmpty": "No saved bookmarks match this filter.",
+	"bookmarks.notListed": "Conversation not listed",
+	"bookmarks.review": "Review",
+	"bookmarks.reviewLabel": "Review bookmark %s · message %s",
+	"bookmarks.removeHint": "Remove only this local bookmark? The original message, drafts and queues will not change.",
+	"bookmarks.confirmRemove": "Remove bookmark",
+
 	"palette.stopped": "Search stopped",
 	"palette.stoppedHint": "Results already received are kept. Unfinished or failed sources may have more matches. Retry searches this scope again.",
 	"palette.progress": "Searching… %d / %d sources finished",
@@ -618,6 +632,20 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"bookmarks.all": "全部本地书签",
+	"bookmarks.allCount": "已存书签 · %d",
+	"bookmarks.conversation": "此会话全部书签",
+	"bookmarks.openHint": "先打开这个确切会话读取历史，再点击前往。查看保存的摘要不会读取历史，也不按文本猜位置。",
+	"bookmarks.unlisted": "当前列表里没有这个来源/会话。本地引用仍保留，不会创建替代会话。",
+	"bookmarks.filter": "筛选摘要或来源/会话 ID",
+	"bookmarks.libraryHint": "本机引用按保存时间倒序排列。摘要只是标签，不是消息全文；先查看引用，再打开原会话。",
+	"bookmarks.libraryEmpty": "没有符合筛选条件的已存书签。",
+	"bookmarks.notListed": "会话未列出",
+	"bookmarks.review": "查看",
+	"bookmarks.reviewLabel": "查看书签 %s · 消息 %s",
+	"bookmarks.removeHint": "只移除此条本地书签？原消息、草稿和队列不会改变。",
+	"bookmarks.confirmRemove": "移除书签",
+
 	"palette.stopped": "已停止搜索",
 	"palette.stoppedHint": "已保留收到的结果，未完成或失败的来源可能还有匹配项。重试会重新搜索此范围。",
 	"palette.progress": "搜索中… %d / %d 个来源已完成",

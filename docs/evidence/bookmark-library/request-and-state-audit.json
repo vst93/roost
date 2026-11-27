@@ -1,0 +1,18 @@
+{
+  "H": {
+    "GET /api/sessions": 59,
+    "POST /api/auth/ws-ticket": 2,
+    "GET /api/sessions/h-two/messages": 5,
+    "GET /api/ws": 2,
+    "GET /api/sessions/h-one/messages": 28
+  },
+  "J": {
+    "GET /api/sessions": 59,
+    "POST /api/auth/ws-ticket": 2,
+    "GET /api/ws": 2,
+    "GET /api/sessions/h-one/messages": 14
+  },
+  "writes": 0,
+  "body_searches": 0,
+  "local_state": "H drafts and uncertain queue unchanged; J draft contains exactly the explicitly edited UNSAVED J BLOCKED; 21 bookmarks remain after one confirmed removed/old deletion"
+}

@@ -1,0 +1,44 @@
+=== RUN   TestBookmarksIsolationRestartAndRemoval
+--- PASS: TestBookmarksIsolationRestartAndRemoval (0.00s)
+=== RUN   TestBookmarksFailedWriteAndCorruptionPreserved
+--- PASS: TestBookmarksFailedWriteAndCorruptionPreserved (0.00s)
+=== RUN   TestBookmarksAllSnapshotIncludesUnavailable
+--- PASS: TestBookmarksAllSnapshotIncludesUnavailable (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/store	0.003s
+=== RUN   TestDraftsAreKeptPerSource
+--- PASS: TestDraftsAreKeptPerSource (0.01s)
+=== RUN   TestBookmarkLibraryInventoryFilterAndNoReads
+--- PASS: TestBookmarkLibraryInventoryFilterAndNoReads (0.00s)
+=== RUN   TestBookmarkLibraryOpenProtectsDraftAndRequiresNewGo
+--- PASS: TestBookmarkLibraryOpenProtectsDraftAndRequiresNewGo (0.00s)
+=== RUN   TestBookmarkLibraryRemovalFailureAndClosedOwner
+--- PASS: TestBookmarkLibraryRemovalFailureAndClosedOwner (0.00s)
+=== RUN   TestBookmarkLibraryUnreadableNotEmpty
+--- PASS: TestBookmarkLibraryUnreadableNotEmpty (0.06s)
+=== RUN   TestBookmarkRequiresRealLoadedUniqueMessageID
+--- PASS: TestBookmarkRequiresRealLoadedUniqueMessageID (0.00s)
+=== RUN   TestBookmarkNavigationIsolationAndNoDeferredJump
+--- PASS: TestBookmarkNavigationIsolationAndNoDeferredJump (0.00s)
+=== RUN   TestComposerSubmitChords
+--- PASS: TestComposerSubmitChords (0.00s)
+=== RUN   TestComposerFailedSaveKeepsTargetAndDraft
+--- PASS: TestComposerFailedSaveKeepsTargetAndDraft (0.00s)
+=== RUN   TestComposerQueuesExactTextAndProtectsDraft
+--- PASS: TestComposerQueuesExactTextAndProtectsDraft (0.00s)
+=== RUN   TestComposerReadOnlyHasNoSendAction
+--- PASS: TestComposerReadOnlyHasNoSendAction (0.01s)
+=== RUN   TestDraftListIncludesUnavailableAndCurrentMemory
+--- PASS: TestDraftListIncludesUnavailableAndCurrentMemory (0.00s)
+=== RUN   TestDraftRemovalFailureStaleAndQueueIsolation
+--- PASS: TestDraftRemovalFailureStaleAndQueueIsolation (0.00s)
+=== RUN   TestDraftOpenNeverCreatesOrSendsAndProtectsUnsaved
+--- PASS: TestDraftOpenNeverCreatesOrSendsAndProtectsUnsaved (0.00s)
+=== RUN   TestConversationTrailBranchIdentityAndLimit
+--- PASS: TestConversationTrailBranchIdentityAndLimit (0.00s)
+=== RUN   TestConversationNavigationDraftFailureAndNoSend
+--- PASS: TestConversationNavigationDraftFailureAndNoSend (0.00s)
+=== RUN   TestConversationNavigationUnavailableModalAndLateIntent
+--- PASS: TestConversationNavigationUnavailableModalAndLateIntent (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/app	0.094s

@@ -1,0 +1,119 @@
+@e87 [dialog] "Local reading bookmarks" bounds=330,100,580x620 id=17147749161276578543
+  @e88 [text] "Saved bookmarks · 22" bounds=347,123.5,474x19 id=9698739098728853814
+  @e89 [button] "Done" actions=press,focus bounds=829,117,64x32 id=2577946336831123291
+  @e90 [textField] "Filter saved labels or source/session IDs" placeholder="Filter saved labels or source/session IDs" key=saved-bookmark-filter focused selection=0,0 actions=focus,setValue bounds=347,159,546x32 id=2465669321085985626
+  @e91 [text] "Local references, newest saved first. Excerpts are labels, not copies of entire messages. Review a reference before opening its conversation." bounds=347,201,546x28 id=9114424802704503400
+  @e92 [scroll] key=saved-bookmark-list bounds=347,239,546x464 id=5813063773366972983
+    @e93 [text] "missing" actions=scrollIntoView bounds=347,247,546x17 id=17382587669605420700
+    @e94 [text] "H / missing · Same name" actions=scrollIntoView bounds=347,269,546x14 id=10057482927644284706
+    @e95 [text] "Message · 4" actions=scrollIntoView bounds=347,288,546x14 id=8508350764023311424
+    @e96 [text] "identical saved label, not authoritative body" actions=scrollIntoView bounds=347,307,546x15 id=8064000141553100655
+    @e97 [text] "Conversation not listed" actions=scrollIntoView bounds=347,336,462x14 id=4510507569616005170
+    @e98 [button] "Review bookmark H / missing · message 4" actions=press,focus,scrollIntoView bounds=817,327,76x32 id=8172410062556039847
+    @e99 [text] "old" actions=scrollIntoView bounds=347,386,546x17 id=17577312263461501590
+    @e100 [text] "removed / old · removed" actions=scrollIntoView bounds=347,408,546x14 id=15831571532378928603
+    @e101 [text] "Message · 4" actions=scrollIntoView bounds=347,427,546x14 id=15503159719599623028
+    @e102 [text] "identical saved label, not authoritative body" actions=scrollIntoView bounds=347,446,546x15 id=5315001727595102283
+    @e103 [text] "Conversation not listed" actions=scrollIntoView bounds=347,475,462x14 id=14226285875701013822
+    @e104 [button] "Review bookmark removed / old · message 4" actions=press,focus,scrollIntoView bounds=817,466,76x32 id=3557008204236701974
+    @e105 [text] "h-one" actions=scrollIntoView bounds=347,525,546x17 id=2175528604886468520
+    @e106 [text] "D / h-one · Same name" actions=scrollIntoView bounds=347,547,546x14 id=14857094625278596352
+    @e107 [text] "Message · 4" actions=scrollIntoView bounds=347,566,546x14 id=11141915940955326965
+    @e108 [text] "identical saved label, not authoritative body" actions=scrollIntoView bounds=347,585,546x15 id=1240000037140736574
+    @e109 [text] "Conversation not listed" actions=scrollIntoView bounds=347,614,462x14 id=12796460444076829157
+    @e110 [button] "Review bookmark D / h-one · message 4" actions=press,focus,scrollIntoView bounds=817,605,76x32 id=14008681449968707008
+    @e111 [text] "Needle research" actions=scrollIntoView bounds=347,664,546x17 id=17153220930137105089
+    @e112 [text] "J / h-one · Same name" actions=scrollIntoView bounds=347,686,546x14 id=11580109629080235424
+    @e113 [text] "Message · 4" offscreen actions=scrollIntoView bounds=347,705,546x14 id=7717357029321202169
+    @e114 [text] "identical saved label, not authoritative body" offscreen actions=scrollIntoView bounds=347,724,546x15 id=1070224745935198599
+    @e115 [button] "Review bookmark J / h-one · message 4" offscreen actions=press,focus,scrollIntoView bounds=817,744,76x32 id=1587035714670890283
+    @e116 [text] "Needle research" offscreen actions=scrollIntoView bounds=347,803,546x17 id=2525030651029326507
+    @e117 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=347,825,546x14 id=2361992870189831844
+    @e118 [text] "Message · 18" offscreen actions=scrollIntoView bounds=347,844,546x14 id=17358605295404857606
+    @e119 [text] "H saved label for message 18" offscreen actions=scrollIntoView bounds=347,863,546x15 id=1265156335537880810
+    @e120 [button] "Review bookmark H / h-one · message 18" offscreen actions=press,focus,scrollIntoView bounds=817,883,76x32 id=8532281940941759638
+    @e121 [text] "Needle research" offscreen actions=scrollIntoView bounds=347,942,546x17 id=4670118373962992253
+    @e122 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=347,964,546x14 id=3512087703389558108
+    @e123 [text] "Message · 17" offscreen actions=scrollIntoView bounds=347,983,546x14 id=10525165311403625096
+    @e124 [text] "H saved label for message 17" offscreen actions=scrollIntoView bounds=347,1002,546x15 id=16003528953201583701
+    @e125 [button] "Review bookmark H / h-one · message 17" offscreen actions=press,focus,scrollIntoView bounds=817,1022,76x32 id=6945330359503896205
+    @e126 [text] "Needle research" offscreen actions=scrollIntoView bounds=347,1081,546x17 id=14510892218109746232
+    @e127 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=347,1103,546x14 id=18136158863976750665
+    @e128 [text] "Message · 16" offscreen actions=scrollIntoView bounds=347,1122,546x14 id=10888581803132802299
+    @e129 [text] "H saved label for message 16" offscreen actions=scrollIntoView bounds=347,1141,546x15 id=113508166064126822
+    @e130 [button] "Review bookmark H / h-one · message 16" offscreen actions=press,focus,scrollIntoView bounds=817,1161,76x32 id=12008681666478808455
+    @e131 [text] "Needle research" offscreen actions=scrollIntoView bounds=347,1220,546x17 id=12124730961122684003
+    @e132 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=347,1242,546x14 id=8089631708574044172
+    @e133 [text] "Message · 15" offscreen actions=scrollIntoView bounds=347,1261,546x14 id=5508814367485659840
+    @e134 [text] "H saved label for message 15" offscreen actions=scrollIntoView bounds=347,1280,546x15 id=8160987529917059597
+    @e135 [button] "Review bookmark H / h-one · message 15" offscreen actions=press,focus,scrollIntoView bounds=817,1300,76x32 id=1835463647474731152
+    @e136 [text] "Needle research" offscreen actions=scrollIntoView bounds=347,1359,546x17 id=16557300508568124454
+    @e137 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=347,1381,546x14 id=16976287669712164890
+    @e138 [text] "Message · 14" offscreen actions=scrollIntoView bounds=347,1400,546x14 id=3025294343680004565
+    @e139 [text] "H saved label for message 14" offscreen actions=scrollIntoView bounds=347,1419,546x15 id=14786719630394554636
+    @e140 [button] "Review bookmark H / h-one · message 14" offscreen actions=press,focus,scrollIntoView bounds=817,1439,76x32 id=8980414787950884158
+    @e141 [text] "Needle research" offscreen actions=scrollIntoView bounds=347,1498,546x17 id=10097674646384900708
+    @e142 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=347,1520,546x14 id=4784128912649404949
+    @e143 [text] "Message · 13" offscreen actions=scrollIntoView bounds=347,1539,546x14 id=7373579136429699478
+    @e144 [text] "H saved label for message 13" offscreen actions=scrollIntoView bounds=347,1558,546x15 id=18384007725043251044
+    @e145 [button] "Review bookmark H / h-one · message 13" offscreen actions=press,focus,scrollIntoView bounds=817,1578,76x32 id=18174595210229106849
+    @e146 [text] "Needle research" offscreen actions=scrollIntoView bounds=347,1637,546x17 id=4641362341348370424
+    @e147 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=347,1659,546x14 id=9256094837929289908
+    @e148 [text] "Message · 12" offscreen actions=scrollIntoView bounds=347,1678,546x14 id=17837724169847888176
+    @e149 [text] "H saved label for message 12" offscreen actions=scrollIntoView bounds=347,1697,546x15 id=744778611610194689
+    @e150 [button] "Review bookmark H / h-one · message 12" offscreen actions=press,focus,scrollIntoView bounds=817,1717,76x32 id=8634053764641249713
+    @e151 [text] "Needle research" offscreen actions=scrollIntoView bounds=347,1776,546x17 id=17936126958399923756
+    @e152 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=347,1798,546x14 id=15824241667796060443
+    @e153 [text] "Message · 11" offscreen actions=scrollIntoView bounds=347,1817,546x14 id=5968056331778338361
+    @e154 [text] "H saved label for message 11" offscreen actions=scrollIntoView bounds=347,1836,546x15 id=1475525267217568325
+    @e155 [button] "Review bookmark H / h-one · message 11" offscreen actions=press,focus,scrollIntoView bounds=817,1856,76x32 id=3157160412478516154
+    @e156 [text] "Needle research" offscreen actions=scrollIntoView bounds=347,1915,546x17 id=13018582513096028910
+    @e157 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=347,1937,546x14 id=6843113098413165689
+    @e158 [text] "Message · 10" offscreen actions=scrollIntoView bounds=347,1956,546x14 id=15337247815684910658
+    @e159 [text] "H saved label for message 10" offscreen actions=scrollIntoView bounds=347,1975,546x15 id=4822701034177351739
+    @e160 [button] "Review bookmark H / h-one · message 10" offscreen actions=press,focus,scrollIntoView bounds=817,1995,76x32 id=17058301644058536353
+    @e161 [text] "Needle research" offscreen actions=scrollIntoView bounds=347,2054,546x17 id=16955586394249812959
+    @e162 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=347,2076,546x14 id=4050690042993912668
+    @e163 [text] "Message · 9" offscreen actions=scrollIntoView bounds=347,2095,546x14 id=13237846386990801615
+    @e164 [text] "H saved label for message 9" offscreen actions=scrollIntoView bounds=347,2114,546x15 id=18173161670270962000
+    @e165 [button] "Review bookmark H / h-one · message 9" offscreen actions=press,focus,scrollIntoView bounds=817,2134,76x32 id=9919603997142418605
+    @e166 [text] "Needle research" offscreen actions=scrollIntoView bounds=347,2193,546x17 id=12988328995351451962
+    @e167 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=347,2215,546x14 id=15603904970427493041
+    @e168 [text] "Message · 8" offscreen actions=scrollIntoView bounds=347,2234,546x14 id=3517171207526366957
+    @e169 [text] "H saved label for message 8" offscreen actions=scrollIntoView bounds=347,2253,546x15 id=13899694695036223393
+    @e170 [button] "Review bookmark H / h-one · message 8" offscreen actions=press,focus,scrollIntoView bounds=817,2273,76x32 id=14261104642378337362
+    @e171 [text] "Needle research" offscreen actions=scrollIntoView bounds=347,2332,546x17 id=1298180153665930180
+    @e172 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=347,2354,546x14 id=11363411429230824360
+    @e173 [text] "Message · 7" offscreen actions=scrollIntoView bounds=347,2373,546x14 id=8897429206443548945
+    @e174 [text] "H saved label for message 7" offscreen actions=scrollIntoView bounds=347,2392,546x15 id=14601573993876474285
+    @e175 [button] "Review bookmark H / h-one · message 7" offscreen actions=press,focus,scrollIntoView bounds=817,2412,76x32 id=12800669294673250121
+    @e176 [text] "Needle research" offscreen actions=scrollIntoView bounds=347,2471,546x17 id=16093777888046148094
+    @e177 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=347,2493,546x14 id=2897830691096997955
+    @e178 [text] "Message · 6" offscreen actions=scrollIntoView bounds=347,2512,546x14 id=16887130585379047502
+    @e179 [text] "H saved label for message 6" offscreen actions=scrollIntoView bounds=347,2531,546x15 id=9198809553442241151
+    @e180 [button] "Review bookmark H / h-one · message 6" offscreen actions=press,focus,scrollIntoView bounds=817,2551,76x32 id=7786023161991909987
+    @e181 [text] "Needle research" offscreen actions=scrollIntoView bounds=347,2610,546x17 id=1377679738286157450
+    @e182 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=347,2632,546x14 id=13767656129409633280
+    @e183 [text] "Message · 5" offscreen actions=scrollIntoView bounds=347,2651,546x14 id=12171395814392939732
+    @e184 [text] "H saved label for message 5" offscreen actions=scrollIntoView bounds=347,2670,546x15 id=13278881856959800934
+    @e185 [button] "Review bookmark H / h-one · message 5" offscreen actions=press,focus,scrollIntoView bounds=817,2690,76x32 id=10310048238891592879
+    @e186 [text] "Needle research" offscreen actions=scrollIntoView bounds=347,2749,546x17 id=17436587389830036435
+    @e187 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=347,2771,546x14 id=15050541656393139025
+    @e188 [text] "Message · 4" offscreen actions=scrollIntoView bounds=347,2790,546x14 id=221746872663005849
+    @e189 [text] "H saved label for message 4" offscreen actions=scrollIntoView bounds=347,2809,546x15 id=5311524193321846432
+    @e190 [button] "Review bookmark H / h-one · message 4" offscreen actions=press,focus,scrollIntoView bounds=817,2829,76x32 id=15492776126277254197
+    @e191 [text] "Needle research" offscreen actions=scrollIntoView bounds=347,2888,546x17 id=16116379103159547106
+    @e192 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=347,2910,546x14 id=14993495477531546148
+    @e193 [text] "Message · 3" offscreen actions=scrollIntoView bounds=347,2929,546x14 id=16820014176485734239
+    @e194 [text] "H saved label for message 3" offscreen actions=scrollIntoView bounds=347,2948,546x15 id=11464884013118131316
+    @e195 [button] "Review bookmark H / h-one · message 3" offscreen actions=press,focus,scrollIntoView bounds=817,2968,76x32 id=6805179722412787048
+    @e196 [text] "Needle research" offscreen actions=scrollIntoView bounds=347,3027,546x17 id=4084156068580792818
+    @e197 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=347,3049,546x14 id=10364315317789029587
+    @e198 [text] "Message · 2" offscreen actions=scrollIntoView bounds=347,3068,546x14 id=4302488372222097075
+    @e199 [text] "H saved label for message 2" offscreen actions=scrollIntoView bounds=347,3087,546x15 id=14492399302815960478
+    @e200 [button] "Review bookmark H / h-one · message 2" offscreen actions=press,focus,scrollIntoView bounds=817,3107,76x32 id=17528520947948795938
+    @e201 [text] "Needle research" offscreen actions=scrollIntoView bounds=347,3166,546x17 id=2022244293736492873
+    @e202 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=347,3188,546x14 id=14386238919169223117
+    @e203 [text] "Message · 1" offscreen actions=scrollIntoView bounds=347,3207,546x14 id=3232865064917705748
+    @e204 [text] "H saved label for message 1" offscreen actions=scrollIntoView bounds=347,3226,546x15 id=16455503754391355595
+    @e205 [button] "Review bookmark H / h-one · message 1" offscreen actions=press,focus,scrollIntoView bounds=817,3246,76x32 id=7728073583405432363

@@ -1,0 +1,8 @@
+=== RUN   TestBookmarksIsolationRestartAndRemoval
+--- PASS: TestBookmarksIsolationRestartAndRemoval (0.00s)
+=== RUN   TestBookmarksFailedWriteAndCorruptionPreserved
+--- PASS: TestBookmarksFailedWriteAndCorruptionPreserved (0.00s)
+=== RUN   TestBookmarksAllSnapshotIncludesUnavailable
+--- PASS: TestBookmarksAllSnapshotIncludesUnavailable (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/store	1.008s

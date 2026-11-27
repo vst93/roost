@@ -1,0 +1,10 @@
+=== RUN   TestBookmarkLibraryInventoryFilterAndNoReads
+--- PASS: TestBookmarkLibraryInventoryFilterAndNoReads (0.00s)
+=== RUN   TestBookmarkLibraryOpenProtectsDraftAndRequiresNewGo
+--- PASS: TestBookmarkLibraryOpenProtectsDraftAndRequiresNewGo (0.00s)
+=== RUN   TestBookmarkLibraryRemovalFailureAndClosedOwner
+--- PASS: TestBookmarkLibraryRemovalFailureAndClosedOwner (0.00s)
+=== RUN   TestBookmarkLibraryUnreadableNotEmpty
+--- PASS: TestBookmarkLibraryUnreadableNotEmpty (0.12s)
+PASS
+ok  	github.com/vst93/roost/internal/app	1.169s

@@ -1,0 +1,113 @@
+@e1 [dialog] "本地阅读书签" bounds=16,16,488x428 id=17147749161276578543
+  @e2 [text] "已存书签 · 21" bounds=33,38.5,388x23 id=9698739098728853814
+  @e3 [button] "完成" actions=press,focus bounds=429,33,58x34 id=2577946336831123291
+  @e11 [textField] "筛选摘要或来源/会话 ID" placeholder="筛选摘要或来源/会话 ID" key=saved-bookmark-filter focused selection=0,0 actions=focus,setValue bounds=33,77,454x32 id=13231133156387027975
+  @e5 [text] "本机引用按保存时间倒序排列。摘要只是标签，不是消息全文；先查看引用，再打开原会话。" bounds=33,119,454x21 id=9114424802704503400
+  @e12 [scroll] key=saved-bookmark-list bounds=33,150,454x277 id=992162385498609978
+    @e13 [text] "missing" actions=scrollIntoView bounds=33,158,454x17 id=9118248869259074623
+    @e14 [text] "H / missing · Same name" actions=scrollIntoView bounds=33,180,454x14 id=14128961119644110944
+    @e15 [text] "消息 · 4" actions=scrollIntoView bounds=33,199,454x17 id=4745942315980828562
+    @e16 [text] "identical saved label, not authoritative body" actions=scrollIntoView bounds=33,221,454x15 id=15348323539181871766
+    @e17 [text] "会话未列出" actions=scrollIntoView bounds=33,249.5,388x17 id=9819466444005773012
+    @e18 [button] "查看书签 H / missing · 消息 4" actions=press,focus,scrollIntoView bounds=429,241,58x34 id=280498896835418564
+    @e19 [text] "h-one" actions=scrollIntoView bounds=33,302,454x17 id=13108125395402245016
+    @e20 [text] "D / h-one · Same name" actions=scrollIntoView bounds=33,324,454x14 id=830590110381047964
+    @e21 [text] "消息 · 4" actions=scrollIntoView bounds=33,343,454x17 id=25431156845269215
+    @e22 [text] "这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。这是保存时的摘要标签，不是消息全文。" actions=scrollIntoView bounds=33,365,454x44 id=3828939590375088587
+    @e23 [text] "会话未列出" actions=scrollIntoView bounds=33,422.5,388x17 id=12942403118186345259
+    @e24 [button] "查看书签 D / h-one · 消息 4" actions=press,focus,scrollIntoView bounds=429,414,58x34 id=10058711366550720862
+    @e25 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,475,454x17 id=4668190066910271300
+    @e26 [text] "J / h-one · Same name" offscreen actions=scrollIntoView bounds=33,497,454x14 id=6618671348357103719
+    @e27 [text] "消息 · 4" offscreen actions=scrollIntoView bounds=33,516,454x17 id=4862106260715087500
+    @e28 [text] "identical saved label, not authoritative body" offscreen actions=scrollIntoView bounds=33,538,454x15 id=3636487792001184516
+    @e29 [button] "查看书签 J / h-one · 消息 4" offscreen actions=press,focus,scrollIntoView bounds=429,558,58x34 id=2138300378658408546
+    @e30 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,619,454x17 id=1502907731783457090
+    @e31 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=33,641,454x14 id=13433452889886303470
+    @e32 [text] "消息 · 18" offscreen actions=scrollIntoView bounds=33,660,454x17 id=7182033181079147795
+    @e33 [text] "H saved label for message 18" offscreen actions=scrollIntoView bounds=33,682,454x15 id=3560145726201783364
+    @e34 [button] "查看书签 H / h-one · 消息 18" offscreen actions=press,focus,scrollIntoView bounds=429,702,58x34 id=10000325771728558453
+    @e35 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,763,454x17 id=5502395453776199597
+    @e36 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=33,785,454x14 id=2201976024251841800
+    @e37 [text] "消息 · 17" offscreen actions=scrollIntoView bounds=33,804,454x17 id=3281844173303855338
+    @e38 [text] "H saved label for message 17" offscreen actions=scrollIntoView bounds=33,826,454x15 id=8051758711175335939
+    @e39 [button] "查看书签 H / h-one · 消息 17" offscreen actions=press,focus,scrollIntoView bounds=429,846,58x34 id=4338226053526649403
+    @e40 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,907,454x17 id=14145348735712697572
+    @e41 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=33,929,454x14 id=6496998525169640946
+    @e42 [text] "消息 · 16" offscreen actions=scrollIntoView bounds=33,948,454x17 id=15209708621582308924
+    @e43 [text] "H saved label for message 16" offscreen actions=scrollIntoView bounds=33,970,454x15 id=2811187779084197394
+    @e44 [button] "查看书签 H / h-one · 消息 16" offscreen actions=press,focus,scrollIntoView bounds=429,990,58x34 id=262971961118197288
+    @e45 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,1051,454x17 id=10375710226248486298
+    @e46 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=33,1073,454x14 id=11476800400263892443
+    @e47 [text] "消息 · 15" offscreen actions=scrollIntoView bounds=33,1092,454x17 id=11176720713748496796
+    @e48 [text] "H saved label for message 15" offscreen actions=scrollIntoView bounds=33,1114,454x15 id=1585191782777688707
+    @e49 [button] "查看书签 H / h-one · 消息 15" offscreen actions=press,focus,scrollIntoView bounds=429,1134,58x34 id=6211523049055984813
+    @e50 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,1195,454x17 id=11654076918297002622
+    @e51 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=33,1217,454x14 id=17375029788931594657
+    @e52 [text] "消息 · 14" offscreen actions=scrollIntoView bounds=33,1236,454x17 id=8791491315917760628
+    @e53 [text] "H saved label for message 14" offscreen actions=scrollIntoView bounds=33,1258,454x15 id=2328438707884643079
+    @e54 [button] "查看书签 H / h-one · 消息 14" offscreen actions=press,focus,scrollIntoView bounds=429,1278,58x34 id=6134281619866151512
+    @e55 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,1339,454x17 id=15728320784836704734
+    @e56 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=33,1361,454x14 id=5062479197410996067
+    @e57 [text] "消息 · 13" offscreen actions=scrollIntoView bounds=33,1380,454x17 id=9557983874283423980
+    @e58 [text] "H saved label for message 13" offscreen actions=scrollIntoView bounds=33,1402,454x15 id=17956792130866506519
+    @e59 [button] "查看书签 H / h-one · 消息 13" offscreen actions=press,focus,scrollIntoView bounds=429,1422,58x34 id=3661111912869051045
+    @e60 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,1483,454x17 id=79530826644498184
+    @e61 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=33,1505,454x14 id=10796725669276353231
+    @e62 [text] "消息 · 12" offscreen actions=scrollIntoView bounds=33,1524,454x17 id=3787134343152205643
+    @e63 [text] "H saved label for message 12" offscreen actions=scrollIntoView bounds=33,1546,454x15 id=5606634665006073320
+    @e64 [button] "查看书签 H / h-one · 消息 12" offscreen actions=press,focus,scrollIntoView bounds=429,1566,58x34 id=11803442622785544952
+    @e65 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,1627,454x17 id=11406929750456944029
+    @e66 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=33,1649,454x14 id=4042036676386586359
+    @e67 [text] "消息 · 11" offscreen actions=scrollIntoView bounds=33,1668,454x17 id=2212323412482107113
+    @e68 [text] "H saved label for message 11" offscreen actions=scrollIntoView bounds=33,1690,454x15 id=13853196937696548973
+    @e69 [button] "查看书签 H / h-one · 消息 11" offscreen actions=press,focus,scrollIntoView bounds=429,1710,58x34 id=3359694473912128858
+    @e70 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,1771,454x17 id=16435662815903007984
+    @e71 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=33,1793,454x14 id=9748535244611389238
+    @e72 [text] "消息 · 10" offscreen actions=scrollIntoView bounds=33,1812,454x17 id=6513728236241314414
+    @e73 [text] "H saved label for message 10" offscreen actions=scrollIntoView bounds=33,1834,454x15 id=13698477800560187247
+    @e74 [button] "查看书签 H / h-one · 消息 10" offscreen actions=press,focus,scrollIntoView bounds=429,1854,58x34 id=4659545841359664492
+    @e75 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,1915,454x17 id=13986350416731672671
+    @e76 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=33,1937,454x14 id=14536633725696940343
+    @e77 [text] "消息 · 9" offscreen actions=scrollIntoView bounds=33,1956,454x17 id=5033269965909866696
+    @e78 [text] "H saved label for message 9" offscreen actions=scrollIntoView bounds=33,1978,454x15 id=2652310479853789774
+    @e79 [button] "查看书签 H / h-one · 消息 9" offscreen actions=press,focus,scrollIntoView bounds=429,1998,58x34 id=13780835963911791580
+    @e80 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,2059,454x17 id=14060136566443970846
+    @e81 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=33,2081,454x14 id=18225777835851505938
+    @e82 [text] "消息 · 8" offscreen actions=scrollIntoView bounds=33,2100,454x17 id=155286305193446139
+    @e83 [text] "H saved label for message 8" offscreen actions=scrollIntoView bounds=33,2122,454x15 id=11143466273265598115
+    @e84 [button] "查看书签 H / h-one · 消息 8" offscreen actions=press,focus,scrollIntoView bounds=429,2142,58x34 id=12390366771614869179
+    @e85 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,2203,454x17 id=9005208848825497964
+    @e86 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=33,2225,454x14 id=3099949401823029017
+    @e87 [text] "消息 · 7" offscreen actions=scrollIntoView bounds=33,2244,454x17 id=15953024884375650409
+    @e88 [text] "H saved label for message 7" offscreen actions=scrollIntoView bounds=33,2266,454x15 id=13493796547274729520
+    @e89 [button] "查看书签 H / h-one · 消息 7" offscreen actions=press,focus,scrollIntoView bounds=429,2286,58x34 id=4178734141498461407
+    @e90 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,2347,454x17 id=18195497344521562357
+    @e91 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=33,2369,454x14 id=16282440699870563451
+    @e92 [text] "消息 · 6" offscreen actions=scrollIntoView bounds=33,2388,454x17 id=3998844194605403280
+    @e93 [text] "H saved label for message 6" offscreen actions=scrollIntoView bounds=33,2410,454x15 id=655506749124463903
+    @e94 [button] "查看书签 H / h-one · 消息 6" offscreen actions=press,focus,scrollIntoView bounds=429,2430,58x34 id=7882293373302159942
+    @e95 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,2491,454x17 id=9103432607697066866
+    @e96 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=33,2513,454x14 id=12604144782558919438
+    @e97 [text] "消息 · 5" offscreen actions=scrollIntoView bounds=33,2532,454x17 id=11935360791571172627
+    @e98 [text] "H saved label for message 5" offscreen actions=scrollIntoView bounds=33,2554,454x15 id=1890607343594056825
+    @e99 [button] "查看书签 H / h-one · 消息 5" offscreen actions=press,focus,scrollIntoView bounds=429,2574,58x34 id=16928159451976065511
+    @e100 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,2635,454x17 id=9885387132871928724
+    @e101 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=33,2657,454x14 id=15457620845790496329
+    @e102 [text] "消息 · 4" offscreen actions=scrollIntoView bounds=33,2676,454x17 id=8089149036807360888
+    @e103 [text] "H saved label for message 4" offscreen actions=scrollIntoView bounds=33,2698,454x15 id=3492853931366627436
+    @e104 [button] "查看书签 H / h-one · 消息 4" offscreen actions=press,focus,scrollIntoView bounds=429,2718,58x34 id=4787631732333692380
+    @e105 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,2779,454x17 id=17350582901116302780
+    @e106 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=33,2801,454x14 id=6670274677583650907
+    @e107 [text] "消息 · 3" offscreen actions=scrollIntoView bounds=33,2820,454x17 id=5997944468652247167
+    @e108 [text] "H saved label for message 3" offscreen actions=scrollIntoView bounds=33,2842,454x15 id=16464106949381797952
+    @e109 [button] "查看书签 H / h-one · 消息 3" offscreen actions=press,focus,scrollIntoView bounds=429,2862,58x34 id=7620616176360538995
+    @e110 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,2923,454x17 id=12820218291747798679
+    @e111 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=33,2945,454x14 id=1062636623257231021
+    @e112 [text] "消息 · 2" offscreen actions=scrollIntoView bounds=33,2964,454x17 id=3278479387841101934
+    @e113 [text] "H saved label for message 2" offscreen actions=scrollIntoView bounds=33,2986,454x15 id=1227610933811587906
+    @e114 [button] "查看书签 H / h-one · 消息 2" offscreen actions=press,focus,scrollIntoView bounds=429,3006,58x34 id=2901465920422189924
+    @e115 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,3067,454x17 id=971594239636944344
+    @e116 [text] "H / h-one · Same name" offscreen actions=scrollIntoView bounds=33,3089,454x14 id=13232219004774917816
+    @e117 [text] "消息 · 1" offscreen actions=scrollIntoView bounds=33,3108,454x17 id=4572590437551815387
+    @e118 [text] "H saved label for message 1" offscreen actions=scrollIntoView bounds=33,3130,454x15 id=6161532020414764285
+    @e119 [button] "查看书签 H / h-one · 消息 1" offscreen actions=press,focus,scrollIntoView bounds=429,3150,58x34 id=5031857468716524552

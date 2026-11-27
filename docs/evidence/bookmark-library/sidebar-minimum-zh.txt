@@ -1,0 +1,27 @@
+@e1021 [text] "roost" bounds=12,59,36x18 id=15372440042817115906
+@e1022 [button] "上一个访问的会话" actions=press,focus bounds=446,52,30x32 id=11487443077946420200
+@e1023 [button] "下一个访问的会话" disabled bounds=478,52,30x32 id=3654991894358530946
+@e980 [button] "搜索" actions=press,focus bounds=12,96,394x34 id=16074429218683534157
+@e981 [button] "本地草稿" actions=press,focus bounds=412,96,58x34 id=7203145708642031183
+@e1024 [button] "新会话" actions=press,focus bounds=476,97,32x32 id=12302374968474198452
+@e1025 [popUpButton] "按来源筛选" actions=press,focus bounds=12,138,496x29 id=5756009160033177816
+@e1026 [popUpButton] "筛选本地分组" actions=press,focus bounds=12,175,438x29 id=11209623687308547704
+@e1027 [button] "管理本地分组" actions=press,focus bounds=456,174,52x31 id=2509043215329083087
+@e1028 [button] "展开或收起附加筛选" actions=press,focus bounds=12,212,496x31 id=5507838104839599554
+@e1029 [button] "打开下一条待处理会话" actions=press,focus bounds=12,250,496x31 id=10541816167212708259
+@e1030 [list] key=session-sidebar item=0/6 bounds=0,289,520x112 id=4603021225266583572
+  @e1031 [listItem] "等你处理" key="0" item=1/6 actions=scrollIntoView bounds=0,289,520x33 id=18149504197472802421
+    @e1032 [button] "等你处理" actions=press,focus,scrollIntoView bounds=0,289,520x33 id=13563692776863677041
+  @e1033 [listItem] "TitleOnly notebook · Same name · H / h-two" key="{H h-two}" item=2/6 actions=scrollIntoView bounds=0,322,520x85 id=11418018901745672683
+    @e1034 [button] "TitleOnly notebook · Same name · H / h-two" actions=press,focus,scrollIntoView bounds=8,325,504x79 id=10456413039797826516
+  @e1035 [listItem] "最近会话" key="2" offscreen item=3/6 actions=scrollIntoView bounds=0,407,520x33 id=3216300135294936853
+    @e1036 [button] "最近会话" offscreen actions=press,focus,scrollIntoView bounds=0,407,520x33 id=12848109561388522413
+  @e1037 [listItem] "TitleOnly notebook · Same name · J / h-two" key="{J h-two}" offscreen item=4/6 actions=scrollIntoView bounds=0,440,520x82 id=3862258223188330471
+    @e1038 [button] "TitleOnly notebook · Same name · J / h-two" offscreen actions=press,focus,scrollIntoView bounds=8,443,504x76 id=14175974386389560532
+  @e1039 [listItem] "Needle research · Same name · H / h-one" key="{H h-one}" offscreen item=5/6 actions=scrollIntoView bounds=0,522,520x85 id=11211047674284428892
+    @e1040 [button] "Needle research · Same name · H / h-one" offscreen actions=press,focus,scrollIntoView bounds=8,525,504x79 id=198085432078621011
+  @e1041 [listItem] "Needle research · Same name · J / h-one" key="{J h-one}" offscreen item=6/6 actions=scrollIntoView bounds=0,607,520x85 id=9137843637573662168
+    @e1042 [button] "Needle research · Same name · J / h-one" offscreen actions=press,focus,scrollIntoView bounds=8,610,504x79 id=11485169471794003998
+@e1043 [button] "⚙  设置" actions=press,focus bounds=10,418.5,404x31 id=13517066651164684420
+@e1044 [button] "全部本地书签" actions=press,focus bounds=420,418,30x32 id=10920982824450589979
+@e1045 [button] "本地队列" actions=press,focus bounds=456,418,54x32 id=15731443463536944255

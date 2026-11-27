@@ -1,0 +1,15 @@
+@e1 [dialog] "本地阅读书签" bounds=16,16,488x428 id=17147749161276578543
+  @e2 [text] "书签 · 1" bounds=33,38.5,388x23 id=9698739098728853814
+  @e3 [button] "完成" focused actions=press,focus bounds=429,33,58x34 id=2577946336831123291
+  @e352 [button] "全部本地书签" actions=press,focus bounds=33,77,114x34 id=1583757336495180746
+  @e353 [button] "此会话全部书签" actions=press,focus bounds=155,77,128x34 id=6382958455077763666
+  @e5 [text] "Needle research · Same name" bounds=33,121,454x15 id=9114424802704503400
+  @e354 [text] "H / h-one" bounds=33,146,454x14 id=6120519287049593756
+  @e355 [text] "仅保存在本机，按来源和会话隔离。摘要只作标签，定位只核对消息 ID。" bounds=33,170,454x21 id=10586029490985419441
+  @e362 [text] "已加载历史中没有这个消息 ID，或其身份不唯一。请刷新历史后重试，不会用相似文本替代。" bounds=33,201,454x44 id=8252620976055665456
+  @e363 [button] "只刷新历史" actions=press,focus bounds=33,255,454x34 id=352855112746191239
+  @e357 [scroll] key="{{H h-one} 4}" bounds=33,299,454x128 id=18348967119881046460
+    @e358 [text] "消息 · 4" actions=scrollIntoView bounds=33,307,454x17 id=4208995001490068335
+    @e359 [text] "H saved label for message 4" actions=scrollIntoView bounds=33,330,454x15 id=6948288291814820026
+    @e360 [button] "转到书签消息 4" actions=press,focus,scrollIntoView bounds=33,351,86x34 id=9519787058134648612
+    @e361 [button] "移除书签 4" actions=press,focus,scrollIntoView bounds=127,351,86x34 id=13964973079074821546

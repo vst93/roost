@@ -1,0 +1,14 @@
+@e87 [dialog] "Local reading bookmarks" bounds=330,100,580x620 id=17147749161276578543
+  @e88 [text] "Bookmarks · 1" bounds=347,123.5,474x19 id=9698739098728853814
+  @e89 [button] "Done" actions=press,focus bounds=829,117,64x32 id=2577946336831123291
+  @e206 [button] "All local bookmarks" actions=press,focus bounds=347,159,157x32 id=1583757336495180746
+  @e207 [button] "All in this conversation" actions=press,focus bounds=512,159,174x32 id=6382958455077763666
+  @e91 [text] "old · removed" bounds=347,201,546x15 id=9114424802704503400
+  @e208 [text] "removed / old" bounds=347,226,546x14 id=6120519287049593756
+  @e209 [text] "This source/conversation is not in the current list. The local reference is kept; no replacement conversation will be created." bounds=347,250,546x28 id=10586029490985419441
+  @e210 [button] "Open conversation" disabled bounds=347,288,546x32 id=10168734342700325316
+  @e211 [scroll] key="{{removed old} 4}" bounds=347,330,546x373 id=15098112004491096881
+    @e212 [text] "Message · 4" actions=scrollIntoView bounds=347,338,546x14 id=17526617202308436159
+    @e213 [text] "identical saved label, not authoritative body" actions=scrollIntoView bounds=347,358,546x15 id=935776758362115248
+    @e214 [button] "Go to bookmarked message 4" disabled actions=scrollIntoView bounds=347,379,126x32 id=322791048690326922
+    @e215 [button] "Remove bookmark 4" actions=press,focus,scrollIntoView bounds=481,379,148x32 id=4793108201445340823

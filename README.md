@@ -82,6 +82,10 @@ You can open received results while other sources are still searching, or stop a
 keep the partial results. Retry searches the selected scope again; progress counts
 finished sources, not guaranteed coverage of every message.
 
+Saved bookmarks also have a local cross-conversation library (sidebar ☆ or View
+menu). Unavailable-source references remain reviewable. Reviewing a label does
+not fetch history; open its exact conversation, then explicitly Go to its message ID.
+
 ## Getting started
 
 ```sh
@@ -219,3 +223,7 @@ MIT
 
 正文搜索按来源增量显示，同一 client 最多四个并发读取；慢来源未完成时也可先打开已收到的结果。
 “停止搜索”保留部分结果，重试重新搜索当前范围；进度计数包含失败来源，不保证全部历史覆盖。
+
+**全部本地书签**：侧栏底部 ☆、View 菜单或当前书签面板内的“全部”可跨会话筛选已存引用，
+停用/移除来源的记录也保留。查看摘要不请求全文；显式打开原会话后，再点击“转到消息”核对历史 ID。
+没有选中会话时，`Ctrl/Cmd+Shift+B` 直接打开总览。移除引用不改原消息、草稿或队列。

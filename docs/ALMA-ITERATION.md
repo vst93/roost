@@ -560,3 +560,21 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
 - client定向race、app/client相关测试、build/diff通过，EN/ZH各469键；截图已查看，证据`docs/evidence/search-progress/`。
 - 限制：4个不合作慢源仍可占满槽位；新client独立限流，不承诺进程级或服务端取消。正文按完成顺序追加，
   仍为每源60条/总20秒，不增加分页/全文索引或真实服务兼容性保证。
+
+## 持续批次 14：跨会话本地书签总览
+
+- `Bookmarks.All`提供独立副本；新总览包含disabled/removed/未列出目标，不要求先找到原会话。
+  按SavedAt倒序、身份稳定平局排序；本机literal筛选摘要/当前标题/来源名及source/session/event，
+  不调用正文搜索、不把旧摘要当全文或身份。侧栏footer ☆、View菜单及会话书签内“全部”入口，
+  无当前会话时原Ctrl/Cmd+Shift+B直接打开总览，保留原有当前会话快捷路径。
+- 总览查看绑定精确来源/会话/ID与本次面板；只有显式Open才读取原会话，并先保存当前草稿。
+  未列出禁打开，不create/reconnect/同名替代；读取完成仍须新Go，关闭/切换不装迟到跳转。
+  Go沿用Hermes唯一真实ID校验，缺ID但相同摘要仍拒绝。可回当前会话全部书签。
+- 单引用移除明确确认，仅改bookmarks.json；失败保持文件/列表，旧panel/mode/event动作无效。
+  损坏文件显示无法读取，不冒称0条已存；未新增自动恢复覆盖。筛选/查看保草稿与unknown queue。
+- 隔离22条含同ID跨源/禁用/移除/缺失，长列表末项键盘、长中文摘要、保存失败、1.4秒延迟读、
+  关闭后迟到、缺ID刷新、新Go、21条重启与无来源读取、腐坏文件、宽窄EN/ZH均观察；只有GET/WS-ticket。
+  首轮发现Cancel翻译key缺失，已改用已有settings.cancel并重建观察；脚本猜label与测试fixture配置错误已记录。
+- 定向app/store测试、bookmarks store及library app范围race、build/diff通过，EN/ZH各482键；
+  截图已查看，证据`docs/evidence/bookmark-library/`。未新增全文索引、bulk操作、远端协议或跨设备同步，
+  未声明真实runtime/跨平台/超大库性能。下一批继续其他实际使用路径，不以单组完成停止。

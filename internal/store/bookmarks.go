@@ -62,6 +62,13 @@ func OpenBookmarks(dir string) *Bookmarks {
 	return b
 }
 func (b *Bookmarks) Err() error { b.mu.Lock(); defer b.mu.Unlock(); return b.err }
+
+// All returns an independent inventory, including references to unavailable sources.
+func (b *Bookmarks) All() []Bookmark {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.items)
+}
 func (b *Bookmarks) For(k core.SessionKey) []Bookmark {
 	b.mu.Lock()
 	defer b.mu.Unlock()
