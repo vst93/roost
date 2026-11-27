@@ -1,0 +1,145 @@
+package app
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/core"
+)
+
+// Only deliberate submit chords send. Shift/Alt+Enter remain editing keys;
+// Escape is navigation, never an implicit request to interrupt a runtime.
+func composerSubmit(key ui.Key, mods ui.Modifiers) bool {
+	return key == ui.KeyEnter && (mods == 0 || mods == ui.Ctrl || mods == ui.Cmd)
+}
+
+func composerHeight(height float32, expanded bool) (int, int, float32) {
+	if expanded {
+		return 3, 12, min(float32(270), height*.32)
+	}
+	return 1, 4, min(float32(106), height*.18)
+}
+
+// The reply stays anchored below a bounded pending-actions area. Expanding the
+// same editor changes only its height, not its identity, buffer or target.
+func (a *App) composerView(c *ui.Context) {
+	k := a.selected
+	online, caps := a.connected(k), a.capsOf(k)
+	st := a.local.Get(k)
+	asks := a.asksOf(k)
+	_, h := c.Size()
+	ui.Column(c).Padding(10, 18, 12, 18).Gap(6).Children(func() {
+		if len(st.Queue) > 0 || len(asks) > 0 {
+			ui.Scroll(c.Key("composer-pending")).MaxHeight(min(float32(240), h*.24)).FillWidth().Children(func() {
+				ui.Column(c).Gap(8).FillWidth().Children(func() {
+					a.queueStrip(c)
+					for _, ask := range asks {
+						a.askCard(c, ask)
+					}
+				})
+			})
+		}
+		if !online {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, S("composer.offlineDraft")).FontSize(11).TextColor(a.pal.Text2).Grow(1)
+				if conn, ok := a.client.Conn(k.Source); ok && conn.Adapter != nil {
+					if ui.Button(c, S("source.retry")).Disabled(a.sourceRetrying[k.Source]).Clicked() {
+						a.retrySource(k.Source)
+					}
+				}
+				if ui.Button(c, S("header.settings")).Clicked() {
+					a.openSourceSettings(k.Source)
+				}
+			})
+		} else if !caps.Has(core.CapSend) {
+			ui.Text(c, S("composer.readonly")).FontSize(11).TextColor(a.pal.Text2)
+			ui.Text(c, S("composer.readonlyHint")).FontSize(11).TextColor(a.pal.Text3)
+			if a.composer == "" {
+				return
+			}
+		}
+		label, hint := a.composerDelivery(k, st)
+		writable := online && caps.Has(core.CapSend)
+		ui.Column(c).Padding(8, 10).Gap(6).Radius(14).
+			Background(a.pal.Elevated).Border(1, a.pal.Hairline).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				status := S("composer.draft")
+				color := a.pal.Text3
+				unsaved := st.Draft != a.composer
+				if unsaved {
+					status, color = S("composer.unsaved"), a.pal.Blocked
+				} else if a.composer != "" {
+					status = S("composer.saved")
+				}
+				ui.Text(c, status).FontSize(10.5).TextColor(color).Grow(1)
+				if unsaved && ui.Button(c, S("composer.retrySave")).FontSize(11).Clicked() {
+					a.saveDraft()
+				}
+				expand := S("composer.expand")
+				if a.composerExpanded {
+					expand = S("composer.collapse")
+				}
+				if ui.Button(c, expand).FontSize(11).Clicked() {
+					a.composerExpanded = !a.composerExpanded
+					a.composerFocus = true
+				}
+			})
+			lo, hi, maxHeight := composerHeight(h, a.composerExpanded)
+			if h < 600 && (len(st.Queue) > 0 || len(asks) > 0) {
+				maxHeight = min(maxHeight, 90)
+			}
+			// TextArea's theme supplies an 80px minimum. Explicitly clear that minimum
+			// so Lines can actually grow from one line, then scroll at the bound.
+			in := ui.TextArea(c.Key(struct {
+				Name   string
+				Target core.SessionKey
+			}{"composer", k}), &a.composer).
+				Lines(lo, hi).MinHeight(0).MaxHeight(maxHeight).Padding(6, 8).
+				FixedLineHeight(21).FontSize(14).Label(S("composer.label")).Placeholder(S("composer.placeholder"))
+			in.OnChange(a.saveDraft)
+			in.OnTextKey(func(key ui.TextKey) bool {
+				if composerSubmit(key.Key, key.Mods) {
+					if a.selected == k && a.hasSel {
+						a.composer = key.Text()
+						a.send()
+						key.SetText(a.composer)
+					}
+					return true
+				}
+				return false
+			})
+			if a.composerFocus {
+				in.Focus()
+				a.composerFocus = false
+			}
+			if st.Draft != a.composer {
+				ui.Text(c, S("composer.unsavedHint")).FontSize(11).TextColor(a.pal.Blocked)
+			}
+			// Delivery detail lives in the queue/approval panel. Keep only the immediate
+			// action and editing shortcut here, rather than repeat a full warning twice.
+			if writable && len(st.Queue) == 0 && hint != S("composer.hint") {
+				ui.Text(c, hint).FontSize(11).TextColor(a.pal.Text2)
+			}
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				keys := S("composer.newlineKey")
+				if writable {
+					keys = fmt.Sprintf(S("composer.editKeys"), label)
+				}
+				ui.Text(c, keys).FontSize(10.5).TextColor(a.pal.Text3).Grow(1)
+				if writable && caps.Has(core.CapInterrupt) && a.turnRunning() {
+					if ui.Button(c, S("composer.stop")).Clicked() {
+						a.stopTurn()
+					}
+				}
+				// A read-only source exposes no send action. An offline connection keeps
+				// the normal action disabled while the person's local editor stays usable.
+				if caps.Has(core.CapSend) || (!online && !a.sourceOf(k.Source).Kind.ReadOnly()) {
+					if ui.PrimaryButton(c, label).Disabled(!writable || strings.TrimSpace(a.composer) == "").Clicked() {
+						a.send()
+					}
+				}
+			})
+		})
+	})
+}

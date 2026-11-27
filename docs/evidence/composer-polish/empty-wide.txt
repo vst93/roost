@@ -1,0 +1,75 @@
+@e198 [text] "roost" bounds=12,59,36x18 id=13958994436628036897
+@e199 [button] "Search" actions=press,focus bounds=12,96,264x32 id=6888546467351174102
+@e200 [popUpButton] "Filter by source" actions=press,focus bounds=12,136,264x26 id=5667749917509097648
+@e201 [popUpButton] "Filter local groups" actions=press,focus bounds=12,170,189x26 id=9124600512090972982
+@e202 [button] "Manage local groups" actions=press,focus bounds=207,169,69x28 id=1708461274735751743
+@e203 [textField] "Filter sessions" placeholder="Title, project or agent…" selection=0,0 actions=focus,setValue bounds=12,204,264x29 id=17994409540379818334
+@e204 [radioGroup] bounds=12,240,264x28 id=8478353735509990566
+  @e205 [radio] "All" checked segment actions=press,focus bounds=15,243,37x22 id=15281575316360134813
+  @e206 [radio] "Needs you" segment actions=press,focus bounds=54,243,77x22 id=7885201585255940040
+  @e207 [radio] "Working" segment actions=press,focus bounds=133,243,65x22 id=126049545527718331
+  @e208 [radio] "Unread" segment actions=press,focus bounds=200,243,60x22 id=17158477647823160091
+@e209 [checkBox] "Has draft" actions=press,focus bounds=12,275,264x16 id=15247880500300106003
+@e210 [button] "Next session needing attention" actions=press,focus bounds=12,298,264x28 id=10644290930420410495
+@e211 [list] key=session-sidebar item=0/6 bounds=0,334,288x430 id=2638339601120288383
+  @e212 [listItem] "Needs you" key="0" item=1/6 actions=scrollIntoView bounds=0,334,288x30 id=11845396881384856403
+    @e213 [button] "Needs you" actions=press,focus,scrollIntoView bounds=0,334,288x30 id=10371313202539598754
+  @e214 [listItem] "Other Conversation · TUI A · A / p-two" key="{A p-two}" item=2/6 actions=scrollIntoView bounds=0,364,288x79 id=11080776602514157014
+    @e215 [button] "Other Conversation · TUI A · A / p-two" actions=press,focus,scrollIntoView bounds=8,367,272x73 id=11096944329565145867
+  @e216 [listItem] "Recent" key="2" item=3/6 actions=scrollIntoView bounds=0,443,288x30 id=11725294412639971336
+    @e217 [button] "Recent" actions=press,focus,scrollIntoView bounds=0,443,288x30 id=17195559206812865551
+  @e218 [listItem] "Local Search Alpha · TUI A · A / p-one" key="{A p-one}" item=4/6 actions=scrollIntoView bounds=0,473,288x79 id=7851963867208883119
+    @e219 [button] "Local Search Alpha · TUI A · A / p-one" actions=press,focus,scrollIntoView bounds=8,476,272x73 id=15337790775846977632
+  @e220 [listItem] "Other Conversation · TUI B · B / p-two" key="{B p-two}" item=5/6 actions=scrollIntoView bounds=0,552,288x79 id=3946561453579198499
+    @e221 [button] "Other Conversation · TUI B · B / p-two" actions=press,focus,scrollIntoView bounds=8,555,272x73 id=14508322584513420618
+  @e222 [listItem] "Local Search Alpha · TUI B · B / p-one" key="{B p-one}" item=6/6 actions=scrollIntoView bounds=0,631,288x79 id=16656369227563021664
+    @e223 [button] "Local Search Alpha · TUI B · B / p-one" actions=press,focus,scrollIntoView bounds=8,634,272x73 id=10774059517257726338
+@e224 [button] "⚙  Settings" actions=press,focus bounds=10,781,268x29 id=15024667784549210046
+@e225 [text] "Local Search Alpha" bounds=307,8,764x19 id=4793175432418516926
+@e226 [text] "/tmp/roost-composer-s1L6Pd" bounds=307,29,156x14 id=4730448159290813388
+@e227 [button] "Search" actions=press,focus bounds=1082,9.5,34x32 id=11878148860010590742
+@e228 [button] "Original terminal snapshot" actions=press,focus bounds=1117,9.5,34x32 id=11306099985171491060
+@e229 [button] "Manage local groups" actions=press,focus bounds=1152,9.5,34x32 id=5181254475872877911
+@e230 [button] "Refresh" actions=press,focus bounds=1187,9.5,34x32 id=7275220240794343539
+@e231 [list] key=transcript item=0/18 bounds=289,52,951x623 id=15416641977323964948
+  @e253 [listItem] "Message 1: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." key=l1-0 item=1/18 actions=scrollIntoView bounds=307,62.18003845214844,915x23.489999771118164 id=14576854335638175250
+    @e254 [text] "Message 1: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." actions=scrollIntoView bounds=404.5,62.18003845214844,720x23.489999771118164 id=4384891661282785845
+  @e255 [listItem] "Message 2: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." key=l2-0 item=2/18 actions=scrollIntoView bounds=307,85.67003631591797,915x33.48999786376953 id=1986618756549787424
+    @e256 [text] "Message 2: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." actions=scrollIntoView bounds=404.5,95.67003631591797,720x23.489999771118164 id=16664255730082146418
+  @e257 [listItem] "Message 3: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." key=l3-0 item=3/18 actions=scrollIntoView bounds=307,119.1600341796875,915x33.48999786376953 id=7802659186388237946
+    @e258 [text] "Message 3: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." actions=scrollIntoView bounds=404.5,129.1600341796875,720x23.489999771118164 id=2188922168255954047
+  @e259 [listItem] "Message 4: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." key=l4-0 item=4/18 actions=scrollIntoView bounds=307,152.6500244140625,915x33.48999786376953 id=9628130053234271785
+    @e260 [text] "Message 4: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." actions=scrollIntoView bounds=404.5,162.6500244140625,720x23.489999771118164 id=7558825585006314969
+  @e261 [listItem] "Message 5: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." key=l5-0 item=5/18 actions=scrollIntoView bounds=307,186.14002990722656,915x33.48999786376953 id=3869676904825028051
+    @e262 [text] "Message 5: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." actions=scrollIntoView bounds=404.5,196.14002990722656,720x23.489999771118164 id=15079869074526990022
+  @e263 [listItem] "Message 6: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." key=l6-0 item=6/18 actions=scrollIntoView bounds=307,219.63003540039062,915x33.48999786376953 id=11879426150614792578
+    @e264 [text] "Message 6: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." actions=scrollIntoView bounds=404.5,229.63003540039062,720x23.489999771118164 id=17467173964296179137
+  @e265 [listItem] "Message 7: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." key=l7-0 item=7/18 actions=scrollIntoView bounds=307,253.12002563476562,915x33.48999786376953 id=17053746596155131319
+    @e266 [text] "Message 7: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." actions=scrollIntoView bounds=404.5,263.1200256347656,720x23.489999771118164 id=460882523530220378
+  @e267 [listItem] "Message 8: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." key=l8-0 item=8/18 actions=scrollIntoView bounds=307,286.6100158691406,915x33.48999786376953 id=7535407607131737124
+    @e268 [text] "Message 8: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." actions=scrollIntoView bounds=404.5,296.6100158691406,720x23.489999771118164 id=16601021677315340551
+  @e269 [listItem] "Message 9: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." key=l9-0 item=9/18 actions=scrollIntoView bounds=307,320.10003662109375,915x33.48999786376953 id=4054147189912386690
+    @e270 [text] "Message 9: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." actions=scrollIntoView bounds=404.5,330.10003662109375,720x23.489999771118164 id=8368819622119444099
+  @e271 [listItem] "Message 10: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." key=l10-0 item=10/18 actions=scrollIntoView bounds=307,353.59002685546875,915x33.48999786376953 id=3547354507649383785
+    @e272 [text] "Message 10: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." actions=scrollIntoView bounds=404.5,363.59002685546875,720x23.489999771118164 id=1660900919881238756
+  @e273 [listItem] "Message 11: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." key=l11-0 item=11/18 actions=scrollIntoView bounds=307,387.08001708984375,915x33.48999786376953 id=250117133884326132
+    @e274 [text] "Message 11: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." actions=scrollIntoView bounds=404.5,397.08001708984375,720x23.489999771118164 id=13954703825033414062
+  @e275 [listItem] "Message 12: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." key=l12-0 item=12/18 actions=scrollIntoView bounds=307,420.57000732421875,915x33.48999786376953 id=8011563475209680666
+    @e276 [text] "Message 12: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." actions=scrollIntoView bounds=404.5,430.57000732421875,720x23.489999771118164 id=9840063943149801140
+  @e277 [listItem] "Message 13: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." key=l13-0 item=13/18 actions=scrollIntoView bounds=307,454.05999755859375,915x33.48999786376953 id=12647221656264844000
+    @e278 [text] "Message 13: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." actions=scrollIntoView bounds=404.5,464.05999755859375,720x23.489999771118164 id=1675338652434171021
+  @e279 [listItem] "Message 14: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." key=l14-0 item=14/18 actions=scrollIntoView bounds=307,487.5500183105469,915x33.48999786376953 id=2685323935745495519
+    @e280 [text] "Message 14: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." actions=scrollIntoView bounds=404.5,497.5500183105469,720x23.489999771118164 id=15372318535417244422
+  @e281 [listItem] "Message 15: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." key=l15-0 item=15/18 actions=scrollIntoView bounds=307,521.0400390625,915x33.48999786376953 id=10169077648601806502
+    @e282 [text] "Message 15: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." actions=scrollIntoView bounds=404.5,531.0400390625,720x23.489999771118164 id=5892593059324903046
+  @e283 [listItem] "Message 16: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." key=l16-0 item=16/18 actions=scrollIntoView bounds=307,554.530029296875,915x33.48999786376953 id=9215254876396961486
+    @e284 [text] "Message 16: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." actions=scrollIntoView bounds=404.5,564.530029296875,720x23.489999771118164 id=2822393935254177592
+  @e285 [listItem] "Message 17: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." key=l17-0 item=17/18 actions=scrollIntoView bounds=307,588.02001953125,915x33.48999786376953 id=9588770528372022739
+    @e286 [text] "Message 17: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." actions=scrollIntoView bounds=404.5,598.02001953125,720x23.489999771118164 id=7577237657449622476
+  @e287 [listItem] "Message 18: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." key=l18-0 item=18/18 actions=scrollIntoView bounds=307,621.510009765625,915x33.48999786376953 id=1063655808087842433
+    @e288 [text] "Message 18: ISOLATED COMPOSER HISTORY. Use this paragraph for reading-space observation." actions=scrollIntoView bounds=404.5,631.510009765625,720x23.489999771118164 id=14156783921389369251
+@e289 [text] "Current draft" bounds=318,701,783x14 id=4814537761237618608
+@e290 [button] "Expand editor" actions=press,focus bounds=1109,694,102x28 id=10407164058130314828
+@e291 [textField] "Message" placeholder="Reply to the agent…" key="{composer {A p-one}}" multiline selection=0,0 actions=focus,setValue bounds=318,728,893x35 id=5151304533339931211
+@e292 [text] "Enter: Send · Shift+Enter: new line" bounds=318,777,824x14 id=3571174623412380492
+@e293 [button] "Send" disabled bounds=1150,769,61x30 id=14120885545897639447

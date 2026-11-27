@@ -382,10 +382,12 @@ func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
 	if terminalAvailable() {
 		if m.Item(S("terminal.original")).Chosen() {
 			a.open(s.Key())
+			if !a.hasSel || a.selected != s.Key() { return }
 			a.openTerminal()
 		}
 		if m.Item(S("menu.terminalHere")).Chosen() {
 			a.open(s.Key())
+			if !a.hasSel || a.selected != s.Key() { return }
 			a.openTerminalIn(s.Cwd)
 		}
 	}
@@ -1189,90 +1191,6 @@ func (a *App) errorPane(c *ui.Context, err error) {
 				a.openSourceSettings(a.selected.Source)
 			}
 		},
-	})
-}
-
-// composerView is the reply box: the only large control in the window.
-func (a *App) composerView(c *ui.Context) {
-	if !a.connected(a.selected) {
-		ui.Column(c).Padding(12, 18).Gap(6).Children(func() {
-			a.queueStrip(c)
-			ui.Text(c, S("source.retainedHint")).FontSize(11).TextColor(a.pal.Text3).LineHeight(1.5)
-			ui.Row(c).Gap(8).Children(func() {
-				if conn, ok := a.client.Conn(a.selected.Source); ok && conn.Adapter != nil {
-					if ui.Button(c, S("source.retry")).Disabled(a.sourceRetrying[a.selected.Source]).Clicked() {
-						a.retrySource(a.selected.Source)
-					}
-				}
-				if ui.Button(c, S("header.settings")).Clicked() {
-					a.openSourceSettings(a.selected.Source)
-				}
-			})
-		})
-		return
-	}
-	asks := a.asksOf(a.selected)
-	caps := a.capsOf(a.selected)
-	local := a.local.Get(a.selected)
-	label, hint := a.composerDelivery(a.selected, local)
-	if !caps.Has(core.CapSend) {
-		ui.Column(c).Padding(12, 18).Gap(4).Children(func() {
-			a.queueStrip(c)
-			ui.Text(c, S("composer.readonly")).FontSize(11).TextColor(a.pal.Text2)
-			ui.Text(c, S("composer.readonlyHint")).FontSize(11).TextColor(a.pal.Text3).LineHeight(1.5)
-		})
-		return
-	}
-	ui.Column(c).Padding(14, 18, 16, 18).Gap(8).Children(func() {
-		a.queueStrip(c)
-		for _, ask := range asks {
-			a.askCard(c, ask)
-		}
-		box := ui.Column(c).Padding(10, 12, 8, 12).Radius(18).Gap(6).
-			Background(a.pal.Elevated).Border(1, a.pal.Hairline)
-		box.Children(func() {
-			readonly := !caps.Has(core.CapSend)
-			// A text area with Lines grows from one line to four as the person
-			// types; Height is not set here, because that would stop it growing.
-			in := ui.TextArea(c, &a.composer).Lines(1, 4).FontSize(14).MaxHeight(120)
-			// A name for the field itself: a screen reader says "Message"
-			// instead of reading the placeholder as the content, and the
-			// keyboard test can ask where the focus went.
-			in.Label(S("composer.label"))
-			in.Placeholder(view.ComposerHint(caps, len(asks) > 0))
-			in.Disabled(readonly)
-			// Enter sends, Shift+Enter breaks the line: the composer's own
-			// hint promises it, so the key has to do it.
-			in.OnChange(a.saveDraft)
-			in.OnTextKey(func(k ui.TextKey) bool {
-				switch {
-				case k.Key == ui.KeyEnter && k.Mods&ui.Shift != 0:
-					return false
-				case k.Key == ui.KeyEnter:
-					a.composer = k.Text()
-					a.send()
-					k.SetText(a.composer)
-					return true
-				case k.Key == ui.KeyEscape && a.draining[a.selected]:
-					a.stopTurn()
-					return true
-				}
-				return false
-			})
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, hint).FontSize(11).TextColor(a.pal.Text3).Grow(1)
-				if caps.Has(core.CapInterrupt) && a.turnRunning() {
-					if ui.Button(c, S("composer.stop")).Clicked() {
-						a.stopTurn()
-					}
-				}
-				send := ui.PrimaryButton(c, label)
-				send.Disabled(readonly || strings.TrimSpace(a.composer) == "")
-				if send.Clicked() {
-					a.send()
-				}
-			})
-		})
 	})
 }
 

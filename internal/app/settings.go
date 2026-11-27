@@ -479,13 +479,7 @@ func (a *App) reconnect() {
 }
 
 func (a *App) prepareReconnect() bool {
-	if a.hasSel {
-		text := a.composer
-		if err := a.local.Update(a.selected, func(s *store.SessionLocal) { s.Draft = text }); err != nil {
-			a.queueSaveError(err)
-			return false
-		}
-	}
+	if !a.persistDraft() { a.toastErr(S("composer.unsavedHint")); return false }
 	for k, st := range a.local.All() {
 		if len(st.Queue) == 0 || st.QueuePaused { continue }
 		if err := a.local.Update(k, func(s *store.SessionLocal) { s.QueuePaused = true }); err != nil {

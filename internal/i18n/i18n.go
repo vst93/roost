@@ -84,6 +84,19 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"composer.switchBlocked": "Conversation not changed: save or copy your unsaved draft first.",
+	"composer.newlineKey": "Shift+Enter: new line",
+	"queue.takeItem": "Take queued message %d back to draft",
+	"composer.draft": "Current draft",
+	"composer.saved": "Draft saved locally",
+	"composer.unsaved": "Draft not saved",
+	"composer.unsavedHint": "Local save failed. Keep this window open, copy your draft or retry saving before switching conversations.",
+	"composer.retrySave": "Retry save",
+	"composer.expand": "Expand editor",
+	"composer.collapse": "Compact editor",
+	"composer.offlineDraft": "Offline · You can edit your local draft. Sending is disabled.",
+	"composer.editKeys": "Enter: %s · Shift+Enter: new line",
+
 	"groups.moreFilters": "More filters",
 	"groups.lessFilters": "Fewer filters",
 	"groups.toggleFilters": "Show or hide additional filters",
@@ -506,6 +519,19 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"composer.switchBlocked": "尚未切换会话：请先保存或复制未存草稿。",
+	"composer.newlineKey": "Shift+Enter 换行",
+	"queue.takeItem": "取回第 %d 条队列消息到草稿",
+	"composer.draft": "当前草稿",
+	"composer.saved": "草稿已存本机",
+	"composer.unsaved": "草稿尚未保存",
+	"composer.unsavedHint": "本机保存失败。请勿关闭窗口；切换会话前请复制草稿或重试保存。",
+	"composer.retrySave": "重试保存",
+	"composer.expand": "展开编辑",
+	"composer.collapse": "收起编辑",
+	"composer.offlineDraft": "来源离线 · 仍可编辑本地草稿，暂不能发送。",
+	"composer.editKeys": "Enter %s · Shift+Enter 换行",
+
 	"groups.moreFilters": "更多筛选",
 	"groups.lessFilters": "收起筛选",
 	"groups.toggleFilters": "展开或收起附加筛选",

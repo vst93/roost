@@ -1,0 +1,11 @@
+[
+  {
+    "at": 1795806313.6280372,
+    "id": "r28",
+    "method": "agent.prompt",
+    "params": {
+      "target": "p-one",
+      "text": "  SINGLE ISOLATED SEND\n    indentation\n\n"
+    }
+  }
+]

@@ -288,7 +288,7 @@ func (a *App) queueStrip(c *ui.Context) {
 						Label(fmt.Sprintf(S("queue.viewItem"), i+1)).Clicked() {
 						a.queueDetail = &queueDetailState{key: k, index: i, text: text, queue: q, stale: a.draining[k]}
 					}
-					if ui.Button(c, S("queue.take")).FontSize(11).Disabled(draftBusy || a.draining[k]).Clicked() {
+					if ui.Button(c, S("queue.take")).Label(fmt.Sprintf(S("queue.takeItem"), i+1)).FontSize(11).Disabled(draftBusy || a.draining[k]).Clicked() {
 						a.takeQueued(k, i, text)
 					}
 				})

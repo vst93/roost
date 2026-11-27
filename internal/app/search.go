@@ -327,6 +327,7 @@ func (a *App) chooseHit(i int) {
 	}
 	a.termOpen = false // show chat, without terminating an auxiliary shell
 	a.open(h.session)
+	if !a.hasSel || a.selected != h.session { return }
 	a.beginResultFind(h.session, query, h.event)
 }
 

@@ -62,6 +62,8 @@ type App struct {
 
 	// composer is the text being typed.
 	composer string
+	composerExpanded bool
+	composerFocus bool
 
 	// sidebarWidth and listSplit are the layout's remembered sizes.
 	sidebarWidth float32
@@ -276,10 +278,11 @@ func (a *App) open(k core.SessionKey) {
 	if a.hasSel && a.selected == k {
 		return
 	}
+	// Never replace an unsaved in-memory draft with another session's draft.
+	if !a.persistDraft() { a.toastErr(S("composer.switchBlocked")); return }
 	if a.term != nil && a.term.original {
 		a.closeTerminal()
 	}
-	a.saveDraft()
 	a.saveReading()
 	a.selected = k
 	a.hasSel = true
@@ -568,8 +571,9 @@ func (a *App) connected(k core.SessionKey) bool {
 // send persists into the same queue used by automatic and manual recovery.
 // There is no separate failed-send retry path that can overwrite a draft.
 func (a *App) send() {
-	text := strings.TrimSpace(a.composer)
-	if text == "" || !a.hasSel || a.queueDetail != nil || a.groupManager != nil {
+	text := a.composer
+	if strings.TrimSpace(text) == "" || !a.hasSel || a.queueDetail != nil || a.groupManager != nil ||
+		a.palette.open || a.newChat.open || a.confirm.open || a.screen != ScreenChat {
 		return
 	}
 	k := a.selected
@@ -724,15 +728,18 @@ func (a *App) restoreReading(k core.SessionKey) {
 }
 
 // saveDraft keeps what is typed for the open session, per source.
-func (a *App) saveDraft() {
-	if !a.hasSel {
-		return
-	}
-	k := a.selected
-	text := a.composer
+func (a *App) saveDraft() { a.persistDraft() }
+
+// persistDraft keeps the editor authoritative on a failed save. Callers that
+// replace its target must stop rather than discard the only copy of the text.
+func (a *App) persistDraft() bool {
+	if !a.hasSel { return true }
+	k, text := a.selected, a.composer
+	if a.local.Get(k).Draft == text { return true }
 	if err := a.local.Update(k, func(s *store.SessionLocal) { s.Draft = text }); err != nil {
-		a.queueSaveError(err)
+		return false
 	}
+	return true
 }
 
 // restoreDraft brings back what was typed for the session being opened, which

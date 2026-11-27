@@ -1,0 +1,63 @@
+@e198 [text] "roost" bounds=12,59,36x18 id=13958994436628036897
+@e199 [button] "Search" actions=press,focus bounds=12,96,264x32 id=6888546467351174102
+@e200 [popUpButton] "Filter by source" actions=press,focus bounds=12,136,264x26 id=5667749917509097648
+@e201 [popUpButton] "Filter local groups" actions=press,focus bounds=12,170,189x26 id=9124600512090972982
+@e202 [button] "Manage local groups" actions=press,focus bounds=207,169,69x28 id=1708461274735751743
+@e203 [textField] "Filter sessions" placeholder="Title, project or agent…" selection=0,0 actions=focus,setValue bounds=12,204,264x29 id=17994409540379818334
+@e204 [radioGroup] bounds=12,240,264x28 id=8478353735509990566
+  @e205 [radio] "All" checked segment actions=press,focus bounds=15,243,37x22 id=15281575316360134813
+  @e206 [radio] "Needs you" segment actions=press,focus bounds=54,243,77x22 id=7885201585255940040
+  @e207 [radio] "Working" segment actions=press,focus bounds=133,243,65x22 id=126049545527718331
+  @e208 [radio] "Unread" segment actions=press,focus bounds=200,243,60x22 id=17158477647823160091
+@e209 [checkBox] "Has draft" actions=press,focus bounds=12,275,264x16 id=15247880500300106003
+@e210 [button] "Next session needing attention" actions=press,focus bounds=12,298,264x28 id=10644290930420410495
+@e211 [list] key=session-sidebar item=0/6 bounds=0,334,288x430 id=2638339601120288383
+  @e212 [listItem] "Needs you" key="0" item=1/6 actions=scrollIntoView bounds=0,334,288x30 id=11845396881384856403
+    @e213 [button] "Needs you" actions=press,focus,scrollIntoView bounds=0,334,288x30 id=10371313202539598754
+  @e214 [listItem] "Other Conversation · TUI A · A / p-two" key="{A p-two}" item=2/6 actions=scrollIntoView bounds=0,364,288x79 id=11080776602514157014
+    @e215 [button] "Other Conversation · TUI A · A / p-two" actions=press,focus,scrollIntoView bounds=8,367,272x73 id=11096944329565145867
+  @e216 [listItem] "Recent" key="2" item=3/6 actions=scrollIntoView bounds=0,443,288x30 id=11725294412639971336
+    @e217 [button] "Recent" actions=press,focus,scrollIntoView bounds=0,443,288x30 id=17195559206812865551
+  @e218 [listItem] "Local Search Alpha · TUI A · A / p-one" key="{A p-one}" item=4/6 actions=scrollIntoView bounds=0,473,288x79 id=7851963867208883119
+    @e219 [button] "Local Search Alpha · TUI A · A / p-one" actions=press,focus,scrollIntoView bounds=8,476,272x73 id=15337790775846977632
+  @e220 [listItem] "Other Conversation · TUI B · B / p-two" key="{B p-two}" item=5/6 actions=scrollIntoView bounds=0,552,288x79 id=3946561453579198499
+    @e221 [button] "Other Conversation · TUI B · B / p-two" actions=press,focus,scrollIntoView bounds=8,555,272x73 id=14508322584513420618
+  @e222 [listItem] "Local Search Alpha · TUI B · B / p-one" key="{B p-one}" item=6/6 actions=scrollIntoView bounds=0,631,288x79 id=16656369227563021664
+    @e223 [button] "Local Search Alpha · TUI B · B / p-one" actions=press,focus,scrollIntoView bounds=8,634,272x73 id=10774059517257726338
+@e224 [button] "⚙  Settings" actions=press,focus bounds=10,781,268x29 id=15024667784549210046
+@e225 [text] "Other Conversation" bounds=307,8,764x19 id=4793175432418516926
+@e226 [text] "/tmp/roost-composer-s1L6Pd" bounds=307,29,156x14 id=4730448159290813388
+@e227 [button] "Search" actions=press,focus bounds=1082,9.5,34x32 id=11878148860010590742
+@e228 [button] "Original terminal snapshot" actions=press,focus bounds=1117,9.5,34x32 id=11306099985171491060
+@e229 [button] "Manage local groups" actions=press,focus bounds=1152,9.5,34x32 id=5181254475872877911
+@e230 [button] "Refresh" actions=press,focus bounds=1187,9.5,34x32 id=7275220240794343539
+@e373 [list] key=transcript item=0/1 bounds=289,52,951x420.20001220703125 id=15416641977323964948
+  @e374 [listItem] "03:04 ISOLATED ORIGINAL SCREEN\nworkspace=w-isolated\nThis is NOT conversation history." key=pane-p-two item=1/1 actions=scrollIntoView bounds=307,72,915x65 id=12424069979727901991
+    @e375 [text] "03:04" actions=scrollIntoView bounds=404.5,72,720x14 id=4286255222375698871
+    @e376 [text] "ISOLATED ORIGINAL SCREEN\nworkspace=w-isolated\nThis is NOT conversation history." actions=scrollIntoView bounds=404.5,92,720x45 id=17387226036906142749
+@e377 [text] "Local save failed. Keep this window open, copy your draft or retry saving before switching conversations." bounds=504.5,373.20001220703125,520x30 id=15701701584514715281
+@e380 [text] "Local save failed. Keep this window open, copy your draft or retry saving before switching conversations." bounds=504.5,427.20001220703125,520x30 id=14371511724731270714
+@e356 [scroll] key=composer-pending bounds=307,482.20001220703125,915x196.79998779296875 id=10593722980811312954
+  @e357 [text] "Waiting to be sent" actions=scrollIntoView bounds=318,498.20001220703125,99x14 id=18121137721761952159
+  @e358 [text] "3" actions=scrollIntoView bounds=423,498.20001220703125,7x14 id=12736781310488552321
+  @e359 [button] "Collapse" actions=press,focus,scrollIntoView bounds=1135,491.20001220703125,76x28 id=8894712084511483172
+  @e360 [text] "Delivery is unconfirmed. Automatic sending is paused; check the runtime before resending." actions=scrollIntoView bounds=318,525.2000122070312,893x14 id=5902739443109116451
+  @e361 [scroll] actions=scrollIntoView bounds=318,545.2000122070312,893x117 id=5317131193680970954
+    @e362 [text] "1" actions=scrollIntoView bounds=318,545.2000122070312,4x14 id=15988011102503808142
+    @e363 [text] "UNCERTAIN ORIGINAL" actions=scrollIntoView bounds=330,545.2000122070312,717x15 id=14903874207447868906
+    @e364 [button] "View queued message 1" actions=press,focus,scrollIntoView bounds=1055,545.2000122070312,56x28 id=10662763059276968171
+    @e365 [button] "Take queued message 1 back to draft" actions=press,focus,scrollIntoView bounds=1119,545.2000122070312,92x28 id=5637369589875703921
+    @e382 [text] "2" actions=scrollIntoView bounds=318,581.2000122070312,6x14 id=17033304066760826826
+    @e383 [text] "HELD SECOND" actions=scrollIntoView bounds=332,581.2000122070312,715x15 id=8261470998524721549
+    @e384 [button] "View queued message 2" actions=press,focus,scrollIntoView bounds=1055,581.2000122070312,56x28 id=16898238615580463665
+    @e385 [button] "Take queued message 2 back to draft" actions=press,focus,scrollIntoView bounds=1119,581.2000122070312,92x28 id=3805792093537810949
+    @e386 [text] "3" actions=scrollIntoView bounds=318,617.2000122070312,6x14 id=14086790619376312077
+    @e387 [text] "  QUEUED MULTILINE\n    preserve indentation\n\n" actions=scrollIntoView bounds=332,617.2000122070312,715x45 id=8734289422971112882
+    @e388 [button] "View queued message 3" actions=press,focus,scrollIntoView bounds=1055,617.2000122070312,56x28 id=5028796690065082545
+    @e389 [button] "Take queued message 3 back to draft" actions=press,focus,scrollIntoView bounds=1119,617.2000122070312,92x28 id=5717662528074406815
+  @e381 [button] "Resume…" actions=press,focus,scrollIntoView bounds=318,668.2000122070312,893x32 id=15929105271192916297
+@e368 [text] "Current draft" bounds=318,701,783x14 id=11453516641377334321
+@e369 [button] "Expand editor" actions=press,focus bounds=1109,694,102x28 id=12818105413013996713
+@e370 [textField] "Message" placeholder="Reply to the agent…" key="{composer {A p-two}}" multiline focused selection=0,0 actions=focus,setValue bounds=318,728,893x35 id=18331680260094907350
+@e371 [text] "Enter: Add to queue · Shift+Enter: new line" bounds=318,777,772x14 id=16136671997852124237
+@e372 [button] "Add to queue" disabled bounds=1098,769,113x30 id=17886243856171575269

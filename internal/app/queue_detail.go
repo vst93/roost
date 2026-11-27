@@ -66,7 +66,7 @@ func (a *App) queueDetailView(c *ui.Context) {
 	w, h := c.Size()
 	ui.Overlay(c, func() {
 		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-			AlignItems(ui.Center).Justify(ui.Center).Background(ui.RGBA(0, 0, 0, 0.55))
+			AlignItems(ui.Center).Justify(ui.Center).Modal().Background(ui.RGBA(0, 0, 0, 0.55))
 		back.Children(func() {
 			ui.Column(c).Width(min(float32(600), w-32)).MaxHeight(h-32).Padding(16).Gap(10).
 				Radius(12).Background(a.pal.Elevated).Border(1, a.pal.Hairline).
