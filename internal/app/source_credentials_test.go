@@ -34,7 +34,7 @@ func (k *testKeys) Delete(key string) error { delete(k.data, key); return nil }
 func TestSourceCredentialRollbackAndPrivacy(t *testing.T) {
 	for _, fail := range []int{0, 1, 2} {
 		k := &testKeys{data: map[string]string{"s/token": "old"}, failAt: fail}
-		rollback, err := writeSourceCredentials(k, "s", []sourceCredential{{"token", "new"}, {"user", "account"}})
+		rollback, err := writeSourceCredentials(k, "s", []sourceCredential{{field: "token", value: "new"}, {field: "user", value: "account"}})
 		if fail == 0 {
 			if err != nil {
 				t.Fatal(err)
@@ -50,8 +50,23 @@ func TestSourceCredentialRollbackAndPrivacy(t *testing.T) {
 		}
 	}
 	k := &testKeys{data: map[string]string{"s/token": "old"}, failAt: 1, failRollback: true}
-	_, err := writeSourceCredentials(k, "s", []sourceCredential{{"token", "new"}})
+	_, err := writeSourceCredentials(k, "s", []sourceCredential{{field: "token", value: "new"}})
 	if err == nil || err.Error() != S("local.credentialsReview") {
 		t.Fatal("rollback failure not explicit", err)
+	}
+}
+
+func TestSourceCredentialExplicitClear(t *testing.T) {
+	k := &testKeys{data: map[string]string{"s/token": "saved", "s/user": "user", "s/pass": "pass"}}
+	_, err := writeSourceCredentials(k, "s", []sourceCredential{{field: "token", value: ""}})
+	if err != nil || k.data["s/token"] != "saved" {
+		t.Fatal("blank unexpectedly cleared", err)
+	}
+	rollback, err := writeSourceCredentials(k, "s", []sourceCredential{{field: "token", remove: true}, {field: "user", remove: true}, {field: "pass", remove: true}})
+	if err != nil || len(k.data) != 0 {
+		t.Fatal("explicit clear failed", err)
+	}
+	if err := rollback(); err != nil || k.data["s/token"] != "saved" || k.data["s/user"] != "user" || k.data["s/pass"] != "pass" {
+		t.Fatal("clear rollback failed", err)
 	}
 }

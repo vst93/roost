@@ -1,0 +1,74 @@
+@e1 [button] "Back to sessions" actions=press,focus bounds=18,55.5,30x32 id=1172611730923874973
+@e2 [text] "Settings" bounds=58,62,59x19 id=13239237182641800790
+@e3 [button] "Done" actions=press,focus bounds=440,56.5,62x30 id=11693098551581493525
+@e4 [button] "Local services" actions=press,focus bounds=12,112,208x32 id=13457676968417395491
+@e5 [button] "Remote sources" actions=press,focus bounds=12,154,208x32 id=4014351184901092584
+@e6 [button] "Advanced local" actions=press,focus bounds=12,196,208x32 id=1411503111799230127
+@e7 [text] "Remote sources" bounds=12,238,208x14 id=12014727524972003966
+@e8 [scroll] key=configured-sources bounds=12,262,208x502 id=11476837692301562467
+  @e39 [button] "Renamed remote R · R" key=R actions=press,focus,scrollIntoView bounds=12,262,208x53 id=3297409686179268627
+  @e134 [button] "Remote work · Q" key=Q actions=press,focus,scrollIntoView bounds=12,321,208x53 id=9889027303167568705
+  @e135 [button] "Remote fixture 01 · extra-01" key=extra-01 actions=press,focus,scrollIntoView bounds=12,380,208x69 id=15994952037375198079
+  @e136 [button] "Remote fixture 02 · extra-02" key=extra-02 actions=press,focus,scrollIntoView bounds=12,455,208x69 id=6274913806179296376
+  @e137 [button] "Remote fixture 03 · extra-03" key=extra-03 actions=press,focus,scrollIntoView bounds=12,530,208x69 id=13783791854631927708
+  @e138 [button] "Remote fixture 04 · extra-04" key=extra-04 actions=press,focus,scrollIntoView bounds=12,605,208x69 id=14821486075828418919
+  @e139 [button] "Remote fixture 05 · extra-05" key=extra-05 actions=press,focus,scrollIntoView bounds=12,680,208x69 id=17373423088072672151
+  @e140 [button] "Remote fixture 06 · extra-06" key=extra-06 actions=press,focus,scrollIntoView bounds=12,755,208x69 id=33330887494760873
+  @e141 [button] "Remote fixture 07 · extra-07" key=extra-07 offscreen actions=press,focus,scrollIntoView bounds=12,830,208x69 id=13192539759541530506
+  @e142 [button] "Remote fixture 08 · extra-08" key=extra-08 offscreen actions=press,focus,scrollIntoView bounds=12,905,208x69 id=4593811386876527554
+  @e143 [button] "Remote fixture 09 · extra-09" key=extra-09 offscreen actions=press,focus,scrollIntoView bounds=12,980,208x69 id=14734504770162051200
+  @e144 [button] "Remote fixture 10 · extra-10" key=extra-10 offscreen actions=press,focus,scrollIntoView bounds=12,1055,208x69 id=9291932117287981491
+  @e145 [button] "Remote fixture 11 · extra-11" key=extra-11 offscreen actions=press,focus,scrollIntoView bounds=12,1130,208x69 id=12174405792885697574
+  @e146 [button] "Remote fixture 12 · extra-12" key=extra-12 offscreen actions=press,focus,scrollIntoView bounds=12,1205,208x69 id=599897423819493849
+  @e147 [button] "Remote fixture 13 · extra-13" key=extra-13 offscreen actions=press,focus,scrollIntoView bounds=12,1280,208x69 id=16646548317245276705
+  @e148 [button] "Remote fixture 14 · extra-14" key=extra-14 offscreen actions=press,focus,scrollIntoView bounds=12,1355,208x69 id=5704992405616404033
+  @e149 [button] "Remote fixture 15 · extra-15" key=extra-15 offscreen actions=press,focus,scrollIntoView bounds=12,1430,208x69 id=11151270278362224220
+  @e150 [button] "Remote fixture 16 · extra-16" key=extra-16 offscreen actions=press,focus,scrollIntoView bounds=12,1505,208x69 id=17824243102965967615
+  @e151 [button] "Remote fixture 17 · extra-17" key=extra-17 offscreen actions=press,focus,scrollIntoView bounds=12,1580,208x69 id=9113427064332253999
+@e152 [button] "+ Add remote source" actions=press,focus bounds=12,774,208x32 id=16749383559337656779
+@e153 [scroll] bounds=233,98,287x722 id=13716703176493355503
+  @e154 [text] "Edit source" offscreen actions=scrollIntoView bounds=259,-494,235x19 id=6315161269257121978
+  @e155 [text] "Saved connection · R" offscreen actions=scrollIntoView bounds=259,-453,235x14 id=8662179756102620853
+  @e156 [text] "Connected" offscreen actions=scrollIntoView bounds=259,-433,235x15 id=7636073841597999282
+  @e157 [text] "Declared capabilities, not a health check · read · reply · approve · stop · search" offscreen actions=scrollIntoView bounds=259,-412,235x28 id=1931892559949413587
+  @e158 [text] "Original terminal snapshot is not available from this source." offscreen actions=scrollIntoView bounds=259,-378,235x28 id=1270150849466921422
+  @e159 [text] "Local drafts: 1 · queued messages: 1 · held: 1" offscreen actions=scrollIntoView bounds=259,-344,235x14 id=9373987212035875807
+  @e160 [text] "Loaded history is cached, not live. Local drafts are kept; paused or uncertain deliveries still need explicit review and resume." offscreen actions=scrollIntoView bounds=259,-324,235x56 id=1201082544894290754
+  @e161 [text] "Raw error bodies and connection URLs are omitted here to avoid exposing credentials." offscreen actions=scrollIntoView bounds=259,-262,235x28 id=14062950875861085439
+  @e162 [text] "Connection" offscreen actions=scrollIntoView bounds=259,-212,235x14 id=10126797683724792024
+  @e163 [text] "Name" offscreen actions=scrollIntoView bounds=259,-168,235x15 id=16931891173630770447
+  @e164 [textField] "Name" value="Renamed remote R" placeholder="Laptop" offscreen selection=16,16 actions=focus,setValue,scrollIntoView bounds=259,-148,235x32 id=8301588838095594457
+  @e165 [text] "Hermes · R" offscreen actions=scrollIntoView bounds=259,-94,235x14 id=5145853574817544358
+  @e166 [text] "Address" offscreen actions=scrollIntoView bounds=259,-58,235x15 id=4220098868010175676
+  @e167 [textField] "Address" value="http://127.0.0.1:44265" placeholder="https://hermes.example.com, or a socket path for a local runtime" offscreen selection=22,22 actions=focus,setValue,scrollIntoView bounds=259,-38,235x32 id=2262126364217944911
+  @e168 [text] "Use the service URL, preferably HTTPS. Use the authentication fields below, not secrets in the URL. An existing local tunnel may use a loopback URL." offscreen actions=scrollIntoView bounds=259,-1,235x56 id=17769589516004522071
+  @e169 [text] "Authentication" offscreen actions=scrollIntoView bounds=259,77,235x14 id=3801517422839981754
+  @e170 [text] "Token" actions=scrollIntoView bounds=259,121,235x15 id=1955552141321070412
+  @e171 [textField] "Token" password selection=0,0 actions=focus,setValue,scrollIntoView bounds=259,141,235x32 id=12008110383680845609
+  @e172 [text] "Stored in the system keychain, never in a file" actions=scrollIntoView bounds=259,178,235x14 id=14635436668022233746
+  @e173 [text] "or sign in with an account" actions=scrollIntoView bounds=259,214,235x16 id=15249041521410236944
+  @e174 [text] "Username" actions=scrollIntoView bounds=259,252,235x15 id=13333723258358109004
+  @e175 [textField] "Username" selection=0,0 actions=focus,setValue,scrollIntoView bounds=259,272,235x32 id=16088610304432965525
+  @e176 [text] "Password" actions=scrollIntoView bounds=259,326,235x15 id=5909636261426774531
+  @e177 [textField] "Password" password selection=0,0 actions=focus,setValue,scrollIntoView bounds=259,346,235x32 id=3845811790672113481
+  @e178 [text] "Empty fields keep saved credentials. Clear saved credentials before switching authentication methods." actions=scrollIntoView bounds=259,400,235x42 id=17693053797939260134
+  @e179 [button] "Clear saved credentials" actions=press,focus,scrollIntoView bounds=259,464,235x32 id=2939470819425398447
+  @e180 [button] "Test connection" actions=press,focus,scrollIntoView bounds=259,518,132x32 id=10971220696562035718
+  @e181 [button] "Remove" actions=press,focus,scrollIntoView bounds=413,518,81x32 id=16739162189786701707
+  @e182 [button] "Save" actions=press,focus,scrollIntoView bounds=259,558,59x30 id=9254940079012078327
+  @e195 [text] "Clear saved credentials" actions=scrollIntoView bounds=274,623,205x17 id=12066106020649230907
+  @e196 [text] "Renamed remote R · R\nRemove token, account and password from roost’s keychain entries and clear this form. Enabled sources reconnect; retained queues stay paused." actions=scrollIntoView bounds=274,650,205x90 id=4468982969823001491
+  @e197 [button] "Cancel" actions=press,focus,scrollIntoView bounds=274,750,76x32 id=15224658843284699026
+  @e198 [button] "Clear credentials" actions=press,focus,scrollIntoView bounds=274,790,138x30 id=14127435000854547560
+  @e199 [text] "Appearance" offscreen actions=scrollIntoView bounds=259,878,235x18 id=10880833254004427961
+  @e189 [text] "Theme" offscreen actions=scrollIntoView bounds=259,918,235x14 id=15911497095885371750
+  @e190 [radioGroup] offscreen actions=scrollIntoView bounds=259,936,235x32 id=17816254601450577320
+    @e191 [radio] "System" offscreen segment actions=press,focus,scrollIntoView bounds=262,939,72x26 id=8853061109353493473
+    @e192 [radio] "Dark" checked offscreen segment actions=press,focus,scrollIntoView bounds=336,939,54x26 id=17306364408799190664
+    @e200 [radio] "Light" offscreen segment actions=press,focus,scrollIntoView bounds=392,939,55x26 id=1773695419135930669
+  @e201 [text] "Language" offscreen actions=scrollIntoView bounds=259,990,235x14 id=17366193861176720828
+  @e202 [radioGroup] offscreen actions=scrollIntoView bounds=259,1008,235x34 id=3092365092510019572
+    @e203 [radio] "English" checked offscreen segment actions=press,focus,scrollIntoView bounds=262,1011,70x28 id=12272106550517353440
+    @e204 [radio] "中文" offscreen segment actions=press,focus,scrollIntoView bounds=334,1011,52x28 id=15806611619992234941
+  @e205 [switch] offscreen actions=press,focus,scrollIntoView bounds=259,1064,36x20 id=8863060255185337150
+  @e206 [text] "Notifications when an agent needs you" offscreen actions=scrollIntoView bounds=259,1106,235x15 id=16812228231668243174

@@ -20,7 +20,7 @@ import (
 	"github.com/vst93/roost/internal/view"
 )
 
-// openSettings switches to the settings page.
+// cancelFormTest invalidates both transport work and any queued UI result.
 func (a *App) cancelFormTest() {
 	if a.form.testCancel != nil { a.form.testCancel(); a.form.testCancel = nil; a.form.testing = false; a.form.testSeq++ }
 }
@@ -29,8 +29,7 @@ func (a *App) openSettings() {
 	a.cancelFormTest()
 	a.queueDetail = nil
 	a.screen = ScreenSettings
-	a.form = settingsForm{}
-	a.discoverLocal()
+	a.chooseSettingsSection(settingsLocal)
 	a.refresh()
 }
 
@@ -38,6 +37,7 @@ func (a *App) openSettings() {
 func (a *App) closeSettings() {
 	a.cancelFormTest()
 	a.stopDiscovery()
+	a.confirm = confirmState{}
 	a.screen = ScreenChat
 	a.form = settingsForm{}
 	a.refresh()
@@ -69,75 +69,6 @@ func (a *App) settingsView(c *ui.Context) {
 	})
 }
 
-// sourcesColumn lists the configured sources and the Add button.
-func (a *App) sourcesColumn(c *ui.Context) {
-	s := a.settings.Get()
-	// A source being added shows in the list too, so the form on the right
-	// always has a row on the left: an editor with nothing beside it reads as a
-	// bug even when it is not.
-	var sources []core.Source
-	for _, src := range s.Sources { if !s.Access[src.ID].Local { sources = append(sources, src) } }
-	if a.form.editing != nil && a.form.editing.ID != "" && !hasSource(sources, a.form.editing.ID) && !s.Access[a.form.editing.ID].Local {
-		sources = append(sources, *a.form.editing)
-	}
-	ui.Column(c).Width(settingsSidebar).FillHeight().Padding(14, 12).Gap(10).Children(func() {
-		if ui.Button(c, S("local.title")).Clicked() {
-			a.cancelFormTest()
-			a.form = settingsForm{}
-			a.discoverLocal()
-		}
-		ui.Text(c, S("settings.sources")).FontSize(11).Bold().TextColor(a.pal.Text3)
-		if len(sources) == 0 {
-			ui.Text(c, S("settings.noSources")).FontSize(12).TextColor(a.pal.Text3)
-		}
-		for _, src := range sources {
-			src := src
-			sel := a.form.editing != nil && a.form.editing.ID == src.ID
-			row := ui.Column(c).Key(src.ID).Label(view.SourceLabel(src)).
-				Role(ui.RoleButton).Focusable().Padding(10, 12).Radius(8).Gap(2)
-			if sel {
-				row.Background(a.pal.Selected)
-			} else if row.Hovered() {
-				row.Background(a.pal.Hover)
-			}
-			row.Children(func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, view.SourceLabel(src)).FontSize(13).TextColor(a.pal.Text).
-						MaxLines(1)
-					ui.Spacer(c)
-					if src.Kind.ReadOnly() {
-						ui.Text(c, S("settings.readonly")).FontSize(10).TextColor(a.pal.Text3)
-					}
-					// The connection's health, as a dot.
-					col := a.pal.Unknown
-					if conn, ok := a.client.Conn(src.ID); ok {
-						switch conn.State {
-						case "connected":
-							col = a.pal.Done
-						case "error", "offline":
-							col = a.pal.Blocked
-						case "connecting":
-							col = a.pal.Working
-						}
-					}
-					ui.Box(c).Size(6, 6).Radius(3).Background(col)
-				})
-				// Identify the configured source without repeating an endpoint
-				// that could contain authentication material.
-				ui.Text(c, view.KindLabel(src.Kind)+" · "+string(src.ID)).FontSize(11).
-					TextColor(a.pal.Text3).MaxLines(1)
-			})
-			if row.Clicked() {
-				a.editSource(src)
-			}
-		}
-		ui.Spacer(c)
-		if ui.Button(c, "+ "+S("settings.addSource")).Clicked() {
-			a.editSource(core.Source{Kind: core.KindHermes})
-		}
-	})
-}
-
 func hasSource(list []core.Source, id core.SourceID) bool {
 	for _, s := range list {
 		if s.ID == id {
@@ -150,15 +81,20 @@ func hasSource(list []core.Source, id core.SourceID) bool {
 // editSource opens a source in the form.
 func (a *App) editSource(src core.Source) {
 	a.cancelFormTest()
+	a.confirm = confirmState{}
+	a.settingsSection = sourceSection(a.settings.Get(), src)
+	if a.settingsSection != settingsLocal { a.stopDiscovery() }
 	a.form = settingsForm{
 		editing: &src,
 		name:    src.Name,
 		kind:    kindIndex(src.Kind),
 		addr:    src.Addr,
 	}
-	a.form.token = a.secret(src.ID, "token")
-	a.form.user = a.secret(src.ID, "user")
-	a.form.pass = a.secret(src.ID, "pass")
+	if src.ID != "" {
+		a.form.token = a.secret(src.ID, "token")
+		a.form.user = a.secret(src.ID, "user")
+		a.form.pass = a.secret(src.ID, "pass")
+	}
 	a.refresh()
 }
 
@@ -209,8 +145,10 @@ func (a *App) settingsForm(c *ui.Context) {
 		ui.Column(c).Padding(24, 26).Gap(22).MaxWidth(fieldWidth + 52).Children(func() {
 			if a.form.editing != nil {
 				a.sourceFields(c)
-			} else {
+			} else if a.settingsSection == settingsLocal {
 				a.localServices(c)
+			} else {
+				a.manualSourcesIntro(c)
 			}
 			a.appearanceFields(c)
 		})
@@ -250,23 +188,29 @@ func (a *App) sourceFields(c *ui.Context) {
 
 	field(S("settings.name"), &a.form.name, "Laptop", "")
 
-	if managed {
-		ui.Text(c, view.KindLabel(src.Kind)+" · "+src.Addr).FontSize(11).TextColor(a.pal.Text2)
+	if managed || a.settingsSection == settingsRemote {
+		ui.Text(c, view.KindLabel(src.Kind)+" · "+string(src.ID)).FontSize(11).TextColor(a.pal.Text2)
 	} else {
-	ui.Column(c).Gap(5).Children(func() {
-		ui.Text(c, S("settings.kind")).FontSize(11.5).TextColor(a.pal.Text2)
-		// Short labels: five long names do not fit a 400-point column, and the
-		// distinction between the two herdr transports is the transport itself,
-		// not the parenthesis around it.
-		kinds := []string{"Hermes", "herdr", "herdr-core", "Codex", "Claude"}
-		if ui.Segmented(c, &a.form.kind, kinds...).Changed() {
-			src.Kind = kindOf(a.form.kind)
-		}
-	})
+		ui.Column(c).Gap(5).Children(func() {
+			ui.Text(c, S("settings.kind")).FontSize(11.5).TextColor(a.pal.Text2)
+			// Short labels: five long names do not fit a 400-point column, and the
+			// distinction between the two herdr transports is the transport itself,
+			// not the parenthesis around it.
+			kinds := []string{"Hermes", "herdr", "herdr-core", "Codex", "Claude"}
+			if ui.Segmented(c, &a.form.kind, kinds...).Changed() {
+				src.Kind = kindOf(a.form.kind)
+			}
+		})
 	}
 
 	if src.Kind == core.KindHermes {
-		if !managed { field(S("settings.addr"), &a.form.addr, S("settings.addrHint"), "") }
+		if !managed {
+			hint := ""
+			if a.settingsSection == settingsRemote { hint = S("remote.addressHint") }
+			field(S("settings.addr"), &a.form.addr, S("settings.addrHint"), hint)
+		} else {
+			ui.Text(c, src.Addr).FontSize(11).TextColor(a.pal.Text3)
+		}
 		a.sectionTitle(c, S("settings.sectionAuth"))
 		field(S("settings.token"), &a.form.token, "", S("settings.tokenHint"))
 		ui.Text(c, S("settings.orAccount")).FontSize(10.5).TextColor(a.pal.Text3).
@@ -276,6 +220,14 @@ func (a *App) sourceFields(c *ui.Context) {
 			ui.Text(c, S("settings.pass")).FontSize(11.5).TextColor(a.pal.Text2)
 			ui.TextInput(c, &a.form.pass).Label(S("settings.pass")).Password().Grow(1)
 		})
+		if src.ID != "" {
+			ui.Text(c, S("remote.credentialsHint")).FontSize(11).TextColor(a.pal.Text3)
+			if ui.Button(c, S("remote.clearCredentials")).Clicked() {
+				a.confirm = confirmState{open:true, title:S("remote.clearCredentials"), action:S("remote.confirmClear"),
+					body:view.SourceLabel(*src)+" · "+string(src.ID)+"\n"+S("remote.clearCredentialsHint"),
+					onYes:a.clearSourceCredentials}
+			}
+		}
 	} else if !managed {
 		field(S("settings.addr"), &a.form.addr, "/run/user/1000/herdr.sock", "")
 	}
@@ -302,7 +254,7 @@ func (a *App) sourceFields(c *ui.Context) {
 				id := src.ID
 				a.confirm = confirmState{
 					open: true, title: S("settings.delete"),
-					body: view.SourceLabel(*src),
+					body: view.SourceLabel(*src)+" · "+string(src.ID)+"\n"+S("remote.removeHint"),
 					onYes: func() {
 						a.removeSource(id)
 					},
@@ -323,19 +275,20 @@ func (a *App) sourceFields(c *ui.Context) {
 }
 
 func (a *App) confirmDialog(c *ui.Context) {
-	ui.Row(c).Padding(12, 14).Radius(10).Gap(10).AlignItems(ui.Center).
+	ui.Column(c).Padding(12, 14).Radius(10).Gap(10).
 		Background(a.pal.Elevated).Border(1, a.pal.Hairline).Children(func() {
-			ui.Text(c, a.confirm.title+": "+a.confirm.body).FontSize(12.5).TextColor(a.pal.Text).Grow(1)
-			if ui.Button(c, S("settings.cancel")).Clicked() {
-				a.confirm = confirmState{}
-			}
-			if ui.PrimaryButton(c, S("settings.delete")).Clicked() {
-				fn := a.confirm.onYes
-				a.confirm = confirmState{}
-				if fn != nil {
-					fn()
+			ui.Text(c, a.confirm.title).FontSize(12.5).Bold().TextColor(a.pal.Text)
+			ui.Text(c, a.confirm.body).FontSize(12).TextColor(a.pal.Text2)
+			ui.Row(c).Gap(8).Wrap().Children(func() {
+				if ui.Button(c, S("settings.cancel")).Clicked() { a.confirm = confirmState{} }
+				action := a.confirm.action
+				if action == "" { action = S("settings.delete") }
+				if ui.PrimaryButton(c, action).Clicked() {
+					fn := a.confirm.onYes
+					a.confirm = confirmState{}
+					if fn != nil { fn() }
 				}
-			}
+			})
 		})
 }
 
@@ -392,6 +345,9 @@ func (a *App) testSource() {
 	a.form.testMsg = ""
 	editing := a.form.editing
 	src := core.Source{ID: editing.ID, Kind: kindOf(a.form.kind), Name: a.form.name, Addr: a.form.addr}
+	if a.settingsSection == settingsRemote {
+		if err := validateRemoteSource(src); err != nil { a.form.testing=false; a.form.testMsg=err.Error(); a.form.testErr=true; return }
+	}
 	token, user, pass := a.form.token, a.form.user, a.form.pass
 	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
 	a.form.testCancel = cancel
@@ -457,6 +413,9 @@ func (a *App) saveSource() {
 		Addr: strings.TrimSpace(a.form.addr),
 	}
 	src.Remote, src.ViaHub = a.form.editing.Remote, a.form.editing.ViaHub
+	if a.settingsSection == settingsRemote {
+		if err := validateRemoteSource(src); err != nil { a.form.err=err; a.refresh(); return }
+	}
 	if s.Access[src.ID].Local {
 		src.Kind, src.Addr = a.form.editing.Kind, a.form.editing.Addr
 	}
@@ -475,7 +434,7 @@ func (a *App) saveSource() {
 	}
 	if !a.prepareReconnect() { return }
 	rollback, err := writeSourceCredentials(mygo.Secrets, src.ID, []sourceCredential{
-		{"token", a.form.token}, {"user", a.form.user}, {"pass", a.form.pass},
+		{field:"token", value:a.form.token}, {field:"user", value:a.form.user}, {field:"pass", value:a.form.pass},
 	})
 	if err != nil { a.form.err = err; a.refresh(); return }
 	if err := a.settings.Save(s); err != nil {
@@ -484,6 +443,7 @@ func (a *App) saveSource() {
 		a.refresh()
 		return
 	}
+	a.settingsSection = sourceSection(s, src)
 	a.form = settingsForm{}
 	// Already persisted drafts and paused queues before saving.
 	a.replaceConnections()
@@ -503,7 +463,9 @@ func (a *App) removeSource(id core.SourceID) {
 	delete(s.Access, id)
 	if !a.prepareReconnect() { return }
 	if err := a.settings.Save(s); err != nil { a.form.err = err; a.refresh(); return }
-	_ = mygo.Secrets.Delete(string(id) + "/token")
+	for _, field := range []string{"token", "user", "pass"} {
+		if err := mygo.Secrets.Delete(string(id)+"/"+field); err != nil { a.toastErr(S("remote.credentialsLeft")); break }
+	}
 	a.form = settingsForm{}
 	a.replaceConnections()
 	a.refresh()

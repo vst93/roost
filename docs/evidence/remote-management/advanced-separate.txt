@@ -1,0 +1,26 @@
+@e1 [button] "Back to sessions" actions=press,focus bounds=18,55.5,30x32 id=1172611730923874973
+@e2 [text] "Settings" bounds=58,62,59x19 id=13239237182641800790
+@e3 [button] "Done" actions=press,focus bounds=560,56.5,62x30 id=11693098551581493525
+@e4 [button] "Local services" actions=press,focus bounds=12,112,208x32 id=13457676968417395491
+@e5 [button] "Remote sources" actions=press,focus bounds=12,154,208x32 id=4014351184901092584
+@e6 [button] "Advanced local" actions=press,focus bounds=12,196,208x32 id=1411503111799230127
+@e7 [text] "Advanced local" bounds=12,238,208x14 id=12014727524972003966
+@e8 [scroll] key=configured-sources bounds=12,262,208x502 id=919962758035026342
+  @e119 [button] "Manual local · A" key=A actions=press,focus,scrollIntoView bounds=12,262,208x69 id=4430997566163218678
+@e120 [button] "+ Add manual source" actions=press,focus bounds=12,774,208x32 id=16749383559337656779
+@e10 [scroll] bounds=233,98,407x722 id=13716703176493355503
+  @e11 [text] "Advanced local" actions=scrollIntoView bounds=259,122,355x19 id=6315161269257121978
+  @e91 [text] "For non-standard local addresses or read-only Codex/Claude history. Prefer Local services for standard Hermes and herdr installations. This does not start runtimes or create tunnels." actions=scrollIntoView bounds=259,163,355x45 id=9913049061701188217
+  @e121 [button] "Add manual source" actions=press,focus,scrollIntoView bounds=259,230,355x30 id=3859764479884312904
+  @e122 [text] "Appearance" actions=scrollIntoView bounds=259,305,355x18 id=5145853574817544358
+  @e123 [text] "Theme" actions=scrollIntoView bounds=259,345,355x14 id=4220098868010175676
+  @e124 [radioGroup] actions=scrollIntoView bounds=259,363,355x32 id=7605032207194624701
+    @e125 [radio] "System" segment actions=press,focus,scrollIntoView bounds=262,366,72x26 id=1931927104769822485
+    @e126 [radio] "Dark" checked segment actions=press,focus,scrollIntoView bounds=336,366,54x26 id=1890184559007560027
+    @e127 [radio] "Light" segment actions=press,focus,scrollIntoView bounds=392,366,55x26 id=4921821732344739820
+  @e128 [text] "Language" actions=scrollIntoView bounds=259,417,355x14 id=3801517422839981754
+  @e129 [radioGroup] actions=scrollIntoView bounds=259,435,355x34 id=14354431941250062397
+    @e130 [radio] "English" checked segment actions=press,focus,scrollIntoView bounds=262,438,70x28 id=15047046472471879330
+    @e131 [radio] "中文" segment actions=press,focus,scrollIntoView bounds=334,438,52x28 id=7617240403517180307
+  @e132 [switch] actions=press,focus,scrollIntoView bounds=259,491,36x20 id=8503369840418306072
+  @e27 [text] "Notifications when an agent needs you" actions=scrollIntoView bounds=259,533,355x15 id=15249041521410236944

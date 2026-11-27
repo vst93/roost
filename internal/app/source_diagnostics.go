@@ -55,7 +55,8 @@ func sourceErrorText(err error) string {
 }
 
 func (a *App) openSourceSettings(id core.SourceID) {
-	a.openSettings()
+	a.queueDetail = nil
+	a.screen = ScreenSettings
 	a.editSource(a.sourceOf(id))
 }
 

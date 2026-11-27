@@ -84,6 +84,23 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"remote.confirmClear": "Clear credentials",
+	"remote.credentialsHint": "Empty fields keep saved credentials. Clear saved credentials before switching authentication methods.",
+	"remote.clearCredentials": "Clear saved credentials",
+	"remote.clearCredentialsHint": "Remove token, account and password from roost’s keychain entries and clear this form. Enabled sources reconnect; retained queues stay paused.",
+	"remote.credentialsLeft": "Connection removed, but keychain cleanup failed. Some saved credentials may remain in roost’s system keychain entries.",
+
+	"remote.title": "Remote sources",
+	"remote.advanced": "Advanced local",
+	"remote.add": "Add remote source",
+	"remote.addAdvanced": "Add manual source",
+	"remote.noSaved": "No saved sources in this section.",
+	"remote.intro": "Configure each existing remote Hermes service by address and its required authentication. Remote networks are never scanned. Existing configurations keep their identity and credentials.",
+	"remote.advancedHint": "For non-standard local addresses or read-only Codex/Claude history. Prefer Local services for standard Hermes and herdr installations. This does not start runtimes or create tunnels.",
+	"remote.addressHint": "Use the service URL, preferably HTTPS. Use the authentication fields below, not secrets in the URL. An existing local tunnel may use a loopback URL.",
+	"remote.invalidAddress": "Enter an http:// or https:// service URL with a host, without embedded credentials, query parameters or fragments.",
+	"remote.removeHint": "Remove this roost connection only. The service and local drafts remain; queued messages will not be sent.",
+
 	"local.credentialsReview": "Credential save could not be rolled back completely. Access settings were not changed; review credentials before reconnecting.",
 	"local.title": "Local services",
 	"local.intro": "Choose which running services roost may connect to. Discovery does not read conversations.",
@@ -459,6 +476,23 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"remote.confirmClear": "清除凭据",
+	"remote.credentialsHint": "留空会保留已存凭据。切换认证方式前，请先清除已存凭据。",
+	"remote.clearCredentials": "清除已存凭据",
+	"remote.clearCredentialsHint": "删除 roost 钥匙串中该来源的令牌、账号和密码，并清空本表单。已开启来源会重连，保留队列保持暂停。",
+	"remote.credentialsLeft": "连接已移除，但钥匙串清理失败。roost 的系统钥匙串条目可能仍保留部分凭据。",
+
+	"remote.title": "远端来源",
+	"remote.advanced": "高级本地配置",
+	"remote.add": "添加远端来源",
+	"remote.addAdvanced": "添加手工来源",
+	"remote.noSaved": "此分类暂无已保存来源。",
+	"remote.intro": "逐项填写已有远端 Hermes 服务地址及必要认证。不会扫描远端网络，既有配置保留原身份与凭据。",
+	"remote.advancedHint": "用于非标准本机地址或 Codex / Claude 只读历史。标准 Hermes 与 herdr 优先使用本地服务。此入口不启动运行时或创建隧道。",
+	"remote.addressHint": "填写服务 URL，优先使用 HTTPS。凭据请填在下方认证栏，不要写入 URL。已有本地隧道可使用回环地址。",
+	"remote.invalidAddress": "请输入含主机名的 http:// 或 https:// 服务地址，不要内嵌凭据、查询参数或片段。",
+	"remote.removeHint": "仅移除这条 roost 连接，不关闭服务。本地草稿保留，队列不会发送。",
+
 	"local.credentialsReview": "凭据保存未能完整回滚。接入设置未改变；重连前请核对凭据。",
 	"local.title": "本地服务",
 	"local.intro": "选择允许 roost 接入的已有服务。发现过程不读取会话。",

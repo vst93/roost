@@ -1,0 +1,38 @@
+@e1 [button] "Back to sessions" actions=press,focus bounds=18,55.5,30x32 id=1172611730923874973
+@e2 [text] "Settings" bounds=58,62,59x19 id=13239237182641800790
+@e3 [button] "Done" actions=press,focus bounds=560,56.5,62x30 id=11693098551581493525
+@e4 [button] "Local services" actions=press,focus bounds=12,112,208x32 id=13457676968417395491
+@e5 [button] "Remote sources" actions=press,focus bounds=12,154,208x32 id=4014351184901092584
+@e6 [button] "Advanced local" actions=press,focus bounds=12,196,208x32 id=1411503111799230127
+@e7 [text] "Local services" bounds=12,238,208x14 id=12014727524972003966
+@e8 [scroll] key=configured-sources bounds=12,262,208x544 id=919962758035026342
+  @e90 [button] "Discovered local · L" key=L actions=press,focus,scrollIntoView bounds=12,262,208x69 id=7027469666434974965
+@e10 [scroll] bounds=233,98,407x722 id=13716703176493355503
+  @e11 [text] "Local services" actions=scrollIntoView bounds=259,122,355x19 id=6315161269257121978
+  @e91 [text] "Choose which running services roost may connect to. Discovery does not read conversations." actions=scrollIntoView bounds=259,163,355x30 id=9913049061701188217
+  @e92 [button] "Discover again" actions=press,focus,scrollIntoView bounds=259,215,125x32 id=5657893857384966181
+  @e95 [text] "Hermes" actions=scrollIntoView bounds=259,283,355x17 id=13205012657969467153
+  @e96 [text] "http://127.0.0.1:44265" actions=scrollIntoView bounds=259,308,355x14 id=17710790571985574283
+  @e97 [text] "Endpoint reachable · not a session or capability check" actions=scrollIntoView bounds=259,330,355x14 id=16954113883368876164
+  @e98 [text] "Already configured · manual source · Manual local · A" actions=scrollIntoView bounds=259,352,355x14 id=15905657660788745084
+  @e99 [button] "Settings & authentication · A" actions=press,focus,scrollIntoView bounds=259,374,188x32 id=7204859215256754738
+  @e100 [text] "herdr (core)" actions=scrollIntoView bounds=259,457,355x17 id=15200254081644135752
+  @e101 [text] "/tmp/roost-remote-Ii9lUj/absent.sock" actions=scrollIntoView bounds=259,482,355x14 id=6327890351554886958
+  @e102 [text] "Unavailable at last check · no service started by roost" actions=scrollIntoView bounds=259,504,355x14 id=8527197456412730046
+  @e103 [text] "Access disabled · Discovered local · L" actions=scrollIntoView bounds=259,526,355x14 id=18363038590195151151
+  @e104 [button] "Enable access · L" actions=press,focus,scrollIntoView bounds=259,548,124x32 id=7555257857598086207
+  @e105 [button] "Settings & authentication · L" actions=press,focus,scrollIntoView bounds=391,548,188x32 id=8187475732423428897
+  @e106 [text] "Disabling only stops roost access, not the service. Drafts stay; retained queues need review and resume. Requests already sent cannot be recalled. Other sources reconnect conservatively." actions=scrollIntoView bounds=259,617,355x42 id=8198320578955537849
+  @e107 [button] "Advanced · manual address" actions=press,focus,scrollIntoView bounds=259,681,355x32 id=11839802871275019083
+  @e27 [text] "Appearance" actions=scrollIntoView bounds=259,758,355x18 id=15249041521410236944
+  @e69 [text] "Theme" actions=scrollIntoView bounds=259,798,355x14 id=13333723258358109004
+  @e108 [radioGroup] actions=scrollIntoView bounds=259,816,355x32 id=660018668685069316
+    @e109 [radio] "System" segment actions=press,focus,scrollIntoView bounds=262,819,72x26 id=4904456026603135021
+    @e110 [radio] "Dark" checked segment actions=press,focus,scrollIntoView bounds=336,819,54x26 id=5995249729004408041
+    @e111 [radio] "Light" segment actions=press,focus,scrollIntoView bounds=392,819,55x26 id=10013427233207656316
+  @e71 [text] "Language" offscreen actions=scrollIntoView bounds=259,870,355x14 id=5909636261426774531
+  @e112 [radioGroup] offscreen actions=scrollIntoView bounds=259,888,355x34 id=1746026350421875433
+    @e113 [radio] "English" checked offscreen segment actions=press,focus,scrollIntoView bounds=262,891,70x28 id=4208454573377721066
+    @e114 [radio] "中文" offscreen segment actions=press,focus,scrollIntoView bounds=334,891,52x28 id=18083359197638984493
+  @e115 [switch] offscreen actions=press,focus,scrollIntoView bounds=259,944,36x20 id=11644399255241492432
+  @e116 [text] "Notifications when an agent needs you" offscreen actions=scrollIntoView bounds=259,986,355x15 id=13322656976790829548

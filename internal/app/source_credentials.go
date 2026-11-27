@@ -14,7 +14,10 @@ type sourceKeychain interface {
 	Delete(string) error
 }
 
-type sourceCredential struct{ field, value string }
+type sourceCredential struct {
+	field, value string
+	remove       bool
+}
 
 // Keychains and JSON cannot share an atomic transaction. Snapshot old values
 // first, compensate on failure, and explicitly report a failed compensation.
@@ -26,9 +29,9 @@ func writeSourceCredentials(keys sourceKeychain, id core.SourceID, values []sour
 		missing bool
 	}
 	var old []saved
-	var next [][]byte
+	var next []sourceCredential
 	for _, v := range values {
-		if v.value == "" {
+		if v.value == "" && !v.remove {
 			continue
 		} // Blank retains the existing credential.
 		key := string(id) + "/" + v.field
@@ -37,7 +40,7 @@ func writeSourceCredentials(keys sourceKeychain, id core.SourceID, values []sour
 			return nil, fmt.Errorf("%s", S("local.credentialsFailed"))
 		}
 		old = append(old, saved{key, previous, errors.Is(err, mygo.ErrSecretNotFound)})
-		next = append(next, []byte(v.value))
+		next = append(next, v)
 	}
 	written := 0
 	rollback = func() error {
@@ -58,7 +61,13 @@ func writeSourceCredentials(keys sourceKeychain, id core.SourceID, values []sour
 	}
 	for i, v := range old {
 		written = i + 1 // A failed provider write may still have changed its storage.
-		if err := keys.Set(v.key, next[i]); err != nil {
+		var err error
+		if next[i].remove {
+			err = keys.Delete(v.key)
+		} else {
+			err = keys.Set(v.key, []byte(next[i].value))
+		}
+		if err != nil {
 			if back := rollback(); back != nil {
 				return nil, back
 			}
@@ -66,4 +75,29 @@ func writeSourceCredentials(keys sourceKeychain, id core.SourceID, values []sour
 		}
 	}
 	return rollback, nil
+}
+
+// Clearing authentication is an explicit, confirmed local operation. It does
+// not silently switch methods because an input happens to be blank.
+func (a *App) clearSourceCredentials() {
+	if a.form.editing == nil || a.form.editing.ID == "" {
+		return
+	}
+	if !a.prepareReconnect() {
+		return
+	}
+	id := a.form.editing.ID
+	_, err := writeSourceCredentials(mygo.Secrets, id, []sourceCredential{
+		{field: "token", remove: true}, {field: "user", remove: true}, {field: "pass", remove: true},
+	})
+	if err != nil {
+		a.form.err = err
+		a.refresh()
+		return
+	}
+	a.cancelFormTest()
+	a.form.token, a.form.user, a.form.pass = "", "", ""
+	a.form.testMsg = ""
+	a.form.err = nil
+	a.replaceConnections()
 }

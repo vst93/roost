@@ -1,0 +1,14 @@
+=== RUN   TestMatchingLocalSourcesUsesEndpointNotName
+--- PASS: TestMatchingLocalSourcesUsesEndpointNotName (0.00s)
+=== RUN   TestSourceCredentialRollbackAndPrivacy
+--- PASS: TestSourceCredentialRollbackAndPrivacy (0.00s)
+=== RUN   TestSourceCredentialExplicitClear
+--- PASS: TestSourceCredentialExplicitClear (0.00s)
+=== RUN   TestSourceSectionDoesNotMigrateLegacyConfiguration
+--- PASS: TestSourceSectionDoesNotMigrateLegacyConfiguration (0.00s)
+=== RUN   TestRemoteAddressValidationDoesNotDial
+--- PASS: TestRemoteAddressValidationDoesNotDial (0.00s)
+=== RUN   TestRemoteRemoveSaveFailureKeepsConfiguration
+--- PASS: TestRemoteRemoveSaveFailureKeepsConfiguration (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/app	0.007s

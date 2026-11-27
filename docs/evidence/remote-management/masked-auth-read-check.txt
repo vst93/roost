@@ -1,0 +1,55 @@
+@e1 [button] "Back to sessions" actions=press,focus bounds=18,55.5,30x32 id=1172611730923874973
+@e2 [text] "Settings" bounds=58,62,59x19 id=13239237182641800790
+@e3 [button] "Done" actions=press,focus bounds=560,56.5,62x30 id=11693098551581493525
+@e4 [button] "Local services" actions=press,focus bounds=12,112,208x32 id=13457676968417395491
+@e5 [button] "Remote sources" actions=press,focus bounds=12,154,208x32 id=4014351184901092584
+@e6 [button] "Advanced local" actions=press,focus bounds=12,196,208x32 id=1411503111799230127
+@e7 [text] "Remote sources" bounds=12,238,208x14 id=12014727524972003966
+@e8 [scroll] key=configured-sources bounds=12,262,208x502 id=919962758035026342
+  @e133 [button] "Renamed remote R · R" key=R actions=press,focus,scrollIntoView bounds=12,262,208x53 id=688235814378580547
+  @e293 [button] "Remote work · Q" key=Q actions=press,focus,scrollIntoView bounds=12,321,208x53 id=3582218713176341846
+  @e294 [button] "Added remote · s1795803606873536018" key=s1795803606873536018 actions=press,focus,scrollIntoView bounds=12,380,208x53 id=16939044393717686346
+@e295 [button] "+ Add remote source" actions=press,focus bounds=12,774,208x32 id=16749383559337656779
+@e296 [scroll] bounds=233,98,407x722 id=13716703176493355503
+  @e297 [text] "Edit source" actions=scrollIntoView bounds=259,122,355x19 id=6315161269257121978
+  @e298 [text] "Saved connection · Q" actions=scrollIntoView bounds=259,163,355x14 id=8662179756102620853
+  @e299 [text] "Connected" actions=scrollIntoView bounds=259,183,355x15 id=7636073841597999282
+  @e300 [text] "Declared capabilities, not a health check · read · reply · approve · stop · search" actions=scrollIntoView bounds=259,204,355x28 id=1931892559949413587
+  @e301 [text] "Original terminal snapshot is not available from this source." actions=scrollIntoView bounds=259,238,355x14 id=1270150849466921422
+  @e302 [text] "Local drafts: 1 · queued messages: 0 · held: 0" actions=scrollIntoView bounds=259,258,355x14 id=9373987212035875807
+  @e303 [text] "Loaded history is cached, not live. Local drafts are kept; paused or uncertain deliveries still need explicit review and resume." actions=scrollIntoView bounds=259,278,355x28 id=1201082544894290754
+  @e304 [text] "Raw error bodies and connection URLs are omitted here to avoid exposing credentials." actions=scrollIntoView bounds=259,312,355x28 id=14062950875861085439
+  @e305 [text] "Connection" actions=scrollIntoView bounds=259,362,355x14 id=10126797683724792024
+  @e306 [text] "Name" actions=scrollIntoView bounds=259,406,355x15 id=16931891173630770447
+  @e307 [textField] "Name" value="Remote work" placeholder="Laptop" selection=11,11 actions=focus,setValue,scrollIntoView bounds=259,426,355x32 id=8301588838095594457
+  @e308 [text] "Hermes · Q" actions=scrollIntoView bounds=259,480,355x14 id=5145853574817544358
+  @e309 [text] "Address" actions=scrollIntoView bounds=259,516,355x15 id=4220098868010175676
+  @e310 [textField] "Address" value="http://127.0.0.1:44265" placeholder="https://hermes.example.com, or a socket path for a local runtime" selection=22,22 actions=focus,setValue,scrollIntoView bounds=259,536,355x32 id=2262126364217944911
+  @e311 [text] "Use the service URL, preferably HTTPS. Use the authentication fields below, not secrets in the URL. An existing local tunnel may use a loopback URL." actions=scrollIntoView bounds=259,573,355x42 id=17769589516004522071
+  @e312 [text] "Authentication" actions=scrollIntoView bounds=259,637,355x14 id=3801517422839981754
+  @e313 [text] "Token" actions=scrollIntoView bounds=259,681,355x15 id=1955552141321070412
+  @e314 [textField] "Token" password focused selection=0,0 actions=focus,setValue,scrollIntoView bounds=259,701,355x32 id=12008110383680845609
+  @e315 [text] "Stored in the system keychain, never in a file" actions=scrollIntoView bounds=259,738,355x14 id=14635436668022233746
+  @e316 [text] "or sign in with an account" actions=scrollIntoView bounds=259,774,355x16 id=15249041521410236944
+  @e317 [text] "Username" actions=scrollIntoView bounds=259,812,355x15 id=13333723258358109004
+  @e318 [textField] "Username" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=259,832,355x32 id=16088610304432965525
+  @e319 [text] "Password" offscreen actions=scrollIntoView bounds=259,886,355x15 id=5909636261426774531
+  @e320 [textField] "Password" password offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=259,906,355x32 id=3845811790672113481
+  @e321 [text] "Empty fields keep saved credentials. Clear saved credentials before switching authentication methods." offscreen actions=scrollIntoView bounds=259,960,355x28 id=17693053797939260134
+  @e322 [button] "Clear saved credentials" offscreen actions=press,focus,scrollIntoView bounds=259,1010,355x32 id=2939470819425398447
+  @e323 [button] "Test connection" offscreen actions=press,focus,scrollIntoView bounds=259,1064,132x32 id=10971220696562035718
+  @e376 [text] "Read check passed · not a send test · read · reply · approve · stop · search (2)" offscreen actions=scrollIntoView bounds=259,1104,355x30 id=5738396191289976162
+  @e325 [button] "Remove" offscreen actions=press,focus,scrollIntoView bounds=466,1142,81x32 id=9254940079012078327
+  @e377 [button] "Save" offscreen actions=press,focus,scrollIntoView bounds=555,1143,59x30 id=14442841294835850399
+  @e368 [text] "Appearance" offscreen actions=scrollIntoView bounds=259,1219,355x18 id=9130139142067649995
+  @e369 [text] "Theme" offscreen actions=scrollIntoView bounds=259,1259,355x14 id=5378623410247791090
+  @e370 [radioGroup] offscreen actions=scrollIntoView bounds=259,1277,355x32 id=486516788309869357
+    @e371 [radio] "System" offscreen segment actions=press,focus,scrollIntoView bounds=262,1280,72x26 id=9917540029795851065
+    @e372 [radio] "Dark" checked offscreen segment actions=press,focus,scrollIntoView bounds=336,1280,54x26 id=15918922477439123800
+    @e373 [radio] "Light" offscreen segment actions=press,focus,scrollIntoView bounds=392,1280,55x26 id=6084396510976262387
+  @e332 [text] "Language" offscreen actions=scrollIntoView bounds=259,1331,355x14 id=15911497095885371750
+  @e333 [radioGroup] offscreen actions=scrollIntoView bounds=259,1349,355x34 id=17816254601450577320
+    @e334 [radio] "English" checked offscreen segment actions=press,focus,scrollIntoView bounds=262,1352,70x28 id=8853061109353493473
+    @e335 [radio] "中文" offscreen segment actions=press,focus,scrollIntoView bounds=334,1352,52x28 id=17306364408799190664
+  @e374 [switch] offscreen actions=press,focus,scrollIntoView bounds=259,1405,36x20 id=2715853653053440074
+  @e375 [text] "Notifications when an agent needs you" offscreen actions=scrollIntoView bounds=259,1447,355x15 id=8111243505715715556

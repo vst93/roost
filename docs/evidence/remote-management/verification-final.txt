@@ -1,0 +1,11 @@
+Final native-window follow-up (isolated Linux HOME/XDG, localhost fixture):
+- Final rebuilt binary restarted with renamed R, original Q and local/advanced records preserved.
+- 20 remote sources: independently scrolling settings sidebar reached extra-18 at 520px. Add remote source stayed visible.
+- Confirmed Remove on extra-18 deleted only that source. Other settings and local drafts/uncertain queue were unchanged.
+- Replaced cramped horizontal destructive confirmation with vertical title/body/actions. At 520px the full explanation and Cancel/Remove are reachable together; screenshots inspected.
+- Credential-clear confirmation now explicitly says Clear credentials. Cancellation leaves configuration unchanged.
+- Wide 1240, narrow 640, minimum 520, Simplified Chinese and keyboard Enter source selection observed.
+- Masked authentication check used an artificial in-memory marker, not real credentials. No secret value was included in screenshots/snapshots or persisted settings.
+- Real keychain write failure and populated-keychain clear/rollback are covered by injected unit fixtures, not by claiming real OS fault injection. Empty isolated keychain clear was exercised in the window.
+- Fixture request log: GET and WS-ticket setup only, no prompt/approval/session creation. Remote=true loopback fixture is not a real remote deployment test.
+- Later focused endpoint test also keeps manually configured localhost separate from discovery's pinned IPv4 candidate; DNS/IPv6 aliases are not reliable evidence of listener identity.

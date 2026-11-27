@@ -1,0 +1,7 @@
+PASS: local/remote/advanced sections separate source lists without migration or overwriting metadata.
+PASS: empty remote URL rejected; explicit address read-test/save/add works; Remote flag retained.
+PASS: delayed test cannot publish into Q; edited R values invalidate the result; R save does not alter Q.
+PASS: masked token read check with artificial marker; no token in snapshot. Clear credentials is confirmed and cancellable (empty isolated keychain).
+PASS: remove confirmation cancels, clears on source switch, and removes only the intended roost source.
+PASS: all seeded drafts and paused/uncertain queue retained; fixture has zero send/approval/session-create writes.
+Scope: isolated localhost fixture with Remote=true, not remote deployment or real authentication compatibility.

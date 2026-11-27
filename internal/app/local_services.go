@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -73,6 +74,15 @@ func matchingSources(s store.Settings, e discovery.Endpoint) []core.Source {
 	}
 	var out []core.Source
 	for _, src := range s.Sources {
+		// A manually configured localhost may resolve to IPv6 (or custom
+		// hosts data), unlike discovery's pinned IPv4 localhost. Do not infer
+		// that these two configurations identify the same listener.
+		if src.Kind == core.KindHermes && src.Addr != "" {
+			u, err := url.Parse(src.Addr)
+			if err == nil && u.Hostname() == "localhost" {
+				continue
+			}
+		}
 		if discovery.Key(sourceEndpoint(src)) == key {
 			out = append(out, src)
 		}

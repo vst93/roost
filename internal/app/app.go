@@ -37,6 +37,7 @@ type App struct {
 	local     *store.Local
 	client    *client.Client
 	discovery discoveryState
+	settingsSection settingsSection
 
 	// Screen is which page shows: the chat, or the settings.
 	screen Screen
@@ -140,6 +141,7 @@ type toast struct {
 }
 
 type confirmState struct {
+	action string
 	open  bool
 	title string
 	body  string
