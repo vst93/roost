@@ -55,6 +55,7 @@ func sourceErrorText(err error) string {
 }
 
 func (a *App) openSourceSettings(id core.SourceID) {
+	a.drafts = nil
 	a.groupManager = nil
 	a.bookmarkPanel = nil
 	a.queueDetail = nil

@@ -42,6 +42,7 @@ type App struct {
 	bookmarkID string
 	localRecovery bool
 	localRecoveryNotice string
+	drafts *draftPanel
 	client    *client.Client
 	discovery discoveryState
 	settingsSection settingsSection
@@ -287,6 +288,7 @@ func (a *App) showSessionList() {
 
 // open switches to a session and reads its transcript.
 func (a *App) open(k core.SessionKey) {
+	a.drafts = nil
 	a.groupManager = nil
 	a.bookmarkPanel = nil
 	if a.hasSel && a.selected == k {
@@ -587,7 +589,7 @@ func (a *App) connected(k core.SessionKey) bool {
 // There is no separate failed-send retry path that can overwrite a draft.
 func (a *App) send() {
 	text := a.composer
-	if strings.TrimSpace(text) == "" || !a.hasSel || a.queueDetail != nil || a.groupManager != nil || a.bookmarkPanel != nil || a.localRecovery ||
+	if strings.TrimSpace(text) == "" || !a.hasSel || a.queueDetail != nil || a.groupManager != nil || a.bookmarkPanel != nil || a.localRecovery || a.drafts != nil ||
 		a.palette.open || a.newChat.open || a.confirm.open || a.screen != ScreenChat {
 		return
 	}

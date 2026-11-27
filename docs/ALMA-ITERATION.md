@@ -459,7 +459,28 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
 - 隔离损坏文件、目录型不可读、消失文件、冲突草稿、修复后权限不允许原子写、重试成功与重启均实际检查。
   三源/会话本地状态按键恢复，全部队列暂停，未知marker/pin/另一来源草稿保持；fixture只GET+WS-ticket，零发送/新建。
   1240/640/520×460、中文、路径剪贴板、键盘重试与短窗footer检查，截图已查看，验证进程已清理。
-- 定向store/app恢复及composer/bookmark相关回归通过，build/diff通过，EN/ZH各414键一致，
+- 定向store/app恢复及composer/bookmark相关回归通过，build/diff通过，EN/ZH各413键一致，
   证据 `docs/evidence/local-state-recovery/`。初次Back隐藏与banner高度问题已局部修正并复验。
 - 限制：这是初始读失败与显式重读保护，不是已打开文件的外部修改监视器，也不保证强杀进程/硬件失败时保存；
   本机文件需要用户自己修复或还原，roost不虚构备份。未按全套旧测试或真实服务兼容性声明。
+
+## 持续批次 9：跨会话本地草稿入口
+
+- 侧栏“草稿”与Ctrl/Cmd+Shift+D打开本地总览；现有“有草稿”仍是运行时会话列表筛选，
+  新入口补足停用/移除来源、暂时不在runtime列表中的草稿。只读取roost自有`local.json`和当前editor，
+  按来源/会话确定性排序，支持本机文本/来源/会话筛选，不虚构draft更新时间、不建全文索引。
+- 列表区分已存/当前未存/未列出；完整纯文本详情可滚动、选择与精确复制。
+  sourceID/sessionID在来源名之前，避免同名或长名掩盖身份。标题/Done和操作固定，520×460长草稿仍可读到最后。
+- 打开只接受client当前列表中的精确key，先保护当前草稿，再选中并读history；缺失目标解释可复制/移除，
+  无自动重建、切通道、重连或发送。模态阻挡背景Enter/Ctrl+Enter，Escape详情→列表→关闭。
+- 移除需确认、绑定展示时的完整text与stored draft，观察到变化即永久stale；失败原状态不动。
+  原子保存只清Draft，成功后才同步清同key的当前editor；Queue/Paused/Sending/Wait/Failed/pin均保留，另一来源同ID不受影响。
+- 封住的损坏store显示“仅显示当前编辑内容”，不把无法读取冒称0条草稿；可复制内存文本、跳转既有恢复说明，
+  移除禁用；恢复仍必须显式修复/重读，保留未知队列暂停语义。
+- 隔离26草稿/同名H-J/disabled-D/missing/removed来源、60行保空白复制、20项滚动、失败落盘/取消/确认移除、
+  当前草稿失败切换、重启与损坏store恢复均验证。中文/宽窄/键盘/末行滚动截图已查看；
+  fixture仅GET和WS-ticket，零send/create/approval/control。
+- 定向app/store相关测试、build/diff通过；EN/ZH各439键。证据`docs/evidence/local-drafts/`。
+  修正源码中的身份展示顺序/错误计数暗示与两个脚本Label猜测；同时纠正前批文档误写的i18n数量414→实际413。
+- 限制：过滤/详情选择仅窗口状态；打开目标基于现有client快照，不保证服务端ID租约或来源已恢复。
+  不把排队消息混为草稿，不新增草稿同步/自动备份/外部文件watcher，不承诺强退保住仅内存草稿。

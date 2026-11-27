@@ -117,3 +117,9 @@ unreadable isolated `local.json`, conflict protection, failed pause persistence,
 explicit repair/retry, and paused restart. Only alter private fixture files:
 never inject corruption/permissions into the user's actual app state.
 Focused checks: `go test ./internal/store ./internal/app -run '^TestLocal'`.
+
+Local drafts: `docs/evidence/local-drafts/` records the global inventory,
+unavailable/disabled/removed source drafts, exact long-text clipboard, guarded
+open/remove, unsaved editor and unreadable-store recovery. Focused checks:
+`go test ./internal/app -run '^TestDraft'` (alongside touched composer/local tests).
+Fixture reads and WS-ticket setup are not proof of real-service compatibility.

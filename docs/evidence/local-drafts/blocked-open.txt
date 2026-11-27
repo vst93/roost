@@ -1,0 +1,12 @@
+@e917 [dialog] "Local drafts" bounds=300,80,640x660 id=17147749161276578543
+  @e918 [text] "Local drafts" bounds=317,103.5,438x19 id=9698739098728853814
+  @e919 [button] "All drafts" focused actions=press,focus bounds=763,97,88x32 id=2577946336831123291
+  @e1068 [button] "Done" actions=press,focus bounds=859,97,64x32 id=10592096206535451537
+  @e1069 [text] "Needle research" bounds=317,139,606x17 id=8708228189982730952
+  @e921 [text] "Same source · H / h-one" bounds=317,166,606x14 id=9114424802704503400
+  @e1070 [scroll] key="{{H h-one} draft-body}" bounds=317,190,606x467 id=1415567517764429317
+    @e1071 [text] "KEEP H DRAFT" actions=scrollIntoView bounds=317,190,606x19.5 id=5682767963742203360
+  @e1075 [text] "The current editor could not be saved. Keep or copy it before opening another conversation." bounds=317,667,606x14 id=10586029490985419441
+  @e1076 [button] "Copy text" actions=press,focus bounds=317,691,92x32 id=13113341649114986788
+  @e1077 [button] "Open conversation" actions=press,focus bounds=417,691,150x32 id=6396791483327845553
+  @e1078 [button] "Remove draft…" actions=press,focus bounds=575,691,127x32 id=5990553658528321803

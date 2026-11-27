@@ -26,6 +26,7 @@ func (a *App) cancelFormTest() {
 }
 
 func (a *App) openSettings() {
+	a.drafts = nil
 	a.groupManager = nil
 	a.bookmarkPanel = nil
 	a.cancelFormTest()
@@ -494,6 +495,7 @@ func (a *App) prepareReconnect() bool {
 }
 
 func (a *App) replaceConnections() {
+	a.drafts = nil
 	a.groupManager = nil
 	a.bookmarkPanel = nil
 	a.sourceRetrying = nil

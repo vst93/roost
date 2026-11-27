@@ -1,0 +1,14 @@
+@e47 [dialog] "Local drafts" bounds=16,16,488x428 id=17147749161276578543
+  @e48 [text] "Local drafts" bounds=33,39.5,286x19 id=9698739098728853814
+  @e49 [button] "All drafts" actions=press,focus bounds=327,33,88x32 id=2577946336831123291
+  @e60 [button] "Done" actions=press,focus bounds=423,33,64x32 id=10592096206535451537
+  @e50 [text] "Saved drafts could not be read. Only current editor text is available." bounds=33,77,302x28 id=16022270020414345943
+  @e51 [button] "Review local data" actions=press,focus bounds=343,75,144x32 id=6382958455077763666
+  @e61 [text] "TitleOnly notebook" bounds=33,117,454x17 id=9114424802704503400
+  @e53 [text] "H / h-two · Same source" bounds=33,144,454x14 id=6120519287049593756
+  @e62 [text] "Current editor text · not saved locally" bounds=33,168,454x14 id=10586029490985419441
+  @e63 [scroll] key="{{H h-two} draft-body}" bounds=33,192,454x193 id=4239615521746112070
+    @e64 [text] "ONLY IN MEMORY\n  preserve this text\n" actions=scrollIntoView bounds=33,192,454x58.5 id=10293799063562216368
+  @e65 [button] "Copy text" actions=press,focus bounds=33,395,92x32 id=12522591741994471986
+  @e66 [button] "Open conversation" actions=press,focus bounds=133,395,150x32 id=8554669697668220383
+  @e67 [button] "Remove draft…" disabled bounds=291,395,127x32 id=1937757755502483504

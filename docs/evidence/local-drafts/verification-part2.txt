@@ -1,0 +1,1 @@
+PASS restart retains 25 drafts, repaired unsaved J text, explicitly removed H draft absent; unknown sending/wait/paused flags and orphan queue unchanged; Chinese keyboard focus+Enter, dialog/list Escape, exact clipboard, 60-line real wheel scroll, narrow sidebar entry, no Enter/ctrl+Enter send through modal

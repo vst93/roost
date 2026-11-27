@@ -27,6 +27,7 @@ func (a *App) View(c *ui.Context) {
 		a.settingsView(c)
 		a.paletteView(c)
 		a.localRecoveryView(c)
+		a.draftsView(c)
 		return
 	}
 	// The layout is a function of the room the window has, read from the frame
@@ -43,6 +44,7 @@ func (a *App) View(c *ui.Context) {
 	a.groupManagerView(c)
 	a.bookmarksView(c)
 	a.localRecoveryView(c)
+	a.draftsView(c)
 }
 
 // narrowWidth is where the sidebar stops fitting beside the transcript.
@@ -191,6 +193,9 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 			ui.Row(c).Padding(6, 12, 8, 12).Gap(6).Children(func() {
 				if ui.Button(c, S("header.search")).Grow(1).Clicked() {
 					a.openPalette()
+				}
+				if ui.Button(c, S("drafts.short")).Label(S("drafts.title")).Clicked() {
+					a.openDrafts()
 				}
 				if len(a.client.Creatable()) > 0 {
 					if ui.Button(c, "+").Label(S("header.new")).Width(32).Clicked() {

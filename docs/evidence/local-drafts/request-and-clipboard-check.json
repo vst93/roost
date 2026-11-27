@@ -1,0 +1,11 @@
+{
+  "clipboard_bytes": 3561,
+  "clipboard_sha256": "23dec1e554225ff867dbbb30691a13a68dde030d049ebd8a0bf4bbb1d7607288",
+  "expected_sha256": "23dec1e554225ff867dbbb30691a13a68dde030d049ebd8a0bf4bbb1d7607288",
+  "exact_match": true,
+  "request_methods": {
+    "GET": 556,
+    "POST": 6
+  },
+  "non_read_or_ticket_requests": []
+}

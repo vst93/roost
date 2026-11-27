@@ -1,0 +1,131 @@
+@e264 [dialog] "本地草稿" bounds=16,16,488x428 id=17147749161276578543
+  @e265 [text] "本地草稿 · 25" bounds=33,38.5,388x23 id=9698739098728853814
+  @e266 [button] "完成" actions=press,focus bounds=429,33,58x34 id=2577946336831123291
+  @e267 [textField] "按内容、来源或会话查找草稿" placeholder="按内容、来源或会话查找草稿" key=draft-filter focused selection=0,0 actions=focus,setValue bounds=33,77,454x32 id=1479347078392919932
+  @e268 [text] "roost 保留的未发送内容，包含当前已不在列表中的会话。打开草稿不会发送。" bounds=33,119,454x21 id=9114424802704503400
+  @e269 [scroll] key=draft-list bounds=33,150,454x277 id=6992312943373490293
+    @e270 [text] "h-one" actions=scrollIntoView bounds=33,158,454x17 id=547494522833072903
+    @e271 [text] "D / h-one · Same source" actions=scrollIntoView bounds=33,181,454x14 id=13651257251214531855
+    @e272 [text] "当前不在会话列表 · 本地草稿仍保留" actions=scrollIntoView bounds=33,201,454x17 id=3669930201381524363
+    @e273 [text] "DISABLED SOURCE DRAFT" actions=scrollIntoView bounds=33,224,454x15 id=10454113943466486031
+    @e274 [button] "查看草稿 · D / h-one" actions=press,focus,scrollIntoView bounds=33,245,454x34 id=15757387334250512923
+    @e275 [text] "Needle research" actions=scrollIntoView bounds=33,304,454x17 id=213513658562865750
+    @e276 [text] "H / h-one · Same source" actions=scrollIntoView bounds=33,327,454x14 id=2558151681687566934
+    @e277 [text] "已存本机" actions=scrollIntoView bounds=33,347,454x17 id=17292942324376918999
+    @e278 [text] "KEEP H DRAFT" actions=scrollIntoView bounds=33,370,454x15 id=16506810002745265694
+    @e279 [button] "查看草稿 · H / h-one" actions=press,focus,scrollIntoView bounds=33,391,454x34 id=3888342363426998119
+    @e280 [text] "not-listed" offscreen actions=scrollIntoView bounds=33,450,454x17 id=9709695080284281690
+    @e281 [text] "H / not-listed · Same source" offscreen actions=scrollIntoView bounds=33,473,454x14 id=5833926313724061398
+    @e282 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,493,454x17 id=1263835203558655095
+    @e283 [text] "UNLISTED H DRAFT" offscreen actions=scrollIntoView bounds=33,516,454x15 id=1205952627724705138
+    @e284 [button] "查看草稿 · H / not-listed" offscreen actions=press,focus,scrollIntoView bounds=33,537,454x34 id=10847317144188717641
+    @e285 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,596,454x17 id=18038135628039339509
+    @e286 [text] "J / h-one · Same source" offscreen actions=scrollIntoView bounds=33,619,454x14 id=18141219839822984571
+    @e287 [text] "已存本机" offscreen actions=scrollIntoView bounds=33,639,454x17 id=2795380938600597806
+    @e288 [text] "UNSAVED CURRENT J keep all lines" offscreen actions=scrollIntoView bounds=33,662,454x15 id=4327211536209571580
+    @e289 [button] "查看草稿 · J / h-one" offscreen actions=press,focus,scrollIntoView bounds=33,683,454x34 id=4558923457465898557
+    @e290 [text] "archived-00" offscreen actions=scrollIntoView bounds=33,742,454x17 id=7210746498353616488
+    @e291 [text] "removed / archived-00 · removed" offscreen actions=scrollIntoView bounds=33,765,454x14 id=16446489029262021067
+    @e292 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,785,454x17 id=12131205551029944933
+    @e293 [text] "ARCHIVED DRAFT 00" offscreen actions=scrollIntoView bounds=33,808,454x15 id=5777633648596972791
+    @e294 [button] "查看草稿 · removed / archived-00" offscreen actions=press,focus,scrollIntoView bounds=33,829,454x34 id=10908650859156046308
+    @e295 [text] "archived-01" offscreen actions=scrollIntoView bounds=33,888,454x17 id=9117034155846958605
+    @e296 [text] "removed / archived-01 · removed" offscreen actions=scrollIntoView bounds=33,911,454x14 id=4940061524921562565
+    @e297 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,931,454x17 id=16937533151532820262
+    @e298 [text] "ARCHIVED DRAFT 01" offscreen actions=scrollIntoView bounds=33,954,454x15 id=1411160075360454152
+    @e299 [button] "查看草稿 · removed / archived-01" offscreen actions=press,focus,scrollIntoView bounds=33,975,454x34 id=12262552427927184287
+    @e300 [text] "archived-02" offscreen actions=scrollIntoView bounds=33,1034,454x17 id=16017228564582671041
+    @e301 [text] "removed / archived-02 · removed" offscreen actions=scrollIntoView bounds=33,1057,454x14 id=8818609620250614028
+    @e302 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,1077,454x17 id=17211929300587763309
+    @e303 [text] "ARCHIVED DRAFT 02" offscreen actions=scrollIntoView bounds=33,1100,454x15 id=15418075585422342973
+    @e304 [button] "查看草稿 · removed / archived-02" offscreen actions=press,focus,scrollIntoView bounds=33,1121,454x34 id=7787307863473470625
+    @e305 [text] "archived-03" offscreen actions=scrollIntoView bounds=33,1180,454x17 id=4865423829613746599
+    @e306 [text] "removed / archived-03 · removed" offscreen actions=scrollIntoView bounds=33,1203,454x14 id=9898287040012611116
+    @e307 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,1223,454x17 id=2673619656579465695
+    @e308 [text] "ARCHIVED DRAFT 03" offscreen actions=scrollIntoView bounds=33,1246,454x15 id=928875892822642907
+    @e309 [button] "查看草稿 · removed / archived-03" offscreen actions=press,focus,scrollIntoView bounds=33,1267,454x34 id=7334880027325346855
+    @e310 [text] "archived-04" offscreen actions=scrollIntoView bounds=33,1326,454x17 id=9640845328650639680
+    @e311 [text] "removed / archived-04 · removed" offscreen actions=scrollIntoView bounds=33,1349,454x14 id=17041425252244739958
+    @e312 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,1369,454x17 id=14378429338107159805
+    @e313 [text] "ARCHIVED DRAFT 04" offscreen actions=scrollIntoView bounds=33,1392,454x15 id=15330234756486424308
+    @e314 [button] "查看草稿 · removed / archived-04" offscreen actions=press,focus,scrollIntoView bounds=33,1413,454x34 id=8114536611785335851
+    @e315 [text] "archived-05" offscreen actions=scrollIntoView bounds=33,1472,454x17 id=2636962392881225417
+    @e316 [text] "removed / archived-05 · removed" offscreen actions=scrollIntoView bounds=33,1495,454x14 id=10078633321330584165
+    @e317 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,1515,454x17 id=3682248819729697591
+    @e318 [text] "ARCHIVED DRAFT 05" offscreen actions=scrollIntoView bounds=33,1538,454x15 id=14129721068554459667
+    @e319 [button] "查看草稿 · removed / archived-05" offscreen actions=press,focus,scrollIntoView bounds=33,1559,454x34 id=5726238888225076350
+    @e320 [text] "archived-06" offscreen actions=scrollIntoView bounds=33,1618,454x17 id=15336775358145626768
+    @e321 [text] "removed / archived-06 · removed" offscreen actions=scrollIntoView bounds=33,1641,454x14 id=6360376186372810693
+    @e322 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,1661,454x17 id=955772667629656119
+    @e323 [text] "ARCHIVED DRAFT 06" offscreen actions=scrollIntoView bounds=33,1684,454x15 id=5674182142278296379
+    @e324 [button] "查看草稿 · removed / archived-06" offscreen actions=press,focus,scrollIntoView bounds=33,1705,454x34 id=12832203967893120316
+    @e325 [text] "archived-07" offscreen actions=scrollIntoView bounds=33,1764,454x17 id=15367822514126308210
+    @e326 [text] "removed / archived-07 · removed" offscreen actions=scrollIntoView bounds=33,1787,454x14 id=5404496467992662005
+    @e327 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,1807,454x17 id=16384959317578807651
+    @e328 [text] "ARCHIVED DRAFT 07" offscreen actions=scrollIntoView bounds=33,1830,454x15 id=8511586305701781862
+    @e329 [button] "查看草稿 · removed / archived-07" offscreen actions=press,focus,scrollIntoView bounds=33,1851,454x34 id=6514338622000612842
+    @e330 [text] "archived-08" offscreen actions=scrollIntoView bounds=33,1910,454x17 id=7991806838983210610
+    @e331 [text] "removed / archived-08 · removed" offscreen actions=scrollIntoView bounds=33,1933,454x14 id=6474324783140878404
+    @e332 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,1953,454x17 id=1471508706560631284
+    @e333 [text] "ARCHIVED DRAFT 08" offscreen actions=scrollIntoView bounds=33,1976,454x15 id=18215092545031497311
+    @e334 [button] "查看草稿 · removed / archived-08" offscreen actions=press,focus,scrollIntoView bounds=33,1997,454x34 id=17440165224105773151
+    @e335 [text] "archived-09" offscreen actions=scrollIntoView bounds=33,2056,454x17 id=6311422750606196686
+    @e336 [text] "removed / archived-09 · removed" offscreen actions=scrollIntoView bounds=33,2079,454x14 id=18038303642767540580
+    @e337 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,2099,454x17 id=1443172026530131149
+    @e338 [text] "ARCHIVED DRAFT 09" offscreen actions=scrollIntoView bounds=33,2122,454x15 id=14663228449431960159
+    @e339 [button] "查看草稿 · removed / archived-09" offscreen actions=press,focus,scrollIntoView bounds=33,2143,454x34 id=16813486137201036983
+    @e340 [text] "archived-10" offscreen actions=scrollIntoView bounds=33,2202,454x17 id=9006551514436952566
+    @e341 [text] "removed / archived-10 · removed" offscreen actions=scrollIntoView bounds=33,2225,454x14 id=6639272484992450279
+    @e342 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,2245,454x17 id=9211154166328975743
+    @e343 [text] "ARCHIVED DRAFT 10" offscreen actions=scrollIntoView bounds=33,2268,454x15 id=15733863419117045203
+    @e344 [button] "查看草稿 · removed / archived-10" offscreen actions=press,focus,scrollIntoView bounds=33,2289,454x34 id=5339034400416138270
+    @e345 [text] "archived-11" offscreen actions=scrollIntoView bounds=33,2348,454x17 id=14946011665757014988
+    @e346 [text] "removed / archived-11 · removed" offscreen actions=scrollIntoView bounds=33,2371,454x14 id=10473688932882858283
+    @e347 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,2391,454x17 id=658814687292499527
+    @e348 [text] "ARCHIVED DRAFT 11" offscreen actions=scrollIntoView bounds=33,2414,454x15 id=9347171870342118678
+    @e349 [button] "查看草稿 · removed / archived-11" offscreen actions=press,focus,scrollIntoView bounds=33,2435,454x34 id=5300190904716097594
+    @e350 [text] "archived-12" offscreen actions=scrollIntoView bounds=33,2494,454x17 id=1129540828913469117
+    @e351 [text] "removed / archived-12 · removed" offscreen actions=scrollIntoView bounds=33,2517,454x14 id=15238650357417798402
+    @e352 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,2537,454x17 id=18141485593374819348
+    @e353 [text] "ARCHIVED DRAFT 12" offscreen actions=scrollIntoView bounds=33,2560,454x15 id=5386113094078238765
+    @e354 [button] "查看草稿 · removed / archived-12" offscreen actions=press,focus,scrollIntoView bounds=33,2581,454x34 id=5294771152561569987
+    @e355 [text] "archived-13" offscreen actions=scrollIntoView bounds=33,2640,454x17 id=2244784307935772871
+    @e356 [text] "removed / archived-13 · removed" offscreen actions=scrollIntoView bounds=33,2663,454x14 id=7769751965077783960
+    @e357 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,2683,454x17 id=1884933586738768984
+    @e358 [text] "ARCHIVED DRAFT 13" offscreen actions=scrollIntoView bounds=33,2706,454x15 id=14806129200303080899
+    @e359 [button] "查看草稿 · removed / archived-13" offscreen actions=press,focus,scrollIntoView bounds=33,2727,454x34 id=11278197610028505483
+    @e360 [text] "archived-14" offscreen actions=scrollIntoView bounds=33,2786,454x17 id=10988606936533386601
+    @e361 [text] "removed / archived-14 · removed" offscreen actions=scrollIntoView bounds=33,2809,454x14 id=17314945621843222224
+    @e362 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,2829,454x17 id=9869655330874178723
+    @e363 [text] "ARCHIVED DRAFT 14" offscreen actions=scrollIntoView bounds=33,2852,454x15 id=14605070405902173669
+    @e364 [button] "查看草稿 · removed / archived-14" offscreen actions=press,focus,scrollIntoView bounds=33,2873,454x34 id=627772126660825120
+    @e365 [text] "archived-15" offscreen actions=scrollIntoView bounds=33,2932,454x17 id=478131024667095066
+    @e366 [text] "removed / archived-15 · removed" offscreen actions=scrollIntoView bounds=33,2955,454x14 id=13298037513741864230
+    @e367 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,2975,454x17 id=3336536506108506455
+    @e368 [text] "ARCHIVED DRAFT 15" offscreen actions=scrollIntoView bounds=33,2998,454x15 id=1237011841943678592
+    @e369 [button] "查看草稿 · removed / archived-15" offscreen actions=press,focus,scrollIntoView bounds=33,3019,454x34 id=8901704202838951937
+    @e370 [text] "archived-16" offscreen actions=scrollIntoView bounds=33,3078,454x17 id=6939432534803860273
+    @e371 [text] "removed / archived-16 · removed" offscreen actions=scrollIntoView bounds=33,3101,454x14 id=2095201290662130932
+    @e372 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,3121,454x17 id=1073662712325519088
+    @e373 [text] "ARCHIVED DRAFT 16" offscreen actions=scrollIntoView bounds=33,3144,454x15 id=15998021043120644136
+    @e374 [button] "查看草稿 · removed / archived-16" offscreen actions=press,focus,scrollIntoView bounds=33,3165,454x34 id=4410031895922088519
+    @e375 [text] "archived-17" offscreen actions=scrollIntoView bounds=33,3224,454x17 id=1759093380907465904
+    @e376 [text] "removed / archived-17 · removed" offscreen actions=scrollIntoView bounds=33,3247,454x14 id=13089643288123297039
+    @e377 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,3267,454x17 id=17353233026850675788
+    @e378 [text] "ARCHIVED DRAFT 17" offscreen actions=scrollIntoView bounds=33,3290,454x15 id=6488986496157488937
+    @e379 [button] "查看草稿 · removed / archived-17" offscreen actions=press,focus,scrollIntoView bounds=33,3311,454x34 id=2350488171102971128
+    @e380 [text] "archived-18" offscreen actions=scrollIntoView bounds=33,3370,454x17 id=15035828350275526511
+    @e381 [text] "removed / archived-18 · removed" offscreen actions=scrollIntoView bounds=33,3393,454x14 id=14452200408567516429
+    @e382 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,3413,454x17 id=1219535224695260396
+    @e383 [text] "ARCHIVED DRAFT 18" offscreen actions=scrollIntoView bounds=33,3436,454x15 id=13610968088505672947
+    @e384 [button] "查看草稿 · removed / archived-18" offscreen actions=press,focus,scrollIntoView bounds=33,3457,454x34 id=6984833984784543662
+    @e385 [text] "archived-19" offscreen actions=scrollIntoView bounds=33,3516,454x17 id=7785643157910981661
+    @e386 [text] "removed / archived-19 · removed" offscreen actions=scrollIntoView bounds=33,3539,454x14 id=10506754765172146439
+    @e387 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,3559,454x17 id=5709389952915898268
+    @e388 [text] "ARCHIVED DRAFT 19" offscreen actions=scrollIntoView bounds=33,3582,454x15 id=10783027736779338755
+    @e389 [button] "查看草稿 · removed / archived-19" offscreen actions=press,focus,scrollIntoView bounds=33,3603,454x34 id=922250758827509103
+    @e390 [text] "old-session" offscreen actions=scrollIntoView bounds=33,3662,454x17 id=9144707755624243390
+    @e391 [text] "removed / old-session · removed" offscreen actions=scrollIntoView bounds=33,3685,454x14 id=17718068565232661641
+    @e392 [text] "当前不在会话列表 · 本地草稿仍保留" offscreen actions=scrollIntoView bounds=33,3705,454x17 id=342941206823016938
+    @e393 [text] "ORPHAN LONG DRAFT Line 01: lost from runtime list, still retained locally. Line 02: lost from runtime list, still retained locally. Line 03: lost from runtime list, still retained …" offscreen actions=scrollIntoView bounds=33,3728,454x30 id=14949328323078743106
+    @e394 [button] "查看草稿 · removed / old-session" offscreen actions=press,focus,scrollIntoView bounds=33,3764,454x34 id=6461590117311341682

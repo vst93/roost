@@ -21,6 +21,7 @@ func (a *App) localStorageBanner(c *ui.Context) {
 	})
 }
 func (a *App) openLocalRecovery() {
+	a.drafts = nil
 	a.closePalette()
 	a.closeNewChat()
 	a.groupManager = nil

@@ -1,0 +1,131 @@
+@e1154 [dialog] "Local drafts" bounds=16,16,488x428 id=17147749161276578543
+  @e1155 [text] "Local drafts · 25" bounds=33,39.5,382x19 id=9698739098728853814
+  @e1156 [button] "Done" actions=press,focus bounds=423,33,64x32 id=2577946336831123291
+  @e1157 [textField] "Find drafts by text, source or session" placeholder="Find drafts by text, source or session" key=draft-filter focused selection=0,0 actions=focus,setValue bounds=33,75,454x32 id=4590845202769556343
+  @e1158 [text] "Unsent text stored by roost, including sessions that are no longer listed. Opening a draft never sends it." bounds=33,117,454x28 id=9114424802704503400
+  @e1159 [scroll] key=draft-list bounds=33,155,454x272 id=2352143544667814088
+    @e1160 [text] "h-one" offscreen actions=scrollIntoView bounds=33,-3088,454x17 id=14970805127158318072
+    @e1161 [text] "Same source · D / h-one" offscreen actions=scrollIntoView bounds=33,-3065,454x14 id=754110647261336643
+    @e1162 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-3045,454x14 id=15845794940859177652
+    @e1163 [text] "DISABLED SOURCE DRAFT" offscreen actions=scrollIntoView bounds=33,-3025,454x15 id=4819831361623633404
+    @e1164 [button] "View draft · D / h-one" offscreen actions=press,focus,scrollIntoView bounds=33,-3004,454x32 id=11635261524720097969
+    @e1165 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,-2947,454x17 id=6362974188473102011
+    @e1166 [text] "Same source · H / h-one" offscreen actions=scrollIntoView bounds=33,-2924,454x14 id=4446895068473940913
+    @e1167 [text] "Saved locally" offscreen actions=scrollIntoView bounds=33,-2904,454x14 id=16044837847383695353
+    @e1168 [text] "KEEP H DRAFT" offscreen actions=scrollIntoView bounds=33,-2884,454x15 id=2108736036232840530
+    @e1169 [button] "View draft · H / h-one" offscreen actions=press,focus,scrollIntoView bounds=33,-2863,454x32 id=2183790148759522047
+    @e1170 [text] "not-listed" offscreen actions=scrollIntoView bounds=33,-2806,454x17 id=6334864083920776800
+    @e1171 [text] "Same source · H / not-listed" offscreen actions=scrollIntoView bounds=33,-2783,454x14 id=4007092178105726606
+    @e1172 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-2763,454x14 id=11223693850712455883
+    @e1173 [text] "UNLISTED H DRAFT" offscreen actions=scrollIntoView bounds=33,-2743,454x15 id=13516542452122381099
+    @e1174 [button] "View draft · H / not-listed" offscreen actions=press,focus,scrollIntoView bounds=33,-2722,454x32 id=1377627596443068358
+    @e1175 [text] "Needle research" offscreen actions=scrollIntoView bounds=33,-2665,454x17 id=6717579901279605409
+    @e1176 [text] "Same source · J / h-one" offscreen actions=scrollIntoView bounds=33,-2642,454x14 id=14419583493880469396
+    @e1177 [text] "Saved locally" offscreen actions=scrollIntoView bounds=33,-2622,454x14 id=6421106107533961817
+    @e1178 [text] "UNSAVED CURRENT J keep all lines" offscreen actions=scrollIntoView bounds=33,-2602,454x15 id=1726373479988053388
+    @e1179 [button] "View draft · J / h-one" offscreen actions=press,focus,scrollIntoView bounds=33,-2581,454x32 id=1993417776967858974
+    @e1180 [text] "archived-00" offscreen actions=scrollIntoView bounds=33,-2524,454x17 id=13664370967214046627
+    @e1181 [text] "removed · removed / archived-00" offscreen actions=scrollIntoView bounds=33,-2501,454x14 id=9652466682379921422
+    @e1182 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-2481,454x14 id=15096655896619867451
+    @e1183 [text] "ARCHIVED DRAFT 00" offscreen actions=scrollIntoView bounds=33,-2461,454x15 id=4589292798665927118
+    @e1184 [button] "View draft · removed / archived-00" offscreen actions=press,focus,scrollIntoView bounds=33,-2440,454x32 id=14793923275153782204
+    @e1185 [text] "archived-01" offscreen actions=scrollIntoView bounds=33,-2383,454x17 id=13126981794634680884
+    @e1186 [text] "removed · removed / archived-01" offscreen actions=scrollIntoView bounds=33,-2360,454x14 id=781454023769687404
+    @e1187 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-2340,454x14 id=5620193806366981162
+    @e1188 [text] "ARCHIVED DRAFT 01" offscreen actions=scrollIntoView bounds=33,-2320,454x15 id=5849834442681410599
+    @e1189 [button] "View draft · removed / archived-01" offscreen actions=press,focus,scrollIntoView bounds=33,-2299,454x32 id=18283237969366208190
+    @e1190 [text] "archived-02" offscreen actions=scrollIntoView bounds=33,-2242,454x17 id=2478568355496714714
+    @e1191 [text] "removed · removed / archived-02" offscreen actions=scrollIntoView bounds=33,-2219,454x14 id=16712194935065818027
+    @e1192 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-2199,454x14 id=14194158500871452863
+    @e1193 [text] "ARCHIVED DRAFT 02" offscreen actions=scrollIntoView bounds=33,-2179,454x15 id=16553317228787868301
+    @e1194 [button] "View draft · removed / archived-02" offscreen actions=press,focus,scrollIntoView bounds=33,-2158,454x32 id=16379747040605067795
+    @e1195 [text] "archived-03" offscreen actions=scrollIntoView bounds=33,-2101,454x17 id=12862856183899032202
+    @e1196 [text] "removed · removed / archived-03" offscreen actions=scrollIntoView bounds=33,-2078,454x14 id=1650668216640035489
+    @e1197 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-2058,454x14 id=7243959137692870272
+    @e1198 [text] "ARCHIVED DRAFT 03" offscreen actions=scrollIntoView bounds=33,-2038,454x15 id=2117954625059690082
+    @e1199 [button] "View draft · removed / archived-03" offscreen actions=press,focus,scrollIntoView bounds=33,-2017,454x32 id=16977180979190231486
+    @e1200 [text] "archived-04" offscreen actions=scrollIntoView bounds=33,-1960,454x17 id=261622704079439994
+    @e1201 [text] "removed · removed / archived-04" offscreen actions=scrollIntoView bounds=33,-1937,454x14 id=11171372075138646089
+    @e1202 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-1917,454x14 id=1740457132235313201
+    @e1203 [text] "ARCHIVED DRAFT 04" offscreen actions=scrollIntoView bounds=33,-1897,454x15 id=6504745881673675348
+    @e1204 [button] "View draft · removed / archived-04" offscreen actions=press,focus,scrollIntoView bounds=33,-1876,454x32 id=7147230544496864217
+    @e1205 [text] "archived-05" offscreen actions=scrollIntoView bounds=33,-1819,454x17 id=15275703054578821008
+    @e1206 [text] "removed · removed / archived-05" offscreen actions=scrollIntoView bounds=33,-1796,454x14 id=15106643021489577888
+    @e1207 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-1776,454x14 id=3711458970524638306
+    @e1208 [text] "ARCHIVED DRAFT 05" offscreen actions=scrollIntoView bounds=33,-1756,454x15 id=13979321311174334140
+    @e1209 [button] "View draft · removed / archived-05" offscreen actions=press,focus,scrollIntoView bounds=33,-1735,454x32 id=948693828778282257
+    @e1210 [text] "archived-06" offscreen actions=scrollIntoView bounds=33,-1678,454x17 id=6677309303493584283
+    @e1211 [text] "removed · removed / archived-06" offscreen actions=scrollIntoView bounds=33,-1655,454x14 id=12187060108080936356
+    @e1212 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-1635,454x14 id=9015044747569627732
+    @e1213 [text] "ARCHIVED DRAFT 06" offscreen actions=scrollIntoView bounds=33,-1615,454x15 id=11061417743396253642
+    @e1214 [button] "View draft · removed / archived-06" offscreen actions=press,focus,scrollIntoView bounds=33,-1594,454x32 id=13631922188692883202
+    @e1215 [text] "archived-07" offscreen actions=scrollIntoView bounds=33,-1537,454x17 id=16562608783103700781
+    @e1216 [text] "removed · removed / archived-07" offscreen actions=scrollIntoView bounds=33,-1514,454x14 id=13737236588496653454
+    @e1217 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-1494,454x14 id=1103034103401930646
+    @e1218 [text] "ARCHIVED DRAFT 07" offscreen actions=scrollIntoView bounds=33,-1474,454x15 id=2317072794385050759
+    @e1219 [button] "View draft · removed / archived-07" offscreen actions=press,focus,scrollIntoView bounds=33,-1453,454x32 id=6547055517276250261
+    @e1220 [text] "archived-08" offscreen actions=scrollIntoView bounds=33,-1396,454x17 id=8002580263950081357
+    @e1221 [text] "removed · removed / archived-08" offscreen actions=scrollIntoView bounds=33,-1373,454x14 id=12144332871928016701
+    @e1222 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-1353,454x14 id=10283948041636803619
+    @e1223 [text] "ARCHIVED DRAFT 08" offscreen actions=scrollIntoView bounds=33,-1333,454x15 id=8202100343176498283
+    @e1224 [button] "View draft · removed / archived-08" offscreen actions=press,focus,scrollIntoView bounds=33,-1312,454x32 id=10751935369571785136
+    @e1225 [text] "archived-09" offscreen actions=scrollIntoView bounds=33,-1255,454x17 id=18244668375100440785
+    @e1226 [text] "removed · removed / archived-09" offscreen actions=scrollIntoView bounds=33,-1232,454x14 id=1256908445993644932
+    @e1227 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-1212,454x14 id=1035471058724623301
+    @e1228 [text] "ARCHIVED DRAFT 09" offscreen actions=scrollIntoView bounds=33,-1192,454x15 id=13801997995088518238
+    @e1229 [button] "View draft · removed / archived-09" offscreen actions=press,focus,scrollIntoView bounds=33,-1171,454x32 id=1469182719132216915
+    @e1230 [text] "archived-10" offscreen actions=scrollIntoView bounds=33,-1114,454x17 id=2211482454948484639
+    @e1231 [text] "removed · removed / archived-10" offscreen actions=scrollIntoView bounds=33,-1091,454x14 id=5539074203925975797
+    @e1232 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-1071,454x14 id=7107449295323666723
+    @e1233 [text] "ARCHIVED DRAFT 10" offscreen actions=scrollIntoView bounds=33,-1051,454x15 id=17540757360476170196
+    @e1234 [button] "View draft · removed / archived-10" offscreen actions=press,focus,scrollIntoView bounds=33,-1030,454x32 id=3115365077873190016
+    @e1235 [text] "archived-11" offscreen actions=scrollIntoView bounds=33,-973,454x17 id=11989822883447948652
+    @e1236 [text] "removed · removed / archived-11" offscreen actions=scrollIntoView bounds=33,-950,454x14 id=4205992465097384257
+    @e1237 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-930,454x14 id=16420518793340134139
+    @e1238 [text] "ARCHIVED DRAFT 11" offscreen actions=scrollIntoView bounds=33,-910,454x15 id=13356842745793722769
+    @e1239 [button] "View draft · removed / archived-11" offscreen actions=press,focus,scrollIntoView bounds=33,-889,454x32 id=533691719109141446
+    @e1240 [text] "archived-12" offscreen actions=scrollIntoView bounds=33,-832,454x17 id=1676054276319413900
+    @e1241 [text] "removed · removed / archived-12" offscreen actions=scrollIntoView bounds=33,-809,454x14 id=2944094608911984775
+    @e1242 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-789,454x14 id=714051284174662764
+    @e1243 [text] "ARCHIVED DRAFT 12" offscreen actions=scrollIntoView bounds=33,-769,454x15 id=6413686650635896177
+    @e1244 [button] "View draft · removed / archived-12" offscreen actions=press,focus,scrollIntoView bounds=33,-748,454x32 id=10157900075868481097
+    @e1245 [text] "archived-13" offscreen actions=scrollIntoView bounds=33,-691,454x17 id=2491068790785960397
+    @e1246 [text] "removed · removed / archived-13" offscreen actions=scrollIntoView bounds=33,-668,454x14 id=3635217363156953984
+    @e1247 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-648,454x14 id=811225728756279874
+    @e1248 [text] "ARCHIVED DRAFT 13" offscreen actions=scrollIntoView bounds=33,-628,454x15 id=7617325588969778409
+    @e1249 [button] "View draft · removed / archived-13" offscreen actions=press,focus,scrollIntoView bounds=33,-607,454x32 id=9182129430174099272
+    @e1250 [text] "archived-14" offscreen actions=scrollIntoView bounds=33,-550,454x17 id=13890653010708249673
+    @e1251 [text] "removed · removed / archived-14" offscreen actions=scrollIntoView bounds=33,-527,454x14 id=2329795158582779660
+    @e1252 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-507,454x14 id=7972213505166478005
+    @e1253 [text] "ARCHIVED DRAFT 14" offscreen actions=scrollIntoView bounds=33,-487,454x15 id=15065339890908920228
+    @e1254 [button] "View draft · removed / archived-14" offscreen actions=press,focus,scrollIntoView bounds=33,-466,454x32 id=13736488508846950751
+    @e1255 [text] "archived-15" offscreen actions=scrollIntoView bounds=33,-409,454x17 id=17405460184425734421
+    @e1256 [text] "removed · removed / archived-15" offscreen actions=scrollIntoView bounds=33,-386,454x14 id=7984634193552727573
+    @e1257 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-366,454x14 id=7797339273864090096
+    @e1258 [text] "ARCHIVED DRAFT 15" offscreen actions=scrollIntoView bounds=33,-346,454x15 id=6387194769518821484
+    @e1259 [button] "View draft · removed / archived-15" offscreen actions=press,focus,scrollIntoView bounds=33,-325,454x32 id=1075630322900166952
+    @e1260 [text] "archived-16" offscreen actions=scrollIntoView bounds=33,-268,454x17 id=10501471040785645003
+    @e1261 [text] "removed · removed / archived-16" offscreen actions=scrollIntoView bounds=33,-245,454x14 id=14960957569614790569
+    @e1262 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-225,454x14 id=17997480366329186335
+    @e1263 [text] "ARCHIVED DRAFT 16" offscreen actions=scrollIntoView bounds=33,-205,454x15 id=14307435372940533173
+    @e1264 [button] "View draft · removed / archived-16" offscreen actions=press,focus,scrollIntoView bounds=33,-184,454x32 id=3403132175569581257
+    @e1265 [text] "archived-17" offscreen actions=scrollIntoView bounds=33,-127,454x17 id=64468936309908045
+    @e1266 [text] "removed · removed / archived-17" offscreen actions=scrollIntoView bounds=33,-104,454x14 id=11712384062771217812
+    @e1267 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,-84,454x14 id=12320900130565245072
+    @e1268 [text] "ARCHIVED DRAFT 17" offscreen actions=scrollIntoView bounds=33,-64,454x15 id=1255879880649699883
+    @e1269 [button] "View draft · removed / archived-17" offscreen actions=press,focus,scrollIntoView bounds=33,-43,454x32 id=10724980590563292106
+    @e1270 [text] "archived-18" offscreen actions=scrollIntoView bounds=33,14,454x17 id=12533405872057182470
+    @e1271 [text] "removed · removed / archived-18" offscreen actions=scrollIntoView bounds=33,37,454x14 id=4998417819697819409
+    @e1272 [text] "Not currently listed · local draft retained" offscreen actions=scrollIntoView bounds=33,57,454x14 id=18352407987483703800
+    @e1273 [text] "ARCHIVED DRAFT 18" offscreen actions=scrollIntoView bounds=33,77,454x15 id=10127438522606413
+    @e1274 [button] "View draft · removed / archived-18" offscreen actions=press,focus,scrollIntoView bounds=33,98,454x32 id=4570925981842446101
+    @e1275 [text] "archived-19" actions=scrollIntoView bounds=33,155,454x17 id=16805051642450801620
+    @e1276 [text] "removed · removed / archived-19" actions=scrollIntoView bounds=33,178,454x14 id=5604305199352785636
+    @e1277 [text] "Not currently listed · local draft retained" actions=scrollIntoView bounds=33,198,454x14 id=17224778906340898763
+    @e1278 [text] "ARCHIVED DRAFT 19" actions=scrollIntoView bounds=33,218,454x15 id=17228106565216751105
+    @e1279 [button] "View draft · removed / archived-19" actions=press,focus,scrollIntoView bounds=33,239,454x32 id=8409412609182191646
+    @e1280 [text] "old-session" actions=scrollIntoView bounds=33,296,454x17 id=2255935922849143307
+    @e1281 [text] "removed · removed / old-session" actions=scrollIntoView bounds=33,319,454x14 id=54320814837879186
+    @e1282 [text] "Not currently listed · local draft retained" actions=scrollIntoView bounds=33,339,454x14 id=4334765806778849588
+    @e1283 [text] "ORPHAN LONG DRAFT Line 01: lost from runtime list, still retained locally. Line 02: lost from runtime list, still retained locally. Line 03: lost from runtime list, still retained …" actions=scrollIntoView bounds=33,359,454x30 id=13602360947679288088
+    @e1284 [button] "View draft · removed / old-session" actions=press,focus,scrollIntoView bounds=33,395,454x32 id=6093023317545020415

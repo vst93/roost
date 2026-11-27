@@ -1,0 +1,9 @@
+@e1 [dialog] "Local drafts" bounds=16,16,488x428 id=17147749161276578543
+  @e2 [text] "Current editor only" bounds=33,39.5,382x19 id=9698739098728853814
+  @e3 [button] "Done" actions=press,focus bounds=423,33,64x32 id=2577946336831123291
+  @e4 [text] "Saved drafts could not be read. Only current editor text is available." bounds=33,77,302x28 id=16022270020414345943
+  @e5 [button] "Review local data" actions=press,focus bounds=343,75,144x32 id=6382958455077763666
+  @e6 [textField] "Find drafts by text, source or session" placeholder="Find drafts by text, source or session" key=draft-filter focused selection=0,0 actions=focus,setValue bounds=33,117,454x32 id=8934261031335893630
+  @e7 [text] "Unsent text stored by roost, including sessions that are no longer listed. Opening a draft never sends it." bounds=33,159,454x28 id=6120519287049593756
+  @e8 [scroll] key=draft-list bounds=33,197,454x230 id=13352279885542134470
+    @e9 [text] "No matching current editor text to show." actions=scrollIntoView bounds=33,197,454x15 id=3022136219424279087
