@@ -341,9 +341,13 @@ func joinHistory(history, live []core.Event) ([]core.Event, []core.Event) {
 			h, e := history[j], live[i]
 			sameID := h.ID != "" && h.ID == e.ID
 			historyContainsLive := e.Text != "" && (strings.HasPrefix(h.Text, e.Text) || strings.HasSuffix(h.Text, e.Text))
-			sameTail := j == len(history)-1 && h.Kind == e.Kind && h.Role == e.Role && e.Text != "" &&
+			// Search backwards for the newest common event, not merely the
+			// last historical row: a subsequent user question may already be
+			// stored after this answer. History is authoritative up to this
+			// anchor; only live events beyond it need appending.
+			sameContent := h.Kind == e.Kind && h.Role == e.Role && e.Text != "" &&
 				(historyContainsLive || strings.HasPrefix(e.Text, h.Text) && h.Text != "")
-			if !sameID && !sameTail {
+			if !sameID && !sameContent {
 				continue
 			}
 			if historyContainsLive {
@@ -353,6 +357,15 @@ func joinHistory(history, live []core.Event) ([]core.Event, []core.Event) {
 			}
 			// Keep the stored ID for reading anchors, but keep the gateway ID
 			// in live so further deltas still coalesce with their own stream.
+			// A later stored event also confirms that this partial stream has
+			// ended. Do not carry its writing cue across the next question.
+			if historyContainsLive && j < len(history)-1 {
+				e.Streaming = false
+			}
+			// Both copies must use the same accumulated text from now on,
+			// otherwise the next delta would continue from a shorter baseline.
+			live[i].Text = e.Text
+			live[i].Streaming = e.Streaming
 			e.ID = h.ID
 			history[j] = e
 			remaining := live[i+1:]
