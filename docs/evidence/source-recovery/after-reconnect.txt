@@ -1,0 +1,52 @@
+@e1000 [button] "Back to sessions" actions=press,focus bounds=18,55.5,30x32 id=1172611730923874973
+@e1001 [text] "Settings" bounds=58,62,59x19 id=13239237182641800790
+@e1002 [button] "Done" actions=press,focus bounds=1160,56.5,62x30 id=11693098551581493525
+@e1003 [text] "Sources" bounds=12,112,208x14 id=6394973795035394155
+@e1004 [button] "Search H" key=H actions=press,focus bounds=12,136,208x53 id=7629047867748410842
+@e1072 [button] "Search J" key=J actions=press,focus bounds=12,199,208x53 id=3206720199539931651
+@e1073 [button] "+ Add source" actions=press,focus bounds=12,774,208x32 id=8653626693004493883
+@e1074 [scroll] bounds=233,98,1007x722 id=13716703176493355503
+  @e1075 [text] "Edit source" actions=scrollIntoView bounds=259,122,420x19 id=6315161269257121978
+  @e1076 [text] "Saved connection · H" actions=scrollIntoView bounds=259,163,420x14 id=8662179756102620853
+  @e1077 [text] "Connected" actions=scrollIntoView bounds=259,183,420x15 id=7636073841597999282
+  @e1078 [text] "Declared capabilities, not a health check · read · reply · approve · stop · search" actions=scrollIntoView bounds=259,204,420x14 id=1931892559949413587
+  @e1079 [text] "Original terminal snapshot is not available from this source." actions=scrollIntoView bounds=259,224,420x14 id=1270150849466921422
+  @e1080 [text] "Local drafts: 1 · queued messages: 1 · held: 1" actions=scrollIntoView bounds=259,244,420x14 id=9373987212035875807
+  @e1081 [text] "Loaded history is cached, not live. Local drafts are kept; paused or uncertain deliveries still need explicit review and resume." actions=scrollIntoView bounds=259,264,420x28 id=1201082544894290754
+  @e1082 [text] "Raw error bodies and connection URLs are omitted here to avoid exposing credentials." actions=scrollIntoView bounds=259,298,420x28 id=14062950875861085439
+  @e1083 [text] "Connection" actions=scrollIntoView bounds=259,348,420x14 id=10126797683724792024
+  @e1084 [text] "Name" actions=scrollIntoView bounds=259,392,420x15 id=16931891173630770447
+  @e1085 [textField] "Name" value="Search H" placeholder="Laptop" focused selection=8,8 actions=focus,setValue,scrollIntoView bounds=259,412,420x32 id=8301588838095594457
+  @e1086 [text] "Kind" actions=scrollIntoView bounds=259,466,420x15 id=13269302900988249659
+  @e1087 [radioGroup] actions=scrollIntoView bounds=259,486,420x32 id=7322315325018431168
+    @e1088 [radio] "Hermes" checked segment actions=press,focus,scrollIntoView bounds=262,489,74x26 id=6519181154132226610
+    @e1089 [radio] "herdr" segment actions=press,focus,scrollIntoView bounds=338,489,58x26 id=15147497412187447248
+    @e1090 [radio] "herdr-core" segment actions=press,focus,scrollIntoView bounds=398,489,93x26 id=13134182387634094936
+    @e1091 [radio] "Codex" segment actions=press,focus,scrollIntoView bounds=493,489,65x26 id=7310229741785537623
+    @e1092 [radio] "Claude" segment actions=press,focus,scrollIntoView bounds=560,489,70x26 id=4710420569105312620
+  @e1093 [text] "Address" actions=scrollIntoView bounds=259,540,420x15 id=4220098868010175676
+  @e1094 [textField] "Address" value="http://127.0.0.1:44453" placeholder="https://hermes.example.com, or a socket path for a local runtime" selection=22,22 actions=focus,setValue,scrollIntoView bounds=259,560,420x32 id=2262126364217944911
+  @e1095 [text] "Authentication" actions=scrollIntoView bounds=259,614,420x14 id=3801517422839981754
+  @e1096 [text] "Token" actions=scrollIntoView bounds=259,658,420x15 id=1955552141321070412
+  @e1097 [textField] "Token" password selection=0,0 actions=focus,setValue,scrollIntoView bounds=259,678,420x32 id=12008110383680845609
+  @e1098 [text] "Stored in the system keychain, never in a file" actions=scrollIntoView bounds=259,715,420x14 id=14635436668022233746
+  @e1099 [text] "or sign in with an account" actions=scrollIntoView bounds=259,751,420x16 id=15249041521410236944
+  @e1100 [text] "Username" actions=scrollIntoView bounds=259,789,420x15 id=13333723258358109004
+  @e1101 [textField] "Username" selection=0,0 actions=focus,setValue,scrollIntoView bounds=259,809,420x32 id=16088610304432965525
+  @e1102 [text] "Password" offscreen actions=scrollIntoView bounds=259,863,420x15 id=5909636261426774531
+  @e1103 [textField] "Password" password offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=259,883,420x32 id=3845811790672113481
+  @e1104 [button] "Test connection" offscreen actions=press,focus,scrollIntoView bounds=259,937,132x32 id=6873842839916027398
+  @e1105 [button] "Remove" offscreen actions=press,focus,scrollIntoView bounds=531,937,81x32 id=268404089286270320
+  @e1106 [button] "Save" offscreen actions=press,focus,scrollIntoView bounds=620,938,59x30 id=5250355193003994207
+  @e1107 [text] "Appearance" offscreen actions=scrollIntoView bounds=259,1014,420x18 id=17965567158855125412
+  @e1108 [text] "Theme" offscreen actions=scrollIntoView bounds=259,1054,420x14 id=12066106020649230907
+  @e1109 [radioGroup] offscreen actions=scrollIntoView bounds=259,1072,420x32 id=7024881208008325956
+    @e1110 [radio] "System" offscreen segment actions=press,focus,scrollIntoView bounds=262,1075,72x26 id=801223489409783836
+    @e1111 [radio] "Dark" checked offscreen segment actions=press,focus,scrollIntoView bounds=336,1075,54x26 id=14263217699150937937
+    @e1112 [radio] "Light" offscreen segment actions=press,focus,scrollIntoView bounds=392,1075,55x26 id=722111866617957314
+  @e1113 [text] "Language" offscreen actions=scrollIntoView bounds=259,1126,420x14 id=12525875937639487129
+  @e1114 [radioGroup] offscreen actions=scrollIntoView bounds=259,1144,420x34 id=2932421192527937344
+    @e1115 [radio] "English" checked offscreen segment actions=press,focus,scrollIntoView bounds=262,1147,70x28 id=14235392495507338397
+    @e1116 [radio] "中文" offscreen segment actions=press,focus,scrollIntoView bounds=334,1147,52x28 id=9670611199649017303
+  @e1117 [switch] offscreen actions=press,focus,scrollIntoView bounds=259,1200,36x20 id=4642107514775211632
+  @e1118 [text] "Notifications when an agent needs you" offscreen actions=scrollIntoView bounds=259,1242,420x15 id=1684025045848188161

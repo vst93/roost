@@ -1,0 +1,44 @@
+=== RUN   TestSourceFailureStructuredAndPrivate
+=== RUN   TestSourceFailureStructuredAndPrivate/en/401
+=== RUN   TestSourceFailureStructuredAndPrivate/en/403
+=== RUN   TestSourceFailureStructuredAndPrivate/en/503
+=== RUN   TestSourceFailureStructuredAndPrivate/en/unknown_http
+=== RUN   TestSourceFailureStructuredAndPrivate/en/unknown_words
+=== RUN   TestSourceFailureStructuredAndPrivate/en/network
+=== RUN   TestSourceFailureStructuredAndPrivate/en/deadline
+=== RUN   TestSourceFailureStructuredAndPrivate/en/path
+=== RUN   TestSourceFailureStructuredAndPrivate/en/capability
+=== RUN   TestSourceFailureStructuredAndPrivate/en/nil
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/401
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/403
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/503
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/unknown_http
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/unknown_words
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/network
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/deadline
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/path
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/capability
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/nil
+--- PASS: TestSourceFailureStructuredAndPrivate (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/401 (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/403 (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/503 (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/unknown_http (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/unknown_words (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/network (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/deadline (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/path (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/capability (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/nil (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/401 (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/403 (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/503 (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/unknown_http (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/unknown_words (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/network (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/deadline (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/path (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/capability (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/nil (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/app	0.006s

@@ -108,9 +108,9 @@ func (a *App) sourcesColumn(c *ui.Context) {
 					}
 					ui.Box(c).Size(6, 6).Radius(3).Background(col)
 				})
-				// One line, cut with an ellipsis: a socket path or a URL wrapped
-				// across two lines in a 232-point column reads as a mistake.
-				ui.Text(c, view.KindLabel(src.Kind)+"  "+src.Addr).FontSize(11).
+				// Identify the configured source without repeating an endpoint
+				// that could contain authentication material.
+				ui.Text(c, view.KindLabel(src.Kind)+" · "+string(src.ID)).FontSize(11).
 					TextColor(a.pal.Text3).MaxLines(1)
 			})
 			if row.Clicked() {
@@ -212,6 +212,7 @@ func (a *App) sectionTitle(c *ui.Context, title string) {
 func (a *App) sourceFields(c *ui.Context) {
 	src := a.form.editing
 	ui.Text(c, S("settings.editSource")).FontSize(15).Bold().TextColor(a.pal.Text)
+	if src.ID != "" { a.sourceDiagnostics(c, src.ID) }
 
 	// One field: a label, an input of a readable width, and the hint under it
 	// rather than as the placeholder, where it disappeared the moment a value
@@ -219,7 +220,8 @@ func (a *App) sourceFields(c *ui.Context) {
 	field := func(label string, v *string, placeholder, hint string) {
 		ui.Column(c).Gap(5).Children(func() {
 			ui.Text(c, label).FontSize(11.5).TextColor(a.pal.Text2)
-			ui.TextInput(c, v).Label(label).Placeholder(placeholder).Grow(1)
+			in := ui.TextInput(c, v).Label(label).Placeholder(placeholder).Grow(1)
+			if label == S("settings.token") { in.Password() }
 			if hint != "" {
 				ui.Text(c, hint).FontSize(10.5).TextColor(a.pal.Text3)
 			}
@@ -258,8 +260,8 @@ func (a *App) sourceFields(c *ui.Context) {
 
 	// The buttons sit with the fields they act on, left-aligned under them,
 	// rather than pushed to the far right edge of the window.
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		if ui.Button(c, S("settings.test")).Clicked() {
+	ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
+		if ui.Button(c, S("settings.test")).Disabled(a.form.testing).Clicked() {
 			a.testSource()
 		}
 		if a.form.testing {
@@ -292,16 +294,6 @@ func (a *App) sourceFields(c *ui.Context) {
 
 	if a.form.err != nil {
 		ui.Text(c, a.form.err.Error()).FontSize(12).TextColor(a.pal.Blocked)
-	}
-	if src.ID != "" {
-		if conn, ok := a.client.Conn(src.ID); ok && conn.Caps != 0 {
-			ui.Column(c).Gap(3).Padding(9, 11).Radius(7).
-				Background(a.pal.Elevated).Children(func() {
-					ui.Text(c, S("settings.caps")).FontSize(10.5).TextColor(a.pal.Text3)
-					ui.Text(c, view.CapSummary(conn.Caps)).FontSize(11.5).
-						TextColor(a.pal.Text2).LineHeight(1.5)
-				})
-		}
 	}
 	if a.confirm.open {
 		a.confirmDialog(c)
@@ -370,38 +362,38 @@ func (a *App) appearanceFields(c *ui.Context) {
 
 // testSource probes the source in the form without saving it.
 func (a *App) testSource() {
+	if a.form.editing == nil || a.form.testing { return }
 	a.form.testing = true
 	a.form.testMsg = ""
+	editing := a.form.editing
+	src := core.Source{ID: editing.ID, Kind: kindOf(a.form.kind), Name: a.form.name, Addr: a.form.addr}
+	token, user, pass := a.form.token, a.form.user, a.form.pass
 	a.refresh()
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
 		defer cancel()
-		src := core.Source{
-			ID:   a.form.editing.ID,
-			Kind: kindOf(a.form.kind),
-			Name: a.form.name,
-			Addr: a.form.addr,
+		ad, err := a.buildWith(src, token, user, pass)
+		var sessions []core.Session
+		var caps core.Cap
+		if err == nil {
+			defer ad.Close()
+			sessions, err = ad.List(ctx)
+			caps = ad.Caps()
 		}
-		ad, err := a.buildWith(src, a.form.token, a.form.user, a.form.pass)
-		a.form.testing = false
-		if err != nil {
-			a.form.testErr = true
-			a.form.testMsg = err.Error()
-			a.refresh()
-			return
-		}
-		defer ad.Close()
-		sessions, err := ad.List(ctx)
-		if err != nil {
-			a.form.testErr = true
-			a.form.testMsg = err.Error()
-			a.refresh()
-			return
-		}
-		a.form.testErr = false
-		a.form.testMsg = fmt.Sprintf("%s · %s", S("conn.connected"), view.CapSummary(ad.Caps()))
-		a.form.testMsg += fmt.Sprintf("  (%d)", len(sessions))
-		a.refresh()
+		a.update(func() {
+			// A probe belongs to this form instance and these exact values.
+			// It cannot publish into a different source or newly edited fields.
+			if a.form.editing != editing { return }
+			a.form.testing = false
+			if a.form.addr != src.Addr || a.form.name != src.Name || kindOf(a.form.kind) != src.Kind ||
+				a.form.token != token || a.form.user != user || a.form.pass != pass {
+				a.form.testMsg, a.form.testErr = S("source.testChanged"), true
+				return
+			}
+			a.form.testErr = err != nil
+			if err != nil { a.form.testMsg = sourceErrorText(err); return }
+			a.form.testMsg = fmt.Sprintf("%s · %s (%d)", S("source.testPassed"), view.CapSummary(caps), len(sessions))
+		})
 	}()
 }
 
@@ -486,6 +478,7 @@ func (a *App) removeSource(id core.SourceID) {
 
 // reconnect rebuilds every connection from the settings.
 func (a *App) reconnect() {
+	a.sourceRetrying = nil
 	a.findTarget = nil
 	a.queueDetail = nil
 	if a.term != nil && a.term.original { a.closeTerminal() }

@@ -1,0 +1,53 @@
+@e819 [button] "Back to sessions" actions=press,focus bounds=18,55.5,30x32 id=1172611730923874973
+@e820 [text] "Settings" bounds=58,62,59x19 id=13239237182641800790
+@e821 [button] "Done" actions=press,focus bounds=560,56.5,62x30 id=11693098551581493525
+@e822 [text] "Sources" bounds=12,112,208x14 id=6394973795035394155
+@e823 [button] "Search H" key=H actions=press,focus bounds=12,136,208x53 id=7629047867748410842
+@e824 [button] "Search J" key=J actions=press,focus bounds=12,199,208x53 id=3206720199539931651
+@e839 [button] "+ Add source" actions=press,focus bounds=12,774,208x32 id=8653626693004493883
+@e840 [scroll] bounds=233,98,407x722 id=13716703176493355503
+  @e841 [text] "Edit source" offscreen actions=scrollIntoView bounds=259,-143,355x19 id=6315161269257121978
+  @e842 [text] "Saved connection · H" offscreen actions=scrollIntoView bounds=259,-102,355x14 id=8662179756102620853
+  @e843 [text] "Connected" offscreen actions=scrollIntoView bounds=259,-82,355x15 id=7636073841597999282
+  @e844 [text] "Declared capabilities, not a health check · read · reply · approve · stop · search" offscreen actions=scrollIntoView bounds=259,-61,355x28 id=1931892559949413587
+  @e890 [text] "Original terminal snapshot is not available from this source." offscreen actions=scrollIntoView bounds=259,-27,355x14 id=1270150849466921422
+  @e846 [text] "Local drafts: 1 · queued messages: 1 · held: 1" offscreen actions=scrollIntoView bounds=259,-7,355x14 id=9373987212035875807
+  @e847 [text] "Loaded history is cached, not live. Local drafts are kept; paused or uncertain deliveries still need explicit review and resume." offscreen actions=scrollIntoView bounds=259,13,355x28 id=1201082544894290754
+  @e848 [text] "Raw error bodies and connection URLs are omitted here to avoid exposing credentials." offscreen actions=scrollIntoView bounds=259,47,355x28 id=14062950875861085439
+  @e852 [text] "Connection" actions=scrollIntoView bounds=259,97,355x14 id=10126797683724792024
+  @e853 [text] "Name" actions=scrollIntoView bounds=259,141,355x15 id=16931891173630770447
+  @e854 [textField] "Name" value="Unsaved H name" placeholder="Laptop" focused selection=14,14 actions=focus,setValue,scrollIntoView bounds=259,161,355x32 id=8301588838095594457
+  @e855 [text] "Kind" actions=scrollIntoView bounds=259,215,355x15 id=13269302900988249659
+  @e856 [radioGroup] actions=scrollIntoView bounds=259,235,355x32 id=7322315325018431168
+    @e857 [radio] "Hermes" checked segment actions=press,focus,scrollIntoView bounds=262,238,74x26 id=6519181154132226610
+    @e858 [radio] "herdr" segment actions=press,focus,scrollIntoView bounds=338,238,58x26 id=15147497412187447248
+    @e859 [radio] "herdr-core" segment actions=press,focus,scrollIntoView bounds=398,238,93x26 id=13134182387634094936
+    @e860 [radio] "Codex" segment actions=press,focus,scrollIntoView bounds=493,238,65x26 id=7310229741785537623
+    @e861 [radio] "Claude" segment actions=press,focus,scrollIntoView bounds=560,238,70x26 id=4710420569105312620
+  @e862 [text] "Address" actions=scrollIntoView bounds=259,289,355x15 id=4220098868010175676
+  @e863 [textField] "Address" value="http://127.0.0.1:44453" placeholder="https://hermes.example.com, or a socket path for a local runtime" selection=22,22 actions=focus,setValue,scrollIntoView bounds=259,309,355x32 id=2262126364217944911
+  @e864 [text] "Authentication" actions=scrollIntoView bounds=259,363,355x14 id=3801517422839981754
+  @e865 [text] "Token" actions=scrollIntoView bounds=259,407,355x15 id=1955552141321070412
+  @e866 [textField] "Token" password selection=0,0 actions=focus,setValue,scrollIntoView bounds=259,427,355x32 id=12008110383680845609
+  @e867 [text] "Stored in the system keychain, never in a file" actions=scrollIntoView bounds=259,464,355x14 id=14635436668022233746
+  @e868 [text] "or sign in with an account" actions=scrollIntoView bounds=259,500,355x16 id=15249041521410236944
+  @e869 [text] "Username" actions=scrollIntoView bounds=259,538,355x15 id=13333723258358109004
+  @e870 [textField] "Username" selection=0,0 actions=focus,setValue,scrollIntoView bounds=259,558,355x32 id=16088610304432965525
+  @e871 [text] "Password" actions=scrollIntoView bounds=259,612,355x15 id=5909636261426774531
+  @e872 [textField] "Password" password selection=0,0 actions=focus,setValue,scrollIntoView bounds=259,632,355x32 id=3845811790672113481
+  @e873 [button] "Test connection" actions=press,focus,scrollIntoView bounds=259,686,132x32 id=6873842839916027398
+  @e894 [text] "Fields changed during the check. Test again before saving." actions=scrollIntoView bounds=259,726,329x15 id=10646258817984244582
+  @e875 [button] "Remove" actions=press,focus,scrollIntoView bounds=259,749,81x32 id=5250355193003994207
+  @e893 [button] "Save" actions=press,focus,scrollIntoView bounds=348,750,59x30 id=634933275121332754
+  @e876 [text] "Appearance" offscreen actions=scrollIntoView bounds=259,826,355x18 id=17965567158855125412
+  @e877 [text] "Theme" offscreen actions=scrollIntoView bounds=259,866,355x14 id=12066106020649230907
+  @e878 [radioGroup] offscreen actions=scrollIntoView bounds=259,884,355x32 id=7024881208008325956
+    @e879 [radio] "System" offscreen segment actions=press,focus,scrollIntoView bounds=262,887,72x26 id=801223489409783836
+    @e880 [radio] "Dark" checked offscreen segment actions=press,focus,scrollIntoView bounds=336,887,54x26 id=14263217699150937937
+    @e881 [radio] "Light" offscreen segment actions=press,focus,scrollIntoView bounds=392,887,55x26 id=722111866617957314
+  @e882 [text] "Language" offscreen actions=scrollIntoView bounds=259,938,355x14 id=12525875937639487129
+  @e883 [radioGroup] offscreen actions=scrollIntoView bounds=259,956,355x34 id=2932421192527937344
+    @e884 [radio] "English" checked offscreen segment actions=press,focus,scrollIntoView bounds=262,959,70x28 id=14235392495507338397
+    @e885 [radio] "中文" offscreen segment actions=press,focus,scrollIntoView bounds=334,959,52x28 id=9670611199649017303
+  @e886 [switch] offscreen actions=press,focus,scrollIntoView bounds=259,1012,36x20 id=4642107514775211632
+  @e887 [text] "Notifications when an agent needs you" offscreen actions=scrollIntoView bounds=259,1054,355x15 id=1684025045848188161

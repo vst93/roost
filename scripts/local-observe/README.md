@@ -74,3 +74,8 @@ in the same session; `textonly` returns two ID-less snippets for that session.
 Connect two distinct roost source IDs to the fixture to observe source isolation,
 message-ID deduplication and explicit per-session aggregation of ID-less hits.
 Historical screenshots under `search-location/` describe the earlier fixture version.
+
+For source diagnostics, `search-state.json` also accepts a `status` map of HTTP
+status codes keyed by path; `errors` supplies the fixture response body (default
+status 503). Use only artificial non-secret markers in response bodies. This
+covers 401/403 versus unknown HTTP status without relying on substring guessing.

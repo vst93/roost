@@ -86,7 +86,8 @@ type App struct {
 	findNotice  string
 
 	// settings form
-	form settingsForm
+	form           settingsForm
+	sourceRetrying map[core.SourceID]bool
 	// toasts are the transient messages at the bottom.
 	toasts []toast
 	// askDrafts holds the text typed into clarify and secret cards.

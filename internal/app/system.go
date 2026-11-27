@@ -42,7 +42,7 @@ func (a *App) Menu() *mygo.Menu {
 			})},
 			{Label: i18n.S("header.refresh"), Accelerator: "CmdOrCtrl+R", Click: click(func() {
 				if a.hasSel {
-					go func() { _ = a.client.Refresh(a.ctx, a.selected.Source) }()
+					a.refreshSource(a.selected.Source)
 				}
 			})},
 			{Type: mygo.MenuItemSeparator},

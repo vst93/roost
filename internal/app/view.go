@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path"
 	"runtime"
@@ -12,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
-	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/view"
@@ -385,7 +383,7 @@ func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
 		}
 	}
 	if m.Item(S("menu.refreshSource")).Chosen() {
-		go func() { _ = a.client.Refresh(a.ctx, s.Source) }()
+		a.refreshSource(s.Source)
 	}
 }
 
@@ -469,20 +467,18 @@ func (a *App) emptySpec(c *ui.Context) (stateSpec, bool) {
 	}
 	body := S("state.offlineBody")
 	if conn.Err != nil {
-		body = conn.Err.Error() + "\n\n" + body
+		body = sourceErrorText(conn.Err) + "\n\n" + S("source.retainedHint")
 	}
 	return stateSpec{
 		glyph: "!",
 		title: fmt.Sprintf(S("state.offlineTitle"), name),
 		body:  body,
 		actions: func() {
-			if conn.Adapter != nil && ui.PrimaryButton(c, S("conn.retry")).Clicked() {
-				id := conn.Source.ID
-				go func() { _ = a.client.Refresh(a.ctx, id) }()
-				a.refresh()
+			if conn.Adapter != nil && ui.PrimaryButton(c, S("conn.retry")).Disabled(a.sourceRetrying[conn.Source.ID]).Clicked() {
+				a.retrySource(conn.Source.ID)
 			}
 			if ui.Button(c, S("state.openSettings")).Clicked() {
-				a.openSettings()
+				a.openSourceSettings(conn.Source.ID)
 			}
 		},
 	}, true
@@ -661,7 +657,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 							}
 						}
 						if ui.Button(c, "⟳").Label(S("header.refresh")).Width(34).Clicked() {
-							go func() { _ = a.client.Refresh(a.ctx, a.selected.Source) }()
+							a.refreshSource(a.selected.Source)
 						}
 					})
 			}
@@ -776,7 +772,7 @@ func (a *App) transcriptView(c *ui.Context) {
 			return
 		}
 		if a.loadErr != nil {
-			ui.Text(c, a.loadErr.Error()).FontSize(11).TextColor(a.pal.Blocked).Padding(8, 18)
+			ui.Text(c, a.historyErrorText(a.loadErr)).FontSize(11).TextColor(a.pal.Blocked).Padding(8, 18)
 		}
 		if a.loading {
 			ui.Text(c, S("state.loadingTitle")).FontSize(11).TextColor(a.pal.Text3).Padding(8, 18)
@@ -1162,77 +1158,28 @@ func (a *App) statePane(c *ui.Context, spec stateSpec) {
 	})
 }
 
-// errorPane is a failure the person can read and act on: the runtime's own
-// words first, then what to do about it. roost never starts an agent, so the
-// fix is always something the person does to their own service.
+// errorPane uses structured, credential-safe diagnostics and a read-only retry.
 func (a *App) errorPane(c *ui.Context, err error) {
-	hint, command := a.adviceFor(err)
-	// The specific advice replaces the general one, never joins it: two
-	// sentences saying "roost does not start this for you" in a row is what the
-	// first screenshot of this panel showed.
-	body := err.Error()
-	if hint != "" {
-		body += "\n\n" + hint
-		if command != "" {
-			body += "\n" + command
-		}
-	} else {
-		body += "\n\n" + S("conn.hint")
-	}
+	body := a.historyErrorText(err)
 	a.statePane(c, stateSpec{
 		glyph: "!",
 		title: S("error.title"),
 		body:  body,
 		actions: func() {
-			if ui.PrimaryButton(c, S("conn.retry")).Clicked() {
-				k := a.selected
-				a.loading = true
-				a.loadErr = nil
-				a.load(k)
+			if ui.PrimaryButton(c, S("conn.retry")).Disabled(a.sourceRetrying[a.selected.Source]).Clicked() {
+				if !a.connected(a.selected) {
+					a.retrySource(a.selected.Source)
+				} else {
+					a.loading = true
+					a.loadErr = nil
+					a.load(a.selected)
+				}
 			}
 			if ui.Button(c, S("header.settings")).Clicked() {
-				a.openSettings()
+				a.openSourceSettings(a.selected.Source)
 			}
 		},
 	})
-}
-
-// adviceFor turns a connection failure into the two things a person needs: a
-// sentence about what happened, and the command that fixes it, when roost knows
-// one.
-func (a *App) adviceFor(err error) (hint, command string) {
-	if err == nil {
-		return "", ""
-	}
-	var u *adapter.Unavailable
-	if errors.As(err, &u) {
-		src := a.sourceOf(a.selected.Source)
-		switch src.Kind {
-		case core.KindHermes:
-			addr := src.Addr
-			if addr == "" {
-				addr = "http://127.0.0.1:9119"
-			}
-			return S("error.hermesDown"), "hermes serve   # then: curl -s " + addr + "/api/health"
-		case core.KindHerdrTUI:
-			return S("error.herdrDown"), "herdr   # its socket is " + firstNonEmpty(src.Addr, "~/.config/herdr/herdr.sock")
-		case core.KindHerdrCore:
-			return S("error.herdrCoreDown"), "hc serve   # its socket is " + firstNonEmpty(src.Addr, "$XDG_RUNTIME_DIR/herdr-core/default.sock")
-		}
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return S("error.timeout"), ""
-	}
-	return "", ""
-}
-
-func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 // composerView is the reply box: the only large control in the window.
@@ -1240,16 +1187,15 @@ func (a *App) composerView(c *ui.Context) {
 	if !a.connected(a.selected) {
 		ui.Column(c).Padding(12, 18).Gap(6).Children(func() {
 			a.queueStrip(c)
-			ui.Text(c, S("composer.offlineHint")).FontSize(11).TextColor(a.pal.Text3).LineHeight(1.5)
+			ui.Text(c, S("source.retainedHint")).FontSize(11).TextColor(a.pal.Text3).LineHeight(1.5)
 			ui.Row(c).Gap(8).Children(func() {
 				if conn, ok := a.client.Conn(a.selected.Source); ok && conn.Adapter != nil {
-					if ui.Button(c, S("conn.retry")).Clicked() {
-						cl, id := a.client, a.selected.Source
-						go func() { _ = cl.Refresh(a.ctx, id) }()
+					if ui.Button(c, S("source.retry")).Disabled(a.sourceRetrying[a.selected.Source]).Clicked() {
+						a.retrySource(a.selected.Source)
 					}
 				}
 				if ui.Button(c, S("header.settings")).Clicked() {
-					a.openSettings()
+					a.openSourceSettings(a.selected.Source)
 				}
 			})
 		})

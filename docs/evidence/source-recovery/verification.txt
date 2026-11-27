@@ -1,0 +1,8 @@
+PASS: structured HTTP401 authentication, HTTP403 denied, HTTP418 unknown and HTTP503 server error, without private response marker.
+PASS: offline chat keeps cached history, explains drafts/held queue and opens the selected source settings.
+PASS: delayed read retry has disabled re-entry and checking feedback; successful recovery retains held queue.
+PASS: form read check belongs to exact form/values; switching source ignores old result, edited values reject stale result.
+PASS: successful form test says read-only check, not send test.
+PASS: wide/narrow diagnostics and retry visible; save/reconnect preserves all three drafts and paused/uncertain queues.
+PASS: fixture only GET and WS-ticket setup; no prompt/approval/new-session writes.
+Only isolated loopback fixture and native window; no real runtime compatibility claim.

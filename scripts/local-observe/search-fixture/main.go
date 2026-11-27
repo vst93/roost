@@ -18,6 +18,7 @@ import (
 )
 
 type state struct {
+	Status  map[string]int    `json:"status"`
 	DelayMS map[string]int    `json:"delay_ms"`
 	Errors  map[string]string `json:"errors"`
 }
@@ -57,7 +58,11 @@ func main() {
 		// rewrite an old response. A closed client is not treated as success.
 		time.Sleep(time.Duration(st.DelayMS[key]) * time.Millisecond)
 		if msg := st.Errors[key]; msg != "" {
-			http.Error(w, msg, 503)
+			code := st.Status[key]
+			if code == 0 {
+				code = 503
+			}
+			http.Error(w, msg, code)
 			return
 		}
 		if r.URL.Path == "/api/ws" {
