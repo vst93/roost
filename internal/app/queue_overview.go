@@ -44,6 +44,7 @@ func (a *App) localQueues(query string) []localQueue {
 	return out
 }
 func (a *App) openQueues() {
+	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
 	a.shortcutPanel = nil

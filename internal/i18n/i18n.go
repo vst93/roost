@@ -390,7 +390,7 @@ var en = map[string]string{
 	"requests.changed": "This request ended or changed. Return to the list and review it again; no action was taken.",
 	"requests.unlisted": "The original conversation is not currently listed. This view will not reconnect or create a replacement.",
 	"requests.offline": "Source is offline. This is a retained request, not confirmation that it is still waiting.",
-	"requests.openHint": "Open the original conversation to answer there. Typed answers and secrets are never shown in this overview.",
+	"requests.openHint": "Open the original conversation and reveal this request; answer there separately. Typed answers and secrets are never shown here.",
 	"requests.back": "Back to requests",
 	"requests.open": "Open conversation",
 
@@ -1029,7 +1029,7 @@ var zh = map[string]string{
 	"requests.changed": "此请求已结束或变化。请返回列表重新查看；未执行任何操作。",
 	"requests.unlisted": "原会话当前不在列表中。这里不会重连或创建替代会话。",
 	"requests.offline": "来源已离线。这是保留的请求，不代表它仍在等待回答。",
-	"requests.openHint": "打开原会话后再回答；此总览不展示已输入的回答或秘密。",
+	"requests.openHint": "打开原会话并定位此请求，再单独回答；此总览不展示已输入的回答或秘密。",
 	"requests.back": "返回请求列表",
 	"requests.open": "打开会话",
 

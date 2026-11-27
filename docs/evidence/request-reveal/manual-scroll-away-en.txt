@@ -1,0 +1,107 @@
+@e314 [button] "Back to sessions" actions=press,focus bounds=18,9.5,30x32 id=6420827271099258612
+@e315 [button] "Previous conversation" actions=press,focus bounds=58,9.5,30x32 id=16074429218683534157
+@e316 [button] "Next visited conversation" disabled bounds=90,9.5,30x32 id=7203145708642031183
+@e317 [text] "H research" bounds=130,7,151x19 id=9100535665244293277
+@e318 [text] "needs you" bounds=147,29,30x14 id=11224567807315187671
+@e319 [text] "H · Same name · Local title" bounds=192,29,89x14 id=13023820625055882697
+@e320 [button] "Search" actions=press,focus bounds=292,9.5,34x32 id=8222858998010917925
+@e321 [button] "New session" actions=press,focus bounds=327,9.5,34x32 id=1790989904975936282
+@e322 [button] "Original terminal snapshot" actions=press,focus bounds=362,9.5,34x32 id=13072455345554417531
+@e323 [button] "Local reading bookmarks" actions=press,focus bounds=397,9.5,34x32 id=16496160003646174542
+@e324 [button] "Manage local groups" actions=press,focus bounds=432,9.5,34x32 id=4519628940992914186
+@e325 [button] "Refresh" actions=press,focus bounds=467,9.5,34x32 id=11577856126811491186
+@e326 [list] key=transcript item=0/19 bounds=0,52,520x126.60000610351562 id=2646961129635059872
+  @e327 [listItem] "08:43 Bookmark message 15 Message 15: history paragraph for continued reading. This is controlled history, not live output." key="15" offscreen item=16/19 actions=scrollIntoView bounds=18,-245.31997680664062,484x100.97999572753906 id=15850197410671335589
+    @e328 [text] "08:43" offscreen actions=scrollIntoView bounds=18,-216.31997680664062,29x14 id=15125493275775106223
+    @e329 [button] "Bookmark message 15" offscreen actions=press,focus,scrollIntoView bounds=472,-221.31997680664062,30x24 id=6819733725643387659
+    @e330 [text] "Message 15: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-191.31997680664062,484x46.97999954223633 id=15902726072829084489
+  @e331 [listItem] "08:53 Bookmark message 16 Message 16: history paragraph for continued reading. This is controlled history, not live output." key="16" offscreen item=17/19 actions=scrollIntoView bounds=18,-144.33998107910156,484x100.97999572753906 id=279863879660918505
+    @e332 [text] "08:53" offscreen actions=scrollIntoView bounds=18,-115.33998107910156,28x14 id=5312565124512818935
+    @e333 [button] "Bookmark message 16" offscreen actions=press,focus,scrollIntoView bounds=472,-120.33998107910156,30x24 id=3238039613750794065
+    @e334 [text] "Message 16: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-90.33998107910156,484x46.97999954223633 id=11447079455961173699
+  @e335 [listItem] "09:03 Bookmark message 17 Message 17: history paragraph for continued reading. This is controlled history, not live output." key="17" item=18/19 actions=scrollIntoView bounds=18,-43.3599853515625,484x100.97999572753906 id=1791245035690205640
+    @e336 [text] "09:03" offscreen actions=scrollIntoView bounds=18,-14.3599853515625,30x14 id=6568512425994016143
+    @e337 [button] "Bookmark message 17" offscreen actions=press,focus,scrollIntoView bounds=472,-19.3599853515625,30x24 id=15587982555761380163
+    @e338 [text] "Message 17: history paragraph for continued reading. This is controlled history, not live output." actions=scrollIntoView bounds=18,10.6400146484375,484x46.97999954223633 id=2285357545577903271
+  @e339 [listItem] "09:13 Bookmark message 18 Message 18: history paragraph for continued reading. This is controlled history, not live output." key="18" item=19/19 actions=scrollIntoView bounds=18,57.62001037597656,484x100.97999572753906 id=8363368750356867254
+    @e340 [text] "09:13" actions=scrollIntoView bounds=18,86.62001037597656,27x14 id=2897124386975329872
+    @e341 [button] "Bookmark message 18" actions=press,focus,scrollIntoView bounds=472,81.62001037597656,30x24 id=3492162330868291245
+    @e342 [text] "Message 18: history paragraph for continued reading. This is controlled history, not live output." actions=scrollIntoView bounds=18,111.62001037597656,484x46.97999954223633 id=8689175009459316185
+@e343 [scroll] key=composer-pending bounds=18,188.60000610351562,484x110.39999389648438 id=14123396774207068873
+  @e344 [text] "Choose the release branch" actions=scrollIntoView bounds=33,188.60000610351562,398x17 id=7918516309807151502
+  @e345 [text] "needs you" actions=scrollIntoView bounds=438,190.60000610351562,49x13 id=1700176046199032903
+  @e346 [text] "Branch for review?" actions=scrollIntoView bounds=33,214.60000610351562,454x15 id=2421658112468733848
+  @e347 [button] "main" actions=press,focus,scrollIntoView bounds=33,238.60000610351562,61x32 id=8332241094474630452
+  @e348 [button] "release" actions=press,focus,scrollIntoView bounds=100,238.60000610351562,78x32 id=6066272379985479629
+  @e349 [text] "Isolated credential prompt" offscreen actions=scrollIntoView bounds=33,304.6000061035156,398x17 id=341371015682656243
+  @e350 [text] "needs you" offscreen actions=scrollIntoView bounds=438,306.6000061035156,49x13 id=1966184250703731605
+  @e351 [textField] "Isolated credential prompt" password offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,330.6000061035156,454x32 id=12407040385101648828
+  @e352 [text] "This is not echoed back into the transcript." offscreen actions=scrollIntoView bounds=33,379.6000061035156,370x14 id=16185740238580389959
+  @e353 [button] "Answer" disabled offscreen actions=scrollIntoView bounds=411,371.6000061035156,76x30 id=11524968712209470385
+  @e354 [text] "Review item 00" offscreen actions=scrollIntoView bounds=33,435.6000061035156,398x17 id=10912976405447362978
+  @e355 [text] "needs you" offscreen actions=scrollIntoView bounds=438,437.6000061035156,49x13 id=6283447821023349063
+  @e356 [text] "Controlled pending detail 00?" offscreen actions=scrollIntoView bounds=33,461.6000061035156,454x15 id=9787477440721509702
+  @e357 [textField] "Controlled pending detail 00?" placeholder="Controlled pending detail 00?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,485.6000061035156,454x32 id=10652857030546259138
+  @e358 [button] "Answer" disabled offscreen actions=scrollIntoView bounds=33,526.5999755859375,454x30 id=2245168518979370529
+  @e359 [text] "Review item 01" offscreen actions=scrollIntoView bounds=33,590.5999755859375,398x17 id=2792693444046616236
+  @e360 [text] "needs you" offscreen actions=scrollIntoView bounds=438,592.5999755859375,49x13 id=83586074871073822
+  @e361 [text] "Controlled pending detail 01?" offscreen actions=scrollIntoView bounds=33,616.5999755859375,454x15 id=17898133114280606013
+  @e362 [textField] "Controlled pending detail 01?" placeholder="Controlled pending detail 01?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,640.5999755859375,454x32 id=12695682230078370272
+  @e363 [button] "Answer" disabled offscreen actions=scrollIntoView bounds=33,681.5999755859375,454x30 id=11496829545310754252
+  @e364 [text] "Review item 02" offscreen actions=scrollIntoView bounds=33,745.5999755859375,398x17 id=8736456217194806020
+  @e365 [text] "needs you" offscreen actions=scrollIntoView bounds=438,747.5999755859375,49x13 id=13975489509855323547
+  @e366 [text] "Controlled pending detail 02?" offscreen actions=scrollIntoView bounds=33,771.5999755859375,454x15 id=10575902390357322521
+  @e367 [textField] "Controlled pending detail 02?" placeholder="Controlled pending detail 02?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,795.5999755859375,454x32 id=17153762803622073272
+  @e368 [button] "Answer" disabled offscreen actions=scrollIntoView bounds=33,836.5999755859375,454x30 id=13902591344465956029
+  @e369 [text] "Review item 03" offscreen actions=scrollIntoView bounds=33,900.5999755859375,398x17 id=12624000058169095673
+  @e370 [text] "needs you" offscreen actions=scrollIntoView bounds=438,902.5999755859375,49x13 id=9939148417825849333
+  @e371 [text] "Controlled pending detail 03?" offscreen actions=scrollIntoView bounds=33,926.5999755859375,454x15 id=4215976442814672560
+  @e372 [textField] "Controlled pending detail 03?" placeholder="Controlled pending detail 03?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,950.5999755859375,454x32 id=9164995768918665275
+  @e373 [button] "Answer" disabled offscreen actions=scrollIntoView bounds=33,991.5999755859375,454x30 id=1645310188229295663
+  @e374 [text] "Review item 04" offscreen actions=scrollIntoView bounds=33,1055.5999755859375,398x17 id=12005286750061311991
+  @e375 [text] "needs you" offscreen actions=scrollIntoView bounds=438,1057.5999755859375,49x13 id=18090910766910717536
+  @e376 [text] "Controlled pending detail 04?" offscreen actions=scrollIntoView bounds=33,1081.5999755859375,454x15 id=4778262724762841731
+  @e377 [textField] "Controlled pending detail 04?" placeholder="Controlled pending detail 04?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,1105.5999755859375,454x32 id=10171071322833051348
+  @e378 [button] "Answer" disabled offscreen actions=scrollIntoView bounds=33,1146.5999755859375,454x30 id=13014452777780290818
+  @e379 [text] "Review item 05" offscreen actions=scrollIntoView bounds=33,1210.5999755859375,398x17 id=6997574513631736927
+  @e380 [text] "needs you" offscreen actions=scrollIntoView bounds=438,1212.5999755859375,49x13 id=13755760938678230550
+  @e381 [text] "Controlled pending detail 05?" offscreen actions=scrollIntoView bounds=33,1236.5999755859375,454x15 id=1876177801705898670
+  @e382 [textField] "Controlled pending detail 05?" placeholder="Controlled pending detail 05?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,1260.5999755859375,454x32 id=17888693054626108478
+  @e383 [button] "Answer" disabled offscreen actions=scrollIntoView bounds=33,1301.5999755859375,454x30 id=12201683259232135416
+  @e384 [text] "Review item 06" offscreen actions=scrollIntoView bounds=33,1365.5999755859375,398x17 id=981153393460795485
+  @e385 [text] "needs you" offscreen actions=scrollIntoView bounds=438,1367.5999755859375,49x13 id=2219183878232103814
+  @e386 [text] "Controlled pending detail 06?" offscreen actions=scrollIntoView bounds=33,1391.5999755859375,454x15 id=7166708269939976965
+  @e387 [textField] "Controlled pending detail 06?" placeholder="Controlled pending detail 06?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,1415.5999755859375,454x32 id=2343030080244084255
+  @e388 [button] "Answer" disabled offscreen actions=scrollIntoView bounds=33,1456.5999755859375,454x30 id=2880951997141398659
+  @e389 [text] "Review item 07" offscreen actions=scrollIntoView bounds=33,1520.5999755859375,398x17 id=13170960281825683183
+  @e390 [text] "needs you" offscreen actions=scrollIntoView bounds=438,1522.5999755859375,49x13 id=17033288702830992597
+  @e391 [text] "Controlled pending detail 07?" offscreen actions=scrollIntoView bounds=33,1546.5999755859375,454x15 id=17200922792936707565
+  @e392 [textField] "Controlled pending detail 07?" placeholder="Controlled pending detail 07?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,1570.5999755859375,454x32 id=4691643539707958477
+  @e393 [button] "Answer" disabled offscreen actions=scrollIntoView bounds=33,1611.5999755859375,454x30 id=484976129958466603
+  @e394 [text] "Review item 08" offscreen actions=scrollIntoView bounds=33,1675.5999755859375,398x17 id=17371093519269246220
+  @e395 [text] "needs you" offscreen actions=scrollIntoView bounds=438,1677.5999755859375,49x13 id=10129432275542900507
+  @e396 [text] "Controlled pending detail 08?" offscreen actions=scrollIntoView bounds=33,1701.5999755859375,454x15 id=10109567520829766208
+  @e397 [textField] "Controlled pending detail 08?" placeholder="Controlled pending detail 08?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,1725.5999755859375,454x32 id=7476295239696556188
+  @e398 [button] "Answer" disabled offscreen actions=scrollIntoView bounds=33,1766.5999755859375,454x30 id=8121092842089717119
+  @e399 [text] "Review item 09" offscreen actions=scrollIntoView bounds=33,1830.5999755859375,398x17 id=17201348933178042570
+  @e400 [text] "needs you" offscreen actions=scrollIntoView bounds=438,1832.5999755859375,49x13 id=15509980391020867786
+  @e401 [text] "Controlled pending detail 09?" offscreen actions=scrollIntoView bounds=33,1856.5999755859375,454x15 id=1002190869981056913
+  @e402 [textField] "Controlled pending detail 09?" placeholder="Controlled pending detail 09?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,1880.5999755859375,454x32 id=3837355966362822424
+  @e403 [button] "Answer" disabled offscreen actions=scrollIntoView bounds=33,1921.5999755859375,454x30 id=8432656049555892017
+  @e404 [text] "Review item 10" offscreen actions=scrollIntoView bounds=33,1985.5999755859375,398x17 id=9893398814470509143
+  @e405 [text] "needs you" offscreen actions=scrollIntoView bounds=438,1987.5999755859375,49x13 id=14107302366252993552
+  @e406 [text] "Controlled pending detail 10?" offscreen actions=scrollIntoView bounds=33,2011.5999755859375,454x15 id=15822482308649616017
+  @e407 [textField] "Controlled pending detail 10?" placeholder="Controlled pending detail 10?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,2035.5999755859375,454x32 id=7119645012622950653
+  @e408 [button] "Answer" disabled offscreen actions=scrollIntoView bounds=33,2076.60009765625,454x30 id=3553919177024632570
+  @e409 [text] "Review item 11" offscreen actions=scrollIntoView bounds=33,2140.60009765625,398x17 id=5252180380409003762
+  @e410 [text] "needs you" offscreen actions=scrollIntoView bounds=438,2142.60009765625,49x13 id=15228195482732280112
+  @e411 [text] "Controlled pending detail 11?" offscreen actions=scrollIntoView bounds=33,2166.60009765625,454x15 id=5550923827623393979
+  @e412 [textField] "Controlled pending detail 11?" placeholder="Controlled pending detail 11?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,2190.60009765625,454x32 id=13791755677936089940
+  @e413 [button] "Answer" disabled offscreen actions=scrollIntoView bounds=33,2231.60009765625,454x30 id=11753581549953763951
+@e414 [text] "Draft saved locally" bounds=29,321,287x14 id=11976208192576405972
+@e415 [button] "Reading focus" actions=press,focus bounds=324,314,57x28 id=9396561815052977358
+@e416 [button] "Expand editor" actions=press,focus bounds=389,314,102x28 id=10454639923724668427
+@e417 [textField] "Message" value="KEEP H DRAFT" placeholder="Reply to the agent…" key="{composer {H h-one}}" multiline selection=12,12 actions=focus,setValue bounds=29,348,462x35 id=4947257580989750115
+@e418 [text] "Answer what is waiting first" bounds=29,389,462x14 id=3539622569588328514
+@e419 [text] "Enter: Queue · Shift+Enter: new line" bounds=29,417,384x14 id=4214231826269325688
+@e420 [button] "Queue" actions=press,focus bounds=421,409,70x30 id=4123046322617680201

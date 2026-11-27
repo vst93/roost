@@ -1,0 +1,20 @@
+=== RUN   TestRequestRevealExactSnapshotAndFrameLifetime
+--- PASS: TestRequestRevealExactSnapshotAndFrameLifetime (0.00s)
+=== RUN   TestRequestRevealOpenFailureAndLatestIntent
+--- PASS: TestRequestRevealOpenFailureAndLatestIntent (0.00s)
+=== RUN   TestRequestRevealDoesNotFocusSubmitOrRepeat
+--- PASS: TestRequestRevealDoesNotFocusSubmitOrRepeat (0.20s)
+=== RUN   TestRequestsInventoryIsolationCopiesAndNoAnswerData
+--- PASS: TestRequestsInventoryIsolationCopiesAndNoAnswerData (0.09s)
+=== RUN   TestRequestsStaleEndedChangedAndClosedOwners
+--- PASS: TestRequestsStaleEndedChangedAndClosedOwners (0.00s)
+=== RUN   TestRequestsOpenDraftFailureExactTargetAndReadingLayout
+--- PASS: TestRequestsOpenDraftFailureExactTargetAndReadingLayout (0.00s)
+=== RUN   TestRequestsModalKeysAndReadOnlyActions
+--- PASS: TestRequestsModalKeysAndReadOnlyActions (0.23s)
+=== RUN   TestRequestsKindsAndTranslations
+--- PASS: TestRequestsKindsAndTranslations (0.00s)
+=== RUN   TestRequestsPreserveQueueReadingAndAnswerHolders
+--- PASS: TestRequestsPreserveQueueReadingAndAnswerHolders (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/app	1.593s

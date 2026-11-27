@@ -22,6 +22,7 @@ func (a *App) localStorageBanner(c *ui.Context) {
 }
 func (a *App) openLocalRecovery() {
 	a.readingFocus = false
+	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
 	a.shortcutPanel = nil

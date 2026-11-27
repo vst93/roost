@@ -38,6 +38,7 @@ type App struct {
 	organization *store.Groups
 	groupManager *groupManagerState
 	bookmarks *store.Bookmarks
+	requestReveal *core.Ask
 	requestPanel *requestPanel
 	titlePanel *localTitlePanel
 	shortcutPanel *shortcutHelp
@@ -297,6 +298,7 @@ func (a *App) showSessionList() {
 
 // open switches to a session and reads its transcript.
 func (a *App) open(k core.SessionKey) {
+	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
 	a.shortcutPanel = nil

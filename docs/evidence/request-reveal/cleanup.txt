@@ -1,0 +1,1 @@
+PASS owned app, automation/dbus helpers, H/J fixtures and Xvfb :129 stopped; /proc cmdline/private HOME/XDG matched before cleanup; no remaining RUN-owned processes.

@@ -1,0 +1,1 @@
+PASS explicit Open reveals exact last request at 520x460 and 1240x820; same-target/reading-focus return reveals without resetting typed answer; no answer focus; manual scroll-away not immediately reversed; duplicate ID J target exact; tall approval starts at title, not final choice.

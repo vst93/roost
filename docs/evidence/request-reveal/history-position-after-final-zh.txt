@@ -1,0 +1,116 @@
+@e3030 [button] "返回会话列表" actions=press,focus bounds=18,9.5,30x32 id=6420827271099258612
+@e3031 [button] "上一个访问的会话" actions=press,focus bounds=58,9.5,30x32 id=16074429218683534157
+@e3032 [button] "下一个访问的会话" disabled bounds=90,9.5,30x32 id=7203145708642031183
+@e3033 [text] "H research" bounds=130,5.5,151x19 id=9100535665244293277
+@e3034 [text] "等你处理" bounds=147,27.5,27.85869598388672x17 id=11224567807315187671
+@e3035 [text] "H · Same name · 本地标题" bounds=189.85870361328125,29,91.14130401611328x14 id=13023820625055882697
+@e3036 [button] "搜索" actions=press,focus bounds=292,9.5,34x32 id=8222858998010917925
+@e3037 [button] "新会话" actions=press,focus bounds=327,9.5,34x32 id=1790989904975936282
+@e3038 [button] "原终端快照" actions=press,focus bounds=362,9.5,34x32 id=13072455345554417531
+@e3039 [button] "本地阅读书签" actions=press,focus bounds=397,9.5,34x32 id=16496160003646174542
+@e3040 [button] "管理本地分组" actions=press,focus bounds=432,9.5,34x32 id=4519628940992914186
+@e3041 [button] "刷新" actions=press,focus bounds=467,9.5,34x32 id=11577856126811491186
+@e3042 [list] key=transcript item=0/19 bounds=0,52,520x78.60000610351562 id=11488701733128975660
+  @e3043 [listItem] "07:13 收藏消息 6 [a.*] literal, no regex" key="6" offscreen item=7/19 actions=scrollIntoView bounds=18,-207.44998168945312,484x77.48999786376953 id=17644230486849503330
+    @e3044 [text] "07:13" offscreen actions=scrollIntoView bounds=18,-178.44998168945312,25x14 id=1895188764766476074
+    @e3045 [button] "收藏消息 6" offscreen actions=press,focus,scrollIntoView bounds=472,-183.44998168945312,30x24 id=3990711129543974819
+    @e3046 [text] "[a.*] literal, no regex" offscreen actions=scrollIntoView bounds=18,-153.44998168945312,484x23.489999771118164 id=15443348726193319953
+  @e3047 [listItem] "07:23 收藏消息 7 Message 7: history paragraph for continued reading. This is controlled history, not live output." key="7" offscreen item=8/19 actions=scrollIntoView bounds=18,-129.95999145507812,484x100.97999572753906 id=9242569048730175179
+    @e3048 [text] "07:23" offscreen actions=scrollIntoView bounds=18,-100.95999145507812,27x14 id=1244279560696957394
+    @e3049 [button] "收藏消息 7" offscreen actions=press,focus,scrollIntoView bounds=472,-105.95999145507812,30x24 id=11903357721040938654
+    @e3050 [text] "Message 7: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-75.95999145507812,484x46.97999954223633 id=15922988196208764239
+  @e3051 [listItem] "07:33 收藏消息 8 Message 8: history paragraph for continued reading. This is controlled history, not live output." key="8" item=9/19 actions=scrollIntoView bounds=18,-28.979995727539062,484x100.97999572753906 id=11910684984565018282
+    @e3052 [text] "07:33" offscreen actions=scrollIntoView bounds=18,0.0200042724609375,27x14 id=351577840964091975
+    @e3053 [button] "收藏消息 8" offscreen actions=press,focus,scrollIntoView bounds=472,-4.9799957275390625,30x24 id=8971771220683163582
+    @e3054 [text] "Message 8: history paragraph for continued reading. This is controlled history, not live output." actions=scrollIntoView bounds=18,25.020004272460938,484x46.97999954223633 id=14865485026851997045
+  @e3055 [listItem] "07:43 收藏消息 9 Message 9: history paragraph for continued reading. This is controlled history, not live output." key="9" item=10/19 actions=scrollIntoView bounds=18,72,484x100.97999572753906 id=17975930014519638
+    @e3056 [text] "07:43" actions=scrollIntoView bounds=18,101,28x14 id=2219679699684631868
+    @e3057 [button] "收藏消息 9" actions=press,focus,scrollIntoView bounds=472,96,30x24 id=9891043624097968108
+    @e3058 [text] "Message 9: history paragraph for continued reading. This is controlled history, not live output." actions=scrollIntoView bounds=18,126,484x46.97999954223633 id=3467218273937290225
+  @e3059 [listItem] "07:53 收藏消息 10 Message 10: history paragraph for continued reading. This is controlled history, not live output." key="10" offscreen item=11/19 actions=scrollIntoView bounds=18,172.97999572753906,484x100.97999572753906 id=9131572127953287666
+    @e3060 [text] "07:53" offscreen actions=scrollIntoView bounds=18,201.97999572753906,27x14 id=5540371103730649011
+    @e3061 [button] "收藏消息 10" offscreen actions=press,focus,scrollIntoView bounds=472,196.97999572753906,30x24 id=80461225127011439
+    @e3062 [text] "Message 10: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,226.97999572753906,484x46.97999954223633 id=15520306694611971301
+  @e3063 [listItem] "08:03 收藏消息 11 Message 11: history paragraph for continued reading. This is controlled history, not live output." key="11" offscreen item=12/19 actions=scrollIntoView bounds=18,273.9599914550781,484x100.97999572753906 id=16069362693634390841
+    @e3064 [text] "08:03" offscreen actions=scrollIntoView bounds=18,302.9599914550781,29x14 id=12143177675906909186
+    @e3065 [button] "收藏消息 11" offscreen actions=press,focus,scrollIntoView bounds=472,297.9599914550781,30x24 id=17851673135346711417
+    @e3066 [text] "Message 11: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,327.9599914550781,484x46.97999954223633 id=11897661135343560391
+@e3067 [text] "回到最新" bounds=236,137.60000610351562,48x18 id=8447294398331049381
+@e3068 [scroll] key=composer-pending bounds=18,180.60000610351562,484x110.39999389648438 id=4244749204914304783
+  @e3069 [text] "Choose the release branch" offscreen actions=scrollIntoView bounds=33,-1782.4000244140625,407x17 id=476270445358195860
+  @e3070 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-1781.4000244140625,40x15 id=12918314548150402414
+  @e3071 [text] "Branch for review?" offscreen actions=scrollIntoView bounds=33,-1756.4000244140625,454x15 id=10255283416112067677
+  @e3072 [button] "main" offscreen actions=press,focus,scrollIntoView bounds=33,-1732.4000244140625,61x32 id=1846644813250882768
+  @e3073 [button] "release" offscreen actions=press,focus,scrollIntoView bounds=100,-1732.4000244140625,78x32 id=7400407824891563464
+  @e3074 [text] "Isolated credential prompt" offscreen actions=scrollIntoView bounds=33,-1666.4000244140625,407x17 id=1593906138030629234
+  @e3075 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-1665.4000244140625,40x15 id=13141911013473659772
+  @e3076 [textField] "Isolated credential prompt" password offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-1640.4000244140625,454x32 id=10267312138457776145
+  @e3077 [text] "这段内容不会写回会话记录。" offscreen actions=scrollIntoView bounds=33,-1593.9000244140625,390x21 id=11798733049255977814
+  @e3078 [button] "回答" disabled offscreen actions=scrollIntoView bounds=431,-1599.4000244140625,56x32 id=15166495579857508310
+  @e3079 [text] "Review item 00" offscreen actions=scrollIntoView bounds=33,-1533.4000244140625,407x17 id=9787387975609437901
+  @e3080 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-1532.4000244140625,40x15 id=13297446121431725030
+  @e3081 [text] "Controlled pending detail 00?" offscreen actions=scrollIntoView bounds=33,-1507.4000244140625,454x15 id=5624804989316880037
+  @e3082 [textField] "Controlled pending detail 00?" placeholder="Controlled pending detail 00?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-1483.4000244140625,454x32 id=3347748402531991218
+  @e3083 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-1442.4000244140625,454x32 id=7035203402648519816
+  @e3084 [text] "Review item 01" offscreen actions=scrollIntoView bounds=33,-1376.4000244140625,407x17 id=10935697465274258200
+  @e3085 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-1375.4000244140625,40x15 id=11058259036415530331
+  @e3086 [text] "Controlled pending detail 01?" offscreen actions=scrollIntoView bounds=33,-1350.4000244140625,454x15 id=10511358393121815809
+  @e3087 [textField] "Controlled pending detail 01?" placeholder="Controlled pending detail 01?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-1326.4000244140625,454x32 id=1314340258825287433
+  @e3088 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-1285.4000244140625,454x32 id=10846264815506402754
+  @e3089 [text] "Review item 02" offscreen actions=scrollIntoView bounds=33,-1219.4000244140625,407x17 id=12252607401995266336
+  @e3090 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-1218.4000244140625,40x15 id=5266819841597760369
+  @e3091 [text] "Controlled pending detail 02?" offscreen actions=scrollIntoView bounds=33,-1193.4000244140625,454x15 id=5759093522602247064
+  @e3092 [textField] "Controlled pending detail 02?" placeholder="Controlled pending detail 02?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-1169.4000244140625,454x32 id=11356415323068095032
+  @e3093 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-1128.4000244140625,454x32 id=11917406720596616419
+  @e3094 [text] "Review item 03" offscreen actions=scrollIntoView bounds=33,-1062.4000244140625,407x17 id=15059584290761823582
+  @e3095 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-1061.4000244140625,40x15 id=9658349886401046997
+  @e3096 [text] "Controlled pending detail 03?" offscreen actions=scrollIntoView bounds=33,-1036.4000244140625,454x15 id=6520696590568492952
+  @e3097 [textField] "Controlled pending detail 03?" placeholder="Controlled pending detail 03?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-1012.4000244140625,454x32 id=14599391360541522984
+  @e3098 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-971.4000244140625,454x32 id=13584069634823564887
+  @e3099 [text] "Review item 04" offscreen actions=scrollIntoView bounds=33,-905.4000244140625,407x17 id=15229992408956404478
+  @e3100 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-904.4000244140625,40x15 id=16285280684533016086
+  @e3101 [text] "Controlled pending detail 04?" offscreen actions=scrollIntoView bounds=33,-879.4000244140625,454x15 id=11635673115664892132
+  @e3102 [textField] "Controlled pending detail 04?" placeholder="Controlled pending detail 04?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-855.4000244140625,454x32 id=11659698092422305883
+  @e3103 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-814.4000244140625,454x32 id=14127209649141807961
+  @e3104 [text] "Review item 05" offscreen actions=scrollIntoView bounds=33,-748.4000244140625,407x17 id=1465995816309523496
+  @e3105 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-747.4000244140625,40x15 id=13927454182441848386
+  @e3106 [text] "Controlled pending detail 05?" offscreen actions=scrollIntoView bounds=33,-722.4000244140625,454x15 id=16289535303871885042
+  @e3107 [textField] "Controlled pending detail 05?" placeholder="Controlled pending detail 05?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-698.4000244140625,454x32 id=9196210266895608885
+  @e3108 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-657.4000244140625,454x32 id=7341193427142593694
+  @e3109 [text] "Review item 06" offscreen actions=scrollIntoView bounds=33,-591.4000244140625,407x17 id=14459702651315372400
+  @e3110 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-590.4000244140625,40x15 id=7256639362406008379
+  @e3111 [text] "Controlled pending detail 06?" offscreen actions=scrollIntoView bounds=33,-565.4000244140625,454x15 id=18006503535269554606
+  @e3112 [textField] "Controlled pending detail 06?" placeholder="Controlled pending detail 06?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-541.4000244140625,454x32 id=17539259382907334989
+  @e3113 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-500.4000244140625,454x32 id=1615142038949904224
+  @e3114 [text] "Review item 07" offscreen actions=scrollIntoView bounds=33,-434.4000244140625,407x17 id=829132400143126879
+  @e3115 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-433.4000244140625,40x15 id=6884134584859818224
+  @e3116 [text] "Controlled pending detail 07?" offscreen actions=scrollIntoView bounds=33,-408.4000244140625,454x15 id=1973342610470030851
+  @e3117 [textField] "Controlled pending detail 07?" placeholder="Controlled pending detail 07?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-384.4000244140625,454x32 id=11472327334600588399
+  @e3118 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-343.4000244140625,454x32 id=15497321792741977282
+  @e3119 [text] "Review item 08" offscreen actions=scrollIntoView bounds=33,-277.4000244140625,407x17 id=1714012437475891704
+  @e3120 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-276.4000244140625,40x15 id=1312456527495602144
+  @e3121 [text] "Controlled pending detail 08?" offscreen actions=scrollIntoView bounds=33,-251.4000244140625,454x15 id=685281075661849272
+  @e3122 [textField] "Controlled pending detail 08?" placeholder="Controlled pending detail 08?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-227.4000244140625,454x32 id=15293101520959554129
+  @e3123 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-186.4000244140625,454x32 id=4401167981722262386
+  @e3124 [text] "Review item 09" offscreen actions=scrollIntoView bounds=33,-120.4000244140625,407x17 id=10099818462421126991
+  @e3125 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-119.4000244140625,40x15 id=1259324754165665835
+  @e3126 [text] "Controlled pending detail 09?" offscreen actions=scrollIntoView bounds=33,-94.4000244140625,454x15 id=3033007574975609086
+  @e3127 [textField] "Controlled pending detail 09?" placeholder="Controlled pending detail 09?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-70.4000244140625,454x32 id=696718017012059121
+  @e3128 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-29.4000244140625,454x32 id=8669543607607512894
+  @e3129 [text] "Review item 10" offscreen actions=scrollIntoView bounds=33,36.5999755859375,407x17 id=9201580902274386432
+  @e3130 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,37.5999755859375,40x15 id=12059378737580801100
+  @e3131 [text] "Controlled pending detail 10?" offscreen actions=scrollIntoView bounds=33,62.5999755859375,454x15 id=6736466738333335660
+  @e3132 [textField] "Controlled pending detail 10?" placeholder="Controlled pending detail 10?" offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,86.5999755859375,454x32 id=10201130366367771373
+  @e3133 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,127.5999755859375,454x32 id=2670652644307430467
+  @e3134 [text] "REVISED LAST REQUEST" actions=scrollIntoView bounds=33,193.5999755859375,407x17 id=12326601824556328249
+  @e3135 [text] "等你处理" actions=scrollIntoView bounds=447,194.5999755859375,40x15 id=13593345712740054203
+  @e3136 [text] "Revised question?" actions=scrollIntoView bounds=33,219.5999755859375,454x15 id=11483098709947086877
+  @e3137 [textField] "Revised question?" placeholder="Revised question?" selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,243.5999755859375,454x32 id=17830548438730816167
+  @e3138 [button] "回答" disabled actions=scrollIntoView bounds=33,284.5999755859375,454x32 id=7122099231676388279
+@e3139 [text] "草稿已存本机" bounds=29,313,320x17 id=8739274681396142197
+@e3140 [button] "专注阅读" actions=press,focus bounds=357,306,52x31 id=8805815466082389283
+@e3141 [button] "展开编辑" actions=press,focus bounds=417,306,74x31 id=12961102638180825330
+@e3142 [textField] "消息" value="KEEP H DRAFT" placeholder="回复 agent…" key="{composer {H h-one}}" multiline selection=12,12 actions=focus,setValue bounds=29,343,462x35 id=4622255355636079716
+@e3143 [text] "先回答等你处理的问题" bounds=29,384,462x17 id=11873881437131878279
+@e3144 [text] "Enter 排队 · Shift+Enter 换行" bounds=29,414.5,398x17 id=8665041725372423072
+@e3145 [button] "排队" actions=press,focus bounds=435,407,56x32 id=8196050134868309649

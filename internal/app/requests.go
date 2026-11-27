@@ -80,6 +80,7 @@ func (a *App) openRequests() {
 	if a.screen != ScreenChat || a.navigationBlocked() {
 		return
 	}
+	a.requestReveal = nil
 	a.requestPanel = &requestPanel{}
 	a.findTarget = nil
 	a.refresh()
@@ -144,8 +145,10 @@ func (a *App) openRequestConversation(p *requestPanel, d *requestSnapshot) {
 		a.closeTerminal()
 	}
 	a.termOpen = false
-	// No late reveal/focus/approval intent: this only returns to the exact
-	// conversation's existing pending area; answering remains a fresh action.
+	// The next frame may reveal this exact, already-received request. It never
+	// waits for a transcript, focuses an input, or authorizes an answer.
+	ask := copyRequest(d.ask)
+	a.requestReveal = &ask
 	a.refresh()
 }
 func (a *App) requestsView(c *ui.Context) {

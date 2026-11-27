@@ -37,6 +37,7 @@ func (a *App) savedBookmarks(query string) []store.Bookmark {
 	return out
 }
 func (a *App) openBookmarkLibrary() {
+	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
 	a.shortcutPanel = nil

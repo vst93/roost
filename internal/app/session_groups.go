@@ -30,6 +30,7 @@ func (a *App) localGroups() *store.Groups {
 	return a.organization
 }
 func (a *App) openGroupManager(k core.SessionKey) {
+	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
 	a.shortcutPanel = nil

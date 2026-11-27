@@ -71,6 +71,7 @@ func (a *App) localDrafts(query string) []localDraft {
 	return out
 }
 func (a *App) openDrafts() {
+	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
 	a.shortcutPanel = nil

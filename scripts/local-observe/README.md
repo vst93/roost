@@ -204,3 +204,10 @@ overview. Compare local browse read counts separately from ordinary polling, ver
 zero client WS responses, and preserve drafts/uncertain queues. A long text element's
 `scrollIntoView` can reveal only its start: reveal a final option and inspect the
 actual screenshot before claiming that the last body line is visible.
+
+Request reveal: `docs/evidence/request-reveal/`, tests `^TestRequestReveal` and
+`^TestRequests`. Open the last of many received requests while original history is
+slow; it should reveal immediately, once, without answer focus. Manually scroll
+away before history completes and before changing that request; neither update
+should replay the reveal. Use exact card subtree for duplicate Answer labels, and
+verify actual clipping via screenshot/wheel rather than `offscreen` flags alone.

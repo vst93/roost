@@ -19,6 +19,7 @@ import (
 // View is the window's whole interface, rebuilt from the state on every frame.
 func (a *App) View(c *ui.Context) {
 	defer a.syncAskDrafts()
+	defer a.expireRequestReveal(a.requestReveal)
 	c.SetTheme(a.theme)
 	a.shortcuts(c)
 	c.Root().Background(a.pal.Bg)

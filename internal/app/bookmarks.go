@@ -91,6 +91,7 @@ func (a *App) toggleBookmark(k core.SessionKey, id string) {
 	a.refresh()
 }
 func (a *App) openBookmarks() {
+	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
 	a.shortcutPanel = nil

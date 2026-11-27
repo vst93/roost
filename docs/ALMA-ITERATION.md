@@ -658,3 +658,18 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
   中英宽窗/520×460截图实际read；最终零runtime mutation/零client WS response/零provider Search，三draft/title/pin/unknown queue不变。
 - `docs/evidence/pending-requests/`记录实现、原生证据和脚本纠正。复用已有fixture ws_frames，未改core/adapter/transport/storage格式。
   无真实approval/自动queue投递、多平台/IME/full-suite或超大请求列表验收；只是已收到请求的导航目录，不是完整server inbox或身份lease。
+
+## 持续批次 20：从请求总览精确回到原请求卡片
+
+- 补齐批次19“只回会话，还需在多个问题中找”的路径：成功Open后创建复制Ask的一帧reveal意图，
+  精确source/session/完整snapshot匹配才对原card执行ScrollIntoView(Start)，不聚焦input、不填回答、不审批。
+- View入口捕获指针，结束只消费同一意图；本帧晚些时候新建的Open留给下一帧。变化/消失/隐藏也消费，
+  不装history callback/timer，不迟到跳转；切目标/面板/settings/reconnect丢弃旧意图。先有草稿保存与stale guard。
+- 3个新定向test及相关Requests/focus/composer/find/navigation/guide、request+reveal-only race/build/diff通过。
+  EN/ZH568键不增字段格式；只更新Open hint。原生中英520×460/1240×820、同ID跨源、最后请求、长approval标题、
+  同会话/专注阅读回原card、typed answer保留不聚焦、手动滚开后history/请求更新不拉回均验。
+- 2200ms受控history delay时已知请求约0.055秒可见；新Review才定位变更后的请求。小窗长card并非全卡可见，
+  单独wheel后实际回答按钮可见；恢复回复区缩小正文，保留message9锚点后单独滚动读到其正文，不承诺整消息/像素不变。
+- 真实截图read，`docs/evidence/request-reveal/`含脚本同名按钮/未ready和错fixture query纠正。
+  最终零runtime mutation/WS response/provider Search，三draft/title/pin/unknown queue不变，进程清理。
+  无adapter/core/transport变更；不是request lease/迟到重定位/auto-answer，未验真实服务、多平台/IME/full-suite或大列表。

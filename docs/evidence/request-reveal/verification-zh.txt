@@ -1,0 +1,1 @@
+PASS Chinese 520x460: known last request reveals before slow history completes; user scroll-away survives history completion and a changed request event; only explicit new Review/Open reveals revised request; no answer-field focus; answer controls remain scrollable, not activated; return to session list closes reply layout normally.

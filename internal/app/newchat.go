@@ -39,6 +39,7 @@ type newChatState struct {
 // openNewChat shows the panel, on the source of the open session when that one
 // can create, else the first that can.
 func (a *App) openNewChat() {
+	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
 	a.shortcutPanel = nil

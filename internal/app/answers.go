@@ -98,8 +98,12 @@ func (a *App) askCard(c *ui.Context, ask core.Ask) {
 	canAnswer := a.connected(core.SessionKey{Source: ask.Source, ID: ask.Session}) &&
 		a.capsOf(core.SessionKey{Source: ask.Source, ID: ask.Session}).Has(core.CapApprove)
 	disabled := busy || !canAnswer
-	ui.Column(c).Key(ask.Key()).Padding(12, 14).Radius(10).Gap(9).
-		Background(a.pal.Elevated).Border(1, a.pal.Hairline).Children(func() {
+	card := ui.Column(c).Key(ask.Key()).Padding(12, 14).Radius(10).Gap(9).
+		Background(a.pal.Elevated).Border(1, a.pal.Hairline)
+	if a.shouldRevealRequest(ask) {
+		card.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
+	}
+	card.Children(func() {
 		ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, view.AskTitle(ask)).FontSize(13).Bold().TextColor(a.pal.Text).Grow(1)
 			ui.Text(c, S("ask.badge")).FontSize(10).TextColor(a.pal.Blocked)
