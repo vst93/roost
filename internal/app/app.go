@@ -50,7 +50,7 @@ type App struct {
 	loadErr       error
 	loadCancel    context.CancelFunc
 	loadSeq       uint64
-	liveRevision  uint64
+	liveTail      []core.Event
 	restoreOnLoad bool
 	autoSelect    bool
 
@@ -275,6 +275,7 @@ func (a *App) open(k core.SessionKey) {
 	a.clearUnread(k)
 	a.restoreDraft(k)
 	a.transcript = nil
+	a.liveTail = nil
 	a.list = ui.ListState{}
 	a.following = true
 	a.sendErr = nil
@@ -298,7 +299,7 @@ func (a *App) load(k core.SessionKey) {
 		a.loadCancel()
 	}
 	a.loadSeq++
-	seq, revision, cl := a.loadSeq, a.liveRevision, a.client
+	seq, cl := a.loadSeq, a.client
 	ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
 	a.loadCancel = cancel
 	go func() {
@@ -315,16 +316,10 @@ func (a *App) load(k core.SessionKey) {
 				return
 			}
 			a.loadErr = nil
-			if a.restoreOnLoad {
-				// On first open, the transcript holds only events received while
-				// this read was in flight. Keep the history AND that live tail.
-				a.transcript = joinHistory(evs, a.transcript)
-			} else if revision == a.liveRevision {
-				a.transcript = evs
-			} else {
-				// Later refreshes must not replace newer live content.
-				return
-			}
+			// Every read brings history-only events (including the user's own
+			// messages) into view, even while the assistant is streaming. Keep
+			// unacknowledged live events on top instead of dropping the read.
+			a.transcript, a.liveTail = joinHistory(evs, a.liveTail)
 			if a.restoreOnLoad {
 				a.restoreReading(k)
 				a.restoreOnLoad = false
@@ -333,12 +328,12 @@ func (a *App) load(k core.SessionKey) {
 	}()
 }
 
-// joinHistory attaches the already-coalesced live tail to the initial read.
-// Unlike later refreshes, the initial snapshot must never be discarded: it
-// contains history which cannot be reconstructed from the live subscription.
-func joinHistory(history, live []core.Event) []core.Event {
+// joinHistory combines the authoritative snapshot with live events not yet
+// reflected in it. The returned tail is retained across reads; a streaming
+// anchor stays in it until a completed snapshot has caught up.
+func joinHistory(history, live []core.Event) ([]core.Event, []core.Event) {
 	if len(live) == 0 {
-		return history
+		return history, nil
 	}
 	for i := len(live) - 1; i >= 0; i-- {
 		for j := len(history) - 1; j >= 0; j-- {
@@ -350,27 +345,27 @@ func joinHistory(history, live []core.Event) []core.Event {
 			if !sameID && !sameTail {
 				continue
 			}
-			// A mid-turn delta can be only the suffix of the stored response.
-			// Retain the stored prefix and mark it open for subsequent deltas.
 			if e.Streaming && strings.HasSuffix(h.Text, e.Text) {
 				e.Text = h.Text
 			}
+			// Keep the stored ID for reading anchors, but keep the gateway ID
+			// in live so further deltas still coalesce with their own stream.
 			e.ID = h.ID
 			history[j] = e
-			return append(history, live[i+1:]...)
+			remaining := live[i+1:]
+			if e.Streaming || h.Text != e.Text {
+				// A matching prefix is not acknowledgment of the entire reply.
+				remaining = live[i:]
+			}
+			return append(history, live[i+1:]...), remaining
 		}
 	}
-	return append(history, live...)
+	return append(history, live...), live
 }
 
 func (a *App) refreshTranscript() {
 	if !a.hasSel || a.loadCancel != nil {
 		return
-	}
-	for _, e := range a.transcript {
-		if e.Streaming {
-			return
-		}
 	}
 	a.load(a.selected)
 }
@@ -398,7 +393,6 @@ func (a *App) applyNotice(n core.Notice) {
 		a.selectFirst()
 	}
 	if n.Event != nil && a.hasSel && n.Source == a.selected.Source && n.Session == a.selected.ID {
-		a.liveRevision++
 		a.mergeEventLocked(*n.Event)
 	} else if n.Event != nil && n.Session != "" {
 		if n.Event.Kind == core.EventMessage || n.Event.Kind == core.EventTool {
@@ -407,17 +401,13 @@ func (a *App) applyNotice(n core.Notice) {
 	}
 	if a.hasSel && n.Source == a.selected.Source {
 		if n.Err != "" {
-			for i := range a.transcript {
-				a.transcript[i].Streaming = false
-			}
+			a.finishStream()
 		}
 		if n.Session == "" && n.Err == "" {
 			a.refreshTranscript()
 		}
 		if n.Session == a.selected.ID && (n.Status == core.StatusDone || n.Status == core.StatusIdle) {
-			for i := range a.transcript {
-				a.transcript[i].Streaming = false
-			}
+			a.finishStream()
 			a.refreshTranscript()
 		}
 	}
@@ -428,6 +418,15 @@ func (a *App) applyNotice(n core.Notice) {
 		a.drainQueue(core.SessionKey{Source: n.Source, ID: n.Session})
 	}
 	a.setBadge()
+}
+
+func (a *App) finishStream() {
+	for i := range a.transcript {
+		a.transcript[i].Streaming = false
+	}
+	for i := range a.liveTail {
+		a.liveTail[i].Streaming = false
+	}
 }
 
 // update is the single handoff for asynchronous loading and connection notices.
@@ -455,26 +454,31 @@ func (a *App) update(fn func()) {
 // next assistant message — delta or complete — continues it. Only an event of
 // another kind, or one for another role, closes it.
 func (a *App) mergeEventLocked(e core.Event) {
+	a.transcript = mergeEvent(a.transcript, e)
+	a.liveTail = mergeEvent(a.liveTail, e)
+}
+
+func mergeEvent(events []core.Event, e core.Event) []core.Event {
 	// A frame with an id already in the transcript is the same frame replayed
 	// (a reconnect's replay), so it replaces rather than appends.
-	for i := len(a.transcript) - 1; i >= 0; i-- {
-		if a.transcript[i].ID == e.ID {
-			if e.Kind == core.EventMessage && a.transcript[i].Streaming && e.Streaming {
-				a.transcript[i].Text += e.Text
-				return
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].ID == e.ID {
+			if e.Kind == core.EventMessage && events[i].Streaming && e.Streaming {
+				events[i].Text += e.Text
+				return events
 			}
-			a.transcript[i] = e
-			return
+			events[i] = e
+			return events
 		}
 	}
 
-	if e.Kind == core.EventMessage && e.Role == core.RoleAssistant && len(a.transcript) > 0 {
-		last := &a.transcript[len(a.transcript)-1]
+	if e.Kind == core.EventMessage && e.Role == core.RoleAssistant && len(events) > 0 {
+		last := &events[len(events)-1]
 		if last.Kind == core.EventMessage && last.Role == core.RoleAssistant && last.Streaming {
 			if e.Streaming {
 				// Another delta of the same reply.
 				last.Text += e.Text
-				return
+				return events
 			}
 			// The reply is finished: the complete frame carries the whole text,
 			// so it replaces what was streamed rather than following it.
@@ -484,10 +488,10 @@ func (a *App) mergeEventLocked(e core.Event) {
 			if e.Tokens != nil {
 				last.Tokens = e.Tokens
 			}
-			return
+			return events
 		}
 	}
-	a.transcript = append(a.transcript, e)
+	return append(events, e)
 }
 
 // localOf is what the sidebar shows about a session's local state.

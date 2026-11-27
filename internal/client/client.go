@@ -228,7 +228,7 @@ func (c *Client) fail(id core.SourceID, err error) {
 func (c *Client) mergeLocked(src core.SourceID, sessions []core.Session) {
 	for i := range sessions {
 		k := core.SessionKey{Source: src, ID: sessions[i].ID}
-		if status, ok := c.liveStatus[k]; ok {
+		if status, ok := c.liveStatus[k]; ok && c.conns[src] != nil && c.conns[src].Caps.Has(core.CapWatch) {
 			sessions[i].Status = status
 			for _, prev := range c.sessions {
 				if prev.Key() == k && prev.Updated.After(sessions[i].Updated) {
@@ -254,14 +254,21 @@ func (c *Client) mergeLocked(src core.SourceID, sessions []core.Session) {
 }
 
 // apply folds a runtime notice into the client's state.
-func (c *Client) apply(n core.Notice) {
+func (c *Client) apply(n core.Notice) { c.applyNotice(n, true) }
+
+func (c *Client) applyNotice(n core.Notice, pushed bool) {
 	c.mu.Lock()
+	conn := c.conns[n.Source]
+	cacheStatus := pushed && conn != nil && conn.Caps.Has(core.CapWatch)
+	if !pushed {
+		delete(c.liveStatus, core.SessionKey{Source: n.Source, ID: n.Session})
+	}
 	k := core.SessionKey{Source: n.Source, ID: n.Session}
 	if n.Removed {
 		delete(c.liveStatus, k)
-	} else if n.Status != "" && n.Session != "" {
+	} else if cacheStatus && n.Status != "" && n.Session != "" {
 		c.liveStatus[k] = n.Status
-	} else if n.Event != nil && n.Session != "" && n.Event.Role == core.RoleAssistant && c.liveStatus[k] != core.StatusBlocked {
+	} else if cacheStatus && n.Event != nil && n.Session != "" && n.Event.Role == core.RoleAssistant && c.liveStatus[k] != core.StatusBlocked {
 		c.liveStatus[k] = core.StatusWorking
 	}
 	switch {
@@ -269,7 +276,9 @@ func (c *Client) apply(n core.Notice) {
 		ask := *n.Ask
 		ask.Source = n.Source
 		c.asks[ask.Key()] = ask
-		c.liveStatus[core.SessionKey{Source: n.Source, ID: ask.Session}] = core.StatusBlocked
+		if cacheStatus {
+			c.liveStatus[core.SessionKey{Source: n.Source, ID: ask.Session}] = core.StatusBlocked
+		}
 		for i := range c.sessions {
 			if c.sessions[i].Source == n.Source && c.sessions[i].ID == ask.Session {
 				c.sessions[i].Status = core.StatusBlocked
@@ -281,7 +290,7 @@ func (c *Client) apply(n core.Notice) {
 			if k.Source == n.Source && k.ID == n.AskDone {
 				ask := c.asks[k]
 				delete(c.asks, k)
-				if c.pendingForLocked(n.Source, ask.Session) == 0 {
+				if cacheStatus && c.pendingForLocked(n.Source, ask.Session) == 0 {
 					c.liveStatus[core.SessionKey{Source: n.Source, ID: ask.Session}] = core.StatusWorking
 				}
 				for i := range c.sessions {
@@ -362,7 +371,7 @@ func (c *Client) notify(n core.Notice) {
 // Apply folds a notice the window produced itself, as a stop it asked for, into
 // the client's state, and tells the listeners: an action the person took is a
 // change like any other.
-func (c *Client) Apply(n core.Notice) { c.apply(n) }
+func (c *Client) Apply(n core.Notice) { c.applyNotice(n, false) }
 
 // Sessions returns the merged list.
 func (c *Client) Sessions() []core.Session {
