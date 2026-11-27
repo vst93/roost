@@ -775,7 +775,9 @@ func (a *App) transcriptView(c *ui.Context) {
 		if a.loading {
 			ui.Text(c, S("state.loadingTitle")).FontSize(11).TextColor(a.pal.Text3).Padding(8, 18)
 		}
-		ui.List(c, &a.list, count, func(i int) {
+		// The find bar and error banners come and go above this list. Give
+		// the widget (not only its rows) a stable identity before construction.
+		ui.List(c.Key("transcript"), &a.list, count, func(i int) {
 			// One centred column of reading width: a 1400-point window with the
 			// prose pinned to the left edge is what made the transcript read as
 			// a demo.

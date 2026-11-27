@@ -1,0 +1,72 @@
+@e1 [text] "roost" bounds=12,59,36x18 id=13958994436628036897
+@e2 [button] "Search" actions=press,focus bounds=12,96,264x32 id=6888546467351174102
+@e3 [textField] "Filter sessions" placeholder="Title, project or agent…" selection=0,0 actions=focus,setValue bounds=12,136,264x29 id=15579219937705328294
+@e4 [radioGroup] bounds=12,172,264x28 id=16354749261721409699
+  @e5 [radio] "All" checked segment actions=press,focus bounds=15,175,37x22 id=9124600512090972982
+  @e6 [radio] "Needs you" segment actions=press,focus bounds=54,175,77x22 id=1708461274735751743
+  @e7 [radio] "Working" segment actions=press,focus bounds=133,175,65x22 id=9257046964180096400
+  @e8 [radio] "Unread" segment actions=press,focus bounds=200,175,60x22 id=1461204042214393006
+@e9 [button] "Next session needing attention" actions=press,focus bounds=12,207,264x28 id=7864745030047077746
+@e10 [list] item=0/4 bounds=0,243,288x521 id=11693098551581493525
+  @e11 [listItem] "Needs you" key="0" item=1/4 actions=scrollIntoView bounds=0,243,288x30 id=15568384043591574717
+    @e12 [button] "Needs you" actions=press,focus,scrollIntoView bounds=0,243,288x30 id=14891838194691777121
+  @e13 [listItem] "Local Search Alpha" key="{fixture p-one}" item=2/4 actions=scrollIntoView bounds=0,273,288x60 id=5532713528284184075
+    @e14 [button] "Local Search Alpha" actions=press,focus,scrollIntoView bounds=8,276,272x54 id=4421135775324397285
+  @e15 [listItem] "Recent" key="2" item=3/4 actions=scrollIntoView bounds=0,333,288x30 id=8188674261260890016
+    @e16 [button] "Recent" actions=press,focus,scrollIntoView bounds=0,333,288x30 id=3484183417165317656
+  @e17 [listItem] "Other Conversation" key="{fixture p-two}" item=4/4 actions=scrollIntoView bounds=0,363,288x60 id=5333517031927461868
+    @e18 [button] "Other Conversation" actions=press,focus,scrollIntoView bounds=8,366,272x54 id=4953097532849937658
+@e19 [button] "⚙  Settings" actions=press,focus bounds=10,781,268x29 id=15024667784549210046
+@e20 [text] "Local Search Alpha" bounds=307,8,799x19 id=4793175432418516926
+@e21 [text] "/tmp/roost-iterate-l0gwI5" bounds=307,29,133x14 id=4730448159290813388
+@e22 [button] "Search" actions=press,focus bounds=1117,9.5,34x32 id=11878148860010590742
+@e23 [button] "Original terminal snapshot" actions=press,focus bounds=1152,9.5,34x32 id=11306099985171491060
+@e24 [button] "Refresh" actions=press,focus bounds=1187,9.5,34x32 id=5181254475872877911
+@e150 [list] key=transcript item=0/18 bounds=289,52,633.3333129882812x416 id=8832164576507835547
+  @e151 [listItem] "Message 11: ordinary transcript text 12:00" key=l11-0 offscreen item=11/18 actions=scrollIntoView bounds=307,-153.95999145507812,597.3333129882812x83 id=15135495046290435375
+    @e152 [text] "Message 11: ordinary transcript text" offscreen actions=scrollIntoView bounds=655.3333129882812,-119.95999145507812,234x21 id=12112735014309385400
+    @e153 [text] "12:00" offscreen actions=scrollIntoView bounds=877.3333129882812,-84.95999145507812,27x14 id=4811885379573431517
+  @e154 [listItem] "12:00 Message 12: ordinary transcript text" key=l12-0 offscreen item=12/18 actions=scrollIntoView bounds=307,-70.95999145507812,597.3333129882812x67.48999786376953 id=10018153788620563512
+    @e155 [text] "12:00" offscreen actions=scrollIntoView bounds=307,-46.959991455078125,597.3333129882812x14 id=1727382917308367658
+    @e156 [text] "Message 12: ordinary transcript text" offscreen actions=scrollIntoView bounds=307,-26.959991455078125,597.3333129882812x23.489999771118164 id=9547316939699952374
+  @e157 [listItem] "Message 13: needle matching history 12:00" key=l13-0 item=13/18 actions=scrollIntoView bounds=307,-3.4699935913085938,597.3333129882812x83 id=1610648239639993809
+    @e158 [text] "Message 13: needle matching history" offscreen actions=scrollIntoView bounds=646.3333129882812,30.530006408691406,243x21 id=7617838748338258620
+    @e159 [text] "12:00" actions=scrollIntoView bounds=877.3333129882812,65.5300064086914,27x14 id=10002861695280955296
+  @e160 [listItem] "12:00 Message 14: ordinary transcript text" key=l14-0 item=14/18 actions=scrollIntoView bounds=307,79.5300064086914,597.3333129882812x67.48999786376953 id=17279361124230313510
+    @e161 [text] "12:00" actions=scrollIntoView bounds=307,103.5300064086914,597.3333129882812x14 id=4489229632355282435
+    @e162 [text] "Message 14: ordinary transcript text" actions=scrollIntoView bounds=307,123.5300064086914,597.3333129882812x23.489999771118164 id=16606991966632960929
+  @e163 [listItem] "Message 15: ordinary transcript text 12:00" key=l15-0 item=15/18 actions=scrollIntoView bounds=307,147.02000427246094,597.3333129882812x83 id=6667243452209406546
+    @e164 [text] "Message 15: ordinary transcript text" actions=scrollIntoView bounds=653.3333129882812,181.02000427246094,236x21 id=8579588816368426962
+    @e165 [text] "12:00" actions=scrollIntoView bounds=877.3333129882812,216.02000427246094,27x14 id=16775915954145268871
+  @e166 [listItem] "12:00 Message 16: needle matching history" key=l16-0 item=16/18 actions=scrollIntoView bounds=307,230.02000427246094,597.3333129882812x67.48999786376953 id=16079473952133302002
+    @e167 [text] "12:00" actions=scrollIntoView bounds=307,254.02000427246094,597.3333129882812x14 id=10074385411740665461
+    @e168 [text] "Message 16: needle matching history" actions=scrollIntoView bounds=307,274.02001953125,597.3333129882812x23.489999771118164 id=6701211489811824605
+  @e169 [listItem] "Message 17: ordinary transcript text 12:00" key=l17-0 item=17/18 actions=scrollIntoView bounds=307,297.510009765625,597.3333129882812x83 id=15714697631718020349
+    @e170 [text] "Message 17: ordinary transcript text" actions=scrollIntoView bounds=654.3333129882812,331.510009765625,235x21 id=14591519076855730998
+    @e171 [text] "12:00" actions=scrollIntoView bounds=877.3333129882812,366.510009765625,27x14 id=15925336942867943507
+  @e172 [listItem] "12:00 Message 18: ordinary transcript text" key=l18-0 item=18/18 actions=scrollIntoView bounds=307,380.510009765625,597.3333129882812x67.48999786376953 id=2968903913073235697
+    @e173 [text] "12:00" actions=scrollIntoView bounds=307,404.510009765625,597.3333129882812x14 id=1695849058743522191
+    @e174 [text] "Message 18: ordinary transcript text" actions=scrollIntoView bounds=307,424.510009765625,597.3333129882812x23.489999771118164 id=6432416788739295704
+@e175 [text] "Waiting to be sent" bounds=318,498,99x14 id=9456218623977812958
+@e176 [text] "2" bounds=423,498,7x14 id=8516911239246968722
+@e177 [button] "Show all" actions=press,focus bounds=819.3333129882812,491,74x28 id=7973764056398990081
+@e178 [text] "Delivery is unconfirmed. Automatic sending is paused; check the runtime before resending." bounds=318,525,575.3333129882812x14 id=2506782880878642596
+@e179 [text] "herdr: fixture_rejected: ISOLATED simulated send failure" bounds=318,545,575.3333129882812x14 id=6339129850385094008
+@e180 [scroll] bounds=318,565,575.3333129882812x28 id=17977575213727287115
+  @e181 [text] "1" actions=scrollIntoView bounds=318,565,4x14 id=14369806677176895837
+  @e182 [text] "Uncertain message" actions=scrollIntoView bounds=330,565,463.33331298828125x15 id=7734789412463121898
+  @e183 [button] "Take it back" disabled actions=scrollIntoView bounds=801.3333129882812,565,92x28 id=9729278712426718722
+@e184 [text] "Send or clear your current draft before taking a message back." bounds=318,599,575.3333129882812x14 id=5427484240841590756
+@e185 [button] "Resume…" actions=press,focus bounds=318,619,575.3333129882812x32 id=18184092516104700987
+@e186 [textField] "Message" value="KEEP THIS DRAFT" placeholder="Reply to the agent…" multiline selection=15,15 actions=focus,setValue bounds=320,679,571.3333129882812x80 id=1752955401169065593
+@e187 [text] "Enter to queue · Sent after the current turn" bounds=320,773,217x14 id=306191479586918277
+@e188 [button] "Queue" actions=press,focus bounds=821.3333129882812,765,70x30 id=9126636831125371518
+@e189 [text] "Original terminal snapshot" bounds=935.3333129882812,64,91.66665649414062x45 id=1567729501530180302
+@e190 [button] "Refresh" actions=press,focus bounds=1033,70.5,79x32 id=5929485943272993751
+@e191 [button] "Back to chat" actions=press,focus bounds=1118,70.5,110x32 id=16239926188273115869
+@e192 [text] "Isolated fixture · fixture · p-one" bounds=935.3333129882812,117,292.6666564941406x14 id=3084948164187330779
+@e193 [text] "Workspace · w-isolated" bounds=935.3333129882812,139,292.6666564941406x14 id=3212614964022058238
+@e194 [text] "Read-only screen excerpt, possibly including recent scrollback. Refresh manually; no keyboard input or terminal focus changes." bounds=935.3333129882812,161,292.6666564941406x42 id=6113373277137516821
+@e195 [text] "Last successful read: 22:04:12 · not a live terminal" bounds=935.3333129882812,211,292.6666564941406x14 id=17510127686443472256
+@e196 [scroll] bounds=935.3333129882812,233,292.6666564941406x575 id=6962474983861384007
+  @e197 [text] "ISOLATED ORIGINAL SCREEN\nworkspace=w-isolated\nThis is NOT conversation history." actions=scrollIntoView bounds=935.3333129882812,233,292.6666564941406x51 id=11261562739110036622

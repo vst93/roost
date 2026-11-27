@@ -1,0 +1,11 @@
+= @e24 [button] "Refresh"
+- @e25 [textField] "Search the conversation" focused
++ @e25 [textField] "Search the conversation" value="needle" focused
++ @e67 [text] "6 matching messages"
+- @e26 [button] "Previous matching message (Shift+Enter)" disabled
+- @e27 [button] "Next matching message (Enter)" disabled
++ @e27 [button] "Previous matching message (Shift+Enter)"
+- @e28 [button] "Dismiss"
++ @e28 [button] "Next matching message (Enter)"
++ @e68 [button] "Dismiss"
+= @e29 [list] key=transcript

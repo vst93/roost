@@ -1,0 +1,63 @@
+@e1 [text] "roost"
+@e2 [button] "Search"
+@e3 [textField] "Filter sessions"
+@e4 [radioGroup]
+  @e5 [radio] "All" checked segment
+  @e6 [radio] "Needs you" segment
+  @e7 [radio] "Working" segment
+  @e8 [radio] "Unread" segment
+@e9 [button] "Next session needing attention"
+@e10 [list]
+  @e11 [listItem] "Needs you" key="0"
+    @e12 [button] "Needs you"
+  @e13 [listItem] "Local Search Alpha" key="{fixture p-one}"
+    @e14 [button] "Local Search Alpha"
+  @e15 [listItem] "Recent" key="2"
+    @e16 [button] "Recent"
+  @e17 [listItem] "Other Conversation" key="{fixture p-two}"
+    @e18 [button] "Other Conversation"
+@e19 [button] "⚙  Settings"
+@e20 [text] "Local Search Alpha"
+@e21 [text] "/tmp/roost-iterate-l0gwI5"
+@e22 [button] "Search"
+@e23 [button] "Original terminal snapshot"
+@e24 [button] "Refresh"
+@e198 [list] key=transcript
+  @e199 [listItem] "Message 11: ordinary transcript text 12:00" key=l11-0 offscreen
+    @e200 [text] "Message 11: ordinary transcript text" offscreen
+    @e201 [text] "12:00" offscreen
+  @e202 [listItem] "12:00 Message 12: ordinary transcript text" key=l12-0 offscreen
+    @e203 [text] "12:00" offscreen
+    @e204 [text] "Message 12: ordinary transcript text" offscreen
+  @e205 [listItem] "Message 13: needle matching history 12:00" key=l13-0
+    @e206 [text] "Message 13: needle matching history" offscreen
+    @e207 [text] "12:00"
+  @e208 [listItem] "12:00 Message 14: ordinary transcript text" key=l14-0
+    @e209 [text] "12:00"
+    @e210 [text] "Message 14: ordinary transcript text"
+  @e211 [listItem] "Message 15: ordinary transcript text 12:00" key=l15-0
+    @e212 [text] "Message 15: ordinary transcript text"
+    @e213 [text] "12:00"
+  @e214 [listItem] "12:00 Message 16: needle matching history" key=l16-0
+    @e215 [text] "12:00"
+    @e216 [text] "Message 16: needle matching history"
+  @e217 [listItem] "Message 17: ordinary transcript text 12:00" key=l17-0
+    @e218 [text] "Message 17: ordinary transcript text"
+    @e219 [text] "12:00"
+  @e220 [listItem] "12:00 Message 18: ordinary transcript text" key=l18-0
+    @e221 [text] "12:00"
+    @e222 [text] "Message 18: ordinary transcript text"
+@e223 [text] "Waiting to be sent"
+@e224 [text] "2"
+@e225 [button] "Show all"
+@e226 [text] "Delivery is unconfirmed. Automatic sending is paused; check the runtime before resending."
+@e227 [text] "herdr: fixture_rejected: ISOLATED simulated send failure"
+@e228 [scroll]
+  @e229 [text] "1"
+  @e230 [text] "Uncertain message"
+  @e231 [button] "Take it back" disabled
+@e232 [text] "Send or clear your current draft before taking a message back."
+@e233 [button] "Resume…"
+@e234 [textField] "Message" value="KEEP THIS DRAFT" multiline
+@e235 [text] "Enter to queue · Sent after the current turn"
+@e236 [button] "Queue"

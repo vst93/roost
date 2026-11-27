@@ -1,0 +1,3 @@
+Confirmed recovery: one agent.prompt, no pane.send_input. Error kept queue paused and KEEP THIS DRAFT unchanged.
+Find: 6 matches; Enter 1/6 -> 2/6; Shift+Enter -> 1/6; Escape retained Message 1 near viewport top. Latest click showed Message 18.
+Original screen opened with fixture/p-one/w-isolated; Back to chat removed screen. Cancellation timing separately covered by transport-after.txt.
