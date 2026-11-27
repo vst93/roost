@@ -27,6 +27,14 @@ go build -o roost ./cmd/roost && ./roost
 ## 开发
 
 ```sh
+go tool mygo dev        # 热重载：改 Go 代码自动重建并重启
+go tool mygo build      # 出安装包
+```
+
+`mygo` 是 go.mod 里 `tool` 指令固定的命令行（`go get -tool
+github.com/egoist/mygo/cmd/mygo@v0.10.0`），所以不需要先装什么。
+
+```sh
 go build ./...          # 编译
 go vet ./...            # 静态检查
 go test ./...           # 全部测试（无窗口、无网络）
@@ -74,6 +82,8 @@ done
 ```sh
 go tool mygo build            # macOS .app+.dmg / Windows exe+安装器 / Linux tar+deb+rpm+PKGBUILD
 go tool mygo build -platform darwin/universal,windows/amd64,linux/amd64
+./scripts/release.sh --dry-run   # 三平台构建，列出将要发布的产物
+./scripts/release.sh             # 构建并发布 GitHub release（会推 tag）
 ```
 
 需要 `mygo.json`（应用名、标识符、版本、图标）。见 `mygo.json` 与 mygo 的 `docs/distribution.md`。
