@@ -682,11 +682,16 @@ func (a *App) sourceOf(id core.SourceID) core.Source {
 // transcriptView is the scrolling list of events.
 func (a *App) transcriptView(c *ui.Context) {
 	evs := a.transcript
+	hasPreview := a.preview != nil && a.hasSel
+	count := len(evs)
+	if hasPreview {
+		count++
+	}
 	a.list.Key = func(i int) any {
 		if i < len(evs) {
 			return evs[i].ID
 		}
-		return i
+		return struct{}{} // the temporary row cannot collide with a history ID
 	}
 	a.list.FollowEnd = a.following
 	a.list.FollowAnimation = &ui.Smooth
@@ -696,7 +701,7 @@ func (a *App) transcriptView(c *ui.Context) {
 		if a.searching {
 			a.searchBar(c)
 		}
-		if a.loading {
+		if a.loading && !hasPreview {
 			a.statePane(c, stateSpec{
 				spinner: true,
 				title:   S("state.loadingTitle"),
@@ -704,7 +709,7 @@ func (a *App) transcriptView(c *ui.Context) {
 			})
 			return
 		}
-		if a.loadErr != nil && len(evs) == 0 {
+		if a.loadErr != nil && len(evs) == 0 && !hasPreview {
 			a.errorPane(c, a.loadErr)
 			return
 		}
@@ -720,7 +725,7 @@ func (a *App) transcriptView(c *ui.Context) {
 			})
 			return
 		}
-		if len(evs) == 0 {
+		if count == 0 {
 			body := S("state.emptyBody")
 			if !a.connected(a.selected) {
 				body = S("composer.offlineHint")
@@ -737,12 +742,19 @@ func (a *App) transcriptView(c *ui.Context) {
 		if a.loadErr != nil {
 			ui.Text(c, a.loadErr.Error()).FontSize(11).TextColor(a.pal.Blocked).Padding(8, 18)
 		}
-		ui.List(c, &a.list, len(evs), func(i int) {
+		if a.loading {
+			ui.Text(c, S("state.loadingTitle")).FontSize(11).TextColor(a.pal.Text3).Padding(8, 18)
+		}
+		ui.List(c, &a.list, count, func(i int) {
 			// One centred column of reading width: a 1400-point window with the
 			// prose pinned to the left edge is what made the transcript read as
 			// a demo.
 			ui.Row(c).Justify(ui.Center).Children(func() {
-				a.eventRow(c, evs[i], prevEvent(evs, i))
+				if i < len(evs) {
+					a.eventRow(c, evs[i], prevEvent(evs, i))
+				} else {
+					a.livePreviewView(c)
+				}
 			})
 		}).Grow(1).Padding(20, transcriptPad).Gap(0).Justify(ui.Start)
 		// Following the end is a mode, and the person can leave it by scrolling
@@ -769,6 +781,34 @@ func (a *App) transcriptView(c *ui.Context) {
 			})
 		}
 		a.toastLayer(c)
+	})
+}
+
+// livePreviewView is deliberately separate from the official conversation:
+// it is only the latest live excerpt, never another historical message.
+func (a *App) livePreviewView(c *ui.Context) {
+	e := a.preview
+	if e == nil {
+		return
+	}
+	ui.Column(c).Width(a.proseWidth(c)).Padding(18, 0, 0, 0).Gap(6).Children(func() {
+		ui.Box(c).Height(1).Background(a.pal.Hairline)
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, S("preview.title")).FontSize(11).Bold().TextColor(a.pal.Text2).Grow(1)
+			if ui.Button(c, "✕").Label(S("action.dismiss")).Width(28).Clicked() {
+				a.clearPreview()
+			}
+		})
+		ui.Text(c, S("preview.hint")).FontSize(10.5).TextColor(a.pal.Text3).LineHeight(1.4)
+		text := ui.Text(c, e.Text).FontSize(12.5).TextColor(a.pal.Text2).LineHeight(1.5).MaxLines(8).Selectable()
+		if e.Kind == core.EventTool {
+			text.Font("monospace")
+		}
+		if e.Streaming {
+			a.writingCue(c)
+		} else {
+			ui.Text(c, S("preview.syncing")).FontSize(10.5).TextColor(a.pal.Text3)
+		}
 	})
 }
 

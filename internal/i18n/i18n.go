@@ -84,6 +84,9 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"preview.title": "Live preview",
+	"preview.hint": "Latest output excerpt · separate from saved history",
+	"preview.syncing": "Waiting for the next history refresh…",
 	"composer.offlineHint": "Connection unavailable. Your draft is kept. Retry or check the source in Settings.",
 	"event.lines": "%d lines",
 	// Sections
@@ -304,6 +307,9 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"preview.title": "实时预览",
+	"preview.hint": "最新输出节选 · 不属于已保存的对话历史",
+	"preview.syncing": "等待下一次历史刷新…",
 	"composer.offlineHint": "连接不可用，草稿会保留。请重试或在设置中检查来源。",
 	"event.lines": "%d 行",
 	"bucket.needsYou": "等你处理",

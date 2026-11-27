@@ -44,16 +44,18 @@ type App struct {
 	selected core.SessionKey
 	hasSel   bool
 
-	// transcript is the open session's events, merged from the source and the
-	// live stream.
-	transcript    []core.Event
-	loading       bool
-	loadErr       error
-	loadCancel    context.CancelFunc
-	loadSeq       uint64
-	liveTail      []core.Event
-	restoreOnLoad bool
-	autoSelect    bool
+	// transcript is only the authoritative history snapshot. Live output is a
+	// separate, temporary excerpt and never changes these events.
+	transcript     []core.Event
+	loading        bool
+	loadErr        error
+	loadCancel     context.CancelFunc
+	loadSeq        uint64
+	preview        *core.Event
+	previewVersion uint64
+	previewDone    bool
+	restoreOnLoad  bool
+	autoSelect     bool
 
 	// composer is the text being typed.
 	composer string
@@ -276,7 +278,7 @@ func (a *App) open(k core.SessionKey) {
 	a.clearUnread(k)
 	a.restoreDraft(k)
 	a.transcript = nil
-	a.liveTail = nil
+	a.clearPreview()
 	a.list = ui.ListState{}
 	a.following = true
 	a.sendErr = nil
@@ -301,6 +303,7 @@ func (a *App) load(k core.SessionKey) {
 	}
 	a.loadSeq++
 	seq, cl := a.loadSeq, a.client
+	previewVersion, previewDone := a.previewVersion, a.previewDone
 	ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
 	a.loadCancel = cancel
 	go func() {
@@ -317,66 +320,20 @@ func (a *App) load(k core.SessionKey) {
 				return
 			}
 			a.loadErr = nil
-			// Every read brings history-only events (including the user's own
-			// messages) into view, even while the assistant is streaming. Keep
-			// unacknowledged live events on top instead of dropping the read.
-			a.transcript, a.liveTail = joinHistory(evs, a.liveTail)
+			// Never infer identity from text or combine REST rows with stream
+			// frames. A newer snapshot is the entire official conversation.
+			a.transcript = evs
+			// Only a successful read STARTED after the preview stopped may
+			// retire it. A read in flight cannot dismiss newer output.
+			if previewDone && a.previewDone && previewVersion == a.previewVersion {
+				a.clearPreview()
+			}
 			if a.restoreOnLoad {
 				a.restoreReading(k)
 				a.restoreOnLoad = false
 			}
 		})
 	}()
-}
-
-// joinHistory combines the authoritative snapshot with live events not yet
-// reflected in it. The returned tail is retained across reads; a streaming
-// anchor stays in it until a completed snapshot has caught up.
-func joinHistory(history, live []core.Event) ([]core.Event, []core.Event) {
-	if len(live) == 0 {
-		return history, nil
-	}
-	for i := len(live) - 1; i >= 0; i-- {
-		for j := len(history) - 1; j >= 0; j-- {
-			h, e := history[j], live[i]
-			sameID := h.ID != "" && h.ID == e.ID
-			historyContainsLive := e.Text != "" && (strings.HasPrefix(h.Text, e.Text) || strings.HasSuffix(h.Text, e.Text))
-			// Search backwards for the newest common event, not merely the
-			// last historical row: a subsequent user question may already be
-			// stored after this answer. History is authoritative up to this
-			// anchor; only live events beyond it need appending.
-			sameContent := h.Kind == e.Kind && h.Role == e.Role && e.Text != "" &&
-				(historyContainsLive || strings.HasPrefix(e.Text, h.Text) && h.Text != "")
-			if !sameID && !sameContent {
-				continue
-			}
-			if historyContainsLive {
-				// A fuller stored response confirms an older partial tail too,
-				// including when disconnect/idle ended it without a complete frame.
-				e.Text = h.Text
-			}
-			// Keep the stored ID for reading anchors, but keep the gateway ID
-			// in live so further deltas still coalesce with their own stream.
-			// A later stored event also confirms that this partial stream has
-			// ended. Do not carry its writing cue across the next question.
-			if historyContainsLive && j < len(history)-1 {
-				e.Streaming = false
-			}
-			// Both copies must use the same accumulated text from now on,
-			// otherwise the next delta would continue from a shorter baseline.
-			live[i].Text = e.Text
-			live[i].Streaming = e.Streaming
-			e.ID = h.ID
-			history[j] = e
-			remaining := live[i+1:]
-			if e.Streaming || h.Text != e.Text {
-				// A matching prefix is not acknowledgment of the entire reply.
-				remaining = live[i:]
-			}
-			return append(history, live[i+1:]...), remaining
-		}
-	}
-	return append(history, live...), live
 }
 
 func (a *App) refreshTranscript() {
@@ -408,6 +365,9 @@ func (a *App) applyNotice(n core.Notice) {
 	if a.autoSelect && !a.hasSel {
 		a.selectFirst()
 	}
+	if a.hasSel && n.Source == a.selected.Source && n.Session == a.selected.ID && n.Event == nil && n.Status == core.StatusWorking {
+		a.clearPreview()
+	}
 	if n.Event != nil && a.hasSel && n.Source == a.selected.Source && n.Session == a.selected.ID {
 		a.mergeEventLocked(*n.Event)
 	} else if n.Event != nil && n.Session != "" {
@@ -417,11 +377,8 @@ func (a *App) applyNotice(n core.Notice) {
 	}
 	if a.hasSel && n.Source == a.selected.Source {
 		if n.Err != "" {
-			a.finishStream()
-			// Keep the displayed conversation while offline, but do not replay
-			// an unconfirmed tail from a broken stream over recovered history.
-			// Events from the next connection build a fresh tail as usual.
-			a.liveTail = nil
+			// Keep cached history, never a preview from a broken connection.
+			a.clearPreview()
 			if a.loadCancel != nil {
 				a.loadCancel()
 				a.loadCancel = nil
@@ -448,12 +405,17 @@ func (a *App) applyNotice(n core.Notice) {
 }
 
 func (a *App) finishStream() {
-	for i := range a.transcript {
-		a.transcript[i].Streaming = false
+	if a.preview != nil {
+		a.preview.Streaming = false
+		a.previewDone = true
+		a.previewVersion++
 	}
-	for i := range a.liveTail {
-		a.liveTail[i].Streaming = false
-	}
+}
+
+func (a *App) clearPreview() {
+	a.preview = nil
+	a.previewDone = false
+	a.previewVersion++
 }
 
 // update is the single handoff for asynchronous loading and connection notices.
@@ -469,56 +431,24 @@ func (a *App) update(fn func()) {
 	}
 }
 
-// mergeEventLocked folds a runtime event into the open transcript.
-//
-// The gateway gives every frame its own sequence number, so a delta and the
-// message.complete that ends the same reply arrive under *different* ids: an
-// id is a frame's, not a message's. Matching on the id alone therefore appends
-// the finished reply beside the streaming one, which shows the same answer two
-// or three times.
-//
-// The rule that holds instead: a streaming assistant message is open, and the
-// next assistant message — delta or complete — continues it. Only an event of
-// another kind, or one for another role, closes it.
+// mergeEventLocked updates only the temporary live excerpt. Historical IDs
+// and text are never consulted. Complete frames replace the excerpt, while
+// consecutive message/reasoning deltas extend it within a single stream.
 func (a *App) mergeEventLocked(e core.Event) {
-	a.transcript = mergeEvent(a.transcript, e)
-	a.liveTail = mergeEvent(a.liveTail, e)
-}
-
-func mergeEvent(events []core.Event, e core.Event) []core.Event {
-	// A frame with an id already in the transcript is the same frame replayed
-	// (a reconnect's replay), so it replaces rather than appends.
-	for i := len(events) - 1; i >= 0; i-- {
-		if events[i].ID == e.ID {
-			if e.Kind == core.EventMessage && events[i].Streaming && e.Streaming {
-				events[i].Text += e.Text
-				return events
-			}
-			events[i] = e
-			return events
-		}
+	if prev := a.preview; prev != nil && !a.previewDone && prev.Streaming && e.Streaming &&
+		prev.Kind == e.Kind && prev.Role == e.Role &&
+		(e.Kind == core.EventMessage || e.Kind == core.EventThinking) {
+		e.Text = prev.Text + e.Text
 	}
-
-	if e.Kind == core.EventMessage && e.Role == core.RoleAssistant && len(events) > 0 {
-		last := &events[len(events)-1]
-		if last.Kind == core.EventMessage && last.Role == core.RoleAssistant && last.Streaming {
-			if e.Streaming {
-				// Another delta of the same reply.
-				last.Text += e.Text
-				return events
-			}
-			// The reply is finished: the complete frame carries the whole text,
-			// so it replaces what was streamed rather than following it.
-			id := last.ID
-			*last = e
-			last.ID = id
-			if e.Tokens != nil {
-				last.Tokens = e.Tokens
-			}
-			return events
-		}
+	// This is an explicitly labelled latest-output excerpt, not a second
+	// transcript. Bound its memory and height even for very long streams.
+	text := []rune(e.Text)
+	if len(text) > 1200 {
+		e.Text = "…" + string(text[len(text)-1200:])
 	}
-	return append(events, e)
+	a.preview = &e
+	a.previewDone = !e.Streaming
+	a.previewVersion++
 }
 
 // localOf is what the sidebar shows about a session's local state.
