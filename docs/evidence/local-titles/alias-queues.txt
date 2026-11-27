@@ -1,0 +1,14 @@
+@e690 [dialog] "Local queues" bounds=300,80,640x660 id=17147749161276578543
+  @e691 [text] "Local queues · 1 conversations · 1 messages" bounds=317,103.5,534x19 id=9698739098728853814
+  @e692 [button] "Done" actions=press,focus bounds=859,97,64x32 id=2577946336831123291
+  @e693 [textField] "Find queues by text, source or session" value="Held work" placeholder="Find queues by text, source or session" key=queue-filter focused selection=9,9 actions=focus,setValue bounds=317,139,606x32 id=823967982136693661
+  @e694 [text] "Viewing does not pause active queues. To take a message back or resume delivery, open its original conversation and check the runtime first." bounds=317,181,606x28 id=9114424802704503400
+  @e695 [scroll] key=local-queues bounds=317,219,606x504 id=5908308920333300199
+    @e696 [text] "Held work" actions=scrollIntoView bounds=317,225,606x17 id=681689594524794176
+    @e697 [text] "H / h-two · Same name" actions=scrollIntoView bounds=317,248,606x14 id=122079028089746937
+    @e698 [text] "Delivery is unconfirmed. Automatic sending is paused; check the runtime before resending." actions=scrollIntoView bounds=317,268,606x14 id=6414849472979804453
+    @e699 [button] "Open queued conversation · H / h-two" actions=press,focus,scrollIntoView bounds=317,288,150x32 id=9043498681020644526
+    @e700 [button] "Pause remaining queue · H / h-two" disabled actions=scrollIntoView bounds=475,288,137x32 id=13633637773332893536
+    @e701 [text] "1" actions=scrollIntoView bounds=317,326,4x14 id=14618929644023682595
+    @e702 [text] "UNCERTAIN ORIGINAL" actions=scrollIntoView bounds=329,326,525x15 id=5169463441320766338
+    @e703 [button] "View queue · H / h-two · message 1" actions=press,focus,scrollIntoView bounds=862,326,61x32 id=14040195275322348727

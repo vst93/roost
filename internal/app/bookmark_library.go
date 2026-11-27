@@ -7,7 +7,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/store"
-	"github.com/vst93/roost/internal/view"
 )
 
 // This is a filter over roost's saved labels, not a runtime history search.
@@ -16,10 +15,7 @@ func (a *App) savedBookmarks(query string) []store.Bookmark {
 	items := a.localBookmarks().All()
 	out := items[:0]
 	for _, b := range items {
-		title := ""
-		if s, ok := a.client.Session(b.Key); ok {
-			title = view.Title(s)
-		}
+		title := a.titleForKey(b.Key)
 		hay := localSessionLabel(b.Key) + " " + a.sourceName(b.Key.Source) + " " + title + " " + b.Event + " " + b.Excerpt
 		if query == "" || strings.Contains(strings.ToLower(hay), query) {
 			out = append(out, b)
@@ -41,6 +37,7 @@ func (a *App) savedBookmarks(query string) []store.Bookmark {
 	return out
 }
 func (a *App) openBookmarkLibrary() {
+	a.titlePanel = nil
 	a.shortcutPanel = nil
 	if a.screen != ScreenChat || a.newChat.open || a.confirm.open || a.localRecovery {
 		return
@@ -130,10 +127,7 @@ func (a *App) bookmarkLibraryContents(c *ui.Context, d *bookmarkPanel) {
 			}
 			for _, b := range items {
 				ui.Column(c.Key(struct{ Source, Session, Event string }{string(b.Key.Source), b.Key.ID, b.Event})).Gap(5).Padding(8, 0).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
-					title := b.Key.ID
-					if s, ok := a.client.Session(b.Key); ok {
-						title = view.Title(s)
-					}
+					title := a.titleForKey(b.Key)
 					ui.Text(c, title).FontSize(13).Bold().TextColor(a.pal.Text).MaxLines(1)
 					ui.Text(c, localSessionLabel(b.Key)+" · "+a.sourceName(b.Key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
 					ui.Text(c, fmt.Sprintf(S("bookmarks.message"), b.Event)).FontSize(11).TextColor(a.pal.Text3)

@@ -126,6 +126,7 @@ type StateOf func(key core.SessionKey) LocalState
 
 // LocalState is the per-source state a row shows a hint about.
 type LocalState struct {
+	Title  string
 	Pinned bool
 	Draft  string
 	Queued int
@@ -145,6 +146,7 @@ func row(s core.Session, state StateOf) Row {
 	}
 	if state != nil {
 		st := state(s.Key())
+		r.Title = TitleWithLocal(s, st.Title)
 		r.Pinned = st.Pinned
 		r.Draft = strings.TrimSpace(st.Draft) != ""
 		r.Queued = st.Queued
@@ -162,6 +164,14 @@ func Title(s core.Session) string {
 		return i18n.S("session.untitled")
 	}
 	return core.TrimTitle(t, 64)
+}
+
+// TitleWithLocal changes only the projected title; s remains runtime evidence.
+func TitleWithLocal(s core.Session, local string) string {
+	if local != "" {
+		s.Title = local
+	}
+	return Title(s)
 }
 
 // Meta is a row's second line: the agent, when it last spoke, and how much it

@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
-	"github.com/vst93/roost/internal/view"
 )
 
 const ungroupedFilter = "ungrouped"
@@ -31,6 +30,7 @@ func (a *App) localGroups() *store.Groups {
 	return a.organization
 }
 func (a *App) openGroupManager(k core.SessionKey) {
+	a.titlePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
@@ -39,7 +39,7 @@ func (a *App) openGroupManager(k core.SessionKey) {
 	a.queueDetail = nil
 	d := &groupManagerState{target: k}
 	if s, ok := a.client.Session(k); ok {
-		d.title = view.Title(s)
+		d.title = a.sessionTitle(s)
 	}
 	a.groupManager = d
 	a.refresh()

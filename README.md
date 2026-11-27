@@ -90,6 +90,10 @@ Press **F1** (or the sidebar/settings **?**) for a filterable shortcut guide and
 explicit navigation buttons. Key descriptions distinguish editor, find and search
 focus; typing in the guide never submits a message or runs a command.
 
+Conversation rows can have a **local display title** (right-click, or find it in
+the F1 guide). It is stored only by roost, per source/session. Saving an empty
+title restores the runtime name; it never renames the remote conversation.
+
 ## Getting started
 
 ```sh
@@ -235,3 +239,6 @@ MIT
 
 **快捷键与导航**：按 `F1`，或点击侧栏/设置里的 `?`。可按动作名称或键位筛选；筛选框 Enter 不执行，
 用 Tab 聚焦“打开”按钮再 Enter 才导航。发送、换行等仅作场景说明；设置中查指南不会丢弃未保存表单。
+
+**会话本地标题**：右键会话或从 F1 指南打开编辑器，为难辨认的会话设置本机显示名。单行最多 64 个字符，
+留空并保存恢复运行时标题；原运行时名称仍可搜索。只改 roost 本地状态，不重命名远端、不改草稿或投递目标。

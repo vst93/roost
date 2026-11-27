@@ -84,6 +84,17 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"localTitle.title": "Local conversation title",
+	"localTitle.field": "Local display title",
+	"localTitle.hint": "Only changes the title shown in roost for this source/session. Up to 64 characters, one line. Empty uses the runtime title; click Save to apply.",
+	"localTitle.runtime": "Runtime title: %s",
+	"localTitle.marker": "Local title",
+	"localTitle.invalid": "Use one line of at most 64 characters, without control characters. Empty removes the override.",
+	"localTitle.changed": "This local title changed while the editor was open. Cancel and reopen before saving.",
+	"localTitle.saveFailed": "The title could not be saved. The previous title, drafts and queues are unchanged.",
+	"localTitle.unreadable": "Local data cannot be read. Close this editor and review local data before changing a title.",
+	"localTitle.reset": "Use runtime title",
+
 	"help.title": "Shortcuts and navigation",
 	"help.filter": "Filter actions or keys",
 	"help.hint": "Keys depend on focus. Open buttons navigate only; typing here never sends or runs a command. Existing connections and requests continue.",
@@ -669,6 +680,17 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"localTitle.title": "会话本地标题",
+	"localTitle.field": "本地显示标题",
+	"localTitle.hint": "只更改 roost 中此来源/会话的显示名。单行，最多 64 个字符；留空使用运行时标题，点击保存才生效。",
+	"localTitle.runtime": "运行时标题：%s",
+	"localTitle.marker": "本地标题",
+	"localTitle.invalid": "请使用不超过 64 个字符的单行标题，不含控制字符。留空可移除本地名称。",
+	"localTitle.changed": "编辑期间本地标题已变化。请取消并重新打开后再保存。",
+	"localTitle.saveFailed": "标题未能保存，原标题、草稿和队列未变。",
+	"localTitle.unreadable": "无法读取本地数据。请先关闭此编辑器并检查本地数据，再修改标题。",
+	"localTitle.reset": "使用运行时标题",
+
 	"help.title": "快捷键与导航",
 	"help.filter": "筛选动作或键位",
 	"help.hint": "键位取决于焦点。“打开”只执行导航；在这里输入不会发送或执行命令。已有连接和请求仍会继续。",

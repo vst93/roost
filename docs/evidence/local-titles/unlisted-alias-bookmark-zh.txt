@@ -1,0 +1,12 @@
+@e148 [dialog] "本地阅读书签" bounds=16,16,488x428 id=17147749161276578543
+  @e149 [text] "已存书签 · 1" bounds=33,38.5,388x23 id=9698739098728853814
+  @e150 [button] "完成" actions=press,focus bounds=429,33,58x34 id=2577946336831123291
+  @e158 [textField] "筛选摘要或来源/会话 ID" value="最终复核" placeholder="筛选摘要或来源/会话 ID" key=saved-bookmark-filter focused selection=4,4 actions=focus,setValue bounds=33,77,454x34 id=15998168976442473622
+  @e152 [text] "本机引用按保存时间倒序排列。摘要只是标签，不是消息全文；先查看引用，再打开原会话。" bounds=33,121,454x21 id=9114424802704503400
+  @e159 [scroll] key=saved-bookmark-list bounds=33,152,454x275 id=13020963583586987800
+    @e160 [text] "最终复核" actions=scrollIntoView bounds=33,160,454x20 id=1325383843979797147
+    @e161 [text] "H / h-one · H" actions=scrollIntoView bounds=33,185,454x14 id=4715531341764860575
+    @e162 [text] "消息 · 4" actions=scrollIntoView bounds=33,204,454x17 id=14542011521446461229
+    @e163 [text] "same saved label" actions=scrollIntoView bounds=33,226,454x15 id=17087360489610734226
+    @e164 [text] "会话未列出" actions=scrollIntoView bounds=33,254.5,388x17 id=905263964475064766
+    @e165 [button] "查看书签 H / h-one · 消息 4" actions=press,focus,scrollIntoView bounds=429,246,58x34 id=3125398135826963052

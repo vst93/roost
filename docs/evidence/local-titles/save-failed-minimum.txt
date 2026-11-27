@@ -1,0 +1,10 @@
+@e919 [dialog] "Local conversation title" bounds=16,98,488x264 id=17147749161276578543
+  @e920 [text] "Local conversation title" bounds=33,121.5,370x19 id=9698739098728853814
+  @e921 [button] "Cancel" actions=press,focus bounds=411,115,76x32 id=2577946336831123291
+  @e996 [text] "H / h-one · Same name" bounds=33,157,454x14 id=8708228189982730952
+  @e923 [text] "Runtime title: Needle research" bounds=33,181,454x15 id=9114424802704503400
+  @e997 [text] "Only changes the title shown in roost for this source/session. Up to 64 characters, one line. Empty uses the runtime title; click Save to apply." bounds=33,206,454x30 id=6120519287049593756
+  @e998 [textField] "Local display title" value="Changed title" placeholder="Local display title" key="&{{H h-one} Changed title Atlas review localTitle.saveFailed false}" focused selection=13,13 actions=focus,setValue bounds=33,246,454x32 id=16681787370613936383
+  @e1001 [text] "The title could not be saved. The previous title, drafts and queues are unchanged." bounds=33,288,454x15 id=8252620976055665456
+  @e1002 [button] "Use runtime title" actions=press,focus bounds=33,313,134x32 id=12522591741994471986
+  @e1003 [button] "Save" actions=press,focus bounds=428,314,59x30 id=1937757755502483504

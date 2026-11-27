@@ -59,7 +59,7 @@ func (a *App) filteredGroups() []view.Group {
 					continue
 				}
 			}
-			text := s.Title + " " + s.Cwd + " " + s.Agent + " " + a.sourceName(s.Source) + " " + string(s.Source) + " " + groupNames(localGroups, s.Key())
+			text := row.Title + " " + s.Title + " " + s.Cwd + " " + s.Agent + " " + a.sourceName(s.Source) + " " + string(s.Source) + " " + groupNames(localGroups, s.Key())
 			if query != "" && !strings.Contains(strings.ToLower(text), query) {
 				continue
 			}

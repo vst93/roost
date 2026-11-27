@@ -1,0 +1,20 @@
+{
+  "H": {
+    "GET /api/sessions": 66,
+    "POST /api/auth/ws-ticket": 4,
+    "GET /api/sessions/h-two/messages": 22,
+    "GET /api/ws": 4,
+    "GET /api/sessions/search": 3,
+    "GET /api/sessions/h-one/messages": 29
+  },
+  "J": {
+    "GET /api/sessions": 81,
+    "POST /api/auth/ws-ticket": 5,
+    "GET /api/ws": 5,
+    "GET /api/sessions/search": 3,
+    "GET /api/sessions/h-one/messages": 18,
+    "GET /api/sessions/h-two/messages": 15
+  },
+  "runtime_mutations": 0,
+  "local_state": "Three source-bound title overrides persisted; original drafts, pinned state and unknown queue flags unchanged; same-ID H/J independent."
+}

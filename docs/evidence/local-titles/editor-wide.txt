@@ -1,0 +1,9 @@
+@e1 [dialog] "Local conversation title" bounds=340,290.5,560x239 id=17147749161276578543
+  @e2 [text] "Local conversation title" bounds=357,314,442x19 id=9698739098728853814
+  @e3 [button] "Cancel" actions=press,focus bounds=807,307.5,76x32 id=2577946336831123291
+  @e79 [text] "H / h-two · Same name" bounds=357,349.5,526x14 id=8708228189982730952
+  @e5 [text] "Runtime title: TitleOnly notebook" bounds=357,373.5,526x15 id=9114424802704503400
+  @e80 [text] "Only changes the title shown in roost for this source/session. Up to 64 characters, one line. Empty uses the runtime title; click Save to apply." bounds=357,398.5,526x30 id=6120519287049593756
+  @e81 [textField] "Local display title" placeholder="Local display title" key="&{{H h-two}    false}" focused selection=0,0 actions=focus,setValue bounds=357,438.5,526x32 id=10886919330038216876
+  @e82 [button] "Use runtime title" actions=press,focus bounds=357,480.5,134x32 id=13113341649114986788
+  @e83 [button] "Save" actions=press,focus bounds=824,481.5,59x30 id=5990553658528321803

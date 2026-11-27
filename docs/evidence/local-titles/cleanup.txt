@@ -1,0 +1,3 @@
+Private app/automation/dbus helpers, H/J fixtures and Xvfb :125 stopped.
+Initial immediate scan saw one fixture still exiting; subsequent scan confirmed it had exited without further termination.
+No current RUN-owned app/helpers/fixture/display processes remain.

@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
-	"github.com/vst93/roost/internal/view"
 )
 
 type queueOverview struct{ query, notice string }
@@ -26,9 +25,8 @@ func (a *App) localQueues(query string) []localQueue {
 		if len(st.Queue) == 0 {
 			continue
 		}
-		q := localQueue{key: k, title: k.ID, state: st}
-		if s, ok := a.client.Session(k); ok {
-			q.title = view.Title(s)
+		q := localQueue{key: k, title: a.titleForKey(k), state: st}
+		if _, ok := a.client.Session(k); ok {
 			q.listed = true
 		}
 		hay := q.title + " " + string(k.Source) + " " + k.ID + " " + a.sourceName(k.Source) + " " + strings.Join(st.Queue, "\n")
@@ -46,6 +44,7 @@ func (a *App) localQueues(query string) []localQueue {
 	return out
 }
 func (a *App) openQueues() {
+	a.titlePanel = nil
 	a.shortcutPanel = nil
 	a.closePalette()
 	a.closeNewChat()

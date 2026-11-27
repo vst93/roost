@@ -41,7 +41,7 @@ func (n *conversationTrail) target(delta int) (core.SessionKey, int, bool) {
 	return n.keys[at], at, true
 }
 func (a *App) navigationBlocked() bool {
-	return a.shortcutPanel != nil || a.screen != ScreenChat || a.palette.open || a.newChat.open || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.groupManager != nil || a.bookmarkPanel != nil || a.localRecovery
+	return a.titlePanel != nil || a.shortcutPanel != nil || a.screen != ScreenChat || a.palette.open || a.newChat.open || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.groupManager != nil || a.bookmarkPanel != nil || a.localRecovery
 }
 func (a *App) navigateConversation(delta int) {
 	if a.navigationBlocked() {

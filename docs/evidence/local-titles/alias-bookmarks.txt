@@ -1,0 +1,11 @@
+@e799 [dialog] "Local reading bookmarks" bounds=330,100,580x620 id=17147749161276578543
+  @e800 [text] "Saved bookmarks · 1" bounds=347,123.5,474x19 id=9698739098728853814
+  @e801 [button] "Done" actions=press,focus bounds=829,117,64x32 id=2577946336831123291
+  @e812 [textField] "Filter saved labels or source/session IDs" value="Atlas review" placeholder="Filter saved labels or source/session IDs" key=saved-bookmark-filter focused selection=12,12 actions=focus,setValue bounds=347,159,546x32 id=12042360100223286085
+  @e803 [text] "Local references, newest saved first. Excerpts are labels, not copies of entire messages. Review a reference before opening its conversation." bounds=347,201,546x28 id=9114424802704503400
+  @e813 [scroll] key=saved-bookmark-list bounds=347,239,546x464 id=8019353911171546568
+    @e814 [text] "Atlas review" actions=scrollIntoView bounds=347,247,546x17 id=17967048607159176698
+    @e815 [text] "H / h-one · Same name" actions=scrollIntoView bounds=347,269,546x14 id=8179005375165081326
+    @e816 [text] "Message · 4" actions=scrollIntoView bounds=347,288,546x14 id=9657649921815724695
+    @e817 [text] "same saved label" actions=scrollIntoView bounds=347,307,546x15 id=461748413327458628
+    @e818 [button] "Review bookmark H / h-one · message 4" actions=press,focus,scrollIntoView bounds=817,327,76x32 id=14224400310262197613

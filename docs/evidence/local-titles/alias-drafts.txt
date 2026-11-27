@@ -1,0 +1,11 @@
+@e574 [dialog] "Local drafts" bounds=300,80,640x660 id=17147749161276578543
+  @e575 [text] "Local drafts · 3" bounds=317,103.5,534x19 id=9698739098728853814
+  @e576 [button] "Done" actions=press,focus bounds=859,97,64x32 id=2577946336831123291
+  @e577 [textField] "Find drafts by text, source or session" value="Atlas review" placeholder="Find drafts by text, source or session" key=draft-filter focused selection=12,12 actions=focus,setValue bounds=317,139,606x32 id=12120714060126997167
+  @e578 [text] "Unsent text stored by roost, including sessions that are no longer listed. Opening a draft never sends it." bounds=317,181,606x14 id=9114424802704503400
+  @e579 [scroll] key=draft-list bounds=317,205,606x518 id=8090041551257910045
+    @e580 [text] "Atlas review" actions=scrollIntoView bounds=317,213,606x17 id=2903177095833785894
+    @e581 [text] "H / h-one · Same name" actions=scrollIntoView bounds=317,236,606x14 id=5131873378853184040
+    @e582 [text] "Saved locally" actions=scrollIntoView bounds=317,256,606x14 id=792107859552127293
+    @e583 [text] "KEEP H DRAFT" actions=scrollIntoView bounds=317,276,606x15 id=4526513279877504047
+    @e584 [button] "View draft · H / h-one" actions=press,focus,scrollIntoView bounds=317,297,606x32 id=3532821952659402977

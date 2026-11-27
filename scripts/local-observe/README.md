@@ -167,3 +167,11 @@ retention, failed-draft navigation and EN/ZH short-window behavior. Focused chec
 Settings entry may perform existing discovery, so native fixtures must keep the
 allowlist isolated; unit checks do not invoke real discovery. Opening this guide
 is not a promise to suspend polling, in-flight requests or armed queue scheduling.
+
+Local conversation titles: `docs/evidence/local-titles/` verifies per-source label
+persistence, original-title search, native context-menu target, explicit reset/save,
+write failure, absent-source inventories and sealed local state. Focused checks:
+`go test ./internal/store ./internal/view ./internal/app -run '^TestLocalTitle'`,
+including `-race` for this new scope. For native context menus, convert window-local
+accessibility bounds using the window's screen origin before clicking. Title editing
+must record no runtime rename/send RPC and must preserve drafts/uncertain queues.

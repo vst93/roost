@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
-	"github.com/vst93/roost/internal/view"
 )
 
 type localDraft struct {
@@ -51,9 +50,8 @@ func (a *App) localDrafts(query string) []localDraft {
 		if st.Draft == "" {
 			continue
 		}
-		d := localDraft{key: k, title: k.ID, text: st.Draft, saved: a.local.Err() == nil && st.Draft == a.local.Get(k).Draft}
-		if s, ok := a.client.Session(k); ok {
-			d.title = view.Title(s)
+		d := localDraft{key: k, title: a.titleForKey(k), text: st.Draft, saved: a.local.Err() == nil && st.Draft == a.local.Get(k).Draft}
+		if _, ok := a.client.Session(k); ok {
 			d.listed = true
 		}
 		hay := strings.ToLower(d.title + " " + a.sourceName(k.Source) + " " + string(k.Source) + " " + k.ID + " " + d.text)
@@ -73,6 +71,7 @@ func (a *App) localDrafts(query string) []localDraft {
 	return out
 }
 func (a *App) openDrafts() {
+	a.titlePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.closePalette()

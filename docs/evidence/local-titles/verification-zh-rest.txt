@@ -1,0 +1,1 @@
+PASS restart aliases/source isolation; native context action edits nonselected H while retained target unchanged; local and original sidebar filters; 64 Unicode title and narrow identity; Tab/Enter explicit Save; reset/Escape no change; original drafts and unknown queue untouched, zero mutation

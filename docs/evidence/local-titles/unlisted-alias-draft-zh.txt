@@ -1,0 +1,11 @@
+@e38 [dialog] "本地草稿" bounds=16,16,488x428 id=17147749161276578543
+  @e39 [text] "本地草稿 · 3" bounds=33,38.5,388x23 id=9698739098728853814
+  @e40 [button] "完成" actions=press,focus bounds=429,33,58x34 id=2577946336831123291
+  @e41 [textField] "按内容、来源或会话查找草稿" value="最终复核" placeholder="按内容、来源或会话查找草稿" key=draft-filter focused selection=4,4 actions=focus,setValue bounds=33,77,454x34 id=17847198994949694596
+  @e42 [text] "roost 保留的未发送内容，包含当前已不在列表中的会话。打开草稿不会发送。" bounds=33,121,454x21 id=9114424802704503400
+  @e43 [scroll] key=draft-list bounds=33,152,454x275 id=2919357263091111933
+    @e44 [text] "最终复核" actions=scrollIntoView bounds=33,160,454x20 id=9448018867152235096
+    @e45 [text] "H / h-one · H" actions=scrollIntoView bounds=33,186,454x14 id=2977038733103619682
+    @e46 [text] "当前不在会话列表 · 本地草稿仍保留" actions=scrollIntoView bounds=33,206,454x17 id=2161964601551516706
+    @e47 [text] "KEEP H DRAFT" actions=scrollIntoView bounds=33,229,454x15 id=5592237232002448670
+    @e48 [button] "查看草稿 · H / h-one" actions=press,focus,scrollIntoView bounds=33,250,454x34 id=3318137949969657138

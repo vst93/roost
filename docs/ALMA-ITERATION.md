@@ -594,3 +594,19 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
   原生首版全宽Open过于抢眼，改紧凑右侧按钮；测试filter多命中与脚本label假设修正有记录。
 - 新6项定向测试、guide-only race、相关回归、build/diff通过，EN/ZH各518键；证据`docs/evidence/shortcut-guide/`，
   截图已查看。不声明真实服务、多平台原生键位/菜单、IME或全历史suite验收。
+
+## 持续批次 16：来源隔离的会话本地标题
+
+- 会话右键及F1指南新增本地标题编辑器：明确source/session、运行时原名与本地名称；单行最多64个Unicode码点，
+  空值恢复运行时标题，reset只改输入，显式Save才落盘。Enter输入不发送/保存，Tab到Save后Enter可用。
+- 标题作为`SessionLocal.Title`保存在roost自身local.json。`SetTitle`在原子持久化同一锁内比较原值，
+  写失败不发布、冲突不覆盖；观察冲突后panel永久stale，重新打开才产生新意图。坏文件沿用seal与显式恢复。
+  不调用服务端rename，不改core Session.Title/source/session/Updated、Needs优先或pin顺序。
+- 统一显示到sidebar/header（本地标题标记）、search命中、草稿/队列/书签/分组入口；标题复制与通知body也复用。
+  sidebar/global metadata仍同时匹配运行时标题和本地名；来源消失后本地库存继续显示已存名称，不猜替代目标。
+- 隔离同名H/J同ID、未选行右键不换目标、重启、中文64字/65字失败、保存故障、reset取消/保存、
+  元信息搜索/原名搜索、本地库存、来源移除、坏local文件禁Save、恢复原fixture后重启及editor undo均观察。
+  三份草稿与unknown queue/pin保持，仅GET/WS-ticket。脚本label/坐标偏移/启动就绪纠正如实记录。
+- 新store/view/app定向及相关回归、title-only race、build/diff通过；EN/ZH各528键，截图已查看，
+  证据`docs/evidence/local-titles/`。旧严格reader可能拒绝新title字段，不承诺降级兼容；不实现runtime rename/同步，
+  不宣称真实服务、多平台通知/剪贴板、IME或全历史suite验收。

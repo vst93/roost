@@ -1,0 +1,10 @@
+@e919 [dialog] "Local conversation title" bounds=16,90.5,488x279 id=17147749161276578543
+  @e920 [text] "Local conversation title" bounds=33,114,370x19 id=9698739098728853814
+  @e921 [button] "Cancel" actions=press,focus bounds=411,107.5,76x32 id=2577946336831123291
+  @e996 [text] "H / h-one · Same name" bounds=33,149.5,454x14 id=8708228189982730952
+  @e923 [text] "Runtime title: Needle research" bounds=33,173.5,454x15 id=9114424802704503400
+  @e997 [text] "Only changes the title shown in roost for this source/session. Up to 64 characters, one line. Empty uses the runtime title; click Save to apply." bounds=33,198.5,454x30 id=6120519287049593756
+  @e998 [textField] "Local display title" value="WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW" placeholder="Local display title" key="&{{H h-one} WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW Atlas review localTitle.invalid false}" focused selection=65,65 actions=focus,setValue bounds=33,238.5,454x32 id=16681787370613936383
+  @e1001 [text] "Use one line of at most 64 characters, without control characters. Empty removes the override." bounds=33,280.5,454x30 id=8252620976055665456
+  @e1002 [button] "Use runtime title" actions=press,focus bounds=33,320.5,134x32 id=12522591741994471986
+  @e1003 [button] "Save" actions=press,focus bounds=428,321.5,59x30 id=1937757755502483504

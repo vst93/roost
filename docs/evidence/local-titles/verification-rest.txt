@@ -1,0 +1,1 @@
+PASS explicit local title save/reset only; modal Enter/F1 blocked; no extra reads from editing; same-ID H/J independent; alias and original title metadata search; drafts/queue/bookmark consistency; 65-character validation; failed save/cancel keeps original; reset requires Save

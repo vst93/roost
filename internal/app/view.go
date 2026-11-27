@@ -45,6 +45,7 @@ func (a *App) View(c *ui.Context) {
 	a.queueDetailView(c)
 	a.groupManagerView(c)
 	a.bookmarksView(c)
+	a.localTitleView(c)
 	a.localRecoveryView(c)
 	a.draftsView(c)
 	a.queuesView(c)
@@ -379,6 +380,7 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
 // sessionMenu is what a right-click on a row offers: the actions that belong to
 // a session rather than to the window.
 func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
+	if m.Item(S("localTitle.title")).Chosen() { a.openLocalTitle(s.Key()) }
 	if m.Item(S("groups.assign")).Chosen() { a.openGroupManager(s.Key()) }
 	pinLabel := S("sidebar.pin")
 	if a.local.Get(s.Key()).Pinned { pinLabel = S("sidebar.unpin") }
@@ -394,7 +396,7 @@ func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
 		a.copyText(s.ID)
 	}
 	if m.Item(S("menu.copyTitle")).Chosen() {
-		a.copyText(view.Title(s))
+		a.copyText(a.sessionTitle(s))
 	}
 	m.Separator()
 	if terminalAvailable() {
@@ -640,7 +642,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 				// always has the space it needs, and the title can shorten
 				// freely.
 				ui.Column(c).Gap(2).Grow(1).Children(func() {
-					ui.Text(c, view.Title(s)).FontSize(15).Bold().TextColor(a.pal.Text).
+					ui.Text(c, a.sessionTitle(s)).FontSize(15).Bold().TextColor(a.pal.Text).
 						MaxLines(1)
 					meta := s.Cwd
 					if meta == "" {
@@ -649,6 +651,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 					// History can revisit identical session titles from different
 					// sources. Keep that identity visible even without the sidebar.
 					meta = string(s.Source) + " · " + meta
+					if a.local.Get(s.Key()).Title != "" { meta += " · " + S("localTitle.marker") }
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 						a.headerStatus(c, s)
 						ui.Text(c, meta).FontSize(11).TextColor(a.pal.Text3).MaxLines(1)

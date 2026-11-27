@@ -16,7 +16,7 @@ import (
 // expects on a desktop, plus roost's own.
 func (a *App) Menu() *mygo.Menu {
 	click := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
-		return func(*mygo.MenuItem, *mygo.Window) { if a.shortcutPanel == nil { fn() } }
+		return func(*mygo.MenuItem, *mygo.Window) { if a.shortcutPanel == nil && a.titlePanel == nil { fn() } }
 	}
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "roost", Submenu: []*mygo.MenuItem{
@@ -62,6 +62,10 @@ func (a *App) Menu() *mygo.Menu {
 
 // shortcuts are the window-level keys: choosing a session, and the settings.
 func (a *App) shortcuts(c *ui.Context) {
+	if a.titlePanel != nil {
+		if c.Shortcut(0, ui.KeyEscape) { a.closeLocalTitle() }
+		return
+	}
 	if a.shortcutPanel != nil {
 		if c.Shortcut(0, ui.KeyEscape) { a.closeShortcutHelp() }
 		return
@@ -209,7 +213,7 @@ func (a *App) notify(ask core.Ask) {
 	session, _ := a.client.Session(core.SessionKey{Source: ask.Source, ID: ask.Session})
 	n := mygo.NewNotification(mygo.NotificationOptions{
 		Title: view.AskTitle(ask),
-		Body:  view.Title(session),
+		Body:  a.sessionTitle(session),
 	})
 	n.OnClick(func() {
 		a.open(core.SessionKey{Source: ask.Source, ID: ask.Session})

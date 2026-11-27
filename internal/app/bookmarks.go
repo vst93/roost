@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
-	"github.com/vst93/roost/internal/view"
 )
 
 type bookmarkPanel struct {
@@ -92,6 +91,7 @@ func (a *App) toggleBookmark(k core.SessionKey, id string) {
 	a.refresh()
 }
 func (a *App) openBookmarks() {
+	a.titlePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
@@ -187,10 +187,7 @@ func (a *App) bookmarksView(c *ui.Context) {
 						d.remove = false
 					}
 				})
-				title := d.key.ID
-				if s, ok := a.client.Session(d.key); ok {
-					title = view.Title(s)
-				}
+				title := a.titleForKey(d.key)
 				ui.Text(c, title+" · "+a.sourceName(d.key.Source)).FontSize(12).TextColor(a.pal.Text2).MaxLines(2)
 				ui.Text(c, string(d.key.Source)+" / "+d.key.ID).FontSize(11).TextColor(a.pal.Text3).MaxLines(2)
 				if err := a.localBookmarks().Err(); err != nil {

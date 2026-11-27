@@ -38,6 +38,7 @@ type App struct {
 	organization *store.Groups
 	groupManager *groupManagerState
 	bookmarks *store.Bookmarks
+	titlePanel *localTitlePanel
 	shortcutPanel *shortcutHelp
 	bookmarkPanel *bookmarkPanel
 	bookmarkID string
@@ -292,6 +293,7 @@ func (a *App) showSessionList() {
 
 // open switches to a session and reads its transcript.
 func (a *App) open(k core.SessionKey) {
+	a.titlePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
@@ -504,7 +506,7 @@ func (a *App) mergeEventLocked(e core.Event) {
 // localOf is what the sidebar shows about a session's local state.
 func (a *App) localOf(k core.SessionKey) view.LocalState {
 	st := a.local.Get(k)
-	return view.LocalState{Pinned: st.Pinned, Draft: st.Draft, Queued: len(st.Queue), Failed: st.Failed != "" || (st.QueueSending && !a.draining[k]), Unread: st.Unread}
+	return view.LocalState{Title: st.Title, Pinned: st.Pinned, Draft: st.Draft, Queued: len(st.Queue), Failed: st.Failed != "" || (st.QueueSending && !a.draining[k]), Unread: st.Unread}
 }
 
 // applyLook rebuilds the theme from the settings.
@@ -599,7 +601,7 @@ func (a *App) connected(k core.SessionKey) bool {
 // There is no separate failed-send retry path that can overwrite a draft.
 func (a *App) send() {
 	text := a.composer
-	if strings.TrimSpace(text) == "" || !a.hasSel || a.shortcutPanel != nil || a.queueDetail != nil || a.groupManager != nil || a.bookmarkPanel != nil || a.localRecovery || a.drafts != nil || a.queues != nil ||
+	if strings.TrimSpace(text) == "" || !a.hasSel || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.groupManager != nil || a.bookmarkPanel != nil || a.localRecovery || a.drafts != nil || a.queues != nil ||
 		a.palette.open || a.newChat.open || a.confirm.open || a.screen != ScreenChat {
 		return
 	}

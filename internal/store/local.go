@@ -30,6 +30,8 @@ type Local struct {
 
 // SessionLocal is one session's local state.
 type SessionLocal struct {
+	// Title is a roost-only display override, never a runtime rename.
+	Title string `json:"title,omitempty"`
 	// Pinned changes only local ordering within the runtime status group.
 	Pinned bool `json:"pinned,omitempty"`
 	// Draft is what the person has typed and not sent.
@@ -156,6 +158,9 @@ func readLocal(path string) (map[string]*SessionLocal, error) {
 		if d.Decode(&st) != nil {
 			return nil, ErrLocalInvalid
 		}
+		if title, err := NormalizeLocalTitle(st.Title); err != nil || title != st.Title {
+			return nil, ErrLocalInvalid
+		}
 		for _, text := range st.Queue {
 			if strings.TrimSpace(text) == "" {
 				return nil, ErrLocalInvalid
@@ -235,6 +240,10 @@ func (l *Local) Get(k core.SessionKey) SessionLocal {
 // Update serializes memory and disk changes together. On failure it keeps the
 // old state, so a caller can safely leave its composer intact and not send.
 func (l *Local) Update(k core.SessionKey, fn func(*SessionLocal)) error {
+	return l.update(k, func(s *SessionLocal) error { fn(s); return nil })
+}
+
+func (l *Local) update(k core.SessionKey, fn func(*SessionLocal) error) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.err != nil {
@@ -250,7 +259,14 @@ func (l *Local) Update(k core.SessionKey, fn func(*SessionLocal)) error {
 		next = *old
 		next.Queue = append([]string(nil), old.Queue...)
 	}
-	fn(&next)
+	if err := fn(&next); err != nil {
+		return err
+	}
+	title, err := NormalizeLocalTitle(next.Title)
+	if err != nil {
+		return err
+	}
+	next.Title = title
 	l.sessions[id] = &next
 	data, err := json.Marshal(l.sessions)
 	if err == nil {

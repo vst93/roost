@@ -1,0 +1,1 @@
+PASS absent H retains searchable local titles in draft/queue/bookmark inventories; sealed data disables title save and preserves raw file; repaired own copy/restart restores exact H/J aliases and all prior draft/queue state; stable editor ref/undo; zero runtime mutations

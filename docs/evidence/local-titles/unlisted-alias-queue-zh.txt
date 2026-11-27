@@ -1,0 +1,15 @@
+@e96 [dialog] "本地队列" bounds=16,16,488x428 id=17147749161276578543
+  @e97 [text] "本地队列 · 1 个会话 · 1 条消息" bounds=33,38.5,388x23 id=9698739098728853814
+  @e98 [button] "完成" actions=press,focus bounds=429,33,58x34 id=2577946336831123291
+  @e99 [textField] "按内容、来源或会话查找队列" value="Held work" placeholder="按内容、来源或会话查找队列" key=queue-filter focused selection=9,9 actions=focus,setValue bounds=33,77,454x32 id=16495481157155600300
+  @e100 [text] "查看不会暂停正在投递的队列。取回消息或恢复投递，请打开原会话并先核对运行时。" bounds=33,119,454x21 id=9114424802704503400
+  @e101 [scroll] key=local-queues bounds=33,150,454x277 id=2076109755555712461
+    @e102 [text] "Held work" actions=scrollIntoView bounds=33,156,454x17 id=308395747456678280
+    @e103 [text] "H / h-two · H" actions=scrollIntoView bounds=33,179,454x14 id=10052771340944427193
+    @e104 [text] "无法确认投递结果，已暂停自动发送；请先核对运行时，避免重复投递。" actions=scrollIntoView bounds=33,199,454x21 id=8298779830807559717
+    @e105 [text] "此来源/会话当前不在列表中。本地消息仍保留，不会创建替代会话。" actions=scrollIntoView bounds=33,226,454x21 id=774377658881489956
+    @e106 [button] "打开队列会话 · H / h-two" disabled actions=scrollIntoView bounds=33,253,86x34 id=4600854880137230326
+    @e107 [button] "暂停后续队列 · H / h-two" disabled actions=scrollIntoView bounds=127,253,114x34 id=7694039746491633109
+    @e108 [text] "1" actions=scrollIntoView bounds=33,293,4x14 id=9674050239430816256
+    @e109 [text] "UNCERTAIN ORIGINAL" actions=scrollIntoView bounds=45,293,376x15 id=7426652981202211308
+    @e110 [button] "查看队列 · H / h-two · 第 1 条消息" actions=press,focus,scrollIntoView bounds=429,293,58x34 id=2365744254709643157

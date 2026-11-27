@@ -85,6 +85,7 @@ type paletteState struct {
 
 // openPalette shows the palette, focused and empty.
 func (a *App) openPalette() {
+	a.titlePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
@@ -129,9 +130,9 @@ func (a *App) searchAll(query string) {
 		if source != "" && s.Source != source {
 			continue
 		}
-		if strings.Contains(strings.ToLower(s.Title+" "+s.Cwd+" "+s.Agent+" "+s.ID+" "+string(s.Source)+" "+a.sourceName(s.Source)), lower) {
+		if strings.Contains(strings.ToLower(a.sessionTitle(s)+" "+s.Title+" "+s.Cwd+" "+s.Agent+" "+s.ID+" "+string(s.Source)+" "+a.sourceName(s.Source)), lower) {
 			a.palette.hits = append(a.palette.hits, paletteHit{
-				session: s.Key(), title: view.Title(s), snippet: s.Cwd, source: a.sourceName(s.Source),
+				session: s.Key(), title: a.sessionTitle(s), snippet: s.Cwd, source: a.sourceName(s.Source),
 			})
 		}
 	}
@@ -190,7 +191,7 @@ func (a *App) mergePaletteHits(cl *client.Client, source core.SourceID, found []
 		if !ok {
 			continue
 		}
-		h := paletteHit{session: k, title: view.Title(s), snippet: f.Snippet,
+		h := paletteHit{session: k, title: a.sessionTitle(s), snippet: f.Snippet,
 			source: a.sourceName(src), event: f.Event, body: true}
 		if seen[h.key()] {
 			continue

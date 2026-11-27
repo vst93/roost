@@ -1,0 +1,9 @@
+@e467 [dialog] "Search everything" bounds=310,82,620x580 id=17147749161276578543
+  @e468 [textField] "Search everything" value="Atlas review" placeholder="Search sessions and transcripts…" focused selection=12,12 actions=focus,setValue bounds=325,93,542x32 id=13070271338838145543
+  @e469 [button] "Dismiss" actions=press,focus bounds=877,93,38x32 id=2577946336831123291
+  @e470 [popUpButton] "Search source" key=search-source actions=press,focus bounds=325,144,469x26 id=15018823597684191025
+  @e471 [checkBox] "Session info only" key=search-metadata-only checked actions=press,focus bounds=802,149,113x16 id=17851505005271291994
+  @e472 [text] "Only cached titles, paths, agent and session/source IDs. No transcript search requests." bounds=325,176,590x14 id=16543691950773315519
+  @e474 [list] key=palette-results item=0/1 bounds=311,198,618x463 id=9247155253144300201
+    @e475 [listItem] "Atlas review · Same name · H / h-one · Session information" key="{{H h-one} false }" item=1/1 actions=scrollIntoView bounds=317,204,606x67 id=14640911184108339003
+      @e476 [button] "Atlas review · Same name · H / h-one · Session information" actions=press,focus,scrollIntoView bounds=317,204,606x67 id=17801731398172439725

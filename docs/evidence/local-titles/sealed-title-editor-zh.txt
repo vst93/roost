@@ -1,0 +1,10 @@
+@e103 [dialog] "会话本地标题" bounds=16,85.5,488x289 id=17147749161276578543
+  @e104 [text] "会话本地标题" bounds=33,108,388x23 id=9698739098728853814
+  @e105 [button] "取消" actions=press,focus bounds=429,102.5,58x34 id=2577946336831123291
+  @e182 [text] "H / h-two · Same name" bounds=33,146.5,454x14 id=8708228189982730952
+  @e107 [text] "运行时标题：TitleOnly notebook" bounds=33,170.5,454x18 id=9114424802704503400
+  @e183 [text] "只更改 roost 中此来源/会话的显示名。单行，最多 64 个字符；留空使用运行时标题，点击保存才生效。" bounds=33,198.5,454x42 id=6120519287049593756
+  @e184 [textField] "本地显示标题" placeholder="本地显示标题" key="{local-title {H h-two}}" focused selection=0,0 actions=focus,setValue bounds=33,250.5,454x32 id=389035431188768279
+  @e185 [text] "无法读取本地数据。请先关闭此编辑器并检查本地数据，再修改标题。" bounds=33,292.5,454x21 id=8252620976055665456
+  @e186 [button] "使用运行时标题" disabled bounds=33,323.5,128x34 id=12522591741994471986
+  @e187 [button] "保存" disabled bounds=431,324.5,56x32 id=1937757755502483504

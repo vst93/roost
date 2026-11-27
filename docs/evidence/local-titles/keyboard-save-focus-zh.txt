@@ -1,0 +1,9 @@
+@e379 [dialog] "会话本地标题" bounds=16,100,488x260 id=17147749161276578543
+  @e380 [text] "会话本地标题" bounds=33,122.5,388x23 id=9698739098728853814
+  @e381 [button] "取消" actions=press,focus bounds=429,117,58x34 id=2577946336831123291
+  @e456 [text] "H / h-one · Same name" bounds=33,161,454x14 id=8708228189982730952
+  @e383 [text] "运行时标题：Needle research" bounds=33,185,454x18 id=9114424802704503400
+  @e457 [text] "只更改 roost 中此来源/会话的显示名。单行，最多 64 个字符；留空使用运行时标题，点击保存才生效。" bounds=33,213,454x42 id=6120519287049593756
+  @e458 [textField] "本地显示标题" value="界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界" placeholder="本地显示标题" key="&{{H h-one} 界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界界 项目复核：保留来源身份  false}" selection=64,64 actions=focus,setValue bounds=33,265,454x34 id=17466778938910810869
+  @e459 [button] "使用运行时标题" actions=press,focus bounds=33,309,128x34 id=13113341649114986788
+  @e460 [button] "保存" focused actions=press,focus bounds=431,310,56x32 id=5990553658528321803
