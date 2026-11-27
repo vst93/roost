@@ -1,0 +1,56 @@
+@e760 [text] "roost" bounds=12,59,36x18 id=13958994436628036897
+@e761 [button] "Search" actions=press,focus bounds=12,96,226x32 id=6888546467351174102
+@e762 [button] "New session" actions=press,focus bounds=244,96,32x32 id=4777702166235732204
+@e763 [popUpButton] "Filter by source" actions=press,focus bounds=12,136,264x26 id=5667749917509097648
+@e764 [textField] "Filter sessions" placeholder="Title, project or agent…" selection=0,0 actions=focus,setValue bounds=12,169,264x29 id=11621589438631611428
+@e765 [radioGroup] bounds=12,205,264x28 id=7864745030047077746
+  @e766 [radio] "All" checked segment actions=press,focus bounds=15,208,37x22 id=14179729017656267272
+  @e767 [radio] "Needs you" segment actions=press,focus bounds=54,208,77x22 id=9071540416454292979
+  @e768 [radio] "Working" segment actions=press,focus bounds=133,208,65x22 id=2083701865048548068
+  @e769 [radio] "Unread" segment actions=press,focus bounds=200,208,60x22 id=14463954944422663647
+@e770 [checkBox] "Has draft" actions=press,focus bounds=12,240,264x16 id=8478353735509990566
+@e771 [button] "Next session needing attention" actions=press,focus bounds=12,263,264x28 id=15247880500300106003
+@e772 [list] item=0/12 bounds=0,299,288x465 id=11693098551581493525
+  @e773 [listItem] "Needs you" key="0" item=1/12 actions=scrollIntoView bounds=0,299,288x30 id=5827806487679187089
+    @e774 [button] "Needs you" actions=press,focus,scrollIntoView bounds=0,299,288x30 id=4030729743891334384
+  @e775 [listItem] "Approval waiting" key="{B p-block}" item=2/12 actions=scrollIntoView bounds=0,329,288x60 id=8187264969632595853
+    @e776 [button] "Approval waiting" actions=press,focus,scrollIntoView bounds=8,332,272x54 id=8080641921753146811
+  @e777 [listItem] "Approval waiting" key="{A p-block}" item=3/12 actions=scrollIntoView bounds=0,389,288x60 id=4269677924994925452
+    @e778 [button] "Approval waiting" actions=press,focus,scrollIntoView bounds=8,392,272x54 id=8917004166543989574
+  @e779 [listItem] "Recent" key="2" item=4/12 actions=scrollIntoView bounds=0,449,288x30 id=9567566291769542578
+    @e780 [button] "Recent" actions=press,focus,scrollIntoView bounds=0,449,288x30 id=5808659024914581341
+  @e781 [listItem] "Beta project" key="{B p-two}" item=5/12 actions=scrollIntoView bounds=0,479,288x60 id=11371586041489165667
+    @e782 [button] "Beta project" actions=press,focus,scrollIntoView bounds=8,482,272x54 id=16828341209590950268
+  @e783 [listItem] "Alpha notes" key="{B p-one}" item=6/12 actions=scrollIntoView bounds=0,539,288x60 id=7380727600910582297
+    @e784 [button] "Alpha notes" actions=press,focus,scrollIntoView bounds=8,542,272x54 id=17565422156923283409
+  @e785 [listItem] "Beta project" key="{A p-two}" item=7/12 actions=scrollIntoView bounds=0,599,288x60 id=17559468866452793428
+    @e786 [button] "Beta project" actions=press,focus,scrollIntoView bounds=8,602,272x54 id=2002707986159793458
+  @e787 [listItem] "Alpha notes" key="{A p-one}" item=8/12 actions=scrollIntoView bounds=0,659,288x60 id=134065325227508373
+    @e788 [button] "Alpha notes" actions=press,focus,scrollIntoView bounds=8,662,272x54 id=18303854353552832024
+  @e789 [listItem] "TitleOnly notebook" key="{H h-two}" item=9/12 actions=scrollIntoView bounds=0,719,288x60 id=11465998136615285960
+    @e790 [button] "TitleOnly notebook" actions=press,focus,scrollIntoView bounds=8,722,272x54 id=7287057008300438263
+  @e791 [listItem] "TitleOnly notebook" key="{J h-two}" offscreen item=10/12 actions=scrollIntoView bounds=0,779,288x60 id=8929925628961164037
+    @e792 [button] "TitleOnly notebook" offscreen actions=press,focus,scrollIntoView bounds=8,782,272x54 id=5530328953370378205
+  @e793 [listItem] "Needle research" key="{H h-one}" offscreen item=11/12 actions=scrollIntoView bounds=0,839,288x60 id=4647344759631414862
+    @e794 [button] "Needle research" offscreen actions=press,focus,scrollIntoView bounds=8,842,272x54 id=7581105052161115780
+@e795 [button] "⚙  Settings" actions=press,focus bounds=10,781,268x29 id=15024667784549210046
+@e796 [text] "Needle research" bounds=307,8,764x19 id=4793175432418516926
+@e1285 [text] "Search H" bounds=307,29,48x14 id=4730448159290813388
+@e799 [button] "Search" actions=press,focus bounds=1082,9.5,34x32 id=11878148860010590742
+@e800 [button] "New session" actions=press,focus bounds=1117,9.5,34x32 id=11306099985171491060
+@e801 [button] "Original terminal snapshot" actions=press,focus bounds=1152,9.5,34x32 id=5181254475872877911
+@e1286 [button] "Refresh" actions=press,focus bounds=1187,9.5,34x32 id=7275220240794343539
+@e1287 [textField] "Search the conversation" value="needle" placeholder="Search this transcript" focused selection=6,6 actions=focus,setValue bounds=307,60,739x32 id=11588623186261694108
+@e1288 [text] "No matches" bounds=1052,69,62x14 id=7218609761204455514
+@e1289 [button] "Previous matching message (Shift+Enter)" disabled bounds=1120,60,30x32 id=4801948353546237167
+@e1290 [button] "Next matching message (Enter)" disabled bounds=1156,60,30x32 id=10946545818952710780
+@e1291 [button] "Dismiss" actions=press,focus bounds=1192,60,30x32 id=3618763891615113868
+@e1295 [text] "History could not be loaded. Retry loading it, then use Enter to find the query." bounds=289,101,951x22 id=1352511378522845661
+@e1296 [text] "!" bounds=761,270.5,7x35 id=9508655873923187132
+@e1297 [text] "Something went wrong" bounds=683.5,315.5,162x19 id=17307032520141073068
+@e1298 [text] "GET /api/sessions/h-one/messages: HTTP 503: ISOLATED history unavailable\n\n\nroost does not start or manage agents. Start the service yourself, then retry." bounds=554.5,344.5,420x120 id=5410126156062449398
+@e1299 [button] "Retry" actions=press,focus bounds=689.5,475.5,61x30 id=5567158149538039825
+@e1300 [button] "Settings" actions=press,focus bounds=758.5,474.5,81x32 id=11514895885422908009
+@e806 [textField] "Message" placeholder="Reply to the agent…" multiline selection=0,0 actions=focus,setValue bounds=320,679,889x80 id=13857101853334851380
+@e807 [text] "Enter to send · Shift+Enter for a new line" bounds=320,773,820x14 id=9956775303327141829
+@e808 [button] "Send" disabled bounds=1148,765,61x30 id=9190192123870909763

@@ -1,0 +1,37 @@
+= @e198 [button] "⚙  Settings"
+- @e199 [text] "Approval waiting"
++ @e199 [text] "Needle research"
++ @e221 [text] "Search J"
+- @e200 [text] "needs you"
+- @e201 [text] "/tmp/roost-next-xj83YR"
+= @e202 [button] "Search"
+- @e203 [button] "Original terminal snapshot"
++ @e203 [button] "New session"
+- @e204 [button] "Refresh"
++ @e204 [button] "Original terminal snapshot"
++ @e222 [button] "Refresh"
++ @e223 [textField] "Search the conversation" value="needle" focused
++ @e224 [text] "Loading match…"
++ @e225 [button] "Previous matching message (Shift+Enter)" disabled
++ @e226 [button] "Next matching message (Enter)" disabled
++ @e227 [button] "Dismiss"
++ @e228 [progress] value=-1
++ @e229 [text] "Reading the transcript…"
++ @e230 [text] "A long conversation can take a moment."
+- @e205 [list] key=transcript
+- @e206 [listItem] "23:36 ISOLATED ORIGINAL SCREEN\nworkspace=w-isolated\nThis is NOT conversation history." key=pane-p-block
+- @e207 [text] "23:36"
+- @e208 [text] "ISOLATED ORIGINAL SCREEN\nworkspace=w-isolated\nThis is NOT conversation history."
+= @e209 [textField] "Message" multiline
+- @e210 [text] "Enter to queue · Sent after the current turn"
++ @e210 [text] "Enter to send · Shift+Enter for a new line"
+- @e211 [button] "Queue" disabled
++ @e211 [button] "Send" disabled
+- @e212 [dialog] "Search everything"
+- @e213 [textField] "Search everything" value="needle" focused
+- @e214 [button] "Dismiss"
+- @e216 [list] key=palette-results
+- @e217 [listItem] "Needle research · Search H" key="{H h-one}"
+- @e218 [button] "Needle research · Search H"
+- @e219 [listItem] "Needle research · Search J" key="{J h-one}"
+- @e220 [button] "Needle research · Search J"

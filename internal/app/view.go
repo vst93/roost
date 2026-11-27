@@ -790,7 +790,9 @@ func (a *App) transcriptView(c *ui.Context) {
 				if i < len(evs) {
 					ui.Column(c).Children(func() {
 						if a.searching && a.findID != "" && evs[i].ID == a.findID {
-							ui.Text(c, S("search.current")).FontSize(10.5).TextColor(a.pal.Working).Padding(4, 0)
+							label := S("search.current")
+							if a.findIndex < 0 { label = S("search.resultMarker") }
+							ui.Text(c, label).FontSize(10.5).TextColor(a.pal.Working).Padding(4, 0)
 						}
 						a.eventRow(c, evs[i], prevEvent(evs, i))
 					})

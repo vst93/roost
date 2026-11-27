@@ -32,6 +32,7 @@ type paletteHit struct {
 	// source names the connection, which a person needs when two of them
 	// serve similar sessions.
 	source string
+	event  string // source-provided history ID, never inferred from snippet text
 }
 
 // paletteState is the palette's own state.
@@ -56,6 +57,7 @@ type paletteState struct {
 
 // openPalette shows the palette, focused and empty.
 func (a *App) openPalette() {
+	a.findTarget = nil
 	a.closePalette()
 	a.palette.open = true
 	a.refresh()
@@ -111,23 +113,30 @@ func (a *App) searchAll(query string) {
 			a.palette.cancel = nil
 			a.palette.searching = false
 			a.palette.err = err
-			seen := map[core.SessionKey]bool{}
-			for _, h := range a.palette.hits {
-				seen[h.session] = true
+			seen := map[core.SessionKey]int{}
+			for i, h := range a.palette.hits {
+				seen[h.session] = i
 			}
+			remoteSeen := map[core.SessionKey]bool{}
 			for _, f := range found {
 				src, id := splitHit(f.Session)
 				k := core.SessionKey{Source: src, ID: id}
-				if seen[k] {
+				if remoteSeen[k] {
+					continue
+				}
+				remoteSeen[k] = true
+				if i, ok := seen[k]; ok {
+					// Enrich an immediate title match without moving its row.
+					a.palette.hits[i].event = f.Event
+					a.palette.hits[i].snippet = f.Snippet
 					continue
 				}
 				s, ok := cl.Session(k)
 				if !ok {
 					continue
 				}
-				seen[k] = true
 				a.palette.hits = append(a.palette.hits, paletteHit{
-					session: k, title: view.Title(s), snippet: f.Snippet, source: a.sourceName(src),
+					session: k, title: view.Title(s), snippet: f.Snippet, source: a.sourceName(src), event: f.Event,
 				})
 			}
 		})
@@ -251,12 +260,20 @@ func (a *App) paletteResults(c *ui.Context) {
 	hits := a.palette.hits
 	a.palette.list.Key = func(i int) any { return hits[i].session }
 	a.palette.list.KeepOffset = true
-	ui.List(c, &a.palette.list, len(hits), func(i int) {
-		a.paletteRow(c, hits[i], i)
+	chosen := -1
+	ui.List(c.Key("palette-results"), &a.palette.list, len(hits), func(i int) {
+		if a.paletteRow(c, hits[i], i) {
+			chosen = i
+		}
 	}).MaxHeight(400).Padding(6, 6).Gap(2)
+	// Closing resets the list state. Do it after List has finished applying
+	// this frame's input, not while one of its rows is still being built.
+	if chosen >= 0 {
+		a.chooseHit(chosen)
+	}
 }
 
-func (a *App) paletteRow(c *ui.Context, h paletteHit, i int) {
+func (a *App) paletteRow(c *ui.Context, h paletteHit, i int) bool {
 	chosen := i == a.palette.choice
 	bg := a.pal.Elevated
 	if chosen {
@@ -274,10 +291,7 @@ func (a *App) paletteRow(c *ui.Context, h paletteHit, i int) {
 			ui.Text(c, S("palette.openSession")).FontSize(11).TextColor(a.pal.Text3)
 		}
 	})
-	if row.Clicked() {
-		a.palette.choice = i
-		a.chooseHit(i)
-	}
+	return row.Clicked()
 }
 
 // chooseHit opens the session a row names and closes the palette.
@@ -290,9 +304,15 @@ func (a *App) chooseHit(i int) {
 		a.searchAll(a.palette.query)
 		return
 	}
+	query := strings.TrimSpace(a.palette.query)
 	a.closePalette()
 	a.screen = ScreenChat
+	if a.term != nil && a.term.original {
+		a.closeTerminal()
+	}
+	a.termOpen = false // show chat, without terminating an auxiliary shell
 	a.open(h.session)
+	a.beginResultFind(h.session, query, h.event)
 }
 
 func oneLine(s string, max int) string {

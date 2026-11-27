@@ -82,6 +82,8 @@ type App struct {
 	findMatches []int
 	findIndex   int
 	findID      string
+	findTarget  *resultFind
+	findNotice  string
 
 	// settings form
 	form settingsForm
@@ -326,9 +328,16 @@ func (a *App) load(k core.SessionKey) {
 			a.loading = false
 			if err != nil {
 				a.loadErr = err
+				if a.findTarget != nil {
+					a.findTarget = nil
+					a.findNotice = "search.historyFailed"
+				}
 				return
 			}
 			a.loadErr = nil
+			if a.findNotice == "search.historyFailed" {
+				a.findNotice = ""
+			}
 			// Never infer identity from text or combine REST rows with stream
 			// frames. A newer snapshot is the entire official conversation.
 			a.transcript = evs
@@ -342,6 +351,7 @@ func (a *App) load(k core.SessionKey) {
 				a.restoreReading(k)
 				a.restoreOnLoad = false
 			}
+			a.finishResultFind()
 		})
 	}()
 }

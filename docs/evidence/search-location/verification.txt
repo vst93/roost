@@ -1,0 +1,10 @@
+PASS: pointer selection no longer clears an active ListState during list input.
+PASS: source J/h-one selected, query retained, message ID 4 located (2 of 3), delayed load labelled.
+PASS: missing event ID uses real first text match; absent event ID does likewise; semantic ID 7 locates without claiming text match.
+PASS: title-only result explains missing content; editing query and Enter continues finding.
+PASS: Escape retains visible message 4; explicit Jump to latest shows message 18.
+PASS: closing during delayed history prevents match jump; switching sessions rejects old history.
+PASS: newer query survives slow old search; closed palette stays closed.
+PASS: history error explained; Retry then Enter locates match.
+PASS: fixture saw only GETs and ws-ticket setup, no send/approval/new-session calls.
+Isolated Hermes-shaped loopback fixture only; not real Hermes-version compatibility.

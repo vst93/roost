@@ -84,6 +84,13 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"search.locating": "Loading match…",
+	"search.historyFailed": "History could not be loaded. Retry loading it, then use Enter to find the query.",
+	"search.resultMissing": "No matching message in the loaded history. The result may only match session details or history not loaded here.",
+	"search.resultFallback": "The result ID is not in this snapshot. Showing the first text match instead.",
+	"search.exactResult": "Located the source’s message ID; its text does not contain this exact query.",
+	"search.resultMarker": "Search result message",
+
 	"sidebar.pin": "Pin in this group",
 	"sidebar.unpin": "Unpin",
 	"sidebar.pinned": "Pinned",
@@ -383,6 +390,13 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"search.locating": "正在加载命中内容…",
+	"search.historyFailed": "历史加载失败。重试加载后，可按 Enter 查找关键词。",
+	"search.resultMissing": "已加载历史中没有匹配消息；结果可能仅匹配会话信息，或位于尚未加载的历史中。",
+	"search.resultFallback": "当前快照中没有该结果的消息标识，已定位到首条文本匹配。",
+	"search.exactResult": "已定位来源提供的消息标识；该消息文本不包含当前关键词。",
+	"search.resultMarker": "搜索结果消息",
+
 	"sidebar.pin": "在当前分组置顶",
 	"sidebar.unpin": "取消置顶",
 	"sidebar.pinned": "已置顶",

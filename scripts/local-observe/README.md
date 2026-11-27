@@ -54,3 +54,17 @@ After the lifecycle fix, the full probe expects exit 0. Cancellation must return
 `context.Canceled`, with no extra TUI read/verification request; core's blocked
 request must return `context.DeadlineExceeded`. `transport-after.txt` records this
 focused run; it is not a claim that unrelated old tests all pass.
+
+`go run ./scripts/local-observe/search-fixture <run>` starts a read-only Hermes-shaped
+HTTP/WebSocket fixture on a randomly assigned loopback port, written to `search-url.txt`.
+Two isolated session IDs have 18 history messages. Search cases `needle`, `semantic`,
+`fallback`, `textonly`, and `TitleOnly` cover exact IDs, non-literal IDs, missing IDs,
+no IDs, and title-only matches. Optional `search-state.json` accepts `delay_ms` and
+`errors` maps keyed by path (including `?q=...` for search). Requests are logged to
+`search-rpc.jsonl`; only the stub WS-ticket setup POST is supported, not mutations.
+Use it only as an isolated roost source and stop it after observation. This does not
+validate compatibility with a real Hermes installation.
+
+The Unix window fixture also accepts optional `fixture-state.json` with `agents`,
+`screen` (`text`, `truncated`), `delay` (seconds by method), and `errors` (by method).
+These switches affect only the fixture, not production transport behavior.

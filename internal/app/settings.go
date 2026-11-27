@@ -486,6 +486,7 @@ func (a *App) removeSource(id core.SourceID) {
 
 // reconnect rebuilds every connection from the settings.
 func (a *App) reconnect() {
+	a.findTarget = nil
 	a.queueDetail = nil
 	if a.term != nil && a.term.original { a.closeTerminal() }
 	// Source IDs can be reused with a changed endpoint. Require a deliberate
