@@ -47,3 +47,22 @@
   没有新建或关闭用户 workspace。
 - 既有自动排队投递、断线重试和保存错误的完整恢复语义尚未全面复核；本轮改善队列查看与
   草稿保护，不声称覆盖所有传输时序和崩溃恢复。
+
+## 当前一轮：差距核对（基线 `14ca9e8`）
+
+只读核对 [Alma 官网 herdr GUI 段落](https://alma.now)，不连接运行时。官网描述不是实测证据。
+下列搜索/恢复设计是 roost 对该工作流的补齐，不宣称 Alma 逐项具有相同实现。
+
+| 对标工作流 | 当前源码事实 | 状态与本轮动作 |
+| --- | --- | --- |
+| Needs you, first | `internal/app/sidebar.go` 已有来源/状态筛选、折叠和下一条待处理 | 已具备；不重复实现 |
+| Transcripts, not scrollback | `app.go` 已分离历史快照/实时预览；`view.go` 已有代码、折叠工具 | 已具备；保留 A 同步方案 |
+| 找到会话并继续阅读 | `search.go` 将本地标题结果与远端结果一起延迟提交，关闭面板重置序号；`view.go:jumpToMatch` 总跳首条且开启底部跟随 | 部分具备；本地先显示、取消与序号隔离、部分失败可见、正文匹配计数和前后跳转 |
+| Answer in a tap / queue the next message | `answers.go` 已有回答反馈；`queue.go` 发送失败回到队首却不暂停，`view.go` 的发送重试覆盖 composer | 部分具备；统一投递入口、失败暂停与主动恢复、保护原草稿，持久化发送中状态以避免重启盲发 |
+| The terminal is still there | `terminal.go` 的 `terminal.New` 是新本地 shell；TUI `readPane` 私有，`Transcript` 优先返回会话文件；core `Transcript` 返回屏幕 | 原 pane 入口缺失；不能把新 shell 或会话文件冒充终端。TUI 屏幕独立读取需要暴露已有接口，超出默认 adapter 边界，实施前须征求授权 |
+
+顺序：搜索与阅读 → 队列恢复 → 原 pane 入口。最后一项的 TUI 读取接口是已识别的范围依赖，
+不从 app 直接绕过 adapter 调 RPC，不通过猜测 Event ID 来判断拿到的是屏幕。
+
+本轮不做：官网的附件/照片、子 agent 跳转、移动推送/配对、远程屏幕、模型宿主、MCP、浏览器，
+以及新建 agent/workspace。它们的缺失不阻塞本轮，也不以空入口伪装实现。
