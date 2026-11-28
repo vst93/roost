@@ -142,7 +142,7 @@ func (a *App) sourceDiagnostics(c *ui.Context, id core.SourceID) {
 			ui.Text(c, hint).FontSize(11).TextColor(a.pal.Text2)
 		}
 		if conn.State != client.StateConnected && conn.Adapter != nil {
-			if ui.Button(c, S("source.retry")).FontSize(11).Disabled(a.sourceRetrying[id] || conn.State == client.StateConnecting).Clicked() {
+			if ui.Button(c, S("source.retry")).MinHeight(settingsControlHeight(c)).FontSize(11).Disabled(a.sourceRetrying[id] || conn.State == client.StateConnecting).Clicked() {
 				a.retrySource(id)
 			}
 			ui.Text(c, S("source.retryHint")).FontSize(11).TextColor(a.pal.Text3)

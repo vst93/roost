@@ -1,0 +1,3 @@
+Verified private emulator cmdline/AVD environment; targeted emulator-5580 via adb port 5047.
+OK: killing emulator, bye bye
+OK

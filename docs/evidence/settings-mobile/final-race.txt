@@ -1,0 +1,36 @@
+=== RUN   TestSettingsMobileFullWidthAndSafeArea
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/en[320_568]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/en[390_844]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/en[520_460]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/en[719_500]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/en[720_500]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/en[1240_820]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/zh-Hans[320_568]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/zh-Hans[390_844]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/zh-Hans[520_460]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/zh-Hans[719_500]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/zh-Hans[720_500]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/zh-Hans[1240_820]
+--- PASS: TestSettingsMobileFullWidthAndSafeArea (1.47s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/en[320_568] (0.23s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/en[390_844] (0.12s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/en[520_460] (0.13s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/en[719_500] (0.12s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/en[720_500] (0.13s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/en[1240_820] (0.13s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/zh-Hans[320_568] (0.11s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/zh-Hans[390_844] (0.10s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/zh-Hans[520_460] (0.10s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/zh-Hans[719_500] (0.09s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/zh-Hans[720_500] (0.10s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/zh-Hans[1240_820] (0.10s)
+=== RUN   TestSettingsMobileNavigationResizePreservesFormAndUndo
+--- PASS: TestSettingsMobileNavigationResizePreservesFormAndUndo (0.44s)
+=== RUN   TestSettingsMobileSavedSourcesAndCompactBack
+--- PASS: TestSettingsMobileSavedSourcesAndCompactBack (0.25s)
+=== RUN   TestSettingsMobileKeyboardViewportAndTranslations
+--- PASS: TestSettingsMobileKeyboardViewportAndTranslations (0.08s)
+=== RUN   TestSettingsMobileAdvancedKindAndSingleSafeArea
+--- PASS: TestSettingsMobileAdvancedKindAndSingleSafeArea (0.21s)
+PASS
+ok  	github.com/vst93/roost/internal/app	3.484s

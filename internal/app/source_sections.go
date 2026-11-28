@@ -55,6 +55,7 @@ func sourceSection(s store.Settings, src core.Source) settingsSection {
 }
 
 func (a *App) chooseSettingsSection(section settingsSection) {
+	a.settingsSources = false
 	a.cancelFormTest()
 	a.confirm = confirmState{}
 	a.form = settingsForm{}
@@ -82,15 +83,25 @@ func (a *App) sourcesColumn(c *ui.Context) {
 			sources = append(sources, src)
 		}
 	}
-	ui.Column(c).Width(settingsSidebar).FillHeight().Padding(14, 12).Gap(10).Children(func() {
+	compact := compactSettings(c)
+	pane := ui.Column(c.Key("settings-sources")).Hidden(compact && !a.settingsSources).FillHeight().Padding(14, 12).Gap(10)
+	if compact { pane.Grow(1) } else { pane.Width(settingsSidebar) }
+	pane.Children(func() {
 		for _, section := range []settingsSection{settingsLocal, settingsRemote, settingsAdvanced} {
 			section := section
 			b := ui.Button(c, fmt.Sprintf("%s · %d", section.title(), counts[section])).Label(section.title())
+			if compact { b.MinHeight(44) }
 			if a.settingsSection == section {
 				b.Background(a.pal.Selected)
 			}
 			if b.Clicked() {
-				a.chooseSettingsSection(section)
+				if compact && a.settingsSection == section {
+					a.settingsSources = false
+				} else {
+					a.chooseSettingsSection(section)
+					// Stay with a nonempty inventory until a source is selected.
+					a.settingsSources = compact && counts[section] > 0
+				}
 			}
 		}
 		ui.Text(c, a.settingsSection.title()).FontSize(11).Bold().TextColor(a.pal.Text3)
@@ -104,12 +115,19 @@ func (a *App) sourcesColumn(c *ui.Context) {
 				}
 			})
 		})
+		if compact && a.settingsSection == settingsLocal {
+			if ui.Button(c, S("local.title")).Label(S("settings.localOverview")).MinHeight(44).Clicked() {
+				a.chooseSettingsSection(settingsLocal)
+			}
+		}
 		if a.settingsSection != settingsLocal {
 			label := S("remote.add")
 			if a.settingsSection == settingsAdvanced {
 				label = S("remote.addAdvanced")
 			}
-			if ui.Button(c, "+ "+label).Clicked() {
+			b := ui.Button(c, "+ "+label)
+			if compact { b.MinHeight(44) }
+			if b.Clicked() {
 				a.addManualSource()
 			}
 		}
@@ -119,6 +137,7 @@ func (a *App) sourcesColumn(c *ui.Context) {
 func (a *App) configuredSourceRow(c *ui.Context, src core.Source, enabled bool) {
 	sel := a.form.editing != nil && a.form.editing.ID == src.ID
 	row := ui.Column(c.Key(src.ID)).Label(view.SourceLabel(src)+" · "+string(src.ID)).Role(ui.RoleButton).Focusable().Padding(10, 12).Radius(8).Gap(2)
+	if compactSettings(c) { row.MinHeight(56) }
 	if sel {
 		row.Background(a.pal.Selected)
 	} else if row.Hovered() {
@@ -148,7 +167,11 @@ func (a *App) configuredSourceRow(c *ui.Context, src core.Source, enabled bool) 
 		}
 	})
 	if row.Clicked() {
-		a.editSource(src)
+		if sel && compactSettings(c) {
+			a.settingsSources = false
+		} else {
+			a.editSource(src)
+		}
 	}
 }
 
@@ -159,7 +182,7 @@ func (a *App) manualSourcesIntro(c *ui.Context) {
 		hint, add = S("remote.advancedHint"), S("remote.addAdvanced")
 	}
 	ui.Text(c, hint).FontSize(12).TextColor(a.pal.Text2)
-	if ui.PrimaryButton(c, add).Clicked() {
+	if ui.PrimaryButton(c, add).MinHeight(settingsControlHeight(c)).Clicked() {
 		a.addManualSource()
 	}
 }

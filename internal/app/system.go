@@ -195,7 +195,7 @@ func (a *App) shortcuts(c *ui.Context) {
 		case a.newChat.open:
 			a.closeNewChat()
 		case a.screen == ScreenSettings:
-			a.closeSettings()
+			a.backSettings(compactSettings(c))
 			a.refresh()
 		case a.termOpen && a.term != nil && a.term.original:
 			a.closeTerminal()

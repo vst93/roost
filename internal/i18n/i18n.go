@@ -84,6 +84,9 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"settings.returnContent": "Back to settings content",
+	"settings.localOverview": "Local services overview",
+
 	"localTitle.title": "Local conversation title",
 	"localTitle.field": "Local display title",
 	"localTitle.hint": "Only changes the title shown in roost for this source/session. Up to 64 characters, one line. Empty uses the runtime title; click Save to apply.",
@@ -742,6 +745,9 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"settings.returnContent": "返回设置内容",
+	"settings.localOverview": "本地服务概览",
+
 	"localTitle.title": "会话本地标题",
 	"localTitle.field": "本地显示标题",
 	"localTitle.hint": "只更改 roost 中此来源/会话的显示名。单行，最多 64 个字符；留空使用运行时标题，点击保存才生效。",

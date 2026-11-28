@@ -1,0 +1,1 @@
+ok  	github.com/vst93/roost/internal/app	1.060s

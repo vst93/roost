@@ -756,3 +756,12 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
 - `docs/evidence/filter-status/`；最终零runtime写/WS回答/Search，三session原draft/title/pin/unknown queue语义值不变，进程清理。
   expanded短窗仍需收起条件留列表空间；未改core/adapter/store格式，不做fullsuite/真实runtime/多平台或完整source覆盖承诺。
 - 下一批检查暂停队列条目的直接编辑路径：避免为修改一条尚未投递的文字而取回替换当前草稿，仍不触发自动恢复或重发。
+
+## 用户追加批次：窄屏设置与 Android 竖屏预览
+
+- 修复固定232-DIP左栏挤压手机表单：<720可用DIP单栏、Sources/返回内容，宽窗双栏。稳定key+Hidden保未保存name/address/auth及hide/show Undo；同分类/当前来源只返回，不重载。只布局不持久化、重连或扫描。
+- 高级类型改窄屏Select；字段/导航/来源动作最小44DIP，来源行56；共享小窗会话页移除重复safe-area扣除。未重做所有app触摸控件。
+- 5个新tests和相关回归、settings-only race/build/diff通过；EN/ZH六尺寸布局观察。最终测试用e2e空allowlist；一次旧入口测试误走默认最小发现，已记录并隔离重跑，不冒充全程零接触。
+- 私有Android15模拟器同签名覆盖安装`.2`，全宽表单、Sources往返、软键盘确认输入保留、kind实际选择、滑动后44-DIP保存/测试及空地址校验观察，截图实际read。
+- `docs/evidence/settings-mobile/`保留失败：横屏树已变但渲染仍旧尺寸，竖回也不能保证恢复；预览建议锁竖屏。冷启动发生过ANR后恢复，未归咎为已证明的唯一外因；不宣称完整手机/IME/后台/真实服务验收。
+- 桌面辅助shell依赖隔离已独立交付`45c4ce2`；未升级mygo/改adapter契约。`.2`仍含未提交queue editor，不等于该批完成。下一批收好暂停队列编辑的最后审计/证据，继续范围内迭代。

@@ -228,3 +228,7 @@ MenuBase item构造后不要改Key：内部点击/关闭已使用构造身份。
 折叠分区仍计匹配，不能描述成屏内可见数或server总量。只有hasSel且当前target仍在inventory、却不匹配时提示被筛掉；
 unlisted或回列表不套用此解释。Clear只重置filters/侧栏offset，不切target、写local、展开bucket或滚动正文。
 摘要用固定key单一Column，inactive Hidden；不能通过条件插入兄弟节点破坏后续query/checkbox原生身份、焦点和Undo。
+
+### Compact settings
+
+Below 720 available DIPs, show either source navigation or settings content, not a fixed sidebar squeezing a form. Sources is explicit; Back/Escape first returns from navigation to the current form. Preserve the editor ancestry with stable keys and Hidden: layout changes and selecting the current source/category must not clear unsaved fields or trigger discovery/reconnection. Wider settings retain two independent panes. Compact source controls/actions are at least 44 DIPs, source rows 56; kind selection is a native dropdown. Keep the existing grayscale/native look; no animation or decorative redesign. Android rotation rendering remains a separate known limitation, not a passed responsive-layout claim.

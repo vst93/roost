@@ -80,13 +80,11 @@ func (a *App) splitView(c *ui.Context) {
 // narrowView is the phone-and-small-window layout: one pane at a time, with a
 // bar of tabs at the bottom on a phone.
 //
-// The safe area is what the system covers with a notch, a home indicator or the
-// keyboard: drawing into it is how a button ends up under a thumb's shadow
-// rather than under the thumb.
+// MyGo v0.10 lays the root out inside the system safe area (including the
+// keyboard). Applying those insets again would waste the phone's usable area.
 func (a *App) narrowView(c *ui.Context) {
 	bar := c.TitleBar()
-	top, right, bottom, left := c.SafeArea()
-	ui.Column(c).Fill().Padding(top, right, bottom, left).Children(func() {
+	ui.Column(c).Fill().Children(func() {
 		ui.Column(c).Grow(1).Children(func() {
 			if !a.hasSel {
 				a.sidebar(c, bar)

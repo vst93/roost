@@ -223,8 +223,10 @@ func TestSettingsIsReachableAndComesBack(t *testing.T) {
 	if a.screen != ScreenSettings {
 		t.Fatalf("screen = %v, want settings", a.screen)
 	}
-	if !tt.HasText(i18n.S("settings.sources")) {
-		t.Errorf("settings shows no sources section; texts = %q", tt.Texts())
+	for _, label := range []string{i18n.S("local.title"), i18n.S("remote.title"), i18n.S("remote.advanced")} {
+		if _, ok := tt.AccessByRole(ui.RoleButton, label); !ok {
+			t.Errorf("settings category missing: %s", label)
+		}
 	}
 	if err := tt.Click(i18n.S("settings.done")); err != nil {
 		t.Fatalf("done: %v", err)

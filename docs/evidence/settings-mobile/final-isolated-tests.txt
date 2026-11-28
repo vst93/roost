@@ -1,0 +1,130 @@
+=== RUN   TestComposerSubmitChords
+--- PASS: TestComposerSubmitChords (0.00s)
+=== RUN   TestComposerFailedSaveKeepsTargetAndDraft
+--- PASS: TestComposerFailedSaveKeepsTargetAndDraft (0.00s)
+=== RUN   TestComposerQueuesExactTextAndProtectsDraft
+--- PASS: TestComposerQueuesExactTextAndProtectsDraft (0.00s)
+=== RUN   TestComposerReadOnlyHasNoSendAction
+--- PASS: TestComposerReadOnlyHasNoSendAction (0.15s)
+=== RUN   TestKeyboardOpensSettings
+--- PASS: TestKeyboardOpensSettings (0.16s)
+=== RUN   TestLocalAccessFailedSaveKeepsConnectionAndDraft
+--- PASS: TestLocalAccessFailedSaveKeepsConnectionAndDraft (0.00s)
+=== RUN   TestConversationTrailBranchIdentityAndLimit
+--- PASS: TestConversationTrailBranchIdentityAndLimit (0.00s)
+=== RUN   TestConversationNavigationDraftFailureAndNoSend
+--- PASS: TestConversationNavigationDraftFailureAndNoSend (0.00s)
+=== RUN   TestConversationNavigationUnavailableModalAndLateIntent
+--- PASS: TestConversationNavigationUnavailableModalAndLateIntent (0.00s)
+=== RUN   TestReadingFocusSaveFailureAndStateIsolation
+--- PASS: TestReadingFocusSaveFailureAndStateIsolation (0.00s)
+=== RUN   TestReadingFocusHiddenEditorKeyboardAndAnswers
+--- PASS: TestReadingFocusHiddenEditorKeyboardAndAnswers (0.11s)
+=== RUN   TestReadingFocusNavigationAndUnavailableContexts
+--- PASS: TestReadingFocusNavigationAndUnavailableContexts (0.00s)
+=== RUN   TestReadingFocusQueueStateAndTranslations
+--- PASS: TestReadingFocusQueueStateAndTranslations (0.00s)
+=== RUN   TestReadingFocusDoesNotPauseOrDispatchArmedQueue
+--- PASS: TestReadingFocusDoesNotPauseOrDispatchArmedQueue (0.00s)
+=== RUN   TestSettingsMobileFullWidthAndSafeArea
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/en[320_568]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/en[390_844]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/en[520_460]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/en[719_500]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/en[720_500]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/en[1240_820]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/zh-Hans[320_568]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/zh-Hans[390_844]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/zh-Hans[520_460]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/zh-Hans[719_500]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/zh-Hans[720_500]
+=== RUN   TestSettingsMobileFullWidthAndSafeArea/zh-Hans[1240_820]
+--- PASS: TestSettingsMobileFullWidthAndSafeArea (0.59s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/en[320_568] (0.05s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/en[390_844] (0.05s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/en[520_460] (0.05s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/en[719_500] (0.05s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/en[720_500] (0.05s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/en[1240_820] (0.05s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/zh-Hans[320_568] (0.06s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/zh-Hans[390_844] (0.04s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/zh-Hans[520_460] (0.04s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/zh-Hans[719_500] (0.04s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/zh-Hans[720_500] (0.05s)
+    --- PASS: TestSettingsMobileFullWidthAndSafeArea/zh-Hans[1240_820] (0.05s)
+=== RUN   TestSettingsMobileNavigationResizePreservesFormAndUndo
+--- PASS: TestSettingsMobileNavigationResizePreservesFormAndUndo (0.06s)
+=== RUN   TestSettingsMobileSavedSourcesAndCompactBack
+--- PASS: TestSettingsMobileSavedSourcesAndCompactBack (0.06s)
+=== RUN   TestSettingsMobileKeyboardViewportAndTranslations
+--- PASS: TestSettingsMobileKeyboardViewportAndTranslations (0.05s)
+=== RUN   TestSettingsMobileAdvancedKindAndSingleSafeArea
+--- PASS: TestSettingsMobileAdvancedKindAndSingleSafeArea (0.08s)
+=== RUN   TestShortcutHelpCatalogPlatformsAndTranslations
+--- PASS: TestShortcutHelpCatalogPlatformsAndTranslations (0.00s)
+=== RUN   TestShortcutHelpReadOnlyModalAndSettingsPreservation
+--- PASS: TestShortcutHelpReadOnlyModalAndSettingsPreservation (0.00s)
+=== RUN   TestShortcutHelpAvailabilityActionsAndGuards
+--- PASS: TestShortcutHelpAvailabilityActionsAndGuards (0.00s)
+=== RUN   TestShortcutHelpNavigationStillSavesDraft
+--- PASS: TestShortcutHelpNavigationStillSavesDraft (0.00s)
+=== RUN   TestShortcutHelpF1EscapeAndNoFilterSubmit
+--- PASS: TestShortcutHelpF1EscapeAndNoFilterSubmit (0.06s)
+=== RUN   TestShortcutHelpStaleActionAndExternalNavigation
+--- PASS: TestShortcutHelpStaleActionAndExternalNavigation (0.00s)
+=== RUN   TestSourceCredentialRollbackAndPrivacy
+--- PASS: TestSourceCredentialRollbackAndPrivacy (0.00s)
+=== RUN   TestSourceCredentialExplicitClear
+--- PASS: TestSourceCredentialExplicitClear (0.00s)
+=== RUN   TestSourceFailureStructuredAndPrivate
+=== RUN   TestSourceFailureStructuredAndPrivate/en/401
+=== RUN   TestSourceFailureStructuredAndPrivate/en/403
+=== RUN   TestSourceFailureStructuredAndPrivate/en/503
+=== RUN   TestSourceFailureStructuredAndPrivate/en/unknown_http
+=== RUN   TestSourceFailureStructuredAndPrivate/en/unknown_words
+=== RUN   TestSourceFailureStructuredAndPrivate/en/network
+=== RUN   TestSourceFailureStructuredAndPrivate/en/deadline
+=== RUN   TestSourceFailureStructuredAndPrivate/en/path
+=== RUN   TestSourceFailureStructuredAndPrivate/en/capability
+=== RUN   TestSourceFailureStructuredAndPrivate/en/nil
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/401
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/403
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/503
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/unknown_http
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/unknown_words
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/network
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/deadline
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/path
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/capability
+=== RUN   TestSourceFailureStructuredAndPrivate/zh-Hans/nil
+--- PASS: TestSourceFailureStructuredAndPrivate (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/401 (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/403 (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/503 (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/unknown_http (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/unknown_words (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/network (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/deadline (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/path (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/capability (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/en/nil (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/401 (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/403 (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/503 (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/unknown_http (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/unknown_words (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/network (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/deadline (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/path (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/capability (0.00s)
+    --- PASS: TestSourceFailureStructuredAndPrivate/zh-Hans/nil (0.00s)
+=== RUN   TestSourceSectionDoesNotMigrateLegacyConfiguration
+--- PASS: TestSourceSectionDoesNotMigrateLegacyConfiguration (0.00s)
+=== RUN   TestRemoteAddressValidationDoesNotDial
+--- PASS: TestRemoteAddressValidationDoesNotDial (0.00s)
+=== RUN   TestRemoteRemoveSaveFailureKeepsConfiguration
+--- PASS: TestRemoteRemoveSaveFailureKeepsConfiguration (0.00s)
+=== RUN   TestSettingsIsReachableAndComesBack
+--- PASS: TestSettingsIsReachableAndComesBack (0.11s)
+PASS
+ok  	github.com/vst93/roost/internal/app	1.494s

@@ -37,6 +37,7 @@ func (a *App) openSettings() {
 	a.cancelFormTest()
 	a.queueDetail = nil
 	a.screen = ScreenSettings
+	a.settingsSources = false
 	a.chooseSettingsSection(settingsLocal)
 	a.refresh()
 }
@@ -47,32 +48,42 @@ func (a *App) closeSettings() {
 	a.stopDiscovery()
 	a.confirm = confirmState{}
 	a.screen = ScreenChat
+	a.settingsSources = false
 	a.form = settingsForm{}
 	a.refresh()
 }
 
-// settingsView is the settings page: sources on the left, the form on the
-// right, appearance and language below.
+// settingsView keeps two panes only when both have usable width. Compact
+// navigation hides (rather than destroys) the form and its native editor state.
 func (a *App) settingsView(c *ui.Context) {
 	bar := c.TitleBar()
+	compact := compactSettings(c)
 	ui.Column(c).Fill().Children(func() {
 		ui.Row(c).Height(maxf(bar.Bottom, 0)+52).Padding(bar.Bottom, 18, 0, 18).
 			Gap(10).AlignItems(ui.Center).DragWindow().
 			BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
-				if ui.Button(c, "‹").Label(S("header.back")).Width(30).Clicked() {
-					a.closeSettings()
+				backLabel := S("header.back")
+				if compact && a.settingsSources { backLabel = S("settings.returnContent") }
+				if ui.Button(c, "‹").Label(backLabel).Width(44).MinHeight(44).Clicked() {
+					a.backSettings(compact)
 				}
 				ui.Text(c, S("settings.title")).FontSize(15).Bold().TextColor(a.pal.Text)
 				ui.Spacer(c)
-				if ui.Button(c, "?").Label(S("help.title")).KeyShortcuts(0, ui.KeyF1).Width(30).Clicked() { a.openShortcutHelp() }
-				if ui.PrimaryButton(c, S("settings.done")).Clicked() {
+				if ui.Button(c, "?").Label(S("help.title")).KeyShortcuts(0, ui.KeyF1).Width(44).MinHeight(44).Clicked() { a.openShortcutHelp() }
+				if ui.PrimaryButton(c, S("settings.done")).MinHeight(44).Clicked() {
 					a.closeSettings()
 				}
 			})
 		a.localStorageBanner(c)
-		ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Stretch).Children(func() {
+		ui.Row(c.Key("settings-navigation")).Hidden(!compact).Padding(8, 12).Gap(10).AlignItems(ui.Center).Children(func() {
+			if ui.Button(c, S("settings.sources")).MinHeight(44).Clicked() {
+				a.settingsSources = !a.settingsSources
+			}
+			ui.Text(c, a.settingsSection.title()).FontSize(12).TextColor(a.pal.Text2).MaxLines(1).Grow(1)
+		})
+		ui.Row(c.Key("settings-panes")).Grow(1).MinHeight(0).FillWidth().AlignItems(ui.Stretch).Children(func() {
 			a.sourcesColumn(c)
-			ui.Box(c).Width(1).Background(a.pal.Hairline).FillHeight()
+			ui.Box(c.Key("settings-divider")).Hidden(compact).Width(1).Background(a.pal.Hairline).FillHeight()
 			a.settingsForm(c)
 		})
 		a.toastLayer(c)
@@ -90,6 +101,7 @@ func hasSource(list []core.Source, id core.SourceID) bool {
 
 // editSource opens a source in the form.
 func (a *App) editSource(src core.Source) {
+	a.settingsSources = false
 	a.cancelFormTest()
 	a.confirm = confirmState{}
 	a.settingsSection = sourceSection(a.settings.Get(), src)
@@ -144,15 +156,38 @@ func kindOf(i int) core.SourceKind {
 // nothing between them.
 const fieldWidth = 420
 
-// settingsSidebar is narrow enough that a 640-point window still leaves the
-// form a usable column: 640 - 232 = 408, minus the form's own padding.
+// Two panes need at least 720 DIPs; below that the form gets the full width.
 const settingsSidebar = 232
+
+func compactSettings(c *ui.Context) bool {
+	w, _ := c.Size()
+	_, right, _, left := c.SafeArea()
+	return w-left-right < 720
+}
+
+// Keep settings actions touchable without enlarging desktop controls.
+func settingsControlHeight(c *ui.Context) float32 {
+	if compactSettings(c) { return 44 }
+	return 0
+}
+
+func (a *App) backSettings(compact bool) {
+	if compact && a.settingsSources {
+		a.settingsSources = false
+		a.refresh()
+		return
+	}
+	a.closeSettings()
+}
 
 // settingsForm is the right-hand pane: the source's fields, the test button,
 // and the appearance controls below them.
 func (a *App) settingsForm(c *ui.Context) {
-	ui.Scroll(c).Grow(1).FillHeight().Children(func() {
-		ui.Column(c).Padding(24, 26).Gap(22).MaxWidth(fieldWidth + 52).Children(func() {
+	compact := compactSettings(c)
+	padding := float32(26)
+	if compact { padding = 16 }
+	ui.Scroll(c.Key("settings-content")).Hidden(compact && a.settingsSources).Grow(1).MinHeight(0).FillHeight().Children(func() {
+		ui.Column(c).Padding(24, padding).Gap(22).FillWidth().MaxWidth(fieldWidth + padding*2).Children(func() {
 			if a.form.editing != nil {
 				a.sourceFields(c)
 			} else if a.settingsSection == settingsLocal {
@@ -175,6 +210,7 @@ func (a *App) sectionTitle(c *ui.Context, title string) {
 }
 
 func (a *App) sourceFields(c *ui.Context) {
+	compact := compactSettings(c)
 	src := a.form.editing
 	managed := a.settings.Get().Access[src.ID].Local
 	ui.Text(c, S("settings.editSource")).FontSize(15).Bold().TextColor(a.pal.Text)
@@ -186,7 +222,8 @@ func (a *App) sourceFields(c *ui.Context) {
 	field := func(label string, v *string, placeholder, hint string) {
 		ui.Column(c).Gap(5).Children(func() {
 			ui.Text(c, label).FontSize(11.5).TextColor(a.pal.Text2)
-			in := ui.TextInput(c, v).Label(label).Placeholder(placeholder).Grow(1)
+			in := ui.TextInput(c.Key(label), v).Label(label).Placeholder(placeholder).Grow(1)
+			if compact { in.MinHeight(44) }
 			if label == S("settings.token") { in.Password() }
 			if hint != "" {
 				ui.Text(c, hint).FontSize(10.5).TextColor(a.pal.Text3)
@@ -207,9 +244,15 @@ func (a *App) sourceFields(c *ui.Context) {
 			// distinction between the two herdr transports is the transport itself,
 			// not the parenthesis around it.
 			kinds := []string{"Hermes", "herdr", "herdr-core", "Codex", "Claude"}
-			if ui.Segmented(c, &a.form.kind, kinds...).Changed() {
-				src.Kind = kindOf(a.form.kind)
+			changed := false
+			if compact {
+				value := kinds[a.form.kind]
+				changed = ui.Select(c.Key("source-kind"), &value, kinds).Label(S("settings.kind")).MinHeight(44).FillWidth().Changed()
+				if changed { for i, label := range kinds { if value == label { a.form.kind = i; break } } }
+			} else {
+				changed = ui.Segmented(c, &a.form.kind, kinds...).Changed()
 			}
+			if changed { src.Kind = kindOf(a.form.kind) }
 		})
 	}
 
@@ -228,11 +271,12 @@ func (a *App) sourceFields(c *ui.Context) {
 		field(S("settings.user"), &a.form.user, "", "")
 		ui.Column(c).Gap(5).Children(func() {
 			ui.Text(c, S("settings.pass")).FontSize(11.5).TextColor(a.pal.Text2)
-			ui.TextInput(c, &a.form.pass).Label(S("settings.pass")).Password().Grow(1)
+			in := ui.TextInput(c.Key("source-password"), &a.form.pass).Label(S("settings.pass")).Password().Grow(1)
+			if compact { in.MinHeight(44) }
 		})
 		if src.ID != "" {
 			ui.Text(c, S("remote.credentialsHint")).FontSize(11).TextColor(a.pal.Text3)
-			if ui.Button(c, S("remote.clearCredentials")).Clicked() {
+			if ui.Button(c, S("remote.clearCredentials")).MinHeight(settingsControlHeight(c)).Clicked() {
 				a.confirm = confirmState{open:true, title:S("remote.clearCredentials"), action:S("remote.confirmClear"),
 					body:view.SourceLabel(*src)+" · "+string(src.ID)+"\n"+S("remote.clearCredentialsHint"),
 					onYes:a.clearSourceCredentials}
@@ -245,7 +289,7 @@ func (a *App) sourceFields(c *ui.Context) {
 	// The buttons sit with the fields they act on, left-aligned under them,
 	// rather than pushed to the far right edge of the window.
 	ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-		if ui.Button(c, S("settings.test")).Disabled(a.form.testing || !a.settings.Get().Enabled(src.ID)).Clicked() {
+		if ui.Button(c, S("settings.test")).MinHeight(settingsControlHeight(c)).Disabled(a.form.testing || !a.settings.Get().Enabled(src.ID)).Clicked() {
 			a.testSource()
 		}
 		if a.form.testing {
@@ -260,7 +304,7 @@ func (a *App) sourceFields(c *ui.Context) {
 		}
 		ui.Spacer(c)
 		if src.ID != "" {
-			if ui.Button(c, S("settings.delete")).Clicked() {
+			if ui.Button(c, S("settings.delete")).MinHeight(settingsControlHeight(c)).Clicked() {
 				id := src.ID
 				a.confirm = confirmState{
 					open: true, title: S("settings.delete"),
@@ -271,7 +315,7 @@ func (a *App) sourceFields(c *ui.Context) {
 				}
 			}
 		}
-		ui.PrimaryButton(c, S("settings.save")).Disabled(strings.TrimSpace(a.form.name) == "").OnClick(func() {
+		ui.PrimaryButton(c, S("settings.save")).MinHeight(settingsControlHeight(c)).Disabled(strings.TrimSpace(a.form.name) == "").OnClick(func() {
 			a.saveSource()
 		})
 	})
@@ -290,10 +334,10 @@ func (a *App) confirmDialog(c *ui.Context) {
 			ui.Text(c, a.confirm.title).FontSize(12.5).Bold().TextColor(a.pal.Text)
 			ui.Text(c, a.confirm.body).FontSize(12).TextColor(a.pal.Text2)
 			ui.Row(c).Gap(8).Wrap().Children(func() {
-				if ui.Button(c, S("settings.cancel")).Clicked() { a.confirm = confirmState{} }
+				if ui.Button(c, S("settings.cancel")).MinHeight(settingsControlHeight(c)).Clicked() { a.confirm = confirmState{} }
 				action := a.confirm.action
 				if action == "" { action = S("settings.delete") }
-				if ui.PrimaryButton(c, action).Clicked() {
+				if ui.PrimaryButton(c, action).MinHeight(settingsControlHeight(c)).Clicked() {
 					fn := a.confirm.onYes
 					a.confirm = confirmState{}
 					if fn != nil { fn() }
