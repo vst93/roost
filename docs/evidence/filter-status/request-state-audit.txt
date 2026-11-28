@@ -1,0 +1,30 @@
+{
+  "counts": {
+    "H": {
+      "GET /api/sessions": 32,
+      "POST /api/auth/ws-ticket": 2,
+      "GET /api/sessions/h-two/messages": 2,
+      "GET /api/ws": 2,
+      "GET /api/sessions/h-one/messages": 21
+    },
+    "J": {
+      "GET /api/sessions": 32,
+      "POST /api/auth/ws-ticket": 2,
+      "GET /api/ws": 2
+    }
+  },
+  "runtimeWrites": 0,
+  "clientWSResponses": 0,
+  "providerSearch": 0,
+  "preservedOriginalFields": [
+    "title",
+    "draft",
+    "queue",
+    "queuePaused",
+    "queueSending",
+    "queueWait",
+    "pinned"
+  ],
+  "preservedSessions": 3,
+  "filtersPersisted": false
+}

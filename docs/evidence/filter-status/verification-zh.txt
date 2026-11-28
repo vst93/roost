@@ -1,0 +1,1 @@
+PASS Chinese 520x460 expanded/collapsed count+single Clear, zero-match recovery; 1240x820 current-excluded explanation; 1240x460 narrow-sidebar compact row; Clear while local.json write path blocked still restores filters without draft/selection changes; restart removes filter status. No dispatch.

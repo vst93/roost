@@ -1,0 +1,26 @@
+@e474 [text] "roost" bounds=12,59,36x18 id=15372440042817115906
+@e475 [button] "快捷键与导航" keyshortcuts="F1" actions=press,focus bounds=399,52,30x32 id=15111615269733171010
+@e476 [button] "上一个访问的会话" disabled bounds=429,52,30x32 id=5585799907013219171
+@e477 [button] "下一个访问的会话" disabled bounds=461,52,30x32 id=15071366856869603534
+@e478 [text] "1" bounds=497,60.5,5x15 id=7460584382303767595
+@e365 [button] "搜索" actions=press,focus bounds=12,96,394x34 id=16074429218683534157
+@e366 [button] "本地草稿" actions=press,focus bounds=412,96,58x34 id=7203145708642031183
+@e479 [button] "新会话" actions=press,focus bounds=476,97,32x32 id=12302374968474198452
+@e480 [popUpButton] "按来源筛选" actions=press,focus bounds=12,138,496x29 id=5756009160033177816
+@e481 [popUpButton] "筛选本地分组" actions=press,focus bounds=12,175,438x29 id=11209623687308547704
+@e482 [button] "管理本地分组" actions=press,focus bounds=456,174,52x31 id=2509043215329083087
+@e483 [button] "展开或收起附加筛选" actions=press,focus bounds=12,212,496x31 id=622232944553775726
+@e484 [button] "待回答请求" actions=press,focus bounds=12,250.5,460x31 id=14679606659101217648
+@e485 [button] "打开下一条待处理会话" actions=press,focus bounds=478,250,30x32 id=1924250327107820965
+@e486 [list] key=session-sidebar item=0/6 bounds=0,290,520x111 id=6842548356189135935
+  @e487 [listItem] "等你处理" key="0" item=1/6 actions=scrollIntoView bounds=0,290,520x33 id=10497630990007568467
+    @e488 [button] "等你处理" actions=press,focus,scrollIntoView bounds=0,290,520x33 id=15822146106998233351
+  @e489 [listItem] "H research · Same name · H / h-one" key="{H h-one}" item=2/6 actions=scrollIntoView bounds=0,323,520x85 id=16116399427546322628
+    @e490 [button] "H research · Same name · H / h-one" actions=press,focus,scrollIntoView bounds=8,326,504x79 id=14112625688301750480
+  @e491 [listItem] "TitleOnly notebook · Same name · H / h-two" key="{H h-two}" offscreen item=3/6 actions=scrollIntoView bounds=0,408,520x104 id=14947895361686926597
+    @e492 [button] "TitleOnly notebook · Same name · H / h-two" offscreen actions=press,focus,scrollIntoView bounds=8,411,504x98 id=15818646205843661030
+  @e493 [listItem] "最近会话" key="2" offscreen item=4/6 actions=scrollIntoView bounds=0,512,520x33 id=6274065695116522951
+    @e494 [button] "最近会话" offscreen actions=press,focus,scrollIntoView bounds=0,512,520x33 id=11867560953330737986
+@e495 [button] "⚙  设置" actions=press,focus bounds=10,418.5,404x31 id=13517066651164684420
+@e496 [button] "全部本地书签" actions=press,focus bounds=420,418,30x32 id=10920982824450589979
+@e497 [button] "本地队列" actions=press,focus bounds=456,418,54x32 id=15731443463536944255

@@ -742,3 +742,17 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
   额外筛选展开时短窗列表视口很小，收起+独立wheel后的末行截图才是可见证据。J空draft由既有omitempty省略，不是文本丢失。
   owned进程已清理；无新增store格式/core/adapter/协议，不做full-suite/真实runtime/多平台验收。
 - 后续继续列表恢复路径：让已生效筛选更易发现/一键清除，尤其结果非空但当前会话被筛掉的情况；不自动改选中项。
+
+## 持续批次 25：生效筛选的可见状态与直接清除
+
+- source/group/query/status/draft/pin任一条件生效都显示匹配数/本地已列数和唯一Clear，不再只有空结果才可清除。
+  短窗与More filters同行，不增计数行；宽窗active才出现。计数使用一份groups投影，折叠bucket仍计匹配，非server全量/可见row数。
+- 精确selected仍listed但不匹配时说明当前会话在筛选之外；不改选中、不替用户展开/恢复目标，未列/回列表不误标filtered。
+  Clear复用原reset，不write、不换target、不改pin/queue/草稿/正文reading，不展开用户主动折叠的bucket。
+- 首测暴露动态插入summary兄弟节点使checkbox Space失焦；改固定key单一Column/Hidden包裹，使query和后续控件保持身份。
+  4个新tests覆盖六条件/空白query/计数/同ID/折叠/未列、local写失败时Clear、query连续键入/Undo、compact翻译；pin回归重过。
+- 中英1240×820/520×460/1240×460隔离native：非空/零结果直接Clear、current notice、query nativeID/focus/Undo、bucket折叠计数、
+  source+group+pin+draft、短窗折叠单Clear、重启、故障目录下clear保输入目标。截图实际read；EN/ZH587键，相关tests/race/build/diff通过。
+- `docs/evidence/filter-status/`；最终零runtime写/WS回答/Search，三session原draft/title/pin/unknown queue语义值不变，进程清理。
+  expanded短窗仍需收起条件留列表空间；未改core/adapter/store格式，不做fullsuite/真实runtime/多平台或完整source覆盖承诺。
+- 下一批检查暂停队列条目的直接编辑路径：避免为修改一条尚未投递的文字而取回替换当前草稿，仍不触发自动恢复或重发。

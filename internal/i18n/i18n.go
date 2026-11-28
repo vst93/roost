@@ -515,6 +515,9 @@ var en = map[string]string{
 	"sidebar.noNeeds": "No sessions need your attention.",
 	"sidebar.noMatches": "No sessions match these filters.",
 	"sidebar.clearFilters": "Clear filters",
+	"sidebar.clearShort": "Clear",
+	"sidebar.filterCount": "Matching: %d / %d listed",
+	"sidebar.currentFiltered": "Current conversation is outside these filters.",
 
 	"preview.title": "Live preview",
 	"preview.hint": "Latest output excerpt · separate from saved history",
@@ -1170,6 +1173,9 @@ var zh = map[string]string{
 	"sidebar.noNeeds": "没有需要处理的会话。",
 	"sidebar.noMatches": "没有符合筛选条件的会话。",
 	"sidebar.clearFilters": "清除筛选",
+	"sidebar.clearShort": "清除",
+	"sidebar.filterCount": "匹配：%d / %d 个已列会话",
+	"sidebar.currentFiltered": "当前会话不在此筛选结果中。",
 
 	"preview.title": "实时预览",
 	"preview.hint": "最新输出节选 · 不属于已保存的对话历史",

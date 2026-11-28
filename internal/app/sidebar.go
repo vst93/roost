@@ -32,7 +32,10 @@ const (
 )
 
 func (a *App) filteredGroups() []view.Group {
-	groups := a.groups()
+	return a.filterSidebarGroups(a.groups())
+}
+
+func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
 	localGroups := a.localGroups().All()
 	query := strings.ToLower(strings.TrimSpace(a.sidebarNav.query))
 	for i := range groups {
@@ -176,19 +179,7 @@ func (a *App) sidebarControls(c *ui.Context) {
 		}
 		a.groupFilter(c)
 		_, height := c.Size()
-		if height < 600 {
-			active := 0
-			if strings.TrimSpace(a.sidebarNav.query) != "" { active++ }
-			if a.sidebarNav.filter != filterAll { active++ }
-			if a.sidebarNav.drafts { active++ }
-			if a.sidebarNav.pinned { active++ }
-			label := S("groups.moreFilters")
-			if a.sidebarNav.expandedFilters { label = S("groups.lessFilters") }
-			if active > 0 { label += fmt.Sprintf(" · %d", active) }
-			if ui.Button(c, label).Label(S("groups.toggleFilters")).FontSize(11).Clicked() {
-				a.sidebarNav.expandedFilters = !a.sidebarNav.expandedFilters
-			}
-		}
+		a.sidebarFilterSummary(c, height < 600)
 		if height >= 600 || a.sidebarNav.expandedFilters {
 			in := ui.TextInput(c, &a.sidebarNav.query).Label(S("sidebar.filter")).
 				Placeholder(S("sidebar.filterHint")).Grow(1).FontSize(12)
@@ -229,9 +220,6 @@ func (a *App) sidebarControls(c *ui.Context) {
 func (a *App) sidebarNoMatches(c *ui.Context) {
 	ui.Column(c).Padding(18, 14).Gap(8).Children(func() {
 		ui.Text(c, S("sidebar.noMatches")).FontSize(12).TextColor(a.pal.Text2)
-		if ui.Button(c, S("sidebar.clearFilters")).Clicked() {
-			a.resetSidebarFilters()
-		}
 	})
 }
 

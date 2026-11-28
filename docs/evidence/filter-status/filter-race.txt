@@ -1,0 +1,16 @@
+=== RUN   TestPinnedFilterCompositionAndNoSelectionMutation
+--- PASS: TestPinnedFilterCompositionAndNoSelectionMutation (0.01s)
+=== RUN   TestPinnedFilterKeyboardShortWindowAndNextNeeds
+--- PASS: TestPinnedFilterKeyboardShortWindowAndNextNeeds (0.19s)
+=== RUN   TestPinnedFilterTracksOnlySuccessfulPinSaves
+--- PASS: TestPinnedFilterTracksOnlySuccessfulPinSaves (0.00s)
+=== RUN   TestSidebarFilterStatusCountsAndCurrentExclusion
+--- PASS: TestSidebarFilterStatusCountsAndCurrentExclusion (0.00s)
+=== RUN   TestSidebarFilterSummaryClearDoesNotWriteOrSwitch
+--- PASS: TestSidebarFilterSummaryClearDoesNotWriteOrSwitch (0.04s)
+=== RUN   TestSidebarFilterSummaryPreservesQueryFocusAndUndo
+--- PASS: TestSidebarFilterSummaryPreservesQueryFocusAndUndo (0.18s)
+=== RUN   TestSidebarFilterSummaryCompactAndTranslations
+--- PASS: TestSidebarFilterSummaryCompactAndTranslations (0.05s)
+PASS
+ok  	github.com/vst93/roost/internal/app	1.521s

@@ -222,3 +222,9 @@ MenuBase item构造后不要改Key：内部点击/关闭已使用构造身份。
 置顶筛选是纯窗口条件，与来源/本地组/状态/文字/草稿取交集，既有Needs优先与组内pin顺序不变。
 结果为零不清selected/composer；Clear只清筛选、不是unpin；下一待处理先清条件再走已有草稿安全导航。
 短窗附加条件计数包括pin，收起仅隐藏控件、不停条件；展开时列表视口很小，可收起来恢复列表空间并独立滚动。
+
+筛选恢复不藏在空结果中：有任一source/group/query/status/draft/pin条件就提供唯一的Clear与匹配/已列数。
+短窗复用“更多筛选”同一行，不再另加计数行；宽窗只在active时显示摘要。计数基于同一批本地session投影，
+折叠分区仍计匹配，不能描述成屏内可见数或server总量。只有hasSel且当前target仍在inventory、却不匹配时提示被筛掉；
+unlisted或回列表不套用此解释。Clear只重置filters/侧栏offset，不切target、写local、展开bucket或滚动正文。
+摘要用固定key单一Column，inactive Hidden；不能通过条件插入兄弟节点破坏后续query/checkbox原生身份、焦点和Undo。

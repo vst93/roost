@@ -262,3 +262,13 @@ save/result retention uses a deterministic store-path failure unit test. Native
 unpin did not complete in this run and must not be reported as passed. Compare
 JSON decoded values: an explicitly seeded empty draft may become omitted under
 the existing omitempty schema, without any nonempty text change.
+
+Filter status/recovery: `docs/evidence/filter-status/`, `^TestSidebarFilter` plus
+pinned/group/title/navigation regressions. Reuse H/J pinned fixtures; check counts
+before bucket collapse, active clear for nonempty and zero rows, current-excluded
+notice only for listed selected targets. Clear preserves selected/editor, stored
+pins and collapsed buckets. Check native query ID/focus/Undo when status appears
+or disappears; a conditional sibling must not recreate later native controls.
+Short 288px sidebar combines toggle/count/Clear. A directory at this run's local.json
+path verifies clearing filters needs no persistence; restore the run's own file.
+No runtime mutation/Search, no server completeness or full row visibility claims.
