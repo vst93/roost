@@ -1,0 +1,10 @@
+=== RUN   TestTranscriptIsTheScreenAndSaysSo
+--- PASS: TestTranscriptIsTheScreenAndSaysSo (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/adapter/herdrtui	0.008s
+=== RUN   TestStatusIsNeverGuessedFromTheScreen
+--- PASS: TestStatusIsNeverGuessedFromTheScreen (0.00s)
+=== RUN   TestTranscriptIsTheScreen
+--- PASS: TestTranscriptIsTheScreen (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/adapter/herdrcore	0.009s

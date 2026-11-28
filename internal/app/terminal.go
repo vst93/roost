@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -23,7 +22,7 @@ import (
 
 // termPane is the terminal open beside the transcript, nil when closed.
 type termPane struct {
-	term     *terminal.Terminal
+	term     *auxiliaryTerminal
 	original bool
 	source   core.Source
 	screen   adapter.Screen
@@ -149,7 +148,7 @@ func (a *App) terminalView(c *ui.Context) {
 			}
 		})
 		if a.term == t {
-			terminal.View(c, t.term).Grow(1).AutoFocus()
+			auxiliaryTerminalView(c, t.term)
 		}
 	})
 }
@@ -276,6 +275,9 @@ func terminalAvailable() bool {
 // openTerminalIn shows a shell in a directory, whether or not a session is
 // open: a row's menu uses it to go to that session's project.
 func (a *App) openTerminalIn(dir string) {
+	if !terminalAvailable() {
+		return
+	}
 	a.closeTerminal()
 	if dir != "" && !dirExists(dir) {
 		a.term = &termPane{err: fmt.Errorf("%s: %s", S("terminal.localDirMissing"), dir)}
@@ -283,18 +285,14 @@ func (a *App) openTerminalIn(dir string) {
 		a.refresh()
 		return
 	}
-	opts := terminal.Options{}
-	if dir != "" && dirExists(dir) {
-		opts.Dir = dir
-	}
-	t, err := terminal.New(opts)
+	t, err := newAuxiliaryTerminal(dir)
 	if err != nil {
 		a.term = &termPane{err: err}
 		a.termOpen = true
 		a.refresh()
 		return
 	}
-	a.term = &termPane{term: t, cwd: opts.Dir}
+	a.term = &termPane{term: t, cwd: dir}
 	a.termOpen = true
 	a.refresh()
 }

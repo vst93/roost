@@ -1,0 +1,2 @@
+ok  	github.com/vst93/roost/internal/app	0.304s
+ok  	github.com/vst93/roost/internal/store	0.031s
