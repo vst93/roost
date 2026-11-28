@@ -709,3 +709,21 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
 - `docs/evidence/clarify-editor/`记录初始test modifier别名/label焦点修正、跨布局ID断言失败和首次未真正滚到动作的探测。
   失败不计为通过；最终wheel图而非accessibility存在证明可见。不验真实runtime、多平台/IME、full-suite或跨布局Undo。
 - 下一合理路径：缩短已收到多问题的处理导航，检查原请求卡片身份/焦点与可用动作的发现性；不加入批量审批或新协议。
+
+## 持续批次 23：原会话多个请求的直接导航
+
+- 多请求会话回复区增加紧凑“跳到请求”原生菜单，避免经全局总览再找当前请求；零/单请求不加入口。
+  展示类型/请求ID/标题，snapshot深拷贝、时间+ID稳定排序，只读当前已收到asks，不带typed answer/secret、不持久化。
+- 菜单一次打开冻结条目，变化/结束即禁用且永久stale，恢复同文也需重开；新到达不挤动当前选择。
+  client/精确source-session/当前snapshot/modal/focus/terminal guards后复用单帧reveal，不聚焦/提交/替换旧表单。
+  源离线仍可定位保留card，原回答能力禁用；不声称请求仍在server pending，不触发history/Search/retry。
+- 菜单宽高有界、长标题两行截断，原生Home/End/上下/Enter/Escape；label含身份/标题/禁用原因，description含实时计数。
+  当前草稿、答案、queue/调度与正文reading state不变；小窗仍独立滚原card，不承诺全卡可见。
+- 4个新tests及request/reveal/clarify/answer-form/focus/composer/guide回归、jump+reveal-only race/build/diff通过，EN/ZH583键。
+  中英1240×820/520×460原生首末/重复定位、14本会话请求、同ID跨源、source/session排除、旧答案保留、stale/cancel/new、
+  long中文title、F1/modal/focus、offline禁答均观察；实际截图read，零runtime写/WS回答/Search，三draft/title/pin/unknown queue不变。
+- 修复初版MenuBase item构造后Key导致选中能定位却菜单不关闭；移除后用冻结顺序保身份，加关闭断言并重跑窗口。
+  另补可访问label中的title/变化解释和count description；脚本的旧resize ref、猜question/offline文案及过早重开分别纠正。
+- `docs/evidence/request-jump/`保留失败证据及限制，owned进程清理。离线后额外all-cancel未观察到，不冒充native零请求验收；
+  零请求入口隐藏由unit、单请求由native覆盖。未改core/adapter/protocol，未验真实runtime、多平台/IME/full-suite或超大请求列表。
+- 后续转回列表组织路径：检查“只看置顶”与现有来源/分组/草稿筛选组合，保持下一待处理跨筛选可达。

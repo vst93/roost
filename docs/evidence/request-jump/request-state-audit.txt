@@ -1,0 +1,31 @@
+{
+  "counts": {
+    "H": {
+      "GET /api/sessions": 94,
+      "POST /api/auth/ws-ticket": 5,
+      "GET /api/sessions/h-two/messages": 10,
+      "GET /api/ws": 5,
+      "GET /api/sessions/h-one/messages": 81
+    },
+    "J": {
+      "GET /api/sessions": 120,
+      "POST /api/auth/ws-ticket": 5,
+      "GET /api/ws": 5,
+      "GET /api/sessions/h-one/messages": 2
+    }
+  },
+  "clientWSAnswers": 0,
+  "runtimeWrites": 0,
+  "providerSearch": 0,
+  "preservedOriginalFields": [
+    "title",
+    "draft",
+    "queue",
+    "queuePaused",
+    "queueSending",
+    "queueWait",
+    "pinned"
+  ],
+  "preservedSessions": 3,
+  "answersPersisted": false
+}

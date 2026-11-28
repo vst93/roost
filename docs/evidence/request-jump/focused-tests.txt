@@ -1,0 +1,74 @@
+=== RUN   TestAnswerFormsChangedRetainReadOnlyInputsAndRequireNewIntent
+--- PASS: TestAnswerFormsChangedRetainReadOnlyInputsAndRequireNewIntent (0.14s)
+=== RUN   TestAnswerFormsLateResultsCannotRetireOrAnnotateReplacement
+--- PASS: TestAnswerFormsLateResultsCannotRetireOrAnnotateReplacement (0.00s)
+=== RUN   TestAnswerFormsSecretsCrossSessionAndModalIsolation
+--- PASS: TestAnswerFormsSecretsCrossSessionAndModalIsolation (0.00s)
+=== RUN   TestAnswerFormsSafeErrorAndSnapshotCopy
+--- PASS: TestAnswerFormsSafeErrorAndSnapshotCopy (0.05s)
+=== RUN   TestAnswerFormsConfirmedUIReplacementDoesNotRecreateOldHolders
+--- PASS: TestAnswerFormsConfirmedUIReplacementDoesNotRecreateOldHolders (0.06s)
+=== RUN   TestClarifySubmitOnlyExplicitChords
+--- PASS: TestClarifySubmitOnlyExplicitChords (0.00s)
+=== RUN   TestClarifyEditorNewlinesExactTextAndNoPlainEnterSend
+--- PASS: TestClarifyEditorNewlinesExactTextAndNoPlainEnterSend (0.05s)
+=== RUN   TestClarifyEditorStaleModalWrongTargetAndBusyGuards
+--- PASS: TestClarifyEditorStaleModalWrongTargetAndBusyGuards (0.00s)
+=== RUN   TestComposerSubmitChords
+--- PASS: TestComposerSubmitChords (0.00s)
+=== RUN   TestComposerFailedSaveKeepsTargetAndDraft
+--- PASS: TestComposerFailedSaveKeepsTargetAndDraft (0.00s)
+=== RUN   TestComposerQueuesExactTextAndProtectsDraft
+--- PASS: TestComposerQueuesExactTextAndProtectsDraft (0.00s)
+=== RUN   TestComposerReadOnlyHasNoSendAction
+--- PASS: TestComposerReadOnlyHasNoSendAction (0.03s)
+=== RUN   TestReadingFocusSaveFailureAndStateIsolation
+--- PASS: TestReadingFocusSaveFailureAndStateIsolation (0.00s)
+=== RUN   TestReadingFocusHiddenEditorKeyboardAndAnswers
+--- PASS: TestReadingFocusHiddenEditorKeyboardAndAnswers (0.10s)
+=== RUN   TestReadingFocusNavigationAndUnavailableContexts
+--- PASS: TestReadingFocusNavigationAndUnavailableContexts (0.00s)
+=== RUN   TestReadingFocusQueueStateAndTranslations
+--- PASS: TestReadingFocusQueueStateAndTranslations (0.00s)
+=== RUN   TestReadingFocusDoesNotPauseOrDispatchArmedQueue
+--- PASS: TestReadingFocusDoesNotPauseOrDispatchArmedQueue (0.00s)
+=== RUN   TestRequestJumpSnapshotsStableOrderAndNoInputs
+--- PASS: TestRequestJumpSnapshotsStableOrderAndNoInputs (0.04s)
+=== RUN   TestRequestJumpSnapshotChangesAndContextGuards
+--- PASS: TestRequestJumpSnapshotChangesAndContextGuards (0.00s)
+=== RUN   TestRequestJumpKeyboardOneShotPreservesDraftQueueAndStaleForm
+--- PASS: TestRequestJumpKeyboardOneShotPreservesDraftQueueAndStaleForm (0.03s)
+=== RUN   TestRequestJumpOpenMenuDoesNotRebindChangedRow
+--- PASS: TestRequestJumpOpenMenuDoesNotRebindChangedRow (0.03s)
+=== RUN   TestRequestRevealExactSnapshotAndFrameLifetime
+--- PASS: TestRequestRevealExactSnapshotAndFrameLifetime (0.00s)
+=== RUN   TestRequestRevealOpenFailureAndLatestIntent
+--- PASS: TestRequestRevealOpenFailureAndLatestIntent (0.00s)
+=== RUN   TestRequestRevealDoesNotFocusSubmitOrRepeat
+--- PASS: TestRequestRevealDoesNotFocusSubmitOrRepeat (0.05s)
+=== RUN   TestRequestsInventoryIsolationCopiesAndNoAnswerData
+--- PASS: TestRequestsInventoryIsolationCopiesAndNoAnswerData (0.05s)
+=== RUN   TestRequestsStaleEndedChangedAndClosedOwners
+--- PASS: TestRequestsStaleEndedChangedAndClosedOwners (0.00s)
+=== RUN   TestRequestsOpenDraftFailureExactTargetAndReadingLayout
+--- PASS: TestRequestsOpenDraftFailureExactTargetAndReadingLayout (0.00s)
+=== RUN   TestRequestsModalKeysAndReadOnlyActions
+--- PASS: TestRequestsModalKeysAndReadOnlyActions (0.06s)
+=== RUN   TestRequestsKindsAndTranslations
+--- PASS: TestRequestsKindsAndTranslations (0.00s)
+=== RUN   TestRequestsPreserveQueueReadingAndAnswerHolders
+--- PASS: TestRequestsPreserveQueueReadingAndAnswerHolders (0.00s)
+=== RUN   TestShortcutHelpCatalogPlatformsAndTranslations
+--- PASS: TestShortcutHelpCatalogPlatformsAndTranslations (0.00s)
+=== RUN   TestShortcutHelpReadOnlyModalAndSettingsPreservation
+--- PASS: TestShortcutHelpReadOnlyModalAndSettingsPreservation (0.00s)
+=== RUN   TestShortcutHelpAvailabilityActionsAndGuards
+--- PASS: TestShortcutHelpAvailabilityActionsAndGuards (0.00s)
+=== RUN   TestShortcutHelpNavigationStillSavesDraft
+--- PASS: TestShortcutHelpNavigationStillSavesDraft (0.00s)
+=== RUN   TestShortcutHelpF1EscapeAndNoFilterSubmit
+--- PASS: TestShortcutHelpF1EscapeAndNoFilterSubmit (0.08s)
+=== RUN   TestShortcutHelpStaleActionAndExternalNavigation
+--- PASS: TestShortcutHelpStaleActionAndExternalNavigation (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/app	0.803s

@@ -30,6 +30,7 @@ func (a *App) composerView(c *ui.Context) {
 	asks := a.asksOf(k)
 	_, h := c.Size()
 	ui.Column(c.Key("composer-area")).Hidden(a.readingFocus).Padding(10, 18, 12, 18).Gap(6).Children(func() {
+		a.requestJumpView(c, asks)
 		if len(st.Queue) > 0 || len(asks) > 0 {
 			ui.Scroll(c.Key("composer-pending")).MaxHeight(min(float32(240), h*.24)).FillWidth().Children(func() {
 				ui.Column(c).Gap(8).FillWidth().Children(func() {

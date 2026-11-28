@@ -1,0 +1,107 @@
+@e3879 [button] "返回会话列表" actions=press,focus bounds=18,9.5,30x32 id=6420827271099258612
+@e3880 [button] "上一个访问的会话" actions=press,focus bounds=58,9.5,30x32 id=16074429218683534157
+@e3881 [button] "下一个访问的会话" disabled bounds=90,9.5,30x32 id=7203145708642031183
+@e3882 [text] "H research" bounds=130,5.5,151x19 id=9100535665244293277
+@e3883 [text] "等你处理" bounds=147,27.5,27.85869598388672x17 id=11224567807315187671
+@e3884 [text] "H · Same name · 本地标题" bounds=189.85870361328125,29,91.14130401611328x14 id=13023820625055882697
+@e3885 [button] "搜索" actions=press,focus bounds=292,9.5,34x32 id=8222858998010917925
+@e3886 [button] "新会话" actions=press,focus bounds=327,9.5,34x32 id=1790989904975936282
+@e3887 [button] "原终端快照" actions=press,focus bounds=362,9.5,34x32 id=13072455345554417531
+@e3888 [button] "本地阅读书签" actions=press,focus bounds=397,9.5,34x32 id=16496160003646174542
+@e3889 [button] "管理本地分组" actions=press,focus bounds=432,9.5,34x32 id=4519628940992914186
+@e3890 [button] "刷新" actions=press,focus bounds=467,9.5,34x32 id=11577856126811491186
+@e3891 [list] key=transcript item=0/18 bounds=0,52,520x85.60000610351562 id=12383009300803788716
+  @e3892 [listItem] "08:53 收藏消息 16 Message 16: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="16" offscreen item=16/18 actions=scrollIntoView bounds=18,-185.33998107910156,484x100.97999572753906 id=12029095338718523567
+    @e3893 [text] "08:53" offscreen actions=scrollIntoView bounds=18,-156.33998107910156,28x14 id=12075126784066989111
+    @e3894 [button] "收藏消息 16" offscreen actions=press,focus,scrollIntoView bounds=472,-161.33998107910156,30x24 id=7840630276788260394
+    @e3895 [text] "Message 16: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=18,-131.33998107910156,484x46.97999954223633 id=16293852986026584809
+  @e3896 [listItem] "09:03 收藏消息 17 Message 17: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="17" offscreen item=17/18 actions=scrollIntoView bounds=18,-84.3599853515625,484x100.97999572753906 id=14917183002994977246
+    @e3897 [text] "09:03" offscreen actions=scrollIntoView bounds=18,-55.3599853515625,30x14 id=9122976035437385806
+    @e3898 [button] "收藏消息 17" offscreen actions=press,focus,scrollIntoView bounds=472,-60.3599853515625,30x24 id=2925845007932944530
+    @e3899 [text] "Message 17: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=18,-30.3599853515625,484x46.97999954223633 id=5305812248430614857
+  @e3900 [listItem] "09:13 收藏消息 18 Message 18: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="18" item=18/18 actions=scrollIntoView bounds=18,16.620010375976562,484x100.97999572753906 id=15935684134836485030
+    @e3901 [text] "09:13" actions=scrollIntoView bounds=18,45.62001037597656,27x14 id=1295551538007745428
+    @e3902 [button] "收藏消息 18" actions=press,focus,scrollIntoView bounds=472,40.62001037597656,30x24 id=15650580877921718968
+    @e3903 [text] "Message 18: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." actions=scrollIntoView bounds=18,70.62001037597656,484x46.97999954223633 id=2367472430173376704
+@e3904 [menuButton] "跳到指定请求" haspopup=menu description="跳到请求 · 14" actions=press,focus bounds=18,147.60000610351562,89x27 id=17133440604451543275
+@e3905 [scroll] key=composer-pending bounds=18,180.60000610351562,484x110.39990234375 id=17615706738527271097
+  @e3906 [text] "Choose the release branch" offscreen actions=scrollIntoView bounds=33,-2497.39990234375,407x17 id=4340213483242421723
+  @e3907 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-2496.39990234375,40x15 id=1368255001006177285
+  @e3908 [text] "Branch for review?" offscreen actions=scrollIntoView bounds=33,-2471.39990234375,454x15 id=14111898290975436439
+  @e3909 [button] "main" offscreen actions=press,focus,scrollIntoView bounds=33,-2447.39990234375,61x32 id=18088249563993752372
+  @e3910 [button] "release" offscreen actions=press,focus,scrollIntoView bounds=100,-2447.39990234375,78x32 id=7619433914585989270
+  @e3911 [text] "Isolated credential prompt" offscreen actions=scrollIntoView bounds=33,-2381.39990234375,407x17 id=11462137501925024666
+  @e3912 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-2380.39990234375,40x15 id=511525391294056116
+  @e3913 [textField] "Isolated credential prompt" key=answer-secret password offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-2355.39990234375,454x32 id=10814953964133242516
+  @e3914 [text] "这段内容不会写回会话记录。" offscreen actions=scrollIntoView bounds=33,-2308.89990234375,390x21 id=13275772181322071629
+  @e3915 [button] "回答" disabled offscreen actions=scrollIntoView bounds=431,-2314.39990234375,56x32 id=3904032163711817839
+  @e3916 [text] "待处理复核 review-00 · 请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先…" offscreen actions=scrollIntoView bounds=33,-2248.39990234375,407x80 id=10473744444074702107
+  @e3917 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-2215.89990234375,40x15 id=7984880204634374678
+  @e3918 [text] "Controlled pending detail 00?" offscreen actions=scrollIntoView bounds=33,-2159.39990234375,454x15 id=94237747759463583
+  @e3919 [textField] "Controlled pending detail 00?" placeholder="Controlled pending detail 00?" key="{q}" multiline offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-2135.39990234375,454x34 id=12155992349187734666
+  @e3920 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-2092.39990234375,454x32 id=909838413056526401
+  @e3921 [text] "待处理复核 review-01 · 请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先…" offscreen actions=scrollIntoView bounds=33,-2026.39990234375,407x80 id=12793943704222937160
+  @e3922 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-1993.89990234375,40x15 id=1844098987602220125
+  @e3923 [text] "Controlled pending detail 01?" offscreen actions=scrollIntoView bounds=33,-1937.39990234375,454x15 id=4170315124559749966
+  @e3924 [textField] "Controlled pending detail 01?" placeholder="Controlled pending detail 01?" key="{q}" multiline offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-1913.39990234375,454x34 id=4426402655012696014
+  @e3925 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-1870.39990234375,454x32 id=3533452218106107399
+  @e3926 [text] "待处理复核 review-02 · 请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先…" offscreen actions=scrollIntoView bounds=33,-1804.39990234375,407x80 id=11073844410152889425
+  @e3927 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-1771.89990234375,40x15 id=8092647394514381711
+  @e3928 [text] "Controlled pending detail 02?" offscreen actions=scrollIntoView bounds=33,-1715.39990234375,454x15 id=12269292085932364304
+  @e3929 [textField] "Controlled pending detail 02?" placeholder="Controlled pending detail 02?" key="{q}" multiline offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-1691.39990234375,454x34 id=2561461096922581544
+  @e3930 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-1648.39990234375,454x32 id=660336657227364771
+  @e3931 [text] "待处理复核 review-03 · 请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先…" offscreen actions=scrollIntoView bounds=33,-1582.39990234375,407x80 id=2098083366902130442
+  @e3932 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-1549.89990234375,40x15 id=15833605675643707775
+  @e3933 [text] "Controlled pending detail 03?" offscreen actions=scrollIntoView bounds=33,-1493.39990234375,454x15 id=11939187219461861976
+  @e3934 [textField] "Controlled pending detail 03?" placeholder="Controlled pending detail 03?" key="{q}" multiline offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-1469.39990234375,454x34 id=12286670854418097618
+  @e3935 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-1426.39990234375,454x32 id=1261264169618218715
+  @e3936 [text] "待处理复核 review-04 · 请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先…" offscreen actions=scrollIntoView bounds=33,-1360.39990234375,407x80 id=9892386009455788979
+  @e3937 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-1327.89990234375,40x15 id=13719806541736655619
+  @e3938 [text] "Controlled pending detail 04?" offscreen actions=scrollIntoView bounds=33,-1271.39990234375,454x15 id=5861269039412079467
+  @e3939 [textField] "Controlled pending detail 04?" placeholder="Controlled pending detail 04?" key="{q}" multiline offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-1247.39990234375,454x34 id=10903338231854861534
+  @e3940 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-1204.39990234375,454x32 id=14975983496288537579
+  @e3941 [text] "待处理复核 review-05 · 请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先…" offscreen actions=scrollIntoView bounds=33,-1138.39990234375,407x80 id=16408459705750044445
+  @e3942 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-1105.89990234375,40x15 id=3100287800018891604
+  @e3943 [text] "Controlled pending detail 05?" offscreen actions=scrollIntoView bounds=33,-1049.39990234375,454x15 id=15312011431853834878
+  @e3944 [textField] "Controlled pending detail 05?" placeholder="Controlled pending detail 05?" key="{q}" multiline offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-1025.39990234375,454x34 id=6196349602599284813
+  @e3945 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-982.39990234375,454x32 id=14888169752987512368
+  @e3946 [text] "待处理复核 review-06 · 请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先…" offscreen actions=scrollIntoView bounds=33,-916.39990234375,407x80 id=7607824719432430258
+  @e3947 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-883.89990234375,40x15 id=17309035575792103982
+  @e3948 [text] "Controlled pending detail 06?" offscreen actions=scrollIntoView bounds=33,-827.39990234375,454x15 id=10660605927448045363
+  @e3949 [textField] "Controlled pending detail 06?" placeholder="Controlled pending detail 06?" key="{q}" multiline offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-803.39990234375,454x34 id=15133948984811817821
+  @e3950 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-760.39990234375,454x32 id=15079108640241928281
+  @e3951 [text] "待处理复核 review-07 · 请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先…" offscreen actions=scrollIntoView bounds=33,-694.39990234375,407x80 id=1207583857941879047
+  @e3952 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-661.89990234375,40x15 id=927247883433909475
+  @e3953 [text] "Controlled pending detail 07?" offscreen actions=scrollIntoView bounds=33,-605.39990234375,454x15 id=1090085831103445409
+  @e3954 [textField] "Controlled pending detail 07?" placeholder="Controlled pending detail 07?" key="{q}" multiline offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-581.39990234375,454x34 id=12822238541584140743
+  @e3955 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-538.39990234375,454x32 id=4010505058050289682
+  @e3956 [text] "待处理复核 review-08 · 请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先…" offscreen actions=scrollIntoView bounds=33,-472.39990234375,407x80 id=7434694956730550637
+  @e3957 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-439.89990234375,40x15 id=6834917616649486486
+  @e3958 [text] "Controlled pending detail 08?" offscreen actions=scrollIntoView bounds=33,-383.39990234375,454x15 id=517130579140914907
+  @e3959 [textField] "Controlled pending detail 08?" placeholder="Controlled pending detail 08?" key="{q}" multiline offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-359.39990234375,454x34 id=9119652437924206037
+  @e3960 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-316.39990234375,454x32 id=10048674544241996612
+  @e3961 [text] "待处理复核 review-09 · 请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先…" offscreen actions=scrollIntoView bounds=33,-250.39990234375,407x80 id=7875331458122015300
+  @e3962 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,-217.89990234375,40x15 id=13388204278895573037
+  @e3963 [text] "Controlled pending detail 09?" offscreen actions=scrollIntoView bounds=33,-161.39990234375,454x15 id=8280647619862307321
+  @e3964 [textField] "Controlled pending detail 09?" placeholder="Controlled pending detail 09?" key="{q}" multiline offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,-137.39990234375,454x34 id=11534976743116619099
+  @e3965 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,-94.39990234375,454x32 id=5792781478285980296
+  @e3966 [text] "待处理复核 review-10 · 请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先…" offscreen actions=scrollIntoView bounds=33,-28.39990234375,407x80 id=18117492972908092814
+  @e3967 [text] "等你处理" offscreen actions=scrollIntoView bounds=447,4.10009765625,40x15 id=2938896990691097367
+  @e3968 [text] "Controlled pending detail 10?" offscreen actions=scrollIntoView bounds=33,60.60009765625,454x15 id=8181999744123133684
+  @e3969 [textField] "Controlled pending detail 10?" placeholder="Controlled pending detail 10?" key="{q}" multiline offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,84.60009765625,454x34 id=285287504604703936
+  @e3970 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,127.60009765625,454x32 id=14270581145614742086
+  @e4015 [text] "请求已变化。下方旧表单只读，原输入未用于新请求。" actions=scrollIntoView bounds=33,193.60009765625,454x22 id=8811345993749871773
+  @e3973 [text] "旧请求 · H / h-one · review-11" actions=scrollIntoView bounds=33,224.60009765625,454x17 id=1152757712194492032
+  @e4016 [button] "查看当前请求" actions=press,focus,scrollIntoView bounds=33,250.60009765625,114x34 id=48147778689407690
+  @e4017 [text] "待处理复核 review-11 · 请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先核对原会话中收到的说明，然后单独决定如何回答。请先…" offscreen actions=scrollIntoView bounds=33,293.60009765625,417x80 id=14924554961181507710
+  @e4018 [text] "旧请求" offscreen actions=scrollIntoView bounds=457,326.10009765625,30x15 id=15598643043047935328
+  @e4019 [text] "Controlled pending detail 11?" offscreen actions=scrollIntoView bounds=33,382.60009765625,454x15 id=11013832379723605366
+  @e3974 [textField] "Controlled pending detail 11?" placeholder="Controlled pending detail 11?" key="{q}" multiline readOnly offscreen selection=0,0 actions=focus,scrollIntoView bounds=33,406.60009765625,454x34 id=8912741941052030158
+  @e4020 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,449.60009765625,454x32 id=16034022818051331972
+@e3976 [text] "草稿已存本机" bounds=29,312.9999084472656,320x17 id=14533638149793024293
+@e3977 [button] "专注阅读" actions=press,focus bounds=357,305.9999084472656,52x31 id=14444427660117854865
+@e3978 [button] "展开编辑" actions=press,focus bounds=417,305.9999084472656,74x31 id=2399181216457839242
+@e3979 [textField] "消息" value="KEEP H DRAFT" placeholder="回复 agent…" key="{composer {H h-one}}" multiline selection=12,12 actions=focus,setValue bounds=29,342.9999084472656,462x35 id=12927433310707213086
+@e3980 [text] "先回答等你处理的问题" bounds=29,383.9999084472656,462x17 id=8638835216448849711
+@e3981 [text] "Enter 排队 · Shift+Enter 换行" bounds=29,414.4999084472656,398x17 id=244105854853608785
+@e3982 [button] "排队" actions=press,focus bounds=435,406.9999084472656,56x32 id=12321113762105812686

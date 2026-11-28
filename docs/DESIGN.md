@@ -209,3 +209,11 @@ Enter/Shift+Enter只换行，明确Answer或单Ctrl/Cmd+Enter在所有问题非�
 焦点内显示平台键位提示，F1提供只说明、不执行的入口。多题choice先收集，不自动提交；单题choice/秘密输入不变。
 请求snapshot/stale/owner/client/目标/modal/busy守卫继续生效。仅内存回答不宣传为持久草稿；宽窄布局保留值，
 跨布局breakpoint的原生widget ID和undo连续性不作保证。小窗长卡不强塞所有字段，独立滚动后可到达末尾动作。
+
+同一会话有多个已收到请求时，在pending滚动区外增加紧凑“跳到请求”菜单；零/单请求不占额外一行。
+菜单按本次打开的深拷贝snapshot稳定排列（时间、同时间ID），只显示请求类型/ID/截短标题，不读取typed answer/secret。
+打开期间变化或结束的项禁用并解释，原文回来不复活；新到达项需重开菜单。触发器计数为实时已知数，不宣称全server inbox。
+原生MenuBase承担键盘Home/End/箭头/Enter/Escape和有界滚动；accessible label包含身份/标题/变化说明，description包含计数。
+当前client/精确source-session/snapshot及modal/focus守卫后，复用一帧reveal；不focus answer、不换会话、不续看history，
+不重置stale表单、不保存/丢弃输入、不改queue。卡片仍独立滚动，小窗不保证整卡同时可见。
+MenuBase item构造后不要改Key：内部点击/关闭已使用构造身份。此菜单冻结row顺序，按原身份构建即可。

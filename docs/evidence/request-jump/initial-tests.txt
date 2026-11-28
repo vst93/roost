@@ -1,0 +1,6 @@
+# github.com/vst93/roost/internal/app [github.com/vst93/roost/internal/app.test]
+internal/app/request_jump_test.go:131:32: cannot use i18n.EN (constant "en" of string type "github.com/vst93/roost/internal/i18n".Lang) as string value in array or slice literal
+internal/app/request_jump_test.go:131:41: cannot use i18n.ZH (constant "zh-Hans" of string type "github.com/vst93/roost/internal/i18n".Lang) as string value in array or slice literal
+internal/app/request_jump_test.go:132:12: cannot use lang (variable of type string) as "github.com/vst93/roost/internal/i18n".Lang value in argument to i18n.Set
+FAIL	github.com/vst93/roost/internal/app [build failed]
+FAIL

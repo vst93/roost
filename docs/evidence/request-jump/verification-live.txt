@@ -1,0 +1,1 @@
+PASS open menu snapshots: changed row disabled; original text return stays disabled until reopen; jump leaves existing stale answer readonly and retained; new arrival excluded until reopen, cancelled row disabled then removed on reopen; reading-focus hides menu, restored first navigation works. Zero deliberate answer actions.

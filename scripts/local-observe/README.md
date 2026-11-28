@@ -235,3 +235,17 @@ editor without activating another action and wheel the outer pending region.
 `scrollIntoView`/accessibility presence alone is not proof of full visibility.
 Native IDs may change across the responsive layout breakpoint; text retention is
 verified, not cross-breakpoint undo. No real-service answer or IME/platform claim.
+
+Current-conversation request jump: `docs/evidence/request-jump/`, `^TestRequestJump`.
+Use the received-request fixture with H/h-one 14 requests and J/shared same ID.
+Only current-session prompts belong to the menu. Test Home/End/Enter/Escape,
+repeat selection, source switch, stale/open-menu updates, cancellation and new
+arrivals without reordered rows; reopen to see fresh snapshots. Changed rows'
+accessible labels include the reason, while typed answer/secret never enters the
+menu. A jump must preserve an old stale answer form, not silently renew it.
+Check narrow Chinese long labels, actual final-row visibility, offline retained
+navigation/disabled answer controls, modal close and reading-focus hide. No WS
+response or runtime write is expected. MenuBase items must not change identity
+with a post-construction Key; assert the menu closes after selection as well as
+checking the jump. Do not expect disconnected fixtures' later cancel frames to
+prove received state, or infer full visibility from accessibility presence.

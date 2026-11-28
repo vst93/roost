@@ -1,0 +1,10 @@
+=== RUN   TestRequestJumpSnapshotsStableOrderAndNoInputs
+--- PASS: TestRequestJumpSnapshotsStableOrderAndNoInputs (0.16s)
+=== RUN   TestRequestJumpSnapshotChangesAndContextGuards
+--- PASS: TestRequestJumpSnapshotChangesAndContextGuards (0.00s)
+=== RUN   TestRequestJumpKeyboardOneShotPreservesDraftQueueAndStaleForm
+--- PASS: TestRequestJumpKeyboardOneShotPreservesDraftQueueAndStaleForm (0.05s)
+=== RUN   TestRequestJumpOpenMenuDoesNotRebindChangedRow
+--- PASS: TestRequestJumpOpenMenuDoesNotRebindChangedRow (0.03s)
+PASS
+ok  	github.com/vst93/roost/internal/app	0.257s

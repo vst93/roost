@@ -1,0 +1,1 @@
+PASS current RUN-owned app/helpers/H/J fixtures/Xvfb :132 stopped after cmdline/private HOME/XDG identity checks; no remaining owned process.

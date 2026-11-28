@@ -1,0 +1,16 @@
+=== RUN   TestRequestJumpSnapshotsStableOrderAndNoInputs
+--- PASS: TestRequestJumpSnapshotsStableOrderAndNoInputs (0.08s)
+=== RUN   TestRequestJumpSnapshotChangesAndContextGuards
+--- PASS: TestRequestJumpSnapshotChangesAndContextGuards (0.00s)
+=== RUN   TestRequestJumpKeyboardOneShotPreservesDraftQueueAndStaleForm
+--- PASS: TestRequestJumpKeyboardOneShotPreservesDraftQueueAndStaleForm (0.07s)
+=== RUN   TestRequestJumpOpenMenuDoesNotRebindChangedRow
+--- PASS: TestRequestJumpOpenMenuDoesNotRebindChangedRow (0.05s)
+=== RUN   TestRequestRevealExactSnapshotAndFrameLifetime
+--- PASS: TestRequestRevealExactSnapshotAndFrameLifetime (0.00s)
+=== RUN   TestRequestRevealOpenFailureAndLatestIntent
+--- PASS: TestRequestRevealOpenFailureAndLatestIntent (0.00s)
+=== RUN   TestRequestRevealDoesNotFocusSubmitOrRepeat
+--- PASS: TestRequestRevealDoesNotFocusSubmitOrRepeat (0.08s)
+PASS
+ok  	github.com/vst93/roost/internal/app	1.331s

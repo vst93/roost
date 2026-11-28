@@ -1,0 +1,1 @@
+PASS native menu keyboard Home/End/Enter/Escape, exact current conversation-only inventory, first/last/repeated jumps, same-ID source isolation, no menu for one request, exact multiline answer retained, 1240x820 and 520x460. Final screenshots require visual read. No answer activation.
