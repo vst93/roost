@@ -44,6 +44,7 @@ func (a *App) HandleURL(raw string) bool {
 		return true
 
 	case "search":
+		if a.blockQueueEditNavigation() { a.restoreWindow(); return true }
 		q := u.Query().Get("q")
 		a.restoreWindow()
 		a.openPalette()

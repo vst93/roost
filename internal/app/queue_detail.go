@@ -15,6 +15,7 @@ import (
 // Retain the exact displayed queue so a background delivery cannot retarget a
 // later confirmation to a different row. Viewing does not pause or send it.
 type queueDetailState struct {
+	edit     *queueItemEdit
 	overview *queueOverview
 	notice   string
 	key      core.SessionKey
@@ -27,6 +28,10 @@ type queueDetailState struct {
 }
 
 func (a *App) closeQueueDetail() {
+	if d := a.queueDetail; d != nil && d.edit != nil {
+		a.cancelQueueEdit(d)
+		return
+	}
 	a.queueDetail = nil
 	a.refresh()
 }
@@ -67,6 +72,10 @@ func (a *App) removeQueued(d *queueDetailState) {
 func (a *App) queueDetailView(c *ui.Context) {
 	d := a.queueDetail
 	if d == nil {
+		return
+	}
+	if d.edit != nil {
+		a.queueEditView(c, d)
 		return
 	}
 	current := a.queueDetailCurrent(d)
@@ -128,6 +137,9 @@ func (a *App) queueDetailView(c *ui.Context) {
 								d.notice = "queues.copied"
 							}
 						}
+						if ui.Button(c, S("queue.edit")).Disabled(!a.queueEditAllowed(d)).Clicked() {
+							a.beginQueueEdit(d)
+						}
 						if d.overview == nil && ui.Button(c, S("queue.take")).Disabled(!current || busy || a.composer != "").Clicked() {
 							a.takeQueued(d.key, d.index, d.text)
 						}
@@ -135,6 +147,9 @@ func (a *App) queueDetailView(c *ui.Context) {
 							d.confirm = true
 						}
 					})
+					if current && !a.queueEditAllowed(d) {
+						ui.Text(c, S("queue.editUnavailable")).FontSize(11).TextColor(a.pal.Text3).Wrap()
+					}
 					if d.overview == nil && current && a.composer != "" {
 						ui.Text(c, S("queue.keepDraft")).FontSize(11).TextColor(a.pal.Text3)
 					}

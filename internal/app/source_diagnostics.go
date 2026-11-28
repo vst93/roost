@@ -55,6 +55,7 @@ func sourceErrorText(err error) string {
 }
 
 func (a *App) openSourceSettings(id core.SourceID) {
+	if a.blockQueueEditNavigation() { return }
 	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil

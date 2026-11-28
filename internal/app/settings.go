@@ -26,6 +26,7 @@ func (a *App) cancelFormTest() {
 }
 
 func (a *App) openSettings() {
+	if a.blockQueueEditNavigation() { return }
 	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
@@ -532,6 +533,7 @@ func (a *App) reconnect() {
 }
 
 func (a *App) prepareReconnect() bool {
+	if a.blockQueueEditNavigation() { return false }
 	if a.local.Err()!=nil { a.openLocalRecovery(); return false }
 	if !a.persistDraft() { a.toastErr(S("composer.unsavedHint")); return false }
 	for k, st := range a.local.All() {

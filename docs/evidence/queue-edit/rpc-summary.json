@@ -1,0 +1,14 @@
+{
+  "H": {
+    "GET /api/sessions": 838,
+    "POST /api/auth/ws-ticket": 3,
+    "GET /api/sessions/h-two/messages": 55,
+    "GET /api/ws": 3,
+    "GET /api/sessions/h-one/messages": 785
+  },
+  "J": {
+    "GET /api/sessions": 838,
+    "POST /api/auth/ws-ticket": 3,
+    "GET /api/ws": 3
+  }
+}

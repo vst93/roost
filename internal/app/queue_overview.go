@@ -44,6 +44,7 @@ func (a *App) localQueues(query string) []localQueue {
 	return out
 }
 func (a *App) openQueues() {
+	if a.blockQueueEditNavigation() { return }
 	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
@@ -58,6 +59,7 @@ func (a *App) openQueues() {
 	a.refresh()
 }
 func (a *App) closeQueues() {
+	if a.blockQueueEditNavigation() { return }
 	if a.queues == nil && (a.queueDetail == nil || a.queueDetail.overview == nil) {
 		return
 	}

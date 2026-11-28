@@ -1,0 +1,38 @@
+{
+  "H\u0000h-one": {
+    "draft": "KEEP H DRAFT",
+    "title": "H research",
+    "queue": [
+      "SAME",
+      "SAME",
+      "H LAST"
+    ],
+    "queuePaused": true
+  },
+  "J\u0000h-one": {
+    "draft": "KEEP J DRAFT",
+    "title": "J research",
+    "pinned": true,
+    "queue": [
+      "J ORIGINAL"
+    ],
+    "queuePaused": true
+  },
+  "H\u0000h-two": {
+    "draft": "KEEP HELD DRAFT",
+    "queue": [
+      "UNCERTAIN ORIGINAL"
+    ],
+    "queuePaused": true,
+    "queueSending": true,
+    "queueWait": true,
+    "pinned": true
+  },
+  "removed\u0000old": {
+    "draft": "KEEP REMOVED",
+    "queue": [
+      "REMOVED ORIGINAL"
+    ],
+    "queuePaused": true
+  }
+}

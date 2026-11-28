@@ -290,6 +290,7 @@ func (a *App) selectFirst() bool {
 
 // showSessionList cannot hide the only unsaved copy in a short-window editor.
 func (a *App) showSessionList() {
+	if a.blockQueueEditNavigation() { return }
 	if !a.persistDraft() { a.toastErr(S("composer.switchBlocked")); return }
 	if a.term != nil && a.term.original { a.closeTerminal() }
 	a.saveReading()
@@ -300,6 +301,7 @@ func (a *App) showSessionList() {
 
 // open switches to a session and reads its transcript.
 func (a *App) open(k core.SessionKey) {
+	if a.blockQueueEditNavigation() { return }
 	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil

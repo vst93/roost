@@ -232,3 +232,7 @@ unlisted或回列表不套用此解释。Clear只重置filters/侧栏offset，�
 ### Compact settings
 
 Below 720 available DIPs, show either source navigation or settings content, not a fixed sidebar squeezing a form. Sources is explicit; Back/Escape first returns from navigation to the current form. Preserve the editor ancestry with stable keys and Hidden: layout changes and selecting the current source/category must not clear unsaved fields or trigger discovery/reconnection. Wider settings retain two independent panes. Compact source controls/actions are at least 44 DIPs, source rows 56; kind selection is a native dropdown. Keep the existing grayscale/native look; no animation or decorative redesign. Android rotation rendering remains a separate known limitation, not a passed responsive-layout claim.
+
+### Paused queue editing
+
+Keep queue text editing separate from the conversation composer. The dialog identifies exact source/session and item index, uses a bounded native multiline editor, and exposes one explicit Save to paused queue. Enter is editing, not delivery. Full-queue uncertainty disables editing, including tail items; stale and failed-save messages leave text available. Dirty Cancel/Escape requires explicit discard. Background navigation, notification callbacks and deep links must not destroy the temporary edit; blocked links are not deferred. Do not imply an unsaved edit survives app exit.

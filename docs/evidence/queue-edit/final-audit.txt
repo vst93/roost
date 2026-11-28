@@ -1,0 +1,5 @@
+H: 1668 fixture HTTP calls; zero runtime mutations, zero WS client payloads, zero Search calls. POST ws-ticket is allowed connection setup only.
+J: 836 fixture HTTP calls; zero runtime mutations, zero WS client payloads, zero Search calls. POST ws-ticket is allowed connection setup only.
+PASS exact final H index2 payload including leading spaces/newlines and LAST TYPED; first/last/other-source/unknown queues unchanged.
+PASS removed-source local edit retained; added unpaused local inventory stayed unpaused; all initial drafts/titles/pins/delivery markers preserved. Reading-position fields may change from explicit navigation.
+PASS final-run diff permits only H index2 and explicit read-position effects. No automatic resume or runtime target change.

@@ -16,7 +16,7 @@ import (
 // expects on a desktop, plus roost's own.
 func (a *App) Menu() *mygo.Menu {
 	click := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
-		return func(*mygo.MenuItem, *mygo.Window) { if a.requestPanel == nil && a.shortcutPanel == nil && a.titlePanel == nil { fn() } }
+		return func(*mygo.MenuItem, *mygo.Window) { if a.requestPanel == nil && a.shortcutPanel == nil && a.titlePanel == nil && (a.queueDetail == nil || a.queueDetail.edit == nil) { fn() } }
 	}
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "roost", Submenu: []*mygo.MenuItem{

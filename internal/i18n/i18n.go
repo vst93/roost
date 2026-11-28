@@ -87,6 +87,18 @@ var en = map[string]string{
 	"settings.returnContent": "Back to settings content",
 	"settings.localOverview": "Local services overview",
 
+	"queue.editNavigation": "Save or discard this edit before navigating. The requested navigation was not queued.",
+	"queue.edit": "Edit queued text",
+	"queue.editText": "Queued message text",
+	"queue.editHint": "Save changes only this paused item. It does not resume delivery or replace your conversation draft. Enter adds a line.",
+	"queue.editUnavailable": "Editing requires a paused queue with no in-flight or uncertain delivery. Check the original runtime before resolving uncertainty.",
+	"queue.editChanged": "This queue changed or became unsafe to edit. Your text is kept here for copying; reopen the item to review it again.",
+	"queue.saveEdit": "Save to paused queue",
+	"queue.editSaved": "Saved · queue remains paused",
+	"queue.editDiscardHint": "Discard these unsaved edits? The saved queue will stay unchanged.",
+	"queue.keepEditing": "Keep editing",
+	"queue.discardEdit": "Discard edits",
+
 	"localTitle.title": "Local conversation title",
 	"localTitle.field": "Local display title",
 	"localTitle.hint": "Only changes the title shown in roost for this source/session. Up to 64 characters, one line. Empty uses the runtime title; click Save to apply.",
@@ -747,6 +759,18 @@ var en = map[string]string{
 var zh = map[string]string{
 	"settings.returnContent": "返回设置内容",
 	"settings.localOverview": "本地服务概览",
+
+	"queue.editNavigation": "请先保存或丢弃本次修改再离开；刚才的导航不会自动重放。",
+	"queue.edit": "编辑队列文字",
+	"queue.editText": "队列消息文字",
+	"queue.editHint": "保存只修改此暂停条目，不恢复投递，也不替换会话草稿。Enter 换行。",
+	"queue.editUnavailable": "仅已暂停且无在途或不确定投递的队列可编辑；请先在原运行时核对不确定结果。",
+	"queue.editChanged": "队列已变化或不再适合编辑。输入保留在此，可复制；请重开条目重新核对。",
+	"queue.saveEdit": "保存到暂停队列",
+	"queue.editSaved": "已保存 · 队列仍暂停",
+	"queue.editDiscardHint": "丢弃本次未保存修改？已保存队列保持不变。",
+	"queue.keepEditing": "继续编辑",
+	"queue.discardEdit": "丢弃修改",
 
 	"localTitle.title": "会话本地标题",
 	"localTitle.field": "本地显示标题",

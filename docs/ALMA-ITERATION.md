@@ -765,3 +765,13 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
 - 私有Android15模拟器同签名覆盖安装`.2`，全宽表单、Sources往返、软键盘确认输入保留、kind实际选择、滑动后44-DIP保存/测试及空地址校验观察，截图实际read。
 - `docs/evidence/settings-mobile/`保留失败：横屏树已变但渲染仍旧尺寸，竖回也不能保证恢复；预览建议锁竖屏。冷启动发生过ANR后恢复，未归咎为已证明的唯一外因；不宣称完整手机/IME/后台/真实服务验收。
 - 桌面辅助shell依赖隔离已独立交付`45c4ce2`；未升级mygo/改adapter契约。`.2`仍含未提交queue editor，不等于该批完成。下一批收好暂停队列编辑的最后审计/证据，继续范围内迭代。
+
+## 持续批次 26：暂停队列条目直接编辑
+
+- 无需取回替换会话草稿，在当前会话/全本地队列的详情直接编辑指定项；来源已不可用也可纯本地保存。全队列须paused且无draining/Sending/Wait/Failed/FailErr，tail不能绕过不确定head。
+- store锁内比较完整ordered snapshot与index，精确空白/有效非blank UTF-8，只改目标项，atomic失败保旧内存。app绑定owner/editor，观察改变或unsafe永久stale；取消需discard确认，新editor不继承旧Undo，Enter/Ctrl+Enter不保存/发送。
+- 最终审查补通知回调/外部深链接绕过modal清输入的缺口：直接导航/reconnect前阻止，说明先save/discard，不积压重放；Search深链接也不启动请求。正常polling不暂停。临时编辑不承诺app退出持久化。
+- 3个store+5个app tests、相关回归、edit-only race/build/diff通过，EN/ZH600键。隔离双源宽窄中英窗口覆盖重复index、失败retry、unknown/unpaused禁、removed local、长多行copy/Undo/discard和重启；最终原生三种second-instance link保editor，Save后无迟到跳转。
+- `docs/evidence/queue-edit/`：完整私有RPC零runtime写/WS payload/Search；原draft/title/pin/uncertain markers不变，仅明确编辑项改变，armed unavailable不被暗pause。actual截图read、owned进程清理。未验真实OS通知、真机/完整IME或fullsuite。
+- APK`.2`含较早queue草稿版本，缺最终外部导航保护；另构建`.3`覆盖更新，手机设置布局不再改动，横屏/冷启动限制继续有效。
+- 后续检查本地草稿/队列入口在空列表、筛选排除当前会话及离线状态下的可达性；不改变投递调度或runtime身份。
