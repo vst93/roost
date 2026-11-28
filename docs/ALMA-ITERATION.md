@@ -775,3 +775,12 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
 - `docs/evidence/queue-edit/`：完整私有RPC零runtime写/WS payload/Search；原draft/title/pin/uncertain markers不变，仅明确编辑项改变，armed unavailable不被暗pause。actual截图read、owned进程清理。未验真实OS通知、真机/完整IME或fullsuite。
 - APK`.2`含较早queue草稿版本，缺最终外部导航保护；另构建`.3`覆盖更新，手机设置布局不再改动，横屏/冷启动限制继续有效。
 - 后续检查本地草稿/队列入口在空列表、筛选排除当前会话及离线状态下的可达性；不改变投递调度或runtime身份。
+
+## 持续批次 27：本地草稿/队列筛选上下文与直接清除
+
+- 草稿与队列筛选增加匹配/全库存数和单一Clear；队列heading不再随query缩成局部数。保持whole-queue匹配，消息数明确为匹配队列“内含”，不误称逐条命中/屏上可见数。
+- 每帧一份全量本地投影后纯筛选，当前composer仍权威；stable Hidden summary保query/list身份。Clear只清窗口query，不写入、不换目标、不改sidebar filter/queue调度；detail返回保query。
+- 真正空库存和无匹配分别说明；sealed草稿只说明当前编辑、queue仍unreadable，不给虚假0/0完整库存。
+- 4组新tests、相关回归、inventory-only race/build/diff通过，EN/ZH605键。source-free私有HOME/XDG、空discovery allowlist、EN宽/ZH窄窗口覆盖partial/zero/clear/Undo/detail返回/失败写路径；sealed EN窄窗不误报空。完整local.json语义值不变，owned进程清理。
+- `docs/evidence/local-inventory-filter/`保留诊断纠正、ListState DeepEqual测试错误、猜错All drafts label与resize未settle截图限制；只把实际read的settled图作可见证据。无runtime/Android/IME/fullsuite/大库存性能保证；本批不在已分享`.3`里。
+- 后续继续检查只读库存与运行时不可用状态的恢复路径，优先减少需要先换会话才能查看本地保留内容的步骤，维持身份和投递隔离。

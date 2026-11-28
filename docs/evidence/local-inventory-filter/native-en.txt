@@ -1,0 +1,1 @@
+PASS no connected sources: 3 unavailable local drafts and 3 queues/4 messages visible independently of session inventory. Draft matched/no-match+Undo+detail return; queue partial whole-queue count and other entry retained, no-match narrow and clear; both Clear actions succeed with local.json unwritable and do not change any local-state field.

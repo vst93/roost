@@ -19,7 +19,6 @@ type localQueue struct {
 }
 
 func (a *App) localQueues(query string) []localQueue {
-	query = strings.ToLower(strings.TrimSpace(query))
 	var out []localQueue
 	for k, st := range a.local.All() {
 		if len(st.Queue) == 0 {
@@ -29,10 +28,6 @@ func (a *App) localQueues(query string) []localQueue {
 		if _, ok := a.client.Session(k); ok {
 			q.listed = true
 		}
-		hay := q.title + " " + string(k.Source) + " " + k.ID + " " + a.sourceName(k.Source) + " " + strings.Join(st.Queue, "\n")
-		if query != "" && !strings.Contains(strings.ToLower(hay), query) {
-			continue
-		}
 		out = append(out, q)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -41,6 +36,16 @@ func (a *App) localQueues(query string) []localQueue {
 		}
 		return out[i].key.ID < out[j].key.ID
 	})
+	return a.filterLocalQueues(out, query)
+}
+func (a *App) filterLocalQueues(items []localQueue, query string) []localQueue {
+	query = strings.ToLower(strings.TrimSpace(query))
+	if query == "" { return items }
+	var out []localQueue
+	for _, q := range items {
+		hay := q.title + " " + string(q.key.Source) + " " + q.key.ID + " " + a.sourceName(q.key.Source) + " " + strings.Join(q.state.Queue, "\n")
+		if strings.Contains(strings.ToLower(hay), query) { out = append(out, q) }
+	}
 	return out
 }
 func (a *App) openQueues() {
@@ -127,13 +132,13 @@ func (a *App) queuesView(c *ui.Context) {
 		back.Children(func() {
 			ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(16).Gap(10).
 				Radius(12).Background(a.pal.Elevated).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("queues.title")).Children(func() {
-				items := a.localQueues(p.query)
+				all := a.localQueues("")
 				count := 0
-				for _, q := range items {
+				for _, q := range all {
 					count += len(q.state.Queue)
 				}
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					title := fmt.Sprintf(S("queues.count"), len(items), count)
+					title := fmt.Sprintf(S("queues.count"), len(all), count)
 					if a.local.Err() != nil {
 						title = S("queues.title")
 					}
@@ -151,6 +156,11 @@ func (a *App) queuesView(c *ui.Context) {
 				}
 				ui.TextInput(c.Key("queue-filter"), &p.query).Label(S("queues.filter")).Placeholder(S("queues.filter")).AutoFocus().FillWidth()
 				ui.Text(c, S("queues.hint")).FontSize(11).TextColor(a.pal.Text3)
+				items := a.filterLocalQueues(all, p.query)
+				matched := 0
+				for _, q := range items { matched += len(q.state.Queue) }
+				summary := fmt.Sprintf(S("queues.matches"), len(items), len(all), matched, count)
+				if a.localInventoryFilter(c, &p.query, summary) { items = all }
 				if p.notice != "" {
 					color := a.pal.Text2
 					if p.notice == "queues.saveFailed" || p.notice == "drafts.switchFailed" {
@@ -161,7 +171,9 @@ func (a *App) queuesView(c *ui.Context) {
 				ui.Scroll(c.Key("local-queues")).Grow(1).FillWidth().Children(func() {
 					ui.Column(c).Gap(12).FillWidth().Children(func() {
 						if len(items) == 0 {
-							ui.Text(c, S("queues.empty")).FontSize(12).TextColor(a.pal.Text3)
+							empty := S("queues.empty")
+							if len(all) == 0 { empty = S("queues.none") }
+							ui.Text(c, empty).FontSize(12).TextColor(a.pal.Text3)
 						}
 						for _, q := range items {
 							ui.Column(c.Key(q.key)).Gap(6).Padding(6, 0, 10, 0).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {

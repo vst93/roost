@@ -84,6 +84,12 @@ var messages = map[Lang]map[string]string{
 }
 
 var en = map[string]string{
+	"localInventory.clear": "Clear filter",
+	"drafts.matches": "%d of %d local drafts match",
+	"drafts.none": "No local drafts. Queued messages are separate.",
+	"queues.matches": "%d of %d queues match · containing %d of %d messages",
+	"queues.none": "No local queued messages. Drafts are separate.",
+
 	"settings.returnContent": "Back to settings content",
 	"settings.localOverview": "Local services overview",
 
@@ -757,6 +763,12 @@ var en = map[string]string{
 }
 
 var zh = map[string]string{
+	"localInventory.clear": "清除筛选",
+	"drafts.matches": "匹配 %d / %d 份本地草稿",
+	"drafts.none": "没有本地草稿。排队消息另行保留。",
+	"queues.matches": "匹配 %d / %d 个队列 · 内含 %d / %d 条消息",
+	"queues.none": "没有本地排队消息。草稿另行保留。",
+
 	"settings.returnContent": "返回设置内容",
 	"settings.localOverview": "本地服务概览",
 

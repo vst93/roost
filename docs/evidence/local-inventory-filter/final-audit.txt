@@ -1,0 +1,3 @@
+PASS full local.json semantic equality across EN/ZH/no-match/Clear/failure fixture/restart. 3 drafts, 3 queues/4 messages, exact payloads, uncertainty flags and armed removed-source queue unchanged.
+PASS sealed fixture left invalid; restored original test file only after app exit.
+Runtime sources=[]; e2e discovery allowlist=[]; no runtime endpoint configured or probed. No runtime-write audit claim against an external service is needed for this source-free run.

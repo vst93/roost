@@ -1,0 +1,14 @@
+=== RUN   TestLocalInventoryFilterCountsFromAllLocalState
+--- PASS: TestLocalInventoryFilterCountsFromAllLocalState (0.12s)
+=== RUN   TestLocalInventoryClearDoesNotPersistOrRetarget
+=== RUN   TestLocalInventoryClearDoesNotPersistOrRetarget/false
+=== RUN   TestLocalInventoryClearDoesNotPersistOrRetarget/true
+--- PASS: TestLocalInventoryClearDoesNotPersistOrRetarget (0.19s)
+    --- PASS: TestLocalInventoryClearDoesNotPersistOrRetarget/false (0.10s)
+    --- PASS: TestLocalInventoryClearDoesNotPersistOrRetarget/true (0.09s)
+=== RUN   TestLocalInventoryTypingUndoAndDetailReturn
+--- PASS: TestLocalInventoryTypingUndoAndDetailReturn (0.26s)
+=== RUN   TestLocalInventoryEmptyUnknownAndTranslations
+--- PASS: TestLocalInventoryEmptyUnknownAndTranslations (0.21s)
+PASS
+ok  	github.com/vst93/roost/internal/app	0.785s

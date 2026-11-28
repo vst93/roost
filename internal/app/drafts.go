@@ -44,7 +44,6 @@ func (a *App) localDrafts(query string) []localDraft {
 		st.Draft = a.composer
 		states[a.selected] = st
 	}
-	query = strings.ToLower(strings.TrimSpace(query))
 	var out []localDraft
 	for k, st := range states {
 		if st.Draft == "" {
@@ -53,10 +52,6 @@ func (a *App) localDrafts(query string) []localDraft {
 		d := localDraft{key: k, title: a.titleForKey(k), text: st.Draft, saved: a.local.Err() == nil && st.Draft == a.local.Get(k).Draft}
 		if _, ok := a.client.Session(k); ok {
 			d.listed = true
-		}
-		hay := strings.ToLower(d.title + " " + a.sourceName(k.Source) + " " + string(k.Source) + " " + k.ID + " " + d.text)
-		if query != "" && !strings.Contains(hay, query) {
-			continue
 		}
 		out = append(out, d)
 	}
@@ -68,6 +63,16 @@ func (a *App) localDrafts(query string) []localDraft {
 		}
 		return x.key.ID < y.key.ID
 	})
+	return a.filterLocalDrafts(out, query)
+}
+func (a *App) filterLocalDrafts(items []localDraft, query string) []localDraft {
+	query = strings.ToLower(strings.TrimSpace(query))
+	if query == "" { return items }
+	var out []localDraft
+	for _, d := range items {
+		hay := strings.ToLower(d.title + " " + a.sourceName(d.key.Source) + " " + string(d.key.Source) + " " + d.key.ID + " " + d.text)
+		if strings.Contains(hay, query) { out = append(out, d) }
+	}
 	return out
 }
 func (a *App) openDrafts() {
@@ -167,10 +172,11 @@ func (a *App) draftsView(c *ui.Context) {
 		back.Children(func() {
 			ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(16).Gap(10).
 				Radius(12).Background(a.pal.Elevated).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("drafts.title")).Children(func() {
+				all := a.localDrafts("")
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					title := S("drafts.title")
 					if d.detail == nil {
-						title = fmt.Sprintf(S("drafts.count"), len(a.localDrafts("")))
+						title = fmt.Sprintf(S("drafts.count"), len(all))
 						if a.local.Err() != nil {
 							title = S("drafts.currentOnly")
 						}
@@ -198,11 +204,15 @@ func (a *App) draftsView(c *ui.Context) {
 				}
 				ui.TextInput(c.Key("draft-filter"), &d.query).Label(S("drafts.filter")).Placeholder(S("drafts.filter")).AutoFocus().FillWidth()
 				ui.Text(c, S("drafts.hint")).FontSize(11).TextColor(a.pal.Text3)
-				items := a.localDrafts(d.query)
+				items := a.filterLocalDrafts(all, d.query)
+				summary := fmt.Sprintf(S("drafts.matches"), len(items), len(all))
+				if a.local.Err() != nil { summary = "" } // header already explains current-memory-only scope
+				if a.localInventoryFilter(c, &d.query, summary) { items = all }
 				ui.Scroll(c.Key("draft-list")).Grow(1).FillWidth().Children(func() {
 					ui.Column(c).Gap(8).FillWidth().Children(func() {
 						if len(items) == 0 {
 							empty := S("drafts.empty")
+							if len(all) == 0 { empty = S("drafts.none") }
 							if a.local.Err() != nil {
 								empty = S("drafts.noMemory")
 							}

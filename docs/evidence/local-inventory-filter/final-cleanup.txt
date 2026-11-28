@@ -1,0 +1,4 @@
+identity-checked private app processes stopped [3686821, 3686827, 3686829, 3686865, 3686876, 3686882, 3686890, 3686894, 3686913, 3686919, 3686925, 3686936, 3686996]
+Xvfb cmdline/display checked; stopped 3675293.
+identity-checked private app processes stopped [3691271, 3691273, 3691274, 3691305, 3691310, 3691316, 3691322, 3691325, 3691335, 3691341, 3691347, 3691358, 3691386, 3691387, 3691389, 3691403]
+Final polish Xvfb 3691270 identity checked and stopped. Original fixture state restored only after app stopped.

@@ -1,0 +1,1 @@
+PASS Chinese narrow matched/no-match/clear for both inventories. All 3 local drafts, 3 queues and 4 messages retained across app restart; exact original local.json semantic contents unchanged, no configured runtime source.

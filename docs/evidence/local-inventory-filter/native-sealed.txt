@@ -1,0 +1,1 @@
+PASS sealed local.json remains byte-for-byte invalid, no invented complete 0/0 count or empty inventory. Draft filter can clear current-memory search; queue inventory stays unavailable with recovery entry.

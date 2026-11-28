@@ -236,3 +236,7 @@ Below 720 available DIPs, show either source navigation or settings content, not
 ### Paused queue editing
 
 Keep queue text editing separate from the conversation composer. The dialog identifies exact source/session and item index, uses a bounded native multiline editor, and exposes one explicit Save to paused queue. Enter is editing, not delivery. Full-queue uncertainty disables editing, including tail items; stale and failed-save messages leave text available. Dirty Cancel/Escape requires explicit discard. Background navigation, notification callbacks and deep links must not destroy the temporary edit; blocked links are not deferred. Do not imply an unsaved edit survives app exit.
+
+### Local inventory queries
+
+Local draft/queue headings retain full inventory context while queries narrow the content. A nonempty query exposes one Clear and matched/total status with stable query/list identity. Queue matches are conversation-level; count messages contained in matching queues, not “individual message hits.” Distinguish genuinely empty, no matches and unreadable local storage. Clear is window-only, not a local-data deletion or delivery action.
