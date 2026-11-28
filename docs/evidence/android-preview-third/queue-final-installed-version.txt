@@ -1,0 +1,4 @@
+    versionCode=2026112803 minSdk=26 targetSdk=36
+    versionName=0.3.0-preview.20261128.3
+    lastUpdateTime=2026-11-28 17:54:35
+      firstInstallTime=2026-11-28 12:26:59

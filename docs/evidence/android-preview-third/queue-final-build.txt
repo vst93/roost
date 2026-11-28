@@ -1,0 +1,12 @@
+
+  MyGo!!!!! v0.10.0  build
+
+  ○ Building for Android
+  ✓ Built for Android  2m 45s
+  ▲ Signed with the debug key: set android.keystore for Google Play
+
+  ✓ Built roost 0.3.0-preview.20261128.3 in 2m 45s
+
+    ../artifacts/android/
+      roost-0.3.0-preview.20261128.3.aab    19.9 MB
+      roost-0.3.0-preview.20261128.3.apk    47.4 MB

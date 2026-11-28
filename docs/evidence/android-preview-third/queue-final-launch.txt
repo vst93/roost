@@ -1,0 +1,7 @@
+Starting: Intent { cmp=dev.roost.client/dev.mygo.MyGoActivity }
+Status: ok
+LaunchState: COLD
+Activity: dev.roost.client/dev.mygo.MyGoActivity
+TotalTime: 5582
+WaitTime: 5634
+Complete
