@@ -518,6 +518,7 @@ func (a *App) replaceConnections() {
 	a.queueConfirm = false
 	a.closePalette()
 	// Answers and especially secret fields belong to this connection only.
+	a.answerForms = nil
 	a.answers = nil
 	a.askHolders = nil
 	a.askDrafts = map[string]string{}

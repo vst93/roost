@@ -10,6 +10,7 @@ package client
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -261,7 +262,20 @@ func (c *Client) mergeLocked(src core.SourceID, sessions []core.Session) {
 func (c *Client) apply(n core.Notice) { c.applyNotice(n, true) }
 
 func (c *Client) applyNotice(n core.Notice, pushed bool) {
+	c.applyNoticeIf(n, pushed, nil)
+}
+
+// An application-side successful answer may only retire the exact request it
+// answered. Compare and fold under one lock; a newer same-ID request survives.
+func (c *Client) applyNoticeIf(n core.Notice, pushed bool, answered *core.Ask) bool {
 	c.mu.Lock()
+	if answered != nil {
+		current, ok := c.asks[answered.Key()]
+		if c.closed || !ok || !reflect.DeepEqual(current, *answered) {
+			c.mu.Unlock()
+			return false
+		}
+	}
 	conn := c.conns[n.Source]
 	cacheStatus := pushed && conn != nil && conn.Caps.Has(core.CapWatch)
 	if !pushed {
@@ -342,6 +356,7 @@ func (c *Client) applyNotice(n core.Notice, pushed bool) {
 	}
 	c.mu.Unlock()
 	c.notify(n)
+	return true
 }
 
 func (c *Client) pendingForLocked(src core.SourceID, session string) int {

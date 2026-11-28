@@ -113,6 +113,7 @@ type App struct {
 	// askHolders are the strings the text fields edit, copied back into
 	// askDrafts after each frame.
 	askHolders    map[string]*string
+	answerForms   map[core.AskKey]*answerForm
 	answers       map[core.AskKey]*answerState
 	queueExpanded bool
 	queueConfirm  bool
@@ -421,9 +422,7 @@ func (a *App) onNotice(n core.Notice) {
 }
 
 func (a *App) applyNotice(n core.Notice) {
-	if n.AskDone != "" {
-		a.clearAsk(core.AskKey{Source: n.Source, ID: n.AskDone})
-	}
+	a.observeAnswerForms(n)
 	if a.autoSelect && !a.hasSel {
 		a.selectFirst()
 	}

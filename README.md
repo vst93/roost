@@ -55,7 +55,7 @@ Alma's organisation with Codex's restraint:
 - **Tool calls are one line.** Monospace, muted, folded; opened they become a code block with a
   copy button.
 - **Review pending requests across sources.** Use the sidebar request count, View menu or F1 guide. Inspect received requests locally, then open the exact original conversation at that request to answer. No approval buttons or typed answers appear in the overview; offline requests are retained, not assumed current.
-- **Answers stay with the question.** Submitting disables repeated clicks; failures keep the answer for retry. Queued messages can be inspected and taken back without replacing an existing draft.
+- **Answers stay with the question.** A changed request preserves the previous input read-only; explicit confirmation opens a fresh empty form. Submitting disables repeated clicks; unconfirmed results keep input and ask you to check the runtime before retrying. Queued messages can be inspected and taken back without replacing an existing draft.
 - **Small metadata.** Model, directory, time and tokens stay at 11px and never compete with the
   reply.
 - **Dark by default**, near-black greys, one accent (white), and status colors that only ever
@@ -255,3 +255,6 @@ MIT
 待回答请求总览：侧栏请求数、View 菜单或 F1 入口可按来源/会话/内容筛选已收到的请求。
 先查看，再显式打开原会话并定位该请求，另行回答；总览不审批、不展示已输入回答，也不代表所有来源的完整请求列表。
 草稿保存失败不切换目标，离线保留请求会明确说明。
+
+请求内容变化时，旧回答和旧问题一起保留为只读；明确确认丢弃后才打开空白的新表单，旧答案不会自动套到新问题。
+未确认的回答先核对运行时再重试；本地版本校验不保证服务端在检查后不再变化。

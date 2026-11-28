@@ -1,0 +1,1 @@
+PASS exactly one deliberate generated J/shared clarify response, exact branch field/value; J request retired locally; H same-ID current request retained; no H response, no secret response, no retry/fallback. Fixture records socket write, not real runtime execution or exactly-once delivery.

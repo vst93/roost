@@ -673,3 +673,22 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
 - 真实截图read，`docs/evidence/request-reveal/`含脚本同名按钮/未ready和错fixture query纠正。
   最终零runtime mutation/WS response/provider Search，三draft/title/pin/unknown queue不变，进程清理。
   无adapter/core/transport变更；不是request lease/迟到重定位/auto-answer，未验真实服务、多平台/IME/full-suite或大列表。
+
+## 持续批次 21：回答表单版本绑定与迟到结果保护
+
+- 发现原answer只核source/request ID，同ID内容替换可把旧holder带给新问题，旧成功callback也会无条件AskDone。
+  新answerForm深拷贝完整Ask；观察变化后永久stale（含timestamp/session/kind/choices），保旧prompt+旧input只读，
+  choice/Answer禁用，秘密保持mask。旧普通input可原生选择复制，不自动导出；Cancel保留。
+- 明确Review→确认丢弃旧输入后，按最新exact snapshot新建空表单及editor identity/undo，停止当前帧继续构造旧holder；
+  显式Review一帧定位新标题、不focus/submit。原summary/overview不展示回答，Open不暗自丢旧input。
+- app再核selected/modal/focus/stale，client AnswerCurrent在既有adapter入口前核snapshot/closed/context/连接/cap。
+  CompleteAnswer锁内比较后复用原notice路径，仅清仍匹配请求；旧form/client/result不清新输入，排队的旧AskDone遇现存同ID
+  保留并保守stale。已有在途不能撤销，busy时不能换表单。错误改安全未确认说明，先核runtime再决定重试。
+- 3 client+5 app新tests及相关回归、answer-only client/app race/build/diff通过；并发替换/完成100轮、迟到success/error、
+  same-text回归、queued notice、modal/secret/source/session/confirmation/readonly/空holder均覆盖。EN/ZH575键。
+- 原生EN宽窗、ZH520×460：同ID H/J不同回答、变化只读+精确copy、旧输入稳定widget ID、Cancel、确认新ID/空值/Undo不复活、
+  hidden update、mask/restart/cancel重发/长prompt滚动。局部修正Review紧凑、新标题从头可读；关键截图read。
+- 仅一次明确私有fixture J/shared clarify回答，exact branch值，单条WS result后J消失/H保留；无H/秘密回答、额外写RPC或重试。
+  三draft/title/pin/unknown queue原字段保留，answers/forms不落盘，零Search，进程清理。`docs/evidence/answer-forms/`。
+- 仅保护已观察的local snapshot，不能保证检查后runtime不变或提供wire原子身份；未改core/adapter/transport，未验真实服务、
+  多平台/IME/full-suite。timestamp改变保守要求重看；真实cancel/reconnect/exit仍清内存回答，非安全擦除或持久回答备份。

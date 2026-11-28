@@ -1,0 +1,1 @@
+PASS current RUN-owned app, automation/dbus helpers, H/J fixtures and Xvfb :130 stopped; cmdline/private HOME/XDG identity checked; no remaining owned processes or blind historical-PID kills.

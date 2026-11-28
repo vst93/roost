@@ -211,3 +211,14 @@ slow; it should reveal immediately, once, without answer focus. Manually scroll
 away before history completes and before changing that request; neither update
 should replay the reveal. Use exact card subtree for duplicate Answer labels, and
 verify actual clipping via screenshot/wheel rather than `offscreen` flags alone.
+
+Answer version binding: `docs/evidence/answer-forms/`; new `^TestAnswer` tests in
+`internal/client` and `internal/app`, also with focused `-race`. Append same-ID
+requests with revised prompt/session/choices; old inputs must stay readonly with
+old prompts, not silently migrate. Confirm replacement should create empty input
+and separate native undo identity; Cancel retains it. Only generated non-credentials
+in password fields; never record their value. Native write audit allows one explicit
+J/shared clarify response in this batch, unlike prior read-only batches. Delayed
+completion/concurrent replacement are deterministic test fixtures, not claimed
+native remote delivery coverage. Startup selection depends on arrival order; wait
+for actual editor then navigate explicitly, not a particular default draft/sidebar.

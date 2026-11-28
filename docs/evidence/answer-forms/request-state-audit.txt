@@ -1,0 +1,48 @@
+{
+  "counts": {
+    "H": {
+      "GET /api/sessions": 139,
+      "POST /api/auth/ws-ticket": 5,
+      "GET /api/ws": 5,
+      "GET /api/sessions/h-one/messages": 51,
+      "GET /api/sessions/h-two/messages": 54
+    },
+    "J": {
+      "GET /api/sessions": 139,
+      "POST /api/auth/ws-ticket": 5,
+      "GET /api/sessions/h-two/messages": 7,
+      "GET /api/ws": 5,
+      "GET /api/sessions/h-one/messages": 44,
+      "WS ": 1
+    }
+  },
+  "clientWSAnswers": [
+    {
+      "source": "J",
+      "body": {
+        "id": "shared",
+        "jsonrpc": "2.0",
+        "result": {
+          "answers": {
+            "branch": "ISOLATED EXPLICIT J ANSWER"
+          }
+        }
+      }
+    }
+  ],
+  "otherRuntimeWrites": 0,
+  "secretResponses": 0,
+  "providerSearch": 0,
+  "preservedOriginalFields": [
+    "title",
+    "draft",
+    "queue",
+    "queuePaused",
+    "queueSending",
+    "queueWait",
+    "pinned"
+  ],
+  "preservedSessions": 3,
+  "answersAndFormsPersisted": false,
+  "auditAfterCleanup": true
+}
