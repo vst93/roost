@@ -1,0 +1,32 @@
+{
+  "counts": {
+    "H": {
+      "GET /api/sessions": 90,
+      "POST /api/auth/ws-ticket": 2,
+      "GET /api/sessions/h-two/messages": 9,
+      "GET /api/ws": 2,
+      "GET /api/sessions/h-one/messages": 53
+    },
+    "J": {
+      "GET /api/sessions": 90,
+      "POST /api/auth/ws-ticket": 2,
+      "GET /api/ws": 2,
+      "GET /api/sessions/h-one/messages": 1
+    }
+  },
+  "runtimeWrites": 0,
+  "clientWSResponses": 0,
+  "providerSearch": 0,
+  "preservedOriginalFields": [
+    "title",
+    "draft",
+    "queue",
+    "queuePaused",
+    "queueSending",
+    "queueWait",
+    "pinned"
+  ],
+  "preservedSessions": 3,
+  "pinFiltersPersisted": false,
+  "normalization": "Seeded J draft empty string is normally omitted by existing omitempty; compare decoded zero values. No nonempty draft changed."
+}

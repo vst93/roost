@@ -1,0 +1,56 @@
+=== RUN   TestComposerSubmitChords
+--- PASS: TestComposerSubmitChords (0.00s)
+=== RUN   TestComposerFailedSaveKeepsTargetAndDraft
+--- PASS: TestComposerFailedSaveKeepsTargetAndDraft (0.00s)
+=== RUN   TestComposerQueuesExactTextAndProtectsDraft
+--- PASS: TestComposerQueuesExactTextAndProtectsDraft (0.00s)
+=== RUN   TestComposerReadOnlyHasNoSendAction
+--- PASS: TestComposerReadOnlyHasNoSendAction (0.07s)
+=== RUN   TestLocalTitleDisplayFilterAndOriginalRuntime
+--- PASS: TestLocalTitleDisplayFilterAndOriginalRuntime (0.00s)
+=== RUN   TestLocalTitleFailedSaveStaleAndNoSubmission
+--- PASS: TestLocalTitleFailedSaveStaleAndNoSubmission (0.00s)
+=== RUN   TestLocalTitleLocalMissingTargetAndModalKeys
+--- PASS: TestLocalTitleLocalMissingTargetAndModalKeys (0.05s)
+=== RUN   TestConversationTrailBranchIdentityAndLimit
+--- PASS: TestConversationTrailBranchIdentityAndLimit (0.00s)
+=== RUN   TestConversationNavigationDraftFailureAndNoSend
+--- PASS: TestConversationNavigationDraftFailureAndNoSend (0.00s)
+=== RUN   TestConversationNavigationUnavailableModalAndLateIntent
+--- PASS: TestConversationNavigationUnavailableModalAndLateIntent (0.00s)
+=== RUN   TestPinnedFilterCompositionAndNoSelectionMutation
+--- PASS: TestPinnedFilterCompositionAndNoSelectionMutation (0.00s)
+=== RUN   TestPinnedFilterKeyboardShortWindowAndNextNeeds
+--- PASS: TestPinnedFilterKeyboardShortWindowAndNextNeeds (0.05s)
+=== RUN   TestPinnedFilterTracksOnlySuccessfulPinSaves
+--- PASS: TestPinnedFilterTracksOnlySuccessfulPinSaves (0.00s)
+=== RUN   TestRequestsInventoryIsolationCopiesAndNoAnswerData
+--- PASS: TestRequestsInventoryIsolationCopiesAndNoAnswerData (0.04s)
+=== RUN   TestRequestsStaleEndedChangedAndClosedOwners
+--- PASS: TestRequestsStaleEndedChangedAndClosedOwners (0.00s)
+=== RUN   TestRequestsOpenDraftFailureExactTargetAndReadingLayout
+--- PASS: TestRequestsOpenDraftFailureExactTargetAndReadingLayout (0.00s)
+=== RUN   TestRequestsModalKeysAndReadOnlyActions
+--- PASS: TestRequestsModalKeysAndReadOnlyActions (0.05s)
+=== RUN   TestRequestsKindsAndTranslations
+--- PASS: TestRequestsKindsAndTranslations (0.00s)
+=== RUN   TestRequestsPreserveQueueReadingAndAnswerHolders
+--- PASS: TestRequestsPreserveQueueReadingAndAnswerHolders (0.00s)
+=== RUN   TestGroupFilterCompositionPriorityAndSelection
+--- PASS: TestGroupFilterCompositionPriorityAndSelection (0.00s)
+=== RUN   TestGroupMatchesMultiMembershipAndUngrouped
+--- PASS: TestGroupMatchesMultiMembershipAndUngrouped (0.00s)
+=== RUN   TestSidebarPutsNeedsYouFirst
+--- PASS: TestSidebarPutsNeedsYouFirst (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/app	0.307s
+=== RUN   TestLocalTitlesDoNotChangeIdentityPriorityOrActivity
+--- PASS: TestLocalTitlesDoNotChangeIdentityPriorityOrActivity (0.00s)
+=== RUN   TestSidebarPutsNeedsYouFirst
+--- PASS: TestSidebarPutsNeedsYouFirst (0.00s)
+=== RUN   TestSidebarSkipsEmptyGroups
+--- PASS: TestSidebarSkipsEmptyGroups (0.00s)
+=== RUN   TestComposerHintFollowsCapabilities
+--- PASS: TestComposerHintFollowsCapabilities (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/view	0.004s

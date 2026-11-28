@@ -1,0 +1,1 @@
+PASS current RUN-owned app/helpers/H/J/Xvfb :133 stopped after cmdline/private HOME/XDG identity check; no owned processes remain.

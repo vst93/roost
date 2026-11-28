@@ -55,6 +55,7 @@ Alma's organisation with Codex's restraint:
 - **Tool calls are one line.** Monospace, muted, folded; opened they become a code block with a
   copy button.
 - **Review pending requests across sources.** Use the sidebar request count, View menu or F1 guide. Inspect received requests locally, then open the exact original conversation at that request to answer. No approval buttons or typed answers appear in the overview; offline requests are retained, not assumed current. In a conversation with several requests, use **Jump to request** above the reply area to locate one directly without answering.
+- **Focus on pinned conversations.** Combine Pinned only with source, local group, status, text and Has draft filters. The current conversation stays open; Next needs attention still reaches unpinned requests. Pins persist, filter choices do not.
 - **Write multiline clarification answers.** Enter or Shift+Enter adds a line in a free-text question; Answer or Ctrl/Cmd+Enter submits once every question is filled. Indentation and blank lines are preserved. These inputs stay in memory, not saved drafts.
 - **Answers stay with the question.** A changed request preserves the previous input read-only; explicit confirmation opens a fresh empty form. Submitting disables repeated clicks; unconfirmed results keep input and ask you to check the runtime before retrying. Queued messages can be inspected and taken back without replacing an existing draft.
 - **Small metadata.** Model, directory, time and tokens stay at 11px and never compete with the
@@ -164,8 +165,10 @@ go build -o roost ./cmd/roost && ./roost
 | `Enter` / `Shift+Enter` | 发送 / 换行 |
 
 既有路径有 `internal/app/k_test.go`；最近迭代使用隔离 fixture 与原生窗口观察，不代表全套旧测试或真实运行时兼容验收。
-侧栏可组合来源、标题/项目/agent、状态与“有草稿”筛选，分组支持折叠；右键可标记已读或置顶。
+侧栏可组合来源、标题/项目/agent、状态、“有草稿”与“只看置顶”筛选，分组支持折叠；右键可标记已读或置顶。
 置顶按来源/会话独立保留，重启后仍在原分组内优先，不越过待处理事项。
+筛选只影响列表，不切换当前会话；“下一待处理”仍可跨筛选到达。短窗“更多筛选”显示附加条件数，
+收起后条件仍生效；“清除筛选”会清掉置顶筛选，不取消任何置顶。筛选开关本身不持久化。
 全局搜索区分会话信息与多条正文命中，按来源/会话/消息标识定位；选中后保留查询。
 没有消息标识的结果按会话聚合并明确标注，在当前历史中实际查找，未找到则说明原因。
 审批/澄清提交中防重复点击，失败保留输入；队列可展开查看并取回编辑，不覆盖已有草稿。

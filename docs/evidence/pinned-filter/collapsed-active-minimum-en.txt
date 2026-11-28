@@ -1,0 +1,26 @@
+@e309 [text] "roost" bounds=12,59,36x18 id=15372440042817115906
+@e310 [button] "Shortcuts and navigation" keyshortcuts="F1" actions=press,focus bounds=399,52,30x32 id=15111615269733171010
+@e311 [button] "Previous conversation" actions=press,focus bounds=429,52,30x32 id=5585799907013219171
+@e312 [button] "Next visited conversation" disabled bounds=461,52,30x32 id=15071366856869603534
+@e313 [text] "1" bounds=497,60.5,5x15 id=7460584382303767595
+@e268 [button] "Search" actions=press,focus bounds=12,96,383x32 id=16074429218683534157
+@e269 [button] "Local drafts" actions=press,focus bounds=401,96,69x32 id=7203145708642031183
+@e314 [button] "New session" actions=press,focus bounds=476,96,32x32 id=12302374968474198452
+@e315 [popUpButton] "Filter by source" actions=press,focus bounds=12,136,496x26 id=5756009160033177816
+@e316 [popUpButton] "Filter local groups" actions=press,focus bounds=12,170,421x26 id=11209623687308547704
+@e317 [button] "Manage local groups" actions=press,focus bounds=439,169,69x28 id=2509043215329083087
+@e318 [button] "Show or hide additional filters" actions=press,focus bounds=12,204,496x28 id=5507838104839599554
+@e319 [button] "Pending requests" actions=press,focus bounds=12,241,460x28 id=14679606659101217648
+@e320 [button] "Next session needing attention" actions=press,focus bounds=478,239,30x32 id=1924250327107820965
+@e321 [list] key=session-sidebar item=0/4 bounds=0,279,520x122 id=7376541534765409622
+  @e322 [listItem] "Needs you" key="0" item=1/4 actions=scrollIntoView bounds=0,279,520x30 id=14384517753330542130
+    @e323 [button] "Needs you" actions=press,focus,scrollIntoView bounds=0,279,520x30 id=4657885113260931606
+  @e324 [listItem] "TitleOnly notebook · Same name · H / h-two" key="{H h-two}" item=2/4 actions=scrollIntoView bounds=0,309,520x98 id=4592744867263635336
+    @e325 [button] "TitleOnly notebook · Same name · H / h-two" actions=press,focus,scrollIntoView bounds=8,312,504x92 id=7796060480022613818
+  @e326 [listItem] "Recent" key="2" offscreen item=3/4 actions=scrollIntoView bounds=0,407,520x30 id=972808165453462345
+    @e327 [button] "Recent" offscreen actions=press,focus,scrollIntoView bounds=0,407,520x30 id=16522367575628462312
+  @e328 [listItem] "J research · Same name · J / h-one" key="{J h-one}" offscreen item=4/4 actions=scrollIntoView bounds=0,437,520x98 id=5598917254636240016
+    @e329 [button] "J research · Same name · J / h-one" offscreen actions=press,focus,scrollIntoView bounds=8,440,504x92 id=2504600547133415311
+@e330 [button] "⚙  Settings" actions=press,focus bounds=10,419.5,385x29 id=13517066651164684420
+@e331 [button] "All local bookmarks" actions=press,focus bounds=401,418,30x32 id=10920982824450589979
+@e332 [button] "Local queues" actions=press,focus bounds=437,419.5,73x29 id=15731443463536944255

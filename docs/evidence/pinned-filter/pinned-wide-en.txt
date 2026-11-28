@@ -1,0 +1,84 @@
+@e1 [text] "roost" bounds=12,59,36x18 id=13958994436628036897
+@e2 [button] "Shortcuts and navigation" keyshortcuts="F1" actions=press,focus bounds=229,52,30x32 id=9046449130454288692
+@e3 [text] "1" bounds=265,60.5,5x15 id=9783810783299461781
+@e4 [button] "Search" actions=press,focus bounds=12,96,151x32 id=6888546467351174102
+@e5 [button] "Local drafts" actions=press,focus bounds=169,96,69x32 id=4777702166235732204
+@e6 [button] "New session" actions=press,focus bounds=244,96,32x32 id=4193167741792824647
+@e7 [popUpButton] "Filter by source" actions=press,focus bounds=12,136,264x26 id=5667749917509097648
+@e8 [popUpButton] "Filter local groups" actions=press,focus bounds=12,170,189x26 id=9124600512090972982
+@e9 [button] "Manage local groups" actions=press,focus bounds=207,169,69x28 id=1708461274735751743
+@e10 [textField] "Filter sessions" placeholder="Title, project or agent…" focused selection=0,0 actions=focus,setValue bounds=12,204,264x29 id=17994409540379818334
+@e11 [radioGroup] bounds=12,240,264x28 id=8478353735509990566
+  @e12 [radio] "All" checked segment actions=press,focus bounds=15,243,37x22 id=15281575316360134813
+  @e13 [radio] "Needs you" segment actions=press,focus bounds=54,243,77x22 id=7885201585255940040
+  @e14 [radio] "Working" segment actions=press,focus bounds=133,243,65x22 id=126049545527718331
+  @e15 [radio] "Unread" segment actions=press,focus bounds=200,243,60x22 id=17158477647823160091
+@e16 [checkBox] "Has draft" key=filter-drafts actions=press,focus bounds=12,275,72x16 id=15092627450483282704
+@e17 [checkBox] "Pinned only" key=filter-pinned checked actions=press,focus bounds=96,275,84x16 id=13677472108547751923
+@e18 [button] "Pending requests" actions=press,focus bounds=12,300,228x28 id=10282528851419963586
+@e19 [button] "Next session needing attention" actions=press,focus bounds=246,298,30x32 id=10491579555842444587
+@e20 [list] key=session-sidebar item=0/4 bounds=0,338,288x423 id=13590981994408415787
+  @e158 [listItem] "Needs you" key="0" item=1/4 actions=scrollIntoView bounds=0,338,288x30 id=1088423715023064370
+    @e159 [button] "Needs you" actions=press,focus,scrollIntoView bounds=0,338,288x30 id=6767683392920392514
+  @e162 [listItem] "TitleOnly notebook · Same name · H / h-two" key="{H h-two}" item=2/4 actions=scrollIntoView bounds=0,368,288x98 id=11987841331525117021
+    @e163 [button] "TitleOnly notebook · Same name · H / h-two" actions=press,focus,scrollIntoView bounds=8,371,272x92 id=17550286020941030287
+  @e164 [listItem] "Recent" key="2" item=3/4 actions=scrollIntoView bounds=0,466,288x30 id=5490879637955475008
+    @e165 [button] "Recent" actions=press,focus,scrollIntoView bounds=0,466,288x30 id=3960651704815999507
+  @e166 [listItem] "J research · Same name · J / h-one" key="{J h-one}" item=4/4 actions=scrollIntoView bounds=0,496,288x98 id=18065632945906437947
+    @e167 [button] "J research · Same name · J / h-one" actions=press,focus,scrollIntoView bounds=8,499,272x92 id=16047687361861556
+@e33 [button] "⚙  Settings" actions=press,focus bounds=10,779.5,153x29 id=8934895114018441753
+@e34 [button] "All local bookmarks" actions=press,focus bounds=169,778,30x32 id=7555871895825466008
+@e35 [button] "Local queues" actions=press,focus bounds=205,779.5,73x29 id=2008954194403304531
+@e36 [button] "Previous conversation" actions=press,focus bounds=307,9.5,30x32 id=1835646963315841562
+@e37 [button] "Next visited conversation" disabled bounds=339,9.5,30x32 id=546477939012206213
+@e38 [text] "H research" bounds=379,7,622x19 id=17188282493863414954
+@e92 [text] "needs you" bounds=396,29,51x14 id=12042570705137464869
+@e93 [text] "H · Same name · Local title" bounds=462,29,137x14 id=8473994105834646461
+@e40 [button] "Search" actions=press,focus bounds=1012,9.5,34x32 id=12230975561188093797
+@e41 [button] "New session" actions=press,focus bounds=1047,9.5,34x32 id=5217721808431952558
+@e42 [button] "Original terminal snapshot" actions=press,focus bounds=1082,9.5,34x32 id=4005955632755724146
+@e43 [button] "Local reading bookmarks" actions=press,focus bounds=1117,9.5,34x32 id=15895938677079570309
+@e44 [button] "Manage local groups" actions=press,focus bounds=1152,9.5,34x32 id=8584326338444061077
+@e45 [button] "Refresh" actions=press,focus bounds=1187,9.5,34x32 id=16746241470136777612
+@e46 [list] key=transcript item=0/18 bounds=289,52,951x448 id=14441703161680345927
+  @e47 [listItem] "08:13 Bookmark message 12 Message 12: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="12" offscreen item=12/18 actions=scrollIntoView bounds=307,-226.8599853515625,915x100.97999572753906 id=16955329912533014300
+    @e48 [text] "08:13" offscreen actions=scrollIntoView bounds=404.5,-197.8599853515625,26x14 id=2256382728913592912
+    @e49 [button] "Bookmark message 12" offscreen actions=press,focus,scrollIntoView bounds=1094.5,-202.8599853515625,30x24 id=16623219849682299331
+    @e50 [text] "Message 12: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=404.5,-172.8599853515625,720x46.97999954223633 id=3611369919650973891
+  @e51 [listItem] "08:23 Bookmark message 13 Message 13: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="13" offscreen item=13/18 actions=scrollIntoView bounds=307,-125.87997436523438,915x100.97999572753906 id=16324504067341020249
+    @e52 [text] "08:23" offscreen actions=scrollIntoView bounds=404.5,-96.87997436523438,28x14 id=4049324125671800600
+    @e53 [button] "Bookmark message 13" offscreen actions=press,focus,scrollIntoView bounds=1094.5,-101.87997436523438,30x24 id=14014351206597201081
+    @e54 [text] "Message 13: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=404.5,-71.87997436523438,720x46.97999954223633 id=11375766323692857642
+  @e55 [listItem] "08:33 Bookmark message 14 Message 14: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="14" item=14/18 actions=scrollIntoView bounds=307,-24.899978637695312,915x100.97999572753906 id=9278339381789874544
+    @e56 [text] "08:33" offscreen actions=scrollIntoView bounds=404.5,4.1000213623046875,28x14 id=10894076038635450403
+    @e57 [button] "Bookmark message 14" offscreen actions=press,focus,scrollIntoView bounds=1094.5,-0.8999786376953125,30x24 id=3931812507695499054
+    @e58 [text] "Message 14: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." actions=scrollIntoView bounds=404.5,29.100021362304688,720x46.97999954223633 id=617408584435605045
+  @e59 [listItem] "08:43 Bookmark message 15 Message 15: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="15" item=15/18 actions=scrollIntoView bounds=307,76.08001708984375,915x100.97999572753906 id=8779805658445150603
+    @e60 [text] "08:43" actions=scrollIntoView bounds=404.5,105.08001708984375,29x14 id=6203064406698097343
+    @e61 [button] "Bookmark message 15" actions=press,focus,scrollIntoView bounds=1094.5,100.08001708984375,30x24 id=5206033199538444505
+    @e62 [text] "Message 15: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." actions=scrollIntoView bounds=404.5,130.08001708984375,720x46.97999954223633 id=6704683815546636518
+  @e63 [listItem] "08:53 Bookmark message 16 Message 16: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="16" item=16/18 actions=scrollIntoView bounds=307,177.0600128173828,915x100.97999572753906 id=6150151399325003639
+    @e64 [text] "08:53" actions=scrollIntoView bounds=404.5,206.0600128173828,28x14 id=15749149763861263933
+    @e65 [button] "Bookmark message 16" actions=press,focus,scrollIntoView bounds=1094.5,201.0600128173828,30x24 id=13084852952471897036
+    @e66 [text] "Message 16: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." actions=scrollIntoView bounds=404.5,231.0600128173828,720x46.97999954223633 id=13464351212164135846
+  @e67 [listItem] "09:03 Bookmark message 17 Message 17: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="17" item=17/18 actions=scrollIntoView bounds=307,278.0400085449219,915x100.97999572753906 id=15403181212138343113
+    @e68 [text] "09:03" actions=scrollIntoView bounds=404.5,307.0400085449219,30x14 id=13826860856168429004
+    @e69 [button] "Bookmark message 17" actions=press,focus,scrollIntoView bounds=1094.5,302.0400085449219,30x24 id=11123086064565228935
+    @e70 [text] "Message 17: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." actions=scrollIntoView bounds=404.5,332.0400085449219,720x46.97999954223633 id=18227658164104500671
+  @e71 [listItem] "09:13 Bookmark message 18 Message 18: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="18" item=18/18 actions=scrollIntoView bounds=307,379.02001953125,915x100.97999572753906 id=3298348600537023345
+    @e72 [text] "09:13" actions=scrollIntoView bounds=404.5,408.02001953125,27x14 id=3297961739369868398
+    @e73 [button] "Bookmark message 18" actions=press,focus,scrollIntoView bounds=1094.5,403.02001953125,30x24 id=14006372860338767555
+    @e74 [text] "Message 18: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." actions=scrollIntoView bounds=404.5,433.02001953125,720x46.97999954223633 id=3827856332360793412
+@e75 [scroll] key=composer-pending bounds=307,510,915x149 id=9590068570434698295
+  @e139 [text] "Unpinned request stays reachable" actions=scrollIntoView bounds=322,523,829x17 id=5276289336777939361
+  @e140 [text] "needs you" actions=scrollIntoView bounds=1158,525,49x13 id=14878479078860402782
+  @e141 [text] "Controlled review question?" actions=scrollIntoView bounds=322,549,885x15 id=1598003626254883949
+  @e142 [textField] "Controlled review question?" placeholder="Controlled review question?" key="{q}" multiline selection=0,0 actions=focus,setValue,scrollIntoView bounds=322,573,885x34 id=3274128701441569743
+  @e143 [button] "Answer" disabled actions=scrollIntoView bounds=322,616,885x30 id=12021375952268762992
+@e86 [text] "Draft saved locally" bounds=318,681,718x14 id=3060343213485271401
+@e87 [button] "Reading focus" actions=press,focus bounds=1044,674,57x28 id=15572453012545652269
+@e88 [button] "Expand editor" actions=press,focus bounds=1109,674,102x28 id=15848777427246985841
+@e144 [textField] "Message" value="KEEP H DRAFT" placeholder="Reply to the agent…" key="{composer {H h-one}}" multiline selection=12,12 actions=focus,setValue bounds=318,708,893x35 id=2724376113727406637
+@e145 [text] "Answer what is waiting first" bounds=318,749,893x14 id=3580098613274054362
+@e146 [text] "Enter: Queue · Shift+Enter: new line" bounds=318,777,815x14 id=18042726479620513896
+@e147 [button] "Queue" actions=press,focus bounds=1141,769,70x30 id=11960249380265485669

@@ -433,6 +433,7 @@ var en = map[string]string{
 	"sidebar.unpin": "Unpin",
 	"sidebar.pinned": "Pinned",
 	"sidebar.hasDraft": "Has draft",
+	"sidebar.pinnedOnly": "Pinned only",
 	"sidebar.pinSaveFailed": "Could not save the pin.",
 
 	"queue.view": "View",
@@ -1086,6 +1087,7 @@ var zh = map[string]string{
 	"sidebar.pin": "在当前分组置顶",
 	"sidebar.unpin": "取消置顶",
 	"sidebar.pinned": "已置顶",
+	"sidebar.pinnedOnly": "只看置顶",
 	"sidebar.hasDraft": "有草稿",
 	"sidebar.pinSaveFailed": "置顶状态保存失败。",
 

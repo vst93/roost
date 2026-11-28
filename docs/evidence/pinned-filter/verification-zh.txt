@@ -1,0 +1,1 @@
+PASS Chinese 520x460 + wide; restart resets window-only filter, retains local pins; native Space toggles checkbox; pinned/draft/query combine, collapsed active count3, Clear resets; next-needs clears filters and reaches unpinned target; drafts untouched.

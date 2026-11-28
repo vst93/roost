@@ -217,3 +217,8 @@ Enter/Shift+Enter只换行，明确Answer或单Ctrl/Cmd+Enter在所有问题非�
 当前client/精确source-session/snapshot及modal/focus守卫后，复用一帧reveal；不focus answer、不换会话、不续看history，
 不重置stale表单、不保存/丢弃输入、不改queue。卡片仍独立滚动，小窗不保证整卡同时可见。
 MenuBase item构造后不要改Key：内部点击/关闭已使用构造身份。此菜单冻结row顺序，按原身份构建即可。
+
+侧栏“有草稿”与“只看置顶”复选框共用一行，稳定原生控件key，不增加常驻控件行数。
+置顶筛选是纯窗口条件，与来源/本地组/状态/文字/草稿取交集，既有Needs优先与组内pin顺序不变。
+结果为零不清selected/composer；Clear只清筛选、不是unpin；下一待处理先清条件再走已有草稿安全导航。
+短窗附加条件计数包括pin，收起仅隐藏控件、不停条件；展开时列表视口很小，可收起来恢复列表空间并独立滚动。

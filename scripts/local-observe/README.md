@@ -249,3 +249,16 @@ response or runtime write is expected. MenuBase items must not change identity
 with a post-construction Key; assert the menu closes after selection as well as
 checking the jump. Do not expect disconnected fixtures' later cancel frames to
 prove received state, or infer full visibility from accessibility presence.
+
+Pinned-only sidebar filter: `docs/evidence/pinned-filter/`, `^TestPinnedFilter`.
+Seed H/h-two pinned with a draft/uncertain paused queue and J/h-one pinned without
+a draft, plus an unpinned H/h-one received ask. Combine pin/draft/group/source/text,
+check no-match retains the current editor, Clear removes conditions not pins, and
+Next needs attention reaches unpinned targets. Check Space toggling, restart filter
+reset versus persistent pins, EN/ZH wide and 520x460 collapsed active counts.
+With extra filters expanded at minimum height the list viewport is small; collapse
+them and wheel to the final pinned row for actual visibility evidence. Failed pin
+save/result retention uses a deterministic store-path failure unit test. Native
+unpin did not complete in this run and must not be reported as passed. Compare
+JSON decoded values: an explicitly seeded empty draft may become omitted under
+the existing omitempty schema, without any nonempty text change.

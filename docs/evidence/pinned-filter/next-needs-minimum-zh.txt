@@ -1,0 +1,95 @@
+@e520 [button] "返回会话列表" actions=press,focus bounds=18,9.5,30x32 id=6420827271099258612
+@e347 [button] "上一个访问的会话" actions=press,focus bounds=58,9.5,30x32 id=16074429218683534157
+@e348 [button] "下一个访问的会话" disabled bounds=90,9.5,30x32 id=7203145708642031183
+@e521 [text] "H research" bounds=130,5.5,151x19 id=9100535665244293277
+@e522 [text] "等你处理" bounds=147,27.5,27.85869598388672x17 id=11224567807315187671
+@e523 [text] "H · Same name · 本地标题" bounds=189.85870361328125,29,91.14130401611328x14 id=13023820625055882697
+@e524 [button] "搜索" actions=press,focus bounds=292,9.5,34x32 id=8222858998010917925
+@e525 [button] "新会话" actions=press,focus bounds=327,9.5,34x32 id=1790989904975936282
+@e526 [button] "原终端快照" actions=press,focus bounds=362,9.5,34x32 id=13072455345554417531
+@e527 [button] "本地阅读书签" actions=press,focus bounds=397,9.5,34x32 id=16496160003646174542
+@e528 [button] "管理本地分组" actions=press,focus bounds=432,9.5,34x32 id=4519628940992914186
+@e529 [button] "刷新" actions=press,focus bounds=467,9.5,34x32 id=11577856126811491186
+@e530 [list] key=transcript item=0/18 bounds=0,52,520x78.60000610351562 id=12079803096758218221
+  @e531 [listItem] "06:33 收藏消息 2 Message 2: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="2" offscreen item=2/18 actions=scrollIntoView bounds=18,-1653.0399169921875,484x100.97999572753906 id=15207135909554464194
+    @e532 [text] "06:33" offscreen actions=scrollIntoView bounds=18,-1624.0399169921875,29x14 id=17659945037394606106
+    @e533 [button] "收藏消息 2" offscreen actions=press,focus,scrollIntoView bounds=472,-1629.0399169921875,30x24 id=1696646579156118414
+    @e534 [text] "Message 2: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=18,-1599.0399169921875,484x46.97999954223633 id=11325909978463425842
+  @e535 [listItem] "06:43 收藏消息 3 Message 3: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="3" offscreen item=3/18 actions=scrollIntoView bounds=18,-1552.0599365234375,484x100.97999572753906 id=16727415436488179865
+    @e536 [text] "06:43" offscreen actions=scrollIntoView bounds=18,-1523.0599365234375,30x14 id=7095082986592351156
+    @e537 [button] "收藏消息 3" offscreen actions=press,focus,scrollIntoView bounds=472,-1528.0599365234375,30x24 id=6571561816619049210
+    @e538 [text] "Message 3: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=18,-1498.0599365234375,484x46.97999954223633 id=1057482147534557179
+  @e539 [listItem] "06:53 收藏消息 4 Message 4: history paragraph for continued reading. This is a controlled local snapshot, not live agent output. needle fallback textonly" key="4" offscreen item=4/18 actions=scrollIntoView bounds=18,-1451.0799560546875,484x124.47000122070312 id=15378092540956251517
+    @e540 [text] "06:53" offscreen actions=scrollIntoView bounds=18,-1422.0799560546875,29x14 id=13467575712688878237
+    @e541 [button] "收藏消息 4" offscreen actions=press,focus,scrollIntoView bounds=472,-1427.0799560546875,30x24 id=2694019998209999511
+    @e542 [text] "Message 4: history paragraph for continued reading. This is a controlled local snapshot, not live agent output. needle fallback textonly" offscreen actions=scrollIntoView bounds=18,-1397.0799560546875,484x70.47000122070312 id=6303143168413963000
+  @e543 [listItem] "07:03 收藏消息 5 Message 5: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="5" offscreen item=5/18 actions=scrollIntoView bounds=18,-1326.6099853515625,484x100.97999572753906 id=8546896384067579943
+    @e544 [text] "07:03" offscreen actions=scrollIntoView bounds=18,-1297.6099853515625,28x14 id=9784212087997427251
+    @e545 [button] "收藏消息 5" offscreen actions=press,focus,scrollIntoView bounds=472,-1302.6099853515625,30x24 id=1668963740561208779
+    @e546 [text] "Message 5: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=18,-1272.6099853515625,484x46.97999954223633 id=796955654643299701
+  @e547 [listItem] "07:13 收藏消息 6 Message 6: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="6" offscreen item=6/18 actions=scrollIntoView bounds=18,-1225.6298828125,484x100.97999572753906 id=11808359143226276555
+    @e548 [text] "07:13" offscreen actions=scrollIntoView bounds=18,-1196.6298828125,25x14 id=8394169615943080302
+    @e549 [button] "收藏消息 6" offscreen actions=press,focus,scrollIntoView bounds=472,-1201.6298828125,30x24 id=4325267460858725835
+    @e550 [text] "Message 6: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=18,-1171.6298828125,484x46.97999954223633 id=4929556556177072870
+  @e551 [listItem] "07:23 收藏消息 7 Message 7: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="7" offscreen item=7/18 actions=scrollIntoView bounds=18,-1124.64990234375,484x100.97999572753906 id=9078224527267824175
+    @e552 [text] "07:23" offscreen actions=scrollIntoView bounds=18,-1095.64990234375,27x14 id=11265935188883471034
+    @e553 [button] "收藏消息 7" offscreen actions=press,focus,scrollIntoView bounds=472,-1100.64990234375,30x24 id=10941575019727874838
+    @e554 [text] "Message 7: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=18,-1070.64990234375,484x46.97999954223633 id=15959423239244229974
+  @e555 [listItem] "07:33 收藏消息 8 Message 8: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="8" offscreen item=8/18 actions=scrollIntoView bounds=18,-1023.669921875,484x100.97999572753906 id=13530059513899190921
+    @e556 [text] "07:33" offscreen actions=scrollIntoView bounds=18,-994.669921875,27x14 id=6844710821931405729
+    @e557 [button] "收藏消息 8" offscreen actions=press,focus,scrollIntoView bounds=472,-999.669921875,30x24 id=9855526579336352064
+    @e558 [text] "Message 8: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=18,-969.669921875,484x46.97999954223633 id=12315652586851057021
+  @e559 [listItem] "07:43 收藏消息 9 Message 9: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="9" offscreen item=9/18 actions=scrollIntoView bounds=18,-922.68994140625,484x100.97999572753906 id=6528564454192865205
+    @e560 [text] "07:43" offscreen actions=scrollIntoView bounds=18,-893.68994140625,28x14 id=5042458622947151675
+    @e561 [button] "收藏消息 9" offscreen actions=press,focus,scrollIntoView bounds=472,-898.68994140625,30x24 id=15922738063424433489
+    @e562 [text] "Message 9: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=18,-868.68994140625,484x46.97999954223633 id=8095478053420035207
+  @e563 [listItem] "07:53 收藏消息 10 Message 10: history paragraph for continued reading. This is a controlled local snapshot, not live agent output. needle fallback textonly" key="10" offscreen item=10/18 actions=scrollIntoView bounds=18,-821.7099609375,484x124.47000122070312 id=5317272927591732680
+    @e564 [text] "07:53" offscreen actions=scrollIntoView bounds=18,-792.7099609375,27x14 id=5225959088740097477
+    @e565 [button] "收藏消息 10" offscreen actions=press,focus,scrollIntoView bounds=472,-797.7099609375,30x24 id=13977580637916687557
+    @e566 [text] "Message 10: history paragraph for continued reading. This is a controlled local snapshot, not live agent output. needle fallback textonly" offscreen actions=scrollIntoView bounds=18,-767.7099609375,484x70.47000122070312 id=3770962936952625112
+  @e567 [listItem] "08:03 收藏消息 11 Message 11: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="11" offscreen item=11/18 actions=scrollIntoView bounds=18,-697.239990234375,484x100.97999572753906 id=14049831939150980562
+    @e568 [text] "08:03" offscreen actions=scrollIntoView bounds=18,-668.239990234375,29x14 id=1190618102066024580
+    @e569 [button] "收藏消息 11" offscreen actions=press,focus,scrollIntoView bounds=472,-673.239990234375,30x24 id=2392090170784912449
+    @e570 [text] "Message 11: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=18,-643.239990234375,484x46.97999954223633 id=13349193368033782817
+  @e571 [listItem] "08:13 收藏消息 12 Message 12: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="12" offscreen item=12/18 actions=scrollIntoView bounds=18,-596.2599487304688,484x100.97999572753906 id=1768833037979342999
+    @e572 [text] "08:13" offscreen actions=scrollIntoView bounds=18,-567.2599487304688,26x14 id=11548793009748782589
+    @e573 [button] "收藏消息 12" offscreen actions=press,focus,scrollIntoView bounds=472,-572.2599487304688,30x24 id=14870508565007173097
+    @e574 [text] "Message 12: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=18,-542.2599487304688,484x46.97999954223633 id=5649536276027130540
+  @e575 [listItem] "08:23 收藏消息 13 Message 13: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="13" offscreen item=13/18 actions=scrollIntoView bounds=18,-495.27996826171875,484x100.97999572753906 id=18029595023194608790
+    @e576 [text] "08:23" offscreen actions=scrollIntoView bounds=18,-466.27996826171875,28x14 id=6344233581022995856
+    @e577 [button] "收藏消息 13" offscreen actions=press,focus,scrollIntoView bounds=472,-471.27996826171875,30x24 id=13785673250080347585
+    @e578 [text] "Message 13: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=18,-441.27996826171875,484x46.97999954223633 id=16174656486854583298
+  @e579 [listItem] "08:33 收藏消息 14 Message 14: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="14" offscreen item=14/18 actions=scrollIntoView bounds=18,-394.29998779296875,484x100.97999572753906 id=8069484652197911955
+    @e580 [text] "08:33" offscreen actions=scrollIntoView bounds=18,-365.29998779296875,28x14 id=12056192992285136770
+    @e581 [button] "收藏消息 14" offscreen actions=press,focus,scrollIntoView bounds=472,-370.29998779296875,30x24 id=5823634600965353437
+    @e582 [text] "Message 14: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=18,-340.29998779296875,484x46.97999954223633 id=9250491642357372375
+  @e583 [listItem] "08:43 收藏消息 15 Message 15: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="15" offscreen item=15/18 actions=scrollIntoView bounds=18,-293.3199768066406,484x100.97999572753906 id=11965283467261966848
+    @e584 [text] "08:43" offscreen actions=scrollIntoView bounds=18,-264.3199768066406,29x14 id=7250040908396383530
+    @e585 [button] "收藏消息 15" offscreen actions=press,focus,scrollIntoView bounds=472,-269.3199768066406,30x24 id=6048110301485151294
+    @e586 [text] "Message 15: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=18,-239.31997680664062,484x46.97999954223633 id=1200974933324023660
+  @e587 [listItem] "08:53 收藏消息 16 Message 16: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="16" offscreen item=16/18 actions=scrollIntoView bounds=18,-192.33998107910156,484x100.97999572753906 id=7603713503731422427
+    @e588 [text] "08:53" offscreen actions=scrollIntoView bounds=18,-163.33998107910156,28x14 id=659722422418513937
+    @e589 [button] "收藏消息 16" offscreen actions=press,focus,scrollIntoView bounds=472,-168.33998107910156,30x24 id=8429738458977240267
+    @e590 [text] "Message 16: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=18,-138.33998107910156,484x46.97999954223633 id=1599945992697778345
+  @e591 [listItem] "09:03 收藏消息 17 Message 17: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="17" offscreen item=17/18 actions=scrollIntoView bounds=18,-91.3599853515625,484x100.97999572753906 id=18072831871517543153
+    @e592 [text] "09:03" offscreen actions=scrollIntoView bounds=18,-62.3599853515625,30x14 id=15577554299975664527
+    @e593 [button] "收藏消息 17" offscreen actions=press,focus,scrollIntoView bounds=472,-67.3599853515625,30x24 id=2460637932347402225
+    @e594 [text] "Message 17: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=18,-37.3599853515625,484x46.97999954223633 id=7797909937272535615
+  @e595 [listItem] "09:13 收藏消息 18 Message 18: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="18" item=18/18 actions=scrollIntoView bounds=18,9.620010375976562,484x100.97999572753906 id=18111180584643700364
+    @e596 [text] "09:13" actions=scrollIntoView bounds=18,38.62001037597656,27x14 id=13469553063673514034
+    @e597 [button] "收藏消息 18" actions=press,focus,scrollIntoView bounds=472,33.62001037597656,30x24 id=13148969577324996023
+    @e598 [text] "Message 18: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." actions=scrollIntoView bounds=18,63.62001037597656,484x46.97999954223633 id=16843236988089795589
+@e599 [text] "回到最新" bounds=236,137.60000610351562,48x18 id=8447294398331049381
+@e600 [scroll] key=composer-pending bounds=18,180.60000610351562,484x110.39999389648438 id=12233369770980976572
+  @e601 [text] "Unpinned request stays reachable" actions=scrollIntoView bounds=33,193.60000610351562,407x17 id=14125593009809396286
+  @e602 [text] "等你处理" actions=scrollIntoView bounds=447,194.60000610351562,40x15 id=5618126114050815084
+  @e603 [text] "Controlled review question?" actions=scrollIntoView bounds=33,219.60000610351562,454x15 id=3063098279916500708
+  @e604 [textField] "Controlled review question?" placeholder="Controlled review question?" key="{q}" multiline selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,243.60000610351562,454x34 id=5898751083953132274
+  @e605 [button] "回答" disabled actions=scrollIntoView bounds=33,286.6000061035156,454x32 id=3115303496772587735
+@e606 [text] "草稿已存本机" bounds=29,313,320x17 id=15914821318641433208
+@e607 [button] "专注阅读" actions=press,focus bounds=357,306,52x31 id=7292336865745046504
+@e608 [button] "展开编辑" actions=press,focus bounds=417,306,74x31 id=10954655392407622352
+@e609 [textField] "消息" value="KEEP H DRAFT" placeholder="回复 agent…" key="{composer {H h-one}}" multiline selection=12,12 actions=focus,setValue bounds=29,343,462x35 id=14971848123503605346
+@e610 [text] "先回答等你处理的问题" bounds=29,384,462x17 id=13790687397501212131
+@e611 [text] "Enter 排队 · Shift+Enter 换行" bounds=29,414.5,398x17 id=1274654562642626467
+@e612 [button] "排队" actions=press,focus bounds=435,407,56x32 id=2172113271602833581

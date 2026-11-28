@@ -1,0 +1,1 @@
+Expanded extra filters at 520x460 leave only a small list viewport; tree presence of the row was not visual evidence. Collapse filters to restore list room, then wheel the independent list to the final J pinned row. Final pinned-last-visible-minimum-zh screenshot is actual visibility evidence. No claim that all controls and both full rows fit simultaneously.

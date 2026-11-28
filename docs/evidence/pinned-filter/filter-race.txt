@@ -1,0 +1,8 @@
+=== RUN   TestPinnedFilterCompositionAndNoSelectionMutation
+--- PASS: TestPinnedFilterCompositionAndNoSelectionMutation (0.01s)
+=== RUN   TestPinnedFilterKeyboardShortWindowAndNextNeeds
+--- PASS: TestPinnedFilterKeyboardShortWindowAndNextNeeds (0.15s)
+=== RUN   TestPinnedFilterTracksOnlySuccessfulPinSaves
+--- PASS: TestPinnedFilterTracksOnlySuccessfulPinSaves (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/app	1.197s

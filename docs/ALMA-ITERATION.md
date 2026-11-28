@@ -727,3 +727,18 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
 - `docs/evidence/request-jump/`保留失败证据及限制，owned进程清理。离线后额外all-cancel未观察到，不冒充native零请求验收；
   零请求入口隐藏由unit、单请求由native覆盖。未改core/adapter/protocol，未验真实runtime、多平台/IME/full-suite或超大请求列表。
 - 后续转回列表组织路径：检查“只看置顶”与现有来源/分组/草稿筛选组合，保持下一待处理跨筛选可达。
+
+## 持续批次 24：会话列表只看置顶
+
+- 既有置顶排序补上Pinned only/只看置顶筛选，与draft同一行，稳定checkbox key，不新增常驻行。
+  按已有view.Row.Pinned作本机过滤，source/group/status/query/draft取交集，不改selected/composer/runtime/order。
+- 空结果保原会话与草稿；Clear清条件、不unpin；nextNeeds仍跨来源/组/置顶可达且清筛选。
+  短窗折叠的active count计入pin，收起不失效；pin持久化，filter仍窗口状态，重启复位。
+- 3个新tests覆盖跨源同ID/组合/Needs优先/empty/reset、Space原生切换/短窗count/nextNeeds、成功pin与失败unpin保持结果。
+  相关group/title/navigation/composer/requests/view回归、pin-filter-only race/build/diff通过，EN/ZH584键。
+- 原生H/J中英1240×820/520×460：两pin仅一份draft，source+group+draft+pin无匹配保H editor，query、clear、nextNeeds到未pin请求，
+  restart保pin不保filter，Space、折叠3条件数与末J行实际wheel可见。三份draft/title/pin/unknown queue语义值不变，零runtime写/WS回答/Search。
+- `docs/evidence/pinned-filter/`记录native unpin未完成（不冒充覆盖，成功/失败路径有unit），脚本猜Label/Select焦点/Unicode修正。
+  额外筛选展开时短窗列表视口很小，收起+独立wheel后的末行截图才是可见证据。J空draft由既有omitempty省略，不是文本丢失。
+  owned进程已清理；无新增store格式/core/adapter/协议，不做full-suite/真实runtime/多平台验收。
+- 后续继续列表恢复路径：让已生效筛选更易发现/一键清除，尤其结果非空但当前会话被筛掉的情况；不自动改选中项。

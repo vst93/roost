@@ -1,0 +1,84 @@
+@e613 [text] "roost" bounds=12,59,36x18 id=13958994436628036897
+@e614 [button] "快捷键与导航" keyshortcuts="F1" actions=press,focus bounds=229,52,30x32 id=9046449130454288692
+@e615 [text] "1" bounds=265,60.5,5x15 id=9783810783299461781
+@e616 [button] "搜索" actions=press,focus bounds=12,96,162x34 id=6888546467351174102
+@e617 [button] "本地草稿" actions=press,focus bounds=180,96,58x34 id=4777702166235732204
+@e618 [button] "新会话" actions=press,focus bounds=244,97,32x32 id=4193167741792824647
+@e619 [popUpButton] "按来源筛选" actions=press,focus bounds=12,138,264x29 id=5667749917509097648
+@e620 [popUpButton] "筛选本地分组" actions=press,focus bounds=12,175,206x29 id=9124600512090972982
+@e621 [button] "管理本地分组" actions=press,focus bounds=224,174,52x31 id=1708461274735751743
+@e622 [textField] "筛选会话" placeholder="标题、项目或 agent…" selection=0,0 actions=focus,setValue bounds=12,212,264x29 id=17994409540379818334
+@e623 [radioGroup] bounds=12,248,264x31 id=8478353735509990566
+  @e624 [radio] "全部" checked segment actions=press,focus bounds=15,251,46x25 id=15281575316360134813
+  @e625 [radio] "等你处理" segment actions=press,focus bounds=63,251,68x25 id=7885201585255940040
+  @e626 [radio] "进行中" segment actions=press,focus bounds=133,251,57x25 id=126049545527718331
+  @e627 [radio] "未读" segment actions=press,focus bounds=192,251,46x25 id=17158477647823160091
+@e628 [checkBox] "有草稿" key=filter-drafts actions=press,focus bounds=12,286,57x17 id=15125171363793084095
+@e629 [checkBox] "只看置顶" key=filter-pinned checked actions=press,focus bounds=81,286,68x17 id=17606288285443232157
+@e630 [button] "待回答请求" actions=press,focus bounds=12,310.5,228x31 id=10282528851419963586
+@e631 [button] "打开下一条待处理会话" actions=press,focus bounds=246,310,30x32 id=10491579555842444587
+@e632 [list] key=session-sidebar item=0/4 bounds=0,350,288x411 id=10298983313145134871
+  @e633 [listItem] "等你处理" key="0" item=1/4 actions=scrollIntoView bounds=0,350,288x33 id=17619687547549334579
+    @e634 [button] "等你处理" actions=press,focus,scrollIntoView bounds=0,350,288x33 id=8317033223009318859
+  @e637 [listItem] "TitleOnly notebook · Same name · H / h-two" key="{H h-two}" item=2/4 actions=scrollIntoView bounds=0,383,288x104 id=5060042160197364102
+    @e638 [button] "TitleOnly notebook · Same name · H / h-two" actions=press,focus,scrollIntoView bounds=8,386,272x98 id=9070514694487594365
+  @e639 [listItem] "最近会话" key="2" item=3/4 actions=scrollIntoView bounds=0,487,288x33 id=17711674291024904002
+    @e640 [button] "最近会话" actions=press,focus,scrollIntoView bounds=0,487,288x33 id=16275770412845155149
+  @e641 [listItem] "J research · Same name · J / h-one" key="{J h-one}" item=4/4 actions=scrollIntoView bounds=0,520,288x104 id=11224765695186618327
+    @e642 [button] "J research · Same name · J / h-one" actions=press,focus,scrollIntoView bounds=8,523,272x98 id=14098432355136941571
+@e645 [button] "⚙  设置" actions=press,focus bounds=10,778.5,172x31 id=8934895114018441753
+@e646 [button] "全部本地书签" actions=press,focus bounds=188,778,30x32 id=7555871895825466008
+@e647 [button] "本地队列" actions=press,focus bounds=224,778,54x32 id=2008954194403304531
+@e648 [button] "上一个访问的会话" actions=press,focus bounds=307,9.5,30x32 id=1835646963315841562
+@e649 [button] "下一个访问的会话" disabled bounds=339,9.5,30x32 id=546477939012206213
+@e650 [text] "H research" bounds=379,5.5,622x19 id=17188282493863414954
+@e651 [text] "等你处理" bounds=396,27.5,44x17 id=12042570705137464869
+@e652 [text] "H · Same name · 本地标题" bounds=455,27.5,130x17 id=8473994105834646461
+@e653 [button] "搜索" actions=press,focus bounds=1012,9.5,34x32 id=12230975561188093797
+@e654 [button] "新会话" actions=press,focus bounds=1047,9.5,34x32 id=5217721808431952558
+@e655 [button] "原终端快照" actions=press,focus bounds=1082,9.5,34x32 id=4005955632755724146
+@e656 [button] "本地阅读书签" actions=press,focus bounds=1117,9.5,34x32 id=15895938677079570309
+@e657 [button] "管理本地分组" actions=press,focus bounds=1152,9.5,34x32 id=8584326338444061077
+@e658 [button] "刷新" actions=press,focus bounds=1187,9.5,34x32 id=16746241470136777612
+@e659 [list] key=transcript item=0/18 bounds=289,52,951x438 id=1821522590795532438
+  @e660 [listItem] "08:13 收藏消息 12 Message 12: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="12" offscreen item=12/18 actions=scrollIntoView bounds=307,-236.8599853515625,915x100.97999572753906 id=15458567001975300953
+    @e661 [text] "08:13" offscreen actions=scrollIntoView bounds=404.5,-207.8599853515625,26x14 id=6849128395156887510
+    @e662 [button] "收藏消息 12" offscreen actions=press,focus,scrollIntoView bounds=1094.5,-212.8599853515625,30x24 id=13675308457521404819
+    @e663 [text] "Message 12: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=404.5,-182.8599853515625,720x46.97999954223633 id=14979595802572979796
+  @e664 [listItem] "08:23 收藏消息 13 Message 13: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="13" offscreen item=13/18 actions=scrollIntoView bounds=307,-135.87997436523438,915x100.97999572753906 id=733118894734324045
+    @e665 [text] "08:23" offscreen actions=scrollIntoView bounds=404.5,-106.87997436523438,28x14 id=720989228771278883
+    @e666 [button] "收藏消息 13" offscreen actions=press,focus,scrollIntoView bounds=1094.5,-111.87997436523438,30x24 id=1712702176621794350
+    @e667 [text] "Message 13: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." offscreen actions=scrollIntoView bounds=404.5,-81.87997436523438,720x46.97999954223633 id=7295480470328021818
+  @e668 [listItem] "08:33 收藏消息 14 Message 14: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="14" item=14/18 actions=scrollIntoView bounds=307,-34.89997863769531,915x100.97999572753906 id=9990874730168214884
+    @e669 [text] "08:33" offscreen actions=scrollIntoView bounds=404.5,-5.8999786376953125,28x14 id=9930891354653700518
+    @e670 [button] "收藏消息 14" offscreen actions=press,focus,scrollIntoView bounds=1094.5,-10.899978637695312,30x24 id=20459427687991650
+    @e671 [text] "Message 14: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." actions=scrollIntoView bounds=404.5,19.100021362304688,720x46.97999954223633 id=2084546509544014247
+  @e672 [listItem] "08:43 收藏消息 15 Message 15: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="15" item=15/18 actions=scrollIntoView bounds=307,66.08001708984375,915x100.97999572753906 id=10365677142201248517
+    @e673 [text] "08:43" actions=scrollIntoView bounds=404.5,95.08001708984375,29x14 id=2409603045050186238
+    @e674 [button] "收藏消息 15" actions=press,focus,scrollIntoView bounds=1094.5,90.08001708984375,30x24 id=2990531631705405811
+    @e675 [text] "Message 15: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." actions=scrollIntoView bounds=404.5,120.08001708984375,720x46.97999954223633 id=16410138248640599122
+  @e676 [listItem] "08:53 收藏消息 16 Message 16: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="16" item=16/18 actions=scrollIntoView bounds=307,167.0600128173828,915x100.97999572753906 id=6551813111709879783
+    @e677 [text] "08:53" actions=scrollIntoView bounds=404.5,196.0600128173828,28x14 id=17072210966800247076
+    @e678 [button] "收藏消息 16" actions=press,focus,scrollIntoView bounds=1094.5,191.0600128173828,30x24 id=725502658007147789
+    @e679 [text] "Message 16: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." actions=scrollIntoView bounds=404.5,221.0600128173828,720x46.97999954223633 id=7159330892696362375
+  @e680 [listItem] "09:03 收藏消息 17 Message 17: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="17" item=17/18 actions=scrollIntoView bounds=307,268.0400085449219,915x100.97999572753906 id=14825324859609103409
+    @e681 [text] "09:03" actions=scrollIntoView bounds=404.5,297.0400085449219,30x14 id=6084664019466263755
+    @e682 [button] "收藏消息 17" actions=press,focus,scrollIntoView bounds=1094.5,292.0400085449219,30x24 id=5349988807142120023
+    @e683 [text] "Message 17: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." actions=scrollIntoView bounds=404.5,322.0400085449219,720x46.97999954223633 id=14784973068292473377
+  @e684 [listItem] "09:13 收藏消息 18 Message 18: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." key="18" item=18/18 actions=scrollIntoView bounds=307,369.02001953125,915x100.97999572753906 id=7601472269793534037
+    @e685 [text] "09:13" actions=scrollIntoView bounds=404.5,398.02001953125,27x14 id=9900451241839952449
+    @e686 [button] "收藏消息 18" actions=press,focus,scrollIntoView bounds=1094.5,393.02001953125,30x24 id=4065841700000626364
+    @e687 [text] "Message 18: history paragraph for continued reading. This is a controlled local snapshot, not live agent output." actions=scrollIntoView bounds=404.5,423.02001953125,720x46.97999954223633 id=16346871653041306674
+@e688 [scroll] key=composer-pending bounds=307,500,915x151 id=8373716419166075316
+  @e689 [text] "Unpinned request stays reachable" actions=scrollIntoView bounds=322,513,838x17 id=5506699047067978133
+  @e690 [text] "等你处理" actions=scrollIntoView bounds=1167,514,40x15 id=4718522510361463494
+  @e691 [text] "Controlled review question?" actions=scrollIntoView bounds=322,539,885x15 id=14683222615244612943
+  @e692 [textField] "Controlled review question?" placeholder="Controlled review question?" key="{q}" multiline selection=0,0 actions=focus,setValue,scrollIntoView bounds=322,563,885x34 id=9587633151701658115
+  @e693 [button] "回答" disabled actions=scrollIntoView bounds=322,606,885x32 id=5275635291861144866
+@e694 [text] "草稿已存本机" bounds=318,673,751x17 id=5655022692359925130
+@e695 [button] "专注阅读" actions=press,focus bounds=1077,666,52x31 id=9497287918552748205
+@e696 [button] "展开编辑" actions=press,focus bounds=1137,666,74x31 id=10014181945656741016
+@e697 [textField] "消息" value="KEEP H DRAFT" placeholder="回复 agent…" key="{composer {H h-one}}" multiline selection=12,12 actions=focus,setValue bounds=318,703,893x35 id=5240328371045921828
+@e698 [text] "先回答等你处理的问题" bounds=318,744,893x17 id=861748287024992159
+@e699 [text] "Enter 排队 · Shift+Enter 换行" bounds=318,774.5,829x17 id=16154628676191848434
+@e700 [button] "排队" actions=press,focus bounds=1155,767,56x32 id=9130805784868805784

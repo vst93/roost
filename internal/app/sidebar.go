@@ -18,6 +18,7 @@ type sidebarState struct {
 	query     string
 	filter    int
 	drafts    bool
+	pinned    bool
 	group     string
 	expandedFilters bool
 	collapsed map[core.Bucket]bool
@@ -39,6 +40,9 @@ func (a *App) filteredGroups() []view.Group {
 		for _, row := range groups[i].Rows {
 			s := row.Session
 			if !groupMatches(localGroups, a.sidebarNav.group, s.Key()) { continue }
+			if a.sidebarNav.pinned && !row.Pinned {
+				continue
+			}
 			if a.sidebarNav.drafts && !row.Draft {
 				continue
 			}
@@ -75,6 +79,7 @@ func (a *App) resetSidebarFilters() {
 	a.sidebarNav.query = ""
 	a.sidebarNav.filter = filterAll
 	a.sidebarNav.drafts = false
+	a.sidebarNav.pinned = false
 	a.sidebarNav.group = ""
 	a.sidebarList.ScrollTo(0, ui.Start)
 }
@@ -176,6 +181,7 @@ func (a *App) sidebarControls(c *ui.Context) {
 			if strings.TrimSpace(a.sidebarNav.query) != "" { active++ }
 			if a.sidebarNav.filter != filterAll { active++ }
 			if a.sidebarNav.drafts { active++ }
+			if a.sidebarNav.pinned { active++ }
 			label := S("groups.moreFilters")
 			if a.sidebarNav.expandedFilters { label = S("groups.lessFilters") }
 			if active > 0 { label += fmt.Sprintf(" · %d", active) }
@@ -193,9 +199,14 @@ func (a *App) sidebarControls(c *ui.Context) {
 				S("bucket.working"), S("sidebar.unread")).FontSize(10.5).Changed() {
 				a.sidebarList.ScrollTo(0, ui.Start)
 			}
-			if ui.Checkbox(c, &a.sidebarNav.drafts, S("sidebar.hasDraft")).FontSize(11).Changed() {
-				a.sidebarList.ScrollTo(0, ui.Start)
-			}
+			ui.Row(c).Gap(12).Children(func() {
+				if ui.Checkbox(c.Key("filter-drafts"), &a.sidebarNav.drafts, S("sidebar.hasDraft")).FontSize(11).Changed() {
+					a.sidebarList.ScrollTo(0, ui.Start)
+				}
+				if ui.Checkbox(c.Key("filter-pinned"), &a.sidebarNav.pinned, S("sidebar.pinnedOnly")).FontSize(11).Changed() {
+					a.sidebarList.ScrollTo(0, ui.Start)
+				}
+			})
 		}
 		if n := len(a.client.Asks()); n > 0 {
 			ui.Row(c).Gap(6).Children(func() {
