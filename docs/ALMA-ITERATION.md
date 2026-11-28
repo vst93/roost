@@ -692,3 +692,20 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
   三draft/title/pin/unknown queue原字段保留，answers/forms不落盘，零Search，进程清理。`docs/evidence/answer-forms/`。
 - 仅保护已观察的local snapshot，不能保证检查后runtime不变或提供wire原子身份；未改core/adapter/transport，未验真实服务、
   多平台/IME/full-suite。timestamp改变保守要求重看；真实cancel/reconnect/exit仍清内存回答，非安全擦除或持久回答备份。
+
+## 持续批次 22：自由文本问题多行编辑与明确提交
+
+- 原clarify单行输入改为有界TextArea，普通Enter/Shift+Enter换行，Answer或Ctrl/Cmd+Enter才提交；所有问题需非空，
+  多题选项不自动回答，单题choice与秘密输入语义不变。保留缩进、空行和尾换行，trim仅判空。
+- 键盘提交取原生editor最新文本，避免末次输入尚未binding时漏字；原snapshot/owner/target/modal/focus/busy guards继续有效。
+  未填齐只保留当前字段，不dispatch；stale旧多行输入可复制、不能提交，明确替换后为空且Undo不复活旧值。
+- 原生1–6行/120px及窗口比例上限，长文本内部滚动，待回答外层独立滚动；焦点提示与F1说明中英同步，EN/ZH578键。
+  回答仅内存，不进入草稿/请求总览/持久化。跨宽窄布局保留原文，不承诺native widget ID/undo跨breakpoint不变。
+- 3个新定向tests及answer/request/reveal/focus/composer/guide关联回归、editor+answer-form-only race/build/diff通过。
+  私有EN宽窗/520×460、ZH宽窄：40行精确copy/当前布局Undo、hide/show、H/J同ID、换行/混合modifier/incomplete拒提交，
+  stale只读与空replacement、30行中文末尾、F1说明、外层wheel后末尾Answer完整可见；关键截图实际read。
+- 恰好一次明确私有fixture H/shared Ctrl+Enter，exact plan/notes/choice包含最后刚输入的FINAL；J同ID输入保留且零回答。
+  除该WS result外零runtime写、零Search；三份draft/title/pin/unknown queue字段不变，进程已清理。
+- `docs/evidence/clarify-editor/`记录初始test modifier别名/label焦点修正、跨布局ID断言失败和首次未真正滚到动作的探测。
+  失败不计为通过；最终wheel图而非accessibility存在证明可见。不验真实runtime、多平台/IME、full-suite或跨布局Undo。
+- 下一合理路径：缩短已收到多问题的处理导航，检查原请求卡片身份/焦点与可用动作的发现性；不加入批量审批或新协议。

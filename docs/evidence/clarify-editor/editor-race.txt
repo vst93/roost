@@ -1,0 +1,18 @@
+=== RUN   TestAnswerFormsChangedRetainReadOnlyInputsAndRequireNewIntent
+--- PASS: TestAnswerFormsChangedRetainReadOnlyInputsAndRequireNewIntent (0.15s)
+=== RUN   TestAnswerFormsLateResultsCannotRetireOrAnnotateReplacement
+--- PASS: TestAnswerFormsLateResultsCannotRetireOrAnnotateReplacement (0.00s)
+=== RUN   TestAnswerFormsSecretsCrossSessionAndModalIsolation
+--- PASS: TestAnswerFormsSecretsCrossSessionAndModalIsolation (0.00s)
+=== RUN   TestAnswerFormsSafeErrorAndSnapshotCopy
+--- PASS: TestAnswerFormsSafeErrorAndSnapshotCopy (0.05s)
+=== RUN   TestAnswerFormsConfirmedUIReplacementDoesNotRecreateOldHolders
+--- PASS: TestAnswerFormsConfirmedUIReplacementDoesNotRecreateOldHolders (0.10s)
+=== RUN   TestClarifySubmitOnlyExplicitChords
+--- PASS: TestClarifySubmitOnlyExplicitChords (0.00s)
+=== RUN   TestClarifyEditorNewlinesExactTextAndNoPlainEnterSend
+--- PASS: TestClarifyEditorNewlinesExactTextAndNoPlainEnterSend (0.09s)
+=== RUN   TestClarifyEditorStaleModalWrongTargetAndBusyGuards
+--- PASS: TestClarifyEditorStaleModalWrongTargetAndBusyGuards (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/app	1.443s

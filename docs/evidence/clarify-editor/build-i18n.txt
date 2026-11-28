@@ -1,0 +1,2 @@
+PASS build ./..., current diff check, EN/ZH 578 matching unique keys; literal references exist.
+PASS final build ./... and tracked diff check after documentation.

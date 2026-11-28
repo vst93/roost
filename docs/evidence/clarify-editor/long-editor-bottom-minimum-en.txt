@@ -1,0 +1,48 @@
+@e688 [button] "Back to sessions" actions=press,focus bounds=18,9.5,30x32 id=6420827271099258612
+@e689 [button] "Previous conversation" actions=press,focus bounds=58,9.5,30x32 id=16074429218683534157
+@e690 [button] "Next visited conversation" disabled bounds=90,9.5,30x32 id=7203145708642031183
+@e691 [text] "H research" bounds=130,7,151x19 id=9100535665244293277
+@e692 [text] "needs you" bounds=147,29,30x14 id=11224567807315187671
+@e693 [text] "H · Same name · Local title" bounds=192,29,89x14 id=13023820625055882697
+@e694 [button] "Search" actions=press,focus bounds=292,9.5,34x32 id=8222858998010917925
+@e695 [button] "New session" actions=press,focus bounds=327,9.5,34x32 id=1790989904975936282
+@e696 [button] "Original terminal snapshot" actions=press,focus bounds=362,9.5,34x32 id=13072455345554417531
+@e697 [button] "Local reading bookmarks" actions=press,focus bounds=397,9.5,34x32 id=16496160003646174542
+@e698 [button] "Manage local groups" actions=press,focus bounds=432,9.5,34x32 id=4519628940992914186
+@e699 [button] "Refresh" actions=press,focus bounds=467,9.5,34x32 id=11577856126811491186
+@e700 [list] key=transcript item=0/19 bounds=0,52,520x126.60000610351562 id=6503784628524711791
+  @e717 [listItem] "08:43 Bookmark message 15 Message 15: history paragraph for continued reading. This is controlled history, not live output." key="15" offscreen item=16/19 actions=scrollIntoView bounds=18,-245.31997680664062,484x100.97999572753906 id=11583223424520972683
+    @e718 [text] "08:43" offscreen actions=scrollIntoView bounds=18,-216.31997680664062,29x14 id=15730918749719384339
+    @e719 [button] "Bookmark message 15" offscreen actions=press,focus,scrollIntoView bounds=472,-221.31997680664062,30x24 id=13381618414331908149
+    @e720 [text] "Message 15: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-191.31997680664062,484x46.97999954223633 id=5121218252498037925
+  @e721 [listItem] "08:53 Bookmark message 16 Message 16: history paragraph for continued reading. This is controlled history, not live output." key="16" offscreen item=17/19 actions=scrollIntoView bounds=18,-144.33998107910156,484x100.97999572753906 id=744686106039321369
+    @e722 [text] "08:53" offscreen actions=scrollIntoView bounds=18,-115.33998107910156,28x14 id=551776313349182493
+    @e723 [button] "Bookmark message 16" offscreen actions=press,focus,scrollIntoView bounds=472,-120.33998107910156,30x24 id=9669100029448715810
+    @e724 [text] "Message 16: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-90.33998107910156,484x46.97999954223633 id=8491838571240988908
+  @e725 [listItem] "09:03 Bookmark message 17 Message 17: history paragraph for continued reading. This is controlled history, not live output." key="17" item=18/19 actions=scrollIntoView bounds=18,-43.3599853515625,484x100.97999572753906 id=16549706270407019227
+    @e726 [text] "09:03" offscreen actions=scrollIntoView bounds=18,-14.3599853515625,30x14 id=4645412268708912954
+    @e727 [button] "Bookmark message 17" offscreen actions=press,focus,scrollIntoView bounds=472,-19.3599853515625,30x24 id=9013113313813000826
+    @e728 [text] "Message 17: history paragraph for continued reading. This is controlled history, not live output." actions=scrollIntoView bounds=18,10.6400146484375,484x46.97999954223633 id=3682499191599931738
+  @e729 [listItem] "09:13 Bookmark message 18 Message 18: history paragraph for continued reading. This is controlled history, not live output." key="18" item=19/19 actions=scrollIntoView bounds=18,57.62001037597656,484x100.97999572753906 id=6761131866941032848
+    @e730 [text] "09:13" actions=scrollIntoView bounds=18,86.62001037597656,27x14 id=5783956936059370731
+    @e731 [button] "Bookmark message 18" actions=press,focus,scrollIntoView bounds=472,81.62001037597656,30x24 id=15370379950287961965
+    @e732 [text] "Message 18: history paragraph for continued reading. This is controlled history, not live output." actions=scrollIntoView bounds=18,111.62001037597656,484x46.97999954223633 id=9876584177784304787
+@e733 [scroll] key=composer-pending bounds=18,188.60000610351562,484x110.39999389648438 id=5652589304527497265
+  @e734 [text] "Describe the proposed change" actions=scrollIntoView bounds=33,175.39999389648438,398x17 id=14405322829094803993
+  @e735 [text] "needs you" actions=scrollIntoView bounds=438,177.39999389648438,49x13 id=7544979296759702184
+  @e736 [text] "Implementation plan?" actions=scrollIntoView bounds=33,201.39999389648438,454x15 id=14498700804118583882
+  @e737 [textField] "Implementation plan?" value="  line 00: generated review text\n  line 01: generated review text\n  line 02: generated review text\n  line 03: generated review text\n  line 04: generated review text\n  line 05: generated review text\n  line 06: generated review text\n  line 07: generated review text\n  line 08: generated review text\n  line 09: generated review text\n  line 10: generated review text\n  line 11: generated review text\n  line 12: generated review text\n  line 13: generated review text\n  line 14: generated review text\n  line 15: generated review text\n  line 16: generated review text\n  line 17: generated review text\n  line 18: generated review text\n  line 19: generated review text\n  line 20: generated review text\n  line 21: generated review text\n  line 22: generated review text\n  line 23: generated review text\n  line 24: generated review text\n  line 25: generated review text\n  line 26: generated review text\n  line 27: generated review text\n  line 28: generated review text\n  line 29: generated review text\n  line 30: generated review text\n  line 31: generated review text\n  line 32: generated review text\n  line 33: generated review text\n  line 34: generated review text\n  line 35: generated review text\n  line 36: generated review text\n  line 37: generated review text\n  line 38: generated review text\n  line 39: generated review text\n\n" placeholder="Implementation plan?" key="{plan}" multiline focused selection=1321,1321 actions=focus,setValue,scrollIntoView bounds=33,225.39999389648438,454x73.5999984741211 id=11857222194054518141
+  @e738 [text] "Enter: new line · Ctrl+Enter: answer when all fields are ready" offscreen actions=scrollIntoView bounds=33,308,454x14 id=5587871093721213601
+  @e751 [text] "Review notes?" offscreen actions=scrollIntoView bounds=33,331,454x15 id=1117883872401504923
+  @e739 [textField] "Review notes?" placeholder="Review notes?" key="{notes}" multiline offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,355,454x34 id=15296661182269706975
+  @e752 [text] "Review scope?" offscreen actions=scrollIntoView bounds=33,398,454x15 id=9435878499210475917
+  @e753 [button] "Docs only" offscreen actions=press,focus,scrollIntoView bounds=33,422,94x32 id=14618375766353095693
+  @e754 [button] "Code review" offscreen actions=press,focus,scrollIntoView bounds=133,422,111x32 id=3338680526009785063
+  @e755 [button] "Answer" disabled offscreen actions=scrollIntoView bounds=33,463,454x30 id=4630437791838880032
+@e744 [text] "Draft saved locally" bounds=29,321,287x14 id=5113175735529646238
+@e745 [button] "Reading focus" actions=press,focus bounds=324,314,57x28 id=4937855761646792104
+@e746 [button] "Expand editor" actions=press,focus bounds=389,314,102x28 id=89232285899593613
+@e747 [textField] "Message" value="KEEP H DRAFT" placeholder="Reply to the agent…" key="{composer {H h-one}}" multiline selection=12,12 actions=focus,setValue bounds=29,348,462x35 id=16870388597211706342
+@e748 [text] "Answer what is waiting first" bounds=29,389,462x14 id=16377516709370903656
+@e749 [text] "Enter: Queue · Shift+Enter: new line" bounds=29,417,384x14 id=18002260335685853903
+@e750 [button] "Queue" actions=press,focus bounds=421,409,70x30 id=10130542098260666968

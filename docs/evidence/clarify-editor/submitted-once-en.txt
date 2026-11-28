@@ -1,0 +1,41 @@
+@e1045 [button] "Back to sessions" actions=press,focus bounds=18,9.5,30x32 id=6420827271099258612
+@e1046 [button] "Previous conversation" actions=press,focus bounds=58,9.5,30x32 id=16074429218683534157
+@e1047 [button] "Next visited conversation" disabled bounds=90,9.5,30x32 id=7203145708642031183
+@e1048 [text] "H research" bounds=130,7,151x19 id=9100535665244293277
+@e1049 [text] "working" bounds=147,29,39x14 id=11224567807315187671
+@e1050 [text] "H · Same name · Local title" bounds=201,29,80x14 id=13023820625055882697
+@e1051 [button] "Search" actions=press,focus bounds=292,9.5,34x32 id=8222858998010917925
+@e1052 [button] "New session" actions=press,focus bounds=327,9.5,34x32 id=1790989904975936282
+@e1053 [button] "Original terminal snapshot" actions=press,focus bounds=362,9.5,34x32 id=13072455345554417531
+@e1054 [button] "Local reading bookmarks" actions=press,focus bounds=397,9.5,34x32 id=16496160003646174542
+@e1055 [button] "Manage local groups" actions=press,focus bounds=432,9.5,34x32 id=4519628940992914186
+@e1056 [button] "Refresh" actions=press,focus bounds=467,9.5,34x32 id=11577856126811491186
+@e1057 [list] key=transcript item=0/19 bounds=0,52,520x241 id=6503784628524711791
+  @e1098 [listItem] "08:33 Bookmark message 14 Message 14: history paragraph for continued reading. This is controlled history, not live output." key="14" offscreen item=15/19 actions=scrollIntoView bounds=18,-231.89996337890625,484x100.97999572753906 id=10069648258609001981
+    @e1099 [text] "08:33" offscreen actions=scrollIntoView bounds=18,-202.89996337890625,28x14 id=5896080248651760139
+    @e1100 [button] "Bookmark message 14" offscreen actions=press,focus,scrollIntoView bounds=472,-207.89996337890625,30x24 id=4028896409523191133
+    @e1101 [text] "Message 14: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-177.89996337890625,484x46.97999954223633 id=3893065796332464263
+  @e1058 [listItem] "08:43 Bookmark message 15 Message 15: history paragraph for continued reading. This is controlled history, not live output." key="15" offscreen item=16/19 actions=scrollIntoView bounds=18,-130.91998291015625,484x100.97999572753906 id=11583223424520972683
+    @e1059 [text] "08:43" offscreen actions=scrollIntoView bounds=18,-101.91998291015625,29x14 id=15730918749719384339
+    @e1060 [button] "Bookmark message 15" offscreen actions=press,focus,scrollIntoView bounds=472,-106.91998291015625,30x24 id=13381618414331908149
+    @e1061 [text] "Message 15: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-76.91998291015625,484x46.97999954223633 id=5121218252498037925
+  @e1062 [listItem] "08:53 Bookmark message 16 Message 16: history paragraph for continued reading. This is controlled history, not live output." key="16" item=17/19 actions=scrollIntoView bounds=18,-29.939987182617188,484x100.97999572753906 id=744686106039321369
+    @e1063 [text] "08:53" offscreen actions=scrollIntoView bounds=18,-0.9399871826171875,28x14 id=551776313349182493
+    @e1064 [button] "Bookmark message 16" offscreen actions=press,focus,scrollIntoView bounds=472,-5.9399871826171875,30x24 id=9669100029448715810
+    @e1065 [text] "Message 16: history paragraph for continued reading. This is controlled history, not live output." actions=scrollIntoView bounds=18,24.060012817382812,484x46.97999954223633 id=8491838571240988908
+  @e1066 [listItem] "09:03 Bookmark message 17 Message 17: history paragraph for continued reading. This is controlled history, not live output." key="17" item=18/19 actions=scrollIntoView bounds=18,71.04000854492188,484x100.97999572753906 id=16549706270407019227
+    @e1067 [text] "09:03" actions=scrollIntoView bounds=18,100.04000854492188,30x14 id=4645412268708912954
+    @e1068 [button] "Bookmark message 17" actions=press,focus,scrollIntoView bounds=472,95.04000854492188,30x24 id=9013113313813000826
+    @e1069 [text] "Message 17: history paragraph for continued reading. This is controlled history, not live output." actions=scrollIntoView bounds=18,125.04000854492188,484x46.97999954223633 id=3682499191599931738
+  @e1070 [listItem] "09:13 Bookmark message 18 Message 18: history paragraph for continued reading. This is controlled history, not live output." key="18" item=19/19 actions=scrollIntoView bounds=18,172.02000427246094,484x100.97999572753906 id=6761131866941032848
+    @e1071 [text] "09:13" actions=scrollIntoView bounds=18,201.02000427246094,27x14 id=5783956936059370731
+    @e1072 [button] "Bookmark message 18" actions=press,focus,scrollIntoView bounds=472,196.02000427246094,30x24 id=15370379950287961965
+    @e1073 [text] "Message 18: history paragraph for continued reading. This is controlled history, not live output." actions=scrollIntoView bounds=18,226.02000427246094,484x46.97999954223633 id=9876584177784304787
+@e1102 [text] "Draft saved locally" bounds=29,319,287x14 id=6519499941676688105
+@e1103 [button] "Reading focus" actions=press,focus bounds=324,312,57x28 id=4871035200481946043
+@e1104 [button] "Expand editor" actions=press,focus bounds=389,312,102x28 id=4819256111126585354
+@e1105 [textField] "Message" value="KEEP H DRAFT" placeholder="Reply to the agent…" key="{composer {H h-one}}" multiline selection=12,12 actions=focus,setValue bounds=29,346,462x35 id=5272485417129404505
+@e1106 [text] "Enter to queue · Sent after the current turn" bounds=29,387,462x14 id=14550854315373249349
+@e1107 [text] "Enter: Queue · Shift+Enter: new line" bounds=29,416,317x14 id=16004109527508181464
+@e1108 [button] "Stop" actions=press,focus bounds=354,407,59x32 id=18219859272485374552
+@e1109 [button] "Queue" actions=press,focus bounds=421,408,70x30 id=8392547536119904791

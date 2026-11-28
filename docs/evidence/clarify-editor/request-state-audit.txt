@@ -1,0 +1,47 @@
+{
+  "counts": {
+    "H": {
+      "GET /api/sessions": 859,
+      "POST /api/auth/ws-ticket": 2,
+      "GET /api/sessions/h-two/messages": 2,
+      "GET /api/ws": 2,
+      "GET /api/sessions/h-one/messages": 834,
+      "WS ": 1
+    },
+    "J": {
+      "GET /api/sessions": 859,
+      "POST /api/auth/ws-ticket": 2,
+      "GET /api/ws": 2,
+      "GET /api/sessions/h-one/messages": 28
+    }
+  },
+  "clientWSAnswers": [
+    {
+      "source": "H",
+      "body": {
+        "id": "shared",
+        "jsonrpc": "2.0",
+        "result": {
+          "answers": {
+            "choice": "Code review",
+            "notes": "review\n  no mutation outside fixture\nFINAL",
+            "plan": "  patch:\n    keep indentation\n\n"
+          }
+        }
+      }
+    }
+  ],
+  "otherRuntimeWrites": 0,
+  "providerSearch": 0,
+  "preservedOriginalFields": [
+    "title",
+    "draft",
+    "queue",
+    "queuePaused",
+    "queueSending",
+    "queueWait",
+    "pinned"
+  ],
+  "preservedSessions": 3,
+  "answersPersisted": false
+}

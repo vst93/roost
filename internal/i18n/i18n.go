@@ -478,6 +478,9 @@ var en = map[string]string{
 	"search.messages": "Matching entries: %d",
 	"search.current": "Current matching entry",
 
+	"ask.editKeys": "Enter: new line · %s+Enter: answer when all fields are ready",
+	"help.answer": "Answer a free-text question",
+	"help.answerHint": "In a free-text request: Enter or Shift+Enter adds a line. Ctrl/Cmd+Enter or Answer submits only when every question is filled. Inputs stay in memory, not saved drafts.",
 	"ask.failed": "The answer was not confirmed.",
 	"ask.changed": "This request changed. The previous form is read-only; its inputs have not been reused.",
 	"ask.previous": "Previous request",
@@ -1124,6 +1127,9 @@ var zh = map[string]string{
 	"search.messages": "%d 条匹配内容",
 	"search.current": "当前匹配内容",
 
+	"ask.editKeys": "Enter 换行 · %s+Enter 在所有问题填完后回答",
+	"help.answer": "回答自由文本问题",
+	"help.answerHint": "在自由文本请求中，Enter 或 Shift+Enter 换行；所有问题填完后，Ctrl/Cmd+Enter 或“回答”才提交。输入只在内存中，不是已保存草稿。",
 	"ask.failed": "回答结果尚未确认。",
 	"ask.changed": "请求已变化。下方旧表单只读，原输入未用于新请求。",
 	"ask.previous": "旧请求",

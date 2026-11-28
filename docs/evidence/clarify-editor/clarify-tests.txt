@@ -1,0 +1,8 @@
+=== RUN   TestClarifySubmitOnlyExplicitChords
+--- PASS: TestClarifySubmitOnlyExplicitChords (0.00s)
+=== RUN   TestClarifyEditorNewlinesExactTextAndNoPlainEnterSend
+--- PASS: TestClarifyEditorNewlinesExactTextAndNoPlainEnterSend (0.09s)
+=== RUN   TestClarifyEditorStaleModalWrongTargetAndBusyGuards
+--- PASS: TestClarifyEditorStaleModalWrongTargetAndBusyGuards (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/app	0.098s

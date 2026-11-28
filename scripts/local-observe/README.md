@@ -222,3 +222,16 @@ J/shared clarify response in this batch, unlike prior read-only batches. Delayed
 completion/concurrent replacement are deterministic test fixtures, not claimed
 native remote delivery coverage. Startup selection depends on arrival order; wait
 for actual editor then navigate explicitly, not a particular default draft/sidebar.
+
+Multiline clarification editor: `docs/evidence/clarify-editor/`, `^TestClarify`
+and related answer/request/focus tests. Isolated H/J `shared` requests: H has two
+free-text questions and a choice, J an independent text question. Check plain and
+Shift+Enter newlines, incomplete/mixed-chord non-submission, exact native copy,
+within-layout undo, resize/hide/show/source isolation, stale readonly and fresh
+empty replacement. Only one intentional private H/shared Ctrl+Enter WS result;
+compare all fields including indentation, trailing newlines and last typed text.
+Long text has its own scroll; to observe the final Answer action, blur the text
+editor without activating another action and wheel the outer pending region.
+`scrollIntoView`/accessibility presence alone is not proof of full visibility.
+Native IDs may change across the responsive layout breakpoint; text retention is
+verified, not cross-breakpoint undo. No real-service answer or IME/platform claim.

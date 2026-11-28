@@ -1,0 +1,10 @@
+@e1526 [dialog] "快捷键与导航" bounds=16,16,488x428 id=17147749161276578543
+  @e1527 [text] "快捷键与导航" bounds=33,38.5,388x23 id=9698739098728853814
+  @e1528 [button] "完成" actions=press,focus bounds=429,33,58x34 id=2577946336831123291
+  @e1529 [textField] "筛选动作或键位" value="回答自由文本" placeholder="筛选动作或键位" key=shortcut-filter focused selection=6,6 actions=focus,setValue bounds=33,77,454x34 id=4918295917256537053
+  @e1530 [text] "键位取决于焦点。“打开”只执行导航；在这里输入不会发送或执行命令。已有连接和请求仍会继续。" bounds=33,121,454x42 id=9114424802704503400
+  @e1531 [scroll] key=shortcut-reference bounds=33,173,454x254 id=11531837420654541903
+    @e1532 [text] "编辑与退出" actions=scrollIntoView bounds=33,173,454x29 id=9587684551537227817
+    @e1598 [text] "回答自由文本问题" actions=scrollIntoView bounds=33,216,104x19 id=584132488314289949
+    @e1599 [text] "Ctrl+Enter" actions=scrollIntoView bounds=145,218,57x15 id=15540613183668615514
+    @e1600 [text] "在自由文本请求中，Enter 或 Shift+Enter 换行；所有问题填完后，Ctrl/Cmd+Enter 或“回答”才提交。输入只在内存中，不是已保存草稿。" actions=scrollIntoView bounds=33,240,454x42 id=15562576322395911569

@@ -1,0 +1,5 @@
+{
+  "plan": "  patch:\n    keep indentation\n\n",
+  "notes": "review\n  no mutation outside fixture\nFINAL",
+  "choice": "Code review"
+}

@@ -55,6 +55,7 @@ Alma's organisation with Codex's restraint:
 - **Tool calls are one line.** Monospace, muted, folded; opened they become a code block with a
   copy button.
 - **Review pending requests across sources.** Use the sidebar request count, View menu or F1 guide. Inspect received requests locally, then open the exact original conversation at that request to answer. No approval buttons or typed answers appear in the overview; offline requests are retained, not assumed current.
+- **Write multiline clarification answers.** Enter or Shift+Enter adds a line in a free-text question; Answer or Ctrl/Cmd+Enter submits once every question is filled. Indentation and blank lines are preserved. These inputs stay in memory, not saved drafts.
 - **Answers stay with the question.** A changed request preserves the previous input read-only; explicit confirmation opens a fresh empty form. Submitting disables repeated clicks; unconfirmed results keep input and ask you to check the runtime before retrying. Queued messages can be inspected and taken back without replacing an existing draft.
 - **Small metadata.** Model, directory, time and tokens stay at 11px and never compete with the
   reply.
@@ -258,3 +259,5 @@ MIT
 
 请求内容变化时，旧回答和旧问题一起保留为只读；明确确认丢弃后才打开空白的新表单，旧答案不会自动套到新问题。
 未确认的回答先核对运行时再重试；本地版本校验不保证服务端在检查后不再变化。
+自由文本问题支持多行：Enter/Shift+Enter 换行，所有问题填完后用“回答”或 Ctrl/Cmd+Enter 提交。
+缩进与空行原样保留；回答只在内存中，不是持久草稿。秘密输入与单题选项的一次点击回答语义不变。

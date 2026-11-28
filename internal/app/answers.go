@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"runtime"
 	"strings"
 	"time"
 
@@ -210,9 +212,26 @@ func (a *App) clarifyFields(c *ui.Context, ask core.Ask, disabled, stale bool) {
 					}
 				}
 			})
-		} else if ui.TextInput(c.Key(struct{ Field string }{q.ID}), value).Label(q.Question).Placeholder(q.Question).
-			ReadOnly(stale).Disabled(disabled && !stale).Grow(1).Submitted() {
-			submit = true
+		} else {
+			_, h := c.Size()
+			form := a.answerForms[ask.Key()]
+			in := ui.TextArea(c.Key(struct{ Field string }{q.ID}), value).Label(q.Question).Placeholder(q.Question).
+				Lines(1, 6).MinHeight(0).MaxHeight(min(float32(120), h*.16)).Padding(6, 8).FixedLineHeight(20).FontSize(13).
+				ReadOnly(stale).Disabled(disabled && !stale).FillWidth()
+			in.OnTextKey(func(key ui.TextKey) bool {
+				if !clarifySubmit(key.Key, key.Mods) {
+					return false
+				}
+				a.submitClarify(ask, form, q.ID, key.Text())
+				return true
+			})
+			if in.Focused() && !disabled {
+				mod := "Ctrl"
+				if runtime.GOOS == "darwin" {
+					mod = "Cmd"
+				}
+				ui.Text(c, fmt.Sprintf(S("ask.editKeys"), mod)).FontSize(10.5).TextColor(a.pal.Text3)
+			}
 		}
 	}
 	ready := true

@@ -1,0 +1,47 @@
+@e1613 [button] "返回会话列表" actions=press,focus bounds=18,9.5,30x32 id=6420827271099258612
+@e1614 [button] "上一个访问的会话" actions=press,focus bounds=58,9.5,30x32 id=16074429218683534157
+@e1615 [button] "下一个访问的会话" disabled bounds=90,9.5,30x32 id=7203145708642031183
+@e1616 [text] "H research" bounds=130,5.5,151x19 id=9100535665244293277
+@e1617 [text] "等你处理" bounds=147,27.5,27.85869598388672x17 id=11224567807315187671
+@e1618 [text] "H · Same name · 本地标题" bounds=189.85870361328125,29,91.14130401611328x14 id=13023820625055882697
+@e1619 [button] "搜索" actions=press,focus bounds=292,9.5,34x32 id=8222858998010917925
+@e1620 [button] "新会话" actions=press,focus bounds=327,9.5,34x32 id=1790989904975936282
+@e1621 [button] "原终端快照" actions=press,focus bounds=362,9.5,34x32 id=13072455345554417531
+@e1622 [button] "本地阅读书签" actions=press,focus bounds=397,9.5,34x32 id=16496160003646174542
+@e1623 [button] "管理本地分组" actions=press,focus bounds=432,9.5,34x32 id=4519628940992914186
+@e1624 [button] "刷新" actions=press,focus bounds=467,9.5,34x32 id=11577856126811491186
+@e1625 [list] key=transcript item=0/19 bounds=0,52,520x118.60000610351562 id=71161593467326676
+  @e1626 [listItem] "08:43 收藏消息 15 Message 15: history paragraph for continued reading. This is controlled history, not live output." key="15" offscreen item=16/19 actions=scrollIntoView bounds=18,-253.31997680664062,484x100.97999572753906 id=5743405608921982338
+    @e1627 [text] "08:43" offscreen actions=scrollIntoView bounds=18,-224.31997680664062,29x14 id=3347172902171499328
+    @e1628 [button] "收藏消息 15" offscreen actions=press,focus,scrollIntoView bounds=472,-229.31997680664062,30x24 id=1022987873574112954
+    @e1629 [text] "Message 15: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-199.31997680664062,484x46.97999954223633 id=10353692718960884789
+  @e1630 [listItem] "08:53 收藏消息 16 Message 16: history paragraph for continued reading. This is controlled history, not live output." key="16" offscreen item=17/19 actions=scrollIntoView bounds=18,-152.33998107910156,484x100.97999572753906 id=18082428260968800141
+    @e1631 [text] "08:53" offscreen actions=scrollIntoView bounds=18,-123.33998107910156,28x14 id=10895931075223558438
+    @e1632 [button] "收藏消息 16" offscreen actions=press,focus,scrollIntoView bounds=472,-128.33998107910156,30x24 id=8968197556013899005
+    @e1633 [text] "Message 16: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,-98.33998107910156,484x46.97999954223633 id=8220927909976930096
+  @e1634 [listItem] "09:03 收藏消息 17 Message 17: history paragraph for continued reading. This is controlled history, not live output." key="17" offscreen item=18/19 actions=scrollIntoView bounds=18,-51.3599853515625,484x100.97999572753906 id=6133540127328254591
+    @e1635 [text] "09:03" offscreen actions=scrollIntoView bounds=18,-22.3599853515625,30x14 id=3597034065133109362
+    @e1636 [button] "收藏消息 17" offscreen actions=press,focus,scrollIntoView bounds=472,-27.3599853515625,30x24 id=740118351579539565
+    @e1637 [text] "Message 17: history paragraph for continued reading. This is controlled history, not live output." offscreen actions=scrollIntoView bounds=18,2.6400146484375,484x46.97999954223633 id=6851963704278361118
+  @e1638 [listItem] "09:13 收藏消息 18 Message 18: history paragraph for continued reading. This is controlled history, not live output." key="18" item=19/19 actions=scrollIntoView bounds=18,49.62001037597656,484x100.97999572753906 id=5317228415583526724
+    @e1639 [text] "09:13" actions=scrollIntoView bounds=18,78.62001037597656,27x14 id=9700806620121257955
+    @e1640 [button] "收藏消息 18" actions=press,focus,scrollIntoView bounds=472,73.62001037597656,30x24 id=3278933770464740104
+    @e1641 [text] "Message 18: history paragraph for continued reading. This is controlled history, not live output." actions=scrollIntoView bounds=18,103.62001037597656,484x46.97999954223633 id=14765558606420453427
+@e1642 [scroll] key=composer-pending bounds=18,180.60000610351562,484x110.39999389648438 id=13573725160250665179
+  @e1684 [text] "说明计划与审核备注" actions=scrollIntoView bounds=33,193.60000610351562,407x20 id=863713832067217468
+  @e1685 [text] "等你处理" actions=scrollIntoView bounds=447,196.10000610351562,40x15 id=17190900007126864846
+  @e1686 [text] "更新后的计划？" actions=scrollIntoView bounds=33,222.60000610351562,454x22 id=11967023717802571231
+  @e1687 [textField] "更新后的计划？" placeholder="更新后的计划？" key="{plan}" multiline selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,253.60000610351562,454x34 id=13079166071879939627
+  @e1688 [text] "审核备注？" offscreen actions=scrollIntoView bounds=33,296.6000061035156,454x22 id=1394853318452214287
+  @e1689 [textField] "审核备注？" placeholder="审核备注？" key="{notes}" multiline offscreen selection=0,0 actions=focus,setValue,scrollIntoView bounds=33,327.6000061035156,454x34 id=5620230405692719752
+  @e1690 [text] "审核范围？" offscreen actions=scrollIntoView bounds=33,370.6000061035156,454x22 id=2569844165967671992
+  @e1691 [button] "Docs only" offscreen actions=press,focus,scrollIntoView bounds=33,401.6000061035156,94x32 id=1561199800751435793
+  @e1692 [button] "Code review" offscreen actions=press,focus,scrollIntoView bounds=133,401.6000061035156,111x32 id=5762940213587012100
+  @e1693 [button] "回答" disabled offscreen actions=scrollIntoView bounds=33,442.6000061035156,454x32 id=9230990313072629417
+@e1653 [text] "草稿已存本机" bounds=29,313,320x17 id=5642266366285836877
+@e1654 [button] "专注阅读" actions=press,focus bounds=357,306,52x31 id=10481405546685534345
+@e1655 [button] "展开编辑" actions=press,focus bounds=417,306,74x31 id=862854358484900717
+@e1656 [textField] "消息" value="KEEP H DRAFT" placeholder="回复 agent…" key="{composer {H h-one}}" multiline selection=12,12 actions=focus,setValue bounds=29,343,462x35 id=15505332826280200788
+@e1657 [text] "先回答等你处理的问题" bounds=29,384,462x17 id=12870327721337752300
+@e1658 [text] "Enter 排队 · Shift+Enter 换行" bounds=29,414.5,398x17 id=15279030887444878845
+@e1659 [button] "排队" actions=press,focus bounds=435,407,56x32 id=16475005731467822154
