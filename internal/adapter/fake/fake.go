@@ -31,7 +31,10 @@ type World struct {
 	// Stream makes Send answer with a reply that arrives in pieces, as a real
 	// model does, so the view's streaming path is exercised.
 	Stream bool
-	emit   func(core.Notice)
+	// Limited overrides capabilities for fixtures. Set it before connecting;
+	// zero keeps the demo's full capabilities.
+	Limited core.Cap
+	emit    func(core.Notice)
 }
 
 // Retitle renames a session. It is for tests that need a title long enough to
@@ -138,8 +141,11 @@ func (w *World) Source() core.SourceID {
 	return w.source
 }
 
-// Caps is everything Hermes can do, which is what the demo imitates.
+// Caps uses the fixture limit, or everything Hermes can do for the demo.
 func (w *World) Caps() core.Cap {
+	if w.Limited != 0 {
+		return w.Limited
+	}
 	return core.CapList | core.CapRead | core.CapWatch | core.CapSend |
 		core.CapInterrupt | core.CapApprove | core.CapClarify | core.CapSearch |
 		core.CapNew | core.CapExpand

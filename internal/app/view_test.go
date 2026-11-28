@@ -313,14 +313,11 @@ func TestApprovalCardAnswersAndGoesAway(t *testing.T) {
 }
 
 func TestReadOnlySourceHidesTheComposer(t *testing.T) {
-	a := newTest(t)
+	a := newTest(t, func(w *fake.World) { w.Limited = core.CapList | core.CapRead })
 	waitSessions(t, a)
 	groups := a.groups()
 	s := groups[0].Rows[0].Session
 	a.open(s.Key())
-	// Pretend the connection is read-only, as a history source is.
-	conn, _ := a.client.Conn(s.Source)
-	conn.Caps = core.CapList | core.CapRead
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	// The badge in the header, and the composer's own sentence about where a

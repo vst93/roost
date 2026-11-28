@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/vst93/roost/internal/adapter/fake"
 	"github.com/vst93/roost/internal/core"
 )
 
@@ -81,10 +82,8 @@ func TestNewSessionStartsAndOpens(t *testing.T) {
 
 // TestNewSessionIsNotOfferedWithoutCapability keeps the entry honest.
 func TestNewSessionIsNotOfferedWithoutCapability(t *testing.T) {
-	a := newTest(t)
+	a := newTest(t, func(w *fake.World) { w.Limited = core.CapList | core.CapRead })
 	waitSessions(t, a)
-	conn, _ := a.client.Conn("demo")
-	conn.Caps = core.CapList | core.CapRead
 	if got := a.client.Creatable(); len(got) != 0 {
 		t.Errorf("a read-only source offered to start a session: %v", got)
 	}

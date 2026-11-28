@@ -72,9 +72,16 @@ func TestShots(t *testing.T) {
 		{"no-session-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
 		{"offline-source-narrow", 640, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
 		{"connecting-source-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		// Capability-limited sources connect normally; neither has a draft.
+		{"readonly-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"readonly-dark-zh", 1240, 820, true, i18n.ZH, false, false, 300 * time.Millisecond},
 	}
 	for _, c := range cases {
+		readonly := c.name == "readonly-dark" || c.name == "readonly-dark-zh"
 		var tweaks []func(*fake.World)
+		if readonly {
+			tweaks = append(tweaks, func(w *fake.World) { w.Limited = core.CapList | core.CapRead })
+		}
 		if c.name == "connected-empty-dark" {
 			tweaks = append(tweaks, func(w *fake.World) { w.Clear() })
 		}
@@ -123,6 +130,22 @@ func TestShots(t *testing.T) {
 			a.list.ScrollTo(0, ui.Start)
 		}
 		switch c.name {
+		case "readonly-dark", "readonly-dark-zh":
+			waitConnState(t, a, "demo", client.StateConnected)
+			// Use a settled session without pending approvals, not an offline
+			// source or a manually fabricated read-only connection snapshot.
+			a.open(core.SessionKey{Source: "demo", ID: "s4"})
+			waitLoad(t, a)
+			if a.loadErr != nil || len(a.transcript) == 0 {
+				t.Fatalf("%s: transcript did not load: %v", c.name, a.loadErr)
+			}
+			if a.capsOf(a.selected) != core.CapList|core.CapRead || !a.connected(a.selected) {
+				t.Fatalf("%s: source is not connected with read-only capabilities", c.name)
+			}
+			if a.composer != "" || a.local.Get(a.selected).Draft != "" {
+				t.Fatalf("%s: the read-only fixture has a draft", c.name)
+			}
+			t.Logf("%s: source=%s session=%s connected=true caps=CapList|CapRead draft=empty", c.name, a.selected.Source, a.selected.ID)
 		case "palette-dark":
 			a.openPalette()
 			a.palette.query = "upload"
@@ -173,6 +196,19 @@ func TestShots(t *testing.T) {
 		tt.Frame()
 		tt.Advance(c.settle)
 		tt.Frame()
+		if readonly {
+			for _, key := range []string{"settings.readonly", "composer.readonlyHint"} {
+				r, ok := tt.Find(i18n.S(key))
+				if !ok || r.X < 0 || r.Y < 0 || r.X+r.W > float32(c.w) || r.Y+r.H > float32(c.h) {
+					t.Fatalf("%s: %s is missing or outside the window: %+v", c.name, key, r)
+				}
+			}
+			for _, key := range []string{"header.new", "composer.label", "composer.send", "composer.queue"} {
+				if _, ok := tt.Find(i18n.S(key)); ok {
+					t.Fatalf("%s: read-only view offers %s", c.name, key)
+				}
+			}
+		}
 		f, err := os.Create(filepath.Join(dir, c.name+".png"))
 		if err != nil {
 			t.Fatal(err)
