@@ -1,13 +1,17 @@
 package app
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/adapter/fake"
+	"github.com/vst93/roost/internal/adapter/hermes"
 	"github.com/vst93/roost/internal/core"
 )
 
@@ -93,11 +97,26 @@ func TestNewSessionIsNotOfferedWithoutCapability(t *testing.T) {
 	}
 }
 
-// TestAFinishedReplyReplacesTheStreamedOne is the rule that a delta and the
-// message.complete ending the same reply arrive under different ids, so
-// matching on the id alone would show the answer twice.
+// TestAFinishedReplyReplacesTheStreamedOne replaces the old joinHistory rule:
+// deltas stay in the preview; a successful snapshot read started after the
+// preview stops retires it, leaving exactly one official reply.
 func TestAFinishedReplyReplacesTheStreamedOne(t *testing.T) {
-	a := newTest(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/sessions/s1/messages" {
+			t.Errorf("unexpected snapshot request: %s", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"session_id":"s1","messages":[{"id":99,"role":"assistant","content":"Found it: a race."}]}`))
+	}))
+	t.Cleanup(server.Close)
+	a := newTestWith(t, func(src core.Source) (adapter.Adapter, error) {
+		// Suppress unrelated list/watch notices, but use the real history
+		// adapter and App.load callback rather than copying its clear guard.
+		return blockingAdapter{Adapter: hermes.New(hermes.Config{BaseURL: server.URL, SourceID: src.ID})}, nil
+	})
+	t.Cleanup(a.client.Close)
 	a.hasSel = true
 	a.selected = core.SessionKey{Source: "demo", ID: "s1"}
 
@@ -108,11 +127,18 @@ func TestAFinishedReplyReplacesTheStreamedOne(t *testing.T) {
 			Role: core.RoleAssistant, Text: part, Streaming: true,
 		})
 	}
-	if len(a.transcript) != 1 {
-		t.Fatalf("deltas made %d events, want 1", len(a.transcript))
+	if a.preview == nil {
+		t.Fatal("the deltas left no live excerpt to show")
 	}
-	if got := a.transcript[0].Text; got != "Found it: a race." {
+	if got := a.preview.Text; got != "Found it: a race." {
 		t.Errorf("streamed text = %q", got)
+	}
+	if !a.preview.Streaming || a.previewDone {
+		t.Errorf("the stream is no longer running: streaming = %v, done = %v", a.preview.Streaming, a.previewDone)
+	}
+	// A delta is an excerpt. History comes from the snapshot and nowhere else.
+	if len(a.transcript) != 0 {
+		t.Fatalf("deltas wrote %d events into the transcript", len(a.transcript))
 	}
 
 	a.mergeEventLocked(core.Event{
@@ -120,23 +146,58 @@ func TestAFinishedReplyReplacesTheStreamedOne(t *testing.T) {
 		Text: "Found it: a race.", Streaming: false,
 		Tokens: &core.Tokens{In: 10, Out: 5},
 	})
+	if a.preview == nil {
+		t.Fatal("the complete frame retired the excerpt before history arrived")
+	}
+	if got := a.preview.Text; got != "Found it: a race." {
+		t.Errorf("complete text = %q", got)
+	}
+	if n := strings.Count(a.preview.Text, "Found it: a race."); n != 1 {
+		t.Errorf("the answer appears %d times in the excerpt: %q", n, a.preview.Text)
+	}
+	if a.preview.Streaming || !a.previewDone {
+		t.Errorf("the excerpt is still marked running: streaming = %v, done = %v", a.preview.Streaming, a.previewDone)
+	}
+	if a.preview.Tokens == nil || a.preview.Tokens.In != 10 || a.preview.Tokens.Out != 5 {
+		t.Errorf("tokens = %+v", a.preview.Tokens)
+	}
+	if len(a.transcript) != 0 {
+		t.Fatalf("the complete frame wrote %d events into the transcript", len(a.transcript))
+	}
+
+	// Only the real successful snapshot callback may populate history and
+	// clear the stopped, unchanged preview. Never call clearPreview here.
+	version := a.previewVersion
+	a.loading = true
+	a.load(a.selected)
+	waitLoad(t, a)
+	if a.loadErr != nil {
+		t.Fatalf("snapshot read failed: %v", a.loadErr)
+	}
+	if a.preview != nil {
+		t.Errorf("the completed preview survived the successful snapshot: %+v", a.preview)
+	}
+	if a.previewVersion != version+1 {
+		t.Errorf("preview version = %d, want one retirement after %d", a.previewVersion, version)
+	}
 	if len(a.transcript) != 1 {
-		t.Fatalf("the complete frame appended a second reply: %d events", len(a.transcript))
+		t.Fatalf("snapshot has %d events, want one official reply", len(a.transcript))
 	}
-	got := a.transcript[0]
-	if got.Streaming {
-		t.Error("the reply is still marked streaming")
+	if got := a.transcript[0]; got.Kind != core.EventMessage || got.Role != core.RoleAssistant || got.Text != "Found it: a race." {
+		t.Errorf("official reply = %+v", got)
 	}
-	if got.Text != "Found it: a race." {
-		t.Errorf("text = %q", got.Text)
+	n := 0
+	for _, e := range a.transcript {
+		n += strings.Count(e.Text, "Found it: a race.")
 	}
-	if got.Tokens == nil || got.Tokens.Out != 5 {
-		t.Errorf("tokens = %+v", got.Tokens)
+	if n != 1 {
+		t.Errorf("the reply occurs %d times in the official snapshot, want 1", n)
 	}
 }
 
-// TestAToolCallBetweenRepliesIsItsOwnEvent keeps the fold from swallowing a
-// tool line into the reply above it.
+// TestAToolCallBetweenRepliesIsItsOwnEvent keeps a tool line from being folded
+// into the reply above it: the excerpt shows the newest output only, so the
+// reply that follows a tool call must stand alone instead of being glued on.
 func TestAToolCallBetweenRepliesIsItsOwnEvent(t *testing.T) {
 	a := newTest(t)
 	a.hasSel = true
@@ -146,11 +207,44 @@ func TestAToolCallBetweenRepliesIsItsOwnEvent(t *testing.T) {
 	a.mergeEventLocked(core.Event{ID: "e2", Kind: core.EventTool, Role: core.RoleTool, Tool: "Read", Text: "x"})
 	a.mergeEventLocked(core.Event{ID: "e3", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "two", Streaming: true})
 
-	if len(a.transcript) != 3 {
-		t.Fatalf("events = %d, want 3", len(a.transcript))
+	if a.preview == nil {
+		t.Fatal("the tool call and the reply left no live excerpt")
 	}
-	if a.transcript[0].Text != "one" || a.transcript[2].Text != "two" {
-		t.Errorf("replies merged across the tool call: %q / %q", a.transcript[0].Text, a.transcript[2].Text)
+	if got := a.preview.Text; got != "two" {
+		t.Errorf("excerpt text = %q, want the reply after the tool call", got)
+	}
+	if a.preview.Kind != core.EventMessage {
+		t.Errorf("excerpt kind = %v, want message", a.preview.Kind)
+	}
+	if strings.Contains(a.preview.Text, "one") {
+		t.Errorf("the reply above the tool call leaked into the excerpt: %q", a.preview.Text)
+	}
+	// The tool line and both replies belong to the snapshot's history, not here.
+	if len(a.transcript) != 0 {
+		t.Fatalf("live output wrote %d events into the transcript", len(a.transcript))
+	}
+
+	// The authoritative snapshot preserves the tool as its own event; the
+	// latest-output preview is not a substitute for those three history rows.
+	a.transcript = []core.Event{
+		{ID: "h1", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "one"},
+		{ID: "h2", Kind: core.EventTool, Role: core.RoleTool, Tool: "Read", Text: "x"},
+		{ID: "h3", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "two"},
+	}
+	if len(a.transcript) != 3 {
+		t.Fatalf("snapshot events = %d, want 3", len(a.transcript))
+	}
+	if a.transcript[0].Text != "one" {
+		t.Errorf("first reply = %q", a.transcript[0].Text)
+	}
+	if a.transcript[1].Kind != core.EventTool {
+		t.Errorf("middle event kind = %v, want tool", a.transcript[1].Kind)
+	}
+	if a.transcript[1].Tool != "Read" {
+		t.Errorf("middle event tool = %q, want Read", a.transcript[1].Tool)
+	}
+	if a.transcript[2].Text != "two" {
+		t.Errorf("second reply = %q", a.transcript[2].Text)
 	}
 }
 
