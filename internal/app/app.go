@@ -134,6 +134,16 @@ type App struct {
 	termOpen bool
 	// palette is the search panel over the window.
 	palette paletteState
+	// findWasOpen remembers that the find bar was on screen last frame, so the
+	// frame after it closes can give the focus back to the body. It belongs to
+	// this window: a second App in the same process must not inherit it.
+	findWasOpen bool
+	// bodyFocus asks the transcript to take the keyboard, which is how the body
+	// gets the focus back in a session that has no editor (read-only history).
+	bodyFocus bool
+	// bodyFocused says the transcript holds the keyboard, so it stays focusable
+	// while it does and drops out of the focus order when it lets go.
+	bodyFocused bool
 	// tray is the menu bar icon, nil where the desktop has none.
 	tray *mygo.Tray
 	// newChat is the panel that starts a session.

@@ -622,6 +622,7 @@ var en = map[string]string{
 	"composer.stop":        "Stop",
 	"composer.label":       "Message",
 	"search.label":         "Search the conversation",
+	"transcript.body":      "Conversation text",
 	"composer.hint":        "Enter to send · Shift+Enter for a new line",
 
 	// Asks
@@ -1307,6 +1308,7 @@ var zh = map[string]string{
 	"composer.stop":        "停止",
 	"composer.label":       "消息",
 	"search.label":         "搜索对话",
+	"transcript.body":      "对话正文",
 	"composer.hint":        "Enter 发送 · Shift+Enter 换行",
 
 	"ask.title":      "等你处理",

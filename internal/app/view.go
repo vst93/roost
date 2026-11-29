@@ -245,10 +245,6 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 		})
 }
 
-// findWasOpen remembers that the find bar was on screen last frame, so the frame
-// after it closes can give the focus back to the body.
-var findWasOpen bool
-
 // filterNoMatchNotice is the state a filtered list shows: what the list is, and
 // the one action that brings the rest back. It lives here, with the list, so the
 // sidebar file keeps its filter panel untouched.
@@ -863,12 +859,18 @@ func (a *App) transcriptView(c *ui.Context) {
 		// The find bar closed since the last frame (Escape, or the window's own
 		// close): hand the keyboard back to the body instead of leaving it
 		// nowhere. Whoever closed it, this is the frame after.
-		if !a.searching && findWasOpen {
-			findWasOpen = false
-			a.composerFocus = a.hasSel
+		if !a.searching && a.findWasOpen {
+			a.findWasOpen = false
+			// A writable session's editor takes the focus; a read-only history
+			// has no editor at all, so the transcript itself takes it.
+			if a.hasSel && a.capsOf(a.selected).Has(core.CapSend) {
+				a.composerFocus = true
+			} else {
+				a.bodyFocus = a.hasSel
+			}
 		}
 		if a.searching {
-			findWasOpen = true
+			a.findWasOpen = true
 			a.searchBar(c)
 		}
 		if a.bookmarkID != "" {
@@ -930,7 +932,7 @@ func (a *App) transcriptView(c *ui.Context) {
 		}
 		// The find bar and error banners come and go above this list. Give
 		// the widget (not only its rows) a stable identity before construction.
-		ui.List(c.Key("transcript"), &a.list, count, func(i int) {
+		transcript := ui.List(c.Key("transcript"), &a.list, count, func(i int) {
 			// One centred column of reading width: a 1400-point window with the
 			// prose pinned to the left edge is what made the transcript read as
 			// a demo.
@@ -952,6 +954,17 @@ func (a *App) transcriptView(c *ui.Context) {
 				}
 			})
 		}).Grow(1).Padding(20, transcriptPad).Gap(0).Justify(ui.Start)
+		if a.bodyFocus || a.bodyFocused {
+			// A session with no editor still has a body to come back to. It is
+			// focusable only while it holds the keyboard, so it never joins the
+			// header's control row.
+			transcript.Focusable().Label(S("transcript.body"))
+			if a.bodyFocus {
+				transcript.Focus()
+				a.bodyFocus = false
+				a.bodyFocused = true
+			}
+		}
 		// Following the end is a mode, and the person can leave it by scrolling
 		// up. Saying so, with a way back, is what keeps a new reply from being
 		// missed without taking the reading position away.

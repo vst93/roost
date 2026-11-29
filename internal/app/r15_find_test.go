@@ -204,3 +204,69 @@ func TestEscapeReturnsTheKeyboard(t *testing.T) {
 		}
 	}
 }
+
+// D1: the find bar's "was open" memory belongs to one window. A second App in
+// the same process must not inherit it and focus its editor on its first frame.
+func TestFindStateDoesNotLeakBetweenApps(t *testing.T) {
+	first := r15App(t)
+	ft := ui.NewTester(first.View, 1240, 820)
+	ft.Frame()
+	ft.Key(ui.Cmd, ui.KeyF)
+	ft.Frame()
+	if !first.searching {
+		t.Fatal("D1 the first window's find bar did not open")
+	}
+	// Close it without drawing another frame: the "was open" flag stays set on
+	// this window, which is exactly the state that used to leak.
+	first.closeFind()
+	if !first.findWasOpen {
+		t.Fatal("D1 the first window did not record that its find bar was open")
+	}
+	second := r15App(t)
+	st := ui.NewTester(second.View, 1240, 820)
+	st.Frame()
+	if st.Focused(S("composer.label")) {
+		t.Error("D1 the second window's editor took the focus from the first window's find state")
+	}
+	if second.findWasOpen {
+		t.Error("D1 the second window inherited the find state of the first")
+	}
+}
+
+// D2: a read-only session has no editor, so closing the find bar must still land
+// the focus on a real, focusable node of the body.
+func TestFindEscapeFocusesTheBodyWithoutAnEditor(t *testing.T) {
+	a := newTest(t, func(w *fake.World) { w.Limited = core.CapList | core.CapRead })
+	waitSessions(t, a)
+	a.open(a.groups()[0].Rows[0].Session.Key())
+	waitLoad(t, a)
+	if a.capsOf(a.selected).Has(core.CapSend) {
+		t.Fatal("D2 the fixture is writable; it must be read-only for this case")
+	}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Frame()
+	if !a.searching || !tt.Focused(S("search.label")) {
+		t.Fatalf("D2 the find bar did not open in the read-only session: searching=%t", a.searching)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	if a.searching {
+		t.Fatal("D2 Escape did not close the find bar")
+	}
+	if tt.Focused(S("search.label")) {
+		t.Error("D2 the focus stayed in the find field")
+	}
+	// A concrete node, not nothing: the transcript itself takes the keyboard.
+	if !tt.Focused(S("transcript.body")) {
+		focused := ""
+		for _, info := range tt.AccessAll() {
+			if info.Focused {
+				focused = info.Name
+			}
+		}
+		t.Errorf("D2 the focus did not land on the body; focused node = %q", focused)
+	}
+}
