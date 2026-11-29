@@ -187,6 +187,15 @@ func (a *App) takeQueued(k core.SessionKey, index int, expected string) {
 		a.toast(S("queue.keepDraft"))
 		return
 	}
+	// Only the head is in flight: taking that one back would retire the sending
+	// marker. The entries behind it are not being delivered, so they stay
+	// available.
+	if index == 0 {
+		if st := a.local.Get(k); st.QueueSending {
+			a.toastErr(S("queue.inFlight"))
+			return
+		}
+	}
 	var text string
 	err := a.local.Update(k, func(s *store.SessionLocal) {
 		if index < 0 || index >= len(s.Queue) || s.Queue[index] != expected {
@@ -212,23 +221,40 @@ func (a *App) takeQueued(k core.SessionKey, index int, expected string) {
 }
 
 func (a *App) resumeQueue(k core.SessionKey, expected string) {
-	if !a.hasSel || a.selected != k || a.draining[k] || !a.queueReady(k) {
+	if !a.hasSel || a.selected != k || a.draining[k] {
 		return
 	}
 	st := a.local.Get(k)
 	if len(st.Queue) == 0 || st.Queue[0] != expected {
 		return
 	}
+	// In flight or unconfirmed: resuming here would be a second delivery of the
+	// same message, so it stays refused until the marker clears.
+	if st.QueueSending || st.Failed != "" || st.FailErr != "" {
+		return
+	}
 	a.queueConfirm = false
-	a.startQueue(k, true)
+	// Resume releases the pause only. The head is sent by the ordinary drain
+	// path once this session really is ready, which is why nothing is appended,
+	// nothing is skipped, and no send happens now.
+	if err := a.local.Update(k, func(s *store.SessionLocal) {
+		s.QueuePaused = false
+		s.QueueWait = false
+	}); err != nil {
+		a.queueSaveError(err)
+		return
+	}
+	a.refresh()
 }
 
 func (a *App) queueReason(k core.SessionKey, st store.SessionLocal) string {
 	switch {
-	case a.draining[k]:
-		return S("queue.sending")
-	case st.QueueSending || st.Failed != "":
-		return S("queue.uncertain")
+	case a.draining[k] || st.QueueSending:
+		// The head is in flight: nothing here may send it a second time.
+		return S("queue.inFlight")
+	case st.Failed != "" || st.FailErr != "":
+		// Failed, and the retry is the only thing that sends it again.
+		return S("queue.failed")
 	case st.QueuePaused:
 		return S("queue.paused")
 	case !a.connected(k):
@@ -271,7 +297,11 @@ func (a *App) queueStrip(c *ui.Context) {
 				}
 			}
 		})
-		ui.Text(c, a.queueReason(k, st)).FontSize(11).TextColor(a.pal.Text2)
+		reason := a.queueReason(k, st)
+		ui.Text(c, reason).FontSize(11).TextColor(a.pal.Text2)
+		if st.QueuePaused {
+			ui.Text(c, S("queue.pausedBadge")).FontSize(10).TextColor(a.pal.Working)
+		}
 		if st.FailErr != "" {
 			ui.Text(c, st.FailErr).FontSize(11).TextColor(a.pal.Blocked).MaxLines(3).Selectable()
 		}
@@ -289,7 +319,7 @@ func (a *App) queueStrip(c *ui.Context) {
 						Label(fmt.Sprintf(S("queue.viewItem"), i+1)).Clicked() {
 						a.queueDetail = &queueDetailState{key: k, index: i, text: text, queue: q, stale: a.draining[k]}
 					}
-					if ui.Button(c, S("queue.take")).Label(fmt.Sprintf(S("queue.takeItem"), i+1)).FontSize(11).Disabled(draftBusy || a.draining[k]).Clicked() {
+					if ui.Button(c, S("queue.take")).Label(fmt.Sprintf(S("queue.takeItem"), i+1)).FontSize(11).Disabled(draftBusy || a.draining[k] || (st.QueueSending && i == 0)).Clicked() {
 						a.takeQueued(k, i, text)
 					}
 				})
@@ -310,7 +340,8 @@ func (a *App) queueStrip(c *ui.Context) {
 					}
 				})
 			} else if st.QueuePaused || st.QueueSending || st.QueueWait {
-				if ui.Button(c, S("queue.resume")).Disabled(!a.queueReady(k)).Clicked() {
+				blocked := st.QueueSending || st.Failed != "" || st.FailErr != "" || !a.queueReady(k)
+				if ui.Button(c, S("queue.resume")).Disabled(blocked).Clicked() {
 					a.queueConfirm = true
 				}
 			} else if ui.Button(c, S("queue.pause")).Clicked() {
