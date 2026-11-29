@@ -205,20 +205,53 @@ func waitLoad(t *testing.T, a *App) {
 	t.Fatal("the transcript never finished loading")
 }
 
-// A source that cannot be reached must say so. It used to introduce itself as
-// "This source is connected and has not reported any sessions", with an
-// "Offline" line directly underneath it in the same sidebar.
+// A source that cannot be reached must say so in its own classified words: the
+// category, the HTTP status, what to do next, and that loaded history is only a
+// cache. It used to introduce itself as "This source is connected and has not
+// reported any sessions", with an "Offline" line under it in the same sidebar.
+//
+// It must never echo the runtime's raw error body. Since 36c58a8 diagnostics
+// show a category instead, because raw bodies, URLs and wrapped Error() strings
+// may carry credentials (see source_diagnostics.go). This test used to demand
+// the opposite, which asked the product to undo that privacy decision.
 func TestOfflineSourceSaysItCannotBeReached(t *testing.T) {
 	a := newTestOffline(t)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	texts := tt.Texts()
 
+	// Not a session list, not "no source", not "pick one on the left".
 	mustNotShow(t, texts, i18n.S("state.noSessionsTitle"))
 	mustNotShow(t, texts, i18n.S("state.noSourceTitle"))
 	mustNotShow(t, texts, i18n.S("session.noneHint"))
-	if !tt.HasText("Hermes service unavailable") {
-		t.Fatalf("the failure's own words are missing; shown: %v", texts)
+	// The generic advice belongs to the no-error offline state; once there is a
+	// real error it must not stand in for the classified cause.
+	if tt.HasText(i18n.S("state.offlineBody")) {
+		t.Fatalf("generic offline advice replaced the classified cause; shown: %v", texts)
+	}
+
+	// The classified cause carries the category and the status code, in roost's
+	// own words rather than the server's sentence.
+	if want := fmt.Sprintf("%s · HTTP %d", S("source.server"), 503); !tt.HasText(want) {
+		t.Fatalf("classified cause %q is missing; shown: %v", want, texts)
+	}
+	// And it says what to do about that cause.
+	if !tt.HasText(S("source.serverHint")) {
+		t.Fatalf("no next step for a failing runtime; shown: %v", texts)
+	}
+	// Retained history is a cache; drafts and paused deliveries still need a person.
+	if !tt.HasText(S("source.retainedHint")) {
+		t.Fatalf("retained cache is not explained; shown: %v", texts)
+	}
+	// It names the source that cannot be reached, not just "a source".
+	if want := fmt.Sprintf(S("state.offlineTitle"), "Laptop"); !tt.HasText(want) {
+		t.Fatalf("the unreachable source is not named (%q); shown: %v", want, texts)
+	}
+	// The hard line: whatever the runtime sent back stays out of the window.
+	// Substring matching, because a leak would be part of a longer body.
+	rawBody := "Hermes service unavailable"
+	if tt.HasText(rawBody) {
+		t.Fatalf("the server's own error body was echoed: %q", rawBody)
 	}
 	// And it has to offer a way out, not just a diagnosis.
 	if _, ok := tt.Find(i18n.S("conn.retry")); !ok {
@@ -226,6 +259,23 @@ func TestOfflineSourceSaysItCannotBeReached(t *testing.T) {
 	}
 	if _, ok := tt.Find(i18n.S("state.openSettings")); !ok {
 		t.Fatal("no way into settings offered for an unreachable source")
+	}
+	everyKeyTranslated(t, "source.server", "source.serverHint", "source.retainedHint", "state.offlineTitle", "conn.retry", "state.openSettings")
+}
+
+// everyKeyTranslated fails when a key is missing from a catalog or still renders
+// as its own name, which is how an untranslated string reaches a person.
+func everyKeyTranslated(t *testing.T, keys ...string) {
+	t.Helper()
+	previous := i18n.Get()
+	t.Cleanup(func() { i18n.Set(previous) })
+	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
+		i18n.Set(lang)
+		for _, key := range keys {
+			if got := S(key); got == "" || got == key {
+				t.Fatalf("%s: %q is untranslated (renders as %q)", lang, key, got)
+			}
+		}
 	}
 }
 
@@ -243,6 +293,10 @@ func TestConnectingSourceSaysSo(t *testing.T) {
 }
 
 // A real button click must re-list the same source, not merely clear its error.
+// An offline state that carries an error renders the classified cause plus the
+// retained-cache note (view.go); the generic state.offlineBody is only for an
+// offline state without an error, so looking for it here was looking in the
+// wrong state, not catching a missing recovery advice.
 func TestOfflineRetryRecovers(t *testing.T) {
 	for _, width := range []int{1240, 640} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
@@ -251,8 +305,23 @@ func TestOfflineRetryRecovers(t *testing.T) {
 			waitConnState(t, a, "demo", client.StateError)
 			tt := ui.NewTester(a.View, width, 820)
 			tt.Frame()
-			if !tt.HasText(i18n.S("state.offlineBody")) {
-				t.Fatal("missing recovery advice")
+			// Prove the button is there before relying on it, and prove the
+			// state says what failed rather than only that something failed.
+			if _, ok := tt.Find(S("conn.retry")); !ok {
+				t.Fatal("no retry button to click in the offline state")
+			}
+			if !tt.HasText(S("source.unknown")) {
+				t.Fatalf("the unclassified cause is not named; shown: %v", tt.Texts())
+			}
+			if !tt.HasText(S("source.unknownHint")) {
+				t.Fatalf("no next step for an unclassified cause; shown: %v", tt.Texts())
+			}
+			if !tt.HasText(S("source.retainedHint")) {
+				t.Fatalf("retained cache is not explained; shown: %v", tt.Texts())
+			}
+			// The fixture's own Error() string is not a diagnosis roost may show.
+			if tt.HasText("service unavailable") {
+				t.Fatalf("the adapter's raw error text was echoed; shown: %v", tt.Texts())
 			}
 			source.ready.Store(true)
 			if err := tt.Click(i18n.S("conn.retry")); err != nil {
@@ -262,6 +331,7 @@ func TestOfflineRetryRecovers(t *testing.T) {
 			tt.Frame()
 			mustShow(t, tt.Texts(), i18n.S("state.noSessionsTitle"))
 			mustNotShow(t, tt.Texts(), i18n.S("session.noneHint"))
+			everyKeyTranslated(t, "conn.retry", "source.unknown", "source.unknownHint", "source.retainedHint", "state.noSessionsTitle")
 		})
 	}
 }
