@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -206,44 +207,128 @@ func TestKeyboardSendsMessage(t *testing.T) {
 	}
 }
 
-// The focus ring has to be visible against the surface it is drawn on, in both
-// themes: a ring you cannot see is the same as no keyboard focus at all.
+// Check opaque focus source colours on the root and card surfaces, not rendered
+// pixels, focus reachability or every possible widget background. The non-text
+// 3:1 threshold is separate from the 4.5:1 small-text contrast criterion.
 func TestFocusRingIsVisible(t *testing.T) {
+	total := 0
 	for _, c := range []struct {
 		name string
-		pal  Palette
-		dark bool
+		th   *ui.Theme
 	}{
-		{"dark", Dark(), true},
-		{"light", Light(), false},
+		{"Dark", Dark().Theme(true)},
+		{"Light", Light().Theme(false)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			th := c.pal.Theme(c.dark)
-			if th.Focus == th.Background {
-				t.Fatal("focus ring is the background colour")
+			th := c.th
+			checks := 0
+			check := func(ok bool, format string, args ...any) {
+				t.Helper()
+				checks++
+				total++
+				if !ok {
+					t.Errorf(format, args...)
+				} else {
+					t.Logf("PASS "+format, args...)
+				}
 			}
-			// Rough perceptual distance: the ring only reads as a ring if it
-			// stands away from the surface it sits on.
-			if d := luminanceGap(th.Focus, th.Background); d < 0.15 {
-				t.Fatalf("focus ring is too close to the background (gap %.2f)", d)
+			check(th.Focus.R != th.Background.R || th.Focus.G != th.Background.G || th.Focus.B != th.Background.B,
+				"G1 %s/Background: Focus=%+v Background=%+v; require different RGB", c.name, th.Focus, th.Background)
+			for _, input := range []struct {
+				name  string
+				color ui.Color
+			}{
+				{"Focus", th.Focus},
+				{"Background", th.Background},
+				{"Surface", th.Surface},
+			} {
+				check(input.color.A == 255, "G2 %s/%s: RGBA=%+v; require A=255", c.name, input.name, input.color)
 			}
-			if th.FocusRingWidth < 1.5 {
-				t.Fatalf("focus ring is %.1f DIPs wide, too thin to notice", th.FocusRingWidth)
+			for _, bg := range []struct {
+				name  string
+				color ui.Color
+			}{
+				{"Background", th.Background},
+				{"Surface", th.Surface},
+			} {
+				ratio := focusContrastRatio(th.Focus, bg.color)
+				check(focusContrastPasses(ratio), "G3 %s/%s: Focus=%+v background=%+v ratio=%.17g require finite ratio >= 3",
+					c.name, bg.name, th.Focus, bg.color, ratio)
+			}
+			check(th.FocusRingWidth >= 1.5, "G4 %s/Background+Surface: width=%g DIPs; require >= 1.5", c.name, th.FocusRingWidth)
+			t.Logf("%s focus conditions=%d", c.name, checks)
+		})
+	}
+	t.Logf("total focus conditions=%d", total)
+}
+
+// focusContrastRatio compares opaque sRGB source colours. The caller checks
+// alpha explicitly; this helper does not pretend to composite transparent RGB.
+func focusContrastRatio(a, b ui.Color) float64 {
+	la, lb := focusLuminance(a), focusLuminance(b)
+	return (math.Max(la, lb) + 0.05) / (math.Min(la, lb) + 0.05)
+}
+
+func focusLuminance(c ui.Color) float64 {
+	linear := func(channel uint8) float64 {
+		s := float64(channel) / 255
+		if s <= 0.04045 {
+			return s / 12.92
+		}
+		return math.Pow((s+0.055)/1.055, 2.4)
+	}
+	return 0.2126*linear(c.R) + 0.7152*linear(c.G) + 0.0722*linear(c.B)
+}
+
+// TestFocusContrastMath uses synthetic calibration colours, not product RGBs.
+// References were independently computed with 60-digit Decimal arithmetic.
+func TestFocusContrastMath(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		a, b ui.Color
+		want float64
+	}{
+		{"black-white", ui.Hex("#000000"), ui.Hex("#FFFFFF"), 21},
+		{"same", ui.Hex("#128FCD"), ui.Hex("#128FCD"), 1},
+		{"gray-white", ui.Hex("#777777"), ui.Hex("#FFFFFF"), 4.478089453577215},
+		{"red-blue", ui.Hex("#FF0000"), ui.Hex("#0000FF"), 2.148936170212766},
+		{"linear-low", ui.Hex("#0A0A0A"), ui.Hex("#000000"), 1.0607053967097675},
+		{"power-low", ui.Hex("#0B0B0B"), ui.Hex("#000000"), 1.0669307152779832},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := focusContrastRatio(c.a, c.b)
+			if math.IsNaN(got) || math.IsInf(got, 0) || math.Abs(got-c.want) > 1e-6 {
+				t.Errorf("contrast(%+v, %+v) = %.17g, want %.17g within 1e-6", c.a, c.b, got, c.want)
+			}
+			reverse := focusContrastRatio(c.b, c.a)
+			if math.IsNaN(reverse) || math.IsInf(reverse, 0) || math.Abs(got-reverse) > 1e-12 {
+				t.Errorf("contrast symmetry: forward=%.17g reverse=%.17g, tolerance=1e-12", got, reverse)
+			}
+		})
+	}
+	for _, c := range []struct {
+		name  string
+		ratio float64
+		want  bool
+	}{
+		{"below", 2.999999, false},
+		{"boundary", 3, true},
+		{"above", 3.000001, true},
+		{"NaN", math.NaN(), false},
+		{"positive-infinity", math.Inf(1), false},
+		{"negative-infinity", math.Inf(-1), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := focusContrastPasses(c.ratio); got != c.want {
+				t.Errorf("focusContrastPasses(%.17g) = %t, want %t (finite ratio >= 3)", c.ratio, got, c.want)
 			}
 		})
 	}
 }
 
-// luminanceGap is the absolute difference in perceived brightness, 0 to 1.
-func luminanceGap(a, b ui.Color) float64 {
-	lum := func(c ui.Color) float64 {
-		return 0.2126*float64(c.R) + 0.7152*float64(c.G) + 0.0722*float64(c.B)
-	}
-	d := lum(a) - lum(b)
-	if d < 0 {
-		d = -d
-	}
-	return d
+// focusContrastPasses uses the unrounded 3:1 non-text source-colour threshold.
+func focusContrastPasses(ratio float64) bool {
+	return !math.IsNaN(ratio) && !math.IsInf(ratio, 0) && ratio >= 3
 }
 
 // Motion is a preference, not a decoration: with less motion asked for, every
