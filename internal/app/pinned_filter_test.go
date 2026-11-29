@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"reflect"
 	"testing"
@@ -81,7 +82,7 @@ func TestPinnedFilterKeyboardShortWindowAndNextNeeds(t *testing.T) {
 	if _, ok := tt.Find(S("sidebar.pinnedOnly")); ok {
 		t.Fatal("collapsed short filters exposed")
 	}
-	tt.Click(S("groups.toggleFilters"))
+	tt.Click(S("sidebar.filtersShort"))
 	tt.Frame()
 	if err := tt.Click(S("sidebar.pinnedOnly")); err != nil {
 		t.Fatal(err)
@@ -94,9 +95,8 @@ func TestPinnedFilterKeyboardShortWindowAndNextNeeds(t *testing.T) {
 		t.Fatal("keyboard toggle failed")
 	}
 	a.sidebarNav.pinned, a.sidebarNav.drafts, a.sidebarNav.query = true, true, "no-match"
-	tt.Click(S("groups.toggleFilters"))
 	tt.Frame()
-	if !tt.HasText(S("groups.moreFilters") + " · 3") {
+	if !tt.HasText(fmt.Sprintf(S("sidebar.filterCount"), 0, 3)) {
 		t.Fatal("collapsed active filter count")
 	}
 	// No headless asynchronous history callback; next-needs still runs exact

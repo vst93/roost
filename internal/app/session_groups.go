@@ -86,63 +86,10 @@ func groupMatches(groups []store.SessionGroup, filter string, k core.SessionKey)
 	return filter == ungroupedFilter && !grouped
 }
 
-func (a *App) groupFilter(c *ui.Context) {
-	groups := a.localGroups().All()
-	label := S("groups.all")
-	if a.sidebarNav.group == ungroupedFilter {
-		label = S("groups.ungrouped")
-	}
-	if id := a.sidebarNav.group; id != "" && id != ungroupedFilter {
-		found := false
-		for _, g := range groups {
-			if g.ID == id {
-				label = g.Name
-				found = true
-				break
-			}
-		}
-		if !found {
-			a.sidebarNav.group = ""
-		}
-	}
-	ui.Row(c).Gap(6).Children(func() {
-		sel := ui.SelectBase(c, &a.sidebarNav.group)
-		sel.Trigger.Label(S("groups.filter")).Grow(1).Padding(6, 8).Radius(6).Background(a.pal.Elevated).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).MaxLines(1).Grow(1)
-				ui.Text(c, "▾").FontSize(10).TextColor(a.pal.Text3)
-			})
-		})
-		sel.Popup(func(panel ui.Element) {
-			panel.Padding(4).Radius(8).Background(a.pal.Elevated).Border(1, a.pal.Hairline)
-			_, height := c.Size()
-			ui.Scroll(c.Key("group-filter-options")).MaxHeight(min(float32(300), height/2)).Children(func() {
-				option := func(id, name string) {
-					item := sel.Item(id).Padding(7, 9).Radius(5)
-					if item.Highlighted() {
-						item.Background(a.pal.Selected)
-					}
-					item.Children(func() { ui.Text(c, name).FontSize(12).TextColor(a.pal.Text).MaxLines(1) })
-				}
-				option("", S("groups.all"))
-				option(ungroupedFilter, S("groups.ungrouped"))
-				for _, g := range groups {
-					option(g.ID, g.Name)
-				}
-			})
-		})
-		if sel.Trigger.Changed() {
-			a.sidebarList.ScrollTo(0, ui.Start)
-		}
-		if ui.Button(c, S("groups.manage")).Label(S("groups.manageLabel")).FontSize(11).Clicked() {
-			k := core.SessionKey{}
-			if a.hasSel {
-				k = a.selected
-			}
-			a.openGroupManager(k)
-		}
-	})
-}
+// The default header no longer offers group filtering: the sources are the
+// only range entry. The groups themselves are untouched and stay reachable
+// from the filter panel and the session menu.
+func (a *App) groupFilter(c *ui.Context) {}
 
 func (a *App) groupManagerView(c *ui.Context) {
 	d := a.groupManager

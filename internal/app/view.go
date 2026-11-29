@@ -203,9 +203,6 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 				if ui.Button(c, S("header.search")).Grow(1).Clicked() {
 					a.openPalette()
 				}
-				if ui.Button(c, S("drafts.short")).Label(S("drafts.title")).Clicked() {
-					a.openDrafts()
-				}
 				if len(a.client.Creatable()) > 0 {
 					if ui.Button(c, "+").Label(S("header.new")).Width(32).Clicked() {
 						a.openNewChat()
@@ -251,6 +248,7 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 // sidebarRows flattens the groups into the rows the list shows.
 type sidebarItem struct {
 	header bool
+	next   bool
 	group  view.Group
 	row    view.Row
 }
@@ -269,6 +267,11 @@ func (a *App) sidebarItems() []sidebarItem {
 			out = append(out, sidebarItem{row: r, group: g})
 		}
 	}
+	// "Next needing attention" belongs to the list, not the header: it walks
+	// the pending work without spending header room.
+	if len(a.needsSessions()) > 0 || len(a.client.Asks()) > 0 {
+		out = append(out, sidebarItem{next: true})
+	}
 	return out
 }
 
@@ -277,6 +280,22 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem) {
 		return
 	}
 	it := items[r.Index]
+	if it.next {
+		text := fmt.Sprintf(S("sidebar.nextNeeds"), len(a.needsSessions()))
+		label := S("sidebar.nextNeedsLabel")
+		if n := len(a.client.Asks()); n > 0 {
+			text = fmt.Sprintf(S("requests.count"), n)
+			label = S("requests.title")
+		}
+		if ui.Button(c, text).Label(label).FontSize(11).Clicked() {
+			if len(a.client.Asks()) > 0 {
+				a.openRequests()
+			} else {
+				a.nextNeeds()
+			}
+		}
+		return
+	}
 	if it.header {
 		closed := a.sidebarNav.collapsed[it.group.Bucket]
 		row := ui.Row(c).Padding(10, 14, 6, 14).Gap(6).AlignItems(ui.Center).
@@ -329,7 +348,7 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
 			})
 			if len(a.client.Conns()) > 1 {
 				source := a.sourceOf(s.Source)
-				ui.Text(c, string(s.Source)+" · "+sourceSection(a.settings.Get(), source).title()+" · "+view.SourceLabel(source)).
+				ui.Text(c, string(s.Source)+" · "+view.SourceLabel(source)).
 					FontSize(10.5).TextColor(a.pal.Text3).MaxLines(1)
 			}
 			var meta []string
