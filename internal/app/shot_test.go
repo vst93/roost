@@ -221,5 +221,6 @@ func TestShots(t *testing.T) {
 		t.Logf("%s: %d texts", c.name, len(tt.Texts()))
 		// What the picture must contain, not only that it was written.
 		checkShot(t, c.name, tt, c.w, c.h)
+		checkShotGeometry(t, c.name, tt, a.pal, c.w, c.h)
 	}
 }
