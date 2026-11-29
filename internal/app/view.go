@@ -236,13 +236,25 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 				// thing a new install sees: it has to say what roost is for and
 				// what to do next, not sit blank.
 				if len(a.client.Sessions()) > 0 {
-					a.sidebarNoMatches(c)
+					a.filterNoMatchNotice(c)
 				} else {
 					a.sidebarEmpty(c)
 				}
 			})
 			a.sidebarFooter(c)
 		})
+}
+
+// filterNoMatchNotice is the state a filtered list shows: what the list is, and
+// the one action that brings the rest back. It lives here, with the list, so the
+// sidebar file keeps its filter panel untouched.
+func (a *App) filterNoMatchNotice(c *ui.Context) {
+	ui.Column(c).Padding(18, 14).Gap(8).Children(func() {
+		ui.Text(c, S("sidebar.noMatches")).FontSize(12).TextColor(a.pal.Text2)
+		if ui.Button(c, S("sidebar.clearFilters")).FontSize(11).Clicked() {
+			a.resetSidebarFilters()
+		}
+	})
 }
 
 // sidebarRows flattens the groups into the rows the list shows.
@@ -494,6 +506,11 @@ func (a *App) emptySpec(c *ui.Context) (stateSpec, bool) {
 				glyph: "◇",
 				title: S("state.noSessionsTitle"),
 				body:  S("state.noSessionsBody"),
+				actions: func() {
+					if ui.Button(c, S("state.openSettings")).Clicked() {
+						a.openSettings()
+					}
+				},
 			}, true
 		}
 		return stateSpec{}, false
@@ -730,11 +747,18 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 							if m.Item(S("groups.manageLabel")).Chosen() {
 								a.openGroupManager(s.Key())
 							}
-							reading := S("readingFocus.title")
-							if a.readingFocus {
-								reading = S("readingFocus.exit")
-							}
-							if m.Item(reading).Chosen() {
+							// One action, one name: the item is always "Reading
+							// focus" to assistive technology, and only the words
+							// it draws follow the state.
+							reading := m.Item(S("readingFocus.title"))
+							reading.Content(func(ic ui.MenuItemContent) {
+								text := S("readingFocus.title")
+								if a.readingFocus {
+									text = S("readingFocus.exit")
+								}
+								ui.Text(ic.Context, text).TextColor(ic.Text).MaxLines(1)
+							})
+							if reading.Chosen() {
 								a.toggleReadingFocus()
 							}
 						}).Label(S("header.more")).Width(headerActionSize).Height(headerActionSize)
@@ -838,7 +862,7 @@ func (a *App) transcriptView(c *ui.Context) {
 				if ui.Button(c,"✕").Label(S("bookmarks.dismiss")).Width(28).Clicked() { a.bookmarkID="" }
 			})
 		}
-		if a.loading && !hasPreview {
+		if a.loading && len(evs) == 0 && !hasPreview {
 			a.statePane(c, stateSpec{
 				spinner: true,
 				title:   S("state.loadingTitle"),
@@ -859,6 +883,11 @@ func (a *App) transcriptView(c *ui.Context) {
 				glyph: "◇",
 				title: S("session.noneSelected"),
 				body:  S("session.noneHint"),
+				actions: func() {
+					if ui.PrimaryButton(c, S("session.openFirst")).Disabled(len(a.client.Sessions()) == 0).Clicked() {
+						a.selectFirst()
+					}
+				},
 			})
 			return
 		}

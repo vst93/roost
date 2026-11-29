@@ -149,6 +149,63 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 	t.Logf("G0 surface=%v menu=%v size=%gx%g", surface, menu, cluster[0].Bounds.W, cluster[0].Bounds.H)
 }
 
+// r12MenuItem finds a menu item by its accessible name, skipping the plain text
+// that other panels print with the same words.
+func r12MenuItem(tt *ui.Tester, name string) (ui.Rect, bool) {
+	for _, info := range tt.AccessAll() {
+		if info.Name != name || info.Role == ui.RoleText {
+			continue
+		}
+		if info.Bounds.W > 0 && info.Bounds.H > 0 {
+			return info.Bounds, true
+		}
+	}
+	return ui.Rect{}, false
+}
+
+// G0 (R14): the reading-focus item is one action with one name. Its wording may
+// follow the state, but assistive technology must always find it as
+// readingFocus.title, and choosing it must still toggle the mode.
+func TestReadingFocusItemKeepsItsName(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	a.open(a.groups()[0].Rows[0].Session.Key())
+	waitLoad(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	for _, on := range []bool{false, true} {
+		a.readingFocus = on
+		tt.Frame()
+		if err := tt.Click(S("header.more")); err != nil {
+			t.Fatalf("G0 readingFocus=%t: the more menu does not open: %v", on, err)
+		}
+		tt.Frame()
+		item, ok := r12MenuItem(tt, S("readingFocus.title"))
+		if !ok || item.W <= 0 {
+			t.Fatalf("G0 readingFocus=%t: the item is not named %q", on, S("readingFocus.title"))
+		}
+		// Choosing it must still toggle the mode, whatever it draws.
+		tt.ClickAt(item.X+item.W/2, item.Y+item.H/2)
+		tt.Frame()
+		if a.readingFocus != !on {
+			t.Errorf("G0 readingFocus=%t: choosing the item left it %t", on, a.readingFocus)
+		}
+		a.readingFocus = false
+		tt.Frame()
+	}
+	// The other menu items keep the names R13 gave them.
+	a.readingFocus = false
+	tt.Frame()
+	menu := r12OpenMore(t, tt, a.sidebarWidth)
+	for _, want := range []string{S("action.terminal"), S("bookmarks.title"), S("groups.manageLabel")} {
+		if _, ok := uiTextsFind(menu, want); !ok {
+			t.Errorf("G0 the menu lost %q: %v", want, menu)
+		}
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+}
+
 // sameNameSet compares two name lists as sets, so order does not matter but
 // membership and length do.
 func sameNameSet(got, want []string) bool {

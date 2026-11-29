@@ -120,10 +120,11 @@ var shotExpectations = []shotExpect{
 		contains:  []string{"Connection error · cause unknown", "No reliable cause was provided"},
 		forbidden: []string{"dial tcp", "connect: connection refused", "Reading the transcript…"},
 	},
-	// Reading in progress: the waiting copy, and none of the empty states.
+	// An update over a conversation that already has content: the prose stays on
+	// screen and no full-pane loading copy replaces it (R14 G3).
 	{
 		scene:     "loading-dark",
-		exact:     []string{"Reading the transcript…", "A long conversation can take a moment."},
+		contains:  []string{"The upload test fails about one run in five."},
 		forbidden: []string{"This session has no messages yet", "Choose a session"},
 	},
 	// The header at its narrowest with a title far longer than the space: the

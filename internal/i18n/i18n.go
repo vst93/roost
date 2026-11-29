@@ -569,6 +569,7 @@ var en = map[string]string{
 	"session.emptyHint":    "Connect a source to see its sessions here.",
 	"session.noneSelected": "Choose a session",
 	"session.noneHint":     "Pick one from the sidebar to read it, and to answer what is waiting.",
+	"session.openFirst":    "Open the first conversation",
 
 	// Time
 	"time.now":     "now",
@@ -1254,6 +1255,7 @@ var zh = map[string]string{
 	"session.emptyHint":    "在设置里添加一个来源，它的会话就会出现在这里。",
 	"session.noneSelected": "选择一个会话",
 	"session.noneHint":     "从左侧挑一个，读它的记录，回答它等你回答的问题。",
+	"session.openFirst":    "打开第一个会话",
 
 	"time.now":     "刚刚",
 	"time.minutes": "%d 分钟",
