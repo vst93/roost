@@ -61,6 +61,9 @@ func (h paletteHit) kindLabel() string {
 
 // paletteState is the palette's own state.
 type paletteState struct {
+	// focusReturn is set when the palette closes from the keyboard, so the
+	// button that opened it takes the focus back on the next frame.
+	focusReturn bool
 	open         bool
 	source       core.SourceID
 	metadataOnly bool
@@ -99,10 +102,18 @@ func (a *App) openPalette() {
 
 // Never reuse a request sequence when reopening the palette.
 func (a *App) closePalette() {
+	// Every close gives the focus back to the button that opened the palette:
+	// Escape, the backdrop, or an action inside it.
+	a.closePaletteFocus(true)
+}
+
+// closePaletteFocus closes the palette; fromKeyboard also hands the focus back to
+// the button that opened it, so Escape does not strand the keyboard.
+func (a *App) closePaletteFocus(fromKeyboard bool) {
 	if a.palette.cancel != nil {
 		a.palette.cancel()
 	}
-	a.palette = paletteState{seq: a.palette.seq + 1}
+	a.palette = paletteState{seq: a.palette.seq + 1, focusReturn: fromKeyboard}
 	a.refresh()
 }
 
@@ -240,6 +251,12 @@ func (a *App) paletteView(c *ui.Context) {
 	if !a.palette.open {
 		return
 	}
+	if c.Shortcut(0, ui.KeyEscape) {
+		// Escape closes from the keyboard and gives the focus back to the button
+		// that opened the palette.
+		a.closePaletteFocus(true)
+		return
+	}
 	_, height := c.Size()
 	ui.Overlay(c, func() {
 		// The backdrop dims what is behind the panel, and a press on it closes
@@ -338,13 +355,35 @@ func (a *App) paletteResults(c *ui.Context) {
 		if a.palette.searching || a.palette.err != nil || a.palette.stopped {
 			return
 		}
-		msg := S("palette.none")
-		if strings.TrimSpace(a.palette.query) == "" {
-			msg = S("palette.hint")
-		} else if available, _ := a.paletteCoverage(); !a.palette.metadataOnly && available == 0 {
-			msg = S("palette.unavailableScope")
-		}
-		ui.Text(c, msg).FontSize(12).TextColor(a.pal.Text3).Padding(16, 16)
+		ui.Column(c).Padding(16, 16).Gap(8).Children(func() {
+			query := strings.TrimSpace(a.palette.query)
+			switch {
+			case query == "":
+				ui.Text(c, S("palette.hint")).FontSize(12).TextColor(a.pal.Text3)
+			case len(a.client.Sessions()) == 0:
+				// Nothing to search at all: that is a data problem, and it says so
+				// with its own words and its own way out.
+				ui.Text(c, S("palette.noSessions")).FontSize(12).TextColor(a.pal.Text3)
+				if ui.Button(c, S("palette.addSource")).FontSize(11).Clicked() {
+					a.closePaletteFocus(true)
+					a.openSettings()
+				}
+			default:
+				if available, _ := a.paletteCoverage(); !a.palette.metadataOnly && available == 0 {
+					ui.Text(c, S("palette.unavailableScope")).FontSize(12).TextColor(a.pal.Text3)
+				} else {
+					// A query that matched nothing is a query problem: say the
+					// count is zero and offer the two ways to widen it.
+					ui.Text(c, S("palette.noMatches")).FontSize(12).TextColor(a.pal.Text3)
+				}
+				if ui.Button(c, S("palette.clearQuery")).FontSize(11).Clicked() {
+					a.palette.query = ""
+					a.palette.hits = nil
+					a.palette.list = ui.ListState{}
+					a.refresh()
+				}
+			}
+		})
 		return
 	}
 	hits := a.palette.hits

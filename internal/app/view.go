@@ -245,6 +245,10 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 		})
 }
 
+// findWasOpen remembers that the find bar was on screen last frame, so the frame
+// after it closes can give the focus back to the body.
+var findWasOpen bool
+
 // filterNoMatchNotice is the state a filtered list shows: what the list is, and
 // the one action that brings the rest back. It lives here, with the list, so the
 // sidebar file keeps its filter panel untouched.
@@ -724,7 +728,12 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 				// glyphs. Every action keeps its own name and its own condition.
 				ui.Row(c).Gap(headerActionGap).Padding(1).Radius(8).
 					Background(a.pal.Elevated).AlignItems(ui.Center).Children(func() {
-						if ui.Button(c, "⌕").Label(S("header.search")).Width(headerActionSize).Clicked() {
+						searchBtn := ui.Button(c, "⌕").Label(S("header.search")).Width(headerActionSize)
+						if a.palette.focusReturn {
+							searchBtn.Focus()
+							a.palette.focusReturn = false
+						}
+						if searchBtn.Clicked() {
 							if a.searching { a.closeFind() } else { a.openFind() }
 						}
 						if ui.Button(c, "⟳").Label(S("header.refresh")).Width(headerActionSize).Clicked() {
@@ -851,7 +860,15 @@ func (a *App) transcriptView(c *ui.Context) {
 	a.md.WrapCode = !wide(c)
 
 	ui.Column(c).Grow(1).FillHeight().Children(func() {
+		// The find bar closed since the last frame (Escape, or the window's own
+		// close): hand the keyboard back to the body instead of leaving it
+		// nowhere. Whoever closed it, this is the frame after.
+		if !a.searching && findWasOpen {
+			findWasOpen = false
+			a.composerFocus = a.hasSel
+		}
 		if a.searching {
+			findWasOpen = true
 			a.searchBar(c)
 		}
 		if a.bookmarkID != "" {
