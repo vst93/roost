@@ -267,11 +267,6 @@ func (a *App) sidebarItems() []sidebarItem {
 			out = append(out, sidebarItem{row: r, group: g})
 		}
 	}
-	// "Next needing attention" belongs to the list, not the header: it walks
-	// the pending work without spending header room.
-	if len(a.needsSessions()) > 0 || len(a.client.Asks()) > 0 {
-		out = append(out, sidebarItem{next: true})
-	}
 	return out
 }
 
@@ -280,22 +275,6 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem) {
 		return
 	}
 	it := items[r.Index]
-	if it.next {
-		text := fmt.Sprintf(S("sidebar.nextNeeds"), len(a.needsSessions()))
-		label := S("sidebar.nextNeedsLabel")
-		if n := len(a.client.Asks()); n > 0 {
-			text = fmt.Sprintf(S("requests.count"), n)
-			label = S("requests.title")
-		}
-		if ui.Button(c, text).Label(label).FontSize(11).Clicked() {
-			if len(a.client.Asks()) > 0 {
-				a.openRequests()
-			} else {
-				a.nextNeeds()
-			}
-		}
-		return
-	}
 	if it.header {
 		closed := a.sidebarNav.collapsed[it.group.Bucket]
 		row := ui.Row(c).Padding(10, 14, 6, 14).Gap(6).AlignItems(ui.Center).
@@ -407,6 +386,9 @@ func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
 	if a.unreadOf(s.Key()) > 0 && m.Item(S("action.markRead")).Chosen() {
 		a.clearUnread(s.Key())
 		a.refresh()
+	}
+	if m.Item(S("readingFocus.title")).Chosen() {
+		a.toggleReadingFocus()
 	}
 	if m.Item(S("menu.open")).Chosen() {
 		a.open(s.Key())
@@ -564,6 +546,17 @@ func (a *App) sidebarEmpty(c *ui.Context) {
 // sidebarFooter holds the settings entry and the connection state.
 func (a *App) sidebarFooter(c *ui.Context) {
 	ui.Column(c).Padding(8, 10, 10, 10).Gap(2).Children(func() {
+		// Whatever needs a person stays in the footer, outside the scrolling
+		// list: it must not be pushed below the fold by a long session list.
+		if n := len(a.client.Asks()); n > 0 {
+			if ui.Button(c, fmt.Sprintf(S("requests.count"), n)).Label(S("requests.title")).FontSize(11).Grow(1).Clicked() {
+				a.openRequests()
+			}
+		} else if n := len(a.needsSessions()); n > 0 {
+			if ui.Button(c, fmt.Sprintf(S("sidebar.nextNeeds"), n)).Label(S("sidebar.nextNeedsLabel")).FontSize(11).Grow(1).Clicked() {
+				a.nextNeeds()
+			}
+		}
 		ui.Box(c).Height(1).Background(a.pal.Hairline).Margin(0, 0, 6, 0)
 		row := func(label string, fn func()) {
 			e := ui.Row(c).Grow(1).Padding(6, 8).Radius(6).Gap(8).AlignItems(ui.Center).Focusable().Role(ui.RoleButton).Label(label)
@@ -719,6 +712,15 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 						}
 						if ui.Button(c, "⟳").Label(S("header.refresh")).Width(34).Clicked() {
 							a.refreshSource(a.selected.Source)
+						}
+						// Reading focus used to spend a row of the composer; it
+						// belongs with the other per-session tools.
+						reading := "◱"
+						if a.readingFocus {
+							reading = "◰"
+						}
+						if ui.Button(c, reading).Label(S("readingFocus.title")).Width(34).Clicked() {
+							a.toggleReadingFocus()
 						}
 					})
 			}

@@ -62,33 +62,11 @@ func (a *App) composerView(c *ui.Context) {
 		}
 		label, hint := a.composerDelivery(k, st)
 		writable := online && caps.Has(core.CapSend) && a.local.Err() == nil
+		unsaved := a.local.Err() != nil || st.Draft != a.composer
+		// One surface: the shell is the only frame, and the editor inside it
+		// paints the same colour so the two never read as nested boxes.
 		ui.Column(c).Padding(8, 10).Gap(6).Radius(14).
 			Background(a.pal.Elevated).Border(1, a.pal.Hairline).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				status := S("composer.draft")
-				color := a.pal.Text3
-				unsaved := a.local.Err() != nil || st.Draft != a.composer
-				if unsaved {
-					status, color = S("composer.unsaved"), a.pal.Blocked
-				} else if a.composer != "" {
-					status = S("composer.saved")
-				}
-				ui.Text(c, status).FontSize(10.5).TextColor(color).Grow(1)
-				if unsaved && a.local.Err() == nil && ui.Button(c, S("composer.retrySave")).FontSize(11).Clicked() {
-					a.saveDraft()
-				}
-				if ui.Button(c, S("readingFocus.enter")).Label(S("readingFocus.title")).FontSize(11).Clicked() {
-					a.toggleReadingFocus()
-				}
-				expand := S("composer.expand")
-				if a.composerExpanded {
-					expand = S("composer.collapse")
-				}
-				if ui.Button(c, expand).FontSize(11).Clicked() {
-					a.composerExpanded = !a.composerExpanded
-					a.composerFocus = true
-				}
-			})
 			lo, hi, maxHeight := composerHeight(h, a.composerExpanded)
 			if h < 600 && (len(st.Queue) > 0 || len(asks) > 0) {
 				maxHeight = min(maxHeight, 90)
@@ -100,7 +78,8 @@ func (a *App) composerView(c *ui.Context) {
 				Target core.SessionKey
 			}{"composer", k}), &a.composer).
 				Lines(lo, hi).MinHeight(0).MaxHeight(maxHeight).Padding(6, 8).
-				FixedLineHeight(21).FontSize(14).Label(S("composer.label")).Placeholder(S("composer.placeholder"))
+				FixedLineHeight(21).FontSize(14).Label(S("composer.label")).Placeholder(S("composer.placeholder")).
+				Background(a.pal.Elevated).Border(0, ui.Transparent)
 			in.OnChange(a.saveDraft)
 			in.OnTextKey(func(key ui.TextKey) bool {
 				if composerSubmit(key.Key, key.Mods) {
@@ -117,9 +96,6 @@ func (a *App) composerView(c *ui.Context) {
 				in.Focus()
 				a.composerFocus = false
 			}
-			if a.local.Err() == nil && st.Draft != a.composer {
-				ui.Text(c, S("composer.unsavedHint")).FontSize(11).TextColor(a.pal.Blocked)
-			}
 			// Delivery detail lives in the queue/approval panel. Keep only the immediate
 			// action and editing shortcut here, rather than repeat a full warning twice.
 			if writable && len(st.Queue) == 0 && hint != S("composer.hint") {
@@ -131,6 +107,31 @@ func (a *App) composerView(c *ui.Context) {
 					keys = fmt.Sprintf(S("composer.editKeys"), label)
 				}
 				ui.Text(c, keys).FontSize(10.5).TextColor(a.pal.Text3).Grow(1)
+				// A saved draft needs no sentence of its own: the status text
+				// only appears when it says something the person must act on.
+				unsavedStatus := ""
+				if a.local.Err() != nil {
+					unsavedStatus = S("composer.unsaved")
+				} else if unsaved {
+					unsavedStatus = S("composer.unsaved")
+				}
+				if unsavedStatus != "" {
+					ui.Text(c, unsavedStatus).FontSize(10.5).TextColor(a.pal.Blocked)
+					if a.local.Err() == nil && ui.Button(c, S("composer.retrySave")).FontSize(11).Clicked() {
+						a.saveDraft()
+					}
+				} else if a.composer != "" {
+					// Saved: a quiet dot instead of a line of text.
+					ui.Text(c, "•").FontSize(10.5).TextColor(a.pal.Done).Label(S("composer.saved"))
+				}
+				expand := S("composer.expand")
+				if a.composerExpanded {
+					expand = S("composer.collapse")
+				}
+				if ui.Button(c, expand).FontSize(11).Clicked() {
+					a.composerExpanded = !a.composerExpanded
+					a.composerFocus = true
+				}
 				if writable && caps.Has(core.CapInterrupt) && a.turnRunning() {
 					if ui.Button(c, S("composer.stop")).Clicked() {
 						a.stopTurn()

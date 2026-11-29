@@ -42,19 +42,19 @@ var shotExpectations = []shotExpect{
 		exact: []string{
 			"needs you", "Demo data", "Fix the flaky upload test",
 			"Run once", "Allow for this session", "Don't run it",
-			"Current draft", "Message", "Queues", "+ Add a source",
+			"Message", "Queues", "+ Add a source",
 		},
 	},
 	// The same frame in the light palette: the palette must not drop content.
 	{
 		scene: "wide-light",
-		exact: []string{"needs you", "Demo data", "Run once", "Current draft"},
+		exact: []string{"needs you", "Demo data", "Run once", "Queue"},
 	},
 	// Chinese interface: A 状态文案 搜索/演示数据, B 新会话/待回答请求/当前草稿/消息.
 	// C: the English control names must not survive the switch.
 	{
 		scene:     "wide-dark-zh",
-		exact:     []string{"搜索", "演示数据", "新会话", "待回答请求", "当前草稿", "消息"},
+		exact:     []string{"搜索", "演示数据", "新会话", "待回答请求", "消息"},
 		forbidden: []string{"Search"},
 	},
 	// A single column: the list is replaced by the conversation, and the way
@@ -71,21 +71,21 @@ var shotExpectations = []shotExpect{
 		scene: "conversation-dark",
 		exact: []string{
 			"The upload test fails about one run in five. Can you find out why?",
-			"Jump to the latest", "Current draft", "Run once",
+			"Jump to the latest", "Queue", "Run once",
 		},
 	},
 	{
 		scene: "conversation-light",
 		exact: []string{
 			"The upload test fails about one run in five. Can you find out why?",
-			"Jump to the latest", "Current draft", "Run once",
+			"Jump to the latest", "Queue", "Run once",
 		},
 	},
 	{
 		scene: "conversation-narrow",
 		exact: []string{
 			"The upload test fails about one run in five. Can you find out why?",
-			"Jump to the latest", "Current draft", "Run once",
+			"Jump to the latest", "Queue", "Run once",
 		},
 	},
 	// The command palette with a metadata-only result: A is the coverage line

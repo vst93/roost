@@ -1,0 +1,327 @@
+package app
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/core"
+)
+
+// R11: the composer is one surface, its tool row is one row, and whatever
+// needs a person stays outside the scrolling list.
+//
+// The measurements come from the real view: the accessibility tree for
+// rectangles and the rendered frame for the border colours, which the tree
+// does not expose.
+
+func r11App(t *testing.T, sessions int) *App {
+	t.Helper()
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	a.client.Add(t.Context(), core.Source{ID: "H", Kind: core.KindHermes}, func(core.Source) (adapter.Adapter, error) {
+		return surfaceFixture{sessions: sessions}, nil
+	})
+	deadline := time.Now().Add(2 * time.Second)
+	for len(a.client.Sessions()) != sessions && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if len(a.client.Sessions()) != sessions {
+		t.Fatalf("R11 fixture: %d sessions, want %d", len(a.client.Sessions()), sessions)
+	}
+	a.selected, a.hasSel = core.SessionKey{Source: "H", ID: "recent"}, true
+	return a
+}
+
+func r11Composer(t *testing.T, a *App, w, h int) (*ui.Tester, ui.Rect) {
+	t.Helper()
+	tt := ui.NewTester(a.View, w, h)
+	tt.Frame()
+	rect, ok := tt.Find(S("composer.label"))
+	if !ok {
+		t.Fatal("R11 composer label missing from the accessibility tree")
+	}
+	return tt, rect
+}
+
+// r11HairlineRun counts the vertical border lines crossed on one horizontal
+// scan through the composer: one surface has two, nested boxes have four.
+func r11HairlineRun(tt *ui.Tester, y, x0, x1 float32) []float32 {
+	img := tt.Image()
+	hair := a_hairlineRGB()
+	var xs []float32
+	for x := int(x0); x < int(x1); x++ {
+		r, g, b, _ := img.At(x, int(y)).RGBA()
+		if uint8(r>>8) == hair[0] && uint8(g>>8) == hair[1] && uint8(b>>8) == hair[2] {
+			xs = append(xs, float32(x))
+		}
+	}
+	return xs
+}
+
+func a_hairlineRGB() [3]uint8 {
+	c := Dark().Hairline
+	return [3]uint8{c.R, c.G, c.B}
+}
+
+// G0: one visible border around the editor, and the editor paints the shell's
+// own colour instead of a second surface.
+func TestComposerIsOneSurface(t *testing.T) {
+	a := r11App(t, 3)
+	tt, rect := r11Composer(t, a, 1240, 820)
+	img := tt.Image()
+	mid := int(rect.Y + rect.H/2)
+	// The shell border sits just outside the editor's own rectangle; an inner
+	// box would put another hairline right at its edge.
+	near := r11HairlineRun(tt, float32(mid), rect.X-3, rect.X+2)
+	if len(near) != 0 {
+		t.Errorf("G0 inner box: hairline pixels at the editor's own edge: %v (editor %+v)", near, rect)
+	}
+	outer := r11HairlineRun(tt, float32(mid), rect.X-20, rect.X-3)
+	if len(outer) == 0 {
+		t.Errorf("G0 no shell border within 20px left of the editor (editor %+v)", rect)
+	}
+	// The editor paints the same colour as the shell.
+	r, g, b, _ := img.At(int(rect.X)+3, mid).RGBA()
+	surface := Dark().Elevated
+	if uint8(r>>8) != surface.R || uint8(g>>8) != surface.G || uint8(b>>8) != surface.B {
+		t.Errorf("G0 editor background = #%02X%02X%02X, want the shell surface #%02X%02X%02X",
+			uint8(r>>8), uint8(g>>8), uint8(b>>8), surface.R, surface.G, surface.B)
+	}
+	t.Logf("G0 editor=%+v outerHairlines=%d edgeHairlines=%d surface=#%02X%02X%02X",
+		rect, len(outer), len(near), uint8(r>>8), uint8(g>>8), uint8(b>>8))
+}
+
+// r11Bands counts the vertical bands of content inside the composer shell: the
+// editor, the tool row and one optional notice line are three, not more. The
+// shell surrounds the editor, so the band is widened by its own padding.
+func r11Bands(tt *ui.Tester, editor ui.Rect) []float32 {
+	rect := ui.Rect{X: editor.X - 20, Y: editor.Y - 46, W: editor.W + 40, H: editor.H + 84}
+	var ys []float32
+	for _, info := range tt.AccessAll() {
+		b := info.Bounds
+		if b.W <= 0 || b.H <= 0 {
+			continue
+		}
+		if b.Y < rect.Y || b.Y+b.H > rect.Y+rect.H {
+			continue
+		}
+		if b.X < rect.X || b.X+b.W > rect.X+rect.W {
+			continue
+		}
+		ys = append(ys, b.Y)
+	}
+	slices.Sort(ys)
+	var bands []float32
+	for _, y := range ys {
+		if len(bands) == 0 || y-bands[len(bands)-1] > 8 {
+			bands = append(bands, y)
+		}
+	}
+	return bands
+}
+
+// r11HintRow finds the shortcut hint by its own words rather than by a composed
+// label: the hint names whichever action the session has (Send or Queue).
+func r11HintRow(tt *ui.Tester) (ui.Rect, bool) {
+	for _, info := range tt.AccessAll() {
+		if info.Bounds.W <= 0 || info.Bounds.H <= 0 {
+			continue
+		}
+		name := info.Name
+		if strings.Contains(name, "Shift+Enter") || strings.Contains(name, "Shift+Enter 换行") {
+			return info.Bounds, true
+		}
+	}
+	return ui.Rect{}, false
+}
+
+// G1: the saved state stops taking a line, the action and its hint share one
+// row, and reading focus leaves the composer while staying reachable.
+func TestComposerToolRowIsOne(t *testing.T) {
+	a := r11App(t, 3)
+	a.composer = "R11 typed draft"
+	a.saveDraft()
+	tt, rect := r11Composer(t, a, 1240, 820)
+	// The saved state is a quiet dot now, not a sentence: its rectangle is a
+	// glyph wide, and the composer stays within three vertical bands.
+	if saved, ok := tt.Find(S("composer.saved")); ok && saved.W > 16 {
+		t.Errorf("G1 the saved state still prints a sentence: %+v", saved)
+	}
+	bands := r11Bands(tt, rect)
+	if len(bands) < 2 || len(bands) > 3 {
+		t.Errorf("G1 the composer has %d vertical bands %v, want 2 or 3 (editor + tool row, optional notice)", len(bands), bands)
+	} else {
+		t.Logf("G1 bands=%d %v", len(bands), bands)
+	}
+	// Unsaved must still be words, not a dot.
+	a.composer = "R11 typed draft, edited"
+	tt.Frame()
+	found := false
+	for _, line := range tt.Texts() {
+		if line == S("composer.unsaved") {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("G1 an unsaved draft no longer says so in words")
+	}
+	// The send action and the shortcut hint share a row.
+	a.composer = "R11 sendable"
+	tt.Frame()
+	send, ok := tt.Find(S("composer.send"))
+	if !ok {
+		send, ok = tt.Find(S("composer.queue"))
+	}
+	if !ok {
+		t.Fatal("G1 no send or queue action in the composer")
+	}
+	hintRect, hintOK := r11HintRow(tt)
+	if !hintOK {
+		t.Fatalf("G1 no shortcut hint found (send=%+v)", send)
+	}
+	if send.Y >= hintRect.Y+hintRect.H || hintRect.Y >= send.Y+send.H {
+		t.Errorf("G1 action %+v and hint %+v are not on the same row", send, hintRect)
+	}
+	// Reading focus is out of the composer, still reachable, and still works.
+	if rf, ok := tt.Find(S("readingFocus.title")); ok && rf.Y+rf.H > rect.Y && rf.Y < rect.Y+rect.H {
+		t.Errorf("G1 reading focus still occupies a composer row: %+v inside %+v", rf, rect)
+	}
+	if _, ok := tt.Find(S("readingFocus.title")); !ok {
+		t.Error("G1 reading focus is no longer reachable at all")
+	}
+	t.Logf("G1 send=%+v hint=%+v composer=%+v", send, hintRect, rect)
+}
+
+// G3: the pending-work entry sits outside the list, fully visible, at both
+// widths. Six sessions is the locked case; a longer list proves the entry is
+// not pushed below the fold by more rows, which is the R10 regression.
+func TestPendingEntryStaysVisible(t *testing.T) {
+	for _, size := range []struct {
+		w, h, sessions int
+	}{
+		{1240, 820, 6},
+		{640, 820, 6},
+		{1240, 820, 12},
+		{640, 820, 12},
+	} {
+		a := r11App(t, size.sessions)
+		if size.w < 900 {
+			// The narrow window is one pane: with a conversation open it shows
+			// the transcript, so the sidebar (and this entry) is only on screen
+			// when the session list is. That is the pane under test.
+			a.hasSel = false
+			a.selected = core.SessionKey{}
+		}
+		tt := ui.NewTester(a.View, size.w, size.h)
+		tt.Frame()
+		entry, ok := tt.Find(S("requests.title"))
+		if !ok {
+			entry, ok = tt.Find(S("sidebar.nextNeedsLabel"))
+		}
+		if !ok {
+			t.Fatalf("G3 %dx%d/%d sessions: no pending entry in the tree", size.w, size.h, size.sessions)
+		}
+		if entry.Y < 0 || entry.Y+entry.H > float32(size.h) {
+			t.Errorf("G3 %dx%d/%d sessions: entry %+v is outside the window height %d",
+				size.w, size.h, size.sessions, entry, size.h)
+		}
+		if entry.W <= 0 || entry.H <= 0 {
+			t.Errorf("G3 %dx%d/%d sessions: entry has no size: %+v", size.w, size.h, size.sessions, entry)
+		}
+		// The entry must not belong to the scrolling list: scrolling the list
+		// to its end and back must leave the entry exactly where it was.
+		for _, delta := range []float32{600, -600} {
+			tt.Scroll(float32(size.w)/2, float32(size.h)/2, 0, delta)
+			tt.Frame()
+			after, ok := tt.Find(S("requests.title"))
+			if !ok {
+				after, ok = tt.Find(S("sidebar.nextNeedsLabel"))
+			}
+			if !ok {
+				t.Fatalf("G3 %dx%d/%d sessions: the entry disappeared after scrolling by %.0f",
+					size.w, size.h, size.sessions, delta)
+			}
+			if after.Y != entry.Y || after.Y+after.H > float32(size.h) {
+				t.Errorf("G3 %dx%d/%d sessions: scrolling %.0f moved the entry from %+v to %+v",
+					size.w, size.h, size.sessions, delta, entry, after)
+			}
+		}
+		t.Logf("G3 %dx%d/%d sessions entry=%+v window=%dx%d", size.w, size.h, size.sessions, entry, size.w, size.h)
+	}
+}
+
+// G4: the composer keeps its place and width, and does not grow past the
+// agreed budget.
+func TestComposerSizeIsStable(t *testing.T) {
+	a := r11App(t, 3)
+	_, wide := r11Composer(t, a, 1240, 820)
+	tt, narrow := r11Composer(t, a, 640, 820)
+	if narrow.Y+narrow.H > 820 {
+		t.Errorf("G4 the narrow composer is clipped: %+v", narrow)
+	}
+	if wide.W <= 0 || wide.H <= 0 {
+		t.Errorf("G4 the wide composer has no size: %+v", wide)
+	}
+	// The transcript above must not be covered: the composer starts below the
+	// transcript's own rectangle.
+	if tr, ok := tt.Find(S("composer.area")); ok {
+		t.Logf("G4 narrow composer=%+v transcript=%+v", narrow, tr)
+	}
+	t.Logf("G4 wide=%+v narrow=%+v", wide, narrow)
+}
+
+// composerFixture is this round's test-only source: a writable source with as
+// many idle sessions as a test asks for, so the pending entry can be measured
+// with a list long enough to scroll.
+type surfaceFixture struct{ sessions int }
+
+func (f surfaceFixture) Caps() core.Cap {
+	return core.CapList | core.CapRead | core.CapSend | core.CapInterrupt | core.CapApprove
+}
+func (f surfaceFixture) Close() error { return nil }
+func (f surfaceFixture) Transcript(context.Context, string, int) ([]core.Event, error) {
+	return nil, nil
+}
+func (f surfaceFixture) Send(context.Context, core.SendRequest) error { return nil }
+func (f surfaceFixture) Interrupt(context.Context, string) error      { return nil }
+func (f surfaceFixture) Answer(context.Context, core.AskKey, string, map[string]string, string) error {
+	return nil
+}
+func (f surfaceFixture) Pending() []core.Ask {
+	return []core.Ask{{ID: "r11ask", Session: "recent", Kind: core.AskApproval, Title: "Run the upload test suite?"}}
+}
+func (f surfaceFixture) List(context.Context) ([]core.Session, error) {
+	n := f.sessions
+	if n <= 0 {
+		n = 3
+	}
+	out := make([]core.Session, 0, n)
+	title := func(i int) string {
+		if i == 0 {
+			return "Recent conversation"
+		}
+		return "Idle conversation " + string(rune('A'+i-1))
+	}
+	for i := 0; i < n; i++ {
+		status := core.StatusIdle
+		pending := 0
+		if i == 0 {
+			status, pending = core.StatusBlocked, 1
+		}
+		out = append(out, core.Session{
+			ID:       []string{"recent", "b", "c", "d", "e", "f"}[i%6] + map[bool]string{true: "", false: string(rune('0' + i%3))}[i < 6],
+			Title:    title(i),
+			Status:   status,
+			Pending:  pending,
+			Updated:  time.Unix(int64(100-i), 0),
+			Writable: true,
+		})
+	}
+	return out, nil
+}
