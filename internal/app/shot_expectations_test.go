@@ -42,7 +42,7 @@ var shotExpectations = []shotExpect{
 		exact: []string{
 			"needs you", "Demo data", "Fix the flaky upload test",
 			"Run once", "Allow for this session", "Don't run it",
-			"Message", "Queues", "+ Add a source",
+			"Message", "Queues", "+ Add a source", "Queue",
 		},
 	},
 	// The same frame in the light palette: the palette must not drop content.
@@ -54,7 +54,7 @@ var shotExpectations = []shotExpect{
 	// C: the English control names must not survive the switch.
 	{
 		scene:     "wide-dark-zh",
-		exact:     []string{"搜索", "演示数据", "新会话", "待回答请求", "消息"},
+		exact:     []string{"搜索", "演示数据", "新会话", "待回答请求", "消息", "排队"},
 		forbidden: []string{"Search"},
 	},
 	// A single column: the list is replaced by the conversation, and the way

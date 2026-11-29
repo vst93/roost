@@ -122,8 +122,23 @@ func TestSourceScopeOnlyFilters(t *testing.T) {
 	if _, ok := tt.Find(S("sidebar.sourceFilter")); !ok {
 		t.Fatal("G1 multi-source header has no range entry")
 	}
-	a.sidebarNav.source = "B"
-	tt.Frame()
+	// Drive the real dropdown. chooseSource does the two clicks and proves the
+	// popup was really on screen; a test that only assigns a.sidebarNav.source
+	// cannot satisfy it, because there would be no option to find.
+	if !chooseSource(t, a, tt, "B") {
+		t.Fatal("G3 the range was not chosen through the dropdown")
+	}
+	if a.sidebarNav.source != "B" {
+		t.Fatalf("G1 the dropdown did not set the range (source=%q); clicking the option must be what filters", a.sidebarNav.source)
+	}
+	// The trigger's visible text is the range: it must stop saying "all sources"
+	// and start naming the chosen one, or the click changed state invisibly.
+	if drawn(tt, S("sidebar.allSources")) {
+		t.Error("G1 the trigger still says all sources after choosing source B")
+	}
+	if !drawn(tt, "B") {
+		t.Error("G1 the trigger does not name the chosen source B")
+	}
 	for _, g := range a.filteredGroups() {
 		for _, row := range g.Rows {
 			if row.Session.Source != "B" {
@@ -151,8 +166,12 @@ func TestSourceScopeOnlyFilters(t *testing.T) {
 	if !reflect.DeepEqual(keysBefore, keysAfter) {
 		t.Error("G1 choosing a source changed the client session keys")
 	}
-	a.sidebarNav.source = ""
-	tt.Frame()
+	if !chooseSource(t, a, tt, "") {
+		t.Fatal("G3 all sources was not restored through the dropdown")
+	}
+	if a.sidebarNav.source != "" {
+		t.Fatalf("G1 restoring all sources left range=%q", a.sidebarNav.source)
+	}
 	if len(a.filteredGroups()) == 0 || a.selected != target {
 		t.Error("G1 restoring all sources lost rows or changed selection")
 	}
@@ -163,6 +182,45 @@ func TestSourceScopeOnlyFilters(t *testing.T) {
 	if _, ok := st2.Find(S("sidebar.sourceFilter")); ok {
 		t.Error("G1 single source renders a range dropdown")
 	}
+}
+
+// chooseSource picks a source through the real dropdown: open the trigger, find
+// the option on screen, click it, and require the state to have followed. An
+// implementation that assigns a.sidebarNav.source directly has no popup for the
+// first assertion to find, so it fails here rather than passing silently.
+func chooseSource(t *testing.T, a *App, tt *ui.Tester, id core.SourceID) bool {
+	t.Helper()
+	if err := tt.Click(S("sidebar.sourceFilter")); err != nil {
+		t.Fatalf("G3 the range trigger cannot be opened: %v", err)
+	}
+	tt.Frame()
+	option := S("sidebar.allSources")
+	if id != "" {
+		option = view.SourceLabel(core.Source{ID: id, Name: "Fixture " + string(id)}) + " · " + string(id)
+	}
+	if _, ok := tt.Find(option); !ok {
+		t.Fatalf("G3 the trigger opened no popup: %q is not on screen", option)
+	}
+	if err := tt.Click(option); err != nil {
+		t.Fatalf("G3 the %q option cannot be chosen: %v", option, err)
+	}
+	tt.Frame()
+	if a.sidebarNav.source != id {
+		t.Fatalf("G3 choosing %q left the range at %q", id, a.sidebarNav.source)
+	}
+	return true
+}
+
+// drawn reports whether the frame currently draws want anywhere, which is how
+// the range trigger's own text can be checked: the trigger's label is a drawn
+// text node, not part of its accessibility rectangle.
+func drawn(tt *ui.Tester, want string) bool {
+	for _, text := range tt.Texts() {
+		if text == want {
+			return true
+		}
+	}
+	return false
 }
 
 // G2: the old groups keep their data and stay reachable from one entry.

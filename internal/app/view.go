@@ -191,7 +191,7 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 				AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "roost").FontSize(14).Bold().TextColor(a.pal.Text)
 				ui.Spacer(c)
-				if ui.Button(c, "?").Label(S("help.title")).KeyShortcuts(0, ui.KeyF1).Width(28).Clicked() { a.openShortcutHelp() }
+				if ui.Button(c, "?").Label(S("help.title")).KeyShortcuts(0, ui.KeyF1).Width(headerActionSize).Clicked() { a.openShortcutHelp() }
 				if !a.hasSel {
 					a.conversationNavigation(c)
 				}
@@ -204,7 +204,7 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 					a.openPalette()
 				}
 				if len(a.client.Creatable()) > 0 {
-					if ui.Button(c, "+").Label(S("header.new")).Width(32).Clicked() {
+					if ui.Button(c, "+").Label(S("header.new")).Width(headerActionSize).Clicked() {
 						a.openNewChat()
 					}
 				}
@@ -350,25 +350,44 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
 			}
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, caption).FontSize(11).TextColor(a.pal.Text3).Grow(1).MaxLines(1)
-				if conn, ok := a.client.Conn(s.Source); ok && conn.State != client.StateConnected {
-					label := S("conn.offline")
-					if conn.State == client.StateConnecting {
-						label = S("conn.connecting")
+				// One fixed strip for the marks, so the dot sits at the same
+				// place on every row and the unread count is always rightmost.
+				// Each cell keeps its width whether or not it has anything in
+				// it: a row without a badge must not shift its neighbours.
+				ui.Row(c).Gap(0).AlignItems(ui.Center).Children(func() {
+					cell := func(width float32, fn func()) {
+						ui.Box(c).Width(width).Height(14).Children(func() {
+							ui.Row(c).AlignItems(ui.Center).Center().Children(fn)
+						})
 					}
-					ui.Text(c, label).FontSize(10).TextColor(a.pal.Text3)
-				} else if row.Pending > 0 || row.Status == core.StatusWorking || row.Status == core.StatusBlocked {
-					a.statusDot(c, row)
-				}
-				if row.Failed {
-					ui.Text(c, S("sidebar.failed")).FontSize(10).TextColor(a.pal.Blocked)
-				}
-				if row.Queued > 0 {
-					ui.Text(c, fmt.Sprintf("⇢%d", row.Queued)).FontSize(10).TextColor(a.pal.Working)
-				}
-				if row.Unread > 0 {
-					ui.Text(c, fmt.Sprint(row.Unread)).FontSize(10).Bold().
-						TextColor(a.pal.Bg).Background(a.pal.Text).Padding(1, 5).Radius(999)
-				}
+					cell(markDotCell, func() {
+						if conn, ok := a.client.Conn(s.Source); ok && conn.State != client.StateConnected {
+							label := S("conn.offline")
+							if conn.State == client.StateConnecting {
+								label = S("conn.connecting")
+							}
+							ui.Text(c, label).FontSize(10).TextColor(a.pal.Text3)
+						} else if row.Pending > 0 || row.Status == core.StatusWorking || row.Status == core.StatusBlocked {
+							a.statusDot(c, row)
+						}
+					})
+					cell(markFailedCell, func() {
+						if row.Failed {
+							ui.Text(c, S("sidebar.failed")).FontSize(10).TextColor(a.pal.Blocked)
+						}
+					})
+					cell(markQueuedCell, func() {
+						if row.Queued > 0 {
+							ui.Text(c, fmt.Sprintf("⇢%d", row.Queued)).FontSize(10).TextColor(a.pal.Working)
+						}
+					})
+					cell(markUnreadCell, func() {
+						if row.Unread > 0 {
+							ui.Text(c, fmt.Sprint(row.Unread)).FontSize(10).Bold().
+								TextColor(a.pal.Bg).Background(a.pal.Text).Padding(1, 5).Radius(999)
+						}
+					})
+				})
 			})
 		})
 		e.OnClick(func() { a.open(s.Key()) }).ContextMenu(func(m *ui.Menu) { a.sessionMenu(m, s) })
@@ -691,7 +710,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 							if a.searching { a.closeFind() } else { a.openFind() }
 						}
 						if caps.Has(core.CapNew) {
-							if ui.Button(c, "+").Label(S("header.new")).Width(34).Disabled(!a.connected(a.selected)).Clicked() {
+							if ui.Button(c, "+").Label(S("header.new")).Width(headerActionSize).Disabled(!a.connected(a.selected)).Clicked() {
 								a.openNewChat()
 							}
 						}
@@ -706,11 +725,11 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 								a.openTerminal()
 							}
 						}
-						if ui.Button(c, "☆").Label(S("bookmarks.title")).Width(34).Clicked() { a.openBookmarks() }
-						if ui.Button(c, "#").Label(S("groups.manageLabel")).Width(34).Clicked() {
+						if ui.Button(c, "☆").Label(S("bookmarks.title")).Width(headerActionSize).Clicked() { a.openBookmarks() }
+						if ui.Button(c, "#").Label(S("groups.manageLabel")).Width(headerActionSize).Clicked() {
 							a.openGroupManager(s.Key())
 						}
-						if ui.Button(c, "⟳").Label(S("header.refresh")).Width(34).Clicked() {
+						if ui.Button(c, "⟳").Label(S("header.refresh")).Width(headerActionSize).Clicked() {
 							a.refreshSource(a.selected.Source)
 						}
 						// Reading focus used to spend a row of the composer; it
@@ -719,13 +738,27 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 						if a.readingFocus {
 							reading = "◰"
 						}
-						if ui.Button(c, reading).Label(S("readingFocus.title")).Width(34).Clicked() {
+						if ui.Button(c, reading).Label(S("readingFocus.title")).Width(headerActionSize).Clicked() {
 							a.toggleReadingFocus()
 						}
 					})
 			}
 		})
 }
+
+// The mark strip's fixed cells, in the one order the row uses: state, failed,
+// queued, unread. Fixed widths keep the dot centred and the unread count at the
+// right edge whether or not the other marks are present.
+const (
+	markDotCell    = 22
+	markFailedCell = 16
+	markQueuedCell = 22
+	markUnreadCell = 24
+)
+
+// headerActionSize is the one size for every square action in the header: the
+// glyphs differ, but a row of buttons that are different sizes reads as noise.
+const headerActionSize = 34
 
 // headerStatus is the one word that says what the agent is doing, next to the
 // title. The sidebar's dot is a glance; this is the answer to "why is nothing
