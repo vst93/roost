@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+	"image"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -237,48 +239,190 @@ func TestSettingsIsReachableAndComesBack(t *testing.T) {
 	}
 }
 
+// TestLanguageSwitchChangesTheInterface is the rule that the language control
+// is reachable and effective from the keyboard: Tab walks the settings form to
+// the language group, focusing it scrolls it into the window, and the arrow keys
+// switch the interface to Chinese and save it. The group sits below the fold of
+// the 820-high form, so the test reaches it the way a person does — by focus,
+// not by a pointer click that the window would refuse.
 func TestLanguageSwitchChangesTheInterface(t *testing.T) {
-	a := newTest(t)
-	waitSessions(t, a)
-	a.openSettings()
-	tt := ui.NewTester(a.View, 1240, 820)
-	tt.Frame()
-	if !tt.HasText("Language") {
-		t.Fatalf("no language control; texts = %q", tt.Texts())
-	}
-	if err := tt.Click("中文"); err != nil {
-		t.Fatalf("click 中文: %v", err)
-	}
-	tt.Frame()
-	if got := i18n.Get(); got != i18n.ZH {
-		t.Fatalf("language = %q, want zh", got)
-	}
-	// The setting is saved, not only applied: a restart must keep it.
-	if got := a.settings.Get().Lang; got != "zh-Hans" {
-		t.Errorf("saved language = %q", got)
-	}
-	tt.Frame()
-	if !tt.HasText("设置") {
-		t.Errorf("the interface did not switch; texts = %q", tt.Texts())
+	for _, width := range []int{1240, 640} {
+		t.Run(fmt.Sprintf("%d", width), func(t *testing.T) {
+			a := newTest(t)
+			waitSessions(t, a)
+			a.openSettings()
+			tt := ui.NewTester(a.View, width, 820)
+			tt.Frame()
+			t.Cleanup(func() { i18n.Set(i18n.EN) })
+
+			// It starts in English: a switch that changes nothing proves nothing.
+			if !tt.HasText(S("settings.done")) {
+				t.Fatalf("the interface is not English before the switch; texts = %q", tt.Texts())
+			}
+
+			steps := tabTo(tt, "English", 40)
+			if steps == 0 {
+				t.Fatalf("Tab never reached the language group in 40 presses; controls = %v", accessSummary(tt))
+			}
+			ctrl, ok := tt.Access("English")
+			if !ok {
+				t.Fatal("the language control is not in the accessibility tree")
+			}
+			// Focus has to bring it on screen, or the person is answering a
+			// control they cannot see.
+			if !rectInside(ctrl.Bounds, float32(width), 820) {
+				t.Fatalf("focusing did not bring the language control on screen: %+v after %d Tabs", ctrl.Bounds, steps)
+			}
+
+			tt.Key(0, ui.KeyRight)
+			tt.Frame()
+			if got := i18n.Get(); got != i18n.ZH {
+				t.Fatalf("language = %q, want zh", got)
+			}
+			// The setting is saved, not only applied: a restart must keep it.
+			if got := a.settings.Get().Lang; got != "zh-Hans" {
+				t.Errorf("saved language = %q", got)
+			}
+			tt.Frame()
+			if !tt.HasText("设置") {
+				t.Errorf("the interface did not switch; texts = %q", tt.Texts())
+			}
+			if !tt.HasText(S("settings.language")) {
+				t.Errorf("the language label is missing after the switch; texts = %q", tt.Texts())
+			}
+		})
 	}
 }
 
+// TestThemeSwitchChangesThePalette is the rule that the theme control really
+// repaints: it is reachable by the wheel in the scrollable settings form, the
+// window starts dark, and one click makes it light — the whole palette, not
+// just one field — and it stays light when settings are closed and reopened.
+// It never touches the System segment: headless mygo asks the system for its
+// appearance there, which blocks the event loop.
 func TestThemeSwitchChangesThePalette(t *testing.T) {
-	a := newTest(t)
-	waitSessions(t, a)
-	a.openSettings()
-	tt := ui.NewTester(a.View, 1240, 820)
-	tt.Frame()
-	if err := tt.Click(i18n.S("settings.themeLight")); err != nil {
-		t.Fatalf("click light: %v", err)
+	for _, width := range []int{1240, 640} {
+		t.Run(fmt.Sprintf("%d", width), func(t *testing.T) {
+			a := newTest(t)
+			waitSessions(t, a)
+			a.openSettings()
+			tt := ui.NewTester(a.View, width, 820)
+			tt.Frame()
+
+			// The appearance group is below the fold of the 820-high form, so
+			// scroll it into the window the way a person would.
+			var light ui.Rect
+			scrolls := 0
+			for ; scrolls < 10; scrolls++ {
+				if r, ok := tt.Find(S("settings.themeLight")); ok && r.W > 0 {
+					light = r
+					break
+				}
+				tt.Scroll(float32(width)/2, 400, 0, 120)
+				tt.Frame()
+			}
+			if light.W == 0 {
+				r, ok := tt.Find(S("settings.themeLight"))
+				t.Fatalf("the Light control is not visible after %d scrolls: found = %v, rect = %+v", scrolls, ok, r)
+			}
+			if !rectInside(light, float32(width), 820) {
+				t.Fatalf("the Light control is not inside the window: %+v", light)
+			}
+
+			// Sample before the click, so the repaint can be measured against the
+			// frame a person was looking at.
+			before := cloneImage(tt.Image())
+			if r, g, b := pixelRGB(before, 1, 819); r != Dark().Bg.R || g != Dark().Bg.G || b != Dark().Bg.B {
+				t.Fatalf("the window does not start dark: bottom-left = (%d,%d,%d), want (%d,%d,%d)", r, g, b, Dark().Bg.R, Dark().Bg.G, Dark().Bg.B)
+			}
+
+			if err := tt.Click(S("settings.themeLight")); err != nil {
+				t.Fatalf("click light: %v", err)
+			}
+			tt.Frame()
+			if got := a.settings.Get().Theme; got != "light" {
+				t.Fatalf("saved theme = %q", got)
+			}
+			if a.pal != Light() {
+				t.Error("the palette is not the light one after the switch")
+			}
+			if ratio := changedRatio(before, tt.Image(), 4); ratio < 0.5 {
+				t.Errorf("only %.3f of the sampled pixels changed; the window did not repaint light", ratio)
+			}
+
+			// A theme that lives only in memory is not saved: closing and
+			// reopening settings must still show it light.
+			a.closeSettings()
+			a.openSettings()
+			tt.Frame()
+			if got := a.settings.Get().Theme; got != "light" {
+				t.Errorf("the theme did not survive closing settings: %q", got)
+			}
+			if a.pal != Light() {
+				t.Error("the palette reverted after reopening settings")
+			}
+		})
 	}
-	tt.Frame()
-	if got := a.settings.Get().Theme; got != "light" {
-		t.Fatalf("saved theme = %q", got)
+}
+
+// rectInside reports whether r is drawn inside a w×h window.
+func rectInside(r ui.Rect, w, h float32) bool {
+	return r.W > 0 && r.H > 0 && r.X >= 0 && r.Y >= 0 && r.X+r.W <= w && r.Y+r.H <= h
+}
+
+// tabTo focuses the control named name by pressing Tab, as a person without a
+// pointer reaches it. It returns the presses it took, or 0 when it never took
+// the focus within limit.
+func tabTo(tt *ui.Tester, name string, limit int) int {
+	for i := 1; i <= limit; i++ {
+		tt.Key(0, ui.KeyTab)
+		tt.Frame()
+		if tt.Focused(name) {
+			return i
+		}
 	}
-	if a.pal.Bg == Dark().Bg {
-		t.Error("the palette did not change with the theme")
+	return 0
+}
+
+// accessSummary describes what assistive technology sees, for a failure that
+// needs to say where a control went.
+func accessSummary(tt *ui.Tester) []string {
+	var out []string
+	for _, n := range tt.AccessAll() {
+		out = append(out, fmt.Sprintf("%v %q %+v", n.Role, n.Name, n.Bounds))
 	}
+	return out
+}
+
+// cloneImage copies a frame so a later frame can be compared with it.
+func cloneImage(img *image.RGBA) *image.RGBA {
+	cp := image.NewRGBA(img.Bounds())
+	copy(cp.Pix, img.Pix)
+	return cp
+}
+
+// pixelRGB is the color of one pixel of a frame.
+func pixelRGB(img *image.RGBA, x, y int) (r, g, b uint8) {
+	c := img.RGBAAt(x, y)
+	return c.R, c.G, c.B
+}
+
+// changedRatio is the share of sampled pixels that differ between two frames.
+func changedRatio(before, after *image.RGBA, step int) float64 {
+	b := before.Bounds()
+	changed, total := 0, 0
+	for y := b.Min.Y; y < b.Max.Y; y += step {
+		for x := b.Min.X; x < b.Max.X; x += step {
+			total++
+			if before.RGBAAt(x, y) != after.RGBAAt(x, y) {
+				changed++
+			}
+		}
+	}
+	if total == 0 {
+		return 0
+	}
+	return float64(changed) / float64(total)
 }
 
 func TestApprovalCardAnswersAndGoesAway(t *testing.T) {

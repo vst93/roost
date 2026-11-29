@@ -1,6 +1,8 @@
 package app
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,26 +46,106 @@ func TestKeyboardOpensSettings(t *testing.T) {
 	}
 }
 
+// TestKeyboardOpensSearch is the rule that the find bar is a keyboard surface:
+// with a conversation open, Cmd+F opens it, the field takes the focus and sits
+// on screen, typing filters the history, Enter jumps to the first match, and
+// Escape closes it and forgets the query. With nothing open there is nothing to
+// search, so the key does nothing — the product does not draw an empty find bar
+// (nor the header button) until a conversation is open.
 func TestKeyboardOpensSearch(t *testing.T) {
-	a := newTest(t)
-	waitSessions(t, a)
-	tt := ui.NewTester(a.View, 1240, 820)
-	tt.Frame()
-	tt.Key(ui.Cmd, ui.KeyF)
-	tt.Frame()
-	if !a.searching {
-		t.Fatal("Cmd+F did not open the search bar")
+	t.Run("with a conversation", func(t *testing.T) {
+		a := newTest(t)
+		waitSessions(t, a)
+		// The old test never opened anything, so openFind() returned at once and
+		// the assertion below could not hold however the product behaved.
+		a.open(a.groups()[0].Rows[0].Session.Key())
+		waitLoad(t, a)
+
+		tt := ui.NewTester(a.View, 1240, 820)
+		tt.Frame()
+		tt.Key(ui.Cmd, ui.KeyF)
+		tt.Frame()
+		if !a.searching {
+			t.Fatal("Cmd+F did not open the search bar")
+		}
+		// The field is AutoFocus; if focus is elsewhere the person has to reach
+		// for the pointer before they can type, which defeats the key.
+		if !tt.Focused(i18n.S("search.label")) {
+			t.Fatal("the search field did not take the focus")
+		}
+		field, ok := tt.Access(i18n.S("search.label"))
+		if !ok {
+			t.Fatal("the search field is not in the accessibility tree")
+		}
+		if !rectInside(field.Bounds, 1240, 820) {
+			t.Fatalf("the search field is not on screen: %+v", field.Bounds)
+		}
+
+		word, event := findWord(a.transcript)
+		if word == "" {
+			t.Fatal("the open conversation has no text to search for")
+		}
+		tt.Type(word)
+		tt.Frame()
+		if a.query != word {
+			t.Fatalf("query = %q, want %q", a.query, word)
+		}
+		if len(a.findMatches) < 1 {
+			t.Fatalf("no match for %q", word)
+		}
+		if want := fmt.Sprintf(i18n.S("search.messages"), len(a.findMatches)); !tt.HasText(want) {
+			t.Errorf("the match count is missing: want %q among %q", want, tt.Texts())
+		}
+
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		if a.findID != event.ID {
+			t.Errorf("Enter landed on %q, want %q", a.findID, event.ID)
+		}
+		if a.findIndex != 0 {
+			t.Errorf("find index = %d, want the first match", a.findIndex)
+		}
+
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+		if a.searching {
+			t.Error("Escape did not close the search bar")
+		}
+		if a.query != "" {
+			t.Errorf("query = %q after closing, want it cleared", a.query)
+		}
+	})
+
+	t.Run("with no conversation", func(t *testing.T) {
+		a := newTest(t)
+		waitSessions(t, a)
+		tt := ui.NewTester(a.View, 1240, 820)
+		tt.Frame()
+		tt.Key(ui.Cmd, ui.KeyF)
+		tt.Frame()
+		if a.searching {
+			t.Error("the find bar opened with no conversation to search")
+		}
+	})
+}
+
+// findWord picks the search word out of the open transcript instead of a
+// fixture id: the first entry with body text, cut to its first 12 runes.
+func findWord(evs []core.Event) (string, core.Event) {
+	for _, e := range evs {
+		text := strings.TrimSpace(e.Text)
+		if text == "" {
+			continue
+		}
+		runes := []rune(text)
+		if len(runes) > 12 {
+			runes = runes[:12]
+		}
+		if w := strings.TrimSpace(string(runes)); w != "" {
+			return w, e
+		}
 	}
-	if !tt.Focused(i18n.S("search.label")) {
-		// The field is AutoFocus; if focus is elsewhere the person has to
-		// reach for the pointer before they can type, which defeats the key.
-		t.Log("note: search field did not report focus by name")
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if a.searching {
-		t.Fatal("Escape did not close the search bar")
-	}
+	return "", core.Event{}
 }
 
 func TestKeyboardSwitchesSession(t *testing.T) {
