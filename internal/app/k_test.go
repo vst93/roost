@@ -3,6 +3,8 @@ package app
 import (
 	"fmt"
 	"math"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
+	"github.com/vst93/roost/internal/store"
 )
 
 func TestPaletteOpensWithShortcut(t *testing.T) {
@@ -173,38 +176,164 @@ func TestKeyboardSwitchesSession(t *testing.T) {
 	}
 }
 
+// A reply to a busy session is queued locally, not delivered immediately.
+// Clearing the editor alone cannot prove that Tab/Type/Enter preserved it.
 func TestKeyboardSendsMessage(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
-	g := a.groups()
-	a.open(g[1].Rows[0].Session.Key()) // a writable session
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) && a.loading {
-		time.Sleep(5 * time.Millisecond)
+	var candidates []core.SessionKey
+	for _, session := range a.client.Sessions() {
+		k := session.Key()
+		if session.Status == core.StatusWorking && a.connected(k) &&
+			a.capsOf(k).Has(core.CapSend) && len(a.asksOf(k)) == 0 && !slices.Contains(candidates, k) {
+			candidates = append(candidates, k)
+		}
 	}
+	if len(candidates) < 2 {
+		t.Fatalf("G0 target unavailable: eligible working keys=%v, want at least two distinct keys", candidates)
+	}
+	target, other := candidates[0], candidates[1]
+	a.open(target)
+	waitLoad(t, a)
+	if a.loading || a.loadErr != nil {
+		t.Fatalf("G0 target=%v loading=%t loadErr=%v, want loaded without error", target, a.loading, a.loadErr)
+	}
+	checkBusy := func(gate string) {
+		t.Helper()
+		if !a.hasSel || a.selected != target {
+			t.Fatalf("%s target=%v hasSel=%t selected=%v, want unchanged selection", gate, target, a.hasSel, a.selected)
+		}
+		session, ok := a.client.Session(target)
+		if !ok || session.Status != core.StatusWorking || !a.connected(target) ||
+			!a.capsOf(target).Has(core.CapSend) || len(a.asksOf(target)) != 0 || a.queueReady(target) {
+			t.Fatalf("%s target=%v exists=%t status=%v connected=%t caps=%v asks=%d ready=%t, want working/connected/CapSend/no asks/not ready",
+				gate, target, ok, session.Status, a.connected(target), a.capsOf(target), len(a.asksOf(target)), a.queueReady(target))
+		}
+		if err := a.local.Err(); err != nil {
+			t.Fatalf("%s target=%v local.Err=%v, want nil", gate, target, err)
+		}
+	}
+	checkBusy("G0")
+	if st := a.local.Get(target); a.composer != "" || st.Draft != "" || len(st.Queue) != 0 {
+		t.Fatalf("G0 target=%v composer=%q Draft=%q Queue=%q, want all empty", target, a.composer, st.Draft, st.Queue)
+	}
+	const otherDraft = "R9 keep other draft"
+	const otherQueued = "R9 keep other queued"
+	if err := a.local.Update(other, func(s *store.SessionLocal) {
+		s.Draft, s.Queue = otherDraft, []string{otherQueued}
+	}); err != nil {
+		t.Fatalf("G0 target=%v other=%v sentinel Update error=%v, want nil", target, other, err)
+	}
+	checkSentinel := func(gate, where string, local *store.Local) {
+		t.Helper()
+		st := local.Get(other)
+		if st.Draft != otherDraft || !slices.Equal(st.Queue, []string{otherQueued}) {
+			t.Errorf("%s target=%v other=%v %s Draft=%q Queue=%q, want Draft=%q Queue=[%q]",
+				gate, target, other, where, st.Draft, st.Queue, otherDraft, otherQueued)
+		}
+	}
+	checkSentinel("G0", "memory after Update", a.local)
+
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	// Tab until the composer holds focus, then type and press Enter: the whole
-	// send path without a click.
-	reached := false
-	for i := 0; i < 40; i++ {
+	// Always press Tab at least once, even if App.open initially focused it.
+	reached, tabs := false, 0
+	for tabs < 40 {
 		tt.Key(0, ui.KeyTab)
 		tt.Frame()
+		tabs++
 		if tt.Focused(i18n.S("composer.label")) {
 			reached = true
 			break
 		}
 	}
 	if !reached {
-		t.Skip("composer is not reachable by Tab in this build")
+		t.Fatalf("G1 target=%v Tab attempts=%d, want composer focus within 40", target, tabs)
 	}
-	tt.Type("hello from the keyboard")
+	field, ok := tt.Access(i18n.S("composer.label"))
+	if !ok || !rectInside(field.Bounds, 1240, 820) {
+		t.Fatalf("G1 target=%v composer access exists=%t bounds=%+v, want positive bounds inside 1240x820", target, ok, field.Bounds)
+	}
+	checkBusy("G1")
+	checkSentinel("G4", "memory before input", a.local)
+	// Only Draft/Queue are business content here. Scroll/Unread/Follow may
+	// change during layout. Local.All returns copies, including queue slices.
+	type replyState struct {
+		draft string
+		queue []string
+	}
+	project := func(local *store.Local) map[core.SessionKey]replyState {
+		out := make(map[core.SessionKey]replyState)
+		for k, st := range local.All() {
+			if k != target {
+				out[k] = replyState{st.Draft, st.Queue}
+			}
+		}
+		return out
+	}
+	before := project(a.local)
+	checkIsolation := func(where string, local *store.Local) {
+		t.Helper()
+		after := project(local)
+		keys := make(map[core.SessionKey]bool)
+		for k := range before {
+			keys[k] = true
+		}
+		for k := range after {
+			keys[k] = true
+		}
+		for k := range keys {
+			old, now := before[k], after[k]
+			// Missing and entirely empty records are equivalent for this projection.
+			if old.draft != now.draft || !slices.Equal(old.queue, now.queue) {
+				t.Errorf("G4 target=%v non-target=%v %s Draft=%q Queue=%q, want Draft=%q Queue=%q",
+					target, k, where, now.draft, now.queue, old.draft, old.queue)
+			}
+		}
+		checkSentinel("G4", where, local)
+	}
+	t.Logf("STATE G0/G1 target=%v other=%v working/not ready, Tab attempts=%d bounds=%+v; non-target snapshot keys=%d",
+		target, other, tabs, field.Bounds, len(before))
+
+	const text = "  R9 keyboard · 排队  "
+	tt.Type(text)
 	tt.Frame()
+	checkBusy("G2")
+	st := a.local.Get(target)
+	if a.composer != text || st.Draft != text || len(st.Queue) != 0 {
+		t.Fatalf("G2 target=%v composer=%q Draft=%q Queue=%q, want exact composer/Draft=%q and empty Queue",
+			target, a.composer, st.Draft, st.Queue, text)
+	}
+	checkIsolation("memory before Enter", a.local)
+	t.Logf("STATE G2 target=%v composer=Draft=%q Queue=%q", target, text, st.Queue)
+
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if a.composer != "" {
-		t.Fatalf("composer still holds %q after Enter", a.composer)
+	checkBusy("G3")
+	st = a.local.Get(target)
+	if len(st.Queue) != 1 || st.Queue[0] != text {
+		t.Errorf("G3 target=%v memory queue=%q, want exactly [%q]", target, st.Queue, text)
 	}
+	if a.composer != "" || st.Draft != "" {
+		t.Errorf("G3 target=%v composer=%q Draft=%q, want both empty", target, a.composer, st.Draft)
+	}
+	if st.QueueSending || a.draining[target] {
+		t.Errorf("G3 target=%v QueueSending=%t draining=%t, want both false", target, st.QueueSending, a.draining[target])
+	}
+	checkIsolation("memory after Enter", a.local)
+	// Reopen only this test's temporary local.json, not the app's memory copy.
+	disk := store.OpenLocal(filepath.Dir(a.local.Path()))
+	if err := disk.Err(); err != nil {
+		t.Fatalf("G3 target=%v reopened local error=%v, want nil", target, err)
+	}
+	persisted := disk.Get(target)
+	if persisted.Draft != "" || len(persisted.Queue) != 1 || persisted.Queue[0] != text {
+		t.Errorf("G3 target=%v disk Draft=%q Queue=%q, want empty Draft and exactly [%q]",
+			target, persisted.Draft, persisted.Queue, text)
+	}
+	checkIsolation("disk after Enter", disk)
+	t.Logf("STATE G3/G4 target=%v memory Queue=%q disk Queue=%q composer=%q Draft=%q; other=%v sentinels checked; local=%s",
+		target, st.Queue, persisted.Queue, a.composer, st.Draft, other, a.local.Path())
 }
 
 // Check opaque focus source colours on the root and card surfaces, not rendered
