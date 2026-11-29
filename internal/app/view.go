@@ -702,45 +702,42 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 							ui.Text(c, S("settings.readonly")).FontSize(10.5).TextColor(a.pal.Text3)
 						})
 				}
-				// One cluster, so the eye reads them as a set of tools for this
-				// session rather than as stray glyphs in the corner.
-				ui.Row(c).Gap(1).Padding(1).Radius(8).
+				// Three frequent actions stay on the surface; everything else
+				// lives behind one menu, so the header stops reading as a row of
+				// glyphs. Every action keeps its own name and its own condition.
+				ui.Row(c).Gap(headerActionGap).Padding(1).Radius(8).
 					Background(a.pal.Elevated).AlignItems(ui.Center).Children(func() {
-						if ui.Button(c, "⌕").Label(S("header.search")).Width(34).Clicked() {
+						if ui.Button(c, "⌕").Label(S("header.search")).Width(headerActionSize).Clicked() {
 							if a.searching { a.closeFind() } else { a.openFind() }
+						}
+						if ui.Button(c, "⟳").Label(S("header.refresh")).Width(headerActionSize).Clicked() {
+							a.refreshSource(a.selected.Source)
 						}
 						if caps.Has(core.CapNew) {
 							if ui.Button(c, "+").Label(S("header.new")).Width(headerActionSize).Disabled(!a.connected(a.selected)).Clicked() {
 								a.openNewChat()
 							}
 						}
-						if terminalAvailable() {
-							// A terminal glyph rather than ">_": two characters in
-							// a square button were ellipsised to one.
-							label := "❯"
-							if a.termOpen {
-								label = "▣"
+						ui.PopoverMenuButton(c, "⋯", func(m *ui.Menu) {
+							// The name stays the parent's: the glyph used to change
+							// with the terminal's state, the accessible name did not.
+							if terminalAvailable() {
+								if m.Item(S("action.terminal")).Chosen() {
+									a.openTerminal()
+								}
 							}
-							if ui.Button(c, label).Label(S("action.terminal")).Width(34).Clicked() {
-								a.openTerminal()
+							if m.Item(S("bookmarks.title")).Chosen() { a.openBookmarks() }
+							if m.Item(S("groups.manageLabel")).Chosen() {
+								a.openGroupManager(s.Key())
 							}
-						}
-						if ui.Button(c, "☆").Label(S("bookmarks.title")).Width(headerActionSize).Clicked() { a.openBookmarks() }
-						if ui.Button(c, "#").Label(S("groups.manageLabel")).Width(headerActionSize).Clicked() {
-							a.openGroupManager(s.Key())
-						}
-						if ui.Button(c, "⟳").Label(S("header.refresh")).Width(headerActionSize).Clicked() {
-							a.refreshSource(a.selected.Source)
-						}
-						// Reading focus used to spend a row of the composer; it
-						// belongs with the other per-session tools.
-						reading := "◱"
-						if a.readingFocus {
-							reading = "◰"
-						}
-						if ui.Button(c, reading).Label(S("readingFocus.title")).Width(headerActionSize).Clicked() {
-							a.toggleReadingFocus()
-						}
+							reading := S("readingFocus.title")
+							if a.readingFocus {
+								reading = S("readingFocus.exit")
+							}
+							if m.Item(reading).Chosen() {
+								a.toggleReadingFocus()
+							}
+						}).Label(S("header.more")).Width(headerActionSize).Height(headerActionSize)
 					})
 			}
 		})
@@ -755,6 +752,10 @@ const (
 	markQueuedCell = 22
 	markUnreadCell = 24
 )
+
+// headerActionGap keeps the header's buttons visibly apart, including in a
+// narrow window, without the cluster growing past its own row.
+const headerActionGap = 2
 
 // headerActionSize is the one size for every square action in the header: the
 // glyphs differ, but a row of buttons that are different sizes reads as noise.

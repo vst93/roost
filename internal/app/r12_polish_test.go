@@ -32,8 +32,51 @@ func r12HeaderCluster(tt *ui.Tester, sidebarWidth float32) []ui.AccessInfo {
 	return out
 }
 
-// G0: the header's square actions are one size, one centre line, one name each,
-// and none of them was lost or added.
+// r12ParentActionNames is the parent's header set, verbatim: seven actions, each
+// with the accessible name it had before the menu existed.
+func r12ParentActionNames() []string {
+	return []string{
+		S("header.search"), S("header.refresh"), S("header.new"),
+		S("action.terminal"), S("bookmarks.title"),
+		S("groups.manageLabel"), S("readingFocus.title"),
+	}
+}
+
+// r12OpenMore opens the header's more menu and returns the names it offers.
+func r12OpenMore(t *testing.T, tt *ui.Tester, sidebarWidth float32) []string {
+	t.Helper()
+	more, ok := tt.Find(S("header.more"))
+	if !ok {
+		t.Fatal("G1 the header has no more button")
+	}
+	if err := tt.Click(S("header.more")); err != nil {
+		t.Fatalf("G1 the more menu does not open: %v", err)
+	}
+	tt.Frame()
+	// Only the actions themselves count: the popup also carries the session's
+	// transcript text behind it, which is not part of this gate.
+	known := map[string]bool{}
+	for _, name := range r12ParentActionNames() {
+		known[name] = true
+	}
+	known[S("header.more")] = true
+	var out []string
+	for _, info := range tt.AccessAll() {
+		b := info.Bounds
+		if !known[info.Name] || b.W <= 0 || b.H <= 0 {
+			continue
+		}
+		// The popup sits in the transcript pane, so the sidebar's own buttons of
+		// the same name cannot be mistaken for menu items.
+		if b.Y >= more.Y+more.H && b.X >= sidebarWidth {
+			out = append(out, info.Name)
+		}
+	}
+	return out
+}
+
+// G0: the surface carries four actions, the menu carries the other four, and
+// together they are exactly the seven the parent had - by name, not by count.
 func TestHeaderActionsAreUniform(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
@@ -42,8 +85,10 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	cluster := r12HeaderCluster(tt, a.sidebarWidth)
-	if len(cluster) != 7 {
-		t.Fatalf("G0 the header cluster has %d actions, want 7 (none added, none lost): %v", len(cluster), names(cluster))
+	surface := names(cluster)
+	wantSurface := []string{S("header.search"), S("header.refresh"), S("header.new"), S("header.more")}
+	if !sameNameSet(surface, wantSurface) {
+		t.Fatalf("G0 the surface has %v, want exactly %v", surface, wantSurface)
 	}
 	seen := map[string]bool{}
 	base := cluster[0].Bounds.Y + cluster[0].Bounds.H/2
@@ -60,6 +105,26 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 			t.Errorf("G0 %q centre y=%g, want %g (all on one line)", info.Name, centre, base)
 		}
 	}
+	// The menu must carry the other four by their parent names, and the union
+	// must be the parent's seven exactly: nothing added, nothing lost.
+	menu := r12OpenMore(t, tt, a.sidebarWidth)
+	wantMenu := []string{S("action.terminal"), S("bookmarks.title"), S("groups.manageLabel"), S("readingFocus.title")}
+	if !sameNameSet(menu, wantMenu) {
+		t.Errorf("G0 the menu offers %v, want exactly %v", menu, wantMenu)
+	}
+	// "More" is the container, not an action: the actions are the three on the
+	// surface plus the four in the menu, and that set must be the parent's seven
+	// exactly - nothing added, nothing lost.
+	var actions []string
+	for _, name := range surface {
+		if name != S("header.more") {
+			actions = append(actions, name)
+		}
+	}
+	actions = append(actions, menu...)
+	if !sameNameSet(actions, r12ParentActionNames()) {
+		t.Errorf("G0 surface+menu actions = %v, want the parent's seven %v", actions, r12ParentActionNames())
+	}
 	// The sidebar's own square actions use the same size, so the two rows read
 	// as one family instead of two.
 	for _, label := range []string{S("help.title"), S("header.new")} {
@@ -71,7 +136,41 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 			t.Errorf("G0 %q in the sidebar is %gx%g, want %dx%d", label, r.W, r.H, headerActionSize, headerActionSize)
 		}
 	}
-	t.Logf("G0 cluster=%d size=%gx%g names=%v", len(cluster), cluster[0].Bounds.W, cluster[0].Bounds.H, names(cluster))
+	// G1: Escape closes the menu and gives the focus back to its button, so a
+	// keyboard user stays where they were.
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if _, ok := tt.Find(S("action.terminal")); ok {
+		t.Error("G1 Escape did not close the more menu")
+	}
+	if !tt.Focused(S("header.more")) {
+		t.Error("G1 Escape did not give the focus back to the more button")
+	}
+	t.Logf("G0 surface=%v menu=%v size=%gx%g", surface, menu, cluster[0].Bounds.W, cluster[0].Bounds.H)
+}
+
+// sameNameSet compares two name lists as sets, so order does not matter but
+// membership and length do.
+func sameNameSet(got, want []string) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	seen := map[string]int{}
+	for _, name := range got {
+		seen[name]++
+	}
+	for _, name := range want {
+		seen[name]--
+		if seen[name] < 0 {
+			return false
+		}
+	}
+	for _, n := range seen {
+		if n != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func names(cluster []ui.AccessInfo) []string {
