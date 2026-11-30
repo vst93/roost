@@ -118,6 +118,7 @@ type App struct {
 	answers       map[core.AskKey]*answerState
 	queueExpanded bool
 	queueConfirm  bool
+	queueRetry    bool
 	queueDetail   *queueDetailState
 	queues *queueOverview
 	// confirm holds a pending destructive confirmation.
@@ -348,6 +349,7 @@ func (a *App) open(k core.SessionKey) {
 	a.closeFind()
 	a.queueExpanded = false
 	a.queueConfirm = false
+	a.queueRetry = false
 	a.queueDetail = nil
 	a.loading = true
 	a.loadErr = nil

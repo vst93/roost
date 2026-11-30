@@ -13,7 +13,10 @@ import (
 )
 
 func (a *App) queueSaveError(err error) {
-	if a.local.Err()!=nil { a.openLocalRecovery(); return }
+	if a.local.Err() != nil {
+		a.openLocalRecovery()
+		return
+	}
 	a.toastErr(S("queue.saveFailed") + " " + err.Error())
 }
 
@@ -301,6 +304,100 @@ func (a *App) queueDeliveryOf(k core.SessionKey, st store.SessionLocal) queueDel
 }
 
 // queueReason is the one sentence for that state.
+// retryFailedHead resends a head whose delivery failed. A failure is the one
+// state where the runtime answered, so this is the one place a resend is the
+// documented action rather than a forbidden one.
+//
+// It is still a deliberate, single attempt: the head is put back through the
+// same startQueue path (marker on disk first, one transport call, no channel
+// fallback), and the queue stays paused afterwards so the messages behind it
+// are not released by a retry. A failed request may in fact have arrived — the
+// caller's confirmation covers that, exactly as resume's does.
+func (a *App) retryFailedHead(k core.SessionKey, expected string) {
+	if !a.hasSel || a.selected != k || a.draining[k] || !a.queueReady(k) {
+		return
+	}
+	st := a.local.Get(k)
+	if len(st.Queue) == 0 || st.Queue[0] != expected || st.Failed == "" && st.FailErr == "" {
+		return
+	}
+	if st.QueueSending {
+		return
+	}
+	// One transition: drop the recorded failure and mark the head in flight. If
+	// the send fails again, the ordinary failure path records it again.
+	if err := a.local.Update(k, func(s *store.SessionLocal) {
+		s.Failed, s.FailErr = "", ""
+	}); err != nil {
+		a.queueSaveError(err)
+		return
+	}
+	a.queueConfirm = false
+	a.queueRetry = false
+	a.startRetry(k, expected)
+}
+
+// startRetry sends one head that is already known to be a failed delivery. It
+// mirrors startQueue's marker discipline without releasing the pause.
+func (a *App) startRetry(k core.SessionKey, expected string) {
+	if a.draining[k] || !a.queueReady(k) {
+		return
+	}
+	st := a.local.Get(k)
+	if len(st.Queue) == 0 || st.Queue[0] != expected {
+		return
+	}
+	text := st.Queue[0]
+	if err := a.local.Update(k, func(s *store.SessionLocal) {
+		s.QueueSending = true
+		s.QueueWait = true
+		s.Failed, s.FailErr = "", ""
+	}); err != nil {
+		a.queueSaveError(err)
+		return
+	}
+	if a.draining == nil {
+		a.draining = map[core.SessionKey]bool{}
+	}
+	a.draining[k] = true
+	if d := a.queueDetail; d != nil && d.key == k {
+		d.stale = true
+	}
+	cl := a.client
+	a.refresh()
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
+		defer cancel()
+		sendErr := cl.Send(ctx, k, text)
+		saveErr := a.local.Update(k, func(s *store.SessionLocal) {
+			s.QueueSending = false
+			if sendErr != nil {
+				s.QueuePaused = true
+				s.QueueWait = false
+				s.Failed, s.FailErr = text, sendErr.Error()
+				return
+			}
+			s.Queue = s.Queue[1:]
+			s.QueuePaused = len(s.Queue) > 0
+			s.Failed, s.FailErr = "", ""
+		})
+		a.update(func() {
+			delete(a.draining, k)
+			if saveErr != nil {
+				a.queueSaveError(saveErr)
+				return
+			}
+			if a.client != cl {
+				return
+			}
+			if a.hasSel && a.selected == k && sendErr == nil {
+				a.refreshTranscript()
+			}
+			a.refresh()
+		})
+	}()
+}
+
 func (a *App) queueReason(k core.SessionKey, st store.SessionLocal) string {
 	switch a.queueDeliveryOf(k, st) {
 	case queueInFlight:
@@ -387,7 +484,17 @@ func (a *App) queueStrip(c *ui.Context) {
 			ui.Text(c, S("queue.keepDraft")).FontSize(10.5).TextColor(a.pal.Text3)
 		}
 		if !a.draining[k] {
-			if a.queueConfirm {
+			if a.queueRetry {
+				ui.Text(c, S("queue.retryWarning")).FontSize(11).TextColor(a.pal.Blocked)
+				ui.Row(c).Gap(6).Wrap().Children(func() {
+					if ui.Button(c, S("queue.confirmRetry")).Disabled(!a.queueReady(k)).Clicked() {
+						a.retryFailedHead(k, q[0])
+					}
+					if ui.Button(c, S("settings.cancel")).Clicked() {
+						a.queueRetry = false
+					}
+				})
+			} else if a.queueConfirm {
 				ui.Text(c, S("queue.resumeWarning")).FontSize(11).TextColor(a.pal.Blocked)
 				ui.Row(c).Gap(6).Wrap().Children(func() {
 					if ui.Button(c, S("queue.confirmResume")).Disabled(!a.queueReady(k)).Clicked() {
@@ -397,9 +504,18 @@ func (a *App) queueStrip(c *ui.Context) {
 						a.queueConfirm = false
 					}
 				})
+			} else if a.queueDeliveryOf(k, st) == queueFailed {
+				// A failed head has one documented way forward: retry that one
+				// message after confirming. Resume (which releases the whole
+				// queue) is not offered here, and the copy says so.
+				if ui.Button(c, S("queue.retry")).Disabled(!a.queueReady(k)).Clicked() {
+					a.queueConfirm = false
+					a.queueRetry = true
+				}
 			} else if st.QueuePaused || st.QueueSending || st.QueueWait {
 				blocked := st.QueueSending || st.Failed != "" || st.FailErr != "" || !a.queueReady(k)
 				if ui.Button(c, S("queue.resume")).Disabled(blocked).Clicked() {
+					a.queueRetry = false
 					a.queueConfirm = true
 				}
 			} else if ui.Button(c, S("queue.pause")).Clicked() {

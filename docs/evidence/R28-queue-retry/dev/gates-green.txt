@@ -1,0 +1,11 @@
+$ go test ./internal/app -run 'TestFailedQueueOffersRetry|TestRetrySends|TestRetryRefuses' -v
+=== RUN   TestRetrySendsTheHeadOnceAndKeepsTheRestPaused
+    r28_queue_retry_test.go:64: G1 after retry: queue=[TAIL] failed="" paused=true sends=1
+--- PASS: TestRetrySendsTheHeadOnceAndKeepsTheRestPaused (0.29s)
+=== RUN   TestRetryRefusesWhenTheQueueIsNotReady
+--- PASS: TestRetryRefusesWhenTheQueueIsNotReady (0.01s)
+=== RUN   TestFailedQueueOffersRetry
+    r28_retry_offer_test.go:51: G0 retry button at {X:699.5 Y:676 W:130 H:20}
+--- PASS: TestFailedQueueOffersRetry (0.14s)
+PASS
+ok  	github.com/vst93/roost/internal/app	(cached)
