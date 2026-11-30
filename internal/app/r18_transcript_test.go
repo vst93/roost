@@ -1,0 +1,108 @@
+package app
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// R18: the transcript's prose is a reading column, not the whole window. On a
+// wide window it stops at readingWidth and sits centred in the chat pane; on a
+// narrow one it keeps the pane's gutter width and does not indent further.
+//
+// The gate reads the text the person reads: the RoleText nodes of the
+// transcript. The list's row wrapper (RoleListItem) is the scroll viewport's
+// width by construction and is not the column.
+
+// r18ProseSpan measures the transcript's text: the left edge, the right edge,
+// and the widest single node. The chat pane is the part of the window right of
+// the sidebar in the wide layout, and the whole window in the narrow one.
+func r18ProseSpan(t *testing.T, tt *ui.Tester, wide bool) (left, right, widest float32) {
+	t.Helper()
+	left, right = 1e9, -1e9
+	comp, hasComp := tt.Find(S("composer.label"))
+	for _, info := range tt.AccessAll() {
+		b := info.Bounds
+		if info.Role != ui.RoleText || b.W <= 0 || b.H <= 0 || info.Name == "" {
+			continue
+		}
+		if b.Y < 60 {
+			continue // the chat header carries its own text
+		}
+		if hasComp && b.Y >= comp.Y-4 {
+			continue // the composer's hint line is not the transcript
+		}
+		if wide && b.X < 289 {
+			continue // the sidebar is its own column
+		}
+		if b.X < left {
+			left = b.X
+		}
+		if b.X+b.W > right {
+			right = b.X + b.W
+		}
+		if b.W > widest {
+			widest = b.W
+		}
+	}
+	return left, right, widest
+}
+
+// TestTranscriptProseIsAReadingColumn is G0: the prose never grows past 760
+// points, and on a wide window the column is centred in the chat pane with
+// equal gutters.
+func TestTranscriptProseIsAReadingColumn(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	a.open(a.groups()[1].Rows[0].Session.Key())
+	waitLoad(t, a)
+
+	t.Run("wide", func(t *testing.T) {
+		tt := ui.NewTester(a.View, 1240, 820)
+		tt.Frame()
+		left, right, widest := r18ProseSpan(t, tt, true)
+		if right <= left {
+			t.Fatalf("G0 no transcript text to measure: left=%.1f right=%.1f", left, right)
+		}
+		span := right - left
+		t.Logf("G0 wide text %.1f..%.1f span=%.1f widest=%.1f", left, right, span, widest)
+		if span > 760 {
+			t.Errorf("G0 the prose spans %.1f points, want <= 760", span)
+		}
+		if widest > 760 {
+			t.Errorf("G0 a single text node is %.1f points wide, want <= 760", widest)
+		}
+		// The chat pane runs from the sidebar's edge to the window's edge, so the
+		// column is centred when the two gutters match.
+		paneLeft, paneRight := float32(289), float32(1240)
+		if a.sidebarWidth > 0 {
+			paneLeft = a.sidebarWidth + 1
+		}
+		leftGap, rightGap := left-paneLeft, paneRight-right
+		t.Logf("G0 wide gutters left=%.1f right=%.1f diff=%.1f", leftGap, rightGap, leftGap-rightGap)
+		if d := leftGap - rightGap; d < -2 || d > 2 {
+			t.Errorf("G0 the prose is not centred in the chat pane: left gutter %.1f, right gutter %.1f", leftGap, rightGap)
+		}
+	})
+
+	t.Run("narrow", func(t *testing.T) {
+		tt := ui.NewTester(a.View, 640, 820)
+		tt.Frame()
+		left, right, widest := r18ProseSpan(t, tt, false)
+		if right <= left {
+			t.Fatalf("G0 no transcript text at 640: left=%.1f right=%.1f", left, right)
+		}
+		t.Logf("G0 narrow text %.1f..%.1f span=%.1f widest=%.1f", left, right, right-left, widest)
+		if left < 16 {
+			t.Errorf("G0 the prose starts at %.1f at 640, want >= 16", left)
+		}
+		if right > 624 {
+			t.Errorf("G0 the prose reaches %.1f at 640, want <= 624", right)
+		}
+		// The narrow window has room for one pane: the prose keeps the pane's own
+		// gutter rather than indenting for a column that would fit on a wide one.
+		if right-left < 560 {
+			t.Errorf("G0 at 640 the prose only spans %.1f points, so it is indented as if the window were wide", right-left)
+		}
+	})
+}
