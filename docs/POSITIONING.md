@@ -54,7 +54,7 @@ CLI 的默认选择规则如下，显式选择始终决定实际目标：
 
 例如，hub 以 `serve --agent codex --agent hermes` 启动时，`sessions --hub URL` 读取 Codex；
 `sessions --hub URL --agent hermes` 才选择该 hub 的 Hermes。主 agent 为只读连接时，
-发送仍按其能力拒绝，不会自动改发 Hermes。选择规则的源码与复跑证据见 [R12](M118-R12.md)。
+发送仍按其能力拒绝，不会自动改发 Hermes。选择规则的源码与复跑证据见 [R12](legacy/M118-R12.md)。
 
 ## 3. D0 的结构性判据
 
@@ -71,7 +71,7 @@ jsonl 只读且不改 mtime、不注入代理、不替换二进制、不常驻�
 该原则文档已同步撤销只读数据库、agent 启动参数与过时待修方案，
 明确用户选择 pane / workspace 校验和通道可写性；早期允许启动 agent 子进程的描述不再适用。
 
-[PLAN 的架构与适配器边界](PLAN.md#2-架构决策)已同步撤销强制 hub、app 自动拉起、
+[PLAN 的架构与适配器边界](legacy/PLAN.md#2-架构决策)已同步撤销强制 hub、app 自动拉起、
 headless agent 子进程与能力缺失自动转发 pane 的旧方案。历史调研里的上游命令、
 早期里程碑和交付记录不构成恢复这些路径的授权；版本探测也不能例外启动 agent 二进制。
 
@@ -82,15 +82,15 @@ headless agent 子进程与能力缺失自动转发 pane 的旧方案。历史�
 
 | 轮次 | 完成边界 | 提交与报告 |
 |---|---|---|
-| R1 | 契约 §1–§3 落库；README 状态与接入说明、PLAN 一句话定位与 D8 决策同步；当次代码零改动 | `1530e23` · [M107-R1](M107-R1.md) |
-| R2 | 删除 Codex 自建宿主，保留只读能力；源码 / Linux 进程树判据与变体检查落地 | `50fcdea` · [M108-R2](M108-R2.md) |
-| R3 | composer / New session 按能力位呈现，只读入口行为检查完成 | `160936a` · [M109-R3](M109-R3.md) |
+| R1 | 契约 §1–§3 落库；README 状态与接入说明、PLAN 一句话定位与 D8 决策同步；当次代码零改动 | `1530e23` · [M107-R1](legacy/M107-R1.md) |
+| R2 | 删除 Codex 自建宿主，保留只读能力；源码 / Linux 进程树判据与变体检查落地 | `50fcdea` · [M108-R2](legacy/M108-R2.md) |
+| R3 | composer / New session 按能力位呈现，只读入口行为检查完成 | `160936a` · [M109-R3](legacy/M109-R3.md) |
 
-R1 的原始提交仅含 README、POSITIONING、PLAN 与当轮报告；[M122-R16](M122-R16.md)
+R1 的原始提交仅含 README、POSITIONING、PLAN 与当轮报告；[M122-R16](legacy/M122-R16.md)
 核对了提交路径、当前文档及远端进度。无定位差异或新增验收证据时，不再新增只改措辞的定位轮次。
 
 **本文档是契约，不是台账**：定稿后冻结，只有用户改口才动；逐轮的
-「实施 / 验收状态」写进当轮 `docs/M*.md`（当前一份见 [M131-R25](M131-R25.md)），
+「实施 / 验收状态」写进当轮 `docs/M*.md`（当前一份见 [M131-R25](legacy/M131-R25.md)），
 不再追加到本文档。
 
 尚未完成的是本地隔离 Hermes smoke、herdr TUI prompt 与真窗口复核，
@@ -125,7 +125,7 @@ herdr prompt 须有独立测试目标，不能向用户工作 pane 发送；真�
 `PASS: nonempty reads, expansion, content and mtime preserved`，命令退出 0。
 脚本只读取自己生成的隔离 rollout 样本，验证工具输出折叠 / 展开与内容、mtime 保持；
 它不读取用户历史、不运行 agent，覆盖范围限于这些样本。样本含相对当前时间的时间戳，
-哈希仅用于同次对拍，不作为跨次运行的固定值。R8 已逐字执行此命令，结果见 [报告](M114-R8.md)。
+哈希仅用于同次对拍，不作为跨次运行的固定值。R8 已逐字执行此命令，结果见 [报告](legacy/M114-R8.md)。
 
 ## Hermes 运行环境无安装预检
 
@@ -228,7 +228,7 @@ R17 实跑：`ACTIVE_SELECTION_EXISTS=False`，`OWNER_SELECTION_EXISTS=True`，
 `OWNER_MARKER_EXISTS=True`、`TOOLCHAIN_RECORDED=True`、`OWNER_INPUTS_MATCH=True`、
 `OWNER_DEPENDENCY_IMPORTS_OK=True`，退出 0 且 `TEMP_DIRECTORY_REMOVED=True`。
 R17 的 PM 检查不覆盖应用依赖或模型调用；以上命令在 R18 增加应用环境检查，结果见
-[M124-R18](M124-R18.md)。[R19](M125-R19.md) 将退出条件收紧：PM 标记、工具链记录、输入指纹、
+[M124-R18](legacy/M124-R18.md)。[R19](legacy/M125-R19.md) 将退出条件收紧：PM 标记、工具链记录、输入指纹、
 PM 依赖导入与应用导入全部通过才退出 0；PM 任一项失败也返回非零，不能被应用导入成功覆盖。
 临时 home 没有选择记录是预期诊断结果，不作为用户安装失败；本命令仍不证明完整 smoke 通过。
 应用检查只读取用户安装的 `facts.json`，校验所指环境在该安装的 `environments/` 内，
@@ -241,7 +241,7 @@ R18 实跑：`ACTIVE_APP_FACTS_EXIST=False`、`OWNER_APP_SELECTION_VALID=True`�
 
 R19 实跑正常环境退出 0；仅在临时命令副本中分别注入 PM 标记缺失、工具链记录缺失、
 指纹不匹配、PM 依赖导入失败，均在应用导入成功时退出 1；另加缺失应用模块也退出 1。
-六次均清理临时目录；未修改用户安装制造故障，详见 [M125-R19](M125-R19.md)。
+六次均清理临时目录；未修改用户安装制造故障，详见 [M125-R19](legacy/M125-R19.md)。
 
 原 R9 命令确实退出 1，但没有检查用户 home 的 PM 记录；撤销由此推导的「用户安装缺失或过期」
 结论。R17–R19 的预检不授权修改用户安装，也不证明启动成功。
@@ -249,7 +249,7 @@ R23 在已有只读文件系统与 PID namespace 隔离之上增加显式借用 
 `bash scripts/hermes-smoke.sh --skip-turn --runtime-python /absolute/venv/bin/python`。
 解释器须已能导入 Hermes；不解析 Python 符号链接、不继承安装选择、不复制用户状态，
 并关闭自动安装。该轮真实服务 ready，但 API 返回 profile 初始化要求；准确命令与失败输出见
-[M129-R23](M129-R23.md)。恢复完整验收仍须在独立环境通过真实 send / search / interrupt。
+[M129-R23](legacy/M129-R23.md)。恢复完整验收仍须在独立环境通过真实 send / search / interrupt。
 
 
 ## 隔离 profile 初始化复跑

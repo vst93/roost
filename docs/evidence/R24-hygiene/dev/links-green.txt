@@ -1,0 +1,5 @@
+$ go test ./internal/d0 -run TestDocLinksResolve -v
+    docs_test.go:79: checked 31 relative links in 24 documents, 0 broken
+--- PASS: TestDocLinksResolve (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/d0	0.003s

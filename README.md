@@ -40,8 +40,10 @@ It is **an observation and remote-control layer, not a host**:
 | **Codex** | ✅ | — | — | — | rollout JSONL, read-only |
 | **Claude Code** | ✅ | — | — | — | transcript JSONL, read-only |
 
-Local and remote are the same client. A remote Hermes is reached directly over HTTPS/WSS, or
-through a hub you start yourself (`roostd`), which is also how a phone reaches a desktop.
+Local and remote are the same client: a remote Hermes is reached directly over HTTPS/WSS, and
+that is the only remote path this build has. The older `roostd` hub relay and the phone pairing
+that went with it were dropped in the mygo rewrite and are **not** part of this binary; sources
+saved with a hub set are shown under remote sources, but nothing here starts or reaches a hub.
 
 ## The interface
 
@@ -66,19 +68,22 @@ Alma's organisation with Codex's restraint:
 ## Architecture
 
 ```
-cmd/roost      the window (the only package that imports the UI toolkit)
-  internal/app       views, theme, settings, system integration
-  internal/view      pure presentation: groups, rows, labels, timestamps
-  internal/client    every source behind one interface, merged
-  internal/adapter   the contract + hermes / herdrtui / herdrcore / history / fake
-  internal/core      the domain: sessions, events, asks, capabilities
-  internal/store     settings (atomic JSON) and local state (drafts, per source)
-  internal/i18n      English and Chinese
+cmd/roost       the window (the only package that imports the UI toolkit)
+internal/app        views, theme, settings, system integration
+internal/view       pure presentation: groups, rows, labels, timestamps
+internal/client     every source behind one interface, merged
+internal/adapter    the contract + hermes / herdrtui / herdrcore / history / fake
+internal/core       the domain: sessions, events, asks, capabilities
+internal/store      settings (atomic JSON) and local state (drafts, per source)
+internal/discovery  bounded local candidates: Hermes loopback, herdr TUI, herdr-core
+internal/d0         docs/PRINCIPLES.md as a test over the tree's own source
+internal/i18n       English and Chinese
 ```
 
 Nothing below `internal/app` imports the toolkit, the network, or the filesystem, which is what
-makes the rules testable without a window: `go test ./...` runs 80 tests with no GPU, no display
-and no agent.
+makes the rules testable without a window: `go test ./...` runs 304 tests (381 counting
+subtests) across 18 packages, with no GPU, no display and no agent. One skip is deliberate —
+`TestShots` only writes its 24 pictures when `ROOST_SHOTS` names a directory.
 
 Search results arrive source by source (up to four concurrent reads per client).
 You can open received results while other sources are still searching, or stop and
@@ -127,7 +132,7 @@ against a real runtime and what has not.
 - [docs/HERMES-API.md](docs/HERMES-API.md) — the Hermes service surface, measured
 - [docs/DESIGN.md](docs/DESIGN.md) — the design tokens
 - [docs/BUILD.md](docs/BUILD.md) — build, test, package
-- [docs/REWRITE-PLAN.md](docs/REWRITE-PLAN.md) — the plan this rewrite followed
+- [docs/legacy/REWRITE-PLAN.md](docs/legacy/REWRITE-PLAN.md) — the plan this rewrite followed
 - [docs/legacy/](docs/legacy/) — the previous Asuka implementation's milestone records, archived
 
 ## 中文

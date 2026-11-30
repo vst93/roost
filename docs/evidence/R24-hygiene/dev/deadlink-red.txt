@@ -1,0 +1,10 @@
+# 死链门生效：把 README 的 DESIGN.md 链接改成不存在的 GONE.md
+$ go test ./internal/d0 -run TestDocLinksResolve
+--- FAIL: TestDocLinksResolve (0.00s)
+    docs_test.go:71: README.md:133 links to "docs/GONE.md", which does not exist
+FAIL
+FAIL	github.com/vst93/roost/internal/d0	0.003s
+FAIL
+
+# 还原后
+ok  	github.com/vst93/roost/internal/d0	0.003s

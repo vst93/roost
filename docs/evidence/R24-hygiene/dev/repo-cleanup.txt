@@ -1,0 +1,17 @@
+# `git branch --merged main` 核对：21 个 iter 分支的 head 与台账记录一致，无未合提交
+# 删除前本地与远端分支清单
+local: (21 个，删除前；见 HYGIENE.md 清单)
+remote: (同上 20 个)
+
+# 删除后
+  docs/ledger
+  legacy/asuka
+* main
+--- remote ---
+  origin/HEAD -> origin/main
+  origin/docs/ledger
+  origin/legacy/asuka
+  origin/main
+
+# worktree 清理后
+/home/tar/workspace/roost 86288e4 [main]
