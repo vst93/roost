@@ -1,0 +1,5 @@
+$ go test ./internal/app -run 'TestConfirmation|TestRetryConfirmationIsSeparate' -v
+--- PASS: TestConfirmationDoesNotFollowTheSession (0.21s)
+--- PASS: TestConfirmationFollowsItsHead (0.12s)
+--- PASS: TestRetryConfirmationIsSeparate (0.13s)
+ok  	github.com/vst93/roost/internal/app	(cached)

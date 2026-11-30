@@ -34,7 +34,7 @@ func (a *App) toggleReadingFocus() {
 		}
 		a.syncAskDrafts()
 		a.composerFocus = false
-		a.queueConfirm = false // reopening must not revive a hidden resume confirmation
+		a.queueConfirm = queueConfirmState{} // reopening must not revive a hidden confirmation
 	}
 	a.readingFocus = !a.readingFocus
 	a.refresh()

@@ -117,8 +117,12 @@ type App struct {
 	answerForms   map[core.AskKey]*answerForm
 	answers       map[core.AskKey]*answerState
 	queueExpanded bool
-	queueConfirm  bool
-	queueRetry    bool
+	// queueConfirm is the "Resume…/Retry…" confirmation, bound to the exact
+	// session and head it was opened for. It used to be a bare bool, so opening
+	// it on one queue and switching sessions carried the confirmation to
+	// another queue — and that queue's button then said "I checked — resume"
+	// about a message the person never checked.
+	queueConfirm queueConfirmState
 	queueDetail   *queueDetailState
 	queues *queueOverview
 	// confirm holds a pending destructive confirmation.
@@ -348,8 +352,7 @@ func (a *App) open(k core.SessionKey) {
 	a.following = true
 	a.closeFind()
 	a.queueExpanded = false
-	a.queueConfirm = false
-	a.queueRetry = false
+	a.queueConfirm = queueConfirmState{}
 	a.queueDetail = nil
 	a.loading = true
 	a.loadErr = nil

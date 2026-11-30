@@ -1,0 +1,7 @@
+# 变异：把 open() 退回只看 kind（等价于原来的 bool）
+$ go test -overlay=/tmp/r30mut/ov.json ./internal/app -run 'TestConfirmationDoesNotFollowTheSession|TestConfirmationFollowsItsHead'
+--- FAIL: TestConfirmationDoesNotFollowTheSession (0.16s)
+    r30_queue_confirm_test.go:69: G0 the stale confirmation now claims B's head
+--- FAIL: TestConfirmationFollowsItsHead (0.12s)
+    r30_queue_confirm_test.go:106: G1 the confirmation still offers to resume a message that is no longer the head:
+    r30_queue_confirm_test.go:109: G1 the stale confirmation now claims the new head

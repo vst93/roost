@@ -63,7 +63,7 @@ func (a *App) removeQueued(d *queueDetailState) {
 		removed = true
 	})
 	if d.err == nil && removed {
-		a.queueConfirm = false
+		a.queueConfirm = queueConfirmState{}
 		a.closeQueueDetail()
 		a.toast(S("queue.removed"))
 	}

@@ -219,7 +219,7 @@ func (a *App) takeQueued(k core.SessionKey, index int, expected string) {
 		a.composer = text
 		a.queueDetail = nil
 	}
-	a.queueConfirm = false
+	a.queueConfirm = queueConfirmState{}
 	a.refresh()
 }
 
@@ -236,7 +236,7 @@ func (a *App) resumeQueue(k core.SessionKey, expected string) {
 	if st.QueueSending || st.Failed != "" || st.FailErr != "" {
 		return
 	}
-	a.queueConfirm = false
+	a.queueConfirm = queueConfirmState{}
 	// Resume releases the pause only. The head is sent by the ordinary drain
 	// path once this session really is ready, which is why nothing is appended,
 	// nothing is skipped, and no send happens now.
@@ -248,6 +248,32 @@ func (a *App) resumeQueue(k core.SessionKey, expected string) {
 		return
 	}
 	a.refresh()
+}
+
+// queueConfirmKind is which action a confirmation belongs to. Resume releases
+// the pause on the whole queue; retry sends the one failed head again. They have
+// different consequences, so they never share a button or a piece of state.
+type queueConfirmKind int
+
+const (
+	confirmNone queueConfirmKind = iota
+	confirmResume
+	confirmRetry
+)
+
+// queueConfirmState is one open confirmation, tied to the session and the head
+// text it was opened for. A confirmation is a statement about a particular
+// message ("I checked *this* one"), so it must not survive a switch to another
+// queue, a different head, or a layout change that hid it.
+type queueConfirmState struct {
+	kind queueConfirmKind
+	key  core.SessionKey
+	head string
+}
+
+// open reports whether the confirmation still describes this queue's head.
+func (c queueConfirmState) open(k core.SessionKey, head string) bool {
+	return c.kind != confirmNone && c.key == k && c.head == head
 }
 
 // queueDelivery says which of the three delivery states a queue is in, which is
@@ -332,8 +358,7 @@ func (a *App) retryFailedHead(k core.SessionKey, expected string) {
 		a.queueSaveError(err)
 		return
 	}
-	a.queueConfirm = false
-	a.queueRetry = false
+	a.queueConfirm = queueConfirmState{}
 	a.startRetry(k, expected)
 }
 
@@ -484,43 +509,44 @@ func (a *App) queueStrip(c *ui.Context) {
 			ui.Text(c, S("queue.keepDraft")).FontSize(10.5).TextColor(a.pal.Text3)
 		}
 		if !a.draining[k] {
-			if a.queueRetry {
+			switch {
+			case a.queueConfirm.open(k, q[0]) && a.queueConfirm.kind == confirmRetry:
 				ui.Text(c, S("queue.retryWarning")).FontSize(11).TextColor(a.pal.Blocked)
 				ui.Row(c).Gap(6).Wrap().Children(func() {
 					if ui.Button(c, S("queue.confirmRetry")).Disabled(!a.queueReady(k)).Clicked() {
 						a.retryFailedHead(k, q[0])
 					}
 					if ui.Button(c, S("settings.cancel")).Clicked() {
-						a.queueRetry = false
+						a.queueConfirm = queueConfirmState{}
 					}
 				})
-			} else if a.queueConfirm {
+			case a.queueConfirm.open(k, q[0]) && a.queueConfirm.kind == confirmResume:
 				ui.Text(c, S("queue.resumeWarning")).FontSize(11).TextColor(a.pal.Blocked)
 				ui.Row(c).Gap(6).Wrap().Children(func() {
 					if ui.Button(c, S("queue.confirmResume")).Disabled(!a.queueReady(k)).Clicked() {
 						a.resumeQueue(k, q[0])
 					}
 					if ui.Button(c, S("settings.cancel")).Clicked() {
-						a.queueConfirm = false
+						a.queueConfirm = queueConfirmState{}
 					}
 				})
-			} else if a.queueDeliveryOf(k, st) == queueFailed {
+			case a.queueDeliveryOf(k, st) == queueFailed:
 				// A failed head has one documented way forward: retry that one
 				// message after confirming. Resume (which releases the whole
 				// queue) is not offered here, and the copy says so.
 				if ui.Button(c, S("queue.retry")).Disabled(!a.queueReady(k)).Clicked() {
-					a.queueConfirm = false
-					a.queueRetry = true
+					a.queueConfirm = queueConfirmState{kind: confirmRetry, key: k, head: q[0]}
 				}
-			} else if st.QueuePaused || st.QueueSending || st.QueueWait {
+			case st.QueuePaused || st.QueueSending || st.QueueWait:
 				blocked := st.QueueSending || st.Failed != "" || st.FailErr != "" || !a.queueReady(k)
 				if ui.Button(c, S("queue.resume")).Disabled(blocked).Clicked() {
-					a.queueRetry = false
-					a.queueConfirm = true
+					a.queueConfirm = queueConfirmState{kind: confirmResume, key: k, head: q[0]}
 				}
-			} else if ui.Button(c, S("queue.pause")).Clicked() {
-				if err := a.local.Update(k, func(s *store.SessionLocal) { s.QueuePaused = true }); err != nil {
-					a.queueSaveError(err)
+			default:
+				if ui.Button(c, S("queue.pause")).Clicked() {
+					if err := a.local.Update(k, func(s *store.SessionLocal) { s.QueuePaused = true }); err != nil {
+						a.queueSaveError(err)
+					}
 				}
 			}
 		}

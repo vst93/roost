@@ -77,9 +77,9 @@ func TestReadingFocusSaveFailureAndStateIsolation(t *testing.T) {
 	}
 	os.Remove(file)
 	os.Rename(file+".saved", file)
-	a.queueConfirm = true
+	a.queueConfirm = queueConfirmState{kind: confirmResume, key: a.selected, head: "ARMED EXISTING"}
 	a.toggleReadingFocus()
-	if !a.readingFocus || a.queueConfirm || a.following || !reflect.DeepEqual(list, a.list) || a.local.Get(k).Draft != a.composer {
+	if !a.readingFocus || a.queueConfirm.kind != confirmNone || a.following || !reflect.DeepEqual(list, a.list) || a.local.Get(k).Draft != a.composer {
 		t.Fatal("entry mutated reading or lost draft")
 	}
 	before := a.local.All()
