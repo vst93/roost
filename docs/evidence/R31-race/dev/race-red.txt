@@ -1,0 +1,6 @@
+# 变异：update() 退回「无窗口时直接在 worker 上执行」（即原行为）
+$ go test -overlay=/tmp/r31mut/ov.json ./internal/app -race -count=1 -run 'TestQueueStatesAreDistinct|TestUnreadIsPerSource|TestChoosingASessionOpensItsTranscript'
+WARNING: DATA RACE
+--- FAIL: TestQueueStatesAreDistinct (0.01s)
+WARNING: DATA RACE
+--- FAIL: TestChoosingASessionOpensItsTranscript (0.58s)

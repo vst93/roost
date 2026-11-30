@@ -109,7 +109,11 @@ func TestAnswerFormsLateResultsCannotRetireOrAnnotateReplacement(t *testing.T) {
 		t.Fatal("late error labelled new form")
 	}
 	// A delayed UI AskDone callback cannot clear an already-present replacement.
-	a.observeAnswerForms(core.Notice{Source: ask.Source, Session: ask.Session, AskDone: ask.ID})
+	// This is the UI half only — the client still holds the replacement — so it
+	// goes through onNotice (queued for the frame's goroutine, as behind a
+	// window) rather than through Apply, which would retire it at the source.
+	a.onNotice(core.Notice{Source: ask.Source, Session: ask.Session, AskDone: ask.ID})
+	a.drainPending()
 	if a.answerForms[ask.Key()] != replacement || *a.askField(field) != "NEW INPUT" || !replacement.stale {
 		t.Fatal("queued old notice cleared or rearmed replacement")
 	}

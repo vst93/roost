@@ -27,30 +27,35 @@ import (
 // App is the window's whole state. It lives for the run; the view is a function
 // of it, rebuilt on every frame.
 type App struct {
-	win   *mygo.Window
-	ctx   context.Context
-	stop  context.CancelFunc
-	theme *ui.Theme
-	pal   Palette
+	win *mygo.Window
+	ctx context.Context
+	// pending holds the callbacks update queued while there was no window to
+	// hand them to; drainPending runs them on the frame's goroutine.
+	pendingMu       sync.Mutex
+	pending         []func()
+	drainingPending bool
+	stop            context.CancelFunc
+	theme           *ui.Theme
+	pal             Palette
 
-	settings  *store.File
-	local     *store.Local
-	organization *store.Groups
-	groupManager *groupManagerState
-	bookmarks *store.Bookmarks
-	requestReveal *core.Ask
-	requestPanel *requestPanel
-	titlePanel *localTitlePanel
-	shortcutPanel *shortcutHelp
-	bookmarkPanel *bookmarkPanel
-	bookmarkID string
-	localRecovery bool
+	settings            *store.File
+	local               *store.Local
+	organization        *store.Groups
+	groupManager        *groupManagerState
+	bookmarks           *store.Bookmarks
+	requestReveal       *core.Ask
+	requestPanel        *requestPanel
+	titlePanel          *localTitlePanel
+	shortcutPanel       *shortcutHelp
+	bookmarkPanel       *bookmarkPanel
+	bookmarkID          string
+	localRecovery       bool
 	localRecoveryNotice string
-	drafts *draftPanel
-	client    *client.Client
-	discovery discoveryState
-	settingsSection settingsSection
-	settingsSources bool // compact settings navigation; never persisted
+	drafts              *draftPanel
+	client              *client.Client
+	discovery           discoveryState
+	settingsSection     settingsSection
+	settingsSources     bool // compact settings navigation; never persisted
 
 	// Screen is which page shows: the chat, or the settings.
 	screen Screen
@@ -72,15 +77,15 @@ type App struct {
 	autoSelect     bool
 
 	// composer is the text being typed.
-	composer string
+	composer         string
 	composerExpanded bool
-	composerFocus bool
-	readingFocus bool
+	composerFocus    bool
+	readingFocus     bool
 
 	// sidebarWidth and listSplit are the layout's remembered sizes.
 	sidebarWidth float32
 	sidebarNav   sidebarState
-	navigation conversationTrail
+	navigation   conversationTrail
 
 	// list keeps the transcript's place, by event id, and sidebarList the
 	// sidebar's. They belong to the app rather than the elements, whose local
@@ -123,8 +128,8 @@ type App struct {
 	// another queue — and that queue's button then said "I checked — resume"
 	// about a message the person never checked.
 	queueConfirm queueConfirmState
-	queueDetail   *queueDetailState
-	queues *queueOverview
+	queueDetail  *queueDetailState
+	queues       *queueOverview
 	// confirm holds a pending destructive confirmation.
 	confirm confirmState
 	// scrollPinned remembers whether the transcript was following its end.
@@ -177,10 +182,10 @@ type toast struct {
 
 type confirmState struct {
 	action string
-	open  bool
-	title string
-	body  string
-	onYes func()
+	open   bool
+	title  string
+	body   string
+	onYes  func()
 }
 
 // settingsForm is the settings screen's working copy: edits apply on Save, and
@@ -195,11 +200,11 @@ type settingsForm struct {
 	user  string
 	pass  string
 	// testing and testMsg are the Test button's state.
-	testing bool
+	testing    bool
 	testCancel context.CancelFunc
-	testSeq uint64
-	testMsg string
-	testErr bool
+	testSeq    uint64
+	testMsg    string
+	testErr    bool
 	// err is the last save failure.
 	err error
 }
@@ -232,7 +237,9 @@ func (a *App) Start() {
 	a.autoSelect = true
 	s := a.settings.Get()
 	for _, src := range s.Sources {
-		if s.Enabled(src.ID) { a.client.Add(a.ctx, src, a.build) }
+		if s.Enabled(src.ID) {
+			a.client.Add(a.ctx, src, a.build)
+		}
 	}
 	a.discoverLocal()
 }
@@ -305,9 +312,16 @@ func (a *App) selectFirst() bool {
 
 // showSessionList cannot hide the only unsaved copy in a short-window editor.
 func (a *App) showSessionList() {
-	if a.blockQueueEditNavigation() { return }
-	if !a.persistDraft() { a.toastErr(S("composer.switchBlocked")); return }
-	if a.term != nil && a.term.original { a.closeTerminal() }
+	if a.blockQueueEditNavigation() {
+		return
+	}
+	if !a.persistDraft() {
+		a.toastErr(S("composer.switchBlocked"))
+		return
+	}
+	if a.term != nil && a.term.original {
+		a.closeTerminal()
+	}
 	a.saveReading()
 	a.hasSel = false
 	a.readingFocus = false
@@ -316,7 +330,9 @@ func (a *App) showSessionList() {
 
 // open switches to a session and reads its transcript.
 func (a *App) open(k core.SessionKey) {
-	if a.blockQueueEditNavigation() { return }
+	if a.blockQueueEditNavigation() {
+		return
+	}
 	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
@@ -329,7 +345,10 @@ func (a *App) open(k core.SessionKey) {
 		return
 	}
 	// Never replace an unsaved in-memory draft with another session's draft.
-	if !a.persistDraft() { a.toastErr(S("composer.switchBlocked")); return }
+	if !a.persistDraft() {
+		a.toastErr(S("composer.switchBlocked"))
+		return
+	}
 	if a.term != nil && a.term.original {
 		a.closeTerminal()
 	}
@@ -496,6 +515,16 @@ func (a *App) clearPreview() {
 }
 
 // update is the single handoff for asynchronous loading and connection notices.
+//
+// With a window, the toolkit marshals the callback onto the UI thread. Without
+// one — the tester the whole view suite runs in — there is no UI thread, and
+// running the callback on the worker goroutine meant the view was mutated from
+// two goroutines at once. `go test -race` found 135 of those, nearly all of them
+// the same shape: a test reading App state while a load or a send wrote it.
+//
+// So in that mode the callback is queued, and View drains the queue: every
+// mutation happens on the goroutine that builds the frame, exactly as it does
+// behind a window.
 func (a *App) update(fn func()) {
 	if a.win != nil {
 		a.win.Update(func() {
@@ -503,8 +532,38 @@ func (a *App) update(fn func()) {
 				fn()
 			}
 		})
-	} else if a.ctx.Err() == nil {
-		fn()
+		return
+	}
+	a.pendingMu.Lock()
+	a.pending = append(a.pending, fn)
+	a.pendingMu.Unlock()
+}
+
+// drainPending runs the callbacks queued without a window, in order. It is the
+// stand-in for the toolkit's UI-thread handoff, and it is called from View so a
+// frame always reflects everything that arrived before it.
+func (a *App) drainPending() {
+	// A callback may itself call refresh, which drains again: the inner call
+	// finds nothing queued, so the guard is only here to make that explicit.
+	if a.drainingPending {
+		return
+	}
+	a.drainingPending = true
+	defer func() { a.drainingPending = false }()
+	for {
+		a.pendingMu.Lock()
+		q := a.pending
+		a.pending = nil
+		a.pendingMu.Unlock()
+		if len(q) == 0 {
+			return
+		}
+		for _, fn := range q {
+			if a.ctx.Err() != nil {
+				return
+			}
+			fn()
+		}
 	}
 }
 
@@ -631,7 +690,10 @@ func (a *App) send() {
 		return
 	}
 	k := a.selected
-	if a.local.Err()!=nil { a.openLocalRecovery(); return }
+	if a.local.Err() != nil {
+		a.openLocalRecovery()
+		return
+	}
 	if !a.connected(k) {
 		a.toastErr(S("conn.offline"))
 		return
@@ -791,9 +853,13 @@ func (a *App) saveDraft() { a.persistDraft() }
 // persistDraft keeps the editor authoritative on a failed save. Callers that
 // replace its target must stop rather than discard the only copy of the text.
 func (a *App) persistDraft() bool {
-	if a.selected.ID=="" { return true }
+	if a.selected.ID == "" {
+		return true
+	}
 	k, text := a.selected, a.composer
-	if a.local.Get(k).Draft == text { return true }
+	if a.local.Get(k).Draft == text {
+		return true
+	}
 	if err := a.local.Update(k, func(s *store.SessionLocal) { s.Draft = text }); err != nil {
 		return false
 	}

@@ -99,7 +99,7 @@ func TestComposerQueuesExactTextAndProtectsDraft(t *testing.T) {
 	}
 	until := time.Now().Add(time.Second)
 	for len(a.client.Sessions()) != 6 && time.Now().Before(until) {
-		time.Sleep(time.Millisecond)
+		waitTickOf(a)
 	}
 	if len(a.client.Sessions()) != 6 {
 		t.Fatal("fixture connection")
@@ -163,7 +163,7 @@ func TestComposerReadOnlyHasNoSendAction(t *testing.T) {
 	a.client.Add(t.Context(), core.Source{ID: "read", Kind: core.KindHermes}, func(core.Source) (adapter.Adapter, error) { return groupFixture{}, nil })
 	until := time.Now().Add(time.Second)
 	for len(a.client.Sessions()) != 3 && time.Now().Before(until) {
-		time.Sleep(time.Millisecond)
+		waitTickOf(a)
 	}
 	a.selected, a.hasSel = core.SessionKey{Source: "read", ID: "recent"}, true
 	tt := ui.NewTester(a.composerView, 640, 460)

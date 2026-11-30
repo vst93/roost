@@ -121,7 +121,7 @@ func TestShots(t *testing.T) {
 			a.open(g[0].Rows[0].Session.Key())
 			deadline := time.Now().Add(3 * time.Second)
 			for time.Now().Before(deadline) && a.loading {
-				time.Sleep(5 * time.Millisecond)
+				waitTick()
 			}
 		}
 		if c.top {
@@ -152,18 +152,28 @@ func TestShots(t *testing.T) {
 			a.searchAll("upload")
 			time.Sleep(400 * time.Millisecond)
 		case "error-dark":
+			// A load still in flight would land when the frame runs and overwrite
+			// this state (without a window, its callback is queued for the frame),
+			// so the scene is only staged once nothing is pending.
+			a.drainPending()
 			// Transcript-load failure, distinct from a source failing its first List.
 			a.loadErr = &adapter.Unavailable{
 				Addr: "http://127.0.0.1:9119",
 				Err:  errors.New("dial tcp 127.0.0.1:9119: connect: connection refused"),
 			}
 		case "loading-dark":
+			a.drainPending()
 			a.loading = true
 		case "empty-session-dark":
 			// A session open with nothing in it: the copy that used to be shown
-			// when no session was chosen at all.
+			// when no session was chosen at all. The staged transcript must not be
+			// replaced by a load that was still in flight.
+			a.drainPending()
+			a.loading = false
 			a.transcript = nil
 		case "no-session-dark":
+			a.drainPending()
+			a.loading = false
 			a.hasSel = false
 			a.transcript = nil
 		case "streaming-dark", "streaming-still":
@@ -173,7 +183,7 @@ func TestShots(t *testing.T) {
 			a.open(g[1].Rows[0].Session.Key())
 			deadline := time.Now().Add(3 * time.Second)
 			for time.Now().Before(deadline) && a.loading {
-				time.Sleep(5 * time.Millisecond)
+				waitTick()
 			}
 			// Open the folded tool call so the transcript shows both states at
 			// once: an expanded disclosure and a reply still being written.

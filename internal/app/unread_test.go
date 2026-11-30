@@ -46,7 +46,7 @@ func TestOpeningASessionClearsItsUnread(t *testing.T) {
 	a.open(k)
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) && a.unreadOf(k) != 0 {
-		time.Sleep(5 * time.Millisecond)
+		waitTickOf(a)
 	}
 	if got := a.unreadOf(k); got != 0 {
 		t.Errorf("unread after opening = %d, want 0", got)
@@ -80,6 +80,9 @@ func TestAnEventElsewhereMarksItUnread(t *testing.T) {
 		Source: "demo", Session: "s2",
 		Event: &core.Event{ID: "x", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "done"},
 	})
+	// Without a window the notice is queued for the frame's goroutine; the
+	// window would have run it already.
+	a.drainPending()
 	if got := a.unreadOf(core.SessionKey{Source: "demo", ID: "s2"}); got != 1 {
 		t.Errorf("unread = %d, want 1", got)
 	}

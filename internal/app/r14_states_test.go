@@ -230,7 +230,7 @@ func waitSessionsAllowNone(t *testing.T, a *App) {
 		if len(a.client.Conns()) > 0 {
 			return
 		}
-		time.Sleep(5 * time.Millisecond)
+		waitTickOf(a)
 	}
 	t.Fatal("the fixture source never connected")
 }

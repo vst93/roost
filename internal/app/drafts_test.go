@@ -94,7 +94,7 @@ func TestDraftOpenNeverCreatesOrSendsAndProtectsUnsaved(t *testing.T) {
 	a.client.Add(t.Context(), core.Source{ID: "A", Kind: core.KindHermes}, func(core.Source) (adapter.Adapter, error) { return composerFixture{}, nil })
 	until := time.Now().Add(time.Second)
 	for len(a.client.Sessions()) != 3 && time.Now().Before(until) {
-		time.Sleep(time.Millisecond)
+		waitTickOf(a)
 	}
 	k := core.SessionKey{Source: "A", ID: "recent"}
 	old := core.SessionKey{Source: "missing", ID: "recent"}

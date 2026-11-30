@@ -32,7 +32,7 @@ func TestGroupFilterCompositionPriorityAndSelection(t *testing.T) {
 	}
 	deadline := time.Now().Add(time.Second)
 	for len(a.client.Sessions()) != 6 && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
+		waitTickOf(a)
 	}
 	if len(a.client.Sessions()) != 6 {
 		t.Fatal("missing fixture sessions")

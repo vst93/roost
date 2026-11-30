@@ -29,7 +29,7 @@ func searchScopeTestApp(t *testing.T) *App {
 	a.client.Add(t.Context(), core.Source{ID: "R", Kind: core.KindClaude}, func(core.Source) (adapter.Adapter, error) { return groupFixture{}, nil })
 	until := time.Now().Add(time.Second)
 	for len(a.client.Sessions()) != 9 && time.Now().Before(until) {
-		time.Sleep(time.Millisecond)
+		waitTickOf(a)
 	}
 	if len(a.client.Sessions()) != 9 {
 		t.Fatal("missing fixture")

@@ -71,7 +71,7 @@ func TestNewSessionStartsAndOpens(t *testing.T) {
 		if !a.newChat.open && a.hasSel {
 			break
 		}
-		time.Sleep(5 * time.Millisecond)
+		waitTickOf(a)
 	}
 	if a.newChat.open {
 		t.Fatalf("the panel stayed open: %v", a.newChat.err)

@@ -41,7 +41,7 @@ func focusTestApp(t *testing.T) *App {
 	a.client.Add(t.Context(), core.Source{ID: "H", Kind: core.KindHermes}, func(core.Source) (adapter.Adapter, error) { return focusFixture{}, nil })
 	until := time.Now().Add(time.Second)
 	for len(a.client.Sessions()) != 3 && time.Now().Before(until) {
-		time.Sleep(time.Millisecond)
+		waitTickOf(a)
 	}
 	if len(a.client.Sessions()) != 3 {
 		t.Fatal("fixture unavailable")

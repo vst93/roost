@@ -29,7 +29,7 @@ func r11App(t *testing.T, sessions int) *App {
 	})
 	deadline := time.Now().Add(2 * time.Second)
 	for len(a.client.Sessions()) != sessions && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
+		waitTickOf(a)
 	}
 	if len(a.client.Sessions()) != sessions {
 		t.Fatalf("R11 fixture: %d sessions, want %d", len(a.client.Sessions()), sessions)

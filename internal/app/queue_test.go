@@ -15,7 +15,7 @@ func openBlocked(t *testing.T, a *App) core.SessionKey {
 	a.open(k)
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) && a.loading {
-		time.Sleep(5 * time.Millisecond)
+		waitTickOf(a)
 	}
 	return k
 }

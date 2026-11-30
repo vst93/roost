@@ -54,7 +54,7 @@ func r10TwoSources(t *testing.T) *App {
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for len(a.client.Sessions()) != 6 && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
+		waitTickOf(a)
 	}
 	if len(a.client.Sessions()) != 6 {
 		t.Fatal("G0 two-source fixture unavailable")

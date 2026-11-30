@@ -18,6 +18,10 @@ import (
 
 // View is the window's whole interface, rebuilt from the state on every frame.
 func (a *App) View(c *ui.Context) {
+	// Without a window there is no UI thread, so update() queues its callbacks
+	// instead of running them on a worker: this is where they run, before the
+	// frame reads any of the state they set.
+	a.drainPending()
 	defer a.syncAskDrafts()
 	defer a.expireRequestReveal(a.requestReveal)
 	c.SetTheme(a.theme)

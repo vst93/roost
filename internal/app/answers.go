@@ -92,6 +92,12 @@ func (a *App) finishAnswer(cl *client.Client, form *answerForm, st *answerState,
 	}
 	if err == nil {
 		cl.CompleteAnswer(ask)
+		// The form is done: clear it here rather than waiting for the notice the
+		// client echoes back. Behind a window that echo is a separate UI-thread
+		// callback, so a form would linger (and its inputs stay live) until it
+		// arrived; nothing about this form is still usable once the runtime
+		// accepted the answer.
+		a.clearAsk(ask.Key())
 	}
 }
 

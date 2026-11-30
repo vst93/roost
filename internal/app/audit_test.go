@@ -200,7 +200,7 @@ func waitLoad(t *testing.T, a *App) {
 		if !a.loading {
 			return
 		}
-		time.Sleep(5 * time.Millisecond)
+		waitTickOf(a)
 	}
 	t.Fatal("the transcript never finished loading")
 }

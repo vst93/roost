@@ -483,7 +483,7 @@ func TestWritingCueAppearsWhileStreaming(t *testing.T) {
 	a.open(g[1].Rows[0].Session.Key())
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) && a.loading {
-		time.Sleep(5 * time.Millisecond)
+		waitTickOf(a)
 	}
 	a.composer = "a question with a streamed answer"
 	a.send()
@@ -499,7 +499,7 @@ func TestWritingCueAppearsWhileStreaming(t *testing.T) {
 			seen = true
 			break
 		}
-		time.Sleep(5 * time.Millisecond)
+		waitTickOf(a)
 	}
 	if !seen {
 		t.Fatal("no writing cue appeared while the reply was streaming")

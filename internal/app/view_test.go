@@ -89,7 +89,7 @@ func waitConnState(t *testing.T, a *App, id core.SourceID, want client.State) {
 		if conn, ok := a.client.Conn(id); ok && conn.State == want {
 			return
 		}
-		time.Sleep(5 * time.Millisecond)
+		waitTickOf(a)
 	}
 	t.Fatalf("source %s did not reach %s", id, want)
 }
@@ -176,7 +176,7 @@ func waitSessions(t *testing.T, a *App) {
 		if len(a.client.Sessions()) > 0 {
 			return
 		}
-		time.Sleep(5 * time.Millisecond)
+		waitTickOf(a)
 	}
 	t.Fatal("the fake source never listed its sessions")
 }
@@ -199,7 +199,7 @@ func TestChoosingASessionOpensItsTranscript(t *testing.T) {
 		if a.hasSel && a.selected.ID == want.ID {
 			break
 		}
-		time.Sleep(5 * time.Millisecond)
+		waitTickOf(a)
 	}
 	if !a.hasSel || a.selected.ID != want.ID {
 		t.Fatalf("selected = %+v, want %q", a.selected, want.ID)
@@ -434,7 +434,7 @@ func TestApprovalCardAnswersAndGoesAway(t *testing.T) {
 	a.open(blocked.Key())
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) && a.loading {
-		time.Sleep(5 * time.Millisecond)
+		waitTickOf(a)
 	}
 	asks := a.asksOf(blocked.Key())
 	if len(asks) != 1 {
@@ -451,7 +451,7 @@ func TestApprovalCardAnswersAndGoesAway(t *testing.T) {
 		if len(a.asksOf(blocked.Key())) == 0 {
 			return
 		}
-		time.Sleep(5 * time.Millisecond)
+		waitTickOf(a)
 	}
 	t.Error("the approval is still pending after it was answered")
 }

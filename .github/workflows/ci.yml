@@ -27,6 +27,13 @@ jobs:
       - run: go build ./...
       - run: go vet ./...
       - run: go test ./...
+      # The app package hands work from worker goroutines to the view. Without a
+      # race detector that handoff is only reviewed, and it was wrong for a long
+      # time: 135 reports, all the same shape. Linux only, because the CGO race
+      # runtime is what the other two runners would have to install for nothing.
+      - name: Race detector on the view package
+        if: runner.os == 'Linux'
+        run: go test -race -count=1 ./internal/app
 
   # The read-only acceptance against a real runtime. It skips itself when there
   # is no instance to talk to, which is the honest behaviour for a suite whose

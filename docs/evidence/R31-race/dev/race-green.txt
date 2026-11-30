@@ -1,0 +1,5 @@
+# 交付树：internal/app 全量 -race
+$ go test ./internal/app -race -count=1
+ok  	github.com/vst93/roost/internal/app	127.803s
+
+# DATA RACE 计数: 0

@@ -62,7 +62,7 @@ func navigationTestApp(t *testing.T) *App {
 	}
 	end := time.Now().Add(time.Second)
 	for len(a.client.Sessions()) != 6 && time.Now().Before(end) {
-		time.Sleep(time.Millisecond)
+		waitTickOf(a)
 	}
 	if len(a.client.Sessions()) != 6 {
 		t.Fatal("fixture missing")

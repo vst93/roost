@@ -14,8 +14,12 @@ import (
 	"github.com/vst93/roost/internal/store"
 )
 
+// seedRequest delivers a request the way a connection does: through the client's
+// notice callback, which hands the work to the UI thread. Without a window that
+// is a queue, so it is drained here — the window would already have run it.
 func seedRequest(a *App, ask core.Ask) {
 	a.client.Apply(core.Notice{Source: ask.Source, Session: ask.Session, Ask: &ask})
+	a.drainPending()
 }
 func fixtureRequest(src core.SourceID, session, id string) core.Ask {
 	return core.Ask{ID: id, Source: src, Session: session, Kind: core.AskClarify, Title: "Review deployment", At: time.Unix(100, 0), Questions: []core.AskQ{{ID: "branch", Question: "Which branch?", Options: []string{"main", "release"}}}}
@@ -246,7 +250,13 @@ func TestRequestsPreserveQueueReadingAndAnswerHolders(t *testing.T) {
 	k := a.selected
 	a.composer = "KEEP CURRENT"
 	a.persistDraft()
-	if err := a.local.Update(k, func(s *store.SessionLocal) { s.Queue = []string{"ARMED EXISTING"} }); err != nil {
+	// The queue is paused on purpose. An armed queue on a ready session is
+	// drained by the very notice that carries this request — that is what a
+	// window does — so arming it here would test the drain, not the overview.
+	if err := a.local.Update(k, func(s *store.SessionLocal) {
+		s.Queue = []string{"RETAINED EXISTING"}
+		s.QueuePaused = true
+	}); err != nil {
 		t.Fatal(err)
 	}
 	ask := fixtureRequest("J", "unlisted", "other")

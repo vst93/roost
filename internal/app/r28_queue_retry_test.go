@@ -59,7 +59,7 @@ func TestRetrySendsTheHeadOnceAndKeepsTheRestPaused(t *testing.T) {
 	if err := tt.Click(S("queue.confirmRetry")); err != nil {
 		t.Fatalf("G1 confirming: %v", err)
 	}
-	r28Wait(t, func() bool { return *sends > 0 && len(a.local.Get(k).Queue) == 1 })
+	r28Wait(t, a, func() bool { return *sends > 0 && len(a.local.Get(k).Queue) == 1 })
 	st := a.local.Get(k)
 	t.Logf("G1 after retry: queue=%v failed=%q paused=%t sends=%d", st.Queue, st.Failed, st.QueuePaused, *sends)
 	if *sends != 1 {
@@ -110,14 +110,14 @@ func TestRetryRefusesWhenTheQueueIsNotReady(t *testing.T) {
 
 // r28Wait polls until cond holds, or fails the test: the send happens on its own
 // goroutine and its result is persisted before the callback runs.
-func r28Wait(t *testing.T, cond func() bool) {
+func r28Wait(t *testing.T, a *App, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return
 		}
-		time.Sleep(5 * time.Millisecond)
+		waitTickOf(a)
 	}
 	t.Fatal("R28 the send never completed")
 }
