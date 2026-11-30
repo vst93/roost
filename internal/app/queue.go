@@ -247,23 +247,81 @@ func (a *App) resumeQueue(k core.SessionKey, expected string) {
 	a.refresh()
 }
 
-func (a *App) queueReason(k core.SessionKey, st store.SessionLocal) string {
+// queueDelivery says which of the three delivery states a queue is in, which is
+// the distinction a person needs before touching it:
+//
+//	in flight — this process is sending the head right now; the marker reflects
+//	            a live request, so nothing may resend it.
+//	uncertain — a sending marker from a previous process. The request left, but
+//	            no result was recorded before the app stopped, so the message may
+//	            or may not have arrived. Saying "now sending" here would be a
+//	            lie: nothing is sending it.
+//	failed    — the runtime answered with an error. Retry is the one action that
+//	            sends it again.
+//
+// The two used to share one sentence, so a queue left behind by a crash read as
+// "Sending the first message now" forever.
+type queueDelivery int
+
+const (
+	queueInFlight queueDelivery = iota
+	queueUncertain
+	queueFailed
+	queuePaused
+	queueWaiting
+	queueOffline
+	queueReadOnly
+	queueReady
+)
+
+func (a *App) queueDeliveryOf(k core.SessionKey, st store.SessionLocal) queueDelivery {
 	switch {
-	case a.draining[k] || st.QueueSending:
+	case a.draining[k]:
+		// This process is sending, whether or not the marker has been written
+		// yet (it is written just before the transport call).
+		return queueInFlight
+	case st.QueueSending:
+		// The marker survives a restart; the request behind it does not.
+		return queueUncertain
+	case st.Failed != "" || st.FailErr != "":
+		return queueFailed
+	case st.QueuePaused:
+		return queuePaused
+	case !a.connected(k):
+		return queueOffline
+	case !a.capsOf(k).Has(core.CapSend):
+		return queueReadOnly
+	case st.QueueWait:
+		return queueWaiting
+	case !a.queueReady(k):
+		return queueWaiting
+	default:
+		return queueReady
+	}
+}
+
+// queueReason is the one sentence for that state.
+func (a *App) queueReason(k core.SessionKey, st store.SessionLocal) string {
+	switch a.queueDeliveryOf(k, st) {
+	case queueInFlight:
 		// The head is in flight: nothing here may send it a second time.
 		return S("queue.inFlight")
-	case st.Failed != "" || st.FailErr != "":
+	case queueUncertain:
+		// Not in flight and not answered: check the runtime before retrying.
+		return S("queue.uncertain")
+	case queueFailed:
 		// Failed, and the retry is the only thing that sends it again.
 		return S("queue.failed")
-	case st.QueuePaused:
+	case queuePaused:
 		return S("queue.paused")
-	case !a.connected(k):
+	case queueOffline:
 		return S("queue.offline")
-	case !a.capsOf(k).Has(core.CapSend):
+	case queueReadOnly:
 		return S("composer.readonly")
-	case st.QueueWait:
-		return S("queue.waitTurn")
-	case !a.queueReady(k):
+	case queueWaiting:
+		if st.QueueWait {
+			return S("queue.waitTurn")
+		}
 		return S("queue.waitQuiet")
 	default:
 		return S("queue.ready")

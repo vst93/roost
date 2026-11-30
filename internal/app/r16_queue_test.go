@@ -111,13 +111,19 @@ func TestResumeKeepsEveryEntryAndSendsNothing(t *testing.T) {
 // G1: an in-flight head cannot be resumed or retried, and no click changes it.
 func TestInFlightBlocksAnotherDelivery(t *testing.T) {
 	a, k, sends := r16QueueApp(t, "a", "b")
-	// Paused *and* in flight: the state a failed, retried head leaves behind.
+	// Paused *and* in flight. The marker alone is not "in flight" — a marker left
+	// by a previous process means "uncertain" (see R26) — so the in-flight flag
+	// itself is what this test has to set, exactly as startQueue does.
 	if err := a.local.Update(k, func(s *store.SessionLocal) {
 		s.QueuePaused = true
 		s.QueueSending = true
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if a.draining == nil {
+		a.draining = map[core.SessionKey]bool{}
+	}
+	a.draining[k] = true
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	before := a.local.Get(k)
@@ -193,7 +199,9 @@ func TestQueueStatesAreDistinct(t *testing.T) {
 		st   store.SessionLocal
 	}{
 		{"paused", store.SessionLocal{Queue: []string{"a"}, QueuePaused: true}},
-		{"in-flight", store.SessionLocal{Queue: []string{"a"}, QueueSending: true}},
+		// A sending marker with no drain behind it is the *unconfirmed* state
+		// (R26); in-flight is asserted separately below, with a.draining set.
+		{"unconfirmed", store.SessionLocal{Queue: []string{"a"}, QueueSending: true}},
 		{"failed", store.SessionLocal{Queue: []string{"a"}, Failed: "a", FailErr: "boom"}},
 	}
 	a := newTest(t)
@@ -215,14 +223,27 @@ func TestQueueStatesAreDistinct(t *testing.T) {
 			}
 		}
 	}
-	// The normal queued state is a fourth, different sentence.
+	// In flight has its own sentence too: the same marker, with this process
+	// actually sending it, must not read as the unconfirmed one.
+	if a.draining == nil {
+		a.draining = map[core.SessionKey]bool{}
+	}
+	a.draining[k] = true
+	inFlight := a.queueReason(k, store.SessionLocal{Queue: []string{"a"}, QueueSending: true})
+	delete(a.draining, k)
+	if _, dup := seen[inFlight]; dup {
+		t.Errorf("G2 the in-flight state reuses %q", inFlight)
+	}
+	seen[inFlight] = "in-flight"
+
+	// The normal queued state is a further, different sentence.
 	ready := a.queueReason(k, store.SessionLocal{Queue: []string{"a"}})
 	if _, dup := seen[ready]; dup {
 		t.Errorf("G2 the queued state reuses %q", ready)
 	}
 	seen[ready] = "queued"
-	if len(seen) != 4 {
-		t.Errorf("G2 %d distinct queue sentences, want 4", len(seen))
+	if len(seen) != 5 {
+		t.Errorf("G2 %d distinct queue sentences, want 5: %v", len(seen), seen)
 	}
 	// The failed sentence says a retry sends it again, and is not the resume one.
 	failed := a.queueReason(k, store.SessionLocal{Queue: []string{"a"}, Failed: "a", FailErr: "boom"})

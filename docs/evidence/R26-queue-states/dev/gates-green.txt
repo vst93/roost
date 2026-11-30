@@ -1,0 +1,10 @@
+$ go test ./internal/app -run 'TestQueueStates|TestLeftoverMarker' -v
+    r16_queue_test.go:256: G2 distinct sentences: map[Delivery failed. Retry sends this message again; the rest of the queue stays paused until you resume it.:failed Delivery is unconfirmed. Automatic sending is paused; check the runtime before resending.:unconfirmed Queue paused. Resume only when you are ready.:paused Sending the first message now. The queue is locked until it finishes, so nothing here can resend it.:in-flight Waiting for a confirmed idle state and all pending questions to be answered.:queued]
+--- PASS: TestQueueStatesAreDistinct (0.01s)
+    r26_queue_states_test.go:51: G0 leftover marker -> "Delivery is unconfirmed. Automatic sending is paused; check the runtime before resending."
+    r26_queue_states_test.go:65: G0 live send -> "Sending the first message now. The queue is locked until it finishes, so nothing here can resend it."
+    r26_queue_states_test.go:80: G0 definite failure -> "Delivery failed. Retry sends this message again; the rest of the queue stays paused until you resume it."
+--- PASS: TestQueueStatesSpeakDifferently (0.01s)
+--- PASS: TestLeftoverMarkerIsVisibleOnScreen (0.14s)
+--- PASS: TestLeftoverMarkerStaysUnsendable (0.01s)
+ok  	github.com/vst93/roost/internal/app	0.180s

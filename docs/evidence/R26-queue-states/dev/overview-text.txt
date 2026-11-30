@@ -1,0 +1,76 @@
+roost
+Shortcuts and navigation
+?
+Previous conversation
+←
+Next visited conversation
+→
+Search
+Filters and sorting
+Filters
+◇
+No source is connected
++ Add a source
+⚙  Settings
+⚙  Settings
+All local bookmarks
+☆
+Local queues
+Queues
+◇
+No source is connected
+Open Settings to discover local services or configure a remote source. roost never starts a runtime for you.
++ Add a source
+Local queues
+Local queues · 3 conversations · 6 messages
+Done
+Find queues by text, source or session
+Viewing does not pause active queues. To take a message back or resume delivery, open its original conversation and check the runtime first.
+same
+FAIL / same · FAIL
+Delivery failed. Retry sends this message again; the rest of the queue stays paused until you resume it.
+This source/session is not currently listed. Local messages are retained; no replacement conversation will be created.
+Open queued conversation · FAIL / same
+Open conversation
+Pause remaining queue · FAIL / same
+Pause remaining
+1
+Message that may or may not have arrived
+View queue · FAIL / same · message 1
+View
+2
+Second message
+View queue · FAIL / same · message 2
+View
+same
+OLD / same · OLD
+Delivery is unconfirmed. Automatic sending is paused; check the runtime before resending.
+This source/session is not currently listed. Local messages are retained; no replacement conversation will be created.
+Open queued conversation · OLD / same
+Open conversation
+Pause remaining queue · OLD / same
+Pause remaining
+1
+Message that may or may not have arrived
+View queue · OLD / same · message 1
+View
+2
+Second message
+View queue · OLD / same · message 2
+View
+same
+PAUSE / same · PAUSE
+Queue paused. Resume only when you are ready.
+This source/session is not currently listed. Local messages are retained; no replacement conversation will be created.
+Open queued conversation · PAUSE / same
+Open conversation
+Pause remaining queue · PAUSE / same
+Pause remaining
+1
+Message that may or may not have arrived
+View queue · PAUSE / same · message 1
+View
+2
+Second message
+View queue · PAUSE / same · message 2
+View

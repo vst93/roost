@@ -1,0 +1,8 @@
+# 退回 R26 之前：一个 case 同时匹配「本进程正在发」与「上一进程留下的标记」
+$ go test -overlay=/tmp/r26mut/overlay.json ./internal/app -run 'TestQueueStatesSpeakDifferently|TestLeftoverMarkerIsVisibleOnScreen'
+--- FAIL: TestQueueStatesSpeakDifferently (0.01s)
+    r26_queue_states_test.go:51: G0 leftover marker -> "Sending the first message now. The queue is locked until it finishes, so nothing here can resend it."
+    r26_queue_states_test.go:53: G0 a sending marker left by a previous process reads as "Sending the first message now. The queue is locked until it finishes, so nothing here can resend it.": nothing is sending it
+    r26_queue_states_test.go:56: G0 leftover marker says "Sending the first message now. The queue is locked until it finishes, so nothing here can resend it.", want the unconfirmed-delivery sentence "Delivery is unconfirmed. Automatic sending is paused; check the runtime before resending."
+    r26_queue_states_test.go:65: G0 live send -> "Sending the first message now. The queue is locked until it finishes, so nothing here can resend it."
+    r26_queue_states_test.go:80: G0 definite failure -> "Delivery failed. Retry sends this message again; the rest of the queue stays paused until you resume it."
