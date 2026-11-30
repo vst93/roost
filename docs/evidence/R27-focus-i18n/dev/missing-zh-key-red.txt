@@ -1,0 +1,7 @@
+# 删掉一条中文（palette.addSource）
+$ go test -overlay=/tmp/r27mut/overlay.json ./internal/i18n
+--- FAIL: TestBothLanguagesCarryTheSameKeys (0.00s)
+    i18n_test.go:27: 1 key(s) have English text but no Chinese: [palette.addSource]
+    i18n_test.go:35: 623 keys in both languages
+FAIL
+FAIL	github.com/vst93/roost/internal/i18n	0.001s

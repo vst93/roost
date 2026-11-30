@@ -1,0 +1,8 @@
+$ go test ./internal/app -run TestReadingFocus -v
+--- PASS: TestReadingFocusItemKeepsItsName (0.27s)
+--- PASS: TestReadingFocusSaveFailureAndStateIsolation (0.00s)
+--- PASS: TestReadingFocusHiddenEditorKeyboardAndAnswers (0.10s)
+--- PASS: TestReadingFocusNavigationAndUnavailableContexts (0.00s)
+--- PASS: TestReadingFocusQueueStateAndTranslations (0.00s)
+--- PASS: TestReadingFocusDoesNotPauseOrDispatchArmedQueue (0.00s)
+ok  	github.com/vst93/roost/internal/app	0.382s

@@ -1,0 +1,7 @@
+# 把「确定失败」退回与「未确认」同一个 case
+$ go test -overlay=/tmp/r27mut/overlay2.json ./internal/app -run TestReadingFocusQueueStateAndTranslations
+--- FAIL: TestReadingFocusQueueStateAndTranslations (0.00s)
+    reading_focus_test.go:237: queue state readingFocus.uncertain
+FAIL
+FAIL	github.com/vst93/roost/internal/app	0.005s
+FAIL

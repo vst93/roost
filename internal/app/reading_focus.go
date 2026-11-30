@@ -40,11 +40,18 @@ func (a *App) toggleReadingFocus() {
 	a.refresh()
 }
 
+// focusQueueState is the one-word delivery state in the focus layout's summary
+// line. It keeps the same distinction as queueDeliveryOf (R26): a leftover
+// sending marker is "unconfirmed", not "sending", and a failed send is "failed",
+// not "unconfirmed" — a person reading the summary has to know which of the
+// three they are looking at before they touch the queue.
 func focusQueueState(st store.SessionLocal, sending bool) string {
 	switch {
 	case sending:
 		return "readingFocus.sending"
-	case st.QueueSending || st.Failed != "":
+	case st.Failed != "" || st.FailErr != "":
+		return "readingFocus.failed"
+	case st.QueueSending:
 		return "readingFocus.uncertain"
 	case st.QueuePaused:
 		return "readingFocus.paused"

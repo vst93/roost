@@ -1,0 +1,10 @@
+$ go test ./internal/i18n -v
+=== RUN   TestBothLanguagesCarryTheSameKeys
+    i18n_test.go:35: 623 keys in both languages
+--- PASS: TestBothLanguagesCarryTheSameKeys (0.00s)
+=== RUN   TestNoLanguageHasAnEmptyMessage
+--- PASS: TestNoLanguageHasAnEmptyMessage (0.00s)
+=== RUN   TestMissingKeyFallsBackInOrder
+--- PASS: TestMissingKeyFallsBackInOrder (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/i18n	(cached)

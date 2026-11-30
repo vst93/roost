@@ -226,6 +226,9 @@ func TestReadingFocusQueueStateAndTranslations(t *testing.T) {
 		}{
 			{store.SessionLocal{QueuePaused: true, QueueSending: true}, true, "readingFocus.sending"},
 			{store.SessionLocal{QueuePaused: true, QueueSending: true}, false, "readingFocus.uncertain"},
+			// A definite failure is its own state (R27): it is not "unconfirmed",
+			// and the retry is what sends it again.
+			{store.SessionLocal{Failed: "a", FailErr: "boom"}, false, "readingFocus.failed"},
 			{store.SessionLocal{QueuePaused: true, QueueWait: true}, false, "readingFocus.paused"},
 			{store.SessionLocal{QueueWait: true}, false, "readingFocus.waiting"},
 			{store.SessionLocal{}, false, "readingFocus.armed"},
