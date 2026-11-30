@@ -104,75 +104,81 @@ func (a *App) askCard(c *ui.Context, ask core.Ask) {
 	canAnswer := a.connected(core.SessionKey{Source: ask.Source, ID: ask.Session}) &&
 		a.capsOf(core.SessionKey{Source: ask.Source, ID: ask.Session}).Has(core.CapApprove)
 	disabled := busy || !canAnswer || form.stale
-	card := ui.Column(c.Key(struct {
-		Key  core.AskKey
-		Form *answerForm
-	}{ask.Key(), form})).Padding(12, 14).Radius(10).Gap(9).
-		Background(a.pal.Elevated).Border(1, a.pal.Hairline)
-	if a.shouldRevealRequest(live) {
-		card.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
-	}
-	card.Children(func() {
-		if form.stale {
-			a.changedAnswerView(c, form, live, busy)
-			if a.answerForms[live.Key()] != form {
-				return
-			}
+	// The card reads as part of the transcript, so it takes the transcript's
+	// reading column: the same width, centred on the same axis. Left to fill the
+	// pane it reached past the prose on both sides and stood out as the one block
+	// that ignored the column.
+	ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
+		card := ui.Column(c.Key(struct {
+			Key  core.AskKey
+			Form *answerForm
+		}{ask.Key(), form})).Width(a.proseWidth(c)).Padding(12, 14).Radius(10).Gap(9).
+			Background(a.pal.Elevated).Border(1, a.pal.Hairline)
+		if a.shouldRevealRequest(live) {
+			card.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
 		}
-		ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, view.AskTitle(ask)).FontSize(13).Bold().TextColor(a.pal.Text).Grow(1)
-			badge := "ask.badge"
+		card.Children(func() {
 			if form.stale {
-				badge = "ask.previous"
+				a.changedAnswerView(c, form, live, busy)
+				if a.answerForms[live.Key()] != form {
+					return
+				}
 			}
-			ui.Text(c, S(badge)).FontSize(10).TextColor(a.pal.Blocked)
+			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, view.AskTitle(ask)).FontSize(13).Bold().TextColor(a.pal.Text).Grow(1)
+				badge := "ask.badge"
+				if form.stale {
+					badge = "ask.previous"
+				}
+				ui.Text(c, S(badge)).FontSize(10).TextColor(a.pal.Blocked)
+			})
+			if ask.Body != "" && ask.Body != ask.Title {
+				ui.Text(c, ask.Body).FontSize(12).TextColor(a.pal.Text2).Selectable()
+			}
+			switch ask.Kind {
+			case core.AskApproval:
+				ui.Row(c).Gap(8).Wrap().Children(func() {
+					for _, opt := range ask.Options {
+						button := ui.Button(c, opt.Label).Disabled(disabled)
+						if opt.Danger {
+							button.TextColor(a.pal.Blocked)
+						}
+						if button.Clicked() {
+							a.answerAsk(ask, opt.Value, nil, "")
+						}
+					}
+				})
+			case core.AskClarify:
+				a.clarifyFields(c, ask, disabled, form.stale)
+			case core.AskSecret:
+				value := a.askField(askFieldKey(ask.Key(), "secret"))
+				in := ui.TextInput(c.Key("answer-secret"), value).Label(view.AskTitle(ask)).Password().ReadOnly(form.stale).Disabled(disabled && !form.stale).Grow(1)
+				submit := in.Submitted()
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, S("ask.secretHint")).FontSize(11).TextColor(a.pal.Text3).Grow(1)
+					if ui.PrimaryButton(c, S("ask.answer")).Disabled(disabled || strings.TrimSpace(*value) == "").Clicked() {
+						submit = true
+					}
+				})
+				if submit && !disabled && strings.TrimSpace(*value) != "" {
+					a.answerAsk(ask, "", nil, *value)
+				}
+			}
+			if busy {
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					if !c.Preferences().ReduceMotion {
+						ui.Spinner(c)
+					}
+					ui.Text(c, S("ask.submitting")).FontSize(11).TextColor(a.pal.Text3)
+				})
+			} else if !canAnswer {
+				ui.Text(c, S("ask.unavailable")).FontSize(11).TextColor(a.pal.Text3)
+			}
+			if st != nil && st.err != nil {
+				ui.Text(c, S("ask.failed")).FontSize(12).TextColor(a.pal.Blocked)
+				ui.Text(c, S("ask.retryHint")).FontSize(11).TextColor(a.pal.Text3)
+			}
 		})
-		if ask.Body != "" && ask.Body != ask.Title {
-			ui.Text(c, ask.Body).FontSize(12).TextColor(a.pal.Text2).Selectable()
-		}
-		switch ask.Kind {
-		case core.AskApproval:
-			ui.Row(c).Gap(8).Wrap().Children(func() {
-				for _, opt := range ask.Options {
-					button := ui.Button(c, opt.Label).Disabled(disabled)
-					if opt.Danger {
-						button.TextColor(a.pal.Blocked)
-					}
-					if button.Clicked() {
-						a.answerAsk(ask, opt.Value, nil, "")
-					}
-				}
-			})
-		case core.AskClarify:
-			a.clarifyFields(c, ask, disabled, form.stale)
-		case core.AskSecret:
-			value := a.askField(askFieldKey(ask.Key(), "secret"))
-			in := ui.TextInput(c.Key("answer-secret"), value).Label(view.AskTitle(ask)).Password().ReadOnly(form.stale).Disabled(disabled && !form.stale).Grow(1)
-			submit := in.Submitted()
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, S("ask.secretHint")).FontSize(11).TextColor(a.pal.Text3).Grow(1)
-				if ui.PrimaryButton(c, S("ask.answer")).Disabled(disabled || strings.TrimSpace(*value) == "").Clicked() {
-					submit = true
-				}
-			})
-			if submit && !disabled && strings.TrimSpace(*value) != "" {
-				a.answerAsk(ask, "", nil, *value)
-			}
-		}
-		if busy {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				if !c.Preferences().ReduceMotion {
-					ui.Spinner(c)
-				}
-				ui.Text(c, S("ask.submitting")).FontSize(11).TextColor(a.pal.Text3)
-			})
-		} else if !canAnswer {
-			ui.Text(c, S("ask.unavailable")).FontSize(11).TextColor(a.pal.Text3)
-		}
-		if st != nil && st.err != nil {
-			ui.Text(c, S("ask.failed")).FontSize(12).TextColor(a.pal.Blocked)
-			ui.Text(c, S("ask.retryHint")).FontSize(11).TextColor(a.pal.Text3)
-		}
 	})
 }
 
