@@ -1,0 +1,38 @@
+### rule 10 加 os/exec 与 exec.Command
+$ go test ./internal/d0
+        d0_test.go:378: D0 rule 10: internal/adapter/history/history.go:492  exec.Command starts a process — roost connects to what is already running and never launches an agent or a terminal (docs/PRINCIPLES.md rule 10)
+        d0_test.go:383: D0 rule 10: internal/adapter/history/history.go:10  os/exec imports os/exec — the import alone is the door; nothing in this tree may start a process
+    failing tests: 1
+### rule 2 加 os.Setenv 与 http_proxy
+$ go test ./internal/d0
+        d0_test.go:293: D0 rule 2: internal/store/local.go:355  os.Setenv — roost must not change the environment its children inherit (docs/PRINCIPLES.md rule 2)
+        d0_test.go:300: D0 rule 2: internal/store/local.go:355  http_proxy names http_proxy — a proxy belongs on a single command line during development, never in the product
+    failing tests: 1
+### rule 1 在 client 里加一个新 writer
+$ go test ./internal/d0
+        d0_test.go:264: D0 rule 1 (roost writes only inside its own directory): files that touch the disk are [cmd/roost/main.go internal/client/client.go internal/store/local.go internal/store/settings.go scripts/local-observe/main.go scripts/local-observe/search-fixture/main.go tools/icongen/main.go], want [cmd/roost/main.go internal/store/local.go internal/store/settings.go scripts/local-observe/main.go scripts/local-observe/search-fixture/main.go tools/icongen/main.go]
+    failing tests: 1
+### rule 1 让 writer 命名别的程序目录
+$ go test ./internal/d0
+        d0_test.go:278: D0 rule 1: internal/store/settings.go:170  /.claude/x writes, and names another program's directory "/.claude" (/.claude/x) — roost must never write there
+    failing tests: 1
+### rule 5 引入数据库文件名
+$ go test ./internal/d0
+    failing tests: 0
+### rule 4 硬编码 --yolo
+$ go test ./internal/d0
+        d0_test.go:314: D0 rule 4: internal/core/core.go:368  --yolo hardcodes "--yolo" — an agent's permissions and model are the user's to set (docs/PRINCIPLES.md rule 4)
+    failing tests: 1
+### rule 4 把 yolo 字段搬到别的文件
+$ go test ./internal/d0
+        d0_test.go:339: D0 rule 4: internal/client/client.go:650  yolo names the "yolo" field; approval policy is the runtime's, set by the person, and only internal/adapter/hermes/ws.go may pass it through
+    failing tests: 1
+### 覆盖率守卫：新增顶层 Go 目录
+    --- FAIL: TestD0RulesCoverTheWholeTree (0.00s)
+        d0_test.go:413: d0: [newpkg] hold Go files and are not walked; add them to `walked` so the D0 rules cover them
+### 还原后
+    ok  	github.com/vst93/roost/internal/d0	0.358s
+
+### rule 5 引入数据库文件名（直接字面量；拼接形式见已知限制）
+$ go test ./internal/d0
+        d0_test.go:366: D0 rule 5: internal/core/core.go:368  state.db names state.db — that file is the agent's, not ours (docs/PRINCIPLES.md rule 5)

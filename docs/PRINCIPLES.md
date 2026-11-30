@@ -67,11 +67,22 @@
 
 ## 验证范围与待验项
 
-[D0 源码检查](../internal/d0/d0_test.go)约束生产 Go 代码，进程执行只允许已有 herdr CLI 回退
-与登录 shell 发现 socket 的入口；二者都不得启动 agent。
-[Linux 进程树检查](../internal/d0/process_linux_test.go)覆盖 Codex hub 的读取与拒绝发送；
-不能将这一范围宣称为所有平台、所有运行时的进程验收。
+[D0 源码检查](../internal/d0/d0_test.go)把上面十行变成跑得起来的判据，扫描 `cmd/`、
+`internal/`、`scripts/`、`tools/` 下全部非测试 Go 文件（只解析标识符与字符串字面量，不解析注释）：
 
-验收证据与缺口统一见 [定位验收清单](M131-R25.md#实施与验收状态2026-11-17)：
-herdr-core 独立接入尚未实现，本地隔离 Hermes smoke、herdr TUI prompt 与真窗口仍待验。
+- 规则 1：碰磁盘的只有 roost 自己的 store、入口与本地脚本，且不得命名别人的配置目录；
+- 规则 2：不许 `os.Setenv`/`Unsetenv`，也不许出现任何 `*_proxy` 字样；
+- 规则 4：不许硬编码改变 agent 行为的旗标，Hermes 的 `yolo` 字段只允许在透传调用者选择的那个文件里出现；
+- 规则 5：不许导入 sqlite，也不许出现那个数据库文件名；
+- 规则 10：不许 `os/exec`、`os.StartProcess`、`syscall.Exec`——「不启动 agent」在代码里的意思就是
+  一个进程都不启动。
+
+每条规则都用故意违规的样例验过会红（见 `docs/evidence/R23-d0-selfcheck/`）。
+
+源码检查的已知边界：它看不见「同一个 map 键被赋成 `true`」这类值层面的问题，
+也覆盖不到 `docs/` 下的脚本；这些仍需评审。旧版另有 `process_linux_test.go`
+的 Linux 进程树检查，随 mygo 重写删除，**当前不存在**，不要把它当成已验能力。
+
+验收证据与缺口见 `docs/ACCEPTANCE.md` 与 [legacy 验收清单](legacy/M131-R25.md#实施与验收状态2026-11-17)。
+herdr-core 独立接入尚未对真实 `hc` 验收；本地隔离 Hermes smoke、herdr TUI prompt 与真窗口仍需复跑。
 已撤销的数据库直读、Codex 自建进程与执行参数开关不属于待恢复功能。

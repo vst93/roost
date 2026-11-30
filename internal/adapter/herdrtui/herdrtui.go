@@ -16,7 +16,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -617,5 +616,3 @@ func socketExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
-
-var _ = exec.Command

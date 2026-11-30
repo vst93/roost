@@ -1,0 +1,22 @@
+$ go test ./internal/d0 -v
+=== RUN   TestD0ScannerSeesTheTree
+    d0_test.go:238: scanned 75 files, 5840 literals, 522 imports
+--- PASS: TestD0ScannerSeesTheTree (0.02s)
+=== RUN   TestD0Rule1OnlyRoostWritesUnderItsOwnDirectory
+--- PASS: TestD0Rule1OnlyRoostWritesUnderItsOwnDirectory (0.02s)
+=== RUN   TestD0Rule2NoEnvironmentOrProxyInjection
+--- PASS: TestD0Rule2NoEnvironmentOrProxyInjection (0.02s)
+=== RUN   TestD0Rule4NoBehaviourChangingFlags
+--- PASS: TestD0Rule4NoBehaviourChangingFlags (0.02s)
+=== RUN   TestD0Rule4ApprovalIsTheRuntimesChoice
+--- PASS: TestD0Rule4ApprovalIsTheRuntimesChoice (0.02s)
+=== RUN   TestD0Rule5NoOneElsesDatabase
+--- PASS: TestD0Rule5NoOneElsesDatabase (0.02s)
+=== RUN   TestD0Rule10RoostStartsNoProcess
+--- PASS: TestD0Rule10RoostStartsNoProcess (0.02s)
+=== RUN   TestD0RulesCoverTheWholeTree
+--- PASS: TestD0RulesCoverTheWholeTree (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/d0	0.121s
+
+# 违规对照：每次临时改一个生产文件，跑完立刻还原（-overlay 不适用：d0 直接读磁盘解析 AST）
