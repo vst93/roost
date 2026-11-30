@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/vst93/roost/internal/adapter/fake"
 	"github.com/vst93/roost/internal/view"
 )
 
@@ -35,6 +36,22 @@ func r19Ask(t *testing.T) (*App, string) {
 	asks := a.asksOf(a.selected)
 	if len(asks) == 0 {
 		t.Fatal("R19 the fixture has no pending ask to measure")
+	}
+	return a, view.AskTitle(asks[0])
+}
+
+// r19LongAsk is the same app over a fixture whose explanation is several
+// paragraphs long. The demo's body fits on one line, which is why R19 could not
+// observe the card's wrapping at all and had to record it as a gap.
+func r19LongAsk(t *testing.T) (*App, string) {
+	t.Helper()
+	a := newTest(t, func(w *fake.World) { w.LongAsk() })
+	waitSessions(t, a)
+	a.open(a.groups()[0].Rows[0].Session.Key()) // the blocked session carries an ask
+	waitLoad(t, a)
+	asks := a.asksOf(a.selected)
+	if len(asks) == 0 {
+		t.Fatal("R19 the long-copy fixture has no pending ask to measure")
 	}
 	return a, view.AskTitle(asks[0])
 }
@@ -99,6 +116,80 @@ func TestAskCardStaysInTheReadingColumn(t *testing.T) {
 					t.Errorf("G0 %s the card's frame spans %.1f..%.1f, outside the reading column %.1f..%.1f",
 						tc.name, b.X, b.X+b.W, left, left+width)
 				}
+			}
+		})
+	}
+}
+
+// TestAskCardWrapsLongCopy is G2, the clause R19 had to record as unobservable:
+// an explanation longer than the card's inner width wraps onto several lines
+// instead of being cut, and it wraps at both widths. The fixture is
+// fake.World.LongAsk, whose body is three paragraphs; the demo's own body is
+// short enough to fit one line, so this gate could not have been written before
+// that fixture existed.
+func TestAskCardWrapsLongCopy(t *testing.T) {
+	a, title := r19LongAsk(t)
+	// The body the card must show, from the fixture rather than from the view,
+	// so a change to the copy cannot quietly satisfy its own gate.
+	want := "This runs `go test ./internal/upload -run TestFlaky -count=10`"
+	for _, tc := range []struct {
+		name   string
+		window float32
+	}{{"1240", 1240}, {"640", 640}} {
+		t.Run(tc.name, func(t *testing.T) {
+			tt := ui.NewTester(a.View, int(tc.window), 820)
+			tt.Frame()
+			left, width := r19Column(a, tc.window)
+			maxInner := width - 28 // the card's own horizontal padding
+
+			var titleBox, bodyBox ui.Rect
+			var body string
+			for _, info := range tt.AccessAll() {
+				if info.Role != ui.RoleText || info.Name == "" {
+					continue
+				}
+				switch {
+				case info.Name == title:
+					titleBox = info.Bounds
+				case strings.HasPrefix(info.Name, want):
+					bodyBox, body = info.Bounds, info.Name
+				}
+			}
+			if bodyBox.W <= 0 {
+				t.Fatalf("G2 %s the long explanation is not on screen", tc.name)
+			}
+			t.Logf("G2 %s title h=%.1f body w=%.1f h=%.1f inner<=%.1f", tc.name, titleBox.H, bodyBox.W, bodyBox.H, maxInner)
+
+			// One line of this size is about 18 DIP high; several lines is what
+			// "wrapped" means. A cut line is shorter, not taller, so height is the
+			// honest witness and the ellipsis check below covers the other shape.
+			if bodyBox.H < 36 {
+				t.Errorf("G2 %s the explanation is %.1f high, want >= 36 (two or more lines): it did not wrap",
+					tc.name, bodyBox.H)
+			}
+			if strings.HasSuffix(strings.TrimSpace(body), "…") {
+				t.Errorf("G2 %s the explanation ends in an ellipsis, so it was cut instead of wrapped", tc.name)
+			}
+			// Wrapping is not overflowing: every line stays inside the card's
+			// inner width, and the whole block inside the reading column.
+			if bodyBox.W > maxInner+0.5 {
+				t.Errorf("G2 %s the explanation is %.1f wide, want <= %.1f inside the card", tc.name, bodyBox.W, maxInner)
+			}
+			if bodyBox.X < left-0.5 || bodyBox.X+bodyBox.W > left+width+0.5 {
+				t.Errorf("G2 %s the explanation spans %.1f..%.1f, outside the reading column %.1f..%.1f",
+					tc.name, bodyBox.X, bodyBox.X+bodyBox.W, left, left+width)
+			}
+			// The title is long in this fixture too, and must wrap as well.
+			if titleBox.H < 36 {
+				t.Errorf("G2 %s the title is %.1f high, want >= 36 (two or more lines)", tc.name, titleBox.H)
+			}
+			if titleBox.W > maxInner+0.5 {
+				t.Errorf("G2 %s the title is %.1f wide, want <= %.1f inside the card", tc.name, titleBox.W, maxInner)
+			}
+			// The whole explanation is present, not a prefix: the fixture's last
+			// sentence must be in the drawn text.
+			if !strings.Contains(body, "leaves nothing behind") {
+				t.Errorf("G2 %s the drawn explanation stops before its last sentence: %.60q", tc.name, body)
 			}
 		})
 	}

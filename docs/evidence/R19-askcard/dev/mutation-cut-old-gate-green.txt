@@ -1,0 +1,2 @@
+# mutation: body cut to one line (MaxLines(1)) — the shape R19 could not see
+ok  	github.com/vst93/roost/internal/app	0.179s

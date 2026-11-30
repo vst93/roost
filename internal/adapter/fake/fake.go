@@ -49,6 +49,22 @@ func (w *World) Retitle(id, title string) {
 	}
 }
 
+// LongAsk replaces the blocked session's approval with one whose explanation
+// is far longer than the card's inner width, in several paragraphs. The demo's
+// own body fits on one line, so without this fixture the card's wrapping
+// clauses cannot be observed at all. It changes no behaviour beyond that copy.
+func (w *World) LongAsk() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for i := range w.asks {
+		if w.asks[i].ID != "a1" {
+			continue
+		}
+		w.asks[i].Title = "Run the upload test suite with the staging bucket? The command below rewrites every fixture object it touches, so it is worth reading before you allow it."
+		w.asks[i].Body = "This runs `go test ./internal/upload -run TestFlaky -count=10`, which writes to the staging bucket and leaves the objects it created behind for the next hour.\n\nThe suite uploads three fixtures per iteration, so ten runs create thirty objects; the cleanup job sweeps them on the hour, and until then the bucket's listing will not match what the fixtures expect.\n\nIf you would rather not touch staging at all, deny this and I will run the same test against the local filesystem backend instead, which is slower but leaves nothing behind."
+	}
+}
+
 // Clear removes every session. It is for tests that need the state a source
 // reports when it has nothing yet; it changes no behaviour.
 func (w *World) Clear() {
