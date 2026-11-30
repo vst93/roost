@@ -1,0 +1,16 @@
+=== RUN   TestComposerRingShowsOnlyWithKeyboardFocus
+=== RUN   TestComposerRingShowsOnlyWithKeyboardFocus/dark
+    r21_composer_ring_test.go:73: R21 dark focused editor {X:318 Y:727 W:893 H:34} ring=3652
+    r21_composer_ring_test.go:89: R21 dark unfocused editor ring=0
+=== RUN   TestComposerRingShowsOnlyWithKeyboardFocus/light
+    r21_composer_ring_test.go:73: R21 light focused editor {X:318 Y:727 W:893 H:34} ring=3652
+    r21_composer_ring_test.go:89: R21 light unfocused editor ring=0
+--- PASS: TestComposerRingShowsOnlyWithKeyboardFocus (0.34s)
+    --- PASS: TestComposerRingShowsOnlyWithKeyboardFocus/dark (0.17s)
+    --- PASS: TestComposerRingShowsOnlyWithKeyboardFocus/light (0.17s)
+=== RUN   TestComposerRingFollowsTheKeyboardNotTheMouse
+--- PASS: TestComposerRingFollowsTheKeyboardNotTheMouse (0.07s)
+=== RUN   TestComposerRingGoesWithTheComposer
+--- PASS: TestComposerRingGoesWithTheComposer (0.15s)
+PASS
+ok  	github.com/vst93/roost/internal/app	0.562s

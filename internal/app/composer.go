@@ -21,6 +21,16 @@ func composerHeight(height float32, expanded bool) (int, int, float32) {
 	return 1, 4, min(float32(106), height*.18)
 }
 
+// composerRingShown reports whether the editor has the keyboard focus and
+// should show it, so the ring means "typing goes here" and not "the mouse
+// clicked here". A hidden composer (focus layout) has nothing to ring.
+func (a *App) composerRingShown(editor ui.Element) bool {
+	if a.readingFocus {
+		return false
+	}
+	return editor.FocusVisible()
+}
+
 // The reply stays anchored below a bounded pending-actions area. Expanding the
 // same editor changes only its height, not its identity, buffer or target.
 func (a *App) composerView(c *ui.Context) {
@@ -96,6 +106,15 @@ func (a *App) composerView(c *ui.Context) {
 				in.Focus()
 				a.composerFocus = false
 			}
+			// The toolkit rings every focusable element but a text input, which
+			// it marks with a caret alone; on a 14px editor inside a dark shell
+			// that caret is easy to miss. Ring the editor here instead, in the
+			// theme's ring colour, so Tab into the composer is visible.
+			in.DrawOver(func(p *ui.Painter, r ui.Rect) {
+				if a.composerRingShown(in) {
+					p.FocusRing(r, [4]float32{8, 8, 8, 8})
+				}
+			})
 			// Delivery detail lives in the queue/approval panel. Keep only the immediate
 			// action and editing shortcut here, rather than repeat a full warning twice.
 			if writable && len(st.Queue) == 0 && hint != S("composer.hint") {

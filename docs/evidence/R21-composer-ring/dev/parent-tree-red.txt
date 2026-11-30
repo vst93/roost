@@ -1,0 +1,14 @@
+--- FAIL: TestComposerRingShowsOnlyWithKeyboardFocus (0.34s)
+    --- FAIL: TestComposerRingShowsOnlyWithKeyboardFocus/dark (0.17s)
+        r21_composer_ring_test.go:73: R21 dark focused editor {X:318 Y:727 W:893 H:34} ring=0
+        r21_composer_ring_test.go:75: R21 dark the focused composer shows 0 ring pixels around {X:318 Y:727 W:893 H:34}, want >= 60
+        r21_composer_ring_test.go:89: R21 dark unfocused editor ring=0
+    --- FAIL: TestComposerRingShowsOnlyWithKeyboardFocus/light (0.16s)
+        r21_composer_ring_test.go:73: R21 light focused editor {X:318 Y:727 W:893 H:34} ring=0
+        r21_composer_ring_test.go:75: R21 light the focused composer shows 0 ring pixels around {X:318 Y:727 W:893 H:34}, want >= 60
+        r21_composer_ring_test.go:89: R21 light unfocused editor ring=0
+--- FAIL: TestComposerRingGoesWithTheComposer (0.15s)
+    r21_composer_ring_test.go:159: R21 tabbing back into the composer shows 0 ring pixels at {X:318 Y:727 W:893 H:34}, want >= 60
+FAIL
+FAIL	github.com/vst93/roost/internal/app	0.569s
+FAIL
