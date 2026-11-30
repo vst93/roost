@@ -1,0 +1,5 @@
+# 死链门：新增的 POOL.md 与全部相对链接
+    docs_test.go:79: checked 31 relative links in 26 documents, 0 broken
+--- PASS: TestDocLinksResolve (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/d0	0.002s

@@ -1,0 +1,16 @@
+# 有牙：把 settings-content 的 ui.Scroll 换成 ui.Column（去掉滚动容器）
+$ go test -overlay=/tmp/r25mut/overlay.json ./internal/app -run 'TestAppearanceIsReachable|TestAppearanceControlsAllArrive'
+--- FAIL: TestAppearanceIsReachableByKeyboard (0.08s)
+    --- FAIL: TestAppearanceIsReachableByKeyboard/1240x820 (0.05s)
+        r25_settings_appearance_test.go:102: G1 1240x820 theme control {X:346 Y:948 W:0 H:0} -> {X:346 Y:948 W:0 H:0} in 1240x820
+        r25_settings_appearance_test.go:104: G1 1240x820 the focused theme control is at y=948.0..948.0, outside the 820-high window: the scroller did not bring it into view
+        r25_settings_appearance_test.go:108: G1 1240x820 the theme control did not move up (948 -> 948): reaching it did not scroll
+    --- FAIL: TestAppearanceIsReachableByKeyboard/520x460 (0.03s)
+        r25_settings_appearance_test.go:102: G1 520x460 theme control {X:103 Y:1058 W:0 H:0} -> {X:103 Y:1058 W:0 H:0} in 520x460
+        r25_settings_appearance_test.go:104: G1 520x460 the focused theme control is at y=1058.0..1058.0, outside the 460-high window: the scroller did not bring it into view
+        r25_settings_appearance_test.go:108: G1 520x460 the theme control did not move up (1058 -> 1058): reaching it did not scroll
+--- FAIL: TestAppearanceControlsAllArrive (0.05s)
+    r25_settings_appearance_test.go:152: G2 520x460 the keyboard never showed "Appearance" fully inside the window
+    r25_settings_appearance_test.go:152: G2 520x460 the keyboard never showed "Theme" fully inside the window
+    r25_settings_appearance_test.go:152: G2 520x460 the keyboard never showed "Language" fully inside the window
+FAIL

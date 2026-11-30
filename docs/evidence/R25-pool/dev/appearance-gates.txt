@@ -1,0 +1,21 @@
+# R4-P1 定案的三条门
+=== RUN   TestAppearanceStartsBelowTheFoldAt1240
+=== RUN   TestAppearanceStartsBelowTheFoldAt1240/1240x820
+    r25_settings_appearance_test.go:51: G0 1240x820 appearance heading y=876 window height=820 belowFold=true
+=== RUN   TestAppearanceStartsBelowTheFoldAt1240/520x460
+    r25_settings_appearance_test.go:51: G0 520x460 appearance heading y=986 window height=460 belowFold=true
+--- PASS: TestAppearanceStartsBelowTheFoldAt1240 (0.19s)
+    --- PASS: TestAppearanceStartsBelowTheFoldAt1240/1240x820 (0.14s)
+    --- PASS: TestAppearanceStartsBelowTheFoldAt1240/520x460 (0.04s)
+=== RUN   TestAppearanceIsReachableByKeyboard
+=== RUN   TestAppearanceIsReachableByKeyboard/1240x820
+    r25_settings_appearance_test.go:102: G1 1240x820 theme control {X:346 Y:948 W:0 H:0} -> {X:346 Y:796 W:29 H:20} in 1240x820
+=== RUN   TestAppearanceIsReachableByKeyboard/520x460
+    r25_settings_appearance_test.go:102: G1 520x460 theme control {X:103 Y:1058 W:0 H:0} -> {X:103 Y:436 W:29 H:20} in 520x460
+--- PASS: TestAppearanceIsReachableByKeyboard (0.15s)
+    --- PASS: TestAppearanceIsReachableByKeyboard/1240x820 (0.09s)
+    --- PASS: TestAppearanceIsReachableByKeyboard/520x460 (0.06s)
+=== RUN   TestAppearanceControlsAllArrive
+--- PASS: TestAppearanceControlsAllArrive (0.15s)
+PASS
+ok  	github.com/vst93/roost/internal/app	(cached)
