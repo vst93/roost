@@ -1,0 +1,6 @@
+# 父提交 2f75f30 上：工具行没有星标（bookmarkable 只认消息行）
+--- FAIL: TestToolRowCanBeBookmarked (0.27s)
+    r29_tool_bookmark_test.go:72: no star labelled "Bookmark message 42" for event "42"; buttons: [Shortcuts and navigation Search New session Filters and sorting Needs you Fix the flaky upload test · Demo data · demo / s1 Working Refactor the auth middleware · Demo data · demo / s2 Why is the build 40s slower? · Demo data · demo / s3 Recent Add dark mode to the settings page · Demo data · demo / s4 Migrate the queue to SQLite · Demo data · demo / s5 Investigate the memory leak · Demo data · demo / s6 Pending requests ⚙  Settings All local bookmarks Local queues + Add a source Previous conversation Next visited conversation Search Refresh New session Read  internal/upload/upload_test.go Grep  t.TempDir() in the upload package Copy code Run once Allow for this session Don't run it Expand editor Queue]
+FAIL
+FAIL	github.com/vst93/roost/internal/app	0.284s
+FAIL

@@ -1176,27 +1176,39 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 	if e.Kind == core.EventThinking {
 		label = S("event.thinking")
 	}
-	row := ui.Row(c).Padding(6, 9).Radius(7).Gap(7).AlignItems(ui.Center).
-		Focusable().Role(ui.RoleButton).Label(label)
-	if row.Hovered() {
-		row.Background(a.pal.Hover)
-	}
-	row.Children(func() {
-		// The arrow is the affordance, so it is the one thing that answers the
-		// pointer; a row of grey glyphs with no change under the cursor reads as
-		// inert text.
-		arrow := "▸"
-		if open {
-			arrow = "▾"
+	starred := bookmarkable(a.sourceOf(a.selected.Source).Kind, e) && bookmarkIndex(a.transcript, e.ID) >= 0
+	// The line and its star are siblings, not nested: a star inside the
+	// disclosure row would both disappear from the accessibility tree (the row
+	// carries the button role) and toggle the row while being clicked.
+	ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
+		row := ui.Row(c).Padding(6, 9).Radius(7).Gap(7).AlignItems(ui.Center).Grow(1).
+			Focusable().Role(ui.RoleButton).Label(label)
+		if row.Hovered() {
+			row.Background(a.pal.Hover)
 		}
-		ui.Text(c, arrow).FontSize(9).TextColor(a.pal.Text3)
-		ui.Text(c, label).Font("monospace").FontSize(11.5).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
+		row.Children(func() {
+			// The arrow is the affordance, so it is the one thing that answers the
+			// pointer; a row of grey glyphs with no change under the cursor reads as
+			// inert text.
+			arrow := "▸"
+			if open {
+				arrow = "▾"
+			}
+			ui.Text(c, arrow).FontSize(9).TextColor(a.pal.Text3)
+			ui.Text(c, label).Font("monospace").FontSize(11.5).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
+		})
+		if row.Clicked() {
+			a.folded[e.ID] = !open
+			a.list.HoldPlace()
+			a.refresh()
+		}
+		// A tool row is a stored row with its own number, so it carries the same
+		// star a message does — beside the one line, never on a header of its own
+		// that would break the folded shape.
+		if starred {
+			a.bookmarkButton(c, a.selected, e.ID, 22, 18)
+		}
 	})
-	if row.Clicked() {
-		a.folded[e.ID] = !open
-		a.list.HoldPlace()
-		a.refresh()
-	}
 	if open {
 		// A tool call's body arrives with a short fade-and-slide rather than a
 		// jump: the row is a disclosure, and a disclosure that snaps makes the

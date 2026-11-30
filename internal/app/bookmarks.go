@@ -27,11 +27,22 @@ func (a *App) localBookmarks() *store.Bookmarks {
 	return a.bookmarks
 }
 
-// Only Hermes message rows currently carry server-assigned message IDs. The
-// other adapters expose line-number or pane/screen identities. Those are not
-// stable message references and must not silently become persistent bookmarks.
+// Only Hermes rows carry server-assigned message IDs. The other adapters expose
+// line-number or pane/screen identities. Those are not stable message references
+// and must not silently become persistent bookmarks.
+//
+// Message rows and tool rows are both rows: the adapter numbers each stored row,
+// and a tool row's own event ID is that number (the "-r"/"-tN" suffixes are
+// derived from it and are still refused below, because nothing on the server
+// answers to them). Reasoning rows only ever appear as "<row>-r", so they stay
+// unbookmarkable.
 func bookmarkable(kind core.SourceKind, e core.Event) bool {
-	if kind != core.KindHermes || e.Kind != core.EventMessage || e.Streaming {
+	if kind != core.KindHermes || e.Streaming {
+		return false
+	}
+	switch e.Kind {
+	case core.EventMessage, core.EventTool:
+	default:
 		return false
 	}
 	id, err := strconv.ParseInt(e.ID, 10, 64)
@@ -128,18 +139,27 @@ func (a *App) goBookmark(d *bookmarkPanel, id string) {
 	a.bookmarkID = id
 	a.locateHistoryRow(i)
 }
+// bookmarkAction is the star that belongs to a message row's own header line. A
+// tool row keeps its one-line shape, so its star lives inside that line (see
+// foldedRow) rather than on a header of its own.
 func (a *App) bookmarkAction(c *ui.Context, e core.Event) {
 	k := a.selected
-	if !bookmarkable(a.sourceOf(k.Source).Kind, e) || bookmarkIndex(a.transcript, e.ID) < 0 {
+	if e.Kind != core.EventMessage || !bookmarkable(a.sourceOf(k.Source).Kind, e) || bookmarkIndex(a.transcript, e.ID) < 0 {
 		return
 	}
+	a.bookmarkButton(c, k, e.ID, 26, 24)
+}
+
+// bookmarkButton is the star itself, so a row that owns its layout can place it
+// where it belongs.
+func (a *App) bookmarkButton(c *ui.Context, k core.SessionKey, id string, width, height float32) {
 	label, glyph := S("bookmarks.add"), "☆"
-	if a.localBookmarks().Has(k, e.ID) {
+	if a.localBookmarks().Has(k, id) {
 		label, glyph = S("bookmarks.remove"), "★"
 	}
-	if ui.Button(c, glyph).Width(26).Height(24).FontSize(12).
-		Label(fmt.Sprintf(label, e.ID)).Disabled(a.loading).Clicked() {
-		a.toggleBookmark(k, e.ID)
+	if ui.Button(c, glyph).Width(width).Height(height).FontSize(12).
+		Label(fmt.Sprintf(label, id)).Disabled(a.loading).Clicked() {
+		a.toggleBookmark(k, id)
 	}
 }
 func (a *App) bookmarksView(c *ui.Context) {

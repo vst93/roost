@@ -17,8 +17,18 @@ func TestBookmarkRequiresRealLoadedUniqueMessageID(t *testing.T) {
 			}
 		}
 	}
-	if bookmarkable(core.KindHermes, core.Event{ID: "4", Kind: core.EventMessage, Streaming: true}) || bookmarkable(core.KindHermes, core.Event{ID: "4", Kind: core.EventTool}) {
-		t.Fatal("preview/tool accepted")
+	if bookmarkable(core.KindHermes, core.Event{ID: "4", Kind: core.EventMessage, Streaming: true}) {
+		t.Fatal("a streaming preview was accepted")
+	}
+	// R29: a tool row is a stored row with its own number, so it is bookmarkable;
+	// the derived IDs ("4-r", "4-t0") stay refused above, and so do kinds that
+	// only ever appear under a derived ID.
+	if !bookmarkable(core.KindHermes, core.Event{ID: "4", Kind: core.EventTool}) {
+		t.Error("a Hermes tool row with a real row ID was refused")
+	}
+	if bookmarkable(core.KindHermes, core.Event{ID: "4", Kind: core.EventThinking}) ||
+		bookmarkable(core.KindHermes, core.Event{ID: "4", Kind: core.EventNotice}) {
+		t.Error("a row kind that has no stable ID of its own was accepted")
 	}
 	if bookmarkIndex([]core.Event{{ID: "4"}, {ID: "4"}}, "4") != -1 {
 		t.Fatal("ambiguous ID accepted")

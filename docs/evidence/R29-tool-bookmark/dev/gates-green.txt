@@ -1,0 +1,10 @@
+$ go test ./internal/app -run 'TestToolRowCanBeBookmarked|TestDerivedIDsStayUnbookmarkable|TestBookmarkedToolRowGoesBackToIt' -v
+=== RUN   TestToolRowCanBeBookmarked
+    r29_tool_bookmark_test.go:78: G0 bookmarked tool row "Read  internal/upload/upload_test.go"
+--- PASS: TestToolRowCanBeBookmarked (0.31s)
+=== RUN   TestDerivedIDsStayUnbookmarkable
+--- PASS: TestDerivedIDsStayUnbookmarkable (0.00s)
+=== RUN   TestBookmarkedToolRowGoesBackToIt
+--- PASS: TestBookmarkedToolRowGoesBackToIt (0.01s)
+PASS
+ok  	github.com/vst93/roost/internal/app	0.339s

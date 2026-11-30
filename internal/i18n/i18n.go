@@ -241,7 +241,7 @@ var en = map[string]string{
 	"local.copyFailed": "Could not copy the path. You can select and copy it above.",
 	"local.pathCopied": "File path copied; no file contents were copied.",
 
-	"bookmarks.noMessages": "No loaded message has a supported unique ID. Live previews, tool sub-rows and synthetic IDs cannot be bookmarked.",
+	"bookmarks.noMessages": "No loaded row has a supported unique ID. Live previews and derived IDs (a reasoning row, a tool sub-call) cannot be bookmarked.",
 	"bookmarks.readFailed": "History refresh failed. Only the previously loaded snapshot, if any, is available for ID checks.",
 	"bookmarks.title": "Local reading bookmarks",
 	"bookmarks.count": "Bookmarks · %d",
@@ -945,7 +945,7 @@ var zh = map[string]string{
 	"local.copyFailed": "无法复制路径，可选中上方路径手动复制。",
 	"local.pathCopied": "已复制文件路径，未复制文件内容。",
 
-	"bookmarks.noMessages": "已加载消息没有受支持的唯一 ID。临时预览、工具子行和生成的 ID 无法添加书签。",
+	"bookmarks.noMessages": "已加载内容没有受支持的唯一 ID。临时预览和派生 ID（推理行、工具子调用）无法添加书签。",
 	"bookmarks.readFailed": "历史刷新失败；只能在先前已加载的快照（若有）中核对消息 ID。",
 	"bookmarks.title": "本地阅读书签",
 	"bookmarks.count": "书签 · %d",
