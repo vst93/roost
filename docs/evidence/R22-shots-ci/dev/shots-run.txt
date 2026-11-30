@@ -1,0 +1,56 @@
+=== RUN   TestShots
+    shot_test.go:221: wide-dark: 102 texts
+    shot_test.go:224: wide-dark: geometry checks=4 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=4027
+    shot_test.go:221: wide-light: 102 texts
+    shot_test.go:224: wide-light: geometry checks=4 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=3967
+    shot_test.go:221: wide-dark-zh: 102 texts
+    shot_test.go:224: wide-dark-zh: geometry checks=4 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=3665
+    shot_test.go:221: narrow-dark: 46 texts
+    shot_test.go:224: narrow-dark: geometry checks=4 frame=(0,0)-(640,820) black=0 bottom-black=0 bottom-content=3061
+    shot_test.go:221: conversation-dark: 103 texts
+    shot_test.go:224: conversation-dark: geometry checks=4 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=4027
+    shot_test.go:221: conversation-light: 103 texts
+    shot_test.go:224: conversation-light: geometry checks=4 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=3967
+    shot_test.go:221: conversation-narrow: 47 texts
+    shot_test.go:224: conversation-narrow: geometry checks=4 frame=(0,0)-(640,820) black=0 bottom-black=0 bottom-content=3061
+    shot_test.go:221: palette-dark: 127 texts
+    shot_test.go:224: palette-dark: geometry checks=4 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=48237
+    shot_test.go:221: settings-dark: 46 texts
+    shot_test.go:224: settings-dark: geometry checks=4 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=1521
+    shot_test.go:221: settings-narrow: 39 texts
+    shot_test.go:224: settings-narrow: geometry checks=4 frame=(0,0)-(640,820) black=0 bottom-black=0 bottom-content=686
+    shot_test.go:221: error-dark: 103 texts
+    shot_test.go:224: error-dark: geometry checks=4 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=4027
+    shot_test.go:221: loading-dark: 103 texts
+    shot_test.go:224: loading-dark: geometry checks=4 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=4027
+    shot_test.go:221: header-long-narrow: 46 texts
+    shot_test.go:224: header-long-narrow: geometry checks=4 frame=(0,0)-(640,820) black=0 bottom-black=0 bottom-content=3061
+    shot_test.go:221: streaming-dark: 94 texts
+    shot_test.go:224: streaming-dark: composer rect={X:318 Y:725 W:893 H:34} bottom=759 gap=61
+    shot_test.go:224: streaming-dark: geometry checks=8 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=4176
+    shot_test.go:221: streaming-still: 94 texts
+    shot_test.go:224: streaming-still: composer rect={X:318 Y:725 W:893 H:34} bottom=759 gap=61
+    shot_test.go:224: streaming-still: geometry checks=8 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=4176
+    shot_test.go:221: no-source-dark: 23 texts
+    shot_test.go:224: no-source-dark: geometry checks=4 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=918
+    shot_test.go:221: offline-source-dark: 27 texts
+    shot_test.go:224: offline-source-dark: geometry checks=4 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=422
+    shot_test.go:221: connected-empty-dark: 29 texts
+    shot_test.go:224: connected-empty-dark: geometry checks=4 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=918
+    shot_test.go:221: empty-session-dark: 87 texts
+    shot_test.go:224: empty-session-dark: geometry checks=4 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=4027
+    shot_test.go:221: no-session-dark: 66 texts
+    shot_test.go:224: no-session-dark: geometry checks=4 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=655
+    shot_test.go:221: offline-source-narrow: 23 texts
+    shot_test.go:224: offline-source-narrow: geometry checks=4 frame=(0,0)-(640,820) black=0 bottom-black=0 bottom-content=382
+    shot_test.go:221: connecting-source-dark: 22 texts
+    shot_test.go:224: connecting-source-dark: geometry checks=4 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=918
+    shot_test.go:148: readonly-dark: source=demo session=s4 connected=true caps=CapList|CapRead draft=empty
+    shot_test.go:221: readonly-dark: 80 texts
+    shot_test.go:224: readonly-dark: geometry checks=4 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=3089
+    shot_test.go:148: readonly-dark-zh: source=demo session=s4 connected=true caps=CapList|CapRead draft=empty
+    shot_test.go:221: readonly-dark-zh: 80 texts
+    shot_test.go:224: readonly-dark-zh: geometry checks=4 frame=(0,0)-(1240,820) black=0 bottom-black=0 bottom-content=3435
+--- PASS: TestShots (5.32s)
+PASS
+ok  	github.com/vst93/roost/internal/app	5.344s

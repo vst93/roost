@@ -1,0 +1,8 @@
+# 破坏语义门：把期望的 "Don't run it" 改成 "Do not run it"（产品文案不变）
+# ROOST_SHOTS=/tmp/ci-mut/shots go test -overlay=/tmp/ci-mut/overlay.json ./internal/app -run TestShots -count=1
+--- FAIL: TestShots (0.27s)
+    shot_test.go:221: wide-dark: 102 texts
+    shot_test.go:223: wide-dark: expected "Do not run it" is missing
+FAIL
+FAIL	github.com/vst93/roost/internal/app	0.281s
+FAIL

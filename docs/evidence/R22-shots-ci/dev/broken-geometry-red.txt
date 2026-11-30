@@ -1,0 +1,7 @@
+# 破坏几何门：深色背景 #0B0B0C → #000000（纯黑像素门）
+--- FAIL: TestShots (4.91s)
+    shot_test.go:221: wide-dark: 102 texts
+    shot_test.go:224: wide-dark: G1.2: frame has 387844 pure-black pixels, want 0
+    shot_test.go:224: wide-dark: G1.3: bottom 40 rows have 12488 pure-black pixels, want 0
+    shot_test.go:224: wide-dark: geometry checks=4 frame=(0,0)-(1240,820) black=387844 bottom-black=12488 bottom-content=4031
+    shot_test.go:221: wide-light: 102 texts

@@ -58,8 +58,13 @@ jobs:
             GOOS=${t%/*} GOARCH=${t#*/} go build -o /dev/null ./cmd/roost
           done
 
-  # The window itself, rendered without a GPU: the layout at several sizes and
-  # themes, kept as artifacts so a visual change is reviewable.
+  # The window itself, rendered without a GPU. TestShots writes the 24 scenes
+  # and holds each one to its own gates: the semantic rows in
+  # shot_expectations_test.go (what the state must say, offer, and never show),
+  # the geometry gates in shot_geometry_test.go (root geometry, no pure-black
+  # pixel, the bottom 40 rows painted), and R19's ask-card wrapping. Those gates
+  # only run when ROOST_SHOTS is set, so without this job they never ran in CI.
+  # The images are kept as artifacts so a visual change is reviewable.
   window:
     runs-on: ubuntu-latest
     steps:
@@ -68,8 +73,29 @@ jobs:
         with:
           go-version: "1.27.3"
       - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev xvfb
-      - run: ROOST_SHOTS=$RUNNER_TEMP/shots go test ./internal/app -run TestShots -v
+      # -count=1 defeats the build cache: a cached "ok" from another machine is
+      # not evidence that these gates ran on this tree.
+      - name: Render the 24 scenes and hold them to their gates
+        env:
+          ROOST_SHOTS: ${{ runner.temp }}/shots
+        run: go test ./internal/app -run TestShots -count=1 -v 2>&1 | tee "$RUNNER_TEMP/shots.log"
+      # The mobile settings layouts are the same kind of gate and write their own
+      # pictures; a failure there is a layout regression, not a missing artifact.
+      - name: Render the settings layouts
+        env:
+          ROOST_SETTINGS_SHOTS: ${{ runner.temp }}/settings-shots
+        run: go test ./internal/app -run 'TestSettingsMobile' -count=1 -v
+      - name: Every scene was actually written
+        run: |
+          set -e
+          n=$(ls "$RUNNER_TEMP/shots"/*.png | wc -l)
+          echo "scenes written: $n"
+          test "$n" -ge 24
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: window-shots
-          path: ${{ runner.temp }}/shots
+          path: |
+            ${{ runner.temp }}/shots
+            ${{ runner.temp }}/settings-shots
+            ${{ runner.temp }}/shots.log

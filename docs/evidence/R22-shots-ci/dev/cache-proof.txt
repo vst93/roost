@@ -1,0 +1,9 @@
+# 不加 -count=1：第二次运行命中缓存，图像不重写、门不重跑
+$ ROOST_SHOTS=/tmp/cache-test go test ./internal/app -run TestShots
+ok  	github.com/vst93/roost/internal/app	3.821s
+$ ROOST_SHOTS=/tmp/cache-test go test ./internal/app -run TestShots
+ok  	github.com/vst93/roost/internal/app	(cached)
+
+# 加 -count=1：真的重跑
+$ ROOST_SHOTS=/tmp/cache-test go test ./internal/app -run TestShots -count=1
+ok  	github.com/vst93/roost/internal/app	4.558s
