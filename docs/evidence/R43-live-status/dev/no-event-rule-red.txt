@@ -1,0 +1,2 @@
+# 变异 B：助手事件不再记成 working
+    live_status_test.go:137: a reply event did not survive the next poll: "done", want working

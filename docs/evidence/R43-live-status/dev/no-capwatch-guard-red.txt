@@ -1,0 +1,2 @@
+# 变异 A：mergeLocked 不再检查 CapWatch（轮询来源也吃 liveStatus）
+    live_status_test.go:204: a poll-only source ignored its own list: "working", want idle
