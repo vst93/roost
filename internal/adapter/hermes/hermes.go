@@ -82,7 +82,7 @@ type Adapter struct {
 	// it keeps a stop from hitting the turn after the one the person meant.
 	generation map[string]int64
 	lastSeq    map[string]int64
-	caps    core.Cap
+	caps       core.Cap
 }
 
 // New builds a connection. It does not dial: List, Transcript or Watch do.
@@ -101,9 +101,9 @@ func New(cfg Config) *Adapter {
 		},
 		asks:        map[string]core.Ask{},
 		snapPrompts: map[string]snapshotPrompt{},
-		runtime:    map[string]string{},
-		generation: map[string]int64{},
-		lastSeq:    map[string]int64{},
+		runtime:     map[string]string{},
+		generation:  map[string]int64{},
+		lastSeq:     map[string]int64{},
 		caps: core.CapList | core.CapRead | core.CapWatch | core.CapSend |
 			core.CapInterrupt | core.CapApprove | core.CapClarify |
 			core.CapSearch | core.CapNew | core.CapResume | core.CapExpand,
@@ -325,12 +325,12 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 	out := make([]core.Session, 0, len(body.Sessions))
 	for _, r := range body.Sessions {
 		s := core.Session{
-			ID:       r.ID,
-			Source:   a.cfg.SourceID,
-			Title:    r.Title,
-			Cwd:      r.Cwd,
-			Model:    r.Model,
-			Agent:    "hermes",
+			ID:     r.ID,
+			Source: a.cfg.SourceID,
+			Title:  r.Title,
+			Cwd:    r.Cwd,
+			Model:  r.Model,
+			Agent:  "hermes",
 			// `last_active` is the field the service orders by (`order=recent`),
 			// and it is the one that means "the person last touched this". Using
 			// `last_activity_at` first gave a list whose order disagreed with the

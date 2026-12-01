@@ -31,12 +31,14 @@ func TestLiveClarifyRoundTrip(t *testing.T) {
 	notices := make(chan core.Notice, 512)
 	wctx, stop := context.WithCancel(ctx)
 	defer stop()
-	go func() { _ = a.Watch(wctx, func(n core.Notice) {
-		select {
-		case notices <- n:
-		default:
-		}
-	}) }()
+	go func() {
+		_ = a.Watch(wctx, func(n core.Notice) {
+			select {
+			case notices <- n:
+			default:
+			}
+		})
+	}()
 
 	cr := adapter.Adapter(a).(adapter.Creator)
 	s, err := cr.Create(ctx, adapter.CreateOptions{

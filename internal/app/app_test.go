@@ -260,7 +260,7 @@ func TestReadingPositionIsRemembered(t *testing.T) {
 	// nothing to keep a position in.
 	for i := 0; i < 40; i++ {
 		a.transcript = append(a.transcript, core.Event{
-			ID: "e" + string(rune('A'+i%26)) + string(rune('a'+i/26)),
+			ID:   "e" + string(rune('A'+i%26)) + string(rune('a'+i/26)),
 			Kind: core.EventMessage, Role: core.RoleAssistant,
 			Text: strings.Repeat("a line of the conversation. ", 4),
 		})

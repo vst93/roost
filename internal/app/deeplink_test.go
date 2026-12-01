@@ -80,10 +80,10 @@ func TestUnknownLinkIsNotAnError(t *testing.T) {
 
 func TestCommandLineURL(t *testing.T) {
 	cases := map[string]string{
-		"roost://session/demo/s1":        "roost://session/demo/s1",
-		"ROOST://session/demo/s1":        "ROOST://session/demo/s1",
-		"":                               "",
-		"--flag":                         "",
+		"roost://session/demo/s1": "roost://session/demo/s1",
+		"ROOST://session/demo/s1": "ROOST://session/demo/s1",
+		"":                        "",
+		"--flag":                  "",
 	}
 	for arg, want := range cases {
 		var args []string

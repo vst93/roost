@@ -168,12 +168,12 @@ type Source struct {
 
 // Session is one conversation, as a list row shows it.
 type Session struct {
-	ID     string    `json:"id"`
-	Source SourceID  `json:"source"`
-	Title  string    `json:"title"`
-	Status Status    `json:"status"`
-	Cwd    string    `json:"cwd,omitempty"`
-	Model  string    `json:"model,omitempty"`
+	ID     string   `json:"id"`
+	Source SourceID `json:"source"`
+	Title  string   `json:"title"`
+	Status Status   `json:"status"`
+	Cwd    string   `json:"cwd,omitempty"`
+	Model  string   `json:"model,omitempty"`
 	// Agent is the runtime's own word for the agent ("claude", "codex", "pi").
 	Agent string `json:"agent,omitempty"`
 	// Runtime distinguishes the two herdr runtimes ("tui" / "core"), empty for
@@ -270,16 +270,16 @@ const (
 
 // Ask is a request the agent is blocked on.
 type Ask struct {
-	ID       string    `json:"id"`
-	Source   SourceID  `json:"source"`
-	Session  string    `json:"session"`
-	Kind     AskKind   `json:"kind"`
-	Title    string    `json:"title"`
-	Body     string    `json:"body,omitempty"`
+	ID      string   `json:"id"`
+	Source  SourceID `json:"source"`
+	Session string   `json:"session"`
+	Kind    AskKind  `json:"kind"`
+	Title   string   `json:"title"`
+	Body    string   `json:"body,omitempty"`
 	// Question is a clarify's question, when the runtime models the whole
 	// request as one prompt rather than a list of questions.
-	Question string   `json:"question,omitempty"`
-	Options  []AskOpt  `json:"options,omitempty"`
+	Question  string   `json:"question,omitempty"`
+	Options   []AskOpt `json:"options,omitempty"`
 	Questions []AskQ   `json:"questions,omitempty"`
 	// Secret marks an answer that must not be echoed back into the log.
 	Secret bool      `json:"secret,omitempty"`

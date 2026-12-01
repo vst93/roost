@@ -31,12 +31,14 @@ func TestLiveWriteTurn(t *testing.T) {
 	notices := make(chan core.Notice, 512)
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	defer stopWatch()
-	go func() { _ = a.Watch(watchCtx, func(n core.Notice) {
-		select {
-		case notices <- n:
-		default:
-		}
-	}) }()
+	go func() {
+		_ = a.Watch(watchCtx, func(n core.Notice) {
+			select {
+			case notices <- n:
+			default:
+			}
+		})
+	}()
 
 	cr, ok := adapter.Adapter(a).(adapter.Creator)
 	if !ok {

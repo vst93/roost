@@ -13,7 +13,7 @@ import (
 
 func TestBackoffDoublesAndStopsAtTheCeiling(t *testing.T) {
 	want := []time.Duration{
-		2 * time.Second,  // from 1s
+		2 * time.Second, // from 1s
 		4 * time.Second,
 		8 * time.Second,
 		16 * time.Second,

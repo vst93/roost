@@ -43,7 +43,7 @@ type wsConn struct {
 	// its adapter to read it.
 	onBlockingTool func(session string)
 	// asks records pending server requests by id.
-	asks map[string]core.Ask
+	asks  map[string]core.Ask
 	askMu sync.Mutex
 	// stored maps a runtime session id to the stored one, so an event can name
 	// the session the sidebar knows.
@@ -362,9 +362,9 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 		w.emit(core.Notice{Session: stored, Status: core.StatusWorking})
 	case "message.complete":
 		var d struct {
-			Text     *string `json:"text"`
-			Content  *string `json:"content"`
-			Usage    *struct {
+			Text    *string `json:"text"`
+			Content *string `json:"content"`
+			Usage   *struct {
 				InputTokens  int `json:"input_tokens"`
 				OutputTokens int `json:"output_tokens"`
 			} `json:"usage"`
@@ -408,11 +408,11 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 			}
 		}
 		var d struct {
-			Name      string          `json:"name"`
-			Args      json.RawMessage `json:"args"`
-			ArgsText  string          `json:"args_text"`
-			Preview   string          `json:"preview"`
-			ToolID    string          `json:"tool_id"`
+			Name     string          `json:"name"`
+			Args     json.RawMessage `json:"args"`
+			ArgsText string          `json:"args_text"`
+			Preview  string          `json:"preview"`
+			ToolID   string          `json:"tool_id"`
 		}
 		_ = json.Unmarshal(p.Payload, &d)
 		text := d.ArgsText
@@ -473,13 +473,13 @@ func runtimeEventID(session string, seq int64) string {
 // window about it. Answering happens through the same connection.
 func (w *wsConn) handleRequest(f frame) {
 	var params struct {
-		SessionID string          `json:"session_id"`
-		RequestID string          `json:"request_id"`
-		Command   string          `json:"command"`
-		Choices   []string        `json:"choices"`
-		Prompt    string          `json:"prompt"`
-		Message   string          `json:"message"`
-		Questions []clarifyQ      `json:"questions"`
+		SessionID string     `json:"session_id"`
+		RequestID string     `json:"request_id"`
+		Command   string     `json:"command"`
+		Choices   []string   `json:"choices"`
+		Prompt    string     `json:"prompt"`
+		Message   string     `json:"message"`
+		Questions []clarifyQ `json:"questions"`
 	}
 	_ = json.Unmarshal(f.Params, &params)
 	id := params.RequestID
@@ -569,10 +569,10 @@ func (w *wsConn) storedID(runtime string) string {
 }
 
 type clarifyQ struct {
-	QID       string   `json:"qid"`
-	Question  string   `json:"question"`
-	Choices   []string `json:"choices"`
-	Multi     bool     `json:"multi_select"`
+	QID      string   `json:"qid"`
+	Question string   `json:"question"`
+	Choices  []string `json:"choices"`
+	Multi    bool     `json:"multi_select"`
 }
 
 func (q clarifyQ) qid() string {

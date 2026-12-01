@@ -140,8 +140,8 @@ func TestToolLine(t *testing.T) {
 func TestToolTargetShortens(t *testing.T) {
 	cases := map[string]string{
 		"/home/dev/apps/x/internal/upload/upload_test.go": "upload/upload_test.go",
-		"main.go":       "main.go",
-		"":              "",
+		"main.go":        "main.go",
+		"":               "",
 		"/tmp/a/b/c.txt": "b/c.txt",
 	}
 	for in, want := range cases {

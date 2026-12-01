@@ -16,7 +16,11 @@ import (
 // expects on a desktop, plus roost's own.
 func (a *App) Menu() *mygo.Menu {
 	click := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
-		return func(*mygo.MenuItem, *mygo.Window) { if a.requestPanel == nil && a.shortcutPanel == nil && a.titlePanel == nil && (a.queueDetail == nil || a.queueDetail.edit == nil) { fn() } }
+		return func(*mygo.MenuItem, *mygo.Window) {
+			if a.requestPanel == nil && a.shortcutPanel == nil && a.titlePanel == nil && (a.queueDetail == nil || a.queueDetail.edit == nil) {
+				fn()
+			}
+		}
 	}
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "roost", Submenu: []*mygo.MenuItem{
@@ -71,11 +75,15 @@ func (a *App) shortcuts(c *ui.Context) {
 		return
 	}
 	if a.titlePanel != nil {
-		if c.Shortcut(0, ui.KeyEscape) { a.closeLocalTitle() }
+		if c.Shortcut(0, ui.KeyEscape) {
+			a.closeLocalTitle()
+		}
 		return
 	}
 	if a.shortcutPanel != nil {
-		if c.Shortcut(0, ui.KeyEscape) { a.closeShortcutHelp() }
+		if c.Shortcut(0, ui.KeyEscape) {
+			a.closeShortcutHelp()
+		}
 		return
 	}
 	if !a.shortcutHelpBlocked() && c.Shortcut(0, ui.KeyF1) {
@@ -93,15 +101,21 @@ func (a *App) shortcuts(c *ui.Context) {
 		return
 	}
 	if a.localRecovery {
-		if c.Shortcut(0,ui.KeyEscape) { a.localRecovery=false }
+		if c.Shortcut(0, ui.KeyEscape) {
+			a.localRecovery = false
+		}
 		return
 	}
 	if a.bookmarkPanel != nil {
-		if c.Shortcut(0,ui.KeyEscape) { a.closeBookmarks() }
+		if c.Shortcut(0, ui.KeyEscape) {
+			a.closeBookmarks()
+		}
 		return
 	}
 	if a.groupManager != nil {
-		if c.Shortcut(0, ui.KeyEscape) { a.closeGroupManager() }
+		if c.Shortcut(0, ui.KeyEscape) {
+			a.closeGroupManager()
+		}
 		return
 	}
 	// A queue item belongs to one session. Do not run background navigation
@@ -113,7 +127,9 @@ func (a *App) shortcuts(c *ui.Context) {
 		return
 	}
 	if a.queues != nil {
-		if c.Shortcut(0, ui.KeyEscape) { a.closeQueues() }
+		if c.Shortcut(0, ui.KeyEscape) {
+			a.closeQueues()
+		}
 		return
 	}
 	if !a.navigationBlocked() && (c.Shortcut(ui.Cmd|ui.Shift, ui.KeyL) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyL)) {
@@ -142,12 +158,15 @@ func (a *App) shortcuts(c *ui.Context) {
 	}
 	if !a.palette.open && !a.newChat.open && !a.confirm.open && a.screen == ScreenChat &&
 		(c.Shortcut(ui.Cmd|ui.Shift, ui.KeyB) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyB)) {
-		a.openBookmarks(); return
+		a.openBookmarks()
+		return
 	}
 	if !a.palette.open && !a.newChat.open && !a.confirm.open && a.screen == ScreenChat &&
 		(c.Shortcut(ui.Cmd|ui.Shift, ui.KeyG) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyG)) {
 		k := core.SessionKey{}
-		if a.hasSel { k = a.selected }
+		if a.hasSel {
+			k = a.selected
+		}
 		a.openGroupManager(k)
 		return
 	}
