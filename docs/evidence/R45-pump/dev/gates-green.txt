@@ -1,0 +1,5 @@
+--- PASS: TestAFailingWatchFailsTheConnection (0.01s)
+--- PASS: TestACleanlyEndedWatchIsNotAFailure (0.11s)
+--- PASS: TestAPollOnlySourceStaysConnected (0.15s)
+--- PASS: TestANoticeFromAReplacedClientIsDropped (0.05s)
+ok  	github.com/vst93/roost/internal/client	0.314s

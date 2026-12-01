@@ -1,0 +1,2 @@
+# 变异 F：watch 的错误被吞掉（pump 返回 nil）
+    pump_test.go:90: a failing watch was not recorded with its cause; last error seen: ""

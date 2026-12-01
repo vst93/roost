@@ -1,0 +1,2 @@
+# 变异 G：关闭后仍把通知折进状态（去掉 ctx.Err() 守卫）
+    pump_test.go:168: a notice from a closed client was folded into its state
