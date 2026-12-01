@@ -1,0 +1,4 @@
+# 交付树
+    i18n_test.go:228: 601 keys, 618 read directly, 9 explained, 11 prefixes, 41 suffixes, 3 built
+--- PASS: TestEveryMessageIsReadOrExplained (0.07s)
+ok  	github.com/vst93/roost/internal/d0	0.070s

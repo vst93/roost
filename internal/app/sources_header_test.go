@@ -69,8 +69,11 @@ func TestSourcesHeaderDefaultsAreReduced(t *testing.T) {
 	a := focusTestApp(t)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
+	// The group filter and the legacy groups entry were removed from the
+	// default header (R10/R13); their keys went with them, so this list names
+	// the entries that still exist and must not appear here.
 	for _, banned := range []string{
-		S("groups.filter"), S("groups.manage"), S("sidebar.filter"), S("sidebar.hasDraft"),
+		S("sidebar.filter"), S("sidebar.hasDraft"),
 		S("sidebar.pinnedOnly"), S("sidebar.unread"),
 	} {
 		if rect, ok := tt.Find(banned); ok {
@@ -238,8 +241,8 @@ func TestLegacyGroupsStayAndStayReachable(t *testing.T) {
 	sourcesBefore := a.settings.Get().Sources
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if _, ok := tt.Find(S("groups.filter")); ok {
-		t.Error("G2 the default header still filters by group")
+	if _, ok := tt.Find(S("groups.manageLabel")); ok {
+		t.Error("G2 the default header still offers the groups manager")
 	}
 	// The entry lives in the filter panel, so it is reached the way a keyboard
 	// user reaches anything else in the header: Tab to the panel, Enter, then

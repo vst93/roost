@@ -1,0 +1,2 @@
+# 对照 2：让 allowlist 里的一条重新被读取（error.dismiss）
+    i18n_test.go:221: d0: allowUnreferenced lists "error.dismiss", but the app reads it now — drop the entry

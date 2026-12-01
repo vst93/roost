@@ -1,0 +1,4 @@
+# 对照 1：往两张表里加一个没人读的 key
+    i18n_test.go:205: d0: 1 message key(s) nothing reads and no list explains:
+        	orphan.probe
+        either use the key, delete it from both tables, or add it to allowUnreferenced with a reason

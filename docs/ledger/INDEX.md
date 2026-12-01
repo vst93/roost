@@ -23,7 +23,8 @@ R28 | 失败队首的重试动作 | 2f75f30 | PASS
 R29 | 工具行也可以加书签 | 8b581c9 | PASS
 R30 | 队列确认绑定到会话与队首 | 4befbd5 | PASS
 R31 | internal/app 数据竞争清零并进 CI | a266d59 | PASS
-R32 | 「停止」只能发一次 | 本轮提交 | PASS
+R32 | 「停止」只能发一次 | 8079c30 | PASS
+R33 | 消息表只留有人读的 key | 本轮提交 | PASS
 
 每轮细节见同目录 `R<nn>.md`；证据根 `evidence/R<nn>-*`（见各轮文件）。
 需求池、未验项与 R4-P1 定案见同目录 `POOL.md`；仓库卫生记录见 `HYGIENE.md`。
