@@ -174,3 +174,51 @@ func TestPhoneKeepsSafeAreaInsets(t *testing.T) {
 		t.Errorf("the tab bar ends at y=%g, which is above the safe area; the inset was applied twice", bottom)
 	}
 }
+
+// TestPhoneDialogIsASheet: on a phone a dialog sits on the bottom edge, at the
+// window's full width, with only its top corners rounded — the shape of a sheet.
+// A desktop keeps the inset dialog, because a dialog there is a thing you look
+// at rather than a panel you pull.
+func TestPhoneDialogIsASheet(t *testing.T) {
+	const w, h = 390, 844
+	for _, c := range []struct {
+		platform string
+		sheet    bool
+	}{
+		{"ios", true},
+		{"android", true},
+		{"linux", false},
+	} {
+		a := newTest(t)
+		a.platform = c.platform
+		waitSessions(t, a)
+		a.openShortcutHelp()
+
+		tt := ui.NewTester(a.View, w, h)
+		// The dialog fades in; settle it before measuring.
+		tt.Advance(MotionDuration * 3)
+		tt.Frame()
+		d, ok := tt.Access(S("help.title"))
+		if !ok {
+			t.Fatalf("platform %q: no dialog found", c.platform)
+		}
+		b := d.Bounds
+		if c.sheet {
+			if b.X != 0 || b.W != w {
+				t.Errorf("platform %q: sheet is %g wide at x=%g, want the window's %d at 0",
+					c.platform, b.W, b.X, w)
+			}
+			// Its bottom edge is the window's, or as close as the fade allows.
+			if bottom := b.Y + b.H; bottom < h-1 {
+				t.Errorf("platform %q: sheet ends at y=%g, want the window's bottom %d", c.platform, bottom, h)
+			}
+		} else {
+			if b.X == 0 && b.W == w {
+				t.Errorf("platform %q: dialog became full width; a desktop dialog is inset", c.platform)
+			}
+			if bottom := b.Y + b.H; bottom >= h-1 {
+				t.Errorf("platform %q: dialog sits on the window's bottom edge", c.platform)
+			}
+		}
+	}
+}

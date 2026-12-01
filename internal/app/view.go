@@ -90,10 +90,60 @@ func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
 	// Every dialog passes through here, so the fade-in lives here too rather
 	// than at twelve call sites that would drift apart.
 	panel = panel.Transition(overlayTransition(c))
+	if a.phone() {
+		// A phone's dialog is a sheet: the window's full width, only its top
+		// corners rounded, sitting on the bottom edge where a thumb is. The
+		// width overrides whatever the dialog asked for, which is a desktop
+		// inset.
+		if w, _ := c.Size(); w > 0 {
+			panel = panel.Width(w).Radius(RadiusPanel, RadiusPanel, 0, 0)
+		}
+	}
 	if a.glass(c) {
 		return panel.Material(glass.Glass{})
 	}
 	return panel.Background(a.pal.Elevated)
+}
+
+// overlayBack is the dimmed backdrop every dialog is laid on, and where the
+// dialog sits in it.
+//
+// On a desktop that is the middle of the window: a dialog is a thing you look
+// at. On a phone it is the bottom edge: a dialog there is a sheet, and a sheet
+// that floated in the middle at thumb height would be the one place nobody can
+// reach. Both are the same backdrop; only the alignment differs, so every
+// dialog gets the phone's shape without knowing it has one.
+func (a *App) overlayBack(c *ui.Context) ui.Element {
+	back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal().
+		Background(ui.RGBA(0, 0, 0, 0.55))
+	if a.phone() {
+		return back.Justify(ui.End).AlignItems(ui.Stretch)
+	}
+	return back.Center().AlignItems(ui.Center)
+}
+
+// sheetPanel shapes a dialog for the place overlayBack put it.
+//
+// A phone gets the sheet's own geometry: the window's full width, square bottom
+// corners, and only the top two rounded, because its bottom edge is the screen's
+// edge. A desktop keeps the dialog: inset, all four corners round.
+func (a *App) sheetPanel(panel ui.Element, width float32) ui.Element {
+	if a.phone() {
+		return panel.Width(width).Radius(RadiusPanel, RadiusPanel, 0, 0)
+	}
+	return panel.Radius(RadiusPanel)
+}
+
+// sheetGrabber is the handle at the top of a phone sheet: the affordance that
+// says this panel can be pulled down. It draws nothing on a desktop, where a
+// dialog is not dragged.
+func (a *App) sheetGrabber(c *ui.Context) {
+	if !a.phone() {
+		return
+	}
+	ui.Row(c).Justify(ui.Center).Padding(Space8, 0, Space4, 0).Children(func() {
+		ui.Box(c).Size(36, 4).Radius(RadiusPill).Background(a.pal.Text3.Alpha(0.5))
+	})
 }
 
 // narrowWidth is where the sidebar stops fitting beside the transcript.
@@ -1579,15 +1629,25 @@ type stateSpec struct {
 // what "looks like a demo" means: a person staring at a window that says
 // "Choose a session" with no hint about where sessions come from.
 func (a *App) statePane(c *ui.Context, spec stateSpec) {
-	ui.Column(c).Grow(1).Center().Gap(Space12).Padding(24).Children(func() {
+	ui.Column(c).Grow(1).Center().Gap(Space12).Padding(Space24).Children(func() {
 		if spec.spinner {
 			ui.Spinner(c)
 		} else if spec.mark != "" {
 			ui.Icon(c, icon(spec.mark)).Size(32, 32).TextColor(a.pal.Text3)
 		}
 		if spec.title != "" {
-			ui.Text(c, spec.title).FontSize(15).Bold().TextColor(a.pal.Text2).
-				MaxWidth(420).TextAlign(ui.Center)
+			// This pane is the window's one display surface: no data, no
+			// controls, just a statement and one action. That is where the
+			// reference's heading size and its serif belong; the body and every
+			// control stay at desktop density, which is what the same reference
+			// asks for. A narrow window steps down to the subheading size, so a
+			// phone does not get a headline wider than its screen.
+			size := FontHeading
+			if !wide(c) {
+				size = FontSubhead
+			}
+			ui.Text(c, spec.title).Font(SerifDisplay).FontSize(size).FontWeight(600).
+				TextColor(a.pal.Text).MaxWidth(420).TextAlign(ui.Center)
 		}
 		if spec.body != "" {
 			ui.Text(c, spec.body).FontSize(13).TextColor(a.pal.Text3).

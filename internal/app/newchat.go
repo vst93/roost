@@ -121,9 +121,7 @@ func (a *App) newChatView(c *ui.Context) {
 		return
 	}
 	ui.Overlay(c, func() {
-		back := ui.Row(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-			Justify(ui.Center).AlignItems(ui.Center).
-			Background(ui.RGBA(0, 0, 0, 0.55))
+		back := a.overlayBack(c)
 		back.Children(func() {
 			a.newChatPanel(c, back)
 		})

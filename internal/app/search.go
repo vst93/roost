@@ -277,9 +277,16 @@ func (a *App) paletteView(c *ui.Context) {
 	ui.Overlay(c, func() {
 		// The backdrop dims what is behind the panel, and a press on it closes
 		// the panel, as every desktop palette does.
-		back := ui.Row(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-			Justify(ui.Center).AlignItems(ui.Start).Padding(min(float32(96), height*.1), 0, 0, 0).Modal().
+		// The palette is the one dialog that is not a plain sheet: it hangs
+		// from the top, where a command search belongs, and a phone keeps that
+		// because the keyboard's suggestion strip is up there.
+		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal().
 			Background(ui.RGBA(0, 0, 0, 0.55))
+		if a.phone() {
+			back.Justify(ui.Start).AlignItems(ui.Stretch).Padding(Space8, 0, 0, 0)
+		} else {
+			back.Justify(ui.Center).AlignItems(ui.Start).Padding(min(float32(96), height*.1), 0, 0, 0)
+		}
 		back.Children(func() {
 			a.palettePanel(c, back)
 		})
