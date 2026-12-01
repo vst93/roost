@@ -146,3 +146,38 @@ func TestNarrowWindowKeepsTheSameRowScale(t *testing.T) {
 		t.Errorf("narrow row width %g, want %g (the window's width minus its gutters)", got, want)
 	}
 }
+
+// TestSidebarContentsFitTheirColumn closes the gap the window-wide gate leaves:
+// a control can sit entirely inside the window and still be clipped by the
+// sidebar's own edge. That is exactly what happened when the sidebar narrowed
+// to 240 — the footer's worded buttons ran to x=289 and "Queues" was cut to
+// "Q" at the divider, while every window-bounds assertion passed.
+func TestSidebarContentsFitTheirColumn(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+
+	for _, c := range []struct {
+		name string
+		w    int
+		lim  func() float32
+	}{
+		{"desktop", 1240, func() float32 { return SidebarWidth }},
+		// A narrow window's sidebar fills it, so the limit is the window.
+		{"narrow", 640, func() float32 { return 640 }},
+	} {
+		tt := ui.NewTester(a.View, c.w, 820)
+		tt.Frame()
+		lim := c.lim()
+		// Every node that starts inside the sidebar must end inside it.
+		for _, n := range tt.AccessAll() {
+			b := n.Bounds
+			if b.W <= 0 || b.H <= 0 || b.X >= lim {
+				continue // not in the sidebar at all
+			}
+			if right := b.X + b.W; right > lim+0.5 {
+				t.Errorf("%s (%dpx): %q ends at x=%g, past the sidebar's %g — clipped",
+					c.name, c.w, n.Name, right, lim)
+			}
+		}
+	}
+}

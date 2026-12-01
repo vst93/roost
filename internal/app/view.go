@@ -489,7 +489,10 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, glass
 				name = "chevron-right"
 			}
 			ui.Icon(c, icon(name)).Size(11, 11).TextColor(a.pal.Text3)
-			ui.Text(c, it.group.Title).FontSize(11).Bold().TextColor(a.pal.Text3)
+			// A section label: small, so it takes the reference's open
+			// tracking (0.02em) rather than the display's tight one.
+			ui.Text(c, it.group.Title).FontSize(FontLabel).Bold().
+				LetterSpacing(TrackingLabel(FontLabel)).TextColor(a.pal.Text3)
 			ui.Text(c, fmt.Sprint(len(it.group.Rows))).FontSize(11).TextColor(a.pal.Text3)
 		})
 		if row.Clicked() {
@@ -830,10 +833,14 @@ func (a *App) sidebarFooter(c *ui.Context) {
 			if e.Clicked() {
 				a.openSettings()
 			}
-			if b := wordedIconButton(c, "star-outline", S("bookmarks.all"), 11); b.Clicked() {
+			// Icon-only, with the name as both the accessible label and a
+			// tooltip. With words these three did not fit a 240-point sidebar:
+			// "All local bookmarks" alone is 146 points, and the row ran 49
+			// past the sidebar's edge, clipping "Queues" to "Q".
+			if b := iconSquare(c, "star-outline", S("bookmarks.all"), 30); b.Tooltip(S("bookmarks.all")).Clicked() {
 				a.openBookmarkLibrary()
 			}
-			if b := wordedIconButton(c, "queue", S("queues.short"), 11); b.Clicked() {
+			if b := iconSquare(c, "queue", S("queues.short"), 30); b.Tooltip(S("queues.short")).Clicked() {
 				a.openQueues()
 			}
 		})
@@ -1635,8 +1642,15 @@ func (a *App) statePane(c *ui.Context, spec stateSpec) {
 				size = FontDisplay
 			case wide(c):
 				size = FontHeading
+			case w >= 760:
+				size = FontTitle
 			}
+			// Tracking is part of the size: display serif set at exactly the
+			// font's spacing reads loose at 40 and cramped at 24, so the
+			// reference's -0.01em is applied through Tracking, which derives
+			// the DIPs from the point size.
 			ui.Text(c, spec.title).Font(SerifDisplay).FontSize(size).FontWeight(600).
+				LetterSpacing(Tracking(size)).
 				TextColor(a.pal.Text).MaxWidth(420).TextAlign(ui.Center)
 		}
 		if spec.body != "" {

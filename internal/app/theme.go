@@ -173,9 +173,14 @@ const (
 )
 
 // The type scale, in DIPs.
+//
+// The three serif sizes (24/32/40) are the reference's display scale, used on
+// the one surface that is a statement rather than a control: the empty-state
+// pane. Everything else is the desktop's 11–15.
 const (
 	FontDisplay float32 = 40
 	FontHeading float32 = 32
+	FontTitle   float32 = 24
 	FontSubhead float32 = 17
 	FontBody    float32 = 15
 	// FontInput is what a person types into the composer and reads in a
@@ -186,6 +191,14 @@ const (
 	FontLabel  float32 = 11
 	FontCode   float32 = 13
 )
+
+// Tracking is letter-spacing, in DIPs, as the reference gives it in em: tight
+// on a display serif, open on a small uppercase label. It is a function of the
+// size because em is, and MyGo's LetterSpacing takes DIPs.
+func Tracking(size float32) float32 { return -0.01 * size }
+
+// TrackingLabel is the open tracking of an uppercase label, at 0.02em.
+func TrackingLabel(size float32) float32 { return 0.02 * size }
 
 // SerifDisplay is the family for window titles and large headings: the one
 // humanist note in an otherwise system-grey window. It falls back to the

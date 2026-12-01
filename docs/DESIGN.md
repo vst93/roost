@@ -54,11 +54,16 @@
 **圆角**：`RadiusPanel` 14（composer、浮层）／`RadiusCard` 10（卡片、代码块）／
 `RadiusControl` 6（按钮、输入、行）／`RadiusPill` 999。
 **间距**：`Space4/8/12/16/24/32`，所有空隙取其一。
-**字号**：`FontBody` 15、`FontBodySm` 13、`FontLabel` 11、`FontCode` 13；
-`FontDisplay` 40 与 `FontHeading` 32 是**保留值**——这个窗口没有展示级文字，
-32/40 会破坏同一份规范要求的桌面密度。
+**字号**：正文与控件 11–15（`FontLabel` 11、`FontCode` 13、`FontBodySm` 13、
+`FontInput` 14、`FontBody` 15）；衬线展示档 24/32/40（`FontTitle`/`FontHeading`/
+`FontDisplay`），**只用在空态面板**——那是窗口里唯一的展示级表面（没有数据、
+没有控件，一句话加一个动作），按可用宽度取档：≥1100 用 40，宽窗 32，
+≥760 用 24，再窄用 `FontSubhead` 17。正文与控件仍守桌面密度。
 **字体**：正文系统无衬线（`SansUI`，空串即平台默认）；`SerifDisplay`（Georgia 系）
-只给窗口标识「roost」；等宽只给代码、路径、工具行。
+给空态标题与窗口标识「roost」；等宽只给代码、路径、工具行。
+**字距**：展示衬线用 `Tracking(size)` = −0.01em（按字号换算成 DIPs，因为 em 随
+字号变）；11pt 的分区标题用 `TrackingLabel(size)` = +0.02em。二者都不写在调用点，
+免得每个调用点各算一遍。
 **动效**：`MotionDuration` 200ms（状态变化）、`MotionQuick` 140ms（工具行展开）。
 只允许颜色；位移与缩放只在手机导航手势里出现。
 
