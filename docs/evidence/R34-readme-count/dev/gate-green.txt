@@ -1,0 +1,4 @@
+# 交付树
+    readme_test.go:141: README: 341 tests / 409 counting subtests / 18 packages; tree: 341 tests / 18 packages
+--- PASS: TestREADMEStatesTheRealTestCount (0.02s)
+ok  	github.com/vst93/roost/internal/d0	0.022s

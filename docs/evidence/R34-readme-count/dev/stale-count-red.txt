@@ -1,0 +1,2 @@
+# 对照：把 README 的数字改回旧的 304（实测 341）
+    readme_test.go:128: d0: README says 304 tests, the tree holds 341

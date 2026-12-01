@@ -1,0 +1,2 @@
+# 对照：包数写错（18 -> 17）
+    readme_test.go:131: d0: README says 17 packages, the tree holds 18
