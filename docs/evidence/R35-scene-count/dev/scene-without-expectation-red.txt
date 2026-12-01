@@ -1,0 +1,4 @@
+# 对照 2：给 cases 表加一个没有 expectation 的场景
+    readme_test.go:181: d0: scene "probe-scene" has no expectation row, so its picture is written but not judged
+    readme_test.go:200: d0: README says 24 pictures, the cases table has 25
+    readme_test.go:210: d0: ACCEPTANCE does not state the 25 scenes the cases table holds

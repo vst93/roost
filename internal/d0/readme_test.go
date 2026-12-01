@@ -141,3 +141,73 @@ func TestREADMEStatesTheRealTestCount(t *testing.T) {
 	t.Logf("README: %d tests / %d counting subtests / %d packages; tree: %d tests / %d packages",
 		stated, statedSubtests, statedPackages, c.tests, c.packages)
 }
+
+// The scene count is the same kind of number: README promises 24 pictures,
+// ACCEPTANCE lists them, and both drift the moment a scene is added. It is
+// counted from the cases table itself rather than from a run, so the gate works
+// without a display.
+var (
+	shotCases  = regexp.MustCompile(`(?m)^\t\t\{"([a-z0-9-]+)",`)
+	shotScene  = regexp.MustCompile(`(?m)^\t\tscene:\s*"([a-z0-9-]+)"`)
+	readmeShot = regexp.MustCompile(`only writes its (\d+) pictures`)
+)
+
+// TestREADMEAndAcceptanceStateTheRealSceneCount holds the pictures claim to the
+// cases table, and requires every case to have an expectation row: the table is
+// what makes a picture's content a gate rather than a screenshot.
+func TestREADMEAndAcceptanceStateTheRealSceneCount(t *testing.T) {
+	root := repoRoot(t)
+	shot, err := os.ReadFile(filepath.Join(root, "internal", "app", "shot_test.go"))
+	if err != nil {
+		t.Fatalf("d0: %v", err)
+	}
+	exp, err := os.ReadFile(filepath.Join(root, "internal", "app", "shot_expectations_test.go"))
+	if err != nil {
+		t.Fatalf("d0: %v", err)
+	}
+	cases := map[string]bool{}
+	for _, m := range shotCases.FindAllStringSubmatch(string(shot), -1) {
+		cases[m[1]] = true
+	}
+	scenes := map[string]bool{}
+	for _, m := range shotScene.FindAllStringSubmatch(string(exp), -1) {
+		scenes[m[1]] = true
+	}
+	if len(cases) < 20 {
+		t.Fatalf("d0: found %d scene case(s); the reader is broken, not the table", len(cases))
+	}
+	for name := range cases {
+		if !scenes[name] {
+			t.Errorf("d0: scene %q has no expectation row, so its picture is written but not judged", name)
+		}
+	}
+	for name := range scenes {
+		if !cases[name] {
+			t.Errorf("d0: expectation row %q has no scene, so it judges nothing", name)
+		}
+	}
+
+	readme, err := os.ReadFile(filepath.Join(root, "README.md"))
+	if err != nil {
+		t.Fatalf("d0: %v", err)
+	}
+	m := readmeShot.FindStringSubmatch(string(readme))
+	if m == nil {
+		t.Fatalf("d0: README no longer states how many pictures TestShots writes")
+	}
+	stated, _ := strconv.Atoi(m[1])
+	if stated != len(cases) {
+		t.Errorf("d0: README says %d pictures, the cases table has %d", stated, len(cases))
+	}
+
+	// ACCEPTANCE also names the count; it is the document a reader checks for
+	// what was verified, so the same number has to appear there.
+	acc, err := os.ReadFile(filepath.Join(root, "docs", "ACCEPTANCE.md"))
+	if err != nil {
+		t.Fatalf("d0: %v", err)
+	}
+	if !strings.Contains(string(acc), strconv.Itoa(len(cases))+" 张") {
+		t.Errorf("d0: ACCEPTANCE does not state the %d scenes the cases table holds", len(cases))
+	}
+	t.Logf("%d scenes, each with an expectation row; README and ACCEPTANCE agree", len(cases))
+}

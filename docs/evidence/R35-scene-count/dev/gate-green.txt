@@ -1,0 +1,3 @@
+    readme_test.go:212: 24 scenes, each with an expectation row; README and ACCEPTANCE agree
+--- PASS: TestREADMEAndAcceptanceStateTheRealSceneCount (0.00s)
+ok  	github.com/vst93/roost/internal/d0	0.004s
