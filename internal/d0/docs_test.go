@@ -282,3 +282,72 @@ func TestLedgerEvidencePathsExist(t *testing.T) {
 	}
 	t.Logf("%d evidence path(s) across the round files, all present", checked)
 }
+
+// An evidence directory nothing points at is a picture in a drawer: the work was
+// done and recorded, and no reader can find it. The two Android previews sat
+// unreferenced while their own record said "startup reliability remains
+// unresolved" — the one place a person could learn that was a file no document
+// named.
+//
+// Every directory under docs/evidence must be named by some shipped document
+// (README, docs/**.md, or the ledger). Historical rounds keep their own naming,
+// so this checks the directory, not the path a round file might spell.
+func TestEveryEvidenceDirectoryIsReferenced(t *testing.T) {
+	root := repoRoot(t)
+	evidence := filepath.Join(root, "docs", "evidence")
+	entries, err := os.ReadDir(evidence)
+	if err != nil {
+		t.Fatalf("d0: %v", err)
+	}
+
+	// Every shipped document's text, concatenated: a reference is a reference
+	// wherever it is written.
+	var prose strings.Builder
+	prose.WriteString(readAll(t, filepath.Join(root, "README.md")))
+	err = filepath.WalkDir(filepath.Join(root, "docs"), func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == "evidence" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(path, ".md") {
+			prose.WriteString(readAll(t, path))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("d0: %v", err)
+	}
+
+	referenced, unreferenced := 0, 0
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if strings.Contains(prose.String(), "evidence/"+name) {
+			referenced++
+			continue
+		}
+		unreferenced++
+		t.Errorf("docs/evidence/%s is not named by any document; move it, delete it, or say in a document why it exists", name)
+	}
+	if referenced < 30 {
+		t.Fatalf("d0: only %d evidence director(ies) referenced; the prose reader is broken", referenced)
+	}
+	t.Logf("%d evidence directories, %d unreferenced", referenced+unreferenced, unreferenced)
+}
+
+// readAll is a test-local helper: one failure message per path, not per call.
+func readAll(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("d0: %v", err)
+	}
+	return string(b)
+}

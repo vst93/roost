@@ -1,0 +1,2 @@
+    docs_test.go:342: 55 evidence directories, 0 unreferenced
+--- PASS: TestEveryEvidenceDirectoryIsReferenced (0.01s)

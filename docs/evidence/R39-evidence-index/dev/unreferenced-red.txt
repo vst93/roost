@@ -1,0 +1,4 @@
+# 对照：造一个没有任何文档提到的证据目录（名字必须不出现于任何文档）
+$ mkdir -p docs/evidence/zz-unreferenced-probe && go test -count=1 ./internal/d0 -run TestEveryEvidenceDirectoryIsReferenced
+    docs_test.go:337: docs/evidence/zz-unreferenced-probe is not named by any document; move it, delete it, or say in a document why it exists
+    docs_test.go:342: 56 evidence directories, 1 unreferenced
