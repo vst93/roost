@@ -86,11 +86,17 @@ func iconSquare(c *ui.Context, name, label string, size float32) ui.Element {
 	return iconButton(c, name, label).Width(size).Height(size)
 }
 
-// iconTab is iconButton's row: the drawing above a caption, as a tab bar draws
-// its items on a phone.
-func iconTab(c *ui.Context, name, label string, col ui.Color) ui.Element {
-	return ui.Column(c).Children(func() {
-		ui.Icon(c, icon(name)).Size(20, 20).TextColor(col)
-		ui.Text(c, label).FontSize(10.5).TextColor(col)
+// wordedIconButton is an icon followed by its word, as one button.
+//
+// The button is built with an empty label and given its name explicitly, because
+// Button's own label *is* its accessible name: building it with the word and
+// then adding a Text element of the same word makes assistive technology read
+// the name twice ("Add a source Add a source"), which is what this replaces.
+func wordedIconButton(c *ui.Context, name, label string, size float32) ui.Element {
+	b := ui.Button(c, "")
+	b.Label(label)
+	return b.Children(func() {
+		ui.Icon(c, icon(name)).Size(size, size)
+		ui.Text(c, label).FontSize(size).SingleLine()
 	})
 }

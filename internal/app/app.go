@@ -228,7 +228,7 @@ func New(win *mygo.Window, settings *store.File, local *store.Local) *App {
 		folded:       map[string]bool{},
 		askDrafts:    map[string]string{},
 		following:    true,
-		sidebarWidth: 288,
+		sidebarWidth: SidebarWidth,
 	}
 	if win != nil {
 		a.applyLook()

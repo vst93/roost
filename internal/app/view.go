@@ -173,7 +173,7 @@ func (a *App) phone() bool {
 // bottom of a screen reads as a footer rather than as navigation. The word stays
 // because a drawing on its own is a guess the first time.
 func (a *App) tabBar(c *ui.Context) {
-	ui.Row(c).Height(52).Gap(0).AlignItems(ui.Stretch).
+	ui.Row(c).Height(ToolbarHeight).Gap(0).AlignItems(ui.Stretch).
 		BorderWidth(1, 0, 0, 0).BorderColor(a.pal.Hairline).
 		Background(a.pal.Panel).Children(func() {
 		tab := func(name, label string, on bool, fn func()) {
@@ -409,12 +409,16 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) 
 	if sel {
 		bg = a.pal.Selected
 	}
-	ui.Column(c).Padding(3, 8).Children(func() {
-		e := ui.Column(c).Padding(9, 10).Gap(5).Radius(8).Background(bg).
+	// The row is one desktop list row: two lines of text at the 44-point
+	// token's scale, not a card. Padding is what makes it fit — the outer 2 and
+	// the inner 6 are chosen so a title and its caption land on 44, and a row
+	// with neither sans badge still does not collapse below it.
+	ui.Column(c).Padding(2, 8).Children(func() {
+		e := ui.Column(c).Padding(3, 10).Gap(1).MinHeight(RowHeight).Radius(RadiusControl).Background(bg).
 			Focusable().Role(ui.RoleButton).Label(row.Title + " · " + a.sourceName(s.Source) + " · " + string(s.Source) + " / " + s.ID)
 		e.Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				title := ui.Text(c, row.Title).FontSize(13).TextColor(a.pal.Text).Grow(1).MaxLines(1)
+				title := ui.Text(c, row.Title).FontSize(FontBodySm).FixedLineHeight(17).TextColor(a.pal.Text).Grow(1).MaxLines(1)
 				if sel || row.Unread > 0 {
 					title.Bold()
 				}
@@ -446,7 +450,7 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) 
 				ui.Text(c, names).FontSize(10.5).TextColor(a.pal.Text2).MaxLines(1)
 			}
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, caption).FontSize(11).TextColor(a.pal.Text3).Grow(1).MaxLines(1)
+				ui.Text(c, caption).FontSize(11).FixedLineHeight(14).TextColor(a.pal.Text3).Grow(1).MaxLines(1)
 				// One fixed strip for the marks, so the dot sits at the same
 				// place on every row and the unread count is always rightmost.
 				// Each cell keeps its width whether or not it has anything in
@@ -591,13 +595,8 @@ func (a *App) emptySpec(c *ui.Context) (stateSpec, bool) {
 			title: S("state.noSourceTitle"),
 			body:  S("state.noSourceBody"),
 			actions: func() {
-				if b := ui.Button(c, S("state.addSource")); b.Clicked() {
+				if b := wordedIconButton(c, "plus", S("state.addSource"), 13); b.Clicked() {
 					a.openSettings()
-				} else {
-					b.Children(func() {
-						ui.Icon(c, icon("plus")).Size(13, 13)
-						ui.Text(c, S("state.addSource")).SingleLine()
-					})
 				}
 			},
 		}, true
@@ -735,20 +734,15 @@ func (a *App) demoNotice(c *ui.Context) {
 		// promise the window does not keep.
 		return
 	}
-	ui.Column(c).Padding(8, 10).Gap(3).Radius(7).
+	ui.Column(c).Padding(8, 10).Gap(3).Radius(RadiusControl).
 		Background(a.pal.Elevated).Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, S("conn.demo")).FontSize(10.5).Bold().TextColor(a.pal.Working)
 		})
 		ui.Text(c, S("conn.demoHint")).FontSize(10.5).TextColor(a.pal.Text3).
 			LineHeight(1.45)
-		if b := ui.Button(c, S("state.addSource")); b.FontSize(11).Clicked() {
+		if b := wordedIconButton(c, "plus", S("state.addSource"), 11); b.Clicked() {
 			a.openSettings()
-		} else {
-			b.Children(func() {
-				ui.Icon(c, icon("plus")).Size(11, 11)
-				ui.Text(c, S("state.addSource")).FontSize(11).SingleLine()
-			})
 		}
 	})
 }
@@ -782,7 +776,7 @@ func (a *App) connectionLine(c *ui.Context) {
 // header is the session's title bar: title, source, status, actions.
 func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 	s, ok := a.session()
-	ui.Row(c).Height(52).Padding(0, 18).Gap(10).AlignItems(ui.Center).
+	ui.Row(c).Height(ToolbarHeight).Padding(0, Space16).Gap(10).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).
 		DragWindow().Children(func() {
 		if !wide(c) {
@@ -839,7 +833,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 			// Three frequent actions stay on the surface; everything else
 			// lives behind one menu, so the header stops reading as a row of
 			// glyphs. Every action keeps its own name and its own condition.
-			ui.Row(c).Gap(headerActionGap).Padding(1).Radius(8).
+			ui.Row(c).Gap(headerActionGap).Padding(1).Radius(RadiusControl).
 				Background(a.pal.Elevated).AlignItems(ui.Center).Children(func() {
 				searchBtn := iconSquare(c, "search", S("header.search"), headerActionSize)
 				if a.palette.focusReturn {
@@ -1231,7 +1225,7 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 		// row put it beside the bubble's right edge, on the same line.
 		ui.Column(c).Width(w).Padding(gap, 0, 0, 0).Gap(4).Children(func() {
 			ui.Row(c).Justify(ui.End).Children(func() {
-				ui.Column(c).MaxWidth(min(560, w*0.88)).Padding(10, 15).Radius(16).
+				ui.Column(c).MaxWidth(min(560, w*0.88)).Padding(10, 15).Radius(RadiusPanel).
 					Background(a.pal.Bubble).Children(func() {
 					ui.Text(c, e.Text).FontSize(14).TextColor(a.pal.Text).
 						LineHeight(1.5).Selectable()
@@ -1263,7 +1257,7 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 		case core.EventTool, core.EventThinking:
 			a.foldedRow(c, e)
 		case core.EventError:
-			ui.Column(c).Padding(10, 12).Radius(8).Gap(4).
+			ui.Column(c).Padding(10, 12).Radius(RadiusControl).Gap(4).
 				Background(a.pal.Elevated).Children(func() {
 				ui.Text(c, S("event.error")).FontSize(11).Bold().TextColor(a.pal.Blocked)
 				ui.Text(c, e.Text).FontSize(13).TextColor(a.pal.Text).Selectable()
@@ -1319,7 +1313,7 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 	// disclosure row would both disappear from the accessibility tree (the row
 	// carries the button role) and toggle the row while being clicked.
 	ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
-		row := ui.Row(c).Padding(6, 9).Radius(7).Gap(7).AlignItems(ui.Center).Grow(1).
+		row := ui.Row(c).Padding(6, 9).Radius(RadiusControl).Gap(7).AlignItems(ui.Center).Grow(1).
 			Focusable().Role(ui.RoleButton).Label(label)
 		if row.Hovered() {
 			row.Background(a.pal.Hover)
@@ -1358,7 +1352,7 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 				Enter:    &ui.Motion{Y: -4},
 			}).
 			Children(func() {
-				ui.Column(c).Radius(8).Background(a.pal.Code).Border(1, a.pal.Hairline).Children(func() {
+				ui.Column(c).Radius(RadiusControl).Background(a.pal.Code).Border(1, a.pal.Hairline).Children(func() {
 					ui.Row(c).Padding(5, 10).Gap(8).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, fmt.Sprintf(S("event.lines"), strings.Count(e.Text, "\n")+1)).FontSize(10).TextColor(a.pal.Text3)
 						ui.Spacer(c)
@@ -1530,7 +1524,7 @@ func (a *App) toastLayer(c *ui.Context) {
 			if t.err {
 				col = a.pal.Blocked
 			}
-			ui.Row(c).Padding(8, 14).Radius(10).Background(a.pal.Selected).
+			ui.Row(c).Padding(8, 14).Radius(RadiusCard).Background(a.pal.Selected).
 				Border(1, a.pal.Hairline).Children(func() {
 				ui.Text(c, t.text).FontSize(12).TextColor(col).MaxWidth(520)
 			})

@@ -250,20 +250,37 @@ func r12Rows(tt *ui.Tester) []ui.Rect {
 	return out
 }
 
-// r12TitleLeft finds the first pixel of the title glyphs on a row's title line.
+// r12TitleLeft is the left edge of a row's title line.
+//
+// It reads the text box of the title rather than scanning for the first lit
+// pixel. The scan it used to do matched the exact text colour inside a fixed
+// band ten to thirty points down from the row's top, which worked only while a
+// row was sixty points tall: it found whichever glyph stem happened to be
+// nearly opaque first, so two rows with identical padding reported edges seven
+// to forty pixels apart. Anchoring on the layout's own answer measures the thing
+// the gate is about — that every row's text starts in the same column.
 func r12TitleLeft(tt *ui.Tester, row ui.Rect) (float32, bool) {
-	img := tt.Image()
-	text := Dark().Text
-	for y := int(row.Y) + 10; y < int(row.Y)+30; y++ {
-		for x := int(row.X) + 2; x < int(row.X+row.W)-2; x++ {
-			r, g, b, _ := img.At(x, y).RGBA()
-			rr, gg, bb := int(r>>8), int(g>>8), int(b>>8)
-			if absInt(rr-int(text.R)) <= 6 && absInt(gg-int(text.G)) <= 6 && absInt(bb-int(text.B)) <= 6 {
-				return float32(x), true
-			}
+	best := ui.Rect{}
+	found := false
+	for _, text := range tt.Texts() {
+		r, ok := tt.Find(text)
+		if !ok {
+			continue
+		}
+		// Inside this row, and narrower than it: the row's own accessible node
+		// covers the whole width, and its label is the name string.
+		if r.Y < row.Y || r.Y >= row.Y+row.H || r.W >= row.W || r.X < row.X {
+			continue
+		}
+		// The title is the topmost line; the caption sits under it.
+		if !found || r.Y < best.Y || (r.Y == best.Y && r.W > best.W) {
+			best, found = r, true
 		}
 	}
-	return 0, false
+	if !found {
+		return 0, false
+	}
+	return best.X, true
 }
 
 func absFloat(v float32) float32 {

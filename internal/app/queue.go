@@ -461,7 +461,7 @@ func (a *App) queueStrip(c *ui.Context) {
 		return
 	}
 	draftBusy := a.composer != ""
-	ui.Column(c).Padding(8, 10).Radius(10).Gap(6).
+	ui.Column(c).Padding(8, 10).Radius(RadiusCard).Gap(6).
 		Background(a.pal.Elevated).Border(1, a.pal.Hairline).Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, S("queue.title")).FontSize(11).Bold().TextColor(a.pal.Working)

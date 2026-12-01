@@ -288,7 +288,7 @@ func (a *App) paletteView(c *ui.Context) {
 
 func (a *App) palettePanel(c *ui.Context, back ui.Element) {
 	w, h := c.Size()
-	a.overlaySurface(c, ui.Column(c).Width(min(float32(620), w-24)).Height(min(float32(580), h-min(float32(96), h*.1)-12)).Padding(0).Radius(14)).
+	a.overlaySurface(c, ui.Column(c).Width(min(float32(620), w-24)).Height(min(float32(580), h-min(float32(96), h*.1)-12)).Padding(0).Radius(RadiusPanel)).
 		Border(1, a.pal.Hairline).
 		Shadow(0, 20, 50, 0, ui.RGBA(0, 0, 0, 0.45)).
 		Role(ui.RoleDialog).Label(S("palette.title")).
@@ -437,7 +437,7 @@ func (a *App) paletteRow(c *ui.Context, h paletteHit, i int) bool {
 	}
 	identity := h.source + " · " + string(h.session.Source) + " / " + h.session.ID
 	kind := h.kindLabel()
-	row := ui.Column(c).Padding(8, 10).Radius(8).Gap(3).Background(bg).Focusable().Role(ui.RoleButton).
+	row := ui.Column(c).Padding(8, 10).Radius(RadiusControl).Gap(3).Background(bg).Focusable().Role(ui.RoleButton).
 		Label(h.title + " · " + identity + " · " + kind)
 	row.Children(func() {
 		ui.Text(c, h.title).FontSize(13).TextColor(a.pal.Text).MaxLines(1)

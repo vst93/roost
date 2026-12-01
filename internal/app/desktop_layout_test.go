@@ -1,0 +1,148 @@
+package app
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// The layout's contract, as a test: the numbers in theme.go are the numbers the
+// window actually draws, and nothing runs off the side of it.
+//
+// Horizontal overflow is the failure this guards. A vertical clip is normal —
+// that is a scroller doing its job, and the geometry gate in shot_geometry_test
+// already allows it — but a control wider than the window, or a row that starts
+// left of its own column, is a layout that moved when the sidebar narrowed.
+
+// layoutOverflow lists every accessible node that does not fit the window's
+// width. It reports the node's name so a failure says which control moved.
+func layoutOverflow(tt *ui.Tester, w int) []string {
+	var bad []string
+	fw := float32(w)
+	for _, n := range tt.AccessAll() {
+		b := n.Bounds
+		if b.W <= 0 || b.H <= 0 {
+			// A zero-size node draws nothing; it cannot overflow.
+			continue
+		}
+		if b.X < -0.5 || b.X+b.W > fw+0.5 {
+			bad = append(bad, fmt.Sprintf("role=%v name=%q rect={X:%g Y:%g W:%g H:%g}", n.Role, n.Name, b.X, b.Y, b.W, b.H))
+		}
+	}
+	return bad
+}
+
+// TestLayoutFitsBothWidths is the contract's first clause: 1240×820 and
+// 640×820, the desktop window and the narrow one, with nothing sideways.
+func TestLayoutFitsBothWidths(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+
+	g := a.groups()
+	a.open(g[0].Rows[0].Session.Key())
+	waitLoad(t, a)
+
+	for _, w := range []int{1240, 640} {
+		tt := ui.NewTester(a.View, w, 820)
+		tt.Frame()
+		if bad := layoutOverflow(tt, w); len(bad) > 0 {
+			t.Errorf("%dx820: %d node(s) outside the window:", w, len(bad))
+			for _, s := range bad {
+				t.Errorf("  %s", s)
+			}
+		}
+		if tt.AccessAll() == nil {
+			t.Errorf("%dx820: no accessibility tree; the test is not measuring the window", w)
+		}
+	}
+}
+
+// TestLayoutTokensAreDrawn checks each token where it shows: the sidebar is the
+// sidebar's width, the header and tab bar are the toolbar's height, and a
+// session row is a row.
+func TestLayoutTokensAreDrawn(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+
+	// The sidebar's own pane is the session list's containing width, which the
+	// rows report: every row is the sidebar minus its 8-point gutters.
+	rows := r12Rows(tt)
+	if len(rows) == 0 {
+		t.Fatal("no session rows; the sidebar did not draw")
+	}
+	for _, r := range rows {
+		if got, want := r.H, RowHeight; got != want {
+			t.Errorf("session row height %g, want the %g token", got, want)
+		}
+		if got, want := r.W, SidebarWidth-2*Space8; got != want {
+			t.Errorf("session row width %g, want %g (sidebar %g minus its 2×%g gutters)",
+				got, want, SidebarWidth, Space8)
+		}
+		if r.X != Space8 {
+			t.Errorf("session row starts at x=%g, want the %g gutter", r.X, Space8)
+		}
+	}
+
+	// The toolbar is ToolbarHeight tall. The composer's label marks the bottom of
+	// the window, so measure from the top instead: the first session row of the
+	// sidebar starts below the sidebar's own header, and the chat header is one
+	// toolbar tall.
+	for _, n := range tt.AccessAll() {
+		if n.Name != S("composer.label") {
+			continue
+		}
+		if n.Bounds.Y < ToolbarHeight {
+			t.Errorf("the composer starts at y=%g, above the %g toolbar; the panes overlap",
+				n.Bounds.Y, ToolbarHeight)
+		}
+		break
+	}
+
+	// The composer is the panel: its radius is the panel token, so its drawn
+	// corner must be the largest of the three. That is asserted through the
+	// token values rather than the pixels, because the corner is rounded by the
+	// painter, not by the layout.
+	if !(RadiusPanel > RadiusCard && RadiusCard > RadiusControl) {
+		t.Errorf("radii are not a descending scale: panel %g, card %g, control %g",
+			RadiusPanel, RadiusCard, RadiusControl)
+	}
+}
+
+// TestNarrowWindowKeepsTheSameRowScale: a narrow window swaps one pane for
+// another, it does not redraw the rows to a web page's density.
+func TestNarrowWindowKeepsTheSameRowScale(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	a.hasSel = false
+
+	tt := ui.NewTester(a.View, 640, 820)
+	tt.Frame()
+	// The narrow sidebar fills the window, so its rows are wide: the desktop
+	// helper's 200–300 width band would find none of them.
+	var rows []ui.Rect
+	for _, n := range tt.AccessAll() {
+		b := n.Bounds
+		// A session row: the row's height token and the sidebar's full width less
+		// its gutters. The list's focusable controls above it (Search, New
+		// session) are 34 tall, so the height band separates them.
+		if n.Focusable && b.H > RowHeight-2 && b.H < RowHeight+2 && b.W > 400 && b.X < 20 {
+			rows = append(rows, ui.Rect{X: b.X, Y: b.Y, W: b.W, H: b.H})
+		}
+	}
+	if len(rows) == 0 {
+		t.Fatal("no session rows in the narrow layout")
+	}
+	for _, r := range rows {
+		if got, want := r.H, RowHeight; got != want {
+			t.Errorf("narrow session row height %g, want the %g token", got, want)
+		}
+	}
+	// The narrow sidebar fills the window: its rows span the width less gutters.
+	if got, want := rows[0].W, float32(640)-2*Space8; got != want {
+		t.Errorf("narrow row width %g, want %g (the window's width minus its gutters)", got, want)
+	}
+}

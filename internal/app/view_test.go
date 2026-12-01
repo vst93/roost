@@ -51,7 +51,7 @@ func newTestWith(t *testing.T, factory func(core.Source) (adapter.Adapter, error
 		folded:       map[string]bool{},
 		askDrafts:    map[string]string{},
 		following:    true,
-		sidebarWidth: 288,
+		sidebarWidth: SidebarWidth,
 	}
 	a.pal = Dark()
 	a.theme = a.pal.Theme(true)

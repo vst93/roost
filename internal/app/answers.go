@@ -118,7 +118,7 @@ func (a *App) askCard(c *ui.Context, ask core.Ask) {
 		card := ui.Column(c.Key(struct {
 			Key  core.AskKey
 			Form *answerForm
-		}{ask.Key(), form})).Width(a.proseWidth(c)).Padding(12, 14).Radius(10).Gap(9).
+		}{ask.Key(), form})).Width(a.proseWidth(c)).Padding(12, 14).Radius(RadiusCard).Gap(9).
 			Background(a.pal.Elevated).Border(1, a.pal.Hairline)
 		if a.shouldRevealRequest(live) {
 			card.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})

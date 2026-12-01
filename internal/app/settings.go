@@ -366,7 +366,7 @@ func (a *App) sourceFields(c *ui.Context) {
 }
 
 func (a *App) confirmDialog(c *ui.Context) {
-	ui.Column(c).Padding(12, 14).Radius(10).Gap(10).
+	ui.Column(c).Padding(12, 14).Radius(RadiusCard).Gap(10).
 		Background(a.pal.Elevated).Border(1, a.pal.Hairline).Children(func() {
 		ui.Text(c, a.confirm.title).FontSize(12.5).Bold().TextColor(a.pal.Text)
 		ui.Text(c, a.confirm.body).FontSize(12).TextColor(a.pal.Text2)

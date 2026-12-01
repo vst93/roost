@@ -131,14 +131,10 @@ func (a *App) sourcesColumn(c *ui.Context) {
 			if a.settingsSection == settingsAdvanced {
 				label = S("remote.addAdvanced")
 			}
-			b := ui.Button(c, label)
+			b := wordedIconButton(c, "plus", label, 13)
 			if compact {
 				b.MinHeight(44)
 			}
-			b.Children(func() {
-				ui.Icon(c, icon("plus")).Size(13, 13)
-				ui.Text(c, label).SingleLine()
-			})
 			if b.Clicked() {
 				a.addManualSource()
 			}
@@ -148,7 +144,7 @@ func (a *App) sourcesColumn(c *ui.Context) {
 
 func (a *App) configuredSourceRow(c *ui.Context, src core.Source, enabled bool) {
 	sel := a.form.editing != nil && a.form.editing.ID == src.ID
-	row := ui.Column(c.Key(src.ID)).Label(view.SourceLabel(src)+" · "+string(src.ID)).Role(ui.RoleButton).Focusable().Padding(10, 12).Radius(8).Gap(2)
+	row := ui.Column(c.Key(src.ID)).Label(view.SourceLabel(src)+" · "+string(src.ID)).Role(ui.RoleButton).Focusable().Padding(10, 12).Radius(RadiusControl).Gap(2)
 	if compactSettings(c) {
 		row.MinHeight(56)
 	}

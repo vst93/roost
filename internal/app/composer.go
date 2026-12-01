@@ -75,7 +75,7 @@ func (a *App) composerView(c *ui.Context) {
 		unsaved := a.local.Err() != nil || st.Draft != a.composer
 		// One surface: the shell is the only frame, and the editor inside it
 		// paints the same colour so the two never read as nested boxes.
-		ui.Column(c).Padding(8, 10).Gap(6).Radius(14).
+		ui.Column(c).Padding(8, 10).Gap(6).Radius(RadiusPanel).
 			Background(a.pal.Elevated).Border(1, a.pal.Hairline).Children(func() {
 			lo, hi, maxHeight := composerHeight(h, a.composerExpanded)
 			if h < 600 && (len(st.Queue) > 0 || len(asks) > 0) {

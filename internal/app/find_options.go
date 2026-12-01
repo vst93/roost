@@ -92,7 +92,7 @@ func (a *App) findOptionsView(c *ui.Context) {
 			})
 		})
 		sel.Popup(func(panel ui.Element) {
-			panel.Padding(4).Radius(8).Background(a.pal.Elevated).Border(1, a.pal.Hairline)
+			panel.Padding(4).Radius(RadiusControl).Background(a.pal.Elevated).Border(1, a.pal.Hairline)
 			_, h := c.Size()
 			ui.Scroll(c.Key("find-scope-options")).MaxHeight(min(float32(220), h/2)).Children(func() {
 				for i, label := range findScopeLabels {
