@@ -145,7 +145,7 @@ func (a *App) askCard(c *ui.Context, ask core.Ask) {
 			case core.AskApproval:
 				ui.Row(c).Gap(Space8).Wrap().Children(func() {
 					for _, opt := range ask.Options {
-						button := ui.Button(c, opt.Label).MinHeight(a.tapMin()).Disabled(disabled)
+						button := a.button(c, opt.Label).Disabled(disabled)
 						if opt.Danger {
 							button.TextColor(a.pal.Blocked)
 						}
@@ -162,7 +162,7 @@ func (a *App) askCard(c *ui.Context, ask core.Ask) {
 				submit := in.Submitted()
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("ask.secretHint")).FontSize(11).TextColor(a.pal.Text3).Grow(1)
-					if ui.PrimaryButton(c, S("ask.answer")).MinHeight(a.tapMin()).Disabled(disabled || strings.TrimSpace(*value) == "").Clicked() {
+					if a.primaryButton(c, S("ask.answer")).Disabled(disabled || strings.TrimSpace(*value) == "").Clicked() {
 						submit = true
 					}
 				})
@@ -210,7 +210,7 @@ func (a *App) clarifyFields(c *ui.Context, ask core.Ask, disabled, stale bool) {
 		if len(q.Options) > 0 {
 			ui.Row(c).Gap(Space8).Wrap().Children(func() {
 				for _, opt := range q.Options {
-					button := ui.Button(c, opt).MinHeight(a.tapMin()).Disabled(disabled)
+					button := a.button(c, opt).Disabled(disabled)
 					if *value == opt {
 						button.Background(a.pal.Selected)
 					}
@@ -255,7 +255,7 @@ func (a *App) clarifyFields(c *ui.Context, ask core.Ask, disabled, stale bool) {
 		}
 	}
 	if len(ask.Questions) > 1 || len(ask.Questions[0].Options) == 0 {
-		if ui.PrimaryButton(c, S("ask.answer")).MinHeight(a.tapMin()).Disabled(disabled || !ready).Clicked() {
+		if a.primaryButton(c, S("ask.answer")).Disabled(disabled || !ready).Clicked() {
 			submit = true
 		}
 	}

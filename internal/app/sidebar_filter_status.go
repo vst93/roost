@@ -73,7 +73,7 @@ func (a *App) sidebarFilterSummary(c *ui.Context, short bool) {
 				if extra > 0 {
 					label += fmt.Sprintf(" · %d", extra)
 				}
-				if ui.Button(c, label).Label(S("groups.toggleFilters")).FontSize(11).Grow(1).MinHeight(a.tapMin()).Clicked() {
+				if a.button(c, label).Label(S("groups.toggleFilters")).FontSize(11).Grow(1).Clicked() {
 					a.sidebarNav.expandedFilters = !a.sidebarNav.expandedFilters
 				}
 			}
@@ -86,7 +86,7 @@ func (a *App) sidebarFilterSummary(c *ui.Context, short bool) {
 				if !short {
 					e.Grow(1)
 				}
-				if ui.Button(c, S("sidebar.clearShort")).Label(S("sidebar.clearFilters")).FontSize(11).Clicked() {
+				if a.button(c, S("sidebar.clearShort")).Label(S("sidebar.clearFilters")).FontSize(11).Clicked() {
 					a.resetSidebarFilters()
 				}
 			}

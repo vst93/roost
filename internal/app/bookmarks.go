@@ -194,17 +194,17 @@ func (a *App) bookmarksView(c *ui.Context) {
 						heading = S("bookmarks.title")
 					}
 					ui.Text(c, heading).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-					if ui.Button(c, S("settings.done")).MinHeight(a.tapMin()).AutoFocus().Clicked() {
+					if a.button(c, S("settings.done")).AutoFocus().Clicked() {
 						a.closeBookmarks()
 					}
 				})
 				ui.Row(c).Gap(Space8).Wrap().Children(func() {
-					if ui.Button(c, S("bookmarks.all")).Clicked() {
+					if a.button(c, S("bookmarks.all")).Clicked() {
 						d.all = true
 						d.notice = ""
 						d.remove = false
 					}
-					if d.event != "" && ui.Button(c, S("bookmarks.conversation")).Clicked() {
+					if d.event != "" && a.button(c, S("bookmarks.conversation")).Clicked() {
 						d.event = ""
 						d.remove = false
 					}
@@ -223,7 +223,7 @@ func (a *App) bookmarksView(c *ui.Context) {
 						hint = "bookmarks.unlisted"
 					}
 					ui.Text(c, S(hint)).FontSize(11).TextColor(a.pal.Text3)
-					if ui.Button(c, S("drafts.open")).Disabled(!listed).Clicked() {
+					if a.button(c, S("drafts.open")).Disabled(!listed).Clicked() {
 						a.openBookmarkConversation(d)
 					}
 				} else if a.sourceOf(d.key.Source).Kind != core.KindHermes {
@@ -250,7 +250,7 @@ func (a *App) bookmarksView(c *ui.Context) {
 					ui.Text(c, S("bookmarks.readFailed")).FontSize(11).TextColor(a.pal.Blocked)
 				}
 				// Explicit reload; never automatically retarget or scroll on its completion.
-				if current && ui.Button(c, S("bookmarks.refresh")).Disabled(a.loading || !a.connected(d.key)).Clicked() {
+				if current && a.button(c, S("bookmarks.refresh")).Disabled(a.loading || !a.connected(d.key)).Clicked() {
 					d.notice = ""
 					a.loading = true
 					a.loadErr = nil
@@ -271,20 +271,20 @@ func (a *App) bookmarksView(c *ui.Context) {
 								if d.remove && d.event == b.Event {
 									ui.Text(c, S("bookmarks.removeHint")).FontSize(11).TextColor(a.pal.Text2)
 									ui.Row(c).Gap(Space8).Wrap().Children(func() {
-										if ui.Button(c, S("settings.cancel")).Clicked() {
+										if a.button(c, S("settings.cancel")).Clicked() {
 											d.remove = false
 										}
-										if ui.Button(c, S("bookmarks.confirmRemove")).Clicked() {
+										if a.button(c, S("bookmarks.confirmRemove")).Clicked() {
 											a.removeSavedBookmark(d, b)
 										}
 									})
 									return
 								}
 								ui.Row(c).Gap(Space8).Wrap().Children(func() {
-									if ui.Button(c, S("bookmarks.go")).Label(fmt.Sprintf(S("bookmarks.goLabel"), b.Event)).Disabled(!current || a.loading).Clicked() {
+									if a.button(c, S("bookmarks.go")).Label(fmt.Sprintf(S("bookmarks.goLabel"), b.Event)).Disabled(!current || a.loading).Clicked() {
 										a.goBookmark(d, b.Event)
 									}
-									if ui.Button(c, S("bookmarks.removeShort")).Label(fmt.Sprintf(S("bookmarks.remove"), b.Event)).Clicked() {
+									if a.button(c, S("bookmarks.removeShort")).Label(fmt.Sprintf(S("bookmarks.remove"), b.Event)).Clicked() {
 										if d.event != "" {
 											d.remove = true
 										} else {

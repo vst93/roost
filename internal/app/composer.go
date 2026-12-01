@@ -56,11 +56,11 @@ func (a *App) composerView(c *ui.Context) {
 			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, S("composer.offlineDraft")).FontSize(11).TextColor(a.pal.Text2).Grow(1)
 				if conn, ok := a.client.Conn(k.Source); ok && conn.Adapter != nil {
-					if ui.Button(c, S("source.retry")).Disabled(a.sourceRetrying[k.Source]).Clicked() {
+					if a.button(c, S("source.retry")).Disabled(a.sourceRetrying[k.Source]).Clicked() {
 						a.retrySource(k.Source)
 					}
 				}
-				if ui.Button(c, S("header.settings")).Clicked() {
+				if a.button(c, S("header.settings")).Clicked() {
 					a.openSourceSettings(k.Source)
 				}
 			})
@@ -154,7 +154,7 @@ func (a *App) composerView(c *ui.Context) {
 				}
 				if unsavedStatus != "" {
 					ui.Text(c, unsavedStatus).FontSize(11).TextColor(a.pal.Blocked)
-					if a.local.Err() == nil && ui.Button(c, S("composer.retrySave")).FontSize(11).Clicked() {
+					if a.local.Err() == nil && a.button(c, S("composer.retrySave")).FontSize(11).Clicked() {
 						a.saveDraft()
 					}
 				} else if a.composer != "" {
@@ -165,7 +165,7 @@ func (a *App) composerView(c *ui.Context) {
 				if a.composerExpanded {
 					expand = S("composer.collapse")
 				}
-				if ui.Button(c, expand).FontSize(11).MinHeight(a.tapMin()).Clicked() {
+				if a.button(c, expand).FontSize(11).Clicked() {
 					a.composerExpanded = !a.composerExpanded
 					a.composerFocus = true
 				}
@@ -193,7 +193,7 @@ func (a *App) composerView(c *ui.Context) {
 					// paper plane in it. Built with an empty label and named
 					// explicitly, as every icon button here is: PrimaryButton's
 					// own label is its accessible name and its text.
-					send := ui.PrimaryButton(c, "").Label(label).Size(TouchTarget, TouchTarget)
+					send := a.primaryButton(c, "").Label(label).Size(TouchTarget, TouchTarget)
 					send.Children(func() { ui.Icon(c, icon("send")).Size(16, 16) })
 					if send.Disabled(!writable || strings.TrimSpace(a.composer) == "").Clicked() {
 						a.send()

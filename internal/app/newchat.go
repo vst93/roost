@@ -179,10 +179,10 @@ func (a *App) newChatPanel(c *ui.Context, back ui.Element) {
 					ui.Spinner(c)
 				}
 				ui.Spacer(c)
-				if ui.Button(c, S("settings.cancel")).MinHeight(a.tapMin()).Clicked() {
+				if a.button(c, S("settings.cancel")).Clicked() {
 					a.closeNewChat()
 				}
-				if ui.PrimaryButton(c, S("new.start")).MinHeight(a.tapMin()).Disabled(a.newChat.busy).Clicked() {
+				if a.primaryButton(c, S("new.start")).Disabled(a.newChat.busy).Clicked() {
 					a.startNewChat()
 				}
 			})

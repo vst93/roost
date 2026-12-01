@@ -186,17 +186,17 @@ func (a *App) draftsView(c *ui.Context) {
 						}
 					}
 					ui.Text(c, title).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-					if d.detail != nil && ui.Button(c, S("drafts.back")).Clicked() {
+					if d.detail != nil && a.button(c, S("drafts.back")).Clicked() {
 						d.detail = nil
 					}
-					if ui.Button(c, S("settings.done")).MinHeight(a.tapMin()).Clicked() {
+					if a.button(c, S("settings.done")).Clicked() {
 						a.closeDrafts()
 					}
 				})
 				if a.local.Err() != nil {
 					ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, S("drafts.unavailableStore")).FontSize(11).TextColor(a.pal.Blocked).Grow(1)
-						if ui.Button(c, S("local.review")).Clicked() {
+						if a.button(c, S("local.review")).Clicked() {
 							a.closeDrafts()
 							a.openLocalRecovery()
 						}
@@ -245,7 +245,7 @@ func (a *App) draftsView(c *ui.Context) {
 									text = S("drafts.whitespace")
 								}
 								ui.Text(c, text).FontSize(12).TextColor(a.pal.Text2).MaxLines(2)
-								if ui.Button(c, S("drafts.view")).Label(fmt.Sprintf(S("drafts.viewLabel"), localSessionLabel(draft.key))).Clicked() {
+								if a.button(c, S("drafts.view")).Label(fmt.Sprintf(S("drafts.viewLabel"), localSessionLabel(draft.key))).Clicked() {
 									a.inspectDraft(draft)
 								}
 							})
@@ -293,27 +293,27 @@ func (a *App) draftDetailView(c *ui.Context, d *draftSnapshot) {
 	if d.confirm {
 		ui.Text(c, S("drafts.removeHint")).FontSize(12).TextColor(a.pal.Text2)
 		ui.Row(c).Gap(Space8).Wrap().Children(func() {
-			if ui.Button(c, S("settings.cancel")).Clicked() {
+			if a.button(c, S("settings.cancel")).Clicked() {
 				d.confirm = false
 				d.notice = ""
 			}
-			if ui.Button(c, S("drafts.confirmRemove")).TextColor(a.pal.Blocked).Disabled(!current || a.local.Err() != nil).Clicked() {
+			if a.button(c, S("drafts.confirmRemove")).TextColor(a.pal.Blocked).Disabled(!current || a.local.Err() != nil).Clicked() {
 				a.removeDraft(d)
 			}
 		})
 	} else {
 		ui.Row(c).Gap(Space8).Wrap().Children(func() {
-			if ui.Button(c, S("action.copyText")).Clicked() {
+			if a.button(c, S("action.copyText")).Clicked() {
 				if err := mygo.Clipboard.Write(transfer.TextData(d.draft.text), mygo.ClipboardOptions{}); err != nil {
 					d.notice = "drafts.copyFailed"
 				} else {
 					d.notice = "drafts.copied"
 				}
 			}
-			if ui.Button(c, S("drafts.open")).Disabled(!current || !listed).Clicked() {
+			if a.button(c, S("drafts.open")).Disabled(!current || !listed).Clicked() {
 				a.openDraftConversation(d)
 			}
-			if ui.Button(c, S("drafts.remove")).Disabled(!current || a.local.Err() != nil).Clicked() {
+			if a.button(c, S("drafts.remove")).Disabled(!current || a.local.Err() != nil).Clicked() {
 				d.confirm = true
 				d.notice = ""
 			}

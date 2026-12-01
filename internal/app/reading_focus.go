@@ -72,10 +72,10 @@ func (a *App) readingFocusView(c *ui.Context) {
 		BorderWidth(1, 0, 0, 0).BorderColor(a.pal.Hairline).Children(func() {
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, S("readingFocus.title")).FontSize(11).Bold().TextColor(a.pal.Text2).Grow(1)
-			if asks > 0 && ui.Button(c, S("requests.short")).Label(S("requests.title")).FontSize(11).Clicked() {
+			if asks > 0 && a.button(c, S("requests.short")).Label(S("requests.title")).FontSize(11).Clicked() {
 				a.openRequests()
 			}
-			if ui.Button(c, S("readingFocus.exit")).FontSize(11).Clicked() {
+			if a.button(c, S("readingFocus.exit")).FontSize(11).Clicked() {
 				a.toggleReadingFocus()
 			}
 		})

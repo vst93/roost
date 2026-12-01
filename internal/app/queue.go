@@ -472,7 +472,7 @@ func (a *App) queueStrip(c *ui.Context) {
 				if a.queueExpanded {
 					label = S("queue.collapse")
 				}
-				if ui.Button(c, label).FontSize(11).Clicked() {
+				if a.button(c, label).FontSize(11).Clicked() {
 					a.queueExpanded = !a.queueExpanded
 				}
 			}
@@ -495,11 +495,11 @@ func (a *App) queueStrip(c *ui.Context) {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Start).Children(func() {
 					ui.Text(c, fmt.Sprint(i+1)).FontSize(11).TextColor(a.pal.Text3)
 					ui.Text(c, text).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(3).Selectable()
-					if ui.Button(c, S("queue.view")).FontSize(11).
+					if a.button(c, S("queue.view")).FontSize(11).
 						Label(fmt.Sprintf(S("queue.viewItem"), i+1)).Clicked() {
 						a.queueDetail = &queueDetailState{key: k, index: i, text: text, queue: q, stale: a.draining[k]}
 					}
-					if ui.Button(c, S("queue.take")).Label(fmt.Sprintf(S("queue.takeItem"), i+1)).FontSize(11).Disabled(draftBusy || a.draining[k] || (st.QueueSending && i == 0)).Clicked() {
+					if a.button(c, S("queue.take")).Label(fmt.Sprintf(S("queue.takeItem"), i+1)).FontSize(11).Disabled(draftBusy || a.draining[k] || (st.QueueSending && i == 0)).Clicked() {
 						a.takeQueued(k, i, text)
 					}
 				})
@@ -513,20 +513,20 @@ func (a *App) queueStrip(c *ui.Context) {
 			case a.queueConfirm.open(k, q[0]) && a.queueConfirm.kind == confirmRetry:
 				ui.Text(c, S("queue.retryWarning")).FontSize(11).TextColor(a.pal.Blocked)
 				ui.Row(c).Gap(Space8).Wrap().Children(func() {
-					if ui.Button(c, S("queue.confirmRetry")).Disabled(!a.queueReady(k)).Clicked() {
+					if a.button(c, S("queue.confirmRetry")).Disabled(!a.queueReady(k)).Clicked() {
 						a.retryFailedHead(k, q[0])
 					}
-					if ui.Button(c, S("settings.cancel")).Clicked() {
+					if a.button(c, S("settings.cancel")).Clicked() {
 						a.queueConfirm = queueConfirmState{}
 					}
 				})
 			case a.queueConfirm.open(k, q[0]) && a.queueConfirm.kind == confirmResume:
 				ui.Text(c, S("queue.resumeWarning")).FontSize(11).TextColor(a.pal.Blocked)
 				ui.Row(c).Gap(Space8).Wrap().Children(func() {
-					if ui.Button(c, S("queue.confirmResume")).Disabled(!a.queueReady(k)).Clicked() {
+					if a.button(c, S("queue.confirmResume")).Disabled(!a.queueReady(k)).Clicked() {
 						a.resumeQueue(k, q[0])
 					}
-					if ui.Button(c, S("settings.cancel")).Clicked() {
+					if a.button(c, S("settings.cancel")).Clicked() {
 						a.queueConfirm = queueConfirmState{}
 					}
 				})
@@ -534,16 +534,16 @@ func (a *App) queueStrip(c *ui.Context) {
 				// A failed head has one documented way forward: retry that one
 				// message after confirming. Resume (which releases the whole
 				// queue) is not offered here, and the copy says so.
-				if ui.Button(c, S("queue.retry")).Disabled(!a.queueReady(k)).Clicked() {
+				if a.button(c, S("queue.retry")).Disabled(!a.queueReady(k)).Clicked() {
 					a.queueConfirm = queueConfirmState{kind: confirmRetry, key: k, head: q[0]}
 				}
 			case st.QueuePaused || st.QueueSending || st.QueueWait:
 				blocked := st.QueueSending || st.Failed != "" || st.FailErr != "" || !a.queueReady(k)
-				if ui.Button(c, S("queue.resume")).Disabled(blocked).Clicked() {
+				if a.button(c, S("queue.resume")).Disabled(blocked).Clicked() {
 					a.queueConfirm = queueConfirmState{kind: confirmResume, key: k, head: q[0]}
 				}
 			default:
-				if ui.Button(c, S("queue.pause")).Clicked() {
+				if a.button(c, S("queue.pause")).Clicked() {
 					if err := a.local.Update(k, func(s *store.SessionLocal) { s.QueuePaused = true }); err != nil {
 						a.queueSaveError(err)
 					}

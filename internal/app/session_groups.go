@@ -104,7 +104,7 @@ func (a *App) groupManagerView(c *ui.Context) {
 				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("groups.title")).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("groups.title")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-					if ui.Button(c, S("settings.done")).Clicked() {
+					if a.button(c, S("settings.done")).Clicked() {
 						a.closeGroupManager()
 					}
 				})
@@ -117,7 +117,7 @@ func (a *App) groupManagerView(c *ui.Context) {
 				}
 				ui.Row(c).Gap(Space8).Children(func() {
 					ui.TextInput(c, &d.newName).Label(S("groups.newName")).Placeholder(S("groups.newName")).Grow(1)
-					if ui.Button(c, S("groups.create")).Disabled(strings.TrimSpace(d.newName) == "").Clicked() {
+					if a.button(c, S("groups.create")).Disabled(strings.TrimSpace(d.newName) == "").Clicked() {
 						_, d.err = a.localGroups().Create(d.newName)
 						if d.err == nil {
 							d.newName = ""
@@ -172,26 +172,26 @@ func (a *App) groupManagerRow(c *ui.Context, d *groupManagerState, g store.Sessi
 		if d.editID == g.ID {
 			ui.TextInput(c, &d.editName).Label(S("groups.renameInput")).FillWidth()
 			ui.Row(c).Gap(Space8).Wrap().Children(func() {
-				if ui.Button(c, S("groups.saveName")).Clicked() {
+				if a.button(c, S("groups.saveName")).Clicked() {
 					d.err = a.localGroups().Rename(g.ID, d.editName)
 					if d.err == nil {
 						d.editID = ""
 					}
 				}
-				if ui.Button(c, S("settings.cancel")).Clicked() {
+				if a.button(c, S("settings.cancel")).Clicked() {
 					d.editID = ""
 					d.err = nil
 				}
 			})
 		} else {
 			ui.Row(c).Gap(Space8).Wrap().Children(func() {
-				if ui.Button(c, S("groups.rename")).Label(S("groups.rename") + " · " + g.Name).Clicked() {
+				if a.button(c, S("groups.rename")).Label(S("groups.rename") + " · " + g.Name).Clicked() {
 					d.editID = g.ID
 					d.editName = g.Name
 					d.removeID = ""
 					d.err = nil
 				}
-				if ui.Button(c, S("groups.remove")).Label(S("groups.remove") + " · " + g.Name).Clicked() {
+				if a.button(c, S("groups.remove")).Label(S("groups.remove") + " · " + g.Name).Clicked() {
 					d.removeID = g.ID
 					d.editID = ""
 					d.err = nil
@@ -201,10 +201,10 @@ func (a *App) groupManagerRow(c *ui.Context, d *groupManagerState, g store.Sessi
 		if d.removeID == g.ID {
 			ui.Text(c, S("groups.removeHint")).FontSize(11).TextColor(a.pal.Text2)
 			ui.Row(c).Gap(Space8).Wrap().Children(func() {
-				if ui.Button(c, S("settings.cancel")).Clicked() {
+				if a.button(c, S("settings.cancel")).Clicked() {
 					d.removeID = ""
 				}
-				if ui.Button(c, S("groups.confirmRemove")).Label(S("groups.confirmRemove") + " · " + g.Name).Clicked() {
+				if a.button(c, S("groups.confirmRemove")).Label(S("groups.confirmRemove") + " · " + g.Name).Clicked() {
 					d.err = a.localGroups().Remove(g.ID)
 					if d.err == nil {
 						d.removeID = ""

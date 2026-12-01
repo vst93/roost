@@ -112,7 +112,7 @@ func (a *App) bookmarkLibraryContents(c *ui.Context, d *bookmarkPanel) {
 			title = S("bookmarks.all")
 		}
 		ui.Text(c, title).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-		if ui.Button(c, S("settings.done")).MinHeight(a.tapMin()).Clicked() {
+		if a.button(c, S("settings.done")).Clicked() {
 			a.closeBookmarks()
 		}
 	})
@@ -140,7 +140,7 @@ func (a *App) bookmarkLibraryContents(c *ui.Context, d *bookmarkPanel) {
 						} else {
 							ui.Spacer(c)
 						}
-						if ui.Button(c, S("bookmarks.review")).Label(fmt.Sprintf(S("bookmarks.reviewLabel"), localSessionLabel(b.Key), b.Event)).Clicked() {
+						if a.button(c, S("bookmarks.review")).Label(fmt.Sprintf(S("bookmarks.reviewLabel"), localSessionLabel(b.Key), b.Event)).Clicked() {
 							a.inspectSavedBookmark(d, b)
 						}
 					})

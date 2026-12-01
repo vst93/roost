@@ -163,7 +163,7 @@ func (a *App) requestsView(c *ui.Context) {
 			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(650), h-32)).Padding(Space16).Gap(Space12).Radius(RadiusPanel)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("requests.title")).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("requests.title")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-					if ui.Button(c, S("settings.done")).MinHeight(a.tapMin()).Clicked() {
+					if a.button(c, S("settings.done")).Clicked() {
 						a.requestPanel = nil
 					}
 				})
@@ -186,7 +186,7 @@ func (a *App) requestsView(c *ui.Context) {
 								ui.Text(c, localSessionLabel(requestSession(ask))+" · "+ask.ID).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
 								ui.Text(c, S(requestKind(ask))+" · "+view.AskTitle(ask)).FontSize(12).TextColor(a.pal.Text2).MaxLines(2)
 								ui.Row(c).Justify(ui.End).Children(func() {
-									if ui.Button(c, S("requests.review")).Label(fmt.Sprintf(S("requests.reviewLabel"), localSessionLabel(requestSession(ask)), ask.ID)).FontSize(11).MinHeight(a.tapMin()).Clicked() {
+									if a.button(c, S("requests.review")).Label(fmt.Sprintf(S("requests.reviewLabel"), localSessionLabel(requestSession(ask)), ask.ID)).FontSize(11).Clicked() {
 										a.inspectRequest(p, ask)
 									}
 								})
@@ -244,10 +244,10 @@ func (a *App) requestDetailView(c *ui.Context, p *requestPanel, d *requestSnapsh
 	}
 	ui.Text(c, S("requests.openHint")).FontSize(11).TextColor(a.pal.Text3)
 	ui.Row(c).Gap(Space8).Wrap().Children(func() {
-		if ui.Button(c, S("requests.back")).Clicked() {
+		if a.button(c, S("requests.back")).Clicked() {
 			p.detail = nil
 		}
-		if ui.Button(c, S("requests.open")).Disabled(!current || !listed).Clicked() {
+		if a.button(c, S("requests.open")).Disabled(!current || !listed).Clicked() {
 			a.openRequestConversation(p, d)
 		}
 	})

@@ -82,13 +82,13 @@ func (a *App) settingsView(c *ui.Context) {
 			if b := iconSquare(c, "help", S("help.title"), 44); b.KeyShortcuts(0, ui.KeyF1).MinHeight(44).Clicked() {
 				a.openShortcutHelp()
 			}
-			if ui.PrimaryButton(c, S("settings.done")).MinHeight(44).Clicked() {
+			if a.settingsPrimaryButton(c, S("settings.done")).MinHeight(44).Clicked() {
 				a.closeSettings()
 			}
 		})
 		a.localStorageBanner(c)
 		ui.Row(c.Key("settings-navigation")).Hidden(!compact).Padding(Space8, Space12).Gap(Space12).AlignItems(ui.Center).Children(func() {
-			if ui.Button(c, S("settings.sources")).MinHeight(44).Clicked() {
+			if a.settingsButton(c, S("settings.sources")).MinHeight(44).Clicked() {
 				a.settingsSources = !a.settingsSources
 			}
 			ui.Text(c, a.settingsSection.title()).FontSize(12).TextColor(a.pal.Text2).MaxLines(1).Grow(1)
@@ -190,11 +190,33 @@ func (a *App) segmentedHeight() float32 {
 	return TouchTarget + Space4 + 2
 }
 
+// settingsControlHeight is the touch floor for a settings action. It is not the
+// same question as `tapMin`: a phone's sheet wants 44, and so does a 320-wide
+// window where the form is compact, because that layout is reached by resizing
+// a window down and the buttons stay under a finger or a trackpad at that size.
 func settingsControlHeight(c *ui.Context) float32 {
 	if compactSettings(c) {
-		return 44
+		return TouchTarget
 	}
 	return 0
+}
+
+// settingsButton and settingsPrimaryButton are the settings surfaces' controls:
+// the shared constructor plus that compact-layout floor.
+func (a *App) settingsButton(c *ui.Context, label string) ui.Element {
+	b := a.button(c, label)
+	if h := settingsControlHeight(c); h > 0 {
+		b.MinHeight(h)
+	}
+	return b
+}
+
+func (a *App) settingsPrimaryButton(c *ui.Context, label string) ui.Element {
+	b := a.primaryButton(c, label)
+	if h := settingsControlHeight(c); h > 0 {
+		b.MinHeight(h)
+	}
+	return b
 }
 
 func (a *App) backSettings(compact bool) {
@@ -323,7 +345,7 @@ func (a *App) sourceFields(c *ui.Context) {
 		})
 		if src.ID != "" {
 			ui.Text(c, S("remote.credentialsHint")).FontSize(11).TextColor(a.pal.Text3)
-			if ui.Button(c, S("remote.clearCredentials")).MinHeight(settingsControlHeight(c)).Clicked() {
+			if a.settingsButton(c, S("remote.clearCredentials")).Clicked() {
 				a.confirm = confirmState{open: true, title: S("remote.clearCredentials"), action: S("remote.confirmClear"),
 					body:  view.SourceLabel(*src) + " · " + string(src.ID) + "\n" + S("remote.clearCredentialsHint"),
 					onYes: a.clearSourceCredentials}
@@ -336,7 +358,7 @@ func (a *App) sourceFields(c *ui.Context) {
 	// The buttons sit with the fields they act on, left-aligned under them,
 	// rather than pushed to the far right edge of the window.
 	ui.Row(c).Gap(Space8).Wrap().AlignItems(ui.Center).Children(func() {
-		if ui.Button(c, S("settings.test")).MinHeight(settingsControlHeight(c)).Disabled(a.form.testing || !a.settings.Get().Enabled(src.ID)).Clicked() {
+		if a.settingsButton(c, S("settings.test")).Disabled(a.form.testing || !a.settings.Get().Enabled(src.ID)).Clicked() {
 			a.testSource()
 		}
 		if a.form.testing {
@@ -351,7 +373,7 @@ func (a *App) sourceFields(c *ui.Context) {
 		}
 		ui.Spacer(c)
 		if src.ID != "" {
-			if ui.Button(c, S("settings.delete")).MinHeight(settingsControlHeight(c)).Clicked() {
+			if a.settingsButton(c, S("settings.delete")).Clicked() {
 				id := src.ID
 				a.confirm = confirmState{
 					open: true, title: S("settings.delete"),
@@ -362,7 +384,7 @@ func (a *App) sourceFields(c *ui.Context) {
 				}
 			}
 		}
-		ui.PrimaryButton(c, S("settings.save")).MinHeight(settingsControlHeight(c)).Disabled(strings.TrimSpace(a.form.name) == "").OnClick(func() {
+		a.settingsPrimaryButton(c, S("settings.save")).Disabled(strings.TrimSpace(a.form.name) == "").OnClick(func() {
 			a.saveSource()
 		})
 	})
@@ -381,14 +403,14 @@ func (a *App) confirmDialog(c *ui.Context) {
 		ui.Text(c, a.confirm.title).FontSize(13).Bold().TextColor(a.pal.Text)
 		ui.Text(c, a.confirm.body).FontSize(12).TextColor(a.pal.Text2)
 		ui.Row(c).Gap(Space8).Wrap().Children(func() {
-			if ui.Button(c, S("settings.cancel")).MinHeight(settingsControlHeight(c)).Clicked() {
+			if a.settingsButton(c, S("settings.cancel")).Clicked() {
 				a.confirm = confirmState{}
 			}
 			action := a.confirm.action
 			if action == "" {
 				action = S("settings.delete")
 			}
-			if ui.PrimaryButton(c, action).MinHeight(settingsControlHeight(c)).Clicked() {
+			if a.settingsPrimaryButton(c, action).Clicked() {
 				fn := a.confirm.onYes
 				a.confirm = confirmState{}
 				if fn != nil {

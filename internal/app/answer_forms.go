@@ -76,16 +76,16 @@ func (a *App) changedAnswerView(c *ui.Context, f *answerForm, live core.Ask, bus
 	if f.confirm {
 		ui.Text(c, S("ask.replaceConfirm")).FontSize(11).TextColor(a.pal.Text2)
 		ui.Row(c).Gap(Space8).Wrap().Children(func() {
-			if ui.Button(c, S("settings.cancel")).Clicked() {
+			if a.button(c, S("settings.cancel")).Clicked() {
 				f.confirm = false
 			}
-			if ui.Button(c, S("ask.replace")).Disabled(busy).Clicked() {
+			if a.button(c, S("ask.replace")).Disabled(busy).Clicked() {
 				a.renewAnswerForm(f, live)
 			}
 		})
 	} else {
 		ui.Row(c).Children(func() {
-			if ui.Button(c, S("ask.reviewCurrent")).Disabled(busy).Clicked() {
+			if a.button(c, S("ask.reviewCurrent")).Disabled(busy).Clicked() {
 				f.confirm = true
 			}
 		})

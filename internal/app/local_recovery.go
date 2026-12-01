@@ -15,7 +15,7 @@ func (a *App) localStorageBanner(c *ui.Context) {
 	}
 	ui.Row(c).Padding(Space8, Space24).Gap(Space8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, S("local.blocked")).FontSize(11).TextColor(a.pal.Blocked).Grow(1)
-		if ui.Button(c, S("local.review")).Clicked() {
+		if a.button(c, S("local.review")).Clicked() {
 			a.openLocalRecovery()
 		}
 	})
@@ -76,7 +76,7 @@ func (a *App) localRecoveryView(c *ui.Context) {
 				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("local.recoveryTitle")).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("local.recoveryTitle")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-					if ui.Button(c, S("settings.done")).AutoFocus().Clicked() {
+					if a.button(c, S("settings.done")).AutoFocus().Clicked() {
 						a.localRecovery = false
 					}
 				})
@@ -92,14 +92,14 @@ func (a *App) localRecoveryView(c *ui.Context) {
 					})
 				})
 				ui.Row(c).Gap(Space8).Wrap().Children(func() {
-					if ui.Button(c, S("local.copyPath")).Clicked() {
+					if a.button(c, S("local.copyPath")).Clicked() {
 						if err := mygo.Clipboard.Write(transfer.TextData(a.local.Path()), mygo.ClipboardOptions{}); err != nil {
 							a.localRecoveryNotice = "local.copyFailed"
 						} else {
 							a.localRecoveryNotice = "local.pathCopied"
 						}
 					}
-					if ui.PrimaryButton(c, S("local.retry")).Clicked() {
+					if a.primaryButton(c, S("local.retry")).Clicked() {
 						a.retryLocalState()
 					}
 				})

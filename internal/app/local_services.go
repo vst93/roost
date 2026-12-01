@@ -145,10 +145,10 @@ func (a *App) localServices(c *ui.Context) {
 		if a.discovery.loading {
 			ui.Spinner(c)
 			ui.Text(c, S("local.scanning")).FontSize(12).TextColor(a.pal.Text2)
-			if ui.Button(c, S("settings.cancel")).MinHeight(settingsControlHeight(c)).Clicked() {
+			if a.settingsButton(c, S("settings.cancel")).Clicked() {
 				a.stopDiscovery()
 			}
-		} else if ui.Button(c, S("local.rescan")).MinHeight(settingsControlHeight(c)).Clicked() {
+		} else if a.settingsButton(c, S("local.rescan")).Clicked() {
 			a.discoverLocal()
 		}
 	})
@@ -185,7 +185,7 @@ func (a *App) localServices(c *ui.Context) {
 			ui.Text(c, discoveryLabel(r.State)).FontSize(11).TextColor(a.pal.Text2)
 			matches := matchingSources(s, r.Endpoint)
 			if len(matches) == 0 {
-				if ui.Button(c, S("local.enable")).MinHeight(settingsControlHeight(c)).Label(S("local.enable") + " · " + r.Addr).
+				if a.settingsButton(c, S("local.enable")).Label(S("local.enable") + " · " + r.Addr).
 					Disabled(a.discovery.loading || (r.State != discovery.Reachable && r.State != discovery.AuthRequired && r.State != discovery.Denied)).Clicked() {
 					a.enableCandidate(r.Endpoint)
 				}
@@ -216,11 +216,11 @@ func (a *App) localServices(c *ui.Context) {
 						if s.Enabled(src.ID) {
 							action = S("local.disable")
 						}
-						if ui.Button(c, action).MinHeight(settingsControlHeight(c)).Label(action + " · " + string(src.ID)).Clicked() {
+						if a.settingsButton(c, action).Label(action + " · " + string(src.ID)).Clicked() {
 							a.setLocalAccess(src, !s.Enabled(src.ID))
 						}
 					}
-					if ui.Button(c, S("local.configure")).MinHeight(settingsControlHeight(c)).Label(S("local.configure") + " · " + string(src.ID)).Clicked() {
+					if a.settingsButton(c, S("local.configure")).Label(S("local.configure") + " · " + string(src.ID)).Clicked() {
 						a.editSource(src)
 					}
 				})
@@ -228,7 +228,7 @@ func (a *App) localServices(c *ui.Context) {
 		})
 	}
 	ui.Text(c, S("local.boundary")).FontSize(11).TextColor(a.pal.Text3)
-	if ui.Button(c, S("local.advanced")).MinHeight(settingsControlHeight(c)).Clicked() {
+	if a.settingsButton(c, S("local.advanced")).Clicked() {
 		a.editSource(core.Source{Kind: core.KindHermes})
 	}
 }

@@ -165,7 +165,7 @@ func (a *App) sidebarControls(c *ui.Context) {
 		// filters behind a single panel entry.
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			a.sourceScope(c, conns)
-			trigger := ui.Button(c, S("sidebar.filtersShort")).Label(S("sidebar.filtersLabel")).
+			trigger := a.button(c, S("sidebar.filtersShort")).Label(S("sidebar.filtersLabel")).
 				FontSize(11).MinHeight(a.tapMin())
 			if a.sidebarNav.refocusFilters {
 				trigger.Focus()
@@ -278,7 +278,7 @@ func (a *App) sidebarFilterPanel(c *ui.Context) {
 		if a.sidebarNav.sort == sortRecent {
 			sortLabel = S("sidebar.sortRecent")
 		}
-		if ui.Button(c, S("sidebar.sort")+": "+sortLabel).Label(S("sidebar.sortLabel")).FontSize(11).Clicked() {
+		if a.button(c, S("sidebar.sort")+": "+sortLabel).Label(S("sidebar.sortLabel")).FontSize(11).Clicked() {
 			if a.sidebarNav.sort == sortRecent {
 				a.sidebarNav.sort = sortPriority
 			} else {
@@ -288,10 +288,10 @@ func (a *App) sidebarFilterPanel(c *ui.Context) {
 		}
 		// Drafts and the old groups are both local-state views, so they live
 		// with the filters rather than in the default header.
-		if ui.Button(c, S("drafts.short")).Label(S("drafts.title")).FontSize(11).Clicked() {
+		if a.button(c, S("drafts.short")).Label(S("drafts.title")).FontSize(11).Clicked() {
 			a.openDrafts()
 		}
-		if ui.Button(c, S("groups.legacyShort")).Label(S("groups.legacyLabel")).FontSize(11).Clicked() {
+		if a.button(c, S("groups.legacyShort")).Label(S("groups.legacyLabel")).FontSize(11).Clicked() {
 			k := core.SessionKey{}
 			if a.hasSel {
 				k = a.selected

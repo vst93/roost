@@ -151,13 +151,13 @@ func (a *App) queuesView(c *ui.Context) {
 						title = S("queues.title")
 					}
 					ui.Text(c, title).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-					if ui.Button(c, S("settings.done")).MinHeight(a.tapMin()).Clicked() {
+					if a.button(c, S("settings.done")).Clicked() {
 						a.closeQueues()
 					}
 				})
 				if a.local.Err() != nil {
 					ui.Text(c, S("queues.unreadable")).FontSize(12).TextColor(a.pal.Blocked)
-					if ui.Button(c, S("local.review")).Clicked() {
+					if a.button(c, S("local.review")).Clicked() {
 						a.openLocalRecovery()
 					}
 					return
@@ -198,10 +198,10 @@ func (a *App) queuesView(c *ui.Context) {
 									ui.Text(c, S("queues.unlisted")).FontSize(11).TextColor(a.pal.Text3)
 								}
 								ui.Row(c).Gap(Space8).Wrap().Children(func() {
-									if ui.Button(c, S("drafts.open")).Label(fmt.Sprintf(S("queues.openLabel"), localSessionLabel(q.key))).Disabled(!q.listed).Clicked() {
+									if a.button(c, S("drafts.open")).Label(fmt.Sprintf(S("queues.openLabel"), localSessionLabel(q.key))).Disabled(!q.listed).Clicked() {
 										a.openQueueConversation(p, q.key)
 									}
-									if ui.Button(c, S("queues.pause")).Label(fmt.Sprintf(S("queues.pauseLabel"), localSessionLabel(q.key))).Disabled(q.state.QueuePaused).Clicked() {
+									if a.button(c, S("queues.pause")).Label(fmt.Sprintf(S("queues.pauseLabel"), localSessionLabel(q.key))).Disabled(q.state.QueuePaused).Clicked() {
 										a.pauseOverviewQueue(p, q.key)
 									}
 								})
@@ -209,7 +209,7 @@ func (a *App) queuesView(c *ui.Context) {
 									ui.Row(c).Gap(Space8).AlignItems(ui.Start).Children(func() {
 										ui.Text(c, fmt.Sprint(i+1)).FontSize(11).TextColor(a.pal.Text3)
 										ui.Text(c, oneLine(text, 180)).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(2)
-										if ui.Button(c, S("queue.view")).Label(fmt.Sprintf(S("queues.viewLabel"), localSessionLabel(q.key), i+1)).Clicked() {
+										if a.button(c, S("queue.view")).Label(fmt.Sprintf(S("queues.viewLabel"), localSessionLabel(q.key), i+1)).Clicked() {
 											a.inspectOverviewQueue(p, q.key, i, q.state.Queue)
 										}
 									})

@@ -128,7 +128,7 @@ func (a *App) terminalView(c *ui.Context) {
 			ui.Text(c, S("terminal.failed")).FontSize(13).Bold().TextColor(a.pal.Text)
 			ui.Text(c, a.term.err.Error()).FontSize(12).TextColor(a.pal.Blocked).MaxWidth(480)
 			ui.Text(c, S("terminal.hint")).FontSize(12).TextColor(a.pal.Text3).MaxWidth(480)
-			if ui.Button(c, S("action.dismiss")).Clicked() {
+			if a.button(c, S("action.dismiss")).Clicked() {
 				a.closeTerminal()
 			}
 		})
@@ -169,7 +169,7 @@ func (a *App) originalTerminalView(c *ui.Context) {
 			if t.copied {
 				copyLabel = S("toast.copied")
 			}
-			if ui.Button(c, copyLabel).FontSize(11).Label(S("terminal.copy")).Disabled(!hasSnapshot).Clicked() {
+			if a.button(c, copyLabel).FontSize(11).Label(S("terminal.copy")).Disabled(!hasSnapshot).Clicked() {
 				t.copyErr = mygo.Clipboard.Write(transfer.TextData(snapshotText(t)), mygo.ClipboardOptions{})
 				t.copied = t.copyErr == nil
 			}
@@ -177,10 +177,10 @@ func (a *App) originalTerminalView(c *ui.Context) {
 			if t.err != nil {
 				refreshLabel = S("action.retry")
 			}
-			if ui.Button(c, refreshLabel).FontSize(11).Disabled(t.loading || !online || !exists).Clicked() {
+			if a.button(c, refreshLabel).FontSize(11).Disabled(t.loading || !online || !exists).Clicked() {
 				a.readTerminal()
 			}
-			if ui.Button(c, S("terminal.back")).FontSize(11).Clicked() {
+			if a.button(c, S("terminal.back")).FontSize(11).Clicked() {
 				a.closeTerminal()
 			}
 		})

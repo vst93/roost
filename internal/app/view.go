@@ -267,6 +267,33 @@ func (a *App) phone() bool {
 	return false
 }
 
+// button is every non-primary button in the window, and primaryButton its
+// emphasised twin. Both exist for one reason: on a phone a button is a thumb
+// target, so the 44-point floor belongs to the constructor rather than to each
+// of a hundred call sites. It was a call-site rule for three review rounds, and
+// each round found a dozen buttons that had been built without it — a dialog's
+// Done at 34, a terminal action at 31, a sheet's Open at 32. A rule that must be
+// remembered at every call site is not a rule.
+//
+// On a desktop the floor is zero: 44-point rows of dialog buttons are a phone
+// idiom, and a mouse does not need them.
+func (a *App) button(c *ui.Context, label string) ui.Element {
+	b := ui.Button(c, label)
+	if h := a.tapMin(); h > 0 {
+		b.MinHeight(h)
+	}
+	return b
+}
+
+// primaryButton is the one emphasised action on a surface, sized as button is.
+func (a *App) primaryButton(c *ui.Context, label string) ui.Element {
+	b := ui.PrimaryButton(c, label)
+	if h := a.tapMin(); h > 0 {
+		b.MinHeight(h)
+	}
+	return b
+}
+
 // tabBar is the phone's navigation: the places a person moves between.
 //
 // Each item is a drawing only. Tabs are on the criterion's list of controls
@@ -447,7 +474,7 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 func (a *App) filterNoMatchNotice(c *ui.Context) {
 	ui.Column(c).Padding(Space24, Space16).Gap(Space8).Children(func() {
 		ui.Text(c, S("sidebar.noMatches")).FontSize(12).TextColor(a.pal.Text2)
-		if ui.Button(c, S("sidebar.clearFilters")).FontSize(11).Clicked() {
+		if a.button(c, S("sidebar.clearFilters")).FontSize(11).Clicked() {
 			a.resetSidebarFilters()
 		}
 	})
@@ -739,7 +766,7 @@ func (a *App) emptySpec(c *ui.Context) (stateSpec, bool) {
 				title: S("state.noSessionsTitle"),
 				body:  S("state.noSessionsBody"),
 				actions: func() {
-					if ui.Button(c, S("state.openSettings")).Clicked() {
+					if a.button(c, S("state.openSettings")).Clicked() {
 						a.openSettings()
 					}
 				},
@@ -757,7 +784,7 @@ func (a *App) emptySpec(c *ui.Context) (stateSpec, bool) {
 			title:   fmt.Sprintf(S("state.connectingTitle"), name),
 			body:    S("state.connectingBody"),
 			actions: func() {
-				if ui.Button(c, S("state.openSettings")).Clicked() {
+				if a.button(c, S("state.openSettings")).Clicked() {
 					a.openSettings()
 				}
 			},
@@ -772,10 +799,10 @@ func (a *App) emptySpec(c *ui.Context) (stateSpec, bool) {
 		title: fmt.Sprintf(S("state.offlineTitle"), name),
 		body:  body,
 		actions: func() {
-			if conn.Adapter != nil && ui.PrimaryButton(c, S("conn.retry")).Disabled(a.sourceRetrying[conn.Source.ID]).Clicked() {
+			if conn.Adapter != nil && a.primaryButton(c, S("conn.retry")).Disabled(a.sourceRetrying[conn.Source.ID]).Clicked() {
 				a.retrySource(conn.Source.ID)
 			}
-			if ui.Button(c, S("state.openSettings")).Clicked() {
+			if a.button(c, S("state.openSettings")).Clicked() {
 				a.openSourceSettings(conn.Source.ID)
 			}
 		},
@@ -817,11 +844,11 @@ func (a *App) sidebarFooter(c *ui.Context) {
 		// Whatever needs a person stays in the footer, outside the scrolling
 		// list: it must not be pushed below the fold by a long session list.
 		if n := len(a.client.Asks()); n > 0 {
-			if ui.Button(c, fmt.Sprintf(S("requests.count"), n)).Label(S("requests.title")).FontSize(11).Grow(1).MinHeight(a.tapMin()).Clicked() {
+			if a.button(c, fmt.Sprintf(S("requests.count"), n)).Label(S("requests.title")).FontSize(11).Grow(1).Clicked() {
 				a.openRequests()
 			}
 		} else if n := len(a.needsSessions()); n > 0 {
-			if ui.Button(c, fmt.Sprintf(S("sidebar.nextNeeds"), n)).Label(S("sidebar.nextNeedsLabel")).FontSize(11).Grow(1).MinHeight(a.tapMin()).Clicked() {
+			if a.button(c, fmt.Sprintf(S("sidebar.nextNeeds"), n)).Label(S("sidebar.nextNeedsLabel")).FontSize(11).Grow(1).Clicked() {
 				a.nextNeeds()
 			}
 		}
@@ -1211,7 +1238,7 @@ func (a *App) transcriptView(c *ui.Context) {
 				title: S("session.noneSelected"),
 				body:  S("session.noneHint"),
 				actions: func() {
-					if ui.PrimaryButton(c, S("session.openFirst")).Disabled(len(a.client.Sessions()) == 0).Clicked() {
+					if a.primaryButton(c, S("session.openFirst")).Disabled(len(a.client.Sessions()) == 0).Clicked() {
 						a.selectFirst()
 					}
 				},
@@ -1541,7 +1568,7 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 						ui.Text(c, fmt.Sprintf(S("event.lines"), strings.Count(e.Text, "\n")+1)).FontSize(11).TextColor(a.pal.Text3)
 						ui.Spacer(c)
 						if e.Truncated && a.capsOf(a.selected).Has(core.CapExpand) {
-							if ui.Button(c, S("event.expand")).FontSize(11).Disabled(!a.connected(a.selected)).Clicked() {
+							if a.button(c, S("event.expand")).FontSize(11).Disabled(!a.connected(a.selected)).Clicked() {
 								a.expand(e)
 							}
 						}
@@ -1720,7 +1747,7 @@ func (a *App) errorPane(c *ui.Context, err error) {
 		title: S("error.title"),
 		body:  body,
 		actions: func() {
-			if ui.PrimaryButton(c, S("conn.retry")).Disabled(a.sourceRetrying[a.selected.Source]).Clicked() {
+			if a.primaryButton(c, S("conn.retry")).Disabled(a.sourceRetrying[a.selected.Source]).Clicked() {
 				if !a.connected(a.selected) {
 					a.retrySource(a.selected.Source)
 				} else {
@@ -1729,7 +1756,7 @@ func (a *App) errorPane(c *ui.Context, err error) {
 					a.load(a.selected)
 				}
 			}
-			if ui.Button(c, S("header.settings")).Clicked() {
+			if a.button(c, S("header.settings")).Clicked() {
 				a.openSourceSettings(a.selected.Source)
 			}
 		},

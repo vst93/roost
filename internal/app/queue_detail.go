@@ -120,29 +120,29 @@ func (a *App) queueDetailView(c *ui.Context) {
 				if d.confirm {
 					ui.Text(c, S("queue.removeWarning")).FontSize(12).TextColor(a.pal.Text2)
 					ui.Row(c).Gap(Space8).Wrap().Children(func() {
-						if ui.Button(c, S("settings.cancel")).Clicked() {
+						if a.button(c, S("settings.cancel")).Clicked() {
 							d.confirm = false
 						}
-						if ui.Button(c, S("queue.confirmRemove")).TextColor(a.pal.Blocked).Disabled(!current || busy).Clicked() {
+						if a.button(c, S("queue.confirmRemove")).TextColor(a.pal.Blocked).Disabled(!current || busy).Clicked() {
 							a.removeQueued(d)
 						}
 					})
 				} else {
 					ui.Row(c).Gap(Space8).Wrap().Children(func() {
-						if ui.Button(c, S("action.copyText")).Clicked() {
+						if a.button(c, S("action.copyText")).Clicked() {
 							if err := mygo.Clipboard.Write(transfer.TextData(d.text), mygo.ClipboardOptions{}); err != nil {
 								d.notice = "queues.copyFailed"
 							} else {
 								d.notice = "queues.copied"
 							}
 						}
-						if ui.Button(c, S("queue.edit")).Disabled(!a.queueEditAllowed(d)).Clicked() {
+						if a.button(c, S("queue.edit")).Disabled(!a.queueEditAllowed(d)).Clicked() {
 							a.beginQueueEdit(d)
 						}
-						if d.overview == nil && ui.Button(c, S("queue.take")).Disabled(!current || busy || a.composer != "").Clicked() {
+						if d.overview == nil && a.button(c, S("queue.take")).Disabled(!current || busy || a.composer != "").Clicked() {
 							a.takeQueued(d.key, d.index, d.text)
 						}
-						if ui.Button(c, S("queue.remove")).Disabled(!current || busy).Clicked() {
+						if a.button(c, S("queue.remove")).Disabled(!current || busy).Clicked() {
 							d.confirm = true
 						}
 					})

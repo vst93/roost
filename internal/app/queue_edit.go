@@ -94,7 +94,7 @@ func (a *App) queueEditView(c *ui.Context, d *queueDetailState) {
 				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("queue.edit")).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, fmt.Sprintf(S("queue.itemNumber"), d.index+1)).FontSize(FontInput).Bold().TextColor(a.pal.Text).Grow(1)
-					if ui.Button(c, S("settings.cancel")).Clicked() {
+					if a.button(c, S("settings.cancel")).Clicked() {
 						a.cancelQueueEdit(d)
 					}
 				})
@@ -113,16 +113,16 @@ func (a *App) queueEditView(c *ui.Context, d *queueDetailState) {
 				if edit.discard {
 					ui.Text(c, S("queue.editDiscardHint")).FontSize(11).TextColor(a.pal.Text2).Wrap()
 					ui.Row(c).Gap(Space8).Wrap().Children(func() {
-						if ui.Button(c, S("queue.keepEditing")).Clicked() {
+						if a.button(c, S("queue.keepEditing")).Clicked() {
 							edit.discard = false
 						}
-						if ui.Button(c, S("queue.discardEdit")).Clicked() {
+						if a.button(c, S("queue.discardEdit")).Clicked() {
 							d.edit = nil
 							d.err = nil
 						}
 					})
 				} else {
-					if ui.PrimaryButton(c, S("queue.saveEdit")).Disabled(!current || a.local.Err() != nil || !utf8.ValidString(edit.text) || strings.TrimSpace(edit.text) == "").Clicked() {
+					if a.primaryButton(c, S("queue.saveEdit")).Disabled(!current || a.local.Err() != nil || !utf8.ValidString(edit.text) || strings.TrimSpace(edit.text) == "").Clicked() {
 						a.saveQueueEdit(d, edit)
 					}
 				}

@@ -300,6 +300,39 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 			}
 			a.openFind()
 		}},
+		// Every remaining overlay is a scene too. The first version of this
+		// gate opened two states and reported zero failures; the dialogs it
+		// never opened were the ones with 28-point closes and 31-point
+		// actions, so "no phone target is under 44" was true of the gate and
+		// false of the app.
+		{"bookmarkLibrary", func(a *App, t *testing.T) { a.screen = ScreenChat; a.openBookmarkLibrary() }},
+		{"localRecovery", func(a *App, t *testing.T) { a.screen = ScreenChat; a.openLocalRecovery() }},
+		{"groups", func(a *App, t *testing.T) {
+			g := a.groups()
+			if len(g) > 0 && len(g[0].Rows) > 0 {
+				a.openGroupManager(g[0].Rows[0].Session.Key())
+			}
+		}},
+		{"terminal", func(a *App, t *testing.T) {
+			g := a.groups()
+			if len(g) > 0 && len(g[0].Rows) > 0 {
+				a.open(g[0].Rows[0].Session.Key())
+				waitLoad(t, a)
+			}
+			a.openTerminal()
+		}},
+		{"localTitle", func(a *App, t *testing.T) {
+			g := a.groups()
+			if len(g) > 0 && len(g[0].Rows) > 0 {
+				a.openLocalTitle(g[0].Rows[0].Session.Key())
+			}
+		}},
+		{"sourceSettings", func(a *App, t *testing.T) {
+			g := a.groups()
+			if len(g) > 0 && len(g[0].Rows) > 0 {
+				a.openSourceSettings(g[0].Rows[0].Session.Key().Source)
+			}
+		}},
 	}
 	for _, sc := range scenes {
 		a := newTest(t)

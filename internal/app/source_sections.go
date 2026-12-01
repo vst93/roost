@@ -93,7 +93,7 @@ func (a *App) sourcesColumn(c *ui.Context) {
 	pane.Children(func() {
 		for _, section := range []settingsSection{settingsLocal, settingsRemote, settingsAdvanced} {
 			section := section
-			b := ui.Button(c, fmt.Sprintf("%s · %d", section.title(), counts[section])).Label(section.title())
+			b := a.settingsButton(c, fmt.Sprintf("%s · %d", section.title(), counts[section])).Label(section.title())
 			if compact {
 				b.MinHeight(44)
 			}
@@ -122,7 +122,7 @@ func (a *App) sourcesColumn(c *ui.Context) {
 			})
 		})
 		if compact && a.settingsSection == settingsLocal {
-			if ui.Button(c, S("local.title")).Label(S("settings.localOverview")).MinHeight(44).Clicked() {
+			if a.settingsButton(c, S("local.title")).Label(S("settings.localOverview")).MinHeight(44).Clicked() {
 				a.chooseSettingsSection(settingsLocal)
 			}
 		}
@@ -192,7 +192,7 @@ func (a *App) manualSourcesIntro(c *ui.Context) {
 		hint, add = S("remote.advancedHint"), S("remote.addAdvanced")
 	}
 	ui.Text(c, hint).FontSize(12).TextColor(a.pal.Text2)
-	if ui.PrimaryButton(c, add).MinHeight(settingsControlHeight(c)).Clicked() {
+	if a.settingsPrimaryButton(c, add).Clicked() {
 		a.addManualSource()
 	}
 }

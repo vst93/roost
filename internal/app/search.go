@@ -356,7 +356,7 @@ func (a *App) paletteResults(c *ui.Context) {
 				label = fmt.Sprintf(S("palette.progress"), a.palette.completed, a.palette.total)
 			}
 			ui.Text(c, label).FontSize(12).TextColor(a.pal.Text3).Grow(1)
-			if ui.Button(c, S("palette.stopSearch")).FontSize(11).Clicked() {
+			if a.button(c, S("palette.stopSearch")).FontSize(11).Clicked() {
 				a.stopPaletteSearch()
 			}
 		})
@@ -369,7 +369,7 @@ func (a *App) paletteResults(c *ui.Context) {
 			}
 			ui.Text(c, title).FontSize(12).Bold().TextColor(color)
 			ui.Text(c, hint).FontSize(12).TextColor(a.pal.Text3).MaxLines(3).Selectable()
-			if ui.Button(c, S("action.retry")).Clicked() {
+			if a.button(c, S("action.retry")).Clicked() {
 				a.searchAll(a.palette.query)
 			}
 		})
@@ -398,7 +398,7 @@ func (a *App) paletteResults(c *ui.Context) {
 				// Nothing to search at all: that is a data problem, and it says so
 				// with its own words and its own way out.
 				ui.Text(c, S("palette.noSessions")).FontSize(12).TextColor(a.pal.Text3)
-				if ui.Button(c, S("palette.addSource")).FontSize(11).Clicked() {
+				if a.button(c, S("palette.addSource")).FontSize(11).Clicked() {
 					a.closePaletteFocus(true)
 					a.openSettings()
 				}
@@ -410,7 +410,7 @@ func (a *App) paletteResults(c *ui.Context) {
 					// count is zero and offer the two ways to widen it.
 					ui.Text(c, S("palette.noMatches")).FontSize(12).TextColor(a.pal.Text3)
 				}
-				if ui.Button(c, S("palette.clearQuery")).FontSize(11).Clicked() {
+				if a.button(c, S("palette.clearQuery")).FontSize(11).Clicked() {
 					a.palette.query = ""
 					a.palette.hits = nil
 					a.palette.list = ui.ListState{}
