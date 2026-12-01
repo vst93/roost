@@ -118,7 +118,7 @@ func (a *App) askCard(c *ui.Context, ask core.Ask) {
 		card := ui.Column(c.Key(struct {
 			Key  core.AskKey
 			Form *answerForm
-		}{ask.Key(), form})).Width(a.proseWidth(c)).Padding(12, 14).Radius(RadiusCard).Gap(9).
+		}{ask.Key(), form})).Width(a.proseWidth(c)).Padding(12, 14).Radius(RadiusCard).Gap(Space8).
 			Background(a.pal.Elevated).Border(1, a.pal.Hairline)
 		if a.shouldRevealRequest(live) {
 			card.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
@@ -130,20 +130,20 @@ func (a *App) askCard(c *ui.Context, ask core.Ask) {
 					return
 				}
 			}
-			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, view.AskTitle(ask)).FontSize(13).Bold().TextColor(a.pal.Text).Grow(1)
 				badge := "ask.badge"
 				if form.stale {
 					badge = "ask.previous"
 				}
-				ui.Text(c, S(badge)).FontSize(10).TextColor(a.pal.Blocked)
+				ui.Text(c, S(badge)).FontSize(11).TextColor(a.pal.Blocked)
 			})
 			if ask.Body != "" && ask.Body != ask.Title {
 				ui.Text(c, ask.Body).FontSize(12).TextColor(a.pal.Text2).Selectable()
 			}
 			switch ask.Kind {
 			case core.AskApproval:
-				ui.Row(c).Gap(8).Wrap().Children(func() {
+				ui.Row(c).Gap(Space8).Wrap().Children(func() {
 					for _, opt := range ask.Options {
 						button := ui.Button(c, opt.Label).Disabled(disabled)
 						if opt.Danger {
@@ -160,7 +160,7 @@ func (a *App) askCard(c *ui.Context, ask core.Ask) {
 				value := a.askField(askFieldKey(ask.Key(), "secret"))
 				in := ui.TextInput(c.Key("answer-secret"), value).Label(view.AskTitle(ask)).Password().ReadOnly(form.stale).Disabled(disabled && !form.stale).Grow(1)
 				submit := in.Submitted()
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("ask.secretHint")).FontSize(11).TextColor(a.pal.Text3).Grow(1)
 					if ui.PrimaryButton(c, S("ask.answer")).Disabled(disabled || strings.TrimSpace(*value) == "").Clicked() {
 						submit = true
@@ -171,7 +171,7 @@ func (a *App) askCard(c *ui.Context, ask core.Ask) {
 				}
 			}
 			if busy {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					if !c.Preferences().ReduceMotion {
 						ui.Spinner(c)
 					}
@@ -208,7 +208,7 @@ func (a *App) clarifyFields(c *ui.Context, ask core.Ask, disabled, stale bool) {
 		values[q.ID] = value
 		ui.Text(c, q.Question).FontSize(12).TextColor(a.pal.Text2)
 		if len(q.Options) > 0 {
-			ui.Row(c).Gap(6).Wrap().Children(func() {
+			ui.Row(c).Gap(Space8).Wrap().Children(func() {
 				for _, opt := range q.Options {
 					button := ui.Button(c, opt).Disabled(disabled)
 					if *value == opt {
@@ -242,7 +242,7 @@ func (a *App) clarifyFields(c *ui.Context, ask core.Ask, disabled, stale bool) {
 				if runtime.GOOS == "darwin" {
 					mod = "Cmd"
 				}
-				ui.Text(c, fmt.Sprintf(S("ask.editKeys"), mod)).FontSize(10.5).TextColor(a.pal.Text3)
+				ui.Text(c, fmt.Sprintf(S("ask.editKeys"), mod)).FontSize(11).TextColor(a.pal.Text3)
 			}
 		}
 	}

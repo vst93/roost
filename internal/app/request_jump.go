@@ -61,7 +61,7 @@ func (a *App) requestJumpView(c *ui.Context, asks []core.Ask) {
 		menu := ui.MenuBase(c, &state.open)
 		menu.Trigger.Label(S("requests.jump")).Description(fmt.Sprintf(S("requests.jumpCount"), len(asks))).Disabled(blocked).Padding(5, 8).Radius(6).
 			Background(a.pal.Panel).Children(func() {
-			ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, fmt.Sprintf(S("requests.jumpCount"), len(asks))).FontSize(11).TextColor(a.pal.Text2)
 				ui.Icon(c, icon("chevron-down")).Size(10, 10).TextColor(a.pal.Text2)
 			})
@@ -74,7 +74,7 @@ func (a *App) requestJumpView(c *ui.Context, asks []core.Ask) {
 		menu.Popup(func(panel ui.Element) {
 			w, h := c.Size()
 			panel.Width(min(float32(400), w-36)).MaxHeight(min(float32(360), h*.55)).
-				Padding(4).Gap(2).Radius(RadiusControl).Background(a.pal.Elevated).Border(1, a.pal.Hairline)
+				Padding(4).Gap(Space4).Radius(RadiusControl).Background(a.pal.Elevated).Border(1, a.pal.Hairline)
 			ui.Text(c, S("requests.jumpHint")).FontSize(11).TextColor(a.pal.Text3).Wrap().Padding(5, 8)
 			for _, d := range state.items {
 				current := a.currentRequest(d)
@@ -91,7 +91,7 @@ func (a *App) requestJumpView(c *ui.Context, asks []core.Ask) {
 					item.Background(a.pal.Selected)
 				}
 				item.Children(func() {
-					ui.Column(c).Gap(3).FillWidth().Children(func() {
+					ui.Column(c).Gap(Space4).FillWidth().Children(func() {
 						ui.Text(c, S(requestKind(ask))+" · "+ask.ID).FontSize(11).TextColor(a.pal.Text2).MaxLines(1)
 						ui.Text(c, oneLine(view.AskTitle(ask), 160)).FontSize(12).TextColor(a.pal.Text).MaxLines(2)
 						if !current {

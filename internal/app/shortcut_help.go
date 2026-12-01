@@ -154,8 +154,8 @@ func (a *App) shortcutHelpView(c *ui.Context) {
 	ui.Overlay(c, func() {
 		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Modal().Background(ui.RGBA(0, 0, 0, .55))
 		back.Children(func() {
-			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(16).Gap(10).Radius(RadiusPanel)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("help.title")).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(16).Gap(Space12).Radius(RadiusPanel)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("help.title")).Children(func() {
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("help.title")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
 					if ui.Button(c, S("settings.done")).Clicked() {
 						a.closeShortcutHelp()
@@ -165,7 +165,7 @@ func (a *App) shortcutHelpView(c *ui.Context) {
 				ui.Text(c, S("help.hint")).FontSize(11).TextColor(a.pal.Text3)
 				items := filteredShortcuts(runtime.GOOS, p.query)
 				ui.Scroll(c.Key("shortcut-reference")).Grow(1).FillWidth().Children(func() {
-					ui.Column(c).Gap(10).FillWidth().Children(func() {
+					ui.Column(c).Gap(Space12).FillWidth().Children(func() {
 						if len(items) == 0 {
 							ui.Text(c, S("help.empty")).FontSize(12).TextColor(a.pal.Text3)
 						}
@@ -175,24 +175,24 @@ func (a *App) shortcutHelpView(c *ui.Context) {
 								group = e.group
 								ui.Text(c, S("help."+group)).FontSize(11).Bold().TextColor(a.pal.Text2).Padding(6, 0)
 							}
-							ui.Row(c.Key(e.id)).Gap(10).AlignItems(ui.Start).Padding(4, 0, 8, 0).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+							ui.Row(c.Key(e.id)).Gap(Space12).AlignItems(ui.Start).Padding(4, 0, 8, 0).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
 								reason := ""
 								if e.action {
 									reason = a.shortcutUnavailable(e.id)
 								}
-								ui.Column(c).Gap(5).Grow(1).Children(func() {
-									ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-										ui.Text(c, S(e.label)).FontSize(12.5).Bold().TextColor(a.pal.Text)
+								ui.Column(c).Gap(Space8).Grow(1).Children(func() {
+									ui.Row(c).Gap(Space8).Wrap().AlignItems(ui.Center).Children(func() {
+										ui.Text(c, S(e.label)).FontSize(13).Bold().TextColor(a.pal.Text)
 										if e.keys != "" {
-											ui.Text(c, e.keys).FontSize(11.5).TextColor(a.pal.Text2)
+											ui.Text(c, e.keys).FontSize(12).TextColor(a.pal.Text2)
 										}
 									})
-									ui.Text(c, S(e.hint)).FontSize(11.5).TextColor(a.pal.Text3)
+									ui.Text(c, S(e.hint)).FontSize(12).TextColor(a.pal.Text3)
 									if reason != "" {
 										ui.Text(c, S(reason)).FontSize(11).TextColor(a.pal.Text2)
 									}
 								})
-								if e.action && ui.Button(c, S("help.open")).Label(fmt.Sprintf(S("help.openLabel"), S(e.label))).FontSize(11.5).Width(62).Disabled(reason != "").Clicked() {
+								if e.action && ui.Button(c, S("help.open")).Label(fmt.Sprintf(S("help.openLabel"), S(e.label))).FontSize(12).Width(62).Disabled(reason != "").Clicked() {
 									a.runShortcutAction(p, e.id)
 								}
 							})

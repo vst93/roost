@@ -131,7 +131,7 @@ func (a *App) newChatView(c *ui.Context) {
 }
 
 func (a *App) newChatPanel(c *ui.Context, back ui.Element) {
-	a.overlaySurface(c, ui.Column(c).Width(560).Padding(20, 20).Radius(RadiusPanel).Gap(12)).
+	a.overlaySurface(c, ui.Column(c).Width(560).Padding(20, 20).Radius(RadiusPanel).Gap(Space12)).
 		Border(1, a.pal.Hairline).
 		Shadow(0, 20, 50, 0, ui.RGBA(0, 0, 0, 0.45)).
 		Role(ui.RoleDialog).Label(S("new.title")).
@@ -139,7 +139,7 @@ func (a *App) newChatPanel(c *ui.Context, back ui.Element) {
 			ui.Text(c, S("new.title")).FontSize(15).Bold().TextColor(a.pal.Text)
 
 			if len(a.newChat.sources) > 1 {
-				ui.Column(c).Gap(4).Children(func() {
+				ui.Column(c).Gap(Space4).Children(func() {
 					ui.Text(c, S("new.source")).FontSize(11).Bold().TextColor(a.pal.Text3)
 					idx := 0
 					names := make([]string, len(a.newChat.sources))
@@ -155,11 +155,11 @@ func (a *App) newChatPanel(c *ui.Context, back ui.Element) {
 				})
 			}
 
-			ui.Column(c).Gap(4).Children(func() {
+			ui.Column(c).Gap(Space4).Children(func() {
 				ui.Text(c, S("new.cwd")).FontSize(11).Bold().TextColor(a.pal.Text3)
 				ui.TextInput(c, &a.newChat.cwd).Placeholder(S("new.cwdHint")).Grow(1)
 			})
-			ui.Column(c).Gap(4).Children(func() {
+			ui.Column(c).Gap(Space4).Children(func() {
 				ui.Text(c, S("new.first")).FontSize(11).Bold().TextColor(a.pal.Text3)
 				in := ui.TextArea(c, &a.newChat.text).Lines(2, 5).MaxHeight(120)
 				in.Placeholder(S("new.firstHint"))
@@ -176,7 +176,7 @@ func (a *App) newChatPanel(c *ui.Context, back ui.Element) {
 			if a.newChat.err != nil {
 				ui.Text(c, a.newChat.err.Error()).FontSize(12).TextColor(a.pal.Blocked)
 			}
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 				if a.newChat.busy {
 					ui.Spinner(c)
 				}

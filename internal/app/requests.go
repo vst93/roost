@@ -160,8 +160,8 @@ func (a *App) requestsView(c *ui.Context) {
 	ui.Overlay(c, func() {
 		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Modal().Background(ui.RGBA(0, 0, 0, .55))
 		back.Children(func() {
-			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(650), h-32)).Padding(16).Gap(10).Radius(RadiusPanel)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("requests.title")).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(650), h-32)).Padding(16).Gap(Space12).Radius(RadiusPanel)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("requests.title")).Children(func() {
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("requests.title")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
 					if ui.Button(c, S("settings.done")).Clicked() {
 						a.requestPanel = nil
@@ -176,12 +176,12 @@ func (a *App) requestsView(c *ui.Context) {
 				items := a.pendingRequests(p.query)
 				ui.Text(c, fmt.Sprintf(S("requests.shown"), len(items), len(a.client.Asks()))).FontSize(11).TextColor(a.pal.Text2)
 				ui.Scroll(c.Key("request-inventory")).Grow(1).FillWidth().Children(func() {
-					ui.Column(c).Gap(10).FillWidth().Children(func() {
+					ui.Column(c).Gap(Space12).FillWidth().Children(func() {
 						if len(items) == 0 {
 							ui.Text(c, S("requests.empty")).FontSize(12).TextColor(a.pal.Text3)
 						}
 						for _, ask := range items {
-							ui.Column(c.Key(ask.Key())).Gap(5).Padding(4, 0, 10, 0).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+							ui.Column(c.Key(ask.Key())).Gap(Space8).Padding(4, 0, 10, 0).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
 								ui.Text(c, a.titleForKey(requestSession(ask))).FontSize(13).TextColor(a.pal.Text).MaxLines(1)
 								ui.Text(c, localSessionLabel(requestSession(ask))+" · "+ask.ID).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
 								ui.Text(c, S(requestKind(ask))+" · "+view.AskTitle(ask)).FontSize(12).TextColor(a.pal.Text2).MaxLines(2)
@@ -211,7 +211,7 @@ func (a *App) requestDetailView(c *ui.Context, p *requestPanel, d *requestSnapsh
 		Key  core.AskKey
 		Part string
 	}{ask.Key(), "request-body"})).Grow(1).FillWidth().Children(func() {
-		ui.Column(c).Gap(8).FillWidth().Children(func() {
+		ui.Column(c).Gap(Space8).FillWidth().Children(func() {
 			ui.Text(c, view.AskTitle(ask)).FontSize(13).TextColor(a.pal.Text).Selectable()
 			if ask.Body != "" && ask.Body != ask.Title {
 				ui.Text(c, ask.Body).FontSize(12).TextColor(a.pal.Text2).Selectable()
@@ -243,7 +243,7 @@ func (a *App) requestDetailView(c *ui.Context, p *requestPanel, d *requestSnapsh
 		ui.Text(c, S(d.notice)).FontSize(11).TextColor(a.pal.Blocked)
 	}
 	ui.Text(c, S("requests.openHint")).FontSize(11).TextColor(a.pal.Text3)
-	ui.Row(c).Gap(8).Wrap().Children(func() {
+	ui.Row(c).Gap(Space8).Wrap().Children(func() {
 		if ui.Button(c, S("requests.back")).Clicked() {
 			p.detail = nil
 		}

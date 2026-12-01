@@ -84,7 +84,7 @@ func (a *App) sourcesColumn(c *ui.Context) {
 		}
 	}
 	compact := compactSettings(c)
-	pane := ui.Column(c.Key("settings-sources")).Hidden(compact && !a.settingsSources).FillHeight().Padding(14, 12).Gap(10)
+	pane := ui.Column(c.Key("settings-sources")).Hidden(compact && !a.settingsSources).FillHeight().Padding(14, 12).Gap(Space12)
 	if compact {
 		pane.Grow(1)
 	} else {
@@ -112,7 +112,7 @@ func (a *App) sourcesColumn(c *ui.Context) {
 		}
 		ui.Text(c, a.settingsSection.title()).FontSize(11).Bold().TextColor(a.pal.Text3)
 		ui.Scroll(c.Key("configured-sources")).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).Gap(6).FillWidth().Children(func() {
+			ui.Column(c).Gap(Space8).FillWidth().Children(func() {
 				if len(sources) == 0 {
 					ui.Text(c, S("remote.noSaved")).FontSize(12).TextColor(a.pal.Text3)
 				}
@@ -144,7 +144,7 @@ func (a *App) sourcesColumn(c *ui.Context) {
 
 func (a *App) configuredSourceRow(c *ui.Context, src core.Source, enabled bool) {
 	sel := a.form.editing != nil && a.form.editing.ID == src.ID
-	row := ui.Column(c.Key(src.ID)).Label(view.SourceLabel(src)+" · "+string(src.ID)).Role(ui.RoleButton).Focusable().Padding(10, 12).Radius(RadiusControl).Gap(2)
+	row := ui.Column(c.Key(src.ID)).Label(view.SourceLabel(src)+" · "+string(src.ID)).Role(ui.RoleButton).Focusable().Padding(10, 12).Radius(RadiusControl).Gap(Space4)
 	if compactSettings(c) {
 		row.MinHeight(56)
 	}
@@ -154,7 +154,7 @@ func (a *App) configuredSourceRow(c *ui.Context, src core.Source, enabled bool) 
 		row.Background(a.pal.Hover)
 	}
 	row.Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, view.SourceLabel(src)).FontSize(13).TextColor(a.pal.Text).MaxLines(1).Grow(1)
 			col := a.pal.Unknown
 			if conn, ok := a.client.Conn(src.ID); ok {
@@ -171,9 +171,9 @@ func (a *App) configuredSourceRow(c *ui.Context, src core.Source, enabled bool) 
 		})
 		ui.Text(c, view.KindLabel(src.Kind)+" · "+string(src.ID)).FontSize(11).TextColor(a.pal.Text3).MaxLines(1)
 		if !enabled {
-			ui.Text(c, S("local.disabled")).FontSize(10.5).TextColor(a.pal.Text3)
+			ui.Text(c, S("local.disabled")).FontSize(11).TextColor(a.pal.Text3)
 		} else if src.Kind.ReadOnly() {
-			ui.Text(c, S("settings.readonly")).FontSize(10.5).TextColor(a.pal.Text3)
+			ui.Text(c, S("settings.readonly")).FontSize(11).TextColor(a.pal.Text3)
 		}
 	})
 	if row.Clicked() {

@@ -160,10 +160,10 @@ func (a *App) sidebarControls(c *ui.Context) {
 			a.sidebarNav.source = ""
 		}
 	}
-	ui.Column(c).Padding(0, 12, 8, 12).Gap(7).Children(func() {
+	ui.Column(c).Padding(0, 12, 8, 12).Gap(Space8).Children(func() {
 		// One row: the range (a source, only when there is a choice) and the
 		// filters behind a single panel entry.
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			a.sourceScope(c, conns)
 			trigger := ui.Button(c, S("sidebar.filtersShort")).Label(S("sidebar.filtersLabel")).FontSize(11)
 			if a.sidebarNav.refocusFilters {
@@ -196,7 +196,7 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 	}
 	sel.Trigger.Label(S("sidebar.sourceFilter")).Padding(6, 8).Radius(6).
 		Background(a.pal.Elevated).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
 			ui.Icon(c, icon("chevron-down")).Size(10, 10).TextColor(a.pal.Text3)
 		})
@@ -225,7 +225,7 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 						continue
 					}
 					if !heading {
-						ui.Text(c, section.title()).FontSize(10.5).Bold().TextColor(a.pal.Text3).Padding(6, 9)
+						ui.Text(c, section.title()).FontSize(11).Bold().TextColor(a.pal.Text3).Padding(6, 9)
 						heading = true
 					}
 					option(conn.Source.ID, view.SourceLabel(conn.Source)+" · "+string(conn.Source.ID))
@@ -245,7 +245,7 @@ func (a *App) sidebarFilterPanel(c *ui.Context) {
 	if !a.sidebarNav.panel {
 		return
 	}
-	panel := ui.Column(c.Key("sidebar-filter-panel")).Gap(7).Padding(8, 9).Radius(RadiusControl).
+	panel := ui.Column(c.Key("sidebar-filter-panel")).Gap(Space8).Padding(8, 9).Radius(RadiusControl).
 		Background(a.pal.Elevated).Border(1, a.pal.Hairline)
 	if panel.Shortcut(0, ui.KeyEscape) {
 		// Escape closes the panel and hands the focus back to its entry: the
@@ -262,10 +262,10 @@ func (a *App) sidebarFilterPanel(c *ui.Context) {
 			a.sidebarList.ScrollTo(0, ui.Start)
 		}
 		if ui.Segmented(c, &a.sidebarNav.filter, S("sidebar.all"), S("bucket.needsYou"),
-			S("bucket.working"), S("sidebar.unread")).FontSize(10.5).Changed() {
+			S("bucket.working"), S("sidebar.unread")).FontSize(11).Changed() {
 			a.sidebarList.ScrollTo(0, ui.Start)
 		}
-		ui.Row(c).Gap(12).Children(func() {
+		ui.Row(c).Gap(Space12).Children(func() {
 			if ui.Checkbox(c.Key("filter-drafts"), &a.sidebarNav.drafts, S("sidebar.hasDraft")).FontSize(11).Changed() {
 				a.sidebarList.ScrollTo(0, ui.Start)
 			}
@@ -312,7 +312,7 @@ func (a *App) sidebarPanelClear() {
 }
 
 func (a *App) sidebarNoMatches(c *ui.Context) {
-	ui.Column(c).Padding(18, 14).Gap(8).Children(func() {
+	ui.Column(c).Padding(18, 14).Gap(Space8).Children(func() {
 		ui.Text(c, S("sidebar.noMatches")).FontSize(12).TextColor(a.pal.Text2)
 	})
 }

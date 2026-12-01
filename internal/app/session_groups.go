@@ -100,9 +100,9 @@ func (a *App) groupManagerView(c *ui.Context) {
 	ui.Overlay(c, func() {
 		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Modal().Background(ui.RGBA(0, 0, 0, 0.55))
 		back.Children(func() {
-			a.overlaySurface(c, ui.Column(c).Width(min(float32(560), w-32)).Height(min(float32(650), h-32)).Padding(16).Gap(10).
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(560), w-32)).Height(min(float32(650), h-32)).Padding(16).Gap(Space12).
 				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("groups.title")).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("groups.title")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
 					if ui.Button(c, S("settings.done")).Clicked() {
 						a.closeGroupManager()
@@ -115,7 +115,7 @@ func (a *App) groupManagerView(c *ui.Context) {
 				} else {
 					ui.Text(c, S("groups.noTarget")).FontSize(11).TextColor(a.pal.Text3)
 				}
-				ui.Row(c).Gap(8).Children(func() {
+				ui.Row(c).Gap(Space8).Children(func() {
 					ui.TextInput(c, &d.newName).Label(S("groups.newName")).Placeholder(S("groups.newName")).Grow(1)
 					if ui.Button(c, S("groups.create")).Disabled(strings.TrimSpace(d.newName) == "").Clicked() {
 						_, d.err = a.localGroups().Create(d.newName)
@@ -136,7 +136,7 @@ func (a *App) groupManagerView(c *ui.Context) {
 					listed[s.Key()] = true
 				}
 				ui.Scroll(c.Key("group-manager-list")).Grow(1).FillWidth().Children(func() {
-					ui.Column(c).Gap(8).FillWidth().Children(func() {
+					ui.Column(c).Gap(Space8).FillWidth().Children(func() {
 						if len(groups) == 0 {
 							ui.Text(c, S("groups.empty")).FontSize(12).TextColor(a.pal.Text3)
 						}
@@ -153,7 +153,7 @@ func (a *App) groupManagerView(c *ui.Context) {
 	})
 }
 func (a *App) groupManagerRow(c *ui.Context, d *groupManagerState, g store.SessionGroup, listed map[core.SessionKey]bool) {
-	ui.Column(c.Key(g.ID)).Padding(10, 0).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+	ui.Column(c.Key(g.ID)).Padding(10, 0).Gap(Space8).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
 		count := 0
 		for _, k := range g.Members {
 			if listed[k] {
@@ -171,7 +171,7 @@ func (a *App) groupManagerRow(c *ui.Context, d *groupManagerState, g store.Sessi
 		ui.Text(c, fmt.Sprintf(S("groups.counts"), count, len(g.Members))).FontSize(11).TextColor(a.pal.Text3)
 		if d.editID == g.ID {
 			ui.TextInput(c, &d.editName).Label(S("groups.renameInput")).FillWidth()
-			ui.Row(c).Gap(8).Wrap().Children(func() {
+			ui.Row(c).Gap(Space8).Wrap().Children(func() {
 				if ui.Button(c, S("groups.saveName")).Clicked() {
 					d.err = a.localGroups().Rename(g.ID, d.editName)
 					if d.err == nil {
@@ -184,7 +184,7 @@ func (a *App) groupManagerRow(c *ui.Context, d *groupManagerState, g store.Sessi
 				}
 			})
 		} else {
-			ui.Row(c).Gap(8).Wrap().Children(func() {
+			ui.Row(c).Gap(Space8).Wrap().Children(func() {
 				if ui.Button(c, S("groups.rename")).Label(S("groups.rename") + " · " + g.Name).Clicked() {
 					d.editID = g.ID
 					d.editName = g.Name
@@ -200,7 +200,7 @@ func (a *App) groupManagerRow(c *ui.Context, d *groupManagerState, g store.Sessi
 		}
 		if d.removeID == g.ID {
 			ui.Text(c, S("groups.removeHint")).FontSize(11).TextColor(a.pal.Text2)
-			ui.Row(c).Gap(8).Wrap().Children(func() {
+			ui.Row(c).Gap(Space8).Wrap().Children(func() {
 				if ui.Button(c, S("settings.cancel")).Clicked() {
 					d.removeID = ""
 				}

@@ -56,8 +56,8 @@ func (a *App) setPaletteScope(source core.SourceID, metadataOnly bool) {
 	a.searchAll(a.palette.query)
 }
 func (a *App) paletteScopeView(c *ui.Context) {
-	ui.Column(c).Padding(8, 14).Gap(6).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).Padding(8, 14).Gap(Space8).Children(func() {
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			source := a.palette.source
 			sel := ui.SelectBase(c.Key("search-source"), &source)
 			label := S("sidebar.allSources")
@@ -65,7 +65,7 @@ func (a *App) paletteScopeView(c *ui.Context) {
 				label = string(source) + " · " + a.sourceName(source)
 			}
 			sel.Trigger.Label(S("palette.sourceScope")).Grow(1).Padding(6, 8).Radius(6).Background(a.pal.Panel).Children(func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
 					ui.Icon(c, icon("chevron-down")).Size(10, 10).TextColor(a.pal.Text3)
 				})
@@ -100,6 +100,6 @@ func (a *App) paletteScopeView(c *ui.Context) {
 			available, total := a.paletteCoverage()
 			hint = fmt.Sprintf(S("palette.coverage"), available, total)
 		}
-		ui.Text(c, hint).FontSize(10.5).TextColor(a.pal.Text3)
+		ui.Text(c, hint).FontSize(11).TextColor(a.pal.Text3)
 	})
 }

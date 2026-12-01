@@ -141,7 +141,7 @@ func (a *App) enableCandidate(e discovery.Endpoint) {
 func (a *App) localServices(c *ui.Context) {
 	ui.Text(c, S("local.title")).FontSize(15).Bold().TextColor(a.pal.Text)
 	ui.Text(c, S("local.intro")).FontSize(12).TextColor(a.pal.Text2)
-	ui.Row(c).Gap(8).Wrap().Children(func() {
+	ui.Row(c).Gap(Space8).Wrap().Children(func() {
 		if a.discovery.loading {
 			ui.Spinner(c)
 			ui.Text(c, S("local.scanning")).FontSize(12).TextColor(a.pal.Text2)
@@ -178,7 +178,7 @@ func (a *App) localServices(c *ui.Context) {
 	}
 	for _, r := range results {
 		r := r
-		ui.Column(c.Key(discovery.Key(r.Endpoint))).Gap(8).Padding(14, 0).
+		ui.Column(c.Key(discovery.Key(r.Endpoint))).Gap(Space8).Padding(14, 0).
 			BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
 			ui.Text(c, view.KindLabel(r.Kind)).FontSize(13).Bold().TextColor(a.pal.Text)
 			ui.Text(c, r.Addr).FontSize(11).TextColor(a.pal.Text3)
@@ -210,7 +210,7 @@ func (a *App) localServices(c *ui.Context) {
 					}
 					ui.Text(c, title).FontSize(11).TextColor(a.pal.Text2)
 				}
-				ui.Row(c).Gap(8).Wrap().Children(func() {
+				ui.Row(c).Gap(Space8).Wrap().Children(func() {
 					if managed {
 						action := S("local.enable")
 						if s.Enabled(src.ID) {

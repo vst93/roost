@@ -13,7 +13,7 @@ func (a *App) localStorageBanner(c *ui.Context) {
 	if a.local.Err() == nil {
 		return
 	}
-	ui.Row(c).Padding(6, 18).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Padding(6, 18).Gap(Space8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, S("local.blocked")).FontSize(11).TextColor(a.pal.Blocked).Grow(1)
 		if ui.Button(c, S("local.review")).Clicked() {
 			a.openLocalRecovery()
@@ -72,16 +72,16 @@ func (a *App) localRecoveryView(c *ui.Context) {
 	ui.Overlay(c, func() {
 		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Modal().Background(ui.RGBA(0, 0, 0, .55))
 		back.Children(func() {
-			a.overlaySurface(c, ui.Column(c).Width(min(float32(560), w-32)).MaxHeight(h-32).Padding(16).Gap(10).
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(560), w-32)).MaxHeight(h-32).Padding(16).Gap(Space12).
 				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("local.recoveryTitle")).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("local.recoveryTitle")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
 					if ui.Button(c, S("settings.done")).AutoFocus().Clicked() {
 						a.localRecovery = false
 					}
 				})
 				ui.Scroll(c.Key("local-recovery-info")).MaxHeight(max(float32(100), h-180)).FillWidth().Children(func() {
-					ui.Column(c).Gap(10).FillWidth().Children(func() {
+					ui.Column(c).Gap(Space12).FillWidth().Children(func() {
 						ui.Text(c, S("local.explain")).FontSize(12).TextColor(a.pal.Text2)
 						ui.Text(c, a.local.Path()).FontSize(11).TextColor(a.pal.Text3).Selectable()
 						ui.Text(c, S("local.repairHint")).FontSize(12).TextColor(a.pal.Text2)
@@ -91,7 +91,7 @@ func (a *App) localRecoveryView(c *ui.Context) {
 						}
 					})
 				})
-				ui.Row(c).Gap(8).Wrap().Children(func() {
+				ui.Row(c).Gap(Space8).Wrap().Children(func() {
 					if ui.Button(c, S("local.copyPath")).Clicked() {
 						if err := mygo.Clipboard.Write(transfer.TextData(a.local.Path()), mygo.ClipboardOptions{}); err != nil {
 							a.localRecoveryNotice = "local.copyFailed"

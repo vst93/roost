@@ -174,10 +174,10 @@ func (a *App) draftsView(c *ui.Context) {
 	ui.Overlay(c, func() {
 		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Modal().Background(ui.RGBA(0, 0, 0, .55))
 		back.Children(func() {
-			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(16).Gap(10).
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(16).Gap(Space12).
 				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("drafts.title")).Children(func() {
 				all := a.localDrafts("")
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					title := S("drafts.title")
 					if d.detail == nil {
 						title = fmt.Sprintf(S("drafts.count"), len(all))
@@ -194,7 +194,7 @@ func (a *App) draftsView(c *ui.Context) {
 					}
 				})
 				if a.local.Err() != nil {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, S("drafts.unavailableStore")).FontSize(11).TextColor(a.pal.Blocked).Grow(1)
 						if ui.Button(c, S("local.review")).Clicked() {
 							a.closeDrafts()
@@ -217,7 +217,7 @@ func (a *App) draftsView(c *ui.Context) {
 					items = all
 				}
 				ui.Scroll(c.Key("draft-list")).Grow(1).FillWidth().Children(func() {
-					ui.Column(c).Gap(8).FillWidth().Children(func() {
+					ui.Column(c).Gap(Space8).FillWidth().Children(func() {
 						if len(items) == 0 {
 							empty := S("drafts.empty")
 							if len(all) == 0 {
@@ -229,7 +229,7 @@ func (a *App) draftsView(c *ui.Context) {
 							ui.Text(c, empty).FontSize(12).TextColor(a.pal.Text3)
 						}
 						for _, draft := range items {
-							ui.Column(c.Key(draft.key)).Padding(8, 0).Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+							ui.Column(c.Key(draft.key)).Padding(8, 0).Gap(Space8).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
 								ui.Text(c, draft.title).FontSize(13).TextColor(a.pal.Text).MaxLines(1)
 								ui.Text(c, localSessionLabel(draft.key)+" · "+a.sourceName(draft.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
 								status := S("drafts.saved")
@@ -239,7 +239,7 @@ func (a *App) draftsView(c *ui.Context) {
 								if !draft.saved {
 									status = S("drafts.memory")
 								}
-								ui.Text(c, status).FontSize(10.5).TextColor(a.pal.Text3)
+								ui.Text(c, status).FontSize(11).TextColor(a.pal.Text3)
 								text := oneLine(draft.text, 180)
 								if text == "" {
 									text = S("drafts.whitespace")
@@ -292,7 +292,7 @@ func (a *App) draftDetailView(c *ui.Context, d *draftSnapshot) {
 	}
 	if d.confirm {
 		ui.Text(c, S("drafts.removeHint")).FontSize(12).TextColor(a.pal.Text2)
-		ui.Row(c).Gap(8).Wrap().Children(func() {
+		ui.Row(c).Gap(Space8).Wrap().Children(func() {
 			if ui.Button(c, S("settings.cancel")).Clicked() {
 				d.confirm = false
 				d.notice = ""
@@ -302,7 +302,7 @@ func (a *App) draftDetailView(c *ui.Context, d *draftSnapshot) {
 			}
 		})
 	} else {
-		ui.Row(c).Gap(8).Wrap().Children(func() {
+		ui.Row(c).Gap(Space8).Wrap().Children(func() {
 			if ui.Button(c, S("action.copyText")).Clicked() {
 				if err := mygo.Clipboard.Write(transfer.TextData(d.draft.text), mygo.ClipboardOptions{}); err != nil {
 					d.notice = "drafts.copyFailed"

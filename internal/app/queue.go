@@ -461,9 +461,9 @@ func (a *App) queueStrip(c *ui.Context) {
 		return
 	}
 	draftBusy := a.composer != ""
-	ui.Column(c).Padding(8, 10).Radius(RadiusCard).Gap(6).
+	ui.Column(c).Padding(8, 10).Radius(RadiusCard).Gap(Space8).
 		Background(a.pal.Elevated).Border(1, a.pal.Hairline).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, S("queue.title")).FontSize(11).Bold().TextColor(a.pal.Working)
 			ui.Text(c, fmt.Sprint(len(q))).FontSize(11).TextColor(a.pal.Text3)
 			ui.Spacer(c)
@@ -480,7 +480,7 @@ func (a *App) queueStrip(c *ui.Context) {
 		reason := a.queueReason(k, st)
 		ui.Text(c, reason).FontSize(11).TextColor(a.pal.Text2)
 		if st.QueuePaused {
-			ui.Text(c, S("queue.pausedBadge")).FontSize(10).TextColor(a.pal.Working)
+			ui.Text(c, S("queue.pausedBadge")).FontSize(11).TextColor(a.pal.Working)
 		}
 		if st.FailErr != "" {
 			ui.Text(c, st.FailErr).FontSize(11).TextColor(a.pal.Blocked).MaxLines(3).Selectable()
@@ -489,11 +489,11 @@ func (a *App) queueStrip(c *ui.Context) {
 		if a.queueExpanded {
 			count = len(q)
 		}
-		ui.Scroll(c).MaxHeight(180).Gap(8).Children(func() {
+		ui.Scroll(c).MaxHeight(180).Gap(Space8).Children(func() {
 			for i := 0; i < count; i++ {
 				i, text := i, q[i]
-				ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
-					ui.Text(c, fmt.Sprint(i+1)).FontSize(10.5).TextColor(a.pal.Text3)
+				ui.Row(c).Gap(Space8).AlignItems(ui.Start).Children(func() {
+					ui.Text(c, fmt.Sprint(i+1)).FontSize(11).TextColor(a.pal.Text3)
 					ui.Text(c, text).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(3).Selectable()
 					if ui.Button(c, S("queue.view")).FontSize(11).
 						Label(fmt.Sprintf(S("queue.viewItem"), i+1)).Clicked() {
@@ -506,13 +506,13 @@ func (a *App) queueStrip(c *ui.Context) {
 			}
 		})
 		if draftBusy {
-			ui.Text(c, S("queue.keepDraft")).FontSize(10.5).TextColor(a.pal.Text3)
+			ui.Text(c, S("queue.keepDraft")).FontSize(11).TextColor(a.pal.Text3)
 		}
 		if !a.draining[k] {
 			switch {
 			case a.queueConfirm.open(k, q[0]) && a.queueConfirm.kind == confirmRetry:
 				ui.Text(c, S("queue.retryWarning")).FontSize(11).TextColor(a.pal.Blocked)
-				ui.Row(c).Gap(6).Wrap().Children(func() {
+				ui.Row(c).Gap(Space8).Wrap().Children(func() {
 					if ui.Button(c, S("queue.confirmRetry")).Disabled(!a.queueReady(k)).Clicked() {
 						a.retryFailedHead(k, q[0])
 					}
@@ -522,7 +522,7 @@ func (a *App) queueStrip(c *ui.Context) {
 				})
 			case a.queueConfirm.open(k, q[0]) && a.queueConfirm.kind == confirmResume:
 				ui.Text(c, S("queue.resumeWarning")).FontSize(11).TextColor(a.pal.Blocked)
-				ui.Row(c).Gap(6).Wrap().Children(func() {
+				ui.Row(c).Gap(Space8).Wrap().Children(func() {
 					if ui.Button(c, S("queue.confirmResume")).Disabled(!a.queueReady(k)).Clicked() {
 						a.resumeQueue(k, q[0])
 					}

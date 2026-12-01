@@ -75,7 +75,7 @@ func (a *App) changedAnswerView(c *ui.Context, f *answerForm, live core.Ask, bus
 	}
 	if f.confirm {
 		ui.Text(c, S("ask.replaceConfirm")).FontSize(11).TextColor(a.pal.Text2)
-		ui.Row(c).Gap(8).Wrap().Children(func() {
+		ui.Row(c).Gap(Space8).Wrap().Children(func() {
 			if ui.Button(c, S("settings.cancel")).Clicked() {
 				f.confirm = false
 			}

@@ -72,7 +72,7 @@ func (a *App) navigateConversation(delta int) {
 	a.refresh()
 }
 func (a *App) conversationNavigation(c *ui.Context) {
-	ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
 		for _, delta := range []int{-1, 1} {
 			name, label := "arrow-left", S("nav.back")
 			if delta > 0 {

@@ -106,7 +106,7 @@ func (a *App) removeSavedBookmark(d *bookmarkPanel, b store.Bookmark) {
 }
 func (a *App) bookmarkLibraryContents(c *ui.Context, d *bookmarkPanel) {
 	items := a.savedBookmarks(d.query)
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 		title := fmt.Sprintf(S("bookmarks.allCount"), len(items))
 		if a.localBookmarks().Err() != nil {
 			title = S("bookmarks.all")
@@ -123,18 +123,18 @@ func (a *App) bookmarkLibraryContents(c *ui.Context, d *bookmarkPanel) {
 	ui.TextInput(c.Key("saved-bookmark-filter"), &d.query).Label(S("bookmarks.filter")).Placeholder(S("bookmarks.filter")).AutoFocus().FillWidth()
 	ui.Text(c, S("bookmarks.libraryHint")).FontSize(11).TextColor(a.pal.Text3)
 	ui.Scroll(c.Key("saved-bookmark-list")).Grow(1).FillWidth().Children(func() {
-		ui.Column(c).Gap(10).FillWidth().Children(func() {
+		ui.Column(c).Gap(Space12).FillWidth().Children(func() {
 			if len(items) == 0 {
 				ui.Text(c, S("bookmarks.libraryEmpty")).FontSize(12).TextColor(a.pal.Text3)
 			}
 			for _, b := range items {
-				ui.Column(c.Key(struct{ Source, Session, Event string }{string(b.Key.Source), b.Key.ID, b.Event})).Gap(5).Padding(8, 0).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+				ui.Column(c.Key(struct{ Source, Session, Event string }{string(b.Key.Source), b.Key.ID, b.Event})).Gap(Space8).Padding(8, 0).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
 					title := a.titleForKey(b.Key)
 					ui.Text(c, title).FontSize(13).Bold().TextColor(a.pal.Text).MaxLines(1)
 					ui.Text(c, localSessionLabel(b.Key)+" · "+a.sourceName(b.Key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
 					ui.Text(c, fmt.Sprintf(S("bookmarks.message"), b.Event)).FontSize(11).TextColor(a.pal.Text3)
 					ui.Text(c, b.Excerpt).FontSize(12).TextColor(a.pal.Text).MaxLines(2)
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 						if _, ok := a.client.Session(b.Key); !ok {
 							ui.Text(c, S("bookmarks.notListed")).FontSize(11).TextColor(a.pal.Text3).Grow(1)
 						} else {

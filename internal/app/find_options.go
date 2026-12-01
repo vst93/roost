@@ -82,11 +82,11 @@ func (a *App) setFindOptions(o findOptions) {
 }
 
 func (a *App) findOptionsView(c *ui.Context) {
-	ui.Row(c).Padding(0, 18, 6, 18).Gap(12).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Padding(0, 18, 6, 18).Gap(Space12).AlignItems(ui.Center).Children(func() {
 		o := a.findOptions
 		sel := ui.SelectBase(c.Key("find-scope"), &o.scope)
 		sel.Trigger.Label(S("search.scope")).Grow(1).Padding(5, 8).Radius(6).Background(a.pal.Panel).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, o.scope.String()).FontSize(11).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
 				ui.Icon(c, icon("chevron-down")).Size(10, 10).TextColor(a.pal.Text3)
 			})

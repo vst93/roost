@@ -248,10 +248,10 @@ func (a *App) tabBar(c *ui.Context) {
 			if on {
 				col = a.pal.Text
 			}
-			e := ui.Column(c).Grow(1).Center().Gap(2).
+			e := ui.Column(c).Grow(1).Center().Gap(Space4).
 				Focusable().Role(ui.RoleButton).Label(label).Children(func() {
 				ui.Icon(c, icon(name)).Size(20, 20).TextColor(col)
-				ui.Text(c, label).FontSize(10.5).TextColor(col)
+				ui.Text(c, label).FontSize(11).TextColor(col)
 			})
 			if e.Clicked() {
 				fn()
@@ -312,7 +312,15 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 	} else {
 		pane.FillWidth()
 	}
-	if !glass {
+	if glass {
+		// The reference's sidebar: 80% opaque deep grey over a blurred
+		// backdrop. pal.Glass is that layer; the blur behind it is the system
+		// material this window was created with (VibrancySidebar), because a
+		// window's material is drawn by the platform — mygo does not expose a
+		// radius for it, and the glass plugin's Blur samples this frame, not
+		// the desktop, so it could not stand in.
+		pane.Background(a.pal.Glass)
+	} else {
 		pane.Background(a.pal.Panel)
 	}
 	pane.
@@ -343,8 +351,11 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 					ui.Badge(c, fmt.Sprint(a.anyAsk())).Background(a.pal.Blocked).TextColor(a.pal.Bg)
 				}
 			})
-			ui.Row(c).Padding(6, 12, 8, 12).Gap(6).Children(func() {
-				if ui.Button(c, S("header.search")).Grow(1).Clicked() {
+			ui.Row(c).Padding(6, 12, Space8, 12).Gap(Space4).Children(func() {
+				// The palette entry is the magnifier: it is the same action as
+				// the header's search, and giving one a word and the other a
+				// drawing made them look like different things.
+				if b := iconButton(c, "search", S("header.search")); b.Grow(1).MinHeight(a.actionSize()).Clicked() {
 					a.openPalette()
 				}
 				if len(a.client.Creatable()) > 0 {
@@ -395,7 +406,7 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 // the one action that brings the rest back. It lives here, with the list, so the
 // sidebar file keeps its filter panel untouched.
 func (a *App) filterNoMatchNotice(c *ui.Context) {
-	ui.Column(c).Padding(18, 14).Gap(8).Children(func() {
+	ui.Column(c).Padding(18, 14).Gap(Space8).Children(func() {
 		ui.Text(c, S("sidebar.noMatches")).FontSize(12).TextColor(a.pal.Text2)
 		if ui.Button(c, S("sidebar.clearFilters")).FontSize(11).Clicked() {
 			a.resetSidebarFilters()
@@ -435,7 +446,7 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, glass
 	it := items[r.Index]
 	if it.header {
 		closed := a.sidebarNav.collapsed[it.group.Bucket]
-		row := ui.Row(c).Padding(10, 14, 6, 14).Gap(6).AlignItems(ui.Center).
+		row := ui.Row(c).Padding(10, 14, 6, 14).Gap(Space8).AlignItems(ui.Center).
 			Focusable().Role(ui.RoleButton).Label(it.group.Title).Transition(colourTransition(c))
 		if row.Hovered() {
 			row.Background(a.pal.Hover)
@@ -446,8 +457,8 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, glass
 				name = "chevron-right"
 			}
 			ui.Icon(c, icon(name)).Size(11, 11).TextColor(a.pal.Text3)
-			ui.Text(c, it.group.Title).FontSize(10.5).Bold().TextColor(a.pal.Text3)
-			ui.Text(c, fmt.Sprint(len(it.group.Rows))).FontSize(10).TextColor(a.pal.Text3)
+			ui.Text(c, it.group.Title).FontSize(11).Bold().TextColor(a.pal.Text3)
+			ui.Text(c, fmt.Sprint(len(it.group.Rows))).FontSize(11).TextColor(a.pal.Text3)
 		})
 		if row.Clicked() {
 			if a.sidebarNav.collapsed == nil {
@@ -486,21 +497,21 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) 
 	// the inner 6 are chosen so a title and its caption land on 44, and a row
 	// with neither sans badge still does not collapse below it.
 	ui.Column(c).Padding(2, 8).Children(func() {
-		e := ui.Column(c).Padding(3, 10).Gap(1).MinHeight(RowHeight).Radius(RadiusControl).Background(bg).
+		e := ui.Column(c).Padding(1, 10).Gap(Space4).MinHeight(RowHeight).Radius(RadiusControl).Background(bg).
 			Transition(colourTransition(c)).
 			Focusable().Role(ui.RoleButton).Label(row.Title + " · " + a.sourceName(s.Source) + " · " + string(s.Source) + " / " + s.ID)
 		e.Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 				title := ui.Text(c, row.Title).FontSize(FontBodySm).FixedLineHeight(17).TextColor(a.pal.Text).Grow(1).MaxLines(1)
 				if sel || row.Unread > 0 {
 					title.Bold()
 				}
-				ui.Text(c, view.Ago(s.Updated, time.Now())).FontSize(10).TextColor(a.pal.Text3)
+				ui.Text(c, view.Ago(s.Updated, time.Now())).FontSize(11).TextColor(a.pal.Text3)
 			})
 			if len(a.client.Conns()) > 1 {
 				source := a.sourceOf(s.Source)
 				ui.Text(c, string(s.Source)+" · "+view.SourceLabel(source)).
-					FontSize(10.5).TextColor(a.pal.Text3).MaxLines(1)
+					FontSize(11).TextColor(a.pal.Text3).MaxLines(1)
 			}
 			var meta []string
 			if s.Cwd != "" {
@@ -520,9 +531,9 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) 
 				caption = S("sidebar.pinned") + " · " + caption
 			}
 			if names := groupNames(a.localGroups().All(), s.Key()); names != "" {
-				ui.Text(c, names).FontSize(10.5).TextColor(a.pal.Text2).MaxLines(1)
+				ui.Text(c, names).FontSize(11).TextColor(a.pal.Text2).MaxLines(1)
 			}
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, caption).FontSize(11).FixedLineHeight(14).TextColor(a.pal.Text3).Grow(1).MaxLines(1)
 				// One fixed strip for the marks, so the dot sits at the same
 				// place on every row and the unread count is always rightmost.
@@ -540,27 +551,27 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) 
 							if conn.State == client.StateConnecting {
 								label = S("conn.connecting")
 							}
-							ui.Text(c, label).FontSize(10).TextColor(a.pal.Text3)
+							ui.Text(c, label).FontSize(11).TextColor(a.pal.Text3)
 						} else if row.Pending > 0 || row.Status == core.StatusWorking || row.Status == core.StatusBlocked {
 							a.statusDot(c, row)
 						}
 					})
 					cell(markFailedCell, func() {
 						if row.Failed {
-							ui.Text(c, S("sidebar.failed")).FontSize(10).TextColor(a.pal.Blocked)
+							ui.Text(c, S("sidebar.failed")).FontSize(11).TextColor(a.pal.Blocked)
 						}
 					})
 					cell(markQueuedCell, func() {
 						if row.Queued > 0 {
-							ui.Row(c).Gap(1).AlignItems(ui.Center).Children(func() {
+							ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
 								ui.Icon(c, icon("queue")).Size(10, 10).TextColor(a.pal.Working)
-								ui.Text(c, fmt.Sprint(row.Queued)).FontSize(10).TextColor(a.pal.Working)
+								ui.Text(c, fmt.Sprint(row.Queued)).FontSize(11).TextColor(a.pal.Working)
 							})
 						}
 					})
 					cell(markUnreadCell, func() {
 						if row.Unread > 0 {
-							ui.Text(c, fmt.Sprint(row.Unread)).FontSize(10).Bold().
+							ui.Text(c, fmt.Sprint(row.Unread)).FontSize(11).Bold().
 								TextColor(a.pal.Bg).Background(a.pal.Text).Padding(1, 5).Radius(RadiusPill)
 						}
 					})
@@ -630,7 +641,7 @@ func (a *App) statusDot(c *ui.Context, row view.Row) {
 	if row.Pending > 0 {
 		// One red count is enough: the number is the whole message, and a
 		// sentence beside a dot made the row jump as it changed.
-		ui.Text(c, fmt.Sprint(row.Pending)).FontSize(10).Bold().
+		ui.Text(c, fmt.Sprint(row.Pending)).FontSize(11).Bold().
 			TextColor(a.pal.Bg).Background(a.pal.Blocked).
 			Padding(1, 5).Radius(RadiusPill)
 		return
@@ -740,25 +751,25 @@ func (a *App) sidebarEmpty(c *ui.Context) {
 
 	// At 640 the sidebar is the only pane, so it must include the explanation.
 	// Wide windows keep the full explanation in the main pane.
-	ui.Column(c).Padding(16, 14).Gap(8).Children(func() {
+	ui.Column(c).Padding(16, 14).Gap(Space8).Children(func() {
 		if spec.spinner {
 			ui.Spinner(c)
 		} else if spec.mark != "" {
 			ui.Icon(c, icon(spec.mark)).Size(20, 20).TextColor(a.pal.Text3)
 		}
-		ui.Text(c, spec.title).FontSize(12.5).Bold().TextColor(a.pal.Text2)
+		ui.Text(c, spec.title).FontSize(13).Bold().TextColor(a.pal.Text2)
 		if !wide(c) {
-			ui.Text(c, spec.body).FontSize(11.5).TextColor(a.pal.Text3).LineHeight(1.55)
+			ui.Text(c, spec.body).FontSize(12).TextColor(a.pal.Text3).LineHeight(1.55)
 		}
 		if spec.actions != nil {
-			ui.Row(c).Gap(6).Children(spec.actions)
+			ui.Row(c).Gap(Space8).Children(spec.actions)
 		}
 	})
 }
 
 // sidebarFooter holds the settings entry and the connection state.
 func (a *App) sidebarFooter(c *ui.Context) {
-	ui.Column(c).Padding(8, 10, 10, 10).Gap(2).Children(func() {
+	ui.Column(c).Padding(8, 10, 10, 10).Gap(Space4).Children(func() {
 		// Whatever needs a person stays in the footer, outside the scrolling
 		// list: it must not be pushed below the fold by a long session list.
 		if n := len(a.client.Asks()); n > 0 {
@@ -771,19 +782,18 @@ func (a *App) sidebarFooter(c *ui.Context) {
 			}
 		}
 		ui.Box(c).Height(1).Background(a.pal.Hairline).Margin(0, 0, 6, 0)
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			// The footer row keeps its words but leads with a drawing: a gear
 			// says "settings" in every language, and the label beside it is
 			// still there to read. The two icon-only actions carry their name
 			// as the accessible label, never as a glyph.
-			e := ui.Row(c).Grow(1).Padding(6, 8).Radius(6).Gap(8).AlignItems(ui.Center).
-				Focusable().Role(ui.RoleButton).Label(S("header.settings"))
+			e := ui.Row(c).Grow(1).Padding(6, Space8).Radius(RadiusControl).Gap(Space8).AlignItems(ui.Center).
+				Focusable().Role(ui.RoleButton).Label(S("header.settings")).Transition(colourTransition(c))
 			if e.Hovered() {
 				e.Background(a.pal.Hover)
 			}
 			e.Children(func() {
 				ui.Icon(c, icon("gear")).Size(15, 15).TextColor(a.pal.Text2)
-				ui.Text(c, S("header.settings")).FontSize(12.5).TextColor(a.pal.Text2)
 			})
 			if e.Clicked() {
 				a.openSettings()
@@ -807,12 +817,12 @@ func (a *App) demoNotice(c *ui.Context) {
 		// promise the window does not keep.
 		return
 	}
-	ui.Column(c).Padding(8, 10).Gap(3).Radius(RadiusControl).
+	ui.Column(c).Padding(8, 10).Gap(Space4).Radius(RadiusControl).
 		Background(a.pal.Elevated).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, S("conn.demo")).FontSize(10.5).Bold().TextColor(a.pal.Working)
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, S("conn.demo")).FontSize(11).Bold().TextColor(a.pal.Working)
 		})
-		ui.Text(c, S("conn.demoHint")).FontSize(10.5).TextColor(a.pal.Text3).
+		ui.Text(c, S("conn.demoHint")).FontSize(11).TextColor(a.pal.Text3).
 			LineHeight(1.45)
 		if b := wordedIconButton(c, "plus", S("state.addSource"), 11); b.Clicked() {
 			a.openSettings()
@@ -839,7 +849,7 @@ func (a *App) connectionLine(c *ui.Context) {
 		}
 	}
 	if len(errs) > 0 {
-		ui.Row(c).Padding(6, 8).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Padding(6, 8).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Size(6, 6).Radius(3).Background(a.pal.Blocked)
 			ui.Text(c, S("conn.offline")+" · "+strings.Join(errs, ", ")).FontSize(11).TextColor(a.pal.Blocked)
 		})
@@ -849,7 +859,7 @@ func (a *App) connectionLine(c *ui.Context) {
 // header is the session's title bar: title, source, status, actions.
 func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 	s, ok := a.session()
-	ui.Row(c).Height(ToolbarHeight).Padding(0, Space16).Gap(10).AlignItems(ui.Center).
+	ui.Row(c).Height(ToolbarHeight).Padding(0, Space16).Gap(Space12).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).
 		DragWindow().Children(func() {
 		if !wide(c) {
@@ -871,7 +881,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 			// own label to an ellipsis ("need…"); on the second line it
 			// always has the space it needs, and the title can shorten
 			// freely.
-			ui.Column(c).Gap(2).Grow(1).Children(func() {
+			ui.Column(c).Gap(Space4).Grow(1).Children(func() {
 				ui.Text(c, a.sessionTitle(s)).FontSize(15).Bold().TextColor(a.pal.Text).
 					MaxLines(1)
 				meta := s.Cwd
@@ -884,7 +894,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 				if a.local.Get(s.Key()).Title != "" {
 					meta += " · " + S("localTitle.marker")
 				}
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					a.headerStatus(c, s)
 					ui.Text(c, meta).FontSize(11).TextColor(a.pal.Text3).MaxLines(1)
 				})
@@ -900,7 +910,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 			if !caps.Has(core.CapSend) {
 				ui.Row(c).Padding(2, 8).Radius(RadiusPill).Background(a.pal.Elevated).
 					Border(1, a.pal.Hairline).Children(func() {
-					ui.Text(c, S("settings.readonly")).FontSize(10.5).TextColor(a.pal.Text3)
+					ui.Text(c, S("settings.readonly")).FontSize(11).TextColor(a.pal.Text3)
 				})
 			}
 			// Three frequent actions stay on the surface; everything else
@@ -1022,10 +1032,10 @@ func (a *App) headerStatus(c *ui.Context, s core.Session) {
 	// One line, never wrapped: a status pill that broke "needs you" across two
 	// lines grew the header taller than its own height and pushed the path
 	// underneath out of sight.
-	ui.Row(c).Gap(5).AlignItems(ui.Center).Padding(1, 7).Radius(RadiusPill).
+	ui.Row(c).Gap(Space8).AlignItems(ui.Center).Padding(1, 7).Radius(RadiusPill).
 		Background(col.Alpha(0.10)).Children(func() {
 		ui.Box(c).Size(5, 5).Radius(3).Background(col)
-		ui.Text(c, label).FontSize(10.5).TextColor(col).MaxLines(1)
+		ui.Text(c, label).FontSize(11).TextColor(col).MaxLines(1)
 	})
 }
 
@@ -1081,7 +1091,7 @@ func (a *App) transcriptView(c *ui.Context) {
 			a.searchBar(c)
 		}
 		if a.bookmarkID != "" {
-			ui.Row(c).Padding(6, 18).Gap(8).Children(func() {
+			ui.Row(c).Padding(6, 18).Gap(Space8).Children(func() {
 				label := fmt.Sprintf(S("bookmarks.located"), a.bookmarkID)
 				if bookmarkIndex(a.transcript, a.bookmarkID) < 0 {
 					label = S("bookmarks.missing")
@@ -1155,10 +1165,10 @@ func (a *App) transcriptView(c *ui.Context) {
 							if a.findIndex < 0 {
 								label = S("search.resultMarker")
 							}
-							ui.Text(c, label).FontSize(10.5).TextColor(a.pal.Working).Padding(4, 0)
+							ui.Text(c, label).FontSize(11).TextColor(a.pal.Working).Padding(4, 0)
 						}
 						if a.bookmarkID != "" && evs[i].ID == a.bookmarkID {
-							ui.Text(c, S("bookmarks.marker")).FontSize(10.5).TextColor(a.pal.Working).Padding(4, 0)
+							ui.Text(c, S("bookmarks.marker")).FontSize(11).TextColor(a.pal.Working).Padding(4, 0)
 						}
 						a.eventRow(c, evs[i], prevEvent(evs, i))
 					})
@@ -1191,7 +1201,7 @@ func (a *App) transcriptView(c *ui.Context) {
 				e := ui.Row(c).Padding(6, 13).Radius(RadiusPill).
 					Background(a.pal.Elevated).Border(1, a.pal.Hairline).
 					Children(func() {
-						ui.Text(c, S("chat.latest")).FontSize(11.5).TextColor(a.pal.Text2)
+						ui.Text(c, S("chat.latest")).FontSize(12).TextColor(a.pal.Text2)
 					})
 				if e.Clicked() {
 					a.following = true
@@ -1212,23 +1222,23 @@ func (a *App) livePreviewView(c *ui.Context) {
 	if e == nil {
 		return
 	}
-	ui.Column(c).Width(a.proseWidth(c)).Padding(18, 0, 0, 0).Gap(6).Children(func() {
+	ui.Column(c).Width(a.proseWidth(c)).Padding(18, 0, 0, 0).Gap(Space8).Children(func() {
 		ui.Box(c).Height(1).Background(a.pal.Hairline)
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, S("preview.title")).FontSize(11).Bold().TextColor(a.pal.Text2).Grow(1)
 			if b := iconSquare(c, "close", S("action.dismiss"), 28); b.Clicked() {
 				a.clearPreview()
 			}
 		})
-		ui.Text(c, S("preview.hint")).FontSize(10.5).TextColor(a.pal.Text3).LineHeight(1.4)
-		text := ui.Text(c, e.Text).FontSize(12.5).TextColor(a.pal.Text2).LineHeight(1.5).MaxLines(8).Selectable()
+		ui.Text(c, S("preview.hint")).FontSize(11).TextColor(a.pal.Text3).LineHeight(1.4)
+		text := ui.Text(c, e.Text).FontSize(13).TextColor(a.pal.Text2).LineHeight(1.5).MaxLines(8).Selectable()
 		if e.Kind == core.EventTool {
 			text.Font("monospace")
 		}
 		if e.Streaming {
 			a.writingCue(c)
 		} else {
-			ui.Text(c, S("preview.syncing")).FontSize(10.5).TextColor(a.pal.Text3)
+			ui.Text(c, S("preview.syncing")).FontSize(11).TextColor(a.pal.Text3)
 		}
 	})
 }
@@ -1308,7 +1318,7 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 	if view.IsBubble(e) {
 		// A column, not a bare row: the clock belongs under the bubble, and a
 		// row put it beside the bubble's right edge, on the same line.
-		ui.Column(c).Width(w).Padding(gap, 0, 0, 0).Gap(4).Children(func() {
+		ui.Column(c).Width(w).Padding(gap, 0, 0, 0).Gap(Space4).Children(func() {
 			ui.Row(c).Justify(ui.End).Children(func() {
 				ui.Column(c).MaxWidth(min(560, w*0.88)).Padding(10, 15).Radius(RadiusPanel).
 					Background(a.pal.Bubble).Children(func() {
@@ -1317,7 +1327,7 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 				})
 			})
 			if !grouped || bookmarkable(a.sourceOf(a.selected.Source).Kind, e) {
-				ui.Row(c).Justify(ui.End).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Justify(ui.End).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					if !grouped {
 						a.eventTime(c, e)
 					}
@@ -1327,10 +1337,10 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 		})
 		return
 	}
-	ui.Column(c).Width(w).Padding(gap, 0, 0, 0).Gap(6).Children(func() {
+	ui.Column(c).Width(w).Padding(gap, 0, 0, 0).Gap(Space8).Children(func() {
 		// The clock opens a run, so it is drawn before what it times.
 		if !grouped || bookmarkable(a.sourceOf(a.selected.Source).Kind, e) {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 				if !grouped {
 					a.eventTime(c, e)
 				}
@@ -1342,7 +1352,7 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 		case core.EventTool, core.EventThinking:
 			a.foldedRow(c, e)
 		case core.EventError:
-			ui.Column(c).Padding(10, 12).Radius(RadiusControl).Gap(4).
+			ui.Column(c).Padding(10, 12).Radius(RadiusControl).Gap(Space4).
 				Background(a.pal.Elevated).Children(func() {
 				ui.Text(c, S("event.error")).FontSize(11).Bold().TextColor(a.pal.Blocked)
 				ui.Text(c, e.Text).FontSize(13).TextColor(a.pal.Text).Selectable()
@@ -1360,7 +1370,7 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 				a.eventTokens(c, e)
 				return
 			}
-			ui.Text(c, e.Text).FontSize(13.5).TextColor(a.pal.Text2).Selectable()
+			ui.Text(c, e.Text).FontSize(13).TextColor(a.pal.Text2).Selectable()
 		}
 		a.eventTokens(c, e)
 	})
@@ -1369,7 +1379,7 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 // eventTime is the small grey clock that opens a run of events.
 func (a *App) eventTime(c *ui.Context, e core.Event) {
 	if t := view.Clock(e.At); t != "" {
-		ui.Text(c, t).FontSize(10.5).TextColor(a.pal.Text3)
+		ui.Text(c, t).FontSize(11).TextColor(a.pal.Text3)
 	}
 }
 
@@ -1382,7 +1392,7 @@ func (a *App) eventTokens(c *ui.Context, e core.Event) {
 	if in == 0 && out == 0 {
 		return
 	}
-	ui.Text(c, fmt.Sprintf("%d in · %d out", in, out)).FontSize(10).TextColor(a.pal.Text3)
+	ui.Text(c, fmt.Sprintf("%d in · %d out", in, out)).FontSize(11).TextColor(a.pal.Text3)
 }
 
 // foldedRow is a tool call or a reasoning block: one monospace line, opened by
@@ -1397,8 +1407,8 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 	// The line and its star are siblings, not nested: a star inside the
 	// disclosure row would both disappear from the accessibility tree (the row
 	// carries the button role) and toggle the row while being clicked.
-	ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
-		row := ui.Row(c).Padding(6, 9).Radius(RadiusControl).Gap(7).AlignItems(ui.Center).Grow(1).
+	ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
+		row := ui.Row(c).Padding(6, 9).Radius(RadiusControl).Gap(Space8).AlignItems(ui.Center).Grow(1).
 			Focusable().Role(ui.RoleButton).Label(label).Transition(colourTransition(c))
 		if row.Hovered() {
 			row.Background(a.pal.Hover)
@@ -1412,7 +1422,7 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 				name = "chevron-down"
 			}
 			ui.Icon(c, icon(name)).Size(9, 9).TextColor(a.pal.Text3)
-			ui.Text(c, label).Font("monospace").FontSize(11.5).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
+			ui.Text(c, label).Font("monospace").FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
 		})
 		if row.Clicked() {
 			a.folded[e.ID] = !open
@@ -1439,8 +1449,8 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 			}).
 			Children(func() {
 				ui.Column(c).Radius(RadiusControl).Background(a.pal.Code).Border(1, a.pal.Hairline).Children(func() {
-					ui.Row(c).Padding(5, 10).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, fmt.Sprintf(S("event.lines"), strings.Count(e.Text, "\n")+1)).FontSize(10).TextColor(a.pal.Text3)
+					ui.Row(c).Padding(5, 10).Gap(Space8).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, fmt.Sprintf(S("event.lines"), strings.Count(e.Text, "\n")+1)).FontSize(11).TextColor(a.pal.Text3)
 						ui.Spacer(c)
 						if e.Truncated && a.capsOf(a.selected).Has(core.CapExpand) {
 							if ui.Button(c, S("event.expand")).FontSize(11).Disabled(!a.connected(a.selected)).Clicked() {
@@ -1494,7 +1504,7 @@ func (a *App) expand(e core.Event) {
 // With less motion asked for, it is a still line of text: the information
 // survives, the movement does not.
 func (a *App) writingCue(c *ui.Context) {
-	ui.Row(c).Gap(7).AlignItems(ui.Center).Padding(2, 0).Children(func() {
+	ui.Row(c).Gap(Space8).AlignItems(ui.Center).Padding(2, 0).Children(func() {
 		if !c.Preferences().ReduceMotion {
 			ui.Spinner(c)
 		}
@@ -1569,22 +1579,22 @@ type stateSpec struct {
 // what "looks like a demo" means: a person staring at a window that says
 // "Choose a session" with no hint about where sessions come from.
 func (a *App) statePane(c *ui.Context, spec stateSpec) {
-	ui.Column(c).Grow(1).Center().Gap(10).Padding(24).Children(func() {
+	ui.Column(c).Grow(1).Center().Gap(Space12).Padding(24).Children(func() {
 		if spec.spinner {
 			ui.Spinner(c)
 		} else if spec.mark != "" {
 			ui.Icon(c, icon(spec.mark)).Size(32, 32).TextColor(a.pal.Text3)
 		}
 		if spec.title != "" {
-			ui.Text(c, spec.title).FontSize(14.5).Bold().TextColor(a.pal.Text2).
+			ui.Text(c, spec.title).FontSize(15).Bold().TextColor(a.pal.Text2).
 				MaxWidth(420).TextAlign(ui.Center)
 		}
 		if spec.body != "" {
-			ui.Text(c, spec.body).FontSize(12.5).TextColor(a.pal.Text3).
+			ui.Text(c, spec.body).FontSize(13).TextColor(a.pal.Text3).
 				MaxWidth(420).TextAlign(ui.Center).LineHeight(1.6)
 		}
 		if spec.actions != nil {
-			ui.Row(c).Gap(8).Justify(ui.Center).Children(spec.actions)
+			ui.Row(c).Gap(Space8).Justify(ui.Center).Children(spec.actions)
 		}
 	})
 }
@@ -1630,7 +1640,7 @@ func (a *App) toastLayer(c *ui.Context) {
 	// laid out shorter than its own height and the rest stayed black: the
 	// interface visibly jumped whenever a message appeared.
 	ui.Column(c).Absolute().Left(0).Right(0).Bottom(6).
-		AlignItems(ui.Center).Gap(6).Children(func() {
+		AlignItems(ui.Center).Gap(Space8).Children(func() {
 		for _, t := range ts {
 			col := a.pal.Text2
 			if t.err {

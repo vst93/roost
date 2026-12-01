@@ -39,11 +39,11 @@ func (a *App) composerView(c *ui.Context) {
 	st := a.local.Get(k)
 	asks := a.asksOf(k)
 	_, h := c.Size()
-	ui.Column(c.Key("composer-area")).Hidden(a.readingFocus).Padding(10, 18, 12, 18).Gap(6).Children(func() {
+	ui.Column(c.Key("composer-area")).Hidden(a.readingFocus).Padding(10, 18, 12, 18).Gap(Space8).Children(func() {
 		a.requestJumpView(c, asks)
 		if len(st.Queue) > 0 || len(asks) > 0 {
 			ui.Scroll(c.Key("composer-pending")).MaxHeight(min(float32(240), h*.24)).FillWidth().Children(func() {
-				ui.Column(c).Gap(8).FillWidth().Children(func() {
+				ui.Column(c).Gap(Space8).FillWidth().Children(func() {
 					a.queueStrip(c)
 					for _, ask := range asks {
 						a.askCard(c, ask)
@@ -52,7 +52,7 @@ func (a *App) composerView(c *ui.Context) {
 			})
 		}
 		if !online {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, S("composer.offlineDraft")).FontSize(11).TextColor(a.pal.Text2).Grow(1)
 				if conn, ok := a.client.Conn(k.Source); ok && conn.Adapter != nil {
 					if ui.Button(c, S("source.retry")).Disabled(a.sourceRetrying[k.Source]).Clicked() {
@@ -75,7 +75,7 @@ func (a *App) composerView(c *ui.Context) {
 		unsaved := a.local.Err() != nil || st.Draft != a.composer
 		// One surface: the shell is the only frame, and the editor inside it
 		// paints the same colour so the two never read as nested boxes.
-		ui.Column(c).Padding(8, 10).Gap(6).Radius(RadiusPanel).
+		ui.Column(c).Padding(8, 10).Gap(Space8).Radius(RadiusPanel).
 			Background(a.pal.Elevated).Border(1, a.pal.Hairline).Children(func() {
 			lo, hi, maxHeight := composerHeight(h, a.composerExpanded)
 			if h < 600 && (len(st.Queue) > 0 || len(asks) > 0) {
@@ -120,12 +120,12 @@ func (a *App) composerView(c *ui.Context) {
 			if writable && len(st.Queue) == 0 && hint != S("composer.hint") {
 				ui.Text(c, hint).FontSize(11).TextColor(a.pal.Text2)
 			}
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 				keys := S("composer.newlineKey")
 				if writable {
 					keys = fmt.Sprintf(S("composer.editKeys"), label)
 				}
-				ui.Text(c, keys).FontSize(10.5).TextColor(a.pal.Text3).Grow(1)
+				ui.Text(c, keys).FontSize(11).TextColor(a.pal.Text3).Grow(1)
 				// A saved draft needs no sentence of its own: the status text
 				// only appears when it says something the person must act on.
 				unsavedStatus := ""
@@ -135,7 +135,7 @@ func (a *App) composerView(c *ui.Context) {
 					unsavedStatus = S("composer.unsaved")
 				}
 				if unsavedStatus != "" {
-					ui.Text(c, unsavedStatus).FontSize(10.5).TextColor(a.pal.Blocked)
+					ui.Text(c, unsavedStatus).FontSize(11).TextColor(a.pal.Blocked)
 					if a.local.Err() == nil && ui.Button(c, S("composer.retrySave")).FontSize(11).Clicked() {
 						a.saveDraft()
 					}
@@ -160,14 +160,24 @@ func (a *App) composerView(c *ui.Context) {
 					if stopping {
 						label = S("composer.stopping")
 					}
-					if ui.Button(c, label).Disabled(stopping).Clicked() {
+					// A square drawing, not the word "Stop": the two composer
+					// actions are the window's primary pair, and one of them
+					// being a word beside an icon reads as a mistake. The name
+					// stays the label, so the action is still announced.
+					if b := iconSquare(c, "stop", label, TouchTarget); b.Disabled(stopping).Clicked() {
 						a.stopTurn()
 					}
 				}
 				// A read-only source exposes no send action. An offline connection keeps
 				// the normal action disabled while the person's local editor stays usable.
 				if caps.Has(core.CapSend) || (!online && !a.sourceOf(k.Source).Kind.ReadOnly()) {
-					if ui.PrimaryButton(c, label).Disabled(!writable || strings.TrimSpace(a.composer) == "").Clicked() {
+					// The primary action is the accent-filled square with the
+					// paper plane in it. Built with an empty label and named
+					// explicitly, as every icon button here is: PrimaryButton's
+					// own label is its accessible name and its text.
+					send := ui.PrimaryButton(c, "").Label(label).Size(TouchTarget, TouchTarget)
+					send.Children(func() { ui.Icon(c, icon("send")).Size(16, 16) })
+					if send.Disabled(!writable || strings.TrimSpace(a.composer) == "").Clicked() {
 						a.send()
 					}
 				}

@@ -7,7 +7,7 @@ import "github.com/egoist/mygo/ui"
 // drafts/queues, selection, runtime state or sidebar filters.
 func (a *App) localInventoryFilter(c *ui.Context, query *string, summary string) bool {
 	cleared := false
-	ui.Row(c.Key("local-inventory-filter-summary")).Hidden(*query == "").Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("local-inventory-filter-summary")).Hidden(*query == "").Gap(Space8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, summary).FontSize(11).TextColor(a.pal.Text2).Grow(1)
 		if ui.Button(c, S("localInventory.clear")).Clicked() {
 			*query = ""

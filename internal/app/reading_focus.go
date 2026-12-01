@@ -68,9 +68,9 @@ func (a *App) readingFocusView(c *ui.Context) {
 	}
 	st := a.local.Get(a.selected)
 	asks := len(a.asksOf(a.selected))
-	ui.Column(c.Key("reading-focus-summary")).Padding(8, 18, 12, 18).Gap(5).
+	ui.Column(c.Key("reading-focus-summary")).Padding(8, 18, 12, 18).Gap(Space8).
 		BorderWidth(1, 0, 0, 0).BorderColor(a.pal.Hairline).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, S("readingFocus.title")).FontSize(11).Bold().TextColor(a.pal.Text2).Grow(1)
 			if asks > 0 && ui.Button(c, S("requests.short")).Label(S("requests.title")).FontSize(11).Clicked() {
 				a.openRequests()
@@ -96,6 +96,6 @@ func (a *App) readingFocusView(c *ui.Context) {
 		if len(status) > 0 {
 			ui.Text(c, strings.Join(status, " · ")).FontSize(11).TextColor(a.pal.Text2)
 		}
-		ui.Text(c, S("readingFocus.hint")).FontSize(10.5).TextColor(a.pal.Text3)
+		ui.Text(c, S("readingFocus.hint")).FontSize(11).TextColor(a.pal.Text3)
 	})
 }

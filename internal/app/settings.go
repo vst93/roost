@@ -87,7 +87,7 @@ func (a *App) settingsView(c *ui.Context) {
 			}
 		})
 		a.localStorageBanner(c)
-		ui.Row(c.Key("settings-navigation")).Hidden(!compact).Padding(8, 12).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Row(c.Key("settings-navigation")).Hidden(!compact).Padding(8, 12).Gap(Space12).AlignItems(ui.Center).Children(func() {
 			if ui.Button(c, S("settings.sources")).MinHeight(44).Clicked() {
 				a.settingsSources = !a.settingsSources
 			}
@@ -205,7 +205,7 @@ func (a *App) settingsForm(c *ui.Context) {
 		padding = 16
 	}
 	ui.Scroll(c.Key("settings-content")).Hidden(compact && a.settingsSources).Grow(1).MinHeight(0).FillHeight().Children(func() {
-		ui.Column(c).Padding(24, padding).Gap(22).FillWidth().MaxWidth(fieldWidth + padding*2).Children(func() {
+		ui.Column(c).Padding(24, padding).Gap(Space24).FillWidth().MaxWidth(fieldWidth + padding*2).Children(func() {
 			if a.form.editing != nil {
 				a.sourceFields(c)
 			} else if a.settingsSection == settingsLocal {
@@ -221,7 +221,7 @@ func (a *App) settingsForm(c *ui.Context) {
 // sectionTitle is the heading of one group of settings, with a rule under it so
 // the groups read as groups rather than as one long form.
 func (a *App) sectionTitle(c *ui.Context, title string) {
-	ui.Column(c).Gap(7).Children(func() {
+	ui.Column(c).Gap(Space8).Children(func() {
 		ui.Text(c, title).FontSize(11).Bold().TextColor(a.pal.Text3)
 		ui.Box(c).Height(1).Background(a.pal.Hairline)
 	})
@@ -240,8 +240,8 @@ func (a *App) sourceFields(c *ui.Context) {
 	// rather than as the placeholder, where it disappeared the moment a value
 	// was there.
 	field := func(label string, v *string, placeholder, hint string) {
-		ui.Column(c).Gap(5).Children(func() {
-			ui.Text(c, label).FontSize(11.5).TextColor(a.pal.Text2)
+		ui.Column(c).Gap(Space8).Children(func() {
+			ui.Text(c, label).FontSize(12).TextColor(a.pal.Text2)
 			in := ui.TextInput(c.Key(label), v).Label(label).Placeholder(placeholder).Grow(1)
 			if compact {
 				in.MinHeight(44)
@@ -250,7 +250,7 @@ func (a *App) sourceFields(c *ui.Context) {
 				in.Password()
 			}
 			if hint != "" {
-				ui.Text(c, hint).FontSize(10.5).TextColor(a.pal.Text3)
+				ui.Text(c, hint).FontSize(11).TextColor(a.pal.Text3)
 			}
 		})
 	}
@@ -262,8 +262,8 @@ func (a *App) sourceFields(c *ui.Context) {
 	if managed || a.settingsSection == settingsRemote {
 		ui.Text(c, view.KindLabel(src.Kind)+" · "+string(src.ID)).FontSize(11).TextColor(a.pal.Text2)
 	} else {
-		ui.Column(c).Gap(5).Children(func() {
-			ui.Text(c, S("settings.kind")).FontSize(11.5).TextColor(a.pal.Text2)
+		ui.Column(c).Gap(Space8).Children(func() {
+			ui.Text(c, S("settings.kind")).FontSize(12).TextColor(a.pal.Text2)
 			// Short labels: five long names do not fit a 400-point column, and the
 			// distinction between the two herdr transports is the transport itself,
 			// not the parenthesis around it.
@@ -301,11 +301,11 @@ func (a *App) sourceFields(c *ui.Context) {
 		}
 		a.sectionTitle(c, S("settings.sectionAuth"))
 		field(S("settings.token"), &a.form.token, "", S("settings.tokenHint"))
-		ui.Text(c, S("settings.orAccount")).FontSize(10.5).TextColor(a.pal.Text3).
+		ui.Text(c, S("settings.orAccount")).FontSize(11).TextColor(a.pal.Text3).
 			Padding(0, 0, 2, 0)
 		field(S("settings.user"), &a.form.user, "", "")
-		ui.Column(c).Gap(5).Children(func() {
-			ui.Text(c, S("settings.pass")).FontSize(11.5).TextColor(a.pal.Text2)
+		ui.Column(c).Gap(Space8).Children(func() {
+			ui.Text(c, S("settings.pass")).FontSize(12).TextColor(a.pal.Text2)
 			in := ui.TextInput(c.Key("source-password"), &a.form.pass).Label(S("settings.pass")).Password().Grow(1)
 			if compact {
 				in.MinHeight(44)
@@ -325,7 +325,7 @@ func (a *App) sourceFields(c *ui.Context) {
 
 	// The buttons sit with the fields they act on, left-aligned under them,
 	// rather than pushed to the far right edge of the window.
-	ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Gap(Space8).Wrap().AlignItems(ui.Center).Children(func() {
 		if ui.Button(c, S("settings.test")).MinHeight(settingsControlHeight(c)).Disabled(a.form.testing || !a.settings.Get().Enabled(src.ID)).Clicked() {
 			a.testSource()
 		}
@@ -366,11 +366,11 @@ func (a *App) sourceFields(c *ui.Context) {
 }
 
 func (a *App) confirmDialog(c *ui.Context) {
-	ui.Column(c).Padding(12, 14).Radius(RadiusCard).Gap(10).
+	ui.Column(c).Padding(12, 14).Radius(RadiusCard).Gap(Space12).
 		Background(a.pal.Elevated).Border(1, a.pal.Hairline).Children(func() {
-		ui.Text(c, a.confirm.title).FontSize(12.5).Bold().TextColor(a.pal.Text)
+		ui.Text(c, a.confirm.title).FontSize(13).Bold().TextColor(a.pal.Text)
 		ui.Text(c, a.confirm.body).FontSize(12).TextColor(a.pal.Text2)
-		ui.Row(c).Gap(8).Wrap().Children(func() {
+		ui.Row(c).Gap(Space8).Wrap().Children(func() {
 			if ui.Button(c, S("settings.cancel")).MinHeight(settingsControlHeight(c)).Clicked() {
 				a.confirm = confirmState{}
 			}
@@ -395,7 +395,7 @@ func (a *App) appearanceFields(c *ui.Context) {
 	ui.Box(c).Height(1).Background(a.pal.Hairline)
 	ui.Text(c, S("settings.appearance")).FontSize(14).Bold().TextColor(a.pal.Text)
 
-	ui.Column(c).Gap(4).Children(func() {
+	ui.Column(c).Gap(Space4).Children(func() {
 		ui.Text(c, S("settings.theme")).FontSize(11).Bold().TextColor(a.pal.Text3)
 		idx := 0
 		switch s.Theme {
@@ -410,7 +410,7 @@ func (a *App) appearanceFields(c *ui.Context) {
 		}
 	})
 
-	ui.Column(c).Gap(4).Children(func() {
+	ui.Column(c).Gap(Space4).Children(func() {
 		ui.Text(c, S("settings.language")).FontSize(11).Bold().TextColor(a.pal.Text3)
 		idx := 0
 		if s.Lang == "zh-Hans" {

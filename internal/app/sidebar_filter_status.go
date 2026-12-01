@@ -50,8 +50,8 @@ func (a *App) sidebarFilterSummary(c *ui.Context, short bool) {
 	count := fmt.Sprintf(S("sidebar.filterCount"), status.matched, status.listed)
 	// Keep this one sibling even when inactive. Inserting a status line beside
 	// the filter controls would change their native ancestry/keyboard focus.
-	ui.Column(c.Key("sidebar-filter-summary")).Hidden(!short && !active).Gap(4).Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+	ui.Column(c.Key("sidebar-filter-summary")).Hidden(!short && !active).Gap(Space4).Children(func() {
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			if short {
 				extra := 0
 				if strings.TrimSpace(a.sidebarNav.query) != "" {
@@ -82,7 +82,7 @@ func (a *App) sidebarFilterSummary(c *ui.Context, short bool) {
 				if short {
 					text = fmt.Sprintf("%d / %d", status.matched, status.listed)
 				}
-				e := ui.Text(c, text).Label(count).FontSize(10.5).TextColor(a.pal.Text2)
+				e := ui.Text(c, text).Label(count).FontSize(11).TextColor(a.pal.Text2)
 				if !short {
 					e.Grow(1)
 				}

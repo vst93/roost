@@ -128,7 +128,7 @@ func (a *App) sourceDiagnostics(c *ui.Context, id core.SourceID) {
 		}
 		return
 	}
-	ui.Column(c).Gap(6).Children(func() {
+	ui.Column(c).Gap(Space8).Children(func() {
 		ui.Text(c, S("source.savedConnection")+" · "+string(id)).FontSize(11).TextColor(a.pal.Text3)
 		title, hint := S("conn.connected"), ""
 		col := a.pal.Text2
@@ -174,7 +174,7 @@ func (a *App) sourceDiagnostics(c *ui.Context, id core.SourceID) {
 		}
 		ui.Text(c, fmt.Sprintf(S("source.localState"), drafts, queued, held)).FontSize(11).TextColor(a.pal.Text2)
 		ui.Text(c, S("source.retainedHint")).FontSize(11).TextColor(a.pal.Text3)
-		ui.Text(c, S("source.privacyHint")).FontSize(10.5).TextColor(a.pal.Text3)
+		ui.Text(c, S("source.privacyHint")).FontSize(11).TextColor(a.pal.Text3)
 	})
 }
 

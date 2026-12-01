@@ -171,7 +171,7 @@ func (a *App) bookmarksView(c *ui.Context) {
 	ui.Overlay(c, func() {
 		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Modal().Background(ui.RGBA(0, 0, 0, .55))
 		back.Children(func() {
-			a.overlaySurface(c, ui.Column(c).Width(min(float32(580), w-32)).Height(min(float32(620), h-32)).Padding(16).Gap(10).
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(580), w-32)).Height(min(float32(620), h-32)).Padding(16).Gap(Space12).
 				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("bookmarks.title")).Children(func() {
 				if d.all {
 					a.bookmarkLibraryContents(c, d)
@@ -188,7 +188,7 @@ func (a *App) bookmarksView(c *ui.Context) {
 					items = filtered
 				}
 				current := a.hasSel && a.selected == d.key
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					heading := fmt.Sprintf(S("bookmarks.count"), len(items))
 					if a.localBookmarks().Err() != nil {
 						heading = S("bookmarks.title")
@@ -198,7 +198,7 @@ func (a *App) bookmarksView(c *ui.Context) {
 						a.closeBookmarks()
 					}
 				})
-				ui.Row(c).Gap(8).Wrap().Children(func() {
+				ui.Row(c).Gap(Space8).Wrap().Children(func() {
 					if ui.Button(c, S("bookmarks.all")).Clicked() {
 						d.all = true
 						d.notice = ""
@@ -260,17 +260,17 @@ func (a *App) bookmarksView(c *ui.Context) {
 					Key   core.SessionKey
 					Event string
 				}{d.key, d.event})).Grow(1).FillWidth().Children(func() {
-					ui.Column(c).Gap(8).FillWidth().Children(func() {
+					ui.Column(c).Gap(Space8).FillWidth().Children(func() {
 						if len(items) == 0 && a.sourceOf(d.key.Source).Kind == core.KindHermes {
 							ui.Text(c, S("bookmarks.empty")).FontSize(12).TextColor(a.pal.Text3)
 						}
 						for _, b := range items {
-							ui.Column(c.Key(b.Event)).Padding(8, 0).Gap(6).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+							ui.Column(c.Key(b.Event)).Padding(8, 0).Gap(Space8).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
 								ui.Text(c, fmt.Sprintf(S("bookmarks.message"), b.Event)).FontSize(11).Bold().TextColor(a.pal.Text2)
 								ui.Text(c, b.Excerpt).FontSize(12).TextColor(a.pal.Text).MaxLines(3)
 								if d.remove && d.event == b.Event {
 									ui.Text(c, S("bookmarks.removeHint")).FontSize(11).TextColor(a.pal.Text2)
-									ui.Row(c).Gap(8).Wrap().Children(func() {
+									ui.Row(c).Gap(Space8).Wrap().Children(func() {
 										if ui.Button(c, S("settings.cancel")).Clicked() {
 											d.remove = false
 										}
@@ -280,7 +280,7 @@ func (a *App) bookmarksView(c *ui.Context) {
 									})
 									return
 								}
-								ui.Row(c).Gap(8).Wrap().Children(func() {
+								ui.Row(c).Gap(Space8).Wrap().Children(func() {
 									if ui.Button(c, S("bookmarks.go")).Label(fmt.Sprintf(S("bookmarks.goLabel"), b.Event)).Disabled(!current || a.loading).Clicked() {
 										a.goBookmark(d, b.Event)
 									}

@@ -71,8 +71,8 @@ func (a *App) localTitleView(c *ui.Context) {
 	ui.Overlay(c, func() {
 		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Modal().Background(ui.RGBA(0, 0, 0, .55))
 		back.Children(func() {
-			a.overlaySurface(c, ui.Column(c).Width(min(float32(560), w-32)).MaxHeight(h-32).Padding(16).Gap(10).Radius(RadiusPanel)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("localTitle.title")).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(560), w-32)).MaxHeight(h-32).Padding(16).Gap(Space12).Radius(RadiusPanel)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("localTitle.title")).Children(func() {
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("localTitle.title")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
 					if ui.Button(c, S("settings.cancel")).Clicked() {
 						a.closeLocalTitle()
@@ -82,18 +82,18 @@ func (a *App) localTitleView(c *ui.Context) {
 				if s, ok := a.client.Session(p.key); ok {
 					ui.Text(c, fmt.Sprintf(S("localTitle.runtime"), view.Title(s))).FontSize(12).TextColor(a.pal.Text2).MaxLines(2)
 				}
-				ui.Text(c, S("localTitle.hint")).FontSize(11.5).TextColor(a.pal.Text3)
+				ui.Text(c, S("localTitle.hint")).FontSize(12).TextColor(a.pal.Text3)
 				ui.TextInput(c.Key(struct {
 					Name   string
 					Target core.SessionKey
 				}{"local-title", p.key}), &p.text).Label(S("localTitle.field")).Placeholder(S("localTitle.field")).AutoFocus().FillWidth()
 				if p.notice != "" {
-					ui.Text(c, S(p.notice)).FontSize(11.5).TextColor(a.pal.Blocked)
+					ui.Text(c, S(p.notice)).FontSize(12).TextColor(a.pal.Blocked)
 				}
 				if a.local.Err() != nil {
-					ui.Text(c, S("localTitle.unreadable")).FontSize(11.5).TextColor(a.pal.Blocked)
+					ui.Text(c, S("localTitle.unreadable")).FontSize(12).TextColor(a.pal.Blocked)
 				}
-				ui.Row(c).Gap(8).Wrap().Children(func() {
+				ui.Row(c).Gap(Space8).Wrap().Children(func() {
 					if ui.Button(c, S("localTitle.reset")).Disabled(a.local.Err() != nil).Clicked() {
 						p.text = ""
 						p.notice = ""

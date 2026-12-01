@@ -138,14 +138,14 @@ func (a *App) queuesView(c *ui.Context) {
 	ui.Overlay(c, func() {
 		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Modal().Background(ui.RGBA(0, 0, 0, .55))
 		back.Children(func() {
-			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(16).Gap(10).
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(16).Gap(Space12).
 				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("queues.title")).Children(func() {
 				all := a.localQueues("")
 				count := 0
 				for _, q := range all {
 					count += len(q.state.Queue)
 				}
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					title := fmt.Sprintf(S("queues.count"), len(all), count)
 					if a.local.Err() != nil {
 						title = S("queues.title")
@@ -181,7 +181,7 @@ func (a *App) queuesView(c *ui.Context) {
 					ui.Text(c, S(p.notice)).FontSize(11).TextColor(color)
 				}
 				ui.Scroll(c.Key("local-queues")).Grow(1).FillWidth().Children(func() {
-					ui.Column(c).Gap(12).FillWidth().Children(func() {
+					ui.Column(c).Gap(Space12).FillWidth().Children(func() {
 						if len(items) == 0 {
 							empty := S("queues.empty")
 							if len(all) == 0 {
@@ -190,14 +190,14 @@ func (a *App) queuesView(c *ui.Context) {
 							ui.Text(c, empty).FontSize(12).TextColor(a.pal.Text3)
 						}
 						for _, q := range items {
-							ui.Column(c.Key(q.key)).Gap(6).Padding(6, 0, 10, 0).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+							ui.Column(c.Key(q.key)).Gap(Space8).Padding(6, 0, 10, 0).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
 								ui.Text(c, q.title).FontSize(13).Bold().TextColor(a.pal.Text).MaxLines(1)
 								ui.Text(c, string(q.key.Source)+" / "+q.key.ID+" · "+a.sourceName(q.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
 								ui.Text(c, a.queueReason(q.key, q.state)).FontSize(11).TextColor(a.pal.Text2)
 								if !q.listed {
 									ui.Text(c, S("queues.unlisted")).FontSize(11).TextColor(a.pal.Text3)
 								}
-								ui.Row(c).Gap(8).Wrap().Children(func() {
+								ui.Row(c).Gap(Space8).Wrap().Children(func() {
 									if ui.Button(c, S("drafts.open")).Label(fmt.Sprintf(S("queues.openLabel"), localSessionLabel(q.key))).Disabled(!q.listed).Clicked() {
 										a.openQueueConversation(p, q.key)
 									}
@@ -206,7 +206,7 @@ func (a *App) queuesView(c *ui.Context) {
 									}
 								})
 								for i, text := range q.state.Queue {
-									ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
+									ui.Row(c).Gap(Space8).AlignItems(ui.Start).Children(func() {
 										ui.Text(c, fmt.Sprint(i+1)).FontSize(11).TextColor(a.pal.Text3)
 										ui.Text(c, oneLine(text, 180)).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(2)
 										if ui.Button(c, S("queue.view")).Label(fmt.Sprintf(S("queues.viewLabel"), localSessionLabel(q.key), i+1)).Clicked() {
