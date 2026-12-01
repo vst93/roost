@@ -30,8 +30,31 @@ func (a *App) HandleURL(raw string) bool {
 	if err != nil || u.Scheme != scheme {
 		return false
 	}
-	path := strings.Trim(u.Host+u.Path, "/")
-	parts := strings.Split(path, "/")
+	// roost://settings puts the verb in the host; roost://session/src/id puts it in
+	// the path. Both are read, with the host first so the two forms agree.
+	//
+	// Segments are split *before* decoding: u.Path has already been decoded, so a
+	// source or session id containing "/" (which SessionURL escapes as %2F) would
+	// be ill split — "a%2Fb" became two parts and the link opened source "a" with
+	// session "b/x/y".
+	segments := strings.Split(strings.Trim(u.EscapedPath(), "/"), "/")
+	parts := make([]string, 0, len(segments)+1)
+	if host := u.Hostname(); host != "" {
+		parts = append(parts, host) // the host is not escaped in a URL, so it is used as is
+	}
+	for _, seg := range segments {
+		if seg == "" {
+			continue
+		}
+		decoded, derr := url.PathUnescape(seg)
+		if derr != nil {
+			return false
+		}
+		parts = append(parts, decoded)
+	}
+	if len(parts) == 0 {
+		return false
+	}
 	switch parts[0] {
 	case "", "open":
 		a.restoreWindow()
@@ -44,7 +67,10 @@ func (a *App) HandleURL(raw string) bool {
 		return true
 
 	case "search":
-		if a.blockQueueEditNavigation() { a.restoreWindow(); return true }
+		if a.blockQueueEditNavigation() {
+			a.restoreWindow()
+			return true
+		}
 		q := u.Query().Get("q")
 		a.restoreWindow()
 		a.openPalette()
@@ -55,17 +81,14 @@ func (a *App) HandleURL(raw string) bool {
 		return true
 
 	case "session":
-		if len(parts) < 3 {
+		// Exactly three segments: "session", the source and the id. An id that
+		// contains "/" arrives as one segment because SessionURL escapes it, so a
+		// link with more segments is a different (unknown) link, not a session
+		// whose id happens to contain slashes.
+		if len(parts) != 3 {
 			return false
 		}
-		src, err := url.PathUnescape(parts[1])
-		if err != nil {
-			return false
-		}
-		id, err := url.PathUnescape(strings.Join(parts[2:], "/"))
-		if err != nil {
-			return false
-		}
+		src, id := parts[1], parts[2]
 		a.restoreWindow()
 		a.open(core.SessionKey{Source: core.SourceID(src), ID: id})
 		return true

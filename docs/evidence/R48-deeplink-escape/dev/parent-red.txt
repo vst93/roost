@@ -1,0 +1,5 @@
+# 父提交 feabb9c 上运行同一份测试
+--- FAIL: TestDeepLinksSurviveEscapedSeparators (0.01s)
+    r48_deeplink_test.go:43: roost://session/a%2Fb/x%2Fy opened {Source:a ID:b/x/y}, want {Source:a/b ID:x/y}
+    r48_deeplink_test.go:43: roost://session/pct%2525/hash%23tag opened {Source:pct% ID:hash#tag}, want {Source:pct%25 ID:hash#tag}
+--- FAIL: TestALinkNeverOpensSomeOtherSession (0.01s)

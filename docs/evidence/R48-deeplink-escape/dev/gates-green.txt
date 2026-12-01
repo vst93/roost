@@ -1,0 +1,5 @@
+--- PASS: TestDeepLinksSurviveEscapedSeparators (0.01s)
+--- PASS: TestALinkNeverOpensSomeOtherSession (0.01s)
+--- PASS: TestBothLinkFormsStillWork (0.01s)
+--- PASS: TestASessionLinkOpensThroughTheSameGuardAsAClick (0.19s)
+ok  	github.com/vst93/roost/internal/app	0.216s
