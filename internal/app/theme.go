@@ -12,77 +12,186 @@ import (
 )
 
 // Palette is roost's own colors, kept apart from the toolkit's theme so the
-// design tokens are readable in one place: near-black greys, one hairline,
-// and status colors that only ever mean one thing.
+// design tokens are readable in one place.
+//
+// The scale is macOS Vibrancy: exactly three depths of grey, layered by
+// lightness rather than by borders — Bg deepest (window and sidebar), Panel
+// mid (content and list rows), Elevated the lightest (toolbar, composer,
+// floating panels). There are no gradients and no glassy highlight blobs; the
+// sense of depth comes from those three steps and a single translucent
+// material behind the sidebar and overlays.
 type Palette struct {
+	// Bg, Panel and Elevated are the three depths. Nothing in the window is
+	// darker than Bg or lighter than Elevated except text.
 	Bg       ui.Color
 	Panel    ui.Color
 	Elevated ui.Color
+	// Hover and Selected are the row states: white at 8% and system blue at
+	// 18%, composited onto the surface they sit on so they read as one opaque
+	// value (the toolkit's theme wants opaque source colours).
 	Hover    ui.Color
 	Selected ui.Color
+	// Hairline is the only border: 1px, never thicker, never a shadow.
 	Hairline ui.Color
-	Text     ui.Color
-	Text2    ui.Color
-	Text3    ui.Color
-	Accent   ui.Color
-	OnAccent ui.Color
-	Working  ui.Color
-	Blocked  ui.Color
-	Done     ui.Color
-	Unknown  ui.Color
-	Bubble   ui.Color
-	Code     ui.Color
-	Danger   ui.Color
+	// Glass is the translucent material behind the sidebar and overlays, at
+	// 80% opacity. It is drawn only where the platform reports a vibrancy
+	// material (see App.glass); everywhere else the surfaces stay opaque.
+	Glass ui.Color
+	// Stroke is the 1px white line that separates translucent layers.
+	Stroke ui.Color
+
+	Text  ui.Color
+	Text2 ui.Color
+	Text3 ui.Color
+
+	// Accent is the macOS system blue, used for selection, links and the one
+	// primary action. AccentFill is the same colour deep enough that white
+	// label text on it clears 4.5:1; OnAccent is that label's colour.
+	Accent     ui.Color
+	AccentFill ui.Color
+	AccentText ui.Color
+	OnAccent   ui.Color
+	// AccentTint is the 18% blue a selected row carries.
+	AccentTint ui.Color
+
+	Working ui.Color
+	Blocked ui.Color
+	Done    ui.Color
+	Unknown ui.Color
+
+	Bubble ui.Color
+	Code   ui.Color
+	Danger ui.Color
 }
 
-// Dark is the default palette: the Codex-like near-black scale.
+// Dark is the default palette: three depths of macOS greys, one system blue,
+// and status colours that clear 4.5:1 on every surface they are written on —
+// including the 18% blue selected row, which is the darkest of them.
 func Dark() Palette {
 	return Palette{
-		Bg:       ui.Hex("#0B0B0C"),
-		Panel:    ui.Hex("#111113"),
-		Elevated: ui.Hex("#17171A"),
-		Hover:    ui.Hex("#1C1C20"),
-		Selected: ui.Hex("#232327"),
-		Hairline: ui.Hex("#26262B"),
-		Text:     ui.Hex("#EDEDEF"),
-		Text2:    ui.Hex("#A0A0A8"),
-		Text3:    ui.Hex("#8C8C94"),
-		Accent:   ui.Hex("#EDEDEF"),
-		OnAccent: ui.Hex("#0B0B0C"),
-		Working:  ui.Hex("#D9A441"),
-		Blocked:  ui.Hex("#E06C75"),
-		Done:     ui.Hex("#6BAF7B"),
-		Unknown:  ui.Hex("#6C6C74"),
-		Bubble:   ui.Hex("#1D1D21"),
-		Code:     ui.Hex("#141417"),
-		Danger:   ui.Hex("#E06C75"),
+		Bg:       ui.Hex("#1c1c1e"),
+		Panel:    ui.Hex("#2c2c2e"),
+		Elevated: ui.Hex("#3a3a3c"),
+
+		Hover:    ui.Hex("#3d3d3f"), // white 8% over Panel
+		Selected: ui.Hex("#263c54"), // system blue 18% over Panel
+		Hairline: ui.Hex("#45454a"), // white 12% over Panel
+		Glass:    ui.RGBA(28, 28, 30, 0.80),
+		Stroke:   ui.RGBA(255, 255, 255, 0.10),
+
+		Text:  ui.Hex("#f2f2f4"),
+		Text2: ui.Hex("#c4c4c6"),
+		Text3: ui.Hex("#a8a8ae"),
+
+		// The system blue is #0a84ff, but as a 1px mark on the hovered row it
+		// lands at 2.97:1 — one thousandth under the non-text floor. One step
+		// brighter keeps the colour recognisably the system's and clears 3:1
+		// on every surface (3.35:1 at worst).
+		Accent:     ui.Hex("#1f90ff"),
+		AccentFill: ui.Hex("#0072e5"), // white label: 4.63:1
+		AccentText: ui.Hex("#78baff"), // blue as text: 5.30:1
+		OnAccent:   ui.Hex("#ffffff"),
+		AccentTint: ui.Hex("#263c54"),
+
+		Working: ui.Hex("#ff9f0a"),
+		Blocked: ui.Hex("#ff8a80"),
+		Done:    ui.Hex("#30d158"),
+		Unknown: ui.Hex("#8a8a93"), // dot only: 3.17:1
+
+		Bubble: ui.Hex("#2a2a2d"),
+		Code:   ui.Hex("#242427"),
+		Danger: ui.Hex("#ff8a80"),
 	}
 }
 
-// Light is the same scale inverted, with the status colors darkened until each
-// clears 4.5:1 against the surface it is written on.
+// Light is the same tokens with values for a white window. Status colours are
+// darker until each clears 4.5:1 against the lightest surface it is written on.
 func Light() Palette {
 	return Palette{
-		Bg:       ui.Hex("#FFFFFF"),
-		Panel:    ui.Hex("#FAFAFA"),
-		Elevated: ui.Hex("#F2F2F2"),
-		Hover:    ui.Hex("#EFEFEF"),
-		Selected: ui.Hex("#E8E8E8"),
-		Hairline: ui.Hex("#E6E6E6"),
-		Text:     ui.Hex("#111111"),
-		Text2:    ui.Hex("#5C5C63"),
-		Text3:    ui.Hex("#66666E"),
-		Accent:   ui.Hex("#111111"),
-		OnAccent: ui.Hex("#FFFFFF"),
-		Working:  ui.Hex("#8F5C00"),
-		Blocked:  ui.Hex("#B22C1F"),
-		Done:     ui.Hex("#276B43"),
-		Unknown:  ui.Hex("#84848B"),
-		Bubble:   ui.Hex("#F4F4F5"),
-		Code:     ui.Hex("#F6F6F7"),
-		Danger:   ui.Hex("#B22C1F"),
+		Bg:       ui.Hex("#ffffff"),
+		Panel:    ui.Hex("#f5f5f7"),
+		Elevated: ui.Hex("#ebebef"),
+
+		Hover:    ui.Hex("#e6e6e8"), // black 6% over Panel
+		Selected: ui.Hex("#c3d8f2"), // system blue 18% over Elevated
+		Hairline: ui.Hex("#d8d8dd"),
+		Glass:    ui.RGBA(245, 245, 247, 0.80),
+		Stroke:   ui.RGBA(0, 0, 0, 0.08),
+
+		Text:  ui.Hex("#111114"),
+		Text2: ui.Hex("#4f4f56"),
+		Text3: ui.Hex("#57575f"),
+
+		Accent:     ui.Hex("#0058b0"),
+		AccentFill: ui.Hex("#0058b0"), // white label: 6.95:1
+		AccentText: ui.Hex("#0058b0"),
+		OnAccent:   ui.Hex("#ffffff"),
+		AccentTint: ui.Hex("#c3d8f2"),
+
+		Working: ui.Hex("#6f4700"),
+		Blocked: ui.Hex("#a8180f"),
+		Done:    ui.Hex("#1f6035"),
+		Unknown: ui.Hex("#565660"),
+
+		Bubble: ui.Hex("#f0f0f3"),
+		Code:   ui.Hex("#f6f6f8"),
+		Danger: ui.Hex("#a8180f"),
 	}
 }
+
+// The layout's fixed numbers, in DIPs. They are tokens, not constants scattered
+// through the view: a row that is 44 tall everywhere is what makes a list read
+// as a desktop list rather than as a web page.
+const (
+	// RadiusPanel is the largest radius: composer, sheets, floating panels.
+	RadiusPanel float32 = 14
+	// RadiusCard is for cards and code blocks.
+	RadiusCard float32 = 10
+	// RadiusControl is for buttons, inputs and rows.
+	RadiusControl float32 = 6
+	// RadiusPill is the capsule radius: badges, chips, segmented controls.
+	RadiusPill float32 = 999
+
+	// SidebarWidth is the fixed sidebar column.
+	SidebarWidth float32 = 240
+	// ToolbarHeight is the window toolbar's height.
+	ToolbarHeight float32 = 52
+	// RowHeight is one list row's height.
+	RowHeight float32 = 44
+	// TouchTarget is the smallest tappable control on a phone.
+	TouchTarget float32 = 44
+
+	// Space4 … Space32 are the spacing scale. Every gap is one of these.
+	Space4  float32 = 4
+	Space8  float32 = 8
+	Space12 float32 = 12
+	Space16 float32 = 16
+	Space24 float32 = 24
+	Space32 float32 = 32
+)
+
+// The type scale, in DIPs.
+const (
+	FontDisplay float32 = 40
+	FontHeading float32 = 32
+	FontSubhead float32 = 17
+	FontBody    float32 = 15
+	FontBodySm  float32 = 13
+	FontLabel   float32 = 11
+	FontCode    float32 = 13
+)
+
+// SerifDisplay is the family for window titles and large headings: the one
+// humanist note in an otherwise system-grey window. It falls back to the
+// platform's serif where Georgia is not installed.
+const SerifDisplay = "Georgia, 'New York', 'Times New Roman', serif"
+
+// SansUI is the body and control family. An empty string is the toolkit's
+// system font, which is the right answer on every platform.
+const SansUI = ""
+
+// MonoCode is the family for code, paths and identifiers.
+const MonoCode = "monospace"
 
 // Theme builds the toolkit theme from a palette, so the widgets roost does not
 // draw itself (fields, scroll bars, focus rings) use the same colors.
@@ -100,23 +209,23 @@ func (p Palette) Theme(dark bool) *ui.Theme {
 	t.Border = p.Hairline
 	t.Text = p.Text
 	t.TextMuted = p.Text3
-	t.Accent = p.Text
-	t.AccentHover = p.Text2
-	t.AccentPressed = p.Text2
-	t.AccentText = p.Bg
+	t.Accent = p.AccentFill
+	t.AccentHover = p.Accent
+	t.AccentPressed = p.AccentFill
+	t.AccentText = p.OnAccent
 	t.InactiveAccent = p.Text3
 	t.Danger = p.Danger
 	t.Warning = p.Working
 	t.Success = p.Done
 	t.Selection = p.Selected
-	t.Focus = p.Text2
+	t.Focus = p.Accent
 	t.Inverse = p.Text
 	t.InverseText = p.Bg
 	t.Scrollbar = p.Text3
 	t.ScrollbarWidth = 8
-	t.Radius = 8
-	t.Spacing = 4
-	t.FontSize = 13.5
+	t.Radius = RadiusControl
+	t.Spacing = Space4
+	t.FontSize = FontBodySm
 	return &t
 }
 
@@ -136,21 +245,20 @@ func (p Palette) DotColor(role int) ui.Color {
 }
 
 // markdownTheme keeps the rendered Markdown on the same scale as the rest of
-// the window: 14.5 body text, a code block that is a shade darker than the
-// transcript rather than a light box in a dark window, and headings that do
-// not shout.
+// the window: body text that matches the transcript, a code block a step below
+// the surface it sits on, and headings that do not shout.
 func (a *App) markdownTheme() *markdown.Theme {
 	p := a.pal
 	return &markdown.Theme{
-		FontSize:         14.5,
-		LineHeight:       1.62,
+		FontSize:         FontBody,
+		LineHeight:       1.6,
 		CodeLineHeight:   1.5,
 		Text:             p.Text,
 		Muted:            p.Text3,
-		Link:             p.Text,
+		Link:             p.AccentText,
 		Strong:           p.Text,
 		Code:             p.Text,
-		CodeFont:         "monospace",
+		CodeFont:         MonoCode,
 		CodeSize:         0.9,
 		CodeBlockPadding: 0.85,
 		BlockSpacing:     0.85,
@@ -167,7 +275,7 @@ func (a *App) markdownTheme() *markdown.Theme {
 		CodeBackground:      p.Code,
 		CodeBlockBackground: p.Code,
 		CodeBlockBorder:     p.Hairline,
-		CodeBlockRadius:     10,
+		CodeBlockRadius:     RadiusCard,
 		Rule:                p.Hairline,
 		TableBorder:         p.Hairline,
 		TableHeader:         p.Elevated,

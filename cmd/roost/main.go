@@ -111,7 +111,16 @@ func main() {
 			// The view draws its own title bar under the window buttons, so
 			// the sidebar runs to the top of the window as it does in Codex.
 			TitleBarStyle: mygo.TitleBarHidden,
-			Content:       ui.View(application.View),
+			// The sidebar is a sheet of frosted glass over the desktop, and
+			// the content beside it is opaque: that is the layering the whole
+			// interface is built on. The window is transparent so the
+			// material shows where the view draws nothing, and the view asks
+			// Context.Vibrancy() before leaving the sidebar bare — Linux and
+			// Windows before 11 22H2 have no material, and there the sidebar
+			// paints its own surface instead.
+			Transparent: true,
+			Vibrancy:    mygo.VibrancySidebar,
+			Content:     ui.View(application.View),
 		})
 		application.SetWindow(win)
 		mygo.App.SetMenu(application.Menu())

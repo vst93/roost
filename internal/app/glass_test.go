@@ -1,0 +1,159 @@
+package app
+
+import (
+	"image"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// The window's material is the one place where a rendering decision is made by
+// the platform rather than by the palette, and getting it wrong is not subtle:
+// the sidebar either floats on the frosted desktop or paints the panel grey,
+// and the content half must never go translucent.
+//
+// These tests count opaque pixels over whole regions rather than sampling one
+// point. A point lands in the middle of a glyph as often as in a background —
+// an early version of this test read a letter's antialiasing and reported the
+// sidebar as opaque when the glass was working perfectly.
+
+// sidebarRegion and contentRegion are the areas each half of the desktop layout
+// owns, clear of the 1px divider and of the header.
+var (
+	sidebarRegion = image.Rect(0, 0, 238, 820)
+	contentRegion = image.Rect(300, 0, 1200, 820)
+)
+
+// opaqueShare is the fraction of pixels in r that are fully opaque.
+func opaqueShare(img *image.RGBA, r image.Rectangle) float64 {
+	total, opaque := 0, 0
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			total++
+			if img.RGBAAt(x, y).A == 255 {
+				opaque++
+			}
+		}
+	}
+	if total == 0 {
+		return 0
+	}
+	return float64(opaque) / float64(total)
+}
+
+// frameWith renders the window with the material on or off and returns its
+// pixels.
+func frameWith(t *testing.T, a *App, shows bool, w, h int) *image.RGBA {
+	t.Helper()
+	tt := ui.NewTester(a.View, w, h)
+	tt.SetVibrancy(shows)
+	tt.Frame()
+	return tt.Image()
+}
+
+// With no material — Linux, Windows before 11 22H2, and every tester default —
+// both halves are painted, so the window is fully opaque.
+func TestNoVibrancyPaintsBothHalves(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+
+	img := frameWith(t, a, false, 1240, 820)
+	if got := opaqueShare(img, sidebarRegion); got != 1 {
+		t.Errorf("sidebar opaque share %.3f, want 1 without a material (every pixel painted)", got)
+	}
+	if got := opaqueShare(img, contentRegion); got != 1 {
+		t.Errorf("content opaque share %.3f, want 1 without a material", got)
+	}
+}
+
+// With a material the sidebar draws nothing at rest: it is a hole the frosted
+// desktop shows through. Text, rows in a state and controls are still painted,
+// so the share is small but not zero — which is exactly what a working
+// transparent sidebar looks like.
+func TestVibrancyLetsTheSidebarFloatAndKeepsContentOpaque(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+
+	img := frameWith(t, a, true, 1240, 820)
+	share := opaqueShare(img, sidebarRegion)
+	if share >= 0.9 {
+		t.Errorf("sidebar opaque share %.3f, want well under 1 over the material: something is painting the panel grey", share)
+	}
+	if share < 0.01 {
+		t.Errorf("sidebar opaque share %.3f, want the rows and controls still drawn", share)
+	}
+	if got := opaqueShare(img, contentRegion); got != 1 {
+		t.Errorf("content opaque share %.3f, want 1 over the material: the transcript must stay opaque", got)
+	}
+}
+
+// The material must not change what the content half looks like. The sidebar
+// floats; the transcript does not.
+func TestMaterialDoesNotChangeTheContentHalf(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+
+	off := frameWith(t, a, false, 1240, 820)
+	on := frameWith(t, a, true, 1240, 820)
+	for _, p := range []image.Point{{500, 300}, {900, 400}, {1100, 600}} {
+		if off.RGBAAt(p.X, p.Y) != on.RGBAAt(p.X, p.Y) {
+			t.Errorf("content pixel %v: without material %v, with material %v; the transcript belongs to the opaque half",
+				p, off.RGBAAt(p.X, p.Y), on.RGBAAt(p.X, p.Y))
+		}
+	}
+}
+
+// The narrow layout shows one pane at a time, and a full-screen list on the
+// material would put the desktop behind rows of session titles: it stays opaque
+// either way.
+func TestNarrowLayoutIsOpaqueWithAMaterial(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	a.hasSel = false
+
+	for _, shows := range []bool{false, true} {
+		img := frameWith(t, a, shows, 640, 820)
+		if got := opaqueShare(img, image.Rect(0, 0, 640, 820)); got != 1 {
+			t.Errorf("vibrancy=%v: narrow layout opaque share %.3f, want 1", shows, got)
+		}
+	}
+}
+
+// A selected row paints its own surface over the material: the material is the
+// backdrop, not a reason to lose the one row the person is reading.
+func TestSelectedRowPaintsOverTheMaterial(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+
+	g := a.groups()
+	a.open(g[0].Rows[0].Session.Key())
+	waitLoad(t, a)
+
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.SetVibrancy(true)
+	tt.Frame()
+
+	s, ok := a.session()
+	if !ok {
+		t.Fatal("no session open")
+	}
+	// The accessible label carries the session's identity precisely so the row
+	// can be located without guessing at coordinates.
+	label := a.sessionTitle(s) + " · " + a.sourceName(s.Source) + " · " + string(s.Source) + " / " + s.ID
+	row, found := tt.Access(label)
+	if !found {
+		t.Fatalf("selected row %q not found", label)
+	}
+	if row.Bounds.W <= 0 || row.Bounds.H <= 0 {
+		t.Fatalf("selected row rect %+v, want a positive size", row.Bounds)
+	}
+	// Inside the row, the selection tint is a surface and must be opaque.
+	r := image.Rect(int(row.Bounds.X+4), int(row.Bounds.Y+4),
+		int(row.Bounds.X+row.Bounds.W-4), int(row.Bounds.Y+row.Bounds.H-4))
+	if r.Empty() {
+		t.Fatalf("selected row %+v too small to sample", row.Bounds)
+	}
+	if got := opaqueShare(tt.Image(), r); got < 0.95 {
+		t.Errorf("selected row opaque share %.3f, want >= 0.95: the selection is a surface, not a hint", got)
+	}
+}

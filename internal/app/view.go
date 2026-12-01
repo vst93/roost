@@ -26,7 +26,18 @@ func (a *App) View(c *ui.Context) {
 	defer a.expireRequestReveal(a.requestReveal)
 	c.SetTheme(a.theme)
 	a.shortcuts(c)
-	c.Root().Background(a.pal.Bg)
+	// Where the window shows a material (macOS, Windows 11 22H2), the root
+	// draws nothing and the sidebar floats on the frosted desktop. Everywhere
+	// else — Linux, older Windows, a develop build with no material — the
+	// root paints the deepest grey so the window is never see-through. This
+	// is the one switch the whole glass layering depends on, so it is asked
+	// once here and passed down rather than re-queried per pane.
+	glass := a.glass(c)
+	if glass {
+		c.Root().Background(ui.Transparent)
+	} else {
+		c.Root().Background(a.pal.Bg)
+	}
 
 	if a.screen == ScreenSettings {
 		a.settingsView(c)
@@ -41,9 +52,9 @@ func (a *App) View(c *ui.Context) {
 	// being built rather than from the window object: that is what lets the
 	// same view be tested at several sizes without a window at all.
 	if wide(c) {
-		a.splitView(c)
+		a.splitView(c, glass)
 	} else {
-		a.narrowView(c)
+		a.narrowView(c, glass)
 	}
 	a.paletteView(c)
 	a.newChatView(c)
@@ -58,6 +69,12 @@ func (a *App) View(c *ui.Context) {
 	a.shortcutHelpView(c)
 }
 
+// glass reports whether the window shows a material behind the view, which is
+// where the sidebar and the overlays are drawn as frosted panes instead of
+// opaque surfaces. It is one named question because three things depend on the
+// same answer: the root's background, the sidebar's, and every overlay's.
+func (a *App) glass(c *ui.Context) bool { return c.Vibrancy() }
+
 // narrowWidth is where the sidebar stops fitting beside the transcript.
 const narrowWidth = 880
 
@@ -68,12 +85,23 @@ func wide(c *ui.Context) bool {
 }
 
 // splitView is the desktop layout: sidebar, transcript, composer.
-func (a *App) splitView(c *ui.Context) {
+func (a *App) splitView(c *ui.Context, glass bool) {
 	bar := c.TitleBar()
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		a.sidebar(c, bar)
-		ui.Box(c).Width(1).Background(a.pal.Hairline).FillHeight()
-		ui.Column(c).Grow(1).FillHeight().Children(func() {
+		a.sidebar(c, bar, glass)
+		// One 1px line, never a shadow and never thicker. Over the material it
+		// is the translucent white stroke; over opaque surfaces it is the
+		// hairline grey.
+		divider := a.pal.Hairline
+		if glass {
+			divider = a.pal.Stroke
+		}
+		ui.Box(c).Width(1).Background(divider).FillHeight()
+		// The content half is always opaque. Only the sidebar floats on the
+		// material; letting the transcript go transparent would put the
+		// desktop behind the text, and no sentence is readable over a
+		// wallpaper. The material is a sidebar's, not the window's.
+		ui.Column(c).Grow(1).FillHeight().Background(a.pal.Bg).Children(func() {
 			a.header(c, bar)
 			a.localStorageBanner(c)
 			a.chatArea(c)
@@ -86,12 +114,16 @@ func (a *App) splitView(c *ui.Context) {
 //
 // MyGo v0.10 lays the root out inside the system safe area (including the
 // keyboard). Applying those insets again would waste the phone's usable area.
-func (a *App) narrowView(c *ui.Context) {
+func (a *App) narrowView(c *ui.Context, glass bool) {
 	bar := c.TitleBar()
 	ui.Column(c).Fill().Children(func() {
-		ui.Column(c).Grow(1).Children(func() {
+		// One pane at a time, and the pane is opaque: the sidebar's material
+		// belongs to the desktop layout, where there is a sidebar beside
+		// content. A full-screen list drawn on the material would put the
+		// desktop behind a list of sessions.
+		ui.Column(c).Grow(1).Background(a.pal.Bg).Children(func() {
 			if !a.hasSel {
-				a.sidebar(c, bar)
+				a.sidebar(c, bar, false)
 				return
 			}
 			a.header(c, bar)
@@ -175,14 +207,23 @@ func (a *App) chatArea(c *ui.Context) {
 }
 
 // sidebar draws the three sections and the footer.
-func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
+//
+// With a material behind the window the sidebar paints no background at all:
+// the frosted desktop shows through it, which is the whole point of the
+// material. Its right edge keeps a single 1px stroke so the two halves of the
+// window still read as two, and the sidebar itself is never wrapped in a border
+// or a shadow.
+func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 	pane := ui.Column(c).FillHeight()
 	if wide(c) {
 		pane.Width(a.sidebarWidth)
 	} else {
 		pane.FillWidth()
 	}
-	pane.Background(a.pal.Panel).
+	if !glass {
+		pane.Background(a.pal.Panel)
+	}
+	pane.
 		Padding(0, 0, 0, 0).
 		Children(func() {
 			// The traffic lights sit over the sidebar's top on macOS, so its
@@ -234,7 +275,7 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 			ui.List(c.Key("session-sidebar"), &a.sidebarList, len(items)).Grow(1).Rows(func(r ui.ListRow) {
 				// One row per section header, then its sessions, so a single
 				// virtual list holds the whole sidebar.
-				a.sidebarRow(c, r, items)
+				a.sidebarRow(c, r, items, glass)
 			}).Children(func() {
 				// A list with no rows shows this instead, which is the first
 				// thing a new install sees: it has to say what roost is for and
@@ -286,7 +327,7 @@ func (a *App) sidebarItems() []sidebarItem {
 	return out
 }
 
-func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem) {
+func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, glass bool) {
 	if r.Index >= len(items) {
 		return
 	}
@@ -316,14 +357,23 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem) {
 		}
 		return
 	}
-	a.sessionRow(c, r, it.row)
+	a.sessionRow(c, r, it.row, glass)
 }
 
 // sessionRow is one session: title, metadata, status dot, and the local hints.
-func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
+//
+// A row's own surface is the *only* thing that can hide the material: with the
+// sidebar transparent, a row painted in the panel grey would cover the glass
+// it sits on and the whole sidebar would look opaque again. So with a material
+// a resting row draws nothing, and only hover and selection — which are states,
+// not decoration — paint a surface.
+func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) {
 	s := row.Session
 	sel := a.hasSel && a.selected == s.Key()
 	bg := a.pal.Panel
+	if glass {
+		bg = ui.Transparent
+	}
 	if r.Hovered() {
 		bg = a.pal.Hover
 	}
