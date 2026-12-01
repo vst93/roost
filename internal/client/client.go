@@ -117,10 +117,18 @@ func (c *Client) Add(ctx context.Context, src core.Source, build Factory) *Conn 
 	return conn
 }
 
+// Backoff bounds for a source that keeps going away. A runtime that is starting
+// up needs a moment; a runtime that is gone for good should not be retried every
+// second forever.
+const (
+	backoffFirst = time.Second
+	backoffMax   = 30 * time.Second
+)
+
 // run keeps one connection alive: list, watch, and reconnect with backoff when
 // the runtime goes away.
 func (c *Client) run(ctx context.Context, conn *Conn) {
-	backoff := time.Second
+	backoff := backoffFirst
 	for {
 		if ctx.Err() != nil {
 			return
@@ -132,15 +140,46 @@ func (c *Client) run(ctx context.Context, conn *Conn) {
 		if err != nil {
 			c.fail(conn.Source.ID, err)
 		}
-		select {
-		case <-ctx.Done():
+		// A wait that can be told to end: a test drives it, and Close cancels the
+		// context that owns it.
+		if !waitOut(ctx, backoff) {
 			return
-		case <-time.After(backoff):
 		}
-		if backoff < 30*time.Second {
+		if backoff < backoffMax {
 			backoff *= 2
+			if backoff > backoffMax {
+				backoff = backoffMax
+			}
 		}
 	}
+}
+
+// waitOut is the sleep between two attempts, separate from run so it can be
+// tested without starting a connection. It returns whether the wait finished
+// without the context ending: a cancelled wait is a shutdown, not a reason to
+// try again.
+func waitOut(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+// nextBackoff is the doubling rule as a function, so its ceiling is one assertion
+// rather than an inference from a retry log.
+func nextBackoff(d time.Duration) time.Duration {
+	if d >= backoffMax {
+		return backoffMax
+	}
+	d *= 2
+	if d > backoffMax {
+		return backoffMax
+	}
+	return d
 }
 
 // pump does one connection's lifetime: read the list, then watch until the
@@ -453,7 +492,9 @@ func (c *Client) Conn(id core.SourceID) (*Conn, bool) {
 func (c *Client) Conns() []*Conn {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed { return nil }
+	if c.closed {
+		return nil
+	}
 	out := make([]*Conn, 0, len(c.conns))
 	for _, conn := range c.conns {
 		snapshot := *conn
@@ -603,16 +644,25 @@ func (c *Client) Refresh(ctx context.Context, id core.SourceID) error {
 // Close releases every connection.
 func (c *Client) Close() {
 	c.mu.Lock()
-	if c.closed { c.mu.Unlock(); return }
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
 	c.closed = true
 	close(c.searchClosed)
-	for _, cancel := range c.cancels { cancel() }
+	for _, cancel := range c.cancels {
+		cancel()
+	}
 	var adapters []adapter.Adapter
 	for _, conn := range c.conns {
-		if conn.Adapter != nil { adapters = append(adapters, conn.Adapter) }
+		if conn.Adapter != nil {
+			adapters = append(adapters, conn.Adapter)
+		}
 	}
 	c.mu.Unlock()
-	for _, a := range adapters { a.Close() }
+	for _, a := range adapters {
+		a.Close()
+	}
 }
 
 // SplitKey splits the "source\x00id" form Search returns.

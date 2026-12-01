@@ -1,0 +1,3 @@
+# 变异 I：waitOut 忽略 ctx（等待不可取消）——需要等满 30 秒才失败
+--- FAIL: TestTheWaitEndsWhenTheClientDoes (30.03s)
+    backoff_test.go:60: waitOut reported a finished wait on a cancelled context

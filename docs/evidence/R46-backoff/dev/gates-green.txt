@@ -1,0 +1,4 @@
+--- PASS: TestBackoffDoublesAndStopsAtTheCeiling (0.00s)
+--- PASS: TestTheWaitEndsWhenTheClientDoes (0.00s)
+--- PASS: TestTheWaitFinishesWhenTheTimeDoes (0.01s)
+ok  	github.com/vst93/roost/internal/client	0.012s
