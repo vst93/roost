@@ -1,0 +1,3 @@
+--- PASS: TestAMergeKeepsAPendingRequestBlocked (0.01s)
+--- PASS: TestAMergeClearsPendingOnceAnswered (0.01s)
+ok  	github.com/vst93/roost/internal/client	0.012s

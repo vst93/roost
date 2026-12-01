@@ -1,0 +1,2 @@
+# 变异：删掉 mergeLocked 里的 pending→blocked 分支
+    pending_merge_test.go:67: the merge reported 0 pending request(s), want 1
