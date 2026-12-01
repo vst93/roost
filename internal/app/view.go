@@ -687,7 +687,7 @@ func (a *App) statusDot(c *ui.Context, row view.Row) {
 		// sentence beside a dot made the row jump as it changed.
 		ui.Text(c, fmt.Sprint(row.Pending)).FontSize(11).Bold().
 			TextColor(a.pal.Bg).Background(a.pal.Blocked).
-			Padding(1, 5).Radius(RadiusPill)
+			Padding(Space4, Space8).Radius(RadiusPill)
 		return
 	}
 	col := a.pal.DotColor(int(row.Dot))

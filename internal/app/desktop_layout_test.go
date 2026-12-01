@@ -202,7 +202,11 @@ func TestSpacingComesFromTheScale(t *testing.T) {
 		"0": true, "Space4": true, "Space8": true, "Space12": true,
 		"Space16": true, "Space24": true, "Space32": true,
 	}
-	call := regexp.MustCompile(`\.(?:Gap|Padding|Margin)\(([0-9A-Za-z, ]+)\)`)
+	// No leading dot: a builder chain wraps after the dot, so `Gap(10)` can
+	// start a line with the receiver on the previous one. Requiring `\.Gap(`
+	// on one line is how six non-token calls — including `Gap(10)` — passed
+	// this gate.
+	call := regexp.MustCompile(`\b(?:Gap|Padding|Margin)\(([^()]*)\)`)
 	// A spacing call may pass a local, as eventRow does for its block gap. Such
 	// a name is legal only when every assignment to it in the file is a token
 	// itself — so the gate follows one level of indirection instead of forcing
@@ -219,7 +223,7 @@ func TestSpacingComesFromTheScale(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 		scanned++
-		text := string(src)
+		text := stripGoComments(string(src))
 
 		// Values each local is assigned; a name is a spacing source only when
 		// all of its assignments are tokens.
@@ -249,11 +253,54 @@ func TestSpacingComesFromTheScale(t *testing.T) {
 				if arg == "" || isToken(arg) {
 					continue
 				}
-				t.Errorf("%s: %s(%s) — %q is not a spacing token", name, m[0][1:strings.Index(m[0], "(")], m[1], arg)
+				t.Errorf("%s: %s(%s) — %q is not a spacing token", name, m[0][:strings.Index(m[0], "(")], m[1], arg)
 			}
 		}
 	}
 	if scanned < 20 {
 		t.Fatalf("scanned only %d files; the walker is broken, not the tree", scanned)
 	}
+}
+
+// stripGoComments blanks // and /* */ comments in place, keeping the code's
+// shape so a match's offsets still read correctly in an error message. Prose
+// mentions calls — this file's own subject matter — and a gate that scans
+// prose reports the comment instead of the code.
+func stripGoComments(src string) string {
+	out := []byte(src)
+	n := len(out)
+	for i := 0; i < n; i++ {
+		if out[i] == '"' {
+			for j := i + 1; j < n; j++ {
+				if out[j] == '\\' {
+					j++
+					continue
+				}
+				if out[j] == '"' || out[j] == '\n' {
+					i = j
+					break
+				}
+			}
+			continue
+		}
+		if out[i] == '/' && i+1 < n && out[i+1] == '/' {
+			for ; i < n && out[i] != '\n'; i++ {
+				out[i] = ' '
+			}
+			continue
+		}
+		if out[i] == '/' && i+1 < n && out[i+1] == '*' {
+			for ; i < n; i++ {
+				if out[i] == '*' && i+1 < n && out[i+1] == '/' {
+					out[i], out[i+1] = ' ', ' '
+					i++
+					break
+				}
+				if out[i] != '\n' {
+					out[i] = ' '
+				}
+			}
+		}
+	}
+	return string(out)
 }

@@ -68,7 +68,7 @@ func (a *App) settingsView(c *ui.Context) {
 	compact := compactSettings(c)
 	ui.Column(c).Fill().Children(func() {
 		ui.Row(c).Height(maxf(bar.Bottom, 0)+52).Padding(bar.Bottom, Space16, 0, Space16).
-			Gap(10).AlignItems(ui.Center).DragWindow().
+			Gap(Space12).AlignItems(ui.Center).DragWindow().
 			BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
 			backLabel := S("header.back")
 			if compact && a.settingsSources {
@@ -312,7 +312,7 @@ func (a *App) sourceFields(c *ui.Context) {
 		a.sectionTitle(c, S("settings.sectionAuth"))
 		field(S("settings.token"), &a.form.token, "", S("settings.tokenHint"))
 		ui.Text(c, S("settings.orAccount")).FontSize(11).TextColor(a.pal.Text3).
-			Padding(0, 0, 2, 0)
+			Padding(0, 0, Space4, 0)
 		field(S("settings.user"), &a.form.user, "", "")
 		ui.Column(c).Gap(Space8).Children(func() {
 			ui.Text(c, S("settings.pass")).FontSize(12).TextColor(a.pal.Text2)

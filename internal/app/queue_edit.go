@@ -101,7 +101,7 @@ func (a *App) queueEditView(c *ui.Context, d *queueDetailState) {
 				ui.Text(c, localSessionLabel(d.key)+" · "+a.sourceName(d.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
 				ui.Text(c, S("queue.editHint")).FontSize(11).TextColor(a.pal.Text2).Wrap()
 				ui.TextArea(c.Key(edit), &edit.text).Label(S("queue.editText")).MinHeight(0).Grow(1).FillWidth().
-					Padding(8).FixedLineHeight(21).FontSize(13).AutoFocus()
+					Padding(Space8).FixedLineHeight(21).FontSize(13).AutoFocus()
 				if edit.navigationBlocked {
 					ui.Text(c, S("queue.editNavigation")).FontSize(11).TextColor(a.pal.Text2).Wrap()
 				}
