@@ -1,0 +1,6 @@
+--- PASS: TestClosedClientRejectsNewWork (0.00s)
+--- PASS: TestCloseIsIdempotentAndClosesEachAdapterOnce (0.01s)
+--- PASS: TestCloseWhileBuildingDoesNotLeakTheAdapter (0.00s)
+--- PASS: TestClosedClientRefusesToBuild (0.00s)
+--- PASS: TestFailedBuildIsRecordedAndDoesNotStick (0.00s)
+ok  	github.com/vst93/roost/internal/client	0.007s

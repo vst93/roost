@@ -1,0 +1,3 @@
+# 变异 A：构连期间被 Close 时不再关闭刚建好的 adapter
+$ go test -overlay=/tmp/r42mut/a.json ./internal/client -count=1
+    lifecycle_test.go:104: an adapter built after Close was closed 0 time(s), want exactly 1: it leaked

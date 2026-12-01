@@ -1,0 +1,3 @@
+# 变异 B：Close 去掉幂等守卫
+$ go test -overlay=/tmp/r42mut/b.json ./internal/client -count=1
+panic: close of closed channel [recovered, repanicked]
