@@ -393,7 +393,7 @@ func (a *App) confirmDialog(c *ui.Context) {
 func (a *App) appearanceFields(c *ui.Context) {
 	s := a.settings.Get()
 	ui.Box(c).Height(1).Background(a.pal.Hairline)
-	ui.Text(c, S("settings.appearance")).FontSize(14).Bold().TextColor(a.pal.Text)
+	ui.Text(c, S("settings.appearance")).FontSize(FontInput).Bold().TextColor(a.pal.Text)
 
 	ui.Column(c).Gap(Space4).Children(func() {
 		ui.Text(c, S("settings.theme")).FontSize(11).Bold().TextColor(a.pal.Text3)

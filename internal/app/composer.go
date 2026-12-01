@@ -100,7 +100,7 @@ func (a *App) composerView(c *ui.Context) {
 				Target core.SessionKey
 			}{"composer", k}), &a.composer).
 				Lines(lo, hi).MinHeight(0).MaxHeight(maxHeight).Padding(6, 8).
-				FixedLineHeight(21).FontSize(14).Label(S("composer.label")).Placeholder(S("composer.placeholder")).
+				FixedLineHeight(21).FontSize(FontInput).Label(S("composer.label")).Placeholder(S("composer.placeholder")).
 				Border(0, ui.Transparent)
 			// Over a material the editor paints nothing, so the shell's glass is
 			// what shows through; without one it paints the same elevated grey as

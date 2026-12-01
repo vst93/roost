@@ -88,7 +88,7 @@ func (a *App) queueDetailView(c *ui.Context) {
 				Radius(12)).Border(1, a.pal.Hairline).
 				Role(ui.RoleDialog).Label(S("queue.detailTitle")).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, fmt.Sprintf(S("queue.itemNumber"), d.index+1)).FontSize(14).Bold().TextColor(a.pal.Text).Grow(1)
+					ui.Text(c, fmt.Sprintf(S("queue.itemNumber"), d.index+1)).FontSize(FontInput).Bold().TextColor(a.pal.Text).Grow(1)
 					if b := iconSquare(c, "close", S("action.dismiss"), 28); b.AutoFocus().Clicked() {
 						a.closeQueueDetail()
 					}

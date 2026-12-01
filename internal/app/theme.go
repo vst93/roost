@@ -178,9 +178,13 @@ const (
 	FontHeading float32 = 32
 	FontSubhead float32 = 17
 	FontBody    float32 = 15
-	FontBodySm  float32 = 13
-	FontLabel   float32 = 11
-	FontCode    float32 = 13
+	// FontInput is what a person types into the composer and reads in a
+	// message: between body and body-small, because a 15-point editor is
+	// tiring to write in and a 13-point reply is tiring to read.
+	FontInput  float32 = 14
+	FontBodySm float32 = 13
+	FontLabel  float32 = 11
+	FontCode   float32 = 13
 )
 
 // SerifDisplay is the family for window titles and large headings: the one

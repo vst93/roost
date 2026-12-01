@@ -1372,7 +1372,7 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 			ui.Row(c).Justify(ui.End).Children(func() {
 				ui.Column(c).MaxWidth(min(560, w*0.88)).Padding(10, 15).Radius(RadiusPanel).
 					Background(a.pal.Bubble).Children(func() {
-					ui.Text(c, e.Text).FontSize(14).TextColor(a.pal.Text).
+					ui.Text(c, e.Text).FontSize(FontInput).TextColor(a.pal.Text).
 						LineHeight(1.5).Selectable()
 				})
 			})
