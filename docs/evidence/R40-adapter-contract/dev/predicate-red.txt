@@ -1,0 +1,3 @@
+# 变异 2：IsUnsupported 退化成类型断言（看不穿包装）
+$ go test -overlay=/tmp/adapter_ov2.json ./internal/adapter -count=1
+    adapter_test.go:90: IsUnsupported does not see through a wrapper

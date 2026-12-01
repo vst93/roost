@@ -1,0 +1,8 @@
+=== RUN   TestAReadOnlyConnectionIsComplete
+--- PASS: TestAReadOnlyConnectionIsComplete (0.00s)
+=== RUN   TestErrorsKeepTheirCause
+--- PASS: TestErrorsKeepTheirCause (0.00s)
+=== RUN   TestIsUnsupportedAndIsNoSessionSeeThroughWrappers
+--- PASS: TestIsUnsupportedAndIsNoSessionSeeThroughWrappers (0.00s)
+PASS
+ok  	github.com/vst93/roost/internal/adapter	0.002s
