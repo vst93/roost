@@ -13,7 +13,7 @@ func (a *App) localStorageBanner(c *ui.Context) {
 	if a.local.Err() == nil {
 		return
 	}
-	ui.Row(c).Padding(6, 18).Gap(Space8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Padding(Space8, Space24).Gap(Space8).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, S("local.blocked")).FontSize(11).TextColor(a.pal.Blocked).Grow(1)
 		if ui.Button(c, S("local.review")).Clicked() {
 			a.openLocalRecovery()
@@ -72,7 +72,7 @@ func (a *App) localRecoveryView(c *ui.Context) {
 	ui.Overlay(c, func() {
 		back := a.overlayBack(c)
 		back.Children(func() {
-			a.overlaySurface(c, ui.Column(c).Width(min(float32(560), w-32)).MaxHeight(h-32).Padding(16).Gap(Space12).
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(560), w-32)).MaxHeight(h-32).Padding(Space16).Gap(Space12).
 				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("local.recoveryTitle")).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("local.recoveryTitle")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)

@@ -100,7 +100,7 @@ func (a *App) groupManagerView(c *ui.Context) {
 	ui.Overlay(c, func() {
 		back := a.overlayBack(c)
 		back.Children(func() {
-			a.overlaySurface(c, ui.Column(c).Width(min(float32(560), w-32)).Height(min(float32(650), h-32)).Padding(16).Gap(Space12).
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(560), w-32)).Height(min(float32(650), h-32)).Padding(Space16).Gap(Space12).
 				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("groups.title")).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("groups.title")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
@@ -153,7 +153,7 @@ func (a *App) groupManagerView(c *ui.Context) {
 	})
 }
 func (a *App) groupManagerRow(c *ui.Context, d *groupManagerState, g store.SessionGroup, listed map[core.SessionKey]bool) {
-	ui.Column(c.Key(g.ID)).Padding(10, 0).Gap(Space8).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+	ui.Column(c.Key(g.ID)).Padding(Space12, 0).Gap(Space8).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
 		count := 0
 		for _, k := range g.Members {
 			if listed[k] {

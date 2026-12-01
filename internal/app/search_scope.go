@@ -56,7 +56,7 @@ func (a *App) setPaletteScope(source core.SourceID, metadataOnly bool) {
 	a.searchAll(a.palette.query)
 }
 func (a *App) paletteScopeView(c *ui.Context) {
-	ui.Column(c).Padding(8, 14).Gap(Space8).Children(func() {
+	ui.Column(c).Padding(Space8, Space16).Gap(Space8).Children(func() {
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			source := a.palette.source
 			sel := ui.SelectBase(c.Key("search-source"), &source)
@@ -64,18 +64,18 @@ func (a *App) paletteScopeView(c *ui.Context) {
 			if source != "" {
 				label = string(source) + " · " + a.sourceName(source)
 			}
-			sel.Trigger.Label(S("palette.sourceScope")).Grow(1).Padding(6, 8).Radius(6).Background(a.pal.Panel).Children(func() {
+			sel.Trigger.Label(S("palette.sourceScope")).Grow(1).Padding(Space8, Space8).Radius(6).Background(a.pal.Panel).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
 					ui.Icon(c, icon("chevron-down")).Size(10, 10).TextColor(a.pal.Text3)
 				})
 			})
 			sel.Popup(func(panel ui.Element) {
-				panel.Padding(4).Radius(RadiusControl).Background(a.pal.Elevated).Border(1, a.pal.Hairline)
+				panel.Padding(Space4).Radius(RadiusControl).Background(a.pal.Elevated).Border(1, a.pal.Hairline)
 				_, h := c.Size()
 				ui.Scroll(c.Key("search-source-options")).MaxHeight(min(float32(280), h/2)).Children(func() {
 					option := func(id core.SourceID, label string) {
-						item := sel.Item(id).Label(label).Padding(7, 9).Radius(5)
+						item := sel.Item(id).Label(label).Padding(Space8, Space12).Radius(5)
 						if item.Highlighted() {
 							item.Background(a.pal.Selected)
 						}

@@ -174,7 +174,7 @@ func (a *App) draftsView(c *ui.Context) {
 	ui.Overlay(c, func() {
 		back := a.overlayBack(c)
 		back.Children(func() {
-			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(16).Gap(Space12).
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(Space16).Gap(Space12).
 				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("drafts.title")).Children(func() {
 				all := a.localDrafts("")
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
@@ -229,7 +229,7 @@ func (a *App) draftsView(c *ui.Context) {
 							ui.Text(c, empty).FontSize(12).TextColor(a.pal.Text3)
 						}
 						for _, draft := range items {
-							ui.Column(c.Key(draft.key)).Padding(8, 0).Gap(Space8).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+							ui.Column(c.Key(draft.key)).Padding(Space8, 0).Gap(Space8).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
 								ui.Text(c, draft.title).FontSize(13).TextColor(a.pal.Text).MaxLines(1)
 								ui.Text(c, localSessionLabel(draft.key)+" · "+a.sourceName(draft.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
 								status := S("drafts.saved")

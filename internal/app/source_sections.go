@@ -84,7 +84,7 @@ func (a *App) sourcesColumn(c *ui.Context) {
 		}
 	}
 	compact := compactSettings(c)
-	pane := ui.Column(c.Key("settings-sources")).Hidden(compact && !a.settingsSources).FillHeight().Padding(14, 12).Gap(Space12)
+	pane := ui.Column(c.Key("settings-sources")).Hidden(compact && !a.settingsSources).FillHeight().Padding(Space16, Space12).Gap(Space12)
 	if compact {
 		pane.Grow(1)
 	} else {
@@ -144,7 +144,7 @@ func (a *App) sourcesColumn(c *ui.Context) {
 
 func (a *App) configuredSourceRow(c *ui.Context, src core.Source, enabled bool) {
 	sel := a.form.editing != nil && a.form.editing.ID == src.ID
-	row := ui.Column(c.Key(src.ID)).Label(view.SourceLabel(src)+" · "+string(src.ID)).Role(ui.RoleButton).Focusable().Padding(10, 12).Radius(RadiusControl).Gap(Space4)
+	row := ui.Column(c.Key(src.ID)).Label(view.SourceLabel(src)+" · "+string(src.ID)).Role(ui.RoleButton).Focusable().Padding(Space12, Space12).Radius(RadiusControl).Gap(Space4)
 	if compactSettings(c) {
 		row.MinHeight(56)
 	}

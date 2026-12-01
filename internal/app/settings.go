@@ -67,7 +67,7 @@ func (a *App) settingsView(c *ui.Context) {
 	bar := c.TitleBar()
 	compact := compactSettings(c)
 	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).Height(maxf(bar.Bottom, 0)+52).Padding(bar.Bottom, 18, 0, 18).
+		ui.Row(c).Height(maxf(bar.Bottom, 0)+52).Padding(bar.Bottom, Space16, 0, Space16).
 			Gap(10).AlignItems(ui.Center).DragWindow().
 			BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
 			backLabel := S("header.back")
@@ -87,7 +87,7 @@ func (a *App) settingsView(c *ui.Context) {
 			}
 		})
 		a.localStorageBanner(c)
-		ui.Row(c.Key("settings-navigation")).Hidden(!compact).Padding(8, 12).Gap(Space12).AlignItems(ui.Center).Children(func() {
+		ui.Row(c.Key("settings-navigation")).Hidden(!compact).Padding(Space8, Space12).Gap(Space12).AlignItems(ui.Center).Children(func() {
 			if ui.Button(c, S("settings.sources")).MinHeight(44).Clicked() {
 				a.settingsSources = !a.settingsSources
 			}
@@ -200,12 +200,12 @@ func (a *App) backSettings(compact bool) {
 // and the appearance controls below them.
 func (a *App) settingsForm(c *ui.Context) {
 	compact := compactSettings(c)
-	padding := float32(26)
+	padding := Space24
 	if compact {
-		padding = 16
+		padding = Space16
 	}
 	ui.Scroll(c.Key("settings-content")).Hidden(compact && a.settingsSources).Grow(1).MinHeight(0).FillHeight().Children(func() {
-		ui.Column(c).Padding(24, padding).Gap(Space24).FillWidth().MaxWidth(fieldWidth + padding*2).Children(func() {
+		ui.Column(c).Padding(Space24, padding).Gap(Space24).FillWidth().MaxWidth(fieldWidth + padding*2).Children(func() {
 			if a.form.editing != nil {
 				a.sourceFields(c)
 			} else if a.settingsSection == settingsLocal {
@@ -366,7 +366,7 @@ func (a *App) sourceFields(c *ui.Context) {
 }
 
 func (a *App) confirmDialog(c *ui.Context) {
-	ui.Column(c).Padding(12, 14).Radius(RadiusCard).Gap(Space12).
+	ui.Column(c).Padding(Space12, Space16).Radius(RadiusCard).Gap(Space12).
 		Background(a.pal.Elevated).Border(1, a.pal.Hairline).Children(func() {
 		ui.Text(c, a.confirm.title).FontSize(13).Bold().TextColor(a.pal.Text)
 		ui.Text(c, a.confirm.body).FontSize(12).TextColor(a.pal.Text2)

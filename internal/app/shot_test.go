@@ -107,7 +107,7 @@ func TestShots(t *testing.T) {
 			a.pal = Light()
 		}
 		a.theme = a.pal.Theme(c.dark)
-		a.md.Theme = a.markdownTheme()
+		a.applyMarkdown()
 		// A cleared or unreachable source has no sessions to wait for: waiting
 		// would time out on the very state being photographed.
 		if c.name != "connected-empty-dark" && c.name != "no-source-dark" && c.name != "offline-source-dark" && c.name != "offline-source-narrow" && c.name != "connecting-source-dark" {

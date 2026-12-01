@@ -160,12 +160,13 @@ func (a *App) sidebarControls(c *ui.Context) {
 			a.sidebarNav.source = ""
 		}
 	}
-	ui.Column(c).Padding(0, 12, 8, 12).Gap(Space8).Children(func() {
+	ui.Column(c).Padding(0, Space12, Space8, Space12).Gap(Space8).Children(func() {
 		// One row: the range (a source, only when there is a choice) and the
 		// filters behind a single panel entry.
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			a.sourceScope(c, conns)
-			trigger := ui.Button(c, S("sidebar.filtersShort")).Label(S("sidebar.filtersLabel")).FontSize(11)
+			trigger := ui.Button(c, S("sidebar.filtersShort")).Label(S("sidebar.filtersLabel")).
+				FontSize(11).MinHeight(a.tapMin())
 			if a.sidebarNav.refocusFilters {
 				trigger.Focus()
 				a.sidebarNav.refocusFilters = false
@@ -194,7 +195,7 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 	if a.sidebarNav.source != "" {
 		label = a.sourceName(a.sidebarNav.source)
 	}
-	sel.Trigger.Label(S("sidebar.sourceFilter")).Padding(6, 8).Radius(6).
+	sel.Trigger.Label(S("sidebar.sourceFilter")).Padding(Space8, Space8).Radius(6).
 		Background(a.pal.Elevated).Children(func() {
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
@@ -202,11 +203,11 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 		})
 	})
 	sel.Popup(func(panel ui.Element) {
-		panel.Padding(4).Radius(RadiusControl).Background(a.pal.Elevated).Border(1, a.pal.Hairline)
+		panel.Padding(Space4).Radius(RadiusControl).Background(a.pal.Elevated).Border(1, a.pal.Hairline)
 		_, height := c.Size()
 		ui.Scroll(c.Key("source-filter-options")).MaxHeight(min(float32(360), height/2)).Children(func() {
 			option := func(id core.SourceID, name string) {
-				item := sel.Item(id).Label(name).Padding(7, 9).Radius(5)
+				item := sel.Item(id).Label(name).Padding(Space8, Space12).Radius(5)
 				if item.Highlighted() {
 					item.Background(a.pal.Selected)
 				}
@@ -225,7 +226,7 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 						continue
 					}
 					if !heading {
-						ui.Text(c, section.title()).FontSize(11).Bold().TextColor(a.pal.Text3).Padding(6, 9)
+						ui.Text(c, section.title()).FontSize(11).Bold().TextColor(a.pal.Text3).Padding(Space8, Space12)
 						heading = true
 					}
 					option(conn.Source.ID, view.SourceLabel(conn.Source)+" · "+string(conn.Source.ID))
@@ -245,7 +246,7 @@ func (a *App) sidebarFilterPanel(c *ui.Context) {
 	if !a.sidebarNav.panel {
 		return
 	}
-	panel := ui.Column(c.Key("sidebar-filter-panel")).Gap(Space8).Padding(8, 9).Radius(RadiusControl).
+	panel := ui.Column(c.Key("sidebar-filter-panel")).Gap(Space8).Padding(Space8, Space12).Radius(RadiusControl).
 		Background(a.pal.Elevated).Border(1, a.pal.Hairline)
 	if panel.Shortcut(0, ui.KeyEscape) {
 		// Escape closes the panel and hands the focus back to its entry: the
@@ -312,7 +313,7 @@ func (a *App) sidebarPanelClear() {
 }
 
 func (a *App) sidebarNoMatches(c *ui.Context) {
-	ui.Column(c).Padding(18, 14).Gap(Space8).Children(func() {
+	ui.Column(c).Padding(Space24, Space16).Gap(Space8).Children(func() {
 		ui.Text(c, S("sidebar.noMatches")).FontSize(12).TextColor(a.pal.Text2)
 	})
 }

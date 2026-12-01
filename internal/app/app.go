@@ -623,13 +623,25 @@ func (a *App) applyLook() {
 		a.pal = Light()
 	}
 	a.theme = a.pal.Theme(dark)
-	a.md.Theme = a.markdownTheme()
+	a.applyMarkdown()
 	switch s.Lang {
 	case "zh-Hans":
 		i18n.Set(i18n.ZH)
 	case "en":
 		i18n.Set(i18n.EN)
 	}
+}
+
+// applyMarkdown sets the Markdown theme and its renderers together.
+//
+// They are set in one place because a frame built with the theme and without the
+// renderer silently falls back to MyGo's default code block — which is how a
+// 25-point copy button survived a fix that had already been made in codeBlock.
+// Tests build an App by hand, so this is a method rather than a line in
+// applyLook that they might miss.
+func (a *App) applyMarkdown() {
+	a.md.Theme = a.markdownTheme()
+	a.md.CodeBlock = a.codeBlock
 }
 
 // S is the window's shortcut to the message table.

@@ -118,7 +118,7 @@ func (a *App) askCard(c *ui.Context, ask core.Ask) {
 		card := ui.Column(c.Key(struct {
 			Key  core.AskKey
 			Form *answerForm
-		}{ask.Key(), form})).Width(a.proseWidth(c)).Padding(12, 14).Radius(RadiusCard).Gap(Space8).
+		}{ask.Key(), form})).Width(a.proseWidth(c)).Padding(Space12, Space16).Radius(RadiusCard).Gap(Space8).
 			Background(a.pal.Elevated).Border(1, a.pal.Hairline)
 		if a.shouldRevealRequest(live) {
 			card.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart})
@@ -145,7 +145,7 @@ func (a *App) askCard(c *ui.Context, ask core.Ask) {
 			case core.AskApproval:
 				ui.Row(c).Gap(Space8).Wrap().Children(func() {
 					for _, opt := range ask.Options {
-						button := ui.Button(c, opt.Label).Disabled(disabled)
+						button := ui.Button(c, opt.Label).MinHeight(a.tapMin()).Disabled(disabled)
 						if opt.Danger {
 							button.TextColor(a.pal.Blocked)
 						}
@@ -162,7 +162,7 @@ func (a *App) askCard(c *ui.Context, ask core.Ask) {
 				submit := in.Submitted()
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("ask.secretHint")).FontSize(11).TextColor(a.pal.Text3).Grow(1)
-					if ui.PrimaryButton(c, S("ask.answer")).Disabled(disabled || strings.TrimSpace(*value) == "").Clicked() {
+					if ui.PrimaryButton(c, S("ask.answer")).MinHeight(a.tapMin()).Disabled(disabled || strings.TrimSpace(*value) == "").Clicked() {
 						submit = true
 					}
 				})
@@ -210,7 +210,7 @@ func (a *App) clarifyFields(c *ui.Context, ask core.Ask, disabled, stale bool) {
 		if len(q.Options) > 0 {
 			ui.Row(c).Gap(Space8).Wrap().Children(func() {
 				for _, opt := range q.Options {
-					button := ui.Button(c, opt).Disabled(disabled)
+					button := ui.Button(c, opt).MinHeight(a.tapMin()).Disabled(disabled)
 					if *value == opt {
 						button.Background(a.pal.Selected)
 					}
@@ -228,7 +228,7 @@ func (a *App) clarifyFields(c *ui.Context, ask core.Ask, disabled, stale bool) {
 			_, h := c.Size()
 			form := a.answerForms[ask.Key()]
 			in := ui.TextArea(c.Key(struct{ Field string }{q.ID}), value).Label(q.Question).Placeholder(q.Question).
-				Lines(1, 6).MinHeight(0).MaxHeight(min(float32(120), h*.16)).Padding(6, 8).FixedLineHeight(20).FontSize(13).
+				Lines(1, 6).MinHeight(0).MaxHeight(min(float32(120), h*.16)).Padding(Space8, Space8).FixedLineHeight(20).FontSize(13).
 				ReadOnly(stale).Disabled(disabled && !stale).FillWidth()
 			in.OnTextKey(func(key ui.TextKey) bool {
 				if !clarifySubmit(key.Key, key.Mods) {
@@ -255,7 +255,7 @@ func (a *App) clarifyFields(c *ui.Context, ask core.Ask, disabled, stale bool) {
 		}
 	}
 	if len(ask.Questions) > 1 || len(ask.Questions[0].Options) == 0 {
-		if ui.PrimaryButton(c, S("ask.answer")).Disabled(disabled || !ready).Clicked() {
+		if ui.PrimaryButton(c, S("ask.answer")).MinHeight(a.tapMin()).Disabled(disabled || !ready).Clicked() {
 			submit = true
 		}
 	}

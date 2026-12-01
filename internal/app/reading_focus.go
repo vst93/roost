@@ -68,7 +68,7 @@ func (a *App) readingFocusView(c *ui.Context) {
 	}
 	st := a.local.Get(a.selected)
 	asks := len(a.asksOf(a.selected))
-	ui.Column(c.Key("reading-focus-summary")).Padding(8, 18, 12, 18).Gap(Space8).
+	ui.Column(c.Key("reading-focus-summary")).Padding(Space8, Space24, Space12, Space24).Gap(Space8).
 		BorderWidth(1, 0, 0, 0).BorderColor(a.pal.Hairline).Children(func() {
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, S("readingFocus.title")).FontSize(11).Bold().TextColor(a.pal.Text2).Grow(1)

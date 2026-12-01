@@ -124,7 +124,7 @@ func (a *App) terminalView(c *ui.Context) {
 		return
 	}
 	if a.term.err != nil {
-		ui.Column(c).Fill().Center().Gap(Space8).Padding(20).Children(func() {
+		ui.Column(c).Fill().Center().Gap(Space8).Padding(Space24).Children(func() {
 			ui.Text(c, S("terminal.failed")).FontSize(13).Bold().TextColor(a.pal.Text)
 			ui.Text(c, a.term.err.Error()).FontSize(12).TextColor(a.pal.Blocked).MaxWidth(480)
 			ui.Text(c, S("terminal.hint")).FontSize(12).TextColor(a.pal.Text3).MaxWidth(480)
@@ -136,7 +136,7 @@ func (a *App) terminalView(c *ui.Context) {
 	}
 	t := a.term
 	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).Padding(4, 10).Gap(Space8).AlignItems(ui.Center).
+		ui.Row(c).Padding(Space4, Space12).Gap(Space8).AlignItems(ui.Center).
 			BorderWidth(1, 0, 0, 0).BorderColor(a.pal.Hairline).Children(func() {
 			ui.Text(c, S("terminal.title")).FontSize(11).Bold().TextColor(a.pal.Text3)
 			if t.cwd != "" {
@@ -160,7 +160,7 @@ func (a *App) originalTerminalView(c *ui.Context) {
 	online := a.connected(t.key)
 	_, exists := a.client.Session(t.key)
 	hasSnapshot := !t.readAt.IsZero()
-	ui.Column(c).Grow(1).FillWidth().Padding(12).Gap(Space8).Children(func() {
+	ui.Column(c).Grow(1).FillWidth().Padding(Space12).Gap(Space8).Children(func() {
 		// The title never competes with buttons for a few remaining pixels.
 		// Actions stay outside the scroll area, even with long error details.
 		ui.Text(c, S("terminal.original")).FontSize(12).Bold().TextColor(a.pal.Text)

@@ -90,7 +90,7 @@ func (a *App) queueEditView(c *ui.Context, d *queueDetailState) {
 	ui.Overlay(c, func() {
 		back := a.overlayBack(c)
 		back.Children(func() {
-			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(16).Gap(Space12).
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(Space16).Gap(Space12).
 				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("queue.edit")).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, fmt.Sprintf(S("queue.itemNumber"), d.index+1)).FontSize(FontInput).Bold().TextColor(a.pal.Text).Grow(1)

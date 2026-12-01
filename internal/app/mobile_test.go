@@ -222,3 +222,77 @@ func TestPhoneDialogIsASheet(t *testing.T) {
 		}
 	}
 }
+
+// TestPhoneHeaderFitsTheWindow: at a phone's real widths the header must fit.
+// The action cluster once ran 39 points past a 390-point window, which sliced
+// the fourth button off the frame edge and made everything behind it (bookmarks,
+// groups, the terminal) unreachable — while every desktop-width gate passed.
+func TestPhoneHeaderFitsTheWindow(t *testing.T) {
+	for _, w := range []int{430, 390, 360, 320} {
+		a := phoneApp(t, "ios")
+		tt := ui.NewTester(a.View, w, 844)
+		tt.Advance(MotionDuration * 3)
+		tt.Frame()
+		fw := float32(w)
+		header := 0
+		for _, n := range tt.AccessAll() {
+			b := n.Bounds
+			if b.W <= 0 || b.Y+b.H > ToolbarHeight+16 {
+				continue // not in the header band
+			}
+			header++
+			if b.X < -0.5 || b.X+b.W > fw+0.5 {
+				t.Errorf("%dpt: header control %q spans x=%g..%g, outside the window",
+					w, n.Name, b.X, b.X+b.W)
+			}
+		}
+		if header == 0 {
+			t.Errorf("%dpt: no header controls found", w)
+		}
+	}
+}
+
+// TestEveryPhoneTargetIsThumbSized: on a phone every button the person can press
+// is at least a thumb wide and tall, not only the three the header happens to
+// show. The earlier gate named those three and passed while twelve other
+// controls in the same phone tree were 25–34 points.
+func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
+	for _, scene := range []struct {
+		name string
+		set  func(*App)
+	}{
+		{"chat", func(a *App) {
+			g := a.groups()
+			if len(g) > 0 && len(g[0].Rows) > 0 {
+				a.open(g[0].Rows[0].Session.Key())
+				waitLoad(t, a)
+			}
+		}},
+		{"list", func(a *App) { a.hasSel = false }},
+	} {
+		a := newTest(t)
+		a.platform = "ios"
+		waitSessions(t, a)
+		scene.set(a)
+
+		tt := ui.NewTester(a.View, 390, 844)
+		tt.Advance(MotionDuration * 3)
+		tt.Frame()
+
+		seen := map[string]bool{}
+		for _, n := range tt.AccessAll() {
+			if n.Role != ui.RoleButton || !n.Focusable || seen[n.Name] {
+				continue
+			}
+			seen[n.Name] = true
+			b := n.Bounds
+			if b.H < TouchTarget || b.W < TouchTarget {
+				t.Errorf("%s: %q is %g×%g, want a thumb's %g×%g",
+					scene.name, n.Name, b.W, b.H, TouchTarget, TouchTarget)
+			}
+		}
+		if len(seen) == 0 {
+			t.Errorf("%s: no buttons found in the phone tree", scene.name)
+		}
+	}
+}

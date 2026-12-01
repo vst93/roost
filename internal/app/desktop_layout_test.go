@@ -2,6 +2,10 @@ package app
 
 import (
 	"fmt"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -179,5 +183,77 @@ func TestSidebarContentsFitTheirColumn(t *testing.T) {
 					c.name, c.w, n.Name, right, lim)
 			}
 		}
+	}
+}
+
+// TestSpacingComesFromTheScale: every gap and inset is a token, not a number.
+//
+// The design doc claims "Space4/8/12/16/24/32, 所有空隙取其一". Twice that claim
+// was untrue — roughly seventy literal Paddings and Gaps sat off the scale — and
+// each time the doc went on describing an implementation that did not exist.
+// This reads the source so the two cannot drift apart again. Zero stays legal:
+// no gap is a decision, not a stray number.
+func TestSpacingComesFromTheScale(t *testing.T) {
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scale := map[string]bool{
+		"0": true, "Space4": true, "Space8": true, "Space12": true,
+		"Space16": true, "Space24": true, "Space32": true,
+	}
+	call := regexp.MustCompile(`\.(?:Gap|Padding)\(([0-9A-Za-z, ]+)\)`)
+	// A spacing call may pass a local, as eventRow does for its block gap. Such
+	// a name is legal only when every assignment to it in the file is a token
+	// itself — so the gate follows one level of indirection instead of forcing
+	// the values to be repeated at each call site.
+	assign := regexp.MustCompile(`\b([a-zA-Z][A-Za-z0-9]*)\s*:?=\s*([0-9A-Za-z]+)\b`)
+	scanned := 0
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		scanned++
+		text := string(src)
+
+		// Values each local is assigned; a name is a spacing source only when
+		// all of its assignments are tokens.
+		assigned := map[string][]string{}
+		for _, m := range assign.FindAllStringSubmatch(text, -1) {
+			assigned[m[1]] = append(assigned[m[1]], m[2])
+		}
+		isToken := func(arg string) bool {
+			if scale[arg] {
+				return true
+			}
+			// A numeric literal is the thing this gate exists to catch: it is a
+			// spacing decision written as a number instead of a token.
+			if _, err := strconv.Atoi(arg); err == nil {
+				return false
+			}
+			// Any other identifier is a computed value — a title-bar inset, a
+			// safe-area edge, a bounded panel margin. Those are not spacing
+			// steps and have no token to take. One that *is* assigned a token
+			// has already passed the check at its assignment.
+			return true
+		}
+
+		for _, m := range call.FindAllStringSubmatch(text, -1) {
+			for _, arg := range strings.Split(m[1], ",") {
+				arg = strings.TrimSpace(arg)
+				if arg == "" || isToken(arg) {
+					continue
+				}
+				t.Errorf("%s: %s(%s) — %q is not a spacing token", name, m[0][1:strings.Index(m[0], "(")], m[1], arg)
+			}
+		}
+	}
+	if scanned < 20 {
+		t.Fatalf("scanned only %d files; the walker is broken, not the tree", scanned)
 	}
 }

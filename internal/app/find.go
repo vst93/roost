@@ -103,7 +103,7 @@ func (a *App) locateHistoryRow(i int) {
 }
 
 func (a *App) searchBar(c *ui.Context) {
-	ui.Row(c).Padding(8, 18).Gap(Space8).AlignItems(ui.Center).
+	ui.Row(c).Padding(Space8, Space24).Gap(Space8).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
 		in := ui.TextInput(c.Key("conversation-find-query"), &a.query).Placeholder(S("search.placeholder")).Grow(1).AutoFocus().Label(S("search.label"))
 		if in.Changed() {
@@ -158,7 +158,7 @@ func (a *App) searchBar(c *ui.Context) {
 	})
 	a.findOptionsView(c)
 	if a.findNotice != "" {
-		ui.Text(c, S(a.findNotice)).FontSize(11).TextColor(a.pal.Text3).Padding(4, 18)
+		ui.Text(c, S(a.findNotice)).FontSize(11).TextColor(a.pal.Text3).Padding(Space4, Space24)
 	}
 }
 

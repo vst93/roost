@@ -154,7 +154,7 @@ func (a *App) shortcutHelpView(c *ui.Context) {
 	ui.Overlay(c, func() {
 		back := a.overlayBack(c)
 		back.Children(func() {
-			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(16).Gap(Space12).Radius(RadiusPanel)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("help.title")).Children(func() {
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(Space16).Gap(Space12).Radius(RadiusPanel)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("help.title")).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("help.title")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
 					if ui.Button(c, S("settings.done")).Clicked() {
@@ -173,9 +173,9 @@ func (a *App) shortcutHelpView(c *ui.Context) {
 						for _, e := range items {
 							if group != e.group {
 								group = e.group
-								ui.Text(c, S("help."+group)).FontSize(11).Bold().TextColor(a.pal.Text2).Padding(6, 0)
+								ui.Text(c, S("help."+group)).FontSize(11).Bold().TextColor(a.pal.Text2).Padding(Space8, 0)
 							}
-							ui.Row(c.Key(e.id)).Gap(Space12).AlignItems(ui.Start).Padding(4, 0, 8, 0).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+							ui.Row(c.Key(e.id)).Gap(Space12).AlignItems(ui.Start).Padding(Space4, 0, Space8, 0).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
 								reason := ""
 								if e.action {
 									reason = a.shortcutUnavailable(e.id)

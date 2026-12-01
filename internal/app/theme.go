@@ -279,6 +279,33 @@ func (p Palette) DotColor(role int) ui.Color {
 // markdownTheme keeps the rendered Markdown on the same scale as the rest of
 // the window: body text that matches the transcript, a code block a step below
 // the surface it sits on, and headings that do not shout.
+// codeBlock builds a code block in the transcript.
+//
+// It replaces MyGo's default for one reason: that one's copy button is 25 points
+// tall, which is fine under a mouse and a miss under a thumb. Everything else is
+// the default's arrangement — the language label, the rule, the scrolling body —
+// so a code block still reads the same and keeps the vendor's copied-for-two-
+// seconds feedback.
+func (a *App) codeBlock(c *ui.Context, b *markdown.CodeBlockView) {
+	label := "Code"
+	if b.Language != "" {
+		label = "Code, " + b.Language
+	}
+	box := ui.Column(c).Background(a.pal.Code).Border(1, a.pal.Hairline).
+		Radius(RadiusCard).AlignSelf(ui.Stretch).Clip()
+	box.Role(ui.RoleGroup).Label(label)
+	box.Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Padding(Space4, Space4, 0, Space12).Children(func() {
+			ui.Text(c, b.Language).FontSize(11).TextColor(a.pal.Text3).Unselectable()
+			ui.Spacer(c)
+			if btn := b.CopyButton(c); a.phone() {
+				btn.MinHeight(TouchTarget)
+			}
+		})
+		b.Body(c)
+	})
+}
+
 func (a *App) markdownTheme() *markdown.Theme {
 	p := a.pal
 	return &markdown.Theme{

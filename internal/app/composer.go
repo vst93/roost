@@ -40,7 +40,7 @@ func (a *App) composerView(c *ui.Context) {
 	st := a.local.Get(k)
 	asks := a.asksOf(k)
 	_, h := c.Size()
-	ui.Column(c.Key("composer-area")).Hidden(a.readingFocus).Padding(10, 18, 12, 18).Gap(Space8).Children(func() {
+	ui.Column(c.Key("composer-area")).Hidden(a.readingFocus).Padding(Space12, Space24, Space12, Space24).Gap(Space8).Children(func() {
 		a.requestJumpView(c, asks)
 		if len(st.Queue) > 0 || len(asks) > 0 {
 			ui.Scroll(c.Key("composer-pending")).MaxHeight(min(float32(240), h*.24)).FillWidth().Children(func() {
@@ -82,7 +82,7 @@ func (a *App) composerView(c *ui.Context) {
 		// so prose scrolling under it stays visible as it goes: that is the whole
 		// argument for glass, and it is spent here rather than sprinkled over
 		// every card.
-		shell := ui.Column(c).Padding(Space8, 10).Gap(Space8).Radius(RadiusPanel)
+		shell := ui.Column(c).Padding(Space8, Space12).Gap(Space8).Radius(RadiusPanel)
 		if a.glass(c) {
 			shell = shell.Material(glass.Glass{})
 		} else {
@@ -99,7 +99,7 @@ func (a *App) composerView(c *ui.Context) {
 				Name   string
 				Target core.SessionKey
 			}{"composer", k}), &a.composer).
-				Lines(lo, hi).MinHeight(0).MaxHeight(maxHeight).Padding(6, 8).
+				Lines(lo, hi).MinHeight(0).MaxHeight(maxHeight).Padding(Space8, Space8).
 				FixedLineHeight(21).FontSize(FontInput).Label(S("composer.label")).Placeholder(S("composer.placeholder")).
 				Border(0, ui.Transparent)
 			// Over a material the editor paints nothing, so the shell's glass is
@@ -165,7 +165,7 @@ func (a *App) composerView(c *ui.Context) {
 				if a.composerExpanded {
 					expand = S("composer.collapse")
 				}
-				if ui.Button(c, expand).FontSize(11).Clicked() {
+				if ui.Button(c, expand).FontSize(11).MinHeight(a.tapMin()).Clicked() {
 					a.composerExpanded = !a.composerExpanded
 					a.composerFocus = true
 				}

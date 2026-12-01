@@ -59,7 +59,7 @@ func (a *App) requestJumpView(c *ui.Context, asks []core.Ask) {
 	}
 	row.Children(func() {
 		menu := ui.MenuBase(c, &state.open)
-		menu.Trigger.Label(S("requests.jump")).Description(fmt.Sprintf(S("requests.jumpCount"), len(asks))).Disabled(blocked).Padding(5, 8).Radius(6).
+		menu.Trigger.Label(S("requests.jump")).Description(fmt.Sprintf(S("requests.jumpCount"), len(asks))).Disabled(blocked).Padding(Space4, Space8).Radius(6).
 			Background(a.pal.Panel).Children(func() {
 			ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, fmt.Sprintf(S("requests.jumpCount"), len(asks))).FontSize(11).TextColor(a.pal.Text2)
@@ -75,7 +75,7 @@ func (a *App) requestJumpView(c *ui.Context, asks []core.Ask) {
 			w, h := c.Size()
 			panel.Width(min(float32(400), w-36)).MaxHeight(min(float32(360), h*.55)).
 				Padding(4).Gap(Space4).Radius(RadiusControl).Background(a.pal.Elevated).Border(1, a.pal.Hairline)
-			ui.Text(c, S("requests.jumpHint")).FontSize(11).TextColor(a.pal.Text3).Wrap().Padding(5, 8)
+			ui.Text(c, S("requests.jumpHint")).FontSize(11).TextColor(a.pal.Text3).Wrap().Padding(Space4, Space8)
 			for _, d := range state.items {
 				current := a.currentRequest(d)
 				ask := d.ask
@@ -86,7 +86,7 @@ func (a *App) requestJumpView(c *ui.Context, asks []core.Ask) {
 				// Rows keep their frozen order for this menu opening. Do not change
 				// a MenuBase item's key after construction: its internal click/close
 				// bookkeeping already used the original identity.
-				item := menu.Item().Label(label).Disabled(!current).Padding(7, 9).Radius(5)
+				item := menu.Item().Label(label).Disabled(!current).Padding(Space8, Space12).Radius(5)
 				if item.Highlighted() {
 					item.Background(a.pal.Selected)
 				}

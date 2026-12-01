@@ -55,7 +55,7 @@ func newTestWith(t *testing.T, factory func(core.Source) (adapter.Adapter, error
 	}
 	a.pal = Dark()
 	a.theme = a.pal.Theme(true)
-	a.md.Theme = a.markdownTheme()
+	a.applyMarkdown()
 	a.client.Subscribe(a.onNotice)
 	if factory != nil {
 		a.client.Add(a.ctx, core.Source{ID: "demo", Kind: core.KindHermes, Name: "Demo"}, factory)
