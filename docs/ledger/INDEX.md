@@ -31,7 +31,8 @@ R36 | 文档点名的测试必须真的存在 | 11ebc9b | PASS
 R37 | 迭代文档与台账对齐 | ae66dac | PASS
 R38 | 台账证据路径必须存在 | 1128152 | PASS
 R39 | 证据目录必须被文档引用 | 09dd323 | PASS
-R40 | internal/adapter 契约测试 | 本轮提交 | PASS
+R40 | internal/adapter 契约测试 | 5033f45 | PASS
+R41 | 入口的语言判定测试 | 本轮提交 | PASS
 
 每轮细节见同目录 `R<nn>.md`；证据根 `evidence/R<nn>-*`（见各轮文件）。
 需求池、未验项与 R4-P1 定案见同目录 `POOL.md`；仓库卫生记录见 `HYGIENE.md`。

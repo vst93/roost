@@ -130,11 +130,22 @@ func main() {
 	}
 }
 
-// isChinese reads the system language from the environment, which every
-// platform sets and none of them agrees on: a settings file wins over it.
-func isChinese() bool {
+// isChinese reads the system language, which every platform sets and none of
+// them agrees on: a settings file wins over it (see the call site).
+func isChinese() bool { return languageIsChinese(os.Getenv) }
+
+// languageIsChinese is the rule, with the environment passed in: four variables
+// in priority order, a two-letter tag, and only the "zh" prefix — "zh-Hans",
+// "zh_CN.UTF-8" and "zh" all count, while empty, "en" and a one-letter value do
+// not, because slicing a shorter string would panic.
+//
+// The order matters when a system sets several: LANG is the broadest and comes
+// first, LANGUAGE is a message list and can be empty, and a person who sets only
+// LC_MESSAGES wants that to decide.
+func languageIsChinese(getenv func(string) string) bool {
 	for _, k := range []string{"LANG", "LC_ALL", "LC_MESSAGES", "LANGUAGE"} {
-		if v := os.Getenv(k); len(v) >= 2 && (v[:2] == "zh") {
+		v := getenv(k)
+		if len(v) >= 2 && v[:2] == "zh" {
 			return true
 		}
 	}

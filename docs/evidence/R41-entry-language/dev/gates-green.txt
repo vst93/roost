@@ -1,0 +1,8 @@
+=== RUN   TestLanguageIsChinese
+=== RUN   TestLanguageIsChinese/nothing_set
+=== RUN   TestLanguageIsChinese/empty
+=== RUN   TestLanguageIsChinese/english
+=== RUN   TestLanguageIsChinese/one_letter
+=== RUN   TestLanguageIsChinese/zh
+=== RUN   TestLanguageIsChinese/zh_CN
+=== RUN   TestLanguageIsChinese/zh-Hans

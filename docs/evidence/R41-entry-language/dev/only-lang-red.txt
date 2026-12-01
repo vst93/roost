@@ -1,0 +1,5 @@
+# 变异 2：只看 LANG（漏掉 LC_ALL / LC_MESSAGES / LANGUAGE）
+$ go test -overlay=/tmp/main_ov2.json ./cmd/roost -count=1
+    --- FAIL: TestLanguageIsChinese/only_LC_ALL (0.00s)
+    --- FAIL: TestLanguageIsChinese/only_LC_MESSAGES (0.00s)
+    --- FAIL: TestLanguageIsChinese/only_LANGUAGE (0.00s)
