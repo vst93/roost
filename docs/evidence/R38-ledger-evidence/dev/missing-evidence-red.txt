@@ -1,0 +1,2 @@
+# 对照：把一个真实证据路径改成不存在的目录
+    docs_test.go:274: docs/ledger/R37.md:5 points at evidence/R37-no-such-dir/dev, which does not exist; if the evidence is elsewhere, say so in words instead of naming a path

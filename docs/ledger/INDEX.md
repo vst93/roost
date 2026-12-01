@@ -28,7 +28,8 @@ R33 | 消息表只留有人读的 key | b40c61d | PASS
 R34 | README 测试计数由门禁实测 | 8721e52 | PASS
 R35 | 截图场景数与 expectation 一一对应 | 33ba054 | PASS
 R36 | 文档点名的测试必须真的存在 | 11ebc9b | PASS
-R37 | 迭代文档与台账对齐 | 本轮提交 | PASS
+R37 | 迭代文档与台账对齐 | ae66dac | PASS
+R38 | 台账证据路径必须存在 | 本轮提交 | PASS
 
 每轮细节见同目录 `R<nn>.md`；证据根 `evidence/R<nn>-*`（见各轮文件）。
 需求池、未验项与 R4-P1 定案见同目录 `POOL.md`；仓库卫生记录见 `HYGIENE.md`。

@@ -237,3 +237,48 @@ func TestLedgerIndexAndFilesAgree(t *testing.T) {
 	}
 	t.Logf("%d rounds, %d files, index and files agree", len(rows), len(files))
 }
+
+// A round file that names an evidence directory is making the strongest claim in
+// this project: "here is where you can see it for yourself". Nine of them named
+// a directory that has never existed in any commit (R10–R18, recorded before the
+// ledger was split), so reading them left a person looking for files that were
+// never written.
+//
+// Every `evidence/...` path in a round file must exist. A round whose evidence
+// lives elsewhere says so in words instead of pointing at nothing.
+var evidencePath = regexp.MustCompile("`(evidence/[A-Za-z0-9._/-]+)`")
+
+func TestLedgerEvidencePathsExist(t *testing.T) {
+	root := repoRoot(t)
+	dir := filepath.Join(root, "docs", "ledger")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("d0: %v", err)
+	}
+	checked := 0
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasPrefix(name, "R") || !strings.HasSuffix(name, ".md") {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatalf("d0: %v", err)
+		}
+		text := string(b)
+		for _, m := range evidencePath.FindAllStringSubmatchIndex(text, -1) {
+			p := strings.TrimSuffix(text[m[2]:m[3]], "/")
+			checked++
+			if _, err := os.Stat(filepath.Join(root, "docs", p)); err != nil {
+				line := strings.Count(text[:m[0]], "\n") + 1
+				t.Errorf("docs/ledger/%s:%d points at %s, which does not exist; "+
+					"if the evidence is elsewhere, say so in words instead of naming a path",
+					name, line, p)
+			}
+		}
+	}
+	if checked < 10 {
+		t.Fatalf("d0: found %d evidence path(s); the matcher is broken", checked)
+	}
+	t.Logf("%d evidence path(s) across the round files, all present", checked)
+}
