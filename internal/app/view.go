@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -74,6 +75,23 @@ func (a *App) View(c *ui.Context) {
 // opaque surfaces. It is one named question because three things depend on the
 // same answer: the root's background, the sidebar's, and every overlay's.
 func (a *App) glass(c *ui.Context) bool { return c.Vibrancy() }
+
+// overlaySurface gives a floating panel its surface.
+//
+// Over the material the panel is a pane of glass: what it covers — the dimmed
+// transcript — shows through it frosted, which is what makes a dialog feel laid
+// on the window rather than pasted over it. With no material (Linux, Windows
+// before 11 22H2) the same panel is the elevated grey, because a hole in a
+// window with nothing behind it is a hole, not a material.
+//
+// The panel must already carry its Radius: glass is shaped by the element's
+// radius, exactly as a background is, so the caller keeps its own corners.
+func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
+	if a.glass(c) {
+		return panel.Material(glass.Glass{})
+	}
+	return panel.Background(a.pal.Elevated)
+}
 
 // narrowWidth is where the sidebar stops fitting beside the transcript.
 const narrowWidth = 880

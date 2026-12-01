@@ -85,8 +85,8 @@ func (a *App) queueDetailView(c *ui.Context) {
 		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
 			AlignItems(ui.Center).Justify(ui.Center).Modal().Background(ui.RGBA(0, 0, 0, 0.55))
 		back.Children(func() {
-			ui.Column(c).Width(min(float32(600), w-32)).Height(min(float32(640), h-32)).Padding(16).Gap(10).
-				Radius(12).Background(a.pal.Elevated).Border(1, a.pal.Hairline).
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(600), w-32)).Height(min(float32(640), h-32)).Padding(16).Gap(10).
+				Radius(12)).Border(1, a.pal.Hairline).
 				Role(ui.RoleDialog).Label(S("queue.detailTitle")).Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, fmt.Sprintf(S("queue.itemNumber"), d.index+1)).FontSize(14).Bold().TextColor(a.pal.Text).Grow(1)

@@ -90,8 +90,8 @@ func (a *App) queueEditView(c *ui.Context, d *queueDetailState) {
 	ui.Overlay(c, func() {
 		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Modal().Background(ui.RGBA(0, 0, 0, .55))
 		back.Children(func() {
-			ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(16).Gap(10).
-				Radius(12).Background(a.pal.Elevated).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("queue.edit")).Children(func() {
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(16).Gap(10).
+				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("queue.edit")).Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, fmt.Sprintf(S("queue.itemNumber"), d.index+1)).FontSize(14).Bold().TextColor(a.pal.Text).Grow(1)
 					if ui.Button(c, S("settings.cancel")).Clicked() {

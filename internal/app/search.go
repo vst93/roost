@@ -288,8 +288,8 @@ func (a *App) paletteView(c *ui.Context) {
 
 func (a *App) palettePanel(c *ui.Context, back ui.Element) {
 	w, h := c.Size()
-	ui.Column(c).Width(min(float32(620), w-24)).Height(min(float32(580), h-min(float32(96), h*.1)-12)).Padding(0).Radius(14).
-		Background(a.pal.Elevated).Border(1, a.pal.Hairline).
+	a.overlaySurface(c, ui.Column(c).Width(min(float32(620), w-24)).Height(min(float32(580), h-min(float32(96), h*.1)-12)).Padding(0).Radius(14)).
+		Border(1, a.pal.Hairline).
 		Shadow(0, 20, 50, 0, ui.RGBA(0, 0, 0, 0.45)).
 		Role(ui.RoleDialog).Label(S("palette.title")).
 		Children(func() {

@@ -160,7 +160,7 @@ func (a *App) requestsView(c *ui.Context) {
 	ui.Overlay(c, func() {
 		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Modal().Background(ui.RGBA(0, 0, 0, .55))
 		back.Children(func() {
-			ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(650), h-32)).Padding(16).Gap(10).Radius(12).Background(a.pal.Elevated).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("requests.title")).Children(func() {
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(650), h-32)).Padding(16).Gap(10).Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("requests.title")).Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("requests.title")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
 					if ui.Button(c, S("settings.done")).Clicked() {

@@ -40,16 +40,22 @@ func (a *App) localQueues(query string) []localQueue {
 }
 func (a *App) filterLocalQueues(items []localQueue, query string) []localQueue {
 	query = strings.ToLower(strings.TrimSpace(query))
-	if query == "" { return items }
+	if query == "" {
+		return items
+	}
 	var out []localQueue
 	for _, q := range items {
 		hay := q.title + " " + string(q.key.Source) + " " + q.key.ID + " " + a.sourceName(q.key.Source) + " " + strings.Join(q.state.Queue, "\n")
-		if strings.Contains(strings.ToLower(hay), query) { out = append(out, q) }
+		if strings.Contains(strings.ToLower(hay), query) {
+			out = append(out, q)
+		}
 	}
 	return out
 }
 func (a *App) openQueues() {
-	if a.blockQueueEditNavigation() { return }
+	if a.blockQueueEditNavigation() {
+		return
+	}
 	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
@@ -64,7 +70,9 @@ func (a *App) openQueues() {
 	a.refresh()
 }
 func (a *App) closeQueues() {
-	if a.blockQueueEditNavigation() { return }
+	if a.blockQueueEditNavigation() {
+		return
+	}
 	if a.queues == nil && (a.queueDetail == nil || a.queueDetail.overview == nil) {
 		return
 	}
@@ -130,8 +138,8 @@ func (a *App) queuesView(c *ui.Context) {
 	ui.Overlay(c, func() {
 		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Modal().Background(ui.RGBA(0, 0, 0, .55))
 		back.Children(func() {
-			ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(16).Gap(10).
-				Radius(12).Background(a.pal.Elevated).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("queues.title")).Children(func() {
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(16).Gap(10).
+				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("queues.title")).Children(func() {
 				all := a.localQueues("")
 				count := 0
 				for _, q := range all {
@@ -158,9 +166,13 @@ func (a *App) queuesView(c *ui.Context) {
 				ui.Text(c, S("queues.hint")).FontSize(11).TextColor(a.pal.Text3)
 				items := a.filterLocalQueues(all, p.query)
 				matched := 0
-				for _, q := range items { matched += len(q.state.Queue) }
+				for _, q := range items {
+					matched += len(q.state.Queue)
+				}
 				summary := fmt.Sprintf(S("queues.matches"), len(items), len(all), matched, count)
-				if a.localInventoryFilter(c, &p.query, summary) { items = all }
+				if a.localInventoryFilter(c, &p.query, summary) {
+					items = all
+				}
 				if p.notice != "" {
 					color := a.pal.Text2
 					if p.notice == "queues.saveFailed" || p.notice == "drafts.switchFailed" {
@@ -172,7 +184,9 @@ func (a *App) queuesView(c *ui.Context) {
 					ui.Column(c).Gap(12).FillWidth().Children(func() {
 						if len(items) == 0 {
 							empty := S("queues.empty")
-							if len(all) == 0 { empty = S("queues.none") }
+							if len(all) == 0 {
+								empty = S("queues.none")
+							}
 							ui.Text(c, empty).FontSize(12).TextColor(a.pal.Text3)
 						}
 						for _, q := range items {

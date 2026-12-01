@@ -44,7 +44,10 @@ func (a *App) openNewChat() {
 	a.titlePanel = nil
 	a.shortcutPanel = nil
 	a.closeQueues()
-	if a.local.Err()!=nil { a.openLocalRecovery(); return }
+	if a.local.Err() != nil {
+		a.openLocalRecovery()
+		return
+	}
 	sources := a.client.Creatable()
 	if len(sources) == 0 {
 		a.toastErr(S("new.none"))
@@ -74,7 +77,10 @@ func (a *App) closeNewChat() {
 // startNewChat asks the chosen source for a session, and opens it when it is
 // there.
 func (a *App) startNewChat() {
-	if a.local.Err()!=nil { a.openLocalRecovery(); return }
+	if a.local.Err() != nil {
+		a.openLocalRecovery()
+		return
+	}
 	st := a.newChat
 	if st.busy {
 		return
@@ -92,7 +98,9 @@ func (a *App) startNewChat() {
 			Text:  strings.TrimSpace(st.text),
 		})
 		a.update(func() {
-			if a.client != cl { return }
+			if a.client != cl {
+				return
+			}
 			a.newChat.busy = false
 			if err != nil {
 				a.newChat.err = err
@@ -123,8 +131,8 @@ func (a *App) newChatView(c *ui.Context) {
 }
 
 func (a *App) newChatPanel(c *ui.Context, back ui.Element) {
-	ui.Column(c).Width(560).Padding(20, 20).Radius(14).Gap(12).
-		Background(a.pal.Elevated).Border(1, a.pal.Hairline).
+	a.overlaySurface(c, ui.Column(c).Width(560).Padding(20, 20).Radius(14).Gap(12)).
+		Border(1, a.pal.Hairline).
 		Shadow(0, 20, 50, 0, ui.RGBA(0, 0, 0, 0.45)).
 		Role(ui.RoleDialog).Label(S("new.title")).
 		Children(func() {

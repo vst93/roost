@@ -67,11 +67,15 @@ func (a *App) localDrafts(query string) []localDraft {
 }
 func (a *App) filterLocalDrafts(items []localDraft, query string) []localDraft {
 	query = strings.ToLower(strings.TrimSpace(query))
-	if query == "" { return items }
+	if query == "" {
+		return items
+	}
 	var out []localDraft
 	for _, d := range items {
 		hay := strings.ToLower(d.title + " " + a.sourceName(d.key.Source) + " " + string(d.key.Source) + " " + d.key.ID + " " + d.text)
-		if strings.Contains(hay, query) { out = append(out, d) }
+		if strings.Contains(hay, query) {
+			out = append(out, d)
+		}
 	}
 	return out
 }
@@ -170,8 +174,8 @@ func (a *App) draftsView(c *ui.Context) {
 	ui.Overlay(c, func() {
 		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Modal().Background(ui.RGBA(0, 0, 0, .55))
 		back.Children(func() {
-			ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(16).Gap(10).
-				Radius(12).Background(a.pal.Elevated).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("drafts.title")).Children(func() {
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(16).Gap(10).
+				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("drafts.title")).Children(func() {
 				all := a.localDrafts("")
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					title := S("drafts.title")
@@ -206,13 +210,19 @@ func (a *App) draftsView(c *ui.Context) {
 				ui.Text(c, S("drafts.hint")).FontSize(11).TextColor(a.pal.Text3)
 				items := a.filterLocalDrafts(all, d.query)
 				summary := fmt.Sprintf(S("drafts.matches"), len(items), len(all))
-				if a.local.Err() != nil { summary = "" } // header already explains current-memory-only scope
-				if a.localInventoryFilter(c, &d.query, summary) { items = all }
+				if a.local.Err() != nil {
+					summary = ""
+				} // header already explains current-memory-only scope
+				if a.localInventoryFilter(c, &d.query, summary) {
+					items = all
+				}
 				ui.Scroll(c.Key("draft-list")).Grow(1).FillWidth().Children(func() {
 					ui.Column(c).Gap(8).FillWidth().Children(func() {
 						if len(items) == 0 {
 							empty := S("drafts.empty")
-							if len(all) == 0 { empty = S("drafts.none") }
+							if len(all) == 0 {
+								empty = S("drafts.none")
+							}
 							if a.local.Err() != nil {
 								empty = S("drafts.noMemory")
 							}

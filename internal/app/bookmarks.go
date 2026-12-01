@@ -139,6 +139,7 @@ func (a *App) goBookmark(d *bookmarkPanel, id string) {
 	a.bookmarkID = id
 	a.locateHistoryRow(i)
 }
+
 // bookmarkAction is the star that belongs to a message row's own header line. A
 // tool row keeps its one-line shape, so its star lives inside that line (see
 // foldedRow) rather than on a header of its own.
@@ -171,8 +172,8 @@ func (a *App) bookmarksView(c *ui.Context) {
 	ui.Overlay(c, func() {
 		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Modal().Background(ui.RGBA(0, 0, 0, .55))
 		back.Children(func() {
-			ui.Column(c).Width(min(float32(580), w-32)).Height(min(float32(620), h-32)).Padding(16).Gap(10).
-				Radius(12).Background(a.pal.Elevated).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("bookmarks.title")).Children(func() {
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(580), w-32)).Height(min(float32(620), h-32)).Padding(16).Gap(10).
+				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("bookmarks.title")).Children(func() {
 				if d.all {
 					a.bookmarkLibraryContents(c, d)
 					return
