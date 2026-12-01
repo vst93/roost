@@ -226,7 +226,7 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 						continue
 					}
 					if !heading {
-						ui.Text(c, section.title()).FontSize(11).Bold().TextColor(a.pal.Text3).Padding(Space8, Space12)
+						a.label(c, section.title(), a.pal.Text3).Padding(Space8, Space12)
 						heading = true
 					}
 					option(conn.Source.ID, view.SourceLabel(conn.Source)+" · "+string(conn.Source.ID))

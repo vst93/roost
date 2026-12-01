@@ -173,7 +173,7 @@ func (a *App) shortcutHelpView(c *ui.Context) {
 						for _, e := range items {
 							if group != e.group {
 								group = e.group
-								ui.Text(c, S("help."+group)).FontSize(11).Bold().TextColor(a.pal.Text2).Padding(Space8, 0)
+								a.label(c, S("help."+group), a.pal.Text2).Padding(Space8, 0)
 							}
 							ui.Row(c.Key(e.id)).Gap(Space12).AlignItems(ui.Start).Padding(Space4, 0, Space8, 0).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
 								reason := ""

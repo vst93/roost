@@ -254,7 +254,7 @@ func (a *App) settingsForm(c *ui.Context) {
 // the groups read as groups rather than as one long form.
 func (a *App) sectionTitle(c *ui.Context, title string) {
 	ui.Column(c).Gap(Space8).Children(func() {
-		ui.Text(c, title).FontSize(11).Bold().TextColor(a.pal.Text3)
+		a.label(c, title, a.pal.Text3)
 		ui.Box(c).Height(1).Background(a.pal.Hairline)
 	})
 }
@@ -428,7 +428,7 @@ func (a *App) appearanceFields(c *ui.Context) {
 	ui.Text(c, S("settings.appearance")).FontSize(FontInput).Bold().TextColor(a.pal.Text)
 
 	ui.Column(c).Gap(Space4).Children(func() {
-		ui.Text(c, S("settings.theme")).FontSize(11).Bold().TextColor(a.pal.Text3)
+		a.label(c, S("settings.theme"), a.pal.Text3)
 		idx := 0
 		switch s.Theme {
 		case "dark":
@@ -443,7 +443,7 @@ func (a *App) appearanceFields(c *ui.Context) {
 	})
 
 	ui.Column(c).Gap(Space4).Children(func() {
-		ui.Text(c, S("settings.language")).FontSize(11).Bold().TextColor(a.pal.Text3)
+		a.label(c, S("settings.language"), a.pal.Text3)
 		idx := 0
 		if s.Lang == "zh-Hans" {
 			idx = 1

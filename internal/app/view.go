@@ -294,6 +294,16 @@ func (a *App) primaryButton(c *ui.Context, label string) ui.Element {
 	return b
 }
 
+// label is the small bold caption above a group: a settings section, a source
+// list, the terminal's title. They are all 11 points and all take the
+// reference's open tracking, so the rule lives here instead of being restated
+// — or, as it was, restated at two places out of twelve while DESIGN.md claimed
+// it held for every one of them.
+func (a *App) label(c *ui.Context, text string, col ui.Color) ui.Element {
+	return ui.Text(c, text).FontSize(FontLabel).Bold().
+		LetterSpacing(TrackingLabel(FontLabel)).TextColor(col)
+}
+
 // tabBar is the phone's navigation: the places a person moves between.
 //
 // Each item is a drawing only. Tabs are on the criterion's list of controls

@@ -138,7 +138,7 @@ func (a *App) terminalView(c *ui.Context) {
 	ui.Column(c).Fill().Children(func() {
 		ui.Row(c).Padding(Space4, Space12).Gap(Space8).AlignItems(ui.Center).
 			BorderWidth(1, 0, 0, 0).BorderColor(a.pal.Hairline).Children(func() {
-			ui.Text(c, S("terminal.title")).FontSize(11).Bold().TextColor(a.pal.Text3)
+			a.label(c, S("terminal.title"), a.pal.Text3)
 			if t.cwd != "" {
 				ui.Text(c, t.cwd).FontSize(11).TextColor(a.pal.Text3)
 			}

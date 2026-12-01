@@ -464,7 +464,7 @@ func (a *App) queueStrip(c *ui.Context) {
 	ui.Column(c).Padding(Space8, Space12).Radius(RadiusCard).Gap(Space8).
 		Background(a.pal.Elevated).Border(1, a.pal.Hairline).Children(func() {
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, S("queue.title")).FontSize(11).Bold().TextColor(a.pal.Working)
+			a.label(c, S("queue.title"), a.pal.Working)
 			ui.Text(c, fmt.Sprint(len(q))).FontSize(11).TextColor(a.pal.Text3)
 			ui.Spacer(c)
 			if len(q) > 1 {

@@ -71,7 +71,7 @@ func (a *App) readingFocusView(c *ui.Context) {
 	ui.Column(c.Key("reading-focus-summary")).Padding(Space8, Space24, Space12, Space24).Gap(Space8).
 		BorderWidth(1, 0, 0, 0).BorderColor(a.pal.Hairline).Children(func() {
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, S("readingFocus.title")).FontSize(11).Bold().TextColor(a.pal.Text2).Grow(1)
+			a.label(c, S("readingFocus.title"), a.pal.Text2).Grow(1)
 			if asks > 0 && a.button(c, S("requests.short")).Label(S("requests.title")).FontSize(11).Clicked() {
 				a.openRequests()
 			}

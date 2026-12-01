@@ -110,7 +110,7 @@ func (a *App) sourcesColumn(c *ui.Context) {
 				}
 			}
 		}
-		ui.Text(c, a.settingsSection.title()).FontSize(11).Bold().TextColor(a.pal.Text3)
+		a.label(c, a.settingsSection.title(), a.pal.Text3)
 		ui.Scroll(c.Key("configured-sources")).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Gap(Space8).FillWidth().Children(func() {
 				if len(sources) == 0 {

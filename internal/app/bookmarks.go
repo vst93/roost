@@ -266,7 +266,7 @@ func (a *App) bookmarksView(c *ui.Context) {
 						}
 						for _, b := range items {
 							ui.Column(c.Key(b.Event)).Padding(Space8, 0).Gap(Space8).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
-								ui.Text(c, fmt.Sprintf(S("bookmarks.message"), b.Event)).FontSize(11).Bold().TextColor(a.pal.Text2)
+								a.label(c, fmt.Sprintf(S("bookmarks.message"), b.Event), a.pal.Text2)
 								ui.Text(c, b.Excerpt).FontSize(12).TextColor(a.pal.Text).MaxLines(3)
 								if d.remove && d.event == b.Event {
 									ui.Text(c, S("bookmarks.removeHint")).FontSize(11).TextColor(a.pal.Text2)

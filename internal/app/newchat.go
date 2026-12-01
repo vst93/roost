@@ -138,7 +138,7 @@ func (a *App) newChatPanel(c *ui.Context, back ui.Element) {
 
 			if len(a.newChat.sources) > 1 {
 				ui.Column(c).Gap(Space4).Children(func() {
-					ui.Text(c, S("new.source")).FontSize(11).Bold().TextColor(a.pal.Text3)
+					a.label(c, S("new.source"), a.pal.Text3)
 					idx := 0
 					names := make([]string, len(a.newChat.sources))
 					for i, s := range a.newChat.sources {
@@ -154,11 +154,11 @@ func (a *App) newChatPanel(c *ui.Context, back ui.Element) {
 			}
 
 			ui.Column(c).Gap(Space4).Children(func() {
-				ui.Text(c, S("new.cwd")).FontSize(11).Bold().TextColor(a.pal.Text3)
+				a.label(c, S("new.cwd"), a.pal.Text3)
 				ui.TextInput(c, &a.newChat.cwd).Placeholder(S("new.cwdHint")).Grow(1)
 			})
 			ui.Column(c).Gap(Space4).Children(func() {
-				ui.Text(c, S("new.first")).FontSize(11).Bold().TextColor(a.pal.Text3)
+				a.label(c, S("new.first"), a.pal.Text3)
 				in := ui.TextArea(c, &a.newChat.text).Lines(2, 5).MaxHeight(120)
 				in.Placeholder(S("new.firstHint"))
 				in.OnTextKey(func(k ui.TextKey) bool {

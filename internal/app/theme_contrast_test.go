@@ -231,3 +231,41 @@ func TestPaletteTokensMatchSpec(t *testing.T) {
 		t.Errorf("type = body %g sm %g label %g, want 15/13/11", FontBody, FontBodySm, FontLabel)
 	}
 }
+
+// TestTypeScaleAndTracking pins criterion 3's numbers: a serif display scale of
+// 24/32/40 and two trackings, closed on the display sizes and open on the
+// uppercase labels. The tracking has to be a function of the size — an em is
+// proportional, so a fixed DIP offset would be -0.01em at 40 and -0.024em at 17.
+func TestTypeScaleAndTracking(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		got  float32
+		want float32
+	}{
+		{"FontTitle", FontTitle, 24},
+		{"FontHeading", FontHeading, 32},
+		{"FontDisplay", FontDisplay, 40},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %g, want %g", c.name, c.got, c.want)
+		}
+	}
+	if !(FontSubhead < FontTitle && FontTitle < FontHeading && FontHeading < FontDisplay) {
+		t.Errorf("serif scale is not ascending: %g/%g/%g/%g",
+			FontSubhead, FontTitle, FontHeading, FontDisplay)
+	}
+	// -0.01em at the display sizes: a 40pt heading loses 0.4 points of tracking.
+	for _, size := range []float32{FontTitle, FontHeading, FontDisplay} {
+		want := -0.01 * size
+		if got := Tracking(size); math.Abs(float64(got-want)) > 0.001 {
+			t.Errorf("Tracking(%g) = %g, want %g", size, got, want)
+		}
+	}
+	// +0.02em on an uppercase label: 11pt opens by 0.22 points.
+	if got, want := TrackingLabel(FontLabel), float32(0.02*FontLabel); math.Abs(float64(got-want)) > 0.001 {
+		t.Errorf("TrackingLabel(%g) = %g, want %g", FontLabel, got, want)
+	}
+	if Tracking(40) >= 0 || TrackingLabel(11) <= 0 {
+		t.Error("display tracking must tighten and label tracking must open")
+	}
+}
