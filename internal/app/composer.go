@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 )
@@ -75,8 +76,19 @@ func (a *App) composerView(c *ui.Context) {
 		unsaved := a.local.Err() != nil || st.Draft != a.composer
 		// One surface: the shell is the only frame, and the editor inside it
 		// paints the same colour so the two never read as nested boxes.
-		ui.Column(c).Padding(8, 10).Gap(Space8).Radius(RadiusPanel).
-			Background(a.pal.Elevated).Border(1, a.pal.Hairline).Children(func() {
+		//
+		// The composer is the one place a material earns its cost. It is the
+		// biggest thing on screen and it sits over the transcript's last lines,
+		// so prose scrolling under it stays visible as it goes: that is the whole
+		// argument for glass, and it is spent here rather than sprinkled over
+		// every card.
+		shell := ui.Column(c).Padding(Space8, 10).Gap(Space8).Radius(RadiusPanel)
+		if a.glass(c) {
+			shell = shell.Material(glass.Glass{})
+		} else {
+			shell = shell.Background(a.pal.Elevated)
+		}
+		shell.Border(1, a.pal.Hairline).Children(func() {
 			lo, hi, maxHeight := composerHeight(h, a.composerExpanded)
 			if h < 600 && (len(st.Queue) > 0 || len(asks) > 0) {
 				maxHeight = min(maxHeight, 90)
@@ -89,7 +101,13 @@ func (a *App) composerView(c *ui.Context) {
 			}{"composer", k}), &a.composer).
 				Lines(lo, hi).MinHeight(0).MaxHeight(maxHeight).Padding(6, 8).
 				FixedLineHeight(21).FontSize(14).Label(S("composer.label")).Placeholder(S("composer.placeholder")).
-				Background(a.pal.Elevated).Border(0, ui.Transparent)
+				Border(0, ui.Transparent)
+			// Over a material the editor paints nothing, so the shell's glass is
+			// what shows through; without one it paints the same elevated grey as
+			// its shell, so the two never read as nested boxes.
+			if !a.glass(c) {
+				in.Background(a.pal.Elevated)
+			}
 			in.OnChange(a.saveDraft)
 			in.OnTextKey(func(key ui.TextKey) bool {
 				if composerSubmit(key.Key, key.Mods) {
