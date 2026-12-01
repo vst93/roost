@@ -1,0 +1,2 @@
+# 对照 2：有 R99.md 但 INDEX 没这一行
+    docs_test.go:230: docs/ledger/R99.md exists but INDEX.md has no row for it

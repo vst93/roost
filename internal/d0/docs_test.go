@@ -172,3 +172,68 @@ func TestNamedTestsExist(t *testing.T) {
 	}
 	t.Logf("%d test names across %d document(s), all declared", named, len(files))
 }
+
+// The ledger is the project's record of what each round delivered. Its index and
+// its per-round files are written by hand in the same commit, and they drift the
+// same way the test count did: a round gets a file and no index row, or an index
+// row whose file was never written. R25 was exactly that — an index row with no
+// R25.md — until it was noticed by eye.
+//
+// Both directions are checked, and every file must name its parent commit: a
+// round that cannot say what it was built on is not reviewable.
+var (
+	// The index is a plain table without a leading pipe.
+	ledgerRow  = regexp.MustCompile(`(?m)^R(\d+) \|`)
+	ledgerHead = regexp.MustCompile(`(?m)^- 父提交：\S`)
+)
+
+func TestLedgerIndexAndFilesAgree(t *testing.T) {
+	dir := filepath.Join(repoRoot(t), "docs", "ledger")
+	index, err := os.ReadFile(filepath.Join(dir, "INDEX.md"))
+	if err != nil {
+		t.Fatalf("d0: %v", err)
+	}
+	rows := map[string]bool{}
+	for _, m := range ledgerRow.FindAllStringSubmatch(string(index), -1) {
+		rows[m[1]] = true
+	}
+	if len(rows) < 20 {
+		t.Fatalf("d0: the index lists %d round(s); the reader is broken", len(rows))
+	}
+
+	files := map[string]bool{}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("d0: %v", err)
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasPrefix(name, "R") || !strings.HasSuffix(name, ".md") {
+			continue
+		}
+		num := strings.TrimSuffix(strings.TrimPrefix(name, "R"), ".md")
+		if num == "" {
+			continue
+		}
+		files[num] = true
+		b, rerr := os.ReadFile(filepath.Join(dir, name))
+		if rerr != nil {
+			t.Fatalf("d0: %v", rerr)
+		}
+		if !ledgerHead.Match(b) {
+			t.Errorf("docs/ledger/%s does not name its parent commit; a round that cannot say what it was built on is not reviewable", name)
+		}
+	}
+
+	for n := range files {
+		if !rows[n] {
+			t.Errorf("docs/ledger/R%s.md exists but INDEX.md has no row for it", n)
+		}
+	}
+	for n := range rows {
+		if !files[n] {
+			t.Errorf("INDEX.md lists R%s but docs/ledger/R%s.md does not exist", n, n)
+		}
+	}
+	t.Logf("%d rounds, %d files, index and files agree", len(rows), len(files))
+}

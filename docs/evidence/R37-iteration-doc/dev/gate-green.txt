@@ -1,0 +1,2 @@
+    docs_test.go:238: 26 rounds, 26 files, index and files agree
+--- PASS: TestLedgerIndexAndFilesAgree (0.00s)

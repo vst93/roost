@@ -1,0 +1,2 @@
+# 对照 1：INDEX 加一行但没有对应文件
+    docs_test.go:235: INDEX.md lists R37 but docs/ledger/R37.md does not exist

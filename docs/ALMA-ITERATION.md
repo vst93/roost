@@ -784,3 +784,101 @@ composer 的提示；在同一有界批次中补窄窗布局观察。原终端�
 - 4组新tests、相关回归、inventory-only race/build/diff通过，EN/ZH605键。source-free私有HOME/XDG、空discovery allowlist、EN宽/ZH窄窗口覆盖partial/zero/clear/Undo/detail返回/失败写路径；sealed EN窄窗不误报空。完整local.json语义值不变，owned进程清理。
 - `docs/evidence/local-inventory-filter/`保留诊断纠正、ListState DeepEqual测试错误、猜错All drafts label与resize未settle截图限制；只把实际read的settled图作可见证据。无runtime/Android/IME/fullsuite/大库存性能保证；本批不在已分享`.3`里。
 - 后续继续检查只读库存与运行时不可用状态的恢复路径，优先减少需要先换会话才能查看本地保留内容的步骤，维持身份和投递隔离。
+
+## 持续批次 28：A+B 台账遗留与仓库健康（R21–R25）
+
+本批起接入 `docs/ledger/` 台账：一轮一文件、父提交与证据路径明确。此前批次 1–27 的记录
+保持原样不改写，作为当时状态的存档。
+
+- **R21 composer 焦点环**（`87194c3`）：R17 记下的已知缺陷是「mygo 不给 `kindInput` 画环，
+  composer 只有 1px 光标」。改为编辑器自绘（`DrawOver` + `p.FocusRing`），沿用 R17 的
+  双向环带门：聚焦 dark/light 各 3652 像素、未聚焦 0；鼠标点入不点亮（`:focus-visible`
+  语义）；阅读布局隐藏时不画。父提交上为红。
+- **R19 缺项补齐**（`ad8efac`）：结轮时「审批卡换行」不可观测（夹具文案恰好一行）。
+  新增 `fake.World.LongAsk()` 三段落夹具与 `TestAskCardWrapsLongCopy`，1240/640 各判行数、
+  卡内宽、阅读列、省略号、末句。有牙证明：把说明改成 `MaxLines(1)` 后旧门仍全绿、新门双宽红。
+- **R22 CI 门禁起点更正**（`890e088`）：原先「截图门禁不在 CI」的结论**不成立**——`ci.yml`
+  自 `3989d3d` 就有 `window` job 跑 `TestShots`。实补三个真缺口：`-count=1` 防缓存
+  （实测不加则第二次 `(cached)`）、断言 ≥24 张 PNG 真的写出、手机设置截图进 CI、
+  `upload-artifact` 加 `if: always()` 并传日志。
+- **R23 D0 源码级检查重建**（`86288e4`）：`PRINCIPLES.md` 链接的 `internal/d0` 在 mygo 重写时
+  被删，文档却继续宣称有门。重建 8 条可运行判据（扫描器自检、规则 1/2/4×2/5/10、覆盖率守卫），
+  顺带删掉 herdrtui 的 `var _ = exec.Command` 与空 `os/exec` 导入——规则 10 抓出的真实违规。
+  8 类违规注入全部为红。
+- **R24 文档与仓库卫生**（`6b6438f`）：README 计数 80 → 实测值、架构图补 `internal/discovery`
+  与 `internal/d0`、`roostd` hub 段落改写（中继与手机配对不在本二进制里）、12 处死链改指
+  `docs/legacy/`；删 `cmd/_tt.go`、`rmdir cmd/roostd` 与 `internal/hub` 空壳；删除 21 个已合并
+  `iter/*` 分支（本地+远端）与 10 个 `/tmp` worktree，清单记入 `HYGIENE.md`。
+- **R25 需求池并入与 R4-P1 定案**（`8e1db33`）：需求池/未验/流程并入 `POOL.md`；R4-P1 定为
+  「可滚动即可」，并写成三条硬门（G0 记录仍准确、G1 控件真的滚进视野、G2 最小窗口全部可见）。
+
+## 持续批次 29：队列与状态的真实缺陷（R26–R32）
+
+本批全部来自「文案说 A、实际是 B」或「一次点击被当成两次」这类可核对的具体缺陷。
+
+- **R26 队列三种投递状态**（`e8f778c`）：`queueReason` 用
+  `case a.draining[k] || st.QueueSending:` 把「本进程正在发」与「上一进程留下的标记」并成
+  「Sending the first message now…」。`draining` 只在内存，标记却写盘且只有拿到结果才清，
+  于是进程在两者之间退出后，窗口永久宣称正在发送。新增 `queueDeliveryOf()` 八态枚举，
+  遗留标记改为「投递结果未确认，已暂停自动发送」。不改 store 格式与发送语义。
+- **R27 专注摘要与双语键**（`f110b73`）：`focusQueueState` 同样把「确定失败」并进「未确认」，
+  拆出 `readingFocus.failed`；并发现 4 条 palette 文案只有英文、靠回落显示英文句子而无人察觉，
+  补齐后加双语键一致性门（键集合相同、无空串、回落顺序）。
+- **R28 失败队首的重试**（`2f75f30`）：文案承诺「Retry sends this message again」，但失败队列上
+  只有「Take it back」与被禁用的「Resume…」，而 resume 在失败时拒绝是有意的。新增
+  `retryFailedHead`/`startRetry`：单条重发、标记先写盘、成功只出队一条且保持暂停；
+  UI 加二次确认，失败状态不再并列不可用的 Resume。
+- **R29 工具行书签**（`8b581c9`）：Hermes `role=tool` 行也是同一种存储行、ID 就是行号，却被
+  「只认消息行」一刀切拒掉。放开到 `EventMessage`+`EventTool`，仍要求规范正整数 ID；
+  `foldedRow` 把「可点开的一行」与星标改成兄弟节点——实测嵌套时星标不进无障碍树且点击会
+  连带展开/收起。
+- **R30 确认绑定会话与队首**（`4befbd5`）：resume/retry 确认是窗口上的裸 bool，在 A 队列打开
+  确认后切到 B，确认仍开着并直接解除 B 的暂停（探测：`B paused: true → false`）。改为
+  `queueConfirmState{kind, key, head}` + `open(k, head)`。
+- **R31 数据竞争清零**（`a266d59`）：`go test ./internal/app -race` 报 135 处。根因是 `update()`
+  在无窗口时直接在 worker 上执行回调，而整个视图测试套件都在无窗口的 `ui.Tester` 里跑。
+  改为排队 + `View()` 构帧前 drain，测试轮询辅助 `waitTickOf(a)` 每 tick drain。135 → 0，
+  并加进 CI（仅 Linux）。过程中三处被「同步投递」掩盖的行为按意图修正并记录。
+- **R32 停止只发一次**（`8079c30`）：停止按钮由运行时 working 状态驱动，状态要等中断落地才变；
+  真实运行时秒级，在这段时间按钮仍可点，第二次 Ctrl+C 落在 pane 已开始收尾之后。
+  新增 `interrupting` 按会话标记，在途时按钮改为「正在停止…」并禁用。用阻塞到放行的夹具复现：
+  连按三次 → 运行时被要求停止 3 次。
+
+## 持续批次 30：让「对代码的声称」与代码同源（R33–R36）
+
+R26–R32 修的是代码行为；这四轮修的是**关于代码的说法**——它们同样是可核对的断言。
+
+- **R33 消息表只留有人读的 key**（`b40c61d`）：R27 的双语键门只比键集合、不看有没有人读，
+  于是 623 条里沉淀 24 条无人引用（上一版头部/空态的措辞）。删除 23 条（键数 → 601），
+  9 条同状态短形式保留并逐条写明理由。新门识别 `S("k")`、字面量直传、`"prefix." + x`、
+  `S(key + "Hint")` 四种引用形状。自查记录：第一版门禁把 `source.authHint`/
+  `source.deniedHint` 误判为死键并删除（它们由 `S(key + "Hint")` 读），恢复后补上拼接后缀
+  形状并写下这次误判。
+- **R34 README 测试计数实测**（`8721e52`）：该数字曾写 80 而实测 364（R24 修过），随后又漂到
+  304 而实测 341。新门从源码统计顶层测试函数与包数，与 README 那句比对；子测试数只校验
+  量级（漂得最快）。对照：写回 304 → 红。
+- **R35 截图场景数与 expectation 一一对应**（`33ba054`）：`TestShots` 的 24 个场景若有一行
+  没写 expectation，图会被写但不被判——正是 R19 之前 22 张只 `t.Logf` 的状态。新门要求
+  双向一一对应，并校验 README 与 ACCEPTANCE 的张数。加进来第一件事就抓到 README 计数过期。
+- **R36 文档点名的测试必须真的存在**（`11ebc9b`）：R34 在 PRINCIPLES 里写了一个边写边编的
+  测试名。新门要求 README 与 `docs/**.md` 中反引号包裹的测试名都能在源码找到。这条门三次
+  抓到我：编造的名字、因加测试而过期的计数、以及台账里把不存在的名字放进反引号当反例。
+
+## 本批的验证方式（与批次 1–27 的差别）
+
+早期批次以「隔离 fixture + 原生窗口观察 + 截图」为主；批次 28–30 的门全部可以在
+无窗口、无显示、无 GPU 下运行：
+
+```sh
+go build ./... && go vet ./... && go test ./...
+go test -race -count=1 ./internal/app        # R31 起进 CI（仅 Linux）
+ROOST_SHOTS=/tmp/shots go test ./internal/app -run TestShots
+```
+
+门槛口径也有变化：早期强调「每张图人眼看过」，现在改为「语义行 + 几何门 + 场景对应关系」
+三层可判的条件；人眼看图只在设计新场景时使用。原因是 24 张图的人眼复核无法每轮重做，而
+判据可以。
+
+**仍未验**（与早期一致，不因本批变绿而改变）：真实 `hc serve` / 真实 Hermes 多版本 /
+herdr 真实停止延迟、Android 横屏渲染与冷启动 ANR、多平台原生键位与 IME、`Copy` 拒绝注入。
+这些记录在 `docs/ledger/POOL.md`。
