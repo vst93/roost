@@ -1,0 +1,2 @@
+# 对照：让 PRINCIPLES 引用一个不存在的测试名
+    docs_test.go:166: docs/PRINCIPLES.md:87 names "TestNoSuchGuardExists", which is not a test in this tree

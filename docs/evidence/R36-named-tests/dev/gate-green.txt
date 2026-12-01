@@ -1,0 +1,2 @@
+    docs_test.go:173: 35 test names across 36 document(s), all declared
+--- PASS: TestNamedTestsExist (0.02s)

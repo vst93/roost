@@ -84,10 +84,14 @@
 的 Linux 进程树检查，随 mygo 重写删除，**当前不存在**，不要把它当成已验能力。
 
 文档里写死的数字同样会腐烂：README 曾写「runs 80 tests」而实测已是 364。现在
-`TestDocCountsMatchTheTree` 每次 `go test ./...` 都会统计实际测试数与包数，与 README
+`TestREADMEStatesTheRealTestCount` 每次 `go test ./...` 都会统计实际测试数与包数，与 README
 那句里的两个数字逐项比对，不符即红并给出应当写入的值——数字不再靠人记得更新。
 它只看这一句（`runs N tests (M counting subtests) across K packages`），
 别的数字仍需评审核对。
+
+文档里点名的测试同样要真的存在：这条门检查 README 与 `docs/**.md` 中所有反引号包裹的
+test 名字都能在源码里找到。它刚上线就抓到一句写错的引用——一个边写边编的名字，被引用
+的测试从来没有存在过。
 
 验收证据与缺口见 `docs/ACCEPTANCE.md` 与 [legacy 验收清单](legacy/M131-R25.md#实施与验收状态2026-11-17)。
 herdr-core 独立接入尚未对真实 `hc` 验收；本地隔离 Hermes smoke、herdr TUI prompt 与真窗口仍需复跑。
