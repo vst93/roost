@@ -154,12 +154,11 @@ func (a *App) bookmarkAction(c *ui.Context, e core.Event) {
 // bookmarkButton is the star itself, so a row that owns its layout can place it
 // where it belongs.
 func (a *App) bookmarkButton(c *ui.Context, k core.SessionKey, id string, width, height float32) {
-	label, glyph := S("bookmarks.add"), "☆"
+	label, name := S("bookmarks.add"), "star-outline"
 	if a.localBookmarks().Has(k, id) {
-		label, glyph = S("bookmarks.remove"), "★"
+		label, name = S("bookmarks.remove"), "star-filled"
 	}
-	if ui.Button(c, glyph).Width(width).Height(height).FontSize(12).
-		Label(fmt.Sprintf(label, id)).Disabled(a.loading).Clicked() {
+	if b := iconButton(c, name, fmt.Sprintf(label, id)); b.Width(width).Height(height).Disabled(a.loading).Clicked() {
 		a.toggleBookmark(k, id)
 	}
 }

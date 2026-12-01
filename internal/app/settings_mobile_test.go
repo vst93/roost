@@ -243,7 +243,7 @@ func TestSettingsMobileAdvancedKindAndSingleSafeArea(t *testing.T) {
 	tt.SetSize(390, 844)
 	tt.SetInsets(24, 0, 28, 0)
 	tt.Frame()
-	settings, ok := tt.AccessByRole(ui.RoleButton, "⚙  "+S("settings.title"))
+	settings, ok := tt.AccessByRole(ui.RoleButton, S("header.settings"))
 	if !ok {
 		t.Fatal("settings navigation missing")
 	}

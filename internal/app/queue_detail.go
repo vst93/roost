@@ -90,7 +90,7 @@ func (a *App) queueDetailView(c *ui.Context) {
 				Role(ui.RoleDialog).Label(S("queue.detailTitle")).Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, fmt.Sprintf(S("queue.itemNumber"), d.index+1)).FontSize(14).Bold().TextColor(a.pal.Text).Grow(1)
-					if ui.Button(c, "✕").Width(28).Label(S("action.dismiss")).AutoFocus().Clicked() {
+					if b := iconSquare(c, "close", S("action.dismiss"), 28); b.AutoFocus().Clicked() {
 						a.closeQueueDetail()
 					}
 				})

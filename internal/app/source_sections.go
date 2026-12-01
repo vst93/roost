@@ -85,12 +85,18 @@ func (a *App) sourcesColumn(c *ui.Context) {
 	}
 	compact := compactSettings(c)
 	pane := ui.Column(c.Key("settings-sources")).Hidden(compact && !a.settingsSources).FillHeight().Padding(14, 12).Gap(10)
-	if compact { pane.Grow(1) } else { pane.Width(settingsSidebar) }
+	if compact {
+		pane.Grow(1)
+	} else {
+		pane.Width(settingsSidebar)
+	}
 	pane.Children(func() {
 		for _, section := range []settingsSection{settingsLocal, settingsRemote, settingsAdvanced} {
 			section := section
 			b := ui.Button(c, fmt.Sprintf("%s · %d", section.title(), counts[section])).Label(section.title())
-			if compact { b.MinHeight(44) }
+			if compact {
+				b.MinHeight(44)
+			}
 			if a.settingsSection == section {
 				b.Background(a.pal.Selected)
 			}
@@ -125,8 +131,14 @@ func (a *App) sourcesColumn(c *ui.Context) {
 			if a.settingsSection == settingsAdvanced {
 				label = S("remote.addAdvanced")
 			}
-			b := ui.Button(c, "+ "+label)
-			if compact { b.MinHeight(44) }
+			b := ui.Button(c, label)
+			if compact {
+				b.MinHeight(44)
+			}
+			b.Children(func() {
+				ui.Icon(c, icon("plus")).Size(13, 13)
+				ui.Text(c, label).SingleLine()
+			})
 			if b.Clicked() {
 				a.addManualSource()
 			}
@@ -137,7 +149,9 @@ func (a *App) sourcesColumn(c *ui.Context) {
 func (a *App) configuredSourceRow(c *ui.Context, src core.Source, enabled bool) {
 	sel := a.form.editing != nil && a.form.editing.ID == src.ID
 	row := ui.Column(c.Key(src.ID)).Label(view.SourceLabel(src)+" · "+string(src.ID)).Role(ui.RoleButton).Focusable().Padding(10, 12).Radius(8).Gap(2)
-	if compactSettings(c) { row.MinHeight(56) }
+	if compactSettings(c) {
+		row.MinHeight(56)
+	}
 	if sel {
 		row.Background(a.pal.Selected)
 	} else if row.Hovered() {

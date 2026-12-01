@@ -61,7 +61,10 @@ func (a *App) requestJumpView(c *ui.Context, asks []core.Ask) {
 		menu := ui.MenuBase(c, &state.open)
 		menu.Trigger.Label(S("requests.jump")).Description(fmt.Sprintf(S("requests.jumpCount"), len(asks))).Disabled(blocked).Padding(5, 8).Radius(6).
 			Background(a.pal.Panel).Children(func() {
-			ui.Text(c, fmt.Sprintf(S("requests.jumpCount"), len(asks))+" ▾").FontSize(11).TextColor(a.pal.Text2)
+			ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, fmt.Sprintf(S("requests.jumpCount"), len(asks))).FontSize(11).TextColor(a.pal.Text2)
+				ui.Icon(c, icon("chevron-down")).Size(10, 10).TextColor(a.pal.Text2)
+			})
 		})
 		if !menu.Open() {
 			state.items = nil

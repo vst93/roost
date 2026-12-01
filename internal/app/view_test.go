@@ -215,11 +215,10 @@ func TestSettingsIsReachableAndComesBack(t *testing.T) {
 	waitSessions(t, a)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
+	// The footer entry draws a gear beside the word, so its name is the label
+	// on the row rather than a glyph the test could string-match.
 	if err := tt.Click(i18n.S("header.settings")); err != nil {
-		// The footer entry carries an icon and two spaces; find it by label.
-		if err2 := tt.Click("⚙  " + i18n.S("header.settings")); err2 != nil {
-			t.Fatalf("settings entry not clickable: %v / %v", err, err2)
-		}
+		t.Fatalf("settings entry not clickable: %v", err)
 	}
 	tt.Frame()
 	if a.screen != ScreenSettings {

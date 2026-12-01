@@ -15,17 +15,17 @@ import (
 // Sidebar navigation is local to this window. Filtering never changes the
 // selected conversation or sends anything to a source.
 type sidebarState struct {
-	source    core.SourceID
-	query     string
-	filter    int
-	drafts    bool
-	pinned    bool
-	group     string
-	panel     bool
-	sort      int
-	refocusFilters bool
+	source          core.SourceID
+	query           string
+	filter          int
+	drafts          bool
+	pinned          bool
+	group           string
+	panel           bool
+	sort            int
+	refocusFilters  bool
 	expandedFilters bool
-	collapsed map[core.Bucket]bool
+	collapsed       map[core.Bucket]bool
 }
 
 const (
@@ -66,7 +66,9 @@ func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
 		kept := groups[i].Rows[:0]
 		for _, row := range groups[i].Rows {
 			s := row.Session
-			if !groupMatches(localGroups, a.sidebarNav.group, s.Key()) { continue }
+			if !groupMatches(localGroups, a.sidebarNav.group, s.Key()) {
+				continue
+			}
 			if a.sidebarNav.pinned && !row.Pinned {
 				continue
 			}
@@ -196,7 +198,7 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 		Background(a.pal.Elevated).Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
-			ui.Text(c, "▾").FontSize(10).TextColor(a.pal.Text3)
+			ui.Icon(c, icon("chevron-down")).Size(10, 10).TextColor(a.pal.Text3)
 		})
 	})
 	sel.Popup(func(panel ui.Element) {

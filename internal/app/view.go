@@ -166,33 +166,40 @@ func (a *App) phone() bool {
 	return false
 }
 
-// tabBar is the phone's navigation: the two places a person moves between.
+// tabBar is the phone's navigation: the places a person moves between.
+//
+// Each item is a drawing over its word, as a phone's own tab bars are: the word
+// alone was readable but gave the bar no shape, and a bar of grey words at the
+// bottom of a screen reads as a footer rather than as navigation. The word stays
+// because a drawing on its own is a guess the first time.
 func (a *App) tabBar(c *ui.Context) {
 	ui.Row(c).Height(52).Gap(0).AlignItems(ui.Stretch).
 		BorderWidth(1, 0, 0, 0).BorderColor(a.pal.Hairline).
 		Background(a.pal.Panel).Children(func() {
-			tab := func(label string, on bool, fn func()) {
-				col := a.pal.Text3
-				if on {
-					col = a.pal.Text
-				}
-				e := ui.Column(c).Grow(1).Center().Gap(2).Children(func() {
-					ui.Text(c, label).FontSize(11).TextColor(col)
-				})
-				if e.Clicked() {
-					fn()
-				}
+		tab := func(name, label string, on bool, fn func()) {
+			col := a.pal.Text3
+			if on {
+				col = a.pal.Text
 			}
-			tab(S("tab.sessions"), !a.hasSel, func() {
-				a.showSessionList()
+			e := ui.Column(c).Grow(1).Center().Gap(2).
+				Focusable().Role(ui.RoleButton).Label(label).Children(func() {
+				ui.Icon(c, icon(name)).Size(20, 20).TextColor(col)
+				ui.Text(c, label).FontSize(10.5).TextColor(col)
 			})
-			tab(S("tab.chat"), a.hasSel, func() {
-				if !a.hasSel {
-					a.selectFirst()
-				}
-			})
-			tab(S("tab.settings"), false, func() { a.openSettings() })
+			if e.Clicked() {
+				fn()
+			}
+		}
+		tab("sessions", S("tab.sessions"), !a.hasSel, func() {
+			a.showSessionList()
 		})
+		tab("chat", S("tab.chat"), a.hasSel, func() {
+			if !a.hasSel {
+				a.selectFirst()
+			}
+		})
+		tab("gear", S("tab.settings"), false, func() { a.openSettings() })
+	})
 }
 
 // chatArea is the transcript and its composer, with the terminal beside them
@@ -254,7 +261,9 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 				AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "roost").FontSize(14).Bold().TextColor(a.pal.Text)
 				ui.Spacer(c)
-				if ui.Button(c, "?").Label(S("help.title")).KeyShortcuts(0, ui.KeyF1).Width(headerActionSize).Clicked() { a.openShortcutHelp() }
+				if b := iconSquare(c, "help", S("help.title"), headerActionSize); b.KeyShortcuts(0, ui.KeyF1).Clicked() {
+					a.openShortcutHelp()
+				}
 				if !a.hasSel {
 					a.conversationNavigation(c)
 				}
@@ -267,12 +276,14 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 					a.openPalette()
 				}
 				if len(a.client.Creatable()) > 0 {
-					if ui.Button(c, "+").Label(S("header.new")).Width(headerActionSize).Clicked() {
+					if b := iconSquare(c, "plus", S("header.new"), headerActionSize); b.Clicked() {
 						a.openNewChat()
 					}
 				}
 			})
-			if !wide(c) { a.localStorageBanner(c) }
+			if !wide(c) {
+				a.localStorageBanner(c)
+			}
 			a.sidebarControls(c)
 			items := a.sidebarItems()
 			a.sidebarList.Key = func(i int) any {
@@ -358,11 +369,11 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, glass
 			row.Background(a.pal.Hover)
 		}
 		row.Children(func() {
-			arrow := "▾"
+			name := "chevron-down"
 			if closed {
-				arrow = "▸"
+				name = "chevron-right"
 			}
-			ui.Text(c, arrow).FontSize(10).TextColor(a.pal.Text3)
+			ui.Icon(c, icon(name)).Size(11, 11).TextColor(a.pal.Text3)
 			ui.Text(c, it.group.Title).FontSize(10.5).Bold().TextColor(a.pal.Text3)
 			ui.Text(c, fmt.Sprint(len(it.group.Rows))).FontSize(10).TextColor(a.pal.Text3)
 		})
@@ -400,7 +411,7 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) 
 	}
 	ui.Column(c).Padding(3, 8).Children(func() {
 		e := ui.Column(c).Padding(9, 10).Gap(5).Radius(8).Background(bg).
-			Focusable().Role(ui.RoleButton).Label(row.Title+" · "+a.sourceName(s.Source)+" · "+string(s.Source)+" / "+s.ID)
+			Focusable().Role(ui.RoleButton).Label(row.Title + " · " + a.sourceName(s.Source) + " · " + string(s.Source) + " / " + s.ID)
 		e.Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				title := ui.Text(c, row.Title).FontSize(13).TextColor(a.pal.Text).Grow(1).MaxLines(1)
@@ -428,7 +439,9 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) 
 			if row.Draft {
 				caption = S("sidebar.draft") + " · " + strings.Join(strings.Fields(a.local.Get(s.Key()).Draft), " ")
 			}
-			if row.Pinned { caption = S("sidebar.pinned") + " · " + caption }
+			if row.Pinned {
+				caption = S("sidebar.pinned") + " · " + caption
+			}
 			if names := groupNames(a.localGroups().All(), s.Key()); names != "" {
 				ui.Text(c, names).FontSize(10.5).TextColor(a.pal.Text2).MaxLines(1)
 			}
@@ -462,7 +475,10 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) 
 					})
 					cell(markQueuedCell, func() {
 						if row.Queued > 0 {
-							ui.Text(c, fmt.Sprintf("⇢%d", row.Queued)).FontSize(10).TextColor(a.pal.Working)
+							ui.Row(c).Gap(1).AlignItems(ui.Center).Children(func() {
+								ui.Icon(c, icon("queue")).Size(10, 10).TextColor(a.pal.Working)
+								ui.Text(c, fmt.Sprint(row.Queued)).FontSize(10).TextColor(a.pal.Working)
+							})
 						}
 					})
 					cell(markUnreadCell, func() {
@@ -481,11 +497,19 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) 
 // sessionMenu is what a right-click on a row offers: the actions that belong to
 // a session rather than to the window.
 func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
-	if m.Item(S("localTitle.title")).Chosen() { a.openLocalTitle(s.Key()) }
-	if m.Item(S("groups.assign")).Chosen() { a.openGroupManager(s.Key()) }
+	if m.Item(S("localTitle.title")).Chosen() {
+		a.openLocalTitle(s.Key())
+	}
+	if m.Item(S("groups.assign")).Chosen() {
+		a.openGroupManager(s.Key())
+	}
 	pinLabel := S("sidebar.pin")
-	if a.local.Get(s.Key()).Pinned { pinLabel = S("sidebar.unpin") }
-	if m.Item(pinLabel).Chosen() { a.togglePinned(s.Key()) }
+	if a.local.Get(s.Key()).Pinned {
+		pinLabel = S("sidebar.unpin")
+	}
+	if m.Item(pinLabel).Chosen() {
+		a.togglePinned(s.Key())
+	}
 	if a.unreadOf(s.Key()) > 0 && m.Item(S("action.markRead")).Chosen() {
 		a.clearUnread(s.Key())
 		a.refresh()
@@ -506,12 +530,16 @@ func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
 	if terminalAvailable() {
 		if m.Item(S("terminal.original")).Chosen() {
 			a.open(s.Key())
-			if !a.hasSel || a.selected != s.Key() { return }
+			if !a.hasSel || a.selected != s.Key() {
+				return
+			}
 			a.openTerminal()
 		}
 		if m.Item(S("menu.terminalHere")).Chosen() {
 			a.open(s.Key())
-			if !a.hasSel || a.selected != s.Key() { return }
+			if !a.hasSel || a.selected != s.Key() {
+				return
+			}
 			a.openTerminalIn(s.Cwd)
 		}
 	}
@@ -559,12 +587,17 @@ func (a *App) emptySpec(c *ui.Context) (stateSpec, bool) {
 		// Nothing is connected at all. "Pick one from the sidebar" would be a
 		// dead end: the sidebar has nothing to pick.
 		return stateSpec{
-			glyph: "◇",
+			mark:  "nest",
 			title: S("state.noSourceTitle"),
 			body:  S("state.noSourceBody"),
 			actions: func() {
-				if ui.Button(c, "+ "+S("state.addSource")).Clicked() {
+				if b := ui.Button(c, S("state.addSource")); b.Clicked() {
 					a.openSettings()
+				} else {
+					b.Children(func() {
+						ui.Icon(c, icon("plus")).Size(13, 13)
+						ui.Text(c, S("state.addSource")).SingleLine()
+					})
 				}
 			},
 		}, true
@@ -575,7 +608,7 @@ func (a *App) emptySpec(c *ui.Context) (stateSpec, bool) {
 		// the sidebar" would point at an empty list.
 		if len(a.client.Sessions()) == 0 {
 			return stateSpec{
-				glyph: "◇",
+				mark:  "nest",
 				title: S("state.noSessionsTitle"),
 				body:  S("state.noSessionsBody"),
 				actions: func() {
@@ -608,7 +641,7 @@ func (a *App) emptySpec(c *ui.Context) (stateSpec, bool) {
 		body = sourceErrorText(conn.Err) + "\n\n" + S("source.retainedHint")
 	}
 	return stateSpec{
-		glyph: "!",
+		mark:  "alert",
 		title: fmt.Sprintf(S("state.offlineTitle"), name),
 		body:  body,
 		actions: func() {
@@ -638,8 +671,8 @@ func (a *App) sidebarEmpty(c *ui.Context) {
 	ui.Column(c).Padding(16, 14).Gap(8).Children(func() {
 		if spec.spinner {
 			ui.Spinner(c)
-		} else if spec.glyph != "" {
-			ui.Text(c, spec.glyph).FontSize(18).TextColor(a.pal.Text3)
+		} else if spec.mark != "" {
+			ui.Icon(c, icon(spec.mark)).Size(20, 20).TextColor(a.pal.Text3)
 		}
 		ui.Text(c, spec.title).FontSize(12.5).Bold().TextColor(a.pal.Text2)
 		if !wide(c) {
@@ -666,22 +699,27 @@ func (a *App) sidebarFooter(c *ui.Context) {
 			}
 		}
 		ui.Box(c).Height(1).Background(a.pal.Hairline).Margin(0, 0, 6, 0)
-		row := func(label string, fn func()) {
-			e := ui.Row(c).Grow(1).Padding(6, 8).Radius(6).Gap(8).AlignItems(ui.Center).Focusable().Role(ui.RoleButton).Label(label)
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			// The footer row keeps its words but leads with a drawing: a gear
+			// says "settings" in every language, and the label beside it is
+			// still there to read. The two icon-only actions carry their name
+			// as the accessible label, never as a glyph.
+			e := ui.Row(c).Grow(1).Padding(6, 8).Radius(6).Gap(8).AlignItems(ui.Center).
+				Focusable().Role(ui.RoleButton).Label(S("header.settings"))
 			if e.Hovered() {
 				e.Background(a.pal.Hover)
 			}
 			e.Children(func() {
-				ui.Text(c, label).FontSize(12.5).TextColor(a.pal.Text2)
+				ui.Icon(c, icon("gear")).Size(15, 15).TextColor(a.pal.Text2)
+				ui.Text(c, S("header.settings")).FontSize(12.5).TextColor(a.pal.Text2)
 			})
 			if e.Clicked() {
-				fn()
+				a.openSettings()
 			}
-		}
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			row("⚙  "+S("header.settings"), a.openSettings)
-			if ui.Button(c, "☆").Label(S("bookmarks.all")).Width(30).Clicked() { a.openBookmarkLibrary() }
-			if ui.Button(c, S("queues.short")).Label(S("queues.title")).FontSize(12).Clicked() {
+			if b := iconSquare(c, "star-outline", S("bookmarks.all"), 30); b.Clicked() {
+				a.openBookmarkLibrary()
+			}
+			if b := iconSquare(c, "queue", S("queues.title"), 30); b.Clicked() {
 				a.openQueues()
 			}
 		})
@@ -699,15 +737,20 @@ func (a *App) demoNotice(c *ui.Context) {
 	}
 	ui.Column(c).Padding(8, 10).Gap(3).Radius(7).
 		Background(a.pal.Elevated).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, S("conn.demo")).FontSize(10.5).Bold().TextColor(a.pal.Working)
-			})
-			ui.Text(c, S("conn.demoHint")).FontSize(10.5).TextColor(a.pal.Text3).
-				LineHeight(1.45)
-			if ui.Button(c, "+ "+S("state.addSource")).FontSize(11).Clicked() {
-				a.openSettings()
-			}
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, S("conn.demo")).FontSize(10.5).Bold().TextColor(a.pal.Working)
 		})
+		ui.Text(c, S("conn.demoHint")).FontSize(10.5).TextColor(a.pal.Text3).
+			LineHeight(1.45)
+		if b := ui.Button(c, S("state.addSource")); b.FontSize(11).Clicked() {
+			a.openSettings()
+		} else {
+			b.Children(func() {
+				ui.Icon(c, icon("plus")).Size(11, 11)
+				ui.Text(c, S("state.addSource")).FontSize(11).SingleLine()
+			})
+		}
+	})
 }
 
 // isDemo reports whether the only thing connected is the sample source.
@@ -742,106 +785,119 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 	ui.Row(c).Height(52).Padding(0, 18).Gap(10).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).
 		DragWindow().Children(func() {
-			if !wide(c) {
-				if ui.Button(c, "‹").Label(S("header.back")).Width(30).Clicked() {
-					a.showSessionList()
+		if !wide(c) {
+			if b := iconSquare(c, "chevron-left", S("header.back"), 30); b.Clicked() {
+				a.showSessionList()
+			}
+		}
+		if a.hasSel {
+			a.conversationNavigation(c)
+		}
+		if ok {
+			// The title column takes whatever room is left and the action
+			// cluster keeps its own width, so a long title shortens with an
+			// ellipsis instead of pushing the buttons off the edge. Before
+			// this the title had a fixed 460-point cap and no claim on the
+			// row, so at 640 it and the buttons fought for the same space.
+			// Title on its own line, status and path under it. Beside the
+			// title the status pill had to fight it for room and lost its
+			// own label to an ellipsis ("need…"); on the second line it
+			// always has the space it needs, and the title can shorten
+			// freely.
+			ui.Column(c).Gap(2).Grow(1).Children(func() {
+				ui.Text(c, a.sessionTitle(s)).FontSize(15).Bold().TextColor(a.pal.Text).
+					MaxLines(1)
+				meta := s.Cwd
+				if meta == "" {
+					meta = view.SourceLabel(a.sourceOf(s.Source))
 				}
-			}
-			if a.hasSel {
-				a.conversationNavigation(c)
-			}
-			if ok {
-				// The title column takes whatever room is left and the action
-				// cluster keeps its own width, so a long title shortens with an
-				// ellipsis instead of pushing the buttons off the edge. Before
-				// this the title had a fixed 460-point cap and no claim on the
-				// row, so at 640 it and the buttons fought for the same space.
-				// Title on its own line, status and path under it. Beside the
-				// title the status pill had to fight it for room and lost its
-				// own label to an ellipsis ("need…"); on the second line it
-				// always has the space it needs, and the title can shorten
-				// freely.
-				ui.Column(c).Gap(2).Grow(1).Children(func() {
-					ui.Text(c, a.sessionTitle(s)).FontSize(15).Bold().TextColor(a.pal.Text).
-						MaxLines(1)
-					meta := s.Cwd
-					if meta == "" {
-						meta = view.SourceLabel(a.sourceOf(s.Source))
-					}
-					// History can revisit identical session titles from different
-					// sources. Keep that identity visible even without the sidebar.
-					meta = string(s.Source) + " · " + meta
-					if a.local.Get(s.Key()).Title != "" { meta += " · " + S("localTitle.marker") }
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						a.headerStatus(c, s)
-						ui.Text(c, meta).FontSize(11).TextColor(a.pal.Text3).MaxLines(1)
-					})
+				// History can revisit identical session titles from different
+				// sources. Keep that identity visible even without the sidebar.
+				meta = string(s.Source) + " · " + meta
+				if a.local.Get(s.Key()).Title != "" {
+					meta += " · " + S("localTitle.marker")
+				}
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					a.headerStatus(c, s)
+					ui.Text(c, meta).FontSize(11).TextColor(a.pal.Text3).MaxLines(1)
 				})
-			} else {
-				// Nothing in the header: the pane already explains the state,
-				// and saying "Choose a session" twice in one window reads as a
-				// stutter.
-				ui.Spacer(c)
+			})
+		} else {
+			// Nothing in the header: the pane already explains the state,
+			// and saying "Choose a session" twice in one window reads as a
+			// stutter.
+			ui.Spacer(c)
+		}
+		if ok {
+			caps := a.capsOf(a.selected)
+			if !caps.Has(core.CapSend) {
+				ui.Row(c).Padding(2, 8).Radius(999).Background(a.pal.Elevated).
+					Border(1, a.pal.Hairline).Children(func() {
+					ui.Text(c, S("settings.readonly")).FontSize(10.5).TextColor(a.pal.Text3)
+				})
 			}
-			if ok {
-				caps := a.capsOf(a.selected)
-				if !caps.Has(core.CapSend) {
-					ui.Row(c).Padding(2, 8).Radius(999).Background(a.pal.Elevated).
-						Border(1, a.pal.Hairline).Children(func() {
-							ui.Text(c, S("settings.readonly")).FontSize(10.5).TextColor(a.pal.Text3)
-						})
+			// Three frequent actions stay on the surface; everything else
+			// lives behind one menu, so the header stops reading as a row of
+			// glyphs. Every action keeps its own name and its own condition.
+			ui.Row(c).Gap(headerActionGap).Padding(1).Radius(8).
+				Background(a.pal.Elevated).AlignItems(ui.Center).Children(func() {
+				searchBtn := iconSquare(c, "search", S("header.search"), headerActionSize)
+				if a.palette.focusReturn {
+					searchBtn.Focus()
+					a.palette.focusReturn = false
 				}
-				// Three frequent actions stay on the surface; everything else
-				// lives behind one menu, so the header stops reading as a row of
-				// glyphs. Every action keeps its own name and its own condition.
-				ui.Row(c).Gap(headerActionGap).Padding(1).Radius(8).
-					Background(a.pal.Elevated).AlignItems(ui.Center).Children(func() {
-						searchBtn := ui.Button(c, "⌕").Label(S("header.search")).Width(headerActionSize)
-						if a.palette.focusReturn {
-							searchBtn.Focus()
-							a.palette.focusReturn = false
+				if searchBtn.Clicked() {
+					if a.searching {
+						a.closeFind()
+					} else {
+						a.openFind()
+					}
+				}
+				if b := iconSquare(c, "refresh", S("header.refresh"), headerActionSize); b.Clicked() {
+					a.refreshSource(a.selected.Source)
+				}
+				if caps.Has(core.CapNew) {
+					if b := iconSquare(c, "plus", S("header.new"), headerActionSize); b.Disabled(!a.connected(a.selected)).Clicked() {
+						a.openNewChat()
+					}
+				}
+				// The menu button is the same shape as its neighbours: an
+				// iconButton carries the drawing, and PopoverMenuButton hangs
+				// the menu off it. Before this it was a "⋯" character, which
+				// the surrounding 1.5-point drawings made look like a typo.
+				more := iconSquare(c, "more", S("header.more"), headerActionSize)
+				more.PopoverMenuButton(func(m *ui.Menu) {
+					// The name stays the parent's: the glyph used to change
+					// with the terminal's state, the accessible name did not.
+					if terminalAvailable() {
+						if m.Item(S("action.terminal")).Chosen() {
+							a.openTerminal()
 						}
-						if searchBtn.Clicked() {
-							if a.searching { a.closeFind() } else { a.openFind() }
+					}
+					if m.Item(S("bookmarks.title")).Chosen() {
+						a.openBookmarks()
+					}
+					if m.Item(S("groups.manageLabel")).Chosen() {
+						a.openGroupManager(s.Key())
+					}
+					// One action, one name: the item is always "Reading
+					// focus" to assistive technology, and only the words
+					// it draws follow the state.
+					reading := m.Item(S("readingFocus.title"))
+					reading.Content(func(ic ui.MenuItemContent) {
+						text := S("readingFocus.title")
+						if a.readingFocus {
+							text = S("readingFocus.exit")
 						}
-						if ui.Button(c, "⟳").Label(S("header.refresh")).Width(headerActionSize).Clicked() {
-							a.refreshSource(a.selected.Source)
-						}
-						if caps.Has(core.CapNew) {
-							if ui.Button(c, "+").Label(S("header.new")).Width(headerActionSize).Disabled(!a.connected(a.selected)).Clicked() {
-								a.openNewChat()
-							}
-						}
-						ui.PopoverMenuButton(c, "⋯", func(m *ui.Menu) {
-							// The name stays the parent's: the glyph used to change
-							// with the terminal's state, the accessible name did not.
-							if terminalAvailable() {
-								if m.Item(S("action.terminal")).Chosen() {
-									a.openTerminal()
-								}
-							}
-							if m.Item(S("bookmarks.title")).Chosen() { a.openBookmarks() }
-							if m.Item(S("groups.manageLabel")).Chosen() {
-								a.openGroupManager(s.Key())
-							}
-							// One action, one name: the item is always "Reading
-							// focus" to assistive technology, and only the words
-							// it draws follow the state.
-							reading := m.Item(S("readingFocus.title"))
-							reading.Content(func(ic ui.MenuItemContent) {
-								text := S("readingFocus.title")
-								if a.readingFocus {
-									text = S("readingFocus.exit")
-								}
-								ui.Text(ic.Context, text).TextColor(ic.Text).MaxLines(1)
-							})
-							if reading.Chosen() {
-								a.toggleReadingFocus()
-							}
-						}).Label(S("header.more")).Width(headerActionSize).Height(headerActionSize)
+						ui.Text(ic.Context, text).TextColor(ic.Text).MaxLines(1)
 					})
-			}
-		})
+					if reading.Chosen() {
+						a.toggleReadingFocus()
+					}
+				})
+			})
+		}
+	})
 }
 
 // The mark strip's fixed cells, in the one order the row uses: state, failed,
@@ -946,11 +1002,15 @@ func (a *App) transcriptView(c *ui.Context) {
 			a.searchBar(c)
 		}
 		if a.bookmarkID != "" {
-			ui.Row(c).Padding(6,18).Gap(8).Children(func() {
+			ui.Row(c).Padding(6, 18).Gap(8).Children(func() {
 				label := fmt.Sprintf(S("bookmarks.located"), a.bookmarkID)
-				if bookmarkIndex(a.transcript,a.bookmarkID)<0 { label=S("bookmarks.missing") }
-				ui.Text(c,label).FontSize(11).TextColor(a.pal.Text2).Grow(1)
-				if ui.Button(c,"✕").Label(S("bookmarks.dismiss")).Width(28).Clicked() { a.bookmarkID="" }
+				if bookmarkIndex(a.transcript, a.bookmarkID) < 0 {
+					label = S("bookmarks.missing")
+				}
+				ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).Grow(1)
+				if b := iconSquare(c, "close", S("bookmarks.dismiss"), 28); b.Clicked() {
+					a.bookmarkID = ""
+				}
 			})
 		}
 		if a.loading && len(evs) == 0 && !hasPreview {
@@ -971,7 +1031,7 @@ func (a *App) transcriptView(c *ui.Context) {
 				return
 			}
 			a.statePane(c, stateSpec{
-				glyph: "◇",
+				mark:  "nest",
 				title: S("session.noneSelected"),
 				body:  S("session.noneHint"),
 				actions: func() {
@@ -990,7 +1050,7 @@ func (a *App) transcriptView(c *ui.Context) {
 				body = S("state.emptyReadonlyBody")
 			}
 			a.statePane(c, stateSpec{
-				glyph: "◇",
+				mark:  "nest",
 				title: S("state.emptyTitle"),
 				body:  body,
 			})
@@ -1013,11 +1073,13 @@ func (a *App) transcriptView(c *ui.Context) {
 					ui.Column(c).Children(func() {
 						if a.searching && a.findID != "" && evs[i].ID == a.findID {
 							label := S("search.current")
-							if a.findIndex < 0 { label = S("search.resultMarker") }
+							if a.findIndex < 0 {
+								label = S("search.resultMarker")
+							}
 							ui.Text(c, label).FontSize(10.5).TextColor(a.pal.Working).Padding(4, 0)
 						}
-						if a.bookmarkID!="" && evs[i].ID==a.bookmarkID {
-							ui.Text(c,S("bookmarks.marker")).FontSize(10.5).TextColor(a.pal.Working).Padding(4,0)
+						if a.bookmarkID != "" && evs[i].ID == a.bookmarkID {
+							ui.Text(c, S("bookmarks.marker")).FontSize(10.5).TextColor(a.pal.Working).Padding(4, 0)
 						}
 						a.eventRow(c, evs[i], prevEvent(evs, i))
 					})
@@ -1075,7 +1137,7 @@ func (a *App) livePreviewView(c *ui.Context) {
 		ui.Box(c).Height(1).Background(a.pal.Hairline)
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, S("preview.title")).FontSize(11).Bold().TextColor(a.pal.Text2).Grow(1)
-			if ui.Button(c, "✕").Label(S("action.dismiss")).Width(28).Clicked() {
+			if b := iconSquare(c, "close", S("action.dismiss"), 28); b.Clicked() {
 				a.clearPreview()
 			}
 		})
@@ -1175,10 +1237,12 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 						LineHeight(1.5).Selectable()
 				})
 			})
-			if !grouped || bookmarkable(a.sourceOf(a.selected.Source).Kind,e) {
+			if !grouped || bookmarkable(a.sourceOf(a.selected.Source).Kind, e) {
 				ui.Row(c).Justify(ui.End).Gap(8).AlignItems(ui.Center).Children(func() {
-					if !grouped { a.eventTime(c,e) }
-					a.bookmarkAction(c,e)
+					if !grouped {
+						a.eventTime(c, e)
+					}
+					a.bookmarkAction(c, e)
 				})
 			}
 		})
@@ -1186,11 +1250,13 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 	}
 	ui.Column(c).Width(w).Padding(gap, 0, 0, 0).Gap(6).Children(func() {
 		// The clock opens a run, so it is drawn before what it times.
-		if !grouped || bookmarkable(a.sourceOf(a.selected.Source).Kind,e) {
+		if !grouped || bookmarkable(a.sourceOf(a.selected.Source).Kind, e) {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				if !grouped { a.eventTime(c,e) }
+				if !grouped {
+					a.eventTime(c, e)
+				}
 				ui.Spacer(c)
-				a.bookmarkAction(c,e)
+				a.bookmarkAction(c, e)
 			})
 		}
 		switch e.Kind {
@@ -1262,11 +1328,11 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 			// The arrow is the affordance, so it is the one thing that answers the
 			// pointer; a row of grey glyphs with no change under the cursor reads as
 			// inert text.
-			arrow := "▸"
+			name := "chevron-right"
 			if open {
-				arrow = "▾"
+				name = "chevron-down"
 			}
-			ui.Text(c, arrow).FontSize(9).TextColor(a.pal.Text3)
+			ui.Icon(c, icon(name)).Size(9, 9).TextColor(a.pal.Text3)
 			ui.Text(c, label).Font("monospace").FontSize(11.5).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
 		})
 		if row.Clicked() {
@@ -1301,7 +1367,7 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 								a.expand(e)
 							}
 						}
-						if ui.Button(c, S("action.copy")).FontSize(11).Clicked() {
+						if b := iconButton(c, "copy", S("action.copy")); b.Clicked() {
 							a.copyText(e.Text)
 						}
 					})
@@ -1340,7 +1406,6 @@ func (a *App) expand(e core.Event) {
 	}()
 }
 
-
 // writingCue is the mark under a reply that is still arriving. Words fading in
 // one at a time are the progress; this is only the confirmation that more is
 // coming, which matters when a model pauses mid-sentence and the transcript
@@ -1378,8 +1443,10 @@ func motionFor(p ui.Preferences, d time.Duration) time.Duration {
 
 // stateSpec is one "nothing to show" panel.
 type stateSpec struct {
-	// glyph is the mark above the title, when there is no spinner.
-	glyph string
+	// mark is the icon above the title, when there is no spinner: a drawing
+	// from the icon set rather than a character, so the empty states belong to
+	// the same visual language as the rest of the window.
+	mark string
 	// spinner shows a spinner in place of the glyph.
 	spinner bool
 	title   string
@@ -1399,8 +1466,8 @@ func (a *App) statePane(c *ui.Context, spec stateSpec) {
 	ui.Column(c).Grow(1).Center().Gap(10).Padding(24).Children(func() {
 		if spec.spinner {
 			ui.Spinner(c)
-		} else if spec.glyph != "" {
-			ui.Text(c, spec.glyph).FontSize(28).TextColor(a.pal.Text3)
+		} else if spec.mark != "" {
+			ui.Icon(c, icon(spec.mark)).Size(32, 32).TextColor(a.pal.Text3)
 		}
 		if spec.title != "" {
 			ui.Text(c, spec.title).FontSize(14.5).Bold().TextColor(a.pal.Text2).
@@ -1420,7 +1487,7 @@ func (a *App) statePane(c *ui.Context, spec stateSpec) {
 func (a *App) errorPane(c *ui.Context, err error) {
 	body := a.historyErrorText(err)
 	a.statePane(c, stateSpec{
-		glyph: "!",
+		mark:  "alert",
 		title: S("error.title"),
 		body:  body,
 		actions: func() {
@@ -1465,8 +1532,8 @@ func (a *App) toastLayer(c *ui.Context) {
 			}
 			ui.Row(c).Padding(8, 14).Radius(10).Background(a.pal.Selected).
 				Border(1, a.pal.Hairline).Children(func() {
-					ui.Text(c, t.text).FontSize(12).TextColor(col).MaxWidth(520)
-				})
+				ui.Text(c, t.text).FontSize(12).TextColor(col).MaxWidth(520)
+			})
 		}
 	})
 }

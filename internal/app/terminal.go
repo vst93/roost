@@ -143,7 +143,7 @@ func (a *App) terminalView(c *ui.Context) {
 				ui.Text(c, t.cwd).FontSize(11).TextColor(a.pal.Text3)
 			}
 			ui.Spacer(c)
-			if ui.Button(c, "✕").Label(S("terminal.close")).Width(24).Clicked() {
+			if b := iconSquare(c, "close", S("terminal.close"), 24); b.Clicked() {
 				a.closeTerminal()
 			}
 		})

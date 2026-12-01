@@ -22,11 +22,18 @@ import (
 
 // cancelFormTest invalidates both transport work and any queued UI result.
 func (a *App) cancelFormTest() {
-	if a.form.testCancel != nil { a.form.testCancel(); a.form.testCancel = nil; a.form.testing = false; a.form.testSeq++ }
+	if a.form.testCancel != nil {
+		a.form.testCancel()
+		a.form.testCancel = nil
+		a.form.testing = false
+		a.form.testSeq++
+	}
 }
 
 func (a *App) openSettings() {
-	if a.blockQueueEditNavigation() { return }
+	if a.blockQueueEditNavigation() {
+		return
+	}
 	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
@@ -63,18 +70,22 @@ func (a *App) settingsView(c *ui.Context) {
 		ui.Row(c).Height(maxf(bar.Bottom, 0)+52).Padding(bar.Bottom, 18, 0, 18).
 			Gap(10).AlignItems(ui.Center).DragWindow().
 			BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
-				backLabel := S("header.back")
-				if compact && a.settingsSources { backLabel = S("settings.returnContent") }
-				if ui.Button(c, "‹").Label(backLabel).Width(44).MinHeight(44).Clicked() {
-					a.backSettings(compact)
-				}
-				ui.Text(c, S("settings.title")).FontSize(15).Bold().TextColor(a.pal.Text)
-				ui.Spacer(c)
-				if ui.Button(c, "?").Label(S("help.title")).KeyShortcuts(0, ui.KeyF1).Width(44).MinHeight(44).Clicked() { a.openShortcutHelp() }
-				if ui.PrimaryButton(c, S("settings.done")).MinHeight(44).Clicked() {
-					a.closeSettings()
-				}
-			})
+			backLabel := S("header.back")
+			if compact && a.settingsSources {
+				backLabel = S("settings.returnContent")
+			}
+			if b := iconSquare(c, "chevron-left", backLabel, 44); b.MinHeight(44).Clicked() {
+				a.backSettings(compact)
+			}
+			ui.Text(c, S("settings.title")).FontSize(15).Bold().TextColor(a.pal.Text)
+			ui.Spacer(c)
+			if b := iconSquare(c, "help", S("help.title"), 44); b.KeyShortcuts(0, ui.KeyF1).MinHeight(44).Clicked() {
+				a.openShortcutHelp()
+			}
+			if ui.PrimaryButton(c, S("settings.done")).MinHeight(44).Clicked() {
+				a.closeSettings()
+			}
+		})
 		a.localStorageBanner(c)
 		ui.Row(c.Key("settings-navigation")).Hidden(!compact).Padding(8, 12).Gap(10).AlignItems(ui.Center).Children(func() {
 			if ui.Button(c, S("settings.sources")).MinHeight(44).Clicked() {
@@ -106,7 +117,9 @@ func (a *App) editSource(src core.Source) {
 	a.cancelFormTest()
 	a.confirm = confirmState{}
 	a.settingsSection = sourceSection(a.settings.Get(), src)
-	if a.settingsSection != settingsLocal { a.stopDiscovery() }
+	if a.settingsSection != settingsLocal {
+		a.stopDiscovery()
+	}
 	a.form = settingsForm{
 		editing: &src,
 		name:    src.Name,
@@ -168,7 +181,9 @@ func compactSettings(c *ui.Context) bool {
 
 // Keep settings actions touchable without enlarging desktop controls.
 func settingsControlHeight(c *ui.Context) float32 {
-	if compactSettings(c) { return 44 }
+	if compactSettings(c) {
+		return 44
+	}
 	return 0
 }
 
@@ -186,7 +201,9 @@ func (a *App) backSettings(compact bool) {
 func (a *App) settingsForm(c *ui.Context) {
 	compact := compactSettings(c)
 	padding := float32(26)
-	if compact { padding = 16 }
+	if compact {
+		padding = 16
+	}
 	ui.Scroll(c.Key("settings-content")).Hidden(compact && a.settingsSources).Grow(1).MinHeight(0).FillHeight().Children(func() {
 		ui.Column(c).Padding(24, padding).Gap(22).FillWidth().MaxWidth(fieldWidth + padding*2).Children(func() {
 			if a.form.editing != nil {
@@ -215,7 +232,9 @@ func (a *App) sourceFields(c *ui.Context) {
 	src := a.form.editing
 	managed := a.settings.Get().Access[src.ID].Local
 	ui.Text(c, S("settings.editSource")).FontSize(15).Bold().TextColor(a.pal.Text)
-	if src.ID != "" { a.sourceDiagnostics(c, src.ID) }
+	if src.ID != "" {
+		a.sourceDiagnostics(c, src.ID)
+	}
 
 	// One field: a label, an input of a readable width, and the hint under it
 	// rather than as the placeholder, where it disappeared the moment a value
@@ -224,8 +243,12 @@ func (a *App) sourceFields(c *ui.Context) {
 		ui.Column(c).Gap(5).Children(func() {
 			ui.Text(c, label).FontSize(11.5).TextColor(a.pal.Text2)
 			in := ui.TextInput(c.Key(label), v).Label(label).Placeholder(placeholder).Grow(1)
-			if compact { in.MinHeight(44) }
-			if label == S("settings.token") { in.Password() }
+			if compact {
+				in.MinHeight(44)
+			}
+			if label == S("settings.token") {
+				in.Password()
+			}
 			if hint != "" {
 				ui.Text(c, hint).FontSize(10.5).TextColor(a.pal.Text3)
 			}
@@ -249,18 +272,29 @@ func (a *App) sourceFields(c *ui.Context) {
 			if compact {
 				value := kinds[a.form.kind]
 				changed = ui.Select(c.Key("source-kind"), &value, kinds).Label(S("settings.kind")).MinHeight(44).FillWidth().Changed()
-				if changed { for i, label := range kinds { if value == label { a.form.kind = i; break } } }
+				if changed {
+					for i, label := range kinds {
+						if value == label {
+							a.form.kind = i
+							break
+						}
+					}
+				}
 			} else {
 				changed = ui.Segmented(c, &a.form.kind, kinds...).Changed()
 			}
-			if changed { src.Kind = kindOf(a.form.kind) }
+			if changed {
+				src.Kind = kindOf(a.form.kind)
+			}
 		})
 	}
 
 	if src.Kind == core.KindHermes {
 		if !managed {
 			hint := ""
-			if a.settingsSection == settingsRemote { hint = S("remote.addressHint") }
+			if a.settingsSection == settingsRemote {
+				hint = S("remote.addressHint")
+			}
 			field(S("settings.addr"), &a.form.addr, S("settings.addrHint"), hint)
 		} else {
 			ui.Text(c, src.Addr).FontSize(11).TextColor(a.pal.Text3)
@@ -273,14 +307,16 @@ func (a *App) sourceFields(c *ui.Context) {
 		ui.Column(c).Gap(5).Children(func() {
 			ui.Text(c, S("settings.pass")).FontSize(11.5).TextColor(a.pal.Text2)
 			in := ui.TextInput(c.Key("source-password"), &a.form.pass).Label(S("settings.pass")).Password().Grow(1)
-			if compact { in.MinHeight(44) }
+			if compact {
+				in.MinHeight(44)
+			}
 		})
 		if src.ID != "" {
 			ui.Text(c, S("remote.credentialsHint")).FontSize(11).TextColor(a.pal.Text3)
 			if ui.Button(c, S("remote.clearCredentials")).MinHeight(settingsControlHeight(c)).Clicked() {
-				a.confirm = confirmState{open:true, title:S("remote.clearCredentials"), action:S("remote.confirmClear"),
-					body:view.SourceLabel(*src)+" · "+string(src.ID)+"\n"+S("remote.clearCredentialsHint"),
-					onYes:a.clearSourceCredentials}
+				a.confirm = confirmState{open: true, title: S("remote.clearCredentials"), action: S("remote.confirmClear"),
+					body:  view.SourceLabel(*src) + " · " + string(src.ID) + "\n" + S("remote.clearCredentialsHint"),
+					onYes: a.clearSourceCredentials}
 			}
 		}
 	} else if !managed {
@@ -309,7 +345,7 @@ func (a *App) sourceFields(c *ui.Context) {
 				id := src.ID
 				a.confirm = confirmState{
 					open: true, title: S("settings.delete"),
-					body: view.SourceLabel(*src)+" · "+string(src.ID)+"\n"+S("remote.removeHint"),
+					body: view.SourceLabel(*src) + " · " + string(src.ID) + "\n" + S("remote.removeHint"),
 					onYes: func() {
 						a.removeSource(id)
 					},
@@ -332,19 +368,25 @@ func (a *App) sourceFields(c *ui.Context) {
 func (a *App) confirmDialog(c *ui.Context) {
 	ui.Column(c).Padding(12, 14).Radius(10).Gap(10).
 		Background(a.pal.Elevated).Border(1, a.pal.Hairline).Children(func() {
-			ui.Text(c, a.confirm.title).FontSize(12.5).Bold().TextColor(a.pal.Text)
-			ui.Text(c, a.confirm.body).FontSize(12).TextColor(a.pal.Text2)
-			ui.Row(c).Gap(8).Wrap().Children(func() {
-				if ui.Button(c, S("settings.cancel")).MinHeight(settingsControlHeight(c)).Clicked() { a.confirm = confirmState{} }
-				action := a.confirm.action
-				if action == "" { action = S("settings.delete") }
-				if ui.PrimaryButton(c, action).MinHeight(settingsControlHeight(c)).Clicked() {
-					fn := a.confirm.onYes
-					a.confirm = confirmState{}
-					if fn != nil { fn() }
+		ui.Text(c, a.confirm.title).FontSize(12.5).Bold().TextColor(a.pal.Text)
+		ui.Text(c, a.confirm.body).FontSize(12).TextColor(a.pal.Text2)
+		ui.Row(c).Gap(8).Wrap().Children(func() {
+			if ui.Button(c, S("settings.cancel")).MinHeight(settingsControlHeight(c)).Clicked() {
+				a.confirm = confirmState{}
+			}
+			action := a.confirm.action
+			if action == "" {
+				action = S("settings.delete")
+			}
+			if ui.PrimaryButton(c, action).MinHeight(settingsControlHeight(c)).Clicked() {
+				fn := a.confirm.onYes
+				a.confirm = confirmState{}
+				if fn != nil {
+					fn()
 				}
-			})
+			}
 		})
+	})
 }
 
 // appearanceFields is the theme, language and notification controls.
@@ -392,8 +434,12 @@ func (a *App) appearanceFields(c *ui.Context) {
 
 // testSource probes the source in the form without saving it.
 func (a *App) testSource() {
-	if a.form.editing == nil || a.form.testing { return }
-	if !a.settings.Get().Enabled(a.form.editing.ID) { return }
+	if a.form.editing == nil || a.form.testing {
+		return
+	}
+	if !a.settings.Get().Enabled(a.form.editing.ID) {
+		return
+	}
 	a.form.testSeq++
 	seq := a.form.testSeq
 	a.form.testing = true
@@ -401,7 +447,12 @@ func (a *App) testSource() {
 	editing := a.form.editing
 	src := core.Source{ID: editing.ID, Kind: kindOf(a.form.kind), Name: a.form.name, Addr: a.form.addr}
 	if a.settingsSection == settingsRemote {
-		if err := validateRemoteSource(src); err != nil { a.form.testing=false; a.form.testMsg=err.Error(); a.form.testErr=true; return }
+		if err := validateRemoteSource(src); err != nil {
+			a.form.testing = false
+			a.form.testMsg = err.Error()
+			a.form.testErr = true
+			return
+		}
 	}
 	token, user, pass := a.form.token, a.form.user, a.form.pass
 	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
@@ -420,7 +471,9 @@ func (a *App) testSource() {
 		a.update(func() {
 			// A probe belongs to this form instance and these exact values.
 			// It cannot publish into a different source or newly edited fields.
-			if a.form.editing != editing || a.form.testSeq != seq { return }
+			if a.form.editing != editing || a.form.testSeq != seq {
+				return
+			}
 			a.form.testing = false
 			a.form.testCancel = nil
 			if a.form.addr != src.Addr || a.form.name != src.Name || kindOf(a.form.kind) != src.Kind ||
@@ -429,7 +482,10 @@ func (a *App) testSource() {
 				return
 			}
 			a.form.testErr = err != nil
-			if err != nil { a.form.testMsg = sourceErrorText(err); return }
+			if err != nil {
+				a.form.testMsg = sourceErrorText(err)
+				return
+			}
 			a.form.testMsg = fmt.Sprintf("%s · %s (%d)", S("source.testPassed"), view.CapSummary(caps), len(sessions))
 		})
 	}()
@@ -469,7 +525,11 @@ func (a *App) saveSource() {
 	}
 	src.Remote, src.ViaHub = a.form.editing.Remote, a.form.editing.ViaHub
 	if a.settingsSection == settingsRemote {
-		if err := validateRemoteSource(src); err != nil { a.form.err=err; a.refresh(); return }
+		if err := validateRemoteSource(src); err != nil {
+			a.form.err = err
+			a.refresh()
+			return
+		}
 	}
 	if s.Access[src.ID].Local {
 		src.Kind, src.Addr = a.form.editing.Kind, a.form.editing.Addr
@@ -487,14 +547,22 @@ func (a *App) saveSource() {
 	if !found {
 		s.Sources = append(s.Sources, src)
 	}
-	if !a.prepareReconnect() { return }
+	if !a.prepareReconnect() {
+		return
+	}
 	rollback, err := writeSourceCredentials(mygo.Secrets, src.ID, []sourceCredential{
-		{field:"token", value:a.form.token}, {field:"user", value:a.form.user}, {field:"pass", value:a.form.pass},
+		{field: "token", value: a.form.token}, {field: "user", value: a.form.user}, {field: "pass", value: a.form.pass},
 	})
-	if err != nil { a.form.err = err; a.refresh(); return }
+	if err != nil {
+		a.form.err = err
+		a.refresh()
+		return
+	}
 	if err := a.settings.Save(s); err != nil {
 		a.form.err = err
-		if back := rollback(); back != nil { a.form.err = back }
+		if back := rollback(); back != nil {
+			a.form.err = back
+		}
 		a.refresh()
 		return
 	}
@@ -516,10 +584,19 @@ func (a *App) removeSource(id core.SourceID) {
 	}
 	s.Sources = kept
 	delete(s.Access, id)
-	if !a.prepareReconnect() { return }
-	if err := a.settings.Save(s); err != nil { a.form.err = err; a.refresh(); return }
+	if !a.prepareReconnect() {
+		return
+	}
+	if err := a.settings.Save(s); err != nil {
+		a.form.err = err
+		a.refresh()
+		return
+	}
 	for _, field := range []string{"token", "user", "pass"} {
-		if err := mygo.Secrets.Delete(string(id)+"/"+field); err != nil { a.toastErr(S("remote.credentialsLeft")); break }
+		if err := mygo.Secrets.Delete(string(id) + "/" + field); err != nil {
+			a.toastErr(S("remote.credentialsLeft"))
+			break
+		}
 	}
 	a.form = settingsForm{}
 	a.replaceConnections()
@@ -528,16 +605,28 @@ func (a *App) removeSource(id core.SourceID) {
 
 // reconnect rebuilds every connection from the settings.
 func (a *App) reconnect() {
-	if !a.prepareReconnect() { return }
+	if !a.prepareReconnect() {
+		return
+	}
 	a.replaceConnections()
 }
 
 func (a *App) prepareReconnect() bool {
-	if a.blockQueueEditNavigation() { return false }
-	if a.local.Err()!=nil { a.openLocalRecovery(); return false }
-	if !a.persistDraft() { a.toastErr(S("composer.unsavedHint")); return false }
+	if a.blockQueueEditNavigation() {
+		return false
+	}
+	if a.local.Err() != nil {
+		a.openLocalRecovery()
+		return false
+	}
+	if !a.persistDraft() {
+		a.toastErr(S("composer.unsavedHint"))
+		return false
+	}
 	for k, st := range a.local.All() {
-		if len(st.Queue) == 0 || st.QueuePaused { continue }
+		if len(st.Queue) == 0 || st.QueuePaused {
+			continue
+		}
 		if err := a.local.Update(k, func(s *store.SessionLocal) { s.QueuePaused = true }); err != nil {
 			a.queueSaveError(err)
 			return false
@@ -560,7 +649,9 @@ func (a *App) replaceConnections() {
 	a.findTarget = nil
 	a.queueDetail = nil
 	a.closeNewChat()
-	if a.term != nil && a.term.original { a.closeTerminal() }
+	if a.term != nil && a.term.original {
+		a.closeTerminal()
+	}
 	a.queueConfirm = queueConfirmState{}
 	a.closePalette()
 	// Answers and especially secret fields belong to this connection only.
@@ -587,7 +678,9 @@ func (a *App) replaceConnections() {
 	old.Close()
 	go func() {
 		for _, src := range settings.Sources {
-			if settings.Enabled(src.ID) { cl.Add(a.ctx, src, a.build) }
+			if settings.Enabled(src.ID) {
+				cl.Add(a.ctx, src, a.build)
+			}
 		}
 	}()
 	a.refresh()

@@ -88,7 +88,7 @@ func (a *App) findOptionsView(c *ui.Context) {
 		sel.Trigger.Label(S("search.scope")).Grow(1).Padding(5, 8).Radius(6).Background(a.pal.Panel).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, o.scope.String()).FontSize(11).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
-				ui.Text(c, "▾").FontSize(10).TextColor(a.pal.Text3)
+				ui.Icon(c, icon("chevron-down")).Size(10, 10).TextColor(a.pal.Text3)
 			})
 		})
 		sel.Popup(func(panel ui.Element) {

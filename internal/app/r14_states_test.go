@@ -87,7 +87,7 @@ func TestEmptyStatesSayWhatAndWhatNext(t *testing.T) {
 		}
 		// What next: a visible, keyboard-reachable action.
 		action := map[string]string{
-			"no-source":     "+ " + S("state.addSource"),
+			"no-source":     S("state.addSource"),
 			"empty-session": S("state.openSettings"),
 			"no-session":    S("session.openFirst"),
 			"no-match":      S("sidebar.clearFilters"),

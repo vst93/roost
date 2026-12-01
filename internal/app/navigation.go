@@ -74,12 +74,12 @@ func (a *App) navigateConversation(delta int) {
 func (a *App) conversationNavigation(c *ui.Context) {
 	ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
 		for _, delta := range []int{-1, 1} {
-			glyph, label := "←", S("nav.back")
+			name, label := "arrow-left", S("nav.back")
 			if delta > 0 {
-				glyph, label = "→", S("nav.forward")
+				name, label = "arrow-right", S("nav.forward")
 			}
 			_, _, ok := a.navigation.target(delta)
-			if ui.Button(c, glyph).Width(28).Label(label).Disabled(!ok || a.navigationBlocked()).Clicked() {
+			if b := iconSquare(c, name, label, 28); b.Disabled(!ok || a.navigationBlocked()).Clicked() {
 				a.navigateConversation(delta)
 			}
 		}

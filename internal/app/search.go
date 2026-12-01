@@ -325,7 +325,7 @@ func (a *App) palettePanel(c *ui.Context, back ui.Element) {
 					}
 					return false
 				})
-				if ui.Button(c, "✕").Label(S("action.dismiss")).Width(38).Clicked() {
+				if b := iconSquare(c, "close", S("action.dismiss"), 38); b.Clicked() {
 					a.closePalette()
 				}
 			})

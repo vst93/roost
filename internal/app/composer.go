@@ -140,8 +140,8 @@ func (a *App) composerView(c *ui.Context) {
 						a.saveDraft()
 					}
 				} else if a.composer != "" {
-					// Saved: a quiet dot instead of a line of text.
-					ui.Text(c, "•").FontSize(10.5).TextColor(a.pal.Done).Label(S("composer.saved"))
+					// Saved: a quiet check instead of a line of text.
+					ui.Icon(c, icon("check")).Size(11, 11).TextColor(a.pal.Done).Label(S("composer.saved"))
 				}
 				expand := S("composer.expand")
 				if a.composerExpanded {
