@@ -42,7 +42,7 @@ var shotExpectations = []shotExpect{
 		exact: []string{
 			"needs you", "Demo data", "Fix the flaky upload test",
 			"Run once", "Allow for this session", "Don't run it",
-			"Message", "Queues", "+ Add a source", "Queue",
+			"Message", "Queues", "Add a source", "Queue",
 		},
 	},
 	// The same frame in the light palette: the palette must not drop content.
@@ -155,7 +155,7 @@ var shotExpectations = []shotExpect{
 	// the way to add a source, and none of the other empty states.
 	{
 		scene:     "no-source-dark",
-		exact:     []string{"No source is connected", "+ Add a source"},
+		exact:     []string{"No source is connected", "Add a source"},
 		contains:  []string{"Open Settings to discover local services"},
 		forbidden: []string{"No sessions yet", "Choose a session", "Connecting to"},
 	},

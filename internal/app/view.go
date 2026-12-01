@@ -848,10 +848,10 @@ func (a *App) sidebarFooter(c *ui.Context) {
 			if e.Clicked() {
 				a.openSettings()
 			}
-			if b := iconSquare(c, "star-outline", S("bookmarks.all"), 30); b.Clicked() {
+			if b := wordedIconButton(c, "star-outline", S("bookmarks.all"), 11); b.Clicked() {
 				a.openBookmarkLibrary()
 			}
-			if b := iconSquare(c, "queue", S("queues.title"), 30); b.Clicked() {
+			if b := wordedIconButton(c, "queue", S("queues.short"), 11); b.Clicked() {
 				a.openQueues()
 			}
 		})
