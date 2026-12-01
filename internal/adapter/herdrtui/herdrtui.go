@@ -574,12 +574,6 @@ func (a *Adapter) Interrupt(ctx context.Context, paneID string) error {
 	return a.sendKeys(ctx, paneID, "", "ctrl+c")
 }
 
-// Keys types a keystroke into a pane, which is the write half of "the terminal
-// is still there".
-func (a *Adapter) Keys(ctx context.Context, paneID string, keys ...string) error {
-	return a.sendKeys(ctx, paneID, "", keys...)
-}
-
 // lastPathPart is the last element of a path, for naming a pane by where it is.
 func lastPathPart(p string) string {
 	p = strings.TrimRight(strings.TrimSpace(p), "/")

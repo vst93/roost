@@ -1,0 +1,9 @@
+# 父提交 410ac81 上运行同一道门（当时这 7 个还没删）
+    deadcode_test.go:170: d0: 7 exported function(s) in internal/ are never named anywhere else:
+        	app.StatusColor (internal/app/theme.go)
+        	herdrtui.Keys (internal/adapter/herdrtui/herdrtui.go)
+        	hermes.LastErr (internal/adapter/hermes/login.go)
+        	view.ErrorLine (internal/view/view.go)
+        	view.IsFoldable (internal/view/view.go)
+        	view.PendingLine (internal/view/view.go)
+        	view.Plural (internal/view/view.go)

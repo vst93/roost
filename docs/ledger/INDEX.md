@@ -39,7 +39,8 @@ R44 | liveStatus 的两条生命周期规则 | 2bc9013 | PASS
 R45 | pump 的两种结局 | f1d4cc2 | PASS
 R46 | 重连退避的规则与可取消等待 | 3da3e37 | PASS
 R47 | mergeLocked 的 pending 分支不是冗余 | feabb9c | PASS
-R48 | 深链的转义分隔符 | 本轮提交 | PASS
+R48 | 深链的转义分隔符 | 410ac81 | PASS
+R49 | 七个没人调用的导出函数 | 本轮提交 | PASS
 
 每轮细节见同目录 `R<nn>.md`；证据根 `evidence/R<nn>-*`（见各轮文件）。
 需求池、未验项与 R4-P1 定案见同目录 `POOL.md`；仓库卫生记录见 `HYGIENE.md`。

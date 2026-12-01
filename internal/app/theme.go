@@ -120,9 +120,6 @@ func (p Palette) Theme(dark bool) *ui.Theme {
 	return &t
 }
 
-// StatusColor is the one place a status becomes a color.
-func (p Palette) StatusColor(s ui.Color) ui.Color { return s }
-
 // DotColor maps a semantic role to the palette's color for it.
 func (p Palette) DotColor(role int) ui.Color {
 	switch role {

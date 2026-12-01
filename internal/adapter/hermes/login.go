@@ -33,11 +33,11 @@ import (
 type loginState struct {
 	cfg Config
 
-	mu       sync.Mutex
-	access   string
-	refresh  string
-	expires  time.Time
-	lastErr  error
+	mu      sync.Mutex
+	access  string
+	refresh string
+	expires time.Time
+	lastErr error
 	// cooldown keeps a rejected login from being retried in a loop: the
 	// password route is rate limited per address, and that budget belongs to
 	// the person's own dashboard too.
@@ -88,13 +88,9 @@ func (l *loginState) Invalidate() {
 	l.mu.Unlock()
 }
 
-// LastErr reports why the last login attempt failed, for the settings screen.
-func (l *loginState) LastErr() error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.lastErr
-}
-
+// setErr records why a login attempt failed. The reason is re-reported while the
+// cooldown lasts, so a settings screen that retries during it sees the same cause
+// instead of a generic "cooling down".
 func (l *loginState) setErr(err error) {
 	l.mu.Lock()
 	l.lastErr = err

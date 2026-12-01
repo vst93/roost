@@ -1,0 +1,3 @@
+# 对照：加一个没人调用的导出函数
+    deadcode_test.go:170: d0: 1 exported function(s) in internal/ are never named anywhere else:
+        	view.StaleLabel (internal/view/zz_dead_probe.go)

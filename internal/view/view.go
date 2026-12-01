@@ -7,7 +7,6 @@
 package view
 
 import (
-	"fmt"
 	"path"
 	"sort"
 	"strings"
@@ -339,12 +338,6 @@ func EventHeading(e core.Event) string {
 // person said) rather than as document text on the left.
 func IsBubble(e core.Event) bool { return e.Kind == core.EventMessage && e.Role == core.RoleUser }
 
-// IsFoldable reports whether an event starts folded: tool calls and reasoning
-// are one line until asked for.
-func IsFoldable(e core.Event) bool {
-	return e.Kind == core.EventTool || e.Kind == core.EventThinking
-}
-
 // AskTitle is what an ask's card says first.
 func AskTitle(a core.Ask) string {
 	if strings.TrimSpace(a.Title) != "" {
@@ -359,14 +352,6 @@ func AskTitle(a core.Ask) string {
 		return i18n.S("ask.secret")
 	}
 	return i18n.S("ask.title")
-}
-
-// PendingLine is the one-line summary a blocked session row carries.
-func PendingLine(n int) string {
-	if n <= 0 {
-		return ""
-	}
-	return i18n.N("session.pending", n)
 }
 
 // ComposerHint says what the composer's placeholder is, which depends on what
@@ -388,15 +373,6 @@ func ComposerHint(c core.Cap, blocked bool) string {
 	return i18n.S("composer.placeholder")
 }
 
-// ErrorLine turns an error into the sentence the person reads: the runtime's
-// own words, with a hint only when roost knows one.
-func ErrorLine(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
-}
-
 func firstLine(s string, max int) string {
 	s = strings.TrimSpace(s)
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
@@ -407,12 +383,4 @@ func firstLine(s string, max int) string {
 		return string([]rune(s)[:max]) + "…"
 	}
 	return s
-}
-
-// Plural is a testable helper for the count-bearing messages.
-func Plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return fmt.Sprintf(many, n)
 }

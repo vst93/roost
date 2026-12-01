@@ -564,7 +564,6 @@ var en = map[string]string{
 	// Sessions
 	"session.untitled":     "Untitled session",
 	"session.messages":     "%d msgs",
-	"session.pending":      "%d waiting",
 	"session.noneSelected": "Choose a session",
 	"session.noneHint":     "Pick one from the sidebar to read it, and to answer what is waiting.",
 	"session.openFirst":    "Open the first conversation",
@@ -1241,7 +1240,6 @@ var zh = map[string]string{
 
 	"session.untitled":     "未命名会话",
 	"session.messages":     "%d 条",
-	"session.pending":      "%d 项待处理",
 	"session.noneSelected": "选择一个会话",
 	"session.noneHint":     "从左侧挑一个，读它的记录，回答它等你回答的问题。",
 	"session.openFirst":    "打开第一个会话",

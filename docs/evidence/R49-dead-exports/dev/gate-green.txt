@@ -1,0 +1,2 @@
+    deadcode_test.go:174: 188 exported function(s) in internal/, all named elsewhere
+--- PASS: TestNoExportedFunctionIsUncalled (0.15s)
