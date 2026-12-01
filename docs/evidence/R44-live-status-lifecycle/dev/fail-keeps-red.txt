@@ -1,0 +1,2 @@
+# 变异 D：fail() 不再清空该来源的 liveStatus
+    live_status_test.go:247: a failed source kept its pushed status

@@ -1,0 +1,2 @@
+# 变异 E：Removed 不再清除 liveStatus
+--- FAIL: TestARemovalDropsTheLiveStatus (5.01s)

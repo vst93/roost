@@ -1,0 +1,7 @@
+--- PASS: TestPushedStatusSurvivesAPollThatDisagrees (0.01s)
+--- PASS: TestAnAssistantEventMeansWorking (0.01s)
+--- PASS: TestAnAskMarksTheSessionBlockedUntilItIsAnswered (0.03s)
+--- PASS: TestPolledSourcesDoNotKeepLiveStatus (0.01s)
+--- PASS: TestAFailureDropsThatSourcesLiveStatus (0.01s)
+--- PASS: TestARemovalDropsTheLiveStatus (0.01s)
+ok  	github.com/vst93/roost/internal/client	0.065s

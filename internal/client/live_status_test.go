@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -211,5 +212,68 @@ func TestPolledSourcesDoNotKeepLiveStatus(t *testing.T) {
 	}})
 	if s, _ := c.Session(core.SessionKey{Source: "demo", ID: "s4"}); s.Status != core.StatusWorking {
 		t.Errorf("a push source stopped honouring its pushed status: %q, want working", s.Status)
+	}
+}
+
+// TestAFailureDropsThatSourcesLiveStatus is G4: when a source fails, its pushed
+// statuses are discarded with it. Keeping them would let a dead source's last
+// "working" outlive the connection and overwrite the list that a later, healthy
+// reconnection brings — the window would show a turn that nothing is running.
+func TestAFailureDropsThatSourcesLiveStatus(t *testing.T) {
+	c, src := liveApp(t)
+	defer c.Close()
+	src.push(core.Notice{Source: "demo", Session: "s4", Status: core.StatusWorking})
+	waitFor(t, func() bool { return statusOf(c, "s4") == core.StatusWorking })
+
+	// A second source's status must not be collateral damage.
+	c.Add(context.Background(), core.Source{ID: "other", Kind: core.KindHermes}, func(s core.Source) (adapter.Adapter, error) {
+		w := &watchSource{World: fake.New()}
+		w.World.SetSource(s.ID)
+		return w, nil
+	})
+	waitFor(t, func() bool { _, ok := c.Session(core.SessionKey{Source: "other", ID: "s4"}); return ok })
+	c.mu.Lock()
+	c.liveStatus[core.SessionKey{Source: "other", ID: "s4"}] = core.StatusWorking
+	c.mu.Unlock()
+
+	// "demo" fails.
+	c.fail("demo", errors.New("socket closed"))
+
+	c.mu.Lock()
+	_, demoKept := c.liveStatus[core.SessionKey{Source: "demo", ID: "s4"}]
+	_, otherKept := c.liveStatus[core.SessionKey{Source: "other", ID: "s4"}]
+	c.mu.Unlock()
+	if demoKept {
+		t.Error("a failed source kept its pushed status")
+	}
+	if !otherKept {
+		t.Error("failing one source dropped another source's status")
+	}
+}
+
+// TestARemovalDropsTheLiveStatus is G5: a pushed Removed notice forgets the
+// entry. A session that is gone cannot have a live status, and keeping one means
+// the next list that reports the ID at all would be overridden by a stale value.
+func TestARemovalDropsTheLiveStatus(t *testing.T) {
+	c, src := liveApp(t)
+	defer c.Close()
+	src.push(core.Notice{Source: "demo", Session: "s4", Status: core.StatusWorking})
+	waitFor(t, func() bool { return statusOf(c, "s4") == core.StatusWorking })
+
+	src.push(core.Notice{Source: "demo", Session: "s4", Removed: true})
+	waitFor(t, func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		_, kept := c.liveStatus[core.SessionKey{Source: "demo", ID: "s4"}]
+		return !kept
+	})
+
+	// And the entry stays gone when the session comes back in a list: the list is
+	// then the authority, not a value from before the removal.
+	mergeLikeRefresh(c, "demo", []core.Session{{
+		ID: "s4", Title: "t", Status: core.StatusIdle, Updated: time.Now(),
+	}})
+	if got := statusOf(c, "s4"); got != core.StatusIdle {
+		t.Errorf("a removed session's old status came back: %q, want idle", got)
 	}
 }
