@@ -7,6 +7,8 @@
 package app
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -185,6 +187,19 @@ const (
 // humanist note in an otherwise system-grey window. It falls back to the
 // platform's serif where Georgia is not installed.
 const SerifDisplay = "Georgia, 'New York', 'Times New Roman', serif"
+
+// The motion, in durations. The reference allows colour to change and nothing
+// else: "200 ms, ease-out, colour only" — a slide or a scale in a desktop app
+// reads as a web page imitating one. Displacement is reserved for the phone's
+// navigation gesture, where the platform's own idiom expects it.
+const (
+	// MotionDuration is every colour and opacity change: hover, selection,
+	// focus, a panel appearing.
+	MotionDuration = 200 * time.Millisecond
+	// MotionQuick is the disclosure that opens under a tool row, which is a
+	// small area and would feel lagging at the full duration.
+	MotionQuick = 140 * time.Millisecond
+)
 
 // SansUI is the body and control family. An empty string is the toolkit's
 // system font, which is the right answer on every platform.

@@ -87,6 +87,9 @@ func (a *App) glass(c *ui.Context) bool { return c.Vibrancy() }
 // The panel must already carry its Radius: glass is shaped by the element's
 // radius, exactly as a background is, so the caller keeps its own corners.
 func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
+	// Every dialog passes through here, so the fade-in lives here too rather
+	// than at twelve call sites that would drift apart.
+	panel = panel.Transition(overlayTransition(c))
 	if a.glass(c) {
 		return panel.Material(glass.Glass{})
 	}
@@ -428,7 +431,7 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, glass
 	if it.header {
 		closed := a.sidebarNav.collapsed[it.group.Bucket]
 		row := ui.Row(c).Padding(10, 14, 6, 14).Gap(6).AlignItems(ui.Center).
-			Focusable().Role(ui.RoleButton).Label(it.group.Title)
+			Focusable().Role(ui.RoleButton).Label(it.group.Title).Transition(colourTransition(c))
 		if row.Hovered() {
 			row.Background(a.pal.Hover)
 		}
@@ -479,6 +482,7 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) 
 	// with neither sans badge still does not collapse below it.
 	ui.Column(c).Padding(2, 8).Children(func() {
 		e := ui.Column(c).Padding(3, 10).Gap(1).MinHeight(RowHeight).Radius(RadiusControl).Background(bg).
+			Transition(colourTransition(c)).
 			Focusable().Role(ui.RoleButton).Label(row.Title + " · " + a.sourceName(s.Source) + " · " + string(s.Source) + " / " + s.ID)
 		e.Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -1390,7 +1394,7 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 	// carries the button role) and toggle the row while being clicked.
 	ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {
 		row := ui.Row(c).Padding(6, 9).Radius(RadiusControl).Gap(7).AlignItems(ui.Center).Grow(1).
-			Focusable().Role(ui.RoleButton).Label(label)
+			Focusable().Role(ui.RoleButton).Label(label).Transition(colourTransition(c))
 		if row.Hovered() {
 			row.Background(a.pal.Hover)
 		}
@@ -1424,8 +1428,9 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 		// an instant change when the system asks for less motion.
 		ui.Column(c).Padding(0, 10).
 			Transition(ui.ElementTransition{
-				Duration: motion(c, 140*time.Millisecond),
-				Enter:    &ui.Motion{Y: -4},
+				Duration: motion(c, MotionQuick),
+				Colors:   true,
+				Enter:    &ui.Motion{},
 			}).
 			Children(func() {
 				ui.Column(c).Radius(RadiusControl).Background(a.pal.Code).Border(1, a.pal.Hairline).Children(func() {
@@ -1504,11 +1509,37 @@ func motion(c *ui.Context, d time.Duration) time.Duration {
 
 // motionFor is the same decision without a frame around it, so a test can ask
 // both preferences directly.
+//
+// It returns a negative duration, not zero, for less motion. MyGo reads a zero
+// Duration as "the default 200 ms" and a negative one as "no transition at
+// all", so zero would turn animation *on* for the people who asked it off —
+// the opposite of what this is for.
 func motionFor(p ui.Preferences, d time.Duration) time.Duration {
 	if p.ReduceMotion {
 		return -1
 	}
 	return d
+}
+
+// overlayTransition fades a dialog in as it appears: opacity only, over the same
+// 200 ms, because the reference forbids a dialog that slides or scales — that is
+// the language of a web modal, not of a window.
+func overlayTransition(c *ui.Context) ui.ElementTransition {
+	return ui.ElementTransition{
+		Duration: motion(c, MotionDuration),
+		Colors:   true,
+		Enter:    &ui.Motion{},
+	}
+}
+
+// colourTransition animates a state change and nothing else: the reference
+// allows 200 ms ease-out on colour, and forbids displacement or scaling, which
+// is what makes a desktop app read as a web page imitating one.
+func colourTransition(c *ui.Context) ui.ElementTransition {
+	return ui.ElementTransition{
+		Duration: motion(c, MotionDuration),
+		Colors:   true,
+	}
 }
 
 // stateSpec is one "nothing to show" panel.
