@@ -134,7 +134,7 @@ func (a *App) splitView(c *ui.Context, glass bool) {
 // keyboard). Applying those insets again would waste the phone's usable area.
 func (a *App) narrowView(c *ui.Context, glass bool) {
 	bar := c.TitleBar()
-	ui.Column(c).Fill().Children(func() {
+	pane := ui.Column(c).Fill().Children(func() {
 		// One pane at a time, and the pane is opaque: the sidebar's material
 		// belongs to the desktop layout, where there is a sidebar beside
 		// content. A full-screen list drawn on the material would put the
@@ -152,14 +152,78 @@ func (a *App) narrowView(c *ui.Context, glass bool) {
 			a.tabBar(c)
 		}
 	})
+	if a.phone() {
+		a.swipeBack(c, pane)
+	}
+}
+
+// swipeBack is the phone's way out of a conversation: a rightward drag from the
+// left edge goes back to the session list, as every iOS navigation controller
+// does.
+//
+// It watches the pane the gesture would move rather than laying a transparent
+// strip over its left edge. A strip has to pass presses through to the list
+// underneath, and an element that passes them through is never pressed itself,
+// so the drag it reports is always zero — the gesture silently did nothing.
+// Reading the pane's own pointer avoids that entirely.
+//
+// The gesture starts only inside the left TouchTarget, and ends with a rightward
+// travel of a quarter of the width. Both bounds exist for the same reason: a
+// conversation is a scroller, and a drag that began anywhere would fight its
+// vertical scroll and its text selection.
+func (a *App) swipeBack(c *ui.Context, pane ui.Element) {
+	if !a.hasSel {
+		// Already on the list: there is nothing to go back to.
+		a.swipe = swipeState{}
+		return
+	}
+	w, _ := c.Size()
+	x, _, ok := pane.PointerPosition()
+	if !pane.Pressed() {
+		if a.swipe.active {
+			travel := a.swipe.lastX - a.swipe.startX
+			a.swipe = swipeState{}
+			if travel >= w/4 {
+				a.showSessionList()
+			}
+		}
+		return
+	}
+	if !a.swipe.active {
+		// A press that began at the edge is this gesture; one anywhere else is
+		// the list's, and stays the list's.
+		if ok && x < TouchTarget {
+			a.swipe = swipeState{active: true, startX: x, lastX: x}
+		}
+		return
+	}
+	if ok {
+		a.swipe.lastX = x
+	}
+}
+
+// swipeState is the edge drag in progress, if any.
+type swipeState struct {
+	active bool
+	startX float32
+	lastX  float32
 }
 
 // phone reports whether the window is a phone's, which is where a bar of tabs
 // at the bottom belongs: the desktop's narrow layout has no system chrome to
 // match, and a tab bar there would be a second way to do what the sidebar
 // already does.
+//
+// The platform is a field rather than a direct runtime.GOOS read so the phone
+// layout can be tested: a test cannot change the GOOS it was compiled for, and
+// a layout nobody can exercise is a layout nobody has checked. It is empty on a
+// real run, which is what makes it fall through to the real platform.
 func (a *App) phone() bool {
-	switch runtime.GOOS {
+	platform := a.platform
+	if platform == "" {
+		platform = runtime.GOOS
+	}
+	switch platform {
 	case "ios", "android":
 		return true
 	}
@@ -261,7 +325,7 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 				AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "roost").FontSize(14).Bold().TextColor(a.pal.Text)
 				ui.Spacer(c)
-				if b := iconSquare(c, "help", S("help.title"), headerActionSize); b.KeyShortcuts(0, ui.KeyF1).Clicked() {
+				if b := iconSquare(c, "help", S("help.title"), a.actionSize()); b.KeyShortcuts(0, ui.KeyF1).MinHeight(a.actionSize()).Clicked() {
 					a.openShortcutHelp()
 				}
 				if !a.hasSel {
@@ -276,7 +340,7 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 					a.openPalette()
 				}
 				if len(a.client.Creatable()) > 0 {
-					if b := iconSquare(c, "plus", S("header.new"), headerActionSize); b.Clicked() {
+					if b := iconSquare(c, "plus", S("header.new"), a.actionSize()); b.Clicked() {
 						a.openNewChat()
 					}
 				}
@@ -835,7 +899,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 			// glyphs. Every action keeps its own name and its own condition.
 			ui.Row(c).Gap(headerActionGap).Padding(1).Radius(RadiusControl).
 				Background(a.pal.Elevated).AlignItems(ui.Center).Children(func() {
-				searchBtn := iconSquare(c, "search", S("header.search"), headerActionSize)
+				searchBtn := iconSquare(c, "search", S("header.search"), a.actionSize())
 				if a.palette.focusReturn {
 					searchBtn.Focus()
 					a.palette.focusReturn = false
@@ -847,11 +911,11 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 						a.openFind()
 					}
 				}
-				if b := iconSquare(c, "refresh", S("header.refresh"), headerActionSize); b.Clicked() {
+				if b := iconSquare(c, "refresh", S("header.refresh"), a.actionSize()); b.Clicked() {
 					a.refreshSource(a.selected.Source)
 				}
 				if caps.Has(core.CapNew) {
-					if b := iconSquare(c, "plus", S("header.new"), headerActionSize); b.Disabled(!a.connected(a.selected)).Clicked() {
+					if b := iconSquare(c, "plus", S("header.new"), a.actionSize()); b.Disabled(!a.connected(a.selected)).Clicked() {
 						a.openNewChat()
 					}
 				}
@@ -859,7 +923,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 				// iconButton carries the drawing, and PopoverMenuButton hangs
 				// the menu off it. Before this it was a "⋯" character, which
 				// the surrounding 1.5-point drawings made look like a typo.
-				more := iconSquare(c, "more", S("header.more"), headerActionSize)
+				more := iconSquare(c, "more", S("header.more"), a.actionSize())
 				more.PopoverMenuButton(func(m *ui.Menu) {
 					// The name stays the parent's: the glyph used to change
 					// with the terminal's state, the accessible name did not.
@@ -911,6 +975,18 @@ const headerActionGap = 2
 // headerActionSize is the one size for every square action in the header: the
 // glyphs differ, but a row of buttons that are different sizes reads as noise.
 const headerActionSize = 34
+
+// actionSize is the header's square action size for this window.
+//
+// A mouse can hit a 34-point target; a thumb cannot, and a phone's own bars use
+// 44. The size is per window rather than per platform constant so the two
+// layouts cannot drift: every action in a row takes the same value from here.
+func (a *App) actionSize() float32 {
+	if a.phone() {
+		return TouchTarget
+	}
+	return headerActionSize
+}
 
 // headerStatus is the one word that says what the agent is doing, next to the
 // title. The sidebar's dot is a glance; this is the answer to "why is nothing

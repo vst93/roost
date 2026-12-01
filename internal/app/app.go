@@ -82,6 +82,12 @@ type App struct {
 	composerFocus    bool
 	readingFocus     bool
 
+	// platform overrides runtime.GOOS for the layout's phone decisions, so a
+	// test can exercise the phone layout. Empty on a real run.
+	platform string
+	// swipe is the phone's edge drag back to the session list.
+	swipe swipeState
+
 	// sidebarWidth and listSplit are the layout's remembered sizes.
 	sidebarWidth float32
 	sidebarNav   sidebarState
