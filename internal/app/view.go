@@ -1642,9 +1642,17 @@ func (a *App) statePane(c *ui.Context, spec stateSpec) {
 			// control stay at desktop density, which is what the same reference
 			// asks for. A narrow window steps down to the subheading size, so a
 			// phone does not get a headline wider than its screen.
-			size := FontHeading
-			if !wide(c) {
-				size = FontSubhead
+			// Three sizes, one per token, by how much room the pane has: the
+			// reference's display size on a wide window, its heading on a
+			// narrower one, its subheading on a phone. A single size at every
+			// width is what makes a placeholder look pasted in.
+			w, _ := c.Size()
+			size := FontSubhead
+			switch {
+			case w >= 1100:
+				size = FontDisplay
+			case wide(c):
+				size = FontHeading
 			}
 			ui.Text(c, spec.title).Font(SerifDisplay).FontSize(size).FontWeight(600).
 				TextColor(a.pal.Text).MaxWidth(420).TextAlign(ui.Center)
