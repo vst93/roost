@@ -146,13 +146,13 @@ func (a *App) searchBar(c *ui.Context) {
 			}
 			ui.Text(c, label).FontSize(11).TextColor(a.pal.Text3)
 		}
-		if b := iconSquare(c, "arrow-up", S("search.previous"), 28); b.Disabled(n == 0).Clicked() {
+		if b := iconSquare(c, "arrow-up", S("search.previous"), a.tapSize(28)); b.Disabled(n == 0).Clicked() {
 			a.stepFind(-1)
 		}
-		if b := iconSquare(c, "arrow-down", S("search.next"), 28); b.Disabled(n == 0).Clicked() {
+		if b := iconSquare(c, "arrow-down", S("search.next"), a.tapSize(28)); b.Disabled(n == 0).Clicked() {
 			a.stepFind(1)
 		}
-		if b := iconSquare(c, "close", S("action.dismiss"), 28); b.Clicked() {
+		if b := iconSquare(c, "close", S("action.dismiss"), a.tapSize(28)); b.Clicked() {
 			a.closeFind()
 		}
 	})

@@ -93,6 +93,35 @@ func TestPaletteSurfacesAreThreeDistinctDepths(t *testing.T) {
 	}
 }
 
+// glassSurfaces are the two extremes the sidebar's material can composite
+// over: a white desktop (lightest, where dark palette text is hardest to read)
+// and a black one (darkest, where light palette text is). The material is 80%
+// opaque, so what a person actually reads is Glass over the desktop, not Glass
+// itself — checking the base colour alone would say nothing about the screen.
+func glassSurfaces(p Palette) []struct {
+	name   string
+	color  ui.Color
+	want   float64
+	opaque bool
+} {
+	composite := func(backdrop uint8) ui.Color {
+		mix := func(fg, bg uint8) uint8 {
+			a := float64(p.Glass.A) / 255
+			return uint8(math.Round(float64(fg)*a + float64(bg)*(1-a)))
+		}
+		return ui.RGBA(mix(p.Glass.R, backdrop), mix(p.Glass.G, backdrop), mix(p.Glass.B, backdrop), 255)
+	}
+	return []struct {
+		name   string
+		color  ui.Color
+		want   float64
+		opaque bool
+	}{
+		{"Glass over white", composite(255), 4.5, false},
+		{"Glass over black", composite(0), 4.5, false},
+	}
+}
+
 // TestPaletteTextContrast is the readability gate: body text, secondary text,
 // tertiary text and every status colour, measured on all five surfaces.
 func TestPaletteTextContrast(t *testing.T) {
@@ -104,7 +133,11 @@ func TestPaletteTextContrast(t *testing.T) {
 		{"Light", Light()},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			surfs := surfaces(c.p)
+			// Opaque surfaces and the material's two extremes together: the
+			// sidebar carries status sentences on glass, so passing on the
+			// three greys alone would leave the one surface a person stares at
+			// unmeasured.
+			surfs := append(surfaces(c.p), glassSurfaces(c.p)...)
 			for _, col := range []struct {
 				name string
 				c    ui.Color
@@ -131,9 +164,19 @@ func TestPaletteTextContrast(t *testing.T) {
 					t.Errorf("%s: Unknown dot on %s ratio %.3f, want >= 3.0", c.name, s.name, ratio)
 				}
 			}
-			// The one primary action carries white label text on AccentFill.
-			if ratio := focusContrastRatio(c.p.OnAccent, c.p.AccentFill); ratio < 4.5 {
-				t.Errorf("%s: OnAccent on AccentFill ratio %.3f, want >= 4.5", c.name, ratio)
+			// The one primary action carries white label text on AccentFill,
+			// and keeps it under the pointer: AccentHover is a fill, not a
+			// 1px mark, so it is held to the text floor too.
+			for _, s := range []struct {
+				name string
+				bg   ui.Color
+			}{
+				{"AccentFill", c.p.AccentFill},
+				{"AccentHover", c.p.AccentHover},
+			} {
+				if ratio := focusContrastRatio(c.p.OnAccent, s.bg); ratio < 4.5 {
+					t.Errorf("%s: OnAccent on %s ratio %.3f, want >= 4.5", c.name, s.name, ratio)
+				}
 			}
 			// Accent is a graphic (selection, links, a 1px mark), so 3:1.
 			for _, s := range surfs {

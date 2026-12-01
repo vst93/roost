@@ -154,7 +154,7 @@ func (a *App) splitView(c *ui.Context, glass bool) {
 		// material; letting the transcript go transparent would put the
 		// desktop behind the text, and no sentence is readable over a
 		// wallpaper. The material is a sidebar's, not the window's.
-		ui.Column(c).Grow(1).FillHeight().Background(a.pal.Bg).Children(func() {
+		ui.Column(c).Grow(1).FillHeight().Background(a.pal.Panel).Children(func() {
 			a.header(c, bar)
 			a.localStorageBanner(c)
 			a.chatArea(c)
@@ -174,8 +174,10 @@ func (a *App) narrowView(c *ui.Context, glass bool) {
 		// belongs to the desktop layout, where there is a sidebar beside
 		// content. A full-screen list drawn on the material would put the
 		// desktop behind a list of sessions.
-		ui.Column(c).Grow(1).Background(a.pal.Bg).Children(func() {
+		ui.Column(c).Grow(1).Background(a.pal.Panel).Children(func() {
 			if !a.hasSel {
+				// The list fills the pane here, so it is the sidebar's own
+				// surface rather than the content's.
 				a.sidebar(c, bar, false)
 				return
 			}
@@ -267,23 +269,23 @@ func (a *App) phone() bool {
 
 // tabBar is the phone's navigation: the places a person moves between.
 //
-// Each item is a drawing over its word, as a phone's own tab bars are: the word
-// alone was readable but gave the bar no shape, and a bar of grey words at the
-// bottom of a screen reads as a footer rather than as navigation. The word stays
-// because a drawing on its own is a guess the first time.
+// Each item is a drawing only. Tabs are on the criterion's list of controls
+// that carry an icon instead of a word, and the drawing is not a guess here:
+// the same three drawings sit in the sidebar of the desktop layout, so the bar
+// teaches nothing new. The word is still the accessible name, so a screen
+// reader and a Tooltip both say which tab it is.
 func (a *App) tabBar(c *ui.Context) {
 	ui.Row(c).Height(ToolbarHeight).Gap(0).AlignItems(ui.Stretch).
 		BorderWidth(1, 0, 0, 0).BorderColor(a.pal.Hairline).
-		Background(a.pal.Panel).Children(func() {
+		Background(a.pal.Elevated).Children(func() {
 		tab := func(name, label string, on bool, fn func()) {
 			col := a.pal.Text3
 			if on {
 				col = a.pal.Text
 			}
-			e := ui.Column(c).Grow(1).Center().Gap(Space4).
-				Focusable().Role(ui.RoleButton).Label(label).Children(func() {
-				ui.Icon(c, icon(name)).Size(20, 20).TextColor(col)
-				ui.Text(c, label).FontSize(11).TextColor(col)
+			e := ui.Column(c).Grow(1).Center().
+				Focusable().Role(ui.RoleButton).Label(label).Tooltip(label).Children(func() {
+				ui.Icon(c, icon(name)).Size(TouchTarget/2, TouchTarget/2).TextColor(col)
 			})
 			if e.Clicked() {
 				fn()
@@ -353,7 +355,11 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 		// the desktop, so it could not stand in.
 		pane.Background(a.pal.Glass)
 	} else {
-		pane.Background(a.pal.Panel)
+		// Below the material the sidebar is the deepest grey, not the mid one:
+		// the content half beside it is a step lighter, and the toolbar a step
+		// lighter again. That is the three-depth scale, and filling the sidebar
+		// with the content's grey collapsed it to two.
+		pane.Background(a.pal.Bg)
 	}
 	pane.
 		Padding(0, 0, 0, 0).
@@ -530,13 +536,10 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) 
 		bg = a.pal.Selected
 	}
 	// The row is one desktop list row: two lines of text at the 44-point
-	// token's scale, not a card. Padding is what makes it fit — the outer 2 and
-	// the inner 6 are chosen so a title and its caption land on 44, and a row
-	// with neither sans badge still does not collapse below it.
-	// The gutters are the row's, not a wrapper's: with an outer inset the row
-	// plus its insets no longer land on the 44-point token, which is what the
-	// layout gate measures. A title (17) + caption (14) + gap (4) inside Space4
-	// padding is 43, so MinHeight lifts it to exactly 44.
+	// token's scale, not a card. The gutters are the row's own, not a
+	// wrapper's: an outer inset would put the row plus its insets off the
+	// 44-point token the layout gate measures. A title (17) + caption (14) +
+	// gap (4) is 43, so MinHeight lifts the row to exactly 44.
 	ui.Column(c).Padding(0, Space8).Children(func() {
 		e := ui.Column(c).Padding(0, Space12).Gap(Space4).MinHeight(RowHeight).Radius(RadiusControl).Background(bg).
 			Transition(colourTransition(c)).
@@ -822,7 +825,7 @@ func (a *App) sidebarFooter(c *ui.Context) {
 				a.nextNeeds()
 			}
 		}
-		ui.Box(c).Height(1).Background(a.pal.Hairline).Margin(0, 0, 6, 0)
+		ui.Box(c).Height(1).Background(a.pal.Hairline).Margin(0, 0, Space8, 0)
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			// The footer row keeps its words but leads with a drawing: a gear
 			// says "settings" in every language, and the label beside it is
@@ -906,7 +909,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 	s, ok := a.session()
 	ui.Row(c).Height(ToolbarHeight).Padding(0, Space16).Gap(Space12).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).
-		DragWindow().Children(func() {
+		Background(a.pal.Elevated).DragWindow().Children(func() {
 		if !wide(c) {
 			if b := iconSquare(c, "chevron-left", S("header.back"), a.actionSize()); b.Clicked() {
 				a.showSessionList()
@@ -1181,7 +1184,7 @@ func (a *App) transcriptView(c *ui.Context) {
 					label = S("bookmarks.missing")
 				}
 				ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).Grow(1)
-				if b := iconSquare(c, "close", S("bookmarks.dismiss"), 28); b.Clicked() {
+				if b := iconSquare(c, "close", S("bookmarks.dismiss"), a.tapSize(28)); b.Clicked() {
 					a.bookmarkID = ""
 				}
 			})
@@ -1310,7 +1313,7 @@ func (a *App) livePreviewView(c *ui.Context) {
 		ui.Box(c).Height(1).Background(a.pal.Hairline)
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, S("preview.title")).FontSize(11).Bold().TextColor(a.pal.Text2).Grow(1)
-			if b := iconSquare(c, "close", S("action.dismiss"), 28); b.Clicked() {
+			if b := iconSquare(c, "close", S("action.dismiss"), a.tapSize(28)); b.Clicked() {
 				a.clearPreview()
 			}
 		})

@@ -332,7 +332,7 @@ func (a *App) palettePanel(c *ui.Context, back ui.Element) {
 					}
 					return false
 				})
-				if b := iconSquare(c, "close", S("action.dismiss"), 38); b.Clicked() {
+				if b := iconSquare(c, "close", S("action.dismiss"), a.tapSize(38)); b.Clicked() {
 					a.closePalette()
 				}
 			})

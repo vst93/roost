@@ -32,7 +32,8 @@ Measured in viewBox units on a 16-point canvas.
 
 **Sizes.** Drawn for 16px, which is the size the set is shown at. In the
 sidebar and header actions the drawing is 16px inside a 34px square hit area;
-on a phone's tab bar it is 20px above its word; a tool row's chevron is 9–11px
+on a phone's tab bar it is 22px on its own, because a tab is a drawing and not a
+word (its name lives in `Label` and the Tooltip); a tool row's chevron is 9–11px
 and reuses the 16px drawing rather than a second file.
 
 **Colour.** Never set in the SVG. `Element.TextColor` on the icon, or the text
@@ -42,7 +43,9 @@ white in the composer.
 **Solid twins.** `star-outline` and `star-filled` are the same path; only
 `fill` differs. The filled one marks a bookmark that exists.
 
-**Drawn parts.** `nest` is the mark from the application icon (`tools/icongen`):
+**Drawn parts.** `sessions` is three rules with a bullet each, not a speech
+bubble: the bubble was `chat`'s shape, so the two tab-bar drawings read alike.
+`nest` is the mark from the application icon (`tools/icongen`):
 a bowl seen from the side with one bird home. `queue` is three rules of
 decreasing length, the conventional shape for a queue, not an arrow: an arrow
 read as "send" next to the composer's arrow.
@@ -52,7 +55,7 @@ read as "send" next to the composer's arrow.
 Shown at:
 
 - 16px — header actions, sidebar footer, find bar, dialog close buttons.
-- 20px — the phone tab bar.
+- 22px — the phone tab bar, which carries drawings only.
 - 9–11px — disclosure chevrons in tool rows and select triggers (the 16px
   drawing scaled down; the weight is not re-spaced for these, because the
   strokes stay legible at 0.75 of the grid and a second file would drift).

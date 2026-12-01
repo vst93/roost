@@ -180,6 +180,16 @@ func compactSettings(c *ui.Context) bool {
 }
 
 // Keep settings actions touchable without enlarging desktop controls.
+// segmentedHeight is the height a segmented control's *track* needs for its
+// segments to be thumb-sized: the track insets them by Space4/2 of padding and
+// a 1-point border on each side.
+func (a *App) segmentedHeight() float32 {
+	if !a.phone() {
+		return 0
+	}
+	return TouchTarget + Space4 + 2
+}
+
 func settingsControlHeight(c *ui.Context) float32 {
 	if compactSettings(c) {
 		return 44
@@ -281,7 +291,7 @@ func (a *App) sourceFields(c *ui.Context) {
 					}
 				}
 			} else {
-				changed = ui.Segmented(c, &a.form.kind, kinds...).Changed()
+				changed = ui.Segmented(c, &a.form.kind, kinds...).MinHeight(a.segmentedHeight()).Changed()
 			}
 			if changed {
 				src.Kind = kindOf(a.form.kind)
@@ -404,7 +414,7 @@ func (a *App) appearanceFields(c *ui.Context) {
 		case "light":
 			idx = 2
 		}
-		if ui.Segmented(c, &idx, S("settings.themeSystem"), S("settings.themeDark"), S("settings.themeLight")).Changed() {
+		if ui.Segmented(c, &idx, S("settings.themeSystem"), S("settings.themeDark"), S("settings.themeLight")).MinHeight(a.segmentedHeight()).Changed() {
 			name := []string{"system", "dark", "light"}[idx]
 			a.setSettings(func(st *store.Settings) { st.Theme = name })
 		}
@@ -416,7 +426,7 @@ func (a *App) appearanceFields(c *ui.Context) {
 		if s.Lang == "zh-Hans" {
 			idx = 1
 		}
-		if ui.Segmented(c, &idx, "English", "中文").Changed() {
+		if ui.Segmented(c, &idx, "English", "中文").MinHeight(a.segmentedHeight()).Changed() {
 			lang := "en"
 			if idx == 1 {
 				lang = "zh-Hans"
@@ -426,7 +436,7 @@ func (a *App) appearanceFields(c *ui.Context) {
 	})
 
 	notify := s.Notify
-	if ui.Switch(c, &notify).Changed() {
+	if ui.Switch(c, &notify).MinHeight(a.tapMin()).MinWidth(a.tapMin()).Changed() {
 		a.setSettings(func(st *store.Settings) { st.Notify = notify })
 	}
 	ui.Text(c, S("settings.notifications")).FontSize(12).TextColor(a.pal.Text2)

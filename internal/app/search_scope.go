@@ -91,7 +91,7 @@ func (a *App) paletteScopeView(c *ui.Context) {
 				a.setPaletteScope(source, a.palette.metadataOnly)
 			}
 			metadataOnly := a.palette.metadataOnly
-			if ui.Checkbox(c.Key("search-metadata-only"), &metadataOnly, S("palette.metadataOnly")).FontSize(11).Changed() {
+			if ui.Checkbox(c.Key("search-metadata-only"), &metadataOnly, S("palette.metadataOnly")).FontSize(11).MinHeight(a.tapMin()).Changed() {
 				a.setPaletteScope(a.palette.source, metadataOnly)
 			}
 		})

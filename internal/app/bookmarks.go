@@ -194,7 +194,7 @@ func (a *App) bookmarksView(c *ui.Context) {
 						heading = S("bookmarks.title")
 					}
 					ui.Text(c, heading).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-					if ui.Button(c, S("settings.done")).AutoFocus().Clicked() {
+					if ui.Button(c, S("settings.done")).MinHeight(a.tapMin()).AutoFocus().Clicked() {
 						a.closeBookmarks()
 					}
 				})

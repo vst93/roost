@@ -151,7 +151,7 @@ func (a *App) queuesView(c *ui.Context) {
 						title = S("queues.title")
 					}
 					ui.Text(c, title).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-					if ui.Button(c, S("settings.done")).Clicked() {
+					if ui.Button(c, S("settings.done")).MinHeight(a.tapMin()).Clicked() {
 						a.closeQueues()
 					}
 				})

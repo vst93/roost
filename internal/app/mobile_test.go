@@ -2,6 +2,7 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -252,47 +253,81 @@ func TestPhoneHeaderFitsTheWindow(t *testing.T) {
 	}
 }
 
-// TestEveryPhoneTargetIsThumbSized: on a phone every button the person can press
-// is at least a thumb wide and tall, not only the three the header happens to
-// show. The earlier gate named those three and passed while twelve other
-// controls in the same phone tree were 25–34 points.
+// TestEveryPhoneTargetIsThumbSized: on a phone every control a finger can press
+// is at least 44 DIPs on both axes — in every screen, not only the chat.
+//
+// The first version of this gate opened two scenes and looked only at
+// RoleButton, so it passed while menus, segmented controls, switches and every
+// dialog's buttons stayed 25–38 points. A gate that names its subjects is a gate
+// that misses the ones it did not think of, so this one walks the whole
+// accessibility tree and asks whether the role is *interactive*, not whether it
+// is one of three names.
 func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
-	for _, scene := range []struct {
+	interactive := map[ui.Role]bool{
+		ui.RoleButton:     true,
+		ui.RoleMenuButton: true,
+		ui.RoleRadio:      true,
+		ui.RoleSwitch:     true,
+		ui.RoleTab:        true,
+		ui.RoleLink:       true,
+		ui.RoleCheckBox:   true,
+	}
+	scenes := []struct {
 		name string
-		set  func(*App)
+		set  func(*App, *testing.T)
 	}{
-		{"chat", func(a *App) {
+		{"chat", func(a *App, t *testing.T) {
 			g := a.groups()
 			if len(g) > 0 && len(g[0].Rows) > 0 {
 				a.open(g[0].Rows[0].Session.Key())
 				waitLoad(t, a)
 			}
 		}},
-		{"list", func(a *App) { a.hasSel = false }},
-	} {
+		{"list", func(a *App, t *testing.T) { a.hasSel = false }},
+		{"settings", func(a *App, t *testing.T) { a.openSettings() }},
+		{"help", func(a *App, t *testing.T) { a.screen = ScreenChat; a.openShortcutHelp() }},
+		{"requests", func(a *App, t *testing.T) { a.screen = ScreenChat; a.openRequests() }},
+		{"bookmarks", func(a *App, t *testing.T) { a.screen = ScreenChat; a.openBookmarks() }},
+		{"drafts", func(a *App, t *testing.T) { a.screen = ScreenChat; a.openDrafts() }},
+		{"queues", func(a *App, t *testing.T) { a.screen = ScreenChat; a.openQueues() }},
+		{"palette", func(a *App, t *testing.T) { a.screen = ScreenChat; a.openPalette() }},
+		{"newchat", func(a *App, t *testing.T) { a.screen = ScreenChat; a.openNewChat() }},
+		{"find", func(a *App, t *testing.T) {
+			g := a.groups()
+			if len(g) > 0 && len(g[0].Rows) > 0 {
+				a.open(g[0].Rows[0].Session.Key())
+				waitLoad(t, a)
+			}
+			a.openFind()
+		}},
+	}
+	for _, sc := range scenes {
 		a := newTest(t)
 		a.platform = "ios"
 		waitSessions(t, a)
-		scene.set(a)
+		sc.set(a, t)
 
 		tt := ui.NewTester(a.View, 390, 844)
-		tt.Advance(MotionDuration * 3)
+		tt.Advance(time.Second)
 		tt.Frame()
 
 		seen := map[string]bool{}
 		for _, n := range tt.AccessAll() {
-			if n.Role != ui.RoleButton || !n.Focusable || seen[n.Name] {
+			if !interactive[n.Role] || seen[n.Name] {
 				continue
 			}
 			seen[n.Name] = true
 			b := n.Bounds
-			if b.H < TouchTarget || b.W < TouchTarget {
-				t.Errorf("%s: %q is %g×%g, want a thumb's %g×%g",
-					scene.name, n.Name, b.W, b.H, TouchTarget, TouchTarget)
+			if b.W <= 0 || b.H <= 0 {
+				continue
+			}
+			if b.W < TouchTarget || b.H < TouchTarget {
+				t.Errorf("%s: %q (role %d) is %g×%g, want at least %g×%g",
+					sc.name, n.Name, n.Role, b.W, b.H, TouchTarget, TouchTarget)
 			}
 		}
 		if len(seen) == 0 {
-			t.Errorf("%s: no buttons found in the phone tree", scene.name)
+			t.Errorf("%s: no interactive controls found", sc.name)
 		}
 	}
 }

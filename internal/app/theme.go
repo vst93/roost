@@ -9,6 +9,8 @@ package app
 import (
 	"time"
 
+	"github.com/egoist/mygo"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -49,10 +51,11 @@ type Palette struct {
 	// Accent is the macOS system blue, used for selection, links and the one
 	// primary action. AccentFill is the same colour deep enough that white
 	// label text on it clears 4.5:1; OnAccent is that label's colour.
-	Accent     ui.Color
-	AccentFill ui.Color
-	AccentText ui.Color
-	OnAccent   ui.Color
+	Accent      ui.Color // graphics: focus ring, 1px marks, icon tints
+	AccentFill  ui.Color // filled controls, with OnAccent on top
+	AccentHover ui.Color // AccentFill under the pointer
+	AccentText  ui.Color
+	OnAccent    ui.Color
 	// AccentTint is the 18% blue a selected row carries.
 	AccentTint ui.Color
 
@@ -83,25 +86,39 @@ func Dark() Palette {
 
 		Text:  ui.Hex("#f2f2f4"),
 		Text2: ui.Hex("#c4c4c6"),
-		Text3: ui.Hex("#a8a8ae"),
+		Text3: ui.Hex("#bbbcc2"),
 
-		// The system blue is #0a84ff, but as a 1px mark on the hovered row it
-		// lands at 2.97:1 — one thousandth under the non-text floor. One step
-		// brighter keeps the colour recognisably the system's and clears 3:1
-		// on every surface (3.35:1 at worst).
-		Accent:     ui.Hex("#1f90ff"),
+		// The system blue is #0a84ff, but as a 1px mark it lands at 2.97:1 on
+		// the hovered row and 2.78:1 on the sidebar's glass. Two steps brighter
+		// keeps the colour recognisably the system's and clears 3:1 as a
+		// graphic on every surface, glass included (3.19:1 at worst).
+		//
+		// Accent is therefore graphics only — the focus ring, a 1px mark, an
+		// icon. Text and filled controls use AccentFill below, which is dark
+		// enough that white on it is 4.63:1.
+		Accent:     ui.Hex("#3d9dff"),
 		AccentFill: ui.Hex("#0072e5"), // white label: 4.63:1
-		AccentText: ui.Hex("#78baff"), // blue as text: 5.30:1
-		OnAccent:   ui.Hex("#ffffff"),
-		AccentTint: ui.Hex("#263c54"),
+		// Hover of the filled button: black 12% over AccentFill, so the white
+		// label goes up to 5.71:1 rather than down to 3.2:1.
+		AccentHover: ui.Hex("#0064ca"),
+		AccentText:  ui.Hex("#8fc6ff"), // blue as text: clears 4.5:1 on glass too
+		OnAccent:    ui.Hex("#ffffff"),
+		AccentTint:  ui.Hex("#263c54"),
 
-		Working: ui.Hex("#ff9f0a"),
-		Blocked: ui.Hex("#ff8a80"),
-		Done:    ui.Hex("#30d158"),
-		Unknown: ui.Hex("#8a8a93"), // dot only: 3.17:1
+		// Status colours are also written as sentences on the sidebar's glass,
+		// whose lightest composite is #49494b (the material over a white
+		// desktop). These values keep 4.5:1 there as well as on every opaque
+		// surface; the system orange/red/green as shipped did not.
+		Working: ui.Hex("#ffb340"),
+		Blocked: ui.Hex("#ffa39b"),
+		Done:    ui.Hex("#4be07a"),
+		Unknown: ui.Hex("#9a9aa3"), // dot only: 3.2:1 on the same glass
 
-		Bubble: ui.Hex("#2a2a2d"),
-		Code:   ui.Hex("#242427"),
+		// The bubble is the lightest depth and the code block the deepest, so
+		// both stay inside the three-grey scale rather than adding shades to
+		// it: a message is raised, code is set into the page.
+		Bubble: ui.Hex("#3a3a3c"),
+		Code:   ui.Hex("#1c1c1e"),
 		Danger: ui.Hex("#ff8a80"),
 	}
 }
@@ -122,21 +139,22 @@ func Light() Palette {
 
 		Text:  ui.Hex("#111114"),
 		Text2: ui.Hex("#4f4f56"),
-		Text3: ui.Hex("#57575f"),
+		Text3: ui.Hex("#4a4a52"),
 
-		Accent:     ui.Hex("#0058b0"),
-		AccentFill: ui.Hex("#0058b0"), // white label: 6.95:1
-		AccentText: ui.Hex("#0058b0"),
-		OnAccent:   ui.Hex("#ffffff"),
-		AccentTint: ui.Hex("#c3d8f2"),
+		Accent:      ui.Hex("#0058b0"),
+		AccentFill:  ui.Hex("#0058b0"), // white label: 6.95:1
+		AccentHover: ui.Hex("#004d99"), // white label: 7.55:1
+		AccentText:  ui.Hex("#004d99"),
+		OnAccent:    ui.Hex("#ffffff"),
+		AccentTint:  ui.Hex("#c3d8f2"),
 
 		Working: ui.Hex("#6f4700"),
-		Blocked: ui.Hex("#a8180f"),
-		Done:    ui.Hex("#1f6035"),
+		Blocked: ui.Hex("#94140d"),
+		Done:    ui.Hex("#1a522d"),
 		Unknown: ui.Hex("#565660"),
 
-		Bubble: ui.Hex("#f0f0f3"),
-		Code:   ui.Hex("#f6f6f8"),
+		Bubble: ui.Hex("#ebebef"),
+		Code:   ui.Hex("#ffffff"),
 		Danger: ui.Hex("#a8180f"),
 	}
 }
@@ -242,7 +260,7 @@ func (p Palette) Theme(dark bool) *ui.Theme {
 	t.Text = p.Text
 	t.TextMuted = p.Text3
 	t.Accent = p.AccentFill
-	t.AccentHover = p.Accent
+	t.AccentHover = p.AccentHover
 	t.AccentPressed = p.AccentFill
 	t.AccentText = p.OnAccent
 	t.InactiveAccent = p.Text3
@@ -298,8 +316,13 @@ func (a *App) codeBlock(c *ui.Context, b *markdown.CodeBlockView) {
 		ui.Row(c).AlignItems(ui.Center).Padding(Space4, Space4, 0, Space12).Children(func() {
 			ui.Text(c, b.Language).FontSize(11).TextColor(a.pal.Text3).Unselectable()
 			ui.Spacer(c)
-			if btn := b.CopyButton(c); a.phone() {
-				btn.MinHeight(TouchTarget)
+			// Icon only, with the claim as its accessible name: the criterion
+			// lists copy among the controls that carry a drawing, not a word.
+			// MyGo's own button pairs the icon with "Copy", which is the one
+			// thing this cannot reuse.
+			if btn := iconSquare(c, "copy", S("action.copy"), a.tapSize(24)); btn.Clicked() {
+				mygo.Clipboard.WriteText(b.Code())
+				a.toast(S("toast.copied"))
 			}
 		})
 		b.Body(c)

@@ -107,7 +107,7 @@ func (a *App) findOptionsView(c *ui.Context) {
 		if sel.Trigger.Changed() {
 			a.setFindOptions(o)
 		}
-		if ui.Checkbox(c.Key("find-match-case"), &o.matchCase, S("search.matchCase")).FontSize(11).Changed() {
+		if ui.Checkbox(c.Key("find-match-case"), &o.matchCase, S("search.matchCase")).FontSize(11).MinHeight(a.tapMin()).Changed() {
 			a.setFindOptions(o)
 		}
 	})

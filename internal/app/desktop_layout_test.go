@@ -202,7 +202,7 @@ func TestSpacingComesFromTheScale(t *testing.T) {
 		"0": true, "Space4": true, "Space8": true, "Space12": true,
 		"Space16": true, "Space24": true, "Space32": true,
 	}
-	call := regexp.MustCompile(`\.(?:Gap|Padding)\(([0-9A-Za-z, ]+)\)`)
+	call := regexp.MustCompile(`\.(?:Gap|Padding|Margin)\(([0-9A-Za-z, ]+)\)`)
 	// A spacing call may pass a local, as eventRow does for its block gap. Such
 	// a name is legal only when every assignment to it in the file is a token
 	// itself — so the gate follows one level of indirection instead of forcing

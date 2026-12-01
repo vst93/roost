@@ -157,7 +157,7 @@ func (a *App) shortcutHelpView(c *ui.Context) {
 			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(Space16).Gap(Space12).Radius(RadiusPanel)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("help.title")).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("help.title")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-					if ui.Button(c, S("settings.done")).Clicked() {
+					if ui.Button(c, S("settings.done")).MinHeight(a.tapMin()).Clicked() {
 						a.closeShortcutHelp()
 					}
 				})
@@ -192,7 +192,7 @@ func (a *App) shortcutHelpView(c *ui.Context) {
 										ui.Text(c, S(reason)).FontSize(11).TextColor(a.pal.Text2)
 									}
 								})
-								if e.action && ui.Button(c, S("help.open")).Label(fmt.Sprintf(S("help.openLabel"), S(e.label))).FontSize(12).Width(62).Disabled(reason != "").Clicked() {
+								if e.action && ui.Button(c, S("help.open")).Label(fmt.Sprintf(S("help.openLabel"), S(e.label))).FontSize(12).Width(62).MinHeight(a.tapMin()).Disabled(reason != "").Clicked() {
 									a.runShortcutAction(p, e.id)
 								}
 							})

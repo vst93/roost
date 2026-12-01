@@ -79,7 +79,7 @@ func (a *App) conversationNavigation(c *ui.Context) {
 				name, label = "arrow-right", S("nav.forward")
 			}
 			_, _, ok := a.navigation.target(delta)
-			if b := iconSquare(c, name, label, 28); b.Disabled(!ok || a.navigationBlocked()).Clicked() {
+			if b := iconSquare(c, name, label, a.tapSize(28)); b.Disabled(!ok || a.navigationBlocked()).Clicked() {
 				a.navigateConversation(delta)
 			}
 		}

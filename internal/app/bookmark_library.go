@@ -112,7 +112,7 @@ func (a *App) bookmarkLibraryContents(c *ui.Context, d *bookmarkPanel) {
 			title = S("bookmarks.all")
 		}
 		ui.Text(c, title).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
-		if ui.Button(c, S("settings.done")).Clicked() {
+		if ui.Button(c, S("settings.done")).MinHeight(a.tapMin()).Clicked() {
 			a.closeBookmarks()
 		}
 	})

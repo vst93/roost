@@ -189,7 +189,7 @@ func (a *App) draftsView(c *ui.Context) {
 					if d.detail != nil && ui.Button(c, S("drafts.back")).Clicked() {
 						d.detail = nil
 					}
-					if ui.Button(c, S("settings.done")).Clicked() {
+					if ui.Button(c, S("settings.done")).MinHeight(a.tapMin()).Clicked() {
 						a.closeDrafts()
 					}
 				})
