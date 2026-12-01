@@ -366,11 +366,12 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 			}
 			ui.Row(c).Height(top+44).Padding(top, 12, 0, 12).DragWindow().
 				AlignItems(ui.Center).Children(func() {
-				// The one serif in the window: the app's own name, as a
-				// window title. Everything else is the system sans at
-				// desktop scale — a 32- or 40-point heading would break the
-				// density the same reference asks for, and this window has
-				// no display-scale text to spend it on.
+				// The app's own name, in the display serif but at UI size: a
+				// window title, not a headline. The serif's display sizes
+				// (24/32/40) are spent on the empty-state pane, the one
+				// surface that is a statement rather than a control; putting
+				// them here as well would push the session list down and
+				// break the desktop density the same reference asks for.
 				ui.Text(c, "roost").Font(SerifDisplay).FontSize(15).Bold().TextColor(a.pal.Text)
 				ui.Spacer(c)
 				if b := iconSquare(c, "help", S("help.title"), a.actionSize()); b.KeyShortcuts(0, ui.KeyF1).MinHeight(a.actionSize()).Clicked() {
