@@ -151,8 +151,16 @@ func (a *App) composerView(c *ui.Context) {
 					a.composerExpanded = !a.composerExpanded
 					a.composerFocus = true
 				}
-				if writable && caps.Has(core.CapInterrupt) && a.turnRunning() {
-					if ui.Button(c, S("composer.stop")).Clicked() {
+				if writable && caps.Has(core.CapInterrupt) && (a.turnRunning() || a.stopInFlight(k)) {
+					// While a stop is in flight the action stays on screen but
+					// disabled, and says what it is doing: the runtime is still
+					// reporting the turn as running until the interrupt lands.
+					stopping := a.stopInFlight(k)
+					label := S("composer.stop")
+					if stopping {
+						label = S("composer.stopping")
+					}
+					if ui.Button(c, label).Disabled(stopping).Clicked() {
 						a.stopTurn()
 					}
 				}

@@ -1,0 +1,4 @@
+# 变异：删掉 stopTurn 的重复守卫（a.interrupting[k] 早退）
+$ go test -overlay=/tmp/r32mut/ov.json ./internal/app -run TestStopIsSentOnce
+--- FAIL: TestStopIsSentOnce (0.24s)
+    r32_stop_once_test.go:104: G0 the runtime was asked to stop 3 time(s), want 1

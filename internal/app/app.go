@@ -161,6 +161,12 @@ type App struct {
 	// draining is the set of sessions whose queued reply is being sent, so a
 	// second notice does not send the next one too.
 	draining map[core.SessionKey]bool
+	// interrupting is the set of sessions with a stop request in flight. The
+	// stop button is drawn from the runtime's working status, which does not
+	// change until the interrupt lands, so without this a second click asks the
+	// runtime to stop again — and on a real runtime that round trip is seconds,
+	// not the milliseconds the fake takes.
+	interrupting map[core.SessionKey]bool
 
 	mu sync.Mutex
 }
@@ -714,7 +720,15 @@ func (a *App) send() {
 	a.refresh()
 }
 
-// stopTurn interrupts the running turn.
+// stopTurn interrupts the running turn, once.
+//
+// A stop is not a queue entry: it has no "already sent, result unknown" marker,
+// and the runtime's answer only tells us it accepted the request. What it must
+// not do is ask twice, because the second Ctrl+C lands in whatever the pane is
+// doing by then. So the session is marked for the duration of the call, the
+// button is drawn from that mark as well as from the status, and the mark is
+// cleared on the result — success or failure — so a failed stop can be retried
+// but a pending one cannot be doubled.
 func (a *App) stopTurn() {
 	if a.requestPanel != nil || a.readingFocus {
 		return
@@ -724,22 +738,38 @@ func (a *App) stopTurn() {
 		a.toastErr(S("conn.offline"))
 		return
 	}
+	if a.interrupting[k] {
+		return
+	}
+	if a.interrupting == nil {
+		a.interrupting = map[core.SessionKey]bool{}
+	}
+	a.interrupting[k] = true
+	a.refresh()
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
 		defer cancel()
 		err := cl.Interrupt(ctx, k)
 		a.update(func() {
+			delete(a.interrupting, k)
 			if a.client != cl {
+				a.refresh()
 				return
 			}
 			if err != nil {
 				a.toastErr(err.Error())
+				a.refresh()
 				return
 			}
 			cl.Apply(core.Notice{Source: k.Source, Session: k.ID, Status: core.StatusIdle})
+			a.refresh()
 		})
 	}()
 }
+
+// stopInFlight reports whether this session already has a stop request running,
+// so the view can say "stopping" instead of offering the action again.
+func (a *App) stopInFlight(k core.SessionKey) bool { return a.interrupting[k] }
 
 // sortedSessions is the merged list in the order the sidebar shows.
 func (a *App) groups() []view.Group {

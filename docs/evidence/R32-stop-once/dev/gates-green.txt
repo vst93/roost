@@ -1,0 +1,5 @@
+$ go test ./internal/app -run 'TestStop' -v
+--- PASS: TestStopIsSentOnce (0.20s)
+--- PASS: TestStopClearsItsMarkAndAllowsRetry (0.04s)
+--- PASS: TestStopMarkIsPerSession (0.03s)
+ok  	github.com/vst93/roost/internal/app	0.271s
