@@ -326,7 +326,12 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 			}
 			ui.Row(c).Height(top+44).Padding(top, 12, 0, 12).DragWindow().
 				AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "roost").FontSize(14).Bold().TextColor(a.pal.Text)
+				// The one serif in the window: the app's own name, as a
+				// window title. Everything else is the system sans at
+				// desktop scale — a 32- or 40-point heading would break the
+				// density the same reference asks for, and this window has
+				// no display-scale text to spend it on.
+				ui.Text(c, "roost").Font(SerifDisplay).FontSize(15).Bold().TextColor(a.pal.Text)
 				ui.Spacer(c)
 				if b := iconSquare(c, "help", S("help.title"), a.actionSize()); b.KeyShortcuts(0, ui.KeyF1).MinHeight(a.actionSize()).Clicked() {
 					a.openShortcutHelp()
@@ -556,7 +561,7 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) 
 					cell(markUnreadCell, func() {
 						if row.Unread > 0 {
 							ui.Text(c, fmt.Sprint(row.Unread)).FontSize(10).Bold().
-								TextColor(a.pal.Bg).Background(a.pal.Text).Padding(1, 5).Radius(999)
+								TextColor(a.pal.Bg).Background(a.pal.Text).Padding(1, 5).Radius(RadiusPill)
 						}
 					})
 				})
@@ -627,7 +632,7 @@ func (a *App) statusDot(c *ui.Context, row view.Row) {
 		// sentence beside a dot made the row jump as it changed.
 		ui.Text(c, fmt.Sprint(row.Pending)).FontSize(10).Bold().
 			TextColor(a.pal.Bg).Background(a.pal.Blocked).
-			Padding(1, 5).Radius(999)
+			Padding(1, 5).Radius(RadiusPill)
 		return
 	}
 	col := a.pal.DotColor(int(row.Dot))
@@ -893,7 +898,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 		if ok {
 			caps := a.capsOf(a.selected)
 			if !caps.Has(core.CapSend) {
-				ui.Row(c).Padding(2, 8).Radius(999).Background(a.pal.Elevated).
+				ui.Row(c).Padding(2, 8).Radius(RadiusPill).Background(a.pal.Elevated).
 					Border(1, a.pal.Hairline).Children(func() {
 					ui.Text(c, S("settings.readonly")).FontSize(10.5).TextColor(a.pal.Text3)
 				})
@@ -1017,7 +1022,7 @@ func (a *App) headerStatus(c *ui.Context, s core.Session) {
 	// One line, never wrapped: a status pill that broke "needs you" across two
 	// lines grew the header taller than its own height and pushed the path
 	// underneath out of sight.
-	ui.Row(c).Gap(5).AlignItems(ui.Center).Padding(1, 7).Radius(999).
+	ui.Row(c).Gap(5).AlignItems(ui.Center).Padding(1, 7).Radius(RadiusPill).
 		Background(col.Alpha(0.10)).Children(func() {
 		ui.Box(c).Size(5, 5).Radius(3).Background(col)
 		ui.Text(c, label).FontSize(10.5).TextColor(col).MaxLines(1)
@@ -1183,7 +1188,7 @@ func (a *App) transcriptView(c *ui.Context) {
 		// code block. A row costs 30 points of viewport and hides nothing.
 		if !a.list.AtEnd() {
 			ui.Row(c).Justify(ui.Center).Padding(0, 0, 8, 0).Children(func() {
-				e := ui.Row(c).Padding(6, 13).Radius(999).
+				e := ui.Row(c).Padding(6, 13).Radius(RadiusPill).
 					Background(a.pal.Elevated).Border(1, a.pal.Hairline).
 					Children(func() {
 						ui.Text(c, S("chat.latest")).FontSize(11.5).TextColor(a.pal.Text2)
