@@ -90,14 +90,8 @@ func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
 	// Every dialog passes through here, so the fade-in lives here too rather
 	// than at twelve call sites that would drift apart.
 	panel = panel.Transition(overlayTransition(c))
-	if a.phone() {
-		// A phone's dialog is a sheet: the window's full width, only its top
-		// corners rounded, sitting on the bottom edge where a thumb is. The
-		// width overrides whatever the dialog asked for, which is a desktop
-		// inset.
-		if w, _ := c.Size(); w > 0 {
-			panel = panel.Width(w).Radius(RadiusPanel, RadiusPanel, 0, 0)
-		}
+	if w, _ := c.Size(); w > 0 {
+		panel = a.sheetPanel(panel, w)
 	}
 	if a.glass(c) {
 		return panel.Material(glass.Glass{})
@@ -132,18 +126,6 @@ func (a *App) sheetPanel(panel ui.Element, width float32) ui.Element {
 		return panel.Width(width).Radius(RadiusPanel, RadiusPanel, 0, 0)
 	}
 	return panel.Radius(RadiusPanel)
-}
-
-// sheetGrabber is the handle at the top of a phone sheet: the affordance that
-// says this panel can be pulled down. It draws nothing on a desktop, where a
-// dialog is not dragged.
-func (a *App) sheetGrabber(c *ui.Context) {
-	if !a.phone() {
-		return
-	}
-	ui.Row(c).Justify(ui.Center).Padding(Space8, 0, Space4, 0).Children(func() {
-		ui.Box(c).Size(36, 4).Radius(RadiusPill).Background(a.pal.Text3.Alpha(0.5))
-	})
 }
 
 // narrowWidth is where the sidebar stops fitting beside the transcript.
