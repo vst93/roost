@@ -65,6 +65,30 @@ func (w *World) LongAsk() {
 	}
 }
 
+// CrowdHistory appends the same searchable message to every session, so a query
+// can match more times than the search limit allows. The demo has ten matching
+// messages in total, which is below the cap, so without this fixture the
+// palette's "the list is capped" behaviour cannot be observed at all. It changes
+// no behaviour beyond adding messages.
+func (w *World) CrowdHistory(perSession int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	now := time.Now()
+	for i := range w.sessions {
+		id := w.sessions[i].ID
+		for n := 0; n < perSession; n++ {
+			w.nextID++
+			w.events[id] = append(w.events[id], core.Event{
+				ID:   fmt.Sprintf("%se-crowd%d", id, w.nextID),
+				Kind: core.EventMessage, Role: core.RoleAssistant,
+				At:   now.Add(-time.Duration(n+1) * time.Minute),
+				Text: fmt.Sprintf("Overflow needle %d: this line matches the crowded query.", n+1),
+			})
+		}
+		w.sessions[i].Messages = len(w.events[id])
+	}
+}
+
 // Clear removes every session. It is for tests that need the state a source
 // reports when it has nothing yet; it changes no behaviour.
 func (w *World) Clear() {

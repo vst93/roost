@@ -177,6 +177,8 @@ var en = map[string]string{
 	"palette.metadataHint":     "Only cached titles, paths, agent and session/source IDs. No transcript search requests.",
 	"palette.coverage":         "Connected transcript search: %d / %d sources. Results depend on each source’s history coverage.",
 	"palette.failureHint":      "Some source searches failed. Available results are kept, but may be incomplete. Retry or review source settings.",
+	"palette.capped":           "Showing the first %d matches. Narrow the query to see the rest.",
+	"palette.cappedHint":       "This is a limit on how many matches roost asks each source for, not the end of the results.",
 
 	"nav.back":          "Previous conversation",
 	"nav.forward":       "Next visited conversation",
@@ -855,6 +857,8 @@ var zh = map[string]string{
 	"palette.metadataHint":     "仅查已缓存的标题、路径、agent 和来源/会话 ID，不请求正文搜索。",
 	"palette.coverage":         "可连接的正文搜索：%d / %d 个来源。结果取决于各来源的历史覆盖范围。",
 	"palette.failureHint":      "部分来源搜索失败，已保留可用结果，但可能不完整。可重试或检查来源设置。",
+	"palette.capped":           "只显示前 %d 条匹配。缩小查询范围可看到其余结果。",
+	"palette.cappedHint":       "这是 roost 向各来源索取匹配数的上限，不是结果到此为止。",
 
 	"nav.back":          "上一个访问的会话",
 	"nav.forward":       "下一个访问的会话",

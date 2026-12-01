@@ -1,0 +1,6 @@
+--- PASS: TestACappedSearchSaysItIsCapped (0.08s)
+--- PASS: TestAListBelowTheLimitClaimsNothing (0.06s)
+--- PASS: TestTheCapNoticeIsPerQuery (0.08s)
+--- PASS: TestTheCapNoticeIsNotAStop (0.07s)
+--- PASS: TestAFullBatchFromOneSourceIsEnough (0.01s)
+ok  	github.com/vst93/roost/internal/app	0.309s

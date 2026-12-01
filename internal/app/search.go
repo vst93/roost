@@ -60,10 +60,15 @@ func (h paletteHit) kindLabel() string {
 }
 
 // paletteState is the palette's own state.
+// searchLimit is how many matches roost asks each source for. It is a request
+// size, not a promise: a source may return fewer, and one that returns exactly
+// this many has probably been cut off.
+const searchLimit = 60
+
 type paletteState struct {
 	// focusReturn is set when the palette closes from the keyboard, so the
 	// button that opened it takes the focus back on the next frame.
-	focusReturn bool
+	focusReturn  bool
 	open         bool
 	source       core.SourceID
 	metadataOnly bool
@@ -81,6 +86,10 @@ type paletteState struct {
 	stopped          bool
 	// err is a search that failed, which is not the same as no results.
 	err error
+	// capped is set when a source returned the full request size, which is the
+	// only evidence roost has that it was cut off. Without it the list looks
+	// complete and the person has no reason to narrow the query.
+	capped bool
 	// seq guards against a slow answer overwriting a newer one.
 	seq    int
 	cancel context.CancelFunc
@@ -130,6 +139,7 @@ func (a *App) searchAll(query string) {
 	a.palette.choice = 0
 	a.palette.searching = false
 	a.palette.stopped = false
+	a.palette.capped = false
 	a.palette.completed, a.palette.total = 0, 0
 	a.palette.list.ScrollTo(0, ui.Start)
 	query = strings.TrimSpace(query)
@@ -160,7 +170,7 @@ func (a *App) searchAll(query string) {
 	a.refresh()
 	go func() {
 		defer cancel()
-		err := cl.SearchProgress(ctx, source, query, 60, func(batch client.SearchUpdate) {
+		err := cl.SearchProgress(ctx, source, query, searchLimit, func(batch client.SearchUpdate) {
 			a.update(func() { a.appendPaletteSearch(cl, seq, source, batch) })
 		})
 		a.update(func() { a.finishPaletteSearch(cl, seq, source, nil, err) })
@@ -178,6 +188,9 @@ func (a *App) appendPaletteSearch(cl *client.Client, seq int, source core.Source
 	}
 	a.palette.completed, a.palette.total = batch.Completed, batch.Total
 	a.palette.err = errors.Join(a.palette.err, batch.Err)
+	if len(batch.Hits) >= searchLimit {
+		a.palette.capped = true
+	}
 	a.mergePaletteHits(cl, source, batch.Hits)
 }
 func (a *App) finishPaletteSearch(cl *client.Client, seq int, source core.SourceID, found []core.SearchHit, err error) {
@@ -187,6 +200,9 @@ func (a *App) finishPaletteSearch(cl *client.Client, seq int, source core.Source
 	a.palette.cancel = nil
 	a.palette.searching = false
 	a.palette.err = errors.Join(a.palette.err, err)
+	if len(found) >= searchLimit {
+		a.palette.capped = true
+	}
 	a.mergePaletteHits(cl, source, found)
 }
 func (a *App) mergePaletteHits(cl *client.Client, source core.SourceID, found []core.SearchHit) {
@@ -349,6 +365,17 @@ func (a *App) paletteResults(c *ui.Context) {
 			if ui.Button(c, S("action.retry")).Clicked() {
 				a.searchAll(a.palette.query)
 			}
+		})
+	}
+	// A list that was cut off has to say so above the rows: the alternative is a
+	// person reading sixty matches as "these are all of them".
+	// Not while stopped: the stop hint already explains that matches may be
+	// missing, and two different explanations of incompleteness in one panel read
+	// as two different problems.
+	if a.palette.capped && !a.palette.searching && !a.palette.stopped && len(a.palette.hits) > 0 {
+		ui.Column(c).Padding(8, 16).Gap(2).Children(func() {
+			ui.Text(c, fmt.Sprintf(S("palette.capped"), searchLimit)).FontSize(11.5).TextColor(a.pal.Text2)
+			ui.Text(c, S("palette.cappedHint")).FontSize(10.5).TextColor(a.pal.Text3).MaxLines(2)
 		})
 	}
 	if len(a.palette.hits) == 0 {

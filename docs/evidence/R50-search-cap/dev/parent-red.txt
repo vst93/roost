@@ -1,0 +1,4 @@
+# 父提交 138647b 上（带新夹具，只断言面板文本）
+    zz_parent_cap_test.go:34: body hits=60; panel says capped=false
+    zz_parent_cap_test.go:36: RED: 60 matches shown, panel never says the list is capped
+--- FAIL: TestParentCappedSearchSilent (0.08s)
