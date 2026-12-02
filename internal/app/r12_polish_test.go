@@ -15,8 +15,14 @@ import (
 // title. These are measured on the real view: rectangles from the
 // accessibility tree, colours from the rendered frame.
 
+// r12HeaderBand is the bottom edge of the floating header's buttons: the bar
+// sits Space8 from the top and is ToolbarHeight tall, so every action inside it
+// ends well above this line.
+const r12HeaderBand = Space8 + ToolbarHeight
+
 // r12HeaderCluster returns the chat header's square action buttons: focusable,
-// named, on the header line, in the transcript pane (not the sidebar).
+// named, and inside the floating bar rather than the transcript pane.
+
 func r12HeaderCluster(tt *ui.Tester, sidebarWidth float32) []ui.AccessInfo {
 	var out []ui.AccessInfo
 	for _, info := range tt.AccessAll() {
@@ -24,7 +30,14 @@ func r12HeaderCluster(tt *ui.Tester, sidebarWidth float32) []ui.AccessInfo {
 		if !info.Focusable || info.Name == "" || b.W <= 0 || b.H <= 0 {
 			continue
 		}
-		if b.Y >= 60 || b.X < sidebarWidth {
+		// The bar is a band, not the top of the pane, and the transcript
+		// scrolls under it, so a row of the transcript can sit inside that
+		// band too: a tool row of a scrolled conversation is 720 points wide
+		// at y=20 and the old "above y=60" filter counted it as a header
+		// action. A header action is square — that is what iconSquare exists
+		// for, and the test below asserts they are all on one line — while a
+		// transcript row is as wide as the reading column.
+		if b.X < sidebarWidth || b.Y+b.H > r12HeaderBand || b.W != b.H {
 			continue
 		}
 		out = append(out, info)

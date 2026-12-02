@@ -220,3 +220,75 @@ func TestSettingsIsOpaqueOverTheMaterial(t *testing.T) {
 		}
 	}
 }
+
+// The header is a bar of glass laid over the transcript, and the transcript
+// scrolls under it.
+//
+// Two things have to hold at once, and only the pair makes the bar a bar: it
+// paints its own material (so the prose under it is frosted, not sliced), and
+// the pane behind it really does reach the top of the window (so there is
+// something under it to frost). A header back in the flow would pass the first
+// and fail the second, and would look exactly like the banded layout this
+// replaces.
+func TestHeaderFloatsOverTheTranscript(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	a.open(a.groups()[0].Rows[0].Session.Key())
+	waitLoad(t, a)
+
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+
+	// The bar's own box: found by its action, then grown to the bar.
+	more, ok := tt.Find(S("header.more"))
+	if !ok {
+		t.Fatal("the header has no more button")
+	}
+	// The bar starts at Space8 and pads its own content; the action's top edge
+	// is a few points below that and well above where a bar in the flow would
+	// put it.
+	if more.Y > Space8+Space12 {
+		t.Errorf("the header's action starts at y=%g, want it inside the floating bar that starts at y=%g", more.Y, Space8)
+	}
+
+	// Above and beside the bar, at the top of the content column, the glass is
+	// not the flat panel grey: something was painted there that is not a
+	// background.
+	img := tt.Image()
+	x, y := int(a.sidebarWidth)+20, 4
+	if p := img.RGBAAt(x, y); p.R == a.pal.Panel.R && p.G == a.pal.Panel.G && p.B == a.pal.Panel.B {
+		t.Errorf("the top of the content column at (%d,%d) is the flat panel grey %v: the header is not floating over the pane", x, y, p)
+	}
+}
+
+// The transcript is one pane that starts at the top of the window, so its rows
+// can be scrolled under the floating header. The old layout gave it a 52-point
+// band above it that nothing could ever scroll into.
+func TestTranscriptStartsUnderTheHeader(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	a.open(a.groups()[0].Rows[0].Session.Key())
+	waitLoad(t, a)
+
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	// The topmost content of the pane, whatever the scroll position: what is
+	// being measured is where the pane itself begins, not where its rows do.
+	var top float32 = -1
+	for _, info := range tt.AccessAll() {
+		b := info.Bounds
+		if b.X < a.sidebarWidth || b.W <= 0 || b.H <= 0 {
+			continue
+		}
+		if top < 0 || b.Y < top {
+			top = b.Y
+		}
+	}
+	if top < 0 {
+		t.Fatal("no transcript rows in the accessibility tree")
+	}
+	if top >= ToolbarHeight {
+		t.Errorf("the topmost content starts at y=%g, below the %g toolbar band: the pane still begins under the header instead of at the window's top",
+			top, ToolbarHeight)
+	}
+}

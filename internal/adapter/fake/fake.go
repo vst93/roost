@@ -392,6 +392,14 @@ func (w *World) Watch(ctx context.Context, emit func(core.Notice)) error {
 			return nil
 		case <-t.C:
 			w.mu.Lock()
+			// Clear() empties the world to stage a connected source with no
+			// sessions, and the ticker outlives it: `nextID % 0` panicked the
+			// whole test binary from a goroutine, which surfaced as a random
+			// failure in whichever test happened to be running.
+			if len(w.sessions) == 0 {
+				w.mu.Unlock()
+				continue
+			}
 			i := w.nextID % len(w.sessions)
 			w.nextID++
 			s := w.sessions[i]

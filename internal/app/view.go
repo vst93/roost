@@ -33,8 +33,13 @@ func (a *App) View(c *ui.Context) {
 	// root paints the deepest grey so the window is never see-through. This
 	// is the one switch the whole glass layering depends on, so it is asked
 	// once here and passed down rather than re-queried per pane.
-	glass := a.glass(c)
-	if glass {
+	//
+	// It is named `windowMaterial` rather than `glass`, which is the plugin's
+	// package name: a local called `glass` in this function made
+	// `glass.ScrollEdge` a field lookup on a bool, and the compiler's complaint
+	// was about a missing field rather than about the shadowing that caused it.
+	windowMaterial := a.glass(c)
+	if windowMaterial {
 		c.Root().Background(ui.Transparent)
 	} else {
 		c.Root().Background(a.pal.Bg)
@@ -53,9 +58,9 @@ func (a *App) View(c *ui.Context) {
 	// being built rather than from the window object: that is what lets the
 	// same view be tested at several sizes without a window at all.
 	if wide(c) {
-		a.splitView(c, glass)
+		a.splitView(c, windowMaterial)
 	} else {
-		a.narrowView(c, glass)
+		a.narrowView(c, windowMaterial)
 	}
 	a.paletteView(c)
 	a.newChatView(c)
@@ -184,15 +189,15 @@ func wide(c *ui.Context) bool {
 }
 
 // splitView is the desktop layout: sidebar, transcript, composer.
-func (a *App) splitView(c *ui.Context, glass bool) {
+func (a *App) splitView(c *ui.Context, windowMaterial bool) {
 	bar := c.TitleBar()
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		a.sidebar(c, bar, glass)
+		a.sidebar(c, bar, windowMaterial)
 		// One 1px line, never a shadow and never thicker. Over the material it
 		// is the translucent white stroke; over opaque surfaces it is the
 		// hairline grey.
 		divider := a.pal.Hairline
-		if glass {
+		if windowMaterial {
 			divider = a.pal.Stroke
 		}
 		ui.Box(c).Width(1).Background(divider).FillHeight()
@@ -201,9 +206,28 @@ func (a *App) splitView(c *ui.Context, glass bool) {
 		// desktop behind the text, and no sentence is readable over a
 		// wallpaper. The material is a sidebar's, not the window's.
 		ui.Column(c).Grow(1).FillHeight().Background(a.pal.Panel).Children(func() {
+			// The header floats over the transcript: the prose scrolls under
+			// the glass bar and fades into it, which is the one thing a
+			// material is for.
+			//
+			// The two are the other way round from how it looks. The header is
+			// the child *in flow*, and the content is the absolute one laid
+			// over the whole column. MyGo puts the children in flow first and
+			// the absolute ones above them, in the accessibility tree and in
+			// the Tab order, so building the content in flow and the header
+			// absolute put the toolbar's four actions *after* the composer:
+			// Tab out of the transcript jumped back up to the top of the
+			// window. ZIndex moves the painting; it does not move the focus.
+			// This way the bar is first in the reading order and the prose
+			// still starts at the top of the pane.
 			a.header(c, bar)
-			a.localStorageBanner(c)
-			a.chatArea(c)
+			ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() {
+				a.localStorageBanner(c)
+				a.chatArea(c)
+			})
+			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(a.headerEdge(bar)).
+				IgnoreInput(true).ZIndex(1).
+				Material(glass.ScrollEdge{Hard: true, Background: a.pal.Panel})
 		})
 	})
 }
@@ -213,7 +237,7 @@ func (a *App) splitView(c *ui.Context, glass bool) {
 //
 // MyGo v0.10 lays the root out inside the system safe area (including the
 // keyboard). Applying those insets again would waste the phone's usable area.
-func (a *App) narrowView(c *ui.Context, glass bool) {
+func (a *App) narrowView(c *ui.Context, windowMaterial bool) {
 	bar := c.TitleBar()
 	pane := ui.Column(c).Fill().Children(func() {
 		// One pane at a time, and the pane is opaque: the sidebar's material
@@ -228,8 +252,13 @@ func (a *App) narrowView(c *ui.Context, glass bool) {
 				return
 			}
 			a.header(c, bar)
-			a.localStorageBanner(c)
-			a.chatArea(c)
+			ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() {
+				a.localStorageBanner(c)
+				a.chatArea(c)
+			})
+			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(a.headerEdge(bar)).
+				IgnoreInput(true).ZIndex(1).
+				Material(glass.ScrollEdge{Hard: true, Background: a.pal.Panel})
 		})
 		if a.phone() {
 			a.tabBar(c)
@@ -1010,12 +1039,32 @@ func (a *App) connectionLine(c *ui.Context) {
 }
 
 // header is the session's title bar: title, source, status, actions.
+//
+// It floats over the transcript rather than sitting above it. The prose scrolls
+// under it and fades into it through the glass — that is the whole reason a
+// material is worth its cost, and it is what makes the window read as one big
+// surface with a few things laid on it instead of a grid of bands. It is
+// positioned rather than laid out, so it is built after the content it covers.
 func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 	s, ok := a.session()
-	ui.Row(c).Height(ToolbarHeight).Padding(0, Space16).Gap(Space12).AlignItems(ui.Center).
-		Background(a.pal.Elevated).DragWindow().Children(func() {
+	// The band is the title bar's own height plus the margins that lift it off
+	// the window's edges. The transcript scrolls the whole height and gets
+	// matching padding at its top, so its first line starts below the bar
+	// without the bar taking room in the layout.
+	top := a.headerTop(bar)
+	ui.Row(c).Absolute().Left(Space8).Right(Space8).Top(top).Height(ToolbarHeight).
+		Padding(0, Space12).Gap(Space12).AlignItems(ui.Center).
+		Radius(RadiusPanel).DragWindow().ZIndex(2).
+		// Tinted toward the window's own grey: the material's rim, bezel and
+		// light still read, but the body of the bar is toned enough that the
+		// prose sliding under it does not come back as a smudge behind the
+		// title. An untinted bar is frostier than a toolbar wants — at 15-point
+		// text the blur cannot swallow a line, and the ghost of the previous
+		// paragraph sitting behind the session's name is worse than no material
+		// at all.
+		Material(glass.Glass{Tint: a.pal.Panel.Alpha(0.82)}).Children(func() {
 		if !wide(c) {
-			if b := iconSquare(c, "chevron-left", S("header.back"), a.actionSize()); b.Clicked() {
+			if b := bareIconSquare(c, "chevron-left", S("header.back"), a.actionSize()); b.Clicked() {
 				a.showSessionList()
 			}
 		}
@@ -1072,9 +1121,18 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 			// Three frequent actions stay on the surface; everything else
 			// lives behind one menu, so the header stops reading as a row of
 			// glyphs. Every action keeps its own name and its own condition.
-			ui.Row(c).Gap(headerActionGap).Padding(Space4).Radius(RadiusControl).
-				Background(a.pal.Elevated).AlignItems(ui.Center).Children(func() {
-				searchBtn := iconSquare(c, "search", S("header.search"), a.actionSize())
+			//
+			// The cluster is one pane of glass, not four panes in a row:
+			// glass.Group merges the panes that nearly touch into a single
+			// surface with one bezel around it, as AppKit's
+			// NSGlassEffectContainerView does. Four separate squares each
+			// carrying its own background is what made the header look like a
+			// toolbar of buttons pasted onto a bar; one merged pane reads as a
+			// single control that happens to have four stops.
+			cluster := glass.NewGroup(c)
+			cluster.Radius = RadiusPill
+			cluster.Gap(headerActionGap).AlignItems(ui.Center).Padding(Space4).Children(func() {
+				searchBtn := cluster.Pane(bareIconSquare(c, "search", S("header.search"), a.actionSize()))
 				if a.palette.focusReturn {
 					searchBtn.Focus()
 					a.palette.focusReturn = false
@@ -1087,11 +1145,11 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 					}
 				}
 				if !a.phone() {
-					if b := iconSquare(c, "refresh", S("header.refresh"), a.actionSize()); b.Clicked() {
+					if b := cluster.Pane(bareIconSquare(c, "refresh", S("header.refresh"), a.actionSize())); b.Clicked() {
 						a.refreshSource(a.selected.Source)
 					}
 					if caps.Has(core.CapNew) {
-						if b := iconSquare(c, "plus", S("header.new"), a.actionSize()); b.Disabled(!a.connected(a.selected)).Clicked() {
+						if b := cluster.Pane(bareIconSquare(c, "plus", S("header.new"), a.actionSize())); b.Disabled(!a.connected(a.selected)).Clicked() {
 							a.openNewChat()
 						}
 					}
@@ -1100,7 +1158,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 				// iconButton carries the drawing, and PopoverMenuButton hangs
 				// the menu off it. Before this it was a "⋯" character, which
 				// the surrounding 1.5-point drawings made look like a typo.
-				more := iconSquare(c, "more", S("header.more"), a.actionSize())
+				more := cluster.Pane(bareIconSquare(c, "more", S("header.more"), a.actionSize()))
 				more.PopoverMenuButton(func(m *ui.Menu) {
 					// On a phone the two actions the header had no room for
 					// live here, first: they are still one tap away.
@@ -1155,6 +1213,36 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 			})
 		}
 	})
+}
+
+// headerTop is the gap between the window's top and the floating header.
+//
+// On a desktop it clears the traffic lights; on a phone the title bar is the
+// system's own and the bar sits just under it. It is the same number the
+// transcript pads its top by, so the first line of prose starts below the glass
+// rather than under it.
+func (a *App) headerTop(bar ui.TitleBar) float32 {
+	if bar.Bottom > 0 {
+		return bar.Bottom + Space8
+	}
+	return Space8
+}
+
+// headerReserve is how much room the floating header takes out of the top of a
+// scrolling pane: the bar, the two margins, and a little air under it.
+func (a *App) headerReserve(bar ui.TitleBar) float32 {
+	return a.headerTop(bar) + ToolbarHeight + Space12
+}
+
+// headerEdge is how tall the fade under the floating header is.
+//
+// It is taller than the reserve on purpose. A fade that stopped exactly at the
+// bar's bottom edge left the first line of a scrolled row sliced in half right
+// underneath it — the one thing a scroll edge exists to prevent — because the
+// rows keep scrolling to the very top of the pane, not to the reserve. The
+// extra Space16 is where the last of the content goes to nothing.
+func (a *App) headerEdge(bar ui.TitleBar) float32 {
+	return a.headerReserve(bar) + Space16
 }
 
 // The mark strip's fixed cells, in the one order the row uses: state, failed,
@@ -1375,7 +1463,7 @@ func (a *App) transcriptView(c *ui.Context) {
 					a.livePreviewView(c)
 				}
 			})
-		}).Grow(1).Padding(Space24, transcriptPad).Gap(0).Justify(ui.Start)
+		}).Grow(1).Padding(Space24+a.headerReserve(c.TitleBar()), transcriptPad).Gap(0).Justify(ui.Start)
 		if a.bodyFocus || a.bodyFocused {
 			// A session with no editor still has a body to come back to. It is
 			// focusable only while it holds the keyboard, so it never joins the
@@ -1395,6 +1483,12 @@ func (a *App) transcriptView(c *ui.Context) {
 		// drawn on top of a scroll viewport covers whatever happens to be at
 		// the bottom edge, which in this transcript is usually the middle of a
 		// code block. A row costs 30 points of viewport and hides nothing.
+		// The scroll edge: what slides under the floating header fades into the
+		// window's own background instead of being sliced off at a hard line.
+		// It passes the pointer through, so it is decoration and nothing else —
+		// the header above it is what takes the presses.
+		edge := a.headerReserve(c.TitleBar())
+		_ = edge
 		if !a.list.AtEnd() {
 			ui.Row(c).Justify(ui.Center).Padding(0, 0, Space8, 0).Children(func() {
 				e := a.pal.Elevation(ui.Row(c).Padding(Space8, Space16).Radius(RadiusPill).

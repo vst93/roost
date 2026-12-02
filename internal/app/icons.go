@@ -86,6 +86,25 @@ func iconSquare(c *ui.Context, name, label string, size float32) ui.Element {
 	return iconButton(c, name, label).Width(size).Height(size)
 }
 
+// bareIconSquare is iconSquare with no face of its own.
+//
+// A button built by the toolkit paints the theme's Surface and draws a border
+// round it. That is right for a button standing on a page, and wrong for one
+// laid on a pane of glass: four of them in a row put four rectangles on the
+// glass and the group they were supposed to merge into never appears. This one
+// keeps the role, the name, the hit area and the hover/press feedback, and
+// paints nothing until it is hovered — the same treatment the toolkit gives a
+// button inside its own Toolbar.
+func bareIconSquare(c *ui.Context, name, label string, size float32) ui.Element {
+	b := ui.ButtonBase(c)
+	b.Label(label)
+	b.Width(size).Height(size).Radius(RadiusPill).Center()
+	b.Children(func() {
+		ui.Icon(c, icon(name)).Size(16, 16)
+	})
+	return b
+}
+
 // wordedIconButton is an icon followed by its word, as one button.
 //
 // The button is built with an empty label and given its name explicitly, because
