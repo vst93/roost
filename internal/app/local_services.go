@@ -180,52 +180,52 @@ func (a *App) localServices(c *ui.Context) {
 		r := r
 		ui.Column(c.Key(discovery.Key(r.Endpoint))).Gap(Space8).Padding(Space16, 0).
 			Children(func() {
-			ui.Text(c, view.KindLabel(r.Kind)).FontSize(13).Bold().TextColor(a.pal.Text)
-			ui.Text(c, r.Addr).FontSize(11).TextColor(a.pal.Text3)
-			ui.Text(c, discoveryLabel(r.State)).FontSize(11).TextColor(a.pal.Text2)
-			matches := matchingSources(s, r.Endpoint)
-			if len(matches) == 0 {
-				if a.settingsButton(c, S("local.enable")).Label(S("local.enable") + " · " + r.Addr).
-					Disabled(a.discovery.loading || (r.State != discovery.Reachable && r.State != discovery.AuthRequired && r.State != discovery.Denied)).Clicked() {
-					a.enableCandidate(r.Endpoint)
-				}
-			}
-			for _, src := range matches {
-				src := src
-				managed := s.Access[src.ID].Local
-				label := S("local.existing")
-				if managed {
-					label = S("local.enabled")
-					if !s.Enabled(src.ID) {
-						label = S("local.disabled")
+				ui.Text(c, view.KindLabel(r.Kind)).FontSize(13).Bold().TextColor(a.pal.Text)
+				ui.Text(c, r.Addr).FontSize(11).TextColor(a.pal.Text3)
+				ui.Text(c, discoveryLabel(r.State)).FontSize(11).TextColor(a.pal.Text2)
+				matches := matchingSources(s, r.Endpoint)
+				if len(matches) == 0 {
+					if a.settingsButton(c, S("local.enable")).Label(S("local.enable") + " · " + r.Addr).
+						Disabled(a.discovery.loading || (r.State != discovery.Reachable && r.State != discovery.AuthRequired && r.State != discovery.Denied)).Clicked() {
+						a.enableCandidate(r.Endpoint)
 					}
 				}
-				ui.Text(c, label+" · "+view.SourceLabel(src)+" · "+string(src.ID)).FontSize(11).TextColor(a.pal.Text2)
-				if conn, ok := a.client.Conn(src.ID); ok {
-					title := S("conn.connecting")
-					if conn.State == client.StateConnected {
-						title = S("conn.connected")
-					} else if conn.State != client.StateConnecting {
-						title, _ = sourceFailure(conn.Err)
-					}
-					ui.Text(c, title).FontSize(11).TextColor(a.pal.Text2)
-				}
-				ui.Row(c).Gap(Space8).Wrap().Children(func() {
+				for _, src := range matches {
+					src := src
+					managed := s.Access[src.ID].Local
+					label := S("local.existing")
 					if managed {
-						action := S("local.enable")
-						if s.Enabled(src.ID) {
-							action = S("local.disable")
-						}
-						if a.settingsButton(c, action).Label(action + " · " + string(src.ID)).Clicked() {
-							a.setLocalAccess(src, !s.Enabled(src.ID))
+						label = S("local.enabled")
+						if !s.Enabled(src.ID) {
+							label = S("local.disabled")
 						}
 					}
-					if a.settingsButton(c, S("local.configure")).Label(S("local.configure") + " · " + string(src.ID)).Clicked() {
-						a.editSource(src)
+					ui.Text(c, label+" · "+view.SourceLabel(src)+" · "+string(src.ID)).FontSize(11).TextColor(a.pal.Text2)
+					if conn, ok := a.client.Conn(src.ID); ok {
+						title := S("conn.connecting")
+						if conn.State == client.StateConnected {
+							title = S("conn.connected")
+						} else if conn.State != client.StateConnecting {
+							title, _ = sourceFailure(conn.Err)
+						}
+						ui.Text(c, title).FontSize(11).TextColor(a.pal.Text2)
 					}
-				})
-			}
-		})
+					ui.Row(c).Gap(Space8).Wrap().Children(func() {
+						if managed {
+							action := S("local.enable")
+							if s.Enabled(src.ID) {
+								action = S("local.disable")
+							}
+							if a.settingsButton(c, action).Label(action + " · " + string(src.ID)).Clicked() {
+								a.setLocalAccess(src, !s.Enabled(src.ID))
+							}
+						}
+						if a.settingsButton(c, S("local.configure")).Label(S("local.configure") + " · " + string(src.ID)).Clicked() {
+							a.editSource(src)
+						}
+					})
+				}
+			})
 	}
 	ui.Text(c, S("local.boundary")).FontSize(11).TextColor(a.pal.Text3)
 	if a.settingsButton(c, S("local.advanced")).Clicked() {

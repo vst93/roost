@@ -89,10 +89,6 @@ func TestShots(t *testing.T) {
 		{"wide-light-glass", 1240, 820, false, i18n.EN, true, false, 300 * time.Millisecond},
 	}
 	for _, c := range cases {
-		// A "-glass" scene is the same scene with the window's material on.
-		// The suffix is stripped here rather than repeated in every switch, so
-		// a scene cannot end up staged differently just because it is also
-		// photographed on the material.
 		// A "-glass" scene is the same scene with the window's material on: the
 		// one path no screenshot had ever taken. The suffix is stripped here
 		// rather than repeated in every switch, so a scene cannot end up staged

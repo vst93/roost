@@ -1143,8 +1143,8 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 			if !caps.Has(core.CapSend) {
 				ui.Row(c).Padding(Space4, Space8).Radius(RadiusPill).Background(a.pal.Elevated).
 					Children(func() {
-					ui.Text(c, S("settings.readonly")).FontSize(11).TextColor(a.pal.Text3)
-				})
+						ui.Text(c, S("settings.readonly")).FontSize(11).TextColor(a.pal.Text3)
+					})
 			}
 			// Three frequent actions stay on the surface; everything else
 			// lives behind one menu, so the header stops reading as a row of
@@ -1521,8 +1521,8 @@ func (a *App) transcriptView(c *ui.Context) {
 			ui.Row(c).Justify(ui.Center).Padding(0, 0, Space8, 0).Children(func() {
 				e := a.pal.Elevation(ui.Row(c).Padding(Space8, Space16).Radius(RadiusPill).
 					Background(a.pal.Elevated).Children(func() {
-						ui.Text(c, S("chat.latest")).FontSize(12).TextColor(a.pal.Text2)
-					}))
+					ui.Text(c, S("chat.latest")).FontSize(12).TextColor(a.pal.Text2)
+				}))
 				if e.Clicked() {
 					a.following = true
 					a.list.FollowEnd = true

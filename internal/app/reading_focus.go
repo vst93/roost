@@ -70,32 +70,32 @@ func (a *App) readingFocusView(c *ui.Context) {
 	asks := len(a.asksOf(a.selected))
 	ui.Column(c.Key("reading-focus-summary")).Padding(Space8, Space24, Space12, Space24).Gap(Space8).
 		Children(func() {
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-			a.label(c, S("readingFocus.title"), a.pal.Text2).Grow(1)
-			if asks > 0 && a.button(c, S("requests.short")).Label(S("requests.title")).FontSize(11).Clicked() {
-				a.openRequests()
+			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+				a.label(c, S("readingFocus.title"), a.pal.Text2).Grow(1)
+				if asks > 0 && a.button(c, S("requests.short")).Label(S("requests.title")).FontSize(11).Clicked() {
+					a.openRequests()
+				}
+				if a.button(c, S("readingFocus.exit")).FontSize(11).Clicked() {
+					a.toggleReadingFocus()
+				}
+			})
+			var status []string
+			if a.composer != "" {
+				label := "composer.saved"
+				if st.Draft != a.composer || a.local.Err() != nil {
+					label = "composer.unsaved"
+				}
+				status = append(status, S(label))
 			}
-			if a.button(c, S("readingFocus.exit")).FontSize(11).Clicked() {
-				a.toggleReadingFocus()
+			if asks > 0 {
+				status = append(status, fmt.Sprintf(S("readingFocus.asks"), asks))
 			}
+			if len(st.Queue) > 0 || st.QueueSending || st.QueueWait {
+				status = append(status, fmt.Sprintf(S("readingFocus.queue"), len(st.Queue), S(focusQueueState(st, a.draining[a.selected]))))
+			}
+			if len(status) > 0 {
+				ui.Text(c, strings.Join(status, " · ")).FontSize(11).TextColor(a.pal.Text2)
+			}
+			ui.Text(c, S("readingFocus.hint")).FontSize(11).TextColor(a.pal.Text3)
 		})
-		var status []string
-		if a.composer != "" {
-			label := "composer.saved"
-			if st.Draft != a.composer || a.local.Err() != nil {
-				label = "composer.unsaved"
-			}
-			status = append(status, S(label))
-		}
-		if asks > 0 {
-			status = append(status, fmt.Sprintf(S("readingFocus.asks"), asks))
-		}
-		if len(st.Queue) > 0 || st.QueueSending || st.QueueWait {
-			status = append(status, fmt.Sprintf(S("readingFocus.queue"), len(st.Queue), S(focusQueueState(st, a.draining[a.selected]))))
-		}
-		if len(status) > 0 {
-			ui.Text(c, strings.Join(status, " · ")).FontSize(11).TextColor(a.pal.Text2)
-		}
-		ui.Text(c, S("readingFocus.hint")).FontSize(11).TextColor(a.pal.Text3)
-	})
 }

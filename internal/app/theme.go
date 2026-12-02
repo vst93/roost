@@ -291,6 +291,7 @@ const (
 // SansUI is the body and control family. An empty string is the toolkit's
 // system font, which is the right answer on every platform.
 const SansUI = ""
+
 // MonoCode is the family for code, paths and identifiers.
 const MonoCode = "monospace"
 
@@ -438,11 +439,11 @@ func (a *App) markdownTheme() *markdown.Theme {
 		// the transcript that is already the only one with its own depth.
 		CodeBlockBorder: ui.Transparent,
 		CodeBlockRadius: RadiusCard,
-		Rule:                p.Hairline,
-		TableBorder:         p.Hairline,
-		TableHeader:         p.Elevated,
-		QuoteBar:            p.Hairline,
-		QuoteText:           p.Text2,
-		Mark:                p.Selected,
+		Rule:            p.Hairline,
+		TableBorder:     p.Hairline,
+		TableHeader:     p.Elevated,
+		QuoteBar:        p.Hairline,
+		QuoteText:       p.Text2,
+		Mark:            p.Selected,
 	}
 }
