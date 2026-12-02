@@ -136,8 +136,7 @@ func (a *App) terminalView(c *ui.Context) {
 	}
 	t := a.term
 	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).Padding(Space4, Space12).Gap(Space8).AlignItems(ui.Center).
-			BorderWidth(1, 0, 0, 0).BorderColor(a.pal.Hairline).Children(func() {
+		ui.Row(c).Padding(Space4, Space12).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			a.label(c, S("terminal.title"), a.pal.Text3)
 			if t.cwd != "" {
 				ui.Text(c, t.cwd).FontSize(11).TextColor(a.pal.Text3)
@@ -226,7 +225,6 @@ func (a *App) originalTerminalView(c *ui.Context) {
 					if t.screen.Truncated {
 						ui.Text(c, S("terminal.truncated")).FontSize(11).TextColor(a.pal.Working)
 					}
-					ui.Box(c).FillWidth().Height(1).Background(a.pal.Hairline)
 					if t.screen.Text == "" {
 						ui.Text(c, S("terminal.empty")).FontSize(12).TextColor(a.pal.Text2)
 					} else {

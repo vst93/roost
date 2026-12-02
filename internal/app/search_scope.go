@@ -72,7 +72,7 @@ func (a *App) paletteScopeView(c *ui.Context) {
 				})
 			})
 			sel.Popup(func(panel ui.Element) {
-				panel.Padding(Space4).Radius(RadiusControl).Background(a.pal.Elevated).Border(1, a.pal.Hairline)
+				a.pal.Elevation(panel.Padding(Space4).Radius(RadiusControl).Background(a.pal.Elevated))
 				_, h := c.Size()
 				ui.Scroll(c.Key("search-source-options")).MaxHeight(min(float32(280), h/2)).Children(func() {
 					option := func(id core.SourceID, label string) {

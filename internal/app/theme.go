@@ -35,11 +35,20 @@ type Palette struct {
 	// value (the toolkit's theme wants opaque source colours).
 	Hover    ui.Color
 	Selected ui.Color
-	// Hairline is the only border: 1px, never thicker, never a shadow.
+	// Hairline is the one genuine rule the window still draws: the seam
+	// between the sidebar and the content, the divider beside the terminal,
+	// and a Markdown blockquote's bar. It is not a box outline. Every box that
+	// used to be outlined — fields, cards, popups, chips, the composer, all
+	// twelve dialogs — now gets a lift from Elevation or a translucent Stroke
+	// instead, because a 1px grey rectangle round everything is what made the
+	// window read as a table of panels.
 	Hairline ui.Color
-	// Glass is the translucent material behind the sidebar and overlays, at
-	// 80% opacity. It is drawn only where the platform reports a vibrancy
-	// material (see App.glass); everywhere else the surfaces stay opaque.
+	// Glass is the translucent material behind the sidebar, at 80% opacity. It
+	// is drawn only where the platform reports a window material (see
+	// App.glass): the sidebar samples the desktop, which only a real window
+	// material can supply. The composer and the dialogs are a different
+	// material — they sample what this frame painted under them, which works
+	// everywhere — and they do not go through this token.
 	Glass ui.Color
 	// Stroke is the 1px white line that separates translucent layers.
 	Stroke ui.Color
@@ -67,6 +76,12 @@ type Palette struct {
 	Bubble ui.Color
 	Code   ui.Color
 	Danger ui.Color
+
+	// Shadow is the soft lift under a surface that genuinely floats over the
+	// window — a menu, a popup, a dialog. Nothing that sits in the flow gets
+	// one: a row, a card or a list with a shadow under it is a web page's card
+	// grid, not a window's list.
+	Shadow ui.Color
 }
 
 // Dark is the default palette: three depths of macOS greys, one system blue,
@@ -120,6 +135,8 @@ func Dark() Palette {
 		Bubble: ui.Hex("#3a3a3c"),
 		Code:   ui.Hex("#1c1c1e"),
 		Danger: ui.Hex("#ff8a80"),
+
+		Shadow: ui.RGBA(0, 0, 0, 0.36),
 	}
 }
 
@@ -156,6 +173,10 @@ func Light() Palette {
 		Bubble: ui.Hex("#ebebef"),
 		Code:   ui.Hex("#ffffff"),
 		Danger: ui.Hex("#a8180f"),
+
+		// On white, the same lift has to be lighter to read as a lift at all
+		// and not as a dirty edge.
+		Shadow: ui.RGBA(0, 0, 0, 0.14),
 	}
 }
 
@@ -164,12 +185,18 @@ func Light() Palette {
 // as a desktop list rather than as a web page.
 const (
 	// RadiusPanel is the largest radius: composer, sheets, floating panels.
-	RadiusPanel float32 = 14
+	RadiusPanel float32 = 20
 	// RadiusCard is for cards and code blocks.
-	RadiusCard float32 = 10
+	RadiusCard float32 = 14
 	// RadiusControl is for buttons, inputs and rows.
-	RadiusControl float32 = 6
-	// RadiusPill is the capsule radius: badges, chips, segmented controls.
+	//
+	// It used to be 6, which is the corner of a dialog box: at a 44-point row
+	// height a 6-point radius reads as a hard rectangle with a nick taken out
+	// of it. Ten is the point where a row still reads as a row rather than as
+	// a pill, and the corner stops being the thing the eye lands on.
+	RadiusControl float32 = 10
+	// RadiusPill is the capsule radius: badges, chips, segmented controls, and
+	// every button that floats on the toolbar or the composer.
 	RadiusPill float32 = 999
 
 	// SidebarWidth is the fixed sidebar column.
@@ -245,7 +272,6 @@ const (
 // SansUI is the body and control family. An empty string is the toolkit's
 // system font, which is the right answer on every platform.
 const SansUI = ""
-
 // MonoCode is the family for code, paths and identifiers.
 const MonoCode = "monospace"
 
@@ -262,7 +288,16 @@ func (p Palette) Theme(dark bool) *ui.Theme {
 	t.Surface = p.Elevated
 	t.SurfaceHover = p.Hover
 	t.SurfacePressed = p.Selected
-	t.Border = p.Hairline
+	// The toolkit outlines every control it draws itself with this: a text
+	// field, a select, a stepper, a toggle. It was the opaque hairline, which
+	// put a 1px grey rectangle around every field on the settings page — the
+	// exact "hard box" the window is moving away from. A stroke composites over
+	// whatever the field is made of and reads as an edge without being a line
+	// drawn on top of one, so it is the same answer the dialogs and the floating
+	// chips now get. The palette's Hairline is still there for the two places a
+	// genuine rule is wanted: the sidebar's seam and the divider in the split
+	// view.
+	t.Border = p.Stroke
 	t.Text = p.Text
 	t.TextMuted = p.Text3
 	t.Accent = p.AccentFill
@@ -283,6 +318,23 @@ func (p Palette) Theme(dark bool) *ui.Theme {
 	t.Spacing = Space4
 	t.FontSize = FontBodySm
 	return &t
+}
+
+// Elevation lifts an element off the window: a soft shadow under it and
+// nothing else.
+//
+// It replaces the 1px hairline that used to outline every floating surface —
+// a menu, a popup, a toast, a chip. A border says "this box is drawn on top of
+// that one"; a shadow says "this box is above that one", which is what is
+// actually true, and it costs no line at all. The two do not stack: a panel
+// with a shadow and a hairline has both a soft edge and a hard one, and the
+// hard one wins.
+//
+// Only surfaces that genuinely float get this. A row, a card in the flow or a
+// list section keeps no shadow: those sit on the surface, and a shadow under
+// them turns a list into a stack of cards.
+func (p Palette) Elevation(e ui.Element) ui.Element {
+	return e.Shadow(0, 6, 20, 0, p.Shadow)
 }
 
 // DotColor maps a semantic role to the palette's color for it.
@@ -315,7 +367,7 @@ func (a *App) codeBlock(c *ui.Context, b *markdown.CodeBlockView) {
 	if b.Language != "" {
 		label = "Code, " + b.Language
 	}
-	box := ui.Column(c).Background(a.pal.Code).Border(1, a.pal.Hairline).
+	box := ui.Column(c).Background(a.pal.Code).
 		Radius(RadiusCard).AlignSelf(ui.Stretch).Clip()
 	box.Role(ui.RoleGroup).Label(label)
 	box.Children(func() {
@@ -362,8 +414,11 @@ func (a *App) markdownTheme() *markdown.Theme {
 		},
 		CodeBackground:      p.Code,
 		CodeBlockBackground: p.Code,
-		CodeBlockBorder:     p.Hairline,
-		CodeBlockRadius:     RadiusCard,
+		// A code block is set into the page by being darker than it, not by
+		// being outlined: the outline drew a rectangle around the one block in
+		// the transcript that is already the only one with its own depth.
+		CodeBlockBorder: ui.Transparent,
+		CodeBlockRadius: RadiusCard,
 		Rule:                p.Hairline,
 		TableBorder:         p.Hairline,
 		TableHeader:         p.Elevated,

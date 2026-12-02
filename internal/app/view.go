@@ -93,6 +93,18 @@ func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
 	if w, _ := c.Size(); w > 0 {
 		panel = a.sheetPanel(panel, w)
 	}
+	// The rim and the lift are here, not at the twelve call sites: they are
+	// what makes a panel read as laid on the window rather than as a region of
+	// it, and a dialog that came out with neither would be a rectangle of one
+	// grey against another with no edge at all. Ten of the twelve had their
+	// own `.Border(1, Stroke)` and two had a shadow instead; both are now one
+	// answer in one place.
+	//
+	// The rim is a stroke rather than the hairline grey because a stroke
+	// composites over whatever the panel is made of — glass or elevated grey —
+	// and the hairline is an opaque colour that only works on an opaque
+	// surface.
+	panel = panel.Border(1, a.pal.Stroke)
 	if a.glass(c) {
 		// Liquid Glass, from the plugin: it bends and lights the pane, which is
 		// what the style is. The 40-point blur of criterion 1 is on the
@@ -100,7 +112,7 @@ func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
 		// than a panel's material — `glass.Blur{Radius: OverlayBlur}`.
 		return panel.Material(glass.Glass{})
 	}
-	return panel.Background(a.pal.Elevated)
+	return a.pal.Elevation(panel.Background(a.pal.Elevated))
 }
 
 // overlayBack is the dimmed backdrop every dialog is laid on, and where the
@@ -355,7 +367,6 @@ func (a *App) label(c *ui.Context, text string, col ui.Color) ui.Element {
 // reader and a Tooltip both say which tab it is.
 func (a *App) tabBar(c *ui.Context) {
 	ui.Row(c).Height(ToolbarHeight).Gap(0).AlignItems(ui.Stretch).
-		BorderWidth(1, 0, 0, 0).BorderColor(a.pal.Hairline).
 		Background(a.pal.Elevated).Children(func() {
 		tab := func(name, label string, on bool, fn func()) {
 			col := a.pal.Text3
@@ -905,8 +916,7 @@ func (a *App) sidebarFooter(c *ui.Context) {
 				a.nextNeeds()
 			}
 		}
-		ui.Box(c).Height(1).Background(a.pal.Hairline).Margin(0, 0, Space8, 0)
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Padding(Space8, 0, 0, 0).Children(func() {
 			// The footer's three actions are drawings only — criterion 5 puts
 			// settings among the iconised controls, and at 240 points a word
 			// beside the gear pushed the row past the sidebar's edge (it
@@ -989,7 +999,6 @@ func (a *App) connectionLine(c *ui.Context) {
 func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 	s, ok := a.session()
 	ui.Row(c).Height(ToolbarHeight).Padding(0, Space16).Gap(Space12).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).
 		Background(a.pal.Elevated).DragWindow().Children(func() {
 		if !wide(c) {
 			if b := iconSquare(c, "chevron-left", S("header.back"), a.actionSize()); b.Clicked() {
@@ -1042,7 +1051,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 			caps := a.capsOf(a.selected)
 			if !caps.Has(core.CapSend) {
 				ui.Row(c).Padding(Space4, Space8).Radius(RadiusPill).Background(a.pal.Elevated).
-					Border(1, a.pal.Hairline).Children(func() {
+					Children(func() {
 					ui.Text(c, S("settings.readonly")).FontSize(11).TextColor(a.pal.Text3)
 				})
 			}
@@ -1374,11 +1383,10 @@ func (a *App) transcriptView(c *ui.Context) {
 		// code block. A row costs 30 points of viewport and hides nothing.
 		if !a.list.AtEnd() {
 			ui.Row(c).Justify(ui.Center).Padding(0, 0, Space8, 0).Children(func() {
-				e := ui.Row(c).Padding(Space8, Space16).Radius(RadiusPill).
-					Background(a.pal.Elevated).Border(1, a.pal.Hairline).
-					Children(func() {
+				e := a.pal.Elevation(ui.Row(c).Padding(Space8, Space16).Radius(RadiusPill).
+					Background(a.pal.Elevated).Children(func() {
 						ui.Text(c, S("chat.latest")).FontSize(12).TextColor(a.pal.Text2)
-					})
+					}))
 				if e.Clicked() {
 					a.following = true
 					a.list.FollowEnd = true
@@ -1399,7 +1407,6 @@ func (a *App) livePreviewView(c *ui.Context) {
 		return
 	}
 	ui.Column(c).Width(a.proseWidth(c)).Padding(Space24, 0, 0, 0).Gap(Space8).Children(func() {
-		ui.Box(c).Height(1).Background(a.pal.Hairline)
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, S("preview.title")).FontSize(11).Bold().TextColor(a.pal.Text2).Grow(1)
 			if b := iconSquare(c, "close", S("action.dismiss"), a.tapSize(28)); b.Clicked() {
@@ -1625,7 +1632,7 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 				Enter:    &ui.Motion{},
 			}).
 			Children(func() {
-				ui.Column(c).Radius(RadiusControl).Background(a.pal.Code).Border(1, a.pal.Hairline).Children(func() {
+				ui.Column(c).Radius(RadiusControl).Background(a.pal.Code).Children(func() {
 					ui.Row(c).Padding(Space4, Space12).Gap(Space8).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, fmt.Sprintf(S("event.lines"), strings.Count(e.Text, "\n")+1)).FontSize(11).TextColor(a.pal.Text3)
 						ui.Spacer(c)
@@ -1853,10 +1860,10 @@ func (a *App) toastLayer(c *ui.Context) {
 			if t.err {
 				col = a.pal.Blocked
 			}
-			ui.Row(c).Padding(Space8, Space16).Radius(RadiusCard).Background(a.pal.Selected).
-				Border(1, a.pal.Hairline).Children(func() {
-				ui.Text(c, t.text).FontSize(12).TextColor(col).MaxWidth(520)
-			})
+			a.pal.Elevation(ui.Row(c).Padding(Space8, Space16).Radius(RadiusCard).Background(a.pal.Selected).
+				Children(func() {
+					ui.Text(c, t.text).FontSize(12).TextColor(col).MaxWidth(520)
+				}))
 		}
 	})
 }

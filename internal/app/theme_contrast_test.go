@@ -219,8 +219,11 @@ func TestPaletteGlassIsTranslucent(t *testing.T) {
 // TestPaletteTokensMatchSpec guards the numbers the brief fixed, so a later
 // change cannot quietly return the window to 8px radii and 13.5px type.
 func TestPaletteTokensMatchSpec(t *testing.T) {
-	if RadiusPanel != 14 || RadiusCard != 10 || RadiusControl != 6 || RadiusPill != 999 {
-		t.Errorf("radii = panel %g card %g control %g pill %g, want 14/10/6/999",
+	// Softer than the first brief's 14/10/6: a 6-point corner on a 44-point
+	// row is a rectangle with a nick taken out of it, and 10/14/20 is the
+	// scale where a corner reads as a corner rather than as a defect.
+	if RadiusPanel != 20 || RadiusCard != 14 || RadiusControl != 10 || RadiusPill != 999 {
+		t.Errorf("radii = panel %g card %g control %g pill %g, want 20/14/10/999",
 			RadiusPanel, RadiusCard, RadiusControl, RadiusPill)
 	}
 	if SidebarWidth != 240 || ToolbarHeight != 52 || RowHeight != 44 {

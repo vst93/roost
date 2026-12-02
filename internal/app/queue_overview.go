@@ -139,7 +139,7 @@ func (a *App) queuesView(c *ui.Context) {
 		back := a.overlayBack(c)
 		back.Children(func() {
 			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(Space16).Gap(Space12).
-				Radius(RadiusPanel)).Border(1, a.pal.Stroke).Role(ui.RoleDialog).Label(S("queues.title")).Children(func() {
+				Radius(RadiusPanel)).Role(ui.RoleDialog).Label(S("queues.title")).Children(func() {
 				all := a.localQueues("")
 				count := 0
 				for _, q := range all {
@@ -190,7 +190,7 @@ func (a *App) queuesView(c *ui.Context) {
 							ui.Text(c, empty).FontSize(12).TextColor(a.pal.Text3)
 						}
 						for _, q := range items {
-							ui.Column(c.Key(q.key)).Gap(Space8).Padding(Space8, 0, Space12, 0).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+							ui.Column(c.Key(q.key)).Gap(Space8).Padding(Space8, 0, Space12, 0).Children(func() {
 								ui.Text(c, q.title).FontSize(13).Bold().TextColor(a.pal.Text).MaxLines(1)
 								ui.Text(c, string(q.key.Source)+" / "+q.key.ID+" · "+a.sourceName(q.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
 								ui.Text(c, a.queueReason(q.key, q.state)).FontSize(11).TextColor(a.pal.Text2)

@@ -68,8 +68,7 @@ func (a *App) settingsView(c *ui.Context) {
 	compact := compactSettings(c)
 	ui.Column(c).Fill().Children(func() {
 		ui.Row(c).Height(maxf(bar.Bottom, 0)+52).Padding(bar.Bottom, Space16, 0, Space16).
-			Gap(Space12).AlignItems(ui.Center).DragWindow().
-			BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+			Gap(Space12).AlignItems(ui.Center).DragWindow().Children(func() {
 			backLabel := S("header.back")
 			if compact && a.settingsSources {
 				backLabel = S("settings.returnContent")
@@ -250,12 +249,15 @@ func (a *App) settingsForm(c *ui.Context) {
 	})
 }
 
-// sectionTitle is the heading of one group of settings, with a rule under it so
-// the groups read as groups rather than as one long form.
+// sectionTitle is the heading of one group of settings.
+//
+// It used to carry a rule under it, and with two groups on the page the form
+// read as a table with two rows. The label alone, at 11 points and open
+// tracking, over a 24-point gap, is enough to start a group: the eye reads
+// the space, and nothing has to be drawn to make it.
 func (a *App) sectionTitle(c *ui.Context, title string) {
-	ui.Column(c).Gap(Space8).Children(func() {
+	ui.Column(c).Gap(Space8).Padding(Space24, 0, 0, 0).Children(func() {
 		a.label(c, title, a.pal.Text3)
-		ui.Box(c).Height(1).Background(a.pal.Hairline)
 	})
 }
 
@@ -399,7 +401,7 @@ func (a *App) sourceFields(c *ui.Context) {
 
 func (a *App) confirmDialog(c *ui.Context) {
 	ui.Column(c).Padding(Space12, Space16).Radius(RadiusCard).Gap(Space12).
-		Background(a.pal.Elevated).Border(1, a.pal.Hairline).Children(func() {
+		Background(a.pal.Elevated).Children(func() {
 		ui.Text(c, a.confirm.title).FontSize(13).Bold().TextColor(a.pal.Text)
 		ui.Text(c, a.confirm.body).FontSize(12).TextColor(a.pal.Text2)
 		ui.Row(c).Gap(Space8).Wrap().Children(func() {
@@ -424,8 +426,8 @@ func (a *App) confirmDialog(c *ui.Context) {
 // appearanceFields is the theme, language and notification controls.
 func (a *App) appearanceFields(c *ui.Context) {
 	s := a.settings.Get()
-	ui.Box(c).Height(1).Background(a.pal.Hairline)
-	ui.Text(c, S("settings.appearance")).FontSize(FontInput).Bold().TextColor(a.pal.Text)
+	ui.Text(c, S("settings.appearance")).FontSize(FontInput).Bold().TextColor(a.pal.Text).
+		Padding(Space24, 0, 0, 0)
 
 	ui.Column(c).Gap(Space4).Children(func() {
 		a.label(c, S("settings.theme"), a.pal.Text3)

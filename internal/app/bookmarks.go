@@ -172,7 +172,7 @@ func (a *App) bookmarksView(c *ui.Context) {
 		back := a.overlayBack(c)
 		back.Children(func() {
 			a.overlaySurface(c, ui.Column(c).Width(min(float32(580), w-32)).Height(min(float32(620), h-32)).Padding(Space16).Gap(Space12).
-				Radius(RadiusPanel)).Border(1, a.pal.Stroke).Role(ui.RoleDialog).Label(S("bookmarks.title")).Children(func() {
+				Radius(RadiusPanel)).Role(ui.RoleDialog).Label(S("bookmarks.title")).Children(func() {
 				if d.all {
 					a.bookmarkLibraryContents(c, d)
 					return
@@ -265,7 +265,7 @@ func (a *App) bookmarksView(c *ui.Context) {
 							ui.Text(c, S("bookmarks.empty")).FontSize(12).TextColor(a.pal.Text3)
 						}
 						for _, b := range items {
-							ui.Column(c.Key(b.Event)).Padding(Space8, 0).Gap(Space8).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+							ui.Column(c.Key(b.Event)).Padding(Space8, 0).Gap(Space8).Children(func() {
 								a.label(c, fmt.Sprintf(S("bookmarks.message"), b.Event), a.pal.Text2)
 								ui.Text(c, b.Excerpt).FontSize(12).TextColor(a.pal.Text).MaxLines(3)
 								if d.remove && d.event == b.Event {

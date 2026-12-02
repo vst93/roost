@@ -204,7 +204,7 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 		})
 	})
 	sel.Popup(func(panel ui.Element) {
-		panel.Padding(Space4).Radius(RadiusControl).Background(a.pal.Elevated).Border(1, a.pal.Hairline)
+		a.pal.Elevation(panel.Padding(Space4).Radius(RadiusControl).Background(a.pal.Elevated))
 		_, height := c.Size()
 		ui.Scroll(c.Key("source-filter-options")).MaxHeight(min(float32(360), height/2)).Children(func() {
 			option := func(id core.SourceID, name string) {
@@ -247,8 +247,8 @@ func (a *App) sidebarFilterPanel(c *ui.Context) {
 	if !a.sidebarNav.panel {
 		return
 	}
-	panel := ui.Column(c.Key("sidebar-filter-panel")).Gap(Space8).Padding(Space8, Space12).Radius(RadiusControl).
-		Background(a.pal.Elevated).Border(1, a.pal.Hairline)
+	panel := a.pal.Elevation(ui.Column(c.Key("sidebar-filter-panel")).Gap(Space8).Padding(Space8, Space12).Radius(RadiusControl).
+		Background(a.pal.Elevated))
 	if panel.Shortcut(0, ui.KeyEscape) {
 		// Escape closes the panel and hands the focus back to its entry: the
 		// panel is the innermost layer of the sidebar.

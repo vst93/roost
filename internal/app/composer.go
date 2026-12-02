@@ -88,7 +88,7 @@ func (a *App) composerView(c *ui.Context) {
 		} else {
 			shell = shell.Background(a.pal.Elevated)
 		}
-		shell.Border(1, a.pal.Hairline).Children(func() {
+		shell.Children(func() {
 			lo, hi, maxHeight := composerHeight(h, a.composerExpanded)
 			if h < 600 && (len(st.Queue) > 0 || len(asks) > 0) {
 				maxHeight = min(maxHeight, 90)

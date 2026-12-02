@@ -296,12 +296,9 @@ func (a *App) paletteView(c *ui.Context) {
 func (a *App) palettePanel(c *ui.Context, back ui.Element) {
 	w, h := c.Size()
 	a.overlaySurface(c, ui.Column(c).Width(min(float32(620), w-24)).Height(min(float32(580), h-min(float32(96), h*.1)-12)).Padding(0).Radius(RadiusPanel)).
-		Border(1, a.pal.Stroke).
-		Shadow(0, 20, 50, 0, ui.RGBA(0, 0, 0, 0.45)).
 		Role(ui.RoleDialog).Label(S("palette.title")).
 		Children(func() {
-			ui.Row(c).Padding(Space12, Space16).Gap(Space12).AlignItems(ui.Center).
-				BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+			ui.Row(c).Padding(Space12, Space16).Gap(Space12).AlignItems(ui.Center).Children(func() {
 				in := a.textInput(c, &a.palette.query).Placeholder(S("palette.placeholder")).
 					Grow(1).AutoFocus().Label(S("palette.title"))
 				if in.Changed() {

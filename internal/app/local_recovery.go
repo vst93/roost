@@ -73,7 +73,7 @@ func (a *App) localRecoveryView(c *ui.Context) {
 		back := a.overlayBack(c)
 		back.Children(func() {
 			a.overlaySurface(c, ui.Column(c).Width(min(float32(560), w-32)).MaxHeight(h-32).Padding(Space16).Gap(Space12).
-				Radius(RadiusPanel)).Border(1, a.pal.Stroke).Role(ui.RoleDialog).Label(S("local.recoveryTitle")).Children(func() {
+				Radius(RadiusPanel)).Role(ui.RoleDialog).Label(S("local.recoveryTitle")).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("local.recoveryTitle")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
 					if a.button(c, S("settings.done")).AutoFocus().Clicked() {

@@ -103,8 +103,7 @@ func (a *App) locateHistoryRow(i int) {
 }
 
 func (a *App) searchBar(c *ui.Context) {
-	ui.Row(c).Padding(Space8, Space24).Gap(Space8).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+	ui.Row(c).Padding(Space8, Space24).Gap(Space8).AlignItems(ui.Center).Children(func() {
 		in := a.textInput(c.Key("conversation-find-query"), &a.query).Placeholder(S("search.placeholder")).Grow(1).AutoFocus().Label(S("search.label"))
 		if in.Changed() {
 			a.findTarget = nil

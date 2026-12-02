@@ -128,7 +128,7 @@ func (a *App) bookmarkLibraryContents(c *ui.Context, d *bookmarkPanel) {
 				ui.Text(c, S("bookmarks.libraryEmpty")).FontSize(12).TextColor(a.pal.Text3)
 			}
 			for _, b := range items {
-				ui.Column(c.Key(struct{ Source, Session, Event string }{string(b.Key.Source), b.Key.ID, b.Event})).Gap(Space8).Padding(Space8, 0).BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+				ui.Column(c.Key(struct{ Source, Session, Event string }{string(b.Key.Source), b.Key.ID, b.Event})).Gap(Space8).Padding(Space8, 0).Children(func() {
 					title := a.titleForKey(b.Key)
 					ui.Text(c, title).FontSize(13).Bold().TextColor(a.pal.Text).MaxLines(1)
 					ui.Text(c, localSessionLabel(b.Key)+" · "+a.sourceName(b.Key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)

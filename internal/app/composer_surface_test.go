@@ -69,22 +69,26 @@ func a_hairlineRGB() [3]uint8 {
 	return [3]uint8{c.R, c.G, c.B}
 }
 
-// G0: one visible border around the editor, and the editor paints the shell's
-// own colour instead of a second surface.
+// G0: the composer is one surface, and nothing inside it draws a second box.
+//
+// It used to be one *bordered* surface: the shell carried a 1px hairline and
+// this test counted it. The shell is now a pane of glass with no outline at
+// all — a material with a hairline drawn round it is a material that has been
+// put back in a frame — so the rule becomes the one that still means
+// something: no border anywhere inside the composer, and the editor still
+// paints the shell's own colour rather than a second surface.
 func TestComposerIsOneSurface(t *testing.T) {
 	a := r11App(t, 3)
 	tt, rect := r11Composer(t, a, 1240, 820)
 	img := tt.Image()
 	mid := int(rect.Y + rect.H/2)
-	// The shell border sits just outside the editor's own rectangle; an inner
-	// box would put another hairline right at its edge.
 	near := r11HairlineRun(tt, float32(mid), rect.X-3, rect.X+2)
 	if len(near) != 0 {
 		t.Errorf("G0 inner box: hairline pixels at the editor's own edge: %v (editor %+v)", near, rect)
 	}
 	outer := r11HairlineRun(tt, float32(mid), rect.X-20, rect.X-3)
-	if len(outer) == 0 {
-		t.Errorf("G0 no shell border within 20px left of the editor (editor %+v)", rect)
+	if len(outer) != 0 {
+		t.Errorf("G0 the composer is outlined: hairline pixels %v outside the editor (editor %+v)", outer, rect)
 	}
 	// The editor paints the same colour as the shell.
 	r, g, b, _ := img.At(int(rect.X)+3, mid).RGBA()

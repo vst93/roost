@@ -179,7 +179,7 @@ func (a *App) localServices(c *ui.Context) {
 	for _, r := range results {
 		r := r
 		ui.Column(c.Key(discovery.Key(r.Endpoint))).Gap(Space8).Padding(Space16, 0).
-			BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
+			Children(func() {
 			ui.Text(c, view.KindLabel(r.Kind)).FontSize(13).Bold().TextColor(a.pal.Text)
 			ui.Text(c, r.Addr).FontSize(11).TextColor(a.pal.Text3)
 			ui.Text(c, discoveryLabel(r.State)).FontSize(11).TextColor(a.pal.Text2)
