@@ -66,7 +66,13 @@ func (a *App) closeSettings() {
 func (a *App) settingsView(c *ui.Context) {
 	bar := c.TitleBar()
 	compact := compactSettings(c)
-	ui.Column(c).Fill().Children(func() {
+	// The content half is opaque, exactly as it is in the split view: only the
+	// sidebar floats on the window's material. Without this the settings page
+	// was the one screen that did not paint a surface, so on a window with a
+	// material every label sat on the desktop showing through the root — the
+	// whole form came out washed to the point of being unreadable, which the
+	// `settings-dark-glass` picture showed the first time it was taken.
+	ui.Column(c).Fill().Background(a.pal.Panel).Children(func() {
 		ui.Row(c).Height(maxf(bar.Bottom, 0)+52).Padding(bar.Bottom, Space16, 0, Space16).
 			Gap(Space12).AlignItems(ui.Center).DragWindow().Children(func() {
 			backLabel := S("header.back")

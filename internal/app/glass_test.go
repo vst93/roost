@@ -192,3 +192,31 @@ func TestSelectedRowPaintsOverTheMaterial(t *testing.T) {
 		t.Errorf("selected row opaque share %.3f, want >= 0.95: the selection is a surface, not a hint", got)
 	}
 }
+
+// Every screen that is not the sidebar paints its own surface, including when
+// the window has a material.
+//
+// The settings page did not. With a material on, the root draws nothing so the
+// sidebar can float on the desktop — and settings was the one screen that never
+// painted a column of its own, so its form sat directly on the desktop showing
+// through the window and every label came out washed to the point of being
+// unreadable. No picture had ever been taken with the material on, so nobody
+// had seen it; the `settings-dark-glass` scene is that picture now, and this is
+// the gate that keeps it honest.
+func TestSettingsIsOpaqueOverTheMaterial(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	a.openSettings()
+
+	for _, shows := range []bool{false, true} {
+		tt := ui.NewTester(a.View, 1240, 820)
+		tt.SetVibrancy(shows)
+		tt.Frame()
+		// The form's own half, clear of the sidebar and of the header.
+		region := image.Rect(300, 80, 1200, 780)
+		if got := opaqueShare(tt.Image(), region); got != 1 {
+			t.Errorf("vibrancy=%v: settings form opaque share %.3f, want 1 — the form must sit on a surface, not on the desktop",
+				shows, got)
+		}
+	}
+}

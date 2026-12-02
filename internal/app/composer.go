@@ -83,7 +83,7 @@ func (a *App) composerView(c *ui.Context) {
 		// argument for glass, and it is spent here rather than sprinkled over
 		// every card.
 		shell := ui.Column(c).Padding(Space8, Space12).Gap(Space8).Radius(RadiusPanel)
-		if a.glass(c) {
+		if a.floatGlass() {
 			shell = shell.Material(glass.Glass{})
 		} else {
 			shell = shell.Background(a.pal.Elevated)
@@ -110,7 +110,7 @@ func (a *App) composerView(c *ui.Context) {
 			// Over a material the editor paints nothing, so the shell's glass is
 			// what shows through; without one it paints the same elevated grey as
 			// its shell, so the two never read as nested boxes.
-			if !a.glass(c) {
+			if !a.floatGlass() {
 				in.Background(a.pal.Elevated)
 			}
 			in.OnChange(a.saveDraft)

@@ -35,7 +35,11 @@ func checkShotGeometry(t *testing.T, scene string, tt *ui.Tester, pal Palette, w
 	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
 		for x := bounds.Min.X; x < bounds.Max.X; x++ {
 			p := img.RGBAAt(x, y)
-			isBlack := p.R == 0 && p.G == 0 && p.B == 0
+			// An unpainted pixel is opaque black. A translucent one is painted:
+			// the seam between the sidebar and the content is `Stroke`, which is
+			// white at 10% in dark mode and black at 8% in light, and reading
+			// only its RGB called a correctly drawn seam an unpainted frame.
+			isBlack := p.R == 0 && p.G == 0 && p.B == 0 && p.A == 255
 			if isBlack {
 				black++
 			}

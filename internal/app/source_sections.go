@@ -84,7 +84,13 @@ func (a *App) sourcesColumn(c *ui.Context) {
 		}
 	}
 	compact := compactSettings(c)
-	pane := ui.Column(c.Key("settings-sources")).Hidden(compact && !a.settingsSources).FillHeight().Padding(Space16, Space12).Gap(Space12)
+	// The sources column is the settings page's sidebar, and it takes the
+	// sidebar's surface: the deepest grey. The form beside it is a step lighter,
+	// which is what tells the two panes apart without a rule between them. On a
+	// window with a material the whole page would otherwise be the desktop
+	// showing through the root.
+	pane := ui.Column(c.Key("settings-sources")).Hidden(compact && !a.settingsSources).FillHeight().Padding(Space16, Space12).Gap(Space12).
+		Background(a.pal.Bg)
 	if compact {
 		pane.Grow(1)
 	} else {

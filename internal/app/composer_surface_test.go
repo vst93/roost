@@ -347,3 +347,35 @@ func (f surfaceFixture) List(context.Context) ([]core.Session, error) {
 	}
 	return out, nil
 }
+
+// The composer is glass whether or not the window has a material of the
+// platform's.
+//
+// It sits over the transcript's last lines, and its whole argument is that the
+// prose scrolling under it stays readable as it goes. That argument does not
+// depend on the desktop behind the window — the glass samples what this frame
+// painted under the composer, not the wallpaper — so it holds on Linux and on
+// Windows before 11 22H2 too. It did not: the material was gated on the
+// window's, and those platforms got an opaque grey box with no depth at all.
+func TestComposerIsGlassWithOrWithoutAWindowMaterial(t *testing.T) {
+	a := r11App(t, 3)
+	for _, material := range []bool{false, true} {
+		tt := ui.NewTester(a.View, 1240, 820)
+		tt.SetVibrancy(material)
+		tt.Frame()
+		rect, ok := tt.Find(S("composer.label"))
+		if !ok {
+			t.Fatalf("material %v: composer label missing", material)
+		}
+		// The composer's shell is the band under the editor, where nothing else
+		// is drawn: the tool row's hints start further in.
+		y := int(rect.Y + rect.H + 14)
+		x := int(rect.X + rect.W/2)
+		r, g, b, _ := tt.Image().At(x, y).RGBA()
+		surface := Dark().Elevated
+		if uint8(r>>8) == surface.R && uint8(g>>8) == surface.G && uint8(b>>8) == surface.B {
+			t.Errorf("material %v: composer shell at (%d,%d) is the flat elevated grey #%02X%02X%02X; the glass did not paint",
+				material, x, y, uint8(r>>8), uint8(g>>8), uint8(b>>8))
+		}
+	}
+}

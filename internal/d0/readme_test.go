@@ -177,7 +177,17 @@ func TestREADMEAndAcceptanceStateTheRealSceneCount(t *testing.T) {
 		t.Fatalf("d0: found %d scene case(s); the reader is broken, not the table", len(cases))
 	}
 	for name := range cases {
-		if !scenes[name] {
+		if scenes[name] {
+			continue
+		}
+		// A "-glass" scene is the same state photographed with the window's
+		// material on, and TestShots judges it by the row of the scene it
+		// mirrors: the material must not change a single word on screen, so a
+		// second row saying the same thing would be a second copy that could
+		// drift. What it may not be is unjudged — the mirrored row has to
+		// exist, or the picture is written and nobody reads it.
+		base := strings.TrimSuffix(name, "-glass")
+		if base == name || !scenes[base] {
 			t.Errorf("d0: scene %q has no expectation row, so its picture is written but not judged", name)
 		}
 	}

@@ -5,14 +5,21 @@
 
 ## 当前截图覆盖（R1 只读夹具）
 
-当前 `TestShots.cases` 为唯一清单，共 **24 张**：保留原 22 个场景，新增
+当前 `TestShots.cases` 为唯一清单，共 **30 张**：24 个无窗口材质的场景，加 6 个
+`*-glass` 场景（`wide-dark-glass`、`conversation-dark-glass`、`palette-dark-glass`、
+`settings-dark-glass`、`no-session-dark-glass`、`wide-light-glass`），用
+`SetVibrancy(true)` 打开窗口材质。此前 24 张全部跑在无材质路径上，玻璃那一支
+一张都没有被看过；`*-glass` 场景与它镜像的场景共用同一条期望行——材质不允许
+改变屏幕上任何一个字，否则就是两条会各自漂移的副本。
+
+保留原 22 个场景，新增
 `readonly-dark.png`（英语）与 `readonly-dark-zh.png`（简体中文），两张均为 1240×820。
 只读图通过连接前设置 fake `CapList|CapRead`、等待连接和历史读取后正常渲染 View；
 无草稿，展示 `Read-only` / `只读` 及原有回复通道说明，不展示发送、新建会话或空输入框。
 本轮修正的是向连接副本赋值的测试夹具，不改变真实生产连接行为；fake 零值仍保留原全量能力。
 
 尺寸清单：`narrow-dark`、`conversation-narrow`、`settings-narrow`、`header-long-narrow`、
-`offline-source-narrow` 为 640×820，其余 19 张为 1240×820。以下旧轮次的数字与结论
+`offline-source-narrow` 为 640×820，其余 25 张为 1240×820。以下旧轮次的数字与结论
 仅为历史记录，不代表本轮全量测试已通过。
 
 ## 怎么复跑

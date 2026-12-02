@@ -14,8 +14,11 @@ import (
 // material samples the desktop behind the window, while the glass plugin samples
 // what this frame painted under the panel.
 //
-// With no material both fall back to the same opaque elevated grey. A dialog
-// drawn as a hole in a window with nothing behind it is a hole, not a material.
+// That difference is why the two take different gates. The sidebar needs the
+// window's material and is opaque without it — a hole onto a desktop is a hole.
+// A dialog samples this frame, which the plugin draws with its own shaders on
+// every platform, so it is glass everywhere; gating it on the window's material
+// is what left Linux and pre-22H2 Windows with flat grey rectangles.
 
 // dialogSurface renders the shortcut guide — the one dialog every size can
 // open — and returns the share of opaque pixels inside its own bounds, plus the
@@ -44,36 +47,31 @@ func dialogSurface(t *testing.T, a *App, shows bool) (share float64, corner ui.C
 	return opaqueShare(tt.Image(), r), ui.Hex("#000000")
 }
 
-// Without a material a dialog is the elevated grey, fully opaque.
-func TestDialogIsOpaqueWithoutMaterial(t *testing.T) {
+// A dialog is a surface everywhere, never a hole: its glass paints its own
+// frost over the dimmed transcript, so the panel still reads as a thing laid on
+// the window rather than as a window cut out of it. This holds whether or not
+// the window has a material of the platform's, because the glass here samples
+// this frame and not the desktop.
+func TestDialogIsASurfaceEverywhere(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
 
-	share, _ := dialogSurface(t, a, false)
-	if share != 1 {
-		t.Errorf("dialog opaque share %.3f, want 1 without a material", share)
+	for _, material := range []bool{false, true} {
+		share, _ := dialogSurface(t, a, material)
+		if share < 0.9 {
+			t.Errorf("dialog opaque share %.3f with window material %v, want >= 0.9: the glass paints its own surface, not a hole", share, material)
+		}
+		if share > 1 {
+			t.Errorf("dialog opaque share %.3f, want <= 1", share)
+		}
 	}
 }
 
-// With a material the dialog is glass: it still reads as a surface (its own
-// painted glass, not a transparent hole), but it is no longer the flat grey, so
-// the dimmed transcript behind it shows through.
-func TestDialogIsGlassWithMaterial(t *testing.T) {
-	a := newTest(t)
-	waitSessions(t, a)
-
-	share, _ := dialogSurface(t, a, true)
-	if share < 0.9 {
-		t.Errorf("dialog opaque share %.3f, want >= 0.9: the glass paints its own surface, not a hole", share)
-	}
-	if share > 1 {
-		t.Errorf("dialog opaque share %.3f, want <= 1", share)
-	}
-}
-
-// The fallback resolver is the single place that decides between the two, so a
-// caller cannot get one panel glass and the next grey.
-func TestOverlaySurfacePicksGlassOnlyWithMaterial(t *testing.T) {
+// Every dialog takes its surface from one function, and that function always
+// answers glass. It used to answer "glass only where the window has a material,
+// the elevated grey otherwise", which meant the majority of the platforms this
+// binary ships to never saw the material at all.
+func TestOverlaySurfaceIsGlassWithOrWithoutAWindowMaterial(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
 
@@ -89,16 +87,12 @@ func TestOverlaySurfacePicksGlassOnlyWithMaterial(t *testing.T) {
 	}
 	// Sample inside the panel, clear of its 12pt corner and of the text.
 	const sx, sy = 60, 20
-	off := build(false).Image().RGBAAt(sx, sy)
-	px := a.pal.Elevated
-	if off.R != px.R || off.G != px.G || off.B != px.B {
-		t.Errorf("panel without material %v, want the elevated grey %v", off, px)
-	}
-	// With a material the same point is no longer the flat grey: it is glass
-	// over the window background, so at least one channel must differ.
-	on := build(true).Image().RGBAAt(sx, sy)
-	if on == off {
-		t.Errorf("panel with material %v equals the opaque grey %v; the glass did not paint", on, off)
+	flat := a.pal.Elevated
+	for _, material := range []bool{false, true} {
+		got := build(material).Image().RGBAAt(sx, sy)
+		if got.R == flat.R && got.G == flat.G && got.B == flat.B {
+			t.Errorf("panel with window material %v is the flat elevated grey %v: the glass did not paint", material, got)
+		}
 	}
 }
 
@@ -110,8 +104,13 @@ func TestOverlaySurfacePicksGlassOnlyWithMaterial(t *testing.T) {
 // so removing the blur from `overlayBack` left it green — the same "gate that
 // does not touch the thing it names" the review had already caught once. This
 // one draws stripes, then asks the app for the backdrop over them, and reads the
-// pixels: the stripes must come out blurred. With the material off the same
-// backdrop is a plain scrim, and the stripes stay sharp, which is the control.
+// pixels: the stripes must come out blurred.
+//
+// The control is the stripes themselves, with no backdrop over them. It used to
+// be the same backdrop on a window with no material, which was a plain scrim —
+// but the backdrop is now blurred on every platform, so that control would have
+// measured a blur against a blur and passed whatever happened. The stripes
+// alone are the only honest thing to compare against.
 func TestOverlayBackdropBlursWhatIsBehind(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
@@ -119,18 +118,20 @@ func TestOverlayBackdropBlursWhatIsBehind(t *testing.T) {
 		t.Fatalf("OverlayBlur = %g; criterion 1 asks for a 40-point blur", OverlayBlur)
 	}
 
-	// Sharp content: 1-point white stripes on the window's own background.
-	build := func(vibrancy bool) *ui.Tester {
+	// Sharp content: 1-point white stripes on the window's own background,
+	// with the app's own backdrop over them or not.
+	build := func(withBackdrop bool) *ui.Tester {
 		tt := ui.NewTester(func(c *ui.Context) {
 			c.Root().Background(a.pal.Bg)
 			for i := 0; i < 200; i += 2 {
 				ui.Column(c).Absolute().Left(0).Top(float32(i)).Right(0).Height(1).
 					Background(ui.RGBA(255, 255, 255, 1))
 			}
-			// The app's own backdrop, unmodified: this is what the dialogs use.
-			a.overlayBack(c)
+			if withBackdrop {
+				// The app's own backdrop, unmodified: this is what the dialogs use.
+				a.overlayBack(c)
+			}
 		}, 120, 200)
-		tt.SetVibrancy(vibrancy)
 		tt.Advance(time.Second)
 		tt.Frame()
 		return tt
@@ -161,10 +162,10 @@ func TestOverlayBackdropBlursWhatIsBehind(t *testing.T) {
 	sharp := spread(build(false).Image())
 	blurred := spread(build(true).Image())
 	if sharp <= 1 {
-		t.Fatalf("the stripes do not show through the backdrop at all (spread %.3f); the check is blind", sharp)
+		t.Fatalf("the stripes do not show at all (spread %.3f); the check is blind", sharp)
 	}
 	if blurred >= sharp*0.6 {
-		t.Errorf("backdrop spread %.3f with a %g-point blur, the same stripes without one spread %.3f: overlayBack is not blurring",
+		t.Errorf("backdrop spread %.3f over a %g-point blur, the bare stripes spread %.3f: overlayBack is not blurring",
 			blurred, OverlayBlur, sharp)
 	}
 }

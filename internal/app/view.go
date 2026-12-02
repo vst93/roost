@@ -70,11 +70,25 @@ func (a *App) View(c *ui.Context) {
 	a.shortcutHelpView(c)
 }
 
-// glass reports whether the window shows a material behind the view, which is
-// where the sidebar and the overlays are drawn as frosted panes instead of
-// opaque surfaces. It is one named question because three things depend on the
-// same answer: the root's background, the sidebar's, and every overlay's.
+// glass reports whether the window has a material of the platform's behind it,
+// which is what lets the sidebar be a pane over the desktop.
+//
+// It is not the question the composer and the dialogs ask. Those two sample
+// what this frame painted under them, not the desktop, and the plugin draws
+// that with its own shaders on every platform — so they are glass whether or
+// not the window has a material, and gating them on this was the reason the
+// whole window went flat grey on Linux and on Windows before 11 22H2. Only the
+// sidebar needs a real window material, because only the sidebar has the
+// desktop behind it.
 func (a *App) glass(c *ui.Context) bool { return c.Vibrancy() }
+
+// floatGlass reports whether a floating surface — the composer, a dialog —
+// is drawn as glass. It always is: `glass.Glass` is a shader of this frame's
+// own pixels, so there is nothing platform-specific left to ask about. Reduce
+// Transparency is not asked about here either; the plugin reads it itself and
+// falls back to an opaque surface, which is the one place that decision
+// belongs.
+func (a *App) floatGlass() bool { return true }
 
 // overlaySurface gives a floating panel its surface.
 //
@@ -105,7 +119,7 @@ func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
 	// and the hairline is an opaque colour that only works on an opaque
 	// surface.
 	panel = panel.Border(1, a.pal.Stroke)
-	if a.glass(c) {
+	if a.floatGlass() {
 		// Liquid Glass, from the plugin: it bends and lights the pane, which is
 		// what the style is. The 40-point blur of criterion 1 is on the
 		// backdrop behind it (overlayBack), where it is a backdrop blur rather
@@ -125,7 +139,7 @@ func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
 // dialog gets the phone's shape without knowing it has one.
 func (a *App) overlayBack(c *ui.Context) ui.Element {
 	back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal()
-	if a.glass(c) {
+	if a.floatGlass() {
 		// Criterion 1's 40-point blur, and it belongs here rather than on the
 		// panel: the material covers the window behind the dialog, which is the
 		// thing that has to be blurred. `glass.Blur` is the plugin's knob for
@@ -136,7 +150,7 @@ func (a *App) overlayBack(c *ui.Context) ui.Element {
 		// background: blur first, then the scrim over it, then the panel.
 		back.Material(glass.Blur{Radius: OverlayBlur})
 		back.Children(func() {
-			ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+			ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true).
 				Background(ui.RGBA(0, 0, 0, 0.34))
 		})
 	} else {

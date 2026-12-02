@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,23 +76,44 @@ func TestShots(t *testing.T) {
 		// Capability-limited sources connect normally; neither has a draft.
 		{"readonly-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
 		{"readonly-dark-zh", 1240, 820, true, i18n.ZH, false, false, 300 * time.Millisecond},
+		// The same scenes with the window's material on. The sidebar floats on
+		// the desktop, and the composer and the palette float on the sidebar
+		// and the transcript; a picture of the app with no material is a
+		// picture of the platform that has none, which is not the only one it
+		// ships to.
+		{"wide-dark-glass", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		{"conversation-dark-glass", 1240, 820, true, i18n.EN, true, true, 300 * time.Millisecond},
+		{"palette-dark-glass", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		{"settings-dark-glass", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"no-session-dark-glass", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
+		{"wide-light-glass", 1240, 820, false, i18n.EN, true, false, 300 * time.Millisecond},
 	}
 	for _, c := range cases {
-		readonly := c.name == "readonly-dark" || c.name == "readonly-dark-zh"
+		// A "-glass" scene is the same scene with the window's material on.
+		// The suffix is stripped here rather than repeated in every switch, so
+		// a scene cannot end up staged differently just because it is also
+		// photographed on the material.
+		// A "-glass" scene is the same scene with the window's material on: the
+		// one path no screenshot had ever taken. The suffix is stripped here
+		// rather than repeated in every switch, so a scene cannot end up staged
+		// differently just because it is also photographed on the material.
+		scene := strings.TrimSuffix(c.name, "-glass")
+		vib := strings.HasSuffix(c.name, "-glass")
+		readonly := scene == "readonly-dark" || scene == "readonly-dark-zh"
 		var tweaks []func(*fake.World)
 		if readonly {
 			tweaks = append(tweaks, func(w *fake.World) { w.Limited = core.CapList | core.CapRead })
 		}
-		if c.name == "connected-empty-dark" {
+		if scene == "connected-empty-dark" {
 			tweaks = append(tweaks, func(w *fake.World) { w.Clear() })
 		}
-		if c.name == "header-long-narrow" {
+		if scene == "header-long-narrow" {
 			tweaks = append(tweaks, func(w *fake.World) {
 				w.Retitle("s1", "Fix the flaky upload test that fails about one run in five on CI only")
 			})
 		}
 		var a *App
-		switch c.name {
+		switch scene {
 		case "no-source-dark":
 			a = newTestNoSource(t)
 		case "offline-source-dark", "offline-source-narrow":
@@ -110,10 +132,10 @@ func TestShots(t *testing.T) {
 		a.applyMarkdown()
 		// A cleared or unreachable source has no sessions to wait for: waiting
 		// would time out on the very state being photographed.
-		if c.name != "connected-empty-dark" && c.name != "no-source-dark" && c.name != "offline-source-dark" && c.name != "offline-source-narrow" && c.name != "connecting-source-dark" {
+		if scene != "connected-empty-dark" && scene != "no-source-dark" && scene != "offline-source-dark" && scene != "offline-source-narrow" && scene != "connecting-source-dark" {
 			waitSessions(t, a)
 		}
-		if c.name == "connected-empty-dark" {
+		if scene == "connected-empty-dark" {
 			waitConnState(t, a, "demo", client.StateConnected)
 		}
 		if c.open {
@@ -129,7 +151,7 @@ func TestShots(t *testing.T) {
 			a.list.FollowEnd = false
 			a.list.ScrollTo(0, ui.Start)
 		}
-		switch c.name {
+		switch scene {
 		case "readonly-dark", "readonly-dark-zh":
 			waitConnState(t, a, "demo", client.StateConnected)
 			// Use a settled session without pending approvals, not an offline
@@ -200,7 +222,8 @@ func TestShots(t *testing.T) {
 			a.editSource(core.Source{ID: "s1", Kind: core.KindHermes, Name: "Laptop", Addr: "https://hermes.example.com"})
 		}
 		tt := ui.NewTester(a.View, c.w, c.h)
-		if c.name == "streaming-still" {
+		tt.SetVibrancy(vib)
+		if scene == "streaming-still" {
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 		}
 		tt.Frame()
@@ -229,8 +252,10 @@ func TestShots(t *testing.T) {
 		}
 		f.Close()
 		t.Logf("%s: %d texts", c.name, len(tt.Texts()))
-		// What the picture must contain, not only that it was written.
-		checkShot(t, c.name, tt, c.w, c.h)
+		// What the picture must contain, not only that it was written. A glass
+		// variant is held to the same words as the scene it mirrors: turning
+		// the material on must not change what the window says.
+		checkShot(t, scene, tt, c.w, c.h)
 		checkShotGeometry(t, c.name, tt, a.pal, c.w, c.h)
 	}
 }

@@ -331,8 +331,14 @@ func TestThemeSwitchChangesThePalette(t *testing.T) {
 			// Sample before the click, so the repaint can be measured against the
 			// frame a person was looking at.
 			before := cloneImage(tt.Image())
-			if r, g, b := pixelRGB(before, 1, 819); r != Dark().Bg.R || g != Dark().Bg.G || b != Dark().Bg.B {
-				t.Fatalf("the window does not start dark: bottom-left = (%d,%d,%d), want (%d,%d,%d)", r, g, b, Dark().Bg.R, Dark().Bg.G, Dark().Bg.B)
+			// Two depths, because settings is two panes: the sources column is
+			// the page's sidebar and takes the deepest grey, the form beside it
+			// a step lighter. Which one is at the bottom-left depends on the
+			// width — the compact layout hides the column — so the check is
+			// that the pixel is one of the dark palette's own surfaces, not
+			// that it is one particular one.
+			if r, g, b := pixelRGB(before, 1, 819); !isSurfaceOf(Dark(), r, g, b) {
+				t.Fatalf("the window does not start dark: bottom-left = (%d,%d,%d), want one of the dark surfaces", r, g, b)
 			}
 
 			if err := tt.Click(S("settings.themeLight")); err != nil {
@@ -362,6 +368,17 @@ func TestThemeSwitchChangesThePalette(t *testing.T) {
 			}
 		})
 	}
+}
+
+// isSurfaceOf reports whether (r,g,b) is one of the palette's own surfaces, so a
+// gate can say "this is painted" without pinning which depth it is.
+func isSurfaceOf(p Palette, r, g, b uint8) bool {
+	for _, c := range []ui.Color{p.Bg, p.Panel, p.Elevated} {
+		if c.R == r && c.G == g && c.B == b {
+			return true
+		}
+	}
+	return false
 }
 
 // rectInside reports whether r is drawn inside a w×h window.
