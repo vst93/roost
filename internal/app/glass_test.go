@@ -24,6 +24,27 @@ var (
 	contentRegion = image.Rect(300, 0, 1200, 820)
 )
 
+// alphaShare is the fraction of pixels in r whose alpha is exactly a. It is the
+// check the sidebar needs: a panel painted with pal.Glass has most of its area
+// at pal.Glass.A, while a hole has 0 there and an opaque panel has none either.
+// Counting "not fully opaque" was true of all three, which is why removing the
+// background line from the sidebar left every test green.
+func alphaShare(img *image.RGBA, r image.Rectangle, a uint8) float64 {
+	total, got := 0, 0
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			total++
+			if img.RGBAAt(x, y).A == a {
+				got++
+			}
+		}
+	}
+	if total == 0 {
+		return 0
+	}
+	return float64(got) / float64(total)
+}
+
 // opaqueShare is the fraction of pixels in r that are fully opaque.
 func opaqueShare(img *image.RGBA, r image.Rectangle) float64 {
 	total, opaque := 0, 0
@@ -66,24 +87,38 @@ func TestNoVibrancyPaintsBothHalves(t *testing.T) {
 	}
 }
 
-// With a material the sidebar draws nothing at rest: it is a hole the frosted
-// desktop shows through. Text, rows in a state and controls are still painted,
-// so the share is small but not zero — which is exactly what a working
-// transparent sidebar looks like.
+// With a material the sidebar paints pal.Glass: its deepest grey at 80%, so the
+// frosted desktop reads through it, and rows and controls paint over that.
+//
+// The check is the glass's own alpha, not "not fully opaque". A sidebar that
+// paints nothing at all is also not fully opaque, so the weaker assertion passed
+// for the one state the criterion forbids — an unpainted hole — and deleting the
+// background line from `sidebar` left every test in the tree green.
 func TestVibrancyLetsTheSidebarFloatAndKeepsContentOpaque(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
 
 	img := frameWith(t, a, true, 1240, 820)
-	share := opaqueShare(img, sidebarRegion)
-	if share >= 0.9 {
-		t.Errorf("sidebar opaque share %.3f, want well under 1 over the material: something is painting the panel grey", share)
+	glass := alphaShare(img, sidebarRegion, a.pal.Glass.A)
+	if glass < 0.3 {
+		t.Errorf("sidebar: %.3f of its pixels are pal.Glass (alpha %d), want >= 0.3 — the pane is not painted",
+			glass, a.pal.Glass.A)
 	}
-	if share < 0.01 {
-		t.Errorf("sidebar opaque share %.3f, want the rows and controls still drawn", share)
+	// The rest of the sidebar is rows, text and controls, painted on top.
+	if glass <= 0 || glass >= 1 {
+		t.Errorf("sidebar: %.3f of its pixels are the glass alone; want the rows and controls painted over it", glass)
 	}
+	// Whatever it paints, nothing in the sidebar is the content's grey by
+	// accident: the two halves must not collapse into one surface.
 	if got := opaqueShare(img, contentRegion); got != 1 {
 		t.Errorf("content opaque share %.3f, want 1 over the material: the transcript must stay opaque", got)
+	}
+
+	// Without a material there is no glass anywhere: every pixel is painted.
+	off := frameWith(t, a, false, 1240, 820)
+	if got := alphaShare(off, sidebarRegion, a.pal.Glass.A); got != 0 {
+		t.Errorf("sidebar without a material: %.3f of its pixels are the glass alpha %d; the fallback must be opaque",
+			got, a.pal.Glass.A)
 	}
 }
 

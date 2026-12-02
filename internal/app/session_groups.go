@@ -101,7 +101,7 @@ func (a *App) groupManagerView(c *ui.Context) {
 		back := a.overlayBack(c)
 		back.Children(func() {
 			a.overlaySurface(c, ui.Column(c).Width(min(float32(560), w-32)).Height(min(float32(650), h-32)).Padding(Space16).Gap(Space12).
-				Radius(RadiusPanel)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("groups.title")).Children(func() {
+				Radius(RadiusPanel)).Border(1, a.pal.Stroke).Role(ui.RoleDialog).Label(S("groups.title")).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("groups.title")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
 					if a.button(c, S("settings.done")).Clicked() {

@@ -125,7 +125,7 @@
 - 居中 `nest` 图标（32）、标题 14.5/600 `Text2`、说明 12.5 `Text3`、
   然后一个明确动作。错误用 `alert` 图标，`Blocked` 色写一句失败原因，不加红底。
 
-**浮层（RadiusPanel 14 + 1px Stroke）**
+**浮层（RadiusPanel 14 + 1px `Stroke` = 白 10%）**
 - 有材质时是玻璃插件画的窗口内材质（透出被压暗的正文），无材质时回退 `Elevated`。
 - 出现时淡入（只改不透明度）。十二个对话框都走 `overlaySurface` 一处。
 
@@ -137,9 +137,12 @@
 ## 5. 材质落地（mygo）
 
 - 窗口 `Transparent: true` + `Vibrancy: mygo.VibrancySidebar`。
-- `App.glass(c)` 一处问 `c.Vibrancy()`：真时 root 与侧栏都不画底，假时回退不透明。
-  这条分支两端都有测试（`glass_test.go`、`overlay_glass_test.go`）——没有材质的平台
-  （Linux、Windows 11 22H2 之前）必须得到不透明窗口，而不是一个洞。
+- `App.glass(c)` 一处问 `c.Vibrancy()`，两个分支不同：真时 root 不画底（让材质透出），
+  侧栏画 `pal.Glass`（深灰 80%）；假时 root 画 `Bg`、侧栏也画 `Bg`，整窗不透明。
+  侧栏**不是**一个洞——不上色的话桌面会未经调色地透出来，正文压在上面读不了。
+  两端都有像素门禁（`glass_test.go`）：有材质时侧栏须有 ≥30% 的像素 alpha 正好等于
+  `pal.Glass.A`，无材质时一个都不许有。没有材质的平台（Linux、Windows 11 22H2 之前）
+  必须得到不透明窗口。
 - 浮层用 `plugins/glass` 的 `glass.Glass{}`：它采样的是本帧画在它下面的内容，
   而窗口材质采样的是桌面，两者不是一回事。
 - `Reduce Transparency` 时玻璃插件自动回退不透明表面。

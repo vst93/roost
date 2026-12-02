@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -103,16 +102,16 @@ func TestOverlaySurfacePicksGlassOnlyWithMaterial(t *testing.T) {
 	}
 }
 
-// TestOverlayBackdropBlursWhatIsBehind pins criterion 1's 40-point blur, which
-// is the one number in the reference that this implementation can take
-// literally: the backdrop is drawn in this frame, so the glass plugin's Blur
-// samples the transcript under the dialog, which is exactly what a dialog's
-// backdrop has to blur.
+// TestOverlayBackdropBlursWhatIsBehind pins criterion 1's 40-point blur on the
+// path the app takes: a.overlayBack, the layer every one of the twelve dialogs
+// sits on.
 //
-// The check is a picture, not an assertion about intent: a stripe of sharp black
-// and white under the backdrop comes out, at the same points, with a narrower
-// spread than it went in with. A flat grey would show no variance at all, and an
-// unblurred backdrop would show the stripes' own.
+// The first version of this test built its own `glass.Blur` and measured that,
+// so removing the blur from `overlayBack` left it green — the same "gate that
+// does not touch the thing it names" the review had already caught once. This
+// one draws stripes, then asks the app for the backdrop over them, and reads the
+// pixels: the stripes must come out blurred. With the material off the same
+// backdrop is a plain scrim, and the stripes stay sharp, which is the control.
 func TestOverlayBackdropBlursWhatIsBehind(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
@@ -120,34 +119,26 @@ func TestOverlayBackdropBlursWhatIsBehind(t *testing.T) {
 		t.Fatalf("OverlayBlur = %g; criterion 1 asks for a 40-point blur", OverlayBlur)
 	}
 
-	// A backdrop over a 1-point stripe pattern, at two blur radii, so the
-	// comparison is against the same content with the same tint.
-	build := func(blur float32) *ui.Tester {
+	// Sharp content: 1-point white stripes on the window's own background.
+	build := func(vibrancy bool) *ui.Tester {
 		tt := ui.NewTester(func(c *ui.Context) {
 			c.Root().Background(a.pal.Bg)
-			ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Children(func() {
-				for i := 0; i < 200; i += 2 {
-					ui.Column(c).Absolute().Left(0).Top(float32(i)).Right(0).Height(1).
-						Background(ui.RGBA(255, 255, 255, 1))
-				}
-			})
-			back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-			if blur > 0 {
-				back.Material(glass.Blur{Radius: blur})
+			for i := 0; i < 200; i += 2 {
+				ui.Column(c).Absolute().Left(0).Top(float32(i)).Right(0).Height(1).
+					Background(ui.RGBA(255, 255, 255, 1))
 			}
-			back.Children(func() {
-				ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-					Background(ui.RGBA(0, 0, 0, 0.34))
-			})
+			// The app's own backdrop, unmodified: this is what the dialogs use.
+			a.overlayBack(c)
 		}, 120, 200)
-		tt.SetVibrancy(true)
+		tt.SetVibrancy(vibrancy)
 		tt.Advance(time.Second)
 		tt.Frame()
 		return tt
 	}
 
-	// Spread of a horizontal band: how much the rows differ from each other,
-	// across the stripes.
+	// Spread of a horizontal band: how much the rows differ from each other
+	// across the stripes. A blur pulls them together; a scrim scales them but
+	// keeps them apart.
 	spread := func(img image.Image) float64 {
 		var lo, hi float64 = 1e9, -1e9
 		for y := 40; y < 140; y++ {
@@ -167,13 +158,13 @@ func TestOverlayBackdropBlursWhatIsBehind(t *testing.T) {
 		return hi - lo
 	}
 
-	sharp := spread(build(0).Image())
-	blurred := spread(build(OverlayBlur).Image())
+	sharp := spread(build(false).Image())
+	blurred := spread(build(true).Image())
 	if sharp <= 1 {
 		t.Fatalf("the stripes do not show through the backdrop at all (spread %.3f); the check is blind", sharp)
 	}
 	if blurred >= sharp*0.6 {
-		t.Errorf("backdrop spread %.3f with a %g-point blur, sharp content spreads %.3f: the blur is not blurring",
+		t.Errorf("backdrop spread %.3f with a %g-point blur, the same stripes without one spread %.3f: overlayBack is not blurring",
 			blurred, OverlayBlur, sharp)
 	}
 }

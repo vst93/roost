@@ -130,7 +130,7 @@ func (a *App) newChatView(c *ui.Context) {
 
 func (a *App) newChatPanel(c *ui.Context, back ui.Element) {
 	a.overlaySurface(c, ui.Column(c).Width(560).Padding(Space24, Space24).Radius(RadiusPanel).Gap(Space12)).
-		Border(1, a.pal.Hairline).
+		Border(1, a.pal.Stroke).
 		Shadow(0, 20, 50, 0, ui.RGBA(0, 0, 0, 0.45)).
 		Role(ui.RoleDialog).Label(S("new.title")).
 		Children(func() {
