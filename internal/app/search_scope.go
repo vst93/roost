@@ -76,7 +76,7 @@ func (a *App) paletteScopeView(c *ui.Context) {
 				_, h := c.Size()
 				ui.Scroll(c.Key("search-source-options")).MaxHeight(min(float32(280), h/2)).Children(func() {
 					option := func(id core.SourceID, label string) {
-						item := sel.Item(id).Label(label).Padding(Space8, Space12).Radius(RadiusControl)
+						item := sel.Item(id).Label(label).Padding(Space8, Space12).Radius(RadiusControl).MinHeight(a.tapMin())
 						if item.Highlighted() {
 							item.Background(a.pal.Selected)
 						}

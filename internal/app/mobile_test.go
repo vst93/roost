@@ -5,6 +5,10 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/adapter/fake"
+	"github.com/vst93/roost/internal/core"
 )
 
 // The phone layout's contract, as a test.
@@ -268,20 +272,62 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 	// were exactly where the sub-44 controls lived, so the gate reported zero
 	// failures while a menu of seven 32-point rows shipped. A gate whose role
 	// set is a guess measures the guess.
-	interactive := map[ui.Role]bool{
-		ui.RoleButton:       true,
-		ui.RoleMenuButton:   true,
-		ui.RoleMenuItem:     true,
-		ui.RolePopUpButton:  true,
-		ui.RoleRadio:        true,
-		ui.RoleSwitch:       true,
-		ui.RoleTab:          true,
-		ui.RoleLink:         true,
-		ui.RoleCheckBox:     true,
-		ui.RoleTextField:    true,
-		ui.RoleToggleButton: true,
-		ui.RoleDisclosure:   true,
-		ui.RoleComboBox:     true,
+	// A role a thumb can land on, written as the roles it *cannot*: text, a
+	// picture, a group holding things, the scroll area itself. Every other
+	// role is measured.
+	//
+	// This direction is the fix for a real failure, twice over. The first
+	// version listed the roles the author remembered, which left out a drawn
+	// menu's rows; adding them with a text replace silently did nothing,
+	// because gofmt had re-aligned the map first and the pattern no longer
+	// matched — so the gate kept passing while claiming to cover more. A rule
+	// with a growing list of exceptions is a rule that will be wrong again;
+	// an exclusion list is short, stable, and a new interactive role is
+	// covered the day it is added.
+	static := map[ui.Role]bool{
+		ui.RoleAuto:         true,
+		ui.RoleNone:         true,
+		ui.RoleGroup:        true,
+		ui.RoleText:         true,
+		ui.RoleImage:        true,
+		ui.RoleList:         true,
+		ui.RoleScroll:       true,
+		ui.RoleListBox:      true,
+		ui.RoleDialog:       true,
+		ui.RolePopup:        true,
+		ui.RoleTooltip:      true,
+		ui.RoleToolbar:      true,
+		ui.RoleTabList:      true,
+		ui.RoleMenu:         true,
+		ui.RoleMenuBar:      true,
+		ui.RoleSeparator:    true,
+		ui.RoleStatus:       true,
+		ui.RoleProgress:     true,
+		ui.RoleTable:        true,
+		ui.RoleRow:          true,
+		ui.RoleCell:         true,
+		ui.RoleRegion:       true,
+		ui.RoleLog:          true,
+		ui.RoleTimer:        true,
+		ui.RoleAlert:        true,
+		ui.RoleArticle:      true,
+		ui.RoleNavigation:   true,
+		ui.RoleMain:         true,
+		ui.RoleSearch:       true,
+		ui.RoleHeading:      true,
+		ui.RoleColumnHeader: true,
+		ui.RoleRowHeader:    true,
+		ui.RoleTabPanel:     true,
+		ui.RoleDeletion:     true,
+		ui.RoleInsertion:    true,
+	}
+	// pressToOpen names the control a scene has to press before its surface
+	// exists: a drawn menu, a dropdown's popup panel.
+	pressToOpen := map[string]string{
+		"moreMenu":          S("header.more"),
+		"sourceFilterOpen":  S("sidebar.sourceFilter"),
+		"paletteSourceOpen": S("palette.sourceScope"),
+		"findScopeOpen":     S("search.scope"),
 	}
 	scenes := []struct {
 		name string
@@ -349,6 +395,31 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 			a.hasSel = false
 			a.sidebarNav.panel = true
 		}},
+		// The dropdowns. Their rows are built by `sel.Item` inside a popup
+		// panel that only exists once the trigger is pressed, so no scene that
+		// merely set state had ever measured one.
+		{"sourceFilterOpen", func(a *App, t *testing.T) {
+			// The sidebar's source filter only exists with more than one
+			// source, so this scene connects a second one rather than
+			// photographing a screen where the trigger is absent.
+			w := fake.New()
+			w.SetSource("second")
+			a.client.Add(t.Context(), core.Source{ID: "second", Kind: core.KindHermes, Name: "Second"},
+				func(core.Source) (adapter.Adapter, error) { return w, nil })
+			a.hasSel = false
+		}},
+		{"paletteSourceOpen", func(a *App, t *testing.T) {
+			a.screen = ScreenChat
+			a.openPalette()
+		}},
+		{"findScopeOpen", func(a *App, t *testing.T) {
+			g := a.groups()
+			if len(g) > 0 && len(g[0].Rows) > 0 {
+				a.open(g[0].Rows[0].Session.Key())
+				waitLoad(t, a)
+			}
+			a.openFind()
+		}},
 		{"localTitle", func(a *App, t *testing.T) {
 			g := a.groups()
 			if len(g) > 0 && len(g[0].Rows) > 0 {
@@ -371,18 +442,18 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 		tt := ui.NewTester(a.View, 390, 844)
 		tt.Advance(time.Second)
 		tt.Frame()
-		if sc.name == "moreMenu" {
-			// The overflow menu is drawn as the button is pressed, so this
+		if trigger, ok := pressToOpen[sc.name]; ok {
+			// These surfaces are drawn as their trigger is pressed, so the
 			// scene presses it: a scene that only set state would photograph
-			// the header and measure nothing the menu draws.
+			// the screen behind them and measure nothing.
 			box, found := ui.Rect{}, false
 			for _, n := range tt.AccessAll() {
-				if n.Name == S("header.more") {
+				if n.Name == trigger {
 					box, found = n.Bounds, true
 				}
 			}
 			if !found {
-				t.Fatal("moreMenu: the header has no More button to open")
+				t.Fatalf("%s: no control named %q to open it", sc.name, trigger)
 			}
 			tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
 			tt.Advance(time.Second)
@@ -391,7 +462,7 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 
 		seen := map[string]bool{}
 		for _, n := range tt.AccessAll() {
-			if !interactive[n.Role] || seen[n.Name] {
+			if static[n.Role] || seen[n.Name] {
 				continue
 			}
 			seen[n.Name] = true

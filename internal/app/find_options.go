@@ -97,7 +97,7 @@ func (a *App) findOptionsView(c *ui.Context) {
 			_, h := c.Size()
 			ui.Scroll(c.Key("find-scope-options")).MaxHeight(min(float32(220), h/2)).Children(func() {
 				for i, label := range findScopeLabels {
-					item := sel.Item(findScope(i)).Label(S(label)).Padding(Space8, Space12).Radius(RadiusControl)
+					item := sel.Item(findScope(i)).Label(S(label)).Padding(Space8, Space12).Radius(RadiusControl).MinHeight(a.tapMin())
 					if item.Highlighted() {
 						item.Background(a.pal.Selected)
 					}
