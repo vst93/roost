@@ -393,3 +393,99 @@ P6 `4cc0873`、P7 `0b6b703`，以及复审修复 `6e70535`，均已 push 到 ori
 
 **验证范围**：`go build ./...` 通过，源码差异检查通过。未运行测试、vet、截图、交叉编译，
 未连接用户运行时，未实际观察窗口效果。上方关于文本合并的尝试均为历史记录，不代表当前实现。
+
+## 2026-12 界面质感重做（液态玻璃 · 一块大面 + 悬浮层）
+
+> 对应目标：「按已确认的设计方向重做界面质感——一块大面板 + 悬浮的液态玻璃层、
+> 更软的圆角、去掉大部分硬分隔线——分阶段实施，每个阶段验收通过后立即 push」。
+
+六个阶段各自一个提交，全部已 push 到 `origin/main`：
+
+| 阶段 | 提交 | 内容 |
+|---|---|---|
+| 1 令牌与去线 | `15fba85` | 圆角 20/14/10/999；Border 调用 41 → 1；悬浮表面改用 `Palette.Elevation` 投影 |
+| 2 玻璃全平台 | `cffd0f2` | `floatGlass()`；composer/对话框/背板模糊不再受窗口材质限制；修设置页无表面 |
+| 3 悬浮标题栏 | `239e1f7` | header 改 Absolute + `glass.Glass` + `glass.Group` 动作组 + `ScrollEdge`；修 Tab 顺序 |
+| 4 表面收敛 | `9eda04b` | 气泡改 RadiusCard；设置分组去横线；选中态门禁 |
+| 5 动效 | `76d5e32` | 120/100/180ms；浮层 2% 缩放；修「对话框 Enter 从未触发」 |
+| 6 文档 | 本提交 | DESIGN.md 重写；本节 |
+
+### 逐条对照
+
+**1. 玻璃不再被 `c.Vibrancy()` 挡住。**
+`App.floatGlass()` 恒为真，composer、全部对话框、背板 40pt 模糊、悬浮标题栏都走它；
+`App.glass(c)` 只剩侧栏在用。证据：`TestComposerIsGlassWithOrWithoutAWindowMaterial`、
+`TestOverlaySurfaceIsGlassWithOrWithoutAWindowMaterial`、`TestDialogIsASurfaceEverywhere`
+（三者都对旧代码会红，已逐个验证）。截图 `wide-dark-glass.png` 与 `wide-dark.png` 对比可见
+composer 从一块实色变成磨砂面板。
+
+**2. header 是浮在正文之上的玻璃条，正文从它下面滑过并淡出。**
+`view.go` 的 header 为 `Absolute + Top(Space8) + Radius(RadiusPanel) + glass.Glass`；
+正文从 y=0 起滚，`glass.ScrollEdge{Hard}` 在它与内容之间淡出。
+证据：`TestHeaderFloatsOverTheTranscript`、`TestTranscriptStartsUnderTheHeader`；
+截图 `conversation-dark.png` 里用户气泡滚到顶部时被玻璃条磨砂后透出。
+
+**3. 工具栏动作组用 `glass.Group` 合成一整块。**
+四个动作是 `cluster.Pane(bareIconSquare(...))`，4pt 间距，玻璃融合成一个外沿。
+`bareIconSquare` 是新的：主题的 `Button` 会给每个按钮画底色和描边，四个并排就永远
+融不起来。截图 `wide-dark.png` 右上角是一整片玻璃里的四个图标，不是四个方块。
+
+**4. 圆角上调并真正生效。**
+`RadiusControl` 6→10、`RadiusCard` 10→14、`RadiusPanel` 14→20、`RadiusPill` 999。
+门禁 `TestPaletteTokensMatchSpec` 断言这四个数。截图 `settings-narrow.png` 里 44pt 高的
+字段现在是 10 的角。
+
+**5. Border/Hairline 从 41 处减到 1 处。**
+`grep -rn "\.Border(\|BorderWidth(" internal/app/*.go | grep -v _test` 现在只剩
+`overlaySurface` 的一处描边（对话框外沿）。1px 的 Box 只剩 3 处真结构缝：侧栏/内容、
+终端分栏、设置两栏。删掉的有：header 下边线、tabBar 上边线、find 条下边线、设置分组
+横线、七处列表行间横线、代码块描边、composer 描边、十个对话框各写一遍的描边。
+
+**6. 会话行选中态是整块淡蓝底，全仓库没有侧边竖条。**
+`TestSelectedRowIsOneFilledBlock` 读这一行左右两端的像素，都必须是 `Selected`；
+竖条会让右端露馅。`grep` 全仓库无 2–4pt 宽的竖条元素。
+
+**7. 动效：120ms 状态、180ms 浮层淡入 + 2% 缩放，reduce-motion 保留。**
+`MotionDuration` 120ms、`MotionQuick` 100ms、`MotionOverlay` 180ms、`OverlayScale` 0.02。
+门禁 `TestMotionDurations`（三个具体数字）、
+`TestMotionIsColourOnlyForThingsInTheFlow`（在流里只动颜色，浮层缩放 ≤5%）、
+`TestReduceMotionTurnsTransitionsOff`（三个时长在 Reduce Motion 下都返回负值）、
+`TestOverlayScalesAsItArrives`（pose 真的作用到画面上）。
+
+**8. 截图同时覆盖玻璃开与关两条路径。**
+`TestShots` 从 24 张到 30 张，新增 6 个 `*-glass` 场景，与镜像场景共用同一条期望行
+（材质不允许改变屏幕上任何一个字）。此前 24 张全在无材质路径上，玻璃那一支一张都没
+被看过——`settings-dark-glass` 第一次拍就暴露了设置页没有表面这个真 bug。
+
+**9. `docs/DESIGN.md` 重写。**
+删掉了「不做玻璃拟态」「动效只改颜色」「面板圆角不超过 14」「1px 描边分层」等与
+现实现冲突的条款；补上玻璃层（两个开关）、圆角、无描边分层、动效三档、悬浮标题栏的
+布局与 Tab 顺序理由。第 6 节新增「本轮新增的门禁」表，每条断言指向具体测试。
+
+**10. 每阶段 build + vet + test 全绿、六目标交叉编译通过、已 push。**
+当前状态：`go build ./... && go vet ./... && go test ./...` = **510 passed, 0 failed**
+（18 包，1 skip 是 `TestShots` 未设 `ROOST_SHOTS`）；`linux/windows/darwin ×
+amd64/arm64` 六目标交叉编译通过；六个提交都在 `origin/main`。
+
+### 过程中发现并修掉的真缺陷
+
+这些不是设计改动，是打开材质路径之后才暴露的 bug：
+
+1. **设置页没有自己的表面**。root 在有材质时不画底，设置页是唯一没画自己那一列的
+   界面，整个表单直接压桌面上，文字糊到不可读。`TestSettingsIsOpaqueOverTheMaterial`。
+2. **所有对话框的入场动画从来没跑过**。`Transition` 的 `Enter` 只在「元素出现在上一帧
+   已存在的父节点里」时触发，而对话框是从零建起来的，所以十二个对话框一直是无动画
+   直接蹦出来。改用 `AnimatePose`。`TestOverlayScalesAsItArrives`。
+3. **Tab 顺序**。header 建在内容之后，它的四个动作排在 composer 后面，从正文 Tab 出去
+   会跳回窗口顶部。mygo 把在流的孩子排在 absolute 之前，`ZIndex` 只动绘制不动焦点。
+   改成 header 在流里、内容 absolute。
+4. **`fake.World.Watch` 在 `Clear()` 之后除零 panic**，从一个 goroutine 里炸掉整个测试
+   二进制，表现为随机某个测试失败。
+5. **几何门禁把半透明缝误判成未绘制**。它把「未绘制」当成 `RGB(0,0,0)`，而浅色主题的
+   分隔缝是黑色 8% 半透明，于是画对的缝被判成没画。改成只有 `A==255` 的黑才算。
+
+### 已知未做
+
+- `ROOST_SETTINGS_SHOTS` 的手机设置截图未随本轮更新（本轮未改手机设置布局）。
+- 真实窗口上的玻璃观感（GPU 渲染）只有 CPU tester 的截图证据；shader 与 CPU 渲染器
+  的一致性由 `plugins/glass` 自己的测试保证，不在本仓库门禁范围内。
