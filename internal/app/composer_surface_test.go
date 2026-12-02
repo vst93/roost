@@ -90,15 +90,15 @@ func TestComposerIsOneSurface(t *testing.T) {
 	if len(outer) != 0 {
 		t.Errorf("G0 the composer is outlined: hairline pixels %v outside the editor (editor %+v)", outer, rect)
 	}
-	// The editor paints the same colour as the shell.
-	r, g, b, _ := img.At(int(rect.X)+3, mid).RGBA()
-	surface := Dark().Elevated
-	if uint8(r>>8) != surface.R || uint8(g>>8) != surface.G || uint8(b>>8) != surface.B {
-		t.Errorf("G0 editor background = #%02X%02X%02X, want the shell surface #%02X%02X%02X",
-			uint8(r>>8), uint8(g>>8), uint8(b>>8), surface.R, surface.G, surface.B)
+	// Sample the empty glass immediately inside and outside the editor.
+	x := int(rect.X + rect.W/2)
+	inside := img.RGBAAt(x, mid)
+	outside := img.RGBAAt(x, int(rect.Y+rect.H)+1)
+	if inside != outside {
+		t.Errorf("editor and its shell have different surfaces: %v and %v", inside, outside)
 	}
 	t.Logf("G0 editor=%+v outerHairlines=%d edgeHairlines=%d surface=#%02X%02X%02X",
-		rect, len(outer), len(near), uint8(r>>8), uint8(g>>8), uint8(b>>8))
+		rect, len(outer), len(near), inside.R, inside.G, inside.B)
 }
 
 // r11Bands counts the vertical bands of content inside the composer shell: the

@@ -79,12 +79,12 @@ func (a *App) settingsView(c *ui.Context) {
 			if compact && a.settingsSources {
 				backLabel = S("settings.returnContent")
 			}
-			if b := iconSquare(c, "chevron-left", backLabel, 44); b.MinHeight(44).Clicked() {
+			if b := bareIconSquare(c, "chevron-left", backLabel, 44); b.MinHeight(44).Clicked() {
 				a.backSettings(compact)
 			}
 			ui.Text(c, S("settings.title")).FontSize(15).Bold().TextColor(a.pal.Text)
 			ui.Spacer(c)
-			if b := iconSquare(c, "help", S("help.title"), 44); b.KeyShortcuts(0, ui.KeyF1).MinHeight(44).Clicked() {
+			if b := bareIconSquare(c, "help", S("help.title"), 44); b.KeyShortcuts(0, ui.KeyF1).MinHeight(44).Clicked() {
 				a.openShortcutHelp()
 			}
 			if a.settingsPrimaryButton(c, S("settings.done")).MinHeight(44).Clicked() {

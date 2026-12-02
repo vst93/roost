@@ -234,28 +234,7 @@ func (a *App) splitView(c *ui.Context, windowMaterial bool) {
 		// desktop behind the text, and no sentence is readable over a
 		// wallpaper. The material is a sidebar's, not the window's.
 		ui.Column(c).Grow(1).FillHeight().Background(a.pal.Panel).Children(func() {
-			// The header floats over the transcript: the prose scrolls under
-			// the glass bar and fades into it, which is the one thing a
-			// material is for.
-			//
-			// The two are the other way round from how it looks. The header is
-			// the child *in flow*, and the content is the absolute one laid
-			// over the whole column. MyGo puts the children in flow first and
-			// the absolute ones above them, in the accessibility tree and in
-			// the Tab order, so building the content in flow and the header
-			// absolute put the toolbar's four actions *after* the composer:
-			// Tab out of the transcript jumped back up to the top of the
-			// window. ZIndex moves the painting; it does not move the focus.
-			// This way the bar is first in the reading order and the prose
-			// still starts at the top of the pane.
-			a.header(c, bar)
-			ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() {
-				a.localStorageBanner(c)
-				a.chatArea(c)
-			})
-			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(a.headerEdge(bar)).
-				IgnoreInput(true).ZIndex(1).
-				Material(glass.ScrollEdge{Background: a.pal.Panel})
+			a.conversationPane(c, bar)
 		})
 	})
 }
@@ -279,14 +258,7 @@ func (a *App) narrowView(c *ui.Context, windowMaterial bool) {
 				a.sidebar(c, bar, false)
 				return
 			}
-			a.header(c, bar)
-			ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Children(func() {
-				a.localStorageBanner(c)
-				a.chatArea(c)
-			})
-			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(a.headerEdge(bar)).
-				IgnoreInput(true).ZIndex(1).
-				Material(glass.ScrollEdge{Background: a.pal.Panel})
+			a.conversationPane(c, bar)
 		})
 		if a.phone() {
 			a.tabBar(c)
@@ -464,14 +436,36 @@ func (a *App) tabBar(c *ui.Context) {
 	})
 }
 
+// The list can scroll under the glass. Fixed controls such as Find and the
+// terminal toolbar need their own space so they remain visible and clickable.
+func (a *App) conversationPane(c *ui.Context, bar ui.TitleBar) {
+	a.header(c, bar)
+	var inset, listInset float32
+	if a.hasSel {
+		if c.Preferences().ReduceTransparency || a.searching || a.bookmarkID != "" || a.local.Err() != nil || a.termOpen || a.loading || a.loadErr != nil {
+			inset = a.headerReserve(bar)
+		} else {
+			listInset = a.headerReserve(bar)
+		}
+	}
+	ui.Column(c).Absolute().Top(inset).Left(0).Right(0).Bottom(0).Children(func() {
+		a.localStorageBanner(c)
+		a.chatArea(c, listInset)
+	})
+	if listInset > 0 {
+		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(listInset).
+			IgnoreInput(true).ZIndex(1).Material(glass.ScrollEdge{Background: a.pal.Panel})
+	}
+}
+
 // chatArea is the transcript and its composer, with the terminal beside them
 // when it is open: the terminal takes a third of the width, because the point
 // of it is to watch both.
-func (a *App) chatArea(c *ui.Context) {
+func (a *App) chatArea(c *ui.Context, listInset float32) {
 	if a.termOpen && a.term != nil && wide(c) {
 		ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Stretch).Children(func() {
 			ui.Column(c).Grow(2).FillHeight().Children(func() {
-				a.transcriptView(c)
+				a.transcriptView(c, listInset)
 				a.composerView(c)
 			})
 			ui.Box(c).Width(1).Background(a.pal.Hairline).FillHeight()
@@ -487,7 +481,7 @@ func (a *App) chatArea(c *ui.Context) {
 		a.terminalView(c)
 		return
 	}
-	a.transcriptView(c)
+	a.transcriptView(c, listInset)
 	if a.hasSel {
 		a.composerView(c)
 	}
@@ -542,7 +536,7 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 				// break the desktop density the same reference asks for.
 				ui.Text(c, "roost").Font(SerifDisplay).FontSize(15).Bold().TextColor(a.pal.Text)
 				ui.Spacer(c)
-				if b := iconSquare(c, "help", S("help.title"), a.actionSize()); b.KeyShortcuts(0, ui.KeyF1).MinHeight(a.actionSize()).Clicked() {
+				if b := bareIconSquare(c, "help", S("help.title"), a.actionSize()); b.KeyShortcuts(0, ui.KeyF1).MinHeight(a.actionSize()).Clicked() {
 					a.openShortcutHelp()
 				}
 				if !a.hasSel {
@@ -553,14 +547,11 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 				}
 			})
 			ui.Row(c).Padding(Space4, Space12, Space8, Space12).Gap(Space4).Children(func() {
-				// The palette entry is the magnifier: it is the same action as
-				// the header's search, and giving one a word and the other a
-				// drawing made them look like different things.
-				if b := iconButton(c, "search", S("header.search")); b.Grow(1).MinHeight(a.actionSize()).Clicked() {
+				if b := wordedIconButton(c, "search", S("header.search"), FontBodySm); b.Grow(1).MinHeight(a.actionSize()).Tooltip(S("palette.title")).Clicked() {
 					a.openPalette()
 				}
 				if len(a.client.Creatable()) > 0 {
-					if b := iconSquare(c, "plus", S("header.new"), a.actionSize()); b.Clicked() {
+					if b := bareIconSquare(c, "plus", S("header.new"), a.actionSize()); b.Clicked() {
 						a.openNewChat()
 					}
 				}
@@ -777,8 +768,8 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) 
 					})
 					cell(markUnreadCell, func() {
 						if row.Unread > 0 {
-							ui.Text(c, fmt.Sprint(row.Unread)).FontSize(11).Bold().
-								TextColor(a.pal.Bg).Background(a.pal.Text).Padding(Space4, Space4).Radius(RadiusPill)
+							ui.Text(c, fmt.Sprint(row.Unread)).FontSize(11).FixedLineHeight(14).Bold().
+								TextColor(a.pal.Bg).Background(a.pal.Text).Padding(0, Space4).Radius(RadiusPill)
 						}
 					})
 				})
@@ -847,9 +838,9 @@ func (a *App) statusDot(c *ui.Context, row view.Row) {
 	if row.Pending > 0 {
 		// One red count is enough: the number is the whole message, and a
 		// sentence beside a dot made the row jump as it changed.
-		ui.Text(c, fmt.Sprint(row.Pending)).FontSize(11).Bold().
+		ui.Text(c, fmt.Sprint(row.Pending)).FontSize(11).FixedLineHeight(14).Bold().
 			TextColor(a.pal.Bg).Background(a.pal.Blocked).
-			Padding(Space4, Space8).Radius(RadiusPill)
+			Padding(0, Space4).Radius(RadiusPill)
 		return
 	}
 	col := a.pal.DotColor(int(row.Dot))
@@ -988,30 +979,14 @@ func (a *App) sidebarFooter(c *ui.Context) {
 			}
 		}
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Padding(Space8, 0, 0, 0).Children(func() {
-			// The footer's three actions are drawings only — criterion 5 puts
-			// settings among the iconised controls, and at 240 points a word
-			// beside the gear pushed the row past the sidebar's edge (it
-			// clipped "Queues" to "Q"). Their names live in Label and in the
-			// Tooltip, so nothing is lost to a pointer or to a screen reader.
-			e := ui.Row(c).Grow(1).Padding(Space8, Space8).Radius(RadiusControl).Gap(Space8).AlignItems(ui.Center).
-				MinHeight(a.tapMin()).Focusable().Role(ui.RoleButton).Label(S("header.settings")).Transition(colourTransition(c))
-			if e.Hovered() {
-				e.Background(a.pal.Hover)
-			}
-			e.Children(func() {
-				ui.Icon(c, icon("gear")).Size(15, 15).TextColor(a.pal.Text2)
-			})
-			if e.Clicked() {
+			if bareIconSquare(c, "gear", S("header.settings"), a.tapSize(30)).Clicked() {
 				a.openSettings()
 			}
-			// Icon-only, with the name as both the accessible label and a
-			// tooltip. With words these three did not fit a 240-point sidebar:
-			// "All local bookmarks" alone is 146 points, and the row ran 49
-			// past the sidebar's edge, clipping "Queues" to "Q".
-			if b := iconSquare(c, "star-outline", S("bookmarks.all"), a.tapSize(30)); b.Tooltip(S("bookmarks.all")).Clicked() {
+			ui.Spacer(c)
+			if bareIconSquare(c, "star-outline", S("bookmarks.all"), a.tapSize(30)).Clicked() {
 				a.openBookmarkLibrary()
 			}
-			if b := iconSquare(c, "queue", S("queues.short"), a.tapSize(30)); b.Tooltip(S("queues.short")).Clicked() {
+			if bareIconSquare(c, "queue", S("queues.short"), a.tapSize(30)).Clicked() {
 				a.openQueues()
 			}
 		})
@@ -1066,78 +1041,51 @@ func (a *App) connectionLine(c *ui.Context) {
 	}
 }
 
-// header is the session's title bar: title, source, status, actions.
-//
-// It floats over the transcript rather than sitting above it. The prose scrolls
-// under it and fades into it through the glass — that is the whole reason a
-// material is worth its cost, and it is what makes the window read as one big
-// surface with a few things laid on it instead of a grid of bands. It is
-// positioned rather than laid out, so it is built after the content it covers.
+// Only the title and actions need glass. Leave the space between them open to
+// the transcript, including pointer and wheel input.
 func (a *App) header(c *ui.Context, bar ui.TitleBar) {
+	if !a.hasSel {
+		return
+	}
 	s, ok := a.session()
-	// The band is the title bar's own height plus the margins that lift it off
-	// the window's edges. The transcript scrolls the whole height and gets
-	// matching padding at its top, so its first line starts below the bar
-	// without the bar taking room in the layout.
-	top := a.headerTop(bar)
-	ui.Row(c).Absolute().Left(Space8).Right(Space8).Top(top).Height(ToolbarHeight).
-		Padding(0, Space12).Gap(Space12).AlignItems(ui.Center).
-		Radius(RadiusPanel).DragWindow().ZIndex(2).
-		// Tinted toward the window's own grey: the material's rim, bezel and
-		// light still read, but the body of the bar is toned enough that the
-		// prose sliding under it does not come back as a smudge behind the
-		// title. An untinted bar is frostier than a toolbar wants — at 15-point
-		// text the blur cannot swallow a line, and the ghost of the previous
-		// paragraph sitting behind the session's name is worse than no material
-		// at all.
-		Material(glass.Glass{Tint: a.pal.Panel.Alpha(0.82)}).Children(func() {
-		if !wide(c) {
-			if b := bareIconSquare(c, "chevron-left", S("header.back"), a.actionSize()); b.Clicked() {
-				a.showSessionList()
+	ui.Row(c).Absolute().Left(Space8).Right(Space8).Top(a.headerTop(bar)).Height(ToolbarHeight).
+		Gap(Space4).AlignItems(ui.Center).PassThrough().ZIndex(2).Children(func() {
+		ui.Row(c).Height(ToolbarHeight).Padding(0, Space12).Gap(Space8).AlignItems(ui.Center).
+			Shrink(1).MinWidth(0).Radius(RadiusPanel).DragWindow().Material(glass.Glass{Tint: a.pal.Panel.Alpha(0.72)}).Children(func() {
+			if !wide(c) {
+				if b := bareIconSquare(c, "chevron-left", S("header.back"), a.actionSize()); b.Clicked() {
+					a.showSessionList()
+				}
 			}
-		}
-		// Prev/next conversation are desktop conveniences: a phone has the tab
-		// bar, and three thumb-sized buttons beside a title did not fit at 390
-		// — the fourth one (More, which holds bookmarks, groups and the
-		// terminal) ran 39 points past the window edge and was unreachable.
-		if a.hasSel && !a.phone() {
-			a.conversationNavigation(c)
-		}
-		if ok {
-			// The title column takes whatever room is left and the action
-			// cluster keeps its own width, so a long title shortens with an
-			// ellipsis instead of pushing the buttons off the edge. Before
-			// this the title had a fixed 460-point cap and no claim on the
-			// row, so at 640 it and the buttons fought for the same space.
-			// Title on its own line, status and path under it. Beside the
-			// title the status pill had to fight it for room and lost its
-			// own label to an ellipsis ("need…"); on the second line it
-			// always has the space it needs, and the title can shorten
-			// freely.
-			ui.Column(c).Gap(Space4).Grow(1).Children(func() {
-				ui.Text(c, a.sessionTitle(s)).FontSize(15).Bold().TextColor(a.pal.Text).
-					MaxLines(1)
-				meta := s.Cwd
-				if meta == "" {
-					meta = view.SourceLabel(a.sourceOf(s.Source))
-				}
-				// History can revisit identical session titles from different
-				// sources. Keep that identity visible even without the sidebar.
-				meta = string(s.Source) + " · " + meta
-				if a.local.Get(s.Key()).Title != "" {
-					meta += " · " + S("localTitle.marker")
-				}
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-					a.headerStatus(c, s)
-					ui.Text(c, meta).FontSize(11).TextColor(a.pal.Text3).MaxLines(1)
+			// Prev/next conversation are desktop conveniences: a phone has the tab
+			// bar, and three thumb-sized buttons beside a title did not fit at 390
+			// — the fourth one (More, which holds bookmarks, groups and the
+			// terminal) ran 39 points past the window edge and was unreachable.
+			if !a.phone() {
+				a.conversationNavigation(c)
+			}
+			if ok {
+				ui.Column(c).Gap(Space4).Shrink(1).MinWidth(0).Children(func() {
+					ui.Text(c, a.sessionTitle(s)).FontSize(15).Bold().TextColor(a.pal.Text).
+						MaxLines(1)
+					meta := s.Cwd
+					if meta == "" {
+						meta = view.SourceLabel(a.sourceOf(s.Source))
+					}
+					// History can revisit identical session titles from different
+					// sources. Keep that identity visible even without the sidebar.
+					meta = string(s.Source) + " · " + meta
+					if a.local.Get(s.Key()).Title != "" {
+						meta += " · " + S("localTitle.marker")
+					}
+					ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+						a.headerStatus(c, s)
+						ui.Text(c, meta).FontSize(11).TextColor(a.pal.Text3).MaxLines(1)
+					})
 				})
-			})
-		} else {
-			// Nothing in the header: the pane already explains the state,
-			// and saying "Choose a session" twice in one window reads as a
-			// stutter.
-			ui.Spacer(c)
-		}
+			}
+		})
+		ui.Spacer(c).PassThrough()
 		if ok {
 			caps := a.capsOf(a.selected)
 			if !caps.Has(core.CapSend) {
@@ -1146,21 +1094,9 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 						ui.Text(c, S("settings.readonly")).FontSize(11).TextColor(a.pal.Text3)
 					})
 			}
-			// Three frequent actions stay on the surface; everything else
-			// lives behind one menu, so the header stops reading as a row of
-			// glyphs. Every action keeps its own name and its own condition.
-			//
-			// The cluster is one pane of glass, not four panes in a row:
-			// glass.Group merges the panes that nearly touch into a single
-			// surface with one bezel around it, as AppKit's
-			// NSGlassEffectContainerView does. Four separate squares each
-			// carrying its own background is what made the header look like a
-			// toolbar of buttons pasted onto a bar; one merged pane reads as a
-			// single control that happens to have four stops.
-			cluster := glass.NewGroup(c)
-			cluster.Radius = RadiusPill
-			cluster.Gap(headerActionGap).AlignItems(ui.Center).Padding(Space4).Children(func() {
-				searchBtn := cluster.Pane(bareIconSquare(c, "search", S("header.search"), a.actionSize()))
+			ui.Row(c).Shrink(0).Gap(headerActionGap).AlignItems(ui.Center).Padding(Space4).
+				Radius(RadiusPill).Material(glass.Glass{Tint: a.pal.Panel.Alpha(0.55)}).Children(func() {
+				searchBtn := bareIconSquare(c, "search", S("header.search"), a.actionSize()).Tooltip(S("search.label"))
 				if a.palette.focusReturn {
 					searchBtn.Focus()
 					a.palette.focusReturn = false
@@ -1173,11 +1109,11 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 					}
 				}
 				if !a.phone() {
-					if b := cluster.Pane(bareIconSquare(c, "refresh", S("header.refresh"), a.actionSize())); b.Clicked() {
+					if b := bareIconSquare(c, "refresh", S("header.refresh"), a.actionSize()); b.Clicked() {
 						a.refreshSource(a.selected.Source)
 					}
 					if caps.Has(core.CapNew) {
-						if b := cluster.Pane(bareIconSquare(c, "plus", S("header.new"), a.actionSize())); b.Disabled(!a.connected(a.selected)).Clicked() {
+						if b := bareIconSquare(c, "plus", S("header.new"), a.actionSize()); b.Disabled(!a.connected(a.selected)).Clicked() {
 							a.openNewChat()
 						}
 					}
@@ -1186,7 +1122,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 				// iconButton carries the drawing, and PopoverMenuButton hangs
 				// the menu off it. Before this it was a "⋯" character, which
 				// the surrounding 1.5-point drawings made look like a typo.
-				more := cluster.Pane(bareIconSquare(c, "more", S("header.more"), a.actionSize()))
+				more := bareIconSquare(c, "more", S("header.more"), a.actionSize())
 				more.PopoverMenuButton(func(m *ui.Menu) {
 					// On a phone the two actions the header had no room for
 					// live here, first: they are still one tap away.
@@ -1260,17 +1196,6 @@ func (a *App) headerTop(bar ui.TitleBar) float32 {
 // scrolling pane: the bar, the two margins, and a little air under it.
 func (a *App) headerReserve(bar ui.TitleBar) float32 {
 	return a.headerTop(bar) + ToolbarHeight + Space12
-}
-
-// headerEdge is how tall the fade under the floating header is.
-//
-// It is taller than the reserve on purpose. A fade that stopped exactly at the
-// bar's bottom edge left the first line of a scrolled row sliced in half right
-// underneath it — the one thing a scroll edge exists to prevent — because the
-// rows keep scrolling to the very top of the pane, not to the reserve. The
-// extra Space16 is where the last of the content goes to nothing.
-func (a *App) headerEdge(bar ui.TitleBar) float32 {
-	return a.headerReserve(bar) + Space16
 }
 
 // The mark strip's fixed cells, in the one order the row uses: state, failed,
@@ -1347,8 +1272,7 @@ func (a *App) headerStatus(c *ui.Context, s core.Session) {
 	// One line, never wrapped: a status pill that broke "needs you" across two
 	// lines grew the header taller than its own height and pushed the path
 	// underneath out of sight.
-	ui.Row(c).Gap(Space8).AlignItems(ui.Center).Padding(Space4, Space8).Radius(RadiusPill).
-		Background(col.Alpha(0.10)).Children(func() {
+	ui.Row(c).Gap(Space4).Shrink(0).AlignItems(ui.Center).Children(func() {
 		ui.Box(c).Size(5, 5).Radius(3).Background(col)
 		ui.Text(c, label).FontSize(11).TextColor(col).MaxLines(1)
 	})
@@ -1370,7 +1294,7 @@ func (a *App) sourceOf(id core.SourceID) core.Source {
 }
 
 // transcriptView is the scrolling list of events.
-func (a *App) transcriptView(c *ui.Context) {
+func (a *App) transcriptView(c *ui.Context, listInset float32) {
 	evs := a.transcript
 	hasPreview := a.preview != nil && a.hasSel
 	count := len(evs)
@@ -1491,7 +1415,7 @@ func (a *App) transcriptView(c *ui.Context) {
 					a.livePreviewView(c)
 				}
 			})
-		}).Grow(1).Padding(Space24+a.headerReserve(c.TitleBar()), transcriptPad).Gap(0).Justify(ui.Start)
+		}).Grow(1).Padding(Space16+listInset, transcriptPad, Space16, transcriptPad).Gap(0).Justify(ui.Start)
 		if a.bodyFocus || a.bodyFocused {
 			// A session with no editor still has a body to come back to. It is
 			// focusable only while it holds the keyboard, so it never joins the
@@ -1511,12 +1435,6 @@ func (a *App) transcriptView(c *ui.Context) {
 		// drawn on top of a scroll viewport covers whatever happens to be at
 		// the bottom edge, which in this transcript is usually the middle of a
 		// code block. A row costs 30 points of viewport and hides nothing.
-		// The scroll edge: what slides under the floating header fades into the
-		// window's own background instead of being sliced off at a hard line.
-		// It passes the pointer through, so it is decoration and nothing else —
-		// the header above it is what takes the presses.
-		edge := a.headerReserve(c.TitleBar())
-		_ = edge
 		if !a.list.AtEnd() {
 			ui.Row(c).Justify(ui.Center).Padding(0, 0, Space8, 0).Children(func() {
 				e := a.pal.Elevation(ui.Row(c).Padding(Space8, Space16).Radius(RadiusPill).
@@ -1781,7 +1699,7 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 								a.expand(e)
 							}
 						}
-						if b := iconButton(c, "copy", S("action.copy")); b.MinHeight(a.tapMin()).Clicked() {
+						if b := iconSquare(c, "copy", S("action.copy"), a.tapSize(24)); b.Clicked() {
 							a.copyText(e.Text)
 						}
 					})
@@ -1977,7 +1895,7 @@ func (a *App) toastLayer(c *ui.Context) {
 	// part in the layout, so while a toast was on screen the whole window was
 	// laid out shorter than its own height and the rest stayed black: the
 	// interface visibly jumped whenever a message appeared.
-	ui.Column(c).Absolute().Left(0).Right(0).Bottom(6).
+	ui.Column(c).Absolute().Left(0).Right(0).Bottom(6).IgnoreInput(true).
 		AlignItems(ui.Center).Gap(Space8).Children(func() {
 		for _, t := range ts {
 			col := a.pal.Text2

@@ -40,7 +40,7 @@ func (a *App) composerView(c *ui.Context) {
 	st := a.local.Get(k)
 	asks := a.asksOf(k)
 	_, h := c.Size()
-	ui.Column(c.Key("composer-area")).Hidden(a.readingFocus).Padding(Space12, Space24, Space12, Space24).Gap(Space8).Children(func() {
+	ui.Column(c.Key("composer-area")).Hidden(a.readingFocus).Width(a.proseWidth(c)).AlignSelf(ui.Center).Padding(Space12, 0).Gap(Space8).Children(func() {
 		a.requestJumpView(c, asks)
 		if len(st.Queue) > 0 || len(asks) > 0 {
 			ui.Scroll(c.Key("composer-pending")).MaxHeight(min(float32(240), h*.24)).FillWidth().Children(func() {
@@ -74,20 +74,9 @@ func (a *App) composerView(c *ui.Context) {
 		label, hint := a.composerDelivery(k, st)
 		writable := online && caps.Has(core.CapSend) && a.local.Err() == nil
 		unsaved := a.local.Err() != nil || st.Draft != a.composer
-		// One surface: the shell is the only frame, and the editor inside it
-		// paints the same colour so the two never read as nested boxes.
-		//
-		// The composer is the one place a material earns its cost. It is the
-		// biggest thing on screen and it sits over the transcript's last lines,
-		// so prose scrolling under it stays visible as it goes: that is the whole
-		// argument for glass, and it is spent here rather than sprinkled over
-		// every card.
-		shell := ui.Column(c).Padding(Space8, Space12).Gap(Space8).Radius(RadiusPanel)
-		if a.floatGlass() {
-			shell = shell.Material(glass.Glass{})
-		} else {
-			shell = shell.Background(a.pal.Elevated)
-		}
+		// The editor and its tools share one pane on the reading column.
+		shell := ui.Column(c).Padding(Space8, Space12).Gap(Space4).Radius(RadiusPanel).
+			Material(glass.Glass{Tint: a.pal.Panel.Alpha(0.35)})
 		shell.Children(func() {
 			lo, hi, maxHeight := composerHeight(h, a.composerExpanded)
 			if h < 600 && (len(st.Queue) > 0 || len(asks) > 0) {
@@ -106,13 +95,7 @@ func (a *App) composerView(c *ui.Context) {
 				Lines(lo, hi).MinHeight(0).MaxHeight(maxHeight).Padding(Space8, Space8).
 				MinHeight(a.tapMin()).
 				FixedLineHeight(21).FontSize(FontInput).Label(S("composer.label")).Placeholder(S("composer.placeholder")).
-				Border(0, ui.Transparent)
-			// Over a material the editor paints nothing, so the shell's glass is
-			// what shows through; without one it paints the same elevated grey as
-			// its shell, so the two never read as nested boxes.
-			if !a.floatGlass() {
-				in.Background(a.pal.Elevated)
-			}
+				Border(0, ui.Transparent).Background(ui.Transparent)
 			in.OnChange(a.saveDraft)
 			in.OnTextKey(func(key ui.TextKey) bool {
 				if composerSubmit(key.Key, key.Mods) {
@@ -198,7 +181,7 @@ func (a *App) composerView(c *ui.Context) {
 					// paper plane in it. Built with an empty label and named
 					// explicitly, as every icon button here is: PrimaryButton's
 					// own label is its accessible name and its text.
-					send := a.primaryButton(c, "").Label(label).Size(TouchTarget, TouchTarget)
+					send := a.primaryButton(c, "").Label(label).Tooltip(label).Padding(0).Size(TouchTarget, TouchTarget).Radius(RadiusPill)
 					send.Children(func() { ui.Icon(c, icon("send")).Size(16, 16) })
 					if send.Disabled(!writable || strings.TrimSpace(a.composer) == "").Clicked() {
 						a.send()

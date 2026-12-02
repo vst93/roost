@@ -61,48 +61,28 @@ func icon(name string) *ui.SVG {
 	return svg
 }
 
-// iconButton is a button whose content is a drawing rather than a word. The
-// accessible name stays a string: `label` is what assistive technology reads and
-// what a test clicks by, so an icon-only control is never nameless.
-//
-// Size is the drawing's, not the button's: the caller keeps the hit area at
-// headerActionSize or larger, because a 16-point drawing with a 16-point touch
-// target is a coin toss on a phone.
+// Text-button insets can exceed the width of a compact icon control. Let its
+// hit area be sized independently of the centred drawing.
 func iconButton(c *ui.Context, name, label string) ui.Element {
-	b := ui.Button(c, "")
-	b.Label(label)
-	return b.Children(func() {
+	return ui.Button(c, "").Padding(0).Label(label).Tooltip(label).Children(func() {
 		ui.Icon(c, icon(name)).Size(16, 16)
 	})
 }
 
-// iconSquare is iconButton in a square hit area of `size` on both axes.
-//
-// It exists because a button's height otherwise comes from its content, so an
-// icon-only button that was given only a Width came out 30 tall beside the rest
-// of a 34-point toolbar — a row of squares that were not square. Setting both
-// axes here keeps every cluster of icon controls on one grid.
 func iconSquare(c *ui.Context, name, label string, size float32) ui.Element {
-	return iconButton(c, name, label).Width(size).Height(size)
+	return iconButton(c, name, label).Size(size, size)
 }
 
-// bareIconSquare is iconSquare with no face of its own.
-//
-// A button built by the toolkit paints the theme's Surface and draws a border
-// round it. That is right for a button standing on a page, and wrong for one
-// laid on a pane of glass: four of them in a row put four rectangles on the
-// glass and the group they were supposed to merge into never appears. This one
-// keeps the role, the name, the hit area and the hover/press feedback, and
-// paints nothing until it is hovered — the same treatment the toolkit gives a
-// button inside its own Toolbar.
+// Toolbar actions share the underlying surface. Give each its own feedback
+// while leaving the space between their hit targets open.
 func bareIconSquare(c *ui.Context, name, label string, size float32) ui.Element {
-	b := ui.ButtonBase(c)
-	b.Label(label)
-	b.Width(size).Height(size).Radius(RadiusPill).Center()
-	b.Children(func() {
-		ui.Icon(c, icon(name)).Size(16, 16)
-	})
-	return b
+	b := ui.ButtonBase(c).Size(size, size).Radius(RadiusPill).Label(label).Tooltip(label)
+	if b.Pressed() {
+		b.Background(c.Theme().SurfacePressed)
+	} else if b.Hovered() {
+		b.Background(c.Theme().SurfaceHover)
+	}
+	return b.Children(func() { ui.Icon(c, icon(name)).Size(16, 16) })
 }
 
 // wordedIconButton is an icon followed by its word, as one button.
