@@ -140,7 +140,6 @@ func (a *App) openRequestConversation(p *requestPanel, d *requestSnapshot) {
 		return
 	}
 	a.requestPanel = nil
-	a.readingFocus = false
 	if a.term != nil && a.term.original {
 		a.closeTerminal()
 	}
@@ -196,7 +195,7 @@ func (a *App) requestsView(c *ui.Context) {
 				})
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) {
+		if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
 			a.dismissRequestLayer()
 		}
 	})

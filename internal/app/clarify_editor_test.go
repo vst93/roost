@@ -57,14 +57,13 @@ func TestClarifyEditorStaleModalWrongTargetAndBusyGuards(t *testing.T) {
 	f := a.bindAnswerForm(ask)
 	field := askFieldKey(ask.Key(), "branch")
 	*a.askField(field) = "KEEP"
-	for _, block := range []func(){func() { f.stale = true }, func() { a.readingFocus = true }, func() { a.requestPanel = &requestPanel{} }, func() { a.hasSel = false }, func() { a.answers = map[core.AskKey]*answerState{ask.Key(): {busy: true}} }} {
+	for _, block := range []func(){func() { f.stale = true }, func() { a.requestPanel = &requestPanel{} }, func() { a.hasSel = false }, func() { a.answers = map[core.AskKey]*answerState{ask.Key(): {busy: true}} }} {
 		block()
 		a.submitClarify(ask, f, "branch", "BAD")
 		if *a.askField(field) != "KEEP" {
 			t.Fatal("guard let input mutate")
 		}
 		f.stale = false
-		a.readingFocus = false
 		a.requestPanel = nil
 		a.hasSel = true
 		a.answers = nil

@@ -43,8 +43,6 @@ func (a *App) Menu() *mygo.Menu {
 		{Label: "View", Submenu: []*mygo.MenuItem{
 			{Label: S("help.title"), Click: click(a.openShortcutHelp)},
 			{Label: S("requests.title"), Click: click(a.openRequests)},
-			{Label: S("readingFocus.toggle"), Click: click(a.toggleReadingFocus)},
-			{Label: S("bookmarks.all"), Click: click(a.openBookmarkLibrary)},
 			{Label: S("nav.back"), Click: click(func() { a.navigateConversation(-1) })},
 			{Label: S("nav.forward"), Click: click(func() { a.navigateConversation(1) })},
 			{Label: i18n.S("palette.title"), Accelerator: "CmdOrCtrl+K", Click: click(a.openPalette)},
@@ -106,12 +104,6 @@ func (a *App) shortcuts(c *ui.Context) {
 		}
 		return
 	}
-	if a.bookmarkPanel != nil {
-		if c.Shortcut(0, ui.KeyEscape) {
-			a.closeBookmarks()
-		}
-		return
-	}
 	if a.groupManager != nil {
 		if c.Shortcut(0, ui.KeyEscape) {
 			a.closeGroupManager()
@@ -132,10 +124,6 @@ func (a *App) shortcuts(c *ui.Context) {
 		}
 		return
 	}
-	if !a.navigationBlocked() && (c.Shortcut(ui.Cmd|ui.Shift, ui.KeyL) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyL)) {
-		a.toggleReadingFocus()
-		return
-	}
 	if !a.navigationBlocked() {
 		if (runtime.GOOS != "darwin" && c.Shortcut(ui.Alt, ui.KeyLeft)) || c.Shortcut(ui.Cmd, ui.KeyBracketLeft) {
 			a.navigateConversation(-1)
@@ -154,11 +142,6 @@ func (a *App) shortcuts(c *ui.Context) {
 	if !a.palette.open && !a.newChat.open && !a.confirm.open && a.screen == ScreenChat &&
 		(c.Shortcut(ui.Cmd|ui.Shift, ui.KeyD) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyD)) {
 		a.openDrafts()
-		return
-	}
-	if !a.palette.open && !a.newChat.open && !a.confirm.open && a.screen == ScreenChat &&
-		(c.Shortcut(ui.Cmd|ui.Shift, ui.KeyB) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyB)) {
-		a.openBookmarks()
 		return
 	}
 	if !a.palette.open && !a.newChat.open && !a.confirm.open && a.screen == ScreenChat &&
@@ -220,8 +203,6 @@ func (a *App) shortcuts(c *ui.Context) {
 			a.closeTerminal()
 		case a.searching:
 			a.closeFind()
-		case a.readingFocus:
-			a.toggleReadingFocus()
 		}
 	}
 }

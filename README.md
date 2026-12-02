@@ -81,7 +81,7 @@ internal/i18n       English and Chinese
 ```
 
 Nothing below `internal/app` imports the toolkit, the network, or the filesystem, which is what
-makes the rules testable without a window: `go test ./...` runs 422 tests (533 counting
+makes the rules testable without a window: `go test ./...` runs 404 tests (533 counting
 subtests) across 18 packages, with no GPU, no display and no agent. One skip is deliberate —
 `TestShots` only writes its 30 pictures when `ROOST_SHOTS` names a directory.
 
@@ -89,10 +89,6 @@ Search results arrive source by source (up to four concurrent reads per client).
 You can open received results while other sources are still searching, or stop and
 keep the partial results. Retry searches the selected scope again; progress counts
 finished sources, not guaranteed coverage of every message.
-
-Saved bookmarks also have a local cross-conversation library (sidebar ☆ or View
-menu). Unavailable-source references remain reviewable. Reviewing a label does
-not fetch history; open its exact conversation, then explicitly Go to its message ID.
 
 Press **F1** (or the sidebar/settings **?**) for a filterable shortcut guide and
 explicit navigation buttons. Key descriptions distinguish editor, find and search
@@ -216,13 +212,6 @@ MIT
 发送/排队动作，`Shift+Enter` 换行；未知投递不会因继续输入而自动恢复。保存失败时会保留当前编辑器并
 阻止切换会话，请保持窗口开启、复制草稿或点击“重试保存”。
 
-### 本地阅读书签
-
-点击已加载历史消息旁的 ☆/★ 收藏或移除；标题栏 ☆ 或 `Ctrl/Cmd+Shift+B` 打开当前会话的书签列表。
-书签保存在本机 `bookmarks.json`，按来源与会话隔离，只通过消息 ID 返回正文，不用相似文本猜位置。
-目前支持 Hermes 的服务端历史消息 ID；文件行号、工具子行、临时预览及终端屏幕引用不当作稳定消息 ID，
-相应入口会解释不可用。缺失消息或未加载历史需明确刷新后再定位，不会延迟自动跳转。
-
 如果启动时无法读取 `local.json`，roost 会保留原文件、禁用发送并显示“检查本地数据”。
 请先保留文件副本，再修复或还原你自己的备份；“重新读取本地数据”成功后，恢复的队列仍全部暂停。
 若当前输入与文件里的草稿不同，会保留冲突而不覆盖；新输入在恢复前仅留在窗口中，请勿直接关闭。
@@ -246,10 +235,6 @@ MIT
 
 正文搜索按来源增量显示，同一 client 最多四个并发读取；慢来源未完成时也可先打开已收到的结果。
 “停止搜索”保留部分结果，重试重新搜索当前范围；进度计数包含失败来源，不保证全部历史覆盖。
-
-**全部本地书签**：侧栏底部 ☆、View 菜单或当前书签面板内的“全部”可跨会话筛选已存引用，
-停用/移除来源的记录也保留。查看摘要不请求全文；显式打开原会话后，再点击“转到消息”核对历史 ID。
-没有选中会话时，`Ctrl/Cmd+Shift+B` 直接打开总览。移除引用不改原消息、草稿或队列。
 
 **快捷键与导航**：按 `F1`，或点击侧栏/设置里的 `?`。可按动作名称或键位筛选；筛选框 Enter 不执行，
 用 Tab 聚焦“打开”按钮再 Enter 才导航。发送、换行等仅作场景说明；设置中查指南不会丢弃未保存表单。

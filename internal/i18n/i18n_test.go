@@ -29,7 +29,7 @@ func TestBothLanguagesCarryTheSameKeys(t *testing.T) {
 	if len(onlyZH) > 0 {
 		t.Errorf("%d key(s) have Chinese text but no English: %v", len(onlyZH), sorted(onlyZH))
 	}
-	if len(en) < 600 || len(zh) < 600 {
+	if len(en) < 540 || len(zh) < 540 {
 		t.Fatalf("only %d/%d keys; the tables were read wrong, not shrunk", len(en), len(zh))
 	}
 	t.Logf("%d keys in both languages", len(en))
@@ -53,7 +53,7 @@ func TestNoLanguageHasAnEmptyMessage(t *testing.T) {
 func TestMissingKeyFallsBackInOrder(t *testing.T) {
 	Set(ZH)
 	defer Set(EN)
-	const key = "readingFocus.failed"
+	const key = "terminal.failed"
 	if got := S(key); got != zh[key] {
 		t.Errorf("S(%q) = %q in Chinese, want %q", key, got, zh[key])
 	}

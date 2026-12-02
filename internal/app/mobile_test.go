@@ -230,8 +230,8 @@ func TestPhoneDialogIsASheet(t *testing.T) {
 
 // TestPhoneHeaderFitsTheWindow: at a phone's real widths the header must fit.
 // The action cluster once ran 39 points past a 390-point window, which sliced
-// the fourth button off the frame edge and made everything behind it (bookmarks,
-// groups, the terminal) unreachable — while every desktop-width gate passed.
+// the fourth button off the frame edge and made the groups and terminal
+// unreachable — while every desktop-width gate passed.
 func TestPhoneHeaderFitsTheWindow(t *testing.T) {
 	for _, w := range []int{430, 390, 360, 320} {
 		a := phoneApp(t, "ios")
@@ -291,6 +291,7 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 		ui.RoleText:         true,
 		ui.RoleImage:        true,
 		ui.RoleList:         true,
+		ui.RoleListItem:     true,
 		ui.RoleScroll:       true,
 		ui.RoleListBox:      true,
 		ui.RoleDialog:       true,
@@ -344,7 +345,6 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 		{"settings", func(a *App, t *testing.T) { a.openSettings() }},
 		{"help", func(a *App, t *testing.T) { a.screen = ScreenChat; a.openShortcutHelp() }},
 		{"requests", func(a *App, t *testing.T) { a.screen = ScreenChat; a.openRequests() }},
-		{"bookmarks", func(a *App, t *testing.T) { a.screen = ScreenChat; a.openBookmarks() }},
 		{"drafts", func(a *App, t *testing.T) { a.screen = ScreenChat; a.openDrafts() }},
 		{"queues", func(a *App, t *testing.T) { a.screen = ScreenChat; a.openQueues() }},
 		{"palette", func(a *App, t *testing.T) { a.screen = ScreenChat; a.openPalette() }},
@@ -362,7 +362,6 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 		// never opened were the ones with 28-point closes and 31-point
 		// actions, so "no phone target is under 44" was true of the gate and
 		// false of the app.
-		{"bookmarkLibrary", func(a *App, t *testing.T) { a.screen = ScreenChat; a.openBookmarkLibrary() }},
 		{"localRecovery", func(a *App, t *testing.T) { a.screen = ScreenChat; a.openLocalRecovery() }},
 		{"groups", func(a *App, t *testing.T) {
 			g := a.groups()

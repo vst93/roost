@@ -15,20 +15,16 @@ func composerSubmit(key ui.Key, mods ui.Modifiers) bool {
 	return key == ui.KeyEnter && (mods == 0 || mods == ui.Ctrl || mods == ui.Cmd)
 }
 
-func composerHeight(height float32, expanded bool) (int, int, float32) {
-	if expanded {
-		return 3, 12, min(float32(270), height*.32)
-	}
-	return 1, 4, min(float32(106), height*.18)
+func composerEditorMaxHeight(height float32) float32 {
+	// The editor grows with its content. Once the whole input module reaches
+	// about 60% of the viewport, only the text area scrolls.
+	return max(float32(44), height*.60-56)
 }
 
 // composerRingShown reports whether the editor has the keyboard focus and
 // should show it, so the ring means "typing goes here" and not "the mouse
 // clicked here". A hidden composer (focus layout) has nothing to ring.
 func (a *App) composerRingShown(editor ui.Element) bool {
-	if a.readingFocus {
-		return false
-	}
 	return editor.FocusVisible()
 }
 
@@ -40,7 +36,21 @@ func (a *App) composerView(c *ui.Context) {
 	st := a.local.Get(k)
 	asks := a.asksOf(k)
 	_, h := c.Size()
-	ui.Column(c.Key("composer-area")).Hidden(a.readingFocus).Width(a.proseWidth(c)).AlignSelf(ui.Center).Padding(Space12, 0).Gap(Space8).Children(func() {
+	ui.Column(c.Key("composer-area")).Width(a.proseWidth(c)).AlignSelf(ui.Center).Padding(Space12, 0).Gap(Space8).Children(func() {
+		if !a.following {
+			ui.Row(c).Justify(ui.Center).Children(func() {
+				e := a.pal.Elevation(ui.Row(c).Padding(Space8, Space16).Radius(RadiusPill).
+					Background(a.pal.Elevated).Children(func() {
+					ui.Text(c, S("chat.latest")).FontSize(12).TextColor(a.pal.Text2)
+				}))
+				if e.Clicked() {
+					a.following = true
+					a.list.FollowEnd = true
+					a.list.ScrollToEnd()
+					a.refresh()
+				}
+			})
+		}
 		a.requestJumpView(c, asks)
 		if len(st.Queue) > 0 || len(asks) > 0 {
 			ui.Scroll(c.Key("composer-pending")).MaxHeight(min(float32(240), h*.24)).FillWidth().Children(func() {
@@ -76,24 +86,22 @@ func (a *App) composerView(c *ui.Context) {
 		unsaved := a.local.Err() != nil || st.Draft != a.composer
 		// The editor and its tools share one pane on the reading column.
 		shell := ui.Column(c).Padding(Space8, Space12).Gap(Space4).Radius(RadiusPanel).
-			Material(glass.Glass{Tint: a.pal.Panel.Alpha(0.35)})
+			Material(glass.Glass{Tint: a.pal.Panel.Alpha(0.78)})
 		shell.Children(func() {
-			lo, hi, maxHeight := composerHeight(h, a.composerExpanded)
-			if h < 600 && (len(st.Queue) > 0 || len(asks) > 0) {
-				maxHeight = min(maxHeight, 90)
-			}
+			maxHeight := composerEditorMaxHeight(h)
 			// TextArea's theme supplies an 80px minimum. Explicitly clear that minimum
 			// so Lines can actually grow from one line, then scroll at the bound.
 			// The floor comes *after* MinHeight(0): the text area's theme
 			// supplies an 80-point minimum that Lines must be able to grow
 			// past, and on a phone the visible row still has to be a thumb's.
-			// One line at 44 on a phone, one line at 21 on a desktop.
+			// The editor is at least one comfortable control row tall and grows
+			// from its actual content before becoming internally scrollable.
 			in := a.textArea(c.Key(struct {
 				Name   string
 				Target core.SessionKey
 			}{"composer", k}), &a.composer).
-				Lines(lo, hi).MinHeight(0).MaxHeight(maxHeight).Padding(Space8, Space8).
-				MinHeight(a.tapMin()).
+				Lines(1, 100).MinHeight(0).MaxHeight(maxHeight).Padding(Space8, Space8).
+				MinHeight(maxf(44, a.tapMin())).
 				FixedLineHeight(21).FontSize(FontInput).Label(S("composer.label")).Placeholder(S("composer.placeholder")).
 				Border(0, ui.Transparent).Background(ui.Transparent)
 			in.OnChange(a.saveDraft)
@@ -108,7 +116,7 @@ func (a *App) composerView(c *ui.Context) {
 				}
 				return false
 			})
-			if a.composerFocus && !a.readingFocus {
+			if a.composerFocus {
 				in.Focus()
 				a.composerFocus = false
 			}
@@ -149,15 +157,8 @@ func (a *App) composerView(c *ui.Context) {
 					// Saved: a quiet check instead of a line of text.
 					ui.Icon(c, icon("check")).Size(11, 11).TextColor(a.pal.Done).Label(S("composer.saved"))
 				}
-				expand := S("composer.expand")
-				if a.composerExpanded {
-					expand = S("composer.collapse")
-				}
-				if a.button(c, expand).FontSize(11).Clicked() {
-					a.composerExpanded = !a.composerExpanded
-					a.composerFocus = true
-				}
-				if writable && caps.Has(core.CapInterrupt) && (a.turnRunning() || a.stopInFlight(k)) {
+				running := a.turnRunning() || a.stopInFlight(k)
+				if writable && caps.Has(core.CapInterrupt) && running {
 					// While a stop is in flight the action stays on screen but
 					// disabled, and says what it is doing: the runtime is still
 					// reporting the turn as running until the interrupt lands.
@@ -166,17 +167,26 @@ func (a *App) composerView(c *ui.Context) {
 					if stopping {
 						label = S("composer.stopping")
 					}
-					// A square drawing, not the word "Stop": the two composer
-					// actions are the window's primary pair, and one of them
-					// being a word beside an icon reads as a mistake. The name
-					// stays the label, so the action is still announced.
-					if b := iconSquare(c, "stop", label, TouchTarget); b.Disabled(stopping).Clicked() {
+					// Stop is a state action. Give it a quiet warm surface and the
+					// same circular footprint as send, instead of a second generic
+					// button competing with the editor's primary action.
+					b := ui.ButtonBase(c).Size(TouchTarget, TouchTarget).Center().Radius(RadiusPill).
+						Label(label).Tooltip(label)
+					b.Background(a.pal.Blocked.Alpha(0.14))
+					if stopping {
+						b.Disabled(true)
+					} else if b.Hovered() || b.Pressed() {
+						b.Background(a.pal.Blocked.Alpha(0.24))
+					}
+					b.Children(func() { ui.Icon(c, icon("stop")).Size(15, 15).TextColor(a.pal.Blocked) })
+					if b.Clicked() {
 						a.stopTurn()
 					}
 				}
 				// A read-only source exposes no send action. An offline connection keeps
 				// the normal action disabled while the person's local editor stays usable.
-				if caps.Has(core.CapSend) || (!online && !a.sourceOf(k.Source).Kind.ReadOnly()) {
+				showSend := strings.TrimSpace(a.composer) != "" || !running
+				if showSend && (caps.Has(core.CapSend) || (!online && !a.sourceOf(k.Source).Kind.ReadOnly())) {
 					// The primary action is the accent-filled square with the
 					// paper plane in it. Built with an empty label and named
 					// explicitly, as every icon button here is: PrimaryButton's
@@ -190,5 +200,4 @@ func (a *App) composerView(c *ui.Context) {
 			})
 		})
 	})
-	a.readingFocusView(c)
 }

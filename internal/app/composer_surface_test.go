@@ -192,31 +192,6 @@ func TestComposerToolRowIsOne(t *testing.T) {
 	if send.Y >= hintRect.Y+hintRect.H || hintRect.Y >= send.Y+send.H {
 		t.Errorf("G1 action %+v and hint %+v are not on the same row", send, hintRect)
 	}
-	// Reading focus is out of the composer, still reachable, and still works.
-	if rf, ok := tt.Find(S("readingFocus.title")); ok && rf.Y+rf.H > rect.Y && rf.Y < rect.Y+rect.H {
-		t.Errorf("G1 reading focus still occupies a composer row: %+v inside %+v", rf, rect)
-	}
-	// Reading focus lives in the header's more menu now, so it is reachable by
-	// opening that menu; it is not expected to sit in the tree while closed.
-	if err := tt.Click(S("header.more")); err != nil {
-		t.Fatalf("G1 the header's more menu does not open: %v", err)
-	}
-	tt.Frame()
-	if _, ok := tt.Find(S("readingFocus.title")); !ok {
-		t.Error("G1 reading focus is not reachable from the header's more menu")
-	}
-	// Escape closes it, and it opens again: the entry is not a one-shot.
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if err := tt.Click(S("header.more")); err != nil {
-		t.Fatalf("G1 the header's more menu does not reopen after Escape: %v", err)
-	}
-	tt.Frame()
-	if _, ok := tt.Find(S("readingFocus.title")); !ok {
-		t.Error("G1 reading focus is missing after reopening the more menu")
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
 	t.Logf("G1 send=%+v hint=%+v composer=%+v", send, hintRect, rect)
 }
 

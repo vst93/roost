@@ -37,7 +37,11 @@ func r12HeaderCluster(tt *ui.Tester, sidebarWidth float32) []ui.AccessInfo {
 		// action. A header action is square — that is what iconSquare exists
 		// for, and the test below asserts they are all on one line — while a
 		// transcript row is as wide as the reading column.
-		if b.X < sidebarWidth || b.Y+b.H > r12HeaderBand || b.W != b.H {
+		known := map[string]bool{
+			S("header.search"): true, S("header.refresh"): true,
+			S("header.new"): true, S("header.more"): true,
+		}
+		if !known[info.Name] || b.X < sidebarWidth || b.Y+b.H > r12HeaderBand || b.W != b.H {
 			continue
 		}
 		out = append(out, info)
@@ -45,13 +49,11 @@ func r12HeaderCluster(tt *ui.Tester, sidebarWidth float32) []ui.AccessInfo {
 	return out
 }
 
-// r12ParentActionNames is the parent's header set, verbatim: seven actions, each
-// with the accessible name it had before the menu existed.
+// r12ParentActionNames is the parent's header set, verbatim.
 func r12ParentActionNames() []string {
 	return []string{
 		S("header.search"), S("header.refresh"), S("header.new"),
-		S("action.terminal"), S("bookmarks.title"),
-		S("groups.manageLabel"), S("readingFocus.title"),
+		S("action.terminal"), S("groups.manageLabel"),
 	}
 }
 
@@ -118,16 +120,14 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 			t.Errorf("G0 %q centre y=%g, want %g (all on one line)", info.Name, centre, base)
 		}
 	}
-	// The menu must carry the other four by their parent names, and the union
-	// must be the parent's seven exactly: nothing added, nothing lost.
+	// The menu keeps the independent session tools reachable from one surface.
 	menu := r12OpenMore(t, tt, a.sidebarWidth)
-	wantMenu := []string{S("action.terminal"), S("bookmarks.title"), S("groups.manageLabel"), S("readingFocus.title")}
+	wantMenu := []string{S("action.terminal"), S("groups.manageLabel")}
 	if !sameNameSet(menu, wantMenu) {
 		t.Errorf("G0 the menu offers %v, want exactly %v", menu, wantMenu)
 	}
-	// "More" is the container, not an action: the actions are the three on the
-	// surface plus the four in the menu, and that set must be the parent's seven
-	// exactly - nothing added, nothing lost.
+	// "More" is the container, not an action: the actions are the surface
+	// actions plus the menu actions.
 	var actions []string
 	for _, name := range surface {
 		if name != S("header.more") {
@@ -176,41 +176,17 @@ func r12MenuItem(tt *ui.Tester, name string) (ui.Rect, bool) {
 	return ui.Rect{}, false
 }
 
-// G0 (R14): the reading-focus item is one action with one name. Its wording may
-// follow the state, but assistive technology must always find it as
-// readingFocus.title, and choosing it must still toggle the mode.
-func TestReadingFocusItemKeepsItsName(t *testing.T) {
+// G0: the overflow menu keeps the independent session tools reachable from
+// one surface, while reading focus is intentionally no longer a mode.
+func TestOverflowMenuKeepsSessionTools(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
 	a.open(a.groups()[0].Rows[0].Session.Key())
 	waitLoad(t, a)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	for _, on := range []bool{false, true} {
-		a.readingFocus = on
-		tt.Frame()
-		if err := tt.Click(S("header.more")); err != nil {
-			t.Fatalf("G0 readingFocus=%t: the more menu does not open: %v", on, err)
-		}
-		tt.Frame()
-		item, ok := r12MenuItem(tt, S("readingFocus.title"))
-		if !ok || item.W <= 0 {
-			t.Fatalf("G0 readingFocus=%t: the item is not named %q", on, S("readingFocus.title"))
-		}
-		// Choosing it must still toggle the mode, whatever it draws.
-		tt.ClickAt(item.X+item.W/2, item.Y+item.H/2)
-		tt.Frame()
-		if a.readingFocus != !on {
-			t.Errorf("G0 readingFocus=%t: choosing the item left it %t", on, a.readingFocus)
-		}
-		a.readingFocus = false
-		tt.Frame()
-	}
-	// The other menu items keep the names R13 gave them.
-	a.readingFocus = false
-	tt.Frame()
 	menu := r12OpenMore(t, tt, a.sidebarWidth)
-	for _, want := range []string{S("action.terminal"), S("bookmarks.title"), S("groups.manageLabel")} {
+	for _, want := range []string{S("action.terminal"), S("groups.manageLabel")} {
 		if _, ok := uiTextsFind(menu, want); !ok {
 			t.Errorf("G0 the menu lost %q: %v", want, menu)
 		}

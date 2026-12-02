@@ -147,21 +147,19 @@ func TestRequestsOpenDraftFailureExactTargetAndReadingLayout(t *testing.T) {
 	ctx, cancel := context.WithCancel(a.ctx)
 	cancel()
 	a.ctx = ctx
-	a.readingFocus = true
 	a.openRequestConversation(p, d)
-	if a.selected != other || a.requestPanel != nil || a.readingFocus || a.local.Get(k).Draft != "UNSAVED CURRENT" {
+	if a.selected != other || a.requestPanel != nil || a.local.Get(k).Draft != "UNSAVED CURRENT" {
 		t.Fatal("target/layout/draft")
 	}
 	if st := a.local.Get(k); len(st.Queue) != 1 || !st.QueuePaused || !st.QueueSending || !st.QueueWait {
 		t.Fatal("queue altered")
 	}
 	// Same selected target must reveal the original pending area too.
-	a.readingFocus = true
 	a.openRequests()
 	p = a.requestPanel
 	a.inspectRequest(p, ask)
 	a.openRequestConversation(p, p.detail)
-	if a.requestPanel != nil || a.readingFocus {
+	if a.requestPanel != nil {
 		t.Fatal("same target kept replies hidden")
 	}
 	missing := fixtureRequest("J", "pin", "request")
@@ -201,8 +199,8 @@ func TestRequestsModalKeysAndReadOnlyActions(t *testing.T) {
 	a.answerAsk(ask, "", map[string]string{"branch": "main"}, "")
 	a.stopTurn()
 	a.navigateConversation(-1)
-	if a.requestPanel != p || a.shortcutPanel != nil || a.palette.open || a.readingFocus || len(a.answers) != 0 || !reflect.DeepEqual(before, a.local.All()) {
-		t.Fatalf("modal leaked action panel=%v guide=%v palette=%v focus=%v answers=%v local before=%+v after=%+v", a.requestPanel == p, a.shortcutPanel != nil, a.palette.open, a.readingFocus, len(a.answers), before, a.local.All())
+	if a.requestPanel != p || a.shortcutPanel != nil || a.palette.open || len(a.answers) != 0 || !reflect.DeepEqual(before, a.local.All()) {
+		t.Fatalf("modal leaked action panel=%v guide=%v palette=%v answers=%v local before=%+v after=%+v", a.requestPanel == p, a.shortcutPanel != nil, a.palette.open, len(a.answers), before, a.local.All())
 	}
 	a.inspectRequest(p, ask)
 	tt.Frame()

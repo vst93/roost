@@ -114,6 +114,28 @@ func (a *App) closeTerminal() {
 	a.refresh()
 }
 
+// terminalOverlay keeps the transcript and composer in place while a tool
+// surface is open. The tool is a separate visual layer with its own glass
+// material, scroll area, and outside-click dismissal.
+func (a *App) terminalOverlay(c *ui.Context) {
+	if a.term == nil {
+		return
+	}
+	w, h := c.Size()
+	ui.Overlay(c, func() {
+		back := a.overlayBack(c)
+		back.Children(func() {
+			a.overlaySurface(c, ui.Column(c).Width(min(float32(760), w-32)).Height(min(float32(720), h-32)).Padding(Space8).Radius(RadiusPanel)).
+				Role(ui.RoleDialog).Label(S("terminal.title")).Children(func() {
+				a.terminalView(c)
+			})
+		})
+		if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
+			a.closeTerminal()
+		}
+	})
+}
+
 // terminalView draws the pane, or the reason it could not start.
 func (a *App) terminalView(c *ui.Context) {
 	if a.term == nil {

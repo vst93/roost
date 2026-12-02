@@ -5,7 +5,7 @@ roost's own icon set. Hand-drawn SVG, embedded in the binary, no icon library.
 ## Origin
 
 The interface had no icons: settings was the text `⚙  Settings`, back was `‹`,
-bookmark was `☆`, and the header actions were `⌕ ⟳ + ⋯`. The characters came
+the header actions were `⌕ ⟳ + ⋯`. The characters came
 from three different corners of Unicode, so the row read as a typo rather than
 as controls. The set below replaces them.
 
@@ -40,9 +40,6 @@ and reuses the 16px drawing rather than a second file.
 colour it inherits, decides it — the same file is muted grey in the sidebar and
 white in the composer.
 
-**Solid twins.** `star-outline` and `star-filled` are the same path; only
-`fill` differs. The filled one marks a bookmark that exists.
-
 **Drawn parts.** `sessions` is three rules with a bullet each, not a speech
 bubble: the bubble was `chat`'s shape, so the two tab-bar drawings read alike.
 `nest` is the mark from the application icon (`tools/icongen`):
@@ -63,8 +60,7 @@ Shown at:
 
 ## Naming
 
-Named after the object, not the feature: `gear` not `settings`, `star-outline`
-not `bookmark-toggle`, `nest` not `empty-source`. Two names describe what they
+Named after the object, not the feature: `gear` not `settings`, `nest` not `empty-source`. Two names describe what they
 look like rather than what they mean (`chevron-right`, `arrow-right`), because
 the same drawing is used for more than one meaning — a chevron collapses a
 group and opens a select; an arrow goes forward in history.

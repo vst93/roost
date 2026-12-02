@@ -128,7 +128,7 @@ func (a *App) queueEditView(c *ui.Context, d *queueDetailState) {
 				}
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) {
+		if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
 			a.cancelQueueEdit(d)
 		}
 	})

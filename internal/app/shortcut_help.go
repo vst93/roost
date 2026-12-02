@@ -26,7 +26,6 @@ func shortcutEntries(goos string) []shortcutEntry {
 		{"palette", "navigate", "palette.title", mod + "+K", "help.palette", true},
 		{"drafts", "navigate", "drafts.title", mod + "+Shift+D", "help.drafts", true},
 		{"queues", "navigate", "queues.title", mod + "+Shift+O", "help.queues", true},
-		{"library", "navigate", "bookmarks.all", "", "help.library", true},
 		{"title", "navigate", "localTitle.title", "", "localTitle.hint", true},
 		{"groups", "navigate", "groups.title", mod + "+Shift+G", "help.groups", true},
 		{"requests", "navigate", "requests.title", "", "requests.hint", true},
@@ -35,9 +34,7 @@ func shortcutEntries(goos string) []shortcutEntry {
 		{"forward", "navigate", "nav.forward", forward, "help.trail", true},
 		{"settings", "navigate", "settings.title", mod + "+,", "help.settings", true},
 		{"number", "navigate", "help.number", mod + "+1…9", "help.numberHint", false},
-		{"focus", "reading", "readingFocus.title", mod + "+Shift+L", "readingFocus.help", true},
 		{"find", "reading", "header.search", mod + "+F", "help.find", true},
-		{"bookmarks", "reading", "bookmarks.title", mod + "+Shift+B", "help.bookmarks", true},
 		{"findNext", "reading", "help.findNext", "Enter / Shift+Enter", "help.findNextHint", false},
 		{"result", "reading", "help.result", "↑ / ↓ / Enter", "help.resultHint", false},
 		{"answer", "editing", "help.answer", mod + "+Enter", "help.answerHint", false},
@@ -48,7 +45,7 @@ func shortcutEntries(goos string) []shortcutEntry {
 	}
 }
 func (a *App) shortcutHelpBlocked() bool {
-	return a.requestPanel != nil || a.titlePanel != nil || a.palette.open || a.newChat.open || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.groupManager != nil || a.bookmarkPanel != nil || a.localRecovery
+	return a.requestPanel != nil || a.titlePanel != nil || a.palette.open || a.newChat.open || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.groupManager != nil || a.localRecovery
 }
 func (a *App) openShortcutHelp() {
 	if a.shortcutHelpBlocked() {
@@ -63,8 +60,6 @@ func (a *App) shortcutUnavailable(id string) string {
 		return "help.returnChat"
 	}
 	switch id {
-	case "focus":
-		return a.readingFocusUnavailable()
 	case "find", "title":
 		if !a.hasSel {
 			return "help.selectConversation"
@@ -94,7 +89,7 @@ func (a *App) runShortcutAction(p *shortcutHelp, id string) {
 	}
 	// Re-check known IDs; never dispatch arbitrary names, shell commands or text.
 	switch id {
-	case "requests", "focus", "title", "palette", "drafts", "queues", "library", "groups", "needs", "back", "forward", "settings", "find", "bookmarks":
+	case "requests", "title", "palette", "drafts", "queues", "groups", "needs", "back", "forward", "settings", "find":
 	default:
 		return
 	}
@@ -102,8 +97,6 @@ func (a *App) runShortcutAction(p *shortcutHelp, id string) {
 	switch id {
 	case "requests":
 		a.openRequests()
-	case "focus":
-		a.toggleReadingFocus()
 	case "title":
 		a.openLocalTitle(a.selected)
 	case "palette":
@@ -112,8 +105,6 @@ func (a *App) runShortcutAction(p *shortcutHelp, id string) {
 		a.openDrafts()
 	case "queues":
 		a.openQueues()
-	case "library":
-		a.openBookmarkLibrary()
 	case "groups":
 		k := core.SessionKey{}
 		if a.hasSel {
@@ -130,8 +121,6 @@ func (a *App) runShortcutAction(p *shortcutHelp, id string) {
 		a.openSettings()
 	case "find":
 		a.openFind()
-	case "bookmarks":
-		a.openBookmarks()
 	}
 }
 func filteredShortcuts(goos, query string) []shortcutEntry {
@@ -201,7 +190,7 @@ func (a *App) shortcutHelpView(c *ui.Context) {
 				})
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) {
+		if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
 			a.closeShortcutHelp()
 		}
 	})

@@ -68,10 +68,6 @@ func TestLocalTitleDisplayFilterAndOriginalRuntime(t *testing.T) {
 	if q := a.localQueues("review launch"); len(q) != 1 || q[0].key != k {
 		t.Fatal("queue alias")
 	}
-	a.localBookmarks().Set(store.Bookmark{Key: k, Event: "4", Excerpt: "label"}, true)
-	if got := a.savedBookmarks("review launch"); len(got) != 1 || got[0].Key != k {
-		t.Fatal("bookmark alias filter")
-	}
 	a.openGroupManager(k)
 	if a.groupManager.title != "Review launch" {
 		t.Fatal("group alias")

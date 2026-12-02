@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 )
 
 func (a *App) openFind() {
-	a.bookmarkID = ""
 	if !a.hasSel {
 		return
 	}
@@ -103,62 +103,84 @@ func (a *App) locateHistoryRow(i int) {
 }
 
 func (a *App) searchBar(c *ui.Context) {
-	ui.Row(c).Padding(Space8, Space24).Gap(Space8).AlignItems(ui.Center).Children(func() {
-		in := a.textInput(c.Key("conversation-find-query"), &a.query).Placeholder(S("search.placeholder")).Grow(1).AutoFocus().Label(S("search.label"))
-		if in.Changed() {
-			a.findTarget = nil
-			a.findNotice = ""
-			a.findID = ""
-			a.reindexFind()
-		}
-		in.OnTextKey(func(k ui.TextKey) bool {
-			switch k.Key {
-			case ui.KeyEscape:
+	ui.Column(c).Width(min(float32(720), a.proseWidth(c))).AlignSelf(ui.Center).
+		Padding(Space12).Gap(Space8).Radius(RadiusPanel).
+		Material(glass.Glass{Tint: a.pal.Panel.Alpha(0.78)}).Children(func() {
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+			in := a.textInput(c.Key("conversation-find-query"), &a.query).Placeholder(S("search.placeholder")).Grow(1).AutoFocus().Label(S("search.label"))
+			if in.Changed() {
+				a.findTarget = nil
+				a.findNotice = ""
+				a.findID = ""
+				a.reindexFind()
+			}
+			in.OnTextKey(func(k ui.TextKey) bool {
+				switch k.Key {
+				case ui.KeyEscape:
+					a.closeFind()
+					return true
+				case ui.KeyEnter:
+					if a.query != k.Text() {
+						a.query = k.Text()
+						a.findID = ""
+						a.reindexFind()
+					}
+					direction := 1
+					if k.Mods&ui.Shift != 0 {
+						direction = -1
+					}
+					a.stepFind(direction)
+					return true
+				}
+				return false
+			})
+			n := len(a.findMatches)
+			if strings.TrimSpace(a.query) != "" {
+				label := S("search.none")
+				if n > 0 {
+					label = fmt.Sprintf(S("search.messages"), n)
+				}
+				if a.findIndex >= 0 {
+					label = fmt.Sprintf(S("search.count"), a.findIndex+1, n)
+				}
+				if a.findTarget != nil {
+					label = S("search.locating")
+				}
+				ui.Text(c, label).FontSize(11).TextColor(a.pal.Text3)
+			}
+			if b := iconSquare(c, "arrow-up", S("search.previous"), a.tapSize(28)); b.Disabled(n == 0).Clicked() {
+				a.stepFind(-1)
+			}
+			if b := iconSquare(c, "arrow-down", S("search.next"), a.tapSize(28)); b.Disabled(n == 0).Clicked() {
+				a.stepFind(1)
+			}
+			if b := iconSquare(c, "close", S("action.dismiss"), a.tapSize(28)); b.Clicked() {
 				a.closeFind()
-				return true
-			case ui.KeyEnter:
-				if a.query != k.Text() {
-					a.query = k.Text()
-					a.findID = ""
-					a.reindexFind()
-				}
-				direction := 1
-				if k.Mods&ui.Shift != 0 {
-					direction = -1
-				}
-				a.stepFind(direction)
-				return true
 			}
-			return false
 		})
-		n := len(a.findMatches)
-		if strings.TrimSpace(a.query) != "" {
-			label := S("search.none")
-			if n > 0 {
-				label = fmt.Sprintf(S("search.messages"), n)
-			}
-			if a.findIndex >= 0 {
-				label = fmt.Sprintf(S("search.count"), a.findIndex+1, n)
-			}
-			if a.findTarget != nil {
-				label = S("search.locating")
-			}
-			ui.Text(c, label).FontSize(11).TextColor(a.pal.Text3)
+		a.findOptionsView(c)
+		if a.findNotice != "" {
+			ui.Text(c, S(a.findNotice)).FontSize(11).TextColor(a.pal.Text3)
 		}
-		if b := iconSquare(c, "arrow-up", S("search.previous"), a.tapSize(28)); b.Disabled(n == 0).Clicked() {
-			a.stepFind(-1)
-		}
-		if b := iconSquare(c, "arrow-down", S("search.next"), a.tapSize(28)); b.Disabled(n == 0).Clicked() {
-			a.stepFind(1)
-		}
-		if b := iconSquare(c, "close", S("action.dismiss"), a.tapSize(28)); b.Clicked() {
+	})
+}
+
+func (a *App) searchOverlay(c *ui.Context, bar ui.TitleBar) {
+	_, h := c.Size()
+	ui.Overlay(c, func() {
+		// The search layer owns the space below the header. It is modal for
+		// pointer routing, but has no scrim: the transcript remains visible
+		// underneath while the panel floats above it.
+		back := ui.Box(c).Absolute().Left(0).Right(0).Top(a.headerReserve(bar)).Bottom(0).Modal()
+		back.Children(func() {
+			ui.Column(c).Absolute().Top(Space8).Left(0).Right(0).
+				AlignItems(ui.Center).MaxHeight(min(h-a.headerReserve(bar)-Space16, h*.72)).
+				Children(func() { a.searchBar(c) })
+		})
+		if back.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
 			a.closeFind()
 		}
 	})
-	a.findOptionsView(c)
-	if a.findNotice != "" {
-		ui.Text(c, S(a.findNotice)).FontSize(11).TextColor(a.pal.Text3).Padding(Space4, Space24)
-	}
 }
 
 // A result navigation is consumed once, after the first complete history read.
@@ -170,7 +192,6 @@ type resultFind struct {
 }
 
 func (a *App) beginResultFind(k core.SessionKey, query, event string) {
-	a.bookmarkID = ""
 	a.closeFind()
 	a.searching = true
 	a.query = query

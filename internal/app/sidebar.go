@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 
@@ -161,6 +162,14 @@ func (a *App) sidebarControls(c *ui.Context) {
 		}
 	}
 	ui.Column(c).Padding(0, Space12, Space8, Space12).Gap(Space8).Children(func() {
+		ui.Row(c).Padding(Space4, 0).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, S("sidebar.sessionsTitle")).FontSize(FontLabel).Bold().
+				LetterSpacing(TrackingLabel(FontLabel)).TextColor(a.pal.Text3)
+			ui.Spacer(c)
+			if a.sidebarFiltersActive() {
+				ui.Text(c, fmt.Sprintf("%d", a.sidebarFilterStatus().matched)).FontSize(11).TextColor(a.pal.AccentText)
+			}
+		})
 		// One row: the range (a source, only when there is a choice) and the
 		// filters behind a single panel entry.
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {

@@ -273,29 +273,18 @@ func (a *App) paletteView(c *ui.Context) {
 		a.closePaletteFocus(true)
 		return
 	}
-	_, height := c.Size()
 	ui.Overlay(c, func() {
-		// The backdrop dims what is behind the panel, and a press on it closes
-		// the panel, as every desktop palette does.
-		// The palette is the one dialog that is not a plain sheet: it hangs
-		// from the top, where a command search belongs, and a phone keeps that
-		// because the keyboard's suggestion strip is up there.
-		back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal().
-			Background(ui.RGBA(0, 0, 0, 0.55))
-		if a.phone() {
-			back.Justify(ui.Start).AlignItems(ui.Stretch).Padding(Space8, 0, 0, 0)
-		} else {
-			back.Justify(ui.Center).AlignItems(ui.Start).Padding(min(float32(96), height*.1), 0, 0, 0)
+		back := a.overlayBack(c)
+		back.Children(func() { a.palettePanel(c, back) })
+		if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
+			a.closePaletteFocus(true)
 		}
-		back.Children(func() {
-			a.palettePanel(c, back)
-		})
 	})
 }
 
 func (a *App) palettePanel(c *ui.Context, back ui.Element) {
 	w, h := c.Size()
-	a.overlaySurface(c, ui.Column(c).Width(min(float32(620), w-24)).Height(min(float32(580), h-min(float32(96), h*.1)-12)).Padding(0).Radius(RadiusPanel)).
+	a.overlaySurface(c, ui.Column(c).Width(min(float32(620), w-32)).MaxHeight(min(float32(580), h-32)).Padding(0).Radius(RadiusPanel)).
 		Role(ui.RoleDialog).Label(S("palette.title")).
 		Children(func() {
 			ui.Row(c).Padding(Space12, Space16).Gap(Space12).AlignItems(ui.Center).Children(func() {

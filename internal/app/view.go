@@ -66,7 +66,6 @@ func (a *App) View(c *ui.Context) {
 	a.newChatView(c)
 	a.queueDetailView(c)
 	a.groupManagerView(c)
-	a.bookmarksView(c)
 	a.localTitleView(c)
 	a.requestsView(c)
 	a.localRecoveryView(c)
@@ -442,7 +441,7 @@ func (a *App) conversationPane(c *ui.Context, bar ui.TitleBar) {
 	a.header(c, bar)
 	var inset, listInset float32
 	if a.hasSel {
-		if c.Preferences().ReduceTransparency || a.searching || a.bookmarkID != "" || a.local.Err() != nil || a.termOpen || a.loading || a.loadErr != nil {
+		if c.Preferences().ReduceTransparency || a.local.Err() != nil || a.termOpen || a.loading || a.loadErr != nil {
 			inset = a.headerReserve(bar)
 		} else {
 			listInset = a.headerReserve(bar)
@@ -456,35 +455,37 @@ func (a *App) conversationPane(c *ui.Context, bar ui.TitleBar) {
 		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(listInset).
 			IgnoreInput(true).ZIndex(1).Material(glass.ScrollEdge{Background: a.pal.Panel})
 	}
-}
-
-// chatArea is the transcript and its composer, with the terminal beside them
-// when it is open: the terminal takes a third of the width, because the point
-// of it is to watch both.
-func (a *App) chatArea(c *ui.Context, listInset float32) {
-	if a.termOpen && a.term != nil && wide(c) {
-		ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Stretch).Children(func() {
-			ui.Column(c).Grow(2).FillHeight().Children(func() {
-				a.transcriptView(c, listInset)
-				a.composerView(c)
-			})
-			ui.Box(c).Width(1).Background(a.pal.Hairline).FillHeight()
-			ui.Column(c).Grow(1).FillHeight().Children(func() {
-				a.terminalView(c)
-			})
-		})
-		return
+	if a.searching {
+		a.searchOverlay(c, bar)
 	}
 	if a.termOpen && a.term != nil {
-		// A narrow window shows one of them, and the terminal is the one the
-		// person just asked for.
-		a.terminalView(c)
-		return
+		a.terminalOverlay(c)
 	}
-	a.transcriptView(c, listInset)
-	if a.hasSel {
-		a.composerView(c)
-	}
+}
+
+// chatArea is the information layer. Tools such as the terminal are rendered
+// above it by conversationPane, so opening one never changes the transcript's
+// width, scroll position, or the composer's anchor.
+func (a *App) chatArea(c *ui.Context, listInset float32) {
+	ui.Box(c).Grow(1).FillWidth().FillHeight().Children(func() {
+		transcriptBottom := float32(0)
+		if a.hasSel && !a.following {
+			transcriptBottom = a.composerBottomInset(c)
+		}
+		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(transcriptBottom).Children(func() {
+			a.transcriptView(c, listInset)
+		})
+		if !a.hasSel {
+			return
+		}
+		// The composer floats over the transcript. Its glass is the transition
+		// between reading and writing; it must not create a second hard band in
+		// the information flow.
+		ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(220).
+			IgnoreInput(true).ZIndex(1).Material(glass.ScrollEdge{Background: a.pal.Panel, Bottom: true})
+		ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).AlignItems(ui.Center).
+			Padding(0, 0, Space12, 0).ZIndex(2).Children(func() { a.composerView(c) })
+	})
 }
 
 // sidebar draws the three sections and the footer.
@@ -539,15 +540,14 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 				if b := bareIconSquare(c, "help", S("help.title"), a.actionSize()); b.KeyShortcuts(0, ui.KeyF1).MinHeight(a.actionSize()).Clicked() {
 					a.openShortcutHelp()
 				}
-				if !a.hasSel {
-					a.conversationNavigation(c)
-				}
 				if a.anyAsk() > 0 {
 					ui.Badge(c, fmt.Sprint(a.anyAsk())).Background(a.pal.Blocked).TextColor(a.pal.Bg)
 				}
 			})
-			ui.Row(c).Padding(Space4, Space12, Space8, Space12).Gap(Space4).Children(func() {
-				if b := wordedIconButton(c, "search", S("header.search"), FontBodySm); b.Grow(1).MinHeight(a.actionSize()).Tooltip(S("palette.title")).Clicked() {
+			ui.Row(c).Padding(Space4, Space12, Space8, Space12).Gap(Space8).Children(func() {
+				if b := iconButton(c, "search", S("header.search")); b.Grow(1).MinHeight(a.actionSize()).Padding(0, Space12).Tooltip(S("palette.title")).Children(func() {
+					ui.Text(c, S("sidebar.searchSessions")).FontSize(12).TextColor(a.pal.Text2)
+				}).Clicked() {
 					a.openPalette()
 				}
 				if len(a.client.Creatable()) > 0 {
@@ -578,7 +578,9 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 			// list came back half-written and panicked in the first frame.
 			ui.List(c.Key("session-sidebar"), &a.sidebarList, len(items)).Grow(1).Rows(func(r ui.ListRow) {
 				// One row per section header, then its sessions, so a single
-				// virtual list holds the whole sidebar.
+				// virtual list holds the whole sidebar. Each virtual row owns its
+				// context; using the parent context loses the row's measured height
+				// and leaves its controls with the wrong hit bounds.
 				a.sidebarRow(c, r, items, glass)
 			}).Children(func() {
 				// A list with no rows shows this instead, which is the first
@@ -678,10 +680,7 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, glass
 func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) {
 	s := row.Session
 	sel := a.hasSel && a.selected == s.Key()
-	bg := a.pal.Panel
-	if glass {
-		bg = ui.Transparent
-	}
+	bg := ui.Transparent
 	if r.Hovered() {
 		bg = a.pal.Hover
 	}
@@ -694,9 +693,12 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) 
 	// 44-point token the layout gate measures. A title (17) + caption (14) +
 	// gap (4) is 43, so MinHeight lifts the row to exactly 44.
 	ui.Column(c).Padding(0, Space8).Children(func() {
-		e := ui.Column(c).Padding(0, Space12).Gap(Space4).MinHeight(RowHeight).Radius(RadiusControl).Background(bg).
+		e := ui.Column(c).Padding(0, Space12).Gap(Space4).MinHeight(RowHeight).Radius(RadiusControl).
 			Transition(colourTransition(c)).
 			Focusable().Role(ui.RoleButton).Label(row.Title + " · " + a.sourceName(s.Source) + " · " + string(s.Source) + " / " + s.ID)
+		if bg.A > 0 {
+			e.Background(bg)
+		}
 		e.Children(func() {
 			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 				title := ui.Text(c, row.Title).FontSize(FontBodySm).FixedLineHeight(17).TextColor(a.pal.Text).Grow(1).MaxLines(1)
@@ -798,9 +800,6 @@ func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
 	if a.unreadOf(s.Key()) > 0 && m.Item(S("action.markRead")).Chosen() {
 		a.clearUnread(s.Key())
 		a.refresh()
-	}
-	if m.Item(S("readingFocus.title")).Chosen() {
-		a.toggleReadingFocus()
 	}
 	if m.Item(S("menu.open")).Chosen() {
 		a.open(s.Key())
@@ -983,9 +982,6 @@ func (a *App) sidebarFooter(c *ui.Context) {
 				a.openSettings()
 			}
 			ui.Spacer(c)
-			if bareIconSquare(c, "star-outline", S("bookmarks.all"), a.tapSize(30)).Clicked() {
-				a.openBookmarkLibrary()
-			}
 			if bareIconSquare(c, "queue", S("queues.short"), a.tapSize(30)).Clicked() {
 				a.openQueues()
 			}
@@ -1059,11 +1055,8 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 			}
 			// Prev/next conversation are desktop conveniences: a phone has the tab
 			// bar, and three thumb-sized buttons beside a title did not fit at 390
-			// — the fourth one (More, which holds bookmarks, groups and the
-			// terminal) ran 39 points past the window edge and was unreachable.
-			if !a.phone() {
-				a.conversationNavigation(c)
-			}
+			// — the fourth one (More, which holds groups and the terminal)
+			// ran 39 points past the window edge and was unreachable.
 			if ok {
 				ui.Column(c).Gap(Space4).Shrink(1).MinWidth(0).Children(func() {
 					ui.Text(c, a.sessionTitle(s)).FontSize(15).Bold().TextColor(a.pal.Text).
@@ -1145,25 +1138,8 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 							a.openTerminal()
 						}
 					}
-					if m.Item(S("bookmarks.title")).Chosen() {
-						a.openBookmarks()
-					}
 					if m.Item(S("groups.manageLabel")).Chosen() {
 						a.openGroupManager(s.Key())
-					}
-					// One action, one name: the item is always "Reading
-					// focus" to assistive technology, and only the words
-					// it draws follow the state.
-					reading := m.Item(S("readingFocus.title"))
-					reading.Content(func(ic ui.MenuItemContent) {
-						text := S("readingFocus.title")
-						if a.readingFocus {
-							text = S("readingFocus.exit")
-						}
-						ui.Text(ic.Context, text).TextColor(ic.Text).MaxLines(1)
-					})
-					if reading.Chosen() {
-						a.toggleReadingFocus()
 					}
 				}, ui.PopoverMenuButtonOptions{Item: func(item ui.Element) {
 					// A drawn menu's rows are the theme's: 32 points, a
@@ -1311,7 +1287,7 @@ func (a *App) transcriptView(c *ui.Context, listInset float32) {
 	a.list.FollowAnimation = &ui.Smooth
 	a.md.WrapCode = !wide(c)
 
-	ui.Column(c).Grow(1).FillHeight().Children(func() {
+	ui.Column(c).Grow(1).FillWidth().FillHeight().Children(func() {
 		// The find bar closed since the last frame (Escape, or the window's own
 		// close): hand the keyboard back to the body instead of leaving it
 		// nowhere. Whoever closed it, this is the frame after.
@@ -1327,19 +1303,6 @@ func (a *App) transcriptView(c *ui.Context, listInset float32) {
 		}
 		if a.searching {
 			a.findWasOpen = true
-			a.searchBar(c)
-		}
-		if a.bookmarkID != "" {
-			ui.Row(c).Padding(Space8, Space24).Gap(Space8).Children(func() {
-				label := fmt.Sprintf(S("bookmarks.located"), a.bookmarkID)
-				if bookmarkIndex(a.transcript, a.bookmarkID) < 0 {
-					label = S("bookmarks.missing")
-				}
-				ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).Grow(1)
-				if b := iconSquare(c, "close", S("bookmarks.dismiss"), a.tapSize(28)); b.Clicked() {
-					a.bookmarkID = ""
-				}
-			})
 		}
 		if a.loading && len(evs) == 0 && !hasPreview {
 			a.statePane(c, stateSpec{
@@ -1406,9 +1369,6 @@ func (a *App) transcriptView(c *ui.Context, listInset float32) {
 							}
 							ui.Text(c, label).FontSize(11).TextColor(a.pal.Working).Padding(Space4, 0)
 						}
-						if a.bookmarkID != "" && evs[i].ID == a.bookmarkID {
-							ui.Text(c, S("bookmarks.marker")).FontSize(11).TextColor(a.pal.Working).Padding(Space4, 0)
-						}
 						a.eventRow(c, evs[i], prevEvent(evs, i))
 					})
 				} else {
@@ -1427,28 +1387,8 @@ func (a *App) transcriptView(c *ui.Context, listInset float32) {
 				a.bodyFocused = true
 			}
 		}
-		// Following the end is a mode, and the person can leave it by scrolling
-		// up. Saying so, with a way back, is what keeps a new reply from being
-		// missed without taking the reading position away.
-		//
-		// Its own row under the list, not a floating chip over it: anything
-		// drawn on top of a scroll viewport covers whatever happens to be at
-		// the bottom edge, which in this transcript is usually the middle of a
-		// code block. A row costs 30 points of viewport and hides nothing.
-		if !a.list.AtEnd() {
-			ui.Row(c).Justify(ui.Center).Padding(0, 0, Space8, 0).Children(func() {
-				e := a.pal.Elevation(ui.Row(c).Padding(Space8, Space16).Radius(RadiusPill).
-					Background(a.pal.Elevated).Children(func() {
-					ui.Text(c, S("chat.latest")).FontSize(12).TextColor(a.pal.Text2)
-				}))
-				if e.Clicked() {
-					a.following = true
-					a.list.FollowEnd = true
-					a.list.ScrollToEnd()
-					a.refresh()
-				}
-			})
-		}
+		// The latest control lives above the composer now, so it can float with
+		// the writing surface without covering a code block in the transcript.
 		a.toastLayer(c)
 	})
 }
@@ -1489,6 +1429,32 @@ const readingWidth = 720
 // window is narrower than the reading column.
 const transcriptPad = Space16
 
+// composerBottomInset reserves the lower part of the transcript for the
+// floating writing surface. The list still owns scrolling and layout; this
+// inset only keeps the latest control and the last visible text from occupying
+// the same pixels as the glass composer.
+func (a *App) composerBottomInset(c *ui.Context) float32 {
+	if !a.hasSel {
+		return 0
+	}
+	_, h := c.Size()
+	reserve := maxf(120, h*.16)
+	lines := float32(strings.Count(a.composer, "\n") + 1)
+	editor := min(composerEditorMaxHeight(h), maxf(44, lines*21+16))
+	reserve = maxf(reserve, editor+80)
+	if !a.following {
+		// The jump control sits at the top of the composer layer. Give the
+		// transcript a little more room below it so the chip remains a control
+		// between layers rather than covering the last paragraph.
+		reserve = maxf(reserve, min(float32(320), h*.40))
+	}
+	st := a.local.Get(a.selected)
+	if len(st.Queue) > 0 || len(a.asksOf(a.selected)) > 0 {
+		reserve += min(float32(240), h*.24) + Space16
+	}
+	return min(reserve, h*.82)
+}
+
 // proseWidth is the reading column's actual width in this frame: the column,
 // unless the window is narrower than that, in which case the window minus its
 // gutters. A fixed 720 overflowed a 640-point window and cut every line off at
@@ -1497,9 +1463,6 @@ func (a *App) proseWidth(c *ui.Context) float32 {
 	w, _ := c.Size()
 	if wide(c) {
 		w -= a.sidebarWidth + 1
-		if a.termOpen && a.term != nil {
-			w = (w - 1) * 2 / 3
-		}
 	}
 	return max(0, min(readingWidth, w-2*transcriptPad))
 }
@@ -1567,12 +1530,9 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 						LineHeight(1.5).Selectable()
 				})
 			})
-			if !grouped || bookmarkable(a.sourceOf(a.selected.Source).Kind, e) {
-				ui.Row(c).Justify(ui.End).Gap(Space8).AlignItems(ui.Center).Children(func() {
-					if !grouped {
-						a.eventTime(c, e)
-					}
-					a.bookmarkAction(c, e)
+			if !grouped {
+				ui.Row(c).Justify(ui.End).Gap(Space8).AlignItems(ui.Center).PassThrough().Children(func() {
+					a.eventTime(c, e)
 				})
 			}
 		})
@@ -1580,13 +1540,10 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 	}
 	ui.Column(c).Width(w).Padding(gap, 0, 0, 0).Gap(Space8).Children(func() {
 		// The clock opens a run, so it is drawn before what it times.
-		if !grouped || bookmarkable(a.sourceOf(a.selected.Source).Kind, e) {
-			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-				if !grouped {
-					a.eventTime(c, e)
-				}
+		if !grouped && e.Kind != core.EventTool {
+			ui.Row(c).Gap(Space8).AlignItems(ui.Center).PassThrough().Children(func() {
+				a.eventTime(c, e)
 				ui.Spacer(c)
-				a.bookmarkAction(c, e)
 			})
 		}
 		switch e.Kind {
@@ -1639,22 +1596,16 @@ func (a *App) eventTokens(c *ui.Context, e core.Event) {
 // foldedRow is a tool call or a reasoning block: one monospace line, opened by
 // a click into its body.
 func (a *App) foldedRow(c *ui.Context, e core.Event) {
+	w := a.proseWidth(c)
 	open := a.folded[e.ID]
 	label := view.EventHeading(e)
 	if e.Kind == core.EventThinking {
 		label = S("event.thinking")
 	}
-	starred := bookmarkable(a.sourceOf(a.selected.Source).Kind, e) && bookmarkIndex(a.transcript, e.ID) >= 0
-	// The line and its star are siblings, not nested: a star inside the
-	// disclosure row would both disappear from the accessibility tree (the row
-	// carries the button role) and toggle the row while being clicked.
-	ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
-		row := ui.Row(c).Padding(Space8, Space12).Radius(RadiusControl).Gap(Space8).AlignItems(ui.Center).Grow(1).
+	ui.Row(c).Width(w).Gap(Space4).AlignItems(ui.Center).PassThrough().Children(func() {
+		row := ui.Row(c).Width(maxf(0, w-30)).Padding(Space8, Space12).Radius(RadiusControl).Gap(Space8).AlignItems(ui.Center).
 			MinHeight(a.tapMin()).
-			Focusable().Role(ui.RoleButton).Label(label).Transition(colourTransition(c))
-		if row.Hovered() {
-			row.Background(a.pal.Hover)
-		}
+			Focusable().Role(ui.RoleButton).Label(label)
 		row.Children(func() {
 			// The arrow is the affordance, so it is the one thing that answers the
 			// pointer; a row of grey glyphs with no change under the cursor reads as
@@ -1670,12 +1621,6 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 			a.folded[e.ID] = !open
 			a.list.HoldPlace()
 			a.refresh()
-		}
-		// A tool row is a stored row with its own number, so it carries the same
-		// star a message does — beside the one line, never on a header of its own
-		// that would break the folded shape.
-		if starred {
-			a.bookmarkButton(c, a.selected, e.ID, 22, 18)
 		}
 	})
 	if open {

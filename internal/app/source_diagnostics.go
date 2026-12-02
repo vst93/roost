@@ -65,7 +65,6 @@ func (a *App) openSourceSettings(id core.SourceID) {
 	a.closeQueues()
 	a.drafts = nil
 	a.groupManager = nil
-	a.bookmarkPanel = nil
 	a.queueDetail = nil
 	a.screen = ScreenSettings
 	a.editSource(a.sourceOf(id))

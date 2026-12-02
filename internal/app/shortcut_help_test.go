@@ -43,13 +43,7 @@ func TestShortcutHelpCatalogPlatformsAndTranslations(t *testing.T) {
 			if len(got) != 1 || got[0].id != "drafts" {
 				t.Fatal("key filter", got)
 			}
-			libraryFound := false
-			for _, e := range filteredShortcuts(goos, S("bookmarks.all")) {
-				if e.id == "library" {
-					libraryFound = true
-				}
-			}
-			if !libraryFound || len(filteredShortcuts(goos, "no-such-command")) != 0 {
+			if len(filteredShortcuts(goos, "no-such-command")) != 0 {
 				t.Fatal("label filter")
 			}
 		}
@@ -111,7 +105,7 @@ func TestShortcutHelpAvailabilityActionsAndGuards(t *testing.T) {
 	if a.shortcutUnavailable("back") != "help.targetMissing" {
 		t.Fatal("missing historical target not explained")
 	}
-	for _, set := range []func(){func() { a.palette.open = true }, func() { a.newChat.open = true }, func() { a.confirm.open = true }, func() { a.localRecovery = true }, func() { a.bookmarkPanel = &bookmarkPanel{} }, func() { a.drafts = &draftPanel{} }, func() { a.queues = &queueOverview{} }, func() { a.groupManager = &groupManagerState{} }, func() { a.queueDetail = &queueDetailState{} }} {
+	for _, set := range []func(){func() { a.palette.open = true }, func() { a.newChat.open = true }, func() { a.confirm.open = true }, func() { a.localRecovery = true }, func() { a.drafts = &draftPanel{} }, func() { a.queues = &queueOverview{} }, func() { a.groupManager = &groupManagerState{} }, func() { a.queueDetail = &queueDetailState{} }} {
 		set()
 		a.openShortcutHelp()
 		if a.shortcutPanel != nil {
@@ -121,7 +115,6 @@ func TestShortcutHelpAvailabilityActionsAndGuards(t *testing.T) {
 		a.newChat.open = false
 		a.confirm.open = false
 		a.localRecovery = false
-		a.bookmarkPanel = nil
 		a.drafts = nil
 		a.queues = nil
 		a.groupManager = nil
@@ -140,12 +133,6 @@ func TestShortcutHelpAvailabilityActionsAndGuards(t *testing.T) {
 		t.Fatal("queue destination")
 	}
 	a.closeQueues()
-	a.openShortcutHelp()
-	a.runShortcutAction(a.shortcutPanel, "library")
-	if a.bookmarkPanel == nil || !a.bookmarkPanel.all {
-		t.Fatal("global library destination")
-	}
-	a.closeBookmarks()
 	a.openShortcutHelp()
 	a.runShortcutAction(a.shortcutPanel, "palette")
 	if !a.palette.open || a.shortcutPanel != nil {

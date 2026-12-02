@@ -104,14 +104,6 @@ Use isolated settings/local/groups files. To simulate a save failure, replace
 only a private fixture's groups.json with a directory and restore the fixture
 file afterward; never do this to the user's app data.
 
-Reading bookmarks: `search-state.json` accepts an optional `messages` array for
-controlled Hermes history snapshots (omit to retain the default 18 rows; `[]`
-returns empty history). Use this to remove a real ID while leaving identical
-text under another ID; bookmark navigation must refuse that substitute.
-`docs/evidence/reading-bookmarks/` records isolated ID/source separation,
-missing/slow/failed history, explicit retry, persistence and save failures.
-Focused checks: `go test ./internal/store ./internal/app -run '^TestBookmark'`.
-
 Local-state recovery: `docs/evidence/local-state-recovery/` covers malformed and
 unreadable isolated `local.json`, conflict protection, failed pause persistence,
 explicit repair/retry, and paused restart. Only alter private fixture files:
@@ -152,13 +144,6 @@ and `go test -race ./internal/client -run '^TestSearchProgress|^TestClosedClient
 Do not interpret the four per-client slots as service-side cancellation: adapters
 which ignore context keep their slots until they return. Only fixture GET and
 WS-ticket setup requests were recorded, with drafts/uncertain queues unchanged.
-
-Bookmark library: `docs/evidence/bookmark-library/` records a 22-reference inventory
-including unavailable sources, source-isolated review/open/explicit Go, draft-save
-and remove failures, delayed/missing history, last-item keyboard navigation, restart
-and unreadable/no-source states. Use private `bookmarks.json` only. Focused checks:
-`go test ./internal/store ./internal/app -run '^TestBookmark'`; targeted race checks
-cover the store and `^TestBookmarkLibrary` (not the full legacy app suite).
 
 Shortcut guide: `docs/evidence/shortcut-guide/` records native F1, local filtering,
 Tab/Enter navigation, focus-specific editing references, modal guards, settings-form

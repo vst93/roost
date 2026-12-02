@@ -42,13 +42,10 @@ type App struct {
 	local               *store.Local
 	organization        *store.Groups
 	groupManager        *groupManagerState
-	bookmarks           *store.Bookmarks
 	requestReveal       *core.Ask
 	requestPanel        *requestPanel
 	titlePanel          *localTitlePanel
 	shortcutPanel       *shortcutHelp
-	bookmarkPanel       *bookmarkPanel
-	bookmarkID          string
 	localRecovery       bool
 	localRecoveryNotice string
 	drafts              *draftPanel
@@ -77,10 +74,8 @@ type App struct {
 	autoSelect     bool
 
 	// composer is the text being typed.
-	composer         string
-	composerExpanded bool
-	composerFocus    bool
-	readingFocus     bool
+	composer      string
+	composerFocus bool
 
 	// platform overrides runtime.GOOS for the layout's phone decisions, so a
 	// test can exercise the phone layout. Empty on a real run.
@@ -336,7 +331,6 @@ func (a *App) showSessionList() {
 	}
 	a.saveReading()
 	a.hasSel = false
-	a.readingFocus = false
 	a.refresh()
 }
 
@@ -352,7 +346,6 @@ func (a *App) open(k core.SessionKey) {
 	a.closeQueues()
 	a.drafts = nil
 	a.groupManager = nil
-	a.bookmarkPanel = nil
 	if a.hasSel && a.selected == k {
 		return
 	}
@@ -369,9 +362,7 @@ func (a *App) open(k core.SessionKey) {
 		a.navigation.record(a.selected)
 	}
 	a.navigation.record(k)
-	a.readingFocus = false
 	a.selected = k
-	a.bookmarkID = ""
 	a.hasSel = true
 	a.autoSelect = false
 	// Opening a session is reading it.
@@ -709,7 +700,7 @@ func (a *App) connected(k core.SessionKey) bool {
 // There is no separate failed-send retry path that can overwrite a draft.
 func (a *App) send() {
 	text := a.composer
-	if a.requestPanel != nil || a.readingFocus || strings.TrimSpace(text) == "" || !a.hasSel || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.groupManager != nil || a.bookmarkPanel != nil || a.localRecovery || a.drafts != nil || a.queues != nil ||
+	if a.requestPanel != nil || strings.TrimSpace(text) == "" || !a.hasSel || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.groupManager != nil || a.localRecovery || a.drafts != nil || a.queues != nil ||
 		a.palette.open || a.newChat.open || a.confirm.open || a.screen != ScreenChat {
 		return
 	}
@@ -748,7 +739,7 @@ func (a *App) send() {
 // cleared on the result — success or failure — so a failed stop can be retried
 // but a pending one cannot be doubled.
 func (a *App) stopTurn() {
-	if a.requestPanel != nil || a.readingFocus {
+	if a.requestPanel != nil {
 		return
 	}
 	k, cl := a.selected, a.client
@@ -869,7 +860,7 @@ func (a *App) saveReading() {
 	// At the end means "the last event is in view". A transcript short enough
 	// to fit has nothing to follow, and calling that "not following" would show
 	// the jump-to-latest entry over a conversation that has nowhere to jump.
-	atEnd := a.list.AtEnd()
+	atEnd := a.following && a.list.AtEnd()
 	k := a.selected
 	a.local.Update(k, func(s *store.SessionLocal) {
 		s.ScrollID = id

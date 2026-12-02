@@ -69,13 +69,13 @@ func TestRequestJumpSnapshotChangesAndContextGuards(t *testing.T) {
 	if !d.stale || a.requestReveal != nil {
 		t.Fatal("changed then returned snapshot rearmed")
 	}
-	for _, block := range []func(){func() { a.readingFocus = true }, func() { a.termOpen = true }, func() { a.hasSel = false }, func() { a.screen = ScreenSettings }, func() { a.requestPanel = &requestPanel{} }, func() { a.palette.open = true }} {
+	for _, block := range []func(){func() { a.termOpen = true }, func() { a.hasSel = false }, func() { a.screen = ScreenSettings }, func() { a.requestPanel = &requestPanel{} }, func() { a.palette.open = true }} {
 		block()
 		a.jumpToRequest(a.client, &requestSnapshot{ask: ask})
 		if a.requestReveal != nil {
 			t.Fatal("context escaped")
 		}
-		a.readingFocus, a.termOpen, a.hasSel = false, false, true
+		a.termOpen, a.hasSel = false, true
 		a.screen, a.requestPanel, a.palette.open = ScreenChat, nil, false
 	}
 	a.jumpToRequest(nil, &requestSnapshot{ask: ask})

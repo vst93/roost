@@ -208,14 +208,12 @@ func TestDialogsOpenUnderReduceMotion(t *testing.T) {
 			open := map[string]func(){
 				"shortcut guide": a.openShortcutHelp,
 				"palette":        a.openPalette,
-				"bookmarks":      a.openBookmarks,
 				"new chat":       a.openNewChat,
 				"requests":       a.openRequests,
 				"queues":         a.openQueues,
 				"drafts":         a.openDrafts,
 				"groups":         func() { a.openGroupManager(a.selected) },
 				"local title":    func() { a.openLocalTitle(a.selected) },
-				"reading focus":  a.toggleReadingFocus,
 			}
 			for name, fn := range open {
 				// Each dialog in its own window: one of them may legitimately

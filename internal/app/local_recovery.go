@@ -21,7 +21,6 @@ func (a *App) localStorageBanner(c *ui.Context) {
 	})
 }
 func (a *App) openLocalRecovery() {
-	a.readingFocus = false
 	a.requestReveal = nil
 	a.requestPanel = nil
 	a.titlePanel = nil
@@ -31,7 +30,6 @@ func (a *App) openLocalRecovery() {
 	a.closePalette()
 	a.closeNewChat()
 	a.groupManager = nil
-	a.bookmarkPanel = nil
 	a.queueDetail = nil
 	a.localRecovery = true
 	a.localRecoveryNotice = ""
@@ -105,7 +103,7 @@ func (a *App) localRecoveryView(c *ui.Context) {
 				})
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) {
+		if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
 			a.localRecovery = false
 		}
 	})

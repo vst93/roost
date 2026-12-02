@@ -33,7 +33,7 @@ func requestJumpItems(asks []core.Ask) []*requestSnapshot {
 }
 
 func (a *App) jumpToRequest(cl *client.Client, d *requestSnapshot) {
-	if cl != a.client || d == nil || a.navigationBlocked() || a.readingFocus || a.termOpen ||
+	if cl != a.client || d == nil || a.navigationBlocked() || a.termOpen ||
 		!a.hasSel || a.selected != requestSession(d.ask) || !a.currentRequest(d) {
 		return
 	}
@@ -53,7 +53,7 @@ func (a *App) requestJumpView(c *ui.Context, asks []core.Ask) {
 		Client *client.Client
 	}{"request-jump", a.selected, cl}))
 	state := ui.Local(row, "menu", func() requestJumpMenu { return requestJumpMenu{} })
-	blocked := a.navigationBlocked() || a.readingFocus || a.termOpen || !a.hasSel
+	blocked := a.navigationBlocked() || a.termOpen || !a.hasSel
 	if blocked {
 		state.open, state.items = false, nil
 	}

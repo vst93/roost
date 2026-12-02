@@ -88,7 +88,6 @@ func (a *App) openDrafts() {
 	a.closePalette()
 	a.closeNewChat()
 	a.groupManager = nil
-	a.bookmarkPanel = nil
 	a.queueDetail = nil
 	a.drafts = &draftPanel{}
 	a.refresh()
@@ -254,7 +253,7 @@ func (a *App) draftsView(c *ui.Context) {
 				})
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) {
+		if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
 			if d.detail != nil {
 				d.detail = nil
 			} else {

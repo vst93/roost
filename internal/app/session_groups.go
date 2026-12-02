@@ -36,7 +36,6 @@ func (a *App) openGroupManager(k core.SessionKey) {
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
-	a.bookmarkPanel = nil
 	a.closePalette()
 	a.queueDetail = nil
 	d := &groupManagerState{target: k}
@@ -147,7 +146,7 @@ func (a *App) groupManagerView(c *ui.Context) {
 				})
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) {
+		if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
 			a.closeGroupManager()
 		}
 	})

@@ -16,7 +16,7 @@ func clarifySubmit(key ui.Key, mods ui.Modifiers) bool {
 // request's inputs. Existing snapshot/selection/modal guards remain authoritative.
 func (a *App) submitClarify(ask core.Ask, form *answerForm, field, text string) {
 	if form == nil || a.answerForms[ask.Key()] != form || form.stale ||
-		a.navigationBlocked() || a.readingFocus || !a.hasSel || a.selected != requestSession(ask) || !a.client.AskMatches(ask) {
+		a.navigationBlocked() || !a.hasSel || a.selected != requestSession(ask) || !a.client.AskMatches(ask) {
 		return
 	}
 	if st := a.answers[ask.Key()]; st != nil && st.busy {

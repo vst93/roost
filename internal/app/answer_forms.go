@@ -54,7 +54,7 @@ func (a *App) observeAnswerForms(n core.Notice) {
 
 func (a *App) renewAnswerForm(f *answerForm, live core.Ask) {
 	if f == nil || a.answerForms[live.Key()] != f || !f.stale || !f.confirm ||
-		a.navigationBlocked() || a.readingFocus || !a.hasSel || a.selected != requestSession(live) || !a.client.AskMatches(live) {
+		a.navigationBlocked() || !a.hasSel || a.selected != requestSession(live) || !a.client.AskMatches(live) {
 		return
 	}
 	if st := a.answers[live.Key()]; st != nil && st.busy {

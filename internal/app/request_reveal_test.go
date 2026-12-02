@@ -34,12 +34,11 @@ func TestRequestRevealExactSnapshotAndFrameLifetime(t *testing.T) {
 	if a.shouldRevealRequest(other) {
 		t.Fatal("changed request revealed")
 	}
-	for _, block := range []func(){func() { a.readingFocus = true }, func() { a.termOpen = true }, func() { a.hasSel = false }, func() { a.screen = ScreenSettings }, func() { a.requestPanel = &requestPanel{} }, func() { a.palette.open = true }} {
+	for _, block := range []func(){func() { a.termOpen = true }, func() { a.hasSel = false }, func() { a.screen = ScreenSettings }, func() { a.requestPanel = &requestPanel{} }, func() { a.palette.open = true }} {
 		block()
 		if a.shouldRevealRequest(ask) {
 			t.Fatal("hidden context revealed")
 		}
-		a.readingFocus = false
 		a.termOpen = false
 		a.hasSel = true
 		a.screen = ScreenChat

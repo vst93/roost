@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 )
 
@@ -41,7 +40,7 @@ func (n *conversationTrail) target(delta int) (core.SessionKey, int, bool) {
 	return n.keys[at], at, true
 }
 func (a *App) navigationBlocked() bool {
-	return a.requestPanel != nil || a.titlePanel != nil || a.shortcutPanel != nil || a.screen != ScreenChat || a.palette.open || a.newChat.open || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.groupManager != nil || a.bookmarkPanel != nil || a.localRecovery
+	return a.requestPanel != nil || a.titlePanel != nil || a.shortcutPanel != nil || a.screen != ScreenChat || a.palette.open || a.newChat.open || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.groupManager != nil || a.localRecovery
 }
 func (a *App) navigateConversation(delta int) {
 	if a.navigationBlocked() {
@@ -70,18 +69,4 @@ func (a *App) navigateConversation(delta int) {
 	}
 	a.termOpen = false
 	a.refresh()
-}
-func (a *App) conversationNavigation(c *ui.Context) {
-	ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
-		for _, delta := range []int{-1, 1} {
-			name, label := "arrow-left", S("nav.back")
-			if delta > 0 {
-				name, label = "arrow-right", S("nav.forward")
-			}
-			_, _, ok := a.navigation.target(delta)
-			if b := bareIconSquare(c, name, label, a.tapSize(28)); b.Disabled(!ok || a.navigationBlocked()).Clicked() {
-				a.navigateConversation(delta)
-			}
-		}
-	})
 }

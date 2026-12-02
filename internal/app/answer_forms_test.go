@@ -156,14 +156,11 @@ func TestAnswerFormsSecretsCrossSessionAndModalIsolation(t *testing.T) {
 		t.Fatal("wrong selected target renewed")
 	}
 	a.selected = requestSession(newer)
-	a.readingFocus = true
-	a.renewAnswerForm(f, newer)
-	a.readingFocus = false
 	a.requestPanel = &requestPanel{}
 	a.renewAnswerForm(f, newer)
 	a.requestPanel = nil
 	if a.answerForms[ask.Key()] != f {
-		t.Fatal("hidden/modal renewed")
+		t.Fatal("modal renewed")
 	}
 	a.renewAnswerForm(f, newer)
 	if *a.askField(field) != "" || *a.askField(jfield) != "OTHER INPUT" {

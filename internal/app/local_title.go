@@ -105,7 +105,7 @@ func (a *App) localTitleView(c *ui.Context) {
 				})
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) {
+		if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
 			a.closeLocalTitle()
 		}
 	})

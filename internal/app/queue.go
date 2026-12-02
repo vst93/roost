@@ -489,25 +489,11 @@ func (a *App) queueStrip(c *ui.Context) {
 		if a.queueExpanded {
 			count = len(q)
 		}
-		ui.Scroll(c).MaxHeight(180).Gap(Space8).Children(func() {
-			for i := 0; i < count; i++ {
-				i, text := i, q[i]
-				ui.Row(c).Gap(Space8).AlignItems(ui.Start).Children(func() {
-					ui.Text(c, fmt.Sprint(i+1)).FontSize(11).TextColor(a.pal.Text3)
-					ui.Text(c, text).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(3).Selectable()
-					if a.button(c, S("queue.view")).FontSize(11).
-						Label(fmt.Sprintf(S("queue.viewItem"), i+1)).Clicked() {
-						a.queueDetail = &queueDetailState{key: k, index: i, text: text, queue: q, stale: a.draining[k]}
-					}
-					if a.button(c, S("queue.take")).Label(fmt.Sprintf(S("queue.takeItem"), i+1)).FontSize(11).Disabled(draftBusy || a.draining[k] || (st.QueueSending && i == 0)).Clicked() {
-						a.takeQueued(k, i, text)
-					}
-				})
-			}
-		})
 		if draftBusy {
 			ui.Text(c, S("queue.keepDraft")).FontSize(11).TextColor(a.pal.Text3)
 		}
+		// Keep the state action outside the item scroller. The item list may be
+		// clipped, but retry/resume/cancel must remain visible and reachable.
 		if !a.draining[k] {
 			switch {
 			case a.queueConfirm.open(k, q[0]) && a.queueConfirm.kind == confirmRetry:
@@ -550,6 +536,22 @@ func (a *App) queueStrip(c *ui.Context) {
 				}
 			}
 		}
+		ui.Scroll(c).MaxHeight(180).Gap(Space8).Children(func() {
+			for i := 0; i < count; i++ {
+				i, text := i, q[i]
+				ui.Row(c).Gap(Space8).AlignItems(ui.Start).Children(func() {
+					ui.Text(c, fmt.Sprint(i+1)).FontSize(11).TextColor(a.pal.Text3)
+					ui.Text(c, text).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(3).Selectable()
+					if a.button(c, S("queue.view")).FontSize(11).
+						Label(fmt.Sprintf(S("queue.viewItem"), i+1)).Clicked() {
+						a.queueDetail = &queueDetailState{key: k, index: i, text: text, queue: q, stale: a.draining[k]}
+					}
+					if a.button(c, S("queue.take")).Label(fmt.Sprintf(S("queue.takeItem"), i+1)).FontSize(11).Disabled(draftBusy || a.draining[k] || (st.QueueSending && i == 0)).Clicked() {
+						a.takeQueued(k, i, text)
+					}
+				})
+			}
+		})
 	})
 }
 

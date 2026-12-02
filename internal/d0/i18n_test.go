@@ -259,7 +259,7 @@ func messageKeys(t *testing.T) []string {
 	for _, m := range key.FindAllStringSubmatch(text[start:end], -1) {
 		out = append(out, m[1])
 	}
-	if len(out) < 600 {
+	if len(out) < 540 {
 		t.Fatalf("d0: found %d keys; the table reader is broken, not the table", len(out))
 	}
 	return out

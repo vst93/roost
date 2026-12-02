@@ -63,7 +63,6 @@ func (a *App) openQueues() {
 	a.closePalette()
 	a.closeNewChat()
 	a.groupManager = nil
-	a.bookmarkPanel = nil
 	a.drafts = nil
 	a.queueDetail = nil
 	a.queues = &queueOverview{}
@@ -220,7 +219,7 @@ func (a *App) queuesView(c *ui.Context) {
 				})
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) {
+		if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
 			a.closeQueues()
 		}
 	})

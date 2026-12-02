@@ -30,10 +30,9 @@ func TestComposerSubmitChords(t *testing.T) {
 		}
 	}
 	for _, h := range []float32{460, 820, 1200} {
-		lo, hi, limit := composerHeight(h, false)
-		elo, ehi, elim := composerHeight(h, true)
-		if lo != 1 || hi != 4 || elo < 2 || ehi <= hi || limit >= elim || elim > h*.35 {
-			t.Fatal("unbounded editor height", h)
+		maxHeight := composerEditorMaxHeight(h)
+		if maxHeight < 44 || maxHeight > h*.60 {
+			t.Fatalf("editor max height %g is outside the 60%% viewport contract for %g", maxHeight, h)
 		}
 	}
 }

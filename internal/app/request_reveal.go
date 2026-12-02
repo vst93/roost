@@ -10,7 +10,7 @@ import (
 // navigation intent, not a pending history-read callback or an answer focus.
 func (a *App) shouldRevealRequest(ask core.Ask) bool {
 	return a.requestReveal != nil && a.hasSel && a.selected == requestSession(ask) &&
-		!a.readingFocus && !a.termOpen && !a.navigationBlocked() &&
+		!a.termOpen && !a.navigationBlocked() &&
 		reflect.DeepEqual(*a.requestReveal, ask)
 }
 
