@@ -250,10 +250,15 @@ func TrackingLabel(size float32) float32 { return 0.02 * size }
 // platform's serif where Georgia is not installed.
 const SerifDisplay = "Georgia, 'New York', 'Times New Roman', serif"
 
-// The motion, in durations. The reference allows colour to change and nothing
-// else: "200 ms, ease-out, colour only" — a slide or a scale in a desktop app
-// reads as a web page imitating one. Displacement is reserved for the phone's
-// navigation gesture, where the platform's own idiom expects it.
+// The motion, in durations.
+//
+// Two speeds, one rule each. State changes — hover, selection, focus, a panel's
+// colours — move nothing but colour, at MotionDuration. A surface that appears
+// or leaves — a dialog, the palette — fades and scales a hair, at
+// MotionOverlay, because a panel that only fades reads as a photograph of a
+// panel being developed; two percent of scale is what tells the eye it is a
+// thing being laid down. Nothing in the transcript, the lists or the toolbar
+// moves: text that slides is a web page imitating a desktop app.
 const (
 	// OverlayBlur is the blur behind a dialog, in DIPs. Criterion 1 names 40,
 	// and the glass plugin's Blur takes the radius as a number the way CSS's
@@ -262,11 +267,25 @@ const (
 	OverlayBlur float32 = 40
 
 	// MotionDuration is every colour and opacity change: hover, selection,
-	// focus, a panel appearing.
-	MotionDuration = 200 * time.Millisecond
-	// MotionQuick is the disclosure that opens under a tool row, which is a
-	// small area and would feel lagging at the full duration.
-	MotionQuick = 140 * time.Millisecond
+	// focus.
+	//
+	// It was 200 ms, which is the right speed for a large surface settling and
+	// the wrong one for a row answering the pointer: at 200 the row is still
+	// arriving after the cursor has moved on, and a list of them reads as
+	// sluggish rather than calm. 120 is the point where the change is visible
+	// as a change and not as a delay.
+	MotionDuration = 120 * time.Millisecond
+	// MotionQuick is the disclosure that opens under a tool row: a small area,
+	// and the shortest of the three, because it opens under the pointer that
+	// just clicked it.
+	MotionQuick = 100 * time.Millisecond
+	// MotionOverlay is a floating surface appearing or leaving: it fades and
+	// scales from OverlayScale, and nothing else about it moves.
+	MotionOverlay = 180 * time.Millisecond
+	// OverlayScale is how much smaller a surface is as it starts to appear.
+	// Two percent: enough that the eye reads it as coming forward, far enough
+	// from a bounce that it still reads as a window's dialog.
+	OverlayScale float32 = 0.02
 )
 
 // SansUI is the body and control family. An empty string is the toolkit's

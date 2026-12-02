@@ -106,12 +106,28 @@ func (a *App) floatGlass() bool { return true }
 // The panel must already carry its Radius: glass is shaped by the element's
 // radius, exactly as a background is, so the caller keeps its own corners.
 func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
-	// Every dialog passes through here, so the fade-in lives here too rather
-	// than at twelve call sites that would drift apart.
-	panel = panel.Transition(overlayTransition(c))
 	if w, _ := c.Size(); w > 0 {
 		panel = a.sheetPanel(panel, w)
 	}
+	// Every dialog passes through here, so the arrival lives here too rather
+	// than at twelve call sites that would drift apart.
+	//
+	// It is a pose, not a Transition's Enter, and that is not a preference. An
+	// Enter only fires when an element appears inside a parent that the frame
+	// before showed; a dialog is built from nothing — its overlay, its backdrop
+	// and its panel all appear in one frame — so the Enter never ran and every
+	// dialog in this window popped into place with no transition at all. The
+	// pose is the documented way to come in from somewhere: pose it away in one
+	// build, ask for the next frame, and pose it at its place in that one.
+	entered := ui.Local(panel, "entered", func() bool { return false })
+	pose := ui.Pose{}
+	if !*entered {
+		pose, *entered = ui.Pose{Scale: 1 - OverlayScale, Fade: 1}, true
+		c.Invalidate()
+	}
+	// Reduce Motion is answered by a negative duration, which AnimatePose reads
+	// as "go there at once": the panel still appears, it just does not travel.
+	panel = panel.AnimatePose(pose, ui.Animation{Duration: motion(c, MotionOverlay)})
 	// The rim and the lift are here, not at the twelve call sites: they are
 	// what makes a panel read as laid on the window rather than as a region of
 	// it, and a dialog that came out with neither would be a rectangle of one
@@ -1832,19 +1848,30 @@ func motionFor(p ui.Preferences, d time.Duration) time.Duration {
 	return d
 }
 
-// overlayTransition fades a dialog in as it appears: opacity only, over the same
-// 200 ms, because the reference forbids a dialog that slides or scales — that is
-// the language of a web modal, not of a window.
+// overlayTransition is how a dialog arrives and leaves: it fades in from
+// nothing and scales up by two percent, over MotionOverlay.
+//
+// The scale is the one place in this window where something other than a colour
+// moves, and it is confined to surfaces that float. A panel that only fades
+// reads as a photograph of a panel being developed; a hair of scale is what
+// tells the eye it is a thing being laid down on the window rather than a
+// picture fading into it. Nothing in the transcript, the lists or the toolbar
+// scales: text that grows is a web page imitating a desktop app.
+//
+// Colours are in the transition too, so a dialog whose surface changes while it
+// is up — a scope flipping, a row turning selected — eases rather than snaps.
+// The panel's own fill is a material, so there is no background colour to
+// flash; what eases is what is drawn on it.
 func overlayTransition(c *ui.Context) ui.ElementTransition {
-	// A dialog appears by fading: `Enter` gives opacity from 0, and nothing
-	// else about it moves. Colours are in the transition so a dialog whose
-	// surface changes while it is up — a scope flipping, a row turning
-	// selected — eases rather than snaps; the panel's own fill is a material
-	// when the window has one, so there is no background colour to flash.
 	return ui.ElementTransition{
-		Duration: motion(c, MotionDuration),
+		Duration: motion(c, MotionOverlay),
 		Colors:   true,
-		Enter:    &ui.Motion{},
+		Enter:    &ui.Motion{Scale: 1 - OverlayScale},
+		// It leaves the way it came, a little faster: a dialog on its way out
+		// has already been answered, and the window behind it is what the
+		// person is going back to.
+		ExitDuration: motion(c, MotionOverlay*3/4),
+		Exit:         &ui.Motion{Scale: 1 - OverlayScale},
 	}
 }
 
