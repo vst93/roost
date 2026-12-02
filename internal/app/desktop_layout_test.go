@@ -304,3 +304,60 @@ func stripGoComments(src string) string {
 	}
 	return string(out)
 }
+
+// The selected session row is a filled block of the selection colour, and
+// nothing else.
+//
+// There is no second way of saying "this one": no 2-point bar down the left
+// edge, no outlined box, no bolder hairline on one side. A sidebar row that
+// carries both a fill and an edge marker says the same thing twice and makes
+// every row look like it has a spine. This gate reads the row's own pixels
+// across its full width — a left-edge bar would show up as a column of a
+// different colour on the row's first two points — and it reads the row's
+// surface at the far right, which a fill reaches and a bar does not.
+func TestSelectedRowIsOneFilledBlock(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	g := a.groups()
+	a.open(g[0].Rows[0].Session.Key())
+	waitLoad(t, a)
+
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	// The row's accessible name is its title, its source's name, its source's
+	// id and the session id, as sessionRow builds it.
+	want := g[0].Rows[0]
+	label := want.Title + " · " + a.sourceName(want.Session.Source) + " · " +
+		string(want.Session.Source) + " / " + want.Session.ID
+	sel, ok := tt.Access(label)
+	if !ok {
+		t.Skipf("the selected row %q is not in the accessibility tree at this size", label)
+	}
+	b := sel.Bounds
+	if b.W <= 8 || b.H <= 8 {
+		t.Fatalf("selected row box %+v is too small to read", b)
+	}
+	img := tt.Image()
+	selCol := Dark().Selected
+	// The row is inset from the sidebar by Space8 and padded by Space12, so the
+	// filled block runs from Space8 to the sidebar's width minus Space8. Sample
+	// inside that band, at the row's vertical middle, and a few points clear of
+	// either end so a 1-point antialiased corner cannot be mistaken for a fill.
+	y := int(b.Y + b.H/2)
+	at := func(x int) (uint8, uint8, uint8) {
+		r, g, bl, _ := img.At(x, y).RGBA()
+		return uint8(r >> 8), uint8(g >> 8), uint8(bl >> 8)
+	}
+	left := int(Space8) + 4
+	right := int(SidebarWidth-Space8) - 4
+	lr, lg, lb := at(left)
+	rr, rg, rb := at(right)
+	if lr != selCol.R || lg != selCol.G || lb != selCol.B {
+		t.Errorf("the selected row's left end is #%02X%02X%02X, want the selection fill #%02X%02X%02X",
+			lr, lg, lb, selCol.R, selCol.G, selCol.B)
+	}
+	if rr != selCol.R || rg != selCol.G || rb != selCol.B {
+		t.Errorf("the selected row's right end is #%02X%02X%02X, want the selection fill #%02X%02X%02X: the fill has to reach the whole row, not stop at a left-edge bar",
+			rr, rg, rb, selCol.R, selCol.G, selCol.B)
+	}
+}

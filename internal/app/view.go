@@ -1611,7 +1611,11 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 		// row put it beside the bubble's right edge, on the same line.
 		ui.Column(c).Width(w).Padding(gap, 0, 0, 0).Gap(Space4).Children(func() {
 			ui.Row(c).Justify(ui.End).Children(func() {
-				ui.Column(c).MaxWidth(min(560, w*0.88)).Padding(Space12, Space16).Radius(RadiusPanel).
+				// RadiusCard, not RadiusPanel: a message bubble is one to
+				// three lines tall, and the panel radius at 20 turns a
+				// one-line message into a pill. The card radius keeps the
+				// corner soft without swallowing the shape.
+				ui.Column(c).MaxWidth(min(560, w*0.88)).Padding(Space12, Space16).Radius(RadiusCard).
 					Background(a.pal.Bubble).Children(func() {
 					ui.Text(c, e.Text).FontSize(FontInput).TextColor(a.pal.Text).
 						LineHeight(1.5).Selectable()

@@ -100,6 +100,10 @@ func (a *App) settingsView(c *ui.Context) {
 		})
 		ui.Row(c.Key("settings-panes")).Grow(1).MinHeight(0).FillWidth().AlignItems(ui.Stretch).Children(func() {
 			a.sourcesColumn(c)
+			// The same seam the sidebar has in the chat layout: one 1px line,
+			// never a shadow, between the two panes of settings. The two halves
+			// differ by one step of grey, and the line is what makes that step
+			// read as a seam rather than as a mis-set colour.
 			ui.Box(c.Key("settings-divider")).Hidden(compact).Width(1).Background(a.pal.Hairline).FillHeight()
 			a.settingsForm(c)
 		})
