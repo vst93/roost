@@ -59,7 +59,7 @@ func (a *App) requestJumpView(c *ui.Context, asks []core.Ask) {
 	}
 	row.Children(func() {
 		menu := ui.MenuBase(c, &state.open)
-		menu.Trigger.Label(S("requests.jump")).Description(fmt.Sprintf(S("requests.jumpCount"), len(asks))).Disabled(blocked).Padding(Space4, Space8).Radius(6).
+		menu.Trigger.Label(S("requests.jump")).Description(fmt.Sprintf(S("requests.jumpCount"), len(asks))).Disabled(blocked).Padding(Space4, Space8).Radius(RadiusPill).
 			Background(a.pal.Panel).Children(func() {
 			ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, fmt.Sprintf(S("requests.jumpCount"), len(asks))).FontSize(11).TextColor(a.pal.Text2)

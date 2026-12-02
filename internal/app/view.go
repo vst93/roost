@@ -125,9 +125,21 @@ func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
 		pose, *entered = ui.Pose{Scale: 1 - OverlayScale, Fade: 1}, true
 		c.Invalidate()
 	}
-	// Reduce Motion is answered by a negative duration, which AnimatePose reads
-	// as "go there at once": the panel still appears, it just does not travel.
-	panel = panel.AnimatePose(pose, ui.Animation{Duration: motion(c, MotionOverlay)})
+	// Reduce Motion is answered by posing it nowhere and asking for no
+	// animation, NOT by a negative duration.
+	//
+	// `motion()` returns a negative number for less motion, and that is a
+	// Transition's convention: `ElementTransition` reads a negative Duration as
+	// "show the change at once". `Animation` does not — `AnimatePose` panics on
+	// a negative Duration ("ui: animation durations must not be negative"). The
+	// first version of this passed `motion(c, MotionOverlay)` straight in, so
+	// with Reduce Motion on, every one of the twelve dialogs took the window
+	// down the moment it opened, on the accessibility setting this window is
+	// supposed to honour. A zero Duration is a spring in `Animation`, which is
+	// motion; the way to ask for none is not to pose at all.
+	if !c.Preferences().ReduceMotion {
+		panel = panel.AnimatePose(pose, ui.Animation{Duration: MotionOverlay})
+	}
 	// The rim and the lift are here, not at the twelve call sites: they are
 	// what makes a panel read as laid on the window rather than as a region of
 	// it, and a dialog that came out with neither would be a rectangle of one
@@ -243,7 +255,7 @@ func (a *App) splitView(c *ui.Context, windowMaterial bool) {
 			})
 			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(a.headerEdge(bar)).
 				IgnoreInput(true).ZIndex(1).
-				Material(glass.ScrollEdge{Hard: true, Background: a.pal.Panel})
+				Material(glass.ScrollEdge{Background: a.pal.Panel})
 		})
 	})
 }
@@ -274,7 +286,7 @@ func (a *App) narrowView(c *ui.Context, windowMaterial bool) {
 			})
 			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(a.headerEdge(bar)).
 				IgnoreInput(true).ZIndex(1).
-				Material(glass.ScrollEdge{Hard: true, Background: a.pal.Panel})
+				Material(glass.ScrollEdge{Background: a.pal.Panel})
 		})
 		if a.phone() {
 			a.tabBar(c)
@@ -1846,33 +1858,6 @@ func motionFor(p ui.Preferences, d time.Duration) time.Duration {
 		return -1
 	}
 	return d
-}
-
-// overlayTransition is how a dialog arrives and leaves: it fades in from
-// nothing and scales up by two percent, over MotionOverlay.
-//
-// The scale is the one place in this window where something other than a colour
-// moves, and it is confined to surfaces that float. A panel that only fades
-// reads as a photograph of a panel being developed; a hair of scale is what
-// tells the eye it is a thing being laid down on the window rather than a
-// picture fading into it. Nothing in the transcript, the lists or the toolbar
-// scales: text that grows is a web page imitating a desktop app.
-//
-// Colours are in the transition too, so a dialog whose surface changes while it
-// is up — a scope flipping, a row turning selected — eases rather than snaps.
-// The panel's own fill is a material, so there is no background colour to
-// flash; what eases is what is drawn on it.
-func overlayTransition(c *ui.Context) ui.ElementTransition {
-	return ui.ElementTransition{
-		Duration: motion(c, MotionOverlay),
-		Colors:   true,
-		Enter:    &ui.Motion{Scale: 1 - OverlayScale},
-		// It leaves the way it came, a little faster: a dialog on its way out
-		// has already been answered, and the window behind it is what the
-		// person is going back to.
-		ExitDuration: motion(c, MotionOverlay*3/4),
-		Exit:         &ui.Motion{Scale: 1 - OverlayScale},
-	}
 }
 
 // colourTransition animates a state change and nothing else: the reference

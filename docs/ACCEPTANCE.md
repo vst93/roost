@@ -445,12 +445,18 @@ composer 从一块实色变成磨砂面板。
 `TestSelectedRowIsOneFilledBlock` 读这一行左右两端的像素，都必须是 `Selected`；
 竖条会让右端露馅。`grep` 全仓库无 2–4pt 宽的竖条元素。
 
-**7. 动效：120ms 状态、180ms 浮层淡入 + 2% 缩放，reduce-motion 保留。**
+**7. 动效：120ms 状态、180ms 浮层淡入 + 2% 缩放，reduce-motion 保留且不崩。**
 `MotionDuration` 120ms、`MotionQuick` 100ms、`MotionOverlay` 180ms、`OverlayScale` 0.02。
 门禁 `TestMotionDurations`（三个具体数字）、
 `TestMotionIsColourOnlyForThingsInTheFlow`（在流里只动颜色，浮层缩放 ≤5%）、
 `TestReduceMotionTurnsTransitionsOff`（三个时长在 Reduce Motion 下都返回负值）、
-`TestOverlayScalesAsItArrives`（pose 真的作用到画面上）。
+`TestOverlayScalesAsItArrives`（pose 真的作用到画面上）、
+`TestDialogsOpenUnderReduceMotion`（十二个对话框在两种偏好下各开一遍，并在打开状态下
+翻转偏好——这条是本轮补的，见下面第 2 条缺陷）。
+
+**没有离场动画**：mygo 的 `Exit` 与 `Enter` 一样要求父节点还在，对话框关闭时整棵子树
+一起消失。上一版 ACCEPTANCE 与 DESIGN 都写了「离场快 1/4」，那是 `overlayTransition`
+里的死代码，已删除；文档改成如实描述。
 
 **8. 截图同时覆盖玻璃开与关两条路径。**
 `TestShots` 从 24 张到 30 张，新增 6 个 `*-glass` 场景，与镜像场景共用同一条期望行
@@ -476,6 +482,12 @@ amd64/arm64` 六目标交叉编译通过；六个提交都在 `origin/main`。
 2. **所有对话框的入场动画从来没跑过**。`Transition` 的 `Enter` 只在「元素出现在上一帧
    已存在的父节点里」时触发，而对话框是从零建起来的，所以十二个对话框一直是无动画
    直接蹦出来。改用 `AnimatePose`。`TestOverlayScalesAsItArrives`。
+   ——而改完之后又引入了一个更严重的：第一版把 `motion(c, MotionOverlay)` 直接传给
+   `AnimatePose`，但 `motion()` 在 Reduce Motion 下返回 **−1**，那是 `Transition` 的
+   约定；`Animation` 对负时长 **panic**。于是开着 Reduce Motion 的用户打开任何一个
+   对话框都会让窗口崩掉，而当时没有一道门禁覆盖它（`TestReduceMotionTurnsTransitionsOff`
+   只单独调 `motionFor`，唯一的 Reduce Motion 截图里没有对话框）。现在 Reduce Motion 下
+   根本不 pose，并补了 `TestDialogsOpenUnderReduceMotion`——它在旧代码上会红，已验。
 3. **Tab 顺序**。header 建在内容之后，它的四个动作排在 composer 后面，从正文 Tab 出去
    会跳回窗口顶部。mygo 把在流的孩子排在 absolute 之前，`ZIndex` 只动绘制不动焦点。
    改成 header 在流里、内容 absolute。

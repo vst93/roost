@@ -251,13 +251,16 @@ func TestHeaderFloatsOverTheTranscript(t *testing.T) {
 		t.Errorf("the header's action starts at y=%g, want it inside the floating bar that starts at y=%g", more.Y, Space8)
 	}
 
-	// Above and beside the bar, at the top of the content column, the glass is
-	// not the flat panel grey: something was painted there that is not a
-	// background.
+	// Inside the bar's own box, the surface is not the flat panel grey: the
+	// material painted there. The sample is inside the bar and clear of its
+	// text — Space8 from the top and Space8 from the sidebar, which is the bar's
+	// own left edge plus its padding — because above the bar is the scroll
+	// edge, whose whole job is to fade to the background at the window's top
+	// and would fail this by design.
 	img := tt.Image()
-	x, y := int(a.sidebarWidth)+20, 4
+	x, y := int(a.sidebarWidth+Space8)+4, int(Space8+ToolbarHeight/2)
 	if p := img.RGBAAt(x, y); p.R == a.pal.Panel.R && p.G == a.pal.Panel.G && p.B == a.pal.Panel.B {
-		t.Errorf("the top of the content column at (%d,%d) is the flat panel grey %v: the header is not floating over the pane", x, y, p)
+		t.Errorf("inside the header bar at (%d,%d) is the flat panel grey %v: the header is not floating over the pane", x, y, p)
 	}
 }
 

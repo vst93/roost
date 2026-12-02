@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -16,10 +17,13 @@ import (
 // Everything in the flow — rows, text, the toolbar — moves nothing: text that
 // slides or grows is a web page imitating a desktop app.
 //
-// The reduce-motion rule has a trap worth stating once. MyGo reads a zero
-// Duration as "the default 200 ms" and a negative one as "no transition", so a
-// system asking for less motion must be answered with a negative number. A zero
-// would turn animation on for exactly the people who turned it off.
+// The reduce-motion rule has a trap worth stating once, and a second one that
+// cost a shipped crash. A Transition reads a negative Duration as "no
+// transition", and MyGo reads a zero one as its 200 ms default — so for a
+// Transition, less motion means negative, never zero. An Animation is the other
+// way round: `AnimatePose` panics on a negative Duration, and a zero one is a
+// spring, which is motion. The two are not interchangeable, which is what
+// TestDialogsOpenUnderReduceMotion exists to keep true.
 
 // TestMotionIsColourOnlyForThingsInTheFlow: a state change animates colours and
 // ignores geometry, and the overlay's one exception is a scale of two percent
@@ -40,28 +44,10 @@ func TestMotionIsColourOnlyForThingsInTheFlow(t *testing.T) {
 			t.Errorf("colourTransition animates geometry: %+v", hover)
 		}
 
-		dialog := overlayTransition(c)
-		if !dialog.Colors {
-			t.Error("overlayTransition does not animate colours")
-		}
-		if dialog.Position || dialog.Size || dialog.Width || dialog.Height {
-			t.Errorf("overlayTransition animates the panel's box: %+v", dialog)
-		}
-		// A dialog fades in and scales by OverlayScale, and comes from nowhere
-		// else: no offset, no collapse. The scale is the only geometric thing
-		// any surface in this window does, and it is bounded so it cannot grow
-		// into a bounce.
-		if dialog.Enter == nil {
-			t.Error("overlayTransition has no Enter; the dialog would pop")
-		} else {
-			if dialog.Enter.Y != 0 || dialog.Enter.X != 0 || dialog.Enter.Collapse {
-				t.Errorf("overlayTransition's Enter moves or collapses the dialog: %+v", dialog.Enter)
-			}
-			want := 1 - OverlayScale
-			if dialog.Enter.Scale != want {
-				t.Errorf("overlayTransition's Enter scale = %g, want %g", dialog.Enter.Scale, want)
-			}
-		}
+		// The overlay is not a Transition at all: it is a Pose, because an
+		// Enter never fires for a dialog (see overlaySurface). The bound on its
+		// scale is asserted here, where it is a token, and the pose itself is
+		// measured on screen by TestOverlayScalesAsItArrives.
 		if OverlayScale <= 0 || OverlayScale > 0.05 {
 			t.Errorf("OverlayScale = %g, want a hair: more than 0 and no more than 5%%", OverlayScale)
 		}
@@ -196,5 +182,64 @@ func TestOverlayScalesAsItArrives(t *testing.T) {
 	if ratio := first.Bounds.W / settled.Bounds.W; ratio < 1-3*OverlayScale {
 		t.Errorf("the palette starts at %.3f of its width, want no less than %.3f: that is a zoom, not a settle",
 			ratio, 1-3*OverlayScale)
+	}
+}
+
+// Every dialog opens under Reduce Motion without taking the window down.
+//
+// This is the gate for a crash that shipped. `motion()` returns a negative
+// duration for less motion — a Transition's convention — and the dialog's
+// arrival was handed that number straight into `AnimatePose`, which panics on
+// it. With Reduce Motion on, the first dialog a person opened killed the
+// window, and nothing caught it: `TestReduceMotionTurnsTransitionsOff` only
+// calls `motionFor` in isolation, and the one Reduce Motion screenshot has no
+// dialog on screen, so `overlaySurface` never ran on that path at all.
+//
+// A gate has to open the thing. This opens every dialog the app has, in both
+// preference states, and a panic is the failure.
+func TestDialogsOpenUnderReduceMotion(t *testing.T) {
+	for _, reduce := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reduce=%v", reduce), func(t *testing.T) {
+			a := newTest(t)
+			waitSessions(t, a)
+			a.open(a.groups()[0].Rows[0].Session.Key())
+			waitLoad(t, a)
+
+			open := map[string]func(){
+				"shortcut guide": a.openShortcutHelp,
+				"palette":        a.openPalette,
+				"bookmarks":      a.openBookmarks,
+				"new chat":       a.openNewChat,
+				"requests":       a.openRequests,
+				"queues":         a.openQueues,
+				"drafts":         a.openDrafts,
+				"groups":         func() { a.openGroupManager(a.selected) },
+				"local title":    func() { a.openLocalTitle(a.selected) },
+				"reading focus":  a.toggleReadingFocus,
+			}
+			for name, fn := range open {
+				// Each dialog in its own window: one of them may legitimately
+				// take over the frame, and the next must start from the chat.
+				func() {
+					defer func() {
+						if r := recover(); r != nil {
+							t.Fatalf("%s: opening it under Reduce Motion %v panicked: %v", name, reduce, r)
+						}
+					}()
+					tt := ui.NewTester(a.View, 1240, 820)
+					tt.SetPreferences(ui.Preferences{ReduceMotion: reduce})
+					tt.Frame()
+					fn()
+					tt.Frame()
+					tt.Advance(MotionOverlay * 2)
+					tt.Frame()
+					// And with the setting flipped while it is already up.
+					tt.SetPreferences(ui.Preferences{ReduceMotion: !reduce})
+					tt.Frame()
+					tt.Advance(MotionOverlay * 2)
+					tt.Frame()
+				}()
+			}
+		})
 	}
 }

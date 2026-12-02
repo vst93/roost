@@ -78,7 +78,7 @@
 免得每个调用点各算一遍。
 **动效**：`MotionDuration` 120ms（hover、选中、焦点——行要在指针还在的时候到位）、
 `MotionQuick` 100ms（工具行展开，开在刚点它的指针底下）、`MotionOverlay` 180ms
-（浮层出现与离场，离场快 1/4）。**在流里的东西只动颜色**；浮层额外做
+（浮层出现；没有离场动画，见第 4 节）。**在流里的东西只动颜色**；浮层额外做
 `OverlayScale` = 2% 的缩放，这是整个窗口里唯一会动位置的动画，且只给浮层。
 手机导航手势的位移另算。Reduce Motion 由 `motionFor` 返回负时长（不是 0：mygo 把
 0 读成默认 200ms，正好相反）。
@@ -130,8 +130,9 @@
 - 桌面 34×34，手机 44×44。
 - 玻璃**带 `Tint`**（`pal.Panel` 82%）：不压色的话磨砂会把上一段正文留在标题背后
   当鬼影，15pt 的字压不住。压了之后折边与高光还在，正文不透。
-- 底下 `headerEdge` 高的 `glass.ScrollEdge{Hard}`，正文在那里淡进窗口底色。它比
-  `headerReserve` 高 `Space16`，否则被截断的那一行正好卡在条子下沿。
+- 底下 `headerEdge` 高的 `glass.ScrollEdge`（**soft**，不是 Hard），正文在那里淡进
+  窗口底色：soft 是真正的渐变，Hard 是磨砂加一条 hairline，而这里要的是「淡出」。
+  它比 `headerReserve` 高 `Space16`，否则被截断的那一行正好卡在条子下沿。
 
 **transcript 块**
 - 用户 / 助手：`You`、`roost` 11 `Text2` 标签，正文 15 `Text`，块间距 20。
@@ -154,10 +155,18 @@
 - **永远是玻璃**，不看窗口有没有材质：它采样的是本帧画在它下面的内容，不是桌面。
   `App.floatGlass()` 一处回答，`overlaySurface` 是唯一的调用点（十二个对话框都走它）。
   上一版按 `c.Vibrancy()` 分流，结果 Linux 上每个对话框都是一块没有层次的灰。
-- 出现方式：从 `Pose{Scale: 0.98, Fade: 1}` 长到原位，180ms；离场同样、快 1/4。
-  **不是 Transition 的 `Enter`**——`Enter` 只在「元素出现在上一帧已存在的父节点里」
-  时触发，而对话框是从零建起来的（遮罩、背板、面板同一帧），所以 `Enter` 从来不 fire，
-  十二个对话框一直是无动画直接蹦出来。见 `AnimatePose` 的用法。
+- 出现方式：从 `Pose{Scale: 0.98, Fade: 1}` 长到原位，180ms。**不是 Transition 的
+  `Enter`**——`Enter` 只在「元素出现在上一帧已存在的父节点里」时触发，而对话框是从零
+  建起来的（遮罩、背板、面板同一帧），所以 `Enter` 从来不 fire，十二个对话框一直是无
+  动画直接蹦出来。见 `AnimatePose` 的用法。
+- **没有离场动画**。mygo 的 Exit 同样要求「父节点还在」，对话框关闭时整棵子树一起消失，
+  拿不到那一帧。本文件不写「离场快 1/4」这种代码里没有的话。
+- **Reduce Motion 下不 pose，而不是 pose 一个负时长**。`motion()` 返回负值是
+  `Transition` 的约定（负 = 不要过渡）；`Animation` 正相反——`AnimatePose` 对负 Duration
+  **panic**，而 0 是 spring，也就是动画。第一版把 `motion(c, MotionOverlay)` 直接传进去，
+  于是开了 Reduce Motion 的用户打开任何一个对话框都会让窗口崩掉。门禁
+  `TestDialogsOpenUnderReduceMotion` 把十二个对话框在两种偏好下各开一遍，并在打开状态下
+  翻转偏好。
 - 外沿与投影都在 `overlaySurface` 里，不在十二个调用点：十个各写了一遍
   `.Border(1, Stroke)`、两个写了自己的 `Shadow`，现在一个答案。
 
