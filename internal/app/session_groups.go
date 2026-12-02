@@ -101,7 +101,7 @@ func (a *App) groupManagerView(c *ui.Context) {
 		back := a.overlayBack(c)
 		back.Children(func() {
 			a.overlaySurface(c, ui.Column(c).Width(min(float32(560), w-32)).Height(min(float32(650), h-32)).Padding(Space16).Gap(Space12).
-				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("groups.title")).Children(func() {
+				Radius(RadiusPanel)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("groups.title")).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("groups.title")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
 					if a.button(c, S("settings.done")).Clicked() {
@@ -116,7 +116,7 @@ func (a *App) groupManagerView(c *ui.Context) {
 					ui.Text(c, S("groups.noTarget")).FontSize(11).TextColor(a.pal.Text3)
 				}
 				ui.Row(c).Gap(Space8).Children(func() {
-					ui.TextInput(c, &d.newName).Label(S("groups.newName")).Placeholder(S("groups.newName")).Grow(1)
+					a.textInput(c, &d.newName).Label(S("groups.newName")).Placeholder(S("groups.newName")).Grow(1)
 					if a.button(c, S("groups.create")).Disabled(strings.TrimSpace(d.newName) == "").Clicked() {
 						_, d.err = a.localGroups().Create(d.newName)
 						if d.err == nil {
@@ -170,7 +170,7 @@ func (a *App) groupManagerRow(c *ui.Context, d *groupManagerState, g store.Sessi
 		}
 		ui.Text(c, fmt.Sprintf(S("groups.counts"), count, len(g.Members))).FontSize(11).TextColor(a.pal.Text3)
 		if d.editID == g.ID {
-			ui.TextInput(c, &d.editName).Label(S("groups.renameInput")).FillWidth()
+			a.textInput(c, &d.editName).Label(S("groups.renameInput")).FillWidth()
 			ui.Row(c).Gap(Space8).Wrap().Children(func() {
 				if a.button(c, S("groups.saveName")).Clicked() {
 					d.err = a.localGroups().Rename(g.ID, d.editName)

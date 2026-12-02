@@ -228,6 +228,12 @@ const SerifDisplay = "Georgia, 'New York', 'Times New Roman', serif"
 // reads as a web page imitating one. Displacement is reserved for the phone's
 // navigation gesture, where the platform's own idiom expects it.
 const (
+	// OverlayBlur is the blur behind a dialog, in DIPs. Criterion 1 names 40,
+	// and the glass plugin's Blur takes the radius as a number the way CSS's
+	// blur() does, so this is the reference's figure rather than an
+	// approximation of it.
+	OverlayBlur float32 = 40
+
 	// MotionDuration is every colour and opacity change: hover, selection,
 	// focus, a panel appearing.
 	MotionDuration = 200 * time.Millisecond

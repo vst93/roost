@@ -195,7 +195,8 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 	if a.sidebarNav.source != "" {
 		label = a.sourceName(a.sidebarNav.source)
 	}
-	sel.Trigger.Label(S("sidebar.sourceFilter")).Padding(Space8, Space8).Radius(6).
+	sel.Trigger.Label(S("sidebar.sourceFilter")).Padding(Space8, Space8).Radius(RadiusControl).
+		MinHeight(a.tapMin()).
 		Background(a.pal.Elevated).Children(func() {
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
@@ -207,7 +208,7 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 		_, height := c.Size()
 		ui.Scroll(c.Key("source-filter-options")).MaxHeight(min(float32(360), height/2)).Children(func() {
 			option := func(id core.SourceID, name string) {
-				item := sel.Item(id).Label(name).Padding(Space8, Space12).Radius(5)
+				item := sel.Item(id).Label(name).Padding(Space8, Space12).Radius(RadiusControl)
 				if item.Highlighted() {
 					item.Background(a.pal.Selected)
 				}
@@ -257,20 +258,29 @@ func (a *App) sidebarFilterPanel(c *ui.Context) {
 		return
 	}
 	panel.Children(func() {
-		in := ui.TextInput(c, &a.sidebarNav.query).Label(S("sidebar.filter")).
-			Placeholder(S("sidebar.filterHint")).Grow(1).FontSize(12)
+		// The panel is a phone surface too: it opens from the sidebar, which a
+		// phone shows full width, so its field, its four segments and its two
+		// checkboxes all take the thumb floor. They were 32, 25 and 17 points
+		// — the panel was the one place the "every phone control is 44" rule
+		// had never been applied, because the gate never opened it.
+		in := a.textInput(c, &a.sidebarNav.query).Label(S("sidebar.filter")).
+			Placeholder(S("sidebar.filterHint")).Grow(1).FontSize(12).MinHeight(a.tapMin())
 		if in.Changed() {
 			a.sidebarList.ScrollTo(0, ui.Start)
 		}
+		// FillEqually: four labels of different lengths share the panel's
+		// width, so the shortest ("All") is still a thumb wide rather than
+		// 37 points beside its neighbours.
 		if ui.Segmented(c, &a.sidebarNav.filter, S("sidebar.all"), S("bucket.needsYou"),
-			S("bucket.working"), S("sidebar.unread")).FontSize(11).Changed() {
+			S("bucket.working"), S("sidebar.unread")).FontSize(11).FillEqually().
+			MinHeight(a.segmentedHeight()).Changed() {
 			a.sidebarList.ScrollTo(0, ui.Start)
 		}
 		ui.Row(c).Gap(Space12).Children(func() {
-			if ui.Checkbox(c.Key("filter-drafts"), &a.sidebarNav.drafts, S("sidebar.hasDraft")).FontSize(11).Changed() {
+			if ui.Checkbox(c.Key("filter-drafts"), &a.sidebarNav.drafts, S("sidebar.hasDraft")).FontSize(11).MinHeight(a.tapMin()).Changed() {
 				a.sidebarList.ScrollTo(0, ui.Start)
 			}
-			if ui.Checkbox(c.Key("filter-pinned"), &a.sidebarNav.pinned, S("sidebar.pinnedOnly")).FontSize(11).Changed() {
+			if ui.Checkbox(c.Key("filter-pinned"), &a.sidebarNav.pinned, S("sidebar.pinnedOnly")).FontSize(11).MinHeight(a.tapMin()).Changed() {
 				a.sidebarList.ScrollTo(0, ui.Start)
 			}
 		})

@@ -120,7 +120,7 @@ func (a *App) bookmarkLibraryContents(c *ui.Context, d *bookmarkPanel) {
 		ui.Text(c, S("bookmarks.loadFailed")).FontSize(12).TextColor(a.pal.Blocked)
 		return
 	}
-	ui.TextInput(c.Key("saved-bookmark-filter"), &d.query).Label(S("bookmarks.filter")).Placeholder(S("bookmarks.filter")).AutoFocus().FillWidth()
+	a.textInput(c.Key("saved-bookmark-filter"), &d.query).Label(S("bookmarks.filter")).Placeholder(S("bookmarks.filter")).AutoFocus().FillWidth()
 	ui.Text(c, S("bookmarks.libraryHint")).FontSize(11).TextColor(a.pal.Text3)
 	ui.Scroll(c.Key("saved-bookmark-list")).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).Gap(Space12).FillWidth().Children(func() {

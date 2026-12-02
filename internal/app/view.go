@@ -94,6 +94,10 @@ func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
 		panel = a.sheetPanel(panel, w)
 	}
 	if a.glass(c) {
+		// Liquid Glass, from the plugin: it bends and lights the pane, which is
+		// what the style is. The 40-point blur of criterion 1 is on the
+		// backdrop behind it (overlayBack), where it is a backdrop blur rather
+		// than a panel's material — `glass.Blur{Radius: OverlayBlur}`.
 		return panel.Material(glass.Glass{})
 	}
 	return panel.Background(a.pal.Elevated)
@@ -108,8 +112,24 @@ func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
 // reach. Both are the same backdrop; only the alignment differs, so every
 // dialog gets the phone's shape without knowing it has one.
 func (a *App) overlayBack(c *ui.Context) ui.Element {
-	back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal().
-		Background(ui.RGBA(0, 0, 0, 0.55))
+	back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal()
+	if a.glass(c) {
+		// Criterion 1's 40-point blur, and it belongs here rather than on the
+		// panel: the material covers the window behind the dialog, which is the
+		// thing that has to be blurred. `glass.Blur` is the plugin's knob for
+		// it — an earlier draft of DESIGN.md claimed the toolkit offered no
+		// such knob, and that was wrong: `Blur{Radius: 40}` is exactly it.
+		//
+		// The dim is a child, because a material replaces an element's
+		// background: blur first, then the scrim over it, then the panel.
+		back.Material(glass.Blur{Radius: OverlayBlur})
+		back.Children(func() {
+			ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+				Background(ui.RGBA(0, 0, 0, 0.34))
+		})
+	} else {
+		back.Background(ui.RGBA(0, 0, 0, 0.55))
+	}
 	if a.phone() {
 		return back.Justify(ui.End).AlignItems(ui.Stretch)
 	}
@@ -294,6 +314,28 @@ func (a *App) primaryButton(c *ui.Context, label string) ui.Element {
 	return b
 }
 
+// textInput and textArea are every field in the window, and they carry the
+// same phone floor `button` does. The theme's field is 34 points — a pointer's
+// field — and the gate that walks the accessibility tree found fourteen of them
+// at that height the moment it started looking at RoleTextField, which it had
+// never looked at.
+func (a *App) textInput(c *ui.Context, value *string) ui.Element {
+	e := ui.TextInput(c, value)
+	if h := a.tapMin(); h > 0 {
+		e.MinHeight(h)
+	}
+	return e
+}
+
+// textArea is textInput for a multi-line field.
+func (a *App) textArea(c *ui.Context, value *string) ui.Element {
+	e := ui.TextArea(c, value)
+	if h := a.tapMin(); h > 0 {
+		e.MinHeight(h)
+	}
+	return e
+}
+
 // label is the small bold caption above a group: a settings section, a source
 // list, the terminal's title. They are all 11 points and all take the
 // reference's open tracking, so the rule lives here instead of being restated
@@ -371,11 +413,12 @@ func (a *App) chatArea(c *ui.Context) {
 
 // sidebar draws the three sections and the footer.
 //
-// With a material behind the window the sidebar paints no background at all:
-// the frosted desktop shows through it, which is the whole point of the
-// material. Its right edge keeps a single 1px stroke so the two halves of the
-// window still read as two, and the sidebar itself is never wrapped in a border
-// or a shadow.
+// With a material behind the window the sidebar paints pal.Glass — the deep
+// grey at 80% — and lets the platform's material show through it: that is the
+// reference's sidebar, and it is a paint of its own rather than nothing, since
+// an unpainted column would show the desktop untoned. Without a material it is
+// the deepest grey, and the halves are told apart by a single 1px stroke. The
+// sidebar is never wrapped in a border or a shadow.
 func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 	pane := ui.Column(c).FillHeight()
 	if wide(c) {
@@ -864,10 +907,11 @@ func (a *App) sidebarFooter(c *ui.Context) {
 		}
 		ui.Box(c).Height(1).Background(a.pal.Hairline).Margin(0, 0, Space8, 0)
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-			// The footer row keeps its words but leads with a drawing: a gear
-			// says "settings" in every language, and the label beside it is
-			// still there to read. The two icon-only actions carry their name
-			// as the accessible label, never as a glyph.
+			// The footer's three actions are drawings only — criterion 5 puts
+			// settings among the iconised controls, and at 240 points a word
+			// beside the gear pushed the row past the sidebar's edge (it
+			// clipped "Queues" to "Q"). Their names live in Label and in the
+			// Tooltip, so nothing is lost to a pointer or to a screen reader.
 			e := ui.Row(c).Grow(1).Padding(Space8, Space8).Radius(RadiusControl).Gap(Space8).AlignItems(ui.Center).
 				MinHeight(a.tapMin()).Focusable().Role(ui.RoleButton).Label(S("header.settings")).Transition(colourTransition(c))
 			if e.Hovered() {
@@ -1076,7 +1120,15 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 					if reading.Chosen() {
 						a.toggleReadingFocus()
 					}
-				})
+				}, ui.PopoverMenuButtonOptions{Item: func(item ui.Element) {
+					// A drawn menu's rows are the theme's: 32 points, a
+					// pointer's row. On a phone this menu is the header — the
+					// actions that did not fit live in it — so its rows take
+					// the thumb floor through MyGo's per-item hook.
+					if h := a.tapMin(); h > 0 {
+						item.MinHeight(h)
+					}
+				}})
 			})
 		}
 	})
@@ -1665,6 +1717,11 @@ func motionFor(p ui.Preferences, d time.Duration) time.Duration {
 // 200 ms, because the reference forbids a dialog that slides or scales — that is
 // the language of a web modal, not of a window.
 func overlayTransition(c *ui.Context) ui.ElementTransition {
+	// A dialog appears by fading: `Enter` gives opacity from 0, and nothing
+	// else about it moves. Colours are in the transition so a dialog whose
+	// surface changes while it is up — a scope flipping, a row turning
+	// selected — eases rather than snaps; the panel's own fill is a material
+	// when the window has one, so there is no background colour to flash.
 	return ui.ElementTransition{
 		Duration: motion(c, MotionDuration),
 		Colors:   true,

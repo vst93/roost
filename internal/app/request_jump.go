@@ -86,7 +86,7 @@ func (a *App) requestJumpView(c *ui.Context, asks []core.Ask) {
 				// Rows keep their frozen order for this menu opening. Do not change
 				// a MenuBase item's key after construction: its internal click/close
 				// bookkeeping already used the original identity.
-				item := menu.Item().Label(label).Disabled(!current).Padding(Space8, Space12).Radius(5)
+				item := menu.Item().Label(label).Disabled(!current).Padding(Space8, Space12).Radius(RadiusControl)
 				if item.Highlighted() {
 					item.Background(a.pal.Selected)
 				}

@@ -83,7 +83,7 @@ func (a *App) localTitleView(c *ui.Context) {
 					ui.Text(c, fmt.Sprintf(S("localTitle.runtime"), view.Title(s))).FontSize(12).TextColor(a.pal.Text2).MaxLines(2)
 				}
 				ui.Text(c, S("localTitle.hint")).FontSize(12).TextColor(a.pal.Text3)
-				ui.TextInput(c.Key(struct {
+				a.textInput(c.Key(struct {
 					Name   string
 					Target core.SessionKey
 				}{"local-title", p.key}), &p.text).Label(S("localTitle.field")).Placeholder(S("localTitle.field")).AutoFocus().FillWidth()

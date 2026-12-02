@@ -3,7 +3,9 @@ package app
 import (
 	"image"
 	"testing"
+	"time"
 
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -98,5 +100,80 @@ func TestOverlaySurfacePicksGlassOnlyWithMaterial(t *testing.T) {
 	on := build(true).Image().RGBAAt(sx, sy)
 	if on == off {
 		t.Errorf("panel with material %v equals the opaque grey %v; the glass did not paint", on, off)
+	}
+}
+
+// TestOverlayBackdropBlursWhatIsBehind pins criterion 1's 40-point blur, which
+// is the one number in the reference that this implementation can take
+// literally: the backdrop is drawn in this frame, so the glass plugin's Blur
+// samples the transcript under the dialog, which is exactly what a dialog's
+// backdrop has to blur.
+//
+// The check is a picture, not an assertion about intent: a stripe of sharp black
+// and white under the backdrop comes out, at the same points, with a narrower
+// spread than it went in with. A flat grey would show no variance at all, and an
+// unblurred backdrop would show the stripes' own.
+func TestOverlayBackdropBlursWhatIsBehind(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	if OverlayBlur < 1 {
+		t.Fatalf("OverlayBlur = %g; criterion 1 asks for a 40-point blur", OverlayBlur)
+	}
+
+	// A backdrop over a 1-point stripe pattern, at two blur radii, so the
+	// comparison is against the same content with the same tint.
+	build := func(blur float32) *ui.Tester {
+		tt := ui.NewTester(func(c *ui.Context) {
+			c.Root().Background(a.pal.Bg)
+			ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Children(func() {
+				for i := 0; i < 200; i += 2 {
+					ui.Column(c).Absolute().Left(0).Top(float32(i)).Right(0).Height(1).
+						Background(ui.RGBA(255, 255, 255, 1))
+				}
+			})
+			back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+			if blur > 0 {
+				back.Material(glass.Blur{Radius: blur})
+			}
+			back.Children(func() {
+				ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+					Background(ui.RGBA(0, 0, 0, 0.34))
+			})
+		}, 120, 200)
+		tt.SetVibrancy(true)
+		tt.Advance(time.Second)
+		tt.Frame()
+		return tt
+	}
+
+	// Spread of a horizontal band: how much the rows differ from each other,
+	// across the stripes.
+	spread := func(img image.Image) float64 {
+		var lo, hi float64 = 1e9, -1e9
+		for y := 40; y < 140; y++ {
+			sum := 0.0
+			for x := 20; x < 100; x++ {
+				r, _, _, _ := img.At(x, y).RGBA()
+				sum += float64(r >> 8)
+			}
+			mean := sum / 80
+			if mean < lo {
+				lo = mean
+			}
+			if mean > hi {
+				hi = mean
+			}
+		}
+		return hi - lo
+	}
+
+	sharp := spread(build(0).Image())
+	blurred := spread(build(OverlayBlur).Image())
+	if sharp <= 1 {
+		t.Fatalf("the stripes do not show through the backdrop at all (spread %.3f); the check is blind", sharp)
+	}
+	if blurred >= sharp*0.6 {
+		t.Errorf("backdrop spread %.3f with a %g-point blur, sharp content spreads %.3f: the blur is not blurring",
+			blurred, OverlayBlur, sharp)
 	}
 }

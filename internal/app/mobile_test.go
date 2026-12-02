@@ -263,14 +263,25 @@ func TestPhoneHeaderFitsTheWindow(t *testing.T) {
 // accessibility tree and asks whether the role is *interactive*, not whether it
 // is one of three names.
 func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
+	// Every role a thumb can land on, not just the buttons: the roles this
+	// map was missing — a drawn menu's rows, a popup button, a text field —
+	// were exactly where the sub-44 controls lived, so the gate reported zero
+	// failures while a menu of seven 32-point rows shipped. A gate whose role
+	// set is a guess measures the guess.
 	interactive := map[ui.Role]bool{
-		ui.RoleButton:     true,
-		ui.RoleMenuButton: true,
-		ui.RoleRadio:      true,
-		ui.RoleSwitch:     true,
-		ui.RoleTab:        true,
-		ui.RoleLink:       true,
-		ui.RoleCheckBox:   true,
+		ui.RoleButton:       true,
+		ui.RoleMenuButton:   true,
+		ui.RoleMenuItem:     true,
+		ui.RolePopUpButton:  true,
+		ui.RoleRadio:        true,
+		ui.RoleSwitch:       true,
+		ui.RoleTab:          true,
+		ui.RoleLink:         true,
+		ui.RoleCheckBox:     true,
+		ui.RoleTextField:    true,
+		ui.RoleToggleButton: true,
+		ui.RoleDisclosure:   true,
+		ui.RoleComboBox:     true,
 	}
 	scenes := []struct {
 		name string
@@ -321,6 +332,23 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 			}
 			a.openTerminal()
 		}},
+		// The header's overflow menu: on a phone it carries the actions that
+		// did not fit, so its rows are the header.
+		{"moreMenu", func(a *App, t *testing.T) {
+			// The header, and with it the overflow menu, exists only beside a
+			// conversation: a phone's session list has no toolbar of its own.
+			g := a.groups()
+			if len(g) > 0 && len(g[0].Rows) > 0 {
+				a.open(g[0].Rows[0].Session.Key())
+				waitLoad(t, a)
+			}
+		}},
+		// The sidebar's filter panel: a field, four segments and two
+		// checkboxes, all of which were under 44 until this scene existed.
+		{"filterPanel", func(a *App, t *testing.T) {
+			a.hasSel = false
+			a.sidebarNav.panel = true
+		}},
 		{"localTitle", func(a *App, t *testing.T) {
 			g := a.groups()
 			if len(g) > 0 && len(g[0].Rows) > 0 {
@@ -343,6 +371,23 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 		tt := ui.NewTester(a.View, 390, 844)
 		tt.Advance(time.Second)
 		tt.Frame()
+		if sc.name == "moreMenu" {
+			// The overflow menu is drawn as the button is pressed, so this
+			// scene presses it: a scene that only set state would photograph
+			// the header and measure nothing the menu draws.
+			box, found := ui.Rect{}, false
+			for _, n := range tt.AccessAll() {
+				if n.Name == S("header.more") {
+					box, found = n.Bounds, true
+				}
+			}
+			if !found {
+				t.Fatal("moreMenu: the header has no More button to open")
+			}
+			tt.ClickAt(box.X+box.W/2, box.Y+box.H/2)
+			tt.Advance(time.Second)
+			tt.Frame()
+		}
 
 		seen := map[string]bool{}
 		for _, n := range tt.AccessAll() {

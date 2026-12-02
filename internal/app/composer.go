@@ -95,11 +95,16 @@ func (a *App) composerView(c *ui.Context) {
 			}
 			// TextArea's theme supplies an 80px minimum. Explicitly clear that minimum
 			// so Lines can actually grow from one line, then scroll at the bound.
-			in := ui.TextArea(c.Key(struct {
+			// The floor comes *after* MinHeight(0): the text area's theme
+			// supplies an 80-point minimum that Lines must be able to grow
+			// past, and on a phone the visible row still has to be a thumb's.
+			// One line at 44 on a phone, one line at 21 on a desktop.
+			in := a.textArea(c.Key(struct {
 				Name   string
 				Target core.SessionKey
 			}{"composer", k}), &a.composer).
 				Lines(lo, hi).MinHeight(0).MaxHeight(maxHeight).Padding(Space8, Space8).
+				MinHeight(a.tapMin()).
 				FixedLineHeight(21).FontSize(FontInput).Label(S("composer.label")).Placeholder(S("composer.placeholder")).
 				Border(0, ui.Transparent)
 			// Over a material the editor paints nothing, so the shell's glass is

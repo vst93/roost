@@ -139,7 +139,7 @@ func (a *App) queuesView(c *ui.Context) {
 		back := a.overlayBack(c)
 		back.Children(func() {
 			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(Space16).Gap(Space12).
-				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("queues.title")).Children(func() {
+				Radius(RadiusPanel)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("queues.title")).Children(func() {
 				all := a.localQueues("")
 				count := 0
 				for _, q := range all {
@@ -162,7 +162,7 @@ func (a *App) queuesView(c *ui.Context) {
 					}
 					return
 				}
-				ui.TextInput(c.Key("queue-filter"), &p.query).Label(S("queues.filter")).Placeholder(S("queues.filter")).AutoFocus().FillWidth()
+				a.textInput(c.Key("queue-filter"), &p.query).Label(S("queues.filter")).Placeholder(S("queues.filter")).AutoFocus().FillWidth()
 				ui.Text(c, S("queues.hint")).FontSize(11).TextColor(a.pal.Text3)
 				items := a.filterLocalQueues(all, p.query)
 				matched := 0

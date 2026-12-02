@@ -91,7 +91,7 @@ func (a *App) queueEditView(c *ui.Context, d *queueDetailState) {
 		back := a.overlayBack(c)
 		back.Children(func() {
 			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(Space16).Gap(Space12).
-				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("queue.edit")).Children(func() {
+				Radius(RadiusPanel)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("queue.edit")).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, fmt.Sprintf(S("queue.itemNumber"), d.index+1)).FontSize(FontInput).Bold().TextColor(a.pal.Text).Grow(1)
 					if a.button(c, S("settings.cancel")).Clicked() {
@@ -100,7 +100,7 @@ func (a *App) queueEditView(c *ui.Context, d *queueDetailState) {
 				})
 				ui.Text(c, localSessionLabel(d.key)+" · "+a.sourceName(d.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
 				ui.Text(c, S("queue.editHint")).FontSize(11).TextColor(a.pal.Text2).Wrap()
-				ui.TextArea(c.Key(edit), &edit.text).Label(S("queue.editText")).MinHeight(0).Grow(1).FillWidth().
+				a.textArea(c.Key(edit), &edit.text).Label(S("queue.editText")).MinHeight(0).Grow(1).FillWidth().
 					Padding(Space8).FixedLineHeight(21).FontSize(13).AutoFocus()
 				if edit.navigationBlocked {
 					ui.Text(c, S("queue.editNavigation")).FontSize(11).TextColor(a.pal.Text2).Wrap()

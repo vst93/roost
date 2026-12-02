@@ -274,7 +274,7 @@ func (a *App) sourceFields(c *ui.Context) {
 	field := func(label string, v *string, placeholder, hint string) {
 		ui.Column(c).Gap(Space8).Children(func() {
 			ui.Text(c, label).FontSize(12).TextColor(a.pal.Text2)
-			in := ui.TextInput(c.Key(label), v).Label(label).Placeholder(placeholder).Grow(1)
+			in := a.textInput(c.Key(label), v).Label(label).Placeholder(placeholder).Grow(1)
 			if compact {
 				in.MinHeight(44)
 			}
@@ -338,7 +338,7 @@ func (a *App) sourceFields(c *ui.Context) {
 		field(S("settings.user"), &a.form.user, "", "")
 		ui.Column(c).Gap(Space8).Children(func() {
 			ui.Text(c, S("settings.pass")).FontSize(12).TextColor(a.pal.Text2)
-			in := ui.TextInput(c.Key("source-password"), &a.form.pass).Label(S("settings.pass")).Password().Grow(1)
+			in := a.textInput(c.Key("source-password"), &a.form.pass).Label(S("settings.pass")).Password().Grow(1)
 			if compact {
 				in.MinHeight(44)
 			}

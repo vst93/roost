@@ -158,7 +158,7 @@ func (a *App) askCard(c *ui.Context, ask core.Ask) {
 				a.clarifyFields(c, ask, disabled, form.stale)
 			case core.AskSecret:
 				value := a.askField(askFieldKey(ask.Key(), "secret"))
-				in := ui.TextInput(c.Key("answer-secret"), value).Label(view.AskTitle(ask)).Password().ReadOnly(form.stale).Disabled(disabled && !form.stale).Grow(1)
+				in := a.textInput(c.Key("answer-secret"), value).Label(view.AskTitle(ask)).Password().ReadOnly(form.stale).Disabled(disabled && !form.stale).Grow(1)
 				submit := in.Submitted()
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("ask.secretHint")).FontSize(11).TextColor(a.pal.Text3).Grow(1)
@@ -227,7 +227,7 @@ func (a *App) clarifyFields(c *ui.Context, ask core.Ask, disabled, stale bool) {
 		} else {
 			_, h := c.Size()
 			form := a.answerForms[ask.Key()]
-			in := ui.TextArea(c.Key(struct{ Field string }{q.ID}), value).Label(q.Question).Placeholder(q.Question).
+			in := a.textArea(c.Key(struct{ Field string }{q.ID}), value).Label(q.Question).Placeholder(q.Question).
 				Lines(1, 6).MinHeight(0).MaxHeight(min(float32(120), h*.16)).Padding(Space8, Space8).FixedLineHeight(20).FontSize(13).
 				ReadOnly(stale).Disabled(disabled && !stale).FillWidth()
 			in.OnTextKey(func(key ui.TextKey) bool {

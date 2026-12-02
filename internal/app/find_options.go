@@ -85,7 +85,8 @@ func (a *App) findOptionsView(c *ui.Context) {
 	ui.Row(c).Padding(0, Space24, Space8, Space24).Gap(Space12).AlignItems(ui.Center).Children(func() {
 		o := a.findOptions
 		sel := ui.SelectBase(c.Key("find-scope"), &o.scope)
-		sel.Trigger.Label(S("search.scope")).Grow(1).Padding(Space4, Space8).Radius(6).Background(a.pal.Panel).Children(func() {
+		sel.Trigger.Label(S("search.scope")).Grow(1).Padding(Space4, Space8).Radius(RadiusControl).
+			MinHeight(a.tapMin()).Background(a.pal.Panel).Children(func() {
 			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, o.scope.String()).FontSize(11).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
 				ui.Icon(c, icon("chevron-down")).Size(10, 10).TextColor(a.pal.Text3)
@@ -96,7 +97,7 @@ func (a *App) findOptionsView(c *ui.Context) {
 			_, h := c.Size()
 			ui.Scroll(c.Key("find-scope-options")).MaxHeight(min(float32(220), h/2)).Children(func() {
 				for i, label := range findScopeLabels {
-					item := sel.Item(findScope(i)).Label(S(label)).Padding(Space8, Space12).Radius(5)
+					item := sel.Item(findScope(i)).Label(S(label)).Padding(Space8, Space12).Radius(RadiusControl)
 					if item.Highlighted() {
 						item.Background(a.pal.Selected)
 					}

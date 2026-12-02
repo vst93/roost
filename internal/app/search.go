@@ -302,7 +302,7 @@ func (a *App) palettePanel(c *ui.Context, back ui.Element) {
 		Children(func() {
 			ui.Row(c).Padding(Space12, Space16).Gap(Space12).AlignItems(ui.Center).
 				BorderWidth(0, 0, 1, 0).BorderColor(a.pal.Hairline).Children(func() {
-				in := ui.TextInput(c, &a.palette.query).Placeholder(S("palette.placeholder")).
+				in := a.textInput(c, &a.palette.query).Placeholder(S("palette.placeholder")).
 					Grow(1).AutoFocus().Label(S("palette.title"))
 				if in.Changed() {
 					a.searchAll(a.palette.query)

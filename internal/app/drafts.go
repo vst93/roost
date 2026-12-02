@@ -175,7 +175,7 @@ func (a *App) draftsView(c *ui.Context) {
 		back := a.overlayBack(c)
 		back.Children(func() {
 			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(Space16).Gap(Space12).
-				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("drafts.title")).Children(func() {
+				Radius(RadiusPanel)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("drafts.title")).Children(func() {
 				all := a.localDrafts("")
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					title := S("drafts.title")
@@ -206,7 +206,7 @@ func (a *App) draftsView(c *ui.Context) {
 					a.draftDetailView(c, detail)
 					return
 				}
-				ui.TextInput(c.Key("draft-filter"), &d.query).Label(S("drafts.filter")).Placeholder(S("drafts.filter")).AutoFocus().FillWidth()
+				a.textInput(c.Key("draft-filter"), &d.query).Label(S("drafts.filter")).Placeholder(S("drafts.filter")).AutoFocus().FillWidth()
 				ui.Text(c, S("drafts.hint")).FontSize(11).TextColor(a.pal.Text3)
 				items := a.filterLocalDrafts(all, d.query)
 				summary := fmt.Sprintf(S("drafts.matches"), len(items), len(all))

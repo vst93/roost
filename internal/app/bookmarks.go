@@ -172,7 +172,7 @@ func (a *App) bookmarksView(c *ui.Context) {
 		back := a.overlayBack(c)
 		back.Children(func() {
 			a.overlaySurface(c, ui.Column(c).Width(min(float32(580), w-32)).Height(min(float32(620), h-32)).Padding(Space16).Gap(Space12).
-				Radius(12)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("bookmarks.title")).Children(func() {
+				Radius(RadiusPanel)).Border(1, a.pal.Hairline).Role(ui.RoleDialog).Label(S("bookmarks.title")).Children(func() {
 				if d.all {
 					a.bookmarkLibraryContents(c, d)
 					return

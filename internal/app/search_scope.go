@@ -64,7 +64,8 @@ func (a *App) paletteScopeView(c *ui.Context) {
 			if source != "" {
 				label = string(source) + " · " + a.sourceName(source)
 			}
-			sel.Trigger.Label(S("palette.sourceScope")).Grow(1).Padding(Space8, Space8).Radius(6).Background(a.pal.Panel).Children(func() {
+			sel.Trigger.Label(S("palette.sourceScope")).Grow(1).Padding(Space8, Space8).Radius(RadiusControl).
+				MinHeight(a.tapMin()).Background(a.pal.Panel).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
 					ui.Icon(c, icon("chevron-down")).Size(10, 10).TextColor(a.pal.Text3)
@@ -75,7 +76,7 @@ func (a *App) paletteScopeView(c *ui.Context) {
 				_, h := c.Size()
 				ui.Scroll(c.Key("search-source-options")).MaxHeight(min(float32(280), h/2)).Children(func() {
 					option := func(id core.SourceID, label string) {
-						item := sel.Item(id).Label(label).Padding(Space8, Space12).Radius(5)
+						item := sel.Item(id).Label(label).Padding(Space8, Space12).Radius(RadiusControl)
 						if item.Highlighted() {
 							item.Background(a.pal.Selected)
 						}
