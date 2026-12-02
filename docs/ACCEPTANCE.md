@@ -496,8 +496,23 @@ amd64/arm64` 六目标交叉编译通过；六个提交都在 `origin/main`。
 5. **几何门禁把半透明缝误判成未绘制**。它把「未绘制」当成 `RGB(0,0,0)`，而浅色主题的
    分隔缝是黑色 8% 半透明，于是画对的缝被判成没画。改成只有 `A==255` 的黑才算。
 
+### 截图证据位置
+
+`docs/evidence/glass-rework/`：
+
+- `wide-dark.png` / `wide-dark-glass.png` — 同一界面的玻璃关/开对照；composer 与标题栏
+  从实色变磨砂。
+- `conversation-dark.png` / `conversation-dark-glass.png` — 正文从悬浮玻璃条下方滑过。
+- `settings-dark.png` / `settings-dark-glass.png` — 设置页两条路径（这一对是发现
+  「设置页在材质下没有表面」的那张图）。
+- `narrow-dark.png`、`wide-light.png` — 窄窗与浅色。
+- `settings-en-390x844.png`、`settings-en-520x460.png`、`settings-zh-Hans-390x844.png`
+  — `ROOST_SETTINGS_SHOTS` 的手机设置截图，本轮重新生成，确认手机布局继承了新样式
+  （字段圆角 10、无描边、分组靠留白）。
+
 ### 已知未做
 
-- `ROOST_SETTINGS_SHOTS` 的手机设置截图未随本轮更新（本轮未改手机设置布局）。
 - 真实窗口上的玻璃观感（GPU 渲染）只有 CPU tester 的截图证据；shader 与 CPU 渲染器
   的一致性由 `plugins/glass` 自己的测试保证，不在本仓库门禁范围内。
+- 对话框**没有离场动画**：mygo 的 `Exit` 与 `Enter` 一样要求父节点还在，而对话框关闭时
+  整棵子树一起消失。这是能力边界，不是遗漏。
