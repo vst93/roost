@@ -6,21 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// R25 settles R4-P1, which had been sitting in the ledger as "pending" since
-// R4: at 1240×820 the Appearance section starts below the fold (its heading was
-// measured at y=876 in an 820-high window). The question was whether it must be
-// pulled into the first screen, or whether scrolling to it is acceptable.
-//
-// The decision is: scrolling is acceptable, and it is now a pinned fact rather
-// than an open question. A settings page whose length depends on how many
-// fields a source has cannot promise that every section sits above the fold;
-// what it must promise is that nothing is unreachable. These gates hold that:
-// the Appearance controls are below the fold at 1240×820 (so the ledger entry
-// was accurate), and they are reachable by the keyboard at both 1240×820 and
-// the smallest window, with the scroller actually moving them into view.
-
-// r25Settings is the settings screen with a source open, which is the tallest
-// form and therefore the worst case for the section below it.
 func r25Settings(t *testing.T) *App {
 	t.Helper()
 	a := newTest(t)
@@ -29,33 +14,31 @@ func r25Settings(t *testing.T) *App {
 	return a
 }
 
-// TestAppearanceStartsBelowTheFoldAt1240 is G0: the R4-P1 measurement is still
-// true in a fresh frame, so this round's "scroll is fine" decision is about the
-// real layout and not about a section that quietly moved up.
-func TestAppearanceStartsBelowTheFoldAt1240(t *testing.T) {
-	a := r25Settings(t)
-	for _, tc := range []struct {
-		name string
-		w, h int
-	}{
-		{"1240x820", 1240, 820},
-		{"520x460", 520, 460},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			tt := ui.NewTester(a.View, tc.w, tc.h)
-			tt.Frame()
-			r, ok := tt.Find(S("settings.appearance"))
-			if !ok {
-				t.Fatalf("G0 %s the Appearance heading is not drawn at all", tc.name)
-			}
-			t.Logf("G0 %s appearance heading y=%g window height=%d belowFold=%v", tc.name, r.Y, tc.h, r.Y >= float32(tc.h))
-			if r.Y < float32(tc.h) {
-				// The settings form became shorter as obsolete product controls were
-				// removed. The useful contract is reachability; appearing above the
-				// fold is valid and needs no artificial spacer.
-				t.Logf("G0 %s Appearance now fits above the fold at y=%g", tc.name, r.Y)
-			}
-		})
+func TestAppearanceKeepsTheSourceEditor(t *testing.T) {
+	a := mobileSettingsApp(t)
+	owner := a.form.editing
+	tt := ui.NewTester(a.View, 640, 820)
+	tt.Frame()
+	settingsClickField(t, tt, S("settings.name"))
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("Unsaved name")
+	if err := tt.Click(S("settings.appearance")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Access(S("settings.name")); ok || !a.settingsAppearance {
+		t.Fatal("source form still visible in Appearance")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if a.form.editing != owner || a.form.name != "Unsaved name" {
+		t.Fatal("Appearance discarded the source form")
+	}
+	settingsClickField(t, tt, S("settings.name"))
+	tt.Key(ui.Cmd, ui.KeyZ)
+	tt.Frame()
+	if a.form.name != "Original name" {
+		t.Fatalf("editor lost its Undo history: %q", a.form.name)
 	}
 }
 
@@ -70,10 +53,6 @@ func r25Segmented(t *testing.T, tt *ui.Tester, first string) ui.Rect {
 	return r
 }
 
-// TestAppearanceIsReachableByKeyboard is G1: below the fold is only acceptable
-// because the keyboard reaches the controls and the scroller brings them into
-// view. Measured on a segmented control (Dark), which is what a person actually
-// operates.
 func TestAppearanceIsReachableByKeyboard(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -86,29 +65,16 @@ func TestAppearanceIsReachableByKeyboard(t *testing.T) {
 			a := r25Settings(t)
 			tt := ui.NewTester(a.View, tc.w, tc.h)
 			tt.Frame()
-			before := r25Segmented(t, tt, S("settings.themeDark"))
-			if before.Y+before.H <= float32(tc.h) {
-				t.Fatalf("G1 %s the theme control is already on screen at %+v; this gate is meant to prove the scroller brought it in", tc.name, before)
+			if !r17TabTo(t, tt, S("settings.appearance"), ui.Rect{}) {
+				t.Fatal("Tab did not reach Appearance")
 			}
+			tt.Key(0, ui.KeyEnter)
+			tt.Frame()
 			if !r17TabTo(t, tt, S("settings.themeDark"), ui.Rect{}) {
-				t.Fatalf("G1 %s Tab never reached the theme control, so the section below the fold is unreachable", tc.name)
+				t.Fatal("Tab did not reach the theme control")
 			}
-			st, ok := r17Focus(tt)
-			if !ok {
-				t.Fatalf("G1 %s the theme control has no focus after Tab reached it", tc.name)
-			}
-			after := r25Segmented(t, tt, S("settings.themeDark"))
-			t.Logf("G1 %s theme control %+v -> %+v in %dx%d", tc.name, before, after, tc.w, tc.h)
-			if after.Y < 0 || after.Y+after.H > float32(tc.h) {
-				t.Errorf("G1 %s the focused theme control is at y=%.1f..%.1f, outside the %d-high window: the scroller did not bring it into view",
-					tc.name, after.Y, after.Y+after.H, tc.h)
-			}
-			if after.Y >= before.Y {
-				t.Errorf("G1 %s the theme control did not move up (%g -> %g): reaching it did not scroll", tc.name, before.Y, after.Y)
-			}
-			if st.Rect.X < 0 || st.Rect.X+st.Rect.W > float32(tc.w) {
-				t.Errorf("G1 %s the focused theme control spans x=%.1f..%.1f, outside the %d-wide window",
-					tc.name, st.Rect.X, st.Rect.X+st.Rect.W, tc.w)
+			if r := r25Segmented(t, tt, S("settings.themeDark")); !rectInside(r, float32(tc.w), float32(tc.h)) {
+				t.Fatalf("theme control is clipped: %+v", r)
 			}
 		})
 	}
@@ -119,6 +85,7 @@ func TestAppearanceIsReachableByKeyboard(t *testing.T) {
 // window as the keyboard walks through it.
 func TestAppearanceControlsAllArrive(t *testing.T) {
 	a := r25Settings(t)
+	a.showAppearance()
 	const w, h = 520, 460
 	tt := ui.NewTester(a.View, w, h)
 	tt.Frame()

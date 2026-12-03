@@ -44,7 +44,7 @@ func (a *App) openSettings() {
 	a.cancelFormTest()
 	a.queueDetail = nil
 	a.screen = ScreenSettings
-	a.settingsSources = false
+	a.settingsSources, a.settingsAppearance = false, false
 	a.chooseSettingsSection(settingsLocal)
 	a.refresh()
 }
@@ -55,59 +55,71 @@ func (a *App) closeSettings() {
 	a.stopDiscovery()
 	a.confirm = confirmState{}
 	a.screen = ScreenChat
-	a.settingsSources = false
+	a.settingsSources, a.settingsAppearance = false, false
 	a.form = settingsForm{}
 	a.refresh()
 }
 
-// settingsView keeps two panes only when both have usable width. Compact
-// navigation hides (rather than destroys) the form and its native editor state.
+// Settings keeps the source editor mounted across pane and appearance changes.
 func (a *App) settingsView(c *ui.Context) {
 	bar := c.TitleBar()
 	compact := compactSettings(c)
-	// The content half is opaque, exactly as it is in the split view: only the
-	// sidebar floats on the window's material. Without this the settings page
-	// was the one screen that did not paint a surface, so on a window with a
-	// material every label sat on the desktop showing through the root — the
-	// whole form came out washed to the point of being unreadable, which the
-	// `settings-dark-glass` picture showed the first time it was taken.
 	ui.Column(c).Fill().Background(a.pal.Panel).Children(func() {
-		ui.Row(c).Height(maxf(bar.Bottom, 0)+52).Padding(bar.Bottom, Space16, 0, Space16).
-			Gap(Space12).AlignItems(ui.Center).DragWindow().Children(func() {
-			backLabel := S("header.back")
-			if compact && a.settingsSources {
-				backLabel = S("settings.returnContent")
-			}
-			if b := bareIconSquare(c, "chevron-left", backLabel, 44); b.MinHeight(44).Clicked() {
-				a.backSettings(compact)
-			}
-			ui.Text(c, S("settings.title")).FontSize(15).Bold().TextColor(a.pal.Text)
-			ui.Spacer(c)
-			if b := bareIconSquare(c, "help", S("help.title"), 44); b.KeyShortcuts(0, ui.KeyF1).MinHeight(44).Clicked() {
-				a.openShortcutHelp()
-			}
-			if a.settingsPrimaryButton(c, S("settings.done")).MinHeight(44).Clicked() {
-				a.closeSettings()
-			}
+		ui.Column(c).PaddingTop(bar.Bottom).Children(func() {
+			ui.Row(c).Height(ToolbarHeight).Margin(0, Space12, Space8, Space12).Padding(0, Space8).
+				Gap(Space8).AlignItems(ui.Center).DragWindow().Radius(RadiusPanel).Material(a.pal.chrome()).Children(func() {
+				backLabel := S("header.back")
+				if a.settingsAppearance || compact && a.settingsSources {
+					backLabel = S("settings.returnContent")
+				}
+				if b := bareIconSquare(c, "chevron-left", backLabel, a.actionSize()); b.Clicked() {
+					a.backSettings(compact)
+				}
+				ui.Text(c, S("settings.title")).FontSize(FontInput).Bold().TextColor(a.pal.Text)
+				ui.Spacer(c)
+				if b := bareIconSquare(c, "help", S("help.title"), a.actionSize()); b.KeyShortcuts(0, ui.KeyF1).Clicked() {
+					a.openShortcutHelp()
+				}
+				if a.settingsPrimaryButton(c, S("settings.done")).Radius(RadiusPill).Clicked() {
+					a.closeSettings()
+				}
+			})
 		})
 		a.localStorageBanner(c)
-		ui.Row(c.Key("settings-navigation")).Hidden(!compact).Padding(Space8, Space12).Gap(Space12).AlignItems(ui.Center).Children(func() {
-			if a.settingsButton(c, S("settings.sources")).MinHeight(44).Clicked() {
-				a.settingsSources = !a.settingsSources
+		ui.Row(c.Key("settings-navigation")).Hidden(!compact).Padding(0, Space16, Space8, Space16).
+			Gap(Space4).AlignItems(ui.Center).Children(func() {
+			if a.preferencesNavButton(c, S("settings.sources"), !a.settingsAppearance).Clicked() {
+				if a.settingsAppearance {
+					a.settingsAppearance = false
+				} else {
+					a.settingsSources = !a.settingsSources
+				}
 			}
-			ui.Text(c, a.settingsSection.title()).FontSize(12).TextColor(a.pal.Text2).MaxLines(1).Grow(1)
+			if a.preferencesNavButton(c, S("settings.appearance"), a.settingsAppearance).Clicked() {
+				a.showAppearance()
+			}
 		})
 		ui.Row(c.Key("settings-panes")).Grow(1).MinHeight(0).FillWidth().AlignItems(ui.Stretch).Children(func() {
 			a.sourcesColumn(c)
-			// The same seam the sidebar has in the chat layout: one 1px line,
-			// never a shadow, between the two panes of settings. The two halves
-			// differ by one step of grey, and the line is what makes that step
-			// read as a seam rather than as a mis-set colour.
-			ui.Box(c.Key("settings-divider")).Hidden(compact).Width(1).Background(a.pal.Hairline).FillHeight()
 			a.settingsForm(c)
 		})
 		a.toastLayer(c)
 	})
+}
+
+func (a *App) showAppearance() {
+	a.settingsAppearance, a.settingsSources = true, false
+}
+
+func (a *App) preferencesNavButton(c *ui.Context, label string, selected bool) ui.Element {
+	b := ui.ButtonBase(c).Label(label).AccessSelected(selected).Justify(ui.Start).
+		Padding(0, Space12).Radius(RadiusControl).MinHeight(max(a.actionSize(), settingsControlHeight(c)))
+	if selected {
+		b.Background(a.pal.Selected)
+	} else if b.Hovered() || b.Pressed() {
+		b.Background(a.pal.Hover)
+	}
+	return b.Children(func() { ui.Text(c, label).FontSize(13).TextColor(a.pal.Text).MaxLines(1) })
 }
 
 func hasSource(list []core.Source, id core.SourceID) bool {
@@ -121,7 +133,7 @@ func hasSource(list []core.Source, id core.SourceID) bool {
 
 // editSource opens a source in the form.
 func (a *App) editSource(src core.Source) {
-	a.settingsSources = false
+	a.settingsSources, a.settingsAppearance = false, false
 	a.cancelFormTest()
 	a.confirm = confirmState{}
 	a.settingsSection = sourceSection(a.settings.Get(), src)
@@ -228,6 +240,11 @@ func (a *App) settingsPrimaryButton(c *ui.Context, label string) ui.Element {
 }
 
 func (a *App) backSettings(compact bool) {
+	if a.settingsAppearance {
+		a.settingsAppearance = false
+		a.refresh()
+		return
+	}
 	if compact && a.settingsSources {
 		a.settingsSources = false
 		a.refresh()
@@ -236,47 +253,58 @@ func (a *App) backSettings(compact bool) {
 	a.closeSettings()
 }
 
-// settingsForm is the right-hand pane: the source's fields, the test button,
-// and the appearance controls below them.
 func (a *App) settingsForm(c *ui.Context) {
 	compact := compactSettings(c)
 	padding := Space24
 	if compact {
 		padding = Space16
 	}
-	ui.Scroll(c.Key("settings-content")).Hidden(compact && a.settingsSources).Grow(1).MinHeight(0).FillHeight().Children(func() {
-		ui.Column(c).Padding(Space24, padding).Gap(Space24).FillWidth().MaxWidth(fieldWidth + padding*2).Children(func() {
+	ui.Column(c.Key("settings-workspace")).Hidden(compact && a.settingsSources).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+		ui.Column(c.Key("settings-source-page")).Hidden(a.settingsAppearance).Grow(1).MinHeight(0).Children(func() {
+			ui.Scroll(c.Key("settings-content")).Grow(1).MinHeight(0).FillWidth().AlignItems(ui.Center).Children(func() {
+				ui.Column(c).FillWidth().MaxWidth(fieldWidth+padding*2).Padding(Space24, padding).Gap(Space16).Children(func() {
+					if a.form.editing != nil {
+						a.sourceFields(c)
+					} else if a.settingsSection == settingsLocal {
+						a.localServices(c)
+					} else {
+						a.manualSourcesIntro(c)
+					}
+				})
+			})
 			if a.form.editing != nil {
-				a.sourceFields(c)
-			} else if a.settingsSection == settingsLocal {
-				a.localServices(c)
-			} else {
-				a.manualSourcesIntro(c)
+				ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(Space4, padding, Space12, padding).Children(func() {
+					ui.Column(c).FillWidth().MaxWidth(fieldWidth).Padding(Space8).Radius(RadiusCard).
+						Material(a.pal.composerGlass()).Children(func() { a.sourceActions(c, a.form.editing) })
+				})
 			}
-			a.appearanceFields(c)
+		})
+		ui.Scroll(c.Key("settings-appearance-page")).Hidden(!a.settingsAppearance).Grow(1).MinHeight(0).
+			FillWidth().AlignItems(ui.Center).Children(func() {
+			ui.Column(c).FillWidth().MaxWidth(fieldWidth+padding*2).Padding(Space24, padding).Gap(Space16).
+				Children(func() { a.appearanceFields(c) })
 		})
 	})
 }
 
-// sectionTitle is the heading of one group of settings.
-//
-// It used to carry a rule under it, and with two groups on the page the form
-// read as a table with two rows. The label alone, at 11 points and open
-// tracking, over a 24-point gap, is enough to start a group: the eye reads
-// the space, and nothing has to be drawn to make it.
+func (a *App) settingsHeading(c *ui.Context, title string) {
+	ui.Text(c, title).FontSize(22).Bold().TextColor(a.pal.Text)
+}
+
 func (a *App) sectionTitle(c *ui.Context, title string) {
-	ui.Column(c).Gap(Space8).Padding(Space24, 0, 0, 0).Children(func() {
-		a.label(c, title, a.pal.Text3)
-	})
+	ui.Text(c, title).FontSize(FontBodySm).Bold().TextColor(a.pal.Text).PaddingTop(Space4)
 }
 
 func (a *App) sourceFields(c *ui.Context) {
 	compact := compactSettings(c)
 	src := a.form.editing
 	managed := a.settings.Get().Access[src.ID].Local
-	ui.Text(c, S("settings.editSource")).FontSize(15).Bold().TextColor(a.pal.Text)
-	if src.ID != "" {
-		a.sourceDiagnostics(c, src.ID)
+	a.settingsHeading(c, S("settings.editSource"))
+	_, connectedSource := a.client.Conn(src.ID)
+	if src.ID != "" && (connectedSource || !a.settings.Get().Enabled(src.ID)) {
+		ui.Column(c).Padding(Space12).Radius(RadiusCard).Background(a.pal.Bg).Children(func() {
+			a.sourceDiagnostics(c, src.ID)
+		})
 	}
 
 	// One field: a label, an input of a readable width, and the hint under it
@@ -285,7 +313,7 @@ func (a *App) sourceFields(c *ui.Context) {
 	field := func(label string, v *string, placeholder, hint string) {
 		ui.Column(c).Gap(Space8).Children(func() {
 			ui.Text(c, label).FontSize(12).TextColor(a.pal.Text2)
-			in := a.textInput(c.Key(label), v).Label(label).Placeholder(placeholder).Grow(1)
+			in := a.textInput(c.Key(label), v).Label(label).Placeholder(placeholder).Grow(1).Background(a.pal.fieldFill()).Radius(RadiusControl)
 			if compact {
 				in.MinHeight(44)
 			}
@@ -349,7 +377,7 @@ func (a *App) sourceFields(c *ui.Context) {
 		field(S("settings.user"), &a.form.user, "", "")
 		ui.Column(c).Gap(Space8).Children(func() {
 			ui.Text(c, S("settings.pass")).FontSize(12).TextColor(a.pal.Text2)
-			in := a.textInput(c.Key("source-password"), &a.form.pass).Label(S("settings.pass")).Password().Grow(1)
+			in := a.textInput(c.Key("source-password"), &a.form.pass).Label(S("settings.pass")).Password().Grow(1).Background(a.pal.fieldFill()).Radius(RadiusControl)
 			if compact {
 				in.MinHeight(44)
 			}
@@ -366,45 +394,43 @@ func (a *App) sourceFields(c *ui.Context) {
 		field(S("settings.addr"), &a.form.addr, "/run/user/1000/herdr.sock", "")
 	}
 
-	// The buttons sit with the fields they act on, left-aligned under them,
-	// rather than pushed to the far right edge of the window.
-	ui.Row(c).Gap(Space8).Wrap().AlignItems(ui.Center).Children(func() {
-		if a.settingsButton(c, S("settings.test")).Disabled(a.form.testing || !a.settings.Get().Enabled(src.ID)).Clicked() {
+	if src.ID != "" {
+		if a.settingsButton(c, S("settings.delete")).Clicked() {
+			id := src.ID
+			a.confirm = confirmState{
+				open: true, title: S("settings.delete"),
+				body:  view.SourceLabel(*src) + " · " + string(src.ID) + "\n" + S("remote.removeHint"),
+				onYes: func() { a.removeSource(id) },
+			}
+		}
+	}
+	if a.confirm.open {
+		a.confirmDialog(c)
+	}
+}
+
+func (a *App) sourceActions(c *ui.Context, src *core.Source) {
+	ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+		if a.settingsButton(c, S("settings.test")).Radius(RadiusPill).
+			Disabled(a.form.testing || !a.settings.Get().Enabled(src.ID)).Clicked() {
 			a.testSource()
 		}
 		if a.form.testing {
 			ui.Spinner(c)
 		}
-		if a.form.testMsg != "" {
-			col := a.pal.Done
-			if a.form.testErr {
-				col = a.pal.Blocked
-			}
-			ui.Text(c, a.form.testMsg).FontSize(12).TextColor(col).MaxWidth(420)
-		}
 		ui.Spacer(c)
-		if src.ID != "" {
-			if a.settingsButton(c, S("settings.delete")).Clicked() {
-				id := src.ID
-				a.confirm = confirmState{
-					open: true, title: S("settings.delete"),
-					body: view.SourceLabel(*src) + " · " + string(src.ID) + "\n" + S("remote.removeHint"),
-					onYes: func() {
-						a.removeSource(id)
-					},
-				}
-			}
-		}
-		a.settingsPrimaryButton(c, S("settings.save")).Disabled(strings.TrimSpace(a.form.name) == "").OnClick(func() {
-			a.saveSource()
-		})
+		a.settingsPrimaryButton(c, S("settings.save")).Radius(RadiusPill).
+			Disabled(strings.TrimSpace(a.form.name) == "").OnClick(a.saveSource)
 	})
-
-	if a.form.err != nil {
-		ui.Text(c, a.form.err.Error()).FontSize(12).TextColor(a.pal.Blocked)
+	if a.form.testMsg != "" {
+		col := a.pal.Done
+		if a.form.testErr {
+			col = a.pal.Blocked
+		}
+		ui.Text(c, a.form.testMsg).FontSize(12).TextColor(col).Padding(Space8, Space4, 0, Space4)
 	}
-	if a.confirm.open {
-		a.confirmDialog(c)
+	if a.form.err != nil {
+		ui.Text(c, a.form.err.Error()).FontSize(12).TextColor(a.pal.Blocked).Padding(Space8, Space4, 0, Space4)
 	}
 }
 
@@ -435,8 +461,7 @@ func (a *App) confirmDialog(c *ui.Context) {
 // appearanceFields is the theme, language and notification controls.
 func (a *App) appearanceFields(c *ui.Context) {
 	s := a.settings.Get()
-	ui.Text(c, S("settings.appearance")).FontSize(FontInput).Bold().TextColor(a.pal.Text).
-		Padding(Space24, 0, 0, 0)
+	a.settingsHeading(c, S("settings.appearance"))
 
 	ui.Column(c).Gap(Space4).Children(func() {
 		a.label(c, S("settings.theme"), a.pal.Text3)
@@ -468,11 +493,13 @@ func (a *App) appearanceFields(c *ui.Context) {
 		}
 	})
 
-	notify := s.Notify
-	if ui.Switch(c, &notify).MinHeight(a.tapMin()).MinWidth(a.tapMin()).Changed() {
-		a.setSettings(func(st *store.Settings) { st.Notify = notify })
-	}
-	ui.Text(c, S("settings.notifications")).FontSize(12).TextColor(a.pal.Text2)
+	ui.Row(c).Padding(Space12).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).Background(a.pal.Bg).Children(func() {
+		ui.Text(c, S("settings.notifications")).FontSize(13).TextColor(a.pal.Text).Grow(1)
+		notify := s.Notify
+		if ui.Switch(c, &notify).Label(S("settings.notifications")).MinHeight(a.tapMin()).MinWidth(a.tapMin()).Changed() {
+			a.setSettings(func(st *store.Settings) { st.Notify = notify })
+		}
+	})
 }
 
 // testSource probes the source in the form without saving it.

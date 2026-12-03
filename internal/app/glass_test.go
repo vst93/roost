@@ -3,6 +3,7 @@ package app
 import (
 	"image"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -21,7 +22,7 @@ import (
 // owns, clear of the 1px divider and of the header.
 var (
 	sidebarRegion = image.Rect(0, 0, int(SidebarWidth-2), 820)
-	contentRegion = image.Rect(int(SidebarWidth+1), 0, 1200, 820)
+	contentRegion = image.Rect(int(SidebarWidth), 0, 1200, 820)
 )
 
 // alphaShare is the fraction of pixels in r whose alpha is exactly a. It is the
@@ -87,7 +88,7 @@ func TestNoVibrancyPaintsBothHalves(t *testing.T) {
 	}
 }
 
-// With a material the sidebar paints pal.Glass: its deepest grey at 80%, so the
+// With a material the sidebar paints a tinted lens, so the
 // frosted desktop reads through it, and rows and controls paint over that.
 //
 // The check is the glass's own alpha, not "not fully opaque". A sidebar that
@@ -101,7 +102,7 @@ func TestVibrancyLetsTheSidebarFloatAndKeepsContentOpaque(t *testing.T) {
 	img := frameWith(t, a, true, 1240, 820)
 	glass := alphaShare(img, sidebarRegion, a.pal.Glass.A)
 	if glass < 0.3 {
-		t.Errorf("sidebar: %.3f of its pixels are pal.Glass (alpha %d), want >= 0.3 — the pane is not painted",
+		t.Errorf("sidebar: %.3f of its pixels are lens tint (alpha %d), want >= 0.3 — the pane is not painted",
 			glass, a.pal.Glass.A)
 	}
 	// The rest of the sidebar is rows, text and controls, painted on top.
@@ -167,6 +168,8 @@ func TestSelectedRowPaintsOverTheMaterial(t *testing.T) {
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.SetVibrancy(true)
 	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
 
 	s, ok := a.session()
 	if !ok {
@@ -175,7 +178,7 @@ func TestSelectedRowPaintsOverTheMaterial(t *testing.T) {
 	// The accessible label carries the session's identity precisely so the row
 	// can be located without guessing at coordinates.
 	label := a.sessionTitle(s) + " · " + a.sourceName(s.Source) + " · " + string(s.Source) + " / " + s.ID
-	row, found := tt.Access(label)
+	row, found := tt.AccessByRole(ui.RoleButton, label)
 	if !found {
 		t.Fatalf("selected row %q not found", label)
 	}

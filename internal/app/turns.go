@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
@@ -54,31 +55,117 @@ func (a *App) currentTurn(turns []conversationTurn) int {
 	return max(0, sort.Search(len(turns), func(i int) bool { return turns[i].row > first })-1)
 }
 
-func (a *App) jumpToTurn(turn conversationTurn) {
+const turnScrollTime = 340 * time.Millisecond
+
+type turnGlide struct {
+	active, measured bool
+	destination      float32
+	attempts         int
+}
+
+func (a *App) jumpToTurn(c *ui.Context, turn conversationTurn) {
 	a.turnJump = turnJumpState{id: a.transcript[turn.row].ID}
 	a.following = false
 	a.list.FollowEnd = false
-	a.list.ScrollTo(turn.row, ui.Start)
-	a.refresh()
+	if c.Preferences().ReduceMotion {
+		a.list.ScrollTo(turn.row, ui.Start)
+	} else {
+		a.turnGlide = turnGlide{active: true}
+	}
+	c.Invalidate()
 }
 
-func (a *App) turnRail(c *ui.Context, turns []conversationTurn, inset float32) {
-	// Reserve a gutter in the transcript. The rail floats within it above the
-	// scroll edge and never shares the composer's or transcript's hit area.
-	ui.Column(c).Absolute().Right(Space4).Top(inset).Bottom(Space16).Justify(ui.Center).
+// MyGo measures a virtual transcript as it scrolls. Glide toward an estimated
+// offset and refine it as soon as the target row enters the viewport.
+func (a *App) advanceTurnGlide(c *ui.Context, row int, viewport ui.Rect, rowY float32, found bool, topPadding float32) {
+	g, scroll := &a.turnGlide, &a.transcriptScroll
+	if !g.active {
+		return
+	}
+	duration := turnScrollTime
+	destination := scroll.Y
+	if g.attempts > 0 {
+		destination = g.destination
+		if !scroll.Scrolling() && abs32(scroll.Y-destination) > 2 {
+			// The native scroller cancels its animation on wheel, drag and touch.
+			a.turnJump, *g = turnJumpState{}, turnGlide{}
+			c.Invalidate()
+			return
+		}
+		duration = turnScrollTime / 2
+	}
+	if found && !g.measured {
+		destination = scroll.Y + rowY - viewport.Y - topPadding
+		g.measured = true
+	} else if !scroll.Scrolling() && !g.measured {
+		if g.attempts >= 3 {
+			a.list.ScrollTo(row, ui.Start)
+			*g = turnGlide{}
+			c.Invalidate()
+			return
+		}
+		first, _ := a.list.Visible()
+		average := (scroll.MaxY + viewport.H - topPadding) / float32(len(a.transcript))
+		if g.attempts == 0 {
+			destination = float32(row) * average
+		} else {
+			destination = scroll.Y + float32(row-first)*average
+		}
+		g.attempts++
+	} else if !scroll.Scrolling() {
+		*g = turnGlide{}
+		c.Invalidate()
+		return
+	} else {
+		return
+	}
+	g.destination = max(0, min(scroll.MaxY, destination))
+	if g.attempts == 0 {
+		g.attempts = 1
+	}
+	scroll.ScrollTo(0, g.destination, ui.Animation{Duration: duration})
+	c.Invalidate()
+}
+
+func abs32(v float32) float32 { return max(v, -v) }
+
+func (a *App) turnRail(c *ui.Context, turns []conversationTurn, inset, bottom float32) {
+	_, height := c.Size()
+	// Keep the overview useful on tall and short windows. At most five direct
+	// stops flank the current turn. The index opens the full set.
+	current := a.currentTurn(turns)
+	count := min(len(turns), max(0, min(5, int((height-inset-bottom-180)/24))))
+	start := max(0, min(current-count/2, len(turns)-count))
+	ui.Column(c).Absolute().Right(Space4).Top(inset).Bottom(max(Space16, bottom)).Justify(ui.Center).
 		PassThrough().ZIndex(1).Children(func() {
 		ui.Column(c).Padding(Space4, 0).AlignItems(ui.Center).Radius(RadiusPill).
-			Border(1, a.pal.Hairline.Alpha(.5)).Material(a.pal.chrome()).Children(func() {
-			current := a.currentTurn(turns)
-			if b := bareIconSquare(c, "arrow-up", S("turn.previous"), a.actionSize()).Disabled(current == 0); b.Clicked() {
-				a.jumpToTurn(turns[current-1])
+			Material(a.pal.chrome()).Children(func() {
+			for i := start; i < start+count; i++ {
+				label := fmt.Sprintf(S("turn.position"), i+1, len(turns))
+				b := ui.ButtonBase(c.Key(a.transcript[turns[i].row].ID)).Size(Space32, Space24).
+					Label(label).Tooltip(turnPrompt(turns[i].prompt)).Radius(RadiusPill).AccessSelected(i == current)
+				col, width := a.pal.Text3.Alpha(.54), Space8
+				if i == current {
+					col, width = a.pal.Accent, Space16
+				} else if b.Hovered() || b.Pressed() {
+					col, width = a.pal.Text, Space12
+				}
+				b.Children(func() { ui.Box(c).Size(width, 3).Radius(2).Background(col) })
+				if b.Clicked() {
+					a.jumpToTurn(c, turns[i])
+				}
 			}
 			a.turnPicker(c, turns, current, true)
-			if b := bareIconSquare(c, "arrow-down", S("turn.next"), a.actionSize()).Disabled(current == len(turns)-1); b.Clicked() {
-				a.jumpToTurn(turns[current+1])
-			}
 		})
 	})
+}
+
+func turnPrompt(prompt string) string {
+	prompt = strings.Join(strings.Fields(prompt), " ")
+	if chars := []rune(prompt); len(chars) > 100 {
+		return string(chars[:100]) + "…"
+	}
+	return prompt
 }
 
 func (a *App) turnPicker(c *ui.Context, turns []conversationTurn, current int, rail bool) {
@@ -111,14 +198,20 @@ func (a *App) turnPicker(c *ui.Context, turns []conversationTurn, current int, r
 			Background(a.pal.Elevated))
 		ui.Row(c).AlignItems(ui.Center).Padding(Space12).Gap(Space8).Children(func() {
 			ui.Text(c, S("turn.title")).FontSize(FontBodySm).Bold().TextColor(a.pal.Text).Grow(1)
-			ui.Text(c, fmt.Sprintf("%d / %d", current+1, len(turns))).FontSize(FontLabel).TextColor(a.pal.Text2)
+			if b := bareIconSquare(c, "arrow-up", S("turn.previous"), a.actionSize()).Disabled(current == 0); b.Clicked() {
+				a.jumpToTurn(c, turns[current-1])
+				*open = false
+				trigger.Focus()
+			}
+			if b := bareIconSquare(c, "arrow-down", S("turn.next"), a.actionSize()).Disabled(current == len(turns)-1); b.Clicked() {
+				a.jumpToTurn(c, turns[current+1])
+				*open = false
+				trigger.Focus()
+			}
 		})
 		ui.Scroll(c.Key("turn-options")).MaxHeight(min(float32(320), h*.42)).Padding(0, Space8, Space8, Space8).Children(func() {
 			for i, turn := range turns {
-				prompt := strings.Join(strings.Fields(turn.prompt), " ")
-				if chars := []rune(prompt); len(chars) > 100 {
-					prompt = string(chars[:100]) + "…"
-				}
+				prompt := turnPrompt(turn.prompt)
 				label := fmt.Sprintf("%d · %s", i+1, prompt)
 				b := ui.ButtonBase(c).Label(label).MinHeight(a.actionSize()).Padding(Space4, Space8).
 					Radius(RadiusControl).Gap(Space8).Justify(ui.Start).FillWidth()
@@ -132,7 +225,7 @@ func (a *App) turnPicker(c *ui.Context, turns []conversationTurn, current int, r
 					ui.Text(c, prompt).FontSize(12).TextColor(a.pal.Text).Grow(1).MaxLines(1)
 				})
 				if b.Clicked() {
-					a.jumpToTurn(turn)
+					a.jumpToTurn(c, turn)
 					*open = false
 					trigger.Focus()
 				}

@@ -49,56 +49,17 @@ func r11Composer(t *testing.T, a *App, w, h int) (*ui.Tester, ui.Rect) {
 	return tt, rect
 }
 
-// r11HairlineRun counts the vertical border lines crossed on one horizontal
-// scan through the composer: one surface has two, nested boxes have four.
-func r11HairlineRun(tt *ui.Tester, y, x0, x1 float32) []float32 {
-	img := tt.Image()
-	hair := a_hairlineRGB()
-	var xs []float32
-	for x := int(x0); x < int(x1); x++ {
-		r, g, b, _ := img.At(x, int(y)).RGBA()
-		if uint8(r>>8) == hair[0] && uint8(g>>8) == hair[1] && uint8(b>>8) == hair[2] {
-			xs = append(xs, float32(x))
-		}
-	}
-	return xs
-}
-
-func a_hairlineRGB() [3]uint8 {
-	c := Dark().Hairline
-	return [3]uint8{c.R, c.G, c.B}
-}
-
-// G0: the composer is one surface, and nothing inside it draws a second box.
-//
-// It used to be one *bordered* surface: the shell carried a 1px hairline and
-// this test counted it. The shell is now a pane of glass with no outline at
-// all — a material with a hairline drawn round it is a material that has been
-// put back in a frame — so the rule becomes the one that still means
-// something: no border anywhere inside the composer, and the editor still
-// paints the shell's own colour rather than a second surface.
-func TestComposerIsOneSurface(t *testing.T) {
+// The empty editor is visibly recessed within the surrounding glass.
+func TestComposerHasRecessedEditor(t *testing.T) {
 	a := r11App(t, 3)
 	tt, rect := r11Composer(t, a, 1240, 820)
 	img := tt.Image()
-	mid := int(rect.Y + rect.H/2)
-	near := r11HairlineRun(tt, float32(mid), rect.X-3, rect.X+2)
-	if len(near) != 0 {
-		t.Errorf("G0 inner box: hairline pixels at the editor's own edge: %v (editor %+v)", near, rect)
-	}
-	outer := r11HairlineRun(tt, float32(mid), rect.X-20, rect.X-3)
-	if len(outer) != 0 {
-		t.Errorf("G0 the composer is outlined: hairline pixels %v outside the editor (editor %+v)", outer, rect)
-	}
-	// Sample the empty glass immediately inside and outside the editor.
 	x := int(rect.X + rect.W/2)
-	inside := img.RGBAAt(x, mid)
-	outside := img.RGBAAt(x, int(rect.Y+rect.H)+1)
-	if inside != outside {
-		t.Errorf("editor and its shell have different surfaces: %v and %v", inside, outside)
+	inside := img.RGBAAt(x, int(rect.Y+rect.H/2))
+	outside := img.RGBAAt(x, int(rect.Y+rect.H)+2)
+	if inside == outside {
+		t.Fatalf("editor and surrounding glass have the same fill: %v", inside)
 	}
-	t.Logf("G0 editor=%+v outerHairlines=%d edgeHairlines=%d surface=#%02X%02X%02X",
-		rect, len(outer), len(near), inside.R, inside.G, inside.B)
 }
 
 // G1: the main action sits beside the editor. The queue action stays visible

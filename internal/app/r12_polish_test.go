@@ -233,7 +233,7 @@ func r12Rows(tt *ui.Tester) []ui.Rect {
 	var out []ui.Rect
 	for _, info := range tt.AccessAll() {
 		b := info.Bounds
-		if info.Focusable && b.W > SidebarWidth-2*Space8-2 && b.W < SidebarWidth-2*Space8+2 && b.H > RowHeight-2 && b.H < RowHeight+2 && b.X < 20 {
+		if info.Focusable && b.W > SidebarWidth-2*Space12-2 && b.W < SidebarWidth-2*Space12+2 && b.H > RowHeight-2 && b.H < RowHeight+2 && b.X < 20 {
 			out = append(out, b)
 		}
 	}

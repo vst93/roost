@@ -239,11 +239,8 @@ func TestSettingsIsReachableAndComesBack(t *testing.T) {
 }
 
 // TestLanguageSwitchChangesTheInterface is the rule that the language control
-// is reachable and effective from the keyboard: Tab walks the settings form to
-// the language group, focusing it scrolls it into the window, and the arrow keys
-// switch the interface to Chinese and save it. The group sits below the fold of
-// the 820-high form, so the test reaches it the way a person does — by focus,
-// not by a pointer click that the window would refuse.
+// is reachable through the Appearance page and switches the interface from
+// the keyboard. The setting survives reopening the app.
 func TestLanguageSwitchChangesTheInterface(t *testing.T) {
 	for _, width := range []int{1240, 640} {
 		t.Run(fmt.Sprintf("%d", width), func(t *testing.T) {
@@ -259,6 +256,11 @@ func TestLanguageSwitchChangesTheInterface(t *testing.T) {
 				t.Fatalf("the interface is not English before the switch; texts = %q", tt.Texts())
 			}
 
+			if tabTo(tt, S("settings.appearance"), 40) == 0 {
+				t.Fatal("Tab never reached Appearance")
+			}
+			tt.Key(0, ui.KeyEnter)
+			tt.Frame()
 			steps := tabTo(tt, "English", 40)
 			if steps == 0 {
 				t.Fatalf("Tab never reached the language group in 40 presses; controls = %v", accessSummary(tt))
@@ -294,8 +296,7 @@ func TestLanguageSwitchChangesTheInterface(t *testing.T) {
 }
 
 // TestThemeSwitchChangesThePalette is the rule that the theme control really
-// repaints: it is reachable by the wheel in the scrollable settings form, the
-// window starts dark, and one click makes it light — the whole palette, not
+// repaints: the window starts dark, and one click makes it light — the whole palette, not
 // just one field — and it stays light when settings are closed and reopened.
 // It never touches the System segment: headless mygo asks the system for its
 // appearance there, which blocks the event loop.
@@ -308,23 +309,12 @@ func TestThemeSwitchChangesThePalette(t *testing.T) {
 			tt := ui.NewTester(a.View, width, 820)
 			tt.Frame()
 
-			// The appearance group is below the fold of the 820-high form, so
-			// scroll it into the window the way a person would.
-			var light ui.Rect
-			scrolls := 0
-			for ; scrolls < 10; scrolls++ {
-				if r, ok := tt.Find(S("settings.themeLight")); ok && r.W > 0 {
-					light = r
-					break
-				}
-				tt.Scroll(float32(width)/2, 400, 0, 120)
-				tt.Frame()
+			if err := tt.Click(S("settings.appearance")); err != nil {
+				t.Fatal(err)
 			}
-			if light.W == 0 {
-				r, ok := tt.Find(S("settings.themeLight"))
-				t.Fatalf("the Light control is not visible after %d scrolls: found = %v, rect = %+v", scrolls, ok, r)
-			}
-			if !rectInside(light, float32(width), 820) {
+			tt.Frame()
+			light, ok := tt.Find(S("settings.themeLight"))
+			if !ok || !rectInside(light, float32(width), 820) {
 				t.Fatalf("the Light control is not inside the window: %+v", light)
 			}
 

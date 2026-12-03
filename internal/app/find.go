@@ -96,7 +96,7 @@ func (a *App) locateHistoryRow(i int) {
 		a.folded[e.ID] = true
 	}
 	a.following = false
-	a.turnJump = turnJumpState{}
+	a.turnJump, a.turnGlide = turnJumpState{}, turnGlide{}
 	a.list.FollowEnd = false
 	a.list.ScrollTo(i, ui.Start)
 	a.refresh()

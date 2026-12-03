@@ -34,7 +34,7 @@ func r18ProseSpan(t *testing.T, tt *ui.Tester, wide bool) (left, right, widest f
 		if hasComp && b.Y >= comp.Y-4 {
 			continue // the composer's hint line is not the transcript
 		}
-		if wide && b.X < SidebarWidth+1 {
+		if wide && b.X < SidebarWidth {
 			continue // the sidebar is its own column
 		}
 		if b.X < left {
@@ -76,9 +76,9 @@ func TestTranscriptProseIsAReadingColumn(t *testing.T) {
 		}
 		// The chat pane runs from the sidebar's edge to the window's edge, so the
 		// column is centred when the two gutters match.
-		paneLeft, paneRight := SidebarWidth+1, float32(1240)
+		paneLeft, paneRight := SidebarWidth, float32(1240)
 		if a.sidebarWidth > 0 {
-			paneLeft = a.sidebarWidth + 1
+			paneLeft = a.sidebarWidth
 		}
 		leftGap, rightGap := left-paneLeft, paneRight-right
 		t.Logf("G0 wide gutters left=%.1f right=%.1f diff=%.1f", leftGap, rightGap, leftGap-rightGap)

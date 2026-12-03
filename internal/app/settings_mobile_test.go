@@ -56,7 +56,7 @@ func TestSettingsMobileFullWidthAndSafeArea(t *testing.T) {
 				if field.Bounds.W < min || field.Bounds.X < 0 || field.Bounds.X+field.Bounds.W > float32(size[0]) {
 					t.Fatal("compressed/overflowed form", field.Bounds)
 				}
-				_, nav := tt.Access(S("settings.sources"))
+				_, nav := tt.AccessByRole(ui.RoleButton, S("settings.sources"))
 				if nav != (size[0] < 720) {
 					t.Fatal("wrong responsive navigation", nav)
 				}
@@ -240,14 +240,17 @@ func TestSettingsMobileAdvancedKindAndSingleSafeArea(t *testing.T) {
 	// the shared small-window session list. This uses the actual runtime layout.
 	a.screen = ScreenChat
 	a.hasSel = false
+	a.platform = "ios"
 	tt.SetSize(390, 844)
 	tt.SetInsets(24, 0, 28, 0)
 	tt.Frame()
-	settings, ok := tt.AccessByRole(ui.RoleButton, S("header.settings"))
-	if !ok {
-		t.Fatal("settings navigation missing")
+	var tab ui.Rect
+	for _, node := range tt.AccessAll() {
+		if node.Role == ui.RoleButton && node.Name == S("tab.settings") && node.Bounds.Y > tab.Y {
+			tab = node.Bounds
+		}
 	}
-	if settings.Bounds.Y+settings.Bounds.H < 800 || settings.Bounds.Y+settings.Bounds.H > 816 {
-		t.Fatal("insets duplicated or ignored", settings.Bounds)
+	if bottom := tab.Y + tab.H; bottom < 800 || bottom > 816 {
+		t.Fatal("insets duplicated or ignored", tab)
 	}
 }

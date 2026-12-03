@@ -173,14 +173,7 @@ func (a *App) splitView(c *ui.Context, windowMaterial bool) {
 	bar := c.TitleBar()
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		a.sidebar(c, bar, windowMaterial)
-		// One 1px line, never a shadow and never thicker. Over the material it
-		// is the translucent white stroke; over opaque surfaces it is the
-		// hairline grey.
-		divider := a.pal.Hairline
-		if windowMaterial {
-			divider = a.pal.Stroke
-		}
-		ui.Box(c).Width(1).Background(divider).FillHeight()
+
 		// The content half is always opaque. Only the sidebar floats on the
 		// material; letting the transcript go transparent would put the
 		// desktop behind the text, and no sentence is readable over a
@@ -463,7 +456,7 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 			a.transcriptView(c, listInset, inset, right, len(turns) > 1)
 		})
 		if rail {
-			a.turnRail(c, turns, listInset)
+			a.turnRail(c, turns, listInset, inset+bottom)
 		}
 		if !a.hasSel {
 			return
@@ -483,139 +476,102 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 	})
 }
 
-// sidebar draws the three sections and the footer.
-//
-// With a material behind the window the sidebar paints pal.Glass — the deep
-// grey at 80% — and lets the platform's material show through it: that is the
-// reference's sidebar, and it is a paint of its own rather than nothing, since
-// an unpainted column would show the desktop untoned. Without a material it is
-// the deepest grey, and the halves are told apart by a single 1px stroke. The
-// sidebar is never wrapped in a border or a shadow.
-func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
+// A single pane behind the sidebar inventory catches light at its perimeter.
+// The surrounding gutter exposes the window material where the OS supplies it.
+func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, windowMaterial bool) {
 	pane := ui.Column(c).FillHeight()
 	if wide(c) {
 		pane.Width(a.sidebarWidth)
 	} else {
-		pane.FillWidth()
+		pane.FillWidth().Background(a.pal.Bg)
 	}
-	if glass {
-		// The reference's sidebar: 80% opaque deep grey over a blurred
-		// backdrop. pal.Glass is that layer; the blur behind it is the system
-		// material this window was created with (VibrancySidebar), because a
-		// window's material is drawn by the platform — mygo does not expose a
-		// radius for it, and the glass plugin's Blur samples this frame, not
-		// the desktop, so it could not stand in.
-		pane.Background(a.pal.Glass)
-	} else {
-		// Below the material the sidebar is the deepest grey, not the mid one:
-		// the content half beside it is a step lighter, and the toolbar a step
-		// lighter again. That is the three-depth scale, and filling the sidebar
-		// with the content's grey collapsed it to two.
-		pane.Background(a.pal.Bg)
-	}
-	pane.
-		Padding(0, 0, 0, 0).
-		Children(func() {
-			// The traffic lights sit over the sidebar's top on macOS, so its
-			// first content starts below them.
-			top := bar.Bottom
-			if top < 10 {
-				top = 10
-			}
-			// Identity and navigation are separate bands. The title row is a
-			// draggable window surface; the search row is the first real action,
-			// so the sidebar reads from "where am I" to "what can I find" before
-			// it reaches the conversation inventory.
-			ui.Row(c).Height(top+48).Padding(top, Space16, 0, Space16).DragWindow().
-				AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Gap(Space4).Children(func() {
-					ui.Text(c, "roost").Font(SerifDisplay).FontSize(17).Bold().TextColor(a.pal.Text)
-					ui.Text(c, S("sidebar.workspace")).FontSize(10).
-						LetterSpacing(TrackingLabel(10)).TextColor(a.pal.Text3)
-				})
-				ui.Spacer(c)
-				if a.anyAsk() > 0 {
-					ui.Badge(c, fmt.Sprint(a.anyAsk())).Background(a.pal.Blocked).TextColor(a.pal.Bg)
-				}
-				if b := bareIconSquare(c, "help", S("help.title"), a.actionSize()); b.KeyShortcuts(0, ui.KeyF1).MinHeight(a.actionSize()).Clicked() {
-					a.openShortcutHelp()
-				}
+	pane.Children(func() {
+		a.sidebarLens(c, windowMaterial)
+		// The traffic lights sit over the sidebar's top on macOS, so its
+		// first content starts below them.
+		top := bar.Bottom
+		if top < 10 {
+			top = 10
+		}
+		// Identity and navigation are separate bands. The title row is a
+		// draggable window surface; the search row is the first real action,
+		// so the sidebar reads from "where am I" to "what can I find" before
+		// it reaches the conversation inventory.
+		ui.Row(c).Height(top+48).Padding(top, Space16, 0, Space16).DragWindow().
+			AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Gap(Space4).Children(func() {
+				ui.Text(c, "roost").Font(SerifDisplay).FontSize(17).Bold().TextColor(a.pal.Text)
+				ui.Text(c, S("sidebar.workspace")).FontSize(10).
+					LetterSpacing(TrackingLabel(10)).TextColor(a.pal.Text3)
 			})
-			// All window-level actions live above the inventory. The list below is
-			// deliberately calm: it contains conversations, not another toolbar.
-			ui.Row(c).Padding(Space4, Space16, Space8, Space16).Gap(Space4).AlignItems(ui.Center).Children(func() {
-				search := ui.ButtonBase(c).Label(S("header.search")).Tooltip(S("palette.title")).
-					Grow(1).MinHeight(a.actionSize()).Padding(0, Space8).Gap(Space8).
-					Radius(RadiusPill).Background(a.pal.Elevated.Alpha(0.38))
-				if search.Hovered() || search.Pressed() {
-					search.Background(a.pal.Hover)
-				}
-				search.Children(func() {
-					ui.Icon(c, icon("search")).Size(15, 15).TextColor(a.pal.Text2)
-					ui.Text(c, S("sidebar.searchSessions")).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
-				})
-				if search.Clicked() {
-					a.openPalette()
-				}
-				if len(a.client.Creatable()) > 0 {
-					if b := bareIconSquare(c, "plus", S("header.new"), a.actionSize()); b.Clicked() {
-						a.openNewChat()
-					}
-				}
-				if n := len(a.client.Asks()); n > 0 {
-					if b := bareIconSquare(c, "alert", S("requests.title"), a.actionSize()); b.Tooltip(fmt.Sprintf(S("requests.count"), n)).Clicked() {
-						a.openRequests()
-					}
-				} else if n := len(a.needsSessions()); n > 0 {
-					if b := bareIconSquare(c, "alert", S("sidebar.nextNeedsLabel"), a.actionSize()); b.Tooltip(fmt.Sprintf(S("sidebar.nextNeeds"), n)).Clicked() {
-						a.nextNeeds()
-					}
-				}
-				if b := bareIconSquare(c, "queue", S("queues.short"), a.actionSize()); b.Clicked() {
-					a.openQueues()
-				}
-				if b := bareIconSquare(c, "gear", S("header.settings"), a.actionSize()); b.Clicked() {
-					a.openSettings()
-				}
-			})
-			if !wide(c) {
-				a.localStorageBanner(c)
+			ui.Spacer(c)
+			if a.anyAsk() > 0 {
+				ui.Badge(c, fmt.Sprint(a.anyAsk())).Background(a.pal.Blocked).TextColor(a.pal.Bg)
 			}
-			a.sidebarControls(c)
-			items := a.sidebarItems()
-			a.sidebarList.Key = func(i int) any {
-				if i >= len(items) {
-					return i
-				}
-				if items[i].header {
-					return items[i].group.Bucket
-				}
-				return items[i].row.Session.Key()
+			if b := bareIconSquare(c, "help", S("help.title"), a.actionSize()); b.KeyShortcuts(0, ui.KeyF1).MinHeight(a.actionSize()).Clicked() {
+				a.openShortcutHelp()
 			}
-			a.sidebarList.KeepOffset = true
-			// The state is the app's, not the element's: mygo dev writes an
-			// element's local state down as JSON and reads it back on a restart,
-			// and a ListState does not survive them (its measured heights are a
-			// slice of the framework's own pointers, which are left out), so the
-			// list came back half-written and panicked in the first frame.
-			ui.List(c.Key("session-sidebar"), &a.sidebarList, len(items)).Grow(1).Rows(func(r ui.ListRow) {
-				// One row per section header, then its sessions, so a single
-				// virtual list holds the whole sidebar. Each virtual row owns its
-				// context; using the parent context loses the row's measured height
-				// and leaves its controls with the wrong hit bounds.
-				a.sidebarRow(c, r, items)
-			}).Children(func() {
-				// A list with no rows shows this instead, which is the first
-				// thing a new install sees: it has to say what roost is for and
-				// what to do next, not sit blank.
-				if len(a.client.Sessions()) > 0 {
-					a.filterNoMatchNotice(c)
-				} else {
-					a.sidebarEmpty(c)
-				}
-			})
-			a.sidebarFooter(c)
 		})
+		// All window-level actions live above the inventory. The list below is
+		// deliberately calm: it contains conversations, not another toolbar.
+		ui.Row(c).Padding(Space4, Space16, Space8, Space16).Gap(Space4).AlignItems(ui.Center).Children(func() {
+			search := ui.ButtonBase(c).Label(S("header.search")).Tooltip(S("palette.title")).
+				Grow(1).MinHeight(a.actionSize()).Padding(0, Space8).Gap(Space8).
+				Radius(RadiusPill).Background(a.pal.Elevated.Alpha(0.38))
+			if search.Hovered() || search.Pressed() {
+				search.Background(a.pal.Hover)
+			}
+			search.Children(func() {
+				ui.Icon(c, icon("search")).Size(15, 15).TextColor(a.pal.Text2)
+				ui.Text(c, S("sidebar.searchSessions")).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
+			})
+			if search.Clicked() {
+				a.openPalette()
+			}
+			if len(a.client.Creatable()) > 0 {
+				if b := bareIconSquare(c, "plus", S("header.new"), a.actionSize()); b.Clicked() {
+					a.openNewChat()
+				}
+			}
+			if n := len(a.client.Asks()); n > 0 {
+				if b := bareIconSquare(c, "alert", S("requests.title"), a.actionSize()); b.Tooltip(fmt.Sprintf(S("requests.count"), n)).Clicked() {
+					a.openRequests()
+				}
+			} else if n := len(a.needsSessions()); n > 0 {
+				if b := bareIconSquare(c, "alert", S("sidebar.nextNeedsLabel"), a.actionSize()); b.Tooltip(fmt.Sprintf(S("sidebar.nextNeeds"), n)).Clicked() {
+					a.nextNeeds()
+				}
+			}
+			if b := bareIconSquare(c, "queue", S("queues.short"), a.actionSize()); b.Clicked() {
+				a.openQueues()
+			}
+			if b := bareIconSquare(c, "gear", S("header.settings"), a.actionSize()); b.Clicked() {
+				a.openSettings()
+			}
+		})
+		if !wide(c) {
+			a.localStorageBanner(c)
+		}
+		a.sidebarControls(c)
+		items := a.sidebarItems()
+		a.sidebarList.Key = func(i int) any {
+			if i >= len(items) {
+				return i
+			}
+			if items[i].header {
+				return items[i].group.Bucket
+			}
+			return items[i].row.Session.Key()
+		}
+		a.sidebarList.KeepOffset = true
+		// The state is the app's, not the element's: mygo dev writes an
+		// element's local state down as JSON and reads it back on a restart,
+		// and a ListState does not survive them (its measured heights are a
+		// slice of the framework's own pointers, which are left out), so the
+		// list came back half-written and panicked in the first frame.
+		a.sessionInventory(c, items)
+		a.sidebarFooter(c)
+	})
 }
 
 // filterNoMatchNotice is the state a filtered list shows: what the list is, and
@@ -655,7 +611,7 @@ func (a *App) sidebarItems() []sidebarItem {
 	return out
 }
 
-func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem) {
+func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, selectedBounds *ui.Rect) {
 	if r.Index >= len(items) {
 		return
 	}
@@ -689,7 +645,7 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem) {
 		}
 		return
 	}
-	a.sessionRow(c, r, it.row)
+	a.sessionRow(c, r, it.row, selectedBounds)
 }
 
 // Keep a quiet textual distinction even without color perception.
@@ -703,21 +659,25 @@ func (a *App) sessionSourceTag(c *ui.Context, id core.SourceID) {
 }
 
 // sessionRow gives the title a full line and keeps secondary information together.
-func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
+func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, selectedBounds *ui.Rect) {
 	s := row.Session
 	sel := a.hasSel && a.selected == s.Key()
 	bg := ui.Transparent
 	if r.Hovered() {
 		bg = a.pal.Hover
 	}
-	if sel {
-		bg = a.pal.Selected
-	}
-	ui.Column(c).Padding(0, Space8).Children(func() {
+	ui.Column(c).Padding(0, Space12).Children(func() {
 		e := ui.Column(c).Padding(Space4, Space16).Gap(Space4).Height(RowHeight).Justify(ui.Center).Radius(RadiusControl).
 			Transition(colourTransition(c)).
-			Focusable().Role(ui.RoleButton).Label(row.Title + " · " + a.sourceName(s.Source) + " · " + string(s.Source) + " / " + s.ID)
-		if bg.A > 0 {
+			Focusable().Role(ui.RoleButton).AccessSelected(sel).Label(row.Title + " · " + a.sourceName(s.Source) + " · " + string(s.Source) + " / " + s.ID)
+		if sel {
+			*selectedBounds = e.Bounds()
+			e.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+				if *selectedBounds != r {
+					c.Invalidate()
+				}
+			})
+		} else if bg.A > 0 {
 			e.Background(bg)
 		}
 		e.Children(func() {
@@ -1316,11 +1276,23 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset, gutter flo
 		// the widget (not only its rows) a stable identity before construction.
 		w, _ := c.Size()
 		if wide(c) {
-			w -= a.sidebarWidth + 1
+			w -= a.sidebarWidth
 		}
 		prose := max(0, min(readingWidth, w-2*transcriptPad-gutter))
 		readingTop := float32(0)
 		rowAtTop := 0
+		targetRow, targetY, targetFound := -1, float32(0), false
+		if a.turnGlide.active {
+			for i, event := range evs {
+				if event.ID == a.turnJump.id {
+					targetRow = i
+					break
+				}
+			}
+			if targetRow < 0 {
+				a.turnGlide = turnGlide{}
+			}
+		}
 		transcript := ui.List(c.Key("transcript"), &a.list, count, func(i int) {
 			// One centred column of reading width: a 1400-point window with the
 			// prose pinned to the left edge is what made the transcript read as
@@ -1337,6 +1309,9 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset, gutter flo
 						}
 						a.eventRow(c, evs[i], prevEvent(evs, i), prose)
 					}).DrawOver(func(_ *ui.Painter, r ui.Rect) {
+						if i == targetRow {
+							targetY, targetFound = r.Y, true
+						}
 						if trackTurn && r.Y <= readingTop && r.Y+r.H > readingTop {
 							rowAtTop = max(i, rowAtTop)
 						}
@@ -1347,14 +1322,18 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset, gutter flo
 			})
 		}).Grow(1).Padding(Space16+listInset, transcriptPad, Space16, transcriptPad).PaddingBottom(Space16 + composerInset).Gap(0).Justify(ui.Start)
 		if trackTurn {
-			transcript.Draw(func(_ *ui.Painter, r ui.Rect) {
+			transcript.TrackScroll(&a.transcriptScroll).Draw(func(_ *ui.Painter, r ui.Rect) {
 				readingTop, rowAtTop = r.Y+Space16+listInset+1, 0
-			}).DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+				targetFound = false
+			}).DrawOver(func(_ *ui.Painter, viewport ui.Rect) {
+				if targetRow >= 0 {
+					a.advanceTurnGlide(c, targetRow, viewport, targetY, targetFound, Space16+listInset)
+				}
 				if rowAtTop != a.turnAtTop {
 					a.turnAtTop = rowAtTop
 					c.Invalidate()
 				}
-				if jump := &a.turnJump; jump.id != "" && !jump.ready {
+				if jump := &a.turnJump; jump.id != "" && !jump.ready && !a.turnGlide.active {
 					jump.first, jump.last = a.list.Visible()
 					jump.ready = true
 				}
@@ -1427,7 +1406,7 @@ const transcriptPad = Space16
 func (a *App) proseWidth(c *ui.Context) float32 {
 	w, _ := c.Size()
 	if wide(c) {
-		w -= a.sidebarWidth + 1
+		w -= a.sidebarWidth
 	}
 	return max(0, min(readingWidth, w-2*transcriptPad))
 }

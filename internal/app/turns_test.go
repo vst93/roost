@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
@@ -13,11 +14,11 @@ func TestTurnPickerJumpsAndTracksScrolling(t *testing.T) {
 	for _, width := range []int{1240, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			a := newTest(t)
-			t.Cleanup(a.client.Close)
 			waitSessions(t, a)
-			a.open(core.SessionKey{Source: "demo", ID: "s4"})
-			waitLoad(t, a)
-			a.transcript = nil
+			a.client.Close()
+			// Discard connection notices before selecting the fixture transcript.
+			a.drainPending()
+			a.selected, a.hasSel = core.SessionKey{Source: "demo", ID: "s4"}, true
 			if width == 390 {
 				a.platform = "ios"
 			}
@@ -46,23 +47,57 @@ func TestTurnPickerJumpsAndTracksScrolling(t *testing.T) {
 				tt.Frame()
 				tt.Frame()
 			}
+			settle := func() {
+				for range 65 {
+					tt.Advance(16 * time.Millisecond)
+					tt.Frame()
+					if !a.turnGlide.active {
+						return
+					}
+				}
+				t.Fatal("turn scroll did not settle")
+			}
 			position(4)
 			click(S("turn.title"))
+			before := a.transcriptScroll.Y
 			click("2 · Question 2")
+			tt.Advance(64 * time.Millisecond)
+			tt.Frame()
+			if !a.turnGlide.active || a.transcriptScroll.Y >= before {
+				t.Fatalf("expected an intermediate scroll offset below %g; got %g, glide=%+v", before, a.transcriptScroll.Y, a.turnGlide)
+			}
+			settle()
 			position(2)
 			if _, ok := tt.Find("Question 2"); !ok || a.following {
-				t.Fatal("jump did not reveal the prompt and leave end-following")
+				t.Fatalf("jump did not reveal the prompt; visible=%v glide=%+v scroll=%+v", tt.HasText("Question 2"), a.turnGlide, a.transcriptScroll)
 			}
 			if width == 1240 {
-				click(S("turn.previous"))
+				click(fmt.Sprintf(S("turn.position"), 1, 4))
+				settle()
 				position(1)
-				click(S("turn.next"))
+				click(fmt.Sprintf(S("turn.position"), 2, 4))
+				settle()
 				position(2)
 			}
 			tt.Scroll(float32(width-120), 330, 0, -2000)
 			tt.Frame()
 			tt.Frame()
 			position(1)
+			click(S("turn.title"))
+			click("4 · Question 4")
+			tt.Advance(64 * time.Millisecond)
+			tt.Scroll(float32(width-120), 330, 0, -1200)
+			tt.Frame()
+			if a.turnGlide.active {
+				t.Fatal("user scroll did not cancel the glide")
+			}
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			click(S("turn.title"))
+			click("3 · Question 3")
+			position(3)
+			if a.turnGlide.active || !tt.HasText("Question 3") {
+				t.Fatal("Reduce Motion must reveal the target without animating")
+			}
 		})
 	}
 }

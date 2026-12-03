@@ -52,7 +52,7 @@ func (a *App) composerView(c *ui.Context) {
 				}))
 				if e.Clicked() {
 					a.following = true
-					a.turnJump = turnJumpState{}
+					a.turnJump, a.turnGlide = turnJumpState{}, turnGlide{}
 					a.list.FollowEnd = true
 					a.list.ScrollToEnd()
 					a.refresh()
@@ -100,8 +100,8 @@ func (a *App) composerView(c *ui.Context) {
 				}
 			})
 		}
-		ui.Row(c).Padding(Space4, Space8).Gap(Space4).AlignItems(ui.End).Radius(RadiusPanel).
-			Material(a.pal.chrome()).Children(func() {
+		ui.Row(c).Padding(Space8).Gap(Space8).AlignItems(ui.End).Radius(RadiusPanel).
+			Material(a.pal.composerGlass()).Shadow(0, 4, Space16, 0, a.pal.Shadow.Alpha(.14)).Children(func() {
 			maxHeight := composerEditorMaxHeight(h)
 			// Replace the theme's tall minimum with one thumb-sized line.
 			in := a.textArea(c.Key(struct {
@@ -111,7 +111,8 @@ func (a *App) composerView(c *ui.Context) {
 				Grow(1).MinWidth(0).Lines(1, 100).MinHeight(TouchTarget).MaxHeight(maxHeight).Padding(Space8).
 				FixedLineHeight(21).FontSize(FontInput).Label(S("composer.label")).Placeholder(S("composer.placeholder")).
 				Description(composerKeys()).Tooltip(composerKeys()).ReturnKey(ui.ReturnDefault).
-				Border(0, ui.Transparent).Background(ui.Transparent)
+				Radius(RadiusCard).Border(1, a.pal.fieldRim()).Background(a.pal.fieldFill()).
+				InsetShadow(0, 2, Space4, 0, ui.RGBA(0, 0, 0, .12))
 			in.OnChange(a.saveDraft)
 			in.OnTextKey(func(key ui.TextKey) bool {
 				if composerSubmit(key.Key, key.Mods) {

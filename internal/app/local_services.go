@@ -139,7 +139,7 @@ func (a *App) enableCandidate(e discovery.Endpoint) {
 }
 
 func (a *App) localServices(c *ui.Context) {
-	ui.Text(c, S("local.title")).FontSize(15).Bold().TextColor(a.pal.Text)
+	a.settingsHeading(c, S("local.title"))
 	ui.Text(c, S("local.intro")).FontSize(12).TextColor(a.pal.Text2)
 	ui.Row(c).Gap(Space8).Wrap().Children(func() {
 		if a.discovery.loading {

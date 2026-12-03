@@ -118,14 +118,14 @@ var shotExpectations = []shotExpect{
 	{
 		scene: "settings-dark",
 		exact: []string{
-			"Settings", "Local services · 0", "Edit source", "Connection",
+			"Settings", "Local services", "Edit source", "Connection",
 			"Name", "Address", "Authentication", "Token", "Username", "Password",
 		},
 	},
 	// The narrow settings screen keeps the section list and the form.
 	{
 		scene: "settings-narrow",
-		exact: []string{"Settings", "Remote sources", "Sources", "Edit source", "Name"},
+		exact: []string{"Settings", "Appearance", "Sources", "Edit source", "Name"},
 	},
 	// A transcript read that failed: A is the classified cause, C keeps the raw
 	// network error off the screen and the loading state out of the error state.

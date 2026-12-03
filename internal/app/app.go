@@ -53,6 +53,7 @@ type App struct {
 	discovery           discoveryState
 	settingsSection     settingsSection
 	settingsSources     bool // compact settings navigation; never persisted
+	settingsAppearance  bool
 
 	// Screen is which page shows: the chat, or the settings.
 	screen Screen
@@ -93,12 +94,14 @@ type App struct {
 	// sidebar's. They belong to the app rather than the elements, whose local
 	// state mygo dev writes down as JSON and reads back on a restart: a
 	// ListState does not survive that, so the list came back inconsistent.
-	list          ui.ListState
-	sidebarList   ui.ListState
-	turnAtTop     int
-	turnJump      turnJumpState
-	md            markdown.Options
-	replyMarkdown markdown.Options // agent replies also recognize command diagnostics
+	list             ui.ListState
+	sidebarList      ui.ListState
+	turnAtTop        int
+	turnJump         turnJumpState
+	turnGlide        turnGlide
+	transcriptScroll ui.ScrollState
+	md               markdown.Options
+	replyMarkdown    markdown.Options // agent replies also recognize command diagnostics
 
 	// folded records which tool lines are open, by event id.
 	folded map[string]bool
@@ -375,6 +378,7 @@ func (a *App) open(k core.SessionKey) {
 	a.clearPreview()
 	a.list = ui.ListState{}
 	a.turnAtTop, a.turnJump = 0, turnJumpState{}
+	a.turnGlide, a.transcriptScroll = turnGlide{}, ui.ScrollState{}
 	a.following = true
 	a.closeFind()
 	a.queueExpanded = false

@@ -27,7 +27,9 @@ import (
 // It should stay empty or nearly so: a method that exists only to satisfy an
 // interface is real code, and adding it here is the moment to say why it cannot
 // be found by name.
-var uncalled = map[string]string{}
+var uncalled = map[string]string{
+	"app.NativeGlass": "implements MyGo ui.NativeGlassMaterial",
+}
 
 // exportedFuncs finds every exported package-level function and method in
 // internal/, by file.

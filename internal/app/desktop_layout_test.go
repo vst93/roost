@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -82,12 +83,12 @@ func TestLayoutTokensAreDrawn(t *testing.T) {
 		if got, want := r.H, RowHeight; got != want {
 			t.Errorf("session row height %g, want the %g token", got, want)
 		}
-		if got, want := r.W, SidebarWidth-2*Space8; got != want {
+		if got, want := r.W, SidebarWidth-2*Space12; got != want {
 			t.Errorf("session row width %g, want %g (sidebar %g minus its 2×%g gutters)",
-				got, want, SidebarWidth, Space8)
+				got, want, SidebarWidth, Space12)
 		}
-		if r.X != Space8 {
-			t.Errorf("session row starts at x=%g, want the %g gutter", r.X, Space8)
+		if r.X != Space12 {
+			t.Errorf("session row starts at x=%g, want the %g gutter", r.X, Space12)
 		}
 	}
 
@@ -146,7 +147,7 @@ func TestNarrowWindowKeepsTheSameRowScale(t *testing.T) {
 		}
 	}
 	// The narrow sidebar fills the window: its rows span the width less gutters.
-	if got, want := rows[0].W, float32(640)-2*Space8; got != want {
+	if got, want := rows[0].W, float32(640)-2*Space12; got != want {
 		t.Errorf("narrow row width %g, want %g (the window's width minus its gutters)", got, want)
 	}
 }
@@ -323,12 +324,14 @@ func TestSelectedRowIsOneFilledBlock(t *testing.T) {
 
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
 	// The row's accessible name is its title, its source's name, its source's
 	// id and the session id, as sessionRow builds it.
 	want := g[0].Rows[0]
 	label := want.Title + " · " + a.sourceName(want.Session.Source) + " · " +
 		string(want.Session.Source) + " / " + want.Session.ID
-	sel, ok := tt.Access(label)
+	sel, ok := tt.AccessByRole(ui.RoleButton, label)
 	if !ok {
 		t.Skipf("the selected row %q is not in the accessibility tree at this size", label)
 	}
@@ -338,17 +341,14 @@ func TestSelectedRowIsOneFilledBlock(t *testing.T) {
 	}
 	img := tt.Image()
 	selCol := Dark().Selected
-	// The row is inset from the sidebar by Space8 and padded by Space12, so the
-	// filled block runs from Space8 to the sidebar's width minus Space8. Sample
-	// inside that band, at the row's vertical middle, and a few points clear of
-	// either end so a 1-point antialiased corner cannot be mistaken for a fill.
+	// Sample inside the fill at both ends, clear of text and rounded corners.
 	y := int(b.Y + b.H/2)
 	at := func(x int) (uint8, uint8, uint8) {
 		r, g, bl, _ := img.At(x, y).RGBA()
 		return uint8(r >> 8), uint8(g >> 8), uint8(bl >> 8)
 	}
-	left := int(Space8) + 4
-	right := int(SidebarWidth-Space8) - 4
+	left := int(b.X) + 4
+	right := int(b.X+b.W) - 4
 	lr, lg, lb := at(left)
 	rr, rg, rb := at(right)
 	if lr != selCol.R || lg != selCol.G || lb != selCol.B {

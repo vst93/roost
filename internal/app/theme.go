@@ -451,3 +451,18 @@ func (a *App) markdownTheme() *markdown.Theme {
 		Mark:            p.Selected,
 	}
 }
+
+func (p Palette) composerGlass() chromeGlass {
+	return chromeGlass{tint: p.Elevated.Alpha(.62), blur: Space12}
+}
+
+func (p Palette) fieldFill() ui.Color {
+	if p.isLight() {
+		return p.Bg.Alpha(.82)
+	}
+	return p.Bg.Alpha(.74)
+}
+
+func (p Palette) fieldRim() ui.Color {
+	return p.Hairline.Alpha(.72)
+}

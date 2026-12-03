@@ -55,7 +55,7 @@ func sourceSection(s store.Settings, src core.Source) settingsSection {
 }
 
 func (a *App) chooseSettingsSection(section settingsSection) {
-	a.settingsSources = false
+	a.settingsSources, a.settingsAppearance = false, false
 	a.cancelFormTest()
 	a.confirm = confirmState{}
 	a.form = settingsForm{}
@@ -84,31 +84,38 @@ func (a *App) sourcesColumn(c *ui.Context) {
 		}
 	}
 	compact := compactSettings(c)
-	// The sources column is the settings page's sidebar, and it takes the
-	// sidebar's surface: the deepest grey. The form beside it is a step lighter,
-	// which is what tells the two panes apart without a rule between them. On a
-	// window with a material the whole page would otherwise be the desktop
-	// showing through the root.
-	pane := ui.Column(c.Key("settings-sources")).Hidden(compact && !a.settingsSources).FillHeight().Padding(Space16, Space12).Gap(Space12).
-		Background(a.pal.Bg)
+	pane := ui.Column(c.Key("settings-sources")).Hidden(compact && !a.settingsSources).FillHeight().
+		Margin(0, 0, Space12, Space12).Padding(Space12).Gap(Space8).Radius(RadiusPanel).
+		Material(a.pal.composerGlass())
 	if compact {
 		pane.Grow(1)
 	} else {
 		pane.Width(settingsSidebar)
 	}
 	pane.Children(func() {
+		if !compact {
+			if a.preferencesNavButton(c, S("settings.appearance"), a.settingsAppearance).Clicked() {
+				a.showAppearance()
+			}
+		}
+		a.label(c, S("settings.sources"), a.pal.Text3).Padding(Space8, Space12, 0, Space12)
 		for _, section := range []settingsSection{settingsLocal, settingsRemote, settingsAdvanced} {
 			section := section
-			b := a.settingsButton(c, fmt.Sprintf("%s · %d", section.title(), counts[section])).Label(section.title())
-			if compact {
-				b.MinHeight(44)
-			}
-			if a.settingsSection == section {
+			b := ui.ButtonBase(c).Label(section.title()).AccessSelected(!a.settingsAppearance && a.settingsSection == section).
+				Justify(ui.Start).Padding(0, Space12).Gap(Space8).Radius(RadiusControl).
+				MinHeight(max(a.actionSize(), settingsControlHeight(c)))
+			if !a.settingsAppearance && a.settingsSection == section {
 				b.Background(a.pal.Selected)
+			} else if b.Hovered() || b.Pressed() {
+				b.Background(a.pal.Hover)
 			}
+			b.Children(func() {
+				ui.Text(c, section.title()).FontSize(13).TextColor(a.pal.Text).Grow(1).MaxLines(1)
+				ui.Text(c, fmt.Sprint(counts[section])).FontSize(FontLabel).TextColor(a.pal.Text3)
+			})
 			if b.Clicked() {
-				if compact && a.settingsSection == section {
-					a.settingsSources = false
+				if a.settingsSection == section {
+					a.settingsSources, a.settingsAppearance = false, false
 				} else {
 					a.chooseSettingsSection(section)
 					// Stay with a nonempty inventory until a source is selected.
@@ -116,7 +123,7 @@ func (a *App) sourcesColumn(c *ui.Context) {
 				}
 			}
 		}
-		a.label(c, a.settingsSection.title(), a.pal.Text3)
+		a.label(c, a.settingsSection.title(), a.pal.Text3).Padding(Space12, Space12, 0, Space12)
 		ui.Scroll(c.Key("configured-sources")).Grow(1).FillWidth().Children(func() {
 			ui.Column(c).Gap(Space8).FillWidth().Children(func() {
 				if len(sources) == 0 {
@@ -183,8 +190,8 @@ func (a *App) configuredSourceRow(c *ui.Context, src core.Source, enabled bool) 
 		}
 	})
 	if row.Clicked() {
-		if sel && compactSettings(c) {
-			a.settingsSources = false
+		if sel {
+			a.settingsSources, a.settingsAppearance = false, false
 		} else {
 			a.editSource(src)
 		}
@@ -192,7 +199,7 @@ func (a *App) configuredSourceRow(c *ui.Context, src core.Source, enabled bool) 
 }
 
 func (a *App) manualSourcesIntro(c *ui.Context) {
-	ui.Text(c, a.settingsSection.title()).FontSize(15).Bold().TextColor(a.pal.Text)
+	a.settingsHeading(c, a.settingsSection.title())
 	hint, add := S("remote.intro"), S("remote.add")
 	if a.settingsSection == settingsAdvanced {
 		hint, add = S("remote.advancedHint"), S("remote.addAdvanced")
