@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -351,6 +352,48 @@ func TestComposerIsGlassWithOrWithoutAWindowMaterial(t *testing.T) {
 		if uint8(r>>8) == surface.R && uint8(g>>8) == surface.G && uint8(b>>8) == surface.B {
 			t.Errorf("material %v: composer shell at (%d,%d) is the flat elevated grey #%02X%02X%02X; the glass did not paint",
 				material, x, y, uint8(r>>8), uint8(g>>8), uint8(b>>8))
+		}
+	}
+}
+
+// Scrolling to the real end leaves even a multi-paragraph last reply above
+// the composer. Growing the draft must move that reply up with the overlay.
+func TestTranscriptTailClearsTheFloatingComposer(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	a.open(a.groups()[0].Rows[0].Session.Key())
+	waitLoad(t, a)
+	a.transcript = nil
+	for i := range 36 {
+		text := fmt.Sprintf("Reply %d", i)
+		if i == 35 {
+			text = "First paragraph of the last reply\n\nEnd of the last reply"
+		}
+		a.transcript = append(a.transcript, core.Event{ID: fmt.Sprint(i), Kind: core.EventMessage, Role: core.RoleAssistant, Text: text})
+	}
+	a.following = true
+	a.list.ScrollTo(0, ui.Start)
+	tt, editor := r11Composer(t, a, 1240, 820)
+	if a.list.AtEnd() {
+		t.Fatal("the fixture must start above the tail")
+	}
+	tt.Scroll(780, 400, 0, 5000)
+	tt.Frame()
+	firstEditorHeight := editor.H
+	for _, draft := range []string{"", strings.Repeat("More draft text\n", 7)} {
+		a.composer = draft
+		tt.Frame()
+		editor, ok := tt.Find(S("composer.label"))
+		first, firstOK := tt.Find("First paragraph of the last reply")
+		last, lastOK := tt.Find("End of the last reply")
+		if !ok || !firstOK || !lastOK || !a.list.AtEnd() {
+			t.Fatalf("tail or editor missing after scrolling: first=%+v last=%+v editor=%+v atEnd=%v", first, last, editor, a.list.AtEnd())
+		}
+		if first.Y < ToolbarHeight || last.Y+last.H+Space8 > editor.Y {
+			t.Fatalf("last reply is clipped or covered: first=%+v last=%+v editor=%+v", first, last, editor)
+		}
+		if draft != "" && editor.H <= firstEditorHeight {
+			t.Fatalf("editor did not grow: %.0f → %.0f", firstEditorHeight, editor.H)
 		}
 	}
 }

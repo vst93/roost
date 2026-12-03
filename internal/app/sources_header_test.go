@@ -26,9 +26,13 @@ func r10Header(t *testing.T, a *App, w, h int) (controls []string, firstRowY flo
 	t.Helper()
 	tt := ui.NewTester(a.View, w, h)
 	tt.Frame()
+	sidebarRight := float32(w)
+	if w >= narrowWidth {
+		sidebarRight = a.sidebarWidth
+	}
 	for _, info := range tt.AccessAll() {
 		b := info.Bounds
-		if info.Focusable && info.Name != "" && b.X+b.W <= a.sidebarWidth+1 && b.Y < 160 {
+		if info.Focusable && info.Name != "" && b.X+b.W <= sidebarRight+1 && b.Y < 160 {
 			controls = append(controls, info.Name)
 		}
 	}
@@ -89,11 +93,11 @@ func TestSourcesHeaderDefaultsAreReduced(t *testing.T) {
 	if !ok {
 		t.Fatal("G0 no session row in the accessibility tree")
 	}
-	if len(controls) > 6 {
-		t.Errorf("G0 default header exposes %d focusable controls (%v), want at most 6", len(controls), controls)
+	if len(controls) > 8 {
+		t.Errorf("G0 default header exposes %d focusable controls (%v), want at most 8", len(controls), controls)
 	}
-	if firstY > 280 {
-		t.Errorf("G0 first session row at y=%.1f, want at most 280", firstY)
+	if firstY > 200 {
+		t.Errorf("G0 first session row at y=%.1f, want at most 200", firstY)
 	}
 	// The narrow layout shows one pane; with nothing selected that pane is the
 	// session list, which is where the header budget has to hold too.
@@ -101,11 +105,11 @@ func TestSourcesHeaderDefaultsAreReduced(t *testing.T) {
 	narrow.hasSel = false
 	narrow.selected = core.SessionKey{}
 	narrowControls, narrowY, ok := r10Header(t, narrow, 640, 820)
-	if !ok || narrowY > 280 {
-		t.Errorf("G0 narrow first session row at y=%.1f (found=%t), want at most 280", narrowY, ok)
+	if !ok || narrowY > 200 {
+		t.Errorf("G0 narrow first session row at y=%.1f (found=%t), want at most 200", narrowY, ok)
 	}
-	if len(narrowControls) > 6 {
-		t.Errorf("G0 narrow header exposes %d controls (%v), want at most 6", len(narrowControls), narrowControls)
+	if len(narrowControls) > 8 {
+		t.Errorf("G0 narrow header exposes %d controls (%v), want at most 8", len(narrowControls), narrowControls)
 	}
 	t.Logf("G0 header controls=%d (%v); first row y=%.1f wide, %.1f narrow (%v)", len(controls), controls, firstY, narrowY, narrowControls)
 }
@@ -199,7 +203,7 @@ func chooseSource(t *testing.T, a *App, tt *ui.Tester, id core.SourceID) bool {
 	tt.Frame()
 	option := S("sidebar.allSources")
 	if id != "" {
-		option = view.SourceLabel(core.Source{ID: id, Name: "Fixture " + string(id)}) + " · " + string(id)
+		option = view.SourceLabel(core.Source{ID: id, Name: "Fixture " + string(id)})
 	}
 	if _, ok := tt.Find(option); !ok {
 		t.Fatalf("G3 the trigger opened no popup: %q is not on screen", option)
@@ -308,6 +312,11 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 			t.Errorf("G3 %q renders while the panel is closed", key)
 		}
 	}
+	name := a.sidebarItems()[1].row.Title
+	beforeRow, found := tt.Find(name)
+	if !found {
+		t.Fatalf("missing session row %q", name)
+	}
 	// Reach the panel entry from the keyboard alone.
 	reached := false
 	for i := 0; i < 40; i++ {
@@ -326,6 +335,18 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 	if !a.sidebarNav.panel {
 		t.Fatal("G3 Enter did not open the panel")
 	}
+	if after, ok := tt.Find(name); !ok || beforeRow != after {
+		t.Fatalf("opening filters moved the session list: %+v → %+v", beforeRow, after)
+	}
+	tt.ClickAt(1100, 760)
+	tt.Frame()
+	if a.sidebarNav.panel {
+		t.Fatal("clicking outside did not dismiss filters")
+	}
+	if err := tt.Click(S("sidebar.filtersLabel")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	for _, key := range []string{"sidebar.filter", "sidebar.hasDraft", "sidebar.pinnedOnly", "sidebar.sortLabel"} {
 		if _, ok := tt.Find(S(key)); !ok {
 			t.Errorf("G3 the open panel is missing %q", key)

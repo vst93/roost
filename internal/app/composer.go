@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 )
@@ -86,7 +85,7 @@ func (a *App) composerView(c *ui.Context) {
 		unsaved := a.local.Err() != nil || st.Draft != a.composer
 		// The editor and its tools share one pane on the reading column.
 		shell := ui.Column(c).Padding(Space8, Space12).Gap(Space4).Radius(RadiusPanel).
-			Material(glass.Glass{Tint: a.pal.Panel.Alpha(0.78)})
+			Material(chromeGlass{a.pal.Elevated.Alpha(0.66)})
 		shell.Children(func() {
 			maxHeight := composerEditorMaxHeight(h)
 			// TextArea's theme supplies an 80px minimum. Explicitly clear that minimum

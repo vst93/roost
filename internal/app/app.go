@@ -74,8 +74,9 @@ type App struct {
 	autoSelect     bool
 
 	// composer is the text being typed.
-	composer      string
-	composerFocus bool
+	composer              string
+	composerFocus         bool
+	composerOverlayHeight float32
 
 	// platform overrides runtime.GOOS for the layout's phone decisions, so a
 	// test can exercise the phone layout. Empty on a real run.

@@ -137,10 +137,7 @@ func TestShots(t *testing.T) {
 		if c.open {
 			g := a.groups()
 			a.open(g[0].Rows[0].Session.Key())
-			deadline := time.Now().Add(3 * time.Second)
-			for time.Now().Before(deadline) && a.loading {
-				waitTick()
-			}
+			waitLoad(t, a)
 		}
 		if c.top {
 			a.following = false
@@ -199,10 +196,7 @@ func TestShots(t *testing.T) {
 			// than queued and the reply can be caught mid-arrival.
 			g := a.groups()
 			a.open(g[1].Rows[0].Session.Key())
-			deadline := time.Now().Add(3 * time.Second)
-			for time.Now().Before(deadline) && a.loading {
-				waitTick()
-			}
+			waitLoad(t, a)
 			// Open the folded tool call so the transcript shows both states at
 			// once: an expanded disclosure and a reply still being written.
 			for _, e := range a.transcript {

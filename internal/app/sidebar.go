@@ -162,52 +162,45 @@ func (a *App) sidebarControls(c *ui.Context) {
 		}
 	}
 	status := a.sidebarFilterStatus()
-	ui.Column(c).Padding(Space8, Space16, Space12, Space16).Gap(Space8).Children(func() {
-		// This is the navigation heading, not another toolbar label: the icon,
-		// title and count establish that the list below is the primary workspace.
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon("sessions")).Size(16, 16).TextColor(a.pal.AccentText)
-			ui.Text(c, S("sidebar.sessionsTitle")).FontSize(15).Bold().TextColor(a.pal.Text)
-			ui.Spacer(c)
-			count := status.listed
+	ui.Row(c).Padding(Space8, Space16, Space12, Space16).Gap(Space8).AlignItems(ui.Center).Children(func() {
+		// One navigation rail: title/count, source scope and filter trigger all
+		// share the same baseline, leaving the inventory immediately below.
+		ui.Icon(c, icon("sessions")).Size(16, 16).TextColor(a.pal.AccentText)
+		ui.Text(c, S("sidebar.sessionsTitle")).FontSize(15).Bold().TextColor(a.pal.Text).MaxLines(1)
+		count := status.listed
+		if a.sidebarFiltersActive() {
+			count = status.matched
+		}
+		ui.Text(c, fmt.Sprint(count)).FontSize(11).TextColor(a.pal.Text3)
+		ui.Spacer(c)
+		a.sourceScope(c, conns)
+		trigger := ui.ButtonBase(c).Label(S("sidebar.filtersLabel")).Tooltip(S("sidebar.filtersLabel")).
+			Padding(0, Space8).Gap(Space4).MinHeight(a.tapMin()).Radius(RadiusPill)
+		if a.sidebarFiltersActive() || a.sidebarNav.panel {
+			trigger.Background(a.pal.Selected)
+		} else {
+			trigger.Background(a.pal.Elevated.Alpha(0.48))
+		}
+		if trigger.Hovered() || trigger.Pressed() {
+			trigger.Background(a.pal.Hover)
+		}
+		if a.sidebarNav.refocusFilters {
+			trigger.Focus()
+			a.sidebarNav.refocusFilters = false
+		}
+		trigger.Children(func() {
+			ui.Icon(c, icon("more")).Size(13, 13).TextColor(a.pal.Text2)
+			ui.Text(c, S("sidebar.filtersShort")).FontSize(11).TextColor(a.pal.Text2)
 			if a.sidebarFiltersActive() {
-				count = status.matched
-			}
-			ui.Text(c, fmt.Sprint(count)).FontSize(11).TextColor(a.pal.Text3)
-		})
-		// Range and filters form one navigation rail. The range stays quiet when
-		// there is only one source; filters get the stronger control treatment
-		// because they change the inventory's meaning rather than its decoration.
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-			a.sourceScope(c, conns)
-			trigger := ui.ButtonBase(c).Label(S("sidebar.filtersLabel")).Tooltip(S("sidebar.filtersLabel")).
-				Padding(0, Space8).Gap(Space4).MinHeight(a.tapMin()).Radius(RadiusPill)
-			if a.sidebarFiltersActive() || a.sidebarNav.panel {
-				trigger.Background(a.pal.Selected)
-			} else {
-				trigger.Background(a.pal.Elevated.Alpha(0.48))
-			}
-			if trigger.Hovered() || trigger.Pressed() {
-				trigger.Background(a.pal.Hover)
-			}
-			if a.sidebarNav.refocusFilters {
-				trigger.Focus()
-				a.sidebarNav.refocusFilters = false
-			}
-			trigger.Children(func() {
-				ui.Icon(c, icon("more")).Size(13, 13).TextColor(a.pal.Text2)
-				ui.Text(c, S("sidebar.filtersShort")).FontSize(11).TextColor(a.pal.Text2)
-				if a.sidebarFiltersActive() {
-					ui.Text(c, fmt.Sprint(status.matched)).FontSize(10).Bold().TextColor(a.pal.AccentText)
-				}
-			})
-			if trigger.Clicked() {
-				a.sidebarNav.panel = !a.sidebarNav.panel
+				ui.Text(c, fmt.Sprint(status.matched)).FontSize(10).Bold().TextColor(a.pal.AccentText)
 			}
 		})
-		a.sidebarFilterPanel(c)
-		a.sidebarFilterSummary(c, false)
+		if trigger.Clicked() {
+			a.sidebarNav.panel = !a.sidebarNav.panel
+		}
+		a.sidebarFilterPanel(c, trigger)
 	})
+	a.sidebarFilterSummary(c, false)
 }
 
 // sourceScope is the only range entry. A single source is a static label: a
@@ -225,7 +218,8 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 	if a.sidebarNav.source != "" {
 		label = a.sourceName(a.sidebarNav.source)
 	}
-	sel.Trigger.Label(S("sidebar.sourceFilter")).Padding(Space8, Space8).Radius(RadiusControl).
+	sel.Trigger.Label(S("sidebar.sourceFilter")).Padding(Space4, Space8).Radius(RadiusControl).
+		Shrink(1).MinWidth(0).
 		MinHeight(a.tapMin()).
 		Background(a.pal.Elevated).Children(func() {
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
@@ -242,11 +236,7 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 				if item.Highlighted() {
 					item.Background(a.pal.Selected)
 				}
-				display := name
-				if id != "" {
-					display = string(id) + " · " + a.sourceName(id)
-				}
-				item.Children(func() { ui.Text(c, display).FontSize(12).TextColor(a.pal.Text).MaxLines(1) })
+				item.Children(func() { ui.Text(c, name).FontSize(12).TextColor(a.pal.Text).MaxLines(1) })
 			}
 			option("", S("sidebar.allSources"))
 			settings := a.settings.Get()
@@ -260,7 +250,7 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 						a.label(c, section.title(), a.pal.Text3).Padding(Space8, Space12)
 						heading = true
 					}
-					option(conn.Source.ID, view.SourceLabel(conn.Source)+" · "+string(conn.Source.ID))
+					option(conn.Source.ID, view.SourceLabel(conn.Source))
 				}
 			}
 		})
@@ -273,72 +263,63 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 // sidebarFilterPanel holds every filter control. Closed by default; its
 // conditions survive closing it, and the summary outside is the only visible
 // trace until they are cleared.
-func (a *App) sidebarFilterPanel(c *ui.Context) {
-	if !a.sidebarNav.panel {
-		return
+func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
+	w, h := c.Size()
+	if wide(c) {
+		w = a.sidebarWidth
 	}
-	panel := a.pal.Elevation(ui.Column(c.Key("sidebar-filter-panel")).Gap(Space8).Padding(Space8, Space12).Radius(RadiusControl).
-		Background(a.pal.Elevated))
-	if panel.Shortcut(0, ui.KeyEscape) {
-		// Escape closes the panel and hands the focus back to its entry: the
-		// panel is the innermost layer of the sidebar.
-		a.sidebarNav.panel = false
-		a.sidebarNav.refocusFilters = true
-		a.refresh()
-		return
-	}
-	panel.Children(func() {
-		// The panel is a phone surface too: it opens from the sidebar, which a
-		// phone shows full width, so its field, its four segments and its two
-		// checkboxes all take the thumb floor. They were 32, 25 and 17 points
-		// — the panel was the one place the "every phone control is 44" rule
-		// had never been applied, because the gate never opened it.
-		in := a.textInput(c, &a.sidebarNav.query).Label(S("sidebar.filter")).
-			Placeholder(S("sidebar.filterHint")).Grow(1).FontSize(12).MinHeight(a.tapMin())
-		if in.Changed() {
-			a.sidebarList.ScrollTo(0, ui.Start)
-		}
-		// FillEqually: four labels of different lengths share the panel's
-		// width, so the shortest ("All") is still a thumb wide rather than
-		// 37 points beside its neighbours.
-		if ui.Segmented(c, &a.sidebarNav.filter, S("sidebar.all"), S("bucket.needsYou"),
-			S("bucket.working"), S("sidebar.unread")).FontSize(11).FillEqually().
-			MinHeight(a.segmentedHeight()).Changed() {
-			a.sidebarList.ScrollTo(0, ui.Start)
-		}
-		ui.Row(c).Gap(Space12).Children(func() {
-			if ui.Checkbox(c.Key("filter-drafts"), &a.sidebarNav.drafts, S("sidebar.hasDraft")).FontSize(11).MinHeight(a.tapMin()).Changed() {
-				a.sidebarList.ScrollTo(0, ui.Start)
-			}
-			if ui.Checkbox(c.Key("filter-pinned"), &a.sidebarNav.pinned, S("sidebar.pinnedOnly")).FontSize(11).MinHeight(a.tapMin()).Changed() {
-				a.sidebarList.ScrollTo(0, ui.Start)
-			}
+	panel := ui.PopoverBase(c, trigger, &a.sidebarNav.panel, func(panel ui.Element) {
+		a.pal.Elevation(panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).
+			Width(w - 2*Space16).MarginTop(Space4).Radius(RadiusControl).Background(a.pal.Elevated))
+		ui.Scroll(c.Key("sidebar-filter-controls")).MaxHeight(h / 2).Children(func() {
+			ui.Column(c).Gap(Space8).Padding(Space8, Space12).Children(func() {
+				in := a.textInput(c, &a.sidebarNav.query).Label(S("sidebar.filter")).
+					Placeholder(S("sidebar.filterHint")).Grow(1).FontSize(12).MinHeight(a.tapMin())
+				if in.Changed() {
+					a.sidebarList.ScrollTo(0, ui.Start)
+				}
+				if ui.Segmented(c, &a.sidebarNav.filter, S("sidebar.all"), S("bucket.needsYou"),
+					S("bucket.working"), S("sidebar.unread")).FontSize(11).FillEqually().
+					MinHeight(a.segmentedHeight()).Changed() {
+					a.sidebarList.ScrollTo(0, ui.Start)
+				}
+				ui.Row(c).Gap(Space12).Children(func() {
+					if ui.Checkbox(c.Key("filter-drafts"), &a.sidebarNav.drafts, S("sidebar.hasDraft")).FontSize(11).MinHeight(a.tapMin()).Changed() {
+						a.sidebarList.ScrollTo(0, ui.Start)
+					}
+					if ui.Checkbox(c.Key("filter-pinned"), &a.sidebarNav.pinned, S("sidebar.pinnedOnly")).FontSize(11).MinHeight(a.tapMin()).Changed() {
+						a.sidebarList.ScrollTo(0, ui.Start)
+					}
+				})
+				sortLabel := S("sidebar.sortPriority")
+				if a.sidebarNav.sort == sortRecent {
+					sortLabel = S("sidebar.sortRecent")
+				}
+				if a.button(c, S("sidebar.sort")+": "+sortLabel).Label(S("sidebar.sortLabel")).FontSize(11).Clicked() {
+					if a.sidebarNav.sort == sortRecent {
+						a.sidebarNav.sort = sortPriority
+					} else {
+						a.sidebarNav.sort = sortRecent
+					}
+					a.sidebarList.ScrollTo(0, ui.Start)
+				}
+				if a.button(c, S("drafts.short")).Label(S("drafts.title")).FontSize(11).Clicked() {
+					a.openDrafts()
+				}
+				if a.button(c, S("groups.legacyShort")).Label(S("groups.legacyLabel")).FontSize(11).Clicked() {
+					k := core.SessionKey{}
+					if a.hasSel {
+						k = a.selected
+					}
+					a.openGroupManager(k)
+				}
+			})
 		})
-		sortLabel := S("sidebar.sortPriority")
-		if a.sidebarNav.sort == sortRecent {
-			sortLabel = S("sidebar.sortRecent")
-		}
-		if a.button(c, S("sidebar.sort")+": "+sortLabel).Label(S("sidebar.sortLabel")).FontSize(11).Clicked() {
-			if a.sidebarNav.sort == sortRecent {
-				a.sidebarNav.sort = sortPriority
-			} else {
-				a.sidebarNav.sort = sortRecent
-			}
-			a.sidebarList.ScrollTo(0, ui.Start)
-		}
-		// Drafts and the old groups are both local-state views, so they live
-		// with the filters rather than in the default header.
-		if a.button(c, S("drafts.short")).Label(S("drafts.title")).FontSize(11).Clicked() {
-			a.openDrafts()
-		}
-		if a.button(c, S("groups.legacyShort")).Label(S("groups.legacyLabel")).FontSize(11).Clicked() {
-			k := core.SessionKey{}
-			if a.hasSel {
-				k = a.selected
-			}
-			a.openGroupManager(k)
-		}
 	})
+	if panel.Dismissed() {
+		a.sidebarNav.refocusFilters = true
+		c.Invalidate()
+	}
 }
 
 // sidebarPanelClear drops the filter conditions only: the range, the panel

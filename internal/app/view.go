@@ -465,25 +465,49 @@ func (a *App) conversationPane(c *ui.Context, bar ui.TitleBar) {
 // chatArea is the information layer. Tools such as the terminal are rendered
 // above it by conversationPane, so opening one never changes the transcript's
 // width, scroll position, or the composer's anchor.
+// chromeGlass softens the transcript under bars and the composer. A uniform
+// tint keeps their rounded ends from picking up the bevel's dark seams.
+type chromeGlass struct{ tint ui.Color }
+
+func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float32) {
+	tint := g.tint
+	if p.Preferences().ReduceTransparency {
+		tint.A = 255
+	} else {
+		glass.Blur{Radius: Space8}.PaintMaterial(p, bounds, radii)
+	}
+	p.FillRadii(bounds, radii, tint)
+}
+
 func (a *App) chatArea(c *ui.Context, listInset float32) {
 	ui.Box(c).Grow(1).FillWidth().FillHeight().Children(func() {
-		transcriptBottom := float32(0)
-		if a.hasSel && !a.following {
-			transcriptBottom = a.composerBottomInset(c)
+		inset := float32(0)
+		if a.hasSel {
+			inset = a.composerOverlayHeight
 		}
-		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(transcriptBottom).Children(func() {
-			a.transcriptView(c, listInset)
+		bottom := float32(0)
+		if !a.following {
+			// Keep the jump control clear of the text while reading history.
+			bottom, inset = inset, 0
+		}
+		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(bottom).Children(func() {
+			a.transcriptView(c, listInset, inset)
 		})
 		if !a.hasSel {
 			return
 		}
-		// The composer floats over the transcript. Its glass is the transition
-		// between reading and writing; it must not create a second hard band in
-		// the information flow.
-		ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(220).
+		ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(ToolbarHeight).
 			IgnoreInput(true).ZIndex(1).Material(glass.ScrollEdge{Background: a.pal.Panel, Bottom: true})
-		ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).AlignItems(ui.Center).
-			Padding(0, 0, Space12, 0).ZIndex(2).Children(func() { a.composerView(c) })
+		ui.Column(c.Key("composer-overlay")).Absolute().Left(0).Right(0).Bottom(0).AlignItems(ui.Center).
+			PaddingBottom(Space12).PassThrough().ZIndex(2).Children(func() { a.composerView(c) }).
+			DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
+				// Keep the list's bottom padding in sync with the laid-out editor,
+				// jump button and pending cards. Schedule another frame on resize.
+				if bounds.H != a.composerOverlayHeight {
+					a.composerOverlayHeight = bounds.H
+					c.Invalidate()
+				}
+			})
 	})
 }
 
@@ -547,44 +571,40 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 			})
 			// All window-level actions live above the inventory. The list below is
 			// deliberately calm: it contains conversations, not another toolbar.
-			ui.Column(c).Padding(Space4, Space16, Space12, Space16).Gap(Space8).Children(func() {
-				ui.Row(c).Gap(Space8).Children(func() {
-					search := ui.ButtonBase(c).Label(S("header.search")).Tooltip(S("palette.title")).
-						Grow(1).MinHeight(a.actionSize()).Padding(0, Space12).Gap(Space8).
-						Radius(RadiusPill).Background(a.pal.Elevated.Alpha(0.38))
-					if search.Hovered() || search.Pressed() {
-						search.Background(a.pal.Hover)
-					}
-					search.Children(func() {
-						ui.Icon(c, icon("search")).Size(15, 15).TextColor(a.pal.Text2)
-						ui.Text(c, S("sidebar.searchSessions")).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
-					})
-					if search.Clicked() {
-						a.openPalette()
-					}
-					if len(a.client.Creatable()) > 0 {
-						if b := bareIconSquare(c, "plus", S("header.new"), a.actionSize()); b.Clicked() {
-							a.openNewChat()
-						}
-					}
+			ui.Row(c).Padding(Space4, Space16, Space8, Space16).Gap(Space4).AlignItems(ui.Center).Children(func() {
+				search := ui.ButtonBase(c).Label(S("header.search")).Tooltip(S("palette.title")).
+					Grow(1).MinHeight(a.actionSize()).Padding(0, Space8).Gap(Space8).
+					Radius(RadiusPill).Background(a.pal.Elevated.Alpha(0.38))
+				if search.Hovered() || search.Pressed() {
+					search.Background(a.pal.Hover)
+				}
+				search.Children(func() {
+					ui.Icon(c, icon("search")).Size(15, 15).TextColor(a.pal.Text2)
+					ui.Text(c, S("sidebar.searchSessions")).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
 				})
-				ui.Row(c).Gap(Space8).Children(func() {
-					if n := len(a.client.Asks()); n > 0 {
-						if a.sidebarToolButton(c, "alert", S("requests.title"), fmt.Sprintf(S("requests.count"), n)).Clicked() {
-							a.openRequests()
-						}
-					} else if n := len(a.needsSessions()); n > 0 {
-						if a.sidebarToolButton(c, "alert", S("sidebar.nextNeedsShort"), fmt.Sprintf(S("sidebar.nextNeeds"), n)).Clicked() {
-							a.nextNeeds()
-						}
+				if search.Clicked() {
+					a.openPalette()
+				}
+				if len(a.client.Creatable()) > 0 {
+					if b := bareIconSquare(c, "plus", S("header.new"), a.actionSize()); b.Clicked() {
+						a.openNewChat()
 					}
-					if a.sidebarToolButton(c, "queue", S("queues.short"), S("queues.short")).Clicked() {
-						a.openQueues()
+				}
+				if n := len(a.client.Asks()); n > 0 {
+					if b := bareIconSquare(c, "alert", S("requests.title"), a.actionSize()); b.Tooltip(fmt.Sprintf(S("requests.count"), n)).Clicked() {
+						a.openRequests()
 					}
-					if a.sidebarToolButton(c, "gear", S("header.settings"), S("header.settings")).Clicked() {
-						a.openSettings()
+				} else if n := len(a.needsSessions()); n > 0 {
+					if b := bareIconSquare(c, "alert", S("sidebar.nextNeedsLabel"), a.actionSize()); b.Tooltip(fmt.Sprintf(S("sidebar.nextNeeds"), n)).Clicked() {
+						a.nextNeeds()
 					}
-				})
+				}
+				if b := bareIconSquare(c, "queue", S("queues.short"), a.actionSize()); b.Clicked() {
+					a.openQueues()
+				}
+				if b := bareIconSquare(c, "gear", S("header.settings"), a.actionSize()); b.Clicked() {
+					a.openSettings()
+				}
 			})
 			if !wide(c) {
 				a.localStorageBanner(c)
@@ -980,28 +1000,12 @@ func (a *App) sidebarEmpty(c *ui.Context) {
 	})
 }
 
-// sidebarToolButton is a compact top-level action in the navigation header.
-// Keeping these actions together leaves the list below as one uninterrupted
-// reading surface.
-func (a *App) sidebarToolButton(c *ui.Context, iconName, label, accessible string) ui.Element {
-	b := ui.ButtonBase(c).Label(accessible).Tooltip(accessible).Grow(1).
-		MinHeight(maxf(a.tapMin(), a.actionSize())).Padding(0, Space8).Gap(Space4).Radius(RadiusControl)
-	if b.Hovered() || b.Pressed() {
-		b.Background(a.pal.Hover)
-	} else {
-		b.Background(a.pal.Elevated.Alpha(0.28))
-	}
-	b.Children(func() {
-		ui.Icon(c, icon(iconName)).Size(14, 14).TextColor(a.pal.Text2)
-		ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).MaxLines(1)
-	})
-	return b
-}
-
 // sidebarFooter holds only connection context and the optional demo notice.
 // It never competes with the conversation list for global navigation actions.
 func (a *App) sidebarFooter(c *ui.Context) {
-	ui.Column(c).Padding(Space8, Space16, Space16, Space16).Gap(Space8).Children(func() {
+	// Only a compact status pocket remains below the inventory. It should read
+	// as context for the source, never as another card competing with rows.
+	ui.Column(c).Padding(Space4, Space16, Space8, Space16).Gap(Space4).Children(func() {
 		a.connectionLine(c)
 		a.demoNotice(c)
 	})
@@ -1014,14 +1018,11 @@ func (a *App) demoNotice(c *ui.Context) {
 		// promise the window does not keep.
 		return
 	}
-	ui.Column(c).Padding(Space8, Space12).Gap(Space4).Radius(RadiusControl).
-		Background(a.pal.Elevated).Children(func() {
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, S("conn.demo")).FontSize(11).Bold().TextColor(a.pal.Working)
-		})
-		ui.Text(c, S("conn.demoHint")).FontSize(11).TextColor(a.pal.Text3).
-			LineHeight(1.45)
-		if b := wordedIconButton(c, "plus", S("state.addSource"), 11); b.MinHeight(a.tapMin()).Clicked() {
+	ui.Row(c).Gap(Space8).AlignItems(ui.Center).Radius(RadiusPill).
+		Background(a.pal.Elevated.Alpha(0.34)).Padding(Space4, Space8).Children(func() {
+		ui.Box(c).Size(6, 6).Radius(3).Background(a.pal.Working)
+		ui.Text(c, S("conn.demo")).FontSize(11).Bold().TextColor(a.pal.Working).Grow(1).MaxLines(1).Tooltip(S("conn.demoHint"))
+		if b := bareIconSquare(c, "plus", S("state.addSource"), a.tapSize(24)); b.Clicked() {
 			a.openSettings()
 		}
 	})
@@ -1063,7 +1064,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 	ui.Row(c).Absolute().Left(Space8).Right(Space8).Top(a.headerTop(bar)).Height(ToolbarHeight).
 		Gap(Space4).AlignItems(ui.Center).PassThrough().ZIndex(2).Children(func() {
 		ui.Row(c).Height(ToolbarHeight).Padding(0, Space12).Gap(Space8).AlignItems(ui.Center).
-			Shrink(1).MinWidth(0).Radius(RadiusPanel).DragWindow().Material(glass.Glass{Tint: a.pal.Panel.Alpha(0.72)}).Children(func() {
+			Shrink(1).MinWidth(0).Radius(RadiusPanel).DragWindow().Material(chromeGlass{a.pal.Elevated.Alpha(0.62)}).Children(func() {
 			if !wide(c) {
 				if b := bareIconSquare(c, "chevron-left", S("header.back"), a.actionSize()); b.Clicked() {
 					a.showSessionList()
@@ -1104,7 +1105,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 					})
 			}
 			ui.Row(c).Shrink(0).Gap(headerActionGap).AlignItems(ui.Center).Padding(Space4).
-				Radius(RadiusPill).Material(glass.Glass{Tint: a.pal.Panel.Alpha(0.55)}).Children(func() {
+				Radius(RadiusPill).Material(chromeGlass{a.pal.Elevated.Alpha(0.62)}).Children(func() {
 				searchBtn := bareIconSquare(c, "search", S("header.search"), a.actionSize()).Tooltip(S("search.label"))
 				if a.palette.focusReturn {
 					searchBtn.Focus()
@@ -1286,7 +1287,7 @@ func (a *App) sourceOf(id core.SourceID) core.Source {
 }
 
 // transcriptView is the scrolling list of events.
-func (a *App) transcriptView(c *ui.Context, listInset float32) {
+func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32) {
 	evs := a.transcript
 	hasPreview := a.preview != nil && a.hasSel
 	count := len(evs)
@@ -1391,7 +1392,7 @@ func (a *App) transcriptView(c *ui.Context, listInset float32) {
 					a.livePreviewView(c)
 				}
 			})
-		}).Grow(1).Padding(Space16+listInset, transcriptPad, Space16, transcriptPad).Gap(0).Justify(ui.Start)
+		}).Grow(1).Padding(Space16+listInset, transcriptPad, Space16, transcriptPad).PaddingBottom(Space16 + composerInset).Gap(0).Justify(ui.Start)
 		if a.bodyFocus || a.bodyFocused {
 			// A session with no editor still has a body to come back to. It is
 			// focusable only while it holds the keyboard, so it never joins the
@@ -1444,32 +1445,6 @@ const readingWidth = 720
 // transcriptPad is the gutter the prose keeps from the window edge when the
 // window is narrower than the reading column.
 const transcriptPad = Space16
-
-// composerBottomInset reserves the lower part of the transcript for the
-// floating writing surface. The list still owns scrolling and layout; this
-// inset only keeps the latest control and the last visible text from occupying
-// the same pixels as the glass composer.
-func (a *App) composerBottomInset(c *ui.Context) float32 {
-	if !a.hasSel {
-		return 0
-	}
-	_, h := c.Size()
-	reserve := maxf(120, h*.16)
-	lines := float32(strings.Count(a.composer, "\n") + 1)
-	editor := min(composerEditorMaxHeight(h), maxf(44, lines*21+16))
-	reserve = maxf(reserve, editor+80)
-	if !a.following {
-		// The jump control sits at the top of the composer layer. Give the
-		// transcript a little more room below it so the chip remains a control
-		// between layers rather than covering the last paragraph.
-		reserve = maxf(reserve, min(float32(320), h*.40))
-	}
-	st := a.local.Get(a.selected)
-	if len(st.Queue) > 0 || len(a.asksOf(a.selected)) > 0 {
-		reserve += min(float32(240), h*.24) + Space16
-	}
-	return min(reserve, h*.82)
-}
 
 // proseWidth is the reading column's actual width in this frame: the column,
 // unless the window is narrower than that, in which case the window minus its

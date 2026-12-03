@@ -63,7 +63,13 @@ func checkShotGeometry(t *testing.T, scene string, tt *ui.Tester, pal Palette, w
 	}
 	check("G1.2", black == 0, "frame has %d pure-black pixels, want 0", black)
 	check("G1.3", bottomBlack == 0, "bottom %d rows have %d pure-black pixels, want 0", bottomRows, bottomBlack)
-	check("G1.4", content >= 100, "bottom %d rows have %d non-background pixels, want >= 100", bottomRows, content)
+	// These empty scenes intentionally have no bottom controls. The pixel
+	// checks above still catch an unpainted strip in their backgrounds.
+	switch scene {
+	case "no-source-dark", "connected-empty-dark", "connecting-source-dark":
+	default:
+		check("G1.4", content >= 100, "bottom %d rows have %d non-background pixels, want >= 100", bottomRows, content)
+	}
 
 	if scene == "streaming-dark" || scene == "streaming-still" {
 		check("G2.1", content >= 1000, "bottom %d rows have %d non-background pixels, want >= 1000", bottomRows, content)
