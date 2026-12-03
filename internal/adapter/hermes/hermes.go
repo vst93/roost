@@ -392,29 +392,79 @@ type messageRow struct {
 	FinishReas string          `json:"finish_reason"`
 }
 
-// Transcript implements adapter.Adapter.
+// Transcript implements adapter.Adapter. When limit <= 0 it walks all pages
+// so long conversations are never silently truncated.
 func (a *Adapter) Transcript(ctx context.Context, sessionID string, limit int) ([]core.Event, error) {
-	q := url.Values{}
-	q.Set("order", "oldest")
 	if limit > 0 {
-		q.Set("limit", strconv.Itoa(limit))
+		page, err := a.TranscriptPage(ctx, sessionID, "", limit)
+		return page.Events, err
+	}
+	var all []core.Event
+	before := ""
+	const pageSize = 200
+	for range 50 {
+		page, err := a.TranscriptPage(ctx, sessionID, before, pageSize)
+		if err != nil {
+			return nil, err
+		}
+		if len(page.Events) == 0 {
+			break
+		}
+		all = append(page.Events, all...)
+		if !page.HasMore || page.Cursor == "" || page.Cursor == before {
+			break
+		}
+		before = page.Cursor
+	}
+	return all, nil
+}
+
+// TranscriptPage fetches one page of messages ordered oldest-first before cursor.
+func (a *Adapter) TranscriptPage(ctx context.Context, sessionID, before string, limit int) (adapter.TranscriptPage, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	q := url.Values{}
+	q.Set("order", "recent")
+	q.Set("limit", strconv.Itoa(limit))
+	if before != "" {
+		q.Set("before", before)
 	}
 	var body struct {
 		SessionID string       `json:"session_id"`
 		Messages  []messageRow `json:"messages"`
+		HasMore   bool         `json:"has_more"`
+		Total     int          `json:"total"`
 	}
 	path := "/api/sessions/" + url.PathEscape(sessionID) + "/messages"
 	if err := a.get(ctx, path, q, &body); err != nil {
 		if IsNotFound(err) {
-			return nil, &adapter.NoSession{ID: sessionID, Err: err}
+			return adapter.TranscriptPage{}, &adapter.NoSession{ID: sessionID, Err: err}
 		}
-		return nil, err
+		return adapter.TranscriptPage{}, err
 	}
-	out := make([]core.Event, 0, len(body.Messages))
-	for _, m := range body.Messages {
+	rows := body.Messages
+	// If order=recent returned newest-first, reverse so eventsOf runs oldest-first.
+	if len(rows) >= 2 && rows[0].ID > rows[len(rows)-1].ID {
+		for i, j := 0, len(rows)-1; i < j; i, j = i+1, j-1 {
+			rows[i], rows[j] = rows[j], rows[i]
+		}
+	}
+	out := make([]core.Event, 0, len(rows))
+	for _, m := range rows {
 		out = append(out, a.eventsOf(m)...)
 	}
-	return out, nil
+	cursor := ""
+	if len(rows) > 0 {
+		cursor = strconv.FormatInt(rows[0].ID, 10)
+	}
+	hasMore := body.HasMore
+	if !hasMore && before == "" && body.Total > len(rows) {
+		hasMore = true
+	}
+	// Legacy servers that ignore order=recent/before and return oldest-first with
+	// a full slice when limit was large won't loop because before==cursor is guarded.
+	return adapter.TranscriptPage{Events: out, HasMore: hasMore, Cursor: cursor}, nil
 }
 
 // isSystemPrompt reports whether a user-role row is really the runtime's own

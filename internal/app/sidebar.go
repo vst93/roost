@@ -293,7 +293,7 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 				option("", S("sidebar.allSources"))
 			}
 			settings := a.settings.Get()
-			for _, section := range []settingsSection{settingsLocal, settingsRemote, settingsAdvanced} {
+			for _, section := range []settingsSection{settingsLocal, settingsRemote} {
 				heading := false
 				for _, conn := range conns {
 					if sourceSection(settings, conn.Source) != section {

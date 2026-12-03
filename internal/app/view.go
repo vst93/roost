@@ -13,6 +13,7 @@ import (
 
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
 )
 
@@ -1066,7 +1067,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 			w, _ := c.Size()
 			compactTools := a.hasOriginalTerminal() && w < 540
 			if !caps.Has(core.CapSend) {
-				ui.Row(c).Padding(Space4, Space8).Radius(RadiusPill).Background(a.pal.Elevated).
+				ui.Row(c).Padding(Space4, Space8).Radius(RadiusPill).Border(1, a.pal.Stroke).Material(a.pal.chrome()).
 					Children(func() {
 						ui.Text(c, S("settings.readonly")).FontSize(11).TextColor(a.pal.Text3)
 					})
@@ -1088,6 +1089,14 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 					}
 				}
 				if !a.phone() && !compactTools {
+					wideChat := a.settings.Get().WideChat
+					widthBtn := bareIconSquare(c.Key("toggle-width"), "expand", S("header.toggleWidth"), a.actionSize()).AccessSelected(wideChat)
+					if wideChat {
+						widthBtn.Background(a.pal.Selected)
+					}
+					if widthBtn.Clicked() {
+						a.setSettings(func(st *store.Settings) { st.WideChat = !wideChat })
+					}
 					if b := bareIconSquare(c, "refresh", S("header.refresh"), a.actionSize()); b.Clicked() {
 						a.refreshSource(a.selected.Source)
 					}
@@ -1406,7 +1415,12 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, tr
 					jump.first, jump.last = a.list.Visible()
 					jump.ready = true
 				}
+				if first, last := a.list.Visible(); a.transcriptMore && !a.transcriptOlder && !a.loading && last >= first && first <= 2 && a.transcriptScroll.Y <= Space32 {
+					a.loadOlderTranscript()
+				}
 			})
+		} else if first, last := a.list.Visible(); a.transcriptMore && !a.transcriptOlder && !a.loading && last >= first && first <= 2 {
+			a.loadOlderTranscript()
 		}
 		if a.bodyFocus || a.bodyFocused {
 			// A session with no editor still has a body to come back to. It is
@@ -1475,7 +1489,11 @@ func (a *App) proseWidth(c *ui.Context) float32 {
 	if wide(c) {
 		w -= a.sidebarWidth
 	}
-	return max(0, min(readingWidth, w-2*transcriptPad-a.readingGutter(c)))
+	avail := max(0, w-2*transcriptPad-a.readingGutter(c))
+	if a.settings.Get().WideChat {
+		return avail
+	}
+	return min(readingWidth, avail)
 }
 
 // readingGutter reserves the same space for the turn rail in the transcript,

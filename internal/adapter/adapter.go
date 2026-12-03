@@ -31,6 +31,20 @@ type Adapter interface {
 	Close() error
 }
 
+// TranscriptPage holds one page of transcript events ordered oldest-first.
+// HasMore is true when older events exist before Cursor.
+type TranscriptPage struct {
+	Events  []core.Event
+	HasMore bool
+	Cursor  string
+}
+
+// TranscriptPager is an optional interface for adapters that support loading
+// older transcript pages before a cursor (used when scrolling to the top).
+type TranscriptPager interface {
+	TranscriptPage(ctx context.Context, sessionID, before string, limit int) (TranscriptPage, error)
+}
+
 // Sender can take a reply.
 type Sender interface {
 	Send(ctx context.Context, req core.SendRequest) error

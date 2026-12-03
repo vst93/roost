@@ -198,6 +198,10 @@ func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, cursorSty
 		grid.Focus()
 		t.focusGrid = false
 	}
+	// Clicking inside the terminal grid gives it keyboard focus naturally.
+	if grid.Clicked() && !grid.Focused() {
+		grid.Focus()
+	}
 	focused := grid.Focused()
 	if cursor := ready && focused; cursor != s.cursor || !s.initialized {
 		if cursor {

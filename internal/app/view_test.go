@@ -221,7 +221,7 @@ func TestSettingsIsReachableAndComesBack(t *testing.T) {
 	if a.screen != ScreenSettings {
 		t.Fatalf("screen = %v, want settings", a.screen)
 	}
-	for _, label := range []string{i18n.S("local.title"), i18n.S("remote.title"), i18n.S("remote.advanced")} {
+	for _, label := range []string{i18n.S("local.title"), i18n.S("remote.title")} {
 		if _, ok := tt.AccessByRole(ui.RoleButton, label); !ok {
 			t.Errorf("settings category missing: %s", label)
 		}

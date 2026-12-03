@@ -176,10 +176,10 @@ func TestSettingsMobileSavedSourcesAndCompactBack(t *testing.T) {
 	}
 	tt.Click(S("settings.sources"))
 	tt.Frame()
-	tt.Click(S("remote.advanced"))
+	tt.Click(S("remote.title"))
 	tt.Frame()
-	if a.settingsSection != settingsAdvanced || a.form.editing != nil || a.settingsSources {
-		t.Fatal("empty category should reveal its content")
+	if a.settingsSection != settingsRemote || a.settingsSources {
+		t.Fatal("re-tapping active category should return to its content")
 	}
 	a.backSettings(true)
 	if a.screen != ScreenChat {
@@ -202,7 +202,7 @@ func TestSettingsMobileKeyboardViewportAndTranslations(t *testing.T) {
 	}
 	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
 		i18n.Set(lang)
-		for _, key := range []string{"settings.returnContent", "settings.localOverview"} {
+		for _, key := range []string{"settings.returnContent", "local.title"} {
 			if S(key) == key || S(key) == "" {
 				t.Fatal("missing translation", key)
 			}

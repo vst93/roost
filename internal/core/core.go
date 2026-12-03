@@ -164,6 +164,13 @@ type Source struct {
 	// ViaHub names a hub this source is reached through, empty for a direct
 	// connection.
 	ViaHub string `json:"viaHub,omitempty"`
+	// Transport selects remote transport: "", "direct", "ssh", "relay-http", "relay-sock".
+	Transport string `json:"transport,omitempty"`
+	// SSHHost / SSHUser / SSHPort / SSHRemoteAddr configure an SSH tunnel for remote sources.
+	SSHHost       string `json:"sshHost,omitempty"`
+	SSHUser       string `json:"sshUser,omitempty"`
+	SSHPort       int    `json:"sshPort,omitempty"`
+	SSHRemoteAddr string `json:"sshRemoteAddr,omitempty"`
 }
 
 // Session is one conversation, as a list row shows it.
@@ -176,6 +183,8 @@ type Session struct {
 	Model  string   `json:"model,omitempty"`
 	// Agent is the runtime's own word for the agent ("claude", "codex", "pi").
 	Agent string `json:"agent,omitempty"`
+	// ThinkingEffort holds the reasoning/thinking depth when reported by the runtime.
+	ThinkingEffort string `json:"thinkingEffort,omitempty"`
 	// Runtime distinguishes the two herdr runtimes ("tui" / "core"), empty for
 	// a family that has only one.
 	Runtime string `json:"runtime,omitempty"`

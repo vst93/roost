@@ -14,11 +14,11 @@ func TestSourceSectionDoesNotMigrateLegacyConfiguration(t *testing.T) {
 		want settingsSection
 	}{
 		{core.Source{ID: "found", Kind: core.KindHermes, Addr: "http://127.0.0.1:9119"}, settingsLocal},
-		{core.Source{ID: "local", Kind: core.KindHermes, Addr: "http://localhost:9119"}, settingsAdvanced},
-		{core.Source{ID: "ipv6", Kind: core.KindHermes, Addr: "http://[::1]:9119"}, settingsAdvanced},
-		{core.Source{ID: "default", Kind: core.KindHermes}, settingsAdvanced},
-		{core.Source{ID: "socket", Kind: core.KindHerdrCore, Addr: "/tmp/fixture.sock"}, settingsAdvanced},
-		{core.Source{ID: "history", Kind: core.KindClaude, Addr: "/tmp/history"}, settingsAdvanced},
+		{core.Source{ID: "local", Kind: core.KindHermes, Addr: "http://localhost:9119"}, settingsLocal},
+		{core.Source{ID: "ipv6", Kind: core.KindHermes, Addr: "http://[::1]:9119"}, settingsLocal},
+		{core.Source{ID: "default", Kind: core.KindHermes}, settingsLocal},
+		{core.Source{ID: "socket", Kind: core.KindHerdrCore, Addr: "/tmp/fixture.sock"}, settingsLocal},
+		{core.Source{ID: "history", Kind: core.KindClaude, Addr: "/tmp/history"}, settingsLocal},
 		{core.Source{ID: "legacy", Kind: core.KindHermes, Addr: "https://configured.invalid"}, settingsRemote},
 		{core.Source{ID: "lan", Kind: core.KindHermes, Addr: "http://192.0.2.1:9119"}, settingsRemote},
 		{core.Source{ID: "tunnel", Kind: core.KindHermes, Addr: "http://127.0.0.1:1234", Remote: true}, settingsRemote},

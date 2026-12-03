@@ -141,7 +141,7 @@ func (a *App) enableCandidate(e discovery.Endpoint) {
 func (a *App) localServices(c *ui.Context) {
 	a.settingsHeading(c, S("local.title"))
 	ui.Text(c, S("local.intro")).FontSize(12).TextColor(a.pal.Text2)
-	ui.Row(c).Gap(Space8).Wrap().Children(func() {
+	ui.Row(c).Gap(Space8).Wrap().AlignItems(ui.Center).Children(func() {
 		if a.discovery.loading {
 			ui.Spinner(c)
 			ui.Text(c, S("local.scanning")).FontSize(12).TextColor(a.pal.Text2)
@@ -150,6 +150,9 @@ func (a *App) localServices(c *ui.Context) {
 			}
 		} else if a.settingsButton(c, S("local.rescan")).Clicked() {
 			a.discoverLocal()
+		}
+		if a.settingsButton(c, S("local.advanced")).Clicked() {
+			a.editSource(core.Source{Kind: core.KindHermes})
 		}
 	})
 	s := a.settings.Get()
@@ -178,11 +181,14 @@ func (a *App) localServices(c *ui.Context) {
 	}
 	for _, r := range results {
 		r := r
-		ui.Column(c.Key(discovery.Key(r.Endpoint))).Gap(Space8).Padding(Space16, 0).
+		ui.Column(c.Key(discovery.Key(r.Endpoint))).Gap(Space8).Padding(Space16).
+			Radius(RadiusCard).Border(1, a.pal.Stroke).Material(a.pal.chrome()).
 			Children(func() {
-				ui.Text(c, view.KindLabel(r.Kind)).FontSize(13).Bold().TextColor(a.pal.Text)
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, view.KindLabel(r.Kind)).FontSize(13).Bold().TextColor(a.pal.Text).Grow(1)
+					ui.Text(c, discoveryLabel(r.State)).FontSize(11).TextColor(a.pal.Text2)
+				})
 				ui.Text(c, r.Addr).FontSize(11).TextColor(a.pal.Text3)
-				ui.Text(c, discoveryLabel(r.State)).FontSize(11).TextColor(a.pal.Text2)
 				matches := matchingSources(s, r.Endpoint)
 				if len(matches) == 0 {
 					if a.settingsButton(c, S("local.enable")).Label(S("local.enable") + " · " + r.Addr).
@@ -228,9 +234,6 @@ func (a *App) localServices(c *ui.Context) {
 			})
 	}
 	ui.Text(c, S("local.boundary")).FontSize(11).TextColor(a.pal.Text3)
-	if a.settingsButton(c, S("local.advanced")).Clicked() {
-		a.editSource(core.Source{Kind: core.KindHermes})
-	}
 }
 
 func discoveryLabel(s discovery.State) string {

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"net"
 	"sort"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
+	"github.com/vst93/roost/internal/relay"
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
 )
@@ -63,16 +65,19 @@ type App struct {
 
 	// transcript is only the authoritative history snapshot. Live output is a
 	// separate, temporary excerpt and never changes these events.
-	transcript     []core.Event
-	loading        bool
-	loadErr        error
-	loadCancel     context.CancelFunc
-	loadSeq        uint64
-	preview        *core.Event
-	previewVersion uint64
-	previewDone    bool
-	restoreOnLoad  bool
-	autoSelect     bool
+	transcript      []core.Event
+	transcriptMore  bool
+	transcriptOlder bool
+	historyCursor   string
+	loading         bool
+	loadErr         error
+	loadCancel      context.CancelFunc
+	loadSeq         uint64
+	preview         *core.Event
+	previewVersion  uint64
+	previewDone     bool
+	restoreOnLoad   bool
+	autoSelect      bool
 
 	// composer is the text being typed.
 	composer              string
@@ -209,12 +214,17 @@ type confirmState struct {
 type settingsForm struct {
 	editing *core.Source
 	// fields
-	name  string
-	kind  int
-	addr  string
-	token string
-	user  string
-	pass  string
+	name          string
+	kind          int
+	addr          string
+	transport     int // 0=direct, 1=ssh, 2=relay-http
+	sshHost       string
+	sshUser       string
+	sshPort       string
+	sshRemoteAddr string
+	token         string
+	user          string
+	pass          string
 	// testing and testMsg are the Test button's state.
 	testing    bool
 	testCancel context.CancelFunc
@@ -275,7 +285,24 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 		}
 		return hermes.New(cfg), nil
 	case core.KindHerdrTUI:
-		return herdrtui.New(herdrtui.Config{Socket: src.Addr, SourceID: src.ID}), nil
+		cfg := herdrtui.Config{Socket: src.Addr, SourceID: src.ID}
+		if src.Transport == "ssh" && src.SSHHost != "" {
+			sshCfg := relay.SSHConfig{
+				Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: src.SSHRemoteAddr,
+			}
+			if sshCfg.RemoteAddr == "" {
+				sshCfg.RemoteAddr = src.Addr
+			}
+			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
+				return relay.DialSSHStdio(ctx, sshCfg)
+			}
+		} else if src.Transport == "relay-http" && src.Addr != "" {
+			token := a.secret(src.ID, "token")
+			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
+				return relay.DialRPCStream(ctx, src.Addr, token, "herdr-tui", "")
+			}
+		}
+		return herdrtui.New(cfg), nil
 	case core.KindHerdrCore:
 		return herdrcore.New(herdrcore.Config{Socket: src.Addr, SourceID: src.ID}), nil
 	case core.KindCodex:
@@ -389,6 +416,7 @@ func (a *App) open(k core.SessionKey) {
 	a.clearUnread(k)
 	a.restoreDraft(k)
 	a.transcript = nil
+	a.transcriptMore, a.transcriptOlder, a.historyCursor = false, false, ""
 	a.clearPreview()
 	a.list = ui.ListState{}
 	a.turnAtTop, a.turnJump = 0, turnJumpState{}
@@ -431,7 +459,7 @@ func (a *App) load(k core.SessionKey) {
 	a.loadCancel = cancel
 	go func() {
 		defer cancel()
-		evs, err := cl.Transcript(ctx, k, 0)
+		page, err := cl.TranscriptPage(ctx, k, "", 200)
 		a.update(func() {
 			if a.client != cl || a.selected != k || !a.hasSel || a.loadSeq != seq {
 				return
@@ -452,7 +480,10 @@ func (a *App) load(k core.SessionKey) {
 			}
 			// Never infer identity from text or combine REST rows with stream
 			// frames. A newer snapshot is the entire official conversation.
-			a.transcript = evs
+			a.transcript = page.Events
+			a.transcriptMore = page.HasMore
+			a.historyCursor = page.Cursor
+			a.transcriptOlder = false
 			a.reindexFind()
 			// Only a successful read STARTED after the preview stopped may
 			// retire it. A read in flight cannot dismiss newer output.
@@ -464,6 +495,49 @@ func (a *App) load(k core.SessionKey) {
 				a.restoreOnLoad = false
 			}
 			a.finishResultFind()
+		})
+	}()
+}
+
+// loadOlderTranscript prepends older events before historyCursor without
+// disturbing the visible reading anchor (ListState.Key keeps rows in place).
+func (a *App) loadOlderTranscript() {
+	if !a.hasSel || !a.transcriptMore || a.transcriptOlder || a.loading || a.historyCursor == "" {
+		return
+	}
+	k, seq, cl, cursor := a.selected, a.loadSeq, a.client, a.historyCursor
+	a.transcriptOlder = true
+	a.refresh()
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+		defer cancel()
+		page, err := cl.TranscriptPage(ctx, k, cursor, 200)
+		a.update(func() {
+			if a.client != cl || a.selected != k || !a.hasSel || a.loadSeq != seq {
+				return
+			}
+			a.transcriptOlder = false
+			if err != nil {
+				return
+			}
+			if len(page.Events) > 0 {
+				a.list.HoldPlace()
+				seen := make(map[string]bool, len(a.transcript))
+				for _, ev := range a.transcript {
+					seen[ev.ID] = true
+				}
+				var prepend []core.Event
+				for _, ev := range page.Events {
+					if !seen[ev.ID] {
+						prepend = append(prepend, ev)
+					}
+				}
+				a.transcript = append(prepend, a.transcript...)
+				a.reindexFind()
+			}
+			a.transcriptMore = page.HasMore && page.Cursor != "" && page.Cursor != cursor
+			a.historyCursor = page.Cursor
+			a.refresh()
 		})
 	}()
 }

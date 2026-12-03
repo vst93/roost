@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/vst93/roost/internal/adapter/history"
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/relay"
 	"github.com/vst93/roost/internal/store"
 	"github.com/vst93/roost/internal/view"
 )
@@ -142,11 +145,27 @@ func (a *App) editSource(src core.Source) {
 	if a.settingsSection != settingsLocal {
 		a.stopDiscovery()
 	}
+	tr := 0
+	switch src.Transport {
+	case "ssh":
+		tr = 1
+	case "relay-http":
+		tr = 2
+	}
+	sshPort := ""
+	if src.SSHPort > 0 {
+		sshPort = strconv.Itoa(src.SSHPort)
+	}
 	a.form = settingsForm{
-		editing: &src,
-		name:    src.Name,
-		kind:    kindIndex(src.Kind),
-		addr:    src.Addr,
+		editing:       &src,
+		name:          src.Name,
+		kind:          kindIndex(src.Kind),
+		addr:          src.Addr,
+		transport:     tr,
+		sshHost:       src.SSHHost,
+		sshUser:       src.SSHUser,
+		sshPort:       sshPort,
+		sshRemoteAddr: src.SSHRemoteAddr,
 	}
 	if src.ID != "" {
 		a.form.token = a.secret(src.ID, "token")
@@ -186,11 +205,12 @@ func kindOf(i int) core.SourceKind {
 	return core.KindHermes
 }
 
-// fieldWidth is how wide a settings input is. A field that stretches to the
-// width of a maximised window is the single thing that made this page look
-// unfinished: the label sat at the left edge and the value at the right, with
-// nothing between them.
-const fieldWidth = 420
+// fieldWidth is the standard maximum width for form controls in settings,
+// while the settings workspace itself spans up to settingsWorkspaceWidth.
+const (
+	fieldWidth             = 460
+	settingsWorkspaceWidth = 860
+)
 
 // Two panes need at least 720 DIPs; below that the form gets the full width.
 func clampSettingsSidebar(windowWidth, preferred float32) float32 {
@@ -269,8 +289,8 @@ func (a *App) settingsForm(c *ui.Context) {
 			a.compactSettingsNavigation(c)
 		}
 		ui.Column(c.Key("settings-source-page")).Hidden(a.settingsAppearance).Grow(1).MinHeight(0).Children(func() {
-			ui.Scroll(c.Key("settings-content")).Grow(1).MinHeight(0).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(fieldWidth+padding*2).Padding(top, padding, Space24, padding).Gap(Space16).Children(func() {
+			ui.Scroll(c.Key("settings-content")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+				ui.Column(c).FillWidth().MaxWidth(settingsWorkspaceWidth).Padding(top, padding, Space24, padding).Gap(Space16).Children(func() {
 					if a.form.editing != nil {
 						a.sourceFields(c)
 					} else if a.settingsSection == settingsLocal {
@@ -281,15 +301,15 @@ func (a *App) settingsForm(c *ui.Context) {
 				})
 			})
 			if a.form.editing != nil {
-				ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(Space4, padding, Space12, padding).Children(func() {
-					ui.Column(c).FillWidth().MaxWidth(fieldWidth).Padding(Space8).Radius(RadiusCard).
-						Material(a.pal.composerGlass()).Children(func() { a.sourceActions(c, a.form.editing) })
+				ui.Column(c).FillWidth().Padding(Space4, padding, Space12, padding).Children(func() {
+					ui.Column(c).FillWidth().MaxWidth(settingsWorkspaceWidth).Padding(Space8).Radius(RadiusCard).
+						Border(1, a.pal.Stroke).Material(a.pal.composerGlass()).Children(func() { a.sourceActions(c, a.form.editing) })
 				})
 			}
 		})
 		ui.Scroll(c.Key("settings-appearance-page")).Hidden(!a.settingsAppearance).Grow(1).MinHeight(0).
-			FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(fieldWidth+padding*2).Padding(top, padding, Space24, padding).Gap(Space16).
+			FillWidth().Children(func() {
+			ui.Column(c).FillWidth().MaxWidth(settingsWorkspaceWidth).Padding(top, padding, Space24, padding).Gap(Space16).
 				Children(func() { a.appearanceFields(c) })
 		})
 	})
@@ -319,11 +339,13 @@ func (a *App) sourceFields(c *ui.Context) {
 	// rather than as the placeholder, where it disappeared the moment a value
 	// was there.
 	field := func(label string, v *string, placeholder, hint string) {
-		ui.Column(c).Gap(Space8).Children(func() {
+		ui.Column(c).Gap(Space8).FillWidth().MaxWidth(fieldWidth).Children(func() {
 			ui.Text(c, label).FontSize(12).TextColor(a.pal.Text2)
-			in := a.textInput(c.Key(label), v).Label(label).Placeholder(placeholder).Grow(1).Background(a.pal.fieldFill()).Radius(RadiusControl)
+			in := a.textInput(c.Key(label), v).Label(label).Placeholder(placeholder).Grow(1).
+				Height(TouchTarget).Padding(0, Space12).
+				Border(1, a.pal.fieldRim()).Background(a.pal.fieldFill()).Radius(RadiusCard)
 			if compact {
-				in.MinHeight(44)
+				in.MinHeight(TouchTarget)
 			}
 			if label == S("settings.token") {
 				in.Password()
@@ -399,7 +421,26 @@ func (a *App) sourceFields(c *ui.Context) {
 			}
 		}
 	} else if !managed {
-		field(S("settings.addr"), &a.form.addr, "/run/user/1000/herdr.sock", "")
+		if a.settingsSection == settingsRemote {
+			ui.Column(c).Gap(Space8).FillWidth().MaxWidth(fieldWidth).Children(func() {
+				ui.Text(c, S("remote.transport")).FontSize(12).TextColor(a.pal.Text2)
+				ui.Segmented(c, &a.form.transport, S("remote.transportDirect"), "SSH", "Roost Relay").MinHeight(a.segmentedHeight())
+			})
+			switch a.form.transport {
+			case 1:
+				field(S("remote.sshHost"), &a.form.sshHost, "dev.example.com", "")
+				field(S("remote.sshUser"), &a.form.sshUser, "ubuntu", "")
+				field(S("remote.sshPort"), &a.form.sshPort, "22", "")
+				field(S("remote.sshSocket"), &a.form.sshRemoteAddr, "/run/user/1000/herdr.sock", "")
+			case 2:
+				field(S("remote.relayAddr"), &a.form.addr, "https://relay.example.com:9443", "")
+				field(S("settings.token"), &a.form.token, "", S("settings.tokenHint"))
+			default:
+				field(S("settings.addr"), &a.form.addr, "/run/user/1000/herdr.sock", "")
+			}
+		} else {
+			field(S("settings.addr"), &a.form.addr, "/run/user/1000/herdr.sock", "")
+		}
 	}
 
 	if src.ID != "" {
@@ -444,7 +485,7 @@ func (a *App) sourceActions(c *ui.Context, src *core.Source) {
 
 func (a *App) confirmDialog(c *ui.Context) {
 	ui.Column(c).Padding(Space12, Space16).Radius(RadiusCard).Gap(Space12).
-		Background(a.pal.Elevated).Children(func() {
+		Border(1, a.pal.Stroke).Material(a.pal.chrome()).Children(func() {
 		ui.Text(c, a.confirm.title).FontSize(13).Bold().TextColor(a.pal.Text)
 		ui.Text(c, a.confirm.body).FontSize(12).TextColor(a.pal.Text2)
 		ui.Row(c).Gap(Space8).Wrap().Children(func() {
@@ -501,11 +542,24 @@ func (a *App) appearanceFields(c *ui.Context) {
 		}
 	})
 
-	ui.Row(c).Padding(Space12).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).Background(a.pal.Bg).Children(func() {
+	ui.Row(c).Padding(Space12).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).
+		Border(1, a.pal.Stroke).Material(a.pal.chrome()).Children(func() {
 		ui.Text(c, S("settings.notifications")).FontSize(13).TextColor(a.pal.Text).Grow(1)
 		notify := s.Notify
 		if ui.Switch(c, &notify).Label(S("settings.notifications")).MinHeight(a.tapMin()).MinWidth(a.tapMin()).Changed() {
 			a.setSettings(func(st *store.Settings) { st.Notify = notify })
+		}
+	})
+
+	ui.Column(c).Gap(Space4).Children(func() {
+		a.label(c, S("settings.readingWidth"), a.pal.Text3)
+		idx := 0
+		if s.WideChat {
+			idx = 1
+		}
+		if ui.Segmented(c, &idx, S("settings.widthStandard"), S("settings.widthWide")).MinHeight(a.segmentedHeight()).Changed() {
+			wideChat := idx == 1
+			a.setSettings(func(st *store.Settings) { st.WideChat = wideChat })
 		}
 	})
 
@@ -611,7 +665,21 @@ func (a *App) buildWith(src core.Source, token, user, pass string) (adapter.Adap
 		}
 		return hermes.New(cfg), nil
 	case core.KindHerdrTUI:
-		return herdrtui.New(herdrtui.Config{Socket: src.Addr, SourceID: src.ID}), nil
+		cfg := herdrtui.Config{Socket: src.Addr, SourceID: src.ID}
+		if src.Transport == "ssh" && src.SSHHost != "" {
+			sshCfg := relay.SSHConfig{Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: src.SSHRemoteAddr}
+			if sshCfg.RemoteAddr == "" {
+				sshCfg.RemoteAddr = src.Addr
+			}
+			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
+				return relay.DialSSHStdio(ctx, sshCfg)
+			}
+		} else if src.Transport == "relay-http" && src.Addr != "" {
+			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
+				return relay.DialRPCStream(ctx, src.Addr, token, "herdr-tui", "")
+			}
+		}
+		return herdrtui.New(cfg), nil
 	case core.KindHerdrCore:
 		return herdrcore.New(herdrcore.Config{Socket: src.Addr, SourceID: src.ID}), nil
 	case core.KindCodex:
@@ -627,10 +695,22 @@ func (a *App) saveSource() {
 	a.cancelFormTest()
 	s := a.settings.Get()
 	src := core.Source{
-		ID:   a.form.editing.ID,
-		Kind: kindOf(a.form.kind),
-		Name: strings.TrimSpace(a.form.name),
-		Addr: strings.TrimSpace(a.form.addr),
+		ID:            a.form.editing.ID,
+		Kind:          kindOf(a.form.kind),
+		Name:          strings.TrimSpace(a.form.name),
+		Addr:          strings.TrimSpace(a.form.addr),
+		SSHHost:       strings.TrimSpace(a.form.sshHost),
+		SSHUser:       strings.TrimSpace(a.form.sshUser),
+		SSHRemoteAddr: strings.TrimSpace(a.form.sshRemoteAddr),
+	}
+	if p, err := strconv.Atoi(strings.TrimSpace(a.form.sshPort)); err == nil && p > 0 {
+		src.SSHPort = p
+	}
+	switch a.form.transport {
+	case 1:
+		src.Transport = "ssh"
+	case 2:
+		src.Transport = "relay-http"
 	}
 	src.Remote, src.ViaHub = a.form.editing.Remote, a.form.editing.ViaHub
 	if a.settingsSection == settingsRemote {

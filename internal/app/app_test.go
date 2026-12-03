@@ -302,3 +302,37 @@ func TestFollowingTheEndIsRemembered(t *testing.T) {
 		t.Error("following the end was not remembered")
 	}
 }
+
+func TestScrollTopLoadsOlderTranscriptWithoutLosingPlace(t *testing.T) {
+	a := newTest(t, func(w *fake.World) {
+		w.CrowdHistory(260)
+	})
+	waitSessions(t, a)
+	k := a.groups()[0].Rows[0].Session.Key()
+	a.open(k)
+	waitLoad(t, a)
+	if len(a.transcript) != 200 || !a.transcriptMore || a.historyCursor == "" {
+		t.Fatalf("expected paged initial load of 200 events with hasMore, got len=%d more=%v cursor=%q",
+			len(a.transcript), a.transcriptMore, a.historyCursor)
+	}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	a.following = false
+	a.list.FollowEnd = false
+	a.list.ScrollTo(0, ui.Start)
+	tt.Frame()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		waitTickOf(a)
+		tt.Frame()
+		if !a.transcriptMore && len(a.transcript) > 200 {
+			break
+		}
+	}
+	if len(a.transcript) <= 200 {
+		t.Fatalf("expected older events to prepend on scroll top, still len=%d", len(a.transcript))
+	}
+	if a.transcriptMore {
+		t.Fatal("expected transcriptMore to clear once all history is loaded")
+	}
+}

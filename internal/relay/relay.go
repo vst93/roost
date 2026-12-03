@@ -1,0 +1,393 @@
+// Package relay implements Roost's authenticated remote relay server and
+// client transport over HTTP/HTTPS (and Unix socket) for proxying Hermes and
+// herdr runtimes cleanly across machines.
+package relay
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Target describes a backend runtime exposed by the relay server.
+type Target struct {
+	ID   string `json:"id"`
+	Kind string `json:"kind"` // "hermes", "herdr-tui", "herdr-core"
+	Addr string `json:"addr"`
+}
+
+// Config configures a Relay Server.
+type Config struct {
+	ListenAddr string   // TCP/HTTP listen address (e.g. "127.0.0.1:9443")
+	SocketPath string   // Optional Unix domain socket path for local IPC
+	Token      string   // Required bearer token (auto-generated if empty when GenerateToken=true)
+	Targets    []Target // Configured backend targets
+}
+
+// Server exposes authenticated HTTP/HTTPS and Unix-socket endpoints that proxy
+// Hermes REST/WS requests and herdr JSON-RPC calls.
+type Server struct {
+	cfg     Config
+	token   string
+	mu      sync.RWMutex
+	targets map[string]Target
+	http    *http.Server
+	unixLn  net.Listener
+}
+
+// GenerateToken creates a random 256-bit hex bearer token.
+func GenerateToken() string {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("roost-%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// NewServer creates a new Relay Server. An empty Token rejects all requests
+// unless explicitly generated via GenerateToken().
+func NewServer(cfg Config) *Server {
+	targets := make(map[string]Target, len(cfg.Targets))
+	for _, t := range cfg.Targets {
+		if t.ID != "" && t.Addr != "" {
+			targets[t.ID] = t
+		}
+	}
+	return &Server{
+		cfg:     cfg,
+		token:   cfg.Token,
+		targets: targets,
+	}
+}
+
+// Token returns the active bearer token.
+func (s *Server) Token() string { return s.token }
+
+// Handler returns the authenticated HTTP handler for the relay.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", s.handleHealth)
+	mux.HandleFunc("/v1/targets", s.withAuth(s.handleTargets))
+	mux.HandleFunc("/v1/rpc", s.withAuth(s.handleRPC))
+	mux.HandleFunc("/v1/hermes/", s.withAuth(s.handleHermesProxy))
+	return mux
+}
+
+func (s *Server) Start(ctx context.Context) error {
+	if s.token == "" {
+		return errors.New("relay: refusing to start without an authentication token")
+	}
+	handler := s.Handler()
+	if s.cfg.ListenAddr != "" {
+		ln, err := net.Listen("tcp", s.cfg.ListenAddr)
+		if err != nil {
+			return err
+		}
+		s.http = &http.Server{
+			Handler:           handler,
+			ReadHeaderTimeout: 10 * time.Second,
+		}
+		go func() {
+			<-ctx.Done()
+			shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_ = s.http.Shutdown(shutCtx)
+		}()
+		go func() {
+			_ = s.http.Serve(ln)
+		}()
+	}
+	if s.cfg.SocketPath != "" {
+		_ = os.MkdirAll(filepath.Dir(s.cfg.SocketPath), 0o700)
+		_ = os.Remove(s.cfg.SocketPath)
+		ln, err := net.Listen("unix", s.cfg.SocketPath)
+		if err != nil {
+			return err
+		}
+		_ = os.Chmod(s.cfg.SocketPath, 0o600)
+		s.unixLn = ln
+		srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+		go func() {
+			<-ctx.Done()
+			_ = ln.Close()
+		}()
+		go func() {
+			_ = srv.Serve(ln)
+		}()
+	}
+	return nil
+}
+
+func (s *Server) Close() error {
+	var err error
+	if s.http != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		err = s.http.Shutdown(ctx)
+	}
+	if s.unixLn != nil {
+		if uerr := s.unixLn.Close(); uerr != nil && err == nil {
+			err = uerr
+		}
+	}
+	return err
+}
+
+func (s *Server) withAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.token == "" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		auth := r.Header.Get("Authorization")
+		token := strings.TrimPrefix(auth, "Bearer ")
+		if auth == token || subtle.ConstantTimeCompare([]byte(token), []byte(s.token)) != 1 {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "service": "roost-relay"})
+}
+
+func (s *Server) handleTargets(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	out := make([]Target, 0, len(s.targets))
+	for _, t := range s.targets {
+		out = append(out, t)
+	}
+	s.mu.RUnlock()
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"targets": out})
+}
+
+func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		TargetID string          `json:"target_id"`
+		Socket   string          `json:"socket,omitempty"`
+		Payload  json.RawMessage `json:"payload"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	sock := req.Socket
+	if req.TargetID != "" {
+		s.mu.RLock()
+		t, ok := s.targets[req.TargetID]
+		s.mu.RUnlock()
+		if !ok {
+			http.Error(w, "unknown target", http.StatusNotFound)
+			return
+		}
+		sock = t.Addr
+	}
+	if sock == "" {
+		http.Error(w, "missing target socket", http.StatusBadRequest)
+		return
+	}
+	nc, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(r.Context(), "unix", sock)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	defer nc.Close()
+	_ = nc.SetDeadline(time.Now().Add(25 * time.Second))
+	line := append(bytes.TrimSpace(req.Payload), '\n')
+	if _, err := nc.Write(line); err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	resp, err := bufio.NewReaderSize(nc, 1<<20).ReadBytes('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(bytes.TrimSpace(resp))
+}
+
+func (s *Server) handleHermesProxy(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	var hermesTarget *Target
+	for _, t := range s.targets {
+		if t.Kind == "hermes" {
+			cp := t
+			hermesTarget = &cp
+			break
+		}
+	}
+	s.mu.RUnlock()
+	if hermesTarget == nil {
+		http.Error(w, "no hermes target configured", http.StatusNotFound)
+		return
+	}
+	u, err := url.Parse(hermesTarget.Addr)
+	if err != nil {
+		http.Error(w, "invalid hermes target", http.StatusBadGateway)
+		return
+	}
+	r.URL.Path = strings.TrimPrefix(r.URL.Path, "/v1/hermes")
+	if r.URL.Path == "" {
+		r.URL.Path = "/"
+	}
+	httputil.NewSingleHostReverseProxy(u).ServeHTTP(w, r)
+}
+
+// RelayDialer returns a DialContext function that tunnels a virtual stream over
+// an authenticated HTTP/HTTPS or Unix-socket Roost Relay endpoint for herdr RPC.
+func RelayHTTPClient(endpoint, token string) (*http.Client, string, error) {
+	u, err := url.Parse(strings.TrimSpace(endpoint))
+	if err != nil {
+		return nil, "", err
+	}
+	if u.Scheme == "unix" || strings.HasPrefix(endpoint, "/") {
+		sockPath := u.Path
+		if sockPath == "" {
+			sockPath = endpoint
+		}
+		tr := &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "unix", sockPath)
+			},
+		}
+		return &http.Client{Transport: tr, Timeout: 30 * time.Second}, "http://relay.local", nil
+	}
+	return &http.Client{Timeout: 30 * time.Second}, strings.TrimRight(endpoint, "/"), nil
+}
+
+// CallRPC forwards one JSON-RPC payload through the Roost Relay /v1/rpc endpoint.
+func CallRPC(ctx context.Context, endpoint, token, targetID, socket string, payload []byte) ([]byte, error) {
+	hc, base, err := RelayHTTPClient(endpoint, token)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(struct {
+		TargetID string          `json:"target_id,omitempty"`
+		Socket   string          `json:"socket,omitempty"`
+		Payload  json.RawMessage `json:"payload"`
+	}{
+		TargetID: targetID,
+		Socket:   socket,
+		Payload:  json.RawMessage(bytes.TrimSpace(payload)),
+	})
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/rpc", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("relay %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
+	}
+	return data, nil
+}
+
+// DialRPCStream adapts Roost Relay's /v1/rpc HTTP endpoint into a net.Conn
+// that speaks line-delimited JSON-RPC, matching herdr's one-request-per-conn model.
+func DialRPCStream(ctx context.Context, endpoint, token, targetID, socket string) (net.Conn, error) {
+	pr, pw := io.Pipe()
+	return &rpcStreamConn{
+		ctx:      ctx,
+		endpoint: endpoint,
+		token:    token,
+		targetID: targetID,
+		socket:   socket,
+		pr:       pr,
+		pw:       pw,
+	}, nil
+}
+
+type rpcStreamConn struct {
+	ctx      context.Context
+	endpoint string
+	token    string
+	targetID string
+	socket   string
+	pr       *io.PipeReader
+	pw       *io.PipeWriter
+	buf      bytes.Buffer
+	once     sync.Mutex
+	closed   bool
+}
+
+func (c *rpcStreamConn) Read(p []byte) (int, error) { return c.pr.Read(p) }
+
+func (c *rpcStreamConn) Write(p []byte) (int, error) {
+	c.buf.Write(p)
+	for {
+		b := c.buf.Bytes()
+		idx := bytes.IndexByte(b, '\n')
+		if idx < 0 {
+			break
+		}
+		line := append([]byte(nil), b[:idx]...)
+		c.buf.Next(idx + 1)
+		go func(payload []byte) {
+			resp, err := CallRPC(c.ctx, c.endpoint, c.token, c.targetID, c.socket, payload)
+			if err != nil {
+				_ = c.pw.CloseWithError(err)
+				return
+			}
+			_, _ = c.pw.Write(append(bytes.TrimSpace(resp), '\n'))
+		}(line)
+	}
+	return len(p), nil
+}
+
+func (c *rpcStreamConn) Close() error {
+	c.once.Lock()
+	defer c.once.Unlock()
+	if !c.closed {
+		c.closed = true
+		_ = c.pw.Close()
+		_ = c.pr.Close()
+	}
+	return nil
+}
+
+func (c *rpcStreamConn) LocalAddr() net.Addr { return &net.UnixAddr{Name: "relay-local", Net: "unix"} }
+func (c *rpcStreamConn) RemoteAddr() net.Addr {
+	return &net.UnixAddr{Name: "relay-remote", Net: "unix"}
+}
+func (c *rpcStreamConn) SetDeadline(time.Time) error      { return nil }
+func (c *rpcStreamConn) SetReadDeadline(time.Time) error  { return nil }
+func (c *rpcStreamConn) SetWriteDeadline(time.Time) error { return nil }

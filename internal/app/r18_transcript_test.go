@@ -138,3 +138,45 @@ func TestTranscriptRendersMarkdownInUserMessagesAndLivePreview(t *testing.T) {
 		t.Errorf("Markdown overflows the phone-width reading column: %v", bad)
 	}
 }
+
+func TestWideChatModePersistsAndComposerShowsMetadata(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	first := a.groups()[0].Rows[0].Session.Key()
+	second := a.groups()[1].Rows[0].Session.Key()
+	a.open(first)
+	waitLoad(t, a)
+
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if a.settings.Get().WideChat {
+		t.Fatal("default WideChat should be false")
+	}
+	stdField, ok := tt.Find(S("composer.label"))
+	if !ok {
+		t.Fatal("composer field not found")
+	}
+	if err := tt.Click(S("header.toggleWidth")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.settings.Get().WideChat {
+		t.Fatal("clicking header.toggleWidth did not persist WideChat")
+	}
+	wideField, ok := tt.Find(S("composer.label"))
+	if !ok || wideField.W <= stdField.W {
+		t.Fatalf("expected wider composer in WideChat mode: std=%+v wide=%+v", stdField, wideField)
+	}
+	// Switching conversations preserves WideChat.
+	a.open(second)
+	waitLoad(t, a)
+	tt.Frame()
+	if !a.settings.Get().WideChat {
+		t.Fatal("switching session reset WideChat")
+	}
+	// Composer metadata chips display agent and model.
+	s, ok := a.session()
+	if !ok || (s.Model != "" && !tt.HasText(s.Model)) || (s.Agent != "" && !tt.HasText(s.Agent)) {
+		t.Fatalf("composer metadata missing for session %+v (texts=%v)", s, tt.Texts())
+	}
+}

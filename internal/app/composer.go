@@ -190,20 +190,35 @@ func (a *App) composerMetaBar(c *ui.Context) {
 	if !ok {
 		return
 	}
-	var parts []string
+	var chips []string
 	if s.Agent != "" {
-		parts = append(parts, s.Agent)
+		chips = append(chips, s.Agent)
 	}
 	if s.Model != "" {
-		parts = append(parts, s.Model)
+		chips = append(chips, s.Model)
+	}
+	if s.ThinkingEffort != "" {
+		chips = append(chips, s.ThinkingEffort)
+	} else {
+		for _, ev := range a.transcript {
+			if ev.Kind == core.EventThinking {
+				chips = append(chips, S("event.thinking"))
+				break
+			}
+		}
 	}
 	if s.Runtime != "" {
-		parts = append(parts, s.Runtime)
+		chips = append(chips, s.Runtime)
 	}
-	if len(parts) == 0 {
+	if len(chips) == 0 {
 		return
 	}
-	ui.Row(c).Padding(0, Space8, 0, Space8).Gap(Space8).AlignItems(ui.Center).FillWidth().Children(func() {
-		ui.Text(c, strings.Join(parts, " · ")).FontSize(FontLabel).TextColor(a.pal.Text3).MaxLines(1).Grow(1)
+	ui.Row(c).Padding(0, Space4, 0, Space4).Gap(Space4).AlignItems(ui.Center).FillWidth().Wrap().Children(func() {
+		for _, chip := range chips {
+			ui.Row(c).Padding(Space4, Space8).Radius(RadiusPill).Border(1, a.pal.Stroke).
+				Material(a.pal.chrome()).Children(func() {
+				ui.Text(c, chip).FontSize(FontLabel).TextColor(a.pal.Text2).MaxLines(1)
+			})
+		}
 	})
 }

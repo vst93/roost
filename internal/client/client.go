@@ -524,6 +524,45 @@ func (c *Client) Transcript(ctx context.Context, k core.SessionKey, limit int) (
 	return conn.Adapter.Transcript(ctx, k.ID, limit)
 }
 
+// TranscriptPage reads a page of events before cursor, falling back to full
+// Transcript slice pagination when the adapter does not implement TranscriptPager.
+func (c *Client) TranscriptPage(ctx context.Context, k core.SessionKey, before string, limit int) (adapter.TranscriptPage, error) {
+	conn, ok := c.Conn(k.Source)
+	if !ok || conn.Adapter == nil {
+		return adapter.TranscriptPage{}, &adapter.Unavailable{Err: errors.New("no connection for " + string(k.Source))}
+	}
+	if pager, ok := conn.Adapter.(adapter.TranscriptPager); ok {
+		return pager.TranscriptPage(ctx, k.ID, before, limit)
+	}
+	evs, err := conn.Adapter.Transcript(ctx, k.ID, 0)
+	if err != nil {
+		return adapter.TranscriptPage{}, err
+	}
+	if before != "" {
+		cut := -1
+		for i, ev := range evs {
+			if ev.ID == before {
+				cut = i
+				break
+			}
+		}
+		if cut < 0 {
+			return adapter.TranscriptPage{}, nil
+		}
+		evs = evs[:cut]
+	}
+	if limit <= 0 || len(evs) <= limit {
+		return adapter.TranscriptPage{Events: evs, HasMore: false}, nil
+	}
+	start := len(evs) - limit
+	page := evs[start:]
+	cursor := ""
+	if len(page) > 0 {
+		cursor = page[0].ID
+	}
+	return adapter.TranscriptPage{Events: page, HasMore: start > 0, Cursor: cursor}, nil
+}
+
 // Send delivers a reply through its source.
 func (c *Client) Send(ctx context.Context, k core.SessionKey, text string) error {
 	conn, ok := c.Conn(k.Source)

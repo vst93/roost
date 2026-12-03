@@ -38,7 +38,7 @@ func sourceSection(s store.Settings, src core.Source) settingsSection {
 	if s.Access[src.ID].Local {
 		return settingsLocal
 	}
-	if src.Remote || src.ViaHub != "" {
+	if src.Remote || src.ViaHub != "" || src.Transport != "" {
 		return settingsRemote
 	}
 	if src.Kind == core.KindHermes && src.Addr != "" {
@@ -51,7 +51,7 @@ func sourceSection(s store.Settings, src core.Source) settingsSection {
 			}
 		}
 	}
-	return settingsAdvanced
+	return settingsLocal
 }
 
 func (a *App) chooseSettingsSection(section settingsSection) {
@@ -103,7 +103,7 @@ func (a *App) sourcesColumn(c *ui.Context) {
 				}
 			}
 			a.label(c, S("settings.sources"), a.pal.Text3).Padding(Space8, Space12, 0, Space12)
-			for _, section := range []settingsSection{settingsLocal, settingsRemote, settingsAdvanced} {
+			for _, section := range []settingsSection{settingsLocal, settingsRemote} {
 				section := section
 				b := ui.ButtonBase(c).Label(section.title()).AccessSelected(!a.settingsAppearance && a.settingsSection == section).
 					Justify(ui.Start).Padding(0, Space12).Gap(Space8).Radius(RadiusControl).
@@ -138,17 +138,16 @@ func (a *App) sourcesColumn(c *ui.Context) {
 					}
 				})
 			})
-			if compact && a.settingsSection == settingsLocal {
-				if a.settingsButton(c, S("local.title")).Label(S("settings.localOverview")).MinHeight(44).Clicked() {
-					a.chooseSettingsSection(settingsLocal)
+			if a.settingsSection == settingsLocal {
+				b := wordedIconButton(c, "plus", S("local.advanced"), 13)
+				if compact {
+					b.MinHeight(44)
 				}
-			}
-			if a.settingsSection != settingsLocal {
-				label := S("remote.add")
-				if a.settingsSection == settingsAdvanced {
-					label = S("remote.addAdvanced")
+				if b.Clicked() {
+					a.addManualSource()
 				}
-				b := wordedIconButton(c, "plus", label, 13)
+			} else {
+				b := wordedIconButton(c, "plus", S("remote.add"), 13)
 				if compact {
 					b.MinHeight(44)
 				}
@@ -218,7 +217,13 @@ func (a *App) manualSourcesIntro(c *ui.Context) {
 // Validate the explicit remote HTTP entry; never silently turn an empty remote
 // address into the local default, or save credentials embedded in a URL.
 func validateRemoteSource(src core.Source) error {
-	if src.Kind != core.KindHermes {
+	if src.Transport == "ssh" {
+		if strings.TrimSpace(src.SSHHost) == "" {
+			return fmt.Errorf("%s", S("remote.invalidAddress"))
+		}
+		return nil
+	}
+	if src.Kind != core.KindHermes && src.Transport != "relay-http" {
 		return nil
 	}
 	u, err := url.Parse(strings.TrimSpace(src.Addr))

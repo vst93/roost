@@ -42,6 +42,8 @@ type Settings struct {
 	TerminalCursor string `json:"terminal_cursor,omitempty"`
 	// TerminalFontSize is the terminal font size in DIPs; 0 uses FontCode (13).
 	TerminalFontSize float32 `json:"terminal_font_size,omitempty"`
+	// WideChat expands the conversation reading column across the right pane.
+	WideChat bool `json:"wide_chat,omitempty"`
 }
 
 type SourceAccess struct {

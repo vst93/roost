@@ -36,8 +36,8 @@ func server(t *testing.T, token string) *httptest.Server {
 		})
 	})
 	mux.HandleFunc("/api/sessions/s1/messages", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("order") != "oldest" {
-			t.Errorf("order = %q, want oldest", r.URL.Query().Get("order"))
+		if order := r.URL.Query().Get("order"); order != "oldest" && order != "recent" {
+			t.Errorf("order = %q, want oldest or recent", order)
 		}
 		content := "Found it: the test shares one server."
 		reasoning := "the failure is a race"
@@ -234,5 +234,58 @@ func TestSessionMetaRowIsSkipped(t *testing.T) {
 	row := messageRow{ID: 1, Role: "session_meta", Content: &empty, Timestamp: 1700000000}
 	if evs := a.eventsOf(row); len(evs) != 0 {
 		t.Errorf("a session_meta row became %d events", len(evs))
+	}
+}
+
+func TestTranscriptPaginatesLongSessions(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/sessions/long/messages", func(w http.ResponseWriter, r *http.Request) {
+		before := r.URL.Query().Get("before")
+		switch before {
+		case "":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"session_id": "long",
+				"has_more":   true,
+				"messages": []map[string]any{
+					{"id": 4, "role": "assistant", "content": "fourth", "timestamp": 1700000004.0},
+					{"id": 3, "role": "user", "content": "third", "timestamp": 1700000003.0},
+				},
+			})
+		case "3":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"session_id": "long",
+				"has_more":   false,
+				"messages": []map[string]any{
+					{"id": 1, "role": "user", "content": "first", "timestamp": 1700000001.0},
+					{"id": 2, "role": "assistant", "content": "second", "timestamp": 1700000002.0},
+				},
+			})
+		default:
+			t.Fatalf("unexpected before cursor %q", before)
+		}
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	a := New(Config{BaseURL: srv.URL, SourceID: "src"})
+
+	page1, err := a.TranscriptPage(context.Background(), "long", "", 2)
+	if err != nil || !page1.HasMore || page1.Cursor != "3" || len(page1.Events) != 2 {
+		t.Fatalf("page1 = %+v, err=%v", page1, err)
+	}
+	if page1.Events[0].Text != "third" || page1.Events[1].Text != "fourth" {
+		t.Fatalf("page1 order = %+v", page1.Events)
+	}
+	page2, err := a.TranscriptPage(context.Background(), "long", page1.Cursor, 2)
+	if err != nil || page2.HasMore || len(page2.Events) != 2 {
+		t.Fatalf("page2 = %+v, err=%v", page2, err)
+	}
+	all, err := a.Transcript(context.Background(), "long", 0)
+	if err != nil || len(all) != 4 {
+		t.Fatalf("full transcript = %d events, err=%v", len(all), err)
+	}
+	for i, want := range []string{"first", "second", "third", "fourth"} {
+		if all[i].Text != want {
+			t.Fatalf("event %d = %q, want %q", i, all[i].Text, want)
+		}
 	}
 }

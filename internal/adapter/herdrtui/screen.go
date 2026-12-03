@@ -32,7 +32,7 @@ func (a *Adapter) readSnapshot(ctx context.Context, paneID string, styled bool) 
 	}
 	params := map[string]any{"pane_id": paneID, "source": "recent"}
 	if styled {
-		params["source"], params["format"], params["strip_ansi"], params["lines"] = "recent_unwrapped", "ansi", false, 160
+		params["source"], params["format"], params["strip_ansi"], params["lines"] = "recent_unwrapped", "ansi", false, 400
 	}
 	err = p.call(ctx, "pane.read", params, &res)
 	if methodUnavailable(err) {

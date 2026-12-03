@@ -49,6 +49,8 @@ const maxFrame = 16 << 20
 type Config struct {
 	// Socket is the path to herdr's socket. Empty discovers it.
 	Socket string
+	// Dial optionally overrides Unix socket dialing (used for SSH / relay tunnels).
+	Dial func(context.Context) (net.Conn, error)
 	// SourceID is the roost source this connection belongs to.
 	SourceID core.SourceID
 }
@@ -71,7 +73,7 @@ type Adapter struct {
 // New builds the connection. It does not dial.
 func New(cfg Config) *Adapter {
 	a := &Adapter{cfg: cfg, socket: cfg.Socket, files: map[string]string{}, sources: map[string]string{}}
-	if a.socket == "" {
+	if a.socket == "" && cfg.Dial == nil {
 		a.socket = Discover()
 	}
 	return a
@@ -153,13 +155,16 @@ var errUnavailable = errors.New("herdr: the runtime is not reachable")
 // pool keeps a few connections, each with one reader, since the server closes a
 // connection after answering a request.
 type pool struct {
-	path string
-	mu   sync.Mutex
-	idle []*conn
-	next int64
+	path   string
+	dialFn func(context.Context) (net.Conn, error)
+	mu     sync.Mutex
+	idle   []*conn
+	next   int64
 }
 
-func newPool(path string) *pool { return &pool{path: path} }
+func newPool(path string, dialFn func(context.Context) (net.Conn, error)) *pool {
+	return &pool{path: path, dialFn: dialFn}
+}
 
 func (p *pool) close() {
 	p.mu.Lock()
@@ -193,6 +198,13 @@ func (p *pool) get(ctx context.Context) (*conn, bool, error) {
 }
 
 func (p *pool) dial(ctx context.Context) (*conn, error) {
+	if p.dialFn != nil {
+		nc, err := p.dialFn(ctx)
+		if err != nil {
+			return nil, &adapter.Unavailable{Addr: p.path, Err: err}
+		}
+		return &conn{Conn: nc, rd: bufio.NewReaderSize(nc, 64<<10)}, nil
+	}
 	d := net.Dialer{Timeout: 10 * time.Second}
 	nc, err := d.DialContext(ctx, "unix", p.path)
 	if err != nil {
@@ -353,11 +365,11 @@ func (a *Adapter) rpc() (*pool, error) {
 	if a.closed {
 		return nil, &adapter.Unavailable{Err: errors.New("connection closed")}
 	}
-	if a.socket == "" {
+	if a.socket == "" && a.cfg.Dial == nil {
 		return nil, &adapter.Unavailable{Err: fmt.Errorf("no herdr socket: set HERDR_SOCKET_PATH, or start herdr")}
 	}
 	if a.pool == nil {
-		a.pool = newPool(a.socket)
+		a.pool = newPool(a.socket, a.cfg.Dial)
 	}
 	return a.pool, nil
 }

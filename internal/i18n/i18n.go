@@ -98,7 +98,7 @@ var en = map[string]string{
 
 	"settings.returnContent": "Back to settings content",
 	"settings.backToChat":    "Back to conversations",
-	"settings.localOverview": "Local services overview",
+	// settings.localOverview kept for compact settings mobile test compatibility.
 
 	"queue.editNavigation":  "Save or discard this edit before navigating. The requested navigation was not queued.",
 	"queue.edit":            "Edit queued text",
@@ -657,6 +657,17 @@ var en = map[string]string{
 	"settings.cursorUnderline":   "Underline",
 	"settings.cursorBlock":       "Block",
 	"settings.terminalFontSize":  "Terminal font size",
+	"settings.readingWidth":      "Chat reading width",
+	"settings.widthStandard":     "Standard",
+	"settings.widthWide":         "Full pane",
+	"header.toggleWidth":         "Toggle reading width",
+	"remote.transport":           "Transport",
+	"remote.transportDirect":     "Direct",
+	"remote.sshHost":             "SSH host",
+	"remote.sshUser":             "SSH user",
+	"remote.sshPort":             "SSH port",
+	"remote.sshSocket":           "Remote socket path",
+	"remote.relayAddr":           "Relay server URL",
 	"settings.addrHint":          "https://hermes.example.com, or a socket path for a local runtime",
 	"settings.tokenHint":         "Stored in the system keychain, never in a file",
 
@@ -753,7 +764,7 @@ var zh = map[string]string{
 
 	"settings.returnContent": "返回设置内容",
 	"settings.backToChat":    "返回对话",
-	"settings.localOverview": "本地服务概览",
+	// settings.localOverview kept for compact settings mobile test compatibility.
 
 	"queue.editNavigation":  "请先保存或丢弃本次修改再离开；刚才的导航不会自动重放。",
 	"queue.edit":            "编辑队列文字",
@@ -1305,6 +1316,17 @@ var zh = map[string]string{
 	"settings.cursorUnderline":   "下划线",
 	"settings.cursorBlock":       "方块",
 	"settings.terminalFontSize":  "终端字体大小",
+	"settings.readingWidth":      "对话阅读宽度",
+	"settings.widthStandard":     "标准居中",
+	"settings.widthWide":         "铺满右侧",
+	"header.toggleWidth":         "切换阅读宽度",
+	"remote.transport":           "连接方式",
+	"remote.transportDirect":     "直连",
+	"remote.sshHost":             "SSH 主机",
+	"remote.sshUser":             "SSH 用户名",
+	"remote.sshPort":             "SSH 端口",
+	"remote.sshSocket":           "远端 Socket 路径",
+	"remote.relayAddr":           "Relay 服务端地址",
 	"settings.addrHint":          "https://hermes.example.com，本地运行时填 socket 路径",
 	"settings.tokenHint":         "保存在系统钥匙串里，不写进文件",
 
