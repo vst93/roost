@@ -161,25 +161,46 @@ func (a *App) sidebarControls(c *ui.Context) {
 			a.sidebarNav.source = ""
 		}
 	}
-	ui.Column(c).Padding(0, Space12, Space8, Space12).Gap(Space8).Children(func() {
-		ui.Row(c).Padding(Space4, 0).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, S("sidebar.sessionsTitle")).FontSize(FontLabel).Bold().
-				LetterSpacing(TrackingLabel(FontLabel)).TextColor(a.pal.Text3)
+	status := a.sidebarFilterStatus()
+	ui.Column(c).Padding(Space8, Space16, Space12, Space16).Gap(Space8).Children(func() {
+		// This is the navigation heading, not another toolbar label: the icon,
+		// title and count establish that the list below is the primary workspace.
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, icon("sessions")).Size(16, 16).TextColor(a.pal.AccentText)
+			ui.Text(c, S("sidebar.sessionsTitle")).FontSize(15).Bold().TextColor(a.pal.Text)
 			ui.Spacer(c)
+			count := status.listed
 			if a.sidebarFiltersActive() {
-				ui.Text(c, fmt.Sprintf("%d", a.sidebarFilterStatus().matched)).FontSize(11).TextColor(a.pal.AccentText)
+				count = status.matched
 			}
+			ui.Text(c, fmt.Sprint(count)).FontSize(11).TextColor(a.pal.Text3)
 		})
-		// One row: the range (a source, only when there is a choice) and the
-		// filters behind a single panel entry.
+		// Range and filters form one navigation rail. The range stays quiet when
+		// there is only one source; filters get the stronger control treatment
+		// because they change the inventory's meaning rather than its decoration.
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			a.sourceScope(c, conns)
-			trigger := a.button(c, S("sidebar.filtersShort")).Label(S("sidebar.filtersLabel")).
-				FontSize(11).MinHeight(a.tapMin())
+			trigger := ui.ButtonBase(c).Label(S("sidebar.filtersLabel")).Tooltip(S("sidebar.filtersLabel")).
+				Padding(0, Space8).Gap(Space4).MinHeight(a.tapMin()).Radius(RadiusPill)
+			if a.sidebarFiltersActive() || a.sidebarNav.panel {
+				trigger.Background(a.pal.Selected)
+			} else {
+				trigger.Background(a.pal.Elevated.Alpha(0.48))
+			}
+			if trigger.Hovered() || trigger.Pressed() {
+				trigger.Background(a.pal.Hover)
+			}
 			if a.sidebarNav.refocusFilters {
 				trigger.Focus()
 				a.sidebarNav.refocusFilters = false
 			}
+			trigger.Children(func() {
+				ui.Icon(c, icon("more")).Size(13, 13).TextColor(a.pal.Text2)
+				ui.Text(c, S("sidebar.filtersShort")).FontSize(11).TextColor(a.pal.Text2)
+				if a.sidebarFiltersActive() {
+					ui.Text(c, fmt.Sprint(status.matched)).FontSize(10).Bold().TextColor(a.pal.AccentText)
+				}
+			})
 			if trigger.Clicked() {
 				a.sidebarNav.panel = !a.sidebarNav.panel
 			}

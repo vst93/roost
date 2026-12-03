@@ -527,27 +527,37 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 			if top < 10 {
 				top = 10
 			}
-			ui.Row(c).Height(top+44).Padding(top, Space12, 0, Space12).DragWindow().
+			// Identity and navigation are separate bands. The title row is a
+			// draggable window surface; the search row is the first real action,
+			// so the sidebar reads from "where am I" to "what can I find" before
+			// it reaches the conversation inventory.
+			ui.Row(c).Height(top+48).Padding(top, Space16, 0, Space16).DragWindow().
 				AlignItems(ui.Center).Children(func() {
-				// The app's own name, in the display serif but at UI size: a
-				// window title, not a headline. The serif's display sizes
-				// (24/32/40) are spent on the empty-state pane, the one
-				// surface that is a statement rather than a control; putting
-				// them here as well would push the session list down and
-				// break the desktop density the same reference asks for.
-				ui.Text(c, "roost").Font(SerifDisplay).FontSize(15).Bold().TextColor(a.pal.Text)
+				ui.Column(c).Gap(Space4).Children(func() {
+					ui.Text(c, "roost").Font(SerifDisplay).FontSize(17).Bold().TextColor(a.pal.Text)
+					ui.Text(c, S("sidebar.workspace")).FontSize(10).
+						LetterSpacing(TrackingLabel(10)).TextColor(a.pal.Text3)
+				})
 				ui.Spacer(c)
-				if b := bareIconSquare(c, "help", S("help.title"), a.actionSize()); b.KeyShortcuts(0, ui.KeyF1).MinHeight(a.actionSize()).Clicked() {
-					a.openShortcutHelp()
-				}
 				if a.anyAsk() > 0 {
 					ui.Badge(c, fmt.Sprint(a.anyAsk())).Background(a.pal.Blocked).TextColor(a.pal.Bg)
 				}
+				if b := bareIconSquare(c, "help", S("help.title"), a.actionSize()); b.KeyShortcuts(0, ui.KeyF1).MinHeight(a.actionSize()).Clicked() {
+					a.openShortcutHelp()
+				}
 			})
 			ui.Row(c).Padding(Space4, Space12, Space8, Space12).Gap(Space8).Children(func() {
-				if b := iconButton(c, "search", S("header.search")); b.Grow(1).MinHeight(a.actionSize()).Padding(0, Space12).Tooltip(S("palette.title")).Children(func() {
-					ui.Text(c, S("sidebar.searchSessions")).FontSize(12).TextColor(a.pal.Text2)
-				}).Clicked() {
+				search := ui.ButtonBase(c).Label(S("header.search")).Tooltip(S("palette.title")).
+					Grow(1).MinHeight(a.actionSize()).Padding(0, Space12).Gap(Space8).
+					Radius(RadiusPill).Background(a.pal.Elevated.Alpha(0.38))
+				if search.Hovered() || search.Pressed() {
+					search.Background(a.pal.Hover)
+				}
+				search.Children(func() {
+					ui.Icon(c, icon("search")).Size(15, 15).TextColor(a.pal.Text2)
+					ui.Text(c, S("sidebar.searchSessions")).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
+				})
+				if search.Clicked() {
 					a.openPalette()
 				}
 				if len(a.client.Creatable()) > 0 {
@@ -965,7 +975,13 @@ func (a *App) sidebarEmpty(c *ui.Context) {
 
 // sidebarFooter holds the settings entry and the connection state.
 func (a *App) sidebarFooter(c *ui.Context) {
-	ui.Column(c).Padding(Space8, Space12, Space12, Space12).Gap(Space4).Children(func() {
+	// The footer is a stable tool shelf. It is outside the virtual list, so the
+	// actions remain reachable while conversations grow, and its softer lift
+	// makes the end of navigation legible without adding a divider line.
+	ui.Column(c).Padding(Space12, Space16, Space16, Space16).Gap(Space8).
+		Background(a.pal.Elevated.Alpha(0.24)).Children(func() {
+		ui.Text(c, S("sidebar.tools")).FontSize(FontLabel).Bold().
+			LetterSpacing(TrackingLabel(FontLabel)).TextColor(a.pal.Text3)
 		// Whatever needs a person stays in the footer, outside the scrolling
 		// list: it must not be pushed below the fold by a long session list.
 		if n := len(a.client.Asks()); n > 0 {
@@ -977,14 +993,23 @@ func (a *App) sidebarFooter(c *ui.Context) {
 				a.nextNeeds()
 			}
 		}
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Padding(Space8, 0, 0, 0).Children(func() {
-			if bareIconSquare(c, "gear", S("header.settings"), a.tapSize(30)).Clicked() {
-				a.openSettings()
+		ui.Row(c).Gap(Space8).Children(func() {
+			tool := func(name, label string, fn func()) {
+				b := ui.ButtonBase(c).Label(label).Tooltip(label).Grow(1).
+					MinHeight(a.tapMin()).Padding(0, Space8).Gap(Space4).Radius(RadiusControl)
+				if b.Hovered() || b.Pressed() {
+					b.Background(a.pal.Hover)
+				}
+				b.Children(func() {
+					ui.Icon(c, icon(name)).Size(14, 14).TextColor(a.pal.Text2)
+					ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).MaxLines(1)
+				})
+				if b.Clicked() {
+					fn()
+				}
 			}
-			ui.Spacer(c)
-			if bareIconSquare(c, "queue", S("queues.short"), a.tapSize(30)).Clicked() {
-				a.openQueues()
-			}
+			tool("gear", S("header.settings"), a.openSettings)
+			tool("queue", S("queues.short"), a.openQueues)
 		})
 		a.connectionLine(c)
 		a.demoNotice(c)
