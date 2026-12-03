@@ -115,7 +115,7 @@ func (a *App) groupManagerView(c *ui.Context) {
 					ui.Text(c, S("groups.noTarget")).FontSize(11).TextColor(a.pal.Text3)
 				}
 				ui.Row(c).Gap(Space8).Children(func() {
-					a.textInput(c, &d.newName).Label(S("groups.newName")).Placeholder(S("groups.newName")).Grow(1)
+					a.dialogInput(c, &d.newName).Label(S("groups.newName")).Placeholder(S("groups.newName")).Grow(1)
 					if a.button(c, S("groups.create")).Disabled(strings.TrimSpace(d.newName) == "").Clicked() {
 						_, d.err = a.localGroups().Create(d.newName)
 						if d.err == nil {

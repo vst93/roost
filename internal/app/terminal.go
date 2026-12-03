@@ -319,8 +319,6 @@ func (a *App) terminalStatus(c *ui.Context, t *termPane, current bool) {
 		message, ink = S("terminal.readFailed")+" "+t.err.Error(), a.pal.Blocked
 	case !t.readAt.IsZero() && !current:
 		message, ink = S("terminal.cached"), a.pal.Working
-	case t.screen.Truncated:
-		message = S("terminal.truncated")
 	}
 	if message != "" {
 		ui.Text(c, message).Padding(0, Space16).FontSize(FontLabel).TextColor(ink).Selectable()

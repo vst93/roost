@@ -156,7 +156,7 @@ func (a *App) shortcutHelpView(c *ui.Context) {
 						a.closeShortcutHelp()
 					}
 				})
-				a.textInput(c.Key("shortcut-filter"), &p.query).Label(S("help.filter")).Placeholder(S("help.filter")).AutoFocus().FillWidth()
+				a.dialogInput(c.Key("shortcut-filter"), &p.query).Label(S("help.filter")).Placeholder(S("help.filter")).AutoFocus().FillWidth()
 				ui.Text(c, S("help.hint")).FontSize(11).TextColor(a.pal.Text3)
 				items := filteredShortcuts(runtime.GOOS, p.query)
 				ui.Scroll(c.Key("shortcut-reference")).Grow(1).FillWidth().Children(func() {

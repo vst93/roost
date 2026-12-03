@@ -205,7 +205,7 @@ func (a *App) draftsView(c *ui.Context) {
 					a.draftDetailView(c, detail)
 					return
 				}
-				a.textInput(c.Key("draft-filter"), &d.query).Label(S("drafts.filter")).Placeholder(S("drafts.filter")).AutoFocus().FillWidth()
+				a.dialogInput(c.Key("draft-filter"), &d.query).Label(S("drafts.filter")).Placeholder(S("drafts.filter")).AutoFocus().FillWidth()
 				ui.Text(c, S("drafts.hint")).FontSize(11).TextColor(a.pal.Text3)
 				items := a.filterLocalDrafts(all, d.query)
 				summary := fmt.Sprintf(S("drafts.matches"), len(items), len(all))

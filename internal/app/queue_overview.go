@@ -161,7 +161,7 @@ func (a *App) queuesView(c *ui.Context) {
 					}
 					return
 				}
-				a.textInput(c.Key("queue-filter"), &p.query).Label(S("queues.filter")).Placeholder(S("queues.filter")).AutoFocus().FillWidth()
+				a.dialogInput(c.Key("queue-filter"), &p.query).Label(S("queues.filter")).Placeholder(S("queues.filter")).AutoFocus().FillWidth()
 				ui.Text(c, S("queues.hint")).FontSize(11).TextColor(a.pal.Text3)
 				items := a.filterLocalQueues(all, p.query)
 				matched := 0

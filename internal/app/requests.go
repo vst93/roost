@@ -170,7 +170,7 @@ func (a *App) requestsView(c *ui.Context) {
 					a.requestDetailView(c, p, p.detail)
 					return
 				}
-				a.textInput(c.Key("request-filter"), &p.query).Label(S("requests.filter")).Placeholder(S("requests.filter")).AutoFocus().FillWidth()
+				a.dialogInput(c.Key("request-filter"), &p.query).Label(S("requests.filter")).Placeholder(S("requests.filter")).AutoFocus().FillWidth()
 				ui.Text(c, S("requests.hint")).FontSize(11).TextColor(a.pal.Text3)
 				items := a.pendingRequests(p.query)
 				ui.Text(c, fmt.Sprintf(S("requests.shown"), len(items), len(a.client.Asks()))).FontSize(11).TextColor(a.pal.Text2)

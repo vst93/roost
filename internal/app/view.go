@@ -75,42 +75,30 @@ func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
 	if w, _ := c.Size(); w > 0 {
 		panel = a.sheetPanel(panel, w)
 	}
-	// Every dialog passes through here, so the arrival lives here too rather
-	// than at twelve call sites that would drift apart.
-	//
-	// It is a pose, not a Transition's Enter, and that is not a preference. An
-	// Enter only fires when an element appears inside a parent that the frame
-	// before showed; a dialog is built from nothing — its overlay, its backdrop
-	// and its panel all appear in one frame — so the Enter never ran and every
-	// dialog in this window popped into place with no transition at all. The
-	// pose is the documented way to come in from somewhere: pose it away in one
-	// build, ask for the next frame, and pose it at its place in that one.
 	entered := ui.Local(panel, "entered", func() bool { return false })
 	pose := ui.Pose{}
 	if !*entered {
 		pose, *entered = ui.Pose{Scale: 1 - OverlayScale, Fade: 1}, true
 		c.Invalidate()
 	}
-	// Reduce Motion is answered by posing it nowhere and asking for no
-	// animation, NOT by a negative duration.
-	//
-	// `motion()` returns a negative number for less motion, and that is a
-	// Transition's convention: `ElementTransition` reads a negative Duration as
-	// "show the change at once". `Animation` does not — `AnimatePose` panics on
-	// a negative Duration ("ui: animation durations must not be negative"). The
-	// first version of this passed `motion(c, MotionOverlay)` straight in, so
-	// with Reduce Motion on, every one of the twelve dialogs took the window
-	// down the moment it opened, on the accessibility setting this window is
-	// supposed to honour. A zero Duration is a spring in `Animation`, which is
-	// motion; the way to ask for none is not to pose at all.
 	if !c.Preferences().ReduceMotion {
 		panel = panel.AnimatePose(pose, ui.Animation{Duration: MotionOverlay})
 	}
 	if a.pal.isLight() {
 		return a.pal.Elevation(panel.Border(1, a.pal.Hairline.Alpha(.65)).
-			Material(chromeGlass{tint: a.pal.Bg.Alpha(.86), blur: Space16}))
+			Material(chromeGlass{tint: a.pal.Bg.Alpha(.84), blur: Space16}))
 	}
-	return panel.Border(1, a.pal.Stroke).Material(glass.Glass{})
+	return a.pal.Elevation(panel.Border(1, a.pal.Stroke).
+		Material(chromeGlass{tint: a.pal.Panel.Alpha(.72), blur: Space24}))
+}
+
+func (a *App) dialogInput(c *ui.Context, value *string) ui.Element {
+	in := a.textInput(c, value).Height(TouchTarget).FontSize(FontInput).Padding(0, Space12).
+		Radius(RadiusCard).Border(1, a.pal.fieldRim()).Background(a.pal.fieldFill())
+	if a.phone() {
+		in.MinHeight(TouchTarget)
+	}
+	return in
 }
 
 // overlayBack centers desktop dialogs and anchors phone sheets to the bottom.
@@ -434,8 +422,6 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 		jumpBottom := composerInset + Space12
 		bottom := float32(0)
 		if showLatest {
-			// Keep hit targets in the transcript above the floating button, while
-			// letting prose show beneath the translucent composer.
 			bottom = jumpBottom + a.actionSize() + Space4
 		}
 		right := a.readingGutter(c)
@@ -447,7 +433,7 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 			a.transcriptView(c, listInset, tail, len(turns) > 1)
 		})
 		if right > 0 {
-			a.turnRail(c, turns, listInset, max(composerInset, bottom))
+			a.turnRail(c, turns, listInset, max(composerInset, jumpBottom))
 		}
 		if !a.hasSel {
 			return

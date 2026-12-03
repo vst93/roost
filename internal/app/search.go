@@ -288,7 +288,7 @@ func (a *App) palettePanel(c *ui.Context, back ui.Element) {
 		Role(ui.RoleDialog).Label(S("palette.title")).
 		Children(func() {
 			ui.Row(c).Padding(Space12, Space16).Gap(Space12).AlignItems(ui.Center).Children(func() {
-				in := a.textInput(c, &a.palette.query).Placeholder(S("palette.placeholder")).
+				in := a.dialogInput(c, &a.palette.query).Placeholder(S("palette.placeholder")).
 					Grow(1).AutoFocus().Label(S("palette.title"))
 				if in.Changed() {
 					a.searchAll(a.palette.query)

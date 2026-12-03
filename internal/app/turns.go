@@ -146,9 +146,9 @@ func (a *App) turnRail(c *ui.Context, turns []conversationTurn, inset, bottom fl
 	current := a.currentTurn(turns)
 	count := min(len(turns), max(0, min(5, int((height-inset-bottom-ToolbarHeight-Space32)/turnTickHeight))))
 	ui.Column(c).Absolute().Right(Space4).Top(inset).Bottom(max(Space16, bottom)).Justify(ui.Center).
-		PassThrough().ZIndex(1).Children(func() {
+		PassThrough().ZIndex(2).Children(func() {
 		rail := ui.Column(c.Key(a.selected)).Padding(Space4, 0).AlignItems(ui.Center).Radius(RadiusPill).
-			Material(a.pal.chrome())
+			Border(1, a.pal.Stroke).Material(a.pal.composerGlass())
 		marker := ui.Local(rail, "turn-marker", func() turnMarker { return turnMarker{first: max(0, current-count/2)} })
 		// Keep nearby hit targets in their slots until the active turn leaves the window of ticks.
 		marker.first = max(0, min(marker.first, current, len(turns)-count))

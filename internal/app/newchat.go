@@ -153,7 +153,7 @@ func (a *App) newChatPanel(c *ui.Context, back ui.Element) {
 
 			ui.Column(c).Gap(Space4).Children(func() {
 				a.label(c, S("new.cwd"), a.pal.Text3)
-				a.textInput(c, &a.newChat.cwd).Placeholder(S("new.cwdHint")).Grow(1)
+				a.dialogInput(c, &a.newChat.cwd).Placeholder(S("new.cwdHint")).Grow(1)
 			})
 			ui.Column(c).Gap(Space4).Children(func() {
 				a.label(c, S("new.first"), a.pal.Text3)

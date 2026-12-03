@@ -85,99 +85,125 @@ func (a *App) composerView(c *ui.Context) {
 				}
 			})
 		}
-		ui.Row(c).Padding(Space8).Gap(Space4).AlignItems(ui.End).Radius(RadiusPanel).
+		ui.Column(c).Padding(Space8).Gap(Space4).Radius(RadiusPanel).
 			Border(1, a.pal.fieldRim()).Material(a.pal.composerGlass()).
 			Shadow(0, 4, Space16, 0, a.pal.Shadow.Alpha(.14)).Children(func() {
-			maxHeight := composerEditorMaxHeight(h)
-			// Replace the theme's tall minimum with one thumb-sized line.
-			in := a.textArea(c.Key(struct {
-				Name   string
-				Target core.SessionKey
-			}{"composer", k}), &a.composer).
-				Grow(1).MinWidth(0).Lines(1, 100).MinHeight(TouchTarget).MaxHeight(maxHeight).Padding(Space8).
-				FixedLineHeight(21).FontSize(FontInput).Label(S("composer.label")).Placeholder(S("composer.placeholder")).
-				Description(composerKeys()).Tooltip(composerKeys()).ReturnKey(ui.ReturnDefault).
-				Radius(RadiusCard).Border(0, ui.Transparent).Background(ui.Transparent)
-			in.OnChange(a.saveDraft)
-			in.OnTextKey(func(key ui.TextKey) bool {
-				if composerSubmit(key.Key, key.Mods) {
-					if a.selected == k && a.hasSel {
-						a.composer = key.Text()
+			ui.Row(c).Gap(Space4).AlignItems(ui.End).FillWidth().Children(func() {
+				maxHeight := composerEditorMaxHeight(h)
+				// Replace the theme's tall minimum with one thumb-sized line.
+				in := a.textArea(c.Key(struct {
+					Name   string
+					Target core.SessionKey
+				}{"composer", k}), &a.composer).
+					Grow(1).MinWidth(0).Lines(1, 100).MinHeight(TouchTarget).MaxHeight(maxHeight).Padding(Space8).
+					FixedLineHeight(21).FontSize(FontInput).Label(S("composer.label")).Placeholder(S("composer.placeholder")).
+					Description(composerKeys()).Tooltip(composerKeys()).ReturnKey(ui.ReturnDefault).
+					Radius(RadiusCard).Border(0, ui.Transparent).Background(ui.Transparent)
+				in.OnChange(a.saveDraft)
+				in.OnTextKey(func(key ui.TextKey) bool {
+					if composerSubmit(key.Key, key.Mods) {
+						if a.selected == k && a.hasSel {
+							a.composer = key.Text()
+							a.send()
+							key.SetText(a.composer)
+						}
+						return true
+					}
+					return false
+				})
+				if a.composerFocus {
+					in.Focus()
+					a.composerFocus = false
+				}
+				// The toolkit rings every focusable element but a text input, which
+				// it marks with a caret alone; on a 14px editor inside a dark shell
+				// that caret is easy to miss. Ring the editor here instead, in the
+				// theme's ring colour, so Tab into the composer is visible.
+				in.DrawOver(func(p *ui.Painter, r ui.Rect) {
+					if a.composerRingShown(in) {
+						p.FocusRing(r, [4]float32{8, 8, 8, 8})
+					}
+				})
+				if !unsaved && a.composer != "" {
+					ui.Box(c).Height(TouchTarget).Center().Children(func() {
+						ui.Icon(c, icon("check")).Size(11, 11).TextColor(a.pal.Done).Label(S("composer.saved"))
+					})
+				}
+				running := a.turnRunning() || a.stopInFlight(k)
+				if writable && caps.Has(core.CapInterrupt) && running {
+					// While a stop is in flight the action stays on screen but
+					// disabled, and says what it is doing: the runtime is still
+					// reporting the turn as running until the interrupt lands.
+					stopping := a.stopInFlight(k)
+					label := S("composer.stop")
+					if stopping {
+						label = S("composer.stopping")
+					}
+					// Stop is a state action. Give it a quiet warm surface and the
+					// same circular footprint as send, instead of a second generic
+					// button competing with the editor's primary action.
+					b := ui.ButtonBase(c).Size(TouchTarget, TouchTarget).Center().Radius(RadiusPill).
+						Label(label).Tooltip(label)
+					b.Background(a.pal.Blocked.Alpha(0.14))
+					if stopping {
+						b.Disabled(true)
+					} else if b.Hovered() || b.Pressed() {
+						b.Background(a.pal.Blocked.Alpha(0.24))
+					}
+					b.Children(func() { ui.Icon(c, icon("stop")).Size(15, 15).TextColor(a.pal.Blocked) })
+					if b.Clicked() {
+						a.stopTurn()
+					}
+				}
+				// A read-only source exposes no send action. An offline connection keeps
+				// the normal action disabled while the person's local editor stays usable.
+				showSend := strings.TrimSpace(a.composer) != "" || !running
+				if showSend && (caps.Has(core.CapSend) || (!online && !a.sourceOf(k.Source).Kind.ReadOnly())) {
+					tooltip := label
+					if writable {
+						tooltip += "\n" + composerKeys()
+						if hint != "" {
+							tooltip += "\n" + hint
+						}
+					}
+					send := a.primaryButton(c, "").Label(label).Description(hint).Tooltip(tooltip).
+						Padding(0, Space12).MinWidth(TouchTarget).Height(TouchTarget).Radius(RadiusPill)
+					send.Children(func() {
+						if label == S("composer.send") {
+							ui.Icon(c, icon("send")).Size(16, 16)
+						} else {
+							ui.Text(c, S("composer.queue")).FontSize(FontLabel).Bold()
+						}
+					})
+					if send.Disabled(!writable || strings.TrimSpace(a.composer) == "").Clicked() {
 						a.send()
-						key.SetText(a.composer)
 					}
-					return true
-				}
-				return false
-			})
-			if a.composerFocus {
-				in.Focus()
-				a.composerFocus = false
-			}
-			// The toolkit rings every focusable element but a text input, which
-			// it marks with a caret alone; on a 14px editor inside a dark shell
-			// that caret is easy to miss. Ring the editor here instead, in the
-			// theme's ring colour, so Tab into the composer is visible.
-			in.DrawOver(func(p *ui.Painter, r ui.Rect) {
-				if a.composerRingShown(in) {
-					p.FocusRing(r, [4]float32{8, 8, 8, 8})
 				}
 			})
-			if !unsaved && a.composer != "" {
-				ui.Box(c).Height(TouchTarget).Center().Children(func() {
-					ui.Icon(c, icon("check")).Size(11, 11).TextColor(a.pal.Done).Label(S("composer.saved"))
-				})
-			}
-			running := a.turnRunning() || a.stopInFlight(k)
-			if writable && caps.Has(core.CapInterrupt) && running {
-				// While a stop is in flight the action stays on screen but
-				// disabled, and says what it is doing: the runtime is still
-				// reporting the turn as running until the interrupt lands.
-				stopping := a.stopInFlight(k)
-				label := S("composer.stop")
-				if stopping {
-					label = S("composer.stopping")
-				}
-				// Stop is a state action. Give it a quiet warm surface and the
-				// same circular footprint as send, instead of a second generic
-				// button competing with the editor's primary action.
-				b := ui.ButtonBase(c).Size(TouchTarget, TouchTarget).Center().Radius(RadiusPill).
-					Label(label).Tooltip(label)
-				b.Background(a.pal.Blocked.Alpha(0.14))
-				if stopping {
-					b.Disabled(true)
-				} else if b.Hovered() || b.Pressed() {
-					b.Background(a.pal.Blocked.Alpha(0.24))
-				}
-				b.Children(func() { ui.Icon(c, icon("stop")).Size(15, 15).TextColor(a.pal.Blocked) })
-				if b.Clicked() {
-					a.stopTurn()
-				}
-			}
-			// A read-only source exposes no send action. An offline connection keeps
-			// the normal action disabled while the person's local editor stays usable.
-			showSend := strings.TrimSpace(a.composer) != "" || !running
-			if showSend && (caps.Has(core.CapSend) || (!online && !a.sourceOf(k.Source).Kind.ReadOnly())) {
-				tooltip := label
-				if writable {
-					tooltip += "\n" + composerKeys()
-					if hint != "" {
-						tooltip += "\n" + hint
-					}
-				}
-				send := a.primaryButton(c, "").Label(label).Description(hint).Tooltip(tooltip).
-					Padding(0, Space12).MinWidth(TouchTarget).Height(TouchTarget).Radius(RadiusPill)
-				send.Children(func() {
-					if label == S("composer.send") {
-						ui.Icon(c, icon("send")).Size(16, 16)
-					} else {
-						ui.Text(c, S("composer.queue")).FontSize(FontLabel).Bold()
-					}
-				})
-				if send.Disabled(!writable || strings.TrimSpace(a.composer) == "").Clicked() {
-					a.send()
-				}
-			}
+			a.composerMetaBar(c)
 		})
+	})
+}
+
+func (a *App) composerMetaBar(c *ui.Context) {
+	s, ok := a.session()
+	if !ok {
+		return
+	}
+	var parts []string
+	if s.Agent != "" {
+		parts = append(parts, s.Agent)
+	}
+	if s.Model != "" {
+		parts = append(parts, s.Model)
+	}
+	if s.Runtime != "" {
+		parts = append(parts, s.Runtime)
+	}
+	if len(parts) == 0 {
+		return
+	}
+	ui.Row(c).Padding(0, Space8, 0, Space8).Gap(Space8).AlignItems(ui.Center).FillWidth().Children(func() {
+		ui.Text(c, strings.Join(parts, " · ")).FontSize(FontLabel).TextColor(a.pal.Text3).MaxLines(1).Grow(1)
 	})
 }
