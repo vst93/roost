@@ -15,6 +15,7 @@ import (
 	"github.com/vst93/roost/internal/client"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
+	"github.com/vst93/roost/internal/store"
 )
 
 // The four states this file pins down were all shipped wrong once: each test
@@ -127,35 +128,108 @@ func TestToastStaysInsideTheWindow(t *testing.T) {
 	}
 }
 
-// "Jump to the latest" gets its own row. Drawn absolutely over the scroll
-// viewport it covered whatever was at the bottom edge — in this transcript,
-// the middle of a code block. The check is against every other piece of text,
-// so it holds whatever the transcript happens to end with.
 func TestJumpToLatestCoversNothing(t *testing.T) {
-	a := newTest(t)
-	waitSessions(t, a)
-	g := a.groups()
-	a.open(g[0].Rows[0].Session.Key())
-	waitLoad(t, a)
-	a.following = false
-	a.list.FollowEnd = false
-	a.list.ScrollTo(0, ui.Start)
-
-	tt := ui.NewTester(a.View, 1240, 820)
-	tt.Frame()
-	chip, ok := tt.Find(i18n.S("chat.latest"))
-	if !ok {
-		t.Fatal("the chip is not showing in this frame")
-	}
-	for _, s := range tt.Texts() {
-		if s == i18n.S("chat.latest") {
-			continue
-		}
-		r, ok := tt.Find(s)
-		if !ok || !overlap(chip, r) {
-			continue
-		}
-		t.Fatalf("the chip covers %q: chip %+v, text %+v", s, chip, r)
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{
+		{"desktop", 1240, 820},
+		{"phone", 390, 844},
+	} {
+		t.Run(size.name, func(t *testing.T) {
+			a := newTest(t, func(w *fake.World) { w.CrowdHistory(36) })
+			t.Cleanup(a.client.Close)
+			if size.name == "phone" {
+				a.platform = "ios"
+			}
+			waitSessions(t, a)
+			key := a.groups()[0].Rows[0].Session.Key()
+			if err := a.local.Update(key, func(st *store.SessionLocal) {
+				st.ScrollID = "s1e1"
+				st.Follow = false
+				st.Queue = []string{"first queued reply", "second queued reply"}
+				st.QueuePaused = true
+			}); err != nil {
+				t.Fatal(err)
+			}
+			tt := ui.NewTester(a.View, size.w, size.h)
+			if a.phone() {
+				tt.SetInsets(24, 0, 28, 0)
+			}
+			tt.Frame()
+			if err := tt.Click("Fix the flaky upload test"); err != nil {
+				t.Fatal(err)
+			}
+			waitLoad(t, a)
+			tt.Frame()
+			if a.list.AtEnd() || a.selected != key {
+				t.Fatal("fixture did not restore the saved reading position")
+			}
+			control := func(role ui.Role, label string) ui.Rect {
+				t.Helper()
+				n, ok := tt.AccessByRole(role, label)
+				if !ok || !rectInside(n.Bounds, float32(size.w), float32(size.h)) {
+					t.Fatalf("%q is missing or clipped: %+v", label, n.Bounds)
+				}
+				return n.Bounds
+			}
+			tap := func(label string) {
+				t.Helper()
+				if a.phone() {
+					r := control(ui.RoleButton, label)
+					if r.H < TouchTarget {
+						t.Fatalf("%q has a small touch target: %+v", label, r)
+					}
+					x, y := r.X+r.W/2, r.Y+r.H/2
+					tt.FingerDown(x, y)
+					tt.FingerUp(x, y)
+				} else if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+			}
+			latest := S("chat.latest")
+			for _, draft := range []string{"", "first\nsecond\nthird\nfourth\nfifth\nsixth\nseventh"} {
+				a.composer = draft
+				a.saveDraft()
+				tt.Frame()
+				chip := control(ui.RoleButton, latest)
+				queue := control(ui.RoleButton, S("queue.showAll"))
+				editor := control(ui.RoleTextField, S("composer.label"))
+				if chip.Y+chip.H+Space8 > queue.Y || chip.Y+chip.H+Space8 > editor.Y {
+					t.Fatalf("jump overlaps lower controls: jump=%+v queue=%+v editor=%+v", chip, queue, editor)
+				}
+				for _, n := range tt.AccessAll() {
+					if n.Name != latest && n.Bounds.W > 0 && n.Bounds.H > 0 &&
+						(n.Role == ui.RoleText || n.Role == ui.RoleButton) && overlap(chip, n.Bounds) {
+						t.Fatalf("jump covers %q: jump=%+v content=%+v", n.Name, chip, n.Bounds)
+					}
+				}
+			}
+			tap(S("queue.showAll"))
+			if !a.queueExpanded {
+				t.Fatal("queue action did not receive input beneath the jump button")
+			}
+			editorBefore := control(ui.RoleTextField, S("composer.label"))
+			if a.phone() {
+				tap(latest)
+			} else {
+				if tabTo(tt, latest, 60) == 0 {
+					t.Fatal("jump button is not reachable by Tab")
+				}
+				tt.Key(0, ui.KeyEnter)
+				tt.Frame()
+				if !tt.Focused(S("composer.label")) {
+					t.Fatal("focus did not return to the editor after the jump")
+				}
+			}
+			if _, ok := tt.AccessByRole(ui.RoleButton, latest); ok || !a.list.AtEnd() || !a.following {
+				t.Fatal("jump did not reach the end and resume following")
+			}
+			if editorAfter := control(ui.RoleTextField, S("composer.label")); editorAfter != editorBefore {
+				t.Fatalf("closing the jump button moved the editor from %+v to %+v", editorBefore, editorAfter)
+			}
+		})
 	}
 }
 

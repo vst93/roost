@@ -391,25 +391,28 @@ func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float
 	p.FillRadii(bounds, radii, tint)
 }
 
-// chatArea holds the transcript and the floating composer. The terminal and
-// search are separate overlays in conversationPane.
+// The transcript, composer and latest button each own a layer. The jump
+// button gets clearance from the measured dock, including any pending cards.
 func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTurn) {
 	ui.Box(c).Grow(1).FillWidth().FillHeight().Children(func() {
-		inset := float32(0)
+		composerInset := float32(0)
 		if a.hasSel {
-			inset = a.composerOverlayHeight
+			composerInset = a.composerOverlayHeight
 		}
-		bottom := float32(0)
-		if !a.following {
-			// Keep the jump control clear of the text while reading history.
-			bottom, inset = inset, 0
+		first, last := a.list.Visible()
+		showLatest := a.hasSel && last >= first && (len(a.transcript) > 0 || a.preview != nil) && !a.list.AtEnd()
+		jumpBottom := composerInset + Space12
+		bottom, tail := float32(0), composerInset
+		if showLatest {
+			// Keep hit targets in the transcript above the floating button.
+			bottom, tail = jumpBottom+a.actionSize()+Space4, 0
 		}
 		right := a.readingGutter(c)
 		ui.Column(c).Absolute().Top(0).Left(0).Right(right).Bottom(bottom).Children(func() {
-			a.transcriptView(c, listInset, inset, len(turns) > 1)
+			a.transcriptView(c, listInset, tail, len(turns) > 1)
 		})
 		if right > 0 {
-			a.turnRail(c, turns, listInset, inset+bottom)
+			a.turnRail(c, turns, listInset, max(composerInset, bottom))
 		}
 		if !a.hasSel {
 			return
@@ -419,14 +422,52 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 		ui.Column(c.Key("composer-overlay")).Absolute().Left(0).Right(right).Bottom(0).AlignItems(ui.Center).
 			PaddingBottom(Space12).PassThrough().ZIndex(2).Children(func() { a.composerView(c) }).
 			DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
-				// Keep the list's bottom padding in sync with the laid-out editor,
-				// jump button and pending cards. Schedule another frame on resize.
 				if bounds.H != a.composerOverlayHeight {
 					a.composerOverlayHeight = bounds.H
 					c.Invalidate()
 				}
 			})
+		if showLatest {
+			ui.Row(c.Key("latest-overlay")).Absolute().Left(0).Right(right).Bottom(jumpBottom).
+				Justify(ui.Center).PassThrough().ZIndex(3).Children(func() { a.latestButton(c) })
+		}
 	})
+}
+
+func (a *App) latestButton(c *ui.Context) {
+	label := S("chat.latest")
+	surface := a.pal.composerGlass()
+	if a.pal.isLight() {
+		surface.tint = a.pal.Bg.Alpha(.68)
+	}
+	b := ui.ButtonBase(c).Label(label).Height(a.actionSize()).Padding(0, Space12).
+		Gap(Space8).Radius(RadiusPill).Border(1, a.pal.Stroke).
+		Shadow(0, 4, Space12, 0, a.pal.Shadow.Alpha(.20)).Material(surface)
+	ink := a.pal.Text2
+	if b.Hovered() || b.Pressed() {
+		ink = a.pal.Text
+		b.Material(chromeGlass{tint: a.pal.Elevated.Alpha(.82), blur: surface.blur})
+	}
+	b.Children(func() {
+		ui.Icon(c, icon("arrow-down")).Size(14, 14).TextColor(ink)
+		ui.Text(c, label).FontSize(12).TextColor(ink)
+	})
+	if b.Clicked() {
+		a.following = true
+		// Cancel any in-progress turn scroll before restoring follow mode.
+		a.turnJump, a.turnGlide = turnJumpState{}, turnGlide{}
+		a.transcriptScroll = ui.ScrollState{}
+		a.list.FollowEnd = true
+		a.list.ScrollToEnd()
+		if b.FocusVisible() {
+			if a.capsOf(a.selected).Has(core.CapSend) || !a.connected(a.selected) {
+				a.composerFocus = true
+			} else {
+				a.bodyFocus = true
+			}
+		}
+		c.Invalidate()
+	}
 }
 
 // A single pane behind the sidebar inventory catches light at its perimeter.
@@ -1310,8 +1351,6 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, tr
 				a.bodyFocused = true
 			}
 		}
-		// The latest control lives above the composer now, so it can float with
-		// the writing surface without covering a code block in the transcript.
 		a.toastLayer(c)
 	})
 }

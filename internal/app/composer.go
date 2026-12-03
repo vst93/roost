@@ -44,21 +44,6 @@ func (a *App) composerView(c *ui.Context) {
 	asks := a.asksOf(k)
 	_, h := c.Size()
 	ui.Column(c.Key("composer-area")).Width(a.proseWidth(c)).AlignSelf(ui.Center).Padding(Space12, 0).Gap(Space8).Children(func() {
-		if !a.following {
-			ui.Row(c).Justify(ui.Center).Children(func() {
-				e := a.pal.Elevation(ui.Row(c).Padding(Space8, Space16).Radius(RadiusPill).
-					Background(a.pal.Elevated).Children(func() {
-					ui.Text(c, S("chat.latest")).FontSize(12).TextColor(a.pal.Text2)
-				}))
-				if e.Clicked() {
-					a.following = true
-					a.turnJump, a.turnGlide = turnJumpState{}, turnGlide{}
-					a.list.FollowEnd = true
-					a.list.ScrollToEnd()
-					a.refresh()
-				}
-			})
-		}
 		a.requestJumpView(c, asks)
 		if len(st.Queue) > 0 || len(asks) > 0 {
 			ui.Scroll(c.Key("composer-pending")).MaxHeight(min(float32(240), h*.24)).FillWidth().Children(func() {
