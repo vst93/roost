@@ -226,8 +226,8 @@ func TestPaletteTokensMatchSpec(t *testing.T) {
 		t.Errorf("radii = panel %g card %g control %g pill %g, want 20/14/10/999",
 			RadiusPanel, RadiusCard, RadiusControl, RadiusPill)
 	}
-	if SidebarWidth != 240 || ToolbarHeight != 52 || RowHeight != 44 {
-		t.Errorf("layout = sidebar %g toolbar %g row %g, want 240/52/44",
+	if SidebarWidth != 320 || ToolbarHeight != 52 || RowHeight != 64 {
+		t.Errorf("layout = sidebar %g toolbar %g row %g, want 320/52/64",
 			SidebarWidth, ToolbarHeight, RowHeight)
 	}
 	if FontBody != 15 || FontBodySm != 13 || FontLabel != 11 {

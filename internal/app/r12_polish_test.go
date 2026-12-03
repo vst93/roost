@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -232,7 +233,7 @@ func r12Rows(tt *ui.Tester) []ui.Rect {
 	var out []ui.Rect
 	for _, info := range tt.AccessAll() {
 		b := info.Bounds
-		if info.Focusable && b.W > 200 && b.W < 300 && b.H > 40 && b.H < 80 && b.X < 20 {
+		if info.Focusable && b.W > SidebarWidth-2*Space8-2 && b.W < SidebarWidth-2*Space8+2 && b.H > RowHeight-2 && b.H < RowHeight+2 && b.X < 20 {
 			out = append(out, b)
 		}
 	}
@@ -336,6 +337,25 @@ func TestSessionRowsAlignAndDoNotShift(t *testing.T) {
 		t.Errorf("G1 selection moved the title from x=%g to x=%g (found=%t)", base, left, ok)
 	}
 	t.Logf("G1 rows=%d x=%g w=%g h=%g", len(rows), rows[0].X, rows[0].W, rows[0].H)
+}
+
+// G1: a long title is cut to one line, so the row keeps its height.
+func TestSessionRowsDoNotExposeRedundantIdentityFields(t *testing.T) {
+	a := focusTestApp(t)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	for _, info := range tt.AccessAll() {
+		if info.Bounds.X >= SidebarWidth || info.Role != ui.RoleText {
+			continue
+		}
+		text := info.Name
+		if strings.Contains(text, " · "+string(core.SourceID("H"))+" / ") || strings.Contains(text, "home/dev/apps") || strings.Contains(text, "claude") {
+			t.Errorf("session list exposes redundant identity metadata %q", text)
+		}
+	}
+	if !tt.HasText(S("sidebar.local")) {
+		t.Fatal("session rows lost the compact source type tag")
+	}
 }
 
 // G1: a long title is cut to one line, so the row keeps its height.

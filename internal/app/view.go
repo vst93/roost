@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"path"
 	"runtime"
 	"strings"
 	"time"
@@ -546,25 +545,46 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 					a.openShortcutHelp()
 				}
 			})
-			ui.Row(c).Padding(Space4, Space12, Space8, Space12).Gap(Space8).Children(func() {
-				search := ui.ButtonBase(c).Label(S("header.search")).Tooltip(S("palette.title")).
-					Grow(1).MinHeight(a.actionSize()).Padding(0, Space12).Gap(Space8).
-					Radius(RadiusPill).Background(a.pal.Elevated.Alpha(0.38))
-				if search.Hovered() || search.Pressed() {
-					search.Background(a.pal.Hover)
-				}
-				search.Children(func() {
-					ui.Icon(c, icon("search")).Size(15, 15).TextColor(a.pal.Text2)
-					ui.Text(c, S("sidebar.searchSessions")).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
-				})
-				if search.Clicked() {
-					a.openPalette()
-				}
-				if len(a.client.Creatable()) > 0 {
-					if b := bareIconSquare(c, "plus", S("header.new"), a.actionSize()); b.Clicked() {
-						a.openNewChat()
+			// All window-level actions live above the inventory. The list below is
+			// deliberately calm: it contains conversations, not another toolbar.
+			ui.Column(c).Padding(Space4, Space16, Space12, Space16).Gap(Space8).Children(func() {
+				ui.Row(c).Gap(Space8).Children(func() {
+					search := ui.ButtonBase(c).Label(S("header.search")).Tooltip(S("palette.title")).
+						Grow(1).MinHeight(a.actionSize()).Padding(0, Space12).Gap(Space8).
+						Radius(RadiusPill).Background(a.pal.Elevated.Alpha(0.38))
+					if search.Hovered() || search.Pressed() {
+						search.Background(a.pal.Hover)
 					}
-				}
+					search.Children(func() {
+						ui.Icon(c, icon("search")).Size(15, 15).TextColor(a.pal.Text2)
+						ui.Text(c, S("sidebar.searchSessions")).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
+					})
+					if search.Clicked() {
+						a.openPalette()
+					}
+					if len(a.client.Creatable()) > 0 {
+						if b := bareIconSquare(c, "plus", S("header.new"), a.actionSize()); b.Clicked() {
+							a.openNewChat()
+						}
+					}
+				})
+				ui.Row(c).Gap(Space8).Children(func() {
+					if n := len(a.client.Asks()); n > 0 {
+						if a.sidebarToolButton(c, "alert", S("requests.title"), fmt.Sprintf(S("requests.count"), n)).Clicked() {
+							a.openRequests()
+						}
+					} else if n := len(a.needsSessions()); n > 0 {
+						if a.sidebarToolButton(c, "alert", S("sidebar.nextNeedsShort"), fmt.Sprintf(S("sidebar.nextNeeds"), n)).Clicked() {
+							a.nextNeeds()
+						}
+					}
+					if a.sidebarToolButton(c, "queue", S("queues.short"), S("queues.short")).Clicked() {
+						a.openQueues()
+					}
+					if a.sidebarToolButton(c, "gear", S("header.settings"), S("header.settings")).Clicked() {
+						a.openSettings()
+					}
+				})
 			})
 			if !wide(c) {
 				a.localStorageBanner(c)
@@ -680,13 +700,21 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, glass
 	a.sessionRow(c, r, it.row, glass)
 }
 
-// sessionRow is one session: title, metadata, status dot, and the local hints.
-//
-// A row's own surface is the *only* thing that can hide the material: with the
-// sidebar transparent, a row painted in the panel grey would cover the glass
-// it sits on and the whole sidebar would look opaque again. So with a material
-// a resting row draws nothing, and only hover and selection — which are states,
-// not decoration — paint a surface.
+// sourceKindLabel is the only source identity shown in a conversation row.
+// Names and IDs remain available to accessibility and context menus, while the
+// visual list says only what helps a person scan: local or remote.
+func (a *App) sourceKindLabel(id core.SourceID) string {
+	s := a.sourceOf(id)
+	if sourceSection(a.settings.Get(), s) == settingsRemote {
+		return S("sidebar.remote")
+	}
+	return S("sidebar.local")
+}
+
+// sessionRow is deliberately two calm lines: title and time, then one source
+// type tag plus the small set of actionable status marks. Project paths, agent
+// names and source IDs belong in the session header or context menu, not every
+// row in the primary navigation.
 func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) {
 	s := row.Session
 	sel := a.hasSel && a.selected == s.Key()
@@ -697,13 +725,8 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) 
 	if sel {
 		bg = a.pal.Selected
 	}
-	// The row is one desktop list row: two lines of text at the 44-point
-	// token's scale, not a card. The gutters are the row's own, not a
-	// wrapper's: an outer inset would put the row plus its insets off the
-	// 44-point token the layout gate measures. A title (17) + caption (14) +
-	// gap (4) is 43, so MinHeight lifts the row to exactly 44.
 	ui.Column(c).Padding(0, Space8).Children(func() {
-		e := ui.Column(c).Padding(0, Space12).Gap(Space4).MinHeight(RowHeight).Radius(RadiusControl).
+		e := ui.Column(c).Padding(Space4, Space16).Gap(Space4).Height(RowHeight).Radius(RadiusControl).
 			Transition(colourTransition(c)).
 			Focusable().Role(ui.RoleButton).Label(row.Title + " · " + a.sourceName(s.Source) + " · " + string(s.Source) + " / " + s.ID)
 		if bg.A > 0 {
@@ -711,43 +734,27 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) 
 		}
 		e.Children(func() {
 			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-				title := ui.Text(c, row.Title).FontSize(FontBodySm).FixedLineHeight(17).TextColor(a.pal.Text).Grow(1).MaxLines(1)
+				title := ui.Text(c, row.Title).FontSize(FontBodySm).FixedLineHeight(18).TextColor(a.pal.Text).Grow(1).MaxLines(1)
 				if sel || row.Unread > 0 {
 					title.Bold()
 				}
 				ui.Text(c, view.Ago(s.Updated, time.Now())).FontSize(11).TextColor(a.pal.Text3)
 			})
-			if len(a.client.Conns()) > 1 {
-				source := a.sourceOf(s.Source)
-				ui.Text(c, string(s.Source)+" · "+view.SourceLabel(source)).
-					FontSize(11).TextColor(a.pal.Text3).MaxLines(1)
-			}
-			var meta []string
-			if s.Cwd != "" {
-				meta = append(meta, path.Base(strings.ReplaceAll(s.Cwd, "\\", "/")))
-			}
-			if s.Agent != "" {
-				meta = append(meta, s.Agent)
-			}
-			if !s.Writable {
-				meta = append(meta, S("settings.readonly"))
-			}
-			caption := strings.Join(meta, " · ")
-			if row.Draft {
-				caption = S("sidebar.draft") + " · " + strings.Join(strings.Fields(a.local.Get(s.Key()).Draft), " ")
-			}
-			if row.Pinned {
-				caption = S("sidebar.pinned") + " · " + caption
-			}
-			if names := groupNames(a.localGroups().All(), s.Key()); names != "" {
-				ui.Text(c, names).FontSize(11).TextColor(a.pal.Text2).MaxLines(1)
-			}
 			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, caption).FontSize(11).FixedLineHeight(14).TextColor(a.pal.Text3).Grow(1).MaxLines(1)
-				// One fixed strip for the marks, so the dot sits at the same
-				// place on every row and the unread count is always rightmost.
-				// Each cell keeps its width whether or not it has anything in
-				// it: a row without a badge must not shift its neighbours.
+				ui.Text(c, a.sourceKindLabel(s.Source)).FontSize(10).TextColor(a.pal.Text2).
+					Background(a.pal.Elevated.Alpha(0.55)).Padding(Space4, Space8).Radius(RadiusPill)
+				if row.Draft {
+					ui.Text(c, S("sidebar.draft")).FontSize(11).TextColor(a.pal.Text3)
+				}
+				if row.Pinned {
+					ui.Text(c, S("sidebar.pinned")).FontSize(11).TextColor(a.pal.Text3)
+				}
+				if !s.Writable {
+					ui.Text(c, S("settings.readonly")).FontSize(11).TextColor(a.pal.Text3)
+				}
+				ui.Spacer(c)
+				// Status marks stay in a fixed strip, so a changing unread count
+				// never shifts the title or source tag horizontally.
 				ui.Row(c).Gap(0).AlignItems(ui.Center).Children(func() {
 					cell := func(width float32, fn func()) {
 						ui.Box(c).Width(width).Height(14).Children(func() {
@@ -973,44 +980,28 @@ func (a *App) sidebarEmpty(c *ui.Context) {
 	})
 }
 
-// sidebarFooter holds the settings entry and the connection state.
+// sidebarToolButton is a compact top-level action in the navigation header.
+// Keeping these actions together leaves the list below as one uninterrupted
+// reading surface.
+func (a *App) sidebarToolButton(c *ui.Context, iconName, label, accessible string) ui.Element {
+	b := ui.ButtonBase(c).Label(accessible).Tooltip(accessible).Grow(1).
+		MinHeight(maxf(a.tapMin(), a.actionSize())).Padding(0, Space8).Gap(Space4).Radius(RadiusControl)
+	if b.Hovered() || b.Pressed() {
+		b.Background(a.pal.Hover)
+	} else {
+		b.Background(a.pal.Elevated.Alpha(0.28))
+	}
+	b.Children(func() {
+		ui.Icon(c, icon(iconName)).Size(14, 14).TextColor(a.pal.Text2)
+		ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).MaxLines(1)
+	})
+	return b
+}
+
+// sidebarFooter holds only connection context and the optional demo notice.
+// It never competes with the conversation list for global navigation actions.
 func (a *App) sidebarFooter(c *ui.Context) {
-	// The footer is a stable tool shelf. It is outside the virtual list, so the
-	// actions remain reachable while conversations grow, and its softer lift
-	// makes the end of navigation legible without adding a divider line.
-	ui.Column(c).Padding(Space12, Space16, Space16, Space16).Gap(Space8).
-		Background(a.pal.Elevated.Alpha(0.24)).Children(func() {
-		ui.Text(c, S("sidebar.tools")).FontSize(FontLabel).Bold().
-			LetterSpacing(TrackingLabel(FontLabel)).TextColor(a.pal.Text3)
-		// Whatever needs a person stays in the footer, outside the scrolling
-		// list: it must not be pushed below the fold by a long session list.
-		if n := len(a.client.Asks()); n > 0 {
-			if a.button(c, fmt.Sprintf(S("requests.count"), n)).Label(S("requests.title")).FontSize(11).Grow(1).Clicked() {
-				a.openRequests()
-			}
-		} else if n := len(a.needsSessions()); n > 0 {
-			if a.button(c, fmt.Sprintf(S("sidebar.nextNeeds"), n)).Label(S("sidebar.nextNeedsLabel")).FontSize(11).Grow(1).Clicked() {
-				a.nextNeeds()
-			}
-		}
-		ui.Row(c).Gap(Space8).Children(func() {
-			tool := func(name, label string, fn func()) {
-				b := ui.ButtonBase(c).Label(label).Tooltip(label).Grow(1).
-					MinHeight(a.tapMin()).Padding(0, Space8).Gap(Space4).Radius(RadiusControl)
-				if b.Hovered() || b.Pressed() {
-					b.Background(a.pal.Hover)
-				}
-				b.Children(func() {
-					ui.Icon(c, icon(name)).Size(14, 14).TextColor(a.pal.Text2)
-					ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).MaxLines(1)
-				})
-				if b.Clicked() {
-					fn()
-				}
-			}
-			tool("gear", S("header.settings"), a.openSettings)
-			tool("queue", S("queues.short"), a.openQueues)
-		})
+	ui.Column(c).Padding(Space8, Space16, Space16, Space16).Gap(Space8).Children(func() {
 		a.connectionLine(c)
 		a.demoNotice(c)
 	})

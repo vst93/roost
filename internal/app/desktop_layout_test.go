@@ -73,7 +73,7 @@ func TestLayoutTokensAreDrawn(t *testing.T) {
 	tt.Frame()
 
 	// The sidebar's own pane is the session list's containing width, which the
-	// rows report: every row is the sidebar minus its 8-point gutters.
+	// rows report: every spacious row is the sidebar minus its 8-point gutters.
 	rows := r12Rows(tt)
 	if len(rows) == 0 {
 		t.Fatal("no session rows; the sidebar did not draw")
@@ -131,8 +131,8 @@ func TestNarrowWindowKeepsTheSameRowScale(t *testing.T) {
 	for _, n := range tt.AccessAll() {
 		b := n.Bounds
 		// A session row: the row's height token and the sidebar's full width less
-		// its gutters. The list's focusable controls above it (Search, New
-		// session) are 34 tall, so the height band separates them.
+		// its gutters. The list's focusable controls above it are shorter than
+		// the spacious row, so the height band separates them.
 		if n.Focusable && b.H > RowHeight-2 && b.H < RowHeight+2 && b.W > 400 && b.X < 20 {
 			rows = append(rows, ui.Rect{X: b.X, Y: b.Y, W: b.W, H: b.H})
 		}
@@ -153,9 +153,8 @@ func TestNarrowWindowKeepsTheSameRowScale(t *testing.T) {
 
 // TestSidebarContentsFitTheirColumn closes the gap the window-wide gate leaves:
 // a control can sit entirely inside the window and still be clipped by the
-// sidebar's own edge. That is exactly what happened when the sidebar narrowed
-// to 240 — the footer's worded buttons ran to x=289 and "Queues" was cut to
-// "Q" at the divider, while every window-bounds assertion passed.
+// sidebar's own edge. The navigation header and its wider conversation rows
+// must remain contained by the pane.
 func TestSidebarContentsFitTheirColumn(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)

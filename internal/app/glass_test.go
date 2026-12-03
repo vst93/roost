@@ -20,8 +20,8 @@ import (
 // sidebarRegion and contentRegion are the areas each half of the desktop layout
 // owns, clear of the 1px divider and of the header.
 var (
-	sidebarRegion = image.Rect(0, 0, 238, 820)
-	contentRegion = image.Rect(300, 0, 1200, 820)
+	sidebarRegion = image.Rect(0, 0, int(SidebarWidth-2), 820)
+	contentRegion = image.Rect(int(SidebarWidth+1), 0, 1200, 820)
 )
 
 // alphaShare is the fraction of pixels in r whose alpha is exactly a. It is the

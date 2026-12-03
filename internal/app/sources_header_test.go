@@ -63,8 +63,8 @@ func r10TwoSources(t *testing.T) *App {
 	return a
 }
 
-// G0: nothing from the old header may render by default, the four entries that
-// remain must, and the first session row must sit well above the parent's.
+// G0: window actions live in the top navigation, the filter entry remains
+// available, and the first session row stays reachable without a tall toolbar.
 func TestSourcesHeaderDefaultsAreReduced(t *testing.T) {
 	a := focusTestApp(t)
 	tt := ui.NewTester(a.View, 1240, 820)
@@ -89,11 +89,11 @@ func TestSourcesHeaderDefaultsAreReduced(t *testing.T) {
 	if !ok {
 		t.Fatal("G0 no session row in the accessibility tree")
 	}
-	if len(controls) > 4 {
-		t.Errorf("G0 default header exposes %d focusable controls (%v), want at most 4", len(controls), controls)
+	if len(controls) > 6 {
+		t.Errorf("G0 default header exposes %d focusable controls (%v), want at most 6", len(controls), controls)
 	}
-	if firstY > 220 {
-		t.Errorf("G0 first session row at y=%.1f, want at most 220", firstY)
+	if firstY > 280 {
+		t.Errorf("G0 first session row at y=%.1f, want at most 280", firstY)
 	}
 	// The narrow layout shows one pane; with nothing selected that pane is the
 	// session list, which is where the header budget has to hold too.
@@ -101,11 +101,11 @@ func TestSourcesHeaderDefaultsAreReduced(t *testing.T) {
 	narrow.hasSel = false
 	narrow.selected = core.SessionKey{}
 	narrowControls, narrowY, ok := r10Header(t, narrow, 640, 820)
-	if !ok || narrowY > 220 {
-		t.Errorf("G0 narrow first session row at y=%.1f (found=%t), want at most 220", narrowY, ok)
+	if !ok || narrowY > 280 {
+		t.Errorf("G0 narrow first session row at y=%.1f (found=%t), want at most 280", narrowY, ok)
 	}
-	if len(narrowControls) > 4 {
-		t.Errorf("G0 narrow header exposes %d controls (%v), want at most 4", len(narrowControls), narrowControls)
+	if len(narrowControls) > 6 {
+		t.Errorf("G0 narrow header exposes %d controls (%v), want at most 6", len(narrowControls), narrowControls)
 	}
 	t.Logf("G0 header controls=%d (%v); first row y=%.1f wide, %.1f narrow (%v)", len(controls), controls, firstY, narrowY, narrowControls)
 }
