@@ -43,13 +43,6 @@ type Palette struct {
 	// instead, because a 1px grey rectangle round everything is what made the
 	// window read as a table of panels.
 	Hairline ui.Color
-	// Glass is the translucent material behind the sidebar, at 80% opacity. It
-	// is drawn only where the platform reports a window material (see
-	// App.glass): the sidebar samples the desktop, which only a real window
-	// material can supply. The composer and the dialogs are a different
-	// material — they sample what this frame painted under them, which works
-	// everywhere — and they do not go through this token.
-	Glass ui.Color
 	// Stroke is the 1px white line that separates translucent layers.
 	Stroke ui.Color
 
@@ -98,7 +91,6 @@ func Dark() Palette {
 		Hover:    ui.Hex("#3d3d3f"), // white 8% over Panel
 		Selected: ui.Hex("#263c54"), // system blue 18% over Panel
 		Hairline: ui.Hex("#45454a"), // white 12% over Panel
-		Glass:    ui.RGBA(28, 28, 30, 0.80),
 		Stroke:   ui.RGBA(255, 255, 255, 0.10),
 
 		Text:  ui.Hex("#f2f2f4"),
@@ -153,7 +145,6 @@ func Light() Palette {
 		Hover:    ui.Hex("#e6e6e8"), // black 6% over Panel
 		Selected: ui.Hex("#c3d8f2"), // system blue 18% over Elevated
 		Hairline: ui.Hex("#d8d8dd"),
-		Glass:    ui.RGBA(245, 245, 247, 0.80),
 		Stroke:   ui.RGBA(0, 0, 0, 0.08),
 
 		Text:  ui.Hex("#111114"),
@@ -452,8 +443,18 @@ func (a *App) markdownTheme() *markdown.Theme {
 	}
 }
 
+func (p Palette) lensTint() (ui.Color, ui.Color) {
+	if p.isLight() {
+		return p.Bg.Alpha(.72), p.Elevated.Alpha(.24)
+	}
+	return p.Elevated.Alpha(.42), p.Bg.Alpha(.18)
+}
+
 func (p Palette) composerGlass() chromeGlass {
-	return chromeGlass{tint: p.Elevated.Alpha(.62), blur: Space12}
+	if p.isLight() {
+		return chromeGlass{tint: p.Bg.Alpha(.52), blur: Space8}
+	}
+	return chromeGlass{tint: p.Elevated.Alpha(.54), blur: Space8}
 }
 
 func (p Palette) fieldFill() ui.Color {

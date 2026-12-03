@@ -84,74 +84,79 @@ func (a *App) sourcesColumn(c *ui.Context) {
 		}
 	}
 	compact := compactSettings(c)
-	pane := ui.Column(c.Key("settings-sources")).Hidden(compact && !a.settingsSources).FillHeight().
-		Margin(0, 0, Space12, Space12).Padding(Space12).Gap(Space8).Radius(RadiusPanel).
-		Material(a.pal.composerGlass())
+	pane := ui.Column(c.Key("settings-sources")).Hidden(compact && !a.settingsSources).FillHeight()
 	if compact {
 		pane.Grow(1)
 	} else {
-		pane.Width(settingsSidebar)
+		width, _ := c.Size()
+		pane.Width(clampSettingsSidebar(width, a.sidebarWidth))
 	}
 	pane.Children(func() {
 		if !compact {
-			if a.preferencesNavButton(c, S("settings.appearance"), a.settingsAppearance).Clicked() {
-				a.showAppearance()
-			}
+			a.paneLens(c)
 		}
-		a.label(c, S("settings.sources"), a.pal.Text3).Padding(Space8, Space12, 0, Space12)
-		for _, section := range []settingsSection{settingsLocal, settingsRemote, settingsAdvanced} {
-			section := section
-			b := ui.ButtonBase(c).Label(section.title()).AccessSelected(!a.settingsAppearance && a.settingsSection == section).
-				Justify(ui.Start).Padding(0, Space12).Gap(Space8).Radius(RadiusControl).
-				MinHeight(max(a.actionSize(), settingsControlHeight(c)))
-			if !a.settingsAppearance && a.settingsSection == section {
-				b.Background(a.pal.Selected)
-			} else if b.Hovered() || b.Pressed() {
-				b.Background(a.pal.Hover)
-			}
-			b.Children(func() {
-				ui.Text(c, section.title()).FontSize(13).TextColor(a.pal.Text).Grow(1).MaxLines(1)
-				ui.Text(c, fmt.Sprint(counts[section])).FontSize(FontLabel).TextColor(a.pal.Text3)
-			})
-			if b.Clicked() {
-				if a.settingsSection == section {
-					a.settingsSources, a.settingsAppearance = false, false
-				} else {
-					a.chooseSettingsSection(section)
-					// Stay with a nonempty inventory until a source is selected.
-					a.settingsSources = compact && counts[section] > 0
+		a.settingsPaneHeader(c)
+		ui.Column(c).Grow(1).MinHeight(0).Padding(0, Space12, Space12, Space12).Gap(Space8).Children(func() {
+			if !compact {
+				if a.preferencesNavButton(c, S("settings.appearance"), a.settingsAppearance).Clicked() {
+					a.showAppearance()
 				}
 			}
-		}
-		a.label(c, a.settingsSection.title(), a.pal.Text3).Padding(Space12, Space12, 0, Space12)
-		ui.Scroll(c.Key("configured-sources")).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).Gap(Space8).FillWidth().Children(func() {
-				if len(sources) == 0 {
-					ui.Text(c, S("remote.noSaved")).FontSize(12).TextColor(a.pal.Text3)
+			a.label(c, S("settings.sources"), a.pal.Text3).Padding(Space8, Space12, 0, Space12)
+			for _, section := range []settingsSection{settingsLocal, settingsRemote, settingsAdvanced} {
+				section := section
+				b := ui.ButtonBase(c).Label(section.title()).AccessSelected(!a.settingsAppearance && a.settingsSection == section).
+					Justify(ui.Start).Padding(0, Space12).Gap(Space8).Radius(RadiusControl).
+					MinHeight(max(a.actionSize(), settingsControlHeight(c)))
+				if !a.settingsAppearance && a.settingsSection == section {
+					b.Background(a.pal.Selected)
+				} else if b.Hovered() || b.Pressed() {
+					b.Background(a.pal.Hover)
 				}
-				for _, src := range sources {
-					a.configuredSourceRow(c, src, s.Enabled(src.ID))
+				b.Children(func() {
+					ui.Text(c, section.title()).FontSize(13).TextColor(a.pal.Text).Grow(1).MaxLines(1)
+					ui.Text(c, fmt.Sprint(counts[section])).FontSize(FontLabel).TextColor(a.pal.Text3)
+				})
+				if b.Clicked() {
+					if a.settingsSection == section {
+						a.settingsSources, a.settingsAppearance = false, false
+					} else {
+						a.chooseSettingsSection(section)
+						// Stay with a nonempty inventory until a source is selected.
+						a.settingsSources = compact && counts[section] > 0
+					}
 				}
+			}
+			a.label(c, a.settingsSection.title(), a.pal.Text3).Padding(Space12, Space12, 0, Space12)
+			ui.Scroll(c.Key("configured-sources")).Grow(1).FillWidth().Children(func() {
+				ui.Column(c).Gap(Space8).FillWidth().Children(func() {
+					if len(sources) == 0 {
+						ui.Text(c, S("remote.noSaved")).FontSize(12).TextColor(a.pal.Text3)
+					}
+					for _, src := range sources {
+						a.configuredSourceRow(c, src, s.Enabled(src.ID))
+					}
+				})
 			})
+			if compact && a.settingsSection == settingsLocal {
+				if a.settingsButton(c, S("local.title")).Label(S("settings.localOverview")).MinHeight(44).Clicked() {
+					a.chooseSettingsSection(settingsLocal)
+				}
+			}
+			if a.settingsSection != settingsLocal {
+				label := S("remote.add")
+				if a.settingsSection == settingsAdvanced {
+					label = S("remote.addAdvanced")
+				}
+				b := wordedIconButton(c, "plus", label, 13)
+				if compact {
+					b.MinHeight(44)
+				}
+				if b.Clicked() {
+					a.addManualSource()
+				}
+			}
 		})
-		if compact && a.settingsSection == settingsLocal {
-			if a.settingsButton(c, S("local.title")).Label(S("settings.localOverview")).MinHeight(44).Clicked() {
-				a.chooseSettingsSection(settingsLocal)
-			}
-		}
-		if a.settingsSection != settingsLocal {
-			label := S("remote.add")
-			if a.settingsSection == settingsAdvanced {
-				label = S("remote.addAdvanced")
-			}
-			b := wordedIconButton(c, "plus", label, 13)
-			if compact {
-				b.MinHeight(44)
-			}
-			if b.Clicked() {
-				a.addManualSource()
-			}
-		}
 	})
 }
 

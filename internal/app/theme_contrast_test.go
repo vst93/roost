@@ -93,23 +93,20 @@ func TestPaletteSurfacesAreThreeDistinctDepths(t *testing.T) {
 	}
 }
 
-// glassSurfaces are the two extremes the sidebar's material can composite
-// over: a white desktop (lightest, where dark palette text is hardest to read)
-// and a black one (darkest, where light palette text is). The material is 80%
-// opaque, so what a person actually reads is Glass over the desktop, not Glass
-// itself — checking the base colour alone would say nothing about the screen.
+// Sample the tint stops composited over the app canvas.
 func glassSurfaces(p Palette) []struct {
 	name   string
 	color  ui.Color
 	want   float64
 	opaque bool
 } {
-	composite := func(backdrop uint8) ui.Color {
-		mix := func(fg, bg uint8) uint8 {
-			a := float64(p.Glass.A) / 255
+	top, bottom := p.lensTint()
+	composite := func(tint ui.Color) ui.Color {
+		mix := func(bg, fg uint8) uint8 {
+			a := float64(tint.A) / 255
 			return uint8(math.Round(float64(fg)*a + float64(bg)*(1-a)))
 		}
-		return ui.RGBA(mix(p.Glass.R, backdrop), mix(p.Glass.G, backdrop), mix(p.Glass.B, backdrop), 255)
+		return ui.RGBA(mix(p.Panel.R, tint.R), mix(p.Panel.G, tint.G), mix(p.Panel.B, tint.B), 1)
 	}
 	return []struct {
 		name   string
@@ -117,8 +114,8 @@ func glassSurfaces(p Palette) []struct {
 		want   float64
 		opaque bool
 	}{
-		{"Glass over white", composite(255), 4.5, false},
-		{"Glass over black", composite(0), 4.5, false},
+		{"Lens top", composite(top), 4.5, false},
+		{"Lens bottom", composite(bottom), 4.5, false},
 	}
 }
 
@@ -188,9 +185,7 @@ func TestPaletteTextContrast(t *testing.T) {
 	}
 }
 
-// TestPaletteGlassIsTranslucent pins the material: the sidebar and overlays
-// are drawn at 80% over whatever is behind them, and the stroke that separates
-// them is a translucent 1px line rather than a solid grey.
+// Both tint stops and the rim blend with the shared canvas.
 func TestPaletteGlassIsTranslucent(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -200,11 +195,9 @@ func TestPaletteGlassIsTranslucent(t *testing.T) {
 		{"Light", Light()},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if c.p.Glass.A == 255 {
-				t.Errorf("%s: Glass is opaque (%d); want a translucent material", c.name, c.p.Glass.A)
-			}
-			if c.p.Glass.A < 200 {
-				t.Errorf("%s: Glass alpha %d is so low the window behind it reads as noise", c.name, c.p.Glass.A)
+			top, bottom := c.p.lensTint()
+			if top.A == 255 || bottom.A == 255 || top.A == 0 || bottom.A == 0 {
+				t.Errorf("%s: lens stops must be translucent", c.name)
 			}
 			if c.p.Stroke.A == 255 {
 				t.Errorf("%s: Stroke is opaque (%d); the 1px separator must composite", c.name, c.p.Stroke.A)

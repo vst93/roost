@@ -196,9 +196,9 @@ func TestSettingsMobileKeyboardViewportAndTranslations(t *testing.T) {
 	if !ok || field.Bounds.W < 300 {
 		t.Fatal("keyboard compressed width", field.Bounds)
 	}
-	done, ok := tt.AccessByRole(ui.RoleButton, S("settings.done"))
-	if !ok || done.Bounds.Y+done.Bounds.H > 524 {
-		t.Fatal("exit under keyboard", done.Bounds)
+	back, ok := tt.AccessByRole(ui.RoleButton, S("settings.backToChat"))
+	if !ok || back.Bounds.Y+back.Bounds.H > 524 {
+		t.Fatal("exit under keyboard", back.Bounds)
 	}
 	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
 		i18n.Set(lang)

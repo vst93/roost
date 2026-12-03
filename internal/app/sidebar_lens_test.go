@@ -15,7 +15,11 @@ func TestSidebarSelectionSlidesBetweenRows(t *testing.T) {
 	items := a.sidebarItems()
 	from, to := items[1].row.Session.Key(), items[3].row.Session.Key()
 	a.selected, a.hasSel = from, true
-	tt := ui.NewTester(a.View, 1240, 820)
+	builds := 0
+	tt := ui.NewTester(func(c *ui.Context) {
+		builds++
+		a.View(c)
+	}, 1240, 820)
 	tt.Frame()
 	slab := func() int {
 		img := tt.Image()
@@ -32,9 +36,12 @@ func TestSidebarSelectionSlidesBetweenRows(t *testing.T) {
 	start := slab()
 	a.selected = to
 	tt.Frame()
+	beforeAnimate := builds
 	tt.Advance(55 * time.Millisecond)
-	tt.Frame()
 	middle := slab()
+	if builds != beforeAnimate {
+		t.Fatalf("selection animation rebuilt the view %d times", builds-beforeAnimate)
+	}
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 	end := slab()

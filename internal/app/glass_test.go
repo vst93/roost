@@ -8,44 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The window's material is the one place where a rendering decision is made by
-// the platform rather than by the palette, and getting it wrong is not subtle:
-// the sidebar either floats on the frosted desktop or paints the panel grey,
-// and the content half must never go translucent.
-//
-// These tests count opaque pixels over whole regions rather than sampling one
-// point. A point lands in the middle of a glyph as often as in a background —
-// an early version of this test read a letter's antialiasing and reported the
-// sidebar as opaque when the glass was working perfectly.
-
-// sidebarRegion and contentRegion are the areas each half of the desktop layout
-// owns, clear of the 1px divider and of the header.
-var (
-	sidebarRegion = image.Rect(0, 0, int(SidebarWidth-2), 820)
-	contentRegion = image.Rect(int(SidebarWidth), 0, 1200, 820)
-)
-
-// alphaShare is the fraction of pixels in r whose alpha is exactly a. It is the
-// check the sidebar needs: a panel painted with pal.Glass has most of its area
-// at pal.Glass.A, while a hole has 0 there and an opaque panel has none either.
-// Counting "not fully opaque" was true of all three, which is why removing the
-// background line from the sidebar left every test green.
-func alphaShare(img *image.RGBA, r image.Rectangle, a uint8) float64 {
-	total, got := 0, 0
-	for y := r.Min.Y; y < r.Max.Y; y++ {
-		for x := r.Min.X; x < r.Max.X; x++ {
-			total++
-			if img.RGBAAt(x, y).A == a {
-				got++
-			}
-		}
-	}
-	if total == 0 {
-		return 0
-	}
-	return float64(got) / float64(total)
-}
-
 // opaqueShare is the fraction of pixels in r that are fully opaque.
 func opaqueShare(img *image.RGBA, r image.Rectangle) float64 {
 	total, opaque := 0, 0
@@ -73,68 +35,26 @@ func frameWith(t *testing.T, a *App, shows bool, w, h int) *image.RGBA {
 	return tt.Image()
 }
 
-// With no material — Linux, Windows before 11 22H2, and every tester default —
-// both halves are painted, so the window is fully opaque.
-func TestNoVibrancyPaintsBothHalves(t *testing.T) {
-	a := newTest(t)
-	waitSessions(t, a)
-
-	img := frameWith(t, a, false, 1240, 820)
-	if got := opaqueShare(img, sidebarRegion); got != 1 {
-		t.Errorf("sidebar opaque share %.3f, want 1 without a material (every pixel painted)", got)
-	}
-	if got := opaqueShare(img, contentRegion); got != 1 {
-		t.Errorf("content opaque share %.3f, want 1 without a material", got)
-	}
-}
-
-// With a material the sidebar paints a tinted lens, so the
-// frosted desktop reads through it, and rows and controls paint over that.
-//
-// The check is the glass's own alpha, not "not fully opaque". A sidebar that
-// paints nothing at all is also not fully opaque, so the weaker assertion passed
-// for the one state the criterion forbids — an unpainted hole — and deleting the
-// background line from `sidebar` left every test in the tree green.
-func TestVibrancyLetsTheSidebarFloatAndKeepsContentOpaque(t *testing.T) {
-	a := newTest(t)
-	waitSessions(t, a)
-
-	img := frameWith(t, a, true, 1240, 820)
-	glass := alphaShare(img, sidebarRegion, a.pal.Glass.A)
-	if glass < 0.3 {
-		t.Errorf("sidebar: %.3f of its pixels are lens tint (alpha %d), want >= 0.3 — the pane is not painted",
-			glass, a.pal.Glass.A)
-	}
-	// The rest of the sidebar is rows, text and controls, painted on top.
-	if glass <= 0 || glass >= 1 {
-		t.Errorf("sidebar: %.3f of its pixels are the glass alone; want the rows and controls painted over it", glass)
-	}
-	// Whatever it paints, nothing in the sidebar is the content's grey by
-	// accident: the two halves must not collapse into one surface.
-	if got := opaqueShare(img, contentRegion); got != 1 {
-		t.Errorf("content opaque share %.3f, want 1 over the material: the transcript must stay opaque", got)
-	}
-
-	// Without a material there is no glass anywhere: every pixel is painted.
-	off := frameWith(t, a, false, 1240, 820)
-	if got := alphaShare(off, sidebarRegion, a.pal.Glass.A); got != 0 {
-		t.Errorf("sidebar without a material: %.3f of its pixels are the glass alpha %d; the fallback must be opaque",
-			got, a.pal.Glass.A)
-	}
-}
-
-// The material must not change what the content half looks like. The sidebar
-// floats; the transcript does not.
-func TestMaterialDoesNotChangeTheContentHalf(t *testing.T) {
-	a := newTest(t)
-	waitSessions(t, a)
-
-	off := frameWith(t, a, false, 1240, 820)
-	on := frameWith(t, a, true, 1240, 820)
-	for _, p := range []image.Point{{500, 300}, {900, 400}, {1100, 600}} {
-		if off.RGBAAt(p.X, p.Y) != on.RGBAAt(p.X, p.Y) {
-			t.Errorf("content pixel %v: without material %v, with material %v; the transcript belongs to the opaque half",
-				p, off.RGBAAt(p.X, p.Y), on.RGBAAt(p.X, p.Y))
+// The inset around the lens exposes the same canvas as the transcript.
+func TestSidebarLensSharesTheTranscriptCanvas(t *testing.T) {
+	for _, palette := range []Palette{Dark(), Light()} {
+		a := newTest(t)
+		waitSessions(t, a)
+		a.pal = palette
+		a.theme = palette.Theme(!palette.isLight())
+		for _, shows := range []bool{false, true} {
+			img := frameWith(t, a, shows, 1240, 820)
+			left := img.RGBAAt(int(SidebarWidth)-1, 620)
+			right := img.RGBAAt(900, 620)
+			if left != right || left.R != palette.Panel.R || left.G != palette.Panel.G || left.B != palette.Panel.B {
+				t.Fatalf("background differs across the panes: %+v and %+v", left, right)
+			}
+			if img.RGBAAt(160, 120) == left && img.RGBAAt(160, 710) == left {
+				t.Fatal("sidebar lens did not tint the common background")
+			}
+			if got := opaqueShare(img, img.Bounds()); got != 1 {
+				t.Fatalf("shared canvas is not opaque: %.3f", got)
+			}
 		}
 	}
 }
@@ -196,16 +116,7 @@ func TestSelectedRowPaintsOverTheMaterial(t *testing.T) {
 	}
 }
 
-// Every screen that is not the sidebar paints its own surface, including when
-// the window has a material.
-//
-// The settings page did not. With a material on, the root draws nothing so the
-// sidebar can float on the desktop — and settings was the one screen that never
-// painted a column of its own, so its form sat directly on the desktop showing
-// through the window and every label came out washed to the point of being
-// unreadable. No picture had ever been taken with the material on, so nobody
-// had seen it; the `settings-dark-glass` scene is that picture now, and this is
-// the gate that keeps it honest.
+// The settings workspace also covers the window material.
 func TestSettingsIsOpaqueOverTheMaterial(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)

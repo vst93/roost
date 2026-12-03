@@ -62,48 +62,50 @@ func (a *App) closeSettings() {
 
 // Settings keeps the source editor mounted across pane and appearance changes.
 func (a *App) settingsView(c *ui.Context) {
-	bar := c.TitleBar()
-	compact := compactSettings(c)
-	ui.Column(c).Fill().Background(a.pal.Panel).Children(func() {
-		ui.Column(c).PaddingTop(bar.Bottom).Children(func() {
-			ui.Row(c).Height(ToolbarHeight).Margin(0, Space12, Space8, Space12).Padding(0, Space8).
-				Gap(Space8).AlignItems(ui.Center).DragWindow().Radius(RadiusPanel).Material(a.pal.chrome()).Children(func() {
-				backLabel := S("header.back")
-				if a.settingsAppearance || compact && a.settingsSources {
-					backLabel = S("settings.returnContent")
-				}
-				if b := bareIconSquare(c, "chevron-left", backLabel, a.actionSize()); b.Clicked() {
-					a.backSettings(compact)
-				}
-				ui.Text(c, S("settings.title")).FontSize(FontInput).Bold().TextColor(a.pal.Text)
-				ui.Spacer(c)
-				if b := bareIconSquare(c, "help", S("help.title"), a.actionSize()); b.KeyShortcuts(0, ui.KeyF1).Clicked() {
-					a.openShortcutHelp()
-				}
-				if a.settingsPrimaryButton(c, S("settings.done")).Radius(RadiusPill).Clicked() {
-					a.closeSettings()
-				}
-			})
-		})
+	ui.Column(c).Fill().Children(func() {
 		a.localStorageBanner(c)
-		ui.Row(c.Key("settings-navigation")).Hidden(!compact).Padding(0, Space16, Space8, Space16).
-			Gap(Space4).AlignItems(ui.Center).Children(func() {
-			if a.preferencesNavButton(c, S("settings.sources"), !a.settingsAppearance).Clicked() {
-				if a.settingsAppearance {
-					a.settingsAppearance = false
-				} else {
-					a.settingsSources = !a.settingsSources
-				}
-			}
-			if a.preferencesNavButton(c, S("settings.appearance"), a.settingsAppearance).Clicked() {
-				a.showAppearance()
-			}
-		})
 		ui.Row(c.Key("settings-panes")).Grow(1).MinHeight(0).FillWidth().AlignItems(ui.Stretch).Children(func() {
 			a.sourcesColumn(c)
 			a.settingsForm(c)
 		})
 		a.toastLayer(c)
+	})
+}
+
+// The back and help actions live inside the active pane, including when a
+// narrow window shows the source list instead of the form.
+func (a *App) settingsPaneHeader(c *ui.Context) {
+	compact := compactSettings(c)
+	ui.Row(c).Padding(max(c.TitleBar().Bottom, Space8), Space16, Space8, Space16).
+		Gap(Space8).AlignItems(ui.Center).DragWindow().Children(func() {
+		backLabel := S("settings.backToChat")
+		if compact && (a.settingsAppearance || a.settingsSources) {
+			backLabel = S("settings.returnContent")
+		}
+		size := max(a.actionSize(), settingsControlHeight(c))
+		if b := bareIconSquare(c, "chevron-left", backLabel, size); b.Clicked() {
+			a.backSettings(compact)
+		}
+		ui.Text(c, S("settings.title")).FontSize(FontInput).Bold().TextColor(a.pal.Text).Grow(1)
+		if b := bareIconSquare(c, "help", S("help.title"), size); b.KeyShortcuts(0, ui.KeyF1).Clicked() {
+			a.openShortcutHelp()
+		}
+	})
+}
+
+func (a *App) compactSettingsNavigation(c *ui.Context) {
+	ui.Row(c.Key("settings-navigation")).Padding(0, Space16, Space8, Space16).
+		Gap(Space4).AlignItems(ui.Center).Children(func() {
+		if a.preferencesNavButton(c, S("settings.sources"), !a.settingsAppearance).Clicked() {
+			if a.settingsAppearance {
+				a.settingsAppearance = false
+			} else {
+				a.settingsSources = !a.settingsSources
+			}
+		}
+		if a.preferencesNavButton(c, S("settings.appearance"), a.settingsAppearance).Clicked() {
+			a.showAppearance()
+		}
 	})
 }
 
@@ -191,7 +193,9 @@ func kindOf(i int) core.SourceKind {
 const fieldWidth = 420
 
 // Two panes need at least 720 DIPs; below that the form gets the full width.
-const settingsSidebar = 232
+func clampSettingsSidebar(windowWidth, preferred float32) float32 {
+	return min(preferred, max(232, windowWidth-fieldWidth-2*Space24))
+}
 
 func compactSettings(c *ui.Context) bool {
 	w, _ := c.Size()
@@ -240,7 +244,7 @@ func (a *App) settingsPrimaryButton(c *ui.Context, label string) ui.Element {
 }
 
 func (a *App) backSettings(compact bool) {
-	if a.settingsAppearance {
+	if compact && a.settingsAppearance {
 		a.settingsAppearance = false
 		a.refresh()
 		return
@@ -255,14 +259,18 @@ func (a *App) backSettings(compact bool) {
 
 func (a *App) settingsForm(c *ui.Context) {
 	compact := compactSettings(c)
-	padding := Space24
+	padding, top := Space24, max(c.TitleBar().Bottom, Space24)
 	if compact {
-		padding = Space16
+		padding, top = Space16, Space12
 	}
 	ui.Column(c.Key("settings-workspace")).Hidden(compact && a.settingsSources).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+		if compact {
+			a.settingsPaneHeader(c)
+			a.compactSettingsNavigation(c)
+		}
 		ui.Column(c.Key("settings-source-page")).Hidden(a.settingsAppearance).Grow(1).MinHeight(0).Children(func() {
 			ui.Scroll(c.Key("settings-content")).Grow(1).MinHeight(0).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(fieldWidth+padding*2).Padding(Space24, padding).Gap(Space16).Children(func() {
+				ui.Column(c).FillWidth().MaxWidth(fieldWidth+padding*2).Padding(top, padding, Space24, padding).Gap(Space16).Children(func() {
 					if a.form.editing != nil {
 						a.sourceFields(c)
 					} else if a.settingsSection == settingsLocal {
@@ -281,7 +289,7 @@ func (a *App) settingsForm(c *ui.Context) {
 		})
 		ui.Scroll(c.Key("settings-appearance-page")).Hidden(!a.settingsAppearance).Grow(1).MinHeight(0).
 			FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(fieldWidth+padding*2).Padding(Space24, padding).Gap(Space16).
+			ui.Column(c).FillWidth().MaxWidth(fieldWidth+padding*2).Padding(top, padding, Space24, padding).Gap(Space16).
 				Children(func() { a.appearanceFields(c) })
 		})
 	})

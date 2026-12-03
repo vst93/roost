@@ -26,23 +26,9 @@ func (a *App) View(c *ui.Context) {
 	defer a.expireRequestReveal(a.requestReveal)
 	c.SetTheme(a.theme)
 	a.shortcuts(c)
-	// Where the window shows a material (macOS, Windows 11 22H2), the root
-	// draws nothing and the sidebar floats on the frosted desktop. Everywhere
-	// else — Linux, older Windows, a develop build with no material — the
-	// root paints the deepest grey so the window is never see-through. This
-	// is the one switch the whole glass layering depends on, so it is asked
-	// once here and passed down rather than re-queried per pane.
-	//
-	// It is named `windowMaterial` rather than `glass`, which is the plugin's
-	// package name: a local called `glass` in this function made
-	// `glass.ScrollEdge` a field lookup on a bool, and the compiler's complaint
-	// was about a missing field rather than about the shadowing that caused it.
-	windowMaterial := a.glass(c)
-	if windowMaterial {
-		c.Root().Background(ui.Transparent)
-	} else {
-		c.Root().Background(a.pal.Bg)
-	}
+	// All panes share one canvas. The sidebar's lens samples the app surface,
+	// so the desktop never changes the color under one half of the window.
+	c.Root().Background(a.pal.Panel)
 
 	if a.screen == ScreenSettings {
 		a.settingsView(c)
@@ -57,9 +43,9 @@ func (a *App) View(c *ui.Context) {
 	// being built rather than from the window object: that is what lets the
 	// same view be tested at several sizes without a window at all.
 	if wide(c) {
-		a.splitView(c, windowMaterial)
+		a.splitView(c)
 	} else {
-		a.narrowView(c, windowMaterial)
+		a.narrowView(c)
 	}
 	a.paletteView(c)
 	a.newChatView(c)
@@ -72,18 +58,6 @@ func (a *App) View(c *ui.Context) {
 	a.queuesView(c)
 	a.shortcutHelpView(c)
 }
-
-// glass reports whether the window has a material of the platform's behind it,
-// which is what lets the sidebar be a pane over the desktop.
-//
-// It is not the question the composer and the dialogs ask. Those two sample
-// what this frame painted under them, not the desktop, and the plugin draws
-// that with its own shaders on every platform — so they are glass whether or
-// not the window has a material, and gating them on this was the reason the
-// whole window went flat grey on Linux and on Windows before 11 22H2. Only the
-// sidebar needs a real window material, because only the sidebar has the
-// desktop behind it.
-func (a *App) glass(c *ui.Context) bool { return c.Vibrancy() }
 
 // overlaySurface styles dialogs independently of the window's native material.
 func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
@@ -169,38 +143,21 @@ func wide(c *ui.Context) bool {
 }
 
 // splitView is the desktop layout: sidebar, transcript, composer.
-func (a *App) splitView(c *ui.Context, windowMaterial bool) {
+func (a *App) splitView(c *ui.Context) {
 	bar := c.TitleBar()
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		a.sidebar(c, bar, windowMaterial)
-
-		// The content half is always opaque. Only the sidebar floats on the
-		// material; letting the transcript go transparent would put the
-		// desktop behind the text, and no sentence is readable over a
-		// wallpaper. The material is a sidebar's, not the window's.
-		ui.Column(c).Grow(1).FillHeight().Background(a.pal.Panel).Children(func() {
-			a.conversationPane(c, bar)
-		})
+		a.sidebar(c, bar)
+		ui.Column(c).Grow(1).FillHeight().Children(func() { a.conversationPane(c, bar) })
 	})
 }
 
-// narrowView is the phone-and-small-window layout: one pane at a time, with a
-// bar of tabs at the bottom on a phone.
-//
-// MyGo v0.10 lays the root out inside the system safe area (including the
-// keyboard). Applying those insets again would waste the phone's usable area.
-func (a *App) narrowView(c *ui.Context, windowMaterial bool) {
+// MyGo lays the root out inside the system safe area, including the keyboard.
+func (a *App) narrowView(c *ui.Context) {
 	bar := c.TitleBar()
 	pane := ui.Column(c).Fill().Children(func() {
-		// One pane at a time, and the pane is opaque: the sidebar's material
-		// belongs to the desktop layout, where there is a sidebar beside
-		// content. A full-screen list drawn on the material would put the
-		// desktop behind a list of sessions.
-		ui.Column(c).Grow(1).Background(a.pal.Panel).Children(func() {
+		ui.Column(c).Grow(1).Children(func() {
 			if !a.hasSel {
-				// The list fills the pane here, so it is the sidebar's own
-				// surface rather than the content's.
-				a.sidebar(c, bar, false)
+				a.sidebar(c, bar)
 				return
 			}
 			a.conversationPane(c, bar)
@@ -447,15 +404,11 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 			// Keep the jump control clear of the text while reading history.
 			bottom, inset = inset, 0
 		}
-		rail := a.hasSel && wide(c) && len(turns) > 1
-		right := float32(0)
-		if rail {
-			right = turnGutter
-		}
+		right := a.readingGutter(c)
 		ui.Column(c).Absolute().Top(0).Left(0).Right(right).Bottom(bottom).Children(func() {
-			a.transcriptView(c, listInset, inset, right, len(turns) > 1)
+			a.transcriptView(c, listInset, inset, len(turns) > 1)
 		})
-		if rail {
+		if right > 0 {
 			a.turnRail(c, turns, listInset, inset+bottom)
 		}
 		if !a.hasSel {
@@ -463,7 +416,7 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 		}
 		ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(ToolbarHeight).
 			IgnoreInput(true).ZIndex(1).Material(glass.ScrollEdge{Background: a.pal.Panel, Bottom: true})
-		ui.Column(c.Key("composer-overlay")).Absolute().Left(0).Right(0).Bottom(0).AlignItems(ui.Center).
+		ui.Column(c.Key("composer-overlay")).Absolute().Left(0).Right(right).Bottom(0).AlignItems(ui.Center).
 			PaddingBottom(Space12).PassThrough().ZIndex(2).Children(func() { a.composerView(c) }).
 			DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
 				// Keep the list's bottom padding in sync with the laid-out editor,
@@ -477,16 +430,18 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 }
 
 // A single pane behind the sidebar inventory catches light at its perimeter.
-// The surrounding gutter exposes the window material where the OS supplies it.
-func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, windowMaterial bool) {
+// The surrounding gutter exposes the shared canvas.
+func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 	pane := ui.Column(c).FillHeight()
 	if wide(c) {
 		pane.Width(a.sidebarWidth)
 	} else {
-		pane.FillWidth().Background(a.pal.Bg)
+		pane.FillWidth()
 	}
 	pane.Children(func() {
-		a.sidebarLens(c, windowMaterial)
+		if wide(c) {
+			a.paneLens(c)
+		}
 		// The traffic lights sit over the sidebar's top on macOS, so its
 		// first content starts below them.
 		top := bar.Bottom
@@ -989,17 +944,26 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 						MaxLines(1)
 					meta := s.Cwd
 					if meta == "" {
-						meta = view.SourceLabel(a.sourceOf(s.Source))
+						source := a.sourceOf(s.Source)
+						if conn, ok := a.client.Conn(s.Source); ok {
+							source = conn.Source
+						}
+						meta = view.SourceLabel(source)
+						if meta == string(s.Source) {
+							meta = ""
+						}
 					}
-					// History can revisit identical session titles from different
-					// sources. Keep that identity visible even without the sidebar.
-					meta = string(s.Source) + " · " + meta
 					if a.local.Get(s.Key()).Title != "" {
-						meta += " · " + S("localTitle.marker")
+						if meta != "" {
+							meta += " · "
+						}
+						meta += S("localTitle.marker")
 					}
 					ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 						a.headerStatus(c, s)
-						ui.Text(c, meta).FontSize(11).TextColor(a.pal.Text3).MaxLines(1)
+						if meta != "" {
+							ui.Text(c, meta).FontSize(11).TextColor(a.pal.Text3).MaxLines(1)
+						}
 					})
 				})
 			}
@@ -1189,7 +1153,7 @@ func (a *App) sourceOf(id core.SourceID) core.Source {
 }
 
 // transcriptView is the scrolling list of events.
-func (a *App) transcriptView(c *ui.Context, listInset, composerInset, gutter float32, trackTurn bool) {
+func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, trackTurn bool) {
 	evs := a.transcript
 	hasPreview := a.preview != nil && a.hasSel
 	count := len(evs)
@@ -1274,11 +1238,7 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset, gutter flo
 		}
 		// The find bar and error banners come and go above this list. Give
 		// the widget (not only its rows) a stable identity before construction.
-		w, _ := c.Size()
-		if wide(c) {
-			w -= a.sidebarWidth
-		}
-		prose := max(0, min(readingWidth, w-2*transcriptPad-gutter))
+		prose := a.proseWidth(c)
 		readingTop := float32(0)
 		rowAtTop := 0
 		targetRow, targetY, targetFound := -1, float32(0), false
@@ -1408,7 +1368,25 @@ func (a *App) proseWidth(c *ui.Context) float32 {
 	if wide(c) {
 		w -= a.sidebarWidth
 	}
-	return max(0, min(readingWidth, w-2*transcriptPad))
+	return max(0, min(readingWidth, w-2*transcriptPad-a.readingGutter(c)))
+}
+
+// readingGutter reserves the same space for the turn rail in the transcript,
+// composer and find overlay. Only the first two prompts need to be counted.
+func (a *App) readingGutter(c *ui.Context) float32 {
+	if !wide(c) || !a.hasSel {
+		return 0
+	}
+	found := false
+	for _, event := range a.transcript {
+		if event.Kind == core.EventMessage && event.Role == core.RoleUser {
+			if found {
+				return turnGutter
+			}
+			found = true
+		}
+	}
+	return 0
 }
 
 // prevEvent is the event before i, or an empty one at the start.

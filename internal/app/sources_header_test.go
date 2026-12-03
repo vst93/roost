@@ -427,14 +427,19 @@ func TestSessionRowIdentityIsNotRepeated(t *testing.T) {
 	multi := r10TwoSources(t)
 	mt := ui.NewTester(multi.View, 1240, 820)
 	mt.Frame()
-	foundSource := false
+	if !mt.HasText("Fixture A") {
+		t.Error("header did not show the named source")
+	}
 	for _, text := range mt.Texts() {
 		if strings.HasPrefix(text, "A · ") || strings.HasPrefix(text, "B · ") {
-			foundSource = true
+			t.Errorf("header exposed a source identifier: %q", text)
 		}
 	}
-	if !foundSource {
-		t.Error("G4 multi-source rows cannot be told apart by source")
+	for _, id := range []core.SourceID{"A", "B"} {
+		label := "Recent conversation · " + multi.sourceName(id) + " · " + string(id) + " / recent"
+		if _, ok := mt.AccessByRole(ui.RoleButton, label); !ok {
+			t.Errorf("session row %q is missing its accessible identity", label)
+		}
 	}
 }
 

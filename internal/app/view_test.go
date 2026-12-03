@@ -229,12 +229,15 @@ func TestSettingsIsReachableAndComesBack(t *testing.T) {
 			t.Errorf("settings category missing: %s", label)
 		}
 	}
-	if err := tt.Click(i18n.S("settings.done")); err != nil {
-		t.Fatalf("done: %v", err)
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("settings.done")); ok {
+		t.Fatal("settings shows a redundant Done button")
+	}
+	if err := tt.Click(S("settings.backToChat")); err != nil {
+		t.Fatal(err)
 	}
 	tt.Frame()
 	if a.screen != ScreenChat {
-		t.Errorf("screen = %v after Done", a.screen)
+		t.Errorf("screen = %v after Back", a.screen)
 	}
 }
 
@@ -252,7 +255,7 @@ func TestLanguageSwitchChangesTheInterface(t *testing.T) {
 			t.Cleanup(func() { i18n.Set(i18n.EN) })
 
 			// It starts in English: a switch that changes nothing proves nothing.
-			if !tt.HasText(S("settings.done")) {
+			if !tt.HasText("Settings") {
 				t.Fatalf("the interface is not English before the switch; texts = %q", tt.Texts())
 			}
 

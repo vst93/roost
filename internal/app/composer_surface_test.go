@@ -49,16 +49,16 @@ func r11Composer(t *testing.T, a *App, w, h int) (*ui.Tester, ui.Rect) {
 	return tt, rect
 }
 
-// The empty editor is visibly recessed within the surrounding glass.
-func TestComposerHasRecessedEditor(t *testing.T) {
+// With a uniform backdrop, the field and glass are one surface.
+func TestComposerEditorSharesItsGlass(t *testing.T) {
 	a := r11App(t, 3)
 	tt, rect := r11Composer(t, a, 1240, 820)
 	img := tt.Image()
 	x := int(rect.X + rect.W/2)
 	inside := img.RGBAAt(x, int(rect.Y+rect.H/2))
 	outside := img.RGBAAt(x, int(rect.Y+rect.H)+2)
-	if inside == outside {
-		t.Fatalf("editor and surrounding glass have the same fill: %v", inside)
+	if inside != outside {
+		t.Fatalf("editor adds its own fill: inside=%v surrounding glass=%v", inside, outside)
 	}
 }
 

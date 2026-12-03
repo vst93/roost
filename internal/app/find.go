@@ -103,7 +103,7 @@ func (a *App) locateHistoryRow(i int) {
 }
 
 func (a *App) searchBar(c *ui.Context) {
-	ui.Column(c).Width(min(float32(720), a.proseWidth(c))).AlignSelf(ui.Center).
+	ui.Column(c).Width(a.proseWidth(c)).AlignSelf(ui.Center).
 		Padding(Space12).Gap(Space8).Radius(RadiusPanel).
 		Material(a.pal.chrome()).Children(func() {
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
@@ -171,7 +171,11 @@ func (a *App) searchOverlay(c *ui.Context, bar ui.TitleBar) {
 		// The search layer owns the space below the header. It is modal for
 		// pointer routing, but has no scrim: the transcript remains visible
 		// underneath while the panel floats above it.
-		back := ui.Box(c).Absolute().Left(0).Right(0).Top(a.headerReserve(bar)).Bottom(0).Modal()
+		left := float32(0)
+		if wide(c) {
+			left = a.sidebarWidth
+		}
+		back := ui.Box(c).Absolute().Left(left).Right(a.readingGutter(c)).Top(a.headerReserve(bar)).Bottom(0).Modal()
 		back.Children(func() {
 			ui.Column(c).Absolute().Top(Space8).Left(0).Right(0).
 				AlignItems(ui.Center).MaxHeight(min(h-a.headerReserve(bar)-Space16, h*.72)).

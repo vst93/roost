@@ -97,6 +97,7 @@ var en = map[string]string{
 	"queues.none":          "No local queued messages. Drafts are separate.",
 
 	"settings.returnContent": "Back to settings content",
+	"settings.backToChat":    "Back to conversations",
 	"settings.localOverview": "Local services overview",
 
 	"queue.editNavigation":  "Save or discard this edit before navigating. The requested navigation was not queued.",
@@ -725,6 +726,7 @@ var zh = map[string]string{
 	"queues.none":          "没有本地排队消息。草稿另行保留。",
 
 	"settings.returnContent": "返回设置内容",
+	"settings.backToChat":    "返回对话",
 	"settings.localOverview": "本地服务概览",
 
 	"queue.editNavigation":  "请先保存或丢弃本次修改再离开；刚才的导航不会自动重放。",
