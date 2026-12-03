@@ -129,6 +129,7 @@ func IsNoSession(err error) bool {
 type Screen struct {
 	Target    string
 	Workspace string
+	Tab       string
 	Text      string
 	Truncated bool
 }
@@ -137,4 +138,9 @@ type Screen struct {
 // focus the target nor create a terminal, and must not fall back to history.
 type ScreenReader interface {
 	ReadScreen(ctx context.Context, sessionID string) (Screen, error)
+}
+
+// TerminalInput submits one explicit line to the addressed terminal.
+type TerminalInput interface {
+	SendTerminalInput(ctx context.Context, session core.Session, text string) error
 }

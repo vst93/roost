@@ -179,6 +179,16 @@ type Session struct {
 	// Runtime distinguishes the two herdr runtimes ("tui" / "core"), empty for
 	// a family that has only one.
 	Runtime string `json:"runtime,omitempty"`
+	// herdr exposes pane identity separately from workspace and tab labels.
+	Workspace      string `json:"workspace,omitempty"`
+	WorkspaceLabel string `json:"workspaceLabel,omitempty"`
+	WorkspaceOrder int    `json:"workspaceOrder,omitempty"`
+	Tab            string `json:"tab,omitempty"`
+	TabLabel       string `json:"tabLabel,omitempty"`
+	TabOrder       int    `json:"tabOrder,omitempty"`
+	TerminalID     string `json:"terminalId,omitempty"`
+	// TerminalOnly marks a runtime pane without a structured conversation.
+	TerminalOnly bool `json:"terminalOnly,omitempty"`
 	// Updated is the last activity, for the relative time in the row.
 	Updated time.Time `json:"updated"`
 	// Messages is how many turns the transcript holds, when known.

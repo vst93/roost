@@ -66,7 +66,7 @@ func TestPinnedFilterCompositionAndNoSelectionMutation(t *testing.T) {
 		t.Fatal("next-needs inventory narrowed")
 	}
 	a.resetSidebarFilters()
-	if a.sidebarNav.pinned || a.sidebarNav.drafts || a.sidebarNav.group != "" || a.sidebarNav.source != "" || a.sidebarNav.query != "" || a.sidebarNav.filter != filterAll || len(pinnedFilterKeys(a)) != 9 {
+	if a.sidebarNav.pinned || a.sidebarNav.drafts || a.sidebarNav.group != "" || a.sidebarNav.source != "" || a.sidebarNav.query != "" || a.sidebarNav.filter != filterAll || len(pinnedFilterKeys(a)) != 6 {
 		t.Fatal("reset incomplete")
 	}
 }

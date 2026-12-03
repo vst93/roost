@@ -30,13 +30,19 @@ func r10Header(t *testing.T, a *App, w, h int) (controls []string, firstRowY flo
 	if w >= narrowWidth {
 		sidebarRight = a.sidebarWidth
 	}
+	items := a.sidebarItems()
+	belowHeader := map[string]bool{}
+	for _, item := range items {
+		if item.header {
+			belowHeader[item.group.Title] = true
+		}
+	}
 	for _, info := range tt.AccessAll() {
 		b := info.Bounds
-		if info.Focusable && info.Name != "" && b.X+b.W <= sidebarRight+1 && b.Y < 160 {
+		if info.Focusable && info.Name != "" && !belowHeader[info.Name] && b.X+b.W <= sidebarRight+1 && b.Y < 160 {
 			controls = append(controls, info.Name)
 		}
 	}
-	items := a.sidebarItems()
 	for _, it := range items {
 		if it.header || it.next {
 			continue
@@ -143,7 +149,7 @@ func TestSourceScopeOnlyFilters(t *testing.T) {
 	if drawn(tt, S("sidebar.allSources")) {
 		t.Error("G1 the trigger still says all sources after choosing source B")
 	}
-	if !drawn(tt, "B") {
+	if !drawn(tt, "Fixture B") {
 		t.Error("G1 the trigger does not name the chosen source B")
 	}
 	for _, g := range a.filteredGroups() {

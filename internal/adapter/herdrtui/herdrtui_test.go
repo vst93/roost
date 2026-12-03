@@ -16,7 +16,9 @@ import (
 
 // fakeHerdr answers the methods the adapter uses, one frame per line, and
 // closes the connection after each answer, as herdr 0.9.5 does.
-func fakeHerdr(t *testing.T) string {
+func fakeHerdr(t *testing.T) string { return fakeHerdrSocket(t, nil) }
+
+func fakeHerdrSocket(t *testing.T, handler func(string, json.RawMessage) any) string {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "herdr.sock")
@@ -47,75 +49,80 @@ func fakeHerdr(t *testing.T) string {
 					return
 				}
 				var result any
-				switch req.Method {
-				case "agent.list":
-					result = map[string]any{
-						"type": "agent_list",
-						"agents": []map[string]any{
-							{"agent": "claude", "pane_id": "w1:p1", "workspace_id": "w1",
-								"agent_status": "blocked", "cwd": "/tmp/p",
-								"title": "Fix the flaky test"},
-							{"agent": "pi", "pane_id": "w1:p2", "workspace_id": "w1",
-								"agent_status": "working", "cwd": "/tmp/q"},
-							{"agent": "codex", "pane_id": "w2:p1", "workspace_id": "w2",
-								"agent_status": "weird-new-state"},
-						},
-					}
-				// The shapes below are the live runtime's, not invented ones:
-				// `agent.read` takes target+source and nests the text under
-				// `read`; `agent.prompt` takes target+text; `pane.send_input`
-				// takes pane_id+text; `agent.send_keys` takes target+keys.
-				case "agent.read":
-					var p struct {
-						Target string `json:"target"`
-						Source string `json:"source"`
-					}
-					json.Unmarshal(req.Params, &p)
-					if p.Target == "" {
+				if handler != nil {
+					result = handler(req.Method, req.Params)
+				}
+				if result == nil {
+					switch req.Method {
+					case "agent.list":
+						result = map[string]any{
+							"type": "agent_list",
+							"agents": []map[string]any{
+								{"agent": "claude", "pane_id": "w1:p1", "workspace_id": "w1",
+									"agent_status": "blocked", "cwd": "/tmp/p",
+									"title": "Fix the flaky test"},
+								{"agent": "pi", "pane_id": "w1:p2", "workspace_id": "w1",
+									"agent_status": "working", "cwd": "/tmp/q"},
+								{"agent": "codex", "pane_id": "w2:p1", "workspace_id": "w2",
+									"agent_status": "weird-new-state"},
+							},
+						}
+					// The shapes below are the live runtime's, not invented ones:
+					// `agent.read` takes target+source and nests the text under
+					// `read`; `agent.prompt` takes target+text; `pane.send_input`
+					// takes pane_id+text; `agent.send_keys` takes target+keys.
+					case "agent.read":
+						var p struct {
+							Target string `json:"target"`
+							Source string `json:"source"`
+						}
+						json.Unmarshal(req.Params, &p)
+						if p.Target == "" {
+							out, _ := json.Marshal(map[string]any{
+								"id": req.ID, "error": map[string]any{
+									"code": "invalid_request", "message": "missing field `target`"},
+							})
+							c.Write(append(out, '\n'))
+							return
+						}
+						if p.Source == "" {
+							out, _ := json.Marshal(map[string]any{
+								"id": req.ID, "error": map[string]any{
+									"code": "invalid_request", "message": "missing field `source`"},
+							})
+							c.Write(append(out, '\n'))
+							return
+						}
+						result = map[string]any{"type": "agent_read", "read": map[string]any{
+							"pane_id": p.Target, "source": p.Source,
+							"format": "text", "text": "$ go test ./...\nok  \tall\n", "truncated": false,
+						}}
+					case "agent.prompt":
+						var p struct {
+							Target string `json:"target"`
+							Text   string `json:"text"`
+						}
+						json.Unmarshal(req.Params, &p)
+						if p.Target == "" || p.Text == "" {
+							out, _ := json.Marshal(map[string]any{
+								"id": req.ID, "error": map[string]any{
+									"code": "invalid_request", "message": "missing field `target` or `text`"},
+							})
+							c.Write(append(out, '\n'))
+							return
+						}
+						result = map[string]any{"type": "agent_prompted"}
+					case "pane.send_input":
+						result = map[string]any{"type": "ok"}
+					case "agent.send_keys":
+						result = map[string]any{"type": "ok"}
+					default:
 						out, _ := json.Marshal(map[string]any{
-							"id": req.ID, "error": map[string]any{
-								"code": "invalid_request", "message": "missing field `target`"},
+							"id": req.ID, "error": map[string]any{"code": "unknown_method", "message": req.Method},
 						})
 						c.Write(append(out, '\n'))
 						return
 					}
-					if p.Source == "" {
-						out, _ := json.Marshal(map[string]any{
-							"id": req.ID, "error": map[string]any{
-								"code": "invalid_request", "message": "missing field `source`"},
-						})
-						c.Write(append(out, '\n'))
-						return
-					}
-					result = map[string]any{"type": "agent_read", "read": map[string]any{
-						"pane_id": p.Target, "source": p.Source,
-						"format": "text", "text": "$ go test ./...\nok  \tall\n", "truncated": false,
-					}}
-				case "agent.prompt":
-					var p struct {
-						Target string `json:"target"`
-						Text   string `json:"text"`
-					}
-					json.Unmarshal(req.Params, &p)
-					if p.Target == "" || p.Text == "" {
-						out, _ := json.Marshal(map[string]any{
-							"id": req.ID, "error": map[string]any{
-								"code": "invalid_request", "message": "missing field `target` or `text`"},
-						})
-						c.Write(append(out, '\n'))
-						return
-					}
-					result = map[string]any{"type": "agent_prompted"}
-				case "pane.send_input":
-					result = map[string]any{"type": "ok"}
-				case "agent.send_keys":
-					result = map[string]any{"type": "ok"}
-				default:
-					out, _ := json.Marshal(map[string]any{
-						"id": req.ID, "error": map[string]any{"code": "unknown_method", "message": req.Method},
-					})
-					c.Write(append(out, '\n'))
-					return
 				}
 				out, _ := json.Marshal(map[string]any{"id": req.ID, "result": result})
 				c.Write(append(out, '\n'))
@@ -216,5 +223,62 @@ func TestDiscoverPrefersTheEnvironment(t *testing.T) {
 	got := Discover()
 	if filepath.Base(filepath.Dir(got)) != "work" {
 		t.Errorf("Discover = %q, want the named session", got)
+	}
+}
+
+func TestWorkspaceInventoryIncludesShellAndRoutesInputByPane(t *testing.T) {
+	calls := make(chan map[string]any, 2)
+	path := fakeHerdrSocket(t, func(method string, data json.RawMessage) any {
+		var params map[string]any
+		_ = json.Unmarshal(data, &params)
+		switch method {
+		case "workspace.list":
+			return map[string]any{"workspaces": []map[string]any{{"workspace_id": "w1", "label": "Work", "number": 2}}}
+		case "tab.list":
+			return map[string]any{"tabs": []map[string]any{{"tab_id": "w1:t2", "label": "Shell", "number": 2}}}
+		case "pane.list":
+			return map[string]any{"panes": []map[string]any{
+				{"workspace_id": "w1", "tab_id": "w1:t2", "pane_id": "w1:p1", "terminal_id": "term1", "terminal_title": "zsh"},
+				{"workspace_id": "w1", "tab_id": "w1:t2", "pane_id": "w1:p2", "terminal_id": "term2", "agent": "pi"},
+			}}
+		case "pane.read":
+			return map[string]any{"read": map[string]any{"workspace_id": "w1", "tab_id": "w1:t2", "pane_id": params["pane_id"], "text": "$ ready"}}
+		case "pane.send_input":
+			calls <- params
+			return map[string]any{"type": "ok"}
+		}
+		return nil
+	})
+	a := New(Config{Socket: path, SourceID: "tui"})
+	t.Cleanup(func() { a.Close() })
+	panes, err := a.List(t.Context())
+	if err != nil || len(panes) != 2 {
+		t.Fatalf("inventory: %v, %v", panes, err)
+	}
+	shell := panes[0]
+	if !shell.TerminalOnly || shell.Writable || panes[1].TerminalOnly || shell.WorkspaceLabel != "Work" || shell.TabLabel != "Shell" || shell.TabOrder != 2 || shell.WorkspaceOrder != 2 {
+		t.Fatalf("incorrect pane metadata: %+v", panes)
+	}
+	screen, err := a.ReadScreen(t.Context(), shell.ID)
+	if err != nil || screen.Workspace != shell.Workspace || screen.Tab != shell.Tab || screen.Target != shell.ID || screen.Text != "$ ready" {
+		t.Fatalf("incorrect pane screen: %+v, %v", screen, err)
+	}
+	stale := shell
+	stale.TerminalID = "replaced"
+	var notFound *adapter.NoSession
+	if err := a.SendTerminalInput(t.Context(), stale, "hello"); !errors.As(err, &notFound) || len(calls) != 0 {
+		t.Fatalf("stale pane accepted input: %v", err)
+	}
+	if err := a.SendTerminalInput(t.Context(), shell, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case input := <-calls:
+		keys, _ := input["keys"].([]any)
+		if input["pane_id"] != shell.ID || input["text"] != "hello" || len(keys) != 1 || keys[0] != "Enter" {
+			t.Fatalf("incorrect input: %v", input)
+		}
+	default:
+		t.Fatal("no terminal input sent")
 	}
 }

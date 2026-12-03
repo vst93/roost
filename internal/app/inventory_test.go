@@ -1,0 +1,248 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/client"
+	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/i18n"
+)
+
+const rawShellPrompt = "$ git status\nOn branch main\nnothing to commit, working tree clean\n$ "
+
+type workspaceFixture struct {
+	sent chan string
+}
+
+func (w workspaceFixture) Caps() core.Cap {
+	return core.CapList | core.CapRead | core.CapSend | core.CapKeys | core.CapTerminal
+}
+func (w workspaceFixture) List(context.Context) ([]core.Session, error) {
+	return []core.Session{
+		{ID: "w1:p2", Title: "Review the build", Agent: "pi", Status: core.StatusIdle, Runtime: "tui", Workspace: "w1", WorkspaceLabel: "Roost", Tab: "w1:t2", TabLabel: "Agent", TabOrder: 2, TerminalID: "term2"},
+		{ID: "w1:p1", Title: "zsh", Status: core.StatusIdle, Runtime: "tui", Workspace: "w1", WorkspaceLabel: "Roost", Tab: "w1:t1", TabLabel: "Shell", TabOrder: 1, TerminalID: "term1", TerminalOnly: true},
+	}, nil
+}
+func (w workspaceFixture) Transcript(_ context.Context, pane string, _ int) ([]core.Event, error) {
+	if pane != "w1:p2" {
+		return nil, fmt.Errorf("unexpected transcript request for %s", pane)
+	}
+	events := make([]core.Event, 35)
+	for i := range events {
+		events[i] = core.Event{ID: fmt.Sprint(i), Kind: core.EventMessage, Role: core.RoleAssistant, Text: fmt.Sprintf("Build log message %02d", i+1)}
+	}
+	return events, nil
+}
+func (w workspaceFixture) ReadScreen(_ context.Context, pane string) (adapter.Screen, error) {
+	tab, output := "w1:t1", rawShellPrompt
+	if pane == "w1:p2" {
+		tab, output = "w1:t2", "π Review the build\n  Waiting for input"
+	}
+	return adapter.Screen{Target: pane, Workspace: "w1", Tab: tab, Text: output}, nil
+}
+func (w workspaceFixture) SendTerminalInput(_ context.Context, session core.Session, line string) error {
+	w.sent <- session.ID + ":" + line
+	return nil
+}
+func (w workspaceFixture) Close() error { return nil }
+
+func attachWorkspaceFixture(t *testing.T, a *App) workspaceFixture {
+	t.Helper()
+	w := workspaceFixture{make(chan string, 2)}
+	src := core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"}
+	a.client.Add(t.Context(), src, func(core.Source) (adapter.Adapter, error) { return w, nil })
+	waitConnState(t, a, src.ID, client.StateConnected)
+	return w
+}
+
+func waitTerminal(t *testing.T, a *App) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for a.term != nil && (a.term.loading || a.term.input.sending) && time.Now().Before(deadline) {
+		waitTickOf(a)
+	}
+	if a.term == nil || a.term.readAt.IsZero() || a.term.err != nil || a.term.loading || a.term.input.sending {
+		t.Fatalf("terminal did not settle: %+v", a.term)
+	}
+}
+
+func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
+	a := focusTestApp(t)
+	t.Cleanup(a.client.Close)
+	w := attachWorkspaceFixture(t, a)
+	a.sidebarNav.query = "upload"
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	for _, item := range a.sidebarItems() {
+		if !item.header && item.row.Session.Source == "herdr" {
+			t.Fatal("herdr pane in Hermes mode")
+		}
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	click("herdr")
+	items := a.sidebarItems()
+	if a.inventory != inventoryHerdr || len(items) != 3 || items[0].group.Title != "Roost" || items[1].row.Session.ID != "w1:p1" {
+		t.Fatalf("wrong workspace or tab order: %+v", items)
+	}
+	click("zsh · Local herdr · herdr / w1:p1")
+	waitTerminal(t, a)
+	tt.Frame()
+	if a.term.screen.Text != rawShellPrompt || a.loading || len(a.transcript) != 0 {
+		t.Fatalf("shell did not open directly in terminal: %+v", a.term)
+	}
+	if _, ok := tt.Access(S("composer.label")); ok {
+		t.Fatal("chat composer is accessible in terminal")
+	}
+	click(S("terminal.input"))
+	tt.Type("echo test")
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if len(w.sent) != 0 {
+		t.Fatal("editing sent terminal input")
+	}
+	click(S("terminal.submit"))
+	waitTerminal(t, a)
+	if len(w.sent) != 1 || <-w.sent != "w1:p1:echo test" || a.term.input.text != "" {
+		t.Fatal("terminal input did not go to the selected shell once")
+	}
+	click("Review the build · Local herdr · herdr / w1:p2")
+	waitLoad(t, a)
+	tt.Frame()
+	if a.termOpen || len(a.transcript) != 35 {
+		t.Fatal("agent did not open in Chat")
+	}
+	click(S("composer.label"))
+	tt.Type("unfinished reply")
+	tt.Frame()
+	a.following, a.list.FollowEnd = false, false
+	a.list.ScrollTo(5, ui.Start)
+	tt.Frame()
+	before, _ := a.list.Visible()
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyT)
+	waitTerminal(t, a)
+	tt.Frame()
+	if _, ok := tt.Access(S("composer.label")); ok {
+		t.Fatal("composer is accessible over terminal")
+	}
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyT)
+	tt.Frame()
+	after, _ := a.list.Visible()
+	if a.termOpen || a.composer != "unfinished reply" || before != after {
+		t.Fatalf("Chat state reset on return: term=%v draft=%q rows=%d/%d", a.termOpen, a.composer, before, after)
+	}
+	click(S("composer.label"))
+	tt.Command("undo")
+	tt.Frame()
+	if a.composer != "" {
+		t.Fatalf("Chat undo lost after switching panes: %q", a.composer)
+	}
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyH)
+	tt.Frame()
+	if a.inventory != inventoryHermes || a.sidebarNav.query != "upload" {
+		t.Fatal("switching modes lost Hermes filters")
+	}
+	other := core.Source{ID: "other-herdr", Kind: core.KindHerdrTUI, Name: "Other herdr"}
+	a.client.Add(t.Context(), other, func(core.Source) (adapter.Adapter, error) { return w, nil })
+	waitConnState(t, a, other.ID, client.StateConnected)
+	click("herdr")
+	if got := a.sidebarFilterStatus(); got.listed != 2 {
+		t.Fatalf("herdr mode mixed two connections: %+v", got)
+	}
+	click(S("sidebar.sourceFilter"))
+	click(other.Name)
+	if a.sidebarNav.source != other.ID {
+		t.Fatal("herdr connection cannot be switched")
+	}
+	for _, item := range a.sidebarItems() {
+		if !item.header && item.row.Session.Source != other.ID {
+			t.Fatal("pane from previous connection is still listed")
+		}
+	}
+}
+
+func TestHerdrPhoneTerminalHeaderFits(t *testing.T) {
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	a.platform = "ios"
+	attachWorkspaceFixture(t, a)
+	a.setInventory(inventoryHerdr)
+	tt := ui.NewTester(a.View, 390, 844)
+	for _, pane := range []string{"w1:p2", "w1:p1"} {
+		a.open(core.SessionKey{Source: "herdr", ID: pane})
+		waitLoad(t, a)
+		if a.termOpen {
+			waitTerminal(t, a)
+		}
+		tt.Frame()
+		labels := []string{S("header.back"), S("tab.terminal")}
+		if pane == "w1:p2" {
+			a.transcript[0].Role, a.transcript[2].Role = core.RoleUser, core.RoleUser
+			tt.Frame()
+			labels = append(labels, S("turn.title"), S("header.more"))
+		}
+		for _, label := range labels {
+			b, ok := tt.Find(label)
+			if !ok || b.X < 0 || b.X+b.W > 390 {
+				t.Fatalf("%s offscreen in %s: %+v", label, pane, b)
+			}
+		}
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if a.hasSel || a.termOpen || a.inventory != inventoryHerdr {
+		t.Fatal("Escape did not return to herdr sidebar")
+	}
+}
+
+func TestHerdrWorkspaceShots(t *testing.T) {
+	dir := os.Getenv("ROOST_SHOTS")
+	if dir == "" {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, phone := range []bool{false, true} {
+		a := newTestNoSource(t)
+		t.Cleanup(a.client.Close)
+		attachWorkspaceFixture(t, a)
+		a.open(core.SessionKey{Source: "herdr", ID: "w1:p1"})
+		waitTerminal(t, a)
+		w, h, name := 1240, 820, "herdr-terminal-dark"
+		if phone {
+			a.platform = "ios"
+			a.pal, a.theme = Light(), Light().Theme(false)
+			i18n.Set(i18n.ZH)
+			defer i18n.Set(i18n.EN)
+			w, h, name = 390, 844, "herdr-terminal-phone-zh"
+		}
+		tt := ui.NewTester(a.View, w, h)
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		f, err := os.Create(filepath.Join(dir, name+".png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = png.Encode(f, tt.Image())
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}

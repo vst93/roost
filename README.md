@@ -21,7 +21,7 @@ Built with [mygo](https://github.com/egoist/mygo) native UI: one Go binary, no w
 ## What it is
 
 roost is a client for agents you already run. Like [Alma](https://alma.now), it turns their
-transcripts into a chat you can read and answer, and offers read-only snapshots of existing herdr terminals. These are manually refreshed screen excerpts, not interactive terminal mirrors.
+transcripts into a chat you can read and answer. The herdr view organizes running panes by workspace and tab, including plain shells.
 
 It is **an observation and remote-control layer, not a host**:
 
@@ -36,7 +36,7 @@ It is **an observation and remote-control layer, not a host**:
 |---|:-:|:-:|:-:|:-:|---|
 | **Hermes** (`hermes serve`) | ✅ | ✅ | ✅ | ✅ | REST + JSON-RPC WebSocket; local or remote; token or account + password (PKCE) |
 | **herdr** (TUI socket) | ✅ | ✅ | — | ✅ | reads the agent's own session file when the runtime names one, else the pane; types into the pane you chose; no pty, no attach |
-| **herdr-core** (`hc serve`) | ✅ | ✅ | — | ✅ | OpenRPC; status comes from the program's own OSC 7501 report (tested against a fake server only — `hc` is not installed here) |
+| **herdr-core** (`hc serve`) | ✅ | ✅ | — | ✅ | OpenRPC terminal views with status from OSC 7501 reports. Verified with a fixture in this build. |
 | **Codex** | ✅ | — | — | — | rollout JSONL, read-only |
 | **Claude Code** | ✅ | — | — | — | transcript JSONL, read-only |
 
@@ -49,8 +49,7 @@ saved with a hub set are shown under remote sources, but nothing here starts or 
 
 Alma's organisation with Codex's restraint:
 
-- **Needs you / Working / Recent.** What is waiting on a person is always first; a session that
-  finished never pushes itself in front of one that is blocked.
+- **Hermes and herdr.** Switch at the top of the sidebar or press `Cmd/Ctrl+Shift+H`. Hermes groups conversations as Needs you, Working and Recent. herdr shows the connection’s workspaces and tabs in runtime order. Codex and Claude sources appear under History when configured.
 - **Find the right session.** Filter by source, title/project/agent, or attention/working/unread state; collapse groups and jump to the next session needing attention with `Cmd/Ctrl+Shift+J`.
 - **One large control.** The composer is the only big thing on screen; everything else is text,
   a hairline, and a six-point status dot.
@@ -81,9 +80,9 @@ internal/i18n       English and Chinese
 ```
 
 Nothing below `internal/app` imports the toolkit, the network, or the filesystem, which is what
-makes the rules testable without a window: `go test ./...` runs 409 tests (542 counting
+makes the rules testable without a window: `go test ./...` runs 413 tests (546 counting
 subtests) across 18 packages, with no GPU, no display and no agent. One skip is deliberate —
-`TestShots` only writes its 33 pictures when `ROOST_SHOTS` names a directory.
+`TestShots` only writes its 33 pictures when `ROOST_SHOTS` names a directory. The workspace fixture captures two additional Terminal views.
 
 Search results arrive source by source (up to four concurrent reads per client).
 You can open received results while other sources are still searching, or stop and
@@ -119,7 +118,7 @@ against a real runtime and what has not.
 - **Deep links.** `roost://session/<source>/<id>`, `roost://settings`, `roost://search?q=…`.
 - **Tray.** A menu bar icon with the count of what is waiting or new.
 - **Unread.** Per session, per source, cleared by opening; shown in the sidebar and the title.
-- **Terminal.** A real shell beside the transcript, in the session's directory.
+- **Terminal.** Shell tabs open in the detail pane. A herdr agent can switch between Chat and Terminal with `Cmd/Ctrl+Shift+T`. Terminal refreshes the screen excerpt and can send a line explicitly to the selected pane. Full-screen terminal applications still use the herdr client. Copy includes the snapshot’s source, target and timestamp. The row menu also offers a local auxiliary shell.
 
 ## Documents
 
@@ -135,7 +134,7 @@ against a real runtime and what has not.
 
 `roost` 是你的 agent 归巢的地方。
 
-像 [Alma](https://alma.now) 一样，它把 agent 的对话记录变成可以读、可以回的聊天界面，并提供已有 herdr 终端的只读快照入口：手动刷新屏幕节选，不是可交互的终端镜像。
+像 [Alma](https://alma.now) 一样，它把 agent 的对话记录变成可以读、可以回的聊天界面。侧栏可以切换 **Hermes** 会话和 **herdr** 工作区，后者按当前连接展示 tab 和窗格，包括普通 shell。
 
 **它是观察与遥控层，不是宿主**：不启动 agent、不改 agent 的配置、不读 agent 的数据库。卸载 roost 之后，你的 agent、终端、配置和网络与从没装过完全一样。每个连接都会声明自己能做什么，界面据此成形——只读来源不显示输入框，也不会悄悄切换到别的通道。
 
@@ -152,18 +151,21 @@ go build -o roost ./cmd/roost && ./roost
 
 ### 键盘
 
-主要动作不需要鼠标，`Escape` 逐层后退（浮层 → 确认框 → 设置 → 原终端快照 → 搜索栏）：
+主要动作不需要鼠标，`Escape` 逐层后退（浮层 → 确认框 → 设置 → 终端 → 搜索栏）：
 
 | 键 | 做什么 |
 | --- | --- |
 | `F1` | 可筛选的快捷键与导航指南（其他浮层外） |
-| `Cmd/Ctrl` + `1`…`9` | 打开侧栏第 n 个会话 |
+| `Cmd/Ctrl` + `1`…`9` | 打开侧栏第 n 个会话或窗格 |
+| `Cmd/Ctrl` + `Shift` + `H` | 切换侧栏模式 |
+| `Cmd/Ctrl` + `Shift` + `T` | 切换 herdr agent 的对话和终端 |
 | `Cmd/Ctrl` + `Shift` + `J` | 打开下一条待处理会话（跨来源，不受筛选/折叠影响） |
 | `Cmd/Ctrl` + `K` | 全局搜索（会话信息与来源支持的正文） |
 | `Cmd/Ctrl` + `F` | 在当前会话里查找 |
 | `Cmd/Ctrl` + `,` | 设置 |
 | `Cmd/Ctrl` + `R` | 刷新来源 |
-| `Enter` / `Shift+Enter` | 发送 / 换行 |
+| `Enter` / `Shift+Enter` | 对话输入框内换行 |
+| `Cmd/Ctrl` + `Enter` | 发送对话消息或加入队列 |
 
 既有路径有 `internal/app/k_test.go`；最近迭代使用隔离 fixture 与原生窗口观察，不代表全套旧测试或真实运行时兼容验收。
 侧栏可组合来源、标题/项目/agent、状态、“有草稿”与“只看置顶”筛选，分组支持折叠；右键可标记已读或置顶。
@@ -178,8 +180,8 @@ go build -o roost ./cmd/roost && ./roost
 队列失败或中途退出后保守暂停，核对原运行时后主动恢复；当前草稿不被重试覆盖。
 每条排队消息支持查看完整内容、复制、取回编辑及确认后单独移除；暂停时输入区明确提示“加入队列”，不会误称立即发送。
 暂停且无在途/不确定投递的队列，还可直接编辑指定条目，不覆盖当前会话草稿、不恢复发送。保存失败保留输入；队列变化后需重开核对。编辑中外部链接不会切走或稍后自动重放；退出应用前需明确保存或丢弃。
-头部终端入口读取所选 herdr pane；快照可完整复制，带来源/目标/读取时间及截断提示。
-手动刷新失败保留旧快照并可重试或返回聊天；右键的“本地辅助 shell”是独立入口，不是 agent 原终端。
+普通 shell 直接打开右侧终端。herdr agent 可在右侧抬头切换对话和终端，保留草稿和阅读位置。
+终端显示定期刷新的屏幕节选，提供手动刷新、单行发送和快照复制。复制内容包含来源、目标、读取时间和截断提示。右键菜单可打开本地辅助 shell。
 来源设置显示结构化连接状态、可用能力和本地草稿/待确认队列；重试连接不会恢复不确定投递。
 本轮对标范围与未验项见 [Alma 客户端体验对标](docs/ALMA-ITERATION.md)。
 

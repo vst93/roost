@@ -197,7 +197,7 @@ func (c *Client) pump(ctx context.Context, conn *Conn) error {
 	delete(c.status, conn.Source.ID)
 	for i := range sessions {
 		sessions[i].Source = conn.Source.ID
-		sessions[i].Writable = conn.Caps.Has(core.CapSend)
+		sessions[i].Writable = !sessions[i].TerminalOnly && conn.Caps.Has(core.CapSend)
 	}
 	c.mergeLocked(conn.Source.ID, sessions)
 	// Requests that were already waiting when the window opened must show,
@@ -629,7 +629,7 @@ func (c *Client) Refresh(ctx context.Context, id core.SourceID) error {
 	delete(c.status, id)
 	for i := range sessions {
 		sessions[i].Source = id
-		sessions[i].Writable = conn.Caps.Has(core.CapSend)
+		sessions[i].Writable = !sessions[i].TerminalOnly && conn.Caps.Has(core.CapSend)
 		if pending := c.pendingForLocked(id, sessions[i].ID); pending > 0 {
 			sessions[i].Pending = pending
 			sessions[i].Status = core.StatusBlocked
@@ -695,4 +695,21 @@ func (c *Client) ReadScreen(ctx context.Context, k core.SessionKey) (adapter.Scr
 		return adapter.Screen{}, errors.New("screen target mismatch")
 	}
 	return screen, nil
+}
+
+// SendTerminalInput verifies the selected pane against the current inventory.
+func (c *Client) SendTerminalInput(ctx context.Context, expected core.Session, text string) error {
+	conn, ok := c.Conn(expected.Source)
+	if !ok || conn.State != StateConnected {
+		return &adapter.Unavailable{Err: errors.New("source is not connected")}
+	}
+	input, ok := conn.Adapter.(adapter.TerminalInput)
+	if !ok || !conn.Caps.Has(core.CapTerminal|core.CapKeys) {
+		return &adapter.Unsupported{What: "terminal input"}
+	}
+	s, ok := c.Session(expected.Key())
+	if !ok || s.Workspace != expected.Workspace || s.Tab != expected.Tab || s.TerminalID != expected.TerminalID {
+		return &adapter.NoSession{ID: expected.ID}
+	}
+	return input.SendTerminalInput(ctx, s, text)
 }

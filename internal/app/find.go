@@ -9,7 +9,7 @@ import (
 )
 
 func (a *App) openFind() {
-	if !a.hasSel {
+	if !a.hasSel || a.termOpen {
 		return
 	}
 	a.searching = true

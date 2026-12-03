@@ -41,7 +41,7 @@ colour it inherits, decides it — the same file is muted grey in the sidebar an
 white in the composer.
 
 **Drawn parts.** `sessions` is three rules with a bullet each, not a speech
-bubble: the bubble was `chat`'s shape, so the two tab-bar drawings read alike.
+bubble. `chat` uses a speech bubble and `terminal` uses a prompt and cursor inside a screen.
 `nest` is the mark from the application icon (`tools/icongen`):
 a bowl seen from the side with one bird home. `queue` is three rules of
 decreasing length, the conventional shape for a queue, not an arrow: an arrow

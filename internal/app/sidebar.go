@@ -57,7 +57,7 @@ func (a *App) sortedGroups(groups []view.Group) []view.Group {
 }
 
 func (a *App) filteredGroups() []view.Group {
-	return a.filterSidebarGroups(a.sortedGroups(a.groups()))
+	return a.filterSidebarGroups(a.sortedGroups(a.inventoryGroups(a.groups())))
 }
 
 func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
@@ -93,7 +93,7 @@ func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
 					continue
 				}
 			}
-			text := row.Title + " " + s.Title + " " + s.Cwd + " " + s.Agent + " " + a.sourceName(s.Source) + " " + string(s.Source) + " " + groupNames(localGroups, s.Key())
+			text := s.WorkspaceLabel + " " + s.TabLabel + " " + row.Title + " " + s.Title + " " + s.Cwd + " " + s.Agent + " " + a.sourceName(s.Source) + " " + string(s.Source) + " " + groupNames(localGroups, s.Key())
 			if query != "" && !strings.Contains(strings.ToLower(text), query) {
 				continue
 			}
@@ -105,7 +105,9 @@ func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
 }
 
 func (a *App) resetSidebarFilters() {
-	a.sidebarNav.source = ""
+	if a.inventory != inventoryHerdr {
+		a.sidebarNav.source = ""
+	}
 	a.sidebarNav.query = ""
 	a.sidebarNav.filter = filterAll
 	a.sidebarNav.drafts = false
@@ -141,10 +143,19 @@ func (a *App) nextNeeds() {
 			break
 		}
 	}
-	a.resetSidebarFilters()
-	delete(a.sidebarNav.collapsed, core.BucketNeedsYou)
 	a.screen = ScreenChat
 	a.open(next)
+	if !a.hasSel || a.selected != next {
+		return
+	}
+	a.resetSidebarFilters()
+	if a.inventory == inventoryHerdr {
+		if pane, ok := a.session(); ok {
+			delete(a.collapsedWorkspaces, workspaceKey{next.Source, pane.Workspace})
+		}
+	} else {
+		delete(a.sidebarNav.collapsed, core.BucketNeedsYou)
+	}
 	for i, item := range a.sidebarItems() {
 		if !item.header && item.row.Session.Key() == next {
 			a.sidebarList.ScrollTo(i, ui.Start)
@@ -155,7 +166,8 @@ func (a *App) nextNeeds() {
 }
 
 func (a *App) sidebarControls(c *ui.Context) {
-	conns := a.client.Conns()
+	a.resolveWorkspaceSource()
+	conns := a.inventoryConnections()
 	if a.sidebarNav.source != "" {
 		if _, ok := a.client.Conn(a.sidebarNav.source); !ok {
 			a.sidebarNav.source = ""
@@ -163,7 +175,11 @@ func (a *App) sidebarControls(c *ui.Context) {
 	}
 	status := a.sidebarFilterStatus()
 	ui.Row(c).Padding(Space8, Space16, Space12, Space16).Gap(Space8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, S("sidebar.sessionsTitle")).FontSize(15).Bold().TextColor(a.pal.Text).MaxLines(1)
+		title := S("sidebar.sessionsTitle")
+		if a.inventory == inventoryHerdr {
+			title = S("sidebar.panes")
+		}
+		ui.Text(c, title).FontSize(15).Bold().TextColor(a.pal.Text).MaxLines(1)
 		count := status.listed
 		if a.sidebarFiltersActive() {
 			count = status.matched
@@ -223,7 +239,9 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 				}
 				item.Children(func() { ui.Text(c, name).FontSize(12).TextColor(a.pal.Text).MaxLines(1) })
 			}
-			option("", S("sidebar.allSources"))
+			if a.inventory != inventoryHerdr {
+				option("", S("sidebar.allSources"))
+			}
 			settings := a.settings.Get()
 			for _, section := range []settingsSection{settingsLocal, settingsRemote, settingsAdvanced} {
 				heading := false

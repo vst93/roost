@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/core"
 )
 
 // The core addresses terminals directly; its existing terminal.get response
@@ -32,4 +33,9 @@ func (a *Adapter) ReadScreen(ctx context.Context, address string) (adapter.Scree
 		text = res.Terminal.Screen
 	}
 	return adapter.Screen{Target: address, Text: text}, nil
+}
+
+// SendTerminalInput submits one line through the core's terminal transport.
+func (a *Adapter) SendTerminalInput(ctx context.Context, s core.Session, text string) error {
+	return a.Send(ctx, core.SendRequest{Session: s.ID, Text: text})
 }

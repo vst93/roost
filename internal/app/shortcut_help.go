@@ -33,6 +33,8 @@ func shortcutEntries(goos string) []shortcutEntry {
 		{"back", "navigate", "nav.back", back, "help.trail", true},
 		{"forward", "navigate", "nav.forward", forward, "help.trail", true},
 		{"settings", "navigate", "settings.title", mod + "+,", "help.settings", true},
+		{"inventory", "navigate", "help.inventory", mod + "+Shift+H", "help.inventoryHint", false},
+		{"terminal", "navigate", "help.terminal", mod + "+Shift+T", "help.terminalHint", false},
 		{"number", "navigate", "help.number", mod + "+1…9", "help.numberHint", false},
 		{"find", "reading", "header.search", mod + "+F", "help.find", true},
 		{"findNext", "reading", "help.findNext", "Enter / Shift+Enter", "help.findNextHint", false},
@@ -60,7 +62,11 @@ func (a *App) shortcutUnavailable(id string) string {
 		return "help.returnChat"
 	}
 	switch id {
-	case "find", "title":
+	case "find":
+		if !a.hasSel || a.termOpen {
+			return "help.selectConversation"
+		}
+	case "title":
 		if !a.hasSel {
 			return "help.selectConversation"
 		}

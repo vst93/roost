@@ -50,11 +50,11 @@ func r12HeaderCluster(tt *ui.Tester, sidebarWidth float32) []ui.AccessInfo {
 	return out
 }
 
-// r12ParentActionNames is the parent's header set, verbatim.
+// r12ParentActionNames is the Hermes header action set.
 func r12ParentActionNames() []string {
 	return []string{
 		S("header.search"), S("header.refresh"), S("header.new"),
-		S("action.terminal"), S("groups.manageLabel"),
+		S("groups.manageLabel"),
 	}
 }
 
@@ -91,8 +91,7 @@ func r12OpenMore(t *testing.T, tt *ui.Tester, sidebarWidth float32) []string {
 	return out
 }
 
-// G0: the surface carries four actions, the menu carries the other four, and
-// together they are exactly the seven the parent had - by name, not by count.
+// G0 checks the shape and names of the Hermes header controls.
 func TestHeaderActionsAreUniform(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
@@ -123,7 +122,7 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 	}
 	// The menu keeps the independent session tools reachable from one surface.
 	menu := r12OpenMore(t, tt, a.sidebarWidth)
-	wantMenu := []string{S("action.terminal"), S("groups.manageLabel")}
+	wantMenu := []string{S("groups.manageLabel")}
 	if !sameNameSet(menu, wantMenu) {
 		t.Errorf("G0 the menu offers %v, want exactly %v", menu, wantMenu)
 	}
@@ -137,7 +136,7 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 	}
 	actions = append(actions, menu...)
 	if !sameNameSet(actions, r12ParentActionNames()) {
-		t.Errorf("G0 surface+menu actions = %v, want the parent's seven %v", actions, r12ParentActionNames())
+		t.Errorf("G0 surface+menu actions = %v, want %v", actions, r12ParentActionNames())
 	}
 	// The sidebar's own square actions use the same size, so the two rows read
 	// as one family instead of two.
@@ -154,7 +153,7 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 	// keyboard user stays where they were.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if _, ok := tt.Find(S("action.terminal")); ok {
+	if _, ok := tt.Find(S("groups.manageLabel")); ok {
 		t.Error("G1 Escape did not close the more menu")
 	}
 	if !tt.Focused(S("header.more")) {
@@ -179,7 +178,7 @@ func r12MenuItem(tt *ui.Tester, name string) (ui.Rect, bool) {
 
 // G0: the overflow menu keeps the independent session tools reachable from
 // one surface, while reading focus is intentionally no longer a mode.
-func TestOverflowMenuKeepsSessionTools(t *testing.T) {
+func TestHermesOverflowMenuKeepsGroups(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
 	a.open(a.groups()[0].Rows[0].Session.Key())
@@ -187,10 +186,11 @@ func TestOverflowMenuKeepsSessionTools(t *testing.T) {
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	menu := r12OpenMore(t, tt, a.sidebarWidth)
-	for _, want := range []string{S("action.terminal"), S("groups.manageLabel")} {
-		if _, ok := uiTextsFind(menu, want); !ok {
-			t.Errorf("G0 the menu lost %q: %v", want, menu)
-		}
+	if !sameNameSet(menu, []string{S("groups.manageLabel")}) {
+		t.Errorf("unexpected Hermes menu: %v", menu)
+	}
+	if _, ok := tt.Access(S("tab.terminal")); ok {
+		t.Error("Hermes header offers a herdr terminal")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()

@@ -63,10 +63,8 @@ func (a *App) navigateConversation(delta int) {
 		return
 	}
 	a.navigation.at = at
-	// History navigation returns to the conversation, never an auxiliary shell.
-	if a.term != nil && a.term.original {
+	if a.termOpen && !a.terminalOnly() {
 		a.closeTerminal()
 	}
-	a.termOpen = false
 	a.refresh()
 }

@@ -156,7 +156,7 @@ func (a *App) narrowView(c *ui.Context) {
 	bar := c.TitleBar()
 	pane := ui.Column(c).Fill().Children(func() {
 		ui.Column(c).Grow(1).Children(func() {
-			if !a.hasSel {
+			if !a.hasSel && !a.termOpen {
 				a.sidebar(c, bar)
 				return
 			}
@@ -186,7 +186,7 @@ func (a *App) narrowView(c *ui.Context) {
 // conversation is a scroller, and a drag that began anywhere would fight its
 // vertical scroll and its text selection.
 func (a *App) swipeBack(c *ui.Context, pane ui.Element) {
-	if !a.hasSel {
+	if !a.hasSel && !a.termOpen {
 		// Already on the list: there is nothing to go back to.
 		a.swipe = swipeState{}
 		return
@@ -329,8 +329,12 @@ func (a *App) tabBar(c *ui.Context) {
 		tab("sessions", S("tab.sessions"), !a.hasSel, func() {
 			a.showSessionList()
 		})
-		tab("chat", S("tab.chat"), a.hasSel, func() {
-			if !a.hasSel {
+		label, glyph := S("tab.chat"), "chat"
+		if a.originalTerminalVisible() || a.inventory == inventoryHerdr && !a.hasSel {
+			label, glyph = S("tab.terminal"), "terminal"
+		}
+		tab(glyph, label, a.hasSel, func() {
+			if !a.hasSel && !a.termOpen {
 				a.selectFirst()
 			}
 		})
@@ -338,14 +342,32 @@ func (a *App) tabBar(c *ui.Context) {
 	})
 }
 
-// The list can scroll under the glass. Fixed controls such as Find and the
-// terminal toolbar need their own space so they remain visible and clickable.
+// The transcript can scroll under the header glass. Terminal has its own body
+// below the same header, while the hidden chat keeps its native editor alive.
 func (a *App) conversationPane(c *ui.Context, bar ui.TitleBar) {
 	turns := conversationTurns(a.transcript)
 	a.header(c, bar, turns)
+	terminal := a.termOpen && a.term != nil
+	ui.Column(c.Key("chat-pane-body")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Hidden(terminal || a.terminalOnly()).Children(func() {
+		if !a.terminalOnly() {
+			a.conversationBody(c, bar, turns)
+		}
+	})
+	if terminal {
+		inset := a.headerTop(bar)
+		if a.hasSel {
+			inset = a.headerReserve(bar)
+		}
+		ui.Column(c.Key("terminal-pane-body")).Absolute().Top(inset).Left(0).Right(0).Bottom(0).Children(func() {
+			a.terminalView(c)
+		})
+	}
+}
+
+func (a *App) conversationBody(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 	var inset, listInset float32
 	if a.hasSel {
-		if c.Preferences().ReduceTransparency || a.local.Err() != nil || a.termOpen || a.loading || a.loadErr != nil {
+		if c.Preferences().ReduceTransparency || a.local.Err() != nil || a.loading || a.loadErr != nil {
 			inset = a.headerReserve(bar)
 		} else {
 			listInset = a.headerReserve(bar)
@@ -361,9 +383,6 @@ func (a *App) conversationPane(c *ui.Context, bar ui.TitleBar) {
 	}
 	if a.searching {
 		a.searchOverlay(c, bar)
-	}
-	if a.termOpen && a.term != nil {
-		a.terminalOverlay(c)
 	}
 }
 
@@ -489,21 +508,11 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 		if top < 10 {
 			top = 10
 		}
-		// Identity and navigation are separate bands. The title row is a
-		// draggable window surface; the search row is the first real action,
-		// so the sidebar reads from "where am I" to "what can I find" before
-		// it reaches the conversation inventory.
+		// The draggable header holds the brand and the active inventory mode.
 		ui.Row(c).Height(top+48).Padding(top, Space16, 0, Space16).DragWindow().
-			AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Gap(Space4).Children(func() {
-				ui.Text(c, "roost").Font(SerifDisplay).FontSize(17).Bold().TextColor(a.pal.Text)
-				ui.Text(c, S("sidebar.workspace")).FontSize(10).
-					LetterSpacing(TrackingLabel(10)).TextColor(a.pal.Text3)
-			})
-			ui.Spacer(c)
-			if a.anyAsk() > 0 {
-				ui.Badge(c, fmt.Sprint(a.anyAsk())).Background(a.pal.Blocked).TextColor(a.pal.Bg)
-			}
+			Gap(Space8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "roost").Font(SerifDisplay).FontSize(17).Bold().TextColor(a.pal.Text).Shrink(0)
+			a.inventorySelector(c)
 			if b := bareIconSquare(c, "help", S("help.title"), a.actionSize()); b.KeyShortcuts(0, ui.KeyF1).MinHeight(a.actionSize()).Clicked() {
 				a.openShortcutHelp()
 			}
@@ -524,7 +533,7 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 			if search.Clicked() {
 				a.openPalette()
 			}
-			if len(a.client.Creatable()) > 0 {
+			if a.inventory == inventoryHermes && len(a.client.Creatable()) > 0 {
 				if b := bareIconSquare(c, "plus", S("header.new"), a.actionSize()); b.Clicked() {
 					a.openNewChat()
 				}
@@ -555,6 +564,9 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 				return i
 			}
 			if items[i].header {
+				if items[i].workspace.source != "" {
+					return items[i].workspace
+				}
 				return items[i].group.Bucket
 			}
 			return items[i].row.Session.Key()
@@ -584,15 +596,20 @@ func (a *App) filterNoMatchNotice(c *ui.Context) {
 
 // sidebarRows flattens the groups into the rows the list shows.
 type sidebarItem struct {
-	header bool
-	next   bool
-	group  view.Group
-	row    view.Row
+	header    bool
+	next      bool
+	group     view.Group
+	row       view.Row
+	workspace workspaceKey
 }
 
 func (a *App) sidebarItems() []sidebarItem {
+	groups := a.filteredGroups()
+	if a.inventory == inventoryHerdr {
+		return a.workspaceItems(groups)
+	}
 	var out []sidebarItem
-	for _, g := range a.filteredGroups() {
+	for _, g := range groups {
 		if len(g.Rows) == 0 {
 			continue
 		}
@@ -614,6 +631,9 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, selec
 	it := items[r.Index]
 	if it.header {
 		closed := a.sidebarNav.collapsed[it.group.Bucket]
+		if it.workspace.source != "" {
+			closed = a.collapsedWorkspaces[it.workspace]
+		}
 		row := ui.Row(c).Padding(Space12, Space16, Space8, Space16).Gap(Space8).AlignItems(ui.Center).
 			MinHeight(a.tapMin()).
 			Focusable().Role(ui.RoleButton).Label(it.group.Title).Transition(colourTransition(c))
@@ -633,6 +653,14 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, selec
 			ui.Text(c, fmt.Sprint(len(it.group.Rows))).FontSize(11).TextColor(a.pal.Text3)
 		})
 		if row.Clicked() {
+			if it.workspace.source != "" {
+				if a.collapsedWorkspaces == nil {
+					a.collapsedWorkspaces = map[workspaceKey]bool{}
+				}
+				a.collapsedWorkspaces[it.workspace] = !closed
+				a.refresh()
+				return
+			}
 			if a.sidebarNav.collapsed == nil {
 				a.sidebarNav.collapsed = map[core.Bucket]bool{}
 			}
@@ -683,7 +711,14 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, selectedBoun
 			}
 			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 				a.sessionSourceTag(c, s.Source)
-				age := ui.Text(c, view.Ago(s.Updated, time.Now())).FontSize(FontLabel).
+				meta := view.Ago(s.Updated, time.Now())
+				if a.inventory == inventoryHerdr {
+					meta = s.TabLabel
+					if meta == "" {
+						meta = s.Tab
+					}
+				}
+				age := ui.Text(c, meta).FontSize(FontLabel).
 					TextColor(a.pal.Text3).Grow(1).MaxLines(1)
 				if !s.Updated.IsZero() {
 					age.Tooltip(s.Updated.Local().Format(time.DateTime))
@@ -694,7 +729,9 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, selectedBoun
 				if row.Pinned {
 					ui.Text(c, S("sidebar.pinned")).FontSize(11).TextColor(a.pal.Text3)
 				}
-				if !s.Writable {
+				if s.TerminalOnly {
+					ui.Text(c, S("tab.terminal")).FontSize(11).TextColor(a.pal.Text3)
+				} else if !s.Writable {
 					ui.Text(c, S("settings.readonly")).FontSize(11).TextColor(a.pal.Text3)
 				}
 				if conn, ok := a.client.Conn(s.Source); ok && conn.State != client.StateConnected {
@@ -753,19 +790,15 @@ func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
 		a.copyText(a.sessionTitle(s))
 	}
 	m.Separator()
-	if terminalAvailable() {
-		if m.Item(S("terminal.original")).Chosen() {
-			a.open(s.Key())
-			if !a.hasSel || a.selected != s.Key() {
-				return
-			}
+	if a.capsOf(s.Key()).Has(core.CapTerminal) && m.Item(S("tab.terminal")).Chosen() {
+		a.open(s.Key())
+		if a.hasSel && a.selected == s.Key() && !a.originalTerminalVisible() {
 			a.openTerminal()
 		}
-		if m.Item(S("menu.terminalHere")).Chosen() {
-			a.open(s.Key())
-			if !a.hasSel || a.selected != s.Key() {
-				return
-			}
+	}
+	if terminalAvailable() && m.Item(S("menu.terminalHere")).Chosen() {
+		a.open(s.Key())
+		if a.hasSel && a.selected == s.Key() {
 			a.openTerminalIn(s.Cwd)
 		}
 	}
@@ -918,7 +951,7 @@ func (a *App) sidebarFooter(c *ui.Context) {
 
 // demoNotice says, once, that what is on screen is sample data.
 func (a *App) demoNotice(c *ui.Context) {
-	if !a.isDemo() || len(a.client.Sessions()) == 0 {
+	if a.inventory != inventoryHermes || !a.isDemo() || len(a.client.Sessions()) == 0 {
 		// "A preview with sample sessions" when there are none would be a
 		// promise the window does not keep.
 		return
@@ -941,7 +974,7 @@ func (a *App) isDemo() bool {
 
 // connectionLine says, in one short line, whether the sources are reachable.
 func (a *App) connectionLine(c *ui.Context) {
-	conns := a.client.Conns()
+	conns := a.inventoryConnections()
 	if len(conns) == 0 {
 		return
 	}
@@ -1012,6 +1045,18 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 		ui.Spacer(c).PassThrough()
 		if ok {
 			caps := a.capsOf(a.selected)
+			if a.hasOriginalTerminal() || a.originalTerminalVisible() {
+				if a.terminalOnly() {
+					ui.Text(c, S("tab.terminal")).FontSize(FontBodySm).Bold().TextColor(a.pal.Text2).Padding(0, Space8)
+				} else {
+					a.paneSelector(c)
+				}
+			}
+			if a.termOpen {
+				return
+			}
+			w, _ := c.Size()
+			compactTools := a.hasOriginalTerminal() && w < 540
 			if !caps.Has(core.CapSend) {
 				ui.Row(c).Padding(Space4, Space8).Radius(RadiusPill).Background(a.pal.Elevated).
 					Children(func() {
@@ -1020,19 +1065,21 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 			}
 			ui.Row(c).Shrink(0).Gap(headerActionGap).AlignItems(ui.Center).Padding(Space4).
 				Radius(RadiusPill).Material(a.pal.chrome()).Children(func() {
-				searchBtn := bareIconSquare(c, "search", S("header.search"), a.actionSize()).Tooltip(S("search.label"))
-				if a.palette.focusReturn {
-					searchBtn.Focus()
-					a.palette.focusReturn = false
-				}
-				if searchBtn.Clicked() {
-					if a.searching {
-						a.closeFind()
-					} else {
-						a.openFind()
+				if !compactTools {
+					searchBtn := bareIconSquare(c, "search", S("header.search"), a.actionSize()).Tooltip(S("search.label"))
+					if a.palette.focusReturn {
+						searchBtn.Focus()
+						a.palette.focusReturn = false
+					}
+					if searchBtn.Clicked() {
+						if a.searching {
+							a.closeFind()
+						} else {
+							a.openFind()
+						}
 					}
 				}
-				if !a.phone() {
+				if !a.phone() && !compactTools {
 					if b := bareIconSquare(c, "refresh", S("header.refresh"), a.actionSize()); b.Clicked() {
 						a.refreshSource(a.selected.Source)
 					}
@@ -1053,9 +1100,13 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 				more.PopoverMenuButton(func(m *ui.Menu) {
 					// On a phone the two actions the header had no room for
 					// live here, first: they are still one tap away.
-					if a.phone() {
+					if a.phone() || compactTools {
 						if m.Item(S("header.search")).Chosen() {
-							a.openPalette()
+							if compactTools {
+								a.openFind()
+							} else {
+								a.openPalette()
+							}
 						}
 						if m.Item(S("header.refresh")).Chosen() {
 							a.refreshSource(a.selected.Source)
@@ -1064,13 +1115,6 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 							a.openNewChat()
 						}
 						m.Separator()
-					}
-					// The name stays the parent's: the glyph used to change
-					// with the terminal's state, the accessible name did not.
-					if terminalAvailable() {
-						if m.Item(S("action.terminal")).Chosen() {
-							a.openTerminal()
-						}
 					}
 					if m.Item(S("groups.manageLabel")).Chosen() {
 						a.openGroupManager(s.Key())
@@ -1189,6 +1233,9 @@ func (a *App) sourceOf(id core.SourceID) core.Source {
 		// The sample source behaves like a Hermes one, and saying so is what
 		// lets the failure panel name the command that fixes it.
 		return core.Source{ID: "demo", Kind: core.KindHermes, Name: S("conn.demo")}
+	}
+	if conn, ok := a.client.Conn(id); ok {
+		return conn.Source
 	}
 	return core.Source{ID: id, Name: string(id)}
 }

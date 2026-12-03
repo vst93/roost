@@ -227,7 +227,8 @@ func (p *pool) call(ctx context.Context, method string, params any, out any) err
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	readOnly := method == "agent.list" || method == "agent.read"
+	readOnly := method == "agent.list" || method == "agent.read" || method == "pane.list" ||
+		method == "pane.read" || method == "workspace.list" || method == "tab.list"
 	if !readOnly {
 		c, err := p.dial(ctx)
 		if err != nil {
@@ -361,7 +362,7 @@ func (a *Adapter) rpc() (*pool, error) {
 	return a.pool, nil
 }
 
-// agentEntry is one element of `agent.list`, with the field names the live
+// agentEntry describes a pane from pane.list or the legacy agent.list. The live
 // runtime sends.
 //
 // The title is `terminal_title`, not `title`: herdr names it after the
@@ -381,6 +382,7 @@ type agentEntry struct {
 	Focused       bool       `json:"focused"`
 	Title         string     `json:"terminal_title"`
 	TitleStripped string     `json:"terminal_title_stripped"`
+	Label         string     `json:"label"`
 }
 
 type sessionRef struct {
@@ -390,37 +392,37 @@ type sessionRef struct {
 	Value  string `json:"value"`
 }
 
-// List implements adapter.Adapter: one session per agent in a pane.
+// List includes each pane in the connected workspace inventory.
 func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 	p, err := a.rpc()
 	if err != nil {
 		return nil, err
 	}
-	var res struct {
-		Agents []agentEntry `json:"agents"`
-	}
-	if err := p.call(ctx, "agent.list", struct{}{}, &res); err != nil {
+	panes, err := listPanes(ctx, p)
+	if err != nil {
 		return nil, err
 	}
-	out := make([]core.Session, 0, len(res.Agents))
-	for _, e := range res.Agents {
+	out := make([]core.Session, 0, len(panes))
+	var workspaces, tabs map[string]inventoryLabel
+	if len(panes) > 0 {
+		workspaces, tabs, err = paneLabels(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+	}
+	files, sources := map[string]string{}, map[string]string{}
+	for _, e := range panes {
 		if e.PaneID == "" {
 			continue
 		}
-		title := e.Title
-		if strings.TrimSpace(title) == "" {
-			title = e.TitleStripped
-		}
 		s := core.Session{
-			ID:       e.PaneID,
-			Source:   a.cfg.SourceID,
-			Title:    title,
-			Status:   statusOf(e.AgentStatus),
-			Cwd:      e.Cwd,
-			Agent:    e.Agent,
-			Runtime:  "tui",
-			Writable: true,
-			Updated:  time.Now(),
+			ID: e.PaneID, Source: a.cfg.SourceID,
+			Title:  firstNonEmpty(e.Label, e.TitleStripped, e.Title),
+			Status: statusOf(e.AgentStatus), Cwd: firstNonEmpty(e.Foreground, e.Cwd),
+			Agent: e.Agent, Runtime: "tui", Writable: e.Agent != "",
+			Workspace: e.WorkspaceID, WorkspaceLabel: workspaces[e.WorkspaceID].Label, WorkspaceOrder: workspaces[e.WorkspaceID].Order,
+			Tab: e.TabID, TabLabel: tabs[e.TabID].Label, TabOrder: tabs[e.TabID].Order, TerminalID: e.TerminalID,
+			TerminalOnly: e.Agent == "" && e.AgentSession.Value == "",
 		}
 		// A pane with no title at all falls back to the directory it runs in,
 		// shortened: that is what tells two panes of the same agent apart.
@@ -428,13 +430,14 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			s.Title = lastPathPart(firstNonEmpty(e.Foreground, e.Cwd))
 		}
 		if e.AgentSession.Kind == "path" && e.AgentSession.Value != "" {
-			a.mu.Lock()
-			a.files[e.PaneID] = e.AgentSession.Value
-			a.sources[e.PaneID] = e.AgentSession.Source
-			a.mu.Unlock()
+			files[e.PaneID] = e.AgentSession.Value
+			sources[e.PaneID] = firstNonEmpty(e.AgentSession.Source, e.AgentSession.Agent, e.Agent)
 		}
 		out = append(out, s)
 	}
+	a.mu.Lock()
+	a.files, a.sources = files, sources
+	a.mu.Unlock()
 	return out, nil
 }
 
@@ -497,35 +500,9 @@ func (a *Adapter) Transcript(ctx context.Context, paneID string, limit int) ([]c
 	}}, nil
 }
 
-// readPane reads what a pane shows.
-// readPane reads what a pane shows.
-//
-// The parameters are `target` (the pane) and `source` (which buffer to read),
-// not `pane_id` and a line count: the live runtime refuses anything else with
-// "missing field `target`". `source` is one of visible / recent /
-// recent_unwrapped / detection, and the answer nests the text under `read`.
-//
-// `recent` is what a transcript wants: it is the scrollback, where a
-// conversation that scrolled past the visible screen still is.
 func (a *Adapter) readPane(ctx context.Context, paneID string) (string, bool, error) {
-	p, err := a.rpc()
-	if err != nil {
-		return "", false, err
-	}
-	var res struct {
-		Type string `json:"type"`
-		Read struct {
-			Text      string `json:"text"`
-			Source    string `json:"source"`
-			Truncated bool   `json:"truncated"`
-			PaneID    string `json:"pane_id"`
-		} `json:"read"`
-	}
-	params := map[string]any{"target": paneID, "source": "recent"}
-	if err := p.call(ctx, "agent.read", params, &res); err != nil {
-		return "", false, err
-	}
-	return res.Read.Text, res.Read.Truncated, nil
+	screen, err := a.ReadScreen(ctx, paneID)
+	return screen.Text, screen.Truncated, err
 }
 
 // Send implements adapter.Sender: type the text into the pane, then press

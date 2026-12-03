@@ -37,7 +37,7 @@ func TestIconSetIsComplete(t *testing.T) {
 		"chevron-left", "chevron-right", "chevron-down",
 		"arrow-left", "arrow-right", "arrow-up", "arrow-down",
 		"search", "refresh", "more", "filter",
-		"send", "stop", "copy", "nest", "queue", "sessions", "chat",
+		"send", "stop", "copy", "nest", "queue", "sessions", "chat", "terminal",
 		"alert", "check",
 	} {
 		if _, ok := set[name]; !ok {

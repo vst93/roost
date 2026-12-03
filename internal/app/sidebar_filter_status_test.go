@@ -17,7 +17,7 @@ func TestSidebarFilterStatusCountsAndCurrentExclusion(t *testing.T) {
 	k := core.SessionKey{Source: "A", ID: "pin"}
 	a.local.Update(k, func(s *store.SessionLocal) { s.Pinned = true; s.Draft = "KEEP" })
 	a.selected, a.hasSel = core.SessionKey{Source: "B", ID: "pin"}, true
-	if a.sidebarFiltersActive() || a.sidebarFilterStatus() != (sidebarFilterStatus{matched: 9, listed: 9}) {
+	if a.sidebarFiltersActive() || a.sidebarFilterStatus() != (sidebarFilterStatus{matched: 6, listed: 6}) {
 		t.Fatal("unfiltered status")
 	}
 	a.sidebarNav.query = "  \t "
@@ -25,7 +25,7 @@ func TestSidebarFilterStatusCountsAndCurrentExclusion(t *testing.T) {
 		t.Fatal("whitespace counted as filter")
 	}
 	a.sidebarNav.pinned = true
-	want := sidebarFilterStatus{matched: 1, listed: 9, currentExcluded: true}
+	want := sidebarFilterStatus{matched: 1, listed: 6, currentExcluded: true}
 	if !a.sidebarFiltersActive() || a.sidebarFilterStatus() != want {
 		t.Fatal("source-scoped current exclusion", a.sidebarFilterStatus())
 	}
@@ -47,7 +47,7 @@ func TestSidebarFilterStatusCountsAndCurrentExclusion(t *testing.T) {
 		t.Fatal("closed conversation called filtered")
 	}
 	a.sidebarNav.source = "B"
-	if got := a.sidebarFilterStatus(); got.matched != 0 || got.listed != 9 {
+	if got := a.sidebarFilterStatus(); got.matched != 0 || got.listed != 6 {
 		t.Fatal("combined zero count", got)
 	}
 	for _, nav := range []sidebarState{{source: "A"}, {group: "missing"}, {query: "x"}, {filter: filterNeeds}, {drafts: true}, {pinned: true}} {

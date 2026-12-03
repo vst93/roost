@@ -61,7 +61,7 @@ func (a *App) queueOf(k core.SessionKey) []string { return a.local.Get(k).Queue 
 
 func (a *App) queueReady(k core.SessionKey) bool {
 	s, ok := a.client.Session(k)
-	return ok && a.connected(k) && a.capsOf(k).Has(core.CapSend) &&
+	return ok && !s.TerminalOnly && a.connected(k) && a.capsOf(k).Has(core.CapSend) &&
 		(s.Status == core.StatusIdle || s.Status == core.StatusDone) && len(a.asksOf(k)) == 0
 }
 

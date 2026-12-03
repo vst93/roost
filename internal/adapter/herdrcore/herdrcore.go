@@ -341,14 +341,14 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			continue
 		}
 		s := core.Session{
-			ID:       t.Address,
-			Source:   a.cfg.SourceID,
-			Title:    t.title(),
-			Status:   statusOf(t),
-			Cwd:      t.Cwd,
-			Runtime:  "core",
-			Writable: true,
-			Updated:  time.UnixMilli(t.CreatedM),
+			ID:           t.Address,
+			Source:       a.cfg.SourceID,
+			Title:        t.title(),
+			Status:       statusOf(t),
+			Cwd:          t.Cwd,
+			Runtime:      "core",
+			TerminalOnly: true,
+			Updated:      time.UnixMilli(t.CreatedM),
 		}
 		if s.Title == "" {
 			s.Title = firstLine(strings.Join(t.Argv, " "), 60)

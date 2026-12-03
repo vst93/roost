@@ -86,9 +86,12 @@ type App struct {
 	swipe swipeState
 
 	// sidebarWidth and listSplit are the layout's remembered sizes.
-	sidebarWidth float32
-	sidebarNav   sidebarState
-	navigation   conversationTrail
+	sidebarWidth        float32
+	sidebarNav          sidebarState
+	inventory           inventoryKind
+	inventoryFilters    [inventoryCount]sidebarState
+	collapsedWorkspaces map[workspaceKey]bool
+	navigation          conversationTrail
 
 	// list keeps the transcript's place, by event id, and sidebarList the
 	// sidebar's. They belong to the app rather than the elements, whose local
@@ -145,10 +148,10 @@ type App struct {
 	// notified is the set of requests already announced, so a notification
 	// shows once rather than on every frame.
 	notified map[core.AskKey]bool
-	// term is the terminal open beside the transcript, and termOpen says
-	// whether it shows.
-	term     *termPane
-	termOpen bool
+	// term occupies the detail pane while open.
+	terminalInputs map[terminalIdentity]*terminalInputDraft
+	term           *termPane
+	termOpen       bool
 	// palette is the search panel over the window.
 	palette paletteState
 	// findWasOpen remembers that the find bar was on screen last frame, so the
@@ -313,7 +316,7 @@ func (a *App) selectFirst() bool {
 	if a.hasSel {
 		return true
 	}
-	sorted := view.Sidebar(sessions, a.localOf)
+	sorted := a.inventoryGroups(view.Sidebar(sessions, a.localOf))
 	for _, g := range sorted {
 		if len(g.Rows) > 0 {
 			a.open(g.Rows[0].Session.Key())
@@ -332,7 +335,7 @@ func (a *App) showSessionList() {
 		a.toastErr(S("composer.switchBlocked"))
 		return
 	}
-	if a.term != nil && a.term.original {
+	if a.term != nil {
 		a.closeTerminal()
 	}
 	a.saveReading()
@@ -353,6 +356,12 @@ func (a *App) open(k core.SessionKey) {
 	a.drafts = nil
 	a.groupManager = nil
 	if a.hasSel && a.selected == k {
+		if session, ok := a.session(); ok {
+			a.selectSessionInventory(session)
+			if session.TerminalOnly {
+				a.openTerminal()
+			}
+		}
 		return
 	}
 	// Never replace an unsaved in-memory draft with another session's draft.
@@ -360,7 +369,7 @@ func (a *App) open(k core.SessionKey) {
 		a.toastErr(S("composer.switchBlocked"))
 		return
 	}
-	if a.term != nil && a.term.original {
+	if a.term != nil {
 		a.closeTerminal()
 	}
 	a.saveReading()
@@ -370,6 +379,9 @@ func (a *App) open(k core.SessionKey) {
 	a.navigation.record(k)
 	a.selected = k
 	a.hasSel = true
+	if session, ok := a.session(); ok {
+		a.selectSessionInventory(session)
+	}
 	a.autoSelect = false
 	// Opening a session is reading it.
 	a.clearUnread(k)
@@ -387,7 +399,17 @@ func (a *App) open(k core.SessionKey) {
 	a.loading = true
 	a.loadErr = nil
 	a.restoreOnLoad = true
-	a.load(k)
+	if a.terminalOnly() {
+		if a.loadCancel != nil {
+			a.loadCancel()
+			a.loadCancel = nil
+		}
+		a.loadSeq++
+		a.loading, a.restoreOnLoad = false, false
+		a.openTerminal()
+	} else {
+		a.load(k)
+	}
 	a.refresh()
 }
 
@@ -445,7 +467,7 @@ func (a *App) load(k core.SessionKey) {
 }
 
 func (a *App) refreshTranscript() {
-	if !a.hasSel || a.loadCancel != nil {
+	if !a.hasSel || a.loadCancel != nil || a.terminalOnly() {
 		return
 	}
 	a.load(a.selected)
@@ -472,7 +494,12 @@ func (a *App) onNotice(n core.Notice) {
 func (a *App) applyNotice(n core.Notice) {
 	a.observeAnswerForms(n)
 	if a.autoSelect && !a.hasSel {
-		a.selectFirst()
+		if !a.selectFirst() {
+			if sessions := a.client.Sessions(); len(sessions) > 0 {
+				a.setInventory(a.sessionInventoryKind(sessions[0]))
+				a.selectFirst()
+			}
+		}
 	}
 	if a.hasSel && n.Source == a.selected.Source && n.Session == a.selected.ID && n.Event == nil && n.Status == core.StatusWorking {
 		a.clearPreview()
@@ -497,6 +524,11 @@ func (a *App) applyNotice(n core.Notice) {
 			a.loadErr = errors.New(n.Err)
 		}
 		if n.Session == "" && n.Err == "" {
+			if a.originalTerminalVisible() {
+				a.readTerminal()
+			} else if s, ok := a.session(); ok && s.TerminalOnly {
+				a.openTerminal()
+			}
 			a.refreshTranscript()
 		}
 		if n.Session == a.selected.ID && (n.Status == core.StatusDone || n.Status == core.StatusIdle) {
@@ -719,7 +751,7 @@ func (a *App) connected(k core.SessionKey) bool {
 // There is no separate failed-send retry path that can overwrite a draft.
 func (a *App) send() {
 	text := a.composer
-	if a.requestPanel != nil || strings.TrimSpace(text) == "" || !a.hasSel || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.groupManager != nil || a.localRecovery || a.drafts != nil || a.queues != nil ||
+	if a.termOpen || a.terminalOnly() || a.requestPanel != nil || strings.TrimSpace(text) == "" || !a.hasSel || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.groupManager != nil || a.localRecovery || a.drafts != nil || a.queues != nil ||
 		a.palette.open || a.newChat.open || a.confirm.open || a.screen != ScreenChat {
 		return
 	}

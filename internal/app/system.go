@@ -125,6 +125,21 @@ func (a *App) shortcuts(c *ui.Context) {
 		return
 	}
 	if !a.navigationBlocked() {
+		if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyH) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyH) {
+			if wide(c) || !a.hasSel {
+				a.cycleInventory()
+				return
+			}
+			a.showSessionList()
+			if !a.hasSel {
+				a.cycleInventory()
+			}
+			return
+		}
+		if (c.Shortcut(ui.Cmd|ui.Shift, ui.KeyT) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyT)) && a.hasOriginalTerminal() && !a.terminalOnly() {
+			a.openTerminal()
+			return
+		}
 		if (runtime.GOOS != "darwin" && c.Shortcut(ui.Alt, ui.KeyLeft)) || c.Shortcut(ui.Cmd, ui.KeyBracketLeft) {
 			a.navigateConversation(-1)
 			return
@@ -199,7 +214,9 @@ func (a *App) shortcuts(c *ui.Context) {
 		case a.screen == ScreenSettings:
 			a.backSettings(compactSettings(c))
 			a.refresh()
-		case a.termOpen && a.term != nil && a.term.original:
+		case a.originalTerminalVisible() && a.terminalOnly() && !wide(c):
+			a.showSessionList()
+		case a.termOpen && !a.terminalOnly():
 			a.closeTerminal()
 		case a.searching:
 			a.closeFind()

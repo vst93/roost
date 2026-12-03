@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"runtime"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
@@ -17,10 +19,7 @@ import (
 	"github.com/vst93/roost/internal/core"
 )
 
-// Original panes are read-only snapshots through their runtime. A local
-// auxiliary shell is a separate, explicitly labelled context-menu action.
-
-// termPane is the terminal open beside the transcript, nil when closed.
+// termPane holds a view of an existing herdr pane or a local auxiliary shell.
 type termPane struct {
 	term     *auxiliaryTerminal
 	original bool
@@ -32,26 +31,67 @@ type termPane struct {
 	copyErr  error
 	cancel   context.CancelFunc
 	seq      uint64
-	// key binds an original screen to the selected source and pane ID.
-	key core.SessionKey
-	cwd string
+	key      core.SessionKey
+	pane     core.Session
+	input    *terminalInputDraft
+	scroll   ui.ScrollState
+	cwd      string
 	// err is why it could not start, shown in the pane rather than as a crash.
 	err error
 }
 
-// openTerminal opens only the selected runtime's existing pane. Unsupported
-// sources get an explanation, never an automatically created substitute shell.
+type terminalInputDraft struct {
+	text    string
+	sending bool
+	err     error
+}
+
+type terminalIdentity struct {
+	key                      core.SessionKey
+	workspace, tab, terminal string
+}
+
+func identityOf(s core.Session) terminalIdentity {
+	return terminalIdentity{s.Key(), s.Workspace, s.Tab, s.TerminalID}
+}
+
+func (a *App) terminalOnly() bool {
+	s, ok := a.session()
+	if ok {
+		return s.TerminalOnly
+	}
+	return a.originalTerminalVisible() && a.term.pane.TerminalOnly
+}
+
+func (a *App) originalTerminalVisible() bool {
+	return a.termOpen && a.term != nil && a.term.original
+}
+
+func (a *App) hasOriginalTerminal() bool {
+	return a.hasSel && a.capsOf(a.selected).Has(core.CapTerminal)
+}
+
+// openTerminal toggles between Chat and the selected pane's Terminal view.
 func (a *App) openTerminal() {
 	s, ok := a.session()
 	if !ok {
 		return
 	}
-	if a.term != nil && a.term.original && a.term.key == s.Key() {
-		a.closeTerminal()
+	if a.originalTerminalVisible() && identityOf(a.term.pane) == identityOf(s) {
+		if !a.terminalOnly() {
+			a.closeTerminal()
+		}
 		return
 	}
 	a.closeTerminal()
-	a.term = &termPane{original: true, key: s.Key(), source: a.sourceOf(s.Source)}
+	a.closeFind()
+	a.turnGlide, a.transcriptScroll = turnGlide{}, ui.ScrollState{}
+	a.term = &termPane{original: true, key: s.Key(), pane: s, source: a.sourceOf(s.Source)}
+	a.term.input = a.terminalInputs[identityOf(s)]
+	delete(a.terminalInputs, identityOf(s))
+	if a.term.input == nil {
+		a.term.input = &terminalInputDraft{}
+	}
 	a.termOpen = true
 	a.readTerminal()
 }
@@ -64,7 +104,11 @@ func (a *App) readTerminal() {
 	t.seq++
 	seq, cl := t.seq, a.client
 	t.err = nil
-	t.copied, t.copyErr = false, nil
+	if s, ok := a.session(); !ok || identityOf(s) != identityOf(t.pane) {
+		t.err = errors.New(S("terminal.targetChanged"))
+		a.refresh()
+		return
+	}
 	if !a.connected(t.key) {
 		t.err = errors.New(S("composer.offlineHint"))
 		a.refresh()
@@ -88,12 +132,20 @@ func (a *App) readTerminal() {
 				return
 			}
 			t.loading, t.cancel = false, nil
-			if err == nil && !t.readAt.IsZero() && t.screen.Workspace != screen.Workspace {
+			if err == nil && (t.pane.Workspace != "" && t.pane.Workspace != screen.Workspace ||
+				t.pane.Tab != "" && t.pane.Tab != screen.Tab ||
+				!t.readAt.IsZero() && t.screen.Workspace != screen.Workspace) {
 				err = errors.New(S("terminal.targetChanged"))
 			}
 			if err != nil {
 				t.err = err
 				return
+			}
+			if t.scroll.Y >= t.scroll.MaxY-1 {
+				t.scroll.Y = math.MaxFloat32
+			}
+			if t.screen != screen {
+				t.copied, t.copyErr = false, nil
 			}
 			t.screen, t.readAt = screen, time.Now()
 		})
@@ -102,6 +154,12 @@ func (a *App) readTerminal() {
 
 // closeTerminal cancels reads and closes only a roost-owned auxiliary shell.
 func (a *App) closeTerminal() {
+	if a.term != nil && a.term.input != nil && a.term.input.text != "" {
+		if a.terminalInputs == nil {
+			a.terminalInputs = map[terminalIdentity]*terminalInputDraft{}
+		}
+		a.terminalInputs[identityOf(a.term.pane)] = a.term.input
+	}
 	if a.term != nil && a.term.cancel != nil {
 		a.term.cancel()
 		a.term.seq++
@@ -112,28 +170,6 @@ func (a *App) closeTerminal() {
 	a.term = nil
 	a.termOpen = false
 	a.refresh()
-}
-
-// terminalOverlay keeps the transcript and composer in place while a tool
-// surface is open. The tool is a separate visual layer with its own glass
-// material, scroll area, and outside-click dismissal.
-func (a *App) terminalOverlay(c *ui.Context) {
-	if a.term == nil {
-		return
-	}
-	w, h := c.Size()
-	ui.Overlay(c, func() {
-		back := a.overlayBack(c)
-		back.Children(func() {
-			a.overlaySurface(c, ui.Column(c).Width(min(float32(760), w-32)).Height(min(float32(720), h-32)).Padding(Space8).Radius(RadiusPanel)).
-				Role(ui.RoleDialog).Label(S("terminal.title")).Children(func() {
-				a.terminalView(c)
-			})
-		})
-		if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
-			a.closeTerminal()
-		}
-	})
 }
 
 // terminalView draws the pane, or the reason it could not start.
@@ -174,18 +210,27 @@ func (a *App) terminalView(c *ui.Context) {
 	})
 }
 
-// A snapshot is labelled with its time and target, even when cached after a
-// failure. This view has no key handler, PTY or automatic focus of herdr.
+// The selected pane supplies screen excerpts. Input is a separate, explicit action.
 func (a *App) originalTerminalView(c *ui.Context) {
 	t := a.term
 	online := a.connected(t.key)
-	_, exists := a.client.Session(t.key)
+	s, exists := a.client.Session(t.key)
+	current := exists && identityOf(s) == identityOf(t.pane)
 	hasSnapshot := !t.readAt.IsZero()
 	ui.Column(c).Grow(1).FillWidth().Padding(Space12).Gap(Space8).Children(func() {
-		// The title never competes with buttons for a few remaining pixels.
-		// Actions stay outside the scroll area, even with long error details.
-		ui.Text(c, S("terminal.original")).FontSize(12).Bold().TextColor(a.pal.Text)
-		ui.Row(c).Gap(Space8).Wrap().Children(func() {
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Wrap().Children(func() {
+			label := t.pane.WorkspaceLabel
+			if t.pane.TabLabel != "" {
+				if label != "" {
+					label += " / "
+				}
+				label += t.pane.TabLabel
+			}
+			if label == "" {
+				label = t.source.Name
+			}
+			ui.Text(c, label).Grow(1).MinWidth(0).FontSize(12).TextColor(a.pal.Text2).MaxLines(1).
+				Tooltip(label)
 			copyLabel := S("terminal.copy")
 			if t.copied {
 				copyLabel = S("toast.copied")
@@ -198,28 +243,17 @@ func (a *App) originalTerminalView(c *ui.Context) {
 			if t.err != nil {
 				refreshLabel = S("action.retry")
 			}
-			if a.button(c, refreshLabel).FontSize(11).Disabled(t.loading || !online || !exists).Clicked() {
+			if a.button(c, refreshLabel).FontSize(11).Disabled(t.loading || !online || !current).Clicked() {
 				a.readTerminal()
 			}
-			if a.button(c, S("terminal.back")).FontSize(11).Clicked() {
-				a.closeTerminal()
-			}
 		})
-		ui.Scroll(c.Key("original-terminal-body")).Grow(1).Children(func() {
+		ui.Scroll(c.Key(identityOf(t.pane))).Grow(1).TrackScroll(&t.scroll).Children(func() {
 			ui.Column(c).FillWidth().Gap(Space8).Children(func() {
-				ui.Text(c, fmt.Sprintf(S("terminal.source"), t.source.Name+" · "+string(t.key.Source))).FontSize(11).TextColor(a.pal.Text2).Selectable()
-				ui.Text(c, fmt.Sprintf(S("terminal.target"), t.key.ID)).FontSize(11).TextColor(a.pal.Text2).Selectable()
-				if t.screen.Workspace != "" {
-					ui.Text(c, fmt.Sprintf(S("terminal.workspace"), t.screen.Workspace)).FontSize(11).TextColor(a.pal.Text2).Selectable()
-				} else if hasSnapshot {
-					ui.Text(c, S("terminal.noWorkspace")).FontSize(11).TextColor(a.pal.Text3)
-				}
-				ui.Text(c, S("terminal.snapshotHint")).FontSize(11).TextColor(a.pal.Text3)
 				if !online {
 					ui.Text(c, S("composer.offlineHint")).FontSize(11).TextColor(a.pal.Blocked)
 				}
-				if !exists {
-					ui.Text(c, S("terminal.gone")).FontSize(11).TextColor(a.pal.Blocked)
+				if !current {
+					ui.Text(c, S("terminal.targetChanged")).FontSize(11).TextColor(a.pal.Blocked)
 				}
 				if t.loading {
 					label := S("terminal.loading")
@@ -243,19 +277,78 @@ func (a *App) originalTerminalView(c *ui.Context) {
 					ui.Text(c, S("terminal.copyFailed")+" "+t.copyErr.Error()).FontSize(11).TextColor(a.pal.Blocked).Selectable()
 				}
 				if hasSnapshot {
-					ui.Text(c, fmt.Sprintf(S("terminal.readAt"), t.readAt.Format("2006-01-02 15:04:05 -07:00"))).FontSize(11).TextColor(a.pal.Text2)
 					if t.screen.Truncated {
 						ui.Text(c, S("terminal.truncated")).FontSize(11).TextColor(a.pal.Working)
 					}
 					if t.screen.Text == "" {
 						ui.Text(c, S("terminal.empty")).FontSize(12).TextColor(a.pal.Text2)
 					} else {
-						ui.Text(c, t.screen.Text).Font("monospace").FontSize(12).TextColor(a.pal.Text).Selectable()
+						ui.Text(c, t.screen.Text).Font(MonoCode).FontSize(12).FixedLineHeight(18).TextColor(a.pal.Text).Selectable()
 					}
 				}
 			})
 		})
+		if a.term == t {
+			a.terminalInputView(c, t, online && current && hasSnapshot && t.err == nil)
+		}
 	})
+}
+
+func (a *App) terminalInputView(c *ui.Context, t *termPane, ready bool) {
+	conn, ok := a.client.Conn(t.key.Source)
+	if !ok || !conn.Caps.Has(core.CapTerminal|core.CapKeys) {
+		return
+	}
+	if _, ok := conn.Adapter.(adapter.TerminalInput); !ok {
+		return
+	}
+	draft := t.input
+	if draft.err != nil {
+		ui.Text(c, draft.err.Error()).FontSize(12).TextColor(a.pal.Blocked).Selectable()
+	}
+	ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+		a.textInput(c.Key(identityOf(t.pane)), &draft.text).Grow(1).MinWidth(0).MinHeight(a.actionSize()).
+			Label(S("terminal.input")).Placeholder(S("terminal.input")).Disabled(draft.sending)
+		if a.primaryButton(c, S("terminal.submit")).Disabled(!ready || draft.sending || strings.TrimSpace(draft.text) == "").Clicked() {
+			a.submitTerminalInput(t)
+		}
+	})
+}
+
+func (a *App) submitTerminalInput(t *termPane) {
+	draft := t.input
+	if a.term != t || !a.originalTerminalVisible() || draft.sending || t.readAt.IsZero() || t.err != nil || strings.TrimSpace(draft.text) == "" || a.navigationBlocked() {
+		return
+	}
+	if strings.ContainsFunc(draft.text, unicode.IsControl) {
+		draft.err = errors.New(S("terminal.singleLine"))
+		a.refresh()
+		return
+	}
+	text, cl := draft.text, a.client
+	draft.sending, draft.err = true, nil
+	a.refresh()
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 20*time.Second)
+		defer cancel()
+		err := cl.SendTerminalInput(ctx, t.pane, text)
+		a.update(func() {
+			if a.client != cl {
+				return
+			}
+			draft.sending = false
+			if err != nil {
+				draft.err = fmt.Errorf("%s %w", S("terminal.inputFailed"), err)
+				return
+			}
+			draft.text = ""
+			if a.originalTerminalVisible() && a.term.input == draft {
+				a.readTerminal()
+			} else if key := identityOf(t.pane); a.terminalInputs[key] == draft {
+				delete(a.terminalInputs, key)
+			}
+		})
+	}()
 }
 
 // Copy the entire returned text, not just visible lines, with the successful

@@ -24,6 +24,12 @@
 `offline-source-narrow` 为 640×820，其余 28 张为 1240×820。以下旧轮次的数字与结论
 仅为历史记录，不代表本轮全量测试已通过。
 
+## Hermes / herdr 工作区视图
+
+- herdr 0.9.5 实机只读检查覆盖 `workspace.list`、`tab.list`、`pane.list` 和 `pane.read`。同一窗格的 workspace、tab 和 pane 标识对应正确。
+- 隔离的 Socket 夹具验证普通 shell 列表、读取、单行发送，并验证终端标识变化后拒绝向旧目标发送。界面测试覆盖普通 shell 直达 Terminal、agent 切换时保留阅读位置和草稿撤销，以及手机返回侧栏。
+- `TestHerdrWorkspaceShots` 补充深色桌面与浅色中文手机终端截图。实机连接当时只列出了 agent pane，本轮普通 shell 的读写使用夹具验证。
+
 ## 怎么复跑
 
 ```sh

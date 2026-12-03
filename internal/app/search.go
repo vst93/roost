@@ -457,12 +457,11 @@ func (a *App) chooseHit(i int) {
 	query := strings.TrimSpace(a.palette.query)
 	a.closePalette()
 	a.screen = ScreenChat
-	if a.term != nil && a.term.original {
+	if a.term != nil {
 		a.closeTerminal()
 	}
-	a.termOpen = false // show chat, without terminating an auxiliary shell
 	a.open(h.session)
-	if !a.hasSel || a.selected != h.session {
+	if !a.hasSel || a.selected != h.session || a.terminalOnly() {
 		return
 	}
 	a.beginResultFind(h.session, query, h.event)

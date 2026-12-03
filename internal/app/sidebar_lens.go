@@ -80,8 +80,12 @@ func (a *App) sessionInventory(c *ui.Context, items []sidebarItem) {
 			}
 		}
 	}).Children(func() {
-		if len(a.client.Sessions()) > 0 {
+		if a.sidebarFilterStatus().listed > 0 {
 			a.filterNoMatchNotice(c)
+		} else if a.inventory == inventoryHerdr {
+			a.workspaceEmpty(c)
+		} else if len(a.client.Sessions()) > 0 {
+			ui.Text(c, S("sidebar.noSessionsInInventory")).FontSize(12).TextColor(a.pal.Text2).Padding(Space16)
 		} else {
 			a.sidebarEmpty(c)
 		}

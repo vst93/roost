@@ -14,7 +14,7 @@ type sidebarFilterStatus struct {
 
 func (a *App) sidebarFiltersActive() bool {
 	n := a.sidebarNav
-	return n.source != "" || n.group != "" || strings.TrimSpace(n.query) != "" ||
+	return (a.inventory != inventoryHerdr && n.source != "") || n.group != "" || strings.TrimSpace(n.query) != "" ||
 		n.filter != filterAll || n.drafts || n.pinned
 }
 
@@ -22,7 +22,7 @@ func (a *App) sidebarFiltersActive() bool {
 // rows or the server's inventory. Collapsed buckets still contribute matches.
 func (a *App) sidebarFilterStatus() sidebarFilterStatus {
 	var status sidebarFilterStatus
-	groups := a.groups()
+	groups := a.inventoryGroups(a.groups())
 	currentListed, currentMatches := false, false
 	for _, group := range groups {
 		status.listed += len(group.Rows)
