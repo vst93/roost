@@ -76,7 +76,7 @@ func (a *App) resolveWorkspaceSource() {
 	if a.inventory != inventoryHerdr {
 		return
 	}
-	conns := a.inventoryConnections()
+	conns := a.locationConnections()
 	for _, conn := range conns {
 		if conn.Source.ID == a.sidebarNav.source {
 			return
@@ -102,7 +102,7 @@ func (a *App) segment(c *ui.Context, label string, active bool) ui.Element {
 	} else if b.Hovered() || b.Pressed() {
 		b.Background(a.pal.Hover)
 	}
-	return b.Children(func() { ui.Text(c, label).FontSize(FontBodySm).Bold().TextColor(ink).MaxLines(1) })
+	return b.AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Text(c, label).FontSize(FontBodySm).Bold().TextColor(ink).MaxLines(1) })
 }
 
 func (a *App) paneSelector(c *ui.Context) {
@@ -118,7 +118,8 @@ func (a *App) paneSelector(c *ui.Context) {
 }
 
 func (a *App) inventorySelector(c *ui.Context) {
-	ui.Row(c).Grow(1).MinWidth(0).Gap(Space4).Children(func() {
+	ui.Row(c).Grow(1).MinWidth(0).Gap(Space4).Padding(Space4).Radius(RadiusPill).
+		Material(a.pal.chrome()).Children(func() {
 		labels := []string{"Hermes", "herdr", S("sidebar.history")}
 		for _, kind := range a.inventoryChoices() {
 			if a.segment(c.Key(kind), labels[kind], kind == a.inventory).Grow(1).Basis(0).Clicked() {
@@ -144,48 +145,87 @@ func (a *App) inventoryGroups(groups []view.Group) []view.Group {
 	return groups
 }
 
+func locationMatches(location int, section settingsSection) bool {
+	return location == locationAll || (location == locationRemote) == (section == settingsRemote)
+}
+
+func (a *App) locationConnections() []*client.Conn {
+	settings := a.settings.Get()
+	return slices.DeleteFunc(a.inventoryConnections(), func(c *client.Conn) bool {
+		return !locationMatches(a.sidebarNav.location, sourceSection(settings, c.Source))
+	})
+}
+
 type workspaceKey struct {
 	source core.SourceID
 	id     string
+	mode   int
 }
 
-func (a *App) workspaceItems(groups []view.Group) []sidebarItem {
-	byWorkspace := map[workspaceKey][]view.Row{}
-	for _, group := range groups {
-		for _, row := range group.Rows {
-			s := row.Session
-			key := workspaceKey{s.Source, s.Workspace}
-			byWorkspace[key] = append(byWorkspace[key], row)
-		}
+func runtimePaneLess(x, y core.Session) bool {
+	return cmp.Or(cmp.Compare(x.WorkspaceOrder, y.WorkspaceOrder), cmp.Compare(x.TabOrder, y.TabOrder),
+		cmp.Compare(x.PaneOrder, y.PaneOrder), cmp.Compare(x.ID, y.ID)) < 0
+}
+
+func inventoryRows(rows []view.Row) []sidebarItem {
+	out := make([]sidebarItem, len(rows))
+	for i, row := range rows {
+		out[i].row = row
 	}
-	keys := make([]workspaceKey, 0, len(byWorkspace))
-	for key := range byWorkspace {
-		keys = append(keys, key)
+	return out
+}
+
+func (a *App) paneSections(s core.Session) [3]workspaceKey {
+	kind := "sidebar.sessionsTitle"
+	if s.TerminalOnly {
+		kind = "tab.terminal"
 	}
-	slices.SortFunc(keys, func(x, y workspaceKey) int {
-		if order := cmp.Compare(x.source, y.source); order != 0 {
-			return order
+	status := core.BucketOf(s.Status).Title()
+	if s.Status == core.StatusUnknown {
+		status = "sidebar.unknown"
+	} else if core.BucketOf(s.Status) == core.BucketDone {
+		status = "sidebar.quiet"
+	}
+	return [3]workspaceKey{
+		{s.Source, s.Workspace, groupWorkspace},
+		{s.Source, kind, groupPaneType},
+		{s.Source, status, groupStatus},
+	}
+}
+
+func (a *App) workspaceItems(rows []view.Row) []sidebarItem {
+	mode := a.sidebarNav.grouping
+	if mode == groupNone {
+		return inventoryRows(rows)
+	}
+	var keys []workspaceKey
+	groups := map[workspaceKey][]view.Row{}
+	for _, row := range rows {
+		key := a.paneSections(row.Session)[mode-1]
+		if groups[key] == nil {
+			keys = append(keys, key)
 		}
-		return cmp.Or(cmp.Compare(byWorkspace[x][0].Session.WorkspaceOrder, byWorkspace[y][0].Session.WorkspaceOrder), cmp.Compare(x.id, y.id))
-	})
+		groups[key] = append(groups[key], row)
+	}
+	if mode == groupWorkspace {
+		slices.SortStableFunc(keys, func(x, y workspaceKey) int {
+			return cmp.Compare(groups[x][0].Session.WorkspaceOrder, groups[y][0].Session.WorkspaceOrder)
+		})
+	}
 	var out []sidebarItem
 	for _, key := range keys {
-		rows := byWorkspace[key]
-		label := rows[0].Session.WorkspaceLabel
-		if label == "" {
-			label = key.id
-		}
-		if label == "" {
-			label = a.sourceName(key.source)
-		}
-		slices.SortStableFunc(rows, func(x, y view.Row) int {
-			return cmp.Or(cmp.Compare(x.Session.TabOrder, y.Session.TabOrder), cmp.Compare(x.Session.Tab, y.Session.Tab))
-		})
-		out = append(out, sidebarItem{header: true, workspace: key, group: view.Group{Title: label, Rows: rows}})
-		if !a.collapsedWorkspaces[key] {
-			for _, row := range rows {
-				out = append(out, sidebarItem{row: row})
+		var label string
+		if mode == groupWorkspace {
+			label = groups[key][0].Session.WorkspaceLabel
+			if label == "" {
+				label = a.sourceName(key.source)
 			}
+		} else {
+			label = S(key.id)
+		}
+		out = append(out, sidebarItem{header: true, workspace: key, group: view.Group{Title: label, Rows: groups[key]}})
+		if !a.collapsedWorkspaces[key] {
+			out = append(out, inventoryRows(groups[key])...)
 		}
 	}
 	return out

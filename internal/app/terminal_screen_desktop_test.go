@@ -36,6 +36,30 @@ func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
+	for _, pal := range []Palette{Dark(), Light()} {
+		a.pal, a.theme = pal, pal.Theme(!pal.isLight())
+		tt.Frame()
+		if snap := string(a.term.native.view.Snapshot()); strings.Contains(snap, "\x1b[?25l") || !a.term.native.cursor || len(f.sent) != 0 {
+			t.Fatal("focused terminal should show a cursor before any input in either theme")
+		}
+	}
+	grid, foundGrid := tt.Access(S("terminal.grid"))
+	list, foundList := tt.AccessByRole(ui.RoleList, S("tab.sessions"))
+	refresh, foundRefresh := tt.Access(S("header.refresh"))
+	if !foundGrid || !foundList || !foundRefresh || refresh.Bounds.Y+refresh.Bounds.H >= grid.Bounds.Y || abs32(grid.Bounds.Y+grid.Bounds.H-list.Bounds.Y-list.Bounds.H) > 1 {
+		t.Fatalf("want toolbar above terminal and aligned pane bottoms: grid=%+v list=%+v refresh=%+v", grid.Bounds, list.Bounds, refresh.Bounds)
+	}
+	oldCols, _ := a.term.native.view.Size()
+	tt.SetSize(960, 820)
+	tt.Frame()
+	tt.Frame()
+	if cols, _ := a.term.native.view.Size(); cols >= oldCols || cols != a.term.native.cols {
+		t.Fatalf("grid did not reflow on resize: %d columns, was %d", cols, oldCols)
+	}
+	if err := tt.Click(S("terminal.focus")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	tt.SetClipboard("first\nsecond")
 	tt.Command("paste")
 	tt.Frame()
@@ -60,10 +84,34 @@ func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 	if a.term == nil || !a.termOpen {
 		t.Fatal("Escape dismissed the terminal while its keyboard had focus")
 	}
+	// A regular shell echo updates in place and keeps the previous rows.
+	a.term.screen.Text += "echo test"
+	a.term.screen.ANSI = "\x1b[36m" + a.term.screen.Text + "\x1b[0m"
+	tt.Frame()
+	if text := a.term.native.view.Text(); strings.Count(text, "On branch main") != 1 || strings.Count(text, "$ echo test") != 1 {
+		t.Fatalf("last-row update did not preserve the previous rows: %q", text)
+	}
 	// Refresh replaces the snapshot rather than appending a second copy.
 	a.term.screen.Text, a.term.screen.ANSI = "$ done", "\x1b[32m$ done\x1b[0m"
 	tt.Frame()
 	if text := a.term.native.view.Text(); !strings.Contains(text, "$ done") || strings.Contains(text, "On branch main") {
 		t.Fatalf("snapshot update accumulated old rows: %q", text)
 	}
+	a.open(core.SessionKey{Source: "herdr", ID: "w1:p2"})
+	waitLoad(t, a)
+	tt.Frame()
+	before, ok := tt.Find(S("tab.terminal"))
+	if !ok {
+		t.Fatal("agent Chat has no Terminal switch")
+	}
+	if err := tt.Click(S("tab.terminal")); err != nil {
+		t.Fatal(err)
+	}
+	waitTerminal(t, a)
+	tt.Frame()
+	after, ok := tt.Find(S("tab.terminal"))
+	if !ok || after != before {
+		t.Fatalf("pane switch moved: %+v to %+v", before, after)
+	}
+
 }

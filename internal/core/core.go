@@ -186,6 +186,7 @@ type Session struct {
 	Tab            string `json:"tab,omitempty"`
 	TabLabel       string `json:"tabLabel,omitempty"`
 	TabOrder       int    `json:"tabOrder,omitempty"`
+	PaneOrder      int    `json:"paneOrder,omitempty"`
 	TerminalID     string `json:"terminalId,omitempty"`
 	// TerminalOnly marks a runtime pane without a structured conversation.
 	TerminalOnly bool `json:"terminalOnly,omitempty"`

@@ -319,10 +319,9 @@ func (a *App) selectFirst() bool {
 	if a.hasSel {
 		return true
 	}
-	sorted := a.inventoryGroups(view.Sidebar(sessions, a.localOf))
-	for _, g := range sorted {
-		if len(g.Rows) > 0 {
-			a.open(g.Rows[0].Session.Key())
+	for _, item := range a.sidebarItems() {
+		if !item.header {
+			a.open(item.row.Session.Key())
 			return true
 		}
 	}

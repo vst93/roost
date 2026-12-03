@@ -24,6 +24,9 @@ type sidebarState struct {
 	group           string
 	panel           bool
 	sort            int
+	location        int
+	paneType        int
+	grouping        int
 	refocusFilters  bool
 	expandedFilters bool
 	collapsed       map[core.Bucket]bool
@@ -36,37 +39,81 @@ const (
 	filterUnread
 )
 
-// The sidebar order is the safe one by default. "Recent activity" keeps the
-// same three buckets and only re-orders rows inside them.
 const (
-	sortPriority = iota
-	sortRecent
+	sortDefault = iota
+	sortOldest
+	sortName
 )
 
-func (a *App) sortedGroups(groups []view.Group) []view.Group {
-	if a.sidebarNav.sort != sortRecent {
-		return groups
-	}
-	for i := range groups {
-		rows := groups[i].Rows
-		sort.SliceStable(rows, func(x, y int) bool {
-			return rows[x].Session.Updated.After(rows[y].Session.Updated)
-		})
-	}
-	return groups
-}
+const (
+	locationAll = iota
+	locationLocal
+	locationRemote
+)
+
+const (
+	paneAll = iota
+	paneChat
+	paneShell
+)
+
+const (
+	groupNone = iota
+	groupWorkspace
+	groupPaneType
+	groupStatus
+)
 
 func (a *App) filteredGroups() []view.Group {
-	return a.filterSidebarGroups(a.sortedGroups(a.inventoryGroups(a.groups())))
+	return a.filterSidebarGroups(a.inventoryGroups(a.groups()))
+}
+
+func (a *App) orderedRows(groups []view.Group) []view.Row {
+	var rows []view.Row
+	for _, group := range groups {
+		rows = append(rows, group.Rows...)
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		x, y := rows[i], rows[j]
+		if a.sidebarNav.sort == sortName {
+			if left, right := strings.ToLower(x.Title), strings.ToLower(y.Title); left != right {
+				return left < right
+			}
+		}
+		if a.inventory == inventoryHerdr {
+			if a.sidebarNav.sort == sortOldest {
+				return runtimePaneLess(y.Session, x.Session)
+			}
+			return runtimePaneLess(x.Session, y.Session)
+		}
+		if !x.Session.Updated.Equal(y.Session.Updated) {
+			if a.sidebarNav.sort == sortOldest {
+				return x.Session.Updated.Before(y.Session.Updated)
+			}
+			return x.Session.Updated.After(y.Session.Updated)
+		}
+		if x.Session.Source != y.Session.Source {
+			return x.Session.Source < y.Session.Source
+		}
+		return x.Session.ID < y.Session.ID
+	})
+	return rows
 }
 
 func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
 	localGroups := a.localGroups().All()
+	settings := a.settings.Get()
 	query := strings.ToLower(strings.TrimSpace(a.sidebarNav.query))
 	for i := range groups {
 		kept := groups[i].Rows[:0]
 		for _, row := range groups[i].Rows {
 			s := row.Session
+			if !locationMatches(a.sidebarNav.location, sourceSection(settings, a.sourceOf(s.Source))) {
+				continue
+			}
+			if a.inventory == inventoryHerdr && (a.sidebarNav.paneType == paneChat && s.TerminalOnly || a.sidebarNav.paneType == paneShell && !s.TerminalOnly) {
+				continue
+			}
 			if !groupMatches(localGroups, a.sidebarNav.group, s.Key()) {
 				continue
 			}
@@ -113,6 +160,7 @@ func (a *App) resetSidebarFilters() {
 	a.sidebarNav.drafts = false
 	a.sidebarNav.pinned = false
 	a.sidebarNav.group = ""
+	a.sidebarNav.location, a.sidebarNav.paneType = locationAll, paneAll
 	a.sidebarList.ScrollTo(0, ui.Start)
 }
 
@@ -151,7 +199,9 @@ func (a *App) nextNeeds() {
 	a.resetSidebarFilters()
 	if a.inventory == inventoryHerdr {
 		if pane, ok := a.session(); ok {
-			delete(a.collapsedWorkspaces, workspaceKey{next.Source, pane.Workspace})
+			for _, key := range a.paneSections(pane) {
+				delete(a.collapsedWorkspaces, key)
+			}
 		}
 	} else {
 		delete(a.sidebarNav.collapsed, core.BucketNeedsYou)
@@ -167,7 +217,7 @@ func (a *App) nextNeeds() {
 
 func (a *App) sidebarControls(c *ui.Context) {
 	a.resolveWorkspaceSource()
-	conns := a.inventoryConnections()
+	conns := a.locationConnections()
 	if a.sidebarNav.source != "" {
 		if _, ok := a.client.Conn(a.sidebarNav.source); !ok {
 			a.sidebarNav.source = ""
@@ -189,7 +239,7 @@ func (a *App) sidebarControls(c *ui.Context) {
 		a.sourceScope(c, conns)
 		trigger := bareIconSquare(c, "filter", S("sidebar.filtersLabel"), a.actionSize()).
 			Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel)
-		if a.sidebarFiltersActive() || a.sidebarNav.panel || a.sidebarNav.sort != sortPriority {
+		if a.sidebarFiltersActive() || a.sidebarNav.panel || a.sidebarNav.sort != sortDefault || a.sidebarNav.grouping != groupNone {
 			trigger.Background(a.pal.Selected).TextColor(a.pal.AccentText)
 		}
 		if a.sidebarNav.refocusFilters {
@@ -288,34 +338,40 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 				if in.Changed() {
 					a.sidebarList.ScrollTo(0, ui.Start)
 				}
-				ui.Column(c).Gap(Space4).Role(ui.RoleRadioGroup).Label(S("sidebar.filterStatus")).Children(func() {
-					a.label(c, S("sidebar.filterStatus"), a.pal.Text3)
-					ui.Row(c).Gap(Space4).Children(func() {
-						a.sidebarFilterChoice(c, &n.filter, filterAll, S("sidebar.all"))
-						a.sidebarFilterChoice(c, &n.filter, filterNeeds, S("bucket.needsYou"))
+				if a.inventory == inventoryHerdr {
+					a.sidebarChoices(c, "sidebar.paneType", &n.paneType, [][]string{{"sidebar.all", "sidebar.sessionsTitle", "tab.terminal"}})
+					a.sidebarChoices(c, "sidebar.groupBy", &n.grouping, [][]string{{"sidebar.groupNone", "sidebar.groupWorkspace"}, {"sidebar.paneType", "sidebar.filterStatus"}})
+				} else {
+					ui.Column(c).Gap(Space4).Role(ui.RoleRadioGroup).Label(S("sidebar.filterStatus")).Children(func() {
+						a.label(c, S("sidebar.filterStatus"), a.pal.Text3)
+						ui.Row(c).Gap(Space4).Children(func() {
+							a.sidebarFilterChoice(c, &n.filter, filterAll, S("sidebar.all"))
+							a.sidebarFilterChoice(c, &n.filter, filterNeeds, S("bucket.needsYou"))
+						})
+						ui.Row(c).Gap(Space4).Children(func() {
+							a.sidebarFilterChoice(c, &n.filter, filterWorking, S("bucket.working"))
+							a.sidebarFilterChoice(c, &n.filter, filterUnread, S("sidebar.unread"))
+						})
 					})
-					ui.Row(c).Gap(Space4).Children(func() {
-						a.sidebarFilterChoice(c, &n.filter, filterWorking, S("bucket.working"))
-						a.sidebarFilterChoice(c, &n.filter, filterUnread, S("sidebar.unread"))
+				}
+				if a.inventory != inventoryHerdr {
+					ui.Row(c).Gap(Space8).Children(func() {
+						if ui.Checkbox(c.Key("filter-drafts"), &n.drafts, S("sidebar.hasDraft")).Grow(1).
+							FontSize(12).MinHeight(a.actionSize()).Changed() {
+							a.sidebarList.ScrollTo(0, ui.Start)
+						}
+						if ui.Checkbox(c.Key("filter-pinned"), &n.pinned, S("sidebar.pinnedOnly")).Grow(1).
+							FontSize(12).MinHeight(a.actionSize()).Changed() {
+							a.sidebarList.ScrollTo(0, ui.Start)
+						}
 					})
-				})
-				ui.Row(c).Gap(Space8).Children(func() {
-					if ui.Checkbox(c.Key("filter-drafts"), &n.drafts, S("sidebar.hasDraft")).Grow(1).
-						FontSize(12).MinHeight(a.actionSize()).Changed() {
-						a.sidebarList.ScrollTo(0, ui.Start)
-					}
-					if ui.Checkbox(c.Key("filter-pinned"), &n.pinned, S("sidebar.pinnedOnly")).Grow(1).
-						FontSize(12).MinHeight(a.actionSize()).Changed() {
-						a.sidebarList.ScrollTo(0, ui.Start)
-					}
-				})
-				ui.Column(c).Gap(Space4).Role(ui.RoleRadioGroup).Label(S("sidebar.sort")).Children(func() {
-					a.label(c, S("sidebar.sort"), a.pal.Text3)
-					ui.Row(c).Gap(Space4).Children(func() {
-						a.sidebarFilterChoice(c, &n.sort, sortPriority, S("sidebar.sortPriority"))
-						a.sidebarFilterChoice(c, &n.sort, sortRecent, S("sidebar.sortRecent"))
-					})
-				})
+				}
+				if a.inventory == inventoryHerdr {
+					a.sidebarChoices(c, "sidebar.sort", &n.sort, [][]string{{"sidebar.sortRuntime", "sidebar.sortReverse", "sidebar.sortName"}})
+				} else {
+					a.sidebarChoices(c, "sidebar.sort", &n.sort, [][]string{{"sidebar.sortRecent", "sidebar.sortOldest", "sidebar.sortName"}})
+				}
+				a.sidebarChoices(c, "sidebar.location", &n.location, [][]string{{"sidebar.all", "sidebar.local", "sidebar.remote"}})
 				ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
 					tools := bareIconSquare(c, "more", S("sidebar.filterTools"), a.actionSize())
 					tools.PopoverMenuButton(func(m *ui.Menu) {
@@ -333,9 +389,10 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 						}
 					}, ui.PopoverMenuButtonOptions{Item: func(item ui.Element) { item.MinHeight(a.tapMin()) }})
 					ui.Spacer(c)
-					changed := n.query != "" || n.filter != filterAll || n.drafts || n.pinned || n.sort != sortPriority
+					changed := n.query != "" || n.filter != filterAll || n.drafts || n.pinned || n.sort != sortDefault || n.location != locationAll || n.grouping != groupNone || n.paneType != paneAll
 					if a.button(c, S("sidebar.filterReset")).FontSize(12).MinHeight(a.actionSize()).Disabled(!changed).Clicked() {
-						n.query, n.filter, n.drafts, n.pinned, n.sort = "", filterAll, false, false, sortPriority
+						n.query, n.filter, n.drafts, n.pinned, n.sort = "", filterAll, false, false, sortDefault
+						n.location, n.grouping, n.paneType = locationAll, groupNone, paneAll
 						a.sidebarList.ScrollTo(0, ui.Start)
 					}
 				})
@@ -346,6 +403,21 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 		n.refocusFilters = true
 		c.Invalidate()
 	}
+}
+
+func (a *App) sidebarChoices(c *ui.Context, label string, value *int, rows [][]string) {
+	ui.Column(c).Gap(Space4).Role(ui.RoleRadioGroup).Label(S(label)).Children(func() {
+		a.label(c, S(label), a.pal.Text3)
+		index := 0
+		for _, row := range rows {
+			ui.Row(c).Gap(Space4).Children(func() {
+				for _, key := range row {
+					a.sidebarFilterChoice(c.Key(key), value, index, S(key))
+					index++
+				}
+			})
+		}
+	})
 }
 
 func (a *App) sidebarFilterChoice(c *ui.Context, value *int, option int, label string) {

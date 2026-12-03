@@ -251,15 +251,15 @@ func (a *App) originalTerminalView(c *ui.Context) {
 		_, keyboard = conn.Adapter.(adapter.TerminalKeys)
 	}
 	keyboard = keyboard && t.native != nil
-	if keyboard && ready && !t.loading && t.keyErr == nil {
-		const interval = 400 * time.Millisecond
+	if keyboard && ready && !t.loading && !c.WindowHidden() && t.keyErr == nil {
+		const interval = 250 * time.Millisecond
 		now := c.Now()
 		if t.nextRead.IsZero() {
 			t.nextRead = now.Add(interval)
 		}
 		if t.inputReceived {
 			// Give the pane time to echo a short burst of keystrokes before reading.
-			if soon := now.Add(85 * time.Millisecond); t.nextRead.After(soon) {
+			if soon := now.Add(40 * time.Millisecond); t.nextRead.After(soon) {
 				t.nextRead = soon
 			}
 			t.inputReceived = false
@@ -270,24 +270,22 @@ func (a *App) originalTerminalView(c *ui.Context) {
 		}
 		c.After(t.nextRead.Sub(now))
 	}
-	ui.Column(c).Fill().Padding(Space4, Space12, Space12, Space12).Children(func() {
+	ui.Column(c).Fill().Padding(Space4, Space8, paneInset, Space8).Gap(Space8).Children(func() {
+		a.terminalToolbar(c, t, online && current, hasSnapshot, keyboard, ready && t.keyErr == nil)
+		a.terminalStatus(c, t, online && current)
 		sheet := ui.Column(c.Key("terminal-glass")).Grow(1).FillWidth().MinHeight(0).
-			Padding(Space8, 0).Gap(Space4).Radius(RadiusPanel).Clip()
+			Radius(RadiusPanel).Clip()
 		a.terminalGlass(c, sheet)
 		sheet.Children(func() {
-			a.terminalToolbar(c, t, online && current, hasSnapshot, keyboard, ready && t.keyErr == nil)
-			a.terminalStatus(c, t, online && current)
-			ui.Column(c.Key("terminal-body")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-				if t.native != nil {
-					t.nativeFocused = t.native.draw(c, t, a.pal, keyboard && ready && !a.navigationBlocked())
-					return
-				}
-				a.terminalTextView(c, t, hasSnapshot)
-			})
-			if a.term == t && !keyboard {
-				a.terminalInputView(c, t, ready)
+			if t.native != nil {
+				t.nativeFocused = t.native.draw(c, t, a.pal, keyboard && ready && t.keyErr == nil && !a.navigationBlocked())
+				return
 			}
+			a.terminalTextView(c, t, hasSnapshot)
 		})
+		if a.term == t && !keyboard {
+			a.terminalInputView(c, t, ready)
+		}
 	})
 }
 
@@ -298,9 +296,9 @@ func (a *App) terminalGlass(c *ui.Context, sheet ui.Element) {
 		sheet.Background(a.pal.Bg).Border(1, a.pal.Hairline)
 		return
 	}
-	top, bottom, rim := a.pal.Bg.Alpha(.40), a.pal.Bg.Alpha(.70), ui.RGBA(255, 255, 255, .09)
+	top, bottom, rim := a.pal.Elevated.Alpha(.38), a.pal.Bg.Alpha(.24), ui.RGBA(255, 255, 255, .16)
 	if a.pal.isLight() {
-		top, bottom, rim = a.pal.Bg.Alpha(.78), a.pal.Bg.Alpha(.36), ui.RGBA(255, 255, 255, .86)
+		top, bottom, rim = a.pal.Bg.Alpha(.66), a.pal.Bg.Alpha(.18), ui.RGBA(255, 255, 255, .86)
 	}
 	sheet.Gradient(top, bottom, 155).Border(1, a.pal.Stroke).DrawOver(func(p *ui.Painter, r ui.Rect) {
 		p.Stroke(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, rim, RadiusPanel-1, 1)
@@ -340,10 +338,10 @@ func (a *App) terminalToolbar(c *ui.Context, t *termPane, connected, hasSnapshot
 	if label == "" {
 		label = t.source.Name
 	}
-	ui.Row(c).Padding(0, Space12, 0, Space16).Gap(Space8).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Padding(0, 0, 0, Space12).Gap(Space8).AlignItems(ui.Center).Children(func() {
 		ui.Icon(c, icon("terminal")).Size(16, 16).TextColor(a.pal.Text3)
 		ui.Text(c, label).Grow(1).MinWidth(0).FontSize(12).TextColor(a.pal.Text2).MaxLines(1).Tooltip(label)
-		ui.Row(c).Shrink(0).Gap(Space4).Padding(0, Space4).Radius(RadiusPill).Background(a.pal.Elevated.Alpha(.52)).Children(func() {
+		ui.Row(c).Shrink(0).Gap(Space4).Padding(0, Space4).Radius(RadiusPill).Material(a.pal.chrome()).Children(func() {
 			if keyboard {
 				b := bareIconSquare(c.Key("focus-grid"), "keyboard", S("terminal.focus"), a.actionSize()).AccessSelected(t.nativeFocused).Disabled(!ready)
 				if t.nativeFocused && ready {

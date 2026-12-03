@@ -142,7 +142,7 @@ func TestTheLayoutFollowsTheRoomTheWindowHas(t *testing.T) {
 	// phone-width one shows a single pane, which is what a phone has room for.
 	narrow := ui.NewTester(a.View, 640, 820)
 	narrow.Frame()
-	if !narrow.HasText("Needs you") && !narrow.HasText("等你处理") {
+	if !narrow.HasText(S("sidebar.sessionsTitle")) || !narrow.HasText(a.sidebarItems()[0].row.Title) {
 		t.Errorf("the narrow layout lost the session list; texts = %q", narrow.Texts())
 	}
 	wideT := ui.NewTester(a.View, 1240, 820)
@@ -187,10 +187,7 @@ func TestChoosingASessionOpensItsTranscript(t *testing.T) {
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 
-	// The first session of the first section is the one waiting on a person,
-	// which is what the interface puts in reach first.
-	groups := a.groups()
-	want := groups[0].Rows[0].Session
+	want := a.sidebarItems()[0].row.Session
 	if err := tt.Click(want.Title); err != nil {
 		t.Fatalf("click %q: %v", want.Title, err)
 	}

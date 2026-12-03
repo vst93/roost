@@ -35,6 +35,8 @@ func r10Header(t *testing.T, a *App, w, h int) (controls []string, firstRowY flo
 	for _, item := range items {
 		if item.header {
 			belowHeader[item.group.Title] = true
+		} else {
+			belowHeader[sidebarRowLabel(item.row, a.sourceName(item.row.Session.Source))] = true
 		}
 	}
 	for _, info := range tt.AccessAll() {
@@ -47,7 +49,7 @@ func r10Header(t *testing.T, a *App, w, h int) (controls []string, firstRowY flo
 		if it.header || it.next {
 			continue
 		}
-		if node, ok := tt.Access(it.row.Title + " · " + a.sourceName(it.row.Session.Source) + " · " + string(it.row.Session.Source) + " / " + it.row.Session.ID); ok {
+		if node, ok := tt.Access(sidebarRowLabel(it.row, a.sourceName(it.row.Session.Source))); ok {
 			return controls, node.Bounds.Y, true
 		}
 	}
@@ -316,7 +318,7 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 			t.Errorf("G3 %q renders while the panel is closed", key)
 		}
 	}
-	name := a.sidebarItems()[1].row.Title
+	name := a.sidebarItems()[0].row.Title
 	beforeRow, found := tt.Find(name)
 	if !found {
 		t.Fatalf("missing session row %q", name)
@@ -356,14 +358,14 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 			t.Errorf("G3 the open panel is missing %q", key)
 		}
 	}
-	if a.sidebarNav.sort != sortPriority {
-		t.Errorf("G3 default order is %d, want the needs-first one", a.sidebarNav.sort)
+	if a.sidebarNav.sort != sortDefault {
+		t.Errorf("G3 default order is %d, want newest first", a.sidebarNav.sort)
 	}
-	if err := tt.Click(S("sidebar.sortRecent")); err != nil {
+	if err := tt.Click(S("sidebar.sortOldest")); err != nil {
 		t.Fatalf("G3 sort control unusable: %v", err)
 	}
 	tt.Frame()
-	if a.sidebarNav.sort != sortRecent {
+	if a.sidebarNav.sort != sortOldest {
 		t.Error("G3 the order did not change")
 	}
 	a.sidebarNav.query = "Recent"
@@ -407,7 +409,7 @@ func TestSessionRowIdentityIsNotRepeated(t *testing.T) {
 	single := focusTestApp(t)
 	tt := ui.NewTester(single.View, 1240, 820)
 	tt.Frame()
-	first := single.sidebarItems()[1].row
+	first := single.sidebarItems()[0].row
 	title, titleOK := tt.Find(first.Title)
 	source, sourceOK := tt.Find(S("sidebar.local"))
 	age, ageOK := tt.Find(view.Ago(first.Session.Updated, time.Now()))
@@ -449,40 +451,30 @@ func TestSessionRowIdentityIsNotRepeated(t *testing.T) {
 	}
 }
 
-// G5: the default order stays the safe one, and recent activity only re-orders
-// rows inside the three existing buckets.
-func TestSidebarOrderStaysInsideBuckets(t *testing.T) {
+func TestHermesSidebarUsesOneChronologicalList(t *testing.T) {
 	a := focusTestApp(t)
 	a.local.Update(core.SessionKey{Source: "H", ID: "pin"}, func(s *store.SessionLocal) { s.Pinned = true })
 	before := a.local.All()
-	buckets := func() []core.Bucket {
-		var out []core.Bucket
-		for _, g := range a.filteredGroups() {
-			if len(g.Rows) > 0 {
-				out = append(out, g.Bucket)
-			}
+	for _, order := range []int{sortDefault, sortOldest} {
+		a.sidebarNav.sort = order
+		items := a.sidebarItems()
+		if len(items) != 3 {
+			t.Fatalf("expected three conversations, got %d items", len(items))
 		}
-		return out
-	}
-	defaultOrder := buckets()
-	if len(defaultOrder) == 0 || defaultOrder[0] != core.BucketNeedsYou {
-		t.Fatalf("G5 default order starts with %v, want needs-you first", defaultOrder)
-	}
-	a.sidebarNav.sort = sortRecent
-	if got := buckets(); !reflect.DeepEqual(got, defaultOrder) {
-		t.Errorf("G5 recent activity changed the buckets: %v, want %v", got, defaultOrder)
-	}
-	for _, g := range a.filteredGroups() {
-		if g.Bucket != core.BucketNeedsYou && len(g.Rows) > 1 {
-			for i := 1; i < len(g.Rows); i++ {
-				if g.Rows[i-1].Session.Updated.Before(g.Rows[i].Session.Updated) {
-					t.Errorf("G5 recent order in %v is not by activity", g.Bucket)
+		for i, item := range items {
+			if item.header {
+				t.Fatal("Hermes list contains a section header")
+			}
+			if i > 0 {
+				a, b := items[i-1].row.Session.Updated, item.row.Session.Updated
+				if order == sortDefault && a.Before(b) || order == sortOldest && a.After(b) {
+					t.Fatal("Hermes list did not follow the selected time order")
 				}
 			}
 		}
 	}
 	if a.selected != (core.SessionKey{Source: "H", ID: "recent"}) || !reflect.DeepEqual(before, a.local.All()) {
-		t.Error("G5 sorting changed the selection or wrote local state")
+		t.Error("sorting changed the selection or wrote local state")
 	}
 }
 

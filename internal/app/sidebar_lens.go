@@ -7,10 +7,12 @@ import (
 	"github.com/vst93/roost/internal/core"
 )
 
+const paneInset = Space4
+
 // paneLens is a translucent tint and a lit rim over the shared solid canvas.
 // The canvas is uniform, so a costly full-height backdrop blur would look the same.
 func (a *App) paneLens(c *ui.Context) {
-	pane := ui.Box(c).Absolute().Top(Space4).Bottom(Space4).Left(Space4).Right(Space4).
+	pane := ui.Box(c).Absolute().Top(paneInset).Bottom(paneInset).Left(paneInset).Right(paneInset).
 		Radius(RadiusPanel).IgnoreInput(true).ZIndex(-1)
 	if c.Preferences().ReduceTransparency {
 		pane.Background(a.pal.Bg).Border(1, a.pal.Hairline)
@@ -62,8 +64,7 @@ func (m *selectionIndicator) update(now time.Time, key core.SessionKey, y float3
 
 func (a *App) sessionInventory(c *ui.Context, items []sidebarItem) {
 	var target ui.Rect
-	list := ui.List(c.Key("session-sidebar"), &a.sidebarList, len(items)).Grow(1).
-		ScrollbarStyle(ui.ScrollbarStyle{ThumbWidth: 3, TrackWidth: Space8, Thumb: a.pal.Text3.Alpha(.46)}).
+	list := ui.List(c.Key("session-sidebar"), &a.sidebarList, len(items)).Grow(1).Label(S("tab.sessions")).
 		ScrollbarInsets(0, Space4, 0, 0)
 	indicator := ui.Local(list, "selection-indicator", func() selectionIndicator { return selectionIndicator{} })
 	list.Rows(func(r ui.ListRow) {

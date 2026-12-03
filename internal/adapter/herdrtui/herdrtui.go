@@ -411,7 +411,7 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		}
 	}
 	files, sources := map[string]string{}, map[string]string{}
-	for _, e := range panes {
+	for i, e := range panes {
 		if e.PaneID == "" {
 			continue
 		}
@@ -421,7 +421,7 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			Status: statusOf(e.AgentStatus), Cwd: firstNonEmpty(e.Foreground, e.Cwd),
 			Agent: e.Agent, Runtime: "tui", Writable: e.Agent != "",
 			Workspace: e.WorkspaceID, WorkspaceLabel: workspaces[e.WorkspaceID].Label, WorkspaceOrder: workspaces[e.WorkspaceID].Order,
-			Tab: e.TabID, TabLabel: tabs[e.TabID].Label, TabOrder: tabs[e.TabID].Order, TerminalID: e.TerminalID,
+			Tab: e.TabID, TabLabel: tabs[e.TabID].Label, TabOrder: tabs[e.TabID].Order, PaneOrder: i, TerminalID: e.TerminalID,
 			TerminalOnly: e.Agent == "" && e.AgentSession.Value == "",
 		}
 		// A pane with no title at all falls back to the directory it runs in,

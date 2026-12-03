@@ -327,8 +327,9 @@ func (p Palette) Theme(dark bool) *ui.Theme {
 	t.Focus = p.Accent
 	t.Inverse = p.Text
 	t.InverseText = p.Bg
-	t.Scrollbar = p.Text3
-	t.ScrollbarWidth = 8
+	t.Scrollbar = p.Text3.Alpha(.46)
+	t.ScrollbarWidth = 3
+	t.ScrollbarStyle = ui.ScrollbarStyle{ThumbWidth: t.ScrollbarWidth, TrackWidth: Space8, Thumb: t.Scrollbar}
 	t.Radius = RadiusControl
 	t.Spacing = Space4
 	t.FontSize = FontBodySm

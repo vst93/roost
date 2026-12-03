@@ -113,7 +113,7 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	}
 	click("herdr")
 	items := a.sidebarItems()
-	if a.inventory != inventoryHerdr || len(items) != 3 || items[0].group.Title != "Roost" || items[1].row.Session.ID != "w1:p1" {
+	if a.inventory != inventoryHerdr || len(items) != 2 || items[0].header || items[0].row.Session.ID != "w1:p1" {
 		t.Fatalf("wrong workspace or tab order: %+v", items)
 	}
 	click("zsh · Local herdr · herdr / w1:p1")
@@ -175,7 +175,7 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	if a.inventory != inventoryHermes || a.sidebarNav.query != "upload" {
 		t.Fatal("switching modes lost Hermes filters")
 	}
-	other := core.Source{ID: "other-herdr", Kind: core.KindHerdrTUI, Name: "Other herdr"}
+	other := core.Source{ID: "other-herdr", Kind: core.KindHerdrTUI, Name: "Other herdr", Remote: true}
 	a.client.Add(t.Context(), other, func(core.Source) (adapter.Adapter, error) { return w, nil })
 	waitConnState(t, a, other.ID, client.StateConnected)
 	click("herdr")
@@ -192,6 +192,29 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 			t.Fatal("pane from previous connection is still listed")
 		}
 	}
+	target := a.selected
+	click(S("sidebar.filtersLabel"))
+	remote, ok := tt.AccessByRole(ui.RoleRadio, S("sidebar.remote"))
+	if !ok || remote.Bounds.W == 0 || remote.Bounds.H == 0 {
+		t.Fatal("connection location filter is missing")
+	}
+	tt.ClickAt(remote.Bounds.X+remote.Bounds.W/2, remote.Bounds.Y+remote.Bounds.H/2)
+	tt.Frame()
+	if a.sidebarNav.location != locationRemote || a.sidebarNav.source != other.ID || a.selected != target {
+		t.Fatal("remote filter did not preserve the current pane and narrow connections")
+	}
+	click(S("sidebar.groupWorkspace"))
+	items = a.sidebarItems()
+	if len(items) != 3 || !items[0].header || items[0].group.Title != "Roost" {
+		t.Fatalf("workspace grouping: %+v", items)
+	}
+	a.sidebarNav.grouping = groupPaneType
+	a.sidebarNav.paneType = paneShell
+	items = a.sidebarItems()
+	if len(items) != 2 || items[0].group.Title != S("tab.terminal") || !items[1].row.Session.TerminalOnly {
+		t.Fatalf("terminal grouping and filtering: %+v", items)
+	}
+
 }
 
 func TestHerdrPhoneTerminalHeaderFits(t *testing.T) {

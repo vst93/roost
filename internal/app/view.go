@@ -511,7 +511,7 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 		// The draggable header holds the brand and the active inventory mode.
 		ui.Row(c).Height(top+48).Padding(top, Space16, 0, Space16).DragWindow().
 			Gap(Space8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "roost").Font(SerifDisplay).FontSize(17).Bold().TextColor(a.pal.Text).Shrink(0)
+			ui.Text(c, "roost").Font(SerifDisplay).FontSize(17).Bold().TextColor(a.pal.AccentText).Shrink(0)
 			a.inventorySelector(c)
 			if b := bareIconSquare(c, "help", S("help.title"), a.actionSize()); b.KeyShortcuts(0, ui.KeyF1).MinHeight(a.actionSize()).Clicked() {
 				a.openShortcutHelp()
@@ -606,7 +606,10 @@ type sidebarItem struct {
 func (a *App) sidebarItems() []sidebarItem {
 	groups := a.filteredGroups()
 	if a.inventory == inventoryHerdr {
-		return a.workspaceItems(groups)
+		return a.workspaceItems(a.orderedRows(groups))
+	}
+	if a.inventory == inventoryHermes {
+		return inventoryRows(a.orderedRows(groups))
 	}
 	var out []sidebarItem
 	for _, g := range groups {
@@ -682,6 +685,10 @@ func (a *App) sessionSourceTag(c *ui.Context, id core.SourceID) {
 		Background(fill).Padding(0, Space4).Radius(RadiusPill).Shrink(0).MaxLines(1)
 }
 
+func sidebarRowLabel(row view.Row, source string) string {
+	return row.Title + " · " + source + " · " + string(row.Session.Source) + " / " + row.Session.ID
+}
+
 // sessionRow gives the title a full line and keeps secondary information together.
 func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, selectedBounds *ui.Rect) {
 	s := row.Session
@@ -693,7 +700,7 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, selectedBoun
 	ui.Column(c).Padding(0, Space12).Children(func() {
 		e := ui.Column(c).Padding(Space4, Space16).Gap(Space4).Height(RowHeight).Justify(ui.Center).Radius(RadiusControl).
 			Transition(colourTransition(c)).
-			Focusable().Role(ui.RoleButton).AccessSelected(sel).Label(row.Title + " · " + a.sourceName(s.Source) + " · " + string(s.Source) + " / " + s.ID)
+			Focusable().Role(ui.RoleButton).AccessSelected(sel).Label(sidebarRowLabel(row, a.sourceName(s.Source)))
 		if sel {
 			*selectedBounds = e.Bounds()
 			e.DrawOver(func(_ *ui.Painter, r ui.Rect) {
@@ -714,8 +721,12 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, selectedBoun
 				meta := view.Ago(s.Updated, time.Now())
 				if a.inventory == inventoryHerdr {
 					meta = s.TabLabel
-					if meta == "" {
-						meta = s.Tab
+					if a.sidebarNav.grouping != groupWorkspace && s.WorkspaceLabel != "" {
+						if meta != "" {
+							meta = s.WorkspaceLabel + " / " + meta
+						} else {
+							meta = s.WorkspaceLabel
+						}
 					}
 				}
 				age := ui.Text(c, meta).FontSize(FontLabel).
@@ -943,7 +954,7 @@ func (a *App) sidebarEmpty(c *ui.Context) {
 func (a *App) sidebarFooter(c *ui.Context) {
 	// Only a compact status pocket remains below the inventory. It should read
 	// as context for the source, never as another card competing with rows.
-	ui.Column(c).Padding(Space4, Space16, Space8, Space16).Gap(Space4).Children(func() {
+	ui.Column(c).Padding(0, Space16, paneInset, Space16).Gap(Space4).Children(func() {
 		a.connectionLine(c)
 		a.demoNotice(c)
 	})
@@ -1045,14 +1056,8 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 		ui.Spacer(c).PassThrough()
 		if ok {
 			caps := a.capsOf(a.selected)
-			if a.hasOriginalTerminal() || a.originalTerminalVisible() {
-				if a.terminalOnly() {
-					ui.Text(c, S("tab.terminal")).FontSize(FontBodySm).Bold().TextColor(a.pal.Text2).Padding(0, Space8)
-				} else {
-					a.paneSelector(c)
-				}
-			}
 			if a.termOpen {
+				a.headerPaneSelector(c)
 				return
 			}
 			w, _ := c.Size()
@@ -1129,8 +1134,21 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 					}
 				}})
 			})
+			a.headerPaneSelector(c)
 		}
 	})
+}
+
+// Keep this last in the header so the switch shares one right edge in both views.
+func (a *App) headerPaneSelector(c *ui.Context) {
+	if !a.hasOriginalTerminal() && !a.originalTerminalVisible() {
+		return
+	}
+	if a.terminalOnly() {
+		ui.Text(c, S("tab.terminal")).FontSize(FontBodySm).Bold().TextColor(a.pal.Text2).Padding(0, Space8)
+		return
+	}
+	a.paneSelector(c.Key("pane-selector"))
 }
 
 // headerTop is the gap between the window's top and the floating header.

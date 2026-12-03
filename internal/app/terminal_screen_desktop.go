@@ -19,10 +19,12 @@ import (
 )
 
 type terminalScreen struct {
-	view *terminal.Terminal
-	conn *paneKeyboard
-	last adapter.Screen
-	pal  Palette
+	view                *terminal.Terminal
+	conn                *paneKeyboard
+	last                adapter.Screen
+	pal                 Palette
+	cols, rows          int
+	cursor, initialized bool
 }
 
 // Herdr owns the terminal. MyGo has a display grid and an output sink for
@@ -85,7 +87,7 @@ func terminalPalette(p Palette) *terminal.Theme {
 	if p.isLight() {
 		theme = terminal.LightTheme()
 	}
-	theme.Background, theme.Foreground = p.Bg.Alpha(.56).Over(p.Panel), p.Text
+	theme.Background, theme.Foreground = p.Panel, p.Text
 	theme.Cursor, theme.CursorText = p.Accent, p.Bg
 	theme.Selection, theme.SelectionText = p.Selected, p.Text
 	return theme
@@ -115,7 +117,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 	}}
 	vt, err := terminal.New(terminal.Options{
 		Conn: conn, Theme: terminalPalette(a.pal), MinimumContrast: 4.5,
-		Font:    terminal.Font{Family: MonoCode, Size: FontCode},
+		Font: terminal.Font{Size: FontCode}, Cursor: terminal.CursorBar,
 		Padding: terminal.Padding{X: Space16, Y: Space12}, Transparent: true, NoBlink: true, NoClipboardWrite: true,
 		OnDrop: func([]string) bool { return true },
 		OnPaste: func(d transfer.Data) bool {
@@ -148,9 +150,14 @@ func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, ready boo
 		s.pal = pal
 		s.view.SetTheme(terminalPalette(pal), nil)
 	}
-	if t.screen != s.last {
-		s.last = t.screen
-		s.view.Feed(snapshotVT(t.screen))
+	cols, rows := s.view.Size()
+	if t.screen != s.last || cols != s.cols || rows != s.rows {
+		patchColumns := 0
+		if cols == s.cols && rows == s.rows {
+			patchColumns = cols
+		}
+		s.view.Feed(snapshotVT(s.last, t.screen, patchColumns))
+		s.last, s.cols, s.rows = t.screen, cols, rows
 	}
 	grid := terminal.View(c.Key("terminal-grid"), s.view).Grow(1).FillWidth().MinHeight(0).
 		Label(S("terminal.grid")).Description(S("terminal.keyboardHint")).FocusRing(true)
@@ -158,6 +165,15 @@ func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, ready boo
 		grid.Focus()
 		t.focusGrid = false
 	}
-	s.conn.ready.Store(ready && grid.Focused())
-	return grid.Focused()
+	focused := grid.Focused()
+	if cursor := ready && focused; cursor != s.cursor || !s.initialized {
+		if cursor {
+			s.view.Feed([]byte("\x1b[?25h"))
+		} else {
+			s.view.Feed([]byte("\x1b[?25l"))
+		}
+		s.cursor, s.initialized = cursor, true
+	}
+	s.conn.ready.Store(ready && focused)
+	return focused
 }
