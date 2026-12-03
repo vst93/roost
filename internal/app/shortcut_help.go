@@ -38,8 +38,8 @@ func shortcutEntries(goos string) []shortcutEntry {
 		{"findNext", "reading", "help.findNext", "Enter / Shift+Enter", "help.findNextHint", false},
 		{"result", "reading", "help.result", "↑ / ↓ / Enter", "help.resultHint", false},
 		{"answer", "editing", "help.answer", mod + "+Enter", "help.answerHint", false},
-		{"submit", "editing", "help.submit", "Enter / " + mod + "+Enter", "help.submitHint", false},
-		{"newline", "editing", "help.newline", "Shift+Enter", "help.newlineHint", false},
+		{"submit", "editing", "help.submit", mod + "+Enter", "help.submitHint", false},
+		{"newline", "editing", "help.newline", "Enter / Shift+Enter", "help.newlineHint", false},
 		{"escape", "editing", "help.escape", "Escape", "help.escapeHint", false},
 		{"guide", "editing", "help.title", "F1", "help.guideHint", false},
 	}

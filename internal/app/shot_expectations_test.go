@@ -8,7 +8,7 @@ import (
 
 // shotExpect is one scene's semantic gate: what that state must say, which
 // controls it must offer, and what it must not pretend to be. Before this table
-// existed, 22 of the 24 scenes were checked only by a line of t.Logf, so a
+// existed, 22 of the scenes were checked only by a line of t.Logf, so a
 // picture could be wrong in any way and TestShots still passed.
 //
 // The strings are literals, never i18n.S(key), on purpose: a gate that reads
@@ -29,7 +29,7 @@ type shotExpect struct {
 	forbidden []string
 }
 
-// shotExpectations is the expected content of the 24 scenes TestShots writes,
+// shotExpectations is the expected content of the scenes TestShots writes,
 // in the same order as its cases table. Every row names at least three
 // expectations and covers the state's own words (A), the way out it offers (B),
 // and the other states it must not be mistaken for (C).
@@ -98,6 +98,20 @@ var shotExpectations = []shotExpect{
 		forbidden: []string{
 			"No source is connected",
 		},
+	},
+	{
+		scene:    "palette-light",
+		exact:    []string{"All sources", "Session info only", "Session information · Demo data · demo / s1"},
+		contains: []string{"Connected transcript search: 1 / 1 sources"},
+	},
+	{
+		scene: "filters-light",
+		exact: []string{"Filters", "Has draft", "Pinned only", "Recent activity"},
+	},
+	{
+		scene:     "turns-dark",
+		exact:     []string{"1 · Check the build output", "2 · What should I try next?", "Error · 11 lines"},
+		forbidden: []string{"Build diagnostic"},
 	},
 	// Settings with one source being edited: the sections and every field the
 	// form offers must be drawn.

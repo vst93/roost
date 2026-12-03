@@ -295,8 +295,11 @@ func TestKeyboardSendsMessage(t *testing.T) {
 	t.Logf("STATE G0/G1 target=%v other=%v working/not ready, Tab attempts=%d bounds=%+v; non-target snapshot keys=%d",
 		target, other, tabs, field.Bounds, len(before))
 
-	const text = "  R9 keyboard · 排队  "
-	tt.Type(text)
+	const text = "  R9 keyboard · 排队  \n\nkeep this line"
+	tt.Type("  R9 keyboard · 排队  ")
+	tt.Key(0, ui.KeyEnter)
+	tt.Key(ui.Shift, ui.KeyEnter)
+	tt.Type("keep this line")
 	tt.Frame()
 	checkBusy("G2")
 	st := a.local.Get(target)
@@ -304,10 +307,10 @@ func TestKeyboardSendsMessage(t *testing.T) {
 		t.Fatalf("G2 target=%v composer=%q Draft=%q Queue=%q, want exact composer/Draft=%q and empty Queue",
 			target, a.composer, st.Draft, st.Queue, text)
 	}
-	checkIsolation("memory before Enter", a.local)
+	checkIsolation("memory before submit", a.local)
 	t.Logf("STATE G2 target=%v composer=Draft=%q Queue=%q", target, text, st.Queue)
 
-	tt.Key(0, ui.KeyEnter)
+	tt.Key(ui.Cmd, ui.KeyEnter)
 	tt.Frame()
 	checkBusy("G3")
 	st = a.local.Get(target)

@@ -163,38 +163,23 @@ func (a *App) sidebarControls(c *ui.Context) {
 	}
 	status := a.sidebarFilterStatus()
 	ui.Row(c).Padding(Space8, Space16, Space12, Space16).Gap(Space8).AlignItems(ui.Center).Children(func() {
-		// One navigation rail: title/count, source scope and filter trigger all
-		// share the same baseline, leaving the inventory immediately below.
-		ui.Icon(c, icon("sessions")).Size(16, 16).TextColor(a.pal.AccentText)
 		ui.Text(c, S("sidebar.sessionsTitle")).FontSize(15).Bold().TextColor(a.pal.Text).MaxLines(1)
 		count := status.listed
 		if a.sidebarFiltersActive() {
 			count = status.matched
 		}
-		ui.Text(c, fmt.Sprint(count)).FontSize(11).TextColor(a.pal.Text3)
+		ui.Text(c, fmt.Sprint(count)).FontSize(FontLabel).TextColor(a.pal.Text3)
 		ui.Spacer(c)
 		a.sourceScope(c, conns)
-		trigger := ui.ButtonBase(c).Label(S("sidebar.filtersLabel")).Tooltip(S("sidebar.filtersLabel")).
-			Padding(0, Space8).Gap(Space4).MinHeight(a.tapMin()).Radius(RadiusPill)
-		if a.sidebarFiltersActive() || a.sidebarNav.panel {
-			trigger.Background(a.pal.Selected)
-		} else {
-			trigger.Background(a.pal.Elevated.Alpha(0.48))
-		}
-		if trigger.Hovered() || trigger.Pressed() {
-			trigger.Background(a.pal.Hover)
+		trigger := bareIconSquare(c, "filter", S("sidebar.filtersLabel"), a.actionSize()).
+			Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel)
+		if a.sidebarFiltersActive() || a.sidebarNav.panel || a.sidebarNav.sort != sortPriority {
+			trigger.Background(a.pal.Selected).TextColor(a.pal.AccentText)
 		}
 		if a.sidebarNav.refocusFilters {
 			trigger.Focus()
 			a.sidebarNav.refocusFilters = false
 		}
-		trigger.Children(func() {
-			ui.Icon(c, icon("more")).Size(13, 13).TextColor(a.pal.Text2)
-			ui.Text(c, S("sidebar.filtersShort")).FontSize(11).TextColor(a.pal.Text2)
-			if a.sidebarFiltersActive() {
-				ui.Text(c, fmt.Sprint(status.matched)).FontSize(10).Bold().TextColor(a.pal.AccentText)
-			}
-		})
 		if trigger.Clicked() {
 			a.sidebarNav.panel = !a.sidebarNav.panel
 		}
@@ -218,15 +203,15 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 	if a.sidebarNav.source != "" {
 		label = a.sourceName(a.sidebarNav.source)
 	}
-	sel.Trigger.Label(S("sidebar.sourceFilter")).Padding(Space4, Space8).Radius(RadiusControl).
+	sel.Trigger.Label(S("sidebar.sourceFilter")).Padding(0, Space8).Radius(RadiusPill).
 		Shrink(1).MinWidth(0).
-		MinHeight(a.tapMin()).
-		Background(a.pal.Elevated).Children(func() {
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
-			ui.Icon(c, icon("chevron-down")).Size(10, 10).TextColor(a.pal.Text3)
+		MinHeight(a.actionSize()).
+		Children(func() {
+			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
+				ui.Icon(c, icon("chevron-down")).Size(10, 10).TextColor(a.pal.Text3)
+			})
 		})
-	})
 	sel.Popup(func(panel ui.Element) {
 		a.pal.Elevation(panel.Padding(Space4).Radius(RadiusControl).Background(a.pal.Elevated))
 		_, height := c.Size()
@@ -260,77 +245,109 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 	}
 }
 
-// sidebarFilterPanel holds every filter control. Closed by default; its
-// conditions survive closing it, and the summary outside is the only visible
-// trace until they are cleared.
+// The popover edits the live list. Escape, the close button and outside clicks keep the
+// choices, while Reset clears only the controls available in this panel.
 func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 	w, h := c.Size()
 	if wide(c) {
 		w = a.sidebarWidth
 	}
-	panel := ui.PopoverBase(c, trigger, &a.sidebarNav.panel, func(panel ui.Element) {
+	n := &a.sidebarNav
+	panel := ui.PopoverBase(c, trigger, &n.panel, func(panel ui.Element) {
 		a.pal.Elevation(panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).
-			Width(w - 2*Space16).MarginTop(Space4).Radius(RadiusControl).Background(a.pal.Elevated))
-		ui.Scroll(c.Key("sidebar-filter-controls")).MaxHeight(h / 2).Children(func() {
-			ui.Column(c).Gap(Space8).Padding(Space8, Space12).Children(func() {
-				in := a.textInput(c, &a.sidebarNav.query).Label(S("sidebar.filter")).
-					Placeholder(S("sidebar.filterHint")).Grow(1).FontSize(12).MinHeight(a.tapMin())
+			Width(w - 2*Space16).MarginTop(Space4).Radius(RadiusPanel).
+			Background(a.pal.Elevated).Clip())
+		ui.Scroll(c.Key("sidebar-filter-controls")).MaxHeight(h * .62).Children(func() {
+			ui.Column(c).Gap(Space12).Padding(Space12).Children(func() {
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, S("sidebar.filtersShort")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
+					if b := bareIconSquare(c, "close", S("action.dismiss"), a.actionSize()); b.Clicked() {
+						n.panel, n.refocusFilters = false, true
+					}
+				})
+				in := a.textInput(c.Key("sidebar-filter-query"), &n.query).Label(S("sidebar.filter")).
+					Placeholder(S("sidebar.filterHint")).FontSize(12).MinHeight(a.actionSize())
 				if in.Changed() {
 					a.sidebarList.ScrollTo(0, ui.Start)
 				}
-				if ui.Segmented(c, &a.sidebarNav.filter, S("sidebar.all"), S("bucket.needsYou"),
-					S("bucket.working"), S("sidebar.unread")).FontSize(11).FillEqually().
-					MinHeight(a.segmentedHeight()).Changed() {
-					a.sidebarList.ScrollTo(0, ui.Start)
-				}
-				ui.Row(c).Gap(Space12).Children(func() {
-					if ui.Checkbox(c.Key("filter-drafts"), &a.sidebarNav.drafts, S("sidebar.hasDraft")).FontSize(11).MinHeight(a.tapMin()).Changed() {
+				ui.Column(c).Gap(Space4).Role(ui.RoleRadioGroup).Label(S("sidebar.filterStatus")).Children(func() {
+					a.label(c, S("sidebar.filterStatus"), a.pal.Text3)
+					ui.Row(c).Gap(Space4).Children(func() {
+						a.sidebarFilterChoice(c, &n.filter, filterAll, S("sidebar.all"))
+						a.sidebarFilterChoice(c, &n.filter, filterNeeds, S("bucket.needsYou"))
+					})
+					ui.Row(c).Gap(Space4).Children(func() {
+						a.sidebarFilterChoice(c, &n.filter, filterWorking, S("bucket.working"))
+						a.sidebarFilterChoice(c, &n.filter, filterUnread, S("sidebar.unread"))
+					})
+				})
+				ui.Row(c).Gap(Space8).Children(func() {
+					if ui.Checkbox(c.Key("filter-drafts"), &n.drafts, S("sidebar.hasDraft")).Grow(1).
+						FontSize(12).MinHeight(a.actionSize()).Changed() {
 						a.sidebarList.ScrollTo(0, ui.Start)
 					}
-					if ui.Checkbox(c.Key("filter-pinned"), &a.sidebarNav.pinned, S("sidebar.pinnedOnly")).FontSize(11).MinHeight(a.tapMin()).Changed() {
+					if ui.Checkbox(c.Key("filter-pinned"), &n.pinned, S("sidebar.pinnedOnly")).Grow(1).
+						FontSize(12).MinHeight(a.actionSize()).Changed() {
 						a.sidebarList.ScrollTo(0, ui.Start)
 					}
 				})
-				sortLabel := S("sidebar.sortPriority")
-				if a.sidebarNav.sort == sortRecent {
-					sortLabel = S("sidebar.sortRecent")
-				}
-				if a.button(c, S("sidebar.sort")+": "+sortLabel).Label(S("sidebar.sortLabel")).FontSize(11).Clicked() {
-					if a.sidebarNav.sort == sortRecent {
-						a.sidebarNav.sort = sortPriority
-					} else {
-						a.sidebarNav.sort = sortRecent
+				ui.Column(c).Gap(Space4).Role(ui.RoleRadioGroup).Label(S("sidebar.sort")).Children(func() {
+					a.label(c, S("sidebar.sort"), a.pal.Text3)
+					ui.Row(c).Gap(Space4).Children(func() {
+						a.sidebarFilterChoice(c, &n.sort, sortPriority, S("sidebar.sortPriority"))
+						a.sidebarFilterChoice(c, &n.sort, sortRecent, S("sidebar.sortRecent"))
+					})
+				})
+				ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
+					tools := bareIconSquare(c, "more", S("sidebar.filterTools"), a.actionSize())
+					tools.PopoverMenuButton(func(m *ui.Menu) {
+						if m.Item(S("drafts.title")).Chosen() {
+							n.panel = false
+							a.openDrafts()
+						}
+						if m.Item(S("groups.legacyLabel")).Chosen() {
+							n.panel = false
+							k := core.SessionKey{}
+							if a.hasSel {
+								k = a.selected
+							}
+							a.openGroupManager(k)
+						}
+					}, ui.PopoverMenuButtonOptions{Item: func(item ui.Element) { item.MinHeight(a.tapMin()) }})
+					ui.Spacer(c)
+					changed := n.query != "" || n.filter != filterAll || n.drafts || n.pinned || n.sort != sortPriority
+					if a.button(c, S("sidebar.filterReset")).FontSize(12).MinHeight(a.actionSize()).Disabled(!changed).Clicked() {
+						n.query, n.filter, n.drafts, n.pinned, n.sort = "", filterAll, false, false, sortPriority
+						a.sidebarList.ScrollTo(0, ui.Start)
 					}
-					a.sidebarList.ScrollTo(0, ui.Start)
-				}
-				if a.button(c, S("drafts.short")).Label(S("drafts.title")).FontSize(11).Clicked() {
-					a.openDrafts()
-				}
-				if a.button(c, S("groups.legacyShort")).Label(S("groups.legacyLabel")).FontSize(11).Clicked() {
-					k := core.SessionKey{}
-					if a.hasSel {
-						k = a.selected
-					}
-					a.openGroupManager(k)
-				}
+				})
 			})
 		})
 	})
 	if panel.Dismissed() {
-		a.sidebarNav.refocusFilters = true
+		n.refocusFilters = true
 		c.Invalidate()
 	}
 }
 
-// sidebarPanelClear drops the filter conditions only: the range, the panel
-// state and the selected conversation stay as they are.
-func (a *App) sidebarPanelClear() {
-	a.sidebarNav.query = ""
-	a.sidebarNav.filter = filterAll
-	a.sidebarNav.drafts = false
-	a.sidebarNav.pinned = false
-	a.sidebarNav.group = ""
-	a.sidebarList.ScrollTo(0, ui.Start)
+func (a *App) sidebarFilterChoice(c *ui.Context, value *int, option int, label string) {
+	checked := *value == option
+	b := ui.ButtonBase(c).Label(label).Role(ui.RoleRadio).Checked(checked).Grow(1).Basis(0).
+		MinHeight(a.actionSize()).Radius(RadiusControl).Padding(0, Space4)
+	color := a.pal.Text2
+	if checked {
+		b.Background(a.pal.Selected)
+		color = a.pal.AccentText
+	} else if b.Hovered() || b.Pressed() {
+		b.Background(a.pal.Hover)
+	}
+	b.Children(func() {
+		ui.Text(c, label).FontSize(12).TextColor(color).MaxLines(1)
+	})
+	if b.Clicked() && !checked {
+		*value = option
+		a.sidebarList.ScrollTo(0, ui.Start)
+	}
 }
 
 func (a *App) sidebarNoMatches(c *ui.Context) {

@@ -84,7 +84,7 @@ func TestSourcesHeaderDefaultsAreReduced(t *testing.T) {
 			t.Errorf("G0 default header still renders %q at %+v", banned, rect)
 		}
 	}
-	for _, want := range []string{S("sidebar.filtersShort"), S("header.search")} {
+	for _, want := range []string{S("sidebar.filtersLabel"), S("header.search")} {
 		if _, ok := tt.Find(want); !ok {
 			t.Errorf("G0 default header lost %q", want)
 		}
@@ -248,21 +248,19 @@ func TestLegacyGroupsStayAndStayReachable(t *testing.T) {
 	if _, ok := tt.Find(S("groups.manageLabel")); ok {
 		t.Error("G2 the default header still offers the groups manager")
 	}
-	// The entry lives in the filter panel, so it is reached the way a keyboard
-	// user reaches anything else in the header: Tab to the panel, Enter, then
-	// the entry itself. One entry, no group filter row in the default header.
-	if _, ok := tt.Find(S("groups.legacyShort")); ok {
-		t.Error("G2 the legacy groups entry is also in the default header")
-	}
-	if err := tt.Click(S("sidebar.filtersShort")); err != nil {
+	if err := tt.Click(S("sidebar.filtersLabel")); err != nil {
 		t.Fatalf("G2 panel entry unusable: %v", err)
 	}
 	tt.Frame()
-	entryRect, ok := tt.Find(S("groups.legacyShort"))
+	if err := tt.Click(S("sidebar.filterTools")); err != nil {
+		t.Fatalf("G2 tools entry unusable: %v", err)
+	}
+	tt.Frame()
+	entryRect, ok := tt.Find(S("groups.legacyLabel"))
 	if !ok {
 		t.Fatal("G2 no keyboard-reachable legacy groups entry")
 	}
-	if err := tt.Click(S("groups.legacyShort")); err != nil {
+	if err := tt.Click(S("groups.legacyLabel")); err != nil {
 		t.Fatalf("G2 entry not usable: %v", err)
 	}
 	tt.Frame()
@@ -307,7 +305,7 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 	if a.sidebarNav.panel {
 		t.Fatal("G3 the panel starts open")
 	}
-	for _, key := range []string{"sidebar.filter", "sidebar.hasDraft", "sidebar.pinnedOnly", "sidebar.sortLabel"} {
+	for _, key := range []string{"sidebar.filter", "sidebar.hasDraft", "sidebar.pinnedOnly", "sidebar.sortRecent"} {
 		if _, ok := tt.Find(S(key)); ok {
 			t.Errorf("G3 %q renders while the panel is closed", key)
 		}
@@ -322,7 +320,7 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 	for i := 0; i < 40; i++ {
 		tt.Key(0, ui.KeyTab)
 		tt.Frame()
-		if tt.Focused(S("sidebar.filtersShort")) {
+		if tt.Focused(S("sidebar.filtersLabel")) {
 			reached = true
 			break
 		}
@@ -347,7 +345,7 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, key := range []string{"sidebar.filter", "sidebar.hasDraft", "sidebar.pinnedOnly", "sidebar.sortLabel"} {
+	for _, key := range []string{"sidebar.filter", "sidebar.hasDraft", "sidebar.pinnedOnly", "sidebar.sortRecent"} {
 		if _, ok := tt.Find(S(key)); !ok {
 			t.Errorf("G3 the open panel is missing %q", key)
 		}
@@ -355,7 +353,7 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 	if a.sidebarNav.sort != sortPriority {
 		t.Errorf("G3 default order is %d, want the needs-first one", a.sidebarNav.sort)
 	}
-	if err := tt.Click(S("sidebar.sortLabel")); err != nil {
+	if err := tt.Click(S("sidebar.sortRecent")); err != nil {
 		t.Fatalf("G3 sort control unusable: %v", err)
 	}
 	tt.Frame()
@@ -376,7 +374,7 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 	if a.sidebarNav.panel {
 		t.Fatal("G3 Escape did not close the panel")
 	}
-	if !tt.Focused(S("sidebar.filtersShort")) {
+	if !tt.Focused(S("sidebar.filtersLabel")) {
 		t.Error("G3 Escape did not return the focus to the panel entry")
 	}
 	if a.sidebarNav.query != "Recent" {
@@ -405,10 +403,10 @@ func TestSessionRowIdentityIsNotRepeated(t *testing.T) {
 	tt.Frame()
 	first := single.sidebarItems()[1].row
 	title, titleOK := tt.Find(first.Title)
-	meta := single.sourceKindLabel(first.Session.Source) + " · " + view.Ago(first.Session.Updated, time.Now())
-	secondary, metaOK := tt.Find(meta)
-	if !titleOK || !metaOK || secondary.Y <= title.Y || secondary.Y >= title.Y+RowHeight || secondary.X != title.X {
-		t.Errorf("G4 source and time should share a line under its title: title=%+v metadata=%+v", title, secondary)
+	source, sourceOK := tt.Find(S("sidebar.local"))
+	age, ageOK := tt.Find(view.Ago(first.Session.Updated, time.Now()))
+	if !titleOK || !sourceOK || !ageOK || source.Y <= title.Y || source.Y >= title.Y+RowHeight || age.X <= source.X {
+		t.Errorf("G4 source and time should share a line under its title: title=%+v source=%+v time=%+v", title, source, age)
 	}
 	for _, it := range single.sidebarItems() {
 		if it.header || it.next {

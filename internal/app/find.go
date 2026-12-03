@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 )
@@ -97,6 +96,7 @@ func (a *App) locateHistoryRow(i int) {
 		a.folded[e.ID] = true
 	}
 	a.following = false
+	a.turnJump = turnJumpState{}
 	a.list.FollowEnd = false
 	a.list.ScrollTo(i, ui.Start)
 	a.refresh()
@@ -105,7 +105,7 @@ func (a *App) locateHistoryRow(i int) {
 func (a *App) searchBar(c *ui.Context) {
 	ui.Column(c).Width(min(float32(720), a.proseWidth(c))).AlignSelf(ui.Center).
 		Padding(Space12).Gap(Space8).Radius(RadiusPanel).
-		Material(glass.Glass{Tint: a.pal.Panel.Alpha(0.78)}).Children(func() {
+		Material(a.pal.chrome()).Children(func() {
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			in := a.textInput(c.Key("conversation-find-query"), &a.query).Placeholder(S("search.placeholder")).Grow(1).AutoFocus().Label(S("search.label"))
 			if in.Changed() {

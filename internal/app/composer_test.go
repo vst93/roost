@@ -21,7 +21,7 @@ func TestComposerSubmitChords(t *testing.T) {
 		mods ui.Modifiers
 		want bool
 	}{
-		{ui.KeyEnter, 0, true}, {ui.KeyEnter, ui.Ctrl, true}, {ui.KeyEnter, ui.Cmd, true},
+		{ui.KeyEnter, 0, false}, {ui.KeyEnter, ui.Ctrl, true}, {ui.KeyEnter, ui.Cmd, true},
 		{ui.KeyEnter, ui.Shift, false}, {ui.KeyEnter, ui.Alt, false},
 		{ui.KeyEnter, ui.Ctrl | ui.Shift, false}, {ui.KeyEscape, 0, false}, {ui.KeySpace, 0, false},
 	} {

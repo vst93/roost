@@ -113,7 +113,7 @@ func TestComposerToolRowIsOne(t *testing.T) {
 		t.Fatalf("queue action is not beside the editor: action=%+v editor=%+v", queue.Bounds, editor)
 	}
 	if field, ok := tt.AccessByRole(ui.RoleTextField, S("composer.label")); !ok ||
-		field.Description != S("composer.newlineKey") || queue.Description != S("composer.answerFirst") {
+		field.Description != composerKeys() || queue.Description != S("composer.answerFirst") {
 		t.Fatalf("editing or queue guidance is missing: editor=%q queue=%q", field.Description, queue.Description)
 	}
 	if tt.HasText("Shift+Enter") || tt.HasText(S("composer.answerFirst")) {

@@ -82,7 +82,9 @@ func TestPinnedFilterKeyboardShortWindowAndNextNeeds(t *testing.T) {
 	if _, ok := tt.Find(S("sidebar.pinnedOnly")); ok {
 		t.Fatal("collapsed short filters exposed")
 	}
-	tt.Click(S("sidebar.filtersShort"))
+	if err := tt.Click(S("sidebar.filtersLabel")); err != nil {
+		t.Fatal(err)
+	}
 	tt.Frame()
 	if err := tt.Click(S("sidebar.pinnedOnly")); err != nil {
 		t.Fatal(err)

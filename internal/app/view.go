@@ -85,24 +85,7 @@ func (a *App) View(c *ui.Context) {
 // desktop behind it.
 func (a *App) glass(c *ui.Context) bool { return c.Vibrancy() }
 
-// floatGlass reports whether a floating surface — the composer, a dialog —
-// is drawn as glass. It always is: `glass.Glass` is a shader of this frame's
-// own pixels, so there is nothing platform-specific left to ask about. Reduce
-// Transparency is not asked about here either; the plugin reads it itself and
-// falls back to an opaque surface, which is the one place that decision
-// belongs.
-func (a *App) floatGlass() bool { return true }
-
-// overlaySurface gives a floating panel its surface.
-//
-// Over the material the panel is a pane of glass: what it covers — the dimmed
-// transcript — shows through it frosted, which is what makes a dialog feel laid
-// on the window rather than pasted over it. With no material (Linux, Windows
-// before 11 22H2) the same panel is the elevated grey, because a hole in a
-// window with nothing behind it is a hole, not a material.
-//
-// The panel must already carry its Radius: glass is shaped by the element's
-// radius, exactly as a background is, so the caller keeps its own corners.
+// overlaySurface styles dialogs independently of the window's native material.
 func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
 	if w, _ := c.Size(); w > 0 {
 		panel = a.sheetPanel(panel, w)
@@ -138,55 +121,26 @@ func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
 	if !c.Preferences().ReduceMotion {
 		panel = panel.AnimatePose(pose, ui.Animation{Duration: MotionOverlay})
 	}
-	// The rim and the lift are here, not at the twelve call sites: they are
-	// what makes a panel read as laid on the window rather than as a region of
-	// it, and a dialog that came out with neither would be a rectangle of one
-	// grey against another with no edge at all. Ten of the twelve had their
-	// own `.Border(1, Stroke)` and two had a shadow instead; both are now one
-	// answer in one place.
-	//
-	// The rim is a stroke rather than the hairline grey because a stroke
-	// composites over whatever the panel is made of — glass or elevated grey —
-	// and the hairline is an opaque colour that only works on an opaque
-	// surface.
-	panel = panel.Border(1, a.pal.Stroke)
-	if a.floatGlass() {
-		// Liquid Glass, from the plugin: it bends and lights the pane, which is
-		// what the style is. The 40-point blur of criterion 1 is on the
-		// backdrop behind it (overlayBack), where it is a backdrop blur rather
-		// than a panel's material — `glass.Blur{Radius: OverlayBlur}`.
-		return panel.Material(glass.Glass{})
+	if a.pal.isLight() {
+		return a.pal.Elevation(panel.Border(1, a.pal.Hairline.Alpha(.65)).
+			Material(chromeGlass{tint: a.pal.Bg.Alpha(.86), blur: Space16}))
 	}
-	return a.pal.Elevation(panel.Background(a.pal.Elevated))
+	return panel.Border(1, a.pal.Stroke).Material(glass.Glass{})
 }
 
-// overlayBack is the dimmed backdrop every dialog is laid on, and where the
-// dialog sits in it.
-//
-// On a desktop that is the middle of the window: a dialog is a thing you look
-// at. On a phone it is the bottom edge: a dialog there is a sheet, and a sheet
-// that floated in the middle at thumb height would be the one place nobody can
-// reach. Both are the same backdrop; only the alignment differs, so every
-// dialog gets the phone's shape without knowing it has one.
+// overlayBack centers desktop dialogs and anchors phone sheets to the bottom.
 func (a *App) overlayBack(c *ui.Context) ui.Element {
 	back := ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal()
-	if a.floatGlass() {
-		// Criterion 1's 40-point blur, and it belongs here rather than on the
-		// panel: the material covers the window behind the dialog, which is the
-		// thing that has to be blurred. `glass.Blur` is the plugin's knob for
-		// it — an earlier draft of DESIGN.md claimed the toolkit offered no
-		// such knob, and that was wrong: `Blur{Radius: 40}` is exactly it.
-		//
-		// The dim is a child, because a material replaces an element's
-		// background: blur first, then the scrim over it, then the panel.
-		back.Material(glass.Blur{Radius: OverlayBlur})
-		back.Children(func() {
-			ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true).
-				Background(ui.RGBA(0, 0, 0, 0.34))
-		})
-	} else {
-		back.Background(ui.RGBA(0, 0, 0, 0.55))
+	scrim, blur := ui.RGBA(0, 0, 0, .32), OverlayBlur
+	if a.pal.isLight() {
+		scrim, blur = ui.RGBA(255, 255, 255, .22), Space16
 	}
+	if !c.Preferences().ReduceTransparency {
+		back.Material(glass.Blur{Radius: blur})
+	}
+	back.Children(func() {
+		ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true).Background(scrim)
+	})
 	if a.phone() {
 		return back.Justify(ui.End).AlignItems(ui.Stretch)
 	}
@@ -437,7 +391,8 @@ func (a *App) tabBar(c *ui.Context) {
 // The list can scroll under the glass. Fixed controls such as Find and the
 // terminal toolbar need their own space so they remain visible and clickable.
 func (a *App) conversationPane(c *ui.Context, bar ui.TitleBar) {
-	a.header(c, bar)
+	turns := conversationTurns(a.transcript)
+	a.header(c, bar, turns)
 	var inset, listInset float32
 	if a.hasSel {
 		if c.Preferences().ReduceTransparency || a.local.Err() != nil || a.termOpen || a.loading || a.loadErr != nil {
@@ -448,7 +403,7 @@ func (a *App) conversationPane(c *ui.Context, bar ui.TitleBar) {
 	}
 	ui.Column(c).Absolute().Top(inset).Left(0).Right(0).Bottom(0).Children(func() {
 		a.localStorageBanner(c)
-		a.chatArea(c, listInset)
+		a.chatArea(c, listInset, turns)
 	})
 	if listInset > 0 {
 		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(listInset).
@@ -464,21 +419,31 @@ func (a *App) conversationPane(c *ui.Context, bar ui.TitleBar) {
 
 // chromeGlass softens the transcript under bars and the composer. A uniform
 // tint keeps their rounded ends from picking up the bevel's dark seams.
-type chromeGlass struct{ tint ui.Color }
+type chromeGlass struct {
+	tint ui.Color
+	blur float32
+}
+
+func (p Palette) chrome() chromeGlass {
+	if p.isLight() {
+		return chromeGlass{tint: p.Elevated.Alpha(.32), blur: Space4}
+	}
+	return chromeGlass{tint: p.Elevated.Alpha(.40), blur: Space8}
+}
 
 func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float32) {
 	tint := g.tint
 	if p.Preferences().ReduceTransparency {
 		tint.A = 255
 	} else {
-		glass.Blur{Radius: Space8}.PaintMaterial(p, bounds, radii)
+		glass.Blur{Radius: g.blur}.PaintMaterial(p, bounds, radii)
 	}
 	p.FillRadii(bounds, radii, tint)
 }
 
 // chatArea holds the transcript and the floating composer. The terminal and
 // search are separate overlays in conversationPane.
-func (a *App) chatArea(c *ui.Context, listInset float32) {
+func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTurn) {
 	ui.Box(c).Grow(1).FillWidth().FillHeight().Children(func() {
 		inset := float32(0)
 		if a.hasSel {
@@ -489,9 +454,17 @@ func (a *App) chatArea(c *ui.Context, listInset float32) {
 			// Keep the jump control clear of the text while reading history.
 			bottom, inset = inset, 0
 		}
-		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(bottom).Children(func() {
-			a.transcriptView(c, listInset, inset)
+		rail := a.hasSel && wide(c) && len(turns) > 1
+		right := float32(0)
+		if rail {
+			right = turnGutter
+		}
+		ui.Column(c).Absolute().Top(0).Left(0).Right(right).Bottom(bottom).Children(func() {
+			a.transcriptView(c, listInset, inset, right, len(turns) > 1)
 		})
+		if rail {
+			a.turnRail(c, turns, listInset)
+		}
 		if !a.hasSel {
 			return
 		}
@@ -719,15 +692,14 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem) {
 	a.sessionRow(c, r, it.row)
 }
 
-// sourceKindLabel is the only source identity shown in a conversation row.
-// Names and IDs remain available to accessibility and context menus, while the
-// visual list says only what helps a person scan: local or remote.
-func (a *App) sourceKindLabel(id core.SourceID) string {
-	s := a.sourceOf(id)
-	if sourceSection(a.settings.Get(), s) == settingsRemote {
-		return S("sidebar.remote")
+// Keep a quiet textual distinction even without color perception.
+func (a *App) sessionSourceTag(c *ui.Context, id core.SourceID) {
+	label, ink, fill := S("sidebar.local"), a.pal.Text2, a.pal.Text.Alpha(.06)
+	if sourceSection(a.settings.Get(), a.sourceOf(id)) == settingsRemote {
+		label, ink, fill = S("sidebar.remote"), a.pal.AccentText, a.pal.Accent.Alpha(.10)
 	}
-	return S("sidebar.local")
+	ui.Text(c, label).FontSize(FontLabel).FixedLineHeight(Space16).TextColor(ink).
+		Background(fill).Padding(0, Space4).Radius(RadiusPill).Shrink(0).MaxLines(1)
 }
 
 // sessionRow gives the title a full line and keeps secondary information together.
@@ -754,13 +726,11 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
 				title.Bold()
 			}
 			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-				meta := a.sourceKindLabel(s.Source)
-				if age := view.Ago(s.Updated, time.Now()); age != "" {
-					meta += " · " + age
-				}
-				info := ui.Text(c, meta).FontSize(FontLabel).TextColor(a.pal.Text3).Grow(1).MaxLines(1)
+				a.sessionSourceTag(c, s.Source)
+				age := ui.Text(c, view.Ago(s.Updated, time.Now())).FontSize(FontLabel).
+					TextColor(a.pal.Text3).Grow(1).MaxLines(1)
 				if !s.Updated.IsZero() {
-					info.Tooltip(s.Updated.Local().Format(time.DateTime))
+					age.Tooltip(s.Updated.Local().Format(time.DateTime))
 				}
 				if row.Draft {
 					ui.Text(c, S("sidebar.draft")).FontSize(11).TextColor(a.pal.Text3)
@@ -784,10 +754,8 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
 					ui.Text(c, S("sidebar.failed")).FontSize(FontLabel).TextColor(a.pal.Blocked).MaxLines(1)
 				}
 				if row.Queued > 0 {
-					ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, icon("queue")).Size(10, 10).TextColor(a.pal.Working)
-						ui.Text(c, fmt.Sprint(row.Queued)).FontSize(FontLabel).TextColor(a.pal.Working)
-					})
+					label := fmt.Sprintf(S("sidebar.queuedCount"), row.Queued)
+					ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Working).MaxLines(1)
 				}
 				if row.Unread > 0 {
 					ui.Text(c, fmt.Sprint(row.Unread)).FontSize(FontLabel).FixedLineHeight(14).Bold().
@@ -1037,7 +1005,7 @@ func (a *App) connectionLine(c *ui.Context) {
 
 // Only the title and actions need glass. Leave the space between them open to
 // the transcript, including pointer and wheel input.
-func (a *App) header(c *ui.Context, bar ui.TitleBar) {
+func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 	if !a.hasSel {
 		return
 	}
@@ -1045,7 +1013,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 	ui.Row(c).Absolute().Left(Space8).Right(Space8).Top(a.headerTop(bar)).Height(ToolbarHeight).
 		Gap(Space4).AlignItems(ui.Center).PassThrough().ZIndex(2).Children(func() {
 		ui.Row(c).Height(ToolbarHeight).Padding(0, Space12).Gap(Space8).AlignItems(ui.Center).
-			Shrink(1).MinWidth(0).Radius(RadiusPanel).DragWindow().Material(chromeGlass{a.pal.Elevated.Alpha(0.47)}).Children(func() {
+			Shrink(1).MinWidth(0).Radius(RadiusPanel).DragWindow().Material(a.pal.chrome()).Children(func() {
 			if !wide(c) {
 				if b := bareIconSquare(c, "chevron-left", S("header.back"), a.actionSize()); b.Clicked() {
 					a.showSessionList()
@@ -1086,7 +1054,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 					})
 			}
 			ui.Row(c).Shrink(0).Gap(headerActionGap).AlignItems(ui.Center).Padding(Space4).
-				Radius(RadiusPill).Material(chromeGlass{a.pal.Elevated.Alpha(0.47)}).Children(func() {
+				Radius(RadiusPill).Material(a.pal.chrome()).Children(func() {
 				searchBtn := bareIconSquare(c, "search", S("header.search"), a.actionSize()).Tooltip(S("search.label"))
 				if a.palette.focusReturn {
 					searchBtn.Focus()
@@ -1113,6 +1081,9 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 				// iconButton carries the drawing, and PopoverMenuButton hangs
 				// the menu off it. Before this it was a "⋯" character, which
 				// the surrounding 1.5-point drawings made look like a typo.
+				if !wide(c) && len(turns) > 1 {
+					a.turnPicker(c, turns, a.currentTurn(turns), false)
+				}
 				more := bareIconSquare(c, "more", S("header.more"), a.actionSize())
 				more.PopoverMenuButton(func(m *ui.Menu) {
 					// On a phone the two actions the header had no room for
@@ -1258,7 +1229,7 @@ func (a *App) sourceOf(id core.SourceID) core.Source {
 }
 
 // transcriptView is the scrolling list of events.
-func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32) {
+func (a *App) transcriptView(c *ui.Context, listInset, composerInset, gutter float32, trackTurn bool) {
 	evs := a.transcript
 	hasPreview := a.preview != nil && a.hasSel
 	count := len(evs)
@@ -1343,6 +1314,13 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32) {
 		}
 		// The find bar and error banners come and go above this list. Give
 		// the widget (not only its rows) a stable identity before construction.
+		w, _ := c.Size()
+		if wide(c) {
+			w -= a.sidebarWidth + 1
+		}
+		prose := max(0, min(readingWidth, w-2*transcriptPad-gutter))
+		readingTop := float32(0)
+		rowAtTop := 0
 		transcript := ui.List(c.Key("transcript"), &a.list, count, func(i int) {
 			// One centred column of reading width: a 1400-point window with the
 			// prose pinned to the left edge is what made the transcript read as
@@ -1357,13 +1335,31 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32) {
 							}
 							ui.Text(c, label).FontSize(11).TextColor(a.pal.Working).Padding(Space4, 0)
 						}
-						a.eventRow(c, evs[i], prevEvent(evs, i))
+						a.eventRow(c, evs[i], prevEvent(evs, i), prose)
+					}).DrawOver(func(_ *ui.Painter, r ui.Rect) {
+						if trackTurn && r.Y <= readingTop && r.Y+r.H > readingTop {
+							rowAtTop = max(i, rowAtTop)
+						}
 					})
 				} else {
-					a.livePreviewView(c)
+					a.livePreviewView(c, prose)
 				}
 			})
 		}).Grow(1).Padding(Space16+listInset, transcriptPad, Space16, transcriptPad).PaddingBottom(Space16 + composerInset).Gap(0).Justify(ui.Start)
+		if trackTurn {
+			transcript.Draw(func(_ *ui.Painter, r ui.Rect) {
+				readingTop, rowAtTop = r.Y+Space16+listInset+1, 0
+			}).DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+				if rowAtTop != a.turnAtTop {
+					a.turnAtTop = rowAtTop
+					c.Invalidate()
+				}
+				if jump := &a.turnJump; jump.id != "" && !jump.ready {
+					jump.first, jump.last = a.list.Visible()
+					jump.ready = true
+				}
+			})
+		}
 		if a.bodyFocus || a.bodyFocused {
 			// A session with no editor still has a body to come back to. It is
 			// focusable only while it holds the keyboard, so it never joins the
@@ -1383,12 +1379,12 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32) {
 
 // livePreviewView is deliberately separate from the official conversation:
 // it is only the latest live excerpt, never another historical message.
-func (a *App) livePreviewView(c *ui.Context) {
+func (a *App) livePreviewView(c *ui.Context, w float32) {
 	e := a.preview
 	if e == nil {
 		return
 	}
-	ui.Column(c).Width(a.proseWidth(c)).Padding(Space24, 0, 0, 0).Gap(Space8).Children(func() {
+	ui.Column(c).Width(w).Padding(Space24, 0, 0, 0).Gap(Space8).Children(func() {
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, S("preview.title")).FontSize(11).Bold().TextColor(a.pal.Text2).Grow(1)
 			if b := iconSquare(c, "close", S("action.dismiss"), a.tapSize(28)); b.Clicked() {
@@ -1471,8 +1467,7 @@ func side(e core.Event) core.Role {
 
 // eventRow draws one transcript event: a bubble for the person, Markdown for
 // the agent, one folded line for a tool call.
-func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
-	w := a.proseWidth(c)
+func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event, w float32) {
 	grouped := sameRun(prev, e)
 	gap := Space24
 	if prev.ID == "" {
@@ -1516,15 +1511,15 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 		}
 		switch e.Kind {
 		case core.EventTool, core.EventThinking:
-			a.foldedRow(c, e)
+			a.foldedRow(c, e, w)
 		case core.EventError:
-			ui.Column(c).Padding(Space12, Space12).Radius(RadiusControl).Gap(Space4).
-				Background(a.pal.Elevated).Children(func() {
-				ui.Text(c, S("event.error")).FontSize(11).Bold().TextColor(a.pal.Blocked)
-				ui.Text(c, e.Text).FontSize(13).TextColor(a.pal.Text).Selectable()
-			})
+			a.diagnosticView(c, e.Text, longDiagnostic(e.Text))
 		case core.EventNotice:
-			ui.Text(c, e.Text).FontSize(12).TextColor(a.pal.Text3)
+			if commandFailure(e.Text) {
+				a.diagnosticView(c, e.Text, longDiagnostic(e.Text))
+			} else {
+				ui.Text(c, e.Text).FontSize(12).TextColor(a.pal.Text3)
+			}
 		default:
 			if e.Kind == core.EventMessage && e.Role == core.RoleAssistant {
 				a.transcriptMarkdown(c, e)
@@ -1543,10 +1538,15 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 // transcriptMarkdown uses the same native parser for history and the live
 // excerpt. Stream can render an unfinished fence or inline span in place.
 func (a *App) transcriptMarkdown(c *ui.Context, e core.Event) {
+	opts := &a.md
+	if e.Role == core.RoleAssistant {
+		opts = &a.replyMarkdown
+		opts.WrapCode = a.md.WrapCode
+	}
 	if e.Streaming {
-		markdown.Stream(c, e.Text, &a.md)
+		markdown.Stream(c, e.Text, opts)
 	} else {
-		markdown.View(c, e.Text, &a.md)
+		markdown.View(c, e.Text, opts)
 	}
 }
 
@@ -1571,10 +1571,18 @@ func (a *App) eventTokens(c *ui.Context, e core.Event) {
 
 // foldedRow is a tool call or a reasoning block: one monospace line, opened by
 // a click into its body.
-func (a *App) foldedRow(c *ui.Context, e core.Event) {
-	w := a.proseWidth(c)
+func (a *App) foldedRow(c *ui.Context, e core.Event, w float32) {
 	open := a.folded[e.ID]
-	label := view.EventHeading(e)
+	label, text := view.EventHeading(e), e.Text
+	if e.Kind == core.EventTool {
+		if summary, output, ok := terminalResult(text); ok {
+			label = summary
+			if e.Tool != "" {
+				label = e.Tool + " · " + label
+			}
+			text = output
+		}
+	}
 	if e.Kind == core.EventThinking {
 		label = S("event.thinking")
 	}
@@ -1613,7 +1621,7 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 			Children(func() {
 				ui.Column(c).Radius(RadiusControl).Background(a.pal.Code).Children(func() {
 					ui.Row(c).Padding(Space4, Space12).Gap(Space8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, fmt.Sprintf(S("event.lines"), strings.Count(e.Text, "\n")+1)).FontSize(11).TextColor(a.pal.Text3)
+						ui.Text(c, fmt.Sprintf(S("event.lines"), strings.Count(text, "\n")+1)).FontSize(11).TextColor(a.pal.Text3)
 						ui.Spacer(c)
 						if e.Truncated && a.capsOf(a.selected).Has(core.CapExpand) {
 							if a.button(c, S("event.expand")).FontSize(11).Disabled(!a.connected(a.selected)).Clicked() {
@@ -1625,9 +1633,9 @@ func (a *App) foldedRow(c *ui.Context, e core.Event) {
 						}
 					})
 					ui.Scroll(c).MaxHeight(320).Padding(Space8, Space12, Space12, Space12).Children(func() {
-						text := ui.Text(c, e.Text).FontSize(12).TextColor(a.pal.Text2).LineHeight(1.5).Selectable()
+						body := ui.Text(c, text).FontSize(12).TextColor(a.pal.Text2).LineHeight(1.5).Selectable()
 						if e.Kind == core.EventTool {
-							text.Font("monospace")
+							body.Font(MonoCode)
 						}
 					})
 				})

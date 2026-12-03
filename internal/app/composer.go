@@ -1,16 +1,25 @@
 package app
 
 import (
+	"fmt"
+	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 )
 
-// Only deliberate submit chords send. Shift/Alt+Enter remain editing keys;
-// Escape is navigation, never an implicit request to interrupt a runtime.
+// Plain and Shift+Enter use the native multiline editor.
 func composerSubmit(key ui.Key, mods ui.Modifiers) bool {
-	return key == ui.KeyEnter && (mods == 0 || mods == ui.Ctrl || mods == ui.Cmd)
+	return key == ui.KeyEnter && (mods == ui.Ctrl || mods == ui.Cmd)
+}
+
+func composerKeys() string {
+	mod := "Ctrl"
+	if runtime.GOOS == "darwin" {
+		mod = "⌘"
+	}
+	return fmt.Sprintf(S("composer.newlineKey"), mod)
 }
 
 func composerEditorMaxHeight(height float32) float32 {
@@ -43,6 +52,7 @@ func (a *App) composerView(c *ui.Context) {
 				}))
 				if e.Clicked() {
 					a.following = true
+					a.turnJump = turnJumpState{}
 					a.list.FollowEnd = true
 					a.list.ScrollToEnd()
 					a.refresh()
@@ -90,9 +100,8 @@ func (a *App) composerView(c *ui.Context) {
 				}
 			})
 		}
-		// The input and its actions form a single row. Only the editor grows.
 		ui.Row(c).Padding(Space4, Space8).Gap(Space4).AlignItems(ui.End).Radius(RadiusPanel).
-			Material(chromeGlass{a.pal.Elevated.Alpha(0.50)}).Children(func() {
+			Material(a.pal.chrome()).Children(func() {
 			maxHeight := composerEditorMaxHeight(h)
 			// Replace the theme's tall minimum with one thumb-sized line.
 			in := a.textArea(c.Key(struct {
@@ -101,7 +110,8 @@ func (a *App) composerView(c *ui.Context) {
 			}{"composer", k}), &a.composer).
 				Grow(1).MinWidth(0).Lines(1, 100).MinHeight(TouchTarget).MaxHeight(maxHeight).Padding(Space8).
 				FixedLineHeight(21).FontSize(FontInput).Label(S("composer.label")).Placeholder(S("composer.placeholder")).
-				Description(S("composer.newlineKey")).Border(0, ui.Transparent).Background(ui.Transparent)
+				Description(composerKeys()).Tooltip(composerKeys()).ReturnKey(ui.ReturnDefault).
+				Border(0, ui.Transparent).Background(ui.Transparent)
 			in.OnChange(a.saveDraft)
 			in.OnTextKey(func(key ui.TextKey) bool {
 				if composerSubmit(key.Key, key.Mods) {
@@ -164,7 +174,7 @@ func (a *App) composerView(c *ui.Context) {
 			if showSend && (caps.Has(core.CapSend) || (!online && !a.sourceOf(k.Source).Kind.ReadOnly())) {
 				tooltip := label
 				if writable {
-					tooltip += " · Enter\n" + S("composer.newlineKey")
+					tooltip += "\n" + composerKeys()
 					if hint != "" {
 						tooltip += "\n" + hint
 					}

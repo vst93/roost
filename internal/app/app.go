@@ -93,10 +93,12 @@ type App struct {
 	// sidebar's. They belong to the app rather than the elements, whose local
 	// state mygo dev writes down as JSON and reads back on a restart: a
 	// ListState does not survive that, so the list came back inconsistent.
-	list        ui.ListState
-	sidebarList ui.ListState
-	// md is the Markdown options shared by every message.
-	md markdown.Options
+	list          ui.ListState
+	sidebarList   ui.ListState
+	turnAtTop     int
+	turnJump      turnJumpState
+	md            markdown.Options
+	replyMarkdown markdown.Options // agent replies also recognize command diagnostics
 
 	// folded records which tool lines are open, by event id.
 	folded map[string]bool
@@ -372,6 +374,7 @@ func (a *App) open(k core.SessionKey) {
 	a.transcript = nil
 	a.clearPreview()
 	a.list = ui.ListState{}
+	a.turnAtTop, a.turnJump = 0, turnJumpState{}
 	a.following = true
 	a.closeFind()
 	a.queueExpanded = false
@@ -634,6 +637,17 @@ func (a *App) applyLook() {
 func (a *App) applyMarkdown() {
 	a.md.Theme = a.markdownTheme()
 	a.md.CodeBlock = a.codeBlock
+	a.replyMarkdown.Theme = a.md.Theme
+	a.replyMarkdown.Block = a.markdownDiagnostic
+	a.replyMarkdown.CodeBlock = func(c *ui.Context, b *markdown.CodeBlockView) {
+		text := b.Code()
+		long := longDiagnostic(text)
+		if commandFailure(text) || long && (b.Language == "log" || b.Language == "stderr" || b.Language == "output") {
+			a.diagnosticView(c, text, long)
+			return
+		}
+		a.codeBlock(c, b)
+	}
 }
 
 // S is the window's shortcut to the message table.

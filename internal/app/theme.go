@@ -84,6 +84,8 @@ type Palette struct {
 	Shadow ui.Color
 }
 
+func (p Palette) isLight() bool { return p.Panel.R > p.Text.R }
+
 // Dark is the default palette: three depths of macOS greys, one system blue,
 // and status colours that clear 4.5:1 on every surface they are written on —
 // including the 18% blue selected row, which is the darkest of them.

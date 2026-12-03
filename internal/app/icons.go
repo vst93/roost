@@ -32,7 +32,7 @@ var iconSet = sync.OnceValue(func() map[string]*ui.SVG {
 		"gear", "help", "plus", "close",
 		"chevron-left", "chevron-right", "chevron-down",
 		"arrow-left", "arrow-right", "arrow-up", "arrow-down",
-		"search", "refresh", "more",
+		"search", "refresh", "more", "filter",
 		"send", "stop", "copy",
 		"nest", "queue", "sessions", "chat",
 		"alert", "check",

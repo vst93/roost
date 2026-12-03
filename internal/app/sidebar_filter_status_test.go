@@ -98,7 +98,7 @@ func TestSidebarFilterSummaryPreservesQueryFocusAndUndo(t *testing.T) {
 	a := focusTestApp(t)
 	tt := ui.NewTester(a.sidebarControls, 288, 820)
 	tt.Frame()
-	if err := tt.Click(S("sidebar.filtersShort")); err != nil {
+	if err := tt.Click(S("sidebar.filtersLabel")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -149,7 +149,7 @@ func TestSidebarFilterSummaryCompactAndTranslations(t *testing.T) {
 		if _, ok := tt.Find(S("sidebar.clearFilters")); !ok {
 			t.Fatal("clear inaccessible in compact summary")
 		}
-		if _, ok := tt.Find(S("sidebar.filtersShort")); ok {
+		if _, ok := tt.Find(S("sidebar.filtersLabel")); ok {
 			t.Fatal("the panel entry leaked into the compact summary")
 		}
 	}

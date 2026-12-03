@@ -118,8 +118,8 @@ func TestTranscriptRendersMarkdownInUserMessagesAndLivePreview(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(a.theme)
 		a.md.WrapCode = true
-		a.eventRow(c, user, core.Event{})
-		a.livePreviewView(c)
+		a.eventRow(c, user, core.Event{}, a.proseWidth(c))
+		a.livePreviewView(c, a.proseWidth(c))
 	}, 390, 844)
 	tt.Advance(time.Second)
 	tt.Frame()

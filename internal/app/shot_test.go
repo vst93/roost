@@ -49,6 +49,9 @@ func TestShots(t *testing.T) {
 		{"conversation-light", 1240, 820, false, i18n.EN, true, true, 300 * time.Millisecond},
 		{"conversation-narrow", 640, 820, true, i18n.EN, true, true, 300 * time.Millisecond},
 		{"palette-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
+		{"palette-light", 1240, 820, false, i18n.EN, true, false, 300 * time.Millisecond},
+		{"filters-light", 1240, 820, false, i18n.EN, true, false, 300 * time.Millisecond},
+		{"turns-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
 		{"settings-dark", 1240, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
 		{"settings-narrow", 640, 820, true, i18n.EN, false, false, 300 * time.Millisecond},
 		{"error-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
@@ -161,11 +164,20 @@ func TestShots(t *testing.T) {
 				t.Fatalf("%s: the read-only fixture has a draft", c.name)
 			}
 			t.Logf("%s: source=%s session=%s connected=true caps=CapList|CapRead draft=empty", c.name, a.selected.Source, a.selected.ID)
-		case "palette-dark":
+		case "palette-dark", "palette-light":
 			a.openPalette()
 			a.palette.query = "upload"
 			a.searchAll("upload")
 			time.Sleep(400 * time.Millisecond)
+		case "filters-light":
+			a.sidebarNav.panel = true
+		case "turns-dark":
+			a.transcript = []core.Event{
+				{ID: "u1", Kind: core.EventMessage, Role: core.RoleUser, Text: "Check the build output"},
+				{ID: "a1", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "The build did not finish.\n\n```text\nCommand failed with exit code 1\n" + strings.Repeat("  Build diagnostic\n", 10) + "```"},
+				{ID: "u2", Kind: core.EventMessage, Role: core.RoleUser, Text: "What should I try next?"},
+				{ID: "a2", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "Review the configuration, then retry the build."},
+			}
 		case "error-dark":
 			// A load still in flight would land when the frame runs and overwrite
 			// this state (without a window, its callback is queued for the frame),
@@ -219,6 +231,12 @@ func TestShots(t *testing.T) {
 		tt.Frame()
 		tt.Advance(c.settle)
 		tt.Frame()
+		if scene == "turns-dark" {
+			if err := tt.Click(S("turn.title")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+		}
 		if readonly {
 			for _, key := range []string{"settings.readonly", "composer.readonlyHint"} {
 				r, ok := tt.Find(i18n.S(key))
