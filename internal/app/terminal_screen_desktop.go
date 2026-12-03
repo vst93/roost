@@ -25,6 +25,8 @@ type terminalScreen struct {
 	pal                 Palette
 	cols, rows          int
 	cursor, initialized bool
+	cursorStyle         string
+	fontSize            float32
 }
 
 // Herdr owns the terminal. MyGo has a display grid and an output sink for
@@ -95,6 +97,24 @@ func terminalPalette(p Palette) *terminal.Theme {
 
 func loadTerminalRenderer() error { return terminal.Load() }
 
+func terminalCursorOption(style string) (terminal.CursorStyle, string) {
+	switch style {
+	case "underline":
+		return terminal.CursorUnderline, "\x1b[3 q"
+	case "block":
+		return terminal.CursorBlock, "\x1b[1 q"
+	default:
+		return terminal.CursorBar, "\x1b[5 q"
+	}
+}
+
+func terminalFontSize(size float32) float32 {
+	if size >= 11 && size <= 20 {
+		return size
+	}
+	return FontCode
+}
+
 func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 	ctx, stop := context.WithCancel(a.ctx)
 	cl, pane := a.client, t.pane
@@ -115,10 +135,13 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 			}
 		})
 	}}
+	st := a.settings.Get()
+	cursorKind, _ := terminalCursorOption(st.TerminalCursor)
+	fontSize := terminalFontSize(st.TerminalFontSize)
 	vt, err := terminal.New(terminal.Options{
 		Conn: conn, Theme: terminalPalette(a.pal), MinimumContrast: 4.5,
-		Font: terminal.Font{Size: FontCode}, Cursor: terminal.CursorBar,
-		Padding: terminal.Padding{X: Space16, Y: Space12}, Transparent: true, NoBlink: true, NoClipboardWrite: true,
+		Font: terminal.Font{Size: fontSize}, Cursor: cursorKind,
+		Padding: terminal.Padding{X: Space16, Y: Space12}, Transparent: true, NoClipboardWrite: true,
 		OnDrop: func([]string) bool { return true },
 		OnPaste: func(d transfer.Data) bool {
 			text, err := d.Read(transfer.Text)
@@ -138,17 +161,27 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		stop()
 		return nil, err
 	}
-	return &terminalScreen{view: vt, conn: conn, pal: a.pal}, nil
+	return &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize}, nil
 }
 
 func (s *terminalScreen) Close() { _ = s.view.Close() }
 
 func (s *terminalScreen) resumeKeyboard() { s.conn.paused.Store(false) }
 
-func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, ready bool) bool {
+func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, cursorStyle string, fontSize float32, ready bool) bool {
 	if s.pal != pal {
 		s.pal = pal
 		s.view.SetTheme(terminalPalette(pal), nil)
+	}
+	fontSize = terminalFontSize(fontSize)
+	if s.fontSize != fontSize {
+		s.fontSize = fontSize
+		s.view.SetFont(terminal.Font{Size: fontSize})
+	}
+	if s.cursorStyle != cursorStyle {
+		s.cursorStyle = cursorStyle
+		_, seq := terminalCursorOption(cursorStyle)
+		s.view.Feed([]byte(seq))
 	}
 	cols, rows := s.view.Size()
 	if t.screen != s.last || cols != s.cols || rows != s.rows {

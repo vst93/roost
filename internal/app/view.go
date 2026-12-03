@@ -59,6 +59,17 @@ func (a *App) View(c *ui.Context) {
 	a.shortcutHelpView(c)
 }
 
+// popoverSurface styles floating popovers and select menus with the same
+// translucent glass as dialogs and toolbars.
+func (a *App) popoverSurface(c *ui.Context, panel ui.Element) ui.Element {
+	if a.pal.isLight() {
+		return a.pal.Elevation(panel.Border(1, a.pal.Hairline.Alpha(.65)).
+			Material(chromeGlass{tint: a.pal.Bg.Alpha(.86), blur: Space16}))
+	}
+	return a.pal.Elevation(panel.Border(1, a.pal.Stroke).
+		Material(chromeGlass{tint: a.pal.Elevated.Alpha(.62), blur: Space16}))
+}
+
 // overlaySurface styles dialogs independently of the window's native material.
 func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
 	if w, _ := c.Size(); w > 0 {
@@ -356,7 +367,7 @@ func (a *App) conversationPane(c *ui.Context, bar ui.TitleBar) {
 	if terminal {
 		inset := a.headerTop(bar)
 		if a.hasSel {
-			inset = a.headerReserve(bar)
+			inset = a.headerReserve(bar) - Space4
 		}
 		ui.Column(c.Key("terminal-pane-body")).Absolute().Top(inset).Left(0).Right(0).Bottom(0).Children(func() {
 			a.terminalView(c)
@@ -421,13 +432,18 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 		first, last := a.list.Visible()
 		showLatest := a.hasSel && last >= first && (len(a.transcript) > 0 || a.preview != nil) && !a.list.AtEnd()
 		jumpBottom := composerInset + Space12
-		bottom, tail := float32(0), composerInset
+		bottom := float32(0)
 		if showLatest {
-			// Keep hit targets in the transcript above the floating button.
-			bottom, tail = jumpBottom+a.actionSize()+Space4, 0
+			// Keep hit targets in the transcript above the floating button, while
+			// letting prose show beneath the translucent composer.
+			bottom = jumpBottom + a.actionSize() + Space4
 		}
 		right := a.readingGutter(c)
 		ui.Column(c).Absolute().Top(0).Left(0).Right(right).Bottom(bottom).Children(func() {
+			tail := composerInset
+			if showLatest {
+				tail = 0
+			}
 			a.transcriptView(c, listInset, tail, len(turns) > 1)
 		})
 		if right > 0 {
@@ -1057,6 +1073,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 		if ok {
 			caps := a.capsOf(a.selected)
 			if a.termOpen {
+				a.terminalHeaderActions(c)
 				a.headerPaneSelector(c)
 				return
 			}

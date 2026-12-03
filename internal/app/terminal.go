@@ -270,15 +270,15 @@ func (a *App) originalTerminalView(c *ui.Context) {
 		}
 		c.After(t.nextRead.Sub(now))
 	}
-	ui.Column(c).Fill().Padding(Space4, Space8, paneInset, Space8).Gap(Space8).Children(func() {
-		a.terminalToolbar(c, t, online && current, hasSnapshot, keyboard, ready && t.keyErr == nil)
+	ui.Column(c).Fill().Padding(0, Space8, paneInset, Space8).Gap(Space8).Children(func() {
 		a.terminalStatus(c, t, online && current)
 		sheet := ui.Column(c.Key("terminal-glass")).Grow(1).FillWidth().MinHeight(0).
 			Radius(RadiusPanel).Clip()
 		a.terminalGlass(c, sheet)
 		sheet.Children(func() {
 			if t.native != nil {
-				t.nativeFocused = t.native.draw(c, t, a.pal, keyboard && ready && t.keyErr == nil && !a.navigationBlocked())
+				st := a.settings.Get()
+				t.nativeFocused = t.native.draw(c, t, a.pal, st.TerminalCursor, st.TerminalFontSize, keyboard && ready && t.keyErr == nil && !a.navigationBlocked())
 				return
 			}
 			a.terminalTextView(c, t, hasSnapshot)
@@ -327,46 +327,74 @@ func (a *App) terminalStatus(c *ui.Context, t *termPane, current bool) {
 	}
 }
 
-func (a *App) terminalToolbar(c *ui.Context, t *termPane, connected, hasSnapshot, keyboard, ready bool) {
-	label := t.pane.WorkspaceLabel
-	if t.pane.TabLabel != "" {
-		if label != "" {
-			label += " / "
+func (a *App) terminalHeaderActions(c *ui.Context) {
+	t := a.term
+	if t == nil || !t.original {
+		return
+	}
+	online := a.connected(t.key)
+	s, exists := a.client.Session(t.key)
+	current := exists && identityOf(s) == identityOf(t.pane)
+	hasSnapshot := !t.readAt.IsZero()
+	ready := online && current && hasSnapshot && t.err == nil && t.keyErr == nil
+	conn, _ := a.client.Conn(t.key.Source)
+	keyboard := conn != nil && conn.Caps.Has(core.CapTerminal|core.CapKeys)
+	if keyboard {
+		_, keyboard = conn.Adapter.(adapter.TerminalKeys)
+	}
+	keyboard = keyboard && t.native != nil
+	w, _ := c.Size()
+	compactTools := w < 540
+	ui.Row(c).Shrink(0).Gap(headerActionGap).AlignItems(ui.Center).Padding(Space4).
+		Radius(RadiusPill).Material(a.pal.chrome()).Children(func() {
+		if keyboard && !compactTools {
+			b := bareIconSquare(c.Key("focus-grid"), "keyboard", S("terminal.focus"), a.actionSize()).AccessSelected(t.nativeFocused).Disabled(!ready)
+			if t.nativeFocused && ready {
+				b.Background(a.pal.Selected)
+			}
+			if b.Clicked() {
+				t.focusGrid = true
+			}
 		}
-		label += t.pane.TabLabel
-	}
-	if label == "" {
-		label = t.source.Name
-	}
-	ui.Row(c).Padding(0, 0, 0, Space12).Gap(Space8).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, icon("terminal")).Size(16, 16).TextColor(a.pal.Text3)
-		ui.Text(c, label).Grow(1).MinWidth(0).FontSize(12).TextColor(a.pal.Text2).MaxLines(1).Tooltip(label)
-		ui.Row(c).Shrink(0).Gap(Space4).Padding(0, Space4).Radius(RadiusPill).Material(a.pal.chrome()).Children(func() {
-			if keyboard {
-				b := bareIconSquare(c.Key("focus-grid"), "keyboard", S("terminal.focus"), a.actionSize()).AccessSelected(t.nativeFocused).Disabled(!ready)
-				if t.nativeFocused && ready {
-					b.Background(a.pal.Selected)
-				}
-				if b.Clicked() {
-					t.focusGrid = true
-				}
-			}
-			glyph := "copy"
-			if t.copied {
-				glyph = "check"
-			}
+		glyph := "copy"
+		if t.copied {
+			glyph = "check"
+		}
+		if !compactTools {
 			if bareIconSquare(c.Key("copy-screen"), glyph, S("terminal.copy"), a.actionSize()).Disabled(!hasSnapshot).Clicked() {
 				t.copyErr = mygo.Clipboard.Write(transfer.TextData(snapshotText(t)), mygo.ClipboardOptions{})
 				t.copied = t.copyErr == nil
 			}
-			if bareIconSquare(c.Key("refresh-screen"), "refresh", S("header.refresh"), a.actionSize()).Disabled(t.loading || !connected).Clicked() {
+			if bareIconSquare(c.Key("refresh-screen"), "refresh", S("header.refresh"), a.actionSize()).Disabled(t.loading || !(online && current)).Clicked() {
 				t.keyErr, t.pasteErr = nil, nil
 				if t.native != nil {
 					t.native.resumeKeyboard()
 				}
 				a.readTerminal()
 			}
-		})
+			return
+		}
+		more := bareIconSquare(c, "more", S("header.more"), a.actionSize())
+		more.PopoverMenuButton(func(m *ui.Menu) {
+			if keyboard && m.Item(S("terminal.focus")).Disabled(!ready).Chosen() {
+				t.focusGrid = true
+			}
+			if m.Item(S("terminal.copy")).Disabled(!hasSnapshot).Chosen() {
+				t.copyErr = mygo.Clipboard.Write(transfer.TextData(snapshotText(t)), mygo.ClipboardOptions{})
+				t.copied = t.copyErr == nil
+			}
+			if m.Item(S("header.refresh")).Disabled(t.loading || !(online && current)).Chosen() {
+				t.keyErr, t.pasteErr = nil, nil
+				if t.native != nil {
+					t.native.resumeKeyboard()
+				}
+				a.readTerminal()
+			}
+		}, ui.PopoverMenuButtonOptions{Item: func(item ui.Element) {
+			if h := a.tapMin(); h > 0 {
+				item.MinHeight(h)
+			}
+		}})
 	})
 }
 

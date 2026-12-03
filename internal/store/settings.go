@@ -38,6 +38,10 @@ type Settings struct {
 	Notify bool `json:"notify"`
 	// Active is the source chosen last, so the window opens where it was.
 	Active core.SourceID `json:"active,omitempty"`
+	// TerminalCursor is "bar", "underline" or "block"; empty defaults to "bar".
+	TerminalCursor string `json:"terminal_cursor,omitempty"`
+	// TerminalFontSize is the terminal font size in DIPs; 0 uses FontCode (13).
+	TerminalFontSize float32 `json:"terminal_font_size,omitempty"`
 }
 
 type SourceAccess struct {

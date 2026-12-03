@@ -279,7 +279,7 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 			})
 		})
 	sel.Popup(func(panel ui.Element) {
-		a.pal.Elevation(panel.Padding(Space4).Radius(RadiusControl).Background(a.pal.Elevated))
+		a.popoverSurface(c, panel.Padding(Space4).Radius(RadiusControl).Clip())
 		_, height := c.Size()
 		ui.Scroll(c.Key("source-filter-options")).MaxHeight(min(float32(360), height/2)).Children(func() {
 			option := func(id core.SourceID, name string) {
@@ -322,9 +322,8 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 	}
 	n := &a.sidebarNav
 	panel := ui.PopoverBase(c, trigger, &n.panel, func(panel ui.Element) {
-		a.pal.Elevation(panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).
-			Width(w - 2*Space16).MarginTop(Space4).Radius(RadiusPanel).
-			Background(a.pal.Elevated).Clip())
+		a.popoverSurface(c, panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).
+			Width(w-2*Space16).MarginTop(Space4).Radius(RadiusPanel).Clip())
 		ui.Scroll(c.Key("sidebar-filter-controls")).MaxHeight(h * .62).Children(func() {
 			ui.Column(c).Gap(Space12).Padding(Space12).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {

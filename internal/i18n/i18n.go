@@ -652,6 +652,11 @@ var en = map[string]string{
 	"settings.orAccount":         "or sign in with an account",
 	"settings.readonly":          "Read-only",
 	"settings.notifications":     "Notifications when an agent needs you",
+	"settings.terminalCursor":    "Terminal cursor",
+	"settings.cursorBar":         "Bar",
+	"settings.cursorUnderline":   "Underline",
+	"settings.cursorBlock":       "Block",
+	"settings.terminalFontSize":  "Terminal font size",
 	"settings.addrHint":          "https://hermes.example.com, or a socket path for a local runtime",
 	"settings.tokenHint":         "Stored in the system keychain, never in a file",
 
@@ -1295,6 +1300,11 @@ var zh = map[string]string{
 	"settings.orAccount":         "或用账号登录",
 	"settings.readonly":          "只读",
 	"settings.notifications":     "agent 需要你时通知我",
+	"settings.terminalCursor":    "终端光标样式",
+	"settings.cursorBar":         "竖线",
+	"settings.cursorUnderline":   "下划线",
+	"settings.cursorBlock":       "方块",
+	"settings.terminalFontSize":  "终端字体大小",
 	"settings.addrHint":          "https://hermes.example.com，本地运行时填 socket 路径",
 	"settings.tokenHint":         "保存在系统钥匙串里，不写进文件",
 

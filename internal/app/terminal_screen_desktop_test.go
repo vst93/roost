@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
 )
 
 func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
@@ -47,7 +48,18 @@ func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 	list, foundList := tt.AccessByRole(ui.RoleList, S("tab.sessions"))
 	refresh, foundRefresh := tt.Access(S("header.refresh"))
 	if !foundGrid || !foundList || !foundRefresh || refresh.Bounds.Y+refresh.Bounds.H >= grid.Bounds.Y || abs32(grid.Bounds.Y+grid.Bounds.H-list.Bounds.Y-list.Bounds.H) > 1 {
-		t.Fatalf("want toolbar above terminal and aligned pane bottoms: grid=%+v list=%+v refresh=%+v", grid.Bounds, list.Bounds, refresh.Bounds)
+		t.Fatalf("want header actions above terminal and aligned pane bottoms: grid=%+v list=%+v refresh=%+v", grid.Bounds, list.Bounds, refresh.Bounds)
+	}
+	if cols, rows := a.term.native.view.Size(); cols <= 0 || rows <= 0 {
+		t.Fatalf("expected non-zero native terminal size: %dx%d", cols, rows)
+	}
+	a.setSettings(func(st *store.Settings) {
+		st.TerminalCursor = "underline"
+		st.TerminalFontSize = 15
+	})
+	tt.Frame()
+	if a.term.native.cursorStyle != "underline" || a.term.native.fontSize != 15 {
+		t.Fatalf("settings did not update terminal cursor/font: cursor=%q font=%g", a.term.native.cursorStyle, a.term.native.fontSize)
 	}
 	oldCols, _ := a.term.native.view.Size()
 	tt.SetSize(960, 820)

@@ -8,7 +8,9 @@ type terminalScreen struct{}
 
 func loadTerminalRenderer() error { return nil }
 
-func (*App) newTerminalScreen(*termPane) (*terminalScreen, error)       { return nil, nil }
-func (*terminalScreen) resumeKeyboard()                                 {}
-func (*terminalScreen) Close()                                          {}
-func (*terminalScreen) draw(*ui.Context, *termPane, Palette, bool) bool { return false }
+func (*App) newTerminalScreen(*termPane) (*terminalScreen, error) { return nil, nil }
+func (*terminalScreen) resumeKeyboard()                           {}
+func (*terminalScreen) Close()                                    {}
+func (*terminalScreen) draw(*ui.Context, *termPane, Palette, string, float32, bool) bool {
+	return false
+}

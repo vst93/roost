@@ -508,6 +508,37 @@ func (a *App) appearanceFields(c *ui.Context) {
 			a.setSettings(func(st *store.Settings) { st.Notify = notify })
 		}
 	})
+
+	a.sectionTitle(c, S("tab.terminal"))
+	ui.Column(c).Gap(Space4).Children(func() {
+		a.label(c, S("settings.terminalCursor"), a.pal.Text3)
+		idx := 0
+		switch s.TerminalCursor {
+		case "underline":
+			idx = 1
+		case "block":
+			idx = 2
+		}
+		if ui.Segmented(c, &idx, S("settings.cursorBar"), S("settings.cursorUnderline"), S("settings.cursorBlock")).MinHeight(a.segmentedHeight()).Changed() {
+			cursor := []string{"bar", "underline", "block"}[idx]
+			a.setSettings(func(st *store.Settings) { st.TerminalCursor = cursor })
+		}
+	})
+	ui.Column(c).Gap(Space4).Children(func() {
+		a.label(c, S("settings.terminalFontSize"), a.pal.Text3)
+		sizes := []float32{12, 13, 14, 15, 16}
+		idx := 1
+		for i, sz := range sizes {
+			if s.TerminalFontSize == sz {
+				idx = i
+				break
+			}
+		}
+		if ui.Segmented(c, &idx, "12", "13", "14", "15", "16").MinHeight(a.segmentedHeight()).Changed() {
+			sz := sizes[idx]
+			a.setSettings(func(st *store.Settings) { st.TerminalFontSize = sz })
+		}
+	})
 }
 
 // testSource probes the source in the form without saving it.
