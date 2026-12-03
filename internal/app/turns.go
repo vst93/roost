@@ -10,7 +10,16 @@ import (
 	"github.com/vst93/roost/internal/core"
 )
 
-const turnGutter = Space32 + Space16
+const (
+	turnGutter       = Space32 + Space16
+	turnRailMinWidth = 520
+	turnTickHeight   = Space24
+)
+
+func sideTurnRail(c *ui.Context) bool {
+	w, _ := c.Size()
+	return w >= turnRailMinWidth
+}
 
 type conversationTurn struct {
 	row    int
@@ -68,6 +77,7 @@ func (a *App) jumpToTurn(c *ui.Context, turn conversationTurn) {
 	a.following = false
 	a.list.FollowEnd = false
 	if c.Preferences().ReduceMotion {
+		a.turnGlide = turnGlide{}
 		a.list.ScrollTo(turn.row, ui.Start)
 	} else {
 		a.turnGlide = turnGlide{active: true}
@@ -97,7 +107,7 @@ func (a *App) advanceTurnGlide(c *ui.Context, row int, viewport ui.Rect, rowY fl
 	if found && !g.measured {
 		destination = scroll.Y + rowY - viewport.Y - topPadding
 		g.measured = true
-	} else if !scroll.Scrolling() && !g.measured {
+	} else if (g.attempts == 0 || !scroll.Scrolling()) && !g.measured {
 		if g.attempts >= 3 {
 			a.list.ScrollTo(row, ui.Start)
 			*g = turnGlide{}
@@ -134,20 +144,36 @@ func (a *App) turnRail(c *ui.Context, turns []conversationTurn, inset, bottom fl
 	// Keep the overview useful on tall and short windows. At most five direct
 	// stops flank the current turn. The index opens the full set.
 	current := a.currentTurn(turns)
-	count := min(len(turns), max(0, min(5, int((height-inset-bottom-180)/24))))
-	start := max(0, min(current-count/2, len(turns)-count))
+	count := min(len(turns), max(0, min(5, int((height-inset-bottom-ToolbarHeight-Space32)/turnTickHeight))))
 	ui.Column(c).Absolute().Right(Space4).Top(inset).Bottom(max(Space16, bottom)).Justify(ui.Center).
 		PassThrough().ZIndex(1).Children(func() {
-		ui.Column(c).Padding(Space4, 0).AlignItems(ui.Center).Radius(RadiusPill).
-			Material(a.pal.chrome()).Children(func() {
+		rail := ui.Column(c.Key(a.selected)).Padding(Space4, 0).AlignItems(ui.Center).Radius(RadiusPill).
+			Material(a.pal.chrome())
+		marker := ui.Local(rail, "turn-marker", func() turnMarker { return turnMarker{first: max(0, current-count/2)} })
+		// Keep nearby hit targets in their slots until the active turn leaves the window of ticks.
+		marker.first = max(0, min(marker.first, current, len(turns)-count))
+		if current >= marker.first+count {
+			marker.first = min(len(turns)-count, current-count+1)
+		}
+		start := marker.first
+		rail.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			if count == 0 {
+				return
+			}
+			target := Space4 + (float32(current-start)+.5)*turnTickHeight
+			y := marker.position(p.Now(), target, p.Preferences().ReduceMotion)
+			y = max(Space4+turnTickHeight/2, min(Space4+(float32(count)-.5)*turnTickHeight, y))
+			p.Fill(ui.Rect{X: r.X + (r.W-Space16)/2, Y: r.Y + y - 1.5, W: Space16, H: 3}, a.pal.Accent, 2)
+			if y != target {
+				p.AnimationFrameRate(60)
+			}
+		}).Children(func() {
 			for i := start; i < start+count; i++ {
 				label := fmt.Sprintf(S("turn.position"), i+1, len(turns))
-				b := ui.ButtonBase(c.Key(a.transcript[turns[i].row].ID)).Size(Space32, Space24).
+				b := ui.ButtonBase(c.Key(a.transcript[turns[i].row].ID)).Size(Space32, turnTickHeight).
 					Label(label).Tooltip(turnPrompt(turns[i].prompt)).Radius(RadiusPill).AccessSelected(i == current)
 				col, width := a.pal.Text3.Alpha(.54), Space8
-				if i == current {
-					col, width = a.pal.Accent, Space16
-				} else if b.Hovered() || b.Pressed() {
+				if b.Hovered() || b.Pressed() {
 					col, width = a.pal.Text, Space12
 				}
 				b.Children(func() { ui.Box(c).Size(width, 3).Radius(2).Background(col) })
@@ -158,6 +184,27 @@ func (a *App) turnRail(c *ui.Context, turns []conversationTurn, inset, bottom fl
 			a.turnPicker(c, turns, current, true)
 		})
 	})
+}
+
+// Retarget from the currently painted point when scrolling crosses another turn.
+type turnMarker struct {
+	from, target float32
+	started      time.Time
+	first        int
+}
+
+func (m *turnMarker) position(now time.Time, target float32, still bool) float32 {
+	if m.started.IsZero() || still {
+		m.from, m.target, m.started = target, target, now
+		return target
+	}
+	const duration = 170 * time.Millisecond
+	t := min(1, float32(now.Sub(m.started))/float32(duration))
+	y := m.from + (m.target-m.from)*ui.EaseOut(t)
+	if m.target != target {
+		m.from, m.target, m.started = y, target, now
+	}
+	return y
 }
 
 func turnPrompt(prompt string) string {

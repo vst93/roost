@@ -1093,7 +1093,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 				// iconButton carries the drawing, and PopoverMenuButton hangs
 				// the menu off it. Before this it was a "⋯" character, which
 				// the surrounding 1.5-point drawings made look like a typo.
-				if !wide(c) && len(turns) > 1 {
+				if !sideTurnRail(c) && len(turns) > 1 {
 					a.turnPicker(c, turns, a.currentTurn(turns), false)
 				}
 				more := bareIconSquare(c, "more", S("header.more"), a.actionSize())
@@ -1460,7 +1460,7 @@ func (a *App) proseWidth(c *ui.Context) float32 {
 // readingGutter reserves the same space for the turn rail in the transcript,
 // composer and find overlay. Only the first two prompts need to be counted.
 func (a *App) readingGutter(c *ui.Context) float32 {
-	if !wide(c) || !a.hasSel {
+	if !sideTurnRail(c) || !a.hasSel {
 		return 0
 	}
 	found := false

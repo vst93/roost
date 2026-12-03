@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,7 +47,8 @@ func (w workspaceFixture) ReadScreen(_ context.Context, pane string) (adapter.Sc
 	if pane == "w1:p2" {
 		tab, output = "w1:t2", "π Review the build\n  Waiting for input"
 	}
-	return adapter.Screen{Target: pane, Workspace: "w1", Tab: tab, Text: output}, nil
+	return adapter.Screen{Target: pane, Workspace: "w1", Tab: tab, Text: output,
+		ANSI: "\x1b[36m" + output + "\x1b[0m"}, nil
 }
 func (w workspaceFixture) SendTerminalInput(_ context.Context, session core.Session, line string) error {
 	w.sent <- session.ID + ":" + line
@@ -61,6 +63,22 @@ func attachWorkspaceFixture(t *testing.T, a *App) workspaceFixture {
 	a.client.Add(t.Context(), src, func(core.Source) (adapter.Adapter, error) { return w, nil })
 	waitConnState(t, a, src.ID, client.StateConnected)
 	return w
+}
+
+type terminalKeyboardFixture struct{ workspaceFixture }
+
+func (f terminalKeyboardFixture) SendTerminalKeys(_ context.Context, pane core.Session, text string, keys ...string) error {
+	f.sent <- pane.ID + ":" + text + ":" + strings.Join(keys, ",")
+	return nil
+}
+
+func attachKeyboardFixture(t *testing.T, a *App) terminalKeyboardFixture {
+	t.Helper()
+	fixture := terminalKeyboardFixture{workspaceFixture{sent: make(chan string, 8)}}
+	src := core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"}
+	a.client.Add(t.Context(), src, func(core.Source) (adapter.Adapter, error) { return fixture, nil })
+	waitConnState(t, a, src.ID, client.StateConnected)
+	return fixture
 }
 
 func waitTerminal(t *testing.T, a *App) {
@@ -101,6 +119,7 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	click("zsh · Local herdr · herdr / w1:p1")
 	waitTerminal(t, a)
 	tt.Frame()
+	t.Cleanup(a.closeTerminal)
 	if a.term.screen.Text != rawShellPrompt || a.loading || len(a.transcript) != 0 {
 		t.Fatalf("shell did not open directly in terminal: %+v", a.term)
 	}
@@ -217,25 +236,34 @@ func TestHerdrWorkspaceShots(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, phone := range []bool{false, true} {
+	for _, scene := range []struct {
+		name         string
+		w, h         int
+		light, phone bool
+	}{
+		{"herdr-terminal-dark", 1240, 820, false, false},
+		{"herdr-terminal-light", 640, 820, true, false},
+		{"herdr-terminal-phone-zh", 390, 844, true, true},
+	} {
 		a := newTestNoSource(t)
 		t.Cleanup(a.client.Close)
-		attachWorkspaceFixture(t, a)
-		a.open(core.SessionKey{Source: "herdr", ID: "w1:p1"})
-		waitTerminal(t, a)
-		w, h, name := 1240, 820, "herdr-terminal-dark"
-		if phone {
-			a.platform = "ios"
+		attachKeyboardFixture(t, a)
+		if scene.light {
 			a.pal, a.theme = Light(), Light().Theme(false)
+		}
+		if scene.phone {
+			a.platform = "ios"
 			i18n.Set(i18n.ZH)
 			defer i18n.Set(i18n.EN)
-			w, h, name = 390, 844, "herdr-terminal-phone-zh"
 		}
-		tt := ui.NewTester(a.View, w, h)
+		a.open(core.SessionKey{Source: "herdr", ID: "w1:p1"})
+		t.Cleanup(a.closeTerminal)
+		waitTerminal(t, a)
+		tt := ui.NewTester(a.View, scene.w, scene.h)
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()
-		f, err := os.Create(filepath.Join(dir, name+".png"))
+		f, err := os.Create(filepath.Join(dir, scene.name+".png"))
 		if err != nil {
 			t.Fatal(err)
 		}

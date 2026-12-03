@@ -28,7 +28,8 @@
 
 - herdr 0.9.5 实机只读检查覆盖 `workspace.list`、`tab.list`、`pane.list` 和 `pane.read`。同一窗格的 workspace、tab 和 pane 标识对应正确。
 - 隔离的 Socket 夹具验证普通 shell 列表、读取、单行发送，并验证终端标识变化后拒绝向旧目标发送。界面测试覆盖普通 shell 直达 Terminal、agent 切换时保留阅读位置和草稿撤销，以及手机返回侧栏。
-- `TestHerdrWorkspaceShots` 补充深色桌面与浅色中文手机终端截图。实机连接当时只列出了 agent pane，本轮普通 shell 的读写使用夹具验证。
+- `TestHerdrWorkspaceShots` 补充深色双栏、浅色单栏和中文手机截图。`TestNativeTerminalRendersAndRoutesFocusedInput` 检查 Ghostty 彩色渲染、聚焦、中文输入及按键寻址。herdr 0.9.5 实机复查了 ANSI 读取，键盘投递由隔离夹具验证。
+- `TestTurnPickerJumpsAndTracksScrolling` 覆盖 1240、640 和 390 点。测试检查刻度跳转、中途手动滚动、减少动态效果，以及快速切换时蓝色标记的起点。
 
 ## 怎么复跑
 

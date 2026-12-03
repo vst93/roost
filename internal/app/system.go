@@ -194,16 +194,16 @@ func (a *App) shortcuts(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyComma) || c.Shortcut(ui.Ctrl, ui.KeyComma) {
 		a.openSettings()
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyK) || c.Shortcut(ui.Ctrl, ui.KeyK) {
+	if runtime.GOOS == "darwin" && c.Shortcut(ui.Cmd, ui.KeyK) || !a.terminalHasKeyboardFocus() && (c.Shortcut(ui.Cmd, ui.KeyK) || c.Shortcut(ui.Ctrl, ui.KeyK)) {
 		a.openPalette()
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyF) || c.Shortcut(ui.Ctrl, ui.KeyF) {
+	if !a.termOpen && (c.Shortcut(ui.Cmd, ui.KeyF) || c.Shortcut(ui.Ctrl, ui.KeyF)) {
 		a.openFind()
 	}
 	// Escape backs out of whatever is on top, one layer at a time: palette,
 	// then settings, then the find bar. A keyboard path that can only go
 	// forwards is not a keyboard path.
-	if c.Shortcut(0, ui.KeyEscape) {
+	if (!a.terminalHasKeyboardFocus() || a.navigationBlocked()) && c.Shortcut(0, ui.KeyEscape) {
 		switch {
 		case a.palette.open:
 			a.closePalette()

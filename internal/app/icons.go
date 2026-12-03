@@ -34,7 +34,7 @@ var iconSet = sync.OnceValue(func() map[string]*ui.SVG {
 		"arrow-left", "arrow-right", "arrow-up", "arrow-down",
 		"search", "refresh", "more", "filter",
 		"send", "stop", "copy",
-		"nest", "queue", "sessions", "chat", "terminal",
+		"nest", "queue", "sessions", "chat", "terminal", "keyboard",
 		"alert", "check",
 	}
 	set := make(map[string]*ui.SVG, len(names))

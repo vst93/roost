@@ -84,7 +84,10 @@ func TestFindAccuratelyAlignsWithTheReadingColumn(t *testing.T) {
 		left := editor.X - Space8 - 1
 		available := float32(width)
 		if width >= narrowWidth {
-			available -= a.sidebarWidth + turnGutter
+			available -= a.sidebarWidth
+		}
+		if width >= turnRailMinWidth {
+			available -= turnGutter
 		}
 		wantWidth := min(float32(readingWidth), available-2*transcriptPad)
 		if abs32(query.Bounds.X-Space12-left) > 1 || abs32(dismiss.Bounds.X+dismiss.Bounds.W+Space12-left-wantWidth) > 1 {

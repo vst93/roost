@@ -242,7 +242,10 @@ func TestWorkspaceInventoryIncludesShellAndRoutesInputByPane(t *testing.T) {
 				{"workspace_id": "w1", "tab_id": "w1:t2", "pane_id": "w1:p2", "terminal_id": "term2", "agent": "pi"},
 			}}
 		case "pane.read":
-			return map[string]any{"read": map[string]any{"workspace_id": "w1", "tab_id": "w1:t2", "pane_id": params["pane_id"], "text": "$ ready"}}
+			if params["format"] != "ansi" || params["strip_ansi"] != false {
+				t.Error("terminal read did not request ANSI")
+			}
+			return map[string]any{"read": map[string]any{"workspace_id": "w1", "tab_id": "w1:t2", "pane_id": params["pane_id"], "format": "ansi", "text": "\x1b[32m$ ready\x1b[0m\r\n$ "}}
 		case "pane.send_input":
 			calls <- params
 			return map[string]any{"type": "ok"}
@@ -260,7 +263,7 @@ func TestWorkspaceInventoryIncludesShellAndRoutesInputByPane(t *testing.T) {
 		t.Fatalf("incorrect pane metadata: %+v", panes)
 	}
 	screen, err := a.ReadScreen(t.Context(), shell.ID)
-	if err != nil || screen.Workspace != shell.Workspace || screen.Tab != shell.Tab || screen.Target != shell.ID || screen.Text != "$ ready" {
+	if err != nil || screen.Workspace != shell.Workspace || screen.Tab != shell.Tab || screen.Target != shell.ID || screen.Text != "$ ready\n$ " || screen.ANSI != "\x1b[32m$ ready\x1b[0m\r\n$ " {
 		t.Fatalf("incorrect pane screen: %+v, %v", screen, err)
 	}
 	stale := shell

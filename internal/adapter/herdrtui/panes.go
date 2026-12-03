@@ -61,6 +61,10 @@ func paneLabels(ctx context.Context, p *pool) (map[string]inventoryLabel, map[st
 
 // SendTerminalInput sends a single explicit input to the existing pane.
 func (a *Adapter) SendTerminalInput(ctx context.Context, s core.Session, text string) error {
+	return a.SendTerminalKeys(ctx, s, text, "Enter")
+}
+
+func (a *Adapter) SendTerminalKeys(ctx context.Context, s core.Session, text string, keys ...string) error {
 	p, err := a.rpc()
 	if err != nil {
 		return err
@@ -71,7 +75,7 @@ func (a *Adapter) SendTerminalInput(ctx context.Context, s core.Session, text st
 	}
 	for _, pane := range panes {
 		if pane.PaneID == s.ID && pane.WorkspaceID == s.Workspace && pane.TabID == s.Tab && pane.TerminalID == s.TerminalID {
-			return a.sendKeys(ctx, s.ID, text, "Enter")
+			return a.sendKeys(ctx, s.ID, text, keys...)
 		}
 	}
 	return &adapter.NoSession{ID: s.ID}

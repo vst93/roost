@@ -11,7 +11,15 @@ import (
 )
 
 func TestTurnPickerJumpsAndTracksScrolling(t *testing.T) {
-	for _, width := range []int{1240, 390} {
+	var marker turnMarker
+	now := time.Now()
+	marker.position(now, 16, false)
+	marker.position(now, 64, false)
+	y := marker.position(now.Add(60*time.Millisecond), 40, false)
+	if y <= 16 || y >= 64 || marker.position(now.Add(60*time.Millisecond), 40, false) != y || marker.position(now, 16, true) != 16 {
+		t.Fatal("turn marker must retarget from its painted position and respect reduced motion")
+	}
+	for _, width := range []int{1240, 640, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			a := newTest(t)
 			waitSessions(t, a)
@@ -71,7 +79,7 @@ func TestTurnPickerJumpsAndTracksScrolling(t *testing.T) {
 			if _, ok := tt.Find("Question 2"); !ok || a.following {
 				t.Fatalf("jump did not reveal the prompt; visible=%v glide=%+v scroll=%+v", tt.HasText("Question 2"), a.turnGlide, a.transcriptScroll)
 			}
-			if width == 1240 {
+			if width >= turnRailMinWidth {
 				click(fmt.Sprintf(S("turn.position"), 1, 4))
 				settle()
 				position(1)

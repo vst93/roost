@@ -80,9 +80,9 @@ internal/i18n       English and Chinese
 ```
 
 Nothing below `internal/app` imports the toolkit, the network, or the filesystem, which is what
-makes the rules testable without a window: `go test ./...` runs 413 tests (546 counting
+makes the rules testable without a window: `go test ./...` runs 414 tests (548 counting
 subtests) across 18 packages, with no GPU, no display and no agent. One skip is deliberate —
-`TestShots` only writes its 33 pictures when `ROOST_SHOTS` names a directory. The workspace fixture captures two additional Terminal views.
+`TestShots` only writes its 33 pictures when `ROOST_SHOTS` names a directory. The workspace fixture captures three additional Terminal views.
 
 Search results arrive source by source (up to four concurrent reads per client).
 You can open received results while other sources are still searching, or stop and
@@ -118,7 +118,7 @@ against a real runtime and what has not.
 - **Deep links.** `roost://session/<source>/<id>`, `roost://settings`, `roost://search?q=…`.
 - **Tray.** A menu bar icon with the count of what is waiting or new.
 - **Unread.** Per session, per source, cleared by opening; shown in the sidebar and the title.
-- **Terminal.** Shell tabs open in the detail pane. A herdr agent can switch between Chat and Terminal with `Cmd/Ctrl+Shift+T`. Terminal refreshes the screen excerpt and can send a line explicitly to the selected pane. Full-screen terminal applications still use the herdr client. Copy includes the snapshot’s source, target and timestamp. The row menu also offers a local auxiliary shell.
+- **Terminal.** Shell tabs open in the detail pane. A herdr agent can switch between Chat and Terminal with `Cmd/Ctrl+Shift+T`. The desktop Terminal uses MyGo’s Ghostty renderer and sends keyboard input to the selected herdr pane. Mobile and connections without a keyboard channel retain the line editor. The rendered screen is refreshed from herdr snapshots. Full-screen apps that rely on PTY modes or mouse reporting use the herdr client. Copy includes the snapshot’s source, target and timestamp. The row menu also offers a local auxiliary shell.
 
 ## Documents
 
@@ -181,7 +181,7 @@ go build -o roost ./cmd/roost && ./roost
 每条排队消息支持查看完整内容、复制、取回编辑及确认后单独移除；暂停时输入区明确提示“加入队列”，不会误称立即发送。
 暂停且无在途/不确定投递的队列，还可直接编辑指定条目，不覆盖当前会话草稿、不恢复发送。保存失败保留输入；队列变化后需重开核对。编辑中外部链接不会切走或稍后自动重放；退出应用前需明确保存或丢弃。
 普通 shell 直接打开右侧终端。herdr agent 可在右侧抬头切换对话和终端，保留草稿和阅读位置。
-终端显示定期刷新的屏幕节选，提供手动刷新、单行发送和快照复制。复制内容包含来源、目标、读取时间和截断提示。右键菜单可打开本地辅助 shell。
+桌面终端由 MyGo 的 Ghostty 组件渲染。聚焦终端后，可以直接向选中的 herdr 窗格输入。手机和仅支持单行提交的连接保留底部输入框。终端支持定期刷新、手动刷新和快照复制。复制内容包含来源、目标、读取时间和截断提示。右键菜单可打开本地辅助 shell。
 来源设置显示结构化连接状态、可用能力和本地草稿/待确认队列；重试连接不会恢复不确定投递。
 本轮对标范围与未验项见 [Alma 客户端体验对标](docs/ALMA-ITERATION.md)。
 

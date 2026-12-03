@@ -131,6 +131,7 @@ type Screen struct {
 	Workspace string
 	Tab       string
 	Text      string
+	ANSI      string // Styled rows, when the runtime provides them.
 	Truncated bool
 }
 
@@ -143,4 +144,9 @@ type ScreenReader interface {
 // TerminalInput submits one explicit line to the addressed terminal.
 type TerminalInput interface {
 	SendTerminalInput(ctx context.Context, session core.Session, text string) error
+}
+
+// TerminalKeys addresses a pane using the runtime's own keyboard API.
+type TerminalKeys interface {
+	SendTerminalKeys(ctx context.Context, session core.Session, text string, keys ...string) error
 }

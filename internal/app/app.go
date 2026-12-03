@@ -302,6 +302,9 @@ func (a *App) Close() {
 	}
 	a.stop()
 	a.client.Close()
+	if a.term != nil && a.term.native != nil {
+		a.term.native.Close()
+	}
 	if a.term != nil && a.term.term != nil {
 		a.term.term.Close()
 	}

@@ -1,0 +1,163 @@
+//go:build !android && !ios && !js
+
+package app
+
+import (
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"sync/atomic"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter"
+)
+
+type terminalScreen struct {
+	view *terminal.Terminal
+	conn *paneKeyboard
+	last adapter.Screen
+	pal  Palette
+}
+
+// Herdr owns the terminal. MyGo has a display grid and an output sink for
+// keyboard bytes. The read side waits for Close; Feed supplies rendered rows.
+type paneKeyboard struct {
+	ctx    context.Context
+	stop   context.CancelFunc
+	ready  atomic.Bool
+	paused atomic.Bool
+	send   func(context.Context, string, ...string) error
+	failed func(error)
+}
+
+func (p *paneKeyboard) Read([]byte) (int, error) {
+	<-p.ctx.Done()
+	return 0, io.EOF
+}
+
+func (p *paneKeyboard) Close() error {
+	p.stop()
+	return nil
+}
+
+var paneKeyName = map[string]string{
+	"\r": "Enter", "\t": "Tab", "\x1b[Z": "shift+tab", "\x1b": "esc", "\x7f": "backspace",
+	"\x1b[A": "up", "\x1b[B": "down", "\x1b[C": "right", "\x1b[D": "left",
+	"\x1b[H": "home", "\x1b[F": "end", "\x1b[2~": "insert", "\x1b[3~": "delete",
+	"\x1b[5~": "pageup", "\x1b[6~": "pagedown",
+	"\x1bOP": "f1", "\x1bOQ": "f2", "\x1bOR": "f3", "\x1bOS": "f4",
+	"\x1b[15~": "f5", "\x1b[17~": "f6", "\x1b[18~": "f7", "\x1b[19~": "f8",
+	"\x1b[20~": "f9", "\x1b[21~": "f10", "\x1b[23~": "f11", "\x1b[24~": "f12",
+}
+
+func (p *paneKeyboard) Write(data []byte) (int, error) {
+	if !p.ready.Load() || p.paused.Load() || p.ctx.Err() != nil {
+		return len(data), nil
+	}
+	text := string(data)
+	key := paneKeyName[text]
+	if key == "" && len(data) == 1 && data[0] >= 1 && data[0] <= 26 {
+		key = "ctrl+" + string(rune('a'+data[0]-1))
+	}
+	var keys []string
+	if key != "" {
+		keys, text = []string{key}, ""
+	} else if !utf8.Valid(data) || strings.ContainsFunc(text, unicode.IsControl) {
+		return len(data), nil
+	}
+	ctx, stop := context.WithTimeout(p.ctx, 3*time.Second)
+	defer stop()
+	if err := p.send(ctx, text, keys...); err != nil && p.ctx.Err() == nil {
+		p.paused.Store(true)
+		p.failed(err)
+	}
+	return len(data), nil
+}
+
+func terminalPalette(p Palette) *terminal.Theme {
+	theme := terminal.DarkTheme()
+	if p.isLight() {
+		theme = terminal.LightTheme()
+	}
+	theme.Background, theme.Foreground = p.Bg.Alpha(.56).Over(p.Panel), p.Text
+	theme.Cursor, theme.CursorText = p.Accent, p.Bg
+	theme.Selection, theme.SelectionText = p.Selected, p.Text
+	return theme
+}
+
+func loadTerminalRenderer() error { return terminal.Load() }
+
+func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
+	ctx, stop := context.WithCancel(a.ctx)
+	cl, pane := a.client, t.pane
+	conn := &paneKeyboard{ctx: ctx, stop: stop, send: func(ctx context.Context, text string, keys ...string) error {
+		err := cl.SendTerminalKeys(ctx, pane, text, keys...)
+		if err == nil {
+			a.update(func() {
+				if a.term == t && a.client == cl {
+					t.inputReceived, t.pasteErr = true, nil
+				}
+			})
+		}
+		return err
+	}, failed: func(err error) {
+		a.update(func() {
+			if a.term == t && a.client == cl {
+				t.keyErr = err
+			}
+		})
+	}}
+	vt, err := terminal.New(terminal.Options{
+		Conn: conn, Theme: terminalPalette(a.pal), MinimumContrast: 4.5,
+		Font:    terminal.Font{Family: MonoCode, Size: FontCode},
+		Padding: terminal.Padding{X: Space16, Y: Space12}, Transparent: true, NoBlink: true, NoClipboardWrite: true,
+		OnDrop: func([]string) bool { return true },
+		OnPaste: func(d transfer.Data) bool {
+			text, err := d.Read(transfer.Text)
+			if err != nil {
+				return true
+			}
+			if strings.ContainsFunc(string(text), unicode.IsControl) {
+				t.pasteErr = errors.New(S("terminal.pasteLine"))
+				a.refresh()
+				return true
+			}
+			t.pasteErr = nil
+			return false
+		},
+	})
+	if err != nil {
+		stop()
+		return nil, err
+	}
+	return &terminalScreen{view: vt, conn: conn, pal: a.pal}, nil
+}
+
+func (s *terminalScreen) Close() { _ = s.view.Close() }
+
+func (s *terminalScreen) resumeKeyboard() { s.conn.paused.Store(false) }
+
+func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, ready bool) bool {
+	if s.pal != pal {
+		s.pal = pal
+		s.view.SetTheme(terminalPalette(pal), nil)
+	}
+	if t.screen != s.last {
+		s.last = t.screen
+		s.view.Feed(snapshotVT(t.screen))
+	}
+	grid := terminal.View(c.Key("terminal-grid"), s.view).Grow(1).FillWidth().MinHeight(0).
+		Label(S("terminal.grid")).Description(S("terminal.keyboardHint")).FocusRing(true)
+	if t.focusGrid {
+		grid.Focus()
+		t.focusGrid = false
+	}
+	s.conn.ready.Store(ready && grid.Focused())
+	return grid.Focused()
+}

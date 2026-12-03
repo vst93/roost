@@ -697,19 +697,40 @@ func (c *Client) ReadScreen(ctx context.Context, k core.SessionKey) (adapter.Scr
 	return screen, nil
 }
 
-// SendTerminalInput verifies the selected pane against the current inventory.
-func (c *Client) SendTerminalInput(ctx context.Context, expected core.Session, text string) error {
+func (c *Client) terminalTarget(expected core.Session) (*Conn, core.Session, error) {
 	conn, ok := c.Conn(expected.Source)
 	if !ok || conn.State != StateConnected {
-		return &adapter.Unavailable{Err: errors.New("source is not connected")}
+		return nil, core.Session{}, &adapter.Unavailable{Err: errors.New("source is not connected")}
+	}
+	s, ok := c.Session(expected.Key())
+	if !ok || s.Workspace != expected.Workspace || s.Tab != expected.Tab || s.TerminalID != expected.TerminalID {
+		return nil, core.Session{}, &adapter.NoSession{ID: expected.ID}
+	}
+	return conn, s, nil
+}
+
+// SendTerminalInput verifies the selected pane against the current inventory.
+func (c *Client) SendTerminalInput(ctx context.Context, expected core.Session, text string) error {
+	conn, s, err := c.terminalTarget(expected)
+	if err != nil {
+		return err
 	}
 	input, ok := conn.Adapter.(adapter.TerminalInput)
 	if !ok || !conn.Caps.Has(core.CapTerminal|core.CapKeys) {
 		return &adapter.Unsupported{What: "terminal input"}
 	}
-	s, ok := c.Session(expected.Key())
-	if !ok || s.Workspace != expected.Workspace || s.Tab != expected.Tab || s.TerminalID != expected.TerminalID {
-		return &adapter.NoSession{ID: expected.ID}
-	}
 	return input.SendTerminalInput(ctx, s, text)
+}
+
+// SendTerminalKeys writes one keyboard event to a verified pane.
+func (c *Client) SendTerminalKeys(ctx context.Context, expected core.Session, text string, keys ...string) error {
+	conn, s, err := c.terminalTarget(expected)
+	if err != nil {
+		return err
+	}
+	input, ok := conn.Adapter.(adapter.TerminalKeys)
+	if !ok || !conn.Caps.Has(core.CapTerminal|core.CapKeys) {
+		return &adapter.Unsupported{What: "terminal keyboard"}
+	}
+	return input.SendTerminalKeys(ctx, s, text, keys...)
 }

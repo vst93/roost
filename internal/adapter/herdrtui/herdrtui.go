@@ -501,7 +501,7 @@ func (a *Adapter) Transcript(ctx context.Context, paneID string, limit int) ([]c
 }
 
 func (a *Adapter) readPane(ctx context.Context, paneID string) (string, bool, error) {
-	screen, err := a.ReadScreen(ctx, paneID)
+	screen, err := a.readSnapshot(ctx, paneID, false)
 	return screen.Text, screen.Truncated, err
 }
 
