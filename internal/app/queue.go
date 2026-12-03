@@ -579,5 +579,5 @@ func (a *App) composerDelivery(k core.SessionKey, st store.SessionLocal) (string
 	if len(st.Queue) > 0 {
 		return queued, S("composer.queueOrderHint")
 	}
-	return S("composer.send"), S("composer.hint")
+	return S("composer.send"), ""
 }

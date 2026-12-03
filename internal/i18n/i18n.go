@@ -236,7 +236,6 @@ var en = map[string]string{
 	"composer.unsavedHint":   "Local save failed. Keep this window open, copy your draft or retry saving before switching conversations.",
 	"composer.retrySave":     "Retry save",
 	"composer.offlineDraft":  "Offline · You can edit your local draft. Sending is disabled.",
-	"composer.editKeys":      "Enter: %s · Shift+Enter: new line",
 
 	"groups.moreFilters":   "More filters",
 	"groups.lessFilters":   "Fewer filters",
@@ -413,12 +412,12 @@ var en = map[string]string{
 	"queue.removeWarning":         "Remove only this local queued message? Your draft stays unchanged. This cannot undo delivery to the runtime. Removing the first message pauses those behind it.",
 	"queue.removed":               "Removed from queue. Your draft was not changed.",
 	"composer.addQueue":           "Add to queue",
-	"composer.queuePausedHint":    "Enter adds to the paused queue · Resume separately",
-	"composer.queueUncertainHint": "Enter adds to the queue · Check the uncertain delivery before resuming",
-	"composer.queueWaitHint":      "Enter queues · Waiting for the next turn; confirm if it was missed",
-	"composer.queueSendingHint":   "Enter queues behind the message being sent",
-	"composer.queueUnknownHint":   "Enter queues · Delivery waits for a confirmed idle state",
-	"composer.queueOrderHint":     "Enter adds to the end of this session’s queue",
+	"composer.queuePausedHint":    "The queue is paused. Resume when ready.",
+	"composer.queueUncertainHint": "Check the uncertain delivery before resuming.",
+	"composer.queueWaitHint":      "Waiting for the next turn. Confirm if it was missed.",
+	"composer.queueSendingHint":   "Another message is being sent.",
+	"composer.queueUnknownHint":   "Delivery waits for a confirmed idle state.",
+	"composer.queueOrderHint":     "Earlier messages will be sent first.",
 
 	"terminal.original":        "Original terminal snapshot",
 	"terminal.back":            "Back to chat",
@@ -475,7 +474,7 @@ var en = map[string]string{
 	"queue.collapse":       "Collapse",
 	"queue.keepDraft":      "Send or clear your current draft before taking a message back.",
 	"composer.queue":       "Queue",
-	"composer.queueHint":   "Enter to queue · Sent after the current turn",
+	"composer.queueHint":   "Delivery waits for the current turn to finish.",
 
 	"sidebar.allSources":      "All sources",
 	"sidebar.sourceFilter":    "Filter by source",
@@ -551,7 +550,7 @@ var en = map[string]string{
 	"status.done":    "done",
 
 	// Composer
-	"composer.placeholder":            "Reply to the agent…",
+	"composer.placeholder":            "Write a message…",
 	"composer.readonly":               "This connection is read-only",
 	"composer.readonlyHint":           "roost reads this history and never writes to it. Reply through a herdr pane, or connect Hermes to answer here.",
 	"composer.answerFirst":            "Answer what is waiting first",
@@ -561,7 +560,6 @@ var en = map[string]string{
 	"composer.label":                  "Message",
 	"search.label":                    "Search the conversation",
 	"transcript.body":                 "Conversation text",
-	"composer.hint":                   "Enter to send · Shift+Enter for a new line",
 
 	// Asks
 	"ask.title":      "Waiting on you",
@@ -862,7 +860,6 @@ var zh = map[string]string{
 	"composer.unsavedHint":   "本机保存失败。请勿关闭窗口；切换会话前请复制草稿或重试保存。",
 	"composer.retrySave":     "重试保存",
 	"composer.offlineDraft":  "来源离线 · 仍可编辑本地草稿，暂不能发送。",
-	"composer.editKeys":      "Enter %s · Shift+Enter 换行",
 
 	"groups.moreFilters":   "更多筛选",
 	"groups.lessFilters":   "收起筛选",
@@ -1039,12 +1036,12 @@ var zh = map[string]string{
 	"queue.removeWarning":         "只移除这条本地排队消息？当前草稿不会改变，也无法撤销已经送达运行时的内容。移除队首后，后续消息会暂停。",
 	"queue.removed":               "已从队列移除，当前草稿未改变。",
 	"composer.addQueue":           "加入队列",
-	"composer.queuePausedHint":    "Enter 加入已暂停的队列 · 需另行恢复",
-	"composer.queueUncertainHint": "Enter 加入队列 · 恢复前请先核对未确认的投递",
-	"composer.queueWaitHint":      "Enter 排队 · 等待观察到下一轮；若已结束请确认恢复",
-	"composer.queueSendingHint":   "Enter 加到正在发送的消息之后",
-	"composer.queueUnknownHint":   "Enter 排队 · 确认空闲后才会投递",
-	"composer.queueOrderHint":     "Enter 加到当前会话队列末尾",
+	"composer.queuePausedHint":    "队列已暂停，可在准备好后恢复。",
+	"composer.queueUncertainHint": "恢复前请先核对未确认的投递。",
+	"composer.queueWaitHint":      "等待下一轮。若已结束，请确认恢复。",
+	"composer.queueSendingHint":   "上一条消息正在发送。",
+	"composer.queueUnknownHint":   "确认空闲后发送。",
+	"composer.queueOrderHint":     "队列中较早的消息会先发送。",
 
 	"terminal.original":        "原终端快照",
 	"terminal.back":            "返回聊天",
@@ -1101,7 +1098,7 @@ var zh = map[string]string{
 	"queue.collapse":       "收起",
 	"queue.keepDraft":      "请先发送或清空当前草稿，再取回排队消息。",
 	"composer.queue":       "排队",
-	"composer.queueHint":   "Enter 排队 · 当前轮次结束后发送",
+	"composer.queueHint":   "当前轮次结束后发送。",
 
 	"sidebar.allSources":      "全部来源",
 	"sidebar.sourceFilter":    "按来源筛选",
@@ -1170,7 +1167,7 @@ var zh = map[string]string{
 	"status.blocked": "等你处理",
 	"status.done":    "已完成",
 
-	"composer.placeholder":            "回复 agent…",
+	"composer.placeholder":            "输入消息…",
 	"composer.readonly":               "这个连接是只读的",
 	"composer.readonlyHint":           "roost 只读这段历史，从不写入。要回复请经已有的 herdr pane，或接入 Hermes 在这里直接回答。",
 	"composer.answerFirst":            "先回答等你处理的问题",
@@ -1180,7 +1177,6 @@ var zh = map[string]string{
 	"composer.label":                  "消息",
 	"search.label":                    "搜索对话",
 	"transcript.body":                 "对话正文",
-	"composer.hint":                   "Enter 发送 · Shift+Enter 换行",
 
 	"ask.title":      "等你处理",
 	"ask.approval":   "需要批准",

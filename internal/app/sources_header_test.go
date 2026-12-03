@@ -403,6 +403,13 @@ func TestSessionRowIdentityIsNotRepeated(t *testing.T) {
 	single := focusTestApp(t)
 	tt := ui.NewTester(single.View, 1240, 820)
 	tt.Frame()
+	first := single.sidebarItems()[1].row
+	title, titleOK := tt.Find(first.Title)
+	meta := single.sourceKindLabel(first.Session.Source) + " · " + view.Ago(first.Session.Updated, time.Now())
+	secondary, metaOK := tt.Find(meta)
+	if !titleOK || !metaOK || secondary.Y <= title.Y || secondary.Y >= title.Y+RowHeight || secondary.X != title.X {
+		t.Errorf("G4 source and time should share a line under its title: title=%+v metadata=%+v", title, secondary)
+	}
 	for _, it := range single.sidebarItems() {
 		if it.header || it.next {
 			continue

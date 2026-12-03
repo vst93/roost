@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -102,98 +101,32 @@ func TestComposerIsOneSurface(t *testing.T) {
 		rect, len(outer), len(near), inside.R, inside.G, inside.B)
 }
 
-// r11Bands counts the vertical bands of content inside the composer shell: the
-// editor, the tool row and one optional notice line are three, not more. The
-// shell surrounds the editor, so the band is widened by its own padding.
-func r11Bands(tt *ui.Tester, editor ui.Rect) []float32 {
-	rect := ui.Rect{X: editor.X - 20, Y: editor.Y - 46, W: editor.W + 40, H: editor.H + 84}
-	var ys []float32
-	for _, info := range tt.AccessAll() {
-		b := info.Bounds
-		if b.W <= 0 || b.H <= 0 {
-			continue
-		}
-		if b.Y < rect.Y || b.Y+b.H > rect.Y+rect.H {
-			continue
-		}
-		if b.X < rect.X || b.X+b.W > rect.X+rect.W {
-			continue
-		}
-		ys = append(ys, b.Y)
-	}
-	slices.Sort(ys)
-	var bands []float32
-	for _, y := range ys {
-		if len(bands) == 0 || y-bands[len(bands)-1] > 8 {
-			bands = append(bands, y)
-		}
-	}
-	return bands
-}
-
-// r11HintRow finds the shortcut hint by its own words rather than by a composed
-// label: the hint names whichever action the session has (Send or Queue).
-func r11HintRow(tt *ui.Tester) (ui.Rect, bool) {
-	for _, info := range tt.AccessAll() {
-		if info.Bounds.W <= 0 || info.Bounds.H <= 0 {
-			continue
-		}
-		name := info.Name
-		if strings.Contains(name, "Shift+Enter") || strings.Contains(name, "Shift+Enter 换行") {
-			return info.Bounds, true
-		}
-	}
-	return ui.Rect{}, false
-}
-
-// G1: the saved state stops taking a line, the action and its hint share one
-// row, and reading focus leaves the composer while staying reachable.
+// G1: the main action sits beside the editor. The queue action stays visible
+// and the keyboard hint and delivery reason do not take up a second row.
 func TestComposerToolRowIsOne(t *testing.T) {
 	a := r11App(t, 3)
 	a.composer = "R11 typed draft"
 	a.saveDraft()
-	tt, rect := r11Composer(t, a, 1240, 820)
-	// The saved state is a quiet dot now, not a sentence: its rectangle is a
-	// glyph wide, and the composer stays within three vertical bands.
+	tt, editor := r11Composer(t, a, 1240, 820)
+	queue, ok := tt.AccessByRole(ui.RoleButton, S("composer.queue"))
+	if !ok || queue.Bounds.X < editor.X+editor.W || queue.Bounds.Y+queue.Bounds.H != editor.Y+editor.H {
+		t.Fatalf("queue action is not beside the editor: action=%+v editor=%+v", queue.Bounds, editor)
+	}
+	if field, ok := tt.AccessByRole(ui.RoleTextField, S("composer.label")); !ok ||
+		field.Description != S("composer.newlineKey") || queue.Description != S("composer.answerFirst") {
+		t.Fatalf("editing or queue guidance is missing: editor=%q queue=%q", field.Description, queue.Description)
+	}
+	if tt.HasText("Shift+Enter") || tt.HasText(S("composer.answerFirst")) {
+		t.Fatal("the composer still renders a separate keyboard or queue hint")
+	}
 	if saved, ok := tt.Find(S("composer.saved")); ok && saved.W > 16 {
-		t.Errorf("G1 the saved state still prints a sentence: %+v", saved)
+		t.Errorf("saved state takes up more than one icon: %+v", saved)
 	}
-	bands := r11Bands(tt, rect)
-	if len(bands) < 2 || len(bands) > 3 {
-		t.Errorf("G1 the composer has %d vertical bands %v, want 2 or 3 (editor + tool row, optional notice)", len(bands), bands)
-	} else {
-		t.Logf("G1 bands=%d %v", len(bands), bands)
-	}
-	// Unsaved must still be words, not a dot.
 	a.composer = "R11 typed draft, edited"
 	tt.Frame()
-	found := false
-	for _, line := range tt.Texts() {
-		if line == S("composer.unsaved") {
-			found = true
-		}
+	if !tt.HasText(S("composer.unsaved")) {
+		t.Error("the unpersisted draft has no warning")
 	}
-	if !found {
-		t.Error("G1 an unsaved draft no longer says so in words")
-	}
-	// The send action and the shortcut hint share a row.
-	a.composer = "R11 sendable"
-	tt.Frame()
-	send, ok := tt.Find(S("composer.send"))
-	if !ok {
-		send, ok = tt.Find(S("composer.queue"))
-	}
-	if !ok {
-		t.Fatal("G1 no send or queue action in the composer")
-	}
-	hintRect, hintOK := r11HintRow(tt)
-	if !hintOK {
-		t.Fatalf("G1 no shortcut hint found (send=%+v)", send)
-	}
-	if send.Y >= hintRect.Y+hintRect.H || hintRect.Y >= send.Y+send.H {
-		t.Errorf("G1 action %+v and hint %+v are not on the same row", send, hintRect)
-	}
-	t.Logf("G1 send=%+v hint=%+v composer=%+v", send, hintRect, rect)
 }
 
 // G3: the pending-work entry sits outside the list, fully visible, at both
@@ -343,9 +276,8 @@ func TestComposerIsGlassWithOrWithoutAWindowMaterial(t *testing.T) {
 		if !ok {
 			t.Fatalf("material %v: composer label missing", material)
 		}
-		// The composer's shell is the band under the editor, where nothing else
-		// is drawn: the tool row's hints start further in.
-		y := int(rect.Y + rect.H + 14)
+		// This point is inside the editor's glass, away from its text and edges.
+		y := int(rect.Y + rect.H/2)
 		x := int(rect.X + rect.W/2)
 		r, g, b, _ := tt.Image().At(x, y).RGBA()
 		surface := Dark().Elevated

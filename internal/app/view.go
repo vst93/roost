@@ -462,9 +462,6 @@ func (a *App) conversationPane(c *ui.Context, bar ui.TitleBar) {
 	}
 }
 
-// chatArea is the information layer. Tools such as the terminal are rendered
-// above it by conversationPane, so opening one never changes the transcript's
-// width, scroll position, or the composer's anchor.
 // chromeGlass softens the transcript under bars and the composer. A uniform
 // tint keeps their rounded ends from picking up the bevel's dark seams.
 type chromeGlass struct{ tint ui.Color }
@@ -479,6 +476,8 @@ func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float
 	p.FillRadii(bounds, radii, tint)
 }
 
+// chatArea holds the transcript and the floating composer. The terminal and
+// search are separate overlays in conversationPane.
 func (a *App) chatArea(c *ui.Context, listInset float32) {
 	ui.Box(c).Grow(1).FillWidth().FillHeight().Children(func() {
 		inset := float32(0)
@@ -631,7 +630,7 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar, glass bool) {
 				// virtual list holds the whole sidebar. Each virtual row owns its
 				// context; using the parent context loses the row's measured height
 				// and leaves its controls with the wrong hit bounds.
-				a.sidebarRow(c, r, items, glass)
+				a.sidebarRow(c, r, items)
 			}).Children(func() {
 				// A list with no rows shows this instead, which is the first
 				// thing a new install sees: it has to say what roost is for and
@@ -683,7 +682,7 @@ func (a *App) sidebarItems() []sidebarItem {
 	return out
 }
 
-func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, glass bool) {
+func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem) {
 	if r.Index >= len(items) {
 		return
 	}
@@ -717,7 +716,7 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, glass
 		}
 		return
 	}
-	a.sessionRow(c, r, it.row, glass)
+	a.sessionRow(c, r, it.row)
 }
 
 // sourceKindLabel is the only source identity shown in a conversation row.
@@ -731,11 +730,8 @@ func (a *App) sourceKindLabel(id core.SourceID) string {
 	return S("sidebar.local")
 }
 
-// sessionRow is deliberately two calm lines: title and time, then one source
-// type tag plus the small set of actionable status marks. Project paths, agent
-// names and source IDs belong in the session header or context menu, not every
-// row in the primary navigation.
-func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) {
+// sessionRow gives the title a full line and keeps secondary information together.
+func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row) {
 	s := row.Session
 	sel := a.hasSel && a.selected == s.Key()
 	bg := ui.Transparent
@@ -746,23 +742,26 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) 
 		bg = a.pal.Selected
 	}
 	ui.Column(c).Padding(0, Space8).Children(func() {
-		e := ui.Column(c).Padding(Space4, Space16).Gap(Space4).Height(RowHeight).Radius(RadiusControl).
+		e := ui.Column(c).Padding(Space4, Space16).Gap(Space4).Height(RowHeight).Justify(ui.Center).Radius(RadiusControl).
 			Transition(colourTransition(c)).
 			Focusable().Role(ui.RoleButton).Label(row.Title + " · " + a.sourceName(s.Source) + " · " + string(s.Source) + " / " + s.ID)
 		if bg.A > 0 {
 			e.Background(bg)
 		}
 		e.Children(func() {
+			title := ui.Text(c, row.Title).FontSize(FontBodySm).FixedLineHeight(18).TextColor(a.pal.Text).MaxLines(1)
+			if sel || row.Unread > 0 {
+				title.Bold()
+			}
 			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-				title := ui.Text(c, row.Title).FontSize(FontBodySm).FixedLineHeight(18).TextColor(a.pal.Text).Grow(1).MaxLines(1)
-				if sel || row.Unread > 0 {
-					title.Bold()
+				meta := a.sourceKindLabel(s.Source)
+				if age := view.Ago(s.Updated, time.Now()); age != "" {
+					meta += " · " + age
 				}
-				ui.Text(c, view.Ago(s.Updated, time.Now())).FontSize(11).TextColor(a.pal.Text3)
-			})
-			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, a.sourceKindLabel(s.Source)).FontSize(10).TextColor(a.pal.Text2).
-					Background(a.pal.Elevated.Alpha(0.55)).Padding(Space4, Space8).Radius(RadiusPill)
+				info := ui.Text(c, meta).FontSize(FontLabel).TextColor(a.pal.Text3).Grow(1).MaxLines(1)
+				if !s.Updated.IsZero() {
+					info.Tooltip(s.Updated.Local().Format(time.DateTime))
+				}
 				if row.Draft {
 					ui.Text(c, S("sidebar.draft")).FontSize(11).TextColor(a.pal.Text3)
 				}
@@ -772,46 +771,28 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, glass bool) 
 				if !s.Writable {
 					ui.Text(c, S("settings.readonly")).FontSize(11).TextColor(a.pal.Text3)
 				}
-				ui.Spacer(c)
-				// Status marks stay in a fixed strip, so a changing unread count
-				// never shifts the title or source tag horizontally.
-				ui.Row(c).Gap(0).AlignItems(ui.Center).Children(func() {
-					cell := func(width float32, fn func()) {
-						ui.Box(c).Width(width).Height(14).Children(func() {
-							ui.Row(c).AlignItems(ui.Center).Center().Children(fn)
-						})
+				if conn, ok := a.client.Conn(s.Source); ok && conn.State != client.StateConnected {
+					label := S("conn.offline")
+					if conn.State == client.StateConnecting {
+						label = S("conn.connecting")
 					}
-					cell(markDotCell, func() {
-						if conn, ok := a.client.Conn(s.Source); ok && conn.State != client.StateConnected {
-							label := S("conn.offline")
-							if conn.State == client.StateConnecting {
-								label = S("conn.connecting")
-							}
-							ui.Text(c, label).FontSize(11).TextColor(a.pal.Text3)
-						} else if row.Pending > 0 || row.Status == core.StatusWorking || row.Status == core.StatusBlocked {
-							a.statusDot(c, row)
-						}
+					ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text3).MaxLines(1)
+				} else if row.Pending > 0 || row.Status == core.StatusWorking || row.Status == core.StatusBlocked {
+					a.statusDot(c, row)
+				}
+				if row.Failed {
+					ui.Text(c, S("sidebar.failed")).FontSize(FontLabel).TextColor(a.pal.Blocked).MaxLines(1)
+				}
+				if row.Queued > 0 {
+					ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
+						ui.Icon(c, icon("queue")).Size(10, 10).TextColor(a.pal.Working)
+						ui.Text(c, fmt.Sprint(row.Queued)).FontSize(FontLabel).TextColor(a.pal.Working)
 					})
-					cell(markFailedCell, func() {
-						if row.Failed {
-							ui.Text(c, S("sidebar.failed")).FontSize(11).TextColor(a.pal.Blocked)
-						}
-					})
-					cell(markQueuedCell, func() {
-						if row.Queued > 0 {
-							ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
-								ui.Icon(c, icon("queue")).Size(10, 10).TextColor(a.pal.Working)
-								ui.Text(c, fmt.Sprint(row.Queued)).FontSize(11).TextColor(a.pal.Working)
-							})
-						}
-					})
-					cell(markUnreadCell, func() {
-						if row.Unread > 0 {
-							ui.Text(c, fmt.Sprint(row.Unread)).FontSize(11).FixedLineHeight(14).Bold().
-								TextColor(a.pal.Bg).Background(a.pal.Text).Padding(0, Space4).Radius(RadiusPill)
-						}
-					})
-				})
+				}
+				if row.Unread > 0 {
+					ui.Text(c, fmt.Sprint(row.Unread)).FontSize(FontLabel).FixedLineHeight(14).Bold().
+						TextColor(a.pal.Bg).Background(a.pal.Text).Padding(0, Space4).Radius(RadiusPill)
+				}
 			})
 		})
 		e.OnClick(func() { a.open(s.Key()) }).ContextMenu(func(m *ui.Menu) { a.sessionMenu(m, s) })
@@ -1064,7 +1045,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 	ui.Row(c).Absolute().Left(Space8).Right(Space8).Top(a.headerTop(bar)).Height(ToolbarHeight).
 		Gap(Space4).AlignItems(ui.Center).PassThrough().ZIndex(2).Children(func() {
 		ui.Row(c).Height(ToolbarHeight).Padding(0, Space12).Gap(Space8).AlignItems(ui.Center).
-			Shrink(1).MinWidth(0).Radius(RadiusPanel).DragWindow().Material(chromeGlass{a.pal.Elevated.Alpha(0.62)}).Children(func() {
+			Shrink(1).MinWidth(0).Radius(RadiusPanel).DragWindow().Material(chromeGlass{a.pal.Elevated.Alpha(0.47)}).Children(func() {
 			if !wide(c) {
 				if b := bareIconSquare(c, "chevron-left", S("header.back"), a.actionSize()); b.Clicked() {
 					a.showSessionList()
@@ -1105,7 +1086,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar) {
 					})
 			}
 			ui.Row(c).Shrink(0).Gap(headerActionGap).AlignItems(ui.Center).Padding(Space4).
-				Radius(RadiusPill).Material(chromeGlass{a.pal.Elevated.Alpha(0.62)}).Children(func() {
+				Radius(RadiusPill).Material(chromeGlass{a.pal.Elevated.Alpha(0.47)}).Children(func() {
 				searchBtn := bareIconSquare(c, "search", S("header.search"), a.actionSize()).Tooltip(S("search.label"))
 				if a.palette.focusReturn {
 					searchBtn.Focus()
@@ -1190,16 +1171,6 @@ func (a *App) headerTop(bar ui.TitleBar) float32 {
 func (a *App) headerReserve(bar ui.TitleBar) float32 {
 	return a.headerTop(bar) + ToolbarHeight + Space12
 }
-
-// The mark strip's fixed cells, in the one order the row uses: state, failed,
-// queued, unread. Fixed widths keep the dot centred and the unread count at the
-// right edge whether or not the other marks are present.
-const (
-	markDotCell    = 22
-	markFailedCell = 16
-	markQueuedCell = 22
-	markUnreadCell = 24
-)
 
 // headerActionGap keeps the header's buttons visibly apart, including in a
 // narrow window, without the cluster growing past its own row.
@@ -1425,9 +1396,16 @@ func (a *App) livePreviewView(c *ui.Context) {
 			}
 		})
 		ui.Text(c, S("preview.hint")).FontSize(11).TextColor(a.pal.Text3).LineHeight(1.4)
-		text := ui.Text(c, e.Text).FontSize(13).TextColor(a.pal.Text2).LineHeight(1.5).MaxLines(8).Selectable()
-		if e.Kind == core.EventTool {
-			text.Font("monospace")
+		if e.Kind == core.EventMessage && e.Role == core.RoleAssistant {
+			_, h := c.Size()
+			ui.Scroll(c.Key("preview-body")).MaxHeight(h * .24).Children(func() {
+				a.transcriptMarkdown(c, *e)
+			})
+		} else {
+			text := ui.Text(c, e.Text).FontSize(13).TextColor(a.pal.Text2).LineHeight(1.5).MaxLines(8).Selectable()
+			if e.Kind == core.EventTool {
+				text.Font(MonoCode)
+			}
 		}
 		if e.Streaming {
 			a.writingCue(c)
@@ -1517,8 +1495,7 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 				// corner soft without swallowing the shape.
 				ui.Column(c).MaxWidth(min(560, w*0.88)).Padding(Space12, Space16).Radius(RadiusCard).
 					Background(a.pal.Bubble).Children(func() {
-					ui.Text(c, e.Text).FontSize(FontInput).TextColor(a.pal.Text).
-						LineHeight(1.5).Selectable()
+					a.transcriptMarkdown(c, e)
 				})
 			})
 			if !grouped {
@@ -1550,11 +1527,9 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 			ui.Text(c, e.Text).FontSize(12).TextColor(a.pal.Text3)
 		default:
 			if e.Kind == core.EventMessage && e.Role == core.RoleAssistant {
+				a.transcriptMarkdown(c, e)
 				if e.Streaming {
-					markdown.Stream(c, e.Text, &a.md)
 					a.writingCue(c)
-				} else {
-					markdown.View(c, e.Text, &a.md)
 				}
 				a.eventTokens(c, e)
 				return
@@ -1563,6 +1538,16 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event) {
 		}
 		a.eventTokens(c, e)
 	})
+}
+
+// transcriptMarkdown uses the same native parser for history and the live
+// excerpt. Stream can render an unfinished fence or inline span in place.
+func (a *App) transcriptMarkdown(c *ui.Context, e core.Event) {
+	if e.Streaming {
+		markdown.Stream(c, e.Text, &a.md)
+	} else {
+		markdown.View(c, e.Text, &a.md)
+	}
 }
 
 // eventTime is the small grey clock that opens a run of events.

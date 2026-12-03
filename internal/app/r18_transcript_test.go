@@ -2,8 +2,10 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/core"
 )
 
 // R18: the transcript's prose is a reading column, not the whole window. On a
@@ -105,4 +107,34 @@ func TestTranscriptProseIsAReadingColumn(t *testing.T) {
 			t.Errorf("G0 at 640 the prose only spans %.1f points, so it is indented as if the window were wide", right-left)
 		}
 	})
+}
+
+func TestTranscriptRendersMarkdownInUserMessagesAndLivePreview(t *testing.T) {
+	a := newTest(t)
+	user := core.Event{ID: "user", Kind: core.EventMessage, Role: core.RoleUser,
+		Text: "**Checklist**\n\n- [x] Build\n\n| Stage | Result |\n| --- | --- |\n| Compile | OK |"}
+	a.preview = &core.Event{Kind: core.EventMessage, Role: core.RoleAssistant, Streaming: true,
+		Text: "### Live result\n\n> Ready to test\n\n```go\nfmt.Println(1)\n"}
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(a.theme)
+		a.md.WrapCode = true
+		a.eventRow(c, user, core.Event{})
+		a.livePreviewView(c)
+	}, 390, 844)
+	tt.Advance(time.Second)
+	tt.Frame()
+	for _, text := range []string{"Checklist", "Stage", "Compile", "Live result", "Ready to test", "Code, go"} {
+		if r, ok := tt.Find(text); !ok || r.H <= 0 {
+			t.Errorf("Markdown content %q is not rendered", text)
+		}
+	}
+	if _, ok := tt.AccessByRole(ui.RoleTable, ""); !ok {
+		t.Error("the Markdown table was not rendered as a table")
+	}
+	if tt.HasText("**Checklist**") || tt.HasText("### Live result") || tt.HasText("```go") {
+		t.Error("raw Markdown syntax is visible")
+	}
+	if bad := layoutOverflow(tt, 390); len(bad) != 0 {
+		t.Errorf("Markdown overflows the phone-width reading column: %v", bad)
+	}
 }

@@ -63,7 +63,7 @@ var shotExpectations = []shotExpect{
 		scene: "narrow-dark",
 		exact: []string{
 			"needs you", "Fix the flaky upload test",
-			"Back to sessions", "Enter: Queue · Shift+Enter: new line",
+			"Back to sessions", "Queue", "Message",
 		},
 	},
 	// The person's own message, scrolled to the top of a long conversation.
@@ -207,13 +207,13 @@ var shotExpectations = []shotExpect{
 	{
 		scene:     "readonly-dark",
 		exact:     []string{"This connection is read-only", "roost reads this history and never writes to it. Reply through a herdr pane, or connect Hermes to answer here."},
-		forbidden: []string{"Reply to the agent…", "Send"},
+		forbidden: []string{"Write a message…", "Send"},
 	},
 	// The same scene in Chinese.
 	{
 		scene:     "readonly-dark-zh",
 		exact:     []string{"这个连接是只读的", "只读"},
-		forbidden: []string{"Reply to the agent…", "Send"},
+		forbidden: []string{"Write a message…", "Send"},
 	},
 }
 

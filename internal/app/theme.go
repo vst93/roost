@@ -181,7 +181,7 @@ func Light() Palette {
 }
 
 // The layout's fixed numbers, in DIPs. They are tokens, not constants scattered
-// through the view: a 64-point conversation row gives the title and its compact
+// through the view: a 52-point conversation row gives the title and its compact
 // type/status line enough air to read as navigation rather than a data table.
 const (
 	// RadiusPanel is the largest radius: composer, sheets, floating panels.
@@ -190,7 +190,7 @@ const (
 	RadiusCard float32 = 14
 	// RadiusControl is for buttons, inputs and rows.
 	//
-	// It used to be 6, which is the corner of a dialog box: at a 64-point row
+	// It used to be 6, which is the corner of a dialog box: at this row
 	// height a 6-point radius reads as a hard rectangle with a nick taken out
 	// of it. Ten is the point where a row still reads as a row rather than as
 	// a pill, and the corner stops being the thing the eye lands on.
@@ -205,8 +205,8 @@ const (
 	SidebarWidth float32 = 320
 	// ToolbarHeight is the window toolbar's height.
 	ToolbarHeight float32 = 52
-	// RowHeight is one spacious conversation row.
-	RowHeight float32 = 64
+	// RowHeight fits the title and one line of metadata above the touch floor.
+	RowHeight float32 = 52
 	// TouchTarget is the smallest tappable control on a phone.
 	TouchTarget float32 = 44
 
