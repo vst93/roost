@@ -42,6 +42,8 @@ const DefaultTimeout = 30 * time.Second
 type Config struct {
 	// Socket is the path to the core's socket. Empty discovers it.
 	Socket string
+	// Dial optionally overrides Unix socket dialing (used for SSH / relay tunnels).
+	Dial func(context.Context) (net.Conn, error)
 	// SourceID is the roost source this connection belongs to.
 	SourceID core.SourceID
 }
@@ -58,7 +60,7 @@ type Adapter struct {
 // New builds the connection. It does not dial.
 func New(cfg Config) *Adapter {
 	a := &Adapter{cfg: cfg, socket: cfg.Socket}
-	if a.socket == "" {
+	if a.socket == "" && cfg.Dial == nil {
 		a.socket = Discover()
 	}
 	return a
@@ -111,14 +113,17 @@ func Discover() string {
 // pool keeps a few connections; unlike the TUI socket, the core keeps a
 // connection open for many requests.
 type pool struct {
-	path string
-	mu   sync.Mutex
-	conn *conn
-	next int64
-	busy chan struct{}
+	path   string
+	dialFn func(context.Context) (net.Conn, error)
+	mu     sync.Mutex
+	conn   *conn
+	next   int64
+	busy   chan struct{}
 }
 
-func newPool(path string) *pool { return &pool{path: path, busy: make(chan struct{}, 1)} }
+func newPool(path string, dialFn func(context.Context) (net.Conn, error)) *pool {
+	return &pool{path: path, dialFn: dialFn, busy: make(chan struct{}, 1)}
+}
 
 func (p *pool) close() {
 	p.mu.Lock()
@@ -145,8 +150,14 @@ func (p *pool) get(ctx context.Context) (*conn, error) {
 		return c, nil
 	}
 	p.mu.Unlock()
-	d := net.Dialer{Timeout: 10 * time.Second}
-	nc, err := d.DialContext(ctx, "unix", p.path)
+	var nc net.Conn
+	var err error
+	if p.dialFn != nil {
+		nc, err = p.dialFn(ctx)
+	} else {
+		d := net.Dialer{Timeout: 10 * time.Second}
+		nc, err = d.DialContext(ctx, "unix", p.path)
+	}
 	if err != nil {
 		return nil, &adapter.Unavailable{Addr: p.path, Err: err}
 	}
@@ -292,11 +303,11 @@ func (a *Adapter) rpc() (*pool, error) {
 	if a.closed {
 		return nil, &adapter.Unavailable{Err: errors.New("connection closed")}
 	}
-	if a.socket == "" {
+	if a.socket == "" && a.cfg.Dial == nil {
 		return nil, &adapter.Unavailable{Err: fmt.Errorf("no herdr-core socket: set HC_SOCKET, or start `hc serve`")}
 	}
 	if a.pool == nil {
-		a.pool = newPool(a.socket)
+		a.pool = newPool(a.socket, a.cfg.Dial)
 	}
 	return a.pool, nil
 }

@@ -44,6 +44,9 @@ type Settings struct {
 	TerminalFontSize float32 `json:"terminal_font_size,omitempty"`
 	// WideChat expands the conversation reading column across the right pane.
 	WideChat bool `json:"wide_chat,omitempty"`
+	// RelayEnabled runs Roost's built-in authenticated relay server inside the desktop app.
+	RelayEnabled bool   `json:"relay_enabled,omitempty"`
+	RelayListen  string `json:"relay_listen,omitempty"`
 }
 
 type SourceAccess struct {

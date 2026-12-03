@@ -38,6 +38,8 @@ type Config struct {
 	Pass string
 	// SourceID is the roost source this connection belongs to.
 	SourceID core.SourceID
+	// DialContext optionally overrides TCP dialing (used for SSH tunnels).
+	DialContext func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 // IsLoopback reports whether the instance is on this machine, which decides
@@ -88,16 +90,20 @@ type Adapter struct {
 // New builds a connection. It does not dial: List, Transcript or Watch do.
 func New(cfg Config) *Adapter {
 	jar, _ := cookiejar.New(nil)
+	tr := &http.Transport{
+		Proxy:               nil,
+		MaxIdleConnsPerHost: 4,
+		IdleConnTimeout:     60 * time.Second,
+	}
+	if cfg.DialContext != nil {
+		tr.DialContext = cfg.DialContext
+	}
 	a := &Adapter{
 		cfg: cfg,
 		http: &http.Client{
-			Timeout: 25 * time.Second,
-			Transport: &http.Transport{
-				Proxy:               nil,
-				MaxIdleConnsPerHost: 4,
-				IdleConnTimeout:     60 * time.Second,
-			},
-			Jar: jar,
+			Timeout:   25 * time.Second,
+			Transport: tr,
+			Jar:       jar,
 		},
 		asks:        map[string]core.Ask{},
 		snapPrompts: map[string]snapshotPrompt{},

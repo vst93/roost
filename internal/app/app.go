@@ -52,6 +52,8 @@ type App struct {
 	localRecoveryNotice string
 	drafts              *draftPanel
 	client              *client.Client
+	relaySrv            *relay.Server
+	relayErr            error
 	discovery           discoveryState
 	settingsSection     settingsSection
 	settingsSources     bool // compact settings navigation; never persisted
@@ -267,7 +269,61 @@ func (a *App) Start() {
 			a.client.Add(a.ctx, src, a.build)
 		}
 	}
+	a.syncRelay()
 	a.discoverLocal()
+}
+
+func (a *App) syncRelay() {
+	if a.relaySrv != nil {
+		_ = a.relaySrv.Close()
+		a.relaySrv = nil
+	}
+	a.relayErr = nil
+	s := a.settings.Get()
+	if !s.RelayEnabled {
+		return
+	}
+	listen := strings.TrimSpace(s.RelayListen)
+	if listen == "" {
+		listen = "127.0.0.1:9443"
+	}
+	tok := a.secret("roost-relay", "token")
+	if tok == "" {
+		tok = relay.GenerateToken()
+		_ = mygo.Secrets.Set("roost-relay/token", []byte(tok))
+	}
+	var targets []relay.Target
+	for _, src := range s.Sources {
+		if !s.Enabled(src.ID) {
+			continue
+		}
+		switch src.Kind {
+		case core.KindHermes:
+			addr := src.Addr
+			if addr == "" {
+				addr = "http://127.0.0.1:9119"
+			}
+			targets = append(targets, relay.Target{ID: string(src.ID), Kind: "hermes", Addr: addr})
+		case core.KindHerdrTUI:
+			if src.Addr != "" {
+				targets = append(targets, relay.Target{ID: "herdr-tui", Kind: "herdr-tui", Addr: src.Addr})
+			}
+		case core.KindHerdrCore:
+			if src.Addr != "" {
+				targets = append(targets, relay.Target{ID: "herdr-core", Kind: "herdr-core", Addr: src.Addr})
+			}
+		}
+	}
+	srv := relay.NewServer(relay.Config{
+		ListenAddr: listen,
+		Token:      tok,
+		Targets:    targets,
+	})
+	if err := srv.Start(a.ctx); err != nil {
+		a.relayErr = err
+		return
+	}
+	a.relaySrv = srv
 }
 
 // build makes the adapter for a source.
@@ -280,7 +336,21 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			cfg.User = a.secret(src.ID, "user")
 			cfg.Pass = a.secret(src.ID, "pass")
 		}
-		if cfg.BaseURL == "" {
+		if src.Transport == "relay-http" && src.Addr != "" {
+			cfg.BaseURL = strings.TrimRight(src.Addr, "/") + "/v1/hermes"
+		} else if src.Transport == "ssh" && src.SSHHost != "" {
+			remoteAddr := src.SSHRemoteAddr
+			if remoteAddr == "" {
+				remoteAddr = "127.0.0.1:9119"
+			}
+			sshCfg := relay.SSHConfig{Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: remoteAddr}
+			cfg.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return relay.DialSSHStdio(ctx, sshCfg)
+			}
+			if cfg.BaseURL == "" {
+				cfg.BaseURL = "http://127.0.0.1:9119"
+			}
+		} else if cfg.BaseURL == "" {
 			cfg.BaseURL = "http://127.0.0.1:9119"
 		}
 		return hermes.New(cfg), nil
@@ -304,7 +374,24 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 		}
 		return herdrtui.New(cfg), nil
 	case core.KindHerdrCore:
-		return herdrcore.New(herdrcore.Config{Socket: src.Addr, SourceID: src.ID}), nil
+		cfg := herdrcore.Config{Socket: src.Addr, SourceID: src.ID}
+		if src.Transport == "ssh" && src.SSHHost != "" {
+			sshCfg := relay.SSHConfig{
+				Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: src.SSHRemoteAddr,
+			}
+			if sshCfg.RemoteAddr == "" {
+				sshCfg.RemoteAddr = src.Addr
+			}
+			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
+				return relay.DialSSHStdio(ctx, sshCfg)
+			}
+		} else if src.Transport == "relay-http" && src.Addr != "" {
+			token := a.secret(src.ID, "token")
+			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
+				return relay.DialRPCStream(ctx, src.Addr, token, "herdr-core", "")
+			}
+		}
+		return herdrcore.New(cfg), nil
 	case core.KindCodex:
 		return history.New(history.Config{Kind: history.Codex, Root: src.Addr, SourceID: src.ID}), nil
 	case core.KindClaude:
@@ -324,11 +411,19 @@ func (a *App) secret(id core.SourceID, field string) string {
 // Close releases the connections and the terminal.
 func (a *App) Close() {
 	a.stopDiscovery()
+	if a.relaySrv != nil {
+		_ = a.relaySrv.Close()
+		a.relaySrv = nil
+	}
 	if a.term != nil && a.term.cancel != nil {
 		a.term.cancel()
 	}
-	a.stop()
-	a.client.Close()
+	if a.stop != nil {
+		a.stop()
+	}
+	if a.client != nil {
+		a.client.Close()
+	}
 	if a.term != nil && a.term.native != nil {
 		a.term.native.Close()
 	}
@@ -771,6 +866,7 @@ func (a *App) setSettings(fn func(*store.Settings)) {
 		a.toastErr(err.Error())
 		return
 	}
+	a.syncRelay()
 	a.applyLook()
 	a.refresh()
 }

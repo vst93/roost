@@ -13,6 +13,7 @@ import (
 	"github.com/vst93/roost/internal/adapter/fake"
 	"github.com/vst93/roost/internal/adapter/hermes"
 	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
 )
 
 // TestDraftsAreKeptPerSource is the rule that a draft typed against one
@@ -334,5 +335,36 @@ func TestScrollTopLoadsOlderTranscriptWithoutLosingPlace(t *testing.T) {
 	}
 	if a.transcriptMore {
 		t.Fatal("expected transcriptMore to clear once all history is loaded")
+	}
+}
+
+func TestBuiltInDesktopRelayAndRemoteTransports(t *testing.T) {
+	a := newTestNoSource(t)
+	defer a.Close()
+
+	a.setSettings(func(st *store.Settings) {
+		st.RelayEnabled = true
+		st.RelayListen = "127.0.0.1:0"
+	})
+	if a.relaySrv == nil || a.relayErr != nil {
+		t.Fatalf("expected built-in desktop relay to start cleanly, srv=%v err=%v", a.relaySrv, a.relayErr)
+	}
+	for _, src := range []core.Source{
+		{ID: "h-relay", Kind: core.KindHermes, Remote: true, Transport: "relay-http", Addr: "http://127.0.0.1:9443"},
+		{ID: "t-ssh", Kind: core.KindHerdrTUI, Remote: true, Transport: "ssh", SSHHost: "example.invalid", SSHRemoteAddr: "/tmp/herdr.sock"},
+		{ID: "c-relay", Kind: core.KindHerdrCore, Remote: true, Transport: "relay-http", Addr: "http://127.0.0.1:9443"},
+	} {
+		ad, err := a.build(src)
+		if err != nil {
+			t.Fatalf("build(%s) failed: %v", src.ID, err)
+		}
+		_ = ad.Close()
+	}
+
+	a.setSettings(func(st *store.Settings) {
+		st.RelayEnabled = false
+	})
+	if a.relaySrv != nil {
+		t.Fatal("expected built-in desktop relay to stop when disabled")
 	}
 }

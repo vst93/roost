@@ -392,11 +392,27 @@ func (a *App) sourceFields(c *ui.Context) {
 
 	if src.Kind == core.KindHermes {
 		if !managed {
-			hint := ""
 			if a.settingsSection == settingsRemote {
-				hint = S("remote.addressHint")
+				ui.Column(c).Gap(Space8).FillWidth().MaxWidth(fieldWidth).Children(func() {
+					ui.Text(c, S("remote.transport")).FontSize(12).TextColor(a.pal.Text2)
+					ui.Segmented(c, &a.form.transport, S("remote.transportDirect"), "SSH", "Roost Relay").MinHeight(a.segmentedHeight())
+				})
 			}
-			field(S("settings.addr"), &a.form.addr, S("settings.addrHint"), hint)
+			switch a.form.transport {
+			case 1:
+				field(S("remote.sshHost"), &a.form.sshHost, "dev.example.com", "")
+				field(S("remote.sshUser"), &a.form.sshUser, "ubuntu", "")
+				field(S("remote.sshPort"), &a.form.sshPort, "22", "")
+				field(S("remote.sshSocket"), &a.form.sshRemoteAddr, "127.0.0.1:9119", "")
+			case 2:
+				field(S("remote.relayAddr"), &a.form.addr, "https://relay.example.com:9443", "")
+			default:
+				hint := ""
+				if a.settingsSection == settingsRemote {
+					hint = S("remote.addressHint")
+				}
+				field(S("settings.addr"), &a.form.addr, S("settings.addrHint"), hint)
+			}
 		} else {
 			ui.Text(c, src.Addr).FontSize(11).TextColor(a.pal.Text3)
 		}
@@ -593,6 +609,31 @@ func (a *App) appearanceFields(c *ui.Context) {
 			a.setSettings(func(st *store.Settings) { st.TerminalFontSize = sz })
 		}
 	})
+
+	a.sectionTitle(c, "Roost Relay")
+	ui.Row(c).Padding(Space12).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).
+		Border(1, a.pal.Stroke).Material(a.pal.chrome()).Children(func() {
+		ui.Text(c, S("settings.relayServer")).FontSize(13).TextColor(a.pal.Text).Grow(1)
+		enabled := s.RelayEnabled
+		if ui.Switch(c, &enabled).Label(S("settings.relayServer")).MinHeight(a.tapMin()).MinWidth(a.tapMin()).Changed() {
+			a.setSettings(func(st *store.Settings) {
+				st.RelayEnabled = enabled
+				if enabled && strings.TrimSpace(st.RelayListen) == "" {
+					st.RelayListen = "127.0.0.1:9443"
+				}
+			})
+		}
+	})
+	if s.RelayEnabled {
+		listen := s.RelayListen
+		if listen == "" {
+			listen = "127.0.0.1:9443"
+		}
+		ui.Text(c, fmt.Sprintf(S("settings.relayListening"), listen)).FontSize(11).TextColor(a.pal.Text2)
+	}
+	if a.relayErr != nil {
+		ui.Text(c, a.relayErr.Error()).FontSize(11).TextColor(a.pal.Blocked)
+	}
 }
 
 // testSource probes the source in the form without saving it.
@@ -660,7 +701,21 @@ func (a *App) buildWith(src core.Source, token, user, pass string) (adapter.Adap
 	switch src.Kind {
 	case core.KindHermes:
 		cfg := hermes.Config{BaseURL: src.Addr, SourceID: src.ID, Token: token, User: user, Pass: pass}
-		if cfg.BaseURL == "" {
+		if src.Transport == "relay-http" && src.Addr != "" {
+			cfg.BaseURL = strings.TrimRight(src.Addr, "/") + "/v1/hermes"
+		} else if src.Transport == "ssh" && src.SSHHost != "" {
+			remoteAddr := src.SSHRemoteAddr
+			if remoteAddr == "" {
+				remoteAddr = "127.0.0.1:9119"
+			}
+			sshCfg := relay.SSHConfig{Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: remoteAddr}
+			cfg.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return relay.DialSSHStdio(ctx, sshCfg)
+			}
+			if cfg.BaseURL == "" {
+				cfg.BaseURL = "http://127.0.0.1:9119"
+			}
+		} else if cfg.BaseURL == "" {
 			cfg.BaseURL = "http://127.0.0.1:9119"
 		}
 		return hermes.New(cfg), nil
@@ -681,7 +736,21 @@ func (a *App) buildWith(src core.Source, token, user, pass string) (adapter.Adap
 		}
 		return herdrtui.New(cfg), nil
 	case core.KindHerdrCore:
-		return herdrcore.New(herdrcore.Config{Socket: src.Addr, SourceID: src.ID}), nil
+		cfg := herdrcore.Config{Socket: src.Addr, SourceID: src.ID}
+		if src.Transport == "ssh" && src.SSHHost != "" {
+			sshCfg := relay.SSHConfig{Host: src.SSHHost, User: src.SSHUser, Port: src.SSHPort, RemoteAddr: src.SSHRemoteAddr}
+			if sshCfg.RemoteAddr == "" {
+				sshCfg.RemoteAddr = src.Addr
+			}
+			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
+				return relay.DialSSHStdio(ctx, sshCfg)
+			}
+		} else if src.Transport == "relay-http" && src.Addr != "" {
+			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
+				return relay.DialRPCStream(ctx, src.Addr, token, "herdr-core", "")
+			}
+		}
+		return herdrcore.New(cfg), nil
 	case core.KindCodex:
 		return history.New(history.Config{Kind: history.Codex, Root: src.Addr, SourceID: src.ID}), nil
 	case core.KindClaude:
