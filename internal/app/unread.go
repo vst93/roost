@@ -1,16 +1,13 @@
 package app
 
 import (
-	"bytes"
-	"image"
 	"image/color"
-	"image/png"
-	"math"
 	"os"
 	"runtime"
 
 	"github.com/egoist/mygo"
 
+	"github.com/vst93/roost/internal/brand"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
 	"github.com/vst93/roost/internal/store"
@@ -123,11 +120,6 @@ func (a *App) NewTray() {
 }
 
 // trayAvailable reports whether a menu bar or notification area can exist here.
-//
-// A phone has none. So does a bare X server with no desktop: GTK's tray blocks
-// waiting for a StatusNotifierItem host that will never answer, which hangs the
-// main thread before the window is drawn — a headless run of the real window
-// found that. A desktop sets XDG_CURRENT_DESKTOP; a bare X server does not.
 func trayAvailable() bool {
 	switch runtime.GOOS {
 	case "ios", "android", "js":
@@ -138,50 +130,8 @@ func trayAvailable() bool {
 	return true
 }
 
-// trayIcon draws the menu bar mark: the nest from the app icon, in one color,
-// as macOS, Windows and Linux each tint a template icon themselves.
-//
-// It is drawn rather than shipped as a file so it stays in step with the app
-// icon: both are the same three shapes.
+// trayIcon is the transparent, single-colour version of the exact geometry in
+// the launcher icon. The desktop shell tints template icons as appropriate.
 func trayIcon() []byte {
-	const size = 32
-	img := image.NewNRGBA(image.Rect(0, 0, size, size))
-	ink := color.NRGBA{0, 0, 0, 255}
-
-	cx, cy := float64(size)/2, float64(size)/2
-	// The rim, open at the top.
-	const r, thick = 11.0, 2.6
-	for y := 0; y < size; y++ {
-		for x := 0; x < size; x++ {
-			fx, fy := float64(x)+0.5, float64(y)+0.5
-			dx, dy := fx-cx, fy-cy
-			d := math.Hypot(dx, dy)
-			if math.Abs(d-r) > thick/2 {
-				continue
-			}
-			ang := math.Atan2(dy, dx)
-			if ang < 0 {
-				ang += 2 * math.Pi
-			}
-			// The opening, between 52 and 308 degrees, as the app icon has it.
-			if ang > 52*math.Pi/180 && ang < 308*math.Pi/180 {
-				continue
-			}
-			img.SetNRGBA(x, y, ink)
-		}
-	}
-	// The one that came home.
-	for y := 0; y < size; y++ {
-		for x := 0; x < size; x++ {
-			fx, fy := float64(x)+0.5, float64(y)+0.5
-			if math.Hypot(fx-cx, fy-cy-0.5) <= 4.2 {
-				img.SetNRGBA(x, y, ink)
-			}
-		}
-	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		return nil
-	}
-	return buf.Bytes()
+	return brand.MarkPNG(32, color.NRGBA{A: 0xff})
 }
