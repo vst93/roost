@@ -1,26 +1,45 @@
 // Package brand contains Roost's single visual mark.
 //
-// The application icon and the menu bar icon deliberately use the same path.
-// The app icon adds a simple plate and colour; the tray uses the mark alone as
-// a one-colour template. Keeping the geometry here prevents the two silhouettes
-// from drifting apart again.
+// The application icon and the menu bar icon deliberately use the same embedded
+// source artwork. The launcher adds a simple plate and colour; the tray uses the
+// mark alone as a one-colour template.
 package brand
 
 import (
 	"bytes"
+	_ "embed"
 	"image"
 	"image/color"
-	"image/draw"
+	stddraw "image/draw"
 	"image/png"
+	"sync"
 
+	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/vector"
 )
 
 const iconSize = 1024
 
+// logo.png is the supplied Roost mark, cropped to its visible bounds and kept
+// as a transparent master. Every generated icon is a recolour of this asset;
+// the launcher and tray can therefore never drift into different geometry.
+//
+// Source: https://cdn.yopngs.com/2026/12/04/61f97e73-5856-4c8a-8ac7-59be5920df28.png
+//
+//go:embed logo.png
+var logoData []byte
+
+var logoImage = sync.OnceValue(func() image.Image {
+	img, err := png.Decode(bytes.NewReader(logoData))
+	if err != nil {
+		panic("brand: invalid embedded logo: " + err.Error())
+	}
+	return img
+})
+
 var (
-	plateColor = color.NRGBA{R: 0x12, G: 0x19, B: 0x27, A: 0xff}
-	markColor  = color.NRGBA{R: 0xf4, G: 0xb7, B: 0x4a, A: 0xff}
+	plateColor = color.NRGBA{R: 0xf4, G: 0xb7, B: 0x4a, A: 0xff}
+	markColor  = color.NRGBA{R: 0x0b, G: 0x0d, B: 0x12, A: 0xff}
 )
 
 // AppIcon returns the square launcher icon. It has one rounded plate and one
@@ -32,7 +51,7 @@ func AppIcon(size int) image.Image {
 	}
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
 	fillRoundedPlate(img, plateColor)
-	drawMark(img, markColor)
+	paintLogo(img, markColor)
 	return img
 }
 
@@ -43,7 +62,7 @@ func MarkPNG(size int, c color.NRGBA) []byte {
 		size = 32
 	}
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
-	drawMark(img, c)
+	paintLogo(img, c)
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
 		return nil
@@ -59,6 +78,35 @@ func WriteAppIcon(w interface{ Write([]byte) (int, error) }) error {
 	}
 	_, err := w.Write(buf.Bytes())
 	return err
+}
+
+func paintLogo(dst *image.NRGBA, c color.NRGBA) {
+	src := logoImage()
+	bounds := dst.Bounds()
+	// The supplied mark is intentionally inset just enough to leave a calm
+	// optical margin on a launcher plate and on a 32px tray icon.
+	inset := float32(bounds.Dx()) * 0.105
+	side := float32(bounds.Dx()) - 2*inset
+	sidePx := max(1, int(side))
+	d := image.Rect(0, 0, sidePx, sidePx)
+	mask := image.NewNRGBA(d)
+	xdraw.CatmullRom.Scale(mask, d, src, src.Bounds(), xdraw.Over, nil)
+	// Recolour using the source alpha, retaining its soft anti-aliased edge.
+	for y := 0; y < d.Dy(); y++ {
+		for x := 0; x < d.Dx(); x++ {
+			a := mask.NRGBAAt(x, y).A
+			if a == 0 {
+				continue
+			}
+			if a == 255 {
+				mask.SetNRGBA(x, y, c)
+				continue
+			}
+			alpha := uint16(a) * uint16(c.A) / 255
+			mask.SetNRGBA(x, y, color.NRGBA{R: c.R, G: c.G, B: c.B, A: uint8(alpha)})
+		}
+	}
+	stddraw.Draw(dst, image.Rect(int(inset), int(inset), int(inset)+d.Dx(), int(inset)+d.Dy()), mask, image.Point{}, stddraw.Over)
 }
 
 func fillRoundedPlate(img *image.NRGBA, c color.NRGBA) {
@@ -78,28 +126,7 @@ func fillRoundedPlate(img *image.NRGBA, c color.NRGBA) {
 	r.LineTo(inset, inset+radius)
 	r.CubeTo(inset, inset+radius-radius*0.55, inset+radius-radius*0.55, inset, inset+radius, inset)
 	r.ClosePath()
-	r.DrawOp = draw.Src
-	mask := image.NewAlpha(img.Bounds())
-	r.Draw(mask, mask.Bounds(), image.Opaque, image.Point{})
-	paintMask(img, mask, c)
-}
-
-func drawMark(img *image.NRGBA, c color.NRGBA) {
-	w, h := img.Bounds().Dx(), img.Bounds().Dy()
-	// A single, quiet silhouette: two lifted shoulders and a rounded cradle.
-	// It reads as a bird settling into a roost without relying on eyes, dots, or
-	// a letter. The path is shared exactly by the launcher and the tray icon.
-	s := float32(w)
-	r := vector.NewRasterizer(w, h)
-	r.MoveTo(0.145*s, 0.405*s)
-	r.CubeTo(0.235*s, 0.465*s, 0.335*s, 0.535*s, 0.425*s, 0.585*s)
-	r.CubeTo(0.462*s, 0.606*s, 0.485*s, 0.610*s, 0.500*s, 0.610*s)
-	r.CubeTo(0.515*s, 0.610*s, 0.538*s, 0.606*s, 0.575*s, 0.585*s)
-	r.CubeTo(0.665*s, 0.535*s, 0.765*s, 0.465*s, 0.855*s, 0.405*s)
-	r.CubeTo(0.835*s, 0.615*s, 0.708*s, 0.790*s, 0.500*s, 0.790*s)
-	r.CubeTo(0.292*s, 0.790*s, 0.165*s, 0.615*s, 0.145*s, 0.405*s)
-	r.ClosePath()
-	r.DrawOp = draw.Src
+	r.DrawOp = stddraw.Src
 	mask := image.NewAlpha(img.Bounds())
 	r.Draw(mask, mask.Bounds(), image.Opaque, image.Point{})
 	paintMask(img, mask, c)
