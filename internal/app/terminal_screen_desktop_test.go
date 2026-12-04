@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,30 @@ import (
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/store"
 )
+
+func TestPaneKeyboardReportsNativeTerminalSize(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	var got []int
+	released := false
+	conn := &paneKeyboard{
+		ctx: ctx, stop: cancel,
+		resize: func(_ context.Context, cols, rows, cellWidth, cellHeight int) error {
+			got = []int{cols, rows, cellWidth, cellHeight}
+			return nil
+		},
+		release: func() { released = true },
+	}
+	if err := conn.ResizePixels(132, 42, 9, 18); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 4 || got[0] != 132 || got[1] != 42 || got[2] != 9 || got[3] != 18 {
+		t.Fatalf("reported size = %v", got)
+	}
+	_ = conn.Close()
+	if !released {
+		t.Fatal("closing the terminal did not release the resize stream")
+	}
+}
 
 func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 	if err := loadTerminalRenderer(); err != nil {
@@ -60,6 +85,20 @@ func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 	tt.Frame()
 	if a.term.native.cursorStyle != "underline" || a.term.native.fontSize != 15 {
 		t.Fatalf("settings did not update terminal cursor/font: cursor=%q font=%g", a.term.native.cursorStyle, a.term.native.fontSize)
+	}
+	previous := a.term.native
+	a.setSettings(func(st *store.Settings) {
+		st.TerminalCopyOnSelect = false
+		st.TerminalPaddingX, st.TerminalPaddingY = 12, 8
+	})
+	tt.Frame()
+	if a.term.native == previous || a.term.native.copyOnSelect || !a.term.native.paddingMatches(12, 8) {
+		t.Fatal("copy-on-select or terminal padding setting was not applied")
+	}
+	a.setSettings(func(st *store.Settings) { st.TerminalCopyOnSelect = true })
+	tt.Frame()
+	if !a.term.native.copyOnSelect {
+		t.Fatal("copy-on-select did not update after terminal creation")
 	}
 	oldCols, _ := a.term.native.view.Size()
 	tt.SetSize(960, 820)

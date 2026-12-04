@@ -423,11 +423,13 @@ func (a *App) sourceFields(c *ui.Context) {
 		ui.Text(c, S("settings.orAccount")).FontSize(11).TextColor(a.pal.Text3).
 			Padding(0, 0, Space4, 0)
 		field(S("settings.user"), &a.form.user, "", "")
-		ui.Column(c).Gap(Space8).Children(func() {
+		ui.Column(c).Gap(Space8).FillWidth().MaxWidth(fieldWidth).Children(func() {
 			ui.Text(c, S("settings.pass")).FontSize(12).TextColor(a.pal.Text2)
-			in := a.textInput(c.Key("source-password"), &a.form.pass).Label(S("settings.pass")).Password().Grow(1).Background(a.pal.fieldFill()).Radius(RadiusControl)
+			in := a.textInput(c.Key("source-password"), &a.form.pass).Label(S("settings.pass")).Password().Grow(1).
+				Height(TouchTarget).Padding(0, Space12).Border(1, a.pal.fieldRim()).
+				Background(a.pal.fieldFill()).Radius(RadiusCard)
 			if compact {
-				in.MinHeight(44)
+				in.MinHeight(TouchTarget)
 			}
 		})
 		if src.ID != "" {
@@ -611,6 +613,34 @@ func (a *App) appearanceFields(c *ui.Context) {
 			a.setSettings(func(st *store.Settings) { st.TerminalFontSize = sz })
 		}
 	})
+	ui.Row(c).Padding(Space12).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).
+		Border(1, a.pal.Stroke).Material(a.pal.chrome()).Children(func() {
+		ui.Text(c, S("settings.terminalCopyOnSelect")).FontSize(13).TextColor(a.pal.Text).Grow(1)
+		copyOnSelect := s.TerminalCopyOnSelect
+		if ui.Switch(c, &copyOnSelect).Label(S("settings.terminalCopyOnSelect")).MinHeight(a.tapMin()).MinWidth(a.tapMin()).Changed() {
+			a.setSettings(func(st *store.Settings) { st.TerminalCopyOnSelect = copyOnSelect })
+		}
+	})
+	ui.Column(c).Gap(Space4).Children(func() {
+		a.label(c, S("settings.terminalPadding"), a.pal.Text3)
+		presets := []struct{ x, y float32 }{
+			{8, 6}, {12, 8}, {16, 12}, {20, 16}, {24, 20},
+		}
+		labels := []string{"8 × 6", "12 × 8", "16 × 12", "20 × 16", "24 × 20"}
+		idx := 2
+		for i, padding := range presets {
+			if s.TerminalPaddingX == padding.x && s.TerminalPaddingY == padding.y {
+				idx = i
+				break
+			}
+		}
+		if a.glassSegmented(c, &idx, labels...).MinHeight(a.segmentedHeight()).Changed() {
+			padding := presets[idx]
+			a.setSettings(func(st *store.Settings) {
+				st.TerminalPaddingX, st.TerminalPaddingY = padding.x, padding.y
+			})
+		}
+	})
 
 	a.sectionTitle(c, "Roost Relay")
 	ui.Row(c).Padding(Space12).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).
@@ -731,9 +761,19 @@ func (a *App) buildWith(src core.Source, token, user, pass string) (adapter.Adap
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialSSHStdio(ctx, sshCfg)
 			}
+			if socket, ok := herdrtui.ClientSocketPath(sshCfg.RemoteAddr); ok {
+				terminalSSH := sshCfg
+				terminalSSH.RemoteAddr = socket
+				cfg.TerminalDial = func(ctx context.Context) (net.Conn, error) {
+					return relay.DialSSHStdio(ctx, terminalSSH)
+				}
+			}
 		} else if src.Transport == "relay-http" && src.Addr != "" {
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialRPCStream(ctx, src.Addr, token, "herdr-tui", "")
+			}
+			cfg.TerminalDial = func(ctx context.Context) (net.Conn, error) {
+				return relay.DialBinaryStream(ctx, src.Addr, token, "herdr-tui", "")
 			}
 		}
 		return herdrtui.New(cfg), nil

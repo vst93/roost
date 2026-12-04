@@ -773,3 +773,29 @@ func (c *Client) SendTerminalKeys(ctx context.Context, expected core.Session, te
 	}
 	return input.SendTerminalKeys(ctx, s, text, keys...)
 }
+
+// ResizeTerminal reports the native terminal grid size to an adapter that can
+// keep the remote PTY geometry synchronized with its actual view.
+func (c *Client) ResizeTerminal(ctx context.Context, expected core.Session, cols, rows, cellWidth, cellHeight int) error {
+	conn, s, err := c.terminalTarget(expected)
+	if err != nil {
+		return err
+	}
+	resizer, ok := conn.Adapter.(adapter.TerminalResizer)
+	if !ok || !conn.Caps.Has(core.CapTerminal) {
+		return &adapter.Unsupported{What: "terminal resize"}
+	}
+	return resizer.ResizeTerminal(ctx, s, cols, rows, cellWidth, cellHeight)
+}
+
+// ReleaseTerminal releases a remote terminal control stream, if the source
+// provides one. It does not require the pane to remain in the current list.
+func (c *Client) ReleaseTerminal(expected core.Session) {
+	conn, ok := c.Conn(expected.Source)
+	if !ok {
+		return
+	}
+	if resizer, ok := conn.Adapter.(adapter.TerminalResizer); ok {
+		resizer.ReleaseTerminal(expected)
+	}
+}

@@ -42,6 +42,13 @@ type Settings struct {
 	TerminalCursor string `json:"terminal_cursor,omitempty"`
 	// TerminalFontSize is the terminal font size in DIPs; 0 uses FontCode (13).
 	TerminalFontSize float32 `json:"terminal_font_size,omitempty"`
+	// TerminalCopyOnSelect copies a native terminal selection to the clipboard.
+	// It defaults on for existing settings files as well as new installs.
+	TerminalCopyOnSelect bool `json:"terminal_copy_on_select"`
+	// TerminalPadding is the native terminal's inner room around its cell grid.
+	// Zero values use the defaults of 16 DIPs horizontally and 12 vertically.
+	TerminalPaddingX float32 `json:"terminal_padding_x,omitempty"`
+	TerminalPaddingY float32 `json:"terminal_padding_y,omitempty"`
 	// WideChat expands the conversation reading column across the right pane.
 	WideChat bool `json:"wide_chat,omitempty"`
 	// RelayEnabled runs Roost's built-in authenticated relay server inside the desktop app.
@@ -72,7 +79,39 @@ func cloneSettings(s Settings) Settings {
 // unless the person asks otherwise, which is the look the interface is drawn
 // for.
 func Defaults() Settings {
-	return Settings{Theme: "dark", Notify: true}
+	return Settings{
+		Theme:                "dark",
+		Notify:               true,
+		TerminalCopyOnSelect: true,
+		TerminalPaddingX:     16,
+		TerminalPaddingY:     12,
+	}
+}
+
+// unmarshalSettings keeps newly added terminal preferences safe for settings
+// files written by older Roost versions. In particular, an omitted copy-on-select
+// field means the new default, while an explicit false remains respected.
+func unmarshalSettings(data []byte, s *Settings) error {
+	type plain Settings
+	var decoded plain
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	*s = Settings(decoded)
+	if _, ok := fields["terminal_copy_on_select"]; !ok {
+		s.TerminalCopyOnSelect = true
+	}
+	if s.TerminalPaddingX == 0 {
+		s.TerminalPaddingX = 16
+	}
+	if s.TerminalPaddingY == 0 {
+		s.TerminalPaddingY = 12
+	}
+	return nil
 }
 
 // File is the settings file, with the write safety a settings file needs.
@@ -99,7 +138,7 @@ func Open(dir string) (*File, error) {
 		return f, err
 	}
 	var s Settings
-	if err := json.Unmarshal(data, &s); err != nil {
+	if err := unmarshalSettings(data, &s); err != nil {
 		f.err = err
 		return f, err
 	}

@@ -117,14 +117,16 @@ type App struct {
 	folded map[string]bool
 
 	// search state
-	searching   bool
-	query       string
-	findMatches []int
-	findIndex   int
-	findID      string
-	findTarget  *resultFind
-	findNotice  string
-	findOptions findOptions
+	searching         bool
+	query             string
+	findMatches       []int
+	findIndex         int
+	findID            string
+	findTarget        *resultFind
+	findNotice        string
+	findOptions       findOptions
+	findPulseUntil    time.Time
+	findMarkdownCache map[string]findMarkdownCacheEntry
 
 	// settings form
 	form           settingsForm
@@ -366,10 +368,20 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialSSHStdio(ctx, sshCfg)
 			}
+			if socket, ok := herdrtui.ClientSocketPath(sshCfg.RemoteAddr); ok {
+				terminalSSH := sshCfg
+				terminalSSH.RemoteAddr = socket
+				cfg.TerminalDial = func(ctx context.Context) (net.Conn, error) {
+					return relay.DialSSHStdio(ctx, terminalSSH)
+				}
+			}
 		} else if src.Transport == "relay-http" && src.Addr != "" {
 			token := a.secret(src.ID, "token")
 			cfg.Dial = func(ctx context.Context) (net.Conn, error) {
 				return relay.DialRPCStream(ctx, src.Addr, token, "herdr-tui", "")
+			}
+			cfg.TerminalDial = func(ctx context.Context) (net.Conn, error) {
+				return relay.DialBinaryStream(ctx, src.Addr, token, "herdr-tui", "")
 			}
 		}
 		return herdrtui.New(cfg), nil

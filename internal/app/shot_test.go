@@ -48,6 +48,7 @@ func TestShots(t *testing.T) {
 		{"conversation-dark", 1240, 820, true, i18n.EN, true, true, 300 * time.Millisecond},
 		{"conversation-light", 1240, 820, false, i18n.EN, true, true, 300 * time.Millisecond},
 		{"conversation-narrow", 640, 820, true, i18n.EN, true, true, 300 * time.Millisecond},
+		{"find-highlight-dark", 1240, 820, true, i18n.EN, true, true, 300 * time.Millisecond},
 		{"palette-dark", 1240, 820, true, i18n.EN, true, false, 300 * time.Millisecond},
 		{"palette-light", 1240, 820, false, i18n.EN, true, false, 300 * time.Millisecond},
 		{"filters-light", 1240, 820, false, i18n.EN, true, false, 300 * time.Millisecond},
@@ -171,6 +172,17 @@ func TestShots(t *testing.T) {
 			time.Sleep(400 * time.Millisecond)
 		case "filters-light":
 			a.sidebarNav.panel = true
+		case "find-highlight-dark":
+			a.drainPending()
+			a.loading = false
+			a.transcript = []core.Event{
+				{ID: "find-user", Kind: core.EventMessage, Role: core.RoleUser, Text: "Find needle in the report."},
+				{ID: "find-assistant", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "# Findings\n\nThe **needle** remains visible in the report."},
+			}
+			a.searching, a.query = true, "needle"
+			a.reindexFind()
+			a.stepFind(1)
+			a.stepFind(1)
 		case "turns-dark":
 			a.transcript = []core.Event{
 				{ID: "u1", Kind: core.EventMessage, Role: core.RoleUser, Text: "Check the build output"},

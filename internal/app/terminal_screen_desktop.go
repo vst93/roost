@@ -27,17 +27,22 @@ type terminalScreen struct {
 	cursor, initialized bool
 	cursorStyle         string
 	fontSize            float32
+	padding             terminal.Padding
+	copyOnSelect        bool
 }
 
 // Herdr owns the terminal. MyGo has a display grid and an output sink for
 // keyboard bytes. The read side waits for Close; Feed supplies rendered rows.
 type paneKeyboard struct {
-	ctx    context.Context
-	stop   context.CancelFunc
-	ready  atomic.Bool
-	paused atomic.Bool
-	send   func(context.Context, string, ...string) error
-	failed func(error)
+	ctx          context.Context
+	stop         context.CancelFunc
+	ready        atomic.Bool
+	paused       atomic.Bool
+	send         func(context.Context, string, ...string) error
+	resize       func(context.Context, int, int, int, int) error
+	resizeResult func(error)
+	release      func()
+	failed       func(error)
 }
 
 func (p *paneKeyboard) Read([]byte) (int, error) {
@@ -47,7 +52,23 @@ func (p *paneKeyboard) Read([]byte) (int, error) {
 
 func (p *paneKeyboard) Close() error {
 	p.stop()
+	if p.release != nil {
+		p.release()
+	}
 	return nil
+}
+
+func (p *paneKeyboard) ResizePixels(cols, rows, cellWidth, cellHeight int) error {
+	if p.resize == nil || p.ctx.Err() != nil {
+		return nil
+	}
+	ctx, stop := context.WithTimeout(p.ctx, 3*time.Second)
+	defer stop()
+	err := p.resize(ctx, cols, rows, cellWidth, cellHeight)
+	if p.resizeResult != nil {
+		p.resizeResult(err)
+	}
+	return err
 }
 
 var paneKeyName = map[string]string{
@@ -115,33 +136,71 @@ func terminalFontSize(size float32) float32 {
 	return FontCode
 }
 
+func terminalPadding(x, y float32) terminal.Padding {
+	if x < 0 || x > 40 {
+		x = 16
+	}
+	if y < 0 || y > 40 {
+		y = 12
+	}
+	if x == 0 {
+		x = 16
+	}
+	if y == 0 {
+		y = 12
+	}
+	return terminal.Padding{X: x, Y: y}
+}
+
 func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 	ctx, stop := context.WithCancel(a.ctx)
 	cl, pane := a.client, t.pane
-	conn := &paneKeyboard{ctx: ctx, stop: stop, send: func(ctx context.Context, text string, keys ...string) error {
-		err := cl.SendTerminalKeys(ctx, pane, text, keys...)
-		if err == nil {
+	var resize func(context.Context, int, int, int, int) error
+	var resizeResult func(error)
+	if source, ok := cl.Conn(t.key.Source); ok {
+		if _, ok := source.Adapter.(adapter.TerminalResizer); ok {
+			resize = func(ctx context.Context, cols, rows, cellWidth, cellHeight int) error {
+				return cl.ResizeTerminal(ctx, pane, cols, rows, cellWidth, cellHeight)
+			}
+			resizeResult = func(err error) {
+				a.update(func() {
+					if a.term == t && a.client == cl {
+						t.resizeErr = err
+					}
+				})
+			}
+		}
+	}
+	conn := &paneKeyboard{ctx: ctx, stop: stop, resize: resize, resizeResult: resizeResult,
+		release: func() { cl.ReleaseTerminal(pane) }, send: func(ctx context.Context, text string, keys ...string) error {
+			err := cl.SendTerminalKeys(ctx, pane, text, keys...)
+			if err == nil {
+				a.update(func() {
+					if a.term == t && a.client == cl {
+						t.inputReceived, t.pasteErr = true, nil
+					}
+				})
+			}
+			return err
+		}, failed: func(err error) {
 			a.update(func() {
 				if a.term == t && a.client == cl {
-					t.inputReceived, t.pasteErr = true, nil
+					t.keyErr = err
 				}
 			})
-		}
-		return err
-	}, failed: func(err error) {
-		a.update(func() {
-			if a.term == t && a.client == cl {
-				t.keyErr = err
-			}
-		})
-	}}
+		}}
 	st := a.settings.Get()
 	cursorKind, _ := terminalCursorOption(st.TerminalCursor)
 	fontSize := terminalFontSize(st.TerminalFontSize)
+	padding := terminalPadding(st.TerminalPaddingX, st.TerminalPaddingY)
+	copyOnSelect := terminal.CopyOnSelectNone
+	if st.TerminalCopyOnSelect {
+		copyOnSelect = terminal.CopyOnSelectClipboard
+	}
 	vt, err := terminal.New(terminal.Options{
 		Conn: conn, Theme: terminalPalette(a.pal), MinimumContrast: 4.5,
 		Font: terminal.Font{Size: fontSize}, Cursor: cursorKind,
-		Padding: terminal.Padding{X: Space16, Y: Space12}, Transparent: true, NoClipboardWrite: true,
+		CopyOnSelect: copyOnSelect, Padding: padding, Transparent: true, NoClipboardWrite: true,
 		OnDrop: func([]string) bool { return true },
 		OnPaste: func(d transfer.Data) bool {
 			text, err := d.Read(transfer.Text)
@@ -161,14 +220,18 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		stop()
 		return nil, err
 	}
-	return &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize}, nil
+	return &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect}, nil
 }
 
 func (s *terminalScreen) Close() { _ = s.view.Close() }
 
+func (s *terminalScreen) paddingMatches(x, y float32) bool {
+	return s.padding == terminalPadding(x, y)
+}
+
 func (s *terminalScreen) resumeKeyboard() { s.conn.paused.Store(false) }
 
-func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, cursorStyle string, fontSize float32, ready bool) bool {
+func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, cursorStyle string, fontSize float32, copyOnSelect, ready bool) bool {
 	if s.pal != pal {
 		s.pal = pal
 		s.view.SetTheme(terminalPalette(pal), nil)
@@ -177,6 +240,14 @@ func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, cursorSty
 	if s.fontSize != fontSize {
 		s.fontSize = fontSize
 		s.view.SetFont(terminal.Font{Size: fontSize})
+	}
+	copyMode := terminal.CopyOnSelectNone
+	if copyOnSelect {
+		copyMode = terminal.CopyOnSelectClipboard
+	}
+	if s.copyOnSelect != copyOnSelect {
+		s.copyOnSelect = copyOnSelect
+		s.view.SetCopyOnSelect(copyMode)
 	}
 	if s.cursorStyle != cursorStyle {
 		s.cursorStyle = cursorStyle

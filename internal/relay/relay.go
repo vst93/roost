@@ -23,13 +23,16 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 // Target describes a backend runtime exposed by the relay server.
 type Target struct {
-	ID   string `json:"id"`
-	Kind string `json:"kind"` // "hermes", "herdr-tui", "herdr-core"
-	Addr string `json:"addr"`
+	ID         string `json:"id"`
+	Kind       string `json:"kind"` // "hermes", "herdr-tui", "herdr-core"
+	Addr       string `json:"addr"`
+	ClientAddr string `json:"client_addr,omitempty"` // optional Herdr terminal control socket
 }
 
 // Config configures a Relay Server.
@@ -85,6 +88,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/health", s.handleHealth)
 	mux.HandleFunc("/v1/targets", s.withAuth(s.handleTargets))
 	mux.HandleFunc("/v1/rpc", s.withAuth(s.handleRPC))
+	mux.HandleFunc("/v1/stream", s.withAuth(s.handleBinaryStream))
 	mux.HandleFunc("/v1/hermes/", s.withAuth(s.handleHermesProxy))
 	return mux
 }
@@ -231,6 +235,70 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(bytes.TrimSpace(resp))
 }
 
+// handleBinaryStream tunnels an authenticated Herdr terminal-control stream
+// over WebSocket. The relay carries binary payloads unchanged; it does not
+// interpret Herdr's versioned framing.
+func (s *Server) handleBinaryStream(w http.ResponseWriter, r *http.Request) {
+	targetID := r.URL.Query().Get("target_id")
+	socket := r.URL.Query().Get("socket")
+	if targetID != "" {
+		s.mu.RLock()
+		target, ok := s.targets[targetID]
+		s.mu.RUnlock()
+		if !ok {
+			http.Error(w, "unknown target", http.StatusNotFound)
+			return
+		}
+		if target.Kind != "herdr-tui" && target.Kind != "herdr-core" {
+			http.Error(w, "target does not expose a Herdr control stream", http.StatusBadRequest)
+			return
+		}
+		if socket == "" {
+			socket = target.ClientAddr
+			if socket == "" {
+				socket = herdrClientSocketPath(target.Addr)
+			}
+		}
+	}
+	if socket == "" || !filepath.IsAbs(socket) {
+		http.Error(w, "missing Herdr client socket", http.StatusBadRequest)
+		return
+	}
+	backend, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(r.Context(), "unix", socket)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	defer backend.Close()
+	ws, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer ws.Close(websocket.StatusNormalClosure, "")
+	stream := websocket.NetConn(r.Context(), ws, websocket.MessageBinary)
+	finished := make(chan error, 2)
+	go func() {
+		_, err := io.Copy(backend, stream)
+		finished <- err
+	}()
+	go func() {
+		_, err := io.Copy(stream, backend)
+		finished <- err
+	}()
+	select {
+	case <-r.Context().Done():
+	case <-finished:
+	}
+	_ = stream.Close()
+}
+
+func herdrClientSocketPath(apiSocket string) string {
+	if !filepath.IsAbs(apiSocket) {
+		return ""
+	}
+	return strings.TrimSuffix(apiSocket, filepath.Ext(apiSocket)) + "-client.sock"
+}
+
 func (s *Server) handleHermesProxy(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	var hermesTarget *Target
@@ -334,6 +402,60 @@ func DialRPCStream(ctx context.Context, endpoint, token, targetID, socket string
 		pr:       pr,
 		pw:       pw,
 	}, nil
+}
+
+// DialBinaryStream opens a persistent authenticated byte stream to a Herdr
+// client socket through the relay's WebSocket endpoint.
+func DialBinaryStream(ctx context.Context, endpoint, token, targetID, socket string) (net.Conn, error) {
+	trimmed := strings.TrimSpace(endpoint)
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return nil, err
+	}
+	tr := &http.Transport{}
+	if u.Scheme == "unix" || strings.HasPrefix(trimmed, "/") {
+		sockPath := u.Path
+		if sockPath == "" {
+			sockPath = trimmed
+		}
+		tr.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "unix", sockPath)
+		}
+		u, _ = url.Parse("ws://relay.local")
+	} else {
+		switch u.Scheme {
+		case "http":
+			u.Scheme = "ws"
+		case "https":
+			u.Scheme = "wss"
+		case "ws", "wss":
+		default:
+			return nil, fmt.Errorf("unsupported relay stream scheme %q", u.Scheme)
+		}
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + "/v1/stream"
+	q := u.Query()
+	if targetID != "" {
+		q.Set("target_id", targetID)
+	}
+	if socket != "" {
+		q.Set("socket", socket)
+	}
+	u.RawQuery = q.Encode()
+	headers := make(http.Header)
+	if token != "" {
+		headers.Set("Authorization", "Bearer "+token)
+	}
+	ws, _, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{
+		HTTPClient:      &http.Client{Transport: tr},
+		HTTPHeader:      headers,
+		CompressionMode: websocket.CompressionDisabled,
+	})
+	if err != nil {
+		tr.CloseIdleConnections()
+		return nil, err
+	}
+	return websocket.NetConn(ctx, ws, websocket.MessageBinary), nil
 }
 
 type rpcStreamConn struct {

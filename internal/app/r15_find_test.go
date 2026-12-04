@@ -62,16 +62,17 @@ func TestFindNeedsASession(t *testing.T) {
 	}
 }
 
-// Find is a window-level overlay. Its panel must align with a reading
-// column inside the chat pane, even when the turn rail takes a gutter.
-func TestFindAccuratelyAlignsWithTheReadingColumn(t *testing.T) {
+// Find is a fixed-width glass module pinned to the right edge of the chat pane.
+// It stays inside the window on narrow layouts and does not reserve transcript space.
+func TestFindIsRightAlignedAndFitsNarrowWindows(t *testing.T) {
 	a := r15App(t)
 	a.client.Close()
 	a.drainPending()
 	a.transcript = findFixtureEntries()
 	a.transcript = append(a.transcript, core.Event{ID: "9", Kind: core.EventMessage, Role: core.RoleUser, Text: "Second question"})
 	for _, width := range []int{1240, 900, 640} {
-		tt, editor := r11Composer(t, a, width, 820)
+		tt := ui.NewTester(a.View, width, 820)
+		tt.Frame()
 		tt.Key(ui.Cmd, ui.KeyF)
 		tt.Frame()
 		query, hasQuery := tt.AccessByRole(ui.RoleTextField, S("search.label"))
@@ -79,16 +80,15 @@ func TestFindAccuratelyAlignsWithTheReadingColumn(t *testing.T) {
 		if !hasQuery || !hasDismiss {
 			t.Fatal("find overlay did not open")
 		}
-		// The query and dismiss button sit against the panel's two padded
-		// edges. The composer editor starts Space8+1 inside its outer rim.
-		left := editor.X - Space8 - 1
 		available := float32(width)
 		if width >= narrowWidth {
 			available -= a.sidebarWidth
 		}
-		wantWidth := min(float32(readingWidth), available-2*transcriptPad)
-		if abs32(query.Bounds.X-Space12-left) > 1 || abs32(dismiss.Bounds.X+dismiss.Bounds.W+Space12-left-wantWidth) > 1 {
-			t.Fatalf("%d: find bounds %+v..%+v do not align with the composer at x=%g, width=%g", width, query.Bounds, dismiss.Bounds, left, wantWidth)
+		wantWidth := min(float32(460), available-2*Space16)
+		wantLeft := float32(width) - Space16 - wantWidth + Space12
+		wantRight := float32(width) - Space16 - Space12
+		if abs32(query.Bounds.X-wantLeft) > 1 || abs32(dismiss.Bounds.X+dismiss.Bounds.W-wantRight) > 1 {
+			t.Fatalf("%d: find bounds %+v..%+v do not fit right-aligned module x=%g..%g", width, query.Bounds, dismiss.Bounds, wantLeft, wantRight)
 		}
 		a.closeFind()
 	}

@@ -2,8 +2,10 @@ package app
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
 	"github.com/vst93/roost/internal/i18n"
 	"github.com/vst93/roost/internal/store"
@@ -19,6 +21,61 @@ func findFixtureEntries() []core.Event {
 		{ID: "6", Kind: core.EventError, Text: "needle failure"},
 		{ID: "7", Kind: core.EventMessage, Role: core.RoleSystem, Text: "needle metadata"},
 		{ID: "8", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "[a.*] literal, no regex"},
+	}
+}
+
+func TestFindSpansHighlightLiteralMatchesAndPreserveText(t *testing.T) {
+	a := &App{searching: true, query: "needle", transcript: findFixtureEntries()}
+	spans := a.findSpans("Needle needle 中文")
+	var got strings.Builder
+	matches := 0
+	for _, span := range spans {
+		got.WriteString(span.Text)
+		if span.Background.A != 0 {
+			matches++
+			if span.Background != ui.Hex("#ffd60a") || span.Color != ui.Hex("#1c1c1e") {
+				t.Fatalf("highlight colors = %v on %v", span.Color, span.Background)
+			}
+		}
+	}
+	if got.String() != "Needle needle 中文" || matches != 2 {
+		t.Fatalf("spans reconstructed %q with %d highlights", got.String(), matches)
+	}
+	a.findOptions = findOptions{matchCase: true}
+	spans = a.findSpans("Needle needle")
+	matches = 0
+	for _, span := range spans {
+		if span.Background.A != 0 {
+			matches++
+		}
+	}
+	if matches != 1 {
+		t.Fatalf("case sensitive highlighting found %d matches, want 1", matches)
+	}
+	a.query = "i"
+	a.findOptions = findOptions{}
+	spans = a.findSpans("İ i")
+	got.Reset()
+	matches = 0
+	for _, span := range spans {
+		got.WriteString(span.Text)
+		if span.Background.A != 0 {
+			matches++
+		}
+	}
+	if got.String() != "İ i" || matches != 2 {
+		t.Fatalf("unicode fold reconstructed %q with %d matches", got.String(), matches)
+	}
+}
+
+func TestFindMarkdownHighlightPreservesFormattingAndSkipsCode(t *testing.T) {
+	source := "# Needle\n\n**needle** and `needle`\n\n```go\nneedle\n```\n"
+	got := markMarkdownText(source, "needle", false)
+	if strings.Count(got, "<mark>") != 2 || !strings.Contains(got, "# <mark>Needle</mark>") || !strings.Contains(got, "**<mark>needle</mark>**") {
+		t.Fatalf("Markdown highlights lost formatting or skipped text: %q", got)
+	}
+	if strings.Contains(got, "`<mark>") || strings.Contains(got, "```go\n<mark>") {
+		t.Fatalf("search markup was inserted into code: %q", got)
 	}
 }
 

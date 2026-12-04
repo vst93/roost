@@ -35,15 +35,15 @@ It is **an observation and remote-control layer, not a host**:
 | Source | Read | Reply | Approve | Stop | Notes |
 |---|:-:|:-:|:-:|:-:|---|
 | **Hermes** (`hermes serve`) | ✅ | ✅ | ✅ | ✅ | REST + JSON-RPC WebSocket; local or remote; token or account + password (PKCE) |
-| **herdr** (TUI socket) | ✅ | ✅ | — | ✅ | reads the agent's own session file when the runtime names one, else the pane; types into the pane you chose; no pty, no attach |
+| **herdr** (TUI socket) | ✅ | ✅ | — | ✅ | reads the agent's own session file when the runtime names one, else the pane; types into the pane you chose; terminal grid size follows the native view |
 | **herdr-core** (`hc serve`) | ✅ | ✅ | — | ✅ | OpenRPC terminal views with status from OSC 7501 reports. Verified with a fixture in this build. |
 | **Codex** | ✅ | — | — | — | rollout JSONL, read-only |
 | **Claude Code** | ✅ | — | — | — | transcript JSONL, read-only |
 
-Local and remote are the same client: a remote Hermes is reached directly over HTTPS/WSS, and
-that is the only remote path this build has. The older `roostd` hub relay and the phone pairing
-that went with it were dropped in the mygo rewrite and are **not** part of this binary; sources
-saved with a hub set are shown under remote sources, but nothing here starts or reaches a hub.
+Local and remote sources use the same client. Hermes connects directly over HTTPS/WSS or through
+SSH and Roost Relay. herdr and herdr-core support direct sockets, SSH forwarding, and the authenticated
+Roost Relay; its binary stream also carries Herdr's versioned terminal resize messages. The desktop
+app can run the relay itself, and `roostd` provides a headless relay service.
 
 ## The interface
 
@@ -80,9 +80,9 @@ internal/i18n       English and Chinese
 ```
 
 Nothing below `internal/app` imports the toolkit, the network, or the filesystem, which is what
-makes the rules testable without a window: `go test ./...` runs 422 tests (554 counting
+makes the rules testable without a window: `go test ./...` runs 433 tests (565 counting
 subtests) across 21 packages, with no GPU, no display and no agent. One skip is deliberate —
-`TestShots` only writes its 33 pictures when `ROOST_SHOTS` names a directory. The workspace fixture captures three additional Terminal views.
+`TestShots` only writes its 34 pictures when `ROOST_SHOTS` names a directory. The workspace fixture captures three additional Terminal views.
 
 Search results arrive source by source (up to four concurrent reads per client).
 You can open received results while other sources are still searching, or stop and

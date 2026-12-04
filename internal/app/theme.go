@@ -440,7 +440,14 @@ func (a *App) markdownTheme() *markdown.Theme {
 		TableHeader:     p.Elevated,
 		QuoteBar:        p.Hairline,
 		QuoteText:       p.Text2,
-		Mark:            p.Selected,
+		Mark: func() ui.Color {
+			if p.isLight() {
+				return ui.Hex("#ffd60a")
+			}
+			// Dark amber keeps light Markdown text readable while retaining
+			// the yellow search treatment used elsewhere in the transcript.
+			return ui.Hex("#806600")
+		}(),
 	}
 }
 
@@ -453,16 +460,16 @@ func (p Palette) lensTint() (ui.Color, ui.Color) {
 
 func (p Palette) composerGlass() chromeGlass {
 	if p.isLight() {
-		return chromeGlass{tint: p.Elevated.Alpha(.72), blur: Space8, rim: p.glassRim()}
+		return chromeGlass{tint: p.Elevated.Alpha(.46), blur: Space8, rim: p.glassRim()}
 	}
-	return chromeGlass{tint: p.Elevated.Alpha(.60), blur: Space8, rim: p.glassRim()}
+	return chromeGlass{tint: p.Elevated.Alpha(.40), blur: Space8, rim: p.glassRim()}
 }
 
 func (p Palette) fieldFill() ui.Color {
 	if p.isLight() {
-		return p.Bg.Alpha(.82)
+		return p.Bg.Alpha(.48)
 	}
-	return p.Bg.Alpha(.74)
+	return p.Bg.Alpha(.42)
 }
 
 func (p Palette) fieldRim() ui.Color {

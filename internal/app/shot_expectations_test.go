@@ -88,6 +88,11 @@ var shotExpectations = []shotExpect{
 			"Jump to the latest", "Queue", "Run once",
 		},
 	},
+	{
+		scene:    "find-highlight-dark",
+		exact:    []string{"Search the conversation", "Current matching entry", "Queue"},
+		contains: []string{"needle"},
+	},
 	// The command palette with a metadata-only result: A is the coverage line
 	// (palette.searchCoverage), B the scope button and the two result rows,
 	// C the empty-source state it must not be confused with.

@@ -14,8 +14,40 @@ func TestDefaultsAreDark(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := f.Get().Theme; got != "dark" {
-		t.Errorf("default theme = %q, want dark", got)
+	settings := f.Get()
+	if settings.Theme != "dark" {
+		t.Errorf("default theme = %q, want dark", settings.Theme)
+	}
+	if !settings.TerminalCopyOnSelect || settings.TerminalPaddingX != 16 || settings.TerminalPaddingY != 12 {
+		t.Errorf("terminal defaults = copy:%v padding:%g×%g, want true and 16×12", settings.TerminalCopyOnSelect, settings.TerminalPaddingX, settings.TerminalPaddingY)
+	}
+}
+
+func TestTerminalSettingsLegacyDefaultsAndExplicitDisable(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(path, []byte(`{"theme":"light"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := legacy.Get(); !got.TerminalCopyOnSelect || got.TerminalPaddingX != 16 || got.TerminalPaddingY != 12 {
+		t.Fatalf("legacy terminal settings = copy:%v padding:%g×%g", got.TerminalCopyOnSelect, got.TerminalPaddingX, got.TerminalPaddingY)
+	}
+	settings := legacy.Get()
+	settings.TerminalCopyOnSelect = false
+	settings.TerminalPaddingX, settings.TerminalPaddingY = 12, 8
+	if err := legacy.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.Get(); got.TerminalCopyOnSelect || got.TerminalPaddingX != 12 || got.TerminalPaddingY != 8 {
+		t.Fatalf("saved terminal settings = copy:%v padding:%g×%g", got.TerminalCopyOnSelect, got.TerminalPaddingX, got.TerminalPaddingY)
 	}
 }
 

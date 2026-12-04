@@ -164,3 +164,10 @@ type TerminalInput interface {
 type TerminalKeys interface {
 	SendTerminalKeys(ctx context.Context, session core.Session, text string, keys ...string) error
 }
+
+// TerminalResizer updates the size of an existing remote terminal. Release is
+// called when the native view closes so the runtime can release its control stream.
+type TerminalResizer interface {
+	ResizeTerminal(ctx context.Context, session core.Session, cols, rows, cellWidth, cellHeight int) error
+	ReleaseTerminal(session core.Session)
+}

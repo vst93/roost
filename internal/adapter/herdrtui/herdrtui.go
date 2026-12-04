@@ -47,21 +47,29 @@ const maxFrame = 16 << 20
 
 // Config is one herdr TUI connection.
 type Config struct {
-	// Socket is the path to herdr's socket. Empty discovers it.
+	// Socket is the path to herdr's JSON-RPC socket. Empty discovers it.
 	Socket string
-	// Dial optionally overrides Unix socket dialing (used for SSH / relay tunnels).
+	// Dial optionally overrides JSON-RPC socket dialing (used for SSH / relay tunnels).
 	Dial func(context.Context) (net.Conn, error)
+	// TerminalDial opens Herdr's versioned terminal control stream. It is
+	// separate from the JSON-RPC socket and may be nil on unsupported transports.
+	TerminalDial func(context.Context) (net.Conn, error)
 	// SourceID is the roost source this connection belongs to.
 	SourceID core.SourceID
 }
 
 // Adapter is a herdr TUI connection.
 type Adapter struct {
-	cfg    Config
-	socket string
-	pool   *pool
-	mu     sync.Mutex
-	closed bool
+	cfg            Config
+	socket         string
+	pool           *pool
+	mu             sync.Mutex
+	closed         bool
+	terminalCtx    context.Context
+	terminalCancel context.CancelFunc
+	resizeMu       sync.Mutex
+	resizeControl  *terminalControl
+	resizeTarget   string
 	// files maps a pane to the session file its runtime reported, so a
 	// transcript reads the conversation rather than the screen.
 	files map[string]string
@@ -72,7 +80,8 @@ type Adapter struct {
 
 // New builds the connection. It does not dial.
 func New(cfg Config) *Adapter {
-	a := &Adapter{cfg: cfg, socket: cfg.Socket, files: map[string]string{}, sources: map[string]string{}}
+	terminalCtx, terminalCancel := context.WithCancel(context.Background())
+	a := &Adapter{cfg: cfg, socket: cfg.Socket, terminalCtx: terminalCtx, terminalCancel: terminalCancel, files: map[string]string{}, sources: map[string]string{}}
 	if a.socket == "" && cfg.Dial == nil {
 		a.socket = Discover()
 	}
@@ -91,6 +100,12 @@ func (a *Adapter) Close() error {
 	a.mu.Lock()
 	a.closed = true
 	a.mu.Unlock()
+	a.terminalCancel()
+	a.resizeMu.Lock()
+	control := a.resizeControl
+	a.resizeControl, a.resizeTarget = nil, ""
+	a.resizeMu.Unlock()
+	control.close()
 	if a.pool != nil {
 		a.pool.close()
 	}

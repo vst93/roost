@@ -3,6 +3,8 @@ package herdrtui
 import (
 	"context"
 	"errors"
+	"net"
+	"time"
 
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
@@ -79,4 +81,60 @@ func (a *Adapter) SendTerminalKeys(ctx context.Context, s core.Session, text str
 		}
 	}
 	return &adapter.NoSession{ID: s.ID}
+}
+
+// ResizeTerminal follows the versioned Herdr terminal-control protocol. It
+// holds one control stream for the active pane and sends only grid-size updates.
+func (a *Adapter) ResizeTerminal(ctx context.Context, s core.Session, cols, rows, cellWidth, cellHeight int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if a.terminalCtx.Err() != nil {
+		return &adapter.Unavailable{Err: errors.New("herdr terminal connection is closed")}
+	}
+	a.resizeMu.Lock()
+	defer a.resizeMu.Unlock()
+	if a.resizeControl != nil && (a.resizeTarget != s.ID || !a.resizeControl.healthy()) {
+		a.resizeControl.close()
+		a.resizeControl, a.resizeTarget = nil, ""
+	}
+	if a.resizeControl == nil {
+		dial := a.cfg.TerminalDial
+		if dial == nil {
+			if a.cfg.Dial != nil {
+				return &adapter.Unsupported{What: "herdr terminal resize on this transport"}
+			}
+			socket, ok := ClientSocketPath(a.socket)
+			if !ok {
+				return &adapter.Unsupported{What: "herdr terminal control socket"}
+			}
+			dial = func(ctx context.Context) (net.Conn, error) {
+				return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", socket)
+			}
+		}
+		control, err := openTerminalControl(a.terminalCtx, dial, s.ID, cols, rows, cellWidth, cellHeight)
+		if err != nil {
+			return &adapter.Unavailable{Addr: "herdr terminal control", Err: err}
+		}
+		a.resizeControl, a.resizeTarget = control, s.ID
+	}
+	if err := a.resizeControl.resize(cols, rows, cellWidth, cellHeight); err != nil {
+		a.resizeControl.close()
+		a.resizeControl, a.resizeTarget = nil, ""
+		return &adapter.Unavailable{Addr: "herdr terminal resize", Err: err}
+	}
+	return nil
+}
+
+// ReleaseTerminal closes the held control stream when its native view leaves.
+func (a *Adapter) ReleaseTerminal(s core.Session) {
+	a.resizeMu.Lock()
+	if a.resizeTarget != s.ID {
+		a.resizeMu.Unlock()
+		return
+	}
+	control := a.resizeControl
+	a.resizeControl, a.resizeTarget = nil, ""
+	a.resizeMu.Unlock()
+	control.close()
 }

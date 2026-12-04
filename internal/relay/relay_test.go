@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestRelayRequiresAuthAndProxiesRPC(t *testing.T) {
@@ -79,6 +81,50 @@ func TestRelayRequiresAuthAndProxiesRPC(t *testing.T) {
 	}
 	if out.ID != "1" || out.Result["echo"] != "pane.list" {
 		t.Fatalf("unexpected rpc response: %+v", out)
+	}
+}
+
+func TestRelayBinaryStreamProxiesHerdrClientSocket(t *testing.T) {
+	dir := t.TempDir()
+	apiSocket := filepath.Join(dir, "herdr.sock")
+	clientSocket := filepath.Join(dir, "herdr-client.sock")
+	ln, err := net.Listen("unix", clientSocket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		msg := make([]byte, 4)
+		if _, err := io.ReadFull(conn, msg); err != nil {
+			return
+		}
+		_, _ = conn.Write([]byte("pong"))
+	}()
+
+	srv := NewServer(Config{Token: "secret-token", Targets: []Target{{ID: "herdr-tui", Kind: "herdr-tui", Addr: apiSocket}}})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	conn, err := DialBinaryStream(ctx, ts.URL, "secret-token", "herdr-tui", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.Write([]byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, 4)
+	if _, err := io.ReadFull(conn, got); err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "pong" {
+		t.Fatalf("binary stream response = %q, want pong", got)
 	}
 }
 

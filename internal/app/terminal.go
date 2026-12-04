@@ -41,6 +41,7 @@ type termPane struct {
 	focusGrid     bool
 	pasteErr      error
 	keyErr        error
+	resizeErr     error
 	nextRead      time.Time
 	inputReceived bool
 	cwd           string
@@ -165,6 +166,7 @@ func (a *App) readTerminal() {
 				t.copied, t.copyErr = false, nil
 			}
 			t.screen, t.readAt = screen, time.Now()
+			t.resizeErr = nil
 			if tryNative {
 				t.nativeTried = true
 				if renderErr == nil {
@@ -278,7 +280,13 @@ func (a *App) originalTerminalView(c *ui.Context) {
 		sheet.Children(func() {
 			if t.native != nil {
 				st := a.settings.Get()
-				t.nativeFocused = t.native.draw(c, t, a.pal, st.TerminalCursor, st.TerminalFontSize, keyboard && ready && t.keyErr == nil && !a.navigationBlocked())
+				if !t.native.paddingMatches(st.TerminalPaddingX, st.TerminalPaddingY) {
+					t.native.Close()
+					t.native, _ = a.newTerminalScreen(t)
+				}
+				if t.native != nil {
+					t.nativeFocused = t.native.draw(c, t, a.pal, st.TerminalCursor, st.TerminalFontSize, st.TerminalCopyOnSelect, keyboard && ready && t.keyErr == nil && !a.navigationBlocked())
+				}
 				return
 			}
 			a.terminalTextView(c, t, hasSnapshot)
@@ -313,6 +321,8 @@ func (a *App) terminalStatus(c *ui.Context, t *termPane, current bool) {
 		message, ink = S("terminal.copyFailed"), a.pal.Blocked
 	case t.keyErr != nil:
 		message, ink = S("terminal.inputFailed")+" "+t.keyErr.Error(), a.pal.Blocked
+	case t.resizeErr != nil:
+		message, ink = S("terminal.resizeFailed")+" "+t.resizeErr.Error(), a.pal.Blocked
 	case t.pasteErr != nil:
 		message, ink = t.pasteErr.Error(), a.pal.Working
 	case t.err != nil:

@@ -267,12 +267,51 @@ func (a *App) button(c *ui.Context, label string) ui.Element {
 	return b
 }
 
-// glassSegmented keeps native segmented semantics while giving the whole
-// combination button the same tinted face and edge highlight as other glass
-// controls. The selected segment still receives the toolkit's pressed state.
+// glassSegmented keeps MyGo's radio-group keyboard behavior while moving one
+// shared capsule beneath the selected label. That gives every grouped switch
+// the same glass track and a short left/right transition.
 func (a *App) glassSegmented(c *ui.Context, selected *int, labels ...string) ui.Element {
-	return ui.Segmented(c, selected, labels...).
-		Radius(RadiusPill).Border(1, a.pal.glassRim()).Material(a.pal.controlGlass())
+	if len(labels) == 0 {
+		return ui.Element{}
+	}
+	index := min(max(*selected, 0), len(labels)-1)
+	parts := ui.SegmentedBase(c, selected, len(labels))
+	track := parts.Track.FillEqually().Padding(Space4).Gap(Space4).Radius(RadiusPill).
+		Border(1, a.pal.glassRim()).Material(a.pal.controlGlass()).Label("Options")
+	position := float32(index)
+	if c.Preferences().ReduceMotion {
+		position = track.Jump("glass-segment-position", position)
+	} else {
+		position = track.AnimateTo("glass-segment-position", position,
+			ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut})
+	}
+	track.Draw(func(p *ui.Painter, r ui.Rect) {
+		inset, gap := Space4, Space4
+		width := max(0, (r.W-2*inset-gap*float32(len(labels)-1))/float32(len(labels)))
+		left := r.X + inset + position*(width+gap)
+		height := max(0, r.H-2*inset)
+		p.FillRadii(ui.Rect{X: left, Y: r.Y + inset, W: width, H: height},
+			[4]float32{height / 2, height / 2, height / 2, height / 2}, a.pal.Selected.Alpha(.82))
+	})
+	track.Children(func() {
+		for i, label := range labels {
+			segment := parts.Segment(i).Grow(1).Basis(0).MinHeight(a.actionSize()).
+				Radius(RadiusPill).Label(label).Background(ui.Transparent)
+			ink := a.pal.Text2
+			if i == index {
+				ink = a.pal.AccentText
+			}
+			if segment.Hovered() && i != index {
+				segment.Background(a.pal.Hover.Alpha(.58))
+				ink = a.pal.Text
+			}
+			if segment.Focused() {
+				segment.FocusRing(true)
+			}
+			segment.Children(func() { ui.Text(c, label).FontSize(12).TextColor(ink).MaxLines(1) })
+		}
+	})
+	return track
 }
 
 // primaryButton is the one emphasised action on a surface, sized as button is.
@@ -425,18 +464,18 @@ func (p Palette) glassRim() ui.Color {
 // make the material legible on both white and dark canvases.
 func (p Palette) chrome() chromeGlass {
 	if p.isLight() {
-		return chromeGlass{tint: p.Elevated.Alpha(.64), blur: Space8, rim: p.glassRim()}
+		return chromeGlass{tint: p.Elevated.Alpha(.48), blur: Space8, rim: p.glassRim()}
 	}
-	return chromeGlass{tint: p.Elevated.Alpha(.54), blur: Space8, rim: p.glassRim()}
+	return chromeGlass{tint: p.Elevated.Alpha(.42), blur: Space8, rim: p.glassRim()}
 }
 
 // controlGlass is a little denser than a toolbar glass. Small buttons need a
 // visible face to read as objects, especially when several are grouped.
 func (p Palette) controlGlass() chromeGlass {
 	if p.isLight() {
-		return chromeGlass{tint: p.Elevated.Alpha(.78), blur: Space8}
+		return chromeGlass{tint: p.Elevated.Alpha(.48), blur: Space8}
 	}
-	return chromeGlass{tint: p.Elevated.Alpha(.68), blur: Space8}
+	return chromeGlass{tint: p.Elevated.Alpha(.44), blur: Space8}
 }
 
 func (p Palette) controlGlassHover() chromeGlass {
@@ -1457,13 +1496,21 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, tr
 			// a demo.
 			ui.Row(c).Justify(ui.Center).Children(func() {
 				if i < len(evs) {
-					ui.Column(c).Children(func() {
+					row := ui.Column(c).Width(prose)
+					if tint := a.findRowTint(c, evs[i].ID); tint != ui.Transparent {
+						row.Background(tint).Radius(RadiusCard).
+							Transition(ui.ElementTransition{Duration: motion(c, MotionQuick), Colors: true})
+					}
+					row.Children(func() {
 						if a.searching && a.findID != "" && evs[i].ID == a.findID {
 							label := S("search.current")
 							if a.findIndex < 0 {
 								label = S("search.resultMarker")
 							}
-							ui.Text(c, label).FontSize(11).TextColor(a.pal.Working).Padding(Space4, 0)
+							ui.Row(c).Gap(Space8).AlignItems(ui.Center).Padding(Space4, 0).Children(func() {
+								ui.Box(c).Size(5, 5).Radius(RadiusPill).Background(ui.Hex("#ffd60a"))
+								ui.Text(c, label).FontSize(11).TextColor(a.pal.Working)
+							})
 						}
 						a.eventRow(c, evs[i], prevEvent(evs, i), prose)
 					}).DrawOver(func(_ *ui.Painter, r ui.Rect) {
@@ -1673,7 +1720,9 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event, w float32) 
 				a.eventTokens(c, e)
 				return
 			}
-			ui.Text(c, e.Text).FontSize(13).TextColor(a.pal.Text2).Selectable()
+			if !a.searchRichText(c, e.Text, 13, a.pal.Text2) {
+				ui.Text(c, e.Text).FontSize(13).TextColor(a.pal.Text2).Selectable()
+			}
 		}
 		a.eventTokens(c, e)
 	})
@@ -1687,10 +1736,14 @@ func (a *App) transcriptMarkdown(c *ui.Context, e core.Event) {
 		opts = &a.replyMarkdown
 		opts.WrapCode = a.md.WrapCode
 	}
+	source := e.Text
+	if highlighted := a.highlightMarkdown(e.ID, e.Text); highlighted != e.Text {
+		source = highlighted
+	}
 	if e.Streaming {
-		markdown.Stream(c, e.Text, opts)
+		markdown.Stream(c, source, opts)
 	} else {
-		markdown.View(c, e.Text, opts)
+		markdown.View(c, source, opts)
 	}
 }
 
@@ -1743,7 +1796,9 @@ func (a *App) foldedRow(c *ui.Context, e core.Event, w float32) {
 				name = "chevron-down"
 			}
 			ui.Icon(c, icon(name)).Size(9, 9).TextColor(a.pal.Text3)
-			ui.Text(c, label).Font("monospace").FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
+			if !a.searchRichText(c, label, 12, a.pal.Text2) {
+				ui.Text(c, label).Font("monospace").FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
+			}
 		})
 		if row.Clicked() {
 			a.folded[e.ID] = !open
@@ -1777,9 +1832,11 @@ func (a *App) foldedRow(c *ui.Context, e core.Event, w float32) {
 						}
 					})
 					ui.Scroll(c).MaxHeight(320).Padding(Space8, Space12, Space12, Space12).Children(func() {
-						body := ui.Text(c, text).FontSize(12).TextColor(a.pal.Text2).LineHeight(1.5).Selectable()
-						if e.Kind == core.EventTool {
-							body.Font(MonoCode)
+						if !a.searchRichText(c, text, 12, a.pal.Text2) {
+							body := ui.Text(c, text).FontSize(12).TextColor(a.pal.Text2).LineHeight(1.5).Selectable()
+							if e.Kind == core.EventTool {
+								body.Font(MonoCode)
+							}
 						}
 					})
 				})
