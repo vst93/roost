@@ -175,7 +175,7 @@ func (a *App) searchOverlay(c *ui.Context, bar ui.TitleBar) {
 		if wide(c) {
 			left = a.sidebarWidth
 		}
-		back := ui.Box(c).Absolute().Left(left).Right(a.readingGutter(c)).Top(a.headerReserve(bar)).Bottom(0).Modal()
+		back := ui.Box(c).Absolute().Left(left).Right(0).Top(a.headerReserve(bar)).Bottom(0).Modal()
 		back.Children(func() {
 			ui.Column(c).Absolute().Top(Space8).Left(0).Right(0).
 				AlignItems(ui.Center).MaxHeight(min(h-a.headerReserve(bar)-Space16, h*.72)).

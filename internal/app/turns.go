@@ -11,7 +11,6 @@ import (
 )
 
 const (
-	turnGutter       = Space32 + Space16
 	turnRailMinWidth = 520
 	turnTickHeight   = Space24
 )
@@ -140,15 +139,17 @@ func (a *App) advanceTurnGlide(c *ui.Context, row int, viewport ui.Rect, rowY fl
 func abs32(v float32) float32 { return max(v, -v) }
 
 func (a *App) turnRail(c *ui.Context, turns []conversationTurn, inset, bottom float32) {
+	if len(turns) < 2 {
+		return
+	}
 	_, height := c.Size()
 	// Keep the overview useful on tall and short windows. At most five direct
 	// stops flank the current turn. The index opens the full set.
 	current := a.currentTurn(turns)
 	count := min(len(turns), max(0, min(5, int((height-inset-bottom-ToolbarHeight-Space32)/turnTickHeight))))
-	ui.Column(c).Absolute().Right(Space4).Top(inset).Bottom(max(Space16, bottom)).Justify(ui.Center).
+	ui.Column(c).Absolute().Right(Space12).Top(inset).Bottom(max(Space16, bottom)).Justify(ui.Center).
 		PassThrough().ZIndex(2).Children(func() {
-		rail := ui.Column(c.Key(a.selected)).Padding(Space4, 0).AlignItems(ui.Center).Radius(RadiusPill).
-			Border(1, a.pal.Stroke).Material(a.pal.composerGlass())
+		rail := ui.Column(c.Key(a.selected)).Padding(Space4, 0).AlignItems(ui.Center)
 		marker := ui.Local(rail, "turn-marker", func() turnMarker { return turnMarker{first: max(0, current-count/2)} })
 		// Keep nearby hit targets in their slots until the active turn leaves the window of ticks.
 		marker.first = max(0, min(marker.first, current, len(turns)-count))
@@ -218,17 +219,23 @@ func turnPrompt(prompt string) string {
 func (a *App) turnPicker(c *ui.Context, turns []conversationTurn, current int, rail bool) {
 	position := fmt.Sprintf(S("turn.position"), current+1, len(turns))
 	trigger := ui.ButtonBase(c.Key(a.selected)).Size(a.actionSize(), a.actionSize()).
-		Padding(0, Space4).Radius(RadiusPill).Label(S("turn.title")).Description(position).Tooltip(position).
-		Material(a.pal.controlGlass())
+		Padding(0, Space4).Radius(RadiusPill).Label(S("turn.title")).Description(position).Tooltip(position)
 	open := ui.Local(trigger, "open", func() bool { return false })
 	if trigger.Clicked() {
 		*open = !*open
 	}
 	trigger.Expanded(*open)
-	if *open || trigger.Pressed() {
-		trigger.Material(a.pal.controlGlassPressed())
+	if !rail {
+		trigger.Material(a.pal.controlGlass())
+		if *open || trigger.Pressed() {
+			trigger.Material(a.pal.controlGlassPressed())
+		} else if trigger.Hovered() {
+			trigger.Material(a.pal.controlGlassHover())
+		}
+	} else if trigger.Pressed() {
+		trigger.Background(a.pal.Selected.Alpha(.28))
 	} else if trigger.Hovered() {
-		trigger.Material(a.pal.controlGlassHover())
+		trigger.Background(a.pal.Hover.Alpha(.18))
 	}
 	trigger.Children(func() {
 		count := fmt.Sprintf("%d/%d", current+1, len(turns))

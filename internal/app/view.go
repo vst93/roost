@@ -434,35 +434,35 @@ func (p Palette) chrome() chromeGlass {
 // visible face to read as objects, especially when several are grouped.
 func (p Palette) controlGlass() chromeGlass {
 	if p.isLight() {
-		return chromeGlass{tint: p.Elevated.Alpha(.78), blur: Space8, rim: p.glassRim()}
+		return chromeGlass{tint: p.Elevated.Alpha(.78), blur: Space8}
 	}
-	return chromeGlass{tint: p.Elevated.Alpha(.68), blur: Space8, rim: p.glassRim()}
+	return chromeGlass{tint: p.Elevated.Alpha(.68), blur: Space8}
 }
 
 func (p Palette) controlGlassHover() chromeGlass {
 	if p.isLight() {
-		return chromeGlass{tint: p.Hover.Alpha(.86), blur: Space8, rim: p.glassRim()}
+		return chromeGlass{tint: p.Hover.Alpha(.86), blur: Space8}
 	}
-	return chromeGlass{tint: p.Hover.Alpha(.82), blur: Space8, rim: p.glassRim()}
+	return chromeGlass{tint: p.Hover.Alpha(.82), blur: Space8}
 }
 
 func (p Palette) controlGlassPressed() chromeGlass {
 	if p.isLight() {
-		return chromeGlass{tint: p.Selected.Alpha(.92), blur: Space4, rim: p.Accent.Alpha(.52)}
+		return chromeGlass{tint: p.Selected.Alpha(.92), blur: Space4}
 	}
-	return chromeGlass{tint: p.Selected.Alpha(.92), blur: Space4, rim: p.Accent.Alpha(.58)}
+	return chromeGlass{tint: p.Selected.Alpha(.92), blur: Space4}
 }
 
 func (p Palette) primaryGlass() chromeGlass {
-	return chromeGlass{tint: p.AccentFill.Alpha(.94), blur: Space4, rim: p.Accent.Alpha(.72)}
+	return chromeGlass{tint: p.AccentFill.Alpha(.94), blur: Space4}
 }
 
 func (p Palette) primaryGlassHover() chromeGlass {
-	return chromeGlass{tint: p.AccentHover.Alpha(.96), blur: Space4, rim: p.Accent.Alpha(.82)}
+	return chromeGlass{tint: p.AccentHover.Alpha(.96), blur: Space4}
 }
 
 func (p Palette) primaryGlassPressed() chromeGlass {
-	return chromeGlass{tint: p.AccentHover.Alpha(1), blur: 0, rim: p.OnAccent.Alpha(.42)}
+	return chromeGlass{tint: p.AccentHover.Alpha(1), blur: 0}
 }
 
 func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float32) {
@@ -493,15 +493,14 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 		if showLatest {
 			bottom = jumpBottom + a.actionSize() + Space4
 		}
-		right := a.readingGutter(c)
-		ui.Column(c).Absolute().Top(0).Left(0).Right(right).Bottom(bottom).Children(func() {
+		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(bottom).Children(func() {
 			tail := composerInset
 			if showLatest {
 				tail = 0
 			}
 			a.transcriptView(c, listInset, tail, len(turns) > 1)
 		})
-		if right > 0 {
+		if sideTurnRail(c) {
 			a.turnRail(c, turns, listInset, max(composerInset, jumpBottom))
 		}
 		if !a.hasSel {
@@ -509,7 +508,7 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 		}
 		ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(ToolbarHeight).
 			IgnoreInput(true).ZIndex(1).Material(glass.ScrollEdge{Background: a.pal.Panel, Bottom: true})
-		ui.Column(c.Key("composer-overlay")).Absolute().Left(0).Right(right).Bottom(0).AlignItems(ui.Center).
+		ui.Column(c.Key("composer-overlay")).Absolute().Left(0).Right(0).Bottom(0).AlignItems(ui.Center).
 			PaddingBottom(Space12).PassThrough().ZIndex(2).Children(func() { a.composerView(c) }).
 			DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
 				if bounds.H != a.composerOverlayHeight {
@@ -518,7 +517,7 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 				}
 			})
 		if showLatest {
-			ui.Row(c.Key("latest-overlay")).Absolute().Left(0).Right(right).Bottom(jumpBottom).
+			ui.Row(c.Key("latest-overlay")).Absolute().Left(0).Right(0).Bottom(jumpBottom).
 				Justify(ui.Center).PassThrough().ZIndex(3).Children(func() { a.latestButton(c) })
 		}
 	})
@@ -1085,7 +1084,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 	s, ok := a.session()
 	ui.Row(c).Absolute().Left(Space8).Right(Space8).Top(a.headerTop(bar)).Height(ToolbarHeight).
 		Gap(Space4).AlignItems(ui.Center).PassThrough().ZIndex(2).Children(func() {
-		ui.Row(c).Height(ToolbarHeight).Padding(0, Space12).Gap(Space8).AlignItems(ui.Center).
+		ui.Row(c).Height(headerSurfaceHeight).Padding(0, Space12).Gap(Space8).AlignItems(ui.Center).
 			Shrink(1).MinWidth(0).Radius(RadiusPanel).DragWindow().Material(a.pal.chrome()).Children(func() {
 			if !wide(c) {
 				if b := bareIconSquare(c, "chevron-left", S("header.back"), a.actionSize()); b.Clicked() {
@@ -1148,7 +1147,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 						ui.Text(c, S("settings.readonly")).FontSize(11).TextColor(a.pal.Text3)
 					})
 			}
-			ui.Row(c).Shrink(0).Gap(headerActionGap).AlignItems(ui.Center).Padding(Space4).
+			ui.Row(c).Height(headerSurfaceHeight).Shrink(0).Gap(headerActionGap).AlignItems(ui.Center).Padding(Space4).
 				Radius(RadiusPill).Material(a.pal.chrome()).Children(func() {
 				if !compactTools {
 					searchBtn := bareIconSquare(c, "search", S("header.search"), a.actionSize()).Tooltip(S("search.label"))
@@ -1265,6 +1264,11 @@ const headerActionGap = Space4
 // headerActionSize is the one size for every square action in the header: the
 // glyphs differ, but a row of buttons that are different sizes reads as noise.
 const headerActionSize = 34
+
+// headerSurfaceHeight keeps the identity block and action cluster on the same
+// optical band. Both surfaces use the action cluster's content height instead
+// of filling the entire toolbar.
+const headerSurfaceHeight = headerActionSize + 2*Space4
 
 // tapMin is the least height an interactive row takes on this window: a thumb
 // needs 44 DIPs, a mouse does not. It is zero on a desktop, so rows there keep
@@ -1565,29 +1569,11 @@ func (a *App) proseWidth(c *ui.Context) float32 {
 	if wide(c) {
 		w -= a.sidebarWidth
 	}
-	avail := max(0, w-2*transcriptPad-a.readingGutter(c))
+	avail := max(0, w-2*transcriptPad)
 	if a.settings.Get().WideChat {
 		return avail
 	}
 	return min(readingWidth, avail)
-}
-
-// readingGutter reserves the same space for the turn rail in the transcript,
-// composer and find overlay. Only the first two prompts need to be counted.
-func (a *App) readingGutter(c *ui.Context) float32 {
-	if !sideTurnRail(c) || !a.hasSel {
-		return 0
-	}
-	found := false
-	for _, event := range a.transcript {
-		if event.Kind == core.EventMessage && event.Role == core.RoleUser {
-			if found {
-				return turnGutter
-			}
-			found = true
-		}
-	}
-	return 0
 }
 
 // prevEvent is the event before i, or an empty one at the start.

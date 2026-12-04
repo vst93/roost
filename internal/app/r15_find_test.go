@@ -86,9 +86,6 @@ func TestFindAccuratelyAlignsWithTheReadingColumn(t *testing.T) {
 		if width >= narrowWidth {
 			available -= a.sidebarWidth
 		}
-		if width >= turnRailMinWidth {
-			available -= turnGutter
-		}
 		wantWidth := min(float32(readingWidth), available-2*transcriptPad)
 		if abs32(query.Bounds.X-Space12-left) > 1 || abs32(dismiss.Bounds.X+dismiss.Bounds.W+Space12-left-wantWidth) > 1 {
 			t.Fatalf("%d: find bounds %+v..%+v do not align with the composer at x=%g, width=%g", width, query.Bounds, dismiss.Bounds, left, wantWidth)

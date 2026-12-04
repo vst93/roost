@@ -63,46 +63,30 @@ func icon(name string) *ui.SVG {
 // Text-button insets can exceed the width of a compact icon control. Let its
 // hit area be sized independently of the centred drawing.
 func iconButton(c *ui.Context, name, label string) ui.Element {
-	b := ui.Button(c, "").Padding(0).Label(label).Tooltip(label).Radius(RadiusPill).
-		Material(contextControlGlass(c))
+	b := ui.ButtonBase(c).Padding(0).Label(label).Tooltip(label)
 	if b.Pressed() {
-		b.Material(contextControlGlassPressed(c))
+		b.Background(c.Theme().SurfacePressed.Alpha(.18))
 	} else if b.Hovered() {
-		b.Material(contextControlGlassHover(c))
+		b.Background(c.Theme().SurfaceHover.Alpha(.14))
 	}
 	return b.Children(func() {
 		ui.Icon(c, icon(name)).Size(16, 16)
 	})
 }
 
-func contextControlGlass(c *ui.Context) chromeGlass {
-	t := c.Theme()
-	return chromeGlass{tint: t.Surface.Alpha(.72), blur: Space8, rim: t.Border.Alpha(.85)}
-}
-
-func contextControlGlassHover(c *ui.Context) chromeGlass {
-	t := c.Theme()
-	return chromeGlass{tint: t.SurfaceHover.Alpha(.86), blur: Space8, rim: t.Border.Alpha(.95)}
-}
-
-func contextControlGlassPressed(c *ui.Context) chromeGlass {
-	t := c.Theme()
-	return chromeGlass{tint: t.SurfacePressed.Alpha(.94), blur: Space4, rim: t.Focus.Alpha(.55)}
-}
-
 func iconSquare(c *ui.Context, name, label string, size float32) ui.Element {
 	return iconButton(c, name, label).Size(size, size)
 }
 
-// Toolbar actions share the underlying surface. Give each its own feedback
-// while leaving the space between their hit targets open.
+// bareIconSquare is intentionally bare: grouped toolbar surfaces provide the
+// material, while an icon keeps only a quiet hover/pressed tint. This avoids a
+// rounded tile inside another rounded glass group.
 func bareIconSquare(c *ui.Context, name, label string, size float32) ui.Element {
-	b := ui.ButtonBase(c).Size(size, size).Radius(RadiusPill).Label(label).Tooltip(label).
-		Material(contextControlGlass(c))
+	b := ui.ButtonBase(c).Size(size, size).Label(label).Tooltip(label)
 	if b.Pressed() {
-		b.Material(contextControlGlassPressed(c))
+		b.Background(c.Theme().SurfacePressed.Alpha(.18))
 	} else if b.Hovered() {
-		b.Material(contextControlGlassHover(c))
+		b.Background(c.Theme().SurfaceHover.Alpha(.14))
 	}
 	return b.Children(func() { ui.Icon(c, icon(name)).Size(16, 16) })
 }
