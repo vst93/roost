@@ -59,7 +59,9 @@ func (a *App) diagnosticView(c *ui.Context, text string, collapsible bool) {
 				}
 				b.Expanded(*open)
 				if b.Hovered() || b.Pressed() {
-					b.Background(a.pal.Hover)
+					b.Material(a.pal.controlGlassHover())
+				} else {
+					b.Material(a.pal.controlGlass())
 				}
 				b.Children(func() {
 					name := "chevron-right"

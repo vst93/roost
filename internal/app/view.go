@@ -64,11 +64,11 @@ func (a *App) View(c *ui.Context) {
 // translucent glass as dialogs and toolbars.
 func (a *App) popoverSurface(c *ui.Context, panel ui.Element) ui.Element {
 	if a.pal.isLight() {
-		return a.pal.Elevation(panel.Border(1, a.pal.Hairline.Alpha(.65)).
-			Material(chromeGlass{tint: a.pal.Bg.Alpha(.86), blur: Space16}))
+		return a.pal.Elevation(panel.Border(1, a.pal.glassRim()).
+			Material(chromeGlass{tint: a.pal.Elevated.Alpha(.78), blur: Space16, rim: a.pal.glassRim()}))
 	}
-	return a.pal.Elevation(panel.Border(1, a.pal.Stroke).
-		Material(chromeGlass{tint: a.pal.Elevated.Alpha(.62), blur: Space16}))
+	return a.pal.Elevation(panel.Border(1, a.pal.glassRim()).
+		Material(chromeGlass{tint: a.pal.Elevated.Alpha(.72), blur: Space16, rim: a.pal.glassRim()}))
 }
 
 // overlaySurface styles dialogs independently of the window's native material.
@@ -86,11 +86,11 @@ func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
 		panel = panel.AnimatePose(pose, ui.Animation{Duration: MotionOverlay})
 	}
 	if a.pal.isLight() {
-		return a.pal.Elevation(panel.Border(1, a.pal.Hairline.Alpha(.65)).
-			Material(chromeGlass{tint: a.pal.Bg.Alpha(.84), blur: Space16}))
+		return a.pal.Elevation(panel.Border(1, a.pal.glassRim()).
+			Material(chromeGlass{tint: a.pal.Elevated.Alpha(.82), blur: Space16, rim: a.pal.glassRim()}))
 	}
-	return a.pal.Elevation(panel.Border(1, a.pal.Stroke).
-		Material(chromeGlass{tint: a.pal.Panel.Alpha(.72), blur: Space24}))
+	return a.pal.Elevation(panel.Border(1, a.pal.glassRim()).
+		Material(chromeGlass{tint: a.pal.Panel.Alpha(.78), blur: Space24, rim: a.pal.glassRim()}))
 }
 
 func (a *App) dialogInput(c *ui.Context, value *string) ui.Element {
@@ -255,18 +255,36 @@ func (a *App) phone() bool {
 // On a desktop the floor is zero: 44-point rows of dialog buttons are a phone
 // idiom, and a mouse does not need them.
 func (a *App) button(c *ui.Context, label string) ui.Element {
-	b := ui.Button(c, label)
+	b := ui.Button(c, label).Material(a.pal.controlGlass())
 	if h := a.tapMin(); h > 0 {
 		b.MinHeight(h)
+	}
+	if b.Pressed() {
+		b.Material(a.pal.controlGlassPressed())
+	} else if b.Hovered() {
+		b.Material(a.pal.controlGlassHover())
 	}
 	return b
 }
 
+// glassSegmented keeps native segmented semantics while giving the whole
+// combination button the same tinted face and edge highlight as other glass
+// controls. The selected segment still receives the toolkit's pressed state.
+func (a *App) glassSegmented(c *ui.Context, selected *int, labels ...string) ui.Element {
+	return ui.Segmented(c, selected, labels...).
+		Radius(RadiusPill).Border(1, a.pal.glassRim()).Material(a.pal.controlGlass())
+}
+
 // primaryButton is the one emphasised action on a surface, sized as button is.
 func (a *App) primaryButton(c *ui.Context, label string) ui.Element {
-	b := ui.PrimaryButton(c, label)
+	b := ui.PrimaryButton(c, label).Material(a.pal.primaryGlass())
 	if h := a.tapMin(); h > 0 {
 		b.MinHeight(h)
+	}
+	if b.Pressed() {
+		b.Material(a.pal.primaryGlassPressed())
+	} else if b.Hovered() {
+		b.Material(a.pal.primaryGlassHover())
 	}
 	return b
 }
@@ -386,18 +404,65 @@ func (a *App) conversationBody(c *ui.Context, bar ui.TitleBar, turns []conversat
 	}
 }
 
-// chromeGlass softens the transcript under bars and the composer. A uniform
-// tint keeps their rounded ends from picking up the bevel's dark seams.
+// chromeGlass is the shared liquid-glass surface for bars, controls and
+// floating chips. The tint is deliberately a material colour rather than
+// transparent white: white-on-white is invisible in the light theme.
 type chromeGlass struct {
 	tint ui.Color
 	blur float32
+	rim  ui.Color
 }
 
+func (p Palette) glassRim() ui.Color {
+	if p.isLight() {
+		return p.Hairline.Alpha(.72)
+	}
+	return ui.RGBA(255, 255, 255, .18)
+}
+
+// chrome is used by floating bars and grouped controls. It stays translucent
+// enough to show the content moving behind it, while the tinted face and rim
+// make the material legible on both white and dark canvases.
 func (p Palette) chrome() chromeGlass {
 	if p.isLight() {
-		return chromeGlass{tint: p.Elevated.Alpha(.32), blur: Space4}
+		return chromeGlass{tint: p.Elevated.Alpha(.64), blur: Space8, rim: p.glassRim()}
 	}
-	return chromeGlass{tint: p.Elevated.Alpha(.40), blur: Space8}
+	return chromeGlass{tint: p.Elevated.Alpha(.54), blur: Space8, rim: p.glassRim()}
+}
+
+// controlGlass is a little denser than a toolbar glass. Small buttons need a
+// visible face to read as objects, especially when several are grouped.
+func (p Palette) controlGlass() chromeGlass {
+	if p.isLight() {
+		return chromeGlass{tint: p.Elevated.Alpha(.78), blur: Space8, rim: p.glassRim()}
+	}
+	return chromeGlass{tint: p.Elevated.Alpha(.68), blur: Space8, rim: p.glassRim()}
+}
+
+func (p Palette) controlGlassHover() chromeGlass {
+	if p.isLight() {
+		return chromeGlass{tint: p.Hover.Alpha(.86), blur: Space8, rim: p.glassRim()}
+	}
+	return chromeGlass{tint: p.Hover.Alpha(.82), blur: Space8, rim: p.glassRim()}
+}
+
+func (p Palette) controlGlassPressed() chromeGlass {
+	if p.isLight() {
+		return chromeGlass{tint: p.Selected.Alpha(.92), blur: Space4, rim: p.Accent.Alpha(.52)}
+	}
+	return chromeGlass{tint: p.Selected.Alpha(.92), blur: Space4, rim: p.Accent.Alpha(.58)}
+}
+
+func (p Palette) primaryGlass() chromeGlass {
+	return chromeGlass{tint: p.AccentFill.Alpha(.94), blur: Space4, rim: p.Accent.Alpha(.72)}
+}
+
+func (p Palette) primaryGlassHover() chromeGlass {
+	return chromeGlass{tint: p.AccentHover.Alpha(.96), blur: Space4, rim: p.Accent.Alpha(.82)}
+}
+
+func (p Palette) primaryGlassPressed() chromeGlass {
+	return chromeGlass{tint: p.AccentHover.Alpha(1), blur: 0, rim: p.OnAccent.Alpha(.42)}
 }
 
 func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float32) {
@@ -408,6 +473,9 @@ func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float
 		glass.Blur{Radius: g.blur}.PaintMaterial(p, bounds, radii)
 	}
 	p.FillRadii(bounds, radii, tint)
+	if g.rim.A > 0 {
+		p.Stroke(bounds, g.rim, max(radii[0], max(radii[1], max(radii[2], radii[3]))), 1)
+	}
 }
 
 // The transcript, composer and latest button each own a layer. The jump
@@ -458,17 +526,17 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 
 func (a *App) latestButton(c *ui.Context) {
 	label := S("chat.latest")
-	surface := a.pal.composerGlass()
-	if a.pal.isLight() {
-		surface.tint = a.pal.Bg.Alpha(.68)
-	}
+	surface := a.pal.controlGlass()
 	b := ui.ButtonBase(c).Label(label).Height(a.actionSize()).Padding(0, Space12).
-		Gap(Space8).Radius(RadiusPill).Border(1, a.pal.Stroke).
+		Gap(Space8).Radius(RadiusPill).
 		Shadow(0, 4, Space12, 0, a.pal.Shadow.Alpha(.20)).Material(surface)
 	ink := a.pal.Text2
-	if b.Hovered() || b.Pressed() {
+	if b.Pressed() {
 		ink = a.pal.Text
-		b.Material(chromeGlass{tint: a.pal.Elevated.Alpha(.82), blur: surface.blur})
+		b.Material(a.pal.controlGlassPressed())
+	} else if b.Hovered() {
+		ink = a.pal.Text
+		b.Material(a.pal.controlGlassHover())
 	}
 	b.Children(func() {
 		ui.Icon(c, icon("arrow-down")).Size(14, 14).TextColor(ink)
@@ -525,9 +593,11 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 		ui.Row(c).Padding(Space4, Space16, Space8, Space16).Gap(Space4).AlignItems(ui.Center).Children(func() {
 			search := ui.ButtonBase(c).Label(S("header.search")).Tooltip(S("palette.title")).
 				Grow(1).MinHeight(a.actionSize()).Padding(0, Space8).Gap(Space8).
-				Radius(RadiusPill).Background(a.pal.Elevated.Alpha(0.38))
-			if search.Hovered() || search.Pressed() {
-				search.Background(a.pal.Hover)
+				Radius(RadiusPill).Material(a.pal.controlGlass())
+			if search.Pressed() {
+				search.Material(a.pal.controlGlassPressed())
+			} else if search.Hovered() {
+				search.Material(a.pal.controlGlassHover())
 			}
 			search.Children(func() {
 				ui.Icon(c, icon("search")).Size(15, 15).TextColor(a.pal.Text2)
@@ -1027,19 +1097,27 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 			// — the fourth one (More, which holds groups and the terminal)
 			// ran 39 points past the window edge and was unreachable.
 			if ok {
-				ui.Column(c).Gap(Space4).Shrink(1).MinWidth(0).Children(func() {
+				// Keep the conversation identity in one horizontal rhythm. The
+				// title gets the flexible space; status and a short location sit
+				// at the tail. The full path remains available as a tooltip.
+				ui.Row(c).Gap(Space8).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, a.sessionTitle(s)).FontSize(15).Bold().TextColor(a.pal.Text).
-						MaxLines(1)
+						Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					a.headerStatus(c, s)
 					meta := s.Cwd
+					fullMeta := s.Cwd
 					if meta == "" {
 						source := a.sourceOf(s.Source)
 						if conn, ok := a.client.Conn(s.Source); ok {
 							source = conn.Source
 						}
 						meta = view.SourceLabel(source)
+						fullMeta = meta
 						if meta == string(s.Source) {
-							meta = ""
+							meta, fullMeta = "", ""
 						}
+					} else {
+						meta = view.ToolTarget(meta)
 					}
 					if a.local.Get(s.Key()).Title != "" {
 						if meta != "" {
@@ -1047,12 +1125,10 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 						}
 						meta += S("localTitle.marker")
 					}
-					ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-						a.headerStatus(c, s)
-						if meta != "" {
-							ui.Text(c, meta).FontSize(11).TextColor(a.pal.Text3).MaxLines(1)
-						}
-					})
+					if meta != "" {
+						ui.Text(c, meta).Font(MonoCode).FontSize(11).TextColor(a.pal.Text3).
+							Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(fullMeta)
+					}
 				})
 			}
 		})

@@ -425,10 +425,12 @@ func (a *App) sidebarFilterChoice(c *ui.Context, value *int, option int, label s
 		MinHeight(a.actionSize()).Radius(RadiusControl).Padding(0, Space4)
 	color := a.pal.Text2
 	if checked {
-		b.Background(a.pal.Selected)
+		b.Material(a.pal.controlGlassPressed())
 		color = a.pal.AccentText
 	} else if b.Hovered() || b.Pressed() {
-		b.Background(a.pal.Hover)
+		b.Material(a.pal.controlGlassHover())
+	} else {
+		b.Material(a.pal.controlGlass())
 	}
 	b.Children(func() {
 		ui.Text(c, label).FontSize(12).TextColor(color).MaxLines(1)

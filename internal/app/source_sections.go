@@ -109,9 +109,11 @@ func (a *App) sourcesColumn(c *ui.Context) {
 					Justify(ui.Start).Padding(0, Space12).Gap(Space8).Radius(RadiusControl).
 					MinHeight(max(a.actionSize(), settingsControlHeight(c)))
 				if !a.settingsAppearance && a.settingsSection == section {
-					b.Background(a.pal.Selected)
+					b.Material(a.pal.controlGlassPressed())
 				} else if b.Hovered() || b.Pressed() {
-					b.Background(a.pal.Hover)
+					b.Material(a.pal.controlGlassHover())
+				} else {
+					b.Material(a.pal.controlGlass())
 				}
 				b.Children(func() {
 					ui.Text(c, section.title()).FontSize(13).TextColor(a.pal.Text).Grow(1).MaxLines(1)

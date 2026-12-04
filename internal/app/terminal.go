@@ -426,10 +426,12 @@ func (a *App) terminalInputView(c *ui.Context, t *termPane, ready bool) {
 		a.textInput(c.Key(identityOf(t.pane)), &draft.text).Grow(1).MinWidth(0).MinHeight(a.actionSize()).
 			Label(S("terminal.input")).Placeholder(S("terminal.input")).Disabled(draft.sending)
 		b := ui.ButtonBase(c).Size(a.actionSize(), a.actionSize()).Radius(RadiusPill).
-			Background(a.pal.AccentFill).Label(S("terminal.submit")).Tooltip(S("terminal.submit")).
-			Disabled(!ready || draft.sending || strings.TrimSpace(draft.text) == "")
-		if b.Hovered() || b.Pressed() {
-			b.Background(a.pal.AccentHover)
+			Label(S("terminal.submit")).Tooltip(S("terminal.submit")).
+			Material(a.pal.primaryGlass()).Disabled(!ready || draft.sending || strings.TrimSpace(draft.text) == "")
+		if b.Pressed() {
+			b.Material(a.pal.primaryGlassPressed())
+		} else if b.Hovered() {
+			b.Material(a.pal.primaryGlassHover())
 		}
 		b.Children(func() { ui.Icon(c, icon("send")).Size(16, 16).TextColor(a.pal.OnAccent) })
 		if b.Clicked() {

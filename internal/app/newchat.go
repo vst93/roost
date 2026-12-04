@@ -145,7 +145,7 @@ func (a *App) newChatPanel(c *ui.Context, back ui.Element) {
 							idx = i
 						}
 					}
-					if ui.Segmented(c, &idx, names...).Changed() && idx < len(a.newChat.sources) {
+					if a.glassSegmented(c, &idx, names...).Changed() && idx < len(a.newChat.sources) {
 						a.newChat.src = a.newChat.sources[idx].ID
 					}
 				})

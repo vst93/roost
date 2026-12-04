@@ -120,9 +120,11 @@ func (a *App) preferencesNavButton(c *ui.Context, label string, selected bool) u
 	b := ui.ButtonBase(c).Label(label).AccessSelected(selected).Justify(ui.Start).
 		Padding(0, Space12).Radius(RadiusControl).MinHeight(max(a.actionSize(), settingsControlHeight(c)))
 	if selected {
-		b.Background(a.pal.Selected)
+		b.Material(a.pal.controlGlassPressed())
 	} else if b.Hovered() || b.Pressed() {
-		b.Background(a.pal.Hover)
+		b.Material(a.pal.controlGlassHover())
+	} else {
+		b.Material(a.pal.controlGlass())
 	}
 	return b.Children(func() { ui.Text(c, label).FontSize(13).TextColor(a.pal.Text).MaxLines(1) })
 }
@@ -382,7 +384,7 @@ func (a *App) sourceFields(c *ui.Context) {
 					}
 				}
 			} else {
-				changed = ui.Segmented(c, &a.form.kind, kinds...).MinHeight(a.segmentedHeight()).Changed()
+				changed = a.glassSegmented(c, &a.form.kind, kinds...).MinHeight(a.segmentedHeight()).Changed()
 			}
 			if changed {
 				src.Kind = kindOf(a.form.kind)
@@ -395,7 +397,7 @@ func (a *App) sourceFields(c *ui.Context) {
 			if a.settingsSection == settingsRemote {
 				ui.Column(c).Gap(Space8).FillWidth().MaxWidth(fieldWidth).Children(func() {
 					ui.Text(c, S("remote.transport")).FontSize(12).TextColor(a.pal.Text2)
-					ui.Segmented(c, &a.form.transport, S("remote.transportDirect"), "SSH", "Roost Relay").MinHeight(a.segmentedHeight())
+					a.glassSegmented(c, &a.form.transport, S("remote.transportDirect"), "SSH", "Roost Relay").MinHeight(a.segmentedHeight())
 				})
 			}
 			switch a.form.transport {
@@ -440,7 +442,7 @@ func (a *App) sourceFields(c *ui.Context) {
 		if a.settingsSection == settingsRemote {
 			ui.Column(c).Gap(Space8).FillWidth().MaxWidth(fieldWidth).Children(func() {
 				ui.Text(c, S("remote.transport")).FontSize(12).TextColor(a.pal.Text2)
-				ui.Segmented(c, &a.form.transport, S("remote.transportDirect"), "SSH", "Roost Relay").MinHeight(a.segmentedHeight())
+				a.glassSegmented(c, &a.form.transport, S("remote.transportDirect"), "SSH", "Roost Relay").MinHeight(a.segmentedHeight())
 			})
 			switch a.form.transport {
 			case 1:
@@ -537,7 +539,7 @@ func (a *App) appearanceFields(c *ui.Context) {
 		case "light":
 			idx = 2
 		}
-		if ui.Segmented(c, &idx, S("settings.themeSystem"), S("settings.themeDark"), S("settings.themeLight")).MinHeight(a.segmentedHeight()).Changed() {
+		if a.glassSegmented(c, &idx, S("settings.themeSystem"), S("settings.themeDark"), S("settings.themeLight")).MinHeight(a.segmentedHeight()).Changed() {
 			name := []string{"system", "dark", "light"}[idx]
 			a.setSettings(func(st *store.Settings) { st.Theme = name })
 		}
@@ -549,7 +551,7 @@ func (a *App) appearanceFields(c *ui.Context) {
 		if s.Lang == "zh-Hans" {
 			idx = 1
 		}
-		if ui.Segmented(c, &idx, "English", "中文").MinHeight(a.segmentedHeight()).Changed() {
+		if a.glassSegmented(c, &idx, "English", "中文").MinHeight(a.segmentedHeight()).Changed() {
 			lang := "en"
 			if idx == 1 {
 				lang = "zh-Hans"
@@ -573,7 +575,7 @@ func (a *App) appearanceFields(c *ui.Context) {
 		if s.WideChat {
 			idx = 1
 		}
-		if ui.Segmented(c, &idx, S("settings.widthStandard"), S("settings.widthWide")).MinHeight(a.segmentedHeight()).Changed() {
+		if a.glassSegmented(c, &idx, S("settings.widthStandard"), S("settings.widthWide")).MinHeight(a.segmentedHeight()).Changed() {
 			wideChat := idx == 1
 			a.setSettings(func(st *store.Settings) { st.WideChat = wideChat })
 		}
@@ -589,7 +591,7 @@ func (a *App) appearanceFields(c *ui.Context) {
 		case "block":
 			idx = 2
 		}
-		if ui.Segmented(c, &idx, S("settings.cursorBar"), S("settings.cursorUnderline"), S("settings.cursorBlock")).MinHeight(a.segmentedHeight()).Changed() {
+		if a.glassSegmented(c, &idx, S("settings.cursorBar"), S("settings.cursorUnderline"), S("settings.cursorBlock")).MinHeight(a.segmentedHeight()).Changed() {
 			cursor := []string{"bar", "underline", "block"}[idx]
 			a.setSettings(func(st *store.Settings) { st.TerminalCursor = cursor })
 		}
@@ -604,7 +606,7 @@ func (a *App) appearanceFields(c *ui.Context) {
 				break
 			}
 		}
-		if ui.Segmented(c, &idx, "12", "13", "14", "15", "16").MinHeight(a.segmentedHeight()).Changed() {
+		if a.glassSegmented(c, &idx, "12", "13", "14", "15", "16").MinHeight(a.segmentedHeight()).Changed() {
 			sz := sizes[idx]
 			a.setSettings(func(st *store.Settings) { st.TerminalFontSize = sz })
 		}

@@ -453,9 +453,9 @@ func (p Palette) lensTint() (ui.Color, ui.Color) {
 
 func (p Palette) composerGlass() chromeGlass {
 	if p.isLight() {
-		return chromeGlass{tint: p.Bg.Alpha(.52), blur: Space8}
+		return chromeGlass{tint: p.Elevated.Alpha(.72), blur: Space8, rim: p.glassRim()}
 	}
-	return chromeGlass{tint: p.Elevated.Alpha(.54), blur: Space8}
+	return chromeGlass{tint: p.Elevated.Alpha(.60), blur: Space8, rim: p.glassRim()}
 }
 
 func (p Palette) fieldFill() ui.Color {

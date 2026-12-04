@@ -218,14 +218,17 @@ func turnPrompt(prompt string) string {
 func (a *App) turnPicker(c *ui.Context, turns []conversationTurn, current int, rail bool) {
 	position := fmt.Sprintf(S("turn.position"), current+1, len(turns))
 	trigger := ui.ButtonBase(c.Key(a.selected)).Size(a.actionSize(), a.actionSize()).
-		Padding(0, Space4).Radius(RadiusPill).Label(S("turn.title")).Description(position).Tooltip(position)
+		Padding(0, Space4).Radius(RadiusPill).Label(S("turn.title")).Description(position).Tooltip(position).
+		Material(a.pal.controlGlass())
 	open := ui.Local(trigger, "open", func() bool { return false })
 	if trigger.Clicked() {
 		*open = !*open
 	}
 	trigger.Expanded(*open)
-	if *open || trigger.Hovered() || trigger.Pressed() {
-		trigger.Background(a.pal.Selected)
+	if *open || trigger.Pressed() {
+		trigger.Material(a.pal.controlGlassPressed())
+	} else if trigger.Hovered() {
+		trigger.Material(a.pal.controlGlassHover())
 	}
 	trigger.Children(func() {
 		count := fmt.Sprintf("%d/%d", current+1, len(turns))
@@ -260,11 +263,11 @@ func (a *App) turnPicker(c *ui.Context, turns []conversationTurn, current int, r
 				prompt := turnPrompt(turn.prompt)
 				label := fmt.Sprintf("%d · %s", i+1, prompt)
 				b := ui.ButtonBase(c).Label(label).MinHeight(a.actionSize()).Padding(Space4, Space8).
-					Radius(RadiusControl).Gap(Space8).Justify(ui.Start).FillWidth()
+					Radius(RadiusControl).Gap(Space8).Justify(ui.Start).FillWidth().Material(a.pal.controlGlass())
 				if i == current {
-					b.Background(a.pal.Selected).Description(S("turn.current")).AutoFocus()
+					b.Material(a.pal.controlGlassPressed()).Description(S("turn.current")).AutoFocus()
 				} else if b.Hovered() || b.Pressed() {
-					b.Background(a.pal.Hover)
+					b.Material(a.pal.controlGlassHover())
 				}
 				b.Children(func() {
 					ui.Text(c, fmt.Sprint(i+1)).FontSize(FontLabel).TextColor(a.pal.AccentText).MinWidth(Space24)

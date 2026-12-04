@@ -97,10 +97,12 @@ func (a *App) segment(c *ui.Context, label string, active bool) ui.Element {
 	b := ui.ButtonBase(c).Label(label).AccessSelected(active).Height(a.actionSize()).Radius(RadiusPill)
 	ink := a.pal.Text2
 	if active {
-		b.Background(a.pal.Selected)
+		b.Material(a.pal.controlGlassPressed())
 		ink = a.pal.AccentText
 	} else if b.Hovered() || b.Pressed() {
-		b.Background(a.pal.Hover)
+		b.Material(a.pal.controlGlassHover())
+	} else {
+		b.Material(a.pal.controlGlass())
 	}
 	return b.AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Text(c, label).FontSize(FontBodySm).Bold().TextColor(ink).MaxLines(1) })
 }

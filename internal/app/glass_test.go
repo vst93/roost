@@ -181,6 +181,40 @@ func TestHeaderFloatsOverTheTranscript(t *testing.T) {
 // The transcript is one pane that starts at the top of the window, so its rows
 // can be scrolled under the floating header. The old layout gave it a 52-point
 // band above it that nothing could ever scroll into.
+func TestGlassControlsRemainVisibleInBothThemes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		pal  Palette
+		dark bool
+	}{
+		{"dark", Dark(), true},
+		{"light", Light(), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newTest(t)
+			waitSessions(t, a)
+			a.open(a.groups()[0].Rows[0].Session.Key())
+			waitLoad(t, a)
+			a.pal, a.theme = tc.pal, tc.pal.Theme(tc.dark)
+			tt := ui.NewTester(a.View, 1240, 820)
+			tt.Frame()
+			button, ok := tt.Find(S("header.search"))
+			if !ok {
+				t.Fatal("header search button missing")
+			}
+			img := tt.Image()
+			x := int(button.X + button.W/2)
+			y := int(button.Y + 3)
+			inside := img.RGBAAt(x, y)
+			outside := img.RGBAAt(max(0, int(button.X)-3), int(button.Y+button.H/2))
+			delta := absInt(int(inside.R)-int(outside.R)) + absInt(int(inside.G)-int(outside.G)) + absInt(int(inside.B)-int(outside.B))
+			if delta < 6 {
+				t.Errorf("%s glass control is indistinguishable from its toolbar: inside=%v outside=%v delta=%d", tc.name, inside, outside, delta)
+			}
+		})
+	}
+}
+
 func TestTranscriptStartsUnderTheHeader(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
