@@ -148,8 +148,9 @@ func (a *App) shortcutHelpView(c *ui.Context) {
 	w, h := c.Size()
 	ui.Overlay(c, func() {
 		back := a.overlayBack(c)
+		var panel ui.Element
 		back.Children(func() {
-			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(Space16).Gap(Space12).Radius(RadiusPanel)).Role(ui.RoleDialog).Label(S("help.title")).Children(func() {
+			panel = a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(Space16).Gap(Space12).Radius(RadiusPanel)).Role(ui.RoleDialog).Label(S("help.title")).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("help.title")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
 					if a.button(c, S("settings.done")).Clicked() {
@@ -196,7 +197,7 @@ func (a *App) shortcutHelpView(c *ui.Context) {
 				})
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
+		if back.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() {
 			a.closeShortcutHelp()
 		}
 	})

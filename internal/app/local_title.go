@@ -70,8 +70,9 @@ func (a *App) localTitleView(c *ui.Context) {
 	w, h := c.Size()
 	ui.Overlay(c, func() {
 		back := a.overlayBack(c)
+		var panel ui.Element
 		back.Children(func() {
-			a.overlaySurface(c, ui.Column(c).Width(min(float32(560), w-32)).MaxHeight(h-32).Padding(Space16).Gap(Space12).Radius(RadiusPanel)).Role(ui.RoleDialog).Label(S("localTitle.title")).Children(func() {
+			panel = a.overlaySurface(c, ui.Column(c).Width(min(float32(560), w-32)).MaxHeight(h-32).Padding(Space16).Gap(Space12).Radius(RadiusPanel)).Role(ui.RoleDialog).Label(S("localTitle.title")).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("localTitle.title")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
 					if a.button(c, S("settings.cancel")).Clicked() {
@@ -105,7 +106,7 @@ func (a *App) localTitleView(c *ui.Context) {
 				})
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
+		if back.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() {
 			a.closeLocalTitle()
 		}
 	})

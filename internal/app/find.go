@@ -102,10 +102,11 @@ func (a *App) locateHistoryRow(i int) {
 	a.refresh()
 }
 
-func (a *App) searchBar(c *ui.Context) {
-	ui.Column(c).Width(a.proseWidth(c)).AlignSelf(ui.Center).
+func (a *App) searchBar(c *ui.Context) ui.Element {
+	panel := ui.Column(c).Width(a.proseWidth(c)).AlignSelf(ui.Center).
 		Padding(Space12).Gap(Space8).Radius(RadiusPanel).
-		Material(a.pal.chrome()).Children(func() {
+		Material(a.pal.chrome())
+	panel.Children(func() {
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			in := a.textInput(c.Key("conversation-find-query"), &a.query).Placeholder(S("search.placeholder")).Grow(1).AutoFocus().Label(S("search.label"))
 			if in.Changed() {
@@ -163,6 +164,7 @@ func (a *App) searchBar(c *ui.Context) {
 			ui.Text(c, S(a.findNotice)).FontSize(11).TextColor(a.pal.Text3)
 		}
 	})
+	return panel
 }
 
 func (a *App) searchOverlay(c *ui.Context, bar ui.TitleBar) {
@@ -176,12 +178,14 @@ func (a *App) searchOverlay(c *ui.Context, bar ui.TitleBar) {
 			left = a.sidebarWidth
 		}
 		back := ui.Box(c).Absolute().Left(left).Right(0).Top(a.headerReserve(bar)).Bottom(0).Modal()
+		var panel ui.Element
 		back.Children(func() {
 			ui.Column(c).Absolute().Top(Space8).Left(0).Right(0).
-				AlignItems(ui.Center).MaxHeight(min(h-a.headerReserve(bar)-Space16, h*.72)).
-				Children(func() { a.searchBar(c) })
+				AlignItems(ui.Center).MaxHeight(min(h-a.headerReserve(bar)-Space16, h*.72)).Children(func() {
+				panel = a.searchBar(c)
+			})
 		})
-		if back.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
+		if panel.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
 			a.closeFind()
 		}
 	})

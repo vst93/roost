@@ -129,63 +129,63 @@ func (a *App) newChatView(c *ui.Context) {
 }
 
 func (a *App) newChatPanel(c *ui.Context, back ui.Element) {
-	a.overlaySurface(c, ui.Column(c).Width(560).Padding(Space24, Space24).Radius(RadiusPanel).Gap(Space12)).
-		Role(ui.RoleDialog).Label(S("new.title")).
-		Children(func() {
-			ui.Text(c, S("new.title")).FontSize(15).Bold().TextColor(a.pal.Text)
+	panel := a.overlaySurface(c, ui.Column(c).Width(560).Padding(Space24, Space24).Radius(RadiusPanel).Gap(Space12)).
+		Role(ui.RoleDialog).Label(S("new.title"))
+	panel.Children(func() {
+		ui.Text(c, S("new.title")).FontSize(15).Bold().TextColor(a.pal.Text)
 
-			if len(a.newChat.sources) > 1 {
-				ui.Column(c).Gap(Space4).Children(func() {
-					a.label(c, S("new.source"), a.pal.Text3)
-					idx := 0
-					names := make([]string, len(a.newChat.sources))
-					for i, s := range a.newChat.sources {
-						names[i] = view.SourceLabel(s)
-						if s.ID == a.newChat.src {
-							idx = i
-						}
-					}
-					if a.glassSegmented(c, &idx, names...).Changed() && idx < len(a.newChat.sources) {
-						a.newChat.src = a.newChat.sources[idx].ID
-					}
-				})
-			}
-
+		if len(a.newChat.sources) > 1 {
 			ui.Column(c).Gap(Space4).Children(func() {
-				a.label(c, S("new.cwd"), a.pal.Text3)
-				a.dialogInput(c, &a.newChat.cwd).Placeholder(S("new.cwdHint")).Grow(1)
-			})
-			ui.Column(c).Gap(Space4).Children(func() {
-				a.label(c, S("new.first"), a.pal.Text3)
-				in := a.textArea(c, &a.newChat.text).Lines(2, 5).MaxHeight(120)
-				in.Placeholder(S("new.firstHint"))
-				in.OnTextKey(func(k ui.TextKey) bool {
-					if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
-						a.newChat.text = k.Text()
-						a.startNewChat()
-						return true
+				a.label(c, S("new.source"), a.pal.Text3)
+				idx := 0
+				names := make([]string, len(a.newChat.sources))
+				for i, s := range a.newChat.sources {
+					names[i] = view.SourceLabel(s)
+					if s.ID == a.newChat.src {
+						idx = i
 					}
-					return false
-				})
+				}
+				if a.glassSegmented(c, &idx, names...).Changed() && idx < len(a.newChat.sources) {
+					a.newChat.src = a.newChat.sources[idx].ID
+				}
 			})
+		}
 
-			if a.newChat.err != nil {
-				ui.Text(c, a.newChat.err.Error()).FontSize(12).TextColor(a.pal.Blocked)
-			}
-			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-				if a.newChat.busy {
-					ui.Spinner(c)
-				}
-				ui.Spacer(c)
-				if a.button(c, S("settings.cancel")).Clicked() {
-					a.closeNewChat()
-				}
-				if a.primaryButton(c, S("new.start")).Disabled(a.newChat.busy).Clicked() {
+		ui.Column(c).Gap(Space4).Children(func() {
+			a.label(c, S("new.cwd"), a.pal.Text3)
+			a.dialogInput(c, &a.newChat.cwd).Placeholder(S("new.cwdHint")).Grow(1)
+		})
+		ui.Column(c).Gap(Space4).Children(func() {
+			a.label(c, S("new.first"), a.pal.Text3)
+			in := a.textArea(c, &a.newChat.text).Lines(2, 5).MaxHeight(120)
+			in.Placeholder(S("new.firstHint"))
+			in.OnTextKey(func(k ui.TextKey) bool {
+				if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
+					a.newChat.text = k.Text()
 					a.startNewChat()
+					return true
 				}
+				return false
 			})
 		})
-	if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
+
+		if a.newChat.err != nil {
+			ui.Text(c, a.newChat.err.Error()).FontSize(12).TextColor(a.pal.Blocked)
+		}
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+			if a.newChat.busy {
+				ui.Spinner(c)
+			}
+			ui.Spacer(c)
+			if a.button(c, S("settings.cancel")).Clicked() {
+				a.closeNewChat()
+			}
+			if a.primaryButton(c, S("new.start")).Disabled(a.newChat.busy).Clicked() {
+				a.startNewChat()
+			}
+		})
+	})
+	if back.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() {
 		a.closeNewChat()
 	}
 }

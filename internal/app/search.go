@@ -275,59 +275,58 @@ func (a *App) paletteView(c *ui.Context) {
 	}
 	ui.Overlay(c, func() {
 		back := a.overlayBack(c)
-		back.Children(func() { a.palettePanel(c, back) })
-		if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
+		var panel ui.Element
+		back.Children(func() { panel = a.palettePanel(c) })
+		if back.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() {
 			a.closePaletteFocus(true)
 		}
 	})
 }
 
-func (a *App) palettePanel(c *ui.Context, back ui.Element) {
+func (a *App) palettePanel(c *ui.Context) ui.Element {
 	w, h := c.Size()
-	a.overlaySurface(c, ui.Column(c).Width(min(float32(620), w-32)).MaxHeight(min(float32(580), h-32)).Padding(0).Radius(RadiusPanel)).
-		Role(ui.RoleDialog).Label(S("palette.title")).
-		Children(func() {
-			ui.Row(c).Padding(Space12, Space16).Gap(Space12).AlignItems(ui.Center).Children(func() {
-				in := a.dialogInput(c, &a.palette.query).Placeholder(S("palette.placeholder")).
-					Grow(1).AutoFocus().Label(S("palette.title"))
-				if in.Changed() {
-					a.searchAll(a.palette.query)
-				}
-				in.OnTextKey(func(k ui.TextKey) bool {
-					switch k.Key {
-					case ui.KeyEscape:
-						a.closePalette()
-						return true
-					case ui.KeyDown:
-						if a.palette.choice < len(a.palette.hits)-1 {
-							a.palette.choice++
-							a.palette.list.ScrollTo(a.palette.choice, ui.Center)
-							a.refresh()
-						}
-						return true
-					case ui.KeyUp:
-						if a.palette.choice > 0 {
-							a.palette.choice--
-							a.palette.list.ScrollTo(a.palette.choice, ui.Center)
-							a.refresh()
-						}
-						return true
-					case ui.KeyEnter:
-						a.chooseHit(a.palette.choice)
-						return true
-					}
-					return false
-				})
-				if b := iconSquare(c, "close", S("action.dismiss"), a.tapSize(38)); b.Clicked() {
+	panel := a.overlaySurface(c, ui.Column(c).Width(min(float32(620), w-32)).MaxHeight(min(float32(580), h-32)).Padding(0).Radius(RadiusPanel)).
+		Role(ui.RoleDialog).Label(S("palette.title"))
+	panel.Children(func() {
+		ui.Row(c).Padding(Space12, Space16).Gap(Space12).AlignItems(ui.Center).Children(func() {
+			in := a.dialogInput(c, &a.palette.query).Placeholder(S("palette.placeholder")).
+				Grow(1).AutoFocus().Label(S("palette.title"))
+			if in.Changed() {
+				a.searchAll(a.palette.query)
+			}
+			in.OnTextKey(func(k ui.TextKey) bool {
+				switch k.Key {
+				case ui.KeyEscape:
 					a.closePalette()
+					return true
+				case ui.KeyDown:
+					if a.palette.choice < len(a.palette.hits)-1 {
+						a.palette.choice++
+						a.palette.list.ScrollTo(a.palette.choice, ui.Center)
+						a.refresh()
+					}
+					return true
+				case ui.KeyUp:
+					if a.palette.choice > 0 {
+						a.palette.choice--
+						a.palette.list.ScrollTo(a.palette.choice, ui.Center)
+						a.refresh()
+					}
+					return true
+				case ui.KeyEnter:
+					a.chooseHit(a.palette.choice)
+					return true
 				}
+				return false
 			})
-			a.paletteScopeView(c)
-			a.paletteResults(c)
+			if b := iconSquare(c, "close", S("action.dismiss"), a.tapSize(38)); b.Clicked() {
+				a.closePalette()
+			}
 		})
-	if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
-		a.closePalette()
-	}
+		a.paletteScopeView(c)
+		a.paletteResults(c)
+	})
+	return panel
 }
 
 // paletteResults lists the hits, or says why there are none.

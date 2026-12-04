@@ -10,6 +10,22 @@ import (
 	"github.com/vst93/roost/internal/core"
 )
 
+func TestTurnWindowCentersCurrentSelection(t *testing.T) {
+	for _, tc := range []struct {
+		current, visible, total, want int
+	}{
+		{0, 5, 12, 0},
+		{2, 5, 12, 0},
+		{5, 5, 12, 3},
+		{11, 5, 12, 7},
+		{4, 12, 12, 0},
+	} {
+		if got := turnWindowStart(tc.current, tc.visible, tc.total); got != tc.want {
+			t.Fatalf("turnWindowStart(%d,%d,%d)=%d, want %d", tc.current, tc.visible, tc.total, got, tc.want)
+		}
+	}
+}
+
 func TestTurnPickerJumpsAndTracksScrolling(t *testing.T) {
 	var marker turnMarker
 	now := time.Now()

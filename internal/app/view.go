@@ -374,7 +374,7 @@ func (a *App) conversationPane(c *ui.Context, bar ui.TitleBar) {
 	if terminal {
 		inset := a.headerTop(bar)
 		if a.hasSel {
-			inset = a.headerReserve(bar) - Space4
+			inset = a.headerReserve(bar) - Space8
 		}
 		ui.Column(c.Key("terminal-pane-body")).Absolute().Top(inset).Left(0).Right(0).Bottom(0).Children(func() {
 			a.terminalView(c)
@@ -1167,7 +1167,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 					wideChat := a.settings.Get().WideChat
 					widthBtn := bareIconSquare(c.Key("toggle-width"), "expand", S("header.toggleWidth"), a.actionSize()).AccessSelected(wideChat)
 					if wideChat {
-						widthBtn.Background(a.pal.Selected)
+						widthBtn.Background(a.pal.Selected).Radius(RadiusPill)
 					}
 					if widthBtn.Clicked() {
 						a.setSettings(func(st *store.Settings) { st.WideChat = !wideChat })

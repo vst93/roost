@@ -146,16 +146,15 @@ func (a *App) turnRail(c *ui.Context, turns []conversationTurn, inset, bottom fl
 	// Keep the overview useful on tall and short windows. At most five direct
 	// stops flank the current turn. The index opens the full set.
 	current := a.currentTurn(turns)
-	count := min(len(turns), max(0, min(5, int((height-inset-bottom-ToolbarHeight-Space32)/turnTickHeight))))
+	count := min(len(turns), max(1, min(5, int((height-inset-bottom-ToolbarHeight-Space32)/turnTickHeight))))
 	ui.Column(c).Absolute().Right(Space12).Top(inset).Bottom(max(Space16, bottom)).Justify(ui.Center).
 		PassThrough().ZIndex(2).Children(func() {
 		rail := ui.Column(c.Key(a.selected)).Padding(Space4, 0).AlignItems(ui.Center)
-		marker := ui.Local(rail, "turn-marker", func() turnMarker { return turnMarker{first: max(0, current-count/2)} })
-		// Keep nearby hit targets in their slots until the active turn leaves the window of ticks.
-		marker.first = max(0, min(marker.first, current, len(turns)-count))
-		if current >= marker.first+count {
-			marker.first = min(len(turns)-count, current-count+1)
-		}
+		marker := ui.Local(rail, "turn-marker", func() turnMarker { return turnMarker{} })
+		// Recenter the visible window whenever the active turn changes. The
+		// clamp keeps the first and last turns reachable while putting roughly
+		// two neighbouring stops above and below the active one.
+		marker.first = turnWindowStart(current, count, len(turns))
 		start := marker.first
 		rail.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			if count == 0 {
@@ -206,6 +205,13 @@ func (m *turnMarker) position(now time.Time, target float32, still bool) float32
 		m.from, m.target, m.started = y, target, now
 	}
 	return y
+}
+
+func turnWindowStart(current, visible, total int) int {
+	if total <= visible {
+		return 0
+	}
+	return max(0, min(total-visible, current-visible/2))
 }
 
 func turnPrompt(prompt string) string {

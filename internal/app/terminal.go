@@ -270,7 +270,7 @@ func (a *App) originalTerminalView(c *ui.Context) {
 		}
 		c.After(t.nextRead.Sub(now))
 	}
-	ui.Column(c).Fill().Padding(0, Space8, paneInset, Space8).Gap(Space8).Children(func() {
+	ui.Column(c).Fill().Padding(0, Space4, paneInset, Space4).Gap(Space4).Children(func() {
 		a.terminalStatus(c, t, online && current)
 		sheet := ui.Column(c.Key("terminal-glass")).Grow(1).FillWidth().MinHeight(0).
 			Radius(RadiusPanel).Clip()
@@ -348,7 +348,7 @@ func (a *App) terminalHeaderActions(c *ui.Context) {
 		if keyboard && !compactTools {
 			b := bareIconSquare(c.Key("focus-grid"), "keyboard", S("terminal.focus"), a.actionSize()).AccessSelected(t.nativeFocused).Disabled(!ready)
 			if t.nativeFocused && ready {
-				b.Background(a.pal.Selected)
+				b.Background(a.pal.Selected).Radius(RadiusPill)
 			}
 			if b.Clicked() {
 				t.focusGrid = true

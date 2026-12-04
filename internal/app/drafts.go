@@ -172,8 +172,9 @@ func (a *App) draftsView(c *ui.Context) {
 	w, h := c.Size()
 	ui.Overlay(c, func() {
 		back := a.overlayBack(c)
+		var panel ui.Element
 		back.Children(func() {
-			a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(Space16).Gap(Space12).
+			panel = a.overlaySurface(c, ui.Column(c).Width(min(float32(640), w-32)).Height(min(float32(660), h-32)).Padding(Space16).Gap(Space12).
 				Radius(RadiusPanel)).Role(ui.RoleDialog).Label(S("drafts.title")).Children(func() {
 				all := a.localDrafts("")
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
@@ -253,7 +254,7 @@ func (a *App) draftsView(c *ui.Context) {
 				})
 			})
 		})
-		if back.OverlayShortcut(0, ui.KeyEscape) || back.PressedOutside() {
+		if back.OverlayShortcut(0, ui.KeyEscape) || panel.PressedOutside() {
 			if d.detail != nil {
 				d.detail = nil
 			} else {
