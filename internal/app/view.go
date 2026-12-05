@@ -1763,6 +1763,25 @@ func (a *App) eventTokens(c *ui.Context, e core.Event) {
 func (a *App) foldedRow(c *ui.Context, e core.Event, w float32) {
 	open := a.folded[e.ID]
 	label, text := view.EventHeading(e), e.Text
+	if e.ChildID != "" && e.Tool == "" {
+		label = e.Title
+		if label == "" {
+			label = S("event.subagent")
+		}
+		child := core.SessionKey{Source: a.selected.Source, ID: e.ChildID}
+		if session, ok := a.client.Session(child); ok && session.ParentID == a.selected.ID {
+			if a.button(c, label).Label(S("event.subagent") + " · " + label).Clicked() {
+				a.open(child)
+			}
+			return
+		}
+	}
+	if e.Output != "" {
+		if text != "" {
+			text += "\n\n" + S("event.output") + "\n"
+		}
+		text += e.Output
+	}
 	if e.Kind == core.EventTool {
 		if summary, output, ok := terminalResult(text); ok {
 			label = summary
@@ -1810,6 +1829,20 @@ func (a *App) foldedRow(c *ui.Context, e core.Event, w float32) {
 				Enter:    &ui.Motion{},
 			}).
 			Children(func() {
+				for _, q := range e.Questions {
+					ui.Text(c, q.Question).FontSize(13).TextColor(a.pal.Text).Wrap()
+					if len(q.Options) > 0 {
+						ui.Text(c, strings.Join(q.Options, " · ")).FontSize(12).TextColor(a.pal.Text2).Wrap()
+					}
+				}
+				if e.ChildID != "" {
+					child := core.SessionKey{Source: a.selected.Source, ID: e.ChildID}
+					if session, ok := a.client.Session(child); ok && session.ParentID == a.selected.ID &&
+						a.button(c, S("event.subagent")+" · "+session.Title).Clicked() {
+						a.open(child)
+					}
+				}
+
 				ui.Column(c).Radius(RadiusControl).Background(a.pal.Code).Children(func() {
 					ui.Row(c).Padding(Space4, Space12).Gap(Space8).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, fmt.Sprintf(S("event.lines"), strings.Count(text, "\n")+1)).FontSize(11).TextColor(a.pal.Text3)
@@ -1820,7 +1853,7 @@ func (a *App) foldedRow(c *ui.Context, e core.Event, w float32) {
 							}
 						}
 						if b := iconSquare(c, "copy", S("action.copy"), a.tapSize(24)); b.Clicked() {
-							a.copyText(e.Text)
+							a.copyText(text)
 						}
 					})
 					ui.Scroll(c).MaxHeight(320).Padding(Space8, Space12, Space12, Space12).Children(func() {

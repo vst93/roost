@@ -197,7 +197,7 @@ func (c *Client) pump(ctx context.Context, conn *Conn) error {
 	delete(c.status, conn.Source.ID)
 	for i := range sessions {
 		sessions[i].Source = conn.Source.ID
-		sessions[i].Writable = !sessions[i].TerminalOnly && conn.Caps.Has(core.CapSend)
+		sessions[i].Writable = !sessions[i].TerminalOnly && !sessions[i].ReadOnly && conn.Caps.Has(core.CapSend)
 	}
 	c.mergeLocked(conn.Source.ID, sessions)
 	// Requests that were already waiting when the window opened must show,
@@ -264,6 +264,16 @@ func (c *Client) fail(id core.SourceID, err error) {
 		conn.State = StateError
 		conn.Err = err
 	}
+	var retired []core.Notice
+	if conn := c.conns[id]; conn != nil && conn.Source.Kind == core.KindACP {
+		for key, ask := range c.asks {
+			if key.Source == id {
+				delete(c.asks, key)
+				retired = append(retired, core.Notice{Source: id, Session: ask.Session, AskDone: ask.ID})
+			}
+		}
+	}
+
 	for k := range c.liveStatus {
 		if k.Source == id {
 			delete(c.liveStatus, k)
@@ -271,6 +281,9 @@ func (c *Client) fail(id core.SourceID, err error) {
 	}
 	c.status[id] = err.Error()
 	c.mu.Unlock()
+	for _, notice := range retired {
+		c.notify(notice)
+	}
 	c.notify(core.Notice{Source: id, Err: err.Error()})
 }
 
@@ -323,6 +336,26 @@ func (c *Client) applyNoticeIf(n core.Notice, pushed bool, answered *core.Ask) b
 	}
 	conn := c.conns[n.Source]
 	cacheStatus := pushed && conn != nil && conn.Caps.Has(core.CapWatch)
+	if n.SessionInfo != nil && conn != nil {
+		info := *n.SessionInfo
+		info.Source = n.Source
+		info.Writable = !info.TerminalOnly && !info.ReadOnly && conn.Caps.Has(core.CapSend)
+		info.Pending = c.pendingForLocked(info.Source, info.ID)
+		if info.Pending > 0 {
+			info.Status = core.StatusBlocked
+		}
+		found := false
+		for i, session := range c.sessions {
+			if session.Key() == info.Key() {
+				c.sessions[i] = info
+				found = true
+				break
+			}
+		}
+		if !found {
+			c.sessions = append(c.sessions, info)
+		}
+	}
 	if !pushed {
 		delete(c.liveStatus, core.SessionKey{Source: n.Source, ID: n.Session})
 	}
@@ -674,7 +707,7 @@ func (c *Client) Refresh(ctx context.Context, id core.SourceID) error {
 	delete(c.status, id)
 	for i := range sessions {
 		sessions[i].Source = id
-		sessions[i].Writable = !sessions[i].TerminalOnly && conn.Caps.Has(core.CapSend)
+		sessions[i].Writable = !sessions[i].TerminalOnly && !sessions[i].ReadOnly && conn.Caps.Has(core.CapSend)
 		if pending := c.pendingForLocked(id, sessions[i].ID); pending > 0 {
 			sessions[i].Pending = pending
 			sessions[i].Status = core.StatusBlocked

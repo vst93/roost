@@ -155,7 +155,11 @@ func (a *App) askCard(c *ui.Context, ask core.Ask) {
 					}
 				})
 			case core.AskClarify:
-				a.clarifyFields(c, ask, disabled, form.stale)
+				if ask.Review {
+					a.structuredAnswerFields(c, ask, disabled)
+				} else {
+					a.clarifyFields(c, ask, disabled, form.stale)
+				}
 			case core.AskSecret:
 				value := a.askField(askFieldKey(ask.Key(), "secret"))
 				in := a.textInput(c.Key("answer-secret"), value).Label(view.AskTitle(ask)).Password().ReadOnly(form.stale).Disabled(disabled && !form.stale).Grow(1)
@@ -170,6 +174,21 @@ func (a *App) askCard(c *ui.Context, ask core.Ask) {
 					a.answerAsk(ask, "", nil, *value)
 				}
 			}
+			if ask.CanDismiss {
+				ui.Row(c).Gap(Space8).Wrap().Children(func() {
+					if ask.Review && a.button(c, S("ask.decline")).Disabled(disabled).Clicked() {
+						a.answerAsk(ask, "decline", nil, "")
+					}
+					choice := ""
+					if ask.Review {
+						choice = "cancel"
+					}
+					if a.button(c, S("settings.cancel")).Disabled(disabled).Clicked() {
+						a.answerAsk(ask, choice, nil, "")
+					}
+				})
+			}
+
 			if busy {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					if !c.Preferences().ReduceMotion {

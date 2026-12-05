@@ -27,6 +27,7 @@ func copyRequest(a core.Ask) core.Ask {
 	a.Questions = slices.Clone(a.Questions)
 	for i := range a.Questions {
 		a.Questions[i].Options = slices.Clone(a.Questions[i].Options)
+		a.Questions[i].OptionLabels = slices.Clone(a.Questions[i].OptionLabels)
 	}
 	return a
 }

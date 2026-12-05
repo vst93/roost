@@ -92,13 +92,15 @@ const (
 	KindCodex SourceKind = "codex"
 	// KindClaude is a read-only view of Claude Code transcripts.
 	KindClaude SourceKind = "claude"
+	KindPi     SourceKind = "pi"
+	KindACP    SourceKind = "acp"
 )
 
 // ReadOnly reports whether a kind can only be read. A read-only source never
 // shows a composer, a Stop button or a New session entry: the UI is shaped by
 // what the connection can actually do, not by what roost wishes it could.
 func (k SourceKind) ReadOnly() bool {
-	return k == KindCodex || k == KindClaude
+	return k == KindCodex || k == KindClaude || k == KindPi
 }
 
 // Cap is a set of things a connection can do. The zero value can do nothing.
@@ -211,7 +213,12 @@ type Session struct {
 	// Unread is true when something arrived that the person has not seen.
 	Unread bool `json:"unread,omitempty"`
 	// Writable is true when this session can take a reply on its source.
-	Writable bool `json:"writable,omitempty"`
+	Writable bool   `json:"writable,omitempty"`
+	ReadOnly bool   `json:"readOnly,omitempty"`
+	ParentID string `json:"parentId,omitempty"`
+	// UnsentPrompt returns the first message if the runtime created the session
+	// but the prompt could not be written to the connection.
+	UnsentPrompt string `json:"-"`
 }
 
 // SessionRef is a runtime-owned session reference. The runtime decides which
@@ -271,7 +278,12 @@ type Event struct {
 	// Title is the one-line summary of a tool call ("Read main.go").
 	Title string `json:"title,omitempty"`
 	// Tool is the tool's name, for the monospace label.
-	Tool string `json:"tool,omitempty"`
+	Tool       string `json:"tool,omitempty"`
+	ToolCallID string `json:"-"`
+	Output     string `json:"output,omitempty"`
+	ToolStatus string `json:"toolStatus,omitempty"`
+	ChildID    string `json:"childId,omitempty"`
+	Questions  []AskQ `json:"questions,omitempty"`
 	// Truncated is true when Text was cut by the runtime and Expand can fetch
 	// the rest.
 	Truncated bool `json:"truncated,omitempty"`
@@ -310,9 +322,11 @@ type Ask struct {
 	Body    string   `json:"body,omitempty"`
 	// Question is a clarify's question, when the runtime models the whole
 	// request as one prompt rather than a list of questions.
-	Question  string   `json:"question,omitempty"`
-	Options   []AskOpt `json:"options,omitempty"`
-	Questions []AskQ   `json:"questions,omitempty"`
+	Question   string   `json:"question,omitempty"`
+	Options    []AskOpt `json:"options,omitempty"`
+	Questions  []AskQ   `json:"questions,omitempty"`
+	Review     bool     `json:"review,omitempty"`
+	CanDismiss bool     `json:"canDismiss,omitempty"`
 	// Secret marks an answer that must not be echoed back into the log.
 	Secret bool      `json:"secret,omitempty"`
 	At     time.Time `json:"at"`
@@ -335,7 +349,19 @@ type AskQ struct {
 	// Options makes it a choice rather than a free-form answer.
 	Options []string `json:"options,omitempty"`
 	// Multi is true when several options may be chosen at once.
-	Multi bool `json:"multi,omitempty"`
+	Multi        bool     `json:"multi,omitempty"`
+	OptionLabels []string `json:"optionLabels,omitempty"`
+	Hint         string   `json:"hint,omitempty"`
+	ValueType    string   `json:"valueType,omitempty"`
+	Optional     bool     `json:"optional,omitempty"`
+	Default      string   `json:"default,omitempty"`
+	MinItems     *int     `json:"minItems,omitempty"`
+	MaxItems     *int     `json:"maxItems,omitempty"`
+	MinLength    *int     `json:"minLength,omitempty"`
+	MaxLength    *int     `json:"maxLength,omitempty"`
+	Minimum      *float64 `json:"minimum,omitempty"`
+	Maximum      *float64 `json:"maximum,omitempty"`
+	Format       string   `json:"format,omitempty"`
 }
 
 // Key identifies an ask across sources.
@@ -355,7 +381,9 @@ type Notice struct {
 	// Status is the new status, empty when unchanged.
 	Status Status `json:"status,omitempty"`
 	// Event is a new transcript event, when the notice carries one.
-	Event *Event `json:"event,omitempty"`
+	Event             *Event   `json:"event,omitempty"`
+	SessionInfo       *Session `json:"sessionInfo,omitempty"`
+	TranscriptChanged bool     `json:"transcriptChanged,omitempty"`
 	// Ask is a new pending request, when the notice carries one.
 	Ask *Ask `json:"ask,omitempty"`
 	// AskDone is the id of a request that was answered or withdrawn.

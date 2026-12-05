@@ -547,7 +547,7 @@ func (a *Adapter) Transcript(ctx context.Context, paneID string, limit int) ([]c
 	a.mu.Unlock()
 	if path != "" {
 		if _, err := os.Stat(path); err == nil {
-			if evs, err := history.AgentSession(path, source); err == nil && len(evs) > 0 {
+			if evs, err := history.AgentSessionContext(ctx, path, source); err == nil && len(evs) > 0 {
 				return evs, nil
 			}
 		}

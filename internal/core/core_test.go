@@ -39,10 +39,10 @@ func TestCapHasNeedsEveryBit(t *testing.T) {
 }
 
 func TestReadOnlyKinds(t *testing.T) {
-	if !KindCodex.ReadOnly() || !KindClaude.ReadOnly() {
+	if !KindCodex.ReadOnly() || !KindClaude.ReadOnly() || !KindPi.ReadOnly() {
 		t.Error("a history source must be read-only")
 	}
-	for _, k := range []SourceKind{KindHermes, KindHerdrTUI, KindHerdrCore} {
+	for _, k := range []SourceKind{KindHermes, KindHerdrTUI, KindHerdrCore, KindACP} {
 		if k.ReadOnly() {
 			t.Errorf("%s must not be read-only", k)
 		}

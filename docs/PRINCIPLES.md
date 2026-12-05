@@ -33,7 +33,7 @@
 
 5. **不读数据库，只读历史**
    不读任何 agent 的私有数据库或内部表，包括 `~/.hermes/state.db`；没有只读数据库回退。
-   Codex / Claude 直连只读 transcript，jsonl 不改内容或 mtime、不建索引；pi 目前仅经 herdr 接入。
+   Codex / Claude / pi 直连只读 transcript，jsonl 不改内容或 mtime、不建索引。ACP 只连接用户显式配置的本地 ACP 适配器套接字，不启动 Agent，实时请求只在当前连接内处理。
    Hermes 的读取与交互走用户已运行服务的官方 REST + JSON-RPC WS；其他 agent 的回复走用户显式选择的已有 herdr pane。
    服务不可用或能力不足时，明确给出状态与连接引导，不静默改读数据库、不自动切换发送通道。
 

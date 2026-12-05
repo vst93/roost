@@ -41,6 +41,7 @@ type paneKeyboard struct {
 	ctx          context.Context
 	stop         context.CancelFunc
 	ready        atomic.Bool
+	rawReady     atomic.Bool
 	paused       atomic.Bool
 	send         func(context.Context, string, ...string) error
 	sendBytes    func(context.Context, []byte) error
@@ -109,40 +110,41 @@ func (p *paneKeyboard) Write(data []byte) (int, error) {
 	if !p.ready.Load() || p.paused.Load() || p.ctx.Err() != nil {
 		return len(data), nil
 	}
+	if p.sendBytes != nil && p.rawReady.Load() {
+		ctx, cancel := context.WithTimeout(p.ctx, 3*time.Second)
+		defer cancel()
+		if err := p.sendBytes(ctx, data); err != nil && p.ctx.Err() == nil {
+			p.paused.Store(true)
+			p.failed(err)
+		}
+		return len(data), nil
+	}
+
 	var text string
 	var keys []string
-	if p.sendBytes == nil {
-		text = string(data)
-		key := paneKeyName[text]
-		if key == "" && len(data) == 1 && data[0] >= 1 && data[0] <= 26 {
-			key = "ctrl+" + string(rune('a'+data[0]-1))
-		}
-		if key != "" {
-			keys, text = []string{key}, ""
-		} else if !utf8.Valid(data) || strings.ContainsFunc(text, unicode.IsControl) {
-			return len(data), nil
-		}
+	text = string(data)
+	key := paneKeyName[text]
+	if key == "" && len(data) == 1 && data[0] >= 1 && data[0] <= 26 {
+		key = "ctrl+" + string(rune('a'+data[0]-1))
+	}
+	if key != "" {
+		keys, text = []string{key}, ""
+	} else if !utf8.Valid(data) || strings.ContainsFunc(text, unicode.IsControl) {
+		return len(data), nil
 	}
 	if p.beginInput != nil {
 		p.beginInput()
 	}
 	ctx, stop := context.WithTimeout(p.ctx, 3*time.Second)
 	defer stop()
-	var err error
-	if p.sendBytes != nil {
-		// The native terminal already encoded this as the runtime expects it.
-		// Forward control characters and mouse reports byte for byte.
-		err = p.sendBytes(ctx, data)
-	} else {
-		err = p.send(ctx, text, keys...)
-	}
+	err := p.send(ctx, text, keys...)
 	if err != nil && p.ctx.Err() == nil {
 		p.paused.Store(true)
 		if p.inputDone != nil {
 			p.inputDone()
 		}
 		p.failed(err)
-	} else if err == nil && p.sendBytes == nil && p.inputDone != nil {
+	} else if err == nil && p.inputDone != nil {
 		// The semantic fallback has no frame callback to mark the echo boundary.
 		p.inputDone()
 	}
@@ -207,11 +209,12 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 	ctx, stop := context.WithCancel(a.ctx)
 	cl, pane := a.client, t.pane
 	var resize func(context.Context, int, int, int, int) error
-	liveControl := false
+	liveControl, rawInput := false, false
 	if source, ok := cl.Conn(t.key.Source); ok {
 		_, canResize := source.Adapter.(adapter.TerminalResizer)
 		_, canOutput := source.Adapter.(adapter.TerminalOutputSink)
 		liveControl = canResize && canOutput
+		_, rawInput = source.Adapter.(adapter.TerminalByteSender)
 		if canResize {
 			resize = func(ctx context.Context, cols, rows, cellWidth, cellHeight int) error {
 				return cl.ResizeTerminal(ctx, pane, cols, rows, cellWidth, cellHeight)
@@ -254,7 +257,10 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 			if err != nil {
 				return true
 			}
-			if strings.ContainsFunc(string(text), unicode.IsControl) {
+			if strings.ContainsFunc(string(text), unicode.IsControl) &&
+				(!conn.rawReady.Load() || conn.sendBytes == nil || strings.ContainsFunc(string(text), func(r rune) bool {
+					return unicode.IsControl(r) && r != '\r' && r != '\n' && r != '\t'
+				})) {
 				t.pasteErr = errors.New(S("terminal.pasteLine"))
 				a.refresh()
 				return true
@@ -267,8 +273,10 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		stop()
 		return nil, err
 	}
-	if !liveControl {
-		conn.sendBytes = nil
+	if liveControl && rawInput {
+		conn.sendBytes = func(ctx context.Context, data []byte) error {
+			return cl.SendTerminalBytes(ctx, pane, data)
+		}
 	}
 	screen := &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect}
 	conn.resizeResult = func(err error) {
@@ -277,6 +285,10 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 				return
 			}
 			t.resizeErr = err
+			if err == nil && conn.rawReady.Load() {
+				t.keyErr = nil
+				conn.paused.Store(false)
+			}
 			var unsupported *adapter.Unsupported
 			if liveControl && err != nil && !errors.As(err, &unsupported) {
 				screen.resizeRetryAt = time.Now().Add(time.Second)
@@ -303,8 +315,9 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 
 	if liveControl {
 		cl.SetTerminalOutput(pane, func(frame []byte) {
-			screen.live.Store(true)
 			vt.Feed(frame)
+			screen.live.Store(true)
+			conn.rawReady.Store(true)
 			if screen.typing.Load() {
 				a.update(func() {
 					if a.term == t && t.native == screen {
@@ -313,6 +326,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 				})
 			}
 		}, func(err error) {
+			conn.rawReady.Store(false)
 			a.update(func() {
 				if ctx.Err() != nil || a.term != t || a.client != cl || t.native != screen {
 					return

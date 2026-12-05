@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/adapter/acp"
 	"github.com/vst93/roost/internal/adapter/herdrcore"
 	"github.com/vst93/roost/internal/adapter/herdrtui"
 	"github.com/vst93/roost/internal/adapter/hermes"
@@ -405,6 +406,10 @@ func (a *App) build(src core.Source) (adapter.Adapter, error) {
 			}
 		}
 		return herdrcore.New(cfg), nil
+	case core.KindACP:
+		return acp.New(acp.Config{Socket: src.Addr, SourceID: src.ID}), nil
+	case core.KindPi:
+		return history.New(history.Config{Kind: history.Pi, Root: src.Addr, SourceID: src.ID}), nil
 	case core.KindCodex:
 		return history.New(history.Config{Kind: history.Codex, Root: src.Addr, SourceID: src.ID}), nil
 	case core.KindClaude:
@@ -722,6 +727,10 @@ func (a *App) applyNotice(n core.Notice) {
 			a.finishStream()
 			a.refreshTranscript()
 		}
+		if n.Session == a.selected.ID && n.TranscriptChanged {
+			// A newer ACP snapshot must win even if a read just started.
+			a.load(a.selected)
+		}
 	}
 	if n.Ask != nil {
 		a.notify(*n.Ask)
@@ -925,6 +934,9 @@ func (a *App) session() (core.Session, bool) {
 // capsOf is what the open session's connection can do.
 func (a *App) capsOf(k core.SessionKey) core.Cap {
 	if conn, ok := a.client.Conn(k.Source); ok {
+		if s, ok := a.client.Session(k); ok && s.ReadOnly {
+			return conn.Caps &^ (core.CapSend | core.CapInterrupt)
+		}
 		return conn.Caps
 	}
 	return 0

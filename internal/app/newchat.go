@@ -108,6 +108,11 @@ func (a *App) startNewChat() {
 			}
 			a.closeNewChat()
 			a.open(core.SessionKey{Source: s.Source, ID: s.ID})
+			if s.UnsentPrompt != "" {
+				a.composer = s.UnsentPrompt
+				a.saveDraft()
+				a.toastErr(S("new.firstUnsent"))
+			}
 		})
 		if err == nil {
 			_ = cl.Refresh(ctx, s.Source)

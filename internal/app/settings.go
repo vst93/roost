@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/adapter/acp"
 	"github.com/vst93/roost/internal/adapter/herdrcore"
 	"github.com/vst93/roost/internal/adapter/herdrtui"
 	"github.com/vst93/roost/internal/adapter/hermes"
@@ -211,6 +214,10 @@ func kindIndex(k core.SourceKind) int {
 		return 3
 	case core.KindClaude:
 		return 4
+	case core.KindPi:
+		return 5
+	case core.KindACP:
+		return 6
 	}
 	return 0
 }
@@ -225,6 +232,10 @@ func kindOf(i int) core.SourceKind {
 		return core.KindCodex
 	case 4:
 		return core.KindClaude
+	case 5:
+		return core.KindPi
+	case 6:
+		return core.KindACP
 	}
 	return core.KindHermes
 }
@@ -396,32 +407,25 @@ func (a *App) sourceFields(c *ui.Context) {
 	if !managed && a.settingsSection != settingsRemote {
 		ui.Column(c).Gap(Space8).Children(func() {
 			ui.Text(c, S("settings.kind")).FontSize(12).TextColor(a.pal.Text2)
-			// Short labels: five long names do not fit a 400-point column, and the
-			// distinction between the two herdr transports is the transport itself,
-			// not the parenthesis around it.
-			kinds := []string{"Hermes", "herdr", "herdr-core", "Codex", "Claude"}
-			changed := false
-			if compact {
-				value := kinds[a.form.kind]
-				changed = ui.Select(c.Key("source-kind"), &value, kinds).Label(S("settings.kind")).MinHeight(44).FillWidth().Changed()
-				if changed {
-					for i, label := range kinds {
-						if value == label {
-							a.form.kind = i
-							break
-						}
-					}
-				}
-			} else {
-				changed = a.glassSegmented(c, &a.form.kind, kinds...).MinHeight(a.segmentedHeight()).Changed()
+			kinds := []string{"Hermes", "herdr", "herdr-core", "Codex", "Claude", "pi", "ACP"}
+			value := kinds[a.form.kind]
+			changed := ui.Select(c.Key("source-kind"), &value, kinds).Label(S("settings.kind")).
+				MinHeight(max(a.actionSize(), settingsControlHeight(c))).FillWidth().Changed()
+			if changed {
+				a.form.kind = slices.Index(kinds, value)
 			}
+
 			if changed {
 				src.Kind = kindOf(a.form.kind)
 			}
 		})
 	}
 
-	if src.Kind == core.KindHermes {
+	if src.Kind == core.KindACP {
+		field(S("settings.acpSocket"), &a.form.addr, "/path/to/agent.sock", S("settings.acpSocketHint"))
+	} else if src.Kind.ReadOnly() {
+		field(S("settings.historyFolder"), &a.form.addr, "", S("settings.historyFolderHint"))
+	} else if src.Kind == core.KindHermes {
 		if !managed {
 			if a.settingsSection == settingsRemote {
 				ui.Column(c).Gap(Space8).FillWidth().MaxWidth(fieldWidth).Children(func() {
@@ -681,6 +685,10 @@ func (a *App) buildWith(src core.Source, token, user, pass string) (adapter.Adap
 			}
 		}
 		return herdrcore.New(cfg), nil
+	case core.KindACP:
+		return acp.New(acp.Config{Socket: src.Addr, SourceID: src.ID}), nil
+	case core.KindPi:
+		return history.New(history.Config{Kind: history.Pi, Root: src.Addr, SourceID: src.ID}), nil
 	case core.KindCodex:
 		return history.New(history.Config{Kind: history.Codex, Root: src.Addr, SourceID: src.ID}), nil
 	case core.KindClaude:
@@ -702,6 +710,12 @@ func (a *App) saveSource() {
 		SSHUser:       strings.TrimSpace(a.form.sshUser),
 		SSHRemoteAddr: strings.TrimSpace(a.form.sshRemoteAddr),
 	}
+	if src.Kind == core.KindACP && !filepath.IsAbs(src.Addr) {
+		a.form.err = fmt.Errorf("%s", S("settings.acpSocketHint"))
+		a.refresh()
+		return
+	}
+
 	if p, err := strconv.Atoi(strings.TrimSpace(a.form.sshPort)); err == nil && p > 0 {
 		src.SSHPort = p
 	}

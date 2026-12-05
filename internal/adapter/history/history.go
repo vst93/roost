@@ -32,6 +32,7 @@ const (
 	// Claude reads ~/.claude/projects/<slug>/*.jsonl, with
 	// ~/.claude/history.jsonl as the index when it exists.
 	Claude
+	Pi
 )
 
 // Config is one read-only connection.
@@ -69,6 +70,9 @@ func (a *Adapter) root() string {
 	if a.cfg.Kind == Codex {
 		return filepath.Join(home, ".codex", "sessions")
 	}
+	if a.cfg.Kind == Pi {
+		return filepath.Join(home, ".pi", "agent", "sessions")
+	}
 	return filepath.Join(home, ".claude", "projects")
 }
 
@@ -98,7 +102,10 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		if err != nil {
 			return nil // a directory we cannot read is skipped, not fatal
 		}
-		if d.IsDir() || !strings.HasSuffix(path, ".jsonl") {
+		if d.IsDir() && d.Name() == "subagents" && path != root && a.cfg.Kind == Claude {
+			return filepath.SkipDir
+		}
+		if !d.Type().IsRegular() || !strings.HasSuffix(path, ".jsonl") {
 			return nil
 		}
 		if ctx.Err() != nil {
@@ -133,6 +140,9 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			s.Agent = "claude"
 			s.Title = strings.TrimSuffix(filepath.Base(filepath.Dir(f.path)), "-") + " / " + s.Title
 		}
+		if a.cfg.Kind == Pi {
+			s.Agent = "pi"
+		}
 		out = append(out, s)
 	}
 	return out, nil
@@ -141,6 +151,14 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 // Transcript implements adapter.Adapter: the file's events, mapped from
 // whichever shape the agent writes.
 func (a *Adapter) Transcript(ctx context.Context, id string, limit int) ([]core.Event, error) {
+	if a.cfg.Kind == Pi {
+		events, err := piTranscriptContext(ctx, id)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, &adapter.NoSession{ID: id, Err: err}
+		}
+		return events, err
+	}
+
 	f, err := os.Open(id)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -169,7 +187,7 @@ func (a *Adapter) Transcript(ctx context.Context, id string, limit int) ([]core.
 	if err := sc.Err(); err != nil {
 		return out, fmt.Errorf("read %s: %w", filepath.Base(id), err)
 	}
-	return out, nil
+	return joinToolResults(out), nil
 }
 
 // mapLine turns one JSONL row into events. Unknown rows are dropped rather
@@ -206,21 +224,26 @@ func mapCodex(row map[string]any, n int) []core.Event {
 			r := core.RoleAssistant
 			if role == "user" {
 				r = core.RoleUser
+			} else if role != "assistant" {
+				return nil
 			}
 			return []core.Event{{ID: id, Kind: core.EventMessage, Role: r, Text: text, At: at}}
-		case "function_call":
+		case "function_call", "custom_tool_call":
 			name, _ := item["name"].(string)
-			args, _ := item["arguments"].(string)
-			return []core.Event{{
-				ID: id, Kind: core.EventTool, Role: core.RoleTool, Tool: name,
-				Title: firstLine(args, 90), Text: args, At: at,
-			}}
-		case "function_call_output":
-			out := fmt.Sprint(item["output"])
-			return []core.Event{{
-				ID: id, Kind: core.EventTool, Role: core.RoleTool, Tool: "result",
-				Title: firstLine(out, 90), Text: out, At: at, Truncated: len(out) > 4000,
-			}}
+			args := jsonText(item["arguments"])
+			if args == "" {
+				args = jsonText(item["input"])
+			}
+			call := historyTool(name, args)
+			call.ID, call.At, call.ToolCallID = id, at, jsonText(item["call_id"])
+			return []core.Event{call}
+		case "function_call_output", "custom_tool_call_output":
+			out := contentText(item["output"])
+			if out == "" {
+				out = jsonText(item["output"])
+			}
+			return []core.Event{historyResult(id, jsonText(item["call_id"]), out, at, false)}
+
 		case "reasoning":
 			text := contentText(item["summary"])
 			if strings.TrimSpace(text) == "" {
@@ -286,18 +309,13 @@ func mapClaude(row map[string]any, n int) []core.Event {
 			})
 		case "tool_use":
 			name, _ := block["name"].(string)
-			args, _ := json.Marshal(block["input"])
-			out = append(out, core.Event{
-				ID: fmt.Sprintf("%s-%d", id, i), Kind: core.EventTool, Role: core.RoleTool,
-				Tool: name, Title: firstLine(string(args), 90), Text: string(args), At: at,
-			})
+			event := historyTool(name, jsonText(block["input"]))
+			event.ID, event.At, event.ToolCallID = fmt.Sprintf("%s-%d", id, i), at, jsonText(block["id"])
+			out = append(out, event)
 		case "tool_result":
 			text := contentText(block["content"])
-			out = append(out, core.Event{
-				ID: fmt.Sprintf("%s-%d", id, i), Kind: core.EventTool, Role: core.RoleTool,
-				Tool: "result", Title: firstLine(text, 90), Text: text, At: at,
-				Truncated: len(text) > 4000,
-			})
+			failed, _ := block["is_error"].(bool)
+			out = append(out, historyResult(fmt.Sprintf("%s-%d", id, i), jsonText(block["tool_use_id"]), text, at, failed))
 		case "thinking":
 			text, _ := block["thinking"].(string)
 			if strings.TrimSpace(text) != "" {
@@ -373,6 +391,10 @@ func firstLine(s string, max int) string {
 // at it: herdr reports the path of a pi session, and roost reads it the same
 // way it reads a Codex rollout.
 func piTranscript(path string) ([]core.Event, error) {
+	return piTranscriptContext(context.Background(), path)
+}
+
+func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -384,6 +406,9 @@ func piTranscript(path string) ([]core.Event, error) {
 	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
 	n := 0
 	for sc.Scan() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		n++
 		line := sc.Bytes()
 		if len(strings.TrimSpace(string(line))) == 0 {
@@ -402,17 +427,29 @@ func piTranscript(path string) ([]core.Event, error) {
 	if err := sc.Err(); err != nil {
 		return out, err
 	}
-	return out, nil
+	return joinToolResults(out), nil
 }
 
 func piBlocks(msg map[string]any, id string, at time.Time) []core.Event {
 	role, _ := msg["role"].(string)
+	if role == "toolResult" {
+		failed, _ := msg["isError"].(bool)
+		event := historyResult(id, jsonText(msg["toolCallId"]), contentText(msg["content"]), at, failed)
+		if name := jsonText(msg["toolName"]); name != "" {
+			event.Tool = name
+		}
+		if event.Text == "" {
+			event.Text = jsonText(msg["details"])
+		}
+		return []core.Event{event}
+	}
 	r := core.RoleAssistant
 	switch role {
 	case "user":
 		r = core.RoleUser
-	case "system", "toolResult":
-		r = core.RoleSystem
+	case "assistant":
+	default:
+		return nil
 	}
 	var out []core.Event
 
@@ -435,10 +472,9 @@ func piBlocks(msg map[string]any, id string, at time.Time) []core.Event {
 		name, _ := block["name"].(string)
 		if block["type"] == "toolCall" && name != "" {
 			args := jsonText(block["arguments"])
-			out = append(out, core.Event{
-				ID: eid, Kind: core.EventTool, Role: core.RoleTool, Tool: name,
-				Title: firstLine(args, 90), Text: args, At: at,
-			})
+			event := historyTool(name, args)
+			event.ID, event.At, event.ToolCallID = eid, at, jsonText(block["id"])
+			out = append(out, event)
 			continue
 		}
 		if t, _ := block["type"].(string); t == "thinking" {
@@ -475,15 +511,19 @@ func jsonText(v any) string {
 // Codex rollout, or a Claude transcript. An unknown shape is refused rather
 // than guessed at.
 func AgentSession(path, source string) ([]core.Event, error) {
+	return AgentSessionContext(context.Background(), path, source)
+}
+
+func AgentSessionContext(ctx context.Context, path, source string) ([]core.Event, error) {
 	switch {
 	case strings.Contains(source, "pi"):
-		return piTranscript(path)
+		return piTranscriptContext(ctx, path)
 	case strings.Contains(source, "codex"):
 		a := New(Config{Kind: Codex})
-		return a.Transcript(context.Background(), path, 0)
+		return a.Transcript(ctx, path, 0)
 	case strings.Contains(source, "claude"):
 		a := New(Config{Kind: Claude})
-		return a.Transcript(context.Background(), path, 0)
+		return a.Transcript(ctx, path, 0)
 	}
 	return nil, &adapter.Unsupported{What: "reading a " + source + " session file"}
 }

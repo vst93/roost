@@ -23,7 +23,7 @@ func inventoryOf(kind core.SourceKind) inventoryKind {
 	switch kind {
 	case core.KindHerdrTUI, core.KindHerdrCore:
 		return inventoryHerdr
-	case core.KindCodex, core.KindClaude:
+	case core.KindCodex, core.KindClaude, core.KindPi:
 		return inventoryHistory
 	default:
 		return inventoryHermes

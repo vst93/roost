@@ -81,7 +81,7 @@ internal/i18n       English and Chinese
 
 Nothing below `internal/app` imports the toolkit, the network, or the filesystem, which is what
 makes the rules testable without a window: `go test ./...` runs 440 tests (571 counting
-subtests) across 21 packages, with no GPU, no display and no agent. One skip is deliberate —
+subtests) across 22 packages, with no GPU, no display and no agent. One skip is deliberate —
 `TestShots` only writes its 34 pictures when `ROOST_SHOTS` names a directory. The workspace fixture captures three additional Terminal views.
 
 Search results arrive source by source (up to four concurrent reads per client).
@@ -140,7 +140,7 @@ against a real runtime and what has not.
 
 界面上：**等你处理 / 进行中 / 最近会话** 三段，等你处理的永远排在最前；输入框是屏幕上唯一的大件；工具调用折叠成一行等宽灰字；元信息 11px，永远不跟正文抢注意力。默认深色。
 
-已接：Hermes（读/回/审批/停止，本地或远端，令牌或账号密码）、herdr TUI、herdr-core、Codex 与 Claude 的只读历史。
+已接：Hermes（读/回/审批/停止，本地或远端，令牌或账号密码）、herdr TUI、herdr-core、ACP、以及 Codex、Claude、pi 的只读历史。ACP 通过已运行的本地适配器套接字接入，不启动 Agent。
 
 ```sh
 export GOPROXY=https://goproxy.cn,direct GOTOOLCHAIN=auto GOSUMDB=sum.golang.google.cn

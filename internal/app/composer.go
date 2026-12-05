@@ -55,6 +55,16 @@ func (a *App) composerView(c *ui.Context) {
 				})
 			})
 		}
+		if session, ok := a.session(); ok &&
+			session.Status == core.StatusBlocked && len(asks) == 0 && caps.Has(core.CapTerminal) {
+			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, S("terminal.pendingInPane")).FontSize(12).TextColor(a.pal.Text2).Grow(1).Wrap()
+				if a.button(c, S("tab.terminal")).Clicked() {
+					a.openTerminal()
+				}
+			})
+		}
+
 		if !online {
 			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, S("composer.offlineDraft")).FontSize(11).TextColor(a.pal.Text2).Grow(1)
