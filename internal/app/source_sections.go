@@ -55,7 +55,7 @@ func sourceSection(s store.Settings, src core.Source) settingsSection {
 }
 
 func (a *App) chooseSettingsSection(section settingsSection) {
-	a.settingsSources, a.settingsAppearance = false, false
+	a.settingsSources, a.settingsPage = false, settingsSourcePage
 	a.cancelFormTest()
 	a.confirm = confirmState{}
 	a.form = settingsForm{}
@@ -75,11 +75,8 @@ func (a *App) addManualSource() {
 func (a *App) sourcesColumn(c *ui.Context) {
 	s := a.settings.Get()
 	var sources []core.Source
-	counts := map[settingsSection]int{}
 	for _, src := range s.Sources {
-		section := sourceSection(s, src)
-		counts[section]++
-		if section == a.settingsSection {
+		if sourceSection(s, src) == a.settingsSection {
 			sources = append(sources, src)
 		}
 	}
@@ -88,75 +85,57 @@ func (a *App) sourcesColumn(c *ui.Context) {
 	if compact {
 		pane.Grow(1)
 	} else {
-		width, _ := c.Size()
-		pane.Width(clampSettingsSidebar(width, a.sidebarWidth))
+		pane.Width(settingsSidebarWidth).Shrink(0).BorderWidth(0, 1, 0, 0).BorderColor(a.pal.Stroke)
 	}
 	pane.Children(func() {
-		if !compact {
-			a.paneLens(c)
-		}
-		a.settingsPaneHeader(c)
-		ui.Column(c).Grow(1).MinHeight(0).Padding(0, Space12, Space12, Space12).Gap(Space8).Children(func() {
-			if !compact {
-				if a.preferencesNavButton(c, S("settings.appearance"), a.settingsAppearance).Clicked() {
-					a.showAppearance()
+		ui.Scroll(c.Key("settings-sidebar-scroll")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().MaxWidth(settingsContentWidth).AlignSelf(ui.Center).
+				Padding(Space16, Space12, Space24, Space12).Gap(Space8).Children(func() {
+				if !compact {
+					for _, page := range settingsPreferencePages {
+						if a.settingsNavButton(c.Key(page), page.title(), page.icon(), a.settingsPage == page).FillWidth().Clicked() {
+							a.showPreferences(page)
+						}
+					}
+					ui.Box(c).FillWidth().Height(1).Background(a.pal.Stroke).MarginY(Space8)
 				}
-			}
-			a.label(c, S("settings.sources"), a.pal.Text3).Padding(Space8, Space12, 0, Space12)
-			for _, section := range []settingsSection{settingsLocal, settingsRemote} {
-				section := section
-				b := ui.ButtonBase(c).Label(section.title()).AccessSelected(!a.settingsAppearance && a.settingsSection == section).
-					Justify(ui.Start).Padding(0, Space12).Gap(Space8).Radius(RadiusControl).
-					MinHeight(max(a.actionSize(), settingsControlHeight(c)))
-				if !a.settingsAppearance && a.settingsSection == section {
-					b.Material(a.pal.controlGlassPressed())
-				} else if b.Hovered() || b.Pressed() {
-					b.Material(a.pal.controlGlassHover())
-				} else {
-					b.Material(a.pal.controlGlass())
-				}
-				b.Children(func() {
-					ui.Text(c, section.title()).FontSize(13).TextColor(a.pal.Text).Grow(1).MaxLines(1)
-					ui.Text(c, fmt.Sprint(counts[section])).FontSize(FontLabel).TextColor(a.pal.Text3)
-				})
-				if b.Clicked() {
-					if a.settingsSection == section {
-						a.settingsSources, a.settingsAppearance = false, false
-					} else {
-						a.chooseSettingsSection(section)
-						// Stay with a nonempty inventory until a source is selected.
-						a.settingsSources = compact && counts[section] > 0
+				for _, section := range []settingsSection{settingsLocal, settingsRemote} {
+					selected := a.settingsPage == settingsSourcePage && a.settingsSection == section
+					if a.settingsNavButton(c.Key(section), section.title(), "sessions", selected).FillWidth().Clicked() {
+						if a.settingsSection == section {
+							a.settingsSources, a.settingsPage = false, settingsSourcePage
+						} else {
+							a.chooseSettingsSection(section)
+							if compact {
+								for _, src := range s.Sources {
+									a.settingsSources = a.settingsSources || sourceSection(s, src) == section
+								}
+							}
+						}
 					}
 				}
-			}
-			a.label(c, a.settingsSection.title(), a.pal.Text3).Padding(Space12, Space12, 0, Space12)
-			ui.Scroll(c.Key("configured-sources")).Grow(1).FillWidth().Children(func() {
-				ui.Column(c).Gap(Space8).FillWidth().Children(func() {
+				if a.settingsPage != settingsSourcePage {
+					return
+				}
+				if len(sources) > 0 || compact {
+					a.label(c, S("settings.savedSources"), a.pal.Text2).Padding(Space16, Space12, Space4, Space12)
 					if len(sources) == 0 {
-						ui.Text(c, S("remote.noSaved")).FontSize(12).TextColor(a.pal.Text3)
+						ui.Text(c, S("remote.noSaved")).FontSize(12).TextColor(a.pal.Text3).PaddingX(Space12).Wrap()
 					}
 					for _, src := range sources {
 						a.configuredSourceRow(c, src, s.Enabled(src.ID))
 					}
-				})
+				}
+				if compact || a.form.editing != nil {
+					label := S("remote.add")
+					if a.settingsSection == settingsLocal {
+						label = S("local.advanced")
+					}
+					if b := wordedIconButton(c, "plus", label, 13); b.MinHeight(settingsControlHeight(c)).Clicked() {
+						a.addManualSource()
+					}
+				}
 			})
-			if a.settingsSection == settingsLocal {
-				b := wordedIconButton(c, "plus", S("local.advanced"), 13)
-				if compact {
-					b.MinHeight(44)
-				}
-				if b.Clicked() {
-					a.addManualSource()
-				}
-			} else {
-				b := wordedIconButton(c, "plus", S("remote.add"), 13)
-				if compact {
-					b.MinHeight(44)
-				}
-				if b.Clicked() {
-					a.addManualSource()
-				}
-			}
 		})
 	})
 }
@@ -197,7 +176,7 @@ func (a *App) configuredSourceRow(c *ui.Context, src core.Source, enabled bool) 
 	})
 	if row.Clicked() {
 		if sel {
-			a.settingsSources, a.settingsAppearance = false, false
+			a.settingsSources, a.settingsPage = false, settingsSourcePage
 		} else {
 			a.editSource(src)
 		}
@@ -210,10 +189,12 @@ func (a *App) manualSourcesIntro(c *ui.Context) {
 	if a.settingsSection == settingsAdvanced {
 		hint, add = S("remote.advancedHint"), S("remote.addAdvanced")
 	}
-	ui.Text(c, hint).FontSize(12).TextColor(a.pal.Text2)
-	if a.settingsPrimaryButton(c, add).Clicked() {
-		a.addManualSource()
-	}
+	ui.Text(c, hint).FontSize(13).TextColor(a.pal.Text2).Wrap()
+	ui.Row(c).Children(func() {
+		if a.settingsPrimaryButton(c, add).Clicked() {
+			a.addManualSource()
+		}
+	})
 }
 
 // Validate the explicit remote HTTP entry; never silently turn an empty remote

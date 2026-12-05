@@ -453,16 +453,13 @@ func (a *App) markdownTheme() *markdown.Theme {
 
 func (p Palette) lensTint() (ui.Color, ui.Color) {
 	if p.isLight() {
-		return p.Bg.Alpha(.58), p.Elevated.Alpha(.16)
+		return p.Bg.Alpha(.46), p.Elevated.Alpha(.14)
 	}
-	return p.Elevated.Alpha(.30), p.Bg.Alpha(.12)
+	return p.Elevated.Alpha(.26), p.Bg.Alpha(.10)
 }
 
 func (p Palette) composerGlass() chromeGlass {
-	if p.isLight() {
-		return chromeGlass{tint: p.Elevated.Alpha(.24), blur: 2, rim: p.glassRim()}
-	}
-	return chromeGlass{tint: p.Elevated.Alpha(.20), blur: 2, rim: p.glassRim()}
+	return p.glassSurface(.42, .38, 6)
 }
 
 func (p Palette) fieldFill() ui.Color {

@@ -26,7 +26,7 @@ func TestAppearanceKeepsTheSourceEditor(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if _, ok := tt.Access(S("settings.name")); ok || !a.settingsAppearance {
+	if _, ok := tt.Access(S("settings.name")); ok || a.settingsPage != settingsAppearancePage {
 		t.Fatal("source form still visible in Appearance")
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -85,7 +85,7 @@ func TestAppearanceIsReachableByKeyboard(t *testing.T) {
 // window as the keyboard walks through it.
 func TestAppearanceControlsAllArrive(t *testing.T) {
 	a := r25Settings(t)
-	a.showAppearance()
+	a.showPreferences(settingsAppearancePage)
 	const w, h = 520, 460
 	tt := ui.NewTester(a.View, w, h)
 	tt.Frame()

@@ -63,12 +63,8 @@ func (a *App) View(c *ui.Context) {
 // popoverSurface styles floating popovers and select menus with the same
 // translucent glass as dialogs and toolbars.
 func (a *App) popoverSurface(c *ui.Context, panel ui.Element) ui.Element {
-	if a.pal.isLight() {
-		return a.pal.Elevation(panel.Border(1, a.pal.glassRim()).
-			Material(chromeGlass{tint: a.pal.Elevated.Alpha(.78), blur: Space16, rim: a.pal.glassRim()}))
-	}
 	return a.pal.Elevation(panel.Border(1, a.pal.glassRim()).
-		Material(chromeGlass{tint: a.pal.Elevated.Alpha(.72), blur: Space16, rim: a.pal.glassRim()}))
+		Material(a.pal.glassSurface(.64, .60, Space12)))
 }
 
 // overlaySurface styles dialogs independently of the window's native material.
@@ -85,12 +81,8 @@ func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
 	if !c.Preferences().ReduceMotion {
 		panel = panel.AnimatePose(pose, ui.Animation{Duration: MotionOverlay})
 	}
-	if a.pal.isLight() {
-		return a.pal.Elevation(panel.Border(1, a.pal.glassRim()).
-			Material(chromeGlass{tint: a.pal.Elevated.Alpha(.82), blur: Space16, rim: a.pal.glassRim()}))
-	}
 	return a.pal.Elevation(panel.Border(1, a.pal.glassRim()).
-		Material(chromeGlass{tint: a.pal.Panel.Alpha(.78), blur: Space24, rim: a.pal.glassRim()}))
+		Material(a.pal.glassSurface(.75, .70, Space16)))
 }
 
 func (a *App) dialogInput(c *ui.Context, value *string) ui.Element {
@@ -436,7 +428,7 @@ func (a *App) conversationBody(c *ui.Context, bar ui.TitleBar, turns []conversat
 	})
 	if listInset > 0 {
 		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(listInset).
-			IgnoreInput(true).ZIndex(1).Material(glass.ScrollEdge{Background: a.pal.Panel})
+			IgnoreInput(true).ZIndex(1).Gradient(a.pal.Panel.Alpha(.32), a.pal.Panel.Alpha(0), 180)
 	}
 	if a.searching {
 		a.searchOverlay(c, bar)
@@ -462,34 +454,31 @@ func (p Palette) glassRim() ui.Color {
 // chrome is used by floating bars and grouped controls. It stays translucent
 // enough to show the content moving behind it, while the tinted face and rim
 // make the material legible on both white and dark canvases.
-func (p Palette) chrome() chromeGlass {
+func (p Palette) glassSurface(light, dark float32, blur float32) chromeGlass {
+	opacity := dark
 	if p.isLight() {
-		return chromeGlass{tint: p.Elevated.Alpha(.34), blur: Space8, rim: p.glassRim()}
+		opacity = light
 	}
-	return chromeGlass{tint: p.Elevated.Alpha(.28), blur: Space8, rim: p.glassRim()}
+	return chromeGlass{tint: p.Elevated.Alpha(opacity), blur: blur, rim: p.glassRim()}
 }
 
-// controlGlass is a little denser than a toolbar glass. Small buttons need a
-// visible face to read as objects, especially when several are grouped.
+func (p Palette) chrome() chromeGlass {
+	return p.glassSurface(.28, .24, Space4)
+}
+
+// Controls often sit inside another surface and use a lighter treatment.
 func (p Palette) controlGlass() chromeGlass {
-	if p.isLight() {
-		return chromeGlass{tint: p.Elevated.Alpha(.30), blur: Space8}
-	}
-	return chromeGlass{tint: p.Elevated.Alpha(.25), blur: Space8}
+	surface := p.glassSurface(.25, .21, Space4)
+	surface.rim = ui.Transparent
+	return surface
 }
 
 func (p Palette) controlGlassHover() chromeGlass {
-	if p.isLight() {
-		return chromeGlass{tint: p.Hover.Alpha(.86), blur: Space8}
-	}
-	return chromeGlass{tint: p.Hover.Alpha(.82), blur: Space8}
+	return chromeGlass{tint: p.Hover.Alpha(.48), blur: Space4}
 }
 
 func (p Palette) controlGlassPressed() chromeGlass {
-	if p.isLight() {
-		return chromeGlass{tint: p.Selected.Alpha(.92), blur: Space4}
-	}
-	return chromeGlass{tint: p.Selected.Alpha(.92), blur: Space4}
+	return chromeGlass{tint: p.Selected.Alpha(.65), blur: Space4}
 }
 
 func (p Palette) primaryGlass() chromeGlass {
@@ -562,7 +551,7 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 
 func (a *App) latestButton(c *ui.Context) {
 	label := S("chat.latest")
-	surface := a.pal.composerGlass()
+	surface := a.pal.chrome()
 	b := ui.ButtonBase(c).Label(label).Height(a.actionSize()).Padding(0, Space12).
 		Gap(Space8).Radius(RadiusPill).Border(1, a.pal.glassRim()).
 		Shadow(0, 4, Space12, 0, a.pal.Shadow.Alpha(.20))

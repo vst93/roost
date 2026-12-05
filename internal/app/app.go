@@ -57,7 +57,7 @@ type App struct {
 	discovery           discoveryState
 	settingsSection     settingsSection
 	settingsSources     bool // compact settings navigation; never persisted
-	settingsAppearance  bool
+	settingsPage        settingsPage
 
 	// Screen is which page shows: the chat, or the settings.
 	screen Screen

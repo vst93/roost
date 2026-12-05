@@ -630,6 +630,8 @@ var en = map[string]string{
 	// Settings
 	"settings.title":                "Settings",
 	"settings.sources":              "Sources",
+	"settings.savedSources":         "Saved sources",
+	"settings.relayIntro":           "Allow other Roost clients to connect to the sources shared by this device.",
 	"settings.appearance":           "Appearance",
 	"settings.language":             "Language",
 	"settings.editSource":           "Edit source",
@@ -1294,6 +1296,8 @@ var zh = map[string]string{
 
 	"settings.title":                "设置",
 	"settings.sources":              "来源",
+	"settings.savedSources":         "已保存的来源",
+	"settings.relayIntro":           "允许其他 Roost 客户端连接到这台设备共享的来源。",
 	"settings.appearance":           "外观",
 	"settings.language":             "语言",
 	"settings.editSource":           "编辑来源",

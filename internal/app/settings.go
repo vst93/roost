@@ -47,7 +47,7 @@ func (a *App) openSettings() {
 	a.cancelFormTest()
 	a.queueDetail = nil
 	a.screen = ScreenSettings
-	a.settingsSources, a.settingsAppearance = false, false
+	a.settingsSources, a.settingsPage = false, settingsSourcePage
 	a.chooseSettingsSection(settingsLocal)
 	a.refresh()
 }
@@ -58,16 +58,22 @@ func (a *App) closeSettings() {
 	a.stopDiscovery()
 	a.confirm = confirmState{}
 	a.screen = ScreenChat
-	a.settingsSources, a.settingsAppearance = false, false
+	a.settingsSources, a.settingsPage = false, settingsSourcePage
 	a.form = settingsForm{}
 	a.refresh()
 }
 
-// Settings keeps the source editor mounted across pane and appearance changes.
+// Keep the source editor mounted so preference navigation preserves its undo history.
 func (a *App) settingsView(c *ui.Context) {
+	compact := compactSettings(c)
 	ui.Column(c).Fill().Children(func() {
+		a.settingsPaneHeader(c)
 		a.localStorageBanner(c)
-		ui.Row(c.Key("settings-panes")).Grow(1).MinHeight(0).FillWidth().AlignItems(ui.Stretch).Children(func() {
+		if compact && !a.settingsSources {
+			a.compactSettingsNavigation(c)
+		}
+		ui.Row(c.Key("settings-panes")).Grow(1).MinHeight(0).FillWidth().MaxWidth(settingsWorkspaceWidth).
+			AlignSelf(ui.Center).AlignItems(ui.Stretch).Children(func() {
 			a.sourcesColumn(c)
 			a.settingsForm(c)
 		})
@@ -75,58 +81,74 @@ func (a *App) settingsView(c *ui.Context) {
 	})
 }
 
-// The back and help actions live inside the active pane, including when a
-// narrow window shows the source list instead of the form.
 func (a *App) settingsPaneHeader(c *ui.Context) {
 	compact := compactSettings(c)
-	ui.Row(c).Padding(max(c.TitleBar().Bottom, Space8), Space16, Space8, Space16).
-		Gap(Space8).AlignItems(ui.Center).DragWindow().Children(func() {
-		backLabel := S("settings.backToChat")
-		if compact && (a.settingsAppearance || a.settingsSources) {
-			backLabel = S("settings.returnContent")
-		}
-		size := max(a.actionSize(), settingsControlHeight(c))
-		if b := bareIconSquare(c, "chevron-left", backLabel, size); b.Clicked() {
-			a.backSettings(compact)
-		}
-		ui.Text(c, S("settings.title")).FontSize(FontInput).Bold().TextColor(a.pal.Text).Grow(1)
-		if b := bareIconSquare(c, "help", S("help.title"), size); b.KeyShortcuts(0, ui.KeyF1).Clicked() {
-			a.openShortcutHelp()
-		}
+	bar := c.TitleBar()
+	ui.Column(c).FillWidth().DragWindow().Children(func() {
+		ui.Row(c).FillWidth().MaxWidth(settingsWorkspaceWidth).AlignSelf(ui.Center).
+			Padding(max(bar.Bottom, Space8), max(bar.Right, Space16), Space8, max(bar.Left, Space16)).
+			Gap(Space8).AlignItems(ui.Center).Children(func() {
+			backLabel := S("settings.backToChat")
+			if compact && (a.settingsPage != settingsSourcePage || a.settingsSources) {
+				backLabel = S("settings.returnContent")
+			}
+			size := max(a.actionSize(), settingsControlHeight(c))
+			if b := bareIconSquare(c, "chevron-left", backLabel, size); b.Clicked() {
+				a.backSettings(compact)
+			}
+			ui.Text(c, S("settings.title")).FontSize(16).Bold().TextColor(a.pal.Text).Grow(1)
+			if b := bareIconSquare(c, "help", S("help.title"), size); b.KeyShortcuts(0, ui.KeyF1).Clicked() {
+				a.openShortcutHelp()
+			}
+		})
+		ui.Box(c).FillWidth().Height(1).Background(a.pal.Stroke)
 	})
 }
 
 func (a *App) compactSettingsNavigation(c *ui.Context) {
-	ui.Row(c.Key("settings-navigation")).Padding(0, Space16, Space8, Space16).
+	ui.Row(c.Key("settings-navigation")).Padding(Space8, Space12).
 		Gap(Space4).AlignItems(ui.Center).Children(func() {
-		if a.preferencesNavButton(c, S("settings.sources"), !a.settingsAppearance).Clicked() {
-			if a.settingsAppearance {
-				a.settingsAppearance = false
-			} else {
-				a.settingsSources = !a.settingsSources
+		if a.settingsNavButton(c.Key(settingsSourcePage), S("settings.sources"), "", a.settingsPage == settingsSourcePage).Grow(1).Basis(0).Clicked() {
+			if a.settingsPage == settingsSourcePage {
+				a.settingsSources = true
 			}
+			a.settingsPage = settingsSourcePage
 		}
-		if a.preferencesNavButton(c, S("settings.appearance"), a.settingsAppearance).Clicked() {
-			a.showAppearance()
+		for _, page := range settingsPreferencePages {
+			label := page.title()
+			if page == settingsRelayPage {
+				label = "Relay"
+			}
+			if a.settingsNavButton(c.Key(page), label, "", a.settingsPage == page).Grow(1).Basis(0).Clicked() {
+				a.showPreferences(page)
+			}
 		}
 	})
 }
 
-func (a *App) showAppearance() {
-	a.settingsAppearance, a.settingsSources = true, false
-}
-
-func (a *App) preferencesNavButton(c *ui.Context, label string, selected bool) ui.Element {
-	b := ui.ButtonBase(c).Label(label).AccessSelected(selected).Justify(ui.Start).
-		Padding(0, Space12).Radius(RadiusControl).MinHeight(max(a.actionSize(), settingsControlHeight(c)))
+func (a *App) settingsNavButton(c *ui.Context, label, glyph string, selected bool) ui.Element {
+	b := ui.ButtonBase(c).Label(label).AccessSelected(selected).MinWidth(0).
+		Radius(RadiusControl).MinHeight(max(a.actionSize(), settingsControlHeight(c)))
+	ink := a.pal.Text2
 	if selected {
-		b.Material(a.pal.controlGlassPressed())
+		b.Background(a.pal.Selected)
+		ink = a.pal.AccentText
 	} else if b.Hovered() || b.Pressed() {
-		b.Material(a.pal.controlGlassHover())
-	} else {
-		b.Material(a.pal.controlGlass())
+		b.Background(a.pal.Hover)
+		ink = a.pal.Text
 	}
-	return b.Children(func() { ui.Text(c, label).FontSize(13).TextColor(a.pal.Text).MaxLines(1) })
+	if glyph != "" {
+		b.Justify(ui.Start).Padding(0, Space12).Gap(Space8)
+	}
+	return b.Children(func() {
+		if glyph != "" {
+			ui.Icon(c, icon(glyph)).Size(15, 15).TextColor(ink)
+		}
+		label := ui.Text(c, label).FontSize(13).TextColor(ink).MaxLines(1)
+		if selected {
+			label.Bold()
+		}
+	})
 }
 
 func hasSource(list []core.Source, id core.SourceID) bool {
@@ -140,7 +162,7 @@ func hasSource(list []core.Source, id core.SourceID) bool {
 
 // editSource opens a source in the form.
 func (a *App) editSource(src core.Source) {
-	a.settingsSources, a.settingsAppearance = false, false
+	a.settingsSources, a.settingsPage = false, settingsSourcePage
 	a.cancelFormTest()
 	a.confirm = confirmState{}
 	a.settingsSection = sourceSection(a.settings.Get(), src)
@@ -207,17 +229,12 @@ func kindOf(i int) core.SourceKind {
 	return core.KindHermes
 }
 
-// fieldWidth is the standard maximum width for form controls in settings,
-// while the settings workspace itself spans up to settingsWorkspaceWidth.
 const (
-	fieldWidth             = 460
-	settingsWorkspaceWidth = 860
+	fieldWidth             = 480
+	settingsContentWidth   = 644
+	settingsWorkspaceWidth = 976
+	settingsSidebarWidth   = 216
 )
-
-// Two panes need at least 720 DIPs; below that the form gets the full width.
-func clampSettingsSidebar(windowWidth, preferred float32) float32 {
-	return min(preferred, max(232, windowWidth-fieldWidth-2*Space24))
-}
 
 func compactSettings(c *ui.Context) bool {
 	w, _ := c.Size()
@@ -266,8 +283,8 @@ func (a *App) settingsPrimaryButton(c *ui.Context, label string) ui.Element {
 }
 
 func (a *App) backSettings(compact bool) {
-	if compact && a.settingsAppearance {
-		a.settingsAppearance = false
+	if compact && a.settingsPage != settingsSourcePage {
+		a.settingsPage = settingsSourcePage
 		a.refresh()
 		return
 	}
@@ -281,18 +298,15 @@ func (a *App) backSettings(compact bool) {
 
 func (a *App) settingsForm(c *ui.Context) {
 	compact := compactSettings(c)
-	padding, top := Space24, max(c.TitleBar().Bottom, Space24)
+	padding, top := Space24, Space24
 	if compact {
 		padding, top = Space16, Space12
 	}
 	ui.Column(c.Key("settings-workspace")).Hidden(compact && a.settingsSources).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-		if compact {
-			a.settingsPaneHeader(c)
-			a.compactSettingsNavigation(c)
-		}
-		ui.Column(c.Key("settings-source-page")).Hidden(a.settingsAppearance).Grow(1).MinHeight(0).Children(func() {
+		ui.Column(c.Key("settings-source-page")).Hidden(a.settingsPage != settingsSourcePage).Grow(1).MinHeight(0).Children(func() {
 			ui.Scroll(c.Key("settings-content")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(settingsWorkspaceWidth).AlignSelf(ui.Center).Padding(top, padding, Space24, padding).Gap(Space16).Children(func() {
+				ui.Column(c).FillWidth().MaxWidth(settingsContentWidth).AlignSelf(ui.Center).
+					Padding(top, padding, Space24, padding).Gap(Space16).Children(func() {
 					if a.form.editing != nil {
 						a.sourceFields(c)
 					} else if a.settingsSection == settingsLocal {
@@ -303,44 +317,50 @@ func (a *App) settingsForm(c *ui.Context) {
 				})
 			})
 			if a.form.editing != nil {
-				ui.Column(c).FillWidth().Padding(Space4, padding, Space12, padding).Children(func() {
-					ui.Column(c).FillWidth().MaxWidth(settingsWorkspaceWidth).AlignSelf(ui.Center).Padding(Space8).Radius(RadiusCard).
-						Border(1, a.pal.Stroke).Material(a.pal.composerGlass()).Children(func() { a.sourceActions(c, a.form.editing) })
+				ui.Column(c).FillWidth().MaxWidth(settingsContentWidth).AlignSelf(ui.Center).
+					Padding(0, padding, Space12, padding).Children(func() {
+					ui.Box(c).Height(1).FillWidth().Background(a.pal.Stroke).MarginBottom(Space8)
+					a.sourceActions(c, a.form.editing)
 				})
 			}
 		})
-		ui.Scroll(c.Key("settings-appearance-page")).Hidden(!a.settingsAppearance).Grow(1).MinHeight(0).
-			FillWidth().Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(settingsWorkspaceWidth).AlignSelf(ui.Center).Padding(top, padding, Space24, padding).Gap(Space16).
-				Children(func() { a.appearanceFields(c) })
-		})
+		page := a.settingsPage
+		if page != settingsSourcePage {
+			ui.Scroll(c.Key(page)).Grow(1).MinHeight(0).FillWidth().Children(func() {
+				ui.Column(c).FillWidth().MaxWidth(settingsContentWidth).AlignSelf(ui.Center).
+					Padding(top, padding, Space24, padding).Gap(Space24).Children(func() {
+					a.settingsHeading(c, page.title())
+					a.preferenceFields(c, page)
+				})
+			})
+		}
 	})
 }
 
 func (a *App) settingsHeading(c *ui.Context, title string) {
-	ui.Text(c, title).FontSize(22).Bold().TextColor(a.pal.Text)
-}
-
-func (a *App) settingsGroup(c *ui.Context, title, hint string, children func()) {
-	ui.Column(c).FillWidth().MaxWidth(fieldWidth).Gap(Space8).Children(func() {
-		ui.Text(c, title).FontSize(FontBodySm).Bold().TextColor(a.pal.Text)
-		if hint != "" {
-			ui.Text(c, hint).FontSize(11).TextColor(a.pal.Text3).Wrap()
-		}
-		ui.Column(c).Padding(Space12).Gap(Space12).Radius(RadiusCard).
-			Border(1, a.pal.Stroke).Material(a.pal.composerGlass()).Children(children)
-	})
+	ui.Text(c, title).Role(ui.RoleHeading).Level(1).FontSize(27).Bold().TextColor(a.pal.Text).Wrap()
 }
 
 func (a *App) sectionTitle(c *ui.Context, title string) {
-	ui.Text(c, title).FontSize(FontBodySm).Bold().TextColor(a.pal.Text).PaddingTop(Space4)
+	ui.Column(c).FillWidth().MaxWidth(fieldWidth).Gap(Space8).PaddingTop(Space4).Children(func() {
+		ui.Box(c).Height(1).FillWidth().Background(a.pal.Stroke)
+		ui.Text(c, title).Role(ui.RoleHeading).Level(2).FontSize(FontBodySm).Bold().TextColor(a.pal.Text)
+	})
 }
 
 func (a *App) sourceFields(c *ui.Context) {
 	compact := compactSettings(c)
 	src := a.form.editing
 	managed := a.settings.Get().Access[src.ID].Local
-	a.settingsHeading(c, S("settings.editSource"))
+	title := S("settings.editSource")
+	if src.ID != "" {
+		title = view.SourceLabel(*src)
+	}
+	ui.Column(c).Gap(Space4).Children(func() {
+		a.settingsHeading(c, title)
+		ui.Text(c, a.settingsSection.title()+" · "+view.KindLabel(src.Kind)).
+			FontSize(12).TextColor(a.pal.Text2).Wrap()
+	})
 	_, connectedSource := a.client.Conn(src.ID)
 	if src.ID != "" && (connectedSource || !a.settings.Get().Enabled(src.ID)) {
 		ui.Column(c).Padding(Space12).Radius(RadiusCard).Background(a.pal.Bg).Children(func() {
@@ -364,7 +384,7 @@ func (a *App) sourceFields(c *ui.Context) {
 				in.Password()
 			}
 			if hint != "" {
-				ui.Text(c, hint).FontSize(11).TextColor(a.pal.Text3)
+				ui.Text(c, hint).FontSize(11).TextColor(a.pal.Text3).Wrap()
 			}
 		})
 	}
@@ -373,9 +393,7 @@ func (a *App) sourceFields(c *ui.Context) {
 
 	field(S("settings.name"), &a.form.name, "Laptop", "")
 
-	if managed || a.settingsSection == settingsRemote {
-		ui.Text(c, view.KindLabel(src.Kind)+" · "+string(src.ID)).FontSize(11).TextColor(a.pal.Text2)
-	} else {
+	if !managed && a.settingsSection != settingsRemote {
 		ui.Column(c).Gap(Space8).Children(func() {
 			ui.Text(c, S("settings.kind")).FontSize(12).TextColor(a.pal.Text2)
 			// Short labels: five long names do not fit a 400-point column, and the
@@ -535,142 +553,6 @@ func (a *App) confirmDialog(c *ui.Context) {
 				}
 			}
 		})
-	})
-}
-
-// appearanceFields is the theme, language and notification controls.
-func (a *App) appearanceFields(c *ui.Context) {
-	s := a.settings.Get()
-
-	a.settingsGroup(c, S("settings.appearance"), "", func() {
-		ui.Column(c).Gap(Space4).Children(func() {
-			a.label(c, S("settings.theme"), a.pal.Text3)
-			idx := 0
-			switch s.Theme {
-			case "dark":
-				idx = 1
-			case "light":
-				idx = 2
-			}
-			if a.glassSegmented(c, &idx, S("settings.themeSystem"), S("settings.themeDark"), S("settings.themeLight")).MinHeight(a.segmentedHeight()).Changed() {
-				name := []string{"system", "dark", "light"}[idx]
-				a.setSettings(func(st *store.Settings) { st.Theme = name })
-			}
-		})
-		ui.Column(c).Gap(Space4).Children(func() {
-			a.label(c, S("settings.language"), a.pal.Text3)
-			idx := 0
-			if s.Lang == "zh-Hans" {
-				idx = 1
-			}
-			if a.glassSegmented(c, &idx, "English", "中文").MinHeight(a.segmentedHeight()).Changed() {
-				lang := "en"
-				if idx == 1 {
-					lang = "zh-Hans"
-				}
-				a.setSettings(func(st *store.Settings) { st.Lang = lang })
-			}
-		})
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, S("settings.notifications")).FontSize(13).TextColor(a.pal.Text).Grow(1)
-			notify := s.Notify
-			if ui.Switch(c, &notify).Label(S("settings.notifications")).MinHeight(a.tapMin()).MinWidth(a.tapMin()).Changed() {
-				a.setSettings(func(st *store.Settings) { st.Notify = notify })
-			}
-		})
-	})
-
-	a.settingsGroup(c, S("settings.readingWidth"), "", func() {
-		idx := 0
-		if s.WideChat {
-			idx = 1
-		}
-		if a.glassSegmented(c, &idx, S("settings.widthStandard"), S("settings.widthWide")).MinHeight(a.segmentedHeight()).Changed() {
-			wideChat := idx == 1
-			a.setSettings(func(st *store.Settings) { st.WideChat = wideChat })
-		}
-	})
-
-	a.settingsGroup(c, S("tab.terminal"), "", func() {
-		ui.Column(c).Gap(Space4).Children(func() {
-			a.label(c, S("settings.terminalCursor"), a.pal.Text3)
-			idx := 0
-			switch s.TerminalCursor {
-			case "underline":
-				idx = 1
-			case "block":
-				idx = 2
-			}
-			if a.glassSegmented(c, &idx, S("settings.cursorBar"), S("settings.cursorUnderline"), S("settings.cursorBlock")).MinHeight(a.segmentedHeight()).Changed() {
-				cursor := []string{"bar", "underline", "block"}[idx]
-				a.setSettings(func(st *store.Settings) { st.TerminalCursor = cursor })
-			}
-		})
-		ui.Column(c).Gap(Space4).Children(func() {
-			a.label(c, S("settings.terminalFontSize"), a.pal.Text3)
-			sizes := []float32{12, 13, 14, 15, 16}
-			idx := 1
-			for i, sz := range sizes {
-				if s.TerminalFontSize == sz {
-					idx = i
-					break
-				}
-			}
-			if a.glassSegmented(c, &idx, "12", "13", "14", "15", "16").MinHeight(a.segmentedHeight()).Changed() {
-				sz := sizes[idx]
-				a.setSettings(func(st *store.Settings) { st.TerminalFontSize = sz })
-			}
-		})
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, S("settings.terminalCopyOnSelect")).FontSize(13).TextColor(a.pal.Text).Grow(1)
-			copyOnSelect := s.TerminalCopyOnSelect
-			if ui.Switch(c, &copyOnSelect).Label(S("settings.terminalCopyOnSelect")).MinHeight(a.tapMin()).MinWidth(a.tapMin()).Changed() {
-				a.setSettings(func(st *store.Settings) { st.TerminalCopyOnSelect = copyOnSelect })
-			}
-		})
-		ui.Column(c).Gap(Space4).Children(func() {
-			a.label(c, S("settings.terminalPadding"), a.pal.Text3)
-			presets := []struct{ x, y float32 }{{8, 6}, {12, 8}, {16, 12}, {20, 16}, {24, 20}}
-			labels := []string{"8 × 6", "12 × 8", "16 × 12", "20 × 16", "24 × 20"}
-			idx := 2
-			for i, padding := range presets {
-				if s.TerminalPaddingX == padding.x && s.TerminalPaddingY == padding.y {
-					idx = i
-					break
-				}
-			}
-			if a.glassSegmented(c, &idx, labels...).MinHeight(a.segmentedHeight()).Changed() {
-				padding := presets[idx]
-				a.setSettings(func(st *store.Settings) {
-					st.TerminalPaddingX, st.TerminalPaddingY = padding.x, padding.y
-				})
-			}
-		})
-	})
-
-	a.settingsGroup(c, "Roost Relay", "", func() {
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, S("settings.relayServer")).FontSize(13).TextColor(a.pal.Text).Grow(1)
-			enabled := s.RelayEnabled
-			if ui.Switch(c, &enabled).Label(S("settings.relayServer")).MinHeight(a.tapMin()).MinWidth(a.tapMin()).Changed() {
-				a.setSettings(func(st *store.Settings) {
-					st.RelayEnabled = enabled
-					if enabled && strings.TrimSpace(st.RelayListen) == "" {
-						st.RelayListen = "127.0.0.1:9443"
-					}
-				})
-			}
-		})
-		if s.RelayEnabled {
-			listen := s.RelayListen
-			if listen == "" {
-				listen = "127.0.0.1:9443"
-			}
-			ui.Text(c, fmt.Sprintf(S("settings.relayListening"), listen)).FontSize(11).TextColor(a.pal.Text2)
-		}
-		if a.relayErr != nil {
-			ui.Text(c, a.relayErr.Error()).FontSize(11).TextColor(a.pal.Blocked)
-		}
 	})
 }
 

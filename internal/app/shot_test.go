@@ -173,7 +173,13 @@ func TestShots(t *testing.T) {
 		case "filters-light":
 			a.sidebarNav.panel = true
 		case "find-highlight-dark":
+			// Finish any automatic refresh before replacing its history with a fixed search fixture.
 			a.drainPending()
+			if a.loadCancel != nil {
+				a.loadCancel()
+				a.loadSeq++
+			}
+			a.transcriptMore = false
 			a.loading = false
 			a.transcript = []core.Event{
 				{ID: "find-user", Kind: core.EventMessage, Role: core.RoleUser, Text: "Find needle in the report."},
