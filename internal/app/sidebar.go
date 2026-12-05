@@ -422,7 +422,7 @@ func (a *App) sidebarChoices(c *ui.Context, label string, value *int, rows [][]s
 func (a *App) sidebarFilterChoice(c *ui.Context, value *int, option int, label string) {
 	checked := *value == option
 	b := ui.ButtonBase(c).Label(label).Role(ui.RoleRadio).Checked(checked).Grow(1).Basis(0).
-		MinHeight(a.actionSize()).Radius(RadiusControl).Padding(0, Space4)
+		MinHeight(a.actionSize()).Radius(RadiusPill).Padding(0, Space4)
 	color := a.pal.Text2
 	if checked {
 		b.Material(a.pal.controlGlassPressed())

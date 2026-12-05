@@ -63,7 +63,7 @@ func icon(name string) *ui.SVG {
 // Text-button insets can exceed the width of a compact icon control. Let its
 // hit area be sized independently of the centred drawing.
 func iconButton(c *ui.Context, name, label string) ui.Element {
-	b := ui.ButtonBase(c).Padding(0).Label(label).Tooltip(label)
+	b := ui.ButtonBase(c).Padding(0).Radius(RadiusPill).Label(label).Tooltip(label)
 	if b.Pressed() {
 		b.Background(c.Theme().SurfacePressed.Alpha(.18))
 	} else if b.Hovered() {
@@ -82,7 +82,7 @@ func iconSquare(c *ui.Context, name, label string, size float32) ui.Element {
 // material, while an icon keeps only a quiet hover/pressed tint. This avoids a
 // rounded tile inside another rounded glass group.
 func bareIconSquare(c *ui.Context, name, label string, size float32) ui.Element {
-	b := ui.ButtonBase(c).Size(size, size).Label(label).Tooltip(label)
+	b := ui.ButtonBase(c).Size(size, size).Radius(RadiusPill).Label(label).Tooltip(label)
 	if b.Pressed() {
 		b.Background(c.Theme().SurfacePressed.Alpha(.18))
 	} else if b.Hovered() {

@@ -545,7 +545,8 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 		if !a.hasSel {
 			return
 		}
-		ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(ToolbarHeight).
+		dockHeight := max(ToolbarHeight, composerInset+Space24)
+		ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(dockHeight).
 			IgnoreInput(true).ZIndex(1).Material(glass.ScrollEdge{Background: a.pal.Panel, Bottom: true})
 		ui.Column(c.Key("composer-overlay")).Absolute().Left(0).Right(0).Bottom(0).AlignItems(ui.Center).
 			PaddingBottom(Space12).PassThrough().ZIndex(2).Children(func() { a.composerView(c) }).
@@ -564,9 +565,9 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 
 func (a *App) latestButton(c *ui.Context) {
 	label := S("chat.latest")
-	surface := a.pal.controlGlass()
+	surface := a.pal.composerGlass()
 	b := ui.ButtonBase(c).Label(label).Height(a.actionSize()).Padding(0, Space12).
-		Gap(Space8).Radius(RadiusPill).
+		Gap(Space8).Radius(RadiusPill).Border(1, a.pal.glassRim()).
 		Shadow(0, 4, Space12, 0, a.pal.Shadow.Alpha(.20)).Material(surface)
 	ink := a.pal.Text2
 	if b.Pressed() {
@@ -1134,41 +1135,46 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 			// bar, and three thumb-sized buttons beside a title did not fit at 390
 			// — the fourth one (More, which holds groups and the terminal)
 			// ran 39 points past the window edge and was unreachable.
+			// Keep the conversation identity in one horizontal rhythm. The title
+			// remains mounted while a refresh briefly replaces the session list, so
+			// the top-left corner never turns into an unexplained blank patch.
+			headerTitle := a.titleForKey(a.selected)
 			if ok {
-				// Keep the conversation identity in one horizontal rhythm. The
-				// title gets the flexible space; status and a short location sit
-				// at the tail. The full path remains available as a tooltip.
-				ui.Row(c).Gap(Space8).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, a.sessionTitle(s)).FontSize(15).Bold().TextColor(a.pal.Text).
-						Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-					a.headerStatus(c, s)
-					meta := s.Cwd
-					fullMeta := s.Cwd
-					if meta == "" {
-						source := a.sourceOf(s.Source)
-						if conn, ok := a.client.Conn(s.Source); ok {
-							source = conn.Source
-						}
-						meta = view.SourceLabel(source)
-						fullMeta = meta
-						if meta == string(s.Source) {
-							meta, fullMeta = "", ""
-						}
-					} else {
-						meta = view.ToolTarget(meta)
-					}
-					if a.local.Get(s.Key()).Title != "" {
-						if meta != "" {
-							meta += " · "
-						}
-						meta += S("localTitle.marker")
-					}
-					if meta != "" {
-						ui.Text(c, meta).Font(MonoCode).FontSize(11).TextColor(a.pal.Text3).
-							Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(fullMeta)
-					}
-				})
+				headerTitle = a.sessionTitle(s)
 			}
+			ui.Row(c).Gap(Space8).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, headerTitle).FontSize(15).Bold().TextColor(a.pal.Text).
+					Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+				if !ok {
+					return
+				}
+				a.headerStatus(c, s)
+				meta := s.Cwd
+				fullMeta := s.Cwd
+				if meta == "" {
+					source := a.sourceOf(s.Source)
+					if conn, ok := a.client.Conn(s.Source); ok {
+						source = conn.Source
+					}
+					meta = view.SourceLabel(source)
+					fullMeta = meta
+					if meta == string(s.Source) {
+						meta, fullMeta = "", ""
+					}
+				} else {
+					meta = view.ToolTarget(meta)
+				}
+				if a.local.Get(s.Key()).Title != "" {
+					if meta != "" {
+						meta += " · "
+					}
+					meta += S("localTitle.marker")
+				}
+				if meta != "" {
+					ui.Text(c, meta).Font(MonoCode).FontSize(11).TextColor(a.pal.Text3).
+						Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(fullMeta)
+				}
+			})
 		})
 		ui.Spacer(c).PassThrough()
 		if ok {

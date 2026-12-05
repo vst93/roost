@@ -210,7 +210,7 @@ func (a *App) clarifyFields(c *ui.Context, ask core.Ask, disabled, stale bool) {
 		if len(q.Options) > 0 {
 			ui.Row(c).Gap(Space8).Wrap().Children(func() {
 				for _, opt := range q.Options {
-					button := a.button(c, opt).Disabled(disabled)
+					button := a.button(c, opt).Radius(RadiusPill).Disabled(disabled)
 					if *value == opt {
 						button.Background(a.pal.Selected)
 					}

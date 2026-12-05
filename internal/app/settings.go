@@ -292,7 +292,7 @@ func (a *App) settingsForm(c *ui.Context) {
 		}
 		ui.Column(c.Key("settings-source-page")).Hidden(a.settingsAppearance).Grow(1).MinHeight(0).Children(func() {
 			ui.Scroll(c.Key("settings-content")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(settingsWorkspaceWidth).Padding(top, padding, Space24, padding).Gap(Space16).Children(func() {
+				ui.Column(c).FillWidth().MaxWidth(settingsWorkspaceWidth).AlignSelf(ui.Center).Padding(top, padding, Space24, padding).Gap(Space16).Children(func() {
 					if a.form.editing != nil {
 						a.sourceFields(c)
 					} else if a.settingsSection == settingsLocal {
@@ -304,14 +304,14 @@ func (a *App) settingsForm(c *ui.Context) {
 			})
 			if a.form.editing != nil {
 				ui.Column(c).FillWidth().Padding(Space4, padding, Space12, padding).Children(func() {
-					ui.Column(c).FillWidth().MaxWidth(settingsWorkspaceWidth).Padding(Space8).Radius(RadiusCard).
+					ui.Column(c).FillWidth().MaxWidth(settingsWorkspaceWidth).AlignSelf(ui.Center).Padding(Space8).Radius(RadiusCard).
 						Border(1, a.pal.Stroke).Material(a.pal.composerGlass()).Children(func() { a.sourceActions(c, a.form.editing) })
 				})
 			}
 		})
 		ui.Scroll(c.Key("settings-appearance-page")).Hidden(!a.settingsAppearance).Grow(1).MinHeight(0).
 			FillWidth().Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(settingsWorkspaceWidth).Padding(top, padding, Space24, padding).Gap(Space16).
+			ui.Column(c).FillWidth().MaxWidth(settingsWorkspaceWidth).AlignSelf(ui.Center).Padding(top, padding, Space24, padding).Gap(Space16).
 				Children(func() { a.appearanceFields(c) })
 		})
 	})
@@ -319,6 +319,17 @@ func (a *App) settingsForm(c *ui.Context) {
 
 func (a *App) settingsHeading(c *ui.Context, title string) {
 	ui.Text(c, title).FontSize(22).Bold().TextColor(a.pal.Text)
+}
+
+func (a *App) settingsGroup(c *ui.Context, title, hint string, children func()) {
+	ui.Column(c).FillWidth().MaxWidth(fieldWidth).Gap(Space8).Children(func() {
+		ui.Text(c, title).FontSize(FontBodySm).Bold().TextColor(a.pal.Text)
+		if hint != "" {
+			ui.Text(c, hint).FontSize(11).TextColor(a.pal.Text3).Wrap()
+		}
+		ui.Column(c).Padding(Space12).Gap(Space12).Radius(RadiusCard).
+			Border(1, a.pal.Stroke).Material(a.pal.composerGlass()).Children(children)
+	})
 }
 
 func (a *App) sectionTitle(c *ui.Context, title string) {
@@ -530,49 +541,46 @@ func (a *App) confirmDialog(c *ui.Context) {
 // appearanceFields is the theme, language and notification controls.
 func (a *App) appearanceFields(c *ui.Context) {
 	s := a.settings.Get()
-	a.settingsHeading(c, S("settings.appearance"))
 
-	ui.Column(c).Gap(Space4).Children(func() {
-		a.label(c, S("settings.theme"), a.pal.Text3)
-		idx := 0
-		switch s.Theme {
-		case "dark":
-			idx = 1
-		case "light":
-			idx = 2
-		}
-		if a.glassSegmented(c, &idx, S("settings.themeSystem"), S("settings.themeDark"), S("settings.themeLight")).MinHeight(a.segmentedHeight()).Changed() {
-			name := []string{"system", "dark", "light"}[idx]
-			a.setSettings(func(st *store.Settings) { st.Theme = name })
-		}
-	})
-
-	ui.Column(c).Gap(Space4).Children(func() {
-		a.label(c, S("settings.language"), a.pal.Text3)
-		idx := 0
-		if s.Lang == "zh-Hans" {
-			idx = 1
-		}
-		if a.glassSegmented(c, &idx, "English", "中文").MinHeight(a.segmentedHeight()).Changed() {
-			lang := "en"
-			if idx == 1 {
-				lang = "zh-Hans"
+	a.settingsGroup(c, S("settings.appearance"), "", func() {
+		ui.Column(c).Gap(Space4).Children(func() {
+			a.label(c, S("settings.theme"), a.pal.Text3)
+			idx := 0
+			switch s.Theme {
+			case "dark":
+				idx = 1
+			case "light":
+				idx = 2
 			}
-			a.setSettings(func(st *store.Settings) { st.Lang = lang })
-		}
+			if a.glassSegmented(c, &idx, S("settings.themeSystem"), S("settings.themeDark"), S("settings.themeLight")).MinHeight(a.segmentedHeight()).Changed() {
+				name := []string{"system", "dark", "light"}[idx]
+				a.setSettings(func(st *store.Settings) { st.Theme = name })
+			}
+		})
+		ui.Column(c).Gap(Space4).Children(func() {
+			a.label(c, S("settings.language"), a.pal.Text3)
+			idx := 0
+			if s.Lang == "zh-Hans" {
+				idx = 1
+			}
+			if a.glassSegmented(c, &idx, "English", "中文").MinHeight(a.segmentedHeight()).Changed() {
+				lang := "en"
+				if idx == 1 {
+					lang = "zh-Hans"
+				}
+				a.setSettings(func(st *store.Settings) { st.Lang = lang })
+			}
+		})
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, S("settings.notifications")).FontSize(13).TextColor(a.pal.Text).Grow(1)
+			notify := s.Notify
+			if ui.Switch(c, &notify).Label(S("settings.notifications")).MinHeight(a.tapMin()).MinWidth(a.tapMin()).Changed() {
+				a.setSettings(func(st *store.Settings) { st.Notify = notify })
+			}
+		})
 	})
 
-	ui.Row(c).Padding(Space12).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).
-		Border(1, a.pal.Stroke).Material(a.pal.chrome()).Children(func() {
-		ui.Text(c, S("settings.notifications")).FontSize(13).TextColor(a.pal.Text).Grow(1)
-		notify := s.Notify
-		if ui.Switch(c, &notify).Label(S("settings.notifications")).MinHeight(a.tapMin()).MinWidth(a.tapMin()).Changed() {
-			a.setSettings(func(st *store.Settings) { st.Notify = notify })
-		}
-	})
-
-	ui.Column(c).Gap(Space4).Children(func() {
-		a.label(c, S("settings.readingWidth"), a.pal.Text3)
+	a.settingsGroup(c, S("settings.readingWidth"), "", func() {
 		idx := 0
 		if s.WideChat {
 			idx = 1
@@ -583,89 +591,87 @@ func (a *App) appearanceFields(c *ui.Context) {
 		}
 	})
 
-	a.sectionTitle(c, S("tab.terminal"))
-	ui.Column(c).Gap(Space4).Children(func() {
-		a.label(c, S("settings.terminalCursor"), a.pal.Text3)
-		idx := 0
-		switch s.TerminalCursor {
-		case "underline":
-			idx = 1
-		case "block":
-			idx = 2
-		}
-		if a.glassSegmented(c, &idx, S("settings.cursorBar"), S("settings.cursorUnderline"), S("settings.cursorBlock")).MinHeight(a.segmentedHeight()).Changed() {
-			cursor := []string{"bar", "underline", "block"}[idx]
-			a.setSettings(func(st *store.Settings) { st.TerminalCursor = cursor })
-		}
-	})
-	ui.Column(c).Gap(Space4).Children(func() {
-		a.label(c, S("settings.terminalFontSize"), a.pal.Text3)
-		sizes := []float32{12, 13, 14, 15, 16}
-		idx := 1
-		for i, sz := range sizes {
-			if s.TerminalFontSize == sz {
-				idx = i
-				break
+	a.settingsGroup(c, S("tab.terminal"), "", func() {
+		ui.Column(c).Gap(Space4).Children(func() {
+			a.label(c, S("settings.terminalCursor"), a.pal.Text3)
+			idx := 0
+			switch s.TerminalCursor {
+			case "underline":
+				idx = 1
+			case "block":
+				idx = 2
 			}
-		}
-		if a.glassSegmented(c, &idx, "12", "13", "14", "15", "16").MinHeight(a.segmentedHeight()).Changed() {
-			sz := sizes[idx]
-			a.setSettings(func(st *store.Settings) { st.TerminalFontSize = sz })
-		}
-	})
-	ui.Row(c).Padding(Space12).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).
-		Border(1, a.pal.Stroke).Material(a.pal.chrome()).Children(func() {
-		ui.Text(c, S("settings.terminalCopyOnSelect")).FontSize(13).TextColor(a.pal.Text).Grow(1)
-		copyOnSelect := s.TerminalCopyOnSelect
-		if ui.Switch(c, &copyOnSelect).Label(S("settings.terminalCopyOnSelect")).MinHeight(a.tapMin()).MinWidth(a.tapMin()).Changed() {
-			a.setSettings(func(st *store.Settings) { st.TerminalCopyOnSelect = copyOnSelect })
-		}
-	})
-	ui.Column(c).Gap(Space4).Children(func() {
-		a.label(c, S("settings.terminalPadding"), a.pal.Text3)
-		presets := []struct{ x, y float32 }{
-			{8, 6}, {12, 8}, {16, 12}, {20, 16}, {24, 20},
-		}
-		labels := []string{"8 × 6", "12 × 8", "16 × 12", "20 × 16", "24 × 20"}
-		idx := 2
-		for i, padding := range presets {
-			if s.TerminalPaddingX == padding.x && s.TerminalPaddingY == padding.y {
-				idx = i
-				break
+			if a.glassSegmented(c, &idx, S("settings.cursorBar"), S("settings.cursorUnderline"), S("settings.cursorBlock")).MinHeight(a.segmentedHeight()).Changed() {
+				cursor := []string{"bar", "underline", "block"}[idx]
+				a.setSettings(func(st *store.Settings) { st.TerminalCursor = cursor })
 			}
-		}
-		if a.glassSegmented(c, &idx, labels...).MinHeight(a.segmentedHeight()).Changed() {
-			padding := presets[idx]
-			a.setSettings(func(st *store.Settings) {
-				st.TerminalPaddingX, st.TerminalPaddingY = padding.x, padding.y
-			})
-		}
+		})
+		ui.Column(c).Gap(Space4).Children(func() {
+			a.label(c, S("settings.terminalFontSize"), a.pal.Text3)
+			sizes := []float32{12, 13, 14, 15, 16}
+			idx := 1
+			for i, sz := range sizes {
+				if s.TerminalFontSize == sz {
+					idx = i
+					break
+				}
+			}
+			if a.glassSegmented(c, &idx, "12", "13", "14", "15", "16").MinHeight(a.segmentedHeight()).Changed() {
+				sz := sizes[idx]
+				a.setSettings(func(st *store.Settings) { st.TerminalFontSize = sz })
+			}
+		})
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, S("settings.terminalCopyOnSelect")).FontSize(13).TextColor(a.pal.Text).Grow(1)
+			copyOnSelect := s.TerminalCopyOnSelect
+			if ui.Switch(c, &copyOnSelect).Label(S("settings.terminalCopyOnSelect")).MinHeight(a.tapMin()).MinWidth(a.tapMin()).Changed() {
+				a.setSettings(func(st *store.Settings) { st.TerminalCopyOnSelect = copyOnSelect })
+			}
+		})
+		ui.Column(c).Gap(Space4).Children(func() {
+			a.label(c, S("settings.terminalPadding"), a.pal.Text3)
+			presets := []struct{ x, y float32 }{{8, 6}, {12, 8}, {16, 12}, {20, 16}, {24, 20}}
+			labels := []string{"8 × 6", "12 × 8", "16 × 12", "20 × 16", "24 × 20"}
+			idx := 2
+			for i, padding := range presets {
+				if s.TerminalPaddingX == padding.x && s.TerminalPaddingY == padding.y {
+					idx = i
+					break
+				}
+			}
+			if a.glassSegmented(c, &idx, labels...).MinHeight(a.segmentedHeight()).Changed() {
+				padding := presets[idx]
+				a.setSettings(func(st *store.Settings) {
+					st.TerminalPaddingX, st.TerminalPaddingY = padding.x, padding.y
+				})
+			}
+		})
 	})
 
-	a.sectionTitle(c, "Roost Relay")
-	ui.Row(c).Padding(Space12).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).
-		Border(1, a.pal.Stroke).Material(a.pal.chrome()).Children(func() {
-		ui.Text(c, S("settings.relayServer")).FontSize(13).TextColor(a.pal.Text).Grow(1)
-		enabled := s.RelayEnabled
-		if ui.Switch(c, &enabled).Label(S("settings.relayServer")).MinHeight(a.tapMin()).MinWidth(a.tapMin()).Changed() {
-			a.setSettings(func(st *store.Settings) {
-				st.RelayEnabled = enabled
-				if enabled && strings.TrimSpace(st.RelayListen) == "" {
-					st.RelayListen = "127.0.0.1:9443"
-				}
-			})
+	a.settingsGroup(c, "Roost Relay", "", func() {
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, S("settings.relayServer")).FontSize(13).TextColor(a.pal.Text).Grow(1)
+			enabled := s.RelayEnabled
+			if ui.Switch(c, &enabled).Label(S("settings.relayServer")).MinHeight(a.tapMin()).MinWidth(a.tapMin()).Changed() {
+				a.setSettings(func(st *store.Settings) {
+					st.RelayEnabled = enabled
+					if enabled && strings.TrimSpace(st.RelayListen) == "" {
+						st.RelayListen = "127.0.0.1:9443"
+					}
+				})
+			}
+		})
+		if s.RelayEnabled {
+			listen := s.RelayListen
+			if listen == "" {
+				listen = "127.0.0.1:9443"
+			}
+			ui.Text(c, fmt.Sprintf(S("settings.relayListening"), listen)).FontSize(11).TextColor(a.pal.Text2)
+		}
+		if a.relayErr != nil {
+			ui.Text(c, a.relayErr.Error()).FontSize(11).TextColor(a.pal.Blocked)
 		}
 	})
-	if s.RelayEnabled {
-		listen := s.RelayListen
-		if listen == "" {
-			listen = "127.0.0.1:9443"
-		}
-		ui.Text(c, fmt.Sprintf(S("settings.relayListening"), listen)).FontSize(11).TextColor(a.pal.Text2)
-	}
-	if a.relayErr != nil {
-		ui.Text(c, a.relayErr.Error()).FontSize(11).TextColor(a.pal.Blocked)
-	}
 }
 
 // testSource probes the source in the form without saving it.

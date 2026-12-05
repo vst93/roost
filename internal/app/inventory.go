@@ -93,13 +93,15 @@ func (a *App) cycleInventory() {
 	a.setInventory(choices[(slices.Index(choices, a.inventory)+1)%len(choices)])
 }
 
+const paneSelectorMaxWidth float32 = 176
+
 func (a *App) paneSelector(c *ui.Context) {
 	showing := a.originalTerminalVisible()
 	selected := 0
 	if showing {
 		selected = 1
 	}
-	if a.glassSegmented(c, &selected, S("tab.chat"), S("tab.terminal")).Changed() {
+	if a.glassSegmented(c, &selected, S("tab.chat"), S("tab.terminal")).MaxWidth(paneSelectorMaxWidth).Shrink(0).Changed() {
 		if selected == 1 && !showing {
 			a.openTerminal()
 		} else if selected == 0 && showing {

@@ -87,7 +87,7 @@ func (a *App) composerView(c *ui.Context) {
 		}
 		ui.Column(c).Padding(Space8).Gap(Space4).Radius(RadiusPanel).
 			Border(1, a.pal.fieldRim()).Material(a.pal.composerGlass()).
-			Shadow(0, 4, Space16, 0, a.pal.Shadow.Alpha(.14)).Children(func() {
+			Shadow(0, 6, Space16, 0, a.pal.Shadow.Alpha(.18)).Children(func() {
 			ui.Row(c).Gap(Space4).AlignItems(ui.End).FillWidth().Children(func() {
 				maxHeight := composerEditorMaxHeight(h)
 				// Replace the theme's tall minimum with one thumb-sized line.
