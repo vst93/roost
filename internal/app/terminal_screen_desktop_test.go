@@ -31,6 +31,14 @@ func TestPaneKeyboardReportsNativeTerminalSize(t *testing.T) {
 	if len(got) != 4 || got[0] != 132 || got[1] != 42 || got[2] != 9 || got[3] != 18 {
 		t.Fatalf("reported size = %v", got)
 	}
+	if err := conn.ResizePixels(132, 25, 9, 18); err != nil {
+		t.Fatal(err)
+	}
+	got = nil
+	conn.retryResize()
+	if len(got) != 4 || got[0] != 132 || got[1] != 25 || got[2] != 9 || got[3] != 18 {
+		t.Fatalf("reconnected terminal size = %v", got)
+	}
 	_ = conn.Close()
 	if !released {
 		t.Fatal("closing the terminal did not release the resize stream")
@@ -106,6 +114,13 @@ func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 	tt.Frame()
 	if cols, _ := a.term.native.view.Size(); cols >= oldCols || cols != a.term.native.cols {
 		t.Fatalf("grid did not reflow on resize: %d columns, was %d", cols, oldCols)
+	}
+	oldRows := a.term.native.rows
+	tt.SetSize(960, 560)
+	tt.Frame()
+	tt.Frame()
+	if _, rows := a.term.native.view.Size(); rows >= oldRows || rows != a.term.native.rows {
+		t.Fatalf("grid did not follow the shorter terminal pane: %d rows, was %d", rows, oldRows)
 	}
 	if err := tt.Click(S("terminal.focus")); err != nil {
 		t.Fatal(err)

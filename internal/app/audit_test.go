@@ -128,7 +128,7 @@ func TestToastStaysInsideTheWindow(t *testing.T) {
 	}
 }
 
-func TestJumpToLatestCoversNothing(t *testing.T) {
+func TestJumpToLatestFloatsAboveTranscript(t *testing.T) {
 	for _, size := range []struct {
 		name string
 		w, h int
@@ -189,6 +189,7 @@ func TestJumpToLatestCoversNothing(t *testing.T) {
 				tt.Frame()
 			}
 			latest := S("chat.latest")
+			behindChip, behindEditor := false, false
 			for _, draft := range []string{"", "first\nsecond\nthird\nfourth\nfifth\nsixth\nseventh"} {
 				a.composer = draft
 				a.saveDraft()
@@ -200,11 +201,16 @@ func TestJumpToLatestCoversNothing(t *testing.T) {
 					t.Fatalf("jump overlaps lower controls: jump=%+v queue=%+v editor=%+v", chip, queue, editor)
 				}
 				for _, n := range tt.AccessAll() {
-					if n.Name != latest && n.Bounds.W > 0 && n.Bounds.H > 0 &&
-						(n.Role == ui.RoleText || n.Role == ui.RoleButton) && overlap(chip, n.Bounds) {
-						t.Fatalf("jump covers %q: jump=%+v content=%+v", n.Name, chip, n.Bounds)
+					if n.Role == ui.RoleText {
+						behindEditor = behindEditor || overlap(editor, n.Bounds)
+					}
+					if n.Name != latest && (n.Role == ui.RoleText || n.Role == ui.RoleButton) {
+						behindChip = behindChip || overlap(chip, n.Bounds)
 					}
 				}
+			}
+			if !behindChip || !behindEditor {
+				t.Fatalf("transcript should extend behind the chip and editor: chip=%t editor=%t", behindChip, behindEditor)
 			}
 			tap(S("queue.showAll"))
 			if !a.queueExpanded {

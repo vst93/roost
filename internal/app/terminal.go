@@ -166,7 +166,6 @@ func (a *App) readTerminal() {
 				t.copied, t.copyErr = false, nil
 			}
 			t.screen, t.readAt = screen, time.Now()
-			t.resizeErr = nil
 			if tryNative {
 				t.nativeTried = true
 				if renderErr == nil {
@@ -304,9 +303,9 @@ func (a *App) terminalGlass(c *ui.Context, sheet ui.Element) {
 		sheet.Background(a.pal.Bg).Border(1, a.pal.Hairline)
 		return
 	}
-	top, bottom, rim := a.pal.Elevated.Alpha(.38), a.pal.Bg.Alpha(.24), ui.RGBA(255, 255, 255, .16)
+	top, bottom, rim := a.pal.Elevated.Alpha(.24), a.pal.Bg.Alpha(.12), ui.RGBA(255, 255, 255, .12)
 	if a.pal.isLight() {
-		top, bottom, rim = a.pal.Bg.Alpha(.66), a.pal.Bg.Alpha(.18), ui.RGBA(255, 255, 255, .86)
+		top, bottom, rim = a.pal.Bg.Alpha(.50), a.pal.Bg.Alpha(.10), ui.RGBA(255, 255, 255, .64)
 	}
 	sheet.Gradient(top, bottom, 155).Border(1, a.pal.Stroke).DrawOver(func(p *ui.Painter, r ui.Rect) {
 		p.Stroke(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, rim, RadiusPanel-1, 1)

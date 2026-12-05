@@ -890,6 +890,12 @@ func (a *App) removeSource(id core.SourceID) {
 	}
 	s.Sources = kept
 	delete(s.Access, id)
+	for kind, prefs := range s.Sidebar {
+		if prefs.Source == id {
+			prefs.Source = ""
+			s.Sidebar[kind] = prefs
+		}
+	}
 	if !a.prepareReconnect() {
 		return
 	}
@@ -897,6 +903,14 @@ func (a *App) removeSource(id core.SourceID) {
 		a.form.err = err
 		a.refresh()
 		return
+	}
+	if a.sidebarNav.source == id {
+		a.sidebarNav.source = ""
+	}
+	for i := range a.inventoryFilters {
+		if a.inventoryFilters[i].source == id {
+			a.inventoryFilters[i].source = ""
+		}
 	}
 	for _, field := range []string{"token", "user", "pass"} {
 		if err := mygo.Secrets.Delete(string(id) + "/" + field); err != nil {

@@ -77,15 +77,15 @@ func (a *App) resolveWorkspaceSource() {
 		return
 	}
 	conns := a.locationConnections()
+	if len(conns) == 0 {
+		return
+	}
 	for _, conn := range conns {
 		if conn.Source.ID == a.sidebarNav.source {
 			return
 		}
 	}
-	a.sidebarNav.source = ""
-	if len(conns) > 0 {
-		a.sidebarNav.source = conns[0].Source.ID
-	}
+	a.sidebarNav.source = conns[0].Source.ID
 }
 
 func (a *App) cycleInventory() {

@@ -64,6 +64,72 @@ const (
 	groupStatus
 )
 
+func sidebarPreferenceKey(kind inventoryKind) string {
+	switch kind {
+	case inventoryHerdr:
+		return "herdr"
+	case inventoryHistory:
+		return "history"
+	default:
+		return "hermes"
+	}
+}
+
+func sidebarPreferencesOf(n sidebarState) store.SidebarPreferences {
+	return store.SidebarPreferences{
+		Source: n.source, Query: n.query, Filter: n.filter, Drafts: n.drafts,
+		Pinned: n.pinned, Group: n.group, Sort: n.sort, Location: n.location,
+		PaneType: n.paneType, Grouping: n.grouping,
+	}
+}
+
+func sidebarStateFromPreferences(p store.SidebarPreferences) sidebarState {
+	return sidebarState{
+		source: p.Source, query: p.Query, filter: p.Filter, drafts: p.Drafts,
+		pinned: p.Pinned, group: p.Group, sort: p.Sort, location: p.Location,
+		paneType: p.PaneType, grouping: p.Grouping,
+	}
+}
+
+func (a *App) restoreSidebarPreferences() {
+	if a.settings == nil {
+		return
+	}
+	saved := a.settings.Get().Sidebar
+	for kind := inventoryKind(0); kind < inventoryCount; kind++ {
+		a.inventoryFilters[kind] = sidebarStateFromPreferences(saved[sidebarPreferenceKey(kind)])
+	}
+	a.sidebarNav = a.inventoryFilters[a.inventory]
+}
+
+func (a *App) saveSidebarPreferences(sourceChanged bool) {
+	if a.settings == nil {
+		return
+	}
+	key := sidebarPreferenceKey(a.inventory)
+	previous := a.settings.Get().Sidebar[key]
+	prefs := sidebarPreferencesOf(a.sidebarNav)
+	if !sourceChanged {
+		// Connection and inventory changes can temporarily pick another source.
+		prefs.Source = previous.Source
+	}
+	if prefs == previous {
+		return
+	}
+	if err := a.settings.Update(func(s *store.Settings) {
+		if prefs == (store.SidebarPreferences{}) {
+			delete(s.Sidebar, key)
+			return
+		}
+		if s.Sidebar == nil {
+			s.Sidebar = make(map[string]store.SidebarPreferences)
+		}
+		s.Sidebar[key] = prefs
+	}); err != nil {
+		a.toastErr(err.Error())
+	}
+}
+
 func (a *App) filteredGroups() []view.Group {
 	return a.filterSidebarGroups(a.inventoryGroups(a.groups()))
 }
@@ -162,6 +228,7 @@ func (a *App) resetSidebarFilters() {
 	a.sidebarNav.group = ""
 	a.sidebarNav.location, a.sidebarNav.paneType = locationAll, paneAll
 	a.sidebarList.ScrollTo(0, ui.Start)
+	a.saveSidebarPreferences(a.inventory != inventoryHerdr)
 }
 
 func (a *App) needsSessions() []core.SessionKey {
@@ -218,11 +285,6 @@ func (a *App) nextNeeds() {
 func (a *App) sidebarControls(c *ui.Context) {
 	a.resolveWorkspaceSource()
 	conns := a.locationConnections()
-	if a.sidebarNav.source != "" {
-		if _, ok := a.client.Conn(a.sidebarNav.source); !ok {
-			a.sidebarNav.source = ""
-		}
-	}
 	status := a.sidebarFilterStatus()
 	ui.Row(c).Padding(Space8, Space16, Space12, Space16).Gap(Space8).AlignItems(ui.Center).Children(func() {
 		title := S("sidebar.sessionsTitle")
@@ -239,8 +301,11 @@ func (a *App) sidebarControls(c *ui.Context) {
 		a.sourceScope(c, conns)
 		trigger := bareIconSquare(c, "filter", S("sidebar.filtersLabel"), a.actionSize()).
 			Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel)
-		if a.sidebarFiltersActive() || a.sidebarNav.panel || a.sidebarNav.sort != sortDefault || a.sidebarNav.grouping != groupNone {
-			trigger.Background(a.pal.Selected).TextColor(a.pal.AccentText)
+		active := a.sidebarFiltersActive() || a.sidebarNav.sort != sortDefault || a.sidebarNav.grouping != groupNone
+		if active {
+			trigger.DrawOver(func(p *ui.Painter, r ui.Rect) {
+				p.Fill(ui.Rect{X: r.X + r.W - 8, Y: r.Y + 4, W: 4, H: 4}, a.pal.Accent, 2)
+			})
 		}
 		if a.sidebarNav.refocusFilters {
 			trigger.Focus()
@@ -310,6 +375,7 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 	})
 	if sel.Trigger.Changed() {
 		a.sidebarList.ScrollTo(0, ui.Start)
+		a.saveSidebarPreferences(true)
 	}
 }
 
@@ -321,6 +387,7 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 		w = a.sidebarWidth
 	}
 	n := &a.sidebarNav
+	before := sidebarPreferencesOf(*n)
 	panel := ui.PopoverBase(c, trigger, &n.panel, func(panel ui.Element) {
 		a.popoverSurface(c, panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).
 			Width(w-2*Space16).MarginTop(Space4).Radius(RadiusPanel).Clip())
@@ -402,6 +469,9 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 		n.refocusFilters = true
 		c.Invalidate()
 	}
+	if sidebarPreferencesOf(*n) != before {
+		a.saveSidebarPreferences(false)
+	}
 }
 
 func (a *App) sidebarChoices(c *ui.Context, label string, value *int, rows [][]string) {
@@ -423,17 +493,20 @@ func (a *App) sidebarFilterChoice(c *ui.Context, value *int, option int, label s
 	checked := *value == option
 	b := ui.ButtonBase(c).Label(label).Role(ui.RoleRadio).Checked(checked).Grow(1).Basis(0).
 		MinHeight(a.actionSize()).Radius(RadiusPill).Padding(0, Space4)
-	color := a.pal.Text2
+	ink := a.pal.Text2
 	if checked {
-		b.Material(a.pal.controlGlassPressed())
-		color = a.pal.AccentText
-	} else if b.Hovered() || b.Pressed() {
+		ink = a.pal.AccentText
+	}
+	if b.Hovered() || b.Pressed() {
 		b.Material(a.pal.controlGlassHover())
 	} else {
 		b.Material(a.pal.controlGlass())
 	}
 	b.Children(func() {
-		ui.Text(c, label).FontSize(12).TextColor(color).MaxLines(1)
+		text := ui.Text(c, label).FontSize(12).TextColor(ink).MaxLines(1)
+		if checked {
+			text.Bold()
+		}
 	})
 	if b.Clicked() && !checked {
 		*value = option

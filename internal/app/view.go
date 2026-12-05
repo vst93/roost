@@ -464,18 +464,18 @@ func (p Palette) glassRim() ui.Color {
 // make the material legible on both white and dark canvases.
 func (p Palette) chrome() chromeGlass {
 	if p.isLight() {
-		return chromeGlass{tint: p.Elevated.Alpha(.48), blur: Space8, rim: p.glassRim()}
+		return chromeGlass{tint: p.Elevated.Alpha(.34), blur: Space8, rim: p.glassRim()}
 	}
-	return chromeGlass{tint: p.Elevated.Alpha(.42), blur: Space8, rim: p.glassRim()}
+	return chromeGlass{tint: p.Elevated.Alpha(.28), blur: Space8, rim: p.glassRim()}
 }
 
 // controlGlass is a little denser than a toolbar glass. Small buttons need a
 // visible face to read as objects, especially when several are grouped.
 func (p Palette) controlGlass() chromeGlass {
 	if p.isLight() {
-		return chromeGlass{tint: p.Elevated.Alpha(.48), blur: Space8}
+		return chromeGlass{tint: p.Elevated.Alpha(.30), blur: Space8}
 	}
-	return chromeGlass{tint: p.Elevated.Alpha(.44), blur: Space8}
+	return chromeGlass{tint: p.Elevated.Alpha(.25), blur: Space8}
 }
 
 func (p Palette) controlGlassHover() chromeGlass {
@@ -528,15 +528,14 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 		first, last := a.list.Visible()
 		showLatest := a.hasSel && last >= first && (len(a.transcript) > 0 || a.preview != nil) && !a.list.AtEnd()
 		jumpBottom := composerInset + Space12
-		bottom := float32(0)
-		if showLatest {
-			bottom = jumpBottom + a.actionSize() + Space4
+		bottom, tail := float32(0), composerInset
+		if c.Preferences().ReduceTransparency {
+			bottom, tail = composerInset, 0
+			if showLatest {
+				bottom = jumpBottom + a.actionSize() + Space4
+			}
 		}
 		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(bottom).Children(func() {
-			tail := composerInset
-			if showLatest {
-				tail = 0
-			}
 			a.transcriptView(c, listInset, tail, len(turns) > 1)
 		})
 		if sideTurnRail(c) {
@@ -545,12 +544,10 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 		if !a.hasSel {
 			return
 		}
-		dockHeight := max(ToolbarHeight, composerInset+Space24)
-		ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(dockHeight).
-			IgnoreInput(true).ZIndex(1).Material(glass.ScrollEdge{Background: a.pal.Panel, Bottom: true})
 		ui.Column(c.Key("composer-overlay")).Absolute().Left(0).Right(0).Bottom(0).AlignItems(ui.Center).
-			PaddingBottom(Space12).PassThrough().ZIndex(2).Children(func() { a.composerView(c) }).
+			PaddingBottom(Space12).PassThrough().ZIndex(1).Children(func() { a.composerView(c) }).
 			DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
+				// Keep the list's trailing space in sync with the laid-out dock.
 				if bounds.H != a.composerOverlayHeight {
 					a.composerOverlayHeight = bounds.H
 					c.Invalidate()
@@ -558,7 +555,7 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 			})
 		if showLatest {
 			ui.Row(c.Key("latest-overlay")).Absolute().Left(0).Right(0).Bottom(jumpBottom).
-				Justify(ui.Center).PassThrough().ZIndex(3).Children(func() { a.latestButton(c) })
+				Justify(ui.Center).PassThrough().ZIndex(2).Children(func() { a.latestButton(c) })
 		}
 	})
 }
@@ -568,16 +565,16 @@ func (a *App) latestButton(c *ui.Context) {
 	surface := a.pal.composerGlass()
 	b := ui.ButtonBase(c).Label(label).Height(a.actionSize()).Padding(0, Space12).
 		Gap(Space8).Radius(RadiusPill).Border(1, a.pal.glassRim()).
-		Shadow(0, 4, Space12, 0, a.pal.Shadow.Alpha(.20)).Material(surface)
+		Shadow(0, 4, Space12, 0, a.pal.Shadow.Alpha(.20))
 	ink := a.pal.Text2
 	if b.Pressed() {
 		ink = a.pal.Text
-		b.Material(a.pal.controlGlassPressed())
+		surface.tint = a.pal.Selected.Alpha(.42)
 	} else if b.Hovered() {
 		ink = a.pal.Text
-		b.Material(a.pal.controlGlassHover())
+		surface.tint = a.pal.Hover.Alpha(.34)
 	}
-	b.Children(func() {
+	b.Material(surface).Children(func() {
 		ui.Icon(c, icon("arrow-down")).Size(14, 14).TextColor(ink)
 		ui.Text(c, label).FontSize(12).TextColor(ink)
 	})

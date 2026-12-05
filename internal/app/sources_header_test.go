@@ -368,6 +368,15 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 	if a.sidebarNav.sort != sortOldest {
 		t.Error("G3 the order did not change")
 	}
+	settings, err := store.Open(filepath.Dir(a.settings.Path()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened := New(nil, settings, a.local)
+	defer reopened.Close()
+	if reopened.sidebarNav.sort != sortOldest || reopened.sidebarNav.panel {
+		t.Fatalf("G3 reopening restored the wrong sort or panel state: %+v", reopened.sidebarNav)
+	}
 	a.sidebarNav.query = "Recent"
 	tt.Frame()
 	if !tt.HasText(fmt.Sprintf(S("sidebar.filterCount"), 1, 3)) {

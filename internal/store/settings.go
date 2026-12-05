@@ -24,6 +24,22 @@ import (
 	"github.com/vst93/roost/internal/core"
 )
 
+// SidebarPreferences are the durable list choices for one inventory. The
+// panel's open state and animation bookkeeping stay in memory; these values
+// describe how the inventory should normally be presented on the next launch.
+type SidebarPreferences struct {
+	Source   core.SourceID `json:"source,omitempty"`
+	Query    string        `json:"query,omitempty"`
+	Filter   int           `json:"filter,omitempty"`
+	Drafts   bool          `json:"drafts,omitempty"`
+	Pinned   bool          `json:"pinned,omitempty"`
+	Group    string        `json:"group,omitempty"`
+	Sort     int           `json:"sort,omitempty"`
+	Location int           `json:"location,omitempty"`
+	PaneType int           `json:"pane_type,omitempty"`
+	Grouping int           `json:"grouping,omitempty"`
+}
+
 // Settings is the whole configuration file.
 type Settings struct {
 	Sources []core.Source `json:"sources"`
@@ -49,6 +65,10 @@ type Settings struct {
 	// Zero values use the defaults of 16 DIPs horizontally and 12 vertically.
 	TerminalPaddingX float32 `json:"terminal_padding_x,omitempty"`
 	TerminalPaddingY float32 `json:"terminal_padding_y,omitempty"`
+	// Sidebar stores durable filter and ordering choices by inventory name
+	// (hermes, herdr, history). It is intentionally separate from local
+	// drafts and reading positions: these are view preferences, not session data.
+	Sidebar map[string]SidebarPreferences `json:"sidebar,omitempty"`
 	// WideChat expands the conversation reading column across the right pane.
 	WideChat bool `json:"wide_chat,omitempty"`
 	// RelayEnabled runs Roost's built-in authenticated relay server inside the desktop app.
@@ -71,6 +91,13 @@ func cloneSettings(s Settings) Settings {
 			m[k] = v
 		}
 		s.Access = m
+	}
+	if s.Sidebar != nil {
+		m := make(map[string]SidebarPreferences, len(s.Sidebar))
+		for k, v := range s.Sidebar {
+			m[k] = v
+		}
+		s.Sidebar = m
 	}
 	return s
 }

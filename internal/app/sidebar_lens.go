@@ -18,9 +18,9 @@ func (a *App) paneLens(c *ui.Context) {
 		pane.Background(a.pal.Bg).Border(1, a.pal.Hairline)
 		return
 	}
-	rim := ui.RGBA(255, 255, 255, .19)
+	rim := ui.RGBA(255, 255, 255, .14)
 	if a.pal.isLight() {
-		rim = ui.RGBA(255, 255, 255, .95)
+		rim = ui.RGBA(255, 255, 255, .78)
 	}
 	top, bottom := a.pal.lensTint()
 	pane.Gradient(top, bottom, 155).

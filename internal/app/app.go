@@ -254,6 +254,7 @@ func New(win *mygo.Window, settings *store.File, local *store.Local) *App {
 		following:    true,
 		sidebarWidth: SidebarWidth,
 	}
+	a.restoreSidebarPreferences()
 	if win != nil {
 		a.applyLook()
 	}

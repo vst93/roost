@@ -135,6 +135,9 @@ func (a *Adapter) ResizeTerminal(ctx context.Context, s core.Session, cols, rows
 	frame, closed := a.terminalOutput()
 	a.resizeMu.Lock()
 	defer a.resizeMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if a.resizeControl != nil && (a.resizeTarget != s.ID || !a.resizeControl.healthy()) {
 		a.resizeControl.close()
 		a.resizeControl, a.resizeTarget = nil, ""
@@ -153,7 +156,11 @@ func (a *Adapter) ResizeTerminal(ctx context.Context, s core.Session, cols, rows
 				return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", socket)
 			}
 		}
-		control, err := openTerminalControl(a.terminalCtx, dial, s.ID, cols, rows, cellWidth, cellHeight)
+		handshake, cancel := context.WithCancel(ctx)
+		stop := context.AfterFunc(a.terminalCtx, cancel)
+		control, err := openTerminalControl(handshake, dial, s.ID, cols, rows, cellWidth, cellHeight)
+		stop()
+		cancel()
 		if err != nil {
 			return &adapter.Unavailable{Addr: "herdr terminal control", Err: err}
 		}

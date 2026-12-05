@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -31,6 +32,7 @@ type terminalScreen struct {
 	copyOnSelect        bool
 	live                atomic.Bool
 	typing              atomic.Bool
+	resizeRetryAt       time.Time
 }
 
 // Herdr owns the terminal. MyGo has a display grid and an output sink for
@@ -48,6 +50,8 @@ type paneKeyboard struct {
 	failed       func(error)
 	beginInput   func()
 	inputDone    func()
+	resizeMu     sync.Mutex
+	size         [4]int
 }
 
 func (p *paneKeyboard) Read([]byte) (int, error) {
@@ -64,12 +68,27 @@ func (p *paneKeyboard) Close() error {
 }
 
 func (p *paneKeyboard) ResizePixels(cols, rows, cellWidth, cellHeight int) error {
+	p.resizeMu.Lock()
+	defer p.resizeMu.Unlock()
+	p.size = [4]int{cols, rows, cellWidth, cellHeight}
+	return p.resizeLatest()
+}
+
+func (p *paneKeyboard) retryResize() {
+	p.resizeMu.Lock()
+	defer p.resizeMu.Unlock()
+	if p.size[0] > 0 && p.size[1] > 0 {
+		_ = p.resizeLatest()
+	}
+}
+
+func (p *paneKeyboard) resizeLatest() error {
 	if p.resize == nil || p.ctx.Err() != nil {
 		return nil
 	}
 	ctx, stop := context.WithTimeout(p.ctx, 3*time.Second)
 	defer stop()
-	err := p.resize(ctx, cols, rows, cellWidth, cellHeight)
+	err := p.resize(ctx, p.size[0], p.size[1], p.size[2], p.size[3])
 	if p.resizeResult != nil {
 		p.resizeResult(err)
 	}
@@ -188,7 +207,6 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 	ctx, stop := context.WithCancel(a.ctx)
 	cl, pane := a.client, t.pane
 	var resize func(context.Context, int, int, int, int) error
-	var resizeResult func(error)
 	liveControl := false
 	if source, ok := cl.Conn(t.key.Source); ok {
 		_, canResize := source.Adapter.(adapter.TerminalResizer)
@@ -198,16 +216,9 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 			resize = func(ctx context.Context, cols, rows, cellWidth, cellHeight int) error {
 				return cl.ResizeTerminal(ctx, pane, cols, rows, cellWidth, cellHeight)
 			}
-			resizeResult = func(err error) {
-				a.update(func() {
-					if a.term == t && a.client == cl {
-						t.resizeErr = err
-					}
-				})
-			}
 		}
 	}
-	conn := &paneKeyboard{ctx: ctx, stop: stop, resize: resize, resizeResult: resizeResult,
+	conn := &paneKeyboard{ctx: ctx, stop: stop, resize: resize,
 		release: func() { cl.ReleaseTerminal(pane) }, send: func(ctx context.Context, text string, keys ...string) error {
 			err := cl.SendTerminalKeys(ctx, pane, text, keys...)
 			if err == nil {
@@ -260,6 +271,18 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		conn.sendBytes = nil
 	}
 	screen := &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect}
+	conn.resizeResult = func(err error) {
+		a.update(func() {
+			if ctx.Err() != nil || a.term != t || a.client != cl || t.native != screen {
+				return
+			}
+			t.resizeErr = err
+			var unsupported *adapter.Unsupported
+			if liveControl && err != nil && !errors.As(err, &unsupported) {
+				screen.resizeRetryAt = time.Now().Add(time.Second)
+			}
+		})
+	}
 	conn.beginInput = func() {
 		a.update(func() {
 			if a.term == t && t.native == screen {
@@ -295,7 +318,8 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 					return
 				}
 				screen.live.Store(false)
-				t.keyErr = err
+				t.resizeErr = err
+				screen.resizeRetryAt = time.Now().Add(time.Second)
 				t.nextRead = time.Time{}
 				a.readTerminal()
 			})
@@ -330,6 +354,14 @@ func (s *terminalScreen) paddingMatches(x, y float32) bool {
 func (s *terminalScreen) resumeKeyboard() { s.conn.paused.Store(false) }
 
 func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, cursorStyle string, fontSize float32, copyOnSelect, ready bool) bool {
+	if !s.resizeRetryAt.IsZero() && !c.WindowHidden() {
+		if remaining := s.resizeRetryAt.Sub(c.Now()); remaining > 0 {
+			c.After(remaining)
+		} else {
+			s.resizeRetryAt = time.Time{}
+			go s.conn.retryResize()
+		}
+	}
 	if s.pal != pal {
 		s.pal = pal
 		s.view.SetTheme(terminalPaletteForInput(pal, s.typing.Load()), nil)

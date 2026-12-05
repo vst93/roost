@@ -56,8 +56,8 @@ func openTerminalControl(ctx context.Context, dial func(context.Context) (net.Co
 	if err != nil {
 		return nil, err
 	}
-	timer := time.AfterFunc(terminalHandshakeTimeout, func() { _ = conn.Close() })
-	defer timer.Stop()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
 	fail := func(err error) (*terminalControl, error) {
 		_ = conn.Close()
 		return nil, err
@@ -81,7 +81,9 @@ func openTerminalControl(ctx context.Context, dial func(context.Context) (net.Co
 	if err := conn.SetDeadline(time.Time{}); err != nil {
 		return fail(err)
 	}
-	timer.Stop()
+	if !stop() {
+		return fail(ctx.Err())
+	}
 	c := &terminalControl{conn: conn, done: make(chan struct{})}
 	go c.drain()
 	return c, nil
