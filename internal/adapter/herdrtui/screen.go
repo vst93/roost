@@ -71,8 +71,14 @@ func (a *Adapter) readSnapshot(ctx context.Context, paneID string, styled bool) 
 	}
 	screen := adapter.Screen{Target: paneID, Workspace: res.Read.Workspace, Tab: res.Read.Tab, Text: res.Read.Text, Truncated: res.Read.Truncated}
 	if res.Read.Format == "ansi" {
-		screen.ANSI = screen.Text
-		screen.Text = strings.ReplaceAll(sgr.ReplaceAllString(screen.Text, ""), "\r\n", "\n")
+		scanner := OSC7501Scanner{}
+		clean, reports := scanner.Feed([]byte(screen.Text))
+		clean = append(clean, scanner.Flush()...)
+		for _, report := range reports {
+			a.handleOSC7501(paneID, report)
+		}
+		screen.ANSI = string(clean)
+		screen.Text = strings.ReplaceAll(sgr.ReplaceAllString(string(clean), ""), "\r\n", "\n")
 	}
 	return screen, nil
 }

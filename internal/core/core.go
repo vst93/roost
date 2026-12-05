@@ -183,6 +183,9 @@ type Session struct {
 	Model  string   `json:"model,omitempty"`
 	// Agent is the runtime's own word for the agent ("claude", "codex", "pi").
 	Agent string `json:"agent,omitempty"`
+	// AgentSession is the runtime-validated session reference used to associate
+	// a pane with its transcript and, where supported, resume it after restart.
+	AgentSession *SessionRef `json:"agentSession,omitempty"`
 	// ThinkingEffort holds the reasoning/thinking depth when reported by the runtime.
 	ThinkingEffort string `json:"thinkingEffort,omitempty"`
 	// Runtime distinguishes the two herdr runtimes ("tui" / "core"), empty for
@@ -209,6 +212,15 @@ type Session struct {
 	Unread bool `json:"unread,omitempty"`
 	// Writable is true when this session can take a reply on its source.
 	Writable bool `json:"writable,omitempty"`
+}
+
+// SessionRef is a runtime-owned session reference. The runtime decides which
+// kind and value are valid; roost only carries the validated projection.
+type SessionRef struct {
+	Source string `json:"source"`
+	Agent  string `json:"agent"`
+	Kind   string `json:"kind"`
+	Value  string `json:"value"`
 }
 
 // Key identifies a session across sources.
@@ -350,6 +362,10 @@ type Notice struct {
 	AskDone string `json:"askDone,omitempty"`
 	// Removed is true when the session is gone from the source.
 	Removed bool `json:"removed,omitempty"`
+	// Message is a runtime status message, such as an OSC 7501 blocking reason.
+	// It is kept separate from transcript events so status text is not displayed
+	// as if the agent had sent a chat message.
+	Message string `json:"message,omitempty"`
 	// Err is a transport failure the person must see, verbatim.
 	Err string `json:"err,omitempty"`
 }

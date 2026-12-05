@@ -21,6 +21,9 @@ func TestTerminalControlUsesHerdrProtocol22Frames(t *testing.T) {
 	if got, want := encodeTerminalResize(300, 40, 8, 16), []byte{3, 251, 44, 1, 40, 8, 16, 0}; !bytes.Equal(got, want) {
 		t.Fatalf("terminal resize = %v, want %v", got, want)
 	}
+	if got, want := encodeTerminalInput([]byte("abc")), []byte{1, 3, 'a', 'b', 'c'}; !bytes.Equal(got, want) {
+		t.Fatalf("terminal input = %v, want %v", got, want)
+	}
 	if got, want := encodeDetach(), []byte{4}; !bytes.Equal(got, want) {
 		t.Fatalf("detach = %v, want %v", got, want)
 	}
@@ -122,6 +125,20 @@ func TestAdapterResizeTerminalKeepsOneStreamUntilRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = a.Close()
+}
+
+func TestTerminalANSIFrameDecoder(t *testing.T) {
+	payload := []byte{1, 7, 80, 24, 1, 3, 'a', 'b', 'c'}
+	got, closed, err := decodeTerminalServerFrame(payload)
+	if err != nil || closed || string(got) != "abc" {
+		t.Fatalf("decoded terminal frame = %q, closed=%v, err=%v", got, closed, err)
+	}
+	if got, closed, err := decodeTerminalServerFrame([]byte{3, 0}); err != nil || !closed || got != nil {
+		t.Fatalf("decoded shutdown = %q, closed=%v, err=%v", got, closed, err)
+	}
+	if _, _, err := decodeTerminalServerFrame([]byte{1, 7, 80, 24, 1, 4, 'a'}); err == nil {
+		t.Fatal("accepted truncated terminal ANSI frame")
+	}
 }
 
 func TestTerminalWelcomeRejectsIncompatibleProtocol(t *testing.T) {

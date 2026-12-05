@@ -695,6 +695,9 @@ func (a *App) applyNotice(n core.Notice) {
 		}
 	}
 	if a.hasSel && n.Source == a.selected.Source {
+		if n.Message != "" && n.Session == a.selected.ID {
+			a.toast(n.Message)
+		}
 		if n.Err != "" {
 			// Keep cached history, never a preview from a broken connection.
 			a.clearPreview()

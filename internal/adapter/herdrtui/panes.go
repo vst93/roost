@@ -83,6 +83,46 @@ func (a *Adapter) SendTerminalKeys(ctx context.Context, s core.Session, text str
 	return &adapter.NoSession{ID: s.ID}
 }
 
+// SendTerminalBytes writes the exact byte sequence produced by the native
+// terminal emulator. Herdr's control stream is the only path that preserves
+// application mouse reporting and TUI key protocols.
+func (a *Adapter) SendTerminalBytes(ctx context.Context, s core.Session, data []byte) error {
+	if len(data) == 0 {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	a.resizeMu.Lock()
+	control := a.resizeControl
+	valid := control != nil && a.resizeTarget == s.ID && control.healthy()
+	a.resizeMu.Unlock()
+	if !valid {
+		return &adapter.Unavailable{Addr: "herdr terminal control", Err: errors.New("terminal control stream is not ready")}
+	}
+	return control.input(data)
+}
+
+// SetTerminalOutput attaches the ANSI frame sink for the selected pane. The
+// sink is fed by Herdr's control stream and may run on its reader goroutine.
+func (a *Adapter) SetTerminalOutput(s core.Session, onFrame func([]byte), onClose func(error)) {
+	a.frameMu.Lock()
+	a.terminalFrame, a.terminalClosed = onFrame, onClose
+	a.frameMu.Unlock()
+	a.resizeMu.Lock()
+	control := a.resizeControl
+	if control != nil && a.resizeTarget == s.ID {
+		control.setFrame(onFrame, onClose)
+	}
+	a.resizeMu.Unlock()
+}
+
+func (a *Adapter) terminalOutput() (func([]byte), func(error)) {
+	a.frameMu.RLock()
+	defer a.frameMu.RUnlock()
+	return a.terminalFrame, a.terminalClosed
+}
+
 // ResizeTerminal follows the versioned Herdr terminal-control protocol. It
 // holds one control stream for the active pane and sends only grid-size updates.
 func (a *Adapter) ResizeTerminal(ctx context.Context, s core.Session, cols, rows, cellWidth, cellHeight int) error {
@@ -92,6 +132,7 @@ func (a *Adapter) ResizeTerminal(ctx context.Context, s core.Session, cols, rows
 	if a.terminalCtx.Err() != nil {
 		return &adapter.Unavailable{Err: errors.New("herdr terminal connection is closed")}
 	}
+	frame, closed := a.terminalOutput()
 	a.resizeMu.Lock()
 	defer a.resizeMu.Unlock()
 	if a.resizeControl != nil && (a.resizeTarget != s.ID || !a.resizeControl.healthy()) {
@@ -116,6 +157,8 @@ func (a *Adapter) ResizeTerminal(ctx context.Context, s core.Session, cols, rows
 		if err != nil {
 			return &adapter.Unavailable{Addr: "herdr terminal control", Err: err}
 		}
+		control.setFrame(frame, closed)
+		control.setReport(func(report OSC7501Report) { a.handleOSC7501(s.ID, report) })
 		a.resizeControl, a.resizeTarget = control, s.ID
 	}
 	if err := a.resizeControl.resize(cols, rows, cellWidth, cellHeight); err != nil {
@@ -128,6 +171,9 @@ func (a *Adapter) ResizeTerminal(ctx context.Context, s core.Session, cols, rows
 
 // ReleaseTerminal closes the held control stream when its native view leaves.
 func (a *Adapter) ReleaseTerminal(s core.Session) {
+	a.frameMu.Lock()
+	a.terminalFrame, a.terminalClosed = nil, nil
+	a.frameMu.Unlock()
 	a.resizeMu.Lock()
 	if a.resizeTarget != s.ID {
 		a.resizeMu.Unlock()
@@ -136,5 +182,7 @@ func (a *Adapter) ReleaseTerminal(s core.Session) {
 	control := a.resizeControl
 	a.resizeControl, a.resizeTarget = nil, ""
 	a.resizeMu.Unlock()
+	control.setFrame(nil, nil)
+	control.setReport(nil)
 	control.close()
 }

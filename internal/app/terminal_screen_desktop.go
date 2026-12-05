@@ -29,6 +29,8 @@ type terminalScreen struct {
 	fontSize            float32
 	padding             terminal.Padding
 	copyOnSelect        bool
+	live                atomic.Bool
+	typing              atomic.Bool
 }
 
 // Herdr owns the terminal. MyGo has a display grid and an output sink for
@@ -39,10 +41,13 @@ type paneKeyboard struct {
 	ready        atomic.Bool
 	paused       atomic.Bool
 	send         func(context.Context, string, ...string) error
+	sendBytes    func(context.Context, []byte) error
 	resize       func(context.Context, int, int, int, int) error
 	resizeResult func(error)
 	release      func()
 	failed       func(error)
+	beginInput   func()
+	inputDone    func()
 }
 
 func (p *paneKeyboard) Read([]byte) (int, error) {
@@ -85,33 +90,60 @@ func (p *paneKeyboard) Write(data []byte) (int, error) {
 	if !p.ready.Load() || p.paused.Load() || p.ctx.Err() != nil {
 		return len(data), nil
 	}
-	text := string(data)
-	key := paneKeyName[text]
-	if key == "" && len(data) == 1 && data[0] >= 1 && data[0] <= 26 {
-		key = "ctrl+" + string(rune('a'+data[0]-1))
-	}
+	var text string
 	var keys []string
-	if key != "" {
-		keys, text = []string{key}, ""
-	} else if !utf8.Valid(data) || strings.ContainsFunc(text, unicode.IsControl) {
-		return len(data), nil
+	if p.sendBytes == nil {
+		text = string(data)
+		key := paneKeyName[text]
+		if key == "" && len(data) == 1 && data[0] >= 1 && data[0] <= 26 {
+			key = "ctrl+" + string(rune('a'+data[0]-1))
+		}
+		if key != "" {
+			keys, text = []string{key}, ""
+		} else if !utf8.Valid(data) || strings.ContainsFunc(text, unicode.IsControl) {
+			return len(data), nil
+		}
+	}
+	if p.beginInput != nil {
+		p.beginInput()
 	}
 	ctx, stop := context.WithTimeout(p.ctx, 3*time.Second)
 	defer stop()
-	if err := p.send(ctx, text, keys...); err != nil && p.ctx.Err() == nil {
+	var err error
+	if p.sendBytes != nil {
+		// The native terminal already encoded this as the runtime expects it.
+		// Forward control characters and mouse reports byte for byte.
+		err = p.sendBytes(ctx, data)
+	} else {
+		err = p.send(ctx, text, keys...)
+	}
+	if err != nil && p.ctx.Err() == nil {
 		p.paused.Store(true)
+		if p.inputDone != nil {
+			p.inputDone()
+		}
 		p.failed(err)
+	} else if err == nil && p.sendBytes == nil && p.inputDone != nil {
+		// The semantic fallback has no frame callback to mark the echo boundary.
+		p.inputDone()
 	}
 	return len(data), nil
 }
 
 func terminalPalette(p Palette) *terminal.Theme {
+	return terminalPaletteForInput(p, false)
+}
+
+func terminalPaletteForInput(p Palette, typing bool) *terminal.Theme {
 	theme := terminal.DarkTheme()
 	if p.isLight() {
 		theme = terminal.LightTheme()
 	}
 	theme.Background, theme.Foreground = p.Panel, p.Text
 	theme.Cursor, theme.CursorText = p.Accent, p.Bg
+	if typing {
+		theme.Cursor, theme.CursorText = ui.Hex("#000000"), ui.Hex("#ffffff")
+	}
 	theme.Selection, theme.SelectionText = p.Selected, p.Text
 	return theme
 }
@@ -157,8 +189,12 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 	cl, pane := a.client, t.pane
 	var resize func(context.Context, int, int, int, int) error
 	var resizeResult func(error)
+	liveControl := false
 	if source, ok := cl.Conn(t.key.Source); ok {
-		if _, ok := source.Adapter.(adapter.TerminalResizer); ok {
+		_, canResize := source.Adapter.(adapter.TerminalResizer)
+		_, canOutput := source.Adapter.(adapter.TerminalOutputSink)
+		liveControl = canResize && canOutput
+		if canResize {
 			resize = func(ctx context.Context, cols, rows, cellWidth, cellHeight int) error {
 				return cl.ResizeTerminal(ctx, pane, cols, rows, cellWidth, cellHeight)
 			}
@@ -220,7 +256,69 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		stop()
 		return nil, err
 	}
-	return &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect}, nil
+	if !liveControl {
+		conn.sendBytes = nil
+	}
+	screen := &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect}
+	conn.beginInput = func() {
+		a.update(func() {
+			if a.term == t && t.native == screen {
+				screen.beginInput()
+			}
+		})
+	}
+	conn.inputDone = func() {
+		if liveControl {
+			return
+		}
+		a.update(func() {
+			if a.term == t && t.native == screen {
+				screen.finishInput()
+			}
+		})
+	}
+
+	if liveControl {
+		cl.SetTerminalOutput(pane, func(frame []byte) {
+			screen.live.Store(true)
+			vt.Feed(frame)
+			if screen.typing.Load() {
+				a.update(func() {
+					if a.term == t && t.native == screen {
+						screen.finishInput()
+					}
+				})
+			}
+		}, func(err error) {
+			a.update(func() {
+				if ctx.Err() != nil || a.term != t || a.client != cl || t.native != screen {
+					return
+				}
+				screen.live.Store(false)
+				t.keyErr = err
+				t.nextRead = time.Time{}
+				a.readTerminal()
+			})
+		})
+	}
+	return screen, nil
+}
+
+func (s *terminalScreen) beginInput() {
+	if s.typing.Swap(true) {
+		return
+	}
+	s.view.SetTheme(terminalPaletteForInput(s.pal, true), nil)
+	s.view.Feed([]byte("\x1b[1 q\x1b[?25h"))
+}
+
+func (s *terminalScreen) finishInput() {
+	if !s.typing.Swap(false) {
+		return
+	}
+	s.view.SetTheme(terminalPaletteForInput(s.pal, false), nil)
+	_, seq := terminalCursorOption(s.cursorStyle)
+	s.view.Feed([]byte(seq))
 }
 
 func (s *terminalScreen) Close() { _ = s.view.Close() }
@@ -234,7 +332,7 @@ func (s *terminalScreen) resumeKeyboard() { s.conn.paused.Store(false) }
 func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, cursorStyle string, fontSize float32, copyOnSelect, ready bool) bool {
 	if s.pal != pal {
 		s.pal = pal
-		s.view.SetTheme(terminalPalette(pal), nil)
+		s.view.SetTheme(terminalPaletteForInput(pal, s.typing.Load()), nil)
 	}
 	fontSize = terminalFontSize(fontSize)
 	if s.fontSize != fontSize {
@@ -251,8 +349,10 @@ func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, cursorSty
 	}
 	if s.cursorStyle != cursorStyle {
 		s.cursorStyle = cursorStyle
-		_, seq := terminalCursorOption(cursorStyle)
-		s.view.Feed([]byte(seq))
+		if !s.typing.Load() {
+			_, seq := terminalCursorOption(cursorStyle)
+			s.view.Feed([]byte(seq))
+		}
 	}
 	cols, rows := s.view.Size()
 	if t.screen != s.last || cols != s.cols || rows != s.rows {
@@ -260,7 +360,15 @@ func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, cursorSty
 		if cols == s.cols && rows == s.rows {
 			patchColumns = cols
 		}
-		s.view.Feed(snapshotVT(s.last, t.screen, patchColumns))
+		// A live ANSI stream owns the emulator state. The initial snapshot is
+		// still useful before the first frame arrives, but later polling must
+		// never replay text over a full-screen TUI's cursor and alternate screen.
+		if !s.live.Load() {
+			s.view.Feed(snapshotVT(s.last, t.screen, patchColumns))
+			if s.typing.Load() && t.screen != s.last {
+				s.finishInput()
+			}
+		}
 		s.last, s.cols, s.rows = t.screen, cols, rows
 	}
 	grid := terminal.View(c.Key("terminal-grid"), s.view).Grow(1).FillWidth().MinHeight(0).
@@ -274,13 +382,15 @@ func (s *terminalScreen) draw(c *ui.Context, t *termPane, pal Palette, cursorSty
 		grid.Focus()
 	}
 	focused := grid.Focused()
-	if cursor := ready && focused; cursor != s.cursor || !s.initialized {
-		if cursor {
-			s.view.Feed([]byte("\x1b[?25h"))
-		} else {
-			s.view.Feed([]byte("\x1b[?25l"))
+	if !s.live.Load() {
+		if cursor := ready && focused; cursor != s.cursor || !s.initialized {
+			if cursor {
+				s.view.Feed([]byte("\x1b[?25h"))
+			} else {
+				s.view.Feed([]byte("\x1b[?25l"))
+			}
+			s.cursor, s.initialized = cursor, true
 		}
-		s.cursor, s.initialized = cursor, true
 	}
 	s.conn.ready.Store(ready && focused)
 	return focused

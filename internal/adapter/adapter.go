@@ -165,6 +165,20 @@ type TerminalKeys interface {
 	SendTerminalKeys(ctx context.Context, session core.Session, text string, keys ...string) error
 }
 
+// TerminalByteSender forwards the terminal emulator's encoded input bytes.
+// This preserves mouse, touch, modifier and application-key sequences that
+// cannot be represented by the line-oriented key API.
+type TerminalByteSender interface {
+	SendTerminalBytes(ctx context.Context, session core.Session, data []byte) error
+}
+
+// TerminalOutputSink receives ANSI frames from a native terminal control
+// stream. The callback is invoked from the transport goroutine and must be
+// safe to call without the UI thread.
+type TerminalOutputSink interface {
+	SetTerminalOutput(session core.Session, onFrame func([]byte), onClose func(error))
+}
+
 // TerminalResizer updates the size of an existing remote terminal. Release is
 // called when the native view closes so the runtime can release its control stream.
 type TerminalResizer interface {

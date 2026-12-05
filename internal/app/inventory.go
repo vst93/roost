@@ -93,42 +93,34 @@ func (a *App) cycleInventory() {
 	a.setInventory(choices[(slices.Index(choices, a.inventory)+1)%len(choices)])
 }
 
-func (a *App) segment(c *ui.Context, label string, active bool) ui.Element {
-	b := ui.ButtonBase(c).Label(label).AccessSelected(active).Height(a.actionSize()).Radius(RadiusPill)
-	ink := a.pal.Text2
-	if active {
-		b.Material(a.pal.controlGlassPressed())
-		ink = a.pal.AccentText
-	} else if b.Hovered() || b.Pressed() {
-		b.Material(a.pal.controlGlassHover())
-	} else {
-		b.Material(a.pal.controlGlass())
-	}
-	return b.AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Text(c, label).FontSize(FontBodySm).Bold().TextColor(ink).MaxLines(1) })
-}
-
 func (a *App) paneSelector(c *ui.Context) {
-	ui.Row(c).Shrink(0).Gap(Space4).Padding(Space4).Radius(RadiusPill).Material(a.pal.chrome()).Children(func() {
-		showing := a.originalTerminalVisible()
-		if a.segment(c.Key("chat-pane"), S("tab.chat"), !showing).Padding(0, Space8).Clicked() && showing {
+	showing := a.originalTerminalVisible()
+	selected := 0
+	if showing {
+		selected = 1
+	}
+	if a.glassSegmented(c, &selected, S("tab.chat"), S("tab.terminal")).Changed() {
+		if selected == 1 && !showing {
+			a.openTerminal()
+		} else if selected == 0 && showing {
 			a.closeTerminal()
 		}
-		if a.segment(c.Key("terminal-pane"), S("tab.terminal"), showing).Padding(0, Space8).Clicked() && !showing {
-			a.openTerminal()
-		}
-	})
+	}
 }
 
 func (a *App) inventorySelector(c *ui.Context) {
-	ui.Row(c).Grow(1).MinWidth(0).Gap(Space4).Padding(Space4).Radius(RadiusPill).
-		Material(a.pal.chrome()).Children(func() {
-		labels := []string{"Hermes", "herdr", S("sidebar.history")}
-		for _, kind := range a.inventoryChoices() {
-			if a.segment(c.Key(kind), labels[kind], kind == a.inventory).Grow(1).Basis(0).Clicked() {
-				a.setInventory(kind)
-			}
-		}
-	})
+	choices := a.inventoryChoices()
+	selected := slices.Index(choices, a.inventory)
+	if selected < 0 {
+		selected = 0
+	}
+	labels := make([]string, len(choices))
+	for i, kind := range choices {
+		labels[i] = []string{"Hermes", "herdr", S("sidebar.history")}[kind]
+	}
+	if a.glassSegmented(c, &selected, labels...).Grow(1).Changed() && selected < len(choices) {
+		a.setInventory(choices[selected])
+	}
 }
 
 func (a *App) inventoryConnections() []*client.Conn {

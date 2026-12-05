@@ -70,6 +70,13 @@ type Adapter struct {
 	resizeMu       sync.Mutex
 	resizeControl  *terminalControl
 	resizeTarget   string
+	frameMu        sync.RWMutex
+	terminalFrame  func([]byte)
+	terminalClosed func(error)
+	watchMu        sync.RWMutex
+	watchEmit      func(core.Notice)
+	watchActive    bool
+	agentPanes     map[string]bool
 	// files maps a pane to the session file its runtime reported, so a
 	// transcript reads the conversation rather than the screen.
 	files map[string]string
@@ -81,7 +88,7 @@ type Adapter struct {
 // New builds the connection. It does not dial.
 func New(cfg Config) *Adapter {
 	terminalCtx, terminalCancel := context.WithCancel(context.Background())
-	a := &Adapter{cfg: cfg, socket: cfg.Socket, terminalCtx: terminalCtx, terminalCancel: terminalCancel, files: map[string]string{}, sources: map[string]string{}}
+	a := &Adapter{cfg: cfg, socket: cfg.Socket, terminalCtx: terminalCtx, terminalCancel: terminalCancel, files: map[string]string{}, sources: map[string]string{}, agentPanes: map[string]bool{}}
 	if a.socket == "" && cfg.Dial == nil {
 		a.socket = Discover()
 	}
@@ -92,7 +99,7 @@ func New(cfg Config) *Adapter {
 // sending the key the program itself listens for. There is no approval: a pane
 // is a screen, not a protocol.
 func (a *Adapter) Caps() core.Cap {
-	return core.CapList | core.CapRead | core.CapSend | core.CapInterrupt | core.CapKeys | core.CapTerminal
+	return core.CapList | core.CapRead | core.CapWatch | core.CapSend | core.CapInterrupt | core.CapKeys | core.CapTerminal
 }
 
 // Close releases the connections.
@@ -438,6 +445,7 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		}
 	}
 	files, sources := map[string]string{}, map[string]string{}
+	agentPanes := map[string]bool{}
 	for i, e := range panes {
 		if e.PaneID == "" {
 			continue
@@ -447,7 +455,8 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			Title:  firstNonEmpty(e.Label, e.TitleStripped, e.Title),
 			Status: statusOf(e.AgentStatus), Cwd: firstNonEmpty(e.Foreground, e.Cwd),
 			Agent: e.Agent, Runtime: "tui", Writable: e.Agent != "",
-			Workspace: e.WorkspaceID, WorkspaceLabel: workspaces[e.WorkspaceID].Label, WorkspaceOrder: workspaces[e.WorkspaceID].Order,
+			AgentSession: sessionReference(e.AgentSession),
+			Workspace:    e.WorkspaceID, WorkspaceLabel: workspaces[e.WorkspaceID].Label, WorkspaceOrder: workspaces[e.WorkspaceID].Order,
 			Tab: e.TabID, TabLabel: tabs[e.TabID].Label, TabOrder: tabs[e.TabID].Order, PaneOrder: i, TerminalID: e.TerminalID,
 			TerminalOnly: e.Agent == "" && e.AgentSession.Value == "",
 		}
@@ -456,6 +465,9 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		if strings.TrimSpace(s.Title) == "" {
 			s.Title = lastPathPart(firstNonEmpty(e.Foreground, e.Cwd))
 		}
+		if e.Agent != "" {
+			agentPanes[e.PaneID] = true
+		}
 		if e.AgentSession.Kind == "path" && e.AgentSession.Value != "" {
 			files[e.PaneID] = e.AgentSession.Value
 			sources[e.PaneID] = firstNonEmpty(e.AgentSession.Source, e.AgentSession.Agent, e.Agent)
@@ -463,24 +475,60 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		out = append(out, s)
 	}
 	a.mu.Lock()
-	a.files, a.sources = files, sources
+	a.files, a.sources, a.agentPanes = files, sources, agentPanes
 	a.mu.Unlock()
 	return out, nil
 }
 
-// statusOf maps herdr's four states, and refuses to guess at anything else.
-// herdr's own vocabulary is idle / working / blocked / unknown; roost keeps
-// them as they are rather than inventing a "done" the runtime never said.
+// statusOf maps Herdr's strict AgentStatus vocabulary. `clear` is the OSC
+// 7501 removal signal and therefore returns the pane to idle; `error` has no
+// matching core bucket and remains unknown rather than being called done.
 func statusOf(s string) core.Status {
 	switch s {
 	case "working":
 		return core.StatusWorking
 	case "blocked":
 		return core.StatusBlocked
-	case "idle":
+	case "done":
+		return core.StatusDone
+	case "idle", "clear":
 		return core.StatusIdle
 	}
 	return core.StatusUnknown
+}
+
+func sessionReference(ref sessionRef) *core.SessionRef {
+	if ref.Value == "" {
+		return nil
+	}
+	return &core.SessionRef{Source: ref.Source, Agent: ref.Agent, Kind: ref.Kind, Value: ref.Value}
+}
+
+func (a *Adapter) emitNotice(n core.Notice) {
+	a.watchMu.RLock()
+	emit := a.watchEmit
+	a.watchMu.RUnlock()
+	if emit != nil {
+		n.Source = a.cfg.SourceID
+		emit(n)
+	}
+}
+
+func (a *Adapter) handleOSC7501(paneID string, report OSC7501Report) {
+	a.mu.Lock()
+	supported := a.agentPanes[paneID]
+	a.mu.Unlock()
+	a.watchMu.RLock()
+	authoritative := a.watchActive
+	a.watchMu.RUnlock()
+	if !supported || report.ID != "" || authoritative {
+		return
+	}
+	status := statusOf(report.State)
+	if report.State == "error" {
+		status = core.StatusUnknown
+	}
+	a.emitNotice(core.Notice{Session: paneID, Status: status, Message: report.Msg})
 }
 
 // Transcript implements adapter.Adapter: the pane's screen, as one event that

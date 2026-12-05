@@ -35,11 +35,20 @@ func ClientSocketPath(apiSocket string) (string, bool) {
 }
 
 type terminalControl struct {
-	conn    net.Conn
-	writeMu sync.Mutex
-	errMu   sync.Mutex
-	err     error
-	done    chan struct{}
+	conn           net.Conn
+	writeMu        sync.Mutex
+	errMu          sync.Mutex
+	err            error
+	frameMu        sync.Mutex
+	onFrame        func([]byte)
+	onClose        func(error)
+	onReport       func(OSC7501Report)
+	scanner        OSC7501Scanner
+	pending        [][]byte
+	pendingReports []OSC7501Report
+	ended          bool
+	endErr         error
+	done           chan struct{}
 }
 
 func openTerminalControl(ctx context.Context, dial func(context.Context) (net.Conn, error), target string, cols, rows, cellWidth, cellHeight int) (*terminalControl, error) {
@@ -80,16 +89,100 @@ func openTerminalControl(ctx context.Context, dial func(context.Context) (net.Co
 
 func (c *terminalControl) drain() {
 	defer close(c.done)
+	var closeErr error
+	defer func() {
+		clean := c.scanner.Flush()
+		if len(clean) > 0 {
+			c.frameMu.Lock()
+			onFrame := c.onFrame
+			if onFrame == nil && len(c.pending) < 4 {
+				c.pending = append(c.pending, append([]byte(nil), clean...))
+			}
+			c.frameMu.Unlock()
+			if onFrame != nil {
+				onFrame(clean)
+			}
+		}
+		c.frameMu.Lock()
+		c.ended, c.endErr = true, closeErr
+		onClose := c.onClose
+		c.frameMu.Unlock()
+		if onClose != nil {
+			onClose(closeErr)
+		}
+	}()
 	for {
-		_, err := readTerminalFrame(c.conn)
+		payload, err := readTerminalFrame(c.conn)
 		if err != nil {
 			if !errors.Is(err, net.ErrClosed) && !errors.Is(err, io.EOF) {
 				c.errMu.Lock()
 				c.err = err
 				c.errMu.Unlock()
+				closeErr = err
 			}
 			return
 		}
+		data, closed, err := decodeTerminalServerFrame(payload)
+		if err != nil {
+			c.errMu.Lock()
+			c.err = err
+			c.errMu.Unlock()
+			closeErr = err
+			return
+		}
+		if len(data) > 0 {
+			clean, reports := c.scanner.Feed(data)
+			c.frameMu.Lock()
+			onFrame, onReport := c.onFrame, c.onReport
+			if onFrame == nil && len(c.pending) < 4 && len(clean) > 0 {
+				c.pending = append(c.pending, append([]byte(nil), clean...))
+			}
+			if onReport == nil {
+				c.pendingReports = append(c.pendingReports, reports...)
+			}
+			c.frameMu.Unlock()
+			for _, report := range reports {
+				if onReport != nil {
+					onReport(report)
+				}
+			}
+			if onFrame != nil && len(clean) > 0 {
+				onFrame(clean)
+			}
+		}
+		if closed {
+			return
+		}
+	}
+}
+
+func (c *terminalControl) setReport(onReport func(OSC7501Report)) {
+	c.frameMu.Lock()
+	c.onReport = onReport
+	pending := append([]OSC7501Report(nil), c.pendingReports...)
+	c.pendingReports = nil
+	c.frameMu.Unlock()
+	if onReport != nil {
+		for _, report := range pending {
+			onReport(report)
+		}
+	}
+}
+
+func (c *terminalControl) setFrame(onFrame func([]byte), onClose func(error)) {
+	c.frameMu.Lock()
+	c.onFrame, c.onClose = onFrame, onClose
+	pending := append([][]byte(nil), c.pending...)
+	c.pending = nil
+	ended, endErr := c.ended, c.endErr
+	c.frameMu.Unlock()
+	if onFrame != nil {
+		for _, frame := range pending {
+			onFrame(frame)
+		}
+	}
+	if ended && onClose != nil {
+		onClose(endErr)
 	}
 }
 
@@ -106,6 +199,19 @@ func (c *terminalControl) resize(cols, rows, cellWidth, cellHeight int) error {
 	if cols <= 0 || rows <= 0 {
 		return errors.New("herdr terminal resize requires positive columns and rows")
 	}
+	return c.write(encodeTerminalResize(cols, rows, cellWidth, cellHeight))
+}
+
+// input forwards an already encoded terminal event. The server applies the
+// event to the controlled pane and decides whether the pane has mouse capture.
+func (c *terminalControl) input(data []byte) error {
+	if len(data) == 0 {
+		return nil
+	}
+	return c.write(encodeTerminalInput(data))
+}
+
+func (c *terminalControl) write(payload []byte) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 	if !c.healthy() {
@@ -120,12 +226,9 @@ func (c *terminalControl) resize(cols, rows, cellWidth, cellHeight int) error {
 	if err := c.conn.SetWriteDeadline(time.Now().Add(2 * time.Second)); err != nil {
 		return err
 	}
-	err := writeTerminalFrame(c.conn, encodeTerminalResize(cols, rows, cellWidth, cellHeight))
+	err := writeTerminalFrame(c.conn, payload)
 	_ = c.conn.SetWriteDeadline(time.Time{})
-	if err != nil {
-		return err
-	}
-	return nil
+	return err
 }
 
 func (c *terminalControl) close() {
@@ -164,6 +267,12 @@ func encodeTerminalResize(cols, rows, cellWidth, cellHeight int) []byte {
 	payload = appendBincodeVarint(payload, uint64(clampTerminalPixel(cellWidth)))
 	payload = appendBincodeVarint(payload, uint64(clampTerminalPixel(cellHeight)))
 	return append(payload, 0) // pixel_mouse: false
+}
+
+func encodeTerminalInput(data []byte) []byte {
+	payload := appendBincodeVarint(nil, 1) // ClientMessage::Input
+	payload = appendBincodeVarint(payload, uint64(len(data)))
+	return append(payload, data...)
 }
 
 func encodeDetach() []byte { return appendBincodeVarint(nil, 4) }
@@ -226,6 +335,52 @@ func readTerminalFrame(r io.Reader) ([]byte, error) {
 		return nil, err
 	}
 	return payload, nil
+}
+
+// decodeTerminalServerFrame extracts the ANSI bytes from ServerMessage::Terminal.
+// Herdr sends graphics and shutdown messages on the same stream; they are
+// consumed here so the native terminal reader never mistakes them for text.
+func decodeTerminalServerFrame(payload []byte) ([]byte, bool, error) {
+	r := bincodeReader{data: payload}
+	tag, err := r.varint()
+	if err != nil {
+		return nil, false, fmt.Errorf("herdr terminal server message: %w", err)
+	}
+	switch tag {
+	case 1: // ServerMessage::Terminal(TerminalFrame)
+		if _, err := r.varint(); err != nil { // sequence
+			return nil, false, err
+		}
+		if _, err := r.varint(); err != nil { // width
+			return nil, false, err
+		}
+		if _, err := r.varint(); err != nil { // height
+			return nil, false, err
+		}
+		if _, err := r.byte(); err != nil { // full
+			return nil, false, err
+		}
+		n, err := r.varint()
+		if err != nil || n > uint64(len(payload)-r.at) {
+			if err == nil {
+				err = io.ErrUnexpectedEOF
+			}
+			return nil, false, err
+		}
+		data := append([]byte(nil), payload[r.at:r.at+int(n)]...)
+		r.at += int(n)
+		if r.at != len(payload) {
+			return nil, false, errors.New("herdr terminal frame has trailing bytes")
+		}
+		return data, false, nil
+	case 2: // Graphics: native UI does not display Kitty assets.
+		return nil, false, nil
+	case 3: // ServerMessage::ServerShutdown
+		return nil, true, nil
+	default:
+		// Notifications and future server messages do not affect terminal text.
+		return nil, false, nil
+	}
 }
 
 func decodeTerminalWelcome(payload []byte) error {

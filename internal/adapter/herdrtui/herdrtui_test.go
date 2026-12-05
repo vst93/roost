@@ -62,7 +62,8 @@ func fakeHerdrSocket(t *testing.T, handler func(string, json.RawMessage) any) st
 									"agent_status": "blocked", "cwd": "/tmp/p",
 									"title": "Fix the flaky test"},
 								{"agent": "pi", "pane_id": "w1:p2", "workspace_id": "w1",
-									"agent_status": "working", "cwd": "/tmp/q"},
+									"agent_status": "working", "cwd": "/tmp/q",
+									"agent_session": map[string]any{"source": "herdr:pi", "agent": "pi", "kind": "path", "value": "/tmp/pi-session.jsonl"}},
 								{"agent": "codex", "pane_id": "w2:p1", "workspace_id": "w2",
 									"agent_status": "weird-new-state"},
 							},
@@ -149,6 +150,9 @@ func TestListMapsPanesToSessions(t *testing.T) {
 	}
 	if ss[0].Source != "tui" {
 		t.Errorf("source = %q", ss[0].Source)
+	}
+	if ss[1].AgentSession == nil || ss[1].AgentSession.Kind != "path" || ss[1].AgentSession.Value != "/tmp/pi-session.jsonl" {
+		t.Errorf("agent session = %+v", ss[1].AgentSession)
 	}
 	// A state the runtime never named must not be guessed into one of ours.
 	if ss[2].Status != core.StatusUnknown {

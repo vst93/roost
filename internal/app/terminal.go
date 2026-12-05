@@ -253,7 +253,7 @@ func (a *App) originalTerminalView(c *ui.Context) {
 		_, keyboard = conn.Adapter.(adapter.TerminalKeys)
 	}
 	keyboard = keyboard && t.native != nil
-	if keyboard && ready && !t.loading && !c.WindowHidden() && t.keyErr == nil {
+	if keyboard && ready && !t.loading && !c.WindowHidden() && t.keyErr == nil && (t.native == nil || !t.native.live.Load()) {
 		const interval = 250 * time.Millisecond
 		now := c.Now()
 		if t.nextRead.IsZero() {

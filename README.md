@@ -80,7 +80,7 @@ internal/i18n       English and Chinese
 ```
 
 Nothing below `internal/app` imports the toolkit, the network, or the filesystem, which is what
-makes the rules testable without a window: `go test ./...` runs 433 tests (565 counting
+makes the rules testable without a window: `go test ./...` runs 440 tests (571 counting
 subtests) across 21 packages, with no GPU, no display and no agent. One skip is deliberate —
 `TestShots` only writes its 34 pictures when `ROOST_SHOTS` names a directory. The workspace fixture captures three additional Terminal views.
 

@@ -242,6 +242,12 @@ func (c *Client) pump(ctx context.Context, conn *Conn) error {
 		case <-ctx.Done():
 			return nil
 		case err := <-watchDone:
+			if adapter.IsUnsupported(err) {
+				// Older Herdr versions do not expose events.subscribe. Keep the
+				// existing list refresh path alive for those runtimes.
+				watchDone = nil
+				continue
+			}
 			return err
 		case <-t.C:
 			if err := c.Refresh(ctx, conn.Source.ID); err != nil {
@@ -772,6 +778,32 @@ func (c *Client) SendTerminalKeys(ctx context.Context, expected core.Session, te
 		return &adapter.Unsupported{What: "terminal keyboard"}
 	}
 	return input.SendTerminalKeys(ctx, s, text, keys...)
+}
+
+// SendTerminalBytes forwards the native terminal's encoded keyboard or mouse
+// input to a verified pane without reinterpreting the byte sequence.
+func (c *Client) SendTerminalBytes(ctx context.Context, expected core.Session, data []byte) error {
+	conn, s, err := c.terminalTarget(expected)
+	if err != nil {
+		return err
+	}
+	input, ok := conn.Adapter.(adapter.TerminalByteSender)
+	if !ok || !conn.Caps.Has(core.CapTerminal|core.CapKeys) {
+		return &adapter.Unsupported{What: "terminal byte input"}
+	}
+	return input.SendTerminalBytes(ctx, s, data)
+}
+
+// SetTerminalOutput attaches the native terminal's ANSI frame sink to a
+// verified pane. The adapter invokes it from its transport reader.
+func (c *Client) SetTerminalOutput(expected core.Session, onFrame func([]byte), onClose func(error)) {
+	conn, s, err := c.terminalTarget(expected)
+	if err != nil {
+		return
+	}
+	if sink, ok := conn.Adapter.(adapter.TerminalOutputSink); ok && conn.Caps.Has(core.CapTerminal) {
+		sink.SetTerminalOutput(s, onFrame, onClose)
+	}
 }
 
 // ResizeTerminal reports the native terminal grid size to an adapter that can
