@@ -1,6 +1,8 @@
 package app
 
 import (
+	"bytes"
+	"image/png"
 	"testing"
 	"time"
 
@@ -94,8 +96,25 @@ func TestAnEventElsewhereMarksItUnread(t *testing.T) {
 }
 
 func TestTrayIconIsAPNG(t *testing.T) {
-	data := trayIcon()
-	if len(data) < 8 || string(data[1:4]) != "PNG" {
-		t.Fatalf("not a PNG: %d bytes", len(data))
+	icon, err := png.Decode(bytes.NewReader(trayIcon()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := icon.Bounds(); b.Dx() != 32 || b.Dy() != 32 {
+		t.Fatalf("tray icon bounds = %v", b)
+	}
+	var solid, transparent bool
+	for y := range 32 {
+		for x := range 32 {
+			r, g, b, alpha := icon.At(x, y).RGBA()
+			if r != 0 || g != 0 || b != 0 {
+				t.Fatalf("tray icon is not monochrome at %d,%d", x, y)
+			}
+			solid = solid || alpha == 0xffff
+			transparent = transparent || alpha == 0
+		}
+	}
+	if !solid || !transparent {
+		t.Fatal("tray icon must have an opaque mark and a transparent background")
 	}
 }

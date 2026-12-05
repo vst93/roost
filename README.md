@@ -116,7 +116,7 @@ against a real runtime and what has not.
 
 - **One instance.** A second launch hands its command line to the running window.
 - **Deep links.** `roost://session/<source>/<id>`, `roost://settings`, `roost://search?q=…`.
-- **Tray.** The Roost bird-and-nest mark in the menu bar, with the count of what is waiting or new.
+- **Tray.** The Roost mark in the menu bar, with the count of what is waiting or new.
 - **Unread.** Per session, per source, cleared by opening; shown in the sidebar and the title.
 - **Terminal.** Shell tabs open in the detail pane. A herdr agent can switch between Chat and Terminal with `Cmd/Ctrl+Shift+T`. The desktop Terminal uses MyGo’s Ghostty renderer and sends keyboard input to the selected herdr pane. Mobile and connections without a keyboard channel retain the line editor. The rendered screen is refreshed from herdr snapshots. Full-screen apps that rely on PTY modes or mouse reporting use the herdr client. Copy includes the snapshot’s source, target and timestamp. The row menu also offers a local auxiliary shell.
 
