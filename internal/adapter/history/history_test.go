@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
@@ -121,6 +122,46 @@ func TestPiTranscriptUsesActiveBranch(t *testing.T) {
 		if got.Role != want[i].role || got.Text != want[i].text {
 			t.Fatalf("event %d = role %q text %q, want role %q text %q", i, got.Role, got.Text, want[i].role, want[i].text)
 		}
+	}
+}
+
+func TestPiTranscriptKeepsToolsAndIgnoresTailRecords(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	write(t, path, `{"type":"session","version":3}
+{"type":"message","id":"u1","parentId":null,"timestamp":"2026-01-02T10:00:00Z","message":{"role":"user","content":"run it"}}
+{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-01-02T10:00:01Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"call-1","name":"shell","arguments":{"command":"pwd"}}]}}
+{"type":"message","id":"r1","parentId":"a1","timestamp":"2026-01-02T10:00:02Z","message":{"role":"toolResult","toolCallId":"call-1","toolName":"shell","content":[{"type":"text","text":"/tmp"}],"isError":false}}
+{"type":"message","id":"a2","parentId":"r1","timestamp":"2026-01-02T10:00:03Z","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}
+{"type":"custom","id":"c1","parentId":"a2","timestamp":"2026-01-02T10:00:04Z","customType":"extension"}
+{"type":"usage","id":"v1","parentId":"c1","timestamp":"2026-01-02T10:00:05Z","kind":"cache_warm"}
+`)
+	events, err := piTranscriptContext(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 3 {
+		t.Fatalf("events = %d, want user, joined tool, assistant: %+v", len(events), events)
+	}
+	if events[0].Role != core.RoleUser || events[0].Text != "run it" {
+		t.Fatalf("user event = %+v", events[0])
+	}
+	if events[1].Kind != core.EventTool || events[1].Role != core.RoleTool || events[1].Tool != "shell" || events[1].Output != "/tmp" || events[1].ToolStatus != "completed" {
+		t.Fatalf("tool event = %+v", events[1])
+	}
+	if events[2].Role != core.RoleAssistant || events[2].Text != "done" {
+		t.Fatalf("assistant event = %+v", events[2])
+	}
+}
+
+func TestToolResultsDoNotCrossUserBoundary(t *testing.T) {
+	call := historyTool("shell", "{}")
+	call.ID, call.ToolCallID = "call", "shared"
+	user := core.Event{ID: "user", Kind: core.EventMessage, Role: core.RoleUser, Text: "next"}
+	late := historyResult("late", "shared", "late result", time.Time{}, false)
+	events := joinToolResults([]core.Event{call, user, late})
+	if len(events) != 3 || events[0].Output != "" || events[2].Text != "late result" {
+		t.Fatalf("events = %+v", events)
 	}
 }
 
