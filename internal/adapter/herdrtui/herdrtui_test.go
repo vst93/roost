@@ -160,6 +160,34 @@ func TestListMapsPanesToSessions(t *testing.T) {
 	}
 }
 
+func TestTranscriptPageUsesReportedAgentSession(t *testing.T) {
+	a := New(Config{Socket: fakeHerdr(t), SourceID: "tui"})
+	path := filepath.Join(t.TempDir(), "pi.jsonl")
+	data := `{"type":"session","version":3}
+{"type":"message","id":"u1","parentId":null,"timestamp":"2026-01-02T10:00:00Z","message":{"role":"user","content":"one"}}
+{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-01-02T10:00:01Z","message":{"role":"assistant","content":"answer"}}
+{"type":"message","id":"u2","parentId":"a1","timestamp":"2026-01-02T10:00:02Z","message":{"role":"user","content":"two"}}
+`
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.files["w1:p2"], a.sources["w1:p2"] = path, "herdr:pi"
+	first, err := a.TranscriptPage(context.Background(), "w1:p2", "", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Events) != 2 || !first.HasMore || first.Cursor == "" {
+		t.Fatalf("first page = %+v", first)
+	}
+	second, err := a.TranscriptPage(context.Background(), "w1:p2", first.Cursor, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second.Events) != 1 || second.Events[0].Text != "one" || second.HasMore {
+		t.Fatalf("older page = %+v", second)
+	}
+}
+
 func TestTranscriptIsTheScreenAndSaysSo(t *testing.T) {
 	a := New(Config{Socket: fakeHerdr(t), SourceID: "tui"})
 	evs, err := a.Transcript(context.Background(), "w1:p1", 0)
