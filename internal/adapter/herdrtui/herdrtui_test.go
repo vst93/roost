@@ -151,7 +151,10 @@ func TestListMapsPanesToSessions(t *testing.T) {
 	if ss[0].Source != "tui" {
 		t.Errorf("source = %q", ss[0].Source)
 	}
-	if ss[1].AgentSession == nil || ss[1].AgentSession.Kind != "path" || ss[1].AgentSession.Value != "/tmp/pi-session.jsonl" {
+	if ss[0].AgentSession != nil || !ss[0].TerminalOnly {
+		t.Errorf("pane without agent session should be terminal-only: %+v", ss[0])
+	}
+	if ss[1].AgentSession == nil || ss[1].AgentSession.Kind != "path" || ss[1].AgentSession.Value != "/tmp/pi-session.jsonl" || ss[1].TerminalOnly {
 		t.Errorf("agent session = %+v", ss[1].AgentSession)
 	}
 	// A state the runtime never named must not be guessed into one of ours.
