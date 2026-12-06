@@ -547,6 +547,9 @@ var en = map[string]string{
 	// Empty, loading and failed states
 	"state.loadingTitle":      "Reading the transcript…",
 	"state.loadingBody":       "A long conversation can take a moment.",
+	"history.loadEarlier":     "Load earlier messages",
+	"history.loadingEarlier":  "Loading earlier messages…",
+	"history.loadFailed":      "Earlier messages could not be loaded. Try again.",
 	"state.emptyTitle":        "This session has no messages yet",
 	"state.emptyBody":         "Say something below and it starts here.",
 	"state.emptyReadonlyBody": "No messages were found in this read-only history.",
@@ -1236,6 +1239,9 @@ var zh = map[string]string{
 
 	"state.loadingTitle":      "正在读取对话…",
 	"state.loadingBody":       "很长的对话需要一点时间。",
+	"history.loadEarlier":     "加载更早消息",
+	"history.loadingEarlier":  "正在加载更早消息…",
+	"history.loadFailed":      "更早消息加载失败，请重试。",
 	"state.emptyTitle":        "这个会话还没有消息",
 	"state.emptyBody":         "在下面说点什么，它从这里开始。",
 	"state.emptyReadonlyBody": "这段只读历史中没有消息。",

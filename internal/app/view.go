@@ -1528,6 +1528,7 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, tr
 		if a.loading {
 			ui.Text(c, S("state.loadingTitle")).FontSize(11).TextColor(a.pal.Text3).Padding(Space8, Space24)
 		}
+		a.transcriptHistoryControls(c)
 		// The find bar and error banners come and go above this list. Give
 		// the widget (not only its rows) a stable identity before construction.
 		prose := a.proseWidth(c)
@@ -1583,8 +1584,9 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, tr
 				}
 			})
 		}).Grow(1).Padding(Space16+listInset, transcriptPad, Space16, transcriptPad).PaddingBottom(Space16 + composerInset).Gap(0).Justify(ui.Start)
+		transcript = transcript.TrackScroll(&a.transcriptScroll)
 		if trackTurn {
-			transcript.TrackScroll(&a.transcriptScroll).Draw(func(_ *ui.Painter, r ui.Rect) {
+			transcript.Draw(func(_ *ui.Painter, r ui.Rect) {
 				readingTop, rowAtTop = r.Y+Space16+listInset+1, 0
 				targetFound = false
 			}).DrawOver(func(_ *ui.Painter, viewport ui.Rect) {
@@ -1599,12 +1601,10 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, tr
 					jump.first, jump.last = a.list.Visible()
 					jump.ready = true
 				}
-				if first, last := a.list.Visible(); a.transcriptMore && !a.transcriptOlder && !a.loading && last >= first && first <= 2 && a.transcriptScroll.Y <= Space32 {
-					a.loadOlderTranscript()
-				}
+				a.maybeLoadOlderTranscript()
 			})
-		} else if first, last := a.list.Visible(); a.transcriptMore && !a.transcriptOlder && !a.loading && last >= first && first <= 2 {
-			a.loadOlderTranscript()
+		} else {
+			a.maybeLoadOlderTranscript()
 		}
 		if a.bodyFocus || a.bodyFocused {
 			// A session with no editor still has a body to come back to. It is
@@ -1618,6 +1618,41 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, tr
 			}
 		}
 		a.toastLayer(c)
+	})
+}
+
+func (a *App) maybeLoadOlderTranscript() {
+	if !a.transcriptMore || a.transcriptOlder || a.loading || !a.hasSel || a.terminalOnly() {
+		return
+	}
+	// ScrollState is the stable signal: List.Visible can remain stale for a
+	// frame while a virtualized row is being measured. MaxY guards the first
+	// layout frame so opening a session does not immediately page past the
+	// initial snapshot.
+	if a.transcriptScroll.MaxY <= 0 || a.transcriptScroll.Y > Space48 {
+		return
+	}
+	a.loadOlderTranscript()
+}
+
+func (a *App) transcriptHistoryControls(c *ui.Context) {
+	if !a.transcriptMore && a.loadErr == nil {
+		return
+	}
+	ui.Row(c).Width(a.proseWidth(c)).AlignSelf(ui.Center).Padding(Space4, transcriptPad).Gap(Space8).Children(func() {
+		if a.transcriptMore {
+			label := S("history.loadEarlier")
+			if a.transcriptOlder {
+				label = S("history.loadingEarlier")
+			}
+			button := a.button(c, label).Disabled(a.transcriptOlder)
+			if button.Clicked() {
+				a.loadOlderTranscript()
+			}
+		}
+		if a.loadErr != nil {
+			ui.Text(c, S("history.loadFailed")).FontSize(11).TextColor(a.pal.Blocked)
+		}
 	})
 }
 

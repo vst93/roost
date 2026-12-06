@@ -2,8 +2,10 @@ package history
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/vst93/roost/internal/adapter"
@@ -139,6 +141,44 @@ func asUnavailable(err error, target **adapter.Unavailable) bool {
 // TestPiSessionFileIsReadAsAConversation is the shape herdr reports for a pi
 // pane: an event-sourced JSONL where only `type:message` rows carry the
 // conversation.
+func TestHistoryTranscriptPageLoadsOlderPiMessagesAndInvalidatesOnAppend(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	var lines []string
+	for i := 0; i < 530; i++ {
+		lines = append(lines, fmt.Sprintf(`{"type":"message","id":"m%d","timestamp":"2026-01-02T10:00:00Z","message":{"role":"user","content":"message %d"}}`, i, i))
+	}
+	write(t, path, strings.Join(lines, "\n")+"\n")
+	a := New(Config{Kind: Pi, Root: dir, SourceID: "pi"})
+	first, err := a.TranscriptPage(context.Background(), path, "", 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Events) != 200 || !first.HasMore || first.Cursor != "l331" {
+		t.Fatalf("first page = len %d more %v cursor %q", len(first.Events), first.HasMore, first.Cursor)
+	}
+	second, err := a.TranscriptPage(context.Background(), path, first.Cursor, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second.Events) != 200 || !second.HasMore || second.Cursor != "l131" {
+		t.Fatalf("second page = len %d more %v cursor %q", len(second.Events), second.HasMore, second.Cursor)
+	}
+	if second.Events[0].Text != "message 130" || second.Events[len(second.Events)-1].Text != "message 329" {
+		t.Fatalf("second page range = %q .. %q", second.Events[0].Text, second.Events[len(second.Events)-1].Text)
+	}
+	withAppend := lines[:]
+	withAppend = append(withAppend, `{"type":"message","id":"new","timestamp":"2026-01-02T10:00:01Z","message":{"role":"assistant","content":"new reply"}}`)
+	write(t, path, strings.Join(withAppend, "\n")+"\n")
+	latest, err := a.TranscriptPage(context.Background(), path, "", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(latest.Events) != 1 || latest.Events[0].ID != "l531" || latest.Events[0].Text != "new reply" {
+		t.Fatalf("after append = %+v", latest.Events)
+	}
+}
+
 func TestPiSessionFileIsReadAsAConversation(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "session.jsonl")

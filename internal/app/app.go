@@ -608,7 +608,7 @@ func (a *App) load(k core.SessionKey) {
 			// Never infer identity from text or combine REST rows with stream
 			// frames. A newer snapshot is the entire official conversation.
 			a.transcript = page.Events
-			a.transcriptMore = page.HasMore
+			a.transcriptMore = page.HasMore && page.Cursor != ""
 			a.historyCursor = page.Cursor
 			a.transcriptOlder = false
 			a.reindexFind()
@@ -649,8 +649,11 @@ func (a *App) loadOlderTranscript() {
 			}
 			a.transcriptOlder = false
 			if err != nil {
+				a.loadErr = err
+				a.refresh()
 				return
 			}
+			a.loadErr = nil
 			if len(page.Events) > 0 {
 				a.list.HoldPlace()
 				seen := make(map[string]bool, len(a.transcript))
@@ -666,8 +669,13 @@ func (a *App) loadOlderTranscript() {
 				a.transcript = append(prepend, a.transcript...)
 				a.reindexFind()
 			}
-			a.transcriptMore = page.HasMore && page.Cursor != "" && page.Cursor != cursor
-			a.historyCursor = page.Cursor
+			nextCursor := page.Cursor
+			if len(page.Events) == 0 || nextCursor == "" || nextCursor == cursor {
+				a.transcriptMore = false
+			} else {
+				a.transcriptMore = page.HasMore
+			}
+			a.historyCursor = nextCursor
 			a.refresh()
 		})
 	}()

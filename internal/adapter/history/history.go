@@ -15,8 +15,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vst93/roost/internal/adapter"
@@ -46,11 +48,21 @@ type Config struct {
 
 // Adapter reads one agent's history.
 type Adapter struct {
-	cfg Config
+	cfg   Config
+	mu    sync.Mutex
+	cache map[string]cachedTranscript
+}
+
+type cachedTranscript struct {
+	size    int64
+	modTime time.Time
+	events  []core.Event
 }
 
 // New builds the connection.
-func New(cfg Config) *Adapter { return &Adapter{cfg: cfg} }
+func New(cfg Config) *Adapter {
+	return &Adapter{cfg: cfg, cache: make(map[string]cachedTranscript)}
+}
 
 // Caps is read-only: no send, no approve, no interrupt. The window draws no
 // composer for such a source, which is the point of saying so here.
@@ -149,40 +161,103 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 }
 
 // Transcript implements adapter.Adapter: the file's events, mapped from
-// whichever shape the agent writes.
+// whichever shape the agent writes. A non-positive limit means the complete
+// transcript; callers that need a page use TranscriptPage below.
 func (a *Adapter) Transcript(ctx context.Context, id string, limit int) ([]core.Event, error) {
-	if a.cfg.Kind == Pi {
-		events, err := piTranscriptContext(ctx, id)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, &adapter.NoSession{ID: id, Err: err}
-		}
-		return events, err
+	events, err := a.events(ctx, id)
+	if err != nil {
+		return nil, err
 	}
+	if limit > 0 && len(events) > limit {
+		events = events[len(events)-limit:]
+	}
+	return slices.Clone(events), nil
+}
 
-	f, err := os.Open(id)
+// TranscriptPage implements the common older-history contract for JSONL
+// sessions. Parsing is cached by file size and mtime, so loading another page
+// does not reparse a large Pi/Codex/Claude file. The cache is invalidated as
+// soon as the agent appends to the file.
+func (a *Adapter) TranscriptPage(ctx context.Context, id, before string, limit int) (adapter.TranscriptPage, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	events, err := a.events(ctx, id)
+	if err != nil {
+		return adapter.TranscriptPage{}, err
+	}
+	end := len(events)
+	if before != "" {
+		end = -1
+		for i, event := range events {
+			if event.ID == before {
+				end = i
+				break
+			}
+		}
+		if end < 0 {
+			return adapter.TranscriptPage{}, fmt.Errorf("history cursor %q was not found", before)
+		}
+	}
+	start := max(0, end-limit)
+	page := slices.Clone(events[start:end])
+	cursor := ""
+	if len(page) > 0 {
+		cursor = page[0].ID
+	}
+	return adapter.TranscriptPage{Events: page, HasMore: start > 0, Cursor: cursor}, nil
+}
+
+func (a *Adapter) events(ctx context.Context, id string) ([]core.Event, error) {
+	st, err := os.Stat(id)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, &adapter.NoSession{ID: id, Err: err}
 		}
 		return nil, err
 	}
-	defer f.Close()
+	a.mu.Lock()
+	cached, ok := a.cache[id]
+	a.mu.Unlock()
+	if ok && cached.size == st.Size() && cached.modTime.Equal(st.ModTime()) {
+		return cached.events, nil
+	}
 
+	var events []core.Event
+	if a.cfg.Kind == Pi {
+		events, err = piTranscriptContext(ctx, id)
+	} else {
+		events, err = a.readFile(ctx, id)
+	}
+	if err != nil {
+		return events, err
+	}
+	a.mu.Lock()
+	a.cache[id] = cachedTranscript{size: st.Size(), modTime: st.ModTime(), events: events}
+	a.mu.Unlock()
+	return events, nil
+}
+
+func (a *Adapter) readFile(ctx context.Context, id string) ([]core.Event, error) {
+	f, err := os.Open(id)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
 	var out []core.Event
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
 	n := 0
 	for sc.Scan() {
-		if ctx.Err() != nil {
-			return out, ctx.Err()
+		if err := ctx.Err(); err != nil {
+			return out, err
 		}
 		line := sc.Bytes()
 		if len(strings.TrimSpace(string(line))) == 0 {
 			continue
 		}
 		n++
-		evs := a.mapLine(line, n)
-		out = append(out, evs...)
+		out = append(out, a.mapLine(line, n)...)
 	}
 	if err := sc.Err(); err != nil {
 		return out, fmt.Errorf("read %s: %w", filepath.Base(id), err)
