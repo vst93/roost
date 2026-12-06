@@ -1629,7 +1629,7 @@ func (a *App) maybeLoadOlderTranscript() {
 	// frame while a virtualized row is being measured. MaxY guards the first
 	// layout frame so opening a session does not immediately page past the
 	// initial snapshot.
-	if a.transcriptScroll.MaxY <= 0 || a.transcriptScroll.Y > Space48 {
+	if a.transcriptScroll.MaxY <= 0 || a.transcriptScroll.Y > Space32 {
 		return
 	}
 	a.loadOlderTranscript()
