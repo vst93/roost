@@ -476,7 +476,17 @@ func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error)
 	}
 	defer f.Close()
 
-	var out []core.Event
+	// Pi sessions are an append-only tree, not a linear transcript. A file can
+	// contain messages from several /tree branches; the active conversation is
+	// the ancestry of the last entry. Flattening every row made an old branch
+	// appear between the person's prompt and the agent's answer.
+	type piEntry struct {
+		id, parent string
+		line       int
+		row        map[string]any
+	}
+	var entries []piEntry
+	byID := make(map[string]int)
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
 	n := 0
@@ -490,17 +500,73 @@ func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error)
 			continue
 		}
 		var row map[string]any
-		if json.Unmarshal(line, &row) != nil || row["type"] != "message" {
+		if json.Unmarshal(line, &row) != nil {
 			continue
 		}
-		msg, _ := row["message"].(map[string]any)
+		id, _ := row["id"].(string)
+		if id == "" {
+			// Legacy Pi files were linear and did not have entry IDs.
+			id = fmt.Sprintf("l%d", n)
+		}
+		parent, _ := row["parentId"].(string)
+		byID[id] = len(entries)
+		entries = append(entries, piEntry{id: id, parent: parent, line: n, row: row})
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	if len(entries) == 0 {
+		return nil, nil
+	}
+
+	// A v1/legacy file has no links, so retain its original order. For a tree,
+	// walk from the latest entry and reverse the ancestry into root-to-leaf
+	// order. The last entry is Pi's current leaf after a branch switch.
+	active := entries
+	linked := false
+	for _, entry := range entries {
+		if entry.parent != "" {
+			linked = true
+			break
+		}
+	}
+	if linked {
+		var chain []piEntry
+		seen := make(map[string]bool)
+		for i := len(entries) - 1; i >= 0; {
+			entry := entries[i]
+			if seen[entry.id] {
+				break
+			}
+			seen[entry.id] = true
+			chain = append(chain, entry)
+			if entry.parent == "" {
+				break
+			}
+			parent, ok := byID[entry.parent]
+			if !ok {
+				// A truncated file still has useful history. Keep the known
+				// ancestry rather than silently reintroducing unrelated branches.
+				break
+			}
+			i = parent
+		}
+		for i, j := 0, len(chain)-1; i < j; i, j = i+1, j-1 {
+			chain[i], chain[j] = chain[j], chain[i]
+		}
+		active = chain
+	}
+
+	var out []core.Event
+	for _, entry := range active {
+		if entry.row["type"] != "message" {
+			continue
+		}
+		msg, _ := entry.row["message"].(map[string]any)
 		if msg == nil {
 			continue
 		}
-		out = append(out, piBlocks(msg, fmt.Sprintf("l%d", n), timestamp(row))...)
-	}
-	if err := sc.Err(); err != nil {
-		return out, err
+		out = append(out, piBlocks(msg, fmt.Sprintf("l%d", entry.line), timestamp(entry.row))...)
 	}
 	return joinToolResults(out), nil
 }

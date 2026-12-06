@@ -95,6 +95,35 @@ func TestClaudeTranscriptKeepsBlocks(t *testing.T) {
 	}
 }
 
+func TestPiTranscriptUsesActiveBranch(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	write(t, path, `{"type":"session","version":3}
+{"type":"message","id":"u1","parentId":null,"timestamp":"2026-01-02T10:00:00Z","message":{"role":"user","content":"first"}}
+{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-01-02T10:00:01Z","message":{"role":"assistant","content":"first reply"}}
+{"type":"message","id":"u2-old","parentId":"u1","timestamp":"2026-01-02T10:00:02Z","message":{"role":"user","content":"old branch"}}
+{"type":"message","id":"a2-old","parentId":"u2-old","timestamp":"2026-01-02T10:00:03Z","message":{"role":"assistant","content":"old answer"}}
+{"type":"message","id":"u2","parentId":"a1","timestamp":"2026-01-02T10:00:04Z","message":{"role":"user","content":"current branch"}}
+{"type":"message","id":"a2","parentId":"u2","timestamp":"2026-01-02T10:00:05Z","message":{"role":"assistant","content":"current answer"}}
+`)
+	events, err := piTranscriptContext(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 4 {
+		t.Fatalf("events = %d, want active branch only: %+v", len(events), events)
+	}
+	want := []struct {
+		role core.Role
+		text string
+	}{{core.RoleUser, "first"}, {core.RoleAssistant, "first reply"}, {core.RoleUser, "current branch"}, {core.RoleAssistant, "current answer"}}
+	for i, got := range events {
+		if got.Role != want[i].role || got.Text != want[i].text {
+			t.Fatalf("event %d = role %q text %q, want role %q text %q", i, got.Role, got.Text, want[i].role, want[i].text)
+		}
+	}
+}
+
 func TestCapsAreReadOnly(t *testing.T) {
 	a := New(Config{Kind: Codex, Root: t.TempDir()})
 	caps := a.Caps()

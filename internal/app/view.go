@@ -1601,10 +1601,14 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, tr
 					jump.first, jump.last = a.list.Visible()
 					jump.ready = true
 				}
+				a.syncTranscriptFollowState()
 				a.maybeLoadOlderTranscript()
 			})
 		} else {
-			a.maybeLoadOlderTranscript()
+			transcript.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+				a.syncTranscriptFollowState()
+				a.maybeLoadOlderTranscript()
+			})
 		}
 		if a.bodyFocus || a.bodyFocused {
 			// A session with no editor still has a body to come back to. It is
@@ -1619,6 +1623,19 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, tr
 		}
 		a.toastLayer(c)
 	})
+}
+
+// syncTranscriptFollowState mirrors the list's user scroll into the app's
+// follow flag. The list owns its internal following state, but the view sets
+// FollowEnd from a.following every frame. If we leave that flag true after the
+// person scrolls up, the next layout immediately snaps back to the tail.
+func (a *App) syncTranscriptFollowState() {
+	if !a.following || a.list.AtEnd() || a.transcriptScroll.MaxY <= Space32 {
+		return
+	}
+	a.following = false
+	a.list.FollowEnd = false
+	a.turnJump, a.turnGlide = turnJumpState{}, turnGlide{}
 }
 
 func (a *App) maybeLoadOlderTranscript() {

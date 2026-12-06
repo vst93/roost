@@ -318,8 +318,6 @@ func TestScrollTopLoadsOlderTranscriptWithoutLosingPlace(t *testing.T) {
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	a.following = false
-	a.list.FollowEnd = false
 	a.list.ScrollTo(0, ui.Start)
 	tt.Frame()
 	deadline := time.Now().Add(3 * time.Second)
