@@ -458,10 +458,11 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			AgentSession: sessionReference(e.AgentSession),
 			Workspace:    e.WorkspaceID, WorkspaceLabel: workspaces[e.WorkspaceID].Label, WorkspaceOrder: workspaces[e.WorkspaceID].Order,
 			Tab: e.TabID, TabLabel: tabs[e.TabID].Label, TabOrder: tabs[e.TabID].Order, PaneOrder: i, TerminalID: e.TerminalID,
-			// A pane is a conversation only when herdr gave us a usable Agent
-			// session reference. An Agent process without that reference still
-			// has a terminal screen, but it cannot provide older transcript pages.
-			TerminalOnly: e.AgentSession.Kind != "path" || e.AgentSession.Value == "",
+			// Agent identity comes from herdr's Agent field. The session file is
+			// optional: a fresh Agent may not have written it yet, but it must
+			// still appear in the Agent conversation inventory. Only a pane with
+			// no Agent identity is a terminal-only pane.
+			TerminalOnly: e.Agent == "",
 		}
 		// A pane with no title at all falls back to the directory it runs in,
 		// shortened: that is what tells two panes of the same agent apart.
