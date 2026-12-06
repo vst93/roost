@@ -41,6 +41,7 @@ type paneKeyboard struct {
 	ctx          context.Context
 	stop         context.CancelFunc
 	ready        atomic.Bool
+	rawCapable   atomic.Bool
 	rawReady     atomic.Bool
 	paused       atomic.Bool
 	send         func(context.Context, string, ...string) error
@@ -52,6 +53,8 @@ type paneKeyboard struct {
 	beginInput   func()
 	inputDone    func()
 	resizeMu     sync.Mutex
+	rawMu        sync.Mutex
+	pendingRaw   [][]byte
 	size         [4]int
 }
 
@@ -70,19 +73,40 @@ func (p *paneKeyboard) Close() error {
 
 func (p *paneKeyboard) ResizePixels(cols, rows, cellWidth, cellHeight int) error {
 	p.resizeMu.Lock()
-	defer p.resizeMu.Unlock()
 	p.size = [4]int{cols, rows, cellWidth, cellHeight}
-	return p.resizeLatest()
+	err := p.resizeLatest()
+	p.resizeMu.Unlock()
+	if err == nil {
+		p.flushRaw()
+	} else {
+		var unsupported *adapter.Unsupported
+		if errors.As(err, &unsupported) {
+			p.disableRaw()
+		}
+	}
+	return err
 }
 
 func (p *paneKeyboard) retryResize() {
 	p.resizeMu.Lock()
-	defer p.resizeMu.Unlock()
+	var err error
 	if p.size[0] > 0 && p.size[1] > 0 {
-		_ = p.resizeLatest()
+		err = p.resizeLatest()
+	}
+	p.resizeMu.Unlock()
+	if err == nil {
+		p.flushRaw()
+	} else {
+		var unsupported *adapter.Unsupported
+		if errors.As(err, &unsupported) {
+			p.disableRaw()
+		}
 	}
 }
 
+// resizeLatest runs while resizeMu is held. Raw input is flushed by the
+// caller after releasing that lock because SendTerminalBytes may inspect the
+// same adapter state.
 func (p *paneKeyboard) resizeLatest() error {
 	if p.resize == nil || p.ctx.Err() != nil {
 		return nil
@@ -107,16 +131,18 @@ var paneKeyName = map[string]string{
 }
 
 func (p *paneKeyboard) Write(data []byte) (int, error) {
-	if !p.ready.Load() || p.paused.Load() || p.ctx.Err() != nil {
+	if p.paused.Load() || p.ctx.Err() != nil {
 		return len(data), nil
 	}
-	if p.sendBytes != nil && p.rawReady.Load() {
-		ctx, cancel := context.WithTimeout(p.ctx, 3*time.Second)
-		defer cancel()
-		if err := p.sendBytes(ctx, data); err != nil && p.ctx.Err() == nil {
-			p.paused.Store(true)
-			p.failed(err)
-		}
+	// Raw terminal input belongs to the terminal control stream. It must not
+	// wait for the first output frame: a click or wheel report can be the very
+	// event that makes a full-screen TUI usable. writeRaw queues it until the
+	// resize handshake has made the stream writable.
+	if p.rawCapable.Load() && p.sendBytes != nil {
+		p.writeRaw(data)
+		return len(data), nil
+	}
+	if !p.ready.Load() {
 		return len(data), nil
 	}
 
@@ -149,6 +175,62 @@ func (p *paneKeyboard) Write(data []byte) (int, error) {
 		p.inputDone()
 	}
 	return len(data), nil
+}
+
+// writeRaw preserves the terminal emulator's byte stream, including mouse and
+// wheel reports. The control stream is established by the terminal resize
+// handshake, which can complete after the emulator has already produced input.
+func (p *paneKeyboard) writeRaw(data []byte) {
+	if len(data) == 0 {
+		return
+	}
+	p.rawMu.Lock()
+	defer p.rawMu.Unlock()
+	if !p.rawReady.Load() {
+		p.pendingRaw = append(p.pendingRaw, append([]byte(nil), data...))
+		return
+	}
+	if err := p.sendRawLocked(data); err != nil {
+		p.rawReady.Store(false)
+		p.pendingRaw = append([][]byte{append([]byte(nil), data...)}, p.pendingRaw...)
+		p.paused.Store(true)
+		p.failed(err)
+	}
+}
+
+// flushRaw releases reports queued before the control stream became writable.
+// It runs under rawMu so a newly generated report cannot pass an older one.
+func (p *paneKeyboard) flushRaw() {
+	p.rawMu.Lock()
+	defer p.rawMu.Unlock()
+	if !p.rawCapable.Load() || p.sendBytes == nil || p.ctx.Err() != nil {
+		return
+	}
+	p.rawReady.Store(true)
+	for len(p.pendingRaw) > 0 {
+		data := p.pendingRaw[0]
+		if err := p.sendRawLocked(data); err != nil {
+			p.rawReady.Store(false)
+			p.paused.Store(true)
+			p.failed(err)
+			return
+		}
+		p.pendingRaw = p.pendingRaw[1:]
+	}
+}
+
+func (p *paneKeyboard) sendRawLocked(data []byte) error {
+	ctx, cancel := context.WithTimeout(p.ctx, 3*time.Second)
+	defer cancel()
+	return p.sendBytes(ctx, data)
+}
+
+func (p *paneKeyboard) disableRaw() {
+	p.rawMu.Lock()
+	p.rawCapable.Store(false)
+	p.rawReady.Store(false)
+	p.pendingRaw = nil
+	p.rawMu.Unlock()
 }
 
 func terminalPalette(p Palette) *terminal.Theme {
@@ -258,7 +340,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 				return true
 			}
 			if strings.ContainsFunc(string(text), unicode.IsControl) &&
-				(!conn.rawReady.Load() || conn.sendBytes == nil || strings.ContainsFunc(string(text), func(r rune) bool {
+				(!conn.rawCapable.Load() || conn.sendBytes == nil || strings.ContainsFunc(string(text), func(r rune) bool {
 					return unicode.IsControl(r) && r != '\r' && r != '\n' && r != '\t'
 				})) {
 				t.pasteErr = errors.New(S("terminal.pasteLine"))
@@ -274,6 +356,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		return nil, err
 	}
 	if liveControl && rawInput {
+		conn.rawCapable.Store(true)
 		conn.sendBytes = func(ctx context.Context, data []byte) error {
 			return cl.SendTerminalBytes(ctx, pane, data)
 		}
@@ -285,7 +368,7 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 				return
 			}
 			t.resizeErr = err
-			if err == nil && conn.rawReady.Load() {
+			if err == nil && conn.rawCapable.Load() {
 				t.keyErr = nil
 				conn.paused.Store(false)
 			}
@@ -317,7 +400,6 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		cl.SetTerminalOutput(pane, func(frame []byte) {
 			vt.Feed(frame)
 			screen.live.Store(true)
-			conn.rawReady.Store(true)
 			if screen.typing.Load() {
 				a.update(func() {
 					if a.term == t && t.native == screen {

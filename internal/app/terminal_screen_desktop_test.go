@@ -13,6 +13,38 @@ import (
 	"github.com/vst93/roost/internal/store"
 )
 
+func TestPaneKeyboardQueuesRawInputUntilControlIsReady(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var sent []string
+	failed := make(chan error, 1)
+	conn := &paneKeyboard{
+		ctx: ctx, stop: cancel, failed: func(err error) { failed <- err },
+		sendBytes: func(context.Context, []byte) error {
+			return nil
+		},
+	}
+	conn.rawCapable.Store(true)
+	conn.sendBytes = func(_ context.Context, data []byte) error {
+		sent = append(sent, string(data))
+		return nil
+	}
+	conn.Write([]byte("mouse-down"))
+	if len(sent) != 0 || len(conn.pendingRaw) != 1 {
+		t.Fatalf("raw input before control readiness was not queued: sent=%v pending=%d", sent, len(conn.pendingRaw))
+	}
+	conn.flushRaw()
+	conn.Write([]byte("mouse-up"))
+	if got, want := strings.Join(sent, ","), "mouse-down,mouse-up"; got != want {
+		t.Fatalf("raw input order = %q, want %q", got, want)
+	}
+	select {
+	case err := <-failed:
+		t.Fatalf("unexpected raw input failure: %v", err)
+	default:
+	}
+}
+
 func TestPaneKeyboardReportsNativeTerminalSize(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var got []int
