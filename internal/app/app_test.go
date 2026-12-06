@@ -304,6 +304,21 @@ func TestFollowingTheEndIsRemembered(t *testing.T) {
 	}
 }
 
+func TestTranscriptRefreshKeepsEarlierLoadedPages(t *testing.T) {
+	existing := []core.Event{
+		{ID: "old", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "old"},
+		{ID: "tail", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "partial"},
+	}
+	latest := []core.Event{
+		{ID: "tail", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "complete"},
+		{ID: "new", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "new"},
+	}
+	merged := mergeTranscriptSnapshot(existing, latest)
+	if len(merged) != 3 || merged[0].ID != "old" || merged[1].Text != "complete" || merged[2].ID != "new" {
+		t.Fatalf("merged transcript = %+v", merged)
+	}
+}
+
 func TestScrollTopLoadsOlderTranscriptWithoutLosingPlace(t *testing.T) {
 	a := newTest(t, func(w *fake.World) {
 		w.CrowdHistory(260)

@@ -68,19 +68,20 @@ type App struct {
 
 	// transcript is only the authoritative history snapshot. Live output is a
 	// separate, temporary excerpt and never changes these events.
-	transcript      []core.Event
-	transcriptMore  bool
-	transcriptOlder bool
-	historyCursor   string
-	loading         bool
-	loadErr         error
-	loadCancel      context.CancelFunc
-	loadSeq         uint64
-	preview         *core.Event
-	previewVersion  uint64
-	previewDone     bool
-	restoreOnLoad   bool
-	autoSelect      bool
+	transcript            []core.Event
+	transcriptMore        bool
+	transcriptOlder       bool
+	transcriptHistoryFull bool
+	historyCursor         string
+	loading               bool
+	loadErr               error
+	loadCancel            context.CancelFunc
+	loadSeq               uint64
+	preview               *core.Event
+	previewVersion        uint64
+	previewDone           bool
+	restoreOnLoad         bool
+	autoSelect            bool
 
 	// composer is the text being typed.
 	composer              string
@@ -542,7 +543,7 @@ func (a *App) open(k core.SessionKey) {
 	a.clearUnread(k)
 	a.restoreDraft(k)
 	a.transcript = nil
-	a.transcriptMore, a.transcriptOlder, a.historyCursor = false, false, ""
+	a.transcriptMore, a.transcriptOlder, a.transcriptHistoryFull, a.historyCursor = false, false, false, ""
 	a.clearPreview()
 	a.list = ui.ListState{}
 	a.turnAtTop, a.turnJump = 0, turnJumpState{}
@@ -605,11 +606,18 @@ func (a *App) load(k core.SessionKey) {
 			if a.findNotice == "search.historyFailed" {
 				a.findNotice = ""
 			}
-			// Never infer identity from text or combine REST rows with stream
-			// frames. A newer snapshot is the entire official conversation.
-			a.transcript = page.Events
-			a.transcriptMore = page.HasMore && page.Cursor != ""
-			a.historyCursor = page.Cursor
+			// A refresh is a newer snapshot of the tail, not permission to
+			// discard pages the person already loaded above it. Merge by stable
+			// event ID so streamed text updates replace their old row while the
+			// earlier history remains available for the next upward scroll.
+			loadedOlder := a.transcriptHistoryFull
+			if loadedOlder {
+				a.transcript = mergeTranscriptSnapshot(a.transcript, page.Events)
+			} else {
+				a.transcript = append([]core.Event(nil), page.Events...)
+				a.transcriptMore = page.HasMore && page.Cursor != ""
+				a.historyCursor = page.Cursor
+			}
 			a.transcriptOlder = false
 			a.reindexFind()
 			// Only a successful read STARTED after the preview stopped may
@@ -645,6 +653,9 @@ func (a *App) loadOlderTranscript() {
 		page, err := cl.TranscriptPage(ctx, k, cursor, 200)
 		a.update(func() {
 			if a.client != cl || a.selected != k || !a.hasSel || a.loadSeq != seq {
+				if a.selected == k && a.hasSel {
+					a.transcriptOlder = false
+				}
 				return
 			}
 			a.transcriptOlder = false
@@ -666,6 +677,9 @@ func (a *App) loadOlderTranscript() {
 						prepend = append(prepend, ev)
 					}
 				}
+				if len(page.Events) > 0 {
+					a.transcriptHistoryFull = true
+				}
 				a.transcript = append(prepend, a.transcript...)
 				a.reindexFind()
 			}
@@ -676,7 +690,12 @@ func (a *App) loadOlderTranscript() {
 				a.transcriptMore = page.HasMore
 			}
 			a.historyCursor = nextCursor
+			pending := a.transcriptRefreshPending
+			a.transcriptRefreshPending = false
 			a.refresh()
+			if pending {
+				a.scheduleTranscriptRefresh()
+			}
 		})
 	}()
 }
@@ -685,11 +704,40 @@ func (a *App) refreshTranscript() {
 	if !a.hasSel || a.terminalOnly() {
 		return
 	}
-	if a.loadCancel != nil {
+	// Do not start a tail reload while an older page is being fetched. The
+	// older request owns the cursor and the list anchor; canceling it here
+	// used to leave transcriptOlder stuck true and made all later pages stop.
+	if a.loadCancel != nil || a.transcriptOlder {
 		a.transcriptRefreshPending = true
 		return
 	}
 	a.load(a.selected)
+}
+
+// mergeTranscriptSnapshot keeps the already loaded prefix and replaces the
+// overlapping/newer suffix with the latest snapshot. Event IDs are the stable
+// identity supplied by the adapter; text and streaming flags may change.
+func mergeTranscriptSnapshot(existing, latest []core.Event) []core.Event {
+	if len(existing) == 0 {
+		return append([]core.Event(nil), latest...)
+	}
+	if len(latest) == 0 {
+		return existing
+	}
+	latestIDs := make(map[string]bool, len(latest))
+	for _, event := range latest {
+		if event.ID != "" {
+			latestIDs[event.ID] = true
+		}
+	}
+	out := make([]core.Event, 0, len(existing)+len(latest))
+	for _, event := range existing {
+		if event.ID == "" || !latestIDs[event.ID] {
+			out = append(out, event)
+		}
+	}
+	out = append(out, latest...)
+	return out
 }
 
 func (a *App) scheduleTranscriptRefresh() {
@@ -837,6 +885,7 @@ func (a *App) applyNotice(n core.Notice) {
 			}
 			a.loadSeq++
 			a.loading = false
+			a.transcriptOlder = false
 			a.loadErr = errors.New(n.Err)
 		}
 		if n.Session == "" && n.Err == "" {
