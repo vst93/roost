@@ -256,6 +256,9 @@ func (a *App) button(c *ui.Context, label string) ui.Element {
 	} else if b.Hovered() {
 		b.Material(a.pal.controlGlassHover())
 	}
+	if b.FocusVisible() {
+		b.FocusRing(true)
+	}
 	return b
 }
 
@@ -317,6 +320,9 @@ func (a *App) primaryButton(c *ui.Context, label string) ui.Element {
 	} else if b.Hovered() {
 		b.Material(a.pal.primaryGlassHover())
 	}
+	if b.FocusVisible() {
+		b.FocusRing(true)
+	}
 	return b
 }
 
@@ -368,7 +374,16 @@ func (a *App) tabBar(c *ui.Context) {
 				col = a.pal.Text
 			}
 			e := ui.Column(c).Grow(1).Center().
-				Focusable().Role(ui.RoleButton).Label(label).Tooltip(label).Children(func() {
+				Focusable().Role(ui.RoleButton).Label(label).Tooltip(label)
+			if e.Pressed() {
+				e.Background(a.pal.Selected.Alpha(.55))
+			} else if e.Hovered() {
+				e.Background(a.pal.Hover.Alpha(.72))
+			}
+			if e.FocusVisible() {
+				e.FocusRing(true)
+			}
+			e.Children(func() {
 				ui.Icon(c, icon(name)).Size(TouchTarget/2, TouchTarget/2).TextColor(col)
 			})
 			if e.Clicked() {
@@ -1195,14 +1210,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 					}
 				}
 				if !a.phone() && !compactTools {
-					contentLabel := S("header.expandContent")
-					if a.contentMode > 0 {
-						contentLabel = S("header.collapseContent")
-					}
-					contentBtn := bareIconSquare(c.Key("toggle-content"), "fold", contentLabel, a.actionSize()).AccessSelected(a.contentMode > 0)
-					if a.contentMode > 0 {
-						contentBtn.Background(a.pal.Selected).Radius(RadiusPill)
-					}
+					contentBtn := bareIconSquare(c.Key("toggle-content"), "fold", S("header.toggleContent"), a.actionSize())
 					if contentBtn.Clicked() {
 						a.toggleContentDisclosure()
 					}
@@ -1248,11 +1256,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 						if caps.Has(core.CapNew) && m.Item(S("header.new")).Disabled(!a.connected(a.selected)).Chosen() {
 							a.openNewChat()
 						}
-						foldLabel := S("header.expandContent")
-						if a.contentMode > 0 {
-							foldLabel = S("header.collapseContent")
-						}
-						if m.Item(foldLabel).Chosen() {
+						if m.Item(S("header.toggleContent")).Chosen() {
 							a.toggleContentDisclosure()
 						}
 						m.Separator()

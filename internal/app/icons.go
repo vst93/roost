@@ -65,9 +65,12 @@ func icon(name string) *ui.SVG {
 func iconButton(c *ui.Context, name, label string) ui.Element {
 	b := ui.ButtonBase(c).Padding(0).Radius(RadiusPill).Label(label).Tooltip(label)
 	if b.Pressed() {
-		b.Background(c.Theme().SurfacePressed.Alpha(.18))
+		b.Background(c.Theme().SurfacePressed.Alpha(.30))
 	} else if b.Hovered() {
-		b.Background(c.Theme().SurfaceHover.Alpha(.14))
+		b.Background(c.Theme().SurfaceHover.Alpha(.24))
+	}
+	if b.FocusVisible() {
+		b.FocusRing(true)
 	}
 	return b.Children(func() {
 		ui.Icon(c, icon(name)).Size(16, 16)
@@ -84,9 +87,12 @@ func iconSquare(c *ui.Context, name, label string, size float32) ui.Element {
 func bareIconSquare(c *ui.Context, name, label string, size float32) ui.Element {
 	b := ui.ButtonBase(c).Size(size, size).Radius(RadiusPill).Label(label).Tooltip(label)
 	if b.Pressed() {
-		b.Background(c.Theme().SurfacePressed.Alpha(.18))
+		b.Background(c.Theme().SurfacePressed.Alpha(.30))
 	} else if b.Hovered() {
-		b.Background(c.Theme().SurfaceHover.Alpha(.14))
+		b.Background(c.Theme().SurfaceHover.Alpha(.24))
+	}
+	if b.FocusVisible() {
+		b.FocusRing(true)
 	}
 	return b.Children(func() { ui.Icon(c, icon(name)).Size(16, 16) })
 }
@@ -100,6 +106,14 @@ func bareIconSquare(c *ui.Context, name, label string, size float32) ui.Element 
 func wordedIconButton(c *ui.Context, name, label string, size float32) ui.Element {
 	b := ui.Button(c, "")
 	b.Label(label)
+	if b.Pressed() {
+		b.Background(c.Theme().SurfacePressed.Alpha(.30))
+	} else if b.Hovered() {
+		b.Background(c.Theme().SurfaceHover.Alpha(.24))
+	}
+	if b.FocusVisible() {
+		b.FocusRing(true)
+	}
 	return b.Children(func() {
 		ui.Icon(c, icon(name)).Size(size, size)
 		ui.Text(c, label).FontSize(size).SingleLine()
