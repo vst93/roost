@@ -95,9 +95,22 @@ func (a *App) composerView(c *ui.Context) {
 				}
 			})
 		}
+		running := a.turnRunning() || a.stopInFlight(k) || a.preview != nil && a.preview.Streaming
 		ui.Column(c).Padding(Space8).Gap(Space4).Radius(RadiusPanel).
 			Border(1, a.pal.fieldRim()).Material(a.pal.composerGlass()).
 			Shadow(0, 6, Space16, 0, a.pal.Shadow.Alpha(.18)).Children(func() {
+			if running {
+				ui.Row(c).Padding(Space4, Space8).Gap(Space8).AlignItems(ui.Center).
+					Radius(RadiusPill).Background(a.pal.Working.Alpha(.10)).Children(func() {
+					if !c.Preferences().ReduceMotion {
+						ui.Spinner(c)
+					} else {
+						ui.Box(c).Size(6, 6).Radius(3).Background(a.pal.Working)
+					}
+					ui.Text(c, S("composer.working")).FontSize(11).Bold().TextColor(a.pal.Working)
+					ui.Text(c, S("composer.workingHint")).FontSize(11).TextColor(a.pal.Text3).Grow(1).MaxLines(1)
+				})
+			}
 			ui.Row(c).Gap(Space4).AlignItems(ui.End).FillWidth().Children(func() {
 				maxHeight := composerEditorMaxHeight(h)
 				// Replace the theme's tall minimum with one thumb-sized line.
@@ -139,7 +152,6 @@ func (a *App) composerView(c *ui.Context) {
 						ui.Icon(c, icon("check")).Size(11, 11).TextColor(a.pal.Done).Label(S("composer.saved"))
 					})
 				}
-				running := a.turnRunning() || a.stopInFlight(k)
 				if writable && caps.Has(core.CapInterrupt) && running {
 					// While a stop is in flight the action stays on screen but
 					// disabled, and says what it is doing: the runtime is still

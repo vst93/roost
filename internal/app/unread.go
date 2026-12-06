@@ -30,6 +30,7 @@ func (a *App) markUnread(k core.SessionKey) {
 
 // clearUnread forgets what had arrived, which is what opening a session does.
 func (a *App) clearUnread(k core.SessionKey) {
+	delete(a.unreadLive, k)
 	if a.local.Get(k).Unread == 0 {
 		return
 	}

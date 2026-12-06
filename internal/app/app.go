@@ -161,6 +161,15 @@ type App struct {
 	// notified is the set of requests already announced, so a notification
 	// shows once rather than on every frame.
 	notified map[core.AskKey]bool
+	// noticeQueue coalesces bursts of streamed protocol events into one UI
+	// update. The transport still receives every delta; only frame invalidation
+	// is capped to the display cadence.
+	noticeMu                   sync.Mutex
+	noticeQueue                []core.Notice
+	noticeFlushScheduled       bool
+	transcriptRefreshScheduled bool
+	transcriptRefreshPending   bool
+	unreadLive                 map[core.SessionKey]bool
 	// term occupies the detail pane while open.
 	terminalInputs map[terminalIdentity]*terminalInputDraft
 	term           *termPane
@@ -254,6 +263,7 @@ func New(win *mygo.Window, settings *store.File, local *store.Local) *App {
 		local:        local,
 		client:       client.New(),
 		folded:       map[string]bool{},
+		unreadLive:   map[core.SessionKey]bool{},
 		askDrafts:    map[string]string{},
 		following:    true,
 		sidebarWidth: SidebarWidth,
@@ -612,6 +622,10 @@ func (a *App) load(k core.SessionKey) {
 				a.restoreOnLoad = false
 			}
 			a.finishResultFind()
+			if a.transcriptRefreshPending {
+				a.transcriptRefreshPending = false
+				a.scheduleTranscriptRefresh()
+			}
 		})
 	}()
 }
@@ -660,28 +674,109 @@ func (a *App) loadOlderTranscript() {
 }
 
 func (a *App) refreshTranscript() {
-	if !a.hasSel || a.loadCancel != nil || a.terminalOnly() {
+	if !a.hasSel || a.terminalOnly() {
+		return
+	}
+	if a.loadCancel != nil {
+		a.transcriptRefreshPending = true
 		return
 	}
 	a.load(a.selected)
+}
+
+func (a *App) scheduleTranscriptRefresh() {
+	if !a.hasSel || a.terminalOnly() {
+		return
+	}
+	if a.win == nil {
+		a.refreshTranscript()
+		return
+	}
+	if a.transcriptRefreshScheduled {
+		return
+	}
+	a.transcriptRefreshScheduled = true
+	time.AfterFunc(50*time.Millisecond, func() {
+		a.update(func() {
+			a.transcriptRefreshScheduled = false
+			a.refreshTranscript()
+		})
+	})
 }
 
 // Ignore notices queued by a connection replaced in Settings.
 func (a *App) subscribeClient() {
 	cl := a.client
 	cl.Subscribe(func(n core.Notice) {
-		a.update(func() {
-			if a.client == cl {
-				a.applyNotice(n)
-			}
-		})
+		if a.client == cl {
+			a.enqueueNotice(n)
+		}
 	})
 }
 
 // Subscribe callbacks run on transport goroutines; all view state changes
 // belong to the window thread, including selection and scroll restoration.
 func (a *App) onNotice(n core.Notice) {
-	a.update(func() { a.applyNotice(n) })
+	a.enqueueNotice(n)
+}
+
+// enqueueNotice keeps the protocol path lossless while coalescing UI work.
+// A 16ms window is one display frame at 60Hz: fast streams update together,
+// while slow streams still appear as soon as their next frame is available.
+// Tests without a real window retain the immediate handoff semantics.
+func (a *App) enqueueNotice(n core.Notice) {
+	if a.win == nil {
+		a.update(func() { a.applyNotice(n) })
+		return
+	}
+	a.noticeMu.Lock()
+	a.noticeQueue = append(a.noticeQueue, n)
+	if a.noticeFlushScheduled {
+		a.noticeMu.Unlock()
+		return
+	}
+	a.noticeFlushScheduled = true
+	a.noticeMu.Unlock()
+	time.AfterFunc(16*time.Millisecond, func() {
+		a.update(func() { a.flushNotices() })
+	})
+}
+
+func coalesceStreamNotices(in []core.Notice) []core.Notice {
+	if len(in) < 2 {
+		return in
+	}
+	out := make([]core.Notice, 0, len(in))
+	for _, n := range in {
+		if n.Event != nil && n.Event.Streaming && n.Event.Text != "" && len(out) > 0 {
+			last := &out[len(out)-1]
+			if last.Source == n.Source && last.Session == n.Session && last.Status == "" &&
+				last.Event != nil && last.Event.Streaming && last.Event.Kind == n.Event.Kind && last.Event.Role == n.Event.Role {
+				last.Event.Text += n.Event.Text
+				last.Event.ID = n.Event.ID
+				continue
+			}
+		}
+		if n.TranscriptChanged && n.Event == nil && n.Status == "" && len(out) > 0 {
+			last := out[len(out)-1]
+			if last.Source == n.Source && last.Session == n.Session && last.TranscriptChanged && last.Event == nil && last.Status == "" {
+				continue
+			}
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+func (a *App) flushNotices() {
+	a.noticeMu.Lock()
+	q := a.noticeQueue
+	a.noticeQueue = nil
+	a.noticeFlushScheduled = false
+	a.noticeMu.Unlock()
+	for _, n := range coalesceStreamNotices(q) {
+		a.applyNotice(n)
+	}
 }
 
 func (a *App) applyNotice(n core.Notice) {
@@ -701,8 +796,25 @@ func (a *App) applyNotice(n core.Notice) {
 		a.mergeEventLocked(*n.Event)
 	} else if n.Event != nil && n.Session != "" {
 		if n.Event.Kind == core.EventMessage || n.Event.Kind == core.EventTool {
-			a.markUnread(core.SessionKey{Source: n.Source, ID: n.Session})
+			key := core.SessionKey{Source: n.Source, ID: n.Session}
+			if a.unreadLive == nil {
+				a.unreadLive = map[core.SessionKey]bool{}
+			}
+			if n.Event.Streaming {
+				if !a.unreadLive[key] {
+					a.markUnread(key)
+					a.unreadLive[key] = true
+				}
+			} else if a.unreadLive[key] {
+				// The completed frame belongs to the stream already counted.
+				delete(a.unreadLive, key)
+			} else {
+				a.markUnread(key)
+			}
 		}
+	}
+	if n.Status == core.StatusDone || n.Status == core.StatusIdle {
+		delete(a.unreadLive, core.SessionKey{Source: n.Source, ID: n.Session})
 	}
 	if a.hasSel && n.Source == a.selected.Source {
 		if n.Message != "" && n.Session == a.selected.ID {
@@ -729,11 +841,14 @@ func (a *App) applyNotice(n core.Notice) {
 		}
 		if n.Session == a.selected.ID && (n.Status == core.StatusDone || n.Status == core.StatusIdle) {
 			a.finishStream()
-			a.refreshTranscript()
+			// The status notice also carries TranscriptChanged; the single
+			// scheduled refresh below is enough and avoids a cancel/restart pair.
 		}
 		if n.Session == a.selected.ID && n.TranscriptChanged {
-			// A newer ACP snapshot must win even if a read just started.
-			a.load(a.selected)
+			// Stream protocols can emit many deltas per frame. Schedule one
+			// bounded snapshot read instead of cancelling and restarting a read
+			// for every delta.
+			a.scheduleTranscriptRefresh()
 		}
 	}
 	if n.Ask != nil {

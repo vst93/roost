@@ -799,7 +799,13 @@ func (a *App) sessionSourceTag(c *ui.Context, id core.SourceID) {
 }
 
 func sidebarRowLabel(row view.Row, source string) string {
-	return row.Title + " · " + source + " · " + string(row.Session.Source) + " / " + row.Session.ID
+	label := row.Title + " · " + source
+	if row.Status == core.StatusWorking {
+		label += " · " + S("status.working")
+	} else if row.Status == core.StatusBlocked {
+		label += " · " + S("status.blocked")
+	}
+	return label + " · " + string(row.Session.Source) + " / " + row.Session.ID
 }
 
 // sessionRow gives the title a full line and keeps secondary information together.
@@ -931,7 +937,8 @@ func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
 	}
 }
 
-// statusDot is the six-point circle that says what a session is doing.
+// statusDot is the compact status signal in a session row. Working adds a
+// short label so execution is legible without relying on amber alone.
 func (a *App) statusDot(c *ui.Context, row view.Row) {
 	if row.Pending > 0 {
 		// One red count is enough: the number is the whole message, and a
@@ -942,6 +949,13 @@ func (a *App) statusDot(c *ui.Context, row view.Row) {
 		return
 	}
 	col := a.pal.DotColor(int(row.Dot))
+	if row.Status == core.StatusWorking {
+		ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Size(6, 6).Radius(3).Background(col)
+			ui.Text(c, S("status.working")).FontSize(FontLabel).TextColor(a.pal.Working).MaxLines(1)
+		})
+		return
+	}
 	ui.Box(c).Size(6, 6).Radius(3).Background(col)
 }
 
@@ -1430,15 +1444,19 @@ func (a *App) sourceOf(id core.SourceID) core.Source {
 func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, trackTurn bool) {
 	evs := a.transcript
 	hasPreview := a.preview != nil && a.hasSel
+	hasWorkingTail := a.hasSel && a.turnRunning() && (!hasPreview || !a.preview.Streaming)
 	count := len(evs)
-	if hasPreview {
+	if hasPreview || hasWorkingTail {
 		count++
 	}
 	a.list.Key = func(i int) any {
 		if i < len(evs) {
 			return evs[i].ID
 		}
-		return struct{}{} // the temporary row cannot collide with a history ID
+		if hasPreview {
+			return struct{ kind string }{"preview"}
+		}
+		return struct{ kind string }{"working"}
 	}
 	a.list.FollowEnd = a.following
 	a.list.FollowAnimation = &ui.Smooth
@@ -1558,8 +1576,10 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, tr
 							rowAtTop = max(i, rowAtTop)
 						}
 					})
-				} else {
+				} else if hasPreview {
 					a.livePreviewView(c, prose)
+				} else {
+					a.workingTailView(c, prose)
 				}
 			})
 		}).Grow(1).Padding(Space16+listInset, transcriptPad, Space16, transcriptPad).PaddingBottom(Space16 + composerInset).Gap(0).Justify(ui.Start)
@@ -1603,6 +1623,21 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, tr
 
 // livePreviewView is deliberately separate from the official conversation:
 // it is only the latest live excerpt, never another historical message.
+func (a *App) workingTailView(c *ui.Context, w float32) {
+	ui.Column(c).Width(w).Padding(Space24, 0, 0, 0).Gap(Space8).Children(func() {
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Padding(Space4, Space8).
+			Radius(RadiusPill).Background(a.pal.Working.Alpha(.10)).Children(func() {
+			if !c.Preferences().ReduceMotion {
+				ui.Spinner(c)
+			} else {
+				ui.Box(c).Size(6, 6).Radius(3).Background(a.pal.Working)
+			}
+			ui.Text(c, S("event.processing")).FontSize(11).Bold().TextColor(a.pal.Working)
+			ui.Text(c, S("event.processingHint")).FontSize(11).TextColor(a.pal.Text3).MaxLines(1)
+		})
+	})
+}
+
 func (a *App) livePreviewView(c *ui.Context, w float32) {
 	e := a.preview
 	if e == nil {
@@ -1627,11 +1662,19 @@ func (a *App) livePreviewView(c *ui.Context, w float32) {
 				text.Font(MonoCode)
 			}
 		}
-		if e.Streaming {
-			a.writingCue(c)
-		} else {
-			ui.Text(c, S("preview.syncing")).FontSize(11).TextColor(a.pal.Text3)
-		}
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Padding(Space4, Space8).
+			Radius(RadiusPill).Background(a.pal.Working.Alpha(.10)).Children(func() {
+			if e.Streaming {
+				if !c.Preferences().ReduceMotion {
+					ui.Spinner(c)
+				} else {
+					ui.Box(c).Size(6, 6).Radius(3).Background(a.pal.Working)
+				}
+				ui.Text(c, S("event.writing")).FontSize(11).Bold().TextColor(a.pal.Working)
+			} else {
+				ui.Text(c, S("preview.syncing")).FontSize(11).TextColor(a.pal.Text3)
+			}
+		})
 	})
 }
 
@@ -1952,11 +1995,14 @@ func (a *App) expand(e core.Event) {
 // With less motion asked for, it is a still line of text: the information
 // survives, the movement does not.
 func (a *App) writingCue(c *ui.Context) {
-	ui.Row(c).Gap(Space8).AlignItems(ui.Center).Padding(Space4, 0).Children(func() {
+	ui.Row(c).Gap(Space8).AlignItems(ui.Center).Padding(Space4, Space8).
+		Radius(RadiusPill).Background(a.pal.Working.Alpha(.10)).Children(func() {
 		if !c.Preferences().ReduceMotion {
 			ui.Spinner(c)
+		} else {
+			ui.Box(c).Size(6, 6).Radius(3).Background(a.pal.Working)
 		}
-		ui.Text(c, S("event.writing")).FontSize(11).TextColor(a.pal.Text3)
+		ui.Text(c, S("event.writing")).FontSize(11).Bold().TextColor(a.pal.Working)
 	})
 }
 
