@@ -157,8 +157,11 @@ func (a *App) shortcutHelpView(c *ui.Context) {
 						a.closeShortcutHelp()
 					}
 				})
-				a.dialogInput(c.Key("shortcut-filter"), &p.query).Label(S("help.filter")).Placeholder(S("help.filter")).AutoFocus().FillWidth()
-				ui.Text(c, S("help.hint")).FontSize(11).TextColor(a.pal.Text3)
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).Material(a.pal.controlGlass()).Padding(Space4, Space8).Children(func() {
+					ui.Icon(c, icon("search")).Size(15, 15).TextColor(a.pal.AccentText)
+					a.dialogInput(c.Key("shortcut-filter"), &p.query).Label(S("help.filter")).Placeholder(S("help.filter")).AutoFocus().FillWidth()
+				})
+				ui.Text(c, S("help.hint")).FontSize(11).TextColor(a.pal.Text3).Padding(0, Space4)
 				items := filteredShortcuts(runtime.GOOS, p.query)
 				ui.Scroll(c.Key("shortcut-reference")).Grow(1).FillWidth().Children(func() {
 					ui.Column(c).Gap(Space12).FillWidth().Children(func() {
@@ -171,7 +174,7 @@ func (a *App) shortcutHelpView(c *ui.Context) {
 								group = e.group
 								a.label(c, S("help."+group), a.pal.Text2).Padding(Space8, 0)
 							}
-							ui.Row(c.Key(e.id)).Gap(Space12).AlignItems(ui.Start).Padding(Space4, 0, Space8, 0).Children(func() {
+							ui.Row(c.Key(e.id)).Gap(Space12).AlignItems(ui.Start).Padding(Space12).Radius(RadiusCard).Material(a.pal.controlGlass()).Children(func() {
 								reason := ""
 								if e.action {
 									reason = a.shortcutUnavailable(e.id)

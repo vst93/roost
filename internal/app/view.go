@@ -1195,6 +1195,17 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 					}
 				}
 				if !a.phone() && !compactTools {
+					contentLabel := S("header.expandContent")
+					if a.contentMode > 0 {
+						contentLabel = S("header.collapseContent")
+					}
+					contentBtn := bareIconSquare(c.Key("toggle-content"), "fold", contentLabel, a.actionSize()).AccessSelected(a.contentMode > 0)
+					if a.contentMode > 0 {
+						contentBtn.Background(a.pal.Selected).Radius(RadiusPill)
+					}
+					if contentBtn.Clicked() {
+						a.toggleContentDisclosure()
+					}
 					wideChat := a.settings.Get().WideChat
 					widthBtn := bareIconSquare(c.Key("toggle-width"), "expand", S("header.toggleWidth"), a.actionSize()).AccessSelected(wideChat)
 					if wideChat {
@@ -1236,6 +1247,13 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 						}
 						if caps.Has(core.CapNew) && m.Item(S("header.new")).Disabled(!a.connected(a.selected)).Chosen() {
 							a.openNewChat()
+						}
+						foldLabel := S("header.expandContent")
+						if a.contentMode > 0 {
+							foldLabel = S("header.collapseContent")
+						}
+						if m.Item(foldLabel).Chosen() {
+							a.toggleContentDisclosure()
 						}
 						m.Separator()
 					}
@@ -1335,6 +1353,29 @@ func (a *App) actionSize() float32 {
 // headerStatus is the one word that says what the agent is doing, next to the
 // title. The sidebar's dot is a glance; this is the answer to "why is nothing
 // happening" without leaving the transcript.
+// contentDisclosureOpen applies the toolbar's one-shot display mode while
+// keeping each row's ordinary disclosure state intact. New tool/reasoning
+// rows therefore follow the mode too, which is what makes the control useful
+// during a live response.
+func (a *App) contentDisclosureOpen(id string) bool {
+	if a.contentMode > 0 {
+		return true
+	}
+	if a.contentMode < 0 {
+		return false
+	}
+	return a.folded[id]
+}
+
+func (a *App) toggleContentDisclosure() {
+	if a.contentMode > 0 {
+		a.contentMode = -1
+	} else {
+		a.contentMode = 1
+	}
+	a.refresh()
+}
+
 func (a *App) headerStatus(c *ui.Context, s core.Session) {
 	label, col := "", a.pal.Text3
 	if conn, ok := a.client.Conn(s.Source); !ok || conn.State != client.StateConnected {
@@ -1761,7 +1802,7 @@ func (a *App) eventTokens(c *ui.Context, e core.Event) {
 // foldedRow is a tool call or a reasoning block: one monospace line, opened by
 // a click into its body.
 func (a *App) foldedRow(c *ui.Context, e core.Event, w float32) {
-	open := a.folded[e.ID]
+	open := a.contentDisclosureOpen(e.ID)
 	label, text := view.EventHeading(e), e.Text
 	if e.ChildID != "" && e.Tool == "" {
 		label = e.Title
@@ -1812,6 +1853,12 @@ func (a *App) foldedRow(c *ui.Context, e core.Event, w float32) {
 			}
 		})
 		if row.Clicked() {
+			// An individual click returns to ordinary per-row disclosure so the
+			// toolbar mode never fights a person's next local choice.
+			a.contentMode = 0
+			if a.folded == nil {
+				a.folded = map[string]bool{}
+			}
 			a.folded[e.ID] = !open
 			a.list.HoldPlace()
 			a.refresh()

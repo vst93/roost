@@ -399,11 +399,15 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 						n.panel, n.refocusFilters = false, true
 					}
 				})
-				in := a.textInput(c.Key("sidebar-filter-query"), &n.query).Label(S("sidebar.filter")).
-					Placeholder(S("sidebar.filterHint")).FontSize(12).MinHeight(a.actionSize())
-				if in.Changed() {
-					a.sidebarList.ScrollTo(0, ui.Start)
-				}
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).
+					Material(a.pal.controlGlass()).Padding(Space4, Space8).Children(func() {
+					ui.Icon(c, icon("search")).Size(15, 15).TextColor(a.pal.AccentText)
+					in := a.textInput(c.Key("sidebar-filter-query"), &n.query).Label(S("sidebar.filter")).
+						Placeholder(S("sidebar.filterHint")).FontSize(12).MinHeight(a.actionSize()).FillWidth()
+					if in.Changed() {
+						a.sidebarList.ScrollTo(0, ui.Start)
+					}
+				})
 				if a.inventory == inventoryHerdr {
 					a.sidebarChoices(c, "sidebar.paneType", &n.paneType, [][]string{{"sidebar.all", "sidebar.sessionsTitle", "tab.terminal"}})
 					a.sidebarChoices(c, "sidebar.groupBy", &n.grouping, [][]string{{"sidebar.groupNone", "sidebar.groupWorkspace"}, {"sidebar.paneType", "sidebar.filterStatus"}})
@@ -421,7 +425,7 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 					})
 				}
 				if a.inventory != inventoryHerdr {
-					ui.Row(c).Gap(Space8).Children(func() {
+					ui.Row(c).Gap(Space8).Radius(RadiusCard).Material(a.pal.controlGlass()).Padding(Space4, Space8).Children(func() {
 						if ui.Checkbox(c.Key("filter-drafts"), &n.drafts, S("sidebar.hasDraft")).Grow(1).
 							FontSize(12).MinHeight(a.actionSize()).Changed() {
 							a.sidebarList.ScrollTo(0, ui.Start)

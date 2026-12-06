@@ -288,7 +288,8 @@ func (a *App) palettePanel(c *ui.Context) ui.Element {
 	panel := a.overlaySurface(c, ui.Column(c).Width(min(float32(620), w-32)).MaxHeight(min(float32(580), h-32)).Padding(0).Radius(RadiusPanel)).
 		Role(ui.RoleDialog).Label(S("palette.title"))
 	panel.Children(func() {
-		ui.Row(c).Padding(Space12, Space16).Gap(Space12).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Padding(Space16, Space16, Space8, Space16).Gap(Space8).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, icon("search")).Size(16, 16).TextColor(a.pal.AccentText)
 			in := a.dialogInput(c, &a.palette.query).Placeholder(S("palette.placeholder")).
 				Grow(1).AutoFocus().Label(S("palette.title"))
 			if in.Changed() {
@@ -332,7 +333,7 @@ func (a *App) palettePanel(c *ui.Context) ui.Element {
 // paletteResults lists the hits, or says why there are none.
 func (a *App) paletteResults(c *ui.Context) {
 	if a.palette.searching {
-		ui.Row(c).Padding(Space12, Space16).Gap(Space8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Padding(Space8, Space16).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).Material(a.pal.controlGlass()).Children(func() {
 			if !c.Preferences().ReduceMotion {
 				ui.Spinner(c)
 			}
@@ -347,7 +348,7 @@ func (a *App) paletteResults(c *ui.Context) {
 		})
 	}
 	if a.palette.err != nil || a.palette.stopped {
-		ui.Column(c).Padding(Space12, Space16).Gap(Space4).Children(func() {
+		ui.Column(c).Padding(Space12, Space16).Gap(Space8).Radius(RadiusCard).Material(a.pal.controlGlass()).Children(func() {
 			title, hint, color := S("palette.failed"), S("palette.failureHint"), a.pal.Blocked
 			if a.palette.stopped {
 				title, hint, color = S("palette.stopped"), S("palette.stoppedHint"), a.pal.Text2
@@ -365,7 +366,7 @@ func (a *App) paletteResults(c *ui.Context) {
 	// missing, and two different explanations of incompleteness in one panel read
 	// as two different problems.
 	if a.palette.capped && !a.palette.searching && !a.palette.stopped && len(a.palette.hits) > 0 {
-		ui.Column(c).Padding(Space8, Space16).Gap(Space4).Children(func() {
+		ui.Column(c).Padding(Space8, Space16).Gap(Space4).Radius(RadiusCard).Material(a.pal.controlGlass()).Children(func() {
 			ui.Text(c, fmt.Sprintf(S("palette.capped"), searchLimit)).FontSize(12).TextColor(a.pal.Text2)
 			ui.Text(c, S("palette.cappedHint")).FontSize(11).TextColor(a.pal.Text3).MaxLines(2)
 		})
@@ -374,7 +375,7 @@ func (a *App) paletteResults(c *ui.Context) {
 		if a.palette.searching || a.palette.err != nil || a.palette.stopped {
 			return
 		}
-		ui.Column(c).Padding(Space16, Space16).Gap(Space8).Children(func() {
+		ui.Column(c).Padding(Space24, Space16).Gap(Space8).Radius(RadiusCard).Material(a.pal.controlGlass()).Children(func() {
 			query := strings.TrimSpace(a.palette.query)
 			switch {
 			case query == "":
@@ -429,7 +430,7 @@ func (a *App) paletteRow(c *ui.Context, h paletteHit, i int) bool {
 	}
 	identity := h.source + " · " + string(h.session.Source) + " / " + h.session.ID
 	kind := h.kindLabel()
-	row := ui.Column(c).Padding(Space8, Space12).Radius(RadiusControl).Gap(Space4).Background(bg).Focusable().Role(ui.RoleButton).
+	row := ui.Column(c).Padding(Space12, Space12).Radius(RadiusCard).Gap(Space4).Background(bg).Focusable().Role(ui.RoleButton).
 		Label(h.title + " · " + identity + " · " + kind)
 	row.Children(func() {
 		ui.Text(c, h.title).FontSize(13).TextColor(a.pal.Text).MaxLines(1)

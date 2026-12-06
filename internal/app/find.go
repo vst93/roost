@@ -125,7 +125,8 @@ func (a *App) searchBar(c *ui.Context) ui.Element {
 		Padding(Space12).Gap(Space8).Radius(RadiusPanel).
 		Border(1, a.pal.glassRim()).Material(a.pal.chrome())
 	panel.Children(func() {
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).
+			Material(a.pal.controlGlass()).Padding(Space4, Space8).Children(func() {
 			in := a.textInput(c.Key("conversation-find-query"), &a.query).Placeholder(S("search.placeholder")).Grow(1).AutoFocus().Label(S("search.label"))
 			if in.Changed() {
 				a.findTarget = nil

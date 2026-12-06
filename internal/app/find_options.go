@@ -82,11 +82,12 @@ func (a *App) setFindOptions(o findOptions) {
 }
 
 func (a *App) findOptionsView(c *ui.Context) {
-	ui.Row(c).Padding(0, Space24, Space8, Space24).Gap(Space12).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Padding(Space4, Space8, Space4, Space8).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).
+		Material(a.pal.controlGlass()).Children(func() {
 		o := a.findOptions
 		sel := ui.SelectBase(c.Key("find-scope"), &o.scope)
 		sel.Trigger.Label(S("search.scope")).Grow(1).Padding(Space4, Space8).Radius(RadiusControl).
-			MinHeight(a.tapMin()).Background(a.pal.Panel).Children(func() {
+			MinHeight(a.tapMin()).Material(a.pal.controlGlass()).Children(func() {
 			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, o.scope.String()).FontSize(11).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
 				ui.Icon(c, icon("chevron-down")).Size(10, 10).TextColor(a.pal.Text3)
@@ -108,7 +109,7 @@ func (a *App) findOptionsView(c *ui.Context) {
 		if sel.Trigger.Changed() {
 			a.setFindOptions(o)
 		}
-		if ui.Checkbox(c.Key("find-match-case"), &o.matchCase, S("search.matchCase")).FontSize(11).MinHeight(a.tapMin()).Changed() {
+		if ui.Checkbox(c.Key("find-match-case"), &o.matchCase, S("search.matchCase")).FontSize(12).MinHeight(a.tapMin()).Changed() {
 			a.setFindOptions(o)
 		}
 	})

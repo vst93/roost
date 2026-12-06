@@ -206,8 +206,11 @@ func (a *App) draftsView(c *ui.Context) {
 					a.draftDetailView(c, detail)
 					return
 				}
-				a.dialogInput(c.Key("draft-filter"), &d.query).Label(S("drafts.filter")).Placeholder(S("drafts.filter")).AutoFocus().FillWidth()
-				ui.Text(c, S("drafts.hint")).FontSize(11).TextColor(a.pal.Text3)
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).Material(a.pal.controlGlass()).Padding(Space4, Space8).Children(func() {
+					ui.Icon(c, icon("search")).Size(15, 15).TextColor(a.pal.AccentText)
+					a.dialogInput(c.Key("draft-filter"), &d.query).Label(S("drafts.filter")).Placeholder(S("drafts.filter")).AutoFocus().FillWidth()
+				})
+				ui.Text(c, S("drafts.hint")).FontSize(11).TextColor(a.pal.Text3).Padding(0, Space4)
 				items := a.filterLocalDrafts(all, d.query)
 				summary := fmt.Sprintf(S("drafts.matches"), len(items), len(all))
 				if a.local.Err() != nil {
@@ -229,7 +232,7 @@ func (a *App) draftsView(c *ui.Context) {
 							ui.Text(c, empty).FontSize(12).TextColor(a.pal.Text3)
 						}
 						for _, draft := range items {
-							ui.Column(c.Key(draft.key)).Padding(Space8, 0).Gap(Space8).Children(func() {
+							ui.Column(c.Key(draft.key)).Padding(Space12).Gap(Space8).Radius(RadiusCard).Material(a.pal.controlGlass()).Children(func() {
 								ui.Text(c, draft.title).FontSize(13).TextColor(a.pal.Text).MaxLines(1)
 								ui.Text(c, localSessionLabel(draft.key)+" · "+a.sourceName(draft.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
 								status := S("drafts.saved")

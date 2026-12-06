@@ -114,8 +114,11 @@ type App struct {
 	md               markdown.Options
 	replyMarkdown    markdown.Options // agent replies also recognize command diagnostics
 
-	// folded records which tool lines are open, by event id.
-	folded map[string]bool
+	// folded records which tool lines are open, by event id. contentMode is
+	// the optional toolbar override: -1 closes every disclosure, 1 opens every
+	// disclosure, and 0 preserves the normal per-row state.
+	folded      map[string]bool
+	contentMode int
 
 	// search state
 	searching         bool
@@ -536,6 +539,7 @@ func (a *App) open(k core.SessionKey) {
 	a.turnGlide, a.transcriptScroll = turnGlide{}, ui.ScrollState{}
 	a.following = true
 	a.closeFind()
+	a.contentMode = 0
 	a.queueExpanded = false
 	a.queueConfirm = queueConfirmState{}
 	a.queueDetail = nil

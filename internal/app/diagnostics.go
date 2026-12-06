@@ -51,13 +51,20 @@ func (a *App) diagnosticView(c *ui.Context, text string, collapsible bool) {
 		ui.Row(c).AlignItems(ui.Center).Gap(Space4).Padding(Space4, Space8).Children(func() {
 			label := fmt.Sprintf("%s · %s", S("event.error"), fmt.Sprintf(S("event.lines"), lines))
 			if collapsible {
+				visible := *open
+				if a.contentMode > 0 {
+					visible = true
+				} else if a.contentMode < 0 {
+					visible = false
+				}
 				b := ui.ButtonBase(c).Grow(1).MinWidth(0).MinHeight(a.actionSize()).Padding(0, Space4).
 					Gap(Space8).Justify(ui.Start).Label(label).Radius(RadiusControl)
 				if b.Clicked() {
-					*open = !*open
+					a.contentMode = 0
+					*open = !visible
 					a.list.HoldPlace()
 				}
-				b.Expanded(*open)
+				b.Expanded(visible)
 				if b.Hovered() || b.Pressed() {
 					b.Material(a.pal.controlGlassHover())
 				} else {
@@ -79,7 +86,13 @@ func (a *App) diagnosticView(c *ui.Context, text string, collapsible bool) {
 				a.toast(S("toast.copied"))
 			}
 		})
-		if !collapsible || *open {
+		visible := *open
+		if a.contentMode > 0 {
+			visible = true
+		} else if a.contentMode < 0 {
+			visible = false
+		}
+		if !collapsible || visible {
 			_, h := c.Size()
 			ui.Scroll(c).MaxHeight(min(float32(320), h*.4)).Padding(Space4, Space12, Space12, Space12).Children(func() {
 				ui.Text(c, text).Font(MonoCode).FontSize(12).LineHeight(1.45).TextColor(a.pal.Text).Wrap().Selectable()

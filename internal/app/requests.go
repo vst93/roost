@@ -172,8 +172,11 @@ func (a *App) requestsView(c *ui.Context) {
 					a.requestDetailView(c, p, p.detail)
 					return
 				}
-				a.dialogInput(c.Key("request-filter"), &p.query).Label(S("requests.filter")).Placeholder(S("requests.filter")).AutoFocus().FillWidth()
-				ui.Text(c, S("requests.hint")).FontSize(11).TextColor(a.pal.Text3)
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).Material(a.pal.controlGlass()).Padding(Space4, Space8).Children(func() {
+					ui.Icon(c, icon("search")).Size(15, 15).TextColor(a.pal.AccentText)
+					a.dialogInput(c.Key("request-filter"), &p.query).Label(S("requests.filter")).Placeholder(S("requests.filter")).AutoFocus().FillWidth()
+				})
+				ui.Text(c, S("requests.hint")).FontSize(11).TextColor(a.pal.Text3).Padding(0, Space4)
 				items := a.pendingRequests(p.query)
 				ui.Text(c, fmt.Sprintf(S("requests.shown"), len(items), len(a.client.Asks()))).FontSize(11).TextColor(a.pal.Text2)
 				ui.Scroll(c.Key("request-inventory")).Grow(1).FillWidth().Children(func() {
@@ -182,7 +185,7 @@ func (a *App) requestsView(c *ui.Context) {
 							ui.Text(c, S("requests.empty")).FontSize(12).TextColor(a.pal.Text3)
 						}
 						for _, ask := range items {
-							ui.Column(c.Key(ask.Key())).Gap(Space8).Padding(Space4, 0, Space12, 0).Children(func() {
+							ui.Column(c.Key(ask.Key())).Gap(Space8).Padding(Space12).Radius(RadiusCard).Material(a.pal.controlGlass()).Children(func() {
 								ui.Text(c, a.titleForKey(requestSession(ask))).FontSize(13).TextColor(a.pal.Text).MaxLines(1)
 								ui.Text(c, localSessionLabel(requestSession(ask))+" · "+ask.ID).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
 								ui.Text(c, S(requestKind(ask))+" · "+view.AskTitle(ask)).FontSize(12).TextColor(a.pal.Text2).MaxLines(2)

@@ -162,8 +162,11 @@ func (a *App) queuesView(c *ui.Context) {
 					}
 					return
 				}
-				a.dialogInput(c.Key("queue-filter"), &p.query).Label(S("queues.filter")).Placeholder(S("queues.filter")).AutoFocus().FillWidth()
-				ui.Text(c, S("queues.hint")).FontSize(11).TextColor(a.pal.Text3)
+				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).Material(a.pal.controlGlass()).Padding(Space4, Space8).Children(func() {
+					ui.Icon(c, icon("search")).Size(15, 15).TextColor(a.pal.AccentText)
+					a.dialogInput(c.Key("queue-filter"), &p.query).Label(S("queues.filter")).Placeholder(S("queues.filter")).AutoFocus().FillWidth()
+				})
+				ui.Text(c, S("queues.hint")).FontSize(11).TextColor(a.pal.Text3).Padding(0, Space4)
 				items := a.filterLocalQueues(all, p.query)
 				matched := 0
 				for _, q := range items {
@@ -190,7 +193,7 @@ func (a *App) queuesView(c *ui.Context) {
 							ui.Text(c, empty).FontSize(12).TextColor(a.pal.Text3)
 						}
 						for _, q := range items {
-							ui.Column(c.Key(q.key)).Gap(Space8).Padding(Space8, 0, Space12, 0).Children(func() {
+							ui.Column(c.Key(q.key)).Gap(Space8).Padding(Space12).Radius(RadiusCard).Material(a.pal.controlGlass()).Children(func() {
 								ui.Text(c, q.title).FontSize(13).Bold().TextColor(a.pal.Text).MaxLines(1)
 								ui.Text(c, string(q.key.Source)+" / "+q.key.ID+" · "+a.sourceName(q.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
 								ui.Text(c, a.queueReason(q.key, q.state)).FontSize(11).TextColor(a.pal.Text2)

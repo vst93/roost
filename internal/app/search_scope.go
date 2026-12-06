@@ -56,8 +56,8 @@ func (a *App) setPaletteScope(source core.SourceID, metadataOnly bool) {
 	a.searchAll(a.palette.query)
 }
 func (a *App) paletteScopeView(c *ui.Context) {
-	ui.Column(c).Padding(Space8, Space16).Gap(Space8).Children(func() {
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
+	ui.Column(c).Padding(Space8, Space16, Space12, Space16).Gap(Space8).Children(func() {
+		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).Material(a.pal.controlGlass()).Padding(Space4, Space8).Children(func() {
 			source := a.palette.source
 			sel := ui.SelectBase(c.Key("search-source"), &source)
 			label := S("sidebar.allSources")
@@ -65,7 +65,7 @@ func (a *App) paletteScopeView(c *ui.Context) {
 				label = string(source) + " · " + a.sourceName(source)
 			}
 			sel.Trigger.Label(S("palette.sourceScope")).Grow(1).Padding(Space8, Space8).Radius(RadiusControl).
-				MinHeight(a.tapMin()).Background(a.pal.Panel).Children(func() {
+				MinHeight(a.tapMin()).Material(a.pal.controlGlass()).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, label).FontSize(11).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
 					ui.Icon(c, icon("chevron-down")).Size(10, 10).TextColor(a.pal.Text3)
@@ -92,7 +92,7 @@ func (a *App) paletteScopeView(c *ui.Context) {
 				a.setPaletteScope(source, a.palette.metadataOnly)
 			}
 			metadataOnly := a.palette.metadataOnly
-			if ui.Checkbox(c.Key("search-metadata-only"), &metadataOnly, S("palette.metadataOnly")).FontSize(11).MinHeight(a.tapMin()).Changed() {
+			if ui.Checkbox(c.Key("search-metadata-only"), &metadataOnly, S("palette.metadataOnly")).FontSize(12).MinHeight(a.tapMin()).Changed() {
 				a.setPaletteScope(a.palette.source, metadataOnly)
 			}
 		})
