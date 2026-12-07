@@ -12,10 +12,10 @@ import (
 	"testing"
 )
 
-// README's test count is a number a person reads to judge the project, and it
-// has been wrong before: it said "runs 80 tests" long after the suite passed
-// 300. Counting it by hand every round is exactly the kind of chore that gets
-// skipped, so the count is measured here and compared.
+// The technical document's test count is a number a reader may use to judge
+// the project, and it has been wrong before: it said "runs 80 tests" long
+// after the suite passed 300. Counting it by hand every round is exactly the
+// kind of chore that gets skipped, so the count is measured here and compared.
 //
 // Only that one sentence is checked — `runs N tests (M counting subtests)
 // across K packages`. Other numbers in the prose (sizes, key counts, scene
@@ -105,18 +105,18 @@ func countTree(t *testing.T) counted {
 	return c
 }
 
-// README's sentence.
-var readmeCounts = regexp.MustCompile(`runs (\d+) tests \((\d+) counting\s+subtests\) across (\d+) packages`)
+// The technical document's sentence.
+var technicalCounts = regexp.MustCompile(`runs (\d+) tests \((\d+) counting\s+subtests\) across (\d+) packages`)
 
 func TestREADMEStatesTheRealTestCount(t *testing.T) {
 	root := repoRoot(t)
-	b, err := os.ReadFile(filepath.Join(root, "README.md"))
+	b, err := os.ReadFile(filepath.Join(root, "docs", "TECHNICAL.md"))
 	if err != nil {
 		t.Fatalf("d0: %v", err)
 	}
-	m := readmeCounts.FindStringSubmatch(string(b))
+	m := technicalCounts.FindStringSubmatch(string(b))
 	if m == nil {
-		t.Fatalf("d0: README no longer states \"runs N tests (M counting subtests) across K packages\"; " +
+		t.Fatalf("d0: docs/TECHNICAL.md no longer states \"runs N tests (M counting subtests) across K packages\"; " +
 			"update this gate and the sentence together, or the count goes unmeasured again")
 	}
 	stated, _ := strconv.Atoi(m[1])
@@ -125,34 +125,35 @@ func TestREADMEStatesTheRealTestCount(t *testing.T) {
 
 	c := countTree(t)
 	if stated != c.tests {
-		t.Errorf("d0: README says %d tests, the tree holds %d", stated, c.tests)
+		t.Errorf("d0: TECHNICAL.md says %d tests, the tree holds %d", stated, c.tests)
 	}
 	if statedPackages != c.packages {
-		t.Errorf("d0: README says %d packages, the tree holds %d", statedPackages, c.packages)
+		t.Errorf("d0: TECHNICAL.md says %d packages, the tree holds %d", statedPackages, c.packages)
 	}
 	// Subtests drift fastest of all (a table case here, a breakpoint there), so
-	// they are held to a band rather than an exact number: the README says "M
-	// counting subtests", and being within a few dozen of the truth is the
+	// they are held to a band rather than an exact number: the technical document
+	// says "M counting subtests", and being within a few dozen of the truth is the
 	// honest claim; being off by an order of magnitude is not.
 	if statedSubtests < c.tests || statedSubtests > c.tests*2 {
-		t.Errorf("d0: README says %d counting subtests, which is not a plausible count for %d tests",
+		t.Errorf("d0: TECHNICAL.md says %d counting subtests, which is not a plausible count for %d tests",
 			statedSubtests, c.tests)
 	}
-	t.Logf("README: %d tests / %d counting subtests / %d packages; tree: %d tests / %d packages",
+	t.Logf("TECHNICAL.md: %d tests / %d counting subtests / %d packages; tree: %d tests / %d packages",
 		stated, statedSubtests, statedPackages, c.tests, c.packages)
 }
 
-// The scene count is the same kind of number: README promises 24 pictures,
-// ACCEPTANCE lists them, and both drift the moment a scene is added. It is
+// The scene count is the same kind of number: the technical document promises
+// the picture count, ACCEPTANCE lists the scenes, and both drift the moment a
+// scene is added. It is
 // counted from the cases table itself rather than from a run, so the gate works
 // without a display.
 var (
-	shotCases  = regexp.MustCompile(`(?m)^\t\t\{"([a-z0-9-]+)",`)
-	shotScene  = regexp.MustCompile(`(?m)^\t\tscene:\s*"([a-z0-9-]+)"`)
-	readmeShot = regexp.MustCompile(`only writes its (\d+) pictures`)
+	shotCases     = regexp.MustCompile(`(?m)^\t\t\{"([a-z0-9-]+)",`)
+	shotScene     = regexp.MustCompile(`(?m)^\t\tscene:\s*"([a-z0-9-]+)"`)
+	technicalShot = regexp.MustCompile(`only writes its (\d+) pictures`)
 )
 
-// TestREADMEAndAcceptanceStateTheRealSceneCount holds the pictures claim to the
+// The scene-count check holds the pictures claim to the
 // cases table, and requires every case to have an expectation row: the table is
 // what makes a picture's content a gate rather than a screenshot.
 func TestREADMEAndAcceptanceStateTheRealSceneCount(t *testing.T) {
@@ -197,17 +198,17 @@ func TestREADMEAndAcceptanceStateTheRealSceneCount(t *testing.T) {
 		}
 	}
 
-	readme, err := os.ReadFile(filepath.Join(root, "README.md"))
+	technical, err := os.ReadFile(filepath.Join(root, "docs", "TECHNICAL.md"))
 	if err != nil {
 		t.Fatalf("d0: %v", err)
 	}
-	m := readmeShot.FindStringSubmatch(string(readme))
+	m := technicalShot.FindStringSubmatch(string(technical))
 	if m == nil {
-		t.Fatalf("d0: README no longer states how many pictures TestShots writes")
+		t.Fatalf("d0: docs/TECHNICAL.md no longer states how many pictures TestShots writes")
 	}
 	stated, _ := strconv.Atoi(m[1])
 	if stated != len(cases) {
-		t.Errorf("d0: README says %d pictures, the cases table has %d", stated, len(cases))
+		t.Errorf("d0: docs/TECHNICAL.md says %d pictures, the cases table has %d", stated, len(cases))
 	}
 
 	// ACCEPTANCE also names the count; it is the document a reader checks for
@@ -219,5 +220,5 @@ func TestREADMEAndAcceptanceStateTheRealSceneCount(t *testing.T) {
 	if !strings.Contains(string(acc), strconv.Itoa(len(cases))+" 张") {
 		t.Errorf("d0: ACCEPTANCE does not state the %d scenes the cases table holds", len(cases))
 	}
-	t.Logf("%d scenes, each with an expectation row; README and ACCEPTANCE agree", len(cases))
+	t.Logf("%d scenes, each with an expectation row; TECHNICAL.md and ACCEPTANCE agree", len(cases))
 }

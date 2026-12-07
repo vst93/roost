@@ -1,0 +1,66 @@
+# roost technical notes
+
+[English README](../README.md) · [中文说明](../README.zh-CN.md) · [Technical notes](TECHNICAL.md)
+
+---
+
+## Implementation characteristics
+
+- **Native application**: roost is written in Go and uses [mygo](https://github.com/egoist/mygo) for native windows, input, secrets, and platform integration. Desktop builds are a single Go application without a webview or a frontend build pipeline.
+- **Simple user surface**: the product is organized around a small number of clear actions: find a session, read its conversation, answer when possible, and return to the selected terminal.
+- **Capability-driven adapters**: Hermes, herdr TUI, herdr-core, ACP, and local history sources share one client and adapter contract. The UI asks each connection what it can do before showing an action.
+- **Transcript projection**: JSONL sources are parsed into ordered events with stable identities, role-aware rendering, tool-call/result pairing, and cursor pagination. Transcript history and terminal screen data stay on separate paths.
+- **Streaming updates**: protocol events remain ordered while redraw work is coalesced. Streaming tails, working states, unread counts, drafts, and request status are updated independently.
+- **Native terminal transport**: the desktop terminal uses MyGo's terminal component and the Herdr terminal control protocol. Raw bytes preserve application key sequences, mouse reports, wheel input, alternate-screen behavior, scrollback, and full-screen programs.
+- **Small, testable layers**: domain rules, adapters, client merging, local state, internationalization, and presentation logic are separated from the native window layer.
+- **Local state separation**: drafts, queues, titles, pins, and filters are stored as roost state and kept separate from runtime data.
+
+## Project structure
+
+```text
+cmd/roost           desktop application entry point
+cmd/roostd          optional relay service
+internal/app        native window and interaction layer
+internal/client     source connections and merged updates
+internal/adapter    Hermes, herdr, ACP, history, and test adapters
+internal/core       sessions, events, requests, and capabilities
+internal/store       settings, credentials, drafts, and local queue state
+internal/view        presentation models and list projections
+internal/i18n       English and Chinese interface text
+docs                 product boundaries, build notes, and design documentation
+```
+
+The core, view, adapter, store, client, and internationalization layers do not depend on the native window toolkit. This keeps protocol rules, transcript parsing, local state, and presentation behavior testable without a display.
+
+## Build and verification
+
+The project uses Go 1.27.3 or newer. The standard build is:
+
+```sh
+export GOPROXY=https://goproxy.cn,direct
+export GOTOOLCHAIN=auto
+export GOSUMDB=sum.golang.google.cn
+
+go build -o roost ./cmd/roost
+go test ./...
+```
+
+`go test ./...` runs 447 tests (571 counting subtests) across 22 packages. The visual test command only writes its 34 pictures when `ROOST_SHOTS` points to an output directory. Tests cover adapters, transcript parsing, pagination, capability-driven UI, local state, keyboard behavior, and native terminal routing.
+
+Additional build, packaging, cross-compilation, and troubleshooting details are in [docs/BUILD.md](BUILD.md).
+
+## Frameworks, protocols, and acknowledgements
+
+roost uses:
+
+- [Go](https://go.dev)
+- [mygo](https://github.com/egoist/mygo) for native application UI and platform integration
+- [coder/websocket](https://github.com/coder/websocket) for WebSocket transport
+- Hermes, herdr, herdr-core, and ACP through their public services or local protocols
+- documented JSONL session formats for supported history sources
+
+Thanks to the maintainers of mygo, Hermes, herdr, ACP, Codex, Claude Code, and Pi for the tools and protocols that make this client useful.
+
+## License
+
+MIT
