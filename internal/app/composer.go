@@ -23,9 +23,8 @@ func composerKeys() string {
 }
 
 func composerEditorMaxHeight(height float32) float32 {
-	// The editor grows with its content. Once the whole input module reaches
-	// about 60% of the viewport, only the text area scrolls.
-	return max(TouchTarget, height*.60-Space16)
+	// Keep room for the footer and conversation when a long draft scrolls.
+	return min(280, max(TouchTarget, height*.45))
 }
 
 // composerRingShown reports whether the editor has the keyboard focus and
@@ -88,163 +87,153 @@ func (a *App) composerView(c *ui.Context) {
 				return
 			}
 		}
-		label, hint := a.composerDelivery(k, st)
-		writable := online && caps.Has(core.CapSend) && a.local.Err() == nil
 		unsaved := a.local.Err() != nil || st.Draft != a.composer
 		if unsaved {
 			ui.Row(c).Gap(Space8).AlignItems(ui.Center).PaddingX(Space12).Children(func() {
-				ui.Text(c, S("composer.unsaved")).FontSize(11).TextColor(a.pal.Blocked)
-				if a.local.Err() == nil && a.button(c, S("composer.retrySave")).FontSize(11).Clicked() {
+				ui.Text(c, S("composer.unsaved")).FontSize(FontLabel).TextColor(a.pal.Blocked).Grow(1).Wrap()
+				if a.local.Err() == nil && a.button(c, S("composer.retrySave")).FontSize(FontLabel).Clicked() {
 					a.saveDraft()
 				}
 			})
 		}
-		running := a.turnRunning() || a.stopInFlight(k) || a.preview != nil && a.preview.Streaming
-		ui.Column(c).Padding(Space8).Gap(Space4).Radius(RadiusPanel).
+		ui.Column(c.Key("composer-glass")).Padding(Space4, Space8, Space8, Space8).Gap(Space4).Radius(RadiusPanel).
 			Border(1, a.pal.fieldRim()).Material(a.pal.composerGlass()).
 			Shadow(0, 6, Space16, 0, a.pal.Shadow.Alpha(.18)).Children(func() {
-			if running {
-				ui.Row(c).Padding(Space4, Space8).Gap(Space8).AlignItems(ui.Center).
-					Radius(RadiusPill).Background(a.pal.Working.Alpha(.10)).Children(func() {
-					if !c.Preferences().ReduceMotion {
-						ui.Spinner(c)
-					} else {
-						ui.Box(c).Size(6, 6).Radius(3).Background(a.pal.Working)
-					}
-					ui.Text(c, S("composer.working")).FontSize(11).Bold().TextColor(a.pal.Working)
-					ui.Text(c, S("composer.workingHint")).FontSize(11).TextColor(a.pal.Text3).Grow(1).MaxLines(1)
-				})
-			}
-			ui.Row(c).Gap(Space4).AlignItems(ui.End).FillWidth().Children(func() {
-				maxHeight := composerEditorMaxHeight(h)
-				// Replace the theme's tall minimum with one thumb-sized line.
-				in := a.textArea(c.Key(struct {
-					Name   string
-					Target core.SessionKey
-				}{"composer", k}), &a.composer).
-					Grow(1).MinWidth(0).Lines(1, 100).MinHeight(TouchTarget).MaxHeight(maxHeight).Padding(Space8).
-					FixedLineHeight(21).FontSize(FontInput).Label(S("composer.label")).Placeholder(S("composer.placeholder")).
-					Description(composerKeys()).Tooltip(composerKeys()).ReturnKey(ui.ReturnDefault).
-					Radius(RadiusCard).Border(0, ui.Transparent).Background(ui.Transparent)
-				in.OnChange(a.saveDraft)
-				in.OnTextKey(func(key ui.TextKey) bool {
-					if composerSubmit(key.Key, key.Mods) {
-						if a.selected == k && a.hasSel {
-							a.composer = key.Text()
-							a.send()
-							key.SetText(a.composer)
-						}
-						return true
-					}
-					return false
-				})
-				if a.composerFocus {
-					in.Focus()
-					a.composerFocus = false
+			// The editor keeps its session identity across footer state changes.
+			a.composerEditor(c, k, composerEditorMaxHeight(h))
+			label, hint := a.composerDelivery(k, st)
+			writable := online && caps.Has(core.CapSend) && a.local.Err() == nil
+			stopping := a.stopInFlight(k)
+			running := a.turnRunning() || stopping || a.preview != nil && a.preview.Streaming
+			hasText := strings.TrimSpace(a.composer) != ""
+			canStop := writable && caps.Has(core.CapInterrupt) && running
+			canSubmit := caps.Has(core.CapSend) || !online && !a.sourceOf(k.Source).Kind.ReadOnly()
+			size := max(Space32, a.tapMin())
+			ui.Row(c.Key("composer-footer")).Padding(0, 0, 0, Space8).Gap(Space8).MinHeight(size).AlignItems(ui.Center).Children(func() {
+				a.composerContext(c, running, !unsaved && a.composer != "")
+				if canStop {
+					a.composerStopButton(c.Key("stop"), size, stopping)
 				}
-				// The toolkit rings every focusable element but a text input, which
-				// it marks with a caret alone; on a 14px editor inside a dark shell
-				// that caret is easy to miss. Ring the editor here instead, in the
-				// theme's ring colour, so Tab into the composer is visible.
-				in.DrawOver(func(p *ui.Painter, r ui.Rect) {
-					if a.composerRingShown(in) {
-						p.FocusRing(r, [4]float32{8, 8, 8, 8})
-					}
-				})
-				if !unsaved && a.composer != "" {
-					ui.Box(c).Height(TouchTarget).Center().Children(func() {
-						ui.Icon(c, icon("check")).Size(11, 11).TextColor(a.pal.Done).Label(S("composer.saved"))
-					})
-				}
-				if writable && caps.Has(core.CapInterrupt) && running {
-					// While a stop is in flight the action stays on screen but
-					// disabled, and says what it is doing: the runtime is still
-					// reporting the turn as running until the interrupt lands.
-					stopping := a.stopInFlight(k)
-					label := S("composer.stop")
-					if stopping {
-						label = S("composer.stopping")
-					}
-					// Stop is a state action. Give it a quiet warm surface and the
-					// same circular footprint as send, instead of a second generic
-					// button competing with the editor's primary action.
-					b := ui.ButtonBase(c).Size(TouchTarget, TouchTarget).Center().Radius(RadiusPill).
-						Label(label).Tooltip(label)
-					b.Background(a.pal.Blocked.Alpha(0.14))
-					if stopping {
-						b.Disabled(true)
-					} else if b.Hovered() || b.Pressed() {
-						b.Background(a.pal.Blocked.Alpha(0.24))
-					}
-					b.Children(func() { ui.Icon(c, icon("stop")).Size(15, 15).TextColor(a.pal.Blocked) })
-					if b.Clicked() {
-						a.stopTurn()
-					}
-				}
-				// A read-only source exposes no send action. An offline connection keeps
-				// the normal action disabled while the person's local editor stays usable.
-				showSend := strings.TrimSpace(a.composer) != "" || !running
-				if showSend && (caps.Has(core.CapSend) || (!online && !a.sourceOf(k.Source).Kind.ReadOnly())) {
-					tooltip := label
-					if writable {
-						tooltip += "\n" + composerKeys()
-						if hint != "" {
-							tooltip += "\n" + hint
-						}
-					}
-					send := a.primaryButton(c, "").Label(label).Description(hint).Tooltip(tooltip).
-						Padding(0, Space12).MinWidth(TouchTarget).Height(TouchTarget).Radius(RadiusPill)
-					send.Children(func() {
-						if label == S("composer.send") {
-							ui.Icon(c, icon("send")).Size(16, 16)
-						} else {
-							ui.Text(c, S("composer.queue")).FontSize(FontLabel).Bold()
-						}
-					})
-					if send.Disabled(!writable || strings.TrimSpace(a.composer) == "").Clicked() {
-						a.send()
-					}
+				if canSubmit && (!canStop || hasText) {
+					a.composerSubmitButton(c.Key("submit"), size, label, hint, writable && hasText)
 				}
 			})
-			a.composerMetaBar(c)
 		})
 	})
 }
 
-func (a *App) composerMetaBar(c *ui.Context) {
-	s, ok := a.session()
-	if !ok {
-		return
-	}
-	var chips []string
-	if s.Agent != "" {
-		chips = append(chips, s.Agent)
-	}
-	if s.Model != "" {
-		chips = append(chips, s.Model)
-	}
-	if s.ThinkingEffort != "" {
-		chips = append(chips, s.ThinkingEffort)
-	} else {
-		for _, ev := range a.transcript {
-			if ev.Kind == core.EventThinking {
-				chips = append(chips, S("event.thinking"))
-				break
-			}
+func (a *App) composerEditor(c *ui.Context, k core.SessionKey, maxHeight float32) {
+	in := a.textArea(c.Key(k), &a.composer).
+		FillWidth().Lines(1, 100).MinHeight(TouchTarget).MaxHeight(maxHeight).Padding(Space8).
+		FixedLineHeight(21).FontSize(FontInput).Label(S("composer.label")).Placeholder(S("composer.placeholder")).
+		Description(composerKeys()).Tooltip(composerKeys()).ReturnKey(ui.ReturnDefault).
+		Radius(RadiusControl).Border(0, ui.Transparent).Background(ui.Transparent)
+	in.OnChange(a.saveDraft)
+	in.OnTextKey(func(key ui.TextKey) bool {
+		if !composerSubmit(key.Key, key.Mods) {
+			return false
 		}
+		if a.selected == k && a.hasSel {
+			a.composer = key.Text()
+			a.send()
+			key.SetText(a.composer)
+		}
+		return true
+	})
+	if a.composerFocus {
+		in.Focus()
+		a.composerFocus = false
 	}
-	if s.Runtime != "" {
-		chips = append(chips, s.Runtime)
-	}
-	if len(chips) == 0 {
-		return
-	}
-	ui.Row(c).Padding(0, Space4, 0, Space4).Gap(Space4).AlignItems(ui.Center).FillWidth().Wrap().Children(func() {
-		for _, chip := range chips {
-			ui.Row(c).Padding(Space4, Space8).Radius(RadiusPill).Border(1, a.pal.Stroke).
-				Material(a.pal.chrome()).Children(func() {
-				ui.Text(c, chip).FontSize(FontLabel).TextColor(a.pal.Text2).MaxLines(1)
-			})
+	// The editor's native caret and keyboard focus ring serve different input modes.
+	in.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		if a.composerRingShown(in) {
+			p.FocusRing(r, [4]float32{8, 8, 8, 8})
 		}
 	})
+}
+
+func (a *App) composerContext(c *ui.Context, running, saved bool) {
+	ui.Row(c).Grow(1).MinWidth(0).Gap(Space8).AlignItems(ui.Center).Children(func() {
+		if running {
+			ui.Row(c).Gap(Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
+				ui.Box(c).Size(6, 6).Radius(RadiusPill).Background(a.pal.Working)
+				ui.Text(c, S("composer.working")).FontSize(FontLabel).TextColor(a.pal.Working).
+					Tooltip(S("composer.workingHint")).MaxLines(1)
+			})
+		}
+		if s, ok := a.session(); ok {
+			var parts []string
+			if s.Model != "" {
+				parts = append(parts, s.Model)
+				if s.ThinkingEffort != "" {
+					parts = append(parts, s.ThinkingEffort)
+				}
+			}
+			if s.Agent != "" && s.Agent != s.Model {
+				parts = append(parts, s.Agent)
+			}
+			if len(parts) > 0 {
+				meta := strings.Join(parts, " · ")
+				ui.Text(c, meta).FontSize(FontLabel).TextColor(a.pal.Text2).Shrink(1).MinWidth(0).
+					SingleLine().Ellipsis("…").Tooltip(meta)
+			}
+		}
+		if saved {
+			label := S("composer.saved")
+			ui.Icon(c, icon("check")).Size(Space12, Space12).Shrink(0).TextColor(a.pal.Done).Label(label).Tooltip(label)
+		}
+	})
+}
+
+func (a *App) composerStopButton(c *ui.Context, size float32, stopping bool) {
+	label := S("composer.stop")
+	if stopping {
+		label = S("composer.stopping")
+	}
+	button := ui.ButtonBase(c).Size(size, size).Center().Shrink(0).Radius(RadiusPill).
+		Label(label).Tooltip(label).Disabled(stopping).FocusRing(true)
+	tint := a.pal.Blocked.Alpha(.14)
+	if !stopping && (button.Hovered() || button.Pressed()) {
+		tint = a.pal.Blocked.Alpha(.24)
+	}
+	button.Background(tint).Children(func() {
+		ui.Icon(c, icon("stop")).Size(15, 15).TextColor(a.pal.Blocked)
+	})
+	if button.Clicked() {
+		a.stopTurn()
+	}
+}
+
+func (a *App) composerSubmitButton(c *ui.Context, size float32, label, hint string, enabled bool) {
+	tooltip := label + "\n" + composerKeys()
+	if hint != "" {
+		tooltip += "\n" + hint
+	}
+	button := ui.ButtonBase(c).Height(size).MinWidth(size).Center().Shrink(0).Radius(RadiusPill).
+		Label(label).Description(hint).Tooltip(tooltip).Disabled(!enabled).FocusRing(true)
+	ink := a.pal.OnAccent
+	if enabled {
+		surface := a.pal.primaryGlass()
+		if button.Pressed() {
+			surface = a.pal.primaryGlassPressed()
+		} else if button.Hovered() {
+			surface = a.pal.primaryGlassHover()
+		}
+		button.Material(surface)
+	} else {
+		button.Background(a.pal.Text.Alpha(.08))
+		ink = a.pal.Text2
+	}
+	if label == S("composer.send") {
+		button.Width(size).Children(func() {
+			ui.Icon(c, icon("send")).Size(Space16, Space16).TextColor(ink)
+		})
+	} else {
+		button.Padding(0, Space12).Children(func() {
+			ui.Text(c, S("composer.queue")).FontSize(FontLabel).Bold().TextColor(ink).MaxLines(1)
+		})
+	}
+	if button.Clicked() {
+		a.send()
+	}
 }

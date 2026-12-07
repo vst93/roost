@@ -20,12 +20,12 @@ import (
 // rectangles and the rendered frame for the border colours, which the tree
 // does not expose.
 
-func r11App(t *testing.T, sessions int) *App {
+func r11App(t *testing.T, sessions int, events ...core.Event) *App {
 	t.Helper()
 	a := newTestNoSource(t)
 	t.Cleanup(a.client.Close)
 	a.client.Add(t.Context(), core.Source{ID: "H", Kind: core.KindHermes}, func(core.Source) (adapter.Adapter, error) {
-		return surfaceFixture{sessions: sessions}, nil
+		return surfaceFixture{sessions: sessions, events: events}, nil
 	})
 	deadline := time.Now().Add(2 * time.Second)
 	for len(a.client.Sessions()) != sessions && time.Now().Before(deadline) {
@@ -62,31 +62,40 @@ func TestComposerEditorSharesItsGlass(t *testing.T) {
 	}
 }
 
-// G1: the main action sits beside the editor. The queue action stays visible
-// and the keyboard hint and delivery reason do not take up a second row.
+// The footer keeps the primary action in the lower-right corner while the
+// native text area uses the entire writing width, including on a phone.
 func TestComposerToolRowIsOne(t *testing.T) {
 	a := r11App(t, 3)
 	a.composer = "R11 typed draft"
 	a.saveDraft()
-	tt, editor := r11Composer(t, a, 1240, 820)
-	queue, ok := tt.AccessByRole(ui.RoleButton, S("composer.queue"))
-	if !ok || queue.Bounds.X < editor.X+editor.W || queue.Bounds.Y+queue.Bounds.H != editor.Y+editor.H {
-		t.Fatalf("queue action is not beside the editor: action=%+v editor=%+v", queue.Bounds, editor)
+	for _, width := range []int{1240, 390} {
+		if width == 390 {
+			a.platform = "ios"
+		}
+		tt, editor := r11Composer(t, a, width, 820)
+		queue, ok := tt.AccessByRole(ui.RoleButton, S("composer.queue"))
+		if !ok || queue.Bounds.X+queue.Bounds.W > editor.X+editor.W+1 || queue.Bounds.Y < editor.Y+editor.H || queue.Bounds.Y+queue.Bounds.H > 820 {
+			t.Fatalf("%d: queue action is not below the editor at its right edge: action=%+v editor=%+v", width, queue.Bounds, editor)
+		}
+		if width == 390 && (queue.Bounds.W < TouchTarget || queue.Bounds.H < TouchTarget) {
+			t.Fatalf("queue action has an undersized touch target: %+v", queue.Bounds)
+		}
+		if field, ok := tt.AccessByRole(ui.RoleTextField, S("composer.label")); !ok ||
+			field.Description != composerKeys() || queue.Description != S("composer.answerFirst") {
+			t.Fatalf("editing or queue guidance is missing: editor=%q queue=%q", field.Description, queue.Description)
+		}
+		if tt.HasText("Shift+Enter") || tt.HasText(S("composer.answerFirst")) {
+			t.Fatal("the composer still renders a separate keyboard or queue hint")
+		}
+		if saved, ok := tt.Find(S("composer.saved")); !ok || saved.W > 16 || saved.Y < editor.Y+editor.H || saved.Y+saved.H > queue.Bounds.Y+queue.Bounds.H {
+			t.Fatalf("draft confirmation is not a compact footer icon: %+v", saved)
+		}
 	}
-	if field, ok := tt.AccessByRole(ui.RoleTextField, S("composer.label")); !ok ||
-		field.Description != composerKeys() || queue.Description != S("composer.answerFirst") {
-		t.Fatalf("editing or queue guidance is missing: editor=%q queue=%q", field.Description, queue.Description)
-	}
-	if tt.HasText("Shift+Enter") || tt.HasText(S("composer.answerFirst")) {
-		t.Fatal("the composer still renders a separate keyboard or queue hint")
-	}
-	if saved, ok := tt.Find(S("composer.saved")); ok && saved.W > 16 {
-		t.Errorf("saved state takes up more than one icon: %+v", saved)
-	}
+	tt, _ := r11Composer(t, a, 390, 820)
 	a.composer = "R11 typed draft, edited"
 	tt.Frame()
 	if !tt.HasText(S("composer.unsaved")) {
-		t.Error("the unpersisted draft has no warning")
+		t.Fatal("the unpersisted draft has no warning")
 	}
 }
 
@@ -171,14 +180,17 @@ func TestComposerSizeIsStable(t *testing.T) {
 // composerFixture is this round's test-only source: a writable source with as
 // many idle sessions as a test asks for, so the pending entry can be measured
 // with a list long enough to scroll.
-type surfaceFixture struct{ sessions int }
+type surfaceFixture struct {
+	sessions int
+	events   []core.Event
+}
 
 func (f surfaceFixture) Caps() core.Cap {
 	return core.CapList | core.CapRead | core.CapSend | core.CapInterrupt | core.CapApprove
 }
 func (f surfaceFixture) Close() error { return nil }
 func (f surfaceFixture) Transcript(context.Context, string, int) ([]core.Event, error) {
-	return nil, nil
+	return f.events, nil
 }
 func (f surfaceFixture) Send(context.Context, core.SendRequest) error { return nil }
 func (f surfaceFixture) Interrupt(context.Context, string) error      { return nil }
@@ -252,35 +264,39 @@ func TestComposerIsGlassWithOrWithoutAWindowMaterial(t *testing.T) {
 // Scrolling to the real end leaves even a multi-paragraph last reply above
 // the composer. Growing the draft must move that reply up with the overlay.
 func TestTranscriptTailClearsTheFloatingComposer(t *testing.T) {
-	a := newTest(t)
-	waitSessions(t, a)
-	a.open(a.groups()[0].Rows[0].Session.Key())
-	waitLoad(t, a)
-	a.transcript = nil
-	for i := range 36 {
+	var events []core.Event
+	for i := range 80 {
 		text := fmt.Sprintf("Reply %d", i)
-		if i == 35 {
+		if i == 79 {
 			text = "First paragraph of the last reply\n\nEnd of the last reply"
 		}
-		a.transcript = append(a.transcript, core.Event{ID: fmt.Sprint(i), Kind: core.EventMessage, Role: core.RoleAssistant, Text: text})
+		events = append(events, core.Event{ID: fmt.Sprint(i), Kind: core.EventMessage, Role: core.RoleAssistant, Text: text})
 	}
-	a.following = true
+	a := r11App(t, 3, events...)
+	a.open(core.SessionKey{Source: "H", ID: "b"})
+	waitLoad(t, a)
+	a.following = false
 	a.list.ScrollTo(0, ui.Start)
 	tt, editor := r11Composer(t, a, 1240, 820)
 	if a.list.AtEnd() {
 		t.Fatal("the fixture must start above the tail")
 	}
-	tt.Scroll(780, 400, 0, 5000)
+	a.following = true
+	a.list.ScrollToEnd()
 	tt.Frame()
 	firstEditorHeight := editor.H
 	for _, draft := range []string{"", strings.Repeat("More draft text\n", 7)} {
 		a.composer = draft
+		a.saveDraft()
+		tt.Frame()
+		tt.Advance(time.Second)
 		tt.Frame()
 		editor, ok := tt.Find(S("composer.label"))
 		first, firstOK := tt.Find("First paragraph of the last reply")
 		last, lastOK := tt.Find("End of the last reply")
 		if !ok || !firstOK || !lastOK || !a.list.AtEnd() {
-			t.Fatalf("tail or editor missing after scrolling: first=%+v last=%+v editor=%+v atEnd=%v", first, last, editor, a.list.AtEnd())
+			start, end := a.list.Visible()
+			t.Fatalf("tail or editor missing after scrolling: first=%+v last=%+v editor=%+v atEnd=%v visible=%d…%d scroll=%+v", first, last, editor, a.list.AtEnd(), start, end, a.transcriptScroll)
 		}
 		if first.Y < ToolbarHeight || last.Y+last.H+Space8 > editor.Y {
 			t.Fatalf("last reply is clipped or covered: first=%+v last=%+v editor=%+v", first, last, editor)

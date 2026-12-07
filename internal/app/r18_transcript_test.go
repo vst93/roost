@@ -174,9 +174,9 @@ func TestWideChatModePersistsAndComposerShowsMetadata(t *testing.T) {
 	if !a.settings.Get().WideChat {
 		t.Fatal("switching session reset WideChat")
 	}
-	// Composer metadata chips display agent and model.
+	// Agent and model share one compact label in the composer footer.
 	s, ok := a.session()
-	if !ok || (s.Model != "" && !tt.HasText(s.Model)) || (s.Agent != "" && !tt.HasText(s.Agent)) {
+	if !ok || s.Model == "" || s.Agent == "" || !tt.HasText(s.Model+" · "+s.Agent) {
 		t.Fatalf("composer metadata missing for session %+v (texts=%v)", s, tt.Texts())
 	}
 }

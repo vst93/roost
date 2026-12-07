@@ -46,12 +46,9 @@ func TestNoSessionSaysChooseASession(t *testing.T) {
 // A session open with nothing in it is the case that does own the empty-session
 // copy, and it keeps its composer.
 func TestEmptySessionKeepsItsComposer(t *testing.T) {
-	a := newTest(t)
-	waitSessions(t, a)
-	g := a.groups()
-	a.open(g[1].Rows[0].Session.Key())
+	a := r11App(t, 3)
+	a.open(core.SessionKey{Source: "H", ID: "b"})
 	waitLoad(t, a)
-	a.transcript = nil
 
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
