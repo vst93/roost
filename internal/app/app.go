@@ -71,6 +71,12 @@ type App struct {
 	// transcript is only the authoritative history snapshot. Live output is a
 	// separate, temporary excerpt and never changes these events.
 	transcript            []core.Event
+	// transcriptCache keeps the last snapshot of sessions read in this window,
+	// so returning to one shows its conversation immediately and the read then
+	// confirms it. Switching back and forth is the common motion, and paying a
+	// round trip every time made a remote source feel slow when nothing had
+	// changed.
+	transcriptCache       map[core.SessionKey]transcriptSnapshot
 	transcriptMore        bool
 	transcriptOlder       bool
 	transcriptHistoryFull bool
@@ -543,8 +549,15 @@ func (a *App) open(k core.SessionKey) {
 	// Opening a session is reading it.
 	a.clearUnread(k)
 	a.restoreDraft(k)
+	// Show what this window already knows about the session while the read is
+	// in flight, instead of an empty pane. The read still decides what is
+	// authoritative; this only removes the blank wait in between.
 	a.transcript = nil
 	a.transcriptMore, a.transcriptOlder, a.transcriptHistoryFull, a.historyCursor = false, false, false, ""
+	if cached, ok := a.transcriptCache[k]; ok {
+		a.transcript = append([]core.Event(nil), cached.events...)
+		a.transcriptMore, a.historyCursor = cached.more, cached.cursor
+	}
 	a.clearPreview()
 	a.list = ui.ListState{}
 	a.turnAtTop, a.turnJump = 0, turnJumpState{}
@@ -583,8 +596,13 @@ func (a *App) load(k core.SessionKey) {
 	if !a.hasSel || a.selected != k {
 		return
 	}
+	// Any read already in flight belongs to the session that was open a moment
+	// ago. It is cancelled here rather than left to finish: switching quickly
+	// used to leave one 30s request per session visited, all of them competing
+	// for the same connection.
 	if a.loadCancel != nil {
 		a.loadCancel()
+		a.loadCancel = nil
 	}
 	a.loadSeq++
 	seq, cl := a.loadSeq, a.client
@@ -625,6 +643,7 @@ func (a *App) load(k core.SessionKey) {
 				a.historyCursor = page.Cursor
 			}
 			a.transcriptOlder = false
+			a.rememberTranscript(k)
 			a.reindexFind()
 			// Only a successful read STARTED after the preview stopped may
 			// retire it. A read in flight cannot dismiss newer output.
@@ -723,11 +742,20 @@ func (a *App) refreshTranscript() {
 // mergeTranscriptSnapshot keeps the already loaded prefix and replaces the
 // overlapping/newer suffix with the latest snapshot. Event IDs are the stable
 // identity supplied by the adapter; text and streaming flags may change.
+//
+// When the snapshot says nothing new — the usual case for a refresh that lands
+// between two messages — the existing slice is returned unchanged. Rebuilding
+// it every refresh meant a long conversation reallocated its whole event list
+// on a timer, which is the kind of work that shows up as a stutter rather than
+// as a bug.
 func mergeTranscriptSnapshot(existing, latest []core.Event) []core.Event {
 	if len(existing) == 0 {
 		return append([]core.Event(nil), latest...)
 	}
 	if len(latest) == 0 {
+		return existing
+	}
+	if sameTranscriptTail(existing, latest) {
 		return existing
 	}
 	latestIDs := make(map[string]bool, len(latest))
@@ -744,6 +772,29 @@ func mergeTranscriptSnapshot(existing, latest []core.Event) []core.Event {
 	}
 	out = append(out, latest...)
 	return out
+}
+
+// sameTranscriptTail reports whether latest already appears, in order and
+// identically, at the end of existing. It compares what the renderer reads:
+// identity, text, and the flags that decide how a row is drawn.
+func sameTranscriptTail(existing, latest []core.Event) bool {
+	if len(latest) > len(existing) {
+		return false
+	}
+	tail := existing[len(existing)-len(latest):]
+	for i := range latest {
+		if !sameEvent(tail[i], latest[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameEvent(a, b core.Event) bool {
+	return a.ID == b.ID && a.Text == b.Text && a.Kind == b.Kind &&
+		a.Role == b.Role && a.Tool == b.Tool && a.Title == b.Title &&
+		a.Streaming == b.Streaming && a.Truncated == b.Truncated &&
+		a.At.Equal(b.At)
 }
 
 func (a *App) scheduleTranscriptRefresh() {
@@ -1350,5 +1401,44 @@ func (a *App) restoreDraft(k core.SessionKey) {
 func (a *App) refresh() {
 	if a.win != nil {
 		a.win.Update(func() {})
+	}
+}
+
+// transcriptSnapshot is what this window last read for one session: the events
+// and the cursor that would fetch the page above them. It is a reading cache,
+// not a second source of truth — the next read replaces it.
+type transcriptSnapshot struct {
+	events []core.Event
+	more   bool
+	cursor string
+}
+
+// transcriptCacheLimit bounds how many sessions are remembered. Each snapshot is
+// one tail page, so a handful is a few thousand events at most; the bound is
+// there so a long browsing session cannot grow without one.
+const transcriptCacheLimit = 8
+
+// rememberTranscript records the current transcript as the reading cache for k.
+// Only the tail page is kept: it is what makes returning to a session instant,
+// and the earlier pages are still reachable through the cursor.
+func (a *App) rememberTranscript(k core.SessionKey) {
+	if len(a.transcript) == 0 {
+		return
+	}
+	if a.transcriptCache == nil {
+		a.transcriptCache = map[core.SessionKey]transcriptSnapshot{}
+	}
+	if _, exists := a.transcriptCache[k]; !exists && len(a.transcriptCache) >= transcriptCacheLimit {
+		// Drop the first entry we find. Any eviction policy would do: the point
+		// is only that the map has a ceiling.
+		for old := range a.transcriptCache {
+			delete(a.transcriptCache, old)
+			break
+		}
+	}
+	a.transcriptCache[k] = transcriptSnapshot{
+		events: append([]core.Event(nil), a.transcript...),
+		more:   a.transcriptMore,
+		cursor: a.historyCursor,
 	}
 }
