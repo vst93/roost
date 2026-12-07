@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -78,6 +79,16 @@ func r10TwoSources(t *testing.T) *App {
 // G0: window actions live in the top navigation, the filter entry remains
 // available, and the first session row stays reachable without a tall toolbar.
 func TestSourcesHeaderDefaultsAreReduced(t *testing.T) {
+	checkControls := func(layout string, controls []string) {
+		t.Helper()
+		if !slices.Contains(controls, S("sidebar.history")) {
+			t.Errorf("%s header is missing the History tab", layout)
+		}
+		// The permanent third inventory adds one segment to the selector.
+		if len(controls) > 9 {
+			t.Errorf("%s header exposes %d controls (%v), want at most 9", layout, len(controls), controls)
+		}
+	}
 	a := focusTestApp(t)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
@@ -101,9 +112,7 @@ func TestSourcesHeaderDefaultsAreReduced(t *testing.T) {
 	if !ok {
 		t.Fatal("G0 no session row in the accessibility tree")
 	}
-	if len(controls) > 8 {
-		t.Errorf("G0 default header exposes %d focusable controls (%v), want at most 8", len(controls), controls)
-	}
+	checkControls("wide", controls)
 	if firstY > 200 {
 		t.Errorf("G0 first session row at y=%.1f, want at most 200", firstY)
 	}
@@ -116,9 +125,7 @@ func TestSourcesHeaderDefaultsAreReduced(t *testing.T) {
 	if !ok || narrowY > 200 {
 		t.Errorf("G0 narrow first session row at y=%.1f (found=%t), want at most 200", narrowY, ok)
 	}
-	if len(narrowControls) > 8 {
-		t.Errorf("G0 narrow header exposes %d controls (%v), want at most 8", len(narrowControls), narrowControls)
-	}
+	checkControls("narrow", narrowControls)
 	t.Logf("G0 header controls=%d (%v); first row y=%.1f wide, %.1f narrow (%v)", len(controls), controls, firstY, narrowY, narrowControls)
 }
 

@@ -10,13 +10,13 @@ roost 把你已经在使用的 Agent 会话和终端集中到一个清晰的工�
 
 基本使用流程很简单：
 
-1. 在 **设置 → 来源** 中添加已有的服务或本地历史记录。
+1. 打开侧栏的 **历史记录** 查看本地对话，或在 **设置 → 来源** 中连接已有服务。
 2. 从侧栏查看“等你处理”“进行中”和“最近会话”。
 3. 打开会话，按原顺序阅读用户消息、Agent 消息、思考、工具调用、工具结果和流式回复。
 4. 连接支持回复时，在输入框中回答。
 5. 需要操作实际窗格时，切换到终端视图。
 
-roost 是观察和控制客户端，不是 Agent 宿主。它不会创建 Agent 进程，也不会替换运行 Agent 的服务。关闭 roost 后，原有服务、终端、配置和历史记录仍由它们自己管理。
+roost 连接已有的 Agent 服务。关闭 roost 后，原有服务、终端、配置和历史记录仍由它们自己管理。
 
 ## 支持的来源
 
@@ -26,11 +26,17 @@ roost 是观察和控制客户端，不是 Agent 宿主。它不会创建 Agent 
 | **herdr TUI** | 读取 Agent 对话，经选中的 pane 回复、停止工作并打开终端 | herdr 报告的 Agent 会话文件；没有文件时使用选中的 pane 快照和终端流 |
 | **herdr-core** | 在能力可用时读取和控制已有终端会话 | 已配置的 herdr-core 服务 |
 | **ACP** | 使用适配器协商出的能力 | 已运行的本地 ACP 适配器套接字 |
-| **Codex 历史** | 读取和搜索历史 | 只读 rollout JSONL 文件 |
-| **Claude Code 历史** | 读取和搜索历史 | 只读 transcript JSONL 文件 |
-| **Pi 历史** | 读取和搜索历史 | 只读 Pi JSONL 会话文件 |
+| **Codex 历史** | 读取历史，在本地 herdr 中继续对话 | 只读 rollout JSONL 文件 |
+| **Claude Code 历史** | 读取历史，在本地 herdr 中继续对话 | 只读 transcript JSONL 文件 |
+| **Pi 历史** | 读取历史，在本地 herdr 中继续对话 | 只读 Pi JSONL 会话文件 |
 
 界面会根据来源真实提供的能力显示内容。只读历史不会显示回复输入框；不支持审批或停止的连接也不会显示对应按钮。不同机器上的本地和远端来源可以同时出现在一个侧栏中，roost 不会扫描远程网络，也不会悄悄创建替代连接。
+
+## 本地 Agent 历史记录
+
+侧栏第三栏 **历史记录** 汇总 Pi、Codex 和 Claude Code 保存的对话。在 **设置 → 来源 → 本地服务 → Agent 历史记录** 中可以查看工具的探测结果和开关。已安装的工具默认开启，直接读取默认目录。关闭开关即可隐藏对应工具的默认历史。运行期间安装新工具后，点击 **重新探索** 即可更新探测结果。
+
+打开一段历史，点击 **继续对话**。如果本地 herdr 已报告同一个会话，Roost 会切换到对应窗格。否则，Roost 会请正在运行的 herdr 创建工作区，在其中恢复原会话。如果 herdr 不可用，界面会提示如何继续。
 
 ## 清晰的对话和历史
 
@@ -81,4 +87,4 @@ go build -o roost ./cmd/roost
 ./roost
 ```
 
-首次启动会提供示例会话，方便先查看界面。使用自己的会话时，在 **设置 → 来源** 中添加已有服务或历史目录，保存前先点击“测试连接”。构建和打包说明见 [docs/BUILD.md](docs/BUILD.md)，产品边界见 [docs/POSITIONING.md](docs/POSITIONING.md) 和 [docs/PRINCIPLES.md](docs/PRINCIPLES.md)。技术实现、框架和致谢见 [docs/TECHNICAL.md](docs/TECHNICAL.md)。
+首次启动后，从 **历史记录** 浏览已安装工具的对话。要连接已有服务，请打开 **设置 → 来源**，保存前点击 **测试连接**。构建和打包说明见 [docs/BUILD.md](docs/BUILD.md)，产品边界见 [docs/POSITIONING.md](docs/POSITIONING.md) 和 [docs/PRINCIPLES.md](docs/PRINCIPLES.md)。技术实现、框架和致谢见 [docs/TECHNICAL.md](docs/TECHNICAL.md)。

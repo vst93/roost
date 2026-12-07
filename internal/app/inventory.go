@@ -41,13 +41,7 @@ func (a *App) sessionInventoryKind(s core.Session) inventoryKind {
 }
 
 func (a *App) inventoryChoices() []inventoryKind {
-	choices := []inventoryKind{inventoryHermes, inventoryHerdr}
-	for _, c := range a.client.Conns() {
-		if inventoryOf(c.Source.Kind) == inventoryHistory {
-			return append(choices, inventoryHistory)
-		}
-	}
-	return choices
+	return []inventoryKind{inventoryHermes, inventoryHerdr, inventoryHistory}
 }
 
 func (a *App) setInventory(kind inventoryKind) {

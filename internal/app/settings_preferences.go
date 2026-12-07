@@ -80,10 +80,19 @@ func (a *App) preferenceChoice(c *ui.Context, label string, index int, options [
 }
 
 func (a *App) preferenceSwitch(c *ui.Context, label string, value bool, change func(bool)) {
+	a.settingsSwitch(c, label, value, false, change)
+}
+
+func (a *App) settingsSwitch(c *ui.Context, label string, value, disabled bool, change func(bool)) {
 	ui.Row(c).MinHeight(52).Padding(Space8, 0).Gap(Space16).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, label).FontSize(13).TextColor(a.pal.Text).Grow(1).Wrap()
+		ui.Column(c).Grow(1).MinWidth(0).Gap(Space4).Children(func() {
+			ui.Text(c, label).FontSize(13).TextColor(a.pal.Text).Wrap()
+			if disabled {
+				ui.Text(c, S("history.notInstalled")).FontSize(12).TextColor(a.pal.Text2).Wrap()
+			}
+		})
 		touch := max(a.tapMin(), settingsControlHeight(c))
-		sw := ui.SwitchBase(c, &value).Label(label).Size(max(36, touch), max(20, touch)).Shrink(0)
+		sw := ui.SwitchBase(c, &value).Label(label).Size(max(36, touch), max(20, touch)).Shrink(0).Disabled(disabled)
 		position := float32(0)
 		if value {
 			position = 1
@@ -94,8 +103,12 @@ func (a *App) preferenceSwitch(c *ui.Context, label string, value bool, change f
 		sw.Draw(func(p *ui.Painter, bounds ui.Rect) {
 			const width, height = 36, 20
 			track := ui.Rect{X: bounds.X + (bounds.W-width)/2, Y: bounds.Y + (bounds.H-height)/2, W: width, H: height}
-			p.Fill(track, a.pal.Hairline.Mix(a.pal.AccentFill, position), height/2)
-			p.Fill(ui.Rect{X: track.X + 2 + (width-height)*position, Y: track.Y + 2, W: 16, H: 16}, a.pal.OnAccent, 8)
+			fill, knob := a.pal.Hairline.Mix(a.pal.AccentFill, position), a.pal.OnAccent
+			if disabled {
+				knob = a.pal.Text3.Alpha(.55)
+			}
+			p.Fill(track, fill, height/2)
+			p.Fill(ui.Rect{X: track.X + 2 + (width-height)*position, Y: track.Y + 2, W: 16, H: 16}, knob, 8)
 		})
 		if sw.Changed() {
 			change(value)

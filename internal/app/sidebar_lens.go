@@ -85,6 +85,13 @@ func (a *App) sessionInventory(c *ui.Context, items []sidebarItem) {
 			a.filterNoMatchNotice(c)
 		} else if a.inventory == inventoryHerdr {
 			a.workspaceEmpty(c)
+		} else if a.inventory == inventoryHistory {
+			ui.Column(c).Padding(Space16).Gap(Space8).Children(func() {
+				ui.Text(c, S("history.empty")).FontSize(FontBodySm).TextColor(a.pal.Text2).Wrap()
+				if a.button(c, S("state.openSettings")).Clicked() {
+					a.openSettings()
+				}
+			})
 		} else if len(a.client.Sessions()) > 0 {
 			ui.Text(c, S("sidebar.noSessionsInInventory")).FontSize(12).TextColor(a.pal.Text2).Padding(Space16)
 		} else {

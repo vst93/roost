@@ -185,3 +185,16 @@ type TerminalResizer interface {
 	ResizeTerminal(ctx context.Context, session core.Session, cols, rows, cellWidth, cellHeight int) error
 	ReleaseTerminal(session core.Session)
 }
+
+// SavedSession identifies an installed agent's on-disk conversation.
+type SavedSession struct {
+	Kind core.SourceKind
+	ID   string
+	Path string
+	Cwd  string
+}
+
+// SavedSessionReader resolves native resume metadata for a listed history row.
+type SavedSessionReader interface {
+	SavedSession(context.Context, string) (SavedSession, error)
+}

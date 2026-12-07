@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"os"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -36,6 +37,9 @@ func (a *App) discoverLocal() {
 	seq := a.discovery.seq
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.discovery.cancel = cancel
+	home, _ := os.UserHomeDir()
+	a.historyInstalled = detectHistoryTools(home)
+	a.syncLocalHistory()
 	endpoints := discoveryEndpoints()
 	a.refresh()
 	go func() {
@@ -155,6 +159,8 @@ func (a *App) localServices(c *ui.Context) {
 			a.editSource(core.Source{Kind: core.KindHermes})
 		}
 	})
+	a.localHistoryServices(c)
+	a.sectionTitle(c, S("local.runtimeTitle"))
 	s := a.settings.Get()
 	results := append([]discovery.Result(nil), a.discovery.results...)
 	for _, src := range s.Sources {
@@ -233,7 +239,7 @@ func (a *App) localServices(c *ui.Context) {
 				}
 			})
 	}
-	ui.Text(c, S("local.boundary")).FontSize(11).TextColor(a.pal.Text3)
+	ui.Text(c, S("local.boundary")).FontSize(11).TextColor(a.pal.Text3).Wrap()
 }
 
 func discoveryLabel(s discovery.State) string {

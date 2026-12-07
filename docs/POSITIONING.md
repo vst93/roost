@@ -41,8 +41,7 @@ Web 与 Android 降为维护态，只修 bug、不新开线（移动命中区、
 3. **不自己代理、不接管 agent 进程**。删除 roost 自己拉起 `codex exec` 的整条路径。
    其他 agent（codex / claude / pi）的直接接入只做**只读历史渲染**；要回复这些 agent，
    就经 herdr 写到 pane 里正在运行的那个。保留 Codex 的 `List` / `Read` / `Expand`，
-   不再提供直接 `Send` / `Resume` / `New`。pi 目前没有原生适配器，仅经 herdr 接入；
-   这里规定接入边界，不承诺新增适配器。
+   不再提供直接 `Send` / `Resume` / `New`。Pi、Codex 与 Claude Code 的历史记录可通过「继续对话」交给正在运行的本地 herdr 恢复。
 
 CLI 的默认选择规则如下，显式选择始终决定实际目标：
 

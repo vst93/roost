@@ -79,7 +79,11 @@ func (a *App) composerView(c *ui.Context) {
 			})
 		} else if !caps.Has(core.CapSend) {
 			ui.Text(c, S("composer.readonly")).FontSize(11).TextColor(a.pal.Text2)
-			ui.Text(c, S("composer.readonlyHint")).FontSize(11).TextColor(a.pal.Text3)
+			if reader := a.historyReader(k); reader != nil {
+				a.historyResumeView(c, reader, k)
+			} else {
+				ui.Text(c, S("composer.readonlyHint")).FontSize(11).TextColor(a.pal.Text3)
+			}
 			if a.composer == "" {
 				return
 			}

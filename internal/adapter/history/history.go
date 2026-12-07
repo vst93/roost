@@ -1,9 +1,7 @@
 // Package history reads the transcripts other agents keep on disk, read-only.
 //
-// Codex and Claude Code both write their conversations as JSONL, and that is
-// the only place their history exists outside a running process. roost opens
-// those files and reads them; it never writes one, never touches its mtime,
-// never builds an index, and never starts the agent that wrote it.
+// Codex, Claude Code and Pi store conversations as JSONL. The history adapter
+// reads those files and their resume metadata.
 package history
 
 import (
@@ -97,6 +95,9 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 	}
 	if _, err := os.Stat(root); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
+			if a.cfg.Root == "" {
+				return nil, nil // An installed agent may not have written history yet.
+			}
 			return nil, &adapter.Unavailable{
 				Addr: root,
 				Err:  fmt.Errorf("no history at %s: this agent has not run here", root),
@@ -111,6 +112,9 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 	}
 	var files []fileInfo
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if err != nil {
 			return nil // a directory we cannot read is skipped, not fatal
 		}
@@ -120,9 +124,6 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		if !d.Type().IsRegular() || !strings.HasSuffix(path, ".jsonl") {
 			return nil
 		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
 		info, err := d.Info()
 		if err != nil {
 			return nil
@@ -130,7 +131,7 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		files = append(files, fileInfo{path: path, mod: info.ModTime(), size: info.Size()})
 		return nil
 	})
-	if err != nil && !errors.Is(err, context.Canceled) {
+	if err != nil {
 		return nil, err
 	}
 	sort.SliceStable(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
@@ -146,7 +147,7 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			Status:   core.StatusUnknown,
 			Updated:  f.mod,
 			Agent:    "codex",
-			Writable: false,
+			ReadOnly: true,
 		}
 		if a.cfg.Kind == Claude {
 			s.Agent = "claude"

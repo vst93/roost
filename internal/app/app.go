@@ -56,6 +56,8 @@ type App struct {
 	relaySrv            *relay.Server
 	relayErr            error
 	discovery           discoveryState
+	historyInstalled    map[core.SourceKind]bool
+	historyResume       historyResumeState
 	settingsSection     settingsSection
 	settingsSources     bool // compact settings navigation; never persisted
 	settingsPage        settingsPage
@@ -277,15 +279,12 @@ func New(win *mygo.Window, settings *store.File, local *store.Local) *App {
 	return a
 }
 
-// Start connects only sources the person has enabled. A fresh install offers
-// discovery rather than inventing demo conversations.
+// Start connects enabled sources and detects installed local history tools.
 func (a *App) Start() {
 	a.autoSelect = true
 	s := a.settings.Get()
-	for _, src := range s.Sources {
-		if s.Enabled(src.ID) {
-			a.client.Add(a.ctx, src, a.build)
-		}
+	for _, src := range enabledSources(s, nil) {
+		a.client.Add(a.ctx, src, a.build)
 	}
 	a.syncRelay()
 	a.discoverLocal()

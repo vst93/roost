@@ -838,6 +838,9 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, selectedBoun
 			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 				a.sessionSourceTag(c, s.Source)
 				meta := view.Ago(s.Updated, time.Now())
+				if a.inventory == inventoryHistory {
+					meta = historyToolName(a.sourceOf(s.Source).Kind) + " · " + meta
+				}
 				if a.inventory == inventoryHerdr {
 					meta = s.TabLabel
 					if a.sidebarNav.grouping != groupWorkspace && s.WorkspaceLabel != "" {

@@ -24,6 +24,7 @@ import (
 type Conn struct {
 	Source  core.Source
 	Adapter adapter.Adapter
+	ctx     context.Context
 	// Caps is what this connection can do, filled once it has connected.
 	Caps core.Cap
 	// Err is why it is not usable, empty when it is.
@@ -95,17 +96,17 @@ func (c *Client) Add(ctx context.Context, src core.Source, build Factory) *Conn 
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	c.cancels[src.ID] = cancel
-	conn := &Conn{Source: src, State: StateConnecting}
+	conn := &Conn{Source: src, State: StateConnecting, ctx: ctx}
 	c.conns[src.ID] = conn
 	c.mu.Unlock()
 
 	a, err := build(src)
 	if err != nil {
-		c.fail(src.ID, err)
+		c.fail(conn, err)
 		return conn
 	}
 	c.mu.Lock()
-	if c.closed {
+	if c.closed || c.conns[src.ID] != conn {
 		c.mu.Unlock()
 		a.Close()
 		return conn
@@ -138,7 +139,7 @@ func (c *Client) run(ctx context.Context, conn *Conn) {
 			return
 		}
 		if err != nil {
-			c.fail(conn.Source.ID, err)
+			c.fail(conn, err)
 		}
 		// A wait that can be told to end: a test drives it, and Close cancels the
 		// context that owns it.
@@ -192,6 +193,10 @@ func (c *Client) pump(ctx context.Context, conn *Conn) error {
 		return err
 	}
 	c.mu.Lock()
+	if c.closed || c.conns[conn.Source.ID] != conn {
+		c.mu.Unlock()
+		return context.Canceled
+	}
 	conn.State = StateConnected
 	conn.Err = nil
 	delete(c.status, conn.Source.ID)
@@ -250,7 +255,7 @@ func (c *Client) pump(ctx context.Context, conn *Conn) error {
 			}
 			return err
 		case <-t.C:
-			if err := c.Refresh(ctx, conn.Source.ID); err != nil {
+			if err := c.refresh(ctx, conn); err != nil {
 				return err
 			}
 		}
@@ -258,14 +263,16 @@ func (c *Client) pump(ctx context.Context, conn *Conn) error {
 }
 
 // fail records a connection failure and tells the listeners.
-func (c *Client) fail(id core.SourceID, err error) {
+func (c *Client) fail(conn *Conn, err error) {
+	id := conn.Source.ID
 	c.mu.Lock()
-	if conn, ok := c.conns[id]; ok {
-		conn.State = StateError
-		conn.Err = err
+	if c.closed || c.conns[id] != conn {
+		c.mu.Unlock()
+		return
 	}
+	conn.State, conn.Err = StateError, err
 	var retired []core.Notice
-	if conn := c.conns[id]; conn != nil && conn.Source.Kind == core.KindACP {
+	if conn.Source.Kind == core.KindACP {
 		for key, ask := range c.asks {
 			if key.Source == id {
 				delete(c.asks, key)
@@ -686,24 +693,35 @@ func (c *Client) Creatable() []core.Source {
 
 // Refresh re-lists one source, which is what the Refresh button does.
 func (c *Client) Refresh(ctx context.Context, id core.SourceID) error {
-	conn, ok := c.Conn(id)
-	if !ok || conn.Adapter == nil {
+	c.mu.Lock()
+	conn := c.conns[id]
+	ok := !c.closed && conn != nil && conn.Adapter != nil
+	c.mu.Unlock()
+	if !ok {
 		return errors.New("no connection")
 	}
+	return c.refresh(ctx, conn)
+}
+
+func (c *Client) refresh(ctx context.Context, conn *Conn) error {
+	id := conn.Source.ID
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	stop := context.AfterFunc(conn.ctx, cancel)
+	defer stop()
 	sessions, err := conn.Adapter.List(ctx)
 	if err != nil {
 		if ctx.Err() != context.Canceled {
-			c.fail(id, err)
+			c.fail(conn, err)
 		}
 		return err
 	}
 	c.mu.Lock()
-	if live := c.conns[id]; live != nil {
-		live.State = StateConnected
-		live.Err = nil
+	if c.closed || c.conns[id] != conn {
+		c.mu.Unlock()
+		return context.Canceled
 	}
+	conn.State, conn.Err = StateConnected, nil
 	delete(c.status, id)
 	for i := range sessions {
 		sessions[i].Source = id
@@ -717,6 +735,27 @@ func (c *Client) Refresh(ctx context.Context, id core.SourceID) error {
 	c.mu.Unlock()
 	c.notify(core.Notice{Source: id})
 	return nil
+}
+
+// RemoveHistory detaches a read-only source without interrupting live runtimes.
+func (c *Client) RemoveHistory(id core.SourceID) {
+	c.mu.Lock()
+	conn := c.conns[id]
+	if c.closed || conn == nil || !conn.Source.Kind.ReadOnly() {
+		c.mu.Unlock()
+		return
+	}
+	c.cancels[id]()
+	delete(c.cancels, id)
+	delete(c.conns, id)
+	delete(c.status, id)
+	c.mergeLocked(id, nil)
+	a := conn.Adapter
+	c.mu.Unlock()
+	if a != nil {
+		_ = a.Close()
+	}
+	c.notify(core.Notice{Source: id})
 }
 
 // Close releases every connection.

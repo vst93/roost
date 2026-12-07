@@ -886,14 +886,19 @@ func (a *App) replaceConnections() {
 		a.loadCancel = nil
 	}
 	a.loadSeq++
-	settings := a.settings.Get()
+	sources := enabledSources(a.settings.Get(), a.historyInstalled)
 	cl := a.client
 	// Close synchronously seals the old client before another UI action can
 	// enqueue work against it. Adapter Close only releases roost resources.
 	old.Close()
+	for _, src := range sources {
+		if defaultHistorySource(src) {
+			cl.Add(a.ctx, src, a.build)
+		}
+	}
 	go func() {
-		for _, src := range settings.Sources {
-			if settings.Enabled(src.ID) {
+		for _, src := range sources {
+			if !defaultHistorySource(src) {
 				cl.Add(a.ctx, src, a.build)
 			}
 		}

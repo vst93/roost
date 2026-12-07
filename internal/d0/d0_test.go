@@ -18,8 +18,8 @@
 //	        own approval setting is never chosen by roost
 //	rule 5  no agent database is opened: no sqlite driver is imported, and the
 //	        agent database's file name appears nowhere
-//	rule 10 roost starts no process at all: no os/exec, no os.StartProcess,
-//	        no syscall.Exec. That is what "never starts an agent" means in code
+//	rule 10 roost starts no agent process. Local history discovery may use
+//	        exec.LookPath to check whether an executable is installed.
 //
 // The rules parse identifiers and string literals, never comments, so the prose
 // in this codebase may keep explaining why a flag exists at all.
@@ -374,13 +374,17 @@ func TestD0Rule5NoOneElsesDatabase(t *testing.T) {
 // Every connection is to something the person already started.
 func TestD0Rule10RoostStartsNoProcess(t *testing.T) {
 	tr := analyse(t)
+	const historyDiscovery = "internal/app/local_history.go"
 	for _, name := range execAPIs {
 		for _, s := range tr.calls[name] {
+			if name == "exec.LookPath" && s.file == historyDiscovery {
+				continue
+			}
 			t.Errorf("D0 rule 10: %s starts a process — roost connects to what is already running and never launches an agent or a terminal (docs/PRINCIPLES.md rule 10)", s)
 		}
 	}
 	for _, imp := range tr.imports {
-		if imp.what == "os/exec" {
+		if imp.what == "os/exec" && imp.file != historyDiscovery {
 			t.Errorf("D0 rule 10: %s imports os/exec — the import alone is the door; nothing in this tree may start a process", imp)
 		}
 	}

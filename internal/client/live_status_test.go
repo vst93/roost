@@ -234,10 +234,11 @@ func TestAFailureDropsThatSourcesLiveStatus(t *testing.T) {
 	waitFor(t, func() bool { _, ok := c.Session(core.SessionKey{Source: "other", ID: "s4"}); return ok })
 	c.mu.Lock()
 	c.liveStatus[core.SessionKey{Source: "other", ID: "s4"}] = core.StatusWorking
+	demo := c.conns["demo"]
 	c.mu.Unlock()
 
 	// "demo" fails.
-	c.fail("demo", errors.New("socket closed"))
+	c.fail(demo, errors.New("socket closed"))
 
 	c.mu.Lock()
 	_, demoKept := c.liveStatus[core.SessionKey{Source: "demo", ID: "s4"}]

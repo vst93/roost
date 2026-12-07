@@ -38,7 +38,7 @@
    服务不可用或能力不足时，明确给出状态与连接引导，不静默改读数据库、不自动切换发送通道。
 
 6. **不接管终端**
-   不抢焦点、不改变布局、不开/关 workspace，不向未经用户明确选择的 pane 注入按键。
+   后台读取不抢焦点或改变工作区布局。用户点击历史记录的「继续对话」时，允许请正在运行的本地 herdr 聚焦同一会话，或在新 workspace 使用 Agent 的原生恢复参数。
    herdr 回复必须由用户显式选择已有 pane，并硬校验 workspace，再经 herdr 自己的 `agent.prompt` / `send-keys` 遥控；不自动挑选目标或在能力缺失时转发。
 
 7. **不常驻、不自启**
@@ -48,7 +48,7 @@
 8. **可退出、可解释**
    关掉 roost，一切照旧：不留 lock 或 roost 启动的子进程，不删除用户会话文件，不停止用户独立运行的服务。
    UI 标清**通道、是否可写、是否离线**；通道可以是 Hermes 官方接口、herdr pane、只读历史或 hub，不再展示数据库 / agent exec 为可用路径。
-   composer 与 New session 等入口由能力位决定；只读连接不提供发送、新建或续接暗示。
+   composer 与 New session 等入口由能力位决定。历史记录的「继续对话」明确交给本地 herdr。
 
 ## 落地检查（每个 adapter / 每轮 spec 必带）
 
@@ -74,8 +74,7 @@
 - 规则 2：不许 `os.Setenv`/`Unsetenv`，也不许出现任何 `*_proxy` 字样；
 - 规则 4：不许硬编码改变 agent 行为的旗标，Hermes 的 `yolo` 字段只允许在透传调用者选择的那个文件里出现；
 - 规则 5：不许导入 sqlite，也不许出现那个数据库文件名；
-- 规则 10：不许 `os/exec`、`os.StartProcess`、`syscall.Exec`——「不启动 agent」在代码里的意思就是
-  一个进程都不启动。
+- 规则 10：不许 `exec.Command`、`os.StartProcess` 或 `syscall.Exec` 等进程启动调用。历史安装探测可以使用 `exec.LookPath`。
 
 每条规则都用故意违规的样例验过会红（见 `docs/evidence/R23-d0-selfcheck/`）。
 

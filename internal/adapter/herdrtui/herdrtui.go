@@ -1,10 +1,8 @@
 // Package herdrtui connects roost to an already-running herdr TUI, over its own
 // socket.
 //
-// It never starts herdr, never creates a workspace, never focuses a pane. It
-// reads what a pane shows and types into the pane the person chose, which is
-// exactly the "the terminal is still there" half of roost: the conversation is
-// read as a chat, and the real terminal is one click away.
+// It reads panes and sends input to the selected terminal. Continuing saved
+// history asks the running local herdr to focus or open that session.
 package herdrtui
 
 import (

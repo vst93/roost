@@ -23,13 +23,13 @@ roost brings existing agent sessions into one readable workspace. It turns live 
 
 The basic flow is simple:
 
-1. Connect a service or an existing local history in **Settings → Sources**.
+1. Open **History** for local conversations, or connect a live service in **Settings → Sources**.
 2. Look at the sidebar to see which sessions need you, which are working, and which are quiet.
 3. Open a conversation to read messages, thinking, tool calls, tool results, and streamed replies in their original order.
 4. Answer from the composer when the connection supports replies.
 5. Switch to Terminal when you need to inspect or operate the selected pane directly.
 
-roost is an observation and control client. It does not host agents, create agent processes, or replace the services that run them. Closing roost leaves those services, terminals, configuration, and histories in place.
+roost connects to the services that run your agents. Closing roost leaves those services, terminals, configuration, and histories in place.
 
 ## Connections
 
@@ -39,13 +39,19 @@ roost is an observation and control client. It does not host agents, create agen
 | **herdr TUI** | Read agent conversations, reply through a selected pane, stop work, and open the terminal | The agent session file when herdr reports one; otherwise the selected pane snapshot and terminal stream |
 | **herdr-core** | Read and control an existing terminal-backed session when its capabilities are available | The configured herdr-core service |
 | **ACP** | Use the capabilities negotiated by the configured adapter | An already-running local ACP adapter socket |
-| **Codex history** | Read and search history | Rollout JSONL files, read-only |
-| **Claude Code history** | Read and search history | Transcript JSONL files, read-only |
-| **Pi history** | Read and search history through a reported runtime session | Pi JSONL session files, read-only |
+| **Codex history** | Read saved conversations and continue in local herdr | Rollout JSONL files, read-only |
+| **Claude Code history** | Read saved conversations and continue in local herdr | Transcript JSONL files, read-only |
+| **Pi history** | Read saved conversations and continue in local herdr | Pi JSONL session files, read-only |
 
 The interface follows the connection's actual capabilities. A read-only history source does not show a reply composer or imply that a message can be sent. A connection without approval or stop support does not show controls for those actions.
 
 Local and remote connections can live together in the same sidebar. Hermes can use a local or remote service, and configured relay or forwarding paths can make an existing service available from another machine. roost does not scan remote networks or silently create a replacement connection.
+
+## Local agent history
+
+The third sidebar tab, **History**, brings together saved Pi, Codex, and Claude Code conversations. **Settings → Sources → Local services → Agent history** shows which tools Roost detected. Installed tools are enabled by default and use their default history folders. Turn off any tool to hide its default history. If you install a tool while Roost is open, choose **Discover again**.
+
+Open a saved conversation and select **Continue conversation**. The running local herdr instance focuses a pane that already reports the same session or opens a new workspace and asks the agent to resume it. If herdr is unavailable, Roost tells you how to proceed.
 
 ## Conversations that stay readable
 
@@ -110,7 +116,7 @@ go build -o roost ./cmd/roost
 ./roost
 ```
 
-On first launch, sample sessions make it possible to explore the interface. To use your own sessions, open **Settings → Sources**, add an existing service or history directory, and use **Test connection** before saving.
+On first launch, use **History** to browse conversations from installed tools. To add an existing live service, open **Settings → Sources** and use **Test connection** before saving.
 
 For build requirements, packaging, cross-compilation, and troubleshooting, see [docs/BUILD.md](docs/BUILD.md). Product boundaries and connection behavior are described in [docs/POSITIONING.md](docs/POSITIONING.md) and [docs/PRINCIPLES.md](docs/PRINCIPLES.md). Technical implementation details, frameworks, and acknowledgements are in [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
