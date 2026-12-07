@@ -10,6 +10,7 @@ package client
 import (
 	"context"
 	"errors"
+	"math/rand"
 	"reflect"
 	"sort"
 	"strings"
@@ -39,8 +40,13 @@ type State string
 const (
 	StateConnecting State = "connecting"
 	StateConnected  State = "connected"
-	StateOffline    State = "offline"
-	StateError      State = "error"
+	// StateReconnecting is "the link went away and we are trying again". It is
+	// separate from StateError because the two need different words: one is a
+	// source that is coming back, the other is one that has not answered at all
+	// yet. Collapsing them is why a brief network blip looked like a failure.
+	StateReconnecting State = "reconnecting"
+	StateOffline      State = "offline"
+	StateError        State = "error"
 )
 
 // Client owns every connection and the merged view of their sessions.
@@ -105,7 +111,8 @@ func (c *Client) Add(ctx context.Context, src core.Source, build Factory) *Conn 
 
 	a, err := build(src)
 	if err != nil {
-		c.fail(conn, err)
+		// Never connected, so this is an error, not a reconnect.
+		c.fail(conn, err, false)
 		return conn
 	}
 	c.mu.Lock()
@@ -129,33 +136,67 @@ const (
 	backoffMax   = 30 * time.Second
 )
 
+// listInterval is how often a connected source is re-listed. It is slower than
+// the old 5s because every list is a full request: over SSH or a relay that is
+// a round trip the person feels, and push streams already carry the changes
+// that matter. Five seconds was chosen when a local socket was the only
+// transport; it is too eager for a remote one.
+const listInterval = 15 * time.Second
+
 // run keeps one connection alive: list, watch, and reconnect with backoff when
 // the runtime goes away.
 func (c *Client) run(ctx context.Context, conn *Conn) {
 	backoff := backoffFirst
+	// connectedOnce remembers that this source has worked at least once, which
+	// is what separates "reconnecting" from "never connected".
+	connectedOnce := false
 	for {
 		if ctx.Err() != nil {
 			return
 		}
+		wasConnected := conn.State == StateConnected
 		err := c.pump(ctx, conn)
 		if ctx.Err() != nil {
 			return
 		}
-		if err != nil {
-			c.fail(conn, err)
+		if conn.State == StateConnected {
+			connectedOnce = true
 		}
+		if err != nil {
+			c.fail(conn, err, connectedOnce && !wasConnected || connectedOnce)
+		}
+		backoff = nextWait(backoff, connectedOnce)
 		// A wait that can be told to end: a test drives it, and Close cancels the
-		// context that owns it.
-		if !waitOut(ctx, backoff) {
+		// context that owns it. The delay is jittered so that sources which fail
+		// together — the usual case, since they share one network — do not come
+		// back in lockstep and pile onto the same runtime.
+		if !waitOut(ctx, jitter(backoff)) {
 			return
 		}
-		if backoff < backoffMax {
-			backoff *= 2
-			if backoff > backoffMax {
-				backoff = backoffMax
-			}
-		}
+		backoff = nextBackoff(backoff)
 	}
+}
+
+// nextWait is the delay a reconnect attempt should use. A source that has worked
+// before starts again from the shortest wait: the old rule kept the ceiling
+// forever, so one outage made every later recovery take half a minute. Only a
+// source that has never connected climbs the schedule.
+func nextWait(backoff time.Duration, connectedOnce bool) time.Duration {
+	if connectedOnce {
+		return backoffFirst
+	}
+	return backoff
+}
+
+// jitter spreads a delay over the second half of its interval. A fixed delay
+// makes every source retry at the same instant after a shared outage; a spread
+// one keeps them apart without ever waiting longer than the interval itself.
+func jitter(d time.Duration) time.Duration {
+	if d <= 0 {
+		return 0
+	}
+	half := d / 2
+	return half + time.Duration(rand.Int63n(int64(half)+1))
 }
 
 // waitOut is the sleep between two attempts, separate from run so it can be
@@ -243,7 +284,7 @@ func (c *Client) pump(ctx context.Context, conn *Conn) error {
 			})
 		}()
 	}
-	t := time.NewTicker(5 * time.Second)
+	t := time.NewTicker(listInterval)
 	defer t.Stop()
 	for {
 		select {
@@ -265,8 +306,10 @@ func (c *Client) pump(ctx context.Context, conn *Conn) error {
 	}
 }
 
-// fail records a connection failure and tells the listeners.
-func (c *Client) fail(conn *Conn, err error) {
+// fail records a connection failure and tells the listeners. reconnecting is
+// true for a source that has worked before: the person sees "reconnecting"
+// instead of an error, because that is what is happening.
+func (c *Client) fail(conn *Conn, err error, reconnecting bool) {
 	id := conn.Source.ID
 	c.mu.Lock()
 	if c.closed || c.conns[id] != conn {
@@ -274,6 +317,9 @@ func (c *Client) fail(conn *Conn, err error) {
 		return
 	}
 	conn.State, conn.Err = StateError, err
+	if reconnecting {
+		conn.State = StateReconnecting
+	}
 	var retired []core.Notice
 	if conn.Source.Kind == core.KindACP {
 		for key, ask := range c.asks {
@@ -754,7 +800,9 @@ func (c *Client) refresh(ctx context.Context, conn *Conn) error {
 	sessions, err := conn.Adapter.List(ctx)
 	if err != nil {
 		if ctx.Err() != context.Canceled {
-			c.fail(conn, err)
+			// A refresh of an established connection is a reconnect: the
+			// source has worked, and it is the link that went away.
+			c.fail(conn, err, conn.State == StateConnected)
 		}
 		return err
 	}

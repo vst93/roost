@@ -814,8 +814,11 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, selectedBoun
 				}
 				if conn, ok := a.client.Conn(s.Source); ok && conn.State != client.StateConnected {
 					label := S("conn.offline")
-					if conn.State == client.StateConnecting {
+					switch conn.State {
+					case client.StateConnecting:
 						label = S("conn.connecting")
+					case client.StateReconnecting:
+						label = S("conn.reconnecting")
 					}
 					ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text3).MaxLines(1)
 				} else if row.Pending > 0 || row.Status == core.StatusWorking || row.Status == core.StatusBlocked {
@@ -918,7 +921,7 @@ func (a *App) connTrouble() (conn *client.Conn, connecting bool) {
 		switch conn.State {
 		case client.StateConnected:
 			continue
-		case client.StateConnecting:
+		case client.StateConnecting, client.StateReconnecting:
 			if bad == nil {
 				bad, connecting = conn, true
 			}
@@ -1342,8 +1345,13 @@ func (a *App) headerStatus(c *ui.Context, s core.Session) {
 	label, col := "", a.pal.Text3
 	if conn, ok := a.client.Conn(s.Source); !ok || conn.State != client.StateConnected {
 		label, col = S("conn.offline"), a.pal.Blocked
-		if ok && conn.State == client.StateConnecting {
-			label, col = S("conn.connecting"), a.pal.Text3
+		if ok {
+			switch conn.State {
+			case client.StateConnecting:
+				label, col = S("conn.connecting"), a.pal.Text3
+			case client.StateReconnecting:
+				label, col = S("conn.reconnecting"), a.pal.Working
+			}
 		}
 	} else {
 		switch s.Status {

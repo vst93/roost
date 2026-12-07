@@ -71,15 +71,19 @@ func TestAFailingWatchFailsTheConnection(t *testing.T) {
 	defer c.Close()
 
 	// The watch fails at once, so run() records the failure and then retries on
-	// its 1s backoff: the connection alternates between connected (the retry's
-	// List succeeds) and failed. What this gate asserts is that the failure is
-	// recorded at all — with the runtime's own reason — not that the state is
-	// still failed when we look.
+	// its jittered backoff: the connection alternates between connected (the
+	// retry's List succeeds) and failed. What this gate asserts is that the
+	// failure is recorded at all — with the runtime's own reason — not that the
+	// state is still failed when we look.
+	//
+	// A source that had connected and then lost its watch is in the
+	// reconnecting state, not the initial error state: the two read differently
+	// to the person watching the window, and both mean "this link failed".
 	seen := ""
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		conn, ok := c.Conn("demo")
-		if ok && conn.State == StateError && conn.Err != nil {
+		if ok && (conn.State == StateError || conn.State == StateReconnecting) && conn.Err != nil {
 			if errors.Is(conn.Err, cause) {
 				return
 			}

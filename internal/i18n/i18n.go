@@ -735,12 +735,13 @@ var en = map[string]string{
 	"settings.tokenHint":            "Stored in the system keychain, never in a file",
 
 	// Connection states
-	"conn.connected":  "Connected",
-	"conn.connecting": "Connecting…",
-	"conn.offline":    "Offline",
-	"conn.retry":      "Retry",
-	"conn.demo":       "Demo data",
-	"conn.demoHint":   "This is a preview with sample sessions. Add a source in Settings to use your own.",
+	"conn.connected":    "Connected",
+	"conn.connecting":   "Connecting…",
+	"conn.reconnecting": "Reconnecting…",
+	"conn.offline":      "Offline",
+	"conn.retry":        "Retry",
+	"conn.demo":         "Demo data",
+	"conn.demoHint":     "This is a preview with sample sessions. Add a source in Settings to use your own.",
 
 	// Errors
 	"error.title":         "Something went wrong",
@@ -1456,12 +1457,13 @@ var zh = map[string]string{
 	"settings.addrHint":             "https://hermes.example.com，本地运行时填 socket 路径",
 	"settings.tokenHint":            "保存在系统钥匙串里，不写进文件",
 
-	"conn.connected":  "已连接",
-	"conn.connecting": "连接中…",
-	"conn.offline":    "离线",
-	"conn.retry":      "重试",
-	"conn.demo":       "演示数据",
-	"conn.demoHint":   "这是带示例会话的预览。在设置里添加来源就能用你自己的。",
+	"conn.connected":    "已连接",
+	"conn.connecting":   "连接中…",
+	"conn.reconnecting": "重连中…",
+	"conn.offline":      "离线",
+	"conn.retry":        "重试",
+	"conn.demo":         "演示数据",
+	"conn.demoHint":     "这是带示例会话的预览。在设置里添加来源就能用你自己的。",
 
 	"error.title":         "出错了",
 	"error.dismiss":       "知道了",

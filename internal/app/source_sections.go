@@ -161,7 +161,7 @@ func (a *App) configuredSourceRow(c *ui.Context, src core.Source, enabled bool) 
 					col = a.pal.Done
 				case client.StateError, client.StateOffline:
 					col = a.pal.Blocked
-				case client.StateConnecting:
+				case client.StateConnecting, client.StateReconnecting:
 					col = a.pal.Working
 				}
 			}
