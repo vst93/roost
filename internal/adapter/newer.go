@@ -39,3 +39,20 @@ type CreateOptions struct {
 	// ask, and the only honest way to get one is to say so.
 	Yolo *bool
 }
+
+// TerminalCreator opens a tab on the same runtime as its source pane. A zero
+// pane ID uses the requested workspace or the runtime's active workspace.
+type TerminalCreator interface {
+	CreateTerminal(ctx context.Context, from core.Session) (paneID string, err error)
+}
+
+// CommandRunner runs a UI command supported by the runtime for this session.
+type CommandRunner interface {
+	RunCommand(ctx context.Context, session core.Session, name, arg string) (string, error)
+}
+
+// UsageReader requests a runtime's current model and context snapshot. The
+// adapter publishes it through Watch if the runtime provides a reading.
+type UsageReader interface {
+	ReadUsage(ctx context.Context, session string)
+}

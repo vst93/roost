@@ -67,12 +67,15 @@ type update struct {
 	State  struct {
 		State string `json:"state"`
 	} `json:"state"`
-	Body   json.RawMessage `json:"content"`
-	Input  json.RawMessage `json:"rawInput"`
-	Output json.RawMessage `json:"rawOutput"`
-	Used   *int64          `json:"used"`
-	Size   int64           `json:"size"`
-	Config []configOption  `json:"configOptions"`
+	Body     json.RawMessage `json:"content"`
+	Input    json.RawMessage `json:"rawInput"`
+	Output   json.RawMessage `json:"rawOutput"`
+	Used     *int64          `json:"used"`
+	Size     int64           `json:"size"`
+	Config   []configOption  `json:"configOptions"`
+	Commands []struct {
+		Name string `json:"name"`
+	} `json:"availableCommands"`
 }
 
 func (c *connection) handle(msg packet) {
@@ -204,6 +207,15 @@ func (c *connection) update(id string, u update) {
 			s.info.ContextUsage = &usage
 			c.publishSessionInfo(s)
 		}
+	case "available_commands_update":
+		commands := make([]string, 0, len(u.Commands))
+		for _, command := range u.Commands {
+			if command.Name != "" {
+				commands = append(commands, command.Name)
+			}
+		}
+		s.info.Commands = commands
+		c.publishSessionInfo(s)
 	case "config_option_update":
 		applyConfig(&s.info, u.Config)
 		c.publishSessionInfo(s)

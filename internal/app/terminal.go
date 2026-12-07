@@ -354,6 +354,9 @@ func (a *App) terminalHeaderActions(c *ui.Context) {
 	compactTools := w < 540
 	ui.Row(c).Shrink(0).Gap(headerActionGap).AlignItems(ui.Center).Padding(Space4).
 		Radius(RadiusPill).Material(a.pal.chrome()).Children(func() {
+		if a.terminalCreator(t.key.Source) != nil && bareIconSquare(c, "plus", S("terminal.new"), a.actionSize()).Disabled(a.creatingTerminal).Clicked() {
+			a.createTerminal(t.pane)
+		}
 		if keyboard && !compactTools {
 			b := bareIconSquare(c.Key("focus-grid"), "keyboard", S("terminal.focus"), a.actionSize()).AccessSelected(t.nativeFocused).Disabled(!ready)
 			if t.nativeFocused && ready {

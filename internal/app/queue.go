@@ -70,7 +70,7 @@ func (a *App) queueReady(k core.SessionKey) bool {
 func (a *App) drainQueue(k core.SessionKey) { a.startQueue(k, false) }
 
 func (a *App) startQueue(k core.SessionKey, recovery bool) {
-	if a.draining[k] || !a.queueReady(k) {
+	if a.draining[k] || a.runningCommands[k] || !a.queueReady(k) {
 		return
 	}
 	st := a.local.Get(k)
@@ -113,6 +113,7 @@ func (a *App) startQueue(k core.SessionKey, recovery bool) {
 				return
 			}
 			s.Queue = s.Queue[1:]
+			s.LastSent = text
 			s.Failed, s.FailErr = "", ""
 			// QueueWait is only cleared by an observed busy turn or a user's
 			// confirmation, never by a possibly stale idle poll.

@@ -19,7 +19,7 @@ func composerKeys() string {
 	if runtime.GOOS == "darwin" {
 		mod = "⌘"
 	}
-	return fmt.Sprintf(S("composer.newlineKey"), mod)
+	return fmt.Sprintf(S("composer.newlineKey"), mod) + " · " + S("composer.recallKey")
 }
 
 func composerEditorMaxHeight(height float32) float32 {
@@ -130,6 +130,13 @@ func (a *App) composerEditor(c *ui.Context, k core.SessionKey, maxHeight float32
 		Radius(RadiusControl).Border(0, ui.Transparent).Background(ui.Transparent)
 	in.OnChange(a.saveDraft)
 	in.OnTextKey(func(key ui.TextKey) bool {
+		if key.Key == ui.KeyUp && key.Mods == 0 && a.composer == "" && a.hasSel && a.selected == k && !a.termOpen && a.capsOf(k).Has(core.CapSend) {
+			if text := a.previousPrompt(k); text != "" {
+				key.SetText(text)
+				a.saveDraft()
+				return true
+			}
+		}
 		if !composerSubmit(key.Key, key.Mods) {
 			return false
 		}
@@ -243,4 +250,16 @@ func (a *App) composerSubmitButton(c *ui.Context, size float32, label, hint stri
 	if button.Clicked() {
 		a.send()
 	}
+}
+
+// previousPrompt prefers the transcript so prompts sent from the runtime's own
+// terminal are available as soon as its transcript catches up.
+func (a *App) previousPrompt(k core.SessionKey) string {
+	for i := len(a.transcript) - 1; i >= 0; i-- {
+		e := a.transcript[i]
+		if e.Kind == core.EventMessage && e.Role == core.RoleUser && strings.TrimSpace(e.Text) != "" {
+			return e.Text
+		}
+	}
+	return a.local.Get(k).LastSent
 }

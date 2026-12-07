@@ -331,3 +331,22 @@ func TestAsksThePersonNamesTheBlockingTools(t *testing.T) {
 		}
 	}
 }
+
+func TestUsageReadingPrefersTheExactOccupancy(t *testing.T) {
+	exact, nested := int64(82000), int64(22000)
+	d := usageFrame{Model: "claude", Provider: "openrouter", Used: &exact, Size: 100000}
+	d.Usage.Used, d.Usage.Size = &nested, 200000
+	if got := d.reading(); got == nil || *got.Context != (core.ContextUsage{Used: 82000, Size: 100000}) {
+		t.Fatalf("exact counters = %+v", got)
+	}
+	// A ticker that only carries the status-bar view still describes occupancy.
+	only := usageFrame{}
+	only.Usage.Used, only.Usage.Size = &nested, 200000
+	if got := only.reading(); got == nil || *got.Context != (core.ContextUsage{Used: 22000, Size: 200000}) {
+		t.Fatalf("nested view = %+v", got)
+	}
+	// No agent yet: an empty frame is not a zero reading.
+	if got := (usageFrame{}).reading(); got != nil {
+		t.Fatalf("an empty frame invented a reading: %+v", got)
+	}
+}

@@ -61,6 +61,10 @@ Long histories load in pages as you move upward. Earlier events are requested au
 
 The composer keeps your work local until you submit it. Drafts survive ordinary navigation, and queued messages can be reviewed, copied, edited, paused, or removed. A failed or uncertain delivery stays visible so you can check the original runtime before trying again.
 
+Press `↑` in an empty composer to bring back the last message you sent. The context ring shows how much of the model's window is occupied when the runtime reports it: blue while there is room, amber as it fills, red near the limit. Select it to see the provider, model, token counts, and working directory. Pi reports this reading through the optional extension described in [integrations/pi](integrations/pi/README.md).
+
+`/new` and `/model` are handled where the runtime supports them. `/new` starts a session on a source that can create one. `/model` uses the agent's own command, so the model picker stays the one the agent provides. Other slash commands are sent to the agent unchanged, which means each agent keeps its own vocabulary.
+
 Requests that need attention are easy to reach. Approvals and clarification forms stay attached to the conversation that created them. The request overview helps you locate the original session; it does not answer or approve anything on your behalf.
 
 ## Sidebar and navigation
@@ -88,6 +92,7 @@ Terminal mode is for the selected pane. It does not turn a screen snapshot into 
 - Terminal bytes are sent in order, including input generated before the remote control stream finishes connecting.
 - A missing session file still leaves the Agent pane visible; it only limits how much structured history can be shown.
 - A pane without a reported history source is presented honestly as a terminal snapshot or live terminal view.
+- **New terminal** opens a tab in the selected pane's herdr instance and workspace, starting in that pane's current directory. If no pane is selected, it uses the workspace's own default directory.
 
 The terminal target is always the pane you selected. roost does not choose another pane when a capability is missing, and it does not send input to an unselected workspace.
 

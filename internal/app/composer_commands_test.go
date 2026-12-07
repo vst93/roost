@@ -1,0 +1,129 @@
+package app
+
+import (
+	"context"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/client"
+	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
+)
+
+// commandFixture is a source whose runtime has no slash vocabulary of its own.
+type commandFixture struct {
+	groupFixture
+	session core.Session
+	runs    []string
+}
+
+func (f *commandFixture) Caps() core.Cap { return core.CapList | core.CapRead | core.CapSend }
+func (f *commandFixture) List(context.Context) ([]core.Session, error) {
+	return []core.Session{f.session}, nil
+}
+func (f *commandFixture) RunCommand(_ context.Context, s core.Session, name, arg string) (string, error) {
+	f.runs = append(f.runs, "/"+name+" "+arg)
+	return "model switched", nil
+}
+
+func commandApp(t *testing.T) (*App, *commandFixture) {
+	t.Helper()
+	a := newTestNoSource(t)
+	t.Cleanup(a.Close)
+	f := &commandFixture{session: core.Session{ID: "one", Source: "cmd", Title: "Chat", Status: core.StatusIdle, Writable: true, Cwd: "/tmp"}}
+	a.client.Add(t.Context(), core.Source{ID: "cmd", Kind: core.KindHermes, Name: "Command"}, func(core.Source) (adapter.Adapter, error) {
+		return f, nil
+	})
+	waitConnState(t, a, "cmd", client.StateConnected)
+	waitSessions(t, a)
+	k := core.SessionKey{Source: "cmd", ID: "one"}
+	a.open(k)
+	waitLoad(t, a)
+	return a, f
+}
+
+func TestPreviousPromptRecallsTheLastMessage(t *testing.T) {
+	a, _ := commandApp(t)
+	k := a.selected
+	if err := a.local.Update(k, func(s *store.SessionLocal) { s.LastSent = "queued earlier" }); err != nil {
+		t.Fatal(err)
+	}
+	tt := ui.NewTester(a.View, 900, 700)
+	tt.Frame()
+	a.transcript = []core.Event{
+		{ID: "u1", Kind: core.EventMessage, Role: core.RoleUser, Text: "first"},
+		{ID: "a1", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "answer"},
+		{ID: "u2", Kind: core.EventMessage, Role: core.RoleUser, Text: "second\nline"},
+	}
+	tt.Frame()
+	editor, ok := tt.AccessByRole(ui.RoleTextField, S("composer.label"))
+	if !ok {
+		t.Fatal("composer editor missing")
+	}
+	tt.ClickAt(editor.Bounds.X+8, editor.Bounds.Y+editor.Bounds.H/2)
+	tt.Key(0, ui.KeyUp)
+	tt.Frame()
+	if a.composer != "second\nline" || a.local.Get(k).Draft != "second\nline" {
+		t.Fatalf("Up did not recall the last prompt: %q", a.composer)
+	}
+	// With text in the editor, Up keeps its native caret movement.
+	other := ui.NewTester(a.View, 900, 700)
+	a.composer = "half typed"
+	other.Frame()
+	editor, ok = other.AccessByRole(ui.RoleTextField, S("composer.label"))
+	if !ok {
+		t.Fatal("composer editor missing after recall")
+	}
+	other.ClickAt(editor.Bounds.X+8, editor.Bounds.Y+editor.Bounds.H/2)
+	other.Key(0, ui.KeyUp)
+	other.Frame()
+	if a.composer != "half typed" {
+		t.Fatalf("Up replaced a draft: %q", a.composer)
+	}
+}
+
+func TestAgentCommandsReachThePromptPath(t *testing.T) {
+	a, _ := commandApp(t)
+	// A command this window does not interpret is still the agent's: it goes
+	// through the normal prompt path, where the runtime answers it.
+	a.composer = "/compact"
+	a.send()
+	if got := a.queueOf(a.selected); !reflect.DeepEqual(got, []string{"/compact"}) {
+		t.Fatalf("an agent command did not reach the prompt path: %v", got)
+	}
+}
+
+func TestModelCommandRunsThroughTheRuntimeAndClearsTheDraft(t *testing.T) {
+	a, f := commandApp(t)
+	a.composer = "/model opus"
+	a.saveDraft()
+	a.send()
+	until := time.Now().Add(2 * time.Second)
+	for time.Now().Before(until) && (len(f.runs) == 0 || a.composer != "") {
+		a.drainPending()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !reflect.DeepEqual(f.runs, []string{"/model opus"}) || a.composer != "" || a.local.Get(a.selected).Draft != "" {
+		t.Fatalf("model command = %v / %q", f.runs, a.composer)
+	}
+	if len(a.toasts) == 0 || a.toasts[0].text != "model switched" {
+		t.Fatalf("runtime reply was not shown: %+v", a.toasts)
+	}
+}
+
+func TestSlashCommandWaitsForAnIdleAgent(t *testing.T) {
+	a, f := commandApp(t)
+	s, _ := a.session()
+	s.Status = core.StatusWorking
+	a.client.Apply(core.Notice{Source: s.Source, Session: s.ID, SessionInfo: &s, Status: s.Status})
+	a.composer = "/model opus"
+	a.send()
+	a.drainPending()
+	if len(f.runs) != 0 || a.composer != "/model opus" {
+		t.Fatalf("a command ran mid-turn: %v / %q", f.runs, a.composer)
+	}
+}

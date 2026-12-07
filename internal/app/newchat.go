@@ -62,7 +62,7 @@ func (a *App) openNewChat() {
 		}
 	}
 	cwd := ""
-	if s, ok := a.session(); ok {
+	if s, ok := a.session(); ok && a.sessionInventoryKind(s) != inventoryHerdr {
 		cwd = s.Cwd
 	}
 	a.newChat = newChatState{open: true, sources: sources, src: chosen, cwd: cwd}

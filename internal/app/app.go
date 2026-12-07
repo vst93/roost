@@ -87,6 +87,8 @@ type App struct {
 
 	// composer is the text being typed.
 	composer              string
+	creatingTerminal      bool
+	runningCommands       map[core.SessionKey]bool
 	composerFocus         bool
 	composerOverlayHeight float32
 
@@ -566,6 +568,11 @@ func (a *App) open(k core.SessionKey) {
 		a.openTerminal()
 	} else {
 		a.load(k)
+	}
+	if conn, ok := a.client.Conn(k.Source); ok {
+		if reader, ok := conn.Adapter.(adapter.UsageReader); ok {
+			go reader.ReadUsage(a.ctx, k.ID)
+		}
 	}
 	a.refresh()
 }
@@ -1141,6 +1148,9 @@ func (a *App) send() {
 	}
 	if !a.capsOf(k).Has(core.CapSend) {
 		a.toastErr(S("composer.readonly"))
+		return
+	}
+	if a.runningCommands[k] || a.submitCommand(text) {
 		return
 	}
 	if err := a.local.Update(k, func(s *store.SessionLocal) {

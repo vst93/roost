@@ -446,32 +446,11 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 			Tool: d.Name, Title: firstLine(d.Summary, 90), Text: text, At: at,
 		}})
 	case "session.usage":
-		var d struct {
-			Model    string `json:"model"`
-			Provider string `json:"provider"`
-			Used     *int64 `json:"context_tokens"`
-			Size     int64  `json:"context_length"`
-			Usage    struct {
-				Model string `json:"model"`
-				Used  *int64 `json:"context_used"`
-				Size  int64  `json:"context_max"`
-			} `json:"usage"`
-		}
-		if stored == "" || json.Unmarshal(p.Payload, &d) != nil {
-			return
-		}
-		if d.Model == "" {
-			d.Model = d.Usage.Model
-		}
-		if d.Used == nil || d.Size <= 0 {
-			d.Used, d.Size = d.Usage.Used, d.Usage.Size
-		}
-		usage := core.SessionUsage{Model: d.Model, Provider: d.Provider}
-		if d.Used != nil && *d.Used >= 0 && d.Size > 0 {
-			usage.Context = &core.ContextUsage{Used: *d.Used, Size: d.Size}
-		}
-		if usage.Model != "" || usage.Provider != "" || usage.Context != nil {
-			w.emit(core.Notice{Session: stored, Usage: &usage})
+		var d usageFrame
+		if stored != "" && json.Unmarshal(p.Payload, &d) == nil {
+			if usage := d.reading(); usage != nil {
+				w.emit(core.Notice{Session: stored, Usage: usage})
+			}
 		}
 	case "request.cancel":
 		var d struct {

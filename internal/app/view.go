@@ -594,6 +594,12 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 					a.openNewChat()
 				}
 			}
+			if a.inventory == inventoryHerdr {
+				from := a.newTerminalTarget()
+				if a.terminalCreator(from.Source) != nil && bareIconSquare(c, "plus", S("terminal.new"), a.actionSize()).Disabled(a.creatingTerminal).Clicked() {
+					a.createTerminal(from)
+				}
+			}
 			if n := len(a.client.Asks()); n > 0 {
 				if b := bareIconSquare(c, "alert", S("requests.title"), a.actionSize()); b.Tooltip(fmt.Sprintf(S("requests.count"), n)).Clicked() {
 					a.openRequests()
@@ -872,7 +878,11 @@ func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
 			a.openTerminal()
 		}
 	}
-	if terminalAvailable() && m.Item(S("menu.terminalHere")).Chosen() {
+	if a.terminalCreator(s.Source) != nil {
+		if m.Item(S("terminal.new")).Disabled(a.creatingTerminal).Chosen() {
+			a.createTerminal(s)
+		}
+	} else if a.sessionInventoryKind(s) != inventoryHerdr && isLocalSource(a.sourceOf(s.Source)) && terminalAvailable() && m.Item(S("menu.terminalHere")).Chosen() {
 		a.open(s.Key())
 		if a.hasSel && a.selected == s.Key() {
 			a.openTerminalIn(s.Cwd)

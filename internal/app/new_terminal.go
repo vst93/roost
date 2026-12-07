@@ -1,0 +1,68 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/vst93/roost/internal/adapter"
+	"github.com/vst93/roost/internal/client"
+	"github.com/vst93/roost/internal/core"
+)
+
+// terminalCreator is the runtime that can open a tab for this source. It is
+// limited to connected herdr connections: a local shell is a different thing.
+func (a *App) terminalCreator(source core.SourceID) adapter.TerminalCreator {
+	conn, ok := a.client.Conn(source)
+	if !ok || conn.State != client.StateConnected {
+		return nil
+	}
+	creator, _ := conn.Adapter.(adapter.TerminalCreator)
+	return creator
+}
+
+func (a *App) newTerminalTarget() core.Session {
+	source := a.sidebarNav.source
+	if pane, ok := a.session(); ok && pane.Source == source && pane.Workspace != "" {
+		return pane
+	}
+	return core.Session{Source: source}
+}
+
+func (a *App) createTerminal(from core.Session) {
+	creator := a.terminalCreator(from.Source)
+	if creator == nil || a.creatingTerminal || a.navigationBlocked() || !a.persistDraft() {
+		return
+	}
+	cl := a.client
+	selected, hadSelection := a.selected, a.hasSel
+	a.creatingTerminal = true
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+		defer cancel()
+		id, err := creator.CreateTerminal(ctx, from)
+		if err == nil {
+			err = cl.Refresh(ctx, from.Source)
+		}
+		a.update(func() {
+			a.creatingTerminal = false
+			if a.client != cl {
+				return
+			}
+			if err != nil {
+				label := "terminal.createFailed"
+				if id != "" {
+					label = "terminal.createdRefreshFailed"
+				}
+				a.toastErr(fmt.Sprintf(S(label), err))
+				return
+			}
+			k := core.SessionKey{Source: from.Source, ID: id}
+			if _, visible := cl.Session(k); !visible || a.selected != selected || a.hasSel != hadSelection || a.navigationBlocked() {
+				a.toast(S("terminal.created"))
+				return
+			}
+			a.open(k)
+		})
+	}()
+}

@@ -402,19 +402,20 @@ func (a *Adapter) rpc() (*pool, error) {
 // a `title` field that does not exist left every row named after its directory,
 // which the live acceptance caught.
 type agentEntry struct {
-	Agent         string     `json:"agent"`
-	AgentSession  sessionRef `json:"agent_session"`
-	AgentStatus   string     `json:"agent_status"`
-	Cwd           string     `json:"cwd"`
-	Foreground    string     `json:"foreground_cwd"`
-	PaneID        string     `json:"pane_id"`
-	WorkspaceID   string     `json:"workspace_id"`
-	TabID         string     `json:"tab_id"`
-	TerminalID    string     `json:"terminal_id"`
-	Focused       bool       `json:"focused"`
-	Title         string     `json:"terminal_title"`
-	TitleStripped string     `json:"terminal_title_stripped"`
-	Label         string     `json:"label"`
+	Agent         string            `json:"agent"`
+	AgentSession  sessionRef        `json:"agent_session"`
+	AgentStatus   string            `json:"agent_status"`
+	Cwd           string            `json:"cwd"`
+	Foreground    string            `json:"foreground_cwd"`
+	PaneID        string            `json:"pane_id"`
+	WorkspaceID   string            `json:"workspace_id"`
+	TabID         string            `json:"tab_id"`
+	TerminalID    string            `json:"terminal_id"`
+	Focused       bool              `json:"focused"`
+	Title         string            `json:"terminal_title"`
+	TitleStripped string            `json:"terminal_title_stripped"`
+	Label         string            `json:"label"`
+	Tokens        map[string]string `json:"tokens"`
 }
 
 type sessionRef struct {
@@ -462,6 +463,7 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			// no Agent identity is a terminal-only pane.
 			TerminalOnly: e.Agent == "",
 		}
+		applyPiContext(&s, e)
 		// A pane with no title at all falls back to the directory it runs in,
 		// shortened: that is what tells two panes of the same agent apart.
 		if strings.TrimSpace(s.Title) == "" {

@@ -193,6 +193,8 @@ type Session struct {
 	ThinkingEffort string `json:"thinkingEffort,omitempty"`
 	// ContextUsage is the runtime’s latest reported context occupancy.
 	ContextUsage *ContextUsage `json:"contextUsage,omitempty"`
+	// Commands are the slash commands advertised by an ACP session.
+	Commands []string `json:"commands,omitempty"`
 	// Runtime distinguishes the two herdr runtimes ("tui" / "core"), empty for
 	// a family that has only one.
 	Runtime string `json:"runtime,omitempty"`

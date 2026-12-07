@@ -36,6 +36,8 @@ type SessionLocal struct {
 	Pinned bool `json:"pinned,omitempty"`
 	// Draft is what the person has typed and not sent.
 	Draft string `json:"draft,omitempty"`
+	// LastSent is the last reply accepted by this session’s transport.
+	LastSent string `json:"lastSent,omitempty"`
 	// Queue is the replies waiting to be sent, in order.
 	Queue []string `json:"queue,omitempty"`
 	// Sending is written before transport I/O; a leftover marker requires
