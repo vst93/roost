@@ -158,7 +158,10 @@ func Light() Palette {
 		Hairline: ui.Hex("#d8d8dd"),
 		Stroke:   ui.RGBA(0, 0, 0, 0.08),
 
-		Text:  ui.Hex("#111114"),
+		// A near-black at 16:1 reads as a slab on a light canvas. This is
+		// still AAA for body text (13:1) and takes the glare off a long
+		// transcript without greying the ink.
+		Text:  ui.Hex("#1f1f24"),
 		Text2: ui.Hex("#4f4f56"),
 		Text3: ui.Hex("#4a4a52"),
 
@@ -417,8 +420,10 @@ func (a *App) codeBlock(c *ui.Context, b *markdown.CodeBlockView) {
 func (a *App) markdownTheme() *markdown.Theme {
 	p := a.pal
 	return &markdown.Theme{
-		FontSize:         FontBody,
-		LineHeight:       1.6,
+		FontSize: FontBody,
+		// Prose in a reading column wants a little more air than a form
+		// label: 1.65 keeps long paragraphs from setting as a block.
+		LineHeight:       1.65,
 		CodeLineHeight:   1.5,
 		Text:             p.Text,
 		Muted:            p.Text3,
@@ -464,10 +469,10 @@ func (a *App) markdownTheme() *markdown.Theme {
 
 func (p Palette) lensTint() (ui.Color, ui.Color) {
 	if p.isLight() {
-		// Both ends stay light: a lens that faded to the canvas left the
-		// sidebar with no edge of its own, and the segments on top of it with
-		// nothing to sit against.
-		return p.Bg.Alpha(.72), p.Bg.Alpha(.50)
+		// A step darker than the chat canvas, mirroring dark mode: the glass
+		// controls on this panel are light, so a panel as light as the window
+		// leaves them nothing to be seen against.
+		return ui.RGBA(0, 0, 0, .05), ui.RGBA(0, 0, 0, .03)
 	}
 	return p.Elevated.Alpha(.26), p.Bg.Alpha(.10)
 }

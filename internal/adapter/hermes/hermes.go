@@ -561,6 +561,15 @@ func contentText(raw json.RawMessage) string {
 	}
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
+		// A service that stores the body as a JSON string holding JSON hands
+		// back the inner JSON as text. Unwrapping it is the difference between
+		// reading a message and reading its escaping.
+		if inner := strings.TrimSpace(text); strings.HasPrefix(inner, "[") || strings.HasPrefix(inner, "{") {
+			var decoded json.RawMessage = []byte(inner)
+			if decodedText := contentText(decoded); decodedText != "" {
+				return decodedText
+			}
+		}
 		return text
 	}
 	var parts []struct {

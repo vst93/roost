@@ -8,8 +8,62 @@ import (
 	"github.com/vst93/roost/internal/core"
 )
 
+// argSummary is the one-line gist of a tool call: the argument that names what
+// the call was pointed at. Without it a bash call reads as raw JSON, which is
+// what every runtime's tool row looked like before this.
+//
+// The key order is deliberate: a file path identifies a call better than the
+// command that touched it, and a command better than a free-form body.
+func argSummary(input string) string {
+	var m map[string]any
+	if json.Unmarshal([]byte(input), &m) != nil {
+		return ""
+	}
+	for _, k := range []string{
+		"path", "file_path", "filePath", "file", "filename",
+		"pattern", "query", "url", "prompt", "description", "task",
+	} {
+		if v, ok := m[k].(string); ok && strings.TrimSpace(v) != "" {
+			return firstLine(v, 90)
+		}
+	}
+	// A shell command is the last resort, and it is summarised rather than
+	// quoted: `cd x && rg ...` says less about a call than `rg ...` does.
+	for _, k := range []string{"command", "cmd", "script"} {
+		if v, ok := m[k].(string); ok && strings.TrimSpace(v) != "" {
+			return firstLine(commandSummary(v), 90)
+		}
+	}
+	return ""
+}
+
+// commandSummary is the one command of a shell line that does the work,
+// without the leading `cd` that every tool session begins with.
+func commandSummary(cmd string) string {
+	// Split on the shell's own separators; the first segment that is not a
+	// directory change is the one worth naming.
+	for _, part := range strings.FieldsFunc(cmd, func(r rune) bool {
+		return r == '\n' || r == ';' || r == '|' || r == '&'
+	}) {
+		part = strings.TrimSpace(part)
+		if part == "" || strings.HasPrefix(part, "cd ") || part == "cd" {
+			continue
+		}
+		part = strings.TrimPrefix(part, "&& ")
+		if part = strings.TrimSpace(part); part != "" {
+			return part
+		}
+	}
+	return cmd
+}
+
 func historyTool(name, input string) core.Event {
-	e := core.Event{Kind: core.EventTool, Role: core.RoleTool, Tool: name, Title: firstLine(input, 90), Text: input}
+	e := core.Event{Kind: core.EventTool, Role: core.RoleTool, Tool: name, Text: input}
+	if summary := argSummary(input); summary != "" {
+		e.Title = summary
+	} else {
+		e.Title = firstLine(input, 90)
+	}
 	switch name {
 	case "AskUserQuestion", "request_user_input", "functions.request_user_input", "functions.request_user_input_async":
 		var args struct {

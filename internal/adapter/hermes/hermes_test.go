@@ -308,6 +308,9 @@ func TestStructuredContentIsFlattened(t *testing.T) {
 		{"parts", `[{"type":"text","text":"first"},{"type":"text","text":"second"}]`, "first\nsecond"},
 		{"image", `[{"type":"text","text":"look"},{"type":"image","source":{}}]`, "look\n[image]"},
 		{"object", `{"answer":42}`, `{"answer":42}`},
+		// A service that stores the body as a JSON string holding JSON must not
+		// render the inner JSON's escaping as the message.
+		{"double encoded parts", `"[{\"type\":\"text\",\"text\":\"first\"},{\"type\":\"text\",\"text\":\"second\"}]"`, "first\nsecond"},
 		{"null", `null`, ""},
 		{"empty list", `[]`, ""},
 	} {

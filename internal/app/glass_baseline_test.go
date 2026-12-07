@@ -27,9 +27,7 @@ func TestGlassBaselineMaterials(t *testing.T) {
 		{material{"chrome", .28, .24, true, true}, func(p Palette) chromeGlass { return p.chrome() }},
 		{material{"composerGlass", .62, .58, true, true}, func(p Palette) chromeGlass { return p.composerGlass() }},
 		{material{"barSurface", .34, .30, false, true}, func(p Palette) chromeGlass { return p.barSurface() }},
-		// The track is the one material whose tint differs by theme: light mode
-		// needs a darker tint than the glass shader will keep visible.
-		{material{"segmentedTrack", .55, .26, false, true}, func(p Palette) chromeGlass { return p.segmentedTrack() }},
+		{material{"segmentedTrack", .30, .26, false, true}, func(p Palette) chromeGlass { return p.segmentedTrack() }},
 		{material{"controlGlass", .25, .21, false, false}, func(p Palette) chromeGlass { return p.controlGlass() }},
 		{material{"popover", .68, .64, true, true}, func(p Palette) chromeGlass { return p.glassSurface(.68, .64) }},
 		{material{"dialog", .78, .74, true, true}, func(p Palette) chromeGlass { return p.glassSurface(.78, .74) }},
@@ -74,11 +72,13 @@ func TestGlassBaselineSidebarLens(t *testing.T) {
 	for _, pal := range []Palette{Dark(), Light()} {
 		top, bottom := pal.lensTint()
 		if pal.isLight() {
-			if top != pal.Bg.Alpha(.72) || bottom != pal.Bg.Alpha(.50) {
-				t.Errorf("light lens = %v → %v, want Bg@.72 → Bg@.50", top, bottom)
+			if top != ui.RGBA(0, 0, 0, .05) || bottom != ui.RGBA(0, 0, 0, .03) {
+				t.Errorf("light lens = %v → %v, want black@.05 → black@.03", top, bottom)
 			}
-			if top.A < 120 || bottom.A < 100 {
-				t.Errorf("light lens fades to the canvas: %d → %d", top.A, bottom.A)
+			// The panel is a step darker than the chat canvas, never lighter:
+			// white glass controls have to sit on something darker than they are.
+			if colorLuma(top) >= colorLuma(pal.conversationCanvas()) {
+				t.Errorf("light lens %v is not darker than the canvas %v", top, pal.conversationCanvas())
 			}
 			continue
 		}
@@ -86,6 +86,11 @@ func TestGlassBaselineSidebarLens(t *testing.T) {
 			t.Errorf("dark lens = %v → %v, want Elevated@.26 → Bg@.10", top, bottom)
 		}
 	}
+}
+
+// colorLuma is the perceived brightness of a palette colour, 0 to 255.
+func colorLuma(c ui.Color) int {
+	return int(c.R)*299/1000 + int(c.G)*587/1000 + int(c.B)*114/1000
 }
 
 // Radii are the documented four, and nothing else.

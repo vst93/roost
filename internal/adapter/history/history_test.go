@@ -293,3 +293,27 @@ func TestAgentSessionPicksTheReaderFromTheSource(t *testing.T) {
 		t.Error("an unknown runtime was read as if it were known")
 	}
 }
+
+// A tool row names what the call was pointed at. Before this, every bash call
+// in a pi, Codex or Claude transcript showed its raw JSON arguments.
+func TestToolRowsNameWhatTheCallTouched(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		tool  string
+		input string
+		want  string
+	}{
+		{"read", "read", `{"path":"internal/app/view.go","limit":40}`, "internal/app/view.go"},
+		{"shell command", "bash", `{"command":"rg -n 'func main' .","timeout":10}`, "rg -n 'func main' ."},
+		{"cd is skipped", "bash", `{"command":"cd /tmp && go test ./..."}`, "go test ./..."},
+		{"search", "grep", `{"pattern":"TODO"}`, "TODO"},
+		{"no arguments", "bash", `{}`, "{}"},
+		{"not json", "bash", `just text`, "just text"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := historyTool(tc.tool, tc.input).Title; got != tc.want {
+				t.Errorf("title = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

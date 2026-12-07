@@ -58,12 +58,6 @@ func (p Palette) barSurface() chromeGlass {
 // segmentedTrack is the capsule a row of segments sits in. It is glass like a
 // bar, a touch lighter, so the segments read as sitting inside something.
 func (p Palette) segmentedTrack() chromeGlass {
-	if p.isLight() {
-		// A light track cannot be told from the lens above it: the glass shader
-		// pushes a pale tint to within a point of the pane behind it. A darker
-		// tint gives the capsule the edge the shader will not.
-		return chromeGlass{tint: p.Hairline.Alpha(.55), refract: true}
-	}
 	surface := p.glassSurface(.30, .26)
 	surface.rim = ui.Transparent
 	return surface
