@@ -70,7 +70,7 @@ type App struct {
 
 	// transcript is only the authoritative history snapshot. Live output is a
 	// separate, temporary excerpt and never changes these events.
-	transcript            []core.Event
+	transcript []core.Event
 	// transcriptCache keeps the last snapshot of sessions read in this window,
 	// so returning to one shows its conversation immediately and the read then
 	// confirms it. Switching back and forth is the common motion, and paying a
