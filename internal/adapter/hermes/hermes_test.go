@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -465,5 +466,54 @@ func TestHiddenAndDisplayRowsFollowTheService(t *testing.T) {
 	evs := eventsOf(steer)
 	if len(evs) != 1 || evs[0].Text != "actually, use the other fixture" {
 		t.Fatalf("the steer showed the model-facing marker: %+v", evs)
+	}
+}
+
+// TestAToolResultFoldsUnderItsCall: a result row is stored apart from the call
+// that asked for it and carries no name of its own. Left alone it drew as a
+// bare JSON body, which read as the conversation running together.
+func TestAToolResultFoldsUnderItsCall(t *testing.T) {
+	call := messageRow{ID: 1, Role: "assistant", ToolCalls: json.RawMessage(
+		`[{"id":"call-1","type":"function","function":{"name":"terminal","arguments":"{\"command\":\"ls\"}"}}]`)}
+	result := messageRow{ID: 2, Role: "tool", ToolCallID: "call-1",
+		Content: json.RawMessage(`{"output":"a.go","exit_code":0}`)}
+	var all []core.Event
+	for _, m := range []messageRow{call, result} {
+		all = append(all, eventsOf(m)...)
+	}
+	got := foldToolResults(all)
+	if len(got) != 1 {
+		t.Fatalf("events = %d, want the result folded into its call: %+v", len(got), got)
+	}
+	if got[0].Tool != "terminal" || got[0].Output == "" {
+		t.Errorf("folded row = tool %q output %q", got[0].Tool, got[0].Output)
+	}
+}
+
+// TestAToolCallIsNamedByWhatItTouched: a service tool whose arguments name
+// nothing a path list covers (cronjob's `action`, execute_code's `code`) still
+// gets a readable title instead of its raw JSON.
+func TestAToolCallIsNamedByWhatItTouched(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args string
+		want string
+	}{
+		{"command", `{"command":"ls -la"}`, "ls -la"},
+		{"action", `{"action":"list"}`, "list"},
+		{"code", `{"code":"print(1)"}`, "print(1)"},
+		{"question", `{"question":"where to?"}`, "where to?"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := messageRow{ID: 1, Role: "assistant", ToolCalls: json.RawMessage(
+				`[{"id":"c1","type":"function","function":{"name":"t","arguments":` + strconv.Quote(tc.args) + `}}]`)}
+			evs := eventsOf(row)
+			if len(evs) == 0 {
+				t.Fatal("no events")
+			}
+			if evs[0].Title != tc.want {
+				t.Errorf("title = %q, want %q", evs[0].Title, tc.want)
+			}
+		})
 	}
 }

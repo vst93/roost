@@ -387,17 +387,23 @@ func unixTime(vals ...any) time.Time {
 }
 
 type messageRow struct {
-	ID         int64           `json:"id"`
-	SessionID  string          `json:"session_id"`
-	Role       string          `json:"role"`
-	Content    json.RawMessage `json:"content"`
-	ToolCalls  json.RawMessage `json:"tool_calls"`
-	ToolName   *string         `json:"tool_name"`
-	Reasoning  *string         `json:"reasoning"`
-	Timestamp  float64         `json:"timestamp"`
-	Active     int             `json:"active"`
-	Compacted  int             `json:"compacted"`
-	FinishReas string          `json:"finish_reason"`
+	ID        int64           `json:"id"`
+	SessionID string          `json:"session_id"`
+	Role      string          `json:"role"`
+	Content   json.RawMessage `json:"content"`
+	ToolCalls json.RawMessage `json:"tool_calls"`
+	ToolName  *string         `json:"tool_name"`
+	// Name is the OpenAI-style field for the tool a result row answers. A
+	// stored row carries one or the other, never reliably both.
+	Name *string `json:"name"`
+	// ToolCallID ties a result row to the call it answers. Without it the
+	// result cannot be folded under its call, and shows as a bare body.
+	ToolCallID string  `json:"tool_call_id"`
+	Reasoning  *string `json:"reasoning"`
+	Timestamp  float64 `json:"timestamp"`
+	Active     int     `json:"active"`
+	Compacted  int     `json:"compacted"`
+	FinishReas string  `json:"finish_reason"`
 	// DisplayKind marks a row the service keeps for presentation only. `hidden`
 	// is its own scaffolding, which it asks readers not to draw.
 	DisplayKind string `json:"display_kind"`
@@ -532,6 +538,10 @@ func (p transcriptPage) page(sessionID, before string) adapter.TranscriptPage {
 	for _, m := range rows {
 		out = append(out, eventsOf(m)...)
 	}
+	// A result row is stored separately from the call that asked for it, and
+	// carries no tool name of its own. Folding it under its call is what keeps
+	// a transcript reading as turns rather than as a run of bare bodies.
+	out = foldToolResults(out)
 	cursor := ""
 	if p.Pagination != nil && p.Pagination.NextCursor != "" {
 		cursor = p.Pagination.NextCursor
@@ -683,14 +693,18 @@ func eventsOf(m messageRow) []core.Event {
 			out = append(out, core.Event{ID: id, Kind: core.EventMessage, Role: core.RoleAssistant, Text: text, At: at})
 		}
 	case "tool":
-		name := ""
-		if m.ToolName != nil {
-			name = *m.ToolName
+		name := derefString(m.ToolName)
+		if name == "" {
+			name = derefString(m.Name)
 		}
 		out = append(out, core.Event{
 			ID: id, Kind: core.EventTool, Role: core.RoleTool,
 			Tool: name, Title: firstLine(text, 100), Text: text, At: at,
-			Truncated: m.Truncated || len(text) > 4000,
+			ToolCallID: m.ToolCallID,
+			// A result row is the answer to a call: marking it is what lets
+			// folding attach it instead of treating it as another call.
+			ToolStatus: "completed",
+			Truncated:  m.Truncated || len(text) > 4000,
 		})
 	case "system":
 		if strings.TrimSpace(text) != "" {
@@ -702,6 +716,8 @@ func eventsOf(m messageRow) []core.Event {
 			ID:   fmt.Sprintf("%s-t%d", id, i),
 			Kind: core.EventTool, Role: core.RoleTool, Tool: call.toolName(),
 			Title: call.Summary(), Text: call.argText(), At: at,
+			// The call's own id is what a later result row answers to.
+			ToolCallID: call.ID,
 		})
 	}
 	if len(out) == 0 && strings.TrimSpace(text) != "" {
@@ -757,10 +773,22 @@ func (t toolCall) Summary() string {
 	}
 	var m map[string]any
 	if json.Unmarshal([]byte(raw), &m) == nil {
-		for _, k := range []string{"path", "file_path", "file", "command", "pattern", "query", "url", "prompt"} {
-			if v, ok := m[k].(string); ok && v != "" {
+		// The keys that name what a call was pointed at, most specific first.
+		// `action` and `name` cover the service's own tool vocabulary
+		// (cronjob, skill_manage), which a path-or-command list misses.
+		for _, k := range []string{
+			"path", "file_path", "file", "command", "cmd", "code",
+			"pattern", "query", "url", "prompt", "description", "task",
+			"question", "name", "action", "category", "id",
+		} {
+			if v, ok := m[k].(string); ok && strings.TrimSpace(v) != "" {
 				return firstLine(v, 90)
 			}
+		}
+		// Nothing names it: show the arguments as a compact object rather than
+		// the raw JSON with its escaping.
+		if compact, err := json.Marshal(m); err == nil {
+			return firstLine(string(compact), 90)
 		}
 	}
 	return firstLine(raw, 90)
@@ -867,3 +895,45 @@ func jsonBody(v any) ([]byte, error) { return json.Marshal(v) }
 func drain(b io.ReadCloser) { _, _ = io.Copy(io.Discard, b); _ = b.Close() }
 
 var _ = bytes.MinRead
+
+// derefString is a stored string field that may be absent, as an empty string.
+func derefString(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+// foldToolResults attaches each tool result to the call it answers.
+//
+// A page can begin in the middle of a turn, so a result whose call is not on
+// this page stays its own row: dropping it would lose output the person can
+// still scroll to.
+func foldToolResults(events []core.Event) []core.Event {
+	calls := map[string]int{}
+	out := events[:0]
+	for _, ev := range events {
+		if ev.Role == core.RoleUser {
+			// A call id is scoped to the assistant turn that made it.
+			clear(calls)
+		}
+		if ev.ToolCallID != "" {
+			if ev.ToolStatus == "" {
+				calls[ev.ToolCallID] = len(out)
+				out = append(out, ev)
+				continue
+			}
+			if i, ok := calls[ev.ToolCallID]; ok {
+				call := &out[i]
+				if call.Output != "" && ev.Text != "" {
+					call.Output += "\n"
+				}
+				call.Output += ev.Text
+				call.ToolStatus = ev.ToolStatus
+				continue
+			}
+		}
+		out = append(out, ev)
+	}
+	return out
+}

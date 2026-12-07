@@ -153,7 +153,10 @@ func Light() Palette {
 		Panel:    ui.Hex("#f5f5f7"),
 		Elevated: ui.Hex("#ebebef"),
 
-		Hover:    ui.Hex("#e6e6e8"), // black 6% over Panel
+		// The sidebar panel sits a step below the window, so a 6% lift over
+		// Panel lands within 1.03 of it and the hover disappears. This is the
+		// same 1.10 step dark mode takes.
+		Hover:    ui.Hex("#d5d9e2"), // black 8% over the sidebar panel
 		Selected: ui.Hex("#c3d8f2"), // system blue 18% over Elevated
 		Hairline: ui.Hex("#d8d8dd"),
 		Stroke:   ui.RGBA(0, 0, 0, 0.08),

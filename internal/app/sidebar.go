@@ -301,12 +301,10 @@ func (a *App) sidebarControls(c *ui.Context) {
 		a.sourceScope(c, conns)
 		trigger := bareIconSquare(c, "filter", S("sidebar.filtersLabel"), a.actionSize()).
 			Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel)
-		active := a.sidebarFiltersActive() || a.sidebarNav.sort != sortDefault || a.sidebarNav.grouping != groupNone
-		if active {
-			trigger.DrawOver(func(p *ui.Painter, r ui.Rect) {
-				p.Fill(ui.Rect{X: r.X + r.W - 8, Y: r.Y + 4, W: 4, H: 4}, a.pal.Accent, 2)
-			})
-		}
+		// No dot on the trigger. Filtering, sorting and grouping are standing
+		// choices, not news: the panel already says what is set, and the list
+		// already shows the result. A permanent badge would be a notification
+		// that never stops.
 		if a.sidebarNav.refocusFilters {
 			trigger.Focus()
 			a.sidebarNav.refocusFilters = false

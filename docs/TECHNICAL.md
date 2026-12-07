@@ -51,7 +51,7 @@ go build -o roost ./cmd/roost
 go test ./...
 ```
 
-`go test ./...` runs 477 tests (612 counting subtests) across 22 packages. The visual test command only writes its 34 pictures when `ROOST_SHOTS` points to an output directory. Tests cover adapters, transcript parsing, pagination, capability-driven UI, local state, keyboard behavior, and native terminal routing.
+`go test ./...` runs 480 tests (621 counting subtests) across 22 packages. The visual test command only writes its 34 pictures when `ROOST_SHOTS` points to an output directory. Tests cover adapters, transcript parsing, pagination, capability-driven UI, local state, keyboard behavior, and native terminal routing.
 
 Additional build, packaging, cross-compilation, and troubleshooting details are in [docs/BUILD.md](BUILD.md).
 
