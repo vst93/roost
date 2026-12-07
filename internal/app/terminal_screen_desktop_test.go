@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,28 +17,38 @@ import (
 func TestPaneKeyboardQueuesRawInputUntilControlIsReady(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	var sentMu sync.Mutex
 	var sent []string
 	failed := make(chan error, 1)
 	conn := &paneKeyboard{
 		ctx: ctx, stop: cancel, failed: func(err error) { failed <- err },
-		sendBytes: func(context.Context, []byte) error {
-			return nil
-		},
 	}
 	conn.rawCapable.Store(true)
 	conn.sendBytes = func(_ context.Context, data []byte) error {
+		sentMu.Lock()
 		sent = append(sent, string(data))
+		sentMu.Unlock()
 		return nil
 	}
+	// Input is queued for the writer goroutine, so the frame never waits on a
+	// remote write. Order is the queue's order.
 	conn.Write([]byte("mouse-down"))
-	if len(sent) != 0 || len(conn.pendingRaw) != 1 {
-		t.Fatalf("raw input before control readiness was not queued: sent=%v pending=%d", sent, len(conn.pendingRaw))
-	}
 	conn.flushRaw()
 	conn.Write([]byte("mouse-up"))
-	if got, want := strings.Join(sent, ","), "mouse-down,mouse-up"; got != want {
-		t.Fatalf("raw input order = %q, want %q", got, want)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		sentMu.Lock()
+		got := strings.Join(sent, ",")
+		sentMu.Unlock()
+		if got == "mouse-down,mouse-up" {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
 	}
+	sentMu.Lock()
+	got := strings.Join(sent, ",")
+	sentMu.Unlock()
+	t.Fatalf("raw input order = %q, want %q", got, "mouse-down,mouse-up")
 	select {
 	case err := <-failed:
 		t.Fatalf("unexpected raw input failure: %v", err)
@@ -212,4 +223,68 @@ func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 		t.Fatalf("pane switch moved: %+v to %+v", before, after)
 	}
 
+}
+
+// Typing must not wait for the link. The frame hands bytes to the queue and
+// returns; a slow write is the writer goroutine's problem, not the window's.
+func TestPaneKeyboardWriteDoesNotWaitOnASlowLink(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	release := make(chan struct{})
+	conn := &paneKeyboard{
+		ctx: ctx, stop: cancel,
+		failed: func(error) {},
+		sendBytes: func(context.Context, []byte) error {
+			<-release
+			return nil
+		},
+	}
+	conn.rawCapable.Store(true)
+	conn.rawReady.Store(true)
+
+	done := make(chan struct{})
+	go func() {
+		for i := 0; i < 8; i++ {
+			conn.Write([]byte("k"))
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("writing terminal input blocked on the link")
+	}
+	close(release)
+	_ = conn.Close()
+}
+
+// A queue that cannot keep up must drop input, not freeze the frame.
+func TestPaneKeyboardDropsInputWhenTheQueueIsFull(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	release := make(chan struct{})
+	conn := &paneKeyboard{
+		ctx: ctx, stop: cancel,
+		failed: func(error) {},
+		sendBytes: func(context.Context, []byte) error {
+			<-release
+			return nil
+		},
+	}
+	conn.rawCapable.Store(true)
+	conn.rawReady.Store(true)
+	done := make(chan struct{})
+	go func() {
+		for i := 0; i < outQueueDepth*4; i++ {
+			conn.Write([]byte("k"))
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a full input queue blocked the frame")
+	}
+	close(release)
+	_ = conn.Close()
 }

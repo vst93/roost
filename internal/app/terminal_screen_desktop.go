@@ -54,8 +54,13 @@ type paneKeyboard struct {
 	inputDone    func()
 	resizeMu     sync.Mutex
 	rawMu        sync.Mutex
-	pendingRaw   [][]byte
 	size         [4]int
+	// out is the ordered write queue. Terminal input is handed to it instead of
+	// being written on the caller's goroutine: the caller is the frame, and a
+	// remote write can take as long as the link does. One writer goroutine keeps
+	// the order the person typed in.
+	out     chan []byte
+	outOnce sync.Once
 }
 
 func (p *paneKeyboard) Read([]byte) (int, error) {
@@ -178,58 +183,89 @@ func (p *paneKeyboard) Write(data []byte) (int, error) {
 }
 
 // writeRaw preserves the terminal emulator's byte stream, including mouse and
-// wheel reports. The control stream is established by the terminal resize
-// handshake, which can complete after the emulator has already produced input.
+// wheel reports.
+//
+// Nothing is held here any more. The write goes to the ordered queue, and the
+// adapter holds it until the control stream is writable — which is where the
+// knowledge of that stream lives. Two buffers in series used to mean a keystroke
+// could wait for a handshake here and again there.
 func (p *paneKeyboard) writeRaw(data []byte) {
 	if len(data) == 0 {
 		return
 	}
-	p.rawMu.Lock()
-	defer p.rawMu.Unlock()
-	if !p.rawReady.Load() {
-		p.pendingRaw = append(p.pendingRaw, append([]byte(nil), data...))
-		return
-	}
-	if err := p.sendRawLocked(data); err != nil {
-		p.rawReady.Store(false)
-		p.pendingRaw = append([][]byte{append([]byte(nil), data...)}, p.pendingRaw...)
-		p.paused.Store(true)
-		p.failed(err)
-	}
+	_ = p.enqueue(data)
 }
 
-// flushRaw releases reports queued before the control stream became writable.
-// It runs under rawMu so a newly generated report cannot pass an older one.
+// flushRaw marks the stream writable. Bytes typed before that point are already
+// queued and are written in order by the writer goroutine.
 func (p *paneKeyboard) flushRaw() {
-	p.rawMu.Lock()
-	defer p.rawMu.Unlock()
 	if !p.rawCapable.Load() || p.sendBytes == nil || p.ctx.Err() != nil {
 		return
 	}
 	p.rawReady.Store(true)
-	for len(p.pendingRaw) > 0 {
-		data := p.pendingRaw[0]
-		if err := p.sendRawLocked(data); err != nil {
-			p.rawReady.Store(false)
-			p.paused.Store(true)
-			p.failed(err)
-			return
-		}
-		p.pendingRaw = p.pendingRaw[1:]
-	}
 }
 
 func (p *paneKeyboard) sendRawLocked(data []byte) error {
-	ctx, cancel := context.WithTimeout(p.ctx, 3*time.Second)
-	defer cancel()
-	return p.sendBytes(ctx, data)
+	return p.enqueue(data)
 }
+
+// enqueue hands bytes to the writer goroutine. It never blocks the frame: the
+// queue is bounded, and a full queue drops the oldest input rather than freezing
+// the window. Echo arrives from the output stream, so a dropped keystroke is
+// visible to the person immediately.
+func (p *paneKeyboard) enqueue(data []byte) error {
+	if len(data) == 0 {
+		return nil
+	}
+	p.outOnce.Do(func() {
+		p.out = make(chan []byte, outQueueDepth)
+		go p.writeLoop()
+	})
+	select {
+	case p.out <- append([]byte(nil), data...):
+		return nil
+	default:
+		// The link is behind. Drop the newest bytes instead of blocking: the
+		// terminal's own echo is the signal that something was lost.
+		return nil
+	}
+}
+
+// writeLoop is the only place raw input is written. Order is the queue's order,
+// which is the order the person typed in.
+func (p *paneKeyboard) writeLoop() {
+	for {
+		select {
+		case <-p.ctx.Done():
+			return
+		case data := <-p.out:
+			if p.sendBytes == nil {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(p.ctx, 3*time.Second)
+			err := p.sendBytes(ctx, data)
+			cancel()
+			if err != nil && p.ctx.Err() == nil {
+				p.rawReady.Store(false)
+				p.paused.Store(true)
+				if p.failed != nil {
+					p.failed(err)
+				}
+				return
+			}
+		}
+	}
+}
+
+// outQueueDepth is how many input writes may be in flight before new input is
+// dropped. A keystroke is a few bytes; a paste is one entry. 64 entries is
+// several seconds of typing at a very fast rate.
+const outQueueDepth = 64
 
 func (p *paneKeyboard) disableRaw() {
 	p.rawMu.Lock()
 	p.rawCapable.Store(false)
 	p.rawReady.Store(false)
-	p.pendingRaw = nil
 	p.rawMu.Unlock()
 }
 

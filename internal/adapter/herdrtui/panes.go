@@ -86,6 +86,13 @@ func (a *Adapter) SendTerminalKeys(ctx context.Context, s core.Session, text str
 // SendTerminalBytes writes the exact byte sequence produced by the native
 // terminal emulator. Herdr's control stream is the only path that preserves
 // application mouse reporting and TUI key protocols.
+//
+// Input that arrives before the stream is writable is held, not refused. The
+// control stream is established by the resize handshake, which runs a round
+// trip behind the keystroke that opened the terminal: a person who starts typing
+// immediately used to lose those bytes to an "unavailable" error they could do
+// nothing about. Held bytes are sent in order as soon as the stream is ready,
+// and dropped if the pane is released or the adapter closes.
 func (a *Adapter) SendTerminalBytes(ctx context.Context, s core.Session, data []byte) error {
 	if len(data) == 0 {
 		return nil
@@ -98,9 +105,59 @@ func (a *Adapter) SendTerminalBytes(ctx context.Context, s core.Session, data []
 	valid := control != nil && a.resizeTarget == s.ID && control.healthy()
 	a.resizeMu.Unlock()
 	if !valid {
-		return &adapter.Unavailable{Addr: "herdr terminal control", Err: errors.New("terminal control stream is not ready")}
+		a.holdTerminalInput(s.ID, data)
+		return nil
 	}
 	return control.input(data)
+}
+
+// heldInputLimit bounds the bytes kept for a pane whose control stream has not
+// opened yet. A keystroke is a few bytes; a paste can be kilobytes. The bound is
+// what stops a broken handshake from growing a queue without one.
+const heldInputLimit = 64 << 10
+
+// holdTerminalInput keeps input for the pane that is about to open, dropping it
+// once the queue reaches its bound rather than holding everything forever.
+func (a *Adapter) holdTerminalInput(pane string, data []byte) {
+	a.resizeMu.Lock()
+	defer a.resizeMu.Unlock()
+	if a.resizeTarget != "" && a.resizeTarget != pane {
+		// A different pane's stream is open: this input is not for it, and
+		// keeping it would type into the wrong terminal later.
+		return
+	}
+	if len(a.heldInput)+len(data) > heldInputLimit {
+		return
+	}
+	a.heldInputPane = pane
+	a.heldInput = append(a.heldInput, append([]byte(nil), data...)...)
+}
+
+// flushHeldInputLocked sends what arrived before the stream opened, in order.
+// It is for a caller that already holds resizeMu, which is the resize path: that
+// is the moment the stream becomes writable.
+func (a *Adapter) flushHeldInputLocked() {
+	held, _, control, valid := a.takeHeldInputLocked()
+	if valid {
+		_ = control.input(held)
+	}
+}
+
+// takeHeldInputLocked drains the queue for the pane whose stream is now open.
+func (a *Adapter) takeHeldInputLocked() ([]byte, string, *terminalControl, bool) {
+	held, pane, control := a.heldInput, a.heldInputPane, a.resizeControl
+	a.heldInput, a.heldInputPane = nil, ""
+	valid := len(held) > 0 && control != nil && pane == a.resizeTarget && control.healthy()
+	return held, pane, control, valid
+}
+
+// dropHeldInput forgets queued input for a pane that is going away.
+func (a *Adapter) dropHeldInput(pane string) {
+	a.resizeMu.Lock()
+	if a.heldInputPane == pane {
+		a.heldInput, a.heldInputPane = nil, ""
+	}
+	a.resizeMu.Unlock()
 }
 
 // SetTerminalOutput attaches the ANSI frame sink for the selected pane. The
@@ -173,6 +230,8 @@ func (a *Adapter) ResizeTerminal(ctx context.Context, s core.Session, cols, rows
 		a.resizeControl, a.resizeTarget = nil, ""
 		return &adapter.Unavailable{Addr: "herdr terminal resize", Err: err}
 	}
+	// The stream is writable now: send what was typed while it was opening.
+	a.flushHeldInputLocked()
 	return nil
 }
 
@@ -181,6 +240,9 @@ func (a *Adapter) ReleaseTerminal(s core.Session) {
 	a.frameMu.Lock()
 	a.terminalFrame, a.terminalClosed = nil, nil
 	a.frameMu.Unlock()
+	// Anything queued for this pane is dropped whether or not it currently owns
+	// the control stream: after release, nothing should arrive in it.
+	a.dropHeldInput(s.ID)
 	a.resizeMu.Lock()
 	if a.resizeTarget != s.ID {
 		a.resizeMu.Unlock()
