@@ -24,6 +24,15 @@ const (
 	terminalHandshakeTimeout = 5 * time.Second
 )
 
+// terminalIdleTimeout bounds the wait for the next frame on the control stream.
+// Herdr sends a frame for every screen change, and a pane that is quiet sends
+// heartbeats; silence this long means the stream is dead even though the socket
+// is still open. Without this, the drain loop never returns and close() — which
+// waits on done — hangs with it.
+//
+// It is a variable so a test can shorten it.
+var terminalIdleTimeout = 30 * time.Second
+
 // ClientSocketPath follows Herdr's derive_client_socket_from_api_socket rule.
 func ClientSocketPath(apiSocket string) (string, bool) {
 	if apiSocket == "" || strings.Contains(apiSocket, "://") || !filepath.IsAbs(apiSocket) {
@@ -114,6 +123,10 @@ func (c *terminalControl) drain() {
 		}
 	}()
 	for {
+		// A control stream that stops sending is indistinguishable from one
+		// that has nothing to say, unless it is asked to answer. The deadline
+		// is what makes a half-open tunnel visible here.
+		_ = c.conn.SetReadDeadline(time.Now().Add(terminalIdleTimeout))
 		payload, err := readTerminalFrame(c.conn)
 		if err != nil {
 			if !errors.Is(err, net.ErrClosed) && !errors.Is(err, io.EOF) {

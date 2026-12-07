@@ -276,6 +276,10 @@ func (s *Server) handleBinaryStream(w http.ResponseWriter, r *http.Request) {
 	}
 	defer ws.Close(websocket.StatusNormalClosure, "")
 	stream := websocket.NetConn(r.Context(), ws, websocket.MessageBinary)
+	// A tunnel with no traffic must still prove it is alive. A half-open
+	// connection — the usual outcome of a suspended laptop or a dropped NAT
+	// entry — otherwise sits here forever while both ends believe it works.
+	pingStream(r.Context(), ws, streamPingInterval, streamPingTimeout, func() { _ = stream.Close() })
 	finished := make(chan error, 2)
 	go func() {
 		_, err := io.Copy(backend, stream)
@@ -290,6 +294,42 @@ func (s *Server) handleBinaryStream(w http.ResponseWriter, r *http.Request) {
 	case <-finished:
 	}
 	_ = stream.Close()
+}
+
+// Stream liveness. A tunnel is only useful while both ends answer, and neither
+// io.Copy below can tell a quiet tunnel from a dead one, so the WebSocket's own
+// ping carries that judgement: a pong that does not arrive closes the stream and
+// lets the two copies finish.
+// They are variables so a test can shorten them; nothing in production writes
+// to them.
+var (
+	streamPingInterval = 15 * time.Second
+	streamPingTimeout  = 5 * time.Second
+)
+
+// pingStream pings ws every interval until ctx ends or the peer stops answering
+// within timeout, then calls onDead once. It returns immediately; the pings run
+// in the background. The durations are passed in rather than read from the
+// package variables, so the goroutine owns everything it touches.
+func pingStream(ctx context.Context, ws *websocket.Conn, interval, timeout time.Duration, onDead func()) {
+	go func() {
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				pctx, cancel := context.WithTimeout(ctx, timeout)
+				err := ws.Ping(pctx)
+				cancel()
+				if err != nil {
+					onDead()
+					return
+				}
+			}
+		}
+	}()
 }
 
 func herdrClientSocketPath(apiSocket string) string {
@@ -451,7 +491,31 @@ func DialBinaryStream(ctx context.Context, endpoint, token, targetID, socket str
 		tr.CloseIdleConnections()
 		return nil, err
 	}
-	return websocket.NetConn(ctx, ws, websocket.MessageBinary), nil
+	streamCtx, cancel := context.WithCancel(ctx)
+	stream := websocket.NetConn(streamCtx, ws, websocket.MessageBinary)
+	c := &streamConn{Conn: stream, ws: ws, cancel: cancel}
+	// The relay's tunnel is judged by the same rule as the server's: a peer that
+	// stops answering pings closes the stream instead of blocking the caller.
+	pingStream(streamCtx, ws, streamPingInterval, streamPingTimeout, func() { _ = c.Close() })
+	return c, nil
+}
+
+// streamConn owns the WebSocket behind a NetConn so closing the stream also
+// stops the pings and releases the HTTP transport.
+type streamConn struct {
+	net.Conn
+	ws     *websocket.Conn
+	cancel context.CancelFunc
+	once   sync.Once
+}
+
+func (c *streamConn) Close() error {
+	c.once.Do(func() {
+		c.cancel()
+		_ = c.Conn.Close()
+		_ = c.ws.CloseNow()
+	})
+	return nil
 }
 
 type rpcStreamConn struct {
@@ -465,9 +529,20 @@ type rpcStreamConn struct {
 	buf      bytes.Buffer
 	once     sync.Mutex
 	closed   bool
+	dl       deadlineSet
 }
 
-func (c *rpcStreamConn) Read(p []byte) (int, error) { return c.pr.Read(p) }
+// A pipe cannot interrupt a blocked read, so a deadline is enforced by closing
+// it: the reader unblocks and reports the timeout the caller set.
+func (c *rpcStreamConn) Read(p []byte) (int, error) {
+	var n int
+	err := runWithDeadline(c.dl.readAt(), c.interrupt, func() error {
+		var readErr error
+		n, readErr = c.pr.Read(p)
+		return readErr
+	})
+	return n, err
+}
 
 func (c *rpcStreamConn) Write(p []byte) (int, error) {
 	c.buf.Write(p)
@@ -480,7 +555,16 @@ func (c *rpcStreamConn) Write(p []byte) (int, error) {
 		line := append([]byte(nil), b[:idx]...)
 		c.buf.Next(idx + 1)
 		go func(payload []byte) {
-			resp, err := CallRPC(c.ctx, c.endpoint, c.token, c.targetID, c.socket, payload)
+			ctx := c.ctx
+			if dl := c.dl.writeAt(); !dl.IsZero() {
+				// The request inherits the connection's write deadline, so a
+				// relay that stops answering fails the call instead of parking
+				// the pooled connection forever.
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithDeadline(ctx, dl)
+				defer cancel()
+			}
+			resp, err := CallRPC(ctx, c.endpoint, c.token, c.targetID, c.socket, payload)
 			if err != nil {
 				_ = c.pw.CloseWithError(err)
 				return
@@ -490,6 +574,8 @@ func (c *rpcStreamConn) Write(p []byte) (int, error) {
 	}
 	return len(p), nil
 }
+
+func (c *rpcStreamConn) interrupt() { _ = c.Close() }
 
 func (c *rpcStreamConn) Close() error {
 	c.once.Lock()
@@ -506,6 +592,17 @@ func (c *rpcStreamConn) LocalAddr() net.Addr { return &net.UnixAddr{Name: "relay
 func (c *rpcStreamConn) RemoteAddr() net.Addr {
 	return &net.UnixAddr{Name: "relay-remote", Net: "unix"}
 }
-func (c *rpcStreamConn) SetDeadline(time.Time) error      { return nil }
-func (c *rpcStreamConn) SetReadDeadline(time.Time) error  { return nil }
-func (c *rpcStreamConn) SetWriteDeadline(time.Time) error { return nil }
+func (c *rpcStreamConn) SetDeadline(t time.Time) error {
+	c.dl.setDeadline(t)
+	return nil
+}
+
+func (c *rpcStreamConn) SetReadDeadline(t time.Time) error {
+	c.dl.setReadDeadline(t)
+	return nil
+}
+
+func (c *rpcStreamConn) SetWriteDeadline(t time.Time) error {
+	c.dl.setWriteDeadline(t)
+	return nil
+}

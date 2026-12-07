@@ -28,6 +28,11 @@ import (
 // agent silently loses the ability to ask a person anything, which is exactly
 // the failure this client exists to fix.
 
+// wsReadTimeout is how long the read loop waits for any frame before deciding
+// the runtime has stopped answering. The gateway sends heartbeats and a working
+// session streams tokens, so silence this long is a dead link, not a quiet one.
+var wsReadTimeout = 90 * time.Second
+
 // wsConn is one JSON-RPC WebSocket connection.
 type wsConn struct {
 	c    *websocket.Conn
@@ -54,7 +59,22 @@ type wsConn struct {
 	seqMu   sync.Mutex
 	// closed is closed when the read loop ends.
 	closed chan struct{}
+	errMu  sync.Mutex
 	err    error
+}
+
+// fail records why the read loop ended. The loop writes it and every waiting
+// caller reads it, so it is guarded rather than shared as a bare field.
+func (w *wsConn) fail(err error) {
+	w.errMu.Lock()
+	w.err = err
+	w.errMu.Unlock()
+}
+
+func (w *wsConn) cause() error {
+	w.errMu.Lock()
+	defer w.errMu.Unlock()
+	return w.err
 }
 
 type frame struct {
@@ -218,8 +238,8 @@ func (w *wsConn) call(ctx context.Context, method string, params any) (json.RawM
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-w.closed:
-		if w.err != nil {
-			return nil, w.err
+		if cause := w.cause(); cause != nil {
+			return nil, cause
 		}
 		return nil, &adapter.Unavailable{Err: fmt.Errorf("the runtime connection closed")}
 	case f := <-ch:
@@ -281,9 +301,22 @@ func (w *wsConn) reply(ctx context.Context, id string, result any) error {
 func (w *wsConn) readLoop() {
 	defer close(w.closed)
 	for {
-		_, data, err := w.c.Read(context.Background())
+		// A WebSocket that stops answering — a suspended laptop, a NAT entry
+		// that timed out, a runtime restarted behind the same address — never
+		// reports an error of its own. The read would then block forever, and
+		// every request would sit on its own timeout instead of the connection
+		// being replaced. A read deadline turns that silence into an error the
+		// caller can act on; the runtime answers the ping it is given, and a
+		// busy session still sends frames.
+		rctx, cancel := context.WithTimeout(context.Background(), wsReadTimeout)
+		_, data, err := w.c.Read(rctx)
+		cancel()
 		if err != nil {
-			w.err = &adapter.Unavailable{Err: err}
+			if rctx.Err() != nil {
+				err = fmt.Errorf("hermes: the runtime stopped answering for %s", wsReadTimeout)
+			}
+			w.fail(&adapter.Unavailable{Err: err})
+			w.c.CloseNow()
 			return
 		}
 		var f frame
@@ -644,8 +677,8 @@ func (a *Adapter) Watch(ctx context.Context, emit func(core.Notice)) error {
 	case <-ctx.Done():
 		return nil
 	case <-w.closed:
-		if w.err != nil {
-			return w.err
+		if cause := w.cause(); cause != nil {
+			return cause
 		}
 		return nil
 	}

@@ -135,22 +135,62 @@ type sshChannelConn struct {
 	ssh.Channel
 	client *ssh.Client
 	once   sync.Once
+	dl     deadlineSet
 }
 
 func (c *sshChannelConn) Close() error {
 	var err error
 	c.once.Do(func() {
 		err = c.Channel.Close()
-		_ = c.client.Close()
+		if c.client != nil {
+			_ = c.client.Close()
+		}
 	})
 	return err
 }
 
-func (c *sshChannelConn) LocalAddr() net.Addr              { return &net.UnixAddr{Name: "ssh-local", Net: "unix"} }
-func (c *sshChannelConn) RemoteAddr() net.Addr             { return &net.UnixAddr{Name: "ssh-remote", Net: "unix"} }
-func (c *sshChannelConn) SetDeadline(time.Time) error      { return nil }
-func (c *sshChannelConn) SetReadDeadline(time.Time) error  { return nil }
-func (c *sshChannelConn) SetWriteDeadline(time.Time) error { return nil }
+func (c *sshChannelConn) LocalAddr() net.Addr  { return &net.UnixAddr{Name: "ssh-local", Net: "unix"} }
+func (c *sshChannelConn) RemoteAddr() net.Addr { return &net.UnixAddr{Name: "ssh-remote", Net: "unix"} }
+
+// An SSH channel cannot interrupt a read, so a deadline is enforced by closing
+// the channel: that unblocks the reader, and the error it reports is the
+// timeout the caller set rather than an unexplained close.
+func (c *sshChannelConn) Read(p []byte) (int, error) {
+	var n int
+	err := runWithDeadline(c.dl.readAt(), c.interrupt, func() error {
+		var readErr error
+		n, readErr = c.Channel.Read(p)
+		return readErr
+	})
+	return n, err
+}
+
+func (c *sshChannelConn) Write(p []byte) (int, error) {
+	var n int
+	err := runWithDeadline(c.dl.writeAt(), c.interrupt, func() error {
+		var writeErr error
+		n, writeErr = c.Channel.Write(p)
+		return writeErr
+	})
+	return n, err
+}
+
+func (c *sshChannelConn) interrupt() { _ = c.Close() }
+
+func (c *sshChannelConn) SetDeadline(t time.Time) error {
+	c.dl.setDeadline(t)
+	return nil
+}
+
+func (c *sshChannelConn) SetReadDeadline(t time.Time) error {
+	c.dl.setReadDeadline(t)
+	return nil
+}
+
+func (c *sshChannelConn) SetWriteDeadline(t time.Time) error {
+	c.dl.setWriteDeadline(t)
+	return nil
+}
 
 type sshNetConn struct {
 	net.Conn

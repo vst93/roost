@@ -202,13 +202,31 @@ type conn struct {
 	id  int64
 	mu  sync.Mutex
 	bad bool
+	// idleSince is when this connection went back into the pool. A connection
+	// that has been sitting there longer than poolIdleTTL is closed instead of
+	// handed out: over SSH or a relay the far end may have dropped it long ago,
+	// and a write to it fails only after the caller has already waited.
+	idleSince time.Time
 }
+
+// poolIdleTTL bounds how long a pooled connection may sit unused. Herdr closes
+// a connection after answering, so a connection idle this long is more likely
+// dead than not, and dialing is cheaper than discovering that mid-request.
+//
+// It is a variable so a test can shorten it.
+var poolIdleTTL = 30 * time.Second
 
 func (p *pool) get(ctx context.Context) (*conn, bool, error) {
 	p.mu.Lock()
 	for len(p.idle) > 0 {
 		c := p.idle[len(p.idle)-1]
 		p.idle = p.idle[:len(p.idle)-1]
+		if !c.idleSince.IsZero() && time.Since(c.idleSince) > poolIdleTTL {
+			p.mu.Unlock()
+			c.close()
+			p.mu.Lock()
+			continue
+		}
 		p.mu.Unlock()
 		return c, true, nil
 	}
@@ -238,6 +256,7 @@ func (p *pool) put(c *conn) {
 		c.close()
 		return
 	}
+	c.idleSince = time.Now()
 	p.mu.Lock()
 	if len(p.idle) < 4 {
 		p.idle = append(p.idle, c)

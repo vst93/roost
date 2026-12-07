@@ -189,3 +189,106 @@ func TestTerminalControlCloseUnblocksReader(t *testing.T) {
 		t.Fatal("reader did not stop after close")
 	}
 }
+
+// A control stream that goes quiet without closing is the half-open case: the
+// socket is still there, no frame ever arrives, and close() waits on the drain
+// loop. The idle deadline is what ends it.
+func TestTerminalControlEndsWhenTheStreamGoesSilent(t *testing.T) {
+	prev := terminalIdleTimeout
+	terminalIdleTimeout = 60 * time.Millisecond
+	defer func() { terminalIdleTimeout = prev }()
+
+	client, server := net.Pipe()
+	defer server.Close()
+	c := &terminalControl{conn: client, done: make(chan struct{})}
+	go c.drain()
+	select {
+	case <-c.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("a silent control stream never ended: the drain loop had no read deadline")
+	}
+	if c.healthy() {
+		t.Fatal("a stream that timed out still reports itself healthy")
+	}
+}
+
+// close() must not hang behind that same silence.
+func TestTerminalControlCloseReturnsOnASilentStream(t *testing.T) {
+	prev := terminalIdleTimeout
+	terminalIdleTimeout = 60 * time.Millisecond
+	defer func() { terminalIdleTimeout = prev }()
+
+	client, server := net.Pipe()
+	defer server.Close()
+	c := &terminalControl{conn: client, done: make(chan struct{})}
+	go c.drain()
+	done := make(chan struct{})
+	go func() {
+		c.close()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("close() hung on a silent control stream")
+	}
+}
+
+// A pooled connection that has been idle past its TTL is closed instead of
+// handed out, so a caller never writes into a connection the far end dropped.
+func TestPoolDiscardsStaleIdleConnections(t *testing.T) {
+	prev := poolIdleTTL
+	poolIdleTTL = 20 * time.Millisecond
+	defer func() { poolIdleTTL = prev }()
+
+	dials := 0
+	p := newPool("test", func(context.Context) (net.Conn, error) {
+		dials++
+		client, server := net.Pipe()
+		_ = server.Close()
+		return client, nil
+	})
+	c, reused, err := p.get(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reused {
+		t.Fatal("the first get reused a connection")
+	}
+	p.put(c)
+	time.Sleep(60 * time.Millisecond)
+	if _, reused, err = p.get(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if reused {
+		t.Fatal("a stale idle connection was handed out instead of being replaced")
+	}
+	if dials != 2 {
+		t.Fatalf("dials = %d, want 2 (the stale connection replaced by a fresh dial)", dials)
+	}
+}
+
+// A connection returned moments ago is still reused: the TTL must not defeat
+// pooling for the normal case.
+func TestPoolReusesAFreshConnection(t *testing.T) {
+	dials := 0
+	p := newPool("test", func(context.Context) (net.Conn, error) {
+		dials++
+		client, server := net.Pipe()
+		_ = server.Close()
+		return client, nil
+	})
+	c, _, err := p.get(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.put(c)
+	if _, reused, err := p.get(context.Background()); err != nil {
+		t.Fatal(err)
+	} else if !reused {
+		t.Fatal("a fresh idle connection was not reused")
+	}
+	if dials != 1 {
+		t.Fatalf("dials = %d, want 1", dials)
+	}
+}

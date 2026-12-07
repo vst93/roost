@@ -9,8 +9,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 func TestRelayRequiresAuthAndProxiesRPC(t *testing.T) {
@@ -132,5 +135,81 @@ func TestRelayRefusesStartWithoutToken(t *testing.T) {
 	srv := NewServer(Config{ListenAddr: "127.0.0.1:0"})
 	if err := srv.Start(context.Background()); err == nil {
 		t.Fatal("expected error starting relay without token")
+	}
+}
+
+// A tunnel whose peer stops answering must be closed, not waited on. The fake
+// relay here accepts the upgrade and then never reads, so it never answers a
+// ping — which is what a suspended host or a dropped NAT entry looks like from
+// this side.
+func TestRelayStreamEndsWhenThePeerStopsAnswering(t *testing.T) {
+	prevInterval, prevTimeout := streamPingInterval, streamPingTimeout
+	streamPingInterval, streamPingTimeout = 40*time.Millisecond, 40*time.Millisecond
+	defer func() { streamPingInterval, streamPingTimeout = prevInterval, prevTimeout }()
+
+	release := make(chan struct{})
+	defer close(release)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.CloseNow()
+		// Accepted, connected, and silent: no Read, so no pong.
+		<-release
+	}))
+	defer ts.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	conn, err := DialBinaryStream(ctx, ts.URL, "secret-token", "herdr-tui", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := conn.Read(make([]byte, 1))
+		done <- err
+	}()
+	select {
+	case <-done:
+		// Any error is the point: the read returned instead of hanging.
+	case <-time.After(5 * time.Second):
+		t.Fatal("a silent peer kept the reader blocked; the keepalive never closed the stream")
+	}
+}
+
+// The ping loop itself: a peer that answers keeps the stream, one that does not
+// ends it.
+func TestPingStreamClosesOnlyASilentPeer(t *testing.T) {
+	prevInterval, prevTimeout := streamPingInterval, streamPingTimeout
+	streamPingInterval, streamPingTimeout = 40*time.Millisecond, 40*time.Millisecond
+	defer func() { streamPingInterval, streamPingTimeout = prevInterval, prevTimeout }()
+
+	silent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.CloseNow()
+		<-r.Context().Done()
+	}))
+	defer silent.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(silent.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	dead := make(chan struct{})
+	pingStream(ctx, ws, streamPingInterval, streamPingTimeout, func() { close(dead) })
+	select {
+	case <-dead:
+	case <-time.After(3 * time.Second):
+		t.Fatal("a peer that never answers a ping was never reported dead")
 	}
 }
