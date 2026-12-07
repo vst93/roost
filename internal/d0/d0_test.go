@@ -78,6 +78,7 @@ var wantWriters = []string{
 	"internal/store/platform_native.go",
 	"scripts/local-observe/main.go",
 	"scripts/local-observe/search-fixture/main.go",
+	"scripts/sshverify.go",
 	"tools/icongen/main.go",
 }
 

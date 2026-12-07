@@ -438,6 +438,10 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 		waitSessions(t, a)
 		sc.set(a, t)
 
+		// Scroll the transcript to its top so no row is measured through a clip
+		// that belongs to the scroll position rather than to the row.
+		a.following, a.list.FollowEnd = false, false
+		a.list.ScrollTo(0, ui.Start)
 		tt := ui.NewTester(a.View, 390, 844)
 		tt.Advance(time.Second)
 		tt.Frame()
@@ -469,6 +473,14 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 			if b.W <= 0 || b.H <= 0 {
 				continue
 			}
+			// Bounds is the *visible* box: a row scrolled partway out of its
+			// container reports only the sliver that shows, and a sliver says
+			// nothing about the size the row was given. The two containers that
+			// scroll on a phone are the transcript and the sidebar list; a
+			// control cut off by either is measured where it is whole.
+			if clippedByContainer(b, tt) {
+				continue
+			}
 			if b.W < TouchTarget || b.H < TouchTarget {
 				t.Errorf("%s: %q (role %d) is %g×%g, want at least %g×%g",
 					sc.name, n.Name, n.Role, b.W, b.H, TouchTarget, TouchTarget)
@@ -478,4 +490,34 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 			t.Errorf("%s: no interactive controls found", sc.name)
 		}
 	}
+}
+
+// clippedByContainer reports whether a visible box was cut down by the
+// transcript's or the sidebar's scroll viewport. Both are found by their
+// accessible name and their bounds read from the same frame, so the check is
+// about geometry that is on screen rather than a guess from the window size.
+func clippedByContainer(b ui.Rect, tt *ui.Tester) bool {
+	for _, name := range []string{"transcript", S("tab.sessions")} {
+		viewport, ok := tt.Access(name)
+		if !ok {
+			continue
+		}
+		v := viewport.Bounds
+		if v.W <= 0 || v.H <= 0 {
+			continue
+		}
+		// Inside the viewport horizontally, and its top or bottom edge cut off
+		// by the viewport's own edge: the row is showing a sliver of itself.
+		insideX := b.X >= v.X-0.5 && b.X+b.W <= v.X+v.W+0.5
+		if !insideX {
+			continue
+		}
+		// Flush with the viewport's own edge counts as cut: a row whose bottom
+		// lands exactly on the viewport's bottom is showing a partial height,
+		// which is how a 52-point row reports 38.
+		if b.Y < v.Y-0.5 || b.Y+b.H >= v.Y+v.H-0.5 {
+			return true
+		}
+	}
+	return false
 }

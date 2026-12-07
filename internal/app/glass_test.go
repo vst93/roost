@@ -102,7 +102,13 @@ func TestSelectedRowPaintsOverTheMaterial(t *testing.T) {
 	}
 	// The accessible label carries the session's identity precisely so the row
 	// can be located without guessing at coordinates.
-	label := a.sessionTitle(s) + " · " + a.sourceName(s.Source) + " · " + string(s.Source) + " / " + s.ID
+	// The accessible label is the production one, so a change to it cannot make
+	// this gate silently look for a row that no longer exists.
+	sidebarRow, ok := a.rowFor(s.Key())
+	if !ok {
+		t.Fatalf("the open session %q is not in the sidebar", s.ID)
+	}
+	label := sidebarRowLabel(sidebarRow, a.sourceName(s.Source))
 	row, found := tt.AccessByRole(ui.RoleButton, label)
 	if !found {
 		t.Fatalf("selected row %q not found", label)

@@ -1,6 +1,7 @@
 package herdrtui
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -191,5 +192,39 @@ func TestReleasingTheTerminalDropsItsHeldInput(t *testing.T) {
 	a.resizeMu.Unlock()
 	if held != 0 {
 		t.Fatalf("%d byte(s) are still queued after release", held)
+	}
+}
+
+// A runtime that accepts the connection and then says nothing must be reported
+// at the first-byte bound, not at the whole request budget: the two exist for
+// different reasons, and using the larger one for both made a dead peer look
+// like a slow answer.
+func TestSilentRuntimeIsReportedAtTheFirstByteBound(t *testing.T) {
+	prev := firstByteTimeout
+	firstByteTimeout = 80 * time.Millisecond
+	defer func() { firstByteTimeout = prev }()
+
+	client, server := net.Pipe()
+	defer server.Close()
+	// The server reads the request and then never answers: the channel is open,
+	// the peer is not there.
+	go func() {
+		rd := bufio.NewReader(server)
+		_, _ = rd.ReadBytes('\n')
+		<-make(chan struct{})
+	}()
+	p := newPool("test", func(context.Context) (net.Conn, error) { return client, nil })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	start := time.Now()
+	var out map[string]any
+	err := p.call(ctx, "pane.list", struct{}{}, &out)
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("a silent runtime answered a request")
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("the silent runtime was reported after %v, want about %v", elapsed.Round(time.Millisecond), firstByteTimeout)
 	}
 }

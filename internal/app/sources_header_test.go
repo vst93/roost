@@ -438,7 +438,9 @@ func TestSessionRowIdentityIsNotRepeated(t *testing.T) {
 		if it.header || it.next {
 			continue
 		}
-		label := it.row.Title + " · " + single.sourceName(it.row.Session.Source) + " · " + string(it.row.Session.Source) + " / " + it.row.Session.ID
+		// The row's accessible label is the production one: building it by hand
+		// here let the label gain a status suffix without this gate noticing.
+		label := sidebarRowLabel(it.row, single.sourceName(it.row.Session.Source))
 		node, ok := tt.Access(label)
 		if !ok {
 			t.Fatalf("G4 row %q missing from the tree", it.row.Title)

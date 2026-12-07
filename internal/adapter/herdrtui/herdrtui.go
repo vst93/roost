@@ -36,8 +36,14 @@ import (
 // server closes the socket after answering a request/response method, so the
 // client keeps a small pool and replaces what the server closed.
 
-// DefaultTimeout bounds one request.
+// DefaultTimeout bounds one request end to end, including reading a large answer.
 const DefaultTimeout = 30 * time.Second
+
+// firstByteTimeout bounds the wait for the start of an answer. A runtime that is
+// there answers promptly even when the answer itself is long, so silence this
+// long means the peer is gone — and reporting that at 30s, the size of the
+// request budget, made a dead link look like a slow one.
+var firstByteTimeout = 10 * time.Second
 
 // maxFrame bounds one response line: an `agent.read` of 200 lines is tens of
 // KB, so 16 MB is "never, unless something is wrong".
@@ -344,15 +350,25 @@ func (p *pool) callOn(ctx context.Context, c *conn, method string, params any, o
 	if err != nil {
 		return err
 	}
-	if dl, ok := ctx.Deadline(); ok {
-		_ = c.SetDeadline(dl)
-	} else {
-		_ = c.SetDeadline(time.Now().Add(DefaultTimeout))
+	dl, ok := ctx.Deadline()
+	if !ok {
+		dl = time.Now().Add(DefaultTimeout)
 	}
+	_ = c.SetDeadline(dl)
 	if _, err := c.Write(append(body, '\n')); err != nil {
 		c.bad = true
 		return &adapter.Unavailable{Addr: p.path, Err: err}
 	}
+	// The answer must at least start within firstByteTimeout; the rest of it may
+	// take as long as the request budget allows. Without this split, a runtime
+	// that accepted the connection and then went quiet was only reported when
+	// the whole 30s request budget ran out.
+	if first := time.Now().Add(firstByteTimeout); first.Before(dl) {
+		_ = c.SetReadDeadline(first)
+	}
+	// readLine reads one line, so the read deadline it runs under is the whole
+	// read. A line longer than firstByteTimeout is rare and the deadline is
+	// restored on the next call, which is why the split is safe here.
 	line, err := readLine(c.rd)
 	if err != nil {
 		c.bad = true

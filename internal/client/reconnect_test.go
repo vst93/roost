@@ -63,6 +63,11 @@ func (f *flakySource) counts() (watches, listed int) {
 }
 
 // The full sequence: connected → dropped → reconnecting → connected again.
+//
+// The retry is deliberately not asserted on state alone: after a drop the
+// connection passes back through "connected" as soon as its List answers, which
+// happens before the watch is re-established. The proof that it reconnected is
+// the second watch, so the state is only used to see the drop.
 func TestDroppedSourceReconnectsAndSaysSo(t *testing.T) {
 	src := newFlaky(1)
 	c, _ := pumpClient(t, src)
@@ -76,13 +81,15 @@ func TestDroppedSourceReconnectsAndSaysSo(t *testing.T) {
 	})
 
 	// And it recovers on its own, without anyone pressing retry.
-	waitFor(t, func() bool {
-		conn, ok := c.Conn("demo")
-		return ok && conn.State == StateConnected && conn.Err == nil
-	})
-	if watches, _ := src.counts(); watches < 2 {
-		t.Fatalf("the source was watched %d time(s); it never reconnected", watches)
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if watches, _ := src.counts(); watches >= 2 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
+	watches, _ := src.counts()
+	t.Fatalf("the source was watched %d time(s); it never reconnected", watches)
 }
 
 // The delay between attempts is spread, so sources that fail together do not

@@ -84,9 +84,13 @@ func TestFindIsRightAlignedAndFitsNarrowWindows(t *testing.T) {
 		if width >= narrowWidth {
 			available -= a.sidebarWidth
 		}
+		// The module is right-aligned inside the chat pane, and its query row is
+		// inset by the row's own padding. Both are part of the module's box, so
+		// the inner controls sit Space8 inside the panel's content edge.
 		wantWidth := min(float32(460), available-2*Space16)
-		wantLeft := float32(width) - Space16 - wantWidth + Space12
-		wantRight := float32(width) - Space16 - Space12
+		contentRight := float32(width) - Space16 - Space12
+		wantRight := contentRight - Space8
+		wantLeft := float32(width) - Space16 - wantWidth + Space12 + Space8
 		if abs32(query.Bounds.X-wantLeft) > 1 || abs32(dismiss.Bounds.X+dismiss.Bounds.W-wantRight) > 1 {
 			t.Fatalf("%d: find bounds %+v..%+v do not fit right-aligned module x=%g..%g", width, query.Bounds, dismiss.Bounds, wantLeft, wantRight)
 		}

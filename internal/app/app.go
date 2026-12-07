@@ -1442,3 +1442,18 @@ func (a *App) rememberTranscript(k core.SessionKey) {
 		cursor: a.historyCursor,
 	}
 }
+
+// rowFor is the sidebar row for one session, using the same grouping and
+// labelling the sidebar itself draws. Tests locate a row by its accessible
+// label, so they ask for the row rather than rebuilding the label by hand —
+// which is how the label gained a status suffix without a gate noticing.
+func (a *App) rowFor(k core.SessionKey) (view.Row, bool) {
+	for _, g := range a.groups() {
+		for _, r := range g.Rows {
+			if r.Session.Key() == k {
+				return r, true
+			}
+		}
+	}
+	return view.Row{}, false
+}

@@ -130,7 +130,14 @@ func TestErrorStateKeepsARecoveryAction(t *testing.T) {
 	waitSessions(t, a)
 	a.open(a.groups()[0].Rows[0].Session.Key())
 	waitLoad(t, a)
+	// An empty transcript alone is not an error state: the app re-reads it and
+	// the error pane only shows when there is nothing to fall back to. So the
+	// read is held open first, then the failure is recorded — which is exactly
+	// the order a dropped connection produces them in.
+	a.loadCancel = func() {}
+	a.loadSeq++
 	a.transcript = nil
+	a.loading = false
 	a.loadErr = &adapter.Unavailable{
 		Addr: "http://127.0.0.1:9119",
 		Err:  errors.New("dial tcp 127.0.0.1:9119: connect: connection refused"),
