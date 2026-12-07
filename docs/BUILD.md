@@ -67,6 +67,32 @@ go build -o /tmp/mygo-automation github.com/egoist/mygo/plugins/automation/cmd/m
 xvfb-run -a -s "-screen 0 1440x900x24" ./roost-e2e
 ```
 
+## Web 端
+
+同一份界面也能编译成浏览器里跑的 WebAssembly，不需要改代码：
+
+```sh
+go tool mygo build -platform web -o dist/web
+# 产物：dist/web/{index.html, wasm_exec.js, roost.<hash>.wasm}
+```
+
+`dist/web` 是纯静态站点，丢到任何静态托管即可。开发时用 `go tool mygo dev -web`，
+改代码会自动重编译并刷新页面。
+
+Web 端与桌面端的差别，来自浏览器本身，不是 roost 的取舍：
+
+| 能力 | 桌面端 | Web 端 |
+|---|---|---|
+| 界面渲染 | 原生窗口 | 页面里的 WebGL 画布，同一套渲染器 |
+| 设置、草稿、队列 | 应用数据目录里的 JSON 文件 | 页面的 `localStorage`（键前缀 `roost/`） |
+| Hermes / relay 连接 | 任意地址，可带自定义请求头与隧道 | 浏览器 WebSocket，只能连允许该页面来源的服务 |
+| herdr 本地 socket、本地历史、原生终端 | 有 | 无：浏览器没有文件系统和本地进程 |
+
+因为 Hermes 的 CORS 只信任与自身同端口的来源，Web 端最省事的部署是把
+`dist/web` 挂到 Hermes 自己的端口下（例如 `StaticFiles` 挂 `/`，API 仍在
+`/api`），这样页面和 API 同源，不需要额外放行。跨源部署需要由反向代理补上
+允许该页面来源的 CORS 与 WebSocket 来源校验，并自行决定凭证如何下发。
+
 ## 交叉编译
 
 ```sh

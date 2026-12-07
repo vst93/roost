@@ -446,11 +446,7 @@ func DialBinaryStream(ctx context.Context, endpoint, token, targetID, socket str
 	if token != "" {
 		headers.Set("Authorization", "Bearer "+token)
 	}
-	ws, _, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{
-		HTTPClient:      &http.Client{Transport: tr},
-		HTTPHeader:      headers,
-		CompressionMode: websocket.CompressionDisabled,
-	})
+	ws, err := dialStream(ctx, u.String(), tr, headers)
 	if err != nil {
 		tr.CloseIdleConnections()
 		return nil, err

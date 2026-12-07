@@ -17,7 +17,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"sync"
 
@@ -156,7 +155,7 @@ type File struct {
 // expected to tell the person rather than overwrite what they wrote.
 func Open(dir string) (*File, error) {
 	f := &File{path: filepath.Join(dir, "settings.json"), cur: Defaults()}
-	data, err := os.ReadFile(f.path)
+	data, err := readData(f.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return f, nil
 	}
@@ -198,34 +197,11 @@ func (f *File) Save(s Settings) error {
 	if f.err != nil {
 		return f.err
 	}
-	if err := os.MkdirAll(filepath.Dir(f.path), 0o700); err != nil {
-		return err
-	}
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(f.path), "settings-*.json")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	defer os.Remove(name)
-	if _, err := tmp.Write(append(data, '\n')); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(name, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(name, f.path); err != nil {
+	if err := writeData(f.path, append(data, '\n')); err != nil {
 		return err
 	}
 	f.cur = cloneSettings(s)

@@ -1,0 +1,21 @@
+//go:build !js
+
+package relay
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/coder/websocket"
+)
+
+// dialStream opens the relay's event stream over a caller's transport, which is
+// how an SSH tunnel or a pinned dialer reaches it.
+func dialStream(ctx context.Context, url string, tr *http.Transport, headers http.Header) (*websocket.Conn, error) {
+	ws, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{
+		HTTPClient:      &http.Client{Transport: tr},
+		HTTPHeader:      headers,
+		CompressionMode: websocket.CompressionDisabled,
+	})
+	return ws, err
+}

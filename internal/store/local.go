@@ -128,7 +128,7 @@ func validLocalKey(k core.SessionKey) bool {
 	return k.Source != "" && k.ID != "" && !strings.ContainsRune(string(k.Source)+k.ID, 0)
 }
 func readLocal(path string) (map[string]*SessionLocal, error) {
-	data, err := os.ReadFile(path)
+	data, err := readData(path)
 	if err != nil {
 		return nil, errors.Join(ErrLocalUnreadable, err)
 	}
@@ -326,30 +326,7 @@ func (l *Local) All() map[core.SessionKey]SessionLocal {
 	return out
 }
 
-func writeAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, "local-*.json")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	defer os.Remove(name)
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(name, path)
-}
+func writeAtomic(path string, data []byte) error { return writeData(path, data) }
 
 // ErrNoSecret is what a missing keychain entry reports.
 var ErrNoSecret = errors.New("no secret stored")

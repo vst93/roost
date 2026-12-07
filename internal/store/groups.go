@@ -42,7 +42,7 @@ var (
 
 func OpenGroups(dir string) *Groups {
 	g := &Groups{path: filepath.Join(dir, "groups.json")}
-	data, err := os.ReadFile(g.path)
+	data, err := readData(g.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return g
 	}

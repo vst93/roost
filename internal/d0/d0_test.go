@@ -73,10 +73,9 @@ var writeAPIs = []string{
 // they are listed rather than excluded so that a new shipped writer has to be
 // added by hand.
 var wantWriters = []string{
-	"cmd/roost/main.go",
+	"cmd/roost/configdir_native.go",
 	"internal/relay/relay.go",
-	"internal/store/local.go",
-	"internal/store/settings.go",
+	"internal/store/platform_native.go",
 	"scripts/local-observe/main.go",
 	"scripts/local-observe/search-fixture/main.go",
 	"tools/icongen/main.go",

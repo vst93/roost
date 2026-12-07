@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 	"runtime/debug"
 
 	"github.com/egoist/mygo"
@@ -150,21 +149,4 @@ func languageIsChinese(getenv func(string) string) bool {
 		}
 	}
 	return false
-}
-
-// configDir is roost's own directory, and only its own: nothing here writes to
-// an agent's configuration.
-func configDir() (string, error) {
-	dir, err := mygo.App.Path(mygo.PathUserData)
-	if err != nil {
-		home, herr := os.UserHomeDir()
-		if herr != nil {
-			return "", err
-		}
-		dir = filepath.Join(home, ".roost")
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	return dir, nil
 }

@@ -88,12 +88,17 @@ func TestPreviousPromptRecallsTheLastMessage(t *testing.T) {
 
 func TestAgentCommandsReachThePromptPath(t *testing.T) {
 	a, _ := commandApp(t)
-	// A command this window does not interpret is still the agent's: it goes
-	// through the normal prompt path, where the runtime answers it.
-	a.composer = "/compact"
-	a.send()
-	if got := a.queueOf(a.selected); !reflect.DeepEqual(got, []string{"/compact"}) {
-		t.Fatalf("an agent command did not reach the prompt path: %v", got)
+	// A command this window does not interpret is still the agent's: submitCommand
+	// declines it so it travels through the normal prompt path, where the runtime
+	// answers it.
+	for _, text := range []string{"/compact", "/help", "/retry"} {
+		if a.submitCommand(text) {
+			t.Errorf("%s was taken by the window instead of the agent", text)
+		}
+	}
+	// The two the window does interpret are not sent as prompts.
+	if !a.submitCommand("/model opus") {
+		t.Error("/model was not handled")
 	}
 }
 
