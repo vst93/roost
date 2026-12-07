@@ -9,6 +9,7 @@
 - **Native application**: roost is written in Go and uses [mygo](https://github.com/egoist/mygo) for native windows, input, secrets, and platform integration. Desktop builds are a single Go application without a webview or a frontend build pipeline.
 - **Simple user surface**: the product is organized around a small number of clear actions: find a session, read its conversation, answer when possible, and return to the selected terminal.
 - **Capability-driven adapters**: Hermes, herdr TUI, herdr-core, ACP, and local history sources share one client and adapter contract. The UI asks each connection what it can do before showing an action.
+- **Hermes protocol versions**: the transcript reader uses Hermes 0.23's keyset paging (`order=latest`, `before_cursor`, `pagination.next_cursor`) and falls back to the pre-0.23 request shape when a server refuses it. A stored body is arbitrary JSON, so typed part lists, display overrides, compaction summaries, hidden scaffolding, and shortened tool bodies are all read the way the service defines them.
 - **Transcript projection**: JSONL sources are parsed into ordered events with stable identities, role-aware rendering, tool-call/result pairing, and cursor pagination. Transcript history and terminal screen data stay on separate paths.
 - **Local history handoff** uses executable lookup to detect installed tools. When you choose Continue conversation, roost reads the saved session’s ID or path and sends structured arguments to the local herdr socket.
 - **Streaming updates**: protocol events remain ordered while redraw work is coalesced. Streaming tails, working states, unread counts, drafts, and request status are updated independently.
@@ -49,7 +50,7 @@ go build -o roost ./cmd/roost
 go test ./...
 ```
 
-`go test ./...` runs 465 tests (593 counting subtests) across 22 packages. The visual test command only writes its 34 pictures when `ROOST_SHOTS` points to an output directory. Tests cover adapters, transcript parsing, pagination, capability-driven UI, local state, keyboard behavior, and native terminal routing.
+`go test ./...` runs 471 tests (599 counting subtests) across 22 packages. The visual test command only writes its 34 pictures when `ROOST_SHOTS` points to an output directory. Tests cover adapters, transcript parsing, pagination, capability-driven UI, local state, keyboard behavior, and native terminal routing.
 
 Additional build, packaging, cross-compilation, and troubleshooting details are in [docs/BUILD.md](BUILD.md).
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/vst93/roost/internal/adapter"
@@ -36,8 +37,10 @@ func server(t *testing.T, token string) *httptest.Server {
 		})
 	})
 	mux.HandleFunc("/api/sessions/s1/messages", func(w http.ResponseWriter, r *http.Request) {
-		if order := r.URL.Query().Get("order"); order != "oldest" && order != "recent" {
-			t.Errorf("order = %q, want oldest or recent", order)
+		if order := r.URL.Query().Get("order"); order != "latest" && order != "oldest" {
+			w.WriteHeader(400)
+			json.NewEncoder(w).Encode(map[string]string{"detail": "order must be one of: oldest, latest"})
+			return
 		}
 		content := "Found it: the test shares one server."
 		reasoning := "the failure is a race"
@@ -54,6 +57,7 @@ func server(t *testing.T, token string) *httptest.Server {
 						"arguments": json.RawMessage(`{"pattern":"TempDir","path":"` + tool + `"}`)}},
 				}, "timestamp": 1700000004.0},
 			},
+			"pagination": map[string]any{"limit": 200, "order": "latest", "returned": 4, "has_more": false},
 		})
 	})
 	mux.HandleFunc("/api/sessions/nope/messages", func(w http.ResponseWriter, r *http.Request) {
@@ -200,10 +204,9 @@ func TestHealthIsPublic(t *testing.T) {
 // TestAScheduledJobsPreambleIsNotThePersonsMessage is a shape only a live
 // instance has: a cron session stores its instructions under the user role.
 func TestAScheduledJobsPreambleIsNotThePersonsMessage(t *testing.T) {
-	a := New(Config{BaseURL: "http://127.0.0.1:1", SourceID: "s"})
-	content := "[IMPORTANT: You are running as a scheduled cron job. DELIVERY: your final response will be sent.]"
-	row := messageRow{ID: 1, Role: "user", Content: &content, Timestamp: 1700000000}
-	evs := a.eventsOf(row)
+	content := `"[IMPORTANT: You are running as a scheduled cron job. DELIVERY: your final response will be sent.]"`
+	row := messageRow{ID: 1, Role: "user", Content: json.RawMessage(content), Timestamp: 1700000000}
+	evs := eventsOf(row)
 	if len(evs) != 1 {
 		t.Fatalf("events = %d", len(evs))
 	}
@@ -218,10 +221,9 @@ func TestAScheduledJobsPreambleIsNotThePersonsMessage(t *testing.T) {
 // TestAPersonsMessageStartingWithABracketIsKept: the rule must not swallow a
 // real message that happens to begin with punctuation.
 func TestAPersonsMessageStartingWithABracketIsKept(t *testing.T) {
-	a := New(Config{BaseURL: "http://127.0.0.1:1", SourceID: "s"})
-	content := "[URGENT] the build is red on main"
-	row := messageRow{ID: 1, Role: "user", Content: &content, Timestamp: 1700000000}
-	evs := a.eventsOf(row)
+	content := `"[URGENT] the build is red on main"`
+	row := messageRow{ID: 1, Role: "user", Content: json.RawMessage(content), Timestamp: 1700000000}
+	evs := eventsOf(row)
 	if len(evs) != 1 || evs[0].Role != core.RoleUser {
 		t.Fatalf("a person's message was dropped: %+v", evs)
 	}
@@ -229,10 +231,8 @@ func TestAPersonsMessageStartingWithABracketIsKept(t *testing.T) {
 
 // TestSessionMetaRowIsSkipped keeps a bookkeeping row out of the transcript.
 func TestSessionMetaRowIsSkipped(t *testing.T) {
-	a := New(Config{BaseURL: "http://127.0.0.1:1", SourceID: "s"})
-	empty := ""
-	row := messageRow{ID: 1, Role: "session_meta", Content: &empty, Timestamp: 1700000000}
-	if evs := a.eventsOf(row); len(evs) != 0 {
+	row := messageRow{ID: 1, Role: "session_meta", Content: json.RawMessage(`""`), Timestamp: 1700000000}
+	if evs := eventsOf(row); len(evs) != 0 {
 		t.Errorf("a session_meta row became %d events", len(evs))
 	}
 }
@@ -240,28 +240,34 @@ func TestSessionMetaRowIsSkipped(t *testing.T) {
 func TestTranscriptPaginatesLongSessions(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/sessions/long/messages", func(w http.ResponseWriter, r *http.Request) {
-		before := r.URL.Query().Get("before")
-		switch before {
+		if order := r.URL.Query().Get("order"); order != "latest" {
+			w.WriteHeader(400)
+			json.NewEncoder(w).Encode(map[string]string{"detail": "order must be one of: oldest, latest"})
+			return
+		}
+		// 0.23 pages by keyset cursor: the token names the page it follows, and
+		// the next page is strictly older than the rows already returned.
+		switch before := r.URL.Query().Get("before_cursor"); before {
 		case "":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"session_id": "long",
-				"has_more":   true,
 				"messages": []map[string]any{
-					{"id": 4, "role": "assistant", "content": "fourth", "timestamp": 1700000004.0},
 					{"id": 3, "role": "user", "content": "third", "timestamp": 1700000003.0},
+					{"id": 4, "role": "assistant", "content": "fourth", "timestamp": 1700000004.0},
 				},
+				"pagination": map[string]any{"has_more": true, "next_cursor": "cursor-3"},
 			})
-		case "3":
+		case "cursor-3":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"session_id": "long",
-				"has_more":   false,
 				"messages": []map[string]any{
 					{"id": 1, "role": "user", "content": "first", "timestamp": 1700000001.0},
 					{"id": 2, "role": "assistant", "content": "second", "timestamp": 1700000002.0},
 				},
+				"pagination": map[string]any{"has_more": false},
 			})
 		default:
-			t.Fatalf("unexpected before cursor %q", before)
+			t.Errorf("unexpected cursor %q", before)
 		}
 	})
 	srv := httptest.NewServer(mux)
@@ -269,7 +275,7 @@ func TestTranscriptPaginatesLongSessions(t *testing.T) {
 	a := New(Config{BaseURL: srv.URL, SourceID: "src"})
 
 	page1, err := a.TranscriptPage(context.Background(), "long", "", 2)
-	if err != nil || !page1.HasMore || page1.Cursor != "3" || len(page1.Events) != 2 {
+	if err != nil || !page1.HasMore || page1.Cursor != "cursor-3" || len(page1.Events) != 2 {
 		t.Fatalf("page1 = %+v, err=%v", page1, err)
 	}
 	if page1.Events[0].Text != "third" || page1.Events[1].Text != "fourth" {
@@ -287,5 +293,174 @@ func TestTranscriptPaginatesLongSessions(t *testing.T) {
 		if all[i].Text != want {
 			t.Fatalf("event %d = %q, want %q", i, all[i].Text, want)
 		}
+	}
+}
+
+// A 0.23 body is arbitrary JSON: a typed part list is how an image or a
+// multi-block reply is stored. Decoding it as a string failed the whole page.
+func TestStructuredContentIsFlattened(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"plain", `"hello"`, "hello"},
+		{"parts", `[{"type":"text","text":"first"},{"type":"text","text":"second"}]`, "first\nsecond"},
+		{"image", `[{"type":"text","text":"look"},{"type":"image","source":{}}]`, "look\n[image]"},
+		{"object", `{"answer":42}`, `{"answer":42}`},
+		{"null", `null`, ""},
+		{"empty list", `[]`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := contentText(json.RawMessage(tc.raw)); got != tc.want {
+				t.Fatalf("contentText(%s) = %q, want %q", tc.raw, got, tc.want)
+			}
+		})
+	}
+	row := messageRow{ID: 7, Role: "user", Content: json.RawMessage(`[{"type":"text","text":"and the fixture?"}]`)}
+	evs := eventsOf(row)
+	if len(evs) != 1 || evs[0].Role != core.RoleUser || evs[0].Text != "and the fixture?" {
+		t.Fatalf("a structured user message = %+v", evs)
+	}
+}
+
+// A cursor page carries its own pagination object; the next request must send
+// that token as before_cursor, not the oldest row id.
+func TestCursorPagesWalkBackwards(t *testing.T) {
+	var seen []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/sessions/s/messages", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("order") != "latest" {
+			t.Errorf("order = %q", r.URL.Query().Get("order"))
+		}
+		cursor := r.URL.Query().Get("before_cursor")
+		seen = append(seen, cursor)
+		switch cursor {
+		case "":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"session_id": "s",
+				"messages": []map[string]any{
+					{"id": 5, "role": "user", "content": "five", "timestamp": 1700000005.0},
+					{"id": 6, "role": "assistant", "content": "six", "timestamp": 1700000006.0},
+				},
+				"pagination": map[string]any{"has_more": true, "next_cursor": "WyJtMSIsNCw0", "order": "latest"},
+			})
+		case "WyJtMSIsNCw0":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"session_id": "s",
+				"messages": []map[string]any{
+					{"id": 1, "role": "user", "content": "one", "timestamp": 1700000001.0},
+				},
+				"pagination": map[string]any{"has_more": false},
+			})
+		default:
+			t.Errorf("unexpected cursor %q", cursor)
+		}
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	a := New(Config{BaseURL: srv.URL, SourceID: "src"})
+
+	first, err := a.TranscriptPage(context.Background(), "s", "", 2)
+	if err != nil || !first.HasMore || first.Cursor != "WyJtMSIsNCw0" {
+		t.Fatalf("first page = %+v, %v", first, err)
+	}
+	second, err := a.TranscriptPage(context.Background(), "s", first.Cursor, 2)
+	if err != nil || second.HasMore || len(second.Events) != 1 {
+		t.Fatalf("second page = %+v, %v", second, err)
+	}
+	if len(seen) != 2 || seen[0] != "" || seen[1] != first.Cursor {
+		t.Fatalf("cursors sent = %v", seen)
+	}
+}
+
+// A server that predates the cursor protocol is still readable: it refuses
+// order=latest, and the older request shape answers.
+func TestOlderServerFallsBackToTheLegacyShape(t *testing.T) {
+	var legacy bool
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/sessions/old/messages", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("order") == "latest" || q.Has("before_cursor") {
+			w.WriteHeader(400)
+			json.NewEncoder(w).Encode(map[string]string{"detail": "order must be one of: oldest, latest"})
+			return
+		}
+		if q.Get("order") != "recent" {
+			t.Errorf("legacy order = %q", q.Get("order"))
+		}
+		legacy = true
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"session_id": "old",
+			"messages": []map[string]any{
+				{"id": 1, "role": "user", "content": "before the update", "timestamp": 1700000001.0},
+			},
+			"total": 1,
+		})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	a := New(Config{BaseURL: srv.URL, SourceID: "src"})
+	page, err := a.TranscriptPage(context.Background(), "old", "", 50)
+	if err != nil || !legacy || len(page.Events) != 1 || page.Events[0].Text != "before the update" {
+		t.Fatalf("legacy page = %+v, %v (fell back: %v)", page, err, legacy)
+	}
+}
+
+// A row the service shortened must stay expandable, and a compaction summary is
+// history the person did not write.
+func TestTruncatedAndSummaryRowsAreLabelled(t *testing.T) {
+	truncated := messageRow{ID: 9, Role: "tool", ToolName: ptr("terminal"), Timestamp: 1700000000,
+		Content: json.RawMessage(`"partial output"`), Truncated: true}
+	evs := eventsOf(truncated)
+	if len(evs) != 1 || !evs[0].Truncated || evs[0].Tool != "terminal" {
+		t.Fatalf("truncated tool row = %+v", evs)
+	}
+	summary := messageRow{ID: 10, Role: "user", Timestamp: 1700000001, Summary: true,
+		Content: json.RawMessage(`"earlier turns, condensed"`)}
+	if evs := eventsOf(summary); len(evs) == 0 {
+		t.Fatal("a compaction summary disappeared from the transcript")
+	}
+}
+
+func ptr(s string) *string { return &s }
+
+// A shortened tool body is expandable through the single-row read, which is
+// what the page's `content_truncated` flag promises.
+func TestExpandReadsTheWholeTruncatedRow(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/sessions/s/messages/37", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"session_id": "s",
+			"message": map[string]any{"id": 37, "role": "tool", "tool_name": "terminal",
+				"content": `{"output":"ZZZ_BIG_TAIL","exit_code":0}`, "timestamp": 1700000001.0},
+		})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	a := New(Config{BaseURL: srv.URL, SourceID: "src"})
+	text, err := a.Expand(context.Background(), "s", "37-t0")
+	if err != nil || !strings.Contains(text, "ZZZ_BIG_TAIL") {
+		t.Fatalf("expand = %q, %v", text, err)
+	}
+	if _, err := a.Expand(context.Background(), "s", "missing"); err == nil {
+		t.Fatal("a missing row expanded")
+	}
+}
+
+// The service hides its own scaffolding rows and may carry the text it wants
+// shown in display_content: a mid-turn steer, or a prompt a hook replaced.
+func TestHiddenAndDisplayRowsFollowTheService(t *testing.T) {
+	hidden := messageRow{ID: 11, Role: "user", DisplayKind: "hidden",
+		Content: json.RawMessage(`"[System: stream timeout nudge]"`)}
+	if evs := eventsOf(hidden); len(evs) != 0 {
+		t.Fatalf("a hidden scaffold row was drawn: %+v", evs)
+	}
+	steer := messageRow{ID: 12, Role: "user", DisplayKind: "steer",
+		Content:        json.RawMessage(`"[steer] keep going"`),
+		DisplayContent: json.RawMessage(`"actually, use the other fixture"`)}
+	evs := eventsOf(steer)
+	if len(evs) != 1 || evs[0].Text != "actually, use the other fixture" {
+		t.Fatalf("the steer showed the model-facing marker: %+v", evs)
 	}
 }

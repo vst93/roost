@@ -35,7 +35,7 @@ roost connects to the services that run your agents. Closing roost leaves those 
 
 | Connection | What you can do | Where the data comes from |
 |---|---|---|
-| **Hermes** | Read, reply, answer requests, and stop work | An existing Hermes service over its official API and event stream |
+| **Hermes** | Read, reply, answer requests, and stop work | An existing Hermes service over its official API and event stream, including the 0.23 cursor-paged transcript |
 | **herdr TUI** | Read agent conversations, reply through a selected pane, stop work, and open the terminal | The agent session file when herdr reports one; otherwise the selected pane snapshot and terminal stream |
 | **herdr-core** | Read and control an existing terminal-backed session when its capabilities are available | The configured herdr-core service |
 | **ACP** | Use the capabilities negotiated by the configured adapter | An already-running local ACP adapter socket |

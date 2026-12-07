@@ -390,7 +390,7 @@ type messageRow struct {
 	ID         int64           `json:"id"`
 	SessionID  string          `json:"session_id"`
 	Role       string          `json:"role"`
-	Content    *string         `json:"content"`
+	Content    json.RawMessage `json:"content"`
 	ToolCalls  json.RawMessage `json:"tool_calls"`
 	ToolName   *string         `json:"tool_name"`
 	Reasoning  *string         `json:"reasoning"`
@@ -398,6 +398,19 @@ type messageRow struct {
 	Active     int             `json:"active"`
 	Compacted  int             `json:"compacted"`
 	FinishReas string          `json:"finish_reason"`
+	// DisplayKind marks a row the service keeps for presentation only. `hidden`
+	// is its own scaffolding, which it asks readers not to draw.
+	DisplayKind string `json:"display_kind"`
+	// DisplayContent is what the service wants shown when it differs from the
+	// stored body: a mid-turn steer's own words, or a prompt that a hook
+	// replaced with a placeholder.
+	DisplayContent json.RawMessage `json:"display_content"`
+	// Truncated is set when the service shortened a large tool body and names
+	// the row a GET /messages/{id} can expand.
+	Truncated bool `json:"content_truncated"`
+	// Summary marks a compaction summary, which replaced earlier rows rather
+	// than being something either side said.
+	Summary bool `json:"_compressed_summary"`
 }
 
 // Transcript implements adapter.Adapter. When limit <= 0 it walks all pages
@@ -428,31 +441,88 @@ func (a *Adapter) Transcript(ctx context.Context, sessionID string, limit int) (
 }
 
 // TranscriptPage fetches one page of messages ordered oldest-first before cursor.
+//
+// Hermes 0.23 replaced offset-style paging with a keyset cursor: `order` accepts
+// only `oldest`/`latest`, `before_cursor` names the previous page, and the answer
+// carries `pagination.next_cursor`. Sending the old `order=recent` is a 400, which
+// is why a 0.23 server showed an empty conversation. The older shape is still
+// tried when a server rejects the new one, so a 0.22 instance keeps working.
 func (a *Adapter) TranscriptPage(ctx context.Context, sessionID, before string, limit int) (adapter.TranscriptPage, error) {
 	if limit <= 0 {
 		limit = 200
 	}
+	if limit > 500 {
+		// The service caps a page at 500 rows; asking for more would silently
+		// disagree with its own `pagination.limit`.
+		limit = 500
+	}
+	path := "/api/sessions/" + url.PathEscape(sessionID) + "/messages"
+	var body transcriptPage
+	err := a.transcriptPage(ctx, path, sessionID, before, limit, &body)
+	if err != nil {
+		return adapter.TranscriptPage{}, err
+	}
+	return body.page(sessionID, before), nil
+}
+
+type transcriptPagination struct {
+	HasMore    bool   `json:"has_more"`
+	NextCursor string `json:"next_cursor"`
+	Order      string `json:"order"`
+}
+
+type transcriptPage struct {
+	SessionID  string                `json:"session_id"`
+	Messages   []messageRow          `json:"messages"`
+	Pagination *transcriptPagination `json:"pagination"`
+	// Legacy fields, from before the cursor protocol.
+	HasMore bool `json:"has_more"`
+	Total   int  `json:"total"`
+}
+
+func (a *Adapter) transcriptPage(ctx context.Context, path, sessionID, before string, limit int, out *transcriptPage) error {
 	q := url.Values{}
-	q.Set("order", "recent")
+	q.Set("order", "latest")
 	q.Set("limit", strconv.Itoa(limit))
 	if before != "" {
-		q.Set("before", before)
+		q.Set("before_cursor", before)
 	}
-	var body struct {
+	err := a.get(ctx, path, q, out)
+	if err == nil {
+		return nil
+	}
+	if IsNotFound(err) {
+		return &adapter.NoSession{ID: sessionID, Err: err}
+	}
+	// A server that predates the cursor protocol refuses `order=latest` (it
+	// accepted only oldest/recent) or the unknown `before_cursor` parameter.
+	var he *HTTPError
+	if !errors.As(err, &he) || he.Status != http.StatusBadRequest {
+		return err
+	}
+	legacy := url.Values{}
+	legacy.Set("order", "recent")
+	legacy.Set("limit", strconv.Itoa(limit))
+	if before != "" {
+		legacy.Set("before", before)
+	}
+	var old struct {
 		SessionID string       `json:"session_id"`
 		Messages  []messageRow `json:"messages"`
 		HasMore   bool         `json:"has_more"`
 		Total     int          `json:"total"`
 	}
-	path := "/api/sessions/" + url.PathEscape(sessionID) + "/messages"
-	if err := a.get(ctx, path, q, &body); err != nil {
-		if IsNotFound(err) {
-			return adapter.TranscriptPage{}, &adapter.NoSession{ID: sessionID, Err: err}
-		}
-		return adapter.TranscriptPage{}, err
+	if err := a.get(ctx, path, legacy, &old); err != nil {
+		return err
 	}
-	rows := body.Messages
-	// If order=recent returned newest-first, reverse so eventsOf runs oldest-first.
+	*out = transcriptPage{SessionID: old.SessionID, Messages: old.Messages, HasMore: old.HasMore, Total: old.Total}
+	return nil
+}
+
+func (p transcriptPage) page(sessionID, before string) adapter.TranscriptPage {
+	rows := p.Messages
+	// A page arrives oldest-first. An older server that ignored the order still
+	// sends it newest-first, and the ids make that visible.
 	if len(rows) >= 2 && rows[0].ID > rows[len(rows)-1].ID {
 		for i, j := 0, len(rows)-1; i < j; i, j = i+1, j-1 {
 			rows[i], rows[j] = rows[j], rows[i]
@@ -460,19 +530,72 @@ func (a *Adapter) TranscriptPage(ctx context.Context, sessionID, before string, 
 	}
 	out := make([]core.Event, 0, len(rows))
 	for _, m := range rows {
-		out = append(out, a.eventsOf(m)...)
+		out = append(out, eventsOf(m)...)
 	}
 	cursor := ""
-	if len(rows) > 0 {
+	if p.Pagination != nil && p.Pagination.NextCursor != "" {
+		cursor = p.Pagination.NextCursor
+	} else if len(rows) > 0 {
+		// Legacy servers page by the oldest row id of the page.
 		cursor = strconv.FormatInt(rows[0].ID, 10)
 	}
-	hasMore := body.HasMore
-	if !hasMore && before == "" && body.Total > len(rows) {
+	hasMore := p.HasMore
+	if p.Pagination != nil {
+		hasMore = p.Pagination.HasMore
+	} else if !hasMore && before == "" && p.Total > len(rows) {
 		hasMore = true
 	}
-	// Legacy servers that ignore order=recent/before and return oldest-first with
-	// a full slice when limit was large won't loop because before==cursor is guarded.
-	return adapter.TranscriptPage{Events: out, HasMore: hasMore, Cursor: cursor}, nil
+	if cursor == "" || cursor == before {
+		hasMore = false
+	}
+	return adapter.TranscriptPage{Events: out, HasMore: hasMore, Cursor: cursor}
+}
+
+// contentText flattens a stored message body. Hermes 0.23 keeps `content` as
+// arbitrary JSON: a string for a plain turn, a list of typed parts for one with
+// images or a multi-block reply. Decoding it as a string made a single such row
+// fail the whole page, so the conversation appeared empty.
+func contentText(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return text
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+		// Some providers name the body `content` inside the part.
+		Content string `json:"content"`
+	}
+	if json.Unmarshal(raw, &parts) == nil {
+		out := make([]string, 0, len(parts))
+		for _, part := range parts {
+			switch part.Type {
+			case "text", "input_text", "output_text", "":
+				if part.Text != "" {
+					out = append(out, part.Text)
+				} else if part.Content != "" {
+					out = append(out, part.Content)
+				}
+			case "image", "input_image", "image_url":
+				out = append(out, "[image]")
+			case "file", "input_file":
+				out = append(out, "[file]")
+			}
+		}
+		return strings.Join(out, "\n")
+	}
+	// Any other JSON value is still a body: show it as it was stored rather
+	// than dropping the turn.
+	var v any
+	if json.Unmarshal(raw, &v) == nil {
+		if b, err := json.Marshal(v); err == nil {
+			return string(b)
+		}
+	}
+	return ""
 }
 
 // isSystemPrompt reports whether a user-role row is really the runtime's own
@@ -498,7 +621,7 @@ func isSystemPrompt(text string) bool {
 
 // eventsOf turns one stored message row into the events the transcript draws.
 // A tool call row can hold several calls; each becomes its own folded line.
-func (a *Adapter) eventsOf(m messageRow) []core.Event {
+func eventsOf(m messageRow) []core.Event {
 	at := time.Unix(int64(m.Timestamp), 0)
 	if m.Timestamp <= 0 {
 		at = time.Time{}
@@ -512,9 +635,21 @@ func (a *Adapter) eventsOf(m messageRow) []core.Event {
 			Text: *m.Reasoning, At: at,
 		})
 	}
-	text := ""
-	if m.Content != nil {
-		text = *m.Content
+	if m.DisplayKind == "hidden" {
+		return nil
+	}
+	text := contentText(m.Content)
+	if len(m.DisplayContent) > 0 && string(m.DisplayContent) != "null" {
+		text = contentText(m.DisplayContent)
+	}
+	if m.Summary {
+		// A compaction summary replaced earlier rows: it is history the person
+		// did not write, and drawing it as a user turn attributes it to them.
+		if strings.TrimSpace(text) != "" {
+			out = append(out, core.Event{ID: id, Kind: core.EventNotice, Role: core.RoleSystem,
+				Title: firstLine(text, 100), Text: text, At: at})
+		}
+		return out
 	}
 	switch m.Role {
 	case "user":
@@ -546,7 +681,7 @@ func (a *Adapter) eventsOf(m messageRow) []core.Event {
 		out = append(out, core.Event{
 			ID: id, Kind: core.EventTool, Role: core.RoleTool,
 			Tool: name, Title: firstLine(text, 100), Text: text, At: at,
-			Truncated: len(text) > 4000,
+			Truncated: m.Truncated || len(text) > 4000,
 		})
 	case "system":
 		if strings.TrimSpace(text) != "" {
@@ -661,9 +796,25 @@ func (a *Adapter) Search(ctx context.Context, query string, limit int) ([]core.S
 	return out, nil
 }
 
-// Expand implements adapter.Expander: a stored message holds the whole body
-// already, so this re-reads the one row rather than asking for a bigger page.
+// Expand implements adapter.Expander. A page may carry a shortened tool body
+// (Hermes sets `content_truncated` and names the row), and the single-row read
+// is the one call that returns the whole thing without re-reading the session.
 func (a *Adapter) Expand(ctx context.Context, sessionID, eventID string) (string, error) {
+	rowID, _, _ := strings.Cut(eventID, "-")
+	if rowID != "" {
+		var body struct {
+			Message messageRow `json:"message"`
+		}
+		path := "/api/sessions/" + url.PathEscape(sessionID) + "/messages/" + url.PathEscape(rowID)
+		if err := a.get(ctx, path, nil, &body); err == nil {
+			if text := contentText(body.Message.Content); text != "" {
+				return text, nil
+			}
+		} else if IsNotFound(err) {
+			return "", &adapter.NoSession{ID: eventID, Err: err}
+		}
+	}
+	// A server without the single-row read still has the whole transcript.
 	evs, err := a.Transcript(ctx, sessionID, 0)
 	if err != nil {
 		return "", err
