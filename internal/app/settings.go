@@ -80,7 +80,7 @@ func (a *App) settingsView(c *ui.Context) {
 			a.sourcesColumn(c)
 			a.settingsForm(c)
 		})
-		a.toastLayer(c)
+		a.toastLayer(c, Space8)
 	})
 }
 
@@ -100,9 +100,6 @@ func (a *App) settingsPaneHeader(c *ui.Context) {
 				a.backSettings(compact)
 			}
 			ui.Text(c, S("settings.title")).FontSize(16).Bold().TextColor(a.pal.Text).Grow(1)
-			if b := bareIconSquare(c, "help", S("help.title"), size); b.KeyShortcuts(0, ui.KeyF1).Clicked() {
-				a.openShortcutHelp()
-			}
 		})
 		ui.Box(c).FillWidth().Height(1).Background(a.pal.Stroke)
 	})
@@ -409,13 +406,8 @@ func (a *App) sourceFields(c *ui.Context) {
 			ui.Text(c, S("settings.kind")).FontSize(12).TextColor(a.pal.Text2)
 			kinds := []string{"Hermes", "herdr", "herdr-core", "Codex", "Claude", "pi", "ACP"}
 			value := kinds[a.form.kind]
-			changed := ui.Select(c.Key("source-kind"), &value, kinds).Label(S("settings.kind")).
-				MinHeight(max(a.actionSize(), settingsControlHeight(c))).FillWidth().Changed()
-			if changed {
+			if a.sourceKindSelect(c.Key("source-kind"), &value, kinds) {
 				a.form.kind = slices.Index(kinds, value)
-			}
-
-			if changed {
 				src.Kind = kindOf(a.form.kind)
 			}
 		})
@@ -536,9 +528,33 @@ func (a *App) sourceActions(c *ui.Context, src *core.Source) {
 	}
 }
 
+func (a *App) sourceKindSelect(c *ui.Context, value *string, kinds []string) bool {
+	sel := ui.SelectBase(c, value)
+	height := max(a.actionSize(), settingsControlHeight(c))
+	sel.Trigger.Label(S("settings.kind")).MinHeight(height).FillWidth().Padding(0, Space12).
+		Gap(Space8).Radius(RadiusControl).Material(a.pal.controlGlass()).Children(func() {
+		ui.Text(c, *value).FontSize(FontBodySm).TextColor(a.pal.Text).Grow(1).MaxLines(1)
+		ui.Icon(c, icon("chevron-down")).Size(Space12, Space12).TextColor(a.pal.Text2)
+	})
+	sel.Popup(func(panel ui.Element) {
+		a.popoverSurface(panel.Padding(Space4).Radius(RadiusCard).Clip())
+		_, h := c.Size()
+		ui.Scroll(c).MaxHeight(min(360, h/2)).Children(func() {
+			for _, kind := range kinds {
+				item := sel.Item(kind).Label(kind).MinHeight(height).Padding(0, Space12).Radius(RadiusControl)
+				if item.Highlighted() || kind == *value {
+					item.Background(a.pal.Selected)
+				}
+				item.Children(func() { ui.Text(c, kind).FontSize(FontBodySm).TextColor(a.pal.Text) })
+			}
+		})
+	})
+	return sel.Trigger.Changed()
+}
+
 func (a *App) confirmDialog(c *ui.Context) {
 	ui.Column(c).Padding(Space12, Space16).Radius(RadiusCard).Gap(Space12).
-		Border(1, a.pal.Stroke).Material(a.pal.chrome()).Children(func() {
+		Border(1, a.pal.Stroke).Material(a.pal.controlGlass()).Children(func() {
 		ui.Text(c, a.confirm.title).FontSize(13).Bold().TextColor(a.pal.Text)
 		ui.Text(c, a.confirm.body).FontSize(12).TextColor(a.pal.Text2)
 		ui.Row(c).Gap(Space8).Wrap().Children(func() {

@@ -289,9 +289,7 @@ func (a *App) palettePanel(c *ui.Context) ui.Element {
 		Role(ui.RoleDialog).Label(S("palette.title"))
 	panel.Children(func() {
 		ui.Row(c).Padding(Space16, Space16, Space8, Space16).Gap(Space8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon("search")).Size(16, 16).TextColor(a.pal.AccentText)
-			in := a.dialogInput(c, &a.palette.query).Placeholder(S("palette.placeholder")).
-				Grow(1).AutoFocus().Label(S("palette.title"))
+			in := a.panelSearch(c, ui.Row(c.Key("palette-query")).Grow(1), &a.palette.query, S("palette.title"), S("palette.placeholder")).AutoFocus()
 			if in.Changed() {
 				a.searchAll(a.palette.query)
 			}
@@ -320,7 +318,7 @@ func (a *App) palettePanel(c *ui.Context) ui.Element {
 				}
 				return false
 			})
-			if b := iconSquare(c, "close", S("action.dismiss"), a.tapSize(38)); b.Clicked() {
+			if b := bareIconSquare(c, "close", S("action.dismiss"), TouchTarget); b.Clicked() {
 				a.closePalette()
 			}
 		})

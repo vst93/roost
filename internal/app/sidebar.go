@@ -344,7 +344,7 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 			})
 		})
 	sel.Popup(func(panel ui.Element) {
-		a.popoverSurface(c, panel.Padding(Space4).Radius(RadiusControl).Clip())
+		a.popoverSurface(panel.Padding(Space4).Radius(RadiusControl).Clip())
 		_, height := c.Size()
 		ui.Scroll(c.Key("source-filter-options")).MaxHeight(min(float32(360), height/2)).Children(func() {
 			option := func(id core.SourceID, name string) {
@@ -389,8 +389,8 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 	n := &a.sidebarNav
 	before := sidebarPreferencesOf(*n)
 	panel := ui.PopoverBase(c, trigger, &n.panel, func(panel ui.Element) {
-		a.popoverSurface(c, panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).
-			Width(w-2*Space16).MarginTop(Space4).Radius(RadiusPanel).Clip())
+		a.popoverSurface(panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).
+			Width(w - 2*Space16).MarginTop(Space4).Radius(RadiusPanel).Clip())
 		ui.Scroll(c.Key("sidebar-filter-controls")).MaxHeight(h * .62).Children(func() {
 			ui.Column(c).Gap(Space12).Padding(Space12).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
@@ -399,15 +399,10 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 						n.panel, n.refocusFilters = false, true
 					}
 				})
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).
-					Material(a.pal.controlGlass()).Padding(Space4, Space8).Children(func() {
-					ui.Icon(c, icon("search")).Size(15, 15).TextColor(a.pal.AccentText)
-					in := a.textInput(c.Key("sidebar-filter-query"), &n.query).Label(S("sidebar.filter")).
-						Placeholder(S("sidebar.filterHint")).FontSize(12).MinHeight(a.actionSize()).FillWidth()
-					if in.Changed() {
-						a.sidebarList.ScrollTo(0, ui.Start)
-					}
-				})
+				in := a.panelSearch(c, ui.Row(c.Key("sidebar-filter-query")).Shrink(0), &n.query, S("sidebar.filter"), S("sidebar.filterHint"))
+				if in.Changed() {
+					a.sidebarList.ScrollTo(0, ui.Start)
+				}
 				if a.inventory == inventoryHerdr {
 					a.sidebarChoices(c, "sidebar.paneType", &n.paneType, [][]string{{"sidebar.all", "sidebar.sessionsTitle", "tab.terminal"}})
 					a.sidebarChoices(c, "sidebar.groupBy", &n.grouping, [][]string{{"sidebar.groupNone", "sidebar.groupWorkspace"}, {"sidebar.paneType", "sidebar.filterStatus"}})
@@ -457,7 +452,7 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 							}
 							a.openGroupManager(k)
 						}
-					}, ui.PopoverMenuButtonOptions{Item: func(item ui.Element) { item.MinHeight(a.tapMin()) }})
+					}, a.glassMenu())
 					ui.Spacer(c)
 					changed := n.query != "" || n.filter != filterAll || n.drafts || n.pinned || n.sort != sortDefault || n.location != locationAll || n.grouping != groupNone || n.paneType != paneAll
 					if a.button(c, S("sidebar.filterReset")).FontSize(12).MinHeight(a.actionSize()).Disabled(!changed).Clicked() {

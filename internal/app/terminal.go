@@ -397,11 +397,7 @@ func (a *App) terminalHeaderActions(c *ui.Context) {
 				}
 				a.readTerminal()
 			}
-		}, ui.PopoverMenuButtonOptions{Item: func(item ui.Element) {
-			if h := a.tapMin(); h > 0 {
-				item.MinHeight(h)
-			}
-		}})
+		}, a.glassMenu())
 	})
 }
 

@@ -45,6 +45,9 @@ func TestSettingsMobileFullWidthAndSafeArea(t *testing.T) {
 				tt := ui.NewTester(a.View, size[0], size[1])
 				tt.SetInsets(24, 0, 28, 0)
 				tt.Frame()
+				if _, ok := tt.AccessByRole(ui.RoleButton, S("help.title")); ok {
+					t.Fatal("settings header still shows the shortcut guide button")
+				}
 				field, ok := tt.AccessByRole(ui.RoleTextField, S("settings.name"))
 				if !ok {
 					t.Fatal("no editable name")

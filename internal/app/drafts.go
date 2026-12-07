@@ -206,10 +206,7 @@ func (a *App) draftsView(c *ui.Context) {
 					a.draftDetailView(c, detail)
 					return
 				}
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).Material(a.pal.controlGlass()).Padding(Space4, Space8).Children(func() {
-					ui.Icon(c, icon("search")).Size(15, 15).TextColor(a.pal.AccentText)
-					a.dialogInput(c.Key("draft-filter"), &d.query).Label(S("drafts.filter")).Placeholder(S("drafts.filter")).AutoFocus().FillWidth()
-				})
+				a.panelSearch(c, ui.Row(c.Key("draft-filter")).Shrink(0), &d.query, S("drafts.filter"), S("drafts.filter")).AutoFocus()
 				ui.Text(c, S("drafts.hint")).FontSize(11).TextColor(a.pal.Text3).Padding(0, Space4)
 				items := a.filterLocalDrafts(all, d.query)
 				summary := fmt.Sprintf(S("drafts.matches"), len(items), len(all))
@@ -219,8 +216,8 @@ func (a *App) draftsView(c *ui.Context) {
 				if a.localInventoryFilter(c, &d.query, summary) {
 					items = all
 				}
-				ui.Scroll(c.Key("draft-list")).Grow(1).FillWidth().Children(func() {
-					ui.Column(c).Gap(Space8).FillWidth().Children(func() {
+				ui.Scroll(c.Key("draft-list")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+					ui.Column(c).FillWidth().Dividers(1, a.pal.Stroke).Children(func() {
 						if len(items) == 0 {
 							empty := S("drafts.empty")
 							if len(all) == 0 {
@@ -232,7 +229,7 @@ func (a *App) draftsView(c *ui.Context) {
 							ui.Text(c, empty).FontSize(12).TextColor(a.pal.Text3)
 						}
 						for _, draft := range items {
-							ui.Column(c.Key(draft.key)).Padding(Space12).Gap(Space8).Radius(RadiusCard).Material(a.pal.controlGlass()).Children(func() {
+							ui.Column(c.Key(draft.key)).Padding(Space12).Gap(Space8).Children(func() {
 								ui.Text(c, draft.title).FontSize(13).TextColor(a.pal.Text).MaxLines(1)
 								ui.Text(c, localSessionLabel(draft.key)+" · "+a.sourceName(draft.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
 								status := S("drafts.saved")

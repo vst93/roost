@@ -257,7 +257,7 @@ func (a *App) turnPicker(c *ui.Context, turns []conversationTurn, current int, r
 		} else {
 			panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).MarginTop(Space8)
 		}
-		a.popoverSurface(c, panel.Width(min(float32(304), w-2*Space16)).Radius(RadiusPanel).Clip())
+		a.popoverSurface(panel.Width(min(float32(304), w-2*Space16)).Radius(RadiusPanel).Clip())
 		ui.Row(c).AlignItems(ui.Center).Padding(Space12).Gap(Space8).Children(func() {
 			ui.Text(c, S("turn.title")).FontSize(FontBodySm).Bold().TextColor(a.pal.Text).Grow(1)
 			if b := bareIconSquare(c, "arrow-up", S("turn.previous"), a.actionSize()).Disabled(current == 0); b.Clicked() {

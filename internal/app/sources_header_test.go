@@ -84,9 +84,11 @@ func TestSourcesHeaderDefaultsAreReduced(t *testing.T) {
 		if !slices.Contains(controls, S("sidebar.history")) {
 			t.Errorf("%s header is missing the History tab", layout)
 		}
-		// The permanent third inventory adds one segment to the selector.
-		if len(controls) > 9 {
-			t.Errorf("%s header exposes %d controls (%v), want at most 9", layout, len(controls), controls)
+		if slices.Contains(controls, S("help.title")) {
+			t.Errorf("%s header still exposes the shortcut guide button", layout)
+		}
+		if len(controls) > 8 {
+			t.Errorf("%s header exposes %d controls (%v), want at most 8", layout, len(controls), controls)
 		}
 	}
 	a := focusTestApp(t)

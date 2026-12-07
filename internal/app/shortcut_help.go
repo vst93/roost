@@ -157,10 +157,7 @@ func (a *App) shortcutHelpView(c *ui.Context) {
 						a.closeShortcutHelp()
 					}
 				})
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).Material(a.pal.controlGlass()).Padding(Space4, Space8).Children(func() {
-					ui.Icon(c, icon("search")).Size(15, 15).TextColor(a.pal.AccentText)
-					a.dialogInput(c.Key("shortcut-filter"), &p.query).Label(S("help.filter")).Placeholder(S("help.filter")).AutoFocus().FillWidth()
-				})
+				a.panelSearch(c, ui.Row(c.Key("shortcut-filter")).Shrink(0), &p.query, S("help.filter"), S("help.filter")).AutoFocus()
 				ui.Text(c, S("help.hint")).FontSize(11).TextColor(a.pal.Text3).Padding(0, Space4)
 				items := filteredShortcuts(runtime.GOOS, p.query)
 				ui.Scroll(c.Key("shortcut-reference")).Grow(1).FillWidth().Children(func() {

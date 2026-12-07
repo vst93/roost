@@ -141,7 +141,7 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 	}
 	// The sidebar's own square actions use the same size, so the two rows read
 	// as one family instead of two.
-	for _, label := range []string{S("help.title"), S("header.new")} {
+	for _, label := range []string{S("header.new"), S("header.settings")} {
 		r, ok := tt.Find(label)
 		if !ok {
 			t.Fatalf("G0 %q is no longer reachable", label)

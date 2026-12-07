@@ -56,7 +56,7 @@ func (a *App) contextDetails(c *ui.Context, size float32, s core.Session, model 
 	})
 	pick := ui.PopoverBase(c, trigger, open, func(panel ui.Element) {
 		w, _ := c.Size()
-		a.popoverSurface(c, panel.AttachTo(trigger, ui.AnchorTopEnd, ui.AnchorBottomEnd).MarginBottom(Space8).
+		a.popoverSurface(panel.AttachTo(trigger, ui.AnchorTopEnd, ui.AnchorBottomEnd).MarginBottom(Space8).
 			Width(min(320, w-2*Space16)).Radius(RadiusPanel).Padding(Space16).Gap(Space12))
 		field := func(key, value string) {
 			if value == "" {

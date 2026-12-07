@@ -188,7 +188,7 @@ func (a *App) localServices(c *ui.Context) {
 	for _, r := range results {
 		r := r
 		ui.Column(c.Key(discovery.Key(r.Endpoint))).Gap(Space8).Padding(Space16).
-			Radius(RadiusCard).Border(1, a.pal.Stroke).Material(a.pal.chrome()).
+			Radius(RadiusCard).Border(1, a.pal.Stroke).Material(a.pal.controlGlass()).
 			Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, view.KindLabel(r.Kind)).FontSize(13).Bold().TextColor(a.pal.Text).Grow(1)

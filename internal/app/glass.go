@@ -81,3 +81,24 @@ func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float
 		p.Stroke(bounds, g.rim, max(radii[0], max(radii[1], max(radii[2], radii[3]))), 1)
 	}
 }
+
+// floatingSurface uses the material's own rim and replaces any toolkit shadow.
+func (a *App) floatingSurface(panel ui.Element, surface chromeGlass) ui.Element {
+	return a.pal.Elevation(panel.NoShadow().Border(0, ui.Transparent).Material(surface))
+}
+
+func (a *App) popoverSurface(panel ui.Element) ui.Element {
+	return a.floatingSurface(panel, a.pal.glassSurface(.68, .64))
+}
+
+func (a *App) glassMenu() ui.PopoverMenuButtonOptions {
+	return ui.PopoverMenuButtonOptions{
+		At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd,
+		Panel: func(panel ui.Element) {
+			a.popoverSurface(panel.Padding(Space4).Radius(RadiusCard))
+		},
+		Item: func(item ui.Element) {
+			item.MinHeight(a.actionSize()).Radius(RadiusControl)
+		},
+	}
+}

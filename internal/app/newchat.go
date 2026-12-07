@@ -134,7 +134,8 @@ func (a *App) newChatView(c *ui.Context) {
 }
 
 func (a *App) newChatPanel(c *ui.Context, back ui.Element) {
-	panel := a.overlaySurface(c, ui.Column(c).Width(560).Padding(Space24, Space24).Radius(RadiusPanel).Gap(Space12)).
+	w, _ := c.Size()
+	panel := a.overlaySurface(c, ui.Column(c).Width(min(560, w-2*Space16)).Padding(Space24, Space24).Radius(RadiusPanel).Gap(Space12)).
 		Role(ui.RoleDialog).Label(S("new.title"))
 	panel.Children(func() {
 		ui.Text(c, S("new.title")).FontSize(15).Bold().TextColor(a.pal.Text)

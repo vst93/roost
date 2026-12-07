@@ -73,7 +73,7 @@ func (a *App) requestJumpView(c *ui.Context, asks []core.Ask) {
 		}
 		menu.Popup(func(panel ui.Element) {
 			w, h := c.Size()
-			a.popoverSurface(c, panel.Width(min(float32(400), w-36)).MaxHeight(min(float32(360), h*.55)).
+			a.popoverSurface(panel.Width(min(float32(400), w-36)).MaxHeight(min(float32(360), h*.55)).
 				Padding(Space4).Gap(Space4).Radius(RadiusControl).Clip())
 			ui.Text(c, S("requests.jumpHint")).FontSize(11).TextColor(a.pal.Text3).Wrap().Padding(Space4, Space8)
 			for _, d := range state.items {

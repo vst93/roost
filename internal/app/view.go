@@ -60,13 +60,6 @@ func (a *App) View(c *ui.Context) {
 	a.shortcutHelpView(c)
 }
 
-// popoverSurface styles floating popovers and select menus with the same
-// translucent glass as dialogs and toolbars.
-func (a *App) popoverSurface(c *ui.Context, panel ui.Element) ui.Element {
-	return a.pal.Elevation(panel.Border(1, a.pal.glassRim()).
-		Material(a.pal.glassSurface(.64, .60)))
-}
-
 // overlaySurface styles dialogs independently of the window's native material.
 func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
 	if w, _ := c.Size(); w > 0 {
@@ -81,8 +74,7 @@ func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
 	if !c.Preferences().ReduceMotion {
 		panel = panel.AnimatePose(pose, ui.Animation{Duration: MotionOverlay})
 	}
-	return a.pal.Elevation(panel.Border(1, a.pal.glassRim()).
-		Material(a.pal.glassSurface(.75, .70)))
+	return a.floatingSurface(panel, a.pal.glassSurface(.78, .74))
 }
 
 func (a *App) dialogInput(c *ui.Context, value *string) ui.Element {
@@ -92,6 +84,23 @@ func (a *App) dialogInput(c *ui.Context, value *string) ui.Element {
 		in.MinHeight(TouchTarget)
 	}
 	return in
+}
+
+// panelSearch shares one field surface between the icon and native editor.
+func (a *App) panelSearch(c *ui.Context, row ui.Element, value *string, label, placeholder string) ui.Element {
+	var field ui.Element
+	row.MinWidth(0).Gap(Space8).Padding(0, Space12).
+		AlignItems(ui.Center).Radius(RadiusCard).Border(1, a.pal.fieldRim()).Material(a.pal.controlGlass())
+	row.Children(func() {
+		ui.Icon(c, icon("search")).Size(15, 15).TextColor(a.pal.Text2).Shrink(0)
+		field = a.textInput(c, value).Label(label).Placeholder(placeholder).
+			Height(TouchTarget).FontSize(FontInput).Padding(0).Grow(1).MinWidth(0).
+			Border(0, ui.Transparent).Background(ui.Transparent)
+	})
+	if field.FocusVisible() {
+		row.Border(1, a.pal.AccentText)
+	}
+	return field
 }
 
 // overlayBack centers desktop dialogs and anchors phone sheets to the bottom.
@@ -426,6 +435,11 @@ func (a *App) conversationPane(c *ui.Context, bar ui.TitleBar) {
 			a.terminalView(c)
 		})
 	}
+	bottom := Space8
+	if a.hasSel && !terminal && !a.terminalOnly() {
+		bottom += a.composerOverlayHeight
+	}
+	a.toastLayer(c, bottom)
 }
 
 func (a *App) conversationBody(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
@@ -553,9 +567,6 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 			Gap(Space8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "roost").Font(SerifDisplay).FontSize(17).Bold().TextColor(a.pal.AccentText).Shrink(0)
 			a.inventorySelector(c)
-			if b := bareIconSquare(c, "help", S("help.title"), a.actionSize()); b.KeyShortcuts(0, ui.KeyF1).MinHeight(a.actionSize()).Clicked() {
-				a.openShortcutHelp()
-			}
 		})
 		// All window-level actions live above the inventory. The list below is
 		// deliberately calm: it contains conversations, not another toolbar.
@@ -1210,15 +1221,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 					if m.Item(S("groups.manageLabel")).Chosen() {
 						a.openGroupManager(s.Key())
 					}
-				}, ui.PopoverMenuButtonOptions{Item: func(item ui.Element) {
-					// A drawn menu's rows are the theme's: 32 points, a
-					// pointer's row. On a phone this menu is the header — the
-					// actions that did not fit live in it — so its rows take
-					// the thumb floor through MyGo's per-item hook.
-					if h := a.tapMin(); h > 0 {
-						item.MinHeight(h)
-					}
-				}})
+				}, a.glassMenu())
 			})
 			a.headerPaneSelector(c)
 		}
@@ -1553,7 +1556,6 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, tr
 				a.bodyFocused = true
 			}
 		}
-		a.toastLayer(c)
 	})
 }
 
@@ -2122,7 +2124,7 @@ func (a *App) turnRunning() bool {
 }
 
 // toastLayer draws the transient messages.
-func (a *App) toastLayer(c *ui.Context) {
+func (a *App) toastLayer(c *ui.Context, bottom float32) {
 	ts := a.liveToasts()
 	if len(ts) == 0 {
 		return
@@ -2131,17 +2133,21 @@ func (a *App) toastLayer(c *ui.Context) {
 	// part in the layout, so while a toast was on screen the whole window was
 	// laid out shorter than its own height and the rest stayed black: the
 	// interface visibly jumped whenever a message appeared.
-	ui.Column(c).Absolute().Left(0).Right(0).Bottom(6).IgnoreInput(true).
+	ui.Column(c).Absolute().Left(0).Right(0).Bottom(bottom).IgnoreInput(true).ZIndex(3).
 		AlignItems(ui.Center).Gap(Space8).Children(func() {
 		for _, t := range ts {
 			col := a.pal.Text2
 			if t.err {
 				col = a.pal.Blocked
 			}
-			a.pal.Elevation(ui.Row(c).Padding(Space8, Space16).Radius(RadiusCard).Background(a.pal.Selected).
-				Children(func() {
-					ui.Text(c, t.text).FontSize(12).TextColor(col).MaxWidth(520)
-				}))
+			w, _ := c.Size()
+			a.floatingSurface(ui.Row(c).MaxWidth(min(520, w-2*Space16)).Padding(Space8, Space16).Gap(Space8).
+				AlignItems(ui.Center).Radius(RadiusPill), a.pal.glassSurface(.78, .74)).Children(func() {
+				if t.err {
+					ui.Icon(c, icon("alert")).Size(Space16, Space16).TextColor(col).Shrink(0)
+				}
+				ui.Text(c, t.text).FontSize(12).TextColor(col).Wrap().MinWidth(0).Shrink(1)
+			})
 		}
 	})
 }

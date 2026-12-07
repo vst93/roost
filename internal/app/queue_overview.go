@@ -162,10 +162,7 @@ func (a *App) queuesView(c *ui.Context) {
 					}
 					return
 				}
-				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).Material(a.pal.controlGlass()).Padding(Space4, Space8).Children(func() {
-					ui.Icon(c, icon("search")).Size(15, 15).TextColor(a.pal.AccentText)
-					a.dialogInput(c.Key("queue-filter"), &p.query).Label(S("queues.filter")).Placeholder(S("queues.filter")).AutoFocus().FillWidth()
-				})
+				a.panelSearch(c, ui.Row(c.Key("queue-filter")).Shrink(0), &p.query, S("queues.filter"), S("queues.filter")).AutoFocus()
 				ui.Text(c, S("queues.hint")).FontSize(11).TextColor(a.pal.Text3).Padding(0, Space4)
 				items := a.filterLocalQueues(all, p.query)
 				matched := 0
@@ -183,8 +180,8 @@ func (a *App) queuesView(c *ui.Context) {
 					}
 					ui.Text(c, S(p.notice)).FontSize(11).TextColor(color)
 				}
-				ui.Scroll(c.Key("local-queues")).Grow(1).FillWidth().Children(func() {
-					ui.Column(c).Gap(Space12).FillWidth().Children(func() {
+				ui.Scroll(c.Key("local-queues")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+					ui.Column(c).FillWidth().Dividers(1, a.pal.Stroke).Children(func() {
 						if len(items) == 0 {
 							empty := S("queues.empty")
 							if len(all) == 0 {
@@ -193,7 +190,7 @@ func (a *App) queuesView(c *ui.Context) {
 							ui.Text(c, empty).FontSize(12).TextColor(a.pal.Text3)
 						}
 						for _, q := range items {
-							ui.Column(c.Key(q.key)).Gap(Space8).Padding(Space12).Radius(RadiusCard).Material(a.pal.controlGlass()).Children(func() {
+							ui.Column(c.Key(q.key)).Gap(Space8).Padding(Space12).Children(func() {
 								ui.Text(c, q.title).FontSize(13).Bold().TextColor(a.pal.Text).MaxLines(1)
 								ui.Text(c, string(q.key.Source)+" / "+q.key.ID+" · "+a.sourceName(q.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
 								ui.Text(c, a.queueReason(q.key, q.state)).FontSize(11).TextColor(a.pal.Text2)
