@@ -759,7 +759,7 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, selectedBoun
 	sel := a.hasSel && a.selected == s.Key()
 	bg := ui.Transparent
 	if r.Hovered() {
-		bg = a.pal.Hover
+		bg = a.pal.hoverWash()
 	}
 	ui.Column(c).Padding(0, Space12).Children(func() {
 		e := ui.Column(c).Padding(Space4, Space16).Gap(Space4).Height(RowHeight).Justify(ui.Center).Radius(RadiusControl).

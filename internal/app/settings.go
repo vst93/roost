@@ -133,8 +133,11 @@ func (a *App) settingsNavButton(c *ui.Context, label, glyph string, selected boo
 	if selected {
 		b.Background(a.pal.Selected)
 		ink = a.pal.AccentText
-	} else if b.Hovered() || b.Pressed() {
-		b.Background(a.pal.Hover)
+	} else if b.Pressed() {
+		b.Background(a.pal.pressWash())
+		ink = a.pal.Text
+	} else if b.Hovered() {
+		b.Background(a.pal.hoverWash())
 		ink = a.pal.Text
 	}
 	if glyph != "" {

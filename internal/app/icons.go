@@ -65,9 +65,9 @@ func icon(name string) *ui.SVG {
 func iconButton(c *ui.Context, name, label string) ui.Element {
 	b := ui.ButtonBase(c).Padding(0).Radius(RadiusPill).Label(label).Tooltip(label)
 	if b.Pressed() {
-		b.Background(c.Theme().SurfacePressed.Alpha(.30))
+		b.Background(pressWashOf(c))
 	} else if b.Hovered() {
-		b.Background(c.Theme().SurfaceHover.Alpha(.24))
+		b.Background(hoverWashOf(c))
 	}
 	if b.FocusVisible() {
 		b.FocusRing(true)
@@ -87,9 +87,9 @@ func iconSquare(c *ui.Context, name, label string, size float32) ui.Element {
 func bareIconSquare(c *ui.Context, name, label string, size float32) ui.Element {
 	b := ui.ButtonBase(c).Size(size, size).Radius(RadiusPill).Label(label).Tooltip(label)
 	if b.Pressed() {
-		b.Background(c.Theme().SurfacePressed.Alpha(.30))
+		b.Background(pressWashOf(c))
 	} else if b.Hovered() {
-		b.Background(c.Theme().SurfaceHover.Alpha(.24))
+		b.Background(hoverWashOf(c))
 	}
 	if b.FocusVisible() {
 		b.FocusRing(true)
@@ -107,9 +107,9 @@ func wordedIconButton(c *ui.Context, name, label string, size float32) ui.Elemen
 	b := ui.Button(c, "")
 	b.Label(label)
 	if b.Pressed() {
-		b.Background(c.Theme().SurfacePressed.Alpha(.30))
+		b.Background(pressWashOf(c))
 	} else if b.Hovered() {
-		b.Background(c.Theme().SurfaceHover.Alpha(.24))
+		b.Background(hoverWashOf(c))
 	}
 	if b.FocusVisible() {
 		b.FocusRing(true)

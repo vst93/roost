@@ -320,3 +320,43 @@ func TestWorkspaceInventoryIncludesShellAndRoutesInputByPane(t *testing.T) {
 		t.Fatal("no terminal input sent")
 	}
 }
+
+// TestTranscriptFindsTheSessionFileWithoutAList: a transcript can be asked for
+// before List has run. Answering "no file" then fell back to the pane's screen,
+// which drew the whole terminal as one block of text instead of the
+// conversation. The pane's session file must be found on demand.
+func TestTranscriptFindsTheSessionFileWithoutAList(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pi-session.jsonl")
+	line := `{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-01-02T10:00:01Z","message":{"role":"assistant","content":[{"type":"text","text":"Found it."}]}}`
+	if err := os.WriteFile(path, []byte(line+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sock := fakeHerdrSocket(t, func(method string, _ json.RawMessage) any {
+		if method == "pane.list" {
+			return map[string]any{"panes": []map[string]any{{
+				"pane_id": "w1:p1", "agent": "pi", "workspace_id": "w1",
+				"agent_session": map[string]any{
+					"source": "herdr:pi", "agent": "pi", "kind": "path", "value": path},
+			}}}
+		}
+		return nil
+	})
+	a := New(Config{Socket: sock, SourceID: "src"})
+	defer a.Close()
+	// No List call: the map is empty, exactly as it is early in a session.
+	page, err := a.TranscriptPage(t.Context(), "w1:p1", "", 50)
+	if err != nil {
+		t.Fatalf("TranscriptPage: %v", err)
+	}
+	if len(page.Events) == 0 {
+		t.Fatal("no events")
+	}
+	for _, e := range page.Events {
+		if e.Kind == core.EventNotice {
+			t.Fatalf("fell back to the pane screen: %q", e.Text)
+		}
+	}
+	if page.Events[0].Text != "Found it." {
+		t.Errorf("text = %q, want the agent's message", page.Events[0].Text)
+	}
+}

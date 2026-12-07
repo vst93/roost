@@ -64,7 +64,44 @@ func (p Palette) segmentedTrack() chromeGlass {
 }
 
 func (p Palette) controlGlassHover() chromeGlass {
-	return chromeGlass{tint: p.Hover.Alpha(.48)}
+	return chromeGlass{tint: p.hoverWash()}
+}
+
+// hoverWash is the tint a control takes under the pointer.
+//
+// It is a wash, not a palette colour: on a light panel the palette's Hover is
+// itself a pale grey, and laying a pale grey over a pale panel lands within
+// 1.02 of it — a hover you cannot see. A low-opacity black on light and white
+// on dark is the same 1.2 step in both themes, which is what a hover should be.
+func (p Palette) hoverWash() ui.Color {
+	if p.isLight() {
+		return ui.RGBA(0, 0, 0, .08)
+	}
+	return ui.RGBA(255, 255, 255, .08)
+}
+
+// hoverWashOf and pressWashOf are the same rule for the helpers that only have
+// a context, not a palette. They read the theme the frame is drawing in.
+func hoverWashOf(c *ui.Context) ui.Color {
+	if c.Theme().Dark {
+		return ui.RGBA(255, 255, 255, .08)
+	}
+	return ui.RGBA(0, 0, 0, .08)
+}
+
+func pressWashOf(c *ui.Context) ui.Color {
+	if c.Theme().Dark {
+		return ui.RGBA(255, 255, 255, .13)
+	}
+	return ui.RGBA(0, 0, 0, .13)
+}
+
+// pressWash is the same idea, one step further.
+func (p Palette) pressWash() ui.Color {
+	if p.isLight() {
+		return ui.RGBA(0, 0, 0, .13)
+	}
+	return ui.RGBA(255, 255, 255, .13)
 }
 
 func (p Palette) controlGlassPressed() chromeGlass {

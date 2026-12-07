@@ -579,8 +579,52 @@ func (a *Adapter) Transcript(ctx context.Context, paneID string, limit int) ([]c
 
 func (a *Adapter) transcriptFile(paneID string) (string, string) {
 	a.mu.Lock()
+	path, source := a.files[paneID], a.sources[paneID]
+	a.mu.Unlock()
+	if path != "" {
+		return path, source
+	}
+	// The map is filled by List, and a transcript can be asked for before a
+	// list has run or after a failed one. Answering "no file" then falls back
+	// to the pane's screen, which reads as the whole conversation turning into
+	// one block of terminal text. Ask the runtime directly instead.
+	a.refreshTranscriptFile(context.Background(), paneID)
+	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.files[paneID], a.sources[paneID]
+}
+
+// refreshTranscriptFile looks one pane up and records the session file its
+// runtime names, if any.
+func (a *Adapter) refreshTranscriptFile(ctx context.Context, paneID string) {
+	p, err := a.rpc()
+	if err != nil {
+		return
+	}
+	panes, err := listPanes(ctx, p)
+	if err != nil {
+		return
+	}
+	files, sources := map[string]string{}, map[string]string{}
+	for _, e := range panes {
+		if e.PaneID == "" || e.AgentSession.Kind != "path" || e.AgentSession.Value == "" {
+			continue
+		}
+		files[e.PaneID] = e.AgentSession.Value
+		sources[e.PaneID] = firstNonEmpty(e.AgentSession.Source, e.AgentSession.Agent, e.Agent)
+	}
+	a.mu.Lock()
+	if a.files == nil {
+		a.files = map[string]string{}
+	}
+	if a.sources == nil {
+		a.sources = map[string]string{}
+	}
+	for id, path := range files {
+		a.files[id] = path
+		a.sources[id] = sources[id]
+	}
+	a.mu.Unlock()
 }
 
 // TranscriptPage gives panes with a runtime-reported Agent session the same
