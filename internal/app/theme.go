@@ -459,7 +459,7 @@ func (p Palette) lensTint() (ui.Color, ui.Color) {
 }
 
 func (p Palette) composerGlass() chromeGlass {
-	return p.glassSurface(.42, .38, 6)
+	return p.glassSurface(.62, .58)
 }
 
 func (p Palette) fieldFill() ui.Color {

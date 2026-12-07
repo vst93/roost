@@ -19,6 +19,30 @@ type content struct {
 	Content *content `json:"content,omitempty"`
 }
 
+type configOption struct {
+	Category string          `json:"category"`
+	Current  json.RawMessage `json:"currentValue"`
+}
+
+func applyConfig(info *core.Session, options []configOption) {
+	if options == nil {
+		return
+	}
+	model, effort := "", ""
+	for _, option := range options {
+		switch option.Category {
+		case "model":
+			_ = json.Unmarshal(option.Current, &model)
+		case "thought_level":
+			_ = json.Unmarshal(option.Current, &effort)
+		}
+	}
+	if info.Model != "" && info.Model != model {
+		info.ContextUsage = nil
+	}
+	info.Model, info.ThinkingEffort = model, effort
+}
+
 type update struct {
 	Type   string `json:"sessionUpdate"`
 	Title  string `json:"title"`
@@ -32,6 +56,9 @@ type update struct {
 	Body   json.RawMessage `json:"content"`
 	Input  json.RawMessage `json:"rawInput"`
 	Output json.RawMessage `json:"rawOutput"`
+	Used   *int64          `json:"used"`
+	Size   int64           `json:"size"`
+	Config []configOption  `json:"configOptions"`
 }
 
 func (c *connection) handle(msg packet) {
@@ -154,14 +181,30 @@ func (c *connection) update(id string, u update) {
 			c.publish(core.Notice{Session: u.Child, SessionInfo: &info})
 			c.changed(s)
 		}
+	case "usage_update":
+		if u.Used == nil || *u.Used < 0 || u.Size <= 0 {
+			return
+		}
+		usage := core.ContextUsage{Used: *u.Used, Size: u.Size}
+		if s.info.ContextUsage == nil || *s.info.ContextUsage != usage {
+			s.info.ContextUsage = &usage
+			c.publishSessionInfo(s)
+		}
+	case "config_option_update":
+		applyConfig(&s.info, u.Config)
+		c.publishSessionInfo(s)
 	case "session_info_update":
 		if u.Title != "" {
 			s.info.Title = u.Title
-			if !c.replaying(s) {
-				info := s.info
-				c.publish(core.Notice{Session: id, SessionInfo: &info})
-			}
+			c.publishSessionInfo(s)
 		}
+	}
+}
+
+func (c *connection) publishSessionInfo(s *session) {
+	if !c.replaying(s) {
+		info := s.info
+		c.publish(core.Notice{Session: info.ID, SessionInfo: &info})
 	}
 }
 

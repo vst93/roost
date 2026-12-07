@@ -190,6 +190,8 @@ type Session struct {
 	AgentSession *SessionRef `json:"agentSession,omitempty"`
 	// ThinkingEffort holds the reasoning/thinking depth when reported by the runtime.
 	ThinkingEffort string `json:"thinkingEffort,omitempty"`
+	// ContextUsage is the runtime’s latest reported context occupancy.
+	ContextUsage *ContextUsage `json:"contextUsage,omitempty"`
 	// Runtime distinguishes the two herdr runtimes ("tui" / "core"), empty for
 	// a family that has only one.
 	Runtime string `json:"runtime,omitempty"`
@@ -292,6 +294,14 @@ type Event struct {
 	At        time.Time `json:"at"`
 	// Tokens is the usage of the turn this event ends, when known.
 	Tokens *Tokens `json:"tokens,omitempty"`
+	// Model is the model used for this response, when recorded.
+	Model string `json:"model,omitempty"`
+}
+
+// ContextUsage counts tokens in the model's context window at a reported instant.
+type ContextUsage struct {
+	Used int64 `json:"used"`
+	Size int64 `json:"size"`
 }
 
 // Tokens is a turn's token accounting, shown as small metadata.

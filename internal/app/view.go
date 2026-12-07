@@ -64,7 +64,7 @@ func (a *App) View(c *ui.Context) {
 // translucent glass as dialogs and toolbars.
 func (a *App) popoverSurface(c *ui.Context, panel ui.Element) ui.Element {
 	return a.pal.Elevation(panel.Border(1, a.pal.glassRim()).
-		Material(a.pal.glassSurface(.64, .60, Space12)))
+		Material(a.pal.glassSurface(.64, .60)))
 }
 
 // overlaySurface styles dialogs independently of the window's native material.
@@ -82,7 +82,7 @@ func (a *App) overlaySurface(c *ui.Context, panel ui.Element) ui.Element {
 		panel = panel.AnimatePose(pose, ui.Animation{Duration: MotionOverlay})
 	}
 	return a.pal.Elevation(panel.Border(1, a.pal.glassRim()).
-		Material(a.pal.glassSurface(.75, .70, Space16)))
+		Material(a.pal.glassSurface(.75, .70)))
 }
 
 func (a *App) dialogInput(c *ui.Context, value *string) ui.Element {
@@ -272,7 +272,7 @@ func (a *App) glassSegmented(c *ui.Context, selected *int, labels ...string) ui.
 	index := min(max(*selected, 0), len(labels)-1)
 	parts := ui.SegmentedBase(c, selected, len(labels))
 	track := parts.Track.FillEqually().Padding(Space4).Gap(Space4).Radius(RadiusPill).
-		Border(1, a.pal.glassRim()).Material(a.pal.controlGlass()).Label("Options")
+		Border(1, a.pal.glassRim()).Material(a.pal.chrome()).Label("Options")
 	position := float32(index)
 	if c.Preferences().ReduceMotion {
 		position = track.Jump("glass-segment-position", position)
@@ -447,77 +447,6 @@ func (a *App) conversationBody(c *ui.Context, bar ui.TitleBar, turns []conversat
 	}
 	if a.searching {
 		a.searchOverlay(c, bar)
-	}
-}
-
-// chromeGlass is the shared liquid-glass surface for bars, controls and
-// floating chips. The tint is deliberately a material colour rather than
-// transparent white: white-on-white is invisible in the light theme.
-type chromeGlass struct {
-	tint ui.Color
-	blur float32
-	rim  ui.Color
-}
-
-func (p Palette) glassRim() ui.Color {
-	if p.isLight() {
-		return p.Hairline.Alpha(.72)
-	}
-	return ui.RGBA(255, 255, 255, .18)
-}
-
-// chrome is used by floating bars and grouped controls. It stays translucent
-// enough to show the content moving behind it, while the tinted face and rim
-// make the material legible on both white and dark canvases.
-func (p Palette) glassSurface(light, dark float32, blur float32) chromeGlass {
-	opacity := dark
-	if p.isLight() {
-		opacity = light
-	}
-	return chromeGlass{tint: p.Elevated.Alpha(opacity), blur: blur, rim: p.glassRim()}
-}
-
-func (p Palette) chrome() chromeGlass {
-	return p.glassSurface(.28, .24, Space4)
-}
-
-// Controls often sit inside another surface and use a lighter treatment.
-func (p Palette) controlGlass() chromeGlass {
-	surface := p.glassSurface(.25, .21, Space4)
-	surface.rim = ui.Transparent
-	return surface
-}
-
-func (p Palette) controlGlassHover() chromeGlass {
-	return chromeGlass{tint: p.Hover.Alpha(.48), blur: Space4}
-}
-
-func (p Palette) controlGlassPressed() chromeGlass {
-	return chromeGlass{tint: p.Selected.Alpha(.65), blur: Space4}
-}
-
-func (p Palette) primaryGlass() chromeGlass {
-	return chromeGlass{tint: p.AccentFill.Alpha(.94), blur: Space4}
-}
-
-func (p Palette) primaryGlassHover() chromeGlass {
-	return chromeGlass{tint: p.AccentHover.Alpha(.96), blur: Space4}
-}
-
-func (p Palette) primaryGlassPressed() chromeGlass {
-	return chromeGlass{tint: p.AccentHover.Alpha(1), blur: 0}
-}
-
-func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float32) {
-	tint := g.tint
-	if p.Preferences().ReduceTransparency {
-		tint.A = 255
-	} else {
-		glass.Blur{Radius: g.blur}.PaintMaterial(p, bounds, radii)
-	}
-	p.FillRadii(bounds, radii, tint)
-	if g.rim.A > 0 {
-		p.Stroke(bounds, g.rim, max(radii[0], max(radii[1], max(radii[2], radii[3]))), 1)
 	}
 }
 
@@ -1814,7 +1743,7 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event, w float32) 
 				// three lines tall, and the panel radius at 20 turns a
 				// one-line message into a pill. The card radius keeps the
 				// corner soft without swallowing the shape.
-				ui.Column(c).MaxWidth(min(560, w*0.88)).Padding(Space12, Space16).Radius(RadiusCard).
+				ui.Column(c).MaxWidth(w*.80).MinWidth(0).Padding(Space12, Space16).Radius(RadiusCard).
 					Background(a.pal.Bubble).Children(func() {
 					a.transcriptMarkdown(c, e)
 				})

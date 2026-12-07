@@ -238,7 +238,8 @@ func (a *Adapter) Create(ctx context.Context, opts adapter.CreateOptions) (core.
 		return core.Session{}, errors.New("ACP requires an absolute working directory")
 	}
 	var reply struct {
-		ID string `json:"sessionId"`
+		ID     string         `json:"sessionId"`
+		Config []configOption `json:"configOptions"`
 	}
 	if err := c.wire.call(ctx, "session/new", sessionArgs(cwd), &reply); err != nil {
 		return core.Session{}, err
@@ -250,6 +251,7 @@ func (a *Adapter) Create(ctx context.Context, opts adapter.CreateOptions) (core.
 	s := c.ensure(reply.ID)
 	s.loaded = true
 	s.info.Title, s.info.Cwd, s.info.Status = opts.Title, cwd, core.StatusIdle
+	applyConfig(&s.info, reply.Config)
 	info := s.info
 	info.Writable, info.Source = true, a.cfg.SourceID
 	c.publish(core.Notice{Session: info.ID, SessionInfo: &info})
@@ -315,12 +317,18 @@ func (c *connection) load(s *session, id, cwd string) {
 	defer cancel()
 	params := sessionArgs(cwd)
 	params["sessionId"] = id
-	err := c.wire.call(ctx, "session/load", params, nil)
+	var reply struct {
+		Config []configOption `json:"configOptions"`
+	}
+	err := c.wire.call(ctx, "session/load", params, &reply)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s.loadErr = err
 	s.loaded = err == nil
 	if err == nil {
+		applyConfig(&s.info, reply.Config)
+		info := s.info
+		c.publish(core.Notice{Session: id, SessionInfo: &info})
 		s.finishChunk()
 		for _, child := range c.sessions {
 			if child.info.ParentID != "" {
@@ -331,6 +339,7 @@ func (c *connection) load(s *session, id, cwd string) {
 		}
 	}
 	if err != nil {
+		s.info.ContextUsage = nil
 		s.events, s.tools, s.children = nil, make(map[string]int), make(map[string]int)
 		c.removeChildren(id)
 	}

@@ -599,7 +599,7 @@ func piBlocks(msg map[string]any, id string, at time.Time) []core.Event {
 		if strings.TrimSpace(text) != "" && role != "system" {
 			out = append(out, core.Event{ID: id, Kind: core.EventMessage, Role: r, Text: text, At: at})
 		}
-		return out
+		return piResponseMetadata(msg, out)
 	}
 	blocks, _ := msg["content"].([]any)
 	for i, b := range blocks {
@@ -629,7 +629,23 @@ func piBlocks(msg map[string]any, id string, at time.Time) []core.Event {
 			out = append(out, core.Event{ID: eid, Kind: core.EventMessage, Role: r, Text: text, At: at})
 		}
 	}
-	return out
+	return piResponseMetadata(msg, out)
+}
+
+// Each assistant record describes one model response, including tool-only calls.
+func piResponseMetadata(msg map[string]any, events []core.Event) []core.Event {
+	if len(events) == 0 || msg["role"] != "assistant" {
+		return events
+	}
+	last := &events[len(events)-1]
+	last.Model, _ = msg["model"].(string)
+	usage, _ := msg["usage"].(map[string]any)
+	in, _ := usage["input"].(float64)
+	out, _ := usage["output"].(float64)
+	if in > 0 || out > 0 {
+		last.Tokens = &core.Tokens{In: int(in), Out: int(out)}
+	}
+	return events
 }
 
 // jsonText renders a JSON value as text, empty for nothing.

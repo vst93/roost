@@ -110,7 +110,7 @@ func (a *App) composerView(c *ui.Context) {
 			canSubmit := caps.Has(core.CapSend) || !online && !a.sourceOf(k.Source).Kind.ReadOnly()
 			size := max(Space32, a.tapMin())
 			ui.Row(c.Key("composer-footer")).Padding(0, 0, 0, Space8).Gap(Space8).MinHeight(size).AlignItems(ui.Center).Children(func() {
-				a.composerContext(c, running, !unsaved && a.composer != "")
+				a.composerContext(c, size, running, !unsaved && a.composer != "")
 				if canStop {
 					a.composerStopButton(c.Key("stop"), size, stopping)
 				}
@@ -152,7 +152,7 @@ func (a *App) composerEditor(c *ui.Context, k core.SessionKey, maxHeight float32
 	})
 }
 
-func (a *App) composerContext(c *ui.Context, running, saved bool) {
+func (a *App) composerContext(c *ui.Context, size float32, running, saved bool) {
 	ui.Row(c).Grow(1).MinWidth(0).Gap(Space8).AlignItems(ui.Center).Children(func() {
 		if running {
 			ui.Row(c).Gap(Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
@@ -162,21 +162,24 @@ func (a *App) composerContext(c *ui.Context, running, saved bool) {
 			})
 		}
 		if s, ok := a.session(); ok {
-			var parts []string
+			model, tokens := latestResponseMetadata(a.transcript, a.preview)
 			if s.Model != "" {
-				parts = append(parts, s.Model)
+				model = s.Model
+			}
+			var parts []string
+			if model != "" {
+				parts = append(parts, model)
 				if s.ThinkingEffort != "" {
 					parts = append(parts, s.ThinkingEffort)
 				}
 			}
-			if s.Agent != "" && s.Agent != s.Model {
+			if s.Agent != "" && s.Agent != model {
 				parts = append(parts, s.Agent)
 			}
-			if len(parts) > 0 {
-				meta := strings.Join(parts, " · ")
-				ui.Text(c, meta).FontSize(FontLabel).TextColor(a.pal.Text2).Shrink(1).MinWidth(0).
-					SingleLine().Ellipsis("…").Tooltip(meta)
-			}
+			meta := strings.Join(parts, " · ")
+			ui.Text(c, meta).FontSize(FontLabel).TextColor(a.pal.Text2).Grow(1).Shrink(1).MinWidth(0).
+				SingleLine().Ellipsis("…").Tooltip(meta)
+			a.contextDetails(c.Key(a.selected), size, s, model, tokens)
 		}
 		if saved {
 			label := S("composer.saved")
