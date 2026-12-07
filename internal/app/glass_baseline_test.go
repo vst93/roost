@@ -27,7 +27,9 @@ func TestGlassBaselineMaterials(t *testing.T) {
 		{material{"chrome", .28, .24, true, true}, func(p Palette) chromeGlass { return p.chrome() }},
 		{material{"composerGlass", .62, .58, true, true}, func(p Palette) chromeGlass { return p.composerGlass() }},
 		{material{"barSurface", .34, .30, false, true}, func(p Palette) chromeGlass { return p.barSurface() }},
-		{material{"segmentedTrack", .30, .26, false, true}, func(p Palette) chromeGlass { return p.segmentedTrack() }},
+		// The track is the one material whose tint differs by theme: light mode
+		// needs a darker tint than the glass shader will keep visible.
+		{material{"segmentedTrack", .55, .26, false, true}, func(p Palette) chromeGlass { return p.segmentedTrack() }},
 		{material{"controlGlass", .25, .21, false, false}, func(p Palette) chromeGlass { return p.controlGlass() }},
 		{material{"popover", .68, .64, true, true}, func(p Palette) chromeGlass { return p.glassSurface(.68, .64) }},
 		{material{"dialog", .78, .74, true, true}, func(p Palette) chromeGlass { return p.glassSurface(.78, .74) }},
@@ -66,19 +68,22 @@ func TestGlassBaselineOneCanvas(t *testing.T) {
 }
 
 // The sidebar lens keeps its two tints and the inner hairline that gives it an
-// edge over a uniform canvas.
+// edge over a uniform canvas. In light mode both ends stay light: a lens that
+// faded to the canvas left the sidebar with no edge of its own.
 func TestGlassBaselineSidebarLens(t *testing.T) {
 	for _, pal := range []Palette{Dark(), Light()} {
 		top, bottom := pal.lensTint()
-		wantTop, wantBottom := pal.Elevated, pal.Bg
 		if pal.isLight() {
-			wantTop, wantBottom = pal.Bg, pal.Elevated
+			if top != pal.Bg.Alpha(.72) || bottom != pal.Bg.Alpha(.50) {
+				t.Errorf("light lens = %v → %v, want Bg@.72 → Bg@.50", top, bottom)
+			}
+			if top.A < 120 || bottom.A < 100 {
+				t.Errorf("light lens fades to the canvas: %d → %d", top.A, bottom.A)
+			}
+			continue
 		}
-		if top.R != wantTop.R || top.G != wantTop.G || top.B != wantTop.B {
-			t.Errorf("%v: lens top = %v, want %v", pal.isLight(), top, wantTop)
-		}
-		if bottom.R != wantBottom.R || bottom.G != wantBottom.G || bottom.B != wantBottom.B {
-			t.Errorf("%v: lens bottom = %v, want %v", pal.isLight(), bottom, wantBottom)
+		if top != pal.Elevated.Alpha(.26) || bottom != pal.Bg.Alpha(.10) {
+			t.Errorf("dark lens = %v → %v, want Elevated@.26 → Bg@.10", top, bottom)
 		}
 	}
 }

@@ -464,7 +464,10 @@ func (a *App) markdownTheme() *markdown.Theme {
 
 func (p Palette) lensTint() (ui.Color, ui.Color) {
 	if p.isLight() {
-		return p.Bg.Alpha(.46), p.Elevated.Alpha(.14)
+		// Both ends stay light: a lens that faded to the canvas left the
+		// sidebar with no edge of its own, and the segments on top of it with
+		// nothing to sit against.
+		return p.Bg.Alpha(.72), p.Bg.Alpha(.50)
 	}
 	return p.Elevated.Alpha(.26), p.Bg.Alpha(.10)
 }
