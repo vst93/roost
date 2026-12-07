@@ -250,42 +250,30 @@ func TestTranscriptStartsUnderTheHeader(t *testing.T) {
 	}
 }
 
-// A control inside the window carries no outline of its own. The header's
-// toolbar, its action cluster and the segmented controls used to paint the
-// glass shader's rim, which read as a stray box around each of them.
-func TestHeaderSurfacesHaveNoStrayOutline(t *testing.T) {
-	a := newTest(t)
-	waitSessions(t, a)
-	a.open(a.groups()[0].Rows[0].Session.Key())
-	waitLoad(t, a)
+// A control inside the window is still liquid glass: it refracts its backdrop
+// like every other floating surface, and it adds no rim of its own on top of
+// the one the shader lights. Both halves matter — painting a flat fill removed
+// the glass, and a Border drew a second line around the first.
+func TestHeaderSurfacesStayGlassWithoutASecondRim(t *testing.T) {
 	for _, palette := range []Palette{Dark(), Light()} {
-		a.pal = palette
-		a.theme = palette.Theme(!palette.isLight())
-		tt := ui.NewTester(a.View, 1240, 820)
-		tt.Frame()
-		img := tt.Image()
-		canvas := palette.conversationCanvas()
-		// A pixel just inside the top edge of the header bar: the bar's fill,
-		// not a lit line between it and the transcript.
-		for _, name := range []string{S("header.search"), S("header.more")} {
-			r, ok := tt.Find(name)
-			if !ok {
-				t.Fatalf("%v: %q missing", palette.isLight(), name)
+		for name, surface := range map[string]chromeGlass{
+			"bar":       palette.barSurface(),
+			"segmented": palette.segmentedTrack(),
+		} {
+			if !surface.refract {
+				t.Errorf("%v: the %s is a flat fill, not glass", palette.isLight(), name)
 			}
-			// The bar's surface at the action's own height, left of the glyph.
-			x := int(r.X - Space12)
-			y := int(r.Y + r.H/2)
-			got := img.RGBAAt(x, y)
-			delta := absInt(int(got.R)-int(canvas.R)) + absInt(int(got.G)-int(canvas.G)) + absInt(int(got.B)-int(canvas.B))
-			if delta < 4 {
-				t.Errorf("%v: the bar behind %q is the canvas itself (%v vs %v)", palette.isLight(), name, got, canvas)
+			if surface.rim.A != 0 {
+				t.Errorf("%v: the %s adds its own rim over the shader's", palette.isLight(), name)
 			}
-			// And the topmost row of that bar is the bar's own fill, not a
-			// brighter rim line.
-			top := img.RGBAAt(x, int(r.Y-Space4))
-			if luma(top) > luma(got)+10 {
-				t.Errorf("%v: a rim line sits above %q: %v over %v", palette.isLight(), name, top, got)
+			if surface.tint.A == 0 {
+				t.Errorf("%v: the %s has no tint", palette.isLight(), name)
 			}
+		}
+		// The shared chrome keeps its rim: a pane floating over moving content
+		// needs the lit edge that a control inside a bar does not.
+		if palette.chrome().rim.A == 0 || !palette.chrome().refract {
+			t.Errorf("%v: floating chrome lost its glass or its rim", palette.isLight())
 		}
 	}
 }
