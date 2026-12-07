@@ -79,6 +79,10 @@ type Palette struct {
 
 func (p Palette) isLight() bool { return p.Panel.R > p.Text.R }
 
+// conversationCanvas is the window's one background. The sidebar, the
+// transcript and the floating chrome all sit on it: a different tone under the
+// sidebar drew a seam down the middle of the window, and the lens above it lost
+// the backdrop it is meant to tint.
 func (p Palette) conversationCanvas() ui.Color {
 	if p.isLight() {
 		return ui.Hex("#e9edf3")

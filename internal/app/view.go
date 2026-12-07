@@ -28,7 +28,7 @@ func (a *App) View(c *ui.Context) {
 	c.SetTheme(a.theme)
 	a.shortcuts(c)
 	// Paint an opaque base for the sidebar and translucent controls.
-	c.Root().Background(a.pal.Panel)
+	c.Root().Background(a.pal.conversationCanvas())
 
 	if a.screen == ScreenSettings {
 		a.settingsView(c)
@@ -280,7 +280,7 @@ func (a *App) glassSegmented(c *ui.Context, selected *int, labels ...string) ui.
 	index := min(max(*selected, 0), len(labels)-1)
 	parts := ui.SegmentedBase(c, selected, len(labels))
 	track := parts.Track.FillEqually().Padding(Space4).Gap(Space4).Radius(RadiusPill).
-		Border(1, a.pal.glassRim()).Material(a.pal.chrome()).Label("Options")
+		Material(a.pal.segmentedTrack()).Label("Options")
 	position := float32(index)
 	if c.Preferences().ReduceMotion {
 		position = track.Jump("glass-segment-position", position)
@@ -417,10 +417,6 @@ func (a *App) tabBar(c *ui.Context) {
 // The transcript can scroll under the header glass. Terminal has its own body
 // below the same header, while the hidden chat keeps its native editor alive.
 func (a *App) conversationPane(c *ui.Context, bar ui.TitleBar) {
-	if a.pal.isLight() {
-		ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true).
-			ZIndex(-1).Background(a.pal.conversationCanvas())
-	}
 	turns := conversationTurns(a.transcript)
 	a.header(c, bar, turns)
 	terminal := a.termOpen && a.term != nil
@@ -514,7 +510,7 @@ func (a *App) latestButton(c *ui.Context) {
 	label := S("chat.latest")
 	surface := a.pal.chrome()
 	b := ui.ButtonBase(c).Label(label).Height(a.actionSize()).Padding(0, Space12).
-		Gap(Space8).Radius(RadiusPill).Border(1, a.pal.glassRim()).
+		Gap(Space8).Radius(RadiusPill).
 		Shadow(0, 4, Space12, 0, a.pal.Shadow.Alpha(.20))
 	ink := a.pal.Text2
 	if b.Pressed() {
@@ -1097,7 +1093,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 	ui.Row(c).Absolute().Left(Space8).Right(Space8).Top(a.headerTop(bar)).Height(ToolbarHeight).
 		Gap(Space4).AlignItems(ui.Center).PassThrough().ZIndex(2).Children(func() {
 		ui.Row(c).Height(surfaceHeight).Padding(0, Space12).Gap(Space8).AlignItems(ui.Center).
-			Shrink(1).MinWidth(0).Radius(RadiusPanel).DragWindow().Material(a.pal.chrome()).Children(func() {
+			Shrink(1).MinWidth(0).Radius(RadiusPanel).DragWindow().Material(a.pal.barSurface()).Children(func() {
 			if !wide(c) {
 				if b := bareIconSquare(c, "chevron-left", S("header.back"), a.actionSize()); b.Clicked() {
 					a.showSessionList()
@@ -1159,7 +1155,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 			w, _ := c.Size()
 			compactTools := a.hasOriginalTerminal() && w < 540
 			ui.Row(c).Height(surfaceHeight).Shrink(0).Gap(headerActionGap).AlignItems(ui.Center).Padding(Space4).
-				Radius(RadiusPill).Material(a.pal.chrome()).Children(func() {
+				Radius(RadiusPill).Material(a.pal.barSurface()).Children(func() {
 				if !caps.Has(core.CapSend) {
 					label := S("settings.readonly")
 					ui.Row(c.Key("readonly-status")).Height(a.actionSize()).MinWidth(a.actionSize()).Center().Gap(Space4).

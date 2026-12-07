@@ -123,7 +123,7 @@ func (a *App) searchBar(c *ui.Context) ui.Element {
 	}
 	panel := ui.Column(c).Width(width).Height(height).AlignSelf(ui.End).
 		Padding(Space12).Gap(Space8).Radius(RadiusPanel).
-		Border(1, a.pal.glassRim()).Material(a.pal.chrome())
+		Material(a.pal.chrome())
 	panel.Children(func() {
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Radius(RadiusCard).
 			Material(a.pal.controlGlass()).Padding(Space4, Space8).Children(func() {

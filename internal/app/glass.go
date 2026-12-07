@@ -44,6 +44,28 @@ func (p Palette) controlGlass() chromeGlass {
 	return surface
 }
 
+// barSurface is the fill of a bar or an action cluster that sits inside the
+// window: the header, its tools and the terminal's actions. It is opaque enough
+// to hold its shape over the transcript, and it carries no rim, so a toolbar
+// reads as part of the window rather than as an outlined box.
+func (p Palette) barSurface() chromeGlass {
+	if p.isLight() {
+		return chromeGlass{tint: p.Bg.Alpha(.96)}
+	}
+	return chromeGlass{tint: p.Elevated.Alpha(.94)}
+}
+
+// segmentedTrack is the capsule a row of segments sits in. It is a filled
+// surface, not a floating pane: the shader's rim around a control this small
+// reads as a stray outline, and a tint as light as a nested control's leaves
+// nothing for the segments to belong to.
+func (p Palette) segmentedTrack() chromeGlass {
+	if p.isLight() {
+		return chromeGlass{tint: p.Bg.Alpha(.94)}
+	}
+	return chromeGlass{tint: p.Elevated.Alpha(.92)}
+}
+
 func (p Palette) controlGlassHover() chromeGlass {
 	return chromeGlass{tint: p.Hover.Alpha(.48)}
 }

@@ -35,8 +35,9 @@ func frameWith(t *testing.T, a *App, shows bool, w, h int) *image.RGBA {
 	return tt.Image()
 }
 
-// The sidebar lens keeps its own backdrop. The light chat canvas adds contrast to the glass.
-func TestLightChatCanvasSeparatesTheGlassFromItsBackdrop(t *testing.T) {
+// The window is one surface. The sidebar and the transcript share a background,
+// and the lens over the sidebar is what separates the two halves.
+func TestSidebarAndTranscriptShareOneBackground(t *testing.T) {
 	for _, palette := range []Palette{Dark(), Light()} {
 		a := newTest(t)
 		waitSessions(t, a)
@@ -47,12 +48,11 @@ func TestLightChatCanvasSeparatesTheGlassFromItsBackdrop(t *testing.T) {
 			left := img.RGBAAt(int(SidebarWidth)-1, 620)
 			right := img.RGBAAt(900, 620)
 			canvas := palette.conversationCanvas()
-			if left.R != palette.Panel.R || left.G != palette.Panel.G || left.B != palette.Panel.B ||
-				right.R != canvas.R || right.G != canvas.G || right.B != canvas.B || left.A != 255 || right.A != 255 {
-				t.Fatalf("sidebar or chat canvas differs from its color: %+v and %+v", left, right)
+			if left != right || left.R != canvas.R || left.G != canvas.G || left.B != canvas.B || left.A != 255 {
+				t.Fatalf("the two halves are not one background: %+v and %+v, want %+v", left, right, canvas)
 			}
-			if palette.isLight() && (right.R >= left.R || int(right.B)-int(right.R) <= int(left.B)-int(left.R)) {
-				t.Fatalf("light chat canvas has insufficient cool tint: %+v beside %+v", right, left)
+			if palette.isLight() && (canvas.R >= palette.Bg.R || int(canvas.B)-int(canvas.R) <= int(palette.Bg.B)-int(palette.Bg.R)) {
+				t.Fatalf("light canvas lost its cool tint against the window: %+v", canvas)
 			}
 			if img.RGBAAt(160, 120) == left && img.RGBAAt(160, 710) == left {
 				t.Fatal("sidebar lens did not tint its backdrop")
@@ -248,4 +248,51 @@ func TestTranscriptStartsUnderTheHeader(t *testing.T) {
 		t.Errorf("the topmost content starts at y=%g, below the %g toolbar band: the pane still begins under the header instead of at the window's top",
 			top, ToolbarHeight)
 	}
+}
+
+// A control inside the window carries no outline of its own. The header's
+// toolbar, its action cluster and the segmented controls used to paint the
+// glass shader's rim, which read as a stray box around each of them.
+func TestHeaderSurfacesHaveNoStrayOutline(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	a.open(a.groups()[0].Rows[0].Session.Key())
+	waitLoad(t, a)
+	for _, palette := range []Palette{Dark(), Light()} {
+		a.pal = palette
+		a.theme = palette.Theme(!palette.isLight())
+		tt := ui.NewTester(a.View, 1240, 820)
+		tt.Frame()
+		img := tt.Image()
+		canvas := palette.conversationCanvas()
+		// A pixel just inside the top edge of the header bar: the bar's fill,
+		// not a lit line between it and the transcript.
+		for _, name := range []string{S("header.search"), S("header.more")} {
+			r, ok := tt.Find(name)
+			if !ok {
+				t.Fatalf("%v: %q missing", palette.isLight(), name)
+			}
+			// The bar's surface at the action's own height, left of the glyph.
+			x := int(r.X - Space12)
+			y := int(r.Y + r.H/2)
+			got := img.RGBAAt(x, y)
+			delta := absInt(int(got.R)-int(canvas.R)) + absInt(int(got.G)-int(canvas.G)) + absInt(int(got.B)-int(canvas.B))
+			if delta < 4 {
+				t.Errorf("%v: the bar behind %q is the canvas itself (%v vs %v)", palette.isLight(), name, got, canvas)
+			}
+			// And the topmost row of that bar is the bar's own fill, not a
+			// brighter rim line.
+			top := img.RGBAAt(x, int(r.Y-Space4))
+			if luma(top) > luma(got)+10 {
+				t.Errorf("%v: a rim line sits above %q: %v over %v", palette.isLight(), name, top, got)
+			}
+		}
+	}
+}
+
+func luma(c interface {
+	RGBA() (uint32, uint32, uint32, uint32)
+}) int {
+	r, g, b, _ := c.RGBA()
+	return int(r>>8)*299/1000 + int(g>>8)*587/1000 + int(b>>8)*114/1000
 }
