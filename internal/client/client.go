@@ -61,6 +61,8 @@ type Client struct {
 	searchClosed chan struct{}
 	// Live status is authoritative over list endpoints that only report idle.
 	liveStatus map[core.SessionKey]core.Status
+	// REST lists can omit model routes and context window usage.
+	liveUsage map[core.SessionKey]core.SessionUsage
 }
 
 // New builds an empty client.
@@ -73,6 +75,7 @@ func New() *Client {
 		status:       map[core.SourceID]string{},
 		cancels:      map[core.SourceID]context.CancelFunc{},
 		liveStatus:   map[core.SessionKey]core.Status{},
+		liveUsage:    map[core.SessionKey]core.SessionUsage{},
 	}
 }
 
@@ -286,6 +289,16 @@ func (c *Client) fail(conn *Conn, err error) {
 			delete(c.liveStatus, k)
 		}
 	}
+	for k := range c.liveUsage {
+		if k.Source == id {
+			delete(c.liveUsage, k)
+		}
+	}
+	for i := range c.sessions {
+		if c.sessions[i].Source == id {
+			c.sessions[i].ContextUsage = nil
+		}
+	}
 	c.status[id] = err.Error()
 	c.mu.Unlock()
 	for _, notice := range retired {
@@ -306,6 +319,9 @@ func (c *Client) mergeLocked(src core.SourceID, sessions []core.Session) {
 					break
 				}
 			}
+		}
+		if usage, ok := c.liveUsage[k]; ok {
+			sessions[i].Model, sessions[i].Provider, sessions[i].ContextUsage = usage.Model, usage.Provider, usage.Context
 		}
 		if n := c.pendingForLocked(src, sessions[i].ID); n > 0 {
 			sessions[i].Pending, sessions[i].Status = n, core.StatusBlocked
@@ -367,7 +383,18 @@ func (c *Client) applyNoticeIf(n core.Notice, pushed bool, answered *core.Ask) b
 		delete(c.liveStatus, core.SessionKey{Source: n.Source, ID: n.Session})
 	}
 	k := core.SessionKey{Source: n.Source, ID: n.Session}
+	if cacheStatus && n.Usage != nil && n.Session != "" && !n.Removed {
+		for i := range c.sessions {
+			if c.sessions[i].Key() == k {
+				session := &c.sessions[i]
+				mergeUsage(session, *n.Usage)
+				c.liveUsage[k] = core.SessionUsage{Model: session.Model, Provider: session.Provider, Context: session.ContextUsage}
+				break
+			}
+		}
+	}
 	if n.Removed {
+		delete(c.liveUsage, k)
 		delete(c.liveStatus, k)
 	} else if cacheStatus && n.Status != "" && n.Session != "" {
 		c.liveStatus[k] = n.Status
@@ -442,6 +469,21 @@ func (c *Client) applyNoticeIf(n core.Notice, pushed bool, answered *core.Ask) b
 	c.mu.Unlock()
 	c.notify(n)
 	return true
+}
+
+func mergeUsage(session *core.Session, usage core.SessionUsage) {
+	if usage.Model != "" && usage.Model != session.Model {
+		session.Model, session.Provider, session.ContextUsage = usage.Model, "", nil
+	}
+	if usage.Provider != "" && usage.Provider != session.Provider {
+		if session.Provider != "" {
+			session.ContextUsage = nil
+		}
+		session.Provider = usage.Provider
+	}
+	if usage.Context != nil {
+		session.ContextUsage = usage.Context
+	}
 }
 
 func (c *Client) pendingForLocked(src core.SourceID, session string) int {

@@ -79,6 +79,13 @@ type Palette struct {
 
 func (p Palette) isLight() bool { return p.Panel.R > p.Text.R }
 
+func (p Palette) conversationCanvas() ui.Color {
+	if p.isLight() {
+		return ui.Hex("#e9edf3")
+	}
+	return p.Panel
+}
+
 // Dark is the default palette: three depths of macOS greys, one system blue,
 // and status colours that clear 4.5:1 on every surface they are written on —
 // including the 18% blue selected row, which is the darkest of them.

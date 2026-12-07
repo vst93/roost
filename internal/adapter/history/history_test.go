@@ -132,7 +132,7 @@ func TestPiTranscriptKeepsToolsAndIgnoresTailRecords(t *testing.T) {
 {"type":"message","id":"u1","parentId":null,"timestamp":"2026-01-02T10:00:00Z","message":{"role":"user","content":"run it"}}
 {"type":"message","id":"a1","parentId":"u1","timestamp":"2026-01-02T10:00:01Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"call-1","name":"shell","arguments":{"command":"pwd"}}]}}
 {"type":"message","id":"r1","parentId":"a1","timestamp":"2026-01-02T10:00:02Z","message":{"role":"toolResult","toolCallId":"call-1","toolName":"shell","content":[{"type":"text","text":"/tmp"}],"isError":false}}
-{"type":"message","id":"a2","parentId":"r1","timestamp":"2026-01-02T10:00:03Z","message":{"role":"assistant","model":"pi-recorded-model","usage":{"input":300,"output":40},"content":[{"type":"text","text":"done"}]}}
+{"type":"message","id":"a2","parentId":"r1","timestamp":"2026-01-02T10:00:03Z","message":{"role":"assistant","model":"pi-recorded-model","provider":"openai-codex","usage":{"input":300,"output":40},"content":[{"type":"text","text":"done"}]}}
 {"type":"custom","id":"c1","parentId":"a2","timestamp":"2026-01-02T10:00:04Z","customType":"extension"}
 {"type":"usage","id":"v1","parentId":"c1","timestamp":"2026-01-02T10:00:05Z","kind":"cache_warm"}
 `)
@@ -149,7 +149,7 @@ func TestPiTranscriptKeepsToolsAndIgnoresTailRecords(t *testing.T) {
 	if events[1].Kind != core.EventTool || events[1].Role != core.RoleTool || events[1].Tool != "shell" || events[1].Output != "/tmp" || events[1].ToolStatus != "completed" {
 		t.Fatalf("tool event = %+v", events[1])
 	}
-	if events[2].Role != core.RoleAssistant || events[2].Text != "done" || events[2].Model != "pi-recorded-model" || events[2].Tokens == nil || *events[2].Tokens != (core.Tokens{In: 300, Out: 40}) {
+	if events[2].Role != core.RoleAssistant || events[2].Text != "done" || events[2].Model != "pi-recorded-model" || events[2].Provider != "openai-codex" || events[2].Tokens == nil || *events[2].Tokens != (core.Tokens{In: 300, Out: 40}) {
 		t.Fatalf("assistant event = %+v", events[2])
 	}
 }

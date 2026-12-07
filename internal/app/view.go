@@ -27,8 +27,7 @@ func (a *App) View(c *ui.Context) {
 	defer a.expireRequestReveal(a.requestReveal)
 	c.SetTheme(a.theme)
 	a.shortcuts(c)
-	// All panes share one canvas. The sidebar's lens samples the app surface,
-	// so the desktop never changes the color under one half of the window.
+	// Paint an opaque base for the sidebar and translucent controls.
 	c.Root().Background(a.pal.Panel)
 
 	if a.screen == ScreenSettings {
@@ -418,6 +417,10 @@ func (a *App) tabBar(c *ui.Context) {
 // The transcript can scroll under the header glass. Terminal has its own body
 // below the same header, while the hidden chat keeps its native editor alive.
 func (a *App) conversationPane(c *ui.Context, bar ui.TitleBar) {
+	if a.pal.isLight() {
+		ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true).
+			ZIndex(-1).Background(a.pal.conversationCanvas())
+	}
 	turns := conversationTurns(a.transcript)
 	a.header(c, bar, turns)
 	terminal := a.termOpen && a.term != nil
@@ -457,7 +460,7 @@ func (a *App) conversationBody(c *ui.Context, bar ui.TitleBar, turns []conversat
 	})
 	if listInset > 0 {
 		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(listInset).
-			IgnoreInput(true).ZIndex(1).Gradient(a.pal.Panel.Alpha(.32), a.pal.Panel.Alpha(0), 180)
+			IgnoreInput(true).ZIndex(1).Gradient(a.pal.conversationCanvas().Alpha(.32), a.pal.conversationCanvas().Alpha(0), 180)
 	}
 	if a.searching {
 		a.searchOverlay(c, bar)
@@ -1080,9 +1083,10 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 		return
 	}
 	s, ok := a.session()
+	surfaceHeight := a.actionSize() + 2*Space4
 	ui.Row(c).Absolute().Left(Space8).Right(Space8).Top(a.headerTop(bar)).Height(ToolbarHeight).
 		Gap(Space4).AlignItems(ui.Center).PassThrough().ZIndex(2).Children(func() {
-		ui.Row(c).Height(headerSurfaceHeight).Padding(0, Space12).Gap(Space8).AlignItems(ui.Center).
+		ui.Row(c).Height(surfaceHeight).Padding(0, Space12).Gap(Space8).AlignItems(ui.Center).
 			Shrink(1).MinWidth(0).Radius(RadiusPanel).DragWindow().Material(a.pal.chrome()).Children(func() {
 			if !wide(c) {
 				if b := bareIconSquare(c, "chevron-left", S("header.back"), a.actionSize()); b.Clicked() {
@@ -1144,14 +1148,18 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 			}
 			w, _ := c.Size()
 			compactTools := a.hasOriginalTerminal() && w < 540
-			if !caps.Has(core.CapSend) {
-				ui.Row(c).Padding(Space4, Space8).Radius(RadiusPill).Border(1, a.pal.Stroke).Material(a.pal.chrome()).
-					Children(func() {
-						ui.Text(c, S("settings.readonly")).FontSize(11).TextColor(a.pal.Text3)
-					})
-			}
-			ui.Row(c).Height(headerSurfaceHeight).Shrink(0).Gap(headerActionGap).AlignItems(ui.Center).Padding(Space4).
+			ui.Row(c).Height(surfaceHeight).Shrink(0).Gap(headerActionGap).AlignItems(ui.Center).Padding(Space4).
 				Radius(RadiusPill).Material(a.pal.chrome()).Children(func() {
+				if !caps.Has(core.CapSend) {
+					label := S("settings.readonly")
+					ui.Row(c.Key("readonly-status")).Height(a.actionSize()).MinWidth(a.actionSize()).Center().Gap(Space4).
+						Padding(0, Space8).Shrink(0).Label(label).Tooltip(S("composer.readonly")).Children(func() {
+						ui.Icon(c, icon("lock")).Size(13, 13).TextColor(a.pal.Text2)
+						if w >= 600 {
+							ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text2).SingleLine()
+						}
+					})
+				}
 				if !compactTools {
 					searchBtn := bareIconSquare(c, "search", S("header.search"), a.actionSize()).Tooltip(S("search.label"))
 					if a.palette.focusReturn {
@@ -1266,11 +1274,6 @@ const headerActionGap = Space4
 // headerActionSize is the one size for every square action in the header: the
 // glyphs differ, but a row of buttons that are different sizes reads as noise.
 const headerActionSize = 34
-
-// headerSurfaceHeight keeps the identity block and action cluster on the same
-// optical band. Both surfaces use the action cluster's content height instead
-// of filling the entire toolbar.
-const headerSurfaceHeight = headerActionSize + 2*Space4
 
 // tapMin is the least height an interactive row takes on this window: a thumb
 // needs 44 DIPs, a mouse does not. It is zero on a desktop, so rows there keep

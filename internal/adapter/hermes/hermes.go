@@ -313,6 +313,7 @@ type sessionRow struct {
 	Preview      string   `json:"preview"`
 	Unread       bool     `json:"unread"`
 	Model        string   `json:"model"`
+	Provider     string   `json:"provider"`
 }
 
 // List implements adapter.Adapter.
@@ -331,12 +332,13 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 	out := make([]core.Session, 0, len(body.Sessions))
 	for _, r := range body.Sessions {
 		s := core.Session{
-			ID:     r.ID,
-			Source: a.cfg.SourceID,
-			Title:  r.Title,
-			Cwd:    r.Cwd,
-			Model:  r.Model,
-			Agent:  "hermes",
+			ID:       r.ID,
+			Source:   a.cfg.SourceID,
+			Title:    r.Title,
+			Cwd:      r.Cwd,
+			Model:    r.Model,
+			Provider: r.Provider,
+			Agent:    "hermes",
 			// `last_active` is the field the service orders by (`order=recent`),
 			// and it is the one that means "the person last touched this". Using
 			// `last_activity_at` first gave a list whose order disagreed with the

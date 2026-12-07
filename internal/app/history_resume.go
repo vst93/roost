@@ -35,8 +35,21 @@ func (a *App) historyResumeView(c *ui.Context, reader adapter.SavedSessionReader
 	if state.pending && state.key == k {
 		label = S("history.opening")
 	}
-	ui.Row(c).Gap(Space8).Wrap().AlignItems(ui.Center).Children(func() {
-		if a.button(c, label).Tooltip(S("history.continueHint")).Disabled(state.pending).Clicked() {
+	ui.Column(c).Gap(Space4).FillWidth().AlignItems(ui.End).Children(func() {
+		button := ui.ButtonBase(c.Key("continue-saved-chat")).Label(label).Tooltip(S("history.continueHint")).
+			Height(a.actionSize()).Padding(0, Space12).Gap(Space8).Center().Radius(RadiusPill).
+			Disabled(state.pending).FocusRing(true)
+		surface := a.pal.chrome()
+		ink := a.pal.Text2
+		if !state.pending && (button.Hovered() || button.Pressed()) {
+			surface.tint = a.pal.Selected.Alpha(.55)
+			ink = a.pal.AccentText
+		}
+		button.Material(surface).Children(func() {
+			ui.Icon(c, icon("arrow-right")).Size(14, 14).TextColor(ink)
+			ui.Text(c, label).FontSize(FontBodySm).TextColor(ink).MaxLines(1)
+		})
+		if button.Clicked() {
 			a.resumeHistory(reader, k)
 		}
 		if state.key == k && state.message != "" {
@@ -44,7 +57,7 @@ func (a *App) historyResumeView(c *ui.Context, reader adapter.SavedSessionReader
 			if state.failed {
 				ink = a.pal.Blocked
 			}
-			ui.Text(c, S(state.message)).FontSize(12).TextColor(ink).Wrap().Shrink(1).MinWidth(0)
+			ui.Text(c, S(state.message)).FontSize(12).TextColor(ink).Wrap().MinWidth(0)
 		}
 	})
 }

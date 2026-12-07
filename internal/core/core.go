@@ -177,12 +177,13 @@ type Source struct {
 
 // Session is one conversation, as a list row shows it.
 type Session struct {
-	ID     string   `json:"id"`
-	Source SourceID `json:"source"`
-	Title  string   `json:"title"`
-	Status Status   `json:"status"`
-	Cwd    string   `json:"cwd,omitempty"`
-	Model  string   `json:"model,omitempty"`
+	ID       string   `json:"id"`
+	Source   SourceID `json:"source"`
+	Title    string   `json:"title"`
+	Status   Status   `json:"status"`
+	Cwd      string   `json:"cwd,omitempty"`
+	Model    string   `json:"model,omitempty"`
+	Provider string   `json:"provider,omitempty"`
 	// Agent is the runtime's own word for the agent ("claude", "codex", "pi").
 	Agent string `json:"agent,omitempty"`
 	// AgentSession is the runtime-validated session reference used to associate
@@ -295,13 +296,21 @@ type Event struct {
 	// Tokens is the usage of the turn this event ends, when known.
 	Tokens *Tokens `json:"tokens,omitempty"`
 	// Model is the model used for this response, when recorded.
-	Model string `json:"model,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Provider string `json:"provider,omitempty"`
 }
 
 // ContextUsage counts tokens in the model's context window at a reported instant.
 type ContextUsage struct {
 	Used int64 `json:"used"`
 	Size int64 `json:"size"`
+}
+
+// SessionUsage is optional live model and context information from the runtime.
+type SessionUsage struct {
+	Model    string        `json:"model,omitempty"`
+	Provider string        `json:"provider,omitempty"`
+	Context  *ContextUsage `json:"context,omitempty"`
 }
 
 // Tokens is a turn's token accounting, shown as small metadata.
@@ -391,9 +400,10 @@ type Notice struct {
 	// Status is the new status, empty when unchanged.
 	Status Status `json:"status,omitempty"`
 	// Event is a new transcript event, when the notice carries one.
-	Event             *Event   `json:"event,omitempty"`
-	SessionInfo       *Session `json:"sessionInfo,omitempty"`
-	TranscriptChanged bool     `json:"transcriptChanged,omitempty"`
+	Event             *Event        `json:"event,omitempty"`
+	SessionInfo       *Session      `json:"sessionInfo,omitempty"`
+	Usage             *SessionUsage `json:"usage,omitempty"`
+	TranscriptChanged bool          `json:"transcriptChanged,omitempty"`
 	// Ask is a new pending request, when the notice carries one.
 	Ask *Ask `json:"ask,omitempty"`
 	// AskDone is the id of a request that was answered or withdrawn.

@@ -115,6 +115,32 @@ func TestPushedStatusSurvivesAPollThatDisagrees(t *testing.T) {
 	waitFor(t, func() bool { return statusOf(c, "s4") == core.StatusDone })
 }
 
+func TestLiveContextSurvivesListRefreshAndClearsOnModelChange(t *testing.T) {
+	c, src := liveApp(t)
+	defer c.Close()
+	k := core.SessionKey{Source: "demo", ID: "s4"}
+	push := func(usage core.SessionUsage) {
+		t.Helper()
+		if !src.push(core.Notice{Session: k.ID, Usage: &usage}) {
+			t.Fatal("watch unavailable")
+		}
+	}
+	window := core.ContextUsage{Used: 42000, Size: 100000}
+	push(core.SessionUsage{Model: "model-a", Provider: "openrouter", Context: &window})
+	rows := []core.Session{{ID: k.ID, Status: core.StatusIdle, Model: "old-model"}}
+	mergeLikeRefresh(c, k.Source, rows)
+	s, _ := c.Session(k)
+	if s.Model != "model-a" || s.Provider != "openrouter" || s.ContextUsage == nil || *s.ContextUsage != window || s.Status != core.StatusIdle {
+		t.Fatalf("refresh lost live context or changed status: %+v", s)
+	}
+	push(core.SessionUsage{Model: "model-b"})
+	mergeLikeRefresh(c, k.Source, []core.Session{{ID: k.ID, Model: "model-a"}})
+	s, _ = c.Session(k)
+	if s.Model != "model-b" || s.Provider != "" || s.ContextUsage != nil {
+		t.Fatalf("model change retained previous route or context: %+v", s)
+	}
+}
+
 // TestAnAssistantEventMeansWorking is G1: a watch source that pushes a reply
 // event without a status is reporting that a turn is running. Without this, a
 // session would keep showing idle while its answer streams in.

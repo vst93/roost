@@ -183,6 +183,29 @@ func TestSecretIsMarkedSecret(t *testing.T) {
 	}
 }
 
+func TestUsageReportsContextWithoutCreatingATranscriptEvent(t *testing.T) {
+	s := newSink()
+	s.conn.stored["rt1"] = "saved1"
+	s.event("session.usage", "rt1", 1, json.RawMessage(`{
+		"provider":"openrouter", "model":"anthropic/claude", "context_tokens":82000,
+		"context_length":100000, "usage":{"context_used":22000,"context_max":100000}}`))
+	s.event("session.usage", "rt1", 2, json.RawMessage(`{"usage":{"context_used":0,"context_max":100000}}`))
+	s.event("session.usage", "rt1", 3, json.RawMessage(`{"input_tokens":42000,"context_length":100000}`))
+	if len(s.notes) != 2 {
+		t.Fatalf("expected two metadata notices, got %+v", s.notes)
+	}
+	for i, used := range []int64{82000, 0} {
+		n := s.notes[i]
+		if n.Session != "saved1" || n.Event != nil || n.Status != "" || n.TranscriptChanged ||
+			n.Usage == nil || n.Usage.Context == nil || *n.Usage.Context != (core.ContextUsage{Used: used, Size: 100000}) {
+			t.Fatalf("unexpected usage notice: %+v / %+v", n, n.Usage)
+		}
+	}
+	if got := s.notes[0].Usage; got.Provider != "openrouter" || got.Model != "anthropic/claude" {
+		t.Fatalf("model route = %+v", got)
+	}
+}
+
 func TestUnknownEventIsIgnoredNotFatal(t *testing.T) {
 	s := newSink()
 	s.event("session.title", "rt1", 1, map[string]any{"title": "x"})

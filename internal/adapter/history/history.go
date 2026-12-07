@@ -639,6 +639,7 @@ func piResponseMetadata(msg map[string]any, events []core.Event) []core.Event {
 	}
 	last := &events[len(events)-1]
 	last.Model, _ = msg["model"].(string)
+	last.Provider, _ = msg["provider"].(string)
 	usage, _ := msg["usage"].(map[string]any)
 	in, _ := usage["input"].(float64)
 	out, _ := usage["output"].(float64)

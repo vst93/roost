@@ -86,8 +86,26 @@ func TestLocalHistorySwitchesAndMissingHerdr(t *testing.T) {
 	a.open(k)
 	waitLoad(t, a)
 	t.Setenv("HERDR_SOCKET_PATH", filepath.Join(t.TempDir(), "missing.sock"))
+	for _, layout := range []struct {
+		width    int
+		platform string
+	}{{1240, "linux"}, {320, "ios"}} {
+		a.platform = layout.platform
+		chat := ui.NewTester(a.View, layout.width, 844)
+		chat.Frame()
+		badge, ok := chat.AccessByRole(ui.RoleGroup, S("settings.readonly"))
+		more, hasMore := chat.Find(S("header.more"))
+		if !ok || !hasMore || badge.Bounds.Y != more.Y || badge.Bounds.H != more.H ||
+			!rectInside(badge.Bounds, float32(layout.width), 844) || badge.Focusable {
+			t.Fatalf("%d: read-only status should align with the toolbar action: %+v / %+v", layout.width, badge, more)
+		}
+		resume, ok := chat.AccessByRole(ui.RoleButton, S("history.continue"))
+		if !ok || resume.Bounds.H != a.actionSize() || resume.Bounds.X+resume.Bounds.W <= float32(layout.width)*.7 ||
+			!rectInside(resume.Bounds, float32(layout.width), 844) || resume.Disabled {
+			t.Fatalf("%d: continue button missing from the reading column's trailing edge: %+v", layout.width, resume)
+		}
+	}
 	chat := ui.NewTester(a.View, 390, 844)
-	chat.Frame()
 	chat.Frame()
 	if err := chat.Click(S("history.continue")); err != nil {
 		t.Fatal(err)

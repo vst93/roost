@@ -37,10 +37,24 @@ func applyConfig(info *core.Session, options []configOption) {
 			_ = json.Unmarshal(option.Current, &effort)
 		}
 	}
-	if info.Model != "" && info.Model != model {
+	previousModel, previousProvider := info.Model, info.Provider
+	info.Model, info.ThinkingEffort = model, effort
+	info.Provider = ""
+	// Hermes publishes provider:model IDs, including custom:<slug>:model.
+	if strings.EqualFold(info.Agent, "hermes") || strings.EqualFold(info.Agent, "hermes-agent") {
+		prefix, rest, ok := strings.Cut(model, ":")
+		if prefix == "custom" {
+			if slug, tail, found := strings.Cut(rest, ":"); found && slug != "" && tail != "" {
+				prefix, rest = prefix+":"+slug, tail
+			}
+		}
+		if ok && prefix != "" && rest != "" {
+			info.Provider, info.Model = prefix, rest
+		}
+	}
+	if previousModel != "" && (previousModel != info.Model || previousProvider != info.Provider) {
 		info.ContextUsage = nil
 	}
-	info.Model, info.ThinkingEffort = model, effort
 }
 
 type update struct {

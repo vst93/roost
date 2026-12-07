@@ -35,8 +35,8 @@ func frameWith(t *testing.T, a *App, shows bool, w, h int) *image.RGBA {
 	return tt.Image()
 }
 
-// The inset around the lens exposes the same canvas as the transcript.
-func TestSidebarLensSharesTheTranscriptCanvas(t *testing.T) {
+// The sidebar lens keeps its own backdrop. The light chat canvas adds contrast to the glass.
+func TestLightChatCanvasSeparatesTheGlassFromItsBackdrop(t *testing.T) {
 	for _, palette := range []Palette{Dark(), Light()} {
 		a := newTest(t)
 		waitSessions(t, a)
@@ -46,14 +46,19 @@ func TestSidebarLensSharesTheTranscriptCanvas(t *testing.T) {
 			img := frameWith(t, a, shows, 1240, 820)
 			left := img.RGBAAt(int(SidebarWidth)-1, 620)
 			right := img.RGBAAt(900, 620)
-			if left != right || left.R != palette.Panel.R || left.G != palette.Panel.G || left.B != palette.Panel.B {
-				t.Fatalf("background differs across the panes: %+v and %+v", left, right)
+			canvas := palette.conversationCanvas()
+			if left.R != palette.Panel.R || left.G != palette.Panel.G || left.B != palette.Panel.B ||
+				right.R != canvas.R || right.G != canvas.G || right.B != canvas.B || left.A != 255 || right.A != 255 {
+				t.Fatalf("sidebar or chat canvas differs from its color: %+v and %+v", left, right)
+			}
+			if palette.isLight() && (right.R >= left.R || int(right.B)-int(right.R) <= int(left.B)-int(left.R)) {
+				t.Fatalf("light chat canvas has insufficient cool tint: %+v beside %+v", right, left)
 			}
 			if img.RGBAAt(160, 120) == left && img.RGBAAt(160, 710) == left {
-				t.Fatal("sidebar lens did not tint the common background")
+				t.Fatal("sidebar lens did not tint its backdrop")
 			}
 			if got := opaqueShare(img, img.Bounds()); got != 1 {
-				t.Fatalf("shared canvas is not opaque: %.3f", got)
+				t.Fatalf("window canvas is not opaque: %.3f", got)
 			}
 		}
 	}
@@ -173,7 +178,8 @@ func TestHeaderFloatsOverTheTranscript(t *testing.T) {
 	// and would fail this by design.
 	img := tt.Image()
 	x, y := int(a.sidebarWidth+Space8)+4, int(Space8+ToolbarHeight/2)
-	if p := img.RGBAAt(x, y); p.R == a.pal.Panel.R && p.G == a.pal.Panel.G && p.B == a.pal.Panel.B {
+	canvas := a.pal.conversationCanvas()
+	if p := img.RGBAAt(x, y); p.R == canvas.R && p.G == canvas.G && p.B == canvas.B {
 		t.Errorf("inside the header bar at (%d,%d) is the flat panel grey %v: the header is not floating over the pane", x, y, p)
 	}
 }
