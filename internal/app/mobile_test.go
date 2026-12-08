@@ -492,24 +492,25 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 	}
 }
 
-// clippedByContainer reports whether a visible box was cut down by the
-// transcript's or the sidebar's scroll viewport. Both are found by their
-// accessible name and their bounds read from the same frame, so the check is
-// about geometry that is on screen rather than a guess from the window size.
+// clippedByContainer reports whether a visible box was cut down by a scroll
+// viewport above it. Bounds is the *visible* box, so a control scrolled partway
+// out of its container reports only the sliver that shows — and a sliver says
+// nothing about the size the control was given. Every scroll area is found by
+// its role rather than by name, so a viewport added later is covered without
+// this gate having to learn about it.
 func clippedByContainer(b ui.Rect, tt *ui.Tester) bool {
-	for _, name := range []string{"transcript", S("tab.sessions")} {
-		viewport, ok := tt.Access(name)
-		if !ok {
+	for _, n := range tt.AccessAll() {
+		// A list scrolls its rows the same way a scroll area scrolls content,
+		// and either can cut a control at its edge.
+		if n.Role != ui.RoleScroll && n.Role != ui.RoleList {
 			continue
 		}
-		v := viewport.Bounds
+		v := n.Bounds
 		if v.W <= 0 || v.H <= 0 {
 			continue
 		}
-		// Inside the viewport horizontally, and its top or bottom edge cut off
-		// by the viewport's own edge: the row is showing a sliver of itself.
-		insideX := b.X >= v.X-0.5 && b.X+b.W <= v.X+v.W+0.5
-		if !insideX {
+		// Only a viewport the control is actually inside can have clipped it.
+		if b.X < v.X-0.5 || b.X+b.W > v.X+v.W+0.5 {
 			continue
 		}
 		// Flush with the viewport's own edge counts as cut: a row whose bottom

@@ -27,6 +27,7 @@ type sidebarState struct {
 	location        int
 	paneType        int
 	grouping        int
+	origin          int
 	refocusFilters  bool
 	expandedFilters bool
 	collapsed       map[core.Bucket]bool
@@ -57,6 +58,15 @@ const (
 	paneShell
 )
 
+// originPeople is the default: only conversations a person started. A schedule,
+// a webhook or a tool run makes a session that reads like a chat but is not one,
+// and mixing them into the list buries the sessions someone is waiting on.
+const (
+	originPeople = iota
+	originAll
+	originAutomated
+)
+
 const (
 	groupNone = iota
 	groupWorkspace
@@ -79,7 +89,7 @@ func sidebarPreferencesOf(n sidebarState) store.SidebarPreferences {
 	return store.SidebarPreferences{
 		Source: n.source, Query: n.query, Filter: n.filter, Drafts: n.drafts,
 		Pinned: n.pinned, Group: n.group, Sort: n.sort, Location: n.location,
-		PaneType: n.paneType, Grouping: n.grouping,
+		PaneType: n.paneType, Grouping: n.grouping, Origin: n.origin,
 	}
 }
 
@@ -87,7 +97,7 @@ func sidebarStateFromPreferences(p store.SidebarPreferences) sidebarState {
 	return sidebarState{
 		source: p.Source, query: p.Query, filter: p.Filter, drafts: p.Drafts,
 		pinned: p.Pinned, group: p.Group, sort: p.Sort, location: p.Location,
-		paneType: p.PaneType, grouping: p.Grouping,
+		paneType: p.PaneType, grouping: p.Grouping, origin: p.Origin,
 	}
 }
 
@@ -192,6 +202,19 @@ func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
 			if a.sidebarNav.source != "" && s.Source != a.sidebarNav.source {
 				continue
 			}
+			// A scheduled job's run and a webhook's run are sessions the runtime
+			// records like a chat. The list a person browses shows the chats they
+			// started; the other runs are one choice away, never silently gone.
+			switch a.sidebarNav.origin {
+			case originPeople:
+				if !s.StartedByPerson() {
+					continue
+				}
+			case originAutomated:
+				if s.StartedByPerson() {
+					continue
+				}
+			}
 			switch a.sidebarNav.filter {
 			case filterNeeds:
 				if groups[i].Bucket != core.BucketNeedsYou {
@@ -227,6 +250,10 @@ func (a *App) resetSidebarFilters() {
 	a.sidebarNav.pinned = false
 	a.sidebarNav.group = ""
 	a.sidebarNav.location, a.sidebarNav.paneType = locationAll, paneAll
+	// Clearing goes back to the default view, not to "show everything": the
+	// default is the list a person browses, and leaving scheduled runs in it
+	// after a clear would be a filter state nobody asked for.
+	a.sidebarNav.origin = originPeople
 	a.sidebarList.ScrollTo(0, ui.Start)
 	a.saveSidebarPreferences(a.inventory != inventoryHerdr)
 }
@@ -435,6 +462,13 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 					a.sidebarChoices(c, "sidebar.sort", &n.sort, [][]string{{"sidebar.sortRecent", "sidebar.sortOldest", "sidebar.sortName"}})
 				}
 				a.sidebarChoices(c, "sidebar.location", &n.location, [][]string{{"sidebar.all", "sidebar.local", "sidebar.remote"}})
+				if a.inventory != inventoryHerdr {
+					// What started a session, which is the difference between a
+					// conversation and a scheduled run. Only Hermes reports it;
+					// the other inventories have nothing to filter on.
+					a.sidebarChoices(c, "sidebar.origin", &n.origin,
+						[][]string{{"sidebar.originPeople", "sidebar.originAutomated", "sidebar.all"}})
+				}
 				ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
 					tools := bareIconSquare(c, "more", S("sidebar.filterTools"), a.actionSize())
 					tools.PopoverMenuButton(func(m *ui.Menu) {

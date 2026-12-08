@@ -349,6 +349,9 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			Unread:   r.Unread,
 			Writable: true,
 			Status:   core.StatusIdle,
+			// The service reports what started the session; the sidebar uses it
+			// to keep scheduled jobs out of the list a person browses.
+			Origin: r.Source,
 		}
 		if s.Title == "" {
 			s.Title = firstLine(r.Preview, 60)

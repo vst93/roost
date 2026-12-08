@@ -37,6 +37,10 @@ type SidebarPreferences struct {
 	Location int           `json:"location,omitempty"`
 	PaneType int           `json:"pane_type,omitempty"`
 	Grouping int           `json:"grouping,omitempty"`
+	// Origin keeps scheduled and machine-started sessions out of the list a
+	// person browses. Zero is "people only", which is the default a fresh
+	// install gets; a stored value overrides it.
+	Origin int `json:"origin,omitempty"`
 }
 
 // Settings is the whole configuration file.

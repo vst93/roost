@@ -224,6 +224,43 @@ type Session struct {
 	// UnsentPrompt returns the first message if the runtime created the session
 	// but the prompt could not be written to the connection.
 	UnsentPrompt string `json:"-"`
+	// Origin is the runtime's own word for what started this session. Hermes
+	// reports a `source` per session — "gui" for a conversation a person
+	// started, "cron" for a scheduled job's run, and a few more for webhooks,
+	// pushes, kanban, tools, one-shots, ACP and subagents. It is empty when the
+	// runtime does not say, which is why callers must treat empty as unknown
+	// rather than as "regular".
+	Origin string `json:"origin,omitempty"`
+}
+
+// Origin values Hermes reports for a session's `source`. They are listed here
+// because the sidebar decides what counts as a conversation a person started
+// from them; a value this build does not know is left alone rather than
+// guessed at.
+const (
+	OriginGUI      = "gui"
+	OriginCron     = "cron"
+	OriginWebhook  = "webhook"
+	OriginPush     = "push"
+	OriginKanban   = "kanban"
+	OriginTool     = "tool"
+	OriginOneShot  = "one-shot"
+	OriginACP      = "acp"
+	OriginSubagent = "subagent"
+)
+
+// StartedByPerson reports whether this session is a conversation a person
+// began, as opposed to one a schedule or another system started.
+//
+// An unknown origin counts as a person's conversation: hiding a session because
+// this build did not recognise the runtime's word for it would make sessions
+// disappear from the sidebar with no way to explain it.
+func (s Session) StartedByPerson() bool {
+	switch s.Origin {
+	case OriginCron, OriginWebhook, OriginPush, OriginKanban, OriginTool, OriginOneShot, OriginSubagent:
+		return false
+	}
+	return true
 }
 
 // SessionRef is a runtime-owned session reference. The runtime decides which

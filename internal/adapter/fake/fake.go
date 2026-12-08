@@ -49,6 +49,19 @@ func (w *World) Retitle(id, title string) {
 	}
 }
 
+// SetOrigin records what started a session, as Hermes reports it: "gui" for a
+// conversation a person began, "cron" for a scheduled job's run. It changes no
+// behaviour, only what the sidebar has to decide from.
+func (w *World) SetOrigin(id, origin string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for i := range w.sessions {
+		if w.sessions[i].ID == id {
+			w.sessions[i].Origin = origin
+		}
+	}
+}
+
 // LongAsk replaces the blocked session's approval with one whose explanation
 // is far longer than the card's inner width, in several paragraphs. The demo's
 // own body fits on one line, so without this fixture the card's wrapping

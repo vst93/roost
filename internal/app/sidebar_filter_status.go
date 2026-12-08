@@ -15,7 +15,10 @@ type sidebarFilterStatus struct {
 func (a *App) sidebarFiltersActive() bool {
 	n := a.sidebarNav
 	return (a.inventory != inventoryHerdr && n.source != "") || n.group != "" || strings.TrimSpace(n.query) != "" ||
-		n.filter != filterAll || n.drafts || n.pinned || n.location != locationAll || n.paneType != paneAll
+		n.filter != filterAll || n.drafts || n.pinned || n.location != locationAll || n.paneType != paneAll ||
+		// A view other than the default one is a choice the person made, so the
+		// way back to the default has to be offered.
+		(a.inventory != inventoryHerdr && n.origin != originPeople)
 }
 
 // Count one local session projection before/after filtering, not visible virtual
