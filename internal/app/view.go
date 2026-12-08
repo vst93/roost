@@ -472,7 +472,8 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 			composerInset = a.composerOverlayHeight
 		}
 		first, last := a.list.Visible()
-		showLatest := a.hasSel && last >= first && (len(a.transcript) > 0 || a.preview != nil) && !a.list.AtEnd()
+		showLatest := a.hasSel && last >= first && (len(a.transcript) > 0 || a.preview != nil) &&
+			!a.list.AtEnd() && inventoryOf(a.sourceOf(a.selected.Source).Kind) != inventoryHerdr
 		jumpBottom := composerInset + Space12
 		bottom, tail := float32(0), composerInset
 		if c.Preferences().ReduceTransparency {

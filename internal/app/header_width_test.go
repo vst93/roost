@@ -2,11 +2,13 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/store"
 )
 
 // The header's first job is to say which conversation this is. When the right
@@ -15,7 +17,9 @@ import (
 // single character and an ellipsis, while the working directory beside it kept
 // its full width. A title nobody can read is not a header.
 
-type headerFixture struct{}
+type headerFixture struct {
+	events []core.Event
+}
 
 func (headerFixture) Caps() core.Cap {
 	return core.CapList | core.CapRead | core.CapSend | core.CapKeys | core.CapTerminal
@@ -28,7 +32,10 @@ func (headerFixture) List(context.Context) ([]core.Session, error) {
 		Workspace: "w1", WorkspaceLabel: "Roost", Tab: "w1:t2", TabLabel: "Agent", TerminalID: "term2",
 	}}, nil
 }
-func (headerFixture) Transcript(context.Context, string, int) ([]core.Event, error) {
+func (f headerFixture) Transcript(context.Context, string, int) ([]core.Event, error) {
+	if f.events != nil {
+		return f.events, nil
+	}
 	return []core.Event{{ID: "a", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "hello"}}, nil
 }
 func (headerFixture) ReadScreen(context.Context, string) (adapter.Screen, error) {
@@ -72,5 +79,41 @@ func TestHeaderTitleStaysReadableInHerdrMode(t *testing.T) {
 		if got < 60 {
 			t.Errorf("w=%d: the session title renders %.0f points wide, too narrow to read", w, got)
 		}
+	}
+}
+
+func TestOpeningHerdrChatDoesNotShowJumpToLatest(t *testing.T) {
+	var events []core.Event
+	for i := 1; i <= 24; i++ {
+		events = append(events,
+			core.Event{ID: fmt.Sprintf("q%d", i), Kind: core.EventMessage, Role: core.RoleUser, Text: fmt.Sprintf("Question %d", i)},
+			core.Event{ID: fmt.Sprintf("a%d", i), Kind: core.EventMessage, Role: core.RoleAssistant, Text: fmt.Sprintf("Answer %d", i)},
+		)
+	}
+	a := newTestNoSource(t)
+	a.client.Add(a.ctx, core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"},
+		func(core.Source) (adapter.Adapter, error) { return headerFixture{events: events}, nil })
+	waitSessions(t, a)
+	key := core.SessionKey{Source: "herdr", ID: "w1:p2"}
+	if err := a.local.Update(key, func(st *store.SessionLocal) {
+		st.ScrollID = "q1"
+		st.Follow = false
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a.setInventory(inventoryHerdr)
+	tt := ui.NewTester(a.View, 880, 600)
+	tt.SetVibrancy(true)
+	tt.Frame()
+	if err := tt.Click("Review the build"); err != nil {
+		t.Fatal(err)
+	}
+	waitLoad(t, a)
+	tt.Frame()
+	if a.selected != key || a.following || a.list.AtEnd() {
+		t.Fatal("opening the conversation did not restore its saved reading position")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("chat.latest")); ok {
+		t.Fatal("herdr conversation shows a Jump to the latest button")
 	}
 }
