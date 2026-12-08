@@ -59,7 +59,9 @@ A conversation is presented as a transcript rather than as a terminal dump. User
 
 Long histories load in pages as you move upward. Earlier events are requested automatically when possible, the reading position is preserved when they arrive, and a retry or manual load action remains available when a source needs another attempt. New streamed events update the tail without discarding earlier pages you have already loaded.
 
-The composer keeps your work local until you submit it. Drafts survive ordinary navigation, and queued messages can be reviewed, copied, edited, paused, or removed. A failed or uncertain delivery stays visible so you can check the original runtime before trying again.
+The composer hands each submission directly to the agent runtime. If delivery is unconfirmed, roost keeps the draft so you can check the original conversation before trying again. Use **Recovered messages** in keyboard shortcut help to find messages saved by an earlier version of roost.
+
+On desktop, hover over the settings gear to switch theme or language. Click the gear for the full settings page.
 
 Press `↑` in an empty composer to bring back the last message you sent. The context ring shows how much of the model's window is occupied when the runtime reports it: blue while there is room, amber as it fills, red near the limit. Select it to see the provider, model, token counts, and working directory. Pi reports this reading through the optional extension described in [integrations/pi](integrations/pi/README.md).
 
@@ -104,7 +106,7 @@ roost is designed to stay out of the way of the runtimes you use:
 - It does not read agent databases.
 - JSONL histories are read without modifying their content or modification time.
 - Credentials are kept in the operating system keychain through the native application layer.
-- Local drafts, queue state, titles, pins, and filters belong to roost and are stored separately from runtime data.
+- Local drafts, recovered messages, titles, pins, and filters belong to roost and are stored separately from runtime data.
 - The UI shows whether a source is connected, offline, writable, or read-only.
 - `roostd` is an optional relay process that you start yourself; the desktop app does not silently start a background service.
 

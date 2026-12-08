@@ -90,21 +90,6 @@ func (a *App) inspectOverviewQueue(p *queueOverview, k core.SessionKey, index in
 	a.queueDetailCurrent(d)
 	a.refresh()
 }
-func (a *App) pauseOverviewQueue(p *queueOverview, k core.SessionKey) {
-	if a.queues != p {
-		return
-	}
-	if err := a.local.Update(k, func(s *store.SessionLocal) {
-		if len(s.Queue) > 0 {
-			s.QueuePaused = true
-		}
-	}); err != nil {
-		p.notice = "queues.saveFailed"
-	} else {
-		p.notice = "queues.paused"
-	}
-	a.refresh()
-}
 func (a *App) openQueueConversation(p *queueOverview, k core.SessionKey) {
 	if a.queues != p {
 		return
@@ -175,7 +160,7 @@ func (a *App) queuesView(c *ui.Context) {
 				}
 				if p.notice != "" {
 					color := a.pal.Text2
-					if p.notice == "queues.saveFailed" || p.notice == "drafts.switchFailed" {
+					if p.notice == "drafts.switchFailed" {
 						color = a.pal.Blocked
 					}
 					ui.Text(c, S(p.notice)).FontSize(11).TextColor(color)
@@ -193,16 +178,13 @@ func (a *App) queuesView(c *ui.Context) {
 							ui.Column(c.Key(q.key)).Gap(Space8).Padding(Space12).Children(func() {
 								ui.Text(c, q.title).FontSize(13).Bold().TextColor(a.pal.Text).MaxLines(1)
 								ui.Text(c, string(q.key.Source)+" / "+q.key.ID+" · "+a.sourceName(q.key.Source)).FontSize(11).TextColor(a.pal.Text2).MaxLines(2)
-								ui.Text(c, a.queueReason(q.key, q.state)).FontSize(11).TextColor(a.pal.Text2)
+								ui.Text(c, a.queueReason(q.state)).FontSize(11).TextColor(a.pal.Text2)
 								if !q.listed {
 									ui.Text(c, S("queues.unlisted")).FontSize(11).TextColor(a.pal.Text3)
 								}
 								ui.Row(c).Gap(Space8).Wrap().Children(func() {
 									if a.button(c, S("drafts.open")).Label(fmt.Sprintf(S("queues.openLabel"), localSessionLabel(q.key))).Disabled(!q.listed).Clicked() {
 										a.openQueueConversation(p, q.key)
-									}
-									if a.button(c, S("queues.pause")).Label(fmt.Sprintf(S("queues.pauseLabel"), localSessionLabel(q.key))).Disabled(q.state.QueuePaused).Clicked() {
-										a.pauseOverviewQueue(p, q.key)
 									}
 								})
 								for i, text := range q.state.Queue {

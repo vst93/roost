@@ -29,7 +29,7 @@ func TestEveryToolbarControlShowsHover(t *testing.T) {
 			tt := ui.NewTester(a.View, 1240, 820)
 			tt.Frame()
 			for _, label := range []string{
-				S("queues.short"), S("sidebar.filtersLabel"), S("header.settings"),
+				S("sidebar.filtersLabel"), S("header.settings"),
 			} {
 				b, ok := tt.AccessByRole(ui.RoleButton, label)
 				if !ok {

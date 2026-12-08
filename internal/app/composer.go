@@ -96,12 +96,22 @@ func (a *App) composerView(c *ui.Context) {
 				}
 			})
 		}
+		if st.DraftUnconfirmed && st.Draft == a.composer && !a.draining[k] {
+			ui.Text(c, S("composer.sendUnconfirmed")).FontSize(FontLabel).TextColor(a.pal.Blocked).Wrap()
+		}
 		ui.Column(c.Key("composer-glass")).Padding(Space4, Space8, Space8, Space8).Gap(Space4).Radius(RadiusPanel).
 			Material(a.pal.composerGlass()).
 			Shadow(0, 6, Space16, 0, a.pal.Shadow.Alpha(.18)).Children(func() {
 			// The editor keeps its session identity across footer state changes.
 			a.composerEditor(c, k, composerEditorMaxHeight(h))
-			label, hint := a.composerDelivery(k, st)
+			label, hint := S("composer.send"), a.promptBlocked(k)
+			busy := a.draining[k] || a.runningCommands[k]
+			if busy {
+				label, hint = S("composer.sending"), ""
+			}
+			if hint != "" {
+				hint = S(hint)
+			}
 			writable := online && caps.Has(core.CapSend) && a.local.Err() == nil
 			stopping := a.stopInFlight(k)
 			running := a.turnRunning() || stopping || a.preview != nil && a.preview.Streaming
@@ -114,8 +124,8 @@ func (a *App) composerView(c *ui.Context) {
 				if canStop {
 					a.composerStopButton(c.Key("stop"), size, stopping)
 				}
-				if canSubmit && (!canStop || hasText) {
-					a.composerSubmitButton(c.Key("submit"), size, label, hint, writable && hasText)
+				if canSubmit && (!canStop || hasText || busy) {
+					a.composerSubmitButton(c.Key("submit"), size, label, hint, writable && hasText && !busy && hint == "", busy)
 				}
 			})
 		})
@@ -218,7 +228,7 @@ func (a *App) composerStopButton(c *ui.Context, size float32, stopping bool) {
 	}
 }
 
-func (a *App) composerSubmitButton(c *ui.Context, size float32, label, hint string, enabled bool) {
+func (a *App) composerSubmitButton(c *ui.Context, size float32, label, hint string, enabled, busy bool) {
 	tooltip := label + "\n" + composerKeys()
 	if hint != "" {
 		tooltip += "\n" + hint
@@ -238,15 +248,13 @@ func (a *App) composerSubmitButton(c *ui.Context, size float32, label, hint stri
 		button.Background(a.pal.Text.Alpha(.08))
 		ink = a.pal.Text2
 	}
-	if label == S("composer.send") {
-		button.Width(size).Children(func() {
+	button.Width(size).Children(func() {
+		if busy && !c.Preferences().ReduceMotion {
+			ui.Spinner(c).Size(Space16, Space16)
+		} else {
 			ui.Icon(c, icon("send")).Size(Space16, Space16).TextColor(ink)
-		})
-	} else {
-		button.Padding(0, Space12).Children(func() {
-			ui.Text(c, S("composer.queue")).FontSize(FontLabel).Bold().TextColor(ink).MaxLines(1)
-		})
-	}
+		}
+	})
 	if button.Clicked() {
 		a.send()
 	}

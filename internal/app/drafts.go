@@ -124,6 +124,7 @@ func (a *App) removeDraft(d *draftSnapshot) {
 			return
 		}
 		st.Draft = ""
+		st.DraftUnconfirmed = false
 		removed = true
 	}); err != nil {
 		d.notice = "drafts.saveFailed"

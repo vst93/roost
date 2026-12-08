@@ -156,14 +156,8 @@ type App struct {
 	answerForms   map[core.AskKey]*answerForm
 	answers       map[core.AskKey]*answerState
 	queueExpanded bool
-	// queueConfirm is the "Resume…/Retry…" confirmation, bound to the exact
-	// session and head it was opened for. It used to be a bare bool, so opening
-	// it on one queue and switching sessions carried the confirmation to
-	// another queue — and that queue's button then said "I checked — resume"
-	// about a message the person never checked.
-	queueConfirm queueConfirmState
-	queueDetail  *queueDetailState
-	queues       *queueOverview
+	queueDetail   *queueDetailState
+	queues        *queueOverview
 	// confirm holds a pending destructive confirmation.
 	confirm confirmState
 	// scrollPinned remembers whether the transcript was following its end.
@@ -201,8 +195,7 @@ type App struct {
 	tray *mygo.Tray
 	// newChat is the panel that starts a session.
 	newChat newChatState
-	// draining is the set of sessions whose queued reply is being sent, so a
-	// second notice does not send the next one too.
+	// A session can have one unanswered submit request at a time.
 	draining map[core.SessionKey]bool
 	// interrupting is the set of sessions with a stop request in flight. The
 	// stop button is drawn from the runtime's working status, which does not
@@ -566,7 +559,6 @@ func (a *App) open(k core.SessionKey) {
 	a.closeFind()
 	a.contentMode = 0
 	a.queueExpanded = false
-	a.queueConfirm = queueConfirmState{}
 	a.queueDetail = nil
 	a.loading = true
 	a.loadErr = nil
@@ -968,7 +960,6 @@ func (a *App) applyNotice(n core.Notice) {
 	if n.Ask != nil {
 		a.notify(*n.Ask)
 	}
-	a.observeQueues(n)
 	a.setBadge()
 }
 
@@ -1180,8 +1171,7 @@ func (a *App) connected(k core.SessionKey) bool {
 	return ok && conn.State == client.StateConnected
 }
 
-// send persists into the same queue used by automatic and manual recovery.
-// There is no separate failed-send retry path that can overwrite a draft.
+// send submits the current draft once through the selected runtime.
 func (a *App) send() {
 	text := a.composer
 	if a.termOpen || a.terminalOnly() || a.requestPanel != nil || strings.TrimSpace(text) == "" || !a.hasSel || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.groupManager != nil || a.localRecovery || a.drafts != nil || a.queues != nil ||
@@ -1201,19 +1191,73 @@ func (a *App) send() {
 		a.toastErr(S("composer.readonly"))
 		return
 	}
-	if a.runningCommands[k] || a.submitCommand(text) {
+	if a.draining[k] || a.runningCommands[k] || a.submitCommand(text) {
+		return
+	}
+	if hint := a.promptBlocked(k); hint != "" {
+		a.persistDraft()
+		a.toastErr(S(hint))
 		return
 	}
 	if err := a.local.Update(k, func(s *store.SessionLocal) {
-		s.Queue = append(s.Queue, text)
-		s.Draft = ""
+		s.Draft = text
+		s.DraftUnconfirmed = true
 	}); err != nil {
-		a.queueSaveError(err)
+		a.toastErr(S("composer.unsavedHint"))
 		return
 	}
-	a.composer = ""
-	a.drainQueue(k)
+	if a.draining == nil {
+		a.draining = make(map[core.SessionKey]bool)
+	}
+	a.draining[k] = true
+	cl := a.client
 	a.refresh()
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
+		defer cancel()
+		err := cl.Send(ctx, k, text)
+		a.update(func() {
+			delete(a.draining, k)
+			if err != nil {
+				a.toastErr(S("composer.sendUnconfirmed"))
+				return
+			}
+			selected := a.hasSel && a.selected == k
+			clearDraft := false
+			saveErr := a.local.Update(k, func(s *store.SessionLocal) {
+				s.LastSent = text
+				clearDraft = s.Draft == text && s.DraftUnconfirmed && (!selected || a.composer == text)
+				if clearDraft {
+					s.Draft = ""
+					s.DraftUnconfirmed = false
+				}
+			})
+			if selected && clearDraft {
+				a.composer = ""
+			}
+			if saveErr != nil {
+				a.toastErr(S("composer.sentDraftSaveFailed"))
+			}
+			if selected && a.client == cl {
+				a.refreshTranscript()
+			}
+			a.refresh()
+		})
+	}()
+}
+
+func (a *App) promptBlocked(k core.SessionKey) string {
+	s, ok := a.client.Session(k)
+	if !ok {
+		return "composer.sessionUnavailable"
+	}
+	if s.Status == core.StatusBlocked || len(a.asksOf(k)) > 0 {
+		return "composer.answerFirst"
+	}
+	if s.Status == core.StatusWorking && a.sourceOf(k.Source).Kind == core.KindACP {
+		return "command.wait"
+	}
+	return ""
 }
 
 // stopTurn interrupts the running turn, once.
@@ -1386,7 +1430,10 @@ func (a *App) persistDraft() bool {
 	if a.local.Get(k).Draft == text {
 		return true
 	}
-	if err := a.local.Update(k, func(s *store.SessionLocal) { s.Draft = text }); err != nil {
+	if err := a.local.Update(k, func(s *store.SessionLocal) {
+		s.Draft = text
+		s.DraftUnconfirmed = false
+	}); err != nil {
 		return false
 	}
 	return true

@@ -886,7 +886,6 @@ func (a *App) replaceConnections() {
 		a.closeTerminal()
 	}
 	a.terminalInputs = nil
-	a.queueConfirm = queueConfirmState{}
 	a.closePalette()
 	// Answers and especially secret fields belong to this connection only.
 	a.answerForms = nil

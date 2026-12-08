@@ -162,7 +162,7 @@ func TestTabReachesEveryActionRequiringOne(t *testing.T) {
 		if st.Rect.W <= 0 || st.Rect.H <= 0 {
 			t.Errorf("G0 Tab after typing stopped on %q with an empty box %+v", st.Name, st.Rect)
 		}
-		if st.Name == S("composer.send") || st.Name == S("composer.queue") {
+		if st.Name == S("composer.send") {
 			send = st.Name
 			t.Logf("G0 send action %q at %+v", st.Name, st.Rect)
 			break

@@ -36,25 +36,25 @@ type shotExpect struct {
 var shotExpectations = []shotExpect{
 	// A: status.blocked "needs you", the fixture's "Demo data" badge, the
 	// session's title. B: the approval's own options (fixture literals from
-	// fake.World, not i18n keys), the composer and the queue.
+	// fake.World, not i18n keys), the composer and settings.
 	{
 		scene: "wide-dark",
 		exact: []string{
 			"needs you", "Demo data", "Fix the flaky upload test",
 			"Run once", "Allow for this session", "Don't run it",
-			"Message", "Queues", "Add a source", "Queue",
+			"Message", "Settings", "Add a source", "Send",
 		},
 	},
 	// The same frame in the light palette: the palette must not drop content.
 	{
 		scene: "wide-light",
-		exact: []string{"needs you", "Demo data", "Run once", "Queue"},
+		exact: []string{"needs you", "Demo data", "Run once", "Send"},
 	},
 	// Chinese interface: A 状态文案 搜索/演示数据, B 新会话/待回答请求/当前草稿/消息.
 	// C: the English control names must not survive the switch.
 	{
 		scene:     "wide-dark-zh",
-		exact:     []string{"搜索", "演示数据", "新会话", "待回答请求", "消息", "排队"},
+		exact:     []string{"搜索", "演示数据", "新会话", "待回答请求", "消息", "发送"},
 		forbidden: []string{"Search"},
 	},
 	// A single column: the list is replaced by the conversation, and the way
@@ -63,7 +63,7 @@ var shotExpectations = []shotExpect{
 		scene: "narrow-dark",
 		exact: []string{
 			"needs you", "Fix the flaky upload test",
-			"Back to sessions", "Queue", "Message",
+			"Back to sessions", "Send", "Message",
 		},
 	},
 	// The person's own message, scrolled to the top of a long conversation.
@@ -71,26 +71,26 @@ var shotExpectations = []shotExpect{
 		scene: "conversation-dark",
 		exact: []string{
 			"The upload test fails about one run in five. Can you find out why?",
-			"Jump to the latest", "Queue", "Run once",
+			"Jump to the latest", "Send", "Run once",
 		},
 	},
 	{
 		scene: "conversation-light",
 		exact: []string{
 			"The upload test fails about one run in five. Can you find out why?",
-			"Jump to the latest", "Queue", "Run once",
+			"Jump to the latest", "Send", "Run once",
 		},
 	},
 	{
 		scene: "conversation-narrow",
 		exact: []string{
 			"The upload test fails about one run in five. Can you find out why?",
-			"Jump to the latest", "Queue", "Run once",
+			"Jump to the latest", "Send", "Run once",
 		},
 	},
 	{
 		scene:    "find-highlight-dark",
-		exact:    []string{"Search the conversation", "Current matching entry", "Queue"},
+		exact:    []string{"Search the conversation", "Current matching entry", "Send"},
 		contains: []string{"needle"},
 	},
 	// The command palette with a metadata-only result: A is the coverage line
@@ -156,19 +156,17 @@ var shotExpectations = []shotExpect{
 			"Fix the flaky upload test that fails about one run in five on CI only",
 		},
 	},
-	// A reply mid-arrival: the progress cue, the queued message, the session
-	// title, and the three controls that stop or undo a running turn.
+	// A reply mid-arrival: the progress cue, the session title and Stop.
 	{
 		scene: "streaming-dark",
 		exact: []string{
-			"still writing…", "Waiting to be sent", "Refactor the auth middleware",
-			"Pause queue", "Take it back", "Stop",
+			"still writing…", "Refactor the auth middleware", "Message", "Stop",
 		},
 	},
 	// The same moment with Reduce Motion: the words stay, the spinner goes.
 	{
 		scene: "streaming-still",
-		exact: []string{"still writing…", "Waiting to be sent", "Stop"},
+		exact: []string{"still writing…", "Message", "Stop"},
 	},
 	// Nothing configured: the state's own words, the body explaining what to do,
 	// the way to add a source, and none of the other empty states.

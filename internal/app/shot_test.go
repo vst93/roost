@@ -222,10 +222,7 @@ func TestShots(t *testing.T) {
 			a.hasSel = false
 			a.transcript = nil
 		case "streaming-dark", "streaming-still":
-			// A session with no pending request, so the message is sent rather
-			// than queued and the reply can be caught mid-arrival.
-			g := a.groups()
-			a.open(g[1].Rows[0].Session.Key())
+			a.open(core.SessionKey{Source: "demo", ID: "s2"})
 			waitLoad(t, a)
 			// Open the folded tool call so the transcript shows both states at
 			// once: an expanded disclosure and a reply still being written.
@@ -234,9 +231,11 @@ func TestShots(t *testing.T) {
 					a.folded[e.ID] = true
 				}
 			}
-			a.composer = "and what about the staging bucket?"
-			a.send()
-			time.Sleep(60 * time.Millisecond)
+			// Keep the in-progress frame stable while the renderer settles.
+			a.preview = &core.Event{
+				Kind: core.EventMessage, Role: core.RoleAssistant, Streaming: true,
+				Text: "I've noted that. Here is what I would do next:",
+			}
 		case "settings-dark", "settings-narrow":
 			a.openSettings()
 			a.editSource(core.Source{ID: "s1", Kind: core.KindHermes, Name: "Laptop", Addr: "https://hermes.example.com"})
@@ -262,7 +261,7 @@ func TestShots(t *testing.T) {
 					t.Fatalf("%s: %s is missing or outside the window: %+v", c.name, key, r)
 				}
 			}
-			for _, key := range []string{"header.new", "composer.label", "composer.send", "composer.queue"} {
+			for _, key := range []string{"header.new", "composer.label", "composer.send"} {
 				if _, ok := tt.Find(i18n.S(key)); ok {
 					t.Fatalf("%s: read-only view offers %s", c.name, key)
 				}

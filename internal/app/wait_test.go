@@ -1,6 +1,9 @@
 package app
 
-import "time"
+import (
+	"testing"
+	"time"
+)
 
 // waitTick is the pause a polling helper takes between two looks at the app.
 func waitTick() { time.Sleep(5 * time.Millisecond) }
@@ -13,4 +16,16 @@ func waitTickOf(a *App) {
 		a.drainPending()
 	}
 	time.Sleep(5 * time.Millisecond)
+}
+
+func waitForApp(t *testing.T, a *App, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		waitTickOf(a)
+	}
+	t.Fatal("the app did not reach the expected state")
 }

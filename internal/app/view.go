@@ -605,12 +605,7 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 					a.nextNeeds()
 				}
 			}
-			if b := bareIconSquare(c, "queue", S("queues.short"), a.actionSize()); b.Clicked() {
-				a.openQueues()
-			}
-			if b := bareIconSquare(c, "gear", S("header.settings"), a.actionSize()); b.Clicked() {
-				a.openSettings()
-			}
+			a.sidebarSettings(c.Key("sidebar-settings"))
 		})
 		if !wide(c) {
 			a.localStorageBanner(c)

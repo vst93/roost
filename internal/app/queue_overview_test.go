@@ -56,7 +56,6 @@ func TestQueueOverviewUnavailableIsolationAndNoMutation(t *testing.T) {
 	if a.queues != nil || a.queueDetail != nil {
 		t.Fatal("old queue intent retained")
 	}
-	a.pauseOverviewQueue(p, k)
 	if !reflect.DeepEqual(before, a.local.All()) {
 		t.Fatal("old panel mutation")
 	}
@@ -140,39 +139,6 @@ func TestQueueOverviewRemoveFailureBusyStaleAndHead(t *testing.T) {
 	a.removeQueued(d)
 	if !d.stale || !reflect.DeepEqual(a.local.Get(k), want) {
 		t.Fatal("old overview confirmation accepted")
-	}
-}
-func TestQueueOverviewPauseFailurePreservesActiveRequest(t *testing.T) {
-	a := newTestNoSource(t)
-	defer a.client.Close()
-	k := core.SessionKey{Source: "A", ID: "same"}
-	st := store.SessionLocal{Draft: "KEEP", Queue: []string{"ACTIVE", "NEXT"}, QueueSending: true, QueueWait: true}
-	a.local.Update(k, func(s *store.SessionLocal) { *s = st })
-	a.draining = map[core.SessionKey]bool{k: true}
-	a.openQueues()
-	p := a.queues
-	f := a.local.Path()
-	os.Rename(f, f+".bak")
-	os.Mkdir(f, 0700)
-	a.pauseOverviewQueue(p, k)
-	if p.notice != "queues.saveFailed" || !reflect.DeepEqual(a.local.Get(k), st) {
-		t.Fatal("failed pause changed state")
-	}
-	os.Remove(f)
-	os.Rename(f+".bak", f)
-	a.pauseOverviewQueue(p, k)
-	st.QueuePaused = true
-	if !a.draining[k] || !reflect.DeepEqual(a.local.Get(k), st) || p.notice != "queues.paused" {
-		t.Fatal("pause pretended to cancel active request")
-	}
-	if !reflect.DeepEqual(store.OpenLocal(filepath.Dir(f)).Get(k), st) {
-		t.Fatal("pause not durable")
-	}
-	a.inspectOverviewQueue(p, k, 0, a.queueOf(k))
-	d := a.queueDetail
-	delete(a.draining, k)
-	if a.queueDetailCurrent(d) {
-		t.Fatal("inspection during send later became actionable")
 	}
 }
 func TestQueueOverviewOpenPreservesDraftAndNoSend(t *testing.T) {

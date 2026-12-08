@@ -214,7 +214,7 @@ SHA256SUMS
 
 - `TestKeyboardSwitchesSession` — Cmd+1..9 切会话
 - `TestKeyboardOpensSearch` — Cmd+F 开搜索，Escape 关
-- `TestKeyboardSendsMessage` — Tab 走到输入框、输入、Enter 发送并清空
+- `TestKeyboardSendsMessage` — Tab 进入输入框，Enter 换行，Cmd+Enter 提交原文，收到确认后清空草稿
 - `TestKeyboardOpensSettings` — Cmd+, 进设置，Escape 退出
 - `TestFocusRingIsVisible` — 深浅两套主题下焦点环与背景亮度差 ≥0.15、环宽 ≥1.5
 

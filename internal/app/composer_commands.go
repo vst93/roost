@@ -12,7 +12,7 @@ import (
 )
 
 // submitCommand handles the two composer commands. ACP commands advertised by
-// the agent go through its normal prompt protocol and use the regular queue.
+// the agent use the runtime’s normal prompt protocol.
 func (a *App) submitCommand(text string) bool {
 	line := strings.TrimSpace(text)
 	if strings.ContainsAny(line, "\r\n") {
@@ -53,8 +53,7 @@ func (a *App) submitCommand(text string) bool {
 		return true
 	}
 	k, cl := s.Key(), a.client
-	local := a.local.Get(k)
-	if !a.queueReady(k) || a.draining[k] || len(local.Queue) > 0 {
+	if !a.queueReady(k) || a.draining[k] {
 		a.toastErr(S("command.wait"))
 		return true
 	}
@@ -96,7 +95,10 @@ func (a *App) clearCommandDraft(k core.SessionKey, sent string) {
 		a.composer = ""
 	}
 	if a.local.Get(k).Draft == sent {
-		if err := a.local.Update(k, func(s *store.SessionLocal) { s.Draft = "" }); err != nil {
+		if err := a.local.Update(k, func(s *store.SessionLocal) {
+			s.Draft = ""
+			s.DraftUnconfirmed = false
+		}); err != nil {
 			a.queueSaveError(err)
 		}
 	}

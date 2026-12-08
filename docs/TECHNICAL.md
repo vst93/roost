@@ -15,11 +15,12 @@
 - **Streaming updates**: protocol events remain ordered while redraw work is coalesced. Streaming tails, working states, unread counts, drafts, and request status are updated independently.
 - **Runtime context reports**: ACP supplies `usage_update`, Hermes supplies `session.usage` and `session.stats`, and the optional Pi extension reports `pane.report_metadata` tokens. Pi reports carry a hash of the session file, so a report cannot describe a conversation that replaced it in the same terminal.
 - **Terminal creation**: herdr's `tab.create` follows the selected pane's foreground directory and workspace. The pane identity is checked first, and an unknown pane never falls back to another directory.
-- **Composer commands**: `↑` recalls the last prompt from the transcript or the recorded queue. `/new` and `/model` use the runtime's own entry point, while every other slash command travels through the normal prompt path.
+- **Composer commands**: `↑` recalls the last prompt from the transcript or the last accepted submission. `/new` and `/model` use the runtime's own entry point, while every other slash command travels through the normal prompt path.
+- **Prompt delivery** submits the editor's text directly to the selected adapter. Roost allows one pending submission per session and keeps the draft if delivery cannot be confirmed. Legacy messages remain available for manual recovery.
 - **Frozen liquid glass baseline**: [GLASS.md](GLASS.md) records the material system — one window canvas, the material layers with their tints and rims, the sidebar lens, shadows and radii — and `internal/app/glass_baseline_test.go` pins its numbers. Controls inside the window stay real glass (`refract`) and add no second rim; replacing them with a flat fill is the regression that test catches.
 - **Native terminal transport**: the desktop terminal uses MyGo's terminal component and the Herdr terminal control protocol. Raw bytes preserve application key sequences, mouse reports, wheel input, alternate-screen behavior, scrollback, and full-screen programs.
 - **Small, testable layers**: domain rules, adapters, client merging, local state, internationalization, and presentation logic are separated from the native window layer.
-- **Local state separation**: drafts, queues, titles, pins, and filters are stored as roost state and kept separate from runtime data.
+- **Local state separation** stores drafts, recovered messages, titles, pins, and filters separately from runtime data.
 
 ## Project structure
 
@@ -30,7 +31,7 @@ internal/app        native window and interaction layer
 internal/client     source connections and merged updates
 internal/adapter    Hermes, herdr, ACP, history, and test adapters
 internal/core       sessions, events, requests, and capabilities
-internal/store       settings, credentials, drafts, and local queue state
+internal/store       settings, credentials, drafts, and recovered messages
 internal/view        presentation models and list projections
 internal/i18n       English and Chinese interface text
 docs                 product boundaries, build notes, and design documentation
@@ -51,7 +52,7 @@ go build -o roost ./cmd/roost
 go test ./...
 ```
 
-`go test ./...` runs 525 tests (672 counting subtests) across 23 packages. A herdr pane's transcript is read from the agent's own session file, which the runtime names in `agent_session`. The map from pane to file is filled by `List`, so a transcript asked for before a list has run re-asks the runtime instead of falling back to the pane's screen: that fallback drew the whole terminal as one block of text.
+`go test ./...` runs 510 tests (637 counting subtests) across 23 packages. A herdr pane's transcript is read from the agent's own session file, which the runtime names in `agent_session`. The map from pane to file is filled by `List`, so a transcript asked for before a list has run re-asks the runtime instead of falling back to the pane's screen: that fallback drew the whole terminal as one block of text.
 
 The visual test command only writes its 34 pictures when `ROOST_SHOTS` points to an output directory. Tests cover adapters, transcript parsing, pagination, capability-driven UI, local state, keyboard behavior, and native terminal routing.
 

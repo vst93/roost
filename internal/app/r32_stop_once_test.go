@@ -133,7 +133,7 @@ func TestStopClearsItsMarkAndAllowsRetry(t *testing.T) {
 		t.Fatalf("G1 the stop was not marked in flight")
 	}
 	close(src.release) // the runtime answers now
-	r28Wait(t, a, func() bool { return !a.stopInFlight(k) })
+	waitForApp(t, a, func() bool { return !a.stopInFlight(k) })
 	if src.count() != 1 {
 		t.Errorf("G1 the runtime was asked to stop %d time(s), want 1", src.count())
 	}
@@ -145,7 +145,7 @@ func TestStopClearsItsMarkAndAllowsRetry(t *testing.T) {
 	close(src.release)
 	src.mu.Unlock()
 	a.stopTurn()
-	r28Wait(t, a, func() bool { return !a.stopInFlight(k) })
+	waitForApp(t, a, func() bool { return !a.stopInFlight(k) })
 	if src.count() != 2 {
 		t.Errorf("G1 after the first stop finished, a new one reached the runtime %d time(s) in total, want 2", src.count())
 	}
@@ -164,5 +164,5 @@ func TestStopMarkIsPerSession(t *testing.T) {
 		t.Errorf("G2 another session's stop is marked in flight")
 	}
 	close(src.release)
-	r28Wait(t, a, func() bool { return !a.stopInFlight(k) })
+	waitForApp(t, a, func() bool { return !a.stopInFlight(k) })
 }

@@ -176,8 +176,8 @@ func TestKeyboardSwitchesSession(t *testing.T) {
 	}
 }
 
-// A reply to a busy session is queued locally, not delivered immediately.
-// Clearing the editor alone cannot prove that Tab/Type/Enter preserved it.
+// The keyboard hands the exact draft to a working runtime. Enter on its own
+// inserts a line break, and an accepted submission clears the draft.
 func TestKeyboardSendsMessage(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
@@ -295,8 +295,8 @@ func TestKeyboardSendsMessage(t *testing.T) {
 	t.Logf("STATE G0/G1 target=%v other=%v working/not ready, Tab attempts=%d bounds=%+v; non-target snapshot keys=%d",
 		target, other, tabs, field.Bounds, len(before))
 
-	const text = "  R9 keyboard · 排队  \n\nkeep this line"
-	tt.Type("  R9 keyboard · 排队  ")
+	const text = "  Keyboard · 草稿  \n\nkeep this line"
+	tt.Type("  Keyboard · 草稿  ")
 	tt.Key(0, ui.KeyEnter)
 	tt.Key(ui.Shift, ui.KeyEnter)
 	tt.Type("keep this line")
@@ -311,17 +311,10 @@ func TestKeyboardSendsMessage(t *testing.T) {
 	t.Logf("STATE G2 target=%v composer=Draft=%q Queue=%q", target, text, st.Queue)
 
 	tt.Key(ui.Cmd, ui.KeyEnter)
-	tt.Frame()
-	checkBusy("G3")
+	waitForApp(t, a, func() bool { return a.local.Get(target).LastSent == text })
 	st = a.local.Get(target)
-	if len(st.Queue) != 1 || st.Queue[0] != text {
-		t.Errorf("G3 target=%v memory queue=%q, want exactly [%q]", target, st.Queue, text)
-	}
-	if a.composer != "" || st.Draft != "" {
-		t.Errorf("G3 target=%v composer=%q Draft=%q, want both empty", target, a.composer, st.Draft)
-	}
-	if st.QueueSending || a.draining[target] {
-		t.Errorf("G3 target=%v QueueSending=%t draining=%t, want both false", target, st.QueueSending, a.draining[target])
+	if a.composer != "" || st.Draft != "" || st.DraftUnconfirmed || len(st.Queue) != 0 || st.QueueSending || a.draining[target] {
+		t.Errorf("G3 target=%v composer=%q local=%+v, want a cleared editor and no pending delivery", target, a.composer, st)
 	}
 	checkIsolation("memory after Enter", a.local)
 	// Reopen only this test's temporary local.json, not the app's memory copy.
@@ -330,13 +323,10 @@ func TestKeyboardSendsMessage(t *testing.T) {
 		t.Fatalf("G3 target=%v reopened local error=%v, want nil", target, err)
 	}
 	persisted := disk.Get(target)
-	if persisted.Draft != "" || len(persisted.Queue) != 1 || persisted.Queue[0] != text {
-		t.Errorf("G3 target=%v disk Draft=%q Queue=%q, want empty Draft and exactly [%q]",
-			target, persisted.Draft, persisted.Queue, text)
+	if persisted.Draft != "" || persisted.DraftUnconfirmed || len(persisted.Queue) != 0 || persisted.LastSent != text {
+		t.Errorf("G3 target=%v disk=%+v, want only the exact accepted text recorded", target, persisted)
 	}
 	checkIsolation("disk after Enter", disk)
-	t.Logf("STATE G3/G4 target=%v memory Queue=%q disk Queue=%q composer=%q Draft=%q; other=%v sentinels checked; local=%s",
-		target, st.Queue, persisted.Queue, a.composer, st.Draft, other, a.local.Path())
 }
 
 // Check opaque focus source colours on the root and card surfaces, not rendered

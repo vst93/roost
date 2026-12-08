@@ -63,7 +63,6 @@ func (a *App) removeQueued(d *queueDetailState) {
 		removed = true
 	})
 	if d.err == nil && removed {
-		a.queueConfirm = queueConfirmState{}
 		a.closeQueueDetail()
 		a.toast(S("queue.removed"))
 	}
@@ -101,7 +100,7 @@ func (a *App) queueDetailView(c *ui.Context) {
 					ui.Text(c, d.text).FontSize(13).LineHeight(1.5).TextColor(a.pal.Text).Selectable()
 				})
 				if busy {
-					ui.Text(c, S("queue.sending")).FontSize(11).TextColor(a.pal.Text3)
+					ui.Text(c, S("composer.sending")).FontSize(11).TextColor(a.pal.Text3)
 				} else if !current {
 					ui.Text(c, S("queue.itemChanged")).FontSize(11).TextColor(a.pal.Blocked)
 				}

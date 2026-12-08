@@ -73,7 +73,7 @@ func TestComposerToolRowIsOne(t *testing.T) {
 			a.platform = "ios"
 		}
 		tt, editor := r11Composer(t, a, width, 820)
-		queue, ok := tt.AccessByRole(ui.RoleButton, S("composer.queue"))
+		queue, ok := tt.AccessByRole(ui.RoleButton, S("composer.send"))
 		if !ok || queue.Bounds.X+queue.Bounds.W > editor.X+editor.W+1 || queue.Bounds.Y < editor.Y+editor.H || queue.Bounds.Y+queue.Bounds.H > 820 {
 			t.Fatalf("%d: queue action is not below the editor at its right edge: action=%+v editor=%+v", width, queue.Bounds, editor)
 		}

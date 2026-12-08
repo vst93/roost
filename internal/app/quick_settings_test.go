@@ -1,0 +1,83 @@
+package app
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func TestQuickSettingsHoverKeepsPointerPathAndClickOpensSettings(t *testing.T) {
+	a := newTestNoSource(t)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.SetVibrancy(true)
+	tt.Frame()
+	settings, ok := tt.AccessByRole(ui.RoleButton, S("header.settings"))
+	if !ok {
+		t.Fatal("settings button missing")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Queues"); ok {
+		t.Fatal("queue shortcut is still next to settings")
+	}
+	x, y := settings.Bounds.X+settings.Bounds.W/2, settings.Bounds.Y+settings.Bounds.H/2
+	tt.Move(x, y)
+	tt.Advance(400 * time.Millisecond)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	light, ok := tt.AccessByRole(ui.RoleButton, S("settings.themeLight"))
+	if !ok || light.Bounds.Y < settings.Bounds.Y+settings.Bounds.H {
+		t.Fatalf("appearance choices did not open below the gear: %+v", light.Bounds)
+	}
+	tt.Move(x, settings.Bounds.Y+settings.Bounds.H+2)
+	tt.Move(light.Bounds.X+light.Bounds.W/2, light.Bounds.Y+light.Bounds.H/2)
+	tt.Advance(300 * time.Millisecond)
+	if err := tt.Click(S("settings.themeLight")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("中文"); err != nil {
+		t.Fatal(err)
+	}
+	if s := a.settings.Get(); s.Theme != "light" || s.Lang != "zh-Hans" {
+		t.Fatalf("quick choices did not persist: theme %q, language %q", s.Theme, s.Lang)
+	}
+	tt.Move(20, 350)
+	tt.Advance(350 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, "中文"); ok {
+		t.Fatal("quick settings stayed open after the pointer left")
+	}
+	tt.ClickAt(x, y)
+	if a.screen != ScreenSettings {
+		t.Fatal("gear click did not open the full settings page")
+	}
+}
+
+func TestQuickSettingsKeyboardCanChooseAndDismiss(t *testing.T) {
+	a := newTestNoSource(t)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	gear := S("header.settings")
+	for i := 0; i < 20 && !tt.Focused(gear); i++ {
+		tt.Key(0, ui.KeyTab)
+	}
+	if !tt.Focused(gear) {
+		t.Fatal("could not Tab to the settings button")
+	}
+	tt.Key(0, ui.KeyDown)
+	if !tt.Focused(S("settings.themeSystem")) {
+		t.Fatal("Down did not move focus to the first theme")
+	}
+	tt.Key(0, ui.KeyTab)
+	tt.Key(0, ui.KeySpace)
+	if a.settings.Get().Theme != "light" {
+		t.Fatal("keyboard selection did not persist the theme")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if _, open := tt.AccessByRole(ui.RoleButton, S("settings.themeLight")); open || !tt.Focused(gear) {
+		t.Fatal("Escape did not close the panel and return focus to the gear")
+	}
+	tt.Key(0, ui.KeyEnter)
+	if a.screen != ScreenSettings {
+		t.Fatal("Enter did not open the full settings page")
+	}
+}

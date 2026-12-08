@@ -66,7 +66,7 @@ func TestLocalRecoveryBlocksSendPreservesEditorAndDoesNotDrain(t *testing.T) {
 	if !st.QueuePaused || !st.QueueSending || len(st.Queue) != 1 {
 		t.Fatal("recovery lost uncertainty")
 	}
-	a.observeQueues(core.Notice{Source: "A", Session: k.ID, Status: core.StatusIdle})
+	a.applyNotice(core.Notice{Source: "A", Session: k.ID, Status: core.StatusIdle})
 	if len(a.queueOf(k)) != 1 || len(a.draining) != 0 {
 		t.Fatal("recovery auto-sent")
 	}

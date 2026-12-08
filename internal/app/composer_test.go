@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -90,7 +91,81 @@ func (composerFixture) Send(context.Context, core.SendRequest) error {
 	panic("paused/offline fixture must never send")
 }
 
-func TestComposerQueuesExactTextAndProtectsDraft(t *testing.T) {
+type promptFixture struct {
+	composerFixture
+	requests chan core.SendRequest
+	reply    chan error
+}
+
+func (f promptFixture) List(ctx context.Context) ([]core.Session, error) {
+	rows, err := f.composerFixture.List(ctx)
+	rows[1].Status = core.StatusWorking
+	return rows, err
+}
+
+func (f promptFixture) Send(ctx context.Context, req core.SendRequest) error {
+	f.requests <- req
+	select {
+	case err := <-f.reply:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestComposerHandsOffToRuntimeOnceAndKeepsUnconfirmedDraft(t *testing.T) {
+	f := promptFixture{requests: make(chan core.SendRequest, 4), reply: make(chan error, 1)}
+	a := newTestWith(t, func(core.Source) (adapter.Adapter, error) { return f, nil })
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	k := core.SessionKey{Source: "demo", ID: "recent"}
+	a.open(k)
+	waitLoad(t, a)
+	if err := a.local.Update(k, func(st *store.SessionLocal) { st.Queue = []string{"older message"} }); err != nil {
+		t.Fatal(err)
+	}
+	a.applyNotice(core.Notice{Source: k.Source, Session: k.ID, Status: core.StatusIdle})
+	text := "  exact multiline\n    keep the indentation\n"
+	a.composer = text
+	a.send()
+	a.send()
+	readRequest := func() {
+		t.Helper()
+		select {
+		case req := <-f.requests:
+			if req.Session != k.ID || req.Text != text {
+				t.Fatalf("unexpected request: %+v", req)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("the runtime received no request")
+		}
+	}
+	readRequest()
+	if st := a.local.Get(k); st.Draft != text || !st.DraftUnconfirmed || !reflect.DeepEqual(st.Queue, []string{"older message"}) {
+		t.Fatalf("changed the legacy outbox or lost the current draft: %+v", st)
+	}
+	f.reply <- errors.New("connection closed before acknowledgement")
+	waitForApp(t, a, func() bool { return !a.draining[k] })
+	disk := store.OpenLocal(filepath.Dir(a.local.Path())).Get(k)
+	if disk.Draft != text || !disk.DraftUnconfirmed {
+		t.Fatal("lost the unconfirmed draft on disk")
+	}
+	a.applyNotice(core.Notice{Source: k.Source, Session: k.ID, Status: core.StatusIdle})
+	a.send()
+	readRequest()
+	a.composer = "next draft"
+	a.saveDraft()
+	f.reply <- nil
+	waitForApp(t, a, func() bool { return !a.draining[k] })
+	if st := a.local.Get(k); st.Draft != "next draft" || st.DraftUnconfirmed || st.LastSent != text || len(st.Queue) != 1 {
+		t.Fatalf("acknowledgement changed a new draft or a legacy message: %+v", st)
+	}
+	if len(f.requests) != 0 {
+		t.Fatal("unexpected automatic or duplicate submit")
+	}
+}
+
+func TestComposerProtectsDraftAcrossNavigationAndOffline(t *testing.T) {
 	a := newTestNoSource(t)
 	defer a.client.Close()
 	for _, id := range []core.SourceID{"A", "B"} {
@@ -108,18 +183,13 @@ func TestComposerQueuesExactTextAndProtectsDraft(t *testing.T) {
 	a.selected, a.hasSel = k, true
 	text := "  first\n    indented\n\n" + strings.Repeat("多行 long draft\n", 400)
 	a.local.Update(k, func(s *store.SessionLocal) {
-		s.Queue = []string{"UNCERTAIN"}
+		s.Queue = []string{"UNCERTAIN", text}
 		s.QueuePaused = true
 		s.QueueSending = true
 	})
 	a.local.Update(b, func(s *store.SessionLocal) { s.Draft = "KEEP OTHER" })
 	a.composer = text
 	a.saveDraft()
-	a.send()
-	st := a.local.Get(k)
-	if !reflect.DeepEqual(st.Queue, []string{"UNCERTAIN", text}) || !st.QueuePaused || !st.QueueSending || a.composer != "" {
-		t.Fatal("queue or uncertainty changed")
-	}
 	if a.local.Get(b).Draft != "KEEP OTHER" {
 		t.Fatal("cross-source mutation")
 	}

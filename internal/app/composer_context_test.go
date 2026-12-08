@@ -37,7 +37,7 @@ func TestComposerReportsContextAtNarrowWidths(t *testing.T) {
 		if b.Description != want {
 			t.Fatalf("context ring should expose token usage to assistive technology: %+v", b)
 		}
-		for _, action := range []string{S("composer.stop"), S("composer.queue")} {
+		for _, action := range []string{S("composer.stop")} {
 			btn, ok := tt.AccessByRole(ui.RoleButton, action)
 			if !ok || !rectInside(btn.Bounds, 320, 740) {
 				t.Fatalf("%s squeezed out by footer context: %+v", action, btn)
