@@ -472,8 +472,7 @@ func (a *App) chatArea(c *ui.Context, listInset float32, turns []conversationTur
 			composerInset = a.composerOverlayHeight
 		}
 		first, last := a.list.Visible()
-		showLatest := a.hasSel && last >= first && (len(a.transcript) > 0 || a.preview != nil) &&
-			!a.list.AtEnd() && inventoryOf(a.sourceOf(a.selected.Source).Kind) != inventoryHerdr
+		showLatest := a.hasSel && last >= first && (len(a.transcript) > 0 || a.preview != nil) && !a.list.AtEnd()
 		jumpBottom := composerInset + Space12
 		bottom, tail := float32(0), composerInset
 		if c.Preferences().ReduceTransparency {
@@ -1605,7 +1604,7 @@ func (a *App) syncTranscriptFollowState() {
 }
 
 func (a *App) maybeLoadOlderTranscript() {
-	if !a.transcriptMore || a.transcriptOlder || a.loading || !a.hasSel || a.terminalOnly() {
+	if !a.transcriptMore || a.transcriptOlder || a.loading || a.loadErr != nil || !a.hasSel || a.terminalOnly() {
 		return
 	}
 	// ScrollState is the stable signal: List.Visible can remain stale for a
@@ -1619,7 +1618,10 @@ func (a *App) maybeLoadOlderTranscript() {
 }
 
 func (a *App) transcriptHistoryControls(c *ui.Context) {
-	if !a.transcriptMore && a.loadErr == nil {
+	// The herdr transcript loads earlier pages on upward scroll. A fixed
+	// button at the top sits behind its floating session title.
+	showLoadEarlier := a.transcriptMore && inventoryOf(a.sourceOf(a.selected.Source).Kind) != inventoryHerdr
+	if !showLoadEarlier && a.loadErr == nil {
 		return
 	}
 	ui.Row(c).Width(a.proseWidth(c)).AlignSelf(ui.Center).Padding(Space4, transcriptPad).Gap(Space8).Children(func() {
@@ -1627,6 +1629,8 @@ func (a *App) transcriptHistoryControls(c *ui.Context) {
 			label := S("history.loadEarlier")
 			if a.transcriptOlder {
 				label = S("history.loadingEarlier")
+			} else if !showLoadEarlier {
+				label = S("action.retry")
 			}
 			button := a.button(c, label).Disabled(a.transcriptOlder)
 			if button.Clicked() {

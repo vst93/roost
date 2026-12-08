@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
@@ -37,6 +39,25 @@ func (f headerFixture) Transcript(context.Context, string, int) ([]core.Event, e
 		return f.events, nil
 	}
 	return []core.Event{{ID: "a", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "hello"}}, nil
+}
+func (f headerFixture) TranscriptPage(ctx context.Context, id, before string, limit int) (adapter.TranscriptPage, error) {
+	events, err := f.Transcript(ctx, id, limit)
+	if err != nil {
+		return adapter.TranscriptPage{}, err
+	}
+	end := len(events)
+	if before != "" {
+		end = slices.IndexFunc(events, func(event core.Event) bool { return event.ID == before })
+		if end < 0 {
+			return adapter.TranscriptPage{}, fmt.Errorf("unknown history cursor %q", before)
+		}
+	}
+	start := max(0, end-limit)
+	page := adapter.TranscriptPage{Events: events[start:end], HasMore: start > 0}
+	if start < end {
+		page.Cursor = events[start].ID
+	}
+	return page, nil
 }
 func (headerFixture) ReadScreen(context.Context, string) (adapter.Screen, error) {
 	return adapter.Screen{Target: "w1:p2", Workspace: "w1", Tab: "w1:t2", Text: "pi"}, nil
@@ -82,27 +103,28 @@ func TestHeaderTitleStaysReadableInHerdrMode(t *testing.T) {
 	}
 }
 
-func TestOpeningHerdrChatDoesNotShowJumpToLatest(t *testing.T) {
+func TestHerdrPagedChatKeepsHeaderClearAndCanJumpToLatest(t *testing.T) {
 	var events []core.Event
-	for i := 1; i <= 24; i++ {
+	for i := 1; i <= 110; i++ {
 		events = append(events,
 			core.Event{ID: fmt.Sprintf("q%d", i), Kind: core.EventMessage, Role: core.RoleUser, Text: fmt.Sprintf("Question %d", i)},
 			core.Event{ID: fmt.Sprintf("a%d", i), Kind: core.EventMessage, Role: core.RoleAssistant, Text: fmt.Sprintf("Answer %d", i)},
 		)
 	}
 	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
 	a.client.Add(a.ctx, core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"},
 		func(core.Source) (adapter.Adapter, error) { return headerFixture{events: events}, nil })
 	waitSessions(t, a)
 	key := core.SessionKey{Source: "herdr", ID: "w1:p2"}
 	if err := a.local.Update(key, func(st *store.SessionLocal) {
-		st.ScrollID = "q1"
+		st.ScrollID = "q20"
 		st.Follow = false
 	}); err != nil {
 		t.Fatal(err)
 	}
 	a.setInventory(inventoryHerdr)
-	tt := ui.NewTester(a.View, 880, 600)
+	tt := ui.NewTester(a.View, 1240, 820)
 	tt.SetVibrancy(true)
 	tt.Frame()
 	if err := tt.Click("Review the build"); err != nil {
@@ -110,10 +132,31 @@ func TestOpeningHerdrChatDoesNotShowJumpToLatest(t *testing.T) {
 	}
 	waitLoad(t, a)
 	tt.Frame()
-	if a.selected != key || a.following || a.list.AtEnd() {
+	if a.selected != key || a.following || a.list.AtEnd() || !a.transcriptMore {
 		t.Fatal("opening the conversation did not restore its saved reading position")
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, S("chat.latest")); ok {
-		t.Fatal("herdr conversation shows a Jump to the latest button")
+	if button, ok := tt.AccessByRole(ui.RoleButton, S("history.loadEarlier")); ok {
+		t.Errorf("a permanent Load earlier messages button is behind the floating header: %+v", button.Bounds)
+	}
+
+	// Scrolling to the start loads older messages even without a pinned button.
+	tt.Scroll(700, 300, 0, -4000)
+	tt.Frame()
+	if !a.transcriptOlder && a.transcriptMore {
+		t.Fatal("scrolling to the top did not request older messages")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for a.transcriptOlder && time.Now().Before(deadline) {
+		waitTickOf(a)
+		tt.Frame()
+	}
+	if a.transcriptMore || len(a.transcript) != len(events) || a.list.AtEnd() {
+		t.Fatal("loading earlier messages did not preserve the reading position")
+	}
+	if err := tt.Click(S("chat.latest")); err != nil {
+		t.Fatal(err)
+	}
+	if !a.following || !a.list.AtEnd() {
+		t.Fatal("the bottom Jump to the latest button did not return to the newest message")
 	}
 }
