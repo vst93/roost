@@ -163,7 +163,7 @@ var shotExpectations = []shotExpect{
 			"still writing…", "Refactor the auth middleware", "Message", "Stop",
 		},
 	},
-	// The same moment with Reduce Motion: the words stay, the spinner goes.
+	// The same moment with Reduce Motion: the cue stays readable.
 	{
 		scene: "streaming-still",
 		exact: []string{"still writing…", "Message", "Stop"},

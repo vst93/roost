@@ -52,7 +52,7 @@ go build -o roost ./cmd/roost
 go test ./...
 ```
 
-`go test ./...` runs 510 tests (637 counting subtests) across 23 packages. A herdr pane's transcript is read from the agent's own session file, which the runtime names in `agent_session`. The map from pane to file is filled by `List`, so a transcript asked for before a list has run re-asks the runtime instead of falling back to the pane's screen: that fallback drew the whole terminal as one block of text.
+`go test ./...` runs 511 tests (638 counting subtests) across 23 packages. herdr reads the session file reported by `agent_session` and reuses its history reader for refreshes and older pages. Codex and Claude history reads verify the existing file prefix before decoding appended records.
 
 The visual test command only writes its 34 pictures when `ROOST_SHOTS` points to an output directory. Tests cover adapters, transcript parsing, pagination, capability-driven UI, local state, keyboard behavior, and native terminal routing.
 

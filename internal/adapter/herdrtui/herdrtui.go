@@ -91,6 +91,7 @@ type Adapter struct {
 	// sources maps a pane to the agent's own name ("pi", "codex"), which says
 	// how to read that file.
 	sources map[string]string
+	history [history.Pi + 1]*history.Adapter
 }
 
 // New builds the connection. It does not dial.
@@ -583,20 +584,18 @@ func (a *Adapter) handleOSC7501(paneID string, report OSC7501Report) {
 // transcript would come from, and that is what a later adapter reads; until
 // then the honest answer is "this is what the terminal shows".
 func (a *Adapter) Transcript(ctx context.Context, paneID string, limit int) ([]core.Event, error) {
-	// A pane whose runtime named the agent's own session file is read from that
-	// file: a screen is what is on it now, and the conversation is what the
-	// person wants to read.
-	path, source := a.transcriptFile(paneID)
-	if path != "" {
-		if _, err := os.Stat(path); err == nil {
-			if evs, err := history.AgentSessionContext(ctx, path, source); err == nil && len(evs) > 0 {
-				return evs, nil
-			}
+	if reader, path := a.historyReader(ctx, paneID); reader != nil {
+		if events, err := reader.Transcript(ctx, path, 0); err == nil && len(events) > 0 {
+			return events, nil
 		}
-		// The file is not there yet (a fresh agent writes it on its first turn),
-		// so the screen is the truth until it is.
 	}
+	return a.screenTranscript(ctx, paneID)
+}
 
+func (a *Adapter) screenTranscript(ctx context.Context, paneID string) ([]core.Event, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	text, truncated, err := a.readPane(ctx, paneID)
 	if err != nil {
 		return nil, err
@@ -617,21 +616,25 @@ func (a *Adapter) Transcript(ctx context.Context, paneID string, limit int) ([]c
 	}}, nil
 }
 
-func (a *Adapter) transcriptFile(paneID string) (string, string) {
+func (a *Adapter) historyReader(ctx context.Context, paneID string) (*history.Adapter, string) {
 	a.mu.Lock()
-	path, source := a.files[paneID], a.sources[paneID]
+	path := a.files[paneID]
 	a.mu.Unlock()
-	if path != "" {
-		return path, source
+	// The first transcript request can precede the session list.
+	if path == "" {
+		a.refreshTranscriptFile(ctx, paneID)
 	}
-	// The map is filled by List, and a transcript can be asked for before a
-	// list has run or after a failed one. Answering "no file" then falls back
-	// to the pane's screen, which reads as the whole conversation turning into
-	// one block of terminal text. Ask the runtime directly instead.
-	a.refreshTranscriptFile(context.Background(), paneID)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.files[paneID], a.sources[paneID]
+	path = a.files[paneID]
+	kind, ok := history.AgentKind(a.sources[paneID])
+	if path == "" || !ok {
+		return nil, ""
+	}
+	if a.history[kind] == nil {
+		a.history[kind] = history.New(history.Config{Kind: kind, SourceID: a.cfg.SourceID})
+	}
+	return a.history[kind], path
 }
 
 // refreshTranscriptFile looks one pane up and records the session file its
@@ -671,38 +674,15 @@ func (a *Adapter) refreshTranscriptFile(ctx context.Context, paneID string) {
 // cursor-based history path as a standalone history source. A terminal screen
 // has no earlier messages, so it deliberately returns one non-paginated page.
 func (a *Adapter) TranscriptPage(ctx context.Context, paneID, before string, limit int) (adapter.TranscriptPage, error) {
-	path, source := a.transcriptFile(paneID)
-	if path == "" {
-		events, err := a.Transcript(ctx, paneID, 0)
-		if err != nil {
-			return adapter.TranscriptPage{}, err
+	if reader, path := a.historyReader(ctx, paneID); reader != nil {
+		page, err := reader.TranscriptPage(ctx, path, before, limit)
+		var missing *adapter.NoSession
+		if !errors.As(err, &missing) {
+			return page, err
 		}
-		return adapter.TranscriptPage{Events: events}, nil
 	}
-	if _, err := os.Stat(path); err != nil {
-		events, readErr := a.Transcript(ctx, paneID, 0)
-		if readErr != nil {
-			return adapter.TranscriptPage{}, readErr
-		}
-		return adapter.TranscriptPage{Events: events}, nil
-	}
-
-	var kind history.Kind
-	switch {
-	case strings.Contains(strings.ToLower(source), "pi"):
-		kind = history.Pi
-	case strings.Contains(strings.ToLower(source), "codex"):
-		kind = history.Codex
-	case strings.Contains(strings.ToLower(source), "claude"):
-		kind = history.Claude
-	default:
-		events, err := a.Transcript(ctx, paneID, 0)
-		if err != nil {
-			return adapter.TranscriptPage{}, err
-		}
-		return adapter.TranscriptPage{Events: events}, nil
-	}
-	return history.New(history.Config{Kind: kind, SourceID: a.cfg.SourceID}).TranscriptPage(ctx, path, before, limit)
+	events, err := a.screenTranscript(ctx, paneID)
+	return adapter.TranscriptPage{Events: events}, err
 }
 
 func (a *Adapter) readPane(ctx context.Context, paneID string) (string, bool, error) {

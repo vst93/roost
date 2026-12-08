@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -245,7 +246,9 @@ func TestHerdrPhoneTerminalHeaderFits(t *testing.T) {
 		tt.Frame()
 		labels := []string{S("header.back"), S("tab.terminal")}
 		if pane == "w1:p2" {
-			a.transcript[0].Role, a.transcript[2].Role = core.RoleUser, core.RoleUser
+			events := slices.Clone(a.transcript)
+			events[0].Role, events[2].Role = core.RoleUser, core.RoleUser
+			a.transcript = events
 			tt.Frame()
 			labels = append(labels, S("turn.title"), S("header.more"))
 		}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -49,15 +50,15 @@ func (a *App) sidebarSettings(c *ui.Context) {
 	if !state.open {
 		return
 	}
-	focusChoices := focused && c.Shortcut(0, ui.KeyDown)
+	focusChoices := focused && trigger.Shortcut(0, ui.KeyDown)
 	var keyboardWithin bool
 	panel := ui.PopoverBase(c, trigger, &state.open, func(panel ui.Element) {
 		a.popoverSurface(panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).
-			MarginTop(Space4).Radius(RadiusPanel)).Label(S("settings.appearance"))
+			MarginTop(Space4).Radius(RadiusPanel)).Label(S("settings.appearance")).TransformOrigin(.92, 0)
 		entered := ui.Local(panel, "entered", func() bool { return false })
 		if !*entered && !c.Preferences().ReduceMotion {
 			*entered = true
-			panel.AnimatePose(ui.Pose{Y: -Space4, Scale: .96, Fade: .45}, ui.Snappy)
+			panel.AnimatePose(ui.Pose{Y: -Space4, Scale: .94, Fade: .36}, ui.Snappy)
 			c.Invalidate()
 		} else {
 			panel.AnimatePose(ui.Pose{}, ui.Snappy)
@@ -89,57 +90,70 @@ func (a *App) sidebarSettings(c *ui.Context) {
 
 func (a *App) quickSettingsChoices(c *ui.Context, focusFirst bool) (keyboardWithin bool) {
 	s := a.settings.Get()
-	theme := s.Theme
-	if theme != "dark" && theme != "light" {
-		theme = "system"
+	themes := []string{"system", "light", "dark"}
+	currentTheme := max(0, slices.Index(themes, s.Theme))
+	languages := []string{"en", "zh-Hans"}
+	currentLanguage := 0
+	if i18n.Get() == i18n.ZH {
+		currentLanguage = 1
 	}
-	size := a.actionSize()
-	ui.Column(c).Width(3*size + 4*Space4).Padding(Space4).Gap(Space4).Children(func() {
-		ui.Row(c).Label(S("settings.theme")).Gap(Space4).Children(func() {
-			for _, option := range []struct{ value, glyph, label string }{
-				{"system", "monitor", "settings.themeSystem"},
-				{"light", "sun", "settings.themeLight"},
-				{"dark", "moon", "settings.themeDark"},
-			} {
-				b := bareIconSquare(c.Key(option.value), option.glyph, S(option.label), size)
-				if theme == option.value {
-					b.AccessSelected(true).Background(a.pal.Selected).TextColor(a.pal.AccentText)
-				}
-				if focusFirst && option.value == "system" {
-					b.Focus()
-				}
-				keyboardWithin = keyboardWithin || b.FocusVisible()
-				if b.Clicked() && theme != option.value {
-					a.setSettings(func(s *store.Settings) { s.Theme = option.value })
-				}
+	theme, language := currentTheme, currentLanguage
+	ui.Column(c).Width(216).Padding(Space8, Space12).Gap(Space4).Children(func() {
+		themeFocused := a.quickSettingRow(c.Key("theme"), S("settings.theme"), &theme, focusFirst,
+			[]string{S("settings.themeSystem"), S("settings.themeLight"), S("settings.themeDark")},
+			"monitor", "sun", "moon")
+		languageFocused := a.quickSettingRow(c.Key("language"), S("settings.language"), &language, false,
+			[]string{"English", "中文"})
+		keyboardWithin = themeFocused || languageFocused
+	})
+	if theme != currentTheme || language != currentLanguage {
+		a.setSettings(func(s *store.Settings) {
+			if theme != currentTheme {
+				s.Theme = themes[theme]
+			}
+			if language != currentLanguage {
+				s.Lang = languages[language]
 			}
 		})
-		ui.Box(c).Height(1).FillWidth().Background(a.pal.Stroke)
-		ui.Row(c).Label(S("settings.language")).Gap(Space4).Children(func() {
-			for _, option := range []struct {
-				value, mark, label string
-				lang               i18n.Lang
-			}{
-				{"en", "EN", "English", i18n.EN},
-				{"zh-Hans", "中", "中文", i18n.ZH},
-			} {
-				b := ui.ButtonBase(c.Key(option.value)).Grow(1).Height(size).Center().Radius(RadiusPill).
-					Label(option.label).Tooltip(option.label).AccessSelected(i18n.Get() == option.lang)
+	}
+	return keyboardWithin
+}
+
+func (a *App) quickSettingRow(c *ui.Context, label string, index *int, focusSelected bool, labels []string, glyphs ...string) (keyboardWithin bool) {
+	selected := *index
+	ui.Row(c).AlignItems(ui.Center).Gap(Space12).Children(func() {
+		ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
+		parts := ui.SegmentedBase(c, index, len(labels))
+		track := a.glassSegmentTrack(c, parts.Track, selected, len(labels)).
+			FocusGroup(ui.Horizontal).Width(120).Label(label)
+		track.Children(func() {
+			for i, name := range labels {
+				segment := parts.Segment(i).Grow(1).Basis(0).MinHeight(a.actionSize()).
+					Radius(RadiusPill).Label(name).Background(ui.Transparent)
 				ink := a.pal.Text2
-				if i18n.Get() == option.lang {
-					b.Background(a.pal.Selected)
+				if i == selected {
 					ink = a.pal.AccentText
-				} else if b.Pressed() || b.Hovered() {
-					b.Background(a.pal.Hover)
+					if focusSelected {
+						segment.Focus()
+					}
+				} else if segment.Hovered() || segment.Pressed() {
+					segment.Background(a.pal.hoverWash())
+					ink = a.pal.Text
 				}
-				if b.FocusVisible() {
-					b.FocusRing(true)
+				if segment.FocusVisible() {
+					segment.FocusRing(true)
 					keyboardWithin = true
 				}
-				b.Children(func() { ui.Text(c, option.mark).FontSize(FontLabel).Bold().TextColor(ink) })
-				if b.Clicked() && s.Lang != option.value {
-					a.setSettings(func(s *store.Settings) { s.Lang = option.value })
+				if i < len(glyphs) {
+					segment.Tooltip(name)
 				}
+				segment.Children(func() {
+					if i < len(glyphs) {
+						ui.Icon(c, icon(glyphs[i])).Size(Space16, Space16).TextColor(ink)
+					} else {
+						ui.Text(c, name).FontSize(FontLabel).TextColor(ink).MaxLines(1)
+					}
+				})
 			}
 		})
 	})

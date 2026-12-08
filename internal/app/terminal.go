@@ -277,7 +277,7 @@ func (a *App) originalTerminalView(c *ui.Context) {
 		}
 		c.After(t.nextRead.Sub(now))
 	}
-	ui.Column(c).Fill().Padding(0, Space4, paneInset, Space4).Gap(Space4).Children(func() {
+	ui.Column(c).Fill().Padding(0, Space8, paneInset, Space8).Gap(Space4).Children(func() {
 		a.terminalStatus(c, t, online && current)
 		sheet := ui.Column(c.Key("terminal-glass")).Grow(1).FillWidth().MinHeight(0).
 			Radius(RadiusPanel).Clip()
@@ -358,7 +358,7 @@ func (a *App) terminalHeaderActions(c *ui.Context) {
 	keyboard = keyboard && t.native != nil
 	w, _ := c.Size()
 	compactTools := w < 540
-	ui.Row(c).Shrink(0).Gap(headerActionGap).AlignItems(ui.Center).Padding(Space4).
+	ui.Row(c).Height(a.headerSurfaceHeight()).Shrink(0).Gap(headerActionGap).AlignItems(ui.Center).Padding(Space4).
 		Radius(RadiusPill).Material(a.pal.barSurface()).Children(func() {
 		if a.terminalCreator(t.key.Source) != nil && bareIconSquare(c, "plus", S("terminal.new"), a.actionSize()).Disabled(a.creatingTerminal).Clicked() {
 			a.createTerminal(t.pane)
@@ -501,7 +501,7 @@ func snapshotText(t *termPane) string {
 	} else {
 		lines = append(lines, S("terminal.noWorkspace"))
 	}
-	lines = append(lines, fmt.Sprintf(S("terminal.readAt"), t.readAt.Format(time.RFC3339)))
+	lines = append(lines, fmt.Sprintf(S("terminal.readAt"), t.readAt.Local().Format(time.RFC3339)))
 	if t.screen.Truncated {
 		lines = append(lines, S("terminal.truncated"))
 	}

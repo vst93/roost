@@ -119,31 +119,3 @@ func historyResult(id, callID, text string, at time.Time, failed bool) core.Even
 	return core.Event{ID: id, Kind: core.EventTool, Role: core.RoleTool, Tool: "result", ToolCallID: callID,
 		Title: firstLine(text, 90), Text: text, At: at, ToolStatus: status}
 }
-
-func joinToolResults(events []core.Event) []core.Event {
-	calls := make(map[string]int)
-	out := events[:0]
-	for _, event := range events {
-		if event.Role == core.RoleUser {
-			// A tool-call ID is scoped to the assistant turn that created it.
-			// Clear stale entries at a user boundary so malformed or replayed
-			// history cannot attach a later result to an earlier assistant turn.
-			clear(calls)
-		}
-		if event.ToolCallID != "" {
-			if event.ToolStatus == "" {
-				calls[event.ToolCallID] = len(out)
-			} else if index, ok := calls[event.ToolCallID]; ok && index < len(out) {
-				call := &out[index]
-				if call.Output != "" && event.Text != "" {
-					call.Output += "\n"
-				}
-				call.Output += event.Text
-				call.ToolStatus = event.ToolStatus
-				continue
-			}
-		}
-		out = append(out, event)
-	}
-	return out
-}

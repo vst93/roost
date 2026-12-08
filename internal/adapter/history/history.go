@@ -6,10 +6,14 @@ package history
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -49,12 +53,20 @@ type Adapter struct {
 	cfg   Config
 	mu    sync.Mutex
 	cache map[string]cachedTranscript
+	use   uint64
 }
 
 type cachedTranscript struct {
-	size    int64
-	modTime time.Time
-	events  []core.Event
+	file   fs.FileInfo
+	events []core.Event
+	index  map[string]int
+	used   uint64
+	// Keep the unfinished turn before folding so newly appended results can
+	// still update a call whose earlier results were already displayed.
+	openTurn []core.Event
+	closed   int
+	lines    int
+	digest   []byte
 }
 
 // New builds the connection.
@@ -165,10 +177,11 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 // whichever shape the agent writes. A non-positive limit means the complete
 // transcript; callers that need a page use TranscriptPage below.
 func (a *Adapter) Transcript(ctx context.Context, id string, limit int) ([]core.Event, error) {
-	events, err := a.events(ctx, id)
+	transcript, err := a.events(ctx, id)
 	if err != nil {
 		return nil, err
 	}
+	events := transcript.events
 	if limit > 0 && len(events) > limit {
 		events = events[len(events)-limit:]
 	}
@@ -183,20 +196,16 @@ func (a *Adapter) TranscriptPage(ctx context.Context, id, before string, limit i
 	if limit <= 0 {
 		limit = 200
 	}
-	events, err := a.events(ctx, id)
+	transcript, err := a.events(ctx, id)
 	if err != nil {
 		return adapter.TranscriptPage{}, err
 	}
+	events := transcript.events
 	end := len(events)
 	if before != "" {
-		end = -1
-		for i, event := range events {
-			if event.ID == before {
-				end = i
-				break
-			}
-		}
-		if end < 0 {
+		var ok bool
+		end, ok = transcript.index[before]
+		if !ok {
 			return adapter.TranscriptPage{}, fmt.Errorf("history cursor %q was not found", before)
 		}
 	}
@@ -209,69 +218,145 @@ func (a *Adapter) TranscriptPage(ctx context.Context, id, before string, limit i
 	return adapter.TranscriptPage{Events: page, HasMore: start > 0, Cursor: cursor}, nil
 }
 
-func (a *Adapter) events(ctx context.Context, id string) ([]core.Event, error) {
+func (a *Adapter) events(ctx context.Context, id string) (cachedTranscript, error) {
+	if err := ctx.Err(); err != nil {
+		return cachedTranscript{}, err
+	}
 	st, err := os.Stat(id)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, &adapter.NoSession{ID: id, Err: err}
+			return cachedTranscript{}, &adapter.NoSession{ID: id, Err: err}
 		}
-		return nil, err
+		return cachedTranscript{}, err
 	}
 	a.mu.Lock()
-	cached, ok := a.cache[id]
-	a.mu.Unlock()
-	if ok && cached.size == st.Size() && cached.modTime.Equal(st.ModTime()) {
-		return cached.events, nil
+	cached := a.cache[id]
+	if cached.file != nil && os.SameFile(cached.file, st) && cached.file.Size() == st.Size() && cached.file.ModTime().Equal(st.ModTime()) {
+		a.use++
+		cached.used = a.use
+		a.cache[id] = cached
+		a.mu.Unlock()
+		return cached, nil
 	}
+	a.mu.Unlock()
 
-	var events []core.Event
+	transcript := cachedTranscript{file: st}
 	if a.cfg.Kind == Pi {
-		events, err = piTranscriptContext(ctx, id)
+		transcript.events, err = piTranscriptContext(ctx, id)
 	} else {
-		events, err = a.readFile(ctx, id)
+		err = a.readFile(ctx, id, cached, &transcript)
 	}
 	if err != nil {
-		return events, err
+		return cachedTranscript{}, err
+	}
+	transcript.index = make(map[string]int, len(transcript.events))
+	for i := len(transcript.events) - 1; i >= 0; i-- {
+		transcript.index[transcript.events[i].ID] = i
 	}
 	a.mu.Lock()
-	a.cache[id] = cachedTranscript{size: st.Size(), modTime: st.ModTime(), events: events}
+	a.use++
+	transcript.used = a.use
+	a.cache[id] = transcript
+	const cachedSessions = 8
+	if len(a.cache) > cachedSessions {
+		oldest, age := id, transcript.used
+		for path, entry := range a.cache {
+			if entry.used < age {
+				oldest, age = path, entry.used
+			}
+		}
+		delete(a.cache, oldest)
+	}
 	a.mu.Unlock()
-	return events, nil
+	return transcript, nil
 }
 
-func (a *Adapter) readFile(ctx context.Context, id string) ([]core.Event, error) {
+func (a *Adapter) readFile(ctx context.Context, id string, cached cachedTranscript, transcript *cachedTranscript) error {
 	f, err := os.Open(id)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer f.Close()
-	var out []core.Event
-	sc := bufio.NewScanner(f)
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	transcript.file = st
+	digest := sha256.New()
+	var offset int64
+	var prefix, events []core.Event
+	if cached.digest != nil && os.SameFile(cached.file, st) && st.Size() > cached.file.Size() {
+		// Verify that growth was a pure append. Some agents rewrite or replace
+		// their history, and file size alone cannot distinguish those cases.
+		if _, err := io.CopyN(digest, f, cached.file.Size()); err == nil && bytes.Equal(digest.Sum(nil), cached.digest) {
+			offset = cached.file.Size()
+			prefix, events = cached.events[:cached.closed], slices.Clone(cached.openTurn)
+			transcript.lines = cached.lines
+		} else {
+			if _, err := f.Seek(0, io.SeekStart); err != nil {
+				return err
+			}
+			digest.Reset()
+		}
+	}
+	sc := bufio.NewScanner(io.TeeReader(io.LimitReader(f, st.Size()-offset), digest))
 	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
-	n := 0
 	for sc.Scan() {
 		if err := ctx.Err(); err != nil {
-			return out, err
+			return err
 		}
 		line := sc.Bytes()
-		if len(strings.TrimSpace(string(line))) == 0 {
+		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
-		n++
-		out = append(out, a.mapLine(line, n)...)
+		transcript.lines++
+		events = append(events, a.mapLine(line, transcript.lines)...)
 	}
 	if err := sc.Err(); err != nil {
-		return out, fmt.Errorf("read %s: %w", filepath.Base(id), err)
+		return fmt.Errorf("read %s: %w", filepath.Base(id), err)
 	}
-	return joinToolResults(out), nil
+	// An unterminated line can be completed by the next write. Only cache an
+	// append checkpoint immediately after a newline.
+	var last [1]byte
+	if st.Size() > 0 {
+		if _, err := f.ReadAt(last[:], st.Size()-1); err == nil && last[0] == '\n' {
+			lastTurn := len(events) - 1
+			for lastTurn > 0 && events[lastTurn].Role != core.RoleUser {
+				lastTurn--
+			}
+			lastTurn = max(0, lastTurn)
+			transcript.openTurn = slices.Clone(events[lastTurn:])
+			transcript.digest = digest.Sum(nil)
+			closed := adapter.FoldToolResults(events[:lastTurn])
+			transcript.closed = len(prefix) + len(closed)
+			events = append(closed, adapter.FoldToolResults(events[lastTurn:])...)
+		}
+	}
+	if transcript.digest == nil {
+		events = adapter.FoldToolResults(events)
+	}
+	transcript.events = events
+	if len(prefix) > 0 {
+		transcript.events = slices.Concat(prefix, events)
+	}
+	return ctx.Err()
 }
 
 // mapLine turns one JSONL row into events. Unknown rows are dropped rather
 // than guessed at: a newer agent may add a record type at any time, and an
 // invented message would be worse than a missing one.
 func (a *Adapter) mapLine(line []byte, n int) []core.Event {
+	// Reject rows that cannot contain a supported type. Unicode escapes can
+	// spell any of the ASCII type names, so those rows still go to the decoder.
+	first, second := []byte(`"response_item"`), []byte(`"event_msg"`)
+	if a.cfg.Kind == Claude {
+		first, second = []byte(`"user"`), []byte(`"assistant"`)
+	}
+	if !bytes.Contains(line, first) && !bytes.Contains(line, second) && !bytes.Contains(line, []byte(`\u`)) {
+		return nil
+	}
 	var row map[string]any
-	if json.Unmarshal(line, &row) != nil {
+	if jsonv2.Unmarshal(line, &row, json.DefaultOptionsV1()) != nil {
 		return nil
 	}
 	if a.cfg.Kind == Claude {
@@ -497,11 +582,11 @@ func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error)
 		}
 		n++
 		line := sc.Bytes()
-		if len(strings.TrimSpace(string(line))) == 0 {
+		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
 		var row map[string]any
-		if json.Unmarshal(line, &row) != nil {
+		if jsonv2.Unmarshal(line, &row, json.DefaultOptionsV1()) != nil {
 			continue
 		}
 		id, _ := row["id"].(string)
@@ -552,9 +637,7 @@ func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error)
 			}
 			i = parent
 		}
-		for i, j := 0, len(chain)-1; i < j; i, j = i+1, j-1 {
-			chain[i], chain[j] = chain[j], chain[i]
-		}
+		slices.Reverse(chain)
 		active = chain
 	}
 
@@ -569,7 +652,7 @@ func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error)
 		}
 		out = append(out, piBlocks(msg, fmt.Sprintf("l%d", entry.line), timestamp(entry.row))...)
 	}
-	return joinToolResults(out), nil
+	return adapter.FoldToolResults(out), nil
 }
 
 func piBlocks(msg map[string]any, id string, at time.Time) []core.Event {
@@ -674,15 +757,22 @@ func AgentSession(path, source string) ([]core.Event, error) {
 }
 
 func AgentSessionContext(ctx context.Context, path, source string) ([]core.Event, error) {
-	switch {
-	case strings.Contains(source, "pi"):
-		return piTranscriptContext(ctx, path)
-	case strings.Contains(source, "codex"):
-		a := New(Config{Kind: Codex})
-		return a.Transcript(ctx, path, 0)
-	case strings.Contains(source, "claude"):
-		a := New(Config{Kind: Claude})
-		return a.Transcript(ctx, path, 0)
+	if kind, ok := AgentKind(source); ok {
+		return New(Config{Kind: kind}).Transcript(ctx, path, 0)
 	}
 	return nil, &adapter.Unsupported{What: "reading a " + source + " session file"}
+}
+
+// AgentKind identifies the history format reported by a runtime.
+func AgentKind(source string) (Kind, bool) {
+	source = strings.ToLower(source)
+	switch {
+	case strings.Contains(source, "pi"):
+		return Pi, true
+	case strings.Contains(source, "codex"):
+		return Codex, true
+	case strings.Contains(source, "claude"):
+		return Claude, true
+	}
+	return 0, false
 }

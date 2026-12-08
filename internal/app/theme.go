@@ -422,6 +422,7 @@ func (a *App) codeBlock(c *ui.Context, b *markdown.CodeBlockView) {
 
 func (a *App) markdownTheme() *markdown.Theme {
 	p := a.pal
+	rule := p.Text3.Mix(p.conversationCanvas(), .68)
 	return &markdown.Theme{
 		FontSize: FontBody,
 		// Prose in a reading column wants a little more air than a form
@@ -431,21 +432,25 @@ func (a *App) markdownTheme() *markdown.Theme {
 		Text:             p.Text,
 		Muted:            p.Text3,
 		Link:             p.AccentText,
+		LinkWeight:       550,
 		Strong:           p.Text,
-		Code:             p.Text,
+		StrongWeight:     650,
+		Code:             p.AccentText,
 		CodeFont:         MonoCode,
 		CodeSize:         0.9,
 		CodeBlockPadding: 0.85,
-		BlockSpacing:     0.85,
+		BlockSpacing:     0.95,
+		ItemSpacing:      0.35,
 		TableMaxColumn:   20,
-		TableStripe:      p.Panel,
+		TableStripe:      p.Text3.Alpha(.06),
+		TableCellPadding: [2]float32{.7, .46},
 		Headings: [6]markdown.HeadingStyle{
-			{Size: 1.5, Weight: 600, Top: 1.1, Bottom: 0.5},
-			{Size: 1.3, Weight: 600, Top: 1, Bottom: 0.45},
-			{Size: 1.15, Weight: 600, Top: 0.9, Bottom: 0.4},
-			{Size: 1.05, Weight: 600, Top: 0.8, Bottom: 0.35},
-			{Size: 1, Weight: 600, Top: 0.75, Bottom: 0.3},
-			{Size: 1, Weight: 600, Top: 0.75, Bottom: 0.3},
+			{Size: 1.52, Weight: 650, Top: 1.4, Bottom: .6, Rule: true},
+			{Size: 1.32, Weight: 650, Top: 1.3, Bottom: .55, Rule: true},
+			{Size: 1.17, Weight: 650, Top: 1.2, Bottom: .5, Color: p.AccentText},
+			{Size: 1.08, Weight: 650, Top: 1, Bottom: .45},
+			{Size: 1, Weight: 650, Top: .9, Bottom: .4},
+			{Size: 1, Weight: 650, Top: .9, Bottom: .4, Color: p.Text2},
 		},
 		CodeBackground:      p.Code,
 		CodeBlockBackground: p.Code,
@@ -454,11 +459,12 @@ func (a *App) markdownTheme() *markdown.Theme {
 		// the transcript that is already the only one with its own depth.
 		CodeBlockBorder: ui.Transparent,
 		CodeBlockRadius: RadiusCard,
-		Rule:            p.Hairline,
-		TableBorder:     p.Hairline,
-		TableHeader:     p.Elevated,
+		Rule:            rule,
+		TableBorder:     rule,
+		TableHeader:     p.Selected.Alpha(.68),
 		QuoteBar:        p.Hairline,
 		QuoteText:       p.Text2,
+		Checkbox:        p.AccentText,
 		Mark: func() ui.Color {
 			if p.isLight() {
 				return ui.Hex("#ffd60a")

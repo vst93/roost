@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"fmt"
+	"math"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -279,23 +281,7 @@ func (a *App) glassSegmented(c *ui.Context, selected *int, labels ...string) ui.
 	}
 	index := min(max(*selected, 0), len(labels)-1)
 	parts := ui.SegmentedBase(c, selected, len(labels))
-	track := parts.Track.FillEqually().Padding(Space4).Gap(Space4).Radius(RadiusPill).
-		Material(a.pal.segmentedTrack()).Label("Options")
-	position := float32(index)
-	if c.Preferences().ReduceMotion {
-		position = track.Jump("glass-segment-position", position)
-	} else {
-		position = track.AnimateTo("glass-segment-position", position,
-			ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut})
-	}
-	track.Draw(func(p *ui.Painter, r ui.Rect) {
-		inset, gap := Space4, Space4
-		width := max(0, (r.W-2*inset-gap*float32(len(labels)-1))/float32(len(labels)))
-		left := r.X + inset + position*(width+gap)
-		height := max(0, r.H-2*inset)
-		p.FillRadii(ui.Rect{X: left, Y: r.Y + inset, W: width, H: height},
-			[4]float32{height / 2, height / 2, height / 2, height / 2}, a.pal.Selected.Alpha(.82))
-	})
+	track := a.glassSegmentTrack(c, parts.Track, index, len(labels)).Label("Options")
 	track.Children(func() {
 		for i, label := range labels {
 			segment := parts.Segment(i).Grow(1).Basis(0).MinHeight(a.actionSize()).
@@ -313,6 +299,26 @@ func (a *App) glassSegmented(c *ui.Context, selected *int, labels ...string) ui.
 			}
 			segment.Children(func() { ui.Text(c, label).FontSize(12).TextColor(ink).MaxLines(1) })
 		}
+	})
+	return track
+}
+
+func (a *App) glassSegmentTrack(c *ui.Context, track ui.Element, index, count int) ui.Element {
+	track.FillEqually().Padding(Space4).Gap(Space4).Radius(RadiusPill).Material(a.pal.segmentedTrack())
+	position := float32(index)
+	if c.Preferences().ReduceMotion {
+		position = track.Jump("glass-segment-position", position)
+	} else {
+		position = track.AnimateTo("glass-segment-position", position,
+			ui.Animation{Duration: MotionQuick, Ease: ui.EaseOut})
+	}
+	track.Draw(func(p *ui.Painter, r ui.Rect) {
+		inset, gap := Space4, Space4
+		width := max(0, (r.W-2*inset-gap*float32(count-1))/float32(count))
+		left := r.X + inset + position*(width+gap)
+		height := max(0, r.H-2*inset)
+		p.FillRadii(ui.Rect{X: left, Y: r.Y + inset, W: width, H: height},
+			[4]float32{height / 2, height / 2, height / 2, height / 2}, a.pal.Selected.Alpha(.82))
 	})
 	return track
 }
@@ -417,7 +423,7 @@ func (a *App) tabBar(c *ui.Context) {
 // The transcript can scroll under the header glass. Terminal has its own body
 // below the same header, while the hidden chat keeps its native editor alive.
 func (a *App) conversationPane(c *ui.Context, bar ui.TitleBar) {
-	turns := conversationTurns(a.transcript)
+	turns := a.conversationTurns()
 	a.header(c, bar, turns)
 	terminal := a.termOpen && a.term != nil
 	ui.Column(c.Key("chat-pane-body")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Hidden(terminal || a.terminalOnly()).Children(func() {
@@ -428,7 +434,7 @@ func (a *App) conversationPane(c *ui.Context, bar ui.TitleBar) {
 	if terminal {
 		inset := a.headerTop(bar)
 		if a.hasSel {
-			inset = a.headerReserve(bar) - Space8
+			inset += (ToolbarHeight+a.headerSurfaceHeight())/2 + Space12
 		}
 		ui.Column(c.Key("terminal-pane-body")).Absolute().Top(inset).Left(0).Right(0).Bottom(0).Children(func() {
 			a.terminalView(c)
@@ -555,14 +561,9 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 		if wide(c) {
 			a.paneLens(c)
 		}
-		// The traffic lights sit over the sidebar's top on macOS, so its
-		// first content starts below them.
-		top := bar.Bottom
-		if top < 10 {
-			top = 10
-		}
 		// The draggable header holds the brand and the active inventory mode.
-		ui.Row(c).Height(top+48).Padding(top, Space16, 0, Space16).DragWindow().
+		top := a.headerTop(bar)
+		ui.Row(c).Height(top+ToolbarHeight).Padding(top, Space16, 0, Space16).DragWindow().
 			Gap(Space8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "roost").Font(SerifDisplay).FontSize(17).Bold().TextColor(a.pal.AccentText).Shrink(0)
 			a.inventorySelector(c)
@@ -1087,7 +1088,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 		return
 	}
 	s, ok := a.session()
-	surfaceHeight := a.actionSize() + 2*Space4
+	surfaceHeight := a.headerSurfaceHeight()
 	ui.Row(c).Absolute().Left(Space8).Right(Space8).Top(a.headerTop(bar)).Height(ToolbarHeight).
 		Gap(Space4).AlignItems(ui.Center).PassThrough().ZIndex(2).Children(func() {
 		ui.Row(c).Height(surfaceHeight).Padding(0, Space12).Gap(Space8).AlignItems(ui.Center).
@@ -1165,12 +1166,9 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 				Radius(RadiusPill).Material(a.pal.barSurface()).Children(func() {
 				if !caps.Has(core.CapSend) {
 					label := S("settings.readonly")
-					ui.Row(c.Key("readonly-status")).Height(a.actionSize()).MinWidth(a.actionSize()).Center().Gap(Space4).
-						Padding(0, Space8).Shrink(0).Label(label).Tooltip(S("composer.readonly")).Children(func() {
-						ui.Icon(c, icon("lock")).Size(13, 13).TextColor(a.pal.Text2)
-						if w >= 600 {
-							ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text2).SingleLine()
-						}
+					ui.Box(c.Key("readonly-status")).Size(a.actionSize(), a.actionSize()).Center().Shrink(0).
+						Label(label).Tooltip(S("composer.readonly")).Children(func() {
+						ui.Icon(c, icon("lock")).Size(Space16, Space16).TextColor(a.pal.Text2)
 					})
 				}
 				if !compactTools {
@@ -1255,7 +1253,11 @@ func (a *App) headerPaneSelector(c *ui.Context) {
 		return
 	}
 	if a.terminalOnly() {
-		ui.Text(c, S("tab.terminal")).FontSize(FontBodySm).Bold().TextColor(a.pal.Text2).Padding(0, Space8)
+		label := S("tab.terminal")
+		ui.Box(c).Size(a.headerSurfaceHeight(), a.headerSurfaceHeight()).Center().Shrink(0).
+			Radius(RadiusPill).Material(a.pal.barSurface()).Label(label).Tooltip(label).Children(func() {
+			ui.Icon(c, icon("terminal")).Size(Space16, Space16).TextColor(a.pal.Text2)
+		})
 		return
 	}
 	a.paneSelector(c.Key("pane-selector"))
@@ -1268,11 +1270,10 @@ func (a *App) headerPaneSelector(c *ui.Context) {
 // transcript pads its top by, so the first line of prose starts below the glass
 // rather than under it.
 func (a *App) headerTop(bar ui.TitleBar) float32 {
-	if bar.Bottom > 0 {
-		return bar.Bottom + Space8
-	}
-	return Space8
+	return max(0, bar.Bottom) + Space8
 }
+
+func (a *App) headerSurfaceHeight() float32 { return a.actionSize() + 2*Space4 }
 
 // headerReserve is how much room the floating header takes out of the top of a
 // scrolling pane: the bar, the two margins, and a little air under it.
@@ -1405,7 +1406,12 @@ func (a *App) sourceOf(id core.SourceID) core.Source {
 func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, trackTurn bool) {
 	evs := a.transcript
 	hasPreview := a.preview != nil && a.hasSel
-	hasWorkingTail := a.hasSel && a.turnRunning() && (!hasPreview || !a.preview.Streaming)
+	streamingReply := false
+	if len(evs) > 0 {
+		last := evs[len(evs)-1]
+		streamingReply = last.Kind == core.EventMessage && last.Role == core.RoleAssistant && last.Streaming
+	}
+	hasWorkingTail := a.hasSel && !hasPreview && !streamingReply && a.turnRunning()
 	count := len(evs)
 	if hasPreview || hasWorkingTail {
 		count++
@@ -1530,6 +1536,9 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, tr
 							})
 						}
 						a.eventRow(c, evs[i], prevEvent(evs, i), prose)
+						if i == len(evs)-1 && streamingReply && !hasPreview {
+							a.transcriptActivity(c, S("event.writing"))
+						}
 					}).DrawOver(func(_ *ui.Painter, r ui.Rect) {
 						if i == targetRow {
 							targetY, targetFound = r.Y, true
@@ -1638,23 +1647,13 @@ func (a *App) transcriptHistoryControls(c *ui.Context) {
 	})
 }
 
-// livePreviewView is deliberately separate from the official conversation:
-// it is only the latest live excerpt, never another historical message.
 func (a *App) workingTailView(c *ui.Context, w float32) {
-	ui.Column(c).Width(w).Padding(Space24, 0, 0, 0).Gap(Space8).Children(func() {
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Padding(Space4, Space8).
-			Radius(RadiusPill).Background(a.pal.Working.Alpha(.10)).Children(func() {
-			if !c.Preferences().ReduceMotion {
-				ui.Spinner(c)
-			} else {
-				ui.Box(c).Size(6, 6).Radius(3).Background(a.pal.Working)
-			}
-			ui.Text(c, S("event.processing")).FontSize(11).Bold().TextColor(a.pal.Working)
-			ui.Text(c, S("event.processingHint")).FontSize(11).TextColor(a.pal.Text3).MaxLines(1)
-		})
+	ui.Column(c).Width(w).Padding(Space16, 0, 0, 0).Children(func() {
+		a.transcriptActivity(c, S("event.processing"))
 	})
 }
 
+// livePreviewView shows the latest live excerpt separately from saved history.
 func (a *App) livePreviewView(c *ui.Context, w float32) {
 	e := a.preview
 	if e == nil {
@@ -1679,19 +1678,14 @@ func (a *App) livePreviewView(c *ui.Context, w float32) {
 				text.Font(MonoCode)
 			}
 		}
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Padding(Space4, Space8).
-			Radius(RadiusPill).Background(a.pal.Working.Alpha(.10)).Children(func() {
-			if e.Streaming {
-				if !c.Preferences().ReduceMotion {
-					ui.Spinner(c)
-				} else {
-					ui.Box(c).Size(6, 6).Radius(3).Background(a.pal.Working)
-				}
-				ui.Text(c, S("event.writing")).FontSize(11).Bold().TextColor(a.pal.Working)
-			} else {
-				ui.Text(c, S("preview.syncing")).FontSize(11).TextColor(a.pal.Text3)
-			}
-		})
+		switch {
+		case e.Streaming:
+			a.transcriptActivity(c, S("event.writing"))
+		case a.turnRunning():
+			a.transcriptActivity(c, S("event.processing"))
+		default:
+			ui.Text(c, S("preview.syncing")).FontSize(FontLabel).TextColor(a.pal.Text3)
+		}
 	})
 }
 
@@ -1742,7 +1736,8 @@ func sameRun(prev, e core.Event) bool {
 	if e.At.IsZero() || prev.At.IsZero() {
 		return true
 	}
-	return e.At.Sub(prev.At) < 10*time.Minute
+	previous, current := prev.At.Local(), e.At.Local()
+	return current.Year() == previous.Year() && current.YearDay() == previous.YearDay() && e.At.Sub(prev.At) < 10*time.Minute
 }
 
 // side is who an event belongs to: the person, or the agent and its tools.
@@ -1811,9 +1806,6 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event, w float32) 
 		default:
 			if e.Kind == core.EventMessage && e.Role == core.RoleAssistant {
 				a.transcriptMarkdown(c, e)
-				if e.Streaming {
-					a.writingCue(c)
-				}
 				a.eventTokens(c, e)
 				return
 			}
@@ -1847,7 +1839,7 @@ func (a *App) transcriptMarkdown(c *ui.Context, e core.Event) {
 // eventTime is the small grey clock that opens a run of events.
 func (a *App) eventTime(c *ui.Context, e core.Event) {
 	if t := view.Clock(e.At); t != "" {
-		ui.Text(c, t).FontSize(11).TextColor(a.pal.Text3)
+		ui.Text(c, t).FontSize(FontLabel).TextColor(a.pal.Text3).Tooltip(e.At.Local().Format(time.DateTime))
 	}
 }
 
@@ -1996,30 +1988,41 @@ func (a *App) expand(e core.Event) {
 			}
 			for i := range a.transcript {
 				if a.transcript[i].ID == e.ID {
-					a.transcript[i].Text = body
-					a.transcript[i].Truncated = false
+					events := slices.Clone(a.transcript)
+					events[i].Text = body
+					events[i].Truncated = false
+					a.transcript = events
+					break
 				}
 			}
 		})
 	}()
 }
 
-// writingCue is the mark under a reply that is still arriving. Words fading in
-// one at a time are the progress; this is only the confirmation that more is
-// coming, which matters when a model pauses mid-sentence and the transcript
-// would otherwise look finished.
-//
-// With less motion asked for, it is a still line of text: the information
-// survives, the movement does not.
-func (a *App) writingCue(c *ui.Context) {
-	ui.Row(c).Gap(Space8).AlignItems(ui.Center).Padding(Space4, Space8).
-		Radius(RadiusPill).Background(a.pal.Working.Alpha(.10)).Children(func() {
-		if !c.Preferences().ReduceMotion {
-			ui.Spinner(c)
-		} else {
-			ui.Box(c).Size(6, 6).Radius(3).Background(a.pal.Working)
-		}
-		ui.Text(c, S("event.writing")).FontSize(11).Bold().TextColor(a.pal.Working)
+func (a *App) transcriptActivity(c *ui.Context, label string) {
+	still := c.Preferences().ReduceMotion
+	muted, accent := a.pal.Text3.Alpha(.68), a.pal.AccentText
+	ui.Row(c).Role(ui.RoleStatus).Gap(Space8).AlignItems(ui.Center).Children(func() {
+		ui.Box(c).Size(22, Space16).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+			const period = 1100 * time.Millisecond
+			phase := 0.0
+			if !still {
+				phase = float64(p.Now().UnixNano()%int64(period)) / float64(period)
+				p.AnimationFrameRate(30)
+			}
+			for dot := range 3 {
+				lift := float32(0)
+				if !still {
+					crest := .5 + .5*math.Cos(2*math.Pi*(phase-.16*float64(dot)))
+					lift = float32(crest * crest)
+				}
+				const diameter = 5
+				x := r.X + .5 + Space8*float32(dot)
+				y := r.Y + (r.H-diameter)/2 + 1.5 - 4.5*lift
+				p.Fill(ui.Rect{X: x, Y: y, W: diameter, H: diameter}, muted.Mix(accent, lift), diameter/2.0)
+			}
+		})
+		ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text3)
 	})
 }
 

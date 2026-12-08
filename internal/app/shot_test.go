@@ -63,8 +63,7 @@ func TestShots(t *testing.T) {
 		// A reply caught mid-arrival: the progress cue and the folded tool rows
 		// are the two places the app moves at all.
 		{"streaming-dark", 1240, 820, true, i18n.EN, true, false, 0},
-		// The same moment with Reduce Motion on: the words stay, the spinner
-		// goes, and every transition is instant.
+		// The same moment with Reduce Motion on: the words and static dots stay.
 		{"streaming-still", 1240, 820, true, i18n.EN, true, false, 0},
 		// Nothing to show, five ways, each its own state and its own picture:
 		// nothing configured, a source that cannot be reached, a connected

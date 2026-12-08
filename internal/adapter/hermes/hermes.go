@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vst93/roost/internal/adapter"
@@ -82,9 +83,10 @@ type Adapter struct {
 	// runtime session. `session.interrupt` must name it: the gateway refuses a
 	// control addressed at a generation that has already moved on, which is how
 	// it keeps a stop from hitting the turn after the one the person meant.
-	generation map[string]int64
-	lastSeq    map[string]int64
-	caps       core.Cap
+	generation   map[string]int64
+	lastSeq      map[string]int64
+	caps         core.Cap
+	legacyPaging atomic.Bool
 }
 
 // New builds a connection. It does not dial: List, Transcript or Watch do.
@@ -429,7 +431,8 @@ func (a *Adapter) Transcript(ctx context.Context, sessionID string, limit int) (
 		page, err := a.TranscriptPage(ctx, sessionID, "", limit)
 		return page.Events, err
 	}
-	var all []core.Event
+	var pages [][]core.Event
+	count := 0
 	before := ""
 	const pageSize = 200
 	for range 50 {
@@ -440,11 +443,19 @@ func (a *Adapter) Transcript(ctx context.Context, sessionID string, limit int) (
 		if len(page.Events) == 0 {
 			break
 		}
-		all = append(page.Events, all...)
+		pages = append(pages, page.Events)
+		count += len(page.Events)
 		if !page.HasMore || page.Cursor == "" || page.Cursor == before {
 			break
 		}
 		before = page.Cursor
+	}
+	if count == 0 {
+		return nil, nil
+	}
+	all := make([]core.Event, 0, count)
+	for i := len(pages) - 1; i >= 0; i-- {
+		all = append(all, pages[i]...)
 	}
 	return all, nil
 }
@@ -490,42 +501,32 @@ type transcriptPage struct {
 }
 
 func (a *Adapter) transcriptPage(ctx context.Context, path, sessionID, before string, limit int, out *transcriptPage) error {
-	q := url.Values{}
-	q.Set("order", "latest")
-	q.Set("limit", strconv.Itoa(limit))
-	if before != "" {
-		q.Set("before_cursor", before)
+	legacy := a.legacyPaging.Load()
+	for attempt := range 2 {
+		order, cursor := "latest", "before_cursor"
+		if legacy {
+			order, cursor = "recent", "before"
+		}
+		q := url.Values{"order": {order}, "limit": {strconv.Itoa(limit)}}
+		if before != "" {
+			q.Set(cursor, before)
+		}
+		err := a.get(ctx, path, q, out)
+		if err == nil {
+			a.legacyPaging.Store(legacy)
+			return nil
+		}
+		var httpErr *HTTPError
+		if IsNotFound(err) {
+			return &adapter.NoSession{ID: sessionID, Err: err}
+		}
+		if attempt == 1 || !errors.As(err, &httpErr) || httpErr.Status != http.StatusBadRequest {
+			return err
+		}
+		legacy = !legacy
+		*out = transcriptPage{}
 	}
-	err := a.get(ctx, path, q, out)
-	if err == nil {
-		return nil
-	}
-	if IsNotFound(err) {
-		return &adapter.NoSession{ID: sessionID, Err: err}
-	}
-	// A server that predates the cursor protocol refuses `order=latest` (it
-	// accepted only oldest/recent) or the unknown `before_cursor` parameter.
-	var he *HTTPError
-	if !errors.As(err, &he) || he.Status != http.StatusBadRequest {
-		return err
-	}
-	legacy := url.Values{}
-	legacy.Set("order", "recent")
-	legacy.Set("limit", strconv.Itoa(limit))
-	if before != "" {
-		legacy.Set("before", before)
-	}
-	var old struct {
-		SessionID string       `json:"session_id"`
-		Messages  []messageRow `json:"messages"`
-		HasMore   bool         `json:"has_more"`
-		Total     int          `json:"total"`
-	}
-	if err := a.get(ctx, path, legacy, &old); err != nil {
-		return err
-	}
-	*out = transcriptPage{SessionID: old.SessionID, Messages: old.Messages, HasMore: old.HasMore, Total: old.Total}
-	return nil
+	panic("unreachable paging fallback")
 }
 
 func (p transcriptPage) page(sessionID, before string) adapter.TranscriptPage {
@@ -544,7 +545,7 @@ func (p transcriptPage) page(sessionID, before string) adapter.TranscriptPage {
 	// A result row is stored separately from the call that asked for it, and
 	// carries no tool name of its own. Folding it under its call is what keeps
 	// a transcript reading as turns rather than as a run of bare bodies.
-	out = foldToolResults(out)
+	out = adapter.FoldToolResults(out)
 	cursor := ""
 	if p.Pagination != nil && p.Pagination.NextCursor != "" {
 		cursor = p.Pagination.NextCursor
@@ -905,38 +906,4 @@ func derefString(p *string) string {
 		return ""
 	}
 	return *p
-}
-
-// foldToolResults attaches each tool result to the call it answers.
-//
-// A page can begin in the middle of a turn, so a result whose call is not on
-// this page stays its own row: dropping it would lose output the person can
-// still scroll to.
-func foldToolResults(events []core.Event) []core.Event {
-	calls := map[string]int{}
-	out := events[:0]
-	for _, ev := range events {
-		if ev.Role == core.RoleUser {
-			// A call id is scoped to the assistant turn that made it.
-			clear(calls)
-		}
-		if ev.ToolCallID != "" {
-			if ev.ToolStatus == "" {
-				calls[ev.ToolCallID] = len(out)
-				out = append(out, ev)
-				continue
-			}
-			if i, ok := calls[ev.ToolCallID]; ok {
-				call := &out[i]
-				if call.Output != "" && ev.Text != "" {
-					call.Output += "\n"
-				}
-				call.Output += ev.Text
-				call.ToolStatus = ev.ToolStatus
-				continue
-			}
-		}
-		out = append(out, ev)
-	}
-	return out
 }

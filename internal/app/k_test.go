@@ -454,8 +454,7 @@ func focusContrastPasses(ratio float64) bool {
 }
 
 // Motion is a preference, not a decoration: with less motion asked for, every
-// transition in the app has to become an instant change, and the streaming
-// cue has to lose its spinner but keep its words.
+// transition in the app has to become an instant change.
 func TestMotionRespectsReduceMotion(t *testing.T) {
 	d := 140 * time.Millisecond
 	if got := motionFor(ui.Preferences{}, d); got != d {
@@ -466,35 +465,37 @@ func TestMotionRespectsReduceMotion(t *testing.T) {
 	}
 }
 
-// The writing cue appears while a reply is still arriving, and it keeps its
-// words when Reduce Motion takes the spinner away: the information is that the
-// reply is unfinished, and that does not depend on movement.
+// The writing status is announced once while a reply is arriving, including
+// when the history already contains a partial reply and Reduce Motion is on.
 func TestWritingCueAppearsWhileStreaming(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
-	g := a.groups()
-	a.open(g[1].Rows[0].Session.Key())
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) && a.loading {
-		waitTickOf(a)
+	a.open(core.SessionKey{Source: "demo", ID: "s2"})
+	waitLoad(t, a)
+	a.transcript = append(a.transcript, core.Event{
+		ID: "partial-reply", Kind: core.EventMessage, Role: core.RoleAssistant,
+		Text: "A reply in progress", Streaming: true,
+	})
+	a.preview = &core.Event{
+		Kind: core.EventMessage, Role: core.RoleAssistant, Text: "The live excerpt", Streaming: true,
 	}
-	a.composer = "a question with a streamed answer"
-	a.send()
 
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	// The fake source streams its reply in pieces, so a frame taken now catches
-	// the event mid-arrival.
-	seen := false
-	for i := 0; i < 60 && !seen; i++ {
+	assertCue := func() {
+		t.Helper()
 		tt.Frame()
-		if tt.HasText(i18n.S("event.writing")) {
-			seen = true
-			break
+		var statuses []string
+		for _, node := range tt.AccessAll() {
+			if node.Role == ui.RoleStatus && (node.Name == S("event.writing") || node.Name == S("event.processing")) {
+				statuses = append(statuses, node.Name)
+			}
 		}
-		waitTickOf(a)
+		if !slices.Equal(statuses, []string{S("event.writing")}) {
+			t.Fatalf("got writing statuses %q, want a single streaming cue", statuses)
+		}
 	}
-	if !seen {
-		t.Fatal("no writing cue appeared while the reply was streaming")
-	}
+	assertCue()
+	a.clearPreview()
+	assertCue()
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -71,6 +72,8 @@ type App struct {
 	// transcript is only the authoritative history snapshot. Live output is a
 	// separate, temporary excerpt and never changes these events.
 	transcript []core.Event
+	turnSource []core.Event
+	turns      []conversationTurn
 	// transcriptCache keeps the last snapshot of sessions read in this window,
 	// so returning to one shows its conversation immediately and the read then
 	// confirms it. Switching back and forth is the common motion, and paying a
@@ -548,7 +551,7 @@ func (a *App) open(k core.SessionKey) {
 	a.transcript = nil
 	a.transcriptMore, a.transcriptOlder, a.transcriptHistoryFull, a.historyCursor = false, false, false, ""
 	if cached, ok := a.transcriptCache[k]; ok {
-		a.transcript = append([]core.Event(nil), cached.events...)
+		a.transcript = cached.events
 		a.transcriptMore, a.historyCursor = cached.more, cached.cursor
 	}
 	a.clearPreview()
@@ -630,7 +633,9 @@ func (a *App) load(k core.SessionKey) {
 			if loadedOlder {
 				a.transcript = mergeTranscriptSnapshot(a.transcript, page.Events)
 			} else {
-				a.transcript = append([]core.Event(nil), page.Events...)
+				if len(a.transcript) != len(page.Events) || !sameTranscriptTail(a.transcript, page.Events) {
+					a.transcript = append([]core.Event(nil), page.Events...)
+				}
 				a.transcriptMore = page.HasMore && page.Cursor != ""
 				a.historyCursor = page.Cursor
 			}
@@ -785,8 +790,12 @@ func sameTranscriptTail(existing, latest []core.Event) bool {
 func sameEvent(a, b core.Event) bool {
 	return a.ID == b.ID && a.Text == b.Text && a.Kind == b.Kind &&
 		a.Role == b.Role && a.Tool == b.Tool && a.Title == b.Title &&
+		a.ToolCallID == b.ToolCallID && a.Output == b.Output && a.ToolStatus == b.ToolStatus &&
+		a.ChildID == b.ChildID && a.Model == b.Model && a.Provider == b.Provider &&
 		a.Streaming == b.Streaming && a.Truncated == b.Truncated &&
-		a.At.Equal(b.At)
+		a.At.Equal(b.At) &&
+		(a.Tokens == b.Tokens || a.Tokens != nil && b.Tokens != nil && *a.Tokens == *b.Tokens) &&
+		(len(a.Questions) == 0 && len(b.Questions) == 0 || reflect.DeepEqual(a.Questions, b.Questions))
 }
 
 func (a *App) scheduleTranscriptRefresh() {
@@ -1460,14 +1469,11 @@ type transcriptSnapshot struct {
 	cursor string
 }
 
-// transcriptCacheLimit bounds how many sessions are remembered. Each snapshot is
-// one tail page, so a handful is a few thousand events at most; the bound is
-// there so a long browsing session cannot grow without one.
+// transcriptCacheLimit bounds how many sessions keep a reading snapshot.
 const transcriptCacheLimit = 8
 
-// rememberTranscript records the current transcript as the reading cache for k.
-// Only the tail page is kept: it is what makes returning to a session instant,
-// and the earlier pages are still reachable through the cursor.
+// The reading cache shares the current snapshot. Changes to the transcript
+// replace its event slice so the cached snapshot can be reused on return.
 func (a *App) rememberTranscript(k core.SessionKey) {
 	if len(a.transcript) == 0 {
 		return
@@ -1484,7 +1490,7 @@ func (a *App) rememberTranscript(k core.SessionKey) {
 		}
 	}
 	a.transcriptCache[k] = transcriptSnapshot{
-		events: append([]core.Event(nil), a.transcript...),
+		events: a.transcript,
 		more:   a.transcriptMore,
 		cursor: a.historyCursor,
 	}

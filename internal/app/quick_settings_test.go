@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/store"
 )
 
 func TestQuickSettingsHoverKeepsPointerPathAndClickOpensSettings(t *testing.T) {
@@ -24,7 +25,7 @@ func TestQuickSettingsHoverKeepsPointerPathAndClickOpensSettings(t *testing.T) {
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	light, ok := tt.AccessByRole(ui.RoleButton, S("settings.themeLight"))
+	light, ok := tt.AccessByRole(ui.RoleRadio, S("settings.themeLight"))
 	if !ok || light.Bounds.Y < settings.Bounds.Y+settings.Bounds.H {
 		t.Fatalf("appearance choices did not open below the gear: %+v", light.Bounds)
 	}
@@ -43,7 +44,7 @@ func TestQuickSettingsHoverKeepsPointerPathAndClickOpensSettings(t *testing.T) {
 	tt.Move(20, 350)
 	tt.Advance(350 * time.Millisecond)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleButton, "中文"); ok {
+	if _, ok := tt.AccessByRole(ui.RoleRadio, "中文"); ok {
 		t.Fatal("quick settings stayed open after the pointer left")
 	}
 	tt.ClickAt(x, y)
@@ -54,6 +55,9 @@ func TestQuickSettingsHoverKeepsPointerPathAndClickOpensSettings(t *testing.T) {
 
 func TestQuickSettingsKeyboardCanChooseAndDismiss(t *testing.T) {
 	a := newTestNoSource(t)
+	if err := a.settings.Update(func(s *store.Settings) { s.Theme = "system" }); err != nil {
+		t.Fatal(err)
+	}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	gear := S("header.settings")
@@ -65,15 +69,14 @@ func TestQuickSettingsKeyboardCanChooseAndDismiss(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyDown)
 	if !tt.Focused(S("settings.themeSystem")) {
-		t.Fatal("Down did not move focus to the first theme")
+		t.Fatal("Down did not move focus to the selected theme")
 	}
-	tt.Key(0, ui.KeyTab)
-	tt.Key(0, ui.KeySpace)
+	tt.Key(0, ui.KeyRight)
 	if a.settings.Get().Theme != "light" {
 		t.Fatal("keyboard selection did not persist the theme")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if _, open := tt.AccessByRole(ui.RoleButton, S("settings.themeLight")); open || !tt.Focused(gear) {
+	if _, open := tt.AccessByRole(ui.RoleRadio, S("settings.themeLight")); open || !tt.Focused(gear) {
 		t.Fatal("Escape did not close the panel and return focus to the gear")
 	}
 	tt.Key(0, ui.KeyEnter)

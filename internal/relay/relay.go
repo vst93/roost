@@ -226,7 +226,7 @@ func (s *Server) handleRPC(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	resp, err := bufio.NewReaderSize(nc, 1<<20).ReadBytes('\n')
+	resp, err := bufio.NewReader(nc).ReadBytes('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -388,12 +388,7 @@ func RelayHTTPClient(endpoint, token string) (*http.Client, string, error) {
 	return &http.Client{Timeout: 30 * time.Second}, strings.TrimRight(endpoint, "/"), nil
 }
 
-// CallRPC forwards one JSON-RPC payload through the Roost Relay /v1/rpc endpoint.
-func CallRPC(ctx context.Context, endpoint, token, targetID, socket string, payload []byte) ([]byte, error) {
-	hc, base, err := RelayHTTPClient(endpoint, token)
-	if err != nil {
-		return nil, err
-	}
+func callRPC(ctx context.Context, hc *http.Client, base, token, targetID, socket string, payload []byte) ([]byte, error) {
 	body, err := json.Marshal(struct {
 		TargetID string          `json:"target_id,omitempty"`
 		Socket   string          `json:"socket,omitempty"`
@@ -432,10 +427,17 @@ func CallRPC(ctx context.Context, endpoint, token, targetID, socket string, payl
 // DialRPCStream adapts Roost Relay's /v1/rpc HTTP endpoint into a net.Conn
 // that speaks line-delimited JSON-RPC, matching herdr's one-request-per-conn model.
 func DialRPCStream(ctx context.Context, endpoint, token, targetID, socket string) (net.Conn, error) {
+	hc, base, err := RelayHTTPClient(endpoint, token)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
 	pr, pw := io.Pipe()
 	return &rpcStreamConn{
 		ctx:      ctx,
-		endpoint: endpoint,
+		cancel:   cancel,
+		http:     hc,
+		base:     base,
 		token:    token,
 		targetID: targetID,
 		socket:   socket,
@@ -520,7 +522,9 @@ func (c *streamConn) Close() error {
 
 type rpcStreamConn struct {
 	ctx      context.Context
-	endpoint string
+	cancel   context.CancelFunc
+	http     *http.Client
+	base     string
 	token    string
 	targetID string
 	socket   string
@@ -564,7 +568,7 @@ func (c *rpcStreamConn) Write(p []byte) (int, error) {
 				ctx, cancel = context.WithDeadline(ctx, dl)
 				defer cancel()
 			}
-			resp, err := CallRPC(ctx, c.endpoint, c.token, c.targetID, c.socket, payload)
+			resp, err := callRPC(ctx, c.http, c.base, c.token, c.targetID, c.socket, payload)
 			if err != nil {
 				_ = c.pw.CloseWithError(err)
 				return
@@ -582,6 +586,12 @@ func (c *rpcStreamConn) Close() error {
 	defer c.once.Unlock()
 	if !c.closed {
 		c.closed = true
+		if c.cancel != nil {
+			c.cancel()
+		}
+		if c.http != nil && c.http.Transport != nil {
+			c.http.CloseIdleConnections()
+		}
 		_ = c.pw.Close()
 		_ = c.pr.Close()
 	}

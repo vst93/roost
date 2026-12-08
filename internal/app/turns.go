@@ -33,14 +33,22 @@ type turnJumpState struct {
 	ready       bool
 }
 
-func conversationTurns(events []core.Event) []conversationTurn {
-	var turns []conversationTurn
+// Snapshots are replaced as pages arrive. Ordinary paints reuse their turn
+// index, so scrolling only lays out the visible rows.
+func (a *App) conversationTurns() []conversationTurn {
+	events := a.transcript
+	if len(events) == len(a.turnSource) && (len(events) == 0 || &events[0] == &a.turnSource[0]) {
+		return a.turns
+	}
+	a.turnSource = events
+	clear(a.turns)
+	a.turns = a.turns[:0]
 	for i, e := range events {
 		if e.Kind == core.EventMessage && e.Role == core.RoleUser {
-			turns = append(turns, conversationTurn{row: i, prompt: e.Text})
+			a.turns = append(a.turns, conversationTurn{row: i, prompt: e.Text})
 		}
 	}
-	return turns
+	return a.turns
 }
 
 func (a *App) currentTurn(turns []conversationTurn) int {

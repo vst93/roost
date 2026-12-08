@@ -381,11 +381,12 @@ func TestCursorPagesWalkBackwards(t *testing.T) {
 // A server that predates the cursor protocol is still readable: it refuses
 // order=latest, and the older request shape answers.
 func TestOlderServerFallsBackToTheLegacyShape(t *testing.T) {
-	var legacy bool
+	var legacyCalls, rejectedCalls int
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/sessions/old/messages", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if q.Get("order") == "latest" || q.Has("before_cursor") {
+			rejectedCalls++
 			w.WriteHeader(400)
 			json.NewEncoder(w).Encode(map[string]string{"detail": "order must be one of: oldest, latest"})
 			return
@@ -393,7 +394,7 @@ func TestOlderServerFallsBackToTheLegacyShape(t *testing.T) {
 		if q.Get("order") != "recent" {
 			t.Errorf("legacy order = %q", q.Get("order"))
 		}
-		legacy = true
+		legacyCalls++
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"session_id": "old",
 			"messages": []map[string]any{
@@ -405,9 +406,14 @@ func TestOlderServerFallsBackToTheLegacyShape(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	a := New(Config{BaseURL: srv.URL, SourceID: "src"})
-	page, err := a.TranscriptPage(context.Background(), "old", "", 50)
-	if err != nil || !legacy || len(page.Events) != 1 || page.Events[0].Text != "before the update" {
-		t.Fatalf("legacy page = %+v, %v (fell back: %v)", page, err, legacy)
+	for range 2 {
+		page, err := a.TranscriptPage(context.Background(), "old", "", 50)
+		if err != nil || len(page.Events) != 1 || page.Events[0].Text != "before the update" {
+			t.Fatalf("legacy page = %+v, %v", page, err)
+		}
+	}
+	if legacyCalls != 2 || rejectedCalls != 1 {
+		t.Fatalf("got %d legacy requests and %d rejected requests", legacyCalls, rejectedCalls)
 	}
 }
 
@@ -481,7 +487,7 @@ func TestAToolResultFoldsUnderItsCall(t *testing.T) {
 	for _, m := range []messageRow{call, result} {
 		all = append(all, eventsOf(m)...)
 	}
-	got := foldToolResults(all)
+	got := adapter.FoldToolResults(all)
 	if len(got) != 1 {
 		t.Fatalf("events = %d, want the result folded into its call: %+v", len(got), got)
 	}

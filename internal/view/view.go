@@ -213,7 +213,7 @@ func Ago(t, now time.Time) string {
 	case d < 7*24*time.Hour:
 		return i18n.N("time.days", int(d.Hours()/24))
 	default:
-		return t.Format("Jan 2")
+		return t.Local().Format("Jan 2")
 	}
 }
 
@@ -222,7 +222,7 @@ func Clock(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	return t.Format("15:04")
+	return t.Local().Format("15:04")
 }
 
 // SourceLabel names a connection for the header and the settings list.

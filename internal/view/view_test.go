@@ -100,13 +100,36 @@ func TestAgo(t *testing.T) {
 		{now.Add(-5 * time.Minute), "5m"},
 		{now.Add(-3 * time.Hour), "3h"},
 		{now.Add(-2 * 24 * time.Hour), "2d"},
-		{now.Add(-40 * 24 * time.Hour), "Nov 23"},
+		{now.Add(-40 * 24 * time.Hour), now.Add(-40 * 24 * time.Hour).Local().Format("Jan 2")},
 	}
 	for _, c := range cases {
 		if got := Ago(c.at, now); got != c.want {
 			t.Errorf("Ago(%v) = %q, want %q", c.at, got, c.want)
 		}
 	}
+	t.Run("local date and clock", func(t *testing.T) {
+		original := time.Local
+		t.Cleanup(func() { time.Local = original })
+		for _, c := range []struct {
+			offset          int
+			at, date, clock string
+		}{
+			{8, "2026-01-02T22:30:00+03:00", "Jan 3", "03:30"},
+			{-8, "2026-01-02T05:30:00Z", "Jan 1", "21:30"},
+		} {
+			time.Local = time.FixedZone("Desktop", c.offset*60*60)
+			at, err := time.Parse(time.RFC3339, c.at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if date := Ago(at, at.AddDate(0, 0, 8)); date != c.date {
+				t.Errorf("date for %s at UTC%+d is %q, want %q", c.at, c.offset, date, c.date)
+			}
+			if clock := Clock(at); clock != c.clock {
+				t.Errorf("clock for %s at UTC%+d is %q, want %q", c.at, c.offset, clock, c.clock)
+			}
+		}
+	})
 }
 
 func TestTitleFallsBack(t *testing.T) {

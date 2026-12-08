@@ -76,9 +76,17 @@ func headerTitleWidth(t *testing.T, w int) (float32, bool) {
 	waitLoad(t, a)
 
 	tt := ui.NewTester(a.View, w, 820)
+	if w < 1240 {
+		tt.SetTitleBar(ui.TitleBar{Height: 32, Bottom: 28, Left: 76})
+	}
 	tt.Frame()
 	tt.Advance(300 * 1000 * 1000)
 	tt.Frame()
+	inventory, hasInventory := tt.AccessByRole(ui.RoleRadio, "herdr")
+	more, hasMore := tt.Find(S("header.more"))
+	if !hasInventory || !hasMore || inventory.Bounds.Y != more.Y || inventory.Bounds.H != more.H {
+		t.Fatalf("w=%d: sidebar switch and conversation actions must share a row, got %v and %v", w, inventory.Bounds, more)
+	}
 	title, ok := tt.Access("Review the build")
 	if !ok {
 		return 0, false

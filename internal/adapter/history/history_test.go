@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -159,7 +160,7 @@ func TestToolResultsDoNotCrossUserBoundary(t *testing.T) {
 	call.ID, call.ToolCallID = "call", "shared"
 	user := core.Event{ID: "user", Kind: core.EventMessage, Role: core.RoleUser, Text: "next"}
 	late := historyResult("late", "shared", "late result", time.Time{}, false)
-	events := joinToolResults([]core.Event{call, user, late})
+	events := adapter.FoldToolResults([]core.Event{call, user, late})
 	if len(events) != 3 || events[0].Output != "" || events[2].Text != "late result" {
 		t.Fatalf("events = %+v", events)
 	}
@@ -246,6 +247,41 @@ func TestHistoryTranscriptPageLoadsOlderPiMessagesAndInvalidatesOnAppend(t *test
 	}
 	if len(latest.Events) != 1 || latest.Events[0].ID != "l531" || latest.Events[0].Text != "new reply" {
 		t.Fatalf("after append = %+v", latest.Events)
+	}
+}
+
+func TestHistoryAppendMatchesColdRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "codex.jsonl")
+	first := `{"type":"response_item","payload":{"type":"message","role":"user","content":"first"}}
+{"type":"response_item","payload":{"type":"function_call","call_id":"c","name":"shell","arguments":"{}"}}
+{"type":"response_item","payload":{"type":"function_call_output","call_id":"c","output":"one"}}
+`
+	second := `{"type":"response_item","payload":{"type":"function_call_output","call_id":"c","output":"two"}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":"next"}}
+`
+	a := New(Config{Kind: Codex})
+	write(t, path, first)
+	read := func(a *Adapter) []core.Event {
+		t.Helper()
+		events, err := a.Transcript(t.Context(), path, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return events
+	}
+	before := read(a)
+	write(t, path, first+second)
+	got := read(a)
+	if len(got) != 3 || got[1].Output != "one\ntwo" || before[1].Output != "one" {
+		t.Fatalf("got %+v after append, old snapshot %+v", got, before)
+	}
+	partial := `{"type":"response_item","payload":{"type":"message","role":"assistant","content":"done"}}`
+	for _, data := range []string{first + second + partial[:len(partial)-3], first + second + partial + "\n",
+		strings.Replace(first, "first", "edited", 1) + second + partial + "\n\n"} {
+		write(t, path, data)
+		if want := read(New(Config{Kind: Codex})); !reflect.DeepEqual(read(a), want) {
+			t.Fatalf("cached read differs from cold read for %q", data)
+		}
 	}
 }
 
