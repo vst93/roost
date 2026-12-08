@@ -98,7 +98,13 @@ func (a *App) openTerminal() {
 	}
 	a.closeTerminal()
 	a.closeFind()
-	a.turnGlide, a.transcriptScroll = turnGlide{}, ui.ScrollState{}
+	// Only the turn glide is cancelled here. transcriptScroll is the offset the
+	// hidden transcript keeps while the terminal owns the pane, and clearing it
+	// is what made coming back from the terminal jump to the top of the
+	// conversation: the framework leaves a hidden list's offset alone
+	// (ui/layout.go: a hidden element is not laid out, and what is inside it
+	// keeps its scroll offsets), so resetting it here threw that away.
+	a.turnGlide = turnGlide{}
 	a.term = &termPane{original: true, key: s.Key(), pane: s, source: a.sourceOf(s.Source)}
 	a.term.input = a.terminalInputs[identityOf(s)]
 	delete(a.terminalInputs, identityOf(s))

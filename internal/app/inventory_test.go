@@ -170,10 +170,22 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	if a.composer != "" {
 		t.Fatalf("Chat undo lost after switching panes: %q", a.composer)
 	}
+	// The shortcut cycles Hermes -> herdr -> History -> Hermes, so one press
+	// lands on History, not back on Hermes. Each mode keeps its own filters:
+	// the History step must not inherit the query set for Hermes, and coming
+	// full circle must bring the query back.
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyH)
+	tt.Frame()
+	if a.inventory != inventoryHistory {
+		t.Fatalf("one cycle from herdr landed on inventory %d, want History", a.inventory)
+	}
+	if a.sidebarNav.query != "" {
+		t.Fatalf("History inherited another mode's query %q", a.sidebarNav.query)
+	}
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyH)
 	tt.Frame()
 	if a.inventory != inventoryHermes || a.sidebarNav.query != "upload" {
-		t.Fatal("switching modes lost Hermes filters")
+		t.Fatalf("switching modes lost Hermes filters: inventory=%d query=%q", a.inventory, a.sidebarNav.query)
 	}
 	other := core.Source{ID: "other-herdr", Kind: core.KindHerdrTUI, Name: "Other herdr", Remote: true}
 	a.client.Add(t.Context(), other, func(core.Source) (adapter.Adapter, error) { return w, nil })

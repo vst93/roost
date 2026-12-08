@@ -16,22 +16,27 @@ import (
 
 // OpenSavedSession focuses an existing local session or asks herdr to launch
 // the agent's native resume command in a new workspace using structured argv.
-func (a *Adapter) OpenSavedSession(ctx context.Context, s adapter.SavedSession) error {
+// It reports the pane the conversation is now in, so the window can follow the
+// person there instead of leaving them on the history row they came from.
+func (a *Adapter) OpenSavedSession(ctx context.Context, s adapter.SavedSession) (adapter.ResumedPane, error) {
 	args, ok := resumeArgs(s)
 	if !ok || a.cfg.Dial != nil {
-		return &adapter.Unsupported{What: "resume local agent session"}
+		return adapter.ResumedPane{}, &adapter.Unsupported{What: "resume local agent session"}
 	}
 	p, err := a.rpc()
 	if err != nil {
-		return err
+		return adapter.ResumedPane{}, err
 	}
 	panes, err := listPanes(ctx, p)
 	if err != nil {
-		return err
+		return adapter.ResumedPane{}, err
 	}
 	for _, pane := range panes {
 		if pane.PaneID != "" && pane.Agent == string(s.Kind) && matchesSavedSession(pane.AgentSession, s) {
-			return p.call(ctx, "agent.focus", map[string]string{"target": pane.PaneID}, nil)
+			if err := p.call(ctx, "agent.focus", map[string]string{"target": pane.PaneID}, nil); err != nil {
+				return adapter.ResumedPane{}, err
+			}
+			return resumedPaneOf(pane), nil
 		}
 	}
 
@@ -49,10 +54,10 @@ func (a *Adapter) OpenSavedSession(ctx context.Context, s adapter.SavedSession) 
 		Root agentEntry `json:"root_pane"`
 	}
 	if err := p.call(ctx, "workspace.create", params, &created); err != nil {
-		return err
+		return adapter.ResumedPane{}, err
 	}
 	if created.Workspace.ID == "" || created.Root.PaneID == "" || created.Root.TerminalID == "" {
-		return errors.New("herdr did not identify the new workspace and terminal")
+		return adapter.ResumedPane{}, errors.New("herdr did not identify the new workspace and terminal")
 	}
 	start := map[string]any{
 		"name":    fmt.Sprintf("roost-%s-%x", s.Kind, time.Now().UnixNano()),
@@ -64,12 +69,15 @@ func (a *Adapter) OpenSavedSession(ctx context.Context, s adapter.SavedSession) 
 	for {
 		err = p.call(ctx, "agent.start", start, nil)
 		if err == nil {
-			return p.call(ctx, "workspace.focus", map[string]string{"workspace_id": created.Workspace.ID}, nil)
+			if err := p.call(ctx, "workspace.focus", map[string]string{"workspace_id": created.Workspace.ID}, nil); err != nil {
+				return adapter.ResumedPane{}, err
+			}
+			return resumedPaneOf(created.Root), nil
 		}
 		var refused *rpcError
 		if !errors.As(err, &refused) {
 			// A transport error may mean the runtime received the request.
-			return err
+			return adapter.ResumedPane{}, err
 		}
 		if refused.Code != "agent_pane_busy" || time.Now().After(deadline) {
 			// Close the temporary workspace on a definitive start refusal,
@@ -78,19 +86,30 @@ func (a *Adapter) OpenSavedSession(ctx context.Context, s adapter.SavedSession) 
 				_ = p.call(ctx, "workspace.close", map[string]string{"workspace_id": created.Workspace.ID}, nil)
 			}
 			if methodUnavailable(err) {
-				return &adapter.Unsupported{What: "herdr agent.start"}
+				return adapter.ResumedPane{}, &adapter.Unsupported{What: "herdr agent.start"}
 			}
-			return err
+			return adapter.ResumedPane{}, err
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return adapter.ResumedPane{}, ctx.Err()
 		case <-time.After(100 * time.Millisecond):
 		}
 		// Herdr can report busy while the new pane's login shell starts.
 		if !sameNewPane(ctx, p, created.Root, created.Workspace.ID, false) {
-			return err
+			return adapter.ResumedPane{}, err
 		}
+	}
+}
+
+// resumedPaneOf names the pane a conversation now lives in, so the window can
+// select it: the same identity List builds a session from.
+func resumedPaneOf(pane agentEntry) adapter.ResumedPane {
+	return adapter.ResumedPane{
+		PaneID:     pane.PaneID,
+		Workspace:  pane.WorkspaceID,
+		Tab:        pane.TabID,
+		TerminalID: pane.TerminalID,
 	}
 }
 

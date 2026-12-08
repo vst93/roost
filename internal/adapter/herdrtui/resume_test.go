@@ -68,8 +68,13 @@ func TestOpenSavedSessionUsesNativeArgumentsAndReusesPane(t *testing.T) {
 			a := New(Config{Socket: sock})
 			defer a.Close()
 			for range 2 {
-				if err := a.OpenSavedSession(t.Context(), adapter.SavedSession{Kind: tc.kind, ID: id, Path: path, Cwd: cwd}); err != nil {
+				pane, err := a.OpenSavedSession(t.Context(), adapter.SavedSession{Kind: tc.kind, ID: id, Path: path, Cwd: cwd})
+				if err != nil {
 					t.Fatal(err)
+				}
+				// The caller needs the pane to follow the conversation there.
+				if pane.PaneID != "w9:p1" || pane.Empty() {
+					t.Errorf("resumed pane = %+v, want w9:p1", pane)
 				}
 			}
 			mu.Lock()

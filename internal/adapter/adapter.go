@@ -198,3 +198,23 @@ type SavedSession struct {
 type SavedSessionReader interface {
 	SavedSession(context.Context, string) (SavedSession, error)
 }
+
+// ResumedPane is where a resumed conversation now lives: the pane the runtime
+// opened or focused for it. The window selects this pane, so "continue this
+// conversation" ends on the conversation rather than on the history row it
+// started from.
+type ResumedPane struct {
+	PaneID     string
+	Workspace  string
+	Tab        string
+	TerminalID string
+}
+
+// Empty reports whether the runtime did not say where the conversation went.
+func (p ResumedPane) Empty() bool { return p.PaneID == "" }
+
+// SavedSessionOpener focuses an existing local session, or asks the runtime to
+// launch the agent's native resume command, and reports the pane it ended on.
+type SavedSessionOpener interface {
+	OpenSavedSession(context.Context, SavedSession) (ResumedPane, error)
+}

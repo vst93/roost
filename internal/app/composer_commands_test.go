@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 type commandFixture struct {
 	groupFixture
 	session core.Session
+	mu      sync.Mutex
 	runs    []string
 }
 
@@ -26,8 +28,20 @@ func (f *commandFixture) List(context.Context) ([]core.Session, error) {
 	return []core.Session{f.session}, nil
 }
 func (f *commandFixture) RunCommand(_ context.Context, s core.Session, name, arg string) (string, error) {
+	// RunCommand is called from the goroutine submitCommand starts, while the
+	// test reads runs: the two are guarded so `go test -race` measures the app
+	// rather than this fixture.
+	f.mu.Lock()
 	f.runs = append(f.runs, "/"+name+" "+arg)
+	f.mu.Unlock()
 	return "model switched", nil
+}
+
+// commands returns the commands run so far, for the same reason.
+func (f *commandFixture) commands() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.runs...)
 }
 
 func commandApp(t *testing.T) (*App, *commandFixture) {
@@ -108,12 +122,12 @@ func TestModelCommandRunsThroughTheRuntimeAndClearsTheDraft(t *testing.T) {
 	a.saveDraft()
 	a.send()
 	until := time.Now().Add(2 * time.Second)
-	for time.Now().Before(until) && (len(f.runs) == 0 || a.composer != "") {
+	for time.Now().Before(until) && (len(f.commands()) == 0 || a.composer != "") {
 		a.drainPending()
 		time.Sleep(5 * time.Millisecond)
 	}
-	if !reflect.DeepEqual(f.runs, []string{"/model opus"}) || a.composer != "" || a.local.Get(a.selected).Draft != "" {
-		t.Fatalf("model command = %v / %q", f.runs, a.composer)
+	if runs := f.commands(); !reflect.DeepEqual(runs, []string{"/model opus"}) || a.composer != "" || a.local.Get(a.selected).Draft != "" {
+		t.Fatalf("model command = %v / %q", runs, a.composer)
 	}
 	if len(a.toasts) == 0 || a.toasts[0].text != "model switched" {
 		t.Fatalf("runtime reply was not shown: %+v", a.toasts)

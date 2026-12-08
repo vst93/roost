@@ -39,10 +39,10 @@ roost · real SSH verification
 transport: relay.DialSSHStdio (pure-Go SSH, direct-streamlocal) -> unix socket
 
 ok    1. open a session over SSH                         44ms
-ok    2. stream a reply over SSH                        346ms
-ok    3. a dropped SSH link reconnects                  1.438s
-ok    4. a silent link is detected, not hung          10.037s
-ok    5. terminal input typed before the stream is ready     38ms
+ok    2. stream a reply over SSH                        365ms
+ok    3. a dropped SSH link reconnects                  688ms
+ok    4. a silent link is detected, not hung          10.038s
+ok    5. terminal input typed before the stream is ready     36ms
 
 every step passed
 ```
@@ -52,9 +52,9 @@ every step passed
 | 项 | 观测 |
 | --- | --- |
 | 打开会话 | `List` 33–56ms、`TranscriptPage` <1ms（1 个 pane，2 条事件）。这是 SSH 往返的真实延迟，不是本地 socket。 |
-| 流式输出 | 12 帧流式回复经同一 SSH 连接读回，用时 346ms（帧间隔 25ms）。 |
-| 断网重连 | 杀掉对端所有已建立连接后，客户端进入 `reconnecting`，**1.44s** 后回到 `connected` 并能继续读 transcript。退避从最短间隔重来（不是 30s）。 |
-| 终端输入 | 控制流尚未建立时连打 `ls\r`，**38µs** 内全部被接受（排队），流打开后按顺序经 SSH 送达。 |
+| 流式输出 | 12 帧流式回复经同一 SSH 连接读回，用时 365ms（帧间隔 25ms）。 |
+| 断网重连 | 杀掉对端所有已建立连接后，客户端进入 `reconnecting`，**0.69s** 后回到 `connected` 并能继续读 transcript（两次运行分别 1.44s 与 0.69s，差异来自抖动与对端重连时机）。退避从最短间隔重来（不是 30s）。 |
+| 终端输入 | 控制流尚未建立时连打 `ls\r`，**36µs** 内全部被接受（排队），流打开后按顺序经 SSH 送达。 |
 | 静默链路 | 对端接受连接后不再应答：**10.0s** 报 `i/o timeout`，不是永久挂住，也不是等满 30s 请求预算。 |
 
 ## 修复前后的对比（同一台 sshd、同一份 harness）
@@ -79,9 +79,18 @@ every step passed
   `tab.list` / `pane.read` / terminal-control 协议 v22 的握手与帧），不是真的 herdr 进程。
   这样做的原因是可控（能注入静默与断链），代价是 herdr 自身的行为差异不在本次覆盖内。
 
-## 已知问题（本次未修，与连接无关）
+## 已修复的既有失败
 
-`internal/app` 里 `TestSidebarModesOpenShellAndPreserveAgentChat` 在基线上就失败：
-从终端切回 Chat 时 transcript 的滚动位置被重置（`rows=2/0`）。原因是 `chat-pane-body` 用
-`Hidden()` 隐藏时子节点仍然执行，列表在不可见的 pane 上被重新布局到顶部。
-这与本次的连接目标无关，已在本文记录，未在本次修复。
+`internal/app` 里 `TestSidebarModesOpenShellAndPreserveAgentChat` 在基线上失败：从终端切回 Chat 时
+transcript 的滚动位置被重置（`rows=2/0`）。根因是 `openTerminal` 把 `a.transcriptScroll` 清零了：
+框架对一个 `Hidden()` 的列表不布局、并保留其内部滚动偏移（`ui/layout.go`），所以那句重置才是丢位置的原因。
+现在只取消 turn glide，不动滚动偏移。
+
+同一个测试在 165 行之后还遮蔽了两条断言，修好后暴露出来：
+
+- 176 行断言 `Ctrl+Shift+H` 一次从 herdr 回到 Hermes。但 `fc840bad` 加了 History 模式，
+  `cycleInventory` 变成 Hermes → herdr → History 三档，一次按键到不了 Hermes。测试改成走完整一圈，
+  并额外断言中间那档不继承别的模式的过滤器。
+- `TestModelCommandRunsThroughTheRuntimeAndClearsTheDraft` 在 `-race` 下报 data race，
+  是测试 fixture 自己（`commandFixture.RunCommand` 从后台 goroutine 写 `runs`，测试同时读）没加锁，
+  与产品代码无关，已给 fixture 加锁。
