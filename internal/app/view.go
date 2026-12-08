@@ -1113,9 +1113,18 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 			if ok {
 				headerTitle = a.sessionTitle(s)
 			}
+			// The title names the conversation and is the last thing to give up
+			// room; the working directory beside it is a detail. With the header
+			// crowded — herdr mode adds the Chat/Terminal switch to the usual
+			// action buttons — both used to shrink together, and the title lost:
+			// at 880 points it rendered 25 wide, one letter and an ellipsis,
+			// while the path kept its full width. So the detail goes first, and
+			// the title keeps a floor it cannot be squeezed below.
+			paneWidth, _ := c.Size()
+			showMeta := paneWidth >= 700
 			ui.Row(c).Gap(Space8).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, headerTitle).FontSize(15).Bold().TextColor(a.pal.Text).
-					Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					Grow(1).MinWidth(titleMinWidth).SingleLine().Ellipsis("…")
 				if !ok {
 					return
 				}
@@ -1141,7 +1150,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 					}
 					meta += S("localTitle.marker")
 				}
-				if meta != "" {
+				if meta != "" && showMeta {
 					ui.Text(c, meta).Font(MonoCode).FontSize(11).TextColor(a.pal.Text3).
 						Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").Tooltip(fullMeta)
 				}
@@ -1279,6 +1288,11 @@ func (a *App) headerReserve(bar ui.TitleBar) float32 {
 // headerActionGap keeps the header's buttons visibly apart, including in a
 // narrow window, without the cluster growing past its own row.
 const headerActionGap = Space4
+
+// titleMinWidth is the least the session title may be squeezed to. Below this
+// an ellipsis names nothing, and a header that does not say which conversation
+// is open has lost its only job.
+const titleMinWidth float32 = 96
 
 // headerActionSize is the one size for every square action in the header: the
 // glyphs differ, but a row of buttons that are different sizes reads as noise.
