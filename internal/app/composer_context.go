@@ -9,11 +9,16 @@ import (
 	"github.com/vst93/roost/internal/core"
 )
 
-func latestResponseMetadata(events []core.Event, preview *core.Event) (model, provider string, tokens *core.Tokens) {
+// latestResponseMetadata is the route the open conversation last ran on, read
+// from the events themselves. It is the fallback for a source that does not
+// report a live reading: a saved pi, Codex or Claude session records the model
+// and the thinking depth on each response, so a read-only history still shows
+// them instead of an empty metadata line.
+func latestResponseMetadata(events []core.Event, preview *core.Event) (model, provider string, tokens *core.Tokens, reasoning core.Reasoning) {
 	if preview != nil && preview.Role == core.RoleAssistant && !preview.Streaming {
-		model, provider, tokens = preview.Model, preview.Provider, preview.Tokens
+		model, provider, tokens, reasoning = preview.Model, preview.Provider, preview.Tokens, preview.Reasoning
 	}
-	for i := len(events) - 1; i >= 0 && (model == "" || tokens == nil); i-- {
+	for i := len(events) - 1; i >= 0 && (model == "" || tokens == nil || reasoning.Raw == ""); i-- {
 		e := events[i]
 		if e.Streaming {
 			continue
@@ -23,6 +28,9 @@ func latestResponseMetadata(events []core.Event, preview *core.Event) (model, pr
 		}
 		if tokens == nil && e.Tokens != nil {
 			tokens = e.Tokens
+		}
+		if reasoning.Raw == "" {
+			reasoning = e.Reasoning
 		}
 	}
 	return
@@ -82,7 +90,7 @@ func (a *App) contextRing(c *ui.Context, fraction float64, known bool) {
 	})
 }
 
-func (a *App) contextDetails(c *ui.Context, size float32, s core.Session, model, provider string, tokens *core.Tokens) {
+func (a *App) contextDetails(c *ui.Context, size float32, s core.Session, model, provider string, tokens *core.Tokens, effort core.Reasoning) {
 	window := S("composer.contextUnavailable")
 	label := S("composer.context")
 	u := s.ContextUsage
@@ -144,10 +152,47 @@ func (a *App) contextDetails(c *ui.Context, size float32, s core.Session, model,
 		if tokens != nil {
 			field(S("composer.lastResponse"), fmt.Sprintf(S("composer.responseTokens"), tokens.In, tokens.Out))
 		}
-		field(S("composer.effort"), s.ThinkingEffort)
+		field(S("composer.effort"), effortValue(effort.Level, effort.Raw))
 		field(S("composer.cwd"), s.Cwd)
 	})
 	if pick.Dismissed() {
 		trigger.Focus()
 	}
+}
+
+// effortLabel is a reasoning level as the composer's metadata line says it:
+// one short word, so "high" reads as a setting rather than as part of a model
+// name. An unknown runtime value is shown as the runtime spelled it.
+func effortLabel(level string) string {
+	switch level {
+	case core.ReasoningOff:
+		return S("effort.off")
+	case core.ReasoningMinimal:
+		return S("effort.minimal")
+	case core.ReasoningLow:
+		return S("effort.low")
+	case core.ReasoningMedium:
+		return S("effort.medium")
+	case core.ReasoningHigh:
+		return S("effort.high")
+	case core.ReasoningXHigh:
+		return S("effort.xhigh")
+	case core.ReasoningMax:
+		return S("effort.max")
+	}
+	return level
+}
+
+// effortValue is the detail panel's version: the normalised level and, when the
+// runtime spelled it differently, that spelling too. Both are kept because the
+// runtime's word is what a person typing /thinking will recognise.
+func effortValue(level, raw string) string {
+	if level == "" {
+		return raw
+	}
+	label := effortLabel(level)
+	if raw == "" || strings.EqualFold(raw, level) {
+		return label
+	}
+	return label + " · " + raw
 }

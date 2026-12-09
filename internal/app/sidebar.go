@@ -33,47 +33,6 @@ type sidebarState struct {
 	collapsed       map[core.Bucket]bool
 }
 
-const (
-	filterAll = iota
-	filterNeeds
-	filterWorking
-	filterUnread
-)
-
-const (
-	sortDefault = iota
-	sortOldest
-	sortName
-)
-
-const (
-	locationAll = iota
-	locationLocal
-	locationRemote
-)
-
-const (
-	paneAll = iota
-	paneChat
-	paneShell
-)
-
-// originPeople is the default: only conversations a person started. A schedule,
-// a webhook or a tool run makes a session that reads like a chat but is not one,
-// and mixing them into the list buries the sessions someone is waiting on.
-const (
-	originPeople = iota
-	originAll
-	originAutomated
-)
-
-const (
-	groupNone = iota
-	groupWorkspace
-	groupPaneType
-	groupStatus
-)
-
 func sidebarPreferenceKey(kind inventoryKind) string {
 	switch kind {
 	case inventoryHerdr:
@@ -144,6 +103,17 @@ func (a *App) filteredGroups() []view.Group {
 	return a.filterSidebarGroups(a.inventoryGroups(a.groups()))
 }
 
+// orderedRows is the list's final order, and it differs by inventory because
+// what a row *is* differs.
+//
+//   - herdr keeps the runtime's own arrangement: workspace, tab, split. That is
+//     the order a person sees in their terminal, and re-sorting it by timestamp
+//     would make the list disagree with the thing it mirrors. "Reverse" flips it
+//     and "Name" sorts it alphabetically; there is no "newest first" because a
+//     pane has no conversation timestamp to be newest by.
+//   - Hermes and History are conversation lists, ordered by when they last had
+//     something to say. History adds the tool's name as a tie-break so two files
+//     saved in the same second stay grouped by the tool that wrote them.
 func (a *App) orderedRows(groups []view.Group) []view.Row {
 	var rows []view.Row
 	for _, group := range groups {
@@ -151,19 +121,20 @@ func (a *App) orderedRows(groups []view.Group) []view.Row {
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		x, y := rows[i], rows[j]
-		if a.sidebarNav.sort == sortName {
-			if left, right := strings.ToLower(x.Title), strings.ToLower(y.Title); left != right {
+		if a.sidebarNav.sort == orderName {
+			left, right := strings.ToLower(x.Title), strings.ToLower(y.Title)
+			if left != right {
 				return left < right
 			}
 		}
 		if a.inventory == inventoryHerdr {
-			if a.sidebarNav.sort == sortOldest {
+			if a.sidebarNav.sort == orderOldest {
 				return runtimePaneLess(y.Session, x.Session)
 			}
 			return runtimePaneLess(x.Session, y.Session)
 		}
 		if !x.Session.Updated.Equal(y.Session.Updated) {
-			if a.sidebarNav.sort == sortOldest {
+			if a.sidebarNav.sort == orderOldest {
 				return x.Session.Updated.Before(y.Session.Updated)
 			}
 			return x.Session.Updated.After(y.Session.Updated)
@@ -174,88 +145,6 @@ func (a *App) orderedRows(groups []view.Group) []view.Row {
 		return x.Session.ID < y.Session.ID
 	})
 	return rows
-}
-
-func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
-	localGroups := a.localGroups().All()
-	settings := a.settings.Get()
-	query := strings.ToLower(strings.TrimSpace(a.sidebarNav.query))
-	for i := range groups {
-		kept := groups[i].Rows[:0]
-		for _, row := range groups[i].Rows {
-			s := row.Session
-			if !locationMatches(a.sidebarNav.location, sourceSection(settings, a.sourceOf(s.Source))) {
-				continue
-			}
-			if a.inventory == inventoryHerdr && (a.sidebarNav.paneType == paneChat && s.TerminalOnly || a.sidebarNav.paneType == paneShell && !s.TerminalOnly) {
-				continue
-			}
-			if !groupMatches(localGroups, a.sidebarNav.group, s.Key()) {
-				continue
-			}
-			if a.sidebarNav.pinned && !row.Pinned {
-				continue
-			}
-			if a.sidebarNav.drafts && !row.Draft {
-				continue
-			}
-			if a.sidebarNav.source != "" && s.Source != a.sidebarNav.source {
-				continue
-			}
-			// A scheduled job's run and a webhook's run are sessions the runtime
-			// records like a chat. The list a person browses shows the chats they
-			// started; the other runs are one choice away, never silently gone.
-			switch a.sidebarNav.origin {
-			case originPeople:
-				if !s.StartedByPerson() {
-					continue
-				}
-			case originAutomated:
-				if s.StartedByPerson() {
-					continue
-				}
-			}
-			switch a.sidebarNav.filter {
-			case filterNeeds:
-				if groups[i].Bucket != core.BucketNeedsYou {
-					continue
-				}
-			case filterWorking:
-				if groups[i].Bucket != core.BucketWorking {
-					continue
-				}
-			case filterUnread:
-				if row.Unread == 0 {
-					continue
-				}
-			}
-			text := s.WorkspaceLabel + " " + s.TabLabel + " " + row.Title + " " + s.Title + " " + s.Cwd + " " + s.Agent + " " + a.sourceName(s.Source) + " " + string(s.Source) + " " + groupNames(localGroups, s.Key())
-			if query != "" && !strings.Contains(strings.ToLower(text), query) {
-				continue
-			}
-			kept = append(kept, row)
-		}
-		groups[i].Rows = kept
-	}
-	return groups
-}
-
-func (a *App) resetSidebarFilters() {
-	if a.inventory != inventoryHerdr {
-		a.sidebarNav.source = ""
-	}
-	a.sidebarNav.query = ""
-	a.sidebarNav.filter = filterAll
-	a.sidebarNav.drafts = false
-	a.sidebarNav.pinned = false
-	a.sidebarNav.group = ""
-	a.sidebarNav.location, a.sidebarNav.paneType = locationAll, paneAll
-	// Clearing goes back to the default view, not to "show everything": the
-	// default is the list a person browses, and leaving scheduled runs in it
-	// after a clear would be a filter state nobody asked for.
-	a.sidebarNav.origin = originPeople
-	a.sidebarList.ScrollTo(0, ui.Start)
-	a.saveSidebarPreferences(a.inventory != inventoryHerdr)
 }
 
 func (a *App) needsSessions() []core.SessionKey {
@@ -313,17 +202,27 @@ func (a *App) sidebarControls(c *ui.Context) {
 	a.resolveWorkspaceSource()
 	conns := a.locationConnections()
 	status := a.sidebarFilterStatus()
+	active := a.sidebarFiltersActive()
 	ui.Row(c).Padding(Space8, Space16, Space12, Space16).Gap(Space8).AlignItems(ui.Center).Children(func() {
-		title := S("sidebar.sessionsTitle")
-		if a.inventory == inventoryHerdr {
-			title = S("sidebar.panes")
+		// The heading names what this inventory holds. "Conversations", "Panes"
+		// and "History" are three different things; using one word for all three
+		// made the switch look like a filter rather than a change of subject.
+		ui.Text(c, a.inventoryTitle()).FontSize(15).Bold().TextColor(a.pal.Text).MaxLines(1)
+		// The count means one thing at a time, and it is always a count of the
+		// list this heading names:
+		//
+		//   - nothing narrowed: how many the sources say they hold. A listing
+		//     read in pages holds more than this window has loaded, and showing
+		//     the loaded length made "100" mean "the page size" while three rows
+		//     were on screen.
+		//   - narrowed: how many of those the conditions leave, out of the same
+		//     total, so the number and the panel describe one set.
+		count := fmt.Sprint(status.total)
+		if active {
+			count = fmt.Sprintf("%d/%d", status.matched, status.total)
 		}
-		ui.Text(c, title).FontSize(15).Bold().TextColor(a.pal.Text).MaxLines(1)
-		count := status.listed
-		if a.sidebarFiltersActive() {
-			count = status.matched
-		}
-		ui.Text(c, fmt.Sprint(count)).FontSize(FontLabel).TextColor(a.pal.Text3)
+		ui.Text(c, count).FontSize(FontLabel).TextColor(a.pal.Text3).MaxLines(1).
+			Label(fmt.Sprintf(S("sidebar.countLabel"), count))
 		ui.Spacer(c)
 		a.sourceScope(c, conns)
 		trigger := bareIconSquare(c, "filter", S("sidebar.filtersLabel"), a.actionSize()).
@@ -404,95 +303,111 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 	}
 }
 
-// The popover edits the live list. Escape, the close button and outside clicks keep the
-// choices, while Reset clears only the controls available in this panel.
+// The popover edits the live list. Escape, the close button and outside clicks
+// keep the choices, while Reset clears only the conditions this inventory
+// actually offers.
+//
+// The controls are generated from sidebarSurfaceFor, so the panel cannot offer a
+// condition the inventory does not filter on, and a facet cannot be drawn
+// against the wrong field: the surface names each facet, and the value is looked
+// up from the facet rather than passed in positionally.
 func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 	w, h := c.Size()
 	if wide(c) {
 		w = a.sidebarWidth
 	}
 	n := &a.sidebarNav
+	kind := a.inventory
+	surface := sidebarSurfaceFor(kind, n)
 	before := sidebarPreferencesOf(*n)
+	// The panel opens below its trigger, so the room it has is the room under
+	// the trigger — not a fraction of the window. Sizing it from the window is
+	// what let a short window push the bottom bar past the window's own edge:
+	// the header sits at the top of the sidebar, and the panel had no idea.
+	triggerBottom := trigger.Bounds().Y + trigger.Bounds().H
+	room := h - triggerBottom - 3*Space8
+	// The header, its caption and the pinned bottom bar are not in the scroll,
+	// so the list gets what is left of that room after them.
+	controls := min(h*.74, max(120, room-140))
 	panel := ui.PopoverBase(c, trigger, &n.panel, func(panel ui.Element) {
 		a.popoverSurface(panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).
 			Width(w - 2*Space16).MarginTop(Space4).Radius(RadiusPanel).Clip())
-		ui.Scroll(c.Key("sidebar-filter-controls")).MaxHeight(h * .62).Children(func() {
-			ui.Column(c).Gap(Space12).Padding(Space12).Children(func() {
+		ui.Column(c).Children(func() {
+			ui.Column(c).Gap(Space4).Padding(Space12, Space12, Space8, Space12).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, S("sidebar.filtersShort")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
 					if b := bareIconSquare(c, "close", S("action.dismiss"), a.actionSize()); b.Clicked() {
 						n.panel, n.refocusFilters = false, true
 					}
 				})
-				in := a.panelSearch(c, ui.Row(c.Key("sidebar-filter-query")).Shrink(0), &n.query, S("sidebar.filter"), S("sidebar.filterHint"))
-				if in.Changed() {
-					a.sidebarList.ScrollTo(0, ui.Start)
+				// What this list is, on one line under the title. The same three
+				// controls mean different things in the three inventories, and
+				// saying which is cheaper than making the person infer it from
+				// the result count. It is a caption, not a paragraph: the panel
+				// is a control surface, and three lines of explanation pushed
+				// the last control below the fold.
+				if surface.note != "" {
+					note := S(surface.note)
+					ui.Text(c, note).FontSize(11).TextColor(a.pal.Text3).SingleLine().
+						Ellipsis("…").Tooltip(note)
 				}
-				if a.inventory == inventoryHerdr {
-					a.sidebarChoices(c, "sidebar.paneType", &n.paneType, [][]string{{"sidebar.all", "sidebar.sessionsTitle", "tab.terminal"}})
-					a.sidebarChoices(c, "sidebar.groupBy", &n.grouping, [][]string{{"sidebar.groupNone", "sidebar.groupWorkspace"}, {"sidebar.paneType", "sidebar.filterStatus"}})
-				} else {
-					ui.Column(c).Gap(Space4).Role(ui.RoleRadioGroup).Label(S("sidebar.filterStatus")).Children(func() {
-						a.label(c, S("sidebar.filterStatus"), a.pal.Text3)
-						ui.Row(c).Gap(Space4).Children(func() {
-							a.sidebarFilterChoice(c, &n.filter, filterAll, S("sidebar.all"))
-							a.sidebarFilterChoice(c, &n.filter, filterNeeds, S("bucket.needsYou"))
-						})
-						ui.Row(c).Gap(Space4).Children(func() {
-							a.sidebarFilterChoice(c, &n.filter, filterWorking, S("bucket.working"))
-							a.sidebarFilterChoice(c, &n.filter, filterUnread, S("sidebar.unread"))
-						})
-					})
-				}
-				if a.inventory != inventoryHerdr {
-					ui.Row(c).Gap(Space8).Radius(RadiusCard).Material(a.pal.controlGlass()).Padding(Space4, Space8).Children(func() {
-						if ui.Checkbox(c.Key("filter-drafts"), &n.drafts, S("sidebar.hasDraft")).Grow(1).
-							FontSize(12).MinHeight(a.actionSize()).Changed() {
-							a.sidebarList.ScrollTo(0, ui.Start)
-						}
-						if ui.Checkbox(c.Key("filter-pinned"), &n.pinned, S("sidebar.pinnedOnly")).Grow(1).
-							FontSize(12).MinHeight(a.actionSize()).Changed() {
-							a.sidebarList.ScrollTo(0, ui.Start)
-						}
-					})
-				}
-				if a.inventory == inventoryHerdr {
-					a.sidebarChoices(c, "sidebar.sort", &n.sort, [][]string{{"sidebar.sortRuntime", "sidebar.sortReverse", "sidebar.sortName"}})
-				} else {
-					a.sidebarChoices(c, "sidebar.sort", &n.sort, [][]string{{"sidebar.sortRecent", "sidebar.sortOldest", "sidebar.sortName"}})
-				}
-				a.sidebarChoices(c, "sidebar.location", &n.location, [][]string{{"sidebar.all", "sidebar.local", "sidebar.remote"}})
-				if a.inventory != inventoryHerdr {
-					// What started a session, which is the difference between a
-					// conversation and a scheduled run. Only Hermes reports it;
-					// the other inventories have nothing to filter on.
-					a.sidebarChoices(c, "sidebar.origin", &n.origin,
-						[][]string{{"sidebar.originPeople", "sidebar.originAutomated", "sidebar.all"}})
-				}
-				ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
-					tools := bareIconSquare(c, "more", S("sidebar.filterTools"), a.actionSize())
-					tools.PopoverMenuButton(func(m *ui.Menu) {
-						if m.Item(S("drafts.title")).Chosen() {
-							n.panel = false
-							a.openDrafts()
-						}
-						if m.Item(S("groups.legacyLabel")).Chosen() {
-							n.panel = false
-							k := core.SessionKey{}
-							if a.hasSel {
-								k = a.selected
-							}
-							a.openGroupManager(k)
-						}
-					}, a.glassMenu())
-					ui.Spacer(c)
-					changed := n.query != "" || n.filter != filterAll || n.drafts || n.pinned || n.sort != sortDefault || n.location != locationAll || n.grouping != groupNone || n.paneType != paneAll
-					if a.button(c, S("sidebar.filterReset")).FontSize(12).MinHeight(a.actionSize()).Disabled(!changed).Clicked() {
-						n.query, n.filter, n.drafts, n.pinned, n.sort = "", filterAll, false, false, sortDefault
-						n.location, n.grouping, n.paneType = locationAll, groupNone, paneAll
+			})
+			// Only the conditions scroll. The tools entry and Reset stay pinned
+			// to the bottom, so a panel with more facets than room can never put
+			// the way out below the fold — which is what a short window did.
+			ui.Scroll(c.Key("sidebar-filter-controls")).MaxHeight(controls).Children(func() {
+				ui.Column(c).Gap(Space8).Padding(0, Space12, Space12, Space12).Children(func() {
+					in := a.panelSearch(c, ui.Row(c.Key("sidebar-filter-query")).Shrink(0), &n.query,
+						S("sidebar.filter"), S("sidebar.filterHint"))
+					if in.Changed() {
 						a.sidebarList.ScrollTo(0, ui.Start)
 					}
+					for _, section := range surface.sections {
+						if section.facet != nil {
+							if value := a.facetValue(kind, section.facet.label); value != nil {
+								a.sidebarFacet(c, *section.facet, value)
+							}
+							continue
+						}
+						if len(section.toggles) == 0 {
+							continue
+						}
+						ui.Row(c).Gap(Space8).Radius(RadiusCard).Material(a.pal.controlGlass()).
+							Padding(Space4, Space8).Children(func() {
+							for _, toggle := range section.toggles {
+								if ui.Checkbox(c.Key("filter-"+toggle.key), toggle.flag, S(toggle.key)).Grow(1).
+									FontSize(12).MinHeight(a.actionSize()).Changed() {
+									a.sidebarList.ScrollTo(0, ui.Start)
+								}
+							}
+						})
+					}
+					if surface.group != nil {
+						a.sidebarFacet(c, *surface.group, &n.grouping)
+					}
 				})
+			})
+			ui.Row(c).Gap(Space4).AlignItems(ui.Center).Padding(0, Space12, Space8, Space12).Children(func() {
+				tools := bareIconSquare(c, "more", S("sidebar.filterTools"), a.actionSize())
+				tools.PopoverMenuButton(func(m *ui.Menu) {
+					if kind != inventoryHerdr && m.Item(S("drafts.title")).Chosen() {
+						n.panel = false
+						a.openDrafts()
+					}
+					if kind != inventoryHerdr && m.Item(S("groups.legacyLabel")).Chosen() {
+						n.panel = false
+						k := core.SessionKey{}
+						if a.hasSel {
+							k = a.selected
+						}
+						a.openGroupManager(k)
+					}
+				}, a.glassMenu())
+				ui.Spacer(c)
+				active := a.sidebarFiltersActive()
+				if a.button(c, S("sidebar.filterReset")).FontSize(12).MinHeight(a.actionSize()).Disabled(!active).Clicked() {
+					a.resetSidebarFilters()
+				}
 			})
 		})
 	})
@@ -505,15 +420,17 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 	}
 }
 
-func (a *App) sidebarChoices(c *ui.Context, label string, value *int, rows [][]string) {
-	ui.Column(c).Gap(Space4).Role(ui.RoleRadioGroup).Label(S(label)).Children(func() {
-		a.label(c, S(label), a.pal.Text3)
-		index := 0
-		for _, row := range rows {
+// sidebarFacet draws one grouped choice list: its heading, then its options in
+// rows of the facet's own width.
+func (a *App) sidebarFacet(c *ui.Context, facet sidebarFacet, value *int) {
+	perRow := max(1, facet.perRow)
+	ui.Column(c).Gap(Space4).Role(ui.RoleRadioGroup).Label(S(facet.label)).Children(func() {
+		a.label(c, S(facet.label), a.pal.Text3)
+		for start := 0; start < len(facet.options); start += perRow {
+			end := min(len(facet.options), start+perRow)
 			ui.Row(c).Gap(Space4).Children(func() {
-				for _, key := range row {
-					a.sidebarFilterChoice(c.Key(key), value, index, S(key))
-					index++
+				for _, option := range facet.options[start:end] {
+					a.sidebarFilterChoice(c.Key(option.key), value, option.value, S(option.key))
 				}
 			})
 		}
@@ -545,12 +462,6 @@ func (a *App) sidebarFilterChoice(c *ui.Context, value *int, option int, label s
 	}
 }
 
-func (a *App) sidebarNoMatches(c *ui.Context) {
-	ui.Column(c).Padding(Space24, Space16).Gap(Space8).Children(func() {
-		ui.Text(c, S("sidebar.noMatches")).FontSize(12).TextColor(a.pal.Text2)
-	})
-}
-
 // Pinning never selects a session or modifies its runtime. A failed local save
 // leaves the old ordering in place and explains why the action did not stick.
 func (a *App) togglePinned(k core.SessionKey) {
@@ -559,4 +470,16 @@ func (a *App) togglePinned(k core.SessionKey) {
 		return
 	}
 	a.refresh()
+}
+
+// inventoryTitle is the heading of the list, which is a different noun for each
+// inventory because each holds a different thing.
+func (a *App) inventoryTitle() string {
+	switch a.inventory {
+	case inventoryHerdr:
+		return S("sidebar.panes")
+	case inventoryHistory:
+		return S("sidebar.history")
+	}
+	return S("sidebar.sessionsTitle")
 }

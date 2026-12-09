@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
@@ -659,12 +660,23 @@ type sidebarItem struct {
 
 func (a *App) sidebarItems() []sidebarItem {
 	groups := a.filteredGroups()
-	if a.inventory == inventoryHerdr {
+	switch a.inventory {
+	case inventoryHerdr:
 		return a.workspaceItems(a.orderedRows(groups))
-	}
-	if a.inventory == inventoryHermes {
+	case inventoryHistory:
+		return a.historyItems(a.orderedRows(groups))
+	case inventoryHermes:
+		if a.sidebarNav.grouping == groupStatus {
+			return a.bucketItems(groups)
+		}
 		return inventoryRows(a.orderedRows(groups))
 	}
+	return a.bucketItems(groups)
+}
+
+// bucketItems is the list grouped by the three sections a person scans for:
+// what needs them, what is running, what is quiet.
+func (a *App) bucketItems(groups []view.Group) []sidebarItem {
 	var out []sidebarItem
 	for _, g := range groups {
 		if len(g.Rows) == 0 {
@@ -681,6 +693,73 @@ func (a *App) sidebarItems() []sidebarItem {
 	return out
 }
 
+// historyItems is the read-only archive, grouped by what a person looking for
+// an old conversation would group it by: the tool that wrote the file, or the
+// project it was written in. A saved session has no status to group by — it is
+// not running — so the three status buckets are not offered there at all.
+func (a *App) historyItems(rows []view.Row) []sidebarItem {
+	mode := a.sidebarNav.grouping
+	if mode != groupTool && mode != groupProject {
+		return inventoryRows(rows)
+	}
+	type groupKey struct {
+		key   string
+		label string
+		order int
+	}
+	var order []groupKey
+	groups := map[string][]view.Row{}
+	for _, row := range rows {
+		var k groupKey
+		if mode == groupTool {
+			kind := a.sourceOf(row.Session.Source).Kind
+			k = groupKey{key: string(kind), label: historyToolName(kind), order: historyToolOrder(kind)}
+		} else {
+			project := view.ToolTarget(row.Session.Cwd)
+			if project == "" {
+				project = S("sidebar.noProject")
+			}
+			k = groupKey{key: project, label: project, order: 0}
+		}
+		if groups[k.key] == nil {
+			order = append(order, k)
+		}
+		groups[k.key] = append(groups[k.key], row)
+	}
+	slices.SortStableFunc(order, func(x, y groupKey) int {
+		if x.order != y.order {
+			return cmp.Compare(x.order, y.order)
+		}
+		return cmp.Compare(strings.ToLower(x.label), strings.ToLower(y.label))
+	})
+	var out []sidebarItem
+	for _, k := range order {
+		key := workspaceKey{source: "", id: "history:" + k.key, mode: mode}
+		out = append(out, sidebarItem{header: true, workspace: key,
+			group: view.Group{Title: k.label, Rows: groups[k.key]}})
+		if a.collapsedWorkspaces[key] {
+			continue
+		}
+		out = append(out, inventoryRows(groups[k.key])...)
+	}
+	return out
+}
+
+// historyToolOrder fixes the order tools appear in the archive's grouping: the
+// order the settings screen lists them, not alphabetical, so the same tool does
+// not move because a new one was installed.
+func historyToolOrder(kind core.SourceKind) int {
+	switch kind {
+	case core.KindPi:
+		return 0
+	case core.KindCodex:
+		return 1
+	case core.KindClaude:
+		return 2
+	}
+	return 3
+}
+
 func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, selectedBounds *ui.Rect) {
 	if r.Index >= len(items) {
 		return
@@ -691,42 +770,58 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, selec
 		if it.workspace.source != "" {
 			closed = a.collapsedWorkspaces[it.workspace]
 		}
-		row := ui.Row(c).Padding(Space12, Space16, Space8, Space16).Gap(Space8).AlignItems(ui.Center).
-			MinHeight(a.tapMin()).
-			Focusable().Role(ui.RoleButton).Label(it.group.Title).Transition(colourTransition(c))
-		if row.Hovered() {
-			row.Background(a.pal.Hover)
-		}
-		row.Children(func() {
-			name := "chevron-down"
-			if closed {
-				name = "chevron-right"
-			}
-			ui.Icon(c, icon(name)).Size(11, 11).TextColor(a.pal.Text3)
-			// A section label: small, so it takes the reference's open
-			// tracking (0.02em) rather than the display's tight one.
-			ui.Text(c, it.group.Title).FontSize(FontLabel).Bold().
-				LetterSpacing(TrackingLabel(FontLabel)).TextColor(a.pal.Text3)
-			ui.Text(c, fmt.Sprint(len(it.group.Rows))).FontSize(11).TextColor(a.pal.Text3)
+		// The header keeps the row's own horizontal inset and radius so its
+		// hover lands inside the sidebar's lens instead of painting across it:
+		// a full-bleed wash on a 320-point sidebar reached the window edge and
+		// read as a band drawn over the panel rather than as a row under the
+		// pointer.
+		ui.Row(c).Padding(0, Space12).Children(func() {
+			a.sidebarSectionHeader(c, it, closed)
 		})
-		if row.Clicked() {
-			if it.workspace.source != "" {
-				if a.collapsedWorkspaces == nil {
-					a.collapsedWorkspaces = map[workspaceKey]bool{}
-				}
-				a.collapsedWorkspaces[it.workspace] = !closed
-				a.refresh()
-				return
-			}
-			if a.sidebarNav.collapsed == nil {
-				a.sidebarNav.collapsed = map[core.Bucket]bool{}
-			}
-			a.sidebarNav.collapsed[it.group.Bucket] = !closed
-			a.refresh()
-		}
 		return
 	}
 	a.sessionRow(c, r, it.row, selectedBounds)
+}
+
+// sidebarSectionHeader draws one section's heading: its chevron, name and
+// count, in the same inset block as a session row.
+func (a *App) sidebarSectionHeader(c *ui.Context, it sidebarItem, closed bool) {
+	row := ui.Row(c).FillWidth().Padding(Space12, Space16, Space8, Space16).Gap(Space8).AlignItems(ui.Center).
+		MinHeight(a.tapMin()).Radius(RadiusControl).
+		Focusable().Role(ui.RoleButton).Label(it.group.Title).Transition(colourTransition(c))
+	if row.Hovered() {
+		// The same wash a session row takes, not the palette's opaque Hover:
+		// on the sidebar's lens an opaque grey reads as a band drawn over the
+		// panel, and it did not match the rows it sits above.
+		row.Background(a.pal.hoverWash())
+	}
+	row.Children(func() {
+		name := "chevron-down"
+		if closed {
+			name = "chevron-right"
+		}
+		ui.Icon(c, icon(name)).Size(11, 11).TextColor(a.pal.Text3)
+		// A section label: small, so it takes the reference's open
+		// tracking (0.02em) rather than the display's tight one.
+		ui.Text(c, it.group.Title).FontSize(FontLabel).Bold().
+			LetterSpacing(TrackingLabel(FontLabel)).TextColor(a.pal.Text3)
+		ui.Text(c, fmt.Sprint(len(it.group.Rows))).FontSize(11).TextColor(a.pal.Text3)
+	})
+	if row.Clicked() {
+		if it.workspace.source != "" {
+			if a.collapsedWorkspaces == nil {
+				a.collapsedWorkspaces = map[workspaceKey]bool{}
+			}
+			a.collapsedWorkspaces[it.workspace] = !closed
+			a.refresh()
+			return
+		}
+		if a.sidebarNav.collapsed == nil {
+			a.sidebarNav.collapsed = map[core.Bucket]bool{}
+		}
+		a.sidebarNav.collapsed[it.group.Bucket] = !closed
+		a.refresh()
+	}
 }
 
 // Keep a quiet textual distinction even without color perception.
@@ -1402,26 +1497,60 @@ func (a *App) sourceOf(id core.SourceID) core.Source {
 	return core.Source{ID: id, Name: string(id)}
 }
 
+// transcriptRows is what the transcript draws: the saved events, plus the live
+// tail while a reply is still arriving.
+//
+// The live tail is an ordinary row rather than a separate panel. It used to be
+// a bordered "Live preview" card with its own heading, which meant a reply
+// changed shape halfway through its life — a chat message while it streamed,
+// and a different-looking block until the next history refresh replaced it.
+// Drawing it as the row it will become removes that seam, and removes the
+// second place the same text could appear.
+func (a *App) transcriptRows() (rows []core.Event, live int) {
+	rows = a.transcript
+	live = -1
+	if a.preview == nil || !a.hasSel {
+		return rows, live
+	}
+	n := len(rows)
+	// A snapshot read taken mid-stream can carry the same reply the preview is
+	// writing: it is stored under the runtime's event id, the preview under the
+	// id of the delta that started it, so comparing ids misses it and the same
+	// paragraph is drawn twice. A last row that is itself a streaming assistant
+	// message is that reply, and the preview's text is the more complete one.
+	sameRow := n > 0 && a.preview.ID != "" && rows[n-1].ID == a.preview.ID &&
+		rows[n-1].Kind == a.preview.Kind && rows[n-1].Role == a.preview.Role
+	sameReply := n > 0 && rows[n-1].Kind == core.EventMessage &&
+		rows[n-1].Role == core.RoleAssistant && rows[n-1].Streaming &&
+		a.preview.Kind == core.EventMessage && a.preview.Role == core.RoleAssistant
+	if sameRow || sameReply {
+		merged := make([]core.Event, n)
+		copy(merged, rows)
+		merged[n-1] = *a.preview
+		return merged, n - 1
+	}
+	return append(rows, *a.preview), n
+}
+
 // transcriptView is the scrolling list of events.
 func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, trackTurn bool) {
-	evs := a.transcript
-	hasPreview := a.preview != nil && a.hasSel
+	evs, live := a.transcriptRows()
+	hasPreview := live >= 0
 	streamingReply := false
-	if len(evs) > 0 {
+	if hasPreview {
+		streamingReply = evs[live].Streaming
+	} else if len(evs) > 0 {
 		last := evs[len(evs)-1]
 		streamingReply = last.Kind == core.EventMessage && last.Role == core.RoleAssistant && last.Streaming
 	}
 	hasWorkingTail := a.hasSel && !hasPreview && !streamingReply && a.turnRunning()
 	count := len(evs)
-	if hasPreview || hasWorkingTail {
+	if hasWorkingTail {
 		count++
 	}
 	a.list.Key = func(i int) any {
 		if i < len(evs) {
 			return evs[i].ID
-		}
-		if hasPreview {
-			return struct{ kind string }{"preview"}
 		}
 		return struct{ kind string }{"working"}
 	}
@@ -1536,7 +1665,7 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, tr
 							})
 						}
 						a.eventRow(c, evs[i], prevEvent(evs, i), prose)
-						if i == len(evs)-1 && streamingReply && !hasPreview {
+						if i == len(evs)-1 && streamingReply {
 							a.transcriptActivity(c, S("event.writing"))
 						}
 					}).DrawOver(func(_ *ui.Painter, r ui.Rect) {
@@ -1547,8 +1676,6 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, tr
 							rowAtTop = max(i, rowAtTop)
 						}
 					})
-				} else if hasPreview {
-					a.livePreviewView(c, prose)
 				} else {
 					a.workingTailView(c, prose)
 				}
@@ -1650,42 +1777,6 @@ func (a *App) transcriptHistoryControls(c *ui.Context) {
 func (a *App) workingTailView(c *ui.Context, w float32) {
 	ui.Column(c).Width(w).Padding(Space16, 0, 0, 0).Children(func() {
 		a.transcriptActivity(c, S("event.processing"))
-	})
-}
-
-// livePreviewView shows the latest live excerpt separately from saved history.
-func (a *App) livePreviewView(c *ui.Context, w float32) {
-	e := a.preview
-	if e == nil {
-		return
-	}
-	ui.Column(c).Width(w).Padding(Space24, 0, 0, 0).Gap(Space8).Children(func() {
-		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, S("preview.title")).FontSize(11).Bold().TextColor(a.pal.Text2).Grow(1)
-			if b := iconSquare(c, "close", S("action.dismiss"), a.tapSize(28)); b.Clicked() {
-				a.clearPreview()
-			}
-		})
-		ui.Text(c, S("preview.hint")).FontSize(11).TextColor(a.pal.Text3).LineHeight(1.4)
-		if e.Kind == core.EventMessage && e.Role == core.RoleAssistant {
-			_, h := c.Size()
-			ui.Scroll(c.Key("preview-body")).MaxHeight(h * .24).Children(func() {
-				a.transcriptMarkdown(c, *e)
-			})
-		} else {
-			text := ui.Text(c, e.Text).FontSize(13).TextColor(a.pal.Text2).LineHeight(1.5).MaxLines(8).Selectable()
-			if e.Kind == core.EventTool {
-				text.Font(MonoCode)
-			}
-		}
-		switch {
-		case e.Streaming:
-			a.transcriptActivity(c, S("event.writing"))
-		case a.turnRunning():
-			a.transcriptActivity(c, S("event.processing"))
-		default:
-			ui.Text(c, S("preview.syncing")).FontSize(FontLabel).TextColor(a.pal.Text3)
-		}
 	})
 }
 
@@ -1803,6 +1894,8 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event, w float32) 
 			} else {
 				ui.Text(c, e.Text).FontSize(12).TextColor(a.pal.Text3)
 			}
+		case core.EventScreen:
+			a.screenView(c, e)
 		default:
 			if e.Kind == core.EventMessage && e.Role == core.RoleAssistant {
 				a.transcriptMarkdown(c, e)
@@ -2183,5 +2276,64 @@ func (a *App) toastLayer(c *ui.Context, bottom float32) {
 				ui.Text(c, t.text).FontSize(12).TextColor(col).Wrap().MinWidth(0).Shrink(1)
 			})
 		}
+	})
+}
+
+// screenView draws a terminal screen capture.
+//
+// A pane the runtime cannot name a session file for is read as its screen, and
+// a screen is not prose: it is a fixed-width picture with box drawing, ANSI-era
+// alignment and a status bar. Rendering it as a paragraph is what put the agent
+// TUI's own rules and counters into the middle of a chat. It is shown instead as
+// what it is — a monospace capture in the code surface, folded when it is long,
+// labelled as a screen rather than as something either side said.
+func (a *App) screenView(c *ui.Context, e core.Event) {
+	text := strings.TrimRight(e.Text, "\n")
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	lines := strings.Count(text, "\n") + 1
+	collapsible := lines > 24 || e.Truncated
+	open := a.contentDisclosureOpen(e.ID)
+	label := fmt.Sprintf(S("event.screen"), lines)
+	if e.Truncated {
+		label += " · " + S("event.screenCut")
+	}
+	ui.Row(c).Gap(Space4).AlignItems(ui.Center).PassThrough().Children(func() {
+		row := ui.Row(c).Padding(Space8, Space12).Radius(RadiusControl).Gap(Space8).AlignItems(ui.Center).
+			MinHeight(a.tapMin()).Focusable().Role(ui.RoleButton).Label(label)
+		row.Children(func() {
+			name := "chevron-right"
+			if open || !collapsible {
+				name = "chevron-down"
+			}
+			ui.Icon(c, icon(name)).Size(9, 9).TextColor(a.pal.Text3)
+			ui.Text(c, label).FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
+		})
+		if row.Clicked() && collapsible {
+			a.contentMode = 0
+			if a.folded == nil {
+				a.folded = map[string]bool{}
+			}
+			a.folded[e.ID] = !open
+			a.list.HoldPlace()
+			a.refresh()
+		}
+	})
+	if collapsible && !open {
+		return
+	}
+	ui.Column(c).Radius(RadiusCard).Background(a.pal.Code).Clip().Children(func() {
+		ui.Row(c).Padding(Space4, Space12).Gap(Space8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, S("event.screenSource")).FontSize(11).TextColor(a.pal.Text3)
+			ui.Spacer(c)
+			if b := iconSquare(c, "copy", S("action.copy"), a.tapSize(24)); b.Clicked() {
+				a.copyText(text)
+			}
+		})
+		ui.Scroll(c).MaxHeight(320).Padding(Space8, Space12, Space12, Space12).Children(func() {
+			ui.Text(c, text).Font(MonoCode).FontSize(12).LineHeight(1.45).
+				TextColor(a.pal.Text2).Selectable()
+		})
 	})
 }

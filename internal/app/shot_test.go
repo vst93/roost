@@ -189,6 +189,16 @@ func TestShots(t *testing.T) {
 			a.stepFind(1)
 			a.stepFind(1)
 		case "turns-dark":
+			// A load still in flight would land when the frame runs and replace
+			// the staged transcript with the session's own (one turn, so no
+			// rail), which is why this scene used to fail intermittently.
+			a.drainPending()
+			if a.loadCancel != nil {
+				a.loadCancel()
+				a.loadSeq++
+				a.loadCancel = nil
+			}
+			a.loading = false
 			a.transcript = []core.Event{
 				{ID: "u1", Kind: core.EventMessage, Role: core.RoleUser, Text: "Check the build output"},
 				{ID: "a1", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "The build did not finish.\n\n```text\nCommand failed with exit code 1\n" + strings.Repeat("  Build diagnostic\n", 10) + "```"},

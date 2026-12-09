@@ -179,9 +179,16 @@ func (a *App) composerContext(c *ui.Context, size float32, running, saved bool) 
 			})
 		}
 		if s, ok := a.session(); ok {
-			model, provider, tokens := latestResponseMetadata(a.transcript, a.preview)
+			model, provider, tokens, historyEffort := latestResponseMetadata(a.transcript, a.preview)
 			if s.Model != "" {
 				model, provider = s.Model, s.Provider
+			}
+			// The live report wins; a saved session that records the depth on
+			// its responses is the fallback, which is what makes a read-only
+			// history show its model and thinking depth at all.
+			effort := core.Reasoning{Level: s.ThinkingEffort, Raw: s.ThinkingRaw}
+			if effort.Raw == "" && effort.Level == "" {
+				effort = historyEffort
 			}
 			provider = providerLabel(provider)
 			var parts []string
@@ -190,9 +197,11 @@ func (a *App) composerContext(c *ui.Context, size float32, running, saved bool) 
 					parts = append(parts, provider)
 				}
 				parts = append(parts, model)
-				if s.ThinkingEffort != "" {
-					parts = append(parts, s.ThinkingEffort)
-				}
+			}
+			if effort.Level != "" {
+				parts = append(parts, effortLabel(effort.Level))
+			} else if effort.Raw != "" {
+				parts = append(parts, effort.Raw)
 			}
 			if s.Agent != "" && s.Agent != model {
 				parts = append(parts, s.Agent)
@@ -200,7 +209,7 @@ func (a *App) composerContext(c *ui.Context, size float32, running, saved bool) 
 			meta := strings.Join(parts, " · ")
 			ui.Text(c, meta).FontSize(FontLabel).TextColor(a.pal.Text2).Grow(1).Shrink(1).MinWidth(0).
 				SingleLine().Ellipsis("…").Tooltip(meta)
-			a.contextDetails(c.Key(a.selected), size, s, model, provider, tokens)
+			a.contextDetails(c.Key(a.selected), size, s, model, provider, tokens, effort)
 		}
 		if saved {
 			label := S("composer.saved")

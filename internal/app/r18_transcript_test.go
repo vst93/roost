@@ -119,7 +119,9 @@ func TestTranscriptRendersMarkdownInUserMessagesAndLivePreview(t *testing.T) {
 		c.SetTheme(a.theme)
 		a.md.WrapCode = true
 		a.eventRow(c, user, core.Event{}, a.proseWidth(c))
-		a.livePreviewView(c, a.proseWidth(c))
+		// The live tail is an ordinary transcript row, so it is drawn by the
+		// same renderer the saved history uses.
+		a.eventRow(c, *a.preview, user, a.proseWidth(c))
 	}, 390, 844)
 	tt.Advance(time.Second)
 	tt.Frame()

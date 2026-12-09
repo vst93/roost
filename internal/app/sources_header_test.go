@@ -367,14 +367,14 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 			t.Errorf("G3 the open panel is missing %q", key)
 		}
 	}
-	if a.sidebarNav.sort != sortDefault {
+	if a.sidebarNav.sort != orderDefault {
 		t.Errorf("G3 default order is %d, want newest first", a.sidebarNav.sort)
 	}
 	if err := tt.Click(S("sidebar.sortOldest")); err != nil {
 		t.Fatalf("G3 sort control unusable: %v", err)
 	}
 	tt.Frame()
-	if a.sidebarNav.sort != sortOldest {
+	if a.sidebarNav.sort != orderOldest {
 		t.Error("G3 the order did not change")
 	}
 	settings, err := store.Open(filepath.Dir(a.settings.Path()))
@@ -383,7 +383,7 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 	}
 	reopened := New(nil, settings, a.local)
 	defer reopened.Close()
-	if reopened.sidebarNav.sort != sortOldest || reopened.sidebarNav.panel {
+	if reopened.sidebarNav.sort != orderOldest || reopened.sidebarNav.panel {
 		t.Fatalf("G3 reopening restored the wrong sort or panel state: %+v", reopened.sidebarNav)
 	}
 	a.sidebarNav.query = "Recent"
@@ -475,7 +475,7 @@ func TestHermesSidebarUsesOneChronologicalList(t *testing.T) {
 	a := focusTestApp(t)
 	a.local.Update(core.SessionKey{Source: "H", ID: "pin"}, func(s *store.SessionLocal) { s.Pinned = true })
 	before := a.local.All()
-	for _, order := range []int{sortDefault, sortOldest} {
+	for _, order := range []int{orderDefault, orderOldest} {
 		a.sidebarNav.sort = order
 		items := a.sidebarItems()
 		if len(items) != 3 {
@@ -487,7 +487,7 @@ func TestHermesSidebarUsesOneChronologicalList(t *testing.T) {
 			}
 			if i > 0 {
 				a, b := items[i-1].row.Session.Updated, item.row.Session.Updated
-				if order == sortDefault && a.Before(b) || order == sortOldest && a.After(b) {
+				if order == orderDefault && a.Before(b) || order == orderOldest && a.After(b) {
 					t.Fatal("Hermes list did not follow the selected time order")
 				}
 			}

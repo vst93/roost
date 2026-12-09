@@ -16,8 +16,8 @@ func TestFilterTriggerCarriesNoStandingBadge(t *testing.T) {
 	waitSessions(t, a)
 	a.pal = Light()
 	a.theme = a.pal.Theme(false)
-	a.sidebarNav.filter = filterWorking
-	a.sidebarNav.sort = sortName
+	a.sidebarNav.filter = statusWorking
+	a.sidebarNav.sort = orderName
 	a.refresh()
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()

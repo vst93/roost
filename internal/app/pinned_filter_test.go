@@ -45,7 +45,7 @@ func TestPinnedFilterCompositionAndNoSelectionMutation(t *testing.T) {
 	}
 	a.sidebarNav.drafts = true
 	a.sidebarNav.query = "older"
-	a.sidebarNav.filter = filterUnread
+	a.sidebarNav.filter = statusUnread
 	a.sidebarNav.group = id
 	if got := pinnedFilterKeys(a); !reflect.DeepEqual(got, []core.SessionKey{pin}) {
 		t.Fatal("AND composition", got)
@@ -66,7 +66,7 @@ func TestPinnedFilterCompositionAndNoSelectionMutation(t *testing.T) {
 		t.Fatal("next-needs inventory narrowed")
 	}
 	a.resetSidebarFilters()
-	if a.sidebarNav.pinned || a.sidebarNav.drafts || a.sidebarNav.group != "" || a.sidebarNav.source != "" || a.sidebarNav.query != "" || a.sidebarNav.filter != filterAll || len(pinnedFilterKeys(a)) != 6 {
+	if a.sidebarNav.pinned || a.sidebarNav.drafts || a.sidebarNav.group != "" || a.sidebarNav.source != "" || a.sidebarNav.query != "" || a.sidebarNav.filter != statusAny || len(pinnedFilterKeys(a)) != 6 {
 		t.Fatal("reset incomplete")
 	}
 }

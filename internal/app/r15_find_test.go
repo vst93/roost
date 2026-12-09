@@ -158,7 +158,7 @@ func TestSearchEmptyStatesAreDistinct(t *testing.T) {
 func TestFindAndPaletteDoNotBorrowState(t *testing.T) {
 	a := r15App(t)
 	a.sidebarNav.query = "SIDEBAR-QUERY"
-	a.sidebarNav.filter = filterUnread
+	a.sidebarNav.filter = statusUnread
 	a.sidebarNav.drafts = true
 	a.sidebarNav.pinned = true
 	a.sidebarNav.source = "demo"

@@ -847,6 +847,16 @@ func (c *Client) recordTotalLocked(conn *Conn, listed int) {
 	c.totals[conn.Source.ID] = listed
 }
 
+// ListTotalOf reports how many sessions one source says its listing holds, and
+// whether it said anything at all. It is what the sidebar's heading counts: the
+// source's own number, not the rows this window happens to have read.
+func (c *Client) ListTotalOf(id core.SourceID) (int, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n, ok := c.totals[id]
+	return n, ok && n > 0
+}
+
 // RemoveHistory detaches a read-only source without interrupting live runtimes.
 func (c *Client) RemoveHistory(id core.SourceID) {
 	c.mu.Lock()

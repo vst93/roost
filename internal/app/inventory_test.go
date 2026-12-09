@@ -213,7 +213,7 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	}
 	tt.ClickAt(remote.Bounds.X+remote.Bounds.W/2, remote.Bounds.Y+remote.Bounds.H/2)
 	tt.Frame()
-	if a.sidebarNav.location != locationRemote || a.sidebarNav.source != other.ID || a.selected != target {
+	if a.sidebarNav.location != scopeRemote || a.sidebarNav.source != other.ID || a.selected != target {
 		t.Fatal("remote filter did not preserve the current pane and narrow connections")
 	}
 	click(S("sidebar.groupWorkspace"))

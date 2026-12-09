@@ -111,7 +111,7 @@ var shotExpectations = []shotExpect{
 	},
 	{
 		scene: "filters-light",
-		exact: []string{"Filters", "Has draft", "Pinned only", "Recent activity"},
+		exact: []string{"Filters", "Has draft", "Pinned only", "Recent"},
 	},
 	{
 		scene:     "turns-dark",

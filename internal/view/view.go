@@ -326,6 +326,8 @@ func EventHeading(e core.Event) string {
 		return i18n.S("event.error")
 	case core.EventNotice:
 		return i18n.S("event.notice")
+	case core.EventScreen:
+		return i18n.S("event.screenHeading")
 	}
 	switch e.Role {
 	case core.RoleUser:

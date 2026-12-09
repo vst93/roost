@@ -136,7 +136,7 @@ func (a *App) inventoryGroups(groups []view.Group) []view.Group {
 }
 
 func locationMatches(location int, section settingsSection) bool {
-	return location == locationAll || (location == locationRemote) == (section == settingsRemote)
+	return location == scopeAny || (location == scopeRemote) == (section == settingsRemote)
 }
 
 func (a *App) locationConnections() []*client.Conn {

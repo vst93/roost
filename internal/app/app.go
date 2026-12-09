@@ -1039,25 +1039,34 @@ func (a *App) drainPending() {
 	}
 }
 
-// mergeEventLocked updates only the temporary live excerpt. Historical IDs
-// and text are never consulted. Complete frames replace the excerpt, while
-// consecutive message/reasoning deltas extend it within a single stream.
+// mergeEventLocked folds a live delta into the tail the transcript draws.
+// Historical IDs and text are never consulted. Complete frames replace the
+// tail, while consecutive message/reasoning deltas extend it within a single
+// stream.
 func (a *App) mergeEventLocked(e core.Event) {
 	if prev := a.preview; prev != nil && !a.previewDone && prev.Streaming && e.Streaming &&
 		prev.Kind == e.Kind && prev.Role == e.Role &&
 		(e.Kind == core.EventMessage || e.Kind == core.EventThinking) {
 		e.Text = prev.Text + e.Text
 	}
-	// This is an explicitly labelled latest-output excerpt, not a second
-	// transcript. Bound its memory and height even for very long streams.
+	// The tail is drawn as the reply it will become, so the bound has to be the
+	// length of a reply rather than the length of an excerpt: at 1200 runes a
+	// long answer was visibly cut in the middle of the conversation until the
+	// next history refresh replaced it. It still has a bound, because a runtime
+	// that never stops streaming must not grow this without one; a reply past
+	// this size is truncated in the tail and whole in the snapshot.
 	text := []rune(e.Text)
-	if len(text) > 1200 {
-		e.Text = "…" + string(text[len(text)-1200:])
+	if len(text) > liveTailLimit {
+		e.Text = "…" + string(text[len(text)-liveTailLimit:])
 	}
 	a.preview = &e
 	a.previewDone = !e.Streaming
 	a.previewVersion++
 }
+
+// liveTailLimit bounds the streamed tail. It is a reply's length, not a
+// preview's: 24k runes is far past any real answer and still a bounded buffer.
+const liveTailLimit = 24000
 
 // localOf is what the sidebar shows about a session's local state.
 func (a *App) localOf(k core.SessionKey) view.LocalState {
