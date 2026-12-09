@@ -58,7 +58,7 @@ go build -o roost ./cmd/roost
 go test ./...
 ```
 
-`go test ./...` runs 564 tests (677 counting subtests) across 23 packages. herdr reads the session file reported by `agent_session` and reuses its history reader for refreshes and older pages. Codex and Claude history reads verify the existing file prefix before decoding appended records.
+`go test ./...` runs 566 tests (677 counting subtests) across 23 packages. herdr reads the session file reported by `agent_session` and reuses its history reader for refreshes and older pages. Codex and Claude history reads verify the existing file prefix before decoding appended records.
 
 The visual test command only writes its 34 pictures when `ROOST_SHOTS` points to an output directory. Tests cover adapters, transcript parsing, pagination, capability-driven UI, local state, keyboard behavior, and native terminal routing.
 

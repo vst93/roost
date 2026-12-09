@@ -916,11 +916,24 @@ func (a *App) sidebarSectionHeader(c *ui.Context, it sidebarItem, closed bool) {
 //   - The name takes Text2 and the count Text3. The name is the thing a person
 //     scans for; the count is a fact about it, and one step of ink says so
 //     without a second weight or a second size.
-//   - The block is 28 high with a 4-point bottom pad, so it ends close to the
-//     rows it owns instead of floating halfway between two groups. The gap that
-//     separates groups is the wrapper's, above the block, not inside it.
+//
+// The heading sits one step *outside* the rows it labels: the block starts at
+// Space8 from the list's inset and its name begins there, while a row's title
+// begins at its own Space16. That inversion is the whole point. A heading whose
+// name starts where its rows' titles start is one more left edge in a column of
+// them; a heading that starts further out is the bracket the rows hang from,
+// which is the one alignment a reader can see without counting points.
+//
+// The fold lives at the far end, with the count, because that is where the
+// section's own state belongs: the name is what the section is, the chevron is
+// what you can do to it. It shows when the section is folded — the only state a
+// person cannot infer from the rows below — and on hover or focus, so the
+// affordance is there when the pointer is.
 func (a *App) sectionHeading(c *ui.Context, title, count string, closed bool) ui.Element {
-	row := ui.Row(c).FillWidth().Padding(Space8, Space16, Space4, Space16).Gap(Space8).AlignItems(ui.Center).
+	// Top, right, bottom, left: the left is the stagger (Space8, outside a
+	// row's Space16), the right is the row's own Space16 so the count ends on
+	// the same column as the metadata it sits above.
+	row := ui.Row(c).FillWidth().Padding(Space8, Space16, Space4, Space8).Gap(Space8).AlignItems(ui.Center).
 		MinHeight(max(SectionHeaderHeight, a.tapMin())).Radius(RadiusControl).
 		Focusable().Role(ui.RoleButton).Label(title).Transition(colourTransition(c))
 	if row.Hovered() {
@@ -929,21 +942,43 @@ func (a *App) sectionHeading(c *ui.Context, title, count string, closed bool) ui
 		// panel, and it did not match the rows it sits above.
 		row.Background(a.pal.hoverWash())
 	}
+	showState := closed || row.Hovered() || row.FocusVisible()
 	row.Children(func() {
+		// A section label: small, so it takes the reference's open
+		// tracking (0.02em) rather than the display's tight one.
+		ui.Text(c, title).FontSize(FontLabel).Bold().
+			LetterSpacing(TrackingLabel(FontLabel)).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
+		// The count is about the section, so it belongs at the end of the
+		// line, not beside the name: at the name's edge it read as the rest of
+		// the word ("Terminal 4"). Out here it is a fact about the section, and
+		// it stays while the rows are open — how many terminals there are is
+		// worth knowing at a glance, and the stagger already separates it from
+		// the name by most of the panel's width.
+		//
+		// The chevron goes to its left rather than at the very edge, so the
+		// count ends on the same column as a row's right-hand metadata: two
+		// right-aligned columns that miss each other by ten points read as a
+		// mistake, and the eye finds it without being told.
 		name := "chevron-down"
 		if closed {
 			name = "chevron-right"
 		}
-		ui.Icon(c, icon(name)).Size(10, 10).TextColor(a.pal.Text3)
-		// A section label: small, so it takes the reference's open
-		// tracking (0.02em) rather than the display's tight one. It grows so
-		// the count is pushed to the block's far edge: a number about the
-		// section belongs at the end of the line, not inside the name.
-		ui.Text(c, title).FontSize(FontLabel).Bold().
-			LetterSpacing(TrackingLabel(FontLabel)).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
+		// The chevron keeps its box whether or not it is drawn, so the count
+		// does not jump sideways as the pointer arrives.
+		ui.Icon(c, icon(name)).Size(10, 10).TextColor(a.pal.Text3).
+			Opacity(boolOpacity(showState))
 		ui.Text(c, count).FontSize(FontLabel).TextColor(a.pal.Text3).Shrink(0)
 	})
 	return row
+}
+
+// boolOpacity is a fade that still reserves the space: a control that appears
+// on hover must not move the things around it when it appears.
+func boolOpacity(show bool) float32 {
+	if show {
+		return 1
+	}
+	return 0
 }
 
 // Keep a quiet textual distinction even without color perception.

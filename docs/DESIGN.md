@@ -117,16 +117,24 @@
   圆角的块。分组标题曾经是全宽行，hover 时底色一路画到窗口边缘，看起来像横跨面板的一道
   横杠而不是指针下的一行。门禁 `TestSidebarSectionHoverStaysInsideTheLens`（读像素）与
   `TestSidebarHeadingAndRowShareOneInset`（读几何）。
-- **分组标题是章节标签，不是一行**。同宽不等于同形：块的宽和圆角跟行走，高度和节奏不跟。
+- **分组标题挂在行的外面，不是一行**。这一条推翻了三版实现，值得写清它错在哪：
+  第一版标题和行走同一个左缘，于是它只是「又一条左边缘」；第二版加了箭头和计数，
+  名字落到 x=46，比它管辖的行标题（x=28）**还要靠右 18 点**——括号跑到了被括住的东西
+  右边，整列看起来参差不齐，怎么调内边距都救不回来。
+  现在的规则是两条边，都有理由：
+  - **左缘交错**：标题块从 `Space8` 起，名字 x=20；行标题在 `Space16`，x=28。标题退在
+    行的外面 8 点，读起来是「行挂在这道括号下」，而不是「同一列里的另一行」。
+    8 点是能看见的最小一档；4 点和渲染误差分不开，等于没有。
+  - **右缘对齐**：计数 `FontLabel` 不加粗 `Text3` 停在行元信息的同一列（都到 x=292），
+    箭头 10 放在计数**左侧**。两个右对齐的列差 10 点，眼睛不用提醒就会发现。
   块高 `SectionHeaderHeight`（28，手机上仍受 `TouchTarget` 兜底），名字 `FontLabel` 加粗
-  `Text2`，计数 `FontLabel` 不加粗 `Text3` 并**推到块的右缘**，箭头 10。
-  三条都是被实测推翻过才写下的：改之前计数离名字只有 9 点、同字号同字重同墨色，
-  「Terminal 4」读成一个词；第一组末行到第二组标题只比行距多 2 点，两组连成一片；
-  标题中心离自己首行 33.5 点，比行距还小，标题没有属于自己的空间。
-  分隔靠**标题外层的 `MarginTop`（`Space12`，首组不加）**，不靠标题内边距——
+  `Text2`。分隔靠**标题外层的 `MarginTop`（`Space12`，首组不加）**，不靠内边距——
   内边距会把呼吸塞进标题自己身上，让它离上一组和下一组一样远，两边都不属于。
+  折叠箭头只在折叠、hover 或聚焦时出现（`Opacity`，保留占位，所以计数不会横跳）：
+  名字说明这一节是什么，箭头说明能对它做什么。
   所有分组共用 `sectionHeading` 一处实现：状态桶、工作区、历史工具、群聊段。
-  门禁 `TestSectionHeadingReadsAsAChapterNotARow`、`TestSectionCountSitsAtTheFarEnd`。
+  门禁 `TestSectionHeadingHangsOutsideItsRows`、`TestSectionCountEndsOnTheRowColumn`、
+  `TestSectionHeadingSeparatesGroups`、`TestSectionHeadingIsShorterThanARow`。
 - **材质下静止态不画底**，否则整行会盖住玻璃。
 
 **悬浮标题栏（高 52）**
