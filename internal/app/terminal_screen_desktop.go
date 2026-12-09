@@ -391,7 +391,10 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		stop()
 		return nil, err
 	}
-	if liveControl && rawInput {
+	if rawInput && resize != nil {
+		// Raw input remains available when output polling is used as a
+		// fallback. Mouse, wheel, touch, and application-key bytes cannot be
+		// represented by the semantic key API and must reach the PTY intact.
 		conn.rawCapable.Store(true)
 		conn.sendBytes = func(ctx context.Context, data []byte) error {
 			return cl.SendTerminalBytes(ctx, pane, data)

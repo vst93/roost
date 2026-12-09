@@ -265,7 +265,7 @@ func encodeTerminalHello(cols, rows, cellWidth, cellHeight int) []byte {
 	payload = appendBincodeVarint(payload, uint64(clampTerminalDimension(rows)))
 	payload = appendBincodeVarint(payload, uint64(clampTerminalPixel(cellWidth)))
 	payload = appendBincodeVarint(payload, uint64(clampTerminalPixel(cellHeight)))
-	payload = append(payload, 0) // pixel_mouse: false
+	payload = append(payload, 1) // pixel_mouse: true; enables xterm mode 1016 coordinates
 	return payload
 }
 
@@ -281,7 +281,7 @@ func encodeTerminalResize(cols, rows, cellWidth, cellHeight int) []byte {
 	payload = appendBincodeVarint(payload, uint64(clampTerminalDimension(rows)))
 	payload = appendBincodeVarint(payload, uint64(clampTerminalPixel(cellWidth)))
 	payload = appendBincodeVarint(payload, uint64(clampTerminalPixel(cellHeight)))
-	return append(payload, 0) // pixel_mouse: false
+	return append(payload, 1) // pixel_mouse: true; enables xterm mode 1016 coordinates
 }
 
 func encodeTerminalInput(data []byte) []byte {

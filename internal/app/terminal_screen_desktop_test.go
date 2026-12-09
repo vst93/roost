@@ -288,3 +288,37 @@ func TestPaneKeyboardDropsInputWhenTheQueueIsFull(t *testing.T) {
 	close(release)
 	_ = conn.Close()
 }
+
+func TestPaneKeyboardPreservesMouseInputForLiveAndSnapshotPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		ready bool
+	}{
+		{name: "live", ready: true},
+		{name: "snapshot fallback", ready: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			got := make(chan string, 1)
+			conn := &paneKeyboard{ctx: ctx, stop: cancel, sendBytes: func(_ context.Context, data []byte) error {
+				got <- string(data)
+				return nil
+			}}
+			conn.rawCapable.Store(true)
+			conn.rawReady.Store(tc.ready)
+			mouse := []byte("\x1b[<64;12;7M")
+			if n, err := conn.Write(mouse); err != nil || n != len(mouse) {
+				t.Fatalf("Write returned n=%d err=%v", n, err)
+			}
+			select {
+			case value := <-got:
+				if value != string(mouse) {
+					t.Fatalf("raw mouse bytes = %q, want %q", value, mouse)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("mouse bytes were silently dropped")
+			}
+		})
+	}
+}

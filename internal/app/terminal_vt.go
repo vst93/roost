@@ -8,10 +8,11 @@ import (
 	"github.com/vst93/roost/internal/adapter"
 )
 
-var snapshotStyle = regexp.MustCompile(`\x1b\[[0-9:;]*m`)
+var snapshotEscape = regexp.MustCompile(`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\a]*(?:\a|\x1b\\))`)
 
-// A pane read contains rendered rows. Local reflow and cursor positioning
-// use the grid's dimensions. Only SGR escapes are replayed from the snapshot.
+// A pane read contains rendered rows. Local reflow and cursor positioning use
+// the grid's dimensions. Preserve the terminal controls that carry emulator
+// state (including alternate screen and mouse tracking), as well as SGR styles.
 func snapshotVT(previous, current adapter.Screen, columns int) []byte {
 	old, text := snapshotRows(previous), snapshotRows(current)
 	var frame strings.Builder
@@ -46,10 +47,10 @@ func snapshotVT(previous, current adapter.Screen, columns int) []byte {
 		}
 	}
 	pos := 0
-	for _, style := range snapshotStyle.FindAllStringIndex(text, -1) {
-		writeRows(text[pos:style[0]])
-		frame.WriteString(text[style[0]:style[1]])
-		pos = style[1]
+	for _, control := range snapshotEscape.FindAllStringIndex(text, -1) {
+		writeRows(text[pos:control[0]])
+		frame.WriteString(text[control[0]:control[1]])
+		pos = control[1]
 	}
 	writeRows(text[pos:])
 	frame.WriteString("\x1b[0m")
@@ -57,7 +58,7 @@ func snapshotVT(previous, current adapter.Screen, columns int) []byte {
 }
 
 func shortVTRow(row string, columns int) bool {
-	plain := snapshotStyle.ReplaceAllString(row, "")
+	plain := snapshotEscape.ReplaceAllString(row, "")
 	// Byte count conservatively bounds cell count for Unicode. Tabs can span more cells.
 	return len(plain) < columns && !strings.ContainsRune(plain, '\t')
 }

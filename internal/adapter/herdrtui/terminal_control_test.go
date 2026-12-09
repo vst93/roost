@@ -12,17 +12,23 @@ import (
 )
 
 func TestTerminalControlUsesHerdrProtocol22Frames(t *testing.T) {
-	if got, want := encodeTerminalHello(80, 24, 8, 16), []byte{0, 22, 80, 24, 8, 16, 0}; !bytes.Equal(got, want) {
-		t.Fatalf("terminal hello = %v, want %v", got, want)
+	for _, tc := range []struct {
+		name string
+		got  []byte
+		want []byte
+	}{
+		{"hello enables pixel mouse", encodeTerminalHello(80, 24, 8, 16), []byte{0, 22, 80, 24, 8, 16, 1}},
+		{"resize enables pixel mouse", encodeTerminalResize(300, 40, 8, 16), []byte{3, 251, 44, 1, 40, 8, 16, 1}},
+		{"input remains raw", encodeTerminalInput([]byte("abc")), []byte{1, 3, 'a', 'b', 'c'}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !bytes.Equal(tc.got, tc.want) {
+				t.Fatalf("frame = %v, want %v", tc.got, tc.want)
+			}
+		})
 	}
 	if got, want := encodeControlTerminal("w1:p1"), []byte{8, 5, 'w', '1', ':', 'p', '1', 0}; !bytes.Equal(got, want) {
 		t.Fatalf("control terminal = %v, want %v", got, want)
-	}
-	if got, want := encodeTerminalResize(300, 40, 8, 16), []byte{3, 251, 44, 1, 40, 8, 16, 0}; !bytes.Equal(got, want) {
-		t.Fatalf("terminal resize = %v, want %v", got, want)
-	}
-	if got, want := encodeTerminalInput([]byte("abc")), []byte{1, 3, 'a', 'b', 'c'}; !bytes.Equal(got, want) {
-		t.Fatalf("terminal input = %v, want %v", got, want)
 	}
 	if got, want := encodeDetach(), []byte{4}; !bytes.Equal(got, want) {
 		t.Fatalf("detach = %v, want %v", got, want)
