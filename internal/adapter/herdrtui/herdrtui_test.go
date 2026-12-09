@@ -200,7 +200,10 @@ func TestTranscriptIsTheScreenAndSaysSo(t *testing.T) {
 	if len(evs) != 1 {
 		t.Fatalf("events = %d", len(evs))
 	}
-	if evs[0].Kind != core.EventNotice {
+	// Its own kind, not a notice: a notice is a line of the conversation, and a
+	// screen capture is not. Drawing it as prose is how a TUI's box-drawn status
+	// bar ended up in the middle of a chat.
+	if evs[0].Kind != core.EventScreen {
 		t.Errorf("a pane screen must not pretend to be a conversation: kind = %v", evs[0].Kind)
 	}
 	if evs[0].Text == "" {

@@ -82,3 +82,76 @@ func (a *Adapter) readSnapshot(ctx context.Context, paneID string, styled bool) 
 	}
 	return screen, nil
 }
+
+// conversationRegion cuts a pane's TUI chrome off a screen capture.
+//
+// A pane without a session file is read as its screen, and a TUI's screen is
+// not all conversation: the last lines are the composer box and the status bar,
+// drawn with rules. Shown as a transcript they read as an agent that ended its
+// reply with a row of dashes, which is exactly how they looked.
+//
+// The cut is conservative. It only looks at the last screenful, it only starts
+// from a line that is chrome — a drawn rule, a spinner line, the status bar with
+// its up/down counters, or a blank — and it stops as soon as a line is anything
+// else. A rule in the middle of a long conversation is therefore content and
+// survives, while the box around the input and the bar under it do not.
+func conversationRegion(text string) string {
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	limit := max(0, len(lines)-16)
+	end := len(lines)
+	for i := len(lines) - 1; i >= limit; i-- {
+		if isChromeRule(lines[i]) || isStatusLine(lines[i]) {
+			end = i
+			continue
+		}
+		if strings.TrimSpace(lines[i]) == "" {
+			// A blank above chrome stays only if real content follows it.
+			continue
+		}
+		break
+	}
+	for end > 0 && (isChromeRule(lines[end-1]) || isStatusLine(lines[end-1]) || strings.TrimSpace(lines[end-1]) == "") {
+		end--
+	}
+	return strings.Join(lines[:end], "\n")
+}
+
+// isChromeRule reports whether a line is a drawn rule: mostly horizontal-line
+// characters and spaces, long enough not to be a table cell or a bullet.
+func isChromeRule(line string) bool {
+	rule, other := 0, 0
+	for _, r := range line {
+		switch r {
+		case ' ', '\t':
+		case '─', '━', '═', '╌', '┄', '⎯', '-', '_', '┬', '┴', '┼':
+			rule++
+		default:
+			other++
+		}
+	}
+	return rule >= 20 && other <= 12
+}
+
+// isStatusLine reports whether a line is part of a TUI's own status furniture:
+// a spinner with a state word, the token counters, or the working-directory
+// line that sits above the counters.
+func isStatusLine(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" {
+		return false
+	}
+	if strings.ContainsAny(trimmed, "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏") {
+		return true
+	}
+	if strings.Contains(trimmed, "↑") && strings.Contains(trimmed, "↓") {
+		return true
+	}
+	// The status bar's directory line: "~/workspace/roost (main)".
+	if strings.HasPrefix(trimmed, "~/") && strings.HasSuffix(trimmed, ")") {
+		return true
+	}
+	return false
+}

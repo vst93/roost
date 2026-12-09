@@ -36,6 +36,7 @@ async function harness(t) {
 const context = {
   mode: "tui",
   model: { id: "gpt-5.4", provider: "openai-codex" },
+  thinkingLevel: "xhigh",
   sessionManager: { getSessionFile: () => "/sessions/one.jsonl" },
   getContextUsage: () => ({ tokens: 42000, contextWindow: 100000 }),
 };
@@ -51,6 +52,7 @@ test("reports the live reading and the session it belongs to", async (t) => {
   assert.equal(params.tokens.roost_pi_size, "100000");
   assert.equal(params.tokens.roost_pi_model, "gpt-5.4");
   assert.equal(params.tokens.roost_pi_provider, "openai-codex");
+  assert.equal(params.tokens.roost_pi_effort, "xhigh");
   assert.equal(params.tokens.roost_pi_session,
     createHash("sha256").update("/sessions/one.jsonl").digest("hex"));
 });

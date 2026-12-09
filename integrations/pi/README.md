@@ -2,7 +2,14 @@
 
 Pi computes its own context-window occupancy, so a saved session file alone
 cannot say how full the window is. This extension reports that reading, the
-current model, and the session file to a local herdr instance.
+current model, the thinking level, and the session file to a local herdr
+instance.
+
+The thinking level is reported because a saved session records it only per
+completed response: a pane that has not answered yet has nothing to read, and the
+composer's metadata line is where a person checks the depth before asking. Roost
+normalises pi's `off`…`max` onto the same scale it reads from Codex, ACP and
+Hermes, so the same depth is the same word whichever runtime reports it.
 
 Install it beside herdr's own Pi integration:
 

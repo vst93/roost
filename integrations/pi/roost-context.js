@@ -37,6 +37,11 @@ export default function (pi) {
       roost_pi_size: usage?.contextWindow ? String(usage.contextWindow) : null,
       roost_pi_model: (!clear && ctx.model?.id) || null,
       roost_pi_provider: (!clear && ctx.model?.provider) || null,
+      // The thinking depth pi is running at ("off" … "max"). A saved session
+      // records it per response, but a pane that has not answered yet has no
+      // response to read, and the composer's metadata line is exactly the place
+      // a person checks before asking.
+      roost_pi_effort: clear ? null : (ctx.thinkingLevel ?? null),
     };
     sequence = Math.max(sequence + 1, Date.now() * 1000);
     const body = JSON.stringify({

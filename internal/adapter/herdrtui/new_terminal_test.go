@@ -65,13 +65,19 @@ func TestPiContextNeedsTheCurrentSessionFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	pane := agentEntry{Agent: "pi", AgentSession: sessionRef{Kind: "path", Value: path}, Tokens: map[string]string{
 		"roost_pi_session": piSessionToken(path), "roost_pi_used": "42000", "roost_pi_size": "100000",
-		"roost_pi_model": "gpt-5.4", "roost_pi_provider": "openai-codex",
+		"roost_pi_model": "gpt-5.4", "roost_pi_provider": "openai-codex", "roost_pi_effort": "xhigh",
 	}}
 	var s core.Session
 	applyPiContext(&s, pane)
 	if s.ContextUsage == nil || *s.ContextUsage != (core.ContextUsage{Used: 42000, Size: 100000}) ||
 		s.Model != "gpt-5.4" || s.Provider != "openai-codex" {
 		t.Fatalf("context = %+v / %s / %s", s.ContextUsage, s.Model, s.Provider)
+	}
+	// pi reports its thinking level as its own word ("off" … "max"); it is
+	// normalised here so the composer's metadata line is comparable with the
+	// other runtimes'.
+	if s.ThinkingEffort != core.ReasoningXHigh || s.ThinkingRaw != "xhigh" {
+		t.Fatalf("thinking depth = %q / %q, want xhigh / xhigh", s.ThinkingEffort, s.ThinkingRaw)
 	}
 	stale := pane
 	stale.AgentSession.Value = filepath.Join(filepath.Dir(path), "other.jsonl")

@@ -600,13 +600,13 @@ func (a *Adapter) screenTranscript(ctx context.Context, paneID string) ([]core.E
 	if err != nil {
 		return nil, err
 	}
-	text = strings.TrimRight(text, "\n")
+	text = conversationRegion(text)
 	if strings.TrimSpace(text) == "" {
 		return nil, nil
 	}
 	return []core.Event{{
 		ID:   "pane-" + paneID,
-		Kind: core.EventNotice,
+		Kind: core.EventScreen,
 		Role: core.RoleSystem,
 		Text: text,
 		At:   time.Now(),

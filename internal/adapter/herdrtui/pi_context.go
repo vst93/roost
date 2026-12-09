@@ -29,6 +29,11 @@ func applyPiContext(session *core.Session, pane agentEntry) {
 		return
 	}
 	session.Model, session.Provider = pane.Tokens["roost_pi_model"], pane.Tokens["roost_pi_provider"]
+	// The extension reports pi's own thinking level, which is the only place a
+	// live pane's depth exists before it has answered anything.
+	if effort := core.ParseReasoning(pane.Tokens["roost_pi_effort"]); effort.Raw != "" {
+		session.ThinkingEffort, session.ThinkingRaw = effort.Level, effort.Raw
+	}
 	used, usedErr := strconv.ParseInt(pane.Tokens["roost_pi_used"], 10, 64)
 	size, sizeErr := strconv.ParseInt(pane.Tokens["roost_pi_size"], 10, 64)
 	if usedErr == nil && sizeErr == nil && used >= 0 && size > 0 {
