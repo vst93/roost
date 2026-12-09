@@ -73,6 +73,15 @@ type Client struct {
 	// be more than the rows this client holds: a listing is read in pages, and
 	// a filter narrows the rows without narrowing what the service counts.
 	totals map[core.SourceID]int
+	// rooms is every source's group chats, by source. They are kept apart from
+	// sessions on purpose: a room has no status, no draft and no origin, and
+	// merging them would make every filter treat them as conversations.
+	rooms map[core.SourceID][]core.Room
+	// roomErr is why a source's group chats could not be read, when it was a
+	// real failure rather than a runtime without groups.
+	roomErr map[core.SourceID]error
+	// roomTimers coalesce a burst of change events into one re-read per source.
+	roomTimers map[core.SourceID]*time.Timer
 }
 
 // New builds an empty client.
@@ -87,6 +96,8 @@ func New() *Client {
 		liveStatus:   map[core.SessionKey]core.Status{},
 		liveUsage:    map[core.SessionKey]core.SessionUsage{},
 		totals:       map[core.SourceID]int{},
+		rooms:        map[core.SourceID][]core.Room{},
+		roomErr:      map[core.SourceID]error{},
 	}
 }
 
@@ -147,6 +158,11 @@ const (
 // that matter. Five seconds was chosen when a local socket was the only
 // transport; it is too eager for a remote one.
 const listInterval = 15 * time.Second
+
+// roomRefreshDelay is how long a group-chat change waits for company before the
+// list is re-read. It is longer than a display frame because the read is several
+// round trips, and shorter than the interval a person would notice.
+const roomRefreshDelay = 250 * time.Millisecond
 
 // run keeps one connection alive: list, watch, and reconnect with backoff when
 // the runtime goes away.
@@ -270,6 +286,10 @@ func (c *Client) pump(ctx context.Context, conn *Conn) error {
 		}
 	}
 	c.mu.Unlock()
+	// Rooms are read once here so the first paint already has them; afterwards
+	// they follow the same tick as the session list, plus the runtime's own
+	// change events.
+	c.refreshRooms(ctx, conn)
 	c.notify(core.Notice{Source: conn.Source.ID})
 
 	// Push streams do not necessarily include sessions created elsewhere. Keep
@@ -395,7 +415,50 @@ func (c *Client) mergeLocked(src core.SourceID, sessions []core.Session) {
 func (c *Client) apply(n core.Notice) { c.applyNotice(n, true) }
 
 func (c *Client) applyNotice(n core.Notice, pushed bool) {
+	if n.RoomsChanged {
+		c.roomsChanged(n.Source)
+		return
+	}
 	c.applyNoticeIf(n, pushed, nil)
+}
+
+// roomsChanged re-reads one source's group chats after the runtime says one
+// changed.
+//
+// The runtime can announce several rooms at once, and a burst of changes (a
+// round finishing, three members settling) arrives as a run of events. They are
+// coalesced into one read per source per 250ms: the read is a full list plus one
+// state call per room, and doing that once per event would turn a busy room into
+// a request storm. The delay is short enough that a person does not see the lag.
+func (c *Client) roomsChanged(id core.SourceID) {
+	c.mu.Lock()
+	if c.closed || c.conns[id] == nil {
+		c.mu.Unlock()
+		return
+	}
+	if c.roomTimers == nil {
+		c.roomTimers = map[core.SourceID]*time.Timer{}
+	}
+	if c.roomTimers[id] != nil {
+		c.mu.Unlock()
+		return
+	}
+	conn := c.conns[id]
+	c.roomTimers[id] = time.AfterFunc(roomRefreshDelay, func() {
+		c.mu.Lock()
+		delete(c.roomTimers, id)
+		live := !c.closed && c.conns[id] == conn
+		c.mu.Unlock()
+		if !live {
+			return
+		}
+		c.refreshRooms(conn.ctx, conn)
+		// The notice keeps the flag: the window has to redraw the room rows and
+		// re-read the open room's log, and those are its decisions, not this
+		// layer's.
+		c.notify(core.Notice{Source: id, RoomsChanged: true})
+	})
+	c.mu.Unlock()
 }
 
 // An application-side successful answer may only retire the exact request it
@@ -830,8 +893,98 @@ func (c *Client) refresh(ctx context.Context, conn *Conn) error {
 	c.recordTotalLocked(conn, len(sessions))
 	c.mergeLocked(id, sessions)
 	c.mu.Unlock()
+	c.refreshRooms(ctx, conn)
 	c.notify(core.Notice{Source: id})
 	return nil
+}
+
+// refreshRooms re-reads one source's group chats.
+//
+// It runs after the session list because the two are independent: a room is
+// not a session, and a runtime that has no rooms is not a runtime that failed.
+// A connection without RoomReader, or one whose runtime refuses the groups
+// methods, simply keeps no rooms, and the sidebar draws no room section.
+func (c *Client) refreshRooms(ctx context.Context, conn *Conn) {
+	reader, ok := conn.Adapter.(adapter.RoomReader)
+	if !ok {
+		return
+	}
+	rooms, err := reader.Rooms(ctx)
+	if err != nil {
+		// Unsupported is "this runtime has no groups", which is not a failure:
+		// the section is absent, and nothing is reported to the person.
+		if !adapter.IsUnsupported(err) && ctx.Err() == nil {
+			c.recordRoomErr(conn, err)
+		}
+		return
+	}
+	c.mu.Lock()
+	if c.closed || c.conns[conn.Source.ID] != conn {
+		c.mu.Unlock()
+		return
+	}
+	for i := range rooms {
+		rooms[i].Source = conn.Source.ID
+	}
+	c.rooms[conn.Source.ID] = rooms
+	c.mu.Unlock()
+}
+
+// recordRoomErr keeps a real room failure out of the connection's health: the
+// session list is fine, and reporting the source as offline over a group-chat
+// read would be wrong.
+func (c *Client) recordRoomErr(conn *Conn, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed || c.conns[conn.Source.ID] != conn {
+		return
+	}
+	c.roomErr[conn.Source.ID] = err
+}
+
+// Rooms returns every source's group chats, newest activity first.
+func (c *Client) Rooms() []core.Room {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil
+	}
+	var out []core.Room
+	for _, rooms := range c.rooms {
+		out = append(out, rooms...)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
+	return out
+}
+
+// Room finds one room by its session-shaped key.
+func (c *Client) Room(k core.SessionKey) (core.Room, bool) {
+	id, ok := core.RoomIDOf(k)
+	if !ok {
+		return core.Room{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, r := range c.rooms[k.Source] {
+		if r.ID == id {
+			return r, true
+		}
+	}
+	return core.Room{}, false
+}
+
+// RoomTranscript reads a room's conversation through the connection that hosts
+// it, on the same path a session transcript takes.
+func (c *Client) RoomTranscript(ctx context.Context, k core.SessionKey, limit int) ([]core.Event, error) {
+	conn, ok := c.Conn(k.Source)
+	if !ok || conn.Adapter == nil {
+		return nil, &adapter.Unavailable{Err: errors.New("no connection for " + string(k.Source))}
+	}
+	reader, ok := conn.Adapter.(adapter.RoomReader)
+	if !ok {
+		return nil, &adapter.Unsupported{What: "group chats"}
+	}
+	return reader.RoomTranscript(ctx, k, limit)
 }
 
 // recordTotalLocked keeps a source's own count of its listing when it has one.
@@ -870,6 +1023,8 @@ func (c *Client) RemoveHistory(id core.SourceID) {
 	delete(c.conns, id)
 	delete(c.status, id)
 	delete(c.totals, id)
+	delete(c.rooms, id)
+	delete(c.roomErr, id)
 	c.mergeLocked(id, nil)
 	a := conn.Adapter
 	c.mu.Unlock()

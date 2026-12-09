@@ -95,6 +95,9 @@ type Adapter struct {
 	// listIgnoredFilter records that the service answered with sources the
 	// request excluded, so later calls stop expecting the filter to work.
 	listIgnoredFilter atomic.Bool
+	// rooms remembers whether this gateway has the groups.* family, so a
+	// runtime without group chats is asked once and then drawn without them.
+	rooms roomSupport
 }
 
 // ListTotal reports how many conversations the last List found, or 0 when the

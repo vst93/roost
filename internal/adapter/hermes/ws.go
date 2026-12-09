@@ -261,9 +261,31 @@ func rpcFailure(method string, e *struct {
 	Message string          `json:"message"`
 	Data    json.RawMessage `json:"data,omitempty"`
 }) error {
+	return &rpcFailureError{code: e.Code, message: describeRPCFailure(method, e)}
+}
+
+// rpcFailureError keeps the code beside the text. The code is the only part
+// that can be acted on without guessing: -32601 means the runtime does not have
+// the method, which is a capability answer, while everything else is a failure
+// the person should see. Parsing that out of the message text would be reading
+// our own formatting back.
+type rpcFailureError struct {
+	code    int
+	message string
+}
+
+func (e *rpcFailureError) Error() string { return e.message }
+
+// describeRPCFailure builds the sentence a person reads, including the detail
+// the service put in `data`.
+func describeRPCFailure(method string, e *struct {
+	Code    int             `json:"code"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data,omitempty"`
+}) string {
 	msg := fmt.Sprintf("hermes: %s: %s", method, e.Message)
 	if len(e.Data) == 0 {
-		return fmt.Errorf("%s", msg)
+		return msg
 	}
 	var d struct {
 		Kind   string          `json:"kind"`
@@ -283,10 +305,10 @@ func rpcFailure(method string, e *struct {
 			parts = append(parts, string(d.Fields))
 		}
 		if len(parts) > 0 {
-			return fmt.Errorf("%s (%s)", msg, strings.Join(parts, "; "))
+			return fmt.Sprintf("%s (%s)", msg, strings.Join(parts, "; "))
 		}
 	}
-	return fmt.Errorf("%s (%s)", msg, truncate(string(e.Data), 400))
+	return fmt.Sprintf("%s (%s)", msg, truncate(string(e.Data), 400))
 }
 
 // reply answers a server request, which takes the same id.
@@ -478,6 +500,12 @@ func (w *wsConn) handleEvent(raw json.RawMessage) {
 			ID: runtimeEventID(p.SessionID, p.Seq), Kind: core.EventTool, Role: core.RoleTool,
 			Tool: d.Name, Title: firstLine(d.Summary, 90), Text: text, At: at,
 		}})
+	case "groups.changed":
+		// A room's state and log changed. The event names which rooms, but the
+		// sidebar re-reads the list rather than patching it from the payload:
+		// the driver status is a snapshot, and a patch built from a partial
+		// event would draw a room that is no longer there.
+		w.emit(core.Notice{RoomsChanged: true})
 	case "session.usage":
 		var d usageFrame
 		if stored != "" && json.Unmarshal(p.Payload, &d) == nil {

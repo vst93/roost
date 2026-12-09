@@ -621,6 +621,15 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 			if items[i].notice {
 				return "filter-notice"
 			}
+			if items[i].roomHeader {
+				return "rooms-section"
+			}
+			if items[i].noMatches {
+				return "no-matches"
+			}
+			if items[i].room.ID != "" {
+				return items[i].room.Key()
+			}
 			if items[i].header {
 				if items[i].workspace.source != "" {
 					return items[i].workspace
@@ -655,6 +664,15 @@ func (a *App) filterNoMatchNotice(c *ui.Context) {
 // sidebarRows flattens the groups into the rows the list shows.
 type sidebarItem struct {
 	header bool
+	// roomHeader is the group-chat section's heading, and room is one of its
+	// rows. They are separate from header/row because a room has no session
+	// behind it: no status, no draft, no pin, no unread count.
+	roomHeader bool
+	roomCount  int
+	room       core.Room
+	// noMatches is the conversations' empty result, drawn as a row when the
+	// list is not empty because the room section is above it.
+	noMatches bool
 	// notice is the line that explains the current view when the chosen
 	// conversation is outside it. It is a row of the list, so it scrolls with
 	// the list, but it is not a control: no focus, no click, no action.
@@ -668,9 +686,9 @@ type sidebarItem struct {
 func (a *App) sidebarItems() []sidebarItem {
 	groups := a.filteredGroups()
 	items := a.inventoryItems(groups)
-	// The explanation goes first, above the groups it explains, and only while
-	// it is true: the moment the chosen conversation is back in the list there
-	// is nothing left to say.
+	// The explanation goes above the groups it explains, and only while it is
+	// true: the moment the chosen conversation is back in the list there is
+	// nothing left to say.
 	//
 	// It is also not drawn when the conditions leave nothing at all: that state
 	// has its own explanation and its own way out, and a second sentence above
@@ -678,6 +696,21 @@ func (a *App) sidebarItems() []sidebarItem {
 	status := a.sidebarFilterStatus()
 	if a.sidebarFiltersActive() && status.currentExcluded && status.matched > 0 {
 		items = append([]sidebarItem{{notice: true}}, items...)
+	}
+	// The rooms go above both: they are the same inventory's other kind of
+	// conversation, and a person scanning the list should meet them first. They
+	// are added after filtering on purpose — the panel has no condition a room
+	// could satisfy, and the notice above is about a conversation, which a room
+	// is not.
+	if rooms := a.roomItems(); len(rooms) > 0 {
+		items = append(rooms, items...)
+		// The empty-result explanation is normally the list's own empty state.
+		// With rooms above it the list is never empty, so it has to become a
+		// row here — otherwise a filter that hides every conversation leaves
+		// the heading saying "0 / 3" and no way to clear it.
+		if status.listed > 0 && status.matched == 0 {
+			items = append(items, sidebarItem{noMatches: true})
+		}
 	}
 	return items
 }
@@ -794,6 +827,29 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, selec
 		ui.Row(c).Padding(0, Space16, Space4, Space16).Children(func() {
 			ui.Text(c, S("sidebar.currentFiltered")).FontSize(11).TextColor(a.pal.Text3).Wrap()
 		})
+		return
+	}
+	if it.roomHeader {
+		ui.Row(c).Padding(0, Space12).Children(func() {
+			a.roomSectionHeader(c, it)
+		})
+		return
+	}
+	if it.noMatches {
+		// The same explanation and the same way out the empty list draws, in a
+		// row: the list is not empty because the room section is above it, and
+		// a filter that hides every conversation must still say so and offer
+		// the way back.
+		ui.Column(c).Padding(Space24, Space16, Space8, Space16).Gap(Space8).Children(func() {
+			ui.Text(c, S("sidebar.noMatches")).FontSize(12).TextColor(a.pal.Text2).Wrap()
+			if a.button(c, S("sidebar.clearFilters")).FontSize(11).Clicked() {
+				a.resetSidebarFilters()
+			}
+		})
+		return
+	}
+	if it.room.ID != "" {
+		a.roomRow(c, it.room, selectedBounds)
 		return
 	}
 	if it.header {
@@ -1855,6 +1911,12 @@ func sameRun(prev, e core.Event) bool {
 	if prev.ID == "" || side(prev) != side(e) {
 		return false
 	}
+	// In a group chat several agents answer one log. Two different speakers are
+	// two voices, and joining them into one run is what made the room read as a
+	// single agent talking to itself.
+	if prev.Speaker != e.Speaker {
+		return false
+	}
 	if e.At.IsZero() || prev.At.IsZero() {
 		return true
 	}
@@ -1929,6 +1991,14 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event, w float32) 
 			a.screenView(c, e)
 		default:
 			if e.Kind == core.EventMessage && e.Role == core.RoleAssistant {
+				// A group chat has several voices in one log: the speaker opens
+				// the reply, above the text, in the same small grey the clock
+				// uses. Without it a person cannot tell who answered, and the
+				// pane reads as one agent writing both sides.
+				if e.Speaker != "" {
+					ui.Text(c, e.Speaker).FontSize(FontLabel).Bold().
+						TextColor(a.pal.Text2).MaxLines(1)
+				}
 				a.transcriptMarkdown(c, e)
 				a.eventTokens(c, e)
 				return

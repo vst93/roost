@@ -113,7 +113,13 @@ type App struct {
 	inventory           inventoryKind
 	inventoryFilters    [inventoryCount]sidebarState
 	collapsedWorkspaces map[workspaceKey]bool
-	navigation          conversationTrail
+	// collapsedRooms is the room section's own disclosure. It is not part of
+	// the sidebar's filter state: a room has nothing to filter.
+	collapsedRooms bool
+	// roomSeq is the log position the open room was read at, so a change
+	// event re-reads only when the log actually grew.
+	roomSeq    int64
+	navigation conversationTrail
 
 	// list keeps the transcript's place, by event id, and sidebarList the
 	// sidebar's. They belong to the app rather than the elements, whose local
@@ -523,6 +529,13 @@ func (a *App) open(k core.SessionKey) {
 		}
 		return
 	}
+	// A room is opened on its own path: it is not in the session list, so
+	// there is no session to select an inventory from and no transcript page
+	// to walk — its log is read whole.
+	if _, isRoom := core.RoomIDOf(k); isRoom {
+		a.openRoom(k)
+		return
+	}
 	// Never replace an unsaved in-memory draft with another session's draft.
 	if !a.persistDraft() {
 		a.toastErr(S("composer.switchBlocked"))
@@ -582,6 +595,62 @@ func (a *App) open(k core.SessionKey) {
 			go reader.ReadUsage(a.ctx, k.ID)
 		}
 	}
+	a.refresh()
+}
+
+// openRoom switches to a group chat and reads its log.
+//
+// It shares everything the session path sets up that a room can have — the
+// selection, the reading position, the transcript pane — and skips what it
+// cannot: there is no draft, no composer, no terminal and no session row.
+func (a *App) openRoom(k core.SessionKey) {
+	room, ok := a.client.Room(k)
+	if !ok {
+		return
+	}
+	a.requestReveal = nil
+	a.requestPanel = nil
+	a.titlePanel = nil
+	a.shortcutPanel = nil
+	a.closeQueues()
+	a.drafts = nil
+	a.groupManager = nil
+	if a.term != nil {
+		a.closeTerminal()
+	}
+	a.saveReading()
+	if len(a.navigation.keys) == 0 {
+		a.navigation.record(a.selected)
+	}
+	a.navigation.record(k)
+	a.selected = k
+	a.hasSel = true
+	a.autoSelect = false
+	if conn, ok := a.client.Conn(room.Source); ok {
+		a.inventory = inventoryOf(conn.Source.Kind)
+	}
+	a.transcript = nil
+	a.transcriptMore, a.transcriptOlder, a.transcriptHistoryFull, a.historyCursor = false, false, false, ""
+	if cached, ok := a.transcriptCache[k]; ok {
+		a.transcript = cached.events
+	}
+	a.clearPreview()
+	a.list = ui.ListState{}
+	a.turnAtTop, a.turnJump = 0, turnJumpState{}
+	a.turnGlide, a.transcriptScroll = turnGlide{}, ui.ScrollState{}
+	a.following = true
+	a.closeFind()
+	a.contentMode = 0
+	a.queueExpanded = false
+	a.queueDetail = nil
+	a.loading = true
+	a.loadErr = nil
+	a.restoreOnLoad = true
+	// No composer is drawn for a room, so the transcript must not reserve the
+	// space one would have taken.
+	a.composerOverlayHeight = 0
+	a.roomSeq = room.LatestSeq
+	a.loadRoom(k)
 	a.refresh()
 }
 
@@ -894,6 +963,22 @@ func (a *App) flushNotices() {
 }
 
 func (a *App) applyNotice(n core.Notice) {
+	// A room's state changed. The client has already re-read it; what is left
+	// is to redraw, and to re-read the open room's log if it grew. Nothing is
+	// rebuilt: the list keeps its keys, so focus and scroll stay where they
+	// were.
+	if n.RoomsChanged {
+		if a.hasSel {
+			if _, isRoom := core.RoomIDOf(a.selected); isRoom {
+				if room, ok := a.client.Room(a.selected); ok && room.LatestSeq > a.roomSeq {
+					a.roomSeq = room.LatestSeq
+					a.loadRoom(a.selected)
+				}
+			}
+		}
+		a.refresh()
+		return
+	}
 	a.observeAnswerForms(n)
 	if a.autoSelect && !a.hasSel {
 		if !a.selectFirst() {
@@ -1174,7 +1259,15 @@ func (a *App) session() (core.Session, bool) {
 }
 
 // capsOf is what the open session's connection can do.
+//
+// A room is read-only here whatever its connection allows: replying is
+// groups.send, a write method with its own permissions, and this window does
+// not send into a room. Reporting the connection's own capability would draw a
+// composer and a set of actions that cannot act.
 func (a *App) capsOf(k core.SessionKey) core.Cap {
+	if _, isRoom := core.RoomIDOf(k); isRoom {
+		return 0
+	}
 	if conn, ok := a.client.Conn(k.Source); ok {
 		if s, ok := a.client.Session(k); ok && s.ReadOnly {
 			return conn.Caps &^ (core.CapSend | core.CapInterrupt)

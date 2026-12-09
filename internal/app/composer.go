@@ -38,6 +38,13 @@ func (a *App) composerRingShown(editor ui.Element) bool {
 // same editor changes only its height, not its identity, buffer or target.
 func (a *App) composerView(c *ui.Context) {
 	k := a.selected
+	// A room has no composer. Replying in a group chat is `groups.send`, a
+	// write method with its own permissions, and roost is a console rather
+	// than a chat client — so the room pane ends at the transcript instead of
+	// offering an editor that cannot send.
+	if _, isRoom := core.RoomIDOf(k); isRoom {
+		return
+	}
 	online, caps := a.connected(k), a.capsOf(k)
 	st := a.local.Get(k)
 	asks := a.asksOf(k)

@@ -69,3 +69,23 @@ type ListReporter interface {
 	// filter this window applies on top. Zero means unknown.
 	ListTotal() int
 }
+
+// RoomReader is a connection whose runtime hosts group chats: several agent
+// profiles taking turns in one shared conversation.
+//
+// It is optional, and it is separate from Adapter for the reason the others
+// are: a history file has no rooms, and a runtime that has no groups must not
+// grow methods that can only say "unsupported". The sidebar draws its room
+// section only where this interface is implemented *and* Rooms answers, so an
+// older gateway (which refuses the groups.* methods) shows no section at all
+// rather than an empty one or an error.
+type RoomReader interface {
+	// Rooms lists the rooms the runtime hosts, most recently active first.
+	// Returning adapter.Unsupported means this runtime has no group support;
+	// any other error is a real failure and is shown.
+	Rooms(ctx context.Context) ([]core.Room, error)
+	// RoomTranscript reads a room's conversation as transcript events. The key
+	// is the room's own key (core.Room.Key()), so the reader can be the same
+	// one the window uses for sessions.
+	RoomTranscript(ctx context.Context, key core.SessionKey, limit int) ([]core.Event, error)
+}

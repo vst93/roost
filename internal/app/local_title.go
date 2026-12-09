@@ -23,6 +23,9 @@ func (a *App) titleForKey(k core.SessionKey) string {
 	if s, ok := a.client.Session(k); ok {
 		return a.sessionTitle(s)
 	}
+	if name, ok := a.roomTitle(k); ok {
+		return name
+	}
 	if title := a.local.Get(k).Title; title != "" {
 		return title
 	}

@@ -496,6 +496,8 @@ var en = map[string]string{
 	"sidebar.noNeeds":         "No sessions need your attention.",
 	"sidebar.noMatches":       "No sessions match these filters.",
 	"sidebar.clearFilters":    "Clear filters",
+	"rooms.section":           "Group chats",
+	"rooms.agents":            "%d agents",
 	"sidebar.currentFiltered": "This conversation is outside the filters.",
 
 	"composer.offlineHint": "Connection unavailable. Your draft is kept. Retry or check the source in Settings.",
@@ -1225,6 +1227,8 @@ var zh = map[string]string{
 	"sidebar.noNeeds":         "没有需要处理的会话。",
 	"sidebar.noMatches":       "没有符合筛选条件的会话。",
 	"sidebar.clearFilters":    "清除筛选",
+	"rooms.section":           "群聊",
+	"rooms.agents":            "%d 个智能体",
 	"sidebar.currentFiltered": "当前会话不在筛选结果中",
 
 	"composer.offlineHint": "连接不可用，草稿会保留。请重试或在设置中检查来源。",

@@ -364,6 +364,10 @@ type Event struct {
 	// runtime recorded one. It is how a history file that only stores a level
 	// per message still feeds the composer's metadata line.
 	Reasoning Reasoning `json:"reasoning,omitempty"`
+	// Speaker names who wrote the message when the runtime has more than one
+	// voice in the same conversation — a group chat, where several agent
+	// profiles answer in one log. Empty for the ordinary case of one agent.
+	Speaker string `json:"speaker,omitempty"`
 }
 
 // ContextUsage counts tokens in the model's context window at a reported instant.
@@ -489,6 +493,11 @@ type Notice struct {
 	Message string `json:"message,omitempty"`
 	// Err is a transport failure the person must see, verbatim.
 	Err string `json:"err,omitempty"`
+	// RoomsChanged is true when the runtime says a group chat changed. The
+	// notice carries no payload on purpose: what changed is a room's state and
+	// log, and both are re-read rather than patched, so a missed or reordered
+	// event cannot leave the sidebar describing a room that no longer exists.
+	RoomsChanged bool `json:"roomsChanged,omitempty"`
 }
 
 // SendRequest is what the composer asks a source to do.
