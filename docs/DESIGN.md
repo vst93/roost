@@ -310,7 +310,7 @@ MenuBase item构造后不要改Key：内部点击/关闭已使用构造身份。
 和空结果里的「清除筛选」一起构成仅有的两个出口。计数基于同一批本地session投影，折叠分区仍计匹配，
 不能描述成屏内可见数或server总量。只有hasSel且当前target仍在inventory、却不匹配时，在列表顶部（滚动区内）
 出现一行11点次级色陈述句「当前会话不在筛选结果中」：不可点、无图标、无关闭，target回到列表即消失；
-unlisted或回列表不套用此解释。门禁 `TestExcludedSelectionIsExplainedOnce`。
+unlisted或回列表不套用此解释；结果为空时不出现，因为空状态自带解释和出口，再叠一句就是同一件事说两遍。门禁 `TestExcludedSelectionIsExplainedOnce`、`TestEmptyResultIsExplainedOnce`。
 Clear只重置filters/侧栏offset，不切target、写local、展开bucket或滚动正文。
 摘要用固定key单一Column，inactive Hidden；不能通过条件插入兄弟节点破坏后续query/checkbox原生身份、焦点和Undo。
 

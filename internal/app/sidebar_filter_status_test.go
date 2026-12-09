@@ -139,3 +139,26 @@ func TestExcludedSelectionIsExplainedOnce(t *testing.T) {
 		t.Fatal("the explanation stayed after the conversation came back")
 	}
 }
+
+// An empty result already explains itself and offers its own way out, so the
+// excluded-selection sentence is not drawn on top of it: two sentences above an
+// empty list explain the view twice, and the second one offers no way back.
+func TestEmptyResultIsExplainedOnce(t *testing.T) {
+	a := searchScopeTestApp(t)
+	a.selected, a.hasSel = a.sidebarItems()[0].row.Session.Key(), true
+	a.sidebarNav.query = "no-such-session-zzz"
+	if st := a.sidebarFilterStatus(); !st.currentExcluded || st.matched != 0 {
+		t.Fatalf("fixture: excluded=%t matched=%d", st.currentExcluded, st.matched)
+	}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if n := countTextNamed(tt, S("sidebar.currentFiltered")); n != 0 {
+		t.Errorf("the excluded-selection sentence is drawn over an empty result (%d nodes)", n)
+	}
+	if n := countTextNamed(tt, S("sidebar.noMatches")); n != 1 {
+		t.Errorf("the empty result is not explained once (%d nodes)", n)
+	}
+	if _, ok := tt.Find(S("sidebar.clearFilters")); !ok {
+		t.Error("an empty result has no way back")
+	}
+}

@@ -671,7 +671,12 @@ func (a *App) sidebarItems() []sidebarItem {
 	// The explanation goes first, above the groups it explains, and only while
 	// it is true: the moment the chosen conversation is back in the list there
 	// is nothing left to say.
-	if a.sidebarFiltersActive() && a.sidebarFilterStatus().currentExcluded {
+	//
+	// It is also not drawn when the conditions leave nothing at all: that state
+	// has its own explanation and its own way out, and a second sentence above
+	// an empty list would explain the view twice while offering no way back.
+	status := a.sidebarFilterStatus()
+	if a.sidebarFiltersActive() && status.currentExcluded && status.matched > 0 {
 		items = append([]sidebarItem{{notice: true}}, items...)
 	}
 	return items
