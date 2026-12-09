@@ -81,7 +81,9 @@ func (a *App) sidebarFilterSummary(c *ui.Context, short bool) {
 	count := fmt.Sprintf(S("sidebar.filterCount"), status.matched, status.total)
 	// Keep this one sibling even when inactive. Inserting a status line beside
 	// the filter controls would change their native ancestry/keyboard focus.
-	ui.Column(c.Key("sidebar-filter-summary")).Hidden(!short && !active).Gap(Space4).Children(func() {
+	// Same 16-point gutter as the header row and the footer: without it the
+	// strip was drawn at the pane's edge and its first glyph was clipped.
+	ui.Column(c.Key("sidebar-filter-summary")).Padding(0, Space16).Hidden(!short && !active).Gap(Space4).Children(func() {
 		ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 			if short {
 				if a.button(c, a.moreFiltersLabel()).Label(S("groups.toggleFilters")).FontSize(11).

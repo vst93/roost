@@ -500,7 +500,7 @@ var en = map[string]string{
 	"sidebar.noMatches":       "No sessions match these filters.",
 	"sidebar.clearFilters":    "Clear filters",
 	"sidebar.clearShort":      "Clear",
-	"sidebar.filterCount":     "Matching: %d / %d listed",
+	"sidebar.filterCount":     "Matching %d / %d conversations",
 	"sidebar.currentFiltered": "Current conversation is outside these filters.",
 
 	"composer.offlineHint": "Connection unavailable. Your draft is kept. Retry or check the source in Settings.",
@@ -1234,7 +1234,7 @@ var zh = map[string]string{
 	"sidebar.noMatches":       "没有符合筛选条件的会话。",
 	"sidebar.clearFilters":    "清除筛选",
 	"sidebar.clearShort":      "清除",
-	"sidebar.filterCount":     "匹配：%d / %d 个已列会话",
+	"sidebar.filterCount":     "匹配 %d / %d 个会话",
 	"sidebar.currentFiltered": "当前会话不在此筛选结果中。",
 
 	"composer.offlineHint": "连接不可用，草稿会保留。请重试或在设置中检查来源。",
