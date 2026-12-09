@@ -56,3 +56,16 @@ type CommandRunner interface {
 type UsageReader interface {
 	ReadUsage(ctx context.Context, session string)
 }
+
+// ListReporter is a connection that knows how many rows its listing holds, as
+// opposed to how many this window chose to show. A source with more
+// conversations than one page is the case it exists for: the sidebar's count
+// says "there are this many", and the page is only what has been read so far.
+//
+// It is optional. A source that cannot answer leaves the count at the rows it
+// listed, which is honest: it is what the connection actually knows.
+type ListReporter interface {
+	// ListTotal is the number of sessions the last List found, before any
+	// filter this window applies on top. Zero means unknown.
+	ListTotal() int
+}

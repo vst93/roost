@@ -87,7 +87,20 @@ type Adapter struct {
 	lastSeq      map[string]int64
 	caps         core.Cap
 	legacyPaging atomic.Bool
+	// listTotal is how many conversations the last List found on the service,
+	// before this window's own filters. It is what the sidebar's count says when
+	// the list is not narrowed: "there are this many", not "this page holds this
+	// many". Zero means the service did not say.
+	listTotal atomic.Int64
+	// listIgnoredFilter records that the service answered with sources the
+	// request excluded, so later calls stop expecting the filter to work.
+	listIgnoredFilter atomic.Bool
 }
+
+// ListTotal reports how many conversations the last List found, or 0 when the
+// service did not say. It is a count of the filtered set, so a window showing
+// only a person's conversations reports a person's conversations.
+func (a *Adapter) ListTotal() int { return int(a.listTotal.Load()) }
 
 // New builds a connection. It does not dial: List, Transcript or Watch do.
 func New(cfg Config) *Adapter {
@@ -311,6 +324,7 @@ type sessionRow struct {
 	LastActivity *float64 `json:"last_activity_at"`
 	LastActive   *float64 `json:"last_active"`
 	Archived     bool     `json:"archived"`
+	Pinned       bool     `json:"pinned"`
 	IsActive     bool     `json:"is_active"`
 	Preview      string   `json:"preview"`
 	Unread       bool     `json:"unread"`
@@ -318,21 +332,57 @@ type sessionRow struct {
 	Provider     string   `json:"provider"`
 }
 
-// List implements adapter.Adapter.
-func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
-	q := url.Values{}
-	q.Set("limit", "100")
-	q.Set("order", "recent")
-	q.Set("archived", "exclude")
-	var body struct {
-		Sessions []sessionRow `json:"sessions"`
-		Total    int          `json:"total"`
+// listPageSize is how many rows one `/api/sessions` request asks for. The
+// dashboard route caps `limit` at 100, so this is its whole page.
+const listPageSize = 100
+
+// listMaxPages bounds a full walk of the listing. Fifty pages is five thousand
+// conversations, far past what a sidebar is useful for, and it is what stops a
+// store that keeps answering "there is more" from turning one refresh into an
+// unbounded read.
+const listMaxPages = 50
+
+// listPage is one `/api/sessions` answer. Both shapes the service has used are
+// read: the dashboard route answers `{"sessions": [...]}` with a `total`, and an
+// older API-server route answers `{"data": [...]}` with `has_more`.
+type listPage struct {
+	Sessions []sessionRow `json:"sessions"`
+	Data     []sessionRow `json:"data"`
+	Total    int          `json:"total"`
+	Limit    int          `json:"limit"`
+	Offset   int          `json:"offset"`
+	HasMore  bool         `json:"has_more"`
+}
+
+func (p listPage) rows() []sessionRow {
+	if p.Sessions != nil {
+		return p.Sessions
 	}
-	if err := a.get(ctx, "/api/sessions", q, &body); err != nil {
+	return p.Data
+}
+
+// List implements adapter.Adapter.
+//
+// The list a person browses is the conversations they started, so the service is
+// asked for those directly: `exclude_sources` drops the labels it stores for
+// scheduled, webhook, kanban, tool and subagent runs. Filtering here instead
+// fetched a page of 100 automated runs and then hid 97 of them, which is why the
+// sidebar said 100 and showed three.
+//
+// The listing is walked page by page because one page is 100 rows and the
+// service's own `total` describes the filtered set: a source with 140
+// conversations showed 100 and no way to reach the rest.
+//
+// Older gateways that do not understand `exclude_sources` answer with every
+// source; those rows are filtered here as a fallback, and the count is taken
+// from what is left rather than from the page size.
+func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
+	rows, total, err := a.listConversations(ctx)
+	if err != nil {
 		return nil, err
 	}
-	out := make([]core.Session, 0, len(body.Sessions))
-	for _, r := range body.Sessions {
+	out := make([]core.Session, 0, len(rows))
+	for _, r := range rows {
 		s := core.Session{
 			ID:       r.ID,
 			Source:   a.cfg.SourceID,
@@ -360,6 +410,15 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		}
 		out = append(out, s)
 	}
+	// The listing's own total, when it is a count of the same filtered set. A
+	// gateway that ignored the source filter answered with a total that counts
+	// the runs this list leaves out, so it is only trusted when the filter was
+	// actually applied.
+	if total > 0 && total >= len(out) {
+		a.listTotal.Store(int64(total))
+	} else {
+		a.listTotal.Store(int64(len(out)))
+	}
 	// The runtime's own status wins over the REST row's guess, when the
 	// gateway is connected and knows better.
 	a.asksMu.Lock()
@@ -373,6 +432,112 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 	}
 	a.asksMu.Unlock()
 	return out, nil
+}
+
+// listConversations walks `/api/sessions` for the conversations a person
+// started, page by page, and reports how many the service says there are.
+//
+// Two things about the route shape this walk: pinned rows are back-filled past
+// the requested window, so the offset advances by the unpinned rows in the page
+// rather than by the page's length; and a page that arrives exactly at `limit`
+// rows is indistinguishable from the last full page, so the service's own
+// `total` is what ends the walk without one extra request.
+func (a *Adapter) listConversations(ctx context.Context) ([]sessionRow, int, error) {
+	var rows []sessionRow
+	seen := map[string]bool{}
+	total, offset := 0, 0
+	filtered := !a.listIgnoredFilter.Load()
+	for page := 0; page < listMaxPages; page++ {
+		if err := ctx.Err(); err != nil {
+			return nil, 0, err
+		}
+		q := url.Values{}
+		q.Set("limit", strconv.Itoa(listPageSize))
+		q.Set("offset", strconv.Itoa(offset))
+		q.Set("order", "recent")
+		q.Set("archived", "exclude")
+		if filtered {
+			// The dashboard route's own source scope: a comma-separated list of
+			// the labels to leave out. A gateway that predates it ignores the
+			// parameter rather than refusing the request, which the fallback
+			// below covers.
+			q.Set("exclude_sources", strings.Join(core.AutomatedOrigins, ","))
+		}
+		var body listPage
+		if err := a.get(ctx, "/api/sessions", q, &body); err != nil {
+			return nil, 0, err
+		}
+		if page == 0 {
+			total = body.Total
+		}
+		page1 := body.rows()
+		if len(page1) == 0 {
+			break
+		}
+		windowed := 0
+		for _, r := range page1 {
+			if !r.Pinned {
+				windowed++
+			}
+			if r.ID == "" || seen[r.ID] {
+				continue
+			}
+			seen[r.ID] = true
+			rows = append(rows, r)
+		}
+		if windowed == 0 {
+			// Only back-filled pins: there is no further window to read.
+			break
+		}
+		offset += windowed
+		if body.Total > 0 && offset >= body.Total {
+			break
+		}
+		if windowed < listPageSize {
+			break
+		}
+	}
+	// A gateway that does not understand `exclude_sources` answers with the runs
+	// the request tried to leave out. Filtering here is the fallback, and it is
+	// also what makes the count honest: the rows left are the conversations, and
+	// the total is not a count of what was dropped.
+	if filtered && anyAutomated(rows) {
+		a.listIgnoredFilter.Store(true)
+		kept := rows[:0]
+		for _, r := range rows {
+			if startedByPerson(r.Source) {
+				kept = append(kept, r)
+			}
+		}
+		rows = kept
+		total = len(rows)
+	}
+	if total < len(rows) {
+		// A total smaller than what was read is not a count of this set: a
+		// pinned row past the window, or a service that counted differently.
+		// The rows are what the window has, so they are the honest number.
+		total = len(rows)
+	}
+	return rows, total, nil
+}
+
+// anyAutomated reports whether a page holds a session a schedule or another
+// system started. An empty origin is a person's conversation, as it is in the
+// sidebar: a runtime that does not say what started a session must not have it
+// hidden.
+func anyAutomated(rows []sessionRow) bool {
+	for _, r := range rows {
+		if r.Source != "" && !startedByPerson(r.Source) {
+			return true
+		}
+	}
+	return false
+}
+
+// startedByPerson asks the domain the same question the sidebar asks, through a
+// value rather than a composite literal in an expression position.
+func startedByPerson(origin string) bool {
+	return core.Session{Origin: origin}.StartedByPerson()
 }
 
 func unixTime(vals ...any) time.Time {
@@ -422,6 +587,14 @@ type messageRow struct {
 	// Summary marks a compaction summary, which replaced earlier rows rather
 	// than being something either side said.
 	Summary bool `json:"_compressed_summary"`
+	// Model and Provider are recorded per assistant row by the service. They
+	// are what a conversation read from history can report when the live
+	// session is not the one on screen (a restored transcript, a relay).
+	Model    string `json:"model"`
+	Provider string `json:"provider"`
+	// ReasoningEffort is the depth this row was produced with, when the service
+	// recorded it. Older rows do not carry one.
+	ReasoningEffort string `json:"reasoning_effort"`
 }
 
 // Transcript implements adapter.Adapter. When limit <= 0 it walks all pages
@@ -694,7 +867,11 @@ func eventsOf(m messageRow) []core.Event {
 		// of its own: nothing to show, and nothing to guess at.
 	case "assistant":
 		if strings.TrimSpace(text) != "" {
-			out = append(out, core.Event{ID: id, Kind: core.EventMessage, Role: core.RoleAssistant, Text: text, At: at})
+			out = append(out, core.Event{
+				ID: id, Kind: core.EventMessage, Role: core.RoleAssistant, Text: text, At: at,
+				Model: m.Model, Provider: m.Provider,
+				Reasoning: core.ReasoningOf(m.ReasoningEffort),
+			})
 		}
 	case "tool":
 		name := derefString(m.ToolName)

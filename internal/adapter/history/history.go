@@ -370,6 +370,24 @@ func mapCodex(row map[string]any, n int) []core.Event {
 	id := fmt.Sprintf("l%d", n)
 	at := timestamp(row)
 	switch typ {
+	case "turn_context":
+		// A Codex rollout records the route and the reasoning depth once per
+		// turn, in the same row that carries the sandbox policy. Reading it is
+		// what lets the composer show "high" instead of nothing at all: the
+		// messages themselves never repeat it.
+		payload, _ := row["payload"].(map[string]any)
+		if payload == nil {
+			return nil
+		}
+		model, _ := payload["model"].(string)
+		effort := core.ReasoningOf(payload["effort"], payload["reasoning_effort"], payload["reasoning"])
+		if model == "" && effort.Raw == "" {
+			return nil
+		}
+		return []core.Event{{
+			ID: id, Kind: core.EventNotice, Role: core.RoleSystem, At: at,
+			Model: model, Reasoning: effort,
+		}}
 	case "response_item":
 		item, _ := row["payload"].(map[string]any)
 		if item == nil {
@@ -443,12 +461,13 @@ func mapClaude(row map[string]any, n int) []core.Event {
 	if typ == "user" {
 		role = core.RoleUser
 	}
+	model, _ := msg["model"].(string)
 	var out []core.Event
 	// A message's content is a list of blocks in the assistant's turns, but a
 	// plain string in the person's, so both shapes are read.
 	if text, ok := msg["content"].(string); ok {
 		if strings.TrimSpace(text) != "" {
-			return []core.Event{{ID: id, Kind: core.EventMessage, Role: role, Text: text, At: at}}
+			return []core.Event{{ID: id, Kind: core.EventMessage, Role: role, Text: text, At: at, Model: model}}
 		}
 		return nil
 	}
@@ -466,7 +485,7 @@ func mapClaude(row map[string]any, n int) []core.Event {
 			}
 			out = append(out, core.Event{
 				ID: fmt.Sprintf("%s-%d", id, i), Kind: core.EventMessage,
-				Role: role, Text: text, At: at,
+				Role: role, Text: text, At: at, Model: model,
 			})
 		case "tool_use":
 			name, _ := block["name"].(string)
@@ -650,7 +669,11 @@ func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error)
 		if msg == nil {
 			continue
 		}
-		out = append(out, piBlocks(msg, fmt.Sprintf("l%d", entry.line), timestamp(entry.row))...)
+		at := timestamp(entry.row)
+		if at.IsZero() {
+			at = timestamp(msg)
+		}
+		out = append(out, piBlocks(msg, fmt.Sprintf("l%d", entry.line), at)...)
 	}
 	return adapter.FoldToolResults(out), nil
 }
@@ -658,6 +681,11 @@ func piTranscriptContext(ctx context.Context, path string) ([]core.Event, error)
 func piBlocks(msg map[string]any, id string, at time.Time) []core.Event {
 	role, _ := msg["role"].(string)
 	if role == "toolResult" {
+		// The result's own timestamp is inside the message; the row may not
+		// carry one, and a zero time printed "Jan 1" beside every tool result.
+		if at.IsZero() {
+			at = timestamp(msg)
+		}
 		failed, _ := msg["isError"].(bool)
 		event := historyResult(id, jsonText(msg["toolCallId"]), contentText(msg["content"]), at, failed)
 		if name := jsonText(msg["toolName"]); name != "" {
@@ -673,13 +701,18 @@ func piBlocks(msg map[string]any, id string, at time.Time) []core.Event {
 	case "user":
 		r = core.RoleUser
 	case "assistant":
+	case "system":
+		// The first row of a pi file is its system prompt, which pi stores as a
+		// message. It is not something either side said, so it is dropped here
+		// rather than drawn as the person's opening line.
+		return nil
 	default:
 		return nil
 	}
 	var out []core.Event
 
 	if text, ok := msg["content"].(string); ok {
-		if strings.TrimSpace(text) != "" && role != "system" {
+		if strings.TrimSpace(text) != "" {
 			out = append(out, core.Event{ID: id, Kind: core.EventMessage, Role: r, Text: text, At: at})
 		}
 		return piResponseMetadata(msg, out)
@@ -723,6 +756,10 @@ func piResponseMetadata(msg map[string]any, events []core.Event) []core.Event {
 	last := &events[len(events)-1]
 	last.Model, _ = msg["model"].(string)
 	last.Provider, _ = msg["provider"].(string)
+	// Pi stores the depth it ran at on every response (off … max), which is the
+	// only place a saved session records it: /thinking is a keybinding, not a
+	// transcript row.
+	last.Reasoning = core.ReasoningOf(msg["thinkingLevel"], msg["thinking_level"], msg["providerThinkingLevel"])
 	usage, _ := msg["usage"].(map[string]any)
 	in, _ := usage["input"].(float64)
 	out, _ := usage["output"].(float64)

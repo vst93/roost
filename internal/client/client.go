@@ -69,6 +69,10 @@ type Client struct {
 	liveStatus map[core.SessionKey]core.Status
 	// REST lists can omit model routes and context window usage.
 	liveUsage map[core.SessionKey]core.SessionUsage
+	// totals is how many sessions each source says its listing holds, which can
+	// be more than the rows this client holds: a listing is read in pages, and
+	// a filter narrows the rows without narrowing what the service counts.
+	totals map[core.SourceID]int
 }
 
 // New builds an empty client.
@@ -82,6 +86,7 @@ func New() *Client {
 		cancels:      map[core.SourceID]context.CancelFunc{},
 		liveStatus:   map[core.SessionKey]core.Status{},
 		liveUsage:    map[core.SessionKey]core.SessionUsage{},
+		totals:       map[core.SourceID]int{},
 	}
 }
 
@@ -248,6 +253,7 @@ func (c *Client) pump(ctx context.Context, conn *Conn) error {
 		sessions[i].Source = conn.Source.ID
 		sessions[i].Writable = !sessions[i].TerminalOnly && !sessions[i].ReadOnly && conn.Caps.Has(core.CapSend)
 	}
+	c.recordTotalLocked(conn, len(sessions))
 	c.mergeLocked(conn.Source.ID, sessions)
 	// Requests that were already waiting when the window opened must show,
 	// not only the ones that arrive while it is open.
@@ -821,10 +827,24 @@ func (c *Client) refresh(ctx context.Context, conn *Conn) error {
 			sessions[i].Status = core.StatusBlocked
 		}
 	}
+	c.recordTotalLocked(conn, len(sessions))
 	c.mergeLocked(id, sessions)
 	c.mu.Unlock()
 	c.notify(core.Notice{Source: id})
 	return nil
+}
+
+// recordTotalLocked keeps a source's own count of its listing when it has one.
+// A source that reads in pages reports a total larger than the rows it returned,
+// and the sidebar's count must say that number rather than the page's length.
+func (c *Client) recordTotalLocked(conn *Conn, listed int) {
+	if reporter, ok := conn.Adapter.(adapter.ListReporter); ok {
+		if n := reporter.ListTotal(); n > 0 {
+			c.totals[conn.Source.ID] = n
+			return
+		}
+	}
+	c.totals[conn.Source.ID] = listed
 }
 
 // RemoveHistory detaches a read-only source without interrupting live runtimes.
@@ -839,6 +859,7 @@ func (c *Client) RemoveHistory(id core.SourceID) {
 	delete(c.cancels, id)
 	delete(c.conns, id)
 	delete(c.status, id)
+	delete(c.totals, id)
 	c.mergeLocked(id, nil)
 	a := conn.Adapter
 	c.mu.Unlock()

@@ -189,8 +189,13 @@ type Session struct {
 	// AgentSession is the runtime-validated session reference used to associate
 	// a pane with its transcript and, where supported, resume it after restart.
 	AgentSession *SessionRef `json:"agentSession,omitempty"`
-	// ThinkingEffort holds the reasoning/thinking depth when reported by the runtime.
+	// ThinkingEffort is the reasoning depth in the window's own vocabulary
+	// (off … max), normalised by ParseReasoning from whatever the runtime
+	// called it. Empty means the runtime did not say.
 	ThinkingEffort string `json:"thinkingEffort,omitempty"`
+	// ThinkingRaw is the runtime's own spelling of the same reading, kept so
+	// the detail panel can show what the agent actually reports.
+	ThinkingRaw string `json:"thinkingRaw,omitempty"`
 	// ContextUsage is the runtime’s latest reported context occupancy.
 	ContextUsage *ContextUsage `json:"contextUsage,omitempty"`
 	// Commands are the slash commands advertised by an ACP session.
@@ -238,16 +243,30 @@ type Session struct {
 // from them; a value this build does not know is left alone rather than
 // guessed at.
 const (
-	OriginGUI      = "gui"
-	OriginCron     = "cron"
-	OriginWebhook  = "webhook"
-	OriginPush     = "push"
-	OriginKanban   = "kanban"
-	OriginTool     = "tool"
-	OriginOneShot  = "one-shot"
+	OriginGUI     = "gui"
+	OriginCron    = "cron"
+	OriginWebhook = "webhook"
+	OriginPush    = "push"
+	OriginKanban  = "kanban"
+	OriginTool    = "tool"
+	// OriginOneShot is a finite one-shot run. Hermes stores this label as
+	// "oneshot"; "one-shot" was never a value it writes, so the spelling is
+	// the runtime's own.
+	OriginOneShot  = "oneshot"
 	OriginACP      = "acp"
 	OriginSubagent = "subagent"
 )
+
+// AutomatedOrigins are the labels Hermes stores for sessions no person began: a
+// schedule, a webhook, a push, a kanban worker, a tool integration, a one-shot
+// run, a subagent. A listing that wants the conversations someone is waiting on
+// asks the service to leave these out, rather than fetching them and dropping
+// them afterwards — which is what made a page of 100 automated runs look like a
+// page of 3 conversations with a count of 100.
+var AutomatedOrigins = []string{
+	OriginCron, OriginWebhook, OriginPush, OriginKanban,
+	OriginTool, OriginOneShot, OriginSubagent,
+}
 
 // StartedByPerson reports whether this session is a conversation a person
 // began, as opposed to one a schedule or another system started.
@@ -305,6 +324,10 @@ const (
 	EventError EventKind = "error"
 	// EventNotice is a system line (a resume, a model switch).
 	EventNotice EventKind = "notice"
+	// EventScreen is a terminal screen capture, not a conversation: a pane the
+	// runtime cannot read a session file for. It is its own kind so the window
+	// never draws box-drawn status bars as prose in the middle of a chat.
+	EventScreen EventKind = "screen"
 )
 
 // Event is one line of a transcript.
@@ -337,6 +360,10 @@ type Event struct {
 	// Model is the model used for this response, when recorded.
 	Model    string `json:"model,omitempty"`
 	Provider string `json:"provider,omitempty"`
+	// Reasoning is the thinking depth this response was produced with, when the
+	// runtime recorded one. It is how a history file that only stores a level
+	// per message still feeds the composer's metadata line.
+	Reasoning Reasoning `json:"reasoning,omitempty"`
 }
 
 // ContextUsage counts tokens in the model's context window at a reported instant.
@@ -345,11 +372,18 @@ type ContextUsage struct {
 	Size int64 `json:"size"`
 }
 
-// SessionUsage is optional live model and context information from the runtime.
+// SessionUsage is optional live model, reasoning depth and context information
+// from the runtime. Every field is "what the runtime last said", so a reader
+// that has a fresher report wins field by field rather than as a whole.
 type SessionUsage struct {
 	Model    string        `json:"model,omitempty"`
 	Provider string        `json:"provider,omitempty"`
 	Context  *ContextUsage `json:"context,omitempty"`
+	// Reasoning is the thinking depth, normalised; Raw keeps the runtime's word.
+	Reasoning   Reasoning `json:"reasoning,omitempty"`
+	Agent       string    `json:"agent,omitempty"`
+	Cwd         string    `json:"cwd,omitempty"`
+	ServiceTier string    `json:"serviceTier,omitempty"`
 }
 
 // Tokens is a turn's token accounting, shown as small metadata.
