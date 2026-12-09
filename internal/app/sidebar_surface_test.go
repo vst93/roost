@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -227,14 +228,18 @@ func TestSidebarHeadingAndCountAgree(t *testing.T) {
 	if !tt.HasText(S("sidebar.sessionsTitle")) {
 		t.Errorf("the heading is missing: %v", tt.Texts())
 	}
-	if !tt.HasText(intString(status.listed)) {
-		t.Errorf("the total %d is not shown: %v", status.listed, tt.Texts())
+	// Nothing narrowed: the heading carries no number at all. The group counts
+	// below already add up to the same total, and printing it twice is what made
+	// the old line read as a notification.
+	if tt.HasText(intString(status.listed)) {
+		t.Errorf("the heading counts with nothing narrowed: %v", tt.Texts())
 	}
 	a.sidebarNav.query = "recent"
 	tt.Frame()
 	status = a.sidebarFilterStatus()
-	if !tt.HasText(intString(status.matched) + "/" + intString(status.listed)) {
-		t.Errorf("a filtered list does not show shown/total: %v", tt.Texts())
+	name := fmt.Sprintf(S("sidebar.countLabel"), fmt.Sprintf("%d / %d", status.matched, status.total))
+	if n := countNamed(tt, name); n != 1 {
+		t.Errorf("a narrowed heading reads %q %d times, want once: %v", name, n, tt.Texts())
 	}
 }
 
@@ -406,15 +411,18 @@ func TestSidebarCountIsTheSourceTotalNotThePageLength(t *testing.T) {
 	}
 	tt := ui.NewTester(a.sidebarControls, 320, 240)
 	tt.Frame()
-	if !tt.HasText("140") {
-		t.Errorf("the heading does not say 140: %v", tt.Texts())
+	// Nothing narrowed: no number in the heading, even though the source knows
+	// there are 140.
+	if tt.HasText("140") {
+		t.Errorf("the heading counts with nothing narrowed: %v", tt.Texts())
 	}
 	// Narrowing keeps both numbers, so the panel and the heading describe the
 	// same set rather than two different ones.
 	a.sidebarNav.query = "conversation 1"
 	tt.Frame()
-	if !tt.HasText("11/140") {
-		t.Errorf("a narrowed heading = %v, want the matches out of the source's total", tt.Texts())
+	name := fmt.Sprintf(S("sidebar.countLabel"), "11 / 140")
+	if n := countNamed(tt, name); n != 1 {
+		t.Errorf("a narrowed heading = %v, want %q once", tt.Texts(), name)
 	}
 }
 

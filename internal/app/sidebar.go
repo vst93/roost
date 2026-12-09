@@ -16,21 +16,20 @@ import (
 // Sidebar navigation is local to this window. Filtering never changes the
 // selected conversation or sends anything to a source.
 type sidebarState struct {
-	source          core.SourceID
-	query           string
-	filter          int
-	drafts          bool
-	pinned          bool
-	group           string
-	panel           bool
-	sort            int
-	location        int
-	paneType        int
-	grouping        int
-	origin          int
-	refocusFilters  bool
-	expandedFilters bool
-	collapsed       map[core.Bucket]bool
+	source         core.SourceID
+	query          string
+	filter         int
+	drafts         bool
+	pinned         bool
+	group          string
+	panel          bool
+	sort           int
+	location       int
+	paneType       int
+	grouping       int
+	origin         int
+	refocusFilters bool
+	collapsed      map[core.Bucket]bool
 }
 
 func sidebarPreferenceKey(kind inventoryKind) string {
@@ -208,29 +207,52 @@ func (a *App) sidebarControls(c *ui.Context) {
 		// and "History" are three different things; using one word for all three
 		// made the switch look like a filter rather than a change of subject.
 		ui.Text(c, a.inventoryTitle()).FontSize(15).Bold().TextColor(a.pal.Text).MaxLines(1)
-		// The count means one thing at a time, and it is always a count of the
-		// list this heading names:
+		// The count is a view state, not news, so it lives in the heading and
+		// takes no line of its own. It appears only when something is narrowed:
+		// "matched / total" describes the list against what the sources hold.
+		// Unfiltered it stays away, because the group counts below already add
+		// up to the same number and printing it twice was the thing that read
+		// as a notification.
 		//
-		//   - nothing narrowed: how many the sources say they hold. A listing
-		//     read in pages holds more than this window has loaded, and showing
-		//     the loaded length made "100" mean "the page size" while three rows
-		//     were on screen.
-		//   - narrowed: how many of those the conditions leave, out of the same
-		//     total, so the number and the panel describe one set.
-		count := fmt.Sprint(status.total)
+		// The two numbers are not the same information — what you can see, and
+		// what the conditions hide — so they are not the same ink. The row
+		// carries one accessible name ("2 / 8 conversations"); the numbers
+		// themselves are hidden from assistive technology, or the name would be
+		// read twice.
+		// The row is always here, even when it holds nothing: inserting it as
+		// the conditions change rebuilt the heading's children while the panel
+		// was open, and the keyboard focus went with them. Empty text has no
+		// width, so an inactive heading looks the same as no row at all.
+		matchedText, totalText, countLabel := "", "", ""
 		if active {
-			count = fmt.Sprintf("%d/%d", status.matched, status.total)
+			matchedText = fmt.Sprint(status.matched)
+			totalText = "/ " + fmt.Sprint(status.total)
+			countLabel = fmt.Sprintf(S("sidebar.countLabel"), fmt.Sprintf("%d / %d", status.matched, status.total))
 		}
-		ui.Text(c, count).FontSize(FontLabel).TextColor(a.pal.Text3).MaxLines(1).
-			Label(fmt.Sprintf(S("sidebar.countLabel"), count))
+		matchedInk, totalInk := a.headingCountInks()
+		ui.Row(c).Gap(Space4).AlignItems(ui.Center).Role(ui.RoleText).Label(countLabel).
+			Children(func() {
+				ui.Text(c, matchedText).FontSize(FontLabel).
+					TextColor(matchedInk).MaxLines(1).AccessHidden(true)
+				ui.Text(c, totalText).FontSize(FontLabel).
+					TextColor(totalInk).MaxLines(1).AccessHidden(true)
+			})
 		ui.Spacer(c)
 		a.sourceScope(c, conns)
 		trigger := bareIconSquare(c, "filter", S("sidebar.filtersLabel"), a.actionSize()).
 			Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel)
-		// No dot on the trigger. Filtering, sorting and grouping are standing
-		// choices, not news: the panel already says what is set, and the list
-		// already shows the result. A permanent badge would be a notification
-		// that never stops.
+		// How many standing conditions are set, marked on the control that sets
+		// them rather than on a banner under it. A dot and a number, not a
+		// badge: nothing is wrong, and the count is in the same ink as the
+		// heading's numerator, not a warning colour.
+		if n := a.activeFilterCount(); n > 0 {
+			trigger.Children(func() {
+				ui.Row(c).Absolute().Top(1).Right(1).AlignItems(ui.Center).Children(func() {
+					ui.Box(c).Size(5, 5).Radius(2.5).Background(a.pal.Text2)
+					ui.Text(c, fmt.Sprint(n)).FontSize(9).TextColor(a.pal.Text2).MaxLines(1)
+				})
+			})
+		}
 		if a.sidebarNav.refocusFilters {
 			trigger.Focus()
 			a.sidebarNav.refocusFilters = false
@@ -240,7 +262,14 @@ func (a *App) sidebarControls(c *ui.Context) {
 		}
 		a.sidebarFilterPanel(c, trigger)
 	})
-	a.sidebarFilterSummary(c, false)
+}
+
+// headingCountInks are the two inks the heading's count uses. What the list
+// shows and what the conditions hide are not the same information, so they are
+// not the same ink; naming the pair here keeps the view from drifting into two
+// unrelated colours.
+func (a *App) headingCountInks() (matched, total ui.Color) {
+	return a.pal.Text2, a.pal.Text3
 }
 
 // sourceScope is the only range entry. A single source is a static label: a

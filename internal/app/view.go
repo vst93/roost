@@ -618,6 +618,9 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 			if i >= len(items) {
 				return i
 			}
+			if items[i].notice {
+				return "filter-notice"
+			}
 			if items[i].header {
 				if items[i].workspace.source != "" {
 					return items[i].workspace
@@ -651,7 +654,11 @@ func (a *App) filterNoMatchNotice(c *ui.Context) {
 
 // sidebarRows flattens the groups into the rows the list shows.
 type sidebarItem struct {
-	header    bool
+	header bool
+	// notice is the line that explains the current view when the chosen
+	// conversation is outside it. It is a row of the list, so it scrolls with
+	// the list, but it is not a control: no focus, no click, no action.
+	notice    bool
 	next      bool
 	group     view.Group
 	row       view.Row
@@ -660,6 +667,17 @@ type sidebarItem struct {
 
 func (a *App) sidebarItems() []sidebarItem {
 	groups := a.filteredGroups()
+	items := a.inventoryItems(groups)
+	// The explanation goes first, above the groups it explains, and only while
+	// it is true: the moment the chosen conversation is back in the list there
+	// is nothing left to say.
+	if a.sidebarFiltersActive() && a.sidebarFilterStatus().currentExcluded {
+		items = append([]sidebarItem{{notice: true}}, items...)
+	}
+	return items
+}
+
+func (a *App) inventoryItems(groups []view.Group) []sidebarItem {
 	switch a.inventory {
 	case inventoryHerdr:
 		return a.workspaceItems(a.orderedRows(groups))
@@ -765,6 +783,14 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, selec
 		return
 	}
 	it := items[r.Index]
+	if it.notice {
+		// An explanation of the view, not an alert: one sentence, no icon, no
+		// dismiss button, no focus. It scrolls away with the rows it sits above.
+		ui.Row(c).Padding(0, Space16, Space4, Space16).Children(func() {
+			ui.Text(c, S("sidebar.currentFiltered")).FontSize(11).TextColor(a.pal.Text3).Wrap()
+		})
+		return
+	}
 	if it.header {
 		closed := a.sidebarNav.collapsed[it.group.Bucket]
 		if it.workspace.source != "" {

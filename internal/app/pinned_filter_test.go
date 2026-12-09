@@ -98,8 +98,8 @@ func TestPinnedFilterKeyboardShortWindowAndNextNeeds(t *testing.T) {
 	}
 	a.sidebarNav.pinned, a.sidebarNav.drafts, a.sidebarNav.query = true, true, "no-match"
 	tt.Frame()
-	if !tt.HasText(fmt.Sprintf(S("sidebar.filterCount"), 0, 3)) {
-		t.Fatal("collapsed active filter count")
+	if n := countNamed(tt, fmt.Sprintf(S("sidebar.countLabel"), "0 / 3")); n != 1 {
+		t.Fatalf("the heading does not count an empty result once (%d nodes)", n)
 	}
 	// No headless asynchronous history callback; next-needs still runs exact
 	// navigation and draft preservation, independent of these local filters.

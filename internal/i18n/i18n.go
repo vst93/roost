@@ -247,9 +247,6 @@ var en = map[string]string{
 	"composer.retrySave":            "Retry save",
 	"composer.offlineDraft":         "Offline · You can edit your local draft. Sending is disabled.",
 
-	"groups.moreFilters":   "More filters",
-	"groups.lessFilters":   "Fewer filters",
-	"groups.toggleFilters": "Show or hide additional filters",
 	"groups.manageLabel":   "Manage local groups",
 	"groups.title":         "Local session groups",
 	"groups.hint":          "Groups only organize roost. A conversation can belong to several groups; no runtime or delivery target is changed.",
@@ -499,9 +496,7 @@ var en = map[string]string{
 	"sidebar.noNeeds":         "No sessions need your attention.",
 	"sidebar.noMatches":       "No sessions match these filters.",
 	"sidebar.clearFilters":    "Clear filters",
-	"sidebar.clearShort":      "Clear",
-	"sidebar.filterCount":     "Matching %d / %d conversations",
-	"sidebar.currentFiltered": "Current conversation is outside these filters.",
+	"sidebar.currentFiltered": "This conversation is outside the filters.",
 
 	"composer.offlineHint": "Connection unavailable. Your draft is kept. Retry or check the source in Settings.",
 	"event.lines":          "%d lines",
@@ -981,9 +976,6 @@ var zh = map[string]string{
 	"composer.retrySave":            "重试保存",
 	"composer.offlineDraft":         "来源离线 · 仍可编辑本地草稿，暂不能发送。",
 
-	"groups.moreFilters":   "更多筛选",
-	"groups.lessFilters":   "收起筛选",
-	"groups.toggleFilters": "展开或收起附加筛选",
 	"groups.manageLabel":   "管理本地分组",
 	"groups.title":         "本地会话分组",
 	"groups.hint":          "分组只整理 roost 显示；同一会话可属于多个分组，不改变运行时或投递目标。",
@@ -1233,9 +1225,7 @@ var zh = map[string]string{
 	"sidebar.noNeeds":         "没有需要处理的会话。",
 	"sidebar.noMatches":       "没有符合筛选条件的会话。",
 	"sidebar.clearFilters":    "清除筛选",
-	"sidebar.clearShort":      "清除",
-	"sidebar.filterCount":     "匹配 %d / %d 个会话",
-	"sidebar.currentFiltered": "当前会话不在此筛选结果中。",
+	"sidebar.currentFiltered": "当前会话不在筛选结果中",
 
 	"composer.offlineHint": "连接不可用，草稿会保留。请重试或在设置中检查来源。",
 	"event.lines":          "%d 行",

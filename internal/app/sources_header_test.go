@@ -388,11 +388,10 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 	}
 	a.sidebarNav.query = "Recent"
 	tt.Frame()
-	if !tt.HasText(fmt.Sprintf(S("sidebar.filterCount"), 1, 3)) {
-		t.Error("G3 no compact summary outside the panel")
-	}
-	if _, ok := tt.Find(S("sidebar.clearFilters")); !ok {
-		t.Error("G3 no single clear action")
+	// The count is the heading's own state now, so it shows without opening the
+	// panel, and it is one accessible statement rather than two numbers.
+	if n := countNamed(tt, fmt.Sprintf(S("sidebar.countLabel"), "1 / 3")); n != 1 {
+		t.Errorf("G3 the heading does not count the narrowed list once (%d nodes)", n)
 	}
 	// Escape closes and hands the focus back to the entry.
 	tt.Key(0, ui.KeyEscape)
@@ -406,9 +405,17 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 	if a.sidebarNav.query != "Recent" {
 		t.Error("G3 closing the panel dropped its conditions")
 	}
-	if err := tt.Click(S("sidebar.clearShort")); err != nil {
-		t.Fatalf("G3 clear action unusable: %v", err)
+	// Clearing lives in the panel that sets the conditions, not on a banner
+	// under the heading.
+	if err := tt.Click(S("sidebar.filtersLabel")); err != nil {
+		t.Fatalf("G3 the panel entry is unusable: %v", err)
 	}
+	tt.Frame()
+	if err := tt.Click(S("sidebar.filterReset")); err != nil {
+		t.Fatalf("G3 reset action unusable: %v", err)
+	}
+	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	if a.sidebarNav.query != "" || a.sidebarFiltersActive() {
 		t.Error("G3 clear did not drop the conditions")

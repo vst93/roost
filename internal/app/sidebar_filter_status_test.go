@@ -2,13 +2,11 @@ package app
 
 import (
 	"fmt"
-	"os"
-	"reflect"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
 	"github.com/vst93/roost/internal/core"
-	"github.com/vst93/roost/internal/i18n"
 	"github.com/vst93/roost/internal/store"
 )
 
@@ -58,100 +56,86 @@ func TestSidebarFilterStatusCountsAndCurrentExclusion(t *testing.T) {
 	}
 }
 
-func TestSidebarFilterSummaryClearDoesNotWriteOrSwitch(t *testing.T) {
-	a := focusTestApp(t)
-	k := a.selected
-	a.composer = "UNSAVED EXACT\n  draft\n"
-	a.local.Update(k, func(s *store.SessionLocal) {
-		s.Draft = "SAVED"
-		s.Queue = []string{"UNKNOWN"}
-		s.QueuePaused, s.QueueSending, s.QueueWait = true, true, true
-	})
-	a.local.Update(core.SessionKey{Source: "H", ID: "pin"}, func(s *store.SessionLocal) { s.Pinned = true })
+// countNamed is how many accessible nodes carry this exact name. A number read
+// twice is a defect even when it is drawn correctly.
+// countTextNamed counts the drawn text nodes with this name. A list row
+// carries the name of the text inside it, which is how a screen reader reads
+// the row once; counting text nodes is what tells one sentence from two.
+func countTextNamed(tt *ui.Tester, name string) int {
+	n := 0
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleText && info.Name == name {
+			n++
+		}
+	}
+	return n
+}
+
+func countNamed(tt *ui.Tester, name string) int {
+	n := 0
+	for _, info := range tt.AccessAll() {
+		if info.Name == name {
+			n++
+		}
+	}
+	return n
+}
+
+// The heading carries the count as a view state, so nothing is drawn when
+// nothing is narrowed: the group counts below already add up to the total, and
+// printing it again is what made the line read as a notification.
+func TestUnfilteredHeadingShowsNoCount(t *testing.T) {
+	a := searchScopeTestApp(t)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if n := countNamed(tt, fmt.Sprintf(S("sidebar.countLabel"), "6 / 6")); n != 0 {
+		t.Fatalf("heading shows a count with nothing narrowed (%d nodes)", n)
+	}
+	if n := countTextNamed(tt, S("sidebar.currentFiltered")); n != 0 {
+		t.Fatalf("the explanation is drawn with nothing filtered (%d nodes)", n)
+	}
+}
+
+// Narrowed, the heading says matched / total once: the two numbers are one
+// statement, and the dimmer denominator is what the conditions hide.
+func TestFilteredHeadingCountsOnce(t *testing.T) {
+	a := searchScopeTestApp(t)
+	a.local.Update(core.SessionKey{Source: "A", ID: "pin"}, func(s *store.SessionLocal) { s.Pinned = true })
 	a.sidebarNav.pinned = true
-	a.sidebarNav.collapsed = map[core.Bucket]bool{core.BucketDone: true}
-	before, list := a.local.All(), a.list
-	file := a.local.Path()
-	if err := os.Rename(file, file+".saved"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(file, 0700); err != nil {
-		t.Fatal(err)
-	}
-	tt := ui.NewTester(func(c *ui.Context) { a.sidebarFilterSummary(c, false) }, 288, 460)
+	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if !tt.HasText(fmt.Sprintf(S("sidebar.filterCount"), 1, 3)) || !tt.HasText(S("sidebar.currentFiltered")) {
-		t.Fatal("missing actionable status")
+	name := fmt.Sprintf(S("sidebar.countLabel"), "1 / 6")
+	if n := countNamed(tt, name); n != 1 {
+		t.Fatalf("heading count %q named %d times, want 1", name, n)
 	}
-	tt.Key(0, ui.KeyTab)
-	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
-	if a.sidebarFiltersActive() || tt.HasText(S("sidebar.currentFiltered")) || a.selected != k || !a.hasSel || a.composer != "UNSAVED EXACT\n  draft\n" || !reflect.DeepEqual(before, a.local.All()) || !reflect.DeepEqual(list, a.list) || !a.sidebarNav.collapsed[core.BucketDone] || a.composerFocus {
-		t.Fatal("clear wrote/switched/changed composer/reading/collapse")
-	}
-	if _, ok := tt.Find(S("sidebar.clearFilters")); ok {
-		t.Fatal("inactive summary leaves clear action")
+	matched, total := a.headingCountInks()
+	if total == matched || total != a.pal.Text3 {
+		t.Fatalf("denominator ink %v, numerator %v: what the conditions hide is the dimmer ink", total, matched)
 	}
 }
 
-func TestSidebarFilterSummaryPreservesQueryFocusAndUndo(t *testing.T) {
-	a := focusTestApp(t)
-	tt := ui.NewTester(a.sidebarControls, 288, 820)
+// A chosen conversation outside the conditions is explained once, in the list's
+// own flow, and the sentence goes as soon as it is no longer true.
+func TestExcludedSelectionIsExplainedOnce(t *testing.T) {
+	a := searchScopeTestApp(t)
+	a.selected, a.hasSel = core.SessionKey{Source: "B", ID: "pin"}, true
+	a.local.Update(core.SessionKey{Source: "A", ID: "pin"}, func(s *store.SessionLocal) { s.Pinned = true })
+	a.sidebarNav.pinned = true
+	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if err := tt.Click(S("sidebar.filtersLabel")); err != nil {
-		t.Fatal(err)
+	info, ok := tt.Access(S("sidebar.currentFiltered"))
+	if !ok {
+		t.Fatal("no explanation for a chosen conversation outside the filters")
 	}
+	if info.Focusable {
+		t.Error("the explanation takes focus; it is a sentence, not a control")
+	}
+	if n := countTextNamed(tt, S("sidebar.currentFiltered")); n != 1 {
+		t.Errorf("explanation drawn %d times, want 1", n)
+	}
+	a.local.Update(core.SessionKey{Source: "B", ID: "pin"}, func(s *store.SessionLocal) { s.Pinned = true })
 	tt.Frame()
-	if err := tt.Click(S("sidebar.filter")); err != nil {
-		t.Fatal(err)
+	if n := countTextNamed(tt, S("sidebar.currentFiltered")); n != 0 {
+		t.Fatal("the explanation stayed after the conversation came back")
 	}
-	tt.Type("Recent")
-	tt.Frame()
-	if a.sidebarNav.query != "Recent" || !tt.HasText(fmt.Sprintf(S("sidebar.filterCount"), 1, 3)) {
-		t.Fatal("query/summary", a.sidebarNav.query)
-	}
-	tt.Key(ui.Ctrl, ui.KeyA)
-	tt.Type("replacement")
-	tt.Key(ui.Ctrl, ui.KeyZ)
-	tt.Frame()
-	if a.sidebarNav.query != "Recent" {
-		t.Fatal("summary appearance reset editor identity/focus/undo", a.sidebarNav.query)
-	}
-	tt.Key(ui.Ctrl, ui.KeyA)
-	tt.Key(0, ui.KeyBackspace)
-	tt.Type("Older")
-	tt.Frame()
-	if a.sidebarNav.query != "Older" {
-		t.Fatal("summary disappearance stole query focus")
-	}
-}
-
-func TestSidebarFilterSummaryCompactAndTranslations(t *testing.T) {
-	a := focusTestApp(t)
-	a.sidebarNav.source = "H"
-	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
-		i18n.Set(lang)
-		tt := ui.NewTester(func(c *ui.Context) { a.sidebarFilterSummary(c, true) }, 288, 460)
-		tt.Frame()
-		if !tt.HasText("3 / 3") {
-			t.Fatal("compact matching/listed count")
-		}
-		for _, key := range []string{"sidebar.clearShort", "sidebar.filterCount", "sidebar.currentFiltered"} {
-			if S(key) == key || S(key) == "" {
-				t.Fatal("translation", lang, key)
-			}
-		}
-		if _, ok := tt.Find(S("sidebar.clearFilters")); !ok {
-			t.Fatal("clear inaccessible")
-		}
-		// The panel entry lives in sidebarControls now, not in the compact
-		// summary; this tester renders the summary alone.
-		if _, ok := tt.Find(S("sidebar.clearFilters")); !ok {
-			t.Fatal("clear inaccessible in compact summary")
-		}
-		if _, ok := tt.Find(S("sidebar.filtersLabel")); ok {
-			t.Fatal("the panel entry leaked into the compact summary")
-		}
-	}
-	i18n.Set(i18n.EN)
 }
