@@ -498,6 +498,8 @@ var en = map[string]string{
 	"sidebar.clearFilters":    "Clear filters",
 	"rooms.section":           "Group chats",
 	"rooms.agents":            "%d agents",
+	"rooms.unavailable":       "Group chats unavailable",
+	"rooms.truncated":         "Older messages are not loaded: a room keeps its newest 500 events.",
 	"sidebar.currentFiltered": "This conversation is outside the filters.",
 
 	"composer.offlineHint": "Connection unavailable. Your draft is kept. Retry or check the source in Settings.",
@@ -1229,6 +1231,8 @@ var zh = map[string]string{
 	"sidebar.clearFilters":    "清除筛选",
 	"rooms.section":           "群聊",
 	"rooms.agents":            "%d 个智能体",
+	"rooms.unavailable":       "群聊不可用",
+	"rooms.truncated":         "更早的消息未加载：每个群聊只保留最近 500 条事件。",
 	"sidebar.currentFiltered": "当前会话不在筛选结果中",
 
 	"composer.offlineHint": "连接不可用，草稿会保留。请重试或在设置中检查来源。",

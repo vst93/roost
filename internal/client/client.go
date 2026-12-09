@@ -910,36 +910,42 @@ func (c *Client) refreshRooms(ctx context.Context, conn *Conn) {
 		return
 	}
 	rooms, err := reader.Rooms(ctx)
-	if err != nil {
-		// Unsupported is "this runtime has no groups", which is not a failure:
-		// the section is absent, and nothing is reported to the person.
-		if !adapter.IsUnsupported(err) && ctx.Err() == nil {
-			c.recordRoomErr(conn, err)
-		}
+	// Unsupported is "this runtime has no groups", which is not a failure: the
+	// section is absent, and nothing is reported to the person. A cancelled read
+	// says nothing either way.
+	if adapter.IsUnsupported(err) || ctx.Err() != nil {
 		return
 	}
-	c.mu.Lock()
-	if c.closed || c.conns[conn.Source.ID] != conn {
-		c.mu.Unlock()
-		return
-	}
-	for i := range rooms {
-		rooms[i].Source = conn.Source.ID
-	}
-	c.rooms[conn.Source.ID] = rooms
-	c.mu.Unlock()
-}
-
-// recordRoomErr keeps a real room failure out of the connection's health: the
-// session list is fine, and reporting the source as offline over a group-chat
-// read would be wrong.
-func (c *Client) recordRoomErr(conn *Conn, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed || c.conns[conn.Source.ID] != conn {
 		return
 	}
-	c.roomErr[conn.Source.ID] = err
+	if err != nil {
+		// A real failure is kept out of the connection's health — the session
+		// list is fine — and is what the line under the room section says. It is
+		// not permission to forget the rooms: a failed read is not a disbanded
+		// room, so an empty answer leaves the last known ones in place.
+		//
+		// The line is only worth drawing when nothing came back at all. A read
+		// that answered for some rooms is degraded, not unavailable, and saying
+		// "unavailable" over a section that is drawing rooms would be a lie the
+		// person can see through.
+		if len(rooms) == 0 {
+			c.roomErr[conn.Source.ID] = err
+			return
+		}
+		// A partial answer still carries the state of every room that answered,
+		// which is the half that would otherwise be lost.
+	} else {
+		// A read that worked is what retires the last failure: the line describes
+		// a state, and the state has ended.
+		delete(c.roomErr, conn.Source.ID)
+	}
+	for i := range rooms {
+		rooms[i].Source = conn.Source.ID
+	}
+	c.rooms[conn.Source.ID] = rooms
 }
 
 // Rooms returns every source's group chats, newest activity first.
@@ -975,16 +981,30 @@ func (c *Client) Room(k core.SessionKey) (core.Room, bool) {
 
 // RoomTranscript reads a room's conversation through the connection that hosts
 // it, on the same path a session transcript takes.
-func (c *Client) RoomTranscript(ctx context.Context, k core.SessionKey, limit int) ([]core.Event, error) {
+func (c *Client) RoomTranscript(ctx context.Context, k core.SessionKey, limit int) (adapter.TranscriptPage, error) {
 	conn, ok := c.Conn(k.Source)
 	if !ok || conn.Adapter == nil {
-		return nil, &adapter.Unavailable{Err: errors.New("no connection for " + string(k.Source))}
+		return adapter.TranscriptPage{}, &adapter.Unavailable{Err: errors.New("no connection for " + string(k.Source))}
 	}
 	reader, ok := conn.Adapter.(adapter.RoomReader)
 	if !ok {
-		return nil, &adapter.Unsupported{What: "group chats"}
+		return adapter.TranscriptPage{}, &adapter.Unsupported{What: "group chats"}
 	}
 	return reader.RoomTranscript(ctx, k, limit)
+}
+
+// RoomErr is why a source's group chats could not be read, when that was a real
+// failure rather than a runtime without groups. It is kept apart from the
+// connection's own error because the session list can be perfectly healthy while
+// the groups read fails, and the sidebar has to be able to say the one without
+// claiming the other.
+func (c *Client) RoomErr(id core.SourceID) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil
+	}
+	return c.roomErr[id]
 }
 
 // recordTotalLocked keeps a source's own count of its listing when it has one.

@@ -63,12 +63,16 @@ func TestLiveRooms(t *testing.T) {
 
 	// The newest room's log: the two kinds a person reads, and nothing else.
 	room := rooms[0]
-	evs, err := a.RoomTranscript(ctx, room.Key(), 500)
+	page, err := a.RoomTranscript(ctx, room.Key(), 500)
 	if err != nil {
 		t.Fatalf("transcript: %v", err)
 	}
+	evs := page.Events
 	if len(evs) == 0 {
 		t.Fatal("a room with a log returned no readable events")
+	}
+	if page.HasMore {
+		t.Logf("the room's log is longer than one read: %d events, cursor %s", len(evs), page.Cursor)
 	}
 	speakers := map[string]int{}
 	for _, e := range evs {

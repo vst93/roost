@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -43,9 +44,21 @@ const rpcMethodUnavailable = -32601
 // groupCapabilities is the subset of `groups.capabilities` this client reads.
 type groupCapabilities struct {
 	Methods []string `json:"methods"`
-	// SeatableProfiles is who may be seated in a room. It is kept so a future
-	// writer can offer exactly the profiles the service would accept.
+	// SeatableProfiles is who may be seated in a room. Nothing here reads it
+	// yet; it is decoded because a gateway that cannot name the profiles it
+	// would seat has not really answered the capability question.
 	SeatableProfiles []string `json:"seatable_profiles"`
+}
+
+// has reports whether the gateway listed one of its own methods. An answer that
+// does not list it is not support, whatever else the frame carried.
+func (c groupCapabilities) has(method string) bool {
+	for _, m := range c.Methods {
+		if m == method {
+			return true
+		}
+	}
+	return false
 }
 
 // groupRoom is one room as `groups.list` and `groups.state` report it.
@@ -113,18 +126,63 @@ type groupActor struct {
 
 // Room support is probed once per connection and remembered, so a gateway
 // without groups is asked exactly once rather than on every refresh.
+//
+// The record names the socket it was made on rather than the adapter, because
+// the adapter outlives a reconnect: a gateway that gained or lost the groups
+// family would otherwise be answered for from a stale probe for the life of the
+// process. A new socket is a new question.
 type roomSupport struct {
 	mu      sync.Mutex
+	conn    *wsConn
 	checked bool
 	ok      bool
+}
+
+// checkGroups asks the gateway whether it has the groups family, once per
+// connection. The lock is held across the probe so two concurrent refreshes
+// cannot both ask, and so the answer they share is one answer.
+func (a *Adapter) checkGroups(ctx context.Context) error {
+	w, err := a.conn(ctx)
+	if err != nil {
+		return err
+	}
+	a.rooms.mu.Lock()
+	defer a.rooms.mu.Unlock()
+	if a.rooms.conn == w && a.rooms.checked {
+		if a.rooms.ok {
+			return nil
+		}
+		return &adapter.Unsupported{What: "group chats"}
+	}
+	raw, err := w.call(ctx, "groups.capabilities", map[string]any{})
+	if err != nil {
+		if isMethodUnavailable(err) {
+			a.rooms.conn, a.rooms.checked, a.rooms.ok = w, true, false
+			return &adapter.Unsupported{What: "group chats"}
+		}
+		// A real failure says nothing about whether the gateway has groups, so
+		// it is not remembered: the next refresh asks again.
+		return groupFailure("groups.capabilities", err)
+	}
+	var caps groupCapabilities
+	if err := json.Unmarshal(raw, &caps); err != nil || !caps.has("groups.list") {
+		// An answer that does not decode, or that does not list the method this
+		// client is about to call, is not support: drawing a section over it
+		// would only turn the next request into an error on screen.
+		a.rooms.conn, a.rooms.checked, a.rooms.ok = w, true, false
+		return &adapter.Unsupported{What: "group chats"}
+	}
+	a.rooms.conn, a.rooms.checked, a.rooms.ok = w, true, true
+	return nil
 }
 
 // Rooms implements adapter.RoomReader.
 //
 // One call lists the rooms and one call per room reads its state, because the
 // list does not carry the driver status or the room's own context — the two
-// things the sidebar row shows. The number of rooms is small (a handful per
-// gateway), so this is a bounded fan-out rather than a paging problem.
+// things the sidebar row shows. The state calls run a few at a time rather than
+// one after another: a single slow room would otherwise spend the caller's whole
+// budget and leave every later room without its state.
 func (a *Adapter) Rooms(ctx context.Context) ([]core.Room, error) {
 	if err := a.checkGroups(ctx); err != nil {
 		return nil, err
@@ -160,21 +218,80 @@ func (a *Adapter) Rooms(ctx context.Context) ([]core.Room, error) {
 				ID: m.MemberID, Handle: m.Handle, Profile: m.Profile, DisplayName: m.DisplayName,
 			})
 		}
-		// The list is authoritative for membership; the state call adds what
-		// the room is doing. A state failure must not hide a room that the
-		// list just reported, so it is folded in only when it arrives.
-		if st, err := a.roomState(ctx, w, r.RoomID); err == nil {
-			applyRoomState(&room, st)
-		}
 		rooms = append(rooms, room)
 	}
+
+	// The list is authoritative for membership; the state call adds what the
+	// room is doing. A state failure must not hide a room that the list just
+	// reported, so each answer is folded into its own room as it arrives, and the
+	// first real failure is carried out with the rooms: a room drawn without its
+	// driver is a smaller loss than a room that silently lost it.
+	states := make([]*groupState, len(rooms))
+	var stateErr error
+	var errMu sync.Mutex
+	forEachBounded(len(rooms), roomStateConcurrency, func(i int) {
+		st, err := a.roomState(ctx, w, rooms[i].ID)
+		if err == nil {
+			states[i] = &st
+			return
+		}
+		if adapter.IsUnsupported(err) {
+			return
+		}
+		errMu.Lock()
+		if stateErr == nil {
+			stateErr = err
+		}
+		errMu.Unlock()
+	})
+	for i := range rooms {
+		if states[i] != nil {
+			applyRoomState(&rooms[i], *states[i])
+		}
+	}
+
 	sort.SliceStable(rooms, func(i, j int) bool { return rooms[i].Updated.After(rooms[j].Updated) })
-	return rooms, nil
+	return rooms, stateErr
+}
+
+// roomStateConcurrency is how many rooms are asked for their state at once. The
+// fan-out is small on purpose: the point is that one slow room cannot spend the
+// whole budget, not that a gateway is flooded.
+const roomStateConcurrency = 4
+
+// roomStateTimeout bounds one room's state call. A gateway that answers the
+// list but stalls on one room's driver must cost that room, not the rest.
+var roomStateTimeout = 5 * time.Second
+
+// forEachBounded runs fn for every index up to n, at most `width` at a time, and
+// waits for all of them. It is the smallest fan-out that keeps a slow call from
+// serialising the ones behind it.
+func forEachBounded(n, width int, fn func(i int)) {
+	if n <= 0 {
+		return
+	}
+	if width < 1 {
+		width = 1
+	}
+	sem := make(chan struct{}, width)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			fn(i)
+		}(i)
+	}
+	wg.Wait()
 }
 
 // roomState reads one room's state. It is a separate call because `groups.list`
 // is cheap and `groups.state` carries the live driver.
 func (a *Adapter) roomState(ctx context.Context, w *wsConn, roomID string) (groupState, error) {
+	ctx, cancel := context.WithTimeout(ctx, roomStateTimeout)
+	defer cancel()
 	raw, err := w.call(ctx, "groups.state", map[string]any{"room_id": roomID})
 	if err != nil {
 		return groupState{}, groupFailure("groups.state", err)
@@ -216,65 +333,41 @@ func applyRoomState(r *core.Room, st groupState) {
 	}
 }
 
-// checkGroups asks the gateway whether it has the groups family, once.
-func (a *Adapter) checkGroups(ctx context.Context) error {
-	a.rooms.mu.Lock()
-	checked, ok := a.rooms.checked, a.rooms.ok
-	a.rooms.mu.Unlock()
-	if checked {
-		if ok {
-			return nil
-		}
-		return &adapter.Unsupported{What: "group chats"}
-	}
-	w, err := a.conn(ctx)
-	if err != nil {
-		return err
-	}
-	raw, err := w.call(ctx, "groups.capabilities", map[string]any{})
-	if err != nil {
-		if isMethodUnavailable(err) {
-			a.rooms.mu.Lock()
-			a.rooms.checked, a.rooms.ok = true, false
-			a.rooms.mu.Unlock()
-			return &adapter.Unsupported{What: "group chats"}
-		}
-		return groupFailure("groups.capabilities", err)
-	}
-	var caps groupCapabilities
-	_ = json.Unmarshal(raw, &caps)
-	a.rooms.mu.Lock()
-	a.rooms.checked, a.rooms.ok = true, true
-	a.rooms.mu.Unlock()
-	return nil
-}
-
 // RoomTranscript implements adapter.RoomReader: a room's log as events.
 //
-// `groups.log` pages by sequence, so a full read walks forward from zero. The
-// cap is the same kind of bound the session transcript has: a room that keeps
-// answering "there is more" must not turn one read into an unbounded walk.
-func (a *Adapter) RoomTranscript(ctx context.Context, key core.SessionKey, limit int) ([]core.Event, error) {
+// `groups.log` pages forward by sequence, so the walk starts at zero and reads
+// every page it is offered. The newest events are the ones a person is looking
+// at, so the answer is the newest `limit` of what was read and HasMore says that
+// older readable events were dropped — the same shape a session page has, where
+// the pane opens at the tail and scrolls back.
+func (a *Adapter) RoomTranscript(ctx context.Context, key core.SessionKey, limit int) (adapter.TranscriptPage, error) {
 	roomID, ok := core.RoomIDOf(key)
 	if !ok {
-		return nil, &adapter.NoSession{ID: key.ID}
+		return adapter.TranscriptPage{}, &adapter.NoSession{ID: key.ID}
 	}
 	if err := a.checkGroups(ctx); err != nil {
-		return nil, err
+		return adapter.TranscriptPage{}, err
 	}
 	w, err := a.conn(ctx)
 	if err != nil {
-		return nil, err
+		return adapter.TranscriptPage{}, err
 	}
-	const pageSize = 500
+	// The page cap is the same kind of bound the session transcript has: a room
+	// that keeps answering "there is more" must not turn one read into an
+	// unbounded walk.
+	const (
+		pageSize = 500
+		pageCap  = 40
+	)
 	var events []core.Event
-	since := int64(0)
-	for page := 0; page < 40; page++ {
+	var since, cursor int64
+	capped := false
+	for page := 0; page < pageCap; page++ {
 		raw, err := w.call(ctx, "groups.log", map[string]any{
 			"room_id": roomID, "since_seq": since, "limit": pageSize,
 		})
 		if err != nil {
-			return nil, groupFailure("groups.log", err)
+			return adapter.TranscriptPage{}, groupFailure("groups.log", err)
 		}
 		var body struct {
 			Events  []groupEvent `json:"events"`
@@ -282,30 +375,52 @@ func (a *Adapter) RoomTranscript(ctx context.Context, key core.SessionKey, limit
 			HasMore bool         `json:"has_more"`
 		}
 		if err := json.Unmarshal(raw, &body); err != nil {
-			return nil, fmt.Errorf("hermes: groups.log: %w", err)
+			return adapter.TranscriptPage{}, fmt.Errorf("hermes: groups.log: %w", err)
 		}
 		if len(body.Events) == 0 {
+			break
+		}
+		next := since
+		for _, e := range body.Events {
+			if e.Seq > next {
+				next = e.Seq
+			}
+		}
+		// A gateway that answers the same page again without advancing would
+		// otherwise be appended forty times over. Both the sequence the walk
+		// moves on and the cursor the gateway reports have to move, because a
+		// cursor that repeats is the same page however the events look. The
+		// check comes before the append: a repeated page contributes nothing.
+		if next <= since || (body.Cursor > 0 && body.Cursor <= cursor) {
 			break
 		}
 		for _, e := range body.Events {
 			if ev, ok := roomEvent(roomID, e); ok {
 				events = append(events, ev)
 			}
-			if e.Seq > since {
-				since = e.Seq
-			}
 		}
+		since, cursor = next, body.Cursor
 		if !body.HasMore {
 			break
 		}
-		if limit > 0 && len(events) >= limit {
-			break
+		if page == pageCap-1 {
+			capped = true
 		}
 	}
-	if limit > 0 && len(events) > limit {
-		events = events[len(events)-limit:]
+	page := adapter.TranscriptPage{Events: events}
+	if since > 0 {
+		page.Cursor = strconv.FormatInt(since, 10)
 	}
-	return events, nil
+	// HasMore is about events a person can read, not about the log's length: the
+	// cap cutting the walk short is only "more" if readable events may sit past
+	// it. The newest events are what the pane shows, so the rest are dropped.
+	if limit > 0 && len(events) > limit {
+		page.Events = events[len(events)-limit:]
+		page.HasMore = true
+	} else if capped {
+		page.HasMore = true
+	}
+	return page, nil
 }
 
 // roomEvent maps one room-log entry onto a transcript event.
@@ -369,9 +484,6 @@ func isMethodUnavailable(err error) bool {
 func groupFailure(method string, err error) error {
 	if isMethodUnavailable(err) {
 		return &adapter.Unsupported{What: "group chats"}
-	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return err
 	}
 	return err
 }

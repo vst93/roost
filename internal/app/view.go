@@ -1825,6 +1825,12 @@ func (a *App) maybeLoadOlderTranscript() {
 	if !a.transcriptMore || a.transcriptOlder || a.loading || a.loadErr != nil || !a.hasSel || a.terminalOnly() {
 		return
 	}
+	// A room's log is read from its start and cut to the newest page, so its
+	// cursor is the newest sequence read and there is no page before it to walk
+	// to. Scrolling up must not ask for one.
+	if _, isRoom := core.RoomIDOf(a.selected); isRoom {
+		return
+	}
 	// ScrollState is the stable signal: List.Visible can remain stale for a
 	// frame while a virtualized row is being measured. MaxY guards the first
 	// layout frame so opening a session does not immediately page past the
@@ -1836,6 +1842,20 @@ func (a *App) maybeLoadOlderTranscript() {
 }
 
 func (a *App) transcriptHistoryControls(c *ui.Context) {
+	// A room's log is read from its start and cut to the newest page, so its
+	// cursor is the newest sequence read and not a way back into the log: a
+	// "load earlier" control here would ask the session path for a conversation
+	// that is not one. The pane opens at the room's tail — but a tail that was
+	// cut is worth saying, because a room that begins mid-sentence otherwise
+	// reads as a room that was written that way.
+	if _, isRoom := core.RoomIDOf(a.selected); isRoom {
+		if a.transcriptMore {
+			ui.Row(c).Width(a.proseWidth(c)).AlignSelf(ui.Center).Padding(Space4, transcriptPad).Children(func() {
+				ui.Text(c, S("rooms.truncated")).FontSize(11).TextColor(a.pal.Text3).Wrap()
+			})
+		}
+		return
+	}
 	// The herdr transcript loads earlier pages on upward scroll. A fixed
 	// button at the top sits behind its floating session title.
 	showLoadEarlier := a.transcriptMore && inventoryOf(a.sourceOf(a.selected.Source).Kind) != inventoryHerdr

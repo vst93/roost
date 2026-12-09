@@ -84,8 +84,13 @@ type RoomReader interface {
 	// Returning adapter.Unsupported means this runtime has no group support;
 	// any other error is a real failure and is shown.
 	Rooms(ctx context.Context) ([]core.Room, error)
-	// RoomTranscript reads a room's conversation as transcript events. The key
-	// is the room's own key (core.Room.Key()), so the reader can be the same
-	// one the window uses for sessions.
-	RoomTranscript(ctx context.Context, key core.SessionKey, limit int) ([]core.Event, error)
+	// RoomTranscript reads a room's conversation as transcript events, newest
+	// last. The key is the room's own key (core.Room.Key()), so the reader can
+	// be the same one the window uses for sessions.
+	//
+	// Events is the newest `limit` readable events, Cursor names the newest
+	// sequence read, and HasMore says that older events exist before them — the
+	// same three facts a session page carries, so the window can say that a room
+	// is not fully read instead of guessing.
+	RoomTranscript(ctx context.Context, key core.SessionKey, limit int) (TranscriptPage, error)
 }

@@ -61,26 +61,48 @@ func (a *App) inventoryRooms() []core.Room {
 // roomSectionHeader draws the section's heading, in the same inset block as a
 // session section's.
 func (a *App) roomSectionHeader(c *ui.Context, it sidebarItem) {
-	row := ui.Row(c).FillWidth().Padding(Space12, Space16, Space8, Space16).Gap(Space8).AlignItems(ui.Center).
-		MinHeight(a.tapMin()).Radius(RadiusControl).
-		Focusable().Role(ui.RoleButton).Label(S("rooms.section")).Transition(colourTransition(c))
-	if row.Hovered() {
-		row.Background(a.pal.hoverWash())
-	}
-	row.Children(func() {
-		name := "chevron-down"
-		if a.collapsedRooms {
-			name = "chevron-right"
+	ui.Column(c).Children(func() {
+		row := ui.Row(c).FillWidth().Padding(Space12, Space16, Space8, Space16).Gap(Space8).AlignItems(ui.Center).
+			MinHeight(a.tapMin()).Radius(RadiusControl).
+			Focusable().Role(ui.RoleButton).Label(S("rooms.section")).Transition(colourTransition(c))
+		if row.Hovered() {
+			row.Background(a.pal.hoverWash())
 		}
-		ui.Icon(c, icon(name)).Size(11, 11).TextColor(a.pal.Text3)
-		ui.Text(c, S("rooms.section")).FontSize(FontLabel).Bold().
-			LetterSpacing(TrackingLabel(FontLabel)).TextColor(a.pal.Text3)
-		ui.Text(c, fmt.Sprint(it.roomCount)).FontSize(11).TextColor(a.pal.Text3)
+		row.Children(func() {
+			name := "chevron-down"
+			if a.collapsedRooms {
+				name = "chevron-right"
+			}
+			ui.Icon(c, icon(name)).Size(11, 11).TextColor(a.pal.Text3)
+			ui.Text(c, S("rooms.section")).FontSize(FontLabel).Bold().
+				LetterSpacing(TrackingLabel(FontLabel)).TextColor(a.pal.Text3)
+			ui.Text(c, fmt.Sprint(it.roomCount)).FontSize(11).TextColor(a.pal.Text3)
+		})
+		if row.Clicked() {
+			a.collapsedRooms = !a.collapsedRooms
+			a.refresh()
+		}
+		// A groups read that failed is said once, under the heading, rather than
+		// as an empty section: the rooms listed above it are the last ones that
+		// were read, and the person needs to know they may be stale.
+		if a.roomsUnavailable() {
+			ui.Row(c).Padding(0, Space16, Space4, Space16).Children(func() {
+				ui.Text(c, S("rooms.unavailable")).FontSize(11).TextColor(a.pal.Text2).MaxLines(1)
+			})
+		}
 	})
-	if row.Clicked() {
-		a.collapsedRooms = !a.collapsedRooms
-		a.refresh()
+}
+
+// roomsUnavailable reports whether any source this inventory draws failed its
+// last groups read. It is per inventory for the same reason the section is: a
+// failure in a source this window is not showing is not this list's news.
+func (a *App) roomsUnavailable() bool {
+	for _, conn := range a.inventoryConnections() {
+		if a.client.RoomErr(conn.Source.ID) != nil {
+			return true
+		}
 	}
+	return false
 }
 
 // roomRow draws one room: its name, how many agents are seated, and what the
@@ -179,7 +201,7 @@ func (a *App) loadRoom(k core.SessionKey) {
 	a.loadCancel = cancel
 	go func() {
 		defer cancel()
-		evs, err := cl.RoomTranscript(ctx, k, 500)
+		page, err := cl.RoomTranscript(ctx, k, 500)
 		a.update(func() {
 			if a.client != cl || a.selected != k || !a.hasSel || a.loadSeq != seq {
 				return
@@ -191,13 +213,13 @@ func (a *App) loadRoom(k core.SessionKey) {
 				return
 			}
 			a.loadErr = nil
-			// A room's log is read whole, not paged: the gateway caps one
-			// answer at 500 events, which is what a room holds in a sitting,
-			// and there is no cursor to walk backwards with.
-			a.transcript = evs
-			a.transcriptMore, a.transcriptOlder, a.transcriptHistoryFull = false, false, false
-			a.historyCursor = ""
-			a.transcriptOlder = false
+			// A room's log is read from the start and cut to its newest page, so
+			// the cursor it reports is the newest sequence read, not a way back
+			// into the log: the pane shows the tail and says so when there is
+			// more above it.
+			a.transcript = page.Events
+			a.transcriptMore, a.transcriptOlder, a.transcriptHistoryFull = page.HasMore, false, false
+			a.historyCursor = page.Cursor
 			a.rememberTranscript(k)
 			a.reindexFind()
 			if a.restoreOnLoad {

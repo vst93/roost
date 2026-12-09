@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,13 +23,45 @@ type roomsFixture struct {
 	rooms      []core.Room
 	roomsErr   error
 	transcript []core.Event
+	// transcriptMore and transcriptCursor are what the room's log reports about
+	// the page it returned.
+	transcriptMore   bool
+	transcriptCursor string
 	// calls counts Rooms calls, so a test can tell a re-read from a redraw.
 	calls *int
+	// failure, when set, is read on every call so a test can make the next read
+	// fail: the fixture is copied into the client, so a plain field would never
+	// be seen again.
+	failure *roomsFailure
+}
+
+// roomsFailure is the mutable half of the fixture: whether the runtime's next
+// groups read works.
+type roomsFailure struct {
+	mu  sync.Mutex
+	err error
+}
+
+func (f *roomsFailure) set(err error) {
+	f.mu.Lock()
+	f.err = err
+	f.mu.Unlock()
+}
+
+func (f *roomsFailure) get() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.err
 }
 
 func (f roomsFixture) Rooms(context.Context) ([]core.Room, error) {
 	if f.calls != nil {
 		*f.calls++
+	}
+	if f.failure != nil {
+		if err := f.failure.get(); err != nil {
+			return nil, err
+		}
 	}
 	if f.roomsErr != nil {
 		return nil, f.roomsErr
@@ -35,11 +69,11 @@ func (f roomsFixture) Rooms(context.Context) ([]core.Room, error) {
 	return f.rooms, nil
 }
 
-func (f roomsFixture) RoomTranscript(_ context.Context, k core.SessionKey, _ int) ([]core.Event, error) {
+func (f roomsFixture) RoomTranscript(_ context.Context, k core.SessionKey, _ int) (adapter.TranscriptPage, error) {
 	if _, ok := core.RoomIDOf(k); !ok {
-		return nil, &adapter.NoSession{ID: k.ID}
+		return adapter.TranscriptPage{}, &adapter.NoSession{ID: k.ID}
 	}
-	return f.transcript, nil
+	return adapter.TranscriptPage{Events: f.transcript, HasMore: f.transcriptMore, Cursor: f.transcriptCursor}, nil
 }
 
 // aRoom is one room as the fixture reports it: two agents seated, one working.
@@ -218,5 +252,98 @@ func TestFilteredEmptyConversationsStillExplainThemselvesUnderRooms(t *testing.T
 	tt.Frame()
 	if n := countTextNamed(tt, S("sidebar.noMatches")); n != 0 {
 		t.Fatalf("the empty result is explained with nothing filtered (%d nodes)", n)
+	}
+}
+
+// A room whose log has more above the page it returned must not draw the pane as
+// a complete read. The page's own HasMore is the only honest source for that, and
+// it used to be hardcoded false.
+func TestRoomTranscriptMoreComesFromThePage(t *testing.T) {
+	room := aRoom("demo")
+	a := roomsTestApp(t, roomsFixture{
+		rooms:            []core.Room{room},
+		transcript:       []core.Event{{ID: "e2", Kind: core.EventMessage, Role: core.RoleUser, Text: "newest"}},
+		transcriptMore:   true,
+		transcriptCursor: "41",
+	})
+	a.open(room.Key())
+	waitForApp(t, a, func() bool { return len(a.transcript) == 1 })
+	if !a.transcriptMore {
+		t.Fatal("a page that said older events exist was drawn as a complete read")
+	}
+	if a.historyCursor == "" {
+		t.Fatal("the page's cursor was dropped, so the pane cannot say where it is")
+	}
+}
+
+// A real groups failure is not invisible. The section keeps the rooms it last
+// read and says, in one line, that it could not read them again — the client's
+// roomErr is what carries that, and nothing read it before.
+func TestAFailedGroupsReadIsSaidUnderTheHeading(t *testing.T) {
+	room := aRoom("demo")
+	calls := 0
+	fail := &roomsFailure{}
+	a := roomsTestApp(t, roomsFixture{rooms: []core.Room{room}, calls: &calls, failure: fail})
+
+	// The runtime's next read fails for real: not a runtime without groups, a
+	// failure.
+	fail.set(errors.New("gateway said no"))
+	a.client.Apply(core.Notice{Source: "demo", RoomsChanged: true})
+	waitForApp(t, a, func() bool { return a.client.RoomErr("demo") != nil })
+
+	// The rooms are still the last known ones: a failed read is not a disbanded
+	// room.
+	if rooms := a.client.Rooms(); len(rooms) != 1 || rooms[0].ID != room.ID {
+		t.Fatalf("a failed re-read dropped the rooms: %+v", rooms)
+	}
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if n := countTextNamed(tt, S("rooms.unavailable")); n != 1 {
+		t.Fatalf("%q is drawn %d times, want 1", S("rooms.unavailable"), n)
+	}
+	if n := countRoleNamed(tt, ui.RoleButton, S("rooms.section")); n != 1 {
+		t.Fatalf("the section is still drawn %d times, want 1", n)
+	}
+
+	// A later read that works retires the line: it describes a state, and the
+	// state has ended.
+	fail.set(nil)
+	a.client.Apply(core.Notice{Source: "demo", RoomsChanged: true})
+	waitForApp(t, a, func() bool { return a.client.RoomErr("demo") == nil })
+	tt.Frame()
+	if n := countTextNamed(tt, S("rooms.unavailable")); n != 0 {
+		t.Fatalf("the failure line outlived the failure (%d nodes)", n)
+	}
+}
+
+// A room's log is cut to its newest page, so the pane opens at the tail. What
+// it must not do is offer to load what it cannot: the "load earlier" button
+// belongs to the session path, and asking it for a room would page a
+// conversation that is not one. The cut is still stated, in one grey sentence.
+func TestTruncatedRoomSaysSoInsteadOfOfferingADeadButton(t *testing.T) {
+	room := aRoom("demo")
+	a := roomsTestApp(t, roomsFixture{rooms: []core.Room{room}, transcript: []core.Event{
+		{ID: "e1", Kind: core.EventMessage, Role: core.RoleUser, Text: "有人吗", At: time.Unix(10, 0)},
+		{ID: "e2", Kind: core.EventMessage, Role: core.RoleAssistant, Speaker: "pm", Text: "在。", At: time.Unix(11, 0)},
+	}})
+	a.open(room.Key())
+	waitForApp(t, a, func() bool { return !a.loading && len(a.transcript) == 2 })
+
+	// The fixture's log fits in one page: nothing was cut, so nothing is said.
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if n := countTextNamed(tt, S("rooms.truncated")); n != 0 {
+		t.Fatalf("a complete room says its log was cut (%d nodes)", n)
+	}
+
+	// Cut, it says so — and still offers no button, because there is no page
+	// before the tail to ask for.
+	a.transcriptMore = true
+	tt.Frame()
+	if n := countTextNamed(tt, S("rooms.truncated")); n != 1 {
+		t.Fatalf("a truncated room is explained %d times, want 1", n)
+	}
+	if n := countNamed(tt, S("history.loadEarlier")); n != 0 {
+		t.Fatalf("a room offers %q, which cannot load anything", S("history.loadEarlier"))
 	}
 }
