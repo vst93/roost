@@ -117,6 +117,16 @@
   圆角的块。分组标题曾经是全宽行，hover 时底色一路画到窗口边缘，看起来像横跨面板的一道
   横杠而不是指针下的一行。门禁 `TestSidebarSectionHoverStaysInsideTheLens`（读像素）与
   `TestSidebarHeadingAndRowShareOneInset`（读几何）。
+- **分组标题是章节标签，不是一行**。同宽不等于同形：块的宽和圆角跟行走，高度和节奏不跟。
+  块高 `SectionHeaderHeight`（28，手机上仍受 `TouchTarget` 兜底），名字 `FontLabel` 加粗
+  `Text2`，计数 `FontLabel` 不加粗 `Text3` 并**推到块的右缘**，箭头 10。
+  三条都是被实测推翻过才写下的：改之前计数离名字只有 9 点、同字号同字重同墨色，
+  「Terminal 4」读成一个词；第一组末行到第二组标题只比行距多 2 点，两组连成一片；
+  标题中心离自己首行 33.5 点，比行距还小，标题没有属于自己的空间。
+  分隔靠**标题外层的 `MarginTop`（`Space12`，首组不加）**，不靠标题内边距——
+  内边距会把呼吸塞进标题自己身上，让它离上一组和下一组一样远，两边都不属于。
+  所有分组共用 `sectionHeading` 一处实现：状态桶、工作区、历史工具、群聊段。
+  门禁 `TestSectionHeadingReadsAsAChapterNotARow`、`TestSectionCountSitsAtTheFarEnd`。
 - **材质下静止态不画底**，否则整行会盖住玻璃。
 
 **悬浮标题栏（高 52）**

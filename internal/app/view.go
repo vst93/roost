@@ -861,7 +861,18 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, selec
 		// a full-bleed wash on a 320-point sidebar reached the window edge and
 		// read as a band drawn over the panel rather than as a row under the
 		// pointer.
-		ui.Row(c).Padding(0, Space12).Children(func() {
+		//
+		// A section that is not the first one carries a gap above it. Without
+		// it the distance from one group's last row to the next group's
+		// heading was two points more than the row pitch, so the two groups
+		// read as one run of rows and the heading between them read as another
+		// row. The gap is what makes the heading a boundary rather than an
+		// entry.
+		wrap := ui.Row(c).Padding(0, Space12)
+		if r.Index > 0 {
+			wrap.MarginTop(Space12)
+		}
+		wrap.Children(func() {
 			a.sidebarSectionHeader(c, it, closed)
 		})
 		return
@@ -869,30 +880,10 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, selec
 	a.sessionRow(c, r, it.row, selectedBounds)
 }
 
-// sidebarSectionHeader draws one section's heading: its chevron, name and
-// count, in the same inset block as a session row.
+// sidebarSectionHeader draws one section's heading and folds it on click. The
+// block itself is sectionHeading's, so every kind of section looks the same.
 func (a *App) sidebarSectionHeader(c *ui.Context, it sidebarItem, closed bool) {
-	row := ui.Row(c).FillWidth().Padding(Space12, Space16, Space8, Space16).Gap(Space8).AlignItems(ui.Center).
-		MinHeight(a.tapMin()).Radius(RadiusControl).
-		Focusable().Role(ui.RoleButton).Label(it.group.Title).Transition(colourTransition(c))
-	if row.Hovered() {
-		// The same wash a session row takes, not the palette's opaque Hover:
-		// on the sidebar's lens an opaque grey reads as a band drawn over the
-		// panel, and it did not match the rows it sits above.
-		row.Background(a.pal.hoverWash())
-	}
-	row.Children(func() {
-		name := "chevron-down"
-		if closed {
-			name = "chevron-right"
-		}
-		ui.Icon(c, icon(name)).Size(11, 11).TextColor(a.pal.Text3)
-		// A section label: small, so it takes the reference's open
-		// tracking (0.02em) rather than the display's tight one.
-		ui.Text(c, it.group.Title).FontSize(FontLabel).Bold().
-			LetterSpacing(TrackingLabel(FontLabel)).TextColor(a.pal.Text3)
-		ui.Text(c, fmt.Sprint(len(it.group.Rows))).FontSize(11).TextColor(a.pal.Text3)
-	})
+	row := a.sectionHeading(c, it.group.Title, fmt.Sprint(len(it.group.Rows)), closed)
 	if row.Clicked() {
 		if it.workspace.source != "" {
 			if a.collapsedWorkspaces == nil {
@@ -908,6 +899,51 @@ func (a *App) sidebarSectionHeader(c *ui.Context, it sidebarItem, closed bool) {
 		a.sidebarNav.collapsed[it.group.Bucket] = !closed
 		a.refresh()
 	}
+}
+
+// sectionHeading is one group's heading block: a chevron, the group's name and
+// its count, and nothing else. Every section in the sidebar draws through it —
+// the three status buckets, a workspace, a tool in the archive, and the rooms —
+// so the headings cannot drift apart into two slightly different rows.
+//
+// The block is a chapter label, not an entry. Three things make that true, and
+// each of them was wrong before:
+//
+//   - The count sits at the far end of the block instead of pressed against the
+//     name. At eight points from the name, in the same size, weight and ink, the
+//     pair read as one word — "Terminal 4" — rather than as a name and a number
+//     about the section.
+//   - The name takes Text2 and the count Text3. The name is the thing a person
+//     scans for; the count is a fact about it, and one step of ink says so
+//     without a second weight or a second size.
+//   - The block is 28 high with a 4-point bottom pad, so it ends close to the
+//     rows it owns instead of floating halfway between two groups. The gap that
+//     separates groups is the wrapper's, above the block, not inside it.
+func (a *App) sectionHeading(c *ui.Context, title, count string, closed bool) ui.Element {
+	row := ui.Row(c).FillWidth().Padding(Space8, Space16, Space4, Space16).Gap(Space8).AlignItems(ui.Center).
+		MinHeight(max(SectionHeaderHeight, a.tapMin())).Radius(RadiusControl).
+		Focusable().Role(ui.RoleButton).Label(title).Transition(colourTransition(c))
+	if row.Hovered() {
+		// The same wash a session row takes, not the palette's opaque Hover:
+		// on the sidebar's lens an opaque grey reads as a band drawn over the
+		// panel, and it did not match the rows it sits above.
+		row.Background(a.pal.hoverWash())
+	}
+	row.Children(func() {
+		name := "chevron-down"
+		if closed {
+			name = "chevron-right"
+		}
+		ui.Icon(c, icon(name)).Size(10, 10).TextColor(a.pal.Text3)
+		// A section label: small, so it takes the reference's open
+		// tracking (0.02em) rather than the display's tight one. It grows so
+		// the count is pushed to the block's far edge: a number about the
+		// section belongs at the end of the line, not inside the name.
+		ui.Text(c, title).FontSize(FontLabel).Bold().
+			LetterSpacing(TrackingLabel(FontLabel)).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
+		ui.Text(c, count).FontSize(FontLabel).TextColor(a.pal.Text3).Shrink(0)
+	})
+	return row
 }
 
 // Keep a quiet textual distinction even without color perception.

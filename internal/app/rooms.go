@@ -59,25 +59,11 @@ func (a *App) inventoryRooms() []core.Room {
 }
 
 // roomSectionHeader draws the section's heading, in the same inset block as a
-// session section's.
+// session section's: both go through sectionHeading, so a room heading cannot
+// drift into a slightly different row.
 func (a *App) roomSectionHeader(c *ui.Context, it sidebarItem) {
 	ui.Column(c).Children(func() {
-		row := ui.Row(c).FillWidth().Padding(Space12, Space16, Space8, Space16).Gap(Space8).AlignItems(ui.Center).
-			MinHeight(a.tapMin()).Radius(RadiusControl).
-			Focusable().Role(ui.RoleButton).Label(S("rooms.section")).Transition(colourTransition(c))
-		if row.Hovered() {
-			row.Background(a.pal.hoverWash())
-		}
-		row.Children(func() {
-			name := "chevron-down"
-			if a.collapsedRooms {
-				name = "chevron-right"
-			}
-			ui.Icon(c, icon(name)).Size(11, 11).TextColor(a.pal.Text3)
-			ui.Text(c, S("rooms.section")).FontSize(FontLabel).Bold().
-				LetterSpacing(TrackingLabel(FontLabel)).TextColor(a.pal.Text3)
-			ui.Text(c, fmt.Sprint(it.roomCount)).FontSize(11).TextColor(a.pal.Text3)
-		})
+		row := a.sectionHeading(c, S("rooms.section"), fmt.Sprint(it.roomCount), a.collapsedRooms)
 		if row.Clicked() {
 			a.collapsedRooms = !a.collapsedRooms
 			a.refresh()
