@@ -304,6 +304,101 @@ func TestFollowingTheEndIsRemembered(t *testing.T) {
 	}
 }
 
+// followTestApp is a conversation long enough to scroll, framed so the list has
+// a laid-out geometry: before a frame, Visible and AtEnd mean nothing.
+func followTestApp(t *testing.T) (*App, *ui.Tester) {
+	t.Helper()
+	a := newTest(t)
+	waitSessions(t, a)
+	k := core.SessionKey{Source: "demo", ID: "s1"}
+	a.selected, a.hasSel = k, true
+	// The session's own read is still on its way and would replace the
+	// transcript below; a frame drains it, so the list scrolls what the test
+	// built rather than what the demo reports.
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	waitLoad(t, a)
+	tt.Frame()
+	for i := 0; i < 40; i++ {
+		a.transcript = append(a.transcript, core.Event{
+			ID: "e" + string(rune('A'+i)), Kind: core.EventMessage, Role: core.RoleAssistant,
+			Text: strings.Repeat("a line of the conversation. ", 4),
+		})
+	}
+	a.following = true
+	tt.Frame()
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	return a, tt
+}
+
+// TestScrollingBackToTheEndFollowsAgain: one scroll up used to end following
+// for the rest of the session, because syncTranscriptFollowState only ever
+// cleared the flag. Coming back to the bottom has to set it again.
+func TestScrollingBackToTheEndFollowsAgain(t *testing.T) {
+	a, tt := followTestApp(t)
+	a.transcriptScroll.Y = a.transcriptScroll.MaxY - 120
+	tt.Frame()
+	tt.Frame()
+	if a.following {
+		t.Fatal("scrolling up kept following the end")
+	}
+	a.transcriptScroll.Y = a.transcriptScroll.MaxY
+	tt.Frame()
+	tt.Frame()
+	if !a.following {
+		t.Fatalf("back at the end (Y=%.1f maxY=%.1f atEnd=%v) did not follow again",
+			a.transcriptScroll.Y, a.transcriptScroll.MaxY, a.list.AtEnd())
+	}
+}
+
+// TestANewMessageArrivesInViewWhenStoppedNearTheEnd: being near the bottom
+// counts as being at it, within FollowSlack, so a new message is scrolled into
+// view; further up it is not, because a person reading history must not be
+// yanked to the bottom.
+func TestANewMessageArrivesInViewWhenStoppedNearTheEnd(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		offset  float32
+		follows bool
+	}{
+		{"at the end", 0, true},
+		{"inside the slack", Space16, true},
+		{"reading history", 4 * Space32, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, tt := followTestApp(t)
+			a.transcriptScroll.Y = a.transcriptScroll.MaxY - c.offset
+			tt.Frame()
+			tt.Frame()
+			if a.following != c.follows {
+				t.Fatalf("%g from the end: following=%v, want %v", c.offset, a.following, c.follows)
+			}
+			before := a.transcriptScroll.Y
+			a.transcript = append(a.transcript, core.Event{
+				ID: "new", Kind: core.EventMessage, Role: core.RoleAssistant,
+				Text: strings.Repeat("a brand new line. ", 6),
+			})
+			a.refresh()
+			tt.Frame()
+			tt.Advance(500 * time.Millisecond)
+			tt.Frame()
+			_, last := a.list.Visible()
+			if c.follows {
+				if last != len(a.transcript)-1 {
+					t.Fatalf("the new message is not in view: last visible row %d of %d", last, len(a.transcript)-1)
+				}
+				return
+			}
+			// Reading history: the pane stays exactly where it was, so the
+			// lines being read do not move under the eye.
+			if a.transcriptScroll.Y != before {
+				t.Fatalf("reading history was yanked from %g to %g", before, a.transcriptScroll.Y)
+			}
+		})
+	}
+}
+
 func TestTranscriptRefreshKeepsEarlierLoadedPages(t *testing.T) {
 	existing := []core.Event{
 		{ID: "old", Kind: core.EventMessage, Role: core.RoleAssistant, Text: "old"},

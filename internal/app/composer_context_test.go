@@ -96,7 +96,7 @@ func TestContextRingUsesProgressAndSeverityInk(t *testing.T) {
 	}
 }
 
-func TestUserBubbleGrowsToEightyPercentOfReadingColumn(t *testing.T) {
+func TestUserBubbleGrowsToNinetyPercentOfReadingColumn(t *testing.T) {
 	for _, width := range []int{390, 720, 1040} {
 		a := newTestNoSource(t)
 		for _, text := range []string{"Hi", strings.Repeat("A wide user message needs space to breathe. ", 20)} {
@@ -118,8 +118,8 @@ func TestUserBubbleGrowsToEightyPercentOfReadingColumn(t *testing.T) {
 			if text == "Hi" && (widthAtCenter < 30 || widthAtCenter >= width/2) {
 				t.Errorf("%d: short bubble should fit its text, got %d", width, widthAtCenter)
 			}
-			if text != "Hi" && (widthAtCenter < width*80/100-4 || widthAtCenter > width*80/100+1) {
-				t.Errorf("%d: long bubble width = %d, want 80%%", width, widthAtCenter)
+			if text != "Hi" && (widthAtCenter < width*90/100-4 || widthAtCenter > width*90/100+1) {
+				t.Errorf("%d: long bubble width = %d, want 90%%", width, widthAtCenter)
 			}
 		}
 	}

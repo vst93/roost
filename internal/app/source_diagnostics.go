@@ -64,7 +64,6 @@ func (a *App) openSourceSettings(id core.SourceID) {
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
-	a.groupManager = nil
 	a.queueDetail = nil
 	a.screen = ScreenSettings
 	a.editSource(a.sourceOf(id))

@@ -68,11 +68,6 @@ func TestLocalTitleDisplayFilterAndOriginalRuntime(t *testing.T) {
 	if q := a.localQueues("review launch"); len(q) != 1 || q[0].key != k {
 		t.Fatal("queue alias")
 	}
-	a.openGroupManager(k)
-	if a.groupManager.title != "Review launch" {
-		t.Fatal("group alias")
-	}
-	a.closeGroupManager()
 	a.openLocalTitle(k)
 	p = a.titlePanel
 	p.text = ""

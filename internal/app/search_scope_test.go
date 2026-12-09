@@ -13,7 +13,7 @@ import (
 	"github.com/vst93/roost/internal/store"
 )
 
-type scopeSearchFixture struct{ groupFixture }
+type scopeSearchFixture struct{ testFixture }
 
 func (scopeSearchFixture) Caps() core.Cap { return core.CapList | core.CapRead | core.CapSearch }
 func (scopeSearchFixture) Search(context.Context, string, int) ([]core.SearchHit, error) {
@@ -26,7 +26,7 @@ func searchScopeTestApp(t *testing.T) *App {
 	for _, id := range []core.SourceID{"A", "B"} {
 		a.client.Add(t.Context(), core.Source{ID: id, Kind: core.KindHermes, Name: "Same name"}, func(core.Source) (adapter.Adapter, error) { return scopeSearchFixture{}, nil })
 	}
-	a.client.Add(t.Context(), core.Source{ID: "R", Kind: core.KindClaude}, func(core.Source) (adapter.Adapter, error) { return groupFixture{}, nil })
+	a.client.Add(t.Context(), core.Source{ID: "R", Kind: core.KindClaude}, func(core.Source) (adapter.Adapter, error) { return testFixture{}, nil })
 	until := time.Now().Add(time.Second)
 	for len(a.client.Sessions()) != 9 && time.Now().Before(until) {
 		waitTickOf(a)

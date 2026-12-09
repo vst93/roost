@@ -134,10 +134,11 @@ func Dark() Palette {
 		Done:    ui.Hex("#4be07a"),
 		Unknown: ui.Hex("#9a9aa3"), // dot only: 3.2:1 on the same glass
 
-		// The bubble is the lightest depth and the code block the deepest, so
-		// both stay inside the three-grey scale rather than adding shades to
-		// it: a message is raised, code is set into the page.
-		Bubble: ui.Hex("#3a3a3c"),
+		// A user message is the one thing in the transcript that is *yours*,
+		// so it carries the accent's tint rather than a fourth grey: the three
+		// depths stay three, and the bubble reads as a distinct object without
+		// a border. It is measured against the canvas, not chosen by eye.
+		Bubble: ui.Hex("#2b4a6e"),
 		Code:   ui.Hex("#1c1c1e"),
 		Danger: ui.Hex("#ff8a80"),
 
@@ -180,7 +181,10 @@ func Light() Palette {
 		Done:    ui.Hex("#1a522d"),
 		Unknown: ui.Hex("#565660"),
 
-		Bubble: ui.Hex("#ebebef"),
+		// The light palette's bubble is the same decision in the other
+		// direction: a blue-tinted surface a clear step off the canvas, so a
+		// message stays distinct without borrowing a grey from the toolbar.
+		Bubble: ui.Hex("#b9d2f0"),
 		Code:   ui.Hex("#ffffff"),
 		Danger: ui.Hex("#a8180f"),
 
@@ -227,6 +231,12 @@ const (
 	Space16 float32 = 16
 	Space24 float32 = 24
 	Space32 float32 = 32
+
+	// FollowSlack is how far from the end still counts as the end, for
+	// following a conversation: roughly two lines of body text. A person who
+	// scrolled back and stopped a line short meant the bottom, not a position
+	// they want preserved.
+	FollowSlack float32 = Space32
 )
 
 // The type scale, in DIPs.

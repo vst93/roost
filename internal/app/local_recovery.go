@@ -29,7 +29,6 @@ func (a *App) openLocalRecovery() {
 	a.drafts = nil
 	a.closePalette()
 	a.closeNewChat()
-	a.groupManager = nil
 	a.queueDetail = nil
 	a.localRecovery = true
 	a.localRecoveryNotice = ""

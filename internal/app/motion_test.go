@@ -212,7 +212,6 @@ func TestDialogsOpenUnderReduceMotion(t *testing.T) {
 				"requests":       a.openRequests,
 				"queues":         a.openQueues,
 				"drafts":         a.openDrafts,
-				"groups":         func() { a.openGroupManager(a.selected) },
 				"local title":    func() { a.openLocalTitle(a.selected) },
 			}
 			for name, fn := range open {

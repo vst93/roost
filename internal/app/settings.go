@@ -46,7 +46,6 @@ func (a *App) openSettings() {
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
-	a.groupManager = nil
 	a.cancelFormTest()
 	a.queueDetail = nil
 	a.screen = ScreenSettings
@@ -877,7 +876,6 @@ func (a *App) replaceConnections() {
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
-	a.groupManager = nil
 	a.sourceRetrying = nil
 	a.findTarget = nil
 	a.queueDetail = nil

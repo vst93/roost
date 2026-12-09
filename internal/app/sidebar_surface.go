@@ -270,9 +270,6 @@ func (a *App) sidebarFiltersActive() bool {
 	if strings.TrimSpace(n.query) != "" {
 		return true
 	}
-	if kind != inventoryHerdr && n.group != "" {
-		return true
-	}
 	if kind != inventoryHerdr && n.source != "" {
 		return true
 	}
@@ -306,7 +303,6 @@ func (a *App) resetSidebarFilters() {
 	// A source scope belongs to the inventory that can show more than one.
 	if kind != inventoryHerdr {
 		n.source = ""
-		n.group = ""
 	}
 	n.query = ""
 	surface := sidebarSurfaceFor(kind, n)
@@ -331,7 +327,6 @@ func (a *App) resetSidebarFilters() {
 func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
 	kind := a.inventory
 	n := a.sidebarNav
-	localGroups := a.localGroups().All()
 	settings := a.settings.Get()
 	query := strings.ToLower(strings.TrimSpace(n.query))
 	surface := sidebarSurfaceFor(kind, &n)
@@ -355,9 +350,6 @@ func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
 					continue
 				}
 			} else {
-				if !groupMatches(localGroups, n.group, s.Key()) {
-					continue
-				}
 				if n.pinned && !row.Pinned {
 					continue
 				}
@@ -400,8 +392,7 @@ func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
 			}
 			if query != "" {
 				text := s.WorkspaceLabel + " " + s.TabLabel + " " + row.Title + " " + s.Title + " " +
-					s.Cwd + " " + s.Agent + " " + a.sourceName(s.Source) + " " + string(s.Source) + " " +
-					groupNames(localGroups, s.Key())
+					s.Cwd + " " + s.Agent + " " + a.sourceName(s.Source) + " " + string(s.Source)
 				if !strings.Contains(strings.ToLower(text), query) {
 					continue
 				}

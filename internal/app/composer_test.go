@@ -81,7 +81,7 @@ func TestComposerFailedSaveKeepsTargetAndDraft(t *testing.T) {
 	}
 }
 
-type composerFixture struct{ groupFixture }
+type composerFixture struct{ testFixture }
 
 func (composerFixture) Caps() core.Cap { return core.CapList | core.CapRead | core.CapSend }
 
@@ -229,7 +229,7 @@ func TestComposerProtectsDraftAcrossNavigationAndOffline(t *testing.T) {
 func TestComposerReadOnlyHasNoSendAction(t *testing.T) {
 	a := newTestNoSource(t)
 	defer a.client.Close()
-	a.client.Add(t.Context(), core.Source{ID: "read", Kind: core.KindHermes}, func(core.Source) (adapter.Adapter, error) { return groupFixture{}, nil })
+	a.client.Add(t.Context(), core.Source{ID: "read", Kind: core.KindHermes}, func(core.Source) (adapter.Adapter, error) { return testFixture{}, nil })
 	until := time.Now().Add(time.Second)
 	for len(a.client.Sessions()) != 3 && time.Now().Before(until) {
 		waitTickOf(a)

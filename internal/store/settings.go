@@ -32,7 +32,6 @@ type SidebarPreferences struct {
 	Filter   int           `json:"filter,omitempty"`
 	Drafts   bool          `json:"drafts,omitempty"`
 	Pinned   bool          `json:"pinned,omitempty"`
-	Group    string        `json:"group,omitempty"`
 	Sort     int           `json:"sort,omitempty"`
 	Location int           `json:"location,omitempty"`
 	PaneType int           `json:"pane_type,omitempty"`

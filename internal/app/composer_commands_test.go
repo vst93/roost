@@ -17,7 +17,7 @@ import (
 
 // commandFixture is a source whose runtime has no slash vocabulary of its own.
 type commandFixture struct {
-	groupFixture
+	testFixture
 	session core.Session
 	mu      sync.Mutex
 	runs    []string

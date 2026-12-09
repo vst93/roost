@@ -104,12 +104,6 @@ func (a *App) shortcuts(c *ui.Context) {
 		}
 		return
 	}
-	if a.groupManager != nil {
-		if c.Shortcut(0, ui.KeyEscape) {
-			a.closeGroupManager()
-		}
-		return
-	}
 	// A queue item belongs to one session. Do not run background navigation
 	// or send shortcuts while inspecting/confirming removal of that item.
 	if a.queueDetail != nil {
@@ -157,15 +151,6 @@ func (a *App) shortcuts(c *ui.Context) {
 	if !a.palette.open && !a.newChat.open && !a.confirm.open && a.screen == ScreenChat &&
 		(c.Shortcut(ui.Cmd|ui.Shift, ui.KeyD) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyD)) {
 		a.openDrafts()
-		return
-	}
-	if !a.palette.open && !a.newChat.open && !a.confirm.open && a.screen == ScreenChat &&
-		(c.Shortcut(ui.Cmd|ui.Shift, ui.KeyG) || c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyG)) {
-		k := core.SessionKey{}
-		if a.hasSel {
-			k = a.selected
-		}
-		a.openGroupManager(k)
 		return
 	}
 	if !a.palette.open && !a.newChat.open && !a.confirm.open &&

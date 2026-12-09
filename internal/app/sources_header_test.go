@@ -17,9 +17,9 @@ import (
 	"github.com/vst93/roost/internal/view"
 )
 
-// R10: the sources are the only range entry, the rest of the header lives in
-// one explicit panel, and the old groups stay on disk with one way in.
-// These helpers measure the real sidebar view, not a hand-built copy of it.
+// R10: the sources are the only range entry, and the rest of the header lives
+// in one explicit panel. These helpers measure the real sidebar view, not a
+// hand-built copy of it.
 
 // r10Header counts only the sidebar header's own focusable controls: the
 // transcript toolbar, footer and composer are not part of this budget.
@@ -63,7 +63,7 @@ func r10TwoSources(t *testing.T) *App {
 	t.Cleanup(a.client.Close)
 	for _, id := range []core.SourceID{"A", "B"} {
 		a.client.Add(t.Context(), core.Source{ID: id, Kind: core.KindHermes, Name: "Fixture " + string(id)},
-			func(core.Source) (adapter.Adapter, error) { return groupFixture{}, nil })
+			func(core.Source) (adapter.Adapter, error) { return testFixture{}, nil })
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for len(a.client.Sessions()) != 6 && time.Now().Before(deadline) {
@@ -94,9 +94,9 @@ func TestSourcesHeaderDefaultsAreReduced(t *testing.T) {
 	a := focusTestApp(t)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	// The group filter and the legacy groups entry were removed from the
-	// default header (R10/R13); their keys went with them, so this list names
-	// the entries that still exist and must not appear here.
+	// These conditions live in the panel, not in the default header (R10/R13),
+	// so this list names the entries that still exist and must not appear
+	// here.
 	for _, banned := range []string{
 		S("sidebar.filter"), S("sidebar.hasDraft"),
 		S("sidebar.pinnedOnly"), S("sidebar.unread"),
@@ -245,70 +245,6 @@ func drawn(tt *ui.Tester, want string) bool {
 		}
 	}
 	return false
-}
-
-// G2: the old groups keep their data and stay reachable from one entry.
-func TestLegacyGroupsStayAndStayReachable(t *testing.T) {
-	a := focusTestApp(t)
-	k := core.SessionKey{Source: "H", ID: "recent"}
-	id, err := a.localGroups().Create("R10 kept group")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := a.localGroups().Assign(id, k, true); err != nil {
-		t.Fatal(err)
-	}
-	before := a.local.All()
-	sourcesBefore := a.settings.Get().Sources
-	tt := ui.NewTester(a.View, 1240, 820)
-	tt.Frame()
-	if _, ok := tt.Find(S("groups.manageLabel")); ok {
-		t.Error("G2 the default header still offers the groups manager")
-	}
-	if err := tt.Click(S("sidebar.filtersLabel")); err != nil {
-		t.Fatalf("G2 panel entry unusable: %v", err)
-	}
-	tt.Frame()
-	if err := tt.Click(S("sidebar.filterTools")); err != nil {
-		t.Fatalf("G2 tools entry unusable: %v", err)
-	}
-	tt.Frame()
-	entryRect, ok := tt.Find(S("groups.legacyLabel"))
-	if !ok {
-		t.Fatal("G2 no keyboard-reachable legacy groups entry")
-	}
-	if err := tt.Click(S("groups.legacyLabel")); err != nil {
-		t.Fatalf("G2 entry not usable: %v", err)
-	}
-	tt.Frame()
-	if a.groupManager == nil {
-		t.Fatal("G2 the legacy entry did not open the group manager")
-	}
-	if a.selected != k || !a.hasSel {
-		t.Errorf("G2 opening groups changed selection to %v", a.selected)
-	}
-	if !reflect.DeepEqual(before, a.local.All()) {
-		t.Error("G2 opening groups wrote local state")
-	}
-	if !reflect.DeepEqual(sourcesBefore, a.settings.Get().Sources) {
-		t.Error("G2 groups were migrated into sources")
-	}
-	groups := a.localGroups().All()
-	found := false
-	for _, g := range groups {
-		if g.ID == id && len(g.Members) > 0 {
-			found = true
-		}
-	}
-	if !found {
-		t.Error("G2 the saved group or its membership disappeared")
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if a.groupManager != nil {
-		t.Error("G2 Escape did not close the group manager")
-	}
-	t.Logf("G2 entry bounds=%+v; group %q kept with %d saved groups", entryRect, id, len(groups))
 }
 
 // G3: the panel is closed by default, holds the controls, keeps its conditions
@@ -505,10 +441,4 @@ func TestHermesSidebarUsesOneChronologicalList(t *testing.T) {
 	}
 }
 
-// r10Keep makes the local groups file path explicit in the evidence report.
-func r10GroupsPath(a *App) string {
-	return filepath.Join(filepath.Dir(a.settings.Path()), "groups.json")
-}
-
-var _ = r10GroupsPath
 var _ = view.SourceLabel

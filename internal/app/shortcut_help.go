@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/vst93/roost/internal/core"
 )
 
 type shortcutHelp struct{ query string }
@@ -27,7 +26,6 @@ func shortcutEntries(goos string) []shortcutEntry {
 		{"drafts", "navigate", "drafts.title", mod + "+Shift+D", "help.drafts", true},
 		{"queues", "navigate", "queues.title", mod + "+Shift+O", "help.queues", true},
 		{"title", "navigate", "localTitle.title", "", "localTitle.hint", true},
-		{"groups", "navigate", "groups.title", mod + "+Shift+G", "help.groups", true},
 		{"requests", "navigate", "requests.title", "", "requests.hint", true},
 		{"needs", "navigate", "sidebar.nextNeedsLabel", mod + "+Shift+J", "help.needs", true},
 		{"back", "navigate", "nav.back", back, "help.trail", true},
@@ -47,7 +45,7 @@ func shortcutEntries(goos string) []shortcutEntry {
 	}
 }
 func (a *App) shortcutHelpBlocked() bool {
-	return a.requestPanel != nil || a.titlePanel != nil || a.palette.open || a.newChat.open || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.groupManager != nil || a.localRecovery
+	return a.requestPanel != nil || a.titlePanel != nil || a.palette.open || a.newChat.open || a.confirm.open || a.queueDetail != nil || a.queues != nil || a.drafts != nil || a.localRecovery
 }
 func (a *App) openShortcutHelp() {
 	if a.shortcutHelpBlocked() {
@@ -95,7 +93,7 @@ func (a *App) runShortcutAction(p *shortcutHelp, id string) {
 	}
 	// Re-check known IDs; never dispatch arbitrary names, shell commands or text.
 	switch id {
-	case "requests", "title", "palette", "drafts", "queues", "groups", "needs", "back", "forward", "settings", "find":
+	case "requests", "title", "palette", "drafts", "queues", "needs", "back", "forward", "settings", "find":
 	default:
 		return
 	}
@@ -111,12 +109,6 @@ func (a *App) runShortcutAction(p *shortcutHelp, id string) {
 		a.openDrafts()
 	case "queues":
 		a.openQueues()
-	case "groups":
-		k := core.SessionKey{}
-		if a.hasSel {
-			k = a.selected
-		}
-		a.openGroupManager(k)
 	case "needs":
 		a.nextNeeds()
 	case "back":

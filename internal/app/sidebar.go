@@ -21,7 +21,6 @@ type sidebarState struct {
 	filter         int
 	drafts         bool
 	pinned         bool
-	group          string
 	panel          bool
 	sort           int
 	location       int
@@ -46,7 +45,7 @@ func sidebarPreferenceKey(kind inventoryKind) string {
 func sidebarPreferencesOf(n sidebarState) store.SidebarPreferences {
 	return store.SidebarPreferences{
 		Source: n.source, Query: n.query, Filter: n.filter, Drafts: n.drafts,
-		Pinned: n.pinned, Group: n.group, Sort: n.sort, Location: n.location,
+		Pinned: n.pinned, Sort: n.sort, Location: n.location,
 		PaneType: n.paneType, Grouping: n.grouping, Origin: n.origin,
 	}
 }
@@ -54,7 +53,7 @@ func sidebarPreferencesOf(n sidebarState) store.SidebarPreferences {
 func sidebarStateFromPreferences(p store.SidebarPreferences) sidebarState {
 	return sidebarState{
 		source: p.Source, query: p.Query, filter: p.Filter, drafts: p.Drafts,
-		pinned: p.Pinned, group: p.Group, sort: p.Sort, location: p.Location,
+		pinned: p.Pinned, sort: p.Sort, location: p.Location,
 		paneType: p.PaneType, grouping: p.Grouping, origin: p.Origin,
 	}
 }
@@ -414,14 +413,6 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 					if kind != inventoryHerdr && m.Item(S("drafts.title")).Chosen() {
 						n.panel = false
 						a.openDrafts()
-					}
-					if kind != inventoryHerdr && m.Item(S("groups.legacyLabel")).Chosen() {
-						n.panel = false
-						k := core.SessionKey{}
-						if a.hasSel {
-							k = a.selected
-						}
-						a.openGroupManager(k)
 					}
 				}, a.glassMenu())
 				ui.Spacer(c)

@@ -87,7 +87,6 @@ func (a *App) openDrafts() {
 	a.closeQueues()
 	a.closePalette()
 	a.closeNewChat()
-	a.groupManager = nil
 	a.queueDetail = nil
 	a.drafts = &draftPanel{}
 	a.refresh()

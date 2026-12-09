@@ -44,8 +44,6 @@ type App struct {
 
 	settings            *store.File
 	local               *store.Local
-	organization        *store.Groups
-	groupManager        *groupManagerState
 	requestReveal       *core.Ask
 	requestPanel        *requestPanel
 	titlePanel          *localTitlePanel
@@ -519,7 +517,6 @@ func (a *App) open(k core.SessionKey) {
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
-	a.groupManager = nil
 	if a.hasSel && a.selected == k {
 		if session, ok := a.session(); ok {
 			a.selectSessionInventory(session)
@@ -614,7 +611,6 @@ func (a *App) openRoom(k core.SessionKey) {
 	a.shortcutPanel = nil
 	a.closeQueues()
 	a.drafts = nil
-	a.groupManager = nil
 	if a.term != nil {
 		a.closeTerminal()
 	}
@@ -1285,7 +1281,7 @@ func (a *App) connected(k core.SessionKey) bool {
 // send submits the current draft once through the selected runtime.
 func (a *App) send() {
 	text := a.composer
-	if a.termOpen || a.terminalOnly() || a.requestPanel != nil || strings.TrimSpace(text) == "" || !a.hasSel || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.groupManager != nil || a.localRecovery || a.drafts != nil || a.queues != nil ||
+	if a.termOpen || a.terminalOnly() || a.requestPanel != nil || strings.TrimSpace(text) == "" || !a.hasSel || a.titlePanel != nil || a.shortcutPanel != nil || a.queueDetail != nil || a.localRecovery || a.drafts != nil || a.queues != nil ||
 		a.palette.open || a.newChat.open || a.confirm.open || a.screen != ScreenChat {
 		return
 	}

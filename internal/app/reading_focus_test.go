@@ -11,7 +11,7 @@ import (
 
 // focusFixture is shared by the app interaction tests. It intentionally has
 // every capability used by the request, queue, and composer fixtures.
-type focusFixture struct{ groupFixture }
+type focusFixture struct{ testFixture }
 
 func (focusFixture) Caps() core.Cap {
 	return core.CapList | core.CapRead | core.CapSend | core.CapApprove | core.CapInterrupt

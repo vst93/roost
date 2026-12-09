@@ -230,7 +230,7 @@ func TestPhoneDialogIsASheet(t *testing.T) {
 
 // TestPhoneHeaderFitsTheWindow: at a phone's real widths the header must fit.
 // The action cluster once ran 39 points past a 390-point window, which sliced
-// the fourth button off the frame edge and made the groups and terminal
+// the fourth button off the frame edge and made it and the terminal
 // unreachable — while every desktop-width gate passed.
 func TestPhoneHeaderFitsTheWindow(t *testing.T) {
 	for _, w := range []int{430, 390, 360, 320} {
@@ -363,12 +363,6 @@ func TestEveryPhoneTargetIsThumbSized(t *testing.T) {
 		// actions, so "no phone target is under 44" was true of the gate and
 		// false of the app.
 		{"localRecovery", func(a *App, t *testing.T) { a.screen = ScreenChat; a.openLocalRecovery() }},
-		{"groups", func(a *App, t *testing.T) {
-			g := a.groups()
-			if len(g) > 0 && len(g[0].Rows) > 0 {
-				a.openGroupManager(g[0].Rows[0].Session.Key())
-			}
-		}},
 		{"terminal", func(a *App, t *testing.T) {
 			g := a.groups()
 			if len(g) > 0 && len(g[0].Rows) > 0 {

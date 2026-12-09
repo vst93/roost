@@ -162,7 +162,6 @@ func TestFindAndPaletteDoNotBorrowState(t *testing.T) {
 	a.sidebarNav.drafts = true
 	a.sidebarNav.pinned = true
 	a.sidebarNav.source = "demo"
-	a.sidebarNav.group = "group-1"
 	nav := a.sidebarNav
 	opts := a.findOptions
 	tt := ui.NewTester(a.View, 1240, 820)

@@ -32,11 +32,6 @@ func TestPinnedFilterCompositionAndNoSelectionMutation(t *testing.T) {
 		a.local.Update(k, func(s *store.SessionLocal) { s.Pinned = true })
 	}
 	a.local.Update(pin, func(s *store.SessionLocal) { s.Draft = "PINNED DRAFT"; s.Unread = 2 })
-	id, err := a.localGroups().Create("Review")
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.localGroups().Assign(id, pin, true)
 	a.selected, a.hasSel, a.composer = core.SessionKey{Source: "A", ID: "recent"}, true, "UNSAVED"
 	before, selected, sessions := a.local.All(), a.selected, a.client.Sessions()
 	a.sidebarNav.pinned = true
@@ -46,7 +41,6 @@ func TestPinnedFilterCompositionAndNoSelectionMutation(t *testing.T) {
 	a.sidebarNav.drafts = true
 	a.sidebarNav.query = "older"
 	a.sidebarNav.filter = statusUnread
-	a.sidebarNav.group = id
 	if got := pinnedFilterKeys(a); !reflect.DeepEqual(got, []core.SessionKey{pin}) {
 		t.Fatal("AND composition", got)
 	}
@@ -55,10 +49,6 @@ func TestPinnedFilterCompositionAndNoSelectionMutation(t *testing.T) {
 		t.Fatal("source combination widened")
 	}
 	a.sidebarNav.source = "A"
-	a.sidebarNav.group = ungroupedFilter
-	if len(pinnedFilterKeys(a)) != 0 {
-		t.Fatal("ungrouped bypass")
-	}
 	if a.selected != selected || a.composer != "UNSAVED" || !reflect.DeepEqual(before, a.local.All()) || !reflect.DeepEqual(sessions, a.client.Sessions()) {
 		t.Fatal("filter mutated selection/input/local/runtime")
 	}
@@ -66,7 +56,7 @@ func TestPinnedFilterCompositionAndNoSelectionMutation(t *testing.T) {
 		t.Fatal("next-needs inventory narrowed")
 	}
 	a.resetSidebarFilters()
-	if a.sidebarNav.pinned || a.sidebarNav.drafts || a.sidebarNav.group != "" || a.sidebarNav.source != "" || a.sidebarNav.query != "" || a.sidebarNav.filter != statusAny || len(pinnedFilterKeys(a)) != 6 {
+	if a.sidebarNav.pinned || a.sidebarNav.drafts || a.sidebarNav.source != "" || a.sidebarNav.query != "" || a.sidebarNav.filter != statusAny || len(pinnedFilterKeys(a)) != 6 {
 		t.Fatal("reset incomplete")
 	}
 }

@@ -37,6 +37,10 @@ func surfaces(p Palette) []struct {
 		{"Elevated", p.Elevated, 4.5, true},
 		{"Hover", p.Hover, 4.5, true},
 		{"Selected", p.Selected, 4.5, true},
+		// A user message can hold bold text, a link and a code span, so the
+		// bubble is a text surface like any other, not a tint that gets away
+		// with less.
+		{"Bubble", p.Bubble, 4.5, true},
 	}
 }
 
@@ -88,6 +92,33 @@ func TestPaletteSurfacesAreThreeDistinctDepths(t *testing.T) {
 			}
 			if c.p.Hairline == c.p.Bg || c.p.Hairline == c.p.Elevated {
 				t.Errorf("%s: Hairline does not separate the depths", c.name)
+			}
+		})
+	}
+}
+
+// TestTheUserBubbleIsNotTheElevatedSurface is the gate for the complaint that
+// started this: the bubble was exactly Elevated, so a message was 1.23:1 (dark)
+// and 1.01:1 (light) off the canvas and read as part of the page. A visible
+// step is what a person asked for; not being a grey that happens to equal the
+// toolbar is what keeps the next edit from undoing it.
+func TestTheUserBubbleIsNotTheElevatedSurface(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		p    Palette
+	}{
+		{"Dark", Dark()},
+		{"Light", Light()},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if r := focusContrastRatio(c.p.Bubble, c.p.conversationCanvas()); r < 1.25 {
+				t.Errorf("Bubble off the canvas ratio %.3f, want >= 1.25 so the message is a distinct object", r)
+			}
+			if c.p.Bubble == c.p.Elevated {
+				t.Error("Bubble equals Elevated; a message is not the toolbar's grey")
+			}
+			if c.p.Bubble == c.p.Panel {
+				t.Error("Bubble equals Panel; a message is not the page")
 			}
 		})
 	}

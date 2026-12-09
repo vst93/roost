@@ -17,7 +17,7 @@ import (
 // roomsFixture is a runtime with group chats: three sessions and one room, the
 // shape a Hermes gateway reports.
 type roomsFixture struct {
-	groupFixture
+	testFixture
 	// rooms is what Rooms answers, and roomsErr what it fails with. A runtime
 	// without groups sets unsupported.
 	rooms      []core.Room

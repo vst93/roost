@@ -105,7 +105,7 @@ func TestShortcutHelpAvailabilityActionsAndGuards(t *testing.T) {
 	if a.shortcutUnavailable("back") != "help.targetMissing" {
 		t.Fatal("missing historical target not explained")
 	}
-	for _, set := range []func(){func() { a.palette.open = true }, func() { a.newChat.open = true }, func() { a.confirm.open = true }, func() { a.localRecovery = true }, func() { a.drafts = &draftPanel{} }, func() { a.queues = &queueOverview{} }, func() { a.groupManager = &groupManagerState{} }, func() { a.queueDetail = &queueDetailState{} }} {
+	for _, set := range []func(){func() { a.palette.open = true }, func() { a.newChat.open = true }, func() { a.confirm.open = true }, func() { a.localRecovery = true }, func() { a.drafts = &draftPanel{} }, func() { a.queues = &queueOverview{} }, func() { a.queueDetail = &queueDetailState{} }} {
 		set()
 		a.openShortcutHelp()
 		if a.shortcutPanel != nil {
@@ -117,7 +117,6 @@ func TestShortcutHelpAvailabilityActionsAndGuards(t *testing.T) {
 		a.localRecovery = false
 		a.drafts = nil
 		a.queues = nil
-		a.groupManager = nil
 		a.queueDetail = nil
 	}
 	a.openShortcutHelp()
@@ -139,12 +138,6 @@ func TestShortcutHelpAvailabilityActionsAndGuards(t *testing.T) {
 		t.Fatal("search destination")
 	}
 	a.closePalette()
-	a.openShortcutHelp()
-	a.runShortcutAction(a.shortcutPanel, "groups")
-	if a.groupManager == nil || a.groupManager.target.ID != "" {
-		t.Fatal("groups without selected session")
-	}
-	a.closeGroupManager()
 }
 func TestShortcutHelpNavigationStillSavesDraft(t *testing.T) {
 	a := navigationTestApp(t)
@@ -233,8 +226,8 @@ func TestShortcutHelpStaleActionAndExternalNavigation(t *testing.T) {
 	p = a.shortcutPanel
 	a.screen = ScreenSettings
 	a.form.name = "RETAIN"
-	a.runShortcutAction(p, "groups")
-	if a.groupManager != nil || a.form.name != "RETAIN" || a.shortcutPanel != p {
+	a.runShortcutAction(p, "needs")
+	if a.form.name != "RETAIN" || a.shortcutPanel != p {
 		t.Fatal("changed context was not checked")
 	}
 }

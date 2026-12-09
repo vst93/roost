@@ -55,9 +55,13 @@ func r12HeaderCluster(tt *ui.Tester, sidebarWidth float32) []ui.AccessInfo {
 func r12ParentActionNames() []string {
 	return []string{
 		S("header.search"), S("header.refresh"), S("header.new"),
-		S("header.toggleContent"), S("groups.manageLabel"),
+		S("header.toggleContent"),
 	}
 }
+
+// r12MenuNames are the actions the overflow menu carries on a wide window:
+// what the surface has no button for.
+func r12MenuNames() []string { return []string{S("header.toggleWidth")} }
 
 // r12OpenMore opens the header's more menu and returns the names it offers.
 func r12OpenMore(t *testing.T, tt *ui.Tester, sidebarWidth float32) []string {
@@ -74,6 +78,9 @@ func r12OpenMore(t *testing.T, tt *ui.Tester, sidebarWidth float32) []string {
 	// transcript text behind it, which is not part of this gate.
 	known := map[string]bool{}
 	for _, name := range r12ParentActionNames() {
+		known[name] = true
+	}
+	for _, name := range r12MenuNames() {
 		known[name] = true
 	}
 	known[S("header.more")] = true
@@ -121,21 +128,26 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 			t.Errorf("G0 %q centre y=%g, want %g (all on one line)", info.Name, centre, base)
 		}
 	}
-	// The menu keeps the independent session tools reachable from one surface.
+	// The menu keeps the setting that has no button of its own on a wide
+	// window: reading width. Everything else is already on the surface.
 	menu := r12OpenMore(t, tt, a.sidebarWidth)
-	wantMenu := []string{S("groups.manageLabel")}
+	wantMenu := []string{S("header.toggleWidth")}
 	if !sameNameSet(menu, wantMenu) {
 		t.Errorf("G0 the menu offers %v, want exactly %v", menu, wantMenu)
 	}
-	// "More" is the container, not an action: the actions are the surface
-	// actions plus the menu actions.
+	// "More" is the container, not an action: the actions are the surface's
+	// own plus what only the menu offers.
 	var actions []string
 	for _, name := range surface {
 		if name != S("header.more") {
 			actions = append(actions, name)
 		}
 	}
-	actions = append(actions, menu...)
+	for _, name := range menu {
+		if name != S("header.toggleWidth") {
+			actions = append(actions, name)
+		}
+	}
 	if !sameNameSet(actions, r12ParentActionNames()) {
 		t.Errorf("G0 surface+menu actions = %v, want %v", actions, r12ParentActionNames())
 	}
@@ -177,9 +189,9 @@ func r12MenuItem(tt *ui.Tester, name string) (ui.Rect, bool) {
 	return ui.Rect{}, false
 }
 
-// G0: the overflow menu keeps the independent session tools reachable from
-// one surface, while reading focus is intentionally no longer a mode.
-func TestHermesOverflowMenuKeepsGroups(t *testing.T) {
+// G0: the overflow menu carries the setting the surface has no button for, so
+// a wide window still reaches it, and reading focus stays a non-mode.
+func TestHermesOverflowMenuCarriesReadingWidth(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
 	a.open(a.groups()[0].Rows[0].Session.Key())
@@ -187,8 +199,8 @@ func TestHermesOverflowMenuKeepsGroups(t *testing.T) {
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	menu := r12OpenMore(t, tt, a.sidebarWidth)
-	if !sameNameSet(menu, []string{S("groups.manageLabel")}) {
-		t.Errorf("unexpected Hermes menu: %v", menu)
+	if !sameNameSet(menu, r12MenuNames()) {
+		t.Errorf("unexpected Hermes menu: %v, want %v", menu, r12MenuNames())
 	}
 	if _, ok := tt.Access(S("tab.terminal")); ok {
 		t.Error("Hermes header offers a herdr terminal")

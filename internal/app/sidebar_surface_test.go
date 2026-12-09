@@ -140,12 +140,12 @@ func TestResetRestoresEachInventoryDefault(t *testing.T) {
 	a.sidebarNav = sidebarState{
 		query: "x", filter: statusNeeds, drafts: true, pinned: true,
 		sort: orderName, location: scopeRemote, origin: originAutomated,
-		grouping: groupStatus, group: "g1", source: "H",
+		grouping: groupStatus, source: "H",
 	}
 	a.resetSidebarFilters()
 	if a.sidebarNav.query != "" || a.sidebarNav.filter != statusAny || a.sidebarNav.drafts ||
 		a.sidebarNav.pinned || a.sidebarNav.sort != orderDefault || a.sidebarNav.location != scopeAny ||
-		a.sidebarNav.grouping != groupNone || a.sidebarNav.group != "" || a.sidebarNav.source != "" {
+		a.sidebarNav.grouping != groupNone || a.sidebarNav.source != "" {
 		t.Fatalf("Hermes reset left conditions set: %+v", a.sidebarNav)
 	}
 	if a.sidebarNav.origin != originPeople {

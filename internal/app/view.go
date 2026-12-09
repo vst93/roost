@@ -53,7 +53,6 @@ func (a *App) View(c *ui.Context) {
 	a.paletteView(c)
 	a.newChatView(c)
 	a.queueDetailView(c)
-	a.groupManagerView(c)
 	a.localTitleView(c)
 	a.requestsView(c)
 	a.localRecoveryView(c)
@@ -1025,9 +1024,6 @@ func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
 	if m.Item(S("localTitle.title")).Chosen() {
 		a.openLocalTitle(s.Key())
 	}
-	if m.Item(S("groups.assign")).Chosen() {
-		a.openGroupManager(s.Key())
-	}
 	pinLabel := S("sidebar.pin")
 	if a.local.Get(s.Key()).Pinned {
 		pinLabel = S("sidebar.unpin")
@@ -1396,10 +1392,12 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 				if !sideTurnRail(c) && len(turns) > 1 {
 					a.turnPicker(c, turns, a.currentTurn(turns), false)
 				}
+				// The menu is the header's overflow. A wide window has room
+				// for the actions themselves, so what it carries there is
+				// the one setting that has no button of its own: reading
+				// width. A phone, with no room at all, carries everything.
 				more := bareIconSquare(c, "more", S("header.more"), a.actionSize())
 				more.PopoverMenuButton(func(m *ui.Menu) {
-					// On a phone the two actions the header had no room for
-					// live here, first: they are still one tap away.
 					if a.phone() || compactTools {
 						if m.Item(S("header.search")).Chosen() {
 							if compactTools {
@@ -1419,8 +1417,8 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 						}
 						m.Separator()
 					}
-					if m.Item(S("groups.manageLabel")).Chosen() {
-						a.openGroupManager(s.Key())
+					if m.Item(S("header.toggleWidth")).Chosen() {
+						a.setSettings(func(st *store.Settings) { st.WideChat = !st.WideChat })
 					}
 				}, a.glassMenu())
 			})
@@ -1810,14 +1808,38 @@ func (a *App) transcriptView(c *ui.Context, listInset, composerInset float32, tr
 
 // syncTranscriptFollowState mirrors the list's user scroll into the app's
 // follow flag. The list owns its internal following state, but the view sets
-// FollowEnd from a.following every frame. If we leave that flag true after the
-// person scrolls up, the next layout immediately snaps back to the tail.
+// FollowEnd from a.following every frame, so the flag has to be cleared when
+// the person scrolls up or the next layout snaps back to the tail — and it has
+// to be set again when they come back, or the pane never follows again: the
+// conversation would sit still while messages arrived below the fold. Being
+// within FollowSlack of the end counts as being at it.
 func (a *App) syncTranscriptFollowState() {
-	if !a.following || a.list.AtEnd() || a.transcriptScroll.MaxY <= Space32 {
+	if a.transcriptScroll.MaxY <= Space32 {
+		// Nothing to scroll: there is no position to keep or to return to.
+		return
+	}
+	// AtEnd is the list's own answer and not a comparison of Y with MaxY: a
+	// list gliding towards a new row shows its end while the offset still lags
+	// it, and that glide must not be read as the person scrolling away.
+	if a.list.AtEnd() || a.transcriptScroll.MaxY-a.transcriptScroll.Y <= FollowSlack {
+		// A jump to a turn starts at the end and travels up, so the frame it
+		// begins on is still at the end; following there would cancel it.
+		if a.following || a.turnGlide.active {
+			return
+		}
+		a.following = true
+		a.list.FollowEnd = true
+		// The list's own following flag is set from the exact end, so
+		// FollowEnd alone would leave the remaining slack unscrolled.
+		a.list.ScrollToEnd()
+		return
+	}
+	if !a.following {
 		return
 	}
 	a.following = false
 	a.list.FollowEnd = false
+	// Cancels a turn scroll that was still gliding towards a row.
 	a.turnJump, a.turnGlide = turnJumpState{}, turnGlide{}
 }
 
@@ -1975,7 +1997,7 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event, w float32) 
 				// three lines tall, and the panel radius at 20 turns a
 				// one-line message into a pill. The card radius keeps the
 				// corner soft without swallowing the shape.
-				ui.Column(c).MaxWidth(w*.80).MinWidth(0).Padding(Space12, Space16).Radius(RadiusCard).
+				ui.Column(c).MaxWidth(w*.90).MinWidth(0).Padding(Space12, Space16).Radius(RadiusCard).
 					Background(a.pal.Bubble).Children(func() {
 					a.transcriptMarkdown(c, e)
 				})

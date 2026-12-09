@@ -48,7 +48,7 @@ func TestSidebarFilterStatusCountsAndCurrentExclusion(t *testing.T) {
 	if got := a.sidebarFilterStatus(); got.matched != 0 || got.listed != 6 {
 		t.Fatal("combined zero count", got)
 	}
-	for _, nav := range []sidebarState{{source: "A"}, {group: "missing"}, {query: "x"}, {filter: statusNeeds}, {drafts: true}, {pinned: true}} {
+	for _, nav := range []sidebarState{{source: "A"}, {query: "x"}, {filter: statusNeeds}, {drafts: true}, {pinned: true}} {
 		a.sidebarNav = nav
 		if !a.sidebarFiltersActive() {
 			t.Fatal("missed active condition", nav)
