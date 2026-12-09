@@ -178,31 +178,6 @@ func TestFilteredStateIsScopedToTheInventory(t *testing.T) {
 	}
 }
 
-// The count and the panel must agree. A person who sees "3/6" beside a panel
-// showing one condition has found a mismatch; the compact label counts the same
-// conditions the surface offers, one per condition rather than one per field.
-func TestActiveFilterCountMatchesTheSurface(t *testing.T) {
-	a := focusTestApp(t)
-	a.sidebarNav = sidebarState{}
-	if got := a.activeFilterCount(); got != 0 {
-		t.Errorf("count on an unfiltered list = %d, want 0", got)
-	}
-	a.sidebarNav.query = "x"
-	a.sidebarNav.filter = statusNeeds
-	a.sidebarNav.drafts = true
-	a.sidebarNav.pinned = true
-	a.sidebarNav.sort = orderName
-	a.sidebarNav.grouping = groupStatus
-	if got := a.activeFilterCount(); got != 6 {
-		t.Errorf("count = %d, want 6 (query, status, draft, pin, order, grouping)", got)
-	}
-	// A condition this inventory does not offer is not counted.
-	a.sidebarNav = sidebarState{paneType: paneShell}
-	if got := a.activeFilterCount(); got != 0 {
-		t.Errorf("count = %d, want 0: a pane kind is not a Hermes condition", got)
-	}
-}
-
 // The heading names what the list holds, and the count says one thing at a time:
 // the total when nothing is narrowed, "shown/total" when something is.
 func TestSidebarHeadingAndCountAgree(t *testing.T) {

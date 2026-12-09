@@ -1,8 +1,6 @@
 package app
 
 import (
-	"strings"
-
 	"github.com/vst93/roost/internal/view"
 )
 
@@ -70,42 +68,4 @@ func (a *App) inventoryTotal(groups []view.Group) int {
 	// Never report fewer than the rows on screen: a stale total would make the
 	// list look like it is hiding rows it is drawing.
 	return max(total, listed)
-}
-
-// activeFilterCount is how many conditions are narrowing the list, one per
-// condition rather than one per field: "has draft" and "pinned" are two, and a
-// status choice is one.
-func (a *App) activeFilterCount() int {
-	kind := a.inventory
-	n := a.sidebarNav
-	count := 0
-	if strings.TrimSpace(n.query) != "" {
-		count++
-	}
-	defaults := surfaceDefaults(kind)
-	for _, facet := range sidebarSurfaceFor(kind, &n).facets() {
-		if facet.label == "sidebar.groupBy" {
-			if n.grouping != groupNone {
-				count++
-			}
-			continue
-		}
-		if a.facetCurrent(kind, facet) != defaults[facet.label] {
-			count++
-		}
-	}
-	for _, toggle := range sidebarSurfaceFor(kind, &n).toggles() {
-		if *toggle.flag {
-			count++
-		}
-	}
-	if kind != inventoryHerdr {
-		if n.group != "" {
-			count++
-		}
-		if n.source != "" {
-			count++
-		}
-	}
-	return count
 }

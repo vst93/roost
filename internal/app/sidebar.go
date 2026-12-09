@@ -241,18 +241,10 @@ func (a *App) sidebarControls(c *ui.Context) {
 		a.sourceScope(c, conns)
 		trigger := bareIconSquare(c, "filter", S("sidebar.filtersLabel"), a.actionSize()).
 			Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel)
-		// How many standing conditions are set, marked on the control that sets
-		// them rather than on a banner under it. A dot and a number, not a
-		// badge: nothing is wrong, and the count is in the same ink as the
-		// heading's numerator, not a warning colour.
-		if n := a.activeFilterCount(); n > 0 {
-			trigger.Children(func() {
-				ui.Row(c).Absolute().Top(1).Right(1).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(5, 5).Radius(2.5).Background(a.pal.Text2)
-					ui.Text(c, fmt.Sprint(n)).FontSize(9).TextColor(a.pal.Text2).MaxLines(1)
-				})
-			})
-		}
+		// Nothing is drawn on the trigger when conditions are set. The heading
+		// already says what they did ("1 / 6"), which is the stronger statement;
+		// a dot counting the conditions would be the same fact in a weaker form,
+		// and that is what the banner under the heading was before it went.
 		if a.sidebarNav.refocusFilters {
 			trigger.Focus()
 			a.sidebarNav.refocusFilters = false

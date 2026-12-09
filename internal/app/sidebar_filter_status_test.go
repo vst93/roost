@@ -162,3 +162,52 @@ func TestEmptyResultIsExplainedOnce(t *testing.T) {
 		t.Error("an empty result has no way back")
 	}
 }
+
+// Nothing is drawn on the filter trigger when conditions are set: the heading
+// already says what they did, and a second count on the control would be the
+// same fact in a weaker form — the banner's last remnant.
+//
+// The check reads the rendered frame: no text may sit inside the trigger's box,
+// in either state, and the trigger's own accessible content must be the same
+// whether conditions are set or not. The second half is what stops a future
+// "draw it only when active" from coming back: that shape of conditional child
+// is what dropped the keyboard focus the first time it was tried.
+func TestFilterTriggerCarriesNoCount(t *testing.T) {
+	a := searchScopeTestApp(t)
+	inside := func(tt *ui.Tester) []string {
+		btn, ok := tt.Find(S("sidebar.filtersLabel"))
+		if !ok {
+			t.Fatal("the filter trigger is not drawn")
+		}
+		var found []string
+		for _, info := range tt.AccessAll() {
+			b := info.Bounds
+			if b.W == 0 || b.H == 0 || info.Name == S("sidebar.filtersLabel") {
+				continue
+			}
+			if b.X >= btn.X && b.Y >= btn.Y && b.X+b.W <= btn.X+btn.W && b.Y+b.H <= btn.Y+btn.H {
+				found = append(found, info.Name)
+			}
+		}
+		return found
+	}
+
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	unfiltered := inside(tt)
+
+	a.local.Update(core.SessionKey{Source: "A", ID: "pin"}, func(s *store.SessionLocal) { s.Pinned = true })
+	a.sidebarNav.pinned, a.sidebarNav.drafts = true, true
+	tt.Frame()
+	filtered := inside(tt)
+
+	if len(unfiltered) != 0 {
+		t.Errorf("the unfiltered trigger draws %v inside it", unfiltered)
+	}
+	if len(filtered) != 0 {
+		t.Errorf("a filtered trigger draws %v inside it; the heading already counts", filtered)
+	}
+	if len(unfiltered) != len(filtered) {
+		t.Errorf("the trigger's content changes with the conditions: %v → %v", unfiltered, filtered)
+	}
+}
