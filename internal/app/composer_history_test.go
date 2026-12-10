@@ -2,7 +2,6 @@ package app
 
 import (
 	"strings"
-	"time"
 
 	"github.com/vst93/roost/internal/store"
 	"testing"
@@ -26,8 +25,10 @@ func TestThePromptHistoryIsTheRecentPrompts(t *testing.T) {
 		{ID: "3", Kind: core.EventMessage, Role: core.RoleUser, Text: "second question"},
 	}
 	got := a.promptHistory(k)
-	if len(got) < 2 || got[0] != "second question" || got[1] != "first question" {
-		t.Errorf("history = %v, want the two questions newest first", got)
+	// Oldest first: the list is read top to bottom and the last prompt sent is
+	// the bottom row, nearest the editor it goes into.
+	if len(got) < 2 || got[len(got)-1] != "second question" || got[len(got)-2] != "first question" {
+		t.Errorf("history = %v, want the two questions oldest first", got)
 	}
 }
 
@@ -132,17 +133,17 @@ func TestNoPromptsMeansNoHistoryButton(t *testing.T) {
 	}
 }
 
-// The list rises into place: its rows are lower on the frame it opens than on the
-// frame after, which is what makes it read as coming out of the button rather than
-// appearing on top of the conversation.
-func TestTheHistoryListRises(t *testing.T) {
+// The list stays open while the pointer crosses the gap between the button and the
+// bars: they are two boxes and the pointer is over neither for a frame or two, so a
+// list that closed on the first frame without a hover could never be reached.
+func TestTheHistoryListSurvivesTheGap(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
 	waitSessions(t, a)
 	k := a.groups()[0].Rows[0].Session.Key()
 	a.open(k)
 	waitLoad(t, a)
-	tt := ui.NewTesterWith(a.View, 1240, 820, ui.TesterOptions{Now: time.Unix(1700000000, 0)})
+	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	tt.Frame()
 	button, ok := tt.AccessByRole(ui.RoleButton, S("composer.history"))
@@ -151,52 +152,88 @@ func TestTheHistoryListRises(t *testing.T) {
 	}
 	tt.Move(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
 	tt.Frame()
-	rowY := func() float32 {
+	open := func() bool {
 		for _, n := range tt.AccessAll() {
 			if n.Role == ui.RoleButton && strings.HasPrefix(n.Name, S("composer.historyUse")+": ") {
-				return n.Bounds.Y
+				return true
 			}
 		}
-		return -1
+		return false
 	}
-	first := rowY()
-	if first < 0 {
-		t.Fatal("the list did not open")
+	if !open() {
+		t.Fatal("the list did not open on hover")
 	}
-	tt.Advance(200 * time.Millisecond)
+	// The pointer leaves the button upward, into the gap and then onto the list.
+	// It is over empty space for a frame, which must not close the list.
+	rowTop := button.Bounds.Y
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleButton && strings.HasPrefix(n.Name, S("composer.historyUse")+": ") {
+			rowTop = n.Bounds.Y
+		}
+	}
+	tt.Move(button.Bounds.X+button.Bounds.W/2, (button.Bounds.Y+rowTop+button.Bounds.H)/2)
 	tt.Frame()
-	settled := rowY()
-	if settled < 0 {
-		t.Fatal("the list closed while it was settling")
+	if !open() {
+		t.Fatal("the list closed while the pointer crossed the gap")
 	}
-	if settled >= first {
-		t.Errorf("the list did not rise: %v then %v", first, settled)
+	// And it survives a few frames in the gap, which is what a slow pointer does.
+	for i := 0; i < 3; i++ {
+		tt.Frame()
+	}
+	if !open() {
+		t.Fatal("the list closed while the pointer lingered in the gap")
+	}
+	// Leaving for good does close it.
+	tt.Move(10, 10)
+	for i := 0; i < 12; i++ {
+		tt.Frame()
+	}
+	if open() {
+		t.Error("the list stayed open after the pointer left")
 	}
 }
 
-// The list shows at most six prompts, and they stack as a column of rows rather
-// than a menu of commands.
-func TestTheHistoryListShowsSixRows(t *testing.T) {
+// Each prompt is its own bar of glass with no panel behind it: the list is a stack
+// of things, not a dialog about them.
+func TestAPromptIsItsOwnGlassBar(t *testing.T) {
 	a := newTest(t)
 	t.Cleanup(a.client.Close)
 	waitSessions(t, a)
 	k := a.groups()[0].Rows[0].Session.Key()
 	a.open(k)
 	waitLoad(t, a)
-	var events []core.Event
-	for i := 0; i < 9; i++ {
-		events = append(events, core.Event{
-			ID: string(rune('a' + i)), Kind: core.EventMessage, Role: core.RoleUser,
-			Text: "prompt number " + string(rune('0'+i)),
-		})
+	// The fixture's transcript is re-read on the next frame, so the second bar
+	// comes from the window's own last send, which the store keeps.
+	if err := a.local.Update(k, func(st *store.SessionLocal) { st.LastSent = "a prompt of my own" }); err != nil {
+		t.Fatal(err)
 	}
-	a.transcript = events
-	got := a.promptHistory(k)
-	if len(got) != promptHistoryLimit {
-		t.Fatalf("history has %d prompts, want %d", len(got), promptHistoryLimit)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+	button, ok := tt.AccessByRole(ui.RoleButton, S("composer.history"))
+	if !ok {
+		t.Fatal("no history button")
 	}
-	// Newest first, so the last prompt sent is the first row.
-	if got[0] != "prompt number 8" {
-		t.Errorf("first row = %q, want the newest prompt", got[0])
+	tt.Move(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	tt.Frame()
+	var bars []ui.Rect
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleButton && strings.HasPrefix(n.Name, S("composer.historyUse")+": ") {
+			bars = append(bars, n.Bounds)
+		}
+	}
+	if len(bars) < 2 {
+		t.Fatalf("the list has %d bars, want at least 2", len(bars))
+	}
+	// Bars do not touch: the conversation shows between them, which is what makes
+	// them separate surfaces rather than rows of one panel.
+	if bars[0].Y+bars[0].H >= bars[1].Y {
+		t.Errorf("the bars touch: %+v then %+v", bars[0], bars[1])
+	}
+	// And they are all above the button.
+	for _, b := range bars {
+		if b.Y+b.H > button.Bounds.Y+1 {
+			t.Errorf("a bar is not above the button: %+v vs %+v", b, button.Bounds)
+		}
 	}
 }
