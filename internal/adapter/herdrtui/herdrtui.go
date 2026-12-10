@@ -499,6 +499,7 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			AgentSession: sessionReference(e.AgentSession),
 			Workspace:    e.WorkspaceID, WorkspaceLabel: workspaces[e.WorkspaceID].Label, WorkspaceOrder: workspaces[e.WorkspaceID].Order,
 			Tab: e.TabID, TabLabel: tabs[e.TabID].Label, TabOrder: tabs[e.TabID].Order, PaneOrder: i, TerminalID: e.TerminalID,
+			PaneLabel: e.Label, TerminalTitle: e.Title, TerminalTitleStripped: e.TitleStripped, Tokens: e.Tokens,
 			// Agent identity comes from herdr's Agent field. The session file is
 			// optional: a fresh Agent may not have written it yet, but it must
 			// still appear in the Agent conversation inventory. Only a pane with

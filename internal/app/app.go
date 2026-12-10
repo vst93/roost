@@ -111,8 +111,10 @@ type App struct {
 	swipe swipeState
 
 	// sidebarWidth and listSplit are the layout's remembered sizes.
-	sidebarWidth        float32
-	sidebarNav          sidebarState
+	sidebarWidth float32
+	sidebarNav   sidebarState
+	// reorder is the drag in flight on the herdr list, if any.
+	reorder             reorderState
 	inventory           inventoryKind
 	inventoryFilters    [inventoryCount]sidebarState
 	collapsedWorkspaces map[workspaceKey]bool

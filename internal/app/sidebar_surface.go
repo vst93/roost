@@ -138,13 +138,26 @@ func sidebarSurfaceFor(kind inventoryKind, n *sidebarState) sidebarSurface {
 				facet(sidebarFacet{label: "sidebar.location", perRow: 3, options: []sidebarOption{
 					{"sidebar.all", scopeAny}, {"sidebar.local", scopeLocal}, {"sidebar.remote", scopeRemote},
 				}}),
-				facet(sidebarFacet{label: "sidebar.sort", perRow: 3, options: []sidebarOption{
-					{"sidebar.sortRuntime", orderDefault}, {"sidebar.sortReverse", orderOldest}, {"sidebar.sortName", orderName},
+				// Two orders, not three. A pane has no conversation timestamp, so
+				// there is no "newest" to sort by; and "name" is gone because the
+				// list can be dragged. A list you can rearrange by hand and also
+				// alphabetise is a list with two authors, and the one that wins is
+				// whichever the person touched last — which is how a drag silently
+				// stops working. The runtime's order is the arrangement; reversing
+				// it is a view of that arrangement, and dragging is disabled there.
+				facet(sidebarFacet{label: "sidebar.sort", perRow: 2, options: []sidebarOption{
+					{"sidebar.sortRuntime", orderDefault}, {"sidebar.sortReverse", orderOldest},
 				}}),
 			},
+			// Grouping by workspace or by pane type keeps the runtime's order
+			// inside each group, so the arrangement a person dragged into place
+			// survives. Grouping by status does not: it sorts rows into buckets
+			// that have nothing to do with where they sit in the terminal, so the
+			// two orders would disagree and a drag would land somewhere the person
+			// did not point at. It is gone for this inventory.
 			group: &sidebarFacet{label: "sidebar.groupBy", perRow: 2, options: []sidebarOption{
 				{"sidebar.groupNone", groupNone}, {"sidebar.groupWorkspace", groupWorkspace},
-				{"sidebar.groupPaneType", groupPaneType}, {"sidebar.groupStatus", groupStatus},
+				{"sidebar.groupPaneType", groupPaneType},
 			}},
 		}
 	case inventoryHistory:

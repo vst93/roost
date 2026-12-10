@@ -213,9 +213,20 @@ type Session struct {
 	WorkspaceOrder int    `json:"workspaceOrder,omitempty"`
 	Tab            string `json:"tab,omitempty"`
 	TabLabel       string `json:"tabLabel,omitempty"`
-	TabOrder       int    `json:"tabOrder,omitempty"`
-	PaneOrder      int    `json:"paneOrder,omitempty"`
-	TerminalID     string `json:"terminalId,omitempty"`
+	// PaneLabel is the pane's own label: the name a person gave this split, when
+	// they gave one. It is what herdr's `pane` sidebar token shows.
+	PaneLabel string `json:"paneLabel,omitempty"`
+	// TerminalTitle is the title the program in the pane set, and
+	// TerminalTitleStripped is the same title with herdr's own decorations taken
+	// off. Both are what herdr's terminal_title tokens show.
+	TerminalTitle         string `json:"terminalTitle,omitempty"`
+	TerminalTitleStripped string `json:"terminalTitleStripped,omitempty"`
+	// Tokens are the metadata values the runtime reports for this pane, keyed by
+	// name. They are what herdr's custom `$name` sidebar tokens resolve to.
+	Tokens     map[string]string `json:"tokens,omitempty"`
+	TabOrder   int               `json:"tabOrder,omitempty"`
+	PaneOrder  int               `json:"paneOrder,omitempty"`
+	TerminalID string            `json:"terminalId,omitempty"`
 	// TerminalOnly marks a runtime pane without a structured conversation.
 	TerminalOnly bool `json:"terminalOnly,omitempty"`
 	// Updated is the last activity, for the relative time in the row.

@@ -11,16 +11,24 @@ import (
 
 func sectionHeadingTestApp(t *testing.T) *ui.Tester {
 	t.Helper()
-	a := newTestNoSource(t)
-	t.Cleanup(a.client.Close)
-	a.client.Add(t.Context(), core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "herdr"},
-		func(core.Source) (adapter.Adapter, error) { return sectionHeaderFixture{}, nil })
-	waitForApp(t, a, func() bool { return len(a.client.Sessions()) == 6 })
+	a := sectionHeadingApp(t)
 	a.setInventory(inventoryHerdr)
 	a.sidebarNav.grouping = groupPaneType
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	return tt
+}
+
+// sectionHeadingApp is the window behind both heading tests: a herdr source with
+// four terminals and two conversations, and the demo conversations beside it.
+func sectionHeadingApp(t *testing.T) *App {
+	t.Helper()
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	a.client.Add(t.Context(), core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "herdr"},
+		func(core.Source) (adapter.Adapter, error) { return sectionHeaderFixture{}, nil })
+	waitForApp(t, a, func() bool { return len(a.client.Sessions()) >= 6 })
+	return a
 }
 
 // A section heading hangs outside the rows it labels.
@@ -57,21 +65,24 @@ func TestSectionHeadingHangsOutsideItsRows(t *testing.T) {
 	}
 }
 
-// The count ends on the same column as the rows' metadata. Two right-aligned
-// columns that miss each other by ten points read as a mistake, and the eye
-// finds it without being told.
-func TestSectionCountEndsOnTheRowColumn(t *testing.T) {
+// A herdr row is drawn from herdr's own layout, so its right edge is the layout's
+// and not this window's. The heading's count therefore ends where the heading ends,
+// and a row whose config asks for one field has no trailing column to align to.
+// That is not ragged: it is a list whose rows are not this window's to compose.
+func TestHerdrRowsFollowTheRuntimeLayout(t *testing.T) {
 	tt := sectionHeadingTestApp(t)
-	count, ok := tt.Find("4")
-	if !ok {
-		t.Fatalf("no count: %v", tt.Texts())
+	// The fixture's default agent layout is [state, workspace, tab] then [agent],
+	// and the space layout is [state, workspace] then [branch, git_status]. Every
+	// row shows its workspace, because both layouts name it.
+	if !tt.HasText("roost") {
+		t.Fatalf("the rows do not show the workspace the layouts ask for: %v", tt.Texts())
 	}
-	meta, ok := tt.Find("Read-only")
-	if !ok {
-		t.Fatalf("no row metadata: %v", tt.Texts())
-	}
-	if got, want := count.X+count.W, meta.X+meta.W; absF(got-want) > 1 {
-		t.Errorf("the count ends at %.1f and the rows' metadata at %.1f; the right edge is ragged", got, want)
+	// A row's title is still its own: four terminals of one workspace would
+	// otherwise be four identical lines.
+	for _, title := range []string{"v@vdeMacBook-Pro:~", "tar-cachyos-v: roost", "go tool mygo dev"} {
+		if !tt.HasText(title) {
+			t.Errorf("the row %q has no title of its own", title)
+		}
 	}
 }
 

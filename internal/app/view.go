@@ -885,7 +885,21 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, selec
 		})
 		return
 	}
-	a.sessionRow(c, r, it.row, selectedBounds)
+	// The rows a drag can land among are the sessions this list shows, in the
+	// order it shows them: a heading is not a place a pane can be put.
+	a.sessionRow(c, r, it.row, sidebarSessionRows(items), selectedBounds)
+}
+
+// sidebarSessionRows is the list's session rows, in display order, which is what a
+// drag moves among.
+func sidebarSessionRows(items []sidebarItem) []view.Row {
+	out := make([]view.Row, 0, len(items))
+	for _, it := range items {
+		if it.row.Session.ID != "" {
+			out = append(out, it.row)
+		}
+	}
+	return out
 }
 
 // sectionClosed reports whether a section's heading is folded.
@@ -1037,7 +1051,7 @@ func sidebarRowLabel(row view.Row, source string) string {
 }
 
 // sessionRow gives the title a full line and keeps secondary information together.
-func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, selectedBounds *ui.Rect) {
+func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, siblings []view.Row, selectedBounds *ui.Rect) {
 	s := row.Session
 	sel := a.hasSel && a.selected == s.Key()
 	bg := ui.Transparent
@@ -1059,6 +1073,15 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, selectedBoun
 			e.Background(bg)
 		}
 		e.Children(func() {
+			// A herdr row is drawn the way its own config asks for it, and stops
+			// there. The rest of this function is this window's idea of a useful
+			// row — a source tag, an agent mark, an age — and a person who
+			// configured their sidebar's fields did not ask for those. It is
+			// their terminal's list, mirrored.
+			if a.inventory == inventoryHerdr {
+				a.herdrRow(c, s, row, sel)
+				return
+			}
 			title := ui.Text(c, row.Title).FontSize(FontBodySm).FixedLineHeight(18).TextColor(a.pal.Text).MaxLines(1)
 			if sel || row.Unread > 0 {
 				title.Bold()
@@ -1145,6 +1168,12 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, selectedBoun
 				}
 			})
 		})
+		// A drag moves the pane in the runtime's order, and only in the runtime's
+		// own order: see reorderable. The row is the thing that moves, so the
+		// draggable goes on it rather than on the list.
+		if index, ok := rowIndex(siblings, s.Key()); ok && a.reorderable() {
+			a.reorderRow(e, s, siblings, index)
+		}
 		e.OnClick(func() { a.open(s.Key()) }).ContextMenu(func(m *ui.Menu) { a.sessionMenu(m, s) })
 	})
 }

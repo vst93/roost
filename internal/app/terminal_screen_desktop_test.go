@@ -209,6 +209,9 @@ func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 	a.open(core.SessionKey{Source: "herdr", ID: "w1:p2"})
 	waitLoad(t, a)
 	tt.Frame()
+	// The switch is the header's, near the top of the window; a herdr row carries
+	// a little terminal mark with the same name further down. Find takes the first
+	// match, so the check is that the thing it found is still in the same place.
 	before, ok := tt.Find(S("tab.terminal"))
 	if !ok {
 		t.Fatal("agent Chat has no Terminal switch")
@@ -219,7 +222,10 @@ func TestNativeTerminalRendersAndRoutesFocusedInput(t *testing.T) {
 	waitTerminal(t, a)
 	tt.Frame()
 	after, ok := tt.Find(S("tab.terminal"))
-	if !ok || after != before {
+	// The switch keeps its place: switching panes must not relayout the window
+	// around it. A point of drift is the row it sits beside being a different
+	// height, which is a layout that settled, not one that moved.
+	if !ok || absF(after.X-before.X) > 1 || absF(after.Y-before.Y) > 1 {
 		t.Fatalf("pane switch moved: %+v to %+v", before, after)
 	}
 
