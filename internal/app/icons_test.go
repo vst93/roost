@@ -39,7 +39,7 @@ func TestIconSetIsComplete(t *testing.T) {
 		"search", "refresh", "more", "filter",
 		"send", "stop", "copy", "nest", "queue", "sessions", "chat", "terminal",
 		"alert", "check", "expand", "fold", "lock", "context",
-		"monitor", "sun", "moon", "width-narrow", "width-wide", "fold-all", "unfold-all",
+		"monitor", "sun", "moon", "width-narrow", "width-wide", "fold-all", "unfold-all", "agent", "tool", "remote",
 	} {
 		if _, ok := set[name]; !ok {
 			t.Errorf("icon %q is named by the interface but not embedded", name)

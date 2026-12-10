@@ -55,7 +55,7 @@ func r12HeaderCluster(tt *ui.Tester, sidebarWidth float32) []ui.AccessInfo {
 func r12ParentActionNames() []string {
 	return []string{
 		S("header.search"), S("header.refresh"), S("header.new"),
-		S("header.foldAll"),
+		S("header.unfoldAll"),
 	}
 }
 
@@ -111,7 +111,7 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 	tt.Frame()
 	cluster := r12HeaderCluster(tt, a.sidebarWidth)
 	surface := names(cluster)
-	wantSurface := []string{S("header.search"), S("header.foldAll"), S("header.refresh"), S("header.new"), S("header.more")}
+	wantSurface := []string{S("header.search"), S("header.unfoldAll"), S("header.refresh"), S("header.new"), S("header.more")}
 	if !sameNameSet(surface, wantSurface) {
 		t.Fatalf("G0 the surface has %v, want exactly %v", surface, wantSurface)
 	}

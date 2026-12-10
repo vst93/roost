@@ -19,10 +19,12 @@ func TestTheDetailsButtonShowsTheViewItSwitchesTo(t *testing.T) {
 
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if _, ok := tt.Find(S("header.foldAll")); !ok {
-		t.Fatalf("nothing to fold every detail; the surface has %v", tt.Texts())
+	// The ordinary transcript has its tool lines folded one by one, so the
+	// offer is to open them all.
+	if _, ok := tt.Find(S("header.unfoldAll")); !ok {
+		t.Fatalf("nothing to open every detail; the surface has %v", tt.Texts())
 	}
-	if err := tt.Click(S("header.foldAll")); err != nil {
+	if err := tt.Click(S("header.unfoldAll")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -31,13 +33,13 @@ func TestTheDetailsButtonShowsTheViewItSwitchesTo(t *testing.T) {
 	}
 	// With everything open the button offers the other view, under a name that
 	// says so: the two states are not one glyph with a highlight.
-	if _, ok := tt.Find(S("header.unfoldAll")); !ok {
-		t.Fatalf("nothing to open every detail; the surface has %v", tt.Texts())
+	if _, ok := tt.Find(S("header.foldAll")); !ok {
+		t.Fatalf("nothing to fold every detail; the surface has %v", tt.Texts())
 	}
-	if _, ok := tt.Find(S("header.foldAll")); ok {
+	if _, ok := tt.Find(S("header.unfoldAll")); ok {
 		t.Error("both detail buttons are on screen at once")
 	}
-	if err := tt.Click(S("header.unfoldAll")); err != nil {
+	if err := tt.Click(S("header.foldAll")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -74,11 +76,11 @@ func TestThePhoneHeaderMenuCarriesTheActions(t *testing.T) {
 	// The menu's label is what this pins; it does not need a phone to be built.
 	a := newTest(t)
 	waitSessions(t, a)
-	if got, want := a.contentDisclosureMenuLabel(), S("header.foldAll"); got != want {
+	if got, want := a.contentDisclosureMenuLabel(), S("header.unfoldAll"); got != want {
 		t.Errorf("the menu says %q, want %q", got, want)
 	}
 	a.contentMode = 1
-	if got, want := a.contentDisclosureMenuLabel(), S("header.unfoldAll"); got != want {
+	if got, want := a.contentDisclosureMenuLabel(), S("header.foldAll"); got != want {
 		t.Errorf("with every detail open the menu says %q, want %q", got, want)
 	}
 }

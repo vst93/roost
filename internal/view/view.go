@@ -218,11 +218,37 @@ func Ago(t, now time.Time) string {
 }
 
 // Clock is the timestamp a transcript event shows, in the person's own clock.
+//
+// Today's events show the time alone, because that is the question a person
+// reading a live conversation is asking. Anything older carries its date too:
+// "09:14" on a message from three weeks ago says nothing about when it was
+// written, and a transcript read back later is mostly those.
 func Clock(t time.Time) string {
+	return ClockAt(t, time.Now())
+}
+
+// ClockAt is Clock against a given now, so the rule can be tested without
+// waiting for midnight.
+func ClockAt(t, now time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	return t.Local().Format("15:04")
+	local := t.Local()
+	if sameDay(local, now.Local()) {
+		return local.Format("15:04")
+	}
+	// This year's date needs no year: "Jan 2" is what a person says, and the
+	// year is only worth the room when it is not the one they are in.
+	if local.Year() == now.Local().Year() {
+		return local.Format("Jan 2 15:04")
+	}
+	return local.Format("2006-01-02 15:04")
+}
+
+func sameDay(a, b time.Time) bool {
+	ay, am, ad := a.Date()
+	by, bm, bd := b.Date()
+	return ay == by && am == bm && ad == bd
 }
 
 // SourceLabel names a connection for the header and the settings list.

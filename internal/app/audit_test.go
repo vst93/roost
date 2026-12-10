@@ -159,6 +159,18 @@ func TestJumpToLatestFloatsAboveTranscript(t *testing.T) {
 			}
 			waitLoad(t, a)
 			tt.Frame()
+			// The controls are checked over a transcript that is not at its
+			// end, which is the state the floating header and the queue card
+			// have to leave room for: scroll up, then return to it.
+			a.following = false
+			a.list.FollowEnd = false
+			a.list.ScrollTo(len(a.transcript)/2, ui.Start)
+			tt.Frame()
+			tt.Frame()
+			a.saveReading()
+			a.open(key)
+			waitLoad(t, a)
+			tt.Frame()
 			if a.list.AtEnd() || a.selected != key {
 				t.Fatal("fixture did not restore the saved reading position")
 			}

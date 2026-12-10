@@ -32,6 +32,20 @@ func (n *conversationTrail) record(k core.SessionKey) {
 	}
 	n.at = len(n.keys) - 1
 }
+
+// visited reports whether this conversation has been open in this window before.
+// It is what tells "opening" from "coming back": a conversation opened for the
+// first time starts at its newest message, and one returned to resumes where the
+// person left it.
+func (n *conversationTrail) visited(k core.SessionKey) bool {
+	for _, seen := range n.keys {
+		if seen == k {
+			return true
+		}
+	}
+	return false
+}
+
 func (n *conversationTrail) target(delta int) (core.SessionKey, int, bool) {
 	at := n.at + delta
 	if (delta != -1 && delta != 1) || at < 0 || at >= len(n.keys) {

@@ -125,8 +125,27 @@ func TestAgo(t *testing.T) {
 			if date := Ago(at, at.AddDate(0, 0, 8)); date != c.date {
 				t.Errorf("date for %s at UTC%+d is %q, want %q", c.at, c.offset, date, c.date)
 			}
-			if clock := Clock(at); clock != c.clock {
+			// The clock is read as of that same moment, so the event is today's
+			// and shows the time alone.
+			if clock := ClockAt(at, at); clock != c.clock {
 				t.Errorf("clock for %s at UTC%+d is %q, want %q", c.at, c.offset, clock, c.clock)
+			}
+		}
+	})
+	t.Run("older events carry their date", func(t *testing.T) {
+		now := time.Date(2026, 3, 14, 9, 0, 0, 0, time.Local)
+		for _, c := range []struct {
+			name string
+			at   time.Time
+			want string
+		}{
+			{"earlier today", now.Add(-3 * time.Hour), "06:00"},
+			{"yesterday", now.AddDate(0, 0, -1), "Mar 13 09:00"},
+			{"earlier this year", time.Date(2026, 1, 2, 15, 4, 0, 0, time.Local), "Jan 2 15:04"},
+			{"another year", time.Date(2024, 12, 31, 23, 59, 0, 0, time.Local), "2024-12-31 23:59"},
+		} {
+			if got := ClockAt(c.at, now); got != c.want {
+				t.Errorf("%s: clock = %q, want %q", c.name, got, c.want)
 			}
 		}
 	})

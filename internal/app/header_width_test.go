@@ -140,16 +140,22 @@ func TestHerdrPagedChatKeepsHeaderClearAndCanJumpToLatest(t *testing.T) {
 	}
 	waitLoad(t, a)
 	tt.Frame()
-	if a.selected != key || a.following || a.list.AtEnd() || !a.transcriptMore {
-		t.Fatal("opening the conversation did not restore its saved reading position")
+	// Opening it for the first time starts at its newest message, whatever
+	// position was stored: "open this conversation" means "show me the end".
+	if a.selected != key || !a.following || !a.list.AtEnd() {
+		t.Fatal("opening the conversation for the first time did not land on its newest message")
 	}
 	if button, ok := tt.AccessByRole(ui.RoleButton, S("history.loadEarlier")); ok {
 		t.Errorf("a permanent Load earlier messages button is behind the floating header: %+v", button.Bounds)
 	}
 
 	// Scrolling to the start loads older messages even without a pinned button.
-	tt.Scroll(700, 300, 0, -4000)
-	tt.Frame()
+	// The pane opened at its newest message, so this takes more than one notch:
+	// what is asserted is that reaching the top asks for the page above it.
+	for i := 0; i < 12 && !a.transcriptOlder; i++ {
+		tt.Scroll(700, 300, 0, -4000)
+		tt.Frame()
+	}
 	if !a.transcriptOlder && a.transcriptMore {
 		t.Fatal("scrolling to the top did not request older messages")
 	}

@@ -542,6 +542,13 @@ func (a *App) open(k core.SessionKey) {
 		a.closeTerminal()
 	}
 	a.saveReading()
+	// Opening is not returning. A conversation this window has not shown yet
+	// starts at its newest message, which is what a person means by "open the
+	// conversation"; one it has shown before resumes where they left it, so a
+	// long read is not thrown away by a glance at another conversation. The
+	// trail is asked before k is recorded on it, which would otherwise make
+	// every open a return.
+	returning := a.navigation.visited(k)
 	if len(a.navigation.keys) == 0 {
 		a.navigation.record(a.selected)
 	}
@@ -575,7 +582,7 @@ func (a *App) open(k core.SessionKey) {
 	a.queueDetail = nil
 	a.loading = true
 	a.loadErr = nil
-	a.restoreOnLoad = true
+	a.restoreOnLoad = returning
 	if a.terminalOnly() {
 		if a.loadCancel != nil {
 			a.loadCancel()

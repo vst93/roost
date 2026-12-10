@@ -1008,13 +1008,20 @@ func boolOpacity(show bool) float32 {
 }
 
 // Keep a quiet textual distinction even without color perception.
+// sessionSourceTag marks where a conversation runs: a drawing rather than the
+// word, because the word was a pill of its own width on every row and a column of
+// identical "Local" pills carries no information the row did not already have.
+// The drawing is what the eye picks out of a list, and its name is still the word,
+// for a screen reader and for the tooltip.
 func (a *App) sessionSourceTag(c *ui.Context, id core.SourceID) {
-	label, ink, fill := S("sidebar.local"), a.pal.Text2, a.pal.Text.Alpha(.06)
+	name, label, ink, fill := "monitor", S("sidebar.local"), a.pal.Text2, a.pal.Text.Alpha(.06)
 	if sourceSection(a.settings.Get(), a.sourceOf(id)) == settingsRemote {
-		label, ink, fill = S("sidebar.remote"), a.pal.AccentText, a.pal.Accent.Alpha(.10)
+		name, label, ink, fill = "remote", S("sidebar.remote"), a.pal.AccentText, a.pal.Accent.Alpha(.10)
 	}
-	ui.Text(c, label).FontSize(FontLabel).FixedLineHeight(Space16).TextColor(ink).
-		Background(fill).Padding(0, Space4).Radius(RadiusPill).Shrink(0).MaxLines(1)
+	ui.Row(c).Size(Space16, Space16).Center().Radius(RadiusPill).Shrink(0).
+		Background(fill).Label(label).Tooltip(label).Children(func() {
+		ui.Icon(c, icon(name)).Size(11, 11).TextColor(ink)
+	})
 }
 
 func sidebarRowLabel(row view.Row, source string) string {
@@ -1058,7 +1065,14 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, selectedBoun
 				a.sessionSourceTag(c, s.Source)
 				meta := view.Ago(s.Updated, time.Now())
 				if a.inventory == inventoryHistory {
-					meta = historyToolName(a.sourceOf(s.Source).Kind) + " · " + meta
+					// The agent's name is a drawing on this row, as the source's
+					// is: three names in a column of grey text said less than
+					// three shapes, and the name is still read by a screen reader
+					// and shown on hover.
+					name := historyToolName(a.sourceOf(s.Source).Kind)
+					ui.Row(c).Shrink(0).Label(name).Tooltip(name).Children(func() {
+						ui.Icon(c, icon("agent")).Size(11, 11).TextColor(a.pal.Text3)
+					})
 				}
 				if a.inventory == inventoryHerdr {
 					meta = s.TabLabel
@@ -1075,16 +1089,25 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, selectedBoun
 				if !s.Updated.IsZero() {
 					age.Tooltip(s.Updated.Local().Format(time.DateTime))
 				}
+				// The row's trailing marks are drawings. Each one is a single
+				// fact about the row — it has a draft, it is pinned, it is a
+				// terminal, it is read-only — and as words they were four short
+				// grey labels competing with the title for the same 320 points.
+				// The word is kept as the accessible name and the tooltip.
+				mark := func(name, label string) {
+					ui.Icon(c, icon(name)).Size(11, 11).TextColor(a.pal.Text3).Shrink(0).
+						Label(label).Tooltip(label)
+				}
 				if row.Draft {
-					ui.Text(c, S("sidebar.draft")).FontSize(11).TextColor(a.pal.Text3)
+					mark("chat", S("sidebar.draft"))
 				}
 				if row.Pinned {
-					ui.Text(c, S("sidebar.pinned")).FontSize(11).TextColor(a.pal.Text3)
+					mark("lock", S("sidebar.pinned"))
 				}
 				if s.TerminalOnly {
-					ui.Text(c, S("tab.terminal")).FontSize(11).TextColor(a.pal.Text3)
+					mark("terminal", S("tab.terminal"))
 				} else if !s.Writable {
-					ui.Text(c, S("settings.readonly")).FontSize(11).TextColor(a.pal.Text3)
+					mark("lock", S("settings.readonly"))
 				}
 				if conn, ok := a.client.Conn(s.Source); ok && conn.State != client.StateConnected {
 					label := S("conn.offline")
@@ -1462,13 +1485,16 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 				}
 				if !a.phone() && !compactTools {
 					// The details control is a switch between two views, as the
-					// reading width is, so it shows the one it switches to: every
-					// detail folded, or every detail open. One drawing said
-					// "fold" in both directions, which left the click's effect to
-					// be discovered by making it.
-					contentIcon, contentLabel := "fold-all", S("header.foldAll")
+					// reading width is, so it shows the one it switches to.
+					//
+					// The ordinary state is a transcript whose tool lines are
+					// folded one by one, so the offer is to open them all; once
+					// they are all open the offer is to fold them again. The two
+					// were the wrong way round, which made the tooltip name the
+					// state it was already in rather than the one a click reached.
+					contentIcon, contentLabel := "unfold-all", S("header.unfoldAll")
 					if a.contentMode > 0 {
-						contentIcon, contentLabel = "unfold-all", S("header.unfoldAll")
+						contentIcon, contentLabel = "fold-all", S("header.foldAll")
 					}
 					if bareIconSquare(c.Key("toggle-content"), contentIcon, contentLabel, a.actionSize()).Clicked() {
 						a.toggleContentDisclosure()
@@ -2030,9 +2056,9 @@ const readingWidth = 720
 // view it switches to, as the header button does.
 func (a *App) contentDisclosureMenuLabel() string {
 	if a.contentMode > 0 {
-		return S("header.unfoldAll")
+		return S("header.foldAll")
 	}
-	return S("header.foldAll")
+	return S("header.unfoldAll")
 }
 
 // readingWidthMenuLabel names the overflow menu's reading-width item after the
@@ -2247,12 +2273,15 @@ func (a *App) foldedRow(c *ui.Context, e core.Event, w float32) {
 		}
 		text += e.Output
 	}
+	// toolName is drawn as a wrench before the row's words, not written into them:
+	// a column of tool rows is scanned for what was touched, and the tool's name
+	// is the same word on every line of it. It stays in the row's accessible name
+	// and its tooltip, so nothing is lost to a screen reader or a hover.
+	toolName := ""
 	if e.Kind == core.EventTool {
+		toolName = e.Tool
 		if summary, output, ok := terminalResult(text); ok {
 			label = summary
-			if e.Tool != "" {
-				label = e.Tool + " · " + label
-			}
 			text = output
 		}
 	}
@@ -2272,6 +2301,9 @@ func (a *App) foldedRow(c *ui.Context, e core.Event, w float32) {
 				name = "chevron-down"
 			}
 			ui.Icon(c, icon(name)).Size(9, 9).TextColor(a.pal.Text3)
+			if toolName != "" {
+				ui.Icon(c, icon("tool")).Size(11, 11).TextColor(a.pal.Text3).Tooltip(toolName).Label(toolName)
+			}
 			if !a.searchRichText(c, label, 12, a.pal.Text2) {
 				ui.Text(c, label).Font("monospace").FontSize(12).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
 			}
