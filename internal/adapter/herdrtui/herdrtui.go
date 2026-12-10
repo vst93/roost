@@ -506,6 +506,7 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 			TerminalOnly: e.Agent == "",
 		}
 		applyPiContext(&s, e)
+		s.GitBranch = cachedGitBranch(s.Cwd)
 		// A pane with no title at all falls back to the directory it runs in,
 		// shortened: that is what tells two panes of the same agent apart.
 		if strings.TrimSpace(s.Title) == "" {

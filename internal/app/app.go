@@ -89,8 +89,13 @@ type App struct {
 	preview               *core.Event
 	previewVersion        uint64
 	previewDone           bool
-	restoreOnLoad         bool
-	autoSelect            bool
+	// sent is the message this window just sent and has not yet seen come back
+	// from the runtime. It is drawn at once, so a person sees their own words
+	// the moment they press the key rather than when the agent starts answering;
+	// it is dropped when the read returns it, or when the send fails.
+	sent          *core.Event
+	restoreOnLoad bool
+	autoSelect    bool
 
 	// composer is the text being typed.
 	composer              string
@@ -712,6 +717,12 @@ func (a *App) load(k core.SessionKey) {
 				a.historyCursor = page.Cursor
 			}
 			a.transcriptOlder = false
+			// The read has the message now, so the local copy goes: keeping it
+			// would show the person's line twice, once as theirs and once as the
+			// runtime's.
+			if a.sent != nil && a.selected == k && transcriptHasUserText(page.Events, a.sent.Text) {
+				a.sent = nil
+			}
 			a.rememberTranscript(k)
 			a.reindexFind()
 			// Only a successful read STARTED after the preview stopped may
@@ -1127,6 +1138,27 @@ func (a *App) drainPending() {
 	}
 }
 
+// localSentID names the row this window draws for a message it just sent, before
+// the runtime reports it back. It never reaches a store or a runtime.
+const localSentID = "local-sent"
+
+// transcriptHasUserText reports whether the read returned the message this
+// window sent. The runtime may rewrite whitespace, so the comparison is on the
+// words rather than the bytes.
+func transcriptHasUserText(events []core.Event, text string) bool {
+	want := strings.Join(strings.Fields(text), " ")
+	for i := len(events) - 1; i >= 0 && i >= len(events)-12; i-- {
+		e := events[i]
+		if e.Role != core.RoleUser || e.Kind != core.EventMessage {
+			continue
+		}
+		if strings.Join(strings.Fields(e.Text), " ") == want {
+			return true
+		}
+	}
+	return false
+}
+
 // mergeEventLocked folds a live delta into the tail the transcript draws.
 // Historical IDs and text are never consulted. Complete frames replace the
 // tail, while consecutive message/reasoning deltas extend it within a single
@@ -1324,6 +1356,15 @@ func (a *App) send() {
 		a.draining = make(map[core.SessionKey]bool)
 	}
 	a.draining[k] = true
+	// Show the words now. The runtime reports the message back on the next read,
+	// and that can be a second later or more; a composer that only empties on the
+	// read looks like a key that did nothing. The event is marked local so the
+	// transcript can draw it as the person's own line, and it is dropped when the
+	// read returns the same text.
+	a.sent = &core.Event{
+		ID: localSentID, Kind: core.EventMessage, Role: core.RoleUser,
+		Text: text, At: time.Now(), Streaming: true,
+	}
 	cl := a.client
 	a.refresh()
 	go func() {
@@ -1333,7 +1374,9 @@ func (a *App) send() {
 		a.update(func() {
 			delete(a.draining, k)
 			if err != nil {
+				a.sent = nil
 				a.toastErr(S("composer.sendUnconfirmed"))
+				a.refresh()
 				return
 			}
 			selected := a.hasSel && a.selected == k

@@ -191,8 +191,25 @@ func (a *App) composerEditor(c *ui.Context, k core.SessionKey, maxHeight float32
 // Nothing here is a sentence. A row of "magpie-local · group/dsv41 · high · pi"
 // is four labels competing for the same width, and the one that matters — how
 // full the context is — was the only one with a picture.
+// composerContext is the line under the editor.
+//
+// It reads left to right as the answer to "what is this, and what will it run
+// on". On the left, the agent's own mark and where the turn will happen — the
+// project, the branch, the working directory — because those are the facts a
+// person checks before they send. On the right, the route: the model and the
+// thinking depth in one control, since they are one choice and their panels were
+// repeating each other, and the context ring, which is the only number on the
+// line that changes by itself.
 func (a *App) composerContext(c *ui.Context, size float32, running, saved bool) {
 	ui.Row(c).Grow(1).MinWidth(0).Gap(Space8).AlignItems(ui.Center).Children(func() {
+		s, hasSession := a.session()
+		if hasSession && s.Agent != "" {
+			if _, known := agentIcon(s.Agent); known {
+				ui.Row(c).Shrink(0).Label(s.Agent).Tooltip(s.Agent).Children(func() {
+					agentMark(c, s.Agent, 13)
+				})
+			}
+		}
 		if running {
 			ui.Row(c).Gap(Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
 				ui.Box(c).Size(6, 6).Radius(RadiusPill).Background(a.pal.Working)
@@ -202,21 +219,15 @@ func (a *App) composerContext(c *ui.Context, size float32, running, saved bool) 
 		} else {
 			a.composerShortcutHint(c)
 		}
-		// The working directory, on the line: which project a prompt is going
-		// to is a fact a person checks before they send it, and it was behind a
-		// panel two clicks away while the model — a fact they chose and do not
-		// re-check — sat on the line. The tail of the path is what distinguishes
-		// one checkout from another; the whole path is in the tooltip.
-		if s, ok := a.session(); ok && s.Cwd != "" {
-			a.composerCwd(c, s.Cwd)
+		if hasSession {
+			a.composerPlace(c, s)
 		}
 		if saved {
 			label := S("composer.saved")
 			ui.Icon(c, icon("check")).Size(Space12, Space12).Shrink(0).TextColor(a.pal.Done).Label(label).Tooltip(label)
 		}
 		ui.Spacer(c)
-		s, ok := a.session()
-		if !ok {
+		if !hasSession {
 			return
 		}
 		model, provider, tokens, historyEffort := latestResponseMetadata(a.transcript, a.preview)
@@ -231,17 +242,88 @@ func (a *App) composerContext(c *ui.Context, size float32, running, saved bool) 
 			effort = historyEffort
 		}
 		provider = providerLabel(provider)
-		// The chips are the first thing to go when the line is short. The model
-		// and the depth are facts a person already knows — they chose them — and
-		// the context ring is the one that changes by itself and has to be
-		// readable at every width. Below a phone's width there is only room for
-		// one of them, and it is the ring.
-		if w, _ := c.Size(); w >= 520 {
-			a.composerModelChip(c, s, model, provider, tokens, effort)
-			a.composerEffortChip(c, effort)
+		// The route chip is the first thing to go when the line is short: the
+		// model and the depth are facts a person chose, and the context ring is
+		// the one that changes by itself and has to be readable at every width.
+		if w, _ := c.Size(); w >= 560 {
+			a.composerRouteChip(c, s, model, provider, tokens, effort)
 		}
 		a.contextDetails(c.Key(a.selected), size, s, model, provider, tokens, effort)
 	})
+}
+
+// composerPlace is where the turn will happen: the project, its branch, and the
+// directory.
+//
+// The path is shown from its end, cut to fit: a footer cannot hold
+// /home/tar/workspace/roost/internal/app and should not try, but "internal/app"
+// is exactly the part that says which package a change lands in. The branch is
+// beside the project because two checkouts of one project on two branches are the
+// same name and different work.
+func (a *App) composerPlace(c *ui.Context, s core.Session) {
+	dir := s.Cwd
+	if dir == "" {
+		return
+	}
+	// The room the place has is what the row has: the footer is the width of the
+	// composer, and the place is the first thing on it.
+	w, _ := c.Size()
+	label := cwdTail(dir, w*0.35)
+	if label == "" {
+		return
+	}
+	ui.Row(c).Shrink(1).MinWidth(0).Gap(Space4).AlignItems(ui.Center).Children(func() {
+		ui.Icon(c, icon("fold")).Size(10, 10).TextColor(a.pal.Text3.Alpha(.7)).Shrink(0)
+		ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text3).
+			MaxLines(1).Shrink(1).MinWidth(0).Tooltip(dir).Selectable()
+	})
+	if s.GitBranch != "" {
+		ui.Row(c).Shrink(1).MinWidth(0).Gap(Space4).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, icon("nest")).Size(10, 10).TextColor(a.pal.Text3.Alpha(.7)).Shrink(0)
+			ui.Text(c, s.GitBranch).FontSize(FontLabel).TextColor(a.pal.Text3).
+				MaxLines(1).Shrink(1).MinWidth(0).Tooltip(S("composer.branch") + ": " + s.GitBranch)
+		})
+	}
+}
+
+// cwdTail is the end of a path, cut to about the room the footer has.
+//
+// The end is the part that says which project and which package, so it is what
+// is kept: a footer shows "workspace/roost" rather than
+// "/home/tar/workspace/roost", because the first three components are the same on
+// every row of every machine. Whole components are dropped from the left, and a
+// single component too long for the room is cut in the middle, keeping both ends.
+func cwdTail(dir string, room float32) string {
+	dir = strings.TrimRight(strings.TrimSpace(dir), "/")
+	if dir == "" {
+		return ""
+	}
+	// About seven points a character at the label size, with a margin for the
+	// icon and the gaps beside it.
+	budget := int(max(8, room/7))
+	// A leading slash is not a component: "/srv/app" is two parts, not three
+	// with an empty one.
+	parts := strings.Split(strings.TrimPrefix(dir, "/"), "/")
+	tail := parts[len(parts)-1]
+	// At most three components, whatever the room: the footer's job is to say
+	// which project and which package, and a path with five components on it is
+	// a path being printed rather than a place being named.
+	added := 0
+	for i := len(parts) - 2; i >= 0 && added < 2; i-- {
+		if len(tail)+len(parts[i])+1 > budget {
+			break
+		}
+		tail = parts[i] + "/" + tail
+		added++
+	}
+	if len(tail) > budget && budget > 4 {
+		keep := budget - 1
+		head, end := keep/2, keep-keep/2
+		if head < len(tail) && end < len(tail) {
+			tail = tail[:head] + "…" + tail[len(tail)-end:]
+		}
+	}
+	return tail
 }
 
 // composerShortcutHint is the key that sends, said once and quietly.
@@ -259,60 +341,29 @@ func (a *App) composerShortcutHint(c *ui.Context) {
 	ui.Text(c, hint).FontSize(FontLabel).TextColor(a.pal.Text3).MaxLines(1).Shrink(1).MinWidth(0)
 }
 
-// composerCwd is the working directory, as the last part of the path.
+// composerRouteChip is the model and the thinking depth as one control.
 //
-// A path is read from its end: "roost" says which project, and
-// "/home/tar/workspace/roost" says the same thing with three parts nobody needs
-// on a footer. The parent is kept when it disambiguates — two checkouts of the
-// same name — and the whole path is in the tooltip.
-func (a *App) composerCwd(c *ui.Context, dir string) {
-	label := cwdTail(dir)
-	if label == "" {
-		return
+// They are one choice: a model at a depth, and the depth only means anything for
+// the model beside it. As two chips they each opened a panel that repeated the
+// other's facts, and two popovers for one decision is one too many.
+func (a *App) composerRouteChip(c *ui.Context, s core.Session, model, provider string, tokens *core.Tokens, effort core.Reasoning) {
+	depth := effortLabel(effort.Level)
+	if depth == "" {
+		depth = effort.Raw
 	}
-	ui.Row(c).Shrink(1).MinWidth(0).Gap(Space4).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, icon("fold")).Size(10, 10).TextColor(a.pal.Text3.Alpha(.7)).Shrink(0)
-		ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text3).
-			MaxLines(1).Shrink(1).MinWidth(0).Tooltip(dir).Selectable()
-	})
-}
-
-// cwdTail is the last part of a path, and its parent when the last part alone is
-// a name a person would not recognise.
-func cwdTail(dir string) string {
-	dir = strings.TrimRight(strings.TrimSpace(dir), "/")
-	if dir == "" {
-		return ""
-	}
-	parts := strings.Split(dir, "/")
-	if len(parts) == 1 {
-		return dir
-	}
-	last := parts[len(parts)-1]
-	// A single generic name — src, app, main — means nothing without its parent,
-	// which is the case the tail alone gets wrong.
-	switch last {
-	case "src", "app", "main", "cmd", "internal", "lib", "pkg":
-		if len(parts) >= 2 {
-			return parts[len(parts)-2] + "/" + last
-		}
-	}
-	return last
-}
-
-// composerModelChip names the model, and opens what the route is made of.
-//
-// The provider is not on the line. A person picks a model; the provider is how it
-// is reached, and it was the first of the two for no reason other than the order
-// the fields were read in. It is in the panel, above the model it serves.
-func (a *App) composerModelChip(c *ui.Context, s core.Session, model, provider string, tokens *core.Tokens, effort core.Reasoning) {
-	if model == "" {
+	if model == "" && depth == "" {
 		return
 	}
 	label := model
+	if depth != "" {
+		if label != "" {
+			label += " · "
+		}
+		label += depth
+	}
 	trigger := ui.ButtonBase(c).Height(Space24).Padding(0, Space8).Gap(Space4).Center().Shrink(0).
-		Label(S("composer.model") + ": " + label).Tooltip(providerLabelJoin(provider, label)).Radius(RadiusPill)
-	open := ui.Local(trigger, "model-open", func() bool { return false })
+		Label(S("composer.route") + ": " + label).Tooltip(providerLabelJoin(provider, label)).Radius(RadiusPill)
+	open := ui.Local(trigger, "route-open", func() bool { return false })
 	if trigger.Clicked() {
 		*open = !*open
 	}
@@ -326,7 +377,6 @@ func (a *App) composerModelChip(c *ui.Context, s core.Session, model, provider s
 		trigger.FocusRing(true)
 	}
 	trigger.Children(func() {
-		ui.Icon(c, icon("agent")).Size(11, 11).TextColor(a.pal.Text3).Shrink(0)
 		ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text2).MaxLines(1).Shrink(1).MinWidth(0)
 	})
 	pick := ui.PopoverBase(c, trigger, open, func(panel ui.Element) {
@@ -342,84 +392,24 @@ func (a *App) composerModelChip(c *ui.Context, s core.Session, model, provider s
 				ui.Text(c, value).FontSize(FontBodySm).TextColor(a.pal.Text).Wrap().Selectable()
 			})
 		}
-		field(S("composer.provider"), provider)
 		modelKey := "composer.model"
 		if s.Model == "" {
 			modelKey = "composer.lastModel"
 		}
 		field(S(modelKey), model)
+		field(S("composer.provider"), provider)
+		field(S("composer.effort"), effortValue(effort.Level, effort.Raw))
 		if tokens != nil {
 			field(S("composer.lastResponse"), fmt.Sprintf(S("composer.responseTokens"), view.Tokens(tokens.In), view.Tokens(tokens.Out)))
 		}
 		field(S("composer.cwd"), s.Cwd)
+		if s.GitBranch != "" {
+			field(S("composer.branch"), s.GitBranch)
+		}
 	})
 	if pick.Dismissed() {
 		trigger.Focus()
 	}
-}
-
-// composerEffortChip is the thinking depth, in one word, opening its own panel.
-func (a *App) composerEffortChip(c *ui.Context, effort core.Reasoning) {
-	label := effortLabel(effort.Level)
-	if label == "" {
-		label = effort.Raw
-	}
-	if label == "" {
-		return
-	}
-	trigger := ui.ButtonBase(c).Height(Space24).Padding(0, Space8).Gap(Space4).Center().Shrink(0).
-		Label(S("composer.effort") + ": " + label).Tooltip(S("composer.effort") + ": " + effortValue(effort.Level, effort.Raw)).
-		Radius(RadiusPill)
-	open := ui.Local(trigger, "effort-open", func() bool { return false })
-	if trigger.Clicked() {
-		*open = !*open
-	}
-	trigger.Expanded(*open)
-	if *open || trigger.Pressed() {
-		trigger.Material(a.pal.controlGlassPressed())
-	} else if trigger.Hovered() {
-		trigger.Material(a.pal.controlGlassHover())
-	}
-	if trigger.FocusVisible() {
-		trigger.FocusRing(true)
-	}
-	// No drawing. A thinking depth is one word a person already knows the shape
-	// of — off, low, high — and every glyph tried for it said something else:
-	// the nest read as a chat bubble, a gauge as a dial. The word is the clearest
-	// thing that can be put there.
-	trigger.Children(func() {
-		ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text2).MaxLines(1)
-	})
-	pick := ui.PopoverBase(c, trigger, open, func(panel ui.Element) {
-		w, _ := c.Size()
-		a.popoverSurface(panel.AttachTo(trigger, ui.AnchorTopEnd, ui.AnchorBottomEnd).MarginBottom(Space8).
-			Width(min(280, w-2*Space16)).Radius(RadiusPanel).Padding(Space16).Gap(Space12))
-		ui.Column(c).Gap(Space4).Children(func() {
-			ui.Text(c, S("composer.effort")).FontSize(FontLabel).TextColor(a.pal.Text2)
-			ui.Text(c, effortValue(effort.Level, effort.Raw)).FontSize(FontBodySm).TextColor(a.pal.Text).Wrap().Selectable()
-		})
-	})
-	if pick.Dismissed() {
-		trigger.Focus()
-	}
-}
-
-// providerLabelJoin is the panel's title for a route: the provider and the model
-// it serves, when both are known.
-func providerLabelJoin(provider, model string) string {
-	if provider == "" {
-		return model
-	}
-	return provider + " · " + model
-}
-
-// composerSubmitHint is the send key, as a person's keyboard spells it.
-func composerSubmitHint() string {
-	mod := "Ctrl"
-	if runtime.GOOS == "darwin" {
-		mod = "⌘"
-	}
-	return mod + "+Enter"
 }
 
 func (a *App) composerStopButton(c *ui.Context, size float32, stopping bool) {
@@ -483,4 +473,25 @@ func (a *App) previousPrompt(k core.SessionKey) string {
 		}
 	}
 	return a.local.Get(k).LastSent
+}
+
+// providerLabelJoin is the panel's title for a route: the provider and the model
+// it serves, when both are known.
+func providerLabelJoin(provider, model string) string {
+	if provider == "" {
+		return model
+	}
+	if model == "" {
+		return provider
+	}
+	return provider + " · " + model
+}
+
+// composerSubmitHint is the send key, as a person's keyboard spells it.
+func composerSubmitHint() string {
+	mod := "Ctrl"
+	if runtime.GOOS == "darwin" {
+		mod = "⌘"
+	}
+	return mod + "+Enter"
 }

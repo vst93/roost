@@ -581,6 +581,8 @@ var en = map[string]string{
 	"composer.model":                  "Model",
 	"composer.lastModel":              "Last reported model",
 	"composer.effort":                 "Reasoning effort",
+	"composer.route":                  "Model and depth",
+	"composer.branch":                 "Branch",
 	"composer.cwd":                    "Working directory",
 
 	// Reasoning depth, normalised across runtimes (core.Reasoning).
@@ -1287,6 +1289,8 @@ var zh = map[string]string{
 	"composer.model":                  "模型",
 	"composer.lastModel":              "最近报告的模型",
 	"composer.effort":                 "推理强度",
+	"composer.route":                  "模型与深度",
+	"composer.branch":                 "分支",
 	"composer.cwd":                    "工作目录",
 
 	"effort.off":        "不思考",

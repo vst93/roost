@@ -177,13 +177,17 @@ type Source struct {
 
 // Session is one conversation, as a list row shows it.
 type Session struct {
-	ID       string   `json:"id"`
-	Source   SourceID `json:"source"`
-	Title    string   `json:"title"`
-	Status   Status   `json:"status"`
-	Cwd      string   `json:"cwd,omitempty"`
-	Model    string   `json:"model,omitempty"`
-	Provider string   `json:"provider,omitempty"`
+	ID     string   `json:"id"`
+	Source SourceID `json:"source"`
+	Title  string   `json:"title"`
+	Status Status   `json:"status"`
+	Cwd    string   `json:"cwd,omitempty"`
+	// GitBranch is the checked-out branch of the repository the conversation runs
+	// in, when the runtime reports one. It is the fact that tells two checkouts of
+	// the same project apart, and the one that decides where a commit lands.
+	GitBranch string `json:"gitBranch,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Provider  string `json:"provider,omitempty"`
 	// Agent is the runtime's own word for the agent ("claude", "codex", "pi").
 	Agent string `json:"agent,omitempty"`
 	// AgentSession is the runtime-validated session reference used to associate

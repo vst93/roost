@@ -1760,6 +1760,16 @@ func (a *App) sourceOf(id core.SourceID) core.Source {
 func (a *App) transcriptRows() (rows []core.Event, live int) {
 	rows = a.transcript
 	live = -1
+	// The message this window just sent, drawn at once: the runtime reports it
+	// back on the next read, and until then the person's own words are the only
+	// thing that says the key did something. It is not a preview — it is their
+	// line, already sent — so it is appended rather than merged, and the
+	// transcript's own copy replaces it when the read returns.
+	if a.sent != nil && a.hasSel {
+		if !transcriptHasUserText(a.transcript, a.sent.Text) {
+			rows = append(append([]core.Event(nil), rows...), *a.sent)
+		}
+	}
 	if a.preview == nil || !a.hasSel {
 		return rows, live
 	}
@@ -2185,7 +2195,22 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event, w float32) 
 	if view.IsBubble(e) {
 		// A column, not a bare row: the clock belongs under the bubble, and a
 		// row put it beside the bubble's right edge, on the same line.
-		ui.Column(c).Width(w).Padding(gap, 0, 0, 0).Gap(Space4).Children(func() {
+		bubble := ui.Column(c).Width(w).Padding(gap, 0, 0, 0).Gap(Space4)
+		// A message that was just sent rises into place, as a phone's does: the
+		// row arrives at the end of a list that is already following its end, and
+		// without the pose it appeared rather than landed. Only the local copy
+		// animates — a row read back from the runtime is history, and history
+		// does not move.
+		if e.ID == localSentID && !c.Preferences().ReduceMotion {
+			entered := ui.Local(bubble, "sent-in", func() bool { return false })
+			pose := ui.Pose{}
+			if !*entered {
+				pose, *entered = ui.Pose{Scale: .94, Fade: 1, Y: 8}, true
+				c.Invalidate()
+			}
+			bubble = bubble.AnimatePose(pose, ui.Animation{Duration: MotionQuick})
+		}
+		bubble.Children(func() {
 			ui.Row(c).Justify(ui.End).Children(func() {
 				// RadiusCard, not RadiusPanel: a message bubble is one to
 				// three lines tall, and the panel radius at 20 turns a

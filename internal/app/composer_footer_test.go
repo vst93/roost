@@ -34,23 +34,18 @@ func TestTheComposerFooterNamesTheModelBeforeTheProvider(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
-	model, ok := tt.AccessByRole(ui.RoleButton, S("composer.model")+": claude-sonnet-4.5")
+	route, ok := tt.AccessByRole(ui.RoleButton, S("composer.route")+": claude-sonnet-4.5 · high")
 	if !ok {
-		t.Fatalf("the model is not its own control; the footer has %v", tt.Texts())
-	}
-	effort, ok := tt.AccessByRole(ui.RoleButton, S("composer.effort")+": high")
-	if !ok {
-		t.Fatalf("the thinking depth is not its own control; the footer has %v", tt.Texts())
+		t.Fatalf("the route is not one control; the footer has %v", tt.Texts())
 	}
 	context, ok := tt.AccessByRole(ui.RoleButton, fmt.Sprintf(S("composer.contextPercent"), 42.0))
 	if !ok {
 		t.Fatalf("the context ring is missing; the footer has %v", tt.Texts())
 	}
-
-	// Model, then depth, then context, left to right.
-	if model.Bounds.X >= effort.Bounds.X || effort.Bounds.X >= context.Bounds.X {
-		t.Errorf("the footer reads model=%v depth=%v context=%v, want them in that order",
-			model.Bounds, effort.Bounds, context.Bounds)
+	// The route, then the ring, left to right.
+	if route.Bounds.X >= context.Bounds.X {
+		t.Errorf("the footer reads route=%v context=%v, want them in that order",
+			route.Bounds, context.Bounds)
 	}
 	// The provider is not on the line: it is in the model's panel.
 	for _, n := range tt.AccessAll() {
@@ -80,7 +75,7 @@ func TestTheModelChipOpensItsRoute(t *testing.T) {
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	tt.Frame()
-	chip, ok := tt.AccessByRole(ui.RoleButton, S("composer.model")+": claude-sonnet-4.5")
+	chip, ok := tt.AccessByRole(ui.RoleButton, S("composer.route")+": claude-sonnet-4.5")
 	if !ok {
 		t.Fatalf("no model chip; the footer has %v", tt.Texts())
 	}
@@ -167,7 +162,9 @@ func TestTheThinkingDepthIsAWord(t *testing.T) {
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.effort")+": high"); !ok {
-		t.Fatalf("the thinking depth is not on the footer; it has %v", tt.Texts())
+	// The depth rides with the model: they are one choice, and two chips opened
+	// two panels that repeated each other.
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.route")+": m · high"); !ok {
+		t.Fatalf("the depth is not on the footer; it has %v", tt.Texts())
 	}
 }
