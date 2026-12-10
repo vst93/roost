@@ -96,9 +96,9 @@ func TestSidebarHeadingAndRowShareOneInset(t *testing.T) {
 	a.setInventory(inventoryHerdr)
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	row, ok := tt.Find("Roost · 2 tabs")
+	row, ok := tt.Find("zsh · Local herdr · herdr / w1:p1")
 	if !ok {
-		t.Fatalf("no workspace row: %v", tt.Texts())
+		t.Fatalf("no session row: %v", tt.Texts())
 	}
 	if row.X < paneInset {
 		t.Errorf("the row starts at %.1f, outside the lens inset %.1f", row.X, paneInset)

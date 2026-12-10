@@ -679,13 +679,10 @@ type sidebarItem struct {
 	// notice is the line that explains the current view when the chosen
 	// conversation is outside it. It is a row of the list, so it scrolls with
 	// the list, but it is not a control: no focus, no click, no action.
-	notice bool
-	next   bool
-	group  view.Group
-	row    view.Row
-	// wsRow is a herdr workspace's row. A herdr list holds workspaces, not panes,
-	// so a row of it is a workspace and carries the panes inside it.
-	wsRow     *workspaceRow
+	notice    bool
+	next      bool
+	group     view.Group
+	row       view.Row
 	workspace workspaceKey
 	// fold is the key a section heading folds under, when it is not a status
 	// bucket. A heading whose fold is nil folds under the navigation's own
@@ -735,7 +732,7 @@ func (a *App) sidebarItems() []sidebarItem {
 func (a *App) inventoryItems(groups []view.Group) []sidebarItem {
 	switch a.inventory {
 	case inventoryHerdr:
-		return a.workspaceItems(a.orderedRows(groups))
+		return a.herdrItems(a.orderedRows(groups))
 	case inventoryHistory:
 		return a.historyItems(a.orderedRows(groups))
 	case inventoryHermes:
@@ -867,10 +864,6 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, selec
 	}
 	if it.room.ID != "" {
 		a.roomRow(c, it.room, selectedBounds)
-		return
-	}
-	if it.wsRow != nil {
-		a.workspaceListRow(c, r, *it.wsRow, selectedBounds)
 		return
 	}
 	if it.header {

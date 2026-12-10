@@ -62,14 +62,16 @@ func TestEachInventoryOffersItsOwnFilterSurface(t *testing.T) {
 
 	herdr := sidebarSurfaceFor(inventoryHerdr, &n)
 	herdrKeys := facetKeys(herdr)
-	for _, want := range []string{"sidebar.paneType", "sidebar.location", "sidebar.sort", "sidebar.groupBy"} {
+	for _, want := range []string{"sidebar.paneType", "sidebar.location", "sidebar.groupBy"} {
 		if !containsKey(herdrKeys, want) {
 			t.Errorf("herdr is missing %q: %v", want, herdrKeys)
 		}
 	}
 	// A pane is not a stored session: there are no drafts, no pins and no
-	// "started by", and no status filter — the runtime's own order is the axis.
-	for _, unwanted := range []string{"toggles", "sidebar.origin", "sidebar.filterStatus"} {
+	// "started by", no status filter, and no order to choose — a live list has
+	// nothing to sort by, and what a person changes is the arrangement itself, by
+	// dragging a row.
+	for _, unwanted := range []string{"toggles", "sidebar.origin", "sidebar.filterStatus", "sidebar.sort"} {
 		if containsKey(herdrKeys, unwanted) {
 			t.Errorf("herdr offers %q, which a live pane cannot answer: %v", unwanted, herdrKeys)
 		}

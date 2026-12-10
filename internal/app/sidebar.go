@@ -117,6 +117,13 @@ func (a *App) orderedRows(groups []view.Group) []view.Row {
 	for _, group := range groups {
 		rows = append(rows, group.Rows...)
 	}
+	// The herdr list has one order, the runtime's, and no facet to change it: a live
+	// list has nothing to sort by, and what a person changes is the arrangement
+	// itself, by dragging. So it leaves here already ordered, and herdrItems sorts
+	// it by the runtime's keys again after filtering.
+	if a.inventory == inventoryHerdr {
+		return rows
+	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		x, y := rows[i], rows[j]
 		if a.sidebarNav.sort == orderName {
@@ -124,12 +131,6 @@ func (a *App) orderedRows(groups []view.Group) []view.Row {
 			if left != right {
 				return left < right
 			}
-		}
-		if a.inventory == inventoryHerdr {
-			if a.sidebarNav.sort == orderOldest {
-				return runtimePaneLess(y.Session, x.Session)
-			}
-			return runtimePaneLess(x.Session, y.Session)
 		}
 		if !x.Session.Updated.Equal(y.Session.Updated) {
 			if a.sidebarNav.sort == orderOldest {
@@ -356,7 +357,15 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 		ui.Column(c).Children(func() {
 			ui.Column(c).Gap(Space4).Padding(Space12, Space12, Space8, Space12).Children(func() {
 				ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, S("sidebar.filtersShort")).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
+					// The title says what the panel holds. A live list has no order
+					// to set — its order is the runtime's, changed by dragging — so
+					// for herdr the panel is conditions and shapes only, and its
+					// title says so rather than promising a sort it does not have.
+					title := S("sidebar.filtersShort")
+					if kind == inventoryHerdr {
+						title = S("sidebar.filtersAndGrouping")
+					}
+					ui.Text(c, title).FontSize(15).Bold().TextColor(a.pal.Text).Grow(1)
 					if b := bareIconSquare(c, "close", S("action.dismiss"), a.actionSize()); b.Clicked() {
 						n.panel, n.refocusFilters = false, true
 					}

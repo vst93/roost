@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/vst93/roost/internal/adapter"
@@ -13,18 +14,30 @@ import (
 // workspaceCreatorFixture records what each plus asked the runtime for.
 type workspaceCreatorFixture struct {
 	workspaceFixture
+	mu         sync.Mutex
 	workspaces int
 	tabs       int
 }
 
 func (f *workspaceCreatorFixture) CreateWorkspace(_ context.Context, from core.Session) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.workspaces++
 	return "w9:p1", nil
 }
 
 func (f *workspaceCreatorFixture) CreateTerminal(_ context.Context, from core.Session) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.tabs++
 	return "w1:p9", nil
+}
+
+// counts is what each plus asked for, read under the lock the creators write under.
+func (f *workspaceCreatorFixture) counts() (workspaces, tabs int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.workspaces, f.tabs
 }
 
 // The list's plus makes a workspace and the terminal's plus makes a tab: they are
@@ -47,9 +60,9 @@ func TestTheListPlusMakesAWorkspaceAndTheTerminalPlusMakesATab(t *testing.T) {
 		t.Fatalf("the list has no new-workspace button: %v", tt.Texts())
 	}
 	tt.ClickAt(plus.Bounds.X+plus.Bounds.W/2, plus.Bounds.Y+plus.Bounds.H/2)
-	tt.Frame()
-	if fixture.workspaces != 1 || fixture.tabs != 0 {
-		t.Fatalf("the list's plus made %d workspaces and %d tabs", fixture.workspaces, fixture.tabs)
+	waitForApp(t, a, func() bool { w, tb := fixture.counts(); return w > 0 || tb > 0 })
+	if w, tb := fixture.counts(); w != 1 || tb != 0 {
+		t.Fatalf("the list's plus made %d workspaces and %d tabs", w, tb)
 	}
 
 	// The terminal's plus: a tab.
@@ -63,15 +76,15 @@ func TestTheListPlusMakesAWorkspaceAndTheTerminalPlusMakesATab(t *testing.T) {
 		t.Fatalf("the terminal has no new-tab button: %v", tt.Texts())
 	}
 	tt.ClickAt(tabPlus.Bounds.X+tabPlus.Bounds.W/2, tabPlus.Bounds.Y+tabPlus.Bounds.H/2)
-	tt.Frame()
-	if fixture.tabs != 1 || fixture.workspaces != 1 {
-		t.Fatalf("the terminal's plus made %d workspaces and %d tabs", fixture.workspaces, fixture.tabs)
+	waitForApp(t, a, func() bool { _, tb := fixture.counts(); return tb > 0 })
+	if w, tb := fixture.counts(); tb != 1 || w != 1 {
+		t.Fatalf("the terminal's plus made %d workspaces and %d tabs", w, tb)
 	}
 }
 
-// The list holds workspaces, one row each, and the panes of a workspace are the tab
-// strip rather than rows of the list.
-func TestTheListHoldsOneRowPerWorkspace(t *testing.T) {
+// The list is its panes: one row each, in the runtime's order, whatever workspace or
+// tab they live in.
+func TestTheListHoldsEveryPaneInTheRuntimesOrder(t *testing.T) {
 	a := newTestNoSource(t)
 	t.Cleanup(a.client.Close)
 	a.client.Add(a.ctx, core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"},
@@ -79,66 +92,76 @@ func TestTheListHoldsOneRowPerWorkspace(t *testing.T) {
 	waitSessions(t, a)
 	a.setInventory(inventoryHerdr)
 	items := a.sidebarItems()
-	if len(items) != 1 {
-		t.Fatalf("the list has %d rows, want one per workspace: %+v", len(items), items)
+	if len(items) != 2 {
+		t.Fatalf("the list has %d rows, want one per pane: %+v", len(items), items)
 	}
-	if items[0].wsRow == nil || items[0].wsRow.key.id != "w1" {
-		t.Fatalf("the row is not the workspace: %+v", items[0])
-	}
-	if len(items[0].wsRow.rows) != 2 {
-		t.Errorf("the workspace holds %d panes, want 2", len(items[0].wsRow.rows))
-	}
-	// And no row of it is a pane.
-	for _, item := range items {
-		if item.row.Session.ID != "" {
-			t.Errorf("the pane %q is a row of the list", item.row.Session.ID)
-		}
+	// The shell is tab 1 and the agent tab 2, so the shell is first: the list is the
+	// runtime's order, not one this window made up.
+	if items[0].row.Session.ID != "w1:p1" || items[1].row.Session.ID != "w1:p2" {
+		t.Errorf("the rows are %q then %q, want the runtime's order",
+			items[0].row.Session.ID, items[1].row.Session.ID)
 	}
 }
 
-// The tab strip is where a workspace's tabs are chosen, and it is only there when
-// there is a choice to make.
-func TestTheTabStripSwitchesTabs(t *testing.T) {
+// Grouped by workspace, the workspace is a heading and its panes are the rows under
+// it. Grouped by kind, the headings are the two kinds. Neither is a separate list:
+// both keep the runtime's order inside every group.
+func TestTheHerdrGroupingsAreViewsOfOneList(t *testing.T) {
 	a := newTestNoSource(t)
 	t.Cleanup(a.client.Close)
 	a.client.Add(a.ctx, core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"},
 		func(core.Source) (adapter.Adapter, error) { return workspaceFixture{}, nil })
 	waitSessions(t, a)
 	a.setInventory(inventoryHerdr)
-	a.open(core.SessionKey{Source: "herdr", ID: "w1:p1"})
-	waitLoad(t, a)
-	a.openTerminal()
-	waitTerminal(t, a)
-	tt := ui.NewTester(a.View, 1240, 820)
-	tt.Frame()
-	tt.Frame()
-	// Both tabs of the workspace are in the strip, and the one a person is in is
-	// the selected one.
-	tabOf := func(name string) (ui.AccessInfo, bool) {
-		for _, n := range tt.AccessAll() {
-			if n.Name == S("sidebar.tab")+": "+name {
-				return n, true
-			}
+
+	a.sidebarNav.grouping = groupWorkspace
+	items := a.sidebarItems()
+	if len(items) != 3 || !items[0].header || items[0].group.Title != "Roost" {
+		t.Fatalf("by workspace: %+v", items)
+	}
+	if items[1].row.Session.ID != "w1:p1" || items[2].row.Session.ID != "w1:p2" {
+		t.Errorf("the workspace's rows are out of the runtime's order: %+v", items[1:])
+	}
+
+	a.sidebarNav.grouping = groupPaneType
+	items = a.sidebarItems()
+	if len(items) != 4 || !items[0].header || items[0].group.Title != S("sidebar.shells") {
+		t.Fatalf("by kind: %+v", items)
+	}
+	if items[2].group.Title != S("sidebar.agents") {
+		t.Errorf("the second heading is %q, want the agents", items[2].group.Title)
+	}
+	// Every pane is still there, once: a grouping is a view, not a filter.
+	seen := map[string]int{}
+	for _, item := range items {
+		if item.row.Session.ID != "" {
+			seen[item.row.Session.ID]++
 		}
-		return ui.AccessInfo{}, false
 	}
-	shell, ok := tabOf("Shell")
-	if !ok {
-		t.Fatalf("the strip has no Shell tab: %v", tt.Texts())
+	if len(seen) != 2 {
+		t.Errorf("the groupings hold %d panes, want both", len(seen))
 	}
-	// The tab a person is in is the chosen one, and the role is a tab's, so
-	// assistive technology says so rather than leaving it to a colour.
-	if !shell.Selected {
-		t.Error("the tab the person is in is not the selected one")
+}
+
+// A group heading folds, and folding it is not a filter: the rows are still the
+// list's, they are just not shown.
+func TestAHerdrGroupHeadingFolds(t *testing.T) {
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	a.client.Add(a.ctx, core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"},
+		func(core.Source) (adapter.Adapter, error) { return workspaceFixture{}, nil })
+	waitSessions(t, a)
+	a.setInventory(inventoryHerdr)
+	a.sidebarNav.grouping = groupWorkspace
+	items := a.sidebarItems()
+	if len(items) != 3 {
+		t.Fatalf("by workspace: %+v", items)
 	}
-	agent, ok := tabOf("Agent")
-	if !ok {
-		t.Fatalf("the strip has no Agent tab: %v", tt.Texts())
+	if a.collapsedWorkspaces == nil {
+		a.collapsedWorkspaces = map[workspaceKey]bool{}
 	}
-	tt.ClickAt(agent.Bounds.X+agent.Bounds.W/2, agent.Bounds.Y+agent.Bounds.H/2)
-	waitLoad(t, a)
-	tt.Frame()
-	if a.selected.ID != "w1:p2" {
-		t.Errorf("the strip opened %q, want the Agent tab's pane", a.selected.ID)
+	a.collapsedWorkspaces[*items[0].fold] = true
+	if got := a.sidebarItems(); len(got) != 1 {
+		t.Errorf("a folded group still shows %d rows", len(got)-1)
 	}
 }
