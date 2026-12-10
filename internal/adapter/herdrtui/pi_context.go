@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vst93/roost/internal/adapter/history"
 	"github.com/vst93/roost/internal/core"
 )
 
@@ -19,7 +20,24 @@ func piSessionToken(path string) string {
 // describe a different conversation in the same terminal.
 func applyPiContext(session *core.Session, pane agentEntry) {
 	ref := pane.AgentSession
-	if !strings.EqualFold(pane.Agent, "pi") || pane.Tokens["roost_pi_session"] == "" {
+	if !strings.EqualFold(pane.Agent, "pi") {
+		return
+	}
+	if pane.Tokens["roost_pi_session"] == "" {
+		// No extension is reporting. The pane's own session file still holds
+		// every number: each response records the model and the tokens it used,
+		// and Pi's models file holds the window. Reading it is the difference
+		// between a context ring that works on a machine where the extension was
+		// installed and one that works on every machine.
+		if ref.Kind == "path" && ref.Value != "" {
+			// The model and the usage are separate facts and one can be known
+			// without the other: a model Pi's models file does not list has no
+			// window, and the route is still worth showing while the ring stays
+			// unknown.
+			if model, provider, usage := history.PiUsage(ref.Value); model != "" || usage != nil {
+				session.Model, session.Provider, session.ContextUsage = model, provider, usage
+			}
+		}
 		return
 	}
 	// When herdr names the pane's session file, the report must name the same

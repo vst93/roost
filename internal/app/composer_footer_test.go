@@ -124,3 +124,50 @@ func TestAPhoneFooterKeepsTheContextRing(t *testing.T) {
 		t.Errorf("%q and the context ring overlap on a phone: %+v vs %+v", action, b.Bounds, context.Bounds)
 	}
 }
+
+// The working directory is on the line, because which project a prompt is going
+// to is a fact a person checks before they send it.
+func TestTheComposerFooterNamesTheWorkingDirectory(t *testing.T) {
+	a := r11App(t, 3, core.Event{ID: "reply", Role: core.RoleAssistant, Kind: core.EventMessage,
+		Model: "claude-sonnet-4.5", Provider: "anthropic"})
+	s, _ := a.session()
+	s.Status = core.StatusWorking
+	s.Cwd = "/home/tar/workspace/roost"
+	s.Model, s.Provider = "claude-sonnet-4.5", "anthropic"
+	a.client.Apply(core.Notice{Source: s.Source, Session: s.ID, SessionInfo: &s, Status: s.Status})
+	a.refreshTranscript()
+	waitLoad(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+	// The tail of the path, which is what tells one checkout from another.
+	if !tt.HasText("roost") {
+		t.Errorf("the working directory is not on the footer; it has %v", tt.Texts())
+	}
+	// The whole path is in the tooltip, not on the line.
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleText && n.Name == "/home/tar/workspace/roost" {
+			t.Error("the footer prints the whole path instead of its tail")
+		}
+	}
+}
+
+// The thinking depth is a word, not a drawing: every glyph tried for it said
+// something else.
+func TestTheThinkingDepthIsAWord(t *testing.T) {
+	a := r11App(t, 3, core.Event{ID: "reply", Role: core.RoleAssistant, Kind: core.EventMessage,
+		Model: "m", Provider: "p"})
+	s, _ := a.session()
+	s.Status = core.StatusWorking
+	s.Model, s.Provider = "m", "p"
+	s.ThinkingEffort = core.ReasoningHigh
+	a.client.Apply(core.Notice{Source: s.Source, Session: s.ID, SessionInfo: &s, Status: s.Status})
+	a.refreshTranscript()
+	waitLoad(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.effort")+": high"); !ok {
+		t.Fatalf("the thinking depth is not on the footer; it has %v", tt.Texts())
+	}
+}

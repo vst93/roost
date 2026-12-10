@@ -202,6 +202,14 @@ func (a *App) composerContext(c *ui.Context, size float32, running, saved bool) 
 		} else {
 			a.composerShortcutHint(c)
 		}
+		// The working directory, on the line: which project a prompt is going
+		// to is a fact a person checks before they send it, and it was behind a
+		// panel two clicks away while the model — a fact they chose and do not
+		// re-check — sat on the line. The tail of the path is what distinguishes
+		// one checkout from another; the whole path is in the tooltip.
+		if s, ok := a.session(); ok && s.Cwd != "" {
+			a.composerCwd(c, s.Cwd)
+		}
 		if saved {
 			label := S("composer.saved")
 			ui.Icon(c, icon("check")).Size(Space12, Space12).Shrink(0).TextColor(a.pal.Done).Label(label).Tooltip(label)
@@ -249,6 +257,47 @@ func (a *App) composerShortcutHint(c *ui.Context) {
 	}
 	hint := composerSubmitHint()
 	ui.Text(c, hint).FontSize(FontLabel).TextColor(a.pal.Text3).MaxLines(1).Shrink(1).MinWidth(0)
+}
+
+// composerCwd is the working directory, as the last part of the path.
+//
+// A path is read from its end: "roost" says which project, and
+// "/home/tar/workspace/roost" says the same thing with three parts nobody needs
+// on a footer. The parent is kept when it disambiguates — two checkouts of the
+// same name — and the whole path is in the tooltip.
+func (a *App) composerCwd(c *ui.Context, dir string) {
+	label := cwdTail(dir)
+	if label == "" {
+		return
+	}
+	ui.Row(c).Shrink(1).MinWidth(0).Gap(Space4).AlignItems(ui.Center).Children(func() {
+		ui.Icon(c, icon("fold")).Size(10, 10).TextColor(a.pal.Text3.Alpha(.7)).Shrink(0)
+		ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text3).
+			MaxLines(1).Shrink(1).MinWidth(0).Tooltip(dir).Selectable()
+	})
+}
+
+// cwdTail is the last part of a path, and its parent when the last part alone is
+// a name a person would not recognise.
+func cwdTail(dir string) string {
+	dir = strings.TrimRight(strings.TrimSpace(dir), "/")
+	if dir == "" {
+		return ""
+	}
+	parts := strings.Split(dir, "/")
+	if len(parts) == 1 {
+		return dir
+	}
+	last := parts[len(parts)-1]
+	// A single generic name — src, app, main — means nothing without its parent,
+	// which is the case the tail alone gets wrong.
+	switch last {
+	case "src", "app", "main", "cmd", "internal", "lib", "pkg":
+		if len(parts) >= 2 {
+			return parts[len(parts)-2] + "/" + last
+		}
+	}
+	return last
 }
 
 // composerModelChip names the model, and opens what the route is made of.
@@ -334,8 +383,11 @@ func (a *App) composerEffortChip(c *ui.Context, effort core.Reasoning) {
 	if trigger.FocusVisible() {
 		trigger.FocusRing(true)
 	}
+	// No drawing. A thinking depth is one word a person already knows the shape
+	// of — off, low, high — and every glyph tried for it said something else:
+	// the nest read as a chat bubble, a gauge as a dial. The word is the clearest
+	// thing that can be put there.
 	trigger.Children(func() {
-		ui.Icon(c, icon("nest")).Size(11, 11).TextColor(a.pal.Text3).Shrink(0)
 		ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text2).MaxLines(1)
 	})
 	pick := ui.PopoverBase(c, trigger, open, func(panel ui.Element) {

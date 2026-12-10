@@ -335,6 +335,16 @@ func injectedContext(text string) bool {
 // history showed an empty context reading even though every number it needed was
 // on disk.
 func (a *Adapter) piUsage(path string) (model, provider string, usage *core.ContextUsage) {
+	return PiUsage(path)
+}
+
+// PiUsage reads the last response's model and token usage out of a Pi session
+// file, and the model's window out of the models file beside it. It is exported
+// because the herdr adapter needs the same answer for a live pane: the pane's
+// session file is named by the runtime, and reading it is the only way to know
+// how full the context is when the Pi extension that would report it is not
+// installed.
+func PiUsage(path string) (model, provider string, usage *core.ContextUsage) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", "", nil
@@ -389,7 +399,7 @@ func (a *Adapter) piUsage(path string) (model, provider string, usage *core.Cont
 	if used <= 0 {
 		return model, provider, nil
 	}
-	size := piContextWindow(model)
+	size := PiContextWindow(model)
 	if size <= 0 {
 		return model, provider, nil
 	}
@@ -401,7 +411,7 @@ func (a *Adapter) piUsage(path string) (model, provider string, usage *core.Cont
 // The file is the authority: a model's window is a property of the model, and Pi
 // already carries it. It is read once per adapter rather than per session, and a
 // missing or unreadable file leaves the window unknown rather than guessed.
-func piContextWindow(model string) int64 {
+func PiContextWindow(model string) int64 {
 	piModelsOnce.Do(loadPiModels)
 	piModelsMu.Lock()
 	defer piModelsMu.Unlock()

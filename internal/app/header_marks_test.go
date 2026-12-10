@@ -96,6 +96,8 @@ func TestKnownAgentsHaveTheirOwnMark(t *testing.T) {
 		{"copilot", "agent-copilot"},
 		{"GitHub Copilot", "agent-copilot"},
 		{"openai", "agent-openai"},
+		{"pi", "agent-pi"},
+		{"Pi", "agent-pi"},
 	} {
 		got, known := agentIcon(c.agent)
 		if !known || got != c.want {
@@ -103,7 +105,7 @@ func TestKnownAgentsHaveTheirOwnMark(t *testing.T) {
 		}
 	}
 	// An agent without a drawing is not guessed at.
-	for _, unknown := range []string{"pi", "hermes", "aider", "", "something-new"} {
+	for _, unknown := range []string{"hermes", "aider", "", "something-new"} {
 		got, known := agentIcon(unknown)
 		if known {
 			t.Errorf("agentIcon(%q) claims a mark %q for an agent it does not know", unknown, got)

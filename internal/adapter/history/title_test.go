@@ -142,10 +142,10 @@ func TestAPiModelsFileSuppliesTheWindow(t *testing.T) {
 		delete(piModels, "__test-model")
 		piModelsMu.Unlock()
 	})
-	if got := piContextWindow("__test-model"); got != 200000 {
+	if got := PiContextWindow("__test-model"); got != 200000 {
 		t.Errorf("window = %d, want 200000", got)
 	}
-	if got := piContextWindow("no-such-model"); got != 0 {
+	if got := PiContextWindow("no-such-model"); got != 0 {
 		t.Errorf("an unknown model's window = %d, want 0", got)
 	}
 }

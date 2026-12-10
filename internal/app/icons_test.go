@@ -40,7 +40,7 @@ func TestIconSetIsComplete(t *testing.T) {
 		"send", "stop", "copy", "nest", "queue", "sessions", "chat", "terminal",
 		"alert", "check", "expand", "fold", "lock", "context",
 		"monitor", "sun", "moon", "width-narrow", "width-wide", "fold-all", "unfold-all", "agent", "tool", "remote",
-		"agent-claude", "agent-codex", "agent-copilot", "agent-openai",
+		"agent-claude", "agent-codex", "agent-copilot", "agent-openai", "agent-pi",
 	} {
 		if _, ok := set[name]; !ok {
 			t.Errorf("icon %q is named by the interface but not embedded", name)
@@ -80,8 +80,12 @@ func TestIconsAreSixteenPointGrid(t *testing.T) {
 			if strings.Contains(body, "<filter") {
 				t.Errorf("%s: an agent's mark uses a filter", e.Name())
 			}
-			if !strings.Contains(body, `viewBox="0 0 24 24"`) {
-				t.Errorf("%s: an agent's mark is not on the 24-point canvas its vendor drew", e.Name())
+			// Each vendor draws on its own canvas — 24 for the LobeHub marks, 800
+			// for Pi's — so what is pinned is that there is a viewBox at all: a
+			// mark without one cannot be scaled into the box, and one with its
+			// own width and height ignores it.
+			if !strings.Contains(body, "viewBox=") {
+				t.Errorf("%s: an agent's mark has no viewBox", e.Name())
 			}
 			if strings.Contains(body, "width=\"1em\"") || strings.Contains(body, "height=\"1em\"") {
 				t.Errorf("%s: an agent's mark carries its own size instead of taking the box", e.Name())

@@ -5,6 +5,8 @@ import (
 	"context"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -357,5 +359,45 @@ func TestPoolReusesAFreshConnection(t *testing.T) {
 	}
 	if dials != 1 {
 		t.Fatalf("dials = %d, want 1", dials)
+	}
+}
+
+// A Pi pane with no extension reporting still has its context: the pane names its
+// session file, and the file records the model and the tokens of every response.
+//
+// The extension is an optional integration. A window that only knew a context
+// occupancy on machines where it was installed was a window where the ring was
+// blank on most of them, which is why this reads the file the runtime names.
+func TestAPiPaneReadsItsContextFromItsSessionFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "s.jsonl")
+	body := `{"type":"session","id":"s","version":3}
+{"type":"message","id":"a","parentId":"root","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}
+{"type":"message","id":"b","parentId":"a","message":{"role":"assistant","model":"test-model","provider":"test-provider","content":[{"type":"text","text":"ok"}],"usage":{"input":1000,"output":200,"cacheRead":5000,"cacheWrite":0,"totalTokens":6200}}}
+`
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	session := core.Session{}
+	applyPiContext(&session, agentEntry{
+		Agent:        "pi",
+		AgentSession: sessionRef{Kind: "path", Value: path},
+	})
+	if session.Model != "test-model" || session.Provider != "test-provider" {
+		t.Errorf("model = %q/%q, want the file's", session.Model, session.Provider)
+	}
+	// The window is unknown for a model Pi's own models file does not list, and
+	// an unknown window leaves the ring unknown rather than invented.
+	if session.ContextUsage != nil && session.ContextUsage.Size <= 0 {
+		t.Errorf("context usage has no window: %+v", session.ContextUsage)
+	}
+}
+
+// A pane with no session file named gets nothing, rather than a guess.
+func TestAPiPaneWithoutASessionFileReportsNoContext(t *testing.T) {
+	session := core.Session{}
+	applyPiContext(&session, agentEntry{Agent: "pi"})
+	if session.ContextUsage != nil || session.Model != "" {
+		t.Errorf("a pane with no file reported %+v", session)
 	}
 }
