@@ -452,6 +452,11 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		Font: terminal.Font{Size: fontSize}, Cursor: cursorKind,
 		CopyOnSelect: copyOnSelect, Padding: padding, Transparent: true, NoClipboardWrite: true,
 		OnDrop: func([]string) bool { return true },
+		// A copy that says nothing leaves a person unsure it happened, and in
+		// the terminal the clipboard is written by a drag that looks like a
+		// selection and nothing else. Every copy says so, the selection one
+		// included: that is the one with no other feedback at all.
+		OnCopy: func(text string, _ terminal.CopySource) { a.noteTerminalCopy(text) },
 		OnPaste: func(d transfer.Data) bool {
 			text, err := d.Read(transfer.Text)
 			if err != nil {
@@ -607,6 +612,23 @@ func (s *terminalScreen) finishInput() {
 }
 
 func (s *terminalScreen) Close() { _ = s.view.Close() }
+
+// noteTerminalCopy says a copy happened.
+//
+// A terminal's clipboard is written by a drag that looks like nothing but a
+// selection, and by a click on a context menu that closes behind it. Without a
+// word, a person has no way to tell a copy from a selection they abandoned — so
+// every copy says so, whichever of the three caused it.
+//
+// An empty copy is silent. Some programs write the clipboard with an empty
+// string to clear it (OSC 52), and a toast for that would report a copy nobody
+// made.
+func (a *App) noteTerminalCopy(text string) {
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	a.toast(S("toast.copied"))
+}
 
 func (s *terminalScreen) paddingMatches(x, y float32) bool {
 	return s.padding == terminalPadding(x, y)

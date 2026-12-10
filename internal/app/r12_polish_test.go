@@ -61,7 +61,7 @@ func r12ParentActionNames() []string {
 
 // r12MenuNames are the actions the overflow menu carries on a wide window:
 // what the surface has no button for.
-func r12MenuNames() []string { return []string{S("header.toggleWidth")} }
+func r12MenuNames() []string { return []string{readingWidthMenuLabel(false)} }
 
 // r12OpenMore opens the header's more menu and returns the names it offers.
 func r12OpenMore(t *testing.T, tt *ui.Tester, sidebarWidth float32) []string {
@@ -131,7 +131,7 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 	// The menu keeps the setting that has no button of its own on a wide
 	// window: reading width. Everything else is already on the surface.
 	menu := r12OpenMore(t, tt, a.sidebarWidth)
-	wantMenu := []string{S("header.toggleWidth")}
+	wantMenu := r12MenuNames()
 	if !sameNameSet(menu, wantMenu) {
 		t.Errorf("G0 the menu offers %v, want exactly %v", menu, wantMenu)
 	}
@@ -144,7 +144,7 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 		}
 	}
 	for _, name := range menu {
-		if name != S("header.toggleWidth") {
+		if name != readingWidthMenuLabel(false) {
 			actions = append(actions, name)
 		}
 	}

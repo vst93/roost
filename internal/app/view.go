@@ -1465,12 +1465,17 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 					if contentBtn.Clicked() {
 						a.toggleContentDisclosure()
 					}
+					// A reading width is a choice between two views, not a state
+					// that is on or off, so the button shows the view it switches
+					// to rather than lighting up to say one is active. The two
+					// drawings are what tells a person where the click leads: a
+					// narrow column becomes full width, and back.
 					wideChat := a.settings.Get().WideChat
-					widthBtn := bareIconSquare(c.Key("toggle-width"), "expand", S("header.toggleWidth"), a.actionSize()).AccessSelected(wideChat)
+					widthIcon, widthLabel := "width-wide", S("header.readingWide")
 					if wideChat {
-						widthBtn.Background(a.pal.Selected).Radius(RadiusPill)
+						widthIcon, widthLabel = "width-narrow", S("header.readingStandard")
 					}
-					if widthBtn.Clicked() {
+					if bareIconSquare(c.Key("toggle-width"), widthIcon, widthLabel, a.actionSize()).Clicked() {
 						a.setSettings(func(st *store.Settings) { st.WideChat = !wideChat })
 					}
 					if b := bareIconSquare(c, "refresh", S("header.refresh"), a.actionSize()); b.Clicked() {
@@ -1514,7 +1519,7 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 						}
 						m.Separator()
 					}
-					if m.Item(S("header.toggleWidth")).Chosen() {
+					if m.Item(readingWidthMenuLabel(a.settings.Get().WideChat)).Chosen() {
 						a.setSettings(func(st *store.Settings) { st.WideChat = !st.WideChat })
 					}
 				}, a.glassMenu())
@@ -2010,6 +2015,17 @@ func (a *App) workingTailView(c *ui.Context, w float32) {
 // this: wide enough for a code block, narrow enough to read without turning the
 // head.
 const readingWidth = 720
+
+// readingWidthMenuLabel names the overflow menu's reading-width item after the
+// view it switches to, as the header button does: the control is a choice between
+// two views, and a menu that said "Toggle" made a person click to find out which
+// way it went.
+func readingWidthMenuLabel(wide bool) string {
+	if wide {
+		return S("header.readingStandard")
+	}
+	return S("header.readingWide")
+}
 
 // transcriptPad is the gutter the prose keeps from the window edge when the
 // window is narrower than the reading column.

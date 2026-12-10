@@ -158,12 +158,14 @@ func TestWideChatModePersistsAndComposerShowsMetadata(t *testing.T) {
 	if !ok {
 		t.Fatal("composer field not found")
 	}
-	if err := tt.Click(S("header.toggleWidth")); err != nil {
+	// The header button names the view it switches to, so in the standard
+	// column it offers the full width.
+	if err := tt.Click(S("header.readingWide")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if !a.settings.Get().WideChat {
-		t.Fatal("clicking header.toggleWidth did not persist WideChat")
+		t.Fatal("clicking the reading-width button did not persist WideChat")
 	}
 	wideField, ok := tt.Find(S("composer.label"))
 	if !ok || wideField.W <= stdField.W {
