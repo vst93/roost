@@ -17,8 +17,11 @@ func TestTerminalControlUsesHerdrProtocol22Frames(t *testing.T) {
 		got  []byte
 		want []byte
 	}{
-		{"hello enables pixel mouse", encodeTerminalHello(80, 24, 8, 16), []byte{0, 22, 80, 24, 8, 16, 1}},
-		{"resize enables pixel mouse", encodeTerminalResize(300, 40, 8, 16), []byte{3, 251, 44, 1, 40, 8, 16, 1}},
+		// pixel_mouse stays false. It is not a preference: a client that claims
+		// pixels must then send mode-1016 reports with exact geometry, and this
+		// one sends cells. Herdr's own client sends false here too.
+		{"hello reports cells, not pixels", encodeTerminalHello(80, 24, 8, 16), []byte{0, 22, 80, 24, 8, 16, 0}},
+		{"resize reports cells, not pixels", encodeTerminalResize(300, 40, 8, 16), []byte{3, 251, 44, 1, 40, 8, 16, 0}},
 		{"input remains raw", encodeTerminalInput([]byte("abc")), []byte{1, 3, 'a', 'b', 'c'}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -32,6 +35,42 @@ func TestTerminalControlUsesHerdrProtocol22Frames(t *testing.T) {
 	}
 	if got, want := encodeDetach(), []byte{4}; !bytes.Equal(got, want) {
 		t.Fatalf("detach = %v, want %v", got, want)
+	}
+}
+
+// A pointer report is structured, not encoded: Herdr owns the pane's terminal
+// and so owns whether its program takes the mouse. The wire shape below is the
+// one Herdr 0.9.5 decodes, measured against a live server.
+func TestTerminalPointerFramesMatchHerdrAttachMouse(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		got  []byte
+		want []byte
+	}{
+		{"press carries a button",
+			encodeAttachMouse(TerminalMouseEvent{Kind: MouseDown, Button: MouseLeft, Column: 10, Row: 5}),
+			[]byte{16, 0, 0, 0, 10, 5, 0, 0, 1}},
+		{"release carries a button",
+			encodeAttachMouse(TerminalMouseEvent{Kind: MouseUp, Button: MouseRight, Column: 3, Row: 4}),
+			[]byte{16, 1, 1, 0, 3, 4, 0, 0, 1}},
+		{"motion carries no button",
+			encodeAttachMouse(TerminalMouseEvent{Kind: MouseMoved, Column: 1, Row: 2}),
+			[]byte{16, 3, 0, 1, 2, 0, 0, 1}},
+		{"modifiers are passed through",
+			encodeAttachMouse(TerminalMouseEvent{Kind: MouseDrag, Button: MouseLeft, Column: 1, Row: 2, Modifiers: 5}),
+			[]byte{16, 2, 0, 0, 1, 2, 0, 5, 1}},
+		{"wheel up is a scroll, not a mouse report",
+			encodeAttachScroll(true, 3, 10, 5, 0),
+			[]byte{6, 0, 0, 3, 1, 10, 1, 5, 0}},
+		{"wheel down",
+			encodeAttachScroll(false, 3, 10, 5, 2),
+			[]byte{6, 0, 1, 3, 1, 10, 1, 5, 2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !bytes.Equal(tc.got, tc.want) {
+				t.Fatalf("frame = %v, want %v", tc.got, tc.want)
+			}
+		})
 	}
 }
 
@@ -135,15 +174,37 @@ func TestAdapterResizeTerminalKeepsOneStreamUntilRelease(t *testing.T) {
 
 func TestTerminalANSIFrameDecoder(t *testing.T) {
 	payload := []byte{1, 7, 80, 24, 1, 3, 'a', 'b', 'c'}
-	got, closed, err := decodeTerminalServerFrame(payload)
-	if err != nil || closed || string(got) != "abc" {
-		t.Fatalf("decoded terminal frame = %q, closed=%v, err=%v", got, closed, err)
+	frame, err := decodeTerminalServerFrame(payload)
+	if err != nil || frame.Closed || string(frame.Data) != "abc" {
+		t.Fatalf("decoded terminal frame = %q, closed=%v, err=%v", frame.Data, frame.Closed, err)
 	}
-	if got, closed, err := decodeTerminalServerFrame([]byte{3, 0}); err != nil || !closed || got != nil {
-		t.Fatalf("decoded shutdown = %q, closed=%v, err=%v", got, closed, err)
+	if frame, err := decodeTerminalServerFrame([]byte{3, 0}); err != nil || !frame.Closed || frame.Data != nil {
+		t.Fatalf("decoded shutdown = %q, closed=%v, err=%v", frame.Data, frame.Closed, err)
 	}
-	if _, _, err := decodeTerminalServerFrame([]byte{1, 7, 80, 24, 1, 4, 'a'}); err == nil {
+	if _, err := decodeTerminalServerFrame([]byte{1, 7, 80, 24, 1, 4, 'a'}); err == nil {
 		t.Fatal("accepted truncated terminal ANSI frame")
+	}
+}
+
+// The pane's mouse mode is the one thing a client cannot read out of the frames:
+// they are rendered rows, so the program's own mouse modes never appear in them.
+// Herdr says it on the control stream instead, and a terminal that misses it
+// treats a click as a selection on a program that wanted the click.
+func TestTerminalMouseCaptureIsDecoded(t *testing.T) {
+	// ServerMessage::MouseCapture { enabled: true, sgr_pixels: false }
+	frame, err := decodeTerminalServerFrame([]byte{8, 1, 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !frame.HasMouse || !frame.Mouse {
+		t.Fatalf("mouse capture not decoded: %+v", frame)
+	}
+	frame, err = decodeTerminalServerFrame([]byte{8, 0, 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !frame.HasMouse || frame.Mouse {
+		t.Fatalf("mouse release not decoded: %+v", frame)
 	}
 }
 

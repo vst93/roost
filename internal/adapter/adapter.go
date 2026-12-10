@@ -172,11 +172,74 @@ type TerminalByteSender interface {
 	SendTerminalBytes(ctx context.Context, session core.Session, data []byte) error
 }
 
+// PointerKind is what a pointer did in a terminal grid.
+type PointerKind int
+
+// Pointer kinds.
+const (
+	PointerDown PointerKind = iota
+	PointerUp
+	PointerDrag
+	PointerMove
+	PointerScrollUp
+	PointerScrollDown
+	PointerScrollLeft
+	PointerScrollRight
+)
+
+// PointerButton is the button a pointer event is about.
+type PointerButton int
+
+// Pointer buttons.
+const (
+	PointerLeft PointerButton = iota
+	PointerRight
+	PointerMiddle
+)
+
+// PointerEvent is one pointer report for a terminal grid, in cells.
+//
+// It is structured rather than encoded because the pane's terminal lives on the
+// runtime, not here: only the runtime knows whether the program asked for the
+// mouse. A client that encoded the report itself would either paste escape
+// bytes into a shell prompt or swallow a click a full-screen program needed.
+// The runtime encodes it for the mode the program asked for and drops it when
+// the program asked for none.
+type PointerEvent struct {
+	Kind   PointerKind
+	Button PointerButton
+	Column int
+	Row    int
+	// Modifiers is the runtime's own modifier bits.
+	Modifiers int
+	// Lines is how many rows a wheel notch scrolls; 1 when unknown.
+	Lines int
+}
+
+// TerminalPointer takes pointer reports for an existing terminal. A connection
+// that implements it lets the native terminal forward clicks, drags and wheel
+// notches the way a runtime's own client does, rather than depending on a
+// screen snapshot that never carries the program's mouse modes.
+type TerminalPointer interface {
+	SendTerminalPointer(ctx context.Context, session core.Session, ev PointerEvent) error
+}
+
 // TerminalOutputSink receives ANSI frames from a native terminal control
 // stream. The callback is invoked from the transport goroutine and must be
 // safe to call without the UI thread.
 type TerminalOutputSink interface {
 	SetTerminalOutput(session core.Session, onFrame func([]byte), onClose func(error))
+}
+
+// TerminalMouseReporter receives whether the pane's program takes the mouse.
+//
+// It is separate from TerminalOutputSink because the answer comes from the
+// runtime, which owns the pane's terminal: a client that reads only rendered
+// rows never sees the program's mouse modes in its output. A native terminal
+// that knows the answer encodes clicks as reports instead of selections, which
+// is what makes a full-screen program's mouse usable.
+type TerminalMouseReporter interface {
+	SetTerminalMouse(session core.Session, onMouse func(bool))
 }
 
 // TerminalResizer updates the size of an existing remote terminal. Release is

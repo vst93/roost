@@ -51,6 +51,9 @@ type terminalControl struct {
 	frameMu        sync.Mutex
 	onFrame        func([]byte)
 	onClose        func(error)
+	onMouse        func(bool)
+	mouseMode      bool
+	mouseKnown     bool
 	onReport       func(OSC7501Report)
 	scanner        OSC7501Scanner
 	pending        [][]byte
@@ -137,7 +140,7 @@ func (c *terminalControl) drain() {
 			}
 			return
 		}
-		data, closed, err := decodeTerminalServerFrame(payload)
+		frame, err := decodeTerminalServerFrame(payload)
 		if err != nil {
 			c.errMu.Lock()
 			c.err = err
@@ -145,8 +148,20 @@ func (c *terminalControl) drain() {
 			closeErr = err
 			return
 		}
-		if len(data) > 0 {
-			clean, reports := c.scanner.Feed(data)
+		if frame.HasMouse {
+			// The pane's program took the mouse or let it go. This is the only
+			// signal a client gets about it: the terminal bytes are already
+			// rendered rows, so they never carry the program's mouse modes.
+			c.frameMu.Lock()
+			onMouse := c.onMouse
+			c.mouseMode, c.mouseKnown = frame.Mouse, true
+			c.frameMu.Unlock()
+			if onMouse != nil {
+				onMouse(frame.Mouse)
+			}
+		}
+		if len(frame.Data) > 0 {
+			clean, reports := c.scanner.Feed(frame.Data)
 			c.frameMu.Lock()
 			onFrame, onReport := c.onFrame, c.onReport
 			if onFrame == nil && len(c.pending) < 4 && len(clean) > 0 {
@@ -165,7 +180,7 @@ func (c *terminalControl) drain() {
 				onFrame(clean)
 			}
 		}
-		if closed {
+		if frame.Closed {
 			return
 		}
 	}
@@ -190,14 +205,31 @@ func (c *terminalControl) setFrame(onFrame func([]byte), onClose func(error)) {
 	pending := append([][]byte(nil), c.pending...)
 	c.pending = nil
 	ended, endErr := c.ended, c.endErr
+	onMouse, mouseMode, mouseKnown := c.onMouse, c.mouseMode, c.mouseKnown
 	c.frameMu.Unlock()
 	if onFrame != nil {
 		for _, frame := range pending {
 			onFrame(frame)
 		}
 	}
+	// A sink that arrives after the pane's mouse mode did still learns it.
+	if onFrame != nil && onMouse != nil && mouseKnown {
+		onMouse(mouseMode)
+	}
 	if ended && onClose != nil {
 		onClose(endErr)
+	}
+}
+
+// setMouse attaches the sink for the pane's mouse mode, telling it the mode that
+// is already known.
+func (c *terminalControl) setMouse(onMouse func(bool)) {
+	c.frameMu.Lock()
+	c.onMouse = onMouse
+	mouseMode, known := c.mouseMode, c.mouseKnown
+	c.frameMu.Unlock()
+	if onMouse != nil && known {
+		onMouse(mouseMode)
 	}
 }
 
@@ -224,6 +256,21 @@ func (c *terminalControl) input(data []byte) error {
 		return nil
 	}
 	return c.write(encodeTerminalInput(data))
+}
+
+// mouse forwards one pointer report. The pane's program decides whether it sees
+// it: Herdr encodes the report for the mouse mode the program asked for, and
+// drops it when the program asked for none, so a click that is meant for a
+// selection here never reaches a shell as escape bytes.
+func (c *terminalControl) mouse(ev TerminalMouseEvent) error {
+	return c.write(encodeAttachMouse(ev))
+}
+
+// scroll forwards one wheel notch, for Herdr to route as the pane asks: to the
+// program's mouse report, to the arrow keys of a full-screen program (mode
+// 1007), or to Herdr's own scrollback.
+func (c *terminalControl) scroll(up bool, lines, column, row, modifiers int) error {
+	return c.write(encodeAttachScroll(up, lines, column, row, modifiers))
 }
 
 func (c *terminalControl) write(payload []byte) error {
@@ -258,39 +305,168 @@ func (c *terminalControl) close() {
 	<-c.done
 }
 
+// pixelMouse asks Herdr to accept SGR pixel reports (mode 1016) from this
+// client instead of cell reports. It stays false: the native terminal encodes
+// cell coordinates, and a client that claims pixels sends reports Herdr rejects
+// as invalid geometry and closes the connection over. Herdr's own client sends
+// false here too.
+const pixelMouse = 0
+
 func encodeTerminalHello(cols, rows, cellWidth, cellHeight int) []byte {
-	payload := appendBincodeVarint(nil, 0) // ClientMessage::TerminalHello
+	payload := appendBincodeVarint(nil, clientMessageTerminalHello)
 	payload = appendBincodeVarint(payload, terminalProtocolVersion)
 	payload = appendBincodeVarint(payload, uint64(clampTerminalDimension(cols)))
 	payload = appendBincodeVarint(payload, uint64(clampTerminalDimension(rows)))
 	payload = appendBincodeVarint(payload, uint64(clampTerminalPixel(cellWidth)))
 	payload = appendBincodeVarint(payload, uint64(clampTerminalPixel(cellHeight)))
-	payload = append(payload, 1) // pixel_mouse: true; enables xterm mode 1016 coordinates
-	return payload
+	return append(payload, pixelMouse)
 }
 
 func encodeControlTerminal(target string) []byte {
-	payload := appendBincodeVarint(nil, 8) // ClientMessage::ControlTerminal
+	payload := appendBincodeVarint(nil, clientMessageControlTerminal)
 	payload = appendBincodeString(payload, target)
 	return append(payload, 0) // takeover: false
 }
 
 func encodeTerminalResize(cols, rows, cellWidth, cellHeight int) []byte {
-	payload := appendBincodeVarint(nil, 3) // ClientMessage::Resize
+	payload := appendBincodeVarint(nil, clientMessageResize)
 	payload = appendBincodeVarint(payload, uint64(clampTerminalDimension(cols)))
 	payload = appendBincodeVarint(payload, uint64(clampTerminalDimension(rows)))
 	payload = appendBincodeVarint(payload, uint64(clampTerminalPixel(cellWidth)))
 	payload = appendBincodeVarint(payload, uint64(clampTerminalPixel(cellHeight)))
-	return append(payload, 1) // pixel_mouse: true; enables xterm mode 1016 coordinates
+	return append(payload, pixelMouse)
 }
 
 func encodeTerminalInput(data []byte) []byte {
-	payload := appendBincodeVarint(nil, 1) // ClientMessage::Input
+	payload := appendBincodeVarint(nil, clientMessageInput)
 	payload = appendBincodeVarint(payload, uint64(len(data)))
 	return append(payload, data...)
 }
 
-func encodeDetach() []byte { return appendBincodeVarint(nil, 4) }
+func encodeDetach() []byte { return appendBincodeVarint(nil, clientMessageDetach) }
+
+// ClientMessage tags, from Herdr's protocol 22 wire.rs. The enum is frozen for
+// endpoint generation 1, so these are constants of the protocol rather than of
+// the order this file happens to write them in.
+const (
+	clientMessageTerminalHello   = 0
+	clientMessageInput           = 1
+	clientMessageResize          = 3
+	clientMessageDetach          = 4
+	clientMessageAttachScroll    = 6
+	clientMessageControlTerminal = 8
+	clientMessageAttachMouse     = 16
+)
+
+// ServerMessage tags, from the same wire.rs. They are the order of the enum,
+// which protocol 22 froze.
+const (
+	serverMessageTerminal       = 1
+	serverMessageServerShutdown = 3
+	serverMessageMouseCapture   = 8
+)
+
+// AttachScrollSource and AttachScrollDirection, as protocol 22 names them.
+const (
+	attachScrollWheel = 0
+	attachScrollUp    = 0
+	attachScrollDown  = 1
+)
+
+// ClientMouseKind variants, in wire order. The three button kinds carry a
+// button field; Moved and the four wheel kinds do not.
+const (
+	mouseKindDown        = 0
+	mouseKindUp          = 1
+	mouseKindDrag        = 2
+	mouseKindMoved       = 3
+	mouseKindScrollUp    = 4
+	mouseKindScrollDown  = 5
+	mouseKindScrollLeft  = 6
+	mouseKindScrollRight = 7
+)
+
+// ClientMouseButton variants, in wire order.
+const (
+	mouseButtonLeft   = 0
+	mouseButtonRight  = 1
+	mouseButtonMiddle = 2
+)
+
+// ClientMousePosition::Cell is variant 0. Pixels is 1 and is never sent: this
+// client reports cells.
+const mousePositionCell = 0
+
+// TerminalMouseEvent is one pointer report for a controlled pane, in the shape
+// Herdr's ClientMessage::AttachMouse carries.
+type TerminalMouseEvent struct {
+	Kind      int
+	Button    int
+	Column    int
+	Row       int
+	Modifiers int
+}
+
+// Mouse kinds, for a caller that builds an event.
+const (
+	MouseDown        = mouseKindDown
+	MouseUp          = mouseKindUp
+	MouseDrag        = mouseKindDrag
+	MouseMoved       = mouseKindMoved
+	MouseScrollUp    = mouseKindScrollUp
+	MouseScrollDown  = mouseKindScrollDown
+	MouseScrollLeft  = mouseKindScrollLeft
+	MouseScrollRight = mouseKindScrollRight
+)
+
+// Mouse buttons, for a caller that builds an event.
+const (
+	MouseLeft   = mouseButtonLeft
+	MouseRight  = mouseButtonRight
+	MouseMiddle = mouseButtonMiddle
+)
+
+// encodeAttachMouse builds ClientMessage::AttachMouse for one cell.
+func encodeAttachMouse(ev TerminalMouseEvent) []byte {
+	payload := appendBincodeVarint(nil, clientMessageAttachMouse)
+	payload = appendBincodeVarint(payload, uint64(ev.Kind))
+	if carriesButton(ev.Kind) {
+		payload = appendBincodeVarint(payload, uint64(ev.Button))
+	}
+	payload = appendBincodeVarint(payload, mousePositionCell)
+	payload = appendBincodeVarint(payload, uint64(clampTerminalDimension(ev.Column)))
+	payload = appendBincodeVarint(payload, uint64(clampTerminalDimension(ev.Row)))
+	payload = append(payload, 0) // geometry: None
+	payload = append(payload, byte(ev.Modifiers))
+	return appendBincodeVarint(payload, 1) // lines
+}
+
+// carriesButton reports whether a mouse kind carries a button in its wire
+// shape, which is what tells the encoder where the button field is.
+func carriesButton(kind int) bool {
+	return kind == mouseKindDown || kind == mouseKindUp || kind == mouseKindDrag
+}
+
+// encodeAttachScroll builds ClientMessage::AttachScroll: one wheel notch.
+//
+// A wheel notch is not a mouse report. Herdr decides what it means for this
+// pane — the program's mouse report, the arrow keys of a full-screen program
+// (mode 1007), or Herdr's own scrollback — and no client can know which.
+func encodeAttachScroll(up bool, lines, column, row, modifiers int) []byte {
+	payload := appendBincodeVarint(nil, clientMessageAttachScroll)
+	payload = appendBincodeVarint(payload, attachScrollWheel)
+	direction := attachScrollDown
+	if up {
+		direction = attachScrollUp
+	}
+	payload = appendBincodeVarint(payload, uint64(direction))
+	payload = appendBincodeVarint(payload, uint64(min(max(lines, 1), math.MaxUint16)))
+	payload = append(payload, 1) // column: Some
+	payload = appendBincodeVarint(payload, uint64(clampTerminalDimension(column)))
+	payload = append(payload, 1) // row: Some
+	payload = appendBincodeVarint(payload, uint64(clampTerminalDimension(row)))
+	return append(payload, byte(modifiers))
+}
 
 func clampTerminalDimension(n int) uint16 {
 	return uint16(min(max(n, 1), math.MaxUint16))
@@ -352,49 +528,76 @@ func readTerminalFrame(r io.Reader) ([]byte, error) {
 	return payload, nil
 }
 
-// decodeTerminalServerFrame extracts the ANSI bytes from ServerMessage::Terminal.
-// Herdr sends graphics and shutdown messages on the same stream; they are
-// consumed here so the native terminal reader never mistakes them for text.
-func decodeTerminalServerFrame(payload []byte) ([]byte, bool, error) {
+// terminalServerFrame is one message of the control stream, decoded.
+type terminalServerFrame struct {
+	// Data is the ANSI bytes of a ServerMessage::Terminal frame, empty for the
+	// control messages that carry no output.
+	Data []byte
+	// Mouse reports whether the pane's program takes the mouse, when the frame
+	// says so. Herdr sends ServerMessage::MouseCapture for the controlled pane
+	// whenever that answer changes.
+	Mouse    bool
+	HasMouse bool
+	// Closed is a ServerMessage::ServerShutdown.
+	Closed bool
+}
+
+// decodeTerminalServerFrame decodes one message of the control stream.
+//
+// Herdr sends more than terminal bytes on this stream, and two of the others
+// matter to a client that forwards pointer input: MouseCapture says whether the
+// controlled pane's program takes the mouse, and DirectTerminalKeyboardProtocol
+// says which keyboard protocol it asked for. The rest — graphics, notifications,
+// endpoint traffic — is consumed here so the native terminal reader never
+// mistakes it for text.
+func decodeTerminalServerFrame(payload []byte) (terminalServerFrame, error) {
 	r := bincodeReader{data: payload}
 	tag, err := r.varint()
 	if err != nil {
-		return nil, false, fmt.Errorf("herdr terminal server message: %w", err)
+		return terminalServerFrame{}, fmt.Errorf("herdr terminal server message: %w", err)
 	}
 	switch tag {
-	case 1: // ServerMessage::Terminal(TerminalFrame)
+	case serverMessageTerminal:
 		if _, err := r.varint(); err != nil { // sequence
-			return nil, false, err
+			return terminalServerFrame{}, err
 		}
 		if _, err := r.varint(); err != nil { // width
-			return nil, false, err
+			return terminalServerFrame{}, err
 		}
 		if _, err := r.varint(); err != nil { // height
-			return nil, false, err
+			return terminalServerFrame{}, err
 		}
 		if _, err := r.byte(); err != nil { // full
-			return nil, false, err
+			return terminalServerFrame{}, err
 		}
 		n, err := r.varint()
 		if err != nil || n > uint64(len(payload)-r.at) {
 			if err == nil {
 				err = io.ErrUnexpectedEOF
 			}
-			return nil, false, err
+			return terminalServerFrame{}, err
 		}
 		data := append([]byte(nil), payload[r.at:r.at+int(n)]...)
 		r.at += int(n)
 		if r.at != len(payload) {
-			return nil, false, errors.New("herdr terminal frame has trailing bytes")
+			return terminalServerFrame{}, errors.New("herdr terminal frame has trailing bytes")
 		}
-		return data, false, nil
-	case 2: // Graphics: native UI does not display Kitty assets.
-		return nil, false, nil
-	case 3: // ServerMessage::ServerShutdown
-		return nil, true, nil
+		return terminalServerFrame{Data: data}, nil
+	case serverMessageMouseCapture:
+		enabled, err := r.byte()
+		if err != nil {
+			return terminalServerFrame{}, err
+		}
+		if _, err := r.byte(); err != nil { // sgr_pixels: this client sends cells
+			return terminalServerFrame{}, err
+		}
+		return terminalServerFrame{Mouse: enabled == 1, HasMouse: true}, nil
+	case serverMessageServerShutdown:
+		return terminalServerFrame{Closed: true}, nil
 	default:
-		// Notifications and future server messages do not affect terminal text.
-		return nil, false, nil
+		// Graphics, notifications, keyboard protocol and endpoint traffic do
+		// not affect the terminal's text or its pointer handling.
+		return terminalServerFrame{}, nil
 	}
 }
 

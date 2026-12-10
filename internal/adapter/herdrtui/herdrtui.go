@@ -81,6 +81,7 @@ type Adapter struct {
 	frameMu        sync.RWMutex
 	terminalFrame  func([]byte)
 	terminalClosed func(error)
+	terminalMouse  func(bool)
 	watchMu        sync.RWMutex
 	watchEmit      func(core.Notice)
 	watchActive    bool

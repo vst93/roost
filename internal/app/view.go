@@ -630,8 +630,8 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 				return items[i].room.Key()
 			}
 			if items[i].header {
-				if items[i].workspace.source != "" {
-					return items[i].workspace
+				if items[i].fold != nil {
+					return *items[i].fold
 				}
 				return items[i].group.Bucket
 			}
@@ -680,6 +680,17 @@ type sidebarItem struct {
 	group     view.Group
 	row       view.Row
 	workspace workspaceKey
+	// fold is the key a section heading folds under, when it is not a status
+	// bucket. A heading whose fold is nil folds under the navigation's own
+	// bucket map; a workspace, a tool and a project each fold under their own
+	// key in collapsedWorkspaces.
+	//
+	// It is an explicit field rather than something the row infers from
+	// workspace.source. The archive's groups carry no source at all, so
+	// inferring from it sent their headings to the bucket map under an empty
+	// bucket, where a click wrote a key nothing ever read and the section never
+	// closed.
+	fold *workspaceKey
 }
 
 func (a *App) sidebarItems() []sidebarItem {
@@ -790,7 +801,7 @@ func (a *App) historyItems(rows []view.Row) []sidebarItem {
 	var out []sidebarItem
 	for _, k := range order {
 		key := workspaceKey{source: "", id: "history:" + k.key, mode: mode}
-		out = append(out, sidebarItem{header: true, workspace: key,
+		out = append(out, sidebarItem{header: true, workspace: key, fold: &key,
 			group: view.Group{Title: k.label, Rows: groups[k.key]}})
 		if a.collapsedWorkspaces[key] {
 			continue
@@ -852,10 +863,7 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, selec
 		return
 	}
 	if it.header {
-		closed := a.sidebarNav.collapsed[it.group.Bucket]
-		if it.workspace.source != "" {
-			closed = a.collapsedWorkspaces[it.workspace]
-		}
+		closed := a.sectionClosed(it)
 		// The header keeps the row's own horizontal inset and radius so its
 		// hover lands inside the sidebar's lens instead of painting across it:
 		// a full-bleed wash on a 320-point sidebar reached the window edge and
@@ -880,24 +888,42 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, selec
 	a.sessionRow(c, r, it.row, selectedBounds)
 }
 
+// sectionClosed reports whether a section's heading is folded.
+//
+// A heading that carries its own fold key — a workspace, a tool in the archive,
+// a project — folds in collapsedWorkspaces. A heading that carries none is a
+// status bucket, which folds in the navigation's own map.
+func (a *App) sectionClosed(it sidebarItem) bool {
+	if it.fold != nil {
+		return a.collapsedWorkspaces[*it.fold]
+	}
+	return a.sidebarNav.collapsed[it.group.Bucket]
+}
+
+// toggleSection folds or unfolds a section's heading, and reports whether it did.
+func (a *App) toggleSection(it sidebarItem) {
+	closed := a.sectionClosed(it)
+	if it.fold != nil {
+		if a.collapsedWorkspaces == nil {
+			a.collapsedWorkspaces = map[workspaceKey]bool{}
+		}
+		a.collapsedWorkspaces[*it.fold] = !closed
+		a.refresh()
+		return
+	}
+	if a.sidebarNav.collapsed == nil {
+		a.sidebarNav.collapsed = map[core.Bucket]bool{}
+	}
+	a.sidebarNav.collapsed[it.group.Bucket] = !closed
+	a.refresh()
+}
+
 // sidebarSectionHeader draws one section's heading and folds it on click. The
 // block itself is sectionHeading's, so every kind of section looks the same.
 func (a *App) sidebarSectionHeader(c *ui.Context, it sidebarItem, closed bool) {
 	row := a.sectionHeading(c, it.group.Title, fmt.Sprint(len(it.group.Rows)), closed)
 	if row.Clicked() {
-		if it.workspace.source != "" {
-			if a.collapsedWorkspaces == nil {
-				a.collapsedWorkspaces = map[workspaceKey]bool{}
-			}
-			a.collapsedWorkspaces[it.workspace] = !closed
-			a.refresh()
-			return
-		}
-		if a.sidebarNav.collapsed == nil {
-			a.sidebarNav.collapsed = map[core.Bucket]bool{}
-		}
-		a.sidebarNav.collapsed[it.group.Bucket] = !closed
-		a.refresh()
+		a.toggleSection(it)
 	}
 }
 

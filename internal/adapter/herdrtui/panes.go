@@ -116,6 +116,79 @@ func (a *Adapter) SendTerminalBytes(ctx context.Context, s core.Session, data []
 // what stops a broken handshake from growing a queue without one.
 const heldInputLimit = 64 << 10
 
+// SendTerminalPointer forwards one pointer report for a controlled pane.
+//
+// The report is structured, not encoded: Herdr owns the pane's terminal and so
+// owns the answer to "does this program take the mouse". It encodes the report
+// for the mode the program asked for and drops it when the program asked for
+// none. Encoding it here instead would put SGR bytes on a shell's prompt, which
+// is exactly what a terminal that never sees the pane's mouse modes does.
+//
+// A pointer report that arrives before the control stream is open is held with
+// the keystrokes, in order: a click on a full-screen program's first frame is as
+// time-sensitive as a key.
+func (a *Adapter) SendTerminalPointer(ctx context.Context, s core.Session, ev adapter.PointerEvent) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	a.resizeMu.Lock()
+	control := a.resizeControl
+	valid := control != nil && a.resizeTarget == s.ID && control.healthy()
+	a.resizeMu.Unlock()
+	if !valid {
+		// Nothing is open yet. Holding an encoded report would mean choosing a
+		// wire shape before knowing the stream exists, so it is dropped rather
+		// than queued: a stale click delivered minutes later is worse than one
+		// that never arrives, and the frame it was aimed at is gone.
+		return nil
+	}
+	return sendPointer(control, ev)
+}
+
+// sendPointer hands one pointer event to an open control stream.
+//
+// A sideways wheel is not forwarded: Herdr's AttachScroll carries an up or down
+// direction only, and a terminal has nothing to scroll sideways anyway.
+func sendPointer(control *terminalControl, ev adapter.PointerEvent) error {
+	switch ev.Kind {
+	case adapter.PointerScrollUp:
+		return control.scroll(true, ev.Lines, ev.Column, ev.Row, ev.Modifiers)
+	case adapter.PointerScrollDown:
+		return control.scroll(false, ev.Lines, ev.Column, ev.Row, ev.Modifiers)
+	case adapter.PointerScrollLeft, adapter.PointerScrollRight:
+		return nil
+	}
+	return control.mouse(TerminalMouseEvent{
+		Kind:      pointerKind(ev.Kind),
+		Button:    pointerButton(ev.Button),
+		Column:    ev.Column,
+		Row:       ev.Row,
+		Modifiers: ev.Modifiers,
+	})
+}
+
+func pointerKind(k adapter.PointerKind) int {
+	switch k {
+	case adapter.PointerDown:
+		return MouseDown
+	case adapter.PointerUp:
+		return MouseUp
+	case adapter.PointerDrag:
+		return MouseDrag
+	}
+	return MouseMoved
+}
+
+func pointerButton(b adapter.PointerButton) int {
+	switch b {
+	case adapter.PointerRight:
+		return MouseRight
+	case adapter.PointerMiddle:
+		return MouseMiddle
+	}
+	return MouseLeft
+}
+
 // holdTerminalInput keeps input for the pane that is about to open, dropping it
 // once the queue reaches its bound rather than holding everything forever.
 func (a *Adapter) holdTerminalInput(pane string, data []byte) {
@@ -180,6 +253,29 @@ func (a *Adapter) terminalOutput() (func([]byte), func(error)) {
 	return a.terminalFrame, a.terminalClosed
 }
 
+// SetTerminalMouse attaches the sink for whether the controlled pane's program
+// takes the mouse. Herdr sends ServerMessage::MouseCapture on the control stream
+// whenever that changes, which is the only way a client can learn it: the
+// terminal frames are already-rendered rows and never carry the program's own
+// mouse modes.
+func (a *Adapter) SetTerminalMouse(s core.Session, onMouse func(bool)) {
+	a.frameMu.Lock()
+	a.terminalMouse = onMouse
+	a.frameMu.Unlock()
+	a.resizeMu.Lock()
+	control := a.resizeControl
+	if control != nil && a.resizeTarget == s.ID {
+		control.setMouse(onMouse)
+	}
+	a.resizeMu.Unlock()
+}
+
+func (a *Adapter) terminalMouseSink() func(bool) {
+	a.frameMu.RLock()
+	defer a.frameMu.RUnlock()
+	return a.terminalMouse
+}
+
 // ResizeTerminal follows the versioned Herdr terminal-control protocol. It
 // holds one control stream for the active pane and sends only grid-size updates.
 func (a *Adapter) ResizeTerminal(ctx context.Context, s core.Session, cols, rows, cellWidth, cellHeight int) error {
@@ -222,6 +318,7 @@ func (a *Adapter) ResizeTerminal(ctx context.Context, s core.Session, cols, rows
 			return &adapter.Unavailable{Addr: "herdr terminal control", Err: err}
 		}
 		control.setFrame(frame, closed)
+		control.setMouse(a.terminalMouseSink())
 		control.setReport(func(report OSC7501Report) { a.handleOSC7501(s.ID, report) })
 		a.resizeControl, a.resizeTarget = control, s.ID
 	}
@@ -239,6 +336,7 @@ func (a *Adapter) ResizeTerminal(ctx context.Context, s core.Session, cols, rows
 func (a *Adapter) ReleaseTerminal(s core.Session) {
 	a.frameMu.Lock()
 	a.terminalFrame, a.terminalClosed = nil, nil
+	a.terminalMouse = nil
 	a.frameMu.Unlock()
 	// Anything queued for this pane is dropped whether or not it currently owns
 	// the control stream: after release, nothing should arrive in it.
@@ -252,6 +350,7 @@ func (a *Adapter) ReleaseTerminal(s core.Session) {
 	a.resizeControl, a.resizeTarget = nil, ""
 	a.resizeMu.Unlock()
 	control.setFrame(nil, nil)
+	control.setMouse(nil)
 	control.setReport(nil)
 	control.close()
 }

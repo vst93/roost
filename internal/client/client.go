@@ -1174,6 +1174,34 @@ func (c *Client) SetTerminalOutput(expected core.Session, onFrame func([]byte), 
 	}
 }
 
+// SendTerminalPointer forwards one structured pointer report to a verified pane.
+// The runtime encodes it for the mouse mode its program asked for, so a click on
+// a program that takes the mouse reaches the program and a click on one that
+// does not stays a selection here.
+func (c *Client) SendTerminalPointer(ctx context.Context, expected core.Session, ev adapter.PointerEvent) error {
+	conn, s, err := c.terminalTarget(expected)
+	if err != nil {
+		return err
+	}
+	pointer, ok := conn.Adapter.(adapter.TerminalPointer)
+	if !ok || !conn.Caps.Has(core.CapTerminal) {
+		return &adapter.Unsupported{What: "terminal pointer input"}
+	}
+	return pointer.SendTerminalPointer(ctx, s, ev)
+}
+
+// SetTerminalMouse attaches the native terminal's sink for whether the pane's
+// program takes the mouse. The adapter invokes it from its transport reader.
+func (c *Client) SetTerminalMouse(expected core.Session, onMouse func(bool)) {
+	conn, s, err := c.terminalTarget(expected)
+	if err != nil {
+		return
+	}
+	if reporter, ok := conn.Adapter.(adapter.TerminalMouseReporter); ok && conn.Caps.Has(core.CapTerminal) {
+		reporter.SetTerminalMouse(s, onMouse)
+	}
+}
+
 // ResizeTerminal reports the native terminal grid size to an adapter that can
 // keep the remote PTY geometry synchronized with its actual view.
 func (c *Client) ResizeTerminal(ctx context.Context, expected core.Session, cols, rows, cellWidth, cellHeight int) error {

@@ -30,22 +30,31 @@ type terminalScreen struct {
 	fontSize            float32
 	padding             terminal.Padding
 	copyOnSelect        bool
-	live                atomic.Bool
-	typing              atomic.Bool
-	resizeRetryAt       time.Time
+	// mouseTracking is whether the local emulator has been told to encode
+	// pointer input as reports (see setMouseTracking).
+	mouseTracking bool
+	live          atomic.Bool
+	typing        atomic.Bool
+	resizeRetryAt time.Time
 }
 
 // Herdr owns the terminal. MyGo has a display grid and an output sink for
 // keyboard bytes. The read side waits for Close; Feed supplies rendered rows.
 type paneKeyboard struct {
-	ctx          context.Context
-	stop         context.CancelFunc
-	ready        atomic.Bool
-	rawCapable   atomic.Bool
-	rawReady     atomic.Bool
-	paused       atomic.Bool
-	send         func(context.Context, string, ...string) error
-	sendBytes    func(context.Context, []byte) error
+	ctx        context.Context
+	stop       context.CancelFunc
+	ready      atomic.Bool
+	rawCapable atomic.Bool
+	rawReady   atomic.Bool
+	paused     atomic.Bool
+	send       func(context.Context, string, ...string) error
+	sendBytes  func(context.Context, []byte) error
+	// pointer forwards one structured pointer event to the runtime, which owns
+	// the pane's terminal and so owns the answer to whether its program takes
+	// the mouse. The emulator's reports are decoded into these rather than
+	// forwarded as bytes: a report sent verbatim would reach a shell prompt as
+	// escape bytes whenever the program had not asked for the mouse.
+	pointer      func(adapter.PointerEvent)
 	resize       func(context.Context, int, int, int, int) error
 	resizeResult func(error)
 	release      func()
@@ -59,7 +68,7 @@ type paneKeyboard struct {
 	// being written on the caller's goroutine: the caller is the frame, and a
 	// remote write can take as long as the link does. One writer goroutine keeps
 	// the order the person typed in.
-	out     chan []byte
+	out     chan inputItem
 	outOnce sync.Once
 }
 
@@ -193,6 +202,16 @@ func (p *paneKeyboard) writeRaw(data []byte) {
 	if len(data) == 0 {
 		return
 	}
+	if p.pointer != nil {
+		events, rest := parsePointerReports(data)
+		for _, ev := range events {
+			p.enqueuePointer(ev)
+		}
+		if len(rest) == 0 {
+			return
+		}
+		data = rest
+	}
 	_ = p.enqueue(data)
 }
 
@@ -209,6 +228,19 @@ func (p *paneKeyboard) sendRawLocked(data []byte) error {
 	return p.enqueue(data)
 }
 
+// inputItem is one thing waiting to go to the pane: bytes the program reads, or
+// a pointer event the runtime encodes for it.
+//
+// Both travel one queue because they are one stream. A click is a press, then
+// maybe a drag, then a release, and a program that sees the release before the
+// press has a stuck button; a keystroke typed between two of them has to keep its
+// place for the same reason. Sending pointer events from their own goroutines put
+// them in whatever order the scheduler chose.
+type inputItem struct {
+	data    []byte
+	pointer *adapter.PointerEvent
+}
+
 // enqueue hands bytes to the writer goroutine. It never blocks the frame: the
 // queue is bounded, and a full queue drops the oldest input rather than freezing
 // the window. Echo arrives from the output stream, so a dropped keystroke is
@@ -217,33 +249,53 @@ func (p *paneKeyboard) enqueue(data []byte) error {
 	if len(data) == 0 {
 		return nil
 	}
+	return p.push(inputItem{data: data})
+}
+
+// enqueuePointer queues one pointer event in the same order as the bytes around
+// it.
+func (p *paneKeyboard) enqueuePointer(ev adapter.PointerEvent) {
+	p.push(inputItem{pointer: &ev})
+}
+
+func (p *paneKeyboard) push(item inputItem) error {
 	p.outOnce.Do(func() {
-		p.out = make(chan []byte, outQueueDepth)
+		p.out = make(chan inputItem, outQueueDepth)
 		go p.writeLoop()
 	})
+	if item.data != nil {
+		item.data = append([]byte(nil), item.data...)
+	}
 	select {
-	case p.out <- append([]byte(nil), data...):
+	case p.out <- item:
 		return nil
 	default:
-		// The link is behind. Drop the newest bytes instead of blocking: the
+		// The link is behind. Drop the newest input instead of blocking: the
 		// terminal's own echo is the signal that something was lost.
 		return nil
 	}
 }
 
-// writeLoop is the only place raw input is written. Order is the queue's order,
-// which is the order the person typed in.
+// writeLoop is the only place input is written. Order is the queue's order,
+// which is the order the person typed and clicked in.
 func (p *paneKeyboard) writeLoop() {
 	for {
 		select {
 		case <-p.ctx.Done():
 			return
-		case data := <-p.out:
+		case item := <-p.out:
+			if item.pointer != nil {
+				if p.pointer == nil {
+					continue
+				}
+				p.pointer(*item.pointer)
+				continue
+			}
 			if p.sendBytes == nil {
 				continue
 			}
 			ctx, cancel := context.WithTimeout(p.ctx, 3*time.Second)
-			err := p.sendBytes(ctx, data)
+			err := p.sendBytes(ctx, item.data)
 			cancel()
 			if err != nil && p.ctx.Err() == nil {
 				p.rawReady.Store(false)
@@ -323,16 +375,46 @@ func terminalPadding(x, y float32) terminal.Padding {
 	return terminal.Padding{X: x, Y: y}
 }
 
+// terminalMouseModes is what the local emulator is told when the pane's program
+// takes the mouse: button events, drags, and SGR coordinates.
+//
+// The emulator's reports never reach the program as bytes — writeRaw decodes
+// them into structured events — so this is not the program's mode being faked,
+// it is how the click becomes a report at all instead of a text selection. The
+// program's real mode is applied by the runtime, which drops a report the
+// program did not ask for.
+const terminalMouseModes = "\x1b[?1000h\x1b[?1002h\x1b[?1006h"
+
+// terminalMouseOff turns the reports off again, for a pane whose program has let
+// go of the mouse.
+const terminalMouseOff = "\x1b[?1006l\x1b[?1002l\x1b[?1000l"
+
+// setMouseTracking tells the local emulator whether to encode pointer input as
+// reports. A program that takes the mouse gets reports; one that does not gets
+// selection, which is what a person expects from a shell prompt.
+func (s *terminalScreen) setMouseTracking(on bool) {
+	if s.mouseTracking == on {
+		return
+	}
+	s.mouseTracking = on
+	if on {
+		s.view.Feed([]byte(terminalMouseModes))
+		return
+	}
+	s.view.Feed([]byte(terminalMouseOff))
+}
+
 func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 	ctx, stop := context.WithCancel(a.ctx)
 	cl, pane := a.client, t.pane
 	var resize func(context.Context, int, int, int, int) error
-	liveControl, rawInput := false, false
+	liveControl, rawInput, pointerInput := false, false, false
 	if source, ok := cl.Conn(t.key.Source); ok {
 		_, canResize := source.Adapter.(adapter.TerminalResizer)
 		_, canOutput := source.Adapter.(adapter.TerminalOutputSink)
 		liveControl = canResize && canOutput
 		_, rawInput = source.Adapter.(adapter.TerminalByteSender)
+		_, pointerInput = source.Adapter.(adapter.TerminalPointer)
 		if canResize {
 			resize = func(ctx context.Context, cols, rows, cellWidth, cellHeight int) error {
 				return cl.ResizeTerminal(ctx, pane, cols, rows, cellWidth, cellHeight)
@@ -400,6 +482,26 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 			return cl.SendTerminalBytes(ctx, pane, data)
 		}
 	}
+	if pointerInput {
+		// A runtime that takes structured pointer events gets them instead of
+		// the emulator's bytes, because it owns the pane's terminal and so owns
+		// the answer to whether the program takes the mouse.
+		// The send runs on the writer goroutine, not on the frame and not on a
+		// goroutine per event: a click is a press, then a drag, then a release, and
+		// a program that sees them out of order has a stuck button. Order is the
+		// queue's, which is the order they happened in.
+		conn.pointer = func(ev adapter.PointerEvent) {
+			ctx, cancel := context.WithTimeout(a.ctx, 5*time.Second)
+			defer cancel()
+			if err := cl.SendTerminalPointer(ctx, pane, ev); err != nil {
+				a.update(func() {
+					if a.term == t && a.client == cl {
+						t.keyErr = err
+					}
+				})
+			}
+		}
+	}
 	screen := &terminalScreen{view: vt, conn: conn, pal: a.pal, cursorStyle: st.TerminalCursor, fontSize: fontSize, padding: padding, copyOnSelect: st.TerminalCopyOnSelect}
 	conn.resizeResult = func(err error) {
 		a.update(func() {
@@ -457,6 +559,30 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 				screen.resizeRetryAt = time.Now().Add(time.Second)
 				t.nextRead = time.Time{}
 				a.readTerminal()
+			})
+		})
+	}
+	// The pane's program may take the mouse or let it go at any time, and only
+	// the runtime knows: the frames are rendered rows, so they never carry the
+	// program's mouse modes. The local emulator is told, so a click becomes a
+	// report for a program that wants one and a selection for a shell prompt.
+	//
+	// This is registered whether or not the live stream opened: the snapshot
+	// fallback reads the same pane, and a terminal that only forwarded pointers
+	// on the live path would still select text on a full-screen program when the
+	// stream was down.
+	//
+	// It is skipped when the runtime cannot take pointer events at all. Turning
+	// the reports on there would stop the click from selecting and send it
+	// nowhere: a selection lost silently is worse than a click the program never
+	// sees, and the runtime is the one that knows the difference.
+	if pointerInput {
+		cl.SetTerminalMouse(pane, func(tracking bool) {
+			a.update(func() {
+				if ctx.Err() != nil || a.term != t || a.client != cl || t.native != screen {
+					return
+				}
+				screen.setMouseTracking(tracking)
 			})
 		})
 	}

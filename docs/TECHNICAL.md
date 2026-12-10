@@ -24,9 +24,12 @@
 - **Composer commands**: `↑` recalls the last prompt from the transcript or the last accepted submission. `/new` and `/model` use the runtime's own entry point, while every other slash command travels through the normal prompt path.
 - **Prompt delivery** submits the editor's text directly to the selected adapter. Roost allows one pending submission per session and keeps the draft if delivery cannot be confirmed. Legacy messages remain available for manual recovery.
 - **Frozen liquid glass baseline**: [GLASS.md](GLASS.md) records the material system — one window canvas, the material layers with their tints and rims, the sidebar lens, shadows and radii — and `internal/app/glass_baseline_test.go` pins its numbers. Controls inside the window stay real glass (`refract`) and add no second rim; replacing them with a flat fill is the regression that test catches.
-- **Native terminal transport**: the desktop terminal uses MyGo's terminal component and the Herdr terminal control protocol. Raw bytes preserve application key sequences, mouse reports, wheel input, alternate-screen behavior, scrollback, and full-screen programs.
-- **Small, testable layers**: domain rules, adapters, client merging, local state, internationalization, and presentation logic are separated from the native window layer.
+- **Native terminal transport**: the desktop terminal uses MyGo's terminal component and the Herdr terminal control protocol. Raw bytes preserve application key sequences, alternate-screen behavior, scrollback, and full-screen programs.
+- **A pane's mouse belongs to the pane's terminal**: Herdr's terminal stream carries *rendered rows*, never the program's own output, so the program's mouse modes (`?1000`, `?1006`, `?1049`) never appear in it. A client that waits for them in the bytes waits forever, and the click stays a text selection while the wheel scrolls a scrollback that is not there. Two things fix it, and both are needed. Herdr's `ServerMessage::MouseCapture` (server message 8) says whether the controlled pane's program takes the mouse; the local emulator is told that answer (`setMouseTracking`), so it encodes a click as a report instead of selecting. The report is then decoded (`internal/app/terminal_pointer.go`) and sent back as `ClientMessage::AttachMouse` (16) or `AttachScroll` (6), and *Herdr* encodes it for the program's real mode and drops it when the program asked for none — which is why a click never reaches a shell prompt as escape bytes. Sending the emulator's bytes verbatim would put SGR sequences in a shell; telling the emulator nothing would swallow the click. `pixel_mouse` stays `false` in `TerminalHello`/`Resize`: this client reports cells, and a client that claims pixels must send mode-1016 reports with exact geometry that Herdr validates and disconnects over.
+- **A section heading folds its own section**: every heading in the sidebar draws through one block, so the fold has to reach the right state. A heading carries an explicit `fold` key when it is a workspace, a tool or a project (they fold in `collapsedWorkspaces`); a heading with none is a status bucket and folds in the navigation's own map. The archive's groups carry no source, so the earlier rule — "ask whether the row has a source" — sent their headings to the bucket map under an empty bucket, where a click wrote a key nothing read and the section never closed.
 - **Local state separation** stores drafts, recovered messages, titles, pins, and filters separately from runtime data.
+
+- **Small, testable layers**: domain rules, adapters, client merging, local state, internationalization, and presentation logic are separated from the native window layer.
 
 ## Project structure
 
@@ -58,7 +61,7 @@ go build -o roost ./cmd/roost
 go test ./...
 ```
 
-`go test ./...` runs 569 tests (677 counting subtests) across 23 packages. herdr reads the session file reported by `agent_session` and reuses its history reader for refreshes and older pages. Codex and Claude history reads verify the existing file prefix before decoding appended records.
+`go test ./...` runs 581 tests (707 counting subtests) across 23 packages. herdr reads the session file reported by `agent_session` and reuses its history reader for refreshes and older pages. Codex and Claude history reads verify the existing file prefix before decoding appended records.
 
 The visual test command only writes its 34 pictures when `ROOST_SHOTS` points to an output directory. Tests cover adapters, transcript parsing, pagination, capability-driven UI, local state, keyboard behavior, and native terminal routing.
 

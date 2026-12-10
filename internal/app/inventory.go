@@ -213,7 +213,8 @@ func (a *App) workspaceItems(rows []view.Row) []sidebarItem {
 		} else {
 			label = S(key.id)
 		}
-		out = append(out, sidebarItem{header: true, workspace: key, group: view.Group{Title: label, Rows: groups[key]}})
+		out = append(out, sidebarItem{header: true, workspace: key, fold: &key,
+			group: view.Group{Title: label, Rows: groups[key]}})
 		if !a.collapsedWorkspaces[key] {
 			out = append(out, inventoryRows(groups[key])...)
 		}
