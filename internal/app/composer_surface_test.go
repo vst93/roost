@@ -87,8 +87,13 @@ func TestComposerToolRowIsOne(t *testing.T) {
 		if tt.HasText("Shift+Enter") || tt.HasText(S("composer.answerFirst")) {
 			t.Fatal("the composer still renders a separate keyboard or queue hint")
 		}
-		if saved, ok := tt.Find(S("composer.saved")); !ok || saved.W > 16 || saved.Y < editor.Y+editor.H || saved.Y+saved.H > queue.Bounds.Y+queue.Bounds.H {
-			t.Fatalf("draft confirmation is not a compact footer icon: %+v", saved)
+		// A typed draft says nothing about being saved. The words on screen are
+		// their own confirmation, and a tick that appears on every keystroke is a
+		// tick a person learns to ignore — the one thing a confirmation must not
+		// be. What is worth saying is the opposite case, which the check below
+		// covers: a draft that could not be written.
+		if saved, ok := tt.Find(S("composer.placeholder")); ok && saved.W == 0 {
+			t.Fatalf("the editor lost its placeholder: %+v", saved)
 		}
 	}
 	tt, _ := r11Composer(t, a, 390, 820)

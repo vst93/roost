@@ -129,9 +129,15 @@ func (a *App) composerView(c *ui.Context) {
 			canSubmit := caps.Has(core.CapSend) || !online && !a.sourceOf(k.Source).Kind.ReadOnly()
 			size := max(Space32, a.tapMin())
 			ui.Row(c.Key("composer-footer")).Padding(0, 0, 0, Space8).Gap(Space8).MinHeight(size).AlignItems(ui.Center).Children(func() {
-				a.composerContext(c, size, running, !unsaved && a.composer != "")
+				a.composerContext(c, size)
 				if canStop {
 					a.composerStopButton(c.Key("stop"), size, stopping)
+				}
+				// The history sits beside the send button, on the right where the
+				// actions are, and after the stop button so the two that write
+				// stay together.
+				if writable {
+					a.composerHistoryButton(c.Key("history"), k, size)
 				}
 				if canSubmit && (!canStop || hasText || busy) {
 					a.composerSubmitButton(c.Key("submit"), size, label, hint, writable && hasText && !busy && hint == "", busy)
@@ -144,7 +150,7 @@ func (a *App) composerView(c *ui.Context) {
 func (a *App) composerEditor(c *ui.Context, k core.SessionKey, maxHeight float32) {
 	in := a.textArea(c.Key(k), &a.composer).
 		FillWidth().Lines(1, 100).MinHeight(TouchTarget).MaxHeight(maxHeight).Padding(Space8).
-		FixedLineHeight(21).FontSize(FontInput).Label(S("composer.label")).Placeholder(composerPlaceholder()).
+		FixedLineHeight(21).FontSize(FontInput).Label(S("composer.label")).Placeholder(a.composerPlaceholder(k)).
 		Description(composerKeys()).Tooltip(composerKeys()).ReturnKey(ui.ReturnDefault).
 		Radius(RadiusControl).Border(0, ui.Transparent).Background(ui.Transparent)
 	in.OnChange(a.saveDraft)
@@ -201,7 +207,7 @@ func (a *App) composerEditor(c *ui.Context, k core.SessionKey, maxHeight float32
 // thinking depth in one control, since they are one choice and their panels were
 // repeating each other, and the context ring, which is the only number on the
 // line that changes by itself.
-func (a *App) composerContext(c *ui.Context, size float32, running, saved bool) {
+func (a *App) composerContext(c *ui.Context, size float32) {
 	ui.Row(c).Grow(1).MinWidth(0).Gap(Space8).AlignItems(ui.Center).Children(func() {
 		s, hasSession := a.session()
 		if hasSession && s.Agent != "" {
@@ -211,19 +217,12 @@ func (a *App) composerContext(c *ui.Context, size float32, running, saved bool) 
 				})
 			}
 		}
-		if running {
-			ui.Row(c).Gap(Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Box(c).Size(6, 6).Radius(RadiusPill).Background(a.pal.Working)
-				ui.Text(c, S("composer.working")).FontSize(FontLabel).TextColor(a.pal.Working).
-					Tooltip(S("composer.workingHint")).MaxLines(1)
-			})
-		}
+		// Nothing says "working" here. The header already names the status and the
+		// transcript already draws its own activity line at the end of the
+		// conversation, which is where a person's eyes are while a turn runs; a
+		// third copy on the footer was the same word twice more.
 		if hasSession {
 			a.composerPlace(c, s)
-		}
-		if saved {
-			label := S("composer.saved")
-			ui.Icon(c, icon("check")).Size(Space12, Space12).Shrink(0).TextColor(a.pal.Done).Label(label).Tooltip(label)
 		}
 		ui.Spacer(c)
 		if !hasSession {
@@ -540,11 +539,47 @@ func providerShort(provider string) string {
 
 // composerPlaceholder is what an empty editor says.
 //
-// It carries the send key, which used to sit on the footer line: a person learns a
-// shortcut once, and after that it is a row of grey text read past on every frame.
-// In the placeholder it is there exactly when someone is about to type their first
-// message, which is when it is worth reading, and gone from the footer the rest of
-// the time.
-func composerPlaceholder() string {
-	return S("composer.placeholder") + "   " + composerSubmitHint()
+// It is one sentence, and it says what this conversation is ready for. Gluing the
+// send key onto "Write a message…" made one string of two unrelated things: the
+// sentence trails off into an ellipsis and a shortcut appears where it was going.
+// The key belongs in the field's description, which is what a screen reader
+// announces and what the tooltip shows, and it is there.
+//
+// The sentence is the state's, not a constant: a conversation waiting on an answer
+// cannot take a prompt, one whose connection is down cannot send at all, and a
+// terminal pane takes keys rather than messages. An editor that says "Write a
+// message…" in all three is an editor that has not looked at what it is editing.
+func (a *App) composerPlaceholder(k core.SessionKey) string {
+	s, ok := a.client.Session(k)
+	if !ok {
+		return S("composer.placeholder")
+	}
+	switch {
+	case len(a.asksOf(k)) > 0 || s.Status == core.StatusBlocked:
+		return S("composer.placeholderAnswer")
+	case !a.connected(k):
+		return S("composer.placeholderOffline")
+	case s.Status == core.StatusWorking && a.sourceOf(k.Source).Kind == core.KindACP:
+		return S("composer.placeholderWaiting")
+	}
+	if s.Agent != "" {
+		return fmt.Sprintf(S("composer.placeholderTo"), agentDisplayName(s.Agent))
+	}
+	return S("composer.placeholder")
+}
+
+// agentDisplayName is an agent's name as a sentence says it: "pi" and "codex" keep
+// their own spelling, which is how the vendors write them.
+func agentDisplayName(agent string) string {
+	switch strings.ToLower(agent) {
+	case "claude", "claude-code":
+		return "Claude"
+	case "codex":
+		return "Codex"
+	case "pi":
+		return "Pi"
+	case "copilot", "github-copilot":
+		return "Copilot"
+	}
+	return agent
 }

@@ -48,10 +48,17 @@ func TestTheComposerFooterNamesTheModelBeforeTheProvider(t *testing.T) {
 			t.Errorf("the provider is on the footer line as %q", n.Name)
 		}
 	}
-	// The send key is on the left, before any of them. A running turn shows
-	// "Working" there instead, which is the more useful of the two.
-	if !tt.HasText("Ctrl+Enter") && !tt.HasText("⌘+Enter") && !tt.HasText(S("composer.working")) {
-		t.Errorf("nothing is on the left of the footer; it has %v", tt.Texts())
+	// The place is on the left, before any of them: which project a prompt is
+	// going to is what a person checks before sending. The send key is not here —
+	// it is in the editor's placeholder and its description — and neither is a
+	// third copy of "working", which the header and the transcript already say.
+	if !tt.HasText("workspace/project") {
+		t.Errorf("the place is not on the left of the footer; it has %v", tt.Texts())
+	}
+	// The word "Working" is the header's and the transcript's, not the footer's:
+	// a third copy is the same word twice more.
+	if tt.HasText("Working") {
+		t.Error("the footer repeats the working state the header and transcript already show")
 	}
 }
 

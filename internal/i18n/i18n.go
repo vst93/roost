@@ -240,7 +240,6 @@ var en = map[string]string{
 	"command.wait":                  "Run the command when the agent is idle and its queue is empty.",
 	"command.failed":                "Could not run %s. %v",
 	"queue.takeItem":                "Take queued message %d back to draft",
-	"composer.saved":                "Draft saved locally",
 	"composer.unsaved":              "Draft not saved",
 	"composer.unsavedHint":          "Local save failed. Keep this window open, copy your draft or retry saving before switching conversations.",
 	"composer.retrySave":            "Retry save",
@@ -557,6 +556,10 @@ var en = map[string]string{
 
 	// Composer
 	"composer.placeholder":            "Write a message…",
+	"composer.placeholderTo":          "Message %s…",
+	"composer.placeholderAnswer":      "Answer the question above to continue",
+	"composer.placeholderOffline":     "This connection is offline",
+	"composer.placeholderWaiting":     "This turn has to finish before the next message",
 	"composer.readonly":               "This connection is read-only",
 	"composer.readonlyHint":           "roost reads this history and never writes to it. Reply through a herdr pane, or connect Hermes to answer here.",
 	"composer.answerFirst":            "Answer what is waiting first",
@@ -567,8 +570,6 @@ var en = map[string]string{
 	"composer.sendUnconfirmed":        "Delivery unconfirmed. Check the agent before sending again.",
 	"composer.sentDraftSaveFailed":    "Message accepted. The local draft could not be updated.",
 	"composer.sessionUnavailable":     "This session is unavailable.",
-	"composer.working":                "Working",
-	"composer.workingHint":            "The agent is processing this turn…",
 	"composer.context":                "Context",
 	"composer.contextPercent":         "Context %g%%",
 	"composer.contextWindow":          "Context window",
@@ -583,6 +584,8 @@ var en = map[string]string{
 	"composer.effort":                 "Reasoning effort",
 	"composer.route":                  "Model and depth",
 	"composer.branch":                 "Branch",
+	"composer.history":                "Recent prompts",
+	"composer.historyUse":             "Use prompt",
 	"composer.cwd":                    "Working directory",
 
 	// Reasoning depth, normalised across runtimes (core.Reasoning).
@@ -955,7 +958,6 @@ var zh = map[string]string{
 	"command.wait":                  "请在 Agent 空闲且队列为空时运行命令。",
 	"command.failed":                "无法运行 %s。%v",
 	"queue.takeItem":                "取回第 %d 条队列消息到草稿",
-	"composer.saved":                "草稿已存本机",
 	"composer.unsaved":              "草稿尚未保存",
 	"composer.unsavedHint":          "本机保存失败。请勿关闭窗口；切换会话前请复制草稿或重试保存。",
 	"composer.retrySave":            "重试保存",
@@ -1265,6 +1267,10 @@ var zh = map[string]string{
 	"status.done":    "已完成",
 
 	"composer.placeholder":            "输入消息…",
+	"composer.placeholderTo":          "给 %s 发消息…",
+	"composer.placeholderAnswer":      "请先回答上面的问题",
+	"composer.placeholderOffline":     "连接已断开",
+	"composer.placeholderWaiting":     "需要等这一轮结束后才能继续发送",
 	"composer.readonly":               "这个连接是只读的",
 	"composer.readonlyHint":           "roost 只读这段历史，从不写入。要回复请经已有的 herdr pane，或接入 Hermes 在这里直接回答。",
 	"composer.answerFirst":            "先回答等你处理的问题",
@@ -1275,8 +1281,6 @@ var zh = map[string]string{
 	"composer.sendUnconfirmed":        "未确认送达。再次发送前，请先核对 Agent 会话。",
 	"composer.sentDraftSaveFailed":    "Agent 已接收消息，但本地草稿更新失败。",
 	"composer.sessionUnavailable":     "当前会话不可用。",
-	"composer.working":                "进行中",
-	"composer.workingHint":            "Agent 正在处理这一轮…",
 	"composer.context":                "上下文",
 	"composer.contextPercent":         "上下文 %g%%",
 	"composer.contextWindow":          "上下文窗口",
@@ -1291,6 +1295,8 @@ var zh = map[string]string{
 	"composer.effort":                 "推理强度",
 	"composer.route":                  "模型与深度",
 	"composer.branch":                 "分支",
+	"composer.history":                "历史输入",
+	"composer.historyUse":             "填入这条提问",
 	"composer.cwd":                    "工作目录",
 
 	"effort.off":        "不思考",
