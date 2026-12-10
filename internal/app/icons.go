@@ -148,3 +148,19 @@ func wordedIconButton(c *ui.Context, name, label string, size float32) ui.Elemen
 		ui.Text(c, label).FontSize(size).SingleLine()
 	})
 }
+
+// agentMark draws an agent's mark at a size: its vendor's colours when the window
+// knows the agent, and a single-ink drawing when it does not.
+//
+// A vendor's mark is a logo, and a logo in one colour is a different logo. The
+// line set stays single-ink because those drawings are roost's own and belong to
+// the interface; an agent's mark belongs to the agent, and the reason to draw it
+// at all is that a person recognises it. What is shared is the size and the box,
+// which is what makes a row of them look like one row.
+func agentMark(c *ui.Context, agent string, size float32) ui.Element {
+	name, known := agentIcon(agent)
+	if !known {
+		return ui.Icon(c, icon(name)).Size(size, size).TextColor(ui.Transparent)
+	}
+	return ui.Image(c, icon(name)).Size(size, size).Shrink(0)
+}

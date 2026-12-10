@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/view"
 )
 
 // latestResponseMetadata is the route the open conversation last ran on, read
@@ -150,7 +151,7 @@ func (a *App) contextDetails(c *ui.Context, size float32, s core.Session, model,
 		}
 		field(contextTitle, window)
 		if tokens != nil {
-			field(S("composer.lastResponse"), fmt.Sprintf(S("composer.responseTokens"), tokens.In, tokens.Out))
+			field(S("composer.lastResponse"), fmt.Sprintf(S("composer.responseTokens"), view.Tokens(tokens.In), view.Tokens(tokens.Out)))
 		}
 		field(S("composer.effort"), effortValue(effort.Level, effort.Raw))
 		field(S("composer.cwd"), s.Cwd)

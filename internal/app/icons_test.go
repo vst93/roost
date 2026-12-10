@@ -72,14 +72,19 @@ func TestIconsAreSixteenPointGrid(t *testing.T) {
 		// colour from the text, and it carries no gradient or filter, so it draws
 		// in the same single ink as everything beside it.
 		if strings.HasPrefix(e.Name(), "agent-") && e.Name() != "agent.svg" {
-			if !strings.Contains(body, "currentColor") {
-				t.Errorf("%s: an agent's mark does not take its colour from the text", e.Name())
-			}
-			if strings.Contains(body, "linearGradient") || strings.Contains(body, "<filter") {
-				t.Errorf("%s: an agent's mark uses a gradient or filter", e.Name())
+			// A vendor's mark keeps the vendor's colours, and a gradient is one
+			// of them: recolouring a logo makes it a different logo, and the
+			// reason to draw it is recognition. What it may not do is carry its
+			// own size — the box is what makes a row of them look like a row —
+			// or a filter, which is a rendering cost in a list.
+			if strings.Contains(body, "<filter") {
+				t.Errorf("%s: an agent's mark uses a filter", e.Name())
 			}
 			if !strings.Contains(body, `viewBox="0 0 24 24"`) {
 				t.Errorf("%s: an agent's mark is not on the 24-point canvas its vendor drew", e.Name())
+			}
+			if strings.Contains(body, "width=\"1em\"") || strings.Contains(body, "height=\"1em\"") {
+				t.Errorf("%s: an agent's mark carries its own size instead of taking the box", e.Name())
 			}
 			continue
 		}

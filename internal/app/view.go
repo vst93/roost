@@ -1008,19 +1008,21 @@ func boolOpacity(show bool) float32 {
 }
 
 // Keep a quiet textual distinction even without color perception.
-// sessionSourceTag marks where a conversation runs: a drawing rather than the
-// word, because the word was a pill of its own width on every row and a column of
-// identical "Local" pills carries no information the row did not already have.
-// The drawing is what the eye picks out of a list, and its name is still the word,
-// for a screen reader and for the tooltip.
+// sessionSourceTag marks a conversation that does not run here.
+//
+// Local is the ordinary case, and the ordinary case needs no mark: a pill on
+// every row saying "Local" is a column of identical words that a person stops
+// seeing, and it costs the width the title needs. What is worth a mark is the
+// exception — a conversation on another machine — because that is the one whose
+// latency, permissions and missing files a person has to remember.
 func (a *App) sessionSourceTag(c *ui.Context, id core.SourceID) {
-	name, label, ink, fill := "monitor", S("sidebar.local"), a.pal.Text2, a.pal.Text.Alpha(.06)
-	if sourceSection(a.settings.Get(), a.sourceOf(id)) == settingsRemote {
-		name, label, ink, fill = "remote", S("sidebar.remote"), a.pal.AccentText, a.pal.Accent.Alpha(.10)
+	if sourceSection(a.settings.Get(), a.sourceOf(id)) != settingsRemote {
+		return
 	}
+	label := S("sidebar.remote")
 	ui.Row(c).Size(Space16, Space16).Center().Radius(RadiusPill).Shrink(0).
-		Background(fill).Label(label).Tooltip(label).Children(func() {
-		ui.Icon(c, icon(name)).Size(11, 11).TextColor(ink)
+		Background(a.pal.Accent.Alpha(.10)).Label(label).Tooltip(label).Children(func() {
+		ui.Icon(c, icon("remote")).Size(11, 11).TextColor(a.pal.AccentText)
 	})
 }
 
@@ -1063,21 +1065,26 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, selectedBoun
 			}
 			ui.Row(c).Gap(Space8).AlignItems(ui.Center).Children(func() {
 				a.sessionSourceTag(c, s.Source)
-				meta := view.Ago(s.Updated, time.Now())
+				// The agent's mark, in every inventory: a history row, a herdr
+				// pane and a live conversation are all "what is this running",
+				// and the answer is the same kind of fact. An agent this window
+				// knows draws its own; one it does not keeps its name, because a
+				// generic mark beside a name reads as "we do not know this one"
+				// while a wrong logo reads as a fact.
+				name := s.Agent
 				if a.inventory == inventoryHistory {
-					// The agent's mark, as the source's is. An agent this window
-					// knows draws its own; one it does not keeps its name, because
-					// a generic mark beside a name reads as "we do not know this
-					// one" while a wrong logo reads as a fact.
-					name := historyToolName(a.sourceOf(s.Source).Kind)
-					if mark, known := agentIcon(name); known {
+					name = historyToolName(a.sourceOf(s.Source).Kind)
+				}
+				if name != "" {
+					if _, known := agentIcon(name); known {
 						ui.Row(c).Shrink(0).Label(name).Tooltip(name).Children(func() {
-							ui.Icon(c, icon(mark)).Size(11, 11).TextColor(a.pal.Text3)
+							agentMark(c, name, 12)
 						})
-					} else {
+					} else if a.inventory == inventoryHistory {
 						ui.Text(c, name).FontSize(FontLabel).TextColor(a.pal.Text3).MaxLines(1).Shrink(0)
 					}
 				}
+				meta := view.Ago(s.Updated, time.Now())
 				if a.inventory == inventoryHerdr {
 					meta = s.TabLabel
 					if a.sidebarNav.grouping != groupWorkspace && s.WorkspaceLabel != "" {
@@ -1421,6 +1428,16 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 			paneWidth, _ := c.Size()
 			showMeta := paneWidth >= 700
 			ui.Row(c).Gap(Space8).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
+				// The agent's mark leads the title: it is the first thing that
+				// tells a person which window they are in when several are open,
+				// and it costs one small drawing where a word costs a column.
+				if ok && s.Agent != "" {
+					if _, known := agentIcon(s.Agent); known {
+						ui.Row(c).Shrink(0).Label(s.Agent).Tooltip(s.Agent).Children(func() {
+							agentMark(c, s.Agent, 14)
+						})
+					}
+				}
 				ui.Text(c, headerTitle).FontSize(15).Bold().TextColor(a.pal.Text).
 					Grow(1).MinWidth(titleMinWidth).SingleLine().Ellipsis("…")
 				if !ok {
@@ -2222,7 +2239,15 @@ func (a *App) eventRow(c *ui.Context, e core.Event, prev core.Event, w float32) 
 				a.eventTokens(c, e)
 				return
 			}
-			if !a.searchRichText(c, e.Text, 13, a.pal.Text2) {
+			// The person's own message is what a turn is anchored on, and it
+			// was drawn in the same quiet ink as a tool line while the reply
+			// was not. It takes the body ink and the body size; the reply keeps
+			// the reading size, which is what a long answer is read at.
+			if e.Role == core.RoleUser {
+				if !a.searchRichText(c, e.Text, 14, a.pal.Text) {
+					ui.Text(c, e.Text).FontSize(14).TextColor(a.pal.Text).Selectable()
+				}
+			} else if !a.searchRichText(c, e.Text, 13, a.pal.Text2) {
 				ui.Text(c, e.Text).FontSize(13).TextColor(a.pal.Text2).Selectable()
 			}
 		}
@@ -2257,6 +2282,12 @@ func (a *App) eventTime(c *ui.Context, e core.Event) {
 }
 
 // eventTokens is the turn's accounting, when the runtime reported it.
+//
+// It is the quietest thing on the row and the last thing in it: the counts are
+// there to answer "how much did that cost" when someone asks, and a row of six
+// digits is not what a person is reading a reply for. They are abbreviated —
+// 12.4K rather than 12,431 — and the exact number is in the tooltip, which is
+// where a number that wants to be exact belongs.
 func (a *App) eventTokens(c *ui.Context, e core.Event) {
 	if e.Tokens == nil {
 		return
@@ -2265,7 +2296,9 @@ func (a *App) eventTokens(c *ui.Context, e core.Event) {
 	if in == 0 && out == 0 {
 		return
 	}
-	ui.Text(c, fmt.Sprintf("%d in · %d out", in, out)).FontSize(11).TextColor(a.pal.Text3)
+	exact := fmt.Sprintf(S("event.tokensExact"), view.TokensExact(in), view.TokensExact(out))
+	ui.Text(c, fmt.Sprintf("%s ↑ %s ↓", view.Tokens(in), view.Tokens(out))).
+		FontSize(10).TextColor(a.pal.Text3.Alpha(.75)).Tooltip(exact).Unselectable()
 }
 
 // foldedRow is a tool call or a reasoning block: one monospace line, opened by

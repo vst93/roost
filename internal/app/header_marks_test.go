@@ -113,3 +113,21 @@ func TestKnownAgentsHaveTheirOwnMark(t *testing.T) {
 		}
 	}
 }
+
+// Only a remote conversation is marked. Local is the ordinary case, and a pill
+// saying "Local" on every row is a column of identical words that costs the title
+// the width it needs; the exception is what is worth a mark.
+func TestOnlyARemoteConversationIsMarked(t *testing.T) {
+	a := newTest(t)
+	waitSessions(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	if tt.HasText(S("sidebar.local")) {
+		t.Error("a local row marks itself local")
+	}
+	// The remote mark is what the tag draws, and it is still one drawing with a
+	// name rather than a word.
+	if icon("remote") == nil {
+		t.Error("the remote mark is not in the icon set")
+	}
+}

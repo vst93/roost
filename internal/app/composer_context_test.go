@@ -50,7 +50,7 @@ func TestComposerReportsContextAtNarrowWidths(t *testing.T) {
 		tt.Frame()
 		// The provider moved into the model's panel; the window and the route's
 		// own numbers are what the ring's panel answers with.
-		for _, text := range []string{want, providerLabel(provider), s.Cwd, fmt.Sprintf(S("composer.responseTokens"), 300, 40)} {
+		for _, text := range []string{want, providerLabel(provider), s.Cwd, fmt.Sprintf(S("composer.responseTokens"), "300", "40")} {
 			if rect, ok := tt.Find(text); !ok || !rectInside(rect, 320, 740) || rect.Y+rect.H > b.Bounds.Y {
 				t.Fatalf("context detail %q unavailable above composer: %+v (%v)", text, rect, tt.Texts())
 			}

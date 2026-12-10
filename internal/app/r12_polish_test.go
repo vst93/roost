@@ -364,8 +364,11 @@ func TestSessionRowsDoNotExposeRedundantIdentityFields(t *testing.T) {
 			t.Errorf("session list exposes redundant identity metadata %q", text)
 		}
 	}
-	if !tt.HasText(S("sidebar.local")) {
-		t.Fatal("session rows lost the compact source type tag")
+	// Local rows carry no mark: the ordinary case needs none, and a column of
+	// identical "Local" pills is a column a person stops seeing. A remote row
+	// still says so, which is the case the tag exists for.
+	if tt.HasText(S("sidebar.local")) {
+		t.Error("a local session row marks itself local")
 	}
 }
 

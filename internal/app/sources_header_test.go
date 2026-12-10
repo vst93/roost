@@ -372,10 +372,15 @@ func TestSessionRowIdentityIsNotRepeated(t *testing.T) {
 	tt.Frame()
 	first := single.sidebarItems()[0].row
 	title, titleOK := tt.Find(first.Title)
-	source, sourceOK := tt.Find(S("sidebar.local"))
 	age, ageOK := tt.Find(view.Ago(first.Session.Updated, time.Now()))
-	if !titleOK || !sourceOK || !ageOK || source.Y <= title.Y || source.Y >= title.Y+RowHeight || age.X <= source.X {
-		t.Errorf("G4 source and time should share a line under its title: title=%+v source=%+v time=%+v", title, source, age)
+	// Local is the ordinary case and carries no mark: a pill saying "Local" on
+	// every row is a column of identical words, and it costs the title the width
+	// it needs. Only the exception — another machine — is worth one.
+	if _, ok := tt.Find(S("sidebar.local")); ok {
+		t.Error("G4 a local row marks itself local")
+	}
+	if !titleOK || !ageOK || age.Y <= title.Y || age.Y >= title.Y+RowHeight {
+		t.Errorf("G4 the time should share a line under its title: title=%+v time=%+v", title, age)
 	}
 	for _, it := range single.sidebarItems() {
 		if it.header || it.next {

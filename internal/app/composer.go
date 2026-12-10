@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
+	"github.com/vst93/roost/internal/view"
 )
 
 // Plain and Shift+Enter use the native multiline editor.
@@ -299,7 +300,7 @@ func (a *App) composerModelChip(c *ui.Context, s core.Session, model, provider s
 		}
 		field(S(modelKey), model)
 		if tokens != nil {
-			field(S("composer.lastResponse"), fmt.Sprintf(S("composer.responseTokens"), tokens.In, tokens.Out))
+			field(S("composer.lastResponse"), fmt.Sprintf(S("composer.responseTokens"), view.Tokens(tokens.In), view.Tokens(tokens.Out)))
 		}
 		field(S("composer.cwd"), s.Cwd)
 	})
