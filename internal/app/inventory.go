@@ -165,63 +165,6 @@ func inventoryRows(rows []view.Row) []sidebarItem {
 	return out
 }
 
-func (a *App) paneSections(s core.Session) [3]workspaceKey {
-	kind := "sidebar.sessionsTitle"
-	if s.TerminalOnly {
-		kind = "tab.terminal"
-	}
-	status := core.BucketOf(s.Status).Title()
-	if s.Status == core.StatusUnknown {
-		status = "sidebar.unknown"
-	} else if core.BucketOf(s.Status) == core.BucketDone {
-		status = "sidebar.quiet"
-	}
-	return [3]workspaceKey{
-		{s.Source, s.Workspace, groupWorkspace},
-		{s.Source, kind, groupPaneType},
-		{s.Source, status, groupStatus},
-	}
-}
-
-func (a *App) workspaceItems(rows []view.Row) []sidebarItem {
-	mode := a.sidebarNav.grouping
-	if mode == groupNone {
-		return inventoryRows(rows)
-	}
-	var keys []workspaceKey
-	groups := map[workspaceKey][]view.Row{}
-	for _, row := range rows {
-		key := a.paneSections(row.Session)[mode-1]
-		if groups[key] == nil {
-			keys = append(keys, key)
-		}
-		groups[key] = append(groups[key], row)
-	}
-	if mode == groupWorkspace {
-		slices.SortStableFunc(keys, func(x, y workspaceKey) int {
-			return cmp.Compare(groups[x][0].Session.WorkspaceOrder, groups[y][0].Session.WorkspaceOrder)
-		})
-	}
-	var out []sidebarItem
-	for _, key := range keys {
-		var label string
-		if mode == groupWorkspace {
-			label = groups[key][0].Session.WorkspaceLabel
-			if label == "" {
-				label = a.sourceName(key.source)
-			}
-		} else {
-			label = S(key.id)
-		}
-		out = append(out, sidebarItem{header: true, workspace: key, fold: &key,
-			group: view.Group{Title: label, Rows: groups[key]}})
-		if !a.collapsedWorkspaces[key] {
-			out = append(out, inventoryRows(groups[key])...)
-		}
-	}
-	return out
-}
-
 func (a *App) workspaceEmpty(c *ui.Context) {
 	conns := a.inventoryConnections()
 	message := "sidebar.noPanes"

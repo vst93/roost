@@ -84,32 +84,26 @@ func pixelDelta(a, b interface {
 	return absInt(int(ar>>8)-int(br>>8)) + absInt(int(ag>>8)-int(bg>>8)) + absInt(int(ab>>8)-int(bb>>8))
 }
 
-// A section heading and a session row are the same block, one level up: the
-// same left and right inset, so the list does not change width as the pointer
-// moves from a heading to the row under it.
+// Every row of a list starts and ends on the same column, so the list does not
+// change width as the pointer moves down it.
+//
+// A herdr list holds workspaces, one row each, and has no heading to compare
+// against: the runtime's own workspace level is the list. What still has to hold is
+// that the row sits inside the lens, at the inset every row uses.
 func TestSidebarHeadingAndRowShareOneInset(t *testing.T) {
 	a := focusTestApp(t)
 	attachWorkspaceFixture(t, a)
 	a.setInventory(inventoryHerdr)
-	a.sidebarNav.grouping = groupWorkspace
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	heading, ok := tt.Find("Roost")
+	row, ok := tt.Find("Roost · 2 tabs")
 	if !ok {
-		t.Fatal("no workspace heading")
+		t.Fatalf("no workspace row: %v", tt.Texts())
 	}
-	row, ok := tt.Find("zsh · Local herdr · herdr / w1:p1")
-	if !ok {
-		t.Fatal("no session row")
+	if row.X < paneInset {
+		t.Errorf("the row starts at %.1f, outside the lens inset %.1f", row.X, paneInset)
 	}
-	if heading.X != row.X || heading.W != row.W {
-		t.Errorf("the heading spans %.1f..%.1f and the row %.1f..%.1f; a hover would jump width",
-			heading.X, heading.X+heading.W, row.X, row.X+row.W)
-	}
-	if heading.X < paneInset {
-		t.Errorf("the heading starts at %.1f, outside the lens inset %.1f", heading.X, paneInset)
-	}
-	if right := heading.X + heading.W; right > a.sidebarWidth-paneInset {
-		t.Errorf("the heading reaches %.1f, past the lens edge %.1f", right, a.sidebarWidth-paneInset)
+	if right := row.X + row.W; right > a.sidebarWidth-paneInset {
+		t.Errorf("the row reaches %.1f, past the lens edge %.1f", right, a.sidebarWidth-paneInset)
 	}
 }

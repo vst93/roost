@@ -9,11 +9,14 @@ import (
 	"github.com/vst93/roost/internal/core"
 )
 
+// sectionHeadingTestApp is the conversation list grouped by status, which is the
+// list that still has section headings: a herdr list holds workspaces, one row each,
+// and has nothing to head.
 func sectionHeadingTestApp(t *testing.T) *ui.Tester {
 	t.Helper()
 	a := sectionHeadingApp(t)
-	a.setInventory(inventoryHerdr)
-	a.sidebarNav.grouping = groupPaneType
+	a.setInventory(inventoryHermes)
+	a.sidebarNav.grouping = groupStatus
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	return tt
@@ -45,11 +48,11 @@ func sectionHeadingApp(t *testing.T) *App {
 // on purpose.
 func TestSectionHeadingHangsOutsideItsRows(t *testing.T) {
 	tt := sectionHeadingTestApp(t)
-	heading, ok := tt.Find("Terminal")
+	heading, ok := tt.Find(S("bucket.needsYou"))
 	if !ok {
 		t.Fatalf("no heading: %v", tt.Texts())
 	}
-	row, ok := tt.Find("v@vdeMacBook-Pro:~")
+	row, ok := tt.Find("Fix the flaky upload test")
 	if !ok {
 		t.Fatalf("no row: %v", tt.Texts())
 	}
@@ -65,23 +68,20 @@ func TestSectionHeadingHangsOutsideItsRows(t *testing.T) {
 	}
 }
 
-// A herdr row is drawn from herdr's own layout, so its right edge is the layout's
-// and not this window's. The heading's count therefore ends where the heading ends,
-// and a row whose config asks for one field has no trailing column to align to.
-// That is not ragged: it is a list whose rows are not this window's to compose.
-func TestHerdrRowsFollowTheRuntimeLayout(t *testing.T) {
+// The herdr list holds workspaces, not panes: one row per workspace, whatever is
+// inside it. The panes are the tab strip above the terminal, which is where herdr
+// puts them too.
+func TestTheHerdrListHoldsWorkspaces(t *testing.T) {
 	tt := sectionHeadingTestApp(t)
-	// The fixture's default agent layout is [state, workspace, tab] then [agent],
-	// and the space layout is [state, workspace] then [branch, git_status]. Every
-	// row shows its workspace, because both layouts name it.
+	// The fixture is one workspace holding six panes, so the list is one row.
 	if !tt.HasText("roost") {
-		t.Fatalf("the rows do not show the workspace the layouts ask for: %v", tt.Texts())
+		t.Fatalf("the workspace has no row: %v", tt.Texts())
 	}
-	// A row's title is still its own: four terminals of one workspace would
-	// otherwise be four identical lines.
+	// Its panes are not rows of the list. A list that held them had to invent a
+	// grouping to make itself legible, and that grouping was this window's idea.
 	for _, title := range []string{"v@vdeMacBook-Pro:~", "tar-cachyos-v: roost", "go tool mygo dev"} {
-		if !tt.HasText(title) {
-			t.Errorf("the row %q has no title of its own", title)
+		if tt.HasText(title) {
+			t.Errorf("the pane %q is a row of the list; the panes belong to the tab strip", title)
 		}
 	}
 }
@@ -91,9 +91,9 @@ func TestHerdrRowsFollowTheRuntimeLayout(t *testing.T) {
 // below rather than floating between two groups.
 func TestSectionHeadingSeparatesGroups(t *testing.T) {
 	tt := sectionHeadingTestApp(t)
-	lastRow, ok1 := tt.Find("v@vdeMacBook-Pro:~/Code/goProgram/r...")
-	heading, ok2 := tt.Find("Conversations")
-	firstRow, ok3 := tt.Find("π - yq")
+	lastRow, ok1 := tt.Find("Fix the flaky upload test")
+	heading, ok2 := tt.Find(S("bucket.working"))
+	firstRow, ok3 := tt.Find("Refactor the auth middleware")
 	if !ok1 || !ok2 || !ok3 {
 		t.Fatalf("the fixture's rows are missing: %t %t %t", ok1, ok2, ok3)
 	}
@@ -111,7 +111,7 @@ func TestSectionHeadingSeparatesGroups(t *testing.T) {
 // cannot read as siblings.
 func TestSectionHeadingIsShorterThanARow(t *testing.T) {
 	tt := sectionHeadingTestApp(t)
-	heading, ok := tt.Find("Terminal")
+	heading, ok := tt.Find(S("bucket.needsYou"))
 	if !ok {
 		t.Fatalf("no heading: %v", tt.Texts())
 	}

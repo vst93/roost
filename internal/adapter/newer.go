@@ -46,6 +46,18 @@ type TerminalCreator interface {
 	CreateTerminal(ctx context.Context, from core.Session) (paneID string, err error)
 }
 
+// WorkspaceCreator opens a new workspace on the runtime: the level above a tab,
+// which is what herdr's own "new workspace" does.
+//
+// It is a separate interface from TerminalCreator because they are separate
+// gestures. A person pressing the list's plus wants somewhere new to work; a person
+// pressing the strip's plus wants another tab beside the one they are in. A client
+// that made both create a tab left the first person with a second tab in a workspace
+// they were already in, and no way to make a workspace at all.
+type WorkspaceCreator interface {
+	CreateWorkspace(ctx context.Context, from core.Session) (paneID string, err error)
+}
+
 // CommandRunner runs a UI command supported by the runtime for this session.
 type CommandRunner interface {
 	RunCommand(ctx context.Context, session core.Session, name, arg string) (string, error)

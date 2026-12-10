@@ -133,7 +133,7 @@
   折叠箭头只在折叠、hover 或聚焦时出现（`Opacity`，保留占位，所以计数不会横跳）：
   名字说明这一节是什么，箭头说明能对它做什么。
   所有分组共用 `sectionHeading` 一处实现：状态桶、工作区、历史工具、群聊段。
-  门禁 `TestSectionHeadingHangsOutsideItsRows`、`TestHerdrRowsFollowTheRuntimeLayout`、
+  门禁 `TestSectionHeadingHangsOutsideItsRows`、`TestTheHerdrListHoldsWorkspaces`、
   `TestSectionHeadingSeparatesGroups`、`TestSectionHeadingIsShorterThanARow`。
 - **材质下静止态不画底**，否则整行会盖住玻璃。
 

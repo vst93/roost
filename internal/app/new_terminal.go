@@ -21,6 +21,56 @@ func (a *App) terminalCreator(source core.SourceID) adapter.TerminalCreator {
 	return creator
 }
 
+// workspaceCreator is the runtime that can open a workspace for this source.
+func (a *App) workspaceCreator(source core.SourceID) adapter.WorkspaceCreator {
+	conn, ok := a.client.Conn(source)
+	if !ok || conn.State != client.StateConnected {
+		return nil
+	}
+	creator, _ := conn.Adapter.(adapter.WorkspaceCreator)
+	return creator
+}
+
+// createWorkspace opens a workspace, which is the level above a tab: the list's plus
+// makes somewhere new to work, and the terminal's plus makes another tab beside the
+// one a person is in.
+func (a *App) createWorkspace(from core.Session) {
+	creator := a.workspaceCreator(from.Source)
+	if creator == nil || a.creatingTerminal || a.navigationBlocked() || !a.persistDraft() {
+		return
+	}
+	a.creatingTerminal = true
+	cl := a.client
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
+		defer cancel()
+		id, err := creator.CreateWorkspace(ctx, from)
+		if err == nil {
+			err = cl.Refresh(ctx, from.Source)
+		}
+		a.update(func() {
+			a.creatingTerminal = false
+			if a.client != cl {
+				return
+			}
+			if err != nil {
+				label := "terminal.createFailed"
+				if id != "" {
+					label = "terminal.createdRefreshFailed"
+				}
+				a.toastErr(fmt.Sprintf(S(label), err))
+				return
+			}
+			k := core.SessionKey{Source: from.Source, ID: id}
+			if _, visible := cl.Session(k); !visible || a.navigationBlocked() {
+				a.toast(S("workspace.created"))
+				return
+			}
+			a.open(k)
+		})
+	}()
+}
+
 func (a *App) newTerminalTarget() core.Session {
 	source := a.sidebarNav.source
 	if pane, ok := a.session(); ok && pane.Source == source && pane.Workspace != "" {

@@ -135,9 +135,9 @@ func TestHerdrPagedChatKeepsHeaderClearAndCanJumpToLatest(t *testing.T) {
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.SetVibrancy(true)
 	tt.Frame()
-	if err := tt.Click("Review the build"); err != nil {
-		t.Fatal(err)
-	}
+	// The list holds workspaces, so the conversation is opened by its key: its
+	// pane is a tab of the workspace, not a row of the list.
+	a.open(key)
 	waitLoad(t, a)
 	tt.Frame()
 	// Opening it for the first time starts at its newest message, whatever

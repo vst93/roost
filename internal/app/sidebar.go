@@ -178,11 +178,12 @@ func (a *App) nextNeeds() {
 		return
 	}
 	a.resetSidebarFilters()
+	// Opening something unfolds whatever held it. A herdr list holds workspaces
+	// and nothing else, so there is one key to clear; the other inventories keep
+	// their sections.
 	if a.inventory == inventoryHerdr {
 		if pane, ok := a.session(); ok {
-			for _, key := range a.paneSections(pane) {
-				delete(a.collapsedWorkspaces, key)
-			}
+			delete(a.collapsedWorkspaces, workspaceKey{source: pane.Source, id: pane.Workspace})
 		}
 	} else {
 		delete(a.sidebarNav.collapsed, core.BucketNeedsYou)

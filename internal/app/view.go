@@ -592,9 +592,13 @@ func (a *App) sidebar(c *ui.Context, bar ui.TitleBar) {
 				}
 			}
 			if a.inventory == inventoryHerdr {
+				// The list's plus makes a workspace. It used to make a tab, which
+				// left a person who wanted somewhere new to work with a second tab
+				// in the workspace they were already in — and no way to make a
+				// workspace at all.
 				from := a.newTerminalTarget()
-				if a.terminalCreator(from.Source) != nil && bareIconSquare(c, "plus", S("terminal.new"), a.actionSize()).Disabled(a.creatingTerminal).Clicked() {
-					a.createTerminal(from)
+				if a.workspaceCreator(from.Source) != nil && bareIconSquare(c, "plus", S("workspace.new"), a.actionSize()).Disabled(a.creatingTerminal).Clicked() {
+					a.createWorkspace(from)
 				}
 			}
 			if n := len(a.client.Asks()); n > 0 {
@@ -675,10 +679,13 @@ type sidebarItem struct {
 	// notice is the line that explains the current view when the chosen
 	// conversation is outside it. It is a row of the list, so it scrolls with
 	// the list, but it is not a control: no focus, no click, no action.
-	notice    bool
-	next      bool
-	group     view.Group
-	row       view.Row
+	notice bool
+	next   bool
+	group  view.Group
+	row    view.Row
+	// wsRow is a herdr workspace's row. A herdr list holds workspaces, not panes,
+	// so a row of it is a workspace and carries the panes inside it.
+	wsRow     *workspaceRow
 	workspace workspaceKey
 	// fold is the key a section heading folds under, when it is not a status
 	// bucket. A heading whose fold is nil folds under the navigation's own
@@ -860,6 +867,10 @@ func (a *App) sidebarRow(c *ui.Context, r ui.ListRow, items []sidebarItem, selec
 	}
 	if it.room.ID != "" {
 		a.roomRow(c, it.room, selectedBounds)
+		return
+	}
+	if it.wsRow != nil {
+		a.workspaceListRow(c, r, *it.wsRow, selectedBounds)
 		return
 	}
 	if it.header {

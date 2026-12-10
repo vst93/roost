@@ -358,6 +358,10 @@ func (a *App) terminalHeaderActions(c *ui.Context) {
 	keyboard = keyboard && t.native != nil
 	w, _ := c.Size()
 	compactTools := w < 540
+	// The workspace's tabs sit before the tools: they are where a person goes, and
+	// the tools are what they do once there. A strip on the right of a header is a
+	// strip read after the buttons, which is the wrong order for a navigation.
+	a.workspaceTabs(c, t.pane)
 	ui.Row(c).Height(a.headerSurfaceHeight()).Shrink(0).Gap(headerActionGap).AlignItems(ui.Center).Padding(Space4).
 		Radius(RadiusPill).Material(a.pal.barSurface()).Children(func() {
 		if a.terminalCreator(t.key.Source) != nil && bareIconSquare(c, "plus", S("terminal.new"), a.actionSize()).Disabled(a.creatingTerminal).Clicked() {

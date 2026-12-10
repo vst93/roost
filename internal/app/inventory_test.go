@@ -101,8 +101,8 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	for _, item := range a.sidebarItems() {
-		if !item.header && item.row.Session.Source == "herdr" {
-			t.Fatal("herdr pane in Hermes mode")
+		if item.wsRow != nil {
+			t.Fatal("a herdr workspace in Hermes mode")
 		}
 	}
 	click := func(label string) {
@@ -113,11 +113,14 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 		tt.Frame()
 	}
 	click("herdr")
+	// The herdr list holds workspaces, one row each: the fixture's panes are all
+	// in w1, so the list is one row named after it.
 	items := a.sidebarItems()
-	if a.inventory != inventoryHerdr || len(items) != 2 || items[0].header || items[0].row.Session.ID != "w1:p1" {
-		t.Fatalf("wrong workspace or tab order: %+v", items)
+	if a.inventory != inventoryHerdr || len(items) != 1 || items[0].wsRow == nil ||
+		items[0].wsRow.key.id != "w1" {
+		t.Fatalf("wrong workspace list: %+v", items)
 	}
-	click("zsh · Local herdr · herdr / w1:p1")
+	click(items[0].wsRow.label + " · 2 tabs")
 	waitTerminal(t, a)
 	tt.Frame()
 	t.Cleanup(a.closeTerminal)
@@ -140,7 +143,9 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	if len(w.sent) != 1 || <-w.sent != "w1:p1:echo test" || a.term.input.text != "" {
 		t.Fatal("terminal input did not go to the selected shell once")
 	}
-	click("Review the build · Local herdr · herdr / w1:p2")
+	// The second pane of the same workspace is a tab of it, so it is reached from
+	// the strip above the terminal rather than from the list.
+	click(S("sidebar.tab") + ": Agent")
 	waitLoad(t, a)
 	tt.Frame()
 	if a.termOpen || len(a.transcript) != 35 {
@@ -201,8 +206,8 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 		t.Fatal("herdr connection cannot be switched")
 	}
 	for _, item := range a.sidebarItems() {
-		if !item.header && item.row.Session.Source != other.ID {
-			t.Fatal("pane from previous connection is still listed")
+		if item.wsRow != nil && item.wsRow.key.source != other.ID {
+			t.Fatal("a workspace from the previous connection is still listed")
 		}
 	}
 	target := a.selected
@@ -216,17 +221,22 @@ func TestSidebarModesOpenShellAndPreserveAgentChat(t *testing.T) {
 	if a.sidebarNav.location != scopeRemote || a.sidebarNav.source != other.ID || a.selected != target {
 		t.Fatal("remote filter did not preserve the current pane and narrow connections")
 	}
-	click(S("sidebar.groupWorkspace"))
+	// The list holds workspaces, and its only grouping is the workspace itself:
+	// the runtime already has that level, so grouping by anything else would be
+	// this window's idea laid over it.
 	items = a.sidebarItems()
-	if len(items) != 3 || !items[0].header || items[0].group.Title != "Roost" {
-		t.Fatalf("workspace grouping: %+v", items)
+	if len(items) != 1 || items[0].wsRow == nil || items[0].wsRow.key.id != "w1" {
+		t.Fatalf("workspace list: %+v", items)
 	}
-	a.sidebarNav.grouping = groupPaneType
+	// The pane-type filter still narrows what is inside the workspace, because it
+	// is a condition on the panes rather than a regrouping of them.
 	a.sidebarNav.paneType = paneShell
 	items = a.sidebarItems()
-	if len(items) != 2 || items[0].group.Title != S("tab.terminal") || !items[1].row.Session.TerminalOnly {
-		t.Fatalf("terminal grouping and filtering: %+v", items)
+	if len(items) != 1 || items[0].wsRow == nil || len(items[0].wsRow.rows) != 1 ||
+		!items[0].wsRow.rows[0].Session.TerminalOnly {
+		t.Fatalf("pane type filter: %+v", items)
 	}
+	a.sidebarNav.paneType = paneAny
 
 }
 
