@@ -48,7 +48,9 @@ func TestComposerReportsContextAtNarrowWidths(t *testing.T) {
 		}
 		tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
 		tt.Frame()
-		for _, text := range []string{want, provider, s.Cwd, fmt.Sprintf(S("composer.responseTokens"), 300, 40)} {
+		// The provider moved into the model's panel; the window and the route's
+		// own numbers are what the ring's panel answers with.
+		for _, text := range []string{want, providerLabel(provider), s.Cwd, fmt.Sprintf(S("composer.responseTokens"), 300, 40)} {
 			if rect, ok := tt.Find(text); !ok || !rectInside(rect, 320, 740) || rect.Y+rect.H > b.Bounds.Y {
 				t.Fatalf("context detail %q unavailable above composer: %+v (%v)", text, rect, tt.Texts())
 			}
@@ -57,8 +59,10 @@ func TestComposerReportsContextAtNarrowWidths(t *testing.T) {
 			a.platform = "linux"
 			desktop := ui.NewTester(a.View, 1240, 820)
 			desktop.Frame()
-			if !desktop.HasText("OpenRouter · a-long-model-identifier") || !desktop.HasText("42%") {
-				t.Fatalf("desktop footer omitted the model route or percentage: %v", desktop.Texts())
+			// The model is its own chip now, and the percentage still rides
+			// beside the ring.
+			if !desktop.HasText("a-long-model-identifier") || !desktop.HasText("42%") {
+				t.Fatalf("desktop footer omitted the model or the percentage: %v", desktop.Texts())
 			}
 		}
 	}

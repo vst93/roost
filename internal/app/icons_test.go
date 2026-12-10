@@ -40,6 +40,7 @@ func TestIconSetIsComplete(t *testing.T) {
 		"send", "stop", "copy", "nest", "queue", "sessions", "chat", "terminal",
 		"alert", "check", "expand", "fold", "lock", "context",
 		"monitor", "sun", "moon", "width-narrow", "width-wide", "fold-all", "unfold-all", "agent", "tool", "remote",
+		"agent-claude", "agent-codex", "agent-copilot", "agent-openai",
 	} {
 		if _, ok := set[name]; !ok {
 			t.Errorf("icon %q is named by the interface but not embedded", name)
@@ -64,6 +65,24 @@ func TestIconsAreSixteenPointGrid(t *testing.T) {
 			t.Fatalf("%s: %v", e.Name(), err)
 		}
 		body := string(data)
+		// An agent's own mark is a vendor's drawing, not one of roost's: it is a
+		// filled path on a 24-point canvas, and it keeps its own geometry because
+		// redrawing someone's logo is how a logo becomes wrong. What it must share
+		// is the one rule that makes it sit in the interface at all: it takes its
+		// colour from the text, and it carries no gradient or filter, so it draws
+		// in the same single ink as everything beside it.
+		if strings.HasPrefix(e.Name(), "agent-") && e.Name() != "agent.svg" {
+			if !strings.Contains(body, "currentColor") {
+				t.Errorf("%s: an agent's mark does not take its colour from the text", e.Name())
+			}
+			if strings.Contains(body, "linearGradient") || strings.Contains(body, "<filter") {
+				t.Errorf("%s: an agent's mark uses a gradient or filter", e.Name())
+			}
+			if !strings.Contains(body, `viewBox="0 0 24 24"`) {
+				t.Errorf("%s: an agent's mark is not on the 24-point canvas its vendor drew", e.Name())
+			}
+			continue
+		}
 		if !strings.Contains(body, `viewBox="0 0 16 16"`) {
 			t.Errorf("%s: not a 16-point canvas", e.Name())
 		}

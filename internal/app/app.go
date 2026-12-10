@@ -1502,13 +1502,23 @@ func (a *App) saveReading() {
 	first, _ := a.list.Visible()
 	first = max(0, min(first, len(a.transcript)-1))
 	id := a.transcript[first].ID
-	// At the end means "the last event is in view". A transcript short enough
-	// to fit has nothing to follow, and calling that "not following" would show
-	// the jump-to-latest entry over a conversation that has nowhere to jump.
-	atEnd := a.following && a.list.AtEnd()
+	// following is the answer, not "following and the list says it is at its
+	// end". The list's answer is a measurement of the last layout, and a wheel
+	// that has just landed has not been laid out yet: asking both stored "at the
+	// bottom" as "at this row", and coming back pinned that row to the top of the
+	// viewport — a jump of most of a screen for a person who had scrolled to the
+	// end and expected to stay there. following is kept in step with the real
+	// position by syncTranscriptFollowState, which is the whole reason it exists.
+	atEnd := a.following
 	k := a.selected
 	a.local.Update(k, func(s *store.SessionLocal) {
-		s.ScrollID = id
+		if atEnd {
+			// No row to return to: the end is the position, and it is the end of
+			// whatever the conversation says when it is opened again.
+			s.ScrollID = ""
+		} else {
+			s.ScrollID = id
+		}
 		s.Follow = atEnd
 	})
 }

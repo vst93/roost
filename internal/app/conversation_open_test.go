@@ -124,3 +124,49 @@ func twoSessions(t *testing.T, a *App) (first, second core.SessionKey) {
 	t.Fatalf("the fixture listed %d conversations, want two", len(seen))
 	return core.SessionKey{}, core.SessionKey{}
 }
+
+// A person who scrolled to the end and then switched away comes back to the end,
+// not to the row that was at the top of the screen when they left.
+//
+// The saved position used to be a row, and a row is pinned to the top of the
+// viewport when it is restored. For someone reading at the end that moved the
+// whole conversation: the last message was on screen, and coming back showed the
+// same message at the top with the scrollback of it below.
+func TestScrollingToTheEndAndBackStaysAtTheEnd(t *testing.T) {
+	a := newTest(t, func(w *fake.World) { w.CrowdHistory(80) })
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	k, other := twoSessions(t, a)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+
+	a.open(k)
+	waitLoad(t, a)
+	tt.Frame()
+	tt.Frame()
+	for i := 0; i < 30; i++ {
+		tt.Scroll(700, 400, 0, 3000)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !a.list.AtEnd() {
+		t.Fatal("the wheel did not reach the end")
+	}
+	// Leaving right after the wheel landed: the layout has not run since.
+	a.open(other)
+	waitLoad(t, a)
+	tt.Frame()
+	if st := a.local.Get(k); !st.Follow || st.ScrollID != "" {
+		t.Errorf("leaving at the end stored follow=%v row=%q, want follow and no row",
+			st.Follow, st.ScrollID)
+	}
+	a.open(k)
+	waitLoad(t, a)
+	tt.Frame()
+	tt.Frame()
+	if !a.list.AtEnd() {
+		first, last := a.list.Visible()
+		t.Errorf("returning to a conversation left at its end showed rows %d..%d, not the end",
+			first, last)
+	}
+}

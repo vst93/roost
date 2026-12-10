@@ -82,3 +82,34 @@ func TestTheSidebarMarksAreDrawingsThatKeepTheirWord(t *testing.T) {
 		}
 	}
 }
+
+// An agent this window knows draws its own mark; one it does not keeps its name.
+//
+// A vendor's drawing is what a person recognises at a glance, and that is the
+// whole point of the mark. A generic mark beside a name reads as "we do not know
+// this one", which is the honest answer; a wrong logo would read as a fact.
+func TestKnownAgentsHaveTheirOwnMark(t *testing.T) {
+	for _, c := range []struct{ agent, want string }{
+		{"claude", "agent-claude"},
+		{"Claude Code", "agent-claude"},
+		{"codex", "agent-codex"},
+		{"copilot", "agent-copilot"},
+		{"GitHub Copilot", "agent-copilot"},
+		{"openai", "agent-openai"},
+	} {
+		got, known := agentIcon(c.agent)
+		if !known || got != c.want {
+			t.Errorf("agentIcon(%q) = %q, %v; want %q, true", c.agent, got, known, c.want)
+		}
+	}
+	// An agent without a drawing is not guessed at.
+	for _, unknown := range []string{"pi", "hermes", "aider", "", "something-new"} {
+		got, known := agentIcon(unknown)
+		if known {
+			t.Errorf("agentIcon(%q) claims a mark %q for an agent it does not know", unknown, got)
+		}
+		if got != "agent" {
+			t.Errorf("agentIcon(%q) = %q, want the generic mark", unknown, got)
+		}
+	}
+}

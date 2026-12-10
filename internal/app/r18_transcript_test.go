@@ -158,9 +158,9 @@ func TestWideChatModePersistsAndComposerShowsMetadata(t *testing.T) {
 	if !ok {
 		t.Fatal("composer field not found")
 	}
-	// The header button names the view it switches to, so in the standard
-	// column it offers the full width.
-	if err := tt.Click(S("header.readingWide")); err != nil {
+	// The header button draws the width in use, so in the standard column it
+	// draws the standard column and its tooltip offers the full width.
+	if err := tt.Click(S("header.readingStandard")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -178,9 +178,11 @@ func TestWideChatModePersistsAndComposerShowsMetadata(t *testing.T) {
 	if !a.settings.Get().WideChat {
 		t.Fatal("switching session reset WideChat")
 	}
-	// Agent and model share one compact label in the composer footer.
+	// The model is its own chip in the composer footer, and the agent's name is
+	// no longer glued to it: the footer answers "what will this run on", and the
+	// agent is the connection, not the model.
 	s, ok := a.session()
-	if !ok || s.Model == "" || s.Agent == "" || !tt.HasText(s.Model+" · "+s.Agent) {
+	if !ok || s.Model == "" || !tt.HasText(s.Model) {
 		t.Fatalf("composer metadata missing for session %+v (texts=%v)", s, tt.Texts())
 	}
 }

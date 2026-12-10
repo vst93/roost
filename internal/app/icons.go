@@ -17,6 +17,7 @@ package app
 
 import (
 	"embed"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
@@ -37,6 +38,7 @@ var iconSet = sync.OnceValue(func() map[string]*ui.SVG {
 		"nest", "queue", "sessions", "chat", "terminal", "keyboard",
 		"alert", "check", "expand", "fold", "lock", "context",
 		"monitor", "sun", "moon", "width-narrow", "width-wide", "fold-all", "unfold-all", "agent", "tool", "remote",
+		"agent-claude", "agent-codex", "agent-copilot", "agent-openai",
 	}
 	set := make(map[string]*ui.SVG, len(names))
 	for _, name := range names {
@@ -50,6 +52,32 @@ var iconSet = sync.OnceValue(func() map[string]*ui.SVG {
 	}
 	return set
 })
+
+// agentIcon is the mark of an agent, by the name the runtime gives it.
+//
+// A few agents have their own: Claude, Codex, GitHub Copilot and OpenAI are the
+// ones this window has met, and their marks are the vendors' own drawings, taken
+// from the icon set dashboardicons.com serves and reduced to one path in
+// currentColor so they sit in the same weight as everything else. A vendor's
+// drawing is what a person recognises at a glance, and the point of the mark is
+// recognition.
+//
+// An agent without one gets the generic agent mark and keeps its name beside it,
+// which is the honest answer: a wrong logo is worse than no logo, and there are
+// more agents than there are drawings.
+func agentIcon(name string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "claude", "claude-code", "claude code":
+		return "agent-claude", true
+	case "codex":
+		return "agent-codex", true
+	case "copilot", "github-copilot", "github copilot":
+		return "agent-copilot", true
+	case "openai", "chatgpt", "gpt":
+		return "agent-openai", true
+	}
+	return "agent", false
+}
 
 // icon returns one drawing by name. An unknown name is a programming error, not
 // a runtime condition, and panics rather than drawing a blank button.

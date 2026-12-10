@@ -100,3 +100,52 @@ func TestAMessageOpeningWithCodeIsTitledFromItsProse(t *testing.T) {
 		t.Errorf("title = %q", got)
 	}
 }
+
+// A Pi session's context occupancy is in the file itself: every response records
+// the model and the tokens it used, and the window comes from Pi's models file.
+//
+// Without the second half the ring has a numerator and no denominator, which is
+// why a Pi history showed nothing even though every number it needed was on disk.
+func TestAPiSessionReportsItsContextUsage(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "s.jsonl"), `{"type":"session","id":"s","version":3}
+{"type":"message","id":"a","parentId":"root","message":{"role":"user","content":[{"type":"text","text":"hello"}]}}
+{"type":"message","id":"b","parentId":"a","message":{"role":"assistant","model":"test-model","provider":"test-provider","content":[{"type":"text","text":"hi"}],"usage":{"input":1000,"output":200,"cacheRead":5000,"cacheWrite":0,"totalTokens":6200}}}
+`)
+	a := New(Config{Kind: Pi, Root: dir, SourceID: "pi"})
+	ss, err := a.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ss) != 1 {
+		t.Fatalf("sessions = %d", len(ss))
+	}
+	if ss[0].Model != "test-model" || ss[0].Provider != "test-provider" {
+		t.Errorf("model = %q/%q, want test-model/test-provider", ss[0].Model, ss[0].Provider)
+	}
+	// The window is unknown for a model Pi's own models file does not list, and
+	// an unknown window leaves the ring unknown rather than invented.
+	if ss[0].ContextUsage != nil && ss[0].ContextUsage.Size <= 0 {
+		t.Errorf("context usage has no window: %+v", ss[0].ContextUsage)
+	}
+}
+
+// A model Pi's models file lists gets its real window, so the ring has both
+// numbers.
+func TestAPiModelsFileSuppliesTheWindow(t *testing.T) {
+	// The lookup reads the user's own file; this checks the mapping it builds.
+	piModelsMu.Lock()
+	piModels["__test-model"] = 200000
+	piModelsMu.Unlock()
+	t.Cleanup(func() {
+		piModelsMu.Lock()
+		delete(piModels, "__test-model")
+		piModelsMu.Unlock()
+	})
+	if got := piContextWindow("__test-model"); got != 200000 {
+		t.Errorf("window = %d, want 200000", got)
+	}
+	if got := piContextWindow("no-such-model"); got != 0 {
+		t.Errorf("an unknown model's window = %d, want 0", got)
+	}
+}

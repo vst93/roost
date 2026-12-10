@@ -114,8 +114,8 @@ func TestAgo(t *testing.T) {
 			offset          int
 			at, date, clock string
 		}{
-			{8, "2026-01-02T22:30:00+03:00", "Jan 3", "03:30"},
-			{-8, "2026-01-02T05:30:00Z", "Jan 1", "21:30"},
+			{8, "2026-01-02T22:30:00+03:00", "Jan 3", "01-03 03:30"},
+			{-8, "2026-01-02T05:30:00Z", "Jan 1", "01-01 21:30"},
 		} {
 			time.Local = time.FixedZone("Desktop", c.offset*60*60)
 			at, err := time.Parse(time.RFC3339, c.at)
@@ -125,23 +125,23 @@ func TestAgo(t *testing.T) {
 			if date := Ago(at, at.AddDate(0, 0, 8)); date != c.date {
 				t.Errorf("date for %s at UTC%+d is %q, want %q", c.at, c.offset, date, c.date)
 			}
-			// The clock is read as of that same moment, so the event is today's
-			// and shows the time alone.
+			// The clock is read as of that same moment, so the year is the
+			// event's own and is left off.
 			if clock := ClockAt(at, at); clock != c.clock {
 				t.Errorf("clock for %s at UTC%+d is %q, want %q", c.at, c.offset, clock, c.clock)
 			}
 		}
 	})
-	t.Run("older events carry their date", func(t *testing.T) {
+	t.Run("every event carries its date", func(t *testing.T) {
 		now := time.Date(2026, 3, 14, 9, 0, 0, 0, time.Local)
 		for _, c := range []struct {
 			name string
 			at   time.Time
 			want string
 		}{
-			{"earlier today", now.Add(-3 * time.Hour), "06:00"},
-			{"yesterday", now.AddDate(0, 0, -1), "Mar 13 09:00"},
-			{"earlier this year", time.Date(2026, 1, 2, 15, 4, 0, 0, time.Local), "Jan 2 15:04"},
+			{"earlier today", now.Add(-3 * time.Hour), "03-14 06:00"},
+			{"yesterday", now.AddDate(0, 0, -1), "03-13 09:00"},
+			{"earlier this year", time.Date(2026, 1, 2, 15, 4, 0, 0, time.Local), "01-02 15:04"},
 			{"another year", time.Date(2024, 12, 31, 23, 59, 0, 0, time.Local), "2024-12-31 23:59"},
 		} {
 			if got := ClockAt(c.at, now); got != c.want {

@@ -167,6 +167,12 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		}
 		if a.cfg.Kind == Pi {
 			s.Agent = "pi"
+			// A Pi file records the model and the token usage of every response,
+			// so the context occupancy of a saved conversation is in the file
+			// itself. Reading it here is what makes the composer's context ring
+			// mean something for a history session, where there is no live
+			// report to ask.
+			s.Model, s.Provider, s.ContextUsage = a.piUsage(f.path)
 		}
 		// A file name says nothing about the conversation in it. A person
 		// looking for "that thing I asked about the upload" finds
@@ -318,6 +324,132 @@ func injectedContext(text string) bool {
 		}
 	}
 	return false
+}
+
+// piUsage reads the last response's model and token usage out of a Pi session,
+// and the model's window out of the models file beside it.
+//
+// The window is not in the session: Pi records how many tokens a response used,
+// and how large the window is comes from the model definition. Without the
+// second half the ring has a numerator and no denominator, which is why a Pi
+// history showed an empty context reading even though every number it needed was
+// on disk.
+func (a *Adapter) piUsage(path string) (model, provider string, usage *core.ContextUsage) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", "", nil
+	}
+	defer f.Close()
+	// Only the tail matters, and a long session is large: the last response is
+	// the one that describes the current occupancy.
+	const tail = 512 << 10
+	if st, err := f.Stat(); err == nil && st.Size() > tail {
+		if _, err := f.Seek(st.Size()-tail, io.SeekStart); err != nil {
+			return "", "", nil
+		}
+	}
+	var used int64
+	sc := bufio.NewScanner(io.LimitReader(f, tail))
+	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
+	for sc.Scan() {
+		line := sc.Bytes()
+		if !bytes.Contains(line, []byte(`"usage"`)) && !bytes.Contains(line, []byte(`"model"`)) {
+			continue
+		}
+		var row struct {
+			Message struct {
+				Role     string `json:"role"`
+				Model    string `json:"model"`
+				Provider string `json:"provider"`
+				Usage    *struct {
+					Input      int64 `json:"input"`
+					Output     int64 `json:"output"`
+					CacheRead  int64 `json:"cacheRead"`
+					CacheWrite int64 `json:"cacheWrite"`
+					Total      int64 `json:"totalTokens"`
+				} `json:"usage"`
+			} `json:"message"`
+		}
+		if jsonv2.Unmarshal(line, &row, json.DefaultOptionsV1()) != nil {
+			continue
+		}
+		m := row.Message
+		if m.Model != "" {
+			model, provider = m.Model, m.Provider
+		}
+		if m.Usage != nil && m.Role == "assistant" {
+			// What the next turn carries is the whole prompt: the new input,
+			// what was read from the cache, and what was written to it.
+			used = m.Usage.Total
+			if used == 0 {
+				used = m.Usage.Input + m.Usage.Output + m.Usage.CacheRead + m.Usage.CacheWrite
+			}
+		}
+	}
+	if used <= 0 {
+		return model, provider, nil
+	}
+	size := piContextWindow(model)
+	if size <= 0 {
+		return model, provider, nil
+	}
+	return model, provider, &core.ContextUsage{Used: used, Size: size}
+}
+
+// piContextWindow is a model's context window, from Pi's own models file.
+//
+// The file is the authority: a model's window is a property of the model, and Pi
+// already carries it. It is read once per adapter rather than per session, and a
+// missing or unreadable file leaves the window unknown rather than guessed.
+func piContextWindow(model string) int64 {
+	piModelsOnce.Do(loadPiModels)
+	piModelsMu.Lock()
+	defer piModelsMu.Unlock()
+	return piModels[model]
+}
+
+var (
+	piModelsOnce sync.Once
+	piModelsMu   sync.Mutex
+	piModels     = map[string]int64{}
+)
+
+func loadPiModels() {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	data, err := os.ReadFile(filepath.Join(home, ".pi", "agent", "models.json"))
+	if err != nil {
+		return
+	}
+	var file struct {
+		Providers map[string]struct {
+			Models []struct {
+				ID            string `json:"id"`
+				Name          string `json:"name"`
+				ContextWindow int64  `json:"contextWindow"`
+			} `json:"models"`
+		} `json:"providers"`
+	}
+	if jsonv2.Unmarshal(data, &file, json.DefaultOptionsV1()) != nil {
+		return
+	}
+	piModelsMu.Lock()
+	defer piModelsMu.Unlock()
+	for _, p := range file.Providers {
+		for _, m := range p.Models {
+			if m.ContextWindow <= 0 {
+				continue
+			}
+			if m.ID != "" {
+				piModels[m.ID] = m.ContextWindow
+			}
+			if m.Name != "" {
+				piModels[m.Name] = m.ContextWindow
+			}
+		}
+	}
 }
 
 // Transcript implements adapter.Adapter: the file's events, mapped from

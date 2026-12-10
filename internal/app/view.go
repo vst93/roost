@@ -1065,14 +1065,18 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, selectedBoun
 				a.sessionSourceTag(c, s.Source)
 				meta := view.Ago(s.Updated, time.Now())
 				if a.inventory == inventoryHistory {
-					// The agent's name is a drawing on this row, as the source's
-					// is: three names in a column of grey text said less than
-					// three shapes, and the name is still read by a screen reader
-					// and shown on hover.
+					// The agent's mark, as the source's is. An agent this window
+					// knows draws its own; one it does not keeps its name, because
+					// a generic mark beside a name reads as "we do not know this
+					// one" while a wrong logo reads as a fact.
 					name := historyToolName(a.sourceOf(s.Source).Kind)
-					ui.Row(c).Shrink(0).Label(name).Tooltip(name).Children(func() {
-						ui.Icon(c, icon("agent")).Size(11, 11).TextColor(a.pal.Text3)
-					})
+					if mark, known := agentIcon(name); known {
+						ui.Row(c).Shrink(0).Label(name).Tooltip(name).Children(func() {
+							ui.Icon(c, icon(mark)).Size(11, 11).TextColor(a.pal.Text3)
+						})
+					} else {
+						ui.Text(c, name).FontSize(FontLabel).TextColor(a.pal.Text3).MaxLines(1).Shrink(0)
+					}
 				}
 				if a.inventory == inventoryHerdr {
 					meta = s.TabLabel
@@ -1499,17 +1503,24 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 					if bareIconSquare(c.Key("toggle-content"), contentIcon, contentLabel, a.actionSize()).Clicked() {
 						a.toggleContentDisclosure()
 					}
-					// A reading width is a choice between two views, not a state
-					// that is on or off, so the button shows the view it switches
-					// to rather than lighting up to say one is active. The two
-					// drawings are what tells a person where the click leads: a
-					// narrow column becomes full width, and back.
+					// The drawing is the width the transcript has now, and the
+					// tooltip says what a click does to it.
+					//
+					// Both halves were the other way round. The icon showed the
+					// view a click would switch to, which reads as "you are in
+					// this one" — a control that shows where it leads has to say
+					// so, and an icon cannot. The state is what a person is
+					// looking at the button to confirm; the action is what they
+					// are looking at the tooltip to learn.
 					wideChat := a.settings.Get().WideChat
-					widthIcon, widthLabel := "width-wide", S("header.readingWide")
+					widthIcon, widthLabel := "width-narrow", S("header.readingStandard")
 					if wideChat {
-						widthIcon, widthLabel = "width-narrow", S("header.readingStandard")
+						widthIcon, widthLabel = "width-wide", S("header.readingWide")
 					}
-					if bareIconSquare(c.Key("toggle-width"), widthIcon, widthLabel, a.actionSize()).Clicked() {
+					widthBtn := bareIconSquare(c.Key("toggle-width"), widthIcon, widthLabel, a.actionSize())
+					widthBtn.Description(readingWidthAction(wideChat)).
+						Tooltip(widthLabel + "\n" + readingWidthAction(wideChat))
+					if widthBtn.Clicked() {
 						a.setSettings(func(st *store.Settings) { st.WideChat = !wideChat })
 					}
 					if b := bareIconSquare(c, "refresh", S("header.refresh"), a.actionSize()); b.Clicked() {
@@ -2065,11 +2076,19 @@ func (a *App) contentDisclosureMenuLabel() string {
 // view it switches to, as the header button does: the control is a choice between
 // two views, and a menu that said "Toggle" made a person click to find out which
 // way it went.
+// readingWidthAction is what a click on the width button does, for its tooltip.
+func readingWidthAction(wide bool) string {
+	if wide {
+		return S("header.readingStandardAction")
+	}
+	return S("header.readingWideAction")
+}
+
 func readingWidthMenuLabel(wide bool) string {
 	if wide {
-		return S("header.readingStandard")
+		return S("header.readingStandardAction")
 	}
-	return S("header.readingWide")
+	return S("header.readingWideAction")
 }
 
 // transcriptPad is the gutter the prose keeps from the window edge when the

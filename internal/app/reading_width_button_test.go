@@ -1,29 +1,37 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 )
 
-// The reading-width control is a switch between two views, not a state that is
-// on or off. A person reads the drawing to know where the click leads, so the
-// button must show the *other* view: a highlighted square said "this is on" and
-// left the direction to be discovered by clicking it.
-func TestTheReadingWidthButtonShowsTheViewItSwitchesTo(t *testing.T) {
+// The reading-width button draws the width the transcript has now, and its
+// tooltip says what a click does to it.
+//
+// The two halves are for two different questions. A person looks at the icon to
+// confirm the state they are reading in, and at the tooltip to learn what the
+// click will do; an icon cannot say "this is not what you have", so a drawing of
+// the other view reads as the current one and the button lies.
+func TestTheReadingWidthButtonShowsTheWidthItHas(t *testing.T) {
 	a := newTest(t)
 	waitSessions(t, a)
 	a.open(a.groups()[0].Rows[0].Session.Key())
 	waitLoad(t, a)
 
-	// The standard column offers the full width, and says so.
+	// The standard column draws the narrow column, and its tooltip offers the
+	// full width.
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	if _, ok := tt.Find(S("header.readingWide")); !ok {
-		t.Fatalf("the standard column has no %q button; it has %v",
-			S("header.readingWide"), tt.Texts())
+	btn, ok := tt.AccessByRole(ui.RoleButton, S("header.readingStandard"))
+	if !ok {
+		t.Fatalf("the standard column does not draw itself; it has %v", tt.Texts())
 	}
-	if err := tt.Click(S("header.readingWide")); err != nil {
+	if !strings.Contains(btn.Description, S("header.readingWideAction")) {
+		t.Errorf("the tooltip does not offer the full width: %q", btn.Description)
+	}
+	if err := tt.Click(S("header.readingStandard")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -31,18 +39,20 @@ func TestTheReadingWidthButtonShowsTheViewItSwitchesTo(t *testing.T) {
 		t.Fatal("the button did not switch to the full width")
 	}
 
-	// The full width offers the standard column, with a different drawing:
-	// the two views must not share one glyph, or the button would look the
-	// same before and after and only its highlight would move — which is the
-	// thing this replaces.
-	if _, ok := tt.Find(S("header.readingStandard")); !ok {
-		t.Fatalf("the full width has no %q button; it has %v",
-			S("header.readingStandard"), tt.Texts())
+	// The full width draws the wide frame, and its tooltip offers the standard
+	// column: the two states must not share one glyph, or the button would look
+	// the same before and after.
+	btn, ok = tt.AccessByRole(ui.RoleButton, S("header.readingWide"))
+	if !ok {
+		t.Fatalf("the full width does not draw itself; it has %v", tt.Texts())
 	}
-	if _, ok := tt.Find(S("header.readingWide")); ok {
+	if !strings.Contains(btn.Description, S("header.readingStandardAction")) {
+		t.Errorf("the tooltip does not offer the standard column: %q", btn.Description)
+	}
+	if _, ok := tt.Find(S("header.readingStandard")); ok {
 		t.Error("both width buttons are on screen at once")
 	}
-	if err := tt.Click(S("header.readingStandard")); err != nil {
+	if err := tt.Click(S("header.readingWide")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -66,10 +76,12 @@ func TestTheReadingWidthButtonDrawsTwoDifferentIcons(t *testing.T) {
 // item that said "Toggle reading width" made a person click to learn which way
 // it went.
 func TestTheOverflowMenuNamesTheWidthItSwitchesTo(t *testing.T) {
-	if got, want := readingWidthMenuLabel(false), S("header.readingWide"); got != want {
+	// A menu item is an action, so it names the view a click reaches — the same
+	// thing the button's tooltip says.
+	if got, want := readingWidthMenuLabel(false), S("header.readingWideAction"); got != want {
 		t.Errorf("in the standard column the menu says %q, want %q", got, want)
 	}
-	if got, want := readingWidthMenuLabel(true), S("header.readingStandard"); got != want {
+	if got, want := readingWidthMenuLabel(true), S("header.readingStandardAction"); got != want {
 		t.Errorf("in the full width the menu says %q, want %q", got, want)
 	}
 }

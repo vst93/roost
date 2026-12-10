@@ -176,6 +176,20 @@ func (a *App) composerEditor(c *ui.Context, k core.SessionKey, maxHeight float32
 	})
 }
 
+// composerContext is the line under the editor: what the session is running on,
+// and how full its context is.
+//
+// The order is the one a person asks the questions in. On the left, the state of
+// the turn — working, or the shortcut that sends it — because that is what a
+// person looks at while typing. On the right, what the turn will run on: the
+// model, the thinking depth, and the context window, in that order, each a
+// button that opens its details. The model came after the provider before, and
+// the agent's own name came last, which put the three facts a person changes in
+// the middle of the line and the one fact they never change at the end.
+//
+// Nothing here is a sentence. A row of "magpie-local · group/dsv41 · high · pi"
+// is four labels competing for the same width, and the one that matters — how
+// full the context is — was the only one with a picture.
 func (a *App) composerContext(c *ui.Context, size float32, running, saved bool) {
 	ui.Row(c).Grow(1).MinWidth(0).Gap(Space8).AlignItems(ui.Center).Children(func() {
 		if running {
@@ -184,45 +198,175 @@ func (a *App) composerContext(c *ui.Context, size float32, running, saved bool) 
 				ui.Text(c, S("composer.working")).FontSize(FontLabel).TextColor(a.pal.Working).
 					Tooltip(S("composer.workingHint")).MaxLines(1)
 			})
-		}
-		if s, ok := a.session(); ok {
-			model, provider, tokens, historyEffort := latestResponseMetadata(a.transcript, a.preview)
-			if s.Model != "" {
-				model, provider = s.Model, s.Provider
-			}
-			// The live report wins; a saved session that records the depth on
-			// its responses is the fallback, which is what makes a read-only
-			// history show its model and thinking depth at all.
-			effort := core.Reasoning{Level: s.ThinkingEffort, Raw: s.ThinkingRaw}
-			if effort.Raw == "" && effort.Level == "" {
-				effort = historyEffort
-			}
-			provider = providerLabel(provider)
-			var parts []string
-			if model != "" {
-				if provider != "" {
-					parts = append(parts, provider)
-				}
-				parts = append(parts, model)
-			}
-			if effort.Level != "" {
-				parts = append(parts, effortLabel(effort.Level))
-			} else if effort.Raw != "" {
-				parts = append(parts, effort.Raw)
-			}
-			if s.Agent != "" && s.Agent != model {
-				parts = append(parts, s.Agent)
-			}
-			meta := strings.Join(parts, " · ")
-			ui.Text(c, meta).FontSize(FontLabel).TextColor(a.pal.Text2).Grow(1).Shrink(1).MinWidth(0).
-				SingleLine().Ellipsis("…").Tooltip(meta)
-			a.contextDetails(c.Key(a.selected), size, s, model, provider, tokens, effort)
+		} else {
+			a.composerShortcutHint(c)
 		}
 		if saved {
 			label := S("composer.saved")
 			ui.Icon(c, icon("check")).Size(Space12, Space12).Shrink(0).TextColor(a.pal.Done).Label(label).Tooltip(label)
 		}
+		ui.Spacer(c)
+		s, ok := a.session()
+		if !ok {
+			return
+		}
+		model, provider, tokens, historyEffort := latestResponseMetadata(a.transcript, a.preview)
+		if s.Model != "" {
+			model, provider = s.Model, s.Provider
+		}
+		// The live report wins; a saved session that records the depth on its
+		// responses is the fallback, which is what makes a read-only history
+		// show its model and thinking depth at all.
+		effort := core.Reasoning{Level: s.ThinkingEffort, Raw: s.ThinkingRaw}
+		if effort.Raw == "" && effort.Level == "" {
+			effort = historyEffort
+		}
+		provider = providerLabel(provider)
+		// The chips are the first thing to go when the line is short. The model
+		// and the depth are facts a person already knows — they chose them — and
+		// the context ring is the one that changes by itself and has to be
+		// readable at every width. Below a phone's width there is only room for
+		// one of them, and it is the ring.
+		if w, _ := c.Size(); w >= 520 {
+			a.composerModelChip(c, s, model, provider, tokens, effort)
+			a.composerEffortChip(c, effort)
+		}
+		a.contextDetails(c.Key(a.selected), size, s, model, provider, tokens, effort)
 	})
+}
+
+// composerShortcutHint is the key that sends, said once and quietly.
+//
+// It is the most useful thing on the line for someone new and the least useful
+// for someone who has sent a thousand messages, so it is drawn at the label size
+// in the quietest ink the palette has, and it leaves first when the line is
+// short: it is the only thing here that can be learned by trying.
+func (a *App) composerShortcutHint(c *ui.Context) {
+	w, _ := c.Size()
+	if w < 420 {
+		return
+	}
+	hint := composerSubmitHint()
+	ui.Text(c, hint).FontSize(FontLabel).TextColor(a.pal.Text3).MaxLines(1).Shrink(1).MinWidth(0)
+}
+
+// composerModelChip names the model, and opens what the route is made of.
+//
+// The provider is not on the line. A person picks a model; the provider is how it
+// is reached, and it was the first of the two for no reason other than the order
+// the fields were read in. It is in the panel, above the model it serves.
+func (a *App) composerModelChip(c *ui.Context, s core.Session, model, provider string, tokens *core.Tokens, effort core.Reasoning) {
+	if model == "" {
+		return
+	}
+	label := model
+	trigger := ui.ButtonBase(c).Height(Space24).Padding(0, Space8).Gap(Space4).Center().Shrink(0).
+		Label(S("composer.model") + ": " + label).Tooltip(providerLabelJoin(provider, label)).Radius(RadiusPill)
+	open := ui.Local(trigger, "model-open", func() bool { return false })
+	if trigger.Clicked() {
+		*open = !*open
+	}
+	trigger.Expanded(*open)
+	if *open || trigger.Pressed() {
+		trigger.Material(a.pal.controlGlassPressed())
+	} else if trigger.Hovered() {
+		trigger.Material(a.pal.controlGlassHover())
+	}
+	if trigger.FocusVisible() {
+		trigger.FocusRing(true)
+	}
+	trigger.Children(func() {
+		ui.Icon(c, icon("agent")).Size(11, 11).TextColor(a.pal.Text3).Shrink(0)
+		ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text2).MaxLines(1).Shrink(1).MinWidth(0)
+	})
+	pick := ui.PopoverBase(c, trigger, open, func(panel ui.Element) {
+		w, _ := c.Size()
+		a.popoverSurface(panel.AttachTo(trigger, ui.AnchorTopEnd, ui.AnchorBottomEnd).MarginBottom(Space8).
+			Width(min(320, w-2*Space16)).Radius(RadiusPanel).Padding(Space16).Gap(Space12))
+		field := func(title, value string) {
+			if value == "" {
+				return
+			}
+			ui.Column(c).Gap(Space4).Children(func() {
+				ui.Text(c, title).FontSize(FontLabel).TextColor(a.pal.Text2)
+				ui.Text(c, value).FontSize(FontBodySm).TextColor(a.pal.Text).Wrap().Selectable()
+			})
+		}
+		field(S("composer.provider"), provider)
+		modelKey := "composer.model"
+		if s.Model == "" {
+			modelKey = "composer.lastModel"
+		}
+		field(S(modelKey), model)
+		if tokens != nil {
+			field(S("composer.lastResponse"), fmt.Sprintf(S("composer.responseTokens"), tokens.In, tokens.Out))
+		}
+		field(S("composer.cwd"), s.Cwd)
+	})
+	if pick.Dismissed() {
+		trigger.Focus()
+	}
+}
+
+// composerEffortChip is the thinking depth, in one word, opening its own panel.
+func (a *App) composerEffortChip(c *ui.Context, effort core.Reasoning) {
+	label := effortLabel(effort.Level)
+	if label == "" {
+		label = effort.Raw
+	}
+	if label == "" {
+		return
+	}
+	trigger := ui.ButtonBase(c).Height(Space24).Padding(0, Space8).Gap(Space4).Center().Shrink(0).
+		Label(S("composer.effort") + ": " + label).Tooltip(S("composer.effort") + ": " + effortValue(effort.Level, effort.Raw)).
+		Radius(RadiusPill)
+	open := ui.Local(trigger, "effort-open", func() bool { return false })
+	if trigger.Clicked() {
+		*open = !*open
+	}
+	trigger.Expanded(*open)
+	if *open || trigger.Pressed() {
+		trigger.Material(a.pal.controlGlassPressed())
+	} else if trigger.Hovered() {
+		trigger.Material(a.pal.controlGlassHover())
+	}
+	if trigger.FocusVisible() {
+		trigger.FocusRing(true)
+	}
+	trigger.Children(func() {
+		ui.Icon(c, icon("nest")).Size(11, 11).TextColor(a.pal.Text3).Shrink(0)
+		ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text2).MaxLines(1)
+	})
+	pick := ui.PopoverBase(c, trigger, open, func(panel ui.Element) {
+		w, _ := c.Size()
+		a.popoverSurface(panel.AttachTo(trigger, ui.AnchorTopEnd, ui.AnchorBottomEnd).MarginBottom(Space8).
+			Width(min(280, w-2*Space16)).Radius(RadiusPanel).Padding(Space16).Gap(Space12))
+		ui.Column(c).Gap(Space4).Children(func() {
+			ui.Text(c, S("composer.effort")).FontSize(FontLabel).TextColor(a.pal.Text2)
+			ui.Text(c, effortValue(effort.Level, effort.Raw)).FontSize(FontBodySm).TextColor(a.pal.Text).Wrap().Selectable()
+		})
+	})
+	if pick.Dismissed() {
+		trigger.Focus()
+	}
+}
+
+// providerLabelJoin is the panel's title for a route: the provider and the model
+// it serves, when both are known.
+func providerLabelJoin(provider, model string) string {
+	if provider == "" {
+		return model
+	}
+	return provider + " · " + model
+}
+
+// composerSubmitHint is the send key, as a person's keyboard spells it.
+func composerSubmitHint() string {
+	mod := "Ctrl"
+	if runtime.GOOS == "darwin" {
+		mod = "⌘"
+	}
+	return mod + "+Enter"
 }
 
 func (a *App) composerStopButton(c *ui.Context, size float32, stopping bool) {
