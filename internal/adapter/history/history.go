@@ -168,9 +168,156 @@ func (a *Adapter) List(ctx context.Context) ([]core.Session, error) {
 		if a.cfg.Kind == Pi {
 			s.Agent = "pi"
 		}
+		// A file name says nothing about the conversation in it. A person
+		// looking for "that thing I asked about the upload" finds
+		// "rollout-2026-02-03T09-14-22-019c7f.jsonl" either not at all or by
+		// opening a dozen files. The first question is what the conversation
+		// was about, so it becomes the title.
+		if title := a.openingQuestion(ctx, f.path); title != "" {
+			s.Title = title
+		}
 		out = append(out, s)
 	}
 	return out, nil
+}
+
+// openingQuestion is what the conversation was about: the first thing the person
+// asked, cut to a length a sidebar row can show.
+//
+// It reads only the head of the file. List walks up to two hundred of them, and
+// a title that cost a full parse of every one would make the history inventory
+// the slowest thing in the window; the first question is in the first few rows
+// in every format these agents write. The scan gives up after questionLimit
+// bytes, so one enormous first message cannot stall the list either.
+//
+// The first question is also the right one rather than the last: a conversation
+// is named after what started it, as a chat app names a thread, and the last
+// message of a long session is usually a follow-up that means nothing alone
+// ("ok, do that").
+func (a *Adapter) openingQuestion(ctx context.Context, path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	// Codex writes a session header with the full base instructions before the
+	// first turn, which is tens of kilobytes on its own; a limit that cut inside
+	// it would leave every Codex row titled after its file. This is a ceiling on
+	// a pathological file, not a budget for the ordinary one.
+	const questionLimit = 512 << 10
+	sc := bufio.NewScanner(io.LimitReader(f, questionLimit))
+	sc.Buffer(make([]byte, 0, 16<<10), 1<<20)
+	n := 0
+	for sc.Scan() {
+		if ctx.Err() != nil {
+			return ""
+		}
+		n++
+		line := sc.Bytes()
+		if len(bytes.TrimSpace(line)) == 0 {
+			continue
+		}
+		for _, e := range a.openingEvents(line, n) {
+			if e.Role != core.RoleUser || e.Kind != core.EventMessage {
+				continue
+			}
+			if q := openingQuestionText(e.Text); q != "" {
+				return q
+			}
+		}
+	}
+	return ""
+}
+
+// openingEvents maps one row of a session file for the title scan.
+//
+// Pi is read without building its tree: the list of two hundred files is walked
+// once, and resolving each tree to find a first question cost seconds. A branch
+// switch can leave an older question above the active ancestry, so a row that
+// another row names as its parent is not the opening of the conversation that is
+// shown, and is passed over.
+func (a *Adapter) openingEvents(line []byte, n int) []core.Event {
+	if a.cfg.Kind != Pi {
+		return a.mapLine(line, n)
+	}
+	var row map[string]any
+	if jsonv2.Unmarshal(line, &row, json.DefaultOptionsV1()) != nil {
+		return nil
+	}
+	msg, _ := row["message"].(map[string]any)
+	if msg == nil {
+		return nil
+	}
+	if role, _ := msg["role"].(string); role != "user" {
+		return nil
+	}
+	return piBlocks(msg, fmt.Sprintf("l%d", n), timestamp(row))
+}
+
+// questionTitleRunes is how much of the opening question a row shows.
+//
+// A sidebar row is 320 points wide and the title is set at 13 points, so about
+// thirty characters fit beside the source tag. Sixty is a little over that on
+// purpose: the row clips what does not fit, and cutting at sixty keeps the stored
+// value — and the accessible name a screen reader reads — a sentence rather than
+// a paragraph. The cut is at a word, so what does show is not half a word.
+const questionTitleRunes = 60
+
+// openingQuestionText is a message as a title: one line, no markup scaffolding,
+// and cut at a word. A question that opens with a pasted stack trace or a fenced
+// block says nothing in its first line, so the first line that reads as prose is
+// the one taken.
+//
+// A message that is only injected context has no question in it and is skipped,
+// so the next message is asked instead. Every one of these agents prepends
+// instructions, a working directory and a skills manifest to a session, and in
+// Codex they arrive as the first user turn; titled from it, every conversation
+// in the list would read "# AGENTS.md instructions".
+func openingQuestionText(text string) string {
+	if injectedContext(text) {
+		return ""
+	}
+	fenced := false
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		// A fence's contents are not prose, and are not titled from: the line
+		// inside it is a declaration, not a question.
+		if strings.HasPrefix(line, "```") {
+			fenced = !fenced
+			continue
+		}
+		if fenced || line == "" || strings.HasPrefix(line, "    ") {
+			continue
+		}
+		line = strings.Join(strings.Fields(line), " ")
+		if line == "" || injectedContext(line) {
+			continue
+		}
+		return core.TrimTitle(line, questionTitleRunes)
+	}
+	return ""
+}
+
+// injectedContext reports whether text is scaffolding the runtime put in the
+// conversation rather than something the person wrote: a file of instructions, a
+// system reminder, an environment block, or a caveat about local commands. A tag
+// at the start is the signal, because these wrappers all open with one.
+func injectedContext(text string) bool {
+	t := strings.TrimSpace(text)
+	if t == "" {
+		return true
+	}
+	for _, tag := range []string{
+		"# AGENTS.md", "<INSTRUCTIONS>", "<environment_context>",
+		"<skills_instructions>", "<multi_agent", "<user_instructions>",
+		"<local-command", "<command-name>", "<command-message>",
+		"Caveat: The messages below", "<system-reminder>",
+	} {
+		if strings.HasPrefix(t, tag) {
+			return true
+		}
+	}
+	return false
 }
 
 // Transcript implements adapter.Adapter: the file's events, mapped from

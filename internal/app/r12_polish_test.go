@@ -41,7 +41,7 @@ func r12HeaderCluster(tt *ui.Tester, sidebarWidth float32) []ui.AccessInfo {
 		known := map[string]bool{
 			S("header.search"): true, S("header.refresh"): true,
 			S("header.new"): true, S("header.more"): true,
-			S("header.toggleContent"): true,
+			S("header.foldAll"): true, S("header.unfoldAll"): true,
 		}
 		if !known[info.Name] || b.X < sidebarWidth || b.Y+b.H > r12HeaderBand || b.W != b.H {
 			continue
@@ -55,13 +55,15 @@ func r12HeaderCluster(tt *ui.Tester, sidebarWidth float32) []ui.AccessInfo {
 func r12ParentActionNames() []string {
 	return []string{
 		S("header.search"), S("header.refresh"), S("header.new"),
-		S("header.toggleContent"),
+		S("header.foldAll"),
 	}
 }
 
 // r12MenuNames are the actions the overflow menu carries on a wide window:
 // what the surface has no button for.
-func r12MenuNames() []string { return []string{readingWidthMenuLabel(false)} }
+// r12MenuNames is what the wide window's overflow menu carries: nothing, now
+// that every action has its own button.
+func r12MenuNames() []string { return nil }
 
 // r12OpenMore opens the header's more menu and returns the names it offers.
 func r12OpenMore(t *testing.T, tt *ui.Tester, sidebarWidth float32) []string {
@@ -109,7 +111,7 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 	tt.Frame()
 	cluster := r12HeaderCluster(tt, a.sidebarWidth)
 	surface := names(cluster)
-	wantSurface := []string{S("header.search"), S("header.toggleContent"), S("header.refresh"), S("header.new"), S("header.more")}
+	wantSurface := []string{S("header.search"), S("header.foldAll"), S("header.refresh"), S("header.new"), S("header.more")}
 	if !sameNameSet(surface, wantSurface) {
 		t.Fatalf("G0 the surface has %v, want exactly %v", surface, wantSurface)
 	}
@@ -128,28 +130,24 @@ func TestHeaderActionsAreUniform(t *testing.T) {
 			t.Errorf("G0 %q centre y=%g, want %g (all on one line)", info.Name, centre, base)
 		}
 	}
-	// The menu keeps the setting that has no button of its own on a wide
-	// window: reading width. Everything else is already on the surface.
+	// On a wide window the menu carries nothing: every action has a button of
+	// its own on the surface, and the one item it used to repeat — reading
+	// width — is that button now. A menu with one duplicate in it is a menu a
+	// person opens for nothing.
 	menu := r12OpenMore(t, tt, a.sidebarWidth)
-	wantMenu := r12MenuNames()
-	if !sameNameSet(menu, wantMenu) {
-		t.Errorf("G0 the menu offers %v, want exactly %v", menu, wantMenu)
+	if len(menu) != 0 {
+		t.Errorf("G0 the wide window's menu offers %v, want nothing", menu)
 	}
 	// "More" is the container, not an action: the actions are the surface's
-	// own plus what only the menu offers.
+	// own.
 	var actions []string
 	for _, name := range surface {
 		if name != S("header.more") {
 			actions = append(actions, name)
 		}
 	}
-	for _, name := range menu {
-		if name != readingWidthMenuLabel(false) {
-			actions = append(actions, name)
-		}
-	}
 	if !sameNameSet(actions, r12ParentActionNames()) {
-		t.Errorf("G0 surface+menu actions = %v, want %v", actions, r12ParentActionNames())
+		t.Errorf("G0 surface actions = %v, want %v", actions, r12ParentActionNames())
 	}
 	// The sidebar's own square actions use the same size, so the two rows read
 	// as one family instead of two.

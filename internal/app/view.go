@@ -1461,8 +1461,16 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 					}
 				}
 				if !a.phone() && !compactTools {
-					contentBtn := bareIconSquare(c.Key("toggle-content"), "fold", S("header.toggleContent"), a.actionSize())
-					if contentBtn.Clicked() {
+					// The details control is a switch between two views, as the
+					// reading width is, so it shows the one it switches to: every
+					// detail folded, or every detail open. One drawing said
+					// "fold" in both directions, which left the click's effect to
+					// be discovered by making it.
+					contentIcon, contentLabel := "fold-all", S("header.foldAll")
+					if a.contentMode > 0 {
+						contentIcon, contentLabel = "unfold-all", S("header.unfoldAll")
+					}
+					if bareIconSquare(c.Key("toggle-content"), contentIcon, contentLabel, a.actionSize()).Clicked() {
 						a.toggleContentDisclosure()
 					}
 					// A reading width is a choice between two views, not a state
@@ -1495,9 +1503,11 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 					a.turnPicker(c, turns, a.currentTurn(turns), false)
 				}
 				// The menu is the header's overflow. A wide window has room
-				// for the actions themselves, so what it carries there is
-				// the one setting that has no button of its own: reading
-				// width. A phone, with no room at all, carries everything.
+				// for the actions themselves, so there is nothing left for it
+				// to carry there: every one of them has a button on the
+				// surface, and a menu that repeated one was a menu with one
+				// duplicate in it. A phone, with no room at all, carries them
+				// all.
 				more := bareIconSquare(c, "more", S("header.more"), a.actionSize())
 				more.PopoverMenuButton(func(m *ui.Menu) {
 					if a.phone() || compactTools {
@@ -1514,13 +1524,13 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 						if caps.Has(core.CapNew) && m.Item(S("header.new")).Disabled(!a.connected(a.selected)).Chosen() {
 							a.openNewChat()
 						}
-						if m.Item(S("header.toggleContent")).Chosen() {
+						if m.Item(a.contentDisclosureMenuLabel()).Chosen() {
 							a.toggleContentDisclosure()
 						}
 						m.Separator()
-					}
-					if m.Item(readingWidthMenuLabel(a.settings.Get().WideChat)).Chosen() {
-						a.setSettings(func(st *store.Settings) { st.WideChat = !st.WideChat })
+						if m.Item(readingWidthMenuLabel(a.settings.Get().WideChat)).Chosen() {
+							a.setSettings(func(st *store.Settings) { st.WideChat = !st.WideChat })
+						}
 					}
 				}, a.glassMenu())
 			})
@@ -2015,6 +2025,15 @@ func (a *App) workingTailView(c *ui.Context, w float32) {
 // this: wide enough for a code block, narrow enough to read without turning the
 // head.
 const readingWidth = 720
+
+// contentDisclosureMenuLabel names the overflow menu's details item after the
+// view it switches to, as the header button does.
+func (a *App) contentDisclosureMenuLabel() string {
+	if a.contentMode > 0 {
+		return S("header.unfoldAll")
+	}
+	return S("header.foldAll")
+}
 
 // readingWidthMenuLabel names the overflow menu's reading-width item after the
 // view it switches to, as the header button does: the control is a choice between

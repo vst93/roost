@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"unicode"
@@ -13,6 +14,13 @@ var snapshotEscape = regexp.MustCompile(`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\a]*(?:\
 // A pane read contains rendered rows. Local reflow and cursor positioning use
 // the grid's dimensions. Preserve the terminal controls that carry emulator
 // state (including alternate screen and mouse tracking), as well as SGR styles.
+//
+// Every row is placed with an absolute cursor move, never by writing a newline.
+// A newline at the bottom of the screen scrolls the screen, and a scroll pushes
+// the row that left into the scrollback — which is a scrollback the pane does not
+// have. Herdr's blitter paints with CUP for the same reason, and the cost of
+// getting this wrong is visible: a full-screen program grew a scroll bar down the
+// right edge, pointing at rows the wheel cannot reach.
 func snapshotVT(previous, current adapter.Screen, columns int) []byte {
 	old, text := snapshotRows(previous), snapshotRows(current)
 	var frame strings.Builder
@@ -26,35 +34,57 @@ func snapshotVT(previous, current adapter.Screen, columns int) []byte {
 		if shortVTRow(oldRow, columns) && shortVTRow(newRow, columns) {
 			frame.WriteString("\r\x1b[2K")
 			text = newRow
-		} else {
-			frame.WriteString("\x1b[H\x1b[2J\x1b[3J")
+			writeSnapshotRows(&frame, text)
+			frame.WriteString("\x1b[0m")
+			return []byte(frame.String())
 		}
-	} else {
-		frame.WriteString("\x1b[H\x1b[2J\x1b[3J")
 	}
-	writeRows := func(text string) {
-		for _, r := range text {
+	frame.WriteString("\x1b[H\x1b[2J\x1b[3J")
+	writeSnapshotRows(&frame, text)
+	frame.WriteString("\x1b[0m")
+	return []byte(frame.String())
+}
+
+// writeSnapshotRows writes the rows of a snapshot, each one placed by CUP so that
+// nothing scrolls. Controls the runtime put in the rows are passed through: they
+// carry the program's styles and its modes, which this emulator must see.
+func writeSnapshotRows(frame *strings.Builder, text string) {
+	row := 0
+	atLineStart := true
+	writeText := func(part string) {
+		for _, r := range part {
 			switch r {
 			case '\n':
-				frame.WriteString("\r\n")
+				// A row's own line feed is the boundary between rows, which the
+				// next CUP places. Written as a newline it would scroll the
+				// screen once the rows reached the bottom.
+				row++
+				atLineStart = true
 			case '\t':
 				frame.WriteRune(r)
+				atLineStart = false
 			default:
-				if !unicode.IsControl(r) {
-					frame.WriteRune(r)
+				if unicode.IsControl(r) {
+					continue
 				}
+				if atLineStart {
+					// 1-based, as CUP is. Rows past the screen are dropped by
+					// the emulator itself, which is what a pane read longer than
+					// the pane should do.
+					fmt.Fprintf(frame, "\x1b[%d;1H", row+1)
+					atLineStart = false
+				}
+				frame.WriteRune(r)
 			}
 		}
 	}
 	pos := 0
 	for _, control := range snapshotEscape.FindAllStringIndex(text, -1) {
-		writeRows(text[pos:control[0]])
+		writeText(text[pos:control[0]])
 		frame.WriteString(text[control[0]:control[1]])
 		pos = control[1]
 	}
-	writeRows(text[pos:])
-	frame.WriteString("\x1b[0m")
-	return []byte(frame.String())
+	writeText(text[pos:])
 }
 
 func shortVTRow(row string, columns int) bool {

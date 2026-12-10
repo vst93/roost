@@ -451,7 +451,23 @@ func (a *App) newTerminalScreen(t *termPane) (*terminalScreen, error) {
 		Conn: conn, Theme: terminalPalette(a.pal), MinimumContrast: 4.5,
 		Font: terminal.Font{Size: fontSize}, Cursor: cursorKind,
 		CopyOnSelect: copyOnSelect, Padding: padding, Transparent: true, NoClipboardWrite: true,
-		OnDrop: func([]string) bool { return true },
+		// The pane's scrollback is the runtime's, not this emulator's.
+		//
+		// What arrives here is a stream of painted frames, not the program's
+		// output: Herdr's blitter moves the cursor with CUP and never enters
+		// the alternate screen, so this emulator is always on its primary
+		// screen and has nowhere to put a full-screen program's rows but its
+		// scrollback. Whatever the frame's last row leaves below the cursor is
+		// scrollback too, and a scrollback is what makes the emulator draw a
+		// scroll bar down the right edge — over a full-screen program that has
+		// none, which is the bar a person sees and cannot use.
+		//
+		// Keeping none is not a loss: the wheel is forwarded as
+		// AttachScroll and the runtime scrolls its own history, which is the
+		// only history that exists. A local scrollback here would be a second
+		// one, scrolled by a bar nothing else knows about.
+		Scrollback: -1,
+		OnDrop:     func([]string) bool { return true },
 		// A copy that says nothing leaves a person unsure it happened, and in
 		// the terminal the clipboard is written by a drag that looks like a
 		// selection and nothing else. Every copy says so, the selection one
