@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"runtime"
 	"strings"
 
@@ -143,7 +144,7 @@ func (a *App) composerView(c *ui.Context) {
 func (a *App) composerEditor(c *ui.Context, k core.SessionKey, maxHeight float32) {
 	in := a.textArea(c.Key(k), &a.composer).
 		FillWidth().Lines(1, 100).MinHeight(TouchTarget).MaxHeight(maxHeight).Padding(Space8).
-		FixedLineHeight(21).FontSize(FontInput).Label(S("composer.label")).Placeholder(S("composer.placeholder")).
+		FixedLineHeight(21).FontSize(FontInput).Label(S("composer.label")).Placeholder(composerPlaceholder()).
 		Description(composerKeys()).Tooltip(composerKeys()).ReturnKey(ui.ReturnDefault).
 		Radius(RadiusControl).Border(0, ui.Transparent).Background(ui.Transparent)
 	in.OnChange(a.saveDraft)
@@ -216,8 +217,6 @@ func (a *App) composerContext(c *ui.Context, size float32, running, saved bool) 
 				ui.Text(c, S("composer.working")).FontSize(FontLabel).TextColor(a.pal.Working).
 					Tooltip(S("composer.workingHint")).MaxLines(1)
 			})
-		} else {
-			a.composerShortcutHint(c)
 		}
 		if hasSession {
 			a.composerPlace(c, s)
@@ -242,13 +241,13 @@ func (a *App) composerContext(c *ui.Context, size float32, running, saved bool) 
 			effort = historyEffort
 		}
 		provider = providerLabel(provider)
-		// The route chip is the first thing to go when the line is short: the
-		// model and the depth are facts a person chose, and the context ring is
-		// the one that changes by itself and has to be readable at every width.
-		if w, _ := c.Size(); w >= 560 {
-			a.composerRouteChip(c, s, model, provider, tokens, effort)
-		}
-		a.contextDetails(c.Key(a.selected), size, s, model, provider, tokens, effort)
+		// One control, not two. The model, the depth and the context are one
+		// answer to one question — what will this run on, and how much room is
+		// left — and two chips meant two click targets for one thought and two
+		// panels that repeated each other's facts. It is the last thing to give up
+		// room: the context ring changes by itself and has to be readable at every
+		// width.
+		a.composerRoute(c, size, s, model, provider, tokens, effort)
 	})
 }
 
@@ -273,13 +272,13 @@ func (a *App) composerPlace(c *ui.Context, s core.Session) {
 		return
 	}
 	ui.Row(c).Shrink(1).MinWidth(0).Gap(Space4).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, icon("fold")).Size(10, 10).TextColor(a.pal.Text3.Alpha(.7)).Shrink(0)
+		ui.Icon(c, icon("folder")).Size(11, 11).TextColor(a.pal.Text3.Alpha(.8)).Shrink(0)
 		ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text3).
 			MaxLines(1).Shrink(1).MinWidth(0).Tooltip(dir).Selectable()
 	})
 	if s.GitBranch != "" {
 		ui.Row(c).Shrink(1).MinWidth(0).Gap(Space4).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icon("nest")).Size(10, 10).TextColor(a.pal.Text3.Alpha(.7)).Shrink(0)
+			ui.Icon(c, icon("branch")).Size(11, 11).TextColor(a.pal.Text3.Alpha(.8)).Shrink(0)
 			ui.Text(c, s.GitBranch).FontSize(FontLabel).TextColor(a.pal.Text3).
 				MaxLines(1).Shrink(1).MinWidth(0).Tooltip(S("composer.branch") + ": " + s.GitBranch)
 		})
@@ -324,92 +323,6 @@ func cwdTail(dir string, room float32) string {
 		}
 	}
 	return tail
-}
-
-// composerShortcutHint is the key that sends, said once and quietly.
-//
-// It is the most useful thing on the line for someone new and the least useful
-// for someone who has sent a thousand messages, so it is drawn at the label size
-// in the quietest ink the palette has, and it leaves first when the line is
-// short: it is the only thing here that can be learned by trying.
-func (a *App) composerShortcutHint(c *ui.Context) {
-	w, _ := c.Size()
-	if w < 420 {
-		return
-	}
-	hint := composerSubmitHint()
-	ui.Text(c, hint).FontSize(FontLabel).TextColor(a.pal.Text3).MaxLines(1).Shrink(1).MinWidth(0)
-}
-
-// composerRouteChip is the model and the thinking depth as one control.
-//
-// They are one choice: a model at a depth, and the depth only means anything for
-// the model beside it. As two chips they each opened a panel that repeated the
-// other's facts, and two popovers for one decision is one too many.
-func (a *App) composerRouteChip(c *ui.Context, s core.Session, model, provider string, tokens *core.Tokens, effort core.Reasoning) {
-	depth := effortLabel(effort.Level)
-	if depth == "" {
-		depth = effort.Raw
-	}
-	if model == "" && depth == "" {
-		return
-	}
-	label := model
-	if depth != "" {
-		if label != "" {
-			label += " · "
-		}
-		label += depth
-	}
-	trigger := ui.ButtonBase(c).Height(Space24).Padding(0, Space8).Gap(Space4).Center().Shrink(0).
-		Label(S("composer.route") + ": " + label).Tooltip(providerLabelJoin(provider, label)).Radius(RadiusPill)
-	open := ui.Local(trigger, "route-open", func() bool { return false })
-	if trigger.Clicked() {
-		*open = !*open
-	}
-	trigger.Expanded(*open)
-	if *open || trigger.Pressed() {
-		trigger.Material(a.pal.controlGlassPressed())
-	} else if trigger.Hovered() {
-		trigger.Material(a.pal.controlGlassHover())
-	}
-	if trigger.FocusVisible() {
-		trigger.FocusRing(true)
-	}
-	trigger.Children(func() {
-		ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text2).MaxLines(1).Shrink(1).MinWidth(0)
-	})
-	pick := ui.PopoverBase(c, trigger, open, func(panel ui.Element) {
-		w, _ := c.Size()
-		a.popoverSurface(panel.AttachTo(trigger, ui.AnchorTopEnd, ui.AnchorBottomEnd).MarginBottom(Space8).
-			Width(min(320, w-2*Space16)).Radius(RadiusPanel).Padding(Space16).Gap(Space12))
-		field := func(title, value string) {
-			if value == "" {
-				return
-			}
-			ui.Column(c).Gap(Space4).Children(func() {
-				ui.Text(c, title).FontSize(FontLabel).TextColor(a.pal.Text2)
-				ui.Text(c, value).FontSize(FontBodySm).TextColor(a.pal.Text).Wrap().Selectable()
-			})
-		}
-		modelKey := "composer.model"
-		if s.Model == "" {
-			modelKey = "composer.lastModel"
-		}
-		field(S(modelKey), model)
-		field(S("composer.provider"), provider)
-		field(S("composer.effort"), effortValue(effort.Level, effort.Raw))
-		if tokens != nil {
-			field(S("composer.lastResponse"), fmt.Sprintf(S("composer.responseTokens"), view.Tokens(tokens.In), view.Tokens(tokens.Out)))
-		}
-		field(S("composer.cwd"), s.Cwd)
-		if s.GitBranch != "" {
-			field(S("composer.branch"), s.GitBranch)
-		}
-	})
-	if pick.Dismissed() {
-		trigger.Focus()
-	}
 }
 
 func (a *App) composerStopButton(c *ui.Context, size float32, stopping bool) {
@@ -494,4 +407,144 @@ func composerSubmitHint() string {
 		mod = "⌘"
 	}
 	return mod + "+Enter"
+}
+
+// composerRoute is the model, the thinking depth and the context window as one
+// control.
+//
+// They answer one question — what will this turn run on, and how much room is
+// left — and they were three separate chips with three panels that repeated each
+// other's facts. A person does not think "now let me look at the depth" and then
+// "now the model": the depth means nothing without the model beside it, and the
+// window is the model's window.
+//
+// The provider is a word, not a mark. A vendor's icon beside its own name is the
+// same fact twice, and the name is what a person reads; it is abbreviated when the
+// room is short.
+func (a *App) composerRoute(c *ui.Context, size float32, s core.Session, model, provider string, tokens *core.Tokens, effort core.Reasoning) {
+	depth := effortLabel(effort.Level)
+	if depth == "" {
+		depth = effort.Raw
+	}
+	u := s.ContextUsage
+	known := u != nil && u.Used >= 0 && u.Size > 0
+	fraction := float64(0)
+	percent := ""
+	if known {
+		fraction = float64(u.Used) / float64(u.Size)
+		percent = fmt.Sprintf("%g%%", math.Round(fraction*100))
+	}
+	w, _ := c.Size()
+	// The label is assembled to the room the footer has, longest first: the whole
+	// route, then without the provider, then without the depth. The model is the
+	// part a person is looking for, so it is the last to go.
+	label := model
+	if depth != "" && label != "" {
+		label += " · " + depth
+	} else if depth != "" {
+		label = depth
+	}
+	summary := label
+	if provider != "" && label != "" && w >= 700 {
+		summary = providerShort(provider) + " · " + label
+	}
+	if w < 560 {
+		summary = label
+	}
+	if summary == "" && !known {
+		return
+	}
+	// The panel's title says everything the line could not.
+	detail := providerLabelJoin(provider, label)
+	if known {
+		detail += "\n" + fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(u.Used)), view.Tokens(int(u.Size)))
+	} else {
+		detail += "\n" + S("composer.contextUnavailable")
+	}
+	trigger := ui.ButtonBase(c).Height(size).Padding(0, Space8).Gap(Space4).Center().Shrink(0).
+		Label(S("composer.route") + ": " + summary).Tooltip(detail).Radius(RadiusPill)
+	open := ui.Local(trigger, "route-open", func() bool { return false })
+	if trigger.Clicked() {
+		*open = !*open
+	}
+	trigger.Expanded(*open)
+	if *open || trigger.Pressed() {
+		trigger.Material(a.pal.controlGlassPressed())
+	} else if trigger.Hovered() {
+		trigger.Material(a.pal.controlGlassHover())
+	}
+	if trigger.FocusVisible() {
+		trigger.FocusRing(true)
+	}
+	trigger.Children(func() {
+		a.contextRing(c, fraction, known)
+		if known && w >= 440 {
+			ui.Text(c, percent).FontSize(FontLabel).TextColor(a.pal.contextInk(fraction)).Unselectable()
+		}
+		if summary != "" {
+			ui.Text(c, summary).FontSize(FontLabel).TextColor(a.pal.Text2).MaxLines(1).Shrink(1).MinWidth(0)
+		}
+	})
+	pick := ui.PopoverBase(c, trigger, open, func(panel ui.Element) {
+		panelW, _ := c.Size()
+		a.popoverSurface(panel.AttachTo(trigger, ui.AnchorTopEnd, ui.AnchorBottomEnd).MarginBottom(Space8).
+			Width(min(340, panelW-2*Space16)).Radius(RadiusPanel).Padding(Space16).Gap(Space12))
+		field := func(title, value string) {
+			if value == "" {
+				return
+			}
+			ui.Column(c).Gap(Space4).Children(func() {
+				ui.Text(c, title).FontSize(FontLabel).TextColor(a.pal.Text2)
+				ui.Text(c, value).FontSize(FontBodySm).TextColor(a.pal.Text).Wrap().Selectable()
+			})
+		}
+		modelKey := "composer.model"
+		if s.Model == "" {
+			modelKey = "composer.lastModel"
+		}
+		field(S(modelKey), model)
+		field(S("composer.provider"), provider)
+		field(S("composer.effort"), effortValue(effort.Level, effort.Raw))
+		if known {
+			field(fmt.Sprintf(S("composer.contextPercent"), math.Round(fraction*100)),
+				fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(u.Used)), view.Tokens(int(u.Size))))
+		} else {
+			field(S("composer.contextWindow"), S("composer.contextUnavailable"))
+		}
+		if tokens != nil {
+			field(S("composer.lastResponse"), fmt.Sprintf(S("composer.responseTokens"), view.Tokens(tokens.In), view.Tokens(tokens.Out)))
+		}
+		field(S("composer.cwd"), s.Cwd)
+		if s.GitBranch != "" {
+			field(S("composer.branch"), s.GitBranch)
+		}
+	})
+	if pick.Dismissed() {
+		trigger.Focus()
+	}
+}
+
+// providerShort is a provider's name when the room is short: the vendor's own
+// short form, not a cut one, because "magp…" names nothing.
+func providerShort(provider string) string {
+	switch strings.ToLower(provider) {
+	case "magpie-local":
+		return "magpie"
+	case "openai-codex":
+		return "codex"
+	case "google-gemini":
+		return "google"
+	}
+	return provider
+}
+
+// composerPlaceholder is what an empty editor says.
+//
+// It carries the send key, which used to sit on the footer line: a person learns a
+// shortcut once, and after that it is a row of grey text read past on every frame.
+// In the placeholder it is there exactly when someone is about to type their first
+// message, which is when it is worth reading, and gone from the footer the rest of
+// the time.
+func composerPlaceholder() string {
+	return S("composer.placeholder") + "   " + composerSubmitHint()
 }

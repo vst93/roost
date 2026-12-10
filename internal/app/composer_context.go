@@ -103,7 +103,7 @@ func (a *App) contextDetails(c *ui.Context, size float32, s core.Session, model,
 		pct := math.Round(fraction * 100)
 		label = fmt.Sprintf(S("composer.contextPercent"), pct)
 		percent = fmt.Sprintf("%g%%", pct)
-		window = fmt.Sprintf(S("composer.contextTokens"), u.Used, u.Size)
+		window = fmt.Sprintf(S("composer.contextTokens"), view.Tokens(int(u.Used)), view.Tokens(int(u.Size)))
 	}
 	trigger := ui.ButtonBase(c).Height(size).MinWidth(size).Padding(0, Space8).Gap(Space4).Center().Shrink(0).
 		Label(label).Description(window).Tooltip(label + "\n" + window).Radius(RadiusPill)

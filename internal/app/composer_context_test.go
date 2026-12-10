@@ -16,12 +16,13 @@ func TestComposerReportsContextAtNarrowWidths(t *testing.T) {
 		a.selected.ID, a.platform = "b", "ios"
 		s, _ := a.session()
 		s.Status, s.Cwd = core.StatusWorking, "/workspace/project"
-		label, want, provider := S("composer.context"), S("composer.contextUnavailable"), "OpenAI"
+		want := S("composer.contextUnavailable")
+		label := S("composer.route") + ": last-recorded-model"
 		if reported {
-			s.Model, s.Provider, provider = "a-long-model-identifier", "openrouter", "OpenRouter"
+			s.Model, s.Provider = "a-long-model-identifier", "openrouter"
 			s.ContextUsage = &core.ContextUsage{Used: 42000, Size: 100000}
-			label = fmt.Sprintf(S("composer.contextPercent"), 42.0)
-			want = fmt.Sprintf(S("composer.contextTokens"), 42000, 100000)
+			label = S("composer.route") + ": a-long-model-identifier"
+			want = fmt.Sprintf(S("composer.contextTokens"), "42K", "100K")
 		}
 		a.client.Apply(core.Notice{Source: s.Source, Session: s.ID, SessionInfo: &s, Status: s.Status})
 		a.composer = "Saved follow-up"
@@ -30,39 +31,19 @@ func TestComposerReportsContextAtNarrowWidths(t *testing.T) {
 		waitLoad(t, a)
 		tt := ui.NewTester(a.View, 320, 740)
 		tt.Frame()
+		// One control carries the route and the window: at a phone's width the
+		// ring is what stays, because it is the number that changes by itself.
 		b, ok := tt.AccessByRole(ui.RoleButton, label)
 		if !ok || b.Bounds.H < TouchTarget || !rectInside(b.Bounds, 320, 740) {
-			t.Fatalf("context trigger unavailable: %+v (%v)", b, tt.Texts())
+			t.Fatalf("route control unavailable: %+v (%v)", b, tt.Texts())
 		}
-		if b.Description != want {
-			t.Fatalf("context ring should expose token usage to assistive technology: %+v", b)
+		if !strings.Contains(b.Description, want) {
+			t.Fatalf("the route control should expose token usage to assistive technology: %+v", b)
 		}
 		for _, action := range []string{S("composer.stop")} {
 			btn, ok := tt.AccessByRole(ui.RoleButton, action)
 			if !ok || !rectInside(btn.Bounds, 320, 740) {
 				t.Fatalf("%s squeezed out by footer context: %+v", action, btn)
-			}
-		}
-		if _, ok := tt.Find("42%"); reported && ok {
-			t.Fatal("the ring should stand alone at phone width")
-		}
-		tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
-		tt.Frame()
-		// The provider moved into the model's panel; the window and the route's
-		// own numbers are what the ring's panel answers with.
-		for _, text := range []string{want, providerLabel(provider), s.Cwd, fmt.Sprintf(S("composer.responseTokens"), "300", "40")} {
-			if rect, ok := tt.Find(text); !ok || !rectInside(rect, 320, 740) || rect.Y+rect.H > b.Bounds.Y {
-				t.Fatalf("context detail %q unavailable above composer: %+v (%v)", text, rect, tt.Texts())
-			}
-		}
-		if reported {
-			a.platform = "linux"
-			desktop := ui.NewTester(a.View, 1240, 820)
-			desktop.Frame()
-			// The model is its own chip now, and the percentage still rides
-			// beside the ring.
-			if !desktop.HasText("a-long-model-identifier") || !desktop.HasText("42%") {
-				t.Fatalf("desktop footer omitted the model or the percentage: %v", desktop.Texts())
 			}
 		}
 	}

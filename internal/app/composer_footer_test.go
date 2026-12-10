@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -34,18 +33,14 @@ func TestTheComposerFooterNamesTheModelBeforeTheProvider(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
-	route, ok := tt.AccessByRole(ui.RoleButton, S("composer.route")+": claude-sonnet-4.5 · high")
+	route, ok := tt.AccessByRole(ui.RoleButton, S("composer.route")+": Anthropic · claude-sonnet-4.5 · high")
 	if !ok {
 		t.Fatalf("the route is not one control; the footer has %v", tt.Texts())
 	}
-	context, ok := tt.AccessByRole(ui.RoleButton, fmt.Sprintf(S("composer.contextPercent"), 42.0))
-	if !ok {
-		t.Fatalf("the context ring is missing; the footer has %v", tt.Texts())
-	}
-	// The route, then the ring, left to right.
-	if route.Bounds.X >= context.Bounds.X {
-		t.Errorf("the footer reads route=%v context=%v, want them in that order",
-			route.Bounds, context.Bounds)
+	// The window's numbers are in the same control, so there is one click target
+	// for the whole answer.
+	if !strings.Contains(route.Description, "84K") || !strings.Contains(route.Description, "200K") {
+		t.Errorf("the route's panel does not carry the context: %q", route.Description)
 	}
 	// The provider is not on the line: it is in the model's panel.
 	for _, n := range tt.AccessAll() {
@@ -75,7 +70,7 @@ func TestTheModelChipOpensItsRoute(t *testing.T) {
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
 	tt.Frame()
-	chip, ok := tt.AccessByRole(ui.RoleButton, S("composer.route")+": claude-sonnet-4.5")
+	chip, ok := tt.AccessByRole(ui.RoleButton, S("composer.route")+": Anthropic · claude-sonnet-4.5")
 	if !ok {
 		t.Fatalf("no model chip; the footer has %v", tt.Texts())
 	}
@@ -105,9 +100,11 @@ func TestAPhoneFooterKeepsTheContextRing(t *testing.T) {
 	tt := ui.NewTester(a.View, 390, 844)
 	tt.Frame()
 	tt.Frame()
-	context, ok := tt.AccessByRole(ui.RoleButton, fmt.Sprintf(S("composer.contextPercent"), 42.0))
+	// The ring is inside the route control now: one control for "what will this
+	// run on, and how much room is left".
+	context, ok := tt.AccessByRole(ui.RoleButton, S("composer.route")+": claude-sonnet-4.5 · high")
 	if !ok || !rectInside(context.Bounds, 390, 844) {
-		t.Fatalf("the context ring is not on a phone's footer: %+v (%v)", context, tt.Texts())
+		t.Fatalf("the route control is not on a phone's footer: %+v (%v)", context, tt.Texts())
 	}
 	// The action button still has its own room, which is what the chips gave
 	// up. A running turn shows Stop where Send would be.
@@ -164,7 +161,7 @@ func TestTheThinkingDepthIsAWord(t *testing.T) {
 	tt.Frame()
 	// The depth rides with the model: they are one choice, and two chips opened
 	// two panels that repeated each other.
-	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.route")+": m · high"); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleButton, S("composer.route")+": p · m · high"); !ok {
 		t.Fatalf("the depth is not on the footer; it has %v", tt.Texts())
 	}
 }
