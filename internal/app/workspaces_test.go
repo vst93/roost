@@ -2,12 +2,13 @@ package app
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
-	"github.com/vst93/roost/internal/adapter"
-
 	"github.com/egoist/mygo/ui"
+	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/core"
 )
 
@@ -34,6 +35,16 @@ func (f *workspaceCreatorFixture) CreateTerminal(_ context.Context, from core.Se
 }
 
 // counts is what each plus asked for, read under the lock the creators write under.
+// writeConfigFile writes a herdr config and returns its path.
+func writeConfigFile(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func (f *workspaceCreatorFixture) counts() (workspaces, tabs int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -163,5 +174,51 @@ func TestAHerdrGroupHeadingFolds(t *testing.T) {
 	a.collapsedWorkspaces[*items[0].fold] = true
 	if got := a.sidebarItems(); len(got) != 1 {
 		t.Errorf("a folded group still shows %d rows", len(got)-1)
+	}
+}
+
+// A herdr row is two lines whatever its config asks for. A config with two rows of
+// tokens used to grow the row to three, which pushed every row under it down and left
+// the list ragged.
+func TestAHerdrRowIsAlwaysTwoLines(t *testing.T) {
+	t.Setenv("HERDR_CONFIG_PATH", writeConfigFile(t, `
+[sidebar.agents]
+rows = [["state_icon", "workspace", "tab", "pane"], ["agent", "terminal_title"]]
+`))
+	a := newTestNoSource(t)
+	t.Cleanup(a.client.Close)
+	a.client.Add(a.ctx, core.Source{ID: "herdr", Kind: core.KindHerdrTUI, Name: "Local herdr"},
+		func(core.Source) (adapter.Adapter, error) { return workspaceFixture{}, nil })
+	waitSessions(t, a)
+	a.setInventory(inventoryHerdr)
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+	for _, n := range tt.AccessAll() {
+		// The list's rows are the ones under the controls, in the sidebar's own
+		// column. The header's buttons are also buttons in that column.
+		if n.Role != ui.RoleButton || n.Bounds.X > 340 || n.Bounds.H == 0 || n.Bounds.Y < 140 {
+			continue
+		}
+		if n.Bounds.H != RowHeight {
+			t.Errorf("the row %q is %.1f high, want %.1f", n.Name, n.Bounds.H, RowHeight)
+		}
+	}
+}
+
+// Closing is offered for a live pane and for nothing else: a conversation and a saved
+// history file are records of something that already happened, and "close" on one of
+// those would be a hide wearing a delete's name.
+func TestOnlyALivePaneCanBeClosed(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	pane := core.Session{ID: "w1:p1", Source: "herdr", Runtime: "tui", Workspace: "w1", Tab: "w1:t1"}
+	conversation := core.Session{ID: "s1", Source: "demo"}
+	if got := a.closable(pane); got != (a.workspaceCreator("herdr") != nil) {
+		t.Errorf("a live pane's closability is %v, want it to follow the runtime", got)
+	}
+	if a.closable(conversation) {
+		t.Error("a conversation offers close")
 	}
 }

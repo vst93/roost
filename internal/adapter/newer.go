@@ -58,6 +58,16 @@ type WorkspaceCreator interface {
 	CreateWorkspace(ctx context.Context, from core.Session) (paneID string, err error)
 }
 
+// Closer closes a live pane on its runtime.
+//
+// It closes the pane and nothing more: whether that also closes its tab, and whether
+// that closes its workspace, is the runtime's rule, not this window's. herdr already
+// decides that a tab with no panes goes and a workspace with no tabs goes, and a
+// client that made its own guess would be second-guessing the terminal.
+type Closer interface {
+	CloseSession(ctx context.Context, session core.Session) error
+}
+
 // CommandRunner runs a UI command supported by the runtime for this session.
 type CommandRunner interface {
 	RunCommand(ctx context.Context, session core.Session, name, arg string) (string, error)

@@ -1156,8 +1156,11 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, siblings []v
 						label = S("conn.reconnecting")
 					}
 					ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text3).MaxLines(1)
-				} else if row.Pending > 0 || row.Status == core.StatusWorking || row.Status == core.StatusBlocked {
-					a.statusDot(c, row)
+				} else {
+					// The state is always drawn, even when it is idle: a column
+					// that is sometimes empty and sometimes not moves the title as
+					// a turn starts and ends.
+					a.statusMark(c, row.Status, row.Pending)
 				}
 				if row.Failed {
 					ui.Text(c, S("sidebar.failed")).FontSize(FontLabel).TextColor(a.pal.Blocked).MaxLines(1)
@@ -1169,6 +1172,16 @@ func (a *App) sessionRow(c *ui.Context, r ui.ListRow, row view.Row, siblings []v
 				if row.Unread > 0 {
 					ui.Text(c, fmt.Sprint(row.Unread)).FontSize(FontLabel).FixedLineHeight(14).Bold().
 						TextColor(a.pal.Bg).Background(a.pal.Text).Padding(0, Space4).Radius(RadiusPill)
+				}
+				// The close control appears where the pointer is and where the
+				// keyboard focus is. A row is mostly a thing to open, so a
+				// permanent close button beside every title would be a row of
+				// red targets next to a list of things to read; but a control
+				// reachable only by right-clicking is one the keyboard cannot
+				// find, which is why this one is a real button rather than a
+				// mark that happens to react.
+				if r.Hovered() || e.FocusVisible() {
+					a.closeButton(c, s)
 				}
 			})
 		})
@@ -1228,28 +1241,17 @@ func (a *App) sessionMenu(m *ui.Menu, s core.Session) {
 	if m.Item(S("menu.refreshSource")).Chosen() {
 		a.refreshSource(s.Source)
 	}
-}
-
-// statusDot is the compact status signal in a session row. Working adds a
-// short label so execution is legible without relying on amber alone.
-func (a *App) statusDot(c *ui.Context, row view.Row) {
-	if row.Pending > 0 {
-		// One red count is enough: the number is the whole message, and a
-		// sentence beside a dot made the row jump as it changed.
-		ui.Text(c, fmt.Sprint(row.Pending)).FontSize(11).FixedLineHeight(14).Bold().
-			TextColor(a.pal.Bg).Background(a.pal.Blocked).
-			Padding(0, Space4).Radius(RadiusPill)
-		return
+	// Closing is the one action here that destroys something, so it goes last and
+	// alone, past a separator. It is offered only for a live pane: a Hermes
+	// conversation and a saved history file are records of something that already
+	// happened, and "close" on one of those would be a hide wearing a delete's
+	// name.
+	if a.closable(s) {
+		m.Separator()
+		if m.Item(S("pane.close")).Disabled(a.closingSession).Chosen() {
+			a.closeSession(s)
+		}
 	}
-	col := a.pal.DotColor(int(row.Dot))
-	if row.Status == core.StatusWorking {
-		ui.Row(c).Gap(Space4).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(6, 6).Radius(3).Background(col)
-			ui.Text(c, S("status.working")).FontSize(FontLabel).TextColor(a.pal.Working).MaxLines(1)
-		})
-		return
-	}
-	ui.Box(c).Size(6, 6).Radius(3).Background(col)
 }
 
 // connTrouble prioritizes failed sources over sources still connecting.
@@ -1572,6 +1574,13 @@ func (a *App) header(c *ui.Context, bar ui.TitleBar, turns []conversationTurn) {
 						Tooltip(widthLabel + "\n" + readingWidthAction(wideChat))
 					if widthBtn.Clicked() {
 						a.setSettings(func(st *store.Settings) { st.WideChat = !wideChat })
+					}
+					// Closing a pane is offered here as well as on the row and in
+					// its menu: this is where a person is when they decide they are
+					// done with it, and going back to the list to close the thing
+					// they are looking at is a trip for nothing.
+					if a.closable(s) {
+						a.closeButton(c, s)
 					}
 					if b := bareIconSquare(c, "refresh", S("header.refresh"), a.actionSize()); b.Clicked() {
 						a.refreshSource(a.selected.Source)

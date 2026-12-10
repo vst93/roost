@@ -35,16 +35,28 @@ func (a *App) herdrRow(c *ui.Context, s core.Session, row view.Row, sel bool) {
 	}
 	// A layout that already names the pane is not named twice.
 	lines = dropTitleLine(lines, row.Title)
-	for i, fields := range lines {
-		ui.Row(c).Gap(Space4).AlignItems(ui.Center).MaxLines(1).Children(func() {
-			for _, field := range fields {
-				a.herdrField(c, field, s.Status, i == 0, sel)
-			}
-			if i == 0 {
-				a.herdrMarks(c, s, row)
-			}
-		})
+	// A row is two lines, and the title is the first of them. herdr's config can
+	// ask for more — two rows of tokens, or a row of three long fields — and a row
+	// that grew to three lines pushed every row under it down and left the list
+	// ragged. What the config asks for is honoured inside the space a row has: the
+	// remaining lines are drawn on the second line, in the config's order, and
+	// what does not fit is dropped rather than wrapped. The whole row is still
+	// named for assistive technology, so nothing is lost to a screen reader.
+	if len(lines) == 0 {
+		return
 	}
+	ui.Row(c).Gap(Space4).AlignItems(ui.Center).MaxLines(1).Children(func() {
+		// The state is the first thing on the second line: it is this window's
+		// answer to "does this need me", and a row whose config fills the line
+		// should still say so.
+		a.statusMark(c, row.Status, row.Pending)
+		a.herdrMarks(c, s, row)
+		for _, fields := range lines {
+			for _, field := range fields {
+				a.herdrField(c, field, s.Status, false, sel)
+			}
+		}
+	})
 }
 
 // dropTitleLine removes a configured line that says nothing but the row's own
@@ -113,9 +125,7 @@ func (a *App) herdrMarks(c *ui.Context, s core.Session, row view.Row) {
 	if row.Pinned {
 		mark("lock", S("sidebar.pinned"))
 	}
-	if s.TerminalOnly {
-		mark("terminal", S("tab.terminal"))
-	} else if !s.Writable {
+	if !s.Writable {
 		mark("lock", S("settings.readonly"))
 	}
 	if row.Unread > 0 {

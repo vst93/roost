@@ -114,7 +114,10 @@ type App struct {
 	sidebarWidth float32
 	sidebarNav   sidebarState
 	// reorder is the drag in flight on the herdr list, if any.
-	reorder             reorderState
+	reorder reorderState
+	// closingSession is true while a pane's close is in flight, so a second press
+	// does not send a second close.
+	closingSession      bool
 	inventory           inventoryKind
 	inventoryFilters    [inventoryCount]sidebarState
 	collapsedWorkspaces map[workspaceKey]bool
