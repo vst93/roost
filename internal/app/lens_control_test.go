@@ -169,11 +169,11 @@ func TestRestingHighlightAndTravellingLensAreDifferentStates(t *testing.T) {
 	if p.lensChosen() == p.lensGlass().tint {
 		t.Error("the resting highlight and travelling lens are the same colour")
 	}
-	if !p.lensGlass().clear {
-		t.Error("the travelling lens is not using the clear material")
+	if !p.lensGlass().transparent {
+		t.Error("the travelling lens still uses a material shader")
 	}
-	if p.lensGlass().clarity < .9 || p.lensGlass().tint.A > 8 {
-		t.Errorf("the travelling lens is too frosted: clarity=%g tint alpha=%d", p.lensGlass().clarity, p.lensGlass().tint.A)
+	if p.lensGlass().tint.A > 8 {
+		t.Errorf("the travelling lens is too tinted: alpha=%d", p.lensGlass().tint.A)
 	}
 	if lensSlide.Duration != 380*time.Millisecond {
 		t.Fatalf("lens slide is %s, want the reference tempo", lensSlide.Duration)
@@ -181,6 +181,36 @@ func TestRestingHighlightAndTravellingLensAreDifferentStates(t *testing.T) {
 }
 
 // The reference proportions grow the glass around its center, then contract it at the target.
+func TestLensTrackAndSegmentsStayInsideANarrowParent(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(180).Padding(Space8).Children(func() {
+			a.lensControl(c, []lensRow{{
+				key: "narrow", selected: 0,
+				options: []lensOption{{label: "Very long provider"}, {label: "Another long provider"}},
+			}}, func(_, _ int) {})
+		})
+	}, 180, 100)
+	tt.Frame()
+	group, ok := tt.AccessByRole(ui.RoleRadioGroup, "")
+	if !ok {
+		t.Fatal("the narrow lens track is missing")
+	}
+	if group.Bounds.X < 0 || group.Bounds.X+group.Bounds.W > 180 {
+		t.Fatalf("lens track escaped its parent: %+v", group.Bounds)
+	}
+	for _, option := range []string{"Very long provider", "Another long provider"} {
+		radio, ok := tt.AccessByRole(ui.RoleRadio, option)
+		if !ok {
+			t.Fatalf("missing narrow option %q", option)
+		}
+		if radio.Bounds.X < group.Bounds.X || radio.Bounds.X+radio.Bounds.W > group.Bounds.X+group.Bounds.W {
+			t.Fatalf("option %q escaped track: option=%+v track=%+v", option, radio.Bounds, group.Bounds)
+		}
+	}
+}
+
 func TestTheLensGrowsAroundItsCenter(t *testing.T) {
 	box, _ := lensBox(ui.Rect{X: 0, Y: 0, W: 300, H: 40}, 1, 3, 0)
 	grown, _ := lensBox(ui.Rect{X: 0, Y: 0, W: 300, H: 40}, 1, 3, 1)

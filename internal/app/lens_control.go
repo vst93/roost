@@ -31,9 +31,8 @@ type lensRow struct {
 	focusSelected bool
 }
 
-// lensMotion is kept on the track so a rebuilt row keeps its animation identity. from is the
-// position at which the current flight began; target is the selected option the flight will land
-// on. The pointer is intentionally local to each row: facets can have more than one line.
+// lensMotion owns the whole transition. There is one position channel and one landing channel;
+// keeping those facts together avoids two independent callers re-arming the same animation.
 type lensMotion struct {
 	target   int
 	inFlight bool
@@ -68,8 +67,12 @@ func (a *App) lensControl(c *ui.Context, rows []lensRow, onPick func(row, option
 		row := rows[i]
 		selected := max(row.selected, 0)
 		parts := ui.SegmentedBase(c.Key(row.key), &selected, len(row.options))
-		track := parts.Track.FillWidth().MinWidth(lensControlMinWidth(row.options)).
-			Gap(Space4).Padding(Space4).Radius(RadiusPill).Background(a.pal.lensTrough())
+		// The parent owns the available width. The segments share it equally; a
+		// minimum on the track itself would make rows with a label beside them
+		// overflow their panel.
+		track := parts.Track.FillWidth().MinWidth(0).MaxWidthPercent(100).
+			Gap(Space4).Padding(Space4).Radius(RadiusPill).
+			Background(a.pal.lensTrough())
 
 		picked := -1
 		ended := false
@@ -77,17 +80,14 @@ func (a *App) lensControl(c *ui.Context, rows []lensRow, onPick func(row, option
 			return lensDrag{segment: -1}
 		})
 		segments := make([]ui.Element, len(row.options))
-		moving := false
-		if row.selected >= 0 {
-			// Build the visual state before the labels so a normal click hides the
-			// selected label in the same frame the highlight leaves it.
-			moving = a.lensOn(c, track, row.key, row.selected, len(row.options), drag.active, drag.position)
-		}
+		motion := ui.Local(track, "lens-motion", func() lensMotion { return lensMotion{target: row.selected} })
+		moving := motion.inFlight || motion.settling
+
 		track.Children(func() {
 			for j, option := range row.options {
 				chosen := j == row.selected
 				seg := parts.Segment(j).Label(option.label).
-					Grow(1).Basis(0).MinHeight(a.actionSize()).Radius(RadiusPill).
+					Grow(1).Basis(0).MinWidth(0).Shrink(1).MinHeight(a.actionSize()).Radius(RadiusPill).
 					Padding(0, Space4).Background(ui.Transparent)
 				segments[j] = seg
 
@@ -104,9 +104,10 @@ func (a *App) lensControl(c *ui.Context, rows []lensRow, onPick func(row, option
 					drag.active = true
 				}
 
-				// A drag uses the clear lens. The selected label returns to its own
-				// colour for the whole flight; the glass supplies the selected reading.
-				labelMoving := moving || drag.active
+				// A click or arrow may have changed the canonical selected index during
+				// this build. Hide the old fill in that same frame; the state machine
+				// advances once below after all input is read.
+				labelMoving := moving || drag.active || (row.selected >= 0 && selected != row.selected)
 				ink := a.pal.Text2
 				if chosen && !labelMoving {
 					ink = a.pal.Text
@@ -163,9 +164,10 @@ func (a *App) lensControl(c *ui.Context, rows []lensRow, onPick func(row, option
 		}
 
 		if row.selected >= 0 {
-			moving = a.lensOn(c, track, row.key, row.selected, len(row.options), drag.active, drag.position)
+			// Exactly one state-machine advance per row and frame. Calling it both
+			// before and after Children re-armed the channels and caused flicker.
+			a.lensOn(c, track, row.key, row.selected, len(row.options), drag.active, drag.position)
 		}
-		_ = moving
 		if picked >= 0 && picked != row.selected {
 			onPick(i, picked)
 		}
@@ -177,22 +179,14 @@ func (a *App) lensControl(c *ui.Context, rows []lensRow, onPick func(row, option
 	return focused
 }
 
-// lensOn paints the two states of the selected option:
-//
-//   - Draw: the solid resting highlight below the labels;
-//   - DrawOver: the clear travelling lens above the labels, so its material can bend what it
-//     passes, as the reference implementation's canvas does.
-//
-// The lens is centered on the option it is passing. Its width and height swell while moving;
-// it does not follow the earlier, incorrect model of a capsule thrown upward on a sine curve.
+// lensOn advances exactly one state machine per frame. Dragging uses Jump so the lens follows
+// the pointer; a committed value uses one ease-out position animation and one short landing.
 func (a *App) lensOn(c *ui.Context, track ui.Element, key string, index, count int, dragging bool, dragPosition float32) bool {
 	motion := ui.Local(track, "lens-motion", func() lensMotion { return lensMotion{target: index} })
 	positionKey := "lens-position-" + key
 	glassKey := "lens-glass-" + key
 
 	if dragging {
-		// Jump is the drag path: no snapping, no spring and no wait for a segment
-		// boundary. The value is committed only by lensControl on release.
 		position := track.Jump(positionKey, dragPosition)
 		track.Jump(glassKey, 1)
 		motion.inFlight, motion.settling = false, false
@@ -214,7 +208,7 @@ func (a *App) lensOn(c *ui.Context, track ui.Element, key string, index, count i
 	}
 
 	position := track.AnimateTo(positionKey, float32(index), lensSlide)
-	if motion.target != index {
+	if motion.target != index || (!track.Settled(positionKey) && !motion.inFlight) {
 		// The position channel already contains the old or dragged location, so the
 		// clear lens starts exactly where the previous interaction ended.
 		motion.target = index
@@ -224,16 +218,16 @@ func (a *App) lensOn(c *ui.Context, track ui.Element, key string, index, count i
 
 	glassAmount := float32(0)
 	if motion.inFlight {
+		if !motion.settling && track.Settled(positionKey) {
+			motion.settling = true
+			track.Jump(glassKey, 1)
+		}
 		if motion.settling {
 			glassAmount = track.AnimateTo(glassKey, 0, lensLand)
 			if track.Arrived(glassKey) || glassAmount <= .01 {
 				motion.inFlight, motion.settling = false, false
 				glassAmount = 0
 			}
-		} else if track.Settled(positionKey) {
-			motion.settling = true
-			track.Jump(glassKey, 1)
-			glassAmount = track.AnimateTo(glassKey, 0, lensLand)
 		} else {
 			glassAmount = 1
 		}
@@ -279,23 +273,18 @@ func lensBox(r ui.Rect, position float32, count int, amount float32) (ui.Rect, f
 	return box, h / 2
 }
 
-// lensChosen is the opaque resting highlight. The chosen option is a flat fill when still;
-// glass is reserved for the transition itself.
-func (p Palette) lensChosen() ui.Color {
-	return p.Selected
-}
+func (p Palette) lensChosen() ui.Color { return p.Selected }
 
-// lensGlass is a clear lens, rather than a regular frosted pane. Its low tint keeps the
-// labels and trough visible while the shader's refraction and rim make the moving state legible.
+// lensGlass is a transparent overlay. It deliberately does not invoke the blur shader: the
+// native Clear material still blurs small controls, which is the wrong visual language here.
 func (p Palette) lensGlass() chromeGlass {
-	// Clear glass should show the trough and text through it. Keep only a trace of
-	// theme tint and use high clarity so it reads as a lens rather than a frosted chip.
 	return chromeGlass{
-		tint:    p.Elevated.Alpha(ifLight(p.isLight(), .015, .012)),
-		rim:     p.glassRim().Alpha(.24),
-		refract: true,
-		clear:   true,
-		clarity: .92,
+		tint:        p.Elevated.Alpha(ifLight(p.isLight(), .015, .012)),
+		rim:         p.glassRim().Alpha(.24),
+		refract:     true,
+		clear:       true,
+		clarity:     .92,
+		transparent: true,
 	}
 }
 
@@ -306,7 +295,6 @@ func ifLight(light bool, yes, no float32) float32 {
 	return no
 }
 
-// lensTrough is a flat track. The travelling lens is the only material on it.
 func (p Palette) lensTrough() ui.Color {
 	if p.isLight() {
 		return ui.RGBA(0, 0, 0, .05)

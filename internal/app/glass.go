@@ -9,11 +9,12 @@ import (
 // floating chips. The tint is deliberately a material colour rather than
 // transparent white: white-on-white is invisible in the light theme.
 type chromeGlass struct {
-	tint    ui.Color
-	rim     ui.Color
-	refract bool
-	clear   bool
-	clarity float32
+	tint        ui.Color
+	rim         ui.Color
+	refract     bool
+	clear       bool
+	clarity     float32
+	transparent bool
 }
 
 func (p Palette) glassRim() ui.Color {
@@ -127,6 +128,17 @@ func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float
 	if p.Preferences().ReduceTransparency {
 		tint.A = 255
 		p.FillRadii(bounds, radii, tint)
+	} else if g.transparent {
+		// A travelling lens must remain transparent. MyGo's Clear shader still
+		// applies a minimum blur to small controls, so this path deliberately draws
+		// no backdrop effect: only a trace of tint and the light-catching rim remain.
+		if tint.A > 0 {
+			p.FillRadii(bounds, radii, tint)
+		}
+		if g.rim.A > 0 {
+			p.Stroke(bounds, g.rim, max(radii[0], max(radii[1], max(radii[2], radii[3]))), 1)
+		}
+		return
 	} else if g.refract {
 		// Read the already-painted Roost frame. Regular glass tones the backdrop;
 		// the travelling lens uses Clear so the labels it passes remain visible
