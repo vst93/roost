@@ -143,3 +143,78 @@ func busySession(t *testing.T, a *App) core.SessionKey {
 	t.Fatal("the fixture has no running turn")
 	return core.SessionKey{}
 }
+
+// A waiting message can be sent at once, whatever the turn is doing: the queue waits
+// because the runtime has no queue, and a person who knows their agent better than the
+// runtime reports it can override that.
+func TestAWaitingMessageCanBeSentAtOnce(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	k := busySession(t, a)
+	a.open(k)
+	waitLoad(t, a)
+	a.composer = "send this one now"
+	a.send()
+	if len(a.queuedOf(k)) != 1 {
+		t.Fatalf("the message did not wait: %+v", a.queuedOf(k))
+	}
+	a.sendQueuedNow(k, 0)
+	// It left the queue, and it is on its way: the local line is drawn at once, as a
+	// typed send's is.
+	if len(a.queuedOf(k)) != 0 {
+		t.Errorf("the queue still holds %+v", a.queuedOf(k))
+	}
+	if !a.draining[k] {
+		t.Error("the message was not handed to the runtime")
+	}
+	if sent := a.sent[k]; sent == nil || sent.Text != "send this one now" {
+		t.Errorf("the sent line is %+v, want the message", a.sent[k])
+	}
+}
+
+// Sending one is not an instruction to empty the queue: the rest keep waiting, because
+// they would otherwise be written into the same buffer this one was.
+func TestSendingOneLeavesTheRest(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	k := busySession(t, a)
+	a.open(k)
+	waitLoad(t, a)
+	for _, text := range []string{"first", "second", "third"} {
+		a.composer = text
+		a.send()
+	}
+	a.sendQueuedNow(k, 1)
+	got := a.queuedOf(k)
+	if len(got) != 2 || got[0].text != "first" || got[1].text != "third" {
+		t.Fatalf("the queue holds %+v, want the first and the third", got)
+	}
+}
+
+// The bar carries the control, and it says what it does.
+func TestTheBarOffersSendNow(t *testing.T) {
+	a := newTest(t)
+	t.Cleanup(a.client.Close)
+	waitSessions(t, a)
+	k := busySession(t, a)
+	a.open(k)
+	waitLoad(t, a)
+	a.composer = "held"
+	a.send()
+	tt := ui.NewTester(a.View, 1240, 820)
+	tt.Frame()
+	tt.Frame()
+	// The control is a button named by its action, and its tooltip says what pressing
+	// it does.
+	found := false
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleButton && n.Name == S("queue.sendNow") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("the bar has no send-now control: %v", tt.Texts())
+	}
+}

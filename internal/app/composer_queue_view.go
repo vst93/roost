@@ -41,15 +41,16 @@ func (a *App) composerQueue(c *ui.Context, k core.SessionKey) {
 // way to change it before it goes is to take it out.
 func (a *App) composerQueueBar(c *ui.Context, k core.SessionKey, msg queuedMessage, index, total int) {
 	label := S("queue.waiting")
+	// The bar is a group, not a button: it holds two controls, and a button inside a
+	// button is one thing a pointer cannot press and assistive technology cannot
+	// describe. What the bar says is its own accessible name; what a person does with
+	// it is on the controls at its end.
 	bar := ui.Row(c).Key(fmt.Sprintf("queue-%d", index)).FillWidth().Height(26).
 		Padding(0, Space8).Gap(Space8).AlignItems(ui.Center).Radius(RadiusControl).
-		Material(a.pal.queueGlass()).Role(ui.RoleButton).Focusable().
+		Material(a.pal.queueGlass()).Role(ui.RoleGroup).
 		Label(label + ": " + msg.text).Tooltip(msg.text + "\n\n" + label)
-	if bar.Hovered() || bar.FocusVisible() {
+	if bar.Hovered() {
 		bar.Material(a.pal.queueGlassHover())
-	}
-	if bar.FocusVisible() {
-		bar.FocusRing(true)
 	}
 	bar.Children(func() {
 		// A short rule on the left says "not yet": it is the same accent the
@@ -64,6 +65,16 @@ func (a *App) composerQueueBar(c *ui.Context, k core.SessionKey, msg queuedMessa
 		// top of a conversation.
 		ui.Text(c, view.Ago(msg.at, time.Now())).FontSize(11).TextColor(a.pal.Text3).
 			MaxLines(1).Shrink(0)
+		// Sending it now is the person overriding this window's judgement about
+		// when the runtime is ready. They may know something it does not — that the
+		// agent takes prompts mid-turn, that the turn is already finishing — and a
+		// queue nobody can push is a queue that thinks it knows better.
+		now := bareIconSquare(c, "send", S("queue.sendNow"), 20)
+		now.Tooltip(S("queue.sendNowHint"))
+		now.Disabled(a.draining[k])
+		if now.Clicked() {
+			a.sendQueuedNow(k, index)
+		}
 		take := bareIconSquare(c, "close", S("queue.take"), 20)
 		take.Tooltip(S("queue.take"))
 		if take.Clicked() {
@@ -106,4 +117,25 @@ func firstLine(text string) string {
 		}
 	}
 	return core.TrimTitle(line, 72)
+}
+
+// sendQueuedNow sends a waiting message at once, whatever the turn is doing.
+//
+// It is the person's decision, not this window's: the queue waits because the runtime
+// has no queue and a message written into a pane's input buffer mid-turn may never be
+// read. A person who says "send it anyway" is saying they know something about this
+// agent that the runtime does not report — and the honest answer to that is to send it
+// and let them see what happens, rather than to keep it in a bar they cannot move.
+//
+// Only the named message goes: sending one is not an instruction to empty the queue.
+// The rest keep waiting for their own turn, and the ones behind it would otherwise be
+// written into the same buffer this one was.
+func (a *App) sendQueuedNow(k core.SessionKey, index int) {
+	queue := a.queuedOf(k)
+	if index < 0 || index >= len(queue) || a.draining[k] {
+		return
+	}
+	text := queue[index].text
+	a.dropQueued(k, index)
+	a.deliver(k, text, a.hasSel && a.selected == k)
 }

@@ -755,6 +755,9 @@ var en = map[string]string{
 	"menu.refreshSource": "Refresh this source",
 	"toast.copied":       "Copied",
 	"queue.take":         "Take it back",
+	"queue.waiting":      "Waiting for the turn to end",
+	"queue.sendNow":      "Send now",
+	"queue.sendNowHint":  "Send this now, without waiting for the turn to end",
 	"queue.title":        "Recovered messages",
 
 	// Chat
@@ -1459,6 +1462,9 @@ var zh = map[string]string{
 	"menu.refreshSource": "刷新这个来源",
 	"toast.copied":       "已复制",
 	"queue.take":         "取回",
+	"queue.waiting":      "等待当前回合结束",
+	"queue.sendNow":      "立即发送",
+	"queue.sendNowHint":  "不等当前回合结束，现在就发出这条消息",
 	"queue.title":        "恢复的消息",
 
 	"chat.latest": "回到最新",
