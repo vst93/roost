@@ -129,15 +129,15 @@ func (g chromeGlass) PaintMaterial(p *ui.Painter, bounds ui.Rect, radii [4]float
 		tint.A = 255
 		p.FillRadii(bounds, radii, tint)
 	} else if g.transparent {
-		// A travelling lens must remain transparent. MyGo's Clear shader still
-		// applies a minimum blur to small controls, so this path deliberately draws
-		// no backdrop effect: only a trace of tint and the light-catching rim remain.
-		if tint.A > 0 {
-			p.FillRadii(bounds, radii, tint)
+		// The travelling lens is transparent Clear glass, but it still needs the
+		// material shader. Clear keeps the backdrop readable while retaining the
+		// bezel refraction and the light that travels around its rim. Replacing this
+		// with FillRadii makes a clear outline, not liquid glass.
+		style := glass.Clear
+		if !g.clear {
+			style = glass.Regular
 		}
-		if g.rim.A > 0 {
-			p.Stroke(bounds, g.rim, max(radii[0], max(radii[1], max(radii[2], radii[3]))), 1)
-		}
+		glass.Glass{Style: style, Tint: tint, Clarity: g.clarity}.PaintMaterial(p, bounds, radii)
 		return
 	} else if g.refract {
 		// Read the already-painted Roost frame. Regular glass tones the backdrop;

@@ -169,11 +169,15 @@ func TestRestingHighlightAndTravellingLensAreDifferentStates(t *testing.T) {
 	if p.lensChosen() == p.lensGlass().tint {
 		t.Error("the resting highlight and travelling lens are the same colour")
 	}
-	if !p.lensGlass().transparent {
-		t.Error("the travelling lens still uses a material shader")
+	glass := p.lensGlass()
+	if !glass.transparent || !glass.refract || !glass.clear {
+		t.Error("the travelling lens is not transparent Clear glass")
 	}
-	if p.lensGlass().tint.A > 8 {
-		t.Errorf("the travelling lens is too tinted: alpha=%d", p.lensGlass().tint.A)
+	if glass.tint.A > 8 {
+		t.Errorf("the travelling lens is too tinted: alpha=%d", glass.tint.A)
+	}
+	if glass.clarity < .9 {
+		t.Errorf("the travelling lens is too frosted: clarity=%g", glass.clarity)
 	}
 	if lensSlide.Duration != 380*time.Millisecond {
 		t.Fatalf("lens slide is %s, want the reference tempo", lensSlide.Duration)
