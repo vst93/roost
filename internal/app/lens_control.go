@@ -31,13 +31,21 @@ type lensRow struct {
 	focusSelected bool
 }
 
-// lensMotion owns the whole transition. There is one position channel and one landing channel;
-// keeping those facts together avoids two independent callers re-arming the same animation.
+// lensMotion is the single owner of the transition phase. The position and glass channels are
+// implementation details; phase prevents a settled frame from re-arming the same flight after a
+// rebuild or a rapid second selection.
 type lensMotion struct {
-	target   int
-	inFlight bool
-	settling bool
+	target int
+	phase  lensMotionPhase
 }
+
+type lensMotionPhase uint8
+
+const (
+	lensRest lensMotionPhase = iota
+	lensTravel
+	lensLanding
+)
 
 type lensDrag struct {
 	active   bool
@@ -81,7 +89,7 @@ func (a *App) lensControl(c *ui.Context, rows []lensRow, onPick func(row, option
 		})
 		segments := make([]ui.Element, len(row.options))
 		motion := ui.Local(track, "lens-motion", func() lensMotion { return lensMotion{target: row.selected} })
-		moving := motion.inFlight || motion.settling
+		moving := motion.phase != lensRest || motion.target != row.selected
 
 		track.Children(func() {
 			for j, option := range row.options {
@@ -189,9 +197,8 @@ func (a *App) lensOn(c *ui.Context, track ui.Element, key string, index, count i
 	if dragging {
 		position := track.Jump(positionKey, dragPosition)
 		track.Jump(glassKey, 1)
-		motion.inFlight, motion.settling = false, false
-		track.Draw(func(*ui.Painter, ui.Rect) {})
-		track.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		motion.phase = lensTravel
+		track.Draw(func(p *ui.Painter, r ui.Rect) {
 			a.paintLensGlass(p, r, position, count, 1)
 		})
 		return true
@@ -199,8 +206,8 @@ func (a *App) lensOn(c *ui.Context, track ui.Element, key string, index, count i
 
 	if c.Preferences().ReduceMotion {
 		position := track.Jump(positionKey, float32(index))
-		motion.target = index
-		motion.inFlight, motion.settling = false, false
+		track.Jump(glassKey, 0)
+		motion.target, motion.phase = index, lensRest
 		track.Draw(func(p *ui.Painter, r ui.Rect) {
 			a.paintLensHighlight(p, r, position, count)
 		})
@@ -208,40 +215,47 @@ func (a *App) lensOn(c *ui.Context, track ui.Element, key string, index, count i
 	}
 
 	position := track.AnimateTo(positionKey, float32(index), lensSlide)
-	if motion.target != index || (!track.Settled(positionKey) && !motion.inFlight) {
-		// The position channel already contains the old or dragged location, so the
-		// clear lens starts exactly where the previous interaction ended.
-		motion.target = index
-		motion.inFlight, motion.settling = true, false
+	if motion.target != index {
+		// Retarget from the channel's current position. A new choice during an
+		// existing flight replaces that flight; it never starts a second one.
+		motion.target, motion.phase = index, lensTravel
+		track.Jump(glassKey, 1)
+	} else if motion.phase == lensRest && !track.Settled(positionKey) {
+		// This is the release path: dragging left the position between options,
+		// so the next settled value must still travel before it can land.
+		motion.phase = lensTravel
 		track.Jump(glassKey, 1)
 	}
 
 	glassAmount := float32(0)
-	if motion.inFlight {
-		if !motion.settling && track.Settled(positionKey) {
-			motion.settling = true
+	switch motion.phase {
+	case lensTravel:
+		glassAmount = 1
+		if track.Settled(positionKey) {
+			motion.phase = lensLanding
 			track.Jump(glassKey, 1)
 		}
-		if motion.settling {
-			glassAmount = track.AnimateTo(glassKey, 0, lensLand)
-			if track.Arrived(glassKey) || glassAmount <= .01 {
-				motion.inFlight, motion.settling = false, false
-				glassAmount = 0
-			}
-		} else {
-			glassAmount = 1
+	case lensLanding:
+		glassAmount = track.AnimateTo(glassKey, 0, lensLand)
+		if track.Arrived(glassKey) || glassAmount <= .01 {
+			motion.phase = lensRest
+			glassAmount = 0
 		}
 	}
 
-	moving := motion.inFlight || !track.Settled(positionKey) || glassAmount > .01
+	moving := motion.phase != lensRest || glassAmount > .01
+	// Draw runs before the track's children. The Clear material therefore samples
+	// the trough and page behind it, while the option labels are painted afterwards
+	// and remain crisp instead of being blurred by their own lens. Keep this as one
+	// callback: Element.Draw has one slot, and separate callbacks would overwrite
+	// one another while the state is moving.
 	track.Draw(func(p *ui.Painter, r ui.Rect) {
-		if !moving {
-			a.paintLensHighlight(p, r, position, count)
-		}
-	})
-	track.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if moving && glassAmount > .01 {
 			a.paintLensGlass(p, r, position, count, glassAmount)
+			return
+		}
+		if !moving {
+			a.paintLensHighlight(p, r, position, count)
 		}
 	})
 	return moving
@@ -275,8 +289,9 @@ func lensBox(r ui.Rect, position float32, count int, amount float32) (ui.Rect, f
 
 func (p Palette) lensChosen() ui.Color { return p.Selected }
 
-// lensGlass is a transparent overlay. It deliberately does not invoke the blur shader: the
-// native Clear material still blurs small controls, which is the wrong visual language here.
+// lensGlass is transparent Clear glass. It keeps the shader's bezel and rim so the moving
+// shape reads as liquid, while lensControl paints it before the option labels so those labels
+// remain sharp.
 func (p Palette) lensGlass() chromeGlass {
 	return chromeGlass{
 		tint:        p.Elevated.Alpha(ifLight(p.isLight(), .015, .012)),
