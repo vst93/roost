@@ -10,6 +10,22 @@ import (
 type answerForm struct {
 	ask            core.Ask
 	stale, confirm bool
+	// rev changes when the form's own state does, so the card showing it
+	// builds again without rebuilding on unrelated changes.
+	rev *ui.Signal[int]
+}
+
+// touch marks the form's card stale.
+func (f *answerForm) touch() {
+	if f != nil && f.rev != nil {
+		f.rev.Set(f.rev.Peek() + 1)
+	}
+}
+
+// setStale marks the form as answering an older request. It does not touch
+// rev: it runs while a card is built, and the card is already being made.
+func (f *answerForm) setStale() {
+	f.stale = true
 }
 
 func (a *App) bindAnswerForm(ask core.Ask) *answerForm {
@@ -32,9 +48,14 @@ func (a *App) bindAnswerForm(ask core.Ask) *answerForm {
 	}
 	f := a.answerForms[ask.Key()]
 	if f == nil {
-		f = &answerForm{ask: copyRequest(ask)}
+		f = &answerForm{ask: copyRequest(ask), rev: ui.NewSignal(0)}
 		a.answerForms[ask.Key()] = f
-	} else if !reflect.DeepEqual(f.ask, ask) {
+	} else if !reflect.DeepEqual(f.ask, ask) && a.client.AskMatches(ask) {
+		// The card renders a request the client still holds, so the form's
+		// snapshot answers an older one. A card still rendering a retired
+		// request marks nothing: it is on its way out.
+		// Plain write: this runs as the card is built, and touching rev there
+		// would wake the build again.
 		f.stale = true
 	}
 	return f
@@ -44,7 +65,7 @@ func (a *App) observeAnswerForms(n core.Notice) {
 		ask := *n.Ask
 		ask.Source = n.Source
 		if f := a.answerForms[ask.Key()]; f != nil && !reflect.DeepEqual(f.ask, ask) {
-			f.stale = true
+			f.setStale()
 		}
 	}
 	if n.AskDone != "" {
@@ -52,7 +73,7 @@ func (a *App) observeAnswerForms(n core.Notice) {
 		for _, current := range a.client.Asks() {
 			if current.Key() == key {
 				if f := a.answerForms[key]; f != nil {
-					f.stale = true
+					f.setStale()
 				}
 				return
 			}
@@ -84,6 +105,8 @@ func (a *App) changedAnswerView(f *answerForm, live core.Ask, busy bool) {
 		ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
 			a.button(S("settings.cancel")).OnClick(func() {
 				f.confirm = false
+				f.touch()
+				a.refresh()
 			})
 			a.button(S("ask.replace")).Disabled(busy).OnClick(func() {
 				a.renewAnswerForm(f, live)
@@ -93,6 +116,8 @@ func (a *App) changedAnswerView(f *answerForm, live core.Ask, busy bool) {
 		ui.Row().Children(func() {
 			a.button(S("ask.reviewCurrent")).Disabled(busy).OnClick(func() {
 				f.confirm = true
+				f.touch()
+				a.refresh()
 			})
 		})
 	}

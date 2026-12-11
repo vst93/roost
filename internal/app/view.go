@@ -1133,6 +1133,11 @@ func (a *App) chatArea(listInset float32, turns []conversationTurn) {
 		ui.Column().Key("composer-overlay").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Padding(0, 0, Space12, 0), style.ZIndex(1)).PassThrough(true).Children(func() {
 			ui.Dynamic(func() {
 				a.rev.Get()
+				ui.Show(func() bool { return a.latestVisible() }, func() {
+					ui.Row().Key("latest-overlay").Style(style.Width(style.Fill), style.Justify(style.Center), style.Padding(0, 0, Space8, 0)).PassThrough(true).Children(func() {
+						a.latestButton()
+					})
+				})
 				a.composerView()
 			})
 		}).DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
@@ -1140,14 +1145,7 @@ func (a *App) chatArea(listInset float32, turns []conversationTurn) {
 				a.composerOverlayHeight = bounds.H
 			}
 		})
-		ui.Show(func() bool {
-			a.rev.Get()
-			return a.latestVisible()
-		}, func() {
-			ui.Row().Key("latest-overlay").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(jumpBottom), style.Justify(style.Center), style.ZIndex(2)).PassThrough(true).Children(func() {
-				a.latestButton()
-			})
-		})
+
 	})
 }
 
@@ -1193,6 +1191,7 @@ func (a *App) latestButton() {
 			} else {
 				a.bodyFocus = true
 			}
+			a.refresh()
 		}
 	})
 }
@@ -2111,7 +2110,6 @@ func (a *App) transcriptItems() []transcriptItem {
 }
 
 func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
-	println("transcriptView")
 	a.md.WrapCode = !wide()
 	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		ui.Watch(func() bool { return a.searching }, func(v, _ bool) {
@@ -2191,7 +2189,9 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 			a.hasPendingScroll = false
 			transcript.ScrollTo(a.pendingScroll, style.Start)
 		}
-		transcript.DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+		ui.Watch(func() [2]float32 {
+			return [2]float32{a.transcriptScroll.Y(), a.transcriptScroll.MaxY()}
+		}, func(_, _ [2]float32) {
 			a.syncTranscriptFollowState()
 			a.maybeLoadOlderTranscript()
 		})

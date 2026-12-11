@@ -31,7 +31,9 @@ func TestClarifyEditorNewlinesExactTextAndNoPlainEnterSend(t *testing.T) {
 		a.askCard(ask)
 	}, 520, 460)
 	tt.Frame()
-	tt.Key(0, ui.KeyTab)
+	if err := tt.Click("Which branch?"); err != nil {
+		t.Fatal(err)
+	}
 	tt.Key(ui.Ctrl, ui.KeyEnd)
 	tt.Key(0, ui.KeyEnter)
 	tt.Type("  second line")

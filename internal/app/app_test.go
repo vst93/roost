@@ -1,7 +1,6 @@
 package app
 
 import (
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/adapter"
 	"github.com/vst93/roost/internal/adapter/fake"
@@ -374,7 +373,7 @@ func TestScrollTopLoadsOlderTranscriptWithoutLosingPlace(t *testing.T) {
 	}
 	tt := ui.NewTester(a.View, 1240, 820)
 	tt.Frame()
-	a.list.ScrollTo(0, s.Start)
+	tt.Wheel(ui.Point{X: 620, Y: 400}, 0, -1_000_000, false, 0)
 	tt.Frame()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {

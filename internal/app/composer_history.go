@@ -249,6 +249,7 @@ func promptHistorySummary(text string) string {
 	return barLine(text, 58)
 }
 func (a *App) composerHistoryButton(k core.SessionKey, size float32) {
+	c := ui.Current()
 	history := a.promptHistory(k)
 	if len(history) == 0 {
 		return
@@ -287,13 +288,15 @@ func (a *App) composerHistoryButton(k core.SessionKey, size float32) {
 			}
 		})
 	}, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: Space8})
+	closeTimer := newLocal(func() func() { return func() {} })
 	ui.Watch(func() bool {
 		return hovered.Get() || inside.Get()
 	}, func(over, _ bool) {
+		(*closeTimer)()
 		if over {
 			return
 		}
-		ui.Current().After(historyLinger, func() {
+		*closeTimer = c.After(historyLinger, func() {
 			if !hovered.Peek() && !inside.Peek() {
 				open.Set(false)
 			}
@@ -302,7 +305,13 @@ func (a *App) composerHistoryButton(k core.SessionKey, size float32) {
 }
 func (a *App) promptHistoryRow(k core.SessionKey, prompt string, step int, lean, size float32, open *ui.Signal[bool]) {
 	hovered := ui.NewSignal(false)
-	row := ui.Row().Key(prompt).Style(s.Width(s.Fill), s.Height(historyBarHeight), s.Padding(0, Space12), s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusCard), s.Origin(.5, historyFanOrigin(step, size)), s.Hover(s.Pose(s.Transform{Y: -2})), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick}, Pose: true, Colors: true})).Focusable().Role(ui.RoleButton).Label(S("composer.historyUse") + ": " + prompt).Tooltip(barTip(prompt))
+	row := ui.Row().Key(prompt).Style(s.Width(s.Fill), s.Height(historyBarHeight), s.Padding(0, Space12), s.Gap(Space8), s.Align(s.Center), s.Radius(RadiusCard),
+		s.Origin(.5, historyFanOrigin(step, size)),
+		s.Pose(historyPose(step, lean, false)),
+		s.Hover(s.Pose(historyPose(step, lean, true))),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: MotionQuick, Delay: time.Duration(step) * historyDeal}, Pose: true, Colors: true}),
+		s.Enter(s.Pose(historyDealt(step)))).
+		Focusable().Role(ui.RoleButton).Label(S("composer.historyUse") + ": " + prompt).Tooltip(barTip(prompt))
 	row.OnHover(hovered.Set)
 	row.MaterialFunc(func() ui.Material {
 		if hovered.Get() {
@@ -312,7 +321,6 @@ func (a *App) promptHistoryRow(k core.SessionKey, prompt string, step int, lean,
 	})
 	row.Style(s.Shadow(s.BoxShadow{X: 0, Y: 2, Blur: Space8, Spread: 0, Color: a.pal.Shadow.Alpha(.16)}))
 	row.FocusRing(true)
-	row = enterPose(row, historyDealt(step), ui.Animation{Duration: MotionQuick})
 	row.Children(func() {
 		ui.Text(promptHistorySummary(prompt)).Style(s.FontSize(FontBodySm), s.TextColor(a.pal.Text), s.MaxLines(1), s.Shrink(1), s.MinWidth(0))
 	})

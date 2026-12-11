@@ -129,6 +129,13 @@ func (a *App) finishAnswer(cl *client.Client, form *answerForm, st *answerState,
 	}
 }
 func (a *App) askCard(ask core.Ask) {
+	ui.Dynamic(func() {
+		a.rev.Get()
+		a.askCardBody(ask)
+	})
+}
+
+func (a *App) askCardBody(ask core.Ask) {
 	c := ui.Current()
 	live := ask
 	form := a.bindAnswerForm(live)
@@ -186,9 +193,9 @@ func (a *App) askCard(ask core.Ask) {
 				value := a.askField(askFieldKey(ask.Key(), "secret"))
 				in := a.textInput(value)
 				in.Password(true)
+				in.ReadOnly(form.stale)
 				in.Element = in.Element.Style(s.Grow(1))
-				in.Label(view.AskTitle(ask))
-				in.ReadOnly(form.stale).Disabled(disabled && !form.stale)
+				in.Label(view.AskTitle(ask)).Disabled(disabled && !form.stale)
 				submit := func() {
 					if !disabled && strings.TrimSpace(value.Get()) != "" {
 						a.answerAsk(ask, "", nil, value.Get())
@@ -199,7 +206,9 @@ func (a *App) askCard(ask core.Ask) {
 				})
 				ui.Row().Style(s.Gap(Space8), s.Align(s.Center)).Children(func() {
 					ui.Text(S("ask.secretHint")).Style(s.FontSize(11), s.TextColor(a.pal.Text3), s.Grow(1))
-					a.primaryButton(S("ask.answer")).Disabled(disabled || strings.TrimSpace(value.Get()) == "").OnClick(submit)
+					a.primaryButton(S("ask.answer")).Disabled(func() bool {
+						return disabled || strings.TrimSpace(value.Get()) == ""
+					}).OnClick(submit)
 				})
 			}
 			if ask.CanDismiss {
@@ -256,10 +265,12 @@ func (a *App) clarifyFields(ask core.Ask, disabled, stale bool) {
 		if len(q.Options) > 0 {
 			ui.Row().Style(s.Gap(Space8), s.Wrap(true)).Children(func() {
 				for _, opt := range q.Options {
-					button := a.button(opt).Style(s.Radius(RadiusPill)).Disabled(disabled)
-					if value.Get() == opt {
-						button.Style(s.Background(a.pal.Selected))
-					}
+					button := a.button(opt).Style(s.Radius(RadiusPill), s.Dynamic(func() s.Attr {
+						if value.Get() == opt {
+							return s.Background(a.pal.Selected)
+						}
+						return s.Attr{}
+					})).Disabled(disabled)
 					button.OnClick(func() {
 						value.Set(opt)
 						if len(ask.Questions) == 1 {
@@ -272,9 +283,9 @@ func (a *App) clarifyFields(ask core.Ask, disabled, stale bool) {
 			_, h := windowSize(c)
 			form := a.answerForms[ask.Key()]
 			in := a.textArea(value)
-			in.Lines(1, 6).Placeholder(q.Question)
+			in.Lines(1, 6).Placeholder(q.Question).ReadOnly(stale)
 			in.Element = in.Element.Style(s.MinHeight(0), s.MaxHeight(min(float32(120), h*.16)), s.Padding(Space8, Space8), s.FixedLineHeight(20), s.FontSize(13), s.Width(s.Fill))
-			in.Label(q.Question).ReadOnly(stale).Disabled(disabled && !stale)
+			in.Label(q.Question).Disabled(disabled && !stale)
 			in.OnTextKey(func(key ui.TextKey) bool {
 				if !clarifySubmit(key.Key, key.Mods) {
 					return false
@@ -282,29 +293,33 @@ func (a *App) clarifyFields(ask core.Ask, disabled, stale bool) {
 				a.submitClarify(ask, form, q.ID, key.Text())
 				return true
 			})
-			if in.Focused() && !disabled {
+			ui.Show(func() bool { return in.Focused() && !disabled }, func() {
 				mod := "Ctrl"
 				if runtime.GOOS == "darwin" {
 					mod = "Cmd"
 				}
 				ui.Textf(S("ask.editKeys"), mod).Style(s.FontSize(11), s.TextColor(a.pal.Text3))
-			}
+			})
 		}
 	}
-	ready := true
 	answers := make(map[string]string, len(values))
 	for key, value := range values {
 		answers[key] = value.Get()
-		if strings.TrimSpace(value.Get()) == "" {
-			ready = false
+	}
+	ready := func() bool {
+		for _, value := range values {
+			if strings.TrimSpace(value.Get()) == "" {
+				return false
+			}
 		}
+		return true
 	}
 	if len(ask.Questions) > 1 || len(ask.Questions[0].Options) == 0 {
-		a.primaryButton(S("ask.answer")).Disabled(disabled || !ready).OnClick(func() {
+		a.primaryButton(S("ask.answer")).Disabled(func() bool { return disabled || !ready() }).OnClick(func() {
 			submit = true
 		})
 	}
-	if submit && ready && !disabled {
+	if submit && ready() && !disabled {
 		a.answerAsk(ask, "", answers, "")
 	}
 }

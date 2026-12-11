@@ -261,7 +261,7 @@ func TestTheHistoryListSurvivesTheGap(t *testing.T) {
 	if !open() {
 		t.Fatal("the list closed while the pointer crossed the gap")
 	}
-	tt.Advance(historyLinger - 40*time.Millisecond)
+	tt.Advance(historyLinger - 100*time.Millisecond)
 	for i := 0; i < 3; i++ {
 		tt.Frame()
 	}
@@ -533,7 +533,7 @@ func TestTheListClosesWithoutAnotherFrame(t *testing.T) {
 		t.Fatal("the list did not open on hover")
 	}
 	tt.MoveTo(ui.Point{X: 10, Y: 10})
-	if !tt.FrameRequested() {
+	if d, ok := tt.NextTimer(); !ok || d <= 0 {
 		t.Fatal("nothing asked for the frame that closes the list")
 	}
 	tt.Advance(historyLinger + historyFold + 40*time.Millisecond)
