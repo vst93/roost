@@ -58,7 +58,7 @@ type Client struct {
 	// asks is every pending request, by source and id.
 	asks map[core.AskKey]core.Ask
 	// subs are the listeners for notices.
-	subs []func(core.Notice)
+	subs    []func(core.Notice)
 	changes []func()
 	// status is the last error per source, shown in the header.
 	status       map[core.SourceID]string

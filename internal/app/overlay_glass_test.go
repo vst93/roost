@@ -79,11 +79,9 @@ func TestOverlaySurfaceIsGlassWithOrWithoutAWindowMaterial(t *testing.T) {
 	build := func(vibrancy bool) *ui.Tester {
 		tt := ui.NewTester(func() {
 			c := ui.Current()
-			// TODO(mygo 1.0): .Background(a.pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			c.Root().Style(s.Background(a.pal.Bg))
 			a.overlaySurface(ui.Column().Style(s.Width(200), s.Height(100), s.Radius(12))).
 				Children(func() {
-					// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text("panel").Style(s.FontSize(13), s.TextColor(a.pal.Text))
 				})
 		}, 300, 200)
@@ -129,7 +127,6 @@ func TestOverlayBackdropBlursWhatIsBehind(t *testing.T) {
 	build := func(withBackdrop bool) *ui.Tester {
 		tt := ui.NewTester(func() {
 			c := ui.Current()
-			// TODO(mygo 1.0): .Background(a.pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			c.Root().Style(s.Background(a.pal.Bg))
 			for i := 0; i < 200; i += 2 {
 				ui.Column().Style(s.Position(s.Absolute), s.Left(0), s.Top(float32(i)), s.Right(0), s.Height(1), s.Background(s.RGBA(255, 255, 255, 1)))

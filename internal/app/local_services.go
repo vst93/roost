@@ -145,14 +145,10 @@ func (a *App) enableCandidate(e discovery.Endpoint) {
 
 func (a *App) localServices() {
 	a.settingsHeading(S("local.title"))
-	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Text(S("local.intro")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 	ui.Row().Style(style.Gap(Space8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.discovery.loading {
 			ui.Spinner()
-			// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(S("local.scanning")).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 			a.settingsButton(S("settings.cancel")).OnClick(func() {
 				a.stopDiscovery()
@@ -189,24 +185,17 @@ func (a *App) localServices() {
 			results = append(results, discovery.Result{Endpoint: e})
 		}
 	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(results) == 0 && !a.discovery.loading {
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(S("local.empty")).Style(style.FontSize(12), style.TextColor(a.pal.Text3))
 	}
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, r := range results {
 		r := r
-		// TODO(mygo 1.0): .Border(a.pal.Stroke) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Column().Key(discovery.Key(r.Endpoint)).Style(style.Gap(Space8), style.Padding(Space16), style.Radius(RadiusCard), style.BorderWidth(1), style.BorderColor(a.pal.Stroke)).Material(a.pal.controlGlass()).
 			Children(func() {
 				ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(view.KindLabel(r.Kind)).Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(a.pal.Text), style.Grow(1))
-					// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(discoveryLabel(r.State)).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
 				})
-				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(r.Addr).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 				matches := matchingSources(s, r.Endpoint)
 				if len(matches) == 0 {
@@ -225,7 +214,6 @@ func (a *App) localServices() {
 							label = S("local.disabled")
 						}
 					}
-					// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Text(label+" · "+view.SourceLabel(src)+" · "+string(src.ID)).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
 					if conn, ok := a.client.Conn(src.ID); ok {
 						title := S("conn.connecting")
@@ -234,7 +222,6 @@ func (a *App) localServices() {
 						} else if conn.State != client.StateConnecting {
 							title, _ = sourceFailure(conn.Err)
 						}
-						// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(title).Style(style.FontSize(11), style.TextColor(a.pal.Text2))
 					}
 					ui.Row().Style(style.Gap(Space8), style.Wrap(true)).Children(func() {
@@ -254,7 +241,6 @@ func (a *App) localServices() {
 				}
 			})
 	}
-	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Text(S("local.boundary")).Style(style.FontSize(11), style.TextColor(a.pal.Text3))
 }
 

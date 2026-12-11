@@ -227,7 +227,6 @@ func (a *App) lensLabelOverlay(row lensRow, moving bool) {
 	ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0), s.Gap(Space4), s.Padding(Space4), s.Align(s.Stretch)).
 		PassThrough(true).IgnoreInput(true).AccessHidden(true).Children(func() {
 		for _, option := range row.options {
-			// TODO(mygo 1.0): .MinHeight(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			cell := ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Shrink(1), s.MinHeight(a.actionSize()), s.Radius(RadiusPill), s.Padding(0, Space4), s.Align(s.Center), s.Justify(s.Center))
 			ink := a.pal.Text2
 			if !moving {
@@ -235,11 +234,9 @@ func (a *App) lensLabelOverlay(row lensRow, moving bool) {
 			}
 			cell.Children(func() {
 				if option.glyph != "" {
-					// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Icon(icon(option.glyph)).Style(s.Width(Space16), s.Height(Space16), s.TextColor(ink))
 					return
 				}
-				// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(option.label).Style(s.FontSize(FontLabel), s.TextColor(ink), s.MaxLines(1))
 			})
 		}

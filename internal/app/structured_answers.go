@@ -38,27 +38,20 @@ func (a *App) structuredAnswerFields(ask core.Ask, disabled bool) {
 		if field.Optional {
 			label += " · " + S("ask.optional")
 		}
-		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.Text))
 		if field.Hint != "" {
-			// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(field.Hint).Style(style.FontSize(12), style.TextColor(a.pal.Text2))
 		}
 		if len(field.Options) > 0 {
-			// TODO(mygo 1.0): structuredChoices reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 			a.structuredChoices(field, value, disabled)
 		} else {
-			// TODO(mygo 1.0): textInput reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-			// TODO(mygo 1.0): .MinHeight(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			a.textInput(value).Label(field.Question).Style(style.MinHeight(a.actionSize()), style.Width(style.Fill)).Disabled(disabled)
 		}
 		if field.Optional && value.Peek() == "" {
 			continue
 		}
 		_, err := field.ParseValue(value.Peek())
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if err != nil && value.Peek() != "" {
-			// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(S("ask.invalidValue")).Style(style.FontSize(12), style.TextColor(a.pal.Blocked))
 		}
 		ready = ready && err == nil && (value.Peek() != "" || (field.Multi && field.MinItems == nil))

@@ -96,31 +96,19 @@ func (a *App) findOptionsView() {
 		sel := ui.SelectBase(o.scope)
 		sel.Trigger.Label(S("search.scope")).Style(style.Grow(1), style.Padding(Space4, Space8), style.Radius(RadiusControl), style.MinHeight(a.tapMin())).Material(a.pal.controlGlass()).Children(func() {
 			ui.Row().Style(style.Gap(Space8), style.Align(style.Center)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(o.scope.Peek().String()).Style(style.FontSize(11), style.TextColor(a.pal.Text2), style.Grow(1), style.MaxLines(1))
-				// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Icon(icon("chevron-down")).Style(style.Width(10), style.Height(10), style.TextColor(a.pal.Text3))
 			})
 		})
 		sel.Popup(func(panel ui.Element) {
-			// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 			panel.Style(style.Padding(Space4), style.Radius(RadiusControl), style.Overflow(style.Clip))
 			a.popoverSurface(panel)
-			// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 			_, h := windowSize(c)
-			// TODO(mygo 1.0): .MaxHeight(min(float32(220), h/2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.ScrollView().Key("find-scope-options").Style(style.MaxHeight(min(float32(220), h/2))).Children(func() {
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for i, label := range findScopeLabels {
-					// TODO(mygo 1.0): .MinHeight is an attribute now: put s.MinHeight(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-					// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 					item := sel.Item(findScope(i)).Label(S(label)).Style(style.Padding(Space8, Space12), style.Radius(RadiusControl), style.MinHeight(a.tapMin()))
 					a.popoverItem(item, false, false)
 					item.Children(func() {
-						// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Text(S(label)).Style(style.FontSize(12), style.TextColor(a.pal.Text))
 					})
 				}

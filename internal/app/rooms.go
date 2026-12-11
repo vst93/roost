@@ -34,22 +34,14 @@ func (a *App) roomItems() []sidebarItem { // Group chats in the sidebar.
 	// roomSectionHeader draws the section's heading, in the same inset block as a
 	// session section's: both go through sectionHeading, so a room heading cannot
 	// drift into a slightly different row.
-	// TODO(mygo 1.0): this handler changes a.collapsedRooms, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	// A groups read that failed is said once, under the heading, rather than
 	// as an empty section: the rooms listed above it are the last ones that
 	// were read, and the person needs to know they may be stale.
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// roomsUnavailable reports whether any source this inventory draws failed its
 	// last groups read. It is per inventory for the same reason the section is: a
 	// failure in a source this window is not showing is not this list's news.
 	// roomRow draws one room: its name, how many agents are seated, and what the
 	// room is doing now.
-	// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// roomRowLabel is the row's accessible name: the same three facts the row
 	// draws, in one sentence, because a reader gets no layout.
 	// roomActivity is what the room is doing, in the same vocabulary the session

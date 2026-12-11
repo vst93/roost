@@ -30,7 +30,6 @@ func (a *App) herdrRow(s core.Session, row view.Row, sel bool) {
 	// workspace share every field the spaces layout has — without the title they
 	// would be four identical lines. The title is what herdr's own tab row shows
 	// for the same pane.
-	// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	title := ui.Text(row.Title).Style(style.FontSize(FontBodySm), style.FixedLineHeight(18), style.TextColor(a.pal.Text), style.MaxLines(1))
 	if sel || row.Unread > 0 {
 		title.Style(style.FontWeight(style.Bold))
@@ -91,7 +90,6 @@ func (a *App) herdrField(field herdrtui.SidebarField, status core.Status, first,
 		ink = a.pal.Text
 	case "state_icon":
 		// The mark has no text: its colour is the whole of it.
-		// TODO(mygo 1.0): .Background(a.stateInk(string(status))) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(style.Width(6), style.Height(6), style.Radius(RadiusPill), style.Background(a.stateInk(string(status))), style.NoShrink(true))
 		return
 	case "state_text":
@@ -102,7 +100,6 @@ func (a *App) herdrField(field herdrtui.SidebarField, status core.Status, first,
 			ink = parsed
 		}
 	}
-	// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	text := ui.Text(field.Text).Style(style.FontSize(FontLabel), style.TextColor(ink), style.MaxLines(1), style.Shrink(1), style.MinWidth(0))
 	if field.Bold || first && sel {
 		text.Style(style.FontWeight(style.Bold))
@@ -120,7 +117,6 @@ func (a *App) herdrField(field herdrtui.SidebarField, status core.Status, first,
 // herdrMarks are the row's own facts, drawn after the configured fields.
 func (a *App) herdrMarks(s core.Session, row view.Row) {
 	mark := func(name, label string) {
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Icon(icon(name)).Style(style.Width(11), style.Height(11), style.TextColor(a.pal.Text3), style.NoShrink(true)).
 			Label(label).Tooltip(label)
 	}
@@ -134,8 +130,6 @@ func (a *App) herdrMarks(s core.Session, row view.Row) {
 		mark("lock", S("settings.readonly"))
 	}
 	if row.Unread > 0 {
-		// TODO(mygo 1.0): .TextColor(a.pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(fmt.Sprint(row.Unread)).Style(style.FontSize(FontLabel), style.FixedLineHeight(14), style.FontWeight(style.Bold), style.TextColor(a.pal.Bg), style.Background(a.pal.Text), style.Padding(0, Space4), style.Radius(RadiusPill)).
 			Tooltip(S("sidebar.unread"))
 	}

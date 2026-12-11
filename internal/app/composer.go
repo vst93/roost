@@ -54,37 +54,15 @@ func (a *App) composerView() {
 					// write method with its own permissions, and roost is a console rather
 					// than a chat client — so the room pane ends at the transcript instead of
 					// offering an editor that cannot send.
-					// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-					// TODO(mygo 1.0): .Width(a.proseWidth()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					// TODO(mygo 1.0): .MaxHeight(min(float32(240), h*.24)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					// What is waiting for the turn in front of it sits above the editor, as a
 					// stack of bars: the newest at the bottom, nearest the editor it will go
 					// into, and each one narrow, because a queue is a list of things that have
 					// not happened yet and should not compete with the conversation for room.
-					// TODO(mygo 1.0): .Shadow(a.pal.Shadow.Alpha(.18)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Shadow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					// The editor keeps its session identity across footer state changes.
-					// TODO(mygo 1.0): .MinHeight(size) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): composerStopButton no longer takes a context: give the key to the element it makes with .Key
 					// The history sits beside the send button, on the right where the
 					// actions are, and after the stop button so the two that write
 					// stay together.
-					// TODO(mygo 1.0): composerHistoryButton no longer takes a context: give the key to the element it makes with .Key
-					// TODO(mygo 1.0): composerSubmitButton no longer takes a context: give the key to the element it makes with .Key
-					// TODO(mygo 1.0): textArea no longer takes a context: give the key to the element it makes with .Key
-					// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 					// The editor's native caret and keyboard focus ring serve different input modes.
-					// TODO(mygo 1.0): p.FocusRing takes one radius in 1.0, not four: p.FocusRing(r, radius) (was [4]float32{8, 8, 8, 8})
 					// composerContext is the line under the editor: what the session is running on,
 					// and how full its context is.
 					//
@@ -108,7 +86,6 @@ func (a *App) composerView() {
 					// thinking depth in one control, since they are one choice and their panels were
 					// repeating each other, and the context ring, which is the only number on the
 					// line that changes by itself.
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					// Nothing says "working" here. The header already names the status and the
 					// transcript already draws its own activity line at the end of the
 					// conversation, which is where a person's eyes are while a turn runs; a
@@ -132,11 +109,6 @@ func (a *App) composerView() {
 					// same name and different work.
 					// The room the place has is what the row has: the footer is the width of the
 					// composer, and the place is the first thing on it.
-					// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-					// TODO(mygo 1.0): .TextColor(a.pal.Text3.Alpha(.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(a.pal.Text3.Alpha(.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					// cwdTail is the end of a path, cut to about the room the footer has.
 					//
 					// The end is the part that says which project and which package, so it is what
@@ -151,9 +123,6 @@ func (a *App) composerView() {
 					// At most three components, whatever the room: the footer's job is to say
 					// which project and which package, and a path with five components on it is
 					// a path being printed rather than a place being named.
-					// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					// previousPrompt prefers the transcript so prompts sent from the runtime's own
 					// terminal are available as soon as its transcript catches up.
 					// providerLabelJoin is the panel's title for a route: the provider and the model
@@ -171,16 +140,10 @@ func (a *App) composerView() {
 					// The provider is a word, not a mark. A vendor's icon beside its own name is the
 					// same fact twice, and the name is what a person reads; it is abbreviated when the
 					// room is short.
-					// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 					// The label is assembled to the room the footer has, longest first: the whole
 					// route, then without the provider, then without the depth. The model is the
 					// part a person is looking for, so it is the last to go.
 					// The panel's title says everything the line could not.
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					// TODO(mygo 1.0): .TextColor(a.pal.contextInk(fraction)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					// providerShort is a provider's name when the room is short: the vendor's own
 					// short form, not a cut one, because "magp…" names nothing.
 					// composerPlaceholder is what an empty editor says.

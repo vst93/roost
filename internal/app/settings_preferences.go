@@ -17,55 +17,24 @@ const (
 	settingsRelayPage
 )
 
-var settingsPreferencePages = [...]settingsPage{ // TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+var settingsPreferencePages = [...]settingsPage{
 	// The same control as the filter panel and the quick settings: a flat trough with a
 	// travelling lens, because this row is already inside a dialog of the material. See
 	// lensControl.
-	// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .MinWidth(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// preferenceSlider is a number between lo and hi, as a slider with a tick at each
 	// step and the number in words beside it: a list's length is a range rather than a
 	// few named choices, so the segmented control above would have to grow a segment for
 	// every value, and a pair of arrows asks a person to click their way across.
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .MinWidth(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// The track and the knob are glass, like everything else that sits on this
 	// window's surfaces. Two flat fills on a panel of real material was the one
 	// place the light stopped.
 	//
 	// The knob's glass is drawn first and its rim second, so the knob reads as
 	// a thing on the track rather than a hole in it.
-	// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
 	// The composer's history list: how many recent prompts it offers, and which
 	// end of them is nearest the editor. Both are its own setting rather than a
 	// constant because the right answer is the person's window: a short one has
 	// room for a handful, and a tall one for more.
-	// TODO(mygo 1.0): preferenceSlider no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): preferenceSwitch no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): preferenceChoice no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): preferenceSwitch no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): preferenceSwitch no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	settingsAppearancePage, settingsTerminalPage, settingsRelayPage}
 
 func (p settingsPage) title() string {

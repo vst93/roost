@@ -84,7 +84,6 @@ func TestPhoneIsTheOnlyLayoutWithATabBar(t *testing.T) {
 	// with a growing list of exceptions is a rule that will be wrong again;
 	// an exclusion list is short, stable, and a new interactive role is
 	// covered the day it is added.
-	// TODO(mygo 1.0): ui.RoleAuto is gone: set no role, and the element's own is used
 	// pressToOpen names the control a scene has to press before its surface
 	// exists: a drawn menu, a dropdown's popup panel.
 	// Every remaining overlay is a scene too. The first version of this

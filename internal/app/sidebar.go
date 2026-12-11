@@ -50,7 +50,6 @@ type sidebarState struct {
 	// The heading names what this inventory holds. "Conversations", "Panes"
 	// and "History" are three different things; using one word for all three
 	// made the switch look like a filter rather than a change of subject.
-	// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// The count is a view state, not news, so it lives in the heading and
 	// takes no line of its own. It appears only when something is narrowed:
 	// "matched / total" describes the list against what the sources hold.
@@ -67,14 +66,10 @@ type sidebarState struct {
 	// the conditions change rebuilt the heading's children while the panel
 	// was open, and the keyboard focus went with them. Empty text has no
 	// width, so an inactive heading looks the same as no row at all.
-	// TODO(mygo 1.0): .TextColor(matchedInk) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(totalInk) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// Nothing is drawn on the trigger when conditions are set. The heading
 	// already says what they did ("1 / 6"), which is the stronger statement;
 	// a dot counting the conditions would be the same fact in a weaker form,
 	// and that is what the banner under the heading was before it went.
-	// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-	// TODO(mygo 1.0): this handler changes a.sidebarNav.panel.Get(), which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	// headingCountInks are the two inks the heading's count uses. What the list
 	// shows and what the conditions hide are not the same information, so they are
 	// not the same ink; naming the pair here keeps the view from drifting into two
@@ -82,21 +77,6 @@ type sidebarState struct {
 	// sourceScope is the only range entry. A single source is a static label: a
 	// dropdown that cannot change anything is noise, and each row already says
 	// which source it belongs to.
-	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): ui.SelectBase takes a signal in 1.0, not a pointer: keep a.sidebarNav.source.Get() in a *ui.Signal and pass it
-	// TODO(mygo 1.0): .MinHeight is an attribute now: put s.MinHeight(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Shrink is an attribute now: put s.Shrink(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	// TODO(mygo 1.0): .MaxHeight(min(float32(360), height/2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .MinHeight is an attribute now: put s.MinHeight(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-	// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// The popover edits the live list. Escape, the close button and outside clicks
 	// keep the choices, while Reset clears only the conditions this inventory
 	// actually offers.
@@ -105,7 +85,6 @@ type sidebarState struct {
 	// condition the inventory does not filter on, and a facet cannot be drawn
 	// against the wrong field: the surface names each facet, and the value is looked
 	// up from the facet rather than passed in positionally.
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	// The panel opens below its trigger, so the room it has is the room under
 	// the trigger — not a fraction of the window. Sizing it from the window is
 	// what let a short window push the bottom bar past the window's own edge:
@@ -116,27 +95,19 @@ type sidebarState struct {
 	// to set — its order is the runtime's, changed by dragging — so
 	// for herdr the panel is conditions and shapes only, and its
 	// title says so rather than promising a sort it does not have.
-	// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// What this list is, on one line under the title. The same three
 	// controls mean different things in the three inventories, and
 	// saying which is cheaper than making the person infer it from
 	// the result count. It is a caption, not a paragraph: the panel
 	// is a control surface, and three lines of explanation pushed
 	// the last control below the fold.
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// Only the conditions scroll. The tools entry and Reset stay pinned
 	// to the bottom, so a panel with more facets than room can never put
 	// the way out below the fold — which is what a short window did.
-	// TODO(mygo 1.0): .MaxHeight(controls) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// No search field here. The sidebar has one of its own, in the row
 	// above this panel's trigger, and a second field filtering the same
 	// list was two answers to one question — with the worse one inside a
 	// popup that has to be opened first.
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	// TODO(mygo 1.0): .MinHeight(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-	// TODO(mygo 1.0): .MinHeight(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// sidebarFacet draws one grouped choice list: its heading, then its options in
 	// rows of the facet's own width.
 	// The facet is one or more rows of choices, and a row with the current value on it

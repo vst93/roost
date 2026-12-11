@@ -295,7 +295,6 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// instead of running them on a worker: this is where they run, before the
 		// frame reads any of the state they set.
 		// Paint an opaque base for the sidebar and translucent controls.
-		// TODO(mygo 1.0): .Background(a.pal.conversationCanvas()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// The layout is a function of the room the window has, read from the frame
 		// being built rather than from the window object: that is what lets the
 		// same view be tested at several sizes without a window at all.
@@ -309,11 +308,8 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// edge. A desktop keeps the dialog: inset, all four corners round.
 		// narrowWidth is where the sidebar stops fitting beside the transcript.
 		// wide reports whether the window has room for the sidebar next to the chat.
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		// splitView is the desktop layout: sidebar, transcript, composer.
-		// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
 		// MyGo lays the root out inside the system safe area, including the keyboard.
-		// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
 		// swipeBack is the phone's way out of a conversation: a rightward drag from the
 		// left edge goes back to the session list, as every iOS navigation controller
 		// does.
@@ -379,49 +375,24 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// the same three drawings sit in the sidebar of the desktop layout, so the bar
 		// teaches nothing new. The word is still the accessible name, so a screen
 		// reader and a Tooltip both say which tab it is.
-		// TODO(mygo 1.0): .Background(a.pal.Elevated) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// The transcript can scroll under the header glass. Terminal has its own body
 		// below the same header, while the hidden chat keeps its native editor alive.
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): .Top(inset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(inset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Height(listInset) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gradient(a.pal.conversationCanvas().Alpha(.32)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, ui.GradientFill(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// The transcript, composer and latest button each own a layer. The jump
 		// button gets clearance from the measured dock, including any pending cards.
 		// Keep the list's trailing space in sync with the laid-out dock.
-		// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): this handler changes a.following, a.turnJump, a.turnGlide, a.transcriptScroll, a.list.FollowEnd, a.composerFocus.Get(), a.bodyFocus.Get(), which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		// Cancel any in-progress turn scroll before restoring follow mode.
-		// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-		// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
 		// A single pane behind the sidebar inventory catches light at its perimeter.
 		// The surrounding gutter exposes the shared canvas.
 		// The draggable header holds the brand and the active inventory mode.
-		// TODO(mygo 1.0): .Height(top + ToolbarHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Padding(top) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.AccentText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// All window-level actions live above the inventory. The list below is
 		// deliberately calm: it contains conversations, not another toolbar.
-		// TODO(mygo 1.0): .MinHeight(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … }) (left as it is: the if has an init, an else, or leaves the function)
 		// The list's plus makes a workspace. It used to make a tab, which
 		// left a person who wanted somewhere new to work with a second tab
 		// in the workspace they were already in — and no way to make a
 		// workspace at all.
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … }) (left as it is: the if has an init, an else, or leaves the function)
-		// TODO(mygo 1.0): sidebarSettings no longer takes a context: give the key to the element it makes with .Key
 		// filterNoMatchNotice is the state a filtered list shows: what the list is, and
 		// the one action that brings the rest back. It lives here, with the list, so the
 		// sidebar file keeps its filter panel untouched.
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// sidebarRows flattens the groups into the rows the list shows.
 		// transcriptItem is one row of the transcript list: an event, or the working
 		// tail that follows the last event while a turn runs.
@@ -471,12 +442,10 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// sidebarItemKey is the row's stable identity across builds.
 		// An explanation of the view, not an alert: one sentence, no icon, no
 		// dismiss button, no focus. It scrolls away with the rows it sits above.
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// The same explanation and the same way out the empty list draws, in a
 		// row: the list is not empty because the room section is above it, and
 		// a filter that hides every conversation must still say so and offer
 		// the way back.
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// The header keeps the row's own horizontal inset and radius so its
 		// hover lands inside the sidebar's lens instead of painting across it:
 		// a full-bleed wash on a 320-point sidebar reached the window edge and
@@ -532,14 +501,11 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// Top, right, bottom, left: the left is the stagger (Space8, outside a
 		// row's Space16), the right is the row's own Space16 so the count ends on
 		// the same column as the metadata it sits above.
-		// TODO(mygo 1.0): .MinHeight(max(SectionHeaderHeight, a.tapMin())) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
 		// The hover wash is the row's own state, a step of the same palette
 		// session rows take: an opaque grey on the sidebar's lens reads as a band
 		// drawn over the panel, and it did not match the rows it sits above.
 		// A section label: small, so it takes the reference's open
 		// tracking (0.02em) rather than the display's tight one.
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// The count is about the section, so it belongs at the end of the
 		// line, not beside the name: at the name's edge it read as the rest of
 		// the word ("Terminal 4"). Out here it is a fact about the section, and
@@ -553,9 +519,6 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// mistake, and the eye finds it without being told.
 		// The chevron keeps its box whether or not it is drawn, so the count
 		// does not jump sideways as the pointer arrives.
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Opacity(boolOpacity(showState)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// boolOpacity is a fade that still reserves the space: a control that appears
 		// on hover must not move the things around it when it appears.
 		// Keep a quiet textual distinction even without color perception.
@@ -566,40 +529,26 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// seeing, and it costs the width the title needs. What is worth a mark is the
 		// exception — a conversation on another machine — because that is the one whose
 		// latency, permissions and missing files a person has to remember.
-		// TODO(mygo 1.0): .Background(a.pal.Accent.Alpha(.10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.AccentText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// sessionRow gives the title a full line and keeps secondary information together.
-		// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
 		// A herdr row is drawn the way its own config asks for it, and stops
 		// there. The rest of this function is this window's idea of a useful
 		// row — a source tag, an agent mark, an age — and a person who
 		// configured their sidebar's fields did not ask for those. It is
 		// their terminal's list, mirrored.
-		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// The agent's mark, in every inventory: a history row, a herdr
 		// pane and a live conversation are all "what is this running",
 		// and the answer is the same kind of fact. An agent this window
 		// knows draws its own; one it does not keeps its name, because a
 		// generic mark beside a name reads as "we do not know this one"
 		// while a wrong logo reads as a fact.
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// The row's trailing marks are drawings. Each one is a single
 		// fact about the row — it has a draft, it is pinned, it is a
 		// terminal, it is read-only — and as words they were four short
 		// grey labels competing with the title for the same 320 points.
 		// The word is kept as the accessible name and the tooltip.
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// The state is always drawn, even when it is idle: a column
 		// that is sometimes empty and sometimes not moves the title as
 		// a turn starts and ends.
-		// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Working) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// The close control appears where the pointer is and where the
 		// keyboard focus is. A row is mostly a thing to open, so a
 		// permanent close button beside every title would be a row of
@@ -612,7 +561,6 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// draggable goes on it rather than on the list.
 		// sessionMenu is what a right-click on a row offers: the actions that belong to
 		// a session rather than to the window.
-		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 		// Closing is the one action here that destroys something, so it goes last and
 		// alone, past a separator. It is offered only for a live pane: a Hermes
 		// conversation and a saved history file are records of something that already
@@ -629,12 +577,6 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// Connected and usable, just nothing in it yet.
 		// At 640 the sidebar is the only pane, so it must include the explanation.
 		// Wide windows keep the full explanation in the main pane.
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		// sidebarFooter holds only connection context and the optional demo notice.
 		// It never competes with the conversation list for global navigation actions.
 		// Only a compact status pocket remains below the inventory. It should read
@@ -642,17 +584,10 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// demoNotice says, once, that what is on screen is sample data.
 		// "A preview with sample sessions" when there are none would be a
 		// promise the window does not keep.
-		// TODO(mygo 1.0): .Background(a.pal.Elevated.Alpha(0.34)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(a.pal.Working) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Working) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// isDemo reports whether the only thing connected is the sample source.
 		// connectionLine says, in one short line, whether the sources are reachable.
-		// TODO(mygo 1.0): .Background(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// Only the title and actions need glass. Leave the space between them open to
 		// the transcript, including pointer and wheel input.
-		// TODO(mygo 1.0): .Top(a.headerTop(bar)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Height(surfaceHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// Prev/next conversation are desktop conveniences: a phone has the tab
 		// bar, and three thumb-sized buttons beside a title did not fit at 390
 		// — the fourth one (More, which holds groups and the terminal)
@@ -667,20 +602,9 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// at 880 points it rendered 25 wide, one letter and an ellipsis,
 		// while the path kept its full width. So the detail goes first, and
 		// the title keeps a floor it cannot be squeezed below.
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		// The agent's mark leads the title: it is the first thing that
 		// tells a person which window they are in when several are open,
 		// and it costs one small drawing where a word costs a column.
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		// TODO(mygo 1.0): .Height(surfaceHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Size(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 		// The details control is a switch between two views, as the
 		// reading width is, so it shows the one it switches to.
 		//
@@ -689,7 +613,6 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// they are all open the offer is to fold them again. The two
 		// were the wrong way round, which made the tooltip name the
 		// state it was already in rather than the one a click reached.
-		// TODO(mygo 1.0): bareIconSquare no longer takes a context: give the key to the element it makes with .Key
 		// The drawing is the width the transcript has now, and the
 		// tooltip says what a click does to it.
 		//
@@ -699,7 +622,6 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// so, and an icon cannot. The state is what a person is
 		// looking at the button to confirm; the action is what they
 		// are looking at the tooltip to learn.
-		// TODO(mygo 1.0): bareIconSquare no longer takes a context: give the key to the element it makes with .Key
 		// Closing a pane is offered here as well as on the row and in
 		// its menu: this is where a person is when they decide they are
 		// done with it, and going back to the list to close the thing
@@ -715,10 +637,6 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// duplicate in it. A phone, with no room at all, carries them
 		// all.
 		// Keep this last in the header so the switch shares one right edge in both views.
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): .Size(a.headerSurfaceHeight()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): paneSelector no longer takes a context: give the key to the element it makes with .Key
 		// headerTop is the gap between the window's top and the floating header.
 		//
 		// On a desktop it clears the traffic lights; on a phone the title bar is the
@@ -754,8 +672,6 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// One line, never wrapped: a status pill that broke "needs you" across two
 		// lines grew the header taller than its own height and pushed the path
 		// underneath out of sight.
-		// TODO(mygo 1.0): .Background(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// sourceOf finds a source's configuration.
 		// The sample source behaves like a Hermes one, and saying so is what
 		// lets the failure panel name the command that fixes it.
@@ -784,24 +700,14 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// nowhere. Whoever closed it, this is the frame after.
 		// A writable session's editor takes the focus; a read-only history
 		// has no editor at all, so the transcript itself takes it.
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// The find bar and error banners come and go above this list. Give
 		// the widget (not only its rows) a stable identity before construction.
-		// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
 		// One centred column of reading width: a 1400-point window with the
 		// prose pinned to the left edge is what made the transcript read as
 		// a demo.
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): .Width(prose) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Working) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
 		// A session with no editor still has a body to come back to. It is
 		// focusable only while it holds the keyboard, so it never joins the
 		// header's control row.
-		// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 		// syncTranscriptFollowState mirrors the list's user scroll into the app's
 		// follow flag. The list owns its internal following state, but the view sets
 		// FollowEnd from a.following every frame, so the flag has to be cleared when
@@ -831,14 +737,8 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// that is not one. The pane opens at the room's tail — but a tail that was
 		// cut is worth saying, because a room that begins mid-sentence otherwise
 		// reads as a room that was written that way.
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): .Width(a.proseWidth()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// The herdr transcript loads earlier pages on upward scroll. A fixed
 		// button at the top sits behind its floating session title.
-		// TODO(mygo 1.0): .Width(a.proseWidth()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// readingWidth is how wide the transcript's prose column is. Codex's is about
 		// this: wide enough for a code block, narrow enough to read without turning the
 		// head.
@@ -855,7 +755,6 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// unless the window is narrower than that, in which case the window minus its
 		// gutters. A fixed 720 overflowed a 640-point window and cut every line off at
 		// the right edge, which is what the narrow screenshot showed.
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		// prevEvent is the event before i, or an empty one at the start.
 		// sameRun reports whether two events are the same side of the conversation
 		// continuing, which is what lets a run of tool lines and paragraphs share one
@@ -877,34 +776,22 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// without the pose it appeared rather than landed. Only the local copy
 		// animates — a row read back from the runtime is history, and history
 		// does not move.
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		// RadiusCard, not RadiusPanel: a message bubble is one to
 		// three lines tall, and the panel radius at 20 turns a
 		// one-line message into a pill. The card radius keeps the
 		// corner soft without swallowing the shape.
-		// TODO(mygo 1.0): .Background(a.pal.Bubble) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		// The clock opens a run, so it is drawn before what it times.
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// A group chat has several voices in one log: the speaker opens
 		// the reply, above the text, in the same small grey the clock
 		// uses. Without it a person cannot tell who answered, and the
 		// pane reads as one agent writing both sides.
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// The person's own message is what a turn is anchored on, and it
 		// was drawn in the same quiet ink as a tool line while the reply
 		// was not. It takes the body ink and the body size; the reply keeps
 		// the reading size, which is what a long answer is read at.
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// transcriptMarkdown uses the same native parser for history and the live
 		// excerpt. Stream can render an unfinished fence or inline span in place.
 		// eventTime is the small grey clock that opens a run of events.
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// eventTokens is the turn's accounting, when the runtime reported it.
 		//
 		// It is the quietest thing on the row and the last thing in it: the counts are
@@ -912,38 +799,21 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// digits is not what a person is reading a reply for. They are abbreviated —
 		// 12.4K rather than 12,431 — and the exact number is in the tooltip, which is
 		// where a number that wants to be exact belongs.
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3.Alpha(.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// foldedRow is a tool call or a reasoning block: one monospace line, opened by
 		// a click into its body.
 		// toolName is drawn as a wrench before the row's words, not written into them:
 		// a column of tool rows is scanned for what was touched, and the tool's name
 		// is the same word on every line of it. It stays in the row's accessible name
 		// and its tooltip, so nothing is lost to a screen reader or a hover.
-		// TODO(mygo 1.0): .MinHeight(a.tapMin()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// The arrow is the affordance, so it is the one thing that answers the
 		// pointer; a row of grey glyphs with no change under the cursor reads as
 		// inert text.
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): this handler changes a.contentMode, a.folded, a.folded[e.ID], which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		// An individual click returns to ordinary per-row disclosure so the
 		// toolbar mode never fights a person's next local choice.
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		// A tool call's body arrives with a short fade-and-slide rather than a
 		// jump: the row is a disclosure, and a disclosure that snaps makes the
 		// transcript look like it reflowed by accident. motion() turns this into
 		// an instant change when the system asks for less motion.
-		// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
-		// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
-		// TODO(mygo 1.0): ui.Motion is gone: an element enters and exits with the attributes s.Enter(…) and s.Exit(…), animated by ui.Animate(…) (see docs/ui/migration.md#animation)
-		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(a.pal.Code) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// motion is how long a transition takes in this frame, and the only place that
 		// decides it: negative means "show the change at once", which is what a person
 		// who asked the system for less motion gets.
@@ -957,7 +827,6 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// Duration as "the default 200 ms" and a negative one as "no transition at
 		// all", so zero would turn animation *on* for the people who asked it off —
 		// the opposite of what this is for.
-		// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
 		// colourTransition animates a state change and nothing else: the reference
 		// allows 200 ms ease-out on colour, and forbids displacement or scaling, which
 		// is what makes a desktop app read as a web page imitating one.
@@ -974,7 +843,6 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// It exists because these states used to be a bare line of grey text, which is
 		// what "looks like a demo" means: a person staring at a window that says
 		// "Choose a session" with no hint about where sessions come from.
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// This pane is the window's one display surface: no data, no
 		// controls, just a statement and one action. That is where the
 		// reference's heading size and its serif belong; the body and every
@@ -985,26 +853,17 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// reference's display size on a wide window, its heading on a
 		// narrower one, its subheading on a phone. A single size at every
 		// width is what makes a placeholder look pasted in.
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		// Tracking is part of the size: display serif set at exactly the
 		// font's spacing reads loose at 40 and cramped at 24, so the
 		// reference's -0.01em is applied through Tracking, which derives
 		// the DIPs from the point size.
-		// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// errorPane uses structured, credential-safe diagnostics and a read-only retry.
-		// TODO(mygo 1.0): this handler changes a.loading, a.loadErr, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		// turnRunning reports whether the open session is working.
 		// toastLayer draws the transient messages.
 		// Absolutely positioned, not a row in the flow. As a Fill() column it took
 		// part in the layout, so while a toast was on screen the whole window was
 		// laid out shorter than its own height and the rest stayed black: the
 		// interface visibly jumped whenever a message appeared.
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		// TODO(mygo 1.0): .MaxWidth(min(520, w-2*Space16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// screenView draws a terminal screen capture.
 		//
 		// A pane the runtime cannot name a session file for is read as its screen, and
@@ -1013,12 +872,6 @@ func (a *App) glassSegmented(selected *ui.Signal[int], onChange func(int), label
 		// TUI's own rules and counters into the middle of a chat. It is shown instead as
 		// what it is — a monospace capture in the code surface, folded when it is long,
 		// labelled as a screen rather than as something either side said.
-		// TODO(mygo 1.0): .MinHeight(a.tapMin()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(a.pal.Code) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		labels {
 			segment := parts.Segment().Label(label).Style(style.Grow(1), style.Basis(0), style.MinHeight(a.actionSize()), style.Radius(RadiusPill), style.Background(style.Transparent))
 			if i != index {

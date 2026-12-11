@@ -64,7 +64,6 @@ func (a *App) reorderable() bool {
 		// sprung the row back, and the request goes to the runtime.
 		// Dragged reports the moves since the last frame, and the press ends in the
 		// build after the pointer lets go: that build is the one with no drag left.
-		// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
 		// reorderNeighbour is the row a drag would put the dragged one before.
 		//
 		// The pointer's displacement decides: a row's pitch is the list's row height, so
@@ -83,7 +82,6 @@ func (a *App) reorderable() bool {
 		//
 		// It is a rule rather than a highlight: the drop is a place between rows, and a
 		// background on the row would say "into this row", which is not what happens.
-		// TODO(mygo 1.0): .Background(a.pal.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// rowIndex is where a row sits among the rows a drag moves between.
 		a.inventoryConnections() {
 			if _, ok := c.Adapter.(adapter.Reorderer); ok {

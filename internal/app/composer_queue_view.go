@@ -39,12 +39,9 @@ func (a *App) composerQueue(k core.SessionKey) {
 		// it is on the controls at its end.
 		// A short rule on the left says "not yet": it is the same accent the
 		// transcript uses for the live edge, at the size of a mark.
-		// TODO(mygo 1.0): .Background(a.pal.AccentText.Alpha(.55)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// The age is the one thing that says this is still waiting rather than
 		// arriving: a bar that never changed would look like a message stuck at the
 		// top of a conversation.
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// Sending it now is the person overriding this window's judgement about
 		// when the runtime is ready. They may know something it does not — that the
 		// agent takes prompts mid-turn, that the turn is already finishing — and a

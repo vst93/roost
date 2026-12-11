@@ -60,9 +60,6 @@ func (a *App) sessionInventory(items []sidebarItem) { // paneLens is a transluce
 	// The canvas is uniform, so a costly full-height backdrop blur would look the same.
 	// update keeps the indicator relative to its target as the list scrolls. A
 	// fresh selection starts from the current animated position.
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 
 	var target ui.Rect
 	// The list asks a row for its content only when the row is made or its

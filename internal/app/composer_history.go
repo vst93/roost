@@ -120,7 +120,6 @@ func (a *App) promptHistory(k core.SessionKey) []string { // The number of recen
 	// top one is lean×(count−1) further right than the button, and a fan that ran off the
 	// window would be a list with its top bars cut. In a narrow window the lean goes to
 	// nothing and the list is a plain column, which is the right answer there.
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	// historyPose is where a bar sits in the fan, and where it lifts to under the
 	// pointer: a Mac dock's tile rises and brightens, and a bar does the same, in the
 	// direction it already leans.
@@ -136,8 +135,6 @@ func (a *App) promptHistory(k core.SessionKey) []string { // The number of recen
 	// deals itself out of one point is the whole of the dock's motion — the bars appear
 	// to come out of the button they belong to, one after another, rather than fade into
 	// a column that was there all along.
-	// TODO(mygo 1.0): style.Transform has no Fade: fade with s.Opacity(1 - fade) (Fade .55 was left out)
-	// TODO(mygo 1.0): style.Transform has no Fade: fade with s.Opacity(1 - fade) (Fade 1 was left out)
 	// promptHistory is the prompts this conversation has been sent, oldest first.
 	//
 	// It is read from the transcript rather than kept in a second store: the runtime

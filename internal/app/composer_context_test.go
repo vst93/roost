@@ -12,8 +12,6 @@ import (
 func TestComposerReportsContextAtNarrowWidths(t *testing.T) {
 	for _, reported := range // One control carries the route and the window: at a phone's width the
 	// ring is what stays, because it is the number that changes by itself.
-	// TODO(mygo 1.0): .Background(pal.conversationCanvas()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(a.pal.Panel) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	[]bool{false, true} {
 		a := r11App(t, 3, core.Event{ID: "reply", Role: core.RoleAssistant, Kind: core.EventMessage, Model: "last-recorded-model", Provider: "openai", Tokens: &core.Tokens{In: 300, Out: 40}})
 		k := a.selected.Get()

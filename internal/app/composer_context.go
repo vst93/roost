@@ -70,7 +70,6 @@ func (p Palette) contextInk(fraction float64) style.Color {
 
 func (a *App) contextRing(fraction float64, known bool) {
 	if !known {
-		// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Icon(icon("context")).Style(style.Width(18), style.Height(18), style.TextColor(a.pal.Text3), style.NoShrink(true))
 		return
 	}
@@ -118,9 +117,7 @@ func (a *App) contextDetails(size float32, s core.Session, model, provider strin
 	trigger.FocusRing(true)
 	trigger.Children(func() {
 		a.contextRing(fraction, known)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if known && a.proseWidth() >= 440 {
-			// TODO(mygo 1.0): .TextColor(a.pal.contextInk(fraction)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(percent).Style(style.FontSize(FontLabel), style.TextColor(a.pal.contextInk(fraction))).Unselectable()
 		}
 	})
@@ -133,9 +130,7 @@ func (a *App) contextDetails(size float32, s core.Session, model, provider strin
 				return
 			}
 			ui.Column().Style(style.Gap(Space4)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(title).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text2))
-				// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Text(value).Style(style.FontSize(FontBodySm), style.TextColor(a.pal.Text)).Selectable()
 			})
 		}

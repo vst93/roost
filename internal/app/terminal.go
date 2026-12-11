@@ -164,7 +164,7 @@ func (a *App) readTerminal() {
 func (a *App) closeTerminal() {
 	if a.term != nil && a.term.input != nil && a.term.input.text.Get() != "" {
 		if a.terminalInputs == nil {
-			a.terminalInputs = map[ // TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
+			a.terminalInputs = map[
 			// termPane holds a view of an existing herdr pane or a local auxiliary shell.
 			// err is why it could not start, shown in the pane rather than as a crash.
 			// openTerminal toggles between Chat and the selected pane's Terminal view.
@@ -176,37 +176,14 @@ func (a *App) closeTerminal() {
 			// keeps its scroll offsets), so resetting it here threw that away.
 			// closeTerminal cancels reads and closes only a roost-owned auxiliary shell.
 			// terminalView draws the pane, or the reason it could not start.
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// The native grid keeps its own selection and scrollback. A source without
 			// keystroke support keeps the explicit line field below the screen.
-			// TODO(mygo 1.0): c.WindowHidden() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 			// Give the pane time to echo a short burst of keystrokes before reading.
 			// The shared canvas is uniform here. Tint and a lit rim give the terminal
 			// the same depth as the sidebar lens without blurring the full pane per frame.
-			// TODO(mygo 1.0): .TextColor(ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-			// TODO(mygo 1.0): .Height(a.headerSurfaceHeight()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// Splitting comes right after making a tab, because they are the same kind of
 			// thing: another terminal, either beside this one in the tab row or beside it
 			// inside the tab.
-			// TODO(mygo 1.0): bareIconSquare no longer takes a context: give the key to the element it makes with .Key
-			// TODO(mygo 1.0): this handler changes t.focusGrid, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-			// TODO(mygo 1.0): this handler changes t.copyErr, t.copied, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-			// TODO(mygo 1.0): bareIconSquare no longer takes a context: give the key to the element it makes with .Key
-			// TODO(mygo 1.0): this handler changes t.keyErr, t.pasteErr, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-			// TODO(mygo 1.0): bareIconSquare no longer takes a context: give the key to the element it makes with .Key
-			// TODO(mygo 1.0): .TextColor(a.pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			// TODO(mygo 1.0): .TextColor(a.pal.Blocked) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): textInput no longer takes a context: give the key to the element it makes with .Key
-			// TODO(mygo 1.0): .MinHeight(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Size(a.actionSize()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(a.pal.OnAccent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			// Copy the entire returned text, not just visible lines, with the successful
 			// read's identity/time and truncation warning. No promise of full scrollback.
 			// terminalAvailable reports whether the feature can work here: a phone has no

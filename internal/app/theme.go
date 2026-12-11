@@ -383,7 +383,6 @@ func (p Palette) Theme(dark bool) *ui.Theme {
 // list section keeps no shadow: those sit on the surface, and a shadow under
 // them turns a list into a stack of cards.
 func (p Palette) Elevation(e ui.Element) ui.Element {
-	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 	return e.Style(s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 20, Spread: 0, Color: p.Shadow}))
 }
 
@@ -404,12 +403,10 @@ func (a *App) codeBlock(b *markdown.CodeBlockView) {
 	if b.Language != "" {
 		label = "Code, " + b.Language
 	}
-	// TODO(mygo 1.0): .Background(a.pal.Code) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	box := ui.Column().Style(s.Background(a.pal.Code), s.Radius(RadiusCard), s.AlignSelf(s.Stretch), s.Overflow(s.Clip))
 	box.Role(ui.RoleGroup).Label(label)
 	box.Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Padding(Space4, Space4, 0, Space12)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Text(b.Language).Style(s.FontSize(11), s.TextColor(a.pal.Text3)).Unselectable()
 			ui.Spacer()
 			// Icon only, with the claim as its accessible name: the criterion

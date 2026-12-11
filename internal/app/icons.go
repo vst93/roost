@@ -145,7 +145,6 @@ func wordedIconButton(name, label string, size float32) ui.Element {
 // which is what makes a row of them look like one row.
 func agentMark(agent string, size float32) ui.Element {
 	name, known := agentIcon(agent)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !known {
 		return ui.Icon(icon(name)).Style(s.Width(size), s.Height(size), s.TextColor(s.Transparent))
 	}

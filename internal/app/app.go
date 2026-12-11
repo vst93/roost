@@ -31,8 +31,7 @@ type App struct {
 	win       *mygo.Window
 	ctx       context.Context
 	pendingMu sync.Mutex
-	pending   []func // TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
+	pending   []func
 	// App is the window's whole state. It lives for the run; the view is a function
 	// of it, rebuilt on every frame.
 	// pending holds the callbacks update queued while there was no window to
@@ -143,15 +142,11 @@ type App struct {
 	// Show what this window already knows about the session while the read is
 	// in flight, instead of an empty pane. The read still decides what is
 	// authoritative; this only removes the blank wait in between.
-	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 	// openRoom switches to a group chat and reads its log.
 	//
 	// It shares everything the session path sets up that a room can have — the
 	// selection, the reading position, the transcript pane — and skips what it
 	// cannot: there is no draft, no composer, no terminal and no session row.
-	// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 	// No composer is drawn for a room, so the transcript must not reserve the
 	// space one would have taken.
 	// load starts a cancellable snapshot read on the UI thread. Background

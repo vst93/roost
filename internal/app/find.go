@@ -55,27 +55,15 @@ func (a *App) reindexFind() {
 	for i, e := range // Closing never scrolls or resumes following over a historical match.
 	// Count matching history entries, not raw occurrences inside Markdown. Snapshot
 	// refreshes preserve the selected event by ID, but never navigate implicitly.
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
-	// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): textInput no longer takes a context: give the key to the element it makes with .Key
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	// TODO(mygo 1.0): .TextColor(a.pal.Text3) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// findSpans turns a plain transcript string into runs with the active query
 	// marked in yellow. Matching is literal and follows the same case rule as the
 	// result index, so the visible treatment never disagrees with the counter.
 	// highlightMarkdown preserves Markdown formatting while marking literal text
 	// matches. It only edits parsed text nodes, so code fences and inline code stay
 	// intact. Results are memoized by event while the find surface is open.
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	// The search layer owns the space below the header. It is modal for
 	// pointer routing, but has no scrim: the transcript remains visible
 	// underneath while the panel floats above it.
-	// TODO(mygo 1.0): .Top(a.headerReserve(bar)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .MaxHeight(min(h-a.headerReserve(bar)-Space16, h*.72)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// A result navigation is consumed once, after the first complete history read.
 	// Ordinary refreshes reindex matches but never repeat a search-result jump.
 	a.transcript.Get() {

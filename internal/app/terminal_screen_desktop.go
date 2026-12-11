@@ -655,7 +655,6 @@ func (s *terminalScreen) resumeKeyboard() { s.conn.paused.Store(false) }
 
 func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, fontSize float32, copyOnSelect, ready bool) bool {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.WindowHidden() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 	if !s.resizeRetryAt.IsZero() && !c.WindowHidden().Peek() {
 		if remaining := s.resizeRetryAt.Sub(c.Now()); remaining > 0 {
 			c.After(remaining, func() {
@@ -708,7 +707,6 @@ func (s *terminalScreen) draw(t *termPane, pal Palette, cursorStyle string, font
 		}
 		s.last, s.cols, s.rows = t.screen, cols, rows
 	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	grid := terminal.View(s.view).Key("terminal-grid").Style(mygostyle.Grow(1), mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(0)).
 		Label(S("terminal.grid")).Description(S("terminal.keyboardHint")).FocusRing(true)
 	if t.focusGrid {

@@ -39,7 +39,6 @@ func (a *App) sessionInventoryKind(s core.Session) inventoryKind {
 	return inventoryOf(a.sourceOf(s.Source).Kind)
 }
 func (a *App) inventoryChoices() []inventoryKind { // herdr shows one connection's workspace tree at a time.
-	// TODO(mygo 1.0): .TextColor(a.pal.Text2) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 
 	return []inventoryKind{inventoryHermes, inventoryHerdr, inventoryHistory}
 }
