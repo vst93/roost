@@ -323,9 +323,21 @@ func (a *App) palettePanel() ui.Element {
 	panel.Children(func() {
 		ui.Row().Style(style.Padding(Space16, Space16, Space8, Space16), style.Gap(Space8), style.Align(style.Center)).Children(func() {
 			in := a.panelSearch(ui.Row().Key("palette-query").Style(style.Grow(1)), a.palette.query, S("palette.title"), S("palette.placeholder"))
+			// A watch runs once as it is made, with the value it holds: that
+			// run must not search, as it would search on every rebuild and
+			// every search refreshes, which wakes the build that made it.
+			// A watch runs once as it is made, with the value it holds: that
+			// first run must not search, or the search it makes would refresh
+			// and wake the build that made it. Only a value that differs from
+			// the one the panel was made with starts a search.
+			last := a.palette.query.Peek()
 			ui.Watch(func() string {
 				return a.palette.query.Get()
 			}, func(v, _ string) {
+				if v == last {
+					return
+				}
+				last = v
 				a.searchAll(v)
 			})
 			in.OnTextKey(func(k ui.TextKey) bool {
