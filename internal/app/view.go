@@ -1295,12 +1295,7 @@ func (a *App) sidebar(bar ui.TitleBar) {
 		if !wide() {
 			a.localStorageBanner()
 		}
-		// The heading reads the connections and the filters, which change as
-		// sources come and go: rebuild it with them, not once with the pane.
-		ui.Dynamic(func() {
-			a.rev.Get()
-			a.sidebarControls()
-		})
+		a.sidebarControls()
 		items := a.sidebarItems()
 		a.sessionInventory(items)
 		a.sidebarFooter()

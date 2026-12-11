@@ -283,7 +283,6 @@ func (a *App) nextNeeds() {
 }
 func (a *App) sidebarControls() {
 	a.resolveWorkspaceSource()
-	conns := a.locationConnections()
 	status := a.sidebarFilterStatus()
 	active := a.sidebarFiltersActive()
 	ui.Row().Style(style.Padding(Space8, Space16, Space12, Space16), style.Gap(Space8), style.Align(style.Center)).Children(func() {
@@ -300,7 +299,7 @@ func (a *App) sidebarControls() {
 			ui.Text(totalText).Style(style.FontSize(FontLabel), style.TextColor(totalInk), style.MaxLines(1)).AccessHidden(true)
 		})
 		ui.Spacer()
-		a.sourceScope(conns)
+		a.sourceScope()
 		trigger := bareIconSquare("filter", S("sidebar.filtersLabel"), a.actionSize()).Tooltip(S("sidebar.filtersLabel")).Expanded(a.sidebarNav.panel.Peek())
 		if a.sidebarNav.refocusFilters {
 			trigger.Focus()
@@ -315,7 +314,17 @@ func (a *App) sidebarControls() {
 func (a *App) headingCountInks() (matched, total style.Color) {
 	return a.pal.Text2, a.pal.Text3
 }
-func (a *App) sourceScope(conns []*client.Conn) {
+func (a *App) sourceScope() {
+	// The sources come and go as connections do: this one control is remade
+	// with them, so a second source's filter appears without remaking the
+	// heading around it and losing the focus in it.
+	ui.Dynamic(func() {
+		a.rev.Get()
+		a.sourceScopeBody(a.locationConnections())
+	})
+}
+
+func (a *App) sourceScopeBody(conns []*client.Conn) {
 	c := ui.Current()
 	if len(conns) <= 1 {
 		if len(conns) == 1 {
