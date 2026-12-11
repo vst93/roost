@@ -161,3 +161,20 @@ func (a *App) glassMenu() ui.PopoverMenuButtonOptions {
 		},
 	}
 }
+
+// queueGlass is the bar a message waits in above the editor.
+//
+// It is lighter than a control and darker than the composer's own face: a queued
+// message is not part of the conversation yet, and it must read as sitting on top of
+// the editor rather than inside it.
+func (p Palette) queueGlass() chromeGlass {
+	surface := p.glassSurface(.34, .30)
+	surface.rim = p.glassRim().Alpha(.18)
+	return surface
+}
+
+// queueGlassHover is the same bar under the pointer, which is how it says it can be
+// taken back.
+func (p Palette) queueGlassHover() chromeGlass {
+	return p.glassSurface(.44, .40)
+}

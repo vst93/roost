@@ -295,6 +295,12 @@ func TestKeyboardSendsMessage(t *testing.T) {
 	t.Logf("STATE G0/G1 target=%v other=%v working/not ready, Tab attempts=%d bounds=%+v; non-target snapshot keys=%d",
 		target, other, tabs, field.Bounds, len(before))
 
+	// The fixture reports the target as working. This test is about the keyboard path
+	// and the draft's isolation, not about what a send during a turn does — that is
+	// queued, and has its own test — so the turn is ended for this case.
+	holdTurn := a.holdTurn
+	a.holdTurn = func() bool { return false }
+	defer func() { a.holdTurn = holdTurn }()
 	const text = "  Keyboard · 草稿  \n\nkeep this line"
 	tt.Type("  Keyboard · 草稿  ")
 	tt.Key(0, ui.KeyEnter)

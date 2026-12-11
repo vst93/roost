@@ -46,8 +46,8 @@ func (a *App) promptHistory(k core.SessionKey) []string {
 		seen[text] = true
 		newest = append(newest, text)
 	}
-	if a.sent != nil && a.selected == k {
-		add(a.sent.Text)
+	if sent := a.sent[k]; sent != nil {
+		add(sent.Text)
 	}
 	if st := a.local.Get(k); st.LastSent != "" {
 		add(st.LastSent)

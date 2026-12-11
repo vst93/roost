@@ -89,11 +89,24 @@ type App struct {
 	preview               *core.Event
 	previewVersion        uint64
 	previewDone           bool
-	// sent is the message this window just sent and has not yet seen come back
-	// from the runtime. It is drawn at once, so a person sees their own words
-	// the moment they press the key rather than when the agent starts answering;
-	// it is dropped when the read returns it, or when the send fails.
-	sent          *core.Event
+	// sent holds the messages this window just sent and has not yet seen come back
+	// from the runtime, by session. It is drawn at once, so a person sees their own
+	// words the moment they press the key rather than when the agent starts
+	// answering; each entry is dropped when that session's read returns it, or when
+	// the send fails.
+	//
+	// It is a map rather than one field because a send is a session's, not the
+	// window's. As one field, a message sent in one conversation was drawn at the
+	// foot of every conversation opened before the read returned it — and if that
+	// read never came, the line stayed in all of them.
+	sent map[core.SessionKey]*core.Event
+	// queued holds messages a person sent while a turn was running, by session. They
+	// are this window's, not the runtime's: the runtime has no queue, and a message
+	// written into a pane's input buffer mid-turn is a message nobody may ever read.
+	queued map[core.SessionKey][]queuedMessage
+	// holdTurn, when set, overrides turnBusy: a test whose fixture always reports a
+	// running turn can end it for one case.
+	holdTurn      func() bool
 	restoreOnLoad bool
 	autoSelect    bool
 
@@ -725,8 +738,8 @@ func (a *App) load(k core.SessionKey) {
 			// The read has the message now, so the local copy goes: keeping it
 			// would show the person's line twice, once as theirs and once as the
 			// runtime's.
-			if a.sent != nil && a.selected == k && transcriptHasUserText(page.Events, a.sent.Text) {
-				a.sent = nil
+			if sent := a.sent[k]; sent != nil && transcriptHasUserText(page.Events, sent.Text) {
+				delete(a.sent, k)
 			}
 			a.rememberTranscript(k)
 			a.reindexFind()
@@ -744,6 +757,12 @@ func (a *App) load(k core.SessionKey) {
 				a.transcriptRefreshPending = false
 				a.scheduleTranscriptRefresh()
 			}
+			// A read is the moment this window learns whether the turn that held a
+			// queued message has ended. The release is asked for here, and every
+			// session with a queue is asked about, not only this one: a message
+			// queued in a conversation the person has since left still deserves to
+			// go out when its turn ends.
+			a.releaseQueues()
 		})
 	}()
 }
@@ -1350,6 +1369,14 @@ func (a *App) send() {
 		a.toastErr(S(hint))
 		return
 	}
+	// A message sent while a turn is running waits above the composer until the turn
+	// ends. The runtime has no queue: herdr's pane takes the bytes into its input
+	// buffer, where the agent may never look, and ACP refuses. Sending anyway would
+	// be this window deciding what the runtime meant.
+	if a.turnBusy(k) {
+		a.enqueue(k, text)
+		return
+	}
 	if err := a.local.Update(k, func(s *store.SessionLocal) {
 		s.Draft = text
 		s.DraftUnconfirmed = true
@@ -1366,7 +1393,10 @@ func (a *App) send() {
 	// read looks like a key that did nothing. The event is marked local so the
 	// transcript can draw it as the person's own line, and it is dropped when the
 	// read returns the same text.
-	a.sent = &core.Event{
+	if a.sent == nil {
+		a.sent = make(map[core.SessionKey]*core.Event)
+	}
+	a.sent[k] = &core.Event{
 		ID: localSentID, Kind: core.EventMessage, Role: core.RoleUser,
 		Text: text, At: time.Now(), Streaming: true,
 	}
@@ -1379,7 +1409,7 @@ func (a *App) send() {
 		a.update(func() {
 			delete(a.draining, k)
 			if err != nil {
-				a.sent = nil
+				delete(a.sent, k)
 				a.toastErr(S("composer.sendUnconfirmed"))
 				a.refresh()
 				return
@@ -1615,6 +1645,16 @@ func (a *App) persistDraft() bool {
 // is what makes closing the window mid-reply harmless.
 func (a *App) restoreDraft(k core.SessionKey) {
 	a.composer = a.local.Get(k).Draft
+}
+
+// releaseQueues sends whatever has been waiting for a turn that has ended.
+//
+// It runs after a read rather than on a timer: the read is what says a turn ended, and
+// a timer would either be too slow to feel like sending or too fast to be one read.
+func (a *App) releaseQueues() {
+	for k := range a.queued {
+		a.releaseQueue(k)
+	}
 }
 
 func (a *App) refresh() {

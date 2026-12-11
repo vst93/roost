@@ -1807,9 +1807,9 @@ func (a *App) transcriptRows() (rows []core.Event, live int) {
 	// thing that says the key did something. It is not a preview — it is their
 	// line, already sent — so it is appended rather than merged, and the
 	// transcript's own copy replaces it when the read returns.
-	if a.sent != nil && a.hasSel {
-		if !transcriptHasUserText(a.transcript, a.sent.Text) {
-			rows = append(append([]core.Event(nil), rows...), *a.sent)
+	if sent := a.sent[a.selected]; sent != nil && a.hasSel {
+		if !transcriptHasUserText(a.transcript, sent.Text) {
+			rows = append(append([]core.Event(nil), rows...), *sent)
 		}
 	}
 	if a.preview == nil || !a.hasSel {

@@ -108,6 +108,11 @@ func (a *App) composerView(c *ui.Context) {
 		if st.DraftUnconfirmed && st.Draft == a.composer && !a.draining[k] {
 			ui.Text(c, S("composer.sendUnconfirmed")).FontSize(FontLabel).TextColor(a.pal.Blocked).Wrap()
 		}
+		// What is waiting for the turn in front of it sits above the editor, as a
+		// stack of bars: the newest at the bottom, nearest the editor it will go
+		// into, and each one narrow, because a queue is a list of things that have
+		// not happened yet and should not compete with the conversation for room.
+		a.composerQueue(c, k)
 		ui.Column(c.Key("composer-glass")).Padding(Space4, Space8, Space8, Space8).Gap(Space4).Radius(RadiusPanel).
 			Material(a.pal.composerGlass()).
 			Shadow(0, 6, Space16, 0, a.pal.Shadow.Alpha(.18)).Children(func() {

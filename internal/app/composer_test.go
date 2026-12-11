@@ -124,7 +124,13 @@ func TestComposerHandsOffToRuntimeOnceAndKeepsUnconfirmedDraft(t *testing.T) {
 	if err := a.local.Update(k, func(st *store.SessionLocal) { st.Queue = []string{"older message"} }); err != nil {
 		t.Fatal(err)
 	}
-	a.applyNotice(core.Notice{Source: k.Source, Session: k.ID, Status: core.StatusIdle})
+	// The fixture reports the session working, which is what a second prompt waits
+	// for. This test is about the handoff and the kept draft, so the turn is ended
+	// first: a send during a turn is queued, which is a different path with its own
+	// test. Ending it is the fixture's own job — see promptFixture.List.
+	holdTurn := a.holdTurn
+	a.holdTurn = func() bool { return false }
+	defer func() { a.holdTurn = holdTurn }()
 	text := "  exact multiline\n    keep the indentation\n"
 	a.composer = text
 	a.send()
