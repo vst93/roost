@@ -2239,12 +2239,15 @@ func (a *App) transcriptView(listInset, composerInset float32, trackTurn bool) {
 		// person is there, and to hold its place while they are not. A list
 		// that follows by itself counts its bottom inset as the end, so a
 		// view inside that inset would never stop following.
-		// Opening a conversation shows its end; a saved reading position
-		// moves it back there once the rows hold it.
-		transcript.ScrollToEnd()
+		// A conversation that follows shows its end when its rows arrive;
+		// a saved reading position moves it back once the rows hold it.
+		if a.following.Peek() {
+			transcript.FollowEnd()
+			transcript.FollowAnimation(ui.Smooth)
+		}
 		ui.Watch(func() int { return len(a.transcriptFeed.Get()) }, func(_, _ int) {
 			if a.following.Peek() {
-				transcript.ScrollToEnd()
+				transcript.FollowEnd()
 			} else {
 				transcript.HoldPlace()
 			}
