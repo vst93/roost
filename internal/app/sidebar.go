@@ -385,11 +385,10 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 			// the way out below the fold — which is what a short window did.
 			ui.Scroll(c.Key("sidebar-filter-controls")).MaxHeight(controls).Children(func() {
 				ui.Column(c).Gap(Space8).Padding(0, Space12, Space12, Space12).Children(func() {
-					in := a.panelSearch(c, ui.Row(c.Key("sidebar-filter-query")).Shrink(0), &n.query,
-						S("sidebar.filter"), S("sidebar.filterHint"))
-					if in.Changed() {
-						a.sidebarList.ScrollTo(0, ui.Start)
-					}
+					// No search field here. The sidebar has one of its own, in the row
+					// above this panel's trigger, and a second field filtering the same
+					// list was two answers to one question — with the worse one inside a
+					// popup that has to be opened first.
 					for _, section := range surface.sections {
 						if section.facet != nil {
 							if value := a.facetValue(kind, section.facet.label); value != nil {
@@ -444,11 +443,20 @@ func (a *App) sidebarFilterPanel(c *ui.Context, trigger ui.Element) {
 // rows of the facet's own width.
 func (a *App) sidebarFacet(c *ui.Context, facet sidebarFacet, value *int) {
 	perRow := max(1, facet.perRow)
-	ui.Column(c).Gap(Space4).Role(ui.RoleRadioGroup).Label(S(facet.label)).Children(func() {
+	ui.Column(c).Gap(Space8).Role(ui.RoleRadioGroup).Label(S(facet.label)).Children(func() {
 		a.label(c, S(facet.label), a.pal.Text3)
+		// One trough per row of choices, not a pane of glass per choice.
+		//
+		// Each option used to be its own glass capsule, so a facet of three was three
+		// pieces of material side by side — and a panel of five facets was fifteen. The
+		// material stopped saying anything because it was everywhere. This is the same
+		// arrangement a segmented control uses: one track, and the choice inside it as a
+		// fill. The glass says "these belong together"; the fill says "this one".
 		for start := 0; start < len(facet.options); start += perRow {
 			end := min(len(facet.options), start+perRow)
-			ui.Row(c).Gap(Space4).Children(func() {
+			track := ui.Row(c).Gap(Space4).Padding(Space4).Radius(RadiusPill).
+				Material(a.pal.segmentedTrack())
+			track.Children(func() {
 				for _, option := range facet.options[start:end] {
 					a.sidebarFilterChoice(c.Key(option.key), value, option.value, S(option.key))
 				}
@@ -457,18 +465,23 @@ func (a *App) sidebarFacet(c *ui.Context, facet sidebarFacet, value *int) {
 	})
 }
 
+// sidebarFilterChoice is one choice inside a facet's trough.
+//
+// The chosen one is a solid capsule in the accent, the way a segmented control's choice
+// is: the track is the material, and the choice is what sits in it. Hover is a wash, not
+// another pane of glass.
 func (a *App) sidebarFilterChoice(c *ui.Context, value *int, option int, label string) {
 	checked := *value == option
 	b := ui.ButtonBase(c).Label(label).Role(ui.RoleRadio).Checked(checked).Grow(1).Basis(0).
 		MinHeight(a.actionSize()).Radius(RadiusPill).Padding(0, Space4)
 	ink := a.pal.Text2
-	if checked {
-		ink = a.pal.AccentText
-	}
-	if b.Hovered() || b.Pressed() {
-		b.Material(a.pal.controlGlassHover())
-	} else {
-		b.Material(a.pal.controlGlass())
+	switch {
+	case checked:
+		ink = a.pal.OnAccent
+		b.Background(a.pal.AccentFill)
+	case b.Hovered() || b.Pressed():
+		ink = a.pal.Text
+		b.Background(a.pal.hoverWash())
 	}
 	b.Children(func() {
 		text := ui.Text(c, label).FontSize(12).TextColor(ink).MaxLines(1)

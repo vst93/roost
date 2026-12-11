@@ -363,6 +363,10 @@ func (a *App) terminalHeaderActions(c *ui.Context) {
 		if a.terminalCreator(t.key.Source) != nil && bareIconSquare(c, "plus", S("terminal.new"), a.actionSize()).Disabled(a.creatingTerminal).Clicked() {
 			a.createTerminal(t.pane)
 		}
+		// Splitting comes right after making a tab, because they are the same kind of
+		// thing: another terminal, either beside this one in the tab row or beside it
+		// inside the tab.
+		a.splitButtons(c, t.pane)
 		if keyboard && !compactTools {
 			b := bareIconSquare(c.Key("focus-grid"), "keyboard", S("terminal.focus"), a.actionSize()).AccessSelected(t.nativeFocused).Disabled(!ready)
 			if t.nativeFocused && ready {

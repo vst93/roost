@@ -68,6 +68,29 @@ type Closer interface {
 	CloseSession(ctx context.Context, session core.Session) error
 }
 
+// SplitDirection is which way a pane is cut.
+//
+// The two names are the runtime's: a split goes *right* or *down* from the pane it cuts,
+// which is why there is no "left" or "up" — those are the same cuts, taken from the other
+// side, and herdr's own API has only two directions for the same reason.
+type SplitDirection int
+
+const (
+	// SplitRight puts the new pane beside this one, sharing the width.
+	SplitRight SplitDirection = iota
+	// SplitDown puts the new pane under this one, sharing the height.
+	SplitDown
+)
+
+// Splitter cuts a pane in two on its runtime.
+//
+// A split is a runtime operation rather than a window one: the layout is herdr's, the
+// panes inside it are real terminals, and a client that drew its own grid would be
+// showing a workspace the terminal did not have.
+type Splitter interface {
+	SplitPane(ctx context.Context, session core.Session, direction SplitDirection) (paneID string, err error)
+}
+
 // CommandRunner runs a UI command supported by the runtime for this session.
 type CommandRunner interface {
 	RunCommand(ctx context.Context, session core.Session, name, arg string) (string, error)

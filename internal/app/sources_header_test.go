@@ -298,10 +298,16 @@ func TestFilterPanelHoldsControlsAndKeepsConditions(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, key := range []string{"sidebar.filter", "sidebar.hasDraft", "sidebar.pinnedOnly", "sidebar.sortRecent"} {
+	for _, key := range []string{"sidebar.hasDraft", "sidebar.pinnedOnly", "sidebar.sortRecent"} {
 		if _, ok := tt.Find(S(key)); !ok {
 			t.Errorf("G3 the open panel is missing %q", key)
 		}
+	}
+	// The panel holds no search field: the sidebar has one of its own in the row above
+	// the trigger, and a second field filtering the same list was two answers to one
+	// question, with the worse one inside a popup that has to be opened first.
+	if _, ok := tt.Find(S("sidebar.filter")); ok {
+		t.Error("the filter panel repeats the sidebar's search field")
 	}
 	if a.sidebarNav.sort != orderDefault {
 		t.Errorf("G3 default order is %d, want newest first", a.sidebarNav.sort)

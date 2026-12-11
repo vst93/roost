@@ -130,7 +130,10 @@ type App struct {
 	reorder reorderState
 	// closingSession is true while a pane's close is in flight, so a second press
 	// does not send a second close.
-	closingSession      bool
+	closingSession bool
+	// splittingPane is true while a split is in flight, so a second press does not ask
+	// for a second cut of a pane that is about to change.
+	splittingPane       bool
 	inventory           inventoryKind
 	inventoryFilters    [inventoryCount]sidebarState
 	collapsedWorkspaces map[workspaceKey]bool

@@ -200,12 +200,13 @@ func (p Palette) switchKnob() chromeGlass {
 	return p.glassSurface(.92, .88)
 }
 
-// segmentSelected is the glass under a chosen segment.
+// chosenRow is the glass under a popover's chosen row.
 //
-// A segmented control's chosen segment was a transparent hole, which on a glass track
-// read as a gap rather than as a raised choice. As glass it is the same material lifted
-// one step: the track is the trough, the choice is the thing sitting in it.
-func (p Palette) segmentSelected() chromeGlass {
+// Not under a segmented control's chosen segment: that track is already the material,
+// and a second sheet of it inside read as glass stacked on glass for no reason. A popover
+// is different — its rows are on the panel rather than in a trough, so the chosen one has
+// to be told apart from the panel it sits on.
+func (p Palette) chosenRow() chromeGlass {
 	surface := p.glassSurface(.55, .50)
 	surface.rim = p.glassRim().Alpha(.20)
 	return surface
@@ -231,7 +232,7 @@ func (p Palette) menuItemHover() chromeGlass {
 func (a *App) popoverItem(item ui.Element, highlighted, chosen bool) ui.Element {
 	switch {
 	case chosen:
-		surface := a.pal.segmentSelected()
+		surface := a.pal.chosenRow()
 		surface.tint = a.pal.Selected.Alpha(.90)
 		item.Material(surface)
 	case highlighted:

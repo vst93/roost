@@ -21,7 +21,7 @@ func TestEveryControlIsTheWindowsMaterial(t *testing.T) {
 		{"a switch's track, off", p.switchTrack(false)},
 		{"a switch's track, on", p.switchTrack(true)},
 		{"a switch's knob", p.switchKnob()},
-		{"a chosen segment", p.segmentSelected()},
+		{"a popover's chosen row", p.chosenRow()},
 		{"a menu row under the pointer", p.menuItemHover()},
 		{"a waiting message", p.queueGlass()},
 		{"the same, under the pointer", p.queueGlassHover()},
@@ -64,7 +64,7 @@ func TestAPopoverTellsChosenFromPointedAt(t *testing.T) {
 	// The two surfaces differ in tint, which is what makes the states tell apart at a
 	// glance rather than by remembering which one moves.
 	hover := a.pal.menuItemHover()
-	chosen := a.pal.segmentSelected()
+	chosen := a.pal.chosenRow()
 	if hover.tint == chosen.tint {
 		t.Error("the chosen row and the pointed-at row are the same tint")
 	}
