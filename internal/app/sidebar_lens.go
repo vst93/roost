@@ -85,7 +85,12 @@ func (a *App) sessionInventory(items []sidebarItem) { // paneLens is a transluce
 				p.AnimationFrameRate(60)
 			}
 		}
-	}).Children(func() {
+	})
+	// The empty state is a sibling of the list, not one of its children: a
+	// virtual list mounts its own rows, and a binding inside it would not run
+	// again as the state it shows changes.
+	ui.Dynamic(func() {
+		a.rev.Get()
 		if a.sidebarFilterStatus().listed > 0 {
 			a.filterNoMatchNotice()
 		} else if a.inventory == inventoryHerdr {

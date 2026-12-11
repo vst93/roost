@@ -59,6 +59,7 @@ type Client struct {
 	asks map[core.AskKey]core.Ask
 	// subs are the listeners for notices.
 	subs []func(core.Notice)
+	changes []func()
 	// status is the last error per source, shown in the header.
 	status       map[core.SourceID]string
 	cancels      map[core.SourceID]context.CancelFunc
@@ -286,6 +287,7 @@ func (c *Client) pump(ctx context.Context, conn *Conn) error {
 		}
 	}
 	c.mu.Unlock()
+	c.stateChanged()
 	// Rooms are read once here so the first paint already has them; afterwards
 	// they follow the same tick as the session list, plus the runtime's own
 	// change events.
@@ -373,6 +375,7 @@ func (c *Client) fail(conn *Conn, err error, reconnecting bool) {
 	}
 	c.status[id] = err.Error()
 	c.mu.Unlock()
+	c.stateChanged()
 	for _, notice := range retired {
 		c.notify(notice)
 	}
@@ -618,6 +621,25 @@ func (c *Client) Subscribe(fn func(core.Notice)) {
 	c.mu.Lock()
 	c.subs = append(c.subs, fn)
 	c.mu.Unlock()
+}
+
+// OnStateChange calls fn whenever a connection's state changes. It is what the
+// window follows to show a source going offline or coming back; fn runs on the
+// goroutine that changed the state.
+func (c *Client) OnStateChange(fn func()) {
+	c.mu.Lock()
+	c.changes = append(c.changes, fn)
+	c.mu.Unlock()
+}
+
+// stateChanged tells the listeners a connection's state moved.
+func (c *Client) stateChanged() {
+	c.mu.Lock()
+	fs := append([]func(){}, c.changes...)
+	c.mu.Unlock()
+	for _, fn := range fs {
+		fn()
+	}
 }
 
 func (c *Client) notify(n core.Notice) {

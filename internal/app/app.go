@@ -1041,6 +1041,9 @@ func (a *App) scheduleTranscriptRefresh() {
 	})
 }
 func (a *App) subscribeClient() {
+	a.client.OnStateChange(func() {
+		a.update(func() { a.bump() })
+	})
 	cl := a.client
 	cl.Subscribe(func(n core.Notice) {
 		if a.client == cl {

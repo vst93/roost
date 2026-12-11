@@ -121,13 +121,10 @@ func (a *App) preferenceChoice(label string, index int, options []string, change
 		}
 		width := min(float32(340), max(float32(220), w-2*Space16))
 		ui.Row().Style(style.Width(width), style.MinWidth(width), style.MinHeight(max(a.segmentedHeight(), settingsControlHeight()+2*Space4))).Children(func() {
-			before := index
 			a.lensControl([]lensRow{row}, func(_, option int) {
 				index = option
+				change(option)
 			})
-			if index != before {
-				change(index)
-			}
 		})
 	})
 }
@@ -149,9 +146,14 @@ func (a *App) preferenceSlider(label string, value, lo, hi int, change func(int)
 			ui.Text(fmt.Sprint(value)).Style(style.FontSize(FontLabel), style.TextColor(a.pal.Text), style.MinWidth(Space16), style.TextAlign(style.End))
 			v := ui.NewSignal(float64(value))
 			ui.StepSlider(v, float64(lo), float64(hi), 1).Style(style.Grow(1)).Label(label)
+			primed := newLocal(func() bool { return false })
 			ui.Watch(func() float64 {
 				return v.Get()
 			}, func(nv, _ float64) {
+				if !*primed {
+					*primed = true
+					return
+				}
 				change(int(nv))
 			})
 		})
@@ -188,9 +190,14 @@ func (a *App) settingsSwitch(label string, value, disabled bool, change func(boo
 			}
 			a.pal.switchKnob().PaintMaterial(p, knob, [4]float32{8, 8, 8, 8})
 		})
+		primed := newLocal(func() bool { return false })
 		ui.Watch(func() bool {
 			return sig.Get()
 		}, func(v, _ bool) {
+			if !*primed {
+				*primed = true
+				return
+			}
 			change(v)
 		})
 	})

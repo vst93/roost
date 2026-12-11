@@ -405,6 +405,9 @@ func TestOfflineRetryRecovers(t *testing.T) {
 				t.Fatal(err)
 			}
 			waitConnState(t, a, "demo", client.StateConnected)
+			// The retry's completion is handed to the UI thread; let it run
+			// before the frame that should show the recovered state.
+			waitTickOf(a)
 			tt.Frame()
 			mustShow(t, tt.Texts(), i18n.S("state.noSessionsTitle"))
 			mustNotShow(t, tt.Texts(), i18n.S("session.noneHint"))

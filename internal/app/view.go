@@ -19,6 +19,13 @@ import (
 	"time"
 )
 
+// settingsKey is which settings page is shown.
+type settingsKey struct {
+	section settingsSection
+	page    settingsPage
+	sources bool
+}
+
 // navKey is what a rebuild of the whole page depends on: which screen, which
 // session is read, whether a terminal shows, and the window's room.
 type navKey struct {
@@ -53,8 +60,13 @@ func (a *App) View() {
 		}
 	}, func(navKey) {
 		if a.screen.Get() == ScreenSettings {
-			ui.Dynamic(func() {
+			// The settings page remakes only when the page or section changes:
+			// its controls hold their own state, and remaking on every saved
+			// setting lost the press that made it.
+			ui.DynamicOn(func() settingsKey {
 				a.rev.Get()
+				return settingsKey{section: a.settingsSection, page: a.settingsPage, sources: a.settingsSources}
+			}, func(settingsKey) {
 				a.settingsView()
 			})
 			a.paletteView()
