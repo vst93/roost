@@ -185,42 +185,29 @@ func (a *App) promptHistory(k core.SessionKey) []string {
 	return newest
 }
 
-// barLine is a message as one of the composer's bars says it: one line, made of the
-// first lines of the message that say something.
+// barLine is a message as one of the composer's bars says it: one line of its
+// first words, cut at a word.
 //
-// A bar is a single short line, and a prompt is often several paragraphs — or a log
-// pasted whole, with blank lines and tabs in front of what it says. Newlines and
-// tabs inside that line are folded to single spaces, because a tab has no column to
-// line up with in a bar and only shows as a ragged gap; blank lines in front are
-// skipped, because a bar that took the first of them would show nothing at all.
-//
-// A line that holds no letter or digit — the "[" a JSON array opens with, the "---"
-// above a heading — is kept, but the bar goes on to the next line, so a row says
-// what the message is rather than which bracket it starts with.
+// A bar is one short line, and a message is often several paragraphs or a pasted
+// log. So the control characters that would break the line — newlines, tabs, and
+// the rest of the invisibles a terminal or an editor leaves in a paste — are folded
+// into single spaces, and what is left is the beginning of the message, cut where
+// the bar ends. Nothing else about it is interpreted: a JSON prompt reads "[ { \"a\":
+// 1" like the text it is.
 func barLine(text string, max int) string {
-	var words []string
-	for _, line := range strings.Split(text, "\n") {
-		if fields := strings.Fields(line); len(fields) > 0 {
-			words = append(words, fields...)
-			if saysSomething(fields) {
-				break
-			}
-		}
-	}
-	return core.TrimTitle(strings.Join(words, " "), max)
+	return core.TrimTitle(barPlain(text), max)
 }
 
-// saysSomething reports whether a line holds a letter or a digit, as "[", "{" or
-// "---" do not.
-func saysSomething(words []string) bool {
-	for _, w := range words {
-		if strings.IndexFunc(w, func(r rune) bool {
-			return unicode.IsLetter(r) || unicode.IsDigit(r)
-		}) >= 0 {
-			return true
+// barPlain folds the control characters out of a message: the newlines, tabs and
+// invisibles a paste leaves behind become single spaces, so what comes out is one
+// paragraph of the message's own words.
+func barPlain(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			return ' '
 		}
-	}
-	return false
+		return r
+	}, text)
 }
 
 // barTip is a message as a bar's tip says it: one paragraph, cut at a word where it
@@ -234,7 +221,7 @@ func saysSomething(words []string) bool {
 const barTipLimit = 100
 
 func barTip(text string) string {
-	return core.TrimTitle(text, barTipLimit)
+	return core.TrimTitle(barPlain(text), barTipLimit)
 }
 
 // promptHistorySummary is one prompt as a history bar: its first line, cut at a

@@ -88,29 +88,29 @@ func (a *App) preferenceChoice(c *ui.Context, label string, index int, options [
 	})
 }
 
-// preferenceStepper is a number between lo and hi, as a pill of a minus, the
-// number and a plus: a list's length has a range, not a few named choices, so the
-// segmented control above would have to grow a segment for every value.
-func (a *App) preferenceStepper(c *ui.Context, label string, value, lo, hi int, fewer, more string, change func(int)) {
-	ui.Row(c).MinHeight(52).Padding(Space8, 0).Gap(Space16).AlignItems(ui.Center).Children(func() {
+// preferenceSlider is a number between lo and hi, as a slider with a tick at each
+// step and the number in words beside it: a list's length is a range rather than a
+// few named choices, so the segmented control above would have to grow a segment for
+// every value, and a pair of arrows asks a person to click their way across.
+func (a *App) preferenceSlider(c *ui.Context, label string, value, lo, hi int, change func(int)) {
+	w, _ := c.Size()
+	if !compactSettings(c) {
+		w = min(w, settingsWorkspaceWidth) - settingsSidebarWidth
+	}
+	layout := ui.Row(c).AlignItems(ui.Center).Gap(Space16)
+	if w < 540 {
+		layout = ui.Column(c).Gap(Space8)
+	}
+	layout.Padding(Space12, 0).Children(func() {
 		ui.Text(c, label).FontSize(13).TextColor(a.pal.Text).Grow(1).Wrap()
-		size := max(a.actionSize(), settingsControlHeight(c))
-		// The same trough as the segmented control above: this row sits inside the
-		// settings dialog, and a nested control is a flat trough there rather than
-		// another sheet of glass on glass.
-		ui.Row(c).Shrink(0).Height(size).AlignItems(ui.Center).Radius(RadiusPill).
-			Background(a.pal.lensTrough()).Children(func() {
-			minus := bareIconSquare(c, "minus", fewer, size)
-			minus.Disabled(value <= lo)
-			if minus.Clicked() && value > lo {
-				change(value - 1)
-			}
-			ui.Text(c, itoa(value)).FontSize(FontLabel).TextColor(a.pal.Text).
-				MinWidth(Space16).TextAlign(ui.Center)
-			plus := bareIconSquare(c, "plus", more, size)
-			plus.Disabled(value >= hi)
-			if plus.Clicked() && value < hi {
-				change(value + 1)
+		width := min(float32(340), max(float32(220), w-2*Space16))
+		ui.Row(c).Width(width).MinWidth(width).Gap(Space12).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, fmt.Sprint(value)).FontSize(FontLabel).TextColor(a.pal.Text).
+				MinWidth(Space16).TextAlign(ui.End)
+			v := float64(value)
+			slider := ui.StepSlider(c, &v, float64(lo), float64(hi), 1).Grow(1).Label(label)
+			if slider.Changed() {
+				change(int(v))
 			}
 		})
 	})
@@ -192,9 +192,8 @@ func (a *App) appearanceFields(c *ui.Context, s store.Settings) {
 		// end of them is nearest the editor. Both are its own setting rather than a
 		// constant because the right answer is the person's window: a short one has
 		// room for a handful, and a tall one for more.
-		a.preferenceStepper(c.Key("history-limit"), S("settings.historyLimit"), historyLimitOf(s.HistoryLimit),
-			promptHistoryLimitMin, promptHistoryLimitMax,
-			S("settings.historyFewer"), S("settings.historyMore"), func(n int) {
+		a.preferenceSlider(c.Key("history-limit"), S("settings.historyLimit"), historyLimitOf(s.HistoryLimit),
+			promptHistoryLimitMin, promptHistoryLimitMax, func(n int) {
 				a.setSettings(func(s *store.Settings) { s.HistoryLimit = n })
 			})
 		order := 0

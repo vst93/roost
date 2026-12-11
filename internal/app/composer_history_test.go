@@ -694,10 +694,10 @@ func TestABarAndItsTipAreOneLine(t *testing.T) {
 			t.Errorf("the tip has an ellipsis that ends nothing: %q", tip)
 		}
 	}
-	// A prompt that starts with blank lines still says something in the bar: a bar
-	// that took the first empty line would show nothing at all.
-	if got := promptHistorySummary("\n\n\tCommand output:\n\tline one"); got != "Command output:" {
-		t.Errorf("the bar = %q, want the first line with words on it", got)
+	// A prompt that starts with blank lines still says something in the bar: its
+	// blank lines are folded out rather than shown as nothing.
+	if got := promptHistorySummary("\n\n\tCommand output:\n\tline one"); got != "Command output: line one" {
+		t.Errorf("the bar = %q, want the message with its blank lines folded out", got)
 	}
 }
 
@@ -719,18 +719,18 @@ func TestALongPromptIsCutInItsTip(t *testing.T) {
 	}
 }
 
-// A message that opens with a line holding nothing — the "[" a JSON starts with,
-// the "---" above a heading — says which bracket it starts with in its first line
-// and nothing about what it is, so the bar goes on to the lines after it.
-func TestABarSkipsLinesThatSayNothing(t *testing.T) {
+// A bar is the beginning of the message with its line breaks folded out, cut
+// where the bar ends: a JSON reads as the JSON it is, not as whichever bracket its
+// first line starts with.
+func TestABarIsTheBeginningOfTheMessage(t *testing.T) {
 	for _, tc := range []struct {
 		name, in, want string
 	}{
-		{"json object", "{\n  \"event\": \"click\",\n  \"count\": 3\n}", "{ \"event\": \"click\","},
-		{"json array", "[\n  {\n    \"name\": \"upload\"\n  }\n]", "[ { \"name\": \"upload\""},
-		{"json numbers", "[\n  1,\n  2,\n  3\n]", "[ 1,"},
-		{"heading rule", "---\n# Heading title\nbody", "--- # Heading title"},
-		{"plain prose is unchanged", "Fix the flaky test\nThe upload test fails.", "Fix the flaky test"},
+		{"json object", "{\n  \"event\": \"click\",\n  \"count\": 3\n}", "{ \"event\": \"click\", \"count\": 3 }"},
+		{"json array", "[\n  {\n    \"name\": \"upload\"\n  }\n]", "[ { \"name\": \"upload\" } ]"},
+		{"prose in paragraphs", "Fix the flaky test\nThe upload test fails.", "Fix the flaky test The upload test fails."},
+		{"tab and control characters", "a\tb\t\tc\x00\v d", "a b c d"},
+		{"brackets alone", "[\n]", "[ ]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := promptHistorySummary(tc.in); got != tc.want {
@@ -738,10 +738,10 @@ func TestABarSkipsLinesThatSayNothing(t *testing.T) {
 			}
 		})
 	}
-	// A message of brackets alone has nothing later to go on to, so the bar is
-	// what there is of it.
-	if got := promptHistorySummary("[\n]"); got != "[ ]" {
-		t.Errorf("the bar of brackets alone = %q, want %q", got, "[ ]")
+	// And it is cut at the bar's length, at a word, with an ellipsis.
+	long := strings.Repeat("the upload test fails about one run in five. ", 4)
+	if got := promptHistorySummary(long); !strings.HasSuffix(got, "…") {
+		t.Errorf("a long message is not cut: %q", got)
 	}
 }
 
@@ -792,8 +792,7 @@ func TestTheHistoryLimitAndOrderAreSettings(t *testing.T) {
 }
 
 // Settings carries the list's length and order, and the controls there change
-// them: three to fifteen rows from the minus and plus, and the order from the
-// two segments.
+// them: the slider sets three to fifteen rows, and the segments set the order.
 func TestSettingsCarryTheHistoryLengthAndOrder(t *testing.T) {
 	a := newTestNoSource(t)
 	a.openSettings()
@@ -801,33 +800,22 @@ func TestSettingsCarryTheHistoryLengthAndOrder(t *testing.T) {
 	tt := ui.NewTester(a.View, 1240, 900)
 	tt.Frame()
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleButton, S("settings.historyMore")); !ok {
-		t.Fatalf("no control to add a row; the page shows %v", tt.Texts())
+	slider, ok := tt.AccessByRole(ui.RoleSlider, S("settings.historyLimit"))
+	if !ok {
+		t.Fatalf("no slider for the list's length; the page shows %v", tt.Texts())
 	}
-	for i := 0; i < 3; i++ {
-		if err := tt.Click(S("settings.historyMore")); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-	}
-	if got := a.settings.Get().HistoryLimit; got != promptHistoryLimit+3 {
-		t.Errorf("three clicks on the plus = %d rows, want %d", got, promptHistoryLimit+3)
-	}
-	for i := 0; i < 999; i++ {
-		if got := a.settings.Get().HistoryLimit; got >= promptHistoryLimitMax {
-			break
-		}
-		if err := tt.Click(S("settings.historyMore")); err != nil {
-			t.Fatal(err)
-		}
-		tt.Frame()
-	}
+	// A press at the far end of the track takes the end of the range, and a
+	// press at the near end the other one: a slider is read by where it is
+	// pressed, not by stepping.
+	tt.ClickAt(slider.Bounds.X+slider.Bounds.W-3, slider.Bounds.Y+slider.Bounds.H/2)
+	tt.Frame()
 	if got := a.settings.Get().HistoryLimit; got != promptHistoryLimitMax {
-		t.Errorf("the plus stopped at %d rows, want the end %d", got, promptHistoryLimitMax)
+		t.Errorf("the far end of the slider = %d rows, want %d", got, promptHistoryLimitMax)
 	}
-	// At the end, the button is disabled rather than stepping past it.
-	if b, ok := tt.AccessByRole(ui.RoleButton, S("settings.historyMore")); ok && !b.Disabled {
-		t.Error("the plus is still enabled at the end of the range")
+	tt.ClickAt(slider.Bounds.X+3, slider.Bounds.Y+slider.Bounds.H/2)
+	tt.Frame()
+	if got := a.settings.Get().HistoryLimit; got != promptHistoryLimitMin {
+		t.Errorf("the near end of the slider = %d rows, want %d", got, promptHistoryLimitMin)
 	}
 	if err := tt.Click(S("settings.historyNewestFirst")); err != nil {
 		t.Fatal(err)

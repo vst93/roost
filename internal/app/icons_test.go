@@ -33,7 +33,7 @@ func TestIconSetIsComplete(t *testing.T) {
 	// The names the interface asks for by string are the set: a typo here is a
 	// panic in a frame, which is the worst place to find it.
 	for _, name := range []string{
-		"gear", "help", "plus", "minus", "close",
+		"gear", "help", "plus", "close",
 		"chevron-left", "chevron-right", "chevron-down",
 		"arrow-left", "arrow-right", "arrow-up", "arrow-down",
 		"search", "refresh", "more", "filter",
