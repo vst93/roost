@@ -385,21 +385,6 @@ func (p Palette) Elevation(e ui.Element) ui.Element {
 	return e.Shadow(0, 6, 20, 0, p.Shadow)
 }
 
-// DotColor maps a semantic role to the palette's color for it.
-func (p Palette) DotColor(role int) ui.Color {
-	switch role {
-	case 1:
-		return p.Working
-	case 2:
-		return p.Blocked
-	case 3:
-		return p.Done
-	case 4:
-		return p.Unknown
-	}
-	return p.Unknown
-}
-
 // markdownTheme keeps the rendered Markdown on the same scale as the rest of
 // the window: body text that matches the transcript, a code block a step below
 // the surface it sits on, and headings that do not shout.

@@ -5,37 +5,44 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/vst93/roost/internal/core"
-	"github.com/vst93/roost/internal/view"
 )
 
-// A row's status is a mark, not a word.
+// A row's state is a piece of glass, not a dot.
 //
-// The list is scanned, not read: what a person wants from it is "which of these
-// wants me" and "which is moving", and both are answerable by a shape. The word
-// "working" beside a dot said the same thing twice and took the width a title
-// needed.
+// The window's material is light through a pane: a tint that takes its colour from
+// what is behind it, a rim that catches the light on one edge, and a body that is
+// never quite flat. A row's state belongs to that language rather than sitting on top
+// of it as a coloured circle — so each state is drawn as a small lens, and what
+// differs between them is what the light in it is doing.
 //
-// Three states, three behaviours:
+//   - idle: nothing at all. A mark that means "no news" is a mark a person learns to
+//     read past, and a column that is sometimes empty and sometimes not moves the
+//     title as a turn starts. A row with nothing to say says nothing.
+//   - waiting on a person: a still lens with a slow ring leaving it. Nothing inside
+//     is moving because nothing is running, so the only motion is the one thing that
+//     is true — it is calling out. One ring, every 2.8 seconds, faint enough that six
+//     of them do not read as a light show.
+//   - working: a lens with a highlight travelling round its rim, and a body that
+//     fills and empties as it goes. This is the one that has to be alive, and the
+//     motion is light moving through glass rather than a spinner turning: a spinner
+//     says "wait", and a highlight running the inside of a rim says "something is
+//     happening in here".
 //
-//   - waiting on a person: a filled dot in the blocked ink, still. It is not moving
-//     because nothing is; it is the one mark that should feel like it is looking back.
-//   - working: a ring that breathes. The animation is the message — a still mark
-//     cannot distinguish "busy right now" from "finished" — and it is one value
-//     animated, at a period slow enough to read as breathing rather than as a
-//     spinner. A spinner says "wait"; this says "alive".
-//   - idle: a hollow dot in the quiet ink. Present, so the column does not jump, and
-//     clearly not asking for anything.
-//
-// Every mark is six points in a twelve-point box, so a row's title never shifts as a
-// status changes.
+// All three occupy the same twelve-point box, so a title never shifts as a state
+// changes, and all three are painted rather than built: a mark that changes every
+// frame must not rebuild the list around it.
 
-// statusMarkSize is the box a row's status mark occupies, whatever its state.
+// statusMarkSize is the box a row's state occupies, whatever it is.
 const statusMarkSize float32 = 12
 
-// statusMark draws a row's state.
+// The lens itself: a disc that fills most of the box, so a row's second line starts
+// on a predictable column.
+const statusLensRadius float32 = 5
+
+// statusMark draws a row's state, or nothing when there is nothing to say.
 func (a *App) statusMark(c *ui.Context, status core.Status, pending int) {
-	// A count of waiting requests is the loudest thing a row can say, and a number
-	// is the whole of it: a sentence beside a dot made the row jump as it changed.
+	// A count of waiting requests is the loudest thing a row can say, and a number is
+	// the whole of it.
 	if pending > 0 {
 		ui.Text(c, itoa(pending)).FontSize(FontLabel).FixedLineHeight(14).Bold().
 			TextColor(a.pal.Bg).Background(a.pal.Blocked).
@@ -43,46 +50,153 @@ func (a *App) statusMark(c *ui.Context, status core.Status, pending int) {
 			Label(S("status.waiting")).Tooltip(S("status.waiting"))
 		return
 	}
+	bucket := core.BucketOf(status)
+	if bucket != core.BucketNeedsYou && bucket != core.BucketWorking {
+		// Idle has no mark. The space is still reserved, so a row's layout is the
+		// same in every state and the list does not reflow as turns start and end.
+		ui.Box(c).Size(statusMarkSize, statusMarkSize).Shrink(0).AccessHidden(true)
+		return
+	}
 	box := ui.Box(c).Size(statusMarkSize, statusMarkSize).Center().Shrink(0)
-	switch core.BucketOf(status) {
-	case core.BucketNeedsYou:
-		box.Children(func() {
-			ui.Box(c).Size(6, 6).Radius(RadiusPill).Background(a.pal.Blocked)
-		})
-		box.Label(S("status.blocked"))
-	case core.BucketWorking:
-		// The pulse is drawn, not built.
-		//
-		// A mark that breathes has to change every frame, and a change made while
-		// the view builds rebuilds the view: the whole list is laid out again for
-		// a dot's opacity, which is the one thing in this window that should never
-		// cost a layout. DrawOver runs in the paint, so the dot's ring moves and
-		// nothing else in the window knows.
-		box.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			grow := float32(.5 + .5*math.Sin(pulsePhase(c)))
-			center := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
-			p.Fill(ui.Rect{X: center.X - 5, Y: center.Y - 5, W: 10, H: 10},
-				a.pal.Working.Alpha(.30+.40*grow), 5)
-			inner := float32(2) + 2*grow
-			p.Fill(ui.Rect{X: center.X - inner, Y: center.Y - inner, W: inner * 2, H: inner * 2},
-				a.pal.Working.Alpha(.75+.25*grow), inner)
-		})
+	// The mark is painted in the paint, not built: a state that changes every frame
+	// would otherwise lay the whole list out again for a few pixels of light.
+	box.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		center := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+		if bucket == core.BucketWorking {
+			a.paintWorkingLens(p, center)
+			return
+		}
+		a.paintWaitingLens(p, center)
+	})
+	if bucket == core.BucketWorking {
 		box.Label(S("status.working"))
-	default:
-		box.Children(func() {
-			ui.Box(c).Size(6, 6).Radius(RadiusPill).Border(1.5, a.pal.DotColor(int(view.RoleOf(status))))
-		})
+	} else {
+		box.Label(S("status.blocked"))
 	}
 }
 
-// pulsePhase is where the working breath is, from the window's clock.
+// paintWorkingLens is the working state: light running round a lens's rim.
 //
-// It is read from the frame time rather than from state this window increments: a
-// pulse that advanced once per build would stop whenever the view was not rebuilt,
+// It is a conic gradient whose bright stop travels, over a body that is lit from the
+// side the highlight is on. That is the whole trick — the rim is not a spinning
+// arc, and the body is not a pulsing dot; it is one light source moving, and both
+// the rim and the body follow it. A spinner turns a shape; this moves a light.
+func (a *App) paintWorkingLens(p *ui.Painter, center ui.Point) {
+	t := lensPhase(p.Now(), 1800)
+	ink := a.pal.Working
+	body := ui.Rect{
+		X: center.X - statusLensRadius, Y: center.Y - statusLensRadius,
+		W: statusLensRadius * 2, H: statusLensRadius * 2,
+	}
+	// The body: glass, so it takes the state's colour as a tint rather than as a
+	// fill, with a radial sheen that sits where the highlight is.
+	p.FillRadialGradient(body, ui.RadialGradient{
+		Center: ui.Point{X: .5 + .30*float32(math.Cos(t)), Y: .5 + .30*float32(math.Sin(t))},
+		Radius: statusLensRadius,
+		Stops: []ui.GradientStop{
+			{Color: ink.Alpha(.55), At: 0},
+			{Color: ink.Alpha(.18), At: 1},
+		},
+	}, statusLensRadius)
+	// The rim: bright where the light is, dim on the far side. A ring of short arcs,
+	// each with the alpha its angle from the highlight deserves, because a painter
+	// has no conic stroke — and arcs are the right primitive anyway: what a person
+	// sees is a rim lit unevenly, not a gradient object.
+	const segments = 24
+	for i := 0; i < segments; i++ {
+		// Each segment covers a slice of the circle, and its alpha falls off with the
+		// distance from the travelling highlight.
+		from := float64(i) / segments * 2 * math.Pi
+		delta := math.Abs(math.Remainder(from-t, 2*math.Pi))
+		lit := .10 + .85*math.Pow(math.Max(0, 1-delta/math.Pi), 3)
+		a.arc(p, center, statusLensRadius, float32(from), float32(2*math.Pi/segments+0.02), 1.5, ink.Alpha(float32(lit)))
+	}
+	// A single point of light, riding the rim. Without it the ring is a gradient;
+	// with it there is something to follow.
+	light := float32(1.1)
+	p.Fill(ui.Rect{
+		X: center.X + float32(math.Cos(t))*statusLensRadius - light,
+		Y: center.Y + float32(math.Sin(t))*statusLensRadius - light,
+		W: light * 2, H: light * 2,
+	}, ink.Alpha(.95), light)
+}
+
+// paintWaitingLens is the waiting state: a still lens with a ring leaving it.
+//
+// Nothing is running, so nothing inside moves. What moves is the one true thing about
+// this state — it is calling out — and it says so once every 2.8 seconds, quietly.
+func (a *App) paintWaitingLens(p *ui.Painter, center ui.Point) {
+	ink := a.pal.Blocked
+	t := lensPhase(p.Now(), 2800)
+	// The lens: solid enough to be seen at a glance, with a rim so it belongs to the
+	// same family as the working one.
+	body := ui.Rect{
+		X: center.X - statusLensRadius + 1, Y: center.Y - statusLensRadius + 1,
+		W: (statusLensRadius - 1) * 2, H: (statusLensRadius - 1) * 2,
+	}
+	p.FillRadialGradient(body, ui.RadialGradient{
+		Center: ui.Point{X: .35, Y: .3},
+		Radius: statusLensRadius,
+		Stops: []ui.GradientStop{
+			{Color: ink.Alpha(.95), At: 0},
+			{Color: ink.Alpha(.62), At: 1},
+		},
+	}, statusLensRadius-1)
+	// The ring: one, expanding from the lens and fading as it goes. It is drawn from
+	// the same phase every time, so it reads as a signal rather than as a pulse.
+	grow := float32(t / (2 * math.Pi))
+	if grow > .75 {
+		// Three quarters of the cycle is the ring's life; the rest is the pause that
+		// keeps it from becoming a heartbeat monitor.
+		return
+	}
+	r := reach(statusLensRadius, grow)
+	p.Stroke(ui.Rect{
+		X: center.X - r, Y: center.Y - r, W: r * 2, H: r * 2,
+	}, ink.Alpha(alpha(grow)), r, 1)
+}
+
+// lensPhase is where a mark's motion is, from the window's own clock.
+//
+// It is read from the paint's clock rather than from state this window increments: a
+// mark that advanced once per build would freeze whenever the view was not rebuilt,
 // and one advanced per paint would run at whatever rate the window happens to paint.
-func pulsePhase(c *ui.Context) float64 {
-	ms := float64(c.Now().UnixMilli())
-	// A breath every 2.4 seconds: slow enough to be a pulse and not a spinner, and
-	// slow enough that six working rows do not read as a strobe.
-	return ms / 2400 * 2 * math.Pi
+func lensPhase(now interface{ UnixMilli() int64 }, periodMs float64) float64 {
+	return math.Mod(float64(now.UnixMilli()), periodMs) / periodMs * 2 * math.Pi
+}
+
+// arc paints one slice of a circle as a short straight stroke between its ends.
+//
+// At these sizes — a five-point radius — a chord and its arc differ by less than a
+// tenth of a point, so the chord is the arc, and it costs one fill instead of a path.
+func (a *App) arc(p *ui.Painter, center ui.Point, radius float32, from, sweep, width float32, c ui.Color) {
+	x0 := center.X + float32(math.Cos(float64(from)))*radius
+	y0 := center.Y + float32(math.Sin(float64(from)))*radius
+	x1 := center.X + float32(math.Cos(float64(from+sweep)))*radius
+	y1 := center.Y + float32(math.Sin(float64(from+sweep)))*radius
+	// A rectangle between the two points, grown by half the stroke width so the
+	// segments meet rather than leaving a dotted rim.
+	dx, dy := x1-x0, y1-y0
+	length := float32(math.Hypot(float64(dx), float64(dy)))
+	if length == 0 {
+		return
+	}
+	// The midpoint, and the perpendicular the stroke is wide along.
+	mid := ui.Point{X: (x0 + x1) / 2, Y: (y0 + y1) / 2}
+	perp := ui.Point{X: -dy / length * width / 2, Y: dx / length * width / 2}
+	p.Fill(ui.Rect{
+		X: mid.X - length/2 - perp.Y, Y: mid.Y - width/2 - perp.X,
+		W: length + width, H: width,
+	}, c, width/2)
+}
+
+// reach is how far the waiting ring has travelled, from the lens outwards.
+func reach(radius, grow float32) float32 {
+	return radius * (.9 + 1.5*grow)
+}
+
+// alpha is how visible the waiting ring is: it fades as it goes, so it leaves rather
+// than pulsing in place.
+func alpha(grow float32) float32 {
+	return .55 * (1 - grow/.75)
 }
