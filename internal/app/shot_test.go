@@ -133,7 +133,11 @@ func TestShots(t *testing.T) {
 		}
 		if c.top {
 			a.following.Set(false)
-			a.list.ScrollTo(0, s.Start)
+			// The list is made by the view; a scene that asks for the top
+			// before a frame has built it has nothing to scroll yet.
+			if a.list != nil {
+				a.list.ScrollTo(0, s.Start)
+			}
 		}
 		switch scene {
 		case "readonly-dark", "readonly-dark-zh":
@@ -169,6 +173,12 @@ func TestShots(t *testing.T) {
 			a.searching.Set(true)
 			a.query.Set("needle")
 			a.reindexFind()
+			// The bar shows the match it is on: the first one, as pressing
+			// Enter in the bar does.
+			if len(a.findMatches) > 0 {
+				a.findID = a.transcript.Peek()[a.findMatches[0]].ID
+				a.findIndex = 0
+			}
 			a.stepFind(1)
 			a.stepFind(1)
 		case "turns-dark":
