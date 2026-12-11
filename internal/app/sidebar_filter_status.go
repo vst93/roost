@@ -59,7 +59,7 @@ func (a *App) inventoryTotal(groups []view.Group) int {
 	}
 	total := 0
 	for _, conn := range a.client.Conns() {
-		if inventoryOf(conn.Source.Kind) != a.inventory.Get() {
+		if inventoryOf(conn.Source.Kind) != a.inventory.Peek() {
 			continue
 		}
 		if n, ok := a.client.ListTotalOf(conn.Source.ID); ok {

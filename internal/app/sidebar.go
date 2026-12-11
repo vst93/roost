@@ -211,7 +211,7 @@ func (a *App) orderedRows(groups []view.Group) []view.Row {
 	for _, group := range groups {
 		rows = append(rows, group.Rows...)
 	}
-	if a.inventory.Get() == inventoryHerdr {
+	if a.inventory.Peek() == inventoryHerdr {
 		return rows
 	}
 	sort.SliceStable(rows, func(i, j int) bool {

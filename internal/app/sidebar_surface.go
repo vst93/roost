@@ -334,7 +334,7 @@ func (a *App) resetSidebarFilters() {
 
 // filterSidebarGroups applies this inventory's conditions to its rows.
 func (a *App) filterSidebarGroups(groups []view.Group) []view.Group {
-	kind := a.inventory.Get()
+	kind := a.inventory.Peek()
 	n := a.sidebarNav
 	settings := a.settings.Get()
 	query := strings.ToLower(strings.TrimSpace(n.query))

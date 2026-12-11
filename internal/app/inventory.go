@@ -70,7 +70,7 @@ func (a *App) selectSessionInventory(s core.Session) {
 }
 
 func (a *App) resolveWorkspaceSource() {
-	if a.inventory.Get() != inventoryHerdr {
+	if a.inventory.Peek() != inventoryHerdr {
 		return
 	}
 	conns := a.locationConnections()

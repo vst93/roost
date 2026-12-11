@@ -38,6 +38,10 @@ func feedBuilder(ref string) bool {
 			for _, name := range []string{
 				"transcriptRows(", "transcriptItems(", "sidebarItems(", "inventoryGroups(",
 				"sidebarFiltersActive(", "sidebarFilterStatus(", "inventoryConnections(",
+				"resolveWorkspaceSource(", "filterSidebarGroups(",
+				// The composer's action bindings are closures handed to the
+				// toolkit's own controls, which it cannot see as bindings.
+				"composerView(",
 			} {
 				if strings.Contains(text, name) {
 					return true
