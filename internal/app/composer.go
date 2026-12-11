@@ -258,28 +258,30 @@ func (a *App) composerView() {
 			if hint != "" {
 				hint = S(hint)
 			}
-			writable := online && caps.Has(core.CapSend) && a.local.Err() == nil
 			stopping := a.stopInFlight(k)
-			running := a.turnRunning() || stopping || a.preview.Peek() != nil && a.preview.Peek().Streaming
-			hasText := strings.TrimSpace(a.composer.Peek()) != ""
-			canStop := writable && caps.Has(core.CapInterrupt) && running
-			canSubmit := caps.Has(core.CapSend) || !online && !a.sourceOf(k.Source).Kind.ReadOnly()
+			writable := online && caps.Has(core.CapSend) && a.local.Err() == nil
 			size := max(Space32, a.tapMin())
 			ui.Row().Key("composer-footer").Style(style.Padding(0, 0, 0, Space8), style.Gap(Space8), style.MinHeight(size), style.Align(style.Center)).Children(func() {
 				a.composerContext(size)
-				if canStop {
+				if writable && caps.Has(core.CapInterrupt) && (a.turnRunning() || stopping || a.preview.Peek() != nil && a.preview.Peek().Streaming) {
 					a.composerStopButton(size, stopping)
 				}
 				if writable {
 					a.composerHistoryButton(k, size)
 				}
-				if canSubmit && (!canStop || hasText || busy) {
-					a.composerSubmitButton(size, label, hint, writable && hasText && !busy && hint == "", busy)
+				if caps.Has(core.CapSend) || !online && !a.sourceOf(k.Source).Kind.ReadOnly() {
+					a.composerSubmitButton(size, label, hint, func() bool {
+						a.composer.Get()
+						on, cp := a.connected(k), a.capsOf(k)
+						w := on && cp.Has(core.CapSend) && a.local.Err() == nil
+						return w && strings.TrimSpace(a.composer.Get()) != "" && !busy && hint == ""
+					}, busy)
 				}
 			})
 		})
 	})
 }
+
 func (a *App) composerEditor(k core.SessionKey, maxHeight float32) {
 	in := a.textArea(a.composer)
 	in.Lines(1, 100).Placeholder(a.composerPlaceholder(k)).ReturnKey(ui.ReturnDefault)
@@ -417,15 +419,16 @@ func (a *App) composerStopButton(size float32, stopping bool) {
 		a.stopTurn()
 	})
 }
-func (a *App) composerSubmitButton(size float32, label, hint string, enabled, busy bool) {
+func (a *App) composerSubmitButton(size float32, label, hint string, enabled func() bool, busy bool) {
 	c := ui.Current()
 	tooltip := label + "\n" + composerKeys()
 	if hint != "" {
 		tooltip += "\n" + hint
 	}
-	button := ui.ButtonBase().Style(style.Height(size), style.MinWidth(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(label).Description(hint).Tooltip(tooltip).Disabled(!enabled).FocusRing(true)
+	on := enabled()
+	button := ui.ButtonBase().Style(style.Height(size), style.MinWidth(size), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(RadiusPill)).Label(label).Description(hint).Tooltip(tooltip).Disabled(func() bool { return !enabled() }).FocusRing(true)
 	ink := a.pal.OnAccent
-	if enabled {
+	if on {
 		button = withGlassMaterial(button, a.pal.primaryGlass(), a.pal.primaryGlassHover(), a.pal.primaryGlassPressed())
 	} else {
 		button.Style(style.Background(a.pal.Text.Alpha(.08)))
