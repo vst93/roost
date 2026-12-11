@@ -124,36 +124,24 @@ func (a *App) quickSettingRow(c *ui.Context, label string, index *int, focusSele
 	ui.Row(c).AlignItems(ui.Center).Gap(Space12).Children(func() {
 		ui.Text(c, label).FontSize(FontLabel).TextColor(a.pal.Text2).Grow(1).MaxLines(1)
 		parts := ui.SegmentedBase(c, index, len(labels))
-		track := a.glassSegmentTrack(c, parts.Track, selected, len(labels)).
-			FocusGroup(ui.Horizontal).Width(120).Label(label)
+		// A flat trough with a travelling glass lens, rather than the header's capsule of
+		// glass: this control is already inside a panel of the material, and a second pane
+		// of it there said nothing. See lens_segmented.go.
+		track := a.lensTrack(c, parts.Track).FocusGroup(ui.Horizontal).Width(120).Label(label)
+		a.lensGlass(c, track, selected, len(labels))
 		track.Children(func() {
 			for i, name := range labels {
-				segment := parts.Segment(i).Grow(1).Basis(0).MinHeight(a.actionSize()).
-					Radius(RadiusPill).Label(name).Background(ui.Transparent)
-				ink := a.pal.Text2
-				if i == selected {
-					ink = a.pal.AccentText
-					if focusSelected {
-						segment.Focus()
-					}
-				} else if segment.Hovered() || segment.Pressed() {
-					segment.Background(a.pal.hoverWash())
-					ink = a.pal.Text
+				glyph := ""
+				if i < len(glyphs) {
+					glyph = glyphs[i]
 				}
-				if segment.FocusVisible() {
-					segment.FocusRing(true)
+				segment, focused := a.lensChoice(c, parts, i, len(labels), selected, name, glyph, focusSelected)
+				if focused {
 					keyboardWithin = true
 				}
-				if i < len(glyphs) {
+				if glyph != "" {
 					segment.Tooltip(name)
 				}
-				segment.Children(func() {
-					if i < len(glyphs) {
-						ui.Icon(c, icon(glyphs[i])).Size(Space16, Space16).TextColor(ink)
-					} else {
-						ui.Text(c, name).FontSize(FontLabel).TextColor(ink).MaxLines(1)
-					}
-				})
 			}
 		})
 	})

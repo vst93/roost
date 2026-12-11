@@ -68,7 +68,10 @@ func (a *App) preferenceChoice(c *ui.Context, label string, index int, options [
 	}
 	layout.Padding(Space12, 0).Children(func() {
 		ui.Text(c, label).FontSize(13).TextColor(a.pal.Text).Grow(1).Wrap()
-		track := a.glassSegmented(c, &index, options...).Label(label).
+		// A lens control rather than the header's glass capsule: this row is already inside
+		// a dialog of the material, and a second pane of it here made the setting heavier
+		// than the thing it sets.
+		track := a.lensSegmented(c, &index, options...).Label(label).
 			Width(min(float32(300), w-2*Space16)).MinHeight(max(a.segmentedHeight(), settingsControlHeight(c)+2*Space4))
 		if w < 540 {
 			track.FillWidth().MaxWidth(300)
