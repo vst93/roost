@@ -295,9 +295,7 @@ func (a *App) sourceScope(c *ui.Context, conns []*client.Conn) {
 		ui.Scroll(c.Key("source-filter-options")).MaxHeight(min(float32(360), height/2)).Children(func() {
 			option := func(id core.SourceID, name string) {
 				item := sel.Item(id).Label(name).Padding(Space8, Space12).Radius(RadiusControl).MinHeight(a.tapMin())
-				if item.Highlighted() {
-					item.Background(a.pal.Selected)
-				}
+				a.popoverItem(item, item.Highlighted(), false)
 				item.Children(func() { ui.Text(c, name).FontSize(12).TextColor(a.pal.Text).MaxLines(1) })
 			}
 			if a.inventory != inventoryHerdr {

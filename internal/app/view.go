@@ -317,8 +317,13 @@ func (a *App) glassSegmentTrack(c *ui.Context, track ui.Element, index, count in
 		width := max(0, (r.W-2*inset-gap*float32(count-1))/float32(count))
 		left := r.X + inset + position*(width+gap)
 		height := max(0, r.H-2*inset)
-		p.FillRadii(ui.Rect{X: left, Y: r.Y + inset, W: width, H: height},
-			[4]float32{height / 2, height / 2, height / 2, height / 2}, a.pal.Selected.Alpha(.82))
+		// The travelling choice is the same glass as the track it slides in, one step
+		// lifted. A flat fill on a pane of real material read as a gap cut in it, and
+		// the whole point of a segmented control is that the choice sits *in* the
+		// trough.
+		knob := ui.Rect{X: left, Y: r.Y + inset, W: width, H: height}
+		a.pal.segmentSelected().PaintMaterial(p, knob,
+			[4]float32{height / 2, height / 2, height / 2, height / 2})
 	})
 	return track
 }

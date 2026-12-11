@@ -99,9 +99,7 @@ func (a *App) findOptionsView(c *ui.Context) {
 			ui.Scroll(c.Key("find-scope-options")).MaxHeight(min(float32(220), h/2)).Children(func() {
 				for i, label := range findScopeLabels {
 					item := sel.Item(findScope(i)).Label(S(label)).Padding(Space8, Space12).Radius(RadiusControl).MinHeight(a.tapMin())
-					if item.Highlighted() {
-						item.Background(a.pal.Selected)
-					}
+					a.popoverItem(item, item.Highlighted(), false)
 					item.Children(func() { ui.Text(c, S(label)).FontSize(12).TextColor(a.pal.Text) })
 				}
 			})

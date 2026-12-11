@@ -103,12 +103,19 @@ func (a *App) settingsSwitch(c *ui.Context, label string, value, disabled bool, 
 		sw.Draw(func(p *ui.Painter, bounds ui.Rect) {
 			const width, height = 36, 20
 			track := ui.Rect{X: bounds.X + (bounds.W-width)/2, Y: bounds.Y + (bounds.H-height)/2, W: width, H: height}
-			fill, knob := a.pal.Hairline.Mix(a.pal.AccentFill, position), a.pal.OnAccent
+			// The track and the knob are glass, like everything else that sits on this
+			// window's surfaces. Two flat fills on a panel of real material was the one
+			// place the light stopped.
+			//
+			// The knob's glass is drawn first and its rim second, so the knob reads as
+			// a thing on the track rather than a hole in it.
+			a.pal.switchTrack(value).PaintMaterial(p, track, [4]float32{height / 2, height / 2, height / 2, height / 2})
+			knob := ui.Rect{X: track.X + 2 + (width-height)*position, Y: track.Y + 2, W: 16, H: 16}
 			if disabled {
-				knob = a.pal.Text3.Alpha(.55)
+				p.Fill(knob, a.pal.Text3.Alpha(.45), 8)
+				return
 			}
-			p.Fill(track, fill, height/2)
-			p.Fill(ui.Rect{X: track.X + 2 + (width-height)*position, Y: track.Y + 2, W: 16, H: 16}, knob, 8)
+			a.pal.switchKnob().PaintMaterial(p, knob, [4]float32{8, 8, 8, 8})
 		})
 		if sw.Changed() {
 			change(value)

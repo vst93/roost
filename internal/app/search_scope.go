@@ -77,9 +77,7 @@ func (a *App) paletteScopeView(c *ui.Context) {
 				ui.Scroll(c.Key("search-source-options")).MaxHeight(min(float32(280), h/2)).Children(func() {
 					option := func(id core.SourceID, label string) {
 						item := sel.Item(id).Label(label).Padding(Space8, Space12).Radius(RadiusControl).MinHeight(a.tapMin())
-						if item.Highlighted() {
-							item.Background(a.pal.Selected)
-						}
+						a.popoverItem(item, item.Highlighted(), false)
 						item.Children(func() { ui.Text(c, label).FontSize(12).TextColor(a.pal.Text).MaxLines(1) })
 					}
 					option("", S("sidebar.allSources"))

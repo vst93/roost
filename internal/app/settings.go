@@ -544,9 +544,7 @@ func (a *App) sourceKindSelect(c *ui.Context, value *string, kinds []string) boo
 		ui.Scroll(c).MaxHeight(min(360, h/2)).Children(func() {
 			for _, kind := range kinds {
 				item := sel.Item(kind).Label(kind).MinHeight(height).Padding(0, Space12).Radius(RadiusControl)
-				if item.Highlighted() || kind == *value {
-					item.Background(a.pal.Selected)
-				}
+				a.popoverItem(item, item.Highlighted(), kind == *value)
 				item.Children(func() { ui.Text(c, kind).FontSize(FontBodySm).TextColor(a.pal.Text) })
 			}
 		})

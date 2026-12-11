@@ -178,3 +178,64 @@ func (p Palette) queueGlass() chromeGlass {
 func (p Palette) queueGlassHover() chromeGlass {
 	return p.glassSurface(.44, .40)
 }
+
+// switchTrack is the trough a switch's knob slides in.
+//
+// A switch is a small piece of the same glass: the track is a pane with the material's
+// refraction, so the row behind it shows through the way it shows through the header's
+// bar, and the knob is glass on glass. Without it the control was two flat fills on a
+// panel of real material — the one place in the window where the light stopped.
+func (p Palette) switchTrack(on bool) chromeGlass {
+	if on {
+		surface := p.glassSurface(.30, .26)
+		surface.tint = p.AccentFill.Alpha(.92)
+		return surface
+	}
+	return p.glassSurface(.30, .26)
+}
+
+// switchKnob is the glass the switch slides: bright, and never tinted by the track it
+// sits on, because a knob that took the track's colour would disappear into it when on.
+func (p Palette) switchKnob() chromeGlass {
+	return p.glassSurface(.92, .88)
+}
+
+// segmentSelected is the glass under a chosen segment.
+//
+// A segmented control's chosen segment was a transparent hole, which on a glass track
+// read as a gap rather than as a raised choice. As glass it is the same material lifted
+// one step: the track is the trough, the choice is the thing sitting in it.
+func (p Palette) segmentSelected() chromeGlass {
+	surface := p.glassSurface(.55, .50)
+	surface.rim = p.glassRim().Alpha(.20)
+	return surface
+}
+
+// menuItemHover is a menu row under the pointer.
+//
+// The panel is glass; a flat wash on it was a hole in the material at the one moment a
+// person is looking straight at it. This is the same glass, one step brighter, so the
+// row lights up instead of being painted over.
+func (p Palette) menuItemHover() chromeGlass {
+	return p.glassSurface(.40, .36)
+}
+
+// popoverItem is one row of a popover: glass under the pointer, and glass with a mark
+// when it is the chosen one.
+//
+// A popover is a pane of real material, and a flat fill on it was a hole in that
+// material at the one moment a person is looking straight at it. Both states are the
+// same glass one step brighter, so a row lights up rather than being painted over —
+// and the chosen one carries the accent, because "under the pointer" and "this is the
+// value" are different facts and must not look the same.
+func (a *App) popoverItem(item ui.Element, highlighted, chosen bool) ui.Element {
+	switch {
+	case chosen:
+		surface := a.pal.segmentSelected()
+		surface.tint = a.pal.Selected.Alpha(.90)
+		item.Material(surface)
+	case highlighted:
+		item.Material(a.pal.menuItemHover())
+	}
+	return item
+}

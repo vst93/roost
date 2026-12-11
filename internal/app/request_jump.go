@@ -87,9 +87,7 @@ func (a *App) requestJumpView(c *ui.Context, asks []core.Ask) {
 				// a MenuBase item's key after construction: its internal click/close
 				// bookkeeping already used the original identity.
 				item := menu.Item().Label(label).Disabled(!current).Padding(Space8, Space12).Radius(RadiusControl).MinHeight(a.tapMin())
-				if item.Highlighted() {
-					item.Background(a.pal.Selected)
-				}
+				a.popoverItem(item, item.Highlighted(), false)
 				item.Children(func() {
 					ui.Column(c).Gap(Space4).FillWidth().Children(func() {
 						ui.Text(c, S(requestKind(ask))+" · "+ask.ID).FontSize(11).TextColor(a.pal.Text2).MaxLines(1)
